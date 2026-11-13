@@ -137,18 +137,63 @@ clipboard_copy_selection :: proc(cb: ^Clipboard_Bridge, sess: ^session.Terminal_
 	return clipboard_set_text(cb, text)
 }
 
+// paste_payload builds the byte stream written for a paste. With bracketed paste
+// enabled it strips any embedded start/end markers from `text` (so clipboard text
+// cannot terminate the paste early and run the rest as typed commands) and wraps
+// the result in ESC[200~ … ESC[201~. Without bracketed paste the text passes
+// through unchanged.
+paste_payload :: proc(text: string, bracketed: bool, allocator: runtime.Allocator) -> string {
+	if !bracketed do return text
+
+	inner := text
+	// Removal can recombine surrounding bytes into a fresh marker (e.g.
+	// "\x1b[20" + "\x1b[201~" + "1~" collapses back into "\x1b[201~"), so repeat
+	// until a pass makes no change.
+	for {
+		stripped := _strip_paste_markers(inner, allocator)
+		if stripped == inner do break
+		inner = stripped
+	}
+
+	b := strings.builder_make(allocator)
+	strings.write_string(&b, "\x1b[200~")
+	strings.write_string(&b, inner)
+	strings.write_string(&b, "\x1b[201~")
+	return strings.to_string(b)
+}
+
+// _strip_paste_markers removes every bracketed-paste start/end marker in a
+// single left-to-right pass.
+_strip_paste_markers :: proc(text: string, allocator: runtime.Allocator) -> string {
+	b := strings.builder_make(allocator)
+	i := 0
+	n := len(text)
+	for i < n {
+		if _paste_marker_at(text, i) {
+			i += 6
+		} else {
+			strings.write_byte(&b, text[i])
+			i += 1
+		}
+	}
+	return strings.to_string(b)
+}
+
+// _paste_marker_at reports whether the bracketed-paste start or end marker
+// begins at byte i of text.
+_paste_marker_at :: proc(text: string, i: int) -> bool {
+	if i + 6 > len(text) do return false
+	if text[i] != 0x1b || text[i+1] != '[' || text[i+2] != '2' || text[i+3] != '0' do return false
+	if text[i+4] != '0' && text[i+4] != '1' do return false
+	return text[i+5] == '~'
+}
+
 // clipboard_paste retrieves text from the host clipboard and streams it to the active pane.
 clipboard_paste :: proc(cb: ^Clipboard_Bridge, sess: ^session.Terminal_Session, bracketed: bool = false, surface_id: u16 = 0) -> bool {
 	if cb == nil || sess == nil do return false
 	text, ok := clipboard_get_text(cb, context.temp_allocator)
 	if !ok || len(text) == 0 do return false
 
-	if bracketed {
-		session.session_write_pane_string(sess, surface_id, "\x1b[200~")
-		session.session_write_pane_string(sess, surface_id, text)
-		session.session_write_pane_string(sess, surface_id, "\x1b[201~")
-	} else {
-		session.session_write_pane_string(sess, surface_id, text)
-	}
+	session.session_write_pane_string(sess, surface_id, paste_payload(text, bracketed, context.temp_allocator))
 	return true
 }
