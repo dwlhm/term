@@ -28,7 +28,7 @@ _send_size :: proc(
 test_R1_resize_background_session :: proc(t: ^testing.T) {
 	tiers := tiers_start()
 	v := view_open()
-	s := view_sh(v, "echo READY")
+	s := view_sh(v, "echo READY; /bin/sleep 100")
 	id := view_attached(v, s)
 	// Detach view to make it a background session
 	view_close(v)
@@ -58,7 +58,7 @@ test_R1_resize_background_session :: proc(t: ^testing.T) {
 test_R2_resize_window_attached_fails :: proc(t: ^testing.T) {
 	tiers := tiers_start()
 	v := view_open()
-	s := view_sh(v, "echo READY")
+	s := view_sh(v, "echo READY; /bin/sleep 100")
 	id := view_attached(v, s)
 	defer { view_close(v); tiers_stop(tiers) }
 
@@ -78,7 +78,7 @@ test_R2_resize_window_attached_fails :: proc(t: ^testing.T) {
 test_R4_resize_during_lease_rejected :: proc(t: ^testing.T) {
 	tiers := tiers_start()
 	v := view_open()
-	s := view_sh(v, "echo READY")
+	s := view_sh(v, "echo READY; /bin/sleep 100")
 	id := view_attached(v, s)
 	view_close(v)
 	defer tiers_stop(tiers)

@@ -15,30 +15,21 @@ Row :: struct {
 }
 
 DEFAULT_SCROLLBACK :: 2048
+GRID_BLOCK_ROWS    :: 64
 GRID_MAX_COLS      :: int(max(u16)) // Row.occ is a u16: keeps Row at 40 bytes for region scrolls
 
 Grid :: struct {
 	rows:          []Row,
-	cells_pool:    []cell.Semantic_Cell,
-	colors_pool:   []cell.Direct_Color,
+	cell_blocks:   [][]cell.Semantic_Cell,
+	color_blocks:  [][]cell.Direct_Color,
 	row_count:     int,
 	col_count:     int,
 	capacity:      int,
-	mask:          int,
 	origin:        int,
 	history_count: int,
 	history_limit: int, // 0 for the alternate screen: scrolling never becomes scrollback
 	scrolled:      i64, // rows ever scrolled off the top: line = scrolled + row names a row across scrolls
 	allocator:     runtime.Allocator,
-}
-
-_next_pow2 :: proc(n: int) -> int {
-	if n <= 1 do return 1
-	p := 1
-	for p < n {
-		p <<= 1
-	}
-	return p
 }
 
 grid_physical_row :: proc(g: ^Grid, logical_row: int) -> int {
@@ -57,46 +48,60 @@ grid_init :: proc(
 	if g == nil do return
 	g.row_count = max(1, rows)
 	g.col_count = clamp(cols, 1, GRID_MAX_COLS)
-	g.capacity = _next_pow2(max(g.row_count, 1) + max(0, history))
-	g.mask = g.capacity - 1
+	g.history_limit = max(0, history)
+	g.capacity = g.row_count + g.history_limit
 	g.origin = 0
 	g.history_count = 0
-	g.history_limit = clamp(history, 0, g.capacity - g.row_count)
 	g.allocator = allocator
 
-	total_cells := g.capacity * g.col_count
-	g.cells_pool = make([]cell.Semantic_Cell, total_cells, allocator)
-	g.colors_pool = make([]cell.Direct_Color, total_cells, allocator)
+	block_count := (g.capacity + GRID_BLOCK_ROWS - 1) / GRID_BLOCK_ROWS
+	g.cell_blocks = make([][]cell.Semantic_Cell, block_count, allocator)
+	g.color_blocks = make([][]cell.Direct_Color, block_count, allocator)
 	g.rows = make([]Row, g.capacity, allocator)
+	for i in 0..<g.row_count {
+		grid_ensure_row(g, i)
+	}
+}
 
-	for i in 0..<g.capacity {
-		offset := i * g.col_count
-		g.rows[i] = Row{
-			cells         = g.cells_pool[offset : offset + g.col_count],
-			direct_colors = g.colors_pool[offset : offset + g.col_count],
+grid_ensure_row :: proc(g: ^Grid, phys: int) {
+	block_index := phys / GRID_BLOCK_ROWS
+	if len(g.cell_blocks[block_index]) > 0 do return
+
+	first := block_index * GRID_BLOCK_ROWS
+	end := min(first + GRID_BLOCK_ROWS, g.capacity)
+	count := end - first
+	g.cell_blocks[block_index] = make([]cell.Semantic_Cell, count * g.col_count, g.allocator)
+	g.color_blocks[block_index] = make([]cell.Direct_Color, count * g.col_count, g.allocator)
+	_fill_cells(g.cell_blocks[block_index], g.color_blocks[block_index], cell.CELL_DEFAULT, {})
+	for row in first..<end {
+		offset := (row - first) * g.col_count
+		g.rows[row] = Row{
+			cells         = g.cell_blocks[block_index][offset : offset + g.col_count],
+			direct_colors = g.color_blocks[block_index][offset : offset + g.col_count],
 			generation    = 1,
-			is_prompt     = false,
-			wrap          = false,
-		}
-		for c in 0..<g.col_count {
-			g.rows[i].cells[c] = cell.CELL_DEFAULT
 		}
 	}
 }
 
 grid_destroy :: proc(g: ^Grid) {
 	if g == nil do return
+	for block in g.cell_blocks {
+		if len(block) > 0 do delete(block, g.allocator)
+	}
+	for block in g.color_blocks {
+		if len(block) > 0 do delete(block, g.allocator)
+	}
+	if len(g.cell_blocks) > 0 {
+		delete(g.cell_blocks, g.allocator)
+		g.cell_blocks = nil
+	}
+	if len(g.color_blocks) > 0 {
+		delete(g.color_blocks, g.allocator)
+		g.color_blocks = nil
+	}
 	if len(g.rows) > 0 {
 		delete(g.rows, g.allocator)
 		g.rows = nil
-	}
-	if len(g.cells_pool) > 0 {
-		delete(g.cells_pool, g.allocator)
-		g.cells_pool = nil
-	}
-	if len(g.colors_pool) > 0 {
-		delete(g.colors_pool, g.allocator)
-		g.colors_pool = nil
 	}
 	g.row_count = 0
 	g.col_count = 0
@@ -247,13 +252,15 @@ grid_scroll_up :: proc(
 
 	// O(1) fast path: full-screen scroll
 	if t == 0 && b == g.row_count - 1 {
-		g.origin = (g.origin + actual) & g.mask
+		g.origin = (g.origin + actual) % g.capacity
 		g.history_count = min(g.history_count + actual, g.history_limit)
 		g.scrolled += i64(actual)
 		// Clear bottom exposed rows
 		for i in 0..<actual {
 			lr := g.row_count - actual + i
-			_row_reset(&g.rows[grid_physical_row(g, lr)], fill, dc)
+			phys := grid_physical_row(g, lr)
+			grid_ensure_row(g, phys)
+			_row_reset(&g.rows[phys], fill, dc)
 		}
 		if d != nil {
 			damage.damage_mark_all(d, 1)
@@ -291,12 +298,16 @@ grid_scroll_down :: proc(
 
 	actual := min(n, b - t + 1)
 
-	// O(1) fast path: full-screen scroll
-	if t == 0 && b == g.row_count - 1 {
-		g.origin = (g.origin - actual + g.capacity) & g.mask
+	// O(1) fast path: full-screen scroll. Moving the origin back would shift
+	// the history window onto rows dropped off the bottom, so it only applies
+	// while there is no history.
+	if t == 0 && b == g.row_count - 1 && g.history_count == 0 {
+		g.origin = (g.origin - actual + g.capacity) % g.capacity
 		// Clear top exposed rows
 		for i in 0..<actual {
-			_row_reset(&g.rows[grid_physical_row(g, i)], fill, dc)
+			phys := grid_physical_row(g, i)
+			grid_ensure_row(g, phys)
+			_row_reset(&g.rows[phys], fill, dc)
 		}
 		if d != nil {
 			damage.damage_mark_all(d, 1)

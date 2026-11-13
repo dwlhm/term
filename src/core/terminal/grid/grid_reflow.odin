@@ -44,6 +44,7 @@ _copy_row_into :: proc(
 	is_prompt: bool,
 ) {
 	phys := grid_physical_row(g, logical_r)
+	grid_ensure_row(g, phys)
 	target_cols := g.col_count
 	c_len := min(target_cols, len(cells))
 	copy(g.rows[phys].cells[:c_len], cells[:c_len])

@@ -18,6 +18,7 @@ import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import telemetry "../../features/telemetry"
 import core_terminal "../../core/terminal"
+import terminal_grid "../../core/terminal/grid"
 
 // tab_title_mask_path replaces $HOME or /Users/<user> / /home/<user> with ~
 tab_title_mask_path :: proc(title: string, allocator := context.temp_allocator) -> string {
@@ -225,7 +226,7 @@ _cursor_eval_state :: proc(
 	is_wide, is_italic, is_bold := false, false, false
 	logical_r := cur_r - scroll_off
 	if logical_r >= 0 && logical_r < g.row_count {
-		phys := (g.origin + logical_r) & g.mask
+		phys := terminal_grid.grid_physical_row(g, logical_r)
 		if phys >= 0 && phys < len(g.rows) {
 			row := &g.rows[phys]
 			if cur_c >= 0 && cur_c < len(row.cells) {
