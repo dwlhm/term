@@ -7,6 +7,7 @@ package terminal_extension
 // Zero heap allocations in steady-state reporting.
 
 import "core:strings"
+import "core:unicode/utf8"
 
 MAX_NOTIFY_TITLE_LEN :: 128
 MAX_NOTIFY_BODY_LEN  :: 1024
@@ -38,18 +39,25 @@ Osc_Notify_Context :: struct {
 	user_data: rawptr,
 }
 
-// _sanitize_copy copies `src` into `dst` up to len(dst), stripping ASCII control
-// codes (< 0x20) other than tab (0x09) to prevent hostile terminal injection.
-@(private = "file")
-_sanitize_copy :: proc(dst: []u8, src: string) -> int {
+// sanitize_copy strips terminal controls and invalid UTF-8 without truncating
+// a valid sequence when the destination reaches its limit.
+sanitize_copy :: proc(dst: []u8, src: string) -> int {
 	out := 0
-	cap := len(dst)
-	for i := 0; i < len(src) && out < cap; i += 1 {
-		b := src[i]
-		if b >= 0x20 || b == '\t' {
-			dst[out] = b
-			out += 1
+	for i := 0; i < len(src); {
+		r, size := utf8.decode_rune_in_string(src[i:])
+		if size <= 0 do break
+		if r == utf8.RUNE_ERROR && size == 1 {
+			i += 1
+			continue
 		}
+		if (r < 0x20 && r != '\t') || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
+			i += size
+			continue
+		}
+		if size > len(dst) - out do break
+		copy(dst[out:out + size], src[i:i + size])
+		out += size
+		i += size
 	}
 	return out
 }
@@ -66,7 +74,7 @@ osc_9_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr:
 	}
 
 	notif := Terminal_Notification{}
-	notif.body_len = _sanitize_copy(notif.body_buf[:], body)
+	notif.body_len = sanitize_copy(notif.body_buf[:], body)
 	if notif.body_len == 0 do return false
 
 	return ctx.sink(ctx.user_data, notif)
@@ -86,8 +94,8 @@ osc_777_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_pt
 	body, _ := strings.split_iterator(&rem, ";")
 
 	notif := Terminal_Notification{}
-	notif.title_len = _sanitize_copy(notif.title_buf[:], title)
-	notif.body_len = _sanitize_copy(notif.body_buf[:], body)
+	notif.title_len = sanitize_copy(notif.title_buf[:], title)
+	notif.body_len = sanitize_copy(notif.body_buf[:], body)
 	if notif.title_len == 0 && notif.body_len == 0 do return false
 
 	return ctx.sink(ctx.user_data, notif)

@@ -122,8 +122,7 @@ _terminal_on_osc :: proc(user_data: rawptr, osc_id: int, payload: string) -> boo
 	if user_data == nil do return false
 	t := (^Terminal)(user_data)
 	if osc_id == 0 || osc_id == 2 {
-		t.title_len = min(len(payload), len(t.title_buf))
-		copy(t.title_buf[:t.title_len], payload[:t.title_len])
+		t.title_len = extension.sanitize_copy(t.title_buf[:], payload)
 	}
 	// OSC 7501 ; ? asks whether the terminal takes program status reports:
 	// agent TUIs (claude-code) only report once it says yes ("?" first).

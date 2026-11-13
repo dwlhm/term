@@ -4,6 +4,7 @@ package terminal_extension
 // subsequently written cell, and an empty URI clears it.
 
 import "core:strings"
+import "core:unicode/utf8"
 
 MAX_HYPERLINKS :: 64
 
@@ -41,11 +42,49 @@ hyperlinks_uri :: proc(table: ^Hyperlink_Table, link_id: u16) -> string {
 	return string(entry.uri[:entry.len])
 }
 
+@(private = "file")
+_hyperlink_scheme_equal :: proc(value, allowed: string) -> bool {
+	if len(value) != len(allowed) do return false
+	for i in 0..<len(value) {
+		b := value[i]
+		if b >= 'A' && b <= 'Z' do b += 'a' - 'A'
+		if b != allowed[i] do return false
+	}
+	return true
+}
+
+@(private = "file")
+_hyperlink_uri_allowed :: proc(uri: string) -> bool {
+	colon := strings.index_byte(uri, ':')
+	if colon <= 0 do return false
+	scheme := uri[:colon]
+	allowed := false
+	for candidate in ([?]string{"http", "https", "file", "mailto", "ssh"}) {
+		if _hyperlink_scheme_equal(scheme, candidate) {
+			allowed = true
+			break
+		}
+	}
+	if !allowed do return false
+
+	for i := 0; i < len(uri); {
+		r, size := utf8.decode_rune_in_string(uri[i:])
+		if size <= 0 || (r == utf8.RUNE_ERROR && size == 1) do return false
+		if r <= 0x20 || (r >= 0x7f && r <= 0x9f) do return false
+		i += size
+	}
+	return true
+}
+
 // hyperlinks_set makes `uri` the active hyperlink and returns its id. An empty
 // URI clears the active link, matching the protocol's terminator sequence.
 hyperlinks_set :: proc(table: ^Hyperlink_Table, uri: string) -> u16 {
 	if table == nil do return 0
 	if len(uri) == 0 {
+		table.active = 0
+		return 0
+	}
+	if !_hyperlink_uri_allowed(uri) {
 		table.active = 0
 		return 0
 	}
