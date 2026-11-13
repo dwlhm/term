@@ -140,6 +140,7 @@ core_attach_input :: proc(c: ^Core, f: ipc.Stream_Input) {
 	r := ipc.wire_reader(f.body)
 	switch f.kind {
 	case proto.MSG_V_INPUT:
+		if a.observe do return
 		// The typist owns the size first: its input is read at its size.
 		core_attach_touch(c, s, a)
 		s.input_gen = s.gen
@@ -147,8 +148,10 @@ core_attach_input :: proc(c: ^Core, f: ipc.Stream_Input) {
 		if core_stitch_hold(s, f.body) do return // delivered when the stitch ends
 		if !s.exited do core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, f.body)
 	case proto.MSG_V_TAKEOVER:
+		if a.observe do return
 		core_lease_takeover(c, s)
 	case proto.MSG_V_REPLY:
+		if a.observe do return
 		if core_stitch_hold(s, f.body) do return
 		if !s.exited do core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, f.body)
 	case proto.MSG_V_RESIZE:
@@ -163,6 +166,7 @@ core_attach_input :: proc(c: ^Core, f: ipc.Stream_Input) {
 			core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, transmute([]u8)string("\x1b[I" if focused else "\x1b[O"))
 		}
 	case proto.MSG_V_FACTS:
+		if a.observe do return
 		facts := proto.dec_facts(&r)
 		if ipc.wr_done(&r) && facts.cell_w > 0 && facts.cell_h > 0 {
 			terminal.terminal_set_cell_size(&s.sess.term, int(facts.cell_w), int(facts.cell_h))

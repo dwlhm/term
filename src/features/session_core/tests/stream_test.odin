@@ -65,7 +65,9 @@ test_resize_leader :: proc(t: ^testing.T) {
 	view_pump(o, 300)
 	session.session_write_string(sa, "\n")
 	view_pump(a, 300)
-	testing.expect_value(t, strings.count(screen_text(sa), "sz=24 80"), 3)
+	// An observe attach is read-only: its "\n" never reaches the program, so
+	// only the typist's two newlines print the size.
+	testing.expect_value(t, strings.count(screen_text(sa), "sz=24 80"), 2)
 	testing.expect(t, !contains(screen_text(sa), "40 120"), "an observer never leads")
 	for x in ([]^View{o, b, a}) do view_close(x)
 	testing.expect(t, tiers_stop(tiers), "tiers end")
