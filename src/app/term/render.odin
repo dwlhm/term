@@ -7,12 +7,12 @@ import "core:os"
 import "core:strings"
 import "core:time"
 import contract "../../core/render/contract"
-import chrome_render "../../core/render/chrome"
-import composer "../../core/composer"
-import pipeline "../../core/composer/pipeline"
-import scheduler "../../core/composer/scheduler"
-import frame "../../core/composer/frame"
-import chrome_splits "../../core/chrome/splits"
+import chrome_render "../../../packages/composer/chrome_gpu"
+import composer "../../../packages/composer"
+import pipeline "../../../packages/composer/pipeline"
+import scheduler "../../../packages/composer/scheduler"
+import frame "../../../packages/composer/frame"
+import chrome_splits "../../../packages/ui/splits"
 import tabs_feat "../../features/tabs"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
@@ -55,11 +55,23 @@ tab_title_mask_path :: proc(title: string, allocator := context.temp_allocator) 
 	return title
 }
 
+// app_pane_title resolves the user-facing title for a pane (e.g. masked cwd or foreground process).
+app_pane_title :: proc(app: ^Term_App, pane_id: u32, default_fallback: string = "Shell") -> string {
+	if app == nil || pane_id == 0 do return default_fallback
+	p := mux_feat.multiplexer_get_pane(&app.mux, pane_id)
+	if p == nil do return default_fallback
+	if p.kind == .Three_D do return "3D Canvas"
+	if p.kind == .Terminal && p.session != nil {
+		scratch_title: [512]u8
+		raw := sess_feat.session_resolve_title(p.session, scratch_title[:], default_fallback)
+		return tab_title_mask_path(raw, context.temp_allocator)
+	}
+	return default_fallback
+}
+
 // app_sync_tab_titles reads dynamic PTY foreground process, CWD, and OSC titles from active pane sessions and updates tabs
 app_sync_tab_titles :: proc(app: ^Term_App) -> (dirty: bool) {
 	if app == nil do return false
-
-	scratch_title: [512]u8
 
 	for i in 0..<len(app.tabs_mgr.entries) {
 		entry := &app.tabs_mgr.entries[i]
@@ -70,20 +82,11 @@ app_sync_tab_titles :: proc(app: ^Term_App) -> (dirty: bool) {
 			}
 		}
 
-		p := mux_feat.multiplexer_get_pane(&app.mux, pane_id)
-		if p == nil do continue
-
-		target_title: string = "Shell"
-		if p.kind == .Three_D {
-			target_title = "3D Canvas"
-		} else if p.kind == .Terminal && p.session != nil {
-			raw := sess_feat.session_resolve_title(p.session, scratch_title[:], "Shell")
-			target_title = tab_title_mask_path(raw, context.temp_allocator)
-		}
-
+		target_title := app_pane_title(app, pane_id, "Shell")
 		current := string(entry.title_buf[:entry.title_len])
 		if current != target_title {
 			tabs_feat.tabs_manager_set_title(&app.tabs_mgr, i, target_title)
+			chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
 			dirty = true
 		}
 	}
@@ -138,10 +141,12 @@ app_sync_layout_and_winsize :: proc(app: ^Term_App, sync_titles: bool = true) ->
 // via Frame_Scheduler.next_deadline on CURSOR_LAYER_ID, never a continuous 120Hz loop.
 app_needs_animation :: proc(app: ^Term_App) -> bool {
 	if app.layout.tab_bar_anim_t > 0.0 && app.layout.tab_bar_anim_t < 1.0 do return true
+	if app.layout.tab_drag.drop_animating || tab_drag_is_animating(&app.layout) do return true
 	if drop_effect_is_active(&app.drop_effect) do return true
 	if (app.cmd_center.visible && app.cmd_center.anim_t < 1.0) || app.cmd_center.closing do return true
 	if (app.quit.dialog.anim.visible && app.quit.dialog.anim.t < 1.0) || app.quit.dialog.anim.closing do return true
 	if (app.takeover.anim.visible && app.takeover.anim.t < 1.0) || app.takeover.anim.closing do return true
+	if divider_anim_is_active(&app.divider_anim) do return true
 	// the held-input warning is drawn until it times out
 	if app.automation_notice.session != nil && automation_notice_active(app.automation_notice, app.automation_notice.session) do return true
 	return false
@@ -160,7 +165,8 @@ app_sync_cursor_layer :: proc(app: ^Term_App, now_ns: u64) -> (damaged: bool) {
 	can_show := p != nil && p.kind == .Terminal && p.session != nil && foc_p != nil &&
 	            p.rect[2] > 0 && p.rect[3] > 0 &&
 	            foc_p.cursor.visible &&
-	            !app.cmd_center.visible && !app.quit.dialog.anim.visible && !app.takeover.anim.visible
+	            !app.cmd_center.visible && !app.quit.dialog.anim.visible && !app.takeover.anim.visible &&
+	            !tab_drag_is_active(&app.layout) && !app.layout.tab_rename.active
 
 	can_blink := can_show && app.window_focused && foc_p.cursor.blinking
 	toggled := cursor_update_blink(&app.cursor, now_ns, can_blink)
@@ -380,6 +386,15 @@ _app_frame_present :: proc(user: rawptr, tex: contract.Gpu_Texture, view: contra
 	return true
 }
 
+@(private)
+_app_wants_popup_layer :: proc(mux: ^mux_feat.Multiplexer) -> bool {
+	if mux == nil do return false
+	for &pane in mux.panes {
+		if pane.is_floating && pane.kind == .Terminal && pane.session != nil do return true
+	}
+	return false
+}
+
 // app_render_frame executes production frame_tick: rasters only dirty layers onto
 // a single CommandEncoder, composites via Composer_Pipeline, submits, and presents once.
 app_render_frame :: proc(app: ^Term_App, term_dirty: bool = true, chrome_event_dirty: bool = false) {
@@ -403,11 +418,13 @@ app_render_frame :: proc(app: ^Term_App, term_dirty: bool = true, chrome_event_d
 			&app.quit,
 			&app.takeover,
 			app.automation_notice,
+			&app.divider_anim,
 		) || chrome_dirty
 	}
 
 	now_ns := u64(time.duration_nanoseconds(time.since(app.start_time)))
 
+	composer_view_sync_popup(&app.composer, _app_wants_popup_layer(&app.mux))
 	if term_dirty {
 		pipeline.composer_pipeline_mark_dirty(&app.composer.pipe, TERMINAL_LAYER_ID)
 		scheduler.scheduler_mark_damage(&app.composer.sched, TERMINAL_LAYER_ID)

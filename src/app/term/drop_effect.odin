@@ -2,7 +2,7 @@ package term
 
 import "base:runtime"
 import "core:math"
-import chrome_dl "../../core/chrome/draw_list"
+import chrome_dl "../../../packages/ui/draw_list"
 
 MAX_WATER_SPLASHES   :: 32
 DROP_WAKE_SPACING    :: 55.0

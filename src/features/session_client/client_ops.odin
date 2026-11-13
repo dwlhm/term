@@ -143,7 +143,11 @@ client_spawn :: proc(c: ^Client, config: session.Session_Config) -> ^session.Ter
 	}
 	spec.cwd = config.cwd
 	spec.size = session.session_config_size(config)
-	return client_create(c, &spec)
+	sess := client_create(c, &spec)
+	if sess != nil && len(config.cwd) > 0 {
+		sess.info.cwd_len = copy(sess.info.cwd_buf[:], config.cwd)
+	}
+	return sess
 }
 // client_provider runs panes' programs as core sessions.
 client_provider :: proc(c: ^Client) -> session.Session_Provider {

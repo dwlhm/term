@@ -203,11 +203,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
     // Soft ambient drop shadow mode (border_width < 0.0 indicates negative blur radius)
     if (in.border_width < 0.0) {
-        let blur = -in.border_width;
-        if (d < 0.0) {
-            discard; // Keep the pane content and background untouched
-        }
-        let shadow_alpha = 1.0 - smoothstep(0.0, blur, d);
+        let blur = max(-in.border_width, 1.0);
+        let shadow_alpha = 1.0 - smoothstep(-blur * 0.45, blur, d);
         if (shadow_alpha <= 0.001) {
             discard;
         }

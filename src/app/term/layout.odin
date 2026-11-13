@@ -6,7 +6,36 @@ package term
 
 import "base:runtime"
 import "core:math"
-import chrome_splits "../../core/chrome/splits"
+import ui "../../../packages/ui"
+import comp "../../../packages/ui/components"
+import splits "../../../packages/ui/splits"
+
+Tab_Drag_State :: struct {
+	phase:             comp.Tab_Drag_Phase,
+	tab_idx:           int,
+	start_mx:          f32,
+	start_my:          f32,
+	current_mx:        f32,
+	current_my:        f32,
+	offset_x:          f32,
+	drop_animating:    bool,
+	drop_offset_x:     f32,
+	drop_tab_idx:      int,
+	grab_offset_x:     f32,
+	origin_active_idx: int,
+	target_pane_id:    u32,
+	target_canvas_idx: int,
+	drop_zone:         splits.Split_Drop_Zone,
+	lift_spring:       ui.Spring_1D,
+	gap_spring:        ui.Spring_1D,
+	card_x:            ui.Spring_1D,
+	card_y:            ui.Spring_1D,
+	preview_rect:      ui.Spring_Rect,
+	preview_alpha:     ui.Spring_1D,
+	slot_offsets:      [64]ui.Spring_1D,
+	graft_node:        ^splits.Split_Node,
+	graft_ratio:       ui.Spring_1D,
+}
 
 Layout_State :: struct {
 	screen_w:             f32,
@@ -19,6 +48,8 @@ Layout_State :: struct {
 	tab_bar_reveal_timer: f32, // Seconds to keep tab bar visible after an action in fullscreen
 	tab_bar_anim_t:       f32, // 0.0 (hidden) .. 1.0 (fully visible)
 	tab_scroll_offset:    f32, // Horizontal scroll offset for tab bar
+	tab_drag:             Tab_Drag_State,
+	tab_rename:           Tab_Rename_State,
 	metrics:              Visual_Metrics,
 }
 
@@ -96,6 +127,18 @@ layout_update :: proc(l: ^Layout_State, dt: f32) {
 	} else if l.tab_bar_anim_t > target_t {
 		l.tab_bar_anim_t = max(target_t, l.tab_bar_anim_t - speed * dt)
 	}
+
+	// Smooth drop-snap spring settling when tab drag is released
+	if l.tab_drag.drop_animating {
+		snap_speed: f32 = 24.0
+		decay := clamp(dt * snap_speed, 0.0, 1.0)
+		l.tab_drag.drop_offset_x += (0.0 - l.tab_drag.drop_offset_x) * decay
+		if abs(l.tab_drag.drop_offset_x) < 0.5 {
+			l.tab_drag.drop_offset_x = 0.0
+			l.tab_drag.drop_animating = false
+			l.tab_drag.drop_tab_idx = -1
+		}
+	}
 }
 
 // layout_compute_content_area returns the outer bounding rect for terminal panes
@@ -131,39 +174,6 @@ layout_compute_tab_bar_rect :: proc(l: ^Layout_State) -> [4]f32 {
 
 // layout_split_tree_with_uniform_gaps distributes target_rect recursively ensuring
 // the gap between adjacent child panes equals PANE_GAP (which equals WINDOW_MARGIN).
-layout_split_tree_with_uniform_gaps :: proc(node: ^chrome_splits.Split_Node, target_rect: [4]f32, gap: f32 = PANE_GAP) {
-	if node == nil do return
-	node.rect = target_rect
-
-	if node.kind == .Leaf do return
-
-	x := target_rect[0]
-	y := target_rect[1]
-	w := target_rect[2]
-	h := target_rect[3]
-	ratio := chrome_splits.split_effective_ratio(node)
-
-	if node.kind == .Horizontal {
-		avail_w := max(0.0, w - gap)
-		left_w := avail_w * ratio
-		right_w := avail_w - left_w
-
-		if node.left != nil {
-			layout_split_tree_with_uniform_gaps(node.left, {x, y, left_w, h}, gap)
-		}
-		if node.right != nil {
-			layout_split_tree_with_uniform_gaps(node.right, {x + left_w + gap, y, right_w, h}, gap)
-		}
-	} else if node.kind == .Vertical {
-		avail_h := max(0.0, h - gap)
-		top_h := avail_h * ratio
-		bottom_h := avail_h - top_h
-
-		if node.left != nil {
-			layout_split_tree_with_uniform_gaps(node.left, {x, y, w, top_h}, gap)
-		}
-		if node.right != nil {
-			layout_split_tree_with_uniform_gaps(node.right, {x, y + top_h + gap, w, bottom_h}, gap)
-		}
-	}
+layout_split_tree_with_uniform_gaps :: proc(node: ^splits.Split_Node, target_rect: [4]f32, gap: f32 = PANE_GAP) {
+	splits.split_layout_uniform_gaps(node, target_rect, gap)
 }

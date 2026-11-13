@@ -3,7 +3,9 @@ package term
 import "core:testing"
 
 import atlas "../../core/render/atlas"
-import chrome_dl "../../core/chrome/draw_list"
+import ui "../../../packages/ui"
+import comp "../../../packages/ui/components"
+import chrome_dl "../../../packages/ui/draw_list"
 import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"
 
@@ -66,7 +68,9 @@ test_pill_emit_noop_without_sessions :: proc(t: ^testing.T) {
 	defer chrome_dl.ui_draw_list_destroy(&dl)
 
 	g := tab_bar_geometry(&layout, 0)
-	session_pill_emit(&dl, &layout, g, nil, false)
+	if pp, pok := session_pill_props(&layout, g, nil, false); pok {
+		comp.status_pill_emit(&dl, pp)
+	}
 	testing.expect_value(t, len(dl.commands), 0)
 }
 
@@ -132,21 +136,37 @@ test_tab_bar_hover_reveals_inactive_close :: proc(t: ^testing.T) {
 	chrome_dl.ui_draw_list_init(&dl)
 	defer chrome_dl.ui_draw_list_destroy(&dl)
 
-	tab_bar_view_emit(&dl, &layout, &tabs, nil, nil)
+	tab_items_buf: [comp.MAX_RESOLVED_TABS]comp.Tab_Item_Props
+	pill_buf: [64]u8
+	scene: ui.Ui_Scene
+	ui.ui_scene_reset(&scene, layout.screen_w, layout.screen_h)
+
+	if tp, tok := tab_bar_view_props(&layout, &tabs, nil, nil, &tab_items_buf, &pill_buf); tok {
+		res := comp.tab_bar_resolve(&scene, tp)
+		comp.tab_bar_emit(&dl, res, tp)
+	}
 	close_count_idle := 0
 	for cmd in dl.commands do if cmd.kind == .Text_Run && cmd.text == "✕" do close_count_idle += 1
 	testing.expect_value(t, close_count_idle, 1)
 
 	chrome_dl.ui_draw_list_clear(&dl)
+	ui.ui_scene_reset(&scene, layout.screen_w, layout.screen_h)
 	layout.tab_bar_hover = {kind = .Tab, tab_idx = 1}
-	tab_bar_view_emit(&dl, &layout, &tabs, nil, nil)
+	if tp, tok := tab_bar_view_props(&layout, &tabs, nil, nil, &tab_items_buf, &pill_buf); tok {
+		res := comp.tab_bar_resolve(&scene, tp)
+		comp.tab_bar_emit(&dl, res, tp)
+	}
 	close_count_hovered := 0
 	for cmd in dl.commands do if cmd.kind == .Text_Run && cmd.text == "✕" do close_count_hovered += 1
 	testing.expect_value(t, close_count_hovered, 2)
 
 	chrome_dl.ui_draw_list_clear(&dl)
+	ui.ui_scene_reset(&scene, layout.screen_w, layout.screen_h)
 	layout.tab_bar_hover = {kind = .Tab_Close, tab_idx = 0}
-	tab_bar_view_emit(&dl, &layout, &tabs, nil, nil)
+	if tp, tok := tab_bar_view_props(&layout, &tabs, nil, nil, &tab_items_buf, &pill_buf); tok {
+		res := comp.tab_bar_resolve(&scene, tp)
+		comp.tab_bar_emit(&dl, res, tp)
+	}
 	has_tip_label, has_tip_keycap, has_shadow := false, false, false
 	for cmd in dl.commands {
 		if cmd.kind == .Text_Run && cmd.text == "Close Tab" do has_tip_label = true
@@ -186,4 +206,56 @@ test_tab_bar_edge_and_clipped_states :: proc(t: ^testing.T) {
 	h_sliver, _ := tab_bar_hit_test(&layout, 2, 0, g.tabs_x + 15.0, g.tab_y + g.tab_h * 0.5)
 	testing.expect_value(t, h_sliver.kind, Tab_Bar_Hover_Kind.Tab)
 	testing.expect_value(t, h_sliver.tab_idx, 0)
+}
+
+@test
+test_tab_bar_drag_clean_rendering :: proc(t: ^testing.T) {
+	layout: Layout_State
+	layout_init(&layout, 2.0, 8, 8, 0.45)
+	layout.screen_w = 1200
+	layout.tab_bar_anim_t = 1.0
+
+	tabs: tabs_feat.Tabs_Manager
+	tabs_feat.tabs_manager_init(&tabs, layout_compute_tab_bar_rect(&layout))
+	defer tabs_feat.tabs_manager_destroy(&tabs)
+	tabs_feat.tabs_manager_create_tab(&tabs, "~/project/term", 1)
+	tabs_feat.tabs_manager_create_tab(&tabs, "~/project/term", 2)
+
+	// In active drag reordering, only the active/dragged tab emits a solid capsule,
+	// inactive tabs have no background box (never "dua kotak terpisah"), and no detached shadows.
+	layout.tab_drag = {
+		phase    = .Reorder,
+		tab_idx  = 0,
+		offset_x = 60.0,
+		card_x   = {val = 140.0, target = 140.0},
+		card_y   = {val = 6.0, target = 6.0},
+	}
+
+	dl: chrome_dl.Ui_Draw_List
+	chrome_dl.ui_draw_list_init(&dl)
+	defer chrome_dl.ui_draw_list_destroy(&dl)
+
+	tab_items_buf: [comp.MAX_RESOLVED_TABS]comp.Tab_Item_Props
+	pill_buf: [64]u8
+	scene: ui.Ui_Scene
+	ui.ui_scene_reset(&scene, layout.screen_w, layout.screen_h)
+	if tp, tok := tab_bar_view_props(&layout, &tabs, nil, nil, &tab_items_buf, &pill_buf); tok {
+		res := comp.tab_bar_resolve(&scene, tp)
+		comp.tab_bar_emit(&dl, res, tp)
+	}
+
+	shadow_count := 0
+	border_count := 0
+	tab_rect_count := 0
+	g := tab_bar_geometry(&layout, 0)
+	for cmd in dl.commands {
+		if cmd.kind == .Shadow do shadow_count += 1
+		if cmd.kind == .Border do border_count += 1
+		if cmd.kind == .Rounded_Rect && cmd.rect[3] == g.tab_h {
+			tab_rect_count += 1
+		}
+	}
+	testing.expect_value(t, shadow_count, 0)
+	testing.expect_value(t, border_count, 0)
+	testing.expect_value(t, tab_rect_count, 1) // Only the single active/dragged capsule!
 }

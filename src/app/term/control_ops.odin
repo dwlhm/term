@@ -19,8 +19,8 @@ import client_feat "../../features/session_client"
 import mux_feat "../../features/multiplexer"
 import tabs_feat "../../features/tabs"
 import damage "../../core/terminal/damage"
-import chrome_splits "../../core/chrome/splits"
-import chrome_render "../../core/render/chrome"
+import chrome_splits "../../../packages/ui/splits"
+import chrome_render "../../../packages/composer/chrome_gpu"
 
 // app_control_start (Primary only, called from main() BEFORE app_init):
 // resolve proto.control_endpoint and open app.control as a .Line Server whose
@@ -180,7 +180,8 @@ _control_tab :: proc(app: ^Term_App, id: u32, b: ^strings.Builder) -> bool {
 		ctrl_feat.control_write_err(b, .Internal, "failed to spawn terminal pane")
 		return false
 	}
-	_, new_tab_idx := tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, "Shell", new_p)
+	title := app_pane_title(app, new_p, "Shell")
+	_, new_tab_idx := tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, title, new_p)
 	if new_tab_idx >= 0 do app_select_tab(app, new_tab_idx)
 	app_show_window(app)
 	ctrl_feat.control_write_ok(b)

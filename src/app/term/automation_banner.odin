@@ -7,7 +7,8 @@ package term
 
 import "core:fmt"
 import "core:time"
-import chrome_dl "../../core/chrome/draw_list"
+import ui "../../../packages/ui"
+import comp "../../../packages/ui/components"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 
@@ -37,34 +38,36 @@ automation_notice_active :: proc(n: Automation_Notice, sess: ^sess_feat.Terminal
 	return sess != nil && n.session == sess && time.tick_diff(time.tick_now(), n.until) > 0
 }
 
-// automation_banner_emit draws a pane's banner; notice is the pane's active
-// notice, if any.
-automation_banner_emit :: proc(dl: ^chrome_dl.Ui_Draw_List, layout: ^Layout_State, pane: ^mux_feat.Pane_Entry, notice: Maybe(Automation_Notice_Kind)) {
-	if layout == nil || pane.session == nil do return
+// automation_banner_props builds Notice_Banner_Props for a pane's banner.
+automation_banner_props :: proc(
+	layout: ^Layout_State,
+	pane: ^mux_feat.Pane_Entry,
+	notice: Maybe(Automation_Notice_Kind),
+) -> (props: comp.Notice_Banner_Props, ok: bool) {
+	if layout == nil || pane == nil || pane.session == nil do return {}, false
 	owner, pass := sess_feat.session_controller(pane.session)
 	kind, noticed := notice.?
-	if len(owner) == 0 && !(noticed && kind == .None) do return
+	if len(owner) == 0 && !(noticed && kind == .None) do return {}, false
 	held := noticed && kind == .Held
 	text: string
-	dot := COLOR_CHROME_ACCENT
+	dot := ui.COLOR_CHROME_ACCENT
 	switch {
 	case len(owner) == 0:
-		text, dot = "No automation drives a pane here", COLOR_CHROME_TEXT_FAINT
+		text, dot = "No automation drives a pane here", ui.COLOR_CHROME_TEXT_FAINT
 	case pass:
-		text, dot = fmt.tprintf("%s waits for you: type here", owner), COLOR_CHROME_SUCCESS
+		text, dot = fmt.tprintf("%s waits for you: type here", owner), ui.COLOR_CHROME_SUCCESS
 	case held:
-		text, dot = fmt.tprintf("%s holds this session: your input is held · ⇧⌘. take over", owner), COLOR_CHROME_WARNING
+		text, dot = fmt.tprintf("%s holds this session: your input is held · ⇧⌘. take over", owner), ui.COLOR_CHROME_WARNING
 	case:
 		text = fmt.tprintf("%s drives this session · ⇧⌘. take over", owner)
 	}
-	s := layout.metrics.scale
-	th := FONT_CHROME_META * s
-	w := min(chrome_text_width(layout.metrics, text, th) + 34.0 * s, pane.rect[2] - 16.0 * s)
-	if w <= 40.0 * s do return
-	r := [4]f32{pane.rect[0] + pane.rect[2] - w - 8.0 * s, pane.rect[1] + 8.0 * s, w, 24.0 * s}
-	bg := COLOR_CHROME_ACCENT_SOFT if pass || held else COLOR_CHROME_RAISED
-	chrome_dl.ui_draw_rounded_rect(dl, r, bg, 12.0 * s)
-	chrome_dl.ui_draw_border(dl, r, COLOR_CHROME_BORDER, 12.0 * s, {}, 1.0 * s)
-	chrome_dl.ui_draw_rounded_rect(dl, {r[0] + 10.0 * s, r[1] + 9.0 * s, 6.0 * s, 6.0 * s}, dot, 3.0 * s)
-	chrome_dl.ui_draw_text(dl, {r[0] + 22.0 * s, r[1] + (r[3] - th) * 0.5, w - 30.0 * s, th}, text, COLOR_CHROME_TEXT)
+	return comp.Notice_Banner_Props{
+		pane_box     = ui.box_from_rect(pane.rect),
+		text         = text,
+		dot_color    = dot,
+		highlight_bg = pass || held,
+		scale        = layout.metrics.scale,
+		alpha        = 1.0,
+		measure      = metrics_text_measure(&layout.metrics),
+	}, true
 }

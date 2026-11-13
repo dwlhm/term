@@ -2,7 +2,7 @@ package term
 
 // Command Center → app actions bridge.
 
-import chrome_render "../../core/render/chrome"
+import chrome_render "../../../packages/composer/chrome_gpu"
 import sess_feat "../../features/session"
 import client_feat "../../features/session_client"
 

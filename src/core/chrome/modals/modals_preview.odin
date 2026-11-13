@@ -6,7 +6,7 @@ package modals
 // Invariant: ZERO GPU Dependencies.
 
 import "core:strings"
-import "../draw_list"
+import "../../../../packages/ui/draw_list"
 
 // preview_modal_normal emits a standard command palette dialog (600x350) centered in viewport.
 preview_modal_normal :: proc(dl: ^draw_list.Ui_Draw_List, viewport: [4]f32) {

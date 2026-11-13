@@ -6,6 +6,7 @@ package term
 // switch, query change or refresh (command_center_rank.odin).
 
 import "vendor:sdl3"
+import ui "../../../packages/ui"
 import tabs_feat "../../features/tabs"
 import sess_feat "../../features/session"
 
@@ -50,13 +51,6 @@ Command_Center_State :: struct {
 	accum_wheel:   f32,
 	anim_t:        f32,
 	closing:       bool,
-	// Written by the renderer on every emit, read by click/motion hit tests.
-	modal_rect:     [4]f32,
-	search_rect:    [4]f32,
-	chip_rects:     [Command_Center_Mode][4]f32,
-	row_rects:      [COMMAND_CENTER_VISIBLE_CAP][4]f32,
-	row_rect_idx:   [COMMAND_CENTER_VISIBLE_CAP]int,
-	row_rect_count: int,
 }
 
 // _first_selectable returns the first non-header row (0 when none).
@@ -138,14 +132,6 @@ _step :: proc(cc: ^Command_Center_State, dir: int) {
 		if cc.rows[idx].kind != .Header do break
 	}
 	_select_row(cc, idx)
-}
-
-@(private = "file")
-_row_at :: proc(cc: ^Command_Center_State, mx, my: f32) -> int {
-	for i in 0..<cc.row_rect_count {
-		if tab_bar_point_in(cc.row_rects[i], mx, my) do return cc.row_rect_idx[i]
-	}
-	return -1
 }
 
 command_center_init :: proc(cc: ^Command_Center_State) {
@@ -240,24 +226,37 @@ command_center_handle_text :: proc(cc: ^Command_Center_State, text: string, src:
 	if text_input_insert(&cc.input, text) do command_center_refresh(cc, src)
 }
 
-command_center_handle_click :: proc(cc: ^Command_Center_State, mx, my: f32, src: Command_Center_Sources) -> Command_Center_Result {
+command_center_handle_click :: proc(
+	cc: ^Command_Center_State,
+	scene: ^ui.Ui_Scene,
+	modal_box: ui.Ui_Box,
+	mx, my: f32,
+	src: Command_Center_Sources,
+) -> Command_Center_Result {
 	if cc == nil || !cc.visible do return {}
-	for m in Command_Center_Mode {
-		if !tab_bar_point_in(cc.chip_rects[m], mx, my) do continue
-		cc.mode = m
-		text_input_clear(&cc.input)
-		_rebuild(cc, src)
-		return {handled = true}
+	hit, ok := ui.ui_scene_hit_test(scene, mx, my)
+	if ok {
+		if hit.kind == .Modal_Chip && hit.index >= 0 && hit.index < len(Command_Center_Mode) {
+			cc.mode = Command_Center_Mode(hit.index)
+			text_input_clear(&cc.input)
+			_rebuild(cc, src)
+			return {handled = true}
+		}
+		if hit.kind == .Modal_Row && hit.index >= 0 && hit.index < cc.row_count {
+			return _activate_row(cc, src, hit.index)
+		}
 	}
-	if idx := _row_at(cc, mx, my); idx >= 0 do return _activate_row(cc, src, idx)
-	if !tab_bar_point_in(cc.modal_rect, mx, my) do command_center_close(cc)
+	if !tab_bar_point_in(ui.box_rect(modal_box), mx, my) do command_center_close(cc)
 	return {handled = true}
 }
 
-command_center_handle_motion :: proc(cc: ^Command_Center_State, mx, my: f32) -> (changed: bool) {
+command_center_handle_motion :: proc(cc: ^Command_Center_State, scene: ^ui.Ui_Scene, mx, my: f32) -> (changed: bool) {
 	if cc == nil || !cc.visible do return false
-	idx := _row_at(cc, mx, my)
-	if idx >= 0 && cc.rows[idx].kind == .Header do idx = -1
+	idx := -1
+	hit, ok := ui.ui_scene_hit_test(scene, mx, my)
+	if ok && hit.kind == .Modal_Row && hit.index >= 0 && hit.index < cc.row_count {
+		if cc.rows[hit.index].kind != .Header do idx = hit.index
+	}
 	changed = idx != cc.hover_idx
 	cc.hover_idx = idx
 	return

@@ -16,25 +16,24 @@ Text_Input :: struct {
 	sel_active: bool,
 }
 
-text_input_init :: proc(ti: ^Text_Input) {
-	if ti == nil do return
-	ti.len = 0
-	ti.cursor = 0
-	ti.sel_anchor = 0
-	ti.sel_active = false
-}
-
 text_input_clear :: proc(ti: ^Text_Input) {
 	if ti == nil do return
-	ti.len = 0
-	ti.cursor = 0
-	ti.sel_anchor = 0
-	ti.sel_active = false
+	ti^ = {}
+}
+
+text_input_init :: proc(ti: ^Text_Input) {
+	text_input_clear(ti)
 }
 
 text_input_as_string :: proc(ti: ^Text_Input) -> string {
 	if ti == nil || ti.len <= 0 do return ""
 	return string(ti.buf[:ti.len])
+}
+
+text_input_selected_string :: proc(ti: ^Text_Input) -> string {
+	s, e, active := text_input_selection_range(ti)
+	if !active || s < 0 || e > ti.len || s >= e do return ""
+	return string(ti.buf[s:e])
 }
 
 text_input_selection_range :: proc(ti: ^Text_Input) -> (start: int, end: int, active: bool) {
@@ -94,6 +93,18 @@ text_input_delete_back :: proc(ti: ^Text_Input) -> bool {
 	copy(ti.buf[prev:], ti.buf[ti.cursor:ti.len])
 	ti.len -= codepoint_len
 	ti.cursor = prev
+	return true
+}
+
+text_input_delete_forward :: proc(ti: ^Text_Input) -> bool {
+	if ti == nil do return false
+	if text_input_delete_selection(ti) do return true
+	if ti.cursor >= ti.len do return false
+	next := ti.cursor + 1
+	for next < ti.len && (ti.buf[next] & 0xC0) == 0x80 do next += 1
+	codepoint_len := next - ti.cursor
+	copy(ti.buf[ti.cursor:], ti.buf[next:ti.len])
+	ti.len -= codepoint_len
 	return true
 }
 
@@ -206,6 +217,7 @@ text_input_handle_key :: proc(ti: ^Text_Input, key: sdl3.Keycode, mod: sdl3.Keym
 	}
 	switch key {
 	case sdl3.K_BACKSPACE: return text_input_delete_back(ti), true
+	case sdl3.K_DELETE:    return text_input_delete_forward(ti), true
 	case sdl3.K_LEFT:
 		word := is_alt || is_ctrl
 		text_input_move_cursor(ti, forward = false, word_jump = word, select = is_shift)

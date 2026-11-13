@@ -63,8 +63,13 @@ core_session_create :: proc(c: ^Core, spec_payload: []u8, size: proto.Size_Msg) 
 	r := ipc.wire_reader(spec_payload)
 	spec: proto.Spawn_Msg
 	proto.dec_spawn(&r, &spec)
-	if r.ok && len(spec.name) > 0 {
-		s.name_len = copy(s.name_buf[:], spec.name)
+	if r.ok {
+		if len(spec.name) > 0 {
+			s.name_len = copy(s.name_buf[:], spec.name)
+		}
+		if len(spec.cwd) > 0 {
+			s.sess.info.cwd_len = copy(s.sess.info.cwd_buf[:], spec.cwd)
+		}
 	}
 	core_holder_send(c, hi, proto.MSG_SPAWN, s.id, spec_payload)
 	core_broadcast_row(c, s)

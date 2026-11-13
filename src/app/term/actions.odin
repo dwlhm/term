@@ -9,14 +9,14 @@ import "core:os"
 import "core:strings"
 
 import plat_win "../../platform/window"
-import chrome_splits "../../core/chrome/splits"
+import chrome_splits "../../../packages/ui/splits"
 import tabs_feat "../../features/tabs"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import terminal_grid "../../core/terminal/grid"
 import damage "../../core/terminal/damage"
 import core_terminal "../../core/terminal"
-import chrome_render "../../core/render/chrome"
+import chrome_render "../../../packages/composer/chrome_gpu"
 import telemetry "../../features/telemetry"
 
 _app_osc_52_sink :: proc(user_data: rawptr, text: string) -> bool {
@@ -361,7 +361,8 @@ app_execute_action :: proc(app: ^Term_App, act: Action_Id) {
 	case .Tab_New:
 		new_p, ok := app_spawn_terminal_pane(app, 24, 80)
 		if !ok do return
-		_, new_idx := tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, "Shell", new_p)
+		title := app_pane_title(app, new_p, "Shell")
+		_, new_idx := tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, title, new_p)
 		if new_idx >= 0 {
 			app_select_tab(app, new_idx)
 		}

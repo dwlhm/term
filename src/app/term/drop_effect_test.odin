@@ -2,7 +2,7 @@ package term
 
 import "core:math"
 import "core:testing"
-import chrome_dl "../../core/chrome/draw_list"
+import chrome_dl "../../../packages/ui/draw_list"
 
 @test
 test_escape_shell_path :: proc(t: ^testing.T) {

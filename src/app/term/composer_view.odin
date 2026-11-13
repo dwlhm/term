@@ -5,15 +5,18 @@ package term
 
 import "base:runtime"
 import contract "../../core/render/contract"
-import composer "../../core/composer"
-import pipeline "../../core/composer/pipeline"
-import scheduler "../../core/composer/scheduler"
+import composer "../../../packages/composer"
+import pipeline "../../../packages/composer/pipeline"
+import scheduler "../../../packages/composer/scheduler"
 
 TERMINAL_LAYER_ID: composer.Layer_Id : 101
 POPUP_LAYER_ID:    composer.Layer_Id : 125
 CURSOR_LAYER_ID:   composer.Layer_Id : 151
 CHROME_LAYER_ID:   composer.Layer_Id : 201
 
+COMPOSER_LAYER_ORDER :: [4]composer.Layer_Id{
+	TERMINAL_LAYER_ID, CHROME_LAYER_ID, POPUP_LAYER_ID, CURSOR_LAYER_ID,
+}
 COMPOSER_LAYER_BUCKET :: u32(256)
 
 @(private)
@@ -62,7 +65,6 @@ composer_view_init :: proc(
 	w := _quantize_layer_cap(0, u32(screen_w))
 	h := _quantize_layer_cap(0, u32(screen_h))
 	_acquire_full_layer(cv, TERMINAL_LAYER_ID, .Terminal, w, h)
-	_acquire_full_layer(cv, POPUP_LAYER_ID, .Terminal, w, h)
 	_acquire_full_layer(cv, CHROME_LAYER_ID, .Chrome, w, h)
 
 	lcur, ok_cur := pipeline.composer_pipeline_acquire_layer(&cv.pipe, CURSOR_LAYER_ID, .Overlay, 16, 16)
@@ -74,7 +76,7 @@ composer_view_init :: proc(
 	pipeline.composer_pipeline_mark_dirty(&cv.pipe, CURSOR_LAYER_ID)
 	scheduler.scheduler_mark_damage(&cv.sched, CURSOR_LAYER_ID)
 
-	order := [4]composer.Layer_Id{TERMINAL_LAYER_ID, CHROME_LAYER_ID, POPUP_LAYER_ID, CURSOR_LAYER_ID}
+	order := COMPOSER_LAYER_ORDER
 	pipeline.composer_pipeline_set_layer_order(&cv.pipe, order[:])
 	return true
 }
@@ -107,8 +109,25 @@ composer_view_resize :: proc(cv: ^Composer_View, screen_w, screen_h: f32) {
 	ch := _quantize_layer_cap(cur_lc.height if cur_lc != nil else 0, u32(screen_h))
 
 	_acquire_full_layer(cv, TERMINAL_LAYER_ID, .Terminal, tw, th)
-	_acquire_full_layer(cv, POPUP_LAYER_ID, .Terminal, pw, ph)
+	if cur_lp != nil {
+		_acquire_full_layer(cv, POPUP_LAYER_ID, .Terminal, pw, ph)
+	}
 	_acquire_full_layer(cv, CHROME_LAYER_ID, .Chrome, cw, ch)
+}
+
+composer_view_sync_popup :: proc(cv: ^Composer_View, want: bool) {
+	if cv == nil do return
+	popup := pipeline.composer_pipeline_get_layer(&cv.pipe, POPUP_LAYER_ID)
+	if want {
+		if popup != nil do return
+		w := _quantize_layer_cap(0, u32(cv.screen_w))
+		h := _quantize_layer_cap(0, u32(cv.screen_h))
+		_acquire_full_layer(cv, POPUP_LAYER_ID, .Terminal, w, h)
+		order := COMPOSER_LAYER_ORDER
+		pipeline.composer_pipeline_set_layer_order(&cv.pipe, order[:])
+	} else if popup != nil {
+		pipeline.composer_pipeline_release_layer(&cv.pipe, POPUP_LAYER_ID)
+	}
 }
 
 composer_view_get_layers :: proc(

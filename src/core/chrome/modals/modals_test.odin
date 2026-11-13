@@ -6,7 +6,7 @@ package modals
 
 import "core:mem"
 import "core:testing"
-import "../draw_list"
+import "../../../../packages/ui/draw_list"
 
 @test
 test_modal_visibility_toggle :: proc(t: ^testing.T) {

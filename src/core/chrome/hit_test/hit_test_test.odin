@@ -6,8 +6,8 @@ package hit_test
 
 import "core:math"
 import "core:testing"
-import "../draw_list"
-import "../splits"
+import "../../../../packages/ui/draw_list"
+import "../../../../packages/ui/splits"
 import "../tabs"
 import cursor "../../cursor"
 

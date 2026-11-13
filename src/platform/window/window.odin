@@ -137,6 +137,7 @@ when ODIN_OS != .Darwin {
 	platform_show_context_menu :: proc(sdl_window: ^sdl3.Window, x, y: f32, items: []Platform_Menu_Item) -> int {
 		return 0
 	}
+	platform_set_window_movable :: proc(sdl_window: ^sdl3.Window, movable: bool) {}
 	platform_disable_press_and_hold :: proc() {}
 	platform_setup_unified_titlebar :: proc(sdl_window: ^sdl3.Window) -> bool { return false }
 	platform_setup_metal_layer :: proc(sdl_window: ^sdl3.Window, is_opaque: bool = false) -> bool { return false }

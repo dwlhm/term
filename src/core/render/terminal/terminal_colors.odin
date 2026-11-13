@@ -10,22 +10,22 @@ COLOR_WORDS_PER_CELL :: 3 // fg ARGB, bg ARGB, underline ARGB (0 = use fg)
 COLOR_BYTES_PER_CELL :: COLOR_WORDS_PER_CELL * size_of(u32)
 
 RAW_PALETTE_COLORS: [16][3]u8 = {
-	{20, 23, 31},    // 0: Default Dark Background ({0.08, 0.09, 0.12})
-	{224, 108, 117}, // 1: Red
-	{152, 195, 121}, // 2: Green
-	{229, 192, 123}, // 3: Yellow
-	{97, 175, 239},  // 4: Blue
-	{198, 120, 221}, // 5: Magenta
-	{86, 182, 194},  // 6: Cyan
-	{171, 178, 191}, // 7: Light Gray
-	{92, 99, 112},   // 8: Dark Gray
-	{255, 120, 130}, // 9: Bright Red
-	{170, 220, 130}, // 10: Bright Green
-	{255, 210, 130}, // 11: Bright Yellow
-	{110, 190, 255}, // 12: Bright Blue
-	{220, 140, 240}, // 13: Bright Magenta
-	{100, 200, 220}, // 14: Bright Cyan
-	{240, 240, 245}, // 15: Bright White
+	{30, 30, 46},    // 0: Base (#1e1e2e)
+	{243, 139, 168}, // 1: Red (#f38ba8)
+	{166, 227, 161}, // 2: Green (#a6e3a1)
+	{249, 226, 175}, // 3: Yellow (#f9e2af)
+	{137, 180, 250}, // 4: Blue (#89b4fa)
+	{203, 166, 247}, // 5: Magenta / Mauve (#cba6f7)
+	{148, 226, 213}, // 6: Cyan / Teal (#94e2d5)
+	{186, 194, 222}, // 7: Light Gray / Subtext1 (#bac2de)
+	{88, 91, 112},   // 8: Dark Gray / Surface2 (#585b70)
+	{243, 139, 168}, // 9: Bright Red (#f38ba8)
+	{166, 227, 161}, // 10: Bright Green (#a6e3a1)
+	{249, 226, 175}, // 11: Bright Yellow (#f9e2af)
+	{137, 180, 250}, // 12: Bright Blue (#89b4fa)
+	{203, 166, 247}, // 13: Bright Magenta (#cba6f7)
+	{148, 226, 213}, // 14: Bright Cyan (#94e2d5)
+	{205, 214, 244}, // 15: Bright White / Text (#cdd6f4)
 }
 
 PALETTE_PRECOMPUTED: [16][4]f32

@@ -11,9 +11,9 @@ import "vendor:sdl3"
 import cursor "../../core/cursor"
 import plat_win "../../platform/window"
 import contract "../../core/render/contract"
-import chrome_render "../../core/render/chrome"
-import chrome_hit "../../core/chrome/hit_test"
-import chrome_splits "../../core/chrome/splits"
+import chrome_render "../../../packages/composer/chrome_gpu"
+import ui "../../../packages/ui"
+import chrome_splits "../../../packages/ui/splits"
 import damage "../../core/terminal/damage"
 import ie "../../core/terminal/input_encode"
 import tabs_feat "../../features/tabs"
@@ -23,6 +23,33 @@ import sess_feat "../../features/session"
 // FRAME_TICK_MS is the WaitEventTimeout wake interval: it paces cursor blink and
 // tab-bar animation, and bounds PTY output latency when no SDL event arrives.
 FRAME_TICK_MS :: 8
+
+@(private = "file")
+_scene_tab_bar_hit :: proc(cv: ^Chrome_View, mx, my: f32) -> (hover: Tab_Bar_Hover, in_bar: bool) {
+	hover = {kind = .None, tab_idx = -1}
+	if cv == nil do return hover, false
+	hit, ok := ui.ui_scene_hit_test(&cv.scene, mx, my)
+	if !ok do return hover, false
+	#partial switch hit.kind {
+	case .Tab_Overview:       return {kind = .Overview, tab_idx = -1}, true
+	case .Tab_New:            return {kind = .New_Tab, tab_idx = -1}, true
+	case .Session_Pill:       return {kind = .Session_Pill, tab_idx = -1}, true
+	case .Tab_Close:          return {kind = .Tab_Close, tab_idx = hit.index}, true
+	case .Tab_Item:           return {kind = .Tab, tab_idx = hit.index}, true
+	case .Tab_Bar_Background: return hover, true
+	}
+	return hover, false
+}
+
+@(private = "file")
+_scene_divider_hit :: proc(cv: ^Chrome_View, mx, my: f32) -> (node: ^chrome_splits.Split_Node, ok: bool) {
+	if cv == nil do return nil, false
+	hit, hit_ok := ui.ui_scene_hit_test(&cv.scene, mx, my)
+	if !hit_ok || hit.kind != .Split_Divider do return nil, false
+	if hit.index < 0 || hit.index >= cv.resolved_dividers.count do return nil, false
+	node = cv.resolved_dividers.nodes[hit.index]
+	return node, node != nil
+}
 
 app_handle_window_resize :: proc(app: ^Term_App) -> bool {
 	curr_fs := plat_win.platform_is_fullscreen(app.window.handle)
@@ -134,7 +161,7 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 		return
 	}
 	if app.cmd_center.visible {
-		res := command_center_handle_click(&app.cmd_center, mx, my, app_command_center_sources(app))
+		res := command_center_handle_click(&app.cmd_center, &app.chrome_view.scene, app.chrome_view.resolved_cc.modal_box, mx, my, app_command_center_sources(app))
 		if res.handled {
 			app_apply_command_center_result(app, res)
 			return
@@ -142,8 +169,20 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 	}
 
 	// Click on tab pills, buttons, or free space in tab bar
-	pill_w := session_pill_width(&app.layout, &app.session_reg)
-	if hover, in_bar := tab_bar_hit_test(&app.layout, len(app.tabs_mgr.entries), pill_w, mx, my); in_bar {
+	if hover, in_bar := _scene_tab_bar_hit(&app.chrome_view, mx, my); in_bar {
+		if ev.button == sdl3.BUTTON_MIDDLE {
+			if hover.kind == .Tab || hover.kind == .Tab_Close {
+				app_close_tab(app, hover.tab_idx)
+				app.layout.tab_bar_hover = {kind = .None, tab_idx = -1}
+			}
+			return
+		}
+		if ev.button == sdl3.BUTTON_RIGHT {
+			if hover.kind == .Tab || hover.kind == .Tab_Close {
+				app_show_tab_context_menu(app, hover.tab_idx, mx, my)
+			}
+			return
+		}
 		switch hover.kind {
 		case .Overview:
 			app_execute_action(app, .Tab_Overview_Toggle)
@@ -153,11 +192,18 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 			app_execute_action(app, .Sessions_Toggle)
 		case .Tab_Close:
 			app_close_tab(app, hover.tab_idx)
-			new_hover, _ := tab_bar_hit_test(&app.layout, len(app.tabs_mgr.entries), session_pill_width(&app.layout, &app.session_reg), mx, my)
-			app.layout.tab_bar_hover = new_hover
+			app.layout.tab_bar_hover = {kind = .None, tab_idx = -1}
 		case .Tab:
-			app_select_tab(app, hover.tab_idx)
+			if ev.clicks == 2 {
+				app_tab_start_rename(app, hover.tab_idx)
+			} else {
+				if app.layout.tab_rename.active && app.layout.tab_rename.tab_idx != hover.tab_idx {
+					app_tab_commit_rename(app)
+				}
+				app_tab_drag_start(app, hover.tab_idx, mx, my)
+			}
 		case .None:
+			plat_win.platform_set_window_movable(app.window.handle, true)
 			if ev.clicks == 2 {
 				plat_win.platform_toggle_maximize(app.window.handle)
 			}
@@ -202,19 +248,17 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 
 	// 4. Left-click on split divider or drag handle button
 	if ev.button == sdl3.BUTTON_LEFT {
-		_, active_tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
-		if active_tab != nil && active_tab.split_tree != nil {
-			hit := chrome_hit.chrome_hit_test(nil, active_tab.split_tree, {mx, my})
-			if hit.kind == .Split_Divider && hit.split_node != nil {
-				app.mouse.is_dragging_divider = true
-				app.mouse.drag_split_node = hit.split_node
-				app.mouse.is_down = true
-				app.mouse.button = u8(ev.button)
-				shape := cursor.Mouse_Cursor.Col_Resize if (hit.split_node.kind == .Horizontal) else cursor.Mouse_Cursor.Row_Resize
-				app_set_mouse_cursor(shape)
-				chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
-				return
-			}
+		if split_node, ok := _scene_divider_hit(&app.chrome_view, mx, my); ok {
+			app.mouse.is_dragging_divider = true
+			app.mouse.drag_split_node = split_node
+			app.mouse.is_down = true
+			app.mouse.button = u8(ev.button)
+			shape := cursor.Mouse_Cursor.Col_Resize if (split_node.kind == .Horizontal) else cursor.Mouse_Cursor.Row_Resize
+			app_set_mouse_cursor(shape)
+			axis_pos := my if (split_node.kind == .Horizontal) else mx
+			divider_anim_on_drag(&app.divider_anim, split_node, axis_pos, app.layout.metrics.scale)
+			chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+			return
 		}
 	}
 
@@ -277,8 +321,7 @@ app_handle_mouse_wheel :: proc(app: ^Term_App, ev: sdl3.MouseWheelEvent) {
 		app.layout.tab_scroll_offset += wheel_delta
 		pill_w := session_pill_width(&app.layout, &app.session_reg)
 		layout_tab_bar_clamp_scroll(&app.layout, len(app.tabs_mgr.entries), pill_w)
-		new_hover, _ := tab_bar_hit_test(&app.layout, len(app.tabs_mgr.entries), pill_w, mx, my)
-		app.layout.tab_bar_hover = new_hover
+		app.layout.tab_bar_hover = {kind = .None, tab_idx = -1}
 		chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
 		app.layout.tab_bar_reveal_timer = 2.0
 		return
@@ -351,6 +394,9 @@ app_handle_text_input :: proc(app: ^Term_App, text: string) {
 	}
 	if app.search.active {
 		app_search_append(app, text)
+	} else if app.layout.tab_rename.active {
+		text_input_insert(&app.layout.tab_rename.input, text)
+		chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
 	} else if app.cmd_center.visible {
 		command_center_handle_text(&app.cmd_center, text, app_command_center_sources(app))
 	} else {
@@ -385,6 +431,27 @@ app_handle_key_down :: proc(app: ^Term_App, ev: sdl3.KeyboardEvent) {
 		if app_search_handle_key(app, ev.key, ev.mod) {
 			return
 		}
+	}
+
+	if app.layout.tab_rename.active {
+		switch ev.key {
+		case sdl3.K_RETURN, sdl3.K_KP_ENTER:
+			app_tab_commit_rename(app)
+			return
+		case sdl3.K_ESCAPE:
+			app_tab_cancel_rename(app)
+			return
+		}
+		changed, handled := text_input_handle_key(&app.layout.tab_rename.input, ev.key, ev.mod)
+		if changed {
+			chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+		}
+		if handled do return
+	}
+
+	if tab_drag_is_active(&app.layout) && ev.key == sdl3.K_ESCAPE {
+		app_tab_cancel_drag(app)
+		return
 	}
 
 	if app.cmd_center.visible {
@@ -637,8 +704,16 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 				chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
 				dirty.chrome = true
 			}
+			if tab_drag_is_active(&app.layout) {
+				app_tab_cancel_drag(app)
+			}
+			if app.layout.tab_rename.active {
+				app_tab_commit_rename(app)
+			}
 			app.mouse.hover_link = {}
+			divider_anim_on_mouse_leave(&app.divider_anim)
 			app_set_mouse_cursor(.Default)
+			plat_win.platform_set_window_movable(app.window.handle, true)
 			dirty.term = true
 		case .WINDOW_PIXEL_SIZE_CHANGED, .WINDOW_RESIZED, .WINDOW_EXPOSED, .WINDOW_LEAVE_FULLSCREEN, .WINDOW_ENTER_FULLSCREEN, .WINDOW_RESTORED:
 			sdl3.FlushEvents(sdl3.EventType.WINDOW_RESIZED, sdl3.EventType.WINDOW_PIXEL_SIZE_CHANGED)
@@ -676,7 +751,7 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 					chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
 					dirty.chrome = true
 				}
-				if command_center_handle_motion(&app.cmd_center, mx, my) {
+				if command_center_handle_motion(&app.cmd_center, &app.chrome_view.scene, mx, my) {
 					chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
 					dirty.chrome = true
 				}
@@ -684,12 +759,23 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 				continue
 			}
 
-			new_tb_hover, in_tb := tab_bar_hit_test(&app.layout, len(app.tabs_mgr.entries), session_pill_width(&app.layout, &app.session_reg), mx, my)
+			new_tb_hover, in_tb := _scene_tab_bar_hit(&app.chrome_view, mx, my)
 			app.layout.tab_bar_hovered = in_tb
 			if new_tb_hover != app.layout.tab_bar_hover {
 				app.layout.tab_bar_hover = new_tb_hover
 				chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
 				dirty.chrome = true
+			}
+
+			// If mouse is over interactive tab elements or active drag, disable window dragging so tab dragging works
+			is_interactive := (in_tb && new_tb_hover.kind != .None) || tab_drag_is_active(&app.layout)
+			plat_win.platform_set_window_movable(app.window.handle, !is_interactive)
+
+			// Tab dragging and spatial reordering / dock split / detach
+			if app.layout.tab_drag.phase != .Idle && app.layout.tab_drag.phase != .Fly_Back {
+				if app_tab_drag_motion(app, mx, my, ratio) {
+					dirty.chrome = true
+				}
 			}
 
 			// A0. Dragging the scrollback thumb
@@ -720,6 +806,7 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 					min_ratio := clamp((60.0 * scale) / avail_w, 0.05, 0.45)
 					max_ratio := 1.0 - min_ratio
 					node.ratio = clamp(new_ratio, min_ratio, max_ratio)
+					divider_anim_on_drag(&app.divider_anim, node, my, scale)
 				} else if node.kind == .Vertical {
 					app_set_mouse_cursor(.Row_Resize)
 					avail_h := max(1.0, node.rect[3] - gap)
@@ -728,6 +815,7 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 					min_ratio := clamp((40.0 * scale) / avail_h, 0.05, 0.45)
 					max_ratio := 1.0 - min_ratio
 					node.ratio = clamp(new_ratio, min_ratio, max_ratio)
+					divider_anim_on_drag(&app.divider_anim, node, mx, scale)
 				}
 
 				chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
@@ -750,19 +838,20 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 			divider_cursor_handled := false
 			_, active_tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
 			if active_tab != nil && active_tab.split_tree != nil {
-				hit := chrome_hit.chrome_hit_test(nil, active_tab.split_tree, {mx, my})
-				if hit.kind == .Split_Divider && hit.split_node != nil {
-					app.mouse.hovered_split_node = hit.split_node
-					app.mouse.hovered_is_horiz = (hit.split_node.kind == .Horizontal)
-					if cur, handled := chrome_hit.chrome_hit_cursor(hit); handled {
-						app_set_mouse_cursor(cur)
-						divider_cursor_handled = true
-					}
-					if prev_hovered != hit.split_node {
+				if split_node, ok := _scene_divider_hit(&app.chrome_view, mx, my); ok {
+					app.mouse.hovered_split_node = split_node
+					app.mouse.hovered_is_horiz = (split_node.kind == .Horizontal)
+					cur := cursor.Mouse_Cursor.Col_Resize if split_node.kind == .Horizontal else cursor.Mouse_Cursor.Row_Resize
+					app_set_mouse_cursor(cur)
+					divider_cursor_handled = true
+					if prev_hovered != split_node {
 						chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
 						dirty.chrome = true
 					}
 				}
+				divider_anim_on_mouse_move(&app.divider_anim, active_tab.split_tree, {mx, my}, app.mouse.hovered_split_node, app.layout.metrics.scale)
+			} else {
+				divider_anim_on_mouse_leave(&app.divider_anim)
 			}
 			if prev_hovered != nil && app.mouse.hovered_split_node == nil {
 				chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
@@ -832,6 +921,15 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 		case .MOUSE_BUTTON_UP:
 			dirty.chrome = true
 			dirty.term = true
+			if app.layout.tab_drag.phase != .Idle && app.layout.tab_drag.phase != .Fly_Back {
+				ratio := app.window.pixel_ratio
+				mx := f32(ev.button.x) * ratio
+				my := f32(ev.button.y) * ratio
+				if app_tab_drag_release(app, mx, my, ratio) {
+					dirty.chrome = true
+				}
+			}
+			plat_win.platform_set_window_movable(app.window.handle, true)
 			if scrollbar_drag_active(app) {
 				scrollbar_end_drag(app)
 				chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
@@ -845,6 +943,14 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 					app_set_mouse_cursor(shape)
 				} else {
 					app_set_mouse_cursor(.Default)
+				}
+				mx := f32(ev.button.x) * app.window.pixel_ratio
+				my := f32(ev.button.y) * app.window.pixel_ratio
+				_, active_tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
+				if active_tab != nil && active_tab.split_tree != nil {
+					divider_anim_on_mouse_move(&app.divider_anim, active_tab.split_tree, {mx, my}, app.mouse.hovered_split_node, app.layout.metrics.scale)
+				} else {
+					divider_anim_on_mouse_leave(&app.divider_anim)
 				}
 				chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
 				if !sdl3.PollEvent(&ev) do break

@@ -7,7 +7,7 @@ package modals
 // Defines state and geometry emission for Search Overlay, Command Palette, etc.
 
 import "core:fmt"
-import "../draw_list"
+import "../../../../packages/ui/draw_list"
 
 // Chrome_Modal holds state and bounds for search dialogs or command palettes.
 Chrome_Modal :: struct {

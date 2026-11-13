@@ -21,8 +21,8 @@ import mux_feat "../../features/multiplexer"
 import inter_feat "../../features/interaction"
 import sess_feat "../../features/session"
 import client_feat "../../features/session_client"
-import chrome_splits "../../core/chrome/splits"
-import chrome_dl "../../core/chrome/draw_list"
+import chrome_splits "../../../packages/ui/splits"
+import chrome_dl "../../../packages/ui/draw_list"
 import three_d "../../core/render/three_d"
 
 SCREEN_W: f32 : 1280.0

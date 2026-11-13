@@ -1,0 +1,156 @@
+package term
+
+// Tab Actions & Tab Context Menu Handlers
+// Part of Tier 3 Application Shell (src/app/term/*).
+
+import "core:fmt"
+import plat_win "../../platform/window"
+import chrome_render "../../../packages/composer/chrome_gpu"
+import chrome_splits "../../../packages/ui/splits"
+import mux_feat "../../features/multiplexer"
+import tabs_feat "../../features/tabs"
+import client_feat "../../features/session_client"
+import proto "../../features/session_proto"
+
+// app_close_other_tabs closes all tabs except keep_idx.
+app_close_other_tabs :: proc(app: ^Term_App, keep_idx: int) {
+	if app == nil || keep_idx < 0 || keep_idx >= len(app.tabs_mgr.entries) do return
+
+	for i := len(app.tabs_mgr.entries) - 1; i > keep_idx; i -= 1 {
+		app_close_tab(app, i)
+	}
+	for i := keep_idx - 1; i >= 0; i -= 1 {
+		app_close_tab(app, i)
+	}
+}
+
+// app_close_tabs_to_right closes all tabs to the right of from_idx.
+app_close_tabs_to_right :: proc(app: ^Term_App, from_idx: int) {
+	if app == nil || from_idx < 0 || from_idx >= len(app.tabs_mgr.entries) do return
+	for i := len(app.tabs_mgr.entries) - 1; i > from_idx; i -= 1 {
+		app_close_tab(app, i)
+	}
+}
+
+// app_tab_start_rename begins inline editing of the tab's title.
+app_tab_start_rename :: proc(app: ^Term_App, tab_idx: int) {
+	if app == nil || tab_idx < 0 || tab_idx >= len(app.tabs_mgr.entries) do return
+	app_select_tab(app, tab_idx)
+	entry := &app.tabs_mgr.entries[tab_idx]
+	title := string(entry.title_buf[:entry.title_len]) if entry.title_len > 0 else "Shell"
+
+	rename := &app.layout.tab_rename
+	rename.active = true
+	rename.tab_idx = tab_idx
+	rename.view_offset_x = 0.0
+	rename.old_title_len = min(len(title), len(rename.old_title))
+	copy(rename.old_title[:rename.old_title_len], title[:rename.old_title_len])
+
+	text_input_init(&rename.input)
+	text_input_insert(&rename.input, title)
+	text_input_select_all(&rename.input)
+
+	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+}
+
+@(private = "file")
+_app_tab_duplicate :: proc(app: ^Term_App, tab_idx: int) {
+	if app == nil || tab_idx < 0 || tab_idx >= len(app.tabs_mgr.entries) do return
+	app_select_tab(app, tab_idx)
+	new_p, ok := app_spawn_terminal_pane(app, 24, 80)
+	if !ok do return
+	title := app_pane_title(app, new_p, "Shell")
+	_, new_idx := tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, title, new_p)
+	if new_idx >= 0 {
+		app_select_tab(app, new_idx)
+	}
+}
+
+@(private = "file")
+_app_tab_move_to_new_window :: proc(app: ^Term_App, tab_idx: int) {
+	if app == nil || tab_idx < 0 || tab_idx >= len(app.tabs_mgr.entries) do return
+	entry := &app.tabs_mgr.entries[tab_idx]
+	p := mux_feat.multiplexer_get_pane(&app.mux, entry.active_pane_id)
+	sess_id: u32 = 0
+	if p != nil && p.session != nil {
+		sess_id = client_feat.client_session_id(&app.client, p.session)
+	}
+	if sess_id > 0 {
+		id_buf: [32]u8
+		id_str := fmt.bprintf(id_buf[:], "%d", sess_id)
+		proto.spawn_self({"--attach-window", id_str}, "")
+	} else {
+		proto.spawn_self({}, "")
+	}
+	if len(app.tabs_mgr.entries) > 1 {
+		app_close_tab(app, tab_idx)
+	}
+}
+
+@(private = "file")
+_app_tab_move_pane_to_new_tab :: proc(app: ^Term_App, tab_idx: int) {
+	if app == nil || tab_idx < 0 || tab_idx >= len(app.tabs_mgr.entries) do return
+	entry := &app.tabs_mgr.entries[tab_idx]
+	if entry.split_tree == nil || entry.split_tree.kind == .Leaf do return
+	pane_id := app.mux.focused_pane_id
+	if chrome_splits.split_tree_find_leaf(entry.split_tree, pane_id) == nil {
+		pane_id = entry.active_pane_id
+	}
+	if !chrome_splits.split_tree_remove_pane(&entry.split_tree, pane_id, app.tabs_mgr.allocator) do return
+	if leaf := chrome_splits.split_tree_first_leaf(entry.split_tree); leaf != nil {
+		entry.active_pane_id = leaf.pane_id
+	}
+	title := app_pane_title(app, pane_id, "Shell")
+	_, new_idx := tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, title, pane_id)
+	if new_idx >= 0 {
+		app_select_tab(app, new_idx)
+	}
+	app_sync_layout_and_winsize(app, true)
+	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+}
+
+@(private = "file")
+_tab_menu_dispatch :: proc(app: ^Term_App, tab_idx, tag: int) {
+	switch tag {
+	case 1: app_close_tab(app, tab_idx)
+	case 2: app_close_other_tabs(app, tab_idx)
+	case 3: app_close_tabs_to_right(app, tab_idx)
+	case 4:
+		app_select_tab(app, tab_idx)
+		app_execute_action(app, .Pane_Split_Right)
+	case 5: app_execute_action(app, .Tab_New)
+	case 6: app_tab_start_rename(app, tab_idx)
+	case 7: _app_tab_duplicate(app, tab_idx)
+	case 8: _app_tab_move_to_new_window(app, tab_idx)
+	case 9: _app_tab_move_pane_to_new_tab(app, tab_idx)
+	}
+}
+
+// app_show_tab_context_menu displays an authentic native macOS NSMenu for a tab item.
+app_show_tab_context_menu :: proc(app: ^Term_App, tab_idx: int, mx, my: f32) {
+	if app == nil || tab_idx < 0 || tab_idx >= len(app.tabs_mgr.entries) do return
+
+	tab_count := len(app.tabs_mgr.entries)
+	has_others, has_right := tab_count > 1, tab_idx < tab_count - 1
+	entry := &app.tabs_mgr.entries[tab_idx]
+	can_move_pane := entry.split_tree != nil && entry.split_tree.kind != .Leaf
+
+	items := []plat_win.Platform_Menu_Item{
+		{title = "Rename Tab",              shortcut = "",  shift_mod = false, is_separator = false, enabled = true,          action_tag = 6},
+		{title = "Duplicate Tab",           shortcut = "",  shift_mod = false, is_separator = false, enabled = true,          action_tag = 7},
+		{title = "",                        shortcut = "",  shift_mod = false, is_separator = true,  enabled = false,         action_tag = 0},
+		{title = "Move Tab to New Window",  shortcut = "",  shift_mod = false, is_separator = false, enabled = true,          action_tag = 8},
+		{title = "Move Pane to New Tab",    shortcut = "",  shift_mod = false, is_separator = false, enabled = can_move_pane, action_tag = 9},
+		{title = "",                        shortcut = "",  shift_mod = false, is_separator = true,  enabled = false,         action_tag = 0},
+		{title = "Close Tab",               shortcut = "w", shift_mod = false, is_separator = false, enabled = true,          action_tag = 1},
+		{title = "Close Other Tabs",        shortcut = "",  shift_mod = false, is_separator = false, enabled = has_others,    action_tag = 2},
+		{title = "Close Tabs to the Right", shortcut = "",  shift_mod = false, is_separator = false, enabled = has_right,     action_tag = 3},
+		{title = "",                        shortcut = "",  shift_mod = false, is_separator = true,  enabled = false,         action_tag = 0},
+		{title = "Split Pane Right",        shortcut = "d", shift_mod = false, is_separator = false, enabled = true,          action_tag = 4},
+		{title = "New Tab",                 shortcut = "t", shift_mod = false, is_separator = false, enabled = true,          action_tag = 5},
+	}
+
+	lx, ly := mx / app.window.pixel_ratio, my / app.window.pixel_ratio
+	tag := plat_win.platform_show_context_menu(app.window.handle, lx, ly, items)
+	_tab_menu_dispatch(app, tab_idx, tag)
+}

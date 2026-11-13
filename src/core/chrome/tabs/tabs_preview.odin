@@ -7,7 +7,7 @@ package tabs
 
 import "core:fmt"
 import "core:strings"
-import "../draw_list"
+import "../../../../packages/ui/draw_list"
 
 // preview_tabs_normal emits 4 typical tabs ("zsh", "nvim main.odin", "make test", "git status") with tab 1 active.
 preview_tabs_normal :: proc(dl: ^draw_list.Ui_Draw_List, bar_rect: [4]f32) {

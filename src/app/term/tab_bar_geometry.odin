@@ -3,6 +3,8 @@ package term
 // Tab Bar Geometry & Hit Testing (single source for render, cursor, hover and click)
 // Part of Tier 3 Application Shell (src/app/term/*).
 
+import comp "../../../packages/ui/components"
+
 Tab_Bar_Hover_Kind :: enum u8 {
 	None,
 	Tab,
@@ -42,10 +44,10 @@ tab_bar_geometry :: proc(layout: ^Layout_State, pill_w: f32 = 0) -> Tab_Bar_Geom
 	g.offset_y = -(1.0 - layout.tab_bar_anim_t) * (g.bar_h + 6.0 * s) if layout.is_fullscreen else 0.0
 	g.alpha = layout.tab_bar_anim_t if layout.is_fullscreen else 1.0
 	g.interactive = !layout.is_fullscreen || layout.tab_bar_anim_t > 0.5
-	g.tab_h = 26.0 * s
+	g.tab_h = comp.TAB_BAR_ITEM_H * s
 	g.tab_y = (g.bar_h - g.tab_h) * 0.5 + g.offset_y
-	g.tab_w = 164.0 * s
-	g.tab_gap = 6.0 * s
+	g.tab_w = comp.TAB_BAR_ITEM_W * s
+	g.tab_gap = comp.TAB_BAR_ITEM_GAP * s
 	right_margin := max(8.0 * s, layout.metrics.window_margin)
 	g.tabs_x = right_margin if layout.is_fullscreen else (layout.metrics.traffic_clearance + 6.0 * s)
 	g.btn_w = g.tab_h
@@ -68,7 +70,7 @@ tab_bar_point_in :: proc "contextless" (r: [4]f32, x, y: f32) -> bool {
 
 // tab_bar_close_rect returns the concentric circular close button rect for a tab item
 // and reports whether it fits inside the visible tab strip.
-// Concentric radii: outer tab_h = 26 (r_out = 13), inner close_d = 18 (r_in = 9), pad = 4 -> 9 + 4 = 13.
+// Concentric radii: outer tab_h = 28 (r_out = 14), inner close_d = 20 (r_in = 10), pad = 4 -> 10 + 4 = 14.
 tab_bar_close_rect :: proc "contextless" (g: Tab_Bar_Geometry, scale, tab_item_x, draw_x, draw_r: f32) -> (rect: [4]f32, visible: bool) {
 	pad := 4.0 * scale
 	close_d := g.tab_h - 2.0 * pad

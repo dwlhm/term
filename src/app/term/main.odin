@@ -18,7 +18,7 @@ import proto "../../features/session_proto"
 import plat_ipc "../../platform/ipc"
 import contract "../../core/render/contract"
 import damage "../../core/terminal/damage"
-import chrome_render "../../core/render/chrome"
+import chrome_render "../../../packages/composer/chrome_gpu"
 import wgpu_backend "../../platform/gpu/wgpu"
 import tabs_feat "../../features/tabs"
 import mux_feat "../../features/multiplexer"
@@ -80,6 +80,7 @@ Term_App :: struct {
 	hyperlink_openable_bg: [4]f32,
 	hyperlink_blocked_bg:  [4]f32,
 	drop_effect:           Drop_Effect_State,
+	divider_anim:          Divider_Anim_State,
 }
 
 app_apply_config :: proc(app: ^Term_App, opts: Cli_Options = {}) {
@@ -195,6 +196,9 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	if !plat_win.window_init(&app.window, "Term", win_w, win_h) {
 		return false
 	}
+	if opts.window_pos_set && app.window.handle != nil {
+		sdl3.SetWindowPosition(app.window.handle, opts.window_pos_x, opts.window_pos_y)
+	}
 
 	plat_win.window_update_pixel_size(&app.window)
 	scale := app.window.pixel_ratio
@@ -243,6 +247,7 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	clipboard_init(&app.clipboard, plat_clip.clipboard_set_text, plat_clip.clipboard_get_text, plat_clip.clipboard_has_text)
 	command_center_init(&app.cmd_center)
 	drop_effect_init(&app.drop_effect, config_resolve_drop_animation(&app.config))
+	divider_anim_reset(&app.divider_anim)
 
 	app_apply_config(app, opts)
 
@@ -259,10 +264,18 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	content_area := layout_compute_content_area(&app.layout)
 	term_cols := max(20, int((content_area[2] - 2.0 * app.layout.metrics.pane_pad_x) / app.layout.metrics.cell_w))
 	term_rows := max(10, int((content_area[3] - 2.0 * app.layout.metrics.pane_pad_y) / app.layout.metrics.cell_h))
-	p_term, ok := app_spawn_terminal_pane(app, term_rows, term_cols)
+	p_term: u32
+	ok: bool
+	if app.role == .Secondary && opts.attach_session_id > 0 {
+		p_term, ok = app_attach_session_pane(app, opts.attach_session_id, term_cols, term_rows)
+	}
+	if !ok {
+		p_term, ok = app_spawn_terminal_pane(app, term_rows, term_cols)
+	}
 	if !ok do return false
 
-	tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, "Shell", p_term)
+	init_title := app_pane_title(app, p_term, "Shell")
+	tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, init_title, p_term)
 	mux_feat.multiplexer_focus_pane(&app.mux, p_term)
 
 	// Partition split tree with content_area immediately so frame 0 has exact geometry
@@ -402,10 +415,12 @@ app_run :: proc(app: ^Term_App) {
 		chrome_dirty := events_dirty.chrome
 
 		layout_update(&app.layout, dt)
+		if tab_drag_update(app, dt) do chrome_dirty = true
 		drop_effect_update(&app.drop_effect, dt)
 		_ = command_center_update(&app.cmd_center, dt)
 		_ = quit_dialog_update(&app.quit.dialog, dt)
 		_ = modal_anim_update(&app.takeover.anim, dt)
+		if divider_anim_update(&app.divider_anim, dt) do chrome_dirty = true
 
 		drained := mux_feat.multiplexer_drain_all(&app.mux)
 		telemetry.telemetry_add_drain(&app.diag.tel, drained)
@@ -416,17 +431,29 @@ app_run :: proc(app: ^Term_App) {
 		if plat_font.text_atlas_has_completions(&app.text_atlas) do term_dirty = true
 
 		reaped := app_reap_dead_sessions(app)
-		if reaped do term_dirty = true
+		if reaped {
+			term_dirty = true
+			chrome_dirty = true
+		}
 		if !app.running do break
 
-		if app_sync_layout_and_winsize(app, drained > 0) do term_dirty = true
+		if app_sync_layout_and_winsize(app, drained > 0) {
+			term_dirty = true
+			chrome_dirty = true
+		}
 		diagnostics_poll(app)
 
-		if app_sessions_poll(app) do term_dirty = true
+		if app_sessions_poll(app) {
+			term_dirty = true
+			chrome_dirty = true
+		}
 		app_quit_tick(app)
 		if !app.running do break
 
-		if app_control_poll(app) do term_dirty = true
+		if app_control_poll(app) {
+			term_dirty = true
+			chrome_dirty = true
+		}
 
 		now_ns := u64(time.duration_nanoseconds(time.diff(app.start_time, now)))
 		cursor_damaged := app_sync_cursor_layer(app, now_ns)
@@ -449,6 +476,48 @@ app_run :: proc(app: ^Term_App) {
 	}
 }
 
+app_attach_session_pane :: proc(app: ^Term_App, id: u32, cols, rows: int) -> (u32, bool) {
+	if app == nil || id == 0 do return 0, false
+	size := proto.Size_Msg{
+		cols   = u16(cols),
+		rows   = u16(rows),
+		xpixel = u16(f32(cols) * app.layout.metrics.cell_w),
+		ypixel = u16(f32(rows) * app.layout.metrics.cell_h),
+	}
+	sess := client_feat.client_attach(&app.client, {id = id, size = size, history = APP_ATTACH_HISTORY})
+	if sess == nil do return 0, false
+	p_term := mux_feat.multiplexer_add_terminal_pane(&app.mux, sess)
+	if p_term == 0 {
+		client_feat.client_release(&app.client, sess, false)
+		return 0, false
+	}
+	app_bind_session_extensions(app, p_term)
+	_ = sess_feat.session_registry_remove(&app.session_reg, id)
+	damage.damage_mark_all(&sess.term.damage)
+	return p_term, true
+}
+
+_main_start_control :: proc(app: ^Term_App) {
+	err := app_control_start(app)
+	#partial switch err.kind {
+	case .None:
+	case .Already_Running:
+		buf: [256]u8
+		at, aerr := proto.control_endpoint(buf[:])
+		if aerr.kind != .None {
+			fmt.eprintf("term: control socket unavailable (%s)\n", plat_ipc.error_message(aerr))
+			os.exit(1)
+		}
+		reply_buf: [proto.CONTROL_MAX_REPLY]u8
+		_, cerr := app_control_request(at, "show", reply_buf[:])
+		os.exit(0 if cerr.kind == .None else 1)
+	case:
+		reason := err.reason if len(err.reason) > 0 else plat_ipc.error_message(err)
+		fmt.eprintf("term: control socket unavailable (%s); running standalone\n", reason)
+		app.role = .Standalone
+	}
+}
+
 main :: proc() {
 	if handled, code := client_feat.client_tier_main(os.args); handled do os.exit(code)
 	// CLI verbs keep default signals: ^C/SIGTERM end a `term session run|tell`.
@@ -464,24 +533,7 @@ main :: proc() {
 
 	app.role = app_resolve_role(opts)
 	if app.role == .Primary {
-		err := app_control_start(app)
-		#partial switch err.kind {
-		case .None:
-		case .Already_Running:
-			buf: [256]u8
-			at, aerr := proto.control_endpoint(buf[:])
-			if aerr.kind != .None {
-				fmt.eprintf("term: control socket unavailable (%s)\n", plat_ipc.error_message(aerr))
-				os.exit(1)
-			}
-			reply_buf: [proto.CONTROL_MAX_REPLY]u8
-			_, cerr := app_control_request(at, "show", reply_buf[:])
-			os.exit(0 if cerr.kind == .None else 1)
-		case:
-			reason := err.reason if len(err.reason) > 0 else plat_ipc.error_message(err)
-			fmt.eprintf("term: control socket unavailable (%s); running standalone\n", reason)
-			app.role = .Standalone
-		}
+		_main_start_control(app)
 	}
 
 	if app.role == .Standalone && !client_feat.client_use_private_session() {
@@ -494,6 +546,10 @@ main :: proc() {
 		os.exit(1)
 	}
 	defer app_destroy(app)
+
+	if opts.window_pos_set && app.window.handle != nil {
+		sdl3.SetWindowPosition(app.window.handle, opts.window_pos_x, opts.window_pos_y)
+	}
 
 	app_onboarding_check(app)
 	app_run(app)

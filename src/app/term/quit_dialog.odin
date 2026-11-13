@@ -5,6 +5,7 @@ package term
 // ↑↓ select · space toggles · ↵ quits · esc cancels.
 
 import "vendor:sdl3"
+import ui "../../../packages/ui"
 
 Quit_Button :: enum u8 { Kill_All, Keep_All, Quit }
 
@@ -12,15 +13,9 @@ QUIT_BUTTON_LABELS := [Quit_Button]string{.Kill_All = "Kill all", .Keep_All = "K
 QUIT_VISIBLE_ROWS :: 7
 
 Quit_Dialog_State :: struct {
-	anim:         Modal_Anim,
-	selected:     int,
-	hover:        int, // -1: none
-	// Written by the renderer, read by the hit tests.
-	modal_rect:   [4]f32,
-	row_rects:    [QUIT_VISIBLE_ROWS][4]f32,
-	row_idx:      [QUIT_VISIBLE_ROWS]int, // candidate shown in each visible row
-	row_count:    int,
-	button_rects: [Quit_Button][4]f32,
+	anim:     Modal_Anim,
+	selected: int,
+	hover:    int, // -1: none
 }
 
 quit_dialog_open :: proc(d: ^Quit_Dialog_State) {
@@ -54,17 +49,17 @@ quit_dialog_handle_click :: proc(app: ^Term_App, mx, my: f32) -> bool {
 	d := &app.quit.dialog
 	if !d.anim.visible do return false
 	cands := app_quit_candidates(app)
-	for k in 0..<d.row_count {
-		i := d.row_idx[k]
-		if i >= len(cands) || !tab_bar_point_in(d.row_rects[k], mx, my) do continue
-		d.selected = i
-		cands[i].keep = !cands[i].keep
-		return true
-	}
-	for b in Quit_Button {
-		if !tab_bar_point_in(d.button_rects[b], mx, my) do continue
-		_press(app, b)
-		return true
+	hit, ok := ui.ui_scene_hit_test(&app.chrome_view.scene, mx, my)
+	if ok {
+		if hit.kind == .Modal_Row && hit.index >= 0 && hit.index < len(cands) {
+			d.selected = hit.index
+			cands[hit.index].keep = !cands[hit.index].keep
+			return true
+		}
+		if hit.kind == .Modal_Button && hit.index >= 0 && hit.index < len(Quit_Button) {
+			_press(app, Quit_Button(hit.index))
+			return true
+		}
 	}
 	return true // modal: clicks outside do nothing
 }
@@ -73,7 +68,10 @@ quit_dialog_handle_motion :: proc(app: ^Term_App, mx, my: f32) -> (changed: bool
 	d := &app.quit.dialog
 	if !d.anim.visible do return false
 	hover := -1
-	for k in 0..<d.row_count do if tab_bar_point_in(d.row_rects[k], mx, my) do hover = d.row_idx[k]
+	hit, ok := ui.ui_scene_hit_test(&app.chrome_view.scene, mx, my)
+	if ok && hit.kind == .Modal_Row {
+		hover = hit.index
+	}
 	changed = hover != d.hover
 	d.hover = hover
 	return

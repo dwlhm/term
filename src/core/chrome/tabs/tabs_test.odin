@@ -9,7 +9,7 @@ import "core:mem"
 import "core:strings"
 import "core:testing"
 import "core:unicode/utf8"
-import "../draw_list"
+import "../../../../packages/ui/draw_list"
 
 @test
 test_tabs_lifecycle_and_active_tracking :: proc(t: ^testing.T) {

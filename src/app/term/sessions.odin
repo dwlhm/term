@@ -5,8 +5,8 @@ package term
 // running in the background), attach = show a background session again.
 
 import "core:fmt"
-import chrome_render "../../core/render/chrome"
-import chrome_splits "../../core/chrome/splits"
+import chrome_render "../../../packages/composer/chrome_gpu"
+import chrome_splits "../../../packages/ui/splits"
 import damage "../../core/terminal/damage"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
@@ -57,9 +57,16 @@ _apply_row :: proc(app: ^Term_App, row: proto.Session_Row) -> bool {
 	shown := app_shown_session(app, row.id)
 	controlled := false // an automation took or left it: its banner changes
 	if shown != nil {
-		sess_feat.session_set_info(shown, i32(row.pid), 0, row.state != .Exited, int(row.exit_code), row.process, row.cwd)
+		effective_cwd := row.cwd
+		if len(effective_cwd) == 0 && shown.info.cwd_len > 0 {
+			effective_cwd = string(shown.info.cwd_buf[:shown.info.cwd_len])
+		}
+		sess_feat.session_set_info(shown, i32(row.pid), 0, row.state != .Exited, int(row.exit_code), row.process, effective_cwd)
 		app_quit_note_row(app, row)
 		controlled = sess_feat.session_set_controller(shown, row.controller, row.controller_pass)
+		if app_sync_tab_titles(app) {
+			chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+		}
 	}
 	return sess_feat.session_registry_apply_row(&app.session_reg, row, shown != nil) || controlled
 }

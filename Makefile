@@ -31,7 +31,7 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all lua test-automation test-screen-model ipc-example test-session-proto test-byte-ring term release run term-debug harness-features run-harness-features harness-render-chrome run-harness-render-chrome harness-render-terminal run-harness-render-terminal harness-render-composer run-harness-composer test test-app test-holder test-session-core test-font test-composer test-composer-frame test-composer-scheduler test-composer-transition test-chrome test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput
+.PHONY: all lua test-automation test-screen-model ipc-example test-session-proto test-byte-ring term release run term-debug harness-features run-harness-features harness-render-chrome run-harness-render-chrome harness-render-terminal run-harness-render-terminal harness-render-composer run-harness-composer test test-app test-holder test-session-core test-font test-ui test-composer test-chrome test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput
 
 all: term harness-features harness-render-chrome harness-render-terminal harness-composer
 
@@ -162,7 +162,7 @@ bench-session:
 bench-throughput: term
 	python3 -I scripts/stress/throughput.py -t $(OUT_DIR)/term $(ARGS)
 
-test: test-app test-screen-model test-automation test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-proto test-byte-ring test-tabs test-multiplexer test-interaction test-composer test-composer-frame test-composer-scheduler test-composer-transition test-chrome test-render-contract test-gpu test-features test-e2e
+test: test-app test-screen-model test-automation test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-proto test-byte-ring test-tabs test-multiplexer test-interaction test-ui test-composer test-chrome test-render-contract test-gpu test-features test-e2e
 
 # VT conformance suite (esctest2) driven inside a real Term pane; requires a GUI
 # session. Extra esctest flags: make esctest ESCTEST_ARGS="--include=CUP"
@@ -273,22 +273,17 @@ demo:
 	$(ODIN) build src/cmd/demo_session -out:$(OUT_DIR)/demo_session $(DEBUG_FLAGS) $(COMMON_FLAGS)
 	./$(OUT_DIR)/demo_session
 
+test-ui:
+	$(ODIN) test packages/ui/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+	$(ODIN) test packages/ui/draw_list $(CHECK_FLAGS) $(TEST_FLAGS)
+	$(ODIN) test packages/ui/splits $(CHECK_FLAGS) $(TEST_FLAGS)
+	$(ODIN) test packages/ui/components/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+
 test-composer:
-	$(ODIN) test src/core/composer/tests $(CHECK_FLAGS) $(TEST_FLAGS)
-
-test-composer-frame:
-	$(ODIN) test src/core/composer/frame/tests $(CHECK_FLAGS) $(TEST_FLAGS)
-
-test-composer-scheduler:
-	$(ODIN) test src/core/composer/scheduler/tests $(CHECK_FLAGS) $(TEST_FLAGS)
-
-test-composer-transition:
-	$(ODIN) test src/core/composer/transition/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+	$(ODIN) test packages/composer/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
 test-chrome:
-	$(ODIN) test src/core/chrome/draw_list $(CHECK_FLAGS) $(TEST_FLAGS)
 	$(ODIN) test src/core/chrome/tabs $(CHECK_FLAGS) $(TEST_FLAGS)
-	$(ODIN) test src/core/chrome/splits $(CHECK_FLAGS) $(TEST_FLAGS)
 	$(ODIN) test src/core/chrome/modals $(CHECK_FLAGS) $(TEST_FLAGS)
 	$(ODIN) test src/core/chrome/hit_test $(CHECK_FLAGS) $(TEST_FLAGS)
 
@@ -311,13 +306,6 @@ check: $(LUA_LIB)
 	$(ODIN) check src/core/unicode_width $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/core/unicode_width/reference $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/core/unicode_width/gen $(CHECK_FLAGS)
-	$(ODIN) check src/core/composer $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check src/core/composer/layer $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check src/core/composer/blit $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check src/core/composer/pipeline $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check src/core/composer/scheduler $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check src/core/composer/transition $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check src/core/composer/frame $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/core/render/contract $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/gpu/wgpu $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/window $(CHECK_FLAGS) -no-entry-point
@@ -336,21 +324,30 @@ check: $(LUA_LIB)
 	$(ODIN) check src/core/render/atlas $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/core/render/terminal $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/core/render/terminal/instance $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check src/core/chrome/draw_list $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/core/chrome/tabs $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check src/core/chrome/splits $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/core/chrome/hit_test $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/core/chrome/modals $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check src/core/render/chrome/surface $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check src/core/render/chrome/batch $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check src/core/render/chrome/sdf $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check src/core/render/chrome $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/core/render/three_d $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/core/terminal/extension $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/session $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/tabs $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/multiplexer $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/interaction $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/ui $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/ui/draw_list $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/ui/splits $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/ui/components $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/composer $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/composer/layer $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/composer/blit $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/composer/pipeline $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/composer/scheduler $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/composer/transition $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/composer/frame $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/composer/chrome_gpu $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/composer/chrome_gpu/surface $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/composer/chrome_gpu/batch $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/composer/chrome_gpu/sdf $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/app/term $(CHECK_FLAGS)
 
 clean:

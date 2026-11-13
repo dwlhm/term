@@ -7,7 +7,7 @@ package tabs
 // Translates tab lists and interactions into pure Ui_Draw_List commands.
 
 import "base:runtime"
-import "../draw_list"
+import "../../../../packages/ui/draw_list"
 
 // Chrome_Tab describes an individual tab state.
 Chrome_Tab :: struct {
@@ -87,6 +87,29 @@ tabs_set_active :: proc(m: ^Chrome_Tabs_Model, idx: int) -> bool {
 		m.tabs[i].active = (i == idx)
 	}
 	m.active_idx = idx
+	return true
+}
+
+// tabs_move moves a tab from from_idx to to_idx and updates the active index.
+tabs_move :: proc(m: ^Chrome_Tabs_Model, from_idx, to_idx: int) -> bool {
+	if m == nil || from_idx < 0 || from_idx >= len(m.tabs) || to_idx < 0 || to_idx >= len(m.tabs) do return false
+	if from_idx == to_idx do return true
+
+	tab := m.tabs[from_idx]
+	ordered_remove(&m.tabs, from_idx)
+	inject_at(&m.tabs, to_idx, tab)
+
+	if m.active_idx == from_idx {
+		m.active_idx = to_idx
+	} else if from_idx < m.active_idx && to_idx >= m.active_idx {
+		m.active_idx -= 1
+	} else if from_idx > m.active_idx && to_idx <= m.active_idx {
+		m.active_idx += 1
+	}
+
+	for i in 0..<len(m.tabs) {
+		m.tabs[i].active = (i == m.active_idx)
+	}
 	return true
 }
 

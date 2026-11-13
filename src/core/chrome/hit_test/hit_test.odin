@@ -7,7 +7,7 @@ package hit_test
 // Classifies pointer interactions across tabs, close buttons, split dividers, and panes.
 
 import "../tabs"
-import "../splits"
+import "../../../../packages/ui/splits"
 import cursor "../../cursor"
 
 // Hit_Kind classifies the UI target under the cursor.

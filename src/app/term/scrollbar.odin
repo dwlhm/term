@@ -1,53 +1,44 @@
 package term
 
 // Scrollback scrollbar geometry and drag interaction.
-//
-// The track hugs the right edge of a pane; the thumb is proportional to the
-// visible fraction of the buffer, so a 10 000-line history still gives a usable
-// handle. Dragging maps the pointer position back onto the scroll offset.
+// Re-exports geometry/offset calculations from packages/ui/components.
 
+import comp "../../../packages/ui/components"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 
-SCROLLBAR_WIDTH     :: f32(5.0)  // logical points, scaled by the pane scale
-SCROLLBAR_MARGIN    :: f32(4.0)
-SCROLLBAR_MIN_THUMB :: f32(20.0)
-SCROLLBAR_HIT_SLOP  :: f32(6.0)
+SCROLLBAR_WIDTH     :: comp.SCROLLBAR_WIDTH
+SCROLLBAR_MARGIN    :: comp.SCROLLBAR_MARGIN
+SCROLLBAR_MIN_THUMB :: comp.SCROLLBAR_MIN_THUMB
+SCROLLBAR_HIT_SLOP  :: comp.SCROLLBAR_HIT_SLOP
 
-Scrollbar_Geometry :: struct {
-	track_x: f32,
-	track_y: f32,
-	track_h: f32,
-	thumb_y: f32,
-	thumb_h: f32,
-	valid:   bool,
-}
+Scrollbar_Geometry :: comp.Scrollbar_Geometry
+scrollbar_geometry :: comp.scrollbar_geometry
+scrollbar_offset_from_pointer :: comp.scrollbar_offset_from_pointer
+track_travel :: comp.scrollbar_track_travel
 
-// scrollbar_geometry is pure: it derives the track/thumb rectangles from the
-// pane rect and buffer dimensions so drawing and hit testing can never diverge.
-scrollbar_geometry :: proc(
-	pane_rect: [4]f32,
-	rows_visible, history, scroll_offset: int,
+scrollbar_props_for_pane :: proc(
+	pane: ^mux_feat.Pane_Entry,
+	pane_idx: int,
 	scale: f32 = 1.0,
-) -> Scrollbar_Geometry {
-	if history <= 0 || rows_visible <= 0 do return {}
-
-	s := max(1.0, scale)
-	track_h := max(1.0, pane_rect[3] - 16.0 * s)
-	visible := f32(rows_visible)
-	total := visible + f32(history)
-	thumb_h := max(SCROLLBAR_MIN_THUMB * s, track_h * (visible / total))
-	progress := f32(scroll_offset) / f32(history)
-	thumb_y := pane_rect[1] + 8.0 * s + (track_h - thumb_h) * (1.0 - clamp(progress, 0.0, 1.0))
-
-	return Scrollbar_Geometry{
-		track_x = pane_rect[0] + pane_rect[2] - (SCROLLBAR_WIDTH + SCROLLBAR_MARGIN) * s,
-		track_y = pane_rect[1] + 8.0 * s,
-		track_h = track_h,
-		thumb_y = thumb_y,
-		thumb_h = thumb_h,
-		valid = true,
-	}
+	hovered: bool = false,
+	dragging: bool = false,
+) -> (props: comp.Scrollbar_Props, ok: bool) {
+	if pane == nil || pane.session == nil do return {}, false
+	g, _, _ := sess_feat.session_pane_parts(pane.session, pane.surface_id)
+	scroll_off := sess_feat.session_pane_scroll_offset(pane.session, pane.surface_id)
+	if g == nil || scroll_off == nil || g.history_count <= 0 || g.row_count <= 0 do return {}, false
+	return comp.Scrollbar_Props{
+		pane_id       = pane.id,
+		pane_index    = pane_idx,
+		pane_rect     = pane.rect,
+		rows_visible  = g.row_count,
+		history       = g.history_count,
+		scroll_offset = scroll_off^,
+		scale         = scale,
+		hovered       = hovered,
+		dragging      = dragging,
+	}, true
 }
 
 scrollbar_geometry_for_pane :: proc(pane: ^mux_feat.Pane_Entry, scale: f32 = 1.0) -> Scrollbar_Geometry {
@@ -62,16 +53,6 @@ scrollbar_geometry_for_pane :: proc(pane: ^mux_feat.Pane_Entry, scale: f32 = 1.0
 		scroll_off^,
 		scale,
 	)
-}
-
-// scrollbar_offset_from_pointer maps a pointer position onto a scroll offset.
-scrollbar_offset_from_pointer :: proc(geometry: Scrollbar_Geometry, my, grab_offset: f32, history: int) -> int {
-	if history <= 0 || !geometry.valid do return 0
-	travel := track_travel(geometry)
-	if travel <= 0.0 do return 0
-	thumb_top := clamp(my - grab_offset, geometry.track_y, geometry.track_y + travel)
-	progress := 1.0 - (thumb_top - geometry.track_y) / travel
-	return int(clamp(progress, 0.0, 1.0) * f32(history) + 0.5)
 }
 
 // scrollbar_hit_pane returns the pane whose scrollbar track contains the point.
@@ -116,10 +97,6 @@ scrollbar_update_drag :: proc(app: ^Term_App, pane: ^mux_feat.Pane_Entry, my: f3
 		app.mouse.scrollbar_drag_offset,
 		g.history_count,
 	)
-}
-
-track_travel :: proc(geometry: Scrollbar_Geometry) -> f32 {
-	return max(0.0, geometry.track_h - geometry.thumb_h)
 }
 
 scrollbar_drag_active :: proc(app: ^Term_App) -> bool {

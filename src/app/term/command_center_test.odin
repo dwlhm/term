@@ -3,7 +3,9 @@ package term
 import "core:testing"
 import "vendor:sdl3"
 
-import chrome_dl "../../core/chrome/draw_list"
+import ui "../../../packages/ui"
+import comp "../../../packages/ui/components"
+import chrome_dl "../../../packages/ui/draw_list"
 import sess_feat "../../features/session"
 
 @test
@@ -199,21 +201,30 @@ test_command_center_emit_uses_tokens_and_hit_rects :: proc(t: ^testing.T) {
 	chrome_dl.ui_draw_list_init(&dl)
 	defer chrome_dl.ui_draw_list_destroy(&dl)
 
-	command_center_emit_draw_list(&cc, src, &dl, &layout)
+	scene: ui.Ui_Scene
+	ui.ui_scene_reset(&scene, layout.screen_w, layout.screen_h)
+	chips_buf: [len(Command_Center_Mode)]comp.Command_Palette_Chip
+	rows_buf: [comp.MAX_PALETTE_ROWS]comp.Command_Palette_Row
+	hints_buf: [4][2]string
+	cc_props, cc_ok := command_center_props(&cc, src, &layout, &chips_buf, &rows_buf, &hints_buf)
+	testing.expect(t, cc_ok, "props ok")
+	res := comp.command_palette_resolve(&scene, cc_props)
+	comp.command_palette_emit(&dl, res, cc_props)
 
-	testing.expect(t, cc.row_rect_count > 0, "row rects")
-	for i in 0..<cc.row_rect_count {
-		r := cc.row_rects[i]
-		testing.expect(t, r[0] >= cc.modal_rect[0] && r[1] >= cc.modal_rect[1] &&
-			r[0]+r[2] <= cc.modal_rect[0]+cc.modal_rect[2] &&
-			r[1]+r[3] <= cc.modal_rect[1]+cc.modal_rect[3], "row inside modal")
+	modal_r := ui.box_rect(res.modal_box)
+	testing.expect(t, res.row_count > 0, "row rects")
+	for i in 0..<res.row_count {
+		r := ui.box_rect(res.rows[i].row_box)
+		testing.expect(t, r[0] >= modal_r[0] && r[1] >= modal_r[1] &&
+			r[0]+r[2] <= modal_r[0]+modal_r[2] &&
+			r[1]+r[3] <= modal_r[1]+modal_r[3], "row inside modal")
 	}
-	for m in Command_Center_Mode {
-		cr := cc.chip_rects[m]
+	for m in 0..<res.chip_count {
+		cr := ui.box_rect(res.chip_boxes[m])
 		testing.expect(t, cr[2] > 0, "chip width")
-		testing.expect(t, cr[0] >= cc.modal_rect[0] && cr[1] >= cc.modal_rect[1] &&
-			cr[0]+cr[2] <= cc.modal_rect[0]+cc.modal_rect[2] &&
-			cr[1]+cr[3] <= cc.modal_rect[1]+cc.modal_rect[3], "chip inside modal")
+		testing.expect(t, cr[0] >= modal_r[0] && cr[1] >= modal_r[1] &&
+			cr[0]+cr[2] <= modal_r[0]+modal_r[2] &&
+			cr[1]+cr[3] <= modal_r[1]+modal_r[3], "chip inside modal")
 	}
 	old := [4]f32{0.20, 0.36, 0.65, 0.85}
 	for cmd in dl.commands {
@@ -240,10 +251,18 @@ test_command_center_caret_uses_text_measure :: proc(t: ^testing.T) {
 	chrome_dl.ui_draw_list_init(&dl)
 	defer chrome_dl.ui_draw_list_destroy(&dl)
 
-	command_center_emit_draw_list(&cc, src, &dl, &layout)
+	scene: ui.Ui_Scene
+	ui.ui_scene_reset(&scene, layout.screen_w, layout.screen_h)
+	chips_buf: [len(Command_Center_Mode)]comp.Command_Palette_Chip
+	rows_buf: [comp.MAX_PALETTE_ROWS]comp.Command_Palette_Row
+	hints_buf: [4][2]string
+	cc_props, cc_ok := command_center_props(&cc, src, &layout, &chips_buf, &rows_buf, &hints_buf)
+	testing.expect(t, cc_ok, "props ok")
+	res := comp.command_palette_resolve(&scene, cc_props)
+	comp.command_palette_emit(&dl, res, cc_props)
 
 	s := layout.metrics.scale
-	expected_x := cc.modal_rect[0] + 18.0 * s + chrome_text_width(layout.metrics, "abc", FONT_CHROME_TITLE * s)
+	expected_x := ui.box_rect(res.search_in_box)[0] + chrome_text_width(layout.metrics, "abc", FONT_CHROME_TITLE * s)
 	target_w := 2.0 * s
 	found := false
 	for cmd in dl.commands {

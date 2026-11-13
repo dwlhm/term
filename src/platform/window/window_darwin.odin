@@ -120,6 +120,21 @@ when ODIN_OS == .Darwin {
 		return .MAXIMIZED in flags
 	}
 
+	platform_set_window_movable :: proc(sdl_window: ^sdl3.Window, movable: bool) {
+		if sdl_window == nil do return
+		props := sdl3.GetWindowProperties(sdl_window)
+		nswindow := id(sdl3.GetPointerProperty(props, sdl3.PROP_WINDOW_COCOA_WINDOW_POINTER, nil))
+		if nswindow == nil do return
+
+		cls_win := object_getClass(nswindow)
+		sel_set_movable := sel_registerName("setMovable:")
+		imp_set_movable := class_getMethodImplementation(cls_win, sel_set_movable)
+		if imp_set_movable != nil {
+			Set_Movable_Proc :: #type proc "c" (target: id, sel: SEL, flag: BOOL)
+			(Set_Movable_Proc(imp_set_movable))(nswindow, sel_set_movable, BOOL(movable))
+		}
+	}
+
 	platform_toggle_maximize :: proc(sdl_window: ^sdl3.Window) {
 		if sdl_window == nil do return
 		props := sdl3.GetWindowProperties(sdl_window)
@@ -384,6 +399,52 @@ when ODIN_OS == .Darwin {
 		if imp_set_transparent != nil {
 			Set_Transparent_Proc :: #type proc "c" (target: id, sel: SEL, flag: BOOL)
 			(Set_Transparent_Proc(imp_set_transparent))(nswindow, sel_set_transparent, true)
+		}
+
+		// 4. Attach unified compact toolbar to lower traffic lights into balanced vertical center
+		cls_toolbar := objc_getClass("NSToolbar")
+		if cls_toolbar != nil {
+			sel_alloc := sel_registerName("alloc")
+			sel_init := sel_registerName("initWithIdentifier:")
+			imp_alloc := class_getMethodImplementation(object_getClass(id(cls_toolbar)), sel_alloc)
+			if imp_alloc != nil {
+				Get_Id_Proc :: #type proc "c" (target: id, sel: SEL) -> id
+				tb := (Get_Id_Proc(imp_alloc))(id(cls_toolbar), sel_alloc)
+				if tb != nil {
+					cls_str := objc_getClass("NSString")
+					sel_str := sel_registerName("stringWithUTF8String:")
+					imp_str := class_getMethodImplementation(object_getClass(id(cls_str)), sel_str)
+					Str_Proc :: #type proc "c" (cls: id, sel: SEL, str: cstring) -> id
+					ident := (Str_Proc(imp_str))(id(cls_str), sel_str, "TermToolbar")
+
+					imp_init := class_getMethodImplementation(object_getClass(tb), sel_init)
+					if imp_init != nil {
+						Init_Proc :: #type proc "c" (target: id, sel: SEL, id_str: id) -> id
+						tb = (Init_Proc(imp_init))(tb, sel_init, ident)
+
+						sel_shows_sep := sel_registerName("setShowsBaselineSeparator:")
+						imp_shows_sep := class_getMethodImplementation(object_getClass(tb), sel_shows_sep)
+						if imp_shows_sep != nil {
+							Set_Bool_Proc :: #type proc "c" (target: id, sel: SEL, flag: BOOL)
+							(Set_Bool_Proc(imp_shows_sep))(tb, sel_shows_sep, false)
+						}
+
+						sel_set_tb := sel_registerName("setToolbar:")
+						imp_set_tb := class_getMethodImplementation(cls_win, sel_set_tb)
+						if imp_set_tb != nil {
+							Set_Tb_Proc :: #type proc "c" (target: id, sel: SEL, toolbar: id)
+							(Set_Tb_Proc(imp_set_tb))(nswindow, sel_set_tb, tb)
+
+							sel_set_style := sel_registerName("setToolbarStyle:")
+							imp_set_style := class_getMethodImplementation(cls_win, sel_set_style)
+							if imp_set_style != nil {
+								Set_Style_Proc :: #type proc "c" (target: id, sel: SEL, style: int)
+								(Set_Style_Proc(imp_set_style))(nswindow, sel_set_style, 4) // NSWindowToolbarStyleUnifiedCompact
+							}
+						}
+					}
+				}
+			}
 		}
 
 		platform_setup_metal_layer(sdl_window)

@@ -6,7 +6,7 @@ package feature_interaction
 
 import "base:runtime"
 import chrome_hit "../../core/chrome/hit_test"
-import chrome_splits "../../core/chrome/splits"
+import chrome_splits "../../../packages/ui/splits"
 import chrome_tabs "../../core/chrome/tabs"
 import three_d "../../core/render/three_d"
 import tabs "../tabs"

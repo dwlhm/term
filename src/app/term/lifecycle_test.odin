@@ -3,7 +3,9 @@ package term
 import "core:testing"
 import "core:time"
 import "vendor:sdl3"
-import chrome_dl "../../core/chrome/draw_list"
+import ui "../../../packages/ui"
+import comp "../../../packages/ui/components"
+import chrome_dl "../../../packages/ui/draw_list"
 
 @(test)
 test_resolve_role :: proc(t: ^testing.T) {
@@ -82,18 +84,30 @@ test_quit_dialog_emit_bounds_and_buttons :: proc(t: ^testing.T) {
 	chrome_dl.ui_draw_list_init(&dl)
 	defer chrome_dl.ui_draw_list_destroy(&dl)
 
-	quit_dialog_emit_draw_list(&d, cands[:], &dl, &layout)
-	testing.expect_value(t, d.row_count, 2)
-	for i in 0..<d.row_count {
-		r := d.row_rects[i]
-		testing.expect(t, r[0] >= d.modal_rect[0] && r[1] >= d.modal_rect[1] &&
-			r[0]+r[2] <= d.modal_rect[0]+d.modal_rect[2] &&
-			r[1]+r[3] <= d.modal_rect[1]+d.modal_rect[3], "quit row inside modal")
+	scene: ui.Ui_Scene
+	ui.ui_scene_reset(&scene, layout.screen_w, layout.screen_h)
+	qrows_buf: [comp.MAX_LIST_DIALOG_ROWS]comp.List_Dialog_Row
+	qbtns_buf: [len(Quit_Button)]comp.List_Dialog_Button
+	qhints_buf: [2][2]string
+	qprops, qok := quit_dialog_props(&d, cands[:], &layout, &qrows_buf, &qbtns_buf, &qhints_buf)
+	testing.expect(t, qok, "quit props ok")
+	res := comp.list_dialog_resolve(&scene, qprops)
+	comp.list_dialog_emit(&dl, res, qprops)
+	testing.expect_value(t, res.row_count, 2)
+	modal_r := ui.box_rect(res.modal_box)
+	for i in 0..<res.row_count {
+		r := ui.box_rect(res.rows[i].row_box)
+		testing.expect(t, r[0] >= modal_r[0] && r[1] >= modal_r[1] &&
+			r[0]+r[2] <= modal_r[0]+modal_r[2] &&
+			r[1]+r[3] <= modal_r[1]+modal_r[3], "quit row inside modal")
 	}
-	for b in Quit_Button {
-		br := d.button_rects[b]
-		testing.expect(t, br[2] > 0 && br[0] >= d.modal_rect[0] && br[0]+br[2] <= d.modal_rect[0]+d.modal_rect[2], "button inside modal")
+	for b in 0..<res.button_count {
+		br := ui.box_rect(res.button_boxes[b])
+		testing.expect(t, br[2] > 0 && br[0] >= modal_r[0] && br[0]+br[2] <= modal_r[0]+modal_r[2], "button inside modal")
 	}
-	testing.expect(t, d.button_rects[.Kill_All][0]+d.button_rects[.Kill_All][2] <= d.button_rects[.Keep_All][0], "Kill_All left of Keep_All")
-	testing.expect(t, d.button_rects[.Keep_All][0]+d.button_rects[.Keep_All][2] <= d.button_rects[.Quit][0], "Keep_All left of Quit")
+	kill_r := ui.box_rect(res.button_boxes[int(Quit_Button.Kill_All)])
+	keep_r := ui.box_rect(res.button_boxes[int(Quit_Button.Keep_All)])
+	quit_r := ui.box_rect(res.button_boxes[int(Quit_Button.Quit)])
+	testing.expect(t, kill_r[0]+kill_r[2] <= keep_r[0], "Kill_All left of Keep_All")
+	testing.expect(t, keep_r[0]+keep_r[2] <= quit_r[0], "Keep_All left of Quit")
 }

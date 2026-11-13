@@ -28,10 +28,10 @@ import plat_win "../../platform/window"
 import helper "../harness_helper"
 import contract "../../core/render/contract"
 import wgpu_backend "../../platform/gpu/wgpu"
-import composer "../../core/composer"
-import pipeline "../../core/composer/pipeline"
-import layer "../../core/composer/layer"
-import transition "../../core/composer/transition"
+import composer "../../../packages/composer"
+import pipeline "../../../packages/composer/pipeline"
+import layer "../../../packages/composer/layer"
+import transition "../../../packages/composer/transition"
 
 GIT_COMMIT :: #config(GIT_COMMIT, "dev")
 
