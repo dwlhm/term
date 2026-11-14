@@ -90,12 +90,34 @@ _unlink_socket :: proc(path: string) {
 	posix.unlink(cstring(raw_data(cbuf[:])))
 }
 
+// CORE_INPUT_BACKLOG_MAX: input is only queued for a holder while its link
+// backlog stays below this, well under the link's own limit, so a program that
+// never reads stdin cannot fill the link and take every session down with it.
+CORE_INPUT_BACKLOG_MAX :: 1 << 20
+
 // core_holder_send queues one frame for a session's holder (dropped if the
-// holder is gone; one whose backlog overflows is dropped after this round).
+// holder is gone). Input past CORE_INPUT_BACKLOG_MAX is dropped like the
+// holder drops input its PTY will not take; a control frame that does not fit
+// breaks the link, which is dropped after this round.
 core_holder_send :: proc(c: ^Core, holder: int, kind: u8, id: u32, parts: ..[]u8) {
 	if holder < 0 || !c.holders[holder].used do return
 	h := &c.holders[holder]
-	if !h.broken && !ipc.link_send(&h.link, kind, id, ..parts) do h.broken = true
+	if h.broken do return
+	if kind == proto.MSG_INPUT && !_holder_input_fits(h, id, parts) do return
+	if !ipc.link_send(&h.link, kind, id, ..parts) do h.broken = true
+}
+
+@(private = "file")
+_holder_input_fits :: proc(h: ^Core_Holder, id: u32, parts: []([]u8)) -> bool {
+	n := 0
+	for p in parts do n += len(p)
+	if ipc.link_backlog(&h.link) + n <= CORE_INPUT_BACKLOG_MAX {
+		h.dropping = false
+		return true
+	}
+	if !h.dropping do fmt.eprintfln("core: holder backlog full, dropping input for session %d", id)
+	h.dropping = true
+	return false
 }
 
 // core_holder_events handles what a holder link reported after a wait.

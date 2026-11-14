@@ -44,7 +44,8 @@ Core_Holder :: struct {
 	handover: bool, // the last core left on purpose: tails are unanswered output
 	instance: u64,
 	link:     ipc.Link,
-	broken:   bool, // its backlog overflowed: dropped after this round
+	broken:   bool, // a control frame did not fit: dropped after this round
+	dropping: bool, // input is being dropped (logged once per burst)
 	path_buf: [128]u8,
 	path_len: int, // its socket: removed when the holder dies without unlinking it
 }
