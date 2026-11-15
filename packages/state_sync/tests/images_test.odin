@@ -1,0 +1,90 @@
+package state_sync_tests
+
+// Contract test for State Sync v1 images (SS17): IMAGE_DEFINE once per id,
+// explicit placements, unplace on delete, and animation frames.
+
+import "core:testing"
+import ss ".."
+import terminal "../../../src/core/terminal"
+import extension "../../../src/core/terminal/extension"
+
+// SS17: IMAGE_DEFINE once per id; PLACE_SET/DEL; placeholder -> explicit
+// placement; animated image: all frames + delays sent once, nothing per tick,
+// a frame change by the program triggers exactly one new IMAGE_DEFINE.
+@(test)
+test_ss17_image_define_place_unplace :: proc(t: ^testing.T) {
+	r := rig_open(t, 24, 80)
+	defer rig_close(r)
+	terminal.terminal_register_extension(&r.term, extension.kitty_graphics_extension_make())
+	pl, ok := _ss17_define_place(t, r)
+	if !ok do return
+	if !_ss17_tick_unplace(t, r, pl) do return
+	_ss17_animated(t, r)
+}
+
+@(private = "file")
+_ss17_define_place :: proc(t: ^testing.T, r: ^Rig) -> (pl: ss.Placement, ok: bool) {
+	// transmit a 2x1 RGBA image, then place it at the cursor as placement 5
+	rig_feed(r, "\x1b_Ga=t,i=1,f=32,s=2,v=1,q=2;/wAA/wD/AP8=\x1b\\")
+	rig_feed(r, "\x1b_Ga=p,i=1,P=5,c=2,r=1,q=2\x1b\\")
+	f, sent := rig_pump(t, r)
+	if !sent do return
+	if !testing.expectf(t, len(f.images) == 1, "want 1 Image_Define, got %d", len(f.images)) do return
+	def := f.images[0]
+	if !testing.expectf(t, def.id == 1 && def.width == 2 && def.height == 1 && len(def.frames) == 1 && len(def.frames[0].rgba) == 8, "define %v", def) do return
+	if !testing.expectf(t, len(f.places) == 1, "want 1 Placement, got %d", len(f.places)) do return
+	pl = f.places[0]
+	if !testing.expectf(t, pl.image == 1 && pl.grid == 0 && pl.line == 0 && pl.col == 0 && pl.cols == 2 && pl.rows == 1, "placement %v", pl) do return
+	_, has_img := r.mirror.images[1]
+	_, has_pl := r.mirror.places[pl.id]
+	ok = testing.expect(t, has_img && has_pl, "mirror keeps the define and the placement")
+	return
+}
+
+@(private = "file")
+_ss17_tick_unplace :: proc(t: ^testing.T, r: ^Rig, pl: ss.Placement) -> bool {
+	// an unrelated tick re-defines and re-places nothing
+	rig_feed(r, "tick\r\n")
+	f, ok := rig_pump(t, r)
+	if !ok do return false
+	if !testing.expectf(t, len(f.images) == 0 && len(f.places) == 0, "tick re-sent %d defines, %d places", len(f.images), len(f.places)) do return false
+	// deleting the placement unplaces exactly it; the image stays defined
+	rig_feed(r, "\x1b_Ga=d,d=p,i=1,p=5,q=2\x1b\\")
+	f2, ok2 := rig_pump(t, r)
+	if !ok2 do return false
+	found := false
+	for u in f2.unplaces {
+		if u == pl.id do found = true
+	}
+	if !testing.expectf(t, found, "unplaces misses placement %d", pl.id) do return false
+	_, has_pl := r.mirror.places[pl.id]
+	if !testing.expect(t, !has_pl, "the placement is still placed in the mirror") do return false
+	_, has_img := r.mirror.images[1]
+	return testing.expect(t, has_img, "the define must survive a placement delete")
+}
+
+@(private = "file")
+_ss17_animated :: proc(t: ^testing.T, r: ^Rig) -> bool {
+	// kitty a=T + one a=f frame + a=a: one define with every frame and delay
+	rig_feed(r, "\x1b[3;4H\x1b_Ga=T,f=32,s=2,v=1,i=7,c=4,r=2,q=2;/wAA/wD/AP8=\x1b\\")
+	rig_feed(r, "\x1b_Ga=f,i=7,r=2,s=2,v=1,c=1,z=50,q=2;AAD/////AP8=\x1b\\")
+	rig_feed(r, "\x1b_Ga=a,i=7,s=3,v=2,c=1,z=50,q=2\x1b\\")
+	f, ok := rig_pump(t, r)
+	if !ok do return false
+	if !testing.expectf(t, len(f.images) == 1, "want 1 define, got %d", len(f.images)) do return false
+	def := f.images[0]
+	if !testing.expectf(t, def.id == 7 && len(def.frames) == 2, "image %d with %d frames", def.id, len(def.frames)) do return false
+	if !testing.expectf(t, def.frames[1].delay_ms == 50, "frame 2 delay %d", def.frames[1].delay_ms) do return false
+	if !testing.expectf(t, len(f.places) == 1 && f.places[0].image == 7, "want 1 placement of image 7") do return false
+	rig_feed(r, "tick\r\n")
+	f2, ok2 := rig_pump(t, r)
+	if !ok2 do return false
+	if !testing.expectf(t, len(f2.images) == 0, "a quiet tick re-sent %d defines", len(f2.images)) do return false
+	// the program adds one frame: exactly one new IMAGE_DEFINE, all frames
+	rig_feed(r, "\x1b_Ga=f,i=7,r=2,s=2,v=1,c=1,z=25,q=2;AAD/////AP8=\x1b\\")
+	f3, ok3 := rig_pump(t, r)
+	if !ok3 do return false
+	if !testing.expectf(t, len(f3.images) == 1, "frame change sent %d defines", len(f3.images)) do return false
+	re := f3.images[0]
+	return testing.expectf(t, re.id == 7 && len(re.frames) == 3 && re.frames[2].delay_ms == 25, "re-define %d with %d frames", re.id, len(re.frames))
+}

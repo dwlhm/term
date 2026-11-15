@@ -1,0 +1,69 @@
+package state_sync
+
+// Capabilities and versions (D13, D17), grants (D15, D21), semantic input
+// (D7) and the errors every operation of the model returns.
+
+import ie "../../src/core/terminal/input_encode"
+
+Error :: enum u8 {
+	None,
+	Not_Implemented,
+	Unknown_Seq,   // an ack for a frame that was never sent
+	Stale_Frame,   // base_seq is not the state the mirror holds
+	Bad_Range,     // a history range outside the grid
+	Unsupported,   // the program did not ask for this input, or the grant forbids it
+	Bad_Budget,    // a budget text that is not "<n>KB" or "<n>MB"
+}
+
+Cap :: enum u8 { State_Sync, Semantic_Input, Images, Surfaces, History, Raw_Stream }
+Caps :: bit_set[Cap; u64] // ATTACH carries want_caps; the core answers with want & offered
+
+Model_Version :: struct { major, minor, patch: u8 }
+
+MODEL_VERSION :: Model_Version{0, 1, 0}
+
+// model_compatible: before 1.0 major and minor must match (unstable); from 1.0
+// on a minor only adds kinds and tail fields, so the major decides.
+model_compatible :: proc(a, b: Model_Version) -> bool {
+	if a.major != b.major do return false
+	return a.major > 0 || a.minor == b.minor
+}
+
+Mode :: enum u8 { Observe, Control }
+
+// Grant: what a transport let one client do (D21). Only the built-in local
+// transport sets local, which alone allows SHUTDOWN and closing sessions of
+// other principals; no ticket can carry it.
+Grant :: struct {
+	mode:         Mode,
+	create:       bool,  // may CREATE sessions, which its principal then owns
+	all_sessions: bool,  // scope: every session of the owner
+	sessions:     []u32, // scope when not all_sessions
+	expires_unix: i64,   // 0 = never
+	local:        bool,
+}
+
+Action :: enum u8 { Read, Input, Resize, Lease, Create, Kill, Shutdown }
+
+// grant_allows decides one action on one session; owned = the session was
+// created by this client's principal.
+grant_allows :: proc(g: Grant, action: Action, session: u32, owned: bool, now_unix: i64) -> (bool, Error) {
+	return false, .Not_Implemented
+}
+
+Wheel_Input  :: struct { steps: i16, col, row, px, py: int, mods: ie.Mods } // steps > 0 = up
+Paste_Input  :: struct { text: string }
+Focus_Input  :: struct { focused: bool }
+Resize_Input :: struct { cols, rows, xpixel, ypixel: u16 }
+Raw_Input    :: struct { bytes: []u8 } // agents and VT adapters; sanitized by the core (D7)
+
+// Input: what a client sends; the core encodes it for the program's modes.
+Input :: union {
+	ie.Key_Event,
+	ie.Mouse_Event,
+	Wheel_Input,
+	Paste_Input,
+	Focus_Input,
+	Resize_Input,
+	Raw_Input,
+}

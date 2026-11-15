@@ -31,7 +31,7 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all lua test-automation test-screen-model ipc-example test-session-proto test-byte-ring term release run term-debug harness-features run-harness-features harness-render-chrome run-harness-render-chrome harness-render-terminal run-harness-render-terminal harness-render-composer run-harness-composer test test-app test-holder test-session-core test-font test-ui test-composer test-chrome test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput
+.PHONY: all lua test-automation test-screen-model ipc-example test-session-proto test-byte-ring term release run term-debug harness-features run-harness-features harness-render-chrome run-harness-render-chrome harness-render-terminal run-harness-render-terminal harness-render-composer run-harness-composer test test-app test-holder test-session-core test-state-sync test-font test-ui test-composer test-chrome test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput
 
 all: term harness-features harness-render-chrome harness-render-terminal harness-composer
 
@@ -191,6 +191,11 @@ test-holder:
 test-session-core: $(LUA_LIB)
 	$(ODIN) test src/features/session_core/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
+# State Sync v1 contract tests (spec 1). Red until S2–S6 implement the model,
+# so not part of `test` yet.
+test-state-sync: $(LUA_LIB)
+	$(ODIN) test packages/state_sync/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+
 test-font:
 	$(ODIN) test src/platform/font/tests $(TEST_FLAGS)
 
@@ -310,6 +315,8 @@ check: $(LUA_LIB)
 	$(ODIN) check src/platform/gpu/wgpu $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/window $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/clipboard $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/state_sync $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/state_sync/build $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/ipc $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/ipc/example $(CHECK_FLAGS)
 	$(ODIN) test src/platform/ipc/tests $(CHECK_FLAGS) $(TEST_FLAGS)
