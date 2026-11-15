@@ -37,6 +37,9 @@ Terminal :: struct {
 	focus_requested:    bool,
 	surface_cells_used: int,
 	surfaces_dirty:     bool,
+	// retarget: the output target changed or t.surfaces moved, so the parser
+	// running now may be stale; every parser's stop points here.
+	retarget:           bool,
 	allocator:          runtime.Allocator,
 }
 
@@ -65,6 +68,7 @@ terminal_init :: proc(t: ^Terminal, rows, cols: int, allocator: runtime.Allocato
 	t.parser.on_alt_screen = _terminal_on_alt_screen
 	_ = extension.registry_register_osc(&t.extensions, 8, extension.osc_8_handler, rawptr(&t.hyperlinks))
 	t.parser.user_data = rawptr(t)
+	t.parser.stop = &t.retarget
 	t.root_cell_rect = {0, 0, t.cols, t.rows}
 	t.root_norm_rect = {0, 0, 1, 1}
 }
@@ -243,28 +247,13 @@ terminal_advance_cursor_for_image :: proc(t: ^Terminal, cols, rows: int) {
 
 terminal_feed_bytes :: proc(t: ^Terminal, data: []u8) {
 	if t == nil || len(data) == 0 do return
-	cur_id := t.active_surface_id
-	g, d, p := terminal_surface_parts(t, cur_id)
-	p.active_grid = g
-	p.active_damage = d
-	i := 0
-	for i < len(data) {
-		if p.state == .Ground && p.utf8_state == 0 {
-			start := i
-			for i < len(data) && data[i] >= 0x20 && data[i] <= 0x7E do i += 1
-			if i > start {
-				parser.parser_parse_bytes(p, g, d, data[start:i])
-				continue
-			}
-		}
-		parser.parser_parse_byte(p, g, d, data[i])
-		if t.active_surface_id != cur_id || cur_id != 0 {
-			cur_id = t.active_surface_id
-			g, d, p = terminal_surface_parts(t, cur_id)
-			p.active_grid = g
-			p.active_damage = d
-		}
-		i += 1
+	// One parse call per run of bytes for the same target; a retarget (OSC 7502
+	// switch, surface created or closed) ends the run and the rest goes to the
+	// target looked up afresh.
+	rest := data
+	for len(rest) > 0 {
+		g, d, p := terminal_surface_parts(t, t.active_surface_id)
+		rest = rest[parser.parser_parse_bytes(p, g, d, rest):]
 	}
 }
 

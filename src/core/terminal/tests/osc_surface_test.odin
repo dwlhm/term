@@ -1,5 +1,7 @@
 package terminal_tests
 
+import "core:fmt"
+import "core:strings"
 import "core:testing"
 import term "../"
 import ext "../extension"
@@ -182,4 +184,58 @@ test_osc_surface_per_surface_parser_isolation :: proc(t: ^testing.T) {
 	testing.expect_value(t, p1.kbd_depth, 0)
 	testing.expect_value(t, p1.cursor_key_mode, false)
 	testing.expect_value(t, p1.bracketed_paste, true)
+}
+
+@(private = "file")
+_popup :: proc(id: int, focus: int) -> string {
+	return fmt.tprintf("\x1b]8400;3;%d;10;3;0;0;0;5;0;%d;eA==\x07", id, focus)
+}
+
+// One chunk retargets mid-stream: popups created from inside a popup (the
+// surface array grows past its capacity and moves), a close that shifts the
+// running surface, and a surface that closes itself. Every byte must still
+// reach the target that was active when it arrived.
+@(test)
+test_osc_surface_retarget_within_one_chunk :: proc(t: ^testing.T) {
+	tm: term.Terminal
+	term.terminal_init(&tm, 12, 40)
+	defer term.terminal_destroy(&tm)
+
+	b := strings.builder_make(context.temp_allocator)
+	strings.write_string(&b, _popup(1, 1))
+	strings.write_string(&b, "A")
+	for id in 2 ..= 11 do strings.write_string(&b, _popup(id, 0))
+	strings.write_string(&b, "B\x1b]8400;1;11\x07Z\x1b]8400;6;2\x07Y")
+	// Back to both: a stale parser copy would have left its cursor behind.
+	strings.write_string(&b, "\x1b]8400;1;1\x07C\x1b]8400;1;11\x07W")
+	strings.write_string(&b, "\x1b]8400;1;10\x07Q\x1b]8400;6;10\x07ROOT")
+	term.terminal_feed_string(&tm, strings.to_string(b))
+
+	testing.expect_value(t, len(tm.surfaces), 9)
+	testing.expect_value(t, tm.active_surface_id, u16(0))
+	p1 := term.terminal_surface_find(&tm, 1)
+	p11 := term.terminal_surface_find(&tm, 11)
+	testing.expect(t, p1 != nil && p11 != nil, "popups 1 and 11 survive")
+	testing.expect_value(t, rune(grid.grid_get_cell(&p1.grid, 0, 0).char), 'A')
+	testing.expect_value(t, rune(grid.grid_get_cell(&p1.grid, 0, 1).char), 'B')
+	testing.expect_value(t, rune(grid.grid_get_cell(&p1.grid, 0, 2).char), 'C')
+	testing.expect_value(t, rune(grid.grid_get_cell(&p11.grid, 0, 0).char), 'Z')
+	testing.expect_value(t, rune(grid.grid_get_cell(&p11.grid, 0, 1).char), 'Y')
+	testing.expect_value(t, rune(grid.grid_get_cell(&p11.grid, 0, 2).char), 'W')
+	for ch, col in "ROOT" do testing.expect_value(t, rune(term.terminal_get_cell(&tm, 0, col).char), ch)
+	testing.expect_value(t, rune(term.terminal_get_cell(&tm, 0, 4).char), ' ')
+}
+
+// A reset sent from inside a popup destroys that popup's parser; the rest of
+// the chunk goes to the root.
+@(test)
+test_osc_surface_reset_from_inside_a_popup :: proc(t: ^testing.T) {
+	tm: term.Terminal
+	term.terminal_init(&tm, 12, 40)
+	defer term.terminal_destroy(&tm)
+
+	term.terminal_feed_string(&tm, "R")
+	term.terminal_feed_string(&tm, strings.concatenate({_popup(1, 1), "A\x1b]8400;0\x07OK"}, context.temp_allocator))
+	testing.expect_value(t, len(tm.surfaces), 0)
+	for ch, col in "ROK" do testing.expect_value(t, rune(term.terminal_get_cell(&tm, 0, col).char), ch)
 }

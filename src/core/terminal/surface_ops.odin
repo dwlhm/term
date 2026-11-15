@@ -123,6 +123,7 @@ _surface_handle_split :: proc(t: ^Terminal, msg: ^extension.Osc_Surface_Command)
 	est_cells := max(1, (t.cols * msg.ratio) / 100) * max(1, t.rows)
 	if t.surface_cells_used + est_cells > MAX_SURFACE_CELL_BUDGET do return false
 	if t.surfaces == nil do t.surfaces = make([dynamic]Terminal_Surface, 0, 8, t.allocator)
+	t.retarget = true // append may move every surface, the running parser's too
 	append(&t.surfaces, Terminal_Surface{
 		id          = msg.id,
 		parent_id   = msg.parent,
@@ -169,6 +170,7 @@ _surface_handle_popup :: proc(t: ^Terminal, msg: ^extension.Osc_Surface_Command)
 	}
 	surf.title_len = min(msg.title_len, len(surf.title_buf))
 	copy(surf.title_buf[:surf.title_len], msg.title_buf[:surf.title_len])
+	t.retarget = true // append may move every surface, the running parser's too
 	append(&t.surfaces, surf)
 	idx := len(t.surfaces) - 1
 	grid.grid_init(&t.surfaces[idx].grid, h, w, t.allocator)
@@ -205,6 +207,7 @@ terminal_surface_close :: proc(t: ^Terminal, id: u16) -> bool {
 	damage.damage_destroy(&t.surfaces[idx].damage)
 	parser.parser_destroy(&t.surfaces[idx].parser)
 	ordered_remove(&t.surfaces, idx)
+	t.retarget = true
 	terminal_surfaces_relayout(t, true)
 	return true
 }

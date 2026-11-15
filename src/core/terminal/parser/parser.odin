@@ -616,8 +616,13 @@ _parser_abort_sequence :: proc(p: ^Parser) {
 	p.state = .Ground
 }
 
-parser_parse_bytes :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker, data: []u8) {
-	if p == nil || len(data) == 0 do return
+// parser_parse_bytes feeds data and returns how many bytes it consumed: all of
+// them, unless a callback raised p.stop, which ends the call right after the
+// byte that raised it.
+parser_parse_bytes :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker, data: []u8) -> int {
+	if p == nil do return len(data)
+	stop := p.stop // p may be gone once stop is raised
+	if stop != nil do stop^ = false
 	cur_g := g
 	cur_d := d
 	p.active_grid = cur_g
@@ -636,10 +641,12 @@ parser_parse_bytes :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 		}
 
 		parser_parse_byte(p, cur_g, cur_d, data[i])
+		i += 1
+		if stop != nil && stop^ do return i
 		cur_g = p.active_grid
 		cur_d = p.active_damage
-		i += 1
 	}
+	return len(data)
 }
 
 _parser_scroll_up :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker, top, bottom, n: int, fill: cell.Semantic_Cell, dc: cell.Direct_Color) -> int {

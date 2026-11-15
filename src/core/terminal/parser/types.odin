@@ -162,6 +162,10 @@ Parser :: struct {
 	egc_pool:         ^egc.Egc_Pool,
 	active_grid:      ^grid.Grid,
 	active_damage:    ^damage.Damage_Tracker,
+	// stop: set by the owner from a callback when this parser may have moved or
+	// stopped being the target; parser_parse_bytes returns at once without
+	// touching the parser again. nil = never stops early.
+	stop:             ^bool,
 
 	on_osc:           Osc_Callback,
 	on_csi:           Csi_Callback,

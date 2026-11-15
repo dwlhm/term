@@ -80,6 +80,7 @@ _surface_init_parser :: proc(t: ^Terminal, s: ^Terminal_Surface, rows, cols: int
 	s.parser.on_scroll = _terminal_on_scroll
 	s.parser.on_alt_screen = _surface_on_alt_screen
 	s.parser.user_data = rawptr(t)
+	s.parser.stop = &t.retarget
 	s.parser.cell_w = t.parser.cell_w
 	s.parser.cell_h = t.parser.cell_h
 }
@@ -129,6 +130,7 @@ terminal_surface_target :: proc(t: ^Terminal, id: u16) -> bool {
 	if t == nil do return false
 	if id != 0 && terminal_surface_find(t, id) == nil do return false
 	t.active_surface_id = id
+	t.retarget = true
 	return true
 }
 
