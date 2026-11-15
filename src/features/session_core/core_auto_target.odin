@@ -199,10 +199,7 @@ _encode_mouse :: proc(
 		px = (col - 1) * cw + 1,
 		py = (row - 1) * ch + 1,
 	}
-	enc, ok := ie.encode_mouse(ev, ie.mouse_modes(&t.parser))
-	if ok {
-		append(&c.act, ..enc.bytes[:enc.len])
-	}
+	_ = core_encode_input(t, ev, &c.act) // nothing when the program does not report it
 }
 
 _role_str :: proc(r: u8) -> string {

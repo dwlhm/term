@@ -3,12 +3,11 @@ package feature_session_core
 // MSG_ACT: keys, text, mouse input, and atomic batch actions for automation.
 // Encoded with the modes the program asked for (input_encode).
 
-import "core:fmt"
 import "core:strings"
 import "core:unicode/utf8"
 import terminal "../../core/terminal"
 import ie "../../core/terminal/input_encode"
-import model "../screen_model"
+import ss "../../../packages/state_sync"
 import proto "../session_proto"
 import ipc "../../platform/ipc"
 
@@ -108,14 +107,10 @@ _act_keys :: proc(
 	keys: []proto.Act_Key,
 ) -> (proto.Fail_Code, string) {
 	t := &s.sess.term
-	modes := ie.Key_Modes{
-		app_cursor = t.parser.cursor_key_mode,
-		kitty_flags = terminal.terminal_kitty_keyboard_flags(t),
-	}
 	for k in keys {
 		ev, ok := _act_key_event(k)
 		if !ok do return .Bad_Request, "malformed key"
-		if !_act_tap(c, ev, modes) {
+		if !_act_tap(c, t, ev) {
 			return .Unsupported, "the program has no encoding for that key"
 		}
 	}
@@ -133,27 +128,18 @@ _act_key_event :: proc(k: proto.Act_Key) -> (ev: ie.Key_Event, ok: bool) {
 	return ev, true
 }
 
+// _act_tap types one key: a press, then the release when the program asked to
+// hear releases; both through the single input encoder.
 @(private = "file")
-_act_tap :: proc(c: ^Core, key: ie.Key_Event, modes: ie.Key_Modes) -> bool {
+_act_tap :: proc(c: ^Core, t: ^terminal.Terminal, key: ie.Key_Event) -> bool {
 	ev := key
 	ev.kind = .Press
 	if ev.key == .Char && ev.char >= 'A' && ev.char <= 'Z' {
 		ev.char, ev.mods = ev.char + ('a' - 'A'), ev.mods + {.Shift}
 	}
-	press, ok := ie.encode_key(ev, modes)
-	if ok {
-		append(&c.act, ..press.bytes[:press.len])
-		up := ev
-		up.kind = .Release
-		if release, has := ie.encode_key(up, modes); has {
-			append(&c.act, ..release.bytes[:release.len])
-		}
-		return true
-	}
-	if ev.key != .Char || ev.mods - {.Shift} != {} do return false
-	ch := ev.char
-	if .Shift in ev.mods && ch >= 'a' && ch <= 'z' do ch -= 'a' - 'A'
-	append(&c.act, u8(ch))
+	if core_encode_input(t, ev, &c.act) != .None do return false
+	ev.kind = .Release
+	_ = core_encode_input(t, ev, &c.act) // writes nothing unless releases are reported
 	return true
 }
 
@@ -169,36 +155,19 @@ _act_text :: proc(
 	}
 	t := &s.sess.term
 	if want_paste && t.parser.bracketed_paste {
-		append(&c.act, "\x1b[200~")
-		inner, _ := strings.replace_all(
-			text, "\x1b[201~", "", context.temp_allocator,
-		)
-		_act_lines(c, inner)
-		append(&c.act, "\x1b[201~")
+		_ = core_encode_input(t, ss.Paste_Input{text = text}, &c.act)
 		return {}, ""
-	}
-	modes := ie.Key_Modes{
-		app_cursor = t.parser.cursor_key_mode,
-		kitty_flags = terminal.terminal_kitty_keyboard_flags(t),
 	}
 	typed, _ := strings.replace_all(text, "\r\n", "\n", context.temp_allocator)
 	for ch in typed {
 		switch ch {
-		case '\n':          _act_tap(c, {key = .Enter}, modes)
-		case '\t':          _act_tap(c, {key = .Tab}, modes)
-		case 0x20 ..= 0x7E: _act_tap(c, {key = .Char, char = ch}, modes)
+		case '\n':          _act_tap(c, t, {key = .Enter})
+		case '\t':          _act_tap(c, t, {key = .Tab})
+		case 0x20 ..= 0x7E: _act_tap(c, t, {key = .Char, char = ch})
 		case:                _act_rune(c, ch)
 		}
 	}
 	return {}, ""
-}
-
-@(private = "file")
-_act_lines :: proc(c: ^Core, text: string) {
-	lines, _ := strings.replace_all(text, "\r\n", "\n", context.temp_allocator)
-	for i in 0 ..< len(lines) {
-		append(&c.act, '\r' if lines[i] == '\n' else lines[i])
-	}
 }
 
 @(private = "file")
@@ -232,10 +201,8 @@ _act_mouse :: proc(
 		px = (int(m.col) - 1) * cw + 1,
 		py = (int(m.row) - 1) * ch + 1,
 	}
-	enc, ok := ie.encode_mouse(ev, ie.mouse_modes(&t.parser))
-	if !ok {
+	if core_encode_input(t, ev, &c.act) != .None {
 		return .Unsupported, "the program does not report that mouse event"
 	}
-	append(&c.act, ..enc.bytes[:enc.len])
 	return {}, ""
 }

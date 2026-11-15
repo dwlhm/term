@@ -83,9 +83,9 @@ _stitch_wheel :: proc(t: ^terminal.Terminal, down: bool, out: []u8) -> int {
 		col  = col, row = row,
 		px   = (col - 1) * cw + 1, py = (row - 1) * ch + 1,
 	}
-	enc, ok := ie.encode_mouse(ev, ie.mouse_modes(&t.parser))
-	if !ok do return 0
-	return copy(out, enc.bytes[:enc.len])
+	enc := make([dynamic]u8, 0, ie.ENCODED_MAX, context.temp_allocator)
+	if core_encode_input(t, ev, &enc) != .None do return 0
+	return copy(out, enc[:])
 }
 
 // _stitch_read snapshots the visible screen into a page.

@@ -10,7 +10,6 @@ import ie "../../../src/core/terminal/input_encode"
 import ss ".."
 import terminal "../../../src/core/terminal"
 import core "../../../src/features/session_core"
-import interaction "../../../src/features/interaction"
 import rig "../../../src/features/session_core/tests"
 
 // SS9: key parity — every key x mode (DECCKM, kitty flag levels, alt screen)
@@ -190,6 +189,8 @@ _ss11_marker :: proc(t: ^testing.T) -> bool {
 	got := string(out[:])
 	if !testing.expect_value(t, count_of(got, "\x1b[201~"), 1) do return false
 	if !testing.expect_value(t, count_of(got, "\x1b[200~"), 1) do return false
-	return testing.expect_value(t, got, interaction.paste_payload(text, true, context.temp_allocator))
+	want := make([dynamic]u8, context.temp_allocator)
+	ie.encode_paste(text, true, &want)
+	return testing.expect_value(t, got, string(want[:]))
 }
 

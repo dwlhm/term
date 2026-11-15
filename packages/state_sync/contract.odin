@@ -48,7 +48,27 @@ Action :: enum u8 { Read, Input, Resize, Lease, Create, Kill, Shutdown }
 // grant_allows decides one action on one session; owned = the session was
 // created by this client's principal.
 grant_allows :: proc(g: Grant, action: Action, session: u32, owned: bool, now_unix: i64) -> (bool, Error) {
-	return false, .Not_Implemented
+	if g.expires_unix != 0 && now_unix >= g.expires_unix do return false, .None
+	switch action {
+	case .Shutdown:
+		return g.local, .None
+	case .Create:
+		return g.local || g.create, .None
+	case .Read:
+		return _grant_covers(g, session), .None
+	case .Input, .Resize, .Lease:
+		return g.mode == .Control && _grant_covers(g, session), .None
+	case .Kill:
+		return g.mode == .Control && _grant_covers(g, session) && (owned || g.local), .None
+	}
+	return false, .None
+}
+
+@(private = "file")
+_grant_covers :: proc(g: Grant, session: u32) -> bool {
+	if g.local || g.all_sessions do return true
+	for id in g.sessions do if id == session do return true
+	return false
 }
 
 Wheel_Input  :: struct { steps: i16, col, row, px, py: int, mods: ie.Mods } // steps > 0 = up
