@@ -86,10 +86,13 @@ core_text :: proc(r: ^Rig, row: int) -> string {
 	return strings.trim_right(strings.to_string(b), " ")
 }
 
-// mirror_matches_core: every visible row of grid 0 reads the same on both sides.
+// mirror_matches_core: every visible row of grid 0 reads the same on both
+// sides. Trailing spaces are trimmed on both: a styled blank is sent (it has a
+// visible background) while core_text cannot tell it from a default one;
+// styles are compared on their own (expect_cell_style).
 mirror_matches_core :: proc(t: ^testing.T, r: ^Rig, loc := #caller_location) -> bool {
 	for row in 0 ..< r.term.rows {
-		want, got := core_text(r, row), mirror_text(r, row)
+		want, got := core_text(r, row), strings.trim_right(mirror_text(r, row), " ")
 		if want == got do continue
 		testing.expectf(t, false, "row %d: core %q, mirror %q", row, want, got, loc = loc)
 		return false

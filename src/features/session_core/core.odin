@@ -22,6 +22,7 @@ import terminal "../../core/terminal"
 import proto "../session_proto"
 import ipc "../../platform/ipc"
 import session "../session"
+import ssb "../../../packages/state_sync/build"
 
 CORE_MAX_SESSIONS :: 256
 CORE_MAX_HOLDERS  :: 4
@@ -145,7 +146,7 @@ Core :: struct {
 	paint:       [dynamic]u8,
 	text:        [dynamic]u8, // MSG_READ answer, MSG_SNAPSHOT row text
 	snap_runs:   [dynamic]proto.Snap_Run, // one snapshot row
-	snap_spans:  [dynamic][2]int, // its runs' text in c.text
+	snap_cells:  [dynamic]ssb.Cell_Run, // one snapshot row as extracted; its text in c.text
 	snap_links:  [dynamic]u16, // OSC 8 ids one snapshot refers to
 	act:         [dynamic]u8, // one MSG_ACT's encoded input
 	msg:         []u8, // one encoded payload
@@ -211,7 +212,7 @@ core_destroy :: proc(c: ^Core) {
 	delete(c.paint)
 	delete(c.text)
 	delete(c.snap_runs)
-	delete(c.snap_spans)
+	delete(c.snap_cells)
 	delete(c.snap_links)
 	delete(c.act)
 	delete(c.msg)

@@ -48,5 +48,7 @@ budget_parse :: proc(text: string) -> (u64, Error) {
 // row_size: what a history row costs against the budget: its text, runs and
 // flags as ROWS encodes them, so core and client count the same number.
 row_size :: proc(r: Row) -> u64 {
-	return 0
+	n: u64 = 8 + 1 + 4 // line, flags, run count
+	for run in r.runs do n += 2 + 2 + 2 + 4 + u64(len(run.text)) // style, link, cells, text length + bytes
+	return n
 }

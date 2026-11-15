@@ -1,6 +1,6 @@
 # Build outputs (Makefile OUT_DIR, esctest/packaging scratch)
 bin/
-build/
+/build/
 /src/build_info/version.odin
 *.o
 *.obj

@@ -1,0 +1,126 @@
+package state_sync
+
+// mirror_apply: how a frame changes a Screen_Mirror. Rows are kept by line, so
+// a scroll only moves the window: rows leaving the top become history without
+// any request, rows still on screen are not sent again (D2, D8).
+
+// mirror_apply takes the mirror to f's state, copying what it keeps, so f's
+// memory may be freed afterwards. A frame of a new core epoch, or with base_seq
+// 0, replaces everything; any other frame must start from the frame applied
+// last, else .Stale_Frame and nothing changes. Events go to out_events in
+// arrival order and still point into f; Unknown_Event never reaches it (D12).
+mirror_apply :: proc(m: ^Screen_Mirror, f: ^Frame, out_events: ^[dynamic]Event = nil) -> Error {
+	new_epoch := f.base_seq == 0 || f.epoch != m.core_epoch
+	if !new_epoch && f.base_seq != m.seq do return .Stale_Frame
+	if new_epoch {
+		_forget_epoch(m)
+		m.epoch += 1
+		m.core_epoch = f.epoch
+	}
+	for d in f.styles do m.styles[d.id] = d.style
+	for d in f.links {
+		if old, held := m.links[d.id]; held do _free_str(m, old)
+		m.links[d.id] = _clone_str(m, d.uri)
+	}
+	for &v in f.views do _apply_view(m, &v)
+	m.cursor = f.cursor
+	if h, changed := f.hints.?; changed {
+		_free_str(m, m.hints.pointer)
+		m.hints = h
+		m.hints.pointer = _clone_str(m, h.pointer)
+	}
+	for ev in f.events do _apply_event(m, ev, out_events)
+	m.seq = f.seq
+	return .None
+}
+
+// _forget_epoch drops rows, history and tables: a new epoch means nothing the
+// mirror holds is comparable any more (reflow, alt screen, restart).
+@(private = "file")
+_forget_epoch :: proc(m: ^Screen_Mirror) {
+	for &g in m.grids do _drop_grid_rows(m, &g)
+	clear(&m.grids)
+	clear(&m.styles)
+	_free_links(m)
+}
+
+@(private = "file")
+_apply_view :: proc(m: ^Screen_Mirror, v: ^Grid_View) {
+	g := mirror_grid(m, v.grid)
+	if g == nil {
+		history := make([dynamic]Row, 0, 0, m.allocator)
+		append(&m.grids, Mirror_Grid{desc = {id = v.grid, visible = true}, history = history})
+		g = &m.grids[len(m.grids) - 1]
+	}
+	_move_window(m, g, v.top_line, int(v.rows))
+	g.cols, g.history_count = v.cols, v.history_count
+	for row in v.changed {
+		if row.line < g.top_line {
+			_history_insert(m, g, row)
+			continue
+		}
+		i := int(row.line - g.top_line)
+		if i >= len(g.visible) do continue
+		if g.visible[i].line != _ABSENT_LINE do _row_free(m, g.visible[i])
+		g.visible[i] = _clone_row(m, row)
+	}
+	_trim_history(m, g)
+}
+
+// _move_window re-seats the visible rows on [top, top + rows): rows above it
+// become history, rows below it (the screen shrank) are dropped.
+@(private = "file")
+_move_window :: proc(m: ^Screen_Mirror, g: ^Mirror_Grid, top: Line, rows: int) {
+	if top == g.top_line && rows == len(g.visible) do return
+	old := g.visible
+	g.visible = make([dynamic]Row, rows, rows, m.allocator)
+	for &slot in g.visible do slot.line = _ABSENT_LINE
+	for row in old {
+		switch {
+		case row.line == _ABSENT_LINE:
+		case row.line < top:
+			_history_insert_owned(m, g, row)
+		case row.line < top + Line(rows):
+			g.visible[int(row.line - top)] = row
+		case:
+			_row_free(m, row)
+		}
+	}
+	delete(old)
+	g.top_line, g.rows = top, u16(rows)
+}
+
+// _history_insert copies a backfilled row into the line-sorted history.
+@(private = "file")
+_history_insert :: proc(m: ^Screen_Mirror, g: ^Mirror_Grid, row: Row) {
+	if _, found := _history_pos(g.history[:], row.line); found do return
+	_history_insert_owned(m, g, _clone_row(m, row))
+}
+
+// _history_insert_owned files a row the mirror already owns; a line it holds
+// already is replaced. Scrolling appends, so the common case is the end.
+@(private = "file")
+_history_insert_owned :: proc(m: ^Screen_Mirror, g: ^Mirror_Grid, row: Row) {
+	pos, found := _history_pos(g.history[:], row.line)
+	if found {
+		g.history_bytes -= row_size(g.history[pos])
+		_row_free(m, g.history[pos])
+		g.history[pos] = row
+	} else {
+		inject_at(&g.history, pos, row)
+	}
+	g.history_bytes += row_size(row)
+}
+
+@(private = "file")
+_apply_event :: proc(m: ^Screen_Mirror, ev: Event, out: ^[dynamic]Event) {
+	switch e in ev {
+	case Unknown_Event:
+		return
+	case Title_Event:
+		_free_str(m, m.title)
+		m.title = _clone_str(m, e.text)
+	case Notify_Event, Clipboard_Event, Bell_Event:
+	}
+	if out != nil do append(out, ev)
+}

@@ -22,7 +22,8 @@ test_ss1_first_epoch_frame_matches_core :: proc(t: ^testing.T) {
 	if !mirror_matches_core(t, r) do return
 	testing.expect_value(t, r.mirror.cursor.row, u16(r.term.parser.cursor.row))
 	testing.expect_value(t, r.mirror.cursor.col, u16(r.term.parser.cursor.col))
-	cells := [4][2]int{{10, 0}, {10, 8}, {10, 13}, {11, 0}}
+	// CSI rows are 1-based: "\x1b[10;1H" is row index 9.
+	cells := [4][2]int{{9, 0}, {9, 8}, {9, 13}, {10, 0}}
 	for p in cells {
 		if !expect_cell_style(t, r, p[0], p[1]) do return
 	}

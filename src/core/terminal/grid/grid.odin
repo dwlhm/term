@@ -29,6 +29,9 @@ Grid :: struct {
 	history_count: int,
 	history_limit: int, // 0 for the alternate screen: scrolling never becomes scrollback
 	scrolled:      i64, // rows ever scrolled off the top: line = scrolled + row names a row across scrolls
+	// layout_gen grows whenever lines stop naming the same content (reflow,
+	// history cleared): a (line, gen) seen before it means nothing after it.
+	layout_gen:    u32,
 	allocator:     runtime.Allocator,
 }
 
@@ -231,6 +234,7 @@ grid_clear_all :: proc(
 grid_clear_history :: proc(g: ^Grid) {
 	if g == nil do return
 	g.history_count = 0
+	g.layout_gen += 1
 }
 
 // grid_scroll_up scrolls content up by n rows.
@@ -337,6 +341,7 @@ grid_resize :: proc(
 	displacement: ^int = nil,
 ) {
 	grid_resize_reflow(g, d, new_rows, new_cols, cursor_row, cursor_col, cursor_pending_wrap, displacement)
+	g.layout_gen += 1
 }
 
 @(private = "file")

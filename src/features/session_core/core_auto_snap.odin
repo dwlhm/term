@@ -4,14 +4,13 @@ package feature_session_core
 // runs, cursor, modes, shell (OSC 133) and program (OSC 7501) state. No side
 // effects: it never resizes, scrolls or focuses the session.
 
-import "core:strings"
 import terminal "../../core/terminal"
-import cell "../../core/terminal/cell"
 import extension "../../core/terminal/extension"
 import grid "../../core/terminal/grid"
 import parser "../../core/terminal/parser"
 import proto "../session_proto"
 import ipc "../../platform/ipc"
+import ssb "../../../packages/state_sync/build"
 import session "../session"
 
 core_viewer_snapshot :: proc(c: ^Core, req: ^ipc.Request) {
@@ -95,57 +94,32 @@ _snap_head :: proc(s: ^Core_Session) -> proto.Snapshot {
 	}
 }
 
-// _snap_row encodes one row as style runs up to its last cell with content or
-// attributes. Run texts are built first: c.text may move while it grows.
+// _snap_row encodes one row as style runs, from the same extraction frames use
+// (state_sync/build, SS39).
 @(private = "file")
 _snap_row :: proc(c: ^Core, t: ^terminal.Terminal, w: ^ipc.Wire_Writer, row: int) {
 	g := &t.grid
 	gr := grid.grid_get_row(g, row)
 	if gr == nil do return
+	ssb.row_runs(t, gr, &c.snap_cells, &c.text)
 	clear(&c.snap_runs)
-	clear(&c.snap_spans)
-	clear(&c.text)
-	b := strings.Builder{buf = c.text}
-	for col in 0 ..< _snap_row_end(gr) {
-		ch := gr.cells[col]
-		style := _snap_style(ch, gr.direct_colors[col] if col < len(gr.direct_colors) else {})
-		n := len(c.snap_runs)
-		if n == 0 || c.snap_runs[n - 1].style != style {
-			append(&c.snap_runs, proto.Snap_Run{style = style})
-			append(&c.snap_spans, [2]int{len(b.buf), len(b.buf)})
-			n += 1
-			if style.link != 0 do _snap_note_link(c, style.link)
-		}
-		c.snap_runs[n - 1].cells += 1
-		terminal.terminal_cell_append_utf8(&b, &t.egc_pool, ch)
-		c.snap_spans[n - 1][1] = len(b.buf)
+	for run in c.snap_cells {
+		append(&c.snap_runs, proto.Snap_Run{cells = run.cells, style = _snap_style(run), text = string(c.text[run.start:run.end])})
+		if run.link != 0 do _snap_note_link(c, run.link)
 	}
-	c.text = b.buf
-	for &run, i in c.snap_runs do run.text = string(c.text[c.snap_spans[i][0]:c.snap_spans[i][1]])
 	proto.enc_snap_row(w, g.scrolled + i64(row), gr.wrap, gr.is_prompt, c.snap_runs[:])
 }
 
-// _snap_row_end: one past the last cell that is not a default blank.
 @(private = "file")
-_snap_row_end :: proc(gr: ^grid.Row) -> int {
-	for i := min(int(gr.occ), len(gr.cells)) - 1; i >= 0; i -= 1 {
-		ch := gr.cells[i]
-		if (ch.char != ' ' && ch.char != 0) || ch.fg != 7 || ch.bg != 0 || ch.style != {} || ch.flags != {} {
-			return i + 1
-		}
-	}
-	return 0
-}
-
-@(private = "file")
-_snap_style :: proc(ch: cell.Semantic_Cell, dc: cell.Direct_Color) -> proto.Snap_Style {
+_snap_style :: proc(run: ssb.Cell_Run) -> proto.Snap_Style {
+	st := run.style
 	return {
-		fg = ch.fg, bg = ch.bg,
-		has_fg_rgb = dc.has_fg, has_bg_rgb = dc.has_bg,
-		fg_rgb = dc.fg if dc.has_fg else {}, bg_rgb = dc.bg if dc.has_bg else {},
-		style = transmute(u8)ch.style,
-		underline = u8(cell.cell_underline_style(ch, dc)),
-		link = dc.link_id if .Has_Hyperlink in ch.flags else 0,
+		fg = ssb.palette_index(st.fg, 7), bg = ssb.palette_index(st.bg, 0),
+		has_fg_rgb = st.fg.kind == .Rgb, has_bg_rgb = st.bg.kind == .Rgb,
+		fg_rgb = st.fg.rgb, bg_rgb = st.bg.rgb,
+		style = transmute(u8)st.flags,
+		underline = u8(st.underline),
+		link = run.link,
 	}
 }
 
