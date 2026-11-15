@@ -15,7 +15,7 @@ HELLO, CREATE, ATTACH = 10, 61, 63
 V_INPUT = 70
 ATTACHED, FAIL = 82, 84
 ROLE_VIEWER = 3
-PROTO_VERSION = 0x000100  # session link 0.1.0 (major<<16 | minor<<8 | patch)
+PROTO_VERSION = 0x000200  # session link 0.2.0 (major<<16 | minor<<8 | patch)
 PAINT = b"\x18\x1b[!p"  # every first paint / repaint starts with CAN + soft reset
 
 
@@ -103,7 +103,7 @@ class Link:
         return self.req
 
     def create(self, argv, cols=80, rows=24):
-        spec = struct.pack("<I", len(argv)) + b"".join(_str(a.encode()) for a in argv)
+        spec = _str(b"") + struct.pack("<I", len(argv)) + b"".join(_str(a.encode()) for a in argv)
         spec += struct.pack("<I", 0) + _str(b"/tmp") + _size(cols, rows)
         return self._attached(self.request(CREATE, spec))
 

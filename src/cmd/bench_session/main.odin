@@ -32,6 +32,14 @@ percentile :: proc(samples: []f64, p: f64) -> f64 {
 	return d0 + d1
 }
 
+// SAMPLE_BATCH ops are timed per sample: one op is shorter than the tick clock
+// resolution (~42 ns on Apple silicon), which would round p50 to 0/42/84 ns.
+SAMPLE_BATCH :: 64
+
+_batch_ns :: proc(start: time.Tick) -> f64 {
+	return f64(time.duration_nanoseconds(time.tick_since(start))) / SAMPLE_BATCH
+}
+
 // PRNG for deterministic benchmark reproducibility
 Benchmark_Rng :: struct {
 	state: u64,
@@ -222,9 +230,8 @@ bench_suite1_osc :: proc() -> Benchmark_Result {
 
 	for i in 0..<ITERS {
 		start := time.tick_now()
-		terminal.terminal_feed_bytes(&term, data)
-		dur := time.tick_since(start)
-		samples[i] = f64(time.duration_nanoseconds(dur))
+		for _ in 0..<SAMPLE_BATCH do terminal.terminal_feed_bytes(&term, data)
+		samples[i] = _batch_ns(start)
 	}
 
 	slice.sort(samples)
@@ -307,13 +314,12 @@ bench_suite2_damage :: proc() -> Benchmark_Result {
 	for i in 0..<ITERS {
 		damage.damage_reset(&d)
 		start := time.tick_now()
-		// 10 sparse mutations across rows
-		for k in 0..<10 {
-			damage.damage_mark_cell(&d, k * 5, k * 10, u32(i))
+		// 10 sparse mutations across rows; damage_consume resets the tracker
+		for _ in 0..<SAMPLE_BATCH {
+			for k in 0..<10 do damage.damage_mark_cell(&d, k * 5, k * 10, u32(i))
+			_ = damage.damage_consume(&d)
 		}
-		_ = damage.damage_consume(&d)
-		dur := time.tick_since(start)
-		samples[i] = f64(time.duration_nanoseconds(dur))
+		samples[i] = _batch_ns(start)
 	}
 
 	slice.sort(samples)
@@ -347,10 +353,11 @@ bench_suite2_egc :: proc() -> Benchmark_Result {
 
 	for i in 0..<ITERS {
 		start := time.tick_now()
-		idx, _ := egc.egc_pool_alloc(&pool, sample_cluster)
-		egc.egc_pool_release(&pool, idx)
-		dur := time.tick_since(start)
-		samples[i] = f64(time.duration_nanoseconds(dur))
+		for _ in 0..<SAMPLE_BATCH {
+			idx, _ := egc.egc_pool_alloc(&pool, sample_cluster)
+			egc.egc_pool_release(&pool, idx)
+		}
+		samples[i] = _batch_ns(start)
 	}
 
 	slice.sort(samples)
@@ -511,6 +518,11 @@ bench_suite5_zero_alloc :: proc() -> Benchmark_Result {
 	// Stream 100,000 bytes into initialized terminal in steady-state
 	stream_chunk := "\x1b[1;31mSteady State Stream Data\x1b[0m\r\n"
 	data := transmute([]u8)stream_chunk
+
+	// Scrollback blocks are allocated on first use, so steady state starts once
+	// the history ring is full.
+	for _ in 0..<term.rows + term.grid.history_limit do terminal.terminal_feed_bytes(&term, data)
+	_ = terminal.terminal_consume_damage(&term)
 
 	before_stream := track.total_memory_allocated
 
