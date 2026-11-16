@@ -182,6 +182,13 @@ _parser_handle_osc_133 :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Trac
 	p.saw_osc133 = true
 	switch payload[0] {
 	case 'A':
+		// A prompt starts a logical line. At column 0 the row above may only
+		// have wrapped into it as padding (zsh's PROMPT_SP fills the "%" row
+		// with spaces): it ends there, so no reflow pulls the prompt up onto it.
+		if p.cursor.col == 0 && p.cursor.row > 0 {
+			above := grid.grid_physical_row(g, p.cursor.row - 1)
+			if above >= 0 && above < len(g.rows) do g.rows[above].wrap = false
+		}
 		if p.prompt_state != .None {
 			erase_c, erase_dc := _parser_erase_cell(p)
 			for p.cursor.row > 0 {
