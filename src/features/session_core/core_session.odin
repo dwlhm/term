@@ -104,6 +104,7 @@ core_session_adopt_tail :: proc(c: ^Core, s: ^Core_Session, tail: []u8) {
 	terminal.relay_feed(&s.relay, &s.sess.term, tail, &c.viewer_out, &c.replies)
 	terminal.relay_flush(&s.relay, &s.sess.term)
 	for terminal.terminal_drain_response(&s.sess.term, c.msg[:4096]) > 0 {}
+	core_sync_drop_events(s) // a replayed tail's notifications were shown already
 	_ = terminal.terminal_consume_damage(&s.sess.term)
 	// A viewer can attach between WELCOME (empty screen) and this tail.
 	core_attach_repaint(c, s)
@@ -123,6 +124,7 @@ core_session_output :: proc(c: ^Core, s: ^Core_Session, bytes: []u8) {
 	clear(&c.replies)
 	terminal.relay_feed(&s.relay, &s.sess.term, bytes, &c.viewer_out, &c.replies)
 	_ = terminal.terminal_consume_damage(&s.sess.term)
+	core_sync_take_events(s)
 	if len(c.replies) > 0 do core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, c.replies[:])
 	if s.stitch != nil && s.stitch.active {
 		// A stitch is scrolling this screen: the viewers get one repaint at the

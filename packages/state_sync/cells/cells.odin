@@ -46,6 +46,7 @@ cells_apply :: proc(cm: ^Cell_Mirror, f: ^ss.Frame, out_events: ^[dynamic]ss.Eve
 	if new_epoch {
 		clear(&cm.styles)
 		clear(&cm.links)
+		cm.term.title_len = 0 // the core sends the title again when one is set
 	}
 	for d in f.styles do cm.styles[d.id] = d.style
 	for d in f.links do cm.links[d.id] = _local_link(cm.term, d.uri)

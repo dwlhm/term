@@ -36,6 +36,8 @@ _forget_epoch :: proc(m: ^Screen_Mirror) {
 	clear(&m.grids)
 	clear(&m.styles)
 	_free_links(m)
+	_free_str(m, m.title)
+	m.title = ""
 }
 
 @(private = "file")

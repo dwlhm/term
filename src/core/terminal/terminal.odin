@@ -40,6 +40,9 @@ Terminal :: struct {
 	// retarget: the output target changed or t.surfaces moved, so the parser
 	// running now may be stale; every parser's stop points here.
 	retarget:           bool,
+	notify_ctx:         extension.Osc_Notify_Context,
+	clipboard_ctx:      extension.Osc_52_Context,
+	outbox:             [dynamic]Terminal_Event, // terminal_events.odin
 	allocator:          runtime.Allocator,
 }
 
@@ -69,6 +72,7 @@ terminal_init :: proc(t: ^Terminal, rows, cols: int, allocator: runtime.Allocato
 	_ = extension.registry_register_osc(&t.extensions, 8, extension.osc_8_handler, rawptr(&t.hyperlinks))
 	t.parser.user_data = rawptr(t)
 	t.parser.stop = &t.retarget
+	_terminal_events_init(t)
 	t.root_cell_rect = {0, 0, t.cols, t.rows}
 	t.root_norm_rect = {0, 0, 1, 1}
 }
@@ -136,7 +140,8 @@ _terminal_on_osc :: proc(user_data: rawptr, osc_id: int, payload: string) -> boo
 	if osc_id == extension.OSC_SURFACE_LAYER || osc_id == 7502 {
 		return _terminal_handle_osc_surface(t, payload)
 	}
-	return extension.registry_dispatch_osc(&t.extensions, osc_id, payload, user_data)
+	if extension.registry_dispatch_osc(&t.extensions, osc_id, payload, user_data) do return true
+	return _terminal_events_osc(t, osc_id, payload, user_data)
 }
 
 _terminal_on_csi :: proc(user_data: rawptr, cmd: rune, params: []int) -> bool {
@@ -206,6 +211,7 @@ _terminal_on_scroll :: proc(user_data: rawptr, n: int, top, bottom: int) {
 terminal_destroy :: proc(t: ^Terminal) {
 	if t == nil do return
 	terminal_surfaces_destroy(t)
+	_terminal_events_destroy(t)
 	grid.grid_destroy(&t.grid)
 	grid.grid_destroy(&t.alt_grid)
 	damage.damage_destroy(&t.damage)

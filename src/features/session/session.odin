@@ -56,7 +56,6 @@ Terminal_Session :: struct {
 	osc_7501_ctx:        extension.Osc_7501_Context,
 	last_notification:   extension.Terminal_Notification,
 	has_notification:    bool,
-	osc_notify_ctx:      extension.Osc_Notify_Context,
 	command_start_time:  time.Time,
 	osc_52_ctx:          extension.Osc_52_Context,
 	osc_color_cfg:       extension.Osc_Color_Config,
@@ -168,12 +167,30 @@ _osc_7501_sink :: proc(user_data: rawptr, status: extension.Program_Status) -> b
 	return true
 }
 
-_osc_notify_sink :: proc(user_data: rawptr, notif: extension.Terminal_Notification) -> bool {
-	sess := (^Terminal_Session)(user_data)
-	if sess == nil do return false
+// session_take_terminal_events hands what the program sent besides screen
+// state (notifications, OSC 52 clipboard writes) to this session's UI.
+session_take_terminal_events :: proc(sess: ^Terminal_Session) {
+	if sess == nil || len(sess.term.outbox) == 0 do return
+	events := make([dynamic]terminal.Terminal_Event, context.temp_allocator)
+	terminal.terminal_take_events(&sess.term, &events)
+	for ev in events {
+		switch e in ev {
+		case extension.Terminal_Notification: session_notify(sess, e)
+		case terminal.Clipboard_Write:        session_clipboard_write(sess, e.text)
+		}
+		terminal.terminal_event_free(&sess.term, ev)
+	}
+}
+
+session_notify :: proc(sess: ^Terminal_Session, notif: extension.Terminal_Notification) {
 	sess.last_notification = notif
 	sess.has_notification = true
-	return true
+}
+
+// session_clipboard_write: an OSC 52 write, for the UI's clipboard sink
+// (which applies the clipboard guard).
+session_clipboard_write :: proc(sess: ^Terminal_Session, text: string) {
+	if sess.osc_52_ctx.sink != nil do _ = sess.osc_52_ctx.sink(sess.osc_52_ctx.user_data, text)
 }
 
 session_take_notification :: proc(sess: ^Terminal_Session) -> (notif: extension.Terminal_Notification, ok: bool) {
@@ -231,7 +248,6 @@ session_create :: proc(size: proto.Size_Msg, link: Session_Link, allocator: runt
 	terminal.terminal_register_osc(&sess.term, 7, _osc_cwd_handler, rawptr(sess))
 	terminal.terminal_register_osc(&sess.term, 22, _osc_22_handler, rawptr(sess))
 	for id in ([?]int{10, 11, 111}) do terminal.terminal_register_osc(&sess.term, id, extension.osc_color_handler, rawptr(&sess.osc_color_cfg))
-	terminal.terminal_register_osc(&sess.term, 52, extension.osc_52_handler, rawptr(&sess.osc_52_ctx))
 	terminal.terminal_register_osc(&sess.term, 133, _osc_133_handler, rawptr(sess))
 	terminal.terminal_register_osc(&sess.term, 1337, _osc_1337_handler, rawptr(sess))
 
@@ -241,12 +257,6 @@ session_create :: proc(size: proto.Size_Msg, link: Session_Link, allocator: runt
 	}
 	terminal.terminal_register_osc(&sess.term, extension.OSC_PROGRAM_STATUS, extension.osc_7501_handler, rawptr(&sess.osc_7501_ctx))
 
-	sess.osc_notify_ctx = extension.Osc_Notify_Context{
-		sink      = _osc_notify_sink,
-		user_data = rawptr(sess),
-	}
-	terminal.terminal_register_osc(&sess.term, extension.OSC_NOTIFY_9, extension.osc_9_handler, rawptr(&sess.osc_notify_ctx))
-	terminal.terminal_register_osc(&sess.term, extension.OSC_NOTIFY_777, extension.osc_777_handler, rawptr(&sess.osc_notify_ctx))
 
 	sess.osc_color_cfg.responder = _session_emit_responder
 	sess.osc_color_cfg.user_data = rawptr(sess)
@@ -314,6 +324,7 @@ session_drain :: proc(sess: ^Terminal_Session) -> int {
 		if n <= 0 do break
 		if sess.sync != nil do _sync_feed(sess, buf[:n])
 		else do terminal.terminal_feed_bytes(&sess.term, buf[:n])
+		session_take_terminal_events(sess)
 		total_drained += n
 	}
 	if total_drained > 0 {

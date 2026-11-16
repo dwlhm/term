@@ -40,6 +40,8 @@ Attach_Sync :: struct {
 	// two frames) or holds stale (changed after it was sent), oldest first.
 	owed:       [dynamic]Line,
 	top:        Line, // top_line of the last frame
+	title_buf:  [256]u8, // the title the client was last sent
+	title_len:  int,
 	sent:       map[Sent_Key]u64, // line → gen the client holds
 	styles:     map[Style]u16,    // style → id defined for this client
 	links:      map[u16]bool,     // core OSC 8 ids this client has a Link_Define for

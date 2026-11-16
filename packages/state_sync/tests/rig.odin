@@ -41,7 +41,16 @@ rig_feed :: proc(r: ^Rig, bytes: string) {
 
 // rig_frame builds the next frame without applying it (memory: temp allocator).
 rig_frame :: proc(t: ^testing.T, r: ^Rig) -> (f: ss.Frame, ok: bool) {
-	err := build.frame_build(&r.term, &r.sync, &f, context.temp_allocator)
+	// The rig plays the core: what the program sent besides screen state goes
+	// into the frame.
+	outbox := make([dynamic]terminal.Terminal_Event, context.temp_allocator)
+	terminal.terminal_take_events(&r.term, &outbox)
+	events := make([dynamic]ss.Event, context.temp_allocator)
+	for ev in outbox {
+		append(&events, build.event_of(ev, context.temp_allocator))
+		terminal.terminal_event_free(&r.term, ev)
+	}
+	err := build.frame_build(&r.term, &r.sync, &f, context.temp_allocator, events[:])
 	testing.expect_value(t, err, ss.Error.None)
 	return f, err == .None
 }

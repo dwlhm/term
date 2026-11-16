@@ -4,10 +4,12 @@ package state_sync_build
 // MSG_SNAPSHOT use (SS39). It writes into the caller's buffers, so the core's
 // steady-state loop does not allocate.
 
+import "core:mem"
 import "core:strings"
 import ss ".."
 import terminal "../../../src/core/terminal"
 import cell "../../../src/core/terminal/cell"
+import extension "../../../src/core/terminal/extension"
 import grid "../../../src/core/terminal/grid"
 
 // Cell_Run: one run of a row; its text is text[start:end] of the buffer
@@ -81,4 +83,18 @@ _color :: proc(index: u8, rgb: [3]u8, has_rgb: bool, default_index: u8) -> ss.Co
 // wire uses (the default colour is that index).
 palette_index :: proc(c: ss.Color, default_index: u8) -> u8 {
 	return c.index if c.kind == .Palette else default_index
+}
+
+// event_of: a Terminal outbox event as the model's event, its strings copied
+// into allocator.
+event_of :: proc(ev: terminal.Terminal_Event, allocator: mem.Allocator) -> ss.Event {
+	ev := ev
+	switch &e in ev {
+	case extension.Terminal_Notification:
+		title, body := string(e.title_buf[:e.title_len]), string(e.body_buf[:e.body_len])
+		return ss.Notify_Event{title = strings.clone(title, allocator), body = strings.clone(body, allocator)}
+	case terminal.Clipboard_Write:
+		return ss.Clipboard_Event{target = 'c', data = transmute([]u8)strings.clone(e.text, allocator)}
+	}
+	return nil
 }

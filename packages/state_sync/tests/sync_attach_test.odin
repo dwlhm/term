@@ -222,3 +222,21 @@ test_sync_history_request :: proc(t: ^testing.T) {
 	row, _ := ss.mirror_line(&sc.mirror, 0, 5)
 	testing.expect_value(t, row_text(row), "6")
 }
+
+// Title and notifications a program sends reach the GUI's session in frames.
+@(test)
+test_sync_title_and_notify_reach_the_viewer :: proc(t: ^testing.T) {
+	os.set_env("TERM_STATE_SYNC", "1")
+	defer os.unset_env("TERM_STATE_SYNC")
+	tiers := rig.tiers_start()
+	defer rig.tiers_stop(tiers)
+	v := rig.view_open()
+	defer rig.view_close(v)
+	sess := rig.view_sh(v, "printf '\\033]2;My Title\\007\\033]9;build done\\007READY'; sleep 30", cols = 40, rows = 8)
+	if !testing.expect(t, rig.view_attached(v, sess) != 0 && sess.sync != nil, "state-sync session up") do return
+	if !testing.expect(t, rig.view_wait_screen(v, sess, "READY", 5000), "screen shown") do return
+	testing.expect_value(t, string(sess.term.title_buf[:sess.term.title_len]), "My Title")
+	notif, ok := session.session_take_notification(sess)
+	if !testing.expect(t, ok, "the notification arrived") do return
+	testing.expect_value(t, string(notif.body_buf[:notif.body_len]), "build done")
+}

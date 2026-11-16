@@ -7,6 +7,7 @@ package feature_session
 import "core:fmt"
 import "core:mem/virtual"
 import ss "../../../packages/state_sync"
+import extension "../../core/terminal/extension"
 import cells "../../../packages/state_sync/cells"
 import wire "../../../packages/state_sync/wire"
 
@@ -85,9 +86,23 @@ _sync_apply :: proc(sess: ^Terminal_Session) {
 		fmt.eprintln("session: a state-sync frame did not decode")
 		return
 	}
-	if err := cells.cells_apply(&s.cm, &f); err != .None {
+	events := make([dynamic]ss.Event, context.temp_allocator)
+	if err := cells.cells_apply(&s.cm, &f, &events); err != .None {
 		fmt.eprintln("session: state-sync frame refused:", err)
 		return
 	}
+	for ev in events {
+		#partial switch e in ev {
+		case ss.Notify_Event:    session_notify(sess, _notification(e))
+		case ss.Clipboard_Event: session_clipboard_write(sess, string(e.data))
+		}
+	}
 	if sess.link.frame_ack != nil do sess.link.frame_ack(sess.link.user, f.seq)
+}
+
+@(private = "file")
+_notification :: proc(e: ss.Notify_Event) -> (n: extension.Terminal_Notification) {
+	n.title_len = extension.sanitize_copy(n.title_buf[:], e.title)
+	n.body_len = extension.sanitize_copy(n.body_buf[:], e.body)
+	return
 }

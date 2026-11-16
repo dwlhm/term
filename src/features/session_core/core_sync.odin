@@ -10,6 +10,7 @@ import ss "../../../packages/state_sync"
 import ssb "../../../packages/state_sync/build"
 import wire "../../../packages/state_sync/wire"
 import proto "../session_proto"
+import terminal "../../core/terminal"
 import ipc "../../platform/ipc"
 
 // CORE_SYNC_CAPS: what this core can serve on a state-sync attach today.
@@ -33,6 +34,8 @@ core_sync_open :: proc(a: ^Core_Attach, caps: ss.Caps, m: proto.Attach_Msg) {
 
 core_sync_release :: proc(a: ^Core_Attach) {
 	if a.sync == nil do return
+	_free_events(a)
+	delete(a.events)
 	ss.sync_destroy(a.sync)
 	free(a.sync)
 	a.sync = nil
@@ -57,7 +60,8 @@ _sync_send :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach) {
 	if c.frame_arena.total_reserved == 0 do _ = virtual.arena_init_growing(&c.frame_arena)
 	defer virtual.arena_free_all(&c.frame_arena)
 	f: ss.Frame
-	if ssb.frame_build(&s.sess.term, a.sync, &f, virtual.arena_allocator(&c.frame_arena)) != .None do return
+	if ssb.frame_build(&s.sess.term, a.sync, &f, virtual.arena_allocator(&c.frame_arena), a.events[:]) != .None do return
+	defer _free_events(a) // once encoded: the frame carries them, a dropped backlog loses them with it
 	clear(&c.frame_out)
 	at := wire.begin_message(&c.frame_out)
 	wire.encode_frame(&f, &c.frame_out)
@@ -108,4 +112,37 @@ _sync_event :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, input: ss.Input
 	clear(&c.act)
 	if core_encode_input(&s.sess.term, input, &c.act) != .None || len(c.act) == 0 do return
 	core_attach_type(c, s, a, c.act[:])
+}
+
+// core_sync_take_events drains what the program sent besides screen state
+// (OSC 9/777 notifications, OSC 52) and queues a copy for every state-sync
+// attach; byte attaches got the bytes themselves.
+core_sync_take_events :: proc(s: ^Core_Session) {
+	t := &s.sess.term
+	if len(t.outbox) == 0 do return
+	events := make([dynamic]terminal.Terminal_Event, context.temp_allocator)
+	terminal.terminal_take_events(t, &events)
+	for ev in events {
+		for &a in s.attaches do if a.used && a.sync != nil do append(&a.events, ssb.event_of(ev, context.allocator))
+		terminal.terminal_event_free(t, ev)
+	}
+}
+
+// core_sync_drop_events forgets the outbox: bytes replayed into the Terminal
+// (an adopted tail, a handover snapshot) are not news for any viewer.
+core_sync_drop_events :: proc(s: ^Core_Session) {
+	events := make([dynamic]terminal.Terminal_Event, context.temp_allocator)
+	terminal.terminal_take_events(&s.sess.term, &events)
+	for ev in events do terminal.terminal_event_free(&s.sess.term, ev)
+}
+
+@(private = "file")
+_free_events :: proc(a: ^Core_Attach) {
+	for ev in a.events {
+		#partial switch e in ev {
+		case ss.Notify_Event:    delete(e.title); delete(e.body)
+		case ss.Clipboard_Event: delete(e.data)
+		}
+	}
+	clear(&a.events)
 }

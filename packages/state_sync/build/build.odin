@@ -14,7 +14,10 @@ import ie "../../../src/core/terminal/input_encode"
 // frame_build fills out with what the client of s lacks, from the frame sent
 // before to t's state now, and records it as sent. Frame memory comes from
 // allocator (an arena the caller frees once the frame is encoded).
-frame_build :: proc(t: ^terminal.Terminal, s: ^ss.Attach_Sync, out: ^ss.Frame, allocator: mem.Allocator) -> ss.Error {
+// events: what the program sent besides screen state since the last frame
+// (the caller drained them from the Terminal's outbox); a title change is
+// added here.
+frame_build :: proc(t: ^terminal.Terminal, s: ^ss.Attach_Sync, out: ^ss.Frame, allocator: mem.Allocator, events: []ss.Event = nil) -> ss.Error {
 	b := _Builder{t = t, s = s, allocator = allocator}
 	_begin(&b)
 	if !_rows(&b) {
@@ -33,6 +36,7 @@ frame_build :: proc(t: ^terminal.Terminal, s: ^ss.Attach_Sync, out: ^ss.Frame, a
 	hints := _hints(t)
 	if b.epoch_started || hints != s.hints do out.hints = hints
 	s.hints, s.cursor = hints, out.cursor
+	out.events = _events(&b, events)
 	return .None
 }
 
@@ -137,6 +141,22 @@ _define_link :: proc(b: ^_Builder, id: u16) {
 	if b.s.links[id] do return
 	b.s.links[id] = true
 	append(&b.links, ss.Link_Define{id = id, uri = extension.hyperlinks_uri(&b.t.hyperlinks, id)})
+}
+
+// _events: the caller's events, after a title event when the title changed,
+// or when a new epoch starts with a title set (a new epoch clears the
+// client's title).
+@(private = "file")
+_events :: proc(b: ^_Builder, events: []ss.Event) -> []ss.Event {
+	t, s := b.t, b.s
+	title := string(t.title_buf[:t.title_len])
+	if b.epoch_started do s.title_len = 0
+	if title == string(s.title_buf[:s.title_len]) do return events
+	s.title_len = copy(s.title_buf[:], title)
+	all := make([]ss.Event, len(events) + 1, b.allocator)
+	all[0] = ss.Title_Event{text = string(s.title_buf[:s.title_len])}
+	copy(all[1:], events)
+	return all
 }
 
 @(private = "file")

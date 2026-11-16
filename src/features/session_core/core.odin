@@ -65,6 +65,7 @@ Core_Attach :: struct {
 	active_ns:  i64,
 	sync:       ^ss.Attach_Sync, // nil = a byte attach (PTY bytes + paints)
 	frame_gen:  u64, // the session gen the last frame showed
+	events:     [dynamic]ss.Event, // for its next frame; strings owned here
 }
 
 Core_Link :: struct {
