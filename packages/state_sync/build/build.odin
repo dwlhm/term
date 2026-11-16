@@ -36,7 +36,7 @@ frame_build :: proc(t: ^terminal.Terminal, s: ^ss.Attach_Sync, out: ^ss.Frame, a
 	return .None
 }
 
-@(private = "file")
+@(private)
 _Builder :: struct {
 	t:             ^terminal.Terminal,
 	s:             ^ss.Attach_Sync,
@@ -61,9 +61,17 @@ _begin :: proc(b: ^_Builder) {
 		s.full = false
 		ss.sync_forget(s)
 		b.epoch_started = true
+		// The client dropped its history with the old epoch: backfill it.
+		s.backfill_next, s.backfill_bytes = g.scrolled, 0
+		s.backfill_done = s.budget.min == 0
 	}
 	s.layout_gen, s.alt_screen = g.layout_gen, alt
 	s.rows, s.cols = u16(g.row_count), u16(g.col_count)
+	_alloc(b)
+}
+
+@(private)
+_alloc :: proc(b: ^_Builder) {
 	b.views = make([dynamic]ss.Grid_View, 0, 1, b.allocator)
 	b.styles = make([dynamic]ss.Style_Define, 0, 8, b.allocator)
 	b.links = make([dynamic]ss.Link_Define, 0, 0, b.allocator)
@@ -88,21 +96,14 @@ _rows :: proc(b: ^_Builder) -> bool {
 		append(&changed, r)
 		b.s.sent[key] = u64(gr.generation)
 	}
-	_forget_above(b, g.scrolled)
+	_settle_scrolled(b, g.scrolled)
+	_history(b, &changed) or_return
 	view.changed = changed[:]
 	append(&b.views, view)
 	return true
 }
 
-// _forget_above drops lines that scrolled off: the client keeps them as history.
-@(private = "file")
-_forget_above :: proc(b: ^_Builder, top: ss.Line) {
-	gone := make([dynamic]ss.Sent_Key, 0, 4, b.allocator)
-	for key in b.s.sent do if key.line < top do append(&gone, key)
-	for key in gone do delete_key(&b.s.sent, key)
-}
-
-@(private = "file")
+@(private)
 _row :: proc(b: ^_Builder, gr: ^grid.Row, line: ss.Line) -> (r: ss.Row, ok: bool) {
 	row_runs(b.t, gr, &b.cells, &b.text)
 	runs := make([]ss.Run, len(b.cells), b.allocator)
@@ -119,7 +120,7 @@ _row :: proc(b: ^_Builder, gr: ^grid.Row, line: ss.Line) -> (r: ss.Row, ok: bool
 	return r, true
 }
 
-@(private = "file")
+@(private)
 _style_id :: proc(b: ^_Builder, st: ss.Style) -> (u16, bool) {
 	if id, held := b.s.styles[st]; held do return id, true
 	if len(b.s.styles) >= ss.MAX_STYLES do return 0, false
@@ -131,7 +132,7 @@ _style_id :: proc(b: ^_Builder, st: ss.Style) -> (u16, bool) {
 
 // _define_link sends a link's URI once per epoch; ids are the core's, which it
 // never recycles.
-@(private = "file")
+@(private)
 _define_link :: proc(b: ^_Builder, id: u16) {
 	if b.s.links[id] do return
 	b.s.links[id] = true
@@ -156,15 +157,3 @@ _hints :: proc(t: ^terminal.Terminal) -> ss.Ui_Hints {
 	return {mouse_captured = p.mouse_mode != .None, alt_screen = p.in_alt_screen, sync_output = p.sync_output, input_modes = modes}
 }
 
-// history_rows answers HISTORY_REQ: lines [from, to) of a grid, oldest first.
-// truncated = some of them already left the core's history ring.
-history_rows :: proc(
-	t: ^terminal.Terminal,
-	s: ^ss.Attach_Sync,
-	grid: ss.Grid_Id,
-	from, to: ss.Line,
-	allocator: mem.Allocator,
-) -> (rows: []ss.Row, styles: []ss.Style_Define, truncated: bool, err: ss.Error) {
-	err = .Not_Implemented
-	return
-}

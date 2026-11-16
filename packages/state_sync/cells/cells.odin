@@ -10,6 +10,7 @@ package state_sync_cells
 import ss ".."
 import terminal "../../../src/core/terminal"
 import cell "../../../src/core/terminal/cell"
+import damage "../../../src/core/terminal/damage"
 import egc "../../../src/core/terminal/egc"
 import extension "../../../src/core/terminal/extension"
 import grid "../../../src/core/terminal/grid"
@@ -72,8 +73,10 @@ _local_link :: proc(t: ^terminal.Terminal, uri: string) -> u16 {
 }
 
 // _apply_view: a new epoch replaces the whole screen at the core's size;
-// otherwise the screen scrolls by how far top_line moved (rows leaving the top
-// become the grid's history), then the changed rows are written.
+// otherwise the screen scrolls as far as top_line moved (rows leaving the top
+// become the grid's history, lines the core never showed arrive as history
+// later). Rows below top_line fill that history in place or extend it
+// upward; they come newest first.
 @(private = "file")
 _apply_view :: proc(cm: ^Cell_Mirror, v: ^ss.Grid_View, new_epoch: bool) {
 	t := cm.term
@@ -82,70 +85,88 @@ _apply_view :: proc(cm: ^Cell_Mirror, v: ^ss.Grid_View, new_epoch: bool) {
 		if int(v.rows) != t.rows || int(v.cols) != t.cols do terminal.terminal_resize(t, int(v.rows), int(v.cols))
 		grid.grid_clear_all(g, &t.damage)
 		grid.grid_clear_history(g)
-	} else if delta := v.top_line - cm.top_line; delta > 0 {
-		_ = grid.grid_scroll_up(g, &t.damage, 0, g.row_count - 1, int(min(delta, i64(g.row_count))))
+	} else {
+		for left := v.top_line - cm.top_line; left > 0; {
+			n := int(min(left, i64(g.row_count)))
+			_ = grid.grid_scroll_up(g, &t.damage, 0, g.row_count - 1, n)
+			left -= i64(n)
+		}
 	}
 	g.scrolled = v.top_line
 	cm.top_line = v.top_line
 	for row in v.changed {
 		i := int(row.line - v.top_line)
-		if i >= 0 && i < g.row_count do _write_row(cm, i, row)
+		switch {
+		case i >= g.row_count:
+		case i >= 0:
+			_write_row(cm, grid.grid_get_row(g, i), row)
+			damage.damage_mark_row(&t.damage, i)
+		case i >= -g.history_count:
+			_write_row(cm, grid.grid_get_row(g, i), row)
+		case i == -g.history_count - 1:
+			_write_row(cm, grid.grid_history_prepend(g), row)
+		}
 	}
 }
 
 @(private = "file")
-_write_row :: proc(cm: ^Cell_Mirror, i: int, row: ss.Row) {
-	t := cm.term
-	g := &t.grid
-	grid.grid_clear_line(g, &t.damage, i)
+_write_row :: proc(cm: ^Cell_Mirror, r: ^grid.Row, row: ss.Row) {
+	if r == nil do return
+	grid.grid_row_reset(r)
 	col := 0
 	for run in row.runs {
 		c, dc := _cell_style(cm, run)
-		col = _write_run(cm, i, col, run.text, c, dc)
+		col = _write_run(cm, r, col, run.text, c, dc)
 	}
-	if r := grid.grid_get_row(g, i); r != nil {
-		r.wrap = .Wrap in row.flags
-		r.is_prompt = .Prompt in row.flags
-	}
+	r.wrap = .Wrap in row.flags
+	r.is_prompt = .Prompt in row.flags
 }
 
 // _write_run writes text's grapheme clusters from col on; a cluster two
 // cells wide takes a lead cell and a continuation cell, as the parser writes.
 @(private = "file")
-_write_run :: proc(cm: ^Cell_Mirror, row, start: int, text: string, base: cell.Semantic_Cell, dc: cell.Direct_Color) -> int {
+_write_run :: proc(cm: ^Cell_Mirror, r: ^grid.Row, start: int, text: string, base: cell.Semantic_Cell, dc: cell.Direct_Color) -> int {
 	col := start
 	clear(&cm.cluster)
-	for r in text {
-		if len(cm.cluster) > 0 && !uw.should_extend(cm.cluster[:], r) {
-			col = _write_cluster(cm, row, col, base, dc)
+	for ch in text {
+		if len(cm.cluster) > 0 && !uw.should_extend(cm.cluster[:], ch) {
+			col = _write_cluster(cm, r, col, base, dc)
 			clear(&cm.cluster)
 		}
-		append(&cm.cluster, r)
+		append(&cm.cluster, ch)
 	}
-	if len(cm.cluster) > 0 do col = _write_cluster(cm, row, col, base, dc)
+	if len(cm.cluster) > 0 do col = _write_cluster(cm, r, col, base, dc)
 	return col
 }
 
 @(private = "file")
-_write_cluster :: proc(cm: ^Cell_Mirror, row, col: int, base: cell.Semantic_Cell, dc: cell.Direct_Color) -> int {
-	t := cm.term
+_write_cluster :: proc(cm: ^Cell_Mirror, r: ^grid.Row, col: int, base: cell.Semantic_Cell, dc: cell.Direct_Color) -> int {
 	c := base
 	c.char = cm.cluster[0]
 	if len(cm.cluster) > 1 {
-		if idx, ok := egc.egc_pool_alloc(&t.egc_pool, cm.cluster[:]); ok {
+		if idx, ok := egc.egc_pool_alloc(&cm.term.egc_pool, cm.cluster[:]); ok {
 			c.char = egc.EGC_INDEX_BASE + rune(idx)
 			c.flags += {.Has_Egc}
 		}
 	}
 	if uw.cluster_width(cm.cluster[:]) < 2 {
-		_ = grid.grid_set_cell(&t.grid, &t.damage, row, col, c, dc)
+		_put(r, col, c, dc)
 		return col + 1
 	}
 	c.flags += {.Wide_Lead}
-	_ = grid.grid_set_cell(&t.grid, &t.damage, row, col, c, dc)
-	cont := cell.cell_make(' ', base.fg, base.bg, base.style, base.flags + {.Wide_Continuation})
-	_ = grid.grid_set_cell(&t.grid, &t.damage, row, col + 1, cont, dc)
+	_put(r, col, c, dc)
+	_put(r, col + 1, cell.cell_make(' ', base.fg, base.bg, base.style, base.flags + {.Wide_Continuation}), dc)
 	return col + 2
+}
+
+// _put stores one cell as grid_set_cell does, side storage included.
+@(private = "file")
+_put :: proc(r: ^grid.Row, col: int, c: cell.Semantic_Cell, dc: cell.Direct_Color) {
+	if col < 0 || col >= len(r.cells) do return
+	r.cells[col] = c
+	decorated := .Has_Direct_Color in c.flags || .Has_Hyperlink in c.flags || .Has_Underline_Decor in c.flags
+	r.direct_colors[col] = dc if decorated else {}
+	r.occ = max(r.occ, u16(col + 1))
 }
 
 // _cell_style: a run's style as the cell and side storage the parser fills.

@@ -11,6 +11,7 @@ Create_Request :: struct {
 	spec: Spawn_Msg,
 	raw:  []u8,  // the Spawn_Msg bytes, forwarded to the holder as they came
 	caps: u64,   // tail: state_sync.Caps for the creator's attach (Attach_Msg.caps)
+	budget_min, budget_max: u64, // tail after caps (Attach_Msg)
 }
 
 Observe_Request :: struct {

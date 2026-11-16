@@ -379,6 +379,8 @@ app_handle_mouse_wheel :: proc(app: ^Term_App, ev: sdl3.MouseWheelEvent) {
 		} else {
 			// In normal screen (shell CLI output), scroll viewport into scrollback history
 			scroll_ptr^ = clamp(scroll_ptr^ + ticks, 0, g.history_count)
+			// At the end of what the viewer holds, a state-sync session fetches more.
+			if sid == 0 && scroll_ptr^ == g.history_count do sess_feat.session_request_history(sess)
 			if app.mouse.is_down && app.mouse.button == sdl3.BUTTON_LEFT {
 				mouse_on_motion(&app.mouse, app.mouse.pos, target_pane.rect, sess, scroll_ptr^, sid)
 			}

@@ -237,6 +237,24 @@ grid_clear_history :: proc(g: ^Grid) {
 	g.layout_gen += 1
 }
 
+// grid_history_prepend makes room for one line older than the oldest history
+// row and returns it, cleared (a viewer filling history it is sent newest
+// first); nil once the history is full.
+grid_history_prepend :: proc(g: ^Grid) -> ^Row {
+	if g == nil || g.history_count >= g.history_limit do return nil
+	phys := grid_physical_row(g, -(g.history_count + 1))
+	grid_ensure_row(g, phys)
+	g.history_count += 1
+	r := &g.rows[phys]
+	_row_reset(r, cell.CELL_DEFAULT, {})
+	return r
+}
+
+// grid_row_reset clears a whole row (cells, colours, wrap and prompt flags).
+grid_row_reset :: proc(r: ^Row) {
+	if r != nil do _row_reset(r, cell.CELL_DEFAULT, {})
+}
+
 // grid_scroll_up scrolls content up by n rows.
 // If scrolling the entire grid (0 to row_count-1), it executes in O(1) via ring buffer origin shift.
 grid_scroll_up :: proc(

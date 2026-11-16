@@ -113,3 +113,35 @@ test_cells_follow_scrolling_and_resizes :: proc(t: ^testing.T) {
 		if !_sync(t, r, v) || !_same_cells(t, r, v) do return
 	}
 }
+
+// The manual check's case: scroll, then a resize (split) starts a new epoch;
+// the viewer's history comes back by backfill and reads like the core's.
+@(test)
+test_cells_history_returns_after_a_resize :: proc(t: ^testing.T) {
+	r := rig_open(t, 8, 30, ss.History_Budget{256 << 10, ss.DEFAULT_HISTORY_MAX})
+	defer rig_close(r)
+	v := _viewer_open(8, 30)
+	defer _viewer_close(v)
+	for i in 0 ..< 60 do rig_feed(r, fmt.tprintf("history line %d\r\n", i))
+	if !_sync(t, r, v) do return
+	terminal.terminal_resize(&r.term, 8, 20)
+	for _ in 0 ..< 20 {
+		if !_sync(t, r, v) do return
+		if !ss.sync_history_due(&r.sync) do break
+	}
+	core, view := &r.term.grid, &v.term.grid
+	if !testing.expect_value(t, view.history_count, core.history_count) do return
+	for i in 1 ..= core.history_count {
+		want, got := _grid_row_text(&r.term, -i), _grid_row_text(&v.term, -i)
+		if !testing.expectf(t, want == got, "history row -%d: core %q, viewer %q", i, want, got) do return
+	}
+}
+
+@(private = "file")
+_grid_row_text :: proc(t: ^terminal.Terminal, row: int) -> string {
+	gr := grid.grid_get_row(&t.grid, row)
+	if gr == nil do return "<none>"
+	b := strings.builder_make(context.temp_allocator)
+	for c in gr.cells do terminal.terminal_cell_append_utf8(&b, &t.egc_pool, c)
+	return strings.trim_right(strings.to_string(b), " ")
+}

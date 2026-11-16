@@ -50,6 +50,16 @@ _link_frame_ack :: proc(user: rawptr, seq: u64) {
 	_link_send(user, proto.MSG_V_FRAME_ACK, ipc.wire_bytes_written(&w))
 }
 
+// _link_history_req asks the core for state-sync history lines [from, to).
+@(private)
+_link_history_req :: proc(user: rawptr, from, to: i64) {
+	b: [16]u8
+	w := ipc.wire_writer(b[:])
+	ipc.ww_i64(&w, from)
+	ipc.ww_i64(&w, to)
+	_link_send(user, proto.MSG_V_HISTORY_REQ, ipc.wire_bytes_written(&w))
+}
+
 @(private)
 _link_resize :: proc(user: rawptr, size: proto.Size_Msg) {
 	l := (^Client_Link)(user)

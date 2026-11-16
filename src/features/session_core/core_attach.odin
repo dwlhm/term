@@ -32,7 +32,7 @@ core_attach :: proc(c: ^Core, s: ^Core_Session, req: ^ipc.Request, m: proto.Atta
 	a^ = {used = true, observe = m.observe, peer = req.peer, channel = channel, size = m.size, active_ns = _now(), history = history}
 	core_apply_leader(c, s)
 	if granted != {} {
-		core_sync_open(a, granted) // its first frame goes out with the next flush
+		core_sync_open(a, granted, m) // its first frame goes out with the next flush
 		return true
 	}
 	_attach_paint(c, s, a, history)

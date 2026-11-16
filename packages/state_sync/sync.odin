@@ -10,6 +10,7 @@ import "core:mem"
 
 MAX_STYLES   :: 4096 // style ids per attach; a full table starts a new epoch (D5)
 MAX_INFLIGHT :: 1    // the core holds frames back once more than this many are unacknowledged
+HISTORY_FRAME_BYTES :: 32 << 10 // history rows one frame carries, after the live rows (D8: low priority)
 
 Sent_Key :: struct {
 	grid: Grid_Id,
@@ -28,6 +29,17 @@ Attach_Sync :: struct {
 	rows, cols: u16,
 	cursor:     Cursor,
 	hints:      Ui_Hints,
+	// History the client does not hold yet goes out below top_line, newest
+	// first: a backfill up to budget.min after every new epoch, and the range
+	// the client asked for (want_from ..< want_to).
+	backfill_next:  Line,
+	backfill_bytes: u64,
+	backfill_done:  bool,
+	want_from, want_to: Line,
+	// owed: history lines the client never got (output scrolled past between
+	// two frames) or holds stale (changed after it was sent), oldest first.
+	owed:       [dynamic]Line,
+	top:        Line, // top_line of the last frame
 	sent:       map[Sent_Key]u64, // line → gen the client holds
 	styles:     map[Style]u16,    // style → id defined for this client
 	links:      map[u16]bool,     // core OSC 8 ids this client has a Link_Define for
@@ -39,6 +51,7 @@ sync_init :: proc(s: ^Attach_Sync, caps: Caps, budget: History_Budget, allocator
 	s.sent = make(map[Sent_Key]u64, allocator)
 	s.styles = make(map[Style]u16, allocator)
 	s.links = make(map[u16]bool, allocator)
+	s.owed = make([dynamic]Line, allocator)
 	return .None
 }
 
@@ -46,6 +59,7 @@ sync_destroy :: proc(s: ^Attach_Sync) {
 	delete(s.sent)
 	delete(s.styles)
 	delete(s.links)
+	delete(s.owed)
 	s^ = {}
 }
 
@@ -68,9 +82,24 @@ sync_new_epoch :: proc(s: ^Attach_Sync) -> Error {
 	return .None
 }
 
+// sync_request_history: the client asked for lines [from, to); the next
+// frames carry them (the latest request replaces an unfinished one).
+sync_request_history :: proc(s: ^Attach_Sync, from, to: Line) -> Error {
+	if to <= from do return .Bad_Range
+	s.want_from, s.want_to = from, to
+	return .None
+}
+
+// sync_history_due: history is owed, so a frame is due even when the screen
+// did not change.
+sync_history_due :: proc(s: ^Attach_Sync) -> bool {
+	return !s.backfill_done || s.want_to > s.want_from || len(s.owed) > 0
+}
+
 // sync_forget clears the per-epoch tables when a new epoch starts.
 sync_forget :: proc(s: ^Attach_Sync) {
 	clear(&s.sent)
 	clear(&s.styles)
 	clear(&s.links)
+	clear(&s.owed)
 }

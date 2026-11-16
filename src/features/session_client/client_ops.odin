@@ -189,7 +189,7 @@ _new_link :: proc(c: ^Client, size: proto.Size_Msg) -> ^Client_Link {
 	for &l in c.links {
 		if l.state != .Free do continue
 		l = {state = .Pending, client = c, gen = (l.gen + 1) & 0xFF_FFFF}
-		l.sess = session.session_create(size, {write = _link_write, reply = _link_reply, resize = _link_resize, consumed = _link_consumed, frame_ack = _link_frame_ack, user = &l})
+		l.sess = session.session_create(size, {write = _link_write, reply = _link_reply, resize = _link_resize, consumed = _link_consumed, frame_ack = _link_frame_ack, history_req = _link_history_req, user = &l})
 		return &l
 	}
 	return nil

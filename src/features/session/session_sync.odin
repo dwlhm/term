@@ -15,6 +15,21 @@ Session_Sync :: struct {
 	stream: [dynamic]u8, // inbox bytes not yet a whole message
 	msg:    [dynamic]u8,
 	arena:  virtual.Arena, // one decoded frame
+	asked_below: i64, // the oldest line held when history was last asked for
+}
+
+HISTORY_REQ_LINES :: 256 // lines asked for at a time when the view reaches the end of its history
+
+// session_request_history asks the core for the block of history right above
+// the oldest line this viewer holds: the view was scrolled to its end. Once
+// per oldest line; it stops at line 0 and when the viewer's history is full.
+session_request_history :: proc(sess: ^Terminal_Session) {
+	if sess == nil || sess.sync == nil || sess.link.history_req == nil do return
+	g := &sess.term.grid
+	oldest := g.scrolled - i64(g.history_count)
+	if oldest <= 0 || g.history_count >= g.history_limit || sess.sync.asked_below == oldest do return
+	sess.sync.asked_below = oldest
+	sess.link.history_req(sess.link.user, max(0, oldest - HISTORY_REQ_LINES), oldest)
 }
 
 // session_enable_sync switches sess to frames; called by the link once the

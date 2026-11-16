@@ -23,9 +23,12 @@ core_sync_grant :: proc(want: u64) -> ss.Caps {
 
 // core_sync_open makes a an attach of frames; its first frame (a new epoch)
 // goes out with the next flush.
-core_sync_open :: proc(a: ^Core_Attach, caps: ss.Caps) {
+core_sync_open :: proc(a: ^Core_Attach, caps: ss.Caps, m: proto.Attach_Msg) {
+	budget := ss.History_Budget{m.budget_min, m.budget_max}
+	if budget.max == 0 do budget = {ss.DEFAULT_HISTORY_MIN, ss.DEFAULT_HISTORY_MAX}
+	budget.min = min(budget.min, budget.max)
 	a.sync = new(ss.Attach_Sync)
-	_ = ss.sync_init(a.sync, caps, {0, ss.DEFAULT_HISTORY_MAX})
+	_ = ss.sync_init(a.sync, caps, budget)
 }
 
 core_sync_release :: proc(a: ^Core_Attach) {
@@ -43,7 +46,7 @@ core_sync_flush :: proc(c: ^Core) {
 		if !s.used || (s.stitch != nil && s.stitch.active) do continue
 		for &a in s.attaches {
 			if !a.used || a.sync == nil do continue
-			if a.frame_gen == s.gen && !a.sync.full do continue
+			if a.frame_gen == s.gen && !a.sync.full && !ss.sync_history_due(a.sync) do continue
 			if may, _ := ss.sync_may_send(a.sync); may do _sync_send(c, &s, &a)
 		}
 	}
@@ -72,6 +75,11 @@ core_sync_input :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, f: ipc.Stre
 	case proto.MSG_V_FRAME_ACK:
 		if a.sync == nil do return true
 		if seq, ok := wire.decode_ack(f.body); ok do _ = ss.sync_ack(a.sync, seq)
+	case proto.MSG_V_HISTORY_REQ:
+		if a.sync == nil do return true
+		r := ipc.wire_reader(f.body)
+		from, to := ipc.wr_i64(&r), ipc.wr_i64(&r)
+		if ipc.wr_done(&r) do _ = ss.sync_request_history(a.sync, from, to)
 	case proto.MSG_V_EVENT:
 		if a.sync == nil || a.observe do return true // an observer only watches (D15)
 		if input, ok := wire.decode_input(f.body); ok do _sync_event(c, s, a, input)

@@ -19,6 +19,7 @@ dec_create :: proc(r: ^ipc.Wire_Reader) -> (m: Create_Request) {
 	dec_spawn(r, &m.spec)
 	m.raw = r.buf[start:r.off]
 	if r.ok && r.off < len(r.buf) do m.caps = ipc.wr_u64(r)
+	if r.ok && r.off < len(r.buf) do m.budget_min, m.budget_max = ipc.wr_u64(r), ipc.wr_u64(r)
 	return
 }
 

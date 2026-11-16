@@ -28,12 +28,14 @@ _Sync_Client :: struct {
 }
 
 @(private = "file")
-_sync_attach :: proc(t: ^testing.T, sc: ^_Sync_Client, id: u32, observe := false) -> bool {
+_sync_attach :: proc(t: ^testing.T, sc: ^_Sync_Client, id: u32, observe := false, budget_min: u64 = 0) -> bool {
 	if !testing.expect(t, rig.cli_conn(&sc.cli), "connected") do return false
 	b: [64]u8
 	w := ipc.wire_writer(b[:])
 	caps := ss.Caps{.State_Sync, .Semantic_Input}
-	proto.enc_attach(&w, {id = id, size = {cols = 40, rows = 8}, observe = observe, caps = transmute(u64)caps})
+	m := proto.Attach_Msg{id = id, size = {cols = 40, rows = 8}, observe = observe, caps = transmute(u64)caps}
+	if budget_min != 0 do m.budget_min, m.budget_max = budget_min, ss.DEFAULT_HISTORY_MAX
+	proto.enc_attach(&w, m)
 	rig.cli_send(&sc.cli, proto.MSG_ATTACH, ipc.wire_bytes_written(&w))
 	f, ok := rig.cli_answer(&sc.cli, proto.MSG_ATTACHED, 3000)
 	if !testing.expect(t, ok && f.kind == proto.MSG_ATTACHED, "attached") do return false
@@ -161,4 +163,62 @@ test_sync_session_client_path :: proc(t: ^testing.T) {
 	// Row 0 is the tty's echo (^[[1m…); row 1 is what cat printed, in bold.
 	row := grid.grid_get_row(&sess.term.grid, 1)
 	testing.expect(t, row.cells[0].char == 'B' && .Bold in row.cells[0].style, "styles arrive as cells")
+}
+
+// The GUI's path: after a resize (a split) the viewer's history comes back.
+@(test)
+test_sync_history_returns_after_resize :: proc(t: ^testing.T) {
+	os.set_env("TERM_STATE_SYNC", "1")
+	defer os.unset_env("TERM_STATE_SYNC")
+	tiers := rig.tiers_start()
+	defer rig.tiers_stop(tiers)
+	v := rig.view_open()
+	defer rig.view_close(v)
+	sess := rig.view_sh(v, "seq 1 300; echo DONE; sleep 30", cols = 40, rows = 8)
+	if !testing.expect(t, rig.view_attached(v, sess) != 0, "session up") do return
+	if !testing.expect(t, rig.view_wait_screen(v, sess, "DONE", 5000), "output shown") do return
+	session.session_resize(sess, 30, 8, 0, 0)
+	deadline := time.tick_now()._nsec + 5_000_000_000
+	for sess.term.grid.history_count < 250 && time.tick_now()._nsec < deadline do rig.view_pump(v, 20)
+	g := &sess.term.grid
+	if !testing.expectf(t, g.history_count >= 250, "history back: %d rows", g.history_count) do return
+	testing.expect_value(t, _history_text(sess, -g.history_count), "1")
+}
+
+@(private = "file")
+_history_text :: proc(sess: ^session.Terminal_Session, row: int) -> string {
+	gr := grid.grid_get_row(&sess.term.grid, row)
+	if gr == nil do return "<none>"
+	b := strings.builder_make(context.temp_allocator)
+	for c in gr.cells do strings.write_rune(&b, rune(c.char) if c.char != 0 else ' ')
+	return strings.trim_right(strings.to_string(b), " ")
+}
+
+// A client with a small budget fetches older history with HISTORY_REQ.
+@(test)
+test_sync_history_request :: proc(t: ^testing.T) {
+	tiers := rig.tiers_start()
+	defer rig.tiers_stop(tiers)
+	v := rig.view_open()
+	defer rig.view_close(v)
+	sess := rig.view_sh(v, "seq 1 200; echo DONE; sleep 30", cols = 40, rows = 8)
+	id := rig.view_attached(v, sess)
+	if !testing.expect(t, id != 0 && rig.view_wait_screen(v, sess, "DONE", 5000), "session up") do return
+	sc: _Sync_Client
+	defer _sync_close(&sc)
+	if !_sync_attach(t, &sc, id, budget_min = 64) do return
+	if !_sync_pump(t, &sc, "DONE", 5000) do return
+	_, held := ss.mirror_line(&sc.mirror, 0, 5)
+	if !testing.expect(t, !held, "a small budget leaves old lines at the core") do return
+	b: [16]u8
+	w := ipc.wire_writer(b[:])
+	ipc.ww_i64(&w, 0); ipc.ww_i64(&w, 50)
+	rig.cli_stream(&sc.cli, sc.channel, proto.MSG_V_HISTORY_REQ, ipc.wire_bytes_written(&w))
+	deadline := time.tick_now()._nsec + 3_000_000_000
+	for !held && time.tick_now()._nsec < deadline {
+		_ = _sync_pump(t, &sc, "never", 50)
+		_, held = ss.mirror_line(&sc.mirror, 0, 5)
+	}
+	row, _ := ss.mirror_line(&sc.mirror, 0, 5)
+	testing.expect_value(t, row_text(row), "6")
 }

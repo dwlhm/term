@@ -19,6 +19,7 @@ Session_Link :: struct {
 	resize:   proc(user: rawptr, size: proto.Size_Msg),
 	consumed: proc(user: rawptr, n: int), // output bytes the Terminal took (flow-control credit); may be nil
 	frame_ack: proc(user: rawptr, seq: u64), // a state-sync frame was applied; may be nil
+	history_req: proc(user: rawptr, from, to: i64), // ask for state-sync history lines [from, to); may be nil
 	user:     rawptr,
 }
 
