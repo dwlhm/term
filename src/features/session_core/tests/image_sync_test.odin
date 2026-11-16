@@ -4,6 +4,11 @@ package feature_session_core_tests
 // define in a frame, asks for the pixels, and the core passes them as a
 // read-only shm fd (Image_Shm) that the viewer's kitty extension shows.
 
+import "core:encoding/base64"
+import "core:fmt"
+import "core:os"
+import "core:strings"
+import "core:sys/posix"
 import "core:testing"
 import "core:time"
 import ss "../../../../packages/state_sync"
@@ -58,6 +63,40 @@ test_state_sync_programs_get_kitty_query_answers :: proc(t: ^testing.T) {
 	s := view_sh(v, script)
 	_ = view_attached(v, s)
 	testing.expectf(t, view_wait_screen(v, s, "GOT:Gi=31;OK", 5000), "the program read %q", screen_text(s))
+	view_close(v)
+	testing.expect(t, tiers_stop(tiers), "tiers end")
+}
+
+// A viewer that takes no fds gets the pixels in chunks on its attach stream.
+@(test)
+test_state_sync_viewer_without_fds_gets_streamed_pixels :: proc(t: ^testing.T) {
+	W :: 200
+	px := make([]u8, W * W * 4, context.temp_allocator)
+	for &b, i in px do b = u8(i * 7 + i / 13)
+	b := strings.builder_make(context.temp_allocator)
+	enc := base64.encode(px, allocator = context.temp_allocator)
+	for at := 0; at < len(enc); at += 4096 {
+		more := 1 if at + 4096 < len(enc) else 0
+		if at == 0 do fmt.sbprintf(&b, "\x1b_Ga=T,i=3,f=32,s=%d,v=%d,q=2,m=%d;", W, W, more)
+		else do fmt.sbprintf(&b, "\x1b_Gm=%d,q=2;", more)
+		strings.write_string(&b, enc[at:min(at + 4096, len(enc))])
+		strings.write_string(&b, "\x1b\\")
+	}
+	path := fmt.tprintf("/tmp/tsc-img-%d.kgp", posix.getpid())
+	if !testing.expect(t, os.write_entire_file(path, transmute([]u8)strings.to_string(b)) == nil, "wrote the image") do return
+	defer os.remove(path)
+
+	tiers := tiers_start()
+	v := view_open()
+	v.c.sync_caps = transmute(u64)ss.Caps{.State_Sync, .Semantic_Input, .Images}
+	s := view_sh(v, fmt.tprintf("cat %s; /bin/sleep 100", path))
+	_ = view_attached(v, s)
+	deadline := time.tick_now()._nsec + 5 * i64(time.Second)
+	for _shown(s, 3) == nil && time.tick_now()._nsec < deadline do view_pump(v, 5)
+	img := _shown(s, 3)
+	if testing.expect(t, img != nil, "the viewer shows image 3") {
+		testing.expect(t, len(img.pixels) == len(px) && string(img.pixels) == string(px), "every pixel arrived intact")
+	}
 	view_close(v)
 	testing.expect(t, tiers_stop(tiers), "tiers end")
 }

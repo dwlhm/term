@@ -67,6 +67,7 @@ Core_Attach :: struct {
 	frame_gen:  u64, // the session gen the last frame showed
 	events:     [dynamic]ss.Event, // for its next frame; strings owned here
 	px_wait:    [dynamic]u64,      // pixel hashes the viewer asked for, not sent yet (core_sync_pixels.odin)
+	px_off:     int,               // bytes of px_wait[0] already streamed (a viewer without fds)
 }
 
 Core_Link :: struct {

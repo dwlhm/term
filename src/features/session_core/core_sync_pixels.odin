@@ -2,12 +2,15 @@ package feature_session_core
 
 // Image pixels for state-sync viewers (D10). A viewer asks by hash for the
 // pixels its frames defined and it lacks (MSG_V_IMAGE_REQ); a local one
-// (Image_Shm) gets each as a read-only anonymous shared memory fd. Requests
-// wait on the attach while the connection's fd queue is full.
+// (Image_Shm) gets each as a read-only anonymous shared memory fd, waiting
+// while the connection's fd queue is full. Any other gets them in chunks on
+// its attach stream at low priority: only while little is queued there, so
+// frames never meet a full queue.
 
 import "core:fmt"
 import "core:sys/posix"
 import ss "../../../packages/state_sync"
+import wire "../../../packages/state_sync/wire"
 import ssb "../../../packages/state_sync/build"
 import proto "../session_proto"
 import shm "../../platform/shm"
@@ -15,6 +18,11 @@ import ipc "../../platform/ipc"
 
 @(private = "file")
 _PX_WAIT_MAX :: 4 * proto.IMAGE_REQ_MAX
+
+// _PX_STREAM_ROOM: chunks go out only while less than this is queued on the
+// attach stream, leaving the rest of STREAM_MAX_PENDING to frames.
+@(private = "file")
+_PX_STREAM_ROOM :: ipc.STREAM_MAX_PENDING / 4
 
 // _pixels_want queues the hashes of one MSG_V_IMAGE_REQ; a malformed one is
 // ignored, one past the queue's room is cut.
@@ -36,10 +44,12 @@ _pixels_want :: proc(a: ^Core_Attach, body: []u8) {
 @(private)
 _pixels_send :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach) {
 	if len(a.px_wait) == 0 do return
-	if .Image_Shm not_in a.sync.caps {
-		clear(&a.px_wait) // IMAGE_DATA for viewers without fds: not served yet
-		return
-	}
+	if .Image_Shm in a.sync.caps do _pixels_fds(c, s, a)
+	else do _pixels_stream(c, s, a)
+}
+
+@(private = "file")
+_pixels_fds :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach) {
 	done := 0
 	defer remove_range(&a.px_wait, 0, done)
 	for h in a.px_wait {
@@ -62,5 +72,32 @@ _pixels_send :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach) {
 		posix.close(fd) // the connection holds its own copy
 		if !sent do return
 		done += 1
+	}
+}
+
+// _pixels_stream sends chunks of the oldest waiting hash, then the next,
+// while the attach stream has room. A hash whose image changed meanwhile is
+// dropped mid-way; the viewer forgets what it got of it.
+@(private = "file")
+_pixels_stream :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach) {
+	for len(a.px_wait) > 0 && ipc.server_stream_pending(&c.srv, a.peer, a.channel) < _PX_STREAM_ROOM {
+		h := a.px_wait[0]
+		px := ssb.frame_pixels(&s.sess.term, a.sync, h)
+		if px == nil || a.px_off >= len(px) {
+			ordered_remove(&a.px_wait, 0)
+			a.px_off = 0
+			continue
+		}
+		n := min(wire.PIXEL_CHUNK, len(px) - a.px_off)
+		clear(&c.frame_out)
+		at := wire.begin_message(&c.frame_out)
+		wire.encode_pixels({hash = h, total = u32(len(px)), offset = u32(a.px_off), bytes = px[a.px_off:][:n]}, &c.frame_out)
+		wire.end_message(&c.frame_out, at)
+		if !ipc.server_stream_data(&c.srv, a.peer, a.channel, c.frame_out[:]) {
+			_ = ss.sync_new_epoch(a.sync) // the backlog went: as for a frame (core_sync.odin)
+			a.px_off = 0                  // and with it the chunks sent so far
+			return
+		}
+		a.px_off += n
 	}
 }

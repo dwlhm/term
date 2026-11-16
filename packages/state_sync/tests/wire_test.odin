@@ -124,3 +124,24 @@ test_ss23_stream_messages :: proc(t: ^testing.T) {
 	append(&stream, 0xff, 0xff, 0xff, 0x7f)
 	testing.expect_value(t, wire.take_message(&stream, &msg), wire.Take_Result.Broken)
 }
+
+// A pixel chunk round-trips and is never taken for a frame, nor a frame for it.
+@(test)
+test_s6c_pixel_chunk_round_trip :: proc(t: ^testing.T) {
+	out := make([dynamic]u8, context.temp_allocator)
+	px := []u8{1, 2, 3, 4}
+	wire.encode_pixels({hash = 9, total = 8, offset = 4, bytes = px}, &out)
+	c, ok := wire.decode_pixels(out[:])
+	testing.expect(t, ok && c.hash == 9 && c.total == 8 && c.offset == 4 && string(c.bytes) == string(px), "the chunk survives")
+	f: ss.Frame
+	testing.expect(t, !wire.decode_frame(out[:], &f, context.temp_allocator), "a chunk is no frame")
+	frame := ss.Frame{seq = 1, epoch = 1}
+	clear(&out)
+	wire.encode_frame(&frame, &out)
+	_, is_px := wire.decode_pixels(out[:])
+	testing.expect(t, !is_px, "a frame is no chunk")
+	clear(&out)
+	wire.encode_pixels({hash = 9, total = 5, offset = 4, bytes = px}, &out)
+	_, past := wire.decode_pixels(out[:])
+	testing.expect(t, !past, "a chunk past its total is refused")
+}

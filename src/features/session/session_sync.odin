@@ -19,6 +19,9 @@ Session_Sync :: struct {
 	asked_below: i64, // the oldest line held when history was last asked for
 	px_asked:    map[u64]bool, // pixel hashes asked for and not received (session_sync_pixels.odin)
 	epoch:       ss.Epoch,     // of the last frame applied: a new one asks for pixels again
+	part:        [dynamic]u8,  // pixels of part_hash streamed so far (a viewer without fds)
+	part_hash:   u64,
+	px_shown:    bool,         // pixels were taken in since the last drain
 }
 
 HISTORY_REQ_LINES :: 256 // lines asked for at a time when the view reaches the end of its history
@@ -54,6 +57,7 @@ session_enable_sync :: proc(sess: ^Terminal_Session) {
 	sess.sync.stream = make([dynamic]u8, sess.allocator)
 	sess.sync.msg = make([dynamic]u8, sess.allocator)
 	sess.sync.px_asked = make(map[u64]bool, sess.allocator)
+	sess.sync.part = make([dynamic]u8, sess.allocator)
 	_ = virtual.arena_init_growing(&sess.sync.arena)
 }
 
@@ -65,6 +69,7 @@ _sync_destroy :: proc(sess: ^Terminal_Session) {
 	delete(s.stream)
 	delete(s.msg)
 	delete(s.px_asked)
+	delete(s.part)
 	virtual.arena_destroy(&s.arena)
 	free(s, sess.allocator)
 	sess.sync = nil
@@ -86,7 +91,8 @@ _sync_feed :: proc(sess: ^Terminal_Session, bytes: []u8) {
 			clear(&s.stream)
 			return
 		case .Message:
-			_sync_apply(sess)
+			if c, is_px := wire.decode_pixels(s.msg[:]); is_px do _sync_pixel_chunk(sess, c)
+			else do _sync_apply(sess)
 		}
 	}
 }
@@ -102,6 +108,7 @@ _sync_apply :: proc(sess: ^Terminal_Session) {
 	}
 	if f.epoch != s.epoch {
 		clear(&s.px_asked) // a request the core dropped (a full fd queue, no shm) is asked again
+		clear(&s.part)     // the core restarts what it was streaming
 		s.epoch = f.epoch
 	}
 	events := make([dynamic]ss.Event, context.temp_allocator)

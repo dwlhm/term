@@ -224,6 +224,16 @@ server_stream_data :: proc(s: ^Server, peer: Peer, channel: u32, bytes: []u8) ->
 	return ok
 }
 
+// server_stream_pending: bytes queued on a stream channel and not yet
+// written (0 for a peer or channel that is gone). A sender of bulk data keeps
+// it low, so what is urgent never meets a full queue (STREAM_MAX_PENDING).
+server_stream_pending :: proc(s: ^Server, peer: Peer, channel: u32) -> int {
+	slot := _peer_of(_server(s), peer)
+	if slot == nil do return 0
+	ch := stream_channel(&slot.conn, channel)
+	return ch.pending.len if ch != nil else 0
+}
+
 // server_stream_fd sends a message of kind with a duplicate of fd (the caller
 // keeps fd) on a stream channel; only a client that set accept_fds takes it,
 // any other drops the link. false = the peer is gone or too many fds wait.

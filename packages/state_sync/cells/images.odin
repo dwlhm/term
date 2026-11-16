@@ -63,6 +63,15 @@ cells_add_pixels :: proc(cm: ^Cell_Mirror, hash: u64, px: Pixels) -> bool {
 	return true
 }
 
+// cells_pixel_size: the size of the pixels of hash, wanted = a define asks
+// for them and the store lacks them (so a receiver knows what to accept).
+cells_pixel_size :: proc(cm: ^Cell_Mirror, hash: u64) -> (size: int, wanted: bool) {
+	s := &cm.images
+	if _, held := s.pixels[hash]; held do return 0, false
+	fr := _frame_of(s, hash) or_return
+	return int(fr.size), true
+}
+
 // cells_pixels_wanted appends the hashes defines ask for and the store lacks.
 cells_pixels_wanted :: proc(cm: ^Cell_Mirror, out: ^[dynamic]u64) {
 	s := &cm.images
