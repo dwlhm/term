@@ -1,0 +1,84 @@
+package state_sync_wire
+
+// Semantic input (D7) and acknowledgements ↔ bytes. One input is one record.
+
+import ss ".."
+import ie "../../../src/core/terminal/input_encode"
+import ipc "../../../src/platform/ipc"
+
+IN_KEY    :: u8(1)
+IN_MOUSE  :: u8(2)
+IN_WHEEL  :: u8(3)
+IN_PASTE  :: u8(4)
+IN_FOCUS  :: u8(5)
+IN_RESIZE :: u8(6)
+IN_RAW    :: u8(7)
+
+encode_input :: proc(input: ss.Input, out: ^[dynamic]u8) {
+	w := Writer{out}
+	switch e in input {
+	case ie.Key_Event:
+		at := begin_record(w, IN_KEY)
+		put_u8(w, u8(e.key)); put_u32(w, u32(e.char)); put_u8(w, transmute(u8)e.mods); put_u8(w, u8(e.kind))
+		end_record(w, at)
+	case ie.Mouse_Event:
+		at := begin_record(w, IN_MOUSE)
+		put_u8(w, u8(e.kind)); put_u8(w, u8(e.button)); put_u8(w, transmute(u8)e.mods)
+		put_u32(w, u32(e.col)); put_u32(w, u32(e.row)); put_u32(w, u32(e.px)); put_u32(w, u32(e.py))
+		end_record(w, at)
+	case ss.Wheel_Input:
+		at := begin_record(w, IN_WHEEL)
+		put_i16(w, e.steps); put_u8(w, transmute(u8)e.mods)
+		put_u32(w, u32(e.col)); put_u32(w, u32(e.row)); put_u32(w, u32(e.px)); put_u32(w, u32(e.py))
+		end_record(w, at)
+	case ss.Paste_Input:
+		at := begin_record(w, IN_PASTE); put_str(w, e.text); end_record(w, at)
+	case ss.Focus_Input:
+		at := begin_record(w, IN_FOCUS); put_bool(w, e.focused); end_record(w, at)
+	case ss.Resize_Input:
+		at := begin_record(w, IN_RESIZE)
+		put_u16(w, e.cols); put_u16(w, e.rows); put_u16(w, e.xpixel); put_u16(w, e.ypixel)
+		end_record(w, at)
+	case ss.Raw_Input:
+		at := begin_record(w, IN_RAW); put_bytes(w, e.bytes); end_record(w, at)
+	}
+}
+
+// decode_input reads one input record; ok = false for a malformed or unknown
+// one (a client of a newer version may send kinds this core does not know).
+decode_input :: proc(msg: []u8) -> (input: ss.Input, ok: bool) {
+	r := ipc.wire_reader(msg)
+	rec := next_record(&r) or_return
+	b := ipc.wire_reader(rec.body)
+	switch rec.kind {
+	case IN_KEY:
+		k, ch, mods, kind := ipc.wr_u8(&b), ipc.wr_u32(&b), ipc.wr_u8(&b), ipc.wr_u8(&b)
+		if k > u8(max(ie.Key)) || kind < 1 || kind > 3 || mods > 0xF do return nil, false
+		input = ie.Key_Event{key = ie.Key(k), char = rune(ch), mods = transmute(ie.Mods)mods, kind = ie.Key_Event_Kind(kind)}
+	case IN_MOUSE:
+		kind, button, mods := ipc.wr_u8(&b), ipc.wr_u8(&b), ipc.wr_u8(&b)
+		if kind > u8(max(ie.Mouse_Kind)) || button > u8(max(ie.Mouse_Button)) || mods > 0xF do return nil, false
+		ev := ie.Mouse_Event{kind = ie.Mouse_Kind(kind), button = ie.Mouse_Button(button), mods = transmute(ie.Mods)mods}
+		ev.col, ev.row, ev.px, ev.py = int(ipc.wr_u32(&b)), int(ipc.wr_u32(&b)), int(ipc.wr_u32(&b)), int(ipc.wr_u32(&b))
+		input = ev
+	case IN_WHEEL:
+		wh := ss.Wheel_Input{steps = i16(ipc.wr_u16(&b)), mods = transmute(ie.Mods)(ipc.wr_u8(&b) & 0xF)}
+		wh.col, wh.row, wh.px, wh.py = int(ipc.wr_u32(&b)), int(ipc.wr_u32(&b)), int(ipc.wr_u32(&b)), int(ipc.wr_u32(&b))
+		input = wh
+	case IN_PASTE:  input = ss.Paste_Input{text = ipc.wr_str(&b)}
+	case IN_FOCUS:  input = ss.Focus_Input{focused = ipc.wr_bool(&b)}
+	case IN_RESIZE: input = ss.Resize_Input{cols = ipc.wr_u16(&b), rows = ipc.wr_u16(&b), xpixel = ipc.wr_u16(&b), ypixel = ipc.wr_u16(&b)}
+	case IN_RAW:    input = ss.Raw_Input{bytes = ipc.wr_bytes(&b)}
+	case:           return nil, false
+	}
+	return input, b.ok
+}
+
+// Acks are a bare u64 seq.
+encode_ack :: proc(seq: ss.Seq, out: ^[dynamic]u8) { put_u64(Writer{out}, seq) }
+
+decode_ack :: proc(msg: []u8) -> (ss.Seq, bool) {
+	r := ipc.wire_reader(msg)
+	seq := ipc.wr_u64(&r)
+	return seq, ipc.wr_done(&r)
+}

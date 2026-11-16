@@ -54,6 +54,8 @@ MSG_V_RESIZE :: u8(71) // Size_Msg
 MSG_V_FOCUS  :: u8(72) // bool
 MSG_V_FACTS  :: u8(73) // Facts_Msg
 MSG_V_REPLY  :: u8(78) // raw bytes the viewer's Terminal answered a query with (not typed)
+MSG_V_FRAME_ACK :: u8(111) // state_sync attach: u64 seq of the frame the viewer applied
+MSG_V_EVENT     :: u8(112) // state_sync attach: one semantic input (state_sync/wire encode_input)
 
 // core → viewer/cli
 MSG_SESSIONS :: u8(80) // u32 count + Session_Row each
@@ -138,6 +140,10 @@ Attach_Msg :: struct {
 	size:    Size_Msg,
 	history: u32,
 	observe: bool,
+	// caps: state_sync.Caps the viewer wants (tail field, 0 = byte attach). A
+	// core that grants STATE_SYNC answers ATTACHED with the granted set as a
+	// u64 tail and sends length-prefixed state_sync frames as DATA.
+	caps:    u64,
 }
 
 // Facts_Msg: what the size owner's display looks like (queries about pixels are answered with it).

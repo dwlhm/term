@@ -1,0 +1,140 @@
+package state_sync_tests
+
+// State-sync attaches through the real tiers (S4a): ATTACH with STATE_SYNC
+// gets frames on the attach channel, a mirror built from them reads like the
+// core's snapshot, semantic input reaches the program, an observer's does not.
+
+import "core:strings"
+import "core:testing"
+import "core:time"
+import ss ".."
+import wire "../wire"
+import ie "../../../src/core/terminal/input_encode"
+import proto "../../../src/features/session_proto"
+import ipc "../../../src/platform/ipc"
+import rig "../../../src/features/session_core/tests"
+
+@(private = "file")
+_Sync_Client :: struct {
+	cli:     rig.Cli,
+	channel: u32,
+	granted: ss.Caps,
+	stream:  [dynamic]u8,
+	msg:     [dynamic]u8,
+	mirror:  ss.Screen_Mirror,
+}
+
+@(private = "file")
+_sync_attach :: proc(t: ^testing.T, sc: ^_Sync_Client, id: u32, observe := false) -> bool {
+	if !testing.expect(t, rig.cli_conn(&sc.cli), "connected") do return false
+	b: [64]u8
+	w := ipc.wire_writer(b[:])
+	caps := ss.Caps{.State_Sync, .Semantic_Input}
+	proto.enc_attach(&w, {id = id, size = {cols = 40, rows = 8}, observe = observe, caps = transmute(u64)caps})
+	rig.cli_send(&sc.cli, proto.MSG_ATTACH, ipc.wire_bytes_written(&w))
+	f, ok := rig.cli_answer(&sc.cli, proto.MSG_ATTACHED, 3000)
+	if !testing.expect(t, ok && f.kind == proto.MSG_ATTACHED, "attached") do return false
+	r := ipc.wire_reader(f.payload)
+	_, sc.channel = ipc.wr_u32(&r), ipc.wr_u32(&r)
+	sc.granted = transmute(ss.Caps)ipc.wr_u64(&r)
+	_ = ss.mirror_init(&sc.mirror, {0, ss.DEFAULT_HISTORY_MAX})
+	return testing.expect(t, .State_Sync in sc.granted, "STATE_SYNC granted")
+}
+
+@(private = "file")
+_sync_close :: proc(sc: ^_Sync_Client) {
+	rig.cli_close(&sc.cli)
+	ss.mirror_destroy(&sc.mirror)
+	delete(sc.stream)
+	delete(sc.msg)
+}
+
+// _sync_pump applies frames for up to ms, acknowledging each, until the
+// mirror's screen contains want.
+@(private = "file")
+_sync_pump :: proc(t: ^testing.T, sc: ^_Sync_Client, want: string, ms: int) -> bool {
+	deadline := time.tick_now()._nsec + i64(ms) * 1_000_000
+	for time.tick_now()._nsec < deadline {
+		if strings.contains(_screen(sc), want) do return true
+		f, got := rig.cli_frame(&sc.cli, 50)
+		if !got || f.kind != ipc.STREAM_DATA || f.channel != sc.channel do continue
+		append(&sc.stream, ..f.payload)
+		rig.cli_ack(&sc.cli, sc.channel, len(f.payload))
+		for wire.take_message(&sc.stream, &sc.msg) == .Message {
+			frame: ss.Frame
+			if !testing.expect(t, wire.decode_frame(sc.msg[:], &frame, context.temp_allocator), "frame decodes") do return false
+			if !testing.expect_value(t, ss.mirror_apply(&sc.mirror, &frame), ss.Error.None) do return false
+			ack := make([dynamic]u8, context.temp_allocator)
+			wire.encode_ack(frame.seq, &ack)
+			rig.cli_stream(&sc.cli, sc.channel, proto.MSG_V_FRAME_ACK, ack[:])
+		}
+	}
+	return strings.contains(_screen(sc), want)
+}
+
+@(private = "file")
+_screen :: proc(sc: ^_Sync_Client) -> string {
+	b := strings.builder_make(context.temp_allocator)
+	mg := ss.mirror_grid(&sc.mirror, 0)
+	if mg == nil do return ""
+	for row in 0 ..< int(mg.rows) {
+		if r, ok := ss.mirror_row(&sc.mirror, 0, row); ok do strings.write_string(&b, row_text(r))
+		strings.write_byte(&b, '\n')
+	}
+	return strings.to_string(b)
+}
+
+@(private = "file")
+_type :: proc(sc: ^_Sync_Client, text: string) {
+	for ch in text {
+		ev := ie.Key_Event{key = .Enter, kind = .Press} if ch == '\r' else ie.Key_Event{key = .Char, char = ch, kind = .Press}
+		out := make([dynamic]u8, context.temp_allocator)
+		wire.encode_input(ev, &out)
+		rig.cli_stream(&sc.cli, sc.channel, proto.MSG_V_EVENT, out[:])
+	}
+}
+
+@(test)
+test_sync_attach_mirror_matches_snapshot :: proc(t: ^testing.T) {
+	tiers := rig.tiers_start()
+	defer rig.tiers_stop(tiers)
+	v := rig.view_open()
+	defer rig.view_close(v)
+	sess := rig.view_sh(v, "printf 'one\\ntwo\\n\\033[1mBOLD\\033[0m READY'; sleep 30", cols = 40, rows = 8)
+	id := rig.view_attached(v, sess)
+	if !testing.expect(t, id != 0, "session up") do return
+	rig.view_wait_screen(v, sess, "READY")
+	sc: _Sync_Client
+	defer _sync_close(&sc)
+	if !_sync_attach(t, &sc, id) do return
+	if !testing.expect(t, _sync_pump(t, &sc, "READY", 5000), "the mirror shows the screen") do return
+	snap, _, ok := rig.cli_snapshot(id)
+	if !testing.expect(t, ok, "snapshot") do return
+	for sr, i in snap.screen {
+		b := strings.builder_make(context.temp_allocator)
+		for run in sr.runs do strings.write_string(&b, run.text)
+		mr, _ := ss.mirror_row(&sc.mirror, 0, i)
+		testing.expectf(t, row_text(mr) == strings.to_string(b), "row %d: mirror %q, snapshot %q", i, row_text(mr), strings.to_string(b))
+	}
+}
+
+@(test)
+test_sync_attach_semantic_input_and_observer :: proc(t: ^testing.T) {
+	tiers := rig.tiers_start()
+	defer rig.tiers_stop(tiers)
+	v := rig.view_open()
+	defer rig.view_close(v)
+	sess := rig.view_spawn(v, {"/bin/cat"}, cols = 40, rows = 8)
+	id := rig.view_attached(v, sess)
+	if !testing.expect(t, id != 0, "session up") do return
+	watcher: _Sync_Client
+	defer _sync_close(&watcher)
+	if !_sync_attach(t, &watcher, id, observe = true) do return
+	_type(&watcher, "IGNORED\r")
+	typist: _Sync_Client
+	defer _sync_close(&typist)
+	if !_sync_attach(t, &typist, id) do return
+	_type(&typist, "HELLO\r")
+	if !testing.expect(t, _sync_pump(t, &typist, "HELLO\nHELLO", 5000), "cat echoes the typed line") do return
+	testing.expect(t, !strings.contains(_screen(&typist), "IGNORED"), "an observer's typing never reaches the program")
+}

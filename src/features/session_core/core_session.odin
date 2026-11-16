@@ -205,6 +205,7 @@ core_session_kill :: proc(c: ^Core, s: ^Core_Session) {
 }
 
 core_session_free :: proc(c: ^Core, s: ^Core_Session) {
+	for &a in s.attaches do core_sync_release(&a)
 	core_stitch_free(s)
 	delete(s.lease.held) // a lease still open when the session goes
 	for r in s.ref_table do delete(r.text)

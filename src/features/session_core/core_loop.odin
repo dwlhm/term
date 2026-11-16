@@ -20,6 +20,7 @@ _core_step :: proc(c: ^Core) {
 	core_stitch_tick(c)
 	core_watchers_due(c, _now())
 	core_settles_due(c, _now())
+	core_sync_flush(c)
 }
 
 // _due_ns: the nearest deadline (a waiting LIST, a stitch step, the empty

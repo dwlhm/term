@@ -1,0 +1,124 @@
+package state_sync_tests
+
+// SS23 (spec 2): every model message survives encode → decode unchanged,
+// including kinds and tail fields a decoder does not know (ignored).
+
+import "core:testing"
+import ss ".."
+import wire "../wire"
+import ie "../../../src/core/terminal/input_encode"
+
+// _every_record: a frame with at least one record of every kind.
+@(private = "file")
+_every_record :: proc() -> ss.Frame {
+	rows := new_clone([2]ss.Row{
+		{line = 5, gen = 9, flags = {.Wrap}, runs = new_clone([2]ss.Run{{style = 1, cells = 3, text = "abc"}, {style = 2, link = 4, cells = 2, text = "漢"}}, context.temp_allocator)[:]},
+		{line = 6, gen = 1, flags = {.Prompt}},
+	}, context.temp_allocator)
+	img_frames := new_clone([2]ss.Image_Frame{{delay_ms = 0, rgba = {1, 2, 3, 4}}, {delay_ms = 50, rgba = {5, 6, 7, 8}}}, context.temp_allocator)
+	return {
+		seq = 7, base_seq = 6, epoch = 3,
+		views = new_clone([1]ss.Grid_View{{grid = 0, top_line = 5, history_count = 5, rows = 24, cols = 80, changed = rows[:]}}, context.temp_allocator)[:],
+		styles = new_clone([2]ss.Style_Define{{id = 1}, {id = 2, style = {fg = {kind = .Rgb, rgb = {1, 2, 3}}, underline = .Curly, flags = {.Bold}}}}, context.temp_allocator)[:],
+		links = new_clone([1]ss.Link_Define{{id = 4, uri = "https://example.com"}}, context.temp_allocator)[:],
+		cursor = {row = 3, col = 4, shape = .Beam, visible = true},
+		hints = ss.Ui_Hints{mouse_captured = true, pointer = "text", default_fg = {9, 9, 9}, input_modes = {key = {app_cursor = true, kitty_flags = 3}, bracketed_paste = true}},
+		grids = new_clone([1]ss.Grid_Change{{op = .Create, desc = {id = 7, kind = .Popup, rect = {1, 2, 10, 3}, visible = true, title = "x"}}}, context.temp_allocator)[:],
+		images = new_clone([1]ss.Image_Define{{id = 1, width = 1, height = 1, hash = 42, frames = img_frames[:]}}, context.temp_allocator)[:],
+		places = new_clone([1]ss.Placement{{id = 5, image = 1, line = 5, col = 2, cols = 2, rows = 1}}, context.temp_allocator)[:],
+		unplaces = new_clone([1]u32{3}, context.temp_allocator)[:],
+		events = new_clone([4]ss.Event{ss.Title_Event{text = "t"}, ss.Notify_Event{title = "T", body = "B"}, ss.Clipboard_Event{target = 'c', data = {1}}, ss.Bell_Event{}}, context.temp_allocator)[:],
+	}
+}
+
+@(private = "file")
+_encoded :: proc(f: ^ss.Frame) -> []u8 {
+	out := make([dynamic]u8, context.temp_allocator)
+	wire.encode_frame(f, &out)
+	return out[:]
+}
+
+@(test)
+test_ss23_frame_round_trip :: proc(t: ^testing.T) {
+	f := _every_record()
+	first := _encoded(&f)
+	back: ss.Frame
+	if !testing.expect(t, wire.decode_frame(first, &back, context.temp_allocator), "decodes") do return
+	testing.expect_value(t, string(_encoded(&back)), string(first))
+	testing.expect_value(t, back.views[0].changed[0].runs[1].text, "漢")
+	h, has := back.hints.?
+	testing.expect(t, has && h.input_modes.key.kitty_flags == 3 && h.pointer == "text", "hints survive")
+	testing.expect_value(t, len(back.events), 4)
+}
+
+// A real frame from the core (every visible row, styles, links) round-trips too.
+@(test)
+test_ss23_built_frame_round_trip :: proc(t: ^testing.T) {
+	r := rig_open(t, 6, 30)
+	defer rig_close(r)
+	rig_feed(r, "\x1b[1;31mred\x1b[0m plain \x1b]8;;https://x.y\x07link\x1b]8;;\x07\r\n\xe6\xbc\xa2 wide")
+	f, ok := rig_frame(t, r)
+	if !ok do return
+	first := _encoded(&f)
+	back: ss.Frame
+	if !testing.expect(t, wire.decode_frame(first, &back, context.temp_allocator), "decodes") do return
+	testing.expect_value(t, string(_encoded(&back)), string(first))
+}
+
+// Unknown record kinds and tail fields are skipped; a cut message is refused.
+@(test)
+test_ss23_unknown_and_truncated :: proc(t: ^testing.T) {
+	f := ss.Frame{seq = 1, epoch = 1}
+	out := make([dynamic]u8, context.temp_allocator)
+	wire.encode_frame(&f, &out)
+	w := wire.Writer{&out}
+	at := wire.begin_record(w, 200) // a kind from the future
+	wire.put_u32(w, 0xdeadbeef)
+	wire.end_record(w, at)
+	back: ss.Frame
+	testing.expect(t, wire.decode_frame(out[:], &back, context.temp_allocator), "an unknown record is skipped")
+	testing.expect_value(t, back.seq, ss.Seq(1))
+	testing.expect(t, !wire.decode_frame(out[:len(out) - 2], &back, context.temp_allocator), "a cut message is refused")
+}
+
+@(test)
+test_ss23_input_round_trip :: proc(t: ^testing.T) {
+	inputs := [?]ss.Input{
+		ie.Key_Event{key = .Char, char = 'a', mods = {.Ctrl}, kind = .Press},
+		ie.Mouse_Event{kind = .Press, button = .Right, mods = {.Shift}, col = 3, row = 4, px = 30, py = 40},
+		ss.Wheel_Input{steps = -2, col = 1, row = 2, px = 3, py = 4, mods = {.Alt}},
+		ss.Paste_Input{text = "hi\x1b[201~"},
+		ss.Focus_Input{focused = true},
+		ss.Resize_Input{cols = 80, rows = 24, xpixel = 800, ypixel = 480},
+		ss.Raw_Input{bytes = {0x1b, 'x'}},
+	}
+	for input in inputs {
+		out := make([dynamic]u8, context.temp_allocator)
+		wire.encode_input(input, &out)
+		back, ok := wire.decode_input(out[:])
+		if !testing.expectf(t, ok, "%v decodes", input) do return
+		again := make([dynamic]u8, context.temp_allocator)
+		wire.encode_input(back, &again)
+		testing.expect_value(t, string(again[:]), string(out[:]))
+	}
+	_, ok := wire.decode_input({250, 0, 0, 0, 0})
+	testing.expect(t, !ok, "an unknown input kind is refused")
+}
+
+@(test)
+test_ss23_stream_messages :: proc(t: ^testing.T) {
+	stream := make([dynamic]u8, context.temp_allocator)
+	for body in ([]string{"one", "", "three"}) {
+		at := wire.begin_message(&stream)
+		append(&stream, body)
+		wire.end_message(&stream, at)
+	}
+	msg := make([dynamic]u8, context.temp_allocator)
+	for want in ([]string{"one", "", "three"}) {
+		if !testing.expect_value(t, wire.take_message(&stream, &msg), wire.Take_Result.Message) do return
+		testing.expect_value(t, string(msg[:]), want)
+	}
+	testing.expect_value(t, wire.take_message(&stream, &msg), wire.Take_Result.Need_More)
+	append(&stream, 0xff, 0xff, 0xff, 0x7f)
+	testing.expect_value(t, wire.take_message(&stream, &msg), wire.Take_Result.Broken)
+}

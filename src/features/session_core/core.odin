@@ -15,6 +15,7 @@ package feature_session_core
 //    viewer is left for its grace (CORE_GRACE_MS, env TERM_CORE_GRACE_MS),
 //    after telling every holder to shut down.
 
+import "core:mem/virtual"
 import "core:os"
 import "core:strconv"
 import "core:time"
@@ -22,6 +23,7 @@ import terminal "../../core/terminal"
 import proto "../session_proto"
 import ipc "../../platform/ipc"
 import session "../session"
+import ss "../../../packages/state_sync"
 import ssb "../../../packages/state_sync/build"
 
 CORE_MAX_SESSIONS :: 256
@@ -61,6 +63,8 @@ Core_Attach :: struct {
 	channel:    u32,
 	size:       proto.Size_Msg,
 	active_ns:  i64,
+	sync:       ^ss.Attach_Sync, // nil = a byte attach (PTY bytes + paints)
+	frame_gen:  u64, // the session gen the last frame showed
 }
 
 Core_Link :: struct {
@@ -149,6 +153,8 @@ Core :: struct {
 	snap_cells:  [dynamic]ssb.Cell_Run, // one snapshot row as extracted; its text in c.text
 	snap_links:  [dynamic]u16, // OSC 8 ids one snapshot refers to
 	act:         [dynamic]u8, // one MSG_ACT's encoded input
+	frame_out:   [dynamic]u8, // one encoded state-sync frame
+	frame_arena: virtual.Arena, // one frame being built; freed after it is encoded
 	msg:         []u8, // one encoded payload
 }
 
@@ -215,6 +221,8 @@ core_destroy :: proc(c: ^Core) {
 	delete(c.snap_cells)
 	delete(c.snap_links)
 	delete(c.act)
+	delete(c.frame_out)
+	virtual.arena_destroy(&c.frame_arena)
 	delete(c.msg)
 	ipc.poll_set_destroy(&c.set)
 	free(c)

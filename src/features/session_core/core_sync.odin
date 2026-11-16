@@ -1,0 +1,103 @@
+package feature_session_core
+
+// State-sync attaches (spec 1): instead of PTY bytes the viewer gets frames of
+// the core's screen, length-prefixed on the attach channel's DATA, and sends
+// back acknowledgements and semantic input. A frame goes out once the screen
+// changed since the last one and the viewer is not too far behind (D3).
+
+import "core:mem/virtual"
+import ss "../../../packages/state_sync"
+import ssb "../../../packages/state_sync/build"
+import wire "../../../packages/state_sync/wire"
+import proto "../session_proto"
+import ipc "../../platform/ipc"
+
+// CORE_SYNC_CAPS: what this core can serve on a state-sync attach today.
+CORE_SYNC_CAPS :: ss.Caps{.State_Sync, .Semantic_Input}
+
+// core_sync_grant: the caps an ATTACH asking for want gets (empty = a byte attach).
+core_sync_grant :: proc(want: u64) -> ss.Caps {
+	granted := transmute(ss.Caps)want & CORE_SYNC_CAPS
+	return granted if .State_Sync in granted else {}
+}
+
+// core_sync_open makes a an attach of frames; its first frame (a new epoch)
+// goes out with the next flush.
+core_sync_open :: proc(a: ^Core_Attach, caps: ss.Caps) {
+	a.sync = new(ss.Attach_Sync)
+	_ = ss.sync_init(a.sync, caps, {0, ss.DEFAULT_HISTORY_MAX})
+}
+
+core_sync_release :: proc(a: ^Core_Attach) {
+	if a.sync == nil do return
+	ss.sync_destroy(a.sync)
+	free(a.sync)
+	a.sync = nil
+}
+
+// core_sync_flush sends a frame to every state-sync attach whose screen moved
+// on and that may take one. A session a stitch is scrolling sends nothing; its
+// end starts a new epoch (core_attach_repaint).
+core_sync_flush :: proc(c: ^Core) {
+	for &s in c.sessions {
+		if !s.used || (s.stitch != nil && s.stitch.active) do continue
+		for &a in s.attaches {
+			if !a.used || a.sync == nil do continue
+			if a.frame_gen == s.gen && !a.sync.full do continue
+			if may, _ := ss.sync_may_send(a.sync); may do _sync_send(c, &s, &a)
+		}
+	}
+}
+
+@(private = "file")
+_sync_send :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach) {
+	if c.frame_arena.total_reserved == 0 do _ = virtual.arena_init_growing(&c.frame_arena)
+	defer virtual.arena_free_all(&c.frame_arena)
+	f: ss.Frame
+	if ssb.frame_build(&s.sess.term, a.sync, &f, virtual.arena_allocator(&c.frame_arena)) != .None do return
+	clear(&c.frame_out)
+	at := wire.begin_message(&c.frame_out)
+	wire.encode_frame(&f, &c.frame_out)
+	wire.end_message(&c.frame_out, at)
+	a.frame_gen = s.gen
+	// A frame that does not fit behind the backlog has the backlog dropped, so
+	// the viewer misses frames: the next one starts a new epoch.
+	if !ipc.server_stream_data(&c.srv, a.peer, a.channel, c.frame_out[:]) do _ = ss.sync_new_epoch(a.sync)
+}
+
+// core_sync_input handles what a state-sync viewer sends on its attach
+// channel; false = not a state-sync message.
+core_sync_input :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, f: ipc.Stream_Input) -> bool {
+	switch f.kind {
+	case proto.MSG_V_FRAME_ACK:
+		if a.sync == nil do return true
+		if seq, ok := wire.decode_ack(f.body); ok do _ = ss.sync_ack(a.sync, seq)
+	case proto.MSG_V_EVENT:
+		if a.sync == nil || a.observe do return true // an observer only watches (D15)
+		if input, ok := wire.decode_input(f.body); ok do _sync_event(c, s, a, input)
+	case:
+		return false
+	}
+	return true
+}
+
+@(private = "file")
+_sync_event :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, input: ss.Input) {
+	#partial switch e in input {
+	case ss.Resize_Input:
+		if e.cols == 0 || e.rows == 0 do return
+		a.size = {cols = e.cols, rows = e.rows, xpixel = e.xpixel, ypixel = e.ypixel}
+		core_attach_touch(c, s, a)
+		return
+	case ss.Focus_Input:
+		core_attach_touch(c, s, a)
+		clear(&c.act)
+		if core_encode_input(&s.sess.term, input, &c.act) == .None && !s.exited {
+			core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, c.act[:])
+		}
+		return
+	}
+	clear(&c.act)
+	if core_encode_input(&s.sess.term, input, &c.act) != .None || len(c.act) == 0 do return
+	core_attach_type(c, s, a, c.act[:])
+}

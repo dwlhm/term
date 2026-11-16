@@ -9,6 +9,7 @@ import extension "../../core/terminal/extension"
 import proto "../session_proto"
 import ipc "../../platform/ipc"
 import session "../session"
+import ss "../../../packages/state_sync"
 
 CORE_PAINT_HISTORY_MAX :: 10_000
 
@@ -20,14 +21,20 @@ core_attach :: proc(c: ^Core, s: ^Core_Session, req: ^ipc.Request, m: proto.Atta
 	if slot < 0 do return false
 	channel, ok := ipc.server_stream_open(&c.srv, req.peer, true)
 	if !ok do return false
-	b: [8]u8
+	granted := core_sync_grant(m.caps)
+	b: [16]u8
 	w := ipc.wire_writer(b[:])
 	ipc.ww_u32(&w, s.id); ipc.ww_u32(&w, channel)
-	ipc.reply(&c.srv, req^, b[:])
+	if granted != {} do ipc.ww_u64(&w, transmute(u64)granted) // only a viewer that asked reads it
+	ipc.reply(&c.srv, req^, ipc.wire_bytes_written(&w))
 	a := &s.attaches[slot]
 	history := int(min(m.history, CORE_PAINT_HISTORY_MAX))
 	a^ = {used = true, observe = m.observe, peer = req.peer, channel = channel, size = m.size, active_ns = _now(), history = history}
 	core_apply_leader(c, s)
+	if granted != {} {
+		core_sync_open(a, granted) // its first frame goes out with the next flush
+		return true
+	}
 	_attach_paint(c, s, a, history)
 	if a.recovering do _attach_stale(s, a) // the paint waits for ground and goes out without history
 	return true
@@ -43,6 +50,7 @@ core_attach_find :: proc(c: ^Core, peer: ipc.Peer, channel: u32) -> (^Core_Sessi
 
 core_detach :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, notify: bool) {
 	if notify do ipc.server_stream_close(&c.srv, a.peer, a.channel)
+	core_sync_release(a)
 	a^ = {}
 	core_apply_leader(c, s)
 	core_broadcast_row(c, s)
@@ -51,6 +59,7 @@ core_detach :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, notify: bool) {
 // core_attach_push sends live output, or a repaint once a viewer that fell
 // behind can take one (the parser is at ground: no half sequence in flight).
 core_attach_push :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, bytes: []u8) {
+	if a.sync != nil do return // frames show the screen, not the bytes (core_sync_flush)
 	if !a.recovering {
 		if ipc.server_stream_data(&c.srv, a.peer, a.channel, bytes) do return
 		a.recovering = true
@@ -61,6 +70,10 @@ core_attach_push :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, bytes: []u
 
 @(private = "file")
 _attach_paint :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, history: int) {
+	if a.sync != nil {
+		_ = ss.sync_new_epoch(a.sync) // the screen changed without frames: replace it whole
+		return
+	}
 	if !terminal.terminal_parser_at_ground(&s.sess.term) {
 		a.recovering = true
 		return
@@ -128,7 +141,7 @@ core_attach_resync :: proc(c: ^Core, s: ^Core_Session) -> (retry: bool) {
 // settling resyncs it (a viewer that asked for no history has nothing to fix).
 @(private = "file")
 _attach_stale :: proc(s: ^Core_Session, a: ^Core_Attach) {
-	if a.history == 0 do return
+	if a.history == 0 || a.sync != nil do return
 	a.stale = true
 	if s.settle_due_ns == 0 do s.settle_due_ns = _now() + CORE_SETTLE_MS * 1_000_000
 }
@@ -136,17 +149,12 @@ _attach_stale :: proc(s: ^Core_Session, a: ^Core_Attach) {
 // core_attach_input handles a viewer frame on an attach channel (CLOSE = detach).
 core_attach_input :: proc(c: ^Core, f: ipc.Stream_Input) {
 	s, a := core_attach_find(c, f.peer, f.channel)
-	if s == nil do return
+	if s == nil || core_sync_input(c, s, a, f) do return
 	r := ipc.wire_reader(f.body)
 	switch f.kind {
 	case proto.MSG_V_INPUT:
 		if a.observe do return
-		// The typist owns the size first: its input is read at its size.
-		core_attach_touch(c, s, a)
-		s.input_gen = s.gen
-		if core_lease_human_input(c, s, f.body) do return // held for the automation
-		if core_stitch_hold(s, f.body) do return // delivered when the stitch ends
-		if !s.exited do core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, f.body)
+		core_attach_type(c, s, a, f.body)
 	case proto.MSG_V_TAKEOVER:
 		if a.observe do return
 		core_lease_takeover(c, s)
@@ -174,4 +182,15 @@ core_attach_input :: proc(c: ^Core, f: ipc.Stream_Input) {
 	case ipc.STREAM_CLOSE:
 		core_detach(c, s, a, false)
 	}
+}
+
+// core_attach_type delivers what a viewer typed: the typist owns the size
+// first (its input is read at its size), an automation lease or a stitch may
+// hold it back.
+core_attach_type :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, bytes: []u8) {
+	core_attach_touch(c, s, a)
+	s.input_gen = s.gen
+	if core_lease_human_input(c, s, bytes) do return // held for the automation
+	if core_stitch_hold(s, bytes) do return // delivered when the stitch ends
+	if !s.exited do core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, bytes)
 }

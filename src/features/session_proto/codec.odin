@@ -103,10 +103,12 @@ dec_held :: proc(r: ^ipc.Wire_Reader) -> (m: Held_Session) {
 
 enc_attach :: proc(w: ^ipc.Wire_Writer, m: Attach_Msg) {
 	ipc.ww_u32(w, m.id); enc_size(w, m.size); ipc.ww_u32(w, m.history); ipc.ww_bool(w, m.observe)
+	if m.caps != 0 do ipc.ww_u64(w, m.caps)
 }
 
 dec_attach :: proc(r: ^ipc.Wire_Reader) -> (m: Attach_Msg) {
 	m.id, m.size, m.history, m.observe = ipc.wr_u32(r), dec_size(r), ipc.wr_u32(r), ipc.wr_bool(r)
+	if r.ok && r.off < len(r.buf) do m.caps = ipc.wr_u64(r)
 	return
 }
 
