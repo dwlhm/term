@@ -318,8 +318,10 @@ session_destroy :: proc(sess: ^Terminal_Session) {
 
 // session_drain feeds what the link delivered into the Terminal and sends
 // the Terminal's replies (queries the core left for the viewer) back.
-session_drain :: proc(sess: ^Terminal_Session) -> int {
-	if sess == nil do return 0
+// bytes: output taken from the inbox; shown: what the Terminal shows changed
+// (those bytes, or image pixels that arrived without any: state sync).
+session_drain :: proc(sess: ^Terminal_Session) -> (bytes: int, shown: bool) {
+	if sess == nil do return 0, false
 	buf: [65536]u8
 	total_drained := 0
 	for {
@@ -330,14 +332,14 @@ session_drain :: proc(sess: ^Terminal_Session) -> int {
 		session_take_terminal_events(sess)
 		total_drained += n
 	}
-	_sync_pixels(sess) // after the frames: they say which pixels are needed
+	pixels := _sync_pixels(sess) // after the frames: they say which pixels are needed
 	if total_drained > 0 {
 		// ED 3 (a program's `clear`, a history resync) can shrink the history under the view.
 		sess.scroll_offset = min(sess.scroll_offset, sess.term.grid.history_count)
 		if sess.link.consumed != nil do sess.link.consumed(sess.link.user, total_drained)
 	}
 	session_flush_responses(sess)
-	return total_drained
+	return total_drained, total_drained > 0 || pixels
 }
 
 // session_flush_responses sends pending Terminal replies (DSR, DA, OSC 10/11…) to the program.

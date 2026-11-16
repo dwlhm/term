@@ -32,7 +32,8 @@ loopback_session :: proc(l: ^Loopback_Link, cols: u16 = 80, rows: u16 = 24) -> ^
 // feed delivers program output the way the link's IO thread does, then drains it.
 feed :: proc(sess: ^session.Terminal_Session, s: string) -> int {
 	session.session_inbox_push(sess, transmute([]u8)s)
-	return session.session_drain(sess)
+	n, _ := session.session_drain(sess)
+	return n
 }
 
 row_text :: proc(sess: ^session.Terminal_Session, r: int) -> string {

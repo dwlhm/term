@@ -95,7 +95,7 @@ driver_drain :: proc(d: ^Driver, timeout_ms: int, wait_text: string) -> (found: 
 
 	for time.duration_milliseconds(time.since(start)) < f64(to) {
 		client_feat.client_pump(&d.client)
-		n := mux_feat.multiplexer_drain_all(&d.mux)
+		n, _ := mux_feat.multiplexer_drain_all(&d.mux)
 		if len(wait_text) > 0 {
 			grid_str := driver_get_grid_text(d, context.temp_allocator)
 			if strings.contains(grid_str, wait_text) {

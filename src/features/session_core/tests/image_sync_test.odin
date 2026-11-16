@@ -26,8 +26,16 @@ test_state_sync_viewer_shows_images_from_shared_memory :: proc(t: ^testing.T) {
 	v.c.sync_caps = transmute(u64)ss.Caps{.State_Sync, .Semantic_Input, .Images, .Image_Shm}
 	s := view_sh(v, `printf '\033_Ga=T,i=1,f=32,s=2,v=1,c=2,r=1,q=2;/wAA/wD/AP8=\033\\READY'; /bin/sleep 100`)
 	_ = view_attached(v, s)
+	// Drain by hand: the drain that installs the image must say the screen
+	// changed, though its pixels came as an fd without any bytes.
+	v.drain = false
+	said_shown := false
 	deadline := time.tick_now()._nsec + 5 * i64(time.Second)
-	for _shown(s, 1) == nil && time.tick_now()._nsec < deadline do view_pump(v, 10)
+	for _shown(s, 1) == nil && time.tick_now()._nsec < deadline {
+		view_pump(v, 2)
+		_, said_shown = session.session_drain(s)
+	}
+	testing.expect(t, said_shown, "the drain that showed the image reported a change")
 	img := _shown(s, 1)
 	if testing.expect(t, img != nil, "the viewer shows image 1") {
 		want := [8]u8{0xff, 0, 0, 0xff, 0, 0xff, 0, 0xff}

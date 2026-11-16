@@ -107,7 +107,7 @@ run_headless_verification :: proc() -> bool {
 		for tries := 0; drained <= 0 && tries < 100; tries += 1 {
 			time.sleep(20 * time.Millisecond)
 			client_feat.client_pump(_client)
-			drained = mux_feat.multiplexer_drain_all(&m)
+			drained, _ = mux_feat.multiplexer_drain_all(&m)
 		}
 		if drained <= 0 {
 			fmt.eprintln("[FAIL] session drain failed")
@@ -322,7 +322,7 @@ main :: proc() {
 
 		// Drain shell PTY output
 		client_feat.client_pump(_client)
-		_ = mux_feat.multiplexer_drain_all(&state.mux)
+		_, _ = mux_feat.multiplexer_drain_all(&state.mux)
 
 		// Sync layout
 		content_area: [4]f32 = {0.0, CHROME_BAR_HEIGHT, state.screen_w, state.screen_h - CHROME_BAR_HEIGHT}

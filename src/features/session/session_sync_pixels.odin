@@ -11,9 +11,10 @@ import cells "../../../packages/state_sync/cells"
 import proto "../session_proto"
 import shm "../../platform/shm"
 
-// _sync_pixels takes the mailbox's fds, then asks for what is still missing.
+// _sync_pixels takes the mailbox's fds, then asks for what is still missing;
+// shown = pixels were taken in (an image may show now).
 @(private)
-_sync_pixels :: proc(sess: ^Terminal_Session) {
+_sync_pixels :: proc(sess: ^Terminal_Session) -> (shown: bool) {
 	fds: [SESSION_INBOX_FDS]Inbox_Fd
 	n := _inbox_take_fds(sess, &fds)
 	for in_fd in fds[:n] {
@@ -25,9 +26,10 @@ _sync_pixels :: proc(sess: ^Terminal_Session) {
 			continue
 		}
 		delete_key(&sess.sync.px_asked, in_fd.hash)
-		_ = cells.cells_add_pixels(&sess.sync.cm, in_fd.hash, {bytes = bytes, mapped = true}) // false: released already
+		if cells.cells_add_pixels(&sess.sync.cm, in_fd.hash, {bytes = bytes, mapped = true}) do shown = true // false: released already
 	}
 	if sess.sync != nil do _sync_ask_pixels(sess)
+	return
 }
 
 // _sync_ask_pixels asks once for every hash the defines need, the cell

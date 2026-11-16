@@ -137,11 +137,11 @@ app_event_watch :: proc "c" (userdata: rawptr, event: ^sdl3.Event) -> bool {
 		defer app.in_event_watch = false
 		for {
 			app.resize_pending = false
-			drained_pre := mux_feat.multiplexer_drain_all(&app.mux)
+			_, shown_pre := mux_feat.multiplexer_drain_all(&app.mux)
 			resized := app_handle_window_resize(app)
-			drained_post := mux_feat.multiplexer_drain_all(&app.mux)
+			_, shown_post := mux_feat.multiplexer_drain_all(&app.mux)
 			expose := event.type == .WINDOW_EXPOSED || event.type == .WINDOW_RESTORED
-			if resized || drained_pre > 0 || drained_post > 0 || expose {
+			if resized || shown_pre || shown_post || expose {
 				app_render_frame(app, true)
 			}
 			if !app.resize_pending do break

@@ -79,7 +79,7 @@ _pump_once :: proc(v: ^View) {
 		append(&v.log, e)
 	}
 	if !v.drain do return
-	for &l in v.c.links do if l.state == .Attached && l.sess != nil do session.session_drain(l.sess)
+	for &l in v.c.links do if l.state == .Attached && l.sess != nil do _, _ = session.session_drain(l.sess)
 }
 
 view_find :: proc(v: ^View, kind: client.Client_Event_Kind, id: u32 = 0, from := 0) -> int {

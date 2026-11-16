@@ -273,15 +273,18 @@ multiplexer_toggle_zoom :: proc(m: ^Multiplexer, pane_id: u32) -> bool {
 	}
 }
 
-multiplexer_drain_all :: proc(m: ^Multiplexer) -> int {
-	if m == nil do return 0
-	total_drained := 0
+// multiplexer_drain_all drains every pane's session: bytes taken, and
+// whether anything shown changed (session_drain).
+multiplexer_drain_all :: proc(m: ^Multiplexer) -> (bytes: int, shown: bool) {
+	if m == nil do return 0, false
 	for &p in m.panes {
 		if p.session != nil && p.surface_id == 0 {
-			total_drained += session.session_drain(p.session)
+			n, changed := session.session_drain(p.session)
+			bytes += n
+			shown ||= changed
 		}
 	}
-	return total_drained
+	return
 }
 
 multiplexer_has_pending_data :: proc(m: ^Multiplexer) -> bool {

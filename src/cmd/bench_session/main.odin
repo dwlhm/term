@@ -457,7 +457,7 @@ bench_suite4_keystroke_roundtrip :: proc() -> Benchmark_Result {
 		found := false
 		for time.tick_since(start) < 200 * time.Millisecond {
 			client_feat.client_pump(_client)
-			n := session.session_drain(sess)
+			n, _ := session.session_drain(sess)
 			if n > 0 {
 				for r in 0..<5 {
 					for c in 0..<80 {

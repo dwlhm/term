@@ -114,7 +114,7 @@ main :: proc() {
 	start_drain := time.now()
 	for time.since(start_drain) < 1000 * time.Millisecond {
 		client_feat.client_pump(client)
-		n := mux_feat.multiplexer_drain_all(&mux)
+		n, _ := mux_feat.multiplexer_drain_all(&mux)
 		if n > 0 {
 			for r in 0..<10 {
 				row_chars: [80]u8
@@ -311,7 +311,7 @@ main :: proc() {
 	sess_feat.session_write_string(active_pane.session, "echo 'SELECTED_TEXT_E2E'\n")
 	time.sleep(150 * time.Millisecond)
 	client_feat.client_pump(client)
-	_ = mux_feat.multiplexer_drain_all(&mux)
+	_, _ = mux_feat.multiplexer_drain_all(&mux)
 
 	// User selects text in terminal pane
 	fmt.println("  1. User drags mouse across row 0 to select text")

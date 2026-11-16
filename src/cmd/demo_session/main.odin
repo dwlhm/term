@@ -54,7 +54,8 @@ main :: proc() {
 	for _ in 0..<25 {
 		time.sleep(20 * time.Millisecond)
 		client_feat.client_pump(client)
-		drained += session.session_drain(sess)
+		n, _ := session.session_drain(sess)
+		drained += n
 	}
 	fmt.printfln("[4] Drained %d bytes from the core into the viewer Terminal grid.", drained)
 

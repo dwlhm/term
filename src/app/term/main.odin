@@ -422,8 +422,9 @@ app_run :: proc(app: ^Term_App) {
 		_ = modal_anim_update(&app.takeover.anim, dt)
 		if divider_anim_update(&app.divider_anim, dt) do chrome_dirty = true
 
-		drained := mux_feat.multiplexer_drain_all(&app.mux)
+		drained, shown := mux_feat.multiplexer_drain_all(&app.mux)
 		telemetry.telemetry_add_drain(&app.diag.tel, drained)
+		if shown do term_dirty = true
 		if drained > 0 {
 			term_dirty = true
 			cursor_reset_blink(&app.cursor, u64(time.duration_nanoseconds(time.diff(app.start_time, now))))
