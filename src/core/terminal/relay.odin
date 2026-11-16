@@ -31,6 +31,10 @@ Relay :: struct {
 	// passthrough: the sequence outgrew `hold` (or is an APC) and is being
 	// forwarded unexamined until it ends.
 	passthrough: bool,
+	// viewer_parses: a viewer parses the bytes and answers kitty graphics
+	// queries itself (a byte attach), so the Terminal's answers are dropped.
+	// No such viewer (state sync, or none attached): the Terminal answers.
+	viewer_parses: bool,
 }
 
 relay_feed :: proc(r: ^Relay, t: ^Terminal, input: []u8, viewer_out: ^[dynamic]u8, replies_out: ^[dynamic]u8) {
@@ -98,8 +102,7 @@ _relay_passthrough :: proc(r: ^Relay, t: ^Terminal, input: []u8, viewer_out, rep
 	terminal_feed_bytes(t, input[:n])
 	append(viewer_out, ..input[:n])
 	if !done do return n
-	// Kitty graphics replies belong to the viewer, which answers them itself.
-	_relay_drain(t, replies_out, keep = !is_apc)
+	_relay_drain(t, replies_out, keep = !is_apc || !r.viewer_parses)
 	r.state, r.passthrough = .Ground, false
 	return n
 }
@@ -115,7 +118,7 @@ _relay_finish_held :: proc(r: ^Relay, t: ^Terminal, viewer_out, replies_out: ^[d
 	terminal_feed_bytes(t, seq)
 	answered := t.parser.response_len > 0
 	if !answered || !_relay_is_query(seq) do append(viewer_out, ..seq)
-	_relay_drain(t, replies_out, keep = !is_apc)
+	_relay_drain(t, replies_out, keep = !is_apc || !r.viewer_parses)
 	r.hold_len, r.state = 0, .Ground
 }
 

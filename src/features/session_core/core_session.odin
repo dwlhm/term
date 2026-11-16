@@ -122,6 +122,7 @@ core_session_adopt_tail :: proc(c: ^Core, s: ^Core_Session, tail: []u8) {
 core_session_output :: proc(c: ^Core, s: ^Core_Session, bytes: []u8) {
 	clear(&c.viewer_out)
 	clear(&c.replies)
+	s.relay.viewer_parses = _byte_viewer(s)
 	terminal.relay_feed(&s.relay, &s.sess.term, bytes, &c.viewer_out, &c.replies)
 	_ = terminal.terminal_consume_damage(&s.sess.term)
 	core_sync_take_events(s)
@@ -222,4 +223,13 @@ _i32_bytes :: proc(v: i32) -> [4]u8 {
 	w := ipc.wire_writer(b[:])
 	ipc.ww_i32(&w, v)
 	return b
+}
+
+// _byte_viewer: a byte attach parses the program's bytes and answers its
+// kitty graphics queries; state-sync viewers parse nothing, so without one
+// the core's Terminal answers.
+@(private = "file")
+_byte_viewer :: proc(s: ^Core_Session) -> bool {
+	for &a in s.attaches do if a.used && a.sync == nil do return true
+	return false
 }

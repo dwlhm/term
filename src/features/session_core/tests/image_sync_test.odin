@@ -38,3 +38,18 @@ test_state_sync_viewer_shows_images_from_shared_memory :: proc(t: ^testing.T) {
 	view_close(v)
 	testing.expect(t, tiers_stop(tiers), "tiers end")
 }
+
+// kitten icat asks first whether the terminal shows images: with only
+// state-sync viewers (they parse nothing) the core answers.
+@(test)
+test_state_sync_programs_get_kitty_query_answers :: proc(t: ^testing.T) {
+	tiers := tiers_start()
+	v := view_open()
+	v.c.sync_caps = transmute(u64)ss.Caps{.State_Sync, .Semantic_Input, .Images, .Image_Shm}
+	script := `stty raw -echo; printf '\033_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\033\\'; r=$(dd bs=1 count=12 2>/dev/null | tr -dc 'A-Za-z0-9=;'); stty sane; echo "GOT:$r"; /bin/sleep 100`
+	s := view_sh(v, script)
+	_ = view_attached(v, s)
+	testing.expectf(t, view_wait_screen(v, s, "GOT:Gi=31;OK", 5000), "the program read %q", screen_text(s))
+	view_close(v)
+	testing.expect(t, tiers_stop(tiers), "tiers end")
+}

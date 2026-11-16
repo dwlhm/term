@@ -52,7 +52,7 @@ test_relay_strips_answered_queries :: proc(t: ^testing.T) {
 }
 
 @test
-test_relay_drops_kitty_replies :: proc(t: ^testing.T) {
+test_relay_answers_kitty_queries_only_when_no_viewer_parses :: proc(t: ^testing.T) {
 	query := "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\"
 	direct: term.Terminal
 	term.terminal_init(&direct, 4, 20)
@@ -65,7 +65,8 @@ test_relay_drops_kitty_replies :: proc(t: ^testing.T) {
 	term.terminal_init(&core, 4, 20)
 	defer term.terminal_destroy(&core)
 	term.terminal_register_extension(&core, extension.kitty_graphics_extension_make())
-	r: term.Relay
+	// A byte viewer parses the query and answers it itself: drop the core's.
+	r := term.Relay{viewer_parses = true}
 	viewer, replies: [dynamic]u8
 	defer { delete(viewer); delete(replies) }
 	term.relay_feed(&r, &core, transmute([]u8)query, &viewer, &replies)
@@ -73,6 +74,12 @@ test_relay_drops_kitty_replies :: proc(t: ^testing.T) {
 	testing.expect_value(t, string(viewer[:]), query)
 	testing.expect_value(t, len(replies), 0)
 	testing.expect_value(t, core.parser.response_len, 0)
+
+	// No viewer parses (state sync): the core's answer goes to the program.
+	r.viewer_parses = false
+	clear(&viewer)
+	term.relay_feed(&r, &core, transmute([]u8)query, &viewer, &replies)
+	testing.expectf(t, string(replies[:]) == "\x1b_Gi=31;OK\x1b\\", "the program got %q", string(replies[:]))
 }
 
 @test
