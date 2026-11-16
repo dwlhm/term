@@ -35,7 +35,7 @@ _defined :: proc(img: ^extension.Kitty_Image) -> bool {
 	return img.id != 0 && (len(img.pixels) > 0 || len(img.animation.frames) > 0)
 }
 
-@(private = "file")
+@(private)
 _has_image :: proc(ks: ^extension.Kitty_Extension, id: u32) -> bool {
 	for &img in ks.images do if img.id == id && _defined(&img) do return true
 	return false
@@ -84,7 +84,7 @@ _define_hash :: proc(d: ss.Image_Define) -> u64 {
 	return h
 }
 
-@(private = "file")
+@(private)
 _u32s :: proc(vs: ..u32) -> []u8 {
 	buf := make([]u8, len(vs) * 4, context.temp_allocator)
 	for v, i in vs do buf[i * 4], buf[i * 4 + 1], buf[i * 4 + 2], buf[i * 4 + 3] = u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)
@@ -101,14 +101,27 @@ _places :: proc(b: ^_Builder, ks: ^extension.Kitty_Extension) {
 	now := make(map[u32]bool, len(ks.placements), b.allocator)
 	for &p in ks.placements {
 		if !p.is_active || p.screen != screen || !_has_image(ks, p.image_id) do continue
-		pl := _placement(t, &p)
-		now[pl.id] = true
-		if s.places[pl.id] do continue
-		append(&b.places, pl)
-		s.places[pl.id] = true
+		_place(b, &now, _placement(t, &p), false)
 	}
-	for id in s.places do if !now[id] do append(&b.unplaces, id)
+	virtual := make([dynamic]ss.Placement, 0, 0, b.allocator)
+	_virtual_places(t, ks, &virtual)
+	for pl in virtual do _place(b, &now, pl, true)
+	g := &t.grid
+	for id, p in s.places {
+		if now[id] do continue
+		in_history := p.line < g.scrolled && p.line >= g.scrolled - i64(g.history_count)
+		if p.virtual && in_history && _has_image(ks, p.image) do continue
+		append(&b.unplaces, id)
+	}
 	for id in b.unplaces do delete_key(&s.places, id)
+}
+
+@(private = "file")
+_place :: proc(b: ^_Builder, now: ^map[u32]bool, pl: ss.Placement, virtual: bool) {
+	now[pl.id] = true
+	if pl.id in b.s.places do return
+	append(&b.places, pl)
+	b.s.places[pl.id] = {image = pl.image, line = pl.line, virtual = virtual}
 }
 
 // _placement: line is the grid line it starts on (stable while output scrolls).

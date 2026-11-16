@@ -17,6 +17,15 @@ Sent_Key :: struct {
 	line: Line,
 }
 
+// Placed: a placement the client holds. A virtual one (resolved from Unicode
+// placeholders on the screen) stays while its line is in history, where no
+// scan looks.
+Placed :: struct {
+	image:   u32,
+	line:    Line,
+	virtual: bool,
+}
+
 // Pixel_Src: where the pixels of a hash the client may ask for are (the
 // frame of an image as it was at version).
 Pixel_Src :: struct {
@@ -55,7 +64,7 @@ Attach_Sync :: struct {
 	links:      map[u16]bool,     // core OSC 8 ids this client has a Link_Define for
 	grids:      map[Grid_Id]u64,  // surface → fingerprint of the Grid_Desc the client holds
 	images:     map[u32]u64,      // image → version of the define the client holds
-	places:     map[u32]bool,     // placements the client holds (ids are their fingerprints)
+	places:     map[u32]Placed,   // placements the client holds (ids are their fingerprints)
 	pixel_src:  map[u64]Pixel_Src, // pixel hash → the frame of a define sent this epoch
 	allocator:  mem.Allocator,
 }
@@ -67,7 +76,7 @@ sync_init :: proc(s: ^Attach_Sync, caps: Caps, budget: History_Budget, allocator
 	s.links = make(map[u16]bool, allocator)
 	s.grids = make(map[Grid_Id]u64, allocator)
 	s.images = make(map[u32]u64, allocator)
-	s.places = make(map[u32]bool, allocator)
+	s.places = make(map[u32]Placed, allocator)
 	s.pixel_src = make(map[u64]Pixel_Src, allocator)
 	s.owed = make([dynamic]Line, allocator)
 	return .None

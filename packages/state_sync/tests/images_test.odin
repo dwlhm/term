@@ -122,3 +122,42 @@ _ss17_delete_and_epoch :: proc(t: ^testing.T, r: ^Rig) {
 	_, again := r.mirror.images[1]
 	testing.expect(t, again, "the mirror holds image 1 again after the epoch")
 }
+
+// SS17, placeholders: U+10EEEE cells (image id in the colour, row and column
+// in diacritics, missing ones continued from the left) become explicit
+// placements, one per run, showing exactly their part of the image; scrolled
+// into history they stay, deleted image they go.
+@(test)
+test_ss17_placeholders_become_placements :: proc(t: ^testing.T) {
+	r := rig_open(t, 6, 20)
+	defer rig_close(r)
+	terminal.terminal_register_extension(&r.term, extension.kitty_graphics_extension_make())
+	// a 4x2 image over a 2x2-cell virtual placement
+	rig_feed(r, "\x1b_Ga=T,U=1,i=5,f=32,s=4,v=2,c=2,r=2,q=2;AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=\x1b\\")
+	// row 0 at (2,3): both diacritics, then a cell that continues it;
+	// row 1 at (3,3): only the row diacritic, then a bare cell
+	rig_feed(r, "\x1b[3;4H\x1b[38;5;5m\U0010EEEE̅̅\U0010EEEE")
+	rig_feed(r, "\x1b[4;4H\U0010EEEE̍\U0010EEEE\x1b[39m")
+	f, ok := rig_pump(t, r)
+	if !ok do return
+	if !testing.expectf(t, len(f.places) == 2, "want 2 placements, got %d: %v", len(f.places), f.places) do return
+	for p in f.places {
+		row := int(p.line)
+		testing.expectf(t, p.image == 5 && p.col == 3 && p.cols == 2 && p.rows == 1 && (row == 2 || row == 3), "placement %v", p)
+		want_y := u32(row - 2)
+		testing.expectf(t, p.src == {0, want_y, 4, 1}, "line %d shows %v of the image", row, p.src)
+	}
+	// a quiet tick changes nothing
+	rig_feed(r, "\x1b[1;1Hx")
+	f2, ok2 := rig_pump(t, r)
+	if !ok2 || !testing.expectf(t, len(f2.places) == 0 && len(f2.unplaces) == 0, "a tick re-placed %d, unplaced %d", len(f2.places), len(f2.unplaces)) do return
+	// scrolled into history the placements stay
+	rig_feed(r, "\x1b[6;1H\r\n\r\n\r\n\r\n\r\n")
+	f3, ok3 := rig_pump(t, r)
+	if !ok3 || !testing.expectf(t, len(f3.unplaces) == 0 && len(r.mirror.places) == 2, "history: %d unplaced, %d held", len(f3.unplaces), len(r.mirror.places)) do return
+	// deleting the image unplaces them
+	rig_feed(r, "\x1b_Ga=d,d=I,i=5,q=2\x1b\\")
+	f4, ok4 := rig_pump(t, r)
+	if !ok4 do return
+	testing.expectf(t, len(f4.unplaces) == 2 && len(r.mirror.places) == 0, "delete: %d unplaced, %d held", len(f4.unplaces), len(r.mirror.places))
+}
