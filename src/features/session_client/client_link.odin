@@ -41,6 +41,15 @@ _link_send :: proc(user: rawptr, kind: u8, data: []u8) {
 	ipc.client_interrupt(&c.link)
 }
 
+// _link_frame_ack tells the core a state-sync frame was applied.
+@(private)
+_link_frame_ack :: proc(user: rawptr, seq: u64) {
+	b: [8]u8
+	w := ipc.wire_writer(b[:])
+	ipc.ww_u64(&w, seq)
+	_link_send(user, proto.MSG_V_FRAME_ACK, ipc.wire_bytes_written(&w))
+}
+
 @(private)
 _link_resize :: proc(user: rawptr, size: proto.Size_Msg) {
 	l := (^Client_Link)(user)

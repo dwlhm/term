@@ -9,7 +9,8 @@ Empty_Request :: struct {} // LIST
 // Create_Request: raw is the Spawn_Msg as sent, forwarded to the holder.
 Create_Request :: struct {
 	spec: Spawn_Msg,
-	raw:  []u8,
+	raw:  []u8,  // the Spawn_Msg bytes, forwarded to the holder as they came
+	caps: u64,   // tail: state_sync.Caps for the creator's attach (Attach_Msg.caps)
 }
 
 Observe_Request :: struct {

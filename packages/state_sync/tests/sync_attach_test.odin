@@ -4,6 +4,7 @@ package state_sync_tests
 // gets frames on the attach channel, a mirror built from them reads like the
 // core's snapshot, semantic input reaches the program, an observer's does not.
 
+import "core:os"
 import "core:strings"
 import "core:testing"
 import "core:time"
@@ -13,6 +14,8 @@ import ie "../../../src/core/terminal/input_encode"
 import proto "../../../src/features/session_proto"
 import ipc "../../../src/platform/ipc"
 import rig "../../../src/features/session_core/tests"
+import session "../../../src/features/session"
+import grid "../../../src/core/terminal/grid"
 
 @(private = "file")
 _Sync_Client :: struct {
@@ -137,4 +140,25 @@ test_sync_attach_semantic_input_and_observer :: proc(t: ^testing.T) {
 	_type(&typist, "HELLO\r")
 	if !testing.expect(t, _sync_pump(t, &typist, "HELLO\nHELLO", 5000), "cat echoes the typed line") do return
 	testing.expect(t, !strings.contains(_screen(&typist), "IGNORED"), "an observer's typing never reaches the program")
+}
+
+// The session client the GUI uses (TERM_STATE_SYNC=1): its sessions fill
+// their Terminal from frames instead of parsing, and typed bytes still reach
+// the program.
+@(test)
+test_sync_session_client_path :: proc(t: ^testing.T) {
+	os.set_env("TERM_STATE_SYNC", "1")
+	defer os.unset_env("TERM_STATE_SYNC")
+	tiers := rig.tiers_start()
+	defer rig.tiers_stop(tiers)
+	v := rig.view_open()
+	defer rig.view_close(v)
+	sess := rig.view_spawn(v, {"/bin/cat"}, cols = 40, rows = 8)
+	if !testing.expect(t, rig.view_attached(v, sess) != 0, "session up") do return
+	if !testing.expect(t, sess.sync != nil, "the core granted STATE_SYNC") do return
+	session.session_write_string(sess, "\x1b[1mBOLD\x1b[0m typed\r")
+	if !testing.expect(t, rig.view_wait_screen(v, sess, "BOLD typed", 5000), "the frames show the echo") do return
+	// Row 0 is the tty's echo (^[[1m…); row 1 is what cat printed, in bold.
+	row := grid.grid_get_row(&sess.term.grid, 1)
+	testing.expect(t, row.cells[0].char == 'B' && .Bold in row.cells[0].style, "styles arrive as cells")
 }

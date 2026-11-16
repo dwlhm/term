@@ -29,6 +29,7 @@ client_create :: proc(c: ^Client, spec: ^proto.Spawn_Msg) -> ^session.Terminal_S
 	msg: [16 * 1024]u8
 	w := ipc.wire_writer(msg[:])
 	proto.enc_spawn(&w, spec)
+	if c.sync_caps != 0 do ipc.ww_u64(&w, c.sync_caps) // Create_Request.caps
 	l := _new_link(c, spec.size) if w.ok else nil
 	if l == nil do return nil
 	if !_enqueue(c, .Create, _link_key(c, l), ipc.wire_bytes_written(&w)) {
@@ -54,7 +55,9 @@ client_attach :: proc(c: ^Client, req: proto.Attach_Msg) -> ^session.Terminal_Se
 _send_attach :: proc(c: ^Client, l: ^Client_Link, req: proto.Attach_Msg) -> bool {
 	msg: [64]u8
 	w := ipc.wire_writer(msg[:])
-	proto.enc_attach(&w, req)
+	m := req
+	m.caps = c.sync_caps
+	proto.enc_attach(&w, m)
 	return _enqueue(c, .Attach, _link_key(c, l), ipc.wire_bytes_written(&w))
 }
 
@@ -186,7 +189,7 @@ _new_link :: proc(c: ^Client, size: proto.Size_Msg) -> ^Client_Link {
 	for &l in c.links {
 		if l.state != .Free do continue
 		l = {state = .Pending, client = c, gen = (l.gen + 1) & 0xFF_FFFF}
-		l.sess = session.session_create(size, {write = _link_write, reply = _link_reply, resize = _link_resize, consumed = _link_consumed, user = &l})
+		l.sess = session.session_create(size, {write = _link_write, reply = _link_reply, resize = _link_resize, consumed = _link_consumed, frame_ack = _link_frame_ack, user = &l})
 		return &l
 	}
 	return nil

@@ -43,7 +43,7 @@ _create :: proc(c: ^Core, req: ^ipc.Request) {
 		core_viewer_fail(c, req, .Spawn_Failed, "no holder or no free session slot")
 		return
 	}
-	if !core_attach(c, s, req, {id = s.id, size = m.spec.size}) do core_viewer_fail(c, req, .Busy, "no free attach slot")
+	if !core_attach(c, s, req, {id = s.id, size = m.spec.size, caps = m.caps}) do core_viewer_fail(c, req, .Busy, "no free attach slot")
 }
 
 @(private = "file")

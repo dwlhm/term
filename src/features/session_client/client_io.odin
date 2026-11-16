@@ -9,6 +9,7 @@ import "core:time"
 import proto "../session_proto"
 import ipc "../../platform/ipc"
 import session "../session"
+import ss "../../../packages/state_sync"
 
 @(private)
 _io_main :: proc(data: rawptr) {
@@ -122,7 +123,10 @@ _late_answer :: proc(c: ^Client, e: ipc.Late_Answer) {
 		code := proto.Fail_Code(e.err.code) if e.err.kind == .Failed else .Busy
 		_link_failed(c, l, code, proto.error_text(e.err))
 	case l != nil:
-		_bind(c, l, ipc.wr_u32(&r), ipc.wr_u32(&r))
+		id, channel := ipc.wr_u32(&r), ipc.wr_u32(&r)
+		granted := ipc.wr_u64(&r) if r.ok && r.off < len(r.buf) else 0
+		if .State_Sync in transmute(ss.Caps)granted do session.session_enable_sync(l.sess)
+		_bind(c, l, id, channel)
 	case e.err.kind != .None:
 		code := proto.Fail_Code(e.err.code) if e.err.kind == .Failed else .Busy
 		_emit(c, .Failed, _NO_LINK, []u8{u8(code)}, transmute([]u8)proto.error_text(e.err))

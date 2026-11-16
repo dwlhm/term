@@ -18,6 +18,7 @@ Session_Link :: struct {
 	reply:    proc(user: rawptr, data: []u8), // the Terminal answering a query (DSR, DA, APC…)
 	resize:   proc(user: rawptr, size: proto.Size_Msg),
 	consumed: proc(user: rawptr, n: int), // output bytes the Terminal took (flow-control credit); may be nil
+	frame_ack: proc(user: rawptr, seq: u64), // a state-sync frame was applied; may be nil
 	user:     rawptr,
 }
 

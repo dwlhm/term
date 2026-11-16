@@ -1,0 +1,78 @@
+package feature_session
+
+// A session shown through a state-sync attach: the link delivers frames, not
+// PTY bytes. They are cut out of the inbox stream, applied to sess.term as
+// cells (state_sync/cells: no parsing) and acknowledged.
+
+import "core:fmt"
+import "core:mem/virtual"
+import ss "../../../packages/state_sync"
+import cells "../../../packages/state_sync/cells"
+import wire "../../../packages/state_sync/wire"
+
+Session_Sync :: struct {
+	cm:     cells.Cell_Mirror,
+	stream: [dynamic]u8, // inbox bytes not yet a whole message
+	msg:    [dynamic]u8,
+	arena:  virtual.Arena, // one decoded frame
+}
+
+// session_enable_sync switches sess to frames; called by the link once the
+// core granted STATE_SYNC, before any DATA of the attach is read.
+session_enable_sync :: proc(sess: ^Terminal_Session) {
+	if sess == nil || sess.sync != nil do return
+	sess.sync = new(Session_Sync, sess.allocator)
+	cells.cells_init(&sess.sync.cm, &sess.term, sess.allocator)
+	sess.sync.stream = make([dynamic]u8, sess.allocator)
+	sess.sync.msg = make([dynamic]u8, sess.allocator)
+	_ = virtual.arena_init_growing(&sess.sync.arena)
+}
+
+@(private)
+_sync_destroy :: proc(sess: ^Terminal_Session) {
+	s := sess.sync
+	if s == nil do return
+	cells.cells_destroy(&s.cm)
+	delete(s.stream)
+	delete(s.msg)
+	virtual.arena_destroy(&s.arena)
+	free(s, sess.allocator)
+	sess.sync = nil
+}
+
+// _sync_feed takes n inbox bytes into the stream and applies every whole
+// frame in it. A stream that does not decode is dropped: the core starts a
+// new epoch when the viewer stops acknowledging.
+@(private)
+_sync_feed :: proc(sess: ^Terminal_Session, bytes: []u8) {
+	s := sess.sync
+	append(&s.stream, ..bytes)
+	for {
+		switch wire.take_message(&s.stream, &s.msg) {
+		case .Need_More:
+			return
+		case .Broken:
+			fmt.eprintln("session: state-sync stream broken, dropped")
+			clear(&s.stream)
+			return
+		case .Message:
+			_sync_apply(sess)
+		}
+	}
+}
+
+@(private = "file")
+_sync_apply :: proc(sess: ^Terminal_Session) {
+	s := sess.sync
+	defer virtual.arena_free_all(&s.arena)
+	f: ss.Frame
+	if !wire.decode_frame(s.msg[:], &f, virtual.arena_allocator(&s.arena)) {
+		fmt.eprintln("session: a state-sync frame did not decode")
+		return
+	}
+	if err := cells.cells_apply(&s.cm, &f); err != .None {
+		fmt.eprintln("session: state-sync frame refused:", err)
+		return
+	}
+	if sess.link.frame_ack != nil do sess.link.frame_ack(sess.link.user, f.seq)
+}

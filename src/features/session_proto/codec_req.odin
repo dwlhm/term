@@ -15,8 +15,10 @@ dec_id :: proc(r: ^ipc.Wire_Reader) -> u32 { return ipc.wr_u32(r) }
 dec_request_id :: proc(r: ^ipc.Wire_Reader) -> u64 { return ipc.wr_u64(r) }
 
 dec_create :: proc(r: ^ipc.Wire_Reader) -> (m: Create_Request) {
-	m.raw = r.buf[r.off:]
+	start := r.off
 	dec_spawn(r, &m.spec)
+	m.raw = r.buf[start:r.off]
+	if r.ok && r.off < len(r.buf) do m.caps = ipc.wr_u64(r)
 	return
 }
 

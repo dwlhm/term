@@ -6,6 +6,7 @@ package feature_session_client
 // other event for client_poll, then wakes the UI. The UI thread never blocks
 // except in client_connect/client_reconnect, which have deadlines.
 
+import "core:os"
 import "core:sync"
 import "core:thread"
 import "core:time"
@@ -13,6 +14,7 @@ import byte_ring "../../core/byte_ring"
 import proto "../session_proto"
 import ipc "../../platform/ipc"
 import session "../session"
+import ss "../../../packages/state_sync"
 
 CLIENT_MAX_LINKS   :: 128 // ≤ 256: a link key keeps the index in 8 bits
 CLIENT_EVENTS      :: 4 << 20 // events waiting for client_poll
@@ -52,6 +54,7 @@ Client :: struct {
 	links:     [CLIENT_MAX_LINKS]Client_Link,
 	ops:       byte_ring.Byte_Ring,
 	events:    byte_ring.Byte_Ring,
+	sync_caps: u64, // state_sync.Caps asked for on every CREATE/ATTACH (TERM_STATE_SYNC=1), 0 = byte attaches
 	scratch:   []u8, // UI thread: one event, see client_poll
 	io_buf:    []u8, // IO thread: one op
 }
@@ -60,7 +63,7 @@ Client :: struct {
 // and starts the IO thread. wake is called (from the IO thread) when there is
 // something for client_poll or a session inbox.
 client_connect :: proc(c: ^Client, wake: Client_Wake, wake_data: rawptr) -> bool {
-	c^ = {wake = wake, wake_data = wake_data}
+	c^ = {wake = wake, wake_data = wake_data, sync_caps = _sync_caps()}
 	c.ops.buf = make([]u8, CLIENT_OPS)
 	c.events.buf = make([]u8, CLIENT_EVENTS)
 	c.scratch = make([]u8, ipc.STREAM_MAX_PAYLOAD)
@@ -124,4 +127,13 @@ client_disconnect :: proc(c: ^Client) {
 	delete(c.scratch)
 	delete(c.io_buf)
 	c^ = {}
+}
+
+// _sync_caps: the state-sync caps this viewer asks for. Frames replace PTY
+// bytes only when TERM_STATE_SYNC=1 until the old path goes (spec 1, S7).
+@(private = "file")
+_sync_caps :: proc() -> u64 {
+	buf: [64]u8 // get_env stores the key here too
+	if os.get_env(buf[:], "TERM_STATE_SYNC") != "1" do return 0
+	return transmute(u64)ss.Caps{.State_Sync, .Semantic_Input}
 }

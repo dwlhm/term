@@ -36,6 +36,7 @@ session_config_size :: proc(config: Session_Config) -> proto.Size_Msg {
 Terminal_Session :: struct {
 	link:            Session_Link,
 	inbox:           Session_Inbox,
+	sync:            ^Session_Sync, // nil = the link delivers PTY bytes for term to parse
 	info:            Session_Info,
 	term:            terminal.Terminal,
 	in_prompt:       bool,
@@ -296,6 +297,7 @@ session_is_running_job :: proc(sess: ^Terminal_Session) -> bool {
 
 session_destroy :: proc(sess: ^Terminal_Session) {
 	if sess == nil do return
+	_sync_destroy(sess)
 	terminal.terminal_destroy(&sess.term)
 	delete(sess.inbox.ring.buf, sess.allocator)
 	free(sess, sess.allocator)
@@ -310,7 +312,8 @@ session_drain :: proc(sess: ^Terminal_Session) -> int {
 	for {
 		n := _inbox_pop(sess, buf[:])
 		if n <= 0 do break
-		terminal.terminal_feed_bytes(&sess.term, buf[:n])
+		if sess.sync != nil do _sync_feed(sess, buf[:n])
+		else do terminal.terminal_feed_bytes(&sess.term, buf[:n])
 		total_drained += n
 	}
 	if total_drained > 0 {
