@@ -60,6 +60,15 @@ _link_history_req :: proc(user: rawptr, from, to: i64) {
 	_link_send(user, proto.MSG_V_HISTORY_REQ, ipc.wire_bytes_written(&w))
 }
 
+// _link_image_req asks the core for state-sync image pixels by hash.
+@(private)
+_link_image_req :: proc(user: rawptr, hashes: []u64) {
+	b: [8 * proto.IMAGE_REQ_MAX]u8
+	w := ipc.wire_writer(b[:])
+	for h in hashes[:min(len(hashes), proto.IMAGE_REQ_MAX)] do ipc.ww_u64(&w, h)
+	_link_send(user, proto.MSG_V_IMAGE_REQ, ipc.wire_bytes_written(&w))
+}
+
 // _link_event sends one encoded state-sync input.
 @(private)
 _link_event :: proc(user: rawptr, msg: []u8) {

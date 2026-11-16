@@ -6,6 +6,7 @@ package feature_session
 // and, on the viewer, pushes program output into the inbox from its IO thread.
 
 import "core:sync"
+import "core:sys/posix"
 import byte_ring "../../core/byte_ring"
 import proto "../session_proto"
 import ipc "../../platform/ipc"
@@ -21,6 +22,7 @@ Session_Link :: struct {
 	frame_ack: proc(user: rawptr, seq: u64), // a state-sync frame was applied; may be nil
 	history_req: proc(user: rawptr, from, to: i64), // ask for state-sync history lines [from, to); may be nil
 	event: proc(user: rawptr, msg: []u8), // one encoded state-sync input (MSG_V_EVENT); may be nil
+	image_req: proc(user: rawptr, hashes: []u64), // ask for state-sync image pixels (≤ proto.IMAGE_REQ_MAX); may be nil
 	user:     rawptr,
 }
 
@@ -38,6 +40,41 @@ Session_Info :: struct {
 Session_Inbox :: struct {
 	ring:  byte_ring.Byte_Ring,
 	mutex: sync.Mutex,
+	fds:   [SESSION_INBOX_FDS]Inbox_Fd, // image pixels as shm fds (state sync), owned until drained
+	fds_len: int,
+}
+
+SESSION_INBOX_FDS :: 16
+
+// Inbox_Fd: the pixels of hash, size bytes, in a read-only shm object.
+Inbox_Fd :: struct {
+	hash: u64,
+	size: u32,
+	fd:   posix.FD,
+}
+
+// session_inbox_push_fd is called by the link's IO thread and takes fd over:
+// a full mailbox closes it (the viewer asks for those pixels again later).
+session_inbox_push_fd :: proc(sess: ^Terminal_Session, in_fd: Inbox_Fd) {
+	sync.mutex_lock(&sess.inbox.mutex)
+	defer sync.mutex_unlock(&sess.inbox.mutex)
+	if sess.inbox.fds_len == SESSION_INBOX_FDS {
+		posix.close(in_fd.fd)
+		return
+	}
+	sess.inbox.fds[sess.inbox.fds_len] = in_fd
+	sess.inbox.fds_len += 1
+}
+
+// _inbox_take_fds moves the mailbox's fds to out (the caller closes them).
+@(private)
+_inbox_take_fds :: proc(sess: ^Terminal_Session, out: ^[SESSION_INBOX_FDS]Inbox_Fd) -> int {
+	sync.mutex_lock(&sess.inbox.mutex)
+	defer sync.mutex_unlock(&sess.inbox.mutex)
+	n := sess.inbox.fds_len
+	copy(out[:n], sess.inbox.fds[:n])
+	sess.inbox.fds_len = 0
+	return n
 }
 
 // session_inbox_push is called by the link's IO thread. false = no room
@@ -51,7 +88,7 @@ session_inbox_push :: proc(sess: ^Terminal_Session, bytes: []u8) -> bool {
 session_inbox_pending :: proc(sess: ^Terminal_Session) -> bool {
 	sync.mutex_lock(&sess.inbox.mutex)
 	defer sync.mutex_unlock(&sess.inbox.mutex)
-	return sess.inbox.ring.len > 0
+	return sess.inbox.ring.len > 0 || sess.inbox.fds_len > 0
 }
 
 @(private)

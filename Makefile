@@ -226,6 +226,7 @@ ipc-example:
 test-ipc: ipc-example
 	ulimit -n 1024 2>/dev/null || true; $(ODIN) test src/platform/ipc $(CHECK_FLAGS) $(TEST_FLAGS) -out:build/ipc-private
 	$(ODIN) test src/platform/ipc/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+	$(ODIN) test src/platform/shm $(CHECK_FLAGS) $(TEST_FLAGS) -out:build/shm-tests
 	$(ODIN) test src/platform/ipc/contract $(CHECK_FLAGS) $(TEST_FLAGS) -out:build/ipc-contract \
 		-define:IPC_EXAMPLE=$(CURDIR)/$(IPC_EXAMPLE)
 
@@ -320,6 +321,7 @@ check: $(LUA_LIB)
 	$(ODIN) check packages/state_sync/wire $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/state_sync/cells $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/ipc $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check src/platform/shm $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/ipc/example $(CHECK_FLAGS)
 	$(ODIN) test src/platform/ipc/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 	$(ODIN) check src/features/control $(CHECK_FLAGS) -no-entry-point

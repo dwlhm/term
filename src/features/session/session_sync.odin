@@ -17,6 +17,8 @@ Session_Sync :: struct {
 	msg:    [dynamic]u8,
 	arena:  virtual.Arena, // one decoded frame
 	asked_below: i64, // the oldest line held when history was last asked for
+	px_asked:    map[u64]bool, // pixel hashes asked for and not received (session_sync_pixels.odin)
+	epoch:       ss.Epoch,     // of the last frame applied: a new one asks for pixels again
 }
 
 HISTORY_REQ_LINES :: 256 // lines asked for at a time when the view reaches the end of its history
@@ -51,6 +53,7 @@ session_enable_sync :: proc(sess: ^Terminal_Session) {
 	cells.cells_init(&sess.sync.cm, &sess.term, sess.allocator)
 	sess.sync.stream = make([dynamic]u8, sess.allocator)
 	sess.sync.msg = make([dynamic]u8, sess.allocator)
+	sess.sync.px_asked = make(map[u64]bool, sess.allocator)
 	_ = virtual.arena_init_growing(&sess.sync.arena)
 }
 
@@ -61,6 +64,7 @@ _sync_destroy :: proc(sess: ^Terminal_Session) {
 	cells.cells_destroy(&s.cm)
 	delete(s.stream)
 	delete(s.msg)
+	delete(s.px_asked)
 	virtual.arena_destroy(&s.arena)
 	free(s, sess.allocator)
 	sess.sync = nil
@@ -95,6 +99,10 @@ _sync_apply :: proc(sess: ^Terminal_Session) {
 	if !wire.decode_frame(s.msg[:], &f, virtual.arena_allocator(&s.arena)) {
 		fmt.eprintln("session: a state-sync frame did not decode")
 		return
+	}
+	if f.epoch != s.epoch {
+		clear(&s.px_asked) // a request the core dropped (a full fd queue, no shm) is asked again
+		s.epoch = f.epoch
 	}
 	events := make([dynamic]ss.Event, context.temp_allocator)
 	if err := cells.cells_apply(&s.cm, &f, &events); err != .None {

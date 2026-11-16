@@ -66,6 +66,7 @@ Core_Attach :: struct {
 	sync:       ^ss.Attach_Sync, // nil = a byte attach (PTY bytes + paints)
 	frame_gen:  u64, // the session gen the last frame showed
 	events:     [dynamic]ss.Event, // for its next frame; strings owned here
+	px_wait:    [dynamic]u64,      // pixel hashes the viewer asked for, not sent yet (core_sync_pixels.odin)
 }
 
 Core_Link :: struct {

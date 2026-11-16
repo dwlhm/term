@@ -135,5 +135,5 @@ client_disconnect :: proc(c: ^Client) {
 _sync_caps :: proc() -> u64 {
 	buf: [64]u8 // get_env stores the key here too
 	if os.get_env(buf[:], "TERM_STATE_SYNC") != "1" do return 0
-	return transmute(u64)ss.Caps{.State_Sync, .Semantic_Input}
+	return transmute(u64)ss.Caps{.State_Sync, .Semantic_Input, .Images, .Image_Shm} // Image_Shm: session_open takes fds
 }

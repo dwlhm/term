@@ -14,14 +14,16 @@ import extension "../../../src/core/terminal/extension"
 _images :: proc(b: ^_Builder) {
 	t, s := b.t, b.s
 	ks := terminal.terminal_kitty_state(t)
-	if ks == nil do return
+	if ks == nil || .Images not_in s.caps do return
 	b.images = make([dynamic]ss.Image_Define, 0, 0, b.allocator)
 	b.undefines = make([dynamic]u32, 0, 0, b.allocator)
 	for &img in ks.images {
 		if !_defined(&img) do continue
 		if v, held := s.images[img.id]; held && v == img.version do continue
-		append(&b.images, _define(b, &img))
+		d := _define(b, &img)
+		append(&b.images, d)
 		s.images[img.id] = img.version
+		for fr, i in d.frames do s.pixel_src[fr.hash] = {img.id, i if len(img.animation.frames) > 0 else -1, img.version}
 	}
 	_places(b, ks)
 	for id in s.images do if !_has_image(ks, id) do append(&b.undefines, id)
@@ -120,4 +122,19 @@ _placement :: proc(t: ^terminal.Terminal, p: ^extension.Kitty_Placement) -> ss.P
 	key := _u32s(pl.image, p.placement_id, u32(pl.line), u32(pl.line >> 32), u32(pl.col), u32(pl.cols), u32(pl.rows), pl.src[0], pl.src[1], pl.src[2], pl.src[3], u32(pl.z))
 	pl.id = u32(xxhash.XXH3_64_default(key)) | 1 // never 0
 	return pl
+}
+
+// frame_pixels: the pixels of hash, as sent in a define this epoch; nil once
+// the image changed or went (a newer define, or an undefine, is on its way).
+frame_pixels :: proc(t: ^terminal.Terminal, s: ^ss.Attach_Sync, hash: u64) -> []u8 {
+	src, known := s.pixel_src[hash]
+	ks := terminal.terminal_kitty_state(t)
+	if !known || ks == nil do return nil
+	for &img in ks.images {
+		if img.id != src.image || img.version != src.version do continue
+		if src.frame < 0 do return img.pixels
+		if src.frame < len(img.animation.frames) do return img.animation.frames[src.frame].pixels
+	}
+	delete_key(&s.pixel_src, hash)
+	return nil
 }

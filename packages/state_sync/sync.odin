@@ -17,6 +17,14 @@ Sent_Key :: struct {
 	line: Line,
 }
 
+// Pixel_Src: where the pixels of a hash the client may ask for are (the
+// frame of an image as it was at version).
+Pixel_Src :: struct {
+	image:   u32,
+	frame:   int, // -1 = a still image's pixels
+	version: u64,
+}
+
 Attach_Sync :: struct {
 	caps:       Caps,
 	budget:     History_Budget,
@@ -48,6 +56,7 @@ Attach_Sync :: struct {
 	grids:      map[Grid_Id]u64,  // surface → fingerprint of the Grid_Desc the client holds
 	images:     map[u32]u64,      // image → version of the define the client holds
 	places:     map[u32]bool,     // placements the client holds (ids are their fingerprints)
+	pixel_src:  map[u64]Pixel_Src, // pixel hash → the frame of a define sent this epoch
 	allocator:  mem.Allocator,
 }
 
@@ -59,6 +68,7 @@ sync_init :: proc(s: ^Attach_Sync, caps: Caps, budget: History_Budget, allocator
 	s.grids = make(map[Grid_Id]u64, allocator)
 	s.images = make(map[u32]u64, allocator)
 	s.places = make(map[u32]bool, allocator)
+	s.pixel_src = make(map[u64]Pixel_Src, allocator)
 	s.owed = make([dynamic]Line, allocator)
 	return .None
 }
@@ -70,6 +80,7 @@ sync_destroy :: proc(s: ^Attach_Sync) {
 	delete(s.grids)
 	delete(s.images)
 	delete(s.places)
+	delete(s.pixel_src)
 	delete(s.owed)
 	s^ = {}
 }
@@ -115,5 +126,6 @@ sync_forget :: proc(s: ^Attach_Sync) {
 	clear(&s.grids)
 	clear(&s.images)
 	clear(&s.places)
+	clear(&s.pixel_src)
 	clear(&s.owed)
 }

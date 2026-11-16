@@ -57,6 +57,9 @@ MSG_V_REPLY  :: u8(78) // raw bytes the viewer's Terminal answered a query with 
 MSG_V_FRAME_ACK :: u8(111) // state_sync attach: u64 seq of the frame the viewer applied
 MSG_V_EVENT     :: u8(112) // state_sync attach: one semantic input (state_sync/wire encode_input)
 MSG_V_HISTORY_REQ :: u8(113) // state_sync attach: i64 from, i64 to: send history lines [from, to) in frames
+MSG_V_IMAGE_REQ   :: u8(114) // state_sync attach: u64 pixel hashes the viewer lacks (≤ IMAGE_REQ_MAX)
+MSG_V_IMAGE_FD    :: u8(115) // core → viewer fd message (Image_Shm): u64 hash, u32 size + a read-only shm fd
+IMAGE_REQ_MAX     :: 32
 
 // core → viewer/cli
 MSG_SESSIONS :: u8(80) // u32 count + Session_Row each

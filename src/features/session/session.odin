@@ -1,5 +1,6 @@
 package feature_session
 
+import "core:sys/posix"
 import "base:runtime"
 import "core:strconv"
 import "core:strings"
@@ -308,6 +309,8 @@ session_is_running_job :: proc(sess: ^Terminal_Session) -> bool {
 session_destroy :: proc(sess: ^Terminal_Session) {
 	if sess == nil do return
 	_sync_destroy(sess)
+	fds: [SESSION_INBOX_FDS]Inbox_Fd
+	for in_fd in fds[:_inbox_take_fds(sess, &fds)] do posix.close(in_fd.fd)
 	terminal.terminal_destroy(&sess.term)
 	delete(sess.inbox.ring.buf, sess.allocator)
 	free(sess, sess.allocator)
@@ -327,6 +330,7 @@ session_drain :: proc(sess: ^Terminal_Session) -> int {
 		session_take_terminal_events(sess)
 		total_drained += n
 	}
+	_sync_pixels(sess) // after the frames: they say which pixels are needed
 	if total_drained > 0 {
 		// ED 3 (a program's `clear`, a history resync) can shrink the history under the view.
 		sess.scroll_offset = min(sess.scroll_offset, sess.term.grid.history_count)

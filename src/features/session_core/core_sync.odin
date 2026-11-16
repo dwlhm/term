@@ -15,7 +15,7 @@ import terminal "../../core/terminal"
 import ipc "../../platform/ipc"
 
 // CORE_SYNC_CAPS: what this core can serve on a state-sync attach today.
-CORE_SYNC_CAPS :: ss.Caps{.State_Sync, .Semantic_Input}
+CORE_SYNC_CAPS :: ss.Caps{.State_Sync, .Semantic_Input, .Images, .Image_Shm}
 
 // core_sync_grant: the caps an ATTACH asking for want gets (empty = a byte attach).
 core_sync_grant :: proc(want: u64) -> ss.Caps {
@@ -37,6 +37,8 @@ core_sync_release :: proc(a: ^Core_Attach) {
 	if a.sync == nil do return
 	_free_events(a)
 	delete(a.events)
+	delete(a.px_wait)
+	a.px_wait = nil
 	ss.sync_destroy(a.sync)
 	free(a.sync)
 	a.sync = nil
@@ -50,6 +52,7 @@ core_sync_flush :: proc(c: ^Core) {
 		if !s.used || (s.stitch != nil && s.stitch.active) do continue
 		for &a in s.attaches {
 			if !a.used || a.sync == nil do continue
+			_pixels_send(c, &s, &a)
 			if a.frame_gen == s.gen && !a.sync.full && !ss.sync_history_due(a.sync) do continue
 			if may, _ := ss.sync_may_send(a.sync); may do _sync_send(c, &s, &a)
 		}
@@ -85,6 +88,8 @@ core_sync_input :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, f: ipc.Stre
 		r := ipc.wire_reader(f.body)
 		from, to := ipc.wr_i64(&r), ipc.wr_i64(&r)
 		if ipc.wr_done(&r) do _ = ss.sync_request_history(a.sync, from, to)
+	case proto.MSG_V_IMAGE_REQ:
+		if a.sync != nil do _pixels_want(a, f.body)
 	case proto.MSG_V_EVENT:
 		if a.sync == nil || a.observe do return true // an observer only watches (D15)
 		if input, ok := wire.decode_input(f.body); ok do _sync_event(c, s, a, input)

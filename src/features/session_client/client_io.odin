@@ -101,7 +101,7 @@ _io_event :: proc(c: ^Client, ev: ipc.Client_Event) -> bool {
 	case ipc.Stream_End:
 		if l := _link_by_channel(c, e.channel); l != nil do _emit(c, .Closed, _link_key(c, l), transmute([]u8)e.reason)
 	case ipc.Stream_Fd:
-		posix.close(e.fd) // nothing here takes fds yet; never keep one by accident
+		_link_fd(c, e)
 	case ipc.Late_Answer:
 		_late_answer(c, e)
 	case ipc.Notice:
@@ -197,4 +197,18 @@ _u32 :: proc(v: u32) -> [4]u8 {
 	w := ipc.wire_writer(b[:])
 	ipc.ww_u32(&w, v)
 	return b
+}
+
+// _link_fd hands image pixels (MSG_V_IMAGE_FD) to their session; any other
+// fd is closed, never kept by accident.
+@(private = "file")
+_link_fd :: proc(c: ^Client, e: ipc.Stream_Fd) {
+	l := _link_by_channel(c, e.channel)
+	r := ipc.wire_reader(e.body)
+	hash, size := ipc.wr_u64(&r), ipc.wr_u32(&r)
+	if l == nil || e.kind != proto.MSG_V_IMAGE_FD || !ipc.wr_done(&r) {
+		posix.close(e.fd)
+		return
+	}
+	session.session_inbox_push_fd(l.sess, {hash = hash, size = size, fd = e.fd}) // _io_event wakes the GUI
 }

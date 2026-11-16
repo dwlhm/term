@@ -15,7 +15,9 @@ Error :: enum u8 {
 	Bad_Budget,    // a budget text that is not "<n>KB" or "<n>MB"
 }
 
-Cap :: enum u8 { State_Sync, Semantic_Input, Images, Surfaces, History, Raw_Stream }
+// Image_Shm: image pixels may come as read-only shared memory fds (a local
+// client whose IPC connection takes fds); otherwise it asks for IMAGE_DATA.
+Cap :: enum u8 { State_Sync, Semantic_Input, Images, Surfaces, History, Raw_Stream, Image_Shm }
 Caps :: bit_set[Cap; u64] // ATTACH carries want_caps; the core answers with want & offered
 
 Model_Version :: struct { major, minor, patch: u8 }
