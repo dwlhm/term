@@ -17,10 +17,30 @@ Mirror_Grid :: struct {
 	history_bytes: u64,
 }
 
-Screen_Mirror :: struct {
+// Client_Seq: where a client stands in the frame stream; every client
+// storage (this run mirror, a viewer's grid) decides with client_accept.
+Client_Seq :: struct {
 	seq:        Seq,   // the frame applied last; its FRAME_ACK is due
 	epoch:      Epoch, // counts full replacements: +1 for every frame of a new core epoch or with base_seq 0
 	core_epoch: Epoch, // the epoch of the core that sent the last frame
+}
+
+// client_accept: whether f applies, and whether it replaces everything held.
+// A frame of a new core epoch or with base_seq 0 starts over; any other must
+// follow the frame applied last, else .Stale_Frame. Accepting updates c.
+client_accept :: proc(c: ^Client_Seq, f: ^Frame) -> (new_epoch: bool, err: Error) {
+	new_epoch = f.base_seq == 0 || f.epoch != c.core_epoch
+	if !new_epoch && f.base_seq != c.seq do return false, .Stale_Frame
+	if new_epoch {
+		c.epoch += 1
+		c.core_epoch = f.epoch
+	}
+	c.seq = f.seq
+	return new_epoch, .None
+}
+
+Screen_Mirror :: struct {
+	using client: Client_Seq,
 	grids:      [dynamic]Mirror_Grid,
 	styles:     map[u16]Style,
 	links:      map[u16]string,

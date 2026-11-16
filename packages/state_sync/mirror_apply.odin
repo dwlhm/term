@@ -10,13 +10,8 @@ package state_sync
 // last, else .Stale_Frame and nothing changes. Events go to out_events in
 // arrival order and still point into f; Unknown_Event never reaches it (D12).
 mirror_apply :: proc(m: ^Screen_Mirror, f: ^Frame, out_events: ^[dynamic]Event = nil) -> Error {
-	new_epoch := f.base_seq == 0 || f.epoch != m.core_epoch
-	if !new_epoch && f.base_seq != m.seq do return .Stale_Frame
-	if new_epoch {
-		_forget_epoch(m)
-		m.epoch += 1
-		m.core_epoch = f.epoch
-	}
+	new_epoch := client_accept(&m.client, f) or_return
+	if new_epoch do _forget_epoch(m)
 	for d in f.styles do m.styles[d.id] = d.style
 	for d in f.links {
 		if old, held := m.links[d.id]; held do _free_str(m, old)
@@ -30,7 +25,6 @@ mirror_apply :: proc(m: ^Screen_Mirror, f: ^Frame, out_events: ^[dynamic]Event =
 		m.hints.pointer = _clone_str(m, h.pointer)
 	}
 	for ev in f.events do _apply_event(m, ev, out_events)
-	m.seq = f.seq
 	return .None
 }
 
