@@ -36,6 +36,11 @@ _Outcome :: struct {
 
 @(private)
 _classify :: proc(k: ^_Client, f: Stream_Frame, own: u32, own_kind: u8) -> (o: _Outcome) {
+	if f.has_fd {
+		if f.channel != 0 do o.ev = Stream_Fd{f.channel, f.kind, f.fd, f.payload}
+		else do posix.close(f.fd) // fds only come on stream channels
+		return
+	}
 	if f.channel != 0 {
 		if f.kind == STREAM_DATA do o.ev = Stream_Data{f.channel, f.payload}
 		if f.kind == STREAM_CLOSE do o.ev = Stream_End{f.channel, string(f.payload)}

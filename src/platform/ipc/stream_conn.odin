@@ -31,6 +31,14 @@ Stream_Conn :: struct {
 	turn:      int,
 	err:       Stream_Error,
 	allocator: runtime.Allocator,
+	// fd passing (stream_fd.odin): off unless the owner opts in
+	accept_fds:  bool,
+	fd_in:       [STREAM_MAX_FDS]posix.FD,
+	fd_in_len:   int,
+	fd_out:      [STREAM_MAX_FDS]_Fd_Out,
+	fd_out_len:  int,
+	ctl_pushed:  u64, // control bytes ever queued
+	ctl_written: u64, // control bytes ever written
 }
 
 // stream_conn_init takes ownership of fd (made O_NONBLOCK|FD_CLOEXEC), also
@@ -70,9 +78,11 @@ stream_conn_attach :: proc(s: ^Stream_Conn, fd: posix.FD, read_ahead: []u8 = nil
 // read, keeping the buffers for the next stream_conn_attach.
 stream_conn_detach :: proc(s: ^Stream_Conn) {
 	if s.open do posix.close(s.fd)
+	_close_fds(s)
 	for &ch in s.chans do if ch.used do delete(ch.pending.buf, s.allocator)
 	s.chans = {}
 	s.open, s.fd, s.in_len, s.in_used, s.out_len, s.out_off, s.turn, s.err = false, 0, 0, 0, 0, 0, 0, .None
+	s.ctl_pushed, s.ctl_written = 0, 0
 	ring_clear(&s.ctl)
 }
 
@@ -93,6 +103,7 @@ stream_conn_release :: proc(s: ^Stream_Conn) -> posix.FD {
 
 @(private = "file")
 _conn_free :: proc(s: ^Stream_Conn) {
+	_close_fds(s)
 	for &ch in s.chans do if ch.used do delete(ch.pending.buf, s.allocator)
 	delete(s.in_buf, s.allocator)
 	delete(s.ctl.buf, s.allocator)
@@ -113,6 +124,7 @@ stream_send :: proc(s: ^Stream_Conn, kind: u8, channel: u32, parts: ..[]u8) -> b
 	}
 	ring_push(&s.ctl, hdr[:])
 	for p in parts do ring_push(&s.ctl, p)
+	s.ctl_pushed += u64(STREAM_HEADER + total)
 	return true
 }
 
@@ -184,9 +196,7 @@ stream_flush :: proc(s: ^Stream_Conn) -> Stream_Error {
 			continue
 		}
 		if s.ctl.len > 0 {
-			n := 0
-			if !_write_some(s, ring_front(&s.ctl), &n) do break
-			ring_consume(&s.ctl, n)
+			if !_ctl_write(s) do break
 			continue
 		}
 		if !_next_data_frame(s) do break
@@ -194,7 +204,7 @@ stream_flush :: proc(s: ^Stream_Conn) -> Stream_Error {
 	return s.err if s.err != .Overflow else .None
 }
 
-@(private = "file")
+@(private)
 _write_some :: proc(s: ^Stream_Conn, data: []u8, advanced: ^int) -> bool {
 	for {
 		n := posix.send(s.fd, raw_data(data), c.size_t(len(data)), {.NOSIGNAL})

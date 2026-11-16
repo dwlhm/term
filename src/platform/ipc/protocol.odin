@@ -18,8 +18,8 @@ _protocol_resolve :: proc(proto: Protocol, link: bool) -> (p: Protocol, err: Err
 	if p.hello_kind == 0 do p.hello_kind = _HELLO_DEFAULT
 	if p.fail_kind == 0 do p.fail_kind = _FAIL_DEFAULT
 	switch {
-	case p.hello_kind <= 2 || p.fail_kind <= 2 || p.hello_kind == p.fail_kind:
-		return p, {kind = .Bad_Protocol, reason = "hello_kind and fail_kind must be two kinds above 2"}
+	case p.hello_kind <= 2 || p.fail_kind <= 2 || p.hello_kind == p.fail_kind || p.hello_kind == STREAM_FD || p.fail_kind == STREAM_FD:
+		return p, {kind = .Bad_Protocol, reason = "hello_kind and fail_kind must be two kinds above 2 other than 255"}
 	case link && len(p.catalog) > 0:
 		return p, {kind = .Bad_Protocol, reason = "a Link has no catalog"}
 	case !link && len(p.catalog) == 0:
@@ -33,7 +33,7 @@ _protocol_resolve :: proc(proto: Protocol, link: bool) -> (p: Protocol, err: Err
 
 @(private = "file")
 _row_problem :: proc(p: Protocol, row: Msg_Spec, before: []Msg_Spec) -> string {
-	reserved :: proc(p: Protocol, k: u8) -> bool { return k <= 2 || k == p.hello_kind || k == p.fail_kind }
+	reserved :: proc(p: Protocol, k: u8) -> bool { return k <= 2 || k == STREAM_FD || k == p.hello_kind || k == p.fail_kind }
 	if reserved(p, row.request) do return "a catalog kind is reserved by the package"
 	for b in before do if b.request == row.request do return "a request kind appears twice"
 	if row.notice do return ""

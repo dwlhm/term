@@ -5,6 +5,7 @@ package feature_session_client
 // session inboxes, answers and notices to the event queue.
 
 import "core:sync"
+import "core:sys/posix"
 import "core:time"
 import proto "../session_proto"
 import ipc "../../platform/ipc"
@@ -99,6 +100,8 @@ _io_event :: proc(c: ^Client, ev: ipc.Client_Event) -> bool {
 		if l := _link_by_channel(c, e.channel); l != nil do ok = session.session_inbox_push(l.sess, e.bytes) // false: past its credit
 	case ipc.Stream_End:
 		if l := _link_by_channel(c, e.channel); l != nil do _emit(c, .Closed, _link_key(c, l), transmute([]u8)e.reason)
+	case ipc.Stream_Fd:
+		posix.close(e.fd) // nothing here takes fds yet; never keep one by accident
 	case ipc.Late_Answer:
 		_late_answer(c, e)
 	case ipc.Notice:

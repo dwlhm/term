@@ -6,6 +6,8 @@ package platform_ipc
 // .Line: one line in, one answer out, then close (the control socket).
 // State: server_impl.odin, server_req.odin.
 
+import "core:sys/posix"
+
 Server :: struct {
 	_impl: rawptr,
 }
@@ -218,6 +220,17 @@ server_stream_data :: proc(s: ^Server, peer: Peer, channel: u32, bytes: []u8) ->
 	slot := _peer_of(_server(s), peer)
 	if slot == nil do return true
 	ok := stream_data(&slot.conn, channel, bytes)
+	_peer_arm(slot)
+	return ok
+}
+
+// server_stream_fd sends a message of kind with a duplicate of fd (the caller
+// keeps fd) on a stream channel; only a client that set accept_fds takes it,
+// any other drops the link. false = the peer is gone or too many fds wait.
+server_stream_fd :: proc(s: ^Server, peer: Peer, channel: u32, kind: u8, fd: posix.FD, body: []u8) -> bool {
+	slot := _peer_of(_server(s), peer)
+	if slot == nil do return false
+	ok := stream_send_fd(&slot.conn, kind, channel, fd, body)
 	_peer_arm(slot)
 	return ok
 }

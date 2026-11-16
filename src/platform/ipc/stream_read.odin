@@ -12,7 +12,7 @@ stream_fill :: proc(s: ^Stream_Conn) -> Stream_Error {
 	_compact(s)
 	for s.err == .None && s.in_len < len(s.in_buf) {
 		dst := s.in_buf[s.in_len:]
-		n := posix.recv(s.fd, raw_data(dst), c.size_t(len(dst)), {})
+		n := _recv(s, dst)
 		if n > 0 {
 			s.in_len += int(n)
 			continue
@@ -39,7 +39,12 @@ stream_next :: proc(s: ^Stream_Conn) -> (frame: Stream_Frame, ok: bool) {
 		if len(avail) < STREAM_HEADER + length do return
 		payload := avail[STREAM_HEADER:STREAM_HEADER + length]
 		s.in_used += STREAM_HEADER + length
-		if kind != STREAM_CREDIT do return {kind, channel, payload}, true
+		if kind == STREAM_FD {
+			f, ok := _fd_frame(s, channel, payload)
+			if !ok do s.err = .Bad_Frame
+			return f, ok
+		}
+		if kind != STREAM_CREDIT do return {kind = kind, channel = channel, payload = payload}, true
 		if !_apply_credit(s, channel, payload) {
 			s.err = .Bad_Frame
 			return

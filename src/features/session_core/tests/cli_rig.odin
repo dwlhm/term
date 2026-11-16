@@ -6,6 +6,7 @@ package feature_session_core_tests
 // without req), a FAIL (laid out as on the wire: u32 req · u8 code · str
 // reason), a notice, or stream DATA/CLOSE on an attach channel.
 
+import "core:sys/posix"
 import "core:time"
 import proto "../../session_proto"
 import ipc "../../../platform/ipc"
@@ -58,6 +59,7 @@ cli_frame :: proc(conn: ^Cli, ms: int) -> (f: Cli_Frame, ok: bool) {
 	case ipc.Notice:      return {kind = e.kind, payload = e.body}, true
 	case ipc.Stream_Data: return {kind = ipc.STREAM_DATA, channel = e.channel, payload = e.bytes}, true
 	case ipc.Stream_End:  return {kind = ipc.STREAM_CLOSE, channel = e.channel, payload = transmute([]u8)e.reason}, true
+	case ipc.Stream_Fd:   posix.close(e.fd) // a CLI never opts in to fds
 	}
 	return
 }

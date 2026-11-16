@@ -57,6 +57,11 @@ The package exposes three primary communication models and an asynchronous poll 
    - Probes existing sockets 3 times with 50 ms backoff before considering them stale, preventing unlinking during temporary listen backlog congestion.
 4. **Inode-Guarded Cleanup (`_unlink_if_ours`)**:
    - Unlinks socket paths on shutdown only if the target file's inode still matches the inode recorded at bind time, preventing accidental unlinking if replaced.
+5. **File Descriptor Passing (`stream_fd.odin`, P42–P45)**:
+   - `server_stream_fd` sends one fd (a dup; the caller keeps its own) with a message on a stream channel via `SCM_RIGHTS`, as transport kind `STREAM_FD` (255, reserved like 0..2 for every protocol).
+   - Only a client opened with `Client_Opts.accept_fds` takes it (`Stream_Fd` event; the receiver owns and closes the fd). Every other connection — the server side included — closes any fd that arrives and treats the peer as a protocol error, so no peer can make a process hold an fd.
+   - At most `STREAM_MAX_FDS` (8) wait on either side; queued fds are closed when a connection detaches or is freed; received fds are made close-on-exec.
+   - Fd messages are ordered among themselves but travel with control frames, ahead of a channel's DATA: pair an fd with what it belongs to by an id in its body.
 
 ---
 

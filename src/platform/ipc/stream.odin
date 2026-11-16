@@ -1,5 +1,7 @@
 package platform_ipc
 
+import "core:sys/posix"
+
 // Framed duplex stream: the one wire shared by holder ↔ core and core ↔ viewer.
 //
 // Frame: [kind u8][channel u32 LE][len u32 LE][payload]. The length is checked
@@ -44,6 +46,8 @@ Stream_Frame :: struct {
 	kind:    u8,
 	channel: u32,
 	payload: []u8, // view into the conn's input buffer, valid until the next stream_next/stream_fill
+	fd:      posix.FD, // a STREAM_FD frame's fd, owned by the caller from here (only when has_fd)
+	has_fd:  bool,
 }
 
 // Byte_Ring is a fixed-capacity FIFO of bytes; pushes are all-or-nothing.

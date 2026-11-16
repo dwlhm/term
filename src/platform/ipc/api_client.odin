@@ -18,6 +18,9 @@ Client_Opts :: struct {
 	start:    []string, // when nothing listens: argv spawned detached ("" in argv[0] = this executable); empty = don't
 	log:      string,   // log file of the spawned process
 	start_ms: int,      // 0 = 3000
+	// accept_fds: take file descriptors the server sends (Stream_Fd). Off, an
+	// fd from the server is closed and the link is a protocol error.
+	accept_fds: bool,
 }
 
 CALL_DEFAULT :: 5 * time.Second
@@ -71,12 +74,22 @@ Stream_End :: struct {
 	reason:  string,
 }
 
+// Stream_Fd: a message with a file descriptor on a stream channel (only with
+// Client_Opts.accept_fds). The receiver owns fd and must close it.
+Stream_Fd :: struct {
+	channel: u32,
+	kind:    u8,
+	fd:      posix.FD,
+	body:    []u8,
+}
+
 Client_Event :: union {
 	Late_Answer,
 	Progress,
 	Notice,
 	Stream_Data,
 	Stream_End,
+	Stream_Fd,
 }
 
 client_open :: proc(c: ^Client, at: Endpoint, proto: Protocol, opts := Client_Opts{}) -> Error {
@@ -100,6 +113,7 @@ client_open :: proc(c: ^Client, at: Endpoint, proto: Protocol, opts := Client_Op
 		_client_free(k)
 		return err
 	}
+	k.conn.accept_fds = o.accept_fds // only after the handshake: HELLO never carries one
 	c._impl = k
 	return {}
 }
