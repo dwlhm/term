@@ -70,7 +70,10 @@ mirror_init :: proc(m: ^Screen_Mirror, budget: History_Budget, allocator := cont
 }
 
 mirror_destroy :: proc(m: ^Screen_Mirror) {
-	for &g in m.grids do _drop_grid_rows(m, &g)
+	for &g in m.grids {
+		_drop_grid_rows(m, &g)
+		_free_str(m, g.desc.title)
+	}
 	delete(m.grids)
 	_free_links(m)
 	delete(m.links)

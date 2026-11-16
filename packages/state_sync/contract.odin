@@ -77,6 +77,11 @@ Focus_Input  :: struct { focused: bool }
 Resize_Input :: struct { cols, rows, xpixel, ypixel: u16 }
 Raw_Input    :: struct { bytes: []u8 } // agents and VT adapters; sanitized by the core (D7)
 
+// Surface_Input: the viewer acting on an OSC 8400 surface (D9). The core
+// applies it to its own surface and tells the program (OSC 8400;9/6/8).
+Surface_Op    :: enum u8 { Resize, Close, Focus }
+Surface_Input :: struct { op: Surface_Op, id: Grid_Id, cols, rows: u16 }
+
 // Input: what a client sends; the core encodes it for the program's modes.
 Input :: union {
 	ie.Key_Event,
@@ -86,4 +91,5 @@ Input :: union {
 	Focus_Input,
 	Resize_Input,
 	Raw_Input,
+	Surface_Input,
 }

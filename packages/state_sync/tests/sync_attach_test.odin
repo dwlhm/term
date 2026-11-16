@@ -16,6 +16,7 @@ import ipc "../../../src/platform/ipc"
 import rig "../../../src/features/session_core/tests"
 import session "../../../src/features/session"
 import grid "../../../src/core/terminal/grid"
+import core_terminal "../../../src/core/terminal"
 
 @(private = "file")
 _Sync_Client :: struct {
@@ -239,4 +240,35 @@ test_sync_title_and_notify_reach_the_viewer :: proc(t: ^testing.T) {
 	notif, ok := session.session_take_notification(sess)
 	if !testing.expect(t, ok, "the notification arrived") do return
 	testing.expect_value(t, string(notif.body_buf[:notif.body_len]), "build done")
+}
+
+// OSC 8400 through the GUI's path: the core's popup shows up in the viewer;
+// resizing and closing it from the viewer go to the core, which applies them
+// and sends the result back (the viewer never lays out or closes on its own).
+@(test)
+test_sync_surfaces_follow_the_core :: proc(t: ^testing.T) {
+	os.set_env("TERM_STATE_SYNC", "1")
+	defer os.unset_env("TERM_STATE_SYNC")
+	tiers := rig.tiers_start()
+	defer rig.tiers_stop(tiers)
+	v := rig.view_open()
+	defer rig.view_close(v)
+	sess := rig.view_sh(v, "printf 'root\\033]8400;3;7;12;3;0;0;0;5;2;1;eA==\\007popup'; sleep 30", cols = 40, rows = 10)
+	if !testing.expect(t, rig.view_attached(v, sess) != 0 && sess.sync != nil, "state-sync session up") do return
+	if !testing.expect(t, _wait(v, sess, proc(s: ^session.Terminal_Session) -> bool { return core_terminal.terminal_surface_find(&s.term, 7) != nil }), "popup 7 mirrored") do return
+	_ = session.session_resize_pane(sess, 7, 20, 4)
+	resized := proc(s: ^session.Terminal_Session) -> bool {
+		p := core_terminal.terminal_surface_find(&s.term, 7)
+		return p != nil && p.grid.col_count == 20 && p.grid.row_count == 4
+	}
+	if !testing.expect(t, _wait(v, sess, resized), "the core resized popup 7 to 20x4") do return
+	session.session_close_pane(sess, 7)
+	testing.expect(t, _wait(v, sess, proc(s: ^session.Terminal_Session) -> bool { return core_terminal.terminal_surface_find(&s.term, 7) == nil }), "the core closed popup 7")
+}
+
+@(private = "file")
+_wait :: proc(v: ^rig.View, sess: ^session.Terminal_Session, ok: proc(s: ^session.Terminal_Session) -> bool) -> bool {
+	deadline := time.tick_now()._nsec + 5_000_000_000
+	for !ok(sess) && time.tick_now()._nsec < deadline do rig.view_pump(v, 20)
+	return ok(sess)
 }

@@ -145,3 +145,35 @@ _grid_row_text :: proc(t: ^terminal.Terminal, row: int) -> string {
 	for c in gr.cells do terminal.terminal_cell_append_utf8(&b, &t.egc_pool, c)
 	return strings.trim_right(strings.to_string(b), " ")
 }
+
+// OSC 8400 surfaces: the viewer mirrors each one the core has, with the same
+// rows, and drops it when the core closes it.
+@(test)
+test_cells_mirror_surfaces :: proc(t: ^testing.T) {
+	r := rig_open(t, 12, 40)
+	defer rig_close(r)
+	v := _viewer_open(12, 40)
+	defer _viewer_close(v)
+	rig_feed(r, "root\x1b]8400;3;7;12;3;0;0;0;5;2;1;VGl0bGU=\x07in popup\r\nline 2")
+	if !_sync(t, r, v) do return
+	cs, vs := terminal.terminal_surface_find(&r.term, 7), terminal.terminal_surface_find(&v.term, 7)
+	if !testing.expect(t, cs != nil && vs != nil, "popup 7 on both sides") do return
+	testing.expect_value(t, terminal.terminal_surface_title(vs), "Title")
+	testing.expect_value(t, vs.grid.col_count, cs.grid.col_count)
+	testing.expect_value(t, vs.grid.row_count, cs.grid.row_count)
+	for row in 0 ..< cs.grid.row_count {
+		want, got := _surface_text(&r.term, cs, row), _surface_text(&v.term, vs, row)
+		testing.expectf(t, want == got, "popup row %d: core %q, viewer %q", row, want, got)
+	}
+	rig_feed(r, "\x1b]8400;6;7\x07")
+	if !_sync(t, r, v) do return
+	testing.expect(t, terminal.terminal_surface_find(&v.term, 7) == nil, "the closed popup is gone from the viewer")
+}
+
+@(private = "file")
+_surface_text :: proc(t: ^terminal.Terminal, s: ^terminal.Terminal_Surface, row: int) -> string {
+	gr := grid.grid_get_row(&s.grid, row)
+	b := strings.builder_make(context.temp_allocator)
+	for c in gr.cells do terminal.terminal_cell_append_utf8(&b, &t.egc_pool, c)
+	return strings.trim_right(strings.to_string(b), " ")
+}

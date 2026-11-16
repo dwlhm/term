@@ -17,6 +17,7 @@ mirror_apply :: proc(m: ^Screen_Mirror, f: ^Frame, out_events: ^[dynamic]Event =
 		if old, held := m.links[d.id]; held do _free_str(m, old)
 		m.links[d.id] = _clone_str(m, d.uri)
 	}
+	for gc in f.grids do _apply_grid_change(m, gc)
 	for &v in f.views do _apply_view(m, &v)
 	m.cursor = f.cursor
 	if h, changed := f.hints.?; changed {
@@ -32,12 +33,37 @@ mirror_apply :: proc(m: ^Screen_Mirror, f: ^Frame, out_events: ^[dynamic]Event =
 // mirror holds is comparable any more (reflow, alt screen, restart).
 @(private = "file")
 _forget_epoch :: proc(m: ^Screen_Mirror) {
-	for &g in m.grids do _drop_grid_rows(m, &g)
+	for &g in m.grids {
+		_drop_grid_rows(m, &g)
+		_free_str(m, g.desc.title)
+	}
 	clear(&m.grids)
 	clear(&m.styles)
 	_free_links(m)
 	_free_str(m, m.title)
 	m.title = ""
+}
+
+// _apply_grid_change keeps a surface's description, or drops a closed one
+// with its rows.
+@(private = "file")
+_apply_grid_change :: proc(m: ^Screen_Mirror, gc: Grid_Change) {
+	for &g, i in m.grids {
+		if g.desc.id != gc.desc.id do continue
+		_free_str(m, g.desc.title)
+		if gc.op == .Destroy {
+			_drop_grid_rows(m, &g)
+			ordered_remove(&m.grids, i)
+			return
+		}
+		g.desc = gc.desc
+		g.desc.title = _clone_str(m, gc.desc.title)
+		return
+	}
+	if gc.op == .Destroy do return
+	desc := gc.desc
+	desc.title = _clone_str(m, gc.desc.title)
+	append(&m.grids, Mirror_Grid{desc = desc, history = make([dynamic]Row, 0, 0, m.allocator)})
 }
 
 @(private = "file")

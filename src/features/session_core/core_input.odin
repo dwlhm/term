@@ -13,7 +13,7 @@ import ie "../../core/terminal/input_encode"
 // when the program did not ask for it (a mouse report without tracking, a
 // focus report without ?1004, a wheel with neither mouse tracking nor the
 // alternate screen, which the client scrolls itself); out is then unchanged.
-// A resize is no program input: the attach applies it as size leader.
+// A resize or a surface action is no program input: the attach applies it.
 core_encode_input :: proc(t: ^terminal.Terminal, input: ss.Input, out: ^[dynamic]u8) -> ss.Error {
 	switch e in input {
 	case ie.Key_Event:
@@ -31,8 +31,8 @@ core_encode_input :: proc(t: ^terminal.Terminal, input: ss.Input, out: ^[dynamic
 		append(out, "\x1b[I" if e.focused else "\x1b[O")
 	case ss.Raw_Input:
 		append(out, ..e.bytes)
-	case ss.Resize_Input:
-		return .Unsupported
+	case ss.Resize_Input, ss.Surface_Input:
+		return .Unsupported // applied by the attach, not typed (core_sync.odin)
 	}
 	return .None
 }

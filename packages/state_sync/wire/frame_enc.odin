@@ -120,13 +120,14 @@ _put_hints :: proc(w: Writer, h: ss.Ui_Hints) {
 	put_bool(w, m.key.app_cursor); put_u8(w, m.key.kitty_flags)
 	put_u8(w, u8(m.mouse.mode)); put_u8(w, u8(m.mouse.format))
 	put_bool(w, m.bracketed_paste); put_bool(w, m.report_focus)
+	put_u16(w, u16(h.focused_grid))
 }
 
 @(private = "file")
 _put_grid_desc :: proc(w: Writer, d: ss.Grid_Desc) {
 	put_u16(w, u16(d.id)); put_u8(w, u8(d.kind)); put_u16(w, u16(d.parent))
 	put_u8(w, d.dir); put_u8(w, d.ratio); put_i32(w, d.z); put_u8(w, d.anchor)
-	for v in d.rect do put_u16(w, v)
+	for v in d.rect do put_i32(w, v)
 	put_u8(w, d.chrome); put_bool(w, d.visible); put_str(w, d.title)
 }
 

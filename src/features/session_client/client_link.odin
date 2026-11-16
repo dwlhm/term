@@ -60,6 +60,12 @@ _link_history_req :: proc(user: rawptr, from, to: i64) {
 	_link_send(user, proto.MSG_V_HISTORY_REQ, ipc.wire_bytes_written(&w))
 }
 
+// _link_event sends one encoded state-sync input.
+@(private)
+_link_event :: proc(user: rawptr, msg: []u8) {
+	_link_send(user, proto.MSG_V_EVENT, msg)
+}
+
 @(private)
 _link_resize :: proc(user: rawptr, size: proto.Size_Msg) {
 	l := (^Client_Link)(user)

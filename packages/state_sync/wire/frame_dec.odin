@@ -133,6 +133,7 @@ _hints :: proc(b: ^ipc.Wire_Reader) -> (h: ss.Ui_Hints) {
 	m.mouse.mode = parser.Mouse_Tracking_Mode(min(ipc.wr_u8(b), u8(max(parser.Mouse_Tracking_Mode))))
 	m.mouse.format = parser.Mouse_Format(min(ipc.wr_u8(b), u8(max(parser.Mouse_Format))))
 	m.bracketed_paste, m.report_focus = ipc.wr_bool(b), ipc.wr_bool(b)
+	if b.off < len(b.buf) do h.focused_grid = ss.Grid_Id(ipc.wr_u16(b)) // tail field
 	return
 }
 
@@ -140,7 +141,7 @@ _hints :: proc(b: ^ipc.Wire_Reader) -> (h: ss.Ui_Hints) {
 _grid_desc :: proc(b: ^ipc.Wire_Reader) -> (d: ss.Grid_Desc) {
 	d.id, d.kind, d.parent = ss.Grid_Id(ipc.wr_u16(b)), ss.Grid_Kind(min(ipc.wr_u8(b), u8(max(ss.Grid_Kind)))), ss.Grid_Id(ipc.wr_u16(b))
 	d.dir, d.ratio, d.z, d.anchor = ipc.wr_u8(b), ipc.wr_u8(b), ipc.wr_i32(b), ipc.wr_u8(b)
-	for &v in d.rect do v = ipc.wr_u16(b)
+	for &v in d.rect do v = ipc.wr_i32(b)
 	d.chrome, d.visible, d.title = ipc.wr_u8(b), ipc.wr_bool(b), ipc.wr_str(b)
 	return
 }

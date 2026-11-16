@@ -19,7 +19,6 @@ import uw "../../../src/core/unicode_width"
 Cell_Mirror :: struct {
 	using client: ss.Client_Seq,
 	term:         ^terminal.Terminal,
-	top_line:     ss.Line,
 	styles:       map[u16]ss.Style,
 	links:        map[u16]u16, // frame link id → term.hyperlinks id
 	cluster:      [dynamic]rune,
@@ -46,11 +45,13 @@ cells_apply :: proc(cm: ^Cell_Mirror, f: ^ss.Frame, out_events: ^[dynamic]ss.Eve
 	if new_epoch {
 		clear(&cm.styles)
 		clear(&cm.links)
+		terminal.terminal_surfaces_destroy(cm.term) // the core describes every surface again
 		cm.term.title_len = 0 // the core sends the title again when one is set
 	}
 	for d in f.styles do cm.styles[d.id] = d.style
 	for d in f.links do cm.links[d.id] = _local_link(cm.term, d.uri)
-	for &v in f.views do if v.grid == 0 do _apply_view(cm, &v, new_epoch)
+	for gc in f.grids do _apply_grid_change(cm.term, gc)
+	for &v in f.views do _apply_view(cm, &v, new_epoch)
 	_apply_cursor(cm.term, f.cursor)
 	if h, changed := f.hints.?; changed do _apply_hints(cm.term, h)
 	for ev in f.events {
@@ -81,33 +82,55 @@ _local_link :: proc(t: ^terminal.Terminal, uri: string) -> u16 {
 @(private = "file")
 _apply_view :: proc(cm: ^Cell_Mirror, v: ^ss.Grid_View, new_epoch: bool) {
 	t := cm.term
-	g := &t.grid
-	if new_epoch {
+	g, d, _ := terminal.terminal_surface_parts(t, u16(v.grid))
+	if v.grid != 0 && terminal.terminal_surface_find(t, u16(v.grid)) == nil do return
+	if new_epoch && v.grid == 0 {
 		if int(v.rows) != t.rows || int(v.cols) != t.cols do terminal.terminal_resize(t, int(v.rows), int(v.cols))
-		grid.grid_clear_all(g, &t.damage)
+		grid.grid_clear_all(g, d)
 		grid.grid_clear_history(g)
-	} else {
-		for left := v.top_line - cm.top_line; left > 0; {
+	} else if !new_epoch {
+		for left := v.top_line - g.scrolled; left > 0; {
 			n := int(min(left, i64(g.row_count)))
-			_ = grid.grid_scroll_up(g, &t.damage, 0, g.row_count - 1, n)
+			_ = grid.grid_scroll_up(g, d, 0, g.row_count - 1, n)
 			left -= i64(n)
 		}
 	}
 	g.scrolled = v.top_line
-	cm.top_line = v.top_line
-	for row in v.changed {
-		i := int(row.line - v.top_line)
-		switch {
-		case i >= g.row_count:
-		case i >= 0:
-			_write_row(cm, grid.grid_get_row(g, i), row)
-			damage.damage_mark_row(&t.damage, i)
-		case i >= -g.history_count:
-			_write_row(cm, grid.grid_get_row(g, i), row)
-		case i == -g.history_count - 1:
-			_write_row(cm, grid.grid_history_prepend(g), row)
-		}
+	for row in v.changed do _apply_row(cm, g, d, v.top_line, row)
+}
+
+// _apply_row writes a visible row, fills history in place, or extends it
+// upward (history arrives newest first).
+@(private = "file")
+_apply_row :: proc(cm: ^Cell_Mirror, g: ^grid.Grid, d: ^damage.Damage_Tracker, top: ss.Line, row: ss.Row) {
+	i := int(row.line - top)
+	switch {
+	case i >= g.row_count:
+	case i >= 0:
+		_write_row(cm, grid.grid_get_row(g, i), row)
+		damage.damage_mark_row(d, i)
+	case i >= -g.history_count:
+		_write_row(cm, grid.grid_get_row(g, i), row)
+	case i == -g.history_count - 1:
+		_write_row(cm, grid.grid_history_prepend(g), row)
 	}
+}
+
+// _apply_grid_change mirrors a surface the core created, changed or closed.
+@(private = "file")
+_apply_grid_change :: proc(t: ^terminal.Terminal, gc: ss.Grid_Change) {
+	d := gc.desc
+	if gc.op == .Destroy {
+		terminal.terminal_surface_unmirror(t, u16(d.id))
+		return
+	}
+	_ = terminal.terminal_surface_mirror(t, {
+		id = u16(d.id), parent_id = u16(d.parent), kind = .Popup if d.kind == .Popup else .Split,
+		visible = d.visible, split_dir = extension.Surface_Split_Dir(d.dir & 3), split_ratio = int(d.ratio),
+		anchor = extension.Surface_Anchor(min(d.anchor, 2)), req_x = int(d.rect[0]), req_y = int(d.rect[1]),
+		z = int(d.z), chrome = extension.Surface_Chrome(min(d.chrome, 2)), title = d.title,
+		cols = int(max(d.rect[2], 1)), rows = int(max(d.rect[3], 1)),
+	})
 }
 
 @(private = "file")
@@ -219,4 +242,8 @@ _apply_hints :: proc(t: ^terminal.Terminal, h: ss.Ui_Hints) {
 	p.mouse_mode, p.mouse_format = m.mouse.mode, m.mouse.format
 	p.bracketed_paste, p.report_focus = m.bracketed_paste, m.report_focus
 	p.in_alt_screen, p.sync_output = h.alt_screen, h.sync_output
+	if t.focused_surface_id != u16(h.focused_grid) {
+		t.focused_surface_id = u16(h.focused_grid)
+		t.focus_requested = true // the GUI moves its pane focus
+	}
 }

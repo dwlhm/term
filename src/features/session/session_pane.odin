@@ -5,6 +5,7 @@ import terminal "../../core/terminal"
 import damage "../../core/terminal/damage"
 import grid "../../core/terminal/grid"
 import parser "../../core/terminal/parser"
+import ss "../../../packages/state_sync"
 
 // session_pane_parts returns the active Grid, Damage_Tracker, and Parser for a
 // specific surface within `sess` (`surface_id == 0` selects Root).
@@ -38,6 +39,12 @@ session_pane_scroll_offset :: proc(sess: ^Terminal_Session, surface_id: u16) -> 
 // host program via `OSC 8400;8;<id>` when child surfaces exist.
 session_focus_pane :: proc(sess: ^Terminal_Session, surface_id: u16) {
 	if sess == nil || sess.term.focused_surface_id == surface_id do return
+	if sess.sync != nil {
+		// The core focuses its surface and tells the program; the frames bring it back.
+		sess.term.focused_surface_id = surface_id
+		_ = session_send_input(sess, ss.Surface_Input{op = .Focus, id = ss.Grid_Id(surface_id)})
+		return
+	}
 	prev := sess.term.focused_surface_id
 	sess.term.focused_surface_id = surface_id
 	if len(sess.term.surfaces) > 0 || prev != 0 {
@@ -91,6 +98,7 @@ session_write_pane_string :: proc(sess: ^Terminal_Session, surface_id: u16, s: s
 // session_close_pane closes a child surface (`surface_id > 0`) inside `sess`.
 session_close_pane :: proc(sess: ^Terminal_Session, surface_id: u16) {
 	if sess == nil || surface_id == 0 do return
+	if session_send_input(sess, ss.Surface_Input{op = .Close, id = ss.Grid_Id(surface_id)}) do return
 	if terminal.terminal_surface_close(&sess.term, surface_id) {
 		buf: [64]u8
 		msg := fmt.bprintf(buf[:], "\x1b]8400;6;%d\x1b\\\x1b]8400;8;%d\x1b\\", surface_id, sess.term.focused_surface_id)
@@ -123,6 +131,11 @@ session_resize_pane :: proc(
 	}
 	s := terminal.terminal_surface_find(&sess.term, surface_id)
 	if s == nil || !s.visible do return false
+	if sess.sync != nil {
+		// The core resizes its surface (no reflow here); the frames bring the rows.
+		if s.grid.col_count == c && s.grid.row_count == r do return false
+		return session_send_input(sess, ss.Surface_Input{op = .Resize, id = ss.Grid_Id(surface_id), cols = u16(c), rows = u16(r)})
+	}
 	if terminal.terminal_surface_resize_grid(&s.grid, &s.damage, &s.parser, r, c) {
 		s.cell_rect[2] = c
 		s.cell_rect[3] = r

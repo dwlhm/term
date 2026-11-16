@@ -45,6 +45,7 @@ Attach_Sync :: struct {
 	sent:       map[Sent_Key]u64, // line → gen the client holds
 	styles:     map[Style]u16,    // style → id defined for this client
 	links:      map[u16]bool,     // core OSC 8 ids this client has a Link_Define for
+	grids:      map[Grid_Id]u64,  // surface → fingerprint of the Grid_Desc the client holds
 	allocator:  mem.Allocator,
 }
 
@@ -53,6 +54,7 @@ sync_init :: proc(s: ^Attach_Sync, caps: Caps, budget: History_Budget, allocator
 	s.sent = make(map[Sent_Key]u64, allocator)
 	s.styles = make(map[Style]u16, allocator)
 	s.links = make(map[u16]bool, allocator)
+	s.grids = make(map[Grid_Id]u64, allocator)
 	s.owed = make([dynamic]Line, allocator)
 	return .None
 }
@@ -61,6 +63,7 @@ sync_destroy :: proc(s: ^Attach_Sync) {
 	delete(s.sent)
 	delete(s.styles)
 	delete(s.links)
+	delete(s.grids)
 	delete(s.owed)
 	s^ = {}
 }
@@ -103,5 +106,6 @@ sync_forget :: proc(s: ^Attach_Sync) {
 	clear(&s.sent)
 	clear(&s.styles)
 	clear(&s.links)
+	clear(&s.grids)
 	clear(&s.owed)
 }

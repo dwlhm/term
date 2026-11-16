@@ -23,6 +23,7 @@ Ui_Hints :: struct {
 	default_bg:     [3]u8,
 	scroll_lines:   u8, // lines per wheel step the program asked for, 0 = client default
 	input_modes:    Input_Modes,
+	focused_grid:   Grid_Id, // the surface the program focused (OSC 8400), 0 = the main screen
 }
 
 Grid_Kind :: enum u8 { Split, Popup }
@@ -36,7 +37,7 @@ Grid_Desc :: struct {
 	ratio:   u8,     // split percent
 	z:       i32,
 	anchor:  u8,
-	rect:    [4]u16, // col, row, width, height in host cells
+	rect:    [4]i32, // popup: requested col, row (may be negative: cursor-relative); width, height in cells
 	chrome:  u8,
 	visible: bool,
 	title:   string,

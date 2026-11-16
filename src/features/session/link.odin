@@ -20,6 +20,7 @@ Session_Link :: struct {
 	consumed: proc(user: rawptr, n: int), // output bytes the Terminal took (flow-control credit); may be nil
 	frame_ack: proc(user: rawptr, seq: u64), // a state-sync frame was applied; may be nil
 	history_req: proc(user: rawptr, from, to: i64), // ask for state-sync history lines [from, to); may be nil
+	event: proc(user: rawptr, msg: []u8), // one encoded state-sync input (MSG_V_EVENT); may be nil
 	user:     rawptr,
 }
 

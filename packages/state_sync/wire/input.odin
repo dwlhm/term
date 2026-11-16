@@ -13,6 +13,7 @@ IN_PASTE  :: u8(4)
 IN_FOCUS  :: u8(5)
 IN_RESIZE :: u8(6)
 IN_RAW    :: u8(7)
+IN_SURFACE :: u8(8)
 
 encode_input :: proc(input: ss.Input, out: ^[dynamic]u8) {
 	w := Writer{out}
@@ -41,6 +42,10 @@ encode_input :: proc(input: ss.Input, out: ^[dynamic]u8) {
 		end_record(w, at)
 	case ss.Raw_Input:
 		at := begin_record(w, IN_RAW); put_bytes(w, e.bytes); end_record(w, at)
+	case ss.Surface_Input:
+		at := begin_record(w, IN_SURFACE)
+		put_u8(w, u8(e.op)); put_u16(w, u16(e.id)); put_u16(w, e.cols); put_u16(w, e.rows)
+		end_record(w, at)
 	}
 }
 
@@ -69,6 +74,10 @@ decode_input :: proc(msg: []u8) -> (input: ss.Input, ok: bool) {
 	case IN_FOCUS:  input = ss.Focus_Input{focused = ipc.wr_bool(&b)}
 	case IN_RESIZE: input = ss.Resize_Input{cols = ipc.wr_u16(&b), rows = ipc.wr_u16(&b), xpixel = ipc.wr_u16(&b), ypixel = ipc.wr_u16(&b)}
 	case IN_RAW:    input = ss.Raw_Input{bytes = ipc.wr_bytes(&b)}
+	case IN_SURFACE:
+		op := ipc.wr_u8(&b)
+		if op > u8(max(ss.Surface_Op)) do return nil, false
+		input = ss.Surface_Input{op = ss.Surface_Op(op), id = ss.Grid_Id(ipc.wr_u16(&b)), cols = ipc.wr_u16(&b), rows = ipc.wr_u16(&b)}
 	case:           return nil, false
 	}
 	return input, b.ok

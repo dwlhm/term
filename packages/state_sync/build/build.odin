@@ -30,7 +30,7 @@ frame_build :: proc(t: ^terminal.Terminal, s: ^ss.Attach_Sync, out: ^ss.Frame, a
 	s.last_seq += 1
 	out^ = {
 		seq = s.last_seq, base_seq = s.last_seq - 1, epoch = s.epoch,
-		views = b.views[:], styles = b.styles[:], links = b.links[:],
+		views = b.views[:], styles = b.styles[:], links = b.links[:], grids = b.grids[:],
 		cursor = _cursor(t),
 	}
 	hints := _hints(t)
@@ -49,6 +49,7 @@ _Builder :: struct {
 	views:         [dynamic]ss.Grid_View,
 	styles:        [dynamic]ss.Style_Define,
 	links:         [dynamic]ss.Link_Define,
+	grids:         [dynamic]ss.Grid_Change,
 	cells:         [dynamic]Cell_Run,
 	text:          [dynamic]u8,
 }
@@ -79,6 +80,7 @@ _alloc :: proc(b: ^_Builder) {
 	b.views = make([dynamic]ss.Grid_View, 0, 1, b.allocator)
 	b.styles = make([dynamic]ss.Style_Define, 0, 8, b.allocator)
 	b.links = make([dynamic]ss.Link_Define, 0, 0, b.allocator)
+	b.grids = make([dynamic]ss.Grid_Change, 0, 0, b.allocator)
 	b.cells = make([dynamic]Cell_Run, 0, 16, b.allocator)
 	b.text = make([dynamic]u8, 0, 256, b.allocator)
 }
@@ -88,23 +90,36 @@ _alloc :: proc(b: ^_Builder) {
 @(private = "file")
 _rows :: proc(b: ^_Builder) -> bool {
 	g := &b.t.grid
-	view := ss.Grid_View{grid = 0, top_line = g.scrolled, history_count = i64(g.history_count), rows = u16(g.row_count), cols = u16(g.col_count)}
-	changed := make([dynamic]ss.Row, 0, 4, b.allocator)
+	changed := _changed_rows(b, 0, g) or_return
+	_settle_scrolled(b, g.scrolled)
+	_history(b, &changed) or_return
+	_add_view(b, 0, g, changed)
+	return _surfaces(b)
+}
+
+// _changed_rows: grid id's visible rows the client does not hold, recorded
+// as sent; false = the style table overflowed.
+@(private)
+_changed_rows :: proc(b: ^_Builder, id: ss.Grid_Id, g: ^grid.Grid) -> (changed: [dynamic]ss.Row, ok: bool) {
+	changed = make([dynamic]ss.Row, 0, 4, b.allocator)
 	for row in 0 ..< g.row_count {
 		gr := grid.grid_get_row(g, row)
 		if gr == nil do continue
-		key := ss.Sent_Key{0, g.scrolled + i64(row)}
+		key := ss.Sent_Key{id, g.scrolled + i64(row)}
 		if gen, held := b.s.sent[key]; held && gen == u64(gr.generation) do continue
-		r, ok := _row(b, gr, key.line)
-		if !ok do return false
+		r := _row(b, gr, key.line) or_return
 		append(&changed, r)
 		b.s.sent[key] = u64(gr.generation)
 	}
-	_settle_scrolled(b, g.scrolled)
-	_history(b, &changed) or_return
-	view.changed = changed[:]
-	append(&b.views, view)
-	return true
+	return changed, true
+}
+
+@(private)
+_add_view :: proc(b: ^_Builder, id: ss.Grid_Id, g: ^grid.Grid, changed: [dynamic]ss.Row) {
+	append(&b.views, ss.Grid_View{
+		grid = id, top_line = g.scrolled, history_count = i64(g.history_count),
+		rows = u16(g.row_count), cols = u16(g.col_count), changed = changed[:],
+	})
 }
 
 @(private)
@@ -174,6 +189,9 @@ _hints :: proc(t: ^terminal.Terminal) -> ss.Ui_Hints {
 		bracketed_paste = p.bracketed_paste,
 		report_focus = p.report_focus,
 	}
-	return {mouse_captured = p.mouse_mode != .None, alt_screen = p.in_alt_screen, sync_output = p.sync_output, input_modes = modes}
+	return {
+		mouse_captured = p.mouse_mode != .None, alt_screen = p.in_alt_screen, sync_output = p.sync_output,
+		input_modes = modes, focused_grid = ss.Grid_Id(t.focused_surface_id),
+	}
 }
 
