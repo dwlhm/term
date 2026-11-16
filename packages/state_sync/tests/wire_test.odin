@@ -15,7 +15,7 @@ _every_record :: proc() -> ss.Frame {
 		{line = 5, gen = 9, flags = {.Wrap}, runs = new_clone([2]ss.Run{{style = 1, cells = 3, text = "abc"}, {style = 2, link = 4, cells = 2, text = "漢"}}, context.temp_allocator)[:]},
 		{line = 6, gen = 1, flags = {.Prompt}},
 	}, context.temp_allocator)
-	img_frames := new_clone([2]ss.Image_Frame{{delay_ms = 0, rgba = {1, 2, 3, 4}}, {delay_ms = 50, rgba = {5, 6, 7, 8}}}, context.temp_allocator)
+	img_frames := new_clone([2]ss.Image_Frame{{width = 1, height = 1, channels = 4, hash = 7, size = 4}, {delay_ms = 50, x = 1, y = 2, width = 1, height = 1, composition = 1, channels = 4, hash = 9, size = 4}}, context.temp_allocator)
 	return {
 		seq = 7, base_seq = 6, epoch = 3,
 		views = new_clone([1]ss.Grid_View{{grid = 0, top_line = 5, history_count = 5, rows = 24, cols = 80, changed = rows[:]}}, context.temp_allocator)[:],
@@ -24,9 +24,10 @@ _every_record :: proc() -> ss.Frame {
 		cursor = {row = 3, col = 4, shape = .Beam, visible = true},
 		hints = ss.Ui_Hints{mouse_captured = true, pointer = "text", default_fg = {9, 9, 9}, input_modes = {key = {app_cursor = true, kitty_flags = 3}, bracketed_paste = true}},
 		grids = new_clone([1]ss.Grid_Change{{op = .Create, desc = {id = 7, kind = .Popup, rect = {1, 2, 10, 3}, visible = true, title = "x"}}}, context.temp_allocator)[:],
-		images = new_clone([1]ss.Image_Define{{id = 1, width = 1, height = 1, hash = 42, frames = img_frames[:]}}, context.temp_allocator)[:],
+		images = new_clone([1]ss.Image_Define{{id = 1, width = 1, height = 1, hash = 42, anim = 3, loops = 2, current = 1, frames = img_frames[:]}}, context.temp_allocator)[:],
 		places = new_clone([1]ss.Placement{{id = 5, image = 1, line = 5, col = 2, cols = 2, rows = 1}}, context.temp_allocator)[:],
 		unplaces = new_clone([1]u32{3}, context.temp_allocator)[:],
+		undefines = new_clone([1]u32{8}, context.temp_allocator)[:],
 		events = new_clone([4]ss.Event{ss.Title_Event{text = "t"}, ss.Notify_Event{title = "T", body = "B"}, ss.Clipboard_Event{target = 'c', data = {1}}, ss.Bell_Event{}}, context.temp_allocator)[:],
 	}
 }
@@ -49,6 +50,7 @@ test_ss23_frame_round_trip :: proc(t: ^testing.T) {
 	h, has := back.hints.?
 	testing.expect(t, has && h.input_modes.key.kitty_flags == 3 && h.pointer == "text", "hints survive")
 	testing.expect_value(t, len(back.events), 4)
+	testing.expect(t, len(back.undefines) == 1 && back.images[0].frames[1].composition == 1 && back.images[0].loops == 2, "images survive")
 }
 
 // A real frame from the core (every visible row, styles, links) round-trips too.

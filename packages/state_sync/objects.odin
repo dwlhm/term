@@ -48,16 +48,29 @@ Grid_Change :: struct {
 	desc: Grid_Desc, // Destroy reads only desc.id
 }
 
+// Image_Frame: one frame of an image. Its pixels travel apart from frames:
+// a local client gets them as a read-only shared memory fd, any other asks
+// for them by hash; rgba is filled only for in-process clients.
 Image_Frame :: struct {
-	delay_ms: u32,
-	rgba:     []u8,
+	delay_ms:      u32,
+	x, y:          u32, // where the frame sits on the image (animation)
+	width, height: u32,
+	composition:   u8,  // kitty's: 0 = blend, 1 = replace
+	channels:      u8,  // 3 = RGB, 4 = RGBA
+	hash:          u64, // of its pixels
+	size:          u32, // bytes of pixels
+	rgba:          []u8, // never on the wire
 }
 
-// Image_Define is sent once per id; the client plays the frames itself (Q1).
+// Image_Define is sent when an image is (re)defined, never while it plays:
+// the client plays the frames itself (Q1). anim/loops/current: how it plays.
 Image_Define :: struct {
 	id:            u32,
 	width, height: u32,
-	hash:          u64,
+	hash:          u64, // of the whole definition
+	anim:          u8,  // 0 = still, else kitty's: 1 stopped, 2 loading, 3 running
+	loops:         u32, // 0 = forever
+	current:       u32, // the frame shown first
 	frames:        []Image_Frame,
 }
 
@@ -68,6 +81,7 @@ Placement :: struct {
 	line:       Line,
 	col:        u16,
 	cols, rows: u16,
+	src:        [4]u32, // the part of the image shown: x, y, w, h (0 w/h = all)
 	z:          i32,
 }
 

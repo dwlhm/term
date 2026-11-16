@@ -18,6 +18,7 @@ mirror_apply :: proc(m: ^Screen_Mirror, f: ^Frame, out_events: ^[dynamic]Event =
 		m.links[d.id] = _clone_str(m, d.uri)
 	}
 	for gc in f.grids do _apply_grid_change(m, gc)
+	_apply_images(m, f)
 	for &v in f.views do _apply_view(m, &v)
 	m.cursor = f.cursor
 	if h, changed := f.hints.?; changed {
@@ -42,6 +43,37 @@ _forget_epoch :: proc(m: ^Screen_Mirror) {
 	_free_links(m)
 	_free_str(m, m.title)
 	m.title = ""
+	for _, &d in m.images do _free_define(m, &d)
+	clear(&m.images)
+	clear(&m.places)
+}
+
+// _apply_images keeps image definitions (without pixels: they travel apart)
+// and placements; unplaces go before undefines, places after defines.
+@(private = "file")
+_apply_images :: proc(m: ^Screen_Mirror, f: ^Frame) {
+	for &d in f.images {
+		if old, held := &m.images[d.id]; held do _free_define(m, old)
+		kept := d
+		kept.frames = make([]Image_Frame, len(d.frames), m.allocator)
+		for fr, i in d.frames {
+			kept.frames[i] = fr
+			kept.frames[i].rgba = nil
+		}
+		m.images[d.id] = kept
+	}
+	for id in f.unplaces do delete_key(&m.places, id)
+	for id in f.undefines {
+		if old, held := &m.images[id]; held do _free_define(m, old)
+		delete_key(&m.images, id)
+	}
+	for p in f.places do m.places[p.id] = p
+}
+
+@(private = "file")
+_free_define :: proc(m: ^Screen_Mirror, d: ^Image_Define) {
+	delete(d.frames, m.allocator)
+	d.frames = nil
 }
 
 // _apply_grid_change keeps a surface's description, or drops a closed one

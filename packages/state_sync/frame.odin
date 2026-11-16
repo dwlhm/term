@@ -91,5 +91,6 @@ Frame :: struct {
 	images:   []Image_Define,
 	places:   []Placement,
 	unplaces: []u32,
+	undefines: []u32, // images gone: their placements went first
 	events:   []Event,
 }

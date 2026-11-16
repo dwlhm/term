@@ -21,6 +21,7 @@ decode_frame :: proc(msg: []u8, f: ^ss.Frame, allocator: mem.Allocator) -> bool 
 	d.images = make([dynamic]ss.Image_Define, allocator)
 	d.places = make([dynamic]ss.Placement, allocator)
 	d.unplaces = make([dynamic]u32, allocator)
+	d.undefines = make([dynamic]u32, allocator)
 	d.events = make([dynamic]ss.Event, allocator)
 	r := ipc.wire_reader(msg)
 	begun := false
@@ -36,6 +37,7 @@ decode_frame :: proc(msg: []u8, f: ^ss.Frame, allocator: mem.Allocator) -> bool 
 	}
 	f.styles, f.links, f.views, f.grids = d.styles[:], d.links[:], d.views[:], d.grids[:]
 	f.images, f.places, f.unplaces, f.events = d.images[:], d.places[:], d.unplaces[:], d.events[:]
+	f.undefines = d.undefines[:]
 	return r.ok && begun
 }
 
@@ -49,6 +51,7 @@ _Dec :: struct {
 	images:    [dynamic]ss.Image_Define,
 	places:    [dynamic]ss.Placement,
 	unplaces:  [dynamic]u32,
+	undefines: [dynamic]u32,
 	events:    [dynamic]ss.Event,
 }
 
@@ -65,6 +68,7 @@ _record :: proc(d: ^_Dec, f: ^ss.Frame, kind: u8, b: ^ipc.Wire_Reader) -> bool {
 	case REC_IMAGE:   return _image(d, b)
 	case REC_PLACE:   append(&d.places, _place(b))
 	case REC_UNPLACE: append(&d.unplaces, ipc.wr_u32(b))
+	case REC_UNDEFINE: append(&d.undefines, ipc.wr_u32(b))
 	case REC_EVENT:   append(&d.events, _event(b))
 	}
 	return true
@@ -149,10 +153,14 @@ _grid_desc :: proc(b: ^ipc.Wire_Reader) -> (d: ss.Grid_Desc) {
 @(private = "file")
 _image :: proc(d: ^_Dec, b: ^ipc.Wire_Reader) -> bool {
 	img := ss.Image_Define{id = ipc.wr_u32(b), width = ipc.wr_u32(b), height = ipc.wr_u32(b), hash = ipc.wr_u64(b)}
+	img.anim, img.loops, img.current = ipc.wr_u8(b), ipc.wr_u32(b), ipc.wr_u32(b)
 	n := int(ipc.wr_u32(b))
 	if !b.ok || n > len(b.buf) - b.off do return false
 	frames := make([]ss.Image_Frame, n, d.allocator)
-	for &fr in frames do fr = {delay_ms = ipc.wr_u32(b), rgba = ipc.wr_bytes(b)}
+	for &fr in frames {
+		fr.delay_ms, fr.x, fr.y, fr.width, fr.height = ipc.wr_u32(b), ipc.wr_u32(b), ipc.wr_u32(b), ipc.wr_u32(b), ipc.wr_u32(b)
+		fr.composition, fr.channels, fr.hash, fr.size = ipc.wr_u8(b), ipc.wr_u8(b), ipc.wr_u64(b), ipc.wr_u32(b)
+	}
 	img.frames = frames
 	append(&d.images, img)
 	return b.ok
@@ -162,6 +170,7 @@ _image :: proc(d: ^_Dec, b: ^ipc.Wire_Reader) -> bool {
 _place :: proc(b: ^ipc.Wire_Reader) -> (p: ss.Placement) {
 	p.id, p.image, p.grid, p.line = ipc.wr_u32(b), ipc.wr_u32(b), ss.Grid_Id(ipc.wr_u16(b)), ipc.wr_i64(b)
 	p.col, p.cols, p.rows, p.z = ipc.wr_u16(b), ipc.wr_u16(b), ipc.wr_u16(b), ipc.wr_i32(b)
+	for &v in p.src do v = ipc.wr_u32(b)
 	return
 }
 

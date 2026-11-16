@@ -29,6 +29,11 @@ Kitty_Image :: struct {
 	gpu_group:          rawptr,
 	gpu_dirty:          bool,
 	animation:          Kitty_Animation,
+	// version changes whenever what the image IS changes (pixels transmitted,
+	// frames added or replaced), not while its animation plays, and is never
+	// reused by another image in the slot: a state-sync core redefines the
+	// image for clients only then (D10).
+	version:            u64,
 }
 
 Kitty_Responder          :: #type proc(term: rawptr, response: []u8) -> bool
@@ -43,6 +48,7 @@ Kitty_Extension :: struct {
 	images:              [MAX_KITTY_IMAGES]Kitty_Image,
 	image_count:         int,
 	lru_counter:         u64,
+	versions:            u64, // the last Kitty_Image.version handed out
 	placements:          [dynamic]Kitty_Placement,
 	chunk_buf:           [dynamic]u8,
 	in_chunk_transmission: bool,
@@ -185,6 +191,7 @@ _kitty_store_image :: proc(state: ^Kitty_Extension, img_id: u32, w, h: int, px: 
 	if target.id != 0 do _kitty_handle_delete(state, target.id, 'i', 0, 0, 0, 0)
 	target = &state.images[slot]
 	target.id, target.width, target.height, target.channels, target.pixels = img_id, w, h, 4, px
+	_kitty_bump(state, target)
 	target.screen = state.screen_provider(term) if (state.screen_provider != nil && term != nil) else .Primary
 	target.is_virtual = (state.current_virtual == 1)
 	target.gpu_dirty = true
@@ -463,4 +470,10 @@ kitty_graphics_extension_make :: proc(allocator := context.allocator) -> Termina
 kitty_graphics_get_image :: proc(ext_ptr: rawptr, id: u32) -> ^Kitty_Image {
 	if ext_ptr == nil do return nil
 	return _kitty_find_image((^Kitty_Extension)(ext_ptr), id)
+}
+
+// _kitty_bump marks img as redefined (Kitty_Image.version).
+_kitty_bump :: proc(state: ^Kitty_Extension, img: ^Kitty_Image) {
+	state.versions += 1
+	img.version = state.versions
 }

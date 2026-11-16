@@ -12,7 +12,7 @@ PAINT_KITTY_CHUNK :: 3072
 // asking the receiver for a reply. Images that exceed the protocol limits are
 // skipped rather than sent half.
 _paint_kitty :: proc(t: ^Terminal, out: ^[dynamic]u8) {
-	ks := _paint_kitty_state(t)
+	ks := terminal_kitty_state(t)
 	if ks == nil do return
 	screen: extension.Kitty_Screen = .Alternate if t.parser.in_alt_screen else .Primary
 	for &img in ks.images {
@@ -34,7 +34,7 @@ _paint_kitty :: proc(t: ^Terminal, out: ^[dynamic]u8) {
 	}
 }
 
-_paint_kitty_state :: proc(t: ^Terminal) -> ^extension.Kitty_Extension {
+terminal_kitty_state :: proc(t: ^Terminal) -> ^extension.Kitty_Extension {
 	for i in 0 ..< t.extensions.ext_count {
 		e := &t.extensions.extensions[i]
 		if e.name == "kitty_graphics" do return (^extension.Kitty_Extension)(e.user_data)

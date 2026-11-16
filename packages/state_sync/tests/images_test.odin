@@ -19,19 +19,23 @@ test_ss17_image_define_place_unplace :: proc(t: ^testing.T) {
 	pl, ok := _ss17_define_place(t, r)
 	if !ok do return
 	if !_ss17_tick_unplace(t, r, pl) do return
-	_ss17_animated(t, r)
+	if !_ss17_animated(t, r) do return
+	if !_ss17_scroll_keeps_line(t, r) do return
+	_ss17_delete_and_epoch(t, r)
 }
 
 @(private = "file")
 _ss17_define_place :: proc(t: ^testing.T, r: ^Rig) -> (pl: ss.Placement, ok: bool) {
 	// transmit a 2x1 RGBA image, then place it at the cursor as placement 5
 	rig_feed(r, "\x1b_Ga=t,i=1,f=32,s=2,v=1,q=2;/wAA/wD/AP8=\x1b\\")
-	rig_feed(r, "\x1b_Ga=p,i=1,P=5,c=2,r=1,q=2\x1b\\")
+	rig_feed(r, "\x1b_Ga=p,i=1,p=5,c=2,r=1,q=2\x1b\\")
 	f, sent := rig_pump(t, r)
 	if !sent do return
 	if !testing.expectf(t, len(f.images) == 1, "want 1 Image_Define, got %d", len(f.images)) do return
 	def := f.images[0]
 	if !testing.expectf(t, def.id == 1 && def.width == 2 && def.height == 1 && len(def.frames) == 1 && len(def.frames[0].rgba) == 8, "define %v", def) do return
+	fr := def.frames[0]
+	if !testing.expectf(t, fr.size == 8 && fr.channels == 4 && fr.width == 2 && fr.hash != 0 && def.hash != 0, "frame %v", fr) do return
 	if !testing.expectf(t, len(f.places) == 1, "want 1 Placement, got %d", len(f.places)) do return
 	pl = f.places[0]
 	if !testing.expectf(t, pl.image == 1 && pl.grid == 0 && pl.line == 0 && pl.col == 0 && pl.cols == 2 && pl.rows == 1, "placement %v", pl) do return
@@ -81,10 +85,40 @@ _ss17_animated :: proc(t: ^testing.T, r: ^Rig) -> bool {
 	if !ok2 do return false
 	if !testing.expectf(t, len(f2.images) == 0, "a quiet tick re-sent %d defines", len(f2.images)) do return false
 	// the program adds one frame: exactly one new IMAGE_DEFINE, all frames
-	rig_feed(r, "\x1b_Ga=f,i=7,r=2,s=2,v=1,c=1,z=25,q=2;AAD/////AP8=\x1b\\")
+	rig_feed(r, "\x1b_Ga=f,i=7,s=2,v=1,c=1,z=25,q=2;AAD/////AP8=\x1b\\")
 	f3, ok3 := rig_pump(t, r)
 	if !ok3 do return false
 	if !testing.expectf(t, len(f3.images) == 1, "frame change sent %d defines", len(f3.images)) do return false
 	re := f3.images[0]
-	return testing.expectf(t, re.id == 7 && len(re.frames) == 3 && re.frames[2].delay_ms == 25, "re-define %d with %d frames", re.id, len(re.frames))
+	if !testing.expectf(t, re.id == 7 && len(re.frames) == 3 && re.frames[2].delay_ms == 25, "re-define %d with %d frames", re.id, len(re.frames)) do return false
+	return testing.expectf(t, re.frames[0].hash == def.frames[0].hash && re.hash != def.hash, "frame hashes follow pixels, the define hash follows the define")
+}
+
+// Output scrolling the screen moves no placement: its line is a grid line.
+@(private = "file")
+_ss17_scroll_keeps_line :: proc(t: ^testing.T, r: ^Rig) -> bool {
+	before := len(r.mirror.places)
+	rig_feed(r, "\x1b[24;1H\r\n\r\n\r\n")
+	f, ok := rig_pump(t, r)
+	if !ok do return false
+	return testing.expectf(t, len(f.places) == 0 && len(f.unplaces) == 0 && len(r.mirror.places) == before, "a scroll re-placed %d, unplaced %d", len(f.places), len(f.unplaces))
+}
+
+// Deleting an image unplaces it and then undefines it; a new epoch defines
+// and places every image again.
+@(private = "file")
+_ss17_delete_and_epoch :: proc(t: ^testing.T, r: ^Rig) {
+	rig_feed(r, "\x1b_Ga=d,d=I,i=7,q=2\x1b\\")
+	f, ok := rig_pump(t, r)
+	if !ok do return
+	gone := len(f.undefines) == 1 && f.undefines[0] == 7 && len(f.unplaces) == 1
+	if !testing.expectf(t, gone, "delete: %d undefines, %d unplaces", len(f.undefines), len(f.unplaces)) do return
+	_, held := r.mirror.images[7]
+	if !testing.expect(t, !held && len(r.mirror.places) == 0, "the mirror dropped image 7 and its placement") do return
+	ss.sync_new_epoch(&r.sync) // as after a Stale_Frame or a restart
+	f2, ok2 := rig_pump(t, r)
+	if !ok2 do return
+	testing.expectf(t, len(f2.images) == 1 && f2.images[0].id == 1, "a new epoch defined %d images", len(f2.images))
+	_, again := r.mirror.images[1]
+	testing.expect(t, again, "the mirror holds image 1 again after the epoch")
 }

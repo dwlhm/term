@@ -78,6 +78,7 @@ mirror_destroy :: proc(m: ^Screen_Mirror) {
 	_free_links(m)
 	delete(m.links)
 	delete(m.styles)
+	for _, &d in m.images do delete(d.frames, m.allocator)
 	delete(m.images)
 	delete(m.places)
 	_free_str(m, m.title)

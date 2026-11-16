@@ -17,6 +17,7 @@ REC_IMAGE   :: u8(8)
 REC_PLACE   :: u8(9)
 REC_UNPLACE :: u8(10)
 REC_EVENT   :: u8(11)
+REC_UNDEFINE :: u8(12)
 
 EVENT_TITLE     :: u16(1)
 EVENT_NOTIFY    :: u16(2)
@@ -63,10 +64,16 @@ _put_objects :: proc(w: Writer, f: ^ss.Frame) {
 		at := begin_record(w, REC_PLACE)
 		put_u32(w, p.id); put_u32(w, p.image); put_u16(w, u16(p.grid)); put_i64(w, p.line)
 		put_u16(w, p.col); put_u16(w, p.cols); put_u16(w, p.rows); put_i32(w, p.z)
+		for v in p.src do put_u32(w, v)
 		end_record(w, at)
 	}
 	for id in f.unplaces {
 		at := begin_record(w, REC_UNPLACE)
+		put_u32(w, id)
+		end_record(w, at)
+	}
+	for id in f.undefines {
+		at := begin_record(w, REC_UNDEFINE)
 		put_u32(w, id)
 		end_record(w, at)
 	}
@@ -135,9 +142,11 @@ _put_grid_desc :: proc(w: Writer, d: ss.Grid_Desc) {
 _put_image :: proc(w: Writer, img: ^ss.Image_Define) {
 	at := begin_record(w, REC_IMAGE)
 	put_u32(w, img.id); put_u32(w, img.width); put_u32(w, img.height); put_u64(w, img.hash)
+	put_u8(w, img.anim); put_u32(w, img.loops); put_u32(w, img.current)
 	put_u32(w, u32(len(img.frames)))
 	for fr in img.frames {
-		put_u32(w, fr.delay_ms); put_bytes(w, fr.rgba)
+		put_u32(w, fr.delay_ms); put_u32(w, fr.x); put_u32(w, fr.y); put_u32(w, fr.width); put_u32(w, fr.height)
+		put_u8(w, fr.composition); put_u8(w, fr.channels); put_u64(w, fr.hash); put_u32(w, fr.size)
 	}
 	end_record(w, at)
 }

@@ -54,6 +54,7 @@ _kitty_ensure_anim_initialized :: proc(state: ^Kitty_Extension, img: ^Kitty_Imag
 				width       = img.width,
 				height      = img.height,
 			})
+			_kitty_bump(state, img)
 		}
 	}
 }
@@ -110,6 +111,7 @@ _kitty_handle_frame :: proc(
 	} else {
 		append(&img.animation.frames, new_frame)
 	}
+	_kitty_bump(state, img)
 
 	if len(img.animation.frames) > 1 && img.animation.state == nil {
 		img.animation.state = .Running
@@ -119,6 +121,7 @@ _kitty_handle_frame :: proc(
 
 _kitty_handle_anim_ctrl :: proc(state: ^Kitty_Extension, img: ^Kitty_Image) {
 	if state == nil || img == nil do return
+	defer _kitty_bump(state, img) // how it plays is part of the definition
 	if state.current_anim_state >= 1 && state.current_anim_state <= 3 {
 		img.animation.state = Kitty_Anim_State(state.current_anim_state)
 		if img.animation.state == .Running && img.animation.last_tick_ms == 0 {

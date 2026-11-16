@@ -27,10 +27,12 @@ frame_build :: proc(t: ^terminal.Terminal, s: ^ss.Attach_Sync, out: ^ss.Frame, a
 		_begin(&b)
 		_ = _rows(&b)
 	}
+	_images(&b)
 	s.last_seq += 1
 	out^ = {
 		seq = s.last_seq, base_seq = s.last_seq - 1, epoch = s.epoch,
 		views = b.views[:], styles = b.styles[:], links = b.links[:], grids = b.grids[:],
+		images = b.images[:], places = b.places[:], unplaces = b.unplaces[:], undefines = b.undefines[:],
 		cursor = _cursor(t),
 	}
 	hints := _hints(t)
@@ -50,6 +52,10 @@ _Builder :: struct {
 	styles:        [dynamic]ss.Style_Define,
 	links:         [dynamic]ss.Link_Define,
 	grids:         [dynamic]ss.Grid_Change,
+	images:        [dynamic]ss.Image_Define,
+	places:        [dynamic]ss.Placement,
+	unplaces:      [dynamic]u32,
+	undefines:     [dynamic]u32,
 	cells:         [dynamic]Cell_Run,
 	text:          [dynamic]u8,
 }
