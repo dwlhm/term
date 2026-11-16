@@ -22,6 +22,7 @@ Cell_Mirror :: struct {
 	styles:       map[u16]ss.Style,
 	links:        map[u16]u16, // frame link id → term.hyperlinks id
 	cluster:      [dynamic]rune,
+	images:       Image_Store,
 }
 
 cells_init :: proc(cm: ^Cell_Mirror, t: ^terminal.Terminal, allocator := context.allocator) {
@@ -29,9 +30,11 @@ cells_init :: proc(cm: ^Cell_Mirror, t: ^terminal.Terminal, allocator := context
 	cm.styles = make(map[u16]ss.Style, allocator)
 	cm.links = make(map[u16]u16, allocator)
 	cm.cluster = make([dynamic]rune, 0, 8, allocator)
+	_images_init(&cm.images, allocator)
 }
 
 cells_destroy :: proc(cm: ^Cell_Mirror) {
+	_images_destroy(cm)
 	delete(cm.styles)
 	delete(cm.links)
 	delete(cm.cluster)
@@ -54,6 +57,7 @@ cells_apply :: proc(cm: ^Cell_Mirror, f: ^ss.Frame, out_events: ^[dynamic]ss.Eve
 	for &v in f.views do _apply_view(cm, &v, new_epoch)
 	_apply_cursor(cm.term, f.cursor)
 	if h, changed := f.hints.?; changed do _apply_hints(cm.term, h)
+	_images_apply(cm, f, new_epoch) // after the view and hints: placements seat on the screen now
 	for ev in f.events {
 		if title, is_title := ev.(ss.Title_Event); is_title {
 			cm.term.title_len = copy(cm.term.title_buf[:], title.text)

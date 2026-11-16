@@ -34,6 +34,10 @@ Kitty_Image :: struct {
 	// reused by another image in the slot: a state-sync core redefines the
 	// image for clients only then (D10).
 	version:            u64,
+	// borrowed: a state-sync viewer mirrored the image (kitty_image_mirror);
+	// its frames' pixels (a still image's pixels) are the viewer's, maybe
+	// mapped read-only: never freed, counted or written here.
+	borrowed:           bool,
 }
 
 Kitty_Responder          :: #type proc(term: rawptr, response: []u8) -> bool

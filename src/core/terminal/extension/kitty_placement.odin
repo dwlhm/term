@@ -213,6 +213,10 @@ _kitty_handle_resize :: proc(state: ^Kitty_Extension, new_rows, new_cols: int, d
 }
 
 _kitty_delete_image_slot :: proc(state: ^Kitty_Extension, img: ^Kitty_Image) {
+	if img.borrowed {
+		_kitty_unmirror_slot(state, img)
+		return
+	}
 	if len(img.pixels) > 0 {
 		_kitty_account_release(state, len(img.pixels))
 		delete(img.pixels, state.allocator)
