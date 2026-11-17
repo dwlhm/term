@@ -189,7 +189,8 @@ _new_link :: proc(c: ^Client, size: proto.Size_Msg) -> ^Client_Link {
 	for &l in c.links {
 		if l.state != .Free do continue
 		l = {state = .Pending, client = c, gen = (l.gen + 1) & 0xFF_FFFF}
-		l.sess = session.session_create(size, {write = _link_write, reply = _link_reply, resize = _link_resize, consumed = _link_consumed, frame_ack = _link_frame_ack, history_req = _link_history_req, event = _link_event, image_req = _link_image_req, user = &l})
+		l.sess = session.session_create(size, {write = _link_write, resize = _link_resize, consumed = _link_consumed, frame_ack = _link_frame_ack, history_req = _link_history_req, event = _link_event, image_req = _link_image_req, user = &l})
+		session.session_enable_sync(l.sess) // a viewer shows frames only (D1)
 		return &l
 	}
 	return nil

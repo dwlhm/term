@@ -7,6 +7,8 @@ import proto "../../session_proto"
 import extension "../../../core/terminal/extension"
 import terminal "../../../core/terminal"
 import session "../"
+import ss "../../../../packages/state_sync"
+import wire "../../../../packages/state_sync/wire"
 
 // Loopback_Link records what a session sends to its program.
 Loopback_Link :: struct {
@@ -14,26 +16,27 @@ Loopback_Link :: struct {
 	size:     proto.Size_Msg,
 	resized:  int,
 	consumed: int,
+	acked:    u64,
 }
 
 loopback_session :: proc(l: ^Loopback_Link, cols: u16 = 80, rows: u16 = 24) -> ^session.Terminal_Session {
 	return session.session_create({cols = cols, rows = rows}, {
 		write    = proc(user: rawptr, data: []u8) { append(&(^Loopback_Link)(user).written, ..data) },
-		reply    = proc(user: rawptr, data: []u8) { append(&(^Loopback_Link)(user).written, ..data) },
 		resize   = proc(user: rawptr, size: proto.Size_Msg) {
 			l := (^Loopback_Link)(user)
 			l.size, l.resized = size, l.resized + 1
 		},
 		consumed = proc(user: rawptr, n: int) { (^Loopback_Link)(user).consumed += n },
+		frame_ack = proc(user: rawptr, seq: u64) { (^Loopback_Link)(user).acked = seq },
 		user     = l,
 	})
 }
 
-// feed delivers program output the way the link's IO thread does, then drains it.
-feed :: proc(sess: ^session.Terminal_Session, s: string) -> int {
-	session.session_inbox_push(sess, transmute([]u8)s)
-	n, _ := session.session_drain(sess)
-	return n
+// feed gives program output to the session's Terminal the way the core does
+// (the only tier that parses, D1) and takes the events it raised.
+feed :: proc(sess: ^session.Terminal_Session, s: string) {
+	terminal.terminal_feed_string(&sess.term, s)
+	session.session_take_terminal_events(sess)
 }
 
 row_text :: proc(sess: ^session.Terminal_Session, r: int) -> string {
@@ -45,29 +48,30 @@ row_text :: proc(sess: ^session.Terminal_Session, r: int) -> string {
 	return strings.trim_right_space(strings.to_string(b))
 }
 
+// A viewer drains frames: it applies them as cells, acknowledges them and
+// gives the link its credit back; it parses no PTY bytes.
 @test
-test_session_drain_feeds_terminal_and_credits_link :: proc(t: ^testing.T) {
+test_session_drain_applies_frames_and_credits_link :: proc(t: ^testing.T) {
 	l: Loopback_Link
 	defer delete(l.written)
 	sess := loopback_session(&l)
 	defer session.session_destroy(sess)
-	n := feed(sess, "REAL_SESSION_OK\r\n")
-	testing.expect_value(t, n, 17)
-	testing.expect_value(t, l.consumed, 17)
+	session.session_enable_sync(sess)
+	run := [1]ss.Run{{cells = 15, text = "REAL_SESSION_OK"}}
+	row := [1]ss.Row{{line = 0, gen = 1, runs = run[:]}}
+	view := [1]ss.Grid_View{{rows = 24, cols = 80, changed = row[:]}}
+	f := ss.Frame{seq = 1, epoch = 1, views = view[:]}
+	msg := make([dynamic]u8, context.temp_allocator)
+	at := wire.begin_message(&msg)
+	wire.encode_frame(&f, &msg)
+	wire.end_message(&msg, at)
+	session.session_inbox_push(sess, msg[:])
+	n, shown := session.session_drain(sess)
+	testing.expect(t, n == len(msg) && shown && l.consumed == len(msg), "the frame's bytes were drained and credited")
+	testing.expect_value(t, l.acked, u64(1))
 	testing.expect_value(t, row_text(sess, 0), "REAL_SESSION_OK")
-	testing.expect_value(t, feed(sess, ""), 0)
-}
-
-@test
-test_session_replies_go_back_through_the_link :: proc(t: ^testing.T) {
-	l: Loopback_Link
-	defer delete(l.written)
-	sess := loopback_session(&l)
-	defer session.session_destroy(sess)
-	feed(sess, "ab\x1b[6n")
-	testing.expect_value(t, string(l.written[:]), "\x1b[1;3R")
-	session.session_write_string(sess, "ls\n")
-	testing.expect(t, strings.has_suffix(string(l.written[:]), "ls\n"), "typed input reaches the link")
+	none, still := session.session_drain(sess)
+	testing.expect(t, none == 0 && !still, "nothing more to drain")
 }
 
 @test
@@ -183,16 +187,38 @@ test_session_takes_a_core_paint :: proc(t: ^testing.T) {
 	session.session_destroy(dst)
 }
 
+// _push_frame: a frame of one view whose top is `top`, with rows for lines
+// [from, top + 24) given newest first (history comes that way).
+@(private = "file")
+_push_frame :: proc(sess: ^session.Terminal_Session, seq: u64, epoch: u32, top, from: i64) {
+	rows := make([dynamic]ss.Row, context.temp_allocator)
+	for line := top + 23; line >= from; line -= 1 {
+		run := new_clone([1]ss.Run{{cells = 4, text = fmt.tprintf("L%02d", line)}}, context.temp_allocator)
+		append(&rows, ss.Row{line = line, gen = 1, runs = run[:]})
+	}
+	view := new_clone([1]ss.Grid_View{{top_line = top, history_count = top, rows = 24, cols = 80, changed = rows[:]}}, context.temp_allocator)
+	f := ss.Frame{seq = seq, base_seq = seq - 1, epoch = ss.Epoch(epoch), views = view[:]}
+	msg := make([dynamic]u8, context.temp_allocator)
+	at := wire.begin_message(&msg)
+	wire.encode_frame(&f, &msg)
+	wire.end_message(&msg, at)
+	session.session_inbox_push(sess, msg[:])
+	_, _ = session.session_drain(sess)
+}
+
+// A view scrolled into history stays inside it when a new epoch (a resize,
+// `clear`) leaves the viewer less history.
 @test
 test_session_view_stays_inside_shrunken_history :: proc(t: ^testing.T) {
 	l: Loopback_Link
 	defer delete(l.written)
 	sess := loopback_session(&l)
 	defer session.session_destroy(sess)
-	for i in 0..<60 do feed(sess, fmt.tprintf("line %d\r\n", i))
+	session.session_enable_sync(sess)
+	_push_frame(sess, 1, 1, 10, 0)
+	testing.expect_value(t, sess.term.grid.history_count, 10)
 	sess.scroll_offset = sess.term.grid.history_count
-	testing.expect(t, sess.scroll_offset > 0, "scrolled into history")
-	feed(sess, "\x1b[3J") // `clear` (or a history resync) drops the history
+	_push_frame(sess, 2, 2, 0, 0) // a new epoch with no history
 	testing.expect_value(t, sess.term.grid.history_count, 0)
 	testing.expect_value(t, sess.scroll_offset, 0)
 }

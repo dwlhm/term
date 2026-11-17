@@ -9,17 +9,15 @@ import "core:sync"
 import proto "../session_proto"
 import ipc "../../platform/ipc"
 import session "../session"
+import ss "../../../packages/state_sync"
+import wire "../../../packages/state_sync/wire"
 
+// _link_write types bytes into the session: a Raw_Input the core sanitizes (D7).
 @(private)
 _link_write :: proc(user: rawptr, data: []u8) {
-	_link_send(user, proto.MSG_V_INPUT, data)
-}
-
-// _link_reply: a Pending session has printed nothing, so it has no query to
-// answer yet; replies are never held as typed input.
-@(private)
-_link_reply :: proc(user: rawptr, data: []u8) {
-	_link_send(user, proto.MSG_V_REPLY, data)
+	msg := make([dynamic]u8, context.temp_allocator)
+	wire.encode_input(ss.Raw_Input{bytes = data}, 0, &msg)
+	_link_send(user, proto.MSG_V_EVENT, msg[:])
 }
 
 @(private = "file")
@@ -29,7 +27,7 @@ _link_send :: proc(user: rawptr, kind: u8, data: []u8) {
 	sync.mutex_lock(&c.mutex)
 	switch l.state {
 	case .Pending:
-		if kind == proto.MSG_V_INPUT do l.pending_len += copy(l.pending[l.pending_len:], data)
+		_hold(l, kind, data)
 	case .Attached:
 		for off := 0; ; off += ipc.STREAM_DATA_CHUNK { // an empty frame is sent once
 			_queue_stream(c, l, kind, data[off:min(len(data), off + ipc.STREAM_DATA_CHUNK)])
@@ -116,4 +114,28 @@ client_takeover :: proc(c: ^Client, sess: ^session.Terminal_Session) {
 _queue_stream :: proc(c: ^Client, l: ^Client_Link, kind: u8, data: []u8) {
 	k := [1]u8{kind}
 	_rec_push(&c.ops, u8(_Op.Stream), _link_key(c, l), k[:], data)
+}
+
+// _hold keeps a message sent before the core confirmed the attach, as
+// [kind][u32 len][data]; one that no longer fits is dropped.
+@(private = "file")
+_hold :: proc(l: ^Client_Link, kind: u8, data: []u8) {
+	if l.pending_len + 5 + len(data) > len(l.pending) do return
+	b := l.pending[l.pending_len:]
+	n := u32(len(data))
+	b[0], b[1], b[2], b[3], b[4] = kind, u8(n), u8(n >> 8), u8(n >> 16), u8(n >> 24)
+	copy(b[5:], data)
+	l.pending_len += 5 + len(data)
+}
+
+// _link_release_held sends what _hold kept, in order (c.mutex held).
+@(private)
+_link_release_held :: proc(c: ^Client, l: ^Client_Link) {
+	for at := 0; at < l.pending_len; {
+		b := l.pending[at:l.pending_len]
+		n := int(b[1]) | int(b[2]) << 8 | int(b[3]) << 16 | int(b[4]) << 24
+		_ = ipc.client_stream_send(&c.link, l.channel, b[0], b[5:][:n])
+		at += 5 + n
+	}
+	l.pending_len = 0
 }

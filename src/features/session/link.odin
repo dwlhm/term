@@ -15,8 +15,7 @@ import ipc "../../platform/ipc"
 SESSION_INBOX_BYTES :: ipc.STREAM_WINDOW + ipc.STREAM_DATA_CHUNK
 
 Session_Link :: struct {
-	write:    proc(user: rawptr, data: []u8), // what a person typed or pasted
-	reply:    proc(user: rawptr, data: []u8), // the Terminal answering a query (DSR, DA, APC…)
+	write:    proc(user: rawptr, data: []u8), // bytes for the program: the core's go to it, a viewer's are typed (Raw_Input)
 	resize:   proc(user: rawptr, size: proto.Size_Msg),
 	consumed: proc(user: rawptr, n: int), // output bytes the Terminal took (flow-control credit); may be nil
 	frame_ack: proc(user: rawptr, seq: u64), // a state-sync frame was applied; may be nil

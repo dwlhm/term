@@ -22,6 +22,7 @@ import chrome_render "../../../packages/composer/chrome_gpu"
 import wgpu_backend "../../platform/gpu/wgpu"
 import tabs_feat "../../features/tabs"
 import mux_feat "../../features/multiplexer"
+import ss "../../../packages/state_sync"
 import sess_feat "../../features/session"
 import client_feat "../../features/session_client"
 import telemetry "../../features/telemetry"
@@ -287,7 +288,7 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	if len(opts.initial_cmd) > 0 {
 		p := mux_feat.multiplexer_get_pane(&app.mux, p_term)
 		if p != nil && p.session != nil {
-			sess_feat.session_write_string(p.session, fmt.tprintf("%s\n", opts.initial_cmd))
+			_ = sess_feat.session_send_input(p.session, 0, ss.Raw_Input{bytes = transmute([]u8)fmt.tprintf("%s\r", opts.initial_cmd)})
 		}
 	}
 

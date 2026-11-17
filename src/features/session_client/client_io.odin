@@ -128,7 +128,10 @@ _late_answer :: proc(c: ^Client, e: ipc.Late_Answer) {
 	case l != nil:
 		id, channel := ipc.wr_u32(&r), ipc.wr_u32(&r)
 		granted := ipc.wr_u64(&r) if r.ok && r.off < len(r.buf) else 0
-		if .State_Sync in transmute(ss.Caps)granted do session.session_enable_sync(l.sess)
+		if .State_Sync not_in transmute(ss.Caps)granted {
+			_link_failed(c, l, .Unsupported, "the session core does not serve state sync")
+			return
+		}
 		_bind(c, l, id, channel)
 	case e.err.kind != .None:
 		code := proto.Fail_Code(e.err.code) if e.err.kind == .Failed else .Busy
@@ -154,8 +157,7 @@ _bind :: proc(c: ^Client, l: ^Client_Link, id, channel: u32) {
 	// The size first: held input then reaches a program that already has it.
 	if size, resized := l.pending_size.?; resized do _send_size(c, l, size)
 	l.pending_size = nil
-	if l.pending_len > 0 do _ = ipc.client_stream_send(&c.link, channel, proto.MSG_V_INPUT, l.pending[:l.pending_len])
-	l.pending_len = 0
+	_link_release_held(c, l)
 	_emit(c, .Attached, _link_key(c, l))
 }
 

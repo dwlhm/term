@@ -142,7 +142,6 @@ kitty_renderer_has_images :: proc(r: ^Kitty_Renderer, term: ^core_terminal.Termi
 		for j in 0..<ext.MAX_KITTY_IMAGES {
 			img := &kstate.images[j]
 			if img.is_active {
-				if img.is_virtual && img.screen == current_screen do return true
 				for k in 0..<len(kstate.placements) {
 					p := &kstate.placements[k]
 					if p.is_active && p.image_id == img.id && p.screen == current_screen {
@@ -194,19 +193,14 @@ kitty_renderer_prepare :: proc(
 			if !img.is_active || img.gpu_group == nil do continue
 
 			start_idx := len(r.instance_data)
-			if img.is_virtual {
-				if img.screen == current_screen {
-					_kitty_collect_placeholder_cells(r, img, term, pane_rect, cell_w, cell_h, pad_x, pad_y, scroll_offset, active_count)
-				}
-			} else {
-				for k in 0..<len(kstate.placements) {
-					p := &kstate.placements[k]
-					if !p.is_active || p.image_id != img.id || p.screen != current_screen do continue
-					if p.y_row + scroll_offset + p.rows <= 0 do continue
-					if p.y_row + scroll_offset >= term.rows do continue
-					rec := _kitty_calc_placement_record(p, img, pane_rect, cell_w, cell_h, pad_x, pad_y, scroll_offset)
-					append(&r.instance_data, rec)
-				}
+			// Explicit placements only: the core resolves Unicode placeholders (D10).
+			for k in 0..<len(kstate.placements) {
+				p := &kstate.placements[k]
+				if !p.is_active || p.image_id != img.id || p.screen != current_screen do continue
+				if p.y_row + scroll_offset + p.rows <= 0 do continue
+				if p.y_row + scroll_offset >= term.rows do continue
+				rec := _kitty_calc_placement_record(p, img, pane_rect, cell_w, cell_h, pad_x, pad_y, scroll_offset)
+				append(&r.instance_data, rec)
 			}
 
 			count := len(r.instance_data) - start_idx

@@ -12,6 +12,7 @@ import plat_win "../../platform/window"
 import chrome_splits "../../../packages/ui/splits"
 import tabs_feat "../../features/tabs"
 import mux_feat "../../features/multiplexer"
+import ss "../../../packages/state_sync"
 import sess_feat "../../features/session"
 import terminal_grid "../../core/terminal/grid"
 import damage "../../core/terminal/damage"
@@ -460,9 +461,7 @@ app_execute_action :: proc(app: ^Term_App, act: Action_Id) {
 			if app.mouse.selection.active {
 				mouse_clear_selection(&app.mouse)
 			}
-			_, _, parser_ptr := sess_feat.session_pane_parts(p.session, p.surface_id)
-			bracketed := parser_ptr.bracketed_paste if parser_ptr != nil else false
-			_ = clipboard_paste(&app.clipboard, p.session, bracketed, p.surface_id)
+			_ = clipboard_paste(&app.clipboard, p.session, p.surface_id)
 		}
 
 	case .Select_All:
@@ -505,7 +504,7 @@ app_execute_action :: proc(app: ^Term_App, act: Action_Id) {
 			if scroll_ptr := sess_feat.session_pane_scroll_offset(p.session, p.surface_id); scroll_ptr != nil {
 				scroll_ptr^ = 0
 			}
-			sess_feat.session_write_pane_string(p.session, p.surface_id, "\x0c")
+			_ = sess_feat.session_send_input(p.session, p.surface_id, ss.Raw_Input{bytes = {0x0c}})
 		}
 
 	case .Search_Toggle:

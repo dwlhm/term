@@ -7,10 +7,10 @@ package feature_interaction
 import "base:runtime"
 import chrome_hit "../../core/chrome/hit_test"
 import chrome_splits "../../../packages/ui/splits"
-import chrome_tabs "../../core/chrome/tabs"
 import three_d "../../core/render/three_d"
 import tabs "../tabs"
 import multiplexer "../multiplexer"
+import ss "../../../packages/state_sync"
 import session "../session"
 import terminal_grid "../../core/terminal/grid"
 
@@ -293,10 +293,9 @@ interaction_on_key_press :: proc(
 		if s.selection.active {
 			s.selection.active = false
 		}
-		buf: [4]u8
 		if key_char >= 0 && key_char <= 127 {
-			buf[0] = u8(key_char)
-			session.session_write(pane.session, buf[:1])
+			buf := [1]u8{u8(key_char)}
+			_ = session.session_send_input(pane.session, pane.surface_id, ss.Raw_Input{bytes = buf[:]})
 		}
 	}
 

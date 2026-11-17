@@ -7,10 +7,10 @@ package feature_interaction
 import "base:runtime"
 import "core:strings"
 
+import ss "../../../packages/state_sync"
 import session "../session"
 import terminal_grid "../../core/terminal/grid"
 import terminal "../../core/terminal"
-import ie "../../core/terminal/input_encode"
 
 Clipboard_Set_Text_Proc :: proc(text: string, user_data: rawptr) -> bool
 Clipboard_Get_Text_Proc :: proc(allocator: runtime.Allocator, user_data: rawptr) -> (string, bool)
@@ -138,14 +138,11 @@ clipboard_copy_selection :: proc(cb: ^Clipboard_Bridge, sess: ^session.Terminal_
 	return clipboard_set_text(cb, text)
 }
 
-// clipboard_paste retrieves text from the host clipboard and streams it to the active pane.
-clipboard_paste :: proc(cb: ^Clipboard_Bridge, sess: ^session.Terminal_Session, bracketed: bool = false, surface_id: u16 = 0) -> bool {
+// clipboard_paste sends the host clipboard's text to a pane as a paste; the
+// core brackets it when the program asked for ?2004 (D7).
+clipboard_paste :: proc(cb: ^Clipboard_Bridge, sess: ^session.Terminal_Session, surface_id: u16 = 0) -> bool {
 	if cb == nil || sess == nil do return false
 	text, ok := clipboard_get_text(cb, context.temp_allocator)
 	if !ok || len(text) == 0 do return false
-
-	payload := make([dynamic]u8, context.temp_allocator)
-	ie.encode_paste(text, bracketed, &payload)
-	session.session_write_pane(sess, surface_id, payload[:])
-	return true
+	return session.session_send_input(sess, surface_id, ss.Paste_Input{text = text})
 }

@@ -327,8 +327,7 @@ session_drain :: proc(sess: ^Terminal_Session) -> (bytes: int, shown: bool) {
 	for {
 		n := _inbox_pop(sess, buf[:])
 		if n <= 0 do break
-		if sess.sync != nil do _sync_feed(sess, buf[:n])
-		else do terminal.terminal_feed_bytes(&sess.term, buf[:n])
+		if sess.sync != nil do _sync_feed(sess, buf[:n]) // a viewer parses nothing (D1)
 		session_take_terminal_events(sess)
 		total_drained += n
 	}
@@ -338,18 +337,7 @@ session_drain :: proc(sess: ^Terminal_Session) -> (bytes: int, shown: bool) {
 		sess.scroll_offset = min(sess.scroll_offset, sess.term.grid.history_count)
 		if sess.link.consumed != nil do sess.link.consumed(sess.link.user, total_drained)
 	}
-	session_flush_responses(sess)
 	return total_drained, total_drained > 0 || pixels
-}
-
-// session_flush_responses sends pending Terminal replies (DSR, DA, OSC 10/11…) to the program.
-session_flush_responses :: proc(sess: ^Terminal_Session) {
-	resp_buf: [256]u8
-	for {
-		resp_n := terminal.terminal_drain_response(&sess.term, resp_buf[:])
-		if resp_n <= 0 do break
-		if sess.link.reply != nil do sess.link.reply(sess.link.user, resp_buf[:resp_n])
-	}
 }
 
 session_write :: proc(sess: ^Terminal_Session, data: []u8) {

@@ -18,6 +18,7 @@ import damage "../../core/terminal/damage"
 import ie "../../core/terminal/input_encode"
 import tabs_feat "../../features/tabs"
 import mux_feat "../../features/multiplexer"
+import ss "../../../packages/state_sync"
 import sess_feat "../../features/session"
 
 // FRAME_TICK_MS is the WaitEventTimeout wake interval: it paces cursor blink and
@@ -288,8 +289,8 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 		if mouse_protocol_should_handle(p.session, is_shift, p.surface_id) {
 			g, _, _ := sess_feat.session_pane_parts(p.session, p.surface_id)
 			eff_px, eff_py := pane_grid_pad(p.rect, g.row_count if g != nil else 1, g.col_count if g != nil else 1, app.layout.metrics.cell_w, app.layout.metrics.cell_h, app.layout.metrics.pane_pad_x, app.layout.metrics.pane_pad_y)
-			if seq, ok := mouse_protocol_encode(p.session, .Press, u8(ev.button), mx, my, p.rect, app.layout.metrics.cell_w, app.layout.metrics.cell_h, eff_px, eff_py, 0.0, is_shift, is_alt, is_ctrl, p.surface_id); ok {
-				sess_feat.session_write_pane(p.session, p.surface_id, seq.bytes[:seq.len])
+			if mev, ok := mouse_protocol_event(p.session, .Press, u8(ev.button), mx, my, p.rect, app.layout.metrics.cell_w, app.layout.metrics.cell_h, eff_px, eff_py, 0.0, is_shift, is_alt, is_ctrl, p.surface_id); ok {
+				_ = sess_feat.session_send_input(p.session, p.surface_id, mev)
 				app_automation_note_input(app, p.session)
 			}
 			app.mouse.pos = {mx, my}
@@ -351,31 +352,12 @@ app_handle_mouse_wheel :: proc(app: ^Term_App, ev: sdl3.MouseWheelEvent) {
 		ticks := int(sess.scroll_accum)
 		sess.scroll_accum -= f32(ticks)
 
-		if mouse_protocol_should_handle(sess, is_shift, sid) {
-			wheel_dir: f32 = 1.0 if ticks > 0 else -1.0
-			count := abs(ticks)
-			for _ in 0..<count {
-				eff_px, eff_py := pane_grid_pad(target_pane.rect, g.row_count, g.col_count, app.layout.metrics.cell_w, app.layout.metrics.cell_h, app.layout.metrics.pane_pad_x, app.layout.metrics.pane_pad_y)
-				if seq, ok := mouse_protocol_encode(sess, .Wheel, 0, mx, my, target_pane.rect, app.layout.metrics.cell_w, app.layout.metrics.cell_h, eff_px, eff_py, wheel_dir, is_shift, is_alt, is_ctrl, sid); ok {
-					sess_feat.session_write_pane(sess, sid, seq.bytes[:seq.len])
-				}
-			}
-			return
-		}
-
-		if parser_ptr.in_alt_screen {
-			// In alternate screen (less, vim, man, nano), stream cursor keys to PTY
-			up_key := "\x1bOA" if parser_ptr.cursor_key_mode else "\x1b[A"
-			down_key := "\x1bOB" if parser_ptr.cursor_key_mode else "\x1b[B"
-			if ticks > 0 {
-				for _ in 0..<ticks {
-					sess_feat.session_write_pane_string(sess, sid, up_key)
-				}
-			} else if ticks < 0 {
-				for _ in 0..<(-ticks) {
-					sess_feat.session_write_pane_string(sess, sid, down_key)
-				}
-			}
+		// A program tracking the mouse gets wheel reports, one on the alternate
+		// screen (less, vim, man) arrow keys: the core decides which (D7).
+		if mouse_protocol_should_handle(sess, is_shift, sid) || parser_ptr.in_alt_screen {
+			eff_px, eff_py := pane_grid_pad(target_pane.rect, g.row_count, g.col_count, app.layout.metrics.cell_w, app.layout.metrics.cell_h, app.layout.metrics.pane_pad_x, app.layout.metrics.pane_pad_y)
+			at, _ := mouse_protocol_event(sess, .Wheel, 0, mx, my, target_pane.rect, app.layout.metrics.cell_w, app.layout.metrics.cell_h, eff_px, eff_py, 1.0 if ticks > 0 else -1.0, is_shift, is_alt, is_ctrl, sid)
+			_ = sess_feat.session_send_input(sess, sid, ss.Wheel_Input{steps = i16(clamp(ticks, -1000, 1000)), col = at.col, row = at.row, px = at.px, py = at.py, mods = at.mods})
 		} else {
 			// In normal screen (shell CLI output), scroll viewport into scrollback history
 			scroll_ptr^ = clamp(scroll_ptr^ + ticks, 0, g.history_count)
@@ -410,7 +392,7 @@ app_handle_text_input :: proc(app: ^Term_App, text: string) {
 			if scroll_ptr := sess_feat.session_pane_scroll_offset(p.session, p.surface_id); scroll_ptr != nil {
 				scroll_ptr^ = 0
 			}
-			sess_feat.session_write_pane_string(p.session, p.surface_id, text)
+			_ = sess_feat.session_send_input(p.session, p.surface_id, ss.Raw_Input{bytes = transmute([]u8)text})
 			app_automation_note_input(app, p.session)
 		}
 	}
@@ -501,7 +483,7 @@ app_handle_key_down :: proc(app: ^Term_App, ev: sdl3.KeyboardEvent) {
 		if scroll_ptr := sess_feat.session_pane_scroll_offset(p.session, p.surface_id); scroll_ptr != nil {
 			scroll_ptr^ = 0
 		}
-		sess_feat.session_write_pane(p.session, p.surface_id, res.bytes[:res.len])
+		_ = sess_feat.session_send_input(p.session, p.surface_id, kev)
 		app_automation_note_input(app, p.session)
 		// A keystroke that SDL also reports as TEXT_INPUT must not be
 		// delivered twice: Option combos arrive as ESC+char and, under the
@@ -536,9 +518,9 @@ app_handle_key_up :: proc(app: ^Term_App, ev: sdl3.KeyboardEvent) {
 
 	// encode_key reports a release only under Kitty event-type reporting and
 	// never for keys sent as legacy bytes (they have no event field).
-	_, res, encoded := _encode_sdl_key(p.session, ev, .Release, p.surface_id)
+	kev, _, encoded := _encode_sdl_key(p.session, ev, .Release, p.surface_id)
 	if !encoded do return
-	sess_feat.session_write_pane(p.session, p.surface_id, res.bytes[:res.len])
+	_ = sess_feat.session_send_input(p.session, p.surface_id, kev)
 }
 
 // app_update_hyperlink_hover synchronizes the OSC 8 hover highlight and mouse
@@ -608,7 +590,7 @@ app_handle_drop_file :: proc(app: ^Term_App, drop: sdl3.DropEvent, is_text: bool
 		raw_data := string(drop.data)
 		payload := escape_shell_path(raw_data, context.temp_allocator) if !is_text else raw_data
 		if len(payload) > 0 {
-			sess_feat.session_write_pane_string(target_pane.session, target_pane.surface_id, payload)
+			_ = sess_feat.session_send_input(target_pane.session, target_pane.surface_id, ss.Paste_Input{text = payload})
 		}
 	}
 	if app.drop_effect.enabled {
@@ -906,8 +888,8 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 				btn := app.mouse.button if app.mouse.is_down else u8(0)
 				g, _, _ := sess_feat.session_pane_parts(sess, sid)
 				eff_px, eff_py := pane_grid_pad(pane_rect, g.row_count if g != nil else 1, g.col_count if g != nil else 1, app.layout.metrics.cell_w, app.layout.metrics.cell_h, app.layout.metrics.pane_pad_x, app.layout.metrics.pane_pad_y)
-				if seq, ok := mouse_protocol_encode(sess, .Motion, btn, mx, my, pane_rect, app.layout.metrics.cell_w, app.layout.metrics.cell_h, eff_px, eff_py, 0.0, is_shift, is_alt, is_ctrl, sid); ok {
-					sess_feat.session_write_pane(sess, sid, seq.bytes[:seq.len])
+				if mev, ok := mouse_protocol_event(sess, .Motion, btn, mx, my, pane_rect, app.layout.metrics.cell_w, app.layout.metrics.cell_h, eff_px, eff_py, 0.0, is_shift, is_alt, is_ctrl, sid); ok {
+					_ = sess_feat.session_send_input(sess, sid, mev)
 				}
 			} else {
 				prev_sel := app.mouse.selection
@@ -970,8 +952,8 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 			if pane != nil && mouse_protocol_should_handle(pane.session, is_shift, pane.surface_id) {
 				g, _, _ := sess_feat.session_pane_parts(pane.session, pane.surface_id)
 				eff_px, eff_py := pane_grid_pad(pane.rect, g.row_count if g != nil else 1, g.col_count if g != nil else 1, app.layout.metrics.cell_w, app.layout.metrics.cell_h, app.layout.metrics.pane_pad_x, app.layout.metrics.pane_pad_y)
-				if seq, ok := mouse_protocol_encode(pane.session, .Release, u8(ev.button.button), mx, my, pane.rect, app.layout.metrics.cell_w, app.layout.metrics.cell_h, eff_px, eff_py, 0.0, is_shift, is_alt, is_ctrl, pane.surface_id); ok {
-					sess_feat.session_write_pane(pane.session, pane.surface_id, seq.bytes[:seq.len])
+				if mev, ok := mouse_protocol_event(pane.session, .Release, u8(ev.button.button), mx, my, pane.rect, app.layout.metrics.cell_w, app.layout.metrics.cell_h, eff_px, eff_py, 0.0, is_shift, is_alt, is_ctrl, pane.surface_id); ok {
+					_ = sess_feat.session_send_input(pane.session, pane.surface_id, mev)
 				}
 			}
 			mouse_on_button_up(&app.mouse, u8(ev.button.button))

@@ -7,6 +7,7 @@ import "vendor:sdl3"
 
 import cursor "../../core/cursor"
 import ie "../../core/terminal/input_encode"
+import ss "../../../packages/state_sync"
 import sess_feat "../../features/session"
 
 Mouse_Event_Kind :: enum {
@@ -24,9 +25,9 @@ mouse_protocol_should_handle :: proc(sess: ^sess_feat.Terminal_Session, is_shift
 	return p != nil && p.mouse_mode != .None
 }
 
-// mouse_protocol_encode maps a window mouse event onto the pane's cells and
-// encodes it the way the pane's parser asked for (core/terminal/input_encode).
-mouse_protocol_encode :: proc(
+// mouse_protocol_event maps a window mouse event onto the pane's cells; the
+// core encodes it the way the pane's program asked for (D7).
+mouse_protocol_event :: proc(
 	sess: ^sess_feat.Terminal_Session,
 	kind: Mouse_Event_Kind,
 	button: u8,
@@ -39,7 +40,7 @@ mouse_protocol_encode :: proc(
 	is_alt: bool = false,
 	is_ctrl: bool = false,
 	surface_id: u16 = 0,
-) -> (res: ie.Encoded, ok: bool) {
+) -> (ev: ie.Mouse_Event, ok: bool) {
 	if sess == nil do return {}, false
 	g, _, p := sess_feat.session_pane_parts(sess, surface_id)
 	if g == nil || p == nil do return {}, false
@@ -47,7 +48,7 @@ mouse_protocol_encode :: proc(
 	rel_y := max(0.0, pixel_y - pane_rect[1] - pad_y)
 	c0 := int(rel_x / max(1.0, cell_w))
 	r0 := int(rel_y / max(1.0, cell_h))
-	ev := ie.Mouse_Event{
+	ev = ie.Mouse_Event{
 		button = _mouse_button(button),
 		col    = clamp(c0 + 1, 1, max(1, g.col_count)),
 		row    = clamp(r0 + 1, 1, max(1, g.row_count)),
@@ -65,7 +66,7 @@ mouse_protocol_encode :: proc(
 	if is_shift do ev.mods += {.Shift}
 	if is_alt do ev.mods += {.Alt}
 	if is_ctrl do ev.mods += {.Ctrl}
-	return ie.encode_mouse(ev, ie.mouse_modes(p))
+	return ev, true
 }
 
 @(private = "file")
@@ -78,13 +79,10 @@ _mouse_button :: proc(button: u8) -> ie.Mouse_Button {
 	return .None
 }
 
-// mouse_protocol_report_focus emits Focus In (\x1b[I) or Focus Out (\x1b[O) if DECSET 1004 is active.
+// mouse_protocol_report_focus tells the pane's program it gained or lost
+// focus; the core reports it only under DECSET 1004.
 mouse_protocol_report_focus :: proc(sess: ^sess_feat.Terminal_Session, gained: bool, surface_id: u16 = 0) {
-	if sess == nil do return
-	_, _, p := sess_feat.session_pane_parts(sess, surface_id)
-	if p != nil && p.report_focus {
-		sess_feat.session_write_pane_string(sess, surface_id, "\x1b[I" if gained else "\x1b[O")
-	}
+	_ = sess_feat.session_send_input(sess, surface_id, ss.Focus_Input{focused = gained})
 }
 
 _cached_sdl_cursors:             [cursor.Mouse_Cursor]^sdl3.Cursor

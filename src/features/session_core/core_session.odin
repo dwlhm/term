@@ -27,7 +27,7 @@ _session_new :: proc(c: ^Core, id: u32, holder: int, size: proto.Size_Msg) -> ^C
 		s = {used = true, id = id, holder = holder, started_unix = _now_unix(), output_ns = _now()}
 		s.link = {core = c, id = id}
 		// The core's own Terminal has no typist: its replies and writes both go to the program.
-		s.sess = session.session_create(size, {write = _link_write, reply = _link_write, resize = _link_resize, user = &s.link})
+		s.sess = session.session_create(size, {write = _link_write, resize = _link_resize, user = &s.link})
 		c.next_id = max(c.next_id, id + 1)
 		return &s
 	}

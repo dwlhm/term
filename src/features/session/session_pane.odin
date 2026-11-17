@@ -54,28 +54,6 @@ session_focus_pane :: proc(sess: ^Terminal_Session, surface_id: u16) {
 	}
 }
 
-// session_write_pane routes input bytes from the active pane to `sess`.
-// Root (`surface_id == 0`) writes raw bytes directly; child surfaces (`> 0`)
-// frame the payload in `OSC 8400;7;<id>;<hex>` so the host multiplexes it to
-// the target surface without intercepting root editor keystrokes.
-session_write_pane :: proc(sess: ^Terminal_Session, surface_id: u16, data: []u8) {
-	if sess == nil || len(data) == 0 do return
-	if sess.term.focused_surface_id != surface_id {
-		session_focus_pane(sess, surface_id)
-	}
-	if surface_id == 0 {
-		session_write(sess, data)
-		return
-	}
-	wrapped := make([dynamic]u8, context.temp_allocator)
-	terminal.terminal_surface_input_append(&wrapped, surface_id, data)
-	session_write(sess, wrapped[:])
-}
-
-session_write_pane_string :: proc(sess: ^Terminal_Session, surface_id: u16, s: string) {
-	session_write_pane(sess, surface_id, transmute([]u8)s)
-}
-
 // session_close_pane closes a child surface (`surface_id > 0`) inside `sess`.
 session_close_pane :: proc(sess: ^Terminal_Session, surface_id: u16) {
 	if sess == nil || surface_id == 0 do return
