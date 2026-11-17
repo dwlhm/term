@@ -6,6 +6,7 @@ package state_sync_tests
 
 import "core:fmt"
 import "core:mem"
+import "core:strconv"
 import "core:strings"
 import "core:testing"
 import ss ".."
@@ -89,4 +90,56 @@ test_ss20_history_reads_back_as_the_core_has_it :: proc(t: ^testing.T) {
 	}
 	a, b := grid.grid_get_row(&r.term.grid, -h), grid.grid_get_row(&view.grid, -h)
 	testing.expect(t, a.cells[0].fg == b.cells[0].fg, "styles come back with the history")
+}
+
+// A flood outruns the viewer: frames come far apart, the core keeps only so
+// much history, and lines it dropped before the viewer got them are gone for
+// good. The viewer's history must stay one unbroken run ending at its screen
+// (no islands of old lines with blank gaps between), every row as the core
+// has it.
+@(test)
+test_ss20_history_has_no_islands_after_a_flood :: proc(t: ^testing.T) {
+	r := rig_open(t, 24, 80)
+	defer rig_close(r)
+	view := new(terminal.Terminal)
+	defer free(view)
+	terminal.terminal_init(view, 24, 80)
+	defer terminal.terminal_destroy(view)
+	cm: cells.Cell_Mirror
+	cells.cells_init(&cm, view, context.allocator)
+	defer cells.cells_destroy(&cm)
+	sync :: proc(t: ^testing.T, r: ^Rig, cm: ^cells.Cell_Mirror) -> bool {
+		for _ in 0 ..< 400 { // a frame, then the history the core owes, until none is due
+			f, ok := rig_frame(t, r)
+			if !ok || !testing.expect_value(t, cells.cells_apply(cm, &f), ss.Error.None) do return false
+			_ = ss.sync_ack(&r.sync, f.seq)
+			free_all(context.temp_allocator)
+			if !ss.sync_history_due(&r.sync) do return true
+		}
+		return true
+	}
+	line :: proc(r: ^Rig, from, to: int) {
+		for i in from ..< to do rig_feed(r, fmt.tprintf("L%05d\r\n", i))
+	}
+	line(r, 0, 1000)
+	if !sync(t, r, &cm) do return
+	line(r, 1000, 9000) // far past the core's history before the next frame
+	if !sync(t, r, &cm) do return
+	line(r, 9000, 9500)
+	if !sync(t, r, &cm) do return
+	// The viewer may hold more than the core (lines it got live): what the
+	// core still has matches it, and all of it counts up one line at a time.
+	h := view.grid.history_count
+	prev := -1
+	for row in -h ..< 0 {
+		got := _row_text(view, grid.grid_get_row(&view.grid, row))
+		n, parsed := strconv.parse_int(strings.trim_prefix(got, "L"))
+		if !testing.expectf(t, parsed && (prev < 0 || n == prev + 1), "history row %d of %d reads %q after L%05d: a gap", row, h, got, prev) do return
+		prev = n
+		if core := grid.grid_get_row(&r.term.grid, row); core != nil {
+			want := _row_text(&r.term, core)
+			if !testing.expectf(t, got == want, "row %d: viewer %q, core %q", row, got, want) do return
+		}
+	}
+	testing.expectf(t, h >= r.term.grid.history_count, "the viewer holds %d lines, the core %d", h, r.term.grid.history_count)
 }

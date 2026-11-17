@@ -75,21 +75,43 @@ _history_put :: proc(cm: ^Cell_Mirror, row: ss.Row) {
 	}
 }
 
-// _history_trim drops the oldest history (lines above top) past the limit
-// and tells the grid how much history there is; dropped = lines went.
+// _history_trim keeps history one unbroken run ending at the screen: lines
+// older than what the core still has (top - core_history) stay only while
+// no line is missing between them and the core's (a line the core dropped
+// before this viewer got it never comes; what lies past that gap is an
+// island). Then the oldest go past the limit. It tells the grid how much
+// history there is; dropped = lines went.
 @(private)
-_history_trim :: proc(cm: ^Cell_Mirror, top: ss.Line) -> (dropped: bool) {
+_history_trim :: proc(cm: ^Cell_Mirror, top: ss.Line, core_history: i64) -> (dropped: bool) {
 	h := &cm.history
-	drop := 0
-	for drop < len(h.lines) && h.bytes > h.limit && h.lines[drop].line < top {
-		_line_free(h, &h.lines[drop])
-		drop += 1
-	}
+	drop := _islands(h.lines[:], top - core_history)
+	for drop < len(h.lines) && h.lines[drop].line < top && h.bytes - _bytes_of(h.lines[:drop]) > h.limit do drop += 1
+	for &l in h.lines[:drop] do _line_free(h, &l)
 	remove_range(&h.lines, 0, drop)
 	g := &cm.term.grid
 	g.history_count = 0
 	if len(h.lines) > 0 && h.lines[0].line < top do g.history_count = int(top - max(h.lines[0].line, 0))
 	return drop > 0
+}
+
+// _islands: how many of the oldest lines lie past a gap below `reachable`
+// (the oldest line the core can still send).
+@(private = "file")
+_islands :: proc(lines: []Stored_Line, reachable: ss.Line) -> int {
+	i := len(lines)
+	for i > 0 && lines[i - 1].line >= reachable do i -= 1 // lines the core can still fill around
+	expect := reachable - 1
+	for i > 0 && lines[i - 1].line == expect {
+		i -= 1
+		expect -= 1
+	}
+	return i
+}
+
+@(private = "file")
+_bytes_of :: proc(lines: []Stored_Line) -> (n: int) {
+	for l in lines do n += _line_bytes(l)
+	return
 }
 
 // cells_history_full: the store has no room for older lines (asking the

@@ -125,7 +125,7 @@ _apply_view :: proc(cm: ^Cell_Mirror, v: ^ss.Grid_View, new_epoch: bool) {
 	}
 	// Made history rows are keyed by line: only a history line that changed
 	// or went makes them stale, not scrolling.
-	if _history_trim(cm, v.top_line) || history_changed do grid.grid_history_invalidate(g)
+	if _history_trim(cm, v.top_line, v.history_count) || history_changed do grid.grid_history_invalidate(g)
 }
 
 // _apply_row writes a visible row, fills history in place, or extends it
