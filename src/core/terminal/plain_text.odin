@@ -1,7 +1,9 @@
 package core_terminal
 
-// Plain text of a Terminal: selections, `term session read`. EGC clusters are
-// resolved, wide continuations skipped, an empty cell is a space.
+// Plain text of a Terminal: selections, `term session read`, state-sync rows.
+// EGC clusters are resolved, wide continuations skipped, an empty cell is a
+// space, and no control character ever comes out (a client may write the
+// text to another terminal: SS26).
 
 import "core:strings"
 import cell "cell"
@@ -12,11 +14,17 @@ terminal_cell_append_utf8 :: proc(b: ^strings.Builder, pool: ^egc.Egc_Pool, c: c
 	if .Wide_Continuation in c.flags do return
 	if .Has_Egc in c.flags && pool != nil {
 		if runes := egc.egc_pool_get(pool, int(c.char - egc.EGC_INDEX_BASE)); runes != nil {
-			for rn in runes do strings.write_rune(b, rn)
+			for rn in runes do strings.write_rune(b, _shown(rn))
 			return
 		}
 	}
-	strings.write_rune(b, c.char if c.char != 0 else ' ')
+	strings.write_rune(b, _shown(c.char) if c.char != 0 else ' ')
+}
+
+// _shown: r, or U+FFFD for a C0/C1 control or DEL.
+@(private = "file")
+_shown :: proc(r: rune) -> rune {
+	return 0xFFFD if r < 0x20 || (r >= 0x7f && r <= 0x9f) else r
 }
 
 // terminal_row_last_content_col is the rightmost non-blank column (-1: blank row).

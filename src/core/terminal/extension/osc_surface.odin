@@ -125,7 +125,9 @@ _parse_popup_params :: proc(cmd: ^Osc_Surface_Command, rest: ^string) -> bool {
 	cmd.chrome = Surface_Chrome(clamp(_parse_opt_int(rest, 1), 0, 2))
 	cmd.focus = _parse_opt_int(rest, 1) != 0
 	if b64, has_t := _next_semi_field(rest); has_t && len(b64) > 0 {
-		cmd.title_len = _decode_b64_into(b64, cmd.title_buf[:])
+		raw: [MAX_SURFACE_TITLE]u8
+		n := _decode_b64_into(b64, raw[:])
+		cmd.title_len = sanitize_copy(cmd.title_buf[:], string(raw[:n])) // never controls into a title (SS26)
 	}
 	return true
 }

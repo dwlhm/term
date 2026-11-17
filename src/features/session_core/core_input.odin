@@ -25,12 +25,13 @@ core_encode_input :: proc(t: ^terminal.Terminal, input: ss.Input, out: ^[dynamic
 	case ss.Wheel_Input:
 		return _encode_wheel(t, e, out)
 	case ss.Paste_Input:
+		if len(e.text) > ss.INPUT_MAX_BYTES do return .Bad_Input
 		ie.encode_paste(e.text, t.parser.bracketed_paste, out)
 	case ss.Focus_Input:
 		if !t.parser.report_focus do return .Unsupported
 		append(out, "\x1b[I" if e.focused else "\x1b[O")
 	case ss.Raw_Input:
-		append(out, ..e.bytes)
+		return core_raw_filter(t, e.bytes, out)
 	case ss.Resize_Input, ss.Surface_Input:
 		return .Unsupported // applied by the attach, not typed (core_sync.odin)
 	}

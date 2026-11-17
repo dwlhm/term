@@ -13,7 +13,11 @@ Error :: enum u8 {
 	Bad_Range,     // a history range outside the grid
 	Unsupported,   // the program did not ask for this input, or the grant forbids it
 	Bad_Budget,    // a budget text that is not "<n>KB" or "<n>MB"
+	Bad_Input,     // raw input that is not UTF-8 outside escape sequences, or over INPUT_MAX_BYTES (SS26)
 }
+
+// INPUT_MAX_BYTES: the most one input (raw bytes, a paste) may carry.
+INPUT_MAX_BYTES :: 1 << 20
 
 // Image_Shm: image pixels may come as read-only shared memory fds (a local
 // client whose IPC connection takes fds); otherwise it asks for IMAGE_DATA.
