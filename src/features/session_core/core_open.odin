@@ -29,5 +29,8 @@ _remove_private_dir :: proc(c: ^Core) {
 core_listen :: proc(c: ^Core) -> ipc.Error {
 	err: ipc.Error
 	if c.dir, err = proto.session_dir(c.dir_buf[:]); err.kind != .None do return err
-	return ipc.server_open(&c.srv, {c.dir, proto.CORE_SOCKET}, proto.session(), &c.set, {max_peers = CORE_MAX_VIEWERS, busy_reason = CORE_BUSY_REASON})
+	return ipc.server_open(&c.srv, {c.dir, proto.CORE_SOCKET}, proto.session(), &c.set, {
+		max_peers = CORE_MAX_VIEWERS, busy_reason = CORE_BUSY_REASON, idle_ms = proto.SESSION_IDLE_MS,
+		reserve = 1, reserve_role = u8(proto.Stream_Role.Viewer), // a window can still connect when commands filled the rest
+	})
 }

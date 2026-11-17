@@ -33,6 +33,7 @@ _Peer_Slot :: struct {
 	src:          u32,
 	gen:          u16,
 	state:        _Peer_State,
+	role:         u8, // from its HELLO
 	closing:      bool, // gone: what it sent is still handed out, then it is dropped
 	open:         []_Open_Req,
 	next_channel: u32,
@@ -100,7 +101,7 @@ _server_accept :: proc(data: rawptr, fd: posix.FD) {
 		_socket_buffers(fd)
 		if !stream_conn_attach(&slot.conn, fd) do return
 		due := time.tick_now()._nsec + i64(k.opts.hello_ms) * 1_000_000
-		id, ok := _poll_add(k.set, {fd = fd, want = {.IN}, on = _peer_ready, data = &slot, due = due, on_due = _peer_hello_late})
+		id, ok := _poll_add(k.set, {fd = fd, want = {.IN}, on = _peer_ready, data = &slot, due = due, on_due = _peer_late})
 		if !ok {
 			stream_conn_detach(&slot.conn)
 			return
@@ -155,14 +156,26 @@ _peer_ready :: proc(data: rawptr, rev: posix.Poll_Event) {
 		if s := _poll_source(slot.srv.set, slot.src); s != nil do s.want = {}
 		return
 	}
+	// Readable and no error: it said something (stream_fill compacts first, so
+	// buffer lengths cannot tell).
+	if slot.state == .Joined && .IN in rev do _peer_idle_from_now(slot)
 	if slot.state == .Hello do _peer_hello(slot)
 	if slot.state != .Free do _peer_flush(slot)
 }
 
 @(private = "file")
-_peer_hello_late :: proc(data: rawptr) {
+// _peer_late: no HELLO in time, or a joined peer idle past idle_ms.
+_peer_late :: proc(data: rawptr) {
 	slot := (^_Peer_Slot)(data)
-	if slot.state == .Hello do _peer_drop(slot)
+	if slot.state != .Free do _peer_drop(slot)
+}
+
+// _peer_idle_from_now restarts a joined peer's idle clock.
+@(private = "file")
+_peer_idle_from_now :: proc(slot: ^_Peer_Slot) {
+	k := slot.srv
+	if k.opts.idle_ms <= 0 do return
+	if s := _poll_source(k.set, slot.src); s != nil do s.due = time.tick_now()._nsec + i64(k.opts.idle_ms) * 1_000_000
 }
 
 // _peer_hello admits a peer whose first frame is a matching HELLO.
@@ -184,11 +197,14 @@ _peer_hello :: proc(slot: ^_Peer_Slot) {
 		_peer_refuse(slot, FAIL_BAD_REQUEST, "this role may not connect")
 	case _joined(k) >= k.opts.max_peers:
 		_peer_refuse(slot, FAIL_BUSY, k.opts.busy_reason)
+	case h.role != k.opts.reserve_role && _joined_other(k) >= k.opts.max_peers - k.opts.reserve:
+		_peer_refuse(slot, FAIL_BUSY, k.opts.busy_reason) // the rest is kept for reserve_role
 	case:
 		hb: [_HELLO_MAX]u8
 		stream_send(&slot.conn, k.proto.hello_kind, 0, _hello_body(hb[:], k.proto.version, 0))
-		slot.state = .Joined
+		slot.state, slot.role = .Joined, h.role
 		if s := _poll_source(k.set, slot.src); s != nil do s.due = 0
+		_peer_idle_from_now(slot)
 		_server_push(k, Peer_Joined{_peer_handle(slot), h.role})
 	}
 }
@@ -196,6 +212,13 @@ _peer_hello :: proc(slot: ^_Peer_Slot) {
 @(private = "file")
 _joined :: proc(k: ^_Server) -> (n: int) {
 	for slot in k.peers do if slot.state == .Joined do n += 1
+	return
+}
+
+// _joined_other: joined peers not of the reserved role.
+@(private = "file")
+_joined_other :: proc(k: ^_Server) -> (n: int) {
+	for slot in k.peers do if slot.state == .Joined && slot.role != k.opts.reserve_role do n += 1
 	return
 }
 

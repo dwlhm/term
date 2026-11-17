@@ -24,6 +24,14 @@ Server_Opts :: struct {
 	hello_ms:    int,    // 0 = 2000; .Line: the time to read the line
 	max_payload: int,    // 0 = 1 MiB (.Line: 4096); at most 16 MiB
 	busy_reason: string, // FAIL Busy text; "" = "all connections are in use"
+	// idle_ms: a joined peer that sends nothing (not even a keepalive, see
+	// Client_Opts.keepalive_ms) this long is dropped; 0 = never.
+	idle_ms:     int,
+	// reserve slots of max_peers are kept for peers of reserve_role: others
+	// are refused Busy once only that many places are left (a GUI can still
+	// connect when other clients took the rest).
+	reserve:      int,
+	reserve_role: u8,
 }
 
 // Peer is safe to keep: it goes stale (gen) once that peer leaves.

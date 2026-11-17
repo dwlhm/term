@@ -21,7 +21,7 @@ session_open :: proc(c: ^ipc.Client, role: Stream_Role, start := true) -> ipc.Er
 	at, err := session_endpoint(dir_buf[:])
 	if err.kind != .None do return err
 	// A viewer takes image pixels as fds (state sync, Image_Shm); nobody else takes any.
-	opts := ipc.Client_Opts{role = u8(role), accept_fds = role == .Viewer}
+	opts := ipc.Client_Opts{role = u8(role), accept_fds = role == .Viewer, keepalive_ms = SESSION_KEEPALIVE_MS}
 	if start {
 		opts.start = {"", "--core"}
 		opts.log = log_path(log_buf[:], CORE_LOG)

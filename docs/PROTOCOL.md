@@ -44,8 +44,11 @@ no `req`:
 Before 1.0 major and minor must match the core's; patch may differ. A refusal
 is the core's `HELLO`, then `FAIL` with `req` 0, then the core closes: code 6
 (`Version`, the reason names both versions), 5 (`Busy`: every connection slot
-is taken) or 3 (a role that may not connect). A connection that sends no
-HELLO within 2 s is closed.
+is taken; one of the 16 is kept for a window, role 3 `Viewer`) or 3 (a role
+that may not connect). A connection that sends no HELLO within 2 s is closed,
+and one that then sends nothing for 60 s is dropped: a client that only
+listens or waits for a long answer sends a keepalive at least every 20 s, an
+empty `CREDIT` (1) on channel 0 (four zero bytes), which means nothing else.
 
 ### Answers you may get to any request
 

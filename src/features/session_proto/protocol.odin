@@ -15,6 +15,12 @@ import ipc "../../platform/ipc"
 HOLDER_VERSION  :: ipc.Version{0, 0, 2}
 SESSION_VERSION :: ipc.Version{0, 3, 0}
 
+// A client that sends nothing for SESSION_IDLE_MS is dropped (D16, Q6);
+// every client says something at least every SESSION_KEEPALIVE_MS while it
+// waits, so only a dead or stuck one ever is.
+SESSION_IDLE_MS      :: 60_000
+SESSION_KEEPALIVE_MS :: 20_000
+
 STREAM_PROTO_VERSION :: 2 // WELCOME's version on the holder link (HOLDER_VERSION packed)
 
 @(rodata)

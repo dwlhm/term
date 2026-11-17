@@ -33,6 +33,8 @@ _Client :: struct {
 	tickets:     [_CLIENT_TICKETS]_Ticket_Slot,
 	wake:        [2]posix.FD,
 	interrupted: bool, // atomic
+	keepalive_ns:  i64, // Client_Opts.keepalive_ms; 0 = none
+	keepalive_due: i64,
 	allocator:   runtime.Allocator,
 }
 
@@ -53,12 +55,19 @@ _Wait :: enum u8 {
 // conn as far as it can.
 @(private)
 _client_wait :: proc(k: ^_Client, due: i64, watch: posix.FD = -1) -> _Wait {
+	now := time.tick_now()._nsec
+	if k.keepalive_ns > 0 && now >= k.keepalive_due {
+		stream_ack(&k.conn, 0, 0) // a keepalive: no channel 0 credit means anything
+		k.keepalive_due = now + k.keepalive_ns
+	}
+	wake := due
+	if k.keepalive_ns > 0 && (wake < 0 || k.keepalive_due < wake) do wake = k.keepalive_due
 	fds := [3]posix.pollfd{{fd = k.conn.fd, events = {.IN}}, {fd = k.wake[0], events = {.IN}}, {fd = watch, events = {.IN}}}
 	if stream_wants_write(&k.conn) do fds[0].events += {.OUT}
 	timeout := -1
-	if due >= 0 do timeout = int(max(0, (due - time.tick_now()._nsec + 999_999) / 1_000_000))
+	if wake >= 0 do timeout = int(max(0, (wake - now + 999_999) / 1_000_000))
 	n := posix.poll(raw_data(fds[:]), 3 if watch > 0 else 2, i32(timeout))
-	if n == 0 do return .Timeout
+	if n == 0 do return .Timeout if due >= 0 && time.tick_now()._nsec >= due else .Ready // a keepalive is due: the caller waits on
 	if n < 0 do return .Ready // EINTR: the caller looks at the interrupt flag
 	if .OUT in fds[0].revents do stream_flush(&k.conn)
 	if fds[0].revents - {.OUT} != {} do stream_fill(&k.conn)

@@ -21,6 +21,10 @@ Client_Opts :: struct {
 	// accept_fds: take file descriptors the server sends (Stream_Fd). Off, an
 	// fd from the server is closed and the link is a protocol error.
 	accept_fds: bool,
+	// keepalive_ms: while waiting, say something at least this often (an
+	// empty CREDIT on channel 0), so a server's idle_ms never drops a client
+	// that is only listening or waiting for a long answer; 0 = never.
+	keepalive_ms: int,
 }
 
 CALL_DEFAULT :: 5 * time.Second
@@ -113,7 +117,9 @@ client_open :: proc(c: ^Client, at: Endpoint, proto: Protocol, opts := Client_Op
 		_client_free(k)
 		return err
 	}
-	k.conn.accept_fds = o.accept_fds // only after the handshake: HELLO never carries one
+	k.conn.accept_fds = o.accept_fds
+	k.keepalive_ns = i64(o.keepalive_ms) * 1_000_000
+	k.keepalive_due = time.tick_now()._nsec + k.keepalive_ns // only after the handshake: HELLO never carries one
 	c._impl = k
 	return {}
 }
