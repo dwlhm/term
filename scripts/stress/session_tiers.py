@@ -193,9 +193,15 @@ def kill_holder():
     left = [p for p in progs if alive(p)]
     print("  %d program processes before, %d left" % (len(progs), len(left)))
     check(not left, "no orphans: every program ended with its holder")
-    ls = session_ls()
-    rows = ls.strip().split("\n")[1:]
-    check(rows and all(r.split()[1] == "exited" for r in rows), "core reports every session exited")
+    # The core learns of the holder's death from the link going down: wait for it.
+    deadline = time.time() + 5
+    while True:
+        rows = session_ls().strip().split("\n")[1:]
+        exited = rows and all(r.split()[1] == "exited" for r in rows)
+        if exited or time.time() > deadline:
+            break
+        time.sleep(0.05)
+    check(exited, "core reports every session exited")
     for r in rows:
         subprocess.run([TERM, "session", "kill", r.split()[0]], env=ENV, check=False)
 

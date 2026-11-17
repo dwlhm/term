@@ -5,6 +5,7 @@ package feature_session_client
 
 import "core:sync"
 import proto "../session_proto"
+import ss "../../../packages/state_sync"
 import ipc "../../platform/ipc"
 import session "../session"
 
@@ -29,7 +30,7 @@ client_create :: proc(c: ^Client, spec: ^proto.Spawn_Msg) -> ^session.Terminal_S
 	msg: [16 * 1024]u8
 	w := ipc.wire_writer(msg[:])
 	proto.enc_spawn(&w, spec)
-	if c.sync_caps != 0 do ipc.ww_u64(&w, c.sync_caps) // Create_Request.caps
+	proto.enc_create_tail(&w, {caps = c.sync_caps, model = ss.model_pack(ss.MODEL_VERSION)})
 	l := _new_link(c, spec.size) if w.ok else nil
 	if l == nil do return nil
 	if !_enqueue(c, .Create, _link_key(c, l), ipc.wire_bytes_written(&w)) {
@@ -56,7 +57,7 @@ _send_attach :: proc(c: ^Client, l: ^Client_Link, req: proto.Attach_Msg) -> bool
 	msg: [64]u8
 	w := ipc.wire_writer(msg[:])
 	m := req
-	m.caps = c.sync_caps
+	m.caps, m.model = c.sync_caps, ss.model_pack(ss.MODEL_VERSION)
 	proto.enc_attach(&w, m)
 	return _enqueue(c, .Attach, _link_key(c, l), ipc.wire_bytes_written(&w))
 }

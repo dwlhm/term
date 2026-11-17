@@ -5,6 +5,8 @@ package state_sync_tests
 // core's snapshot, semantic input reaches the program, an observer's does not.
 
 import "core:os"
+import "core:fmt"
+import "core:slice"
 import "core:strings"
 import "core:testing"
 import "core:time"
@@ -34,7 +36,7 @@ _sync_attach :: proc(t: ^testing.T, sc: ^_Sync_Client, id: u32, observe := false
 	b: [64]u8
 	w := ipc.wire_writer(b[:])
 	caps := ss.Caps{.State_Sync, .Semantic_Input}
-	m := proto.Attach_Msg{id = id, size = {cols = 40, rows = 8}, observe = observe, caps = transmute(u64)caps}
+	m := proto.Attach_Msg{id = id, size = {cols = 40, rows = 8}, observe = observe, caps = transmute(u64)caps, model = ss.model_pack(ss.MODEL_VERSION)}
 	if budget_min != 0 do m.budget_min, m.budget_max = budget_min, ss.DEFAULT_HISTORY_MAX
 	proto.enc_attach(&w, m)
 	rig.cli_send(&sc.cli, proto.MSG_ATTACH, ipc.wire_bytes_written(&w))
@@ -271,4 +273,34 @@ _wait :: proc(v: ^rig.View, sess: ^session.Terminal_Session, ok: proc(s: ^sessio
 	deadline := time.tick_now()._nsec + 5_000_000_000
 	for !ok(sess) && time.tick_now()._nsec < deadline do rig.view_pump(v, 20)
 	return ok(sess)
+}
+
+// SS33: a viewer of another model minor (before 1.0: unstable) is refused
+// with both versions named; one of another patch gets state sync.
+@(test)
+test_ss33_model_versions :: proc(t: ^testing.T) {
+	tiers := rig.tiers_start()
+	defer testing.expect(t, rig.tiers_stop(tiers), "tiers end")
+	v := rig.view_open()
+	s := rig.view_sh(v, "echo READY; /bin/sleep 100")
+	id := rig.view_attached(v, s)
+	defer rig.view_close(v)
+	attach :: proc(t: ^testing.T, id: u32, model: ss.Model_Version) -> (f: rig.Cli_Frame, ok: bool) {
+		conn: rig.Cli
+		if !rig.cli_conn(&conn) do return
+		defer rig.cli_close(&conn)
+		b: [64]u8
+		w := ipc.wire_writer(b[:])
+		caps := ss.Caps{.State_Sync, .Semantic_Input}
+		proto.enc_attach(&w, {id = id, size = {cols = 40, rows = 8}, caps = transmute(u64)caps, model = ss.model_pack(model)})
+		rig.cli_send(&conn, proto.MSG_ATTACH, ipc.wire_bytes_written(&w))
+		f, ok = rig.cli_answer(&conn, proto.MSG_ATTACHED, 3000)
+		f.payload = slice.clone(f.payload, context.temp_allocator)
+		return
+	}
+	ours := ss.MODEL_VERSION
+	f, ok := attach(t, id, {ours.major, ours.minor + 1, 0})
+	testing.expectf(t, ok && f.kind == proto.MSG_FAIL && strings.contains(string(f.payload), fmt.tprintf("client %d.%d.0, core %d.%d.%d", ours.major, ours.minor + 1, ours.major, ours.minor, ours.patch)), "another minor is refused, naming both: %q", string(f.payload))
+	f2, ok2 := attach(t, id, {ours.major, ours.minor, ours.patch + 1})
+	testing.expect(t, ok2 && f2.kind == proto.MSG_ATTACHED, "another patch gets state sync")
 }

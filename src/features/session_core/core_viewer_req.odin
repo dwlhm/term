@@ -8,6 +8,7 @@ import "core:fmt"
 import "core:strings"
 import terminal "../../core/terminal"
 import proto "../session_proto"
+import ss "../../../packages/state_sync"
 import ipc "../../platform/ipc"
 
 core_viewer_request :: proc(c: ^Core, req: ^ipc.Request) {
@@ -42,6 +43,10 @@ _create :: proc(c: ^Core, req: ^ipc.Request) {
 		core_viewer_fail(c, req, .Unsupported, "a viewer asks for state sync or a raw stream")
 		return
 	}
+	if reason := core_sync_model_problem(m.caps, m.model); reason != "" {
+		core_viewer_fail(c, req, .Unsupported, reason)
+		return
+	}
 	s := core_session_create(c, m.raw, m.spec.size)
 	if s == nil {
 		core_viewer_fail(c, req, .Spawn_Failed, "no holder or no free session slot")
@@ -49,13 +54,13 @@ _create :: proc(c: ^Core, req: ^ipc.Request) {
 	}
 	if m.caps == 0 {
 		// Created for someone else to attach (`term session new`): no channel.
-		b: [16]u8
+		b: [20]u8
 		w := ipc.wire_writer(b[:])
-		ipc.ww_u32(&w, s.id); ipc.ww_u32(&w, 0); ipc.ww_u64(&w, 0)
+		ipc.ww_u32(&w, s.id); ipc.ww_u32(&w, 0); ipc.ww_u64(&w, 0); ipc.ww_u32(&w, ss.model_pack(ss.MODEL_VERSION))
 		ipc.reply(&c.srv, req^, ipc.wire_bytes_written(&w))
 		return
 	}
-	if !core_attach(c, s, req, {id = s.id, size = m.spec.size, caps = m.caps, budget_min = m.budget_min, budget_max = m.budget_max}) do core_viewer_fail(c, req, .Busy, "no free attach slot")
+	if !core_attach(c, s, req, {id = s.id, size = m.spec.size, caps = m.caps, budget_min = m.budget_min, budget_max = m.budget_max, model = m.model}) do core_viewer_fail(c, req, .Busy, "no free attach slot")
 }
 
 @(private = "file")
@@ -67,6 +72,7 @@ _attach :: proc(c: ^Core, req: ^ipc.Request) {
 	case s == nil:                   core_viewer_fail(c, req, .Not_Found, "no such session")
 	case s.exited:                   core_viewer_fail(c, req, .Exited, "session has exited")
 	case core_sync_grant(m.caps) == {}: core_viewer_fail(c, req, .Unsupported, "a viewer asks for state sync or a raw stream")
+	case core_sync_model_problem(m.caps, m.model) != "": core_viewer_fail(c, req, .Unsupported, core_sync_model_problem(m.caps, m.model))
 	case !core_attach(c, s, req, m): core_viewer_fail(c, req, .Busy, "too many viewers on this session")
 	case:                            core_broadcast_row(c, s)
 	}

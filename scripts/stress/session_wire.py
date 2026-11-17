@@ -20,6 +20,7 @@ CAP_STATE_SYNC, CAP_SEMANTIC_INPUT, CAP_RAW_STREAM = 1 << 0, 1 << 1, 1 << 5
 CAPS_TYPIST = CAP_STATE_SYNC | CAP_SEMANTIC_INPUT  # frames it never reads, input it sends
 ROLE_VIEWER = 3
 PROTO_VERSION = 0x000300  # session link 0.3.0 (major<<16 | minor<<8 | patch)
+MODEL_VERSION = 0x000100  # state_sync model 0.1.0: a state-sync attach must name it
 
 
 def _str(b):
@@ -107,11 +108,11 @@ class Link:
 
     def create(self, argv, cols=80, rows=24, caps=CAP_RAW_STREAM):
         spec = _str(b"") + struct.pack("<I", len(argv)) + b"".join(_str(a.encode()) for a in argv)
-        spec += struct.pack("<I", 0) + _str(b"/tmp") + _size(cols, rows) + struct.pack("<Q", caps)
+        spec += struct.pack("<I", 0) + _str(b"/tmp") + _size(cols, rows) + struct.pack("<QQQI", caps, 0, 0, MODEL_VERSION)
         return self._attached(self.request(CREATE, spec))
 
     def attach(self, sid, cols=80, rows=24, caps=CAP_RAW_STREAM, observe=False):
-        body = struct.pack("<I", sid) + _size(cols, rows) + struct.pack("<BQ", observe, caps)
+        body = struct.pack("<I", sid) + _size(cols, rows) + struct.pack("<BQQQI", observe, caps, 0, 0, MODEL_VERSION)
         return self._attached(self.request(ATTACH, body))[1]
 
     def type_raw(self, channel, data):

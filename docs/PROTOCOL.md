@@ -76,10 +76,13 @@ Each session tracks command execution sequence and completion:
 - `has_cmd_exit`: True when the previous command has finished with an exit status.
 - `last_cmd_exit`: The exit status of the previous command.
 
-`CREATE` (61: a Spawn_Msg, then u64 caps and two u64 history budget bytes)
-and `ATTACH` (63: u32 session · size · bool observe · u64 caps · u64 budget
-min · u64 budget max) answer `ATTACHED` (82): u32 session · u32 channel · u64
-granted caps. The core is the only parser: an attach never gets PTY bytes to
+`CREATE` (61: a Spawn_Msg, then u64 caps · u64 budget min · u64 budget max ·
+u32 model) and `ATTACH` (63: u32 session · size · bool observe · u64 caps ·
+u64 budget min · u64 budget max · u32 model) answer `ATTACHED` (82): u32
+session · u32 channel · u64 granted caps · u32 core model. `model` is the
+state_sync model version (major<<16 · minor<<8 · patch); a state-sync attach
+whose model the core cannot serve (before 1.0: another major or minor) fails
+with 8 and a reason naming both versions. The core is the only parser: an attach never gets PTY bytes to
 parse and never types bytes. Caps (state_sync `Cap` bits) pick what it gets:
 
 - **State sync** (bit 0 `STATE_SYNC`, with 1 `SEMANTIC_INPUT`, 2 `IMAGES`,

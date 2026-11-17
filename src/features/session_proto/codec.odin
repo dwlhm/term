@@ -106,11 +106,13 @@ enc_attach :: proc(w: ^ipc.Wire_Writer, m: Attach_Msg) {
 	ipc.ww_u64(w, m.caps)
 	ipc.ww_u64(w, m.budget_min)
 	ipc.ww_u64(w, m.budget_max)
+	ipc.ww_u32(w, m.model)
 }
 
 dec_attach :: proc(r: ^ipc.Wire_Reader) -> (m: Attach_Msg) {
 	m.id, m.size, m.observe, m.caps = ipc.wr_u32(r), dec_size(r), ipc.wr_bool(r), ipc.wr_u64(r)
 	if r.ok && r.off < len(r.buf) do m.budget_min, m.budget_max = ipc.wr_u64(r), ipc.wr_u64(r)
+	if r.ok && r.off < len(r.buf) do m.model = ipc.wr_u32(r)
 	return
 }
 

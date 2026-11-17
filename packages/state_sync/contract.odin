@@ -28,6 +28,10 @@ Model_Version :: struct { major, minor, patch: u8 }
 
 MODEL_VERSION :: Model_Version{0, 1, 0}
 
+// model_pack / model_unpack: the version as a u32 (major << 16 | minor << 8 | patch), as on the wire.
+model_pack :: proc(v: Model_Version) -> u32 { return u32(v.major) << 16 | u32(v.minor) << 8 | u32(v.patch) }
+model_unpack :: proc(n: u32) -> Model_Version { return {u8(n >> 16), u8(n >> 8), u8(n)} }
+
 // model_compatible: before 1.0 major and minor must match (unstable); from 1.0
 // on a minor only adds kinds and tail fields, so the major decides.
 model_compatible :: proc(a, b: Model_Version) -> bool {

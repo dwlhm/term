@@ -5,6 +5,7 @@ package feature_session_core
 // back acknowledgements and semantic input. A frame goes out once the screen
 // changed since the last one and the viewer is not too far behind (D3).
 
+import "core:fmt"
 import "core:mem/virtual"
 import ss "../../../packages/state_sync"
 import ssb "../../../packages/state_sync/build"
@@ -25,6 +26,16 @@ core_sync_grant :: proc(want: u64) -> ss.Caps {
 	if .State_Sync in asked do return asked & CORE_SYNC_CAPS
 	if .Raw_Stream in asked do return {.Raw_Stream}
 	return {}
+}
+
+// core_sync_model_problem: why a viewer asking for want cannot have state
+// sync in model version model ("" = it can, or it asks for no state sync).
+core_sync_model_problem :: proc(want: u64, model: u32) -> string {
+	if .State_Sync not_in transmute(ss.Caps)want do return ""
+	theirs := ss.model_unpack(model)
+	if ss.model_compatible(theirs, ss.MODEL_VERSION) do return ""
+	ours := ss.MODEL_VERSION
+	return fmt.tprintf("state sync model: client %d.%d.%d, core %d.%d.%d", theirs.major, theirs.minor, theirs.patch, ours.major, ours.minor, ours.patch)
 }
 
 // core_sync_open makes a an attach of frames; its first frame (a new epoch)

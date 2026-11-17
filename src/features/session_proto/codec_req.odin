@@ -20,7 +20,17 @@ dec_create :: proc(r: ^ipc.Wire_Reader) -> (m: Create_Request) {
 	m.raw = r.buf[start:r.off]
 	if r.ok && r.off < len(r.buf) do m.caps = ipc.wr_u64(r)
 	if r.ok && r.off < len(r.buf) do m.budget_min, m.budget_max = ipc.wr_u64(r), ipc.wr_u64(r)
+	if r.ok && r.off < len(r.buf) do m.model = ipc.wr_u32(r)
 	return
+}
+
+// enc_create_tail writes what follows the Spawn_Msg of a CREATE that attaches
+// its creator (caps, history budget, model version).
+enc_create_tail :: proc(w: ^ipc.Wire_Writer, m: Create_Request) {
+	ipc.ww_u64(w, m.caps)
+	ipc.ww_u64(w, m.budget_min)
+	ipc.ww_u64(w, m.budget_max)
+	ipc.ww_u32(w, m.model)
 }
 
 enc_observe_req :: proc(w: ^ipc.Wire_Writer, m: Observe_Request) { ipc.ww_u32(w, m.id); ipc.ww_u32(w, m.lines) }

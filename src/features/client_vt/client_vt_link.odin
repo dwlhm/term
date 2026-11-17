@@ -27,7 +27,7 @@ _open :: proc(cl: ^Client, id: u32) -> bool {
 	b: [64]u8
 	w := ipc.wire_writer(b[:])
 	caps := ss.Caps{.State_Sync, .Semantic_Input}
-	proto.enc_attach(&w, {id = id, size = cl.size, caps = transmute(u64)caps, budget_min = CLIENT_VT_HISTORY.min, budget_max = CLIENT_VT_HISTORY.max})
+	proto.enc_attach(&w, {id = id, size = cl.size, caps = transmute(u64)caps, budget_min = CLIENT_VT_HISTORY.min, budget_max = CLIENT_VT_HISTORY.max, model = ss.model_pack(ss.MODEL_VERSION)})
 	a, err := ipc.client_call(&cl.link, proto.MSG_ATTACH, ipc.wire_bytes_written(&w))
 	if err.kind != .None {
 		cl.reason = proto.error_text(err)

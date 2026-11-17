@@ -147,6 +147,9 @@ Attach_Msg :: struct {
 	// budget_min/max: state_sync.History_Budget in bytes (tail fields after
 	// caps; 0 = the core's default).
 	budget_min, budget_max: u64,
+	// model: the state_sync model version the viewer speaks (packed like a
+	// transport version); a state-sync attach of an incompatible one fails.
+	model: u32,
 }
 
 Session_State :: enum u8 { Idle = 1, Busy, Exited }

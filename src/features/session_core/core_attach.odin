@@ -21,9 +21,10 @@ core_attach :: proc(c: ^Core, s: ^Core_Session, req: ^ipc.Request, m: proto.Atta
 	channel, ok := ipc.server_stream_open(&c.srv, req.peer, true)
 	if !ok do return false
 	granted := core_sync_grant(m.caps)
-	b: [16]u8
+	b: [20]u8
 	w := ipc.wire_writer(b[:])
 	ipc.ww_u32(&w, s.id); ipc.ww_u32(&w, channel); ipc.ww_u64(&w, transmute(u64)granted)
+	ipc.ww_u32(&w, ss.model_pack(ss.MODEL_VERSION))
 	ipc.reply(&c.srv, req^, ipc.wire_bytes_written(&w))
 	a := &s.attaches[slot]
 	raw := .State_Sync not_in granted

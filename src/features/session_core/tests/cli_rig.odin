@@ -164,7 +164,7 @@ CLI_SYNC_CAPS :: ss.Caps{.State_Sync, .Semantic_Input}
 cli_attach_channel :: proc(conn: ^Cli, id: u32, caps := CLI_SYNC_CAPS, observe := false) -> (u32, bool) {
 	b: [64]u8
 	w := ipc.wire_writer(b[:])
-	proto.enc_attach(&w, {id = id, size = {cols = 80, rows = 24}, observe = observe, caps = transmute(u64)caps})
+	proto.enc_attach(&w, {id = id, size = {cols = 80, rows = 24}, observe = observe, caps = transmute(u64)caps, model = ss.model_pack(ss.MODEL_VERSION)})
 	cli_send(conn, proto.MSG_ATTACH, ipc.wire_bytes_written(&w))
 	for {
 		f, got := cli_frame(conn, 3000)
