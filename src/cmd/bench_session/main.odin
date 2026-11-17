@@ -344,6 +344,7 @@ bench_suite2_damage :: proc() -> Benchmark_Result {
 bench_suite2_egc :: proc() -> Benchmark_Result {
 	pool: egc.Egc_Pool
 	egc.egc_pool_init(&pool)
+	defer egc.egc_pool_destroy(&pool)
 
 	sample_cluster := []rune{'a', 0x0301, 0x0302}
 
@@ -354,8 +355,7 @@ bench_suite2_egc :: proc() -> Benchmark_Result {
 	for i in 0..<ITERS {
 		start := time.tick_now()
 		for _ in 0..<SAMPLE_BATCH {
-			idx, _ := egc.egc_pool_alloc(&pool, sample_cluster)
-			egc.egc_pool_release(&pool, idx)
+			_, _ = egc.egc_pool_alloc(&pool, sample_cluster) // a cluster seen before: the dedup lookup
 		}
 		samples[i] = _batch_ns(start)
 	}

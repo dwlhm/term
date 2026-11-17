@@ -3,6 +3,9 @@ package state_sync_tests
 // Contract test for State Sync v1 images (SS17): IMAGE_DEFINE once per id,
 // explicit placements, unplace on delete, and animation frames.
 
+import "core:encoding/base64"
+import "core:fmt"
+import "core:strings"
 import "core:testing"
 import ss ".."
 import terminal "../../../src/core/terminal"
@@ -160,4 +163,32 @@ test_ss17_placeholders_become_placements :: proc(t: ^testing.T) {
 	f4, ok4 := rig_pump(t, r)
 	if !ok4 do return
 	testing.expectf(t, len(f4.unplaces) == 2 && len(r.mirror.places) == 0, "delete: %d unplaced, %d held", len(f4.unplaces), len(r.mirror.places))
+}
+
+// A full-size placeholder image: every cell its own cluster (4800 of them),
+// far past what a small cluster pool holds; every row becomes one placement.
+@(test)
+test_ss17_large_placeholder_image :: proc(t: ^testing.T) {
+	C, R :: 120, 40
+	r := rig_open(t, R, C)
+	defer rig_close(r)
+	terminal.terminal_register_extension(&r.term, extension.kitty_graphics_extension_make())
+	px := make([]u8, C * R * 4, context.temp_allocator)
+	head := fmt.tprintf("\x1b_Ga=T,U=1,i=6,f=32,s=%d,v=%d,c=%d,r=%d,q=2;%s\x1b\\", C, R, C, R, base64.encode(px, allocator = context.temp_allocator))
+	rig_feed(r, head)
+	b := strings.builder_make(context.temp_allocator)
+	strings.write_string(&b, "\x1b[38;5;6m")
+	for row in 0 ..< R {
+		fmt.sbprintf(&b, "\x1b[%d;1H", row + 1)
+		for col in 0 ..< C {
+			strings.write_rune(&b, extension.KITTY_PLACEHOLDER)
+			strings.write_rune(&b, extension.KITTY_DIACRITICS[row])
+			strings.write_rune(&b, extension.KITTY_DIACRITICS[col])
+		}
+	}
+	rig_feed(r, strings.to_string(b))
+	f, ok := rig_pump(t, r)
+	if !ok do return
+	if !testing.expectf(t, len(f.places) == R, "want %d placements, got %d", R, len(f.places)) do return
+	for p in f.places do testing.expectf(t, p.image == 6 && p.col == 0 && p.cols == C && p.src == {0, u32(p.line), C, 1}, "placement %v", p)
 }

@@ -57,7 +57,8 @@ terminal_init :: proc(t: ^Terminal, rows, cols: int, allocator: runtime.Allocato
 	grid.grid_init(&t.alt_grid, t.rows, t.cols, allocator, 0)
 	damage.damage_init(&t.damage, t.rows, t.cols, allocator)
 	damage.damage_init(&t.alt_damage, t.rows, t.cols, allocator)
-	egc.egc_pool_init(&t.egc_pool)
+	egc.egc_pool_init(&t.egc_pool, allocator)
+	t.egc_pool.on_full, t.egc_pool.user = _terminal_egc_live, t
 	extension.registry_init(&t.extensions)
 	extension.hyperlinks_init(&t.hyperlinks, _terminal_set_active_link)
 	parser.parser_init(&t.parser, t.rows, t.cols)
@@ -218,7 +219,7 @@ terminal_destroy :: proc(t: ^Terminal) {
 	damage.damage_destroy(&t.alt_damage)
 	extension.registry_destroy(&t.extensions)
 	parser.parser_destroy(&t.parser)
-	egc.egc_pool_init(&t.egc_pool)
+	egc.egc_pool_destroy(&t.egc_pool)
 	t.rows = 0
 	t.cols = 0
 }
@@ -228,7 +229,7 @@ terminal_reset :: proc(t: ^Terminal) {
 	terminal_surfaces_reset(t)
 	grid.grid_clear_all(&t.grid, &t.damage)
 	grid.grid_clear_history(&t.grid)
-	egc.egc_pool_init(&t.egc_pool)
+	egc.egc_pool_reset(&t.egc_pool)
 	parser.parser_reset(&t.parser, t.rows, t.cols)
 	extension.registry_dispatch_clear(&t.extensions, 3, rawptr(t))
 }
@@ -333,7 +334,6 @@ terminal_consume_damage :: proc(t: ^Terminal) -> damage.Damage_Journal {
 terminal_get_egc_runes :: proc(t: ^Terminal, char_or_index: rune) -> []rune {
 	if t == nil do return nil
 	idx := int(char_or_index - egc.EGC_INDEX_BASE) if char_or_index >= egc.EGC_INDEX_BASE else int(char_or_index)
-	if idx < 0 || idx >= egc.MAX_EGC_ENTRIES do return nil
 	return egc.egc_pool_get(&t.egc_pool, idx)
 }
 

@@ -28,6 +28,7 @@ test_cell_layout :: proc(t: ^testing.T) {
 test_egc_pool :: proc(t: ^testing.T) {
 	pool: egc.Egc_Pool
 	egc.egc_pool_init(&pool)
+	defer egc.egc_pool_destroy(&pool)
 
 	runes1 := []rune{'e', 0x0301} // é with combining acute
 	idx1, ok1 := egc.egc_pool_alloc(&pool, runes1)
@@ -43,9 +44,7 @@ test_egc_pool :: proc(t: ^testing.T) {
 	testing.expect_value(t, got[0], 'e')
 	testing.expect_value(t, got[1], rune(0x0301))
 
-	egc.egc_pool_release(&pool, idx1)
-	egc.egc_pool_release(&pool, idx2)
-	testing.expect_value(t, pool.active_cnt, 0)
+	testing.expect_value(t, egc.egc_pool_live(&pool), 1)
 }
 
 @test
