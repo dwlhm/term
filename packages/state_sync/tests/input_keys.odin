@@ -60,7 +60,7 @@ _ss9_keys :: proc(t: ^testing.T, term: ^terminal.Terminal, flags: u8, app: bool)
 	for ev in SS9_KEYS {
 		clear(&out)
 		inp: ss.Input = ev
-		err := core.core_encode_input(term, inp, &out)
+		err := core.core_encode_input(&term.parser, inp, &out)
 		if !testing.expect_value(t, err, ss.Error.None) do return false
 		res, ok := ie.encode_key(ev, ie.Key_Modes{app_cursor = app, kitty_flags = flags})
 		if !testing.expect(t, ok, "the sample key has no byte form") do return false

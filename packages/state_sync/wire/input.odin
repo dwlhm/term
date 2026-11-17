@@ -1,6 +1,7 @@
 package state_sync_wire
 
-// Semantic input (D7) and acknowledgements ↔ bytes. One input is one record.
+// Semantic input (D7) and acknowledgements ↔ bytes. One input is one record,
+// after an IN_GRID record when it is meant for an OSC 8400 surface (D9).
 
 import ss ".."
 import ie "../../../src/core/terminal/input_encode"
@@ -14,9 +15,13 @@ IN_FOCUS  :: u8(5)
 IN_RESIZE :: u8(6)
 IN_RAW    :: u8(7)
 IN_SURFACE :: u8(8)
+IN_GRID    :: u8(9) // u16 grid the next input is for; absent = grid 0
 
-encode_input :: proc(input: ss.Input, out: ^[dynamic]u8) {
+encode_input :: proc(input: ss.Input, grid: ss.Grid_Id, out: ^[dynamic]u8) {
 	w := Writer{out}
+	if grid != 0 {
+		at := begin_record(w, IN_GRID); put_u16(w, u16(grid)); end_record(w, at)
+	}
 	switch e in input {
 	case ie.Key_Event:
 		at := begin_record(w, IN_KEY)
@@ -51,18 +56,24 @@ encode_input :: proc(input: ss.Input, out: ^[dynamic]u8) {
 
 // decode_input reads one input record; ok = false for a malformed or unknown
 // one (a client of a newer version may send kinds this core does not know).
-decode_input :: proc(msg: []u8) -> (input: ss.Input, ok: bool) {
+decode_input :: proc(msg: []u8) -> (input: ss.Input, grid: ss.Grid_Id, ok: bool) {
 	r := ipc.wire_reader(msg)
 	rec := next_record(&r) or_return
+	if rec.kind == IN_GRID {
+		g := ipc.wire_reader(rec.body)
+		grid = ss.Grid_Id(ipc.wr_u16(&g))
+		if !g.ok || grid == 0 do return
+		rec = next_record(&r) or_return
+	}
 	b := ipc.wire_reader(rec.body)
 	switch rec.kind {
 	case IN_KEY:
 		k, ch, mods, kind := ipc.wr_u8(&b), ipc.wr_u32(&b), ipc.wr_u8(&b), ipc.wr_u8(&b)
-		if k > u8(max(ie.Key)) || kind < 1 || kind > 3 || mods > 0xF do return nil, false
+		if k > u8(max(ie.Key)) || kind < 1 || kind > 3 || mods > 0xF do return nil, 0, false
 		input = ie.Key_Event{key = ie.Key(k), char = rune(ch), mods = transmute(ie.Mods)mods, kind = ie.Key_Event_Kind(kind)}
 	case IN_MOUSE:
 		kind, button, mods := ipc.wr_u8(&b), ipc.wr_u8(&b), ipc.wr_u8(&b)
-		if kind > u8(max(ie.Mouse_Kind)) || button > u8(max(ie.Mouse_Button)) || mods > 0xF do return nil, false
+		if kind > u8(max(ie.Mouse_Kind)) || button > u8(max(ie.Mouse_Button)) || mods > 0xF do return nil, 0, false
 		ev := ie.Mouse_Event{kind = ie.Mouse_Kind(kind), button = ie.Mouse_Button(button), mods = transmute(ie.Mods)mods}
 		ev.col, ev.row, ev.px, ev.py = int(ipc.wr_u32(&b)), int(ipc.wr_u32(&b)), int(ipc.wr_u32(&b)), int(ipc.wr_u32(&b))
 		input = ev
@@ -76,11 +87,11 @@ decode_input :: proc(msg: []u8) -> (input: ss.Input, ok: bool) {
 	case IN_RAW:    input = ss.Raw_Input{bytes = ipc.wr_bytes(&b)}
 	case IN_SURFACE:
 		op := ipc.wr_u8(&b)
-		if op > u8(max(ss.Surface_Op)) do return nil, false
+		if op > u8(max(ss.Surface_Op)) do return nil, 0, false
 		input = ss.Surface_Input{op = ss.Surface_Op(op), id = ss.Grid_Id(ipc.wr_u16(&b)), cols = ipc.wr_u16(&b), rows = ipc.wr_u16(&b)}
-	case:           return nil, false
+	case:           return nil, 0, false
 	}
-	return input, b.ok
+	return input, grid, b.ok
 }
 
 // Acks are a bare u64 seq.

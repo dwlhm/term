@@ -84,7 +84,7 @@ _stitch_wheel :: proc(t: ^terminal.Terminal, down: bool, out: []u8) -> int {
 		px   = (col - 1) * cw + 1, py = (row - 1) * ch + 1,
 	}
 	enc := make([dynamic]u8, 0, ie.ENCODED_MAX, context.temp_allocator)
-	if core_encode_input(t, ev, &enc) != .None do return 0
+	if core_encode_input(&t.parser, ev, &enc) != .None do return 0
 	return copy(out, enc[:])
 }
 

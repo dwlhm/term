@@ -8,11 +8,12 @@ package feature_session_core
 
 import "core:unicode/utf8"
 import ss "../../../packages/state_sync"
-import terminal "../../core/terminal"
+import parser "../../core/terminal/parser"
 
-// core_raw_filter appends what of raw may reach t's program to out;
+// core_raw_filter appends what of raw may reach the program reading the grid
+// of parser p to out;
 // .Bad_Input (out unchanged) for invalid UTF-8 text or an oversized input.
-core_raw_filter :: proc(t: ^terminal.Terminal, raw: []u8, out: ^[dynamic]u8) -> ss.Error {
+core_raw_filter :: proc(p: ^parser.Parser, raw: []u8, out: ^[dynamic]u8) -> ss.Error {
 	if len(raw) > ss.INPUT_MAX_BYTES do return .Bad_Input
 	start := len(out)
 	for i := 0; i < len(raw); {
@@ -26,7 +27,7 @@ core_raw_filter :: proc(t: ^terminal.Terminal, raw: []u8, out: ^[dynamic]u8) -> 
 			i += n
 			continue
 		}
-		n, keep := _escape(t, raw[i:])
+		n, keep := _escape(p, raw[i:])
 		if keep do append(out, ..raw[i:][:n])
 		i += n
 	}
@@ -42,11 +43,11 @@ _text_run :: proc(b: []u8) -> int {
 
 // _escape measures the sequence at b[0] = ESC and says whether it may pass.
 @(private = "file")
-_escape :: proc(t: ^terminal.Terminal, b: []u8) -> (n: int, keep: bool) {
+_escape :: proc(p: ^parser.Parser, b: []u8) -> (n: int, keep: bool) {
 	if len(b) < 2 do return len(b), true // a lone ESC: the Escape key
 	switch b[1] {
 	case '[':
-		return _csi(t, b)
+		return _csi(p, b)
 	case ']', 'P', '_', '^', 'X':
 		return _string_end(b), false // OSC, DCS, APC, PM, SOS: never typed
 	case 'O':
@@ -67,7 +68,7 @@ _string_end :: proc(b: []u8) -> int {
 
 // _csi classifies a CSI sequence by its marker, parameters and final byte.
 @(private = "file")
-_csi :: proc(t: ^terminal.Terminal, b: []u8) -> (n: int, keep: bool) {
+_csi :: proc(p: ^parser.Parser, b: []u8) -> (n: int, keep: bool) {
 	i := 2
 	marker: u8
 	if i < len(b) && b[i] >= '<' && b[i] <= '?' {
@@ -82,7 +83,7 @@ _csi :: proc(t: ^terminal.Terminal, b: []u8) -> (n: int, keep: bool) {
 	if i >= len(b) do return len(b), true // cut short: let it through as typed
 	final := b[i]
 	n = i + 1
-	mouse := t.parser.mouse_mode != .None
+	mouse := p.mouse_mode != .None
 	switch {
 	case marker == '<':
 		return n, mouse && (final == 'M' || final == 'm') // SGR mouse
@@ -93,7 +94,7 @@ _csi :: proc(t: ^terminal.Terminal, b: []u8) -> (n: int, keep: bool) {
 	case final == 'M':
 		return n, mouse // urxvt mouse
 	case (final == 'I' || final == 'O') && len(params) == 0:
-		return n, t.parser.report_focus
+		return n, p.report_focus
 	case final == 'c', final == 'n', final == 't':
 		return n, false // DA1, DSR status, window reports: answers, not keys
 	case final == 'y' && inter < i && b[inter] == '$':

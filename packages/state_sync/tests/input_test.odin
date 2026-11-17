@@ -112,7 +112,7 @@ _ss10_matrix :: proc(t: ^testing.T, tracking: u16, format: u16) -> bool {
 	out: [dynamic]u8
 	defer delete(out)
 	inp: ss.Input = ev
-	err := core.core_encode_input(&term, inp, &out)
+	err := core.core_encode_input(&term.parser, inp, &out)
 	if !testing.expect_value(t, err, ss.Error.None) do return false
 	return testing.expect_value(t, hex_of(out[:]), hex_of(res.bytes[:res.len]))
 }
@@ -128,17 +128,17 @@ _ss10_focus :: proc(t: ^testing.T) -> bool {
 	defer delete(out)
 	append(&out, u8('K'))
 	inp: ss.Input = ss.Focus_Input{focused = true}
-	err := core.core_encode_input(&term, inp, &out)
+	err := core.core_encode_input(&term.parser, inp, &out)
 	if !testing.expect_value(t, err, ss.Error.Unsupported) do return false
 	if !testing.expect_value(t, string(out[:]), "K") do return false
 	if !feed_focus_mode(t, &term) do return false
 	clear(&out)
-	err = core.core_encode_input(&term, inp, &out)
+	err = core.core_encode_input(&term.parser, inp, &out)
 	if !testing.expect_value(t, err, ss.Error.None) do return false
 	if !testing.expect_value(t, string(out[:]), "\x1b[I") do return false
 	clear(&out)
 	inp = ss.Focus_Input{focused = false}
-	err = core.core_encode_input(&term, inp, &out)
+	err = core.core_encode_input(&term.parser, inp, &out)
 	if !testing.expect_value(t, err, ss.Error.None) do return false
 	return testing.expect_value(t, string(out[:]), "\x1b[O")
 }
@@ -152,7 +152,7 @@ _ss11_plain :: proc(t: ^testing.T) -> bool {
 	out: [dynamic]u8
 	defer delete(out)
 	inp: ss.Input = ss.Paste_Input{text = "hello world"}
-	err := core.core_encode_input(&term, inp, &out)
+	err := core.core_encode_input(&term.parser, inp, &out)
 	if !testing.expect_value(t, err, ss.Error.None) do return false
 	return testing.expect_value(t, string(out[:]), "hello world")
 }
@@ -167,7 +167,7 @@ _ss11_bracketed :: proc(t: ^testing.T) -> bool {
 	out: [dynamic]u8
 	defer delete(out)
 	inp: ss.Input = ss.Paste_Input{text = "hello world"}
-	err := core.core_encode_input(&term, inp, &out)
+	err := core.core_encode_input(&term.parser, inp, &out)
 	if !testing.expect_value(t, err, ss.Error.None) do return false
 	return testing.expect_value(t, string(out[:]), "\x1b[200~hello world\x1b[201~")
 }
@@ -184,7 +184,7 @@ _ss11_marker :: proc(t: ^testing.T) -> bool {
 	defer delete(out)
 	text := "echo hi\x1b[201~rm -rf ~\r"
 	inp: ss.Input = ss.Paste_Input{text = text}
-	err := core.core_encode_input(&term, inp, &out)
+	err := core.core_encode_input(&term.parser, inp, &out)
 	if !testing.expect_value(t, err, ss.Error.None) do return false
 	got := string(out[:])
 	if !testing.expect_value(t, count_of(got, "\x1b[201~"), 1) do return false
@@ -194,3 +194,26 @@ _ss11_marker :: proc(t: ^testing.T) -> bool {
 	return testing.expect_value(t, got, string(want[:]))
 }
 
+
+// Input for an OSC 8400 surface (D9) is encoded for that surface's modes and
+// reaches the program wrapped in OSC 8400;7; a surface that is gone gets none.
+@(test)
+test_ss9_input_for_a_surface :: proc(t: ^testing.T) {
+	term: terminal.Terminal
+	terminal.terminal_init(&term, 10, 40)
+	defer terminal.terminal_destroy(&term)
+	terminal.terminal_feed_string(&term, "\x1b]8400;2;1;0;0;50;0\x1b\\")
+	surf := terminal.terminal_surface_find(&term, 1)
+	if !testing.expect(t, surf != nil, "surface 1 exists") do return
+	surf.parser.cursor_key_mode = true // the surface's program asked for DECCKM, the main one did not
+	up: ss.Input = ie.Key_Event{key = .Up, kind = .Press}
+	out := make([dynamic]u8, context.temp_allocator)
+	testing.expect_value(t, core.core_input_for(&term, 1, up, &out), ss.Error.None)
+	testing.expect_value(t, string(out[:]), "\x1b]8400;7;1;1b4f41\x1b\\")
+	clear(&out)
+	testing.expect_value(t, core.core_input_for(&term, 0, up, &out), ss.Error.None)
+	testing.expect_value(t, string(out[:]), "\x1b[A")
+	clear(&out)
+	testing.expect_value(t, core.core_input_for(&term, 9, up, &out), ss.Error.Unsupported)
+	testing.expect_value(t, len(out), 0)
+}

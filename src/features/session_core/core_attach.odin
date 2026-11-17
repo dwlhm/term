@@ -155,7 +155,7 @@ core_attach_input :: proc(c: ^Core, f: ipc.Stream_Input) {
 	case proto.MSG_V_INPUT:
 		if a.observe do return
 		clear(&c.act)
-		if core_raw_filter(&s.sess.term, f.body, &c.act) != .None || len(c.act) == 0 do return
+		if core_raw_filter(&s.sess.term.parser, f.body, &c.act) != .None || len(c.act) == 0 do return
 		core_attach_type(c, s, a, c.act[:])
 	case proto.MSG_V_TAKEOVER:
 		if a.observe do return

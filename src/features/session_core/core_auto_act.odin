@@ -137,9 +137,9 @@ _act_tap :: proc(c: ^Core, t: ^terminal.Terminal, key: ie.Key_Event) -> bool {
 	if ev.key == .Char && ev.char >= 'A' && ev.char <= 'Z' {
 		ev.char, ev.mods = ev.char + ('a' - 'A'), ev.mods + {.Shift}
 	}
-	if core_encode_input(t, ev, &c.act) != .None do return false
+	if core_encode_input(&t.parser, ev, &c.act) != .None do return false
 	ev.kind = .Release
-	_ = core_encode_input(t, ev, &c.act) // writes nothing unless releases are reported
+	_ = core_encode_input(&t.parser, ev, &c.act) // writes nothing unless releases are reported
 	return true
 }
 
@@ -155,7 +155,7 @@ _act_text :: proc(
 	}
 	t := &s.sess.term
 	if want_paste && t.parser.bracketed_paste {
-		_ = core_encode_input(t, ss.Paste_Input{text = text}, &c.act)
+		_ = core_encode_input(&t.parser, ss.Paste_Input{text = text}, &c.act)
 		return {}, ""
 	}
 	typed, _ := strings.replace_all(text, "\r\n", "\n", context.temp_allocator)
@@ -201,7 +201,7 @@ _act_mouse :: proc(
 		px = (int(m.col) - 1) * cw + 1,
 		py = (int(m.row) - 1) * ch + 1,
 	}
-	if core_encode_input(t, ev, &c.act) != .None {
+	if core_encode_input(&t.parser, ev, &c.act) != .None {
 		return .Unsupported, "the program does not report that mouse event"
 	}
 	return {}, ""

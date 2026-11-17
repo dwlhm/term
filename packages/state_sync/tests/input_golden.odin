@@ -131,7 +131,7 @@ expect_key_bytes :: proc(t: ^testing.T, term: ^terminal.Terminal, out: ^[dynamic
 	if !testing.expect_value(t, hex_of(res.bytes[:res.len]), c.hex) do return false
 	inp: ss.Input = ev
 	clear(out)
-	err := core.core_encode_input(term, inp, out)
+	err := core.core_encode_input(&term.parser, inp, out)
 	if !testing.expect_value(t, err, ss.Error.None) do return false
 	return testing.expect_value(t, hex_of(out[:]), c.hex)
 }
@@ -145,7 +145,7 @@ expect_mouse_bytes :: proc(t: ^testing.T, term: ^terminal.Terminal, out: ^[dynam
 	if !testing.expect_value(t, hex_of(res.bytes[:res.len]), c.hex) do return false
 	inp: ss.Input = ev
 	clear(out)
-	err := core.core_encode_input(term, inp, out)
+	err := core.core_encode_input(&term.parser, inp, out)
 	if !testing.expect_value(t, err, ss.Error.None) do return false
 	return testing.expect_value(t, hex_of(out[:]), c.hex)
 }

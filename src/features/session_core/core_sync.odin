@@ -92,7 +92,7 @@ core_sync_input :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, f: ipc.Stre
 		if a.sync != nil do _pixels_want(a, f.body)
 	case proto.MSG_V_EVENT:
 		if a.sync == nil || a.observe do return true // an observer only watches (D15)
-		if input, ok := wire.decode_input(f.body); ok do _sync_event(c, s, a, input)
+		if input, grid, ok := wire.decode_input(f.body); ok do _sync_event(c, s, a, input, grid)
 	case:
 		return false
 	}
@@ -100,7 +100,7 @@ core_sync_input :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, f: ipc.Stre
 }
 
 @(private = "file")
-_sync_event :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, input: ss.Input) {
+_sync_event :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, input: ss.Input, grid: ss.Grid_Id) {
 	#partial switch e in input {
 	case ss.Resize_Input:
 		if e.cols == 0 || e.rows == 0 do return
@@ -113,13 +113,13 @@ _sync_event :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, input: ss.Input
 	case ss.Focus_Input:
 		core_attach_touch(c, s, a)
 		clear(&c.act)
-		if core_encode_input(&s.sess.term, input, &c.act) == .None && !s.exited {
+		if core_input_for(&s.sess.term, grid, input, &c.act) == .None && !s.exited {
 			core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, c.act[:])
 		}
 		return
 	}
 	clear(&c.act)
-	if core_encode_input(&s.sess.term, input, &c.act) != .None || len(c.act) == 0 do return
+	if core_input_for(&s.sess.term, grid, input, &c.act) != .None || len(c.act) == 0 do return
 	core_attach_type(c, s, a, c.act[:])
 }
 

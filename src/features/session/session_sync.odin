@@ -38,12 +38,13 @@ session_request_history :: proc(sess: ^Terminal_Session) {
 	sess.link.history_req(sess.link.user, max(0, oldest - HISTORY_REQ_LINES), oldest)
 }
 
-// session_send_input sends one semantic input to the core (a state-sync
-// session only); false = sess shows PTY bytes, the caller acts locally.
-session_send_input :: proc(sess: ^Terminal_Session, input: ss.Input) -> bool {
+// session_send_input sends one semantic input for a pane (surface_id 0 = the
+// main screen) to the core (a state-sync session only); false = sess shows
+// PTY bytes, the caller acts locally.
+session_send_input :: proc(sess: ^Terminal_Session, surface_id: u16, input: ss.Input) -> bool {
 	if sess == nil || sess.sync == nil || sess.link.event == nil do return false
 	msg := make([dynamic]u8, context.temp_allocator)
-	wire.encode_input(input, &msg)
+	wire.encode_input(input, ss.Grid_Id(surface_id), &msg)
 	sess.link.event(sess.link.user, msg[:])
 	return true
 }

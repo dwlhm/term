@@ -95,7 +95,7 @@ _type :: proc(sc: ^_Sync_Client, text: string) {
 	for ch in text {
 		ev := ie.Key_Event{key = .Enter, kind = .Press} if ch == '\r' else ie.Key_Event{key = .Char, char = ch, kind = .Press}
 		out := make([dynamic]u8, context.temp_allocator)
-		wire.encode_input(ev, &out)
+		wire.encode_input(ev, 0, &out)
 		rig.cli_stream(&sc.cli, sc.channel, proto.MSG_V_EVENT, out[:])
 	}
 }

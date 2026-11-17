@@ -94,16 +94,17 @@ test_ss23_input_round_trip :: proc(t: ^testing.T) {
 		ss.Resize_Input{cols = 80, rows = 24, xpixel = 800, ypixel = 480},
 		ss.Raw_Input{bytes = {0x1b, 'x'}},
 	}
-	for input in inputs {
+	for input, i in inputs {
+		grid := ss.Grid_Id(i % 2 * 7) // every other one for surface 7
 		out := make([dynamic]u8, context.temp_allocator)
-		wire.encode_input(input, &out)
-		back, ok := wire.decode_input(out[:])
-		if !testing.expectf(t, ok, "%v decodes", input) do return
+		wire.encode_input(input, grid, &out)
+		back, back_grid, ok := wire.decode_input(out[:])
+		if !testing.expectf(t, ok && back_grid == grid, "%v for grid %d decodes (grid %d)", input, grid, back_grid) do return
 		again := make([dynamic]u8, context.temp_allocator)
-		wire.encode_input(back, &again)
+		wire.encode_input(back, back_grid, &again)
 		testing.expect_value(t, string(again[:]), string(out[:]))
 	}
-	_, ok := wire.decode_input({250, 0, 0, 0, 0})
+	_, _, ok := wire.decode_input({250, 0, 0, 0, 0})
 	testing.expect(t, !ok, "an unknown input kind is refused")
 }
 
