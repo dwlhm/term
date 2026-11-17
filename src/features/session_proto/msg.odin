@@ -30,7 +30,7 @@ MSG_PROC_INFO    :: u8(47) // Proc_Info_Msg
 // viewer/cli → core, channel 0. On the wire every channel 0 frame starts
 // with u32 req (platform/ipc adds and strips it); the layouts below follow it.
 MSG_LIST   :: u8(60) // → MSG_SESSIONS
-MSG_CREATE :: u8(61) // Spawn_Msg → MSG_ATTACHED (the creator is attached) | MSG_FAIL
+MSG_CREATE :: u8(61) // Create_Request → MSG_ATTACHED (attached with the caps it asked for; none: created only, channel 0) | MSG_FAIL
 MSG_KILL   :: u8(62) // u32 id → MSG_OK | MSG_FAIL
 MSG_ATTACH :: u8(63) // Attach_Msg → MSG_ATTACHED | MSG_FAIL; detach = CLOSE on the attach channel
 MSG_SHUTDOWN :: u8(64) // channel 0, no body → MSG_OK

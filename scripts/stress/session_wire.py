@@ -19,7 +19,7 @@ ATTACHED, FAIL = 82, 84
 CAP_STATE_SYNC, CAP_SEMANTIC_INPUT, CAP_RAW_STREAM = 1 << 0, 1 << 1, 1 << 5
 CAPS_TYPIST = CAP_STATE_SYNC | CAP_SEMANTIC_INPUT  # frames it never reads, input it sends
 ROLE_VIEWER = 3
-PROTO_VERSION = 0x000200  # session link 0.2.0 (major<<16 | minor<<8 | patch)
+PROTO_VERSION = 0x000300  # session link 0.3.0 (major<<16 | minor<<8 | patch)
 
 
 def _str(b):

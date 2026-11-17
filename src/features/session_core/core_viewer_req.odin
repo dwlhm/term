@@ -38,13 +38,21 @@ core_viewer_request :: proc(c: ^Core, req: ^ipc.Request) {
 _create :: proc(c: ^Core, req: ^ipc.Request) {
 	m: proto.Create_Request
 	if !ipc.request_decode(req, &m, proto.dec_create) do return
-	if core_sync_grant(m.caps) == {} {
+	if m.caps != 0 && core_sync_grant(m.caps) == {} {
 		core_viewer_fail(c, req, .Unsupported, "a viewer asks for state sync or a raw stream")
 		return
 	}
 	s := core_session_create(c, m.raw, m.spec.size)
 	if s == nil {
 		core_viewer_fail(c, req, .Spawn_Failed, "no holder or no free session slot")
+		return
+	}
+	if m.caps == 0 {
+		// Created for someone else to attach (`term session new`): no channel.
+		b: [16]u8
+		w := ipc.wire_writer(b[:])
+		ipc.ww_u32(&w, s.id); ipc.ww_u32(&w, 0); ipc.ww_u64(&w, 0)
+		ipc.reply(&c.srv, req^, ipc.wire_bytes_written(&w))
 		return
 	}
 	if !core_attach(c, s, req, {id = s.id, size = m.spec.size, caps = m.caps, budget_min = m.budget_min, budget_max = m.budget_max}) do core_viewer_fail(c, req, .Busy, "no free attach slot")

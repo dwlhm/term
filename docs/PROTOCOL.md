@@ -17,7 +17,7 @@ The core runs while a window or a session exists. `term session ls` (or
 
 ## Framing and encoding
 
-Wire version **0.1.0** (the session link; the core ↔ holder link stays 0.0.2).
+Wire version **0.3.0** (the session link; the core ↔ holder link stays 0.0.2).
 A frame is `[kind u8][channel u32][length u32][payload]`, 9-byte header, at
 most 1 MiB of payload. Requests and answers use channel 0. Every integer is
 little-endian. `bool` is one byte (0 or 1). `str` is a `u32` byte length
@@ -36,7 +36,7 @@ no `req`:
 
 | field | type | value |
 |---|---|---|
-| version | u32 | `0x000100` (major<<16 · minor<<8 · patch = 0.1.0) |
+| version | u32 | `0x000300` (major<<16 · minor<<8 · patch = 0.3.0) |
 | role | u8 | 4 (a client: `Cli`) |
 | caps | u64 | 0 |
 | build | str | anything (informational) |
@@ -76,12 +76,29 @@ Each session tracks command execution sequence and completion:
 - `has_cmd_exit`: True when the previous command has finished with an exit status.
 - `last_cmd_exit`: The exit status of the previous command.
 
-`CREATE` (61, a Spawn_Msg) and `ATTACH` (63, an Attach_Msg) answer `ATTACHED`
-(82): u32 session · u32 channel. The screen then streams as `DATA` (0) on that
-channel, limited by credit: send `CREDIT` (1, u32 bytes) on the channel for
-what you consumed. Input goes on the same channel (`V_INPUT` 70, `V_RESIZE` 71,
-…). Detaching is `CLOSE` (2) on the channel; the core closes it the same way
-when the session ends.
+`CREATE` (61: a Spawn_Msg, then u64 caps and two u64 history budget bytes)
+and `ATTACH` (63: u32 session · size · bool observe · u64 caps · u64 budget
+min · u64 budget max) answer `ATTACHED` (82): u32 session · u32 channel · u64
+granted caps. The core is the only parser: an attach never gets PTY bytes to
+parse and never types bytes. Caps (state_sync `Cap` bits) pick what it gets:
+
+- **State sync** (bit 0 `STATE_SYNC`, with 1 `SEMANTIC_INPUT`, 2 `IMAGES`,
+  6 `IMAGE_SHM` …): `DATA` (0) carries u32-length-prefixed state_sync frames
+  (`packages/state_sync/wire`); you acknowledge each with `V_FRAME_ACK` (111)
+  and send input as `V_EVENT` (112), one semantic input the core encodes for
+  the program's modes and sanitizes (a raw input keeps only what a person
+  could type). `V_HISTORY_REQ` (113) and `V_IMAGE_REQ` (114) fetch history and
+  image pixels.
+- **Raw stream** (bit 5 `RAW_STREAM` alone): read-only (always observe);
+  `DATA` is the program's output as it came, for recorders that parse it
+  themselves. A reader that falls behind has the stream closed (no repaint).
+- **None**: `ATTACH` fails (8 Unsupported); `CREATE` only creates the session
+  (channel 0), for someone else to attach (`term session new`).
+
+`DATA` is limited by credit: send `CREDIT` (1, u32 bytes) on the channel for
+what you consumed. `V_RESIZE` (71, a size with pixels) makes the attach the
+size owner. Detaching is `CLOSE` (2) on the channel; the core closes it the
+same way when the session ends.
 
 The other verbs (`observe`, `read`, `send`, `signal`, `watch`, `new`) are in
 `src/features/session_proto/msg.odin` and `msg_req.odin`, next to the message
@@ -176,7 +193,7 @@ def call(sock, kind, payload):
 path = os.path.join(os.environ.get("TERM_SESSION_DIR") or
                     f"{os.environ.get('TMPDIR', '/tmp').rstrip('/')}/term-{os.getuid()}", "core.sock")
 sock = socket.socket(socket.AF_UNIX); sock.connect(path)
-sock.sendall(frame(10, struct.pack("<IBQ", 0x000200, 4, 0) + s("example")))
+sock.sendall(frame(10, struct.pack("<IBQ", 0x000300, 4, 0) + s("example")))
 assert read_frame(sock)[0] == 10                        # the core's HELLO
 
 kind, payload = call(sock, 60, b"")  # LIST (60) → SESSIONS (80)

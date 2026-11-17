@@ -5,14 +5,15 @@ package feature_session_proto
 //
 // Both links keep term's HELLO = 10 and FAIL = 84. The holder link stays
 // 0.0.2 byte for byte, since a holder lives through upgrades. The session
-// link is 0.1.0: every channel 0 frame starts with u32 req. A waiting TELL or
-// RESULT gets MSG_TELL_PROGRESS answers before its MSG_TELL_RESULT; detaching
-// is a CLOSE on the attach channel, not a request.
+// link is 0.3.0: every channel 0 frame starts with u32 req; an attach takes
+// state-sync frames or a read-only raw stream (no PTY bytes to parse, no
+// typing as bytes). A waiting TELL or RESULT gets MSG_TELL_PROGRESS answers
+// before its MSG_TELL_RESULT; detaching is a CLOSE on the attach channel.
 
 import ipc "../../platform/ipc"
 
 HOLDER_VERSION  :: ipc.Version{0, 0, 2}
-SESSION_VERSION :: ipc.Version{0, 2, 0}
+SESSION_VERSION :: ipc.Version{0, 3, 0}
 
 STREAM_PROTO_VERSION :: 2 // WELCOME's version on the holder link (HOLDER_VERSION packed)
 
