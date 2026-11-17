@@ -10,20 +10,28 @@ import posix "core:sys/posix"
 import client_vt "../../features/client_vt"
 import ctrl_feat "../../features/control"
 
-APP_CLIENT_USAGE :: "usage: term client attach <id> [--tty]"
+APP_CLIENT_USAGE :: "usage: term client attach <id> [--tty] | ls [--output json] | kick <client> | detach <client> [<session>]"
 
 app_cli_client :: proc(args: []string) -> int {
 	if len(args) > 0 && (args[0] == "--help" || args[0] == "-h") {
 		fmt.println(APP_CLIENT_USAGE)
 		fmt.println("  attach <id>        show session <id> in a window of Term")
 		fmt.println("  attach <id> --tty  show it in this terminal (the default over SSH); Enter then ~. detaches")
+		fmt.println("  ls                 the clients connected to the session core")
+		fmt.println("  kick <client>      disconnect a client")
+		fmt.println("  detach <client> [<session>]  end a client's attaches (to one session, or all)")
 		return 0
 	}
-	if len(args) == 0 || args[0] != "attach" {
-		fmt.eprintln(APP_CLIENT_USAGE)
-		return 1
+	if len(args) > 0 {
+		switch args[0] {
+		case "attach": return _client_attach(args[1:])
+		case "ls":     return _client_ls(args[1:])
+		case "kick":   return _client_kick(args[1:])
+		case "detach": return _client_detach(args[1:])
+		}
 	}
-	return _client_attach(args[1:])
+	fmt.eprintln(APP_CLIENT_USAGE)
+	return 1
 }
 
 @(private = "file")

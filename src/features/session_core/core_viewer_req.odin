@@ -31,6 +31,9 @@ core_viewer_request :: proc(c: ^Core, req: ^ipc.Request) {
 	case proto.MSG_LEASE_MODE:     core_viewer_lease_mode(c, req)
 	case proto.MSG_ELEMENTS:       core_viewer_elements(c, req)
 	case proto.MSG_NARROW:         core_viewer_narrow(c, req)
+	case proto.MSG_CLIENTS:        core_viewer_clients(c, req)
+	case proto.MSG_CLIENT_KICK:    core_viewer_client_kick(c, req)
+	case proto.MSG_CLIENT_DETACH:  core_viewer_client_detach(c, req)
 	case proto.MSG_SESSION_SIGNAL: core_viewer_signal(c, req)
 	case proto.MSG_SESSION_SIZE:   core_viewer_resize(c, req)
 	case: // the package lets only catalog kinds through

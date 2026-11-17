@@ -212,6 +212,13 @@ notify :: proc(s: ^Server, to: Notify_To, kind: u8, body: ..[]u8) {
 	if k := _server(s); k != nil do _server_notify(k, to, kind, ..body)
 }
 
+// server_disconnect drops peer as if it had left: its streams and open
+// requests end, Peer_Left follows from server_next. A peer already gone is
+// no-op.
+server_disconnect :: proc(s: ^Server, peer: Peer) {
+	if slot := _peer_of(_server(s), peer); slot != nil do _peer_drop(slot)
+}
+
 server_stream_open :: proc(s: ^Server, peer: Peer, credited: bool) -> (channel: u32, ok: bool) {
 	slot := _peer_of(_server(s), peer)
 	if slot == nil do return 0, false

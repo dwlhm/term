@@ -17,6 +17,10 @@ MSG_LEASE_EVENT     :: u8(95)  // Lease_Event, core → the lease owner, wheneve
 MSG_V_TAKEOVER      :: u8(109) // viewer → core on an attach channel: the person took the session back
 MSG_ELEMENTS        :: u8(110) // u32 session → MSG_ELEMENTS_RESULT | MSG_FAIL
 MSG_NARROW          :: u8(116) // Narrow_Request → MSG_OK | MSG_FAIL 9 (it would widen): this connection's grant (D15, D21)
+MSG_CLIENTS         :: u8(117) // (empty) → MSG_CLIENTS_RESULT: every connected client (local transport only)
+MSG_CLIENT_KICK     :: u8(118) // u32 client → MSG_OK | MSG_FAIL 1: drop that client
+MSG_CLIENT_DETACH   :: u8(119) // u32 client · u32 session (0 = all) → MSG_OK | MSG_FAIL 1: end its attaches
+MSG_CLIENTS_RESULT  :: u8(99)  // u32 n + n Client_Row
 MSG_ELEMENTS_RESULT :: u8(97)  // u32 n + n Element_Report
 
 SNAPSHOT_HISTORY_MAX :: 10_000 // history lines one snapshot may carry

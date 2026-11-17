@@ -141,3 +141,30 @@ dec_narrow :: proc(r: ^ipc.Wire_Reader) -> (m: Narrow_Request) {
 	m.expires_unix = ipc.wr_i64(r)
 	return
 }
+
+enc_client_row :: proc(w: ^ipc.Wire_Writer, m: Client_Row) {
+	ipc.ww_u32(w, m.id); ipc.ww_u8(w, u8(m.role)); ipc.ww_bool(w, m.control); ipc.ww_bool(w, m.local)
+	ipc.ww_str(w, m.principal); ipc.ww_u32(w, m.idle_s)
+	n := min(len(m.attaches), CLIENT_MAX_ATTACHES)
+	ipc.ww_u32(w, u32(n))
+	for a in m.attaches[:n] {
+		ipc.ww_u32(w, a.session); ipc.ww_bool(w, a.observe); ipc.ww_bool(w, a.frames)
+	}
+}
+
+// dec_client_row: attaches go to allocator.
+dec_client_row :: proc(r: ^ipc.Wire_Reader, allocator := context.temp_allocator) -> (m: Client_Row) {
+	m.id, m.role, m.control, m.local = ipc.wr_u32(r), Stream_Role(ipc.wr_u8(r)), ipc.wr_bool(r), ipc.wr_bool(r)
+	m.principal, m.idle_s = ipc.wr_str(r), ipc.wr_u32(r)
+	n := int(ipc.wr_u32(r))
+	if n > CLIENT_MAX_ATTACHES {
+		r.ok = false
+		return
+	}
+	m.attaches = make([]Client_Attach, n, allocator)
+	for &a in m.attaches do a = {session = ipc.wr_u32(r), observe = ipc.wr_bool(r), frames = ipc.wr_bool(r)}
+	return
+}
+
+enc_client_detach :: proc(w: ^ipc.Wire_Writer, m: Client_Detach_Request) { ipc.ww_u32(w, m.client); ipc.ww_u32(w, m.session) }
+dec_client_detach :: proc(r: ^ipc.Wire_Reader) -> Client_Detach_Request { return {ipc.wr_u32(r), ipc.wr_u32(r)} }

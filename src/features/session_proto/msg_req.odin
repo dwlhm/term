@@ -84,3 +84,26 @@ Narrow_Request :: struct {
 }
 
 NARROW_MAX_SESSIONS :: 64
+
+// Client_Row: one connected client, as `term client ls` shows it.
+Client_Row :: struct {
+	id:        u32, // stable while it stays connected
+	role:      Stream_Role,
+	control:   bool, // false = observe
+	local:     bool, // the local transport's full grant
+	principal: string,
+	idle_s:    u32, // since it last sent anything
+	attaches:  []Client_Attach,
+}
+
+Client_Attach :: struct {
+	session: u32,
+	observe: bool,
+	frames:  bool, // state sync; false = a raw stream
+}
+
+Client_Detach_Request :: struct {
+	client, session: u32,
+}
+
+CLIENT_MAX_ATTACHES :: 32 // per row on the wire

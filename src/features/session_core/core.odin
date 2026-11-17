@@ -125,6 +125,7 @@ Core_Viewer :: struct {
 	grant:     ss.Grant, // what it may do (core_grant.odin)
 	scope:     [proto.NARROW_MAX_SESSIONS]u32, // grant.sessions points here
 	principal: Principal,
+	active_ns: i64, // it last sent anything
 }
 
 // Core_List: a LIST waiting (≤ CORE_PROC_WAIT_MS) for fresh foreground info.

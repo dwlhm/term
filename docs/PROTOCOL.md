@@ -77,6 +77,13 @@ control as well; KILL needs a session of the client's own principal;
 SHUTDOWN needs the local transport. An observe client's attach only
 watches, `LIST` and row events show only sessions in scope.
 
+**Clients** (local transport only, else 9). `CLIENTS` (117) answers
+`CLIENTS_RESULT` (99): u32 n, then per client u32 id · u8 role · bool
+control · bool local · str principal · u32 idle seconds · u32 n · n × (u32
+session · bool observe · bool frames). `CLIENT_KICK` (118, u32 client)
+drops it; `CLIENT_DETACH` (119, u32 client · u32 session, 0 = all) ends its
+attaches and leaves it connected. Both answer `OK` or 1 Not_Found.
+
 ## Sessions
 
 `LIST` (60) answers `SESSIONS` (80): u32 count, then one row per session. A row is:

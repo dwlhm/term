@@ -86,6 +86,8 @@ _action_of :: proc(kind: u8) -> (action: ss.Action, scoped, gated: bool) {
 	switch kind {
 	case proto.MSG_CREATE:   return .Create, false, true
 	case proto.MSG_SHUTDOWN: return .Shutdown, false, true
+	case proto.MSG_CLIENTS, proto.MSG_CLIENT_KICK, proto.MSG_CLIENT_DETACH:
+		return .Manage, false, true
 	case proto.MSG_KILL:     return .Kill, true, true
 	case proto.MSG_ATTACH, proto.MSG_OBSERVE, proto.MSG_READ, proto.MSG_WATCH, proto.MSG_SNAPSHOT, proto.MSG_SETTLE, proto.MSG_ELEMENTS:
 		return .Read, true, true

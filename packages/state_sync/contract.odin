@@ -69,14 +69,16 @@ grant_within :: proc(inner, outer: Grant) -> bool {
 	return true
 }
 
-Action :: enum u8 { Read, Input, Resize, Lease, Create, Kill, Shutdown }
+// Manage: see and manage the clients themselves (term client ls/kick/detach),
+// on the local transport only (D21).
+Action :: enum u8 { Read, Input, Resize, Lease, Create, Kill, Shutdown, Manage }
 
 // grant_allows decides one action on one session; owned = the session was
 // created by this client's principal.
 grant_allows :: proc(g: Grant, action: Action, session: u32, owned: bool, now_unix: i64) -> (bool, Error) {
 	if g.expires_unix != 0 && now_unix >= g.expires_unix do return false, .None
 	switch action {
-	case .Shutdown:
+	case .Shutdown, .Manage:
 		return g.local, .None
 	case .Create:
 		return g.local || g.create, .None

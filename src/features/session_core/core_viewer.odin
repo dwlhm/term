@@ -16,8 +16,11 @@ core_viewer_events :: proc(c: ^Core) {
 		case ipc.Peer_Left:    _viewer_drop(c, e.peer)
 		case ipc.Request:
 			req := e
+			_viewer_active(c, e.peer)
 			core_viewer_request(c, &req)
-		case ipc.Stream_Input: core_attach_input(c, e)
+		case ipc.Stream_Input:
+			_viewer_active(c, e.peer)
+			core_attach_input(c, e)
 		case ipc.Server_Down:  core_request_stop() // nobody can reach this core any more: hand over
 		}
 	}
@@ -34,7 +37,7 @@ core_viewer_of :: proc(c: ^Core, peer: ipc.Peer) -> ^Core_Viewer {
 _viewer_join :: proc(c: ^Core, peer: ipc.Peer, role: proto.Stream_Role) {
 	for &v in c.viewers {
 		if v.used do continue
-		v = {used = true, peer = peer, role = role, grant = ss.GRANT_LOCAL, principal = principal_of(CORE_PRINCIPAL_LOCAL)}
+		v = {used = true, peer = peer, role = role, grant = ss.GRANT_LOCAL, principal = principal_of(CORE_PRINCIPAL_LOCAL), active_ns = _now()}
 		return
 	}
 }
@@ -69,4 +72,9 @@ _any_viewer :: proc(c: ^Core) -> bool {
 // core_viewer_fail answers req with FAIL.
 core_viewer_fail :: proc(c: ^Core, req: ^ipc.Request, code: proto.Fail_Code, reason: string) {
 	ipc.fail(&c.srv, req^, u8(code), reason)
+}
+
+@(private = "file")
+_viewer_active :: proc(c: ^Core, peer: ipc.Peer) {
+	if v := core_viewer_of(c, peer); v != nil do v.active_ns = _now()
 }
