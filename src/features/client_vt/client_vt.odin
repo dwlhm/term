@@ -1,0 +1,135 @@
+package feature_client_vt
+
+// `term client attach <id> --tty`: a session of Term shown in the terminal
+// this runs in (SSH, a tmux pane, any terminal) through the VT encoding of
+// the model (state_sync/vt). Thin on purpose (spec 2, S8): no parser, no
+// history; what is typed goes to the core as raw input, which the core
+// sanitizes for the program's modes (D7, SS26). Enter then `~.` detaches.
+
+import "core:mem/virtual"
+import "core:sys/posix"
+import "core:time"
+import ss "../../../packages/state_sync"
+import vt "../../../packages/state_sync/vt"
+import wire "../../../packages/state_sync/wire"
+import proto "../session_proto"
+import ipc "../../platform/ipc"
+import pty "../../platform/pty"
+
+// CLIENT_VT_HISTORY: history the core keeps sending this client (none: the
+// host terminal's scrollback is the host's own business).
+CLIENT_VT_HISTORY :: ss.History_Budget{0, 64 << 10}
+
+Client :: struct {
+	link:     ipc.Client,
+	channel:  u32,
+	in_fd:    posix.FD, // a dup of the terminal: a poll watch cannot be fd 0
+	out_fd:   posix.FD,
+	tty:      pty.Tty_Saved,
+	size:     proto.Size_Msg,
+	mirror:   ss.Screen_Mirror,
+	v:        vt.Vt,
+	stream:   [dynamic]u8, // DATA not yet a whole message
+	msg:      [dynamic]u8,
+	out:      [dynamic]u8,
+	events:   [dynamic]ss.Event,
+	arena:    virtual.Arena, // one decoded frame
+	detach:   Detach,
+	done:     bool,
+	reason:   string, // why it ended, for the person
+}
+
+// client_vt_run shows session id until it ends or the person detaches;
+// the exit code of `term client attach --tty`.
+client_vt_run :: proc(id: u32, in_fd, out_fd: posix.FD) -> int {
+	cl := new(Client)
+	defer free(cl)
+	cl.out_fd, cl.in_fd = out_fd, posix.dup(in_fd)
+	if !_open(cl, id) do return _finish(cl, 1)
+	defer _close(cl)
+	if !pty.tty_raw_enter(in_fd, &cl.tty) {
+		cl.reason = "this is not a terminal"
+		return _finish(cl, 1)
+	}
+	defer pty.tty_raw_exit(in_fd, &cl.tty)
+	vt.vt_begin(&cl.v, int(cl.size.rows), int(cl.size.cols), &cl.out)
+	_flush(cl)
+	for !cl.done do _step(cl)
+	vt.vt_end(&cl.v, &cl.out)
+	_flush(cl)
+	return _finish(cl, 0)
+}
+
+// _step waits for the core or the keyboard, at most a moment: the terminal
+// may have been resized meanwhile (SIGWINCH has no fd).
+@(private = "file")
+_step :: proc(cl: ^Client) {
+	ev, err := ipc.client_poll(&cl.link, 100 * time.Millisecond, cl.in_fd, _on_keys, cl)
+	switch {
+	case err.kind == .Timeout:
+	case err.kind != .None:
+		cl.done, cl.reason = true, "the session core is gone"
+		return
+	case:
+		_event(cl, ev)
+	}
+	_follow_size(cl)
+	free_all(context.temp_allocator)
+}
+
+@(private = "file")
+_event :: proc(cl: ^Client, ev: ipc.Client_Event) {
+	#partial switch e in ev {
+	case ipc.Stream_Data:
+		if e.channel != cl.channel do return
+		append(&cl.stream, ..e.bytes)
+		ipc.client_stream_ack(&cl.link, cl.channel, len(e.bytes))
+		_frames(cl)
+	case ipc.Stream_End:
+		if e.channel != cl.channel do return
+		cl.done, cl.reason = true, "the session ended"
+	}
+}
+
+// _frames applies every whole frame in the stream and shows it.
+@(private = "file")
+_frames :: proc(cl: ^Client) {
+	for {
+		switch wire.take_message(&cl.stream, &cl.msg) {
+		case .Need_More: return
+		case .Broken:
+			cl.done, cl.reason = true, "the state-sync stream broke"
+			return
+		case .Message:
+			_frame(cl)
+		}
+	}
+}
+
+@(private = "file")
+_frame :: proc(cl: ^Client) {
+	defer virtual.arena_free_all(&cl.arena)
+	f: ss.Frame
+	if !wire.decode_frame(cl.msg[:], &f, virtual.arena_allocator(&cl.arena)) do return // pixels or a kind from a newer core
+	epoch := cl.mirror.epoch
+	clear(&cl.events)
+	if ss.mirror_apply(&cl.mirror, &f, &cl.events) != .None do return
+	vt.vt_frame(&cl.v, &cl.mirror, &f, cl.mirror.epoch != epoch, cl.events[:], &cl.out)
+	_flush(cl)
+	ack := make([dynamic]u8, context.temp_allocator)
+	wire.encode_ack(f.seq, &ack)
+	_ = ipc.client_stream_send(&cl.link, cl.channel, proto.MSG_V_FRAME_ACK, ack[:])
+}
+
+// _flush writes what is due to the host terminal, all of it.
+@(private = "file")
+_flush :: proc(cl: ^Client) {
+	for at := 0; at < len(cl.out); {
+		rest := cl.out[at:]
+		n := posix.write(cl.out_fd, raw_data(rest), len(rest))
+		if n < 0 && posix.errno() == .EINTR do continue
+		if n <= 0 do break
+		at += int(n)
+	}
+	clear(&cl.out)
+}

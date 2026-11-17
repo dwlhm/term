@@ -7,6 +7,7 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import posix "core:sys/posix"
+import pty "../../platform/pty"
 import api "../session_api"
 import ipc "../../platform/ipc"
 import lua "../../platform/lua"
@@ -60,10 +61,7 @@ run_script :: proc(path: string, args: []string, trust := false) -> int {
 	}
 
 	defer {
-		if _raw_mode_active {
-			posix.tcsetattr(posix.FD(0), .TCSAFLUSH, &_orig_termios)
-			_raw_mode_active = false
-		}
+		pty.tty_raw_exit(posix.FD(0), &_script_tty)
 	}
 
 	ipc_cli: ipc.Client

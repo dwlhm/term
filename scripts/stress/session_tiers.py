@@ -124,7 +124,9 @@ def stalled_viewer(size):
     hmax, cmax = max(r[0] for r in rss), max(r[1] for r in rss)
     print("  RSS during the stop: holder max %.1f MB, core max %.1f MB" % (hmax, cmax))
     check(hmax < 64, "holder RSS bounded (< 64 MB)")
-    check(pump(v, [live], 120, until_done=True), "healthy viewer sees the end of the flood")
+    done = pump(v, [live], 120, until_done=True)
+    print("  healthy viewer: done=%s, stream closed=%s, %.1f MB" % (done, live.closed, live.bytes / 1e6))
+    check(done, "healthy viewer sees the end of the flood")
     child.wait(60)
     with open(stat) as f:
         s = json.load(f)

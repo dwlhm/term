@@ -1,0 +1,58 @@
+package term
+
+// `term client`: what shows a session (spec 2, D21). `attach` opens it in a
+// window of Term, or with --tty in the terminal this runs in (over SSH, in a
+// tmux pane), where Enter then `~.` detaches.
+
+import "core:fmt"
+import "core:os"
+import posix "core:sys/posix"
+import client_vt "../../features/client_vt"
+import ctrl_feat "../../features/control"
+
+APP_CLIENT_USAGE :: "usage: term client attach <id> [--tty]"
+
+app_cli_client :: proc(args: []string) -> int {
+	if len(args) > 0 && (args[0] == "--help" || args[0] == "-h") {
+		fmt.println(APP_CLIENT_USAGE)
+		fmt.println("  attach <id>        show session <id> in a window of Term")
+		fmt.println("  attach <id> --tty  show it in this terminal (the default over SSH); Enter then ~. detaches")
+		return 0
+	}
+	if len(args) == 0 || args[0] != "attach" {
+		fmt.eprintln(APP_CLIENT_USAGE)
+		return 1
+	}
+	return _client_attach(args[1:])
+}
+
+@(private = "file")
+_client_attach :: proc(args: []string) -> int {
+	id: u32
+	have, tty := false, false
+	for a in args {
+		if a == "--tty" {
+			tty = true
+		} else if v, is_id := _parse_id(a); is_id && !have {
+			id, have = v, true
+		} else {
+			fmt.eprintln(APP_CLIENT_USAGE)
+			return 1
+		}
+	}
+	if !have {
+		fmt.eprintln(APP_CLIENT_USAGE)
+		return 1
+	}
+	// Over SSH there is no window to open here: this terminal is the client.
+	buf: [256]u8
+	if !tty && os.get_env(buf[:], "SSH_TTY") != "" && posix.isatty(0) do tty = true
+	if tty do return client_vt.client_vt_run(id, 0, 1)
+	req, perr := ctrl_feat.control_parse_request(fmt.tprintf("attach %d", id))
+	if perr != .None {
+		fmt.eprintfln("term: %s", ctrl_feat.control_parse_error_message(perr))
+		return 1
+	}
+	_, code := _control_send_and_report(req)
+	return code
+}

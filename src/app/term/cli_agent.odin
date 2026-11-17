@@ -172,7 +172,7 @@ _agent_kill :: proc(id: u32, args: []string) -> int {
 	return app_fail(api.api_kill(&c, id))
 }
 
-@(private = "file")
+@(private)
 _parse_id :: proc(s: string) -> (u32, bool) {
 	v, ok := strconv.parse_uint(s, 10)
 	return u32(v), ok && v > 0 && v <= uint(max(u32))

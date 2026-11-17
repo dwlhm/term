@@ -29,7 +29,7 @@ _control_cli_help :: proc(verb: string) -> bool {
 	return true
 }
 
-@(private = "file")
+@(private)
 _control_send_and_report :: proc(req: ctrl_feat.Control_Request) -> (handled: bool, exit_code: int) {
 	at_buf: [256]u8
 	at, aerr := proto.control_endpoint(at_buf[:])
@@ -60,6 +60,7 @@ app_run_control_cli :: proc(args: []string) -> (handled: bool, exit_code: int) {
 	case "studio", "top":        return true, app_cli_studio(args[2:])
 	case "run":                  return true, app_cli_run(args[2:])
 	case "auto":                 return true, app_cli_auto(args[2:])
+	case "client":               return true, app_cli_client(args[2:])
 	case "quit", "kill":         return true, app_cli_quit(args[1:])
 	case "show", "split", "tab":
 		if len(args) > 2 && (args[2] == "--help" || args[2] == "-h") {

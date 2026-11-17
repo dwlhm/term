@@ -12,6 +12,7 @@ foreign libc {
 }
 
 TIOCSWINSZ :: 0x5414
+TIOCGWINSZ :: 0x5413
 
 Winsize :: struct {
 	ws_row:    c.ushort,

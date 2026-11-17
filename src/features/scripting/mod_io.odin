@@ -8,12 +8,11 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import posix "core:sys/posix"
+import pty "../../platform/pty"
 import lua "../../platform/lua"
 
 @(private)
-_orig_termios: posix.termios
-@(private)
-_raw_mode_active: bool
+_script_tty: pty.Tty_Saved // raw mode a script asked for (io.raw_mode)
 
 open_mod_io :: proc "c" (L: ^lua.State) -> c.int {
 	lua.newtable(L)
@@ -79,35 +78,10 @@ _io_raw_mode :: proc "c" (L: ^lua.State) -> c.int {
 	}
 
 	if enable {
-		if _raw_mode_active {
-			lua.pushboolean(L, 1)
-			return 1
-		}
-		if posix.tcgetattr(posix.FD(0), &_orig_termios) != .OK {
-			lua.pushboolean(L, 0)
-			return 1
-		}
-		raw := _orig_termios
-		raw.c_iflag -= {.IGNBRK, .BRKINT, .PARMRK, .ISTRIP, .INLCR, .IGNCR, .ICRNL, .IXON}
-		raw.c_oflag -= {.OPOST}
-		raw.c_lflag -= {.ECHO, .ECHONL, .ICANON, .ISIG, .IEXTEN}
-		raw.c_cflag -= {.PARENB, .CSTOPB}
-		raw.c_cflag += {.CS8}
-		raw.c_cc[.VMIN] = 0
-		raw.c_cc[.VTIME] = 0
-		if posix.tcsetattr(posix.FD(0), .TCSAFLUSH, &raw) != .OK {
-			lua.pushboolean(L, 0)
-			return 1
-		}
-		_raw_mode_active = true
-		lua.pushboolean(L, 1)
+		lua.pushboolean(L, 1 if pty.tty_raw_enter(posix.FD(0), &_script_tty) else 0)
 		return 1
 	}
-
-	if _raw_mode_active {
-		posix.tcsetattr(posix.FD(0), .TCSAFLUSH, &_orig_termios)
-		_raw_mode_active = false
-	}
+	pty.tty_raw_exit(posix.FD(0), &_script_tty)
 	lua.pushboolean(L, 1)
 	return 1
 }

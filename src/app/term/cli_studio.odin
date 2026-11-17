@@ -5,37 +5,11 @@ package term
 import "core:math"
 import "core:os"
 import posix "core:sys/posix"
+import pty "../../platform/pty"
 import "core:time"
 
 @(private = "file")
-_orig_studio_termios: posix.termios
-@(private = "file")
-_studio_raw_active: bool
-
-@(private = "file")
-_studio_raw_enter :: proc() -> bool {
-	if _studio_raw_active do return true
-	if posix.tcgetattr(posix.FD(0), &_orig_studio_termios) != .OK do return false
-	raw := _orig_studio_termios
-	raw.c_iflag -= {.IGNBRK, .BRKINT, .PARMRK, .ISTRIP, .INLCR, .IGNCR, .ICRNL, .IXON}
-	raw.c_oflag -= {.OPOST}
-	raw.c_lflag -= {.ECHO, .ECHONL, .ICANON, .ISIG, .IEXTEN}
-	raw.c_cflag -= {.PARENB, .CSTOPB}
-	raw.c_cflag += {.CS8}
-	raw.c_cc[.VMIN] = 0
-	raw.c_cc[.VTIME] = 0
-	if posix.tcsetattr(posix.FD(0), .TCSAFLUSH, &raw) != .OK do return false
-	_studio_raw_active = true
-	return true
-}
-
-@(private = "file")
-_studio_raw_exit :: proc() {
-	if _studio_raw_active {
-		posix.tcsetattr(posix.FD(0), .TCSAFLUSH, &_orig_studio_termios)
-		_studio_raw_active = false
-	}
-}
+_studio_tty: pty.Tty_Saved
 
 @(private = "file")
 _studio_sample_telemetry :: proc(s: ^Studio_State) {
@@ -69,10 +43,10 @@ app_cli_studio :: proc(args: []string) -> int {
 
 	studio_osc_write("\x1b[?1049h\x1b[?25l")
 	studio_osc_reset()
-	_ = _studio_raw_enter()
+	_ = pty.tty_raw_enter(posix.FD(0), &_studio_tty)
 
 	defer {
-		_studio_raw_exit()
+		pty.tty_raw_exit(posix.FD(0), &_studio_tty)
 		studio_osc_reset()
 		studio_osc_write("\x1b[?25h\x1b[?1049l")
 	}

@@ -342,6 +342,7 @@ check: $(LUA_LIB)
 	$(ODIN) check src/core/render/three_d $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/core/terminal/extension $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/session $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check src/features/client_vt $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/tabs $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/multiplexer $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/interaction $(CHECK_FLAGS) -no-entry-point
