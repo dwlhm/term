@@ -120,21 +120,16 @@ test_osc_surface_popup_and_lifecycle_reset :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_osc_surface_paint_roundtrip_and_relay :: proc(t: ^testing.T) {
+test_osc_surface_probe_and_paint_roundtrip :: proc(t: ^testing.T) {
 	src: term.Terminal
 	term.terminal_init(&src, 12, 40)
 	defer term.terminal_destroy(&src)
 
-	r: term.Relay
-	viewer_out := make([dynamic]u8)
-	replies_out := make([dynamic]u8)
-	defer delete(viewer_out)
-	defer delete(replies_out)
-
-	// Probe is answered by relay and stripped from viewer_out
-	term.relay_feed(&r, &src, transmute([]u8)string("\x1b]8400;?\x1b\\"), &viewer_out, &replies_out)
-	testing.expect_value(t, string(replies_out[:]), "\x1b]8400;?1\x1b\\")
-	testing.expect_value(t, len(viewer_out), 0)
+	// The probe is answered by the Terminal (the core's: the only parser)
+	term.terminal_feed_string(&src, "\x1b]8400;?\x1b\\")
+	reply: [64]u8
+	n := term.terminal_drain_response(&src, reply[:])
+	testing.expect_value(t, string(reply[:n]), "\x1b]8400;?1\x1b\\")
 
 	// Create split 1 and popup 2, write content, and roundtrip through terminal_paint
 	term.terminal_feed_string(&src,

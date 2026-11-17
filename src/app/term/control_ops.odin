@@ -125,7 +125,7 @@ _control_prepare_pane :: proc(
 			return 0, nil, false
 		}
 		size := proto.Size_Msg{cols = 80, rows = 24}
-		sess = client_feat.client_attach(&app.client, {id = id, size = size, history = APP_ATTACH_HISTORY})
+		sess = client_feat.client_attach(&app.client, {id = id, size = size})
 		if sess == nil {
 			ctrl_feat.control_write_err(b, .Internal, "failed to attach session")
 			return 0, nil, false

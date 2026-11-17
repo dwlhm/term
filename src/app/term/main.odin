@@ -486,7 +486,7 @@ app_attach_session_pane :: proc(app: ^Term_App, id: u32, cols, rows: int) -> (u3
 		xpixel = u16(f32(cols) * app.layout.metrics.cell_w),
 		ypixel = u16(f32(rows) * app.layout.metrics.cell_h),
 	}
-	sess := client_feat.client_attach(&app.client, {id = id, size = size, history = APP_ATTACH_HISTORY})
+	sess := client_feat.client_attach(&app.client, {id = id, size = size})
 	if sess == nil do return 0, false
 	p_term := mux_feat.multiplexer_add_terminal_pane(&app.mux, sess)
 	if p_term == 0 {

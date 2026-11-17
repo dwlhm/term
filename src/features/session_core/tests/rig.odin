@@ -14,6 +14,7 @@ import "core:time"
 import core ".."
 import terminal "../../../core/terminal"
 import proto "../../session_proto"
+import ss "../../../../packages/state_sync"
 import ipc "../../../platform/ipc"
 
 RIG_VIEWERS :: 2
@@ -51,9 +52,9 @@ rig_pump :: proc(r: ^Rig) {
 	core.core_viewer_events(r.c)
 }
 
-// rig_attach links one more viewer and attaches it to session 1; its index.
+// rig_attach links one more raw-stream reader to session 1; its index.
 // The client opens on a thread of its own: its HELLO needs the core's rounds.
-rig_attach :: proc(r: ^Rig, history: u32 = 0) -> int {
+rig_attach :: proc(r: ^Rig) -> int {
 	if r.n == RIG_VIEWERS do return -1
 	i := r.n
 	r.n += 1
@@ -69,7 +70,7 @@ rig_attach :: proc(r: ^Rig, history: u32 = 0) -> int {
 	if o.err.kind != .None do return -1
 	b: [64]u8
 	w := ipc.wire_writer(b[:])
-	proto.enc_attach(&w, {id = 1, size = {cols = 80, rows = 24}, history = history})
+	proto.enc_attach(&w, {id = 1, size = {cols = 80, rows = 24}, caps = transmute(u64)ss.Caps{.Raw_Stream}})
 	tk, err := ipc.client_start(&r.peers[i], proto.MSG_ATTACH, ipc.wire_bytes_written(&w))
 	for err.kind == .None {
 		rig_pump(r)

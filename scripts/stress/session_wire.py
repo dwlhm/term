@@ -1,8 +1,9 @@
-"""Minimal viewer for the core's session link 0.1.0 (docs/PROTOCOL.md).
+"""Minimal client of the core's session link (docs/PROTOCOL.md).
 
 Frame: [kind u8][channel u32 LE][len u32 LE][payload]. Every channel 0 frame
 after HELLO starts with u32 req (0 = a notice). Only what the stress check
-needs: HELLO, CREATE, ATTACH, DATA with CREDIT.
+needs: HELLO, CREATE, ATTACH as a read-only raw stream (Q4) of DATA with
+CREDIT, and typing as a raw input event on a state-sync attach.
 """
 import collections
 import socket
@@ -12,11 +13,13 @@ import time
 HDR = struct.Struct("<BII")
 DATA, CREDIT, CLOSE = 0, 1, 2
 HELLO, CREATE, ATTACH = 10, 61, 63
-V_INPUT = 70
+V_EVENT = 112  # one semantic input (state_sync/wire)
+IN_RAW = 7
 ATTACHED, FAIL = 82, 84
+CAP_STATE_SYNC, CAP_SEMANTIC_INPUT, CAP_RAW_STREAM = 1 << 0, 1 << 1, 1 << 5
+CAPS_TYPIST = CAP_STATE_SYNC | CAP_SEMANTIC_INPUT  # frames it never reads, input it sends
 ROLE_VIEWER = 3
 PROTO_VERSION = 0x000200  # session link 0.2.0 (major<<16 | minor<<8 | patch)
-PAINT = b"\x18\x1b[!p"  # every first paint / repaint starts with CAN + soft reset
 
 
 def _str(b):
@@ -90,7 +93,7 @@ class Link:
                 if kind == FAIL and struct.unpack_from("<I", p)[0] == req:
                     raise RuntimeError("core refused: %r" % p[5:])
                 if kind == ATTACHED and struct.unpack_from("<I", p)[0] == req:
-                    _, sid, channel = struct.unpack("<III", p)
+                    _, sid, channel = struct.unpack_from("<III", p)
                     return sid, channel
                 early.append(f)
         finally:
@@ -102,14 +105,19 @@ class Link:
         self.send(kind, 0, struct.pack("<I", self.req) + body)
         return self.req
 
-    def create(self, argv, cols=80, rows=24):
+    def create(self, argv, cols=80, rows=24, caps=CAP_RAW_STREAM):
         spec = _str(b"") + struct.pack("<I", len(argv)) + b"".join(_str(a.encode()) for a in argv)
-        spec += struct.pack("<I", 0) + _str(b"/tmp") + _size(cols, rows)
+        spec += struct.pack("<I", 0) + _str(b"/tmp") + _size(cols, rows) + struct.pack("<Q", caps)
         return self._attached(self.request(CREATE, spec))
 
-    def attach(self, sid, cols=80, rows=24):
-        body = struct.pack("<I", sid) + _size(cols, rows) + struct.pack("<IB", 0, 0)
+    def attach(self, sid, cols=80, rows=24, caps=CAP_RAW_STREAM, observe=False):
+        body = struct.pack("<I", sid) + _size(cols, rows) + struct.pack("<BQ", observe, caps)
         return self._attached(self.request(ATTACH, body))[1]
+
+    def type_raw(self, channel, data):
+        """Types bytes on a state-sync attach: an IN_RAW record in V_EVENT."""
+        body = struct.pack("<I", len(data)) + data
+        self.send(V_EVENT, channel, struct.pack("<BI", IN_RAW, len(body)) + body)
 
 
 class Stream:
@@ -117,7 +125,7 @@ class Stream:
 
     def __init__(self, channel, marker=b""):
         self.channel, self.marker = channel, marker
-        self.bytes = self.paints = 0
+        self.bytes = 0
         self.done = self.closed = False
         self._tail = b""
 
@@ -130,7 +138,6 @@ class Stream:
             return True
         self.bytes += len(payload)
         seen = self._tail + payload
-        self.paints += seen.count(PAINT) - self._tail.count(PAINT)
         if self.marker and self.marker in seen:
             self.done = True
         self._tail = seen[-32:]
@@ -139,11 +146,11 @@ class Stream:
 
 
 def pump(link, streams, seconds, until_done=False):
-    """Serve every stream for `seconds` (or until all are done)."""
+    """Serve every stream for `seconds` (or until each is done or closed)."""
     deadline = time.time() + seconds
     while time.time() < deadline:
-        if until_done and all(s.done for s in streams):
-            return True
+        if until_done and all(s.done or s.closed for s in streams):
+            return all(s.done for s in streams)
         f = link.next(0.2)
         if f is not None:
             for s in streams:

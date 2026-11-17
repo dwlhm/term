@@ -126,7 +126,7 @@ core_viewer_observe :: proc(c: ^Core, req: ^ipc.Request) {
 
 	clear(&c.text)
 	b := strings.Builder{buf = c.text}
-	h_max := int(min(m.lines, CORE_PAINT_HISTORY_MAX))
+	h_max := int(min(m.lines, CORE_TEXT_HISTORY_MAX))
 	terminal.terminal_text(&s.sess.term, &b, h_max)
 	c.text = b.buf
 

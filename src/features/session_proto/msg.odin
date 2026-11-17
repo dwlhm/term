@@ -48,12 +48,8 @@ MSG_RESULT         :: u8(101) // Result_Request → MSG_TELL_RESULT Running | Fi
 MSG_ENDPOINT       :: u8(102) // Endpoint_Request → MSG_OK + u32 session id | MSG_FAIL
 MSG_WATCH          :: u8(77) // Watch_Request → MSG_WATCH_RESULT | MSG_FAIL
 
-// viewer → core, on an attach channel
-MSG_V_INPUT  :: u8(70) // raw bytes typed into the session
-MSG_V_RESIZE :: u8(71) // Size_Msg
-MSG_V_FOCUS  :: u8(72) // bool
-MSG_V_FACTS  :: u8(73) // Facts_Msg
-MSG_V_REPLY  :: u8(78) // raw bytes the viewer's Terminal answered a query with (not typed)
+// viewer → core, on an attach channel (typing is MSG_V_EVENT: semantic input, D7)
+MSG_V_RESIZE :: u8(71) // Size_Msg (pixels too: the core's Terminal answers size queries)
 MSG_V_FRAME_ACK :: u8(111) // state_sync attach: u64 seq of the frame the viewer applied
 MSG_V_EVENT     :: u8(112) // state_sync attach: one semantic input (state_sync/wire encode_input)
 MSG_V_HISTORY_REQ :: u8(113) // state_sync attach: i64 from, i64 to: send history lines [from, to) in frames
@@ -142,20 +138,15 @@ Welcome_Msg :: struct {
 Attach_Msg :: struct {
 	id:      u32,
 	size:    Size_Msg,
-	history: u32,
 	observe: bool,
-	// caps: state_sync.Caps the viewer wants (tail field, 0 = byte attach). A
-	// core that grants STATE_SYNC answers ATTACHED with the granted set as a
-	// u64 tail and sends length-prefixed state_sync frames as DATA.
+	// caps: state_sync.Caps the viewer wants. STATE_SYNC: ATTACHED carries the
+	// granted set and DATA carries length-prefixed state_sync frames.
+	// RAW_STREAM alone: a read-only attach (observe) whose DATA is the
+	// program's bytes as they came (Q4). Neither: the attach is refused.
 	caps:    u64,
 	// budget_min/max: state_sync.History_Budget in bytes (tail fields after
 	// caps; 0 = the core's default).
 	budget_min, budget_max: u64,
-}
-
-// Facts_Msg: what the size owner's display looks like (queries about pixels are answered with it).
-Facts_Msg :: struct {
-	cell_w, cell_h: u16,
 }
 
 Session_State :: enum u8 { Idle = 1, Busy, Exited }

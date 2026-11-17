@@ -96,7 +96,7 @@ core_stitch_begin :: proc(c: ^Core, s: ^Core_Session, req: ^ipc.Request, history
 	st.above, st.above_sent, st.notches, st.per_notch = 0, 0, 0, 1
 	st.quiet_steps, st.sent_ns, st.restore_tries, st.restore_failed = 0, 0, 0, false
 	st.req = req^
-	st.want = min(history, CORE_PAINT_HISTORY_MAX)
+	st.want = min(history, CORE_TEXT_HISTORY_MAX)
 	st.last_out_ns, st.begin_ns = _now(), _now()
 	st.deadline_ns = st.last_out_ns + STITCH_DEADLINE_MS * 1_000_000
 	st.pace_ns = STITCH_MIN_PACE_MS * 1_000_000

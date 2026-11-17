@@ -15,7 +15,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from session_wire import CREDIT, DATA, V_INPUT, Link, Stream, pump  # noqa: E402
+from session_wire import CAPS_TYPIST, CREDIT, DATA, Link, Stream, pump  # noqa: E402
 from tier_proc import cpu_s, task_info, tier_pid  # noqa: E402
 
 TERM = os.path.abspath(sys.argv[1] if len(sys.argv) in (2, 5) else "bin/term")
@@ -33,6 +33,17 @@ def check(ok, what):
 
 def session_ls():
     return subprocess.run([TERM, "session", "ls"], env=ENV, capture_output=True, text=True).stdout
+
+
+def screen_shows(sid, marker, seconds):
+    """Waits until the core's screen of sid shows marker (`term session read`)."""
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        out = subprocess.run([TERM, "session", "read", str(sid)], env=ENV, capture_output=True, text=True).stdout
+        if marker in out:
+            return True
+        time.sleep(0.2)
+    return False
 
 
 def descendants(root):
@@ -68,6 +79,7 @@ def flood_kill_core():
     idb, chb = v.create(["/bin/sh", "-c", "cat %s; echo; echo FLOOD-B-DONE; sleep 300" % big])
     a, b = Stream(cha, b"FLOOD-A-DONE"), Stream(chb, b"FLOOD-B-DONE")
     pump(v, [a, b], 1.0)
+    rate = a.bytes + b.bytes  # what this script reads off raw streams in a second
     old = tier_pid(TERM, "core")
     os.kill(old, signal.SIGKILL)
     t0 = time.time()
@@ -79,18 +91,23 @@ def flood_kill_core():
         time.time() - t0, old, tier_pid(TERM, "core"), (a.bytes + b.bytes) / 1e6))
     ids = [int(r.split()[0]) for r in session_ls().strip().split("\n")[1:]]
     check(sorted(ids) == sorted([ida, idb]), "term session ls lists both sessions: %s" % ids)
+    # The core's screen proves the programs ran on and the new core caught up;
+    # a raw stream carries every byte, so a reader slower than the flood
+    # would only say how fast this script reads.
     a, b = Stream(v.attach(ida), b"FLOOD-A-DONE"), Stream(v.attach(idb), b"FLOOD-B-DONE")
     t1 = time.time()
-    check(pump(v, [a, b], 180, until_done=True), "both floods finish after the restart")
+    pump(v, [a, b], 2.0)
+    done = screen_shows(ida, "FLOOD-A-DONE", 180) and screen_shows(idb, "FLOOD-B-DONE", 60)
+    check(done, "both floods finish on the restarted core's screens")
     dt = time.time() - t1
-    print("  floods done %.1f s after re-attach (%.1f MB to the viewer)" % (dt, (a.bytes + b.bytes) / 1e6))
+    print("  floods done %.1f s after re-attach (%.1f MB read off the raw streams)" % (dt, (a.bytes + b.bytes) / 1e6))
     os.unlink(big)
     v.close()
-    return (a.bytes + b.bytes) / dt
+    return rate
 
 
 def stalled_viewer(size):
-    print("viewer SIGSTOPped for 10 s while flooding")
+    print("raw-stream viewer SIGSTOPped for 10 s while flooding")
     v = Link(SOCK)
     sid, ch = v.create(["/bin/sh", "-c", "yes | head -c %d | cat; echo; echo FLOOD-C-DONE; sleep 300" % size])
     stat = DIR + ".viewer.json"  # beside the session dir: the tiers remove it when they end
@@ -112,9 +129,9 @@ def stalled_viewer(size):
     with open(stat) as f:
         s = json.load(f)
     os.unlink(stat)
-    print("  stopped viewer: %d repaint(s), %.1f MB received, done=%s, link dropped=%s" % (
-        s["paints"], s["bytes"] / 1e6, s["done"], s["eof"]))
-    check(s["done"] and not s["eof"] and s["paints"] >= 2, "stopped viewer got a repaint and caught up")
+    print("  stopped viewer: %.1f MB received, done=%s, stream closed=%s, link dropped=%s" % (
+        s["bytes"] / 1e6, s["done"], s["closed"], s["eof"]))
+    check(s["closed"] and not s["eof"], "the core closed the stopped viewer's raw stream, not its link (Q4: no repaint)")
     v.close()
 
 
@@ -137,11 +154,13 @@ def echo_latency(n=2000):
     v = Link(SOCK)
     sid, ch = v.create(["/bin/sh", "-c", "stty -icanon; exec cat >/dev/null"])
     pump(v, [Stream(ch)], 0.5)
+    typist = Link(SOCK)  # types on a state-sync attach; the echo comes on v's raw stream
+    tch = typist.attach(sid, caps=CAPS_TYPIST)
     samples = []
     for i in range(n):
         key = b"abcdefghij"[i % 10:i % 10 + 1]
         t0 = time.perf_counter()
-        v.send(V_INPUT, ch, key)
+        typist.type_raw(tch, key)
         while True:
             f = v.next(2)
             if f is None:
@@ -157,6 +176,7 @@ def echo_latency(n=2000):
     p50, p99 = samples[n // 2], samples[n * 99 // 100]
     print("  %d keys: p50 %.3f ms, p99 %.3f ms, max %.3f ms" % (n, p50, p99, samples[-1]))
     check(p99 < 1.0, "p99 keystroke -> echo under 1 ms")
+    typist.close()
     v.close()
 
 
@@ -187,7 +207,7 @@ def viewer_main(sid, stat):
     except EOFError:
         eof = True
     with open(stat, "w") as f:
-        json.dump({"paints": s.paints, "bytes": s.bytes, "done": s.done, "eof": eof}, f)
+        json.dump({"bytes": s.bytes, "done": s.done, "closed": s.closed, "eof": eof}, f)
 
 
 def main():

@@ -1,28 +1,19 @@
 package feature_session_core_tests
 
 // An observe attach is read-only: viewer writes never reach the PTY, end a
-// lease, or change the core terminal's cell size.
+// lease, or change the core terminal's cell size; a raw-stream attach is
+// always one (Q4).
 
 import "core:testing"
 import session "../../session"
 import proto "../../session_proto"
+import ss "../../../../packages/state_sync"
 import ipc "../../../platform/ipc"
 
 @(private = "file")
-_observe_write_attach :: proc(conn: ^Cli, id: u32, observe: bool) -> (u32, bool) {
+_observe_write_attach :: proc(conn: ^Cli, id: u32, observe: bool, caps := CLI_SYNC_CAPS) -> (u32, bool) {
 	if !cli_conn(conn) do return 0, false
-	b: [64]u8
-	w := ipc.wire_writer(b[:])
-	proto.enc_attach(&w, {id = id, size = {cols = 80, rows = 24}, observe = observe})
-	cli_send(conn, proto.MSG_ATTACH, ipc.wire_bytes_written(&w))
-	for {
-		f, got := cli_frame(conn, 3000)
-		if !got do return 0, false
-		if f.kind != proto.MSG_ATTACHED do continue
-		r := ipc.wire_reader(f.payload)
-		got_id, channel := ipc.wr_u32(&r), ipc.wr_u32(&r)
-		return channel, got_id == id
-	}
+	return cli_attach_channel(conn, id, caps, observe)
 }
 
 // A request behind the write on one connection proves the core handled it.
@@ -33,12 +24,13 @@ _observe_write_flush :: proc(conn: ^Cli) -> bool {
 	return ok && f.kind == proto.MSG_SESSIONS
 }
 
+// _observe_send_cells resizes from an attach to 80x24 cells of cell_w x cell_h pixels.
 @(private = "file")
-_observe_send_facts :: proc(conn: ^Cli, channel: u32, cell_w, cell_h: u16) {
-	b: [4]u8
+_observe_send_cells :: proc(conn: ^Cli, channel: u32, cell_w, cell_h: u16) {
+	b: [8]u8
 	w := ipc.wire_writer(b[:])
-	proto.enc_facts(&w, {cell_w = cell_w, cell_h = cell_h})
-	cli_stream(conn, channel, proto.MSG_V_FACTS, ipc.wire_bytes_written(&w))
+	proto.enc_size(&w, {cols = 80, rows = 24, xpixel = 80 * cell_w, ypixel = 24 * cell_h})
+	cli_stream(conn, channel, proto.MSG_V_RESIZE, ipc.wire_bytes_written(&w))
 }
 
 @(private = "file")
@@ -69,7 +61,7 @@ test_observe_input_never_reaches_pty :: proc(t: ^testing.T) {
 	channel, attached := _observe_write_attach(&observer, id, true)
 	testing.expect(t, attached, "observer attached")
 
-	cli_stream(&observer, channel, proto.MSG_V_INPUT, transmute([]u8)string("OBSERVE\r"))
+	cli_type(&observer, channel, "OBSERVE\r")
 	testing.expect(t, _observe_write_flush(&observer), "observer input processed")
 	session.session_write_string(s, "NORMAL\r")
 	testing.expect(t, view_wait_screen(v, s, "NORMAL", 5000), "normal input reaches the program")
@@ -80,23 +72,32 @@ test_observe_input_never_reaches_pty :: proc(t: ^testing.T) {
 	testing.expect(t, tiers_stop(tiers), "tiers end")
 }
 
+// A raw-stream attach reads the program's bytes and can type nothing, even
+// when it did not ask to observe.
 @(test)
-test_observe_reply_never_reaches_pty :: proc(t: ^testing.T) {
+test_raw_stream_attach_is_read_only :: proc(t: ^testing.T) {
 	tiers := tiers_start()
 	v := view_open()
 	s := view_sh(v, "/bin/cat")
 	id := view_attached(v, s)
-	observer: Cli
-	channel, attached := _observe_write_attach(&observer, id, true)
-	testing.expect(t, attached, "observer attached")
+	raw: Cli
+	channel, attached := _observe_write_attach(&raw, id, false, ss.Caps{.Raw_Stream})
+	testing.expect(t, attached, "raw stream attached")
 
-	cli_stream(&observer, channel, proto.MSG_V_REPLY, transmute([]u8)string("REPLY_OBSERVE\r"))
-	testing.expect(t, _observe_write_flush(&observer), "observer reply processed")
-	session.session_write_string(s, "REPLY_NORMAL\r")
-	testing.expect(t, view_wait_screen(v, s, "REPLY_NORMAL", 5000), "normal input reaches the program")
-	testing.expect(t, !contains(screen_text(s), "REPLY_OBSERVE"), "observe reply never reaches the program")
+	cli_type(&raw, channel, "RAW_TYPED\r")
+	testing.expect(t, _observe_write_flush(&raw), "raw attach input processed")
+	session.session_write_string(s, "RAW_NORMAL\r")
+	testing.expect(t, view_wait_screen(v, s, "RAW_NORMAL", 5000), "normal input reaches the program")
+	testing.expect(t, !contains(screen_text(s), "RAW_TYPED"), "a raw stream attach never types")
+	got := false
+	for !got {
+		f, ok := cli_frame(&raw, 3000)
+		if !ok do break
+		got = f.kind == ipc.STREAM_DATA && f.channel == channel && contains(string(f.payload), "RAW_NORMAL")
+	}
+	testing.expect(t, got, "the raw stream carries the program's bytes")
 
-	cli_close(&observer)
+	cli_close(&raw)
 	view_close(v)
 	testing.expect(t, tiers_stop(tiers), "tiers end")
 }
@@ -132,7 +133,7 @@ test_observe_takeover_preserves_lease :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_observe_facts_preserve_cell_size :: proc(t: ^testing.T) {
+test_observe_resize_preserves_cell_size :: proc(t: ^testing.T) {
 	tiers := tiers_start()
 	v := view_open()
 	s := view_sh(v, "/bin/stty -echo -icanon min 1 time 0; n=0; " +
@@ -145,17 +146,17 @@ test_observe_facts_preserve_cell_size :: proc(t: ^testing.T) {
 	observer_channel, observer_attached := _observe_write_attach(&observer, id, true)
 	testing.expect(t, writer_attached && observer_attached, "writer and observer attached")
 
-	_observe_send_facts(&writer, writer_channel, 11, 22)
-	testing.expect(t, _observe_write_flush(&writer), "writer facts processed")
+	_observe_send_cells(&writer, writer_channel, 11, 22)
+	testing.expect(t, _observe_write_flush(&writer), "writer resize processed")
 	session.session_write_string(s, "\n")
 	testing.expect(t, view_wait_screen(v, s, "CELL1=22;11", 5000), "writer establishes the cell size")
 
-	_observe_send_facts(&observer, observer_channel, 33, 44)
-	testing.expect(t, _observe_write_flush(&observer), "observer facts processed")
+	_observe_send_cells(&observer, observer_channel, 33, 44)
+	testing.expect(t, _observe_write_flush(&observer), "observer resize processed")
 	session.session_write_string(s, "\n")
 	testing.expect(t, view_wait_screen(v, s, "CELL2=", 5000), "second cell-size query answered")
 	text := screen_text(s)
-	testing.expect(t, contains(text, "CELL2=22;11"), "observe facts leave the cell size unchanged")
+	testing.expect(t, contains(text, "CELL2=22;11"), "an observer's resize leaves the cell size unchanged")
 	testing.expect(t, !contains(text, "44;33"), "observe cell size never reaches the core")
 
 	cli_close(&observer)

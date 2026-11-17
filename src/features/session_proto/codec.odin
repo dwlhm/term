@@ -102,28 +102,18 @@ dec_held :: proc(r: ^ipc.Wire_Reader) -> (m: Held_Session) {
 }
 
 enc_attach :: proc(w: ^ipc.Wire_Writer, m: Attach_Msg) {
-	ipc.ww_u32(w, m.id); enc_size(w, m.size); ipc.ww_u32(w, m.history); ipc.ww_bool(w, m.observe)
-	if m.caps == 0 do return
+	ipc.ww_u32(w, m.id); enc_size(w, m.size); ipc.ww_bool(w, m.observe)
 	ipc.ww_u64(w, m.caps)
 	ipc.ww_u64(w, m.budget_min)
 	ipc.ww_u64(w, m.budget_max)
 }
 
 dec_attach :: proc(r: ^ipc.Wire_Reader) -> (m: Attach_Msg) {
-	m.id, m.size, m.history, m.observe = ipc.wr_u32(r), dec_size(r), ipc.wr_u32(r), ipc.wr_bool(r)
-	if r.ok && r.off < len(r.buf) do m.caps = ipc.wr_u64(r)
+	m.id, m.size, m.observe, m.caps = ipc.wr_u32(r), dec_size(r), ipc.wr_bool(r), ipc.wr_u64(r)
 	if r.ok && r.off < len(r.buf) do m.budget_min, m.budget_max = ipc.wr_u64(r), ipc.wr_u64(r)
 	return
 }
 
-enc_facts :: proc(w: ^ipc.Wire_Writer, m: Facts_Msg) {
-	ipc.ww_u16(w, m.cell_w); ipc.ww_u16(w, m.cell_h)
-}
-
-dec_facts :: proc(r: ^ipc.Wire_Reader) -> (m: Facts_Msg) {
-	m.cell_w, m.cell_h = ipc.wr_u16(r), ipc.wr_u16(r)
-	return
-}
 
 enc_row :: proc(w: ^ipc.Wire_Writer, m: Session_Row) {
 	ipc.ww_u32(w, m.id); ipc.ww_u8(w, u8(m.state)); ipc.ww_bool(w, m.active)

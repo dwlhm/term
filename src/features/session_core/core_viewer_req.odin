@@ -38,6 +38,10 @@ core_viewer_request :: proc(c: ^Core, req: ^ipc.Request) {
 _create :: proc(c: ^Core, req: ^ipc.Request) {
 	m: proto.Create_Request
 	if !ipc.request_decode(req, &m, proto.dec_create) do return
+	if core_sync_grant(m.caps) == {} {
+		core_viewer_fail(c, req, .Unsupported, "a viewer asks for state sync or a raw stream")
+		return
+	}
 	s := core_session_create(c, m.raw, m.spec.size)
 	if s == nil {
 		core_viewer_fail(c, req, .Spawn_Failed, "no holder or no free session slot")
@@ -54,6 +58,7 @@ _attach :: proc(c: ^Core, req: ^ipc.Request) {
 	switch {
 	case s == nil:                   core_viewer_fail(c, req, .Not_Found, "no such session")
 	case s.exited:                   core_viewer_fail(c, req, .Exited, "session has exited")
+	case core_sync_grant(m.caps) == {}: core_viewer_fail(c, req, .Unsupported, "a viewer asks for state sync or a raw stream")
 	case !core_attach(c, s, req, m): core_viewer_fail(c, req, .Busy, "too many viewers on this session")
 	case:                            core_broadcast_row(c, s)
 	}
@@ -130,7 +135,7 @@ _read_screen :: proc(
 ) {
 	clear(&c.text)
 	b := strings.Builder{buf = c.text}
-	n := int(min(history, CORE_PAINT_HISTORY_MAX))
+	n := int(min(history, CORE_TEXT_HISTORY_MAX))
 	terminal.terminal_text(&s.sess.term, &b, n)
 	if s.exited {
 		if len(b.buf) > 0 && b.buf[len(b.buf) - 1] != '\n' {

@@ -121,7 +121,7 @@ _person :: proc(p: ^Person, id: u32) -> bool {
 
 @(private = "file")
 _type :: proc(p: ^Person, bytes: string) {
-	cli_stream(&p.conn, p.channel, proto.MSG_V_INPUT, transmute([]u8)bytes)
+	cli_type(&p.conn, p.channel, bytes)
 }
 
 @(test)

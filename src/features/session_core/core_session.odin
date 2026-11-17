@@ -24,9 +24,9 @@ core_session_count :: proc(c: ^Core) -> int {
 _session_new :: proc(c: ^Core, id: u32, holder: int, size: proto.Size_Msg) -> ^Core_Session {
 	for &s in c.sessions {
 		if s.used do continue
-		s = {used = true, id = id, holder = holder, started_unix = _now_unix(), output_ns = _now()}
+		s = {used = true, id = id, holder = holder, started_unix = _now_unix(), output_ns = _now(), size = size}
 		s.link = {core = c, id = id}
-		// The core's own Terminal has no typist: its replies and writes both go to the program.
+		// The core's own Terminal: what it writes goes to the program.
 		s.sess = session.session_create(size, {write = _link_write, resize = _link_resize, user = &s.link})
 		c.next_id = max(c.next_id, id + 1)
 		return &s
@@ -99,11 +99,8 @@ core_session_adopt_tail :: proc(c: ^Core, s: ^Core_Session, tail: []u8) {
 	// A tail that keeps crashing cores is skipped: programs keep running, their screens start empty.
 	if h != nil && h.poisoned do return
 	exact := core_restore_snapshot(c, s)
-	clear(&c.viewer_out)
 	clear(&c.replies)
-	terminal.relay_feed(&s.relay, &s.sess.term, tail, &c.viewer_out, &c.replies)
-	terminal.relay_flush(&s.relay, &s.sess.term)
-	for terminal.terminal_drain_response(&s.sess.term, c.msg[:4096]) > 0 {}
+	_feed(s, tail, &c.replies)
 	core_sync_drop_events(s) // a replayed tail's notifications were shown already
 	_ = terminal.terminal_consume_damage(&s.sess.term)
 	// A viewer can attach between WELCOME (empty screen) and this tail.
@@ -120,10 +117,8 @@ core_session_adopt_tail :: proc(c: ^Core, s: ^Core_Session, tail: []u8) {
 }
 
 core_session_output :: proc(c: ^Core, s: ^Core_Session, bytes: []u8) {
-	clear(&c.viewer_out)
 	clear(&c.replies)
-	s.relay.viewer_parses = _byte_viewer(s)
-	terminal.relay_feed(&s.relay, &s.sess.term, bytes, &c.viewer_out, &c.replies)
+	_feed(s, bytes, &c.replies)
 	_ = terminal.terminal_consume_damage(&s.sess.term)
 	core_sync_take_events(s)
 	if len(c.replies) > 0 do core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, c.replies[:])
@@ -132,10 +127,9 @@ core_session_output :: proc(c: ^Core, s: ^Core_Session, bytes: []u8) {
 		// end instead of every intermediate page.
 		s.stitch.last_out_ns = _now()
 	} else {
-		for &a in s.attaches do if a.used do core_attach_push(c, s, &a, c.viewer_out[:])
+		for &a in s.attaches do if a.used do core_attach_push(c, s, &a, bytes)
 	}
-	// A command starting or ending prints something: look at the foreground (and
-	// resync viewers that skipped output) once it settles.
+	// A command starting or ending prints something: look at the foreground once it settles.
 	s.output_ns = _now()
 	s.gen += 1
 	s.settle_due_ns = s.output_ns + CORE_SETTLE_MS * 1_000_000
@@ -151,12 +145,12 @@ core_session_output :: proc(c: ^Core, s: ^Core_Session, bytes: []u8) {
 	core_row_changed(c, s)
 }
 
-// core_settle_due handles sessions whose output settled: stale viewers get
-// their history, and the holder is asked for the foreground process.
+// core_settle_due asks the holder for the foreground process of sessions
+// whose output settled.
 core_settle_due :: proc(c: ^Core, now: i64) {
 	for &s in c.sessions {
 		if !s.used || s.settle_due_ns == 0 || now < s.settle_due_ns do continue
-		s.settle_due_ns = now + CORE_SETTLE_MS * 1_000_000 if core_attach_resync(c, &s) else 0
+		s.settle_due_ns = 0
 		if s.exited || s.proc_pending do continue
 		s.proc_pending = true
 		core_holder_send(c, s.holder, proto.MSG_PROC_QUERY, s.id)
@@ -225,11 +219,15 @@ _i32_bytes :: proc(v: i32) -> [4]u8 {
 	return b
 }
 
-// _byte_viewer: a byte attach parses the program's bytes and answers its
-// kitty graphics queries; state-sync viewers parse nothing, so without one
-// the core's Terminal answers.
+// _feed gives the program's bytes to the session's Terminal, the only parser
+// (D1), and appends its answers to queries (DA, DSR, kitty…) to replies.
 @(private = "file")
-_byte_viewer :: proc(s: ^Core_Session) -> bool {
-	for &a in s.attaches do if a.used && a.sync == nil do return true
-	return false
+_feed :: proc(s: ^Core_Session, bytes: []u8, replies: ^[dynamic]u8) {
+	terminal.terminal_feed_bytes(&s.sess.term, bytes)
+	buf: [4096]u8
+	for {
+		n := terminal.terminal_drain_response(&s.sess.term, buf[:])
+		if n <= 0 do break
+		append(replies, ..buf[:n])
+	}
 }

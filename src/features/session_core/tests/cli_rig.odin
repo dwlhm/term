@@ -9,6 +9,8 @@ package feature_session_core_tests
 import "core:sys/posix"
 import "core:time"
 import proto "../../session_proto"
+import ss "../../../../packages/state_sync"
+import wire "../../../../packages/state_sync/wire"
 import ipc "../../../platform/ipc"
 
 Cli :: struct {
@@ -41,6 +43,13 @@ cli_send :: proc(conn: ^Cli, kind: u8, body: ..[]u8) -> ipc.Ticket {
 // cli_stream sends one frame on an attach channel (CLOSE detaches).
 cli_stream :: proc(conn: ^Cli, channel: u32, kind: u8, body: []u8 = nil) {
 	_ = ipc.client_stream_send(&conn.c, channel, kind, body)
+}
+
+// cli_type sends bytes typed on an attach channel (a Raw_Input event).
+cli_type :: proc(conn: ^Cli, channel: u32, bytes: string) {
+	msg := make([dynamic]u8, context.temp_allocator)
+	wire.encode_input(ss.Raw_Input{bytes = transmute([]u8)bytes}, 0, &msg)
+	cli_stream(conn, channel, proto.MSG_V_EVENT, msg[:])
 }
 
 cli_ack :: proc(conn: ^Cli, channel: u32, n: int) { ipc.client_stream_ack(&conn.c, channel, n) }
@@ -149,10 +158,13 @@ cli_kill :: proc(id: u32) -> bool {
 	return err.kind == .None
 }
 
-cli_attach_channel :: proc(conn: ^Cli, id: u32) -> (u32, bool) {
+// CLI_SYNC_CAPS: a CLI attach that types (MSG_V_EVENT) and gets frames it never reads.
+CLI_SYNC_CAPS :: ss.Caps{.State_Sync, .Semantic_Input}
+
+cli_attach_channel :: proc(conn: ^Cli, id: u32, caps := CLI_SYNC_CAPS, observe := false) -> (u32, bool) {
 	b: [64]u8
 	w := ipc.wire_writer(b[:])
-	proto.enc_attach(&w, {id = id, size = {cols = 80, rows = 24}})
+	proto.enc_attach(&w, {id = id, size = {cols = 80, rows = 24}, observe = observe, caps = transmute(u64)caps})
 	cli_send(conn, proto.MSG_ATTACH, ipc.wire_bytes_written(&w))
 	for {
 		f, got := cli_frame(conn, 3000)

@@ -7,10 +7,11 @@ package feature_session_core
 // 1. Single-threaded wait loop (an ipc.Poll_Set); deadline = the nearest one, none when idle.
 // 2. Buffers are allocated at start, per session at create/adopt and per
 //    connection at accept; the steady-state loop does not allocate.
-// 3. Every byte a program prints reaches its Terminal; viewers get the same
-//    bytes minus queries the core answered (terminal.relay_feed).
-// 4. A viewer never blocks a program: a slow one loses its backlog and gets a
-//    repaint (stream overflow → recovering → paint at parser ground).
+// 3. Every byte a program prints reaches its Terminal, the only parser (D1),
+//    which answers its queries; viewers get frames, a raw-stream reader the
+//    bytes as they came.
+// 4. A viewer never blocks a program: a slow one jumps to the newest frame
+//    (D3); a raw-stream reader that falls behind is closed.
 // 5. Sessions outlive viewers. The core exits only when no session and no
 //    viewer is left for its grace (CORE_GRACE_MS, env TERM_CORE_GRACE_MS),
 //    after telling every holder to shut down.
@@ -32,7 +33,8 @@ CORE_MAX_VIEWERS  :: 16
 CORE_MAX_ATTACH   :: 8
 CORE_GRACE_MS     :: 3000
 CORE_PROC_WAIT_MS :: 300 // LIST waits this long for fresh foreground info
-CORE_SETTLE_MS :: 250 // output quiet this long → refresh the foreground process (titles, active), resync stale viewers
+CORE_TEXT_HISTORY_MAX :: 10_000 // scrollback lines a read or a stitch returns at most
+CORE_SETTLE_MS :: 250 // output quiet this long → refresh the foreground process (titles, active)
 CORE_HOLDER_CTL   :: 2 << 20
 CORE_ANSWER_MAX   :: ipc.STREAM_MAX_PAYLOAD - 4 // a channel 0 answer also carries its u32 req
 CORE_MAX_LISTS    :: 32  // LISTs waiting for foreground info at once
@@ -56,14 +58,11 @@ Core_Holder :: struct {
 Core_Attach :: struct {
 	used:       bool,
 	observe:    bool,
-	recovering: bool, // missed output: gets a paint at the next parser ground
-	stale:      bool, // painted without history after missing output: gets its history once output settles
-	history:    int,  // scrollback lines this viewer asked for (first paint and resync)
 	peer:       ipc.Peer,
 	channel:    u32,
 	size:       proto.Size_Msg,
 	active_ns:  i64,
-	sync:       ^ss.Attach_Sync, // nil = a byte attach (PTY bytes + paints)
+	sync:       ^ss.Attach_Sync, // nil = a raw-stream attach (read-only bytes, Q4)
 	frame_gen:  u64, // the session gen the last frame showed
 	events:     [dynamic]ss.Event, // for its next frame; strings owned here
 	px_wait:    [dynamic]u64,      // pixel hashes the viewer asked for, not sent yet (core_sync_pixels.odin)
@@ -85,14 +84,14 @@ Core_Session :: struct {
 	used:              bool,
 	exited:            bool,
 	proc_pending:      bool,
-	settle_due_ns:     i64, // output settles then: foreground process query + stale viewer resync (0 = nothing due)
+	settle_due_ns:     i64, // output settles then: foreground process query (0 = nothing due)
+	size:              proto.Size_Msg, // what the size owner asked for last (cells and pixels), applied
 	id:                u32,
 	holder:            int,
 	started_unix:      i64,
 	row_hash:          u64,
 	exit:              proto.Exit_Msg,
 	sess:              ^session.Terminal_Session,
-	relay:             terminal.Relay,
 	link:              Core_Link,
 	stitch:            ^Stitch_State, // nil until a read asks for alt-screen history
 	attaches:          [CORE_MAX_ATTACH]Core_Attach,
@@ -148,7 +147,6 @@ Core :: struct {
 	lists:       [CORE_MAX_LISTS]Core_List,
 	watchers:    [CORE_MAX_WATCHERS]Core_Watcher,
 	settles:     [CORE_MAX_SETTLES]Core_Settle,
-	viewer_out:  [dynamic]u8,
 	replies:     [dynamic]u8,
 	paint:       [dynamic]u8,
 	text:        [dynamic]u8, // MSG_READ answer, MSG_SNAPSHOT row text
@@ -176,7 +174,6 @@ core_new :: proc() -> ^Core {
 	owned_buf: [64]u8 // lookup_env also stores the key here
 	c.owned = os.get_env(owned_buf[:], proto.SESSION_OWNED_ENV) == "1"
 	c.msg = make([]u8, CORE_ANSWER_MAX)
-	reserve(&c.viewer_out, 256 * 1024)
 	reserve(&c.replies, 4096)
 	reserve(&c.paint, 1 << 20)
 	return c
@@ -216,7 +213,6 @@ core_destroy :: proc(c: ^Core) {
 	ipc.server_close(&c.srv)
 	for &h in c.holders do if h.used do ipc.link_close(&h.link)
 	for &s in c.sessions do if s.used do core_session_free(c, &s)
-	delete(c.viewer_out)
 	delete(c.replies)
 	delete(c.paint)
 	delete(c.text)

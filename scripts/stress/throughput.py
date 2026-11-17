@@ -90,8 +90,8 @@ class Tiers:
             if not pump(v, [s], DEADLINE_S, until_done=True):
                 raise TimeoutError("viewer did not see the end")
             r1 = os.times()
-            extra = " viewer=%.0fms got=%.1fMB paints=%d" % (
-                (r1.user + r1.system - r0.user - r0.system) * 1e3, s.bytes / 1e6, s.paints)
+            extra = " viewer=%.0fms got=%.1fMB" % (
+                (r1.user + r1.system - r0.user - r0.system) * 1e3, s.bytes / 1e6)
             v.close()
         else:
             subprocess.run([self.term, "session", "new", "-s", "%dx%d" % (cols, rows), "--", "/bin/sh", "-c",

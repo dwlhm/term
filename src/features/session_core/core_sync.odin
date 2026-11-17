@@ -17,10 +17,14 @@ import ipc "../../platform/ipc"
 // CORE_SYNC_CAPS: what this core can serve on a state-sync attach today.
 CORE_SYNC_CAPS :: ss.Caps{.State_Sync, .Semantic_Input, .Images, .Image_Shm}
 
-// core_sync_grant: the caps an ATTACH asking for want gets (empty = a byte attach).
+// core_sync_grant: the caps an ATTACH asking for want gets: state sync, or
+// else a read-only raw stream of the program's bytes (Q4); empty = neither
+// was asked for, and the attach is refused.
 core_sync_grant :: proc(want: u64) -> ss.Caps {
-	granted := transmute(ss.Caps)want & CORE_SYNC_CAPS
-	return granted if .State_Sync in granted else {}
+	asked := transmute(ss.Caps)want
+	if .State_Sync in asked do return asked & CORE_SYNC_CAPS
+	if .Raw_Stream in asked do return {.Raw_Stream}
+	return {}
 }
 
 // core_sync_open makes a an attach of frames; its first frame (a new epoch)
