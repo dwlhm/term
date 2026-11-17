@@ -71,9 +71,8 @@ session_extract_selection :: proc(sess: ^session.Terminal_Session, sel: Mouse_Se
 	if start_row > end_row do return "", false
 
 	for r in start_row..=end_row {
-		phy_r := terminal_grid.grid_physical_row(g, r)
-		if phy_r >= len(g.rows) do continue
-		row := &g.rows[phy_r]
+		row := terminal_grid.grid_get_row(g, r) // history may be made on demand (SS20)
+		if row == nil do continue
 
 		row_cells := len(row.cells)
 		start_c, end_c, valid := selection_row_bounds(norm, r, row_cells)

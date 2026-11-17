@@ -32,6 +32,8 @@ Grid :: struct {
 	// layout_gen grows whenever lines stop naming the same content (reflow,
 	// history cleared): a (line, gen) seen before it means nothing after it.
 	layout_gen:    u32,
+	source:        History_Source,  // set: history comes from its owner (grid_history_source.odin)
+	cache:         ^_History_Cache, // history rows made from source
 	allocator:     runtime.Allocator,
 }
 
@@ -88,6 +90,8 @@ grid_ensure_row :: proc(g: ^Grid, phys: int) {
 
 grid_destroy :: proc(g: ^Grid) {
 	if g == nil do return
+	_history_cache_free(g)
+	g.source = {}
 	for block in g.cell_blocks {
 		if len(block) > 0 do delete(block, g.allocator)
 	}
@@ -116,6 +120,7 @@ grid_destroy :: proc(g: ^Grid) {
 
 grid_get_row :: proc(g: ^Grid, row: int) -> ^Row {
 	if g == nil || row < -g.history_count || row >= g.row_count do return nil
+	if row < 0 && g.source.fetch != nil do return _history_row(g, row)
 	phys := grid_physical_row(g, row)
 	if phys < 0 || phys >= len(g.rows) do return nil
 	return &g.rows[phys]
@@ -125,16 +130,14 @@ grid_get_cell :: proc(g: ^Grid, row, col: int) -> cell.Semantic_Cell {
 	if g == nil || row < -g.history_count || row >= g.row_count || col < 0 || col >= g.col_count {
 		return cell.CELL_DEFAULT
 	}
-	phys := grid_physical_row(g, row)
-	return g.rows[phys].cells[col]
+	return grid_get_row(g, row).cells[col]
 }
 
 grid_get_direct_color :: proc(g: ^Grid, row, col: int) -> cell.Direct_Color {
 	if g == nil || row < -g.history_count || row >= g.row_count || col < 0 || col >= g.col_count {
 		return {}
 	}
-	phys := grid_physical_row(g, row)
-	return g.rows[phys].direct_colors[col]
+	return grid_get_row(g, row).direct_colors[col]
 }
 
 grid_get_cell_ptr :: proc(g: ^Grid, row, col: int) -> ^cell.Semantic_Cell {
@@ -235,6 +238,7 @@ grid_clear_history :: proc(g: ^Grid) {
 	if g == nil do return
 	g.history_count = 0
 	g.layout_gen += 1
+	grid_history_invalidate(g)
 }
 
 // grid_history_prepend makes room for one line older than the oldest history

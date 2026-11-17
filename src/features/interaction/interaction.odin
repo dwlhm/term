@@ -127,9 +127,8 @@ interaction_on_mouse_down :: proc(
 				} else if clicks == 2 {
 					start_c, end_c := max(0, c_c), max(0, c_c)
 					if pane.session != nil {
-						phy_r := terminal_grid.grid_physical_row(&pane.session.term.grid, c_r)
-						if phy_r < len(pane.session.term.grid.rows) {
-							start_c, end_c = word_find_bounds(&pane.session.term.grid.rows[phy_r], max(0, c_c))
+						if row := terminal_grid.grid_get_row(&pane.session.term.grid, c_r); row != nil {
+							start_c, end_c = word_find_bounds(row, max(0, c_c))
 						}
 					}
 					s.selection.mode = .Word

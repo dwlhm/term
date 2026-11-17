@@ -33,7 +33,7 @@ session_request_history :: proc(sess: ^Terminal_Session) {
 	if sess == nil || sess.sync == nil || sess.link.history_req == nil do return
 	g := &sess.term.grid
 	oldest := g.scrolled - i64(g.history_count)
-	if oldest <= 0 || g.history_count >= g.history_limit || sess.sync.asked_below == oldest do return
+	if oldest <= 0 || cells.cells_history_full(&sess.sync.cm) || sess.sync.asked_below == oldest do return
 	sess.sync.asked_below = oldest
 	sess.link.history_req(sess.link.user, max(0, oldest - HISTORY_REQ_LINES), oldest)
 }

@@ -23,6 +23,7 @@ Cell_Mirror :: struct {
 	links:        map[u16]u16, // frame link id → term.hyperlinks id
 	cluster:      [dynamic]rune,
 	images:       Image_Store,
+	history:      History_Store, // grid 0's lines; its history is made from here (history.odin)
 }
 
 cells_init :: proc(cm: ^Cell_Mirror, t: ^terminal.Terminal, allocator := context.allocator) {
@@ -31,10 +32,12 @@ cells_init :: proc(cm: ^Cell_Mirror, t: ^terminal.Terminal, allocator := context
 	cm.links = make(map[u16]u16, allocator)
 	cm.cluster = make([dynamic]rune, 0, 8, allocator)
 	_images_init(&cm.images, allocator)
+	_history_init(cm, allocator)
 }
 
 cells_destroy :: proc(cm: ^Cell_Mirror) {
 	_images_destroy(cm)
+	_history_destroy(cm)
 	delete(cm.styles)
 	delete(cm.links)
 	delete(cm.cluster)
@@ -79,19 +82,24 @@ _local_link :: proc(t: ^terminal.Terminal, uri: string) -> u16 {
 }
 
 // _apply_view: a new epoch replaces the whole screen at the core's size;
-// otherwise the screen scrolls as far as top_line moved (rows leaving the top
-// become the grid's history, lines the core never showed arrive as history
-// later). Rows below top_line fill that history in place or extend it
-// upward; they come newest first.
+// otherwise the screen scrolls as far as top_line moved. Grid 0 keeps every
+// line in its store (rows leaving the top are history there already; lines
+// below top_line fill it in); a surface keeps its history in its grid,
+// rows below top_line filling it in place or extending it upward (they come
+// newest first).
 @(private = "file")
 _apply_view :: proc(cm: ^Cell_Mirror, v: ^ss.Grid_View, new_epoch: bool) {
 	t := cm.term
 	g, d, _ := terminal.terminal_surface_parts(t, u16(v.grid))
 	if v.grid != 0 && terminal.terminal_surface_find(t, u16(v.grid)) == nil do return
 	if new_epoch && v.grid == 0 {
-		if int(v.rows) != t.rows || int(v.cols) != t.cols do terminal.terminal_resize(t, int(v.rows), int(v.cols))
-		grid.grid_clear_all(g, d)
+		_history_clear(cm)
 		grid.grid_clear_history(g)
+		if int(v.rows) != t.rows || int(v.cols) != t.cols {
+			terminal.terminal_resize(t, int(v.rows), int(v.cols))
+			_history_fit(cm)
+		}
+		grid.grid_clear_all(g, d)
 	} else if !new_epoch {
 		for left := v.top_line - g.scrolled; left > 0; {
 			n := int(min(left, i64(g.row_count)))
@@ -100,7 +108,24 @@ _apply_view :: proc(cm: ^Cell_Mirror, v: ^ss.Grid_View, new_epoch: bool) {
 		}
 	}
 	g.scrolled = v.top_line
-	for row in v.changed do _apply_row(cm, g, d, v.top_line, row)
+	if v.grid != 0 {
+		for row in v.changed do _apply_row(cm, g, d, v.top_line, row)
+		return
+	}
+	history_changed := false
+	for row in v.changed {
+		_history_put(cm, row)
+		i := int(row.line - v.top_line)
+		if i >= 0 && i < g.row_count {
+			_write_row(cm, grid.grid_get_row(g, i), row)
+			damage.damage_mark_row(d, i)
+		} else if i < 0 {
+			history_changed = true
+		}
+	}
+	// Made history rows are keyed by line: only a history line that changed
+	// or went makes them stale, not scrolling.
+	if _history_trim(cm, v.top_line) || history_changed do grid.grid_history_invalidate(g)
 }
 
 // _apply_row writes a visible row, fills history in place, or extends it
@@ -137,7 +162,7 @@ _apply_grid_change :: proc(t: ^terminal.Terminal, gc: ss.Grid_Change) {
 	})
 }
 
-@(private = "file")
+@(private)
 _write_row :: proc(cm: ^Cell_Mirror, r: ^grid.Row, row: ss.Row) {
 	if r == nil do return
 	grid.grid_row_reset(r)

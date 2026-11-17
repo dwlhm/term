@@ -122,9 +122,8 @@ mouse_on_button_down :: proc(
 		if clicks == 2 {
 			start_c, end_c := cell_c, cell_c
 			if g != nil {
-				phy_r := terminal_grid.grid_physical_row(g, cell_r)
-				if phy_r < len(g.rows) {
-					start_c, end_c = feat_inter.word_find_bounds(&g.rows[phy_r], cell_c)
+				if row := terminal_grid.grid_get_row(g, cell_r); row != nil {
+					start_c, end_c = feat_inter.word_find_bounds(row, cell_c)
 				}
 			}
 			m.selection.active = true
@@ -188,9 +187,8 @@ mouse_on_motion :: proc(
 
 			case .Word:
 				if g != nil {
-					phy_r := terminal_grid.grid_physical_row(g, cell_r)
-					if phy_r < len(g.rows) {
-						wb_start, wb_end := feat_inter.word_find_bounds(&g.rows[phy_r], cell_c)
+					if row := terminal_grid.grid_get_row(g, cell_r); row != nil {
+						wb_start, wb_end := feat_inter.word_find_bounds(row, cell_c)
 						if cell_r > m.pending_start.row || (cell_r == m.pending_start.row && cell_c >= m.pending_start.col) {
 							m.selection.start_cell = m.pending_start
 							m.selection.end_cell = {row = cell_r, col = wb_end}
@@ -297,9 +295,7 @@ mouse_keyboard_select :: proc(
 		m.selection.end_cell.col = cols - 1
 
 	case .Select_Word_Left:
-		phy_r := terminal_grid.grid_physical_row(g, m.selection.end_cell.row)
-		if phy_r < len(g.rows) {
-			row := &g.rows[phy_r]
+		if row := terminal_grid.grid_get_row(g, m.selection.end_cell.row); row != nil {
 			c := m.selection.end_cell.col
 			for c > 0 && feat_inter.char_class(row.cells[c - 1].char) == .Whitespace {
 				c -= 1
@@ -316,9 +312,7 @@ mouse_keyboard_select :: proc(
 		}
 
 	case .Select_Word_Right:
-		phy_r := terminal_grid.grid_physical_row(g, m.selection.end_cell.row)
-		if phy_r < len(g.rows) {
-			row := &g.rows[phy_r]
+		if row := terminal_grid.grid_get_row(g, m.selection.end_cell.row); row != nil {
 			c := m.selection.end_cell.col
 			if c < len(row.cells) {
 				tc := feat_inter.char_class(row.cells[c].char)

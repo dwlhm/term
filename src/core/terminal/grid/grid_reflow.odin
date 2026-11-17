@@ -460,6 +460,9 @@ grid_resize_reflow :: proc(
 	if target_rows == g.row_count && target_cols == g.col_count do return
 
 	old := g^
+	// The history source and its cache stay with g; what lines show changes.
+	old.source, old.cache = {}, nil
+	defer grid_history_invalidate(g)
 	if old.row_count <= 0 || old.col_count <= 0 || len(old.rows) == 0 {
 		alloc := old.allocator
 		grid_destroy(&old)
