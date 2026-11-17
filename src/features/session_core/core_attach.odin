@@ -28,7 +28,9 @@ core_attach :: proc(c: ^Core, s: ^Core_Session, req: ^ipc.Request, m: proto.Atta
 	ipc.reply(&c.srv, req^, ipc.wire_bytes_written(&w))
 	a := &s.attaches[slot]
 	raw := .State_Sync not_in granted
-	a^ = {used = true, observe = m.observe || raw, peer = req.peer, channel = channel, size = m.size, active_ns = _now()}
+	v := core_viewer_of(c, req.peer)
+	observing := v != nil && v.grant.mode == .Observe // its grant lets it only watch (D15)
+	a^ = {used = true, observe = m.observe || raw || observing, peer = req.peer, channel = channel, size = m.size, active_ns = _now()}
 	core_apply_leader(c, s)
 	if !raw do core_sync_open(a, granted, m) // its first frame goes out with the next flush
 	return true

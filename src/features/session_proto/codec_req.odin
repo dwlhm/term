@@ -119,3 +119,25 @@ dec_act :: proc(r: ^ipc.Wire_Reader) -> (m: Act_Request) {
 	}
 	return
 }
+
+enc_narrow :: proc(w: ^ipc.Wire_Writer, m: Narrow_Request) {
+	ipc.ww_bool(w, m.control); ipc.ww_bool(w, m.create); ipc.ww_bool(w, m.all_sessions)
+	ipc.ww_u32(w, u32(len(m.sessions)))
+	for id in m.sessions do ipc.ww_u32(w, id)
+	ipc.ww_i64(w, m.expires_unix)
+}
+
+// dec_narrow: sessions is read into scratch (≤ NARROW_MAX_SESSIONS ids).
+dec_narrow :: proc(r: ^ipc.Wire_Reader) -> (m: Narrow_Request) {
+	@(static) scratch: [NARROW_MAX_SESSIONS]u32
+	m.control, m.create, m.all_sessions = ipc.wr_bool(r), ipc.wr_bool(r), ipc.wr_bool(r)
+	n := int(ipc.wr_u32(r))
+	if n > NARROW_MAX_SESSIONS {
+		r.ok = false
+		return
+	}
+	for i in 0 ..< n do scratch[i] = ipc.wr_u32(r)
+	m.sessions = scratch[:n]
+	m.expires_unix = ipc.wr_i64(r)
+	return
+}

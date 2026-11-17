@@ -16,6 +16,7 @@ MSG_LEASE_MODE      :: u8(108) // u32 session + bool pass (a person's input goes
 MSG_LEASE_EVENT     :: u8(95)  // Lease_Event, core → the lease owner, whenever it happens
 MSG_V_TAKEOVER      :: u8(109) // viewer → core on an attach channel: the person took the session back
 MSG_ELEMENTS        :: u8(110) // u32 session → MSG_ELEMENTS_RESULT | MSG_FAIL
+MSG_NARROW          :: u8(116) // Narrow_Request → MSG_OK | MSG_FAIL 9 (it would widen): this connection's grant (D15, D21)
 MSG_ELEMENTS_RESULT :: u8(97)  // u32 n + n Element_Report
 
 SNAPSHOT_HISTORY_MAX :: 10_000 // history lines one snapshot may carry

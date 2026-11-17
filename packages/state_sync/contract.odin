@@ -53,6 +53,22 @@ Grant :: struct {
 	local:        bool,
 }
 
+// GRANT_LOCAL: what the built-in local transport gives a client of the same uid.
+GRANT_LOCAL :: Grant{mode = .Control, create = true, all_sessions = true, local = true}
+
+// grant_within: inner allows nothing outer does not (a client may only
+// narrow its own grant, never widen it).
+grant_within :: proc(inner, outer: Grant) -> bool {
+	if inner.local && !outer.local do return false
+	if inner.mode == .Control && outer.mode != .Control do return false
+	if inner.create && !(outer.create || outer.local) do return false
+	if outer.expires_unix != 0 && (inner.expires_unix == 0 || inner.expires_unix > outer.expires_unix) do return false
+	if outer.local || outer.all_sessions do return true
+	if inner.all_sessions do return false
+	for id in inner.sessions do if !_grant_covers(outer, id) do return false
+	return true
+}
+
 Action :: enum u8 { Read, Input, Resize, Lease, Create, Kill, Shutdown }
 
 // grant_allows decides one action on one session; owned = the session was

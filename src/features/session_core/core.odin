@@ -82,6 +82,7 @@ Ref_Entry :: struct {
 
 Core_Session :: struct {
 	used:              bool,
+	owner:             Principal, // the principal of the client that created it
 	exited:            bool,
 	proc_pending:      bool,
 	settle_due_ns:     i64, // output settles then: foreground process query (0 = nothing due)
@@ -118,9 +119,12 @@ core_session_name :: proc(s: ^Core_Session) -> string {
 // Core_Viewer: one peer of the session Server (a window or a CLI), from
 // Peer_Joined to Peer_Left. Requests it left open answer nobody.
 Core_Viewer :: struct {
-	used: bool,
-	peer: ipc.Peer,
-	role: proto.Stream_Role,
+	used:      bool,
+	peer:      ipc.Peer,
+	role:      proto.Stream_Role,
+	grant:     ss.Grant, // what it may do (core_grant.odin)
+	scope:     [proto.NARROW_MAX_SESSIONS]u32, // grant.sessions points here
+	principal: Principal,
 }
 
 // Core_List: a LIST waiting (≤ CORE_PROC_WAIT_MS) for fresh foreground info.

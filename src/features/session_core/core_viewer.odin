@@ -5,6 +5,7 @@ package feature_session_core
 // and attach-channel input, and leave. Requests: core_viewer_req.odin.
 
 import proto "../session_proto"
+import ss "../../../packages/state_sync"
 import ipc "../../platform/ipc"
 
 // core_viewer_events serves what the Server has after a wait.
@@ -33,7 +34,7 @@ core_viewer_of :: proc(c: ^Core, peer: ipc.Peer) -> ^Core_Viewer {
 _viewer_join :: proc(c: ^Core, peer: ipc.Peer, role: proto.Stream_Role) {
 	for &v in c.viewers {
 		if v.used do continue
-		v = {used = true, peer = peer, role = role}
+		v = {used = true, peer = peer, role = role, grant = ss.GRANT_LOCAL, principal = principal_of(CORE_PRINCIPAL_LOCAL)}
 		return
 	}
 }

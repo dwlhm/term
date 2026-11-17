@@ -12,6 +12,7 @@ import ss "../../../packages/state_sync"
 import ipc "../../platform/ipc"
 
 core_viewer_request :: proc(c: ^Core, req: ^ipc.Request) {
+	if !core_viewer_allowed(c, req) do return
 	switch req.kind {
 	case proto.MSG_LIST:           core_list_request(c, req)
 	case proto.MSG_CREATE:         _create(c, req)
@@ -29,6 +30,7 @@ core_viewer_request :: proc(c: ^Core, req: ^ipc.Request) {
 	case proto.MSG_LEASE_RELEASE:  core_viewer_lease_release(c, req)
 	case proto.MSG_LEASE_MODE:     core_viewer_lease_mode(c, req)
 	case proto.MSG_ELEMENTS:       core_viewer_elements(c, req)
+	case proto.MSG_NARROW:         core_viewer_narrow(c, req)
 	case proto.MSG_SESSION_SIGNAL: core_viewer_signal(c, req)
 	case proto.MSG_SESSION_SIZE:   core_viewer_resize(c, req)
 	case: // the package lets only catalog kinds through
@@ -52,6 +54,7 @@ _create :: proc(c: ^Core, req: ^ipc.Request) {
 		core_viewer_fail(c, req, .Spawn_Failed, "no holder or no free session slot")
 		return
 	}
+	if v := core_viewer_of(c, req.peer); v != nil do s.owner = v.principal
 	if m.caps == 0 {
 		// Created for someone else to attach (`term session new`): no channel.
 		b: [20]u8

@@ -72,3 +72,15 @@ Act_Request :: struct {
 	n_items: int,
 	items:   [ACT_ITEMS_MAX]Act_Batch_Item,
 }
+
+// Narrow_Request: the grant a connection keeps from now on; it may only
+// narrow what it has (an adapter's or plugin's own hands, D21).
+Narrow_Request :: struct {
+	control:      bool,  // false = observe
+	create:       bool,
+	all_sessions: bool,
+	sessions:     []u32, // the scope when not all_sessions (≤ NARROW_MAX_SESSIONS); a view into the body
+	expires_unix: i64,   // 0 = never
+}
+
+NARROW_MAX_SESSIONS :: 64

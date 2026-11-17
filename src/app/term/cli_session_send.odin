@@ -56,7 +56,7 @@ _fail_exit :: proc(err: plat_ipc.Error) -> int {
 		case .Not_Found: return 1
 		case .Exited: return 4
 		case .Bad_Request, .Spawn_Failed: return 1
-		case .Busy, .Unsupported: return 5
+		case .Busy, .Unsupported, .Forbidden: return 5
 		case .Timeout: return 3
 		}
 	}

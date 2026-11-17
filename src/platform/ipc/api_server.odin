@@ -159,6 +159,13 @@ request_decode :: proc(req: ^Request, out: ^$T, decode: proc(r: ^Wire_Reader) ->
 	return false
 }
 
+// request_peek reads the start of a request's body without answering it (a
+// gate deciding by the body's first field); handling it still decodes it
+// with request_decode.
+request_peek :: proc(req: ^Request) -> Wire_Reader {
+	return wire_reader(req._body)
+}
+
 // request_line: a .Line request without its '\n'.
 request_line :: proc(req: ^Request) -> string {
 	return string(req._body)

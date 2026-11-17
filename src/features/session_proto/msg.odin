@@ -78,7 +78,7 @@ Goodbye :: enum u8 { Handover = 1, Shutdown }
 // Fail_Code: term's FAIL codes. Bad_Request, Busy and Timeout are the IPC
 // package's shared codes (ipc.FAIL_*); 6 is its handshake's alone.
 // Unsupported: the program did not ask for that input (mouse reports, a key it has no encoding for).
-Fail_Code :: enum u8 { Not_Found = 1, Exited = 2, Bad_Request = 3, Spawn_Failed = 4, Busy = 5, Timeout = 7, Unsupported = 8 }
+Fail_Code :: enum u8 { Not_Found = 1, Exited = 2, Bad_Request = 3, Spawn_Failed = 4, Busy = 5, Timeout = 7, Unsupported = 8, Forbidden = 9 }
 
 Hello_Msg :: struct {
 	version: u32,

@@ -102,7 +102,7 @@ _cancel_fail_exit :: proc(err: plat_ipc.Error, id: u32) -> int {
 			fmt.eprintfln("held by %s", proto.error_text(err))
 			return 5
 		case .Bad_Request, .Spawn_Failed: return 1
-		case .Unsupported: return 5
+		case .Unsupported, .Forbidden: return 5
 		case .Timeout: return 3
 		}
 	}

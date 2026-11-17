@@ -62,8 +62,20 @@ not decode (`FAIL` 3), and the 33rd request open at once (`FAIL` 5).
 
 FAIL codes: 1 Not_Found · 2 Exited (a request ended) · 3 Bad_Request ·
 4 Spawn_Failed · 5 Busy · 7 Timeout · 8 Unsupported (the program did not
-ask for that input: mouse reports, a key it has no encoding for). 6 is the
-handshake's alone.
+ask for that input: mouse reports, a key it has no encoding for) ·
+9 Forbidden (the client's grant does not allow it). 6 is the handshake's
+alone.
+
+**Grants.** A client of the same uid on the local socket may do everything.
+`NARROW` (116: bool control (false = observe) · bool create · bool all
+sessions · u32 n · n × u32 session · i64 expires_unix (0 = never)) answers
+`OK` and leaves the connection only that, for good: a narrowing that would
+widen anything fails 9. Every request is then checked: CREATE needs
+create; reading a session (ATTACH, READ, OBSERVE, WATCH, SNAPSHOT, SETTLE,
+ELEMENTS) needs it in scope; SEND, SIGNAL, ACT, SESSION_SIZE and LEASE need
+control as well; KILL needs a session of the client's own principal;
+SHUTDOWN needs the local transport. An observe client's attach only
+watches, `LIST` and row events show only sessions in scope.
 
 ## Sessions
 

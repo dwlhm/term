@@ -198,7 +198,7 @@ core_session_kill :: proc(c: ^Core, s: ^Core_Session) {
 	core_lease_session_ended(c, s, true)
 	core_session_free(c, s)
 	b := _i32_bytes(i32(id))
-	ipc.notify(&c.srv, ipc.Notify_All{}, proto.MSG_REMOVED, b[:])
+	core_notify_session(c, id, proto.MSG_REMOVED, b[:])
 }
 
 core_session_free :: proc(c: ^Core, s: ^Core_Session) {
