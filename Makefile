@@ -320,6 +320,7 @@ check: $(LUA_LIB)
 	$(ODIN) check packages/state_sync/build $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/state_sync/wire $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/state_sync/cells $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/state_sync/vt $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/ipc $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/shm $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/ipc/example $(CHECK_FLAGS)
