@@ -92,6 +92,7 @@ _answer_of :: proc(k: ^_Client, f: Stream_Frame, request: u8) -> (final: bool, a
 @(private)
 _call_due :: proc(timeout: time.Duration) -> i64 {
 	if timeout == WAIT_FOREVER do return -1
+	if timeout == NO_WAIT do return time.tick_now()._nsec
 	return time.tick_now()._nsec + i64(timeout if timeout > 0 else CALL_DEFAULT)
 }
 

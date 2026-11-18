@@ -84,6 +84,32 @@ Error codes from packages pick the exit code: `args` 2, `timeout` 3,
 
 `p.name`, `p.cwd` and `p.home` are plain fields.
 
+### Sessions
+
+A session is its id, or a table with one (`sessions()` and `session_open`
+give such tables). The first session method opens the program's one link to
+the session core; a lease lives as long as that link, so it ends with the
+program at the latest.
+
+| Method | |
+|---|---|
+| `p:sessions()` | every session: `{id, name, state, process, cwd, title, status, controller, pid, cols, rows, quiet, exit_code, last_exit}` |
+| `p:session(id or name)` | that one, or an error |
+| `p:session_open{argv, cwd, name, env, cols, rows}` | a new session (no `argv`: the login shell; a core is started when none runs); it outlives the program unless closed |
+| `p:session_close(sess)` | kill it |
+| `p:snapshot(sess, {history = n})` | the screen now (read it with `term.screen`) |
+| `p:wait(sess, {since = gen, quiet = s, timeout = s})` | until the screen moved past `since` and stayed quiet for `quiet` (default 0.05 s), or `timeout` (default 10 s): `{gen, exited, exit_code}` |
+| `p:send(sess, input…)` | what `term.input` built, typed in one go (encoded for the modes the session's program asked for); the screen generation it went in at |
+| `p:lease(sess, owner)` / `p:release(sess, flush)` | the session's input is the program's: a person's typing is held (flushed to the program on release unless `flush == false`) |
+| `p:lease_mode(sess, pass)` | `pass = true`: a person's typing goes through (a handoff) |
+| `p:lease_events(sess)` | a stream of `{kind = human|takeover|exited|removed, bytes, interrupt, held, exit_code}`; `:next()` (nil once it ends), `:iter()`, `:close()` |
+| `p:screen_load(path)` | a screen from a snapshot saved as JSON |
+
+A screen has `cols`, `rows`, `gen`, `cursor {row, col, visible}`, `alt`,
+`title`, `process`, `prompt`, `status {state, app, kind, msg}` and the
+methods `line(n)`, `lines()`, `history()`, `cell(row, col)`, `elements()`;
+rows and columns are 1-based.
+
 ### Fibers
 
 `main` is the first fiber. A fiber waits only inside `p`'s methods, so Lua
@@ -113,10 +139,20 @@ once, with its terminal put back.
 
 ## `require`
 
-- `term.*`: Term's packages — `term.json` (`encode`, `decode`, `null`) and
-  `term.ui` (OSC 8400 surfaces: `split`, `popup`, `target`, `focus`, `show`,
-  `hide`, `close`, `reset`, `probe`, `parse_event`; show what they build with
-  `p:out`).
+- `term.*`: Term's packages, plain Lua:
+  - `term.screen`: `match(s, target, refine)` (a predicate, `"@eN"`, a text,
+    or a locator `{role, name, text, match, selected, focused, checked,
+    source, inside, nth}`), `elements(s, refine)`, `find(s, pattern)`,
+    `find_last(s, pattern)`, `text(s)`
+  - `term.input`: `key(name, …)`, `text(s)`, `paste(s)`, `raw(bytes)`,
+    `click(target, {button, double})`, `scroll(target, n)`, `drag(from, to)`
+  - `term.status`: OSC 7501 as any program reports it — `state`, `idle`,
+    `working`, `blocked`, `settled`, `is(s, app, process)`, `app`, `kind`,
+    `message`
+  - `term.json`: `encode`, `decode`, `null`
+  - `term.ui`: OSC 8400 surfaces (`split`, `popup`, `target`, `focus`,
+    `show`, `hide`, `close`, `reset`, `probe`, `parse_event`); show what they
+    build with `p:out`
 - anything else: `<name>.lua` (dots are directories) from the program's own
   directory, then `./.term/programs`, then `~/.config/term/programs`. A
   module is plain Lua; if it needs Term, it takes `p` as an argument.

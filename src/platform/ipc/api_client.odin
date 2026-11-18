@@ -29,6 +29,7 @@ Client_Opts :: struct {
 
 CALL_DEFAULT :: 5 * time.Second
 WAIT_FOREVER :: time.Duration(-1)
+NO_WAIT      :: time.Duration(-2) // client_poll: only what has come already
 
 Event_Action :: enum u8 {
 	Continue,
@@ -173,6 +174,19 @@ client_poll :: proc(c: ^Client, timeout: time.Duration, watch: posix.FD = 0, on_
 	k := _client(c)
 	if k == nil do return nil, {kind = .Closed, reason = "the client is not open"}
 	return _client_next_event(k, timeout, watch, on_watch, data)
+}
+
+// client_pollfd tells a loop of the caller's own how to drive the client:
+// wait until pfd is ready (readable, or writable while bytes wait to go) or
+// due passes (the next keepalive; {} = none), then call client_poll(c,
+// NO_WAIT) until it reports .Timeout.
+client_pollfd :: proc(c: ^Client) -> (pfd: posix.pollfd, due: time.Tick, ok: bool) {
+	k := _client(c)
+	if k == nil do return
+	pfd = {fd = k.conn.fd, events = {.IN}}
+	if stream_wants_write(&k.conn) do pfd.events += {.OUT}
+	if k.keepalive_ns > 0 do due = time.Tick{_nsec = k.keepalive_due}
+	return pfd, due, true
 }
 
 // client_interrupt ends the current wait with .Interrupted; safe from a

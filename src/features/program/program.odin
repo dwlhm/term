@@ -9,6 +9,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:strings"
 import "core:sys/posix"
+import ipc "../../platform/ipc"
 import pty "../../platform/pty"
 import lua "../../platform/lua"
 
@@ -18,6 +19,7 @@ MODULE_KEY :: "term.program.module" // program.lua's table (run, help, describe)
 Run_Opts :: struct {
 	stdin, stdout, stderr: posix.FD,
 	cwd, home:             string,
+	shell:                 string, // what session_open runs without argv
 }
 
 Program :: struct {
@@ -29,6 +31,8 @@ Program :: struct {
 	next_op: u64,
 	raw:     bool,
 	tty:     pty.Tty_Saved,
+	core:      ipc.Client, // the link to the session core (core.odin)
+	core_open: bool,
 }
 
 @(private = "file")
@@ -85,6 +89,7 @@ program_open :: proc(path: string, opts: Run_Opts) -> (pg: ^Program, err: string
 program_close :: proc(pg: ^Program) {
 	if pg == nil do return
 	if pg.raw do pty.tty_raw_exit(pg.opts.stdin, &pg.tty)
+	core_close(pg, "the program ended") // its leases end with the link
 	ops_destroy(pg)
 	vm_close(pg.vm)
 	for d in pg.dirs do delete(d)

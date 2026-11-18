@@ -60,6 +60,66 @@ function P:window(spec)
   return call("window", spec)
 end
 
+-- sessions ------------------------------------------------------------------
+-- A session is its id, or a table with one ({id = n, …} as sessions() and
+-- session_open give).
+
+local function id_of(sess)
+  local id = type(sess) == "table" and sess.id or sess
+  if math.type(id) ~= "integer" or id <= 0 then error("a session is an id or {id = …}", 3) end
+  return id
+end
+
+-- sessions(): every session, {id, name, state, process, cwd, title, status, …}
+function P:sessions() return op("sessions") end
+-- session(id or name): that one, or an error
+function P:session(key)
+  for _, row in ipairs(self:sessions()) do
+    if row.id == key or (key ~= "" and row.name == key) then return row end
+  end
+  error("no session " .. tostring(key), 2)
+end
+-- session_open{argv, cwd, name, env, cols, rows}: a new session (no argv:
+-- the login shell); it stays after the program ends unless closed
+function P:session_open(spec)
+  spec = spec or {}
+  if type(spec) ~= "table" then error("session_open takes {argv, cwd, name, env, cols, rows}", 2) end
+  return { id = op("session_open", spec), name = spec.name or "" }
+end
+function P:session_close(sess) return op("session_kill", id_of(sess)) end
+
+-- snapshot(sess, {history = n}): the screen now (term.screen reads it)
+function P:snapshot(sess, opts)
+  return op("snapshot", { id = id_of(sess), history = opts and opts.history or 0 })
+end
+-- wait(sess, {since = gen, quiet = s, timeout = s}): until the screen moved
+-- past since and stayed quiet; {gen, exited, exit_code}
+function P:wait(sess, opts)
+  opts = opts or {}
+  return op("settle", { id = id_of(sess), since = opts.since or 0, quiet = opts.quiet, timeout = opts.timeout })
+end
+-- send(sess, input…): what term.input built, typed in one go; the screen
+-- generation it went in at
+function P:send(sess, ...)
+  local inputs = table.pack(...)
+  inputs.n = nil
+  return op("act", { id = id_of(sess), inputs = inputs })
+end
+
+-- A lease makes a session's input the program's: a person's typing is held
+-- (or passed through: lease_mode) and reported on lease_events.
+function P:lease(sess, owner) return op("lease", { id = id_of(sess), owner = owner or self.name }) end
+function P:release(sess, flush) return op("release", { id = id_of(sess), flush = flush ~= false }) end
+function P:lease_mode(sess, pass) return op("lease_mode", { id = id_of(sess), pass = pass == true }) end
+-- lease_events(sess): a stream of {kind = human|takeover|exited|removed, interrupt, bytes, …}
+function P:lease_events(sess) return K.stream("lease_events", id_of(sess)) end
+
+-- screen_load(path): a snapshot saved with term session snapshot --save
+function P:screen_load(path)
+  if type(path) ~= "string" then error("screen_load takes a path", 2) end
+  return call("screen_load", path)
+end
+
 return function(info)
   return setmetatable({ name = info.name, cwd = info.cwd, home = info.home }, P)
 end

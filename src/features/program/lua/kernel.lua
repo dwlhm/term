@@ -18,7 +18,7 @@ K.CANCELLED = K.error("cancelled", "cancelled")
 local function is_cancel(e) return K.is_error(e) and e.code == "cancelled" end
 
 local fibers = setmetatable({}, { __mode = "k" }) -- coroutine → its fiber
-local ready, waiting_op, current, root = {}, {}, nil, nil
+local ready, waiting_op, streams, current, root = {}, {}, {}, nil, nil
 
 -- A program's own coroutines may call p's methods: their effects go on to
 -- the scheduler and the answers come back in.
@@ -28,10 +28,7 @@ local function forward(co, r)
   end
   return r
 end
-coroutine.resume = function(co, ...)
-  local r = forward(co, pack(co_resume(co, ...)))
-  return unpack(r, 1, r.n)
-end
+coroutine.resume = function(co, ...) local r = forward(co, pack(co_resume(co, ...))) return unpack(r, 1, r.n) end
 coroutine.wrap = function(fn)
   local co = co_create(fn)
   return function(...)
@@ -86,10 +83,7 @@ local function finish(f, result)
   if parent.wait and parent.wait.reap and next(parent.children) == nil then parent.wait = nil; schedule(parent, true) end
 end
 
-local function settle(r)
-  if r[1] then return unpack(r, 2, r.n) end
-  error(r[2], 0)
-end
+local function settle(r) if r[1] then return unpack(r, 2, r.n) end error(r[2], 0) end
 
 function K.effect(kind, ...)
   if not current then error("p's methods work only while the program runs (in main or a fiber)", 3) end
@@ -159,8 +153,7 @@ local function new_fiber(parent, fn, args)
   return f
 end
 
-local TASK = { __name = "term.task" }
-TASK.__index = TASK
+local TASK = { __name = "term.task" }; TASK.__index = TASK
 function TASK:join() return K.effect("join", self.f) end
 function TASK:cancel() cancel(self.f) end
 function TASK:done() return self.f.state == "done" end
@@ -177,8 +170,7 @@ function K.defer(fn)
   current.defers[#current.defers + 1] = fn
 end
 
-local QUEUE = { __name = "term.queue" }
-QUEUE.__index = QUEUE
+local QUEUE = { __name = "term.queue" }; QUEUE.__index = QUEUE
 function QUEUE:push(v)
   if v == nil then error("a queue cannot hold nil", 2) end
   if self.closed then error("push on a closed queue", 2) end
@@ -198,11 +190,40 @@ end
 function QUEUE:iter() return function() return self:pop() end end
 function K.queue() return setmetatable({ items = {}, takers = {}, closed = false }, QUEUE) end
 
+-- A stream: native work that gives values until it ends (lease events, a
+-- process's output); it ends with the fiber that opened it at the latest.
+local STREAM = { __name = "term.stream" }; STREAM.__index = STREAM
+-- next(): the next value; nil once it ended (its error, when it failed)
+function STREAM:next()
+  local v = self.q:pop()
+  if v == nil and self.err then error(self.err, 0) end
+  return v
+end
+function STREAM:iter() return function() return self:next() end end
+function STREAM:close()
+  if streams[self.id] then streams[self.id] = nil; native.cancel(self.id) end
+  if not self.q.closed then self.q:close() end
+end
+function K.stream(name, args)
+  K.check()
+  local s = setmetatable({ id = native.start(name, args), q = K.queue() }, STREAM)
+  streams[s.id] = s
+  current.defers[#current.defers + 1] = function() s:close() end
+  return s
+end
+
 local DEADLOCK = K.error("deadlock", "every fiber waits and nothing can wake them (a queue nobody pushes to, a join on itself?)")
 
 local function deliver(ev)
   if ev.signal then return cancel(root) end
   if ev.deadlock then return fail(root, DEADLOCK) end
+  local s = streams[ev.id]
+  if s then
+    if ev.more then return s.q:push(ev.value) end
+    streams[ev.id] = nil
+    if not ev.ok then s.err = K.error(ev.code or "failed", ev.message) end
+    return s.q:close()
+  end
   local f = waiting_op[ev.id]
   if not f then return end
   waiting_op[ev.id], f.wait = nil, nil

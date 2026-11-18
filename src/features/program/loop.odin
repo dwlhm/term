@@ -11,6 +11,7 @@ import "core:c"
 import "core:strings"
 import "core:sys/posix"
 import "core:time"
+import ipc "../../platform/ipc"
 import pty "../../platform/pty"
 import lua "../../platform/lua"
 
@@ -103,15 +104,21 @@ _wait :: proc(pg: ^Program) -> (ev: Events) {
 		ev.deadlock = true
 		return
 	}
-	fds: [2]posix.pollfd
-	fds[0] = {fd = _sig_pipe[0], events = {.IN}}
-	nfds := 1
-	if _has_input(pg) {
-		fds[1] = {fd = pg.opts.stdin, events = {.IN}}
-		nfds = 2
-	}
 	for len(pg.done) == 0 && !ev.signal {
-		_ = posix.poll(raw_data(fds[:]), posix.nfds_t(nfds), _timeout_ms(pg, _grace))
+		fds: [3]posix.pollfd
+		fds[0] = {fd = _sig_pipe[0], events = {.IN}}
+		core_due: time.Tick
+		nfds := 1
+		if pg.core_open {
+			fds[nfds], core_due, _ = ipc.client_pollfd(&pg.core)
+			nfds += 1
+		}
+		input_at := -1
+		if _has_input(pg) {
+			fds[nfds], input_at = {fd = pg.opts.stdin, events = {.IN}}, nfds
+			nfds += 1
+		}
+		_ = posix.poll(raw_data(fds[:]), posix.nfds_t(nfds), _timeout_ms(pg, _grace, core_due))
 		if .IN in fds[0].revents {
 			buf: [16]u8
 			_ = posix.read(_sig_pipe[0], raw_data(buf[:]), len(buf))
@@ -123,7 +130,8 @@ _wait :: proc(pg: ^Program) -> (ev: Events) {
 			ev.stop = true
 			return
 		}
-		if nfds == 2 && fds[1].revents & {.IN, .HUP, .ERR} != {} do ops_read_input(pg)
+		core_pump(pg) // also its keepalive, when due
+		if input_at > 0 && fds[input_at].revents & {.IN, .HUP, .ERR} != {} do ops_read_input(pg)
 		_end_due(pg)
 		if len(pg.ops) == 0 && len(pg.done) == 0 && !ev.signal do break
 	}
@@ -160,10 +168,12 @@ _has_input :: proc(pg: ^Program) -> bool {
 	return false
 }
 
-// _timeout_ms: until the nearest deadline (an op's or the grace), -1: none.
+// _timeout_ms: until the nearest deadline (an op's, the grace or the core
+// link's keepalive), -1: none.
 @(private = "file")
-_timeout_ms :: proc(pg: ^Program, grace: time.Tick) -> c.int {
+_timeout_ms :: proc(pg: ^Program, grace, core_due: time.Tick) -> c.int {
 	next := grace
+	if core_due != {} && (next == {} || time.tick_diff(core_due, next) > 0) do next = core_due
 	for op in pg.ops {
 		if op.deadline == {} do continue
 		if next == {} || time.tick_diff(op.deadline, next) > 0 do next = op.deadline
