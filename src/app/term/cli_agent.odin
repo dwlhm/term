@@ -32,11 +32,6 @@ _deprecated_message :: proc(verb: string) -> (string, bool) {
 	case "run":
 		return "run was removed: send … --key Enter, " +
 			"then read --tail --prompt and read --last", true
-	case "tell", "result", "next", "progress", "answer":
-		return fmt.tprintf(
-			"%s was removed: term session no longer carries requests",
-			verb,
-		), true
 	}
 	return "", false
 }
@@ -59,15 +54,17 @@ app_cli_agent :: proc(args: []string) -> (handled: bool, code: int) {
 	case "read":   return true, app_cli_session_read(args[1:])
 	case "send":   return true, app_cli_session_send(args[1:])
 	case "snapshot": return true, app_cli_session_snapshot(args[1:])
+	case "tell":     return true, app_cli_session_tell(args[1:])
+	case "result":   return true, app_cli_session_result(args[1:])
+	case "next":     return true, app_cli_session_next(args[1:])
+	case "answer":   return true, app_cli_session_answer(args[1:], final = true)
+	case "progress": return true, app_cli_session_answer(args[1:], final = false)
 	case "cancel", "kill", "signal", "resize":
 		return _agent_dispatch_target(args)
 	case:
 		if args[0] != "attach" {
 			fmt.eprintfln("unknown session verb %q", args[0])
-			fmt.eprintln(
-				"verbs: new, kill, ls, attach, resize, " +
-				"whoami, read, send, snapshot, signal, cancel",
-			)
+			fmt.eprintfln("verbs: %s", app_session_verb_names())
 			return true, 1
 		}
 	}

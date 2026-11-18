@@ -12,7 +12,10 @@ import proto "../../features/session_proto"
 import plat_ipc "../../platform/ipc"
 
 @(private = "file")
-CLI_COLUMNS :: 8
+CLI_COLUMNS :: 9
+
+@(private = "file")
+LS_HEADER :: [CLI_COLUMNS]string{"ID", "STATE", "PID", "PROCESS", "CWD", "SIZE", "HELD-BY", "REQUESTS", "TITLE"}
 
 Ls_Json_Row :: struct {
 	id:        u32,
@@ -25,6 +28,8 @@ Ls_Json_Row :: struct {
 	rows:      u16,
 	attached:  bool,
 	held_by:   string,
+	listening: u32, // workers waiting in `term session next`
+	serving:   u32, // requests to it that run
 	title:     string,
 }
 
@@ -81,9 +86,7 @@ _ls_parse_args :: proc(args: []string) -> (as_json: bool, ok: bool) {
 
 @(private = "file")
 _print_empty_header :: proc() {
-	header := [CLI_COLUMNS]string{
-		"ID", "STATE", "PID", "PROCESS", "CWD", "SIZE", "HELD-BY", "TITLE",
-	}
+	header := LS_HEADER
 	b := strings.builder_make(context.temp_allocator)
 	for h, i in header {
 		strings.write_string(&b, h)
@@ -113,6 +116,8 @@ _cli_print_json :: proc(rows: []proto.Session_Row) {
 			rows      = row.rows,
 			attached  = row.attached,
 			held_by   = row.controller,
+			listening = row.listening,
+			serving   = row.serving,
 			title     = row.title,
 		})
 	}
@@ -124,9 +129,7 @@ _cli_print_json :: proc(rows: []proto.Session_Row) {
 @(private = "file")
 _cli_print_sessions :: proc(rows: []proto.Session_Row) {
 	table := make([dynamic][CLI_COLUMNS]string, context.temp_allocator)
-	append(&table, [CLI_COLUMNS]string{
-		"ID", "STATE", "PID", "PROCESS", "CWD", "SIZE", "HELD-BY", "TITLE",
-	})
+	append(&table, LS_HEADER)
 	for row in rows {
 		append(&table, _cli_cells(row))
 	}
@@ -167,8 +170,20 @@ _cli_cells :: proc(r: proto.Session_Row) -> [CLI_COLUMNS]string {
 		_cli_home_relative(_cli_clean(r.cwd)),
 		size_str,
 		_cli_clean(held_str),
+		_requests_cell(r),
 		_cli_clean(r.title),
 	}
+}
+
+// _requests_cell: "2 listening, 1 serving", "-" when neither.
+@(private = "file")
+_requests_cell :: proc(r: proto.Session_Row) -> string {
+	switch {
+	case r.listening > 0 && r.serving > 0: return fmt.tprintf("%d listening, %d serving", r.listening, r.serving)
+	case r.listening > 0:                  return fmt.tprintf("%d listening", r.listening)
+	case r.serving > 0:                    return fmt.tprintf("%d serving", r.serving)
+	}
+	return "-"
 }
 
 @(private = "file")

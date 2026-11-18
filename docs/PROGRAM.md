@@ -93,7 +93,7 @@ program at the latest.
 
 | Method | |
 |---|---|
-| `p:sessions()` | every session: `{id, name, state, process, cwd, title, status, controller, pid, cols, rows, quiet, exit_code, last_exit}` |
+| `p:sessions()` | every session: `{id, name, state, process, cwd, title, status, controller, listening, serving, pid, cols, rows, quiet, exit_code, last_exit}` (listening: workers waiting for requests; serving: requests it runs) |
 | `p:session(id or name)` | that one, or an error |
 | `p:session_open{argv, cwd, name, env, cols, rows}` | a new session (no `argv`: the login shell; a core is started when none runs); it outlives the program unless closed |
 | `p:session_close(sess)` | kill it |

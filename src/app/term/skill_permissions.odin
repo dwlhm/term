@@ -1,8 +1,9 @@
 package term
 
-// The agent permission `term auto serve` needs: an agent answers a served
-// request by running `term session answer` (and reports with `term session
-// progress`). `term skill setup` merges exactly those allow rules into the
+// The permission an agent needs to answer requests without a prompt each
+// time: it answers one it was given (by `term session next`, or a term
+// program serving its session) with `term session answer` and reports with
+// `term session progress`. `term skill setup` merges exactly those allow rules into the
 // agent's own config, `remove` takes them out, `status` reports them.
 // A config is backed up once to <file>.term-backup before the first change;
 // one that is not plain JSON (comments, a parse error) is never written.

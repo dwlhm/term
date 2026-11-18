@@ -4,6 +4,7 @@ package term
 // and usage errors all print from it.
 
 import "core:fmt"
+import "core:strings"
 
 Verb_Help :: struct {
 	name:    string,
@@ -30,7 +31,7 @@ SESSION_VERBS := [?]Verb_Help{
 	{
 		"ls",
 		"[--output text|json]",
-		"List sessions (state, pid, cwd, size, held-by, title)",
+		"List sessions (state, pid, cwd, size, held-by, requests, title)",
 		"",
 	},
 	{
@@ -79,6 +80,47 @@ SESSION_VERBS := [?]Verb_Help{
 			"(p:screen_load reads it).",
 	},
 	{
+		"tell",
+		"<id> <text|-> [--async] [-t seconds] [--parent request] [--json]",
+		"Ask a session to do something and wait for its answer",
+		"A worker of the session (waiting in `term session next`) takes the request.\n" +
+			"With none waiting it is rejected at once (exit 5): there is no queue.\n" +
+			"Progress notes go to stderr, the answer to stdout. --async prints the\n" +
+			"request id and returns (read it later: term session result <id>).\n" +
+			"-t: give up after that many seconds (default 1800). From inside a\n" +
+			"session the request comes from it; a request it sends while serving one\n" +
+			"serves that one (--parent names which): when that one ends, so does this.",
+	},
+	{
+		"result",
+		"<request>… [--wait|--follow] [-t seconds] [--json] | <request> --cancel",
+		"Read, wait for or cancel a request you sent",
+		"Without --wait: how it is now. --wait: until one of the requests ends\n" +
+			"(-t, default 600 s); --follow: one request, its progress notes too.\n" +
+			"Reading a finished result takes it; one nobody reads is kept 10 minutes.",
+	},
+	{
+		"next",
+		"[id] [-t seconds] [--json]",
+		"Wait for the next request to a session (default: your own)",
+		"Prints `request <n> from …` and the request; answer it with\n" +
+			"term session answer <n> <text>. -t: give up after that many seconds\n" +
+			"(exit 3). Any client that may give the session input can answer it.",
+	},
+	{
+		"answer",
+		"<request> <text|-> [--failed] [--session id]",
+		"Answer a request your session took (ends it)",
+		"--failed: the answer is a failure (its sender exits 1). --session: the\n" +
+			"session it went to, when you are not inside it.",
+	},
+	{
+		"progress",
+		"<request> <text|-> [--session id]",
+		"Tell the sender how a request goes (replaces the last note)",
+		"",
+	},
+	{
 		"signal",
 		"<id> <INT|TERM|HUP|9…>",
 		"Signal the session's foreground process group (like ^C)",
@@ -94,6 +136,24 @@ SESSION_VERBS := [?]Verb_Help{
 
 APP_CLI_USAGE :: "usage: term session <verb> … (term session --help lists the verbs)"
 
+// app_session_usage prints a verb's usage line from SESSION_VERBS; exit 1.
+app_session_usage :: proc(verb: string) -> int {
+	for v in SESSION_VERBS {
+		if v.name != verb do continue
+		fmt.eprintfln("usage: term session %s %s", v.name, v.args)
+		return 1
+	}
+	fmt.eprintln(APP_CLI_USAGE)
+	return 1
+}
+
+// app_session_verb_names: every verb, comma separated (an unknown verb's error).
+app_session_verb_names :: proc() -> string {
+	names := make([dynamic]string, context.temp_allocator)
+	for v in SESSION_VERBS do append(&names, v.name)
+	return strings.join(names[:], ", ", context.temp_allocator)
+}
+
 app_cli_help :: proc() -> int {
 	fmt.println("term — GPU terminal emulator with persistent sessions\n")
 	fmt.println("  term                         open a window (or show the running one)")
@@ -107,7 +167,7 @@ app_cli_help :: proc() -> int {
 	fmt.println("SESSION VERBS:")
 	for v in SESSION_VERBS do fmt.printfln("  %-8s %s", v.name, v.summary)
 	fmt.println("\nInside a term session, $TERM_SESSION_ID is your own id (term session whoami).")
-	fmt.println("Exit codes: 0 ok · 1 error · 2 no session core · 3 timed out · 4 wait --text ended first · 5 rejected")
+	fmt.println("Exit codes: 0 ok · 1 error (a request failed, was cancelled) · 2 no session core · 3 timed out · 4 wait --text ended first · 5 rejected")
 	fmt.println("Details: term session <verb> --help")
 	return 0
 }

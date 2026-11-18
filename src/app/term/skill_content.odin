@@ -36,8 +36,15 @@ TERM_SKILL_CONTENT: string : (
 	"  - `read <id> --tail --exit`: wait until process exits.\n" +
 	"- Interrupt cleanly with `cancel <id>` (SIGINT and wait for " +
 	"prompt).\n" +
-	"- Exit codes: 0 ok · 1 error · 2 no core · 3 timeout · 4 early " +
-	"exit.\n" +
+	"- Ask a session for something with `tell`; it is taken by a worker " +
+	"waiting in\n" +
+	"  `next` (no worker waiting: rejected at once, exit 5).\n" +
+	"- When you get a request (`next`), answer it with `answer <request> " +
+	"<text>`\n" +
+	"  (`--failed` if you could not do it); report on the way with " +
+	"`progress`.\n" +
+	"- Exit codes: 0 ok · 1 error or failed request · 2 no core · " +
+	"3 timeout · 4 early exit · 5 rejected.\n" +
 	"\n" +
 	"## Commands\n" +
 	"| Goal | Command |\n" +
@@ -53,6 +60,8 @@ TERM_SKILL_CONTENT: string : (
 	"| Interrupt | `cancel <id> [-t sec]` |\n" +
 	"| Send signal | `signal <id> <name|number>` |\n" +
 	"| Terminate | `kill <id>` |\n" +
+	"| Ask a session | `tell <id> <text|-> [--async] [-t s]` · `result <request> [--wait|--cancel]` |\n" +
+	"| Take requests | `next [id] [-t s] [--json]` · `answer <request> <text|-> [--failed]` · `progress <request> <text>` |\n" +
 	"| Run a term program | `term run <program> [args…]` (`term program ls` lists them) |\n" +
 	"\n" +
 	"## Recipes\n" +
@@ -62,6 +71,13 @@ TERM_SKILL_CONTENT: string : (
 	"term session send \"$SH\" \"make test\" --key Enter\n" +
 	"term session read \"$SH\" --tail --prompt\n" +
 	"term session read \"$SH\" --last\n" +
+	"\n" +
+	"# Ask a worker session and wait for its answer (stdout):\n" +
+	"term session tell \"$SH\" \"summarize the failing tests\"\n" +
+	"\n" +
+	"# Serve the requests sent to your own session:\n" +
+	"term session next --json        # {id, from, body}\n" +
+	"term session answer <id> \"done: 3 tests fixed\"\n" +
 	"\n" +
 	"# Split pane and view in running window:\n" +
 	"term split right \"$SH\"\n" +
