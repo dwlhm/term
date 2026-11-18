@@ -53,7 +53,7 @@ TERM_SKILL_CONTENT: string : (
 	"| Interrupt | `cancel <id> [-t sec]` |\n" +
 	"| Send signal | `signal <id> <name|number>` |\n" +
 	"| Terminate | `kill <id>` |\n" +
-	"| Run Lua script | `term run <script.lua> [args…]` |\n" +
+	"| Run a term program | `term run <program> [args…]` (`term program ls` lists them) |\n" +
 	"\n" +
 	"## Recipes\n" +
 	"```bash\n" +
@@ -66,14 +66,8 @@ TERM_SKILL_CONTENT: string : (
 	"# Split pane and view in running window:\n" +
 	"term split right \"$SH\"\n" +
 	"\n" +
-	"# Programmable Lua Script (Effect-style Fibers):\n" +
-	"# Run with: term run flow.lua\n" +
-	"# local term = require \"term\"\n" +
-	"# return term.program(function()\n" +
-	"#   local s = term.session.spawn { command = \"make watch\" }\n" +
-	"#   s:wait { text = \"Ready\" }\n" +
-	"#   term.window.split { direction = \"right\", session = s }\n" +
-	"# end)\n" +
+	"# Programs: ready-made tools in Lua (term run <program> --help shows how):\n" +
+	"term program ls\n" +
 	"```\n" +
 	"\n" +
 	"## Driving TUIs: term auto\n" +

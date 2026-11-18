@@ -31,7 +31,7 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all lua test-automation test-screen-model ipc-example test-session-proto test-byte-ring term release run term-debug harness-features run-harness-features harness-render-chrome run-harness-render-chrome harness-render-terminal run-harness-render-terminal harness-render-composer run-harness-composer test test-app test-holder test-session-core test-state-sync test-font test-ui test-composer test-chrome test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput
+.PHONY: all lua test-automation test-program test-screen-model ipc-example test-session-proto test-byte-ring term release run term-debug harness-features run-harness-features harness-render-chrome run-harness-render-chrome harness-render-terminal run-harness-render-terminal harness-render-composer run-harness-composer test test-app test-holder test-session-core test-state-sync test-font test-ui test-composer test-chrome test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput
 
 all: term harness-features harness-render-chrome harness-render-terminal harness-composer
 
@@ -162,7 +162,7 @@ bench-session:
 bench-throughput: term
 	python3 -I scripts/stress/throughput.py -t $(OUT_DIR)/term $(ARGS)
 
-test: test-app test-screen-model test-automation test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-proto test-byte-ring test-tabs test-multiplexer test-interaction test-ui test-composer test-chrome test-render-contract test-gpu test-features test-e2e
+test: test-app test-screen-model test-automation test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-proto test-byte-ring test-tabs test-multiplexer test-interaction test-ui test-composer test-chrome test-render-contract test-gpu test-features test-e2e
 
 # VT conformance suite (esctest2) driven inside a real Term pane; requires a GUI
 # session. Extra esctest flags: make esctest ESCTEST_ARGS="--include=CUP"
@@ -178,6 +178,9 @@ test-screen-model:
 
 test-automation: $(LUA_LIB)
 	$(ODIN) test src/features/automation/tests $(TEST_FLAGS)
+
+test-program: $(LUA_LIB)
+	$(ODIN) test src/features/program/tests $(TEST_FLAGS)
 
 test-terminal:
 	$(ODIN) test src/core/terminal/tests $(TEST_FLAGS)

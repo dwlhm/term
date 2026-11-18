@@ -1,0 +1,125 @@
+# Term programs
+
+A term program is a Lua file that returns `term.program{…}`. It is the one
+thing Term's native side knows about Lua. Lua only describes what should
+happen; every effect (time, output, input, windows, and later sessions,
+processes and connections) is asked of `p`, the running program, and Term
+carries it out natively. Everything else is a plain Lua package.
+
+```lua
+-- greet.lua
+local json = require "term.json"
+
+return term.program {
+  name = "greet",
+  description = "Greet someone, a few times.",
+  args = {
+    { "who", "whom to greet", required = true },
+    { "--times", "how often", default = 1 },
+    { "--json", "print JSON lines", flag = true },
+  },
+  main = function(p, args)
+    for i = 1, args.times do
+      if args.json then p:print(json.encode({ who = args.who, n = i }))
+      else p:print("hello " .. args.who) end
+      p:sleep(0.1)
+    end
+  end,
+}
+```
+
+```bash
+term run greet.lua ann --times 2   # a path
+term run greet ann                 # a name: ./.term/programs/greet.lua, then ~/.config/term/programs/greet.lua
+term run greet --help              # made from description and args
+term program ls [--json]           # every program found, with its description
+term program check greet           # load it and say what is wrong
+```
+
+## `term.program{…}`
+
+| Field | |
+|---|---|
+| `name` | required: `a-z`, `0-9`, `_`, `-` |
+| `description` | one line; shown by `--help` and `term program ls` |
+| `args` | the arguments `term run` parses (below); without it `main` gets the raw list |
+| `main` | required: `main(p, args)` |
+
+Each entry of `args` is `{ name, help, … }`:
+
+- `"--name"` is an option, taking a value (`--name v` or `--name=v`); with `flag = true` it takes none and is `true` or `false`. `default = <number>` makes its value a number.
+- `"name"` is a positional, in order; `required = true` makes it needed; `many = true` (the last one only) collects the rest into a list.
+- `args.<name>` holds each one (`-` becomes `_`); `--` ends the options.
+
+## How a program ends
+
+| `main` ends with | exit code |
+|---|---|
+| nothing, `true` or `0` | 0 |
+| `false` | 1 |
+| an integer 0–125 | that integer |
+| an error | 1, the message on stderr |
+| bad arguments | 2, the problem and usage on stderr |
+| `^C` / SIGTERM | 5 |
+
+Error codes from packages pick the exit code: `args` 2, `timeout` 3,
+`refused` 4, `cancelled` 5.
+
+## `p`: the running program
+
+| Method | |
+|---|---|
+| `p:now()` | wall clock, seconds (a float) |
+| `p:sleep(s)` | wait `s` seconds |
+| `p:spawn(fn, …)` | run `fn(…)` in a new fiber; a task with `:join()`, `:cancel()`, `:done()` |
+| `p:queue()` | a queue: `:push(v)`, `:pop()` (waits; `nil` once closed and empty), `:close()`, `:iter()` |
+| `p:defer(fn)` | run `fn` when this fiber ends, however it ends (last in, first out) |
+| `p:print(…)` / `p:log(…)` | a line on stdout / stderr (arguments joined by tabs) |
+| `p:out(s)` | bytes to the program's terminal, as they are |
+| `p:raw(on)` | the terminal in raw mode (put back when the program ends) |
+| `p:size()` | `cols, rows` of the terminal |
+| `p:input{timeout = s}` | what is typed next; `nil` when nothing came in time or input ended |
+| `p:read_file(path)` | a file's bytes (relative to the working directory; `~/` is home; up to 16 MiB) |
+| `p:window{verb, …}` | the GUI window: `{"split", direction = "right", session = id}`, `{"tab", session = id}`, `{"show"}`, `{"attach", session = id}` |
+
+`p.name`, `p.cwd` and `p.home` are plain fields.
+
+### Fibers
+
+`main` is the first fiber. A fiber waits only inside `p`'s methods, so Lua
+between two of them runs without interruption. Rules:
+
+- **A fiber's children never outlive it.** When a fiber's function returns,
+  its unfinished children are cancelled and it waits for them to end.
+- **An error is never lost.** A child's error goes to whoever waits in
+  `task:join()`; if nobody does, it fails the parent.
+- **Cancelling** (`task:cancel()`, or `^C` for the whole program) makes the
+  fiber's next wait raise `cancelled`; its defers still run and may wait.
+  A cancelled child does not fail its parent.
+- Every fiber waits and nothing can wake them: the program fails
+  ("every fiber waits…") instead of hanging.
+
+A program's own coroutines (`coroutine.wrap` generators) may call `p`'s
+methods; `coroutine.yield` directly in a fiber is an error.
+
+### Limits
+
+The sandbox has Lua's pure libraries only (`string` without `dump`,
+`table`, `math` without `random`, `utf8`, `coroutine`; no `load`, `io`,
+`os`, `print`), 64 MiB of memory, and 2 s of CPU between two waits; past
+that, the running fiber fails ("ran over its CPU budget"). The first `^C`
+cancels the program; a second one, or 5 s without it ending, stops it at
+once, with its terminal put back.
+
+## `require`
+
+- `term.*`: Term's packages — `term.json` (`encode`, `decode`, `null`) and
+  `term.ui` (OSC 8400 surfaces: `split`, `popup`, `target`, `focus`, `show`,
+  `hide`, `close`, `reset`, `probe`, `parse_event`; show what they build with
+  `p:out`).
+- anything else: `<name>.lua` (dots are directories) from the program's own
+  directory, then `./.term/programs`, then `~/.config/term/programs`. A
+  module is plain Lua; if it needs Term, it takes `p` as an argument.
+
+Examples: `examples/term_studio.lua` and `examples/tui_surfaces.lua`
+(`term run examples/term_studio.lua --demo`).

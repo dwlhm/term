@@ -11,10 +11,8 @@
 -- Run interactively:  ./bin/term run examples/term_studio.lua
 -- Run automated demo: ./bin/term run examples/term_studio.lua --demo
 
-local term = require "term"
-local ui   = require "term.ui"
-local io   = require "term.io"
-local task = require "term.task"
+local ui = require "term.ui"
+local P -- the running program (main sets it): the door to Term
 
 -- ANSI Color & Style Palettes
 local C = {
@@ -70,7 +68,7 @@ local state = {
 }
 
 local function get_time_str()
-	local t = math.floor(task.now())
+	local t = math.floor(P:now())
 	local s = t % 60
 	local m = math.floor(t / 60) % 60
 	local h = math.floor(t / 3600) % 24
@@ -154,7 +152,7 @@ local function paint_root()
 		surf_tag, C.border, C.rst
 	)
 
-	ui.write(ui.target(0, table.concat(out)))
+	P:out(ui.target(0, table.concat(out)))
 end
 
 -- Surface 1: Split Top-Right (Hardware Telemetry & Gauges)
@@ -183,7 +181,7 @@ local function paint_telemetry()
 	out[#out + 1] = string.format(" Compositor Layer: %sPOPUP_SDF\x1b[0m\r\n", C.cyan)
 	out[#out + 1] = string.format(" Damage Throttle : %s%d cells/s\x1b[0m\r\n", C.gray, (state.tick * 7) % 64 + 18)
 
-	ui.write(ui.target(1, table.concat(out)))
+	P:out(ui.target(1, table.concat(out)))
 end
 
 -- Surface 2: Split Bottom-Right (Live Event Streamer with Hardware Scroll)
@@ -202,7 +200,7 @@ local function append_log_entry(level, msg)
 		time_s, color, level, msg
 	)
 	-- Target Surface 2: hardware scrolling preserves Surface 0 and 1!
-	ui.write(ui.target(2, entry))
+	P:out(ui.target(2, entry))
 end
 
 -- Surface 10: Centered Modal Command Palette (GPU SDF Chrome)
@@ -236,7 +234,7 @@ local function paint_palette()
 
 	out[#out + 1] = C.border .. "────────────────────────────────────────────\x1b[0m\r\n"
 	out[#out + 1] = C.gray .. " [Enter] Run   [Esc] Dismiss   [↑/↓] Select\x1b[0m"
-	ui.write(ui.target(10, table.concat(out)))
+	P:out(ui.target(10, table.concat(out)))
 end
 
 -- Surface 11: Inspector Modal Dialog
@@ -254,7 +252,7 @@ local function paint_inspector()
 	out[#out + 1] = C.border .. "──────────────────────────────────────────────────\x1b[0m\r\n"
 	out[#out + 1] = C.gray .. " Rendered via OSC 8400;3 (Zero Background Repaint)\x1b[0m\r\n"
 	out[#out + 1] = C.gray .. " Press [Esc] or [i] to close inspector\x1b[0m"
-	ui.write(ui.target(11, table.concat(out)))
+	P:out(ui.target(11, table.concat(out)))
 end
 
 -- Surface 12: Help Modal Dialog
@@ -273,7 +271,7 @@ local function paint_help()
 	out[#out + 1] = "  q / Ctrl+C     Clean exit and surface reset\r\n"
 	out[#out + 1] = C.border .. "────────────────────────────────────────────────────\x1b[0m\r\n"
 	out[#out + 1] = C.gray .. " Press [Esc] or [?] to close this modal\x1b[0m"
-	ui.write(ui.target(12, table.concat(out)))
+	P:out(ui.target(12, table.concat(out)))
 end
 
 -- Modal Management (Show / Hide with Zero Redraw)
@@ -282,19 +280,19 @@ local function open_modal(kind)
 	if kind == "palette" then
 		state.palette_query = ""
 		state.palette_sel = 1
-		ui.write(ui.popup {
+		P:out(ui.popup {
 			id = 10, w = 46, h = 10, anchor = "center",
 			chrome = "modal", focus = true, title = "Command Palette (OSC 8400)"
 		})
 		paint_palette()
 	elseif kind == "inspect" then
-		ui.write(ui.popup {
+		P:out(ui.popup {
 			id = 11, w = 52, h = 11, anchor = "center",
 			chrome = "modal", focus = true, title = "Workload Properties"
 		})
 		paint_inspector()
 	elseif kind == "help" then
-		ui.write(ui.popup {
+		P:out(ui.popup {
 			id = 12, w = 54, h = 13, anchor = "center",
 			chrome = "modal", focus = true, title = "OSC 8400 Architecture Guide"
 		})
@@ -308,7 +306,7 @@ local function close_modal()
 		((state.modal_active == "inspect") and 11 or 12)
 	state.modal_active = nil
 	-- Close modal: GPU instantly removes layer without any background redraw!
-	ui.write(ui.close(id) .. ui.focus(0))
+	P:out(ui.close(id) .. ui.focus(0))
 	state.focused_surface = 0
 	paint_root()
 end
@@ -370,32 +368,33 @@ end
 return term.program {
 	name = "term-studio",
 	description = "Production-Ready Multi-Surface & GPU Compositor TUI Cockpit (OSC 8400)",
-	main = function(args)
+	main = function(p, args)
+		P = p
 		local is_demo = false
 		for _, a in ipairs(args or {}) do
 			if a == "--demo" then is_demo = true end
 		end
 
 		-- Setup Terminal: alternate screen, hide cursor, reset prior surfaces
-		ui.write("\x1b[?1049h\x1b[?25l" .. ui.reset())
-		io.raw_mode(true)
+		P:out("\x1b[?1049h\x1b[?25l" .. ui.reset())
+		if not is_demo then p:raw(true) end
 
-		-- Teardown Guard
-		local function teardown()
-			io.raw_mode(false)
-			ui.write(ui.reset() .. "\x1b[?25h\x1b[?1049l")
-		end
+		-- Teardown Guard: runs however main ends (q, an error, ^C)
+		p:defer(function()
+			p:raw(false)
+			P:out(ui.reset() .. "\x1b[?25h\x1b[?1049l")
+		end)
 
 		-- Initialize OSC 8400 Multi-Surface Layout:
 		--   Split #1: Right side, 42% width (Telemetry)
 		--   Split #2: Under Split #1, 50% height (Event Streamer)
-		ui.write(ui.split { id = 1, parent = 0, dir = "right", ratio = 42, focus = false })
-		ui.write(ui.split { id = 2, parent = 1, dir = "down",  ratio = 50, focus = false })
+		P:out(ui.split { id = 1, parent = 0, dir = "right", ratio = 42, focus = false })
+		P:out(ui.split { id = 2, parent = 1, dir = "down",  ratio = 50, focus = false })
 
 		-- Initial Painting
 		paint_root()
 		paint_telemetry()
-		ui.write(ui.target(2, "\x1b[H\x1b[2J" .. C.green .. C.bold .. " EVENT STREAM (#2 - HW SCROLL)\x1b[0m\r\n"))
+		P:out(ui.target(2, "\x1b[H\x1b[2J" .. C.green .. C.bold .. " EVENT STREAM (#2 - HW SCROLL)\x1b[0m\r\n"))
 		for i = 1, 5 do
 			append_log_entry("INFO", string.format("Initialized surface grid #%d", i % 3))
 		end
@@ -409,23 +408,22 @@ return term.program {
 				paint_root()
 				paint_telemetry()
 				append_log_entry("PERF", string.format("Demo tick #%d (Hardware scroll active)", step))
-				task.sleep(0.08)
+				P:sleep(0.08)
 			end
 
 			-- Test Modal Palette open & zero-redraw dismiss
 			open_modal("palette")
-			task.sleep(0.10)
+			P:sleep(0.10)
 			state.palette_query = "stream"
 			paint_palette()
-			task.sleep(0.08)
+			P:sleep(0.08)
 			close_modal()
 
 			-- Test Help Modal
 			open_modal("help")
-			task.sleep(0.10)
+			P:sleep(0.10)
 			close_modal()
 
-			teardown()
 			return 0
 		end
 
@@ -435,7 +433,7 @@ return term.program {
 			state.tick = state.tick + 1
 
 			-- Non-blocking input read (40ms timeout -> ~25Hz refresh cadence)
-			local chunk = io.read_raw(40)
+			local chunk = p:input { timeout = 0.04 }
 
 			-- Background Telemetry & Log Ticks
 			if state.tick % 5 == 0 then
@@ -524,7 +522,7 @@ return term.program {
 								paint_root()
 							elseif key_data == "\t" then
 								state.focused_surface = (state.focused_surface + 1) % 3
-								ui.write(ui.focus(state.focused_surface))
+								P:out(ui.focus(state.focused_surface))
 								paint_root()
 							elseif key_data == "p" or key_data == ":" then
 								open_modal("palette")
@@ -549,7 +547,6 @@ return term.program {
 			end
 		end
 
-		teardown()
 		return 0
 	end,
 }

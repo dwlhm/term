@@ -11,7 +11,7 @@ The CLI documents itself, so this file only says where to look:
 |---|---|
 | Commands | `term --help` |
 | One session verb | `term session <verb> --help` |
-| Lua Scripting (`term run`) | [`docs/SCRIPTING.md`](SCRIPTING.md) |
+| Programs (`term run`, `term program`) | [`docs/PROGRAM.md`](PROGRAM.md) |
 | Guide for AI agents | `term skill show` (installed by `term skill setup`) |
 | The socket protocol (any program can use it) | [`docs/PROTOCOL.md`](PROTOCOL.md) |
 
@@ -20,7 +20,7 @@ Interacting with another session uses non-invasive reading and atomic sending:
 - `term session read [id] --last` retrieves clean command output.
 - `term session send [id] "command" --key Enter` sends input directly to the PTY.
 - `term split <right|down> [id]` and `term tab [id]` control GUI window layout.
-- `term run <script.lua>` executes Effect-style Fiber automation scripts.
+- `term run <program>` runs a term program (a Lua file returning `term.program{…}`); `term program ls` lists them.
 
 Every program in a session gets `TERM_SESSION_ID=<id>`; `observe` and `read`
 default to it. Exit codes: 0 ok · 1 error · 2 no session core · 3 timed out ·

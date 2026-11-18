@@ -1,0 +1,166 @@
+package feature_program
+
+// term.program: what a Lua file returns is the one thing Term's native side
+// knows about Lua. program_run loads the file in the sandbox, hands its main
+// a p, and carries out every effect main asks for (loop.odin) until it ends.
+
+import "core:c"
+import "core:os"
+import "core:path/filepath"
+import "core:strings"
+import "core:sys/posix"
+import pty "../../platform/pty"
+import lua "../../platform/lua"
+
+PROGRAM_KEY :: "term.program.native"
+MODULE_KEY :: "term.program.module" // program.lua's table (run, help, describe)
+
+Run_Opts :: struct {
+	stdin, stdout, stderr: posix.FD,
+	cwd, home:             string,
+}
+
+Program :: struct {
+	vm:      ^Vm,
+	opts:    Run_Opts,
+	dirs:    [dynamic]string, // require looks here (owned)
+	ops:     [dynamic]Op,
+	done:    [dynamic]Op_Done,
+	next_op: u64,
+	raw:     bool,
+	tty:     pty.Tty_Saved,
+}
+
+@(private = "file")
+_KERNEL :: #load("lua/kernel.lua", string)
+@(private = "file")
+_HANDLE :: #load("lua/handle.lua", string)
+@(private = "file")
+_PROGRAM :: #load("lua/program.lua", string)
+
+program_of :: proc "contextless" (L: ^lua.State) -> ^Program {
+	lua.getfield(L, lua.REGISTRYINDEX, PROGRAM_KEY)
+	pg := (^Program)(lua.touserdata(L, -1))
+	lua.pop(L, 1)
+	return pg
+}
+
+// Open_State: how loading a program file went.
+Open_State :: enum u8 {
+	Ok,
+	Failed,      // it does not load (err says why)
+	Not_Program, // it loads but returns something else (a module)
+}
+
+// program_open loads the kernel and the program file at path, leaving the
+// term.program value on the stack.
+program_open :: proc(path: string, opts: Run_Opts) -> (pg: ^Program, err: string, state: Open_State) {
+	ok: bool
+	state = .Failed
+	pg = new(Program)
+	pg.opts = opts
+	vm, vok := vm_open()
+	if !vok {
+		free(pg)
+		return nil, "cannot start Lua", .Failed
+	}
+	pg.vm = vm
+	for d in program_dirs(opts, filepath.dir(path)) do append(&pg.dirs, strings.clone(d))
+	L := vm.L
+	lua.pushlightuserdata(L, pg)
+	lua.setfield(L, lua.REGISTRYINDEX, PROGRAM_KEY)
+	modules_install(pg)
+	if err, ok = _kernel_load(pg); !ok do return
+	data, rerr := os.read_entire_file(path, context.temp_allocator)
+	if rerr != nil do return pg, strings.concatenate({path, ": ", os.error_string(rerr)}, context.temp_allocator), .Failed
+	if err, ok = vm_load(vm, string(data), strings.concatenate({"@", path}, context.temp_allocator)); !ok do return
+	if err, ok = vm_call(vm, 0, 1); !ok do return
+	if !_module_bool(L, "is_program", -1) {
+		lua.pop(L, 1)
+		return pg, strings.concatenate({path, " does not return term.program{…}"}, context.temp_allocator), .Not_Program
+	}
+	return pg, "", .Ok
+}
+
+program_close :: proc(pg: ^Program) {
+	if pg == nil do return
+	if pg.raw do pty.tty_raw_exit(pg.opts.stdin, &pg.tty)
+	ops_destroy(pg)
+	vm_close(pg.vm)
+	for d in pg.dirs do delete(d)
+	delete(pg.dirs)
+	free(pg)
+}
+
+// program_run runs the program at path with argv; its exit code.
+program_run :: proc(path: string, argv: []string, opts: Run_Opts) -> int {
+	pg, err, state := program_open(path, opts)
+	defer program_close(pg)
+	if state != .Ok {
+		_ = write_all(opts.stderr, transmute([]u8)strings.concatenate({"term run: ", err, "\n"}, context.temp_allocator))
+		return 1
+	}
+	L := pg.vm.L
+	T := lua.newthread(L)
+	lua.getfield(L, lua.REGISTRYINDEX, MODULE_KEY)
+	lua.getfield(L, -1, "run")
+	lua.rotate(L, -2, 1)
+	lua.pop(L, 1) // the program, T, run
+	lua.pushvalue(L, -3)
+	lua.createtable(L, c.int(len(argv)), 0)
+	for a, i in argv {
+		lua.pushstring(L, a)
+		lua.rawseti(L, -2, lua.Integer(i + 1))
+	}
+	lua.createtable(L, 0, 2)
+	lua.pushstring(L, opts.cwd)
+	lua.setfield(L, -2, "cwd")
+	lua.pushstring(L, opts.home)
+	lua.setfield(L, -2, "home")
+	lua.xmove(L, T, 4)
+	return program_loop(pg, T)
+}
+
+// program_text: the program's help (help) or description as JSON.
+program_text :: proc(path: string, opts: Run_Opts, help: bool, allocator := context.allocator) -> (text: string, err: string, state: Open_State) {
+	pg, oerr, ostate := program_open(path, opts)
+	defer program_close(pg)
+	if ostate != .Ok do return "", strings.clone(oerr, allocator), ostate
+	L := pg.vm.L
+	lua.getfield(L, lua.REGISTRYINDEX, MODULE_KEY)
+	lua.getfield(L, -1, "help" if help else "describe")
+	lua.pushvalue(L, -3)
+	lua.pushstring(L, path)
+	cerr, cok := vm_call(pg.vm, 2, 1)
+	if !cok do return "", strings.clone(cerr, allocator), .Failed
+	return strings.clone(lua.tostring(L, -1), allocator), "", .Ok
+}
+
+// _kernel_load runs kernel.lua, handle.lua and program.lua (term.program).
+@(private = "file")
+_kernel_load :: proc(pg: ^Program) -> (err: string, ok: bool) {
+	L, vm := pg.vm.L, pg.vm
+	if err, ok = vm_load(vm, _KERNEL, "=term.kernel"); !ok do return
+	ops_push_native(L)
+	if err, ok = vm_call(vm, 1, 1); !ok do return // K
+	if err, ok = vm_load(vm, _HANDLE, "=term.handle"); !ok do return
+	lua.pushvalue(L, -2)
+	ops_push_native(L)
+	if err, ok = vm_call(vm, 2, 1); !ok do return // handle
+	if err, ok = vm_load(vm, _PROGRAM, "=term.program"); !ok do return
+	lua.rotate(L, -3, 1) // K handle program.lua → program.lua K handle
+	if err, ok = vm_call(vm, 2, 1); !ok do return
+	lua.setfield(L, lua.REGISTRYINDEX, MODULE_KEY)
+	return "", true
+}
+
+@(private = "file")
+_module_bool :: proc(L: ^lua.State, fn: cstring, idx: c.int) -> bool {
+	at := lua.absindex(L, idx)
+	lua.getfield(L, lua.REGISTRYINDEX, MODULE_KEY)
+	lua.getfield(L, -1, fn)
+	lua.pushvalue(L, at)
+	ok := lua.pcall(L, 1, 1, 0) == lua.OK && lua.toboolean(L, -1) != 0
+	lua.pop(L, 2)
+	return ok
+}
