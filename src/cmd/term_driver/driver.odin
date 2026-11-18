@@ -32,6 +32,9 @@ Driver :: struct {
 	active_pane_id: u32,
 	cols:           int,
 	rows:           int,
+	shell:          string, // every pane's (the spec's, else $SHELL)
+	ttys:           [PANES_MAX]Pane_Tty, // pane.odin
+	n_ttys:         int,
 }
 
 driver_init :: proc(d: ^Driver, cols, rows: int, shell: string) -> bool {
@@ -47,11 +50,10 @@ driver_init :: proc(d: ^Driver, cols, rows: int, shell: string) -> bool {
 	inter_feat.interaction_init(&d.inter, cell_w = 9.0, cell_h = 18.0)
 	chrome_dl.ui_draw_list_init(&d.dl)
 
-	sh := shell if len(shell) > 0 else os.get_env("SHELL", context.temp_allocator)
-	if len(sh) == 0 do sh = "/bin/sh"
+	d.shell = strings.clone(shell) if len(shell) > 0 else os.get_env("SHELL", context.allocator) // outlives the command
+	if len(d.shell) == 0 do d.shell = "/bin/sh"
 
-	term_cfg := sess_feat.Session_Config{shell = sh, rows = d.rows, cols = d.cols}
-	p_term := mux_feat.multiplexer_create_terminal_pane(&d.mux, term_cfg)
+	p_term := _open_pane(d)
 	if p_term == 0 {
 		chrome_dl.ui_draw_list_destroy(&d.dl)
 		tabs_feat.tabs_manager_destroy(&d.tm)
@@ -73,6 +75,7 @@ driver_init :: proc(d: ^Driver, cols, rows: int, shell: string) -> bool {
 
 driver_destroy :: proc(d: ^Driver) {
 	if !d.initialized do return
+	_panes_destroy(d)
 	chrome_dl.ui_draw_list_destroy(&d.dl)
 	tabs_feat.tabs_manager_destroy(&d.tm)
 	mux_feat.multiplexer_destroy(&d.mux, true)
@@ -123,10 +126,7 @@ driver_split :: proc(d: ^Driver, direction: string, ratio: f32) -> (new_id: u32,
 	dir := chrome_splits.Split_Kind.Horizontal if direction == "horizontal" else chrome_splits.Split_Kind.Vertical
 	r := clamp(ratio if ratio > 0.0 else 0.5, 0.1, 0.9)
 
-	sh := os.get_env("SHELL", context.temp_allocator)
-	if len(sh) == 0 do sh = "/bin/sh"
-	term_cfg := sess_feat.Session_Config{shell = sh, rows = d.rows, cols = d.cols}
-	p_new := mux_feat.multiplexer_create_terminal_pane(&d.mux, term_cfg)
+	p_new := _open_pane(d)
 	if p_new == 0 do return 0, false
 
 	_, tab := tabs_feat.tabs_manager_get_active(&d.tm)
@@ -142,10 +142,7 @@ driver_split :: proc(d: ^Driver, direction: string, ratio: f32) -> (new_id: u32,
 }
 
 driver_tab_new :: proc(d: ^Driver) -> (tab_id: u32, ok: bool) {
-	sh := os.get_env("SHELL", context.temp_allocator)
-	if len(sh) == 0 do sh = "/bin/sh"
-	term_cfg := sess_feat.Session_Config{shell = sh, rows = d.rows, cols = d.cols}
-	p_new := mux_feat.multiplexer_create_terminal_pane(&d.mux, term_cfg)
+	p_new := _open_pane(d)
 	if p_new == 0 do return 0, false
 
 	tid, _ := tabs_feat.tabs_manager_create_tab(&d.tm, "Shell", p_new)

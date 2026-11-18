@@ -111,12 +111,10 @@ dispatch_command :: proc(d: ^Driver, cmd: Cmd_Request) -> bool {
 		driver_send(d, cmd.text)
 		fmt.println(`{"status": "ok"}`)
 	case "feed":
-		t := driver_get_active_term(d)
-		if t != nil {
-			core_term.terminal_feed_string(t, cmd.text)
+		if driver_feed(d, cmd.text) {
 			write_state_json(d)
 		} else {
-			fmt.println(`{"status": "error", "message": "no active terminal"}`)
+			fmt.println(`{"status": "error", "message": "the active pane has no tty to feed"}`)
 		}
 	case "key":
 		handle_key(d, cmd.key)
