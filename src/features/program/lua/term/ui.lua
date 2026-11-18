@@ -68,11 +68,14 @@ local function unhex(h)
 end
 
 -- parse_event(bytes): {kind = probe|close|input|focus|resize, id, …} for the
--- first OSC 8400 event in bytes, or nil
+-- first OSC 8400 event in bytes (its ST or BEL may be cut off), or nil
 function ui.parse_event(raw)
   if type(raw) ~= "string" then return nil end
-  local body = raw:match("\27%]8400;(.-)\27\\") or raw:match("\27%]8400;(.-)\7")
-  if not body then return nil end
+  local at = raw:find("\27]8400;", 1, true)
+  if not at then return nil end
+  local body = raw:sub(at + 7)
+  local stop = body:find("\27\\", 1, true) or body:find("\7", 1, true)
+  if stop then body = body:sub(1, stop - 1) end
   if body == "?1" then return { kind = "probe", supported = true } end
   local op, id, rest = body:match("^(%d+);(%d+);?(.*)$")
   if not op then return nil end
