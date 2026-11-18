@@ -11,120 +11,25 @@ again; its parties were dropped, new ones get in), and ^C of the program
 """
 import os
 import signal
-import socket
 import struct
 import subprocess
 import sys
-import tempfile
 import time
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [HERE, os.path.join(HERE, "..", "stress")]
-import session_wire as sw  # noqa: E402
-
-FORBIDDEN, CLIENTS = 9, 117
-PROGRAM = """local transport = require "term.transport"
-return term.program { name = "tp", main = function(p)
-  transport.serve(p, {
-    run = { "python3", "-I", %r, "--listen", %r },
-    backoff = { min = 0.2, max = 1, healthy = 30 },
-    principal = function(claim)
-      if claim == "mallory" then return nil, "unknown party" end
-      if claim == "boom" then error("no key for boom") end
-      return "test:" .. claim
-    end,
-    grant = function(principal)
-      if principal == "test:bob" then return { mode = "control", create = true } end
-      return { mode = "observe" }
-    end,
-  })
-end }
-"""
-fails = []
-
-
-def check(name, ok, detail=""):
-    print(("ok   " if ok else "FAIL ") + name + ("" if ok else ": " + str(detail)), flush=True)
-    if not ok:
-        fails.append(name)
-
-
-def party(path, claim, timeout=5):
-    """(link, None) when let in, (None, why) when refused."""
-    deadline = time.time() + timeout
-    while True:
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        try:
-            s.connect(path)
-            break
-        except OSError:
-            s.close()
-            if time.time() > deadline:
-                raise
-            time.sleep(0.05)
-    s.sendall(claim + b"\n")
-    s.settimeout(0.5)
-    try:
-        first = s.recv(256, socket.MSG_PEEK)
-    except socket.timeout:
-        first = None  # let in: the core says nothing first
-    if first and first.startswith(b"refused"):
-        return None, first.decode().strip()
-    return sw.Link.over(s.detach()), None
-
-
-def ask(link, kind, body=b""):
-    kind_got, _, p = link.answer(link.request(kind, body))
-    if kind_got == sw.FAIL:
-        return "fail", p[4]
-    return kind_got, p[4:]
-
-
-def spawn_body(argv):
-    spec = sw._str(b"") + struct.pack("<I", len(argv)) + b"".join(sw._str(a.encode()) for a in argv)
-    return spec + struct.pack("<I", 0) + sw._str(b"/tmp") + sw._size(80, 24) + struct.pack("<QQQI", 0, 0, 0, sw.MODEL_VERSION)
-
-
-def adapter_pids(path):
-    out = subprocess.run(["pgrep", "-f", "unix_adapter.py --listen " + path], capture_output=True, text=True).stdout
-    return [int(x) for x in out.split()]
-
-
-def wait_for(fn, timeout=5):
-    end = time.time() + timeout
-    while time.time() < end:
-        v = fn()
-        if v:
-            return v
-        time.sleep(0.05)
-    return fn()
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I does not add it
+from harness import FORBIDDEN, Core, adapter_pids, ask, check, party, spawn_body, sw, verdict, wait_for  # noqa: E402
 
 
 def main(term):
-    work = tempfile.mkdtemp(prefix="tpt-", dir="/tmp")
-    env = dict(os.environ, TERM_SESSION_DIR=work + "/s", TERM_CORE_GRACE_MS="300")
-    env.pop("TERM_SESSION_ID", None)
-    net = work + "/net.sock"
-    run = lambda *a: subprocess.run([term, *a], env=env, capture_output=True, text=True)  # noqa: E731
-    local = run("session", "new", "--", "/bin/sleep", "300").stdout.strip()
-    with open(work + "/tp.lua", "w") as f:
-        f.write(PROGRAM % (os.path.join(HERE, "unix_adapter.py"), net))
-    prog = subprocess.Popen([term, "run", work + "/tp.lua"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=open(work + "/tp.err", "w"))
+    core = Core(term, "tpt-")
     try:
-        scenario(run, net, int(local), prog)
-        crash_loop(term, env, work)
+        local = core.session("/bin/sleep", "300")
+        core.serve()
+        scenario(core.run, core.net, local, core.prog)
+        crash_loop(term, core.env, core.work)
     finally:
-        if prog.poll() is None:
-            prog.kill()
-        for sid in run("session", "ls").stdout.split("\n")[1:]:
-            if sid.split():
-                run("session", "kill", sid.split()[0])
-        for pid in adapter_pids(net):
-            os.kill(pid, signal.SIGKILL)
-        print(open(work + "/tp.err").read(), end="", file=sys.stderr)
-        subprocess.run(["rm", "-rf", work])
-    print("all passed" if not fails else "%d failed" % len(fails))
-    sys.exit(1 if fails else 0)
+        core.close()
+    verdict()
 
 
 def scenario(run, net, local, prog):

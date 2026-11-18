@@ -299,7 +299,7 @@ def call(sock, kind, payload):
 path = os.path.join(os.environ.get("TERM_SESSION_DIR") or
                     f"{os.environ.get('TMPDIR', '/tmp').rstrip('/')}/term-{os.getuid()}", "core.sock")
 sock = socket.socket(socket.AF_UNIX); sock.connect(path)
-sock.sendall(frame(10, struct.pack("<IBQ", 0x000300, 4, 0) + s("example")))
+sock.sendall(frame(10, struct.pack("<IBQ", 0x000400, 4, 0) + s("example")))
 assert read_frame(sock)[0] == 10                        # the core's HELLO
 
 kind, payload = call(sock, 60, b"")  # LIST (60) → SESSIONS (80)

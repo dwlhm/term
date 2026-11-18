@@ -44,7 +44,12 @@ TERM_SKILL_CONTENT: string : (
 	"  (`--failed` if you could not do it); report on the way with " +
 	"`progress`.\n" +
 	"- Exit codes: 0 ok · 1 error or failed request · 2 no core · " +
-	"3 timeout · 4 early exit · 5 rejected.\n" +
+	"3 timeout · 4 early exit · 5 rejected (also: your grant does not allow it).\n" +
+	"- Parties on another machine (term installed there) come in through a " +
+	"transport\n" +
+	"  program (`term.transport` in Lua) with a grant of their own; `term " +
+	"client ls`\n" +
+	"  shows who is connected (principal, mode) and `term client kick` drops one.\n" +
 	"\n" +
 	"## Commands\n" +
 	"| Goal | Command |\n" +
@@ -63,6 +68,7 @@ TERM_SKILL_CONTENT: string : (
 	"| Ask a session | `tell <id> <text|-> [--async] [-t s]` · `result <request> [--wait|--cancel]` |\n" +
 	"| Take requests | `next [id] [-t s] [--json]` · `answer <request> <text|-> [--failed]` · `progress <request> <text>` |\n" +
 	"| Run a term program | `term run <program> [args…]` (`term program ls` lists them) |\n" +
+	"| Who is connected | `term client ls [--output json]` · `term client kick <client>` |\n" +
 	"\n" +
 	"## Recipes\n" +
 	"```bash\n" +

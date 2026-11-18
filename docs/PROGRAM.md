@@ -154,8 +154,12 @@ control, create, sessions, expires}` (nil: refused); a hook that fails
 refuses the party. An adapter that fails is started again after
 `backoff.min` seconds, twice that after each failure in a row up to
 `backoff.max`; once it ran `backoff.healthy` seconds the count starts over.
-`serve` returns when the adapter exits 0 by itself. A reference adapter
-whose "network" is a unix socket is `scripts/transport/unix_adapter.py`.
+`serve` returns when the adapter exits 0 by itself. An adapter that
+crashes takes only its own channels with it: the core, its sessions and
+their programs, and every other client go on (`scripts/transport/ss37_test.py`).
+A reference adapter whose "network" is a unix socket is
+`scripts/transport/unix_adapter.py`; `transport_test.py` beside it runs it
+end to end.
 
 ### Screens and elements
 
