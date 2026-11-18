@@ -5,7 +5,7 @@ package feature_session_proto
 //
 // Both links keep term's HELLO = 10 and FAIL = 84. The holder link stays
 // 0.0.2 byte for byte, since a holder lives through upgrades. The session
-// link is 0.3.0: every channel 0 frame starts with u32 req; an attach takes
+// link is 0.4.0: every channel 0 frame starts with u32 req; an attach takes
 // state-sync frames or a read-only raw stream (no PTY bytes to parse, no
 // typing as bytes). A waiting TELL or RESULT gets MSG_TELL_PROGRESS answers
 // before its MSG_TELL_RESULT; detaching is a CLOSE on the attach channel.
@@ -13,7 +13,7 @@ package feature_session_proto
 import ipc "../../platform/ipc"
 
 HOLDER_VERSION  :: ipc.Version{0, 0, 2}
-SESSION_VERSION :: ipc.Version{0, 3, 0}
+SESSION_VERSION :: ipc.Version{0, 4, 0}
 
 // A client that sends nothing for SESSION_IDLE_MS is dropped (D16, Q6);
 // every client says something at least every SESSION_KEEPALIVE_MS while it
@@ -47,9 +47,16 @@ session_catalog := [?]ipc.Msg_Spec{
 	{request = MSG_CLIENTS, answer = MSG_CLIENTS_RESULT},
 	{request = MSG_CLIENT_KICK, answer = MSG_OK},
 	{request = MSG_CLIENT_DETACH, answer = MSG_OK},
+	{request = MSG_TELL, answer = MSG_TELL_RESULT, progress = MSG_TELL_PROGRESS},
+	{request = MSG_CANCEL, answer = MSG_OK},
+	{request = MSG_NEXT, answer = MSG_REQUEST},
+	{request = MSG_ANSWER, answer = MSG_OK},
+	{request = MSG_PROGRESS, answer = MSG_OK},
+	{request = MSG_RESULT, answer = MSG_TELL_RESULT, progress = MSG_TELL_PROGRESS},
 	{request = MSG_EVENT, notice = true},
 	{request = MSG_REMOVED, notice = true},
 	{request = MSG_LEASE_EVENT, notice = true},
+	{request = MSG_REQUEST_ENDED, notice = true},
 }
 
 // holder: core ↔ holder, a Link (no catalog, no req).

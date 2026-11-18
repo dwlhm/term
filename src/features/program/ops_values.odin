@@ -22,7 +22,8 @@ push_u32 :: proc(L: ^lua.State, payload: []u8) -> bool {
 	return true
 }
 
-// push_rows: the LIST answer as {{id, name, state, process, cwd, title, …}}.
+// push_rows: the LIST answer as {{id, name, state, process, cwd, title,
+// listening, serving, …}}.
 push_rows :: proc(L: ^lua.State, payload: []u8) -> bool {
 	r := ipc.wire_reader(payload)
 	n := int(ipc.wr_u32(&r))
@@ -40,7 +41,7 @@ push_rows :: proc(L: ^lua.State, payload: []u8) -> bool {
 
 @(private = "file")
 _push_row :: proc(L: ^lua.State, row: proto.Session_Row) {
-	lua.createtable(L, 0, 16)
+	lua.createtable(L, 0, 18)
 	set_int(L, "id", int(row.id))
 	set_str(L, "name", row.name)
 	set_str(L, "state", strings.to_lower(fmt.tprint(row.state), context.temp_allocator))
@@ -56,6 +57,8 @@ _push_row :: proc(L: ^lua.State, row: proto.Session_Row) {
 	set_str(L, "title", row.title)
 	set_str(L, "status", row.status)
 	set_str(L, "controller", row.controller)
+	set_int(L, "listening", int(row.listening))
+	set_int(L, "serving", int(row.serving))
 	if row.has_cmd_exit do set_int(L, "last_exit", int(row.last_cmd_exit))
 }
 

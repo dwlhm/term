@@ -39,13 +39,6 @@ MSG_READ   :: u8(66) // Read_Request → MSG_TEXT (plain screen text) | MSG_FAIL
 MSG_SEND   :: u8(67) // Send_Request → MSG_OK | MSG_FAIL
 MSG_SESSION_SIGNAL :: u8(68) // Signal_Request (foreground group) → MSG_OK | MSG_FAIL
 MSG_SESSION_SIZE   :: u8(69) // Size_Request (only while no window shows it) → MSG_OK | MSG_FAIL
-MSG_TELL           :: u8(74) // Tell_Request → MSG_TELL_RESULT Accepted | Rejected (wait: MSG_TELL_PROGRESS Accepted, Progress…, then MSG_TELL_RESULT Finished) | MSG_FAIL
-MSG_CANCEL         :: u8(75) // u64 request id → MSG_OK | MSG_FAIL
-MSG_NEXT           :: u8(76) // Next_Request → MSG_REQUEST (when one comes) | MSG_FAIL
-MSG_ANSWER         :: u8(79) // Answer_Msg → MSG_OK | MSG_FAIL
-MSG_PROGRESS       :: u8(100) // Answer_Msg → MSG_OK | MSG_FAIL
-MSG_RESULT         :: u8(101) // Result_Request → MSG_TELL_RESULT Running | Finished (wait: MSG_TELL_PROGRESS Progress… first with follow) | MSG_FAIL
-MSG_ENDPOINT       :: u8(102) // Endpoint_Request → MSG_OK + u32 session id | MSG_FAIL
 MSG_WATCH          :: u8(77) // Watch_Request → MSG_WATCH_RESULT | MSG_FAIL
 
 // viewer → core, on an attach channel (typing is MSG_V_EVENT: semantic input, D7)
@@ -66,10 +59,7 @@ MSG_OK       :: u8(85)
 MSG_REMOVED  :: u8(86) // u32 id: the session is gone
 MSG_TEXT     :: u8(87) // UTF-8 text (MSG_READ)
 MSG_OBSERVE_RESULT :: u8(88) // Observe_Result
-MSG_TELL_RESULT    :: u8(89) // Tell_Result
 MSG_WATCH_RESULT   :: u8(90) // Watch_Result
-MSG_REQUEST        :: u8(91) // Next_Result
-MSG_TELL_PROGRESS  :: u8(96) // Tell_Result: a progress answer of a waiting TELL or RESULT
 
 Stream_Role :: enum u8 { Core = 1, Holder, Viewer, Cli }
 
@@ -175,6 +165,8 @@ Session_Row :: struct {
 	status:          string, // OSC 7501 message
 	controller:      string, // the automation that holds its lease ("" = none)
 	controller_pass: bool,   // its lease passes a person's input through (a handoff)
+	listening:       u32,    // its workers waiting in NEXT (msg_request.odin)
+	serving:         u32,    // requests to it that run now
 }
 
 Prompt_State :: enum u8 { None = 0, Prompt = 1, Input = 2, Executing = 3 }

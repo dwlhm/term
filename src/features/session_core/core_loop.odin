@@ -20,11 +20,12 @@ _core_step :: proc(c: ^Core) {
 	core_stitch_tick(c)
 	core_watchers_due(c, _now())
 	core_settles_due(c, _now())
+	core_requests_due(c, _now())
 	core_sync_flush(c)
 }
 
-// _due_ns: the nearest deadline (a waiting LIST, a stitch step, the empty
-// grace), else -1.
+// _due_ns: the nearest deadline (a waiting LIST, a stitch step, a request,
+// the empty grace), else -1.
 @(private = "file")
 _due_ns :: proc(c: ^Core) -> i64 {
 	due := i64(-1)
@@ -38,6 +39,7 @@ _due_ns :: proc(c: ^Core) -> i64 {
 		if s.stitch != nil && s.stitch.active do due = _earliest(due, core_stitch_due_ns(&s))
 	}
 	if settle := core_settles_next_ns(c); settle >= 0 do due = _earliest(due, settle)
+	if r := core_requests_next_ns(c); r >= 0 do due = _earliest(due, r)
 	if c.empty_since > 0 do due = _earliest(due, c.empty_since + c.grace_ns)
 	return due
 }

@@ -176,6 +176,7 @@ core_session_exited :: proc(c: ^Core, s: ^Core_Session, exit: proto.Exit_Msg, re
 	}
 	core_watch_trigger(c, s, .Exit)
 	core_lease_session_ended(c, s, false)
+	core_requests_session_gone(c, s.id)
 	core_broadcast_row(c, s)
 }
 
@@ -196,6 +197,7 @@ core_session_kill :: proc(c: ^Core, s: ^Core_Session) {
 	id := s.id
 	core_watch_target_gone(c, s)
 	core_lease_session_ended(c, s, true)
+	core_requests_session_gone(c, id)
 	core_session_free(c, s)
 	b := _i32_bytes(i32(id))
 	core_notify_session(c, id, proto.MSG_REMOVED, b[:])

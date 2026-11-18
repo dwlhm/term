@@ -127,6 +127,7 @@ enc_row :: proc(w: ^ipc.Wire_Writer, m: Session_Row) {
 	ipc.ww_str(w, m.process); ipc.ww_str(w, m.cwd); ipc.ww_str(w, m.title)
 	ipc.ww_str(w, m.status); ipc.ww_str(w, m.controller)
 	ipc.ww_bool(w, m.controller_pass)
+	ipc.ww_u32(w, m.listening); ipc.ww_u32(w, m.serving)
 }
 
 dec_row :: proc(r: ^ipc.Wire_Reader) -> (m: Session_Row) {
@@ -148,6 +149,7 @@ dec_row :: proc(r: ^ipc.Wire_Reader) -> (m: Session_Row) {
 	m.title, m.status = ipc.wr_str(r), ipc.wr_str(r)
 	m.controller = ipc.wr_str(r)
 	m.controller_pass = ipc.wr_bool(r)
+	m.listening, m.serving = ipc.wr_u32(r), ipc.wr_u32(r)
 	return
 }
 

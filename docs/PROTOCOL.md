@@ -17,7 +17,7 @@ The core runs while a window or a session exists. `term session ls` (or
 
 ## Framing and encoding
 
-Wire version **0.3.0** (the session link; the core ↔ holder link stays 0.0.2).
+Wire version **0.4.0** (the session link; the core ↔ holder link stays 0.0.2).
 A frame is `[kind u8][channel u32][length u32][payload]`, 9-byte header, at
 most 1 MiB of payload. Requests and answers use channel 0. Every integer is
 little-endian. `bool` is one byte (0 or 1). `str` is a `u32` byte length
@@ -36,7 +36,7 @@ no `req`:
 
 | field | type | value |
 |---|---|---|
-| version | u32 | `0x000300` (major<<16 · minor<<8 · patch = 0.3.0) |
+| version | u32 | `0x000400` (major<<16 · minor<<8 · patch = 0.4.0) |
 | role | u8 | 4 (a client: `Cli`) |
 | caps | u64 | 0 |
 | build | str | anything (informational) |
@@ -75,9 +75,11 @@ sessions · u32 n · n × u32 session · i64 expires_unix (0 = never)) answers
 `OK` and leaves the connection only that, for good: a narrowing that would
 widen anything fails 9. Every request is then checked: CREATE needs
 create; reading a session (ATTACH, READ, OBSERVE, WATCH, SNAPSHOT, SETTLE,
-ELEMENTS) needs it in scope; SEND, SIGNAL, ACT, SESSION_SIZE and LEASE need
-control as well; KILL needs a session of the client's own principal;
-SHUTDOWN needs the local transport. An observe client's attach only
+ELEMENTS) needs it in scope; SEND, SIGNAL, ACT, SESSION_SIZE, LEASE, TELL,
+NEXT, ANSWER and PROGRESS need control as well; KILL needs a session of the
+client's own principal; SHUTDOWN needs the local transport. CANCEL needs the
+request's sender (its principal) or control of its session; RESULT needs its
+sender. An observe client's attach only
 watches, `LIST` and row events show only sessions in scope.
 
 **Clients** (local transport only, else 9). `CLIENTS` (117) answers
@@ -90,7 +92,7 @@ attaches and leaves it connected. Both answer `OK` or 1 Not_Found.
 ## Sessions
 
 `LIST` (60) answers `SESSIONS` (80): u32 count, then one row per session. A row is:
-`u32 id · u8 state (1 Idle, 2 Busy, 3 Exited) · bool active · bool attached · u32 pid · u32 elapsed_s · u32 quiet_s · i32 exit_code · u32 cmd_seq · i32 last_cmd_exit · bool has_cmd_exit · str process · str cwd · str title · str name`
+`u32 id · u8 state (1 Idle, 2 Busy, 3 Exited) · bool active · bool attached · u32 pid · u32 elapsed_s · u32 quiet_s · i32 exit_code · u16 cols · u16 rows · u32 cmd_seq · i32 last_cmd_exit · bool has_cmd_exit · str name · str process · str cwd · str title · str status (OSC 7501) · str controller (the lease owner) · bool controller_pass · u32 listening (workers waiting in NEXT) · u32 serving (requests to it that run)`
 
 ### Reactive Command Tracking
 Each session tracks command execution sequence and completion:
@@ -129,6 +131,45 @@ The other verbs (`observe`, `read`, `send`, `signal`, `watch`, `new`) are in
 `src/features/session_proto/msg.odin` and `msg_req.odin`, next to the message
 numbers.
 
+## Requests: tell, next, answer, result
+
+One party asks a session to process something and gets exactly one result
+back. A worker of that session (any client: a program, an agent's CLI) waits
+in `NEXT` and takes it; there is no queue, so with no worker waiting a `TELL`
+is rejected at once. Bodies, progress and results have control bytes other
+than newline and tab dropped (they are printed into terminals).
+
+- `TELL` (74): u32 to · u32 from (the sender's own session, 0 = outside term;
+  a session that is gone counts as 0, one out of the client's scope fails 9) ·
+  u32 timeout ms (0 = 30 min) · u64 parent (the request of `from` this one
+  serves; 0 = the only one `from` runs) · bool wait · str body (≤ 16 KiB).
+  Answers `TELL_RESULT` (89): u64 id · u8 phase (1 Accepted, 2 Rejected,
+  3 Running, 4 Progress, 5 Finished) · u8 reject (1 Empty, 2 Too_Large,
+  3 Busy: its workers are all taken, 4 Not_Listening, 5 Full: 32 requests run)
+  · u8 status (0 Done, 1 Failed, 2 Cancelled, 3 Timeout, 4 Error) · u32 from ·
+  u32 to · str progress · str text (≤ 64 KiB, head and tail kept). With wait,
+  Accepted and every progress note come as `TELL_PROGRESS` (96) and the
+  Finished result is the final answer.
+- `NEXT` (76): u32 session · u32 timeout ms (0 = until one comes) · bool hold.
+  Answers `REQUEST` (91): u64 id · u32 from · u64 parent · str body; `FAIL` 7
+  when the timeout passes, 2 when the session ends. hold: the request ends
+  with Error when this connection goes; without it, any client with control
+  of the session may answer it later. The worker that took it gets
+  `REQUEST_ENDED` (98, req 0: u32 session · u64 id · u8 status) when it ends
+  without its answer (timeout, cancel, the sender gone).
+- `ANSWER` (79) ends it, `PROGRESS` (100) replaces its progress note: u32
+  session (the one it went to) · u64 id · bool failed · str text → `OK`, or
+  `FAIL` 1 (unknown), 3 (another session's), 2 (it already ended).
+- `CANCEL` (75, u64 id) → `OK` or 1. `RESULT` (101): bool wait · bool follow
+  (progress too) · u32 timeout ms · u32 n (1..8) · n × u64 id → `TELL_RESULT`
+  Running or Finished (without wait: the first id now; with wait: when one
+  ends, `FAIL` 7 at the timeout). The sender reading a Finished result takes
+  it; a result nobody reads is kept 10 minutes.
+- A request ends with Cancelled when its sender cancels it, a waiting sender's
+  connection goes, the sender's session ends, or the request it served ends
+  (a chain unwinds); with Error when its session ends or its holding worker
+  goes; with Timeout at its deadline.
+
 ## Automation: snapshot, settle, act and lease
 
 The primitives a term program drives sessions with ([PROGRAM.md](PROGRAM.md)
@@ -164,12 +205,11 @@ in `codec_auto.odin`.
   (an embedded `ESC [201~` is dropped), else typed. Mouse: u8 kind (0 press,
   1 release, 2 motion, 3 wheel up, 4 wheel down) · u8 button (0 left,
   1 middle, 2 right, 3 none) · u8 mods · u16 col · u16 row (1-based cells).
-  Input counts as typing: it ends a shell-adapter request like `send`.
 - **Lease.** One connection may hold a session's input. While it does, input
   from anyone else (`ACT`, `SEND`, `SIGNAL`, `SESSION_SIZE`, a history `READ`
-  of a full-screen program) gets `FAIL` 5, `TELL` is rejected with reject 7
-  (`Leased`), and what people type in windows is held (≤ 64 KiB) unless pass
-  mode is on. The owner gets `LEASE_EVENT` (95) frames at any time: u32
+  of a full-screen program) gets `FAIL` 5, and what people type in windows is
+  held (≤ 64 KiB) unless pass mode is on. Requests are not input: a `TELL`
+  still reaches the session's workers. The owner gets `LEASE_EVENT` (95) frames at any time: u32
   session · u8 kind (1 Human, 2 Takeover, 3 Exited, 4 Removed) · bool
   interrupt (^C or Esc) · u32 bytes held · i32 exit code · str bytes typed.
   The lease ends on `LEASE_RELEASE`, when the owner's connection closes (held

@@ -10,7 +10,7 @@ MSG_ACT             :: u8(105) // u32 session + u8 Act_Kind + its body → MSG_A
 MSG_SNAPSHOT_RESULT :: u8(92)  // Snapshot
 MSG_SETTLE_RESULT   :: u8(93)  // Settle_Result
 MSG_ACT_RESULT      :: u8(94)  // u32 session + u64 gen: the screen generation the input went in at
-MSG_LEASE           :: u8(106) // u32 session + str owner → MSG_OK | MSG_FAIL (Busy: leased, or a request runs there)
+MSG_LEASE           :: u8(106) // u32 session + str owner → MSG_OK | MSG_FAIL (Busy: leased)
 MSG_LEASE_RELEASE   :: u8(107) // u32 session + bool flush (held input reaches the program) → MSG_OK | MSG_FAIL
 MSG_LEASE_MODE      :: u8(108) // u32 session + bool pass (a person's input goes through: a handoff) → MSG_OK | MSG_FAIL
 MSG_LEASE_EVENT     :: u8(95)  // Lease_Event, core → the lease owner, whenever it happens
@@ -205,8 +205,9 @@ Act_Mouse :: struct {
 }
 
 // A lease gives one connection the session's input: everyone else's typing is
-// held (or passed through in pass mode) and reported to it, other drivers and
-// broker requests are refused. It ends on release, when its connection
+// held (or passed through in pass mode) and reported to it, other drivers are
+// refused (requests still reach its workers: they are not input). It ends on
+// release, when its connection
 // closes, on a takeover from a window, or when the session ends.
 LEASE_OWNER_MAX :: 64
 LEASE_HELD_MAX  :: 64 * 1024 // held input past this is dropped

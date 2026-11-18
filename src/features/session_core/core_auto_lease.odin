@@ -2,10 +2,10 @@ package feature_session_core
 
 // Automation leases: one connection holds a session's input. While it does,
 // what people type is held (or passed through in pass mode) and reported to
-// the owner, other drivers' input and broker requests are refused, and the
-// session row names the owner. The lease ends on release, when the owner's
-// connection closes (held input is dropped), on a takeover from a window, or
-// when the session ends.
+// the owner, other drivers' input is refused (requests are not input: they
+// still reach the session's workers), and the session row names the owner.
+// The lease ends on release, when the owner's connection closes (held input
+// is dropped), on a takeover from a window, or when the session ends.
 
 import "core:fmt"
 import "core:strings"

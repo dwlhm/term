@@ -39,16 +39,6 @@ Size_Request :: struct {
 	size: Size_Msg,
 }
 
-Next_Request :: struct {
-	sid:        u32, // the worker's session
-	timeout_ms: u32, // 0 = until a request comes
-}
-
-Endpoint_Request :: struct {
-	name:  string,
-	owned: bool, // it ends with the connection that made it
-}
-
 Lease_Request :: struct {
 	id:    u32,
 	owner: string,
