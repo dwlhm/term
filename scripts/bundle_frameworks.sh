@@ -1,4 +1,8 @@
 #!/bin/bash
+# Makes Term.app standalone: copies every non-system dylib the executable needs, transitively,
+# into Contents/Frameworks, points all references at @rpath and ad-hoc signs inside out. The
+# libraries are found where the linker took them from (the Nix dev shell's store paths), so this
+# script names no package manager and no fixed library list.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -18,92 +22,71 @@ if [ ! -f "$EXEC" ]; then
 fi
 
 FRAMEWORKS_DIR="$APP_BUNDLE/Contents/Frameworks"
+rm -rf "$FRAMEWORKS_DIR"
 mkdir -p "$FRAMEWORKS_DIR"
 
-DYLIBS=(
-    "libfreetype.6.dylib"
-    "libharfbuzz.0.dylib"
-    "libSDL3.0.dylib"
-    "libpng16.16.dylib"
-    "libgraphite2.3.dylib"
-    "libglib-2.0.0.dylib"
-    "libintl.8.dylib"
-    "libpcre2-8.0.dylib"
-)
+# Load commands of a Mach-O file, without its own install name.
+deps_of() {
+    local own
+    own=$(otool -D "$1" | sed -n '2p')
+    otool -L "$1" | sed '1d' | awk '{print $1}' | grep -v -x -F -- "${own:-/}" || true
+}
 
-BREW_PREFIX="$(brew --prefix 2>/dev/null || echo "/opt/homebrew")"
-SEARCH_DIRS=(
-    "$BREW_PREFIX/lib"
-    "$BREW_PREFIX/opt/freetype/lib"
-    "$BREW_PREFIX/opt/harfbuzz/lib"
-    "$BREW_PREFIX/opt/sdl3/lib"
-    "$BREW_PREFIX/opt/libpng/lib"
-    "$BREW_PREFIX/opt/graphite2/lib"
-    "$BREW_PREFIX/opt/glib/lib"
-    "$BREW_PREFIX/opt/gettext/lib"
-    "$BREW_PREFIX/opt/pcre2/lib"
-    "/opt/homebrew/lib"
-    "/usr/local/lib"
-)
+is_system() {
+    case "$1" in
+        /System/* | /usr/lib/*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
 
-echo "==> Bundling frameworks into $FRAMEWORKS_DIR..."
-
-for dylib in "${DYLIBS[@]}"; do
-    FOUND=""
-    for dir in "${SEARCH_DIRS[@]}"; do
-        if [ -f "$dir/$dylib" ]; then
-            FOUND="$dir/$dylib"
-            break
+echo "==> Bundling dylibs into $FRAMEWORKS_DIR..."
+BUNDLED=()
+queue=("$EXEC")
+while [ ${#queue[@]} -gt 0 ]; do
+    current="${queue[0]}"
+    queue=("${queue[@]:1}")
+    while IFS= read -r dep; do
+        [ -n "$dep" ] || continue
+        is_system "$dep" && continue
+        name=$(basename "$dep")
+        [ -e "$FRAMEWORKS_DIR/$name" ] && continue
+        if [ ! -f "$dep" ]; then
+            echo "Error: $current needs $dep, which is not an absolute path to an existing file."
+            exit 1
         fi
-    done
-
-    if [ -z "$FOUND" ]; then
-        FOUND="$(find "$BREW_PREFIX" -name "$dylib" 2>/dev/null | head -n 1 || true)"
-    fi
-
-    if [ -z "$FOUND" ] || [ ! -f "$FOUND" ]; then
-        echo "Error: Could not locate $dylib"
-        exit 1
-    fi
-
-    echo "  Copying $dylib from $FOUND"
-    cp -L "$FOUND" "$FRAMEWORKS_DIR/$dylib"
-    chmod 755 "$FRAMEWORKS_DIR/$dylib"
+        echo "  Copying $name from $dep"
+        cp -L "$dep" "$FRAMEWORKS_DIR/$name"
+        chmod 755 "$FRAMEWORKS_DIR/$name"
+        BUNDLED+=("$name")
+        queue+=("$dep")
+    done < <(deps_of "$current")
 done
 
 relocate_deps() {
-    local target="$1"
-    local deps
-    deps=$(otool -L "$target" | sed '1d' | awk '{print $1}')
-    for dep in $deps; do
-        local dep_base
-        dep_base=$(basename "$dep")
-        for bundled in "${DYLIBS[@]}"; do
-            if [ "$dep_base" = "$bundled" ]; then
-                install_name_tool -change "$dep" "@rpath/$bundled" "$target"
-            fi
-        done
-    done
+    local target="$1" dep
+    while IFS= read -r dep; do
+        [ -n "$dep" ] || continue
+        is_system "$dep" && continue
+        install_name_tool -change "$dep" "@rpath/$(basename "$dep")" "$target"
+    done < <(deps_of "$target")
 }
 
-echo "==> Relocating framework install names and dependencies..."
-for dylib in "${DYLIBS[@]}"; do
-    target_dylib="$FRAMEWORKS_DIR/$dylib"
-    install_name_tool -id "@rpath/$dylib" "$target_dylib"
-    relocate_deps "$target_dylib"
+echo "==> Relocating install names and dependencies..."
+for name in "${BUNDLED[@]}"; do
+    install_name_tool -id "@rpath/$name" "$FRAMEWORKS_DIR/$name"
+    relocate_deps "$FRAMEWORKS_DIR/$name"
 done
 
-echo "==> Updating main executable RPATH and dependencies..."
 chmod 755 "$EXEC"
-if ! otool -l "$EXEC" | grep -A 2 LC_RPATH 2>/dev/null | grep -q "@executable_path/../Frameworks"; then
+if ! otool -l "$EXEC" | grep -A 2 LC_RPATH | grep -q "@executable_path/../Frameworks"; then
     echo "  Adding @executable_path/../Frameworks to $EXEC"
     install_name_tool -add_rpath "@executable_path/../Frameworks" "$EXEC"
 fi
 relocate_deps "$EXEC"
 
 echo "==> Performing inside-out ad-hoc codesigning..."
-for dylib in "${DYLIBS[@]}"; do
-    codesign --force --sign - "$FRAMEWORKS_DIR/$dylib"
+for name in "${BUNDLED[@]}"; do
+    codesign --force --sign - "$FRAMEWORKS_DIR/$name"
 done
 
 ENTITLEMENTS="${REPO_ROOT}/assets/Term.entitlements"

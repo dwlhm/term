@@ -1,5 +1,5 @@
 {
-  description = "term: pinned apps for session automation tests";
+  description = "term: pinned toolchain and apps for building, testing and session automation";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
@@ -7,11 +7,40 @@
     let
       systems = [ "aarch64-darwin" "x86_64-darwin" "aarch64-linux" "x86_64-linux" ];
       forAll = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+
+      # nixpkgs' Odin ships vendor:wgpu without the prebuilt static library it links. Add the
+      # official release named by vendor/wgpu/wgpu.odin. Odin resolves #directory through
+      # symlinks, so vendor/wgpu is a real copy; the rest of the tree stays symlinked.
+      odinRoot = pkgs:
+        let
+          wgpuNative = pkgs.fetchurl {
+            url = "https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-macos-aarch64-release.zip";
+            sha256 = "a5797a37b1adf720bcd5dcffb291edbbd5b7b14be0a3874c28e6393a655a7a3e";
+          };
+        in
+        pkgs.runCommand "odin-root-${pkgs.odin.version}" { nativeBuildInputs = [ pkgs.unzip ]; } ''
+          cp -rs ${pkgs.odin}/share $out
+          chmod -R u+w $out
+          rm -r $out/vendor/wgpu
+          cp -r ${pkgs.odin}/share/vendor/wgpu $out/vendor/wgpu
+          chmod -R u+w $out/vendor/wgpu
+          lib=$out/vendor/wgpu/lib/wgpu-macos-aarch64-release/lib
+          mkdir -p $lib
+          unzip -j ${wgpuNative} lib/libwgpu_native.a -d $lib
+        '';
+
+      # Build, test and bundle Term on Apple silicon. NoCC: Odin links with Xcode's clang.
+      buildShell = pkgs: pkgs.mkShellNoCC {
+        packages = with pkgs; [ odin ols python3 ];
+        ODIN_ROOT = "${odinRoot pkgs}";
+        LIBRARY_PATH = pkgs.lib.makeLibraryPath (with pkgs; [ sdl3 freetype harfbuzz ]);
+        TERM_DEVSHELL = "1";
+      };
     in {
-      # Real-app matrix for `term auto` real runs and golden snapshots
-      # (docs: ~/brain/projects/term.md "Session automation"). Pinned by flake.lock
-      # so recorded snapshots match the app versions that produced them.
       devShells = forAll (pkgs: {
+        # Real-app matrix for `term auto` real runs and golden snapshots
+        # (docs: ~/brain/projects/term.md "Session automation"). Pinned by flake.lock
+        # so recorded snapshots match the app versions that produced them.
         automation = pkgs.mkShell {
           packages = with pkgs; [
             fzf lazygit yazi btop htop
@@ -22,6 +51,8 @@
             (python3.withPackages (ps: [ ps.textual ]))
           ];
         };
+      } // nixpkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "aarch64-darwin") {
+        default = buildShell pkgs;
       });
     };
 }

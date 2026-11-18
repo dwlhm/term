@@ -14,39 +14,23 @@ jobs:
   build-macos:
     name: Build & Verify macOS
     runs-on: macos-14
-    env:
-      HOMEBREW_NO_AUTO_UPDATE: 1
-      HOMEBREW_NO_INSTALL_CLEANUP: 1
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      - name: Set up Odin
-        uses: laytan/setup-odin@v2
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Set up Odin Vendor Libraries (WGPU Native)
-        run: |
-          ODIN_ROOT=$(odin root)
-          WGPU_DIR="$ODIN_ROOT/vendor/wgpu/lib/wgpu-macos-aarch64-release"
-          mkdir -p "$WGPU_DIR"
-          curl -sSL "https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-macos-aarch64-release.zip" -o /tmp/wgpu.zip
-          unzip -q -o /tmp/wgpu.zip -d "$WGPU_DIR"
-
-      - name: Install System Dependencies
-        run: brew install sdl3 freetype harfbuzz
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
 
       - name: Type check (Strict Style)
-        run: make check
+        run: nix develop -c make check
 
       - name: Run test suites & E2E
-        run: make test
+        run: nix develop -c make test
 
       - name: Build standalone application bundle
-        run: make bundle
+        run: nix develop -c make bundle
 
       - name: Verify bundled assets, frameworks & codesign
         run: |
@@ -60,11 +44,14 @@ jobs:
           test -f bin/Term.app/Contents/Frameworks/libharfbuzz.0.dylib
           
           echo "==> Verifying ad-hoc code signature..."
+          if otool -L bin/Term.app/Contents/MacOS/term bin/Term.app/Contents/Frameworks/*.dylib | grep /nix/store; then
+            echo "Term.app still references the Nix store"; exit 1
+          fi
           codesign --verify --deep --strict bin/Term.app
 
       - name: Package distribution artifacts (DMG & Portable ZIP)
         run: |
-          make dmg
-          make portable
+          nix develop -c make dmg
+          nix develop -c make portable
           test -f bin/Term.dmg
           test -f bin/Term-portable.zip

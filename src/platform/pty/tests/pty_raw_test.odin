@@ -49,7 +49,8 @@ test_spawn_raw_env_override_and_hangup :: proc(t: ^testing.T) {
 
 @(test)
 test_foreground_info_by_fd :: proc(t: ^testing.T) {
-	cfg := pty.Pty_Config{shell = "/bin/sh", argv = {"-c", "echo ready; exec sleep 30"}, cwd = "/tmp", cols = 80, rows = 24}
+	// Absolute path: a PATH lookup may find a multicall binary (GNU coreutils in a Nix shell) named "coreutils".
+	cfg := pty.Pty_Config{shell = "/bin/sh", argv = {"-c", "echo ready; exec /bin/sleep 30"}, cwd = "/tmp", cols = 80, rows = 24}
 	master, pid, err := pty.pty_spawn_raw(cfg, nil)
 	testing.expect_value(t, err, pty.Pty_Error.None)
 	defer pty.pty_hangup(master, pid)

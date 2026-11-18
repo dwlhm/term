@@ -7,9 +7,15 @@ GIT_COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 GIT_DIRTY ?= $(shell git diff --quiet 2>/dev/null || echo "-dirty")
 
 ifeq ($(UNAME_S),Darwin)
-HOMEBREW_PREFIX ?= $(shell brew --prefix 2>/dev/null || echo /opt/homebrew)
+# Odin (with wgpu-native), SDL3, freetype and harfbuzz come from flake.nix's dev shell: Odin via
+# ODIN_ROOT, the libraries via LIBRARY_PATH, which also reaches targets without LINK_FLAGS.
+ifndef TERM_DEVSHELL
+ifneq ($(filter-out clean help,$(or $(MAKECMDGOALS),default)),)
+$(error Run make inside the Nix dev shell from flake.nix: `direnv allow` once, or `nix develop -c make ...`)
+endif
+endif
 MIN_OS_VERSION ?= 14.0
-LINK_FLAGS ?= -L/opt/homebrew/lib -L/usr/local/lib -framework Metal -framework MetalKit -framework QuartzCore -framework Cocoa -framework IOKit
+LINK_FLAGS ?= -framework Metal -framework MetalKit -framework QuartzCore -framework Cocoa -framework IOKit
 COMMON_FLAGS ?= -define:GIT_COMMIT=\"$(GIT_COMMIT)$(GIT_DIRTY)\" -minimum-os-version:$(MIN_OS_VERSION) -strict-style -extra-linker-flags:"$(LINK_FLAGS)"
 else
 LINK_FLAGS ?= -L/usr/local/lib -L/usr/lib -lSDL3 -lfreetype -lharfbuzz

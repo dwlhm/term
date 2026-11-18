@@ -129,15 +129,12 @@ sudo ./install.sh
 ### Building from Source
 
 #### Prerequisites
-- **Odin Compiler**: `dev-2026-08` or newer installed in your `PATH`.
-- **Make**: Standard POSIX `make` tool.
-- **macOS Dependencies**:
-  - macOS 11.0 (Big Sur) or newer (Apple Silicon or Intel).
-  - Install dependencies via Homebrew:
-    ```bash
-    brew install sdl3 freetype harfbuzz
-    ```
-- **Linux Dependencies**:
+- **macOS (Apple Silicon)**: [Nix](https://nixos.org/download) with flakes and Xcode (for `clang` and the Apple SDK). `flake.nix` pins the whole toolchain: Odin with wgpu-native, SDL3, freetype and harfbuzz. Enter its dev shell once with [direnv](https://direnv.net) (`direnv allow`) or run every command through it:
+  ```bash
+  nix develop -c make term
+  ```
+  `make` refuses to run outside that shell. `make bundle` copies the libraries into `Term.app`, so the app itself needs no Nix.
+- **Linux**: the Odin compiler (`dev-2026-08` or newer) in your `PATH`, standard `make`, and:
   - **Ubuntu / Debian**:
     ```bash
     sudo apt-get update
