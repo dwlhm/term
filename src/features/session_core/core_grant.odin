@@ -7,16 +7,15 @@ package feature_session_core
 // only the clients whose grant covers the session.
 
 import "core:fmt"
+import "core:unicode/utf8"
 import ss "../../../packages/state_sync"
 import proto "../session_proto"
 import ipc "../../platform/ipc"
 
-CORE_PRINCIPAL_MAX :: 64
-
 // Principal: who a client is, as a transport named it (opaque to the core);
 // a session belongs to the principal of the client that created it.
 Principal :: struct {
-	buf: [CORE_PRINCIPAL_MAX]u8,
+	buf: [proto.NARROW_PRINCIPAL_MAX]u8,
 	len: u8,
 }
 
@@ -62,7 +61,9 @@ core_notify_session :: proc(c: ^Core, id: u32, kind: u8, payload: []u8) {
 }
 
 // core_viewer_narrow answers MSG_NARROW: the client keeps only what it asks
-// for, if that is within what it had.
+// for, if that is within what it had, and acts as the principal it names
+// (only while it still has the local grant: a transport's opener naming the
+// connection it hands to an adapter).
 core_viewer_narrow :: proc(c: ^Core, req: ^ipc.Request) {
 	m: proto.Narrow_Request
 	if !ipc.request_decode(req, &m, proto.dec_narrow) do return
@@ -73,10 +74,30 @@ core_viewer_narrow :: proc(c: ^Core, req: ^ipc.Request) {
 		core_viewer_fail(c, req, .Forbidden, "a client may only narrow its grant")
 		return
 	}
+	if len(m.principal) > 0 {
+		if !v.grant.local {
+			core_viewer_fail(c, req, .Forbidden, "only a client with the local grant names a principal")
+			return
+		}
+		if problem := _principal_problem(m.principal); problem != "" {
+			core_viewer_fail(c, req, .Bad_Request, problem)
+			return
+		}
+		v.principal = principal_of(m.principal)
+	}
 	n := copy(v.scope[:], m.sessions)
 	want.sessions = v.scope[:n]
 	v.grant = want
 	ipc.reply(&c.srv, req^)
+}
+
+@(private = "file")
+_principal_problem :: proc(name: string) -> string {
+	if len(name) > proto.NARROW_PRINCIPAL_MAX do return fmt.tprintf("a principal is at most %d bytes", proto.NARROW_PRINCIPAL_MAX)
+	if name == CORE_PRINCIPAL_LOCAL do return "the principal \"local\" belongs to the local transport"
+	if !utf8.valid_string(name) do return "a principal is UTF-8 text"
+	for r in name do if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) do return "a principal has no control characters"
+	return ""
 }
 
 // _action_of: what a request does (gated = false: anyone may send it;

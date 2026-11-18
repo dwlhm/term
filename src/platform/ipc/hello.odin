@@ -17,8 +17,8 @@ _Hello :: struct {
 	build:   string,
 }
 
-@(private)
-_version_u32 :: proc(v: Version) -> u32 { return u32(v.major) << 16 | u32(v.minor) << 8 | u32(v.patch) }
+// version_u32: v as HELLO carries it (major<<16 | minor<<8 | patch).
+version_u32 :: proc(v: Version) -> u32 { return u32(v.major) << 16 | u32(v.minor) << 8 | u32(v.patch) }
 
 @(private)
 _version_of :: proc(n: u32) -> Version { return {u8(n >> 16), u8(n >> 8), u8(n)} }
@@ -39,7 +39,7 @@ _version_reason :: proc(name: string, client, server: Version) -> string {
 _hello_body :: proc(buf: []u8, v: Version, role: u8) -> []u8 {
 	bb: [64]u8
 	w := wire_writer(buf)
-	ww_u32(&w, _version_u32(v))
+	ww_u32(&w, version_u32(v))
 	ww_u8(&w, role)
 	ww_u64(&w, 0)
 	ww_str(&w, _build_id(bb[:]))

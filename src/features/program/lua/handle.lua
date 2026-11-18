@@ -169,6 +169,28 @@ end
 -- program took that ended without its answer (cancelled, timed out, …)
 function P:request_ends(sess) return K.stream("request_ends", id_of(sess)) end
 
+-- adapter(argv, {cwd}): runs an adapter process (term.transport's
+-- protocol bridge) with its control channel on fd 3; a stream of the
+-- parties it opens for ({id, claim}). It ends when the process does (an
+-- error unless it exited 0); closing it ends the process and its channels.
+function P:adapter(argv, opts)
+  if type(argv) ~= "table" or type(argv[1]) ~= "string" then error("adapter takes argv (a list of strings)", 2) end
+  return K.stream("adapter", { argv = argv, cwd = opts and opts.cwd })
+end
+local function adapter_id(ad)
+  if getmetatable(ad) == nil or type(ad.id) ~= "number" then error("takes the stream p:adapter gave", 3) end
+  return ad.id
+end
+-- admit(ad, id, {principal, grant = {control, create, sessions, expires}}):
+-- party id gets a session link that acts as principal and may do only
+-- what grant says (sessions nil = all; expires in seconds, nil = never)
+function P:admit(ad, id, who)
+  if type(who) ~= "table" or type(who.principal) ~= "string" or type(who.grant) ~= "table" then error("admit takes {principal, grant}", 2) end
+  return call("admit", { adapter = adapter_id(ad), id = id, principal = who.principal, grant = who.grant })
+end
+-- refuse(ad, id, reason): party id is turned away
+function P:refuse(ad, id, reason) return call("refuse", { adapter = adapter_id(ad), id = id, reason = tostring(reason or "refused") }) end
+
 -- screen_load(path): a snapshot saved with term session snapshot --save
 function P:screen_load(path)
   if type(path) ~= "string" then error("screen_load takes a path", 2) end

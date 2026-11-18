@@ -26,6 +26,7 @@ _BUILTIN := [?]struct {
 	{"term.json", #load("lua/term/json.lua", string)},
 	{"term.screen", #load("lua/term/screen.lua", string)},
 	{"term.status", #load("lua/term/status.lua", string)},
+	{"term.transport", #load("lua/term/transport.lua", string)},
 	{"term.ui", #load("lua/term/ui.lua", string)},
 }
 

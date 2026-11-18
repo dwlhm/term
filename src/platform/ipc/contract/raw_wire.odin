@@ -26,8 +26,6 @@ Raw_Fail :: struct {
 	reason: string,
 }
 
-version_u32 :: proc(v: ipc.Version) -> u32 { return u32(v.major) << 16 | u32(v.minor) << 8 | u32(v.patch) }
-
 // raw_send writes one frame whose payload is parts back to back.
 raw_send :: proc(fd: posix.FD, kind: u8, channel: u32, parts: ..[]u8) -> bool {
 	n := 0
@@ -92,7 +90,7 @@ raw_fail :: proc(f: Raw_Frame) -> (m: Raw_Fail, ok: bool) {
 
 hello_body :: proc(buf: []u8, v: ipc.Version, role: u8) -> []u8 {
 	w := ipc.wire_writer(buf)
-	ipc.ww_u32(&w, version_u32(v))
+	ipc.ww_u32(&w, ipc.version_u32(v))
 	ipc.ww_u8(&w, role)
 	ipc.ww_u64(&w, 0)
 	ipc.ww_str(&w, "contract")

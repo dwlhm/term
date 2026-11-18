@@ -41,7 +41,7 @@ Stream_Error :: enum u8 {
 	Socket_Failed,
 }
 
-@(private)
+// Stream_Frame: one frame stream_next took from a Stream_Conn.
 Stream_Frame :: struct {
 	kind:    u8,
 	channel: u32,

@@ -24,6 +24,7 @@ Op :: struct {
 	session:  u32,        // .Lease_Events, .Request_Ends, .Next: whose
 	request:  u64,        // .Tell: its request id, once accepted
 	orphan:   bool,       // .Tell: its fiber gave up before the id came (cancelled when it does)
+	adapter:  ^Adapter,   // .Adapter: its process and control socket (owned)
 }
 
 Op_Kind :: enum u8 {
@@ -34,6 +35,7 @@ Op_Kind :: enum u8 {
 	Next,         // a NEXT: the next request to a session (withdrawn when dropped)
 	Tell,         // a stream: a TELL's progress notes, then its result (cancelled when dropped)
 	Request_Ends, // a stream: requests the program took that ended without its answer
+	Adapter,      // a stream: the OPENs of an adapter process (ended with it when dropped)
 }
 
 // Push_Value pushes the Lua value payload stands for; false = malformed
@@ -66,7 +68,7 @@ _SYNC := [?]struct {
 }{
 	{"now", op_now}, {"print", op_print}, {"log", op_log}, {"out", op_out}, {"raw", op_raw},
 	{"size", op_size}, {"read_file", op_read_file}, {"window", op_window},
-	{"screen_load", op_screen_load},
+	{"screen_load", op_screen_load}, {"admit", op_admit}, {"refuse", op_refuse},
 }
 
 @(private = "file")
@@ -81,6 +83,7 @@ _START := [?]struct {
 	{"lease_events", op_start_lease_events},
 	{"tell", op_start_tell}, {"next_request", op_start_next_request},
 	{"answer", op_start_answer}, {"progress", op_start_progress}, {"request_ends", op_start_request_ends},
+	{"adapter", op_start_adapter},
 }
 
 // ops_push_native pushes the native table the kernel is given.
@@ -227,6 +230,7 @@ _done_destroy :: proc(d: Op_Done) {
 
 // ops_destroy drops what is still pending (the program ended).
 ops_destroy :: proc(pg: ^Program) {
+	for op in pg.ops do if op.kind == .Adapter do adapter_drop(op.adapter)
 	for d in pg.done do _done_destroy(d)
 	delete(pg.done)
 	delete(pg.ops)

@@ -71,9 +71,14 @@ alone.
 
 **Grants.** A client of the same uid on the local socket may do everything.
 `NARROW` (116: bool control (false = observe) · bool create · bool all
-sessions · u32 n · n × u32 session · i64 expires_unix (0 = never)) answers
-`OK` and leaves the connection only that, for good: a narrowing that would
-widen anything fails 9. Every request is then checked: CREATE needs
+sessions · u32 n · n × u32 session · i64 expires_unix (0 = never), then
+optionally str principal) answers `OK` and leaves the connection only that,
+for good: a narrowing that would widen anything fails 9. A principal names
+who the connection acts as from then on (what it creates is that
+principal's): only a connection that still has the local grant may name one,
+so it is named once; it is ≤ 64 bytes of text without control characters
+and never `local` (else 3). A transport names it before handing the
+connection to an adapter (see Transports). Every request is then checked: CREATE needs
 create; reading a session (ATTACH, READ, OBSERVE, WATCH, SNAPSHOT, SETTLE,
 ELEMENTS) needs it in scope; SEND, SIGNAL, ACT, SESSION_SIZE, LEASE, TELL,
 NEXT, UNLISTEN, ANSWER and PROGRESS need control as well; KILL needs a session of the
@@ -235,6 +240,38 @@ in `codec_auto.odin`.
   u16 link · str text. Rows end at their last cell with content or
   attributes. fg 7 / bg 0 are also the defaults: the grid does not tell them
   apart. A snapshot that does not fit in one frame drops history first.
+
+## Transports: the adapter's control channel
+
+A term program that runs `term.transport` (docs/PROGRAM.md) starts an
+adapter, a process of any language that bridges a protocol (iroh, ssh, a
+socket), with a control socket as its **fd 3** (stdin is /dev/null, stdout
+goes to the program's stderr). It is framed like the session link —
+`[kind u8][channel u32 = 0][len u32][payload]` — and the adapter never
+speaks the session link on it:
+
+| kind | way | payload |
+|---|---|---|
+| 16 `HELLO` | term → adapter, first | u32 control version (1) · u32 session link version (major<<16 \| minor<<8 \| patch) |
+| 17 `OPEN` | adapter → term | u32 id (the adapter's, for one party) · str claim (≤ 4096 bytes, opaque to term) |
+| 18 `CHANNEL` | term → adapter, with an fd | u32 id · bool control · bool create |
+| 19 `REFUSE` | term → adapter | u32 id · str reason |
+
+`CHANNEL` comes as kind 255 whose payload is `[18]` + body, with one fd
+(SCM_RIGHTS; the n-th such frame owns the n-th fd received). The fd is a
+session link **past HELLO**, non-blocking, narrowed to the party's grant
+and acting as its principal (`NARROW` above): the adapter carries the
+party's frames on it as they are, or speaks it itself. The core holds it to
+that grant whatever comes; `control` false means the adapter need not take
+input at all. The link idles out like any client (send something every
+20 s). Unknown kinds are ignored.
+
+Up to 32 `OPEN`s may wait for an answer; the next is refused at once. An
+`OPEN` with an id that still waits, a malformed frame, an fd from the
+adapter or a frame on another channel breaks the channel: the adapter is
+stopped. It is stopped with its whole process group (SIGTERM, then SIGKILL
+after 1 s) when the program lets it go, so every channel it was handed
+closes with it.
 
 ## Example: list sessions in Python
 

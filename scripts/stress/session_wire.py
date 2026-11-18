@@ -12,14 +12,15 @@ import time
 
 HDR = struct.Struct("<BII")
 DATA, CREDIT, CLOSE = 0, 1, 2
-HELLO, CREATE, ATTACH = 10, 61, 63
+HELLO, LIST, CREATE, KILL, ATTACH = 10, 60, 61, 62, 63
+READ, SEND, SESSIONS, OK, TEXT = 66, 67, 80, 85, 87
 V_EVENT = 112  # one semantic input (state_sync/wire)
 IN_RAW = 7
 ATTACHED, FAIL = 82, 84
 CAP_STATE_SYNC, CAP_SEMANTIC_INPUT, CAP_RAW_STREAM = 1 << 0, 1 << 1, 1 << 5
 CAPS_TYPIST = CAP_STATE_SYNC | CAP_SEMANTIC_INPUT  # frames it never reads, input it sends
 ROLE_VIEWER = 3
-PROTO_VERSION = 0x000300  # session link 0.3.0 (major<<16 | minor<<8 | patch)
+PROTO_VERSION = 0x000400  # session link 0.4.0 (major<<16 | minor<<8 | patch)
 MODEL_VERSION = 0x000100  # state_sync model 0.1.0: a state-sync attach must name it
 
 
@@ -32,6 +33,15 @@ def _size(cols, rows):
 
 
 class Link:
+    @classmethod
+    def over(cls, fd):
+        """A link on a socket already past HELLO (one term.transport hands an adapter)."""
+        link = cls.__new__(cls)
+        link.s = __import__("socket").socket(fileno=fd)
+        link.s.setblocking(True)
+        link.buf, link.held, link.req = bytearray(), collections.deque(), 0
+        return link
+
     def __init__(self, sock_path, timeout=5.0):
         deadline = time.time() + timeout
         while True:
@@ -96,6 +106,20 @@ class Link:
                 if kind == ATTACHED and struct.unpack_from("<I", p)[0] == req:
                     _, sid, channel = struct.unpack_from("<III", p)
                     return sid, channel
+                early.append(f)
+        finally:
+            self.held.extend(early)
+
+    def answer(self, req, timeout=5):
+        """The answer (kind, channel, payload) to req; other frames stay queued."""
+        early = []
+        try:
+            while True:
+                f = self._recv_frame(timeout)
+                if f is None:
+                    raise RuntimeError("no answer to request %d" % req)
+                if f[1] == 0 and len(f[2]) >= 4 and struct.unpack_from("<I", f[2])[0] == req:
+                    return f
                 early.append(f)
         finally:
             self.held.extend(early)

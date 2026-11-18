@@ -83,6 +83,8 @@ ops_cancel :: proc(pg: ^Program, i: int) {
 			return
 		}
 		ops_cancel_request(pg, op.request)
+	case .Adapter:
+		adapter_drop(op.adapter)
 	}
 	ordered_remove(&pg.ops, i) // a core answer that still comes finds no op
 }

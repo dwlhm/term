@@ -105,7 +105,7 @@ _wait :: proc(pg: ^Program) -> (ev: Events) {
 		return
 	}
 	for len(pg.done) == 0 && !ev.signal {
-		fds: [3]posix.pollfd
+		fds: [3 + ADAPTERS_MAX]posix.pollfd
 		fds[0] = {fd = _sig_pipe[0], events = {.IN}}
 		core_due: time.Tick
 		nfds := 1
@@ -118,6 +118,7 @@ _wait :: proc(pg: ^Program) -> (ev: Events) {
 			fds[nfds], input_at = {fd = pg.opts.stdin, events = {.IN}}, nfds
 			nfds += 1
 		}
+		nfds = adapters_pollfds(pg, fds[:], nfds)
 		_ = posix.poll(raw_data(fds[:]), posix.nfds_t(nfds), _timeout_ms(pg, _grace, core_due))
 		if .IN in fds[0].revents {
 			buf: [16]u8
@@ -131,6 +132,7 @@ _wait :: proc(pg: ^Program) -> (ev: Events) {
 			return
 		}
 		core_pump(pg) // also its keepalive, when due
+		adapters_pump(pg)
 		if input_at > 0 && fds[input_at].revents & {.IN, .HUP, .ERR} != {} do ops_read_input(pg)
 		_end_due(pg)
 		if len(pg.ops) == 0 && len(pg.done) == 0 && !ev.signal do break
@@ -159,6 +161,7 @@ program_check_stop :: proc "contextless" (L: ^lua.State) {
 	pg := program_of(L)
 	if pg.raw do pty.tty_raw_exit(pg.opts.stdin, &pg.tty)
 	_ = _fail(pg, STOPPED)
+	adapters_kill(pg)
 	posix._exit(EXIT_STOPPED)
 }
 

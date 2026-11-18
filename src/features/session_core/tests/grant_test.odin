@@ -77,3 +77,55 @@ test_ss31_a_narrowed_client_does_only_what_is_left :: proc(t: ^testing.T) {
 		testing.expect(t, !contains(cli_screen(a), "FROM_OBSERVER"), "an observing grant never types")
 	}
 }
+
+// A transport's opener names the principal of a connection it narrows for
+// an adapter: what that connection creates is its own, what the local
+// principal has is not; the name is set once and never "local".
+@(test)
+test_ss31_a_narrowed_client_acts_as_its_principal :: proc(t: ^testing.T) {
+	tiers := tiers_start()
+	defer testing.expect(t, tiers_stop(tiers), "tiers end")
+	v := view_open()
+	defer view_close(v)
+	a := view_attached(v, view_sh(v, "echo SESSION_A; /bin/sleep 100"))
+	if !testing.expect(t, wait_cli_screen(a, "SESSION_A"), "a local session") do return
+	bad: Cli
+	if !testing.expect(t, cli_conn(&bad), "connected") do return
+	for name in ([]string{"local", "a\x1bb", "bad\u0085", "x0123456789012345678901234567890123456789012345678901234567890123"}) {
+		testing.expectf(t, _narrow(&bad, {control = true, all_sessions = true, principal = name}) == .Bad_Request, "principal %q refused", name)
+	}
+	cli_close(&bad)
+	conn: Cli
+	if !testing.expect(t, cli_conn(&conn), "connected") do return
+	defer cli_close(&conn)
+	testing.expect_value(t, _narrow(&conn, {control = true, create = true, all_sessions = true, principal = "test:alice"}), proto.Fail_Code{})
+	testing.expect_value(t, _narrow(&conn, {control = true, create = true, all_sessions = true, principal = "test:bob"}), proto.Fail_Code.Forbidden)
+	testing.expect_value(t, _ask(&conn, proto.MSG_KILL, proto.MSG_OK, _id_body(a)), proto.Fail_Code.Forbidden)
+	spawn: [256]u8
+	w := ipc.wire_writer(spawn[:])
+	spec: proto.Spawn_Msg
+	spec.argv[0], spec.argv[1], spec.argc, spec.cols, spec.rows = "/bin/sleep", "100", 2, 80, 24
+	proto.enc_spawn(&w, &spec)
+	cli_send(&conn, proto.MSG_CREATE, ipc.wire_bytes_written(&w))
+	f, ok := cli_answer(&conn, proto.MSG_ATTACHED, 3000)
+	if !testing.expect(t, ok && f.kind == proto.MSG_ATTACHED, "created") do return
+	r := ipc.wire_reader(f.payload)
+	own := ipc.wr_u32(&r)
+	admin: Cli
+	if !testing.expect(t, cli_conn(&admin), "local client") do return
+	defer cli_close(&admin)
+	cli_send(&admin, proto.MSG_CLIENTS)
+	g, listed := cli_answer(&admin, proto.MSG_CLIENTS_RESULT, 3000)
+	seen := false
+	if testing.expect(t, listed && g.kind == proto.MSG_CLIENTS_RESULT, "clients listed") {
+		cr := ipc.wire_reader(g.payload)
+		n := ipc.wr_u32(&cr) // a range's end is read again on every turn
+		for _ in 0 ..< n {
+			row := proto.dec_client_row(&cr)
+			if row.principal == "test:alice" do seen = !row.local && row.control
+		}
+	}
+	testing.expect(t, seen, "client ls shows the principal, not local")
+	testing.expect_value(t, _ask(&conn, proto.MSG_KILL, proto.MSG_OK, _id_body(own)), proto.Fail_Code{})
+	testing.expect(t, wait_cli_screen(a, "SESSION_A"), "the local session lives on")
+}
