@@ -69,6 +69,16 @@ SESSION_VERBS := [?]Verb_Help{
 			"Never alters scroll or focus.",
 	},
 	{
+		"snapshot",
+		"<id> [-n lines] [--json] [--save file]",
+		"The parsed screen and its elements (for writing programs)",
+		"Never resizes, scrolls or focuses the session. Lists the elements found on it\n" +
+			"(marked by the program: OSC 133, OSC 8; inferred: panels, dialogs, buttons,\n" +
+			"toggles, inputs, list items, bars) with 1-based [row,col width x height].\n" +
+			"-n adds scrollback lines; --save writes the JSON snapshot to a file\n" +
+			"(p:screen_load reads it).",
+	},
+	{
 		"signal",
 		"<id> <INT|TERM|HUP|9…>",
 		"Signal the session's foreground process group (like ^C)",
@@ -91,7 +101,6 @@ app_cli_help :: proc() -> int {
 	fmt.println("  term session <verb> …        sessions (below)")
 	fmt.println("  term run <program> …         run a term program (term run <program> --help)")
 	fmt.println("  term program <ls|check> …    the programs term run finds")
-	fmt.println("  term auto <check|snapshot> …          automation contracts (term auto --help)")
 	fmt.println("  term skill <setup|status|show|remove>   agent skill for AI coding agents")
 	fmt.println("  term show | term split <right|down> [id] | term tab [id]")
 	fmt.println("  term quit [-f] | term kill\n")

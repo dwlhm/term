@@ -93,10 +93,13 @@ function P:snapshot(sess, opts)
   return op("snapshot", { id = id_of(sess), history = opts and opts.history or 0 })
 end
 -- wait(sess, {since = gen, quiet = s, timeout = s}): until the screen moved
--- past since and stayed quiet; {gen, exited, exit_code}
+-- past since and stayed quiet ({settled = true, gen, exited, exit_code}), or
+-- timeout passed ({settled = false, gen = since}: not an error)
 function P:wait(sess, opts)
   opts = opts or {}
-  return op("settle", { id = id_of(sess), since = opts.since or 0, quiet = opts.quiet, timeout = opts.timeout })
+  local r = op("settle", { id = id_of(sess), since = opts.since or 0, quiet = opts.quiet, timeout = opts.timeout })
+  r.gen = r.gen or opts.since or 0
+  return r
 end
 -- send(sess, input…): what term.input built, typed in one go; the screen
 -- generation it went in at

@@ -60,7 +60,6 @@ app_run_control_cli :: proc(args: []string) -> (handled: bool, exit_code: int) {
 	case "studio", "top":        return true, app_cli_studio(args[2:])
 	case "run":                  return true, app_cli_run(args[2:])
 	case "program":              return true, app_cli_program(args[2:])
-	case "auto":                 return true, app_cli_auto(args[2:])
 	case "client":               return true, app_cli_client(args[2:])
 	case "quit", "kill":         return true, app_cli_quit(args[1:])
 	case "show", "split", "tab":

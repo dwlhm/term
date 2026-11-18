@@ -99,7 +99,7 @@ ACTION_CATALOG := []Action_Metadata{
 	{.Tab_Close,             "Close Tab",                  "⌘W",       "Close the active tab", .Tabs},
 	{.Tab_Detach,            "Detach Pane to Background",  "⌥⌘B",      "Move the focused pane to background sessions", .Sessions},
 	{.Sessions_Toggle,       "Background Sessions",        "⌥⌘A",      "Attach, inspect or kill background sessions", .Sessions},
-	{.Automation_Takeover,   "Take Over from Automation",  "⇧⌘.",      "Stop the automation (term auto) driving this pane", .Sessions},
+	{.Automation_Takeover,   "Take Over from Automation",  "⇧⌘.",      "Stop the program driving this pane", .Sessions},
 	{.Tab_Next,              "Next Tab",                   "^Tab",     "Switch to the next tab", .Tabs},
 	{.Tab_Prev,              "Previous Tab",               "⇧^Tab",    "Switch to previous tab", .Tabs},
 	{.Tab_Overview_Toggle,   "Show All Tabs",              "⇧⌘A / ⇧⌘O","Open tab overview and quick switcher", .Tabs},

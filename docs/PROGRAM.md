@@ -105,10 +105,38 @@ program at the latest.
 | `p:lease_events(sess)` | a stream of `{kind = human|takeover|exited|removed, bytes, interrupt, held, exit_code}`; `:next()` (nil once it ends), `:iter()`, `:close()` |
 | `p:screen_load(path)` | a screen from a snapshot saved as JSON |
 
-A screen has `cols`, `rows`, `gen`, `cursor {row, col, visible}`, `alt`,
-`title`, `process`, `prompt`, `status {state, app, kind, msg}` and the
-methods `line(n)`, `lines()`, `history()`, `cell(row, col)`, `elements()`;
-rows and columns are 1-based.
+### Screens and elements
+
+A screen is the session's screen as the core parsed it (never raw PTY
+bytes), read-only: `cols`, `rows`, `gen`, `cursor {row, col, visible}`,
+`alt`, `title`, `process`, `prompt` (OSC 133 state), `status {state, app,
+kind, msg}` (OSC 7501). Its methods are `line(n)`, `lines()`, `history()`,
+`cell(row, col)` (raw attributes: `char`, `fg`, `bg`, `rgb_fg`, `bold`,
+`inverse`, `link`, …) and `elements()`. Rows and columns are 1-based.
+`term session snapshot <id>` prints one with its elements; `--save` writes
+the JSON `p:screen_load` reads.
+
+Each element is `{ref, role, name, text, row, col, width, height, parent,
+selected, focused, checked, source}`, from three sources:
+
+1. **marked**: what the program says itself — OSC 133 prompt rows, the line
+   being typed and the last command's output; OSC 8 links. Inference never
+   overrides these.
+2. **inferred**: generic rules for how terminal UIs draw — box-drawing
+   panels (also ones a dialog covers), dialogs and column panes, `[x]`/`( )`
+   toggles, `[___]` fields, `<OK>`/`[ OK ]` and pill buttons, the selected
+   list item and its siblings, status bars, scrollbars, the input at the
+   cursor.
+3. **refined**: what a package adds for one app (`term.screen.elements(s,
+   refine)`).
+
+### In the window
+
+A pane a program holds a lease on shows who drives it; after a person types
+there it shows that the input is held, and during a handoff that the
+program waits for them. **⇧⌘.** ("Take Over from Automation" in the Command
+Center) takes the session back: the lease ends (a `takeover` lease event;
+`term.flow.with_lease` fails as refused).
 
 ### Fibers
 
@@ -146,6 +174,13 @@ once, with its terminal put back.
     `find_last(s, pattern)`, `text(s)`
   - `term.input`: `key(name, …)`, `text(s)`, `paste(s)`, `raw(bytes)`,
     `click(target, {button, double})`, `scroll(target, n)`, `drag(from, to)`
+  - `term.flow`: waiting and steering — `expect(p, sess, target, {timeout,
+    refine, on})` (`on`: handlers for what comes in between, each once per
+    wait), `gone`, `choose`, `within(p, s, fn)`, `retry(n, fn)`,
+    `with_lease(p, sess, fn)` (a person's Esc or ^C, or a takeover, ends it as
+    refused), `handoff(p, sess, {reason, until_})`, `ask(p, {text,
+    choices})`; a target that does not come fails as `timeout` with the
+    screen's last lines in the message
   - `term.status`: OSC 7501 as any program reports it — `state`, `idle`,
     `working`, `blocked`, `settled`, `is(s, app, process)`, `app`, `kind`,
     `message`

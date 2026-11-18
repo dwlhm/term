@@ -41,6 +41,12 @@ local function check_args(args)
 end
 
 term = term or {}
+-- term.error(code, message): an error a package raises; its code picks the
+-- exit code (args 2, timeout 3, refused 4, cancelled 5; others 1)
+term.error = K.error
+-- term.error_code(e): that code when e is such an error ("cancelled" too)
+function term.error_code(e) return K.is_error(e) and e.code or nil end
+
 function term.program(t)
   if type(t) ~= "table" then error("term.program takes a table", 2) end
   for k, v in pairs(t) do

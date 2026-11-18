@@ -4,57 +4,11 @@ package feature_session_core_tests
 // holder and core: it opens one, reads its screen, types under a lease, hears
 // a person type, lists and closes it, and fails cleanly when the core goes.
 
-import "base:runtime"
-import "core:os"
 import "core:strings"
-import "core:sys/posix"
 import "core:testing"
 import "core:thread"
 import "core:time"
-import program "../../program"
 import proto "../../session_proto"
-
-@(private = "file")
-_Run :: struct {
-	path, dir: string,
-	code:      int,
-	out, err:  string,
-	alloc:     runtime.Allocator, // the test's: a run in another thread still frees right
-}
-
-// _program_run runs source with stdout and stderr in files of its own dir.
-@(private = "file")
-_program_run :: proc(r: ^_Run) {
-	open :: proc(path: string) -> posix.FD {
-		return posix.open(strings.clone_to_cstring(path, context.temp_allocator), {.WRONLY, .CREAT, .TRUNC}, {.IRUSR, .IWUSR})
-	}
-	out, err := strings.concatenate({r.dir, "/out"}, context.temp_allocator), strings.concatenate({r.dir, "/err"}, context.temp_allocator)
-	opts := program.Run_Opts{stdin = -1, stdout = open(out), stderr = open(err), cwd = r.dir, home = r.dir, shell = "/bin/sh"}
-	r.code = program.program_run(r.path, nil, opts)
-	posix.close(opts.stdout)
-	posix.close(opts.stderr)
-	o, _ := os.read_entire_file(out, r.alloc)
-	e, _ := os.read_entire_file(err, r.alloc)
-	r.out, r.err = string(o), string(e)
-}
-
-@(private = "file")
-_program :: proc(t: ^Tiers, source: string) -> ^_Run {
-	r := new(_Run)
-	r.alloc = context.allocator
-	tmpl := strings.clone_to_cstring("/tmp/tsp-XXXXXX", context.temp_allocator) // not the session dir: the core removes that
-	r.dir = strings.clone_from_cstring(cstring(posix.mkdtemp(([^]u8)(tmpl))))
-	r.path = strings.concatenate({r.dir, "/main.lua"})
-	_ = os.write_entire_file(r.path, transmute([]u8)source)
-	return r
-}
-
-@(private = "file")
-_free :: proc(r: ^_Run) {
-	_ = os.remove_all(r.dir)
-	delete(r.path); delete(r.dir); delete(r.out); delete(r.err)
-	free(r)
-}
 
 PROGRAM_DRIVES :: `local input, screen = require "term.input", require "term.screen"
 local function until_shows(p, sess, pattern)
@@ -89,9 +43,9 @@ test_a_program_drives_a_session :: proc(t: ^testing.T) {
 	testing.set_fail_timeout(t, 60 * time.Second)
 	ti := tiers_start()
 	defer testing.expect(t, tiers_stop(ti), "tiers stop")
-	r := _program(ti, PROGRAM_DRIVES)
-	defer _free(r)
-	_program_run(r)
+	r := prog_make(ti, PROGRAM_DRIVES)
+	defer prog_free(r)
+	prog_run(r)
 	want := "ready at\t1\t1\necho"
 	testing.expectf(t, r.code == 0 && strings.has_prefix(r.out, want) && strings.contains(r.out, "echoed\thello\t60\t10\n") &&
 		strings.contains(r.out, "listed\ttrue\tdriven\n") && strings.contains(r.out, "bad key:\tfalse\tinput 1: unknown key \"NoSuchKey\"") &&
@@ -116,9 +70,9 @@ test_a_program_hears_a_person_type_under_its_lease :: proc(t: ^testing.T) {
 	testing.set_fail_timeout(t, 60 * time.Second)
 	ti := tiers_start()
 	defer testing.expect(t, tiers_stop(ti), "tiers stop")
-	r := _program(ti, PROGRAM_HEARS)
-	defer _free(r)
-	th := thread.create_and_start_with_poly_data(r, _program_run)
+	r := prog_make(ti, PROGRAM_HEARS)
+	defer prog_free(r)
+	th := thread.create_and_start_with_poly_data(r, prog_run)
 	// a person types in the leased session from another link
 	id: u32
 	for _ in 0 ..< 200 {
@@ -156,9 +110,9 @@ test_a_program_fails_cleanly_when_the_core_goes :: proc(t: ^testing.T) {
 	testing.set_fail_timeout(t, 60 * time.Second)
 	ti := tiers_start()
 	defer testing.expect(t, tiers_stop(ti), "tiers stop")
-	r := _program(ti, PROGRAM_LOSES_CORE)
-	defer _free(r)
-	th := thread.create_and_start_with_poly_data(r, _program_run)
+	r := prog_make(ti, PROGRAM_LOSES_CORE)
+	defer prog_free(r)
+	th := thread.create_and_start_with_poly_data(r, prog_run)
 	time.sleep(500 * time.Millisecond)
 	start := time.tick_now()
 	tiers_core_restart_stop(ti)

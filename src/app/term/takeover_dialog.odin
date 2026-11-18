@@ -1,6 +1,6 @@
 package term
 
-// Taking a session back from the automation that holds it (term auto): a
+// Taking a session back from the program that holds its lease: a
 // confirmation, then MSG_V_TAKEOVER on the pane's link. The automation stops
 // at once; what the person typed while it held the session is dropped.
 // ↵ takes over · esc cancels.

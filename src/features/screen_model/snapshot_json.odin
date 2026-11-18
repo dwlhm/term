@@ -1,6 +1,6 @@
 package feature_screen_model
 
-// Snapshots saved by `term auto snapshot --save` (JSON, enum names), for
+// Snapshots saved by `term session snapshot --save` (JSON, enum names), for
 // adapter tests (term.screen.load) and golden files.
 
 import "core:encoding/json"

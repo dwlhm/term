@@ -61,13 +61,14 @@ local function fail(f, err)
   cancel(f)
 end
 
-cancel = function(f)
+cancel = function(f, why)
   if f.state == "done" or f.cancelled then return end
+  if why then f.failure = f.failure or why end -- it ends with why, not "cancelled"
   f.cancelled = true
   for c in pairs(f.children) do cancel(c) end
   if f.finalizing or not f.wait then return end -- its defers run to the end; a ready one sees it at its next effect
   unwait(f)
-  schedule(f, false, K.CANCELLED)
+  schedule(f, false, f.failure or K.CANCELLED)
 end
 
 local function finish(f, result)
@@ -155,7 +156,7 @@ end
 
 local TASK = { __name = "term.task" }; TASK.__index = TASK
 function TASK:join() return K.effect("join", self.f) end
-function TASK:cancel() cancel(self.f) end
+function TASK:cancel(why) cancel(self.f, why) end -- at its next wait; why: it fails with that
 function TASK:done() return self.f.state == "done" end
 
 function K.spawn(fn, ...)

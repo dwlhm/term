@@ -131,8 +131,8 @@ numbers.
 
 ## Automation: snapshot, settle, act and lease
 
-The primitives `term auto` is built on ([AUTOMATION.md](AUTOMATION.md) describes
-contracts, steps, elements and adapters).
+The primitives a term program drives sessions with ([PROGRAM.md](PROGRAM.md)
+describes `p`, screens, elements and `term.flow`).
 
 What a program shows, parsed once by the core (never raw PTY bytes), a wait
 for the screen to change, and input for it. None of them resizes, scrolls or

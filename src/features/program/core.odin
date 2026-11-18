@@ -63,6 +63,10 @@ _answer :: proc(pg: ^Program, a: ipc.Late_Answer) {
 			ops_finish_with(pg, i, a.answer.body, op.push)
 			return
 		}
+		if a.err.kind == .Failed && proto.Fail_Code(a.err.code) == .Timeout && op.timed_out != nil {
+			ops_finish_with(pg, i, nil, op.timed_out)
+			return
+		}
 		code := "failed"
 		if a.err.kind == .Failed {
 			#partial switch proto.Fail_Code(a.err.code) {

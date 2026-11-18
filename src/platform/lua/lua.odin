@@ -1,6 +1,6 @@
 package platform_lua
 
-// The part of the Lua 5.4 C API `term auto` uses, linked against the vendored
+// The part of the Lua 5.4 C API term programs use, linked against the vendored
 // build (third_party/lua-5.4.9 → build/lua/liblua.a, `make lua`). Odin's
 // vendor:lua links a system or prebuilt 5.4.2 library instead.
 

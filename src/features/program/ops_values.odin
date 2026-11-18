@@ -59,12 +59,13 @@ _push_row :: proc(L: ^lua.State, row: proto.Session_Row) {
 	if row.has_cmd_exit do set_int(L, "last_exit", int(row.last_cmd_exit))
 }
 
-// push_settle: {gen, exited, exit_code}.
+// push_settle: {settled = true, gen, exited, exit_code}.
 push_settle :: proc(L: ^lua.State, payload: []u8) -> bool {
 	r := ipc.wire_reader(payload)
 	res := proto.dec_settle_result(&r)
 	if !r.ok do return false
-	lua.createtable(L, 0, 3)
+	lua.createtable(L, 0, 4)
+	set_bool(L, "settled", true)
 	set_int(L, "gen", int(res.gen))
 	set_bool(L, "exited", res.exited)
 	set_int(L, "exit_code", int(res.exit_code))
@@ -93,5 +94,13 @@ push_lease_event :: proc(L: ^lua.State, payload: []u8) -> bool {
 	set_int(L, "held", int(ev.held))
 	set_str(L, "bytes", ev.bytes)
 	set_int(L, "exit_code", int(ev.exit_code))
+	return true
+}
+
+// push_unsettled: a SETTLE whose timeout passed first.
+push_unsettled :: proc(L: ^lua.State, payload: []u8) -> bool {
+	lua.createtable(L, 0, 2)
+	set_bool(L, "settled", false)
+	set_bool(L, "exited", false)
 	return true
 }

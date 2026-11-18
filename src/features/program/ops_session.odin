@@ -66,7 +66,8 @@ op_start_snapshot :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) {
 }
 
 // op_start_settle: {id, since = gen, quiet = s, timeout = s}: the screen
-// moved past since and stayed quiet for quiet, or timeout passed.
+// moved past since and stayed quiet for quiet ({settled = true, gen, …}),
+// or timeout passed ({settled = false}).
 op_start_settle :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) {
 	id := session_arg(L) or_else 0
 	if id == 0 do return {}, "wait takes a session"
@@ -76,7 +77,9 @@ op_start_settle :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) {
 	b: [24]u8
 	w := ipc.wire_writer(b[:])
 	proto.enc_settle_req(&w, {id = id, since = u64(since), quiet_ms = _ms(quiet), timeout_ms = max(_ms(timeout), 1)})
-	return core_start(pg, proto.MSG_SETTLE, ipc.wire_bytes_written(&w), push_settle)
+	op, err := core_start(pg, proto.MSG_SETTLE, ipc.wire_bytes_written(&w), push_settle)
+	op.timed_out = push_unsettled // a screen that did not move or go quiet in time is an answer
+	return op, err
 }
 
 // op_start_lease: {id, owner}: the session's input is the program's until it

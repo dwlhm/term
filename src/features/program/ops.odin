@@ -20,6 +20,7 @@ Op :: struct {
 	deadline: time.Tick,  // when it ends by itself ({}: never)
 	ticket:   ipc.Ticket, // .Core: the request it waits for
 	push:     Push_Value, // .Core: how the answer becomes a Lua value
+	timed_out: Push_Value, // .Core: a FAIL Timeout is an answer too (nil: an error)
 	session:  u32,        // .Lease_Events: whose
 }
 

@@ -1,6 +1,6 @@
 package term
 
-// The window's side of automation (term auto): the pane banner, the
+// The window's side of automation (a program's lease): the pane banner, the
 // held-input warning and the takeover confirmation.
 
 import "core:testing"

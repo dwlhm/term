@@ -70,12 +70,11 @@ TERM_SKILL_CONTENT: string : (
 	"term program ls\n" +
 	"```\n" +
 	"\n" +
-	"## Driving TUIs: term auto\n" +
-	"For full-screen programs (lazygit, vim, fzf), `term auto` drives contracts:\n" +
+	"## Driving TUIs: term programs\n" +
+	"For full-screen programs (lazygit, vim, fzf), use or write a term program:\n" +
 	"```bash\n" +
-	"term auto snapshot <id>\n" +
-	"term auto adapters\n" +
-	"term auto check flow.lua && term auto run --session <id> flow.lua save\n" +
+	"term program ls                # ready-made ones, each with --help\n" +
+	"term session snapshot <id>     # the screen and its elements, for writing one\n" +
 	"```\n" +
 	""
 )

@@ -21,6 +21,7 @@ _BUILTIN := [?]struct {
 	name:   string,
 	source: string,
 }{
+	{"term.flow", #load("lua/term/flow.lua", string)},
 	{"term.input", #load("lua/term/input.lua", string)},
 	{"term.json", #load("lua/term/json.lua", string)},
 	{"term.screen", #load("lua/term/screen.lua", string)},

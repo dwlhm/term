@@ -1,6 +1,6 @@
 package feature_screen_model_tests
 
-// Inference on snapshots of real programs (recorded with `term auto snapshot
+// Inference on snapshots of real programs (recorded with `term session snapshot
 // --save` from the apps pinned in flake.nix): every element must match the
 // reviewed golden file. TERM_UPDATE_GOLDEN=1 rewrites them for review.
 

@@ -60,7 +60,7 @@ Terminal_Session :: struct {
 	command_start_time:  time.Time,
 	osc_52_ctx:          extension.Osc_52_Context,
 	osc_color_cfg:       extension.Osc_Color_Config,
-	controller:          Session_Controller, // an automation holding it (term auto)
+	controller:          Session_Controller, // a program holding its lease
 	allocator:       runtime.Allocator,
 }
 

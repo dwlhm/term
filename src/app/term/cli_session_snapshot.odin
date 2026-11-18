@@ -1,0 +1,90 @@
+package term
+
+// `term session snapshot <id>`: the parsed screen and the elements found on
+// it (for writing programs); --save writes it as JSON, which p:screen_load
+// reads back.
+
+import "core:encoding/json"
+import "core:fmt"
+import "core:os"
+import "core:strconv"
+import "core:strings"
+import model "../../features/screen_model"
+import proto "../../features/session_proto"
+import plat_ipc "../../platform/ipc"
+
+app_cli_session_snapshot :: proc(args: []string) -> int {
+	id, history, as_json, save, ok := _parse_snapshot_args(args)
+	if !ok {
+		fmt.eprintln("usage: term session snapshot <id> [-n lines] [--json] [--save file]")
+		return 1
+	}
+	b: [16]u8
+	w := plat_ipc.wire_writer(b[:])
+	proto.enc_snapshot_req(&w, {id = id, history = history, since = -1})
+	answer, code := app_agent_call(proto.MSG_SNAPSHOT, plat_ipc.wire_bytes_written(&w))
+	if code != 0 do return code
+	r := plat_ipc.wire_reader(answer)
+	snap := proto.dec_snapshot(&r, context.temp_allocator)
+	if !plat_ipc.wr_done(&r) {
+		fmt.eprintln("term: malformed snapshot from core")
+		return 1
+	}
+	if as_json || len(save) > 0 {
+		data, err := json.marshal(snap, {use_enum_names = true}, context.temp_allocator)
+		if err != nil do return 1
+		if len(save) > 0 && os.write_entire_file(save, data) != nil {
+			fmt.eprintfln("term: cannot write %s", save)
+			return 1
+		}
+		if as_json do fmt.println(string(data))
+		if !as_json do fmt.printfln("saved %s", save)
+		return 0
+	}
+	_print_snapshot(snap)
+	return 0
+}
+
+@(private = "file")
+_parse_snapshot_args :: proc(args: []string) -> (id, history: u32, as_json: bool, save: string, ok: bool) {
+	rest := args
+	for len(rest) > 0 {
+		switch rest[0] {
+		case "--json":
+			as_json, rest = true, rest[1:]
+			continue
+		case "-n", "--save":
+			if len(rest) < 2 do return
+			switch rest[0] {
+			case "--save": save = rest[1]
+			case:          history = u32(strconv.parse_uint(rest[1], 10) or_return)
+			}
+			rest = rest[2:]
+			continue
+		}
+		if id != 0 do return
+		id = u32(strconv.parse_uint(rest[0], 10) or_return)
+		rest = rest[1:]
+	}
+	return id, history, as_json, save, id != 0
+}
+
+@(private = "file")
+_print_snapshot :: proc(s: proto.Snapshot) {
+	alt := " · alt screen" if s.alt_screen else ""
+	fmt.printfln("session %d · %dx%d · gen %d · cursor %d,%d · %s%s", s.id, s.cols, s.rows, s.gen, s.cursor_row, s.cursor_col, s.process, alt)
+	for row in s.history do _print_snap_row(row, "│ ")
+	for row in s.screen do _print_snap_row(row, "")
+	screen := model.screen_build(s, context.temp_allocator)
+	es := model.screen_elements(&screen, context.temp_allocator)
+	if len(es) > 0 do fmt.println("\nelements (refs last until the next snapshot):")
+	for _, i in es do fmt.printfln("  %s", model.element_describe(es, i))
+}
+
+@(private = "file")
+_print_snap_row :: proc(row: proto.Snap_Row, prefix: string) {
+	b := strings.builder_make(context.temp_allocator)
+	strings.write_string(&b, prefix)
+	for run in row.runs do strings.write_string(&b, run.text)
+	fmt.println(strings.to_string(b))
+}

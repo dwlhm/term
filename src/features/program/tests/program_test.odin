@@ -110,3 +110,20 @@ test_programs_are_found_by_name_and_listed :: proc(t: ^testing.T) {
 
 @(private = "file")
 filepath_of :: proc(dir, rel: string) -> string { return strings.concatenate({dir, "/", rel}, context.temp_allocator) }
+
+@(test)
+test_the_sandbox_has_pure_lua_only :: proc(t: ^testing.T) {
+	dir := rig_dir()
+	rig_write(dir, "binary.lua", "\x1bLua\x54\x00 not text")
+	r := rig_run(`return term.program { name = "t", main = function(p)
+  for _, name in ipairs({ "io", "os", "debug", "package", "load", "loadfile", "dofile", "print", "collectgarbage", "require" }) do
+    if name ~= "require" then assert(_G[name] == nil, name .. " is reachable") end
+  end
+  assert(string.dump == nil and math.random == nil and math.randomseed == nil, "dump/random")
+  assert(type(coroutine.wrap) == "function" and type(utf8.char) == "function", "coroutine and utf8")
+  local ok, e = pcall(require, "binary")
+  assert(not ok and e:find("binary chunk"), "a binary chunk is refused: " .. tostring(e))
+  p:print("ok")
+end }`, dir = dir)
+	testing.expectf(t, r.code == 0 && r.out == "ok\n", "%s", rig_describe(r))
+}

@@ -58,6 +58,7 @@ app_cli_agent :: proc(args: []string) -> (handled: bool, code: int) {
 	case "whoami": return true, _agent_whoami(args[1:])
 	case "read":   return true, app_cli_session_read(args[1:])
 	case "send":   return true, app_cli_session_send(args[1:])
+	case "snapshot": return true, app_cli_session_snapshot(args[1:])
 	case "cancel", "kill", "signal", "resize":
 		return _agent_dispatch_target(args)
 	case:
@@ -65,7 +66,7 @@ app_cli_agent :: proc(args: []string) -> (handled: bool, code: int) {
 			fmt.eprintfln("unknown session verb %q", args[0])
 			fmt.eprintln(
 				"verbs: new, kill, ls, attach, resize, " +
-				"whoami, read, send, signal, cancel",
+				"whoami, read, send, snapshot, signal, cancel",
 			)
 			return true, 1
 		}

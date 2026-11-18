@@ -1,6 +1,6 @@
 package term
 
-// The banner on a pane an automation holds (term auto): who drives it and how
+// The banner on a pane a program holds a lease on: who drives it and how
 // to take it back. It turns into a warning for a few seconds after a person
 // types there (the input is held, not delivered), and into an invitation when
 // the automation hands the session over (it waits for the person to type).
