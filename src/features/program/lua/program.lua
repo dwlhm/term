@@ -86,12 +86,13 @@ end
 
 function M.help(prog)
   local lines = { prog.name .. (prog.description and (": " .. prog.description) or ""), "", usage(prog) }
-  local width = 0
-  for _, s in ipairs(prog.args or {}) do width = math.max(width, #label(s)) end
+  local width = 0 -- in characters: a label may hold "…"
+  for _, s in ipairs(prog.args or {}) do width = math.max(width, utf8.len(label(s))) end
   if prog.args and #prog.args > 0 then lines[#lines + 1] = "" end
   for _, s in ipairs(prog.args or {}) do
     local extra = s.default ~= nil and (" (default " .. tostring(s.default) .. ")") or (s.required and " (required)" or "")
-    lines[#lines + 1] = ("  %-" .. width .. "s  %s%s"):format(label(s), s[2], extra)
+    local l = label(s)
+    lines[#lines + 1] = ("  %s%s  %s%s"):format(l, (" "):rep(width - utf8.len(l)), s[2], extra)
   end
   return table.concat(lines, "\n")
 end

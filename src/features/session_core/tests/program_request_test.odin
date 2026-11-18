@@ -16,6 +16,7 @@ return term.program { name = "server", main = function(p)
   local sess = p:session_open { argv = { "/bin/sh", "-c", "sleep 30" }, name = "served" }
   flow.serve(p, sess, function(p, req)
     if req.body == "fail" then error("cannot do that", 0) end
+    if req.body == "self" then p:answer(req, "answered inside"); return nil end
     if req.body == "slow" then p:defer(function() p:log("handler stopped") end); p:sleep(20) end
     p:progress(req, "working on " .. req.body)
     return "did " .. req.body
@@ -53,6 +54,11 @@ test_program_serves_requests :: proc(t: ^testing.T) {
 	_ = req_reply(&sender)
 	res = req_reply(&sender)
 	testing.expectf(t, res.result.status == .Failed && res.result.text == "cannot do that", "an error answers failed: %v", res)
+	_named("served", 1)
+	req_tell(&sender, {to = sid, body = "self", wait = true})
+	_ = req_reply(&sender)
+	res = req_reply(&sender)
+	testing.expectf(t, res.result.status == .Done && res.result.text == "answered inside", "nil: answered another way, not twice: %v", res)
 	_named("served", 1)
 	req_tell(&sender, {to = sid, body = "slow"})
 	slow := req_reply(&sender).result.id

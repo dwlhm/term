@@ -27,8 +27,9 @@ push_screen_field :: proc(L: ^lua.State, s: ^model.Screen, key: string) -> bool 
 		_set_bool(L, "visible", snap.cursor_visible)
 	case "status":
 		states := [?]string{"clear", "idle", "working", "blocked", "done", "error"}
-		lua.createtable(L, 0, 4)
+		lua.createtable(L, 0, 5)
 		_set_str(L, "state", states[snap.status_state] if int(snap.status_state) < len(states) else "clear")
+		_set_int(L, "gen", int(snap.status_gen)) // the screen gen it last changed at: a new report, even of the same state
 		_set_str(L, "app", snap.status_app)
 		_set_str(L, "kind", snap.status_kind)
 		_set_str(L, "msg", snap.status_msg)

@@ -33,10 +33,12 @@ program_run_opts :: proc() -> program.Run_Opts {
 	cwd, _ := os.get_working_directory(context.temp_allocator)
 	shell := os.get_env("SHELL", context.temp_allocator)
 	session, _ := app_agent_self_id()
+	exe, _ := os.get_executable_path(context.temp_allocator)
 	return {
 		stdin = posix.STDIN_FILENO, stdout = posix.STDOUT_FILENO, stderr = posix.STDERR_FILENO,
 		cwd = cwd, home = os.get_env("HOME", context.temp_allocator),
 		shell = shell if len(shell) > 0 else "/bin/sh",
 		session = session,
+		term = exe,
 	}
 }

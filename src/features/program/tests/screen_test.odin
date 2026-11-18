@@ -43,6 +43,9 @@ return term.program { name = "t", main = function(p)
   -- term.status
   assert(status.state(s) == "clear" and not status.idle(s) and not status.settled(s), "status")
   assert(status.is({ status = { app = "x" }, process = "zsh" }, "y", "zsh"), "status.is by process")
+  assert(status.gen(s) == s.status.gen and math.type(s.status.gen) == "integer", "status.gen")
+  local later = { status = { state = "done", gen = 9 } }
+  assert(status.since(later, 8) and not status.since(later, 9) and status.settled(later), "a report after gen 8")
   p:print("ok")
 end }`)
 	testing.expectf(t, r.code == 0 && r.out == "ok\n", "%s", rig_describe(r))

@@ -20,9 +20,10 @@
 --   ask(p, {text, choices}) a person's answer, typed where the program runs
 --   serve(p, sess, fn, {workers = 1})
 --       takes the requests to sess, workers at a time: fn(p, req) returns the
---       answer's text (an error answers it failed); a request that ends
---       meanwhile (its sender cancelled it, …) cancels its fn. Runs until
---       the program is stopped or fails.
+--       answer's text (an error answers it failed; nil: it was answered
+--       another way, the app in the session ran term session answer); a
+--       request that ends meanwhile (its sender cancelled it, …) cancels its
+--       fn. Runs until the program is stopped or fails.
 local screen = require "term.screen"
 
 local flow = {}
@@ -212,7 +213,8 @@ function flow.serve(p, sess, fn, opts)
       local ok, out = pcall(running[req.id].join, running[req.id])
       running[req.id] = nil
       if not ended[req.id] then
-        if ok then p:answer(req, out == nil and "" or tostring(out))
+        if ok then
+          if out ~= nil then p:answer(req, tostring(out)) end
         elseif term.error_code(out) == "cancelled" then error(out, 0) -- the program stops
         else p:answer(req, tostring(out), { failed = true }) end
       end

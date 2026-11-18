@@ -21,6 +21,7 @@ Run_Opts :: struct {
 	cwd, home:             string,
 	shell:                 string, // what session_open runs without argv
 	session:               u32,    // the term session it runs in (0 = none): p.session_id, what its requests come from
+	term:                  string, // the term executable running it: p.term ("" = "term" on PATH)
 }
 
 Program :: struct {
@@ -118,7 +119,9 @@ program_run :: proc(path: string, argv: []string, opts: Run_Opts) -> int {
 		lua.pushstring(L, a)
 		lua.rawseti(L, -2, lua.Integer(i + 1))
 	}
-	lua.createtable(L, 0, 3)
+	lua.createtable(L, 0, 4)
+	lua.pushstring(L, opts.term if len(opts.term) > 0 else "term")
+	lua.setfield(L, -2, "term")
 	lua.pushstring(L, opts.cwd)
 	lua.setfield(L, -2, "cwd")
 	lua.pushstring(L, opts.home)

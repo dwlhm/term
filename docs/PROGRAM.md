@@ -83,7 +83,9 @@ Error codes from packages pick the exit code: `args` 2, `timeout` 3,
 | `p:window{verb, …}` | the GUI window: `{"split", direction = "right", session = id}`, `{"tab", session = id}`, `{"show"}`, `{"attach", session = id}` |
 
 `p.name`, `p.cwd` and `p.home` are plain fields; `p.session_id` is the id
-of the term session the program runs in (`nil` outside one).
+of the term session the program runs in (`nil` outside one); `p.term` is the
+`term` executable running the program (tell another program to run that one,
+so it talks to the same session core).
 
 ### Sessions
 
@@ -124,15 +126,18 @@ while serving another serves that one: when that one ends, so does this.
 
 `term.flow.serve(p, sess, fn, {workers = 1})` puts these together: it takes
 the requests to `sess`, `workers` at a time, answers each with what
-`fn(p, req)` returns (an error answers it failed), and cancels `fn` when its
-request ends first.
+`fn(p, req)` returns (an error answers it failed; `nil`: it was answered
+another way, as when the app in the session runs `term session answer`
+itself), and cancels `fn` when its request ends first. Ready-made programs
+for apps (agy, fzf, …) live in their own repository, `term-programs`.
 
 ### Screens and elements
 
 A screen is the session's screen as the core parsed it (never raw PTY
 bytes), read-only: `cols`, `rows`, `gen`, `cursor {row, col, visible}`,
 `alt`, `title`, `process`, `prompt` (OSC 133 state), `status {state, app,
-kind, msg}` (OSC 7501). Its methods are `line(n)`, `lines()`, `history()`,
+kind, msg, gen}` (OSC 7501; `gen`: the screen generation it last changed at,
+so a turn that went working → done between two looks still shows). Its methods are `line(n)`, `lines()`, `history()`,
 `cell(row, col)` (raw attributes: `char`, `fg`, `bg`, `rgb_fg`, `bold`,
 `inverse`, `link`, …) and `elements()`. Rows and columns are 1-based.
 `term session snapshot <id>` prints one with its elements; `--save` writes
@@ -205,7 +210,8 @@ once, with its terminal put back.
     screen's last lines in the message
   - `term.status`: OSC 7501 as any program reports it — `state`, `idle`,
     `working`, `blocked`, `settled`, `is(s, app, process)`, `app`, `kind`,
-    `message`
+    `message`, `gen(s)` and `since(s, gen)` (it reported something after
+    that screen generation: a turn that ended `done` again)
   - `term.json`: `encode`, `decode`, `null`
   - `term.ui`: OSC 8400 surfaces (`split`, `popup`, `target`, `focus`,
     `show`, `hide`, `close`, `reset`, `probe`, `parse_event`); show what they

@@ -176,5 +176,5 @@ function P:screen_load(path)
 end
 
 return function(info)
-  return setmetatable({ name = info.name, cwd = info.cwd, home = info.home, session_id = info.session }, P)
+  return setmetatable({ name = info.name, cwd = info.cwd, home = info.home, session_id = info.session, term = info.term }, P)
 end
