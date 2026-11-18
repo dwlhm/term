@@ -91,7 +91,7 @@ _action_of :: proc(kind: u8) -> (action: ss.Action, scoped, gated: bool) {
 	case proto.MSG_KILL:     return .Kill, true, true
 	case proto.MSG_ATTACH, proto.MSG_OBSERVE, proto.MSG_READ, proto.MSG_WATCH, proto.MSG_SNAPSHOT, proto.MSG_SETTLE, proto.MSG_ELEMENTS:
 		return .Read, true, true
-	case proto.MSG_SEND, proto.MSG_SESSION_SIGNAL, proto.MSG_ACT, proto.MSG_TELL, proto.MSG_NEXT, proto.MSG_ANSWER, proto.MSG_PROGRESS:
+	case proto.MSG_SEND, proto.MSG_SESSION_SIGNAL, proto.MSG_ACT, proto.MSG_TELL, proto.MSG_NEXT, proto.MSG_UNLISTEN, proto.MSG_ANSWER, proto.MSG_PROGRESS:
 		return .Input, true, true
 	case proto.MSG_SESSION_SIZE:
 		return .Resize, true, true

@@ -76,7 +76,7 @@ sessions · u32 n · n × u32 session · i64 expires_unix (0 = never)) answers
 widen anything fails 9. Every request is then checked: CREATE needs
 create; reading a session (ATTACH, READ, OBSERVE, WATCH, SNAPSHOT, SETTLE,
 ELEMENTS) needs it in scope; SEND, SIGNAL, ACT, SESSION_SIZE, LEASE, TELL,
-NEXT, ANSWER and PROGRESS need control as well; KILL needs a session of the
+NEXT, UNLISTEN, ANSWER and PROGRESS need control as well; KILL needs a session of the
 client's own principal; SHUTDOWN needs the local transport. CANCEL needs the
 request's sender (its principal) or control of its session; RESULT needs its
 sender. An observe client's attach only
@@ -157,6 +157,10 @@ than newline and tab dropped (they are printed into terminals).
   of the session may answer it later. The worker that took it gets
   `REQUEST_ENDED` (98, req 0: u32 session · u64 id · u8 status) when it ends
   without its answer (timeout, cancel, the sender gone).
+- `UNLISTEN` (102): u32 session · u32 req (the `NEXT` this connection sent
+  with that req) → `OK`, and that `NEXT` fails 1; or `FAIL` 1 when no such
+  `NEXT` waits. A client that stops waiting withdraws it, so it takes no
+  request nobody would handle.
 - `ANSWER` (79) ends it, `PROGRESS` (100) replaces its progress note: u32
   session (the one it went to) · u64 id · bool failed · str text → `OK`, or
   `FAIL` 1 (unknown), 3 (another session's), 2 (it already ended).

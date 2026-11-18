@@ -117,6 +117,58 @@ function P:lease_mode(sess, pass) return op("lease_mode", { id = id_of(sess), pa
 -- lease_events(sess): a stream of {kind = human|takeover|exited|removed, interrupt, bytes, …}
 function P:lease_events(sess) return K.stream("lease_events", id_of(sess)) end
 
+-- requests -----------------------------------------------------------------
+-- One party asks a session (tell); a worker of it takes the request
+-- (next_request), may report on it (progress) and answers it (answer). With
+-- no worker waiting a tell is refused at once: there is no queue.
+
+local ENDS = { failed = "failed", cancelled = "cancelled", timeout = "timeout", error = "failed" }
+
+-- tell(sess, text, {timeout = s, parent = request, progress = fn(note)}): its
+-- answer's text (and the result {id, status, text, progress}); a refusal,
+-- failure, timeout or cancel is an error. Stopping to wait cancels it.
+function P:tell(sess, text, opts)
+  opts = opts or {}
+  if type(text) ~= "string" then error("tell takes a text", 2) end
+  local s = K.stream("tell", { id = id_of(sess), body = text, timeout = opts.timeout and seconds(opts.timeout, "tell's timeout") or 0, parent = opts.parent or 0 })
+  local res
+  for ev in s:iter() do
+    if ev.final then res = ev elseif opts.progress then opts.progress(ev.progress) end
+  end
+  if res.reject then error(term.error("refused", res.reason), 0) end
+  if res.status == "done" then return res.text, res end
+  error(term.error(ENDS[res.status] or "failed", res.text ~= "" and res.text or ("the request " .. res.status)), 0)
+end
+-- next_request(sess, {timeout = s}): the next request to sess, which the
+-- program takes and holds ({id, session, from, parent, body}); nil when none
+-- came in time. It ends with an error when the program ends unanswered.
+function P:next_request(sess, opts)
+  local t = opts and opts.timeout
+  local id = id_of(sess)
+  local req = op("next_request", { id = id, timeout = t ~= nil and seconds(t, "next_request's timeout") or 0 })
+  if req then req.session = id end
+  return req
+end
+local function request_of(req)
+  if type(req) ~= "table" or math.type(req.id) ~= "integer" or math.type(req.session) ~= "integer" then
+    error("a request is what next_request gave", 3)
+  end
+  return req
+end
+-- answer(req, text, {failed = true}): the request ends with text
+function P:answer(req, text, opts)
+  req = request_of(req)
+  return op("answer", { session = req.session, id = req.id, text = tostring(text or ""), failed = opts and opts.failed == true })
+end
+-- progress(req, text): its sender hears how it goes (the last note counts)
+function P:progress(req, text)
+  req = request_of(req)
+  return op("progress", { session = req.session, id = req.id, text = tostring(text) })
+end
+-- request_ends(sess): a stream of {id, session, status} for requests the
+-- program took that ended without its answer (cancelled, timed out, …)
+function P:request_ends(sess) return K.stream("request_ends", id_of(sess)) end
+
 -- screen_load(path): a snapshot saved with term session snapshot --save
 function P:screen_load(path)
   if type(path) ~= "string" then error("screen_load takes a path", 2) end
@@ -124,5 +176,5 @@ function P:screen_load(path)
 end
 
 return function(info)
-  return setmetatable({ name = info.name, cwd = info.cwd, home = info.home }, P)
+  return setmetatable({ name = info.name, cwd = info.cwd, home = info.home, session_id = info.session }, P)
 end

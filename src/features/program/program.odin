@@ -20,6 +20,7 @@ Run_Opts :: struct {
 	stdin, stdout, stderr: posix.FD,
 	cwd, home:             string,
 	shell:                 string, // what session_open runs without argv
+	session:               u32,    // the term session it runs in (0 = none): p.session_id, what its requests come from
 }
 
 Program :: struct {
@@ -117,11 +118,12 @@ program_run :: proc(path: string, argv: []string, opts: Run_Opts) -> int {
 		lua.pushstring(L, a)
 		lua.rawseti(L, -2, lua.Integer(i + 1))
 	}
-	lua.createtable(L, 0, 2)
+	lua.createtable(L, 0, 3)
 	lua.pushstring(L, opts.cwd)
 	lua.setfield(L, -2, "cwd")
 	lua.pushstring(L, opts.home)
 	lua.setfield(L, -2, "home")
+	if opts.session != 0 do set_int(L, "session", int(opts.session))
 	lua.xmove(L, T, 4)
 	return program_loop(pg, T)
 }

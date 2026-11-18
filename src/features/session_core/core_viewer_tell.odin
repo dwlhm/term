@@ -1,7 +1,7 @@
 package feature_session_core
 
-// Requests from clients (core_request.odin): TELL, CANCEL, NEXT, ANSWER,
-// PROGRESS and RESULT. TELL, NEXT, ANSWER and PROGRESS passed the grant check
+// Requests from clients (core_request.odin): TELL, CANCEL, NEXT, UNLISTEN,
+// ANSWER, PROGRESS and RESULT. TELL, NEXT, UNLISTEN, ANSWER and PROGRESS passed the grant check
 // for input to their session (core_grant.odin); CANCEL and RESULT name a
 // request, so they are checked here against its sender.
 
@@ -53,6 +53,17 @@ core_viewer_next :: proc(c: ^Core, req: ^ipc.Request) {
 		return
 	}
 	if !core_request_next(c, req, m) do core_viewer_fail(c, req, .Busy, "too many workers wait")
+}
+
+// core_viewer_unlisten withdraws one NEXT of the asking connection.
+core_viewer_unlisten :: proc(c: ^Core, req: ^ipc.Request) {
+	m: proto.Unlisten_Request
+	if !ipc.request_decode(req, &m, proto.dec_unlisten) do return
+	if !core_request_unlisten(c, req.peer, m) {
+		core_viewer_fail(c, req, .Not_Found, "no such NEXT waits")
+		return
+	}
+	_ok(c, req)
 }
 
 // core_viewer_answer handles MSG_ANSWER (final) and MSG_PROGRESS.

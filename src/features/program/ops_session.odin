@@ -123,5 +123,6 @@ _lease_flag :: proc(pg: ^Program, L: ^lua.State, kind: u8, flag: cstring) -> (Op
 	return core_start(pg, kind, ipc.wire_bytes_written(&w), push_true)
 }
 
-@(private = "file")
+// _ms: seconds as milliseconds on the wire.
+@(private)
 _ms :: proc(s: f64) -> u32 { return u32(clamp(s * f64(time.Second / time.Millisecond), 0, f64(max(u32)))) }

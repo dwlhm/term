@@ -174,6 +174,12 @@ request_peek :: proc(req: ^Request) -> Wire_Reader {
 	return wire_reader(req._body)
 }
 
+// request_ticket: the number the client gave the request (its Ticket), so a
+// later request of the same client can name this one.
+request_ticket :: proc(req: Request) -> Ticket {
+	return Ticket(req._req)
+}
+
 // request_line: a .Line request without its '\n'.
 request_line :: proc(req: ^Request) -> string {
 	return string(req._body)

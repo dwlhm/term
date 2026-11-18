@@ -42,6 +42,9 @@ dec_next_req :: proc(r: ^ipc.Wire_Reader) -> (m: Next_Request) {
 	return
 }
 
+enc_unlisten :: proc(w: ^ipc.Wire_Writer, m: Unlisten_Request) { ipc.ww_u32(w, m.sid); ipc.ww_u32(w, m.req) }
+dec_unlisten :: proc(r: ^ipc.Wire_Reader) -> Unlisten_Request { return {ipc.wr_u32(r), ipc.wr_u32(r)} }
+
 enc_next_result :: proc(w: ^ipc.Wire_Writer, m: Next_Result) {
 	ipc.ww_u64(w, m.id); ipc.ww_u32(w, m.from); ipc.ww_u64(w, m.parent); ipc.ww_str(w, m.body)
 }

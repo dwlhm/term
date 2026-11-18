@@ -127,3 +127,13 @@ test_the_sandbox_has_pure_lua_only :: proc(t: ^testing.T) {
 end }`, dir = dir)
 	testing.expectf(t, r.code == 0 && r.out == "ok\n", "%s", rig_describe(r))
 }
+
+// The handle's fields never shadow its methods: p.session_id is nil outside
+// a term session, and p:session stays the method.
+@(test)
+test_handle_fields_keep_methods :: proc(t: ^testing.T) {
+	r := rig_run(`return term.program { name = "t", main = function(p)
+  p:print(p.session_id, type(p.session), type(p.tell), type(p.next_request), p.name)
+end }`)
+	testing.expectf(t, r.code == 0 && r.out == "nil\tfunction\tfunction\tfunction\tt\n", "%s", rig_describe(r))
+}

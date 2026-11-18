@@ -124,6 +124,19 @@ core_request_next :: proc(c: ^Core, req: ^ipc.Request, m: proto.Next_Request) ->
 	return false
 }
 
+// core_request_unlisten: the NEXT peer sent as m.req on m.sid stops waiting
+// (it fails Not_Found); false: no such NEXT waits.
+core_request_unlisten :: proc(c: ^Core, peer: ipc.Peer, m: proto.Unlisten_Request) -> bool {
+	for &w in c.requests.workers {
+		if !w.used || w.sid != m.sid || w.req.peer != peer || ipc.request_ticket(w.req) != ipc.Ticket(m.req) do continue
+		core_viewer_fail(c, &w.req, .Not_Found, "the worker stopped listening")
+		w = {}
+		core_request_row(c, m.sid)
+		return true
+	}
+	return false
+}
+
 // core_request_running finds request id of session sid that still runs, or
 // says why it cannot be answered.
 core_request_running :: proc(c: ^Core, sid: u32, id: u64) -> (^Core_Request, proto.Fail_Code, string) {

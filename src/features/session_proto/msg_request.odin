@@ -5,13 +5,15 @@ package feature_session_proto
 // worker of that session takes it (NEXT), may report progress (PROGRESS) and
 // answers (ANSWER). There is no queue: with no worker waiting, a TELL is
 // rejected at once. TELL, NEXT, ANSWER and PROGRESS start with the session
-// they act on (grant: input to it); CANCEL and RESULT name a request.
+// they act on (grant: input to it), as does UNLISTEN, which withdraws a
+// NEXT; CANCEL and RESULT name a request.
 
 MSG_TELL          :: u8(74)  // Tell_Request → MSG_TELL_RESULT Accepted | Rejected (wait: MSG_TELL_PROGRESS Accepted, Progress…, then MSG_TELL_RESULT Finished) | MSG_FAIL
 MSG_CANCEL        :: u8(75)  // u64 request → MSG_OK | MSG_FAIL (its sender, or a client that may give the target input)
 MSG_NEXT          :: u8(76)  // Next_Request → MSG_REQUEST when one comes | MSG_FAIL (Timeout, Exited: the session ended)
 MSG_ANSWER        :: u8(79)  // Answer_Msg → MSG_OK | MSG_FAIL: the request ends with text
 MSG_PROGRESS      :: u8(100) // Answer_Msg → MSG_OK | MSG_FAIL: the request's progress note
+MSG_UNLISTEN      :: u8(102) // Unlisten_Request → MSG_OK | MSG_FAIL 1: this connection's NEXT (its req) stops waiting (it fails 1)
 MSG_RESULT        :: u8(101) // Result_Request → MSG_TELL_RESULT Running | Finished (wait: MSG_TELL_PROGRESS Progress… first with follow) | MSG_FAIL
 MSG_TELL_RESULT   :: u8(89)  // Tell_Result
 MSG_REQUEST       :: u8(91)  // Next_Result: the request a worker took
@@ -74,6 +76,13 @@ Next_Request :: struct {
 	sid:        u32,
 	timeout_ms: u32, // 0 = wait until one comes
 	hold:       bool,
+}
+
+// Unlisten_Request: the NEXT of this connection sent as req (its ticket) on
+// sid stops waiting, so it takes no request nobody would handle.
+Unlisten_Request :: struct {
+	sid: u32,
+	req: u32,
 }
 
 Next_Result :: struct {

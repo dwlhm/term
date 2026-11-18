@@ -21,7 +21,9 @@ Op :: struct {
 	ticket:   ipc.Ticket, // .Core: the request it waits for
 	push:     Push_Value, // .Core: how the answer becomes a Lua value
 	timed_out: Push_Value, // .Core: a FAIL Timeout is an answer too (nil: an error)
-	session:  u32,        // .Lease_Events: whose
+	session:  u32,        // .Lease_Events, .Request_Ends, .Next: whose
+	request:  u64,        // .Tell: its request id, once accepted
+	orphan:   bool,       // .Tell: its fiber gave up before the id came (cancelled when it does)
 }
 
 Op_Kind :: enum u8 {
@@ -29,6 +31,9 @@ Op_Kind :: enum u8 {
 	Input,        // the program's stdin is readable (or deadline: nil)
 	Core,         // a request to the session core
 	Lease_Events, // a stream: what happens to a lease the program holds
+	Next,         // a NEXT: the next request to a session (withdrawn when dropped)
+	Tell,         // a stream: a TELL's progress notes, then its result (cancelled when dropped)
+	Request_Ends, // a stream: requests the program took that ended without its answer
 }
 
 // Push_Value pushes the Lua value payload stands for; false = malformed
@@ -74,6 +79,8 @@ _START := [?]struct {
 	{"snapshot", op_start_snapshot}, {"settle", op_start_settle}, {"act", op_start_act},
 	{"lease", op_start_lease}, {"release", op_start_release}, {"lease_mode", op_start_lease_mode},
 	{"lease_events", op_start_lease_events},
+	{"tell", op_start_tell}, {"next_request", op_start_next_request},
+	{"answer", op_start_answer}, {"progress", op_start_progress}, {"request_ends", op_start_request_ends},
 }
 
 // ops_push_native pushes the native table the kernel is given.
@@ -124,7 +131,7 @@ _native_cancel :: proc "c" (L: ^lua.State) -> c.int {
 	pg, id := program_of(L), u64(lua.tointegerx(L, 1, nil))
 	for op, i in pg.ops {
 		if op.id != id do continue
-		ordered_remove(&pg.ops, i) // a core answer that still comes finds no op
+		ops_cancel(pg, i)
 		break
 	}
 	return 0

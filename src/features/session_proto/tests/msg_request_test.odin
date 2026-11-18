@@ -43,6 +43,12 @@ test_msg_request_roundtrips :: proc(t: ^testing.T) {
 	testing.expect(t, ipc.wr_done(&r) && got.wait && got.follow && got.n_ids == 2 && got.ids[1] == 6)
 
 	w = ipc.wire_writer(buf[:])
+	proto.enc_unlisten(&w, {sid = 4, req = 12})
+	r = ipc.wire_reader(ipc.wire_bytes_written(&w))
+	un := proto.dec_unlisten(&r)
+	testing.expect(t, ipc.wr_done(&r) && un.sid == 4 && un.req == 12)
+
+	w = ipc.wire_writer(buf[:])
 	proto.enc_request_ended(&w, {sid = 4, id = 9, status = .Timeout})
 	r = ipc.wire_reader(ipc.wire_bytes_written(&w))
 	ended := proto.dec_request_ended(&r)

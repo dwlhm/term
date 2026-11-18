@@ -39,6 +39,7 @@ core_viewer_request :: proc(c: ^Core, req: ^ipc.Request) {
 	case proto.MSG_TELL:           core_viewer_tell(c, req)
 	case proto.MSG_CANCEL:         core_viewer_cancel(c, req)
 	case proto.MSG_NEXT:           core_viewer_next(c, req)
+	case proto.MSG_UNLISTEN:       core_viewer_unlisten(c, req)
 	case proto.MSG_ANSWER:         core_viewer_answer(c, req, final = true)
 	case proto.MSG_PROGRESS:       core_viewer_answer(c, req, final = false)
 	case proto.MSG_RESULT:         core_viewer_result(c, req)

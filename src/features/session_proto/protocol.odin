@@ -50,6 +50,7 @@ session_catalog := [?]ipc.Msg_Spec{
 	{request = MSG_TELL, answer = MSG_TELL_RESULT, progress = MSG_TELL_PROGRESS},
 	{request = MSG_CANCEL, answer = MSG_OK},
 	{request = MSG_NEXT, answer = MSG_REQUEST},
+	{request = MSG_UNLISTEN, answer = MSG_OK},
 	{request = MSG_ANSWER, answer = MSG_OK},
 	{request = MSG_PROGRESS, answer = MSG_OK},
 	{request = MSG_RESULT, answer = MSG_TELL_RESULT, progress = MSG_TELL_PROGRESS},

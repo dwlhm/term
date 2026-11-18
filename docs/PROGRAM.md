@@ -82,7 +82,8 @@ Error codes from packages pick the exit code: `args` 2, `timeout` 3,
 | `p:read_file(path)` | a file's bytes (relative to the working directory; `~/` is home; up to 16 MiB) |
 | `p:window{verb, …}` | the GUI window: `{"split", direction = "right", session = id}`, `{"tab", session = id}`, `{"show"}`, `{"attach", session = id}` |
 
-`p.name`, `p.cwd` and `p.home` are plain fields.
+`p.name`, `p.cwd` and `p.home` are plain fields; `p.session_id` is the id
+of the term session the program runs in (`nil` outside one).
 
 ### Sessions
 
@@ -104,6 +105,27 @@ program at the latest.
 | `p:lease_mode(sess, pass)` | `pass = true`: a person's typing goes through (a handoff) |
 | `p:lease_events(sess)` | a stream of `{kind = human|takeover|exited|removed, bytes, interrupt, held, exit_code}`; `:next()` (nil once it ends), `:iter()`, `:close()` |
 | `p:screen_load(path)` | a screen from a snapshot saved as JSON |
+
+### Requests
+
+One party asks a session for something and gets one answer back
+(`term session tell` from a shell, `p:tell` from a program). A worker of that
+session takes it; with none waiting the request is refused at once (no
+queue). A request a program sends comes from `p.session_id`, and one it sends
+while serving another serves that one: when that one ends, so does this.
+
+| Method | |
+|---|---|
+| `p:tell(sess, text, {timeout = s, parent, progress = fn(note)})` | the answer's text, and `{id, status, text, progress}`; refused, failed, `timeout` and `cancelled` are errors; a fiber that stops waiting cancels it |
+| `p:next_request(sess, {timeout = s})` | the next request to `sess`, `{id, session, from, parent, body}`, or `nil` when none came in time; the program holds it: it ends with an error if the program ends without answering; a fiber that stops waiting takes none |
+| `p:answer(req, text, {failed = true})` | end it with `text` |
+| `p:progress(req, text)` | tell its sender how it goes |
+| `p:request_ends(sess)` | a stream of `{id, session, status}`: requests the program took that ended without its answer (their sender cancelled them, they timed out) |
+
+`term.flow.serve(p, sess, fn, {workers = 1})` puts these together: it takes
+the requests to `sess`, `workers` at a time, answers each with what
+`fn(p, req)` returns (an error answers it failed), and cancels `fn` when its
+request ends first.
 
 ### Screens and elements
 
@@ -179,7 +201,7 @@ once, with its terminal put back.
     wait), `gone`, `choose`, `within(p, s, fn)`, `retry(n, fn)`,
     `with_lease(p, sess, fn)` (a person's Esc or ^C, or a takeover, ends it as
     refused), `handoff(p, sess, {reason, until_})`, `ask(p, {text,
-    choices})`; a target that does not come fails as `timeout` with the
+    choices})`, `serve(p, sess, fn, {workers})`; a target that does not come fails as `timeout` with the
     screen's last lines in the message
   - `term.status`: OSC 7501 as any program reports it — `state`, `idle`,
     `working`, `blocked`, `settled`, `is(s, app, process)`, `app`, `kind`,
