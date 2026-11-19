@@ -21,7 +21,8 @@ Wire version **0.4.0** (the session link; the core ↔ holder link stays 0.0.2).
 A frame is `[kind u8][channel u32][length u32][payload]`, 9-byte header, at
 most 1 MiB of payload. Requests and answers use channel 0. Every integer is
 little-endian. `bool` is one byte (0 or 1). `str` is a `u32` byte length
-followed by UTF-8 bytes, without a terminator. Enums are `u8`.
+followed by UTF-8 bytes, without a terminator; `bytes` is the same with any
+bytes (u32 length, then them). Enums are `u8`.
 
 Kinds 0 `DATA`, 1 `CREDIT` and 2 `CLOSE` belong to channels (see attaches);
 kind 255 carries a file descriptor: its payload is `[kind u8]` + body and the
@@ -135,7 +136,8 @@ Each session tracks command execution sequence and completion:
 u32 model) and `ATTACH` (63: u32 session · size · bool observe · u64 caps ·
 u64 budget min · u64 budget max · u32 model) answer `ATTACHED` (82): u32
 session · u32 channel · u64 granted caps · u32 core model. `model` is the
-state_sync model version (major<<16 · minor<<8 · patch); a state-sync attach
+state_sync model version (major<<16 · minor<<8 · patch; this core serves
+0.1.0 = `0x000100`); a state-sync attach
 whose model the core cannot serve (before 1.0: another major or minor) fails
 with 8 and a reason naming both versions. The core is the only parser: an attach never gets PTY bytes to
 parse and never types bytes. Caps (state_sync `Cap` bits) pick what it gets:
@@ -155,10 +157,16 @@ parse and never types bytes. Caps (state_sync `Cap` bits) pick what it gets:
 - **None**: `ATTACH` fails (8 Unsupported); `CREATE` only creates the session
   (channel 0), for someone else to attach (`term session new`).
 
-`DATA` is limited by credit: send `CREDIT` (1, u32 bytes) on the channel for
-what you consumed. `V_RESIZE` (71, a size with pixels) makes the attach the
-size owner. Detaching is `CLOSE` (2) on the channel; the core closes it the
-same way when the session ends.
+Everything on an attach channel is a frame of that channel with no `req`:
+the payload is exactly what is written here (`V_FRAME_ACK` is the bare u64).
+`DATA` is limited by credit: a channel starts with 256 KiB, and you send
+`CREDIT` (1, u32 bytes) on it for what you consumed. The session's size is
+the size of its most recently active controlling attach: the size in
+`ATTACH`, then `V_RESIZE` (71, a size with pixels) when yours changes.
+Detaching is `CLOSE` (2) on the channel (no answer). When the session's
+program ends, the frames still queued arrive, then the core closes the
+channel the same way; the session stays listed as exited until it is killed
+(then `REMOVED`).
 
 The budget (bytes, min ≤ max; max 0 = the default 256 KiB … 1 MiB) is how much
 history the core backfills into your frames after the screen.
@@ -176,8 +184,8 @@ not know (a newer core). In order:
 | 2 `STYLE`* | u16 id · color fg · color bg · color underline · u8 underline (0 none, 1 single, 2 double, 3 curly, 4 dotted, 5 dashed) · u8 flags (bit 0 bold, 1 dim, 2 italic, 3 underline, 4 inverse, 5 strike, 6 blink, 7 hidden) |
 | 3 `LINK`* | u16 id · str uri (the core allows only safe schemes) |
 | 4 `VIEW`* | u16 grid (0 = the main screen) · i64 top_line · i64 history_count · u16 rows · u16 cols · u32 n · n × row |
-| 5 `CURSOR` | u16 grid · u16 row · u16 col (0-based, on the visible rows) · u8 shape (0 block, 1 beam, 2 underline) · bool blink · bool visible |
-| 6 `HINTS`? | bool mouse captured · bool alt screen · bool sync output (?2026 held: keep showing what you show) · str pointer shape · 3 × u8 default fg · 3 × u8 default bg · u8 lines per wheel step (0 = yours) · bool app cursor · u8 kitty keyboard flags · u8 mouse mode (0 none, 1 ?9, 2 ?1000, 3 ?1002, 4 ?1003) · u8 mouse format (0 X10, 1 SGR, 2 SGR pixels) · bool bracketed paste · bool focus reports · u16 focused grid. Absent: unchanged |
+| 5 `CURSOR` | u16 grid · u16 row · u16 col (0-based on that grid's visible rows, whichever frame its `VIEW` came in) · u8 shape (0 block, 1 beam, 2 underline) · bool blink · bool visible |
+| 6 `HINTS`? | bool mouse captured (clicks are the program's, not a selection) · bool alt screen (a wheel without mouse capture means arrow keys; the frames already show the right screen) · bool sync output (?2026 held: keep showing what you show) · str pointer shape · 3 × u8 default fg · 3 × u8 default bg · u8 lines per wheel step (0 = yours) · bool app cursor · u8 kitty keyboard flags · u8 mouse mode (0 none, 1 ?9, 2 ?1000, 3 ?1002, 4 ?1003) · u8 mouse format (0 X10, 1 SGR, 2 SGR pixels) · bool bracketed paste · bool focus reports · u16 focused grid. Absent: unchanged |
 | 7 `GRID`* | u8 op (0 create, 1 update, 2 destroy) · u16 id · u8 kind (0 split, 1 popup) · u16 parent · u8 dir · u8 ratio · i32 z · u8 anchor · 4 × i32 rect · u8 chrome · bool visible · str title: an OSC 8400 surface (cap `SURFACES`) |
 | 8 `IMAGE`* | u32 id · u32 width · u32 height · u64 hash · u8 anim · u32 loops · u32 current · u32 n · n × (u32 delay ms · u32 x · u32 y · u32 width · u32 height · u8 composition · u8 channels · u64 pixel hash · u32 size) (cap `IMAGES`; pixels by `V_IMAGE_REQ`) |
 | 9 `PLACE`* | u32 id · u32 image · u16 grid · i64 line · u16 col · u16 cols · u16 rows · i32 z · 4 × u32 source rect |
@@ -187,8 +195,12 @@ not know (a newer core). In order:
 A color is u8 kind (0 default, 1 palette, 2 rgb) · u8 index · 3 × u8 rgb. A
 row is i64 line · u64 gen · u8 flags (bit 0 wrapped into the next line, 1 a
 prompt) · u32 n · n × run, and a run is u16 style · u16 link (0 none) · u16
-cells · str text (UTF-8; a wide character is 2 cells; a row ends at its last
-cell with content, the rest is blank in the default style).
+cells · str text (UTF-8, every cell of the run: a blank is a space, a wide
+character is 2 cells, a cluster is its whole text; a row ends at its last
+cell with content, the rest is blank in the default style). Style and link
+ids are defined once per epoch, before the first row that uses them, and
+hold until the next epoch; style ids start at 1 (the default look has one
+too), link 0 is none.
 
 **Applying a frame.** Rows are addressed by `line`, which never changes while
 the epoch lasts: a grid shows lines [top_line, top_line + rows), and what is
@@ -204,18 +216,19 @@ unacknowledged in flight, and a frame you missed (dropped behind a full
 backlog) is followed by a new epoch, never by a gap. Ask for older history
 with `V_HISTORY_REQ` (113, i64 from · i64 to: lines [from, to)).
 
-**Input.** `V_EVENT` (112) is one record, optionally after a 9 `GRID` record
-(u16 grid: for that surface):
+**Input.** `V_EVENT` (112) is one record framed like a frame's
+(`[kind u8][u32 length][body]`), optionally after a 9 `GRID` record (u16
+grid: for that surface):
 
 | record | body |
 |---|---|
 | 1 key | u8 key · u32 char · u8 mods (bit 0 shift, 1 alt, 2 ctrl, 3 super) · u8 kind (1 press, 2 repeat, 3 release). key: 0 none, 1 a character (char: its unshifted lowercase value), 2 enter, 3 tab, 4 backspace, 5 escape, 6 insert, 7 delete, 8 home, 9 end, 10 page up, 11 page down, 12 up, 13 down, 14 left, 15 right, 16–27 F1–F12, 28 caps lock, 29 scroll lock, 30 num lock, 31 print screen, 32 pause, 33 menu |
-| 2 mouse | u8 kind (0 press, 1 release, 2 motion) · u8 button (0 left, 1 middle, 2 right, 3 none) · u8 mods · u32 col · u32 row (1-based cells) · u32 px · u32 py |
+| 2 mouse | u8 kind (0 press, 1 release, 2 motion) · u8 button (0 left, 1 middle, 2 right, 3 none) · u8 mods · u32 col · u32 row (1-based cells) · u32 px · u32 py (1-based pixels, used only when the program asked for SGR pixels; else 0) |
 | 3 wheel | i16 steps (positive = up) · u8 mods · u32 col · u32 row · u32 px · u32 py |
 | 4 paste | str text |
 | 5 focus | bool focused |
 | 6 resize | size: this attach's size, as `V_RESIZE` |
-| 7 raw | bytes as a person typed them (the core keeps only what a keyboard makes) |
+| 7 raw | bytes: what a person typed (the core keeps only what a keyboard makes); plain text goes here |
 | 8 surface | u8 op · u16 grid · u16 cols · u16 rows |
 
 The core encodes each input for the program's modes (the `HINTS` you were
