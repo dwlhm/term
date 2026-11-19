@@ -31,7 +31,7 @@
 
       # Build, test and bundle Term on Apple silicon. NoCC: Odin links with Xcode's clang.
       buildShell = pkgs: pkgs.mkShellNoCC {
-        packages = with pkgs; [ odin ols python3 ];
+        packages = with pkgs; [ odin ols python3 fzf tmux ]; # fzf, tmux: term-contrib's tests (make test-contrib)
         ODIN_ROOT = "${odinRoot pkgs}";
         LIBRARY_PATH = pkgs.lib.makeLibraryPath (with pkgs; [ sdl3 freetype harfbuzz ]);
         TERM_DEVSHELL = "1";

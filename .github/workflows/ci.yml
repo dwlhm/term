@@ -20,6 +20,12 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Check out term-contrib (its tests run in make test)
+        uses: actions/checkout@v5
+        with:
+          repository: dwlhm/term-contrib
+          path: term-contrib
+
       - name: Install Nix
         uses: cachix/install-nix-action@v31
 
@@ -27,7 +33,7 @@ jobs:
         run: nix develop -c make check
 
       - name: Run test suites & E2E
-        run: nix develop -c make test
+        run: nix develop -c make test TERM_CONTRIB=term-contrib
 
       - name: Build standalone application bundle
         run: nix develop -c make bundle

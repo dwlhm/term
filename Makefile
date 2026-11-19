@@ -37,7 +37,7 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all lua test-program test-screen-model ipc-example test-session-proto test-byte-ring term release run term-debug harness-features run-harness-features harness-render-chrome run-harness-render-chrome harness-render-terminal run-harness-render-terminal harness-render-composer run-harness-composer test test-app test-holder test-session-core test-state-sync test-font test-ui test-composer test-chrome test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput
+.PHONY: all lua test-contrib test-program test-screen-model ipc-example test-session-proto test-byte-ring term release run term-debug harness-features run-harness-features harness-render-chrome run-harness-render-chrome harness-render-terminal run-harness-render-terminal harness-render-composer run-harness-composer test test-app test-holder test-session-core test-state-sync test-font test-ui test-composer test-chrome test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput
 
 all: term harness-features harness-render-chrome harness-render-terminal harness-composer
 
@@ -168,7 +168,15 @@ bench-session:
 bench-throughput: term
 	python3 -I scripts/stress/throughput.py -t $(OUT_DIR)/term $(ARGS)
 
-test: test-app test-screen-model test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-proto test-byte-ring test-tabs test-multiplexer test-interaction test-ui test-composer test-chrome test-render-contract test-gpu test-features test-e2e
+test: test-app test-screen-model test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-proto test-byte-ring test-tabs test-multiplexer test-interaction test-ui test-composer test-chrome test-render-contract test-gpu test-features test-e2e test-contrib
+
+# term-contrib (programs and clients built only on Term's public surface,
+# https://github.com/dwlhm/term-contrib) runs its tests against this build, so
+# a wire change that breaks an outside client fails here.
+TERM_CONTRIB ?= ../term-contrib
+test-contrib: term
+	@test -f "$(TERM_CONTRIB)/tests/run.sh" || { echo "test-contrib: no term-contrib at $(TERM_CONTRIB): git clone https://github.com/dwlhm/term-contrib $(TERM_CONTRIB), or set TERM_CONTRIB"; exit 1; }
+	sh "$(TERM_CONTRIB)/tests/run.sh" "$(CURDIR)/$(OUT_DIR)/term"
 
 # VT conformance suite (esctest2) driven inside a real Term pane; requires a GUI
 # session. Extra esctest flags: make esctest ESCTEST_ARGS="--include=CUP"

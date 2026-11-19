@@ -129,7 +129,7 @@ the requests to `sess`, `workers` at a time, answers each with what
 `fn(p, req)` returns (an error answers it failed; `nil`: it was answered
 another way, as when the app in the session runs `term session answer`
 itself), and cancels `fn` when its request ends first. Ready-made programs
-for apps (agy, fzf, …) live in their own repository, `term-programs`.
+for apps (agy, fzf, …) live in their own repository, `term-contrib`.
 
 ### Transports
 
