@@ -24,6 +24,11 @@ Interacting with another session uses non-invasive reading and atomic sending:
   `term session answer <request> "result"` (no worker waiting: rejected, exit 5).
 - `term split <right|down> [id]` and `term tab [id]` control GUI window layout.
 - `term run <program>` runs a term program (a Lua file returning `term.program{…}`); `term program ls` lists them.
+- `term client attach ssh:server <id>` shows a session of another machine (term installed there,
+  a `term transport stdio` forced command in its `authorized_keys`); `term client connect ssh:server`
+  gives a shell where every term command reaches it. The ssh helper is `term-adapter-ssh` from
+  [term-contrib](https://github.com/dwlhm/term-contrib); see `docs/PROTOCOL.md` ("Stdio transport",
+  "Remote helpers").
 
 Every program in a session gets `TERM_SESSION_ID=<id>`; `observe` and `read`
 default to it; a request it sends comes from it, and `next`, `answer` and
