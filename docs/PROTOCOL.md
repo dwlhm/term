@@ -27,8 +27,9 @@ bytes (u32 length, then them). Enums are `u8`.
 Kinds 0 `DATA`, 1 `CREDIT` and 2 `CLOSE` belong to channels (see attaches);
 kind 255 carries a file descriptor: its payload is `[kind u8]` + body and the
 fd comes with its first byte (SCM_RIGHTS on the unix socket; the n-th kind
-255 frame owns the n-th fd received). Only a client that asked for fds gets
-them (`IMAGE_SHM`).
+255 frame owns the n-th fd received). Only a connection whose HELLO role is
+viewer (3) is granted `IMAGE_SHM`, the one cap that sends fds; any other
+gets image pixels in frames, so its bytes can be carried over a pipe.
 
 **Every channel 0 frame after HELLO starts with `u32 req`**, in both
 directions. You pick a new non-zero `req` per request; every answer to it
@@ -372,6 +373,31 @@ adapter or a frame on another channel breaks the channel: the adapter is
 stopped. It is stopped with its whole process group (SIGTERM, then SIGKILL
 after 1 s) when the program lets it go, so every channel it was handed
 closes with it.
+
+## Stdio transport: a session link over any pipe
+
+`term transport stdio --principal <name> [--mode observe|control]
+[--create] [--session <id>]… [--expires <s>]` connects to the core, narrows
+its connection to that grant and principal (`NARROW` above), writes one line
+to stdout, then carries bytes between its stdin/stdout and that connection
+until either side ends:
+
+```
+term-stdio 1 <session link version, e.g. 0.4.0> <observe|control>\n
+```
+
+After the line, the pipe *is* the session link past HELLO: send frames with
+`u32 req` as usual, starting at any `req`. Whoever runs the command picks the
+grant, so the party at the other end cannot: over ssh, one forced command per
+key in `authorized_keys`:
+
+```
+command="term transport stdio --principal ssh:laptop --mode control --create",no-pty ssh-ed25519 AAAA… laptop
+```
+
+Use `ssh -T` (no pty: a pty would rewrite the bytes). Exit codes: 0 the pipe
+or the core ended, 1 bad flags or principal (or no core could be started), 5
+the grant was refused.
 
 ## Example: list sessions in Python
 

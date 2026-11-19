@@ -61,6 +61,7 @@ app_run_control_cli :: proc(args: []string) -> (handled: bool, exit_code: int) {
 	case "run":                  return true, app_cli_run(args[2:])
 	case "program":              return true, app_cli_program(args[2:])
 	case "client":               return true, app_cli_client(args[2:])
+	case "transport":            return true, app_cli_transport(args[2:])
 	case "quit", "kill":         return true, app_cli_quit(args[1:])
 	case "show", "split", "tab":
 		if len(args) > 2 && (args[2] == "--help" || args[2] == "-h") {

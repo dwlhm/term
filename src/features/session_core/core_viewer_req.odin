@@ -51,7 +51,7 @@ core_viewer_request :: proc(c: ^Core, req: ^ipc.Request) {
 _create :: proc(c: ^Core, req: ^ipc.Request) {
 	m: proto.Create_Request
 	if !ipc.request_decode(req, &m, proto.dec_create) do return
-	if m.caps != 0 && core_sync_grant(m.caps) == {} {
+	if m.caps != 0 && core_sync_grant(m.caps, false) == {} {
 		core_viewer_fail(c, req, .Unsupported, "a viewer asks for state sync or a raw stream")
 		return
 	}
@@ -84,7 +84,7 @@ _attach :: proc(c: ^Core, req: ^ipc.Request) {
 	switch {
 	case s == nil:                   core_viewer_fail(c, req, .Not_Found, "no such session")
 	case s.exited:                   core_viewer_fail(c, req, .Exited, "session has exited")
-	case core_sync_grant(m.caps) == {}: core_viewer_fail(c, req, .Unsupported, "a viewer asks for state sync or a raw stream")
+	case core_sync_grant(m.caps, false) == {}: core_viewer_fail(c, req, .Unsupported, "a viewer asks for state sync or a raw stream")
 	case core_sync_model_problem(m.caps, m.model) != "": core_viewer_fail(c, req, .Unsupported, core_sync_model_problem(m.caps, m.model))
 	case !core_attach(c, s, req, m): core_viewer_fail(c, req, .Busy, "too many viewers on this session")
 	case:                            core_broadcast_row(c, s)

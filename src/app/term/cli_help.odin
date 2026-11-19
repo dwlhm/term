@@ -161,6 +161,8 @@ app_cli_help :: proc() -> int {
 	fmt.println("  term session <verb> …        sessions (below)")
 	fmt.println("  term run <program> …         run a term program (term run <program> --help)")
 	fmt.println("  term program <ls|check> …    the programs term run finds")
+	fmt.println("  term client <attach|ls|kick|detach> …   who is connected; show a session in a window or this terminal")
+	fmt.println("  term transport stdio …       a session link on stdin/stdout, for a pipe from elsewhere (ssh)")
 	fmt.println("  term skill <setup|status|show|remove>   agent skill for AI coding agents")
 	fmt.println("  term show | term split <right|down> [id] | term tab [id]")
 	fmt.println("  term quit [-f] | term kill\n")

@@ -12,7 +12,7 @@ import terminal "../../core/terminal"
 import ss "../../../packages/state_sync"
 
 // core_attach opens an attach channel to req's peer and answers ATTACHED;
-// the caller checked that core_sync_grant(m.caps) is not empty. false = no
+// the caller checked that the caps it asks for are not refused. false = no
 // free attach slot.
 core_attach :: proc(c: ^Core, s: ^Core_Session, req: ^ipc.Request, m: proto.Attach_Msg) -> bool {
 	slot := -1
@@ -20,7 +20,8 @@ core_attach :: proc(c: ^Core, s: ^Core_Session, req: ^ipc.Request, m: proto.Atta
 	if slot < 0 do return false
 	channel, ok := ipc.server_stream_open(&c.srv, req.peer, true)
 	if !ok do return false
-	granted := core_sync_grant(m.caps)
+	v := core_viewer_of(c, req.peer)
+	granted := core_sync_grant(m.caps, v != nil && v.role == .Viewer)
 	b: [20]u8
 	w := ipc.wire_writer(b[:])
 	ipc.ww_u32(&w, s.id); ipc.ww_u32(&w, channel); ipc.ww_u64(&w, transmute(u64)granted)
@@ -28,7 +29,6 @@ core_attach :: proc(c: ^Core, s: ^Core_Session, req: ^ipc.Request, m: proto.Atta
 	ipc.reply(&c.srv, req^, ipc.wire_bytes_written(&w))
 	a := &s.attaches[slot]
 	raw := .State_Sync not_in granted
-	v := core_viewer_of(c, req.peer)
 	observing := v != nil && v.grant.mode == .Observe // its grant lets it only watch (D15)
 	a^ = {used = true, observe = m.observe || raw || observing, peer = req.peer, channel = channel, size = m.size, active_ns = _now()}
 	core_apply_leader(c, s)
