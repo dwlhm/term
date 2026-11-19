@@ -399,6 +399,29 @@ Use `ssh -T` (no pty: a pty would rewrite the bytes). Exit codes: 0 the pipe
 or the core ended, 1 bad flags or principal (or no core could be started), 5
 the grant was refused.
 
+## Remote helpers: `term client connect | attach <scheme>:<target>`
+
+Term knows no network protocol. For `<scheme>:<target>` (scheme: a letter,
+then letters, digits, `+` or `-`) it runs `term-adapter-<scheme> connect
+<target> <dir>` from PATH, where `<dir>` is a fresh private (0700) directory.
+The helper:
+
+- creates `<dir>/core.sock` once it reaches the other machine: a unix socket
+  where each connection is a whole session link to it, HELLO included (so a
+  helper whose far end is past HELLO, like `term transport stdio`, answers
+  HELLO itself with the version of the preamble);
+- gets the user's terminal as stdin (a password or host-key prompt) and
+  stderr for stdout and stderr: it prints nothing else;
+- exits non-zero, before making the socket, when it cannot connect; ends on
+  SIGTERM (SIGKILL a second later); leaves nothing outside `<dir>`.
+
+`connect … [-- <command…>]` then runs the command (default `$SHELL`) with
+`TERM_SESSION_DIR=<dir>` and no `TERM_SESSION_ID`, so every term command in
+it reaches the other machine, and exits with its code; when the helper ends
+first, the command gets SIGHUP and connect exits 1. `attach <scheme>:<target>
+<id>` is connect running `term client attach <id> --tty`. Either way the
+helper is stopped and `<dir>` removed at the end.
+
 ## Example: list sessions in Python
 
 ```python

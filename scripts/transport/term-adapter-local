@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""term-adapter-local connect <core dir> <dir>: the smallest remote helper,
+for tests of `term client connect|attach local:<core dir>`: <dir>/core.sock
+forwards each connection to <core dir>/core.sock as it is (HELLO included).
+A real helper (term-contrib's term-adapter-ssh) reaches another machine.
+"""
+import os
+import selectors
+import signal
+import socket
+import sys
+
+
+def main(target, dir):
+    upstream = os.path.join(target, "core.sock")
+    if not os.path.exists(upstream):
+        sys.exit("term-adapter-local: no session core at %s" % target)
+    lsn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    lsn.bind(os.path.join(dir, "core.sock"))
+    lsn.listen(16)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    sel, peer = selectors.DefaultSelector(), {}
+    sel.register(lsn, selectors.EVENT_READ)
+    while True:
+        for key, _ in sel.select():
+            if key.fileobj is lsn:
+                a, _ = lsn.accept()
+                b = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                b.connect(upstream)
+                peer[a], peer[b] = b, a
+                sel.register(a, selectors.EVENT_READ)
+                sel.register(b, selectors.EVENT_READ)
+                continue
+            src = key.fileobj
+            data = src.recv(1 << 16)
+            if data:
+                peer[src].sendall(data)
+                continue
+            for s in (src, peer.pop(src)):
+                sel.unregister(s)
+                peer.pop(s, None)
+                s.close()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 4 or sys.argv[1] != "connect":
+        sys.exit("usage: term-adapter-local connect <core dir> <dir>")
+    main(sys.argv[2], sys.argv[3])
