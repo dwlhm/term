@@ -71,11 +71,15 @@ _screen :: proc(v: ^Vt, m: ^ss.Screen_Mirror, g: ^ss.Mirror_Grid, f: ^ss.Frame, 
 }
 
 // _row draws visible row i of grid 0 whole: its runs, then blank to the end.
+// A row as wide as the host is not erased after: with autowrap off the cursor
+// stays on the last column, and EL would erase the cell just written there.
 @(private = "file")
 _row :: proc(v: ^Vt, m: ^ss.Screen_Mirror, i: int, out: ^[dynamic]u8) {
 	_put(out, "\x1b[%d;1H", i + 1)
+	cells := 0
 	if r, held := ss.mirror_row(m, 0, i); held {
 		for run in r.runs {
+			cells += int(run.cells)
 			_sgr(m.styles[run.style], out)
 			uri := m.links[run.link] if run.link != 0 else ""
 			if uri != "" do _put(out, "\x1b]8;;%s\x1b\\", uri)
@@ -83,7 +87,7 @@ _row :: proc(v: ^Vt, m: ^ss.Screen_Mirror, i: int, out: ^[dynamic]u8) {
 			if uri != "" do append(out, "\x1b]8;;\x1b\\")
 		}
 	}
-	append(out, "\x1b[0m\x1b[K")
+	append(out, "\x1b[0m\x1b[K" if cells < v.cols else "\x1b[0m")
 }
 
 @(private = "file")

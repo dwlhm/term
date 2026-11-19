@@ -93,6 +93,23 @@ test_vt_host_shows_the_core_screen :: proc(t: ^testing.T) {
 	if _, ok3 := _show(t, r, h); !ok3 || !_same(t, r, h) do return
 }
 
+// A row as wide as the host keeps its last cell, drawn alone or redrawn
+// whole when the main screen comes back from the alternate one.
+@(test)
+test_vt_host_keeps_the_last_column :: proc(t: ^testing.T) {
+	r := rig_open(t, 6, 20)
+	defer rig_close(r)
+	h := _host_open(6, 20)
+	defer _host_close(h)
+	rig_feed(r, "abcdefghijklmnopqrstUVWXYZ\r\n$ ")
+	if _, ok := _show(t, r, h); !ok || !_same(t, r, h) do return
+	rig_feed(r, "\x1b[?1049h\x1b[2Jalt")
+	if _, ok := _show(t, r, h); !ok || !_same(t, r, h) do return
+	rig_feed(r, "\x1b[?1049l")
+	if _, ok := _show(t, r, h); !ok || !_same(t, r, h) do return
+	testing.expect_value(t, _text(&h.term, 0), "abcdefghijklmnopqrst")
+}
+
 @(test)
 test_vt_host_gets_the_program_modes_and_events :: proc(t: ^testing.T) {
 	r := rig_open(t, 4, 20)
