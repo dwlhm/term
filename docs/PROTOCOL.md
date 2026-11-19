@@ -143,6 +143,8 @@ whose model the core cannot serve (before 1.0: another major or minor) fails
 with 8 and a reason naming both versions. The core is the only parser: an attach never gets PTY bytes to
 parse and never types bytes. Caps (state_sync `Cap` bits) pick what it gets:
 
+The program's environment is the holder's (frozen when the holder starts), minus other terminals' identities and coding-agent session markers (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `AI_AGENT`, …; `src/platform/pty/pty_env.odin`), then Term's own (`TERM`, `TERM_PROGRAM`, …), then CREATE's `K=V` entries (a later entry replaces an earlier one with the same key; `TERM_SESSION_ID` is set last). The entry `TERM_SESSION_ENV=clean` is a request, not a variable: the holder removes it and passes on only `HOME USER LOGNAME SHELL PATH TMPDIR TZ LANG LANGUAGE LC_* XDG_* SSH_AUTH_SOCK __CF_USER_TEXT_ENCODING` and `TERM_SESSION_DIR TERM_CTL_SOCK TERM_SESSION_OWNED` of its own environment. It travels as an entry because the spawn body reaches holders byte for byte; an older holder sets it as a plain variable.
+
 - **State sync** (bit 0 `STATE_SYNC`, with 1 `SEMANTIC_INPUT`, 2 `IMAGES`,
   3 `SURFACES`, 4 `HISTORY`, 6 `IMAGE_SHM`): `DATA` (0) carries
   u32-length-prefixed frames (see "State sync frames"); you acknowledge each with `V_FRAME_ACK` (111)

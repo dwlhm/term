@@ -30,10 +30,16 @@ _session_spawn :: proc(h: ^Holder, id: u32, m: ^proto.Spawn_Msg) -> (s: ^Session
 		xpixel = int(m.xpixel),
 		ypixel = int(m.ypixel),
 	}
-	env := make([]string, m.envc + 1, context.temp_allocator)
-	copy(env, m.env[:m.envc])
-	env[m.envc] = fmt.tprintf("%s=%d", proto.SESSION_ID_ENV, id)
-	master, pid, err := pty.pty_spawn_raw(cfg, env)
+	env := make([dynamic]string, 0, m.envc + 1, context.temp_allocator)
+	for e in m.env[:m.envc] {
+		if e == proto.SESSION_ENV_CLEAN {
+			cfg.clean_env = true
+		} else {
+			append(&env, e)
+		}
+	}
+	append(&env, fmt.tprintf("%s=%d", proto.SESSION_ID_ENV, id))
+	master, pid, err := pty.pty_spawn_raw(cfg, env[:])
 	free_all(context.temp_allocator)
 	if err != .None do return nil, fmt.bprintf(h.msg_buf[:], "spawn failed: %v", err)
 	s = &h.sessions[index]

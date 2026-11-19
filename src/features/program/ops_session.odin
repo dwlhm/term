@@ -17,14 +17,15 @@ op_start_sessions :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) {
 	return core_start(pg, proto.MSG_LIST, nil, push_rows)
 }
 
-// op_start_session_open: {argv, cwd, name, env, cols, rows}; no argv = the
-// user's login shell. A core is started when none runs.
+// op_start_session_open: {argv, cwd, name, env, clean_env, cols, rows}; no
+// argv = the user's login shell. A core is started when none runs.
 op_start_session_open :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) {
-	if lua.type(L, 2) != .Table do return {}, "session_open takes {argv, cwd, name, env, cols, rows}"
+	if lua.type(L, 2) != .Table do return {}, "session_open takes {argv, cwd, name, env, clean_env, cols, rows}"
 	spec: proto.Spawn_Msg
 	argv, env := field_list(L, 2, "argv"), field_list(L, 2, "env")
 	if len(argv) > proto.STREAM_MAX_ARGV do return {}, fmt.tprintf("session_open: argv has over %d words", proto.STREAM_MAX_ARGV)
-	if len(env) > proto.STREAM_MAX_ENV do return {}, fmt.tprintf("session_open: env has over %d entries", proto.STREAM_MAX_ENV)
+	clean := field_bool(L, 2, "clean_env")
+	if len(env) + int(clean) > proto.STREAM_MAX_ENV do return {}, fmt.tprintf("session_open: env has over %d entries", proto.STREAM_MAX_ENV)
 	for a, i in argv do spec.argv[i] = a
 	spec.argc = len(argv)
 	if spec.argc == 0 {
@@ -32,6 +33,10 @@ op_start_session_open :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) {
 	}
 	for e, i in env do spec.env[i] = e
 	spec.envc = len(env)
+	if clean {
+		spec.env[spec.envc] = proto.SESSION_ENV_CLEAN
+		spec.envc += 1
+	}
 	spec.name = field_str(L, 2, "name")
 	spec.cwd = field_str(L, 2, "cwd")
 	spec.cwd = program_path(pg, spec.cwd) if len(spec.cwd) > 0 else pg.opts.cwd

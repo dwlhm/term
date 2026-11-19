@@ -1,8 +1,9 @@
 package term
 
-// `term session new [-d dir] [-s COLSxROWS] [-e KEY=VAL]… [-- prog args…]`:
+// `term session new [-d dir] [-s COLSxROWS] [-e KEY=VAL]… [--clean-env] [-- prog args…]`:
 // the core creates the session and the CLI prints its id. Without a program
-// the session runs $SHELL; -e entries win over the inherited environment.
+// the session runs $SHELL; -e entries win over the inherited environment, and
+// --clean-env inherits only the user, locale, paths and Term's own variables.
 // `term session new --endpoint <name>`: a virtual session (no program) that
 // lives until killed; an app takes its requests with `next --as <id>`.
 
@@ -36,6 +37,14 @@ _parse_new_dir :: proc(raw: string) -> (dir: string, ok: bool) {
 	return dir, true
 }
 
+@(private = "file")
+_add_env :: proc(spec: ^proto.Spawn_Msg, entry: string) -> bool {
+	if spec.envc == proto.STREAM_MAX_ENV do return false
+	spec.env[spec.envc] = entry
+	spec.envc += 1
+	return true
+}
+
 // app_cli_parse_new fills spec from the `new` arguments; false on bad usage.
 app_cli_parse_new :: proc(args: []string, spec: ^proto.Spawn_Msg) -> bool {
 	spec^ = {
@@ -44,6 +53,11 @@ app_cli_parse_new :: proc(args: []string, spec: ^proto.Spawn_Msg) -> bool {
 	}
 	rest := args
 	for len(rest) > 0 && rest[0] != "--" {
+		if rest[0] == "--clean-env" {
+			_add_env(spec, proto.SESSION_ENV_CLEAN) or_return
+			rest = rest[1:]
+			continue
+		}
 		if len(rest) < 2 do return false
 		switch rest[0] {
 		case "-d":
@@ -55,9 +69,7 @@ app_cli_parse_new :: proc(args: []string, spec: ^proto.Spawn_Msg) -> bool {
 				fmt.eprintln("-e takes K=V")
 				return false
 			}
-			if spec.envc == proto.STREAM_MAX_ENV do return false
-			spec.env[spec.envc] = rest[1]
-			spec.envc += 1
+			_add_env(spec, rest[1]) or_return
 		case "--name":
 			spec.name = rest[1]
 		case: return false

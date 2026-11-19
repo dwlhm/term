@@ -16,11 +16,14 @@ Verb_Help :: struct {
 SESSION_VERBS := [?]Verb_Help{
 	{
 		"new",
-		"[-d dir] [-s COLSxROWS] [-e K=V]… [--name name] [-- prog args…]",
+		"[-d dir] [-s COLSxROWS] [-e K=V]… [--name name] [--clean-env] [-- prog args…]",
 		"Start a background session; prints its id",
 		"The program keeps running after the CLI exits. " +
 			"Its environment has\nTERM_SESSION_ID=<id> " +
-			"(and TERM_PROGRAM=term).",
+			"(and TERM_PROGRAM=term). Markers of the agent session that started\n" +
+			"term (CLAUDECODE, CODEX_THREAD_ID, …) are never passed on.\n" +
+			"--clean-env passes only HOME, USER, SHELL, PATH, locale, XDG_*,\n" +
+			"SSH_AUTH_SOCK and Term's own variables (then -e).",
 	},
 	{
 		"kill",

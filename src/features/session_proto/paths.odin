@@ -17,6 +17,11 @@ SESSION_DIR_ENV :: "TERM_SESSION_DIR" // a private session (Standalone runs, tes
 // "1": one viewer process owns the session dir (client_use_private_session):
 // the core ends every session when that owner's last viewer link goes.
 SESSION_OWNED_ENV :: "TERM_SESSION_OWNED"
+// SESSION_ENV_CLEAN in a CREATE's env list asks for a clean environment
+// (`term session new --clean-env`); the holder takes it out before the spawn.
+// It is an env entry, not a field, because the spawn body reaches holders
+// byte for byte (HOLDER_VERSION): an older holder just sets the variable.
+SESSION_ENV_CLEAN :: "TERM_SESSION_ENV=clean"
 
 CTL_SOCK_ENV :: "TERM_CTL_SOCK" // the control socket, used as is
 

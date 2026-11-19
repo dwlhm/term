@@ -55,7 +55,7 @@ TERM_SKILL_CONTENT: string : (
 	"| Goal | Command |\n" +
 	"|---|---|\n" +
 	"| Who am I · list | `term session whoami` · `ls [--output json]` |\n" +
-	"| Start session | `new [-d dir] [-s CxR] [-e K=V]… [--name name] [-- prog args…]` |\n" +
+	"| Start session | `new [-d dir] [-s CxR] [-e K=V]… [--name name] [--clean-env] [-- prog args…]` |\n" +
 	"| Window layout | `term split <right|down> [id]` · `term tab [id]` · `term show` |\n" +
 	"| View in window | `attach <id>` |\n" +
 	"| Resize session | `resize <id> <COLSxROWS>` |\n" +

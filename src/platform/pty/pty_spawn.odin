@@ -22,31 +22,10 @@ _fd_set_nonblocking :: proc(fd: posix.FD) {
 	if flags := posix.fcntl(fd, .GETFL); flags >= 0 do posix.fcntl(fd, .SETFL, flags | c.int(posix.O_NONBLOCK))
 }
 
-// Our identity, set after the scrubbed user environment (extra_env wins over both).
-@(private = "file")
-TERM_ENV := [?]string{
-	"TERM=xterm-256color",
-	"COLORTERM=truecolor",
-	"TERM_PROGRAM=term",
-	"TERM_PROGRAM_VERSION=0.1.0",
-	"KITTY_WINDOW_ID=1",
-}
-
 _Pty_Pair :: struct {
 	master:     posix.FD,
 	slave:      posix.FD,
 	slave_path: [128]u8,
-}
-
-_is_foreign_term_env :: proc(entry: string) -> bool {
-	if strings.has_prefix(entry, "TERM=") || strings.has_prefix(entry, "COLORTERM=") do return true
-	if strings.has_prefix(entry, "TERM_PROGRAM=") || strings.has_prefix(entry, "TERM_PROGRAM_VERSION=") do return true
-	if strings.has_prefix(entry, "GHOSTTY_") || strings.has_prefix(entry, "KITTY_") do return true
-	if strings.has_prefix(entry, "WEZTERM_") || strings.has_prefix(entry, "ITERM_") do return true
-	if strings.has_prefix(entry, "ALACRITTY_") || strings.has_prefix(entry, "KONSOLE_") do return true
-	if strings.has_prefix(entry, "WARP_") || strings.has_prefix(entry, "TABBY_") do return true
-	if strings.has_prefix(entry, "WT_SESSION=") || strings.has_prefix(entry, "TERMINFO=") do return true
-	return false
 }
 
 _winsize :: proc(cols, rows, xpixel, ypixel: int) -> Winsize {
@@ -64,7 +43,7 @@ _winsize :: proc(cols, rows, xpixel, ypixel: int) -> Winsize {
 pty_spawn_raw :: proc(cfg: Pty_Config, extra_env: []string) -> (master_fd: i32, pid: i32, err: Pty_Error) {
 	argv := _exec_argv(cfg)
 	defer _free_cstrings(argv)
-	envp := _exec_env(extra_env)
+	envp := _exec_env(extra_env, cfg.clean_env)
 	defer _free_cstrings(envp)
 	exe := _exec_path(string(argv[0]), envp, cfg.cwd)
 	defer delete(exe)
@@ -142,32 +121,6 @@ _exec_path :: proc(prog: string, envp: []cstring, cwd: string) -> cstring {
 		delete(full)
 	}
 	return strings.clone_to_cstring(prog)
-}
-
-// env = user environment minus foreign terminal identities, then TERM_ENV,
-// then extra_env; a later entry drops every earlier entry with the same key.
-@(private = "file")
-_exec_env :: proc(extra_env: []string) -> []cstring {
-	out := make([dynamic]cstring)
-	if posix.environ != nil {
-		for i := 0; posix.environ[i] != nil; i += 1 {
-			entry := string(posix.environ[i])
-			if _is_foreign_term_env(entry) || _overridden(entry, TERM_ENV[:]) || _overridden(entry, extra_env) do continue
-			append(&out, strings.clone_to_cstring(entry))
-		}
-	}
-	for entry in TERM_ENV do if !_overridden(entry, extra_env) do append(&out, strings.clone_to_cstring(entry))
-	for entry in extra_env do if strings.index_byte(entry, '=') > 0 do append(&out, strings.clone_to_cstring(entry))
-	append(&out, nil)
-	return out[:]
-}
-
-@(private = "file")
-_overridden :: proc(entry: string, by: []string) -> bool {
-	eq := strings.index_byte(entry, '=')
-	if eq <= 0 do return false
-	for o in by do if len(o) > eq && o[eq] == '=' && o[:eq] == entry[:eq] do return true
-	return false
 }
 
 @(private = "file")

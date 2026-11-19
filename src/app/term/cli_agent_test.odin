@@ -20,6 +20,19 @@ test_cli_unescape :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_cli_parse_new_clean_env :: proc(t: ^testing.T) {
+	// A flag without a value, anywhere before --, and not taken as the program.
+	spec: proto.Spawn_Msg
+	testing.expect(t, app_cli_parse_new({"--clean-env", "-e", "A=1", "--", "env"}, &spec))
+	testing.expect_value(t, spec.envc, 2)
+	testing.expect_value(t, spec.env[0], proto.SESSION_ENV_CLEAN)
+	testing.expect_value(t, spec.argv[0], "env")
+	testing.expect(t, app_cli_parse_new({"-d", "/tmp", "--clean-env"}, &spec), "last flag, then the default shell")
+	testing.expect_value(t, spec.env[0], proto.SESSION_ENV_CLEAN)
+	testing.expect_value(t, spec.argv[1], "-l")
+}
+
+@(test)
 test_cli_parse_new :: proc(t: ^testing.T) {
 	spec: proto.Spawn_Msg
 	testing.expect(t, app_cli_parse_new({"-d", "/tmp", "-s", "200x50", "-e", "A=1", "-e", "B=", "--", "make", "test"}, &spec))

@@ -15,4 +15,6 @@ Pty_Config :: struct {
 	cols:   int,
 	xpixel: int,
 	ypixel: int,
+	// Inherit only ENV_CLEAN_KEEP of the holder's environment (pty_env.odin).
+	clean_env: bool,
 }

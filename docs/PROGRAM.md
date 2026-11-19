@@ -98,7 +98,7 @@ program at the latest.
 |---|---|
 | `p:sessions()` | every session: `{id, name, state, process, cwd, title, status, controller, listening, serving, pid, cols, rows, quiet, exit_code, last_exit}` (listening: workers waiting for requests; serving: requests it runs) |
 | `p:session(id or name)` | that one, or an error |
-| `p:session_open{argv, cwd, name, env, cols, rows}` | a new session (no `argv`: the login shell; a core is started when none runs); it outlives the program unless closed |
+| `p:session_open{argv, cwd, name, env, clean_env, cols, rows}` | a new session (no `argv`: the login shell; a core is started when none runs); it outlives the program unless closed. `clean_env = true` is `term session new --clean-env` |
 | `p:session_close(sess)` | kill it |
 | `p:snapshot(sess, {history = n})` | the screen now (read it with `term.screen`) |
 | `p:wait(sess, {since = gen, quiet = s, timeout = s})` | until the screen moved past `since` and stayed quiet for `quiet` (default 0.05 s), or `timeout` (default 10 s): `{gen, exited, exit_code}` |

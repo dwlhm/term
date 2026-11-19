@@ -182,10 +182,12 @@ contains :: proc(s, sub: string) -> bool {
 	return false
 }
 
-client_spawn :: proc(c: ^Client, id: u32, argv: []string, cols: u16 = 80, rows: u16 = 24) {
+client_spawn :: proc(c: ^Client, id: u32, argv: []string, cols: u16 = 80, rows: u16 = 24, env: []string = nil) {
 	m: proto.Spawn_Msg
 	for a, i in argv do m.argv[i] = a
 	m.argc = len(argv)
+	for e, i in env do m.env[i] = e
+	m.envc = len(env)
 	m.cols, m.rows = cols, rows
 	buf: [4096]u8
 	w := ipc.wire_writer(buf[:])

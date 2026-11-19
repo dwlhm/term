@@ -99,3 +99,91 @@ test_spawn_raw_runs_a_program_without_args_as_given :: proc(t: ^testing.T) {
 	pty.pty_hangup(master, pid)
 	posix.waitpid(posix.pid_t(pid), nil, {})
 }
+
+@(test)
+test_agent_session_markers_are_not_inherited :: proc(t: ^testing.T) {
+	for entry in ([]string{
+		"CLAUDECODE=1", "CLAUDE_CODE_SESSION_ID=abc", "CLAUDE_CODE_CHILD_SESSION=1",
+		"CLAUDE_CODE_MESSAGING_TOKEN=secret", "CODEX_THREAD_ID=t", "CODEX_SANDBOX=seatbelt",
+		"CODEX_SANDBOX_NETWORK_DISABLED=1",
+	}) {
+		testing.expectf(t, pty._is_agent_session_env(entry), "%s is an agent session marker", entry)
+	}
+	for entry in ([]string{
+		"CLAUDE_CODE_MAX_OUTPUT_TOKENS=8000", "CLAUDECODEX=1", "CODEX_HOME=/x", "HOME=/u", "CLAUDE_CODE_SESSION_ID",
+	}) {
+		testing.expectf(t, !pty._is_agent_session_env(entry), "%s passes", entry)
+	}
+}
+
+// env_values: every value of key in env-style output (one K=V per line).
+@(private = "file")
+env_values :: proc(out, key: string) -> []string {
+	vals := make([dynamic]string, context.temp_allocator)
+	rest := out
+	for line in strings.split_lines_iterator(&rest) {
+		l := strings.trim_right(line, "\r")
+		if strings.has_prefix(l, key) && len(l) > len(key) && l[len(key)] == '=' do append(&vals, l[len(key) + 1:])
+	}
+	return vals[:]
+}
+
+@(test)
+test_spawn_raw_last_extra_env_entry_wins :: proc(t: ^testing.T) {
+	// The holder appends TERM_SESSION_ID after the client's -e entries: a
+	// client's own TERM_SESSION_ID must not survive as a second entry.
+	cfg := pty.Pty_Config{shell = "/usr/bin/env", cols = 80, rows = 24}
+	master, pid, err := pty.pty_spawn_raw(cfg, {"TERM_SESSION_ID=client", "A=1", "A=2", "TERM_SESSION_ID=7", "END=1"})
+	testing.expect_value(t, err, pty.Pty_Error.None)
+	out := read_until(master, "END=1", 3000)
+	testing.expectf(t, slice_eq(env_values(out, "TERM_SESSION_ID"), {"7"}), "one TERM_SESSION_ID, the last: %q", out)
+	testing.expectf(t, slice_eq(env_values(out, "A"), {"2"}), "one A, the last: %q", out)
+	pty.pty_hangup(master, pid)
+	posix.waitpid(posix.pid_t(pid), nil, {})
+}
+
+@(test)
+test_spawn_raw_drops_the_holders_agent_markers :: proc(t: ^testing.T) {
+	// A holder started from an agent's shell has its markers; the child must not.
+	posix.setenv("CLAUDE_CODE_CHILD_SESSION", "1", true)
+	posix.setenv("CLAUDE_CODE_MAX_OUTPUT_TOKENS", "8000", true)
+	defer posix.unsetenv("CLAUDE_CODE_CHILD_SESSION")
+	defer posix.unsetenv("CLAUDE_CODE_MAX_OUTPUT_TOKENS")
+	cfg := pty.Pty_Config{shell = "/usr/bin/env", cols = 80, rows = 24}
+	master, pid, err := pty.pty_spawn_raw(cfg, {"END=1"})
+	testing.expect_value(t, err, pty.Pty_Error.None)
+	out := read_until(master, "END=1", 3000)
+	testing.expectf(t, len(env_values(out, "CLAUDE_CODE_CHILD_SESSION")) == 0, "agent marker dropped: %q", out)
+	testing.expectf(t, slice_eq(env_values(out, "CLAUDE_CODE_MAX_OUTPUT_TOKENS"), {"8000"}), "agent setting kept: %q", out)
+	pty.pty_hangup(master, pid)
+	posix.waitpid(posix.pid_t(pid), nil, {})
+}
+
+@(private = "file")
+slice_eq :: proc(a, b: []string) -> bool {
+	if len(a) != len(b) do return false
+	for x, i in a do if x != b[i] do return false
+	return true
+}
+
+@(test)
+test_spawn_raw_clean_env_keeps_only_the_allowlist :: proc(t: ^testing.T) {
+	posix.setenv("SECRET_TOKEN_FOR_TEST", "x", true)
+	posix.setenv("TERM_SESSION_DIR", "/tmp/term-test-dir", true)
+	posix.setenv("LC_CTYPE", "UTF-8", true)
+	defer posix.unsetenv("SECRET_TOKEN_FOR_TEST")
+	defer posix.unsetenv("TERM_SESSION_DIR")
+	defer posix.unsetenv("LC_CTYPE")
+	cfg := pty.Pty_Config{shell = "/usr/bin/env", cols = 80, rows = 24, clean_env = true}
+	master, pid, err := pty.pty_spawn_raw(cfg, {"MINE=1", "END=1"})
+	testing.expect_value(t, err, pty.Pty_Error.None)
+	out := read_until(master, "END=1", 3000)
+	testing.expectf(t, len(env_values(out, "SECRET_TOKEN_FOR_TEST")) == 0, "token dropped: %q", out)
+	testing.expectf(t, slice_eq(env_values(out, "TERM_SESSION_DIR"), {"/tmp/term-test-dir"}), "Term's own dir kept: %q", out)
+	testing.expectf(t, slice_eq(env_values(out, "LC_CTYPE"), {"UTF-8"}), "locale kept: %q", out)
+	testing.expectf(t, slice_eq(env_values(out, "MINE"), {"1"}), "-e entries still win: %q", out)
+	testing.expectf(t, slice_eq(env_values(out, "TERM_PROGRAM"), {"term"}), "Term's identity set: %q", out)
+	testing.expectf(t, len(env_values(out, "HOME")) == 1, "HOME kept: %q", out)
+	pty.pty_hangup(master, pid)
+	posix.waitpid(posix.pid_t(pid), nil, {})
+}
