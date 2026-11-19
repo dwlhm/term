@@ -23,6 +23,12 @@ most 1 MiB of payload. Requests and answers use channel 0. Every integer is
 little-endian. `bool` is one byte (0 or 1). `str` is a `u32` byte length
 followed by UTF-8 bytes, without a terminator. Enums are `u8`.
 
+Kinds 0 `DATA`, 1 `CREDIT` and 2 `CLOSE` belong to channels (see attaches);
+kind 255 carries a file descriptor: its payload is `[kind u8]` + body and the
+fd comes with its first byte (SCM_RIGHTS on the unix socket; the n-th kind
+255 frame owns the n-th fd received). Only a client that asked for fds gets
+them (`IMAGE_SHM`).
+
 **Every channel 0 frame after HELLO starts with `u32 req`**, in both
 directions. You pick a new non-zero `req` per request; every answer to it
 carries the same `req`, so answers never mix, whatever else is in flight on
@@ -57,6 +63,7 @@ empty `CREDIT` (1) on channel 0 (four zero bytes), which means nothing else.
 | `OK` (85) | empty, unless the request says otherwise |
 | `FAIL` (84) | u8 code · str reason |
 | `EVENT` (83), `req` 0 | a session row that changed (sent to every client: skip it, or follow rows) |
+| `REMOVED` (86), `req` 0 | u32 id: that session is gone |
 
 Each request gets exactly one final answer: its answer kind or `FAIL`. Some
 get progress answers before it (`TELL`, `RESULT`). The core answers by itself
@@ -99,13 +106,32 @@ attaches and leaves it connected. Both answer `OK` or 1 Not_Found.
 `LIST` (60) answers `SESSIONS` (80): u32 count, then one row per session. A row is:
 `u32 id · u8 state (1 Idle, 2 Busy, 3 Exited) · bool active · bool attached · u32 pid · u32 elapsed_s · u32 quiet_s · i32 exit_code · u16 cols · u16 rows · u32 cmd_seq · i32 last_cmd_exit · bool has_cmd_exit · str name · str process · str cwd · str title · str status (OSC 7501) · str controller (the lease owner) · bool controller_pass · u32 listening (workers waiting in NEXT) · u32 serving (requests to it that run)`
 
+### Session verbs
+
+Each body starts with the u32 session id. A size is u16 cols · u16 rows ·
+u16 xpixel · u16 ypixel. A prompt state is u8 0 None, 1 Prompt, 2 Input, 3
+Executing.
+
+| request | body after the id | answer |
+|---|---|---|
+| `KILL` (62) | — | `OK` |
+| `SHUTDOWN` (64) | no id, empty: end the core and every session | `OK` |
+| `READ` (66) | u32 history lines · bool last (only the last command's output) | `TEXT` (87): the plain text, the rest of the body |
+| `OBSERVE` (65) | u32 history lines | `OBSERVE_RESULT` (88): a session row · u16 cols · u16 rows · bool alt screen · u8 prompt state · bool has exit · i32 exit code · u32 cmd_seq · str text |
+| `SEND` (67) | the rest of the body: bytes for the program, as typed | `OK` |
+| `SESSION_SIGNAL` (68) | i32 signal, to the foreground process group | `OK` |
+| `SESSION_SIZE` (69) | a size; only while no attach owns the size | `OK` |
+| `WATCH` (77) | u8 events (bit 0 prompt, 1 executing, 2 exit) · u32 timeout ms · bool has since · u32 since (a prompt with cmd_seq > since answers at once) | `WATCH_RESULT` (90): u32 id · u8 event (0, 1, 2) · i32 exit code · u8 prompt state · u32 cmd_seq; FAIL 7 when the time is up |
+| `ELEMENTS` (110) | — | `ELEMENTS_RESULT` (97): u32 n, then per element u32 ref · u8 role (0 panel, 1 dialog, 2 button, 3 checkbox, 4 radio, 5 input, 6 listitem, 7 tab, 8 scrollbar, 9 statusbar, 10 link, 11 prompt, 12 output) · u16 row · u16 col · u16 width · u16 height · u8 state (1 focused, 2 selected, 4 checked) · str name · str text |
+
 ### Reactive Command Tracking
 Each session tracks command execution sequence and completion:
 - `cmd_seq`: Monotonically incrementing command sequence number (from OSC 133 prompt markers).
 - `has_cmd_exit`: True when the previous command has finished with an exit status.
 - `last_cmd_exit`: The exit status of the previous command.
 
-`CREATE` (61: a Spawn_Msg, then u64 caps · u64 budget min · u64 budget max ·
+`CREATE` (61: str name · u32 argc · argc × str · u32 envc · envc × str
+"K=V" · str cwd · size, then u64 caps · u64 budget min · u64 budget max ·
 u32 model) and `ATTACH` (63: u32 session · size · bool observe · u64 caps ·
 u64 budget min · u64 budget max · u32 model) answer `ATTACHED` (82): u32
 session · u32 channel · u64 granted caps · u32 core model. `model` is the
@@ -115,12 +141,14 @@ with 8 and a reason naming both versions. The core is the only parser: an attach
 parse and never types bytes. Caps (state_sync `Cap` bits) pick what it gets:
 
 - **State sync** (bit 0 `STATE_SYNC`, with 1 `SEMANTIC_INPUT`, 2 `IMAGES`,
-  6 `IMAGE_SHM` …): `DATA` (0) carries u32-length-prefixed state_sync frames
-  (`packages/state_sync/wire`); you acknowledge each with `V_FRAME_ACK` (111)
+  3 `SURFACES`, 4 `HISTORY`, 6 `IMAGE_SHM`): `DATA` (0) carries
+  u32-length-prefixed frames (see "State sync frames"); you acknowledge each with `V_FRAME_ACK` (111)
   and send input as `V_EVENT` (112), one semantic input the core encodes for
   the program's modes and sanitizes (a raw input keeps only what a person
   could type). `V_HISTORY_REQ` (113) and `V_IMAGE_REQ` (114) fetch history and
-  image pixels.
+  image pixels; with `IMAGE_SHM` the pixels come as `V_IMAGE_FD` (115), an fd
+  message (kind 255, see Framing) of u64 hash · u32 size with a read-only shm
+  fd, else in frames.
 - **Raw stream** (bit 5 `RAW_STREAM` alone): read-only (always observe);
   `DATA` is the program's output as it came, for recorders that parse it
   themselves. A reader that falls behind has the stream closed (no repaint).
@@ -132,9 +160,68 @@ what you consumed. `V_RESIZE` (71, a size with pixels) makes the attach the
 size owner. Detaching is `CLOSE` (2) on the channel; the core closes it the
 same way when the session ends.
 
-The other verbs (`observe`, `read`, `send`, `signal`, `watch`, `new`) are in
-`src/features/session_proto/msg.odin` and `msg_req.odin`, next to the message
-numbers.
+The budget (bytes, min ≤ max; max 0 = the default 256 KiB … 1 MiB) is how much
+history the core backfills into your frames after the screen.
+
+### State sync frames
+
+On an attach channel, `DATA` bytes are a stream of messages, each a u32
+length then that many bytes; a message is one frame. A frame is a list of
+records, each `[kind u8][u32 length][body]`; skip a record whose kind you do
+not know (a newer core). In order:
+
+| record | body |
+|---|---|
+| 1 `BEGIN` | u64 seq · u64 base_seq · u32 epoch |
+| 2 `STYLE`* | u16 id · color fg · color bg · color underline · u8 underline (0 none, 1 single, 2 double, 3 curly, 4 dotted, 5 dashed) · u8 flags (bit 0 bold, 1 dim, 2 italic, 3 underline, 4 inverse, 5 strike, 6 blink, 7 hidden) |
+| 3 `LINK`* | u16 id · str uri (the core allows only safe schemes) |
+| 4 `VIEW`* | u16 grid (0 = the main screen) · i64 top_line · i64 history_count · u16 rows · u16 cols · u32 n · n × row |
+| 5 `CURSOR` | u16 grid · u16 row · u16 col (0-based, on the visible rows) · u8 shape (0 block, 1 beam, 2 underline) · bool blink · bool visible |
+| 6 `HINTS`? | bool mouse captured · bool alt screen · bool sync output (?2026 held: keep showing what you show) · str pointer shape · 3 × u8 default fg · 3 × u8 default bg · u8 lines per wheel step (0 = yours) · bool app cursor · u8 kitty keyboard flags · u8 mouse mode (0 none, 1 ?9, 2 ?1000, 3 ?1002, 4 ?1003) · u8 mouse format (0 X10, 1 SGR, 2 SGR pixels) · bool bracketed paste · bool focus reports · u16 focused grid. Absent: unchanged |
+| 7 `GRID`* | u8 op (0 create, 1 update, 2 destroy) · u16 id · u8 kind (0 split, 1 popup) · u16 parent · u8 dir · u8 ratio · i32 z · u8 anchor · 4 × i32 rect · u8 chrome · bool visible · str title: an OSC 8400 surface (cap `SURFACES`) |
+| 8 `IMAGE`* | u32 id · u32 width · u32 height · u64 hash · u8 anim · u32 loops · u32 current · u32 n · n × (u32 delay ms · u32 x · u32 y · u32 width · u32 height · u8 composition · u8 channels · u64 pixel hash · u32 size) (cap `IMAGES`; pixels by `V_IMAGE_REQ`) |
+| 9 `PLACE`* | u32 id · u32 image · u16 grid · i64 line · u16 col · u16 cols · u16 rows · i32 z · 4 × u32 source rect |
+| 10 `UNPLACE`*, 12 `UNDEFINE`* | u32 id: a placement, an image gone |
+| 11 `EVENT`* | u16 kind, then: 1 title (str) · 2 notify (str title · str body) · 3 clipboard (u8 target · bytes) · 4 bell; skip kinds you do not know |
+
+A color is u8 kind (0 default, 1 palette, 2 rgb) · u8 index · 3 × u8 rgb. A
+row is i64 line · u64 gen · u8 flags (bit 0 wrapped into the next line, 1 a
+prompt) · u32 n · n × run, and a run is u16 style · u16 link (0 none) · u16
+cells · str text (UTF-8; a wide character is 2 cells; a row ends at its last
+cell with content, the rest is blank in the default style).
+
+**Applying a frame.** Rows are addressed by `line`, which never changes while
+the epoch lasts: a grid shows lines [top_line, top_line + rows), and what is
+above top_line is history. A frame with `base_seq` 0 or an `epoch` other than
+the last one replaces everything you hold (resize reflow, alt screen, a
+cleared history). Any other frame starts from the frame you applied last
+(`base_seq` = its seq). For each `VIEW`: move the window to the new top_line
+and rows (rows that leave the top become history; rows below a smaller
+screen go), then put each changed row at its line (a line above top_line is
+backfilled history). Rows not sent did not change. Then send `V_FRAME_ACK`
+(111, u64 seq) and `CREDIT` for the bytes: the core keeps at most one frame
+unacknowledged in flight, and a frame you missed (dropped behind a full
+backlog) is followed by a new epoch, never by a gap. Ask for older history
+with `V_HISTORY_REQ` (113, i64 from · i64 to: lines [from, to)).
+
+**Input.** `V_EVENT` (112) is one record, optionally after a 9 `GRID` record
+(u16 grid: for that surface):
+
+| record | body |
+|---|---|
+| 1 key | u8 key · u32 char · u8 mods (bit 0 shift, 1 alt, 2 ctrl, 3 super) · u8 kind (1 press, 2 repeat, 3 release). key: 0 none, 1 a character (char: its unshifted lowercase value), 2 enter, 3 tab, 4 backspace, 5 escape, 6 insert, 7 delete, 8 home, 9 end, 10 page up, 11 page down, 12 up, 13 down, 14 left, 15 right, 16–27 F1–F12, 28 caps lock, 29 scroll lock, 30 num lock, 31 print screen, 32 pause, 33 menu |
+| 2 mouse | u8 kind (0 press, 1 release, 2 motion) · u8 button (0 left, 1 middle, 2 right, 3 none) · u8 mods · u32 col · u32 row (1-based cells) · u32 px · u32 py |
+| 3 wheel | i16 steps (positive = up) · u8 mods · u32 col · u32 row · u32 px · u32 py |
+| 4 paste | str text |
+| 5 focus | bool focused |
+| 6 resize | size: this attach's size, as `V_RESIZE` |
+| 7 raw | bytes as a person typed them (the core keeps only what a keyboard makes) |
+| 8 surface | u8 op · u16 grid · u16 cols · u16 rows |
+
+The core encodes each input for the program's modes (the `HINTS` you were
+sent). `V_EVENT` has no answer: an input the program did not ask for (mouse
+while it does not track the mouse, focus without ?1004), a malformed one, or
+any input from an observing attach, is dropped.
 
 ## Requests: tell, next, answer, result
 
