@@ -13,6 +13,7 @@ import "base:intrinsics"
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
+import "core:strconv"
 import "core:strings"
 import "core:sys/posix"
 import "core:time"
@@ -48,6 +49,33 @@ remote_target :: proc(s: string) -> (scheme, target: string, ok: bool) {
 		if !letter && (i == 0 || !(b >= '0' && b <= '9' || b == '+' || b == '-')) do return
 	}
 	return s[:at], s[at + 1:], true
+}
+
+// _client_attach_remote: attach <scheme>:<target> <id> [--tty]: a window of
+// its own (term --attach-window, a secondary window on that machine's core),
+// or this terminal with --tty (the default where there is no window: SSH).
+@(private)
+_client_attach_remote :: proc(scheme, target: string, args: []string) -> int {
+	id := ""
+	tty := false
+	for a in args {
+		if a == "--tty" {
+			tty = true
+		} else if _, is_id := _parse_id(a); is_id && id == "" {
+			id = a
+		} else {
+			fmt.eprintln(APP_CLIENT_USAGE)
+			return 1
+		}
+	}
+	if id == "" {
+		fmt.eprintln(APP_CLIENT_USAGE)
+		return 1
+	}
+	if os.get_env("SSH_TTY", context.temp_allocator) != "" && posix.isatty(0) do tty = true
+	exe, _ := os.get_executable_path(context.temp_allocator)
+	if tty do return remote_run(scheme, target, {exe, "client", "attach", id, "--tty"})
+	return remote_run(scheme, target, {exe, "--attach-window", id})
 }
 
 // _client_connect: connect <scheme>:<target> [-- command…] (default $SHELL).
@@ -153,12 +181,32 @@ _remote_env :: proc(dir: string) -> []string {
 	return out[:]
 }
 
-// _remote_dir: a fresh 0700 dir with a short path (a unix socket goes in it).
+// _remote_dir: a fresh 0700 dir with a short path (a unix socket goes in
+// it), named for this process; first the dirs of connects that died without
+// removing theirs (a session kill is SIGHUP then SIGKILL at once) go.
 @(private = "file")
 _remote_dir :: proc() -> string {
-	tmpl := strings.clone_to_cstring(fmt.tprintf("/tmp/term-%d-r-XXXXXX", posix.getuid()), context.temp_allocator)
+	_sweep_stale()
+	tmpl := strings.clone_to_cstring(fmt.tprintf("/tmp/term-%d-r-%d-XXXXXX", posix.getuid(), posix.getpid()), context.temp_allocator)
 	d := posix.mkdtemp(([^]u8)(tmpl))
 	return strings.clone_from_cstring(cstring(d), context.temp_allocator) if d != nil else ""
+}
+
+// _sweep_stale removes /tmp/term-<uid>-r-<pid>-* dirs whose pid is gone.
+@(private = "file")
+_sweep_stale :: proc() {
+	prefix := fmt.tprintf("term-%d-r-", posix.getuid())
+	files, err := os.read_directory_by_path("/tmp", -1, context.temp_allocator)
+	if err != nil do return
+	for f in files {
+		if !strings.has_prefix(f.name, prefix) || f.type != .Directory do continue
+		rest := f.name[len(prefix):]
+		dash := strings.index_byte(rest, '-')
+		if dash <= 0 do continue
+		pid, ok := strconv.parse_int(rest[:dash])
+		if !ok || pid <= 0 do continue
+		if posix.kill(posix.pid_t(pid), posix.Signal(0)) != .OK && posix.errno() == .ESRCH do _remote_dir_remove(f.fullpath)
+	}
 }
 
 // _remote_dir_remove: the dir and what a helper left in it (no subdirs).

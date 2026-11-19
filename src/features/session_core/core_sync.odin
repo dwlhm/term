@@ -15,8 +15,9 @@ import session "../session"
 import terminal "../../core/terminal"
 import ipc "../../platform/ipc"
 
-// CORE_SYNC_CAPS: what this core can serve on a state-sync attach today.
-CORE_SYNC_CAPS :: ss.Caps{.State_Sync, .Semantic_Input, .Images, .Image_Shm}
+// CORE_SYNC_CAPS: what this core can serve on a state-sync attach today
+// (surfaces and history go to every state-sync attach; granting them says so).
+CORE_SYNC_CAPS :: ss.Caps{.State_Sync, .Semantic_Input, .Images, .Image_Shm, .Surfaces, .History}
 
 // core_sync_grant: the caps an ATTACH asking for want gets: state sync, or
 // else a read-only raw stream of the program's bytes (Q4); empty = neither

@@ -19,10 +19,13 @@ def main(target, dir):
     lsn.bind(os.path.join(dir, "core.sock"))
     lsn.listen(16)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    parent = os.getppid()
     sel, peer = selectors.DefaultSelector(), {}
     sel.register(lsn, selectors.EVENT_READ)
     while True:
-        for key, _ in sel.select():
+        if os.getppid() != parent:
+            return  # connect is gone (killed -9): so is this helper
+        for key, _ in sel.select(timeout=0.5):
             if key.fileobj is lsn:
                 a, _ = lsn.accept()
                 b = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

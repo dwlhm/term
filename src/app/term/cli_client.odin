@@ -10,14 +10,14 @@ import posix "core:sys/posix"
 import client_vt "../../features/client_vt"
 import ctrl_feat "../../features/control"
 
-APP_CLIENT_USAGE :: "usage: term client attach <id> [--tty] | attach <scheme>:<target> <id> | connect <scheme>:<target> [-- <command…>] | ls [--output json] | kick <client> | detach <client> [<session>]"
+APP_CLIENT_USAGE :: "usage: term client attach [<scheme>:<target>] <id> [--tty] | connect <scheme>:<target> [-- <command…>] | ls [--output json] | kick <client> | detach <client> [<session>]"
 
 app_cli_client :: proc(args: []string) -> int {
 	if len(args) > 0 && (args[0] == "--help" || args[0] == "-h") {
 		fmt.println(APP_CLIENT_USAGE)
 		fmt.println("  attach <id>        show session <id> in a window of Term")
 		fmt.println("  attach <id> --tty  show it in this terminal (the default over SSH); Enter then ~. detaches")
-		fmt.println("  attach ssh:host <id>          show session <id> of another machine in this terminal")
+		fmt.println("  attach ssh:host <id> [--tty]  the same for session <id> of another machine")
 		fmt.println("  connect ssh:host [-- <cmd…>]  run cmd (default: $SHELL) with every term command reaching that machine")
 		fmt.println("                     (runs term-adapter-<scheme> from PATH; see docs/PROTOCOL.md, Remote helpers)")
 		fmt.println("  ls                 the clients connected to the session core")
@@ -41,18 +41,7 @@ app_cli_client :: proc(args: []string) -> int {
 @(private = "file")
 _client_attach :: proc(args: []string) -> int {
 	if len(args) > 0 {
-		if scheme, target, remote := remote_target(args[0]); remote {
-			if len(args) != 2 {
-				fmt.eprintln(APP_CLIENT_USAGE)
-				return 1
-			}
-			if _, is_id := _parse_id(args[1]); !is_id {
-				fmt.eprintln(APP_CLIENT_USAGE)
-				return 1
-			}
-			exe, _ := os.get_executable_path(context.temp_allocator)
-			return remote_run(scheme, target, {exe, "client", "attach", args[1], "--tty"})
-		}
+		if scheme, target, remote := remote_target(args[0]); remote do return _client_attach_remote(scheme, target, args[1:])
 	}
 	id: u32
 	have, tty := false, false
