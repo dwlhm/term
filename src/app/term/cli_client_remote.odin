@@ -9,6 +9,7 @@ package term
 // the helper is stopped and the dir removed; when the helper ends first, so
 // does the command.
 
+import "base:intrinsics"
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
@@ -17,6 +18,25 @@ import "core:sys/posix"
 import "core:time"
 
 REMOTE_READY_WAIT :: 20 * time.Second
+
+// _remote_sig: the last SIGHUP or SIGTERM connect got (0 = none): passed on
+// to the command, and connect still stops the helper and removes the dir.
+// SIGINT is caught and dropped: the command, in the same terminal, gets it
+// itself (a caught signal is reset by exec; an ignored one would be kept).
+@(private = "file")
+_remote_sig: i32
+
+@(private = "file")
+_on_remote_signal :: proc "c" (sig: posix.Signal) {
+	if sig != .SIGINT do intrinsics.atomic_store(&_remote_sig, i32(sig))
+}
+
+@(private = "file")
+_remote_signals :: proc() {
+	act := posix.sigaction_t{sa_handler = _on_remote_signal}
+	posix.sigemptyset(&act.sa_mask)
+	for sig in ([]posix.Signal{.SIGHUP, .SIGTERM, .SIGINT}) do posix.sigaction(sig, &act, nil)
+}
 
 // remote_target: "<scheme>:<target>" (scheme: a letter, then letters,
 // digits, + or -); ok = false for anything else (a local session id).
@@ -59,6 +79,7 @@ remote_run :: proc(scheme, target: string, cmd: []string) -> int {
 		fmt.eprintfln("term: no term-adapter-%s on PATH (the helper for %s: targets)", scheme, scheme)
 		return 1
 	}
+	_remote_signals()
 	dir := _remote_dir()
 	if dir == "" {
 		fmt.eprintln("term: cannot make a private dir for the connection")
@@ -88,6 +109,7 @@ remote_run :: proc(scheme, target: string, cmd: []string) -> int {
 @(private = "file")
 _run_while :: proc(child, helper: os.Process, target: string) -> int {
 	for {
+		if sig := intrinsics.atomic_exchange(&_remote_sig, 0); sig != 0 do _ = posix.kill(posix.pid_t(child.pid), posix.Signal(sig))
 		if st, err := os.process_wait(child, 50 * time.Millisecond); err == nil && st.exited do return st.exit_code
 		if st, err := os.process_wait(helper, 0); err == nil && st.exited {
 			fmt.eprintfln("term: the connection to %s ended", target)
@@ -102,7 +124,7 @@ _run_while :: proc(child, helper: os.Process, target: string) -> int {
 _wait_ready :: proc(h: os.Process, dir: string) -> bool {
 	sock := filepath.join({dir, "core.sock"}, context.temp_allocator) or_else ""
 	start := time.tick_now()
-	for time.tick_since(start) < REMOTE_READY_WAIT {
+	for time.tick_since(start) < REMOTE_READY_WAIT && intrinsics.atomic_load(&_remote_sig) == 0 {
 		if os.exists(sock) do return true
 		if st, err := os.process_wait(h, 20 * time.Millisecond); err == nil && st.exited do return false
 	}
