@@ -170,3 +170,110 @@ test_env_override_and_too_long :: proc(t: ^testing.T) {
 	testing.expect_value(t, path, "")
 	os.unset_env(proto.CTL_SOCK_ENV)
 }
+
+// scratch_env points TMPDIR at a fresh dir and clears both overrides; the
+// returned base is removed by the caller.
+@(private = "file")
+scratch_env :: proc(t: ^testing.T) -> string {
+	base := unique_dir(t)
+	os.set_env("TMPDIR", base)
+	os.unset_env(proto.CTL_SOCK_ENV)
+	os.unset_env(proto.SESSION_DIR_ENV)
+	return base
+}
+
+@(private = "file")
+Env_All :: struct { tmp, sock, dir: Env_Snapshot }
+
+@(private = "file")
+env_save_all :: proc() -> Env_All {
+	return {env_save("TMPDIR"), env_save(proto.CTL_SOCK_ENV), env_save(proto.SESSION_DIR_ENV)}
+}
+
+@(private = "file")
+env_restore_all :: proc(s: Env_All) {
+	env_restore("TMPDIR", s.tmp)
+	env_restore(proto.CTL_SOCK_ENV, s.sock)
+	env_restore(proto.SESSION_DIR_ENV, s.dir)
+}
+
+// The control socket lives in the session dir: a sandbox's TERM_SESSION_DIR
+// never reaches the shared GUI (quit-scope EC-3..5).
+@test
+test_ctl_socket_follows_session_dir :: proc(t: ^testing.T) {
+	saved := env_save_all()
+	defer env_restore_all(saved)
+	base := scratch_env(t)
+	defer os.remove_all(base)
+
+	buf: [512]u8
+	sess := fmt.tprintf("%s/sess", base)
+	os.set_env(proto.SESSION_DIR_ENV, sess)
+	path, err := proto.ctl_socket_path(buf[:])
+	testing.expect_value(t, err.kind, ipc.Error_Kind.None)
+	testing.expect_value(t, path, fmt.tprintf("%s/ctl.sock", sess))
+
+	os.set_env(proto.SESSION_DIR_ENV, "")
+	path, err = proto.ctl_socket_path(buf[:])
+	testing.expect_value(t, path, fmt.tprintf("%s/term-%d/ctl.sock", base, int(posix.getuid())))
+
+	os.set_env(proto.SESSION_DIR_ENV, sess)
+	os.set_env(proto.CTL_SOCK_ENV, "/x/y.sock")
+	path, err = proto.ctl_socket_path(buf[:])
+	testing.expect_value(t, path, "/x/y.sock")
+}
+
+// A dir too long for a socket fails instead of falling back to the shared
+// dir (EC-5, incident 2026-11-24).
+@test
+test_ctl_socket_long_session_dir_fails :: proc(t: ^testing.T) {
+	saved := env_save_all()
+	defer env_restore_all(saved)
+	base := scratch_env(t)
+	defer os.remove_all(base)
+
+	os.set_env(proto.SESSION_DIR_ENV, fmt.tprintf("%s/%s", base, strings.repeat("d", 90, context.temp_allocator)))
+	buf: [512]u8
+	path, err := proto.ctl_socket_path(buf[:])
+	testing.expect_value(t, err.kind, ipc.Error_Kind.Unsafe_Path)
+	testing.expect_value(t, path, "")
+}
+
+// An override longer than the env buffer is an error, not "unset" (EC-15).
+@test
+test_session_dir_long_env_is_rejected :: proc(t: ^testing.T) {
+	saved := env_save_all()
+	defer env_restore_all(saved)
+	base := scratch_env(t)
+	defer os.remove_all(base)
+
+	buf: [512]u8
+	long := strings.repeat("a", 300, context.temp_allocator)
+	os.set_env(proto.SESSION_DIR_ENV, fmt.tprintf("/%s", long))
+	dir, err := proto.session_dir(buf[:])
+	testing.expect_value(t, err.kind, ipc.Error_Kind.Unsafe_Path)
+	testing.expect_value(t, dir, "")
+	_, err = proto.ctl_socket_path(buf[:])
+	testing.expect_value(t, err.kind, ipc.Error_Kind.Unsafe_Path)
+
+	os.unset_env(proto.SESSION_DIR_ENV)
+	os.set_env(proto.CTL_SOCK_ENV, fmt.tprintf("/%s", long))
+	_, err = proto.ctl_socket_path(buf[:])
+	testing.expect_value(t, err.kind, ipc.Error_Kind.Unsafe_Path)
+}
+
+// Tier logs stay in the shared dir whatever the overrides (EC-14).
+@test
+test_log_path_stays_shared :: proc(t: ^testing.T) {
+	saved := env_save_all()
+	defer env_restore_all(saved)
+	base := scratch_env(t)
+	defer os.remove_all(base)
+
+	want := fmt.tprintf("%s/term-%d/core.log", base, int(posix.getuid()))
+	buf: [512]u8
+	testing.expect_value(t, proto.log_path(buf[:], proto.CORE_LOG), want)
+	os.set_env(proto.SESSION_DIR_ENV, fmt.tprintf("%s/sess", base))
+	os.set_env(proto.CTL_SOCK_ENV, fmt.tprintf("%s/other/ctl.sock", base))
+	testing.expect_value(t, proto.log_path(buf[:], proto.CORE_LOG), want)
+}

@@ -1,8 +1,8 @@
 package feature_session_proto
 
 // Where term's sockets and logs live, from the environment: the session dir
-// ($TERM_SESSION_DIR or the control socket's dir, $TMPDIR/term-<uid>), the
-// control socket ($TERM_CTL_SOCK) and the tier logs. platform/ipc knows none
+// ($TERM_SESSION_DIR or $TMPDIR/term-<uid>), the control socket in it (or
+// $TERM_CTL_SOCK) and the tier logs. platform/ipc knows none
 // of these names; it validates whatever dir it is given.
 
 import "core:fmt"
@@ -25,42 +25,47 @@ SESSION_ENV_CLEAN :: "TERM_SESSION_ENV=clean"
 
 CTL_SOCK_ENV :: "TERM_CTL_SOCK" // the control socket, used as is
 
-// ctl_socket_path writes the control socket path into buf.
-// $TERM_CTL_SOCK, if set and non-empty, is returned as-is: the IPC package
-// validates its dir wherever it is used. Otherwise
-// "$TMPDIR/term-<uid>/ctl.sock" (ipc.private_dir: created 0700, validated).
+// ctl_socket_path writes the control socket path into buf: $TERM_CTL_SOCK as
+// is (the IPC package validates its dir wherever it is used), otherwise
+// "<session_dir>/ctl.sock". The GUI a verb reaches is the one of its own
+// session dir, so a sandbox never reaches the user's window.
 // .Unsafe_Path when the dir is not private or the path does not fit
 // sockaddr_un.sun_path or buf.
 ctl_socket_path :: proc(buf: []u8) -> (path: string, err: ipc.Error) {
 	env: [256]u8
-	override, _ := os.lookup_env(env[:], CTL_SOCK_ENV)
+	override: string
+	if override, err = _env(env[:], CTL_SOCK_ENV); err.kind != .None do return
 	if len(override) > 0 {
 		if len(override) + 1 > _SUN_PATH || len(override) + 1 > len(buf) do return "", _too_long(override)
 		return string(buf[:copy(buf, override)]), {}
 	}
 	dir_buf: [256]u8
 	dir: string
-	if dir, err = ipc.private_dir(dir_buf[:], "term"); err.kind != .None do return
-	full_len := len(dir) + len("/ctl.sock")
-	if full_len + 1 > _SUN_PATH || full_len + 1 > len(buf) do return "", _too_long(dir)
-	copy(buf[:len(dir)], dir)
-	copy(buf[len(dir):], "/ctl.sock")
-	return string(buf[:full_len]), {}
+	if dir, err = session_dir(dir_buf[:]); err.kind != .None do return
+	if path, ok := session_path(buf, dir, "ctl.sock"); ok && len(path) < len(buf) do return path, {}
+	return "", _too_long(dir)
 }
 
-// session_dir: $TERM_SESSION_DIR (created 0700) or the directory of the
-// control socket ($TMPDIR/term-<uid>). Both are validated private to us.
+// session_dir: $TERM_SESSION_DIR (created 0700) or $TMPDIR/term-<uid>. Both
+// are validated private to us; an override that cannot be read is an error,
+// never the shared dir.
 session_dir :: proc(buf: []u8) -> (dir: string, err: ipc.Error) {
 	env: [256]u8
-	if override, _ := os.lookup_env(env[:], SESSION_DIR_ENV); len(override) > 0 {
-		if len(override) + 16 > _SUN_PATH || len(override) > len(buf) do return "", _too_long(override)
-		dir = string(buf[:copy(buf, override)])
-		return dir, _ensure_private_dir(dir)
-	}
-	path: string
-	if path, err = ctl_socket_path(buf); err.kind != .None do return
-	for i := len(path) - 1; i > 0; i -= 1 do if path[i] == '/' do return path[:i], {}
-	return "", {kind = .Unsafe_Path, reason = "the control socket path has no directory"}
+	override: string
+	if override, err = _env(env[:], SESSION_DIR_ENV); err.kind != .None do return
+	if len(override) == 0 do return ipc.private_dir(buf, "term")
+	if len(override) + 16 > _SUN_PATH || len(override) > len(buf) do return "", _too_long(override)
+	dir = string(buf[:copy(buf, override)])
+	return dir, _ensure_private_dir(dir)
+}
+
+// _env: the variable key into buf; "" when unset or empty, .Unsafe_Path when
+// it is longer than buf (os.lookup_env would report it as empty).
+@(private = "file")
+_env :: proc(buf: []u8, key: string) -> (string, ipc.Error) {
+	v, err := os.lookup_env(buf, key)
+	if err == .Buffer_Full do return "", _unsafe(key, "is too long")
+	return v, {}
 }
 
 // session_path joins dir and name into buf, checking sun_path.
@@ -94,17 +99,13 @@ _unsafe :: proc(path, why: string) -> ipc.Error {
 _too_long :: proc(path: string) -> ipc.Error { return _unsafe(path, "is too long for a unix socket") }
 
 // log_path is where a detached tier appends its stdout/stderr: the shared
-// $TMPDIR/term-<uid> dir even for a private session, so a private session dir
+// $TMPDIR/term-<uid> dir whatever the overrides, so a private session dir
 // holds nothing but sockets and is removed when its last tier exits.
 log_path :: proc(buf: []u8, name: string) -> string {
-	sock_buf: [256]u8
-	path, err := ctl_socket_path(sock_buf[:])
+	dir_buf: [256]u8
+	dir, err := ipc.private_dir(dir_buf[:], "term")
 	if err.kind != .None do return "/dev/null"
-	for i := len(path) - 1; i > 0; i -= 1 {
-		if path[i] != '/' do continue
-		if p, ok := session_path(buf, path[:i], name); ok do return p
-		break
-	}
+	if p, ok := session_path(buf, dir, name); ok do return p
 	return "/dev/null"
 }
 
