@@ -41,7 +41,7 @@ app_request_quit_flow :: proc(app: ^Term_App) {
 	app.quit.count = 0
 	app.quit.phase = .Waiting
 	app.quit.due_ns = time.tick_now()._nsec + APP_QUIT_WAIT_MS * 1_000_000
-	if !client_feat.client_list(&app.client) do _decide(app)
+	if !client_feat.client_list(&app.client) do _decide(app, false)
 }
 
 // app_quit_note_row records a shown session's row while quit waits for them.
@@ -58,12 +58,12 @@ app_quit_note_row :: proc(app: ^Term_App, row: proto.Session_Row) {
 
 // app_quit_rows_arrived: the core answered LIST, every shown row has been noted.
 app_quit_rows_arrived :: proc(app: ^Term_App) {
-	if app.quit.phase == .Waiting do _decide(app)
+	if app.quit.phase == .Waiting do _decide(app, true)
 }
 
 // app_quit_tick decides without the core's answer once the wait is over.
 app_quit_tick :: proc(app: ^Term_App) {
-	if app.quit.phase == .Waiting && time.tick_now()._nsec >= app.quit.due_ns do _decide(app)
+	if app.quit.phase == .Waiting && time.tick_now()._nsec >= app.quit.due_ns do _decide(app, false)
 }
 
 // app_quit_wait_ms is the event-loop timeout while quit waits (-1 otherwise).
@@ -72,8 +72,11 @@ app_quit_wait_ms :: proc(app: ^Term_App) -> i32 {
 	return max(1, i32((app.quit.due_ns - time.tick_now()._nsec) / 1_000_000) + 1)
 }
 
+// _decide: answered = the core listed what runs. Without its answer nothing
+// is known to be idle, so every shown session is asked about (default keep).
 @(private = "file")
-_decide :: proc(app: ^Term_App) {
+_decide :: proc(app: ^Term_App, answered: bool) {
+	if !answered do _note_every_shown(app)
 	if app.quit.count == 0 {
 		app_quit_finish(app)
 		return
@@ -105,6 +108,18 @@ _kept :: proc(app: ^Term_App, id: u32) -> bool {
 	if app.quit.phase != .Asking do return false
 	for i in 0..<app.quit.count do if app.quit.candidates[i].id == id do return app.quit.candidates[i].keep
 	return false
+}
+
+@(private = "file")
+_note_every_shown :: proc(app: ^Term_App) {
+	for &p in app.mux.panes {
+		if p.kind != .Terminal || p.session == nil do continue
+		id := client_feat.client_session_id(&app.client, p.session)
+		if id == 0 do continue
+		title_buf: [256]u8
+		app_quit_note_row(app, {id = id, active = true, status = "no answer from the session core",
+			title = sess_feat.session_resolve_title(p.session, title_buf[:])})
+	}
 }
 
 @(private = "file")

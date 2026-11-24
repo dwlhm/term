@@ -2,6 +2,8 @@ package term
 
 import "core:testing"
 import "core:time"
+import mux_feat "../../features/multiplexer"
+import sess_feat "../../features/session"
 import "vendor:sdl3"
 import ui "../../../packages/ui"
 import comp "../../../packages/ui/components"
@@ -110,4 +112,24 @@ test_quit_dialog_emit_bounds_and_buttons :: proc(t: ^testing.T) {
 	quit_r := ui.box_rect(res.button_boxes[int(Quit_Button.Quit)])
 	testing.expect(t, kill_r[0]+kill_r[2] <= keep_r[0], "Kill_All left of Keep_All")
 	testing.expect(t, keep_r[0]+keep_r[2] <= quit_r[0], "Keep_All left of Quit")
+}
+
+// The core did not answer LIST in time: every shown session is asked about,
+// kept by default, never killed blind (quit-scope Q4 / EC-17).
+@(test)
+test_quit_wait_timeout_asks_about_every_shown_session :: proc(t: ^testing.T) {
+	app := new(Term_App)
+	defer { delete(app.mux.panes); free(app) }
+	a, b := new(sess_feat.Terminal_Session), new(sess_feat.Terminal_Session)
+	defer { free(a); free(b) }
+	app.client.links[0] = {state = .Attached, id = 7, sess = a}
+	app.client.links[1] = {state = .Attached, id = 9, sess = b}
+	append(&app.mux.panes, mux_feat.Pane_Entry{id = 1, kind = .Terminal, session = a})
+	append(&app.mux.panes, mux_feat.Pane_Entry{id = 2, kind = .Terminal, session = b})
+	app.running, app.quit.phase, app.quit.due_ns = true, .Waiting, 0
+	app_quit_tick(app)
+	testing.expect_value(t, app.running, true)
+	testing.expect_value(t, app.quit.phase, Quit_Phase.Asking)
+	testing.expect_value(t, app.quit.count, 2)
+	for c in app_quit_candidates(app) do testing.expect(t, c.keep, "unknown programs default to keep running")
 }

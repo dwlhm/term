@@ -3,7 +3,8 @@ package term
 // `term` control subcommands (client side; never creates a window).
 // Session verbs served by the core live in cli_agent.odin; this file sends
 // `term session attach <id>`, `term show` and `term quit` to the GUI.
-// Exit codes: 0 ok · 1 error reply / bad usage · 2 Term is not running.
+// Exit codes: 0 ok · 1 error reply / bad usage / unusable session dir ·
+// 4 the session has exited. `term quit` when nothing runs is 0.
 
 import "core:fmt"
 import "core:os"
@@ -13,6 +14,7 @@ import "core:time"
 import proto "../../features/session_proto"
 import plat_ipc "../../platform/ipc"
 import ctrl_feat "../../features/control"
+import api "../../features/session_api"
 
 @(private = "file")
 _control_cli_help :: proc(verb: string) -> bool {
@@ -123,56 +125,66 @@ _parse_quit_args :: proc(args: []string) -> (force, show_help: bool) {
 	return force, false
 }
 
+// _shutdown_core ends the core and every session in it. A link without the
+// local grant (a `term client connect` to another machine) may not: it ends
+// only the sessions its principal started (the core refuses the others).
 @(private = "file")
-_send_shutdown_tiers :: proc(
-	at: plat_ipc.Endpoint, gui_running: bool, core_client: ^plat_ipc.Client, core_running: bool,
-) {
-	if gui_running {
-		reply_buf: [proto.CONTROL_MAX_REPLY]u8
-		_, _ = app_control_request(at, "quit --force", reply_buf[:])
-	}
-	if core_running {
-		_, _ = plat_ipc.client_call(core_client, proto.MSG_SHUTDOWN, nil, {timeout = 2000 * time.Millisecond})
-		plat_ipc.client_close(core_client)
-	}
+_shutdown_core :: proc(core_client: ^plat_ipc.Client) {
+	defer plat_ipc.client_close(core_client)
+	_, err := plat_ipc.client_call(core_client, proto.MSG_SHUTDOWN, nil, {timeout = 2000 * time.Millisecond})
+	if err.kind != .Failed || err.code != u8(proto.Fail_Code.Forbidden) do return
+	rows, lerr := api.api_ls(core_client, context.temp_allocator)
+	if lerr.kind != .None do return
+	ended := 0
+	for row in rows do if api.api_kill(core_client, row.id).kind == .None do ended += 1
+	fmt.printfln("term: this link may end only the sessions it started: ended %d of %d", ended, len(rows))
 }
 
-// app_cli_quit stops GUI windows, Core, Holder and background sessions.
+// app_cli_quit stops the Term of this session dir. `term quit` asks its
+// window (quit dialog, default keep running) and leaves the core alone;
+// without a window it asks on the terminal. `term kill` / -f ends every
+// window, session and tier.
 app_cli_quit :: proc(args: []string) -> int {
 	force, show_help := _parse_quit_args(args)
-	if show_help {
-		fmt.println("usage: term quit [-f|--force]")
-		fmt.println("       term kill\n")
-		fmt.println("End all Term windows, background sessions, and tiers.")
-		fmt.println("Options:")
-		fmt.println("  -f, --force, -y    Skip confirmation prompt even if programs are running")
-		return 0
+	if show_help do return _quit_help()
+	dir_buf, at_buf: [256]u8
+	_, derr := proto.session_dir(dir_buf[:])
+	at, aerr := proto.control_endpoint(at_buf[:])
+	if err := derr if derr.kind != .None else aerr; err.kind != .None {
+		fmt.eprintfln("term: cannot use this session dir: %s", plat_ipc.error_message(err) if err.reason == "" else err.reason)
+		return 1
 	}
-
 	core_client: plat_ipc.Client
 	core_running := proto.session_open(&core_client, .Cli, false).kind == .None
-	at_buf: [256]u8
-	at, aerr := proto.control_endpoint(at_buf[:])
-	gui_running := false
-	if aerr.kind == .None {
-		reply_buf: [proto.CONTROL_MAX_REPLY]u8
-		reply, rerr := app_control_request(at, "ping", reply_buf[:])
-		if rerr.kind == .None && strings.has_prefix(reply, "ok") do gui_running = true
-	}
-
-	if !core_running && !gui_running {
+	reply_buf: [proto.CONTROL_MAX_REPLY]u8
+	reply, rerr := app_control_request(at, "ping", reply_buf[:])
+	gui_running := rerr.kind == .None && strings.has_prefix(reply, "ok")
+	switch {
+	case !core_running && !gui_running:
 		fmt.println("term: not running")
-		return 0
-	}
-
-	if core_running && !force && !_confirm_quit_with_running_programs(&core_client) {
-		fmt.println("Cancelled.")
+	case gui_running && !force:
+		if core_running do plat_ipc.client_close(&core_client)
+		_, _ = app_control_request(at, "quit", reply_buf[:])
+		fmt.println("term: asked the window to quit (it asks before ending running programs).")
+	case core_running && !force && !_confirm_quit_with_running_programs(&core_client):
 		plat_ipc.client_close(&core_client)
-		return 0
+		fmt.println("Cancelled.")
+	case:
+		if gui_running do _, _ = app_control_request(at, "quit --force", reply_buf[:])
+		if core_running do _shutdown_core(&core_client)
+		fmt.println("term stopped.")
 	}
+	return 0
+}
 
-	_send_shutdown_tiers(at, gui_running, &core_client, core_running)
-	fmt.println("term stopped.")
+@(private = "file")
+_quit_help :: proc() -> int {
+	fmt.println("usage: term quit [-f|--force]")
+	fmt.println("       term kill\n")
+	fmt.println("Quit the Term of this session dir ($TERM_SESSION_DIR, else the shared one).")
+	fmt.println("With a window open, quit asks it: the window lists running programs, default keep running.")
+	fmt.println("Options:")
+	fmt.println("  -f, --force, -y    End every window, session and tier without asking (= term kill)")
 	return 0
 }
 
