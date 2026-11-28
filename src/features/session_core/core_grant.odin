@@ -1,12 +1,13 @@
 package feature_session_core
 
 // Grants (D15, D21): what each connection may do. The built-in local
-// transport gives a client of the same uid everything (ss.GRANT_LOCAL); a
+// transport gives a client of the same uid everything (CORE_CONTRACT_LOCAL); a
 // connection may narrow its own grant (MSG_NARROW), never widen it. Every
 // request passes core_viewer_allowed before it is handled; session rows reach
 // only the clients whose grant covers the session.
 
 import "core:fmt"
+import "core:time"
 import "core:unicode/utf8"
 import ss "../../../packages/state_sync"
 import proto "../session_proto"
@@ -21,6 +22,15 @@ Principal :: struct {
 
 CORE_PRINCIPAL_LOCAL :: "local"
 
+CORE_CONTRACT_LOCAL :: proto.Contract{
+	spawn   = {omitted = false, rule = {max = {present = true, limit = max(u32)}, expiry = {use_limit = .Unlimited, local_only = true}}},
+	observe = {omitted = false, rule = {sessions = {kind = .Any}, expiry = {use_limit = .Unlimited, local_only = true}}},
+	act     = {omitted = false, rule = {sessions = {kind = .Any}, expiry = {use_limit = .Unlimited, local_only = true}}},
+	kill    = {omitted = false, rule = {sessions = {kind = .Any}, expiry = {use_limit = .Unlimited, local_only = true}}},
+	shape   = {omitted = false, rule = {sessions = {kind = .Any}, expiry = {use_limit = .Unlimited, local_only = true}}},
+	message = {omitted = false, rule = {sessions = {kind = .Any}, expiry = {use_limit = .Unlimited, local_only = true}}},
+}
+
 principal_of :: proc(name: string) -> (p: Principal) {
 	p.len = u8(copy(p.buf[:], name))
 	return
@@ -31,33 +41,41 @@ principal_text :: proc(p: ^Principal) -> string { return string(p.buf[:p.len]) }
 // core_viewer_allowed: false = req was refused (Forbidden) for the grant of
 // the client that sent it.
 core_viewer_allowed :: proc(c: ^Core, req: ^ipc.Request) -> bool {
-	action, scoped, gated := _action_of(req.kind)
+	cls, scoped, gated, ok := _action_of(req.kind)
 	if !gated do return true
 	v := core_viewer_of(c, req.peer)
 	if v == nil do return false
-	id: u32
-	owned := false
-	if scoped {
-		r := ipc.request_peek(req)
-		id = ipc.wr_u32(&r)
-		if s := core_session_find(c, id); s != nil do owned = principal_text(&s.owner) == principal_text(&v.principal)
+	if !ok {
+		if v.guest_kind == .Local && v.grant.local && principal_text(&v.principal) == CORE_PRINCIPAL_LOCAL do return true
+		core_viewer_fail(c, req, .Forbidden, "this request is reserved for the local owner")
+		return false
 	}
-	if ok, _ := ss.grant_allows(v.grant, action, id, owned, _now_unix()); ok do return true
+	id, owned, name := _resolve_target(c, v, req, scoped)
+	now := time.Duration(_now())
+	greq := proto.Guest_Req{cls = cls, target_own = owned, session_id = id, session_name = name, now = now}
+	if proto.contract_allows(v.contract, greq, v.guest_kind) do return true
+	cls_str := proto.GRANT_CLASSES[cls]
 	what := fmt.tprintf(" session %d", id) if scoped else ""
-	core_viewer_fail(c, req, .Forbidden, fmt.tprintf("this client may not %v%s", action, what))
+	core_viewer_fail(c, req, .Forbidden, fmt.tprintf("this client may not %s%s", cls_str, what))
 	return false
 }
 
 // core_viewer_may_read: v's grant covers session id (its rows, its events).
-core_viewer_may_read :: proc(v: ^Core_Viewer, id: u32) -> bool {
-	ok, _ := ss.grant_allows(v.grant, .Read, id, false, _now_unix())
-	return ok
+core_viewer_may_read :: proc(v: ^Core_Viewer, id: u32, owned := false, name := "") -> bool {
+	now := time.Duration(_now())
+	greq := proto.Guest_Req{cls = .Observe, target_own = owned, session_id = id, session_name = name, now = now}
+	return proto.contract_allows(v.contract, greq, v.guest_kind)
 }
 
 // core_notify_session sends a notice about session id to every client whose
 // grant covers it.
 core_notify_session :: proc(c: ^Core, id: u32, kind: u8, payload: []u8) {
-	for &v in c.viewers do if v.used && core_viewer_may_read(&v, id) do ipc.notify(&c.srv, v.peer, kind, payload)
+	s := core_session_find(c, id)
+	for &v in c.viewers {
+		if !v.used do continue
+		owned := s != nil && principal_text(&s.owner) == principal_text(&v.principal)
+		if core_viewer_may_read(&v, id, owned) do ipc.notify(&c.srv, v.peer, kind, payload)
+	}
 }
 
 // core_viewer_narrow answers MSG_NARROW: the client keeps only what it asks
@@ -85,10 +103,47 @@ core_viewer_narrow :: proc(c: ^Core, req: ^ipc.Request) {
 		}
 		v.principal = principal_of(m.principal)
 	}
-	n := copy(v.scope[:], m.sessions)
-	want.sessions = v.scope[:n]
-	v.grant = want
+	_apply_narrow_contract(v, &m, want)
 	ipc.reply(&c.srv, req^)
+}
+
+@(private = "file")
+_apply_narrow_contract :: proc(v: ^Core_Viewer, m: ^proto.Narrow_Request, want: ss.Grant) {
+	n := copy(v.scope[:], m.sessions)
+	for id, i in v.scope[:n] do v.targets[i] = {id = id}
+	sf_kind: proto.Sessions_Kind = .Any if m.all_sessions else .List
+	sf := proto.Sessions_Field{kind = sf_kind, targets = v.targets[:n]}
+	sf_kill := sf
+	if m.all_sessions && (len(m.principal) > 0 || !v.grant.local) {
+		sf_kill.kind = .Own
+	}
+	dur := time.Duration(m.expires_unix * i64(time.Second)) if m.expires_unix > 0 else 0
+	exp := proto.Expiry_Field{use_limit = .Unlimited, duration = dur, local_only = true}
+	c: proto.Contract
+	if m.create do c.spawn = {omitted = false, rule = {max = {present = true, limit = max(u32)}, expiry = exp}}
+	c.observe = {omitted = false, rule = {sessions = sf, expiry = exp}}
+	if m.control {
+		c.act = {omitted = false, rule = {sessions = sf, expiry = exp}}
+		c.shape = {omitted = false, rule = {sessions = sf, expiry = exp}}
+		c.message = {omitted = false, rule = {sessions = sf, expiry = exp}}
+		c.kill = {omitted = false, rule = {sessions = sf_kill, expiry = exp}}
+	}
+	v.contract = c
+	w := want
+	if len(m.principal) > 0 do w.local = false
+	w.sessions = v.scope[:n]
+	v.grant = w
+}
+
+@(private = "file")
+_resolve_target :: proc(c: ^Core, v: ^Core_Viewer, req: ^ipc.Request, scoped: bool) -> (id: u32, owned: bool, name: string) {
+	if !scoped do return 0, false, ""
+	r := ipc.request_peek(req)
+	id = ipc.wr_u32(&r)
+	if s := core_session_find(c, id); s != nil {
+		owned = principal_text(&s.owner) == principal_text(&v.principal)
+	}
+	return
 }
 
 @(private = "file")
@@ -102,22 +157,23 @@ _principal_problem :: proc(name: string) -> string {
 
 // _action_of: what a request does (gated = false: anyone may send it;
 // scoped = its body starts with the session it acts on).
-@(private = "file")
-_action_of :: proc(kind: u8) -> (action: ss.Action, scoped, gated: bool) {
+// Shutdown and Manage are local-owner-only primitives (not guest classes).
+_action_of :: proc(kind: u8) -> (cls: proto.Grant_Class, scoped, gated, ok: bool) {
 	switch kind {
-	case proto.MSG_CREATE:   return .Create, false, true
-	case proto.MSG_SHUTDOWN: return .Shutdown, false, true
-	case proto.MSG_CLIENTS, proto.MSG_CLIENT_KICK, proto.MSG_CLIENT_DETACH:
-		return .Manage, false, true
-	case proto.MSG_KILL:     return .Kill, true, true
-	case proto.MSG_ATTACH, proto.MSG_OBSERVE, proto.MSG_READ, proto.MSG_WATCH, proto.MSG_SNAPSHOT, proto.MSG_SETTLE, proto.MSG_ELEMENTS, proto.MSG_QUEUE_LIST, proto.MSG_QUEUE_SHOW, proto.MSG_QUEUE_WAIT:
-		return .Read, true, true
-	case proto.MSG_SEND, proto.MSG_SESSION_SIGNAL, proto.MSG_ACT, proto.MSG_TELL, proto.MSG_QUEUE_CLAIM, proto.MSG_QUEUE_RELEASE, proto.MSG_QUEUE_SET, proto.MSG_QUEUE_UNCLAIM_WAIT:
-		return .Input, true, true
+	case proto.MSG_CREATE:
+		return .Spawn, false, true, true
+	case proto.MSG_SHUTDOWN, proto.MSG_CLIENTS, proto.MSG_CLIENT_KICK, proto.MSG_CLIENT_DETACH:
+		return .Spawn, false, true, false
+	case proto.MSG_KILL:
+		return .Kill, true, true, true
 	case proto.MSG_SESSION_SIZE:
-		return .Resize, true, true
-	case proto.MSG_LEASE, proto.MSG_LEASE_RELEASE, proto.MSG_LEASE_MODE:
-		return .Lease, true, true
+		return .Shape, true, true, true
+	case proto.MSG_ATTACH, proto.MSG_OBSERVE, proto.MSG_READ, proto.MSG_WATCH, proto.MSG_SNAPSHOT, proto.MSG_SETTLE, proto.MSG_ELEMENTS, proto.MSG_QUEUE_LIST, proto.MSG_QUEUE_SHOW, proto.MSG_QUEUE_WAIT:
+		return .Observe, true, true, true
+	case proto.MSG_SEND, proto.MSG_SESSION_SIGNAL, proto.MSG_ACT, proto.MSG_LEASE, proto.MSG_LEASE_RELEASE, proto.MSG_LEASE_MODE:
+		return .Act, true, true, true
+	case proto.MSG_TELL, proto.MSG_QUEUE_CLAIM, proto.MSG_QUEUE_RELEASE, proto.MSG_QUEUE_SET, proto.MSG_QUEUE_UNCLAIM_WAIT:
+		return .Message, true, true, true
 	}
-	return {}, false, false // LIST is filtered, NARROW only narrows
+	return .Spawn, false, false, true // LIST is filtered, NARROW only narrows
 }

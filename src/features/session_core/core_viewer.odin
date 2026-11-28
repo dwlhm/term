@@ -37,7 +37,16 @@ core_viewer_of :: proc(c: ^Core, peer: ipc.Peer) -> ^Core_Viewer {
 _viewer_join :: proc(c: ^Core, peer: ipc.Peer, role: proto.Stream_Role) {
 	for &v in c.viewers {
 		if v.used do continue
-		v = {used = true, peer = peer, role = role, grant = ss.GRANT_LOCAL, principal = principal_of(CORE_PRINCIPAL_LOCAL), active_ns = _now()}
+		v = {
+			used       = true,
+			peer       = peer,
+			role       = role,
+			contract   = CORE_CONTRACT_LOCAL,
+			guest_kind = .Local,
+			grant      = ss.GRANT_LOCAL,
+			principal  = principal_of(CORE_PRINCIPAL_LOCAL),
+			active_ns  = _now(),
+		}
 		return
 	}
 }

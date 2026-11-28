@@ -111,13 +111,16 @@ core_session_name :: proc(s: ^Core_Session) -> string {
 // Core_Viewer: one peer of the session Server (a window or a CLI), from
 // Peer_Joined to Peer_Left. Requests it left open answer nobody.
 Core_Viewer :: struct {
-	used:      bool,
-	peer:      ipc.Peer,
-	role:      proto.Stream_Role,
-	grant:     ss.Grant, // what it may do (core_grant.odin)
-	scope:     [proto.NARROW_MAX_SESSIONS]u32, // grant.sessions points here
-	principal: Principal,
-	active_ns: i64, // it last sent anything
+	used:       bool,
+	peer:       ipc.Peer,
+	role:       proto.Stream_Role,
+	contract:   proto.Contract,
+	guest_kind: proto.Guest_Kind,
+	targets:    [proto.NARROW_MAX_SESSIONS]proto.Session_Target,
+	grant:      ss.Grant, // compatibility for client row / attach
+	scope:      [proto.NARROW_MAX_SESSIONS]u32, // grant.sessions points here
+	principal:  Principal,
+	active_ns:  i64, // it last sent anything
 }
 
 // Core_List: a LIST waiting (≤ CORE_PROC_WAIT_MS) for fresh foreground info.
