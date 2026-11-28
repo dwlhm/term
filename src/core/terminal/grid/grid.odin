@@ -14,6 +14,8 @@ Row :: struct {
 	wrap:          bool,
 }
 
+Grid_Retire_Proc :: proc(user_data: rawptr, row: ^Row, line: i64)
+
 DEFAULT_SCROLLBACK :: 2048
 GRID_BLOCK_ROWS    :: 64
 GRID_MAX_COLS      :: int(max(u16)) // Row.occ is a u16: keeps Row at 40 bytes for region scrolls
@@ -34,6 +36,8 @@ Grid :: struct {
 	layout_gen:    u32,
 	source:        History_Source,  // set: history comes from its owner (grid_history_source.odin)
 	cache:         ^_History_Cache, // history rows made from source
+	on_retire:     Grid_Retire_Proc,
+	user_data:     rawptr,
 	allocator:     runtime.Allocator,
 }
 
@@ -278,6 +282,12 @@ grid_scroll_up :: proc(
 
 	// O(1) fast path: full-screen scroll
 	if t == 0 && b == g.row_count - 1 {
+		if g.on_retire != nil {
+			for i in 0..<actual {
+				phys := grid_physical_row(g, i)
+				g.on_retire(g.user_data, &g.rows[phys], g.scrolled + i64(i))
+			}
+		}
 		g.origin = (g.origin + actual) % g.capacity
 		g.history_count = min(g.history_count + actual, g.history_limit)
 		g.scrolled += i64(actual)

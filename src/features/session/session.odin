@@ -89,6 +89,30 @@ _session_emit_responder :: proc(term: rawptr, response: []u8) -> bool {
 	return terminal.terminal_emit_response(term, response)
 }
 
+@(private = "file")
+_session_on_retire_row :: proc(user_data: rawptr, row: ^grid.Row, line: i64) {
+	sess := (^Terminal_Session)(user_data)
+	if sess != nil && sess.link.on_retire_row != nil {
+		sess.link.on_retire_row(sess.link.user, row, line)
+	}
+}
+
+@(private = "file")
+_session_on_clear :: proc(user_data: rawptr, mode: int) {
+	sess := (^Terminal_Session)(user_data)
+	if sess != nil && sess.link.on_clear != nil {
+		sess.link.on_clear(sess.link.user, mode)
+	}
+}
+
+@(private = "file")
+_session_on_alt_screen :: proc(user_data: rawptr, enter: bool) {
+	sess := (^Terminal_Session)(user_data)
+	if sess != nil && sess.link.on_alt_screen != nil {
+		sess.link.on_alt_screen(sess.link.user, enter)
+	}
+}
+
 _session_cursor_provider :: proc(term_ptr: rawptr) -> (int, int) {
 	if term_ptr == nil do return 0, 0
 	t := (^terminal.Terminal)(term_ptr)
@@ -233,6 +257,13 @@ session_create :: proc(size: proto.Size_Msg, link: Session_Link, allocator: runt
 	sess.scroll_offset = 0
 
 	terminal.terminal_init(&sess.term, rows, cols, allocator)
+	sess.term.user_data = rawptr(sess)
+	sess.term.on_clear = _session_on_clear
+	sess.term.on_alt_screen = _session_on_alt_screen
+	sess.term.grid.user_data = rawptr(sess)
+	sess.term.grid.on_retire = _session_on_retire_row
+	sess.term.alt_grid.user_data = rawptr(sess)
+	sess.term.alt_grid.on_retire = _session_on_retire_row
 	if cols > 0 && rows > 0 {
 		terminal.terminal_set_cell_size(&sess.term, max(1, xp / cols), max(1, yp / rows))
 	}

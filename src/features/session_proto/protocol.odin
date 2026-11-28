@@ -56,6 +56,7 @@ session_catalog := [?]ipc.Msg_Spec{
 	{request = MSG_QUEUE_UNCLAIM_WAIT, answer = MSG_OK},
 	{request = MSG_EVENT, notice = true},
 	{request = MSG_FINISH, notice = true},
+	{request = MSG_BLOCK, notice = true},
 	{request = MSG_REMOVED, notice = true},
 	{request = MSG_LEASE_EVENT, notice = true},
 }

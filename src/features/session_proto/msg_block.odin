@@ -1,0 +1,36 @@
+package feature_session_proto
+
+// Live command blocks: stitched by core per command (133 C or pgrp child to finish)
+// and announced as MSG_BLOCK notices (Complete, Partial, or Clear).
+// Core does not store finished blocks (that is history layer 3, W3-4b).
+
+MSG_BLOCK :: u8(120)
+
+Block_Kind :: enum u8 {
+	Complete = 1,
+	Partial  = 2,
+	Clear    = 3,
+}
+
+Block_Source :: enum u8 {
+	None         = 0,
+	Osc133       = 1,
+	Pgrp         = 2,
+	Unstructured = 3,
+}
+
+Block_Event :: struct {
+	session_id:    u32,
+	block_id:      u32,
+	kind:          Block_Kind,
+	source:        Block_Source,
+	command:       string,
+	has_exit_code: bool,
+	exit_code:     i32,
+	status:        Finish_Status,
+	cwd:           string,
+	started_ns:    i64,
+	ended_ns:      i64,
+	alt:           bool,
+	lines:         []string,
+}

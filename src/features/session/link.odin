@@ -9,6 +9,7 @@ import "core:sync"
 import "core:sys/posix"
 import byte_ring "../../core/byte_ring"
 import extension "../../core/terminal/extension"
+import grid "../../core/terminal/grid"
 import proto "../session_proto"
 import ipc "../../platform/ipc"
 
@@ -25,6 +26,9 @@ Session_Link :: struct {
 	image_req:   proc(user: rawptr, hashes: []u64), // ask for state-sync image pixels (≤ proto.IMAGE_REQ_MAX); may be nil
 	on_osc_133:  proc(user: rawptr, payload: string), // OSC 133 marker in stream order; may be nil
 	on_osc_7501: proc(user: rawptr, status: extension.Program_Status), // OSC 7501 report in stream order; may be nil
+	on_clear:    proc(user: rawptr, mode: int), // CSI 3 J / clear; may be nil
+	on_alt_screen: proc(user: rawptr, enter: bool), // alternate screen enter/exit; may be nil
+	on_retire_row: proc(user: rawptr, row: ^grid.Row, line: i64), // row retired to scrollback; may be nil
 	user:        rawptr,
 }
 

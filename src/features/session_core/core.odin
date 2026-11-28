@@ -101,6 +101,8 @@ Core_Session :: struct {
 	name_len:          int,
 	ref_table:         [dynamic]Ref_Entry,
 	next_ref_id:       u32,
+	block:             Core_Block,
+	next_block_id:     u32,
 }
 
 core_session_name :: proc(s: ^Core_Session) -> string {

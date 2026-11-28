@@ -42,6 +42,9 @@ Terminal :: struct {
 	retarget:           bool,
 	notify_ctx:         extension.Osc_Notify_Context,
 	clipboard_ctx:      extension.Osc_52_Context,
+	on_clear:           proc(user: rawptr, mode: int),
+	on_alt_screen:      proc(user: rawptr, enter: bool),
+	user_data:          rawptr,
 	outbox:             [dynamic]Terminal_Event, // terminal_events.odin
 	allocator:          runtime.Allocator,
 }
@@ -171,6 +174,7 @@ _terminal_on_clear :: proc(user_data: rawptr, mode: int) {
 		return
 	}
 	extension.registry_dispatch_clear(&t.extensions, mode, user_data)
+	if t.on_clear != nil do t.on_clear(t.user_data, mode)
 }
 
 // _terminal_on_alt_screen swaps the visible buffer. Both grids share the same
@@ -201,6 +205,7 @@ _terminal_on_alt_screen :: proc(user_data: rawptr, enter: bool, mode: int) {
 	t.parser.scroll_left = 0
 	t.parser.scroll_right = max(0, t.cols - 1)
 	damage.damage_mark_all(&t.damage, 1)
+	if t.on_alt_screen != nil do t.on_alt_screen(t.user_data, enter)
 }
 
 _terminal_on_scroll :: proc(user_data: rawptr, n: int, top, bottom: int) {

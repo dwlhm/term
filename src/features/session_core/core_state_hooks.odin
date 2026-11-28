@@ -38,6 +38,7 @@ classify_pgrp :: proc(session_pid, fg_pgid: i32, fg_name: string) -> Pgrp_Kind {
 
 core_state_emit_finish :: proc(c: ^Core, s: ^Core_Session, step: State_Step) {
 	if s.replaying || step.finish_delta != 1 do return
+	core_block_finish(c, s, step)
 	buf: [16]u8
 	w := ipc.wire_writer(buf[:])
 	proto.enc_finish_event(&w, {id = s.id, seq = s.sm.finish_seq, has_code = step.has_code, exit_code = step.finish_code, status = step.finish_status})
@@ -57,6 +58,12 @@ core_state_on_osc133 :: proc(user: rawptr, payload: string) {
 	s := core_session_find(l.core, l.id)
 	if s == nil do return
 	mark, has_code, code := parse_osc133_payload(payload)
+	#partial switch mark {
+	case .B:
+		core_block_on_osc133_b(s)
+	case .C:
+		core_block_on_osc133_c(l.core, s)
+	}
 	step := sm_apply_osc133(&s.sm, mark, has_code, code)
 	core_state_emit_finish(l.core, s, step)
 }
@@ -72,6 +79,9 @@ core_state_on_osc7501 :: proc(user: rawptr, status: extension.Program_Status) {
 core_state_on_proc_info :: proc(c: ^Core, s: ^Core_Session, info: proto.Proc_Info_Msg) {
 	pg := classify_pgrp(s.sess.info.pid, info.pgid, info.name)
 	step := sm_apply_pgrp(&s.sm, pg)
+	if step.prev_state != .Running && step.state == .Running && !s.block.active {
+		core_block_start(c, s, .Pgrp)
+	}
 	core_state_emit_finish(c, s, step)
 	if s.sm.alive && s.sm.pgrp == .Shell && s.sm.state != .Prompt {
 		if s.state_settle_due_ns == 0 do core_state_schedule_settle(s, _now())
@@ -81,8 +91,9 @@ core_state_on_proc_info :: proc(c: ^Core, s: ^Core_Session, info: proto.Proc_Inf
 }
 
 core_state_on_exit :: proc(c: ^Core, s: ^Core_Session) {
-	_ = sm_apply_exit(&s.sm)
+	step := sm_apply_exit(&s.sm)
 	s.state_settle_due_ns = 0
+	if s.block.active do core_block_finish(c, s, step)
 }
 
 core_state_settle_due :: proc(c: ^Core, now: i64) {

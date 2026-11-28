@@ -26,13 +26,13 @@ _session_new :: proc(c: ^Core, id: u32, holder: int, size: proto.Size_Msg) -> ^C
 		if s.used do continue
 		s = {used = true, id = id, holder = holder, started_unix = _now_unix(), output_ns = _now(), size = size, sm = sm_init()}
 		qsm_init(&s.queue, id)
+		core_block_init(&s.block, context.allocator)
 		s.link = {core = c, id = id}
 		s.sess = session.session_create(size, {
-			write       = _link_write,
-			resize      = _link_resize,
-			on_osc_133  = core_state_on_osc133,
-			on_osc_7501 = core_state_on_osc7501,
-			user        = &s.link,
+			write = _link_write, resize = _link_resize,
+			on_osc_133 = core_state_on_osc133, on_osc_7501 = core_state_on_osc7501,
+			on_clear = core_link_on_clear, on_alt_screen = core_link_on_alt_screen,
+			on_retire_row = core_link_on_retire_row, user = &s.link,
 		})
 		c.next_id = max(c.next_id, id + 1)
 		return &s
@@ -221,6 +221,7 @@ core_session_free :: proc(c: ^Core, s: ^Core_Session) {
 	qsm_destroy(&s.queue)
 	for r in s.ref_table do delete(r.text)
 	delete(s.ref_table)
+	core_block_destroy(&s.block)
 	if s.sess != nil do session.session_destroy(s.sess)
 	s^ = {}
 }
