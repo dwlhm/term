@@ -44,8 +44,14 @@ if [[ $- == *i* && -z "${__TERM_SHELL_INTEGRATION_LOADED+x}" ]]; then
 
     __term_precmd_end() {
         __term_osc7_cwd
-        local a='\[\e]133;A\a\]'
-        local b='\[\e]133;B\a\]'
+        local a b
+        if [[ -o emacs || -o vi ]]; then
+            a='\['$'\e]133;A\a''\]'
+            b='\['$'\e]133;B\a''\]'
+        else
+            a=$'\e]133;A\a'
+            b=$'\e]133;B\a'
+        fi
         if [[ "$PS1" != *$'\e]133;A'* ]]; then
             PS1="${a}${PS1}"
         fi

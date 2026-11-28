@@ -6,6 +6,7 @@ import "core:strings"
 import "core:sys/posix"
 import "core:testing"
 import holder "../"
+import proto "../../session_proto"
 import pty "../../../platform/pty"
 
 @(private = "file")
@@ -159,4 +160,50 @@ test_shell_prepare_cache_0700_and_rejects_unsafe_dir :: proc(t: ^testing.T) {
 	_, ok_bad := holder.shell_prepare_cache(buf[:])
 	testing.expect(t, !ok_bad, "cache dir open to group is rejected")
 	_ = posix.chmod(cdir, posix.S_IRWXU)
+}
+
+@(private = "file")
+_send_text :: proc(c: ^Client, id: u32, text: string) {
+	client_send(c, proto.MSG_INPUT, id, transmute([]u8)text)
+}
+
+@(private = "file")
+_verify_bash_prompts :: proc(t: ^testing.T, c: ^Client, id: u32, bash_prog, home: string) {
+	cfg_missing := fmt.tprintf("TERM_CONFIG=%s/no-cfg.json5", home)
+	client_spawn(c, id, {bash_prog, "-l"}, env = {fmt.tprintf("HOME=%s", home), cfg_missing})
+	_ = client_wait_output(c, id, "BPROMPT>", 3000)
+	_send_text(c, id, "echo P1\n")
+	_ = client_wait_output(c, id, "P1", 3000)
+	_send_text(c, id, "false\n")
+	_ = client_wait_output(c, id, "\x1b]133;D;1\x07", 3000)
+	_send_text(c, id, "echo P3\n")
+	_ = client_wait_output(c, id, "P3", 3000)
+	_send_text(c, id, "exit\n")
+	_ = client_wait_kind(c, proto.MSG_EXITED, id, 3000)
+	out := client_output(c, id)
+
+	testing.expectf(t, !strings.contains(out, `\[`), "%s emitted literal \\[ in prompt: %q", bash_prog, out)
+	testing.expectf(t, !strings.contains(out, `\]`), "%s emitted literal \\] in prompt: %q", bash_prog, out)
+	testing.expectf(t, !strings.contains(out, "\x1b]133;A\x07\x1b]133;A\x07"), "%s stacked 133;A: %q", bash_prog, out)
+	testing.expectf(t, !strings.contains(out, "\x1b]133;B\x07\x1b]133;B\x07"), "%s stacked 133;B: %q", bash_prog, out)
+	testing.expectf(t, strings.contains(out, "\x1b]133;A\x07BPROMPT> \x1b]133;B\x07"), "%s prompt wrapped cleanly: %q", bash_prog, out)
+}
+
+@(test)
+test_bash_prompt_idempotent_no_literal_brackets :: proc(t: ^testing.T) {
+	home := fmt.tprintf("/tmp/w35-bash-reg-%d", posix.getpid())
+	_ = os.make_directory(home)
+	prof := fmt.tprintf("%s/.bash_profile", home)
+	_ = os.write_entire_file(prof, "PS1='BPROMPT> '\n")
+	defer {
+		os.remove(prof)
+		os.remove(home)
+	}
+
+	f := fixture_start()
+	c := client_connect(f.path)
+	_verify_bash_prompts(t, c, 1, "bash", home)
+	_verify_bash_prompts(t, c, 2, "/bin/bash", home)
+	client_close(c)
+	testing.expect_value(t, fixture_stop(f), 0)
 }
