@@ -127,7 +127,10 @@ multiplexer_create_3d_pane :: proc(m: ^Multiplexer) -> u32 {
 	return pane_id
 }
 
-multiplexer_close_pane :: proc(m: ^Multiplexer, pane_id: u32) -> bool {
+// multiplexer_close_pane removes a pane. kill: its terminal session ends
+// (false: the program keeps running in the core, a background session). The
+// caller decides; a surface pane only closes its surface.
+multiplexer_close_pane :: proc(m: ^Multiplexer, pane_id: u32, kill: bool) -> bool {
 	if m == nil do return false
 
 	idx := -1
@@ -140,7 +143,7 @@ multiplexer_close_pane :: proc(m: ^Multiplexer, pane_id: u32) -> bool {
 	if idx < 0 do return false
 
 	if m.panes[idx].surface_id == 0 {
-		session.session_provider_release(&m.provider, m.panes[idx].session, true)
+		session.session_provider_release(&m.provider, m.panes[idx].session, kill)
 	} else {
 		session.session_close_pane(m.panes[idx].session, m.panes[idx].surface_id)
 	}

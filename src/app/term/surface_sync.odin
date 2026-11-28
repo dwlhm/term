@@ -91,7 +91,7 @@ surface_prune_stale_panes :: proc(app: ^Term_App, active_tab: ^tabs_feat.Tab_Ent
 		if active_tab != nil {
 			_ = chrome_splits.split_tree_remove_pane(&active_tab.split_tree, pid, app.tabs_mgr.allocator)
 		}
-		mux_feat.multiplexer_close_pane(&app.mux, pid)
+		mux_feat.multiplexer_close_pane(&app.mux, pid, false)
 		changed = true
 	}
 	return changed

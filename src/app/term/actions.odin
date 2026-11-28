@@ -128,7 +128,7 @@ app_close_tab :: proc(app: ^Term_App, tab_idx: int) {
 	chrome_splits.split_tree_collect_pane_ids(app.tabs_mgr.entries[tab_idx].split_tree, &pane_ids)
 	for pid in pane_ids {
 		terminal_view_release_pane(&app.term_view, pid)
-		mux_feat.multiplexer_close_pane(&app.mux, pid)
+		mux_feat.multiplexer_close_pane(&app.mux, pid, true)
 	}
 
 	tabs_feat.tabs_manager_close_tab(&app.tabs_mgr, tab_idx)
@@ -184,7 +184,7 @@ app_close_pane :: proc(app: ^Term_App, pane_id: u32) {
 		surface_prune_stale_panes(app, tab)
 		_ = chrome_splits.split_tree_remove_pane(&tab.split_tree, pane_id, app.tabs_mgr.allocator)
 		if tab.split_tree == nil {
-			mux_feat.multiplexer_close_pane(&app.mux, pane_id)
+			mux_feat.multiplexer_close_pane(&app.mux, pane_id, true)
 			app_close_tab(app, found_tab_idx)
 			return
 		}
@@ -193,7 +193,7 @@ app_close_pane :: proc(app: ^Term_App, pane_id: u32) {
 		surface_prune_stale_panes(app, active_tab)
 	}
 
-	mux_feat.multiplexer_close_pane(&app.mux, pane_id)
+	mux_feat.multiplexer_close_pane(&app.mux, pane_id, true)
 
 	if found_tab_idx >= 0 {
 		tab := &app.tabs_mgr.entries[found_tab_idx]

@@ -62,8 +62,36 @@ test_multiplexer_lifecycle :: proc(t: ^testing.T) {
 	testing.expect_value(t, m.zoomed_pane_id, u32(0))
 
 	// 5. Close pane
-	ok_close := feature.multiplexer_close_pane(&m, id1)
+	ok_close := feature.multiplexer_close_pane(&m, id1, true)
 	testing.expect(t, ok_close, "Close pane 1 failed")
 	testing.expect_value(t, len(m.panes), 1)
 	testing.expect_value(t, m.focused_pane_id, id2)
+}
+
+@(private = "file")
+Released :: struct { count: int, kill: bool }
+
+// The caller of close decides whether the program ends (close-guard IM-1):
+// a pane closed with kill = false hands its session back to stay running.
+@test
+test_close_pane_passes_the_callers_kill :: proc(t: ^testing.T) {
+	got: Released
+	p := test_provider()
+	p.user = &got
+	p.release = proc(user: rawptr, sess: ^session.Terminal_Session, kill: bool) {
+		r := (^Released)(user)
+		r.count, r.kill = r.count + 1, kill
+		session.session_destroy(sess)
+	}
+	m: feature.Multiplexer
+	feature.multiplexer_init(&m, p)
+	defer feature.multiplexer_destroy(&m, true)
+	cfg := session.Session_Config{shell = "/bin/sh", rows = 24, cols = 80}
+
+	id := feature.multiplexer_create_terminal_pane(&m, cfg)
+	testing.expect(t, feature.multiplexer_close_pane(&m, id, false))
+	testing.expect_value(t, got, Released{count = 1, kill = false})
+	id = feature.multiplexer_create_terminal_pane(&m, cfg)
+	testing.expect(t, feature.multiplexer_close_pane(&m, id, true))
+	testing.expect_value(t, got, Released{count = 2, kill = true})
 }

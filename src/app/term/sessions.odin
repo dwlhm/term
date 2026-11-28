@@ -92,7 +92,7 @@ app_detach_focused_pane :: proc(app: ^Term_App) -> bool {
 	terminal_view_release_pane(&app.term_view, pane_id)
 	tab := &app.tabs_mgr.entries[tab_idx]
 	if tab.split_tree != nil do _ = chrome_splits.split_tree_remove_pane(&tab.split_tree, pane_id, app.tabs_mgr.allocator)
-	mux_feat.multiplexer_close_pane(&app.mux, pane_id)
+	mux_feat.multiplexer_close_pane(&app.mux, pane_id, false)
 	switch {
 	case tab.split_tree != nil:
 		if leaf := chrome_splits.split_tree_first_leaf(tab.split_tree); leaf != nil {
