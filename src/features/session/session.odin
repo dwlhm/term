@@ -43,8 +43,6 @@ Terminal_Session :: struct {
 	in_prompt:       bool,
 	command_running: bool,
 	scroll_offset:   int,
-	title_buf:       [256]u8,
-	title_len:       int,
 	cwd_buf:         [512]u8,
 	cwd_len:         int,
 	custom_bg:       [4]f32,
@@ -127,14 +125,6 @@ _session_screen_provider :: proc(term_ptr: rawptr) -> extension.Kitty_Screen {
 	if term_ptr == nil do return .Primary
 	t := (^terminal.Terminal)(term_ptr)
 	return .Alternate if terminal.terminal_in_alt_screen(t) else .Primary
-}
-
-_osc_title_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr) -> bool {
-	sess := (^Terminal_Session)(user_data)
-	if sess == nil do return false
-	sess.title_len = min(len(payload), len(sess.title_buf))
-	copy(sess.title_buf[:sess.title_len], payload[:sess.title_len])
-	return true
 }
 
 _osc_cwd_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr) -> bool {
@@ -247,7 +237,6 @@ session_create :: proc(size: proto.Size_Msg, link: Session_Link, allocator: runt
 		terminal.terminal_set_cell_size(&sess.term, max(1, xp / cols), max(1, yp / rows))
 	}
 
-	for id in ([?]int{0, 2}) do terminal.terminal_register_osc(&sess.term, id, _osc_title_handler, rawptr(sess))
 	terminal.terminal_register_osc(&sess.term, 7, _osc_cwd_handler, rawptr(sess))
 	terminal.terminal_register_osc(&sess.term, 22, _osc_22_handler, rawptr(sess))
 	for id in ([?]int{10, 11, 111}) do terminal.terminal_register_osc(&sess.term, id, extension.osc_color_handler, rawptr(&sess.osc_color_cfg))
@@ -379,7 +368,8 @@ session_consume_damage :: proc(sess: ^Terminal_Session) -> damage.Damage_Journal
 }
 
 session_get_title :: proc(sess: ^Terminal_Session) -> string {
-	return string(sess.title_buf[:sess.title_len]) if sess != nil && sess.title_len > 0 else ""
+	if sess == nil do return ""
+	return terminal.terminal_title(&sess.term)
 }
 
 session_get_cwd :: proc(sess: ^Terminal_Session) -> string {
