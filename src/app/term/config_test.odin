@@ -4,6 +4,7 @@ package term
 
 import "core:os"
 import "core:testing"
+import ui "../../../packages/ui"
 
 @test
 test_config_parse_hex_color :: proc(t: ^testing.T) {
@@ -28,8 +29,8 @@ test_config_parse_hex_color :: proc(t: ^testing.T) {
 test_config_resolve_hyperlink_colors :: proc(t: ^testing.T) {
 	// No config -> built-in theme tokens.
 	openable, blocked := config_resolve_hyperlink_colors(nil)
-	testing.expect_value(t, openable, COLOR_HYPERLINK_OPENABLE_BG)
-	testing.expect_value(t, blocked, COLOR_HYPERLINK_BLOCKED_BG)
+	testing.expect_value(t, openable, ui.COLOR_HYPERLINK_OPENABLE_BG)
+	testing.expect_value(t, blocked, ui.COLOR_HYPERLINK_BLOCKED_BG)
 
 	// Configured colors win.
 	cfg := config_default()
@@ -42,7 +43,7 @@ test_config_resolve_hyperlink_colors :: proc(t: ^testing.T) {
 	// Malformed value falls back to the theme token.
 	cfg.theme.hyperlink_openable_bg = "bogus"
 	openable, _ = config_resolve_hyperlink_colors(&cfg)
-	testing.expect_value(t, openable, COLOR_HYPERLINK_OPENABLE_BG)
+	testing.expect_value(t, openable, ui.COLOR_HYPERLINK_OPENABLE_BG)
 }
 
 @test

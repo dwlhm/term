@@ -95,9 +95,9 @@ chrome_view_build_draw_list :: proc(
 						   cur_rect[1] + cur_rect[3] <= pane.rect[1] + pane.rect[3] {
 							switch cur_shape {
 							case .Block:
-								chrome_dl.ui_draw_border(&cv.draw_list, cur_rect, COLOR_CHROME_TEXT_FAINT, 0.0, 1.0 * layout.metrics.scale)
+								chrome_dl.ui_draw_border(&cv.draw_list, cur_rect, ui.COLOR_CHROME_TEXT_FAINT, 0.0, 1.0 * layout.metrics.scale)
 							case .Beam, .Underline:
-								chrome_dl.ui_draw_rounded_rect(&cv.draw_list, cur_rect, COLOR_CHROME_TEXT_FAINT, 0.0)
+								chrome_dl.ui_draw_rounded_rect(&cv.draw_list, cur_rect, ui.COLOR_CHROME_TEXT_FAINT, 0.0)
 							}
 						}
 					}

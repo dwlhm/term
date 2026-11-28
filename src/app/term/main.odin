@@ -129,12 +129,11 @@ app_apply_config :: proc(app: ^Term_App, opts: Cli_Options = {}) {
 	app_apply_font_size(app, base_font_size)
 
 	// Theme Palette overrides
-	if palette, has_palette := config_resolve_theme_palette(&app.config); has_palette {
-		theme_apply_palette(palette)
-		for &pane in app.mux.panes {
-			if pane.kind == .Terminal && pane.session != nil {
-				damage.damage_mark_all(&pane.session.term.damage)
-			}
+	palette, _ := config_resolve_theme_palette(&app.config)
+	theme_apply_palette(palette)
+	for &pane in app.mux.panes {
+		if pane.kind == .Terminal && pane.session != nil {
+			damage.damage_mark_all(&pane.session.term.damage)
 		}
 	}
 

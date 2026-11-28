@@ -266,7 +266,7 @@ test_command_center_caret_uses_text_measure :: proc(t: ^testing.T) {
 	target_w := 2.0 * s
 	found := false
 	for cmd in dl.commands {
-		if cmd.kind == .Rect && cmd.rect[2] == target_w && cmd.color == chrome_with_alpha(COLOR_CHROME_ACCENT, 1.0) {
+		if cmd.kind == .Rect && cmd.rect[2] == target_w && cmd.color == ui.color_with_alpha(ui.COLOR_CHROME_ACCENT, 1.0) {
 			testing.expect_value(t, cmd.rect[0], expected_x)
 			found = true
 			break

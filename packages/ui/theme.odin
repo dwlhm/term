@@ -46,6 +46,41 @@ COLOR_CHROME_DANGER        := [4]f32{0.953, 0.545, 0.659, 1.00} // Red (#f38ba8)
 COLOR_CHROME_KEYCAP_BG     := [4]f32{0.192, 0.196, 0.267, 0.80} // Surface0
 COLOR_CHROME_KEYCAP_BORDER := [4]f32{0.000, 0.000, 0.000, 0.00}
 
+// Terminal Cursor, Selection & Hyperlink Tokens
+COLOR_CURSOR_BLOCK          := [4]f32{0.537, 0.706, 0.980, 0.85} // Blue
+COLOR_SELECTION_BG          := [4]f32{0.345, 0.357, 0.439, 0.45} // Surface2
+COLOR_HYPERLINK_OPENABLE_BG :: [4]f32{0.141, 0.322, 0.220, 1.0}
+COLOR_HYPERLINK_BLOCKED_BG  :: [4]f32{0.380, 0.161, 0.149, 1.0}
+
+// Catppuccin Mocha 16-Color ANSI Palette (single source of truth; index 0 = Base #1e1e2e)
+ANSI_PALETTE_RGB :: [16][3]u8{
+	{30, 30, 46},    // 0: Base (#1e1e2e)
+	{243, 139, 168}, // 1: Red (#f38ba8)
+	{166, 227, 161}, // 2: Green (#a6e3a1)
+	{249, 226, 175}, // 3: Yellow (#f9e2af)
+	{137, 180, 250}, // 4: Blue (#89b4fa)
+	{203, 166, 247}, // 5: Magenta / Mauve (#cba6f7)
+	{148, 226, 213}, // 6: Cyan / Teal (#94e2d5)
+	{186, 194, 222}, // 7: Light Gray / Subtext1 (#bac2de)
+	{88, 91, 112},   // 8: Dark Gray / Surface2 (#585b70)
+	{243, 139, 168}, // 9: Bright Red (#f38ba8)
+	{166, 227, 161}, // 10: Bright Green (#a6e3a1)
+	{249, 226, 175}, // 11: Bright Yellow (#f9e2af)
+	{137, 180, 250}, // 12: Bright Blue (#89b4fa)
+	{203, 166, 247}, // 13: Bright Magenta (#cba6f7)
+	{148, 226, 213}, // 14: Bright Cyan (#94e2d5)
+	{205, 214, 244}, // 15: Bright White / Text (#cdd6f4)
+}
+
+ansi_palette_default :: proc "contextless" () -> (out: [16][4]f32) {
+	raw := ANSI_PALETTE_RGB
+	for i in 0..<16 {
+		c := raw[i]
+		out[i] = {f32(c[0]) / 255.0, f32(c[1]) / 255.0, f32(c[2]) / 255.0, 1.0}
+	}
+	return out
+}
+
 Text_Measure_Proc :: #type proc(ctx: rawptr, text: string, height: f32) -> f32
 
 color_with_alpha :: #force_inline proc "contextless" (c: [4]f32, a: f32) -> [4]f32 {

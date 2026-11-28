@@ -77,6 +77,7 @@ import contract "../../core/render/contract"
 import wgpu_backend "../../platform/gpu/wgpu"
 import composer "../../../packages/composer"
 import pipeline "../../../packages/composer/pipeline"
+import ui "../../../packages/ui"
 import atlas "../../core/render/atlas"
 import terminal "../../core/render/terminal"
 import terminal_instance "../../core/render/terminal/instance"
@@ -291,32 +292,14 @@ rgb_to_r5g6b5 :: #force_inline proc "contextless" (r, g, b: u8) -> u16 {
 	return (u16(r >> 3) << 11) | (u16(g >> 2) << 5) | u16(b >> 3)
 }
 
-RAW_PALETTE_COLORS := [16][3]u8{
-	{20, 22, 26},    // 0: Default dark bg
-	{224, 108, 117}, // 1: Red
-	{152, 195, 121}, // 2: Green
-	{229, 192, 123}, // 3: Yellow
-	{97, 175, 239},  // 4: Blue
-	{198, 120, 221}, // 5: Magenta
-	{86, 182, 194},  // 6: Cyan
-	{171, 178, 191}, // 7: Light Gray
-	{92, 99, 112},   // 8: Dark Gray
-	{255, 120, 130}, // 9: Bright Red
-	{170, 220, 130}, // 10: Bright Green
-	{255, 210, 130}, // 11: Bright Yellow
-	{110, 190, 255}, // 12: Bright Blue
-	{220, 140, 240}, // 13: Bright Magenta
-	{100, 200, 220}, // 14: Bright Cyan
-	{240, 240, 245}, // 15: Bright White
-}
-
 PALETTE_PRECOMPUTED: [16][4]f32
 SELECTED_FG_FLOAT:   [4]f32
 SELECTED_BG_FLOAT:   [4]f32
 
 init_style_lut :: proc(lut: ^[1025]u32) {
+	raw_palette := ui.ANSI_PALETTE_RGB
 	for i in 0..<16 {
-		c := RAW_PALETTE_COLORS[i]
+		c := raw_palette[i]
 		PALETTE_PRECOMPUTED[i] = unpack_r5g6b5(rgb_to_r5g6b5(c[0], c[1], c[2]))
 	}
 	SELECTED_FG_FLOAT = unpack_r5g6b5(rgb_to_r5g6b5(255, 255, 255))
@@ -332,8 +315,8 @@ init_style_lut :: proc(lut: ^[1025]u32) {
 			fg_idx = 15
 			bg_idx = 0
 		}
-		fg_c := RAW_PALETTE_COLORS[fg_idx]
-		bg_c := RAW_PALETTE_COLORS[bg_idx]
+		fg_c := raw_palette[fg_idx]
+		bg_c := raw_palette[bg_idx]
 		fg_packed[s] = rgb_to_r5g6b5(fg_c[0], fg_c[1], fg_c[2])
 		bg_packed[s] = rgb_to_r5g6b5(bg_c[0], bg_c[1], bg_c[2])
 	}

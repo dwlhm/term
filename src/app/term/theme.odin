@@ -5,6 +5,7 @@ package term
 
 import "core:unicode/utf8"
 import atlas "../../core/render/atlas"
+import render_terminal "../../core/render/terminal"
 import ui "../../../packages/ui"
 import comp "../../../packages/ui/components"
 
@@ -62,101 +63,12 @@ visual_metrics_make :: proc(scale: f32 = 1.0, pad_x: f32 = DEFAULT_PANE_PAD_X, p
 	}
 }
 
-// Catppuccin Mocha 16-Color ANSI Palette
-PALETTE_COLORS := [16][4]f32{
-	{0.271, 0.278, 0.353, 1.0}, // 0: Black / Surface1 (#45475a)
-	{0.953, 0.545, 0.659, 1.0}, // 1: Red (#f38ba8)
-	{0.651, 0.890, 0.631, 1.0}, // 2: Green (#a6e3a1)
-	{0.976, 0.886, 0.686, 1.0}, // 3: Yellow (#f9e2af)
-	{0.537, 0.706, 0.980, 1.0}, // 4: Blue (#89b4fa)
-	{0.796, 0.651, 0.969, 1.0}, // 5: Magenta / Mauve (#cba6f7)
-	{0.580, 0.886, 0.835, 1.0}, // 6: Cyan / Teal (#94e2d5)
-	{0.729, 0.761, 0.871, 1.0}, // 7: Light Gray / Subtext1 (#bac2de)
-	{0.345, 0.357, 0.439, 1.0}, // 8: Dark Gray / Surface2 (#585b70)
-	{0.953, 0.545, 0.659, 1.0}, // 9: Bright Red (#f38ba8)
-	{0.651, 0.890, 0.631, 1.0}, // 10: Bright Green (#a6e3a1)
-	{0.976, 0.886, 0.686, 1.0}, // 11: Bright Yellow (#f9e2af)
-	{0.537, 0.706, 0.980, 1.0}, // 12: Bright Blue (#89b4fa)
-	{0.796, 0.651, 0.969, 1.0}, // 13: Bright Magenta (#cba6f7)
-	{0.580, 0.886, 0.835, 1.0}, // 14: Bright Cyan (#94e2d5)
-	{0.804, 0.839, 0.957, 1.0}, // 15: Bright White / Text (#cdd6f4)
-}
-
 theme_apply_palette :: proc(palette: [16][4]f32) {
-	PALETTE_COLORS = palette
+	render_terminal.set_palette_colors(palette)
 }
 
 color_from_palette_256 :: proc(idx: u8) -> [4]f32 {
-	if idx < 16 {
-		return PALETTE_COLORS[idx]
-	}
-
-	if idx < 232 {
-		// 6x6x6 RGB color cube (indices 16..231)
-		c := idx - 16
-		b_val := c % 6
-		g_val := (c / 6) % 6
-		r_val := c / 36
-
-		r := f32(r_val == 0 ? 0 : r_val * 40 + 55) / 255.0
-		g := f32(g_val == 0 ? 0 : g_val * 40 + 55) / 255.0
-		b := f32(b_val == 0 ? 0 : b_val * 40 + 55) / 255.0
-		return {r, g, b, 1.0}
-	}
-
-	// 24-step grayscale ramp (indices 232..255)
-	gray := f32((idx - 232) * 10 + 8) / 255.0
-	return {gray, gray, gray, 1.0}
-}
-
-// Background & Card Colors (Catppuccin Mocha)
-COLOR_WINDOW_BG       := [4]f32{0.067, 0.067, 0.106, 1.0} // Crust (#11111b)
-COLOR_PANE_BG         := [4]f32{0.118, 0.118, 0.180, 1.0} // Base (#1e1e2e)
-COLOR_PANE_BORDER     := [4]f32{0.000, 0.000, 0.000, 0.0} // Borderless
-COLOR_PANE_FOCUS      := [4]f32{0.537, 0.706, 0.980, 0.0} // Borderless
-
-// Tab Colors (Catppuccin Mocha segmented tabs, zero borders)
-COLOR_TAB_INACTIVE_BG     := [4]f32{0.000, 0.000, 0.000, 0.00} // Transparent idle (single active capsule, never "dua kotak terpisah")
-COLOR_TAB_HOVER_BG        := [4]f32{0.271, 0.278, 0.353, 0.50} // Surface1 (#45475a) hover
-COLOR_TAB_ACTIVE_BG       := [4]f32{0.192, 0.196, 0.267, 1.00} // Surface0 (#313244) solid capsule
-COLOR_TAB_ACTIVE_LINE     := [4]f32{0.537, 0.706, 0.980, 0.95} // Blue (#89b4fa)
-COLOR_TAB_ACTIVE_BORDER   := [4]f32{0.000, 0.000, 0.000, 0.00} // Zero border
-COLOR_TAB_INACTIVE_BORDER := [4]f32{0.000, 0.000, 0.000, 0.00} // Zero border
-COLOR_TAB_TEXT_ACTIVE     := [4]f32{0.920, 0.940, 0.990, 1.00} // Text (#cdd6f4)
-COLOR_TAB_TEXT_HOVER      := [4]f32{0.804, 0.839, 0.957, 1.00} // Subtext0 / Text
-COLOR_TAB_TEXT_INACT      := [4]f32{0.680, 0.710, 0.800, 0.88} // Subtext0, crisp and legible
-
-// Cursor & Selection Colors
-COLOR_CURSOR_BLOCK    := [4]f32{0.537, 0.706, 0.980, 0.85} // Blue
-COLOR_SELECTION_BG    := [4]f32{0.345, 0.357, 0.439, 0.45} // Surface2
-
-// Hyperlink hover highlight colors (theme tokens; overridable via config.json
-// under the "theme" object).
-COLOR_HYPERLINK_OPENABLE_BG := [4]f32{0.141, 0.322, 0.220, 1.0}
-COLOR_HYPERLINK_BLOCKED_BG  := [4]f32{0.380, 0.161, 0.149, 1.0}
-
-// Chrome surface tokens (modals, palettes, pills). Pure surface elevation and
-// soft ambient shadows, zero border strokes.
-COLOR_CHROME_BACKDROP      := [4]f32{0.000, 0.000, 0.000, 0.35}
-COLOR_CHROME_SURFACE       := [4]f32{0.094, 0.094, 0.145, 0.96} // Mantle (#181825)
-COLOR_CHROME_RAISED        := [4]f32{0.192, 0.196, 0.267, 1.00} // Surface0 (#313244)
-COLOR_CHROME_HOVER         := [4]f32{0.271, 0.278, 0.353, 0.50} // Surface1 (#45475a)
-COLOR_CHROME_BORDER        := [4]f32{0.000, 0.000, 0.000, 0.00} // Zero border
-COLOR_CHROME_SHADOW        := [4]f32{0.000, 0.000, 0.000, 0.35}
-COLOR_CHROME_TEXT          := [4]f32{0.804, 0.839, 0.957, 1.00} // Text (#cdd6f4)
-COLOR_CHROME_TEXT_MUTED    := [4]f32{0.651, 0.678, 0.784, 1.00} // Subtext0 (#a6adc8)
-COLOR_CHROME_TEXT_FAINT    := [4]f32{0.424, 0.439, 0.525, 1.00} // Overlay0 (#6c7086)
-COLOR_CHROME_ACCENT        := [4]f32{0.537, 0.706, 0.980, 1.00} // Blue (#89b4fa)
-COLOR_CHROME_ACCENT_SOFT   := [4]f32{0.537, 0.706, 0.980, 0.16}
-COLOR_CHROME_SUCCESS       := [4]f32{0.651, 0.890, 0.631, 1.00} // Green (#a6e3a1)
-COLOR_CHROME_WARNING       := [4]f32{0.976, 0.886, 0.686, 1.00} // Yellow (#f9e2af)
-COLOR_CHROME_DANGER        := [4]f32{0.953, 0.545, 0.659, 1.00} // Red (#f38ba8)
-COLOR_CHROME_KEYCAP_BG     := [4]f32{0.192, 0.196, 0.267, 0.80} // Surface0
-COLOR_CHROME_KEYCAP_BORDER := [4]f32{0.000, 0.000, 0.000, 0.00} // Zero border
-
-// chrome_with_alpha scales a token's alpha (fade animations).
-chrome_with_alpha :: #force_inline proc "contextless" (c: [4]f32, a: f32) -> [4]f32 {
-	return {c[0], c[1], c[2], c[3] * a}
+	return render_terminal.palette_color_256(idx)
 }
 
 // chrome_text_advance is the fallback per-rune advance of chrome text drawn at height

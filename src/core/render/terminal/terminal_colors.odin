@@ -3,30 +3,12 @@ package render_terminal
 // Terminal Palette, Direct Color, Selection & Hyperlink Highlight Resolution.
 
 import "core:math"
+import ui "../../../../packages/ui"
 import core_terminal "../../terminal"
 import cell "../../terminal/cell"
 
 COLOR_WORDS_PER_CELL :: 3 // fg ARGB, bg ARGB, underline ARGB (0 = use fg)
 COLOR_BYTES_PER_CELL :: COLOR_WORDS_PER_CELL * size_of(u32)
-
-RAW_PALETTE_COLORS: [16][3]u8 = {
-	{30, 30, 46},    // 0: Base (#1e1e2e)
-	{243, 139, 168}, // 1: Red (#f38ba8)
-	{166, 227, 161}, // 2: Green (#a6e3a1)
-	{249, 226, 175}, // 3: Yellow (#f9e2af)
-	{137, 180, 250}, // 4: Blue (#89b4fa)
-	{203, 166, 247}, // 5: Magenta / Mauve (#cba6f7)
-	{148, 226, 213}, // 6: Cyan / Teal (#94e2d5)
-	{186, 194, 222}, // 7: Light Gray / Subtext1 (#bac2de)
-	{88, 91, 112},   // 8: Dark Gray / Surface2 (#585b70)
-	{243, 139, 168}, // 9: Bright Red (#f38ba8)
-	{166, 227, 161}, // 10: Bright Green (#a6e3a1)
-	{249, 226, 175}, // 11: Bright Yellow (#f9e2af)
-	{137, 180, 250}, // 12: Bright Blue (#89b4fa)
-	{203, 166, 247}, // 13: Bright Magenta (#cba6f7)
-	{148, 226, 213}, // 14: Bright Cyan (#94e2d5)
-	{205, 214, 244}, // 15: Bright White / Text (#cdd6f4)
-}
 
 PALETTE_PRECOMPUTED: [16][4]f32
 
@@ -40,8 +22,8 @@ Hyperlink_Highlight :: struct {
 	blocked:   bool,
 }
 
-HOVER_OPENABLE_BG: [4]f32 : {0.141, 0.322, 0.220, 1.0} // dark green
-HOVER_BLOCKED_BG:  [4]f32 : {0.380, 0.161, 0.149, 1.0} // dark red
+HOVER_OPENABLE_BG :: ui.COLOR_HYPERLINK_OPENABLE_BG
+HOVER_BLOCKED_BG  :: ui.COLOR_HYPERLINK_BLOCKED_BG
 
 COLOR_CURSOR_BLOCK_DEFAULT: [4]f32 : {0.28, 0.68, 1.00, 0.90}
 COLOR_CURSOR_TEXT_DEFAULT:  [4]f32 : {0.08, 0.09, 0.12, 1.00}
@@ -60,11 +42,40 @@ unpack_r5g6b5 :: #force_inline proc "contextless" (packed: u16) -> [4]f32 {
 	return {r, g, b, 1.0}
 }
 
-init_palette_colors :: proc() {
+precompute_palette :: proc "contextless" (palette: [16][4]f32) -> (out: [16][4]f32) {
 	for i in 0..<16 {
-		c := RAW_PALETTE_COLORS[i]
-		PALETTE_PRECOMPUTED[i] = unpack_r5g6b5(rgb_to_r5g6b5(c[0], c[1], c[2]))
+		r := u8(clamp(math.round(palette[i][0] * 255.0), 0.0, 255.0))
+		g := u8(clamp(math.round(palette[i][1] * 255.0), 0.0, 255.0))
+		b := u8(clamp(math.round(palette[i][2] * 255.0), 0.0, 255.0))
+		out[i] = unpack_r5g6b5(rgb_to_r5g6b5(r, g, b))
 	}
+	return out
+}
+
+set_palette_colors :: proc(palette: [16][4]f32) {
+	PALETTE_PRECOMPUTED = precompute_palette(palette)
+}
+
+init_palette_colors :: proc() {
+	set_palette_colors(ui.ansi_palette_default())
+}
+
+palette_color_256 :: proc "contextless" (idx: u8) -> [4]f32 {
+	if idx < 16 {
+		return PALETTE_PRECOMPUTED[idx]
+	}
+	if idx < 232 {
+		c := idx - 16
+		b_val := c % 6
+		g_val := (c / 6) % 6
+		r_val := c / 36
+		r := f32(r_val == 0 ? 0 : r_val * 40 + 55) / 255.0
+		g := f32(g_val == 0 ? 0 : g_val * 40 + 55) / 255.0
+		b := f32(b_val == 0 ? 0 : b_val * 40 + 55) / 255.0
+		return {r, g, b, 1.0}
+	}
+	gray := f32((idx - 232) * 10 + 8) / 255.0
+	return {gray, gray, gray, 1.0}
 }
 
 _terminal_renderer_resolve_active_bg :: proc(

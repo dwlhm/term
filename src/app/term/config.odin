@@ -7,6 +7,7 @@ import "core:encoding/json"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import ui "../../../packages/ui"
 import plat_font "../../platform/font"
 
 DEFAULT_WINDOW_WIDTH:  i32 : 1280
@@ -234,8 +235,8 @@ _config_parse_hex_color :: proc(s: string) -> ([4]f32, bool) {
 // config_resolve_hyperlink_colors resolves the hover highlight colors, falling
 // back to the built-in theme tokens when the config omits them.
 config_resolve_hyperlink_colors :: proc(cfg: ^App_Config) -> (openable, blocked: [4]f32) {
-	openable = COLOR_HYPERLINK_OPENABLE_BG
-	blocked = COLOR_HYPERLINK_BLOCKED_BG
+	openable = ui.COLOR_HYPERLINK_OPENABLE_BG
+	blocked = ui.COLOR_HYPERLINK_BLOCKED_BG
 	if cfg == nil do return
 	if len(cfg.theme.hyperlink_openable_bg) > 0 {
 		if c, ok := _config_parse_hex_color(cfg.theme.hyperlink_openable_bg); ok do openable = c
@@ -249,8 +250,8 @@ config_resolve_hyperlink_colors :: proc(cfg: ^App_Config) -> (openable, blocked:
 // config_resolve_theme_palette resolves the 16-color ANSI palette and background
 // overrides from user configuration, returning has_palette = true if modified.
 config_resolve_theme_palette :: proc(cfg: ^App_Config) -> (palette: [16][4]f32, has_palette: bool) {
-	if cfg == nil do return PALETTE_COLORS, false
-	palette = PALETTE_COLORS
+	palette = ui.ansi_palette_default()
+	if cfg == nil do return palette, false
 	has_palette = false
 	for i in 0..<16 {
 		if len(cfg.theme.palette[i]) > 0 {

@@ -12,6 +12,7 @@ import composer "../../../packages/composer"
 import pipeline "../../../packages/composer/pipeline"
 import scheduler "../../../packages/composer/scheduler"
 import frame "../../../packages/composer/frame"
+import ui "../../../packages/ui"
 import chrome_splits "../../../packages/ui/splits"
 import tabs_feat "../../features/tabs"
 import mux_feat "../../features/multiplexer"
@@ -256,7 +257,7 @@ _cursor_eval_state :: proc(
 	if !app.window_focused {
 		target_opacity = 0.35
 	} else if !parser_ptr.cursor.blinking || app.cursor.is_visible {
-		target_opacity = COLOR_CURSOR_BLOCK[3]
+		target_opacity = ui.COLOR_CURSOR_BLOCK[3]
 	}
 
 	content_dirty = cur_c != app.cursor.last_col || cur_r != app.cursor.last_row ||
@@ -311,7 +312,7 @@ _app_raster_cursor :: proc(app: ^Term_App, enc: contract.Gpu_CommandEncoder, l: 
 		app.cursor.last_is_italic,
 		app.cursor.last_is_bold,
 		parser_ptr.cursor.shape,
-		COLOR_CURSOR_BLOCK,
+		ui.COLOR_CURSOR_BLOCK,
 		{0.08, 0.09, 0.12, 1.0},
 		l.corner_radius,
 	)

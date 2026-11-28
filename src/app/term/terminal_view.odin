@@ -6,6 +6,7 @@ package term
 // Delegates rendering entirely to the engine Terminal_Renderer in core_render
 // without compiling shaders or encoding low-level GPU passes in the application layer.
 
+import ui "../../../packages/ui"
 import contract "../../core/render/contract"
 import terminal_render "../../core/render/terminal"
 import core_terminal "../../core/terminal"
@@ -144,7 +145,7 @@ terminal_view_encode_cursor :: proc(
 }
 
 terminal_view_resolve_active_bg :: proc(sess: ^sess_feat.Terminal_Session) -> [4]f32 {
-	if sess == nil do return COLOR_PANE_BG
+	if sess == nil do return ui.COLOR_PANE_BG
 
 	// 1. Explicit OSC 11 background
 	if sess.has_custom_bg {
@@ -161,7 +162,7 @@ terminal_view_resolve_active_bg :: proc(sess: ^sess_feat.Terminal_Session) -> [4
 		}
 	}
 
-	return COLOR_PANE_BG
+	return ui.COLOR_PANE_BG
 }
 
 // pane_grid_pad returns the effective top-left padding for the terminal cell
