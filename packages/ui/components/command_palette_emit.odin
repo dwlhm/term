@@ -90,13 +90,20 @@ command_palette_emit :: proc(draw_list: ^dl.Ui_Draw_List, resolved: Resolved_Com
 			case .Tab:
 				if rr.has_badge {
 					br := ui.box_rect(rr.badge_box)
-					keycap_emit(draw_list, {br[0], rrect[1] + 8.0 * s, br[2], 22.0 * s}, row.badge_left, ui.FONT_CHROME_META * s, s, e, props.measure)
+					badge_y := rrect[1] + (6.0 * s if len(row.subtitle) > 0 else 8.0 * s)
+					keycap_emit(draw_list, {br[0], badge_y, br[2], 22.0 * s}, row.badge_left, ui.FONT_CHROME_META * s, s, e, props.measure)
 				}
-				dl.ui_draw_text(draw_list, {trect[0], rrect[1] + (rrect[3] - th_body) * 0.5, trect[2], th_body}, row.title, ui.color_with_alpha(ui.COLOR_CHROME_TEXT, e))
+				if len(row.subtitle) > 0 {
+					dl.ui_draw_text(draw_list, {trect[0], rrect[1] + 6.0 * s, trect[2], th_body}, row.title, ui.color_with_alpha(ui.COLOR_CHROME_TEXT, e))
+					dl.ui_draw_text(draw_list, {trect[0], rrect[1] + 25.0 * s, trect[2], ui.FONT_CHROME_META * s}, row.subtitle, ui.color_with_alpha(ui.COLOR_CHROME_TEXT_MUTED, e))
+				} else {
+					dl.ui_draw_text(draw_list, {trect[0], rrect[1] + (rrect[3] - th_body) * 0.5, trect[2], th_body}, row.title, ui.color_with_alpha(ui.COLOR_CHROME_TEXT, e))
+				}
 				if rr.has_right {
 					rbox := ui.box_rect(rr.right_box)
 					rc := row.right_color if row.right_color != {} else ui.COLOR_CHROME_SUCCESS
-					dl.ui_draw_text(draw_list, {rbox[0], rrect[1] + (rrect[3] - ui.FONT_CHROME_META * s) * 0.5, rbox[2], ui.FONT_CHROME_META * s}, row.right_text, ui.color_with_alpha(rc, e))
+					ry := rrect[1] + (7.0 * s if len(row.subtitle) > 0 else (rrect[3] - ui.FONT_CHROME_META * s) * 0.5)
+					dl.ui_draw_text(draw_list, {rbox[0], ry, rbox[2], ui.FONT_CHROME_META * s}, row.right_text, ui.color_with_alpha(rc, e))
 				}
 			case .Session:
 				dot_col := row.dot_color if row.dot_color != {} else ui.COLOR_CHROME_TEXT_FAINT

@@ -166,7 +166,7 @@ chrome_view_build_draw_list :: proc(
 
 	// 4. Modal Overlays (Command Center, Quit Dialog, Takeover Dialog)
 	if cmd_center != nil && (cmd_center.visible || cmd_center.closing) {
-		cc_src := Command_Center_Sources{tabs = tabs, sessions = sessions}
+		cc_src := Command_Center_Sources{tabs = tabs, sessions = sessions, mux = mux}
 		chips_buf: [len(Command_Center_Mode)]comp.Command_Palette_Chip
 		rows_buf: [comp.MAX_PALETTE_ROWS]comp.Command_Palette_Row
 		hints_buf: [4][2]string

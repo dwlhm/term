@@ -7,7 +7,8 @@ import sess_feat "../../features/session"
 import client_feat "../../features/session_client"
 
 app_command_center_sources :: proc(app: ^Term_App) -> Command_Center_Sources {
-	return {tabs = &app.tabs_mgr, sessions = &app.session_reg}
+	if app == nil do return {}
+	return {tabs = &app.tabs_mgr, sessions = &app.session_reg, mux = &app.mux}
 }
 
 app_apply_command_center_result :: proc(app: ^Term_App, res: Command_Center_Result) {

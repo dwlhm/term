@@ -9,6 +9,7 @@ import "vendor:sdl3"
 import ui "../../../packages/ui"
 import tabs_feat "../../features/tabs"
 import sess_feat "../../features/session"
+import mux_feat "../../features/multiplexer"
 
 COMMAND_CENTER_MAX_ROWS     :: 160
 COMMAND_CENTER_VISIBLE_CAP :: 9
@@ -37,6 +38,7 @@ Command_Center_Result :: struct {
 Command_Center_Sources :: struct {
 	tabs:     ^tabs_feat.Tabs_Manager,
 	sessions: ^sess_feat.Session_Registry,
+	mux:      ^mux_feat.Multiplexer,
 }
 
 Command_Center_State :: struct {

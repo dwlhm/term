@@ -4,7 +4,59 @@ import "core:fmt"
 import "core:strings"
 import ui "../../../packages/ui"
 import comp "../../../packages/ui/components"
+import chrome_splits "../../../packages/ui/splits"
+import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
+
+@(private = "file")
+_format_tab_palette_row :: proc(src: Command_Center_Sources, tab_index, idx: int, sel, hov: bool) -> comp.Command_Palette_Row {
+	is_active := src.tabs != nil && tab_index == src.tabs.active_idx
+	title := "Shell"
+	sub := ""
+	if src.tabs != nil && tab_index >= 0 && tab_index < len(src.tabs.entries) {
+		e := &src.tabs.entries[tab_index]
+		if e.title_len > 0 do title = string(e.title_buf[:e.title_len])
+
+		pane_id: u32 = 0
+		if e.split_tree != nil {
+			if leaf := chrome_splits.split_tree_first_leaf(e.split_tree); leaf != nil {
+				pane_id = leaf.pane_id
+			}
+		}
+		if pane_id == 0 do pane_id = e.active_pane_id
+
+		pane_count := chrome_splits.split_tree_pane_count(e.split_tree) if e.split_tree != nil else 1
+		if pane_count <= 0 do pane_count = 1
+		pane_str := fmt.tprintf("%d panes", pane_count) if pane_count > 1 else "1 pane"
+
+		cwd_short := "~"
+		proc_name := "shell"
+		if src.mux != nil {
+			if p := mux_feat.multiplexer_get_pane(src.mux, pane_id); p != nil && p.session != nil {
+				scratch_cwd: [512]u8
+				raw_cwd := sess_feat.session_get_current_cwd(p.session, scratch_cwd[:])
+				cwd_short = sess_feat.session_folder_name(raw_cwd)
+				if len(cwd_short) == 0 do cwd_short = "~"
+
+				scratch_proc: [128]u8
+				raw_proc := sess_feat.session_get_foreground_process(p.session, scratch_proc[:])
+				if len(raw_proc) > 0 do proc_name = sess_feat.session_clean_process_name(raw_proc)
+			}
+		}
+		sub = fmt.tprintf("%s · %s · %s", cwd_short, proc_name, pane_str)
+	}
+	return comp.Command_Palette_Row{
+		kind        = .Tab,
+		index       = idx,
+		title       = title,
+		subtitle    = sub,
+		badge_left  = fmt.tprintf("%d", tab_index + 1),
+		right_text  = "current" if is_active else "",
+		right_color = ui.COLOR_CHROME_SUCCESS,
+		selected    = sel,
+		hovered     = hov,
+	}
+}
 
 @(private = "file") CC_LABELS := [Command_Center_Mode]string{.Commands = "Commands", .Tabs = "Tabs", .Sessions = "Sessions"}
 @(private = "file") CC_PLACEHOLDERS := [Command_Center_Mode]string{.Commands = "Search commands…", .Tabs = "Switch to tab…", .Sessions = "Filter background sessions…"}
@@ -62,21 +114,7 @@ command_center_props :: proc(
 				}
 			}
 		case .Tab:
-			is_active := src.tabs != nil && row.tab_index == src.tabs.active_idx
-			title := "Shell"
-			if src.tabs != nil && row.tab_index >= 0 && row.tab_index < len(src.tabs.entries) {
-				if e := &src.tabs.entries[row.tab_index]; e.title_len > 0 do title = string(e.title_buf[:e.title_len])
-			}
-			rows_buf[out_rows] = comp.Command_Palette_Row{
-				kind        = .Tab,
-				index       = idx,
-				title       = title,
-				badge_left  = fmt.tprintf("%d", row.tab_index + 1),
-				right_text  = "current" if is_active else "",
-				right_color = ui.COLOR_CHROME_SUCCESS,
-				selected    = sel,
-				hovered     = hov,
-			}
+			rows_buf[out_rows] = _format_tab_palette_row(src, row.tab_index, idx, sel, hov)
 		case .Session:
 			entry := sess_feat.session_registry_find(src.sessions, row.session_id)
 			title, state_str, dot_col := "shell", "prompt", ui.COLOR_CHROME_TEXT_FAINT

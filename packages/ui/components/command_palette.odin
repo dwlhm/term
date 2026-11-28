@@ -26,10 +26,12 @@ _palette_split_keycaps :: proc(seg: string, out: ^[8]string) -> int {
 }
 
 @(private = "file")
-_palette_row_height :: proc(kind: Command_Palette_Row_Kind, s: f32) -> f32 {
+_palette_row_height :: proc(kind: Command_Palette_Row_Kind, subtitle_len: int, s: f32) -> f32 {
 	switch kind {
 	case .Header:  return 30.0 * s
-	case .Tab:     return 38.0 * s
+	case .Tab:
+		if subtitle_len > 0 do return 48.0 * s
+		return 38.0 * s
 	case .Action, .Session: return 48.0 * s
 	}
 	return 48.0 * s
@@ -47,7 +49,7 @@ command_palette_resolve :: proc(scene: ^ui.Ui_Scene, props: Command_Palette_Prop
 	list_h: f32 = 0
 	row_fit := 0
 	for r in 0..<min(len(props.rows), min(visible_cap, MAX_PALETTE_ROWS)) {
-		rh := _palette_row_height(props.rows[r].kind, s)
+		rh := _palette_row_height(props.rows[r].kind, len(props.rows[r].subtitle), s)
 		if list_h + rh > cap_h && list_h > 0 do break
 		list_h += rh
 		row_fit += 1
@@ -137,7 +139,7 @@ command_palette_resolve :: proc(scene: ^ui.Ui_Scene, props: Command_Palette_Prop
 	rows_cursor := list_box
 	for k in 0..<row_fit {
 		row := props.rows[k]
-		rh := _palette_row_height(row.kind, s)
+		rh := _palette_row_height(row.kind, len(row.subtitle), s)
 		rbox := ui.box_cut_top(&rows_cursor, rh)
 		inner := ui.box_inset(rbox, 14.0 * s, 0)
 
