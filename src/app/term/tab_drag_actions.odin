@@ -11,8 +11,6 @@ import chrome_splits "../../../packages/ui/splits"
 import chrome_render "../../../packages/composer/chrome_gpu"
 import mux_feat "../../features/multiplexer"
 import tabs_feat "../../features/tabs"
-import sess_feat "../../features/session"
-import client_feat "../../features/session_client"
 import proto "../../features/session_proto"
 import plat_win "../../platform/window"
 
@@ -207,13 +205,7 @@ app_dock_tab_into_pane :: proc(app: ^Term_App, source_tab_idx: int, target_pane_
 
 app_tear_off_tab_to_new_window :: proc(app: ^Term_App, source_tab_idx: int, mx, my: f32) {
 	if app == nil || source_tab_idx < 0 || source_tab_idx >= len(app.tabs_mgr.entries) do return
-	entry := &app.tabs_mgr.entries[source_tab_idx]
-	p := mux_feat.multiplexer_get_pane(&app.mux, entry.active_pane_id)
-	sess_id: u32 = 0
-	if p != nil && p.session != nil {
-		sess_id = client_feat.client_session_id(&app.client, p.session)
-		sess_feat.session_provider_release(&app.mux.provider, p.session, false)
-	}
+	sess_id := app_hand_off_tab_session(app, source_tab_idx)
 
 	win_x, win_y: i32 = 0, 0
 	_ = sdl3.GetWindowPosition(app.window.handle, &win_x, &win_y)
@@ -230,9 +222,7 @@ app_tear_off_tab_to_new_window :: proc(app: ^Term_App, source_tab_idx: int, mx, 
 		proto.spawn_self({"--pos", pos_str}, "")
 	}
 
-	if len(app.tabs_mgr.entries) > 1 {
-		app_close_tab(app, source_tab_idx)
-	}
+	if len(app.tabs_mgr.entries) > 1 do app_request_close_tabs(app, source_tab_idx)
 }
 
 app_tab_drag_release :: proc(app: ^Term_App, mx, my, ratio: f32) -> (dirty: bool) {

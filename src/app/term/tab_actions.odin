@@ -10,26 +10,23 @@ import chrome_splits "../../../packages/ui/splits"
 import mux_feat "../../features/multiplexer"
 import tabs_feat "../../features/tabs"
 import client_feat "../../features/session_client"
+import sess_feat "../../features/session"
 import proto "../../features/session_proto"
 
-// app_close_other_tabs closes all tabs except keep_idx.
+// app_close_other_tabs closes all tabs except keep_idx (one question for all).
 app_close_other_tabs :: proc(app: ^Term_App, keep_idx: int) {
 	if app == nil || keep_idx < 0 || keep_idx >= len(app.tabs_mgr.entries) do return
-
-	for i := len(app.tabs_mgr.entries) - 1; i > keep_idx; i -= 1 {
-		app_close_tab(app, i)
-	}
-	for i := keep_idx - 1; i >= 0; i -= 1 {
-		app_close_tab(app, i)
-	}
+	idxs := make([dynamic]int, context.temp_allocator)
+	for i in 0..<len(app.tabs_mgr.entries) do if i != keep_idx do append(&idxs, i)
+	app_request_close_tabs(app, ..idxs[:])
 }
 
 // app_close_tabs_to_right closes all tabs to the right of from_idx.
 app_close_tabs_to_right :: proc(app: ^Term_App, from_idx: int) {
 	if app == nil || from_idx < 0 || from_idx >= len(app.tabs_mgr.entries) do return
-	for i := len(app.tabs_mgr.entries) - 1; i > from_idx; i -= 1 {
-		app_close_tab(app, i)
-	}
+	idxs := make([dynamic]int, context.temp_allocator)
+	for i in from_idx + 1..<len(app.tabs_mgr.entries) do append(&idxs, i)
+	app_request_close_tabs(app, ..idxs[:])
 }
 
 // app_tab_start_rename begins inline editing of the tab's title.
@@ -69,12 +66,7 @@ _app_tab_duplicate :: proc(app: ^Term_App, tab_idx: int) {
 @(private = "file")
 _app_tab_move_to_new_window :: proc(app: ^Term_App, tab_idx: int) {
 	if app == nil || tab_idx < 0 || tab_idx >= len(app.tabs_mgr.entries) do return
-	entry := &app.tabs_mgr.entries[tab_idx]
-	p := mux_feat.multiplexer_get_pane(&app.mux, entry.active_pane_id)
-	sess_id: u32 = 0
-	if p != nil && p.session != nil {
-		sess_id = client_feat.client_session_id(&app.client, p.session)
-	}
+	sess_id := app_hand_off_tab_session(app, tab_idx)
 	if sess_id > 0 {
 		id_buf: [32]u8
 		id_str := fmt.bprintf(id_buf[:], "%d", sess_id)
@@ -82,9 +74,21 @@ _app_tab_move_to_new_window :: proc(app: ^Term_App, tab_idx: int) {
 	} else {
 		proto.spawn_self({}, "")
 	}
-	if len(app.tabs_mgr.entries) > 1 {
-		app_close_tab(app, tab_idx)
+	if len(app.tabs_mgr.entries) > 1 do app_request_close_tabs(app, tab_idx)
+}
+
+// app_hand_off_tab_session: the id of the tab's active session, which a new
+// window is about to show. With other tabs left, this window lets go of it
+// (it keeps running, never killed); the last tab keeps showing it too.
+app_hand_off_tab_session :: proc(app: ^Term_App, tab_idx: int) -> u32 {
+	p := mux_feat.multiplexer_get_pane(&app.mux, app.tabs_mgr.entries[tab_idx].active_pane_id)
+	if p == nil || p.session == nil do return 0
+	id := client_feat.client_session_id(&app.client, p.session)
+	if id > 0 && len(app.tabs_mgr.entries) > 1 {
+		sess_feat.session_provider_release(&app.mux.provider, p.session, false)
+		p.session = nil
 	}
+	return id
 }
 
 @(private = "file")
@@ -112,7 +116,7 @@ _app_tab_move_pane_to_new_tab :: proc(app: ^Term_App, tab_idx: int) {
 @(private = "file")
 _tab_menu_dispatch :: proc(app: ^Term_App, tab_idx, tag: int) {
 	switch tag {
-	case 1: app_close_tab(app, tab_idx)
+	case 1: app_request_close_tabs(app, tab_idx)
 	case 2: app_close_other_tabs(app, tab_idx)
 	case 3: app_close_tabs_to_right(app, tab_idx)
 	case 4:

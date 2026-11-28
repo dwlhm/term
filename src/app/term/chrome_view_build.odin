@@ -179,7 +179,8 @@ chrome_view_build_draw_list :: proc(
 		qrows_buf: [comp.MAX_LIST_DIALOG_ROWS]comp.List_Dialog_Row
 		qbtns_buf: [len(Quit_Button)]comp.List_Dialog_Button
 		qhints_buf: [2][2]string
-		if qprops, qok := quit_dialog_props(&quit.dialog, quit.candidates[:quit.count], layout, &qrows_buf, &qbtns_buf, &qhints_buf); qok {
+		qtitle, qaction := end_dialog_words(quit)
+		if qprops, qok := quit_dialog_props(&quit.dialog, quit.candidates[:quit.count], layout, &qrows_buf, &qbtns_buf, &qhints_buf, qtitle, qaction); qok {
 			cv.resolved_quit = comp.list_dialog_resolve(&cv.scene, qprops)
 			comp.list_dialog_emit(&cv.draw_list, cv.resolved_quit, qprops)
 		}

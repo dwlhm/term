@@ -173,7 +173,7 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 	if hover, in_bar := _scene_tab_bar_hit(&app.chrome_view, mx, my); in_bar {
 		if ev.button == sdl3.BUTTON_MIDDLE {
 			if hover.kind == .Tab || hover.kind == .Tab_Close {
-				app_close_tab(app, hover.tab_idx)
+				app_request_close_tabs(app, hover.tab_idx)
 				app.layout.tab_bar_hover = {kind = .None, tab_idx = -1}
 			}
 			return
@@ -192,7 +192,7 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 		case .Session_Pill:
 			app_execute_action(app, .Sessions_Toggle)
 		case .Tab_Close:
-			app_close_tab(app, hover.tab_idx)
+			app_request_close_tabs(app, hover.tab_idx)
 			app.layout.tab_bar_hover = {kind = .None, tab_idx = -1}
 		case .Tab:
 			if ev.clicks == 2 {

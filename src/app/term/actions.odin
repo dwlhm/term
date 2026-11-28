@@ -370,7 +370,7 @@ app_execute_action :: proc(app: ^Term_App, act: Action_Id) {
 
 	case .Tab_Close:
 		act_idx, _ := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
-		if act_idx >= 0 do app_close_tab(app, act_idx)
+		if act_idx >= 0 do app_request_close_tabs(app, act_idx)
 
 	case .Tab_Next:
 		cnt := len(app.tabs_mgr.entries)
@@ -424,7 +424,7 @@ app_execute_action :: proc(app: ^Term_App, act: Action_Id) {
 
 	case .Pane_Close:
 		if app.mux.focused_pane_id != 0 {
-			app_close_pane(app, app.mux.focused_pane_id)
+			app_request_close_pane(app, app.mux.focused_pane_id)
 		}
 
 	case .Pane_Focus_Next:

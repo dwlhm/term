@@ -1,7 +1,8 @@
 package term
 
-// Quit (⌘Q, Dock Quit, window close, `term quit`): sessions shown in this
-// viewer end with it unless the user keeps them. With no CLI/TUI running in
+// Quit (⌘Q, Dock Quit, window close, `term quit`) and close (a tab, tabs, a
+// pane: close_flow.odin) share one flow: sessions in its scope end unless the
+// user keeps them. With no CLI/TUI running in
 // any of them, Term quits at once and kills them. Otherwise the quit dialog
 // asks, per running program, "keep running" (it becomes a background session)
 // or "kill". Background sessions are never touched. A viewer that dies
@@ -17,6 +18,12 @@ APP_QUIT_WAIT_MS :: 500 // how long quit waits for the core's fresh foreground i
 
 Quit_Phase :: enum u8 { Idle, Waiting, Asking }
 
+// End_Kind: what the flow ends. Quit: every shown session, then Term.
+// Close_Tabs / Close_Pane: the sessions of those tabs (by stable tab id) or
+// of that pane, then the tabs or pane.
+End_Kind :: enum u8 { Quit, Close_Tabs, Close_Pane }
+APP_CLOSE_MAX_TABS :: 64
+
 Quit_Candidate :: struct {
 	id:     u32,
 	keep:   bool,
@@ -30,23 +37,35 @@ App_Quit_State :: struct {
 	candidates: [APP_QUIT_MAX]Quit_Candidate,
 	count:      int,
 	dialog:     Quit_Dialog_State,
+	kind:       End_Kind,
+	tab_ids:    [APP_CLOSE_MAX_TABS]u32,
+	tab_n:      int,
+	pane_id:    u32,
 }
 
 app_request_quit_flow :: proc(app: ^Term_App) {
 	if app == nil || app.quit.phase != .Idle do return
+	app.quit.kind = .Quit
 	if app.role == .Standalone || !_any_shown(app) {
 		app_quit_finish(app)
 		return
 	}
+	app_end_flow_start(app)
+}
+
+// app_end_flow_start asks the core what runs in the scope (app.quit.kind…),
+// then decides: end at once, or open the dialog.
+app_end_flow_start :: proc(app: ^Term_App) {
 	app.quit.count = 0
 	app.quit.phase = .Waiting
 	app.quit.due_ns = time.tick_now()._nsec + APP_QUIT_WAIT_MS * 1_000_000
 	if !client_feat.client_list(&app.client) do _decide(app, false)
 }
 
-// app_quit_note_row records a shown session's row while quit waits for them.
+// app_quit_note_row records a shown session's row while the flow waits for
+// them; rows of sessions outside its scope are not asked about.
 app_quit_note_row :: proc(app: ^Term_App, row: proto.Session_Row) {
-	if app.quit.phase != .Waiting || !row.active do return
+	if app.quit.phase != .Waiting || !row.active || !_session_in_scope(app, row.id) do return
 	for i in 0..<app.quit.count do if app.quit.candidates[i].id == row.id do return
 	if app.quit.count >= APP_QUIT_MAX do return
 	c := &app.quit.candidates[app.quit.count]
@@ -90,8 +109,13 @@ app_quit_cancel :: proc(app: ^Term_App) {
 	quit_dialog_close(&app.quit.dialog)
 }
 
-// app_quit_finish ends every shown session except the kept ones, then quits.
+// app_quit_finish ends the scope's sessions except the kept ones, then quits
+// (or closes the tabs / pane).
 app_quit_finish :: proc(app: ^Term_App) {
+	if app.quit.kind != .Quit {
+		app_close_finish(app)
+		return
+	}
 	for &p in app.mux.panes {
 		if p.session == nil do continue
 		id := client_feat.client_session_id(&app.client, p.session)
@@ -103,6 +127,9 @@ app_quit_finish :: proc(app: ^Term_App) {
 	app_request_quit(app)
 }
 
+// app_quit_kept: the user chose to keep session id running.
+app_quit_kept :: proc(app: ^Term_App, id: u32) -> bool { return _kept(app, id) }
+
 @(private = "file")
 _kept :: proc(app: ^Term_App, id: u32) -> bool {
 	if app.quit.phase != .Asking do return false
@@ -113,13 +140,23 @@ _kept :: proc(app: ^Term_App, id: u32) -> bool {
 @(private = "file")
 _note_every_shown :: proc(app: ^Term_App) {
 	for &p in app.mux.panes {
-		if p.kind != .Terminal || p.session == nil do continue
+		if p.kind != .Terminal || p.session == nil || !app_pane_in_end_scope(app, p.id) do continue
 		id := client_feat.client_session_id(&app.client, p.session)
 		if id == 0 do continue
 		title_buf: [256]u8
 		app_quit_note_row(app, {id = id, active = true, status = "no answer from the session core",
 			title = sess_feat.session_resolve_title(p.session, title_buf[:])})
 	}
+}
+
+// _session_in_scope: session id is shown in a pane the flow ends.
+@(private = "file")
+_session_in_scope :: proc(app: ^Term_App, id: u32) -> bool {
+	if app.quit.kind == .Quit do return true
+	for &p in app.mux.panes {
+		if p.session != nil && app_pane_in_end_scope(app, p.id) && client_feat.client_session_id(&app.client, p.session) == id do return true
+	}
+	return false
 }
 
 @(private = "file")

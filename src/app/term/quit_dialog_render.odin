@@ -12,6 +12,8 @@ quit_dialog_props :: proc(
 	rows_buf: ^[comp.MAX_LIST_DIALOG_ROWS]comp.List_Dialog_Row,
 	btns_buf: ^[len(Quit_Button)]comp.List_Dialog_Button,
 	hints_buf: ^[2][2]string,
+	title := "Quit Term?",
+	action := "Quit",
 ) -> (props: comp.List_Dialog_Props, ok: bool) {
 	if d == nil || layout == nil || rows_buf == nil || btns_buf == nil || hints_buf == nil || !modal_anim_shown(d.anim) {
 		return {}, false
@@ -38,7 +40,7 @@ quit_dialog_props :: proc(
 	for b in Quit_Button {
 		kind: comp.Button_Kind = .Primary if b == .Quit else (.Danger if b == .Kill_All else .Normal)
 		btns_buf[b] = comp.List_Dialog_Button{
-			label = QUIT_BUTTON_LABELS[b],
+			label = action if b == .Quit else QUIT_BUTTON_LABELS[b],
 			kind  = kind,
 		}
 	}
@@ -52,7 +54,7 @@ quit_dialog_props :: proc(
 		screen_h = layout.screen_h,
 		scale    = max(1.0, layout.metrics.scale),
 		anim     = d.anim,
-		title    = "Quit Term?",
+		title    = title,
 		subtitle = sub,
 		rows     = rows_buf[:rows],
 		buttons  = btns_buf[:],
