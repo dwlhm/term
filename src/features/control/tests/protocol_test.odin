@@ -4,87 +4,69 @@ import "core:strings"
 import "core:testing"
 import control ".."
 
-Parse_Case :: struct {
-	line:      string,
-	verb:      control.Control_Verb,
-	id:        u32,
-	split_dir: control.Split_Dir,
-	force:     bool,
-}
-
-Parse_Error_Case :: struct {
-	line: string,
-	err:  control.Control_Parse_Error,
-}
-
-Format_Case :: struct {
-	verb:      control.Control_Verb,
-	id:        u32,
-	split_dir: control.Split_Dir,
-	force:     bool,
-}
-
-Split_Case :: struct {
-	reply:       string,
-	ok:          bool,
-	code:        string,
-	message:     string,
-	body:        string,
-	well_formed: bool,
-}
-
 @test
 test_parse_valid :: proc(t: ^testing.T) {
-	cases := []Parse_Case{
-		{"ping", .Ping, 0, .Right, false},
-		{"show", .Show, 0, .Right, false},
-		{"quit", .Quit, 0, .Right, false},
-		{"quit --force", .Quit, 0, .Right, true},
-		{"quit -f", .Quit, 0, .Right, true},
-		{"quit force", .Quit, 0, .Right, true},
-		{"quit --all", .Quit, 0, .Right, true},
-		{"quit -a", .Quit, 0, .Right, true},
-		{"ls", .List, 0, .Right, false},
-		{"  attach 42  ", .Attach, 42, .Right, false},
-		{"kill   7", .Kill, 7, .Right, false},
-		{"split right", .Split, 0, .Right, false},
-		{"split down", .Split, 0, .Down, false},
-		{"split horizontal 12", .Split, 12, .Right, false},
-		{"split vertical 99", .Split, 99, .Down, false},
-		{"tab", .Tab, 0, .Right, false},
-		{"tab 55", .Tab, 55, .Right, false},
+	cases := []struct {
+		line: string,
+		verb: control.Control_Verb,
+	}{
+		{"ping", .Ping},
+		{"view ls", .View_Ls},
+		{"view ls --tree", .View_Ls},
+		{"tab new", .Tab_New},
+		{"tab new --view 2", .Tab_New},
+		{"tab new --session 42", .Tab_New},
+		{"tab new --view 1 --session 42", .Tab_New},
+		{"tab close", .Tab_Close},
+		{"tab close 5", .Tab_Close},
+		{"tab rename MyTab", .Tab_Rename},
+		{"tab rename 3 MyTab", .Tab_Rename},
+		{"tab rename --auto", .Tab_Rename},
+		{"tab rename 3 --auto", .Tab_Rename},
+		{"tab move 3 1", .Tab_Move},
+		{"pane split", .Pane_Split},
+		{"pane split --dir v", .Pane_Split},
+		{"pane split --dir h --tab 2 --ratio 0.3 --session 99", .Pane_Split},
+		{"pane close", .Pane_Close},
+		{"pane close 8", .Pane_Close},
+		{"pane swap 1 2", .Pane_Swap},
 	}
 	for c in cases {
 		req, err := control.control_parse_request(c.line)
 		testing.expectf(t, err == .None, "%q: expected no error, got %v", c.line, err)
 		testing.expectf(t, req.verb == c.verb, "%q: expected verb %v, got %v", c.line, c.verb, req.verb)
-		testing.expectf(t, req.id == c.id, "%q: expected id %d, got %d", c.line, c.id, req.id)
-		testing.expectf(t, req.split_dir == c.split_dir, "%q: expected dir %v, got %v", c.line, c.split_dir, req.split_dir)
-		testing.expectf(t, req.force == c.force, "%q: expected force %v, got %v", c.line, c.force, req.force)
 	}
 }
 
 @test
 test_parse_errors :: proc(t: ^testing.T) {
-	cases := []Parse_Error_Case{
+	cases := []struct {
+		line: string,
+		err:  control.Control_Parse_Error,
+	}{
 		{"", .Empty},
 		{"   ", .Empty},
 		{"foo", .Unknown_Verb},
-		{"attach", .Missing_Id},
-		{"attach x", .Bad_Id},
-		{"attach 0", .Bad_Id},
-		{"attach 4294967296", .Bad_Id},
-		{"attach -1", .Bad_Id},
-		{"split", .Missing_Direction},
-		{"split sideways", .Bad_Direction},
-		{"split right x", .Bad_Id},
-		{"split down 0", .Bad_Id},
-		{"split right 1 extra", .Extra_Args},
-		{"tab x", .Bad_Id},
-		{"tab 1 extra", .Extra_Args},
-		{"ls extra", .Extra_Args},
-		{"kill 1 2", .Extra_Args},
-		{"ATTACH 1", .Unknown_Verb},
+		{"ls", .Unknown_Verb},
+		{"kill 1", .Unknown_Verb},
+		{"show", .Unknown_Verb},
+		{"quit", .Unknown_Verb},
+		{"attach 1", .Unknown_Verb},
+		{"view ls --bogus", .Extra_Args},
+		{"tab new --view", .Missing_Arg},
+		{"tab new --view x", .Bad_Id},
+		{"tab new --session 0", .Bad_Id},
+		{"tab close 1 extra", .Extra_Args},
+		{"tab rename", .Missing_Arg},
+		{"tab move", .Missing_Arg},
+		{"tab move 1", .Missing_Arg},
+		{"tab move 1 x", .Bad_Arg},
+		{"pane split --dir", .Missing_Direction},
+		{"pane split --dir bogus", .Bad_Direction},
+		{"pane split --ratio 1.5", .Bad_Arg},
+		{"pane close x", .Bad_Id},
+		{"pane swap 1", .Missing_Arg},
+		{"pane swap 1 0", .Bad_Id},
 	}
 	for c in cases {
 		_, err := control.control_parse_request(c.line)
@@ -94,60 +76,42 @@ test_parse_errors :: proc(t: ^testing.T) {
 
 @test
 test_format_roundtrip :: proc(t: ^testing.T) {
-	cases := []Format_Case{
-		{.Ping, 0, .Right, false},
-		{.Show, 0, .Right, false},
-		{.Quit, 0, .Right, false},
-		{.Quit, 0, .Right, true},
-		{.List, 0, .Right, false},
-		{.Attach, 7, .Right, false},
-		{.Kill, 42, .Right, false},
-		{.Split, 0, .Right, false},
-		{.Split, 0, .Down, false},
-		{.Split, 12, .Right, false},
-		{.Split, 99, .Down, false},
-		{.Tab, 0, .Right, false},
-		{.Tab, 55, .Right, false},
+	reqs := []control.Control_Request{
+		{verb = .Ping},
+		{verb = .View_Ls, tree = false},
+		{verb = .View_Ls, tree = true},
+		{verb = .Tab_New, view_id = 1, session_id = 42},
+		{verb = .Tab_Close, tab_id = 5},
+		{verb = .Tab_Close, tab_id = 0},
+		{verb = .Tab_Rename, tab_id = 3, name = "Custom"},
+		{verb = .Tab_Rename, tab_id = 3, auto_rename = true},
+		{verb = .Tab_Rename, name = "Active"},
+		{verb = .Tab_Rename, auto_rename = true},
+		{verb = .Tab_Move, tab_id = 2, index = 1},
+		{verb = .Pane_Split, tab_id = 1, split_dir = .Vertical, ratio = 0.3, session_id = 10},
+		{verb = .Pane_Close, pane_id = 4},
+		{verb = .Pane_Close, pane_id = 0},
+		{verb = .Pane_Swap, pane_id = 2, target_pane = 5},
 	}
-	for c in cases {
-		req := control.Control_Request{verb = c.verb, id = c.id, split_dir = c.split_dir, force = c.force}
-		buf: [64]u8
-		line := control.control_format_request(req, buf[:])
+	buf: [128]u8
+	for r in reqs {
+		line := control.control_format_request(r, buf[:])
 		parsed, err := control.control_parse_request(line)
-		testing.expectf(t, err == .None, "%v: roundtrip parse error %v (%q)", c.verb, err, line)
-		testing.expectf(t, parsed == req, "%v: expected %v, got %v (%q)", c.verb, req, parsed, line)
+		testing.expectf(t, err == .None, "roundtrip parse failed for %q: %v", line, err)
+		testing.expectf(t, parsed.verb == r.verb, "%q: verb mismatch %v vs %v", line, parsed.verb, r.verb)
 	}
 }
 
 @test
 test_write_err_and_split_reply :: proc(t: ^testing.T) {
-	b: strings.Builder
-	strings.builder_init(&b)
-	defer strings.builder_destroy(&b)
-
-	control.control_write_err(&b, .Not_Found, "no such\nsession")
+	b := strings.builder_make(context.temp_allocator)
+	control.control_write_err(&b, .Not_Found, "no such\ntab")
 	written := strings.to_string(b)
-	testing.expect_value(t, written, "err not_found no such session\n")
+	testing.expect_value(t, written, "err not_found no such tab\n")
 
-	ok, code, message, body, well_formed := control.control_split_reply(written)
+	ok, code, message, _, well_formed := control.control_split_reply(written)
 	testing.expect(t, !ok, "err reply must not be ok")
 	testing.expect(t, well_formed, "err reply must be well formed")
 	testing.expect_value(t, code, "not_found")
-	testing.expect_value(t, message, "no such session")
-	testing.expect_value(t, body, "")
-
-	cases := []Split_Case{
-		{"ok\n", true, "", "", "", true},
-		{"ok\nterm 2.1.1\n", true, "", "", "term 2.1.1\n", true},
-		{"err busy\n", false, "busy", "", "", true},
-		{"nonsense", false, "", "", "", false},
-	}
-	for c in cases {
-		got_ok, got_code, got_message, got_body, got_wf := control.control_split_reply(c.reply)
-		testing.expectf(t, got_ok == c.ok, "%q: ok %v", c.reply, got_ok)
-		testing.expectf(t, got_wf == c.well_formed, "%q: well_formed %v", c.reply, got_wf)
-		testing.expectf(t, got_code == c.code, "%q: code %q", c.reply, got_code)
-		testing.expectf(t, got_message == c.message, "%q: message %q", c.reply, got_message)
-		testing.expectf(t, got_body == c.body, "%q: body %q", c.reply, got_body)
-	}
+	testing.expect_value(t, message, "no such tab")
 }

@@ -10,11 +10,11 @@ import "core:time"
 import proto "../../features/session_proto"
 import plat_ipc "../../platform/ipc"
 import sess_feat "../../features/session"
+import tabs_feat "../../features/tabs"
 
 @(private = "file")
 ctl_socket_counter: int
 
-// Ctl_Socket owns one test's private dir and the socket path inside it.
 @(private = "file")
 Ctl_Socket :: struct {
 	dir_buf:  [256]u8,
@@ -23,8 +23,6 @@ Ctl_Socket :: struct {
 	path:     string,
 }
 
-// ctl_socket_open makes a private dir under $TMPDIR for one test (the package
-// validates it) and points $TERM_CTL_SOCK at the socket inside.
 @(private = "file")
 ctl_socket_open :: proc(s: ^Ctl_Socket, t: ^testing.T) -> bool {
 	ctl_socket_counter += 1
@@ -50,15 +48,16 @@ ctl_socket_close :: proc(s: ^Ctl_Socket) {
 	os.remove_all(s.dir)
 }
 
-// _ctl_test_app starts a Primary app whose control Server watches s's socket.
 @(private = "file")
 _ctl_test_app :: proc(t: ^testing.T, s: ^Ctl_Socket) -> (app: ^Term_App, at: plat_ipc.Endpoint, ok: bool) {
 	app = new(Term_App)
 	app.role = .Primary
 	sess_feat.session_registry_init(&app.session_reg)
+	tabs_feat.tabs_manager_init(&app.tabs_mgr, {0, 0, 800, 36})
 	err := app_control_start(app)
 	if err.kind != .None {
 		testing.expectf(t, false, "app_control_start: %s", plat_ipc.error_message(err))
+		tabs_feat.tabs_manager_destroy(&app.tabs_mgr)
 		sess_feat.session_registry_destroy(&app.session_reg)
 		free(app)
 		return nil, {}, false
@@ -68,6 +67,7 @@ _ctl_test_app :: proc(t: ^testing.T, s: ^Ctl_Socket) -> (app: ^Term_App, at: pla
 	if aerr.kind != .None {
 		testing.expectf(t, false, "control_endpoint: %s", plat_ipc.error_message(aerr))
 		app_control_stop(app)
+		tabs_feat.tabs_manager_destroy(&app.tabs_mgr)
 		sess_feat.session_registry_destroy(&app.session_reg)
 		free(app)
 		return nil, {}, false
@@ -78,6 +78,7 @@ _ctl_test_app :: proc(t: ^testing.T, s: ^Ctl_Socket) -> (app: ^Term_App, at: pla
 @(private = "file")
 _ctl_test_app_close :: proc(app: ^Term_App) {
 	app_control_stop(app)
+	tabs_feat.tabs_manager_destroy(&app.tabs_mgr)
 	sess_feat.session_registry_destroy(&app.session_reg)
 	free(app)
 }
@@ -105,14 +106,12 @@ client_thread :: proc(a: ^Client_Arg) {
 	a.result.done = true
 }
 
-// run_client serves the app's control socket while one line client waits;
-// the reply points into the caller's out.
 @(private = "file")
 run_client :: proc(app: ^Term_App, at: plat_ipc.Endpoint, line: string, out: []u8) -> (reply: string, err: plat_ipc.Error) {
 	res := Client_Result{}
 	arg := Client_Arg{at = at, line = line, out = out, result = &res}
 	thr := thread.create_and_start_with_poly_data(&arg, client_thread)
-	if thr == nil do return "", {kind = .Start_Failed, reason = "cannot start the client thread"}
+	if thr == nil do return "", {kind = .Start_Failed, reason = "cannot start client thread"}
 
 	deadline := time.tick_now()._nsec + 2_000_000_000
 	for time.tick_now()._nsec < deadline {
@@ -125,7 +124,7 @@ run_client :: proc(app: ^Term_App, at: plat_ipc.Endpoint, line: string, out: []u
 	return res.reply, res.err
 }
 
-@(test)
+@test
 test_control_ping :: proc(t: ^testing.T) {
 	s: Ctl_Socket
 	if !ctl_socket_open(&s, t) do return
@@ -141,8 +140,8 @@ test_control_ping :: proc(t: ^testing.T) {
 	testing.expect(t, strings.has_prefix(reply, "ok\nterm "), "reply prefix")
 }
 
-@(test)
-test_control_ls_and_kill_belong_to_the_core :: proc(t: ^testing.T) {
+@test
+test_control_unknown_verbs :: proc(t: ^testing.T) {
 	s: Ctl_Socket
 	if !ctl_socket_open(&s, t) do return
 	defer ctl_socket_close(&s)
@@ -151,16 +150,16 @@ test_control_ls_and_kill_belong_to_the_core :: proc(t: ^testing.T) {
 	if !ok do return
 	defer _ctl_test_app_close(app)
 
-	for line in ([]string{"ls", "kill 77"}) {
+	for line in ([]string{"ls", "kill 77", "quit", "show", "attach 1", "bogus"}) {
 		reply_buf: [proto.CONTROL_MAX_REPLY]u8
 		reply, cerr := run_client(app, at, line, reply_buf[:])
 		testing.expect_value(t, cerr.kind, plat_ipc.Error_Kind.None)
-		testing.expect(t, strings.has_prefix(reply, "err bad_request"), "served by the session core")
+		testing.expect(t, strings.has_prefix(reply, "err bad_request"), "unknown or removed command")
 	}
 }
 
-@(test)
-test_control_bad_request :: proc(t: ^testing.T) {
+@test
+test_control_view_ls :: proc(t: ^testing.T) {
 	s: Ctl_Socket
 	if !ctl_socket_open(&s, t) do return
 	defer ctl_socket_close(&s)
@@ -170,13 +169,17 @@ test_control_bad_request :: proc(t: ^testing.T) {
 	defer _ctl_test_app_close(app)
 
 	reply_buf: [proto.CONTROL_MAX_REPLY]u8
-	reply, cerr := run_client(app, at, "frobnicate", reply_buf[:])
+	reply, cerr := run_client(app, at, "view ls", reply_buf[:])
 	testing.expect_value(t, cerr.kind, plat_ipc.Error_Kind.None)
-	testing.expect(t, strings.has_prefix(reply, "err bad_request"), "bad request")
+	testing.expect(t, strings.has_prefix(reply, "ok\nVIEW\tTABS\tPANES\tACTIVE\n"), "view ls table")
+
+	reply_tree, terr := run_client(app, at, "view ls --tree", reply_buf[:])
+	testing.expect_value(t, terr.kind, plat_ipc.Error_Kind.None)
+	testing.expect(t, strings.has_prefix(reply_tree, "ok\nview 1 (active)\n"), "view ls tree")
 }
 
-@(test)
-test_control_quit_replies_then_quits :: proc(t: ^testing.T) {
+@test
+test_control_tab_rename_and_move :: proc(t: ^testing.T) {
 	s: Ctl_Socket
 	if !ctl_socket_open(&s, t) do return
 	defer ctl_socket_close(&s)
@@ -184,44 +187,16 @@ test_control_quit_replies_then_quits :: proc(t: ^testing.T) {
 	app, at, ok := _ctl_test_app(t, &s)
 	if !ok do return
 	defer _ctl_test_app_close(app)
-	app.running = true
+
+	tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, "First", 1)
+	tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, "Second", 2)
 
 	reply_buf: [proto.CONTROL_MAX_REPLY]u8
-	reply, cerr := run_client(app, at, "quit", reply_buf[:])
-	testing.expect_value(t, cerr.kind, plat_ipc.Error_Kind.None)
+	reply, err := run_client(app, at, "tab rename Renamed", reply_buf[:])
+	testing.expect_value(t, err.kind, plat_ipc.Error_Kind.None)
 	testing.expect_value(t, reply, "ok\n")
-	testing.expect_value(t, app.running, false)
-}
 
-@(test)
-test_control_quit_force_replies_then_quits :: proc(t: ^testing.T) {
-	s: Ctl_Socket
-	if !ctl_socket_open(&s, t) do return
-	defer ctl_socket_close(&s)
-
-	app, at, ok := _ctl_test_app(t, &s)
-	if !ok do return
-	defer _ctl_test_app_close(app)
-	app.running = true
-
-	reply_buf: [proto.CONTROL_MAX_REPLY]u8
-	reply, cerr := run_client(app, at, "quit --force", reply_buf[:])
-	testing.expect_value(t, cerr.kind, plat_ipc.Error_Kind.None)
-	testing.expect_value(t, reply, "ok\n")
-	testing.expect_value(t, app.running, false)
-}
-
-@(test)
-test_cli_not_handled_for_gui_args :: proc(t: ^testing.T) {
-	handled, code := app_run_control_cli([]string{"term"})
-	testing.expect_value(t, handled, false)
-	_ = code
-
-	handled2, code2 := app_run_control_cli([]string{"term", "-e", "ls"})
-	testing.expect_value(t, handled2, false)
-	_ = code2
-
-	handled3, code3 := app_run_control_cli([]string{"term", "session"})
-	testing.expect_value(t, handled3, true)
-	testing.expect_value(t, code3, 2)
+	reply_move, merr := run_client(app, at, "tab move 1 1", reply_buf[:])
+	testing.expect_value(t, merr.kind, plat_ipc.Error_Kind.None)
+	testing.expect_value(t, reply_move, "ok\n")
 }

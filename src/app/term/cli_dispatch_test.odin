@@ -52,12 +52,6 @@ test_dispatch_term_gui_and_deferred_help :: proc(t: ^testing.T) {
 
 	helps := [][]string{
 		{"term", "--help"},
-		{"term", "show", "--help"},
-		{"term", "split", "--help"},
-		{"term", "tab", "--help"},
-		{"term", "quit", "--help"},
-		{"term", "session", "--help"},
-		{"term", "session", "attach", "--help"},
 		{"term", "client", "--help"},
 		{"term", "transport", "--help"},
 	}
@@ -73,6 +67,9 @@ test_dispatch_termctl_by_basename :: proc(t: ^testing.T) {
 		{"termctl", "--help"},
 		{"/usr/local/bin/termctl", "ls", "--help"},
 		{"/Applications/Term.app/Contents/MacOS/termctl", "help", "new"},
+		{"termctl", "view", "--help"},
+		{"termctl", "tab", "--help"},
+		{"termctl", "pane", "--help"},
 		{"termctl", "run", "--help"},
 		{"termctl", "program", "--help"},
 		{"termctl", "skill", "--help"},
@@ -92,7 +89,6 @@ test_dispatch_termctl_by_basename :: proc(t: ^testing.T) {
 		{"termctl", "attach", "1"},
 		{"termctl", "show"},
 		{"termctl", "split", "right"},
-		{"termctl", "tab"},
 		{"termctl", "quit"},
 		{"termctl", "next"},
 		{"termctl", "answer"},

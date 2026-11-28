@@ -65,8 +65,8 @@ app_spawn_default_tab :: proc(app: ^Term_App) -> bool {
 	return true
 }
 
-// app_show_window raises and focuses the window (`term show`, a second launch,
-// `term session attach`). If no tab exists a fresh shell tab is spawned first.
+// app_show_window raises and focuses the window (a second launch,
+// `term client attach`, or `termctl tab new`). If no tab exists a fresh shell tab is spawned first.
 app_show_window :: proc(app: ^Term_App) {
 	if app == nil do return
 	if len(app.tabs_mgr.entries) == 0 {

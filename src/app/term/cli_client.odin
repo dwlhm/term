@@ -8,7 +8,6 @@ import "core:fmt"
 import "core:os"
 import posix "core:sys/posix"
 import client_vt "../../features/client_vt"
-import ctrl_feat "../../features/control"
 
 APP_CLIENT_USAGE :: "usage: term client attach [<scheme>:<target>] <id> [--tty] | connect <scheme>:<target> [-- <command…>]"
 
@@ -57,11 +56,11 @@ _client_attach :: proc(args: []string) -> int {
 	buf: [256]u8
 	if !tty && os.get_env(buf[:], "SSH_TTY") != "" && posix.isatty(0) do tty = true
 	if tty do return client_vt.client_vt_run(id, 0, 1)
-	req, perr := ctrl_feat.control_parse_request(fmt.tprintf("attach %d", id))
-	if perr != .None {
-		fmt.eprintfln("term: %s", ctrl_feat.control_parse_error_message(perr))
+	cmd := fmt.tprintf("tab new --session %d", id)
+	_, ok, _, msg := app_send_ctl(cmd)
+	if !ok {
+		fmt.eprintfln("term client attach: %s", msg)
 		return 1
 	}
-	_, code := _control_send_and_report(req)
-	return code
+	return 0
 }

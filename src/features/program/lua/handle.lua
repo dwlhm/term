@@ -60,6 +60,20 @@ function P:window(spec)
   return call("window", spec)
 end
 
+function P:tab_new(opts)
+  local t = type(opts)
+  if t == "number" then opts = { session = opts }
+  elseif t ~= "table" then opts = {} end
+  return call("tab_new", opts)
+end
+
+function P:pane_split(opts)
+  local t = type(opts)
+  if t == "number" then opts = { session = opts }
+  elseif t ~= "table" then opts = {} end
+  return call("pane_split", opts)
+end
+
 -- sessions ------------------------------------------------------------------
 -- A session is its id, or a table with one ({id = n, …} as sessions() and
 -- session_open give).

@@ -41,6 +41,9 @@ app_cli_termctl :: proc(args: []string) -> int {
 		return 2
 	}
 	if _is_help(args[0]) do return app_cli_termctl_help(args[1:])
+	if len(args) >= 2 && _is_help(args[1]) {
+		return app_cli_termctl_help([]string{args[0]})
+	}
 	if args[0] == "-v" || args[0] == "--version" {
 		fmt.printfln("Term %s", VERSION)
 		return 0
@@ -50,9 +53,9 @@ app_cli_termctl :: proc(args: []string) -> int {
 	case "program": return app_cli_program(args[1:])
 	case "skill":   return app_cli_skill(args[1:])
 	case "studio":  return app_cli_studio(args[1:])
-	}
-	if len(args) >= 2 && _is_help(args[1]) {
-		return app_cli_termctl_help([]string{args[0]})
+	case "view":    return app_cli_view(args[1:])
+	case "tab":     return app_cli_tab(args[1:])
+	case "pane":    return app_cli_pane(args[1:])
 	}
 	if msg, is_dep := _deprecated_message(args[0]); is_dep {
 		fmt.eprintln(msg)

@@ -39,22 +39,6 @@ _quit_env_restore :: proc(e: ^Quit_Env) {
 }
 
 @(test)
-test_cli_quit_help :: proc(t: ^testing.T) {
-	handled, code := app_run_control_cli([]string{"term", "quit", "--help"})
-	testing.expect(t, handled)
-	testing.expect_value(t, code, 0)
-}
-
-@(test)
-test_cli_quit_not_running :: proc(t: ^testing.T) {
-	e := _quit_env_isolate(t, "quit")
-	defer _quit_env_restore(&e)
-	handled, code := app_run_control_cli([]string{"term", "quit"})
-	testing.expect(t, handled)
-	testing.expect_value(t, code, 0)
-}
-
-@(test)
 test_cli_stop_all_not_running :: proc(t: ^testing.T) {
 	e := _quit_env_isolate(t, "kill")
 	defer _quit_env_restore(&e)
@@ -139,24 +123,4 @@ test_cli_stop_all_bad_session_dir_fails :: proc(t: ^testing.T) {
 	testing.expect_value(t, app.running, true)
 }
 
-// `term quit` asks the window (its quit dialog, default keep) instead of
-// killing what runs in it; `termd stop --all` ends everything, even while that
-// dialog is open (EC-7, EC-16).
-@(test)
-test_cli_quit_asks_the_gui :: proc(t: ^testing.T) {
-	e := _quit_env_isolate(t, "ask")
-	defer _quit_env_restore(&e)
-	app := _shared_gui(t)
-	defer _shared_gui_close(app)
-	shown := new(sess_feat.Terminal_Session)
-	defer free(shown)
-	app.client.links[0] = {state = .Attached, id = 5, sess = shown}
-	append(&app.mux.panes, mux_feat.Pane_Entry{id = 1, kind = .Terminal, session = shown})
 
-	testing.expect_value(t, _cli_while_serving(app, "term", "quit"), 0)
-	testing.expect_value(t, app.running, true)
-	testing.expect_value(t, app.quit.phase, Quit_Phase.Asking)
-
-	testing.expect_value(t, _cli_while_serving(app, "termd", "stop", "--all"), 0)
-	testing.expect_value(t, app.running, false)
-}

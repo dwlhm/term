@@ -130,6 +130,24 @@ SESSION_VERBS := [?]Verb_Help{
 		"Interrupt a running command (SIGINT) and wait for the prompt",
 		"",
 	},
+	{
+		"view",
+		"ls [--tree] [--json]",
+		"List views, tabs and panes in Term.app",
+		"",
+	},
+	{
+		"tab",
+		"new [--view v] [--session id | -- cmd…] | close [id] | rename [id] <name> | --auto | move <tab> <index>",
+		"Manage tabs in the running window of Term.app",
+		"",
+	},
+	{
+		"pane",
+		"split [--tab t] [--dir h|v] [--ratio r] [--session id | -- cmd…] | close [id] | swap <a> <b>",
+		"Manage panes in the active tab of Term.app",
+		"",
+	},
 }
 
 APP_CLI_USAGE :: "usage: termctl <verb> … (termctl --help lists the verbs)"
@@ -155,9 +173,7 @@ app_session_verb_names :: proc() -> string {
 
 app_cli_help :: proc() -> int {
 	fmt.println("term — GPU terminal emulator with persistent sessions\n")
-	fmt.println("  term [options]                     open a window (or show the running one)")
-	fmt.println("  term show | split <right|down> [id] | tab [id] | quit")
-	fmt.println("  term session attach <id>           show a background session in the window")
+	fmt.println("  term [options]                     open a window (or focus the running one)")
 	fmt.println("  term client attach|connect …       attach in window/tty or connect to another machine")
 	fmt.println("  term transport stdio …             session link on stdin/stdout (ssh forced command)\n")
 	fmt.println("Client & daemon CLIs:")

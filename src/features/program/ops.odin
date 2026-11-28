@@ -64,6 +64,7 @@ _SYNC := [?]struct {
 }{
 	{"now", op_now}, {"print", op_print}, {"log", op_log}, {"out", op_out}, {"raw", op_raw},
 	{"size", op_size}, {"read_file", op_read_file}, {"window", op_window},
+	{"tab_new", op_tab_new}, {"pane_split", op_pane_split},
 	{"screen_load", op_screen_load}, {"admit", op_admit}, {"refuse", op_refuse},
 }
 

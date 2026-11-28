@@ -45,7 +45,7 @@ test_U5_ls_invalid_output_format_rejected :: proc(t: ^testing.T) {
 @(test)
 test_A2_attach_no_window_fails :: proc(t: ^testing.T) {
 	handled, code := app_run_control_cli(
-		[]string{"term", "session", "attach", "1"},
+		[]string{"term", "client", "attach", "1"},
 	)
 	testing.expect(t, handled)
 	testing.expect_value(t, code, 1)
