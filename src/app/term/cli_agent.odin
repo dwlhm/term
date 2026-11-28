@@ -55,6 +55,7 @@ app_cli_termctl :: proc(args: []string) -> int {
 	case "skill":   return app_cli_skill(args[1:])
 	case "studio":  return app_cli_studio(args[1:])
 	case "view":    return app_cli_view(args[1:])
+	case "group":   return app_cli_group(args[1:])
 	case "tab":     return app_cli_tab(args[1:])
 	case "pane":    return app_cli_pane(args[1:])
 	}

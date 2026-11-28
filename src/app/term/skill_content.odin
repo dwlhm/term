@@ -60,7 +60,8 @@ TERM_SKILL_CONTENT: string : (
 	"|---|---|\n" +
 	"| Who am I · list | `termctl whoami` · `termctl ls [--json]` |\n" +
 	"| Start session | `termctl new [-d dir] [-s CxR] [-e K=V]… [--name name] [--clean-env] [-- prog args…]` |\n" +
-	"| Window layout | `termctl tab new [--view v] [--session id | -- cmd…]` · `termctl pane split [--dir h|v] [--session id | -- cmd…]` · `termctl view ls [--tree]` |\n" +
+	"| Window layout | `termctl tab new [--view v] [--group g] [--session id | -- cmd…]` · `termctl tab move <tab> --group g | --ungroup` · `termctl pane split [--dir h|v] [--session id | -- cmd…]` · `termctl view ls [--tree]` |\n" +
+	"| Tab groups | `termctl group new [--name n]` · `termctl group ls [--json]` · `termctl group rename <g> <nama>` · `termctl group close <g>` (tabs close, sessions keep running) |\n" +
 	"| Resize session | `termctl resize <id> <COLSxROWS>` |\n" +
 	"| Send input | `termctl send <id> [text] [--key K] [--click P] [--raw S]…` |\n" +
 	"| Mouse input | `termctl mouse [id] click|scroll <col> <row> [--button left|middle|right] [--up|--down]` |\n" +

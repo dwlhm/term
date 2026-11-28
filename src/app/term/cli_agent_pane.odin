@@ -13,6 +13,23 @@ import ctrl_feat "../../features/control"
 import proto "../../features/session_proto"
 import plat_ipc "../../platform/ipc"
 
+// app_ctl_exit_code maps a control error code to the exit code of command-catalog.md
+// ("Output & Exit Code"): 2 backend unavailable, 3 timeout, 4 exited, 5 forbidden or busy, else 1.
+app_ctl_exit_code :: proc(code: string) -> int {
+	switch code {
+	case "gui_unavailable":           return 2
+	case "timeout":                   return 3
+	case "exited":                    return 4
+	case "forbidden", "busy":         return 5
+	}
+	return 1
+}
+
+// app_ctl_word: the control line is split on spaces, so a value must be one non-empty word.
+app_ctl_word :: proc(s: string) -> bool {
+	return len(s) > 0 && strings.index_any(s, " \t\r\n") < 0
+}
+
 app_send_ctl :: proc(cmd: string) -> (body: string, ok: bool, code: string, message: string) {
 	ready, _ := app_ensure_running(5 * time.Second)
 	if !ready {

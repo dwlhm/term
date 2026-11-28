@@ -50,34 +50,41 @@ app_cli_tab :: proc(args: []string) -> int {
 }
 
 @(private = "file")
-_parse_tab_new_opts :: proc(args: []string) -> (view_id, session_id: u32, cmd_start: int, ok: bool) {
+_parse_tab_new_opts :: proc(args: []string) -> (view_id, session_id: u32, group_str: string, cmd_start: int, ok: bool) {
 	cmd_start = -1
 	i := 0
 	for i < len(args) {
 		if args[i] == "--" { cmd_start = i; break }
 		switch args[i] {
 		case "--view":
-			if i + 1 >= len(args) { fmt.eprintln("missing argument for --view"); return 0, 0, -1, false }
+			if i + 1 >= len(args) { fmt.eprintln("missing argument for --view"); return 0, 0, "", -1, false }
 			v, v_ok := strconv.parse_uint(args[i + 1], 10)
-			if !v_ok || v == 0 { fmt.eprintln("invalid view id"); return 0, 0, -1, false }
+			if !v_ok || v == 0 { fmt.eprintln("invalid view id"); return 0, 0, "", -1, false }
 			view_id = u32(v); i += 2
+		case "--group":
+			if i + 1 >= len(args) { fmt.eprintln("missing argument for --group"); return 0, 0, "", -1, false }
+			group_str = args[i + 1]; i += 2
 		case "--session":
-			if i + 1 >= len(args) { fmt.eprintln("missing argument for --session"); return 0, 0, -1, false }
+			if i + 1 >= len(args) { fmt.eprintln("missing argument for --session"); return 0, 0, "", -1, false }
 			s, s_ok := strconv.parse_uint(args[i + 1], 10)
-			if !s_ok || s == 0 { fmt.eprintln("invalid session id"); return 0, 0, -1, false }
+			if !s_ok || s == 0 { fmt.eprintln("invalid session id"); return 0, 0, "", -1, false }
 			session_id = u32(s); i += 2
 		case:
 			fmt.eprintfln("termctl tab new: unexpected option %q", args[i])
-			return 0, 0, -1, false
+			return 0, 0, "", -1, false
 		}
 	}
-	return view_id, session_id, cmd_start, true
+	return view_id, session_id, group_str, cmd_start, true
 }
 
 @(private = "file")
 _tab_new :: proc(args: []string) -> int {
-	view_id, session_id, cmd_start, opts_ok := _parse_tab_new_opts(args)
+	view_id, session_id, group_str, cmd_start, opts_ok := _parse_tab_new_opts(args)
 	if !opts_ok do return 2
+	if len(group_str) > 0 && !app_ctl_word(group_str) {
+		fmt.eprintln("termctl tab new: a group is one word (no spaces)")
+		return 2
+	}
 	if session_id == 0 {
 		spec: proto.Spawn_Msg
 		spawn_args := args[cmd_start:] if cmd_start >= 0 else []string{}
@@ -92,12 +99,16 @@ _tab_new :: proc(args: []string) -> int {
 		if nerr.kind != .None do return app_fail(nerr)
 		session_id = id
 	}
-	ctl_cmd := fmt.tprintf("tab new --view %d --session %d", view_id, session_id) if view_id > 0 else fmt.tprintf("tab new --session %d", session_id)
-	_, ok, _, msg := app_send_ctl(ctl_cmd)
+	b := strings.builder_make(context.temp_allocator)
+	strings.write_string(&b, "tab new")
+	if view_id > 0 do fmt.sbprintf(&b, " --view %d", view_id)
+	if len(group_str) > 0 do fmt.sbprintf(&b, " --group %s", group_str)
+	fmt.sbprintf(&b, " --session %d", session_id)
+	_, ok, code, msg := app_send_ctl(strings.to_string(b))
 	if !ok {
 		fmt.println(session_id)
 		fmt.eprintfln("termctl: %s", msg)
-		return 1
+		return app_ctl_exit_code(code)
 	}
 	fmt.println(session_id)
 	return 0
@@ -137,20 +148,35 @@ _tab_rename :: proc(args: []string) -> int {
 @(private = "file")
 _tab_move :: proc(args: []string) -> int {
 	if len(args) < 2 {
-		fmt.eprintln("usage: termctl tab move <tab> <index>")
+		fmt.eprintln("usage: termctl tab move <tab> --group g | --ungroup")
 		return 2
 	}
 	tab_id, ok1 := strconv.parse_uint(args[0], 10)
-	idx, ok2 := strconv.parse_int(args[1], 10)
-	if !ok1 || !ok2 || idx < 0 {
-		fmt.eprintln("usage: termctl tab move <tab> <index>")
+	if !ok1 || tab_id == 0 {
+		fmt.eprintln("invalid tab id")
 		return 2
 	}
-	cmd := fmt.tprintf("tab move %d %d", tab_id, idx)
-	_, ok, _, msg := app_send_ctl(cmd)
+	cmd := ""
+	if args[1] == "--ungroup" {
+		if len(args) > 2 { fmt.eprintln("termctl tab move: unexpected extra arguments"); return 2 }
+		cmd = fmt.tprintf("tab move %d --ungroup", tab_id)
+	} else if args[1] == "--group" {
+		if len(args) < 3 { fmt.eprintln("missing argument for --group"); return 2 }
+		if len(args) > 3 { fmt.eprintln("termctl tab move: unexpected extra arguments"); return 2 }
+		if !app_ctl_word(args[2]) { fmt.eprintln("termctl tab move: a group is one word (no spaces)"); return 2 }
+		cmd = fmt.tprintf("tab move %d --group %s", tab_id, args[2])
+	} else {
+		idx, ok2 := strconv.parse_int(args[1], 10)
+		if !ok2 || idx < 0 {
+			fmt.eprintln("usage: termctl tab move <tab> --group g | --ungroup")
+			return 2
+		}
+		cmd = fmt.tprintf("tab move %d %d", tab_id, idx)
+	}
+	_, ok, code, msg := app_send_ctl(cmd)
 	if !ok {
 		fmt.eprintfln("termctl tab move: %s", msg)
-		return 1
+		return app_ctl_exit_code(code)
 	}
 	return 0
 }

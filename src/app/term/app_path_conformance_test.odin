@@ -2,7 +2,7 @@ package term
 
 // Formal Conformance Tests for FM-5 (AppPath.tla) & Launcher Plan Resolution
 // Invariants:
-//   A-I1: Session created in core first; app unreachable => session alive + id returned with exit 1
+//   A-I1: Session created in core first; app unreachable => session alive + id returned with exit 2 (GUI_Unavailable)
 //   A-I2: Closing pane/tab does not kill session (closing != killing)
 //   A-I3: <= 1 Term.app starting at a time; concurrent requests invoke launcher exactly once
 //   A-I4: Core stores no layout state (layout variables belong strictly to app)
@@ -100,7 +100,7 @@ test_A_I1_session_created_first_and_retained_on_unreachable_app :: proc(t: ^test
 	app_launcher = proc(_: string) -> bool { return false }
 
 	code := app_cli_tab([]string{"new", "--", "sleep", "10"})
-	testing.expect_value(t, code, 1)
+	testing.expect_value(t, code, 2)
 	testing.expect_value(t, cm.created_id, 77)
 	testing.expect_value(t, cm.killed_id, 0)
 }

@@ -137,8 +137,14 @@ SESSION_VERBS := [?]Verb_Help{
 		"",
 	},
 	{
+		"group",
+		"new [--name n] [--view v] | ls [--json] | rename <g> <name> | close <g>",
+		"Manage tab groups (spaces) in Term.app",
+		"",
+	},
+	{
 		"tab",
-		"new [--view v] [--session id | -- cmd…] | close [id] | rename [id] <name> | --auto | move <tab> <index>",
+		"new [--view v] [--group g] [--session id | -- cmd…] | close [id] | rename [id] <name> | --auto | move <tab> --group g | --ungroup",
 		"Manage tabs in the running window of Term.app",
 		"",
 	},
