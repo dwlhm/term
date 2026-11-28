@@ -64,6 +64,8 @@ TERM_SKILL_CONTENT: string : (
 	"| View in window | `term session attach <id>` |\n" +
 	"| Resize session | `termctl resize <id> <COLSxROWS>` |\n" +
 	"| Send input | `termctl send <id> [text] [--key K] [--click P] [--raw S]…` |\n" +
+	"| Mouse input | `termctl mouse [id] click|scroll <col> <row> [--button left|middle|right] [--up|--down]` |\n" +
+	"| Hold input lease | `termctl lease [id] [--pass] [--json]` (releases on SIGINT/SIGTERM/EOF) |\n" +
 	"| Read screen | `termctl read [id] [-n lines] [--last] [--clean] [--elements]` |\n" +
 	"| Follow updates | `termctl read [id] [--tail] [--until prompt|exit|idle:<d>|text:<re>]… [-t d]` |\n" +
 	"| Interrupt | `termctl cancel <id> [-t sec]` |\n" +

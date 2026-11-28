@@ -69,6 +69,22 @@ SESSION_VERBS := [?]Verb_Help{
 			"Never alters scroll or focus.",
 	},
 	{
+		"mouse",
+		"[id] click|scroll <col> <row> [--button left|middle|right] [--up|--down] [--json]",
+		"Send a mouse click or wheel event to a session with mouse mode enabled",
+		"1-based <col> <row>. Defaults to $TERM_SESSION_ID, left button for click,\n" +
+			"and --down for scroll. Exits 5 when the program does not take the mouse.",
+	},
+	{
+		"lease",
+		"[id] [--pass] [--json]",
+		"Hold exclusive input lease on a session in the foreground",
+		"Defaults to $TERM_SESSION_ID. Streams Lease_Event lines (or JSON lines\n" +
+			"with --json) until SIGINT/SIGTERM, stdin EOF, or takeover/exit/removal,\n" +
+			"then releases the lease (flushing held human input). --pass lets human\n" +
+			"typing pass through (handoff mode). Exits 5 if already leased.",
+	},
+	{
 		"snapshot",
 		"<id> [-n lines] [--json] [--save file]",
 		"The parsed screen and its elements (for writing programs)",

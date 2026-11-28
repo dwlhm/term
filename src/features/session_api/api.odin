@@ -139,12 +139,35 @@ api_act_batch :: proc(c: ^ipc.Client, id: u32, items: []proto.Act_Batch_Item, ti
 	return gen, {}
 }
 
+// api_act_mouse sends a single mouse event (press, release, motion, wheel). Returns the screen gen.
+api_act_mouse :: proc(c: ^ipc.Client, id: u32, m: proto.Act_Mouse, timeout := DEFAULT_TIMEOUT) -> (gen: u64, err: ipc.Error) {
+	buf: [32]u8
+	w := ipc.wire_writer(buf[:])
+	proto.enc_act_mouse(&w, id, m)
+	a, call_err := ipc.client_call(c, proto.MSG_ACT, ipc.wire_bytes_written(&w), {timeout = timeout})
+	if call_err.kind != .None do return 0, call_err
+
+	r := ipc.wire_reader(a.body)
+	_ = ipc.wr_u32(&r)
+	gen = ipc.wr_u64(&r)
+	return gen, {}
+}
+
 // api_lease acquires exclusive automation lease on a session.
 api_lease :: proc(c: ^ipc.Client, id: u32, owner: string, timeout := DEFAULT_TIMEOUT) -> ipc.Error {
 	buf: [128]u8
 	w := ipc.wire_writer(buf[:])
 	proto.enc_lease_req(&w, {id, owner[:min(len(owner), proto.LEASE_OWNER_MAX)]})
 	_, err := ipc.client_call(c, proto.MSG_LEASE, ipc.wire_bytes_written(&w), {timeout = timeout})
+	return err
+}
+
+// api_lease_mode switches whether human input passes through (handoff) on a leased session.
+api_lease_mode :: proc(c: ^ipc.Client, id: u32, pass: bool, timeout := DEFAULT_TIMEOUT) -> ipc.Error {
+	buf: [8]u8
+	w := ipc.wire_writer(buf[:])
+	proto.enc_lease_flag(&w, {id, pass})
+	_, err := ipc.client_call(c, proto.MSG_LEASE_MODE, ipc.wire_bytes_written(&w), {timeout = timeout})
 	return err
 }
 

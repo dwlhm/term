@@ -19,6 +19,8 @@ Interacting with another session uses non-invasive reading and atomic sending:
 - `termctl read [id] --until prompt` waits reactively for command completion (repeatable `--until`: `prompt`, `exit`, `idle:<dur>`, `text:<regex>`).
 - `termctl read [id] --last` retrieves clean command output.
 - `termctl send [id] "command" --key Enter` sends input directly to the PTY.
+- `termctl mouse [id] click|scroll <col> <row> [--button left|middle|right] [--up|--down]` sends mouse input when the program enables mouse reporting (exits 5 otherwise).
+- `termctl lease [id] [--pass] [--json]` holds an exclusive input lease in the foreground, streaming lease events until SIGINT/SIGTERM or stdin EOF (releases with flush).
 - `termctl tell <id> "task"` asks a session and waits for its answer; a
   worker there takes it with `termctl next` and ends it with
   `termctl answer <request> "result"` (no worker waiting: rejected, exit 5).

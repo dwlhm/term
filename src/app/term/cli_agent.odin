@@ -72,6 +72,8 @@ _termctl_session_verb :: proc(args: []string) -> (bool, int) {
 	case "whoami":   return true, _agent_whoami(args[1:])
 	case "read":     return true, app_cli_session_read(args[1:])
 	case "send":     return true, app_cli_session_send(args[1:])
+	case "mouse":    return true, app_cli_session_mouse(args[1:])
+	case "lease":    return true, app_cli_session_lease(args[1:])
 	case "snapshot": return true, app_cli_session_snapshot(args[1:])
 	case "tell":     return true, app_cli_session_tell(args[1:])
 	case "result":   return true, app_cli_session_result(args[1:])
