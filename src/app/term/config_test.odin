@@ -200,6 +200,22 @@ test_default_config_template_parsing :: proc(t: ^testing.T) {
 
 	testing.expect_value(t, config_resolve_scroll_multiplier(&cfg), 1.0)
 	testing.expect_value(t, config_resolve_drop_animation(&cfg), false)
+	testing.expect_value(t, config_resolve_shell_integration(&cfg), true)
+}
+
+@test
+test_config_shell_integration_resolution :: proc(t: ^testing.T) {
+	testing.expect(t, config_resolve_shell_integration(nil), "nil config defaults to enabled")
+	cfg_def := config_default()
+	testing.expect(t, config_resolve_shell_integration(&cfg_def), "default config enables shell_integration")
+
+	cfg_off, ok1 := config_parse_json5(transmute([]byte)string(`{ shell_integration: false }`))
+	testing.expect(t, ok1, "JSON5 shell_integration: false parses")
+	testing.expect(t, !config_resolve_shell_integration(&cfg_off), "shell_integration: false disables it")
+
+	cfg_empty, ok2 := config_parse_json5(transmute([]byte)string(`{}`))
+	testing.expect(t, ok2, "empty JSON5 parses")
+	testing.expect(t, config_resolve_shell_integration(&cfg_empty), "omitted shell_integration defaults to true")
 }
 
 @test

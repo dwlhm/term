@@ -70,6 +70,7 @@ App_Config :: struct {
 	working_directory: string      `json:"working_directory"`,
 	drop_animation:    bool        `json:"drop_animation"`,
 	drop:              Drop_Config `json:"drop"`,
+	shell_integration: bool        `json:"shell_integration"`,
 }
 
 config_default :: proc() -> App_Config {
@@ -93,10 +94,11 @@ config_default :: proc() -> App_Config {
 			blur    = default_blur,
 			opacity = -1.0,
 		},
-		drop_animation = false,
-		drop           = {
+		drop_animation    = false,
+		drop              = {
 			animation = false,
 		},
+		shell_integration = true,
 	}
 }
 
@@ -192,6 +194,12 @@ config_resolve_drop_animation :: proc(cfg: ^App_Config) -> bool {
 	if cfg.drop.animation do return true
 	if cfg.drop_animation do return true
 	return false
+}
+
+// config_resolve_shell_integration checks whether automatic shell integration is enabled (default true).
+config_resolve_shell_integration :: proc(cfg: ^App_Config) -> bool {
+	if cfg == nil do return true
+	return cfg.shell_integration
 }
 
 _config_hex_digit :: proc(c: u8) -> (int, bool) {

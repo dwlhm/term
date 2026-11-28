@@ -39,6 +39,7 @@ _session_spawn :: proc(h: ^Holder, id: u32, m: ^proto.Spawn_Msg) -> (s: ^Session
 		}
 	}
 	append(&env, fmt.tprintf("%s=%d", proto.SESSION_ID_ENV, id))
+	shell_maybe_inject(&cfg, &env, cfg.clean_env)
 	master, pid, err := pty.pty_spawn_raw(cfg, env[:])
 	free_all(context.temp_allocator)
 	if err != .None do return nil, fmt.bprintf(h.msg_buf[:], "spawn failed: %v", err)

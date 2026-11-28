@@ -44,6 +44,9 @@ DEFAULT_CONFIG_JSON5: string : `// Term Configuration (JSON5)
     animation: false,
   },
 
+  // Automatic shell integration (OSC 133 + OSC 7) for zsh, bash, and fish
+  shell_integration: true,
+
   // Optional theme overrides (hex color strings)
   // theme: {
   //   background: "#1e1e2e",
