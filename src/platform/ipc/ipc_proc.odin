@@ -46,28 +46,27 @@ _build_id :: proc(buf: []u8) -> string {
 @(private)
 _SPAWN_MAX_ARGS :: 8
 
-// _spawn_detached starts argv ("" in argv[0] = this binary) in a new
-// session (double fork + setsid, reparented to init), stdin from /dev/null
-// and stdout/stderr appended to log_path ("" = /dev/null). Everything the
-// child touches between fork and exec is prepared up front (the caller may
-// be multi-threaded).
+// _spawn_detached starts argv_in in a new session (double fork + setsid,
+// reparented to init), stdin from /dev/null and stdout/stderr appended to
+// log_path ("" = /dev/null). When self_exec is true, the running binary is
+// executed while argv_in (including argv_in[0]) is passed as argv.
 @(private)
-_spawn_detached :: proc(argv_in: []string, log_path: string) -> bool {
-	if len(argv_in) == 0 || len(argv_in) > _SPAWN_MAX_ARGS do return false
-	exe_buf: [1024]u8
-	exe := argv_in[0] if argv_in[0] != "" else _self_exe(exe_buf[:])
-	if len(exe) == 0 do return false
+_spawn_detached :: proc(argv_in: []string, self_exec: bool, log_path: string) -> bool {
+	if len(argv_in) == 0 || len(argv_in) > _SPAWN_MAX_ARGS || argv_in[0] == "" do return false
+	exe_buf, exe_c_buf: [1024]u8
+	exe := _self_exe(exe_buf[:]) if self_exec else argv_in[0]
+	exe_c, exe_ok := cstring_from(exe_c_buf[:], exe)
+	if !exe_ok || exe == "" do return false
 	store: [_SPAWN_MAX_ARGS][512]u8
 	argv: [_SPAWN_MAX_ARGS + 1]cstring
 	ok: bool
-	if argv[0], ok = cstring_from(store[0][:], exe); !ok do return false
-	for a, i in argv_in[1:] do if argv[i + 1], ok = cstring_from(store[i + 1][:], a); !ok do return false
+	for a, i in argv_in do if argv[i], ok = cstring_from(store[i][:], a); !ok do return false
 	log_buf: [512]u8
 	log_c, log_ok := cstring_from(log_buf[:], log_path if log_path != "" else "/dev/null")
 	if !log_ok do return false
 	pid := posix.fork()
 	if pid < 0 do return false
-	if pid == 0 do _detached_child(argv[0], raw_data(argv[:]), log_c)
+	if pid == 0 do _detached_child(exe_c, raw_data(argv[:]), log_c)
 	status: c.int
 	for posix.waitpid(pid, &status, {}) == -1 && posix.errno() == .EINTR {}
 	return true

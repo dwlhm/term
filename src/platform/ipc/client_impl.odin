@@ -139,7 +139,7 @@ _start_server :: proc(path: string, opts: Client_Opts) -> (fd: posix.FD, err: Er
 		slash := strings.last_index_byte(opts.log, '/')
 		if err = _dir_check(opts.log[:max(slash, 0)] if slash > 0 else "/"); err.kind != .None do return -1, err
 	}
-	if !_spawn_detached(opts.start, opts.log) do return -1, {kind = .Start_Failed, reason = "cannot start the server"}
+	if !_spawn_detached(opts.start, opts.start_self, opts.log) do return -1, {kind = .Start_Failed, reason = "cannot start the server"}
 	due := time.tick_now()._nsec + i64(opts.start_ms) * 1_000_000
 	for time.tick_now()._nsec < due {
 		if fd, err = _dial(path); err.kind != .No_Server do return

@@ -1,35 +1,43 @@
 package feature_session_client
 
 // Every binary that shows sessions is also its own holder and core: the tiers
-// start each other as `<own executable> --holder|--core`, so a harness or the
-// app dispatches them first thing in main.
+// start each other by running this executable with argv[0] set to
+// `libexec/term/holder` or `libexec/term/core`, dispatched first thing in main.
 
 import "core:fmt"
 import "core:os"
+import "core:strings"
 import "core:sys/posix"
 import holder_feat "../holder"
 import core_feat "../session_core"
 import proto "../session_proto"
 
-// client_tier_main runs `--holder <socket>` or `--core` (no window, no SDL).
-// handled = false for every other invocation.
+// client_tier_main runs `libexec/term/holder <socket>` or `libexec/term/core`
+// based on args[0] (no window, no SDL). handled = false for every other call.
 client_tier_main :: proc(args: []string) -> (handled: bool, code: int) {
-	if len(args) < 2 do return false, 0
-	switch args[1] {
-	case "--holder":
-		if len(args) != 3 {
-			fmt.eprintln("usage: --holder <socket>")
+	if len(args) == 0 do return false, 0
+	if _argv0_is(args[0], proto.TIER_HOLDER_ARGV0) {
+		if len(args) != 2 {
+			fmt.eprintln("usage: libexec/term/holder <socket>")
 			return true, 2
 		}
-		return true, holder_feat.holder_run(args[2])
-	case "--core":
-		if len(args) != 2 {
-			fmt.eprintln("usage: --core")
+		return true, holder_feat.holder_run(args[1])
+	}
+	if _argv0_is(args[0], proto.TIER_CORE_ARGV0) {
+		if len(args) != 1 {
+			fmt.eprintln("usage: libexec/term/core")
 			return true, 2
 		}
 		return true, core_feat.core_run()
 	}
 	return false, 0
+}
+
+@(private = "file")
+_argv0_is :: proc(argv0, suffix: string) -> bool {
+	if argv0 == suffix do return true
+	if len(argv0) <= len(suffix) || !strings.has_suffix(argv0, suffix) do return false
+	return argv0[len(argv0) - len(suffix) - 1] == '/'
 }
 
 // client_use_private_session points this process (and the core and holder it

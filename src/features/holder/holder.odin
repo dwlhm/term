@@ -1,6 +1,6 @@
 package feature_holder
 
-// Holder (`term --holder <socket>`): a process supervisor with no VT parser.
+// Holder (`libexec/term/holder <socket>`): a process supervisor with no VT parser.
 // It owns every PTY so shells survive a GUI or core crash; one core at a time
 // drives it over an ipc.Link (proto.holder(), channel = session id): the
 // newest core to pass HELLO takes the holder.

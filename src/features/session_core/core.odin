@@ -1,6 +1,6 @@
 package feature_session_core
 
-// The core tier (`term --core`): one headless Terminal per session, fed by the
+// The core tier (`libexec/term/core`): one headless Terminal per session, fed by the
 // holders that own the programs, served to viewers and the `term session` CLI.
 //
 // Invariants:

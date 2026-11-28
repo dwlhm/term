@@ -4,6 +4,7 @@
 """
 import collections
 import ctypes
+import os
 import subprocess
 
 Task = collections.namedtuple("Task", "rss_mb user_s sys_s")
@@ -23,9 +24,16 @@ _TB = _Timebase()
 ctypes.CDLL("/usr/lib/libSystem.dylib").mach_timebase_info(ctypes.byref(_TB))
 
 
+def _pid_exe(pid):
+    buf = ctypes.create_string_buffer(4096)
+    n = _LIBPROC.proc_pidpath(pid, buf, len(buf))
+    return os.path.realpath(buf.value.decode("utf-8", "replace")) if n > 0 else ""
+
+
 def pids(term, role):
-    out = subprocess.run(["pgrep", "-f", "^%s --%s" % (term, role)], capture_output=True, text=True).stdout
-    return [int(p) for p in out.split()]
+    want = os.path.realpath(term)
+    out = subprocess.run(["pgrep", "-f", "^libexec/term/%s($| )" % role], capture_output=True, text=True).stdout
+    return [int(p) for p in out.split() if _pid_exe(int(p)) == want]
 
 
 def tier_pid(term, role):

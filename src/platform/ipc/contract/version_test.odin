@@ -102,7 +102,7 @@ _Racer :: struct {
 _race :: proc(r: ^_Racer) {
 	c: ipc.Client
 	defer ipc.client_close(&c)
-	r.err = ipc.client_open(&c, r.at, test_protocol(), {role = TEST_ROLE_CLIENT, start = child_start(r.at)})
+	r.err = ipc.client_open(&c, r.at, test_protocol(), {role = TEST_ROLE_CLIENT, start = child_start(r.at), start_self = true})
 	if r.err.kind == .None do r.pid, r.err = child_ask(&c, CHILD_ASK_PID)
 }
 
@@ -120,4 +120,20 @@ test_P23_two_clients_race_to_start_one_server :: proc(t: ^testing.T) {
 	expect_ok(t, b.err, "second racer")
 	testing.expect(t, a.pid != 0 && a.pid != u32(posix.getpid()), "the server did not run in a process of its own")
 	testing.expect_value(t, b.pid, a.pid)
+}
+
+@(test)
+test_P23_start_self_passes_custom_argv0 :: proc(t: ^testing.T) {
+	testing.set_fail_timeout(t, 15 * time.Second)
+	dir := test_dir()
+	defer test_dir_remove(dir)
+	at := ipc.Endpoint{dir, "s"}
+	c: ipc.Client
+	defer ipc.client_close(&c)
+	want := "libexec/term/custom-tier"
+	err := ipc.client_open(&c, at, test_protocol(), {role = TEST_ROLE_CLIENT, start = child_start(at, want), start_self = true})
+	if !expect_ok(t, err, "client_open") do return
+	got, aerr := child_ask_argv0(&c)
+	if !expect_ok(t, aerr, "child_ask_argv0") do return
+	testing.expect_value(t, got, want)
 }

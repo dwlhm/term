@@ -39,13 +39,13 @@ core_current_holder :: proc(c: ^Core) -> int {
 	return -1
 }
 
-// core_start_holder starts `term --holder <dir>/h.<id>.sock` detached and links to it.
+// core_start_holder starts `libexec/term/holder <dir>/h.<id>.sock` detached and links to it.
 core_start_holder :: proc(c: ^Core) -> bool {
 	name_buf, path_buf, log_buf: [256]u8
 	name := fmt.bprintf(name_buf[:], "%s%08x.sock", HOLDER_PREFIX, u32(_now()) ~ u32(posix.getpid()))
 	path, ok := proto.session_path(path_buf[:], c.dir, name)
 	log_path := proto.log_path(log_buf[:], "holder.log")
-	if !ok || !proto.spawn_self({"--holder", path}, log_path) do return false
+	if !ok || !proto.spawn_self_as(proto.TIER_HOLDER_ARGV0, {path}, log_path) do return false
 	deadline := _now() + 3 * 1_000_000_000
 	for _now() < deadline {
 		if _holder_connect(c, path) do break

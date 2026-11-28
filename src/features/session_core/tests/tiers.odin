@@ -3,7 +3,7 @@ package feature_session_core_tests
 // Test fixture: holder_run and core_run in threads of this process on a
 // private session dir under /tmp (sun_path is short), plus CLI helpers.
 // The holder never starts a core of its own (TERM_HOLDER_NO_CORE=1): the
-// test runner binary must never be re-executed as `--core`.
+// test runner binary must never be re-executed as `libexec/term/core`.
 
 import "core:fmt"
 import "core:os"

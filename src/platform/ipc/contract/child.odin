@@ -2,13 +2,14 @@ package platform_ipc_contract
 
 // Child mode: the test binary runs itself as a server in another process, for
 // the tests that need one there. P23 starts it through Client_Opts.start with
-// "" in argv[0] (= this executable); P30 spawns it under a low RLIMIT_NOFILE.
+// start_self = true; P30 spawns it under a low RLIMIT_NOFILE.
 // @(init) runs before the test runner, so a child never runs the tests.
 //
 // The child serves test_protocol at the endpoint it is given and answers
-// PING(CHILD_ASK_PID) with its pid and PING(CHILD_ASK_WAKES) with how often
-// poll_set_wait returned. "serve" exits CHILD_IDLE_MS after its last peer
-// left; both modes exit after CHILD_LIFE_MS at the latest. Exit 3 = the server did not open.
+// PING(CHILD_ASK_PID) with its pid, PING(CHILD_ASK_WAKES) with how often
+// poll_set_wait returned, and PING(CHILD_ASK_ARGV0) with its argv[0]. "serve"
+// exits CHILD_IDLE_MS after its last peer left; both modes exit after
+// CHILD_LIFE_MS at the latest. Exit 3 = the server did not open.
 
 import "base:runtime"
 import "core:c"
@@ -21,6 +22,7 @@ CHILD_LIFE_MS   :: 10_000
 CHILD_IDLE_MS   :: 500 // "serve" exits this long after its last peer left
 CHILD_ASK_PID   :: u32(0)
 CHILD_ASK_WAKES :: u32(1)
+CHILD_ASK_ARGV0 :: u32(2)
 
 @(init)
 _child_main :: proc "contextless" () {
@@ -36,9 +38,9 @@ _child_main :: proc "contextless" () {
 }
 
 // child_start: Client_Opts.start that runs this binary as a "serve" child.
-child_start :: proc(at: ipc.Endpoint) -> []string {
+child_start :: proc(at: ipc.Endpoint, argv0 := "ipc-contract-child") -> []string {
 	argv := make([]string, 5, context.temp_allocator)
-	argv[0], argv[1], argv[2], argv[3], argv[4] = "", CHILD_FLAG, "serve", at.dir, at.name
+	argv[0], argv[1], argv[2], argv[3], argv[4] = argv0, CHILD_FLAG, "serve", at.dir, at.name
 	return argv
 }
 
@@ -67,6 +69,15 @@ child_ask :: proc(cl: ^ipc.Client, what: u32) -> (v: u32, err: ipc.Error) {
 	if err.kind != .None do return
 	v, _ = answer_u32(a)
 	return
+}
+
+// child_ask_argv0 asks the child process for the argv[0] it was started with.
+child_ask_argv0 :: proc(cl: ^ipc.Client) -> (argv0: string, err: ipc.Error) {
+	b := u32le_bytes(CHILD_ASK_ARGV0)
+	a: ipc.Answer
+	a, err = ipc.client_call(cl, TEST_PING, b[:])
+	if err.kind != .None do return
+	return string(a.body), {}
 }
 
 @(private = "file")
@@ -103,6 +114,11 @@ _child_answer :: proc(srv: ^ipc.Server, req: ipc.Request, wakes: u32) {
 	req := req
 	what: u32
 	if !ipc.request_decode(&req, &what, dec_u32) do return
+	if what == CHILD_ASK_ARGV0 {
+		arg0 := string(runtime.args__[0]) if len(runtime.args__) > 0 else ""
+		ipc.reply(srv, req, transmute([]u8)arg0)
+		return
+	}
 	reply_u32(srv, req, u32(posix.getpid()) if what == CHILD_ASK_PID else wakes)
 }
 

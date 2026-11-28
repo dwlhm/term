@@ -14,10 +14,11 @@ Client :: struct {
 }
 
 Client_Opts :: struct {
-	role:     u8,
-	start:    []string, // when nothing listens: argv spawned detached ("" in argv[0] = this executable); empty = don't
-	log:      string,   // log file of the spawned process
-	start_ms: int,      // 0 = 3000
+	role:       u8,
+	start:      []string, // when nothing listens: argv spawned detached; empty = don't
+	start_self: bool,     // execute this binary while passing start as argv (including argv[0])
+	log:        string,   // log file of the spawned process
+	start_ms:   int,      // 0 = 3000
 	// accept_fds: take file descriptors the server sends (Stream_Fd). Off, an
 	// fd from the server is closed and the link is a protocol error.
 	accept_fds: bool,

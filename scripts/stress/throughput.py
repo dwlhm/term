@@ -71,7 +71,7 @@ class Tiers:
         self.term, self.size = term, size
         self.dir = tempfile.mkdtemp(prefix="tput-", dir="/tmp")
         self.env = dict(os.environ, TERM_SESSION_DIR=self.dir)
-        subprocess.Popen([term, "--core"], env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        subprocess.Popen(["libexec/term/core"], executable=term, env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, start_new_session=True)
         Link(self.dir + "/core.sock", timeout=10).close()
 

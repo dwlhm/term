@@ -1,8 +1,9 @@
 package feature_session_proto
 
-// How term's tiers start each other: `<this executable> --holder|--core`,
-// detached from the caller's session, and which build is running (tiers of
-// another build never adopt each other's state: old holders drain).
+// How term's tiers start each other: this executable with argv[0] set to
+// `libexec/term/holder` or `libexec/term/core`, detached from the caller's
+// session, and which build is running (tiers of another build never adopt
+// each other's state: old holders drain).
 
 import "core:c"
 import "core:fmt"
@@ -16,7 +17,9 @@ when ODIN_OS == .Darwin {
 	}
 }
 
-SPAWN_MAX_ARGS :: 8
+SPAWN_MAX_ARGS    :: 8
+TIER_CORE_ARGV0   :: "libexec/term/core"
+TIER_HOLDER_ARGV0 :: "libexec/term/holder"
 
 // self_exe is the absolute path of the running binary ("" if unknown).
 self_exe :: proc(buf: []u8) -> string {
@@ -46,19 +49,33 @@ build_id :: proc(buf: []u8) -> string {
 // appended to log ("" = /dev/null). Everything the child touches between
 // fork and exec is prepared up front (the caller may be multi-threaded).
 spawn_self :: proc(args: []string, log: string) -> bool {
+	return _spawn_self("", args, log)
+}
+
+// spawn_self_as starts this binary detached with argv[0] set to argv0.
+spawn_self_as :: proc(argv0: string, args: []string, log: string) -> bool {
+	if argv0 == "" do return false
+	return _spawn_self(argv0, args, log)
+}
+
+@(private = "file")
+_spawn_self :: proc(argv0: string, args: []string, log: string) -> bool {
 	if len(args) + 1 > SPAWN_MAX_ARGS do return false
 	store: [SPAWN_MAX_ARGS][512]u8
 	argv: [SPAWN_MAX_ARGS + 1]cstring
-	exe_buf: [1024]u8
+	exe_buf, exe_c_buf: [1024]u8
+	exe := self_exe(exe_buf[:])
+	exe_c, exe_ok := _cstr(exe_c_buf[:], exe)
+	if !exe_ok || exe == "" do return false
 	ok: bool
-	if argv[0], ok = _cstr(store[0][:], self_exe(exe_buf[:])); !ok || argv[0] == "" do return false
+	if argv[0], ok = _cstr(store[0][:], argv0 if argv0 != "" else exe); !ok do return false
 	for a, i in args do if argv[i + 1], ok = _cstr(store[i + 1][:], a); !ok do return false
 	log_buf: [512]u8
 	log_c, log_ok := _cstr(log_buf[:], log if log != "" else "/dev/null")
 	if !log_ok do return false
 	pid := posix.fork()
 	if pid < 0 do return false
-	if pid == 0 do _detached_child(argv[0], raw_data(argv[:]), log_c)
+	if pid == 0 do _detached_child(exe_c, raw_data(argv[:]), log_c)
 	status: c.int
 	for posix.waitpid(pid, &status, {}) == -1 && posix.errno() == .EINTR {}
 	return true

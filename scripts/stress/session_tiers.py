@@ -219,7 +219,7 @@ def viewer_main(sid, stat):
 
 
 def main():
-    subprocess.Popen([TERM, "--core"], env=ENV, stdin=subprocess.DEVNULL, start_new_session=True)
+    subprocess.Popen(["libexec/term/core"], executable=TERM, env=ENV, stdin=subprocess.DEVNULL, start_new_session=True)
     Link(SOCK, timeout=10).close()
     try:
         rate = flood_kill_core()

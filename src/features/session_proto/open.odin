@@ -1,7 +1,7 @@
 package feature_session_proto
 
 // Opening the session link: the core's endpoint in the session dir, and an
-// ipc.Client that starts a core (`<this executable> --core`) when none runs.
+// ipc.Client that starts a core (`libexec/term/core`) when none runs.
 
 import ipc "../../platform/ipc"
 
@@ -23,7 +23,8 @@ session_open :: proc(c: ^ipc.Client, role: Stream_Role, start := true) -> ipc.Er
 	// A viewer takes image pixels as fds (state sync, Image_Shm); nobody else takes any.
 	opts := ipc.Client_Opts{role = u8(role), accept_fds = role == .Viewer, keepalive_ms = SESSION_KEEPALIVE_MS}
 	if start {
-		opts.start = {"", "--core"}
+		opts.start = {TIER_CORE_ARGV0}
+		opts.start_self = true
 		opts.log = log_path(log_buf[:], CORE_LOG)
 	}
 	return ipc.client_open(c, at, session(), opts)
