@@ -52,12 +52,14 @@ SESSION_VERBS := [?]Verb_Help{
 	{
 		"read",
 		"[id] [-n lines] [--last] [--clean] [--elements] [--tail] " +
-			"[--output text|json]",
+			"[--until <cond>]… [-t|--timeout <d>] [--output text|json]",
 		"Read screen text, command output, or interactive UI elements",
 		"Never alters session, size, scroll or focus. -n adds history; " +
 			"--last reads\nlast command output; --clean strips box drawing; " +
-			"--elements lists UI elements;\n--tail follows updates until " +
-			"condition (--until, --prompt, --exit, --idle).",
+			"--elements lists UI elements;\n--tail streams updates; --until " +
+			"<cond> (repeatable, stops on first match):\n" +
+			"prompt | exit | idle:<dur> | text:<regex> " +
+			"(running, blocked, finish need W3-1).",
 	},
 	{
 		"send",

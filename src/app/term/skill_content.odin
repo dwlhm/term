@@ -27,12 +27,14 @@ TERM_SKILL_CONTENT: string : (
 	"into PTY.\n" +
 	"  - `termctl read [id] …`: read text, command output (`--last`), or " +
 	"follow (`--tail`).\n" +
-	"- Follow execution without polling:\n" +
-	"  - `termctl read <id> --tail --prompt`: stream updates until prompt " +
-	"returns (waits 5s startup grace for OSC 133, or `-t s`).\n" +
-	"  - `termctl read <id> --tail --until \"<text>\"`: stream updates until " +
-	"text appears.\n" +
-	"  - `termctl read <id> --tail --exit`: wait until process exits.\n" +
+	"- Follow execution without polling (`--until` is repeatable, stops on first match):\n" +
+	"  - `termctl read <id> --until prompt`: wait until prompt " +
+	"returns (5s startup grace for OSC 133, or `-t <d>`).\n" +
+	"  - `termctl read <id> --until text:<regex>`: wait until a line " +
+	"matches the regex.\n" +
+	"  - `termctl read <id> --until idle:<dur>`: wait until no output " +
+	"arrives for `<dur>` (e.g. `500ms`, `2s`, `1m`).\n" +
+	"  - `termctl read <id> --until exit`: wait until process exits.\n" +
 	"- Interrupt cleanly with `termctl cancel <id>` (SIGINT and wait for " +
 	"prompt).\n" +
 	"- Ask a session for something with `termctl tell`; it is taken by a worker " +
@@ -63,7 +65,7 @@ TERM_SKILL_CONTENT: string : (
 	"| Resize session | `termctl resize <id> <COLSxROWS>` |\n" +
 	"| Send input | `termctl send <id> [text] [--key K] [--click P] [--raw S]…` |\n" +
 	"| Read screen | `termctl read [id] [-n lines] [--last] [--clean] [--elements]` |\n" +
-	"| Follow updates | `termctl read [id] --tail [--until S] [--prompt] [--exit]` |\n" +
+	"| Follow updates | `termctl read [id] [--tail] [--until prompt|exit|idle:<d>|text:<re>]… [-t d]` |\n" +
 	"| Interrupt | `termctl cancel <id> [-t sec]` |\n" +
 	"| Send signal | `termctl signal <id> <name|number>` |\n" +
 	"| Terminate | `termctl kill <id>` |\n" +
@@ -77,7 +79,7 @@ TERM_SKILL_CONTENT: string : (
 	"# Run command in background session and wait for prompt:\n" +
 	"SH=$(termctl new --name worker -d ~/project)\n" +
 	"termctl send \"$SH\" \"make test\" --key Enter\n" +
-	"termctl read \"$SH\" --tail --prompt\n" +
+	"termctl read \"$SH\" --until prompt\n" +
 	"termctl read \"$SH\" --last\n" +
 	"\n" +
 	"# Ask a worker session and wait for its answer (stdout):\n" +

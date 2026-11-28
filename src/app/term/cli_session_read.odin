@@ -37,7 +37,7 @@ app_cli_session_read :: proc(args: []string) -> int {
 	opts, ok := app_cli_parse_read(args)
 	if !ok {
 		fmt.eprintln(opts.err_msg)
-		return 1
+		return 2
 	}
 
 	c: plat_ipc.Client
@@ -46,7 +46,7 @@ app_cli_session_read :: proc(args: []string) -> int {
 	}
 	defer plat_ipc.client_close(&c)
 
-	if opts.tail {
+	if opts.tail || opts.until_count > 0 {
 		return _cli_read_tail(&c, opts)
 	}
 	if opts.elements {

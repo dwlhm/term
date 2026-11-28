@@ -1,7 +1,7 @@
 package feature_session_core_tests
 
-// Tests T5–T20 and T27: read --tail core mechanics and condition evaluations
-// (--until, --prompt, --exit, --idle, --quiet, and generational tracking).
+// Tests T5–T20 and T27: read --tail/--until core mechanics and condition evaluations
+// (text:<regex>, prompt, exit, idle:<dur>, and generational tracking).
 
 import "core:strings"
 import "core:testing"
