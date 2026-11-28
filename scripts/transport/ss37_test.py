@@ -94,7 +94,7 @@ def main(term):
             crash_once(core, a, viewer, stream, n)
         end = rows(core)
         check("the sessions and their programs are the same (ids, pids, states)", start == end, (start, end))
-        check("session C was never touched", end.get(str(c), ("",))[0] != "exited", end)
+        check("session C was never touched", end.get(str(c), ("",))[0] != "exit", end)
         check("the transport program still runs", core.prog.poll() is None, core.prog.poll())
         carol, why = party(core.net, b"carol")
         check("a party gets in after the last crash", carol is not None, why)

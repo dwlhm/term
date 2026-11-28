@@ -63,7 +63,7 @@ _send_welcome :: proc(h: ^Holder) {
 	for slot in h.live[:h.count] {
 		s := &h.sessions[slot]
 		proto.enc_held(&w, {id = s.id, pid = u32(s.pid), started_unix = s.started_unix, size = s.size, exited = s.exit_final, exit = s.exit})
-		s.tailed, s.exit_sent = false, s.exit_final
+		s.tailed, s.exit_sent, s.last_pgid = false, s.exit_final, 0
 	}
 	_core_send(h, proto.MSG_WELCOME, 0, ipc.wire_bytes_written(&w))
 }

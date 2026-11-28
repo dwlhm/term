@@ -110,6 +110,6 @@ test_N12_new_immediate_exit :: proc(t: ^testing.T) {
 	testing.expect(t, count >= 1)
 	row := proto.dec_row(&r)
 	testing.expect_value(t, row.id, id)
-	testing.expect_value(t, row.state, proto.Session_State.Exited)
+	testing.expect_value(t, row.state, proto.Session_State.Exit)
 	testing.expect_value(t, row.exit_code, 0)
 }

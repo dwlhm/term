@@ -41,7 +41,7 @@ _rows_running :: proc(want: int) -> bool {
 	if n != want do return false
 	for _ in 0..<n {
 		row := proto.dec_row(&r)
-		if !r.ok || row.state == .Exited || !pid_alive(row.pid) do return false
+		if !r.ok || row.state == .Exit || !pid_alive(row.pid) do return false
 	}
 	return true
 }

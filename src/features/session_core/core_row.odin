@@ -13,22 +13,18 @@ import extension "../../core/terminal/extension"
 // outlive the row.
 core_row_get :: proc(c: ^Core, s: ^Core_Session, title_buf: []u8) -> proto.Session_Row {
 	sess := s.sess
-	title := session.session_resolve_title(sess, title_buf, "Shell")
-	active := !s.exited && session.session_is_running_job(sess)
-	state: proto.Session_State = .Exited if s.exited else (.Busy if active else .Idle)
 	attached := false
 	for &a in s.attaches do attached ||= a.used && !a.observe
 	process := session.session_process_name(sess)
 	if len(process) == 0 && sess.program_status.app_len > 0 do process = extension.program_status_app(&sess.program_status)
 	p := &sess.term.parser if sess != nil else nil
-	cmd_seq := p.cmd_seq if p != nil else 0
-	last_cmd_exit := p.last_cmd_exit if p != nil else 0
-	has_cmd_exit := p.has_cmd_exit if p != nil else false
 	n := core_requests_counts(c, s.id)
 	return {
 		id              = s.id,
-		state           = state,
-		active          = active,
+		state           = s.sm.state,
+		source          = s.sm.source,
+		suspect         = s.sm.suspect,
+		active          = s.sm.state == .Running || s.sm.state == .Blocked,
 		attached        = attached,
 		pid             = u32(max(sess.info.pid, 0)),
 		elapsed_s       = u32(max(i64(0), _now_unix() - s.started_unix)) if s.started_unix > 0 else 0,
@@ -36,13 +32,17 @@ core_row_get :: proc(c: ^Core, s: ^Core_Session, title_buf: []u8) -> proto.Sessi
 		exit_code       = s.exit.code,
 		cols            = u16(sess.term.grid.col_count) if sess != nil else 0,
 		rows            = u16(sess.term.grid.row_count) if sess != nil else 0,
-		cmd_seq         = cmd_seq,
-		last_cmd_exit   = last_cmd_exit,
-		has_cmd_exit    = has_cmd_exit,
+		cmd_seq         = p.cmd_seq if p != nil else 0,
+		last_cmd_exit   = p.last_cmd_exit if p != nil else 0,
+		has_cmd_exit    = p.has_cmd_exit if p != nil else false,
+		finish_seq      = s.sm.finish_seq,
+		finish_status   = s.sm.last_finish_status,
+		has_finish_code = s.sm.has_finish_code,
+		finish_code     = s.sm.last_finish_code,
 		name            = core_session_name(s),
 		process         = process,
 		cwd             = session.session_get_cwd_path(sess) if sess.cwd_len > 0 else session.session_process_cwd(sess),
-		title           = title,
+		title           = session.session_resolve_title(sess, title_buf, "Shell"),
 		status          = extension.program_status_msg(&sess.program_status),
 		controller      = core_lease_owner(s),
 		controller_pass = s.lease.used && s.lease.pass,
@@ -62,9 +62,8 @@ core_row_changed :: proc(c: ^Core, s: ^Core_Session) {
 	w := ipc.wire_writer(c.msg)
 	core_row_write(&w, c, s)
 	row := ipc.wire_bytes_written(&w)
-	// pid … elapsed_s start after id(4) state(1) active(1) attached(1) pid(4);
-	// skip elapsed_s and quiet_s (4 + 4): clocks, not facts that changed.
-	h := hash.fnv64a(row[:11]) ~ hash.fnv64a(row[19:])
+	// Skip elapsed_s and quiet_s (clocks, not facts that changed).
+	h := hash.fnv64a(row[:proto.ROW_CLOCK_OFF]) ~ hash.fnv64a(row[proto.ROW_CLOCK_END:])
 	if h == s.row_hash do return
 	s.row_hash = h
 	core_notify_session(c, s.id, proto.MSG_EVENT, row)

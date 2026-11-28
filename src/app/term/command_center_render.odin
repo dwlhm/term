@@ -79,14 +79,15 @@ command_center_props :: proc(
 			}
 		case .Session:
 			entry := sess_feat.session_registry_find(src.sessions, row.session_id)
-			title, state_str, dot_col := "shell", "idle", ui.COLOR_CHROME_TEXT_FAINT
+			title, state_str, dot_col := "shell", "prompt", ui.COLOR_CHROME_TEXT_FAINT
 			sub := ""
 			if entry != nil {
 				if tt := sess_feat.registry_text(&entry.title); len(tt) > 0 do title = tt
-				#partial switch entry.state {
-				case .Busy:   state_str, dot_col = "running", ui.COLOR_CHROME_ACCENT
-				case .Idle:   state_str, dot_col = "idle", ui.COLOR_CHROME_TEXT_FAINT
-				case .Exited: state_str, dot_col = "exited", ui.COLOR_CHROME_DANGER
+				switch entry.state {
+				case .Blocked: state_str, dot_col = "blocked", ui.COLOR_CHROME_WARNING
+				case .Running: state_str, dot_col = "running", ui.COLOR_CHROME_ACCENT
+				case .Prompt:  state_str, dot_col = "prompt", ui.COLOR_CHROME_TEXT_FAINT
+				case .Exit:    state_str, dot_col = "exit", ui.COLOR_CHROME_DANGER
 				}
 				if entry.attention do dot_col = ui.COLOR_CHROME_WARNING
 

@@ -19,9 +19,10 @@ STUDIO_RED    :: "\x1b[38;2;250;110;110m"
 STUDIO_GRAY   :: "\x1b[38;2;120;130;150m"
 STUDIO_BORDER :: "\x1b[38;2;60;70;90m"
 STUDIO_BG_SEL :: "\x1b[48;2;30;40;58m"
-STUDIO_ACT    :: "\x1b[38;2;100;220;140m● active \x1b[0m"
-STUDIO_IDL    :: "\x1b[38;2;140;150;170m○ idle   \x1b[0m"
-STUDIO_BLK    :: "\x1b[38;2;250;110;110m✖ fail   \x1b[0m"
+STUDIO_ACT    :: "\x1b[38;2;100;220;140m● run    \x1b[0m"
+STUDIO_IDL    :: "\x1b[38;2;140;150;170m○ prompt \x1b[0m"
+STUDIO_WAIT   :: "\x1b[38;2;245;195;110m◐ block  \x1b[0m"
+STUDIO_BLK    :: "\x1b[38;2;250;110;110m✖ exit   \x1b[0m"
 
 @(private = "file")
 SPARK_CHARS := [8]string{" ", "▂", "▃", "▄", "▅", "▆", "▇", "█"}
@@ -196,7 +197,14 @@ studio_paint_inspector :: proc(s: ^Studio_State) {
 	fmt.sbprintf(&b, "%s──────────────────────────────────────────────────%s\r\n", STUDIO_BORDER, STUDIO_RST)
 	fmt.sbprintf(&b, " PID        : %s%d%s\r\n", STUDIO_CYAN, r.pid, STUDIO_RST)
 	fmt.sbprintf(&b, " CWD        : %s%s%s\r\n", STUDIO_BLUE, r.cwd, STUDIO_RST)
-	fmt.sbprintf(&b, " State      : %s\r\n", STUDIO_ACT if r.state == .Busy else STUDIO_IDL)
+	state_pill := STUDIO_IDL
+	switch r.state {
+	case .Running: state_pill = STUDIO_ACT
+	case .Blocked: state_pill = STUDIO_WAIT
+	case .Prompt:  state_pill = STUDIO_IDL
+	case .Exit:    state_pill = STUDIO_BLK
+	}
+	fmt.sbprintf(&b, " State      : %s\r\n", state_pill)
 	fmt.sbprintf(&b, " Grid       : %s%dx%d%s\r\n", STUDIO_PURPLE, r.cols, r.rows, STUDIO_RST)
 	fmt.sbprintf(&b, " Last Exit  : %s%d%s\r\n", STUDIO_GREEN if r.last_cmd_exit == 0 else STUDIO_RED, r.last_cmd_exit, STUDIO_RST)
 	fmt.sbprintf(&b, " Quiet Time : %s%ds%s\r\n", STUDIO_YELLOW, r.quiet_s, STUDIO_RST)

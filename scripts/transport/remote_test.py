@@ -72,7 +72,7 @@ def attach(term, local, env, target, sid):
     host = local.ctl("new", "-s", "70x10", "-e", "PATH=" + env["PATH"], "--", term, "client", "attach", target, str(sid), "--tty").stdout.strip()
     check("attach shows a session of the other machine", wait_for(lambda: "REMOTE_MARK" in local.ctl("read", host).stdout, 10), local.ctl("read", host).stdout)
     local.ctl("send", host, "--key", "Enter", "~.")
-    check("Enter ~. detaches, and connect ends", wait_for(lambda: "exited" in local.ctl("ls").stdout.split(host, 1)[-1].split("\n")[0] or not helpers(), 10), local.ctl("ls").stdout)
+    check("Enter ~. detaches, and connect ends", wait_for(lambda: " exit " in " ".join(local.ctl("ls").stdout.split(host, 1)[-1].split("\n")[0].split()) or not helpers(), 10), local.ctl("ls").stdout)
     check("no helper is left after the detach", wait_for(lambda: not helpers(), 5), helpers())
 
 

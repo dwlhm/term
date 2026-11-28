@@ -1,20 +1,8 @@
 package feature_session_core
 
-// The core tier (`libexec/term/core`): one headless Terminal per session, fed by the
-// holders that own the programs, served to viewers and the `term session` CLI.
-//
-// Invariants:
-// 1. Single-threaded wait loop (an ipc.Poll_Set); deadline = the nearest one, none when idle.
-// 2. Buffers are allocated at start, per session at create/adopt and per
-//    connection at accept; the steady-state loop does not allocate.
-// 3. Every byte a program prints reaches its Terminal, the only parser (D1),
-//    which answers its queries; viewers get frames, a raw-stream reader the
-//    bytes as they came.
-// 4. A viewer never blocks a program: a slow one jumps to the newest frame
-//    (D3); a raw-stream reader that falls behind is closed.
-// 5. Sessions outlive viewers. The core exits only when no session and no
-//    viewer is left for its grace (CORE_GRACE_MS, env TERM_CORE_GRACE_MS),
-//    after telling every holder to shut down.
+// The core tier (`libexec/term/core`): one headless Terminal per session, fed by
+// holders and served to viewers/CLIs. Single-threaded Poll_Set loop; zero
+// steady-state allocations; sessions outlive viewers until CORE_GRACE_MS.
 
 import "core:mem/virtual"
 import "core:os"
@@ -83,9 +71,12 @@ Ref_Entry :: struct {
 Core_Session :: struct {
 	used:              bool,
 	owner:             Principal, // the principal of the client that created it
-	exited:            bool,
-	proc_pending:      bool,
-	settle_due_ns:     i64, // output settles then: foreground process query (0 = nothing due)
+	exited:              bool,
+	replaying:           bool,
+	proc_pending:        bool,
+	settle_due_ns:       i64, // output settles then: foreground process query (0 = nothing due)
+	state_settle_due_ns: i64, // quiet with pgrp=shell: SettleToPrompt deadline (0 = none)
+	sm:                  Session_SM,
 	size:              proto.Size_Msg, // what the size owner asked for last (cells and pixels), applied
 	id:                u32,
 	holder:            int,

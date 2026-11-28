@@ -31,6 +31,9 @@ enc_snapshot_head :: proc(w: ^ipc.Wire_Writer, m: Snapshot) {
 	ipc.ww_str(w, m.title); ipc.ww_str(w, m.process)
 	ipc.ww_bool(w, m.history_truncated)
 	ipc.ww_u64(w, m.input_gen); ipc.ww_u64(w, m.prompt_gen); ipc.ww_u64(w, m.status_gen)
+	ipc.ww_u8(w, u8(m.state)); ipc.ww_u8(w, u8(m.source)); ipc.ww_bool(w, m.suspect)
+	ipc.ww_u32(w, m.finish_seq); ipc.ww_u8(w, u8(m.finish_status))
+	ipc.ww_bool(w, m.has_finish_code); ipc.ww_i32(w, m.finish_code)
 }
 
 @(private = "file")
@@ -52,6 +55,18 @@ _dec_snapshot_head :: proc(r: ^ipc.Wire_Reader, m: ^Snapshot) {
 	m.title, m.process = ipc.wr_str(r), ipc.wr_str(r)
 	m.history_truncated = ipc.wr_bool(r)
 	m.input_gen, m.prompt_gen, m.status_gen = ipc.wr_u64(r), ipc.wr_u64(r), ipc.wr_u64(r)
+	st := ipc.wr_u8(r)
+	if st < u8(Session_State.Prompt) || st > u8(Session_State.Exit) do r.ok = false
+	m.state = Session_State(st)
+	src := ipc.wr_u8(r)
+	if src < u8(State_Source.Pgrp) || src > u8(State_Source.Exit) do r.ok = false
+	m.source = State_Source(src)
+	m.suspect = ipc.wr_bool(r)
+	m.finish_seq = ipc.wr_u32(r)
+	fst := ipc.wr_u8(r)
+	if fst > u8(Finish_Status.Error) do r.ok = false
+	m.finish_status = Finish_Status(fst)
+	m.has_finish_code, m.finish_code = ipc.wr_bool(r), ipc.wr_i32(r)
 }
 
 enc_snap_row :: proc(w: ^ipc.Wire_Writer, line: i64, wrap, prompt: bool, runs: []Snap_Run) {

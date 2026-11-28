@@ -17,6 +17,7 @@ _core_step :: proc(c: ^Core) {
 	for &h, i in c.holders do if h.used do core_holder_events(c, i)
 	core_lists_due(c)
 	core_settle_due(c, _now())
+	core_state_settle_due(c, _now())
 	core_stitch_tick(c)
 	core_watchers_due(c, _now())
 	core_settles_due(c, _now())
@@ -36,6 +37,7 @@ _due_ns :: proc(c: ^Core) -> i64 {
 	for &s in c.sessions {
 		if !s.used do continue
 		if s.settle_due_ns != 0 do due = _earliest(due, s.settle_due_ns)
+		if s.state_settle_due_ns != 0 do due = _earliest(due, s.state_settle_due_ns)
 		if s.stitch != nil && s.stitch.active do due = _earliest(due, core_stitch_due_ns(&s))
 	}
 	if settle := core_settles_next_ns(c); settle >= 0 do due = _earliest(due, settle)

@@ -23,7 +23,7 @@ test_pill_label_and_width :: proc(t: ^testing.T) {
 	layout_init(&layout, 2.0, 8, 8, 1.0)
 	testing.expect_value(t, session_pill_width(&layout, &reg), f32(0))
 
-	ok := sess_feat.session_registry_apply_row(&reg, {id = 1, state = .Busy, title = "make"}, false)
+	ok := sess_feat.session_registry_apply_row(&reg, {id = 1, state = .Running, title = "make"}, false)
 	testing.expect(t, ok, "a background row must be mirrored")
 
 	label = session_pill_label(&reg, buf[:])

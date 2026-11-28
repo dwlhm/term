@@ -150,7 +150,7 @@ _osc_133_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_p
 	if sess == nil || len(payload) == 0 do return false
 
 	switch payload[0] {
-	case 'A', 'B', 'P':
+	case 'A', 'B':
 		sess.in_prompt, sess.command_running = true, false
 	case 'D':
 		sess.in_prompt, sess.command_running = false, false
@@ -158,6 +158,7 @@ _osc_133_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_p
 		sess.in_prompt, sess.command_running = false, true
 		sess.command_start_time = time.now()
 	}
+	if sess.link.on_osc_133 != nil do sess.link.on_osc_133(sess.link.user, payload)
 	return true
 }
 
@@ -165,6 +166,7 @@ _osc_7501_sink :: proc(user_data: rawptr, status: extension.Program_Status) -> b
 	sess := (^Terminal_Session)(user_data)
 	if sess == nil do return false
 	sess.program_status = status
+	if sess.link.on_osc_7501 != nil do sess.link.on_osc_7501(sess.link.user, status)
 	return true
 }
 

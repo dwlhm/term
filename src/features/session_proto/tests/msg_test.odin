@@ -26,7 +26,7 @@ test_msg_spawn_roundtrip :: proc(t: ^testing.T) {
 test_msg_decoders_reject_truncated_and_hostile :: proc(t: ^testing.T) {
 	buf: [256]u8
 	w := ipc.wire_writer(buf[:])
-	proto.enc_row(&w, {id = 3, state = .Busy, process = "vim", cwd = "/x", title = "t", status = "s"})
+	proto.enc_row(&w, {id = 3, state = .Running, source = .Pgrp, process = "vim", cwd = "/x", title = "t", status = "s"})
 	full := ipc.wire_bytes_written(&w)
 	for cut in 0..<len(full) {
 		r := ipc.wire_reader(full[:cut])
@@ -93,22 +93,28 @@ test_msg_held_roundtrip :: proc(t: ^testing.T) {
 test_msg_observe_roundtrip :: proc(t: ^testing.T) {
 	orig := proto.Observe_Result{
 		row = {
-			id        = 7,
-			state     = .Busy,
-			active    = true,
-			attached  = false,
-			pid       = 9876,
-			elapsed_s = 42,
-			exit_code = 0,
-			quiet_s   = 7,
-			cmd_seq   = 5,
-			last_cmd_exit = 0,
-			has_cmd_exit = true,
-			name      = "test-session",
-			process   = "zsh",
-			cwd       = "/home/dev",
-			title     = "Terminal",
-			status    = "working",
+			id              = 7,
+			state           = .Running,
+			source          = .Osc133,
+			suspect         = true,
+			active          = true,
+			attached        = false,
+			pid             = 9876,
+			elapsed_s       = 42,
+			exit_code       = 0,
+			quiet_s         = 7,
+			cmd_seq         = 5,
+			last_cmd_exit   = 0,
+			has_cmd_exit    = true,
+			finish_seq      = 2,
+			finish_status   = .Ok,
+			has_finish_code = true,
+			finish_code     = 0,
+			name            = "test-session",
+			process         = "zsh",
+			cwd             = "/home/dev",
+			title           = "Terminal",
+			status          = "working",
 		},
 		cols          = 120,
 		rows          = 30,
@@ -127,7 +133,8 @@ test_msg_observe_roundtrip :: proc(t: ^testing.T) {
 	got := proto.dec_observe_result(&r)
 	testing.expect(t, ipc.wr_done(&r), "dec_observe_result wr_done")
 	testing.expect(t, got.row.id == orig.row.id, "id matches")
-	testing.expect(t, got.row.state == orig.row.state, "state matches")
+	testing.expect(t, got.row.state == orig.row.state && got.row.source == orig.row.source && got.row.suspect == orig.row.suspect, "state/source/suspect match")
+	testing.expect(t, got.row.finish_seq == 2 && got.row.finish_status == .Ok && got.row.has_finish_code && got.row.finish_code == 0, "finish fields match")
 	testing.expect(t, got.row.name == orig.row.name && got.row.quiet_s == 7, "name and quiet_s match")
 	testing.expect(t, got.row.cmd_seq == orig.row.cmd_seq, "row cmd_seq matches")
 	testing.expect(t, got.row.process == orig.row.process, "process matches")
@@ -178,4 +185,36 @@ test_msg_watch_roundtrip :: proc(t: ^testing.T) {
 	testing.expect(t, got_res.exit_code == res.exit_code, "res exit_code matches")
 	testing.expect(t, got_res.prompt_state == res.prompt_state, "res prompt_state matches")
 	testing.expect(t, got_res.cmd_seq == res.cmd_seq, "res cmd_seq matches")
+}
+
+@(test)
+test_msg_finish_event_roundtrip_and_validation :: proc(t: ^testing.T) {
+	buf: [64]u8
+	w := ipc.wire_writer(buf[:])
+	orig := proto.Finish_Event{id = 9, seq = 3, has_code = true, exit_code = 42, status = .Ok}
+	proto.enc_finish_event(&w, orig)
+	testing.expect(t, w.ok)
+	r := ipc.wire_reader(ipc.wire_bytes_written(&w))
+	got := proto.dec_finish_event(&r)
+	testing.expect(t, ipc.wr_done(&r) && got == orig)
+
+	// Finish_Status.None is invalid on a wire Finish_Event.
+	w2 := ipc.wire_writer(buf[:])
+	proto.enc_finish_event(&w2, {id = 9, seq = 4, status = .None})
+	r2 := ipc.wire_reader(ipc.wire_bytes_written(&w2))
+	_ = proto.dec_finish_event(&r2)
+	testing.expect(t, !r2.ok, "rejects Finish_Status.None on MSG_FINISH")
+
+	// ROW_CLOCK_OFF / ROW_CLOCK_END match the exact byte positions of elapsed_s and quiet_s.
+	r1, r2_buf: [256]u8
+	w_a, w_b := ipc.wire_writer(r1[:]), ipc.wire_writer(r2_buf[:])
+	base := proto.Session_Row{id = 1, state = .Prompt, source = .Osc133, pid = 55, elapsed_s = 1, quiet_s = 2}
+	diff := base
+	diff.elapsed_s, diff.quiet_s = 999, 888
+	proto.enc_row(&w_a, base)
+	proto.enc_row(&w_b, diff)
+	ba, bb := ipc.wire_bytes_written(&w_a), ipc.wire_bytes_written(&w_b)
+	testing.expect(t, string(ba[:proto.ROW_CLOCK_OFF]) == string(bb[:proto.ROW_CLOCK_OFF]))
+	testing.expect(t, string(ba[proto.ROW_CLOCK_END:]) == string(bb[proto.ROW_CLOCK_END:]))
+	testing.expect(t, string(ba[proto.ROW_CLOCK_OFF:proto.ROW_CLOCK_END]) != string(bb[proto.ROW_CLOCK_OFF:proto.ROW_CLOCK_END]))
 }

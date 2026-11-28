@@ -41,10 +41,12 @@ push_rows :: proc(L: ^lua.State, payload: []u8) -> bool {
 
 @(private = "file")
 _push_row :: proc(L: ^lua.State, row: proto.Session_Row) {
-	lua.createtable(L, 0, 18)
+	lua.createtable(L, 0, 21)
 	set_int(L, "id", int(row.id))
 	set_str(L, "name", row.name)
-	set_str(L, "state", strings.to_lower(fmt.tprint(row.state), context.temp_allocator))
+	set_str(L, "state", proto.session_state_name(row.state))
+	set_str(L, "source", proto.state_source_name(row.source))
+	set_bool(L, "suspect", row.suspect)
 	set_bool(L, "active", row.active)
 	set_bool(L, "attached", row.attached)
 	set_int(L, "pid", int(row.pid))
@@ -60,6 +62,13 @@ _push_row :: proc(L: ^lua.State, row: proto.Session_Row) {
 	set_int(L, "listening", int(row.listening))
 	set_int(L, "serving", int(row.serving))
 	if row.has_cmd_exit do set_int(L, "last_exit", int(row.last_cmd_exit))
+	if row.finish_seq > 0 && row.finish_status != .None {
+		lua.createtable(L, 0, 3)
+		set_int(L, "seq", int(row.finish_seq))
+		set_str(L, "status", proto.finish_status_name(row.finish_status))
+		if row.has_finish_code do set_int(L, "exit_code", int(row.finish_code))
+		lua.setfield(L, -2, "finish")
+	}
 }
 
 // push_settle: {settled = true, gen, exited, exit_code}.

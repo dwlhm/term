@@ -8,16 +8,10 @@ package feature_session
 import "base:runtime"
 import proto "../session_proto"
 
-Detached_Session_State :: enum u8 {
-	Idle,   // shell at prompt, nothing running
-	Busy,   // a CLI/TUI runs in the foreground
-	Exited, // the program has exited
-}
-
 Detached_Session_Entry :: struct {
 	id:        u32,
-	state:     Detached_Session_State,
-	attention: bool, // set on Busy→Idle or any→Exited; cleared by clear_attention
+	state:     proto.Session_State,
+	attention: bool, // set on Running|Blocked→Prompt, any→Blocked, or any→Exit; cleared by clear_attention
 	pid:       u32,
 	elapsed_s: u32,
 	title:     Registry_Text,
@@ -58,17 +52,12 @@ session_registry_destroy :: proc(reg: ^Session_Registry) {
 session_registry_apply_row :: proc(reg: ^Session_Registry, row: proto.Session_Row, shown_here: bool) -> bool {
 	if reg == nil do return false
 	if shown_here do return session_registry_remove(reg, row.id)
-	state: Detached_Session_State
-	switch row.state {
-	case .Idle:   state = .Idle
-	case .Busy:   state = .Busy
-	case .Exited: state = .Exited
-	}
+	state := row.state
 	e := session_registry_find(reg, row.id)
 	if e == nil {
 		append(&reg.entries, Detached_Session_Entry{id = row.id, state = state})
 		e = &reg.entries[len(reg.entries) - 1]
-	} else if e.state != state && (state == .Exited || (e.state == .Busy && state == .Idle)) {
+	} else if e.state != state && (state == .Exit || state == .Blocked || ((e.state == .Running || e.state == .Blocked) && state == .Prompt)) {
 		e.attention = true
 	}
 	e.state, e.pid, e.elapsed_s = state, row.pid, row.elapsed_s

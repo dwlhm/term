@@ -60,6 +60,7 @@ Session :: struct {
 	tailed:        bool, // the current core has this session's TAIL: OUTPUT may flow
 	exit:          proto.Exit_Msg,
 	exit_deadline: i64, // reap + HOLDER_EXIT_FLOW_MS, shifted by paused time
+	last_pgid:     i32, // last foreground pgid reported to the current core (0 = none yet)
 	holder:        ^Holder,
 	watch:         ipc.Fd_Watch, // the master in the Poll_Set; 0 once at EOF
 }

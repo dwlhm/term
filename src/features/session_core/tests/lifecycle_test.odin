@@ -58,7 +58,7 @@ test_detach_reattach :: proc(t: ^testing.T) {
 	for i := mark; !got; {
 		i = view_wait(v, .Row, id, 3000, i)
 		if i < 0 do break
-		got = !v.log[i].attached && v.log[i].state != .Exited
+		got = !v.log[i].attached && v.log[i].state != .Exit
 		i += 1
 	}
 	testing.expect(t, got, "row says detached, still running")
@@ -105,8 +105,8 @@ test_program_exit_closes :: proc(t: ^testing.T) {
 	id := view_attached(v, s)
 	testing.expect(t, id != 0, "attached")
 	testing.expect(t, view_wait(v, .Closed) >= 0, "CLOSE on exit")
-	i := view_wait_row(v, id, .Exited)
-	testing.expect(t, i >= 0 && v.log[i].exit_code == 3, "row Exited with the code")
+	i := view_wait_row(v, id, .Exit)
+	testing.expect(t, i >= 0 && v.log[i].exit_code == 3, "row Exit with the code")
 	testing.expect(t, contains(screen_text(s), "bye"), "last output arrived before CLOSE")
 	view_close(v)
 	testing.expect(t, tiers_stop(tiers), "tiers end")
@@ -142,7 +142,7 @@ test_list_waits_for_proc_info :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, found, "LIST reports the foreground program")
 	testing.expect(t, row.active, "a non-shell foreground program is active")
-	testing.expect_value(t, row.state, proto.Session_State.Busy)
+	testing.expect_value(t, row.state, proto.Session_State.Running)
 	cli_close(&conn)
 	view_close(v)
 	testing.expect(t, tiers_stop(tiers), "tiers end")

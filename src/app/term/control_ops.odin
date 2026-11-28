@@ -116,7 +116,7 @@ _control_prepare_pane :: proc(
 ) -> (pane_id: u32, sess: ^sess_feat.Terminal_Session, ok: bool) {
 	if id > 0 {
 		entry := sess_feat.session_registry_find(&app.session_reg, id)
-		if entry != nil && entry.state == .Exited {
+		if entry != nil && entry.state == .Exit {
 			ctrl_feat.control_write_err(b, .Exited, "session has exited")
 			return 0, nil, false
 		}
@@ -191,7 +191,7 @@ _control_tab :: proc(app: ^Term_App, id: u32, b: ^strings.Builder) -> bool {
 @(private = "file")
 _control_attach :: proc(app: ^Term_App, id: u32, b: ^strings.Builder) -> bool {
 	entry := sess_feat.session_registry_find(&app.session_reg, id)
-	if entry != nil && entry.state == .Exited {
+	if entry != nil && entry.state == .Exit {
 		ctrl_feat.control_write_err(b, .Exited, "session has exited")
 		return false
 	}

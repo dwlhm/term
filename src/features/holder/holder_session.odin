@@ -133,7 +133,10 @@ _session_drain :: proc(h: ^Holder, s: ^Session, now: i64) {
 	}
 	if got > 0 {
 		_tail_push(&s.tail, h.read_buf[:got])
-		if send do _core_send(h, proto.MSG_OUTPUT, s.id, h.read_buf[:got])
+		if send {
+			_session_sync_pgrp(h, s)
+			_core_send(h, proto.MSG_OUTPUT, s.id, h.read_buf[:got])
+		}
 	}
 	if !ended do return
 	s.eof = true // EOF / EIO: the reader is done

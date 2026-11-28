@@ -153,7 +153,7 @@ test_watch_answers_at_once_for_exited_and_removed :: proc(t: ^testing.T) {
 	v := view_open()
 	gone := view_sh(v, "exit 4")
 	gone_id := view_attached(v, gone)
-	testing.expect(t, view_wait_row(v, gone_id, .Exited) >= 0, "program exited")
+	testing.expect(t, view_wait_row(v, gone_id, .Exit) >= 0, "program exited")
 	res, fail := cli_watch_req({id = gone_id, events = {.Prompt}, timeout_ms = 3000})
 	testing.expect_value(t, fail, proto.Fail_Code{})
 	testing.expect_value(t, res.event, proto.Watch_Event.Exit)

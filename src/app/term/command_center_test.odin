@@ -110,8 +110,8 @@ test_sessions_rows_and_outcomes :: proc(t: ^testing.T) {
 	sess_feat.session_registry_init(&reg)
 	defer sess_feat.session_registry_destroy(&reg)
 
-	sess_feat.session_registry_apply_row(&reg, {id = 5, state = .Idle, title = "five"}, false)
-	sess_feat.session_registry_apply_row(&reg, {id = 9, state = .Idle, title = "nine"}, false)
+	sess_feat.session_registry_apply_row(&reg, {id = 5, state = .Prompt, title = "five"}, false)
+	sess_feat.session_registry_apply_row(&reg, {id = 9, state = .Prompt, title = "nine"}, false)
 
 	if e := sess_feat.session_registry_find(&reg, 9); e != nil {
 		e.attention = true
@@ -145,7 +145,7 @@ test_sessions_rows_and_outcomes :: proc(t: ^testing.T) {
 	testing.expect(t, cc.visible, "still visible")
 
 	if e := sess_feat.session_registry_find(&reg, 9); e != nil {
-		e.state = .Exited
+		e.state = .Exit
 	}
 	command_center_open(&cc, .Sessions, src)
 	for i in 0..<cc.row_count {

@@ -56,7 +56,7 @@ tab_bar_view_props :: proc(
 	pill_label := session_pill_label(sessions, pill_buf[:]) if pill_buf != nil else ""
 	pill_att := sess_feat.session_registry_attention_count(sessions)
 	pill_busy := false
-	if sessions != nil do for entry in sessions.entries do pill_busy ||= entry.state == .Busy
+	if sessions != nil do for entry in sessions.entries do pill_busy ||= entry.state == .Running || entry.state == .Blocked
 
 	d := &layout.tab_drag
 	drag_props := comp.Tab_Drag_Props{

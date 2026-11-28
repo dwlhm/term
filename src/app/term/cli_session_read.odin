@@ -95,7 +95,9 @@ _cli_read_text :: proc(
 		text = app_clean_text(text, context.temp_allocator)
 	}
 	if opts.as_json {
-		_print_json(opts.id, text)
+		owned := strings.clone(text, context.temp_allocator)
+		snap, _ := api.api_snapshot(c, opts.id, 0, -1, context.temp_allocator)
+		_print_json(opts.id, owned, &snap)
 	} else {
 		os.write(os.stdout, transmute([]u8)text)
 	}
@@ -103,12 +105,27 @@ _cli_read_text :: proc(
 }
 
 @(private = "file")
-_print_json :: proc(id: u32, text: string) {
+_print_json :: proc(id: u32, text: string, snap: ^proto.Snapshot) {
 	lines := strings.split(text, "\n", context.temp_allocator)
+	st := snap.state if snap != nil && snap.state != {} else proto.Session_State.Prompt
+	src := snap.source if snap != nil && snap.source != {} else proto.State_Source.Pgrp
+	susp := snap.suspect if snap != nil else false
+	fin := cli_finish_json(snap.finish_seq, snap.finish_status, snap.has_finish_code, snap.finish_code) if snap != nil else nil
 	out := struct {
 		session: u32,
+		state:   string,
+		source:  string,
+		suspect: bool,
+		finish:  Maybe(Finish_Json),
 		lines:   []string,
-	}{session = id, lines = lines}
+	}{
+		session = id,
+		state   = proto.session_state_name(st),
+		source  = proto.state_source_name(src),
+		suspect = susp,
+		finish  = fin,
+		lines   = lines,
+	}
 	json_bytes, _ := json.marshal(out, allocator = context.temp_allocator)
 	fmt.println(string(json_bytes))
 }

@@ -17,9 +17,18 @@ CLI_COLUMNS :: 9
 @(private = "file")
 LS_HEADER :: [CLI_COLUMNS]string{"ID", "STATE", "PID", "PROCESS", "CWD", "SIZE", "HELD-BY", "REQUESTS", "TITLE"}
 
+Finish_Json :: struct {
+	seq:       u32,
+	exit_code: Maybe(i32),
+	status:    string,
+}
+
 Ls_Json_Row :: struct {
 	id:        u32,
 	state:     string,
+	source:    string,
+	suspect:   bool,
+	finish:    Maybe(Finish_Json),
 	exit_code: i32,
 	pid:       u32,
 	process:   string,
@@ -31,6 +40,15 @@ Ls_Json_Row :: struct {
 	listening: u32, // workers waiting in `termctl next`
 	serving:   u32, // requests to it that run
 	title:     string,
+}
+
+cli_finish_json :: proc(seq: u32, status: proto.Finish_Status, has_code: bool, code: i32) -> Maybe(Finish_Json) {
+	if seq == 0 || status == .None do return nil
+	return Finish_Json{
+		seq       = seq,
+		exit_code = code if has_code else nil,
+		status    = proto.finish_status_name(status),
+	}
 }
 
 app_cli_session_ls :: proc(args: []string) -> int {
@@ -99,15 +117,12 @@ _print_empty_header :: proc() {
 _cli_print_json :: proc(rows: []proto.Session_Row) {
 	json_rows := make([dynamic]Ls_Json_Row, context.temp_allocator)
 	for row in rows {
-		state_str := "idle"
-		switch row.state {
-		case .Busy: state_str = "busy"
-		case .Exited: state_str = fmt.tprintf("exited %d", row.exit_code)
-		case .Idle: state_str = "idle"
-		}
 		append(&json_rows, Ls_Json_Row{
 			id        = row.id,
-			state     = state_str,
+			state     = proto.session_state_name(row.state),
+			source    = proto.state_source_name(row.source),
+			suspect   = row.suspect,
+			finish    = cli_finish_json(row.finish_seq, row.finish_status, row.has_finish_code, row.finish_code),
 			exit_code = row.exit_code,
 			pid       = row.pid,
 			process   = row.process,
@@ -151,12 +166,8 @@ _cli_print_sessions :: proc(rows: []proto.Session_Row) {
 
 @(private = "file")
 _cli_cells :: proc(r: proto.Session_Row) -> [CLI_COLUMNS]string {
-	state_str := "idle"
-	switch r.state {
-	case .Busy: state_str = "busy"
-	case .Exited: state_str = fmt.tprintf("exited %d", r.exit_code)
-	case .Idle: state_str = "idle"
-	}
+	state_str := proto.session_state_name(r.state)
+	if r.state == .Exit do state_str = fmt.tprintf("exit %d", r.exit_code)
 	size_str := "-"
 	if r.cols > 0 && r.rows > 0 {
 		size_str = fmt.tprintf("%dx%d", r.cols, r.rows)

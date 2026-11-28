@@ -9,6 +9,7 @@ import "core:unicode/utf8"
 import "core:strings"
 import lua "../../platform/lua"
 import model "../screen_model"
+import proto "../session_proto"
 
 push_screen_field :: proc(L: ^lua.State, s: ^model.Screen, key: string) -> bool {
 	snap := &s.snap
@@ -20,6 +21,18 @@ push_screen_field :: proc(L: ^lua.State, s: ^model.Screen, key: string) -> bool 
 	case "title":   lua.pushstring(L, snap.title)
 	case "process": lua.pushstring(L, snap.process)
 	case "prompt":  lua.pushstring(L, _lower(snap.prompt_state))
+	case "state":   lua.pushstring(L, proto.session_state_name(snap.state))
+	case "source":  lua.pushstring(L, proto.state_source_name(snap.source))
+	case "suspect": lua.pushboolean(L, c.int(snap.suspect))
+	case "finish":
+		if snap.finish_seq == 0 || snap.finish_status == .None {
+			lua.pushnil(L)
+		} else {
+			lua.createtable(L, 0, 3)
+			_set_int(L, "seq", int(snap.finish_seq))
+			_set_str(L, "status", proto.finish_status_name(snap.finish_status))
+			if snap.has_finish_code do _set_int(L, "exit_code", int(snap.finish_code))
+		}
 	case "cursor":
 		lua.createtable(L, 0, 3)
 		_set_int(L, "row", int(snap.cursor_row) + 1)

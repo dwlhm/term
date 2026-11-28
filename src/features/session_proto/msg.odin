@@ -59,6 +59,7 @@ MSG_OK       :: u8(85)
 MSG_REMOVED  :: u8(86) // u32 id: the session is gone
 MSG_TEXT     :: u8(87) // UTF-8 text (MSG_READ)
 MSG_OBSERVE_RESULT :: u8(88) // Observe_Result
+MSG_FINISH         :: u8(89) // Finish_Event notice (running|blocked → prompt)
 MSG_WATCH_RESULT   :: u8(90) // Watch_Result
 
 Stream_Role :: enum u8 { Core = 1, Holder, Viewer, Cli }
@@ -142,12 +143,30 @@ Attach_Msg :: struct {
 	model: u32,
 }
 
-Session_State :: enum u8 { Idle = 1, Busy, Exited }
+Session_State :: enum u8 { Prompt = 1, Running, Blocked, Exit }
+
+State_Source :: enum u8 { Pgrp = 1, Osc133, Osc7501, Exit }
+
+Finish_Status :: enum u8 { None = 0, Ok = 1, Error = 2 }
+
+Finish_Event :: struct {
+	id:        u32,
+	seq:       u32,
+	has_code:  bool,
+	exit_code: i32,
+	status:    Finish_Status,
+}
+
+// Byte range of elapsed_s + quiet_s inside an encoded Session_Row (skipped by row hash).
+ROW_CLOCK_OFF :: 13 // id(4) state(1) source(1) suspect(1) active(1) attached(1) pid(4)
+ROW_CLOCK_END :: 21 // + elapsed_s(4) quiet_s(4)
 
 Session_Row :: struct {
 	id:              u32,
 	state:           Session_State,
-	active:          bool, // a CLI/TUI runs (quit asks before killing it)
+	source:          State_Source,
+	suspect:         bool,
+	active:          bool, // Running or Blocked (quit asks before killing it)
 	attached:        bool,
 	pid:             u32,
 	elapsed_s:       u32,
@@ -158,6 +177,10 @@ Session_Row :: struct {
 	cmd_seq:         u32, // count of 133;D command completions
 	last_cmd_exit:   i32,
 	has_cmd_exit:    bool,
+	finish_seq:      u32,
+	finish_status:   Finish_Status,
+	has_finish_code: bool,
+	finish_code:     i32,
 	name:            string,
 	process:         string,
 	cwd:             string,

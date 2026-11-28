@@ -107,7 +107,7 @@ _activate_row :: proc(cc: ^Command_Center_State, src: Command_Center_Sources, id
 	case .Tab:     res.outcome = .Select_Tab
 	case .Session:
 		entry := sess_feat.session_registry_find(src.sessions, row.session_id)
-		if entry == nil || entry.state == .Exited do return res
+		if entry == nil || entry.state == .Exit do return res
 		res.outcome = .Attach_Session
 	}
 	command_center_close(cc)

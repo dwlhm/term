@@ -77,19 +77,19 @@ studio_session_refresh :: proc(s: ^Studio_State, is_demo: bool) {
 @(private = "file")
 _studio_populate_mock_sessions :: proc(s: ^Studio_State, is_demo: bool) {
 	_studio_add_session(s, proto.Session_Row{
-		id = 1, state = .Busy, pid = 4812, process = "cargo test --all",
+		id = 1, state = .Running, source = .Osc7501, pid = 4812, process = "cargo test --all",
 		cwd = "~/project/term", cols = 120, rows = 35, attached = true,
 		elapsed_s = 42, quiet_s = 0, cmd_seq = 14, last_cmd_exit = 0,
 		has_cmd_exit = true, status = "Running 27 test suites in parallel",
 	})
 	_studio_add_session(s, proto.Session_Row{
-		id = 2, state = .Idle, pid = 5120, process = "nvim src/main.odin",
+		id = 2, state = .Prompt, source = .Pgrp, pid = 5120, process = "nvim src/main.odin",
 		cwd = "~/project/term", cols = 120, rows = 35, attached = true,
 		elapsed_s = 280, quiet_s = 18, cmd_seq = 8, last_cmd_exit = 0,
 		has_cmd_exit = true, title = "main.odin — Neovim",
 	})
 	_studio_add_session(s, proto.Session_Row{
-		id = 3, state = .Busy, pid = 5940, process = "next dev -p 3000",
+		id = 3, state = .Running, source = .Osc7501, pid = 5940, process = "next dev -p 3000",
 		cwd = "~/komerce/admin-v2", cols = 80, rows = 24, attached = false,
 		elapsed_s = 612, quiet_s = 2, cmd_seq = 3, last_cmd_exit = 1,
 		has_cmd_exit = true, status = "Vite v5 ready in 284ms",

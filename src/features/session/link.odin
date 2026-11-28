@@ -8,6 +8,7 @@ package feature_session
 import "core:sync"
 import "core:sys/posix"
 import byte_ring "../../core/byte_ring"
+import extension "../../core/terminal/extension"
 import proto "../session_proto"
 import ipc "../../platform/ipc"
 
@@ -15,14 +16,16 @@ import ipc "../../platform/ipc"
 SESSION_INBOX_BYTES :: ipc.STREAM_WINDOW + ipc.STREAM_DATA_CHUNK
 
 Session_Link :: struct {
-	write:    proc(user: rawptr, data: []u8), // bytes for the program: the core's go to it, a viewer's are typed (Raw_Input)
-	resize:   proc(user: rawptr, size: proto.Size_Msg),
-	consumed: proc(user: rawptr, n: int), // output bytes the Terminal took (flow-control credit); may be nil
-	frame_ack: proc(user: rawptr, seq: u64), // a state-sync frame was applied; may be nil
+	write:       proc(user: rawptr, data: []u8), // bytes for the program: the core's go to it, a viewer's are typed (Raw_Input)
+	resize:      proc(user: rawptr, size: proto.Size_Msg),
+	consumed:    proc(user: rawptr, n: int), // output bytes the Terminal took (flow-control credit); may be nil
+	frame_ack:   proc(user: rawptr, seq: u64), // a state-sync frame was applied; may be nil
 	history_req: proc(user: rawptr, from, to: i64), // ask for state-sync history lines [from, to); may be nil
-	event: proc(user: rawptr, msg: []u8), // one encoded state-sync input (MSG_V_EVENT); may be nil
-	image_req: proc(user: rawptr, hashes: []u64), // ask for state-sync image pixels (≤ proto.IMAGE_REQ_MAX); may be nil
-	user:     rawptr,
+	event:       proc(user: rawptr, msg: []u8), // one encoded state-sync input (MSG_V_EVENT); may be nil
+	image_req:   proc(user: rawptr, hashes: []u64), // ask for state-sync image pixels (≤ proto.IMAGE_REQ_MAX); may be nil
+	on_osc_133:  proc(user: rawptr, payload: string), // OSC 133 marker in stream order; may be nil
+	on_osc_7501: proc(user: rawptr, status: extension.Program_Status), // OSC 7501 report in stream order; may be nil
+	user:        rawptr,
 }
 
 Session_Info :: struct {

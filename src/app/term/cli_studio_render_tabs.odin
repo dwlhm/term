@@ -4,6 +4,18 @@ package term
 
 import "core:fmt"
 import "core:strings"
+import proto "../../features/session_proto"
+
+@(private = "file")
+_studio_state_pill :: proc(st: proto.Session_State) -> string {
+	switch st {
+	case .Running: return STUDIO_ACT
+	case .Blocked: return STUDIO_WAIT
+	case .Prompt:  return STUDIO_IDL
+	case .Exit:    return STUDIO_BLK
+	}
+	return STUDIO_IDL
+}
 
 @(private = "file")
 _write_pad :: proc(b: ^strings.Builder, s: string, width: int) {
@@ -40,7 +52,7 @@ studio_paint_tab_sessions :: proc(s: ^Studio_State, b: ^strings.Builder) {
 		r := s.sessions[idx]
 		is_sel := (idx + 1 == s.selected_row)
 		mark := (STUDIO_CYAN + STUDIO_BOLD + "▸ " + STUDIO_RST) if is_sel else "  "
-		pill := STUDIO_ACT if r.state == .Busy else (STUDIO_IDL if r.state == .Idle else STUDIO_BLK)
+		pill := _studio_state_pill(r.state)
 
 		rb := strings.builder_make(context.temp_allocator)
 		strings.write_string(&rb, mark)

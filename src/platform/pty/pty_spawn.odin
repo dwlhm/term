@@ -171,6 +171,13 @@ pty_signal :: proc(master_fd: i32, pid: i32, sig: posix.Signal) -> bool {
 	return posix.kill(target, sig) == .OK
 }
 
+// pty_foreground_pgid returns the PTY's foreground process group ID (0 on error).
+pty_foreground_pgid :: proc(master_fd: i32) -> i32 {
+	if master_fd < 0 do return 0
+	fg := tcgetpgrp(c.int(master_fd))
+	return i32(fg) if fg > 0 else 0
+}
+
 // pty_foreground_info: the foreground process group of the PTY and the name
 // and cwd of its leader, written into the caller's buffers (no allocation).
 pty_foreground_info :: proc(master_fd: i32, name_buf, cwd_buf: []u8) -> (pgid: i32, name: string, cwd: string) {

@@ -79,15 +79,28 @@ _on_signal :: proc(h: ^Holder, f: ipc.Link_Frame) -> bool {
 
 @(private = "file")
 _on_proc_query :: proc(h: ^Holder, id: u32) {
-	s := _session_find(h, id)
-	if s == nil do return
+	if s := _session_find(h, id); s != nil do _send_proc_info(h, s)
+}
+
+// _session_sync_pgrp sends MSG_PROC_INFO before MSG_OUTPUT whenever the PTY's
+// foreground process group changed (zero work when idle or unchanged).
+_session_sync_pgrp :: proc(h: ^Holder, s: ^Session) {
+	if s.eof do return
+	fg := pty.pty_foreground_pgid(s.master)
+	if fg <= 0 || fg == s.last_pgid do return
+	_send_proc_info(h, s)
+}
+
+@(private = "file")
+_send_proc_info :: proc(h: ^Holder, s: ^Session) {
 	name_buf: [256]u8
 	cwd_buf: [1024]u8
 	info: proto.Proc_Info_Msg
 	if !s.eof do info.pgid, info.name, info.cwd = pty.pty_foreground_info(s.master, name_buf[:], cwd_buf[:])
+	s.last_pgid = info.pgid
 	w := ipc.wire_writer(h.msg_buf[:])
 	proto.enc_proc_info(&w, info)
-	_core_send(h, proto.MSG_PROC_INFO, id, ipc.wire_bytes_written(&w))
+	_core_send(h, proto.MSG_PROC_INFO, s.id, ipc.wire_bytes_written(&w))
 }
 
 // _on_goodbye: Handover keeps the sessions (tails cleared: the core saved an

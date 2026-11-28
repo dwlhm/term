@@ -50,16 +50,17 @@ _by_score :: proc(_: Command_Center_Sources, a, b: Command_Center_Row) -> bool {
 
 @(private = "file")
 _state_rank :: proc(e: ^sess_feat.Detached_Session_Entry) -> int {
-	if e == nil do return 3
+	if e == nil do return 4
 	switch e.state {
-	case .Busy:   return 0
-	case .Idle:   return 1
-	case .Exited: return 2
+	case .Blocked: return 0
+	case .Running: return 1
+	case .Prompt:  return 2
+	case .Exit:    return 3
 	}
-	return 3
+	return 4
 }
 
-// _by_session orders attention first, then Busy, Idle, Exited, then id.
+// _by_session orders attention first, then Blocked, Running, Prompt, Exit, then id.
 @(private = "file")
 _by_session :: proc(src: Command_Center_Sources, a, b: Command_Center_Row) -> bool {
 	ea := sess_feat.session_registry_find(src.sessions, a.session_id)

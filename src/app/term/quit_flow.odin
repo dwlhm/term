@@ -144,7 +144,7 @@ _note_every_shown :: proc(app: ^Term_App) {
 		id := client_feat.client_session_id(&app.client, p.session)
 		if id == 0 do continue
 		title_buf: [256]u8
-		app_quit_note_row(app, {id = id, active = true, status = "no answer from the session core",
+		app_quit_note_row(app, {id = id, state = .Running, active = true, status = "no answer from the session core",
 			title = sess_feat.session_resolve_title(p.session, title_buf[:])})
 	}
 }

@@ -100,7 +100,7 @@ test_signal_reaches_the_foreground_job :: proc(t: ^testing.T) {
 	term_b := sig_bytes(15)
 	ok, _ = cli_ctl(proto.MSG_SESSION_SIGNAL, id, term_b[:])
 	testing.expect(t, ok, "TERM answered OK")
-	testing.expect(t, view_wait_row(v, id, .Exited) >= 0, "TERM ends the program")
+	testing.expect(t, view_wait_row(v, id, .Exit) >= 0, "TERM ends the program")
 	_, code = cli_ctl(proto.MSG_SESSION_SIGNAL, id, term_b[:])
 	testing.expect_value(t, code, proto.Fail_Code.Exited)
 	_, code = cli_ctl(proto.MSG_SESSION_SIZE, id, size[:])

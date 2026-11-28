@@ -47,7 +47,7 @@ _guard_app_free :: proc(app: ^Term_App, rel: ^Guard_Release) {
 _answer :: proc(app: ^Term_App, busy: ..u32) {
 	app.quit.phase, app.quit.count = .Waiting, 0
 	quit_dialog_close(&app.quit.dialog)
-	for id in busy do app_quit_note_row(app, {id = id, state = .Busy, active = true, title = "sleep"})
+	for id in busy do app_quit_note_row(app, {id = id, state = .Running, active = true, title = "sleep"})
 	app_quit_rows_arrived(app)
 }
 

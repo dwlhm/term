@@ -118,11 +118,14 @@ dec_attach :: proc(r: ^ipc.Wire_Reader) -> (m: Attach_Msg) {
 
 
 enc_row :: proc(w: ^ipc.Wire_Writer, m: Session_Row) {
-	ipc.ww_u32(w, m.id); ipc.ww_u8(w, u8(m.state)); ipc.ww_bool(w, m.active)
+	ipc.ww_u32(w, m.id); ipc.ww_u8(w, u8(m.state)); ipc.ww_u8(w, u8(m.source))
+	ipc.ww_bool(w, m.suspect); ipc.ww_bool(w, m.active)
 	ipc.ww_bool(w, m.attached); ipc.ww_u32(w, m.pid); ipc.ww_u32(w, m.elapsed_s)
 	ipc.ww_u32(w, m.quiet_s); ipc.ww_i32(w, m.exit_code)
 	ipc.ww_u16(w, m.cols); ipc.ww_u16(w, m.rows)
 	ipc.ww_u32(w, m.cmd_seq); ipc.ww_i32(w, m.last_cmd_exit); ipc.ww_bool(w, m.has_cmd_exit)
+	ipc.ww_u32(w, m.finish_seq); ipc.ww_u8(w, u8(m.finish_status))
+	ipc.ww_bool(w, m.has_finish_code); ipc.ww_i32(w, m.finish_code)
 	ipc.ww_str(w, m.name)
 	ipc.ww_str(w, m.process); ipc.ww_str(w, m.cwd); ipc.ww_str(w, m.title)
 	ipc.ww_str(w, m.status); ipc.ww_str(w, m.controller)
@@ -133,23 +136,40 @@ enc_row :: proc(w: ^ipc.Wire_Writer, m: Session_Row) {
 dec_row :: proc(r: ^ipc.Wire_Reader) -> (m: Session_Row) {
 	m.id = ipc.wr_u32(r)
 	state := ipc.wr_u8(r)
-	if state < u8(Session_State.Idle) || state > u8(Session_State.Exited) {
-		r.ok = false
-	}
+	if state < u8(Session_State.Prompt) || state > u8(Session_State.Exit) do r.ok = false
 	m.state = Session_State(state)
-	m.active, m.attached = ipc.wr_bool(r), ipc.wr_bool(r)
+	src := ipc.wr_u8(r)
+	if src < u8(State_Source.Pgrp) || src > u8(State_Source.Exit) do r.ok = false
+	m.source = State_Source(src)
+	m.suspect, m.active, m.attached = ipc.wr_bool(r), ipc.wr_bool(r), ipc.wr_bool(r)
 	m.pid, m.elapsed_s = ipc.wr_u32(r), ipc.wr_u32(r)
 	m.quiet_s, m.exit_code = ipc.wr_u32(r), ipc.wr_i32(r)
 	m.cols, m.rows = ipc.wr_u16(r), ipc.wr_u16(r)
-	m.cmd_seq = ipc.wr_u32(r)
-	m.last_cmd_exit = ipc.wr_i32(r)
-	m.has_cmd_exit = ipc.wr_bool(r)
-	m.name = ipc.wr_str(r)
-	m.process, m.cwd = ipc.wr_str(r), ipc.wr_str(r)
-	m.title, m.status = ipc.wr_str(r), ipc.wr_str(r)
-	m.controller = ipc.wr_str(r)
+	m.cmd_seq, m.last_cmd_exit, m.has_cmd_exit = ipc.wr_u32(r), ipc.wr_i32(r), ipc.wr_bool(r)
+	m.finish_seq = ipc.wr_u32(r)
+	fst := ipc.wr_u8(r)
+	if fst > u8(Finish_Status.Error) do r.ok = false
+	m.finish_status = Finish_Status(fst)
+	m.has_finish_code, m.finish_code = ipc.wr_bool(r), ipc.wr_i32(r)
+	m.name, m.process, m.cwd = ipc.wr_str(r), ipc.wr_str(r), ipc.wr_str(r)
+	m.title, m.status, m.controller = ipc.wr_str(r), ipc.wr_str(r), ipc.wr_str(r)
 	m.controller_pass = ipc.wr_bool(r)
 	m.listening, m.serving = ipc.wr_u32(r), ipc.wr_u32(r)
+	return
+}
+
+enc_finish_event :: proc(w: ^ipc.Wire_Writer, m: Finish_Event) {
+	ipc.ww_u32(w, m.id); ipc.ww_u32(w, m.seq)
+	ipc.ww_bool(w, m.has_code); ipc.ww_i32(w, m.exit_code)
+	ipc.ww_u8(w, u8(m.status))
+}
+
+dec_finish_event :: proc(r: ^ipc.Wire_Reader) -> (m: Finish_Event) {
+	m.id, m.seq = ipc.wr_u32(r), ipc.wr_u32(r)
+	m.has_code, m.exit_code = ipc.wr_bool(r), ipc.wr_i32(r)
+	st := ipc.wr_u8(r)
+	if st != u8(Finish_Status.Ok) && st != u8(Finish_Status.Error) do r.ok = false
+	m.status = Finish_Status(st)
 	return
 }
 

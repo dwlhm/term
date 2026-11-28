@@ -24,10 +24,15 @@ core_session_count :: proc(c: ^Core) -> int {
 _session_new :: proc(c: ^Core, id: u32, holder: int, size: proto.Size_Msg) -> ^Core_Session {
 	for &s in c.sessions {
 		if s.used do continue
-		s = {used = true, id = id, holder = holder, started_unix = _now_unix(), output_ns = _now(), size = size}
+		s = {used = true, id = id, holder = holder, started_unix = _now_unix(), output_ns = _now(), size = size, sm = sm_init()}
 		s.link = {core = c, id = id}
-		// The core's own Terminal: what it writes goes to the program.
-		s.sess = session.session_create(size, {write = _link_write, resize = _link_resize, user = &s.link})
+		s.sess = session.session_create(size, {
+			write       = _link_write,
+			resize      = _link_resize,
+			on_osc_133  = core_state_on_osc133,
+			on_osc_7501 = core_state_on_osc7501,
+			user        = &s.link,
+		})
 		c.next_id = max(c.next_id, id + 1)
 		return &s
 	}
@@ -98,9 +103,11 @@ core_session_adopt_tail :: proc(c: ^Core, s: ^Core_Session, tail: []u8) {
 	h := &c.holders[s.holder] if s.holder >= 0 else nil
 	// A tail that keeps crashing cores is skipped: programs keep running, their screens start empty.
 	if h != nil && h.poisoned do return
+	s.replaying = true
 	exact := core_restore_snapshot(c, s)
 	clear(&c.replies)
 	_feed(s, tail, &c.replies)
+	s.replaying = false
 	core_sync_drop_events(s) // a replayed tail's notifications were shown already
 	_ = terminal.terminal_consume_damage(&s.sess.term)
 	// A viewer can attach between WELCOME (empty screen) and this tail.
@@ -133,6 +140,7 @@ core_session_output :: proc(c: ^Core, s: ^Core_Session, bytes: []u8) {
 	s.output_ns = _now()
 	s.gen += 1
 	s.settle_due_ns = s.output_ns + CORE_SETTLE_MS * 1_000_000
+	core_state_schedule_settle(s, s.output_ns)
 	edges := core_shell_edges(s)
 	if edges.prompted || s.sess.term.parser.prompt_state == .Prompt {
 		s.prompt_gen = s.gen
@@ -167,6 +175,7 @@ core_session_exited :: proc(c: ^Core, s: ^Core_Session, exit: proto.Exit_Msg, re
 	if s.exited do return
 	s.exited, s.exit = true, exit
 	s.sess.info.alive, s.sess.info.exit_code = false, int(exit.code)
+	core_state_on_exit(c, s)
 	core_holder_send(c, s.holder, proto.MSG_RELEASE, s.id)
 	for &a in s.attaches {
 		if !a.used do continue
@@ -183,6 +192,7 @@ core_session_exited :: proc(c: ^Core, s: ^Core_Session, exit: proto.Exit_Msg, re
 core_session_proc_info :: proc(c: ^Core, s: ^Core_Session, info: proto.Proc_Info_Msg) {
 	s.proc_pending = false
 	session.session_set_info(s.sess, s.sess.info.pid, info.pgid, s.sess.info.alive, s.sess.info.exit_code, info.name, info.cwd)
+	core_state_on_proc_info(c, s, info)
 	core_row_changed(c, s)
 }
 

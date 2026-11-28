@@ -16,7 +16,7 @@ from harness import Core, check, verdict  # noqa: E402
 
 def alive(core, sid):
     rows = core.ctl("ls").stdout.split("\n")[1:]
-    return any(r.split() and r.split()[0] == str(sid) and r.split()[1] != "exited" for r in rows)
+    return any(r.split() and r.split()[0] == str(sid) and r.split()[1] != "exit" for r in rows)
 
 
 def main(term):

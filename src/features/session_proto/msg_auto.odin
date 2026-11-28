@@ -117,6 +117,13 @@ Snapshot :: struct {
 	input_gen:       u64, // gen when input last went in (ACT, send, window typing)
 	prompt_gen:      u64, // gen when OSC 133 prompt last appeared
 	status_gen:      u64, // gen when OSC 7501 status last changed
+	state:           Session_State,
+	source:          State_Source,
+	suspect:         bool,
+	finish_seq:      u32,
+	finish_status:   Finish_Status,
+	has_finish_code: bool,
+	finish_code:     i32,
 	history:         []Snap_Row, // oldest first, ending right above the screen
 	screen:          []Snap_Row, // rows 0..rows-1
 	links:           []Snap_Link, // every link a run refers to

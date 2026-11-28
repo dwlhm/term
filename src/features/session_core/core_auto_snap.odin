@@ -91,6 +91,13 @@ _snap_head :: proc(s: ^Core_Session) -> proto.Snapshot {
 		input_gen = s.input_gen,
 		prompt_gen = s.prompt_gen,
 		status_gen = s.status_gen,
+		state = s.sm.state,
+		source = s.sm.source,
+		suspect = s.sm.suspect,
+		finish_seq = s.sm.finish_seq,
+		finish_status = s.sm.last_finish_status,
+		has_finish_code = s.sm.has_finish_code,
+		finish_code = s.sm.last_finish_code,
 	}
 }
 

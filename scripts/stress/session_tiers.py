@@ -198,7 +198,7 @@ def kill_holder():
     deadline = time.time() + 5
     while True:
         rows = session_ls().strip().split("\n")[1:]
-        exited = rows and all(r.split()[1] == "exited" for r in rows)
+        exited = rows and all(r.split()[1] == "exit" for r in rows)
         if exited or time.time() > deadline:
             break
         time.sleep(0.05)

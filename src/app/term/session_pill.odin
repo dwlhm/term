@@ -34,7 +34,7 @@ session_pill_props :: proc(
 	if len(label) == 0 do return {}, false
 	attention := sess_feat.session_registry_attention_count(reg)
 	busy := false
-	if reg != nil do for entry in reg.entries do busy ||= entry.state == .Busy
+	if reg != nil do for entry in reg.entries do busy ||= entry.state == .Running || entry.state == .Blocked
 	return comp.Status_Pill_Props{
 		box             = ui.box_from_rect(g.pill_rect),
 		label           = label,

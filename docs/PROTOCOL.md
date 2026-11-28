@@ -18,7 +18,7 @@ starts it when nothing runs.
 
 ## Framing and encoding
 
-Wire version **0.4.0** (the session link; the core ↔ holder link stays 0.0.2).
+Wire version **0.5.0** (the session link; the core ↔ holder link stays 0.0.2).
 A frame is `[kind u8][channel u32][length u32][payload]`, 9-byte header, at
 most 1 MiB of payload. Requests and answers use channel 0. Every integer is
 little-endian. `bool` is one byte (0 or 1). `str` is a `u32` byte length
@@ -45,7 +45,7 @@ no `req`:
 
 | field | type | value |
 |---|---|---|
-| version | u32 | `0x000400` (major<<16 · minor<<8 · patch = 0.4.0) |
+| version | u32 | `0x000500` (major<<16 · minor<<8 · patch = 0.5.0) |
 | role | u8 | 4 (a client: `Cli`) |
 | caps | u64 | 0 |
 | build | str | anything (informational) |
@@ -66,6 +66,7 @@ empty `CREDIT` (1) on channel 0 (four zero bytes), which means nothing else.
 | `OK` (85) | empty, unless the request says otherwise |
 | `FAIL` (84) | u8 code · str reason |
 | `EVENT` (83), `req` 0 | a session row that changed (sent to every client: skip it, or follow rows) |
+| `FINISH` (89), `req` 0 | u32 id · u32 seq · bool has_code · i32 exit_code · u8 status (1 ok, 2 error): one event per `running\|blocked → prompt` transition |
 | `REMOVED` (86), `req` 0 | u32 id: that session is gone |
 
 Each request gets exactly one final answer: its answer kind or `FAIL`. Some
@@ -107,7 +108,7 @@ attaches and leaves it connected. Both answer `OK` or 1 Not_Found.
 ## Sessions
 
 `LIST` (60) answers `SESSIONS` (80): u32 count, then one row per session. A row is:
-`u32 id · u8 state (1 Idle, 2 Busy, 3 Exited) · bool active · bool attached · u32 pid · u32 elapsed_s · u32 quiet_s · i32 exit_code · u16 cols · u16 rows · u32 cmd_seq · i32 last_cmd_exit · bool has_cmd_exit · str name · str process · str cwd · str title · str status (OSC 7501) · str controller (the lease owner) · bool controller_pass · u32 listening (workers waiting in NEXT) · u32 serving (requests to it that run)`
+`u32 id · u8 state (1 Prompt, 2 Running, 3 Blocked, 4 Exit) · u8 source (1 Pgrp, 2 Osc133, 3 Osc7501, 4 Exit) · bool suspect · bool active · bool attached · u32 pid · u32 elapsed_s · u32 quiet_s · i32 exit_code · u16 cols · u16 rows · u32 cmd_seq · i32 last_cmd_exit · bool has_cmd_exit · u32 finish_seq · u8 finish_status (0 none, 1 ok, 2 error) · bool has_finish_code · i32 finish_code · str name · str process · str cwd · str title · str status (OSC 7501) · str controller (the lease owner) · bool controller_pass · u32 listening (workers waiting in NEXT) · u32 serving (requests to it that run)`
 
 ### Session verbs
 
@@ -386,7 +387,7 @@ to stdout, then carries bytes between its stdin/stdout and that connection
 until either side ends:
 
 ```
-term-stdio 1 <session link version, e.g. 0.4.0> <observe|control>\n
+term-stdio 1 <session link version, e.g. 0.5.0> <observe|control>\n
 ```
 
 After the line, the pipe *is* the session link past HELLO: send frames with
@@ -453,7 +454,7 @@ def call(sock, kind, payload):
 path = os.path.join(os.environ.get("TERM_SESSION_DIR") or
                     f"{os.environ.get('TMPDIR', '/tmp').rstrip('/')}/term-{os.getuid()}", "core.sock")
 sock = socket.socket(socket.AF_UNIX); sock.connect(path)
-sock.sendall(frame(10, struct.pack("<IBQ", 0x000400, 4, 0) + s("example")))
+sock.sendall(frame(10, struct.pack("<IBQ", 0x000500, 4, 0) + s("example")))
 assert read_frame(sock)[0] == 10                        # the core's HELLO
 
 kind, payload = call(sock, 60, b"")  # LIST (60) → SESSIONS (80)

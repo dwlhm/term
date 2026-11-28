@@ -34,9 +34,9 @@ test_quit_asks_only_about_active_rows_and_cancels :: proc(t: ^testing.T) {
 	app := new(Term_App)
 	defer free(app)
 	app.running, app.quit.phase = true, .Waiting
-	app_quit_note_row(app, {id = 3, state = .Idle, title = "zsh"})
-	app_quit_note_row(app, {id = 4, state = .Busy, active = true, title = "vim"})
-	app_quit_note_row(app, {id = 4, state = .Busy, active = true, title = "vim"})
+	app_quit_note_row(app, {id = 3, state = .Prompt, title = "zsh"})
+	app_quit_note_row(app, {id = 4, state = .Running, active = true, title = "vim"})
+	app_quit_note_row(app, {id = 4, state = .Running, active = true, title = "vim"})
 	app_quit_rows_arrived(app)
 	testing.expect_value(t, app.quit.phase, Quit_Phase.Asking)
 	testing.expect_value(t, app.quit.count, 1)
@@ -54,7 +54,7 @@ test_quit_without_active_rows_quits :: proc(t: ^testing.T) {
 	app := new(Term_App)
 	defer free(app)
 	app.running, app.quit.phase = true, .Waiting
-	app_quit_note_row(app, {id = 3, state = .Idle})
+	app_quit_note_row(app, {id = 3, state = .Prompt})
 	app_quit_rows_arrived(app)
 	testing.expect_value(t, app.running, false)
 }

@@ -1,0 +1,96 @@
+package feature_session_core
+
+// Core wiring for Session_SM: OSC 133 / OSC 7501 hooks, pgrp classification,
+// zero-allocation MSG_FINISH notices, and SettleToPrompt deadline handling.
+
+import "core:strconv"
+import "core:strings"
+import extension "../../core/terminal/extension"
+import ipc "../../platform/ipc"
+import session "../session"
+import proto "../session_proto"
+
+CORE_STATE_SETTLE_MS :: 1500 // quiet time with pgrp=shell before SettleToPrompt (S-L1)
+
+parse_osc133_payload :: proc(payload: string) -> (mark: Osc133_Mark, has_code: bool, code: i32) {
+	if len(payload) == 0 do return
+	switch payload[0] {
+	case 'A': return .A, false, 0
+	case 'B': return .B, false, 0
+	case 'C': return .C, false, 0
+	case 'P': return .P, false, 0
+	case 'D':
+		if len(payload) > 1 && payload[1] == ';' {
+			cs := payload[2:]
+			if semi := strings.index_byte(cs, ';'); semi >= 0 do cs = cs[:semi]
+			if v, ok := strconv.parse_int(cs); ok do return .D, true, i32(v)
+		}
+		return .D, false, 0
+	}
+	return .None, false, 0
+}
+
+classify_pgrp :: proc(session_pid, fg_pgid: i32, fg_name: string) -> Pgrp_Kind {
+	if fg_pgid > 0 && session_pid > 0 && fg_pgid != session_pid do return .Child
+	if len(fg_name) > 0 && fg_name != "login" && !session.session_is_shell_process(fg_name) do return .Child
+	return .Shell
+}
+
+core_state_emit_finish :: proc(c: ^Core, s: ^Core_Session, step: State_Step) {
+	if s.replaying || step.finish_delta != 1 do return
+	buf: [16]u8
+	w := ipc.wire_writer(buf[:])
+	proto.enc_finish_event(&w, {id = s.id, seq = s.sm.finish_seq, has_code = step.has_code, exit_code = step.finish_code, status = step.finish_status})
+	core_notify_session(c, s.id, proto.MSG_FINISH, ipc.wire_bytes_written(&w))
+}
+
+core_state_schedule_settle :: proc(s: ^Core_Session, now: i64) {
+	if s.sm.alive && s.sm.pgrp == .Shell && s.sm.state != .Prompt {
+		s.state_settle_due_ns = now + CORE_STATE_SETTLE_MS * 1_000_000
+	} else {
+		s.state_settle_due_ns = 0
+	}
+}
+
+core_state_on_osc133 :: proc(user: rawptr, payload: string) {
+	l := (^Core_Link)(user)
+	s := core_session_find(l.core, l.id)
+	if s == nil do return
+	mark, has_code, code := parse_osc133_payload(payload)
+	step := sm_apply_osc133(&s.sm, mark, has_code, code)
+	core_state_emit_finish(l.core, s, step)
+}
+
+core_state_on_osc7501 :: proc(user: rawptr, status: extension.Program_Status) {
+	l := (^Core_Link)(user)
+	s := core_session_find(l.core, l.id)
+	if s == nil do return
+	step := sm_apply_osc7501(&s.sm, status.state)
+	core_state_emit_finish(l.core, s, step)
+}
+
+core_state_on_proc_info :: proc(c: ^Core, s: ^Core_Session, info: proto.Proc_Info_Msg) {
+	pg := classify_pgrp(s.sess.info.pid, info.pgid, info.name)
+	step := sm_apply_pgrp(&s.sm, pg)
+	core_state_emit_finish(c, s, step)
+	if s.sm.alive && s.sm.pgrp == .Shell && s.sm.state != .Prompt {
+		if s.state_settle_due_ns == 0 do core_state_schedule_settle(s, _now())
+	} else {
+		s.state_settle_due_ns = 0
+	}
+}
+
+core_state_on_exit :: proc(c: ^Core, s: ^Core_Session) {
+	_ = sm_apply_exit(&s.sm)
+	s.state_settle_due_ns = 0
+}
+
+core_state_settle_due :: proc(c: ^Core, now: i64) {
+	for &s in c.sessions {
+		if !s.used || s.state_settle_due_ns == 0 || now < s.state_settle_due_ns do continue
+		s.state_settle_due_ns = 0
+		step := sm_settle_to_prompt(&s.sm)
+		core_state_emit_finish(c, &s, step)
+		core_row_changed(c, &s)
+	}
+}
