@@ -30,7 +30,7 @@ TERM_SKILL_CONTENT: string : (
 	"follow (`--tail`).\n" +
 	"- Follow execution without polling:\n" +
 	"  - `read <id> --tail --prompt`: stream updates until prompt " +
-	"returns.\n" +
+	"returns (waits 5s startup grace for OSC 133, or `-t s`).\n" +
 	"  - `read <id> --tail --until \"<text>\"`: stream updates until " +
 	"text appears.\n" +
 	"  - `read <id> --tail --exit`: wait until process exits.\n" +

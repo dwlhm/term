@@ -10,44 +10,47 @@ import api "../../features/session_api"
 import proto "../../features/session_proto"
 import plat_ipc "../../platform/ipc"
 
-_cli_read_tail :: proc(
-	c: ^plat_ipc.Client,
-	opts: Cli_Read_Options,
-) -> int {
+_cli_read_tail :: proc(c: ^plat_ipc.Client, opts: Cli_Read_Options) -> int {
 	snap, snap_err := _fetch_snap(c, opts.id, 0, -1)
 	if snap_err.kind != .None do return app_fail(snap_err)
-
-	if init_code, done := _check_initial(opts, &snap); done {
-		return init_code
-	}
-
+	if init_code, done := _check_initial(opts, &snap); done do return init_code
 	_print_rows(snap.screen, opts.clean, opts.as_json)
 
-	last_gen := snap.gen
-	last_top := snap.top_line
-	start := time.now()
-
+	last_gen, last_top, start := snap.gen, snap.top_line, time.now()
 	for {
-		if code, timed_out := _check_tail_timeout(opts, start); timed_out {
-			return code
-		}
+		if code, timed_out := _check_tail_timeout(opts, start); timed_out do return code
+		if code, missing := _check_missing_osc133(opts, &snap, start); missing do return code
+
 		res, set_err := _settle_poll(c, opts, last_gen, start)
-		if set_err.kind != .None do return app_fail(set_err)
-		if res.exited {
-			return _handle_tail_exited(opts, res.exit_code)
+		switch _tail_settle_action(set_err) {
+		case .Retry: continue
+		case .Fail:  return app_fail(set_err)
+		case .Proceed:
 		}
+		if res.exited do return _handle_tail_exited(opts, res.exit_code)
 
 		snap, snap_err = _fetch_snap(c, opts.id, 1000, last_top)
 		if snap_err.kind != .None do return app_fail(snap_err)
-
-		if code, finished := _process_tail_update(
-			opts, &snap, last_gen,
-		); finished {
+		if code, finished := _process_tail_update(opts, &snap, last_gen); finished {
 			return code
 		}
-		last_gen = snap.gen
-		last_top = snap.top_line
+		last_gen, last_top = snap.gen, snap.top_line
 	}
+}
+
+Tail_Settle_Action :: enum {
+	Proceed,
+	Retry,
+	Fail,
+}
+
+@(private = "package")
+_tail_settle_action :: proc(err: plat_ipc.Error) -> Tail_Settle_Action {
+	if err.kind == .None do return .Proceed
+	if err.kind == .Failed && proto.Fail_Code(err.code) == .Timeout {
+		return .Retry
+	}
+	return .Fail
 }
 
 @(private = "file")
@@ -60,17 +63,13 @@ _fetch_snap :: proc(
 	return api.api_snapshot(c, id, history, since, context.temp_allocator, 5 * time.Second)
 }
 
-@(private = "file")
+OSC133_STARTUP_GRACE_SEC :: 5.0
+
+@(private = "package")
 _check_initial :: proc(
 	opts: Cli_Read_Options,
 	snap: ^proto.Snapshot,
 ) -> (code: int, done: bool) {
-	if opts.prompt && snap.prompt_gen == 0 && snap.prompt_state == .None {
-		fmt.eprintfln(
-			"term: session %d does not mark commands (OSC 133)", opts.id,
-		)
-		return 1, true
-	}
 	if opts.idle && snap.status_gen == 0 && len(snap.status_app) == 0 {
 		fmt.eprintfln(
 			"term: session %d does not report its state (OSC 7501): use --quiet",
@@ -87,12 +86,30 @@ _check_initial :: proc(
 		_print_end(opts, "until")
 		return 0, true
 	}
-	if opts.prompt && snap.prompt_gen > snap.input_gen {
+	if opts.prompt && _prompt_ready(snap) {
 		_print_rows(snap.screen, opts.clean, opts.as_json)
 		_print_end(opts, "prompt")
 		return 0, true
 	}
 	return 0, false
+}
+
+@(private = "file")
+_prompt_ready :: proc(snap: ^proto.Snapshot) -> bool {
+	return snap.prompt_gen > snap.input_gen && snap.prompt_state != .Executing
+}
+
+@(private = "package")
+_check_missing_osc133 :: proc(
+	opts: Cli_Read_Options,
+	snap: ^proto.Snapshot,
+	start: time.Time,
+) -> (code: int, missing: bool) {
+	if !opts.prompt || opts.timeout_sec > 0 do return 0, false
+	if snap.prompt_gen != 0 || snap.prompt_state != .None do return 0, false
+	if time.duration_seconds(time.since(start)) < OSC133_STARTUP_GRACE_SEC do return 0, false
+	fmt.eprintfln("term: session %d does not mark commands (OSC 133)", opts.id)
+	return 1, true
 }
 
 @(private = "file")
@@ -123,7 +140,7 @@ _settle_poll :: proc(
 	to_ms: u32 = 500
 	if opts.timeout_sec > 0 {
 		rem := opts.timeout_sec - time.duration_seconds(time.since(start))
-		rem_ms := u32(max(0.0, rem * 1000.0))
+		rem_ms := u32(max(1.0, rem * 1000.0))
 		to_ms = min(to_ms, rem_ms)
 	}
 
@@ -163,7 +180,7 @@ _process_tail_update :: proc(
 		_print_end(opts, "until")
 		return 0, true
 	}
-	if opts.prompt && snap.prompt_gen > snap.input_gen {
+	if opts.prompt && _prompt_ready(snap) {
 		_print_end(opts, "prompt")
 		return 0, true
 	}
