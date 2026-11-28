@@ -50,6 +50,7 @@ Layout_State :: struct {
 	tab_scroll_offset:    f32, // Horizontal scroll offset for tab bar
 	tab_drag:             Tab_Drag_State,
 	tab_rename:           Tab_Rename_State,
+	cmd_held:             bool,
 	metrics:              Visual_Metrics,
 }
 

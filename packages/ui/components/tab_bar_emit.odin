@@ -74,6 +74,11 @@ _emit_tab_card :: proc(draw_list: ^dl.Ui_Draw_List, item: Resolved_Tab_Item, tab
 		dl.ui_draw_rounded_rect(draw_list, cr, ui.color_with_alpha(bg, alpha), radius)
 	}
 
+	if item.show_keycap {
+		kr := ui.box_rect(item.keycap_box)
+		keycap_emit(draw_list, kr, tab.keycap, 10.0 * s, s, alpha, props.measure)
+	}
+
 	if item.show_icon {
 		ir := ui.box_rect(item.icon_box)
 		dl.ui_draw_rounded_rect(draw_list, ir, ui.color_with_alpha(ui.COLOR_CHROME_RAISED, alpha), ui.RADIUS_SM * s)
@@ -227,5 +232,20 @@ tab_bar_emit :: proc(draw_list: ^dl.Ui_Draw_List, resolved: Resolved_Tab_Bar, pr
 		ty := tip_y + (tip_h - th) * 0.5
 		dl.ui_draw_text(draw_list, {tip_x + pad_x, ty, lw + 2.0 * s, th}, label, ui.color_with_alpha(ui.COLOR_CHROME_TEXT, alpha))
 		dl.ui_draw_text(draw_list, {tip_x + pad_x + lw + gap, ty, sw + 2.0 * s, th}, shortcut, ui.color_with_alpha(ui.COLOR_CHROME_TEXT_MUTED, alpha))
+	} else if resolved.hover_tooltip_idx >= 0 && resolved.hover_tooltip_idx < resolved.item_count {
+		h_idx := resolved.hover_tooltip_idx
+		tab := props.tabs[h_idx]
+		if len(tab.tooltip) > 0 {
+			card_r := ui.box_rect(resolved.items[h_idx].card_box)
+			th, pad_x := 12.0 * s, 8.0 * s
+			lw := measure_text(props.measure, tab.tooltip, th)
+			tip_w, tip_h := pad_x * 2.0 + lw, 22.0 * s
+			margin := max(8.0 * s, props.window_margin)
+			tip_x := clamp(card_r[0] + card_r[2] * 0.5 - tip_w * 0.5, margin, max(margin, props.screen_w - margin - tip_w))
+			tip_y := resolved.tab_y + resolved.tab_h + 4.0 * s
+			dl.ui_draw_rounded_rect(draw_list, {tip_x, tip_y, tip_w, tip_h}, ui.color_with_alpha(ui.COLOR_CHROME_RAISED, alpha), ui.RADIUS_MD * s)
+			ty := tip_y + (tip_h - th) * 0.5
+			dl.ui_draw_text(draw_list, {tip_x + pad_x, ty, lw + 2.0 * s, th}, tab.tooltip, ui.color_with_alpha(ui.COLOR_CHROME_TEXT, alpha))
+		}
 	}
 }

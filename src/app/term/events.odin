@@ -975,6 +975,7 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 			app_handle_key_down(app, ev.key)
 			if app_update_hyperlink_hover(app) do dirty.term = true
 		case .KEY_UP:
+			dirty.chrome = true
 			app_handle_key_up(app, ev.key)
 			if app_update_hyperlink_hover(app) do dirty.term = true
 		case .DROP_BEGIN:
@@ -1004,5 +1005,13 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 
 		if !sdl3.PollEvent(&ev) do break
 	}
+
+	cmd_held := (sdl3.GetModState() & sdl3.KMOD_GUI) != sdl3.KMOD_NONE
+	if app.layout.cmd_held != cmd_held {
+		app.layout.cmd_held = cmd_held
+		dirty.chrome = true
+		chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+	}
+
 	return dirty
 }

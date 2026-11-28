@@ -3,6 +3,7 @@ package term
 // Top Bar & Tab Strip Props Builder
 // Part of Tier 3 Application Shell (src/app/term/*).
 
+import "core:fmt"
 import comp "../../../packages/ui/components"
 import chrome_splits "../../../packages/ui/splits"
 import tabs_feat "../../features/tabs"
@@ -10,7 +11,7 @@ import sess_feat "../../features/session"
 import mux_feat "../../features/multiplexer"
 
 @(private = "file")
-_tab_item_icon :: proc(entry: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer) -> string {
+_tab_item_meta :: proc(entry: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer) -> (icon: string, tooltip: string) {
 	pane_id: u32 = 0
 	if entry.split_tree != nil {
 		if leaf := chrome_splits.split_tree_first_leaf(entry.split_tree); leaf != nil {
@@ -19,12 +20,26 @@ _tab_item_icon :: proc(entry: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer) 
 	}
 	if pane_id == 0 do pane_id = entry.active_pane_id
 
+	icon = ">"
+	cwd_full := "~"
+	proc_name := "shell"
+	pane_count := chrome_splits.split_tree_pane_count(entry.split_tree) if entry.split_tree != nil else 1
+	if pane_count <= 0 do pane_count = 1
+	pane_str := fmt.tprintf("%d panes", pane_count) if pane_count > 1 else "1 pane"
+
 	if mux != nil {
 		if p := mux_feat.multiplexer_get_pane(mux, pane_id); p != nil && p.session != nil {
-			return sess_feat.session_get_tab_icon(p.session)
+			icon = sess_feat.session_get_tab_icon(p.session)
+			scratch_cwd: [1024]u8
+			raw_cwd := sess_feat.session_get_current_cwd(p.session, scratch_cwd[:])
+			if len(raw_cwd) > 0 do cwd_full = raw_cwd
+			scratch_proc: [128]u8
+			raw_proc := sess_feat.session_get_foreground_process(p.session, scratch_proc[:])
+			if len(raw_proc) > 0 do proc_name = sess_feat.session_clean_process_name(raw_proc)
 		}
 	}
-	return ">"
+	tooltip = fmt.tprintf("%s · %s · local · %s", cwd_full, proc_name, pane_str)
+	return
 }
 
 @(private = "file")
@@ -50,10 +65,15 @@ _resolve_tab_item_props :: proc(
 		is_tab_hovered := (layout.tab_bar_hover.kind == .Tab || layout.tab_bar_hover.kind == .Tab_Close) && layout.tab_bar_hover.tab_idx == i
 		is_close_hovered := layout.tab_bar_hover.kind == .Tab_Close && layout.tab_bar_hover.tab_idx == i
 
+		icon, tooltip := _tab_item_meta(entry, mux)
+		keycap_str := fmt.tprintf("%d", i + 1) if i < 9 else ""
+
 		items_buf[i] = comp.Tab_Item_Props{
 			id               = entry.id,
 			title            = title,
-			icon             = _tab_item_icon(entry, mux),
+			icon             = icon,
+			keycap           = keycap_str,
+			tooltip          = tooltip,
 			active           = (i == tabs.active_idx),
 			hovered          = is_tab_hovered,
 			close_hovered    = is_close_hovered,
@@ -122,6 +142,7 @@ tab_bar_view_props :: proc(
 		traffic_clearance = layout.metrics.traffic_clearance,
 		window_margin     = layout.metrics.window_margin,
 		scroll_offset     = layout.tab_scroll_offset,
+		cmd_held          = layout.cmd_held,
 		tabs              = items_buf[:count],
 		drag              = drag_props,
 		new_tab_hovered   = layout.tab_bar_hover.kind == .New_Tab,

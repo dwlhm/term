@@ -12,6 +12,7 @@ _cut_tab_card_children :: proc(
 	item: ^Resolved_Tab_Item,
 	tab: Tab_Item_Props,
 	drag: Tab_Drag_Props,
+	cmd_held: bool,
 	s, tab_h: f32,
 ) {
 	inner := item.card_box
@@ -37,9 +38,23 @@ _cut_tab_card_children :: proc(
 		}
 	}
 
+	item.show_keycap = cmd_held && len(tab.keycap) > 0
+	if item.show_keycap {
+		_ = ui.box_cut_left(&inner, 6.0 * s)
+		kw := 18.0 * s
+		kh := 18.0 * s
+		if ui.box_rect(inner)[2] >= kw + 20.0 * s {
+			k_slot := ui.box_cut_left(&inner, kw, 4.0 * s)
+			item.keycap_box = ui.box_center_y(k_slot, kh)
+		} else {
+			item.show_keycap = false
+		}
+	} else {
+		_ = ui.box_cut_left(&inner, 8.0 * s)
+	}
+
 	item.show_icon = len(tab.icon) > 0
 	if item.show_icon {
-		_ = ui.box_cut_left(&inner, 8.0 * s)
 		is := 16.0 * s
 		if ui.box_rect(inner)[2] >= is + 16.0 * s {
 			i_slot := ui.box_cut_left(&inner, is, 6.0 * s)
@@ -47,8 +62,6 @@ _cut_tab_card_children :: proc(
 		} else {
 			item.show_icon = false
 		}
-	} else {
-		_ = ui.box_cut_left(&inner, 12.0 * s)
 	}
 
 	th := ui.FONT_CHROME_BODY * s
@@ -83,6 +96,16 @@ _push_tab_scene :: proc(scene: ^ui.Ui_Scene, item: Resolved_Tab_Item, interactiv
 		id    = item.id,
 		box   = item.card_box,
 	})
+	if item.show_keycap && ui.box_rect(item.keycap_box)[2] > 0 {
+		ui.ui_scene_push_visual(scene, ui.Ui_Visual_Instance{
+			kind       = .None,
+			index      = item.index,
+			id         = item.id,
+			box        = item.keycap_box,
+			parent_box = item.card_box,
+			has_parent = true,
+		})
+	}
 	if item.show_icon && ui.box_rect(item.icon_box)[2] > 0 {
 		ui.ui_scene_push_visual(scene, ui.Ui_Visual_Instance{
 			kind       = .None,
@@ -220,9 +243,11 @@ tab_bar_resolve :: proc(scene: ^ui.Ui_Scene, props: Tab_Bar_Props) -> Resolved_T
 			item.card_box = ui.box_from_rect({draw_x, tab_y, draw_w, tab_h})
 		}
 
-		_cut_tab_card_children(&item, tab, props.drag, s, tab_h)
+		_cut_tab_card_children(&item, tab, props.drag, props.cmd_held, s, tab_h)
 		if item.show_close && item.is_close_hovered {
 			res.close_tooltip_idx = i
+		} else if item.is_hovered && len(tab.tooltip) > 0 && !item.is_dragged {
+			res.hover_tooltip_idx = i
 		}
 		res.items[i] = item
 
