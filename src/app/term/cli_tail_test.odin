@@ -11,34 +11,72 @@ import plat_ipc "../../platform/ipc"
 @(test)
 test_until_parse_valid_and_repeated :: proc(t: ^testing.T) {
 	opts, ok := app_cli_parse_read({
-		"1", "--until", "prompt", "--until", "exit",
+		"1", "--until", "prompt", "--until", "running", "--until", "blocked",
+		"--until", "finish", "--until", "exit",
 		"--until", "idle:500ms", "--until=idle:2s", "--until", "idle:1m",
 		"--until", "text:^done [0-9]+", "-t", "5s",
 	})
 	testing.expect(t, ok, opts.err_msg)
-	testing.expect_value(t, opts.until_count, 6)
+	testing.expect_value(t, opts.until_count, 9)
 	testing.expect_value(t, opts.untils[0].kind, Read_Until_Kind.Prompt)
-	testing.expect_value(t, opts.untils[1].kind, Read_Until_Kind.Exit)
-	testing.expect_value(t, opts.untils[2].kind, Read_Until_Kind.Idle)
-	testing.expect_value(t, opts.untils[2].idle_dur, 500 * time.Millisecond)
-	testing.expect_value(t, opts.untils[3].idle_dur, 2 * time.Second)
-	testing.expect_value(t, opts.untils[4].idle_dur, 60 * time.Second)
-	testing.expect_value(t, opts.untils[5].kind, Read_Until_Kind.Text)
-	testing.expect_value(t, opts.untils[5].raw, "text:^done [0-9]+")
+	testing.expect_value(t, opts.untils[1].kind, Read_Until_Kind.Running)
+	testing.expect_value(t, opts.untils[2].kind, Read_Until_Kind.Blocked)
+	testing.expect_value(t, opts.untils[3].kind, Read_Until_Kind.Finish)
+	testing.expect_value(t, opts.untils[4].kind, Read_Until_Kind.Exit)
+	testing.expect_value(t, opts.untils[5].kind, Read_Until_Kind.Idle)
+	testing.expect_value(t, opts.untils[5].idle_dur, 500 * time.Millisecond)
+	testing.expect_value(t, opts.untils[6].idle_dur, 2 * time.Second)
+	testing.expect_value(t, opts.untils[7].idle_dur, 60 * time.Second)
+	testing.expect_value(t, opts.untils[8].kind, Read_Until_Kind.Text)
+	testing.expect_value(t, opts.untils[8].raw, "text:^done [0-9]+")
 	testing.expect_value(t, opts.timeout_sec, 5.0)
 }
 
 @(test)
-test_until_rejects_w3_1_states :: proc(t: ^testing.T) {
-	for state in ([]string{"running", "blocked", "finish"}) {
-		opts, ok := app_cli_parse_read({"1", "--until", state})
-		testing.expect(t, !ok, "rejects W3-1 state")
-		testing.expect(
-			t,
-			strings.contains(opts.err_msg, "needs the session state (W3-1)"),
-			opts.err_msg,
-		)
+test_until_running_and_blocked_immediate_on_initial_state :: proc(t: ^testing.T) {
+	run_opts, ok1 := app_cli_parse_read({"1", "--until", "running"})
+	testing.expect(t, ok1, run_opts.err_msg)
+	run_snap := proto.Snapshot{state = .Running, source = .Osc133}
+	code, done := _check_initial(run_opts, &run_snap, 0)
+	testing.expect(t, done && code == 0, "stops immediately when already running")
+
+	blk_opts, ok2 := app_cli_parse_read({"1", "--until", "blocked"})
+	testing.expect(t, ok2, blk_opts.err_msg)
+	blk_snap := proto.Snapshot{state = .Blocked, source = .Osc7501}
+	bcode, bdone := _check_initial(blk_opts, &blk_snap, 0)
+	testing.expect(t, bdone && bcode == 0, "stops immediately when already blocked")
+
+	m_wait := _match_snap_cond(blk_opts, &run_snap, 0)
+	testing.expect(t, !m_wait.matched, "blocked does not match while running")
+}
+
+@(test)
+test_until_finish_ignores_old_seq_and_maps_exit_codes :: proc(t: ^testing.T) {
+	opts, ok := app_cli_parse_read({"1", "--until", "finish"})
+	testing.expect(t, ok, opts.err_msg)
+
+	// Old finish already present at read start (seq=3) must not trigger.
+	init_snap := proto.Snapshot{
+		state = .Prompt, source = .Osc133,
+		finish_seq = 3, finish_status = .Ok, has_finish_code = true, finish_code = 7,
 	}
+	ic, id := _check_initial(opts, &init_snap, init_snap.finish_seq)
+	testing.expect(t, !id && ic == 0, "old finish does not trigger on start")
+
+	// Next finish with exit code 42 -> cli_exit_code == 42.
+	ev_code := proto.Finish_Event{id = 1, seq = 4, has_code = true, exit_code = 42, status = .Ok}
+	m1 := _match_snap_cond(opts, &init_snap, 3, ev_code, true)
+	testing.expect(t, m1.matched && m1.has_exit && m1.exit_code == 42 && m1.cli_exit_code == 42, "finish propagates program exit code")
+
+	// Next finish with status Error and no code -> cli_exit_code == 1, has_exit == false.
+	ev_err := proto.Finish_Event{id = 1, seq = 4, has_code = false, status = .Error}
+	m2 := _match_snap_cond(opts, &init_snap, 3, ev_err, true)
+	testing.expect(t, m2.matched && !m2.has_exit && m2.cli_exit_code == 1, "finish error without code exits 1")
+
+	// Next finish via snapshot seq bump (status Ok, no code) -> cli_exit_code == 0.
+	next_snap := proto.Snapshot{state = .Prompt, source = .Pgrp, finish_seq = 4, finish_status = .Ok}
+	m3 := _match_snap_cond(opts, &next_snap, 3)
+	testing.expect(t, m3.matched && !m3.has_exit && m3.cli_exit_code == 0, "finish ok without code exits 0")
 }
 
 @(test)
@@ -101,30 +139,34 @@ test_tail_or_until_with_last_or_elements_rejected :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_tail_prompt_waits_past_startup_before_failing_osc133 :: proc(t: ^testing.T) {
+test_tail_prompt_uses_core_state_and_source_grace :: proc(t: ^testing.T) {
 	opts, ok := app_cli_parse_read({"1", "--until", "prompt"})
 	testing.expect(t, ok, opts.err_msg)
-	snap := proto.Snapshot{prompt_gen = 0, prompt_state = .None}
 
-	code, done := _check_initial(opts, &snap)
-	testing.expect(t, !done && code == 0, "does not fail on frame 0 before shell init finishes")
+	run_pgrp := proto.Snapshot{state = .Running, source = .Pgrp}
+	code, done := _check_initial(opts, &run_pgrp, 0)
+	testing.expect(t, !done && code == 0, "waits while state is running")
 
 	recent := time.now()
-	c_recent, m_recent := _check_missing_osc133(opts, &snap, recent)
-	testing.expect(t, !m_recent && c_recent == 0, "waits within OSC 133 startup grace")
+	c_recent, m_recent := _check_missing_osc133(opts, &run_pgrp, recent)
+	testing.expect(t, !m_recent && c_recent == 0, "waits within 5s grace while source is pgrp")
 
 	old := time.time_add(time.now(), -6 * time.Second)
-	c_old, m_old := _check_missing_osc133(opts, &snap, old)
-	testing.expect(t, m_old && c_old == 1, "fails with exit 1 after grace if OSC 133 never arrives")
+	c_old, m_old := _check_missing_osc133(opts, &run_pgrp, old)
+	testing.expect(t, m_old && c_old == 1, "fails with exit 1 after 5s if source stays pgrp")
+
+	run_133 := proto.Snapshot{state = .Running, source = .Osc133}
+	c_133, m_133 := _check_missing_osc133(opts, &run_133, old)
+	testing.expect(t, !m_133 && c_133 == 0, "does not fail grace when source is osc133")
 
 	opts_timeout, ok_to := app_cli_parse_read({"1", "--until", "prompt", "-t", "10"})
 	testing.expect(t, ok_to, opts_timeout.err_msg)
-	c_to, m_to := _check_missing_osc133(opts_timeout, &snap, old)
+	c_to, m_to := _check_missing_osc133(opts_timeout, &run_pgrp, old)
 	testing.expect(t, !m_to && c_to == 0, "explicit -t timeout governs instead of grace")
 
-	exec_snap := proto.Snapshot{prompt_gen = 5, input_gen = 4, prompt_state = .Executing}
-	c_exec, d_exec := _check_initial(opts, &exec_snap)
-	testing.expect(t, !d_exec && c_exec == 0, "does not finish while OSC 133 reports Executing")
+	prompt_snap := proto.Snapshot{state = .Prompt, source = .Osc133, has_finish_code = true, finish_code = 0}
+	cp, dp := _check_initial(opts, &prompt_snap, 0)
+	testing.expect(t, dp && cp == 0, "matches immediately when core state is prompt")
 }
 
 @(test)
@@ -134,10 +176,10 @@ test_until_regex_and_idle_matching :: proc(t: ^testing.T) {
 
 	runs := [1]proto.Snap_Run{{text = "done 42   "}}
 	rows := [1]proto.Snap_Row{{runs = runs[:]}}
-	snap := proto.Snapshot{screen = rows[:]}
-	cond, _, has_exit, matched := _match_snap_cond(opts, &snap, include_history = false)
-	testing.expect(t, matched && !has_exit, "regex matches trimmed screen line")
-	testing.expect_value(t, cond.raw, "text:^done [0-9]+$")
+	snap := proto.Snapshot{state = .Running, source = .Pgrp, screen = rows[:]}
+	m := _match_snap_cond(opts, &snap, 0, include_history = false)
+	testing.expect(t, m.matched && !m.has_exit, "regex matches trimmed screen line")
+	testing.expect_value(t, m.cond.raw, "text:^done [0-9]+$")
 
 	now := time.now()
 	_, met_now := _check_idle_cond(opts, now)

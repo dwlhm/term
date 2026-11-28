@@ -28,8 +28,12 @@ TERM_SKILL_CONTENT: string : (
 	"  - `termctl read [id] …`: read text, command output (`--last`), or " +
 	"follow (`--tail`).\n" +
 	"- Follow execution without polling (`--until` is repeatable, stops on first match):\n" +
-	"  - `termctl read <id> --until prompt`: wait until prompt " +
-	"returns (5s startup grace for OSC 133, or `-t <d>`).\n" +
+	"  - `termctl read <id> --until finish`: wait for the next command finish " +
+	"(exits with the command's exit code, or 1 on error without code).\n" +
+	"  - `termctl read <id> --until prompt`: wait until session state is prompt " +
+	"(5s grace if source stays pgrp without OSC 133, or `-t <d>`).\n" +
+	"  - `termctl read <id> --until running|blocked`: wait until session enters " +
+	"that state (exits immediately if already in it).\n" +
 	"  - `termctl read <id> --until text:<regex>`: wait until a line " +
 	"matches the regex.\n" +
 	"  - `termctl read <id> --until idle:<dur>`: wait until no output " +
@@ -67,7 +71,7 @@ TERM_SKILL_CONTENT: string : (
 	"| Mouse input | `termctl mouse [id] click|scroll <col> <row> [--button left|middle|right] [--up|--down]` |\n" +
 	"| Hold input lease | `termctl lease [id] [--pass] [--json]` (releases on SIGINT/SIGTERM/EOF) |\n" +
 	"| Read screen | `termctl read [id] [-n lines] [--last] [--clean] [--elements]` |\n" +
-	"| Follow updates | `termctl read [id] [--tail] [--until prompt|exit|idle:<d>|text:<re>]… [-t d]` |\n" +
+	"| Follow updates | `termctl read [id] [--tail] [--until prompt|running|blocked|finish|exit|idle:<d>|text:<re>]… [-t d]` |\n" +
 	"| Interrupt | `termctl cancel <id> [-t sec]` |\n" +
 	"| Send signal | `termctl signal <id> <name|number>` |\n" +
 	"| Terminate | `termctl kill <id>` |\n" +

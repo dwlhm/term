@@ -27,7 +27,7 @@ _deprecated_message :: proc(verb: string) -> (string, bool) {
 		return "observe was removed: use read (--output json)", true
 	case "watch", "wait":
 		return fmt.tprintf(
-			"%s was removed: use read [--tail] --until prompt|exit|idle:<dur>|text:<regex>",
+			"%s was removed: use read [--tail] --until prompt|running|blocked|finish|exit|idle:<dur>|text:<regex>",
 			verb,
 		), true
 	}

@@ -1,8 +1,7 @@
 package term
 
 // Condition parsing and evaluation for `termctl read --until <condition>`.
-// Supports: prompt, exit, idle:<duration>, text:<regex>.
-// Rejects running, blocked, finish (deferred to W3-1) with exit 2.
+// Supports: prompt, running, blocked, finish, exit, idle:<duration>, text:<regex>.
 
 import "core:fmt"
 import "core:math"
@@ -10,12 +9,14 @@ import "core:strconv"
 import "core:strings"
 import "core:text/regex"
 import "core:time"
-import proto "../../features/session_proto"
 
 MAX_READ_UNTILS :: 16
 
 Read_Until_Kind :: enum {
 	Prompt,
+	Running,
+	Blocked,
+	Finish,
 	Exit,
 	Idle,
 	Text,
@@ -29,14 +30,26 @@ Read_Until_Cond :: struct {
 	re:       regex.Regular_Expression,
 }
 
+Until_Match :: struct {
+	matched:       bool,
+	cond:          Read_Until_Cond,
+	has_exit:      bool,
+	exit_code:     i32,
+	cli_exit_code: int,
+}
+
 app_parse_until_cond :: proc(raw: string) -> (cond: Read_Until_Cond, err_msg: string, ok: bool) {
 	switch raw {
 	case "prompt":
 		return Read_Until_Cond{kind = .Prompt, raw = raw}, "", true
+	case "running":
+		return Read_Until_Cond{kind = .Running, raw = raw}, "", true
+	case "blocked":
+		return Read_Until_Cond{kind = .Blocked, raw = raw}, "", true
+	case "finish":
+		return Read_Until_Cond{kind = .Finish, raw = raw}, "", true
 	case "exit":
 		return Read_Until_Cond{kind = .Exit, raw = raw}, "", true
-	case "running", "blocked", "finish":
-		return {}, fmt.tprintf("--until %s: needs the session state (W3-1)", raw), false
 	}
 	if strings.has_prefix(raw, "idle:") {
 		dur, dur_ok := app_parse_duration(raw[len("idle:"):])
@@ -48,7 +61,10 @@ app_parse_until_cond :: proc(raw: string) -> (cond: Read_Until_Cond, err_msg: st
 	if strings.has_prefix(raw, "text:") {
 		return _parse_text_cond(raw)
 	}
-	return {}, fmt.tprintf("unknown --until condition %q (use prompt, exit, idle:<dur>, text:<regex>)", raw), false
+	return {}, fmt.tprintf(
+		"unknown --until condition %q (use prompt, running, blocked, finish, exit, idle:<dur>, text:<regex>)",
+		raw,
+	), false
 }
 
 @(private = "file")
@@ -108,22 +124,6 @@ _read_find_cond :: proc(opts: Cli_Read_Options, kind: Read_Until_Kind) -> (Read_
 	return {}, false
 }
 
-_read_rows_match_regex :: proc(rows: []proto.Snap_Row, re: regex.Regular_Expression) -> bool {
-	for row in rows {
-		line := strings.trim_right(_read_row_to_string(row), " ")
-		if _, matched := regex.match(re, line, context.temp_allocator, context.temp_allocator); matched {
-			return true
-		}
-	}
-	return false
-}
-
-_read_row_to_string :: proc(row: proto.Snap_Row) -> string {
-	b := strings.builder_make(context.temp_allocator)
-	for run in row.runs do strings.write_string(&b, run.text)
-	return strings.to_string(b)
-}
-
 _read_conds_summary :: proc(opts: Cli_Read_Options) -> string {
 	if opts.until_count == 0 do return "condition"
 	b := strings.builder_make(context.temp_allocator)
@@ -132,69 +132,4 @@ _read_conds_summary :: proc(opts: Cli_Read_Options) -> string {
 		strings.write_string(&b, opts.untils[i].raw)
 	}
 	return strings.to_string(b)
-}
-
-@(private = "package")
-_prompt_ready :: proc(snap: ^proto.Snapshot) -> bool {
-	return snap.prompt_gen > snap.input_gen && snap.prompt_state != .Executing
-}
-
-@(private = "package")
-_check_idle_cond :: proc(
-	opts: Cli_Read_Options,
-	last_activity: time.Time,
-) -> (cond: Read_Until_Cond, met: bool) {
-	elapsed := time.since(last_activity)
-	for i in 0 ..< opts.until_count {
-		c := opts.untils[i]
-		if c.kind == .Idle && elapsed >= c.idle_dur {
-			return c, true
-		}
-	}
-	return {}, false
-}
-
-@(private = "package")
-_next_poll_ms :: proc(opts: Cli_Read_Options, start, last_activity: time.Time) -> u32 {
-	to_ms: u32 = 500
-	if opts.timeout_sec > 0 {
-		rem := opts.timeout_sec - time.duration_seconds(time.since(start))
-		to_ms = min(to_ms, u32(max(1.0, rem * 1000.0)))
-	}
-	idle_elapsed := time.since(last_activity)
-	for i in 0 ..< opts.until_count {
-		c := opts.untils[i]
-		if c.kind != .Idle do continue
-		rem_ms := time.duration_milliseconds(c.idle_dur - idle_elapsed)
-		to_ms = min(to_ms, u32(max(1.0, rem_ms)))
-	}
-	return to_ms
-}
-
-@(private = "package")
-_match_snap_cond :: proc(
-	opts: Cli_Read_Options,
-	snap: ^proto.Snapshot,
-	include_history: bool,
-) -> (cond: Read_Until_Cond, exit_code: i32, has_exit: bool, matched: bool) {
-	for i in 0 ..< opts.until_count {
-		c := opts.untils[i]
-		switch c.kind {
-		case .Prompt:
-			if _prompt_ready(snap) {
-				return c, snap.cmd_exit_code, snap.has_cmd_exit, true
-			}
-		case .Exit:
-			if snap.exited {
-				return c, snap.exit_code, true, true
-			}
-		case .Text:
-			if (include_history && _read_rows_match_regex(snap.history, c.re)) ||
-			   _read_rows_match_regex(snap.screen, c.re) {
-				return c, 0, false, true
-			}
-		case .Idle:
-		}
-	}
-	return {}, 0, false, false
 }

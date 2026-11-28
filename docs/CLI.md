@@ -16,7 +16,7 @@ The CLI documents itself, so this file only says where to look:
 | The socket protocol (any program can use it) | [`docs/PROTOCOL.md`](PROTOCOL.md) |
 
 Interacting with another session uses non-invasive reading and atomic sending:
-- `termctl read [id] --until prompt` waits reactively for command completion (repeatable `--until`: `prompt`, `exit`, `idle:<dur>`, `text:<regex>`).
+- `termctl read [id] --until finish` waits reactively for the next command finish (repeatable `--until`: `prompt`, `running`, `blocked`, `finish`, `exit`, `idle:<dur>`, `text:<regex>`).
 - `termctl read [id] --last` retrieves clean command output.
 - `termctl send [id] "command" --key Enter` sends input directly to the PTY.
 - `termctl mouse [id] click|scroll <col> <row> [--button left|middle|right] [--up|--down]` sends mouse input when the program enables mouse reporting (exits 5 otherwise).

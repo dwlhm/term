@@ -58,8 +58,8 @@ SESSION_VERBS := [?]Verb_Help{
 			"--last reads\nlast command output; --clean strips box drawing; " +
 			"--elements lists UI elements;\n--tail streams updates; --until " +
 			"<cond> (repeatable, stops on first match):\n" +
-			"prompt | exit | idle:<dur> | text:<regex> " +
-			"(running, blocked, finish need W3-1).",
+			"prompt | running | blocked | finish | exit | idle:<dur> | text:<regex>.\n" +
+			"When finish triggers, termctl exits with the command's exit code.",
 	},
 	{
 		"send",
