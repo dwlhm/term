@@ -9,7 +9,7 @@ import "core:os"
 import "core:strings"
 
 DEFAULT_CONFIG_JSON5: string : `// Term Configuration (JSON5)
-// Documentation: https://github.com/dewala/term
+// Documentation: https://github.com/dwlhm/term
 {
   // Window dimensions and native appearance
   window: {
