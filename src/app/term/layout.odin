@@ -48,6 +48,7 @@ Layout_State :: struct {
 	tab_bar_reveal_timer: f32, // Seconds to keep tab bar visible after an action in fullscreen
 	tab_bar_anim_t:       f32, // 0.0 (hidden) .. 1.0 (fully visible)
 	tab_scroll_offset:    f32, // Horizontal scroll offset for tab bar
+	tab_leads:            [comp.MAX_RESOLVED_TABS]f32, // Group label width before each tab (set by tab_bar_view_props)
 	tab_drag:             Tab_Drag_State,
 	tab_rename:           Tab_Rename_State,
 	cmd_held:             bool,
@@ -72,7 +73,7 @@ layout_init :: proc(l: ^Layout_State, scale: f32 = 1.0, pad_x: f32 = DEFAULT_PAN
 layout_tab_bar_clamp_scroll :: proc(l: ^Layout_State, tab_count: int, pill_w: f32 = 0) {
 	if l == nil do return
 	g := tab_bar_geometry(l, pill_w)
-	total_tabs_w := f32(tab_count) * g.tab_w + f32(max(0, tab_count - 1)) * g.tab_gap
+	total_tabs_w := tab_bar_slot_left(g, &l.tab_leads, tab_count - 1) + g.tab_w if tab_count > 0 else f32(0)
 	avail_w := max(40.0 * l.metrics.scale, g.tabs_end_x - g.tabs_x)
 	max_scroll := max(0.0, total_tabs_w - avail_w)
 	l.tab_scroll_offset = clamp(l.tab_scroll_offset, 0.0, max_scroll)
@@ -81,7 +82,7 @@ layout_tab_bar_clamp_scroll :: proc(l: ^Layout_State, tab_count: int, pill_w: f3
 layout_tab_bar_ensure_visible :: proc(l: ^Layout_State, tab_idx: int, tab_count: int, pill_w: f32 = 0) {
 	if l == nil || tab_idx < 0 do return
 	g := tab_bar_geometry(l, pill_w)
-	tab_left := f32(tab_idx) * (g.tab_w + g.tab_gap)
+	tab_left := tab_bar_slot_left(g, &l.tab_leads, tab_idx)
 	tab_right := tab_left + g.tab_w
 	avail_w := max(40.0 * l.metrics.scale, g.tabs_end_x - g.tabs_x)
 

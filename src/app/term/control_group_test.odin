@@ -7,6 +7,7 @@ import "core:fmt"
 import "core:strings"
 import "core:testing"
 
+import comp "../../../packages/ui/components"
 import mux_feat "../../features/multiplexer"
 import proto "../../features/session_proto"
 import sess_feat "../../features/session"
@@ -168,4 +169,52 @@ test_group_verbs_happy_path_over_socket :: proc(t: ^testing.T) {
 	rn, rerr := run_client(app, at, "group rename 1 renamed", reply_buf[:])
 	testing.expect_value(t, rerr.kind, plat_ipc.Error_Kind.None)
 	testing.expect_value(t, rn, "ok\n")
+}
+
+@(test)
+test_group_label_props_follow_strip_and_status :: proc(t: ^testing.T) {
+	rel: Group_Rel
+	app := _group_test_app(&rel)
+	defer _group_test_app_free(app, &rel)
+	sess := _group_add_tab(app, 1, "")
+	_ = _group_add_tab(app, 2, "")
+	_ = _group_add_tab(app, 3, "")
+	sess.program_status.state = .Blocked
+	work, _ := tabs_feat.tabs_manager_create_group(&app.tabs_mgr, "work", .Named)
+	idle, _ := tabs_feat.tabs_manager_create_group(&app.tabs_mgr, "idle", .Named)
+	_ = tabs_feat.tabs_manager_assign_tab_group(&app.tabs_mgr, app.tabs_mgr.entries[0].id, work, true)
+	_ = tabs_feat.tabs_manager_assign_tab_group(&app.tabs_mgr, app.tabs_mgr.entries[2].id, idle, true)
+	_ = tabs_feat.tabs_manager_select_tab(&app.tabs_mgr, 0)
+
+	labels: [comp.MAX_RESOLVED_TABS]comp.Group_Label_Props
+	count := tab_group_label_props(&app.tabs_mgr, &app.mux, &labels)
+	testing.expect_value(t, count, 2)
+	testing.expect_value(t, labels[0].name, "work")
+	testing.expect_value(t, labels[0].first_tab, 0)
+	testing.expect_value(t, labels[0].status, comp.Group_Label_Status.Waiting)
+	testing.expect(t, labels[0].active, "the active tab is in work")
+	testing.expect_value(t, labels[1].name, "idle")
+	testing.expect_value(t, labels[1].first_tab, 2)
+	testing.expect_value(t, labels[1].status, comp.Group_Label_Status.Idle)
+	testing.expect(t, !labels[1].active, "idle is not active")
+}
+
+@(test)
+test_group_label_click_focuses_last_active_tab :: proc(t: ^testing.T) {
+	rel: Group_Rel
+	app := _group_test_app(&rel)
+	defer _group_test_app_free(app, &rel)
+	_ = _group_add_tab(app, 1, "")
+	_ = _group_add_tab(app, 2, "")
+	_ = _group_add_tab(app, 3, "")
+	gid, _ := tabs_feat.tabs_manager_create_group(&app.tabs_mgr, "work", .Named)
+	_ = tabs_feat.tabs_manager_assign_tab_group(&app.tabs_mgr, app.tabs_mgr.entries[0].id, gid, true)
+	_ = tabs_feat.tabs_manager_assign_tab_group(&app.tabs_mgr, app.tabs_mgr.entries[2].id, gid, true)
+	_ = tabs_feat.tabs_manager_select_tab(&app.tabs_mgr, 2)
+	_ = tabs_feat.tabs_manager_select_tab(&app.tabs_mgr, 1)
+
+	app_group_focus(app, gid)
+	testing.expect_value(t, app.tabs_mgr.active_idx, 2)
+	app_group_focus(app, 99)
+	testing.expect_value(t, app.tabs_mgr.active_idx, 2)
 }

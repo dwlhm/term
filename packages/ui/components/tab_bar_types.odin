@@ -80,6 +80,7 @@ Tab_Bar_Props :: struct {
 	pill_busy:         bool,
 	pill_active:       bool,
 	pill_hovered:      bool,
+	groups:            []Group_Label_Props,
 	measure:           Text_Measure,
 }
 
@@ -114,6 +115,9 @@ Resolved_Tab_Bar :: struct {
 	tab_gap:           f32,
 	items:             [MAX_RESOLVED_TABS]Resolved_Tab_Item,
 	item_count:        int,
+	leads:             [MAX_RESOLVED_TABS]f32,
+	labels:            [MAX_RESOLVED_TABS]Resolved_Group_Label,
+	label_count:       int,
 	floating_idx:      int,
 	close_tooltip_idx: int,
 	hover_tooltip_idx: int,

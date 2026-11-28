@@ -95,16 +95,18 @@ tab_bar_view_props :: proc(
 	cmd_center: ^Command_Center_State,
 	sessions: ^sess_feat.Session_Registry,
 	items_buf: ^[comp.MAX_RESOLVED_TABS]comp.Tab_Item_Props,
+	groups_buf: ^[comp.MAX_RESOLVED_TABS]comp.Group_Label_Props,
 	pill_buf: ^[64]u8,
 	mux: ^mux_feat.Multiplexer = nil,
 ) -> (props: comp.Tab_Bar_Props, ok: bool) {
-	if layout == nil || tabs == nil || items_buf == nil || layout.tab_bar_anim_t <= 0.001 do return {}, false
+	if layout == nil || tabs == nil || items_buf == nil || groups_buf == nil || layout.tab_bar_anim_t <= 0.001 do return {}, false
 
 	pill_w := session_pill_width(layout, sessions)
 	g := tab_bar_geometry(layout, pill_w)
-	layout_tab_bar_clamp_scroll(layout, len(tabs.entries), pill_w)
-
 	count := _resolve_tab_item_props(layout, tabs, mux, items_buf)
+	group_count := tab_group_label_props(tabs, mux, groups_buf)
+	comp.group_leads(groups_buf[:group_count], count, layout.metrics.scale, metrics_text_measure(&layout.metrics), &layout.tab_leads)
+	layout_tab_bar_clamp_scroll(layout, len(tabs.entries), pill_w)
 
 	pill_label := session_pill_label(sessions, pill_buf[:]) if pill_buf != nil else ""
 	pill_att := sess_feat.session_registry_attention_count(sessions)
@@ -144,6 +146,7 @@ tab_bar_view_props :: proc(
 		scroll_offset     = layout.tab_scroll_offset,
 		cmd_held          = layout.cmd_held,
 		tabs              = items_buf[:count],
+		groups            = groups_buf[:group_count],
 		drag              = drag_props,
 		new_tab_hovered   = layout.tab_bar_hover.kind == .New_Tab,
 		overview_open     = is_ov_open,

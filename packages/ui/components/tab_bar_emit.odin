@@ -148,6 +148,9 @@ tab_bar_emit :: proc(draw_list: ^dl.Ui_Draw_List, resolved: Resolved_Tab_Bar, pr
 			_emit_tab_card(draw_list, item, props.tabs[i], props)
 		}
 	}
+	for i in 0..<resolved.label_count {
+		group_label_emit(draw_list, resolved.labels[i], s, alpha)
+	}
 
 	strip_x := ui.box_rect(resolved.strip_box)[0]
 	_emit_plus_button(draw_list, resolved.new_tab_box, strip_x, s, alpha, props.new_tab_hovered)

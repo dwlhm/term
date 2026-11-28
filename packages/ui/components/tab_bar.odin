@@ -86,6 +86,7 @@ tab_bar_resolve :: proc(scene: ^ui.Ui_Scene, props: Tab_Bar_Props) -> Resolved_T
 		close_tooltip_idx = -1,
 		visible           = true,
 	}
+	group_leads(props.groups, count, s, props.measure, &res.leads)
 
 	if scene != nil && props.interactive {
 		bg_hit := ui.box_from_rect({0, max(f32(0), props.offset_y), props.screen_w, max(f32(0), props.bar_h + min(f32(0), props.offset_y))})
@@ -117,7 +118,7 @@ tab_bar_resolve :: proc(scene: ^ui.Ui_Scene, props: Tab_Bar_Props) -> Resolved_T
 			}
 			item.card_box = ui.box_from_rect({fx, fy, tab_w, tab_h})
 		} else {
-			slot_x := strip_x + f32(i) * (tab_w + tab_gap) - props.scroll_offset + tab.slot_offset_x
+			slot_x := strip_x + f32(i) * (tab_w + tab_gap) + res.leads[i] - props.scroll_offset + tab.slot_offset_x
 			if props.drag.drop_animating && i == props.drag.drop_tab_idx {
 				slot_x += props.drag.drop_offset_x
 			}
@@ -145,6 +146,8 @@ tab_bar_resolve :: proc(scene: ^ui.Ui_Scene, props: Tab_Bar_Props) -> Resolved_T
 			_push_tab_scene(scene, item, props.interactive)
 		}
 	}
+
+	group_labels_resolve(scene, &res, props, s, strip_x, strip_end_x)
 
 	if scene != nil && props.interactive {
 		if ui.box_rect(overview_box)[0] > strip_x {

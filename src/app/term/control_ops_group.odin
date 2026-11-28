@@ -104,7 +104,7 @@ control_op_group_ls :: proc(app: ^Term_App, as_json: bool, b: ^strings.Builder) 
 @(private = "file")
 _group_ls_row :: proc(app: ^Term_App, g: ^tabs_feat.Tab_Group, i: int, as_json: bool, b: ^strings.Builder) {
 	cnt := tabs_feat.tabs_manager_tab_count_for_group(&app.tabs_mgr, g.id)
-	st := tabs_feat.group_status_name(app_group_status(app, g.id))
+	st := tabs_feat.group_status_name(app_group_status(&app.tabs_mgr, &app.mux, g.id))
 	origin := "auto" if g.origin == .Auto else "named"
 	if !as_json {
 		fmt.sbprintf(b, "%d\t%s\t%s\t%d\t%s\n", g.id, tabs_feat.group_name(g), origin, cnt, st)

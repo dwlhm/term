@@ -8,14 +8,15 @@ import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"
 
-app_group_status :: proc(app: ^Term_App, group_id: u32) -> tabs_feat.Group_Status {
+app_group_status :: proc(tabs: ^tabs_feat.Tabs_Manager, mux: ^mux_feat.Multiplexer, group_id: u32) -> tabs_feat.Group_Status {
 	status := tabs_feat.Group_Status.Idle
-	for &tab in app.tabs_mgr.entries {
+	if mux == nil do return status
+	for &tab in tabs.entries {
 		if tab.group_id != group_id do continue
 		pane_ids := make([dynamic]u32, context.temp_allocator)
 		app_tab_pane_ids(&tab, &pane_ids)
 		for pid in pane_ids {
-			p := mux_feat.multiplexer_get_pane(&app.mux, pid)
+			p := mux_feat.multiplexer_get_pane(mux, pid)
 			if p == nil || p.session == nil do continue
 			status = tabs_feat.group_status_join(status, tabs_feat.group_status_of(app_pane_facts(p.session)))
 		}

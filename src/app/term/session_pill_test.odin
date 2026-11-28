@@ -137,11 +137,12 @@ test_tab_bar_hover_reveals_inactive_close :: proc(t: ^testing.T) {
 	defer chrome_dl.ui_draw_list_destroy(&dl)
 
 	tab_items_buf: [comp.MAX_RESOLVED_TABS]comp.Tab_Item_Props
+	tab_groups_buf: [comp.MAX_RESOLVED_TABS]comp.Group_Label_Props
 	pill_buf: [64]u8
 	scene: ui.Ui_Scene
 	ui.ui_scene_reset(&scene, layout.screen_w, layout.screen_h)
 
-	if tp, tok := tab_bar_view_props(&layout, &tabs, nil, nil, &tab_items_buf, &pill_buf); tok {
+	if tp, tok := tab_bar_view_props(&layout, &tabs, nil, nil, &tab_items_buf, &tab_groups_buf, &pill_buf); tok {
 		res := comp.tab_bar_resolve(&scene, tp)
 		comp.tab_bar_emit(&dl, res, tp)
 	}
@@ -152,7 +153,7 @@ test_tab_bar_hover_reveals_inactive_close :: proc(t: ^testing.T) {
 	chrome_dl.ui_draw_list_clear(&dl)
 	ui.ui_scene_reset(&scene, layout.screen_w, layout.screen_h)
 	layout.tab_bar_hover = {kind = .Tab, tab_idx = 1}
-	if tp, tok := tab_bar_view_props(&layout, &tabs, nil, nil, &tab_items_buf, &pill_buf); tok {
+	if tp, tok := tab_bar_view_props(&layout, &tabs, nil, nil, &tab_items_buf, &tab_groups_buf, &pill_buf); tok {
 		res := comp.tab_bar_resolve(&scene, tp)
 		comp.tab_bar_emit(&dl, res, tp)
 	}
@@ -163,7 +164,7 @@ test_tab_bar_hover_reveals_inactive_close :: proc(t: ^testing.T) {
 	chrome_dl.ui_draw_list_clear(&dl)
 	ui.ui_scene_reset(&scene, layout.screen_w, layout.screen_h)
 	layout.tab_bar_hover = {kind = .Tab_Close, tab_idx = 0}
-	if tp, tok := tab_bar_view_props(&layout, &tabs, nil, nil, &tab_items_buf, &pill_buf); tok {
+	if tp, tok := tab_bar_view_props(&layout, &tabs, nil, nil, &tab_items_buf, &tab_groups_buf, &pill_buf); tok {
 		res := comp.tab_bar_resolve(&scene, tp)
 		comp.tab_bar_emit(&dl, res, tp)
 	}
@@ -236,10 +237,11 @@ test_tab_bar_drag_clean_rendering :: proc(t: ^testing.T) {
 	defer chrome_dl.ui_draw_list_destroy(&dl)
 
 	tab_items_buf: [comp.MAX_RESOLVED_TABS]comp.Tab_Item_Props
+	tab_groups_buf: [comp.MAX_RESOLVED_TABS]comp.Group_Label_Props
 	pill_buf: [64]u8
 	scene: ui.Ui_Scene
 	ui.ui_scene_reset(&scene, layout.screen_w, layout.screen_h)
-	if tp, tok := tab_bar_view_props(&layout, &tabs, nil, nil, &tab_items_buf, &pill_buf); tok {
+	if tp, tok := tab_bar_view_props(&layout, &tabs, nil, nil, &tab_items_buf, &tab_groups_buf, &pill_buf); tok {
 		res := comp.tab_bar_resolve(&scene, tp)
 		comp.tab_bar_emit(&dl, res, tp)
 	}

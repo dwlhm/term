@@ -59,9 +59,28 @@ ui_verify_scene :: proc(s: ^Ui_Scene) -> Verify_Report {
 		}
 	}
 
+	_check_label_overlaps(s, &rep)
+
 	rep.ok = rep.containment_errors == 0 &&
 		rep.overlap_errors == 0 &&
 		rep.duplicate_errors == 0 &&
 		rep.bounds_errors == 0
 	return rep
+}
+
+// _check_label_overlaps: a group label never overlaps a tab card or another label.
+@(private = "file")
+_check_label_overlaps :: proc(s: ^Ui_Scene, rep: ^Verify_Report) {
+	for i in 0..<s.visual_count {
+		v := s.visuals[i]
+		if v.kind != .Group_Label do continue
+		for j in 0..<s.visual_count {
+			o := s.visuals[j]
+			if j == i || (o.kind != .Tab_Item && o.kind != .Group_Label) do continue
+			if box_overlaps(v.box, o.box, 0.5) {
+				rep.overlap_errors += 1
+				_record_error(rep, "group label visual[%d] overlaps %v visual[%d]", i, o.kind, j)
+			}
+		}
+	}
 }

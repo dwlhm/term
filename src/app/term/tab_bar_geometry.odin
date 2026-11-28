@@ -12,11 +12,21 @@ Tab_Bar_Hover_Kind :: enum u8 {
 	Session_Pill,
 	New_Tab,
 	Overview,
+	Group,
 }
 
 Tab_Bar_Hover :: struct {
-	kind:    Tab_Bar_Hover_Kind,
-	tab_idx: int,
+	kind:     Tab_Bar_Hover_Kind,
+	tab_idx:  int,
+	group_id: u32,
+}
+
+// tab_bar_slot_left is the x of tab i's slot from the strip start, before scroll: its index step
+// plus the group labels placed before it. Every tab position in the app goes through here.
+// Past the resolved tabs (MAX_RESOLVED_TABS) no label is placed, so the lead is 0.
+tab_bar_slot_left :: proc(g: Tab_Bar_Geometry, leads: ^[comp.MAX_RESOLVED_TABS]f32, i: int) -> f32 {
+	lead: f32 = leads[i] if i < comp.MAX_RESOLVED_TABS else 0
+	return f32(i) * (g.tab_w + g.tab_gap) + lead
 }
 
 Tab_Bar_Geometry :: struct {
@@ -100,7 +110,7 @@ tab_bar_hit_test :: proc(layout: ^Layout_State, tab_count: int, pill_w, mx, my: 
 	}
 	s := layout.metrics.scale
 	for i in 0..<tab_count {
-		tab_item_x := g.tabs_x + f32(i) * (g.tab_w + g.tab_gap) - layout.tab_scroll_offset
+		tab_item_x := g.tabs_x + tab_bar_slot_left(g, &layout.tab_leads, i) - layout.tab_scroll_offset
 		draw_x := max(g.tabs_x, tab_item_x)
 		draw_r := min(g.tabs_end_x, tab_item_x + g.tab_w)
 		if draw_x >= draw_r do continue

@@ -28,6 +28,7 @@ Ui_Target_Kind :: enum u8 {
 	Tab_Close,
 	Tab_New,
 	Tab_Overview,
+	Group_Label,
 	Session_Pill,
 	Modal_Backdrop,
 	Modal_Chip,

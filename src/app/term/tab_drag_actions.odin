@@ -50,7 +50,7 @@ app_tab_cancel_drag :: proc(app: ^Term_App) {
 
 	pill_w := session_pill_width(&app.layout, &app.session_reg)
 	g := tab_bar_geometry(&app.layout, pill_w)
-	slot_x := g.tabs_x + f32(d.tab_idx) * (g.tab_w + g.tab_gap) - app.layout.tab_scroll_offset
+	slot_x := g.tabs_x + tab_bar_slot_left(g, &app.layout.tab_leads, d.tab_idx) - app.layout.tab_scroll_offset
 
 	d.card_x.target = slot_x
 	d.card_y.target = g.tab_y
@@ -65,7 +65,7 @@ app_tab_drag_start :: proc(app: ^Term_App, tab_idx: int, mx, my: f32) {
 	if app == nil || tab_idx < 0 || tab_idx >= len(app.tabs_mgr.entries) do return
 	pill_w := session_pill_width(&app.layout, &app.session_reg)
 	g := tab_bar_geometry(&app.layout, pill_w)
-	tab_x := g.tabs_x + f32(tab_idx) * (g.tab_w + g.tab_gap) - app.layout.tab_scroll_offset
+	tab_x := g.tabs_x + tab_bar_slot_left(g, &app.layout.tab_leads, tab_idx) - app.layout.tab_scroll_offset
 
 	d := &app.layout.tab_drag
 	d^ = {}
@@ -82,26 +82,6 @@ app_tab_drag_start :: proc(app: ^Term_App, tab_idx: int, mx, my: f32) {
 	d.card_y = {val = g.tab_y, vel = 0.0, target = g.tab_y}
 }
 
-@(private = "file")
-_tab_drag_evaluate_reorder :: proc(app: ^Term_App, dx, slot_step: f32) {
-	d := &app.layout.tab_drag
-	cur_idx := d.tab_idx
-	count := len(app.tabs_mgr.entries)
-
-	if dx > slot_step * 0.5 && cur_idx + 1 < count {
-		if tabs_feat.tabs_manager_move_tab(&app.tabs_mgr, cur_idx, cur_idx + 1) {
-			d.tab_idx = cur_idx + 1
-			d.start_mx += slot_step
-			d.offset_x -= slot_step
-		}
-	} else if dx < -slot_step * 0.5 && cur_idx - 1 >= 0 {
-		if tabs_feat.tabs_manager_move_tab(&app.tabs_mgr, cur_idx, cur_idx - 1) {
-			d.tab_idx = cur_idx - 1
-			d.start_mx -= slot_step
-			d.offset_x += slot_step
-		}
-	}
-}
 
 @(private = "file")
 _tab_drag_handle_dock_split :: proc(app: ^Term_App, mx, my: f32) {
@@ -145,7 +125,6 @@ app_tab_drag_motion :: proc(app: ^Term_App, mx, my, ratio: f32) -> (dirty: bool)
 	d.offset_x = dx
 
 	g := tab_bar_geometry(&app.layout, session_pill_width(&app.layout, &app.session_reg))
-	slot_step := g.tab_w + g.tab_gap
 	tear_off_thresh := 20.0 * ratio
 	reattach_thresh := 12.0 * ratio
 	multi_tab := len(app.tabs_mgr.entries) > 1
@@ -155,7 +134,7 @@ app_tab_drag_motion :: proc(app: ^Term_App, mx, my, ratio: f32) -> (dirty: bool)
 			d.phase = .Dock_Split
 			d.gap_spring.target = 0.0
 		} else {
-			_tab_drag_evaluate_reorder(app, dx, slot_step)
+			_tab_drag_evaluate_reorder(app, dx, g)
 		}
 	} else if d.phase == .Dock_Split {
 		if my <= g.tab_y + g.tab_h + reattach_thresh {
@@ -257,7 +236,7 @@ app_tab_drag_release :: proc(app: ^Term_App, mx, my, ratio: f32) -> (dirty: bool
 	} else {
 		pill_w := session_pill_width(&app.layout, &app.session_reg)
 		g := tab_bar_geometry(&app.layout, pill_w)
-		slot_x := g.tabs_x + f32(tab_idx) * (g.tab_w + g.tab_gap) - app.layout.tab_scroll_offset
+		slot_x := g.tabs_x + tab_bar_slot_left(g, &app.layout.tab_leads, tab_idx) - app.layout.tab_scroll_offset
 		d.card_x.target = slot_x
 		d.card_y.target = g.tab_y
 		d.lift_spring.target = 0.0

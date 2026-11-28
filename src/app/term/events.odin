@@ -37,6 +37,7 @@ _scene_tab_bar_hit :: proc(cv: ^Chrome_View, mx, my: f32) -> (hover: Tab_Bar_Hov
 	case .Session_Pill:       return {kind = .Session_Pill, tab_idx = -1}, true
 	case .Tab_Close:          return {kind = .Tab_Close, tab_idx = hit.index}, true
 	case .Tab_Item:           return {kind = .Tab, tab_idx = hit.index}, true
+	case .Group_Label:        return {kind = .Group, tab_idx = -1, group_id = hit.id}, true
 	case .Tab_Bar_Background: return hover, true
 	}
 	return hover, false
@@ -191,6 +192,8 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 			app_execute_action(app, .Tab_New)
 		case .Session_Pill:
 			app_execute_action(app, .Sessions_Toggle)
+		case .Group:
+			app_group_focus(app, hover.group_id)
 		case .Tab_Close:
 			app_request_close_tabs(app, hover.tab_idx)
 			app.layout.tab_bar_hover = {kind = .None, tab_idx = -1}
