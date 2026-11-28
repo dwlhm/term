@@ -24,6 +24,7 @@ Core_Block :: struct {
 	source:         proto.Block_Source,
 	started_ns:     i64,
 	alt:            bool,
+	cont_head:      bool,
 	has_prompt_pos: bool,
 	prompt_line:    i64,
 	prompt_col:     int,
@@ -146,6 +147,7 @@ core_block_on_clear :: proc(c: ^Core, s: ^Core_Session, mode: int) {
 	if s.block.active {
 		core_block_reset_buffers(&s.block)
 	}
+	s.block.cont_head = false
 }
 
 core_block_on_alt :: proc(c: ^Core, s: ^Core_Session, enter: bool) {
@@ -204,6 +206,7 @@ core_block_append_row_cells :: proc(c: ^Core, s: ^Core_Session, row: ^grid.Row, 
 			if .Wide_Continuation in cell.flags do continue
 			ch := cell.char if cell.char != 0 else ' '
 			buf, n := utf8.encode_rune(ch)
+			if len(b.text) + len(b.curr_line) + n > BLOCK_CAP_BYTES do core_block_split(c, s)
 			append(&b.curr_line, ..buf[:n])
 		}
 	}
@@ -214,16 +217,28 @@ core_block_append_row_cells :: proc(c: ^Core, s: ^Core_Session, row: ^grid.Row, 
 
 core_block_commit_line :: proc(c: ^Core, s: ^Core_Session) {
 	b := &s.block
-	start := len(b.text)
-	append(&b.text, ..b.curr_line[:])
-	append(&b.spans, Line_Span{start = start, len = len(b.curr_line)})
+	core_block_push_line(s)
 	if cap(b.curr_line) > BLOCK_INIT_LINE_CAP {
 		delete(b.curr_line)
 		b.curr_line = make([dynamic]u8, 0, BLOCK_INIT_LINE_CAP, b.allocator)
-	} else {
-		clear(&b.curr_line)
 	}
 	if len(b.spans) >= BLOCK_CAP_LINES || len(b.text) >= BLOCK_CAP_BYTES {
-		core_block_emit_partial(c, s)
+		core_block_emit_partial(c, s, false)
 	}
+}
+
+// core_block_split ends the open line here: its last line is open in this partial
+// and the next event continues it.
+core_block_split :: proc(c: ^Core, s: ^Core_Session) {
+	core_block_push_line(s)
+	core_block_emit_partial(c, s, true)
+}
+
+@(private = "file")
+core_block_push_line :: proc(s: ^Core_Session) {
+	b := &s.block
+	start := len(b.text)
+	append(&b.text, ..b.curr_line[:])
+	append(&b.spans, Line_Span{start = start, len = len(b.curr_line)})
+	clear(&b.curr_line)
 }

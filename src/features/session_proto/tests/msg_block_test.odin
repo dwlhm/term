@@ -19,6 +19,7 @@ test_block_complete_roundtrip :: proc(t: ^testing.T) {
 		started_ns    = 100_000_000,
 		ended_ns      = 200_000_000,
 		alt           = false,
+		cont_head     = true,
 		lines         = {"1", "2", "3", "4", "5"},
 	}
 	buf: [1024]u8
@@ -41,6 +42,8 @@ test_block_complete_roundtrip :: proc(t: ^testing.T) {
 	testing.expect_value(t, got.started_ns, orig.started_ns)
 	testing.expect_value(t, got.ended_ns, orig.ended_ns)
 	testing.expect_value(t, got.alt, orig.alt)
+	testing.expect_value(t, got.cont_head, orig.cont_head)
+	testing.expect_value(t, got.cont_tail, orig.cont_tail)
 	testing.expect_value(t, len(got.lines), len(orig.lines))
 	for i in 0..<len(orig.lines) {
 		testing.expect_value(t, got.lines[i], orig.lines[i])
@@ -55,6 +58,7 @@ test_block_partial_and_clear_roundtrip :: proc(t: ^testing.T) {
 		kind       = .Partial,
 		source     = .Pgrp,
 		command    = "cat bigfile",
+		cont_tail  = true,
 		lines      = {"chunk1", "chunk2"},
 	}
 	buf: [512]u8
@@ -64,6 +68,8 @@ test_block_partial_and_clear_roundtrip :: proc(t: ^testing.T) {
 	got_part := proto.dec_block_event(&r)
 	testing.expect(t, ipc.wr_done(&r))
 	testing.expect_value(t, got_part.kind, proto.Block_Kind.Partial)
+	testing.expect_value(t, got_part.cont_tail, true)
+	testing.expect_value(t, got_part.cont_head, false)
 	testing.expect_value(t, len(got_part.lines), 2)
 
 	clr := proto.Block_Event{

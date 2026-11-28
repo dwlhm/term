@@ -15,10 +15,11 @@ core_block_emit :: proc(c: ^Core, s: ^Core_Session, ev: proto.Block_Event, b: ^C
 	} else {
 		proto.enc_block_event(&w, ev)
 	}
+	ensure(w.ok, "a block event fits CORE_ANSWER_MAX: the BLOCK_CAP_* bounds guarantee it")
 	core_notify_session(c, s.id, proto.MSG_BLOCK, ipc.wire_bytes_written(&w))
 }
 
-core_block_emit_partial :: proc(c: ^Core, s: ^Core_Session) {
+core_block_emit_partial :: proc(c: ^Core, s: ^Core_Session, open_tail: bool) {
 	b := &s.block
 	ev := proto.Block_Event{
 		session_id = s.id,
@@ -29,8 +30,11 @@ core_block_emit_partial :: proc(c: ^Core, s: ^Core_Session) {
 		cwd        = string(b.cwd_buf[:b.cwd_len]),
 		started_ns = b.started_ns,
 		ended_ns   = _now(),
+		cont_head  = b.cont_head,
+		cont_tail  = open_tail,
 	}
 	core_block_emit(c, s, ev, b)
+	b.cont_head = open_tail
 	clear(&b.text)
 	clear(&b.spans)
 	clear(&b.curr_line)
@@ -55,6 +59,7 @@ core_block_finish :: proc(c: ^Core, s: ^Core_Session, step: State_Step) {
 		started_ns    = b.started_ns,
 		ended_ns      = _now(),
 		alt           = b.alt,
+		cont_head     = b.cont_head,
 	}
 	if b.alt {
 		core_block_emit(c, s, ev, nil)
@@ -64,6 +69,7 @@ core_block_finish :: proc(c: ^Core, s: ^Core_Session, step: State_Step) {
 	core_block_reset_buffers(b)
 	b.active = false
 	b.alt = false
+	b.cont_head = false
 	b.cmd_len = 0
 }
 

@@ -32,5 +32,7 @@ Block_Event :: struct {
 	started_ns:    i64,
 	ended_ns:      i64,
 	alt:           bool,
+	cont_head:     bool, // the first line continues the previous event's open last line
+	cont_tail:     bool, // the last line is open: the next event's first line continues it
 	lines:         []string,
 }

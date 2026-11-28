@@ -6,6 +6,7 @@ Exercises:
 2. `printf '%0300d\\n' 0` -> 1 logical line on 80 cols
 3. `false` -> exit 1
 4. `nvim -u NONE` then `:q` -> alt-screen marker block
+4b. One 1.5 MB soft-wrapped line -> partials + complete reassemble to 1500000 bytes
 5. Memory budget check: Core RSS before and after `seq 1 200000` (ps -o rss)
 """
 import os
@@ -34,8 +35,8 @@ def decode_block_event(p):
     has_code, exit_code, status = struct.unpack_from("<?ib", p, off)
     off += 6
     cwd, off = read_str(p, off)
-    started_ns, ended_ns, alt = struct.unpack_from("<qq?", p, off)
-    off += 17
+    started_ns, ended_ns, alt, cont_head, cont_tail = struct.unpack_from("<qq???", p, off)
+    off += 19
     (lines_len,) = struct.unpack_from("<I", p, off)
     off += 4
     lines = []
@@ -55,6 +56,8 @@ def decode_block_event(p):
         "started_ns": started_ns,
         "ended_ns": ended_ns,
         "alt": alt,
+        "cont_head": cont_head,
+        "cont_tail": cont_tail,
         "lines": lines,
     }
 
@@ -77,6 +80,19 @@ def wait_for_block(link, timeout=15.0):
         if kind == MSG_BLOCK:
             return decode_block_event(payload)
     raise TimeoutError("timed out waiting for MSG_BLOCK")
+
+def wait_for_complete(link, timeout=60.0):
+    parts = []
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        f = link.next(timeout=1.0)
+        if f is None or f[0] != MSG_BLOCK:
+            continue
+        ev = decode_block_event(f[2])
+        parts.append(ev)
+        if ev["kind"] == 1:
+            return parts
+    raise TimeoutError("timed out waiting for the Complete block")
 
 def get_core_pid(sbx_dir):
     lock_file = os.path.join(sbx_dir, "core.sock.lock")
@@ -173,6 +189,20 @@ def main():
         assert b4["alt"] == True, f"expected alt=True, got {b4['alt']}"
         assert len(b4["lines"]) == 0, f"expected 0 lines for alt-screen marker, got {len(b4['lines'])}"
         print("Test 4 PASS!")
+
+        # 4b. One 1.5 MB soft-wrapped line: every byte arrives, split across partials (R19)
+        print("\n--- Test 4b: head -c 1500000 /dev/zero | tr '\\0' a; echo ---")
+        subprocess.run([termctl, "send", sid, "head -c 1500000 /dev/zero | tr '\\0' a; echo\n"], env=env, check=True)
+        parts = wait_for_complete(link)
+        reassembled = "".join("".join(ev["lines"]) for ev in parts)
+        print(f"Events: {[(ev['kind'], len(ev['lines'])) for ev in parts]}, reassembled length: {len(reassembled)}")
+        assert parts[-1]["exit_code"] == 0, f"unexpected exit: {parts[-1]['exit_code']}"
+        assert len(reassembled) == 1500000, f"reassembled length {len(reassembled)} != 1500000"
+        assert set(reassembled) <= {"a"}, "reassembled line has foreign bytes"
+        assert len(parts) > 1 and parts[0]["cont_tail"] and parts[1]["cont_head"], "the line was not split across partials"
+        assert all(ev["cont_tail"] for ev in parts[:-1]) and not parts[-1]["cont_tail"], "cont_tail flags"
+        assert not parts[0]["cont_head"], "first event must not continue a line"
+        print("Test 4b PASS!")
 
         # 5. Memory budget check: Core RSS before and after 3 runs of `seq 1 200000`
         print("\n--- Test 5: Core RSS over 3 runs of seq 1 200000 ---")

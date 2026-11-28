@@ -10,25 +10,9 @@ package feature_session_core_tests
 import "core:mem"
 import "core:strings"
 import "core:testing"
-import "core:time"
 import core ".."
 import terminal "../../../core/terminal"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
-
-@(private = "file")
-_drain_blocks :: proc(r: ^Rig, peer_idx: int, out: ^[dynamic]proto.Block_Event) {
-	for {
-		rig_pump(r)
-		ev, err := ipc.client_poll(&r.peers[peer_idx], 20 * time.Millisecond, r.ready[0])
-		if err.kind != .None || ev == nil do break
-		if notice, ok := ev.(ipc.Notice); ok && notice.kind == proto.MSG_BLOCK {
-			rd := ipc.wire_reader(notice.body)
-			be := proto.dec_block_event(&rd, context.temp_allocator)
-			if ipc.wr_done(&rd) do append(out, be)
-		}
-	}
-}
 
 @(test)
 test_block_soft_wrap_joined_logical_line :: proc(t: ^testing.T) {
@@ -37,7 +21,7 @@ test_block_soft_wrap_joined_logical_line :: proc(t: ^testing.T) {
 	defer rig_destroy(&r)
 
 	blocks := make([dynamic]proto.Block_Event, context.temp_allocator)
-	_drain_blocks(&r, 0, &blocks)
+	drain_blocks(&r, 0, &blocks)
 	clear(&blocks)
 
 	// Command start: prompt B, echo, C
@@ -49,7 +33,7 @@ test_block_soft_wrap_joined_logical_line :: proc(t: ^testing.T) {
 	strings.write_string(&b, "\r\n\x1b]133;D;0\x07")
 	core.core_session_output(r.c, r.s, transmute([]u8)strings.to_string(b))
 
-	_drain_blocks(&r, 0, &blocks)
+	drain_blocks(&r, 0, &blocks)
 	testing.expect_value(t, len(blocks), 1)
 	if len(blocks) == 1 {
 		testing.expect_value(t, blocks[0].kind, proto.Block_Kind.Complete)
@@ -71,7 +55,7 @@ test_block_cap_exceeded_partial :: proc(t: ^testing.T) {
 	defer rig_destroy(&r)
 
 	blocks := make([dynamic]proto.Block_Event, context.temp_allocator)
-	_drain_blocks(&r, 0, &blocks)
+	drain_blocks(&r, 0, &blocks)
 	clear(&blocks)
 
 	core.core_session_output(r.c, r.s, transmute([]u8)string("\x1b]133;A\x07$ \x1b]133;B\x07flood\x1b]133;C\x07"))
@@ -82,7 +66,7 @@ test_block_cap_exceeded_partial :: proc(t: ^testing.T) {
 	strings.write_string(&b, "\x1b]133;D;0\x07")
 	core.core_session_output(r.c, r.s, transmute([]u8)strings.to_string(b))
 
-	_drain_blocks(&r, 0, &blocks)
+	drain_blocks(&r, 0, &blocks)
 	testing.expect_value(t, len(blocks), 2)
 	if len(blocks) >= 2 {
 		testing.expect_value(t, blocks[0].kind, proto.Block_Kind.Partial)
@@ -100,14 +84,14 @@ test_block_alt_screen_marker :: proc(t: ^testing.T) {
 	defer rig_destroy(&r)
 
 	blocks := make([dynamic]proto.Block_Event, context.temp_allocator)
-	_drain_blocks(&r, 0, &blocks)
+	drain_blocks(&r, 0, &blocks)
 	clear(&blocks)
 
 	core.core_session_output(r.c, r.s, transmute([]u8)string("\x1b]133;A\x07$ \x1b]133;B\x07nvim\x1b]133;C\x07"))
 	// Enter alt-screen, write text, exit alt-screen, command finish
 	core.core_session_output(r.c, r.s, transmute([]u8)string("\x1b[?1049heditor content\x1b[?1049l\x1b]133;D;0\x07"))
 
-	_drain_blocks(&r, 0, &blocks)
+	drain_blocks(&r, 0, &blocks)
 	testing.expect_value(t, len(blocks), 1)
 	if len(blocks) == 1 {
 		testing.expect_value(t, blocks[0].kind, proto.Block_Kind.Complete)
@@ -124,12 +108,12 @@ test_block_csi_3_j_clear :: proc(t: ^testing.T) {
 	defer rig_destroy(&r)
 
 	blocks := make([dynamic]proto.Block_Event, context.temp_allocator)
-	_drain_blocks(&r, 0, &blocks)
+	drain_blocks(&r, 0, &blocks)
 	clear(&blocks)
 
 	core.core_session_output(r.c, r.s, transmute([]u8)string("\x1b[3J"))
 
-	_drain_blocks(&r, 0, &blocks)
+	drain_blocks(&r, 0, &blocks)
 	testing.expect_value(t, len(blocks), 1)
 	if len(blocks) == 1 {
 		testing.expect_value(t, blocks[0].kind, proto.Block_Kind.Clear)
@@ -157,6 +141,18 @@ test_block_fake_133_during_child :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_block_1_5mb_soft_wrapped_line_intact :: proc(t: ^testing.T) {
+	r: Rig
+	testing.expect(t, rig_make(&r) && rig_attach(&r) == 0, "rig")
+	defer rig_destroy(&r)
+
+	blocks := feed_long_line(&r, 1_500_000, 'a')
+	expect_line_intact(t, blocks[:], 1_500_000, 'a')
+	expect_split_flags(t, blocks[:])
+	testing.expect(t, len(blocks) > 1 && blocks[0].cont_tail, "the line was split")
+}
+
+@(test)
 test_block_buffer_shrinks_after_large_command :: proc(t: ^testing.T) {
 	r: Rig
 	testing.expect(t, rig_make(&r) && rig_attach(&r) == 0, "rig")
@@ -180,7 +176,7 @@ test_block_buffer_shrinks_after_large_command :: proc(t: ^testing.T) {
 	core.core_session_output(r.c, r.s, transmute([]u8)string("\x1b]133;D;0\x07"))
 
 	blocks := make([dynamic]proto.Block_Event, context.temp_allocator)
-	_drain_blocks(&r, 0, &blocks)
+	drain_blocks(&r, 0, &blocks)
 	testing.expect_value(t, len(blocks), 1)
 
 	// After block completes, buffers must have shrunk back to initial baseline

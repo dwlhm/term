@@ -16,6 +16,8 @@ enc_block_event_header :: proc(w: ^ipc.Wire_Writer, m: Block_Event, num_lines: i
 	ipc.ww_i64(w, m.started_ns)
 	ipc.ww_i64(w, m.ended_ns)
 	ipc.ww_bool(w, m.alt)
+	ipc.ww_bool(w, m.cont_head)
+	ipc.ww_bool(w, m.cont_tail)
 	ipc.ww_u32(w, u32(num_lines))
 }
 
@@ -45,6 +47,8 @@ dec_block_event :: proc(r: ^ipc.Wire_Reader, allocator := context.temp_allocator
 	m.started_ns = ipc.wr_i64(r)
 	m.ended_ns = ipc.wr_i64(r)
 	m.alt = ipc.wr_bool(r)
+	m.cont_head = ipc.wr_bool(r)
+	m.cont_tail = ipc.wr_bool(r)
 	n_lines := ipc.wr_u32(r)
 	if r.ok && n_lines > 0 {
 		lines := make([]string, int(n_lines), allocator)

@@ -67,7 +67,7 @@ empty `CREDIT` (1) on channel 0 (four zero bytes), which means nothing else.
 | `FAIL` (84) | u8 code · str reason |
 | `EVENT` (83), `req` 0 | a session row that changed (sent to every client: skip it, or follow rows) |
 | `FINISH` (89), `req` 0 | u32 id · u32 seq · bool has_code · i32 exit_code · u8 status (1 ok, 2 error): one event per `running\|blocked → prompt` transition |
-| `BLOCK` (120), `req` 0 | u32 session_id · u32 block_id · u8 kind (1 complete, 2 partial, 3 clear) · u8 source (0 none, 1 osc133, 2 pgrp, 3 unstructured) · str command · bool has_exit_code · i32 exit_code · u8 status (1 ok, 2 error) · str cwd · i64 started_ns · i64 ended_ns · bool alt · u32 n_lines · n_lines * str lines |
+| `BLOCK` (120), `req` 0 | u32 session_id · u32 block_id · u8 kind (1 complete, 2 partial, 3 clear) · u8 source (0 none, 1 osc133, 2 pgrp, 3 unstructured) · str command · bool has_exit_code · i32 exit_code · u8 status (1 ok, 2 error) · str cwd · i64 started_ns · i64 ended_ns · bool alt · bool cont_head · bool cont_tail · u32 n_lines · n_lines * str lines. A logical line longer than the block budget is split: a partial with `cont_tail` ends in an open line, and the next event of that block starts with `cont_head` and continues it (an event with no lines closes it; a clear drops it) |
 | `REMOVED` (86), `req` 0 | u32 id: that session is gone |
 
 Each request gets exactly one final answer: its answer kind or `FAIL`. Some
