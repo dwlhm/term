@@ -19,11 +19,9 @@
 --       holds or they press Enter where the program runs
 --   ask(p, {text, choices}) a person's answer, typed where the program runs
 --   serve(p, sess, fn, {workers = 1})
---       takes the requests to sess, workers at a time: fn(p, req) returns the
---       answer's text (an error answers it failed; nil: it was answered
---       another way, the app in the session ran termctl answer); a
---       request that ends meanwhile (its sender cancelled it, …) cancels its
---       fn. Runs until the program is stopped or fails.
+--       claims tasks from sess's queue, workers at a time: fn(p, req) returns
+--       the completion text (an error finishes with done=fail; nil: fn finished
+--       it itself via p:tell(req, …)). Runs until the program stops or fails.
 local screen = require "term.screen"
 
 local flow = {}
@@ -199,32 +197,22 @@ function flow.ask(p, opts)
 end
 
 function flow.serve(p, sess, fn, opts)
-  local running, ended = {}, {}
-  local watch = p:spawn(function()
-    for ev in p:request_ends(sess):iter() do
-      ended[ev.id] = true
-      if running[ev.id] then running[ev.id]:cancel(term.error("cancelled", "the request was " .. ev.status)) end
-    end
-  end)
   local function worker()
-    while true do
-      local req = p:next_request(sess)
-      running[req.id] = p:spawn(fn, p, req)
-      local ok, out = pcall(running[req.id].join, running[req.id])
-      running[req.id] = nil
-      if not ended[req.id] then
-        if ok then
-          if out ~= nil then p:answer(req, tostring(out)) end
-        elseif term.error_code(out) == "cancelled" then error(out, 0) -- the program stops
-        else p:answer(req, tostring(out), { failed = true }) end
+    for req in p:tasks(sess) do
+      local ok, out = pcall(fn, p, req)
+      if ok then
+        if out ~= nil then p:tell(req, tostring(out), { done = "ok" }) end
+      elseif term.error_code(out) == "cancelled" then
+        pcall(p.queue_release, p, req)
+        error(out, 0)
+      else
+        p:tell(req, tostring(out), { done = "fail" })
       end
-      ended[req.id] = nil
     end
   end
   local workers = {}
   for i = 1, (opts and opts.workers) or 1 do workers[i] = p:spawn(worker) end
   for _, w in ipairs(workers) do w:join() end
-  watch:cancel()
 end
 
 return flow

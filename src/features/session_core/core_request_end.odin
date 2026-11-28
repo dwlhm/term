@@ -1,126 +1,82 @@
 package feature_session_core
 
-// How requests end: the worker answers, the deadline passes, someone cancels,
-// or a side goes away (its session, the sender's wait, a holding worker). A
-// request that ends cancels the requests its work sent (children, by parent
-// id), so a chain unwinds from wherever it was cut; its result goes to whoever
-// waits for it, and the sender taking it frees it.
+// Queue lifecycle hooks: worker/target session end (Q-L1), client disconnect
+// (Q-I5: claims survive!), lease/task deadlines (Q-L1, Q-L2), and poll timer.
 
-import proto "../session_proto"
 import ipc "../../platform/ipc"
 
-// core_request_finish ends r with status and text.
-core_request_finish :: proc(c: ^Core, r: ^Core_Request, status: proto.Tell_Status, text: string) {
-	if r.phase != .Running do return
-	r.phase, r.status, r.finished_ns = .Finished, status, _now()
-	r.text_len = _clean(r.text[:_copy_capped(r.text[:], text)])
-	if r.worker_live && status != .Done && status != .Failed {
-		b: [16]u8
-		w := ipc.wire_writer(b[:])
-		proto.enc_request_ended(&w, {sid = r.to, id = r.id, status = status})
-		ipc.notify(&c.srv, r.worker, proto.MSG_REQUEST_ENDED, ipc.wire_bytes_written(&w))
-	}
-	core_request_row(c, r.to)
-	core_request_row(c, r.from)
-	for &child in c.requests.reqs {
-		if child.phase == .Running && child.parent == r.id do core_request_finish(c, &child, .Cancelled, "the request it served ended")
-	}
-	_publish(c, r)
-}
-
-// core_requests_session_gone: session sid ended (exited or removed). What it
-// runs ends with an error, what it sent is cancelled, its workers' NEXT fail.
+// core_requests_session_gone: sid exited or was removed.
+// 1. Any task claimed by worker session sid returns to Pending (Q-L1).
+// 2. Waiting claimers of worker session sid fail with Exited.
+// 3. Target session sid's own active tasks are cancelled and waiters woken.
 core_requests_session_gone :: proc(c: ^Core, sid: u32) {
-	for &r in c.requests.reqs {
-		if r.phase != .Running do continue
-		if r.to == sid do core_request_finish(c, &r, .Error, "the session ended")
-		else if r.from == sid do core_request_finish(c, &r, .Cancelled, "the sender's session ended")
+	now := _now()
+	for &s in c.sessions {
+		if !s.used || s.id == sid do continue
+		if qsm_worker_session_ended(&s.queue, sid) > 0 {
+			core_queue_wake_claimers(c, &s, now)
+			core_row_changed(c, &s)
+		}
 	}
-	for &w in c.requests.workers {
-		if !w.used || w.sid != sid do continue
-		core_viewer_fail(c, &w.req, .Exited, "the session ended")
-		w = {}
+	for &w in c.requests.claim_waits {
+		if !w.used do continue
+		if w.session == sid || w.worker.session == sid {
+			core_viewer_fail(c, &w.req, .Exited, "the session ended")
+			w = {}
+		}
+	}
+	if s := core_session_find(c, sid); s != nil {
+		for &t in s.queue.tasks {
+			if qsm_is_terminal(t.state) do continue
+			t.state, t.claimer, t.lease_due_ns, t.finished_ns = .Cancelled, {}, 0, now
+			core_queue_wake_waiters(c, &t)
+		}
 	}
 }
 
-// core_requests_viewer_gone: a connection closed. Its NEXT and RESULT waits
-// go; a request it waited on is cancelled (its sender gave up) and one it
-// took and held ends with an error.
+// core_requests_viewer_gone: a connection closed. Its pending blocking waits
+// are dropped, while claimed tasks stay claimed by the worker's session (Q-I5).
 core_requests_viewer_gone :: proc(c: ^Core, peer: ipc.Peer) {
-	q := &c.requests
-	for &w in q.workers {
-		if !w.used || w.req.peer != peer do continue
-		sid := w.sid
-		w = {}
-		core_request_row(c, sid)
-	}
-	for &w in q.waits do if w.used && w.req.peer == peer do w = {}
-	for &r in q.reqs {
-		if r.phase != .Running do continue
-		if r.waiting && r.waiter.peer == peer {
-			r.waiting = false
-			core_request_finish(c, &r, .Cancelled, "the sender stopped waiting")
-			r = {} // nobody is left to read it
-		} else if r.worker_live && r.worker == peer {
-			r.worker_live = false
-			if r.hold do core_request_finish(c, &r, .Error, "the worker went away")
-		}
-	}
+	for &w in c.requests.claim_waits do if w.used && w.req.peer == peer do w = {}
+	for &w in c.requests.task_waits do if w.used && w.req.peer == peer do w = {}
 }
 
-// core_requests_due ends what timed out and forgets results nobody read.
+// core_requests_due reclaims expired leases (Q-L1), expires timed-out tasks
+// (Q-L2), prunes old terminal tasks, and fails timed-out waits.
 core_requests_due :: proc(c: ^Core, now: i64) {
-	q := &c.requests
-	for &r in q.reqs {
-		switch {
-		case r.phase == .Running && now >= r.due_ns:
-			core_request_finish(c, &r, .Timeout, "timed out")
-		case r.phase == .Finished && now >= r.finished_ns + CORE_RESULT_TTL_MS * 1_000_000:
-			r = {}
+	for &s in c.sessions {
+		if !s.used do continue
+		reclaimed := qsm_reclaim_expired(&s.queue, now)
+		expired := qsm_expire_timeouts(&s.queue, now)
+		qsm_prune_done(&s.queue, now)
+		if reclaimed > 0 do core_queue_wake_claimers(c, &s, now)
+		if expired > 0 {
+			for &t in s.queue.tasks do if t.state == .Timeout do core_queue_wake_waiters(c, &t)
 		}
+		if reclaimed > 0 || expired > 0 do core_row_changed(c, &s)
 	}
-	for &w in q.workers {
+	for &w in c.requests.claim_waits {
 		if !w.used || w.due_ns == 0 || now < w.due_ns do continue
-		sid := w.sid
-		core_viewer_fail(c, &w.req, .Timeout, "no request came in time")
+		core_viewer_fail(c, &w.req, .Timeout, "no task came in time")
 		w = {}
-		core_request_row(c, sid)
 	}
-	for &w in q.waits {
+	for &w in c.requests.task_waits {
 		if !w.used || w.due_ns == 0 || now < w.due_ns do continue
-		core_viewer_fail(c, &w.req, .Timeout, "no request ended in time")
+		core_viewer_fail(c, &w.req, .Timeout, "timed out waiting for task")
 		w = {}
 	}
 }
 
-// core_requests_next_ns: the nearest deadline (-1 = none).
+// core_requests_next_ns: nearest queue or wait deadline (-1 = none).
 core_requests_next_ns :: proc(c: ^Core) -> (due: i64) {
 	due = -1
-	for &r in c.requests.reqs {
-		if r.phase == .Running do due = _earliest_due(due, r.due_ns)
-		if r.phase == .Finished do due = _earliest_due(due, r.finished_ns + CORE_RESULT_TTL_MS * 1_000_000)
+	for &s in c.sessions {
+		if !s.used do continue
+		if d := qsm_next_due_ns(&s.queue); d >= 0 do due = _earliest_due(due, d)
 	}
-	for &w in c.requests.workers do if w.used && w.due_ns > 0 do due = _earliest_due(due, w.due_ns)
-	for &w in c.requests.waits do if w.used && w.due_ns > 0 do due = _earliest_due(due, w.due_ns)
+	for &w in c.requests.claim_waits do if w.used && w.due_ns > 0 do due = _earliest_due(due, w.due_ns)
+	for &w in c.requests.task_waits do if w.used && w.due_ns > 0 do due = _earliest_due(due, w.due_ns)
 	return
-}
-
-// _publish hands finished r to whoever waits for it; the sender taking it
-// (its waiting TELL, or its own RESULT wait) frees it.
-@(private = "file")
-_publish :: proc(c: ^Core, r: ^Core_Request) {
-	taken := false
-	if r.waiting {
-		_send_result(c, &r.waiter, r, .Finished)
-		r.waiting, taken = false, true
-	}
-	for &w in c.requests.waits {
-		if !w.used || !_wait_names(&w, r.id) do continue
-		_send_result(c, &w.req, r, .Finished)
-		taken ||= principal_text(&w.owner) == principal_text(&r.owner)
-		w = {}
-	}
-	if taken do r^ = {}
 }
 
 @(private = "file")

@@ -1,92 +1,111 @@
 package feature_session_proto_tests
 
-// Request payloads (msg_request.odin): each round-trips, a truncated one
-// never decodes, and out-of-range enums or id counts are rejected.
+// Queue payloads (msg_request.odin / codec_request.odin) and hierarchical IDs
+// (54, 54#7, 54#7.3): round-trip, truncation rejection, and out-of-range checks.
 
 import "core:testing"
 import proto "../"
 import ipc "../../../platform/ipc"
 
 @(test)
-test_msg_request_roundtrips :: proc(t: ^testing.T) {
-	buf: [512]u8
-	w := ipc.wire_writer(buf[:])
-	proto.enc_tell_req(&w, {to = 2, from = 1, timeout_ms = 500, parent = 7, wait = true, body = "do it"})
-	r := ipc.wire_reader(ipc.wire_bytes_written(&w))
-	tell := proto.dec_tell_req(&r)
-	testing.expect(t, ipc.wr_done(&r) && tell.to == 2 && tell.from == 1 && tell.timeout_ms == 500 && tell.parent == 7 && tell.wait && tell.body == "do it")
+test_queue_id_parse_and_format :: proc(t: ^testing.T) {
+	tid, ok := proto.queue_parse_task_id("54#7")
+	testing.expect(t, ok && tid.session == 54 && tid.seq == 7)
+	testing.expect_value(t, proto.queue_format_task_id(tid), "54#7")
+	testing.expect_value(t, proto.queue_format_msg_id(tid, 3), "54#7.3")
 
-	w = ipc.wire_writer(buf[:])
-	proto.enc_tell_result(&w, {id = 9, phase = .Finished, status = .Failed, from = 1, to = 2, progress = "p", text = "t"})
-	r = ipc.wire_reader(ipc.wire_bytes_written(&w))
-	res := proto.dec_tell_result(&r)
-	testing.expect(t, ipc.wr_done(&r) && res.id == 9 && res.phase == .Finished && res.status == .Failed && res.progress == "p" && res.text == "t")
+	for bad in ([]string{"", "54", "54#", "#7", "0#1", "1#0", "54#7.3", "abc#1"}) {
+		_, bok := proto.queue_parse_task_id(bad)
+		testing.expectf(t, !bok, "task id %q must be rejected", bad)
+	}
 
-	w = ipc.wire_writer(buf[:])
-	proto.enc_next_req(&w, {sid = 4, timeout_ms = 10, hold = true})
-	r = ipc.wire_reader(ipc.wire_bytes_written(&w))
-	next := proto.dec_next_req(&r)
-	testing.expect(t, ipc.wr_done(&r) && next.sid == 4 && next.timeout_ms == 10 && next.hold)
-
-	w = ipc.wire_writer(buf[:])
-	proto.enc_answer(&w, {sid = 4, id = 9, failed = true, text = "no"})
-	r = ipc.wire_reader(ipc.wire_bytes_written(&w))
-	ans := proto.dec_answer(&r)
-	testing.expect(t, ipc.wr_done(&r) && ans.sid == 4 && ans.id == 9 && ans.failed && ans.text == "no")
-
-	m := proto.Result_Request{wait = true, follow = true, timeout_ms = 3, n_ids = 2}
-	m.ids[0], m.ids[1] = 5, 6
-	w = ipc.wire_writer(buf[:])
-	proto.enc_result_req(&w, m)
-	r = ipc.wire_reader(ipc.wire_bytes_written(&w))
-	got := proto.dec_result_req(&r)
-	testing.expect(t, ipc.wr_done(&r) && got.wait && got.follow && got.n_ids == 2 && got.ids[1] == 6)
-
-	w = ipc.wire_writer(buf[:])
-	proto.enc_unlisten(&w, {sid = 4, req = 12})
-	r = ipc.wire_reader(ipc.wire_bytes_written(&w))
-	un := proto.dec_unlisten(&r)
-	testing.expect(t, ipc.wr_done(&r) && un.sid == 4 && un.req == 12)
-
-	w = ipc.wire_writer(buf[:])
-	proto.enc_request_ended(&w, {sid = 4, id = 9, status = .Timeout})
-	r = ipc.wire_reader(ipc.wire_bytes_written(&w))
-	ended := proto.dec_request_ended(&r)
-	testing.expect(t, ipc.wr_done(&r) && ended.sid == 4 && ended.id == 9 && ended.status == .Timeout)
+	m_tid, m_seq, has_t, mok := proto.queue_parse_msg_id("54#7.3")
+	testing.expect(t, mok && has_t && m_tid.session == 54 && m_tid.seq == 7 && m_seq == 3)
+	_, m_seq2, has_t2, mok2 := proto.queue_parse_msg_id("3")
+	testing.expect(t, mok2 && !has_t2 && m_seq2 == 3)
+	for bad in ([]string{"", "0", "54#7.", "54#7.0", ".3"}) {
+		_, _, _, bok := proto.queue_parse_msg_id(bad)
+		testing.expectf(t, !bok, "msg id %q must be rejected", bad)
+	}
 }
 
 @(test)
-test_msg_request_rejects_truncated_and_out_of_range :: proc(t: ^testing.T) {
+test_msg_queue_roundtrips :: proc(t: ^testing.T) {
+	buf: [1024]u8
+	w := ipc.wire_writer(buf[:])
+	proto.enc_queue_tell_req(&w, {session = 54, seq = 7, from = 2, action = .Reply, urgency = .High, timeout_ms = 5000, text = "40%"})
+	r := ipc.wire_reader(ipc.wire_bytes_written(&w))
+	tell := proto.dec_queue_tell_req(&r)
+	testing.expect(t, ipc.wr_done(&r) && tell.session == 54 && tell.seq == 7 && tell.from == 2 && tell.action == .Reply && tell.urgency == .High && tell.text == "40%")
+
+	w = ipc.wire_writer(buf[:])
+	proto.enc_queue_tell_res(&w, {session = 54, seq = 7, msg_seq = 3, state = .Claimed, urgency = .Critical, done_result = .None})
+	r = ipc.wire_reader(ipc.wire_bytes_written(&w))
+	tres := proto.dec_queue_tell_res(&r)
+	testing.expect(t, ipc.wr_done(&r) && tres.session == 54 && tres.seq == 7 && tres.msg_seq == 3 && tres.state == .Claimed && tres.urgency == .Critical)
+
+	w = ipc.wire_writer(buf[:])
+	proto.enc_queue_list_req(&w, {session = 54, filter_state = u8(proto.Queue_State.Pending), filter_urgency = u8(proto.Queue_Urgency.High)})
+	r = ipc.wire_reader(ipc.wire_bytes_written(&w))
+	lreq := proto.dec_queue_list_req(&r)
+	testing.expect(t, ipc.wr_done(&r) && lreq.session == 54 && lreq.filter_state == u8(proto.Queue_State.Pending))
+
+	summary := proto.Queue_Task_Summary{
+		session = 54, seq = 7, from = 2, state = .Claimed, urgency = .High,
+		claimer_session = 55, claimer_principal = "local", msg_count = 2, text = "build",
+	}
+	w = ipc.wire_writer(buf[:])
+	proto.enc_queue_list_res(&w, {session = 54, cap = 64, max_claim = 4, tasks = {summary}})
+	r = ipc.wire_reader(ipc.wire_bytes_written(&w))
+	lres := proto.dec_queue_list_res(&r)
+	testing.expect(t, ipc.wr_done(&r) && lres.cap == 64 && len(lres.tasks) == 1 && lres.tasks[0].claimer_session == 55)
+
+	w = ipc.wire_writer(buf[:])
+	proto.enc_queue_show_res(&w, {task = summary, messages = {{seq = 1, from = 2, text = "build"}, {seq = 2, from = 55, text = "40%"}}})
+	r = ipc.wire_reader(ipc.wire_bytes_written(&w))
+	sres := proto.dec_queue_show_res(&r)
+	testing.expect(t, ipc.wr_done(&r) && len(sres.messages) == 2 && sres.messages[1].text == "40%")
+
+	w = ipc.wire_writer(buf[:])
+	proto.enc_queue_claim_req(&w, {session = 54, seq = 0, worker_session = 55, max_count = 4, timeout_ms = 1000, no_wait = true})
+	r = ipc.wire_reader(ipc.wire_bytes_written(&w))
+	creq := proto.dec_queue_claim_req(&r)
+	testing.expect(t, ipc.wr_done(&r) && creq.worker_session == 55 && creq.max_count == 4 && creq.no_wait)
+
+	w = ipc.wire_writer(buf[:])
+	proto.enc_queue_wait_req(&w, {session = 54, seq = 7, since_msg = 1, timeout_ms = 2000, wait_for = .Reply})
+	r = ipc.wire_reader(ipc.wire_bytes_written(&w))
+	wreq := proto.dec_queue_wait_req(&r)
+	testing.expect(t, ipc.wr_done(&r) && wreq.wait_for == .Reply && wreq.since_msg == 1)
+
+	w = ipc.wire_writer(buf[:])
+	proto.enc_queue_set_req(&w, {session = 54, max_claim = 2, cap = 16})
+	r = ipc.wire_reader(ipc.wire_bytes_written(&w))
+	setr := proto.dec_queue_set_req(&r)
+	testing.expect(t, ipc.wr_done(&r) && setr.max_claim == 2 && setr.cap == 16)
+}
+
+@(test)
+test_msg_queue_rejects_truncated_and_out_of_range :: proc(t: ^testing.T) {
 	buf: [512]u8
 	w := ipc.wire_writer(buf[:])
-	proto.enc_tell_result(&w, {id = 1, phase = .Accepted, text = "x"})
+	proto.enc_queue_tell_res(&w, {session = 1, seq = 1, msg_seq = 1, state = .Pending, urgency = .Normal})
 	full := ipc.wire_bytes_written(&w)
 	for cut in 0 ..< len(full) {
 		r := ipc.wire_reader(full[:cut])
-		_ = proto.dec_tell_result(&r)
-		testing.expect(t, !ipc.wr_done(&r), "a truncated result never decodes")
+		_ = proto.dec_queue_tell_res(&r)
+		testing.expect(t, !ipc.wr_done(&r), "truncated tell result rejected")
 	}
-	bad := [?]u8{1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
-	bad[8] = 0 // phase 0 is not a phase
-	r := ipc.wire_reader(bad[:])
-	_ = proto.dec_tell_result(&r)
-	testing.expect(t, !r.ok, "phase 0 rejected")
-	bad[8], bad[10] = u8(proto.Tell_Phase.Finished), 200 // status out of range
-	r = ipc.wire_reader(bad[:])
-	_ = proto.dec_tell_result(&r)
-	testing.expect(t, !r.ok, "status out of range rejected")
 
-	for n in ([]u32{0, proto.RESULT_MAX_IDS + 1}) {
-		w = ipc.wire_writer(buf[:])
-		ipc.ww_bool(&w, false); ipc.ww_bool(&w, false); ipc.ww_u32(&w, 0); ipc.ww_u32(&w, n)
-		for _ in 0 ..< n do ipc.ww_u64(&w, 1)
-		r = ipc.wire_reader(ipc.wire_bytes_written(&w))
-		_ = proto.dec_result_req(&r)
-		testing.expectf(t, !r.ok, "a RESULT naming %d ids is rejected", n)
-	}
 	w = ipc.wire_writer(buf[:])
-	ipc.ww_u32(&w, 1); ipc.ww_u64(&w, 1); ipc.ww_u8(&w, 99)
+	ipc.ww_u32(&w, 1); ipc.ww_u32(&w, 1); ipc.ww_u32(&w, 0); ipc.ww_u8(&w, 99); ipc.ww_u8(&w, 1); ipc.ww_u32(&w, 0); ipc.ww_str(&w, "x")
+	r := ipc.wire_reader(ipc.wire_bytes_written(&w))
+	_ = proto.dec_queue_tell_req(&r)
+	testing.expect(t, !r.ok, "out-of-range action rejected")
+
+	w = ipc.wire_writer(buf[:])
+	ipc.ww_u32(&w, 1); ipc.ww_u32(&w, proto.QUEUE_MAX_CLAIM_MAX + 1); ipc.ww_u32(&w, 10)
 	r = ipc.wire_reader(ipc.wire_bytes_written(&w))
-	_ = proto.dec_request_ended(&r)
-	testing.expect(t, !r.ok, "an ended status out of range is rejected")
+	_ = proto.dec_queue_set_req(&r)
+	testing.expect(t, !r.ok, "max_claim over limit rejected")
 }

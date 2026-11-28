@@ -117,57 +117,142 @@ function P:lease_mode(sess, pass) return op("lease_mode", { id = id_of(sess), pa
 -- lease_events(sess): a stream of {kind = human|takeover|exited|removed, interrupt, bytes, …}
 function P:lease_events(sess) return K.stream("lease_events", id_of(sess)) end
 
--- requests -----------------------------------------------------------------
--- One party asks a session (tell); a worker of it takes the request
--- (next_request), may report on it (progress) and answers it (answer). With
--- no worker waiting a tell is refused at once: there is no queue.
+-- queue (internal per-session broker) --------------------------------------
+-- IDs: session 54 · task 54#7 · thread message 54#7.3.
 
-local ENDS = { failed = "failed", cancelled = "cancelled", timeout = "timeout", error = "failed" }
+local function parse_task_str(s)
+  local a, b = s:match("^(%d+)#(%d+)$")
+  a, b = tonumber(a), tonumber(b)
+  if not a or not b or a <= 0 or b <= 0 then return nil end
+  return { session = math.floor(a), seq = math.floor(b) }
+end
 
--- tell(sess, text, {timeout = s, parent = request, progress = fn(note)}): its
--- answer's text (and the result {id, status, text, progress}); a refusal,
--- failure, timeout or cancel is an error. Stopping to wait cancels it.
-function P:tell(sess, text, opts)
+local function task_of(req)
+  if type(req) == "string" then
+    local t = parse_task_str(req)
+    if t then return t end
+  elseif type(req) == "table" then
+    if math.type(req.session) == "integer" and math.type(req.seq) == "integer" and req.session > 0 and req.seq > 0 then
+      return { session = req.session, seq = req.seq }
+    end
+    if type(req.id) == "string" then
+      local t = parse_task_str(req.id)
+      if t then return t end
+    end
+  end
+  error("a task is 'session#seq' or {session = …, seq = …}", 3)
+end
+
+local function target_of(self, target)
+  if target == nil then
+    if not self.session_id then error("which session? (pass a session id or run inside a term session)", 3) end
+    return self.session_id, 0
+  end
+  if type(target) == "string" then
+    local t = parse_task_str(target)
+    if not t then error("bad task id: " .. target, 3) end
+    return t.session, t.seq
+  end
+  if type(target) == "table" then
+    if math.type(target.seq) == "integer" and target.seq > 0 then
+      local t = task_of(target)
+      return t.session, t.seq
+    end
+    if type(target.id) == "string" and target.id:find("#", 1, true) then
+      local t = task_of(target)
+      return t.session, t.seq
+    end
+  end
+  return id_of(target), 0
+end
+
+-- tell(session|nil, text, {urgency, timeout}) -> {id, session, seq, msg_seq, state, urgency}
+-- tell(req, text) -> reply in thread ({id, msg_id, msg_seq, …})
+-- tell(req, [text,] {done = "ok"|"fail"}) | tell(req, {cancel = true})
+function P:tell(target, text, opts)
+  if type(text) == "table" and opts == nil then opts, text = text, "" end
   opts = opts or {}
-  if type(text) ~= "string" then error("tell takes a text", 2) end
-  local s = K.stream("tell", { id = id_of(sess), body = text, timeout = opts.timeout and seconds(opts.timeout, "tell's timeout") or 0, parent = opts.parent or 0 })
-  local res
-  for ev in s:iter() do
-    if ev.final then res = ev elseif opts.progress then opts.progress(ev.progress) end
+  local sid, seq = target_of(self, target)
+  local action
+  if opts.cancel then
+    if seq == 0 then error("tell --cancel requires a task id", 2) end
+    action = "cancel"
+  elseif opts.done == "ok" or opts.done == "fail" then
+    if seq == 0 then error("tell --done requires a task id", 2) end
+    action = opts.done == "ok" and "done_ok" or "done_fail"
+  elseif opts.done ~= nil then
+    error("tell: done must be 'ok' or 'fail'", 2)
+  elseif seq > 0 then
+    action = "reply"
+  else
+    action = "create"
   end
-  if res.reject then error(term.error("refused", res.reason), 0) end
-  if res.status == "done" then return res.text, res end
-  error(term.error(ENDS[res.status] or "failed", res.text ~= "" and res.text or ("the request " .. res.status)), 0)
-end
--- next_request(sess, {timeout = s}): the next request to sess, which the
--- program takes and holds ({id, session, from, parent, body}); nil when none
--- came in time. It ends with an error when the program ends unanswered.
-function P:next_request(sess, opts)
-  local t = opts and opts.timeout
-  local id = id_of(sess)
-  local req = op("next_request", { id = id, timeout = t ~= nil and seconds(t, "next_request's timeout") or 0 })
-  if req then req.session = id end
-  return req
-end
-local function request_of(req)
-  if type(req) ~= "table" or math.type(req.id) ~= "integer" or math.type(req.session) ~= "integer" then
-    error("a request is what next_request gave", 3)
+  if (action == "create" or action == "reply") and type(text) ~= "string" then
+    error("tell takes a text string", 2)
   end
-  return req
+  return op("tell", {
+    session = sid, seq = seq, action = action,
+    urgency = opts.urgency or "",
+    timeout = opts.timeout and seconds(opts.timeout, "tell's timeout") or 0,
+    text = text and tostring(text) or "",
+  })
 end
--- answer(req, text, {failed = true}): the request ends with text
-function P:answer(req, text, opts)
-  req = request_of(req)
-  return op("answer", { session = req.session, id = req.id, text = tostring(text or ""), failed = opts and opts.failed == true })
+
+function P:queue_list(sess, opts)
+  opts = opts or {}
+  local sid, seq = target_of(self, sess)
+  if seq ~= 0 then error("queue_list takes a session", 2) end
+  return op("queue_list", { session = sid, state = opts.state or "", urgency = opts.urgency or "" })
 end
--- progress(req, text): its sender hears how it goes (the last note counts)
-function P:progress(req, text)
-  req = request_of(req)
-  return op("progress", { session = req.session, id = req.id, text = tostring(text) })
+
+function P:queue_show(req, opts)
+  local t = task_of(req)
+  return op("queue_show", { session = t.session, seq = t.seq, since = opts and opts.since or 0 })
 end
--- request_ends(sess): a stream of {id, session, status} for requests the
--- program took that ended without its answer (cancelled, timed out, …)
-function P:request_ends(sess) return K.stream("request_ends", id_of(sess)) end
+
+function P:queue_claim(target, opts)
+  opts = opts or {}
+  local sid, seq = target_of(self, target)
+  local t = opts.timeout
+  local tasks = op("queue_claim", {
+    session = sid, seq = seq,
+    max = opts.max or 1,
+    timeout = t ~= nil and seconds(t, "queue_claim's timeout") or 0,
+    no_wait = opts.no_wait == true,
+  })
+  if tasks == nil then return nil end
+  if opts.max ~= nil then return tasks end
+  return tasks[1]
+end
+
+function P:queue_release(req)
+  local t = task_of(req)
+  return op("queue_release", { session = t.session, seq = t.seq })
+end
+
+function P:queue_wait(req, opts)
+  opts = opts or {}
+  local t = task_of(req)
+  local wf = opts["for"] or opts.wait_for or "done"
+  return op("queue_wait", {
+    session = t.session, seq = t.seq, wait_for = wf,
+    since = opts.since or 0,
+    timeout = opts.timeout and seconds(opts.timeout, "queue_wait's timeout") or 0,
+  })
+end
+
+function P:queue_set(sess, opts)
+  opts = opts or {}
+  local sid, seq = target_of(self, sess)
+  if seq ~= 0 then error("queue_set takes a session", 2) end
+  return op("queue_set", { session = sid, max_claim = opts.max_claim or 0, cap = opts.cap or 0 })
+end
+
+-- tasks(sess, opts): iterator yielding claimed tasks until nil (program event loop helper).
+function P:tasks(sess, opts)
+  local claim_opts = opts and { timeout = opts.timeout, no_wait = opts.no_wait } or nil
+  return function() return self:queue_claim(sess, claim_opts) end
+end
 
 -- adapter(argv, {cwd}): runs an adapter process (term.transport's
 -- protocol bridge) with its control channel on fd 3; a stream of the

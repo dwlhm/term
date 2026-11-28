@@ -15,16 +15,14 @@ import lua "../../platform/lua"
 
 // Op: native work a fiber waits for, or a stream it reads.
 Op :: struct {
-	id:       u64,
-	kind:     Op_Kind,
-	deadline: time.Tick,  // when it ends by itself ({}: never)
-	ticket:   ipc.Ticket, // .Core: the request it waits for
-	push:     Push_Value, // .Core: how the answer becomes a Lua value
-	timed_out: Push_Value, // .Core: a FAIL Timeout is an answer too (nil: an error)
-	session:  u32,        // .Lease_Events, .Request_Ends, .Next: whose
-	request:  u64,        // .Tell: its request id, once accepted
-	orphan:   bool,       // .Tell: its fiber gave up before the id came (cancelled when it does)
-	adapter:  ^Adapter,   // .Adapter: its process and control socket (owned)
+	id:        u64,
+	kind:      Op_Kind,
+	deadline:  time.Tick,  // when it ends by itself ({}: never)
+	ticket:    ipc.Ticket, // .Core, .Queue_Claim: the request it waits for
+	push:      Push_Value, // how the answer becomes a Lua value
+	timed_out: Push_Value, // a FAIL Timeout is an answer too (nil: an error)
+	session:   u32,        // .Lease_Events, .Queue_Claim: whose
+	adapter:   ^Adapter,   // .Adapter: its process and control socket (owned)
 }
 
 Op_Kind :: enum u8 {
@@ -32,9 +30,7 @@ Op_Kind :: enum u8 {
 	Input,        // the program's stdin is readable (or deadline: nil)
 	Core,         // a request to the session core
 	Lease_Events, // a stream: what happens to a lease the program holds
-	Next,         // a NEXT: the next request to a session (withdrawn when dropped)
-	Tell,         // a stream: a TELL's progress notes, then its result (cancelled when dropped)
-	Request_Ends, // a stream: requests the program took that ended without its answer
+	Queue_Claim,  // a blocking QUEUE_CLAIM (withdrawn when dropped)
 	Adapter,      // a stream: the OPENs of an adapter process (ended with it when dropped)
 }
 
@@ -81,8 +77,10 @@ _START := [?]struct {
 	{"snapshot", op_start_snapshot}, {"settle", op_start_settle}, {"act", op_start_act},
 	{"lease", op_start_lease}, {"release", op_start_release}, {"lease_mode", op_start_lease_mode},
 	{"lease_events", op_start_lease_events},
-	{"tell", op_start_tell}, {"next_request", op_start_next_request},
-	{"answer", op_start_answer}, {"progress", op_start_progress}, {"request_ends", op_start_request_ends},
+	{"tell", op_start_tell},
+	{"queue_list", op_start_queue_list}, {"queue_show", op_start_queue_show},
+	{"queue_claim", op_start_queue_claim}, {"queue_release", op_start_queue_release},
+	{"queue_wait", op_start_queue_wait}, {"queue_set", op_start_queue_set},
 	{"adapter", op_start_adapter},
 }
 

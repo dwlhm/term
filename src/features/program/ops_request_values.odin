@@ -1,9 +1,7 @@
 package feature_program
 
-// The Lua values request answers become (ops_request.odin).
+// Lua value pushers for internal per-session queue answers (ops_request.odin).
 
-import "core:fmt"
-import "core:strings"
 import proto "../session_proto"
 import ipc "../../platform/ipc"
 import lua "../../platform/lua"
@@ -13,69 +11,92 @@ push_nil :: proc(L: ^lua.State, payload: []u8) -> bool {
 	return true
 }
 
-// push_tell: a tell stream's value: {progress = text} for a note; the result
-// {final = true, id, to, status = done|failed|cancelled|timeout|error, text,
-// progress} or, rejected, {final = true, reject = empty|too_large|busy|…,
-// reason}.
-push_tell :: proc(L: ^lua.State, payload: []u8) -> bool {
+push_tell_result :: proc(L: ^lua.State, payload: []u8) -> bool {
 	r := ipc.wire_reader(payload)
-	res := proto.dec_tell_result(&r)
+	res := proto.dec_queue_tell_res(&r)
 	if !ipc.wr_done(&r) do return false
+	tid := proto.Queue_Task_Id{res.session, res.seq}
 	lua.createtable(L, 0, 8)
-	if res.phase == .Progress {
-		set_str(L, "progress", res.progress)
-		return true
-	}
-	set_bool(L, "final", true)
-	set_int(L, "id", int(res.id))
-	set_int(L, "to", int(res.to))
-	if res.phase == .Rejected {
-		set_str(L, "reject", _lower(res.reject))
-		set_str(L, "reason", _reject_reason(res))
-		return true
-	}
-	set_str(L, "status", _lower(res.status))
-	set_str(L, "text", res.text)
-	set_str(L, "progress", res.progress)
+	set_str(L, "id", proto.queue_format_task_id(tid))
+	set_int(L, "session", int(res.session))
+	set_int(L, "seq", int(res.seq))
+	set_int(L, "msg_seq", int(res.msg_seq))
+	if res.msg_seq > 0 do set_str(L, "msg_id", proto.queue_format_msg_id(tid, res.msg_seq))
+	set_str(L, "state", proto.queue_state_name(res.state))
+	set_str(L, "urgency", proto.queue_urgency_name(res.urgency))
+	set_str(L, "done_result", proto.queue_done_name(res.done_result))
 	return true
 }
 
-// push_next_request: {id, from (0 = outside term), parent, body}.
-push_next_request :: proc(L: ^lua.State, payload: []u8) -> bool {
+push_queue_list :: proc(L: ^lua.State, payload: []u8) -> bool {
 	r := ipc.wire_reader(payload)
-	m := proto.dec_next_result(&r)
+	res := proto.dec_queue_list_res(&r, context.temp_allocator)
 	if !ipc.wr_done(&r) do return false
-	lua.createtable(L, 0, 5)
-	set_int(L, "id", int(m.id))
-	set_int(L, "from", int(m.from))
-	set_int(L, "parent", int(m.parent))
-	set_str(L, "body", m.body)
+	lua.createtable(L, i32(len(res.tasks)), 0)
+	for t, i in res.tasks {
+		_push_task_summary(L, t)
+		lua.rawseti(L, -2, lua.Integer(i + 1))
+	}
 	return true
 }
 
-// push_request_ended: {id, session, status}.
-push_request_ended :: proc(L: ^lua.State, payload: []u8) -> bool {
+push_queue_show :: proc(L: ^lua.State, payload: []u8) -> bool {
 	r := ipc.wire_reader(payload)
-	ev := proto.dec_request_ended(&r)
+	res := proto.dec_queue_show_res(&r, context.temp_allocator)
 	if !ipc.wr_done(&r) do return false
-	lua.createtable(L, 0, 3)
-	set_int(L, "id", int(ev.id))
-	set_int(L, "session", int(ev.sid))
-	set_str(L, "status", _lower(ev.status))
+	tid := proto.Queue_Task_Id{res.task.session, res.task.seq}
+	_push_task_summary(L, res.task)
+	lua.createtable(L, i32(len(res.messages)), 0)
+	for m, i in res.messages {
+		lua.createtable(L, 0, 4)
+		set_str(L, "id", proto.queue_format_msg_id(tid, m.seq))
+		set_int(L, "seq", int(m.seq))
+		set_int(L, "from", int(m.from))
+		set_str(L, "text", m.text)
+		lua.rawseti(L, -2, lua.Integer(i + 1))
+	}
+	lua.setfield(L, -2, "messages")
+	return true
+}
+
+push_queue_claim :: proc(L: ^lua.State, payload: []u8) -> bool {
+	r := ipc.wire_reader(payload)
+	res := proto.dec_queue_claim_res(&r, context.temp_allocator)
+	if !ipc.wr_done(&r) do return false
+	lua.createtable(L, i32(len(res.tasks)), 0)
+	for t, i in res.tasks {
+		_push_task_summary(L, t)
+		lua.rawseti(L, -2, lua.Integer(i + 1))
+	}
+	return true
+}
+
+push_queue_wait :: proc(L: ^lua.State, payload: []u8) -> bool {
+	r := ipc.wire_reader(payload)
+	res := proto.dec_queue_wait_res(&r)
+	if !ipc.wr_done(&r) do return false
+	tid := proto.Queue_Task_Id{res.task.session, res.task.seq}
+	_push_task_summary(L, res.task)
+	set_int(L, "last_msg_seq", int(res.last_msg_seq))
+	if res.last_msg_seq > 0 do set_str(L, "last_msg_id", proto.queue_format_msg_id(tid, res.last_msg_seq))
+	set_int(L, "last_msg_from", int(res.last_msg_from))
+	set_str(L, "last_msg_text", res.last_msg_text)
 	return true
 }
 
 @(private = "file")
-_lower :: proc(v: any) -> string { return strings.to_lower(fmt.tprint(v), context.temp_allocator) }
-
-@(private = "file")
-_reject_reason :: proc(res: proto.Tell_Result) -> string {
-	switch res.reject {
-	case .None, .Busy:   return fmt.tprintf("session %d is busy: its workers are all taken", res.to)
-	case .Not_Listening: return fmt.tprintf("session %d takes no requests: no worker waits for one", res.to)
-	case .Empty:         return "empty request"
-	case .Too_Large:     return fmt.tprintf("request over %d bytes", proto.TELL_BODY_MAX)
-	case .Full:          return "too many requests in flight"
-	}
-	return "rejected"
+_push_task_summary :: proc(L: ^lua.State, t: proto.Queue_Task_Summary) {
+	tid := proto.Queue_Task_Id{t.session, t.seq}
+	lua.createtable(L, 0, 12)
+	set_str(L, "id", proto.queue_format_task_id(tid))
+	set_int(L, "session", int(t.session))
+	set_int(L, "seq", int(t.seq))
+	set_int(L, "from", int(t.from))
+	set_str(L, "state", proto.queue_state_name(t.state))
+	set_str(L, "urgency", proto.queue_urgency_name(t.urgency))
+	set_str(L, "done_result", proto.queue_done_name(t.done_result))
+	set_int(L, "claimer_session", int(t.claimer_session))
+	set_str(L, "claimer_principal", t.claimer_principal)
+	set_int(L, "msg_count", int(t.msg_count))
+	set_str(L, "text", t.text)
 }

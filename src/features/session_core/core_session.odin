@@ -25,6 +25,7 @@ _session_new :: proc(c: ^Core, id: u32, holder: int, size: proto.Size_Msg) -> ^C
 	for &s in c.sessions {
 		if s.used do continue
 		s = {used = true, id = id, holder = holder, started_unix = _now_unix(), output_ns = _now(), size = size, sm = sm_init()}
+		qsm_init(&s.queue, id)
 		s.link = {core = c, id = id}
 		s.sess = session.session_create(size, {
 			write       = _link_write,
@@ -217,6 +218,7 @@ core_session_free :: proc(c: ^Core, s: ^Core_Session) {
 	for &a in s.attaches do core_sync_release(&a)
 	core_stitch_free(s)
 	delete(s.lease.held) // a lease still open when the session goes
+	qsm_destroy(&s.queue)
 	for r in s.ref_table do delete(r.text)
 	delete(s.ref_table)
 	if s.sess != nil do session.session_destroy(s.sess)

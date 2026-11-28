@@ -93,6 +93,7 @@ Core_Session :: struct {
 	output_ns:         i64, // when its program last printed (or the session began)
 	last_sigint_ns:    i64, // last SIGINT sent (cancel throttle C7)
 	lease:             Core_Lease, // an automation holding its input (core_auto_lease.odin)
+	queue:             Session_Queue, // internal per-session task queue (core_queue_sm.odin)
 	gen:               u64, // screen generation: +1 per output chunk or resize (MSG_SNAPSHOT / MSG_SETTLE)
 	input_gen:         u64, // screen generation when input was last received (ACT, send, window typing)
 	prompt_gen:        u64, // screen generation when OSC 133 prompt was last observed

@@ -1,103 +1,148 @@
 package feature_program
 
-// Native ops on requests (session_proto/msg_request.odin): tell, a stream of
-// its progress notes and then its result; next_request, one request to a
-// session the program takes and holds (it ends when the program does);
-// answer and progress on one it took; request_ends, a stream of the requests
-// it took that ended without its answer. A fiber that stops waiting does not
-// leave work behind: its NEXT is withdrawn (UNLISTEN), its TELL cancelled.
+// Native ops for the internal per-session queue (G5: one definition per catalog verb).
 
 import proto "../session_proto"
 import ipc "../../platform/ipc"
 import lua "../../platform/lua"
 
-// op_start_tell: {id, body, timeout = s, parent}; from = the program's own
-// session (a request it sends while serving one serves that one).
 op_start_tell :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) {
-	id := session_arg(L) or_else 0
-	if id == 0 do return {}, "tell takes a session"
-	body := field_str(L, 2, "body")
-	if len(body) > proto.TELL_BODY_MAX do return {}, "tell: the text is over 16 KiB"
+	sid := u32(field_num(L, 2, "session"))
+	if sid == 0 do return {}, "tell takes a session or task"
+	seq := u32(field_num(L, 2, "seq"))
+	action, act_ok := _tell_action(field_str(L, 2, "action"))
+	if !act_ok do return {}, "tell: invalid action"
+	urg := proto.Queue_Urgency.Normal
+	if u_str := field_str(L, 2, "urgency"); len(u_str) > 0 {
+		u, u_ok := proto.queue_urgency_parse(u_str)
+		if !u_ok do return {}, "tell: urgency must be low|normal|high|critical"
+		urg = u
+	}
+	text := field_str(L, 2, "text")
+	if len(text) > proto.QUEUE_TEXT_MAX do return {}, "tell: text exceeds 16 KiB"
 	timeout := field_num(L, 2, "timeout")
 	if timeout < 0 do return {}, "tell: timeout is ≥ 0"
-	msg := make([]u8, len(body) + 64, context.temp_allocator)
+	msg := make([]u8, len(text) + 64, context.temp_allocator)
 	w := ipc.wire_writer(msg)
-	proto.enc_tell_req(&w, {to = id, from = pg.opts.session, timeout_ms = _ms(timeout), parent = u64(field_num(L, 2, "parent")), wait = true, body = body})
-	op, err := core_start(pg, proto.MSG_TELL, ipc.wire_bytes_written(&w), push_tell)
-	op.kind = .Tell
-	return op, err
+	proto.enc_queue_tell_req(&w, {
+		session = sid, seq = seq, from = pg.opts.session,
+		action = action, urgency = urg, timeout_ms = _ms(timeout), text = text,
+	})
+	return core_start(pg, proto.MSG_TELL, ipc.wire_bytes_written(&w), push_tell_result)
 }
 
-// op_start_next_request: {id, timeout = s}: the next request to the session
-// ({id, session, from, parent, body}), nil when none came in time.
-op_start_next_request :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) {
-	id := session_arg(L) or_else 0
-	if id == 0 do return {}, "next_request takes a session"
-	timeout := field_num(L, 2, "timeout")
-	if timeout < 0 do return {}, "next_request: timeout is ≥ 0"
+op_start_queue_list :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) {
+	sid := u32(field_num(L, 2, "session"))
+	if sid == 0 do return {}, "queue_list takes a session"
+	fs, fu: u8
+	if s := field_str(L, 2, "state"); len(s) > 0 {
+		st, ok := proto.queue_state_parse(s)
+		if !ok do return {}, "queue_list: invalid state filter"
+		fs = u8(st)
+	}
+	if u := field_str(L, 2, "urgency"); len(u) > 0 {
+		urg, ok := proto.queue_urgency_parse(u)
+		if !ok do return {}, "queue_list: invalid urgency filter"
+		fu = u8(urg)
+	}
 	b: [16]u8
 	w := ipc.wire_writer(b[:])
-	proto.enc_next_req(&w, {sid = id, timeout_ms = _ms(timeout), hold = true})
-	op, err := core_start(pg, proto.MSG_NEXT, ipc.wire_bytes_written(&w), push_next_request)
-	op.kind, op.session, op.timed_out = .Next, id, push_nil
+	proto.enc_queue_list_req(&w, {session = sid, filter_state = fs, filter_urgency = fu})
+	return core_start(pg, proto.MSG_QUEUE_LIST, ipc.wire_bytes_written(&w), push_queue_list)
+}
+
+op_start_queue_show :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) {
+	sid, seq := u32(field_num(L, 2, "session")), u32(field_num(L, 2, "seq"))
+	if sid == 0 || seq == 0 do return {}, "queue_show takes a task id"
+	since := u32(field_num(L, 2, "since"))
+	b: [16]u8
+	w := ipc.wire_writer(b[:])
+	proto.enc_queue_show_req(&w, {session = sid, seq = seq, since_msg = since})
+	return core_start(pg, proto.MSG_QUEUE_SHOW, ipc.wire_bytes_written(&w), push_queue_show)
+}
+
+op_start_queue_claim :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) {
+	sid := u32(field_num(L, 2, "session"))
+	if sid == 0 do return {}, "queue_claim takes a session or task"
+	seq := u32(field_num(L, 2, "seq"))
+	max_n := u32(field_num(L, 2, "max", 1))
+	if max_n == 0 || max_n > proto.QUEUE_MAX_CLAIM_MAX do return {}, "queue_claim: max out of range"
+	timeout := field_num(L, 2, "timeout")
+	if timeout < 0 do return {}, "queue_claim: timeout is ≥ 0"
+	no_wait := field_bool(L, 2, "no_wait")
+	b: [32]u8
+	w := ipc.wire_writer(b[:])
+	proto.enc_queue_claim_req(&w, {
+		session = sid, seq = seq, worker_session = pg.opts.session,
+		max_count = max_n, timeout_ms = _ms(timeout), no_wait = no_wait,
+	})
+	op, err := core_start(pg, proto.MSG_QUEUE_CLAIM, ipc.wire_bytes_written(&w), push_queue_claim)
+	op.kind, op.session, op.timed_out = .Queue_Claim, sid, push_nil
 	return op, err
 }
 
-// op_start_answer / op_start_progress: {session, id, text, failed}.
-op_start_answer :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) { return _answer(pg, L, proto.MSG_ANSWER) }
-op_start_progress :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) { return _answer(pg, L, proto.MSG_PROGRESS) }
-
-@(private = "file")
-_answer :: proc(pg: ^Program, L: ^lua.State, kind: u8) -> (Op, string) {
-	sid, id := u32(field_num(L, 2, "session")), u64(field_num(L, 2, "id"))
-	if sid == 0 || id == 0 do return {}, "answer and progress take a request ({id, session, …} as next_request gives)"
-	text := field_str(L, 2, "text")
-	msg := make([]u8, len(text) + 32, context.temp_allocator)
-	w := ipc.wire_writer(msg)
-	proto.enc_answer(&w, {sid = sid, id = id, failed = field_bool(L, 2, "failed"), text = text})
-	return core_start(pg, kind, ipc.wire_bytes_written(&w), push_true)
+op_start_queue_release :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) {
+	sid, seq := u32(field_num(L, 2, "session")), u32(field_num(L, 2, "seq"))
+	if sid == 0 || seq == 0 do return {}, "queue_release takes a task id"
+	b: [16]u8
+	w := ipc.wire_writer(b[:])
+	proto.enc_queue_release_req(&w, {session = sid, seq = seq, worker_session = pg.opts.session})
+	return core_start(pg, proto.MSG_QUEUE_RELEASE, ipc.wire_bytes_written(&w), push_true)
 }
 
-// op_start_request_ends: a stream of {id, session, status} for requests to
-// the session the program took that ended without its answer.
-op_start_request_ends :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) {
-	id := session_arg(L) or_else 0
-	if id == 0 do return {}, "request_ends takes a session"
-	if err := core_link(pg); len(err) > 0 do return {}, err
-	return Op{kind = .Request_Ends, session = id}, ""
+op_start_queue_wait :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) {
+	sid, seq := u32(field_num(L, 2, "session")), u32(field_num(L, 2, "seq"))
+	if sid == 0 || seq == 0 do return {}, "queue_wait takes a task id"
+	wf := proto.Queue_Wait_For.Done
+	if f := field_str(L, 2, "wait_for"); f == "reply" do wf = .Reply
+	else if len(f) > 0 && f != "done" do return {}, "queue_wait: for must be done or reply"
+	timeout := field_num(L, 2, "timeout")
+	if timeout < 0 do return {}, "queue_wait: timeout is ≥ 0"
+	since := u32(field_num(L, 2, "since"))
+	b: [32]u8
+	w := ipc.wire_writer(b[:])
+	proto.enc_queue_wait_req(&w, {session = sid, seq = seq, since_msg = since, timeout_ms = _ms(timeout), wait_for = wf})
+	return core_start(pg, proto.MSG_QUEUE_WAIT, ipc.wire_bytes_written(&w), push_queue_wait)
 }
 
-// ops_cancel drops op i, which its fiber no longer waits for: a NEXT is
-// withdrawn; a TELL is cancelled, or once its id is known when it is not yet.
+op_start_queue_set :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) {
+	sid := u32(field_num(L, 2, "session"))
+	if sid == 0 do return {}, "queue_set takes a session"
+	mc, cap := u32(field_num(L, 2, "max_claim")), u32(field_num(L, 2, "cap"))
+	if mc == 0 && cap == 0 do return {}, "queue_set needs max_claim and/or cap"
+	b: [16]u8
+	w := ipc.wire_writer(b[:])
+	proto.enc_queue_set_req(&w, {session = sid, max_claim = mc, cap = cap})
+	return core_start(pg, proto.MSG_QUEUE_SET, ipc.wire_bytes_written(&w), push_true)
+}
+
+// ops_cancel drops op i; a waiting queue claim is withdrawn so it steals no task.
 ops_cancel :: proc(pg: ^Program, i: int) {
 	op := &pg.ops[i]
 	#partial switch op.kind {
-	case .Next:
+	case .Queue_Claim:
 		b: [8]u8
 		w := ipc.wire_writer(b[:])
-		proto.enc_unlisten(&w, {sid = op.session, req = u32(op.ticket)})
-		_send_only(pg, proto.MSG_UNLISTEN, ipc.wire_bytes_written(&w))
-	case .Tell:
-		if op.request == 0 {
-			op.orphan = true // its Accepted comes: cancelled then (core.odin)
-			return
-		}
-		ops_cancel_request(pg, op.request)
+		proto.enc_queue_unclaim_wait(&w, {session = op.session, req = u32(op.ticket)})
+		_send_only(pg, proto.MSG_QUEUE_UNCLAIM_WAIT, ipc.wire_bytes_written(&w))
 	case .Adapter:
 		adapter_drop(op.adapter)
 	}
-	ordered_remove(&pg.ops, i) // a core answer that still comes finds no op
+	ordered_remove(&pg.ops, i)
 }
 
-// ops_cancel_request cancels request id (a TELL its fiber gave up on).
-ops_cancel_request :: proc(pg: ^Program, id: u64) {
-	b: [8]u8
-	w := ipc.wire_writer(b[:])
-	ipc.ww_u64(&w, id)
-	_send_only(pg, proto.MSG_CANCEL, ipc.wire_bytes_written(&w))
+@(private = "file")
+_tell_action :: proc(s: string) -> (proto.Queue_Tell_Action, bool) {
+	switch s {
+	case "create":    return .Create, true
+	case "reply":     return .Reply, true
+	case "done_ok":   return .Done_Ok, true
+	case "done_fail": return .Done_Fail, true
+	case "cancel":    return .Cancel, true
+	}
+	return {}, false
 }
 
-// _send_only sends a request whose answer nobody waits for (it finds no op).
 @(private = "file")
 _send_only :: proc(pg: ^Program, kind: u8, body: []u8) {
 	if pg.core_open do _, _ = ipc.client_start(&pg.core, kind, body)

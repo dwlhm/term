@@ -77,6 +77,8 @@ test_dispatch_termctl_by_basename :: proc(t: ^testing.T) {
 		{"termctl", "program", "--help"},
 		{"termctl", "skill", "--help"},
 		{"termctl", "studio", "--help"},
+		{"termctl", "tell", "--help"},
+		{"termctl", "queue", "--help"},
 		{"termctl", "--version"},
 	}
 	for argv in ok_cases {
@@ -92,6 +94,10 @@ test_dispatch_termctl_by_basename :: proc(t: ^testing.T) {
 		{"termctl", "split", "right"},
 		{"termctl", "tab"},
 		{"termctl", "quit"},
+		{"termctl", "next"},
+		{"termctl", "answer"},
+		{"termctl", "progress"},
+		{"termctl", "result"},
 		{"termctl", "bogus"},
 		{"termctl", "run"},
 		{"termctl", "program"},
@@ -169,7 +175,7 @@ test_termd_status_json_and_errors :: proc(t: ^testing.T) {
 	want := Status_Json{
 		running      = true,
 		version      = "2.1.1",
-		link_version = "0.5.0",
+		link_version = "0.6.0",
 		socket       = "/tmp/t/core.sock",
 		sessions     = 3,
 		clients      = 2,

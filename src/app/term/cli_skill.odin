@@ -65,8 +65,8 @@ _permissions_setup :: proc(home: string) {
 		changed, ok := permission_install(home, p)
 		switch {
 		case !ok:     fmt.printfln("  ! %-20s cannot edit ~/%s (not plain JSON?): add %s", p.name, p.file, permission_rules(p))
-		case changed: fmt.printfln("  ✔ %-20s may run termctl answer/progress (~/%s, backup .term-backup)", p.name, p.file)
-		case:         fmt.printfln("  ✔ %-20s may run termctl answer/progress already", p.name)
+		case changed: fmt.printfln("  ✔ %-20s may run termctl tell/queue (~/%s, backup .term-backup)", p.name, p.file)
+		case:         fmt.printfln("  ✔ %-20s may run termctl tell/queue already", p.name)
 		}
 	}
 }
@@ -124,7 +124,7 @@ app_cli_skill_remove :: proc() -> int {
 	}
 	for p in AGENT_PERMISSIONS {
 		if permission_state(home, p) != .Installed do continue
-		if changed, ok := permission_remove(home, p); ok && changed do fmt.printfln("  ✔ Removed the termctl answer permission from ~/%s", p.file)
+		if changed, ok := permission_remove(home, p); ok && changed do fmt.printfln("  ✔ Removed the termctl tell/queue permission from ~/%s", p.file)
 	}
 	return 0
 }
@@ -183,7 +183,7 @@ _skill_usage :: proc(code: int) -> int {
 	fmt.println()
 	fmt.println("Manage AI agent skill integration for term:")
 	fmt.println("  setup     Scan machine and install skill to all detected AI agents, and let")
-	fmt.println("            Claude Code / OpenCode run `termctl answer|progress`")
+	fmt.println("            Claude Code / OpenCode run `termctl tell|queue`")
 	fmt.println("  status    Show active agent hosts and skill installation status")
 	fmt.println("  show      Print bundled SKILL.md specification to stdout")
 	fmt.println("  remove    Uninstall skill from all detected AI agents")

@@ -1,161 +1,181 @@
 package feature_session_core
 
-// Requests from clients (core_request.odin): TELL, CANCEL, NEXT, UNLISTEN,
-// ANSWER, PROGRESS and RESULT. TELL, NEXT, UNLISTEN, ANSWER and PROGRESS passed the grant check
-// for input to their session (core_grant.odin); CANCEL and RESULT name a
-// request, so they are checked here against its sender.
+// Channel 0 handlers for internal per-session queues:
+//   message (Input grant): TELL, QUEUE_CLAIM, QUEUE_RELEASE, QUEUE_SET, QUEUE_UNCLAIM_WAIT
+//   observe (Read grant):  QUEUE_LIST, QUEUE_SHOW, QUEUE_WAIT
 
 import proto "../session_proto"
-import ss "../../../packages/state_sync"
 import ipc "../../platform/ipc"
 
 core_viewer_tell :: proc(c: ^Core, req: ^ipc.Request) {
-	m: proto.Tell_Request
-	if !ipc.request_decode(req, &m, proto.dec_tell_req) do return
+	m: proto.Queue_Tell_Request
+	if !ipc.request_decode(req, &m, proto.dec_queue_tell_req) do return
 	v := core_viewer_of(c, req.peer)
 	if v == nil do return
-	if s := core_session_find(c, m.to); s == nil || s.exited {
-		core_viewer_fail(c, req, .Not_Found if s == nil else .Exited, "no such session" if s == nil else "the session has exited")
+	s := core_queue_session(c, req, m.session, need_live = m.action == .Create)
+	if s == nil do return
+	from, ok := core_queue_check_from(c, req, v, m.from)
+	if !ok do return
+	now := _now()
+	core_queue_tick(c, s, now)
+	sender := qsm_worker_make(from, v.principal)
+	t, msg_seq, qerr := core_queue_dispatch_tell(s, m, from, sender, now)
+	if qerr != .None {
+		core_queue_fail_qerr(c, req, qerr)
 		return
 	}
-	from := m.from
-	if from != 0 && core_session_find(c, from) == nil do from = 0 // a stale $TERM_SESSION_ID
-	if from != 0 && !core_viewer_may_read(v, from) {
-		core_viewer_fail(c, req, .Forbidden, "this client may not speak for that session")
-		return
-	}
-	res := core_request_tell(c, req, m, from, v.principal)
-	waits := m.wait && res.phase == .Accepted
-	_answer_result(c, req, res, final = !waits) // a waiting TELL hears Accepted as progress
+	if m.action == .Create do core_queue_notify_urgency(s, t)
+	core_queue_reply_tell(c, req, t, msg_seq)
+	if m.action == .Create do core_queue_wake_claimers(c, s, now)
+	if m.action != .Create do core_queue_wake_waiters(c, t)
+	core_row_changed(c, s)
 }
 
-core_viewer_cancel :: proc(c: ^Core, req: ^ipc.Request) {
-	id: u64
-	if !ipc.request_decode(req, &id, proto.dec_request_id) do return
-	r := core_request_find(c, id)
-	if r == nil || r.phase != .Running {
-		core_viewer_fail(c, req, .Not_Found, "no such running request")
-		return
+core_viewer_queue_list :: proc(c: ^Core, req: ^ipc.Request) {
+	m: proto.Queue_List_Request
+	if !ipc.request_decode(req, &m, proto.dec_queue_list_req) do return
+	s := core_queue_session(c, req, m.session, need_live = false)
+	if s == nil do return
+	core_queue_tick(c, s, _now())
+	items := make([dynamic]proto.Queue_Task_Summary, 0, len(s.queue.tasks), context.temp_allocator)
+	for &t in s.queue.tasks {
+		if m.filter_state != 0 && u8(t.state) != m.filter_state do continue
+		if m.filter_urgency != 0 && u8(t.urgency) != m.filter_urgency do continue
+		append(&items, core_queue_summary(&t))
 	}
-	if !_is_sender(c, req, r) && !_may_input(c, req, r.to) {
-		core_viewer_fail(c, req, .Forbidden, "only its sender or a client that may give its session input cancels a request")
-		return
-	}
-	core_request_finish(c, r, .Cancelled, "cancelled")
-	_ok(c, req)
-}
-
-core_viewer_next :: proc(c: ^Core, req: ^ipc.Request) {
-	m: proto.Next_Request
-	if !ipc.request_decode(req, &m, proto.dec_next_req) do return
-	if s := core_session_find(c, m.sid); s == nil || s.exited {
-		core_viewer_fail(c, req, .Not_Found if s == nil else .Exited, "no such session" if s == nil else "the session has exited")
-		return
-	}
-	if !core_request_next(c, req, m) do core_viewer_fail(c, req, .Busy, "too many workers wait")
-}
-
-// core_viewer_unlisten withdraws one NEXT of the asking connection.
-core_viewer_unlisten :: proc(c: ^Core, req: ^ipc.Request) {
-	m: proto.Unlisten_Request
-	if !ipc.request_decode(req, &m, proto.dec_unlisten) do return
-	if !core_request_unlisten(c, req.peer, m) {
-		core_viewer_fail(c, req, .Not_Found, "no such NEXT waits")
-		return
-	}
-	_ok(c, req)
-}
-
-// core_viewer_answer handles MSG_ANSWER (final) and MSG_PROGRESS.
-core_viewer_answer :: proc(c: ^Core, req: ^ipc.Request, final: bool) {
-	m: proto.Answer_Msg
-	if !ipc.request_decode(req, &m, proto.dec_answer) do return
-	r, code, why := core_request_running(c, m.sid, m.id)
-	if r == nil {
-		core_viewer_fail(c, req, code, why)
-		return
-	}
-	if final do core_request_finish(c, r, .Failed if m.failed else .Done, m.text)
-	else do core_request_progress(c, r, m.text)
-	_ok(c, req)
-}
-
-// core_viewer_result reads a request now, or waits until one of several ends.
-core_viewer_result :: proc(c: ^Core, req: ^ipc.Request) {
-	m: proto.Result_Request
-	if !ipc.request_decode(req, &m, proto.dec_result_req) do return
-	ids := m.ids[:m.n_ids]
-	for id in ids {
-		r := core_request_find(c, id)
-		if r == nil {
-			core_viewer_fail(c, req, .Not_Found, "no such request (unknown, read already or expired)")
-			return
-		}
-		if !_is_sender(c, req, r) {
-			core_viewer_fail(c, req, .Forbidden, "only its sender reads a request's result")
-			return
-		}
-	}
-	for id in ids[:1 if !m.wait else len(ids)] {
-		r := core_request_find(c, id)
-		if !m.wait || r.phase == .Finished {
-			_answer_result(c, req, _result_of(r, .Finished if r.phase == .Finished else .Running), final = true)
-			if r.phase == .Finished do r^ = {} // its sender took it
-			return
-		}
-	}
-	for &w in c.requests.waits {
-		if w.used do continue
-		v := core_viewer_of(c, req.peer)
-		w = {used = true, follow = m.follow, owner = v.principal, req = req^, due_ns = _now() + i64(m.timeout_ms) * 1_000_000 if m.timeout_ms > 0 else 0}
-		w.n_ids = copy(w.ids[:], ids)
-		return
-	}
-	core_viewer_fail(c, req, .Busy, "too many result waits")
-}
-
-// _reply_next answers a worker's NEXT with the request it took.
-@(private)
-_reply_next :: proc(c: ^Core, req: ipc.Request, r: ^Core_Request) {
 	w := ipc.wire_writer(c.msg)
-	proto.enc_next_result(&w, {id = r.id, from = r.from, parent = r.parent, body = string(r.body[:r.body_len])})
-	ipc.reply(&c.srv, req, ipc.wire_bytes_written(&w))
+	proto.enc_queue_list_res(&w, {session = s.id, cap = s.queue.cap, max_claim = s.queue.max_claim, tasks = items[:]})
+	if w.ok do ipc.reply(&c.srv, req^, ipc.wire_bytes_written(&w))
+	else do core_viewer_fail(c, req, .Busy, "queue list does not fit in one answer")
 }
 
-// _send_result tells the waiter req about r: Finished ends its request,
-// Progress keeps it waiting.
-@(private)
-_send_result :: proc(c: ^Core, req: ^ipc.Request, r: ^Core_Request, phase: proto.Tell_Phase) {
-	_answer_result(c, req, _result_of(r, phase), final = phase == .Finished)
+core_viewer_queue_show :: proc(c: ^Core, req: ^ipc.Request) {
+	m: proto.Queue_Show_Request
+	if !ipc.request_decode(req, &m, proto.dec_queue_show_req) do return
+	s := core_queue_session(c, req, m.session, need_live = false)
+	if s == nil do return
+	core_queue_tick(c, s, _now())
+	t := qsm_find(&s.queue, m.seq)
+	if t == nil {
+		core_viewer_fail(c, req, .Not_Found, "no such task")
+		return
+	}
+	msgs := make([dynamic]proto.Queue_Message_View, 0, len(t.messages), context.temp_allocator)
+	for msg in t.messages {
+		if msg.seq <= m.since_msg do continue
+		append(&msgs, proto.Queue_Message_View{seq = msg.seq, from = msg.from, text = msg.text})
+	}
+	w := ipc.wire_writer(c.msg)
+	proto.enc_queue_show_res(&w, {task = core_queue_summary(t), messages = msgs[:]})
+	if w.ok do ipc.reply(&c.srv, req^, ipc.wire_bytes_written(&w))
+	else do core_viewer_fail(c, req, .Busy, "task thread does not fit in one answer")
 }
 
-@(private = "file")
-_result_of :: proc(r: ^Core_Request, phase: proto.Tell_Phase) -> proto.Tell_Result {
-	return {
-		id = r.id, phase = phase, status = r.status, from = r.from, to = r.to,
-		progress = string(r.progress[:r.progress_len]),
-		text = string(r.text[:r.text_len]) if phase == .Finished else "",
+core_viewer_queue_claim :: proc(c: ^Core, req: ^ipc.Request) {
+	m: proto.Queue_Claim_Request
+	if !ipc.request_decode(req, &m, proto.dec_queue_claim_req) do return
+	v := core_viewer_of(c, req.peer)
+	if v == nil do return
+	s := core_queue_session(c, req, m.session, need_live = true)
+	if s == nil do return
+	wsid, ok := core_queue_check_worker(c, req, v, m.worker_session)
+	if !ok do return
+	now := _now()
+	core_queue_tick(c, s, now)
+	worker := qsm_worker_make(wsid, v.principal)
+	if qsm_active_claims(&s.queue, worker) >= s.queue.max_claim {
+		core_queue_fail_qerr(c, req, .Max_Claim)
+		return
+	}
+	if m.seq > 0 {
+		t, qerr := qsm_claim(&s.queue, m.seq, worker, now)
+		if qerr != .None {
+			core_queue_fail_qerr(c, req, qerr)
+			return
+		}
+		one := [1]proto.Queue_Task_Summary{core_queue_summary(t)}
+		_reply_claim(c, req, one[:])
+		core_row_changed(c, s)
+		return
+	}
+	buf: [proto.QUEUE_MAX_CLAIM_MAX]proto.Queue_Task_Summary
+	if n := _claim_batch(&s.queue, 0, m.max_count, worker, now, buf[:]); n > 0 {
+		_reply_claim(c, req, buf[:n])
+		core_row_changed(c, s)
+		return
+	}
+	if m.no_wait {
+		core_viewer_fail(c, req, .Timeout, "no pending task in queue")
+		return
+	}
+	if !core_queue_add_claim_wait(c, req, m, worker, now) {
+		core_viewer_fail(c, req, .Busy, "too many workers wait to claim")
 	}
 }
 
-@(private = "file")
-_answer_result :: proc(c: ^Core, req: ^ipc.Request, res: proto.Tell_Result, final: bool) {
-	w := ipc.wire_writer(c.msg)
-	proto.enc_tell_result(&w, res)
-	if final do ipc.reply(&c.srv, req^, ipc.wire_bytes_written(&w))
-	else do ipc.progress(&c.srv, req^, ipc.wire_bytes_written(&w))
+core_viewer_queue_release :: proc(c: ^Core, req: ^ipc.Request) {
+	m: proto.Queue_Release_Request
+	if !ipc.request_decode(req, &m, proto.dec_queue_release_req) do return
+	v := core_viewer_of(c, req.peer)
+	if v == nil do return
+	s := core_queue_session(c, req, m.session, need_live = false)
+	if s == nil do return
+	from, ok := core_queue_check_from(c, req, v, m.worker_session)
+	if !ok do return
+	now := _now()
+	core_queue_tick(c, s, now)
+	_, qerr := qsm_release(&s.queue, m.seq, qsm_worker_make(from, v.principal))
+	if qerr != .None {
+		core_queue_fail_qerr(c, req, qerr)
+		return
+	}
+	_ok(c, req)
+	core_queue_wake_claimers(c, s, now)
+	core_row_changed(c, s)
 }
 
-@(private = "file")
-_is_sender :: proc(c: ^Core, req: ^ipc.Request, r: ^Core_Request) -> bool {
-	v := core_viewer_of(c, req.peer)
-	return v != nil && principal_text(&v.principal) == principal_text(&r.owner)
+core_viewer_queue_wait :: proc(c: ^Core, req: ^ipc.Request) {
+	m: proto.Queue_Wait_Request
+	if !ipc.request_decode(req, &m, proto.dec_queue_wait_req) do return
+	s := core_queue_session(c, req, m.session, need_live = false)
+	if s == nil do return
+	now := _now()
+	core_queue_tick(c, s, now)
+	t := qsm_find(&s.queue, m.seq)
+	if t == nil {
+		core_viewer_fail(c, req, .Not_Found, "no such task")
+		return
+	}
+	since := m.since_msg if m.since_msg > 0 else 1
+	ready := qsm_is_terminal(t.state) || (m.wait_for == .Reply && u32(len(t.messages)) > since)
+	if ready {
+		_reply_wait(c, req, t)
+		return
+	}
+	if !core_queue_add_task_wait(c, req, m, since, now) {
+		core_viewer_fail(c, req, .Busy, "too many queue waits")
+	}
 }
 
-@(private = "file")
-_may_input :: proc(c: ^Core, req: ^ipc.Request, sid: u32) -> bool {
-	v := core_viewer_of(c, req.peer)
-	if v == nil do return false
-	ok, _ := ss.grant_allows(v.grant, .Input, sid, false, _now_unix())
-	return ok
+core_viewer_queue_set :: proc(c: ^Core, req: ^ipc.Request) {
+	m: proto.Queue_Set_Request
+	if !ipc.request_decode(req, &m, proto.dec_queue_set_req) do return
+	s := core_queue_session(c, req, m.session, need_live = true)
+	if s == nil do return
+	core_queue_tick(c, s, _now())
+	if qerr := qsm_set(&s.queue, m.max_claim, m.cap); qerr != .None {
+		core_queue_fail_qerr(c, req, qerr)
+		return
+	}
+	_ok(c, req)
+}
+
+core_viewer_queue_unclaim_wait :: proc(c: ^Core, req: ^ipc.Request) {
+	m: proto.Queue_Unclaim_Wait_Request
+	if !ipc.request_decode(req, &m, proto.dec_queue_unclaim_wait) do return
+	if !core_queue_unclaim_wait(c, req.peer, m) {
+		core_viewer_fail(c, req, .Not_Found, "no such claim wait")
+		return
+	}
+	_ok(c, req)
 }

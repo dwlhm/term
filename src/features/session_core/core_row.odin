@@ -46,8 +46,8 @@ core_row_get :: proc(c: ^Core, s: ^Core_Session, title_buf: []u8) -> proto.Sessi
 		status          = extension.program_status_msg(&sess.program_status),
 		controller      = core_lease_owner(s),
 		controller_pass = s.lease.used && s.lease.pass,
-		listening       = n.listening,
-		serving         = n.serving,
+		queue_pending   = n.pending,
+		queue_claimed   = n.claimed,
 	}
 }
 

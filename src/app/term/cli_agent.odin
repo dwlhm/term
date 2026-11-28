@@ -2,7 +2,7 @@ package term
 
 // Client CLI commands (`termctl`, no GUI needed):
 //   termctl new, kill, ls, resize, whoami, read, send, snapshot,
-//   tell, result, next, answer, progress, signal, cancel,
+//   tell, queue, signal, cancel,
 //   run, program, skill, studio.
 // Exit codes: 0 ok · 1 error · 2 bad usage / no session core · 3 timed out.
 
@@ -76,10 +76,7 @@ _termctl_session_verb :: proc(args: []string) -> (bool, int) {
 	case "lease":    return true, app_cli_session_lease(args[1:])
 	case "snapshot": return true, app_cli_session_snapshot(args[1:])
 	case "tell":     return true, app_cli_session_tell(args[1:])
-	case "result":   return true, app_cli_session_result(args[1:])
-	case "next":     return true, app_cli_session_next(args[1:])
-	case "answer":   return true, app_cli_session_answer(args[1:], final = true)
-	case "progress": return true, app_cli_session_answer(args[1:], final = false)
+	case "queue":    return true, app_cli_session_queue(args[1:])
 	case "cancel", "kill", "signal", "resize":
 		return _agent_dispatch_target(args)
 	}

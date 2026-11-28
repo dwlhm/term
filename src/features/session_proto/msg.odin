@@ -188,8 +188,8 @@ Session_Row :: struct {
 	status:          string, // OSC 7501 message
 	controller:      string, // the automation that holds its lease ("" = none)
 	controller_pass: bool,   // its lease passes a person's input through (a handoff)
-	listening:       u32,    // its workers waiting in NEXT (msg_request.odin)
-	serving:         u32,    // requests to it that run now
+	queue_pending:   u32,    // pending tasks in this session's internal queue
+	queue_claimed:   u32,    // claimed tasks in this session's internal queue
 }
 
 Prompt_State :: enum u8 { None = 0, Prompt = 1, Input = 2, Executing = 3 }

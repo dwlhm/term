@@ -36,13 +36,14 @@ core_viewer_request :: proc(c: ^Core, req: ^ipc.Request) {
 	case proto.MSG_CLIENT_DETACH:  core_viewer_client_detach(c, req)
 	case proto.MSG_SESSION_SIGNAL: core_viewer_signal(c, req)
 	case proto.MSG_SESSION_SIZE:   core_viewer_resize(c, req)
-	case proto.MSG_TELL:           core_viewer_tell(c, req)
-	case proto.MSG_CANCEL:         core_viewer_cancel(c, req)
-	case proto.MSG_NEXT:           core_viewer_next(c, req)
-	case proto.MSG_UNLISTEN:       core_viewer_unlisten(c, req)
-	case proto.MSG_ANSWER:         core_viewer_answer(c, req, final = true)
-	case proto.MSG_PROGRESS:       core_viewer_answer(c, req, final = false)
-	case proto.MSG_RESULT:         core_viewer_result(c, req)
+	case proto.MSG_TELL:               core_viewer_tell(c, req)
+	case proto.MSG_QUEUE_LIST:         core_viewer_queue_list(c, req)
+	case proto.MSG_QUEUE_SHOW:         core_viewer_queue_show(c, req)
+	case proto.MSG_QUEUE_CLAIM:        core_viewer_queue_claim(c, req)
+	case proto.MSG_QUEUE_RELEASE:      core_viewer_queue_release(c, req)
+	case proto.MSG_QUEUE_WAIT:         core_viewer_queue_wait(c, req)
+	case proto.MSG_QUEUE_SET:          core_viewer_queue_set(c, req)
+	case proto.MSG_QUEUE_UNCLAIM_WAIT: core_viewer_queue_unclaim_wait(c, req)
 	case: // the package lets only catalog kinds through
 	}
 }

@@ -15,7 +15,7 @@ import plat_ipc "../../platform/ipc"
 CLI_COLUMNS :: 9
 
 @(private = "file")
-LS_HEADER :: [CLI_COLUMNS]string{"ID", "STATE", "PID", "PROCESS", "CWD", "SIZE", "HELD-BY", "REQUESTS", "TITLE"}
+LS_HEADER :: [CLI_COLUMNS]string{"ID", "STATE", "PID", "PROCESS", "CWD", "SIZE", "HELD-BY", "QUEUE", "TITLE"}
 
 Finish_Json :: struct {
 	seq:       u32,
@@ -36,10 +36,10 @@ Ls_Json_Row :: struct {
 	cols:      u16,
 	rows:      u16,
 	attached:  bool,
-	held_by:   string,
-	listening: u32, // workers waiting in `termctl next`
-	serving:   u32, // requests to it that run
-	title:     string,
+	held_by:       string,
+	queue_pending: u32,
+	queue_claimed: u32,
+	title:         string,
 }
 
 cli_finish_json :: proc(seq: u32, status: proto.Finish_Status, has_code: bool, code: i32) -> Maybe(Finish_Json) {
@@ -130,10 +130,10 @@ _cli_print_json :: proc(rows: []proto.Session_Row) {
 			cols      = row.cols,
 			rows      = row.rows,
 			attached  = row.attached,
-			held_by   = row.controller,
-			listening = row.listening,
-			serving   = row.serving,
-			title     = row.title,
+			held_by       = row.controller,
+			queue_pending = row.queue_pending,
+			queue_claimed = row.queue_claimed,
+			title         = row.title,
 		})
 	}
 	bytes, err := json.marshal(json_rows[:], {pretty = false}, context.temp_allocator)
@@ -186,18 +186,17 @@ _cli_cells :: proc(r: proto.Session_Row) -> [CLI_COLUMNS]string {
 	}
 }
 
-// _requests_cell: "2 listening, 1 serving", "-" when neither.
+// _requests_cell: "2 pending, 1 claimed", "-" when empty.
 @(private = "file")
 _requests_cell :: proc(r: proto.Session_Row) -> string {
 	switch {
-	case r.listening > 0 && r.serving > 0: return fmt.tprintf("%d listening, %d serving", r.listening, r.serving)
-	case r.listening > 0:                  return fmt.tprintf("%d listening", r.listening)
-	case r.serving > 0:                    return fmt.tprintf("%d serving", r.serving)
+	case r.queue_pending > 0 && r.queue_claimed > 0: return fmt.tprintf("%d pending, %d claimed", r.queue_pending, r.queue_claimed)
+	case r.queue_pending > 0:                        return fmt.tprintf("%d pending", r.queue_pending)
+	case r.queue_claimed > 0:                        return fmt.tprintf("%d claimed", r.queue_claimed)
 	}
 	return "-"
 }
 
-@(private = "file")
 _cli_clean :: proc(s: string) -> string {
 	b := strings.builder_make(context.temp_allocator)
 	for ch in s {

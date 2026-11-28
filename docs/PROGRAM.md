@@ -108,28 +108,31 @@ program at the latest.
 | `p:lease_events(sess)` | a stream of `{kind = human|takeover|exited|removed, bytes, interrupt, held, exit_code}`; `:next()` (nil once it ends), `:iter()`, `:close()` |
 | `p:screen_load(path)` | a screen from a snapshot saved as JSON |
 
-### Requests
+### Queue
 
-One party asks a session for something and gets one answer back
-(`termctl tell` from a shell, `p:tell` from a program). A worker of that
-session takes it; with none waiting the request is refused at once (no
-queue). A request a program sends comes from `p.session_id`, and one it sends
-while serving another serves that one: when that one ends, so does this.
+Each session has an internal task queue (`termctl tell` / `queue` from a shell,
+`p:tell` / `p:queue_*` from a program). Tasks carry hierarchical IDs:
+session `54`, task `54#7`, message in thread `54#7.3`. Tasks are claimed by
+workers, prioritized by urgency, and never enter the PTY.
 
 | Method | |
 |---|---|
-| `p:tell(sess, text, {timeout = s, parent, progress = fn(note)})` | the answer's text, and `{id, status, text, progress}`; refused, failed, `timeout` and `cancelled` are errors; a fiber that stops waiting cancels it |
-| `p:next_request(sess, {timeout = s})` | the next request to `sess`, `{id, session, from, parent, body}`, or `nil` when none came in time; the program holds it: it ends with an error if the program ends without answering; a fiber that stops waiting takes none |
-| `p:answer(req, text, {failed = true})` | end it with `text` |
-| `p:progress(req, text)` | tell its sender how it goes |
-| `p:request_ends(sess)` | a stream of `{id, session, status}`: requests the program took that ended without its answer (their sender cancelled them, they timed out) |
+| `p:tell(sess, text, {urgency, timeout})` | enqueue task in session queue, returns `{id, session, seq, state, urgency}` |
+| `p:tell(req, text)` | reply in task thread, returns `{id, msg_id, msg_seq, …}` |
+| `p:tell(req, [text,] {done = "ok"\|"fail"})` | mark task done with result (idempotent) |
+| `p:tell(req, {cancel = true})` | cancel task |
+| `p:queue_claim(sess, {max, timeout, no_wait})` | claim highest-urgency pending task(s) for worker |
+| `p:queue_show(req, {since})` | view task summary and message thread |
+| `p:queue_wait(req, {["for"] = "reply"\|"done", timeout, since})` | wait for thread reply or terminal state |
+| `p:queue_release(req)` | release claim back to pending |
+| `p:queue_set(sess, {max_claim, cap})` | configure queue limits |
+| `p:tasks(sess, opts)` | iterator yielding claimed tasks |
 
-`term.flow.serve(p, sess, fn, {workers = 1})` puts these together: it takes
-the requests to `sess`, `workers` at a time, answers each with what
-`fn(p, req)` returns (an error answers it failed; `nil`: it was answered
-another way, as when the app in the session runs `termctl answer`
-itself), and cancels `fn` when its request ends first. Ready-made programs
-for apps (agy, fzf, …) live in their own repository, `term-contrib`.
+`term.flow.serve(p, sess, fn, {workers = 1})` drives task processing:
+it claims tasks from `sess`, running `fn(p, req)` concurrently up to `workers`
+at a time. If `fn` returns a text, it finishes the task as `done=ok`; if `fn`
+raises an error, it finishes with `done=fail`. Ready-made programs for apps
+(agy, fzf, …) live in `term-contrib`.
 
 ### Transports
 

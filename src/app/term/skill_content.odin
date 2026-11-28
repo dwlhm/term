@@ -41,16 +41,12 @@ TERM_SKILL_CONTENT: string : (
 	"  - `termctl read <id> --until exit`: wait until process exits.\n" +
 	"- Interrupt cleanly with `termctl cancel <id>` (SIGINT and wait for " +
 	"prompt).\n" +
-	"- Ask a session for something with `termctl tell`; it is taken by a worker " +
-	"waiting in\n" +
-	"  `termctl next` (no worker waiting: rejected at once, exit 5). Start `next` " +
-	"before\n" +
-	"  spawning a worker; omit `-t` for long tasks (waits forever) and use " +
-	"`termctl tell --async` for fire-and-forget callbacks.\n" +
-	"- When you get a request (`termctl next`), answer it with `termctl answer <request> " +
-	"<text>`\n" +
-	"  (`--failed` if you could not do it); report on the way with " +
-	"`termctl progress`.\n" +
+	"- Each session has an internal task queue (IDs: session `54`, task `54#7`, message `54#7.3`):\n" +
+	"  - `termctl tell [session] <text> [--urgency low|normal|high|critical] [--timeout d]`: enqueue a task (prints `54#7`; never writes to PTY; cap full exits 5).\n" +
+	"  - `termctl tell <req> <text>`: reply in the task thread (prints `54#7.N`; extends claim lease if you hold the claim).\n" +
+	"  - `termctl tell <req> --done ok|fail [text]` | `--cancel`: complete (idempotent) or cancel.\n" +
+	"  - `termctl queue claim [session] [--max n] [--no-wait]` | `queue claim <req>`: claim highest-urgency pending task(s). Claims belong to your session (`$TERM_SESSION_ID`), surviving reconnects.\n" +
+	"  - `termctl queue [session]`, `queue show <req> [--since <msg>]`, `queue release <req>`, `queue wait <req> [--for reply|done] [--timeout d]`, `queue set [session] --max-claim n --cap n`.\n" +
 	"- Exit codes: 0 ok · 1 error or failed request · 2 bad args or no core · " +
 	"3 timeout · 4 early exit · 5 rejected (also: your grant does not allow it).\n" +
 	"- Parties on another machine (term installed there) come in through a " +
@@ -75,8 +71,8 @@ TERM_SKILL_CONTENT: string : (
 	"| Interrupt | `termctl cancel <id> [-t sec]` |\n" +
 	"| Send signal | `termctl signal <id> <name|number>` |\n" +
 	"| Terminate | `termctl kill <id>` |\n" +
-	"| Ask a session | `termctl tell <id> <text|-> [--async] [-t s]` · `termctl result <request> [--wait|--cancel]` |\n" +
-	"| Take requests | `termctl next [id] [-t s] [--json]` · `termctl answer <request> <text|-> [--failed]` · `termctl progress <request> <text>` |\n" +
+	"| Enqueue / reply | `termctl tell [session] <text> [--urgency u] [--timeout d]` · `termctl tell <req> <text> \\| --done ok\\|fail [text] \\| --cancel` |\n" +
+	"| Queue ops | `termctl queue [session]` · `queue show <req>` · `queue claim [session] [--max n] [--no-wait]` · `queue release <req>` · `queue wait <req> [--for reply\\|done]` · `queue set [session] --max-claim n --cap n` |\n" +
 	"| Run a term program | `termctl run <program> [args…]` (`termctl program ls` lists them) |\n" +
 	"| Daemon & clients | `termd status` · `termd grant ls [--json]` · `termd kick <client>` · `termd stop --all` |\n" +
 	"\n" +
@@ -88,18 +84,13 @@ TERM_SKILL_CONTENT: string : (
 	"termctl read \"$SH\" --until prompt\n" +
 	"termctl read \"$SH\" --last\n" +
 	"\n" +
-	"# Ask a worker session and wait for its answer (stdout):\n" +
-	"termctl tell \"$SH\" \"summarize the failing tests\"\n" +
-	"\n" +
-	"# Serve the requests sent to your own session:\n" +
-	"termctl next --json        # {id, from, body}\n" +
-	"termctl answer <id> \"done: 3 tests fixed\"\n" +
-	"\n" +
-	"# Wait for a spawned agent/worker to report back (no polling/timer):\n" +
-	"termctl next \"$ME\" --json > /tmp/reply.json & NEXT_PID=$!\n" +
-	"W=$(termctl new --name worker -d ~/project -- zsh -lic \"res=\\$(...); termctl tell $ME \\\"\\$res\\\" --async\")\n" +
-	"term split right \"$W\"\n" +
-	"wait $NEXT_PID\n" +
+	"# Enqueue a task on lead session L, claim from worker W, reply, finish, and wait:\n" +
+	"REQ=$(termctl tell \"$L\" \"build\" --urgency high)   # e.g. 54#1\n" +
+	"termctl queue claim \"$L\"                          # in worker session W\n" +
+	"termctl tell \"$REQ\" \"40%\"                         # reply 54#1.2 (extends lease)\n" +
+	"termctl queue show \"$REQ\"\n" +
+	"termctl tell \"$REQ\" --done ok \"passed\"\n" +
+	"termctl queue wait \"$REQ\" --for done\n" +
 	"\n" +
 	"# Split pane and view in running window:\n" +
 	"term split right \"$SH\"\n" +

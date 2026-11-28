@@ -1,207 +1,196 @@
 package feature_session_core
 
-// Requests (msg_request.odin): one party asks a session to process something
-// and gets exactly one result back. A worker of the session waits in NEXT and
-// takes it; there is no queue, so with no worker waiting a TELL is rejected at
-// once. A request runs until its worker answers, it times out, someone
-// cancels it or a side goes away (core_request_end.odin); its result is kept
-// for its sender (by principal) until read or CORE_RESULT_TTL_MS.
+// Core queue waiters, urgency notifications (same ss.Notify_Event path as
+// OSC 9/777), and wake helpers. Never touches the PTY (Q-I3).
 
+import "core:fmt"
+import "core:strings"
+import ss "../../../packages/state_sync"
 import proto "../session_proto"
 import ipc "../../platform/ipc"
 
-CORE_MAX_REQUESTS       :: 32
-CORE_MAX_WORKERS        :: 64 // NEXT waits
-CORE_MAX_RESULT_WAITS   :: 64
-CORE_REQUEST_TIMEOUT_MS :: 30 * 60 * 1000
-CORE_RESULT_TTL_MS      :: 10 * 60 * 1000
+CORE_MAX_WORKERS      :: 64
+CORE_MAX_RESULT_WAITS :: 64
 
-Request_Phase :: enum u8 { Free, Running, Finished }
+Request_Counts :: struct { pending, claimed: u32 }
 
-Request_Counts :: struct { listening, serving: u32 }
-
-Core_Request :: struct {
-	phase:        Request_Phase,
-	id, parent:   u64,
-	from, to:     u32,
-	owner:        Principal, // the sender's: it reads and cancels the result
-	status:       proto.Tell_Status,
-	waiting:      bool, // the sender's TELL waits: waiter gets progress and the result
-	waiter:       ipc.Request,
-	worker:       ipc.Peer, // the connection that took it
-	worker_live:  bool,     // still connected: it hears MSG_REQUEST_ENDED
-	hold:         bool,     // it ends when the worker's connection goes
-	due_ns:       i64,
-	finished_ns:  i64,
-	body_len:     int,
-	text_len:     int,
-	progress_len: int,
-	body:         [proto.TELL_BODY_MAX]u8,
-	text:         [proto.TELL_TEXT_MAX]u8,
-	progress:     [proto.TELL_PROGRESS_MAX]u8,
+Core_Claim_Wait :: struct {
+	used:      bool,
+	session:   u32,
+	seq:       u32,
+	max_count: u32,
+	worker:    Queue_Worker_Id,
+	req:       ipc.Request,
+	due_ns:    i64,
 }
 
-// Core_Worker: a NEXT waiting for a request to sid.
-Core_Worker :: struct {
-	used:   bool,
-	sid:    u32,
-	hold:   bool,
-	req:    ipc.Request,
-	due_ns: i64, // 0 = no deadline
-}
-
-// Core_Result_Wait: a RESULT waiting until one of ids ends.
-Core_Result_Wait :: struct {
-	used:   bool,
-	follow: bool, // progress too
-	owner:  Principal,
-	req:    ipc.Request,
-	ids:    [proto.RESULT_MAX_IDS]u64,
-	n_ids:  int,
-	due_ns: i64,
+Core_Task_Wait :: struct {
+	used:      bool,
+	session:   u32,
+	seq:       u32,
+	since_msg: u32,
+	wait_for:  proto.Queue_Wait_For,
+	req:       ipc.Request,
+	due_ns:    i64,
 }
 
 Core_Requests :: struct {
-	next_id: u64,
-	reqs:    []Core_Request, // allocated with the core (CORE_MAX_REQUESTS)
-	workers: [CORE_MAX_WORKERS]Core_Worker,
-	waits:   [CORE_MAX_RESULT_WAITS]Core_Result_Wait,
+	claim_waits: [CORE_MAX_WORKERS]Core_Claim_Wait,
+	task_waits:  [CORE_MAX_RESULT_WAITS]Core_Task_Wait,
 }
 
 core_requests_init :: proc(q: ^Core_Requests) {
-	q.next_id = 1
-	q.reqs = make([]Core_Request, CORE_MAX_REQUESTS)
+	q^ = {}
 }
 
 core_requests_destroy :: proc(q: ^Core_Requests) {
-	delete(q.reqs)
-	q.reqs = nil
+	q^ = {}
 }
 
-// core_request_tell starts a request to a worker of to, or says why not;
-// res is what the sender hears first.
-core_request_tell :: proc(c: ^Core, req: ^ipc.Request, m: proto.Tell_Request, from: u32, owner: Principal) -> (res: proto.Tell_Result) {
-	q := &c.requests
-	res = {phase = .Rejected, from = from, to = m.to}
-	wi := -1
-	for &w, i in q.workers do if w.used && w.sid == m.to { wi = i; break }
-	switch {
-	case !_has_visible(m.body):              res.reject = .Empty
-	case len(m.body) > proto.TELL_BODY_MAX: res.reject = .Too_Large
-	case wi < 0:                             res.reject = .Busy if core_requests_counts(c, m.to).serving > 0 else .Not_Listening
-	}
-	if res.reject != .None do return
-	ri := _request_alloc(q)
-	if ri < 0 {
-		res.reject = .Full
-		return
-	}
-	r := &q.reqs[ri]
-	r.phase, r.id, r.from, r.to, r.owner = .Running, q.next_id, from, m.to, owner
-	q.next_id += 1
-	r.parent = _parent_of(q, from, m.parent)
-	r.due_ns = _now() + i64(m.timeout_ms if m.timeout_ms > 0 else CORE_REQUEST_TIMEOUT_MS) * 1_000_000
-	r.body_len = _clean(r.body[:copy(r.body[:], m.body)])
-	if m.wait do r.waiting, r.waiter = true, req^
-	w := &q.workers[wi]
-	r.worker, r.worker_live, r.hold = w.req.peer, true, w.hold
-	_reply_next(c, w.req, r)
-	w^ = {}
-	core_request_row(c, r.to)
-	core_request_row(c, r.from)
-	return {id = r.id, phase = .Accepted, from = from, to = m.to}
-}
-
-// core_request_next adds a worker of sid waiting for one request; false: too
-// many wait.
-core_request_next :: proc(c: ^Core, req: ^ipc.Request, m: proto.Next_Request) -> bool {
-	for &w in c.requests.workers {
-		if w.used do continue
-		w = {used = true, sid = m.sid, hold = m.hold, req = req^, due_ns = _now() + i64(m.timeout_ms) * 1_000_000 if m.timeout_ms > 0 else 0}
-		core_request_row(c, m.sid)
-		return true
-	}
-	return false
-}
-
-// core_request_unlisten: the NEXT peer sent as m.req on m.sid stops waiting
-// (it fails Not_Found); false: no such NEXT waits.
-core_request_unlisten :: proc(c: ^Core, peer: ipc.Peer, m: proto.Unlisten_Request) -> bool {
-	for &w in c.requests.workers {
-		if !w.used || w.sid != m.sid || w.req.peer != peer || ipc.request_ticket(w.req) != ipc.Ticket(m.req) do continue
-		core_viewer_fail(c, &w.req, .Not_Found, "the worker stopped listening")
-		w = {}
-		core_request_row(c, m.sid)
-		return true
-	}
-	return false
-}
-
-// core_request_running finds request id of session sid that still runs, or
-// says why it cannot be answered.
-core_request_running :: proc(c: ^Core, sid: u32, id: u64) -> (^Core_Request, proto.Fail_Code, string) {
-	r := core_request_find(c, id)
-	switch {
-	case r == nil:          return nil, .Not_Found, "no such request (it ended and was read, or expired)"
-	case r.to != sid:       return nil, .Bad_Request, "that request went to another session"
-	case r.phase != .Running: return nil, .Exited, "the request already ended"
-	}
-	return r, {}, ""
-}
-
-// core_request_progress replaces r's progress note; whoever follows it hears.
-core_request_progress :: proc(c: ^Core, r: ^Core_Request, text: string) {
-	r.progress_len = _clean(r.progress[:_copy_capped(r.progress[:], text)])
-	if r.waiting do _send_result(c, &r.waiter, r, .Progress)
-	for &w in c.requests.waits do if w.used && w.follow && _wait_names(&w, r.id) do _send_result(c, &w.req, r, .Progress)
-}
-
-core_request_find :: proc(c: ^Core, id: u64) -> ^Core_Request {
-	if id == 0 do return nil
-	for &r in c.requests.reqs do if r.phase != .Free && r.id == id do return &r
-	return nil
-}
-
-// core_requests_counts: sid's part in requests, for its session row.
 core_requests_counts :: proc(c: ^Core, sid: u32) -> (n: Request_Counts) {
-	for &w in c.requests.workers do if w.used && w.sid == sid do n.listening += 1
-	for &r in c.requests.reqs do if r.phase == .Running && r.to == sid do n.serving += 1
+	s := core_session_find(c, sid)
+	if s == nil do return
+	n.pending, n.claimed = qsm_counts(&s.queue)
 	return
 }
 
-// core_request_row: sid's row changed (no row for 0, outside term).
-core_request_row :: proc(c: ^Core, sid: u32) {
-	if s := core_session_find(c, sid); s != nil do core_row_changed(c, s)
+core_queue_summary :: proc(t: ^Queue_Task) -> proto.Queue_Task_Summary {
+	p := t.claimer.principal
+	first := t.messages[0].text if len(t.messages) > 0 else ""
+	return {
+		session           = t.session,
+		seq               = t.seq,
+		from              = t.from,
+		state             = t.state,
+		urgency           = t.urgency,
+		done_result       = t.done_result,
+		claimer_session   = t.claimer.session if t.claimer.used else 0,
+		claimer_principal = principal_text(&p) if t.claimer.used else "",
+		msg_count         = u32(len(t.messages)),
+		text              = first,
+	}
 }
 
-// _parent_of: the request of from that a new one serves: the named one when
-// from runs it, else the only one from runs (0 = none or ambiguous).
-@(private = "file")
-_parent_of :: proc(q: ^Core_Requests, from: u32, named: u64) -> u64 {
-	if from == 0 do return 0
-	only: u64
-	n := 0
-	for &r in q.reqs {
-		if r.to != from || r.phase != .Running do continue
-		if r.id == named do return named
-		only = r.id
-		n += 1
+// core_queue_notify_urgency sends Normal/High/Critical task arrivals through
+// the exact ss.Notify_Event channel used by OSC 9/777 (Low is silent).
+core_queue_notify_urgency :: proc(s: ^Core_Session, t: ^Queue_Task) {
+	if t.urgency == .Low do return
+	has_sync := false
+	for &a in s.attaches do if a.used && a.sync != nil { has_sync = true; break }
+	if !has_sync do return
+	body := t.messages[0].text if len(t.messages) > 0 else ""
+	if len(body) > 256 do body = body[:256]
+	title := fmt.tprintf("queue %d#%d [%s]", t.session, t.seq, proto.queue_urgency_name(t.urgency))
+	for &a in s.attaches {
+		if !a.used || a.sync == nil do continue
+		append(&a.events, ss.Notify_Event{title = strings.clone(title), body = strings.clone(body)})
 	}
-	return only if n == 1 && named == 0 else 0
+	s.gen += 1
 }
 
-@(private = "file")
-_request_alloc :: proc(q: ^Core_Requests) -> int {
-	for &r, i in q.reqs {
-		if r.phase != .Free do continue
-		r = {}
-		return i
+// core_queue_add_claim_wait registers a blocking queue claim.
+core_queue_add_claim_wait :: proc(c: ^Core, req: ^ipc.Request, m: proto.Queue_Claim_Request, worker: Queue_Worker_Id, now: i64) -> bool {
+	for &w in c.requests.claim_waits {
+		if w.used do continue
+		due := now + i64(m.timeout_ms) * 1_000_000 if m.timeout_ms > 0 else 0
+		w = {used = true, session = m.session, seq = m.seq, max_count = max(u32(1), m.max_count), worker = worker, req = req^, due_ns = due}
+		return true
 	}
-	return -1
+	return false
+}
+
+// core_queue_add_task_wait registers a blocking queue wait.
+core_queue_add_task_wait :: proc(c: ^Core, req: ^ipc.Request, m: proto.Queue_Wait_Request, since_msg: u32, now: i64) -> bool {
+	for &w in c.requests.task_waits {
+		if w.used do continue
+		due := now + i64(m.timeout_ms) * 1_000_000 if m.timeout_ms > 0 else 0
+		w = {used = true, session = m.session, seq = m.seq, since_msg = since_msg, wait_for = m.wait_for, req = req^, due_ns = due}
+		return true
+	}
+	return false
+}
+
+// core_queue_unclaim_wait withdraws a waiting claim of peer.
+core_queue_unclaim_wait :: proc(c: ^Core, peer: ipc.Peer, m: proto.Queue_Unclaim_Wait_Request) -> bool {
+	for &w in c.requests.claim_waits {
+		if !w.used || w.session != m.session || w.req.peer != peer || ipc.request_ticket(w.req) != ipc.Ticket(m.req) do continue
+		core_viewer_fail(c, &w.req, .Not_Found, "the worker stopped waiting")
+		w = {}
+		return true
+	}
+	return false
+}
+
+// core_queue_wake_claimers delivers newly pending tasks to waiting claimers.
+core_queue_wake_claimers :: proc(c: ^Core, s: ^Core_Session, now: i64) {
+	claimed_buf: [proto.QUEUE_MAX_CLAIM_MAX]proto.Queue_Task_Summary
+	for &w in c.requests.claim_waits {
+		if !w.used || w.session != s.id do continue
+		if w.worker.session != 0 {
+			ws := core_session_find(c, w.worker.session)
+			if ws == nil || ws.exited {
+				core_viewer_fail(c, &w.req, .Exited, "worker session has exited")
+				w = {}
+				continue
+			}
+		}
+		n := _claim_batch(&s.queue, w.seq, w.max_count, w.worker, now, claimed_buf[:])
+		if n == 0 do continue
+		_reply_claim(c, &w.req, claimed_buf[:n])
+		w = {}
+		core_row_changed(c, s)
+	}
+}
+
+// core_queue_wake_waiters resolves waiting queue wait requests for task t.
+core_queue_wake_waiters :: proc(c: ^Core, t: ^Queue_Task) {
+	msg_count := u32(len(t.messages))
+	terminal := qsm_is_terminal(t.state)
+	for &w in c.requests.task_waits {
+		if !w.used || w.session != t.session || w.seq != t.seq do continue
+		ready := terminal || (w.wait_for == .Reply && msg_count > w.since_msg)
+		if !ready do continue
+		_reply_wait(c, &w.req, t)
+		w = {}
+	}
 }
 
 @(private)
-_wait_names :: proc(w: ^Core_Result_Wait, id: u64) -> bool {
-	for x in w.ids[:w.n_ids] do if x == id do return true
-	return false
+_claim_batch :: proc(
+	q: ^Session_Queue,
+	seq, want: u32,
+	worker: Queue_Worker_Id,
+	now: i64,
+	out: []proto.Queue_Task_Summary,
+) -> (n: int) {
+	limit := int(min(max(u32(1), want), u32(len(out))))
+	if seq > 0 do limit = 1
+	for n < limit {
+		t, err := qsm_claim(q, seq, worker, now)
+		if err != .None do break
+		out[n] = core_queue_summary(t)
+		n += 1
+	}
+	return
+}
+
+@(private)
+_reply_claim :: proc(c: ^Core, req: ^ipc.Request, tasks: []proto.Queue_Task_Summary) {
+	w := ipc.wire_writer(c.msg)
+	proto.enc_queue_claim_res(&w, {tasks = tasks})
+	if w.ok do ipc.reply(&c.srv, req^, ipc.wire_bytes_written(&w))
+	else do core_viewer_fail(c, req, .Busy, "claimed tasks do not fit in one answer")
+}
+
+@(private)
+_reply_wait :: proc(c: ^Core, req: ^ipc.Request, t: ^Queue_Task) {
+	res := proto.Queue_Wait_Result{task = core_queue_summary(t)}
+	if len(t.messages) > 0 {
+		last := t.messages[len(t.messages) - 1]
+		res.last_msg_seq, res.last_msg_from, res.last_msg_text = last.seq, last.from, last.text
+	}
+	w := ipc.wire_writer(c.msg)
+	proto.enc_queue_wait_res(&w, res)
+	if w.ok do ipc.reply(&c.srv, req^, ipc.wire_bytes_written(&w))
+	else do core_viewer_fail(c, req, .Busy, "wait answer does not fit in one frame")
 }

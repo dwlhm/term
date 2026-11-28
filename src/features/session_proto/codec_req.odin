@@ -11,9 +11,6 @@ dec_empty :: proc(r: ^ipc.Wire_Reader) -> Empty_Request { return {} }
 // dec_id reads a bare u32 session id (KILL).
 dec_id :: proc(r: ^ipc.Wire_Reader) -> u32 { return ipc.wr_u32(r) }
 
-// dec_request_id reads a bare u64 request id (CANCEL, msg_request.odin).
-dec_request_id :: proc(r: ^ipc.Wire_Reader) -> u64 { return ipc.wr_u64(r) }
-
 dec_create :: proc(r: ^ipc.Wire_Reader) -> (m: Create_Request) {
 	start := r.off
 	dec_spawn(r, &m.spec)

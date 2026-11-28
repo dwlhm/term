@@ -59,8 +59,8 @@ _push_row :: proc(L: ^lua.State, row: proto.Session_Row) {
 	set_str(L, "title", row.title)
 	set_str(L, "status", row.status)
 	set_str(L, "controller", row.controller)
-	set_int(L, "listening", int(row.listening))
-	set_int(L, "serving", int(row.serving))
+	set_int(L, "queue_pending", int(row.queue_pending))
+	set_int(L, "queue_claimed", int(row.queue_claimed))
 	if row.has_cmd_exit do set_int(L, "last_exit", int(row.last_cmd_exit))
 	if row.finish_seq > 0 && row.finish_status != .None {
 		lua.createtable(L, 0, 3)

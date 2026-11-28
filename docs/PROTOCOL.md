@@ -18,7 +18,7 @@ starts it when nothing runs.
 
 ## Framing and encoding
 
-Wire version **0.5.0** (the session link; the core ↔ holder link stays 0.0.2).
+Wire version **0.6.0** (the session link; the core ↔ holder link stays 0.0.2).
 A frame is `[kind u8][channel u32][length u32][payload]`, 9-byte header, at
 most 1 MiB of payload. Requests and answers use channel 0. Every integer is
 little-endian. `bool` is one byte (0 or 1). `str` is a `u32` byte length
@@ -45,7 +45,7 @@ no `req`:
 
 | field | type | value |
 |---|---|---|
-| version | u32 | `0x000500` (major<<16 · minor<<8 · patch = 0.5.0) |
+| version | u32 | `0x000600` (major<<16 · minor<<8 · patch = 0.6.0) |
 | role | u8 | 4 (a client: `Cli`) |
 | caps | u64 | 0 |
 | build | str | anything (informational) |
@@ -241,48 +241,23 @@ sent). `V_EVENT` has no answer: an input the program did not ask for (mouse
 while it does not track the mouse, focus without ?1004), a malformed one, or
 any input from an observing attach, is dropped.
 
-## Requests: tell, next, answer, result
+## Queue: internal broker per session
 
-One party asks a session to process something and gets exactly one result
-back. A worker of that session (any client: a program, an agent's CLI) waits
-in `NEXT` and takes it; there is no queue, so with no worker waiting a `TELL`
-is rejected at once. Bodies, progress and results have control bytes other
-than newline and tab dropped (they are printed into terminals).
+Each session has an internal task queue (IDs are hierarchical: session `54`, task `54#7`, thread message `54#7.3`). `TELL` enqueues a task and never writes to the PTY (Q-I3). Claims belong to the worker's session ID (`$TERM_SESSION_ID` / principal), surviving reconnects (Q-I5). Claim lease is extended by messages from the claimer. When a worker session ends or its claim lease expires, claimed tasks return to `pending` (Q-L1). Tasks are ordered by urgency (`critical > high > normal > low`, Q-I6). When queue capacity is full, `TELL` is rejected with `FAIL` 5 (`Busy`, Q-I2). Completed tasks (`--done ok|fail`) are idempotent (absorbing terminal state, Q-I4).
 
-- `TELL` (74): u32 to · u32 from (the sender's own session, 0 = outside term;
-  a session that is gone counts as 0, one out of the client's scope fails 9) ·
-  u32 timeout ms (0 = 30 min) · u64 parent (the request of `from` this one
-  serves; 0 = the only one `from` runs) · bool wait · str body (≤ 16 KiB).
-  Answers `TELL_RESULT` (89): u64 id · u8 phase (1 Accepted, 2 Rejected,
-  3 Running, 4 Progress, 5 Finished) · u8 reject (1 Empty, 2 Too_Large,
-  3 Busy: its workers are all taken, 4 Not_Listening, 5 Full: 32 requests run)
-  · u8 status (0 Done, 1 Failed, 2 Cancelled, 3 Timeout, 4 Error) · u32 from ·
-  u32 to · str progress · str text (≤ 64 KiB, head and tail kept). With wait,
-  Accepted and every progress note come as `TELL_PROGRESS` (96) and the
-  Finished result is the final answer.
-- `NEXT` (76): u32 session · u32 timeout ms (0 = until one comes) · bool hold.
-  Answers `REQUEST` (91): u64 id · u32 from · u64 parent · str body; `FAIL` 7
-  when the timeout passes, 2 when the session ends. hold: the request ends
-  with Error when this connection goes; without it, any client with control
-  of the session may answer it later. The worker that took it gets
-  `REQUEST_ENDED` (98, req 0: u32 session · u64 id · u8 status) when it ends
-  without its answer (timeout, cancel, the sender gone).
-- `UNLISTEN` (102): u32 session · u32 req (the `NEXT` this connection sent
-  with that req) → `OK`, and that `NEXT` fails 1; or `FAIL` 1 when no such
-  `NEXT` waits. A client that stops waiting withdraws it, so it takes no
-  request nobody would handle.
-- `ANSWER` (79) ends it, `PROGRESS` (100) replaces its progress note: u32
-  session (the one it went to) · u64 id · bool failed · str text → `OK`, or
-  `FAIL` 1 (unknown), 3 (another session's), 2 (it already ended).
-- `CANCEL` (75, u64 id) → `OK` or 1. `RESULT` (101): bool wait · bool follow
-  (progress too) · u32 timeout ms · u32 n (1..8) · n × u64 id → `TELL_RESULT`
-  Running or Finished (without wait: the first id now; with wait: when one
-  ends, `FAIL` 7 at the timeout). The sender reading a Finished result takes
-  it; a result nobody reads is kept 10 minutes.
-- A request ends with Cancelled when its sender cancels it, a waiting sender's
-  connection goes, the sender's session ends, or the request it served ends
-  (a chain unwinds); with Error when its session ends or its holding worker
-  goes; with Timeout at its deadline.
+- `TELL` (74): u32 session · u32 seq (0 for new task; >0 for reply/done/cancel in thread) · u32 from ($TERM_SESSION_ID, 0 = outside term) · u8 action (1 Create, 2 Reply, 3 Done_Ok, 4 Done_Fail, 5 Cancel) · u8 urgency (1 Low, 2 Normal, 3 High, 4 Critical) · u32 timeout ms (0 = core default 30m) · str text (≤ 16 KiB).
+  Answers `TELL_RESULT` (91): u32 session · u32 seq · u32 msg_seq (0 if no new message, >0 for created message index) · u8 state (1 Pending, 2 Claimed, 3 Done, 4 Cancelled, 5 Timeout) · u8 urgency · u8 done_result (0 None, 1 Ok, 2 Fail); or `FAIL` 5 (`Busy`) if queue cap is full.
+- `QUEUE_LIST` (75): u32 session · u8 filter_state (0 = all, else 1..5) · u8 filter_urgency (0 = all, else 1..4).
+  Answers `QUEUE_LIST_RESULT` (96): u32 session · u32 cap · u32 max_claim · array of `Queue_Task_Summary` (session, seq, from, state, urgency, done_result, claimer_session, claimer_principal, msg_count, text).
+- `QUEUE_SHOW` (76): u32 session · u32 seq · u32 since_msg (0 = all messages, else seq > since_msg).
+  Answers `QUEUE_SHOW_RESULT` (98): `Queue_Task_Summary` task · array of `Queue_Message_View` (seq, from, text).
+- `QUEUE_CLAIM` (79): u32 session · u32 seq (0 = highest-urgency pending; >0 = specific task) · u32 worker_session ($TERM_SESSION_ID of worker) · u32 max_count (1..64) · u32 timeout ms · bool no_wait.
+  Answers `QUEUE_CLAIM_RESULT` (100): array of claimed `Queue_Task_Summary`; or `FAIL` 7 (`Timeout`) if no pending task and no_wait, or `FAIL` 5 (`Busy`) if worker's active claims >= max_claim.
+- `QUEUE_RELEASE` (101): u32 session · u32 seq · u32 worker_session → `OK` (85); returns claimed task to `pending`.
+- `QUEUE_WAIT` (102): u32 session · u32 seq · u32 since_msg · u32 timeout ms · u8 wait_for (1 Done, 2 Reply).
+  Answers `QUEUE_WAIT_RESULT` (120): `Queue_Task_Summary` task · u32 last_msg_seq · u32 last_msg_from · str last_msg_text.
+- `QUEUE_SET` (121): u32 session · u32 max_claim (0 = unchanged) · u32 cap (0 = unchanged) → `OK` (85).
+- `QUEUE_UNCLAIM_WAIT` (122): u32 session · u32 req (ticket of waiting `QUEUE_CLAIM`) → `OK` (85).
 
 ## Automation: snapshot, settle, act and lease
 
@@ -322,8 +297,8 @@ in `codec_auto.odin`.
 - **Lease.** One connection may hold a session's input. While it does, input
   from anyone else (`ACT`, `SEND`, `SIGNAL`, `SESSION_SIZE`, a history `READ`
   of a full-screen program) gets `FAIL` 5, and what people type in windows is
-  held (≤ 64 KiB) unless pass mode is on. Requests are not input: a `TELL`
-  still reaches the session's workers. The owner gets `LEASE_EVENT` (95) frames at any time: u32
+  held (≤ 64 KiB) unless pass mode is on. Tasks in the session queue are not input: a `TELL` (74)
+  still reaches workers and never enters the PTY. The owner gets `LEASE_EVENT` (95) frames at any time: u32
   session · u8 kind (1 Human, 2 Takeover, 3 Exited, 4 Removed) · bool
   interrupt (^C or Esc) · u32 bytes held · i32 exit code · str bytes typed.
   The lease ends on `LEASE_RELEASE`, when the owner's connection closes (held
@@ -387,7 +362,7 @@ to stdout, then carries bytes between its stdin/stdout and that connection
 until either side ends:
 
 ```
-term-stdio 1 <session link version, e.g. 0.5.0> <observe|control>\n
+term-stdio 1 <session link version, e.g. 0.6.0> <observe|control>\n
 ```
 
 After the line, the pipe *is* the session link past HELLO: send frames with
@@ -454,7 +429,7 @@ def call(sock, kind, payload):
 path = os.path.join(os.environ.get("TERM_SESSION_DIR") or
                     f"{os.environ.get('TMPDIR', '/tmp').rstrip('/')}/term-{os.getuid()}", "core.sock")
 sock = socket.socket(socket.AF_UNIX); sock.connect(path)
-sock.sendall(frame(10, struct.pack("<IBQ", 0x000500, 4, 0) + s("example")))
+sock.sendall(frame(10, struct.pack("<IBQ", 0x000600, 4, 0) + s("example")))
 assert read_frame(sock)[0] == 10                        # the core's HELLO
 
 kind, payload = call(sock, 60, b"")  # LIST (60) → SESSIONS (80)

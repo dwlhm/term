@@ -1,118 +1,174 @@
 package feature_session_proto
 
-// Requests between parties (docs/PROTOCOL.md "Requests"): one party asks a
-// session to process something (TELL) and gets exactly one result back. A
-// worker of that session takes it (NEXT), may report progress (PROGRESS) and
-// answers (ANSWER). There is no queue: with no worker waiting, a TELL is
-// rejected at once. TELL, NEXT, ANSWER and PROGRESS start with the session
-// they act on (grant: input to it), as does UNLISTEN, which withdraws a
-// NEXT; CANCEL and RESULT name a request.
+// Internal per-session queue protocol (Kompas v3, FM-1 Queue.tla):
+//   session id = 54 · task (req) = 54#7 · thread message = 54#7.3
+// Every request begins with `session: u32` so core_grant.odin enforces
+// target-scoped grants uniformly (message -> Input, observe -> Read).
 
-MSG_TELL          :: u8(74)  // Tell_Request → MSG_TELL_RESULT Accepted | Rejected (wait: MSG_TELL_PROGRESS Accepted, Progress…, then MSG_TELL_RESULT Finished) | MSG_FAIL
-MSG_CANCEL        :: u8(75)  // u64 request → MSG_OK | MSG_FAIL (its sender, or a client that may give the target input)
-MSG_NEXT          :: u8(76)  // Next_Request → MSG_REQUEST when one comes | MSG_FAIL (Timeout, Exited: the session ended)
-MSG_ANSWER        :: u8(79)  // Answer_Msg → MSG_OK | MSG_FAIL: the request ends with text
-MSG_PROGRESS      :: u8(100) // Answer_Msg → MSG_OK | MSG_FAIL: the request's progress note
-MSG_UNLISTEN      :: u8(102) // Unlisten_Request → MSG_OK | MSG_FAIL 1: this connection's NEXT (its req) stops waiting (it fails 1)
-MSG_RESULT        :: u8(101) // Result_Request → MSG_TELL_RESULT Running | Finished (wait: MSG_TELL_PROGRESS Progress… first with follow) | MSG_FAIL
-MSG_TELL_RESULT   :: u8(89)  // Tell_Result
-MSG_REQUEST       :: u8(91)  // Next_Result: the request a worker took
-MSG_TELL_PROGRESS :: u8(96)  // Tell_Result: a progress answer of a waiting TELL or RESULT
-MSG_REQUEST_ENDED :: u8(98)  // Request_Ended, core → the worker that took it, when it ends without its answer
+MSG_TELL               :: u8(74)  // Queue_Tell_Request -> MSG_TELL_RESULT | MSG_FAIL
+MSG_QUEUE_LIST         :: u8(75)  // Queue_List_Request -> MSG_QUEUE_LIST_RESULT | MSG_FAIL
+MSG_QUEUE_SHOW         :: u8(76)  // Queue_Show_Request -> MSG_QUEUE_SHOW_RESULT | MSG_FAIL
+MSG_QUEUE_CLAIM        :: u8(79)  // Queue_Claim_Request -> MSG_QUEUE_CLAIM_RESULT | MSG_FAIL
+MSG_QUEUE_RELEASE      :: u8(101) // Queue_Release_Request -> MSG_OK | MSG_FAIL
+MSG_QUEUE_WAIT         :: u8(102) // Queue_Wait_Request -> MSG_QUEUE_WAIT_RESULT | MSG_FAIL
+MSG_QUEUE_SET          :: u8(121) // Queue_Set_Request -> MSG_OK | MSG_FAIL
+MSG_QUEUE_UNCLAIM_WAIT :: u8(122) // Queue_Unclaim_Wait_Request -> MSG_OK | MSG_FAIL
 
-TELL_BODY_MAX     :: 16 * 1024 // a request's body
-TELL_TEXT_MAX     :: 64 * 1024 // its result (head and tail kept around a marker)
-TELL_PROGRESS_MAX :: 4 * 1024  // its progress note
-RESULT_MAX_IDS    :: 8         // requests one RESULT names
+MSG_TELL_RESULT        :: u8(91)  // Queue_Tell_Result
+MSG_QUEUE_LIST_RESULT  :: u8(96)  // Queue_List_Result
+MSG_QUEUE_SHOW_RESULT  :: u8(98)  // Queue_Show_Result
+MSG_QUEUE_CLAIM_RESULT :: u8(100) // Queue_Claim_Result
+MSG_QUEUE_WAIT_RESULT  :: u8(120) // Queue_Wait_Result
 
-Tell_Request :: struct {
-	to:         u32,
-	from:       u32, // the sender's own session ($TERM_SESSION_ID), 0 = outside term
-	timeout_ms: u32, // 0 = the core's default (30 min)
-	parent:     u64, // the request of from this one serves (0 = the only one from runs, if any)
-	wait:       bool, // this connection gets the progress and the result
-	body:       string,
+QUEUE_TEXT_MAX          :: 16 * 1024
+QUEUE_CAP_MAX           :: 256
+QUEUE_MAX_CLAIM_MAX     :: 64
+QUEUE_DEFAULT_CAP       :: 64
+QUEUE_DEFAULT_MAX_CLAIM :: 4
+
+Queue_Urgency :: enum u8 {
+	Low      = 1,
+	Normal   = 2,
+	High     = 3,
+	Critical = 4,
 }
 
-Tell_Reject :: enum u8 {
-	None,
-	Empty,         // no body
-	Too_Large,     // body over TELL_BODY_MAX
-	Busy,          // every worker of the target is taken
-	Not_Listening, // no worker waits in NEXT
-	Full,          // too many requests in flight
+Queue_State :: enum u8 {
+	Pending   = 1,
+	Claimed   = 2,
+	Done      = 3,
+	Cancelled = 4,
+	Timeout   = 5,
 }
 
-Tell_Status :: enum u8 {
-	Done,
-	Failed,    // the worker answered failed
-	Cancelled, // its sender cancelled it, stopped waiting or its session ended; or the request it served ended
-	Timeout,
-	Error,     // the target session ended, or the worker holding it went away
+Queue_Done_Result :: enum u8 {
+	None = 0,
+	Ok   = 1,
+	Fail = 2,
 }
 
-Tell_Phase :: enum u8 {
-	Accepted = 1, // started; a waiting sender gets Progress and Finished next
-	Rejected,
-	Running,      // a RESULT read: still runs (progress so far)
-	Progress,
-	Finished,
+Queue_Tell_Action :: enum u8 {
+	Create    = 1,
+	Reply     = 2,
+	Done_Ok   = 3,
+	Done_Fail = 4,
+	Cancel    = 5,
 }
 
-Tell_Result :: struct {
-	id:       u64,
-	phase:    Tell_Phase,
-	reject:   Tell_Reject,
-	status:   Tell_Status,
-	from, to: u32,
-	progress: string,
-	text:     string,
+Queue_Wait_For :: enum u8 {
+	Done  = 1,
+	Reply = 2,
 }
 
-// Next_Request: a worker of sid waits for one request. hold: the request it
-// takes ends (Error) when this connection goes, and it hears MSG_REQUEST_ENDED;
-// without hold another client may answer it later (`term session next`).
-Next_Request :: struct {
-	sid:        u32,
-	timeout_ms: u32, // 0 = wait until one comes
-	hold:       bool,
+Queue_Task_Id :: struct {
+	session: u32,
+	seq:     u32,
 }
 
-// Unlisten_Request: the NEXT of this connection sent as req (its ticket) on
-// sid stops waiting, so it takes no request nobody would handle.
-Unlisten_Request :: struct {
-	sid: u32,
-	req: u32,
+Queue_Tell_Request :: struct {
+	session:    u32,
+	seq:        u32, // 0 for Create; >0 for Reply/Done/Cancel
+	from:       u32, // $TERM_SESSION_ID of sender (0 = outside term)
+	action:     Queue_Tell_Action,
+	urgency:    Queue_Urgency,
+	timeout_ms: u32, // 0 = core default
+	text:       string,
 }
 
-Next_Result :: struct {
-	id:     u64,
-	from:   u32,
-	parent: u64,
-	body:   string,
+Queue_Tell_Result :: struct {
+	session:     u32,
+	seq:         u32,
+	msg_seq:     u32, // >0 if a message was appended
+	state:       Queue_State,
+	urgency:     Queue_Urgency,
+	done_result: Queue_Done_Result,
 }
 
-// Answer_Msg: MSG_ANSWER (final) or MSG_PROGRESS for a request sid took.
-Answer_Msg :: struct {
-	sid:    u32,
-	id:     u64,
-	failed: bool,
-	text:   string,
+Queue_List_Request :: struct {
+	session:        u32,
+	filter_state:   u8, // 0 = all, else Queue_State
+	filter_urgency: u8, // 0 = all, else Queue_Urgency
 }
 
-// Result_Request: wait = answer when one of ids ends (follow: on progress
-// too); otherwise read ids[0] now. The sender reading a finished result takes
-// it (it is forgotten).
-Result_Request :: struct {
-	wait:       bool,
-	follow:     bool,
-	timeout_ms: u32,
-	ids:        [RESULT_MAX_IDS]u64,
-	n_ids:      u32,
+Queue_Task_Summary :: struct {
+	session:           u32,
+	seq:               u32,
+	from:              u32,
+	state:             Queue_State,
+	urgency:           Queue_Urgency,
+	done_result:       Queue_Done_Result,
+	claimer_session:   u32,
+	claimer_principal: string,
+	msg_count:         u32,
+	text:              string,
 }
 
-Request_Ended :: struct {
-	sid:    u32,
-	id:     u64,
-	status: Tell_Status,
+Queue_List_Result :: struct {
+	session:   u32,
+	cap:       u32,
+	max_claim: u32,
+	tasks:     []Queue_Task_Summary,
 }
+
+Queue_Show_Request :: struct {
+	session:   u32,
+	seq:       u32,
+	since_msg: u32, // 0 = all messages, else msg.seq > since_msg
+}
+
+Queue_Message_View :: struct {
+	seq:  u32,
+	from: u32,
+	text: string,
+}
+
+Queue_Show_Result :: struct {
+	task:     Queue_Task_Summary,
+	messages: []Queue_Message_View,
+}
+
+Queue_Claim_Request :: struct {
+	session:        u32,
+	seq:            u32, // 0 = highest-urgency pending; >0 = specific task
+	worker_session: u32, // $TERM_SESSION_ID of claiming worker (0 = outside term)
+	max_count:      u32, // 0 or 1 = single task; up to QUEUE_MAX_CLAIM_MAX
+	timeout_ms:     u32, // 0 = wait forever unless no_wait
+	no_wait:        bool,
+}
+
+Queue_Claim_Result :: struct {
+	tasks: []Queue_Task_Summary,
+}
+
+Queue_Release_Request :: struct {
+	session:        u32,
+	seq:            u32,
+	worker_session: u32,
+}
+
+Queue_Wait_Request :: struct {
+	session:    u32,
+	seq:        u32,
+	since_msg:  u32,
+	timeout_ms: u32, // 0 = wait forever
+	wait_for:   Queue_Wait_For,
+}
+
+Queue_Wait_Result :: struct {
+	task:          Queue_Task_Summary,
+	last_msg_seq:  u32,
+	last_msg_from: u32,
+	last_msg_text: string,
+}
+
+Queue_Set_Request :: struct {
+	session:   u32,
+	max_claim: u32, // 0 = unchanged
+	cap:       u32, // 0 = unchanged
+}
+
+Queue_Unclaim_Wait_Request :: struct {
+	session: u32,
+	req:     u32,
+}
+

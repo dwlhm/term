@@ -20,7 +20,7 @@ ATTACHED, FAIL = 82, 84
 CAP_STATE_SYNC, CAP_SEMANTIC_INPUT, CAP_RAW_STREAM = 1 << 0, 1 << 1, 1 << 5
 CAPS_TYPIST = CAP_STATE_SYNC | CAP_SEMANTIC_INPUT  # frames it never reads, input it sends
 ROLE_VIEWER = 3
-PROTO_VERSION = 0x000500  # session link 0.5.0 (major<<16 | minor<<8 | patch)
+PROTO_VERSION = 0x000600  # session link 0.6.0 (major<<16 | minor<<8 | patch)
 MODEL_VERSION = 0x000100  # state_sync model 0.1.0: a state-sync attach must name it
 
 

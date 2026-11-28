@@ -34,7 +34,7 @@ SESSION_VERBS := [?]Verb_Help{
 	{
 		"ls",
 		"[--json | --output text|json]",
-		"List sessions (state, pid, cwd, size, held-by, requests, title)",
+		"List sessions (state, pid, cwd, size, held-by, queue, title)",
 		"",
 	},
 	{
@@ -96,44 +96,27 @@ SESSION_VERBS := [?]Verb_Help{
 	},
 	{
 		"tell",
-		"<id> <text|-> [--async] [-t seconds] [--parent request] [--json]",
-		"Ask a session to do something and wait for its answer",
-		"A worker of the session (waiting in `termctl next`) takes the request.\n" +
-			"With none waiting it is rejected at once (exit 5): there is no queue.\n" +
-			"Progress notes go to stderr, the answer to stdout. --async prints the\n" +
-			"request id and returns (read it later: termctl result <id>).\n" +
-			"-t: give up after that many seconds (default 1800). From inside a\n" +
-			"session the request comes from it; a request it sends while serving one\n" +
-			"serves that one (--parent names which): when that one ends, so does this.",
+		"[session] <text|-> [--urgency low|normal|high|critical] [--timeout d] [--json]\n" +
+			"       termctl tell <req> <text|-> [--json]\n" +
+			"       termctl tell <req> --done ok|fail [text|-] [--json] | --cancel [--json]",
+		"Enqueue a task in a session queue, reply in its thread, or finish/cancel it",
+		"IDs are hierarchical: session 54, task 54#7, thread message 54#7.3.\n" +
+			"tell never writes to the session's PTY. When the queue cap is full, tell\n" +
+			"is rejected with exit 5. A message from the claimer extends its claim lease;\n" +
+			"--done ok|fail is idempotent.",
 	},
 	{
-		"result",
-		"<request>… [--wait|--follow] [-t seconds] [--json] | <request> --cancel",
-		"Read, wait for or cancel a request you sent",
-		"Without --wait: how it is now. --wait: until one of the requests ends\n" +
-			"(-t, default 600 s); --follow: one request, its progress notes too.\n" +
-			"Reading a finished result takes it; one nobody reads is kept 10 minutes.",
-	},
-	{
-		"next",
-		"[id] [-t seconds] [--json]",
-		"Wait for the next request to a session (default: your own)",
-		"Prints `request <n> from …` and the request; answer it with\n" +
-			"termctl answer <n> <text>. -t: give up after that many seconds\n" +
-			"(exit 3). Any client that may give the session input can answer it.",
-	},
-	{
-		"answer",
-		"<request> <text|-> [--failed] [--session id]",
-		"Answer a request your session took (ends it)",
-		"--failed: the answer is a failure (its sender exits 1). --session: the\n" +
-			"session it went to, when you are not inside it.",
-	},
-	{
-		"progress",
-		"<request> <text|-> [--session id]",
-		"Tell the sender how a request goes (replaces the last note)",
-		"",
+		"queue",
+		"[session] [--state pending|claimed|done] [--urgency u] [--json]\n" +
+			"       termctl queue show <req> [--since <msg>] [--json]\n" +
+			"       termctl queue claim [session] [--max n] [--no-wait] [-t d] [--json] | queue claim <req>\n" +
+			"       termctl queue release <req> [--json]\n" +
+			"       termctl queue wait <req> [--for reply|done] [--timeout d] [--json]\n" +
+			"       termctl queue set [session] --max-claim n --cap n [--json]",
+		"Inspect, claim, release, wait on, or configure a session's internal queue",
+		"Claims belong to the worker's origin session ($TERM_SESSION_ID), not the\n" +
+			"connection: reconnecting keeps claims; worker session exit or lease expiry\n" +
+			"returns tasks to pending. Claiming follows urgency: critical > high > normal > low.",
 	},
 	{
 		"signal",
