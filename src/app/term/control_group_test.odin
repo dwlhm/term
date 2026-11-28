@@ -72,16 +72,35 @@ test_A_I2_group_close_keeps_sessions :: proc(t: ^testing.T) {
 	testing.expect(t, tabs_feat.tabs_manager_find_group(&app.tabs_mgr, gid) == nil, "group removed")
 }
 
+@(private = "file")
+_r22_calls: int
+
+@(private = "file")
+_r22_exists :: proc(path: string) -> bool {
+	_r22_calls += 1
+	return path == "/usr/lib/.git" || path == "/usr/alt/.git"
+}
+
+@(private = "file")
+_r22_realpath :: proc(path: string, out: []u8) -> (string, bool) {
+	_r22_calls += 1
+	return string(out[:copy(out, path)]), len(path) > 0
+}
+
 @(test)
 test_auto_grouping_by_project_and_manual_move_stays :: proc(t: ^testing.T) {
 	rel: Group_Rel
 	app := _group_test_app(&rel)
 	defer _group_test_app_free(app, &rel)
-	_ = _group_add_tab(app, 1, "file:///usr/lib")
-	_ = _group_add_tab(app, 2, "file:///usr/lib")
+	_r22_calls = 0
+	app.tabs_mgr.project_exists_proc = _r22_exists
+	app.tabs_mgr.project_realpath_proc = _r22_realpath
+
+	s1 := _group_add_tab(app, 1, "file:///usr/lib")
+	s2 := _group_add_tab(app, 2, "file:///usr/lib")
 	_ = _group_add_tab(app, 3, "")
-	testing.expect(t, app_sync_tabs_group(app), "first sync groups tabs")
-	testing.expect(t, !app_sync_tabs_group(app), "second sync changes nothing")
+	for _ in 0..<50 do _ = app_sync_tabs_group(app)
+	testing.expect_value(t, _r22_calls, 4)
 	auto := app.tabs_mgr.entries[0].group_id
 	testing.expect_value(t, tabs_feat.tabs_manager_tab_count_for_group(&app.tabs_mgr, auto), 2)
 	testing.expect_value(t, tabs_feat.group_name(tabs_feat.tabs_manager_find_group(&app.tabs_mgr, auto)), "lib")
@@ -93,6 +112,12 @@ test_auto_grouping_by_project_and_manual_move_stays :: proc(t: ^testing.T) {
 	testing.expect(t, !app_sync_tabs_group(app), "auto-grouping leaves a manual tab alone")
 	testing.expect_value(t, tabs_feat.tabs_manager_tab_count_for_group(&app.tabs_mgr, named), 1)
 	testing.expect_value(t, tabs_feat.tabs_manager_tab_count_for_group(&app.tabs_mgr, auto), 1)
+	testing.expect_value(t, _r22_calls, 4)
+
+	s2.cwd_len = copy(s2.cwd_buf[:], "file:///usr/alt")
+	_ = app_sync_tabs_group(app)
+	testing.expect_value(t, _r22_calls, 6)
+	testing.expect(t, app.tabs_mgr.entries[0].group_id == named, "manual tab stays in named group")
 }
 
 @(test)

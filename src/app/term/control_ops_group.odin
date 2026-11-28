@@ -34,7 +34,7 @@ app_sync_tabs_group :: proc(app: ^Term_App) -> (changed: bool) {
 }
 
 // _auto_group_id is the auto group of a tab's project, creating it on first use. 0 = no group
-// (no cwd, or the cwd is gone).
+// (no cwd, or the cwd is gone). Caches (cwd -> key, name) on Tab_Entry to avoid filesystem syscalls.
 @(private = "file")
 _auto_group_id :: proc(app: ^Term_App, tab: ^tabs_feat.Tab_Entry) -> u32 {
 	pane_ids := make([dynamic]u32, context.temp_allocator)
@@ -44,10 +44,29 @@ _auto_group_id :: proc(app: ^Term_App, tab: ^tabs_feat.Tab_Entry) -> u32 {
 	if p == nil || p.session == nil do return 0
 
 	scratch: [1024]u8
-	key_buf: [tabs_feat.GROUP_KEY_MAX]u8
 	cwd := sess_feat.session_get_current_cwd(p.session, scratch[:])
-	key, name, ok := tabs_feat.resolve_project_key(cwd, key_buf[:])
-	if !ok do return 0
+	if len(cwd) == 0 {
+		tab.cached_cwd_len, tab.cached_key_len, tab.cached_name_len = 0, 0, 0
+		return 0
+	}
+	cached_cwd := string(tab.cached_cwd_buf[:tab.cached_cwd_len])
+	if !tab.has_cached_space || cached_cwd != cwd {
+		key_buf: [tabs_feat.GROUP_KEY_MAX]u8
+		exists_proc := app.tabs_mgr.project_exists_proc
+		realpath_proc := app.tabs_mgr.project_realpath_proc
+		key, name, ok := tabs_feat.resolve_project_key_custom(cwd, key_buf[:], exists_proc, realpath_proc)
+		tab.cached_cwd_len = copy(tab.cached_cwd_buf[:], cwd)
+		tab.has_cached_space = ok
+		if ok {
+			tab.cached_key_len = copy(tab.cached_key_buf[:], key)
+			tab.cached_name_len = copy(tab.cached_name_buf[:], name)
+		} else {
+			tab.cached_key_len, tab.cached_name_len = 0, 0
+		}
+	}
+	if !tab.has_cached_space do return 0
+	key := string(tab.cached_key_buf[:tab.cached_key_len])
+	name := string(tab.cached_name_buf[:tab.cached_name_len])
 	if g := tabs_feat.tabs_manager_find_auto_group_by_key(&app.tabs_mgr, key); g != nil do return g.id
 	gid, created := tabs_feat.tabs_manager_create_group(&app.tabs_mgr, _cut_utf8(name, tabs_feat.GROUP_NAME_MAX), .Auto, key)
 	return gid if created else 0

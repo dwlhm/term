@@ -5,24 +5,33 @@ import comp "../../../packages/ui/components"
 import chrome_splits "../../../packages/ui/splits"
 
 Tab_Entry :: struct {
-	id:             u32,
-	title_buf:      [128]u8,
-	title_len:      int,
-	custom_title:   bool,
-	split_tree:     ^chrome_splits.Split_Node,
-	active_pane_id: u32,
-	group_id:       u32,
-	manual_group:   bool,
+	id:               u32,
+	title_buf:        [128]u8,
+	title_len:        int,
+	custom_title:     bool,
+	split_tree:       ^chrome_splits.Split_Node,
+	active_pane_id:   u32,
+	group_id:         u32,
+	manual_group:     bool,
+	has_cached_space: bool,
+	cached_cwd_buf:   [1024]u8,
+	cached_cwd_len:   int,
+	cached_key_buf:   [GROUP_KEY_MAX + 1]u8,
+	cached_key_len:   int,
+	cached_name_buf:  [GROUP_NAME_MAX + 1]u8,
+	cached_name_len:  int,
 }
 
 Tabs_Manager :: struct {
-	entries:       [dynamic]Tab_Entry,
-	groups:        [dynamic]Tab_Group,
-	active_idx:    int,
-	bar_rect:      [4]f32,
-	next_tab_id:   u32,
-	next_group_id: u32,
-	allocator:     runtime.Allocator,
+	entries:              [dynamic]Tab_Entry,
+	groups:               [dynamic]Tab_Group,
+	active_idx:           int,
+	bar_rect:             [4]f32,
+	next_tab_id:          u32,
+	next_group_id:        u32,
+	allocator:            runtime.Allocator,
+	project_exists_proc:   Path_Exists_Proc,
+	project_realpath_proc: Path_Realpath_Proc,
 }
 
 @(private = "file")
@@ -54,6 +63,8 @@ tabs_manager_init :: proc(tm: ^Tabs_Manager, bar_rect: [4]f32, allocator := cont
 	tm.next_group_id = 1
 	tm.entries = make([dynamic]Tab_Entry, allocator)
 	tm.groups = make([dynamic]Tab_Group, allocator)
+	tm.project_exists_proc = os_exists_proc
+	tm.project_realpath_proc = os_realpath_proc
 }
 
 tabs_manager_destroy :: proc(tm: ^Tabs_Manager) {

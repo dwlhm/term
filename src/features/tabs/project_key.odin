@@ -26,13 +26,11 @@ group_color_from_key :: proc "contextless" (key: string) -> [4]f32 {
 Path_Exists_Proc :: #type proc(path: string) -> bool
 Path_Realpath_Proc :: #type proc(path: string, out: []u8) -> (string, bool)
 
-@(private = "file")
-_os_exists :: proc(path: string) -> bool {
+os_exists_proc :: proc(path: string) -> bool {
 	return os.exists(path)
 }
 
-@(private = "file")
-_os_realpath :: proc(path: string, out: []u8) -> (string, bool) {
+os_realpath_proc :: proc(path: string, out: []u8) -> (string, bool) {
 	if len(path) == 0 || len(out) < 2 do return "", false
 	c_buf: [1024]u8
 	c_len := copy(c_buf[:len(c_buf) - 1], path)
@@ -84,5 +82,5 @@ resolve_project_key_custom :: proc(
 }
 
 resolve_project_key :: proc(cwd: string, buf: []u8) -> (key: string, name: string, ok: bool) {
-	return resolve_project_key_custom(cwd, buf, _os_exists, _os_realpath)
+	return resolve_project_key_custom(cwd, buf, os_exists_proc, os_realpath_proc)
 }
