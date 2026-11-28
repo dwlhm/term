@@ -15,7 +15,6 @@ import tabs_feat "../../features/tabs"
 @(private = "file")
 ctl_socket_counter: int
 
-@(private = "file")
 Ctl_Socket :: struct {
 	dir_buf:  [256]u8,
 	path_buf: [300]u8,
@@ -23,7 +22,6 @@ Ctl_Socket :: struct {
 	path:     string,
 }
 
-@(private = "file")
 ctl_socket_open :: proc(s: ^Ctl_Socket, t: ^testing.T) -> bool {
 	ctl_socket_counter += 1
 	name := fmt.tprintf("termctl-%d-%d", os.get_pid(), ctl_socket_counter)
@@ -42,13 +40,11 @@ ctl_socket_open :: proc(s: ^Ctl_Socket, t: ^testing.T) -> bool {
 	return true
 }
 
-@(private = "file")
 ctl_socket_close :: proc(s: ^Ctl_Socket) {
 	os.unset_env("TERM_CTL_SOCK")
 	os.remove_all(s.dir)
 }
 
-@(private = "file")
 _ctl_test_app :: proc(t: ^testing.T, s: ^Ctl_Socket) -> (app: ^Term_App, at: plat_ipc.Endpoint, ok: bool) {
 	app = new(Term_App)
 	app.role = .Primary
@@ -75,7 +71,6 @@ _ctl_test_app :: proc(t: ^testing.T, s: ^Ctl_Socket) -> (app: ^Term_App, at: pla
 	return app, at, true
 }
 
-@(private = "file")
 _ctl_test_app_close :: proc(app: ^Term_App) {
 	app_control_stop(app)
 	tabs_feat.tabs_manager_destroy(&app.tabs_mgr)
@@ -106,7 +101,6 @@ client_thread :: proc(a: ^Client_Arg) {
 	a.result.done = true
 }
 
-@(private = "file")
 run_client :: proc(app: ^Term_App, at: plat_ipc.Endpoint, line: string, out: []u8) -> (reply: string, err: plat_ipc.Error) {
 	res := Client_Result{}
 	arg := Client_Arg{at = at, line = line, out = out, result = &res}

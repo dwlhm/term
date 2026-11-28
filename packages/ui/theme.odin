@@ -72,6 +72,10 @@ ANSI_PALETTE_RGB :: [16][3]u8{
 	{205, 214, 244}, // 15: Bright White / Text (#cdd6f4)
 }
 
+// GROUP_ACCENT_ANSI lists the ANSI_PALETTE_RGB indices a tab group takes its color from:
+// Blue, Mauve, Teal, Green, Yellow, Red.
+GROUP_ACCENT_ANSI :: [6]int{4, 5, 6, 2, 3, 1}
+
 ansi_palette_default :: proc "contextless" () -> (out: [16][4]f32) {
 	raw := ANSI_PALETTE_RGB
 	for i in 0..<16 {

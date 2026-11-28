@@ -11,14 +11,18 @@ Tab_Entry :: struct {
 	custom_title:   bool,
 	split_tree:     ^chrome_splits.Split_Node,
 	active_pane_id: u32,
+	group_id:       u32,
+	manual_group:   bool,
 }
 
 Tabs_Manager :: struct {
-	entries:     [dynamic]Tab_Entry,
-	active_idx:  int,
-	bar_rect:    [4]f32,
-	next_tab_id: u32,
-	allocator:   runtime.Allocator,
+	entries:       [dynamic]Tab_Entry,
+	groups:        [dynamic]Tab_Group,
+	active_idx:    int,
+	bar_rect:      [4]f32,
+	next_tab_id:   u32,
+	next_group_id: u32,
+	allocator:     runtime.Allocator,
 }
 
 @(private = "file")
@@ -47,7 +51,9 @@ tabs_manager_init :: proc(tm: ^Tabs_Manager, bar_rect: [4]f32, allocator := cont
 	tm.bar_rect = bar_rect
 	tm.active_idx = -1
 	tm.next_tab_id = 1
+	tm.next_group_id = 1
 	tm.entries = make([dynamic]Tab_Entry, allocator)
+	tm.groups = make([dynamic]Tab_Group, allocator)
 }
 
 tabs_manager_destroy :: proc(tm: ^Tabs_Manager) {
@@ -59,8 +65,11 @@ tabs_manager_destroy :: proc(tm: ^Tabs_Manager) {
 		}
 	}
 	delete(tm.entries)
+	delete(tm.groups)
 	tm.entries = nil
+	tm.groups = nil
 	tm.active_idx = -1
+	tm.next_group_id = 1
 }
 
 tabs_manager_create_tab :: proc(tm: ^Tabs_Manager, title: string, initial_pane_id: u32) -> (tab_id: u32, tab_idx: int) {
@@ -111,6 +120,12 @@ tabs_manager_detach_tab_tree :: proc(tm: ^Tabs_Manager, tab_idx: int) -> (tree: 
 tabs_manager_select_tab :: proc(tm: ^Tabs_Manager, tab_idx: int) -> bool {
 	if tm == nil || tab_idx < 0 || tab_idx >= len(tm.entries) do return false
 	tm.active_idx = tab_idx
+	entry := &tm.entries[tab_idx]
+	if entry.group_id > 0 {
+		if g := tabs_manager_find_group(tm, entry.group_id); g != nil {
+			g.last_active_tab_id = entry.id
+		}
+	}
 	return true
 }
 

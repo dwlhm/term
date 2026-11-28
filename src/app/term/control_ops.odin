@@ -61,14 +61,28 @@ _control_dispatch :: proc(app: ^Term_App, req: ctrl_feat.Control_Request, b: ^st
 		fmt.sbprintf(b, "term %s\n", VERSION)
 	case .View_Ls:
 		dirty = control_op_view_ls(app, req.tree, b)
+	case .Group_New:
+		dirty = control_op_group_new(app, req.name, req.view_id, b)
+	case .Group_Ls:
+		dirty = control_op_group_ls(app, req.json, b)
+	case .Group_Rename:
+		dirty = control_op_group_rename(app, req.group_id, req.group_name, req.name, b)
+	case .Group_Close:
+		dirty = control_op_group_close(app, req.group_id, req.group_name, b)
 	case .Tab_New:
-		dirty = control_op_tab_new(app, req.view_id, req.session_id, b)
+		dirty = control_op_tab_new(app, req.view_id, req.session_id, req.group_id, req.group_name, b)
 	case .Tab_Close:
 		dirty = control_op_tab_close(app, req.tab_id, b)
 	case .Tab_Rename:
 		dirty = control_op_tab_rename(app, req.tab_id, req.name, req.auto_rename, b)
 	case .Tab_Move:
-		dirty = control_op_tab_move(app, req.tab_id, req.index, b)
+		if req.ungroup {
+			dirty = control_op_tab_ungroup(app, req.tab_id, b)
+		} else if req.group_id > 0 || len(req.group_name) > 0 {
+			dirty = control_op_tab_move_group(app, req.tab_id, req.group_id, req.group_name, b)
+		} else {
+			dirty = control_op_tab_move(app, req.tab_id, req.index, b)
+		}
 	case .Pane_Split:
 		dirty = control_op_pane_split(app, req.tab_id, req.split_dir, req.ratio, req.session_id, b)
 	case .Pane_Close:

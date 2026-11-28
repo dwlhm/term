@@ -1,0 +1,171 @@
+package term
+
+// Tab groups in Term.app: closing a group never ends a session (A-I2), auto-grouping never
+// pulls a manually moved tab back, and group verbs answer with the catalog's error codes.
+
+import "core:fmt"
+import "core:strings"
+import "core:testing"
+
+import mux_feat "../../features/multiplexer"
+import proto "../../features/session_proto"
+import sess_feat "../../features/session"
+import tabs_feat "../../features/tabs"
+import plat_ipc "../../platform/ipc"
+
+@(private = "file")
+Group_Rel :: struct {
+	killed: int,
+	kept:   [dynamic]^sess_feat.Terminal_Session,
+}
+
+@(private = "file")
+_group_test_app :: proc(rel: ^Group_Rel) -> ^Term_App {
+	app := new(Term_App)
+	app.running, app.role = true, .Primary
+	tabs_feat.tabs_manager_init(&app.tabs_mgr, {0, 0, 800, 30})
+	app.mux.provider = {user = rel, release = proc(user: rawptr, sess: ^sess_feat.Terminal_Session, kill: bool) {
+		r := (^Group_Rel)(user)
+		if kill { r.killed += 1 } else { append(&r.kept, sess) }
+	}}
+	return app
+}
+
+@(private = "file")
+_group_test_app_free :: proc(app: ^Term_App, rel: ^Group_Rel) {
+	for p in app.mux.panes do if p.session != nil do free(p.session)
+	for s in rel.kept do free(s)
+	delete(rel.kept)
+	delete(app.mux.panes)
+	tabs_feat.tabs_manager_destroy(&app.tabs_mgr)
+	free(app)
+}
+
+// _group_add_tab adds a tab showing one pane whose session reports cwd (empty = no cwd).
+@(private = "file")
+_group_add_tab :: proc(app: ^Term_App, pane_id: u32, cwd: string) -> ^sess_feat.Terminal_Session {
+	sess := new(sess_feat.Terminal_Session)
+	sess.cwd_len = copy(sess.cwd_buf[:], cwd)
+	append(&app.mux.panes, mux_feat.Pane_Entry{id = pane_id, kind = .Terminal, session = sess})
+	_, _ = tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, "t", pane_id)
+	return sess
+}
+
+@(test)
+test_A_I2_group_close_keeps_sessions :: proc(t: ^testing.T) {
+	rel: Group_Rel
+	app := _group_test_app(&rel)
+	defer _group_test_app_free(app, &rel)
+	_ = _group_add_tab(app, 1, "file:///usr/lib")
+	_ = _group_add_tab(app, 2, "file:///usr/lib")
+	_ = _group_add_tab(app, 3, "")
+	_ = app_sync_tabs_group(app)
+	gid := app.tabs_mgr.entries[0].group_id
+	testing.expect(t, gid > 0, "two tabs in one project make an auto group")
+
+	b := strings.builder_make(context.temp_allocator)
+	testing.expect(t, control_op_group_close(app, gid, "", &b), "close ok")
+	testing.expect_value(t, len(rel.kept), 2)
+	testing.expect_value(t, rel.killed, 0)
+	testing.expect_value(t, len(app.tabs_mgr.entries), 1)
+	testing.expect(t, tabs_feat.tabs_manager_find_group(&app.tabs_mgr, gid) == nil, "group removed")
+}
+
+@(test)
+test_auto_grouping_by_project_and_manual_move_stays :: proc(t: ^testing.T) {
+	rel: Group_Rel
+	app := _group_test_app(&rel)
+	defer _group_test_app_free(app, &rel)
+	_ = _group_add_tab(app, 1, "file:///usr/lib")
+	_ = _group_add_tab(app, 2, "file:///usr/lib")
+	_ = _group_add_tab(app, 3, "")
+	testing.expect(t, app_sync_tabs_group(app), "first sync groups tabs")
+	testing.expect(t, !app_sync_tabs_group(app), "second sync changes nothing")
+	auto := app.tabs_mgr.entries[0].group_id
+	testing.expect_value(t, tabs_feat.tabs_manager_tab_count_for_group(&app.tabs_mgr, auto), 2)
+	testing.expect_value(t, tabs_feat.group_name(tabs_feat.tabs_manager_find_group(&app.tabs_mgr, auto)), "lib")
+	testing.expect_value(t, app.tabs_mgr.entries[2].group_id, 0)
+
+	named, _ := tabs_feat.tabs_manager_create_group(&app.tabs_mgr, "work", .Named)
+	moved := app.tabs_mgr.entries[0].id
+	_ = tabs_feat.tabs_manager_assign_tab_group(&app.tabs_mgr, moved, named, true)
+	testing.expect(t, !app_sync_tabs_group(app), "auto-grouping leaves a manual tab alone")
+	testing.expect_value(t, tabs_feat.tabs_manager_tab_count_for_group(&app.tabs_mgr, named), 1)
+	testing.expect_value(t, tabs_feat.tabs_manager_tab_count_for_group(&app.tabs_mgr, auto), 1)
+}
+
+@(test)
+test_group_ls_shows_worst_status :: proc(t: ^testing.T) {
+	rel: Group_Rel
+	app := _group_test_app(&rel)
+	defer _group_test_app_free(app, &rel)
+	sess := _group_add_tab(app, 1, "")
+	_, _ = tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, "u", 2)
+	sess.program_status.state = .Blocked
+	gid, _ := tabs_feat.tabs_manager_create_group(&app.tabs_mgr, "work", .Named)
+	_ = tabs_feat.tabs_manager_assign_tab_group(&app.tabs_mgr, app.tabs_mgr.entries[0].id, gid, true)
+
+	b := strings.builder_make(context.temp_allocator)
+	_ = control_op_group_ls(app, false, &b)
+	testing.expect_value(t, strings.to_string(b), "ok\nID\tNAME\tORIGIN\tTABS\tSTATUS\n1\twork\tnamed\t1\twaiting\n")
+
+	sess.program_status.state = .Error
+	b = strings.builder_make(context.temp_allocator)
+	_ = control_op_group_ls(app, false, &b)
+	testing.expect(t, strings.has_suffix(strings.to_string(b), "\t1\tfailed\n"), "a program error outranks waiting")
+}
+
+@(test)
+test_group_verbs_error_codes :: proc(t: ^testing.T) {
+	s: Ctl_Socket
+	if !ctl_socket_open(&s, t) do return
+	defer ctl_socket_close(&s)
+
+	app, at, ok := _ctl_test_app(t, &s)
+	if !ok do return
+	defer _ctl_test_app_close(app)
+	_, _ = tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, "First", 1)
+
+	long := "0123456789012345678901234567890123456789012345678901234567890123"
+	cases := [?]struct { line, want: string }{
+		{"group close 99", "err not_found"},
+		{"group rename 99 x", "err not_found"},
+		{"group rename 1", "err bad_request"},
+		{"group new --view 2", "err not_found"},
+		{fmt.tprintf("group new --name %s", long), "err bad_request"},
+		{"tab move 99 --group 1", "err not_found"},
+		{"tab move 1 --group 99", "err not_found"},
+		{"tab move 1 --group", "err bad_request"},
+		{"tab new --group 99", "err not_found"},
+	}
+	for c in cases {
+		reply_buf: [proto.CONTROL_MAX_REPLY]u8
+		reply, err := run_client(app, at, c.line, reply_buf[:])
+		testing.expect_value(t, err.kind, plat_ipc.Error_Kind.None)
+		testing.expectf(t, strings.has_prefix(reply, c.want), "%q: got %q, want prefix %q", c.line, reply, c.want)
+	}
+}
+
+@(test)
+test_group_verbs_happy_path_over_socket :: proc(t: ^testing.T) {
+	s: Ctl_Socket
+	if !ctl_socket_open(&s, t) do return
+	defer ctl_socket_close(&s)
+
+	app, at, ok := _ctl_test_app(t, &s)
+	if !ok do return
+	defer _ctl_test_app_close(app)
+
+	reply_buf: [proto.CONTROL_MAX_REPLY]u8
+	reply, err := run_client(app, at, "group new --name proj", reply_buf[:])
+	testing.expect_value(t, err.kind, plat_ipc.Error_Kind.None)
+	testing.expect_value(t, reply, "ok\n1\n")
+
+	json, jerr := run_client(app, at, "group ls --json", reply_buf[:])
+	testing.expect_value(t, jerr.kind, plat_ipc.Error_Kind.None)
+	testing.expect_value(t, json, "ok\n[{\"id\":1,\"name\":\"proj\",\"origin\":\"named\",\"tabs\":0,\"status\":\"idle\"}]\n")
+
+	rn, rerr := run_client(app, at, "group rename 1 renamed", reply_buf[:])
+	testing.expect_value(t, rerr.kind, plat_ipc.Error_Kind.None)
+	testing.expect_value(t, rn, "ok\n")
+}

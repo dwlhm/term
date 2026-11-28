@@ -14,6 +14,10 @@ Split_Dir :: enum u8 {
 Control_Verb :: enum u8 {
 	Ping,
 	View_Ls,
+	Group_New,
+	Group_Ls,
+	Group_Rename,
+	Group_Close,
 	Tab_New,
 	Tab_Close,
 	Tab_Rename,
@@ -26,6 +30,8 @@ Control_Verb :: enum u8 {
 Control_Request :: struct {
 	verb:        Control_Verb,
 	view_id:     u32,
+	group_id:    u32,
+	group_name:  string,
 	tab_id:      u32,
 	pane_id:     u32,
 	session_id:  u32,
@@ -36,6 +42,8 @@ Control_Request :: struct {
 	index:       int,
 	auto_rename: bool,
 	tree:        bool,
+	ungroup:     bool,
+	json:        bool,
 }
 
 Control_Parse_Error :: enum u8 {
@@ -58,6 +66,8 @@ Control_Err_Code :: enum u8 {
 	Internal,
 	GUI_Unavailable,
 	Timeout,
+	Busy,
+	Forbidden,
 }
 
 @(private = "file")
@@ -68,6 +78,8 @@ _ERR_CODES := [Control_Err_Code]string{
 	.Internal        = "internal",
 	.GUI_Unavailable = "gui_unavailable",
 	.Timeout         = "timeout",
+	.Busy            = "busy",
+	.Forbidden       = "forbidden",
 }
 
 @(private = "file")
@@ -90,6 +102,15 @@ control_format_request :: proc(req: Control_Request, buf: []u8) -> string {
 	case .View_Ls:
 		if req.tree do return fmt.bprintf(buf, "view ls --tree")
 		return fmt.bprintf(buf, "view ls")
+	case .Group_New:
+		return _fmt_group_new(req, buf)
+	case .Group_Ls:
+		if req.json do return fmt.bprintf(buf, "group ls --json")
+		return fmt.bprintf(buf, "group ls")
+	case .Group_Rename:
+		return _fmt_group_rename(req, buf)
+	case .Group_Close:
+		return _fmt_group_close(req, buf)
 	case .Tab_New:
 		return _fmt_tab_new(req, buf)
 	case .Tab_Close:
@@ -98,6 +119,9 @@ control_format_request :: proc(req: Control_Request, buf: []u8) -> string {
 	case .Tab_Rename:
 		return _fmt_tab_rename(req, buf)
 	case .Tab_Move:
+		if req.ungroup do return fmt.bprintf(buf, "tab move %d --ungroup", req.tab_id)
+		if req.group_id > 0 do return fmt.bprintf(buf, "tab move %d --group %d", req.tab_id, req.group_id)
+		if len(req.group_name) > 0 do return fmt.bprintf(buf, "tab move %d --group %s", req.tab_id, req.group_name)
 		return fmt.bprintf(buf, "tab move %d %d", req.tab_id, req.index)
 	case .Pane_Split:
 		return _fmt_pane_split(req, buf)
@@ -111,10 +135,35 @@ control_format_request :: proc(req: Control_Request, buf: []u8) -> string {
 }
 
 @(private = "file")
+_fmt_group_new :: proc(req: Control_Request, buf: []u8) -> string {
+	b := strings.builder_make(context.temp_allocator)
+	strings.write_string(&b, "group new")
+	if len(req.name) > 0 do fmt.sbprintf(&b, " --name %s", req.name)
+	if req.view_id > 0 do fmt.sbprintf(&b, " --view %d", req.view_id)
+	s := strings.to_string(b)
+	copy(buf, s)
+	return string(buf[:len(s)])
+}
+
+@(private = "file")
+_fmt_group_rename :: proc(req: Control_Request, buf: []u8) -> string {
+	target := req.group_name if len(req.group_name) > 0 else fmt.tprintf("%d", req.group_id)
+	return fmt.bprintf(buf, "group rename %s %s", target, req.name)
+}
+
+@(private = "file")
+_fmt_group_close :: proc(req: Control_Request, buf: []u8) -> string {
+	target := req.group_name if len(req.group_name) > 0 else fmt.tprintf("%d", req.group_id)
+	return fmt.bprintf(buf, "group close %s", target)
+}
+
+@(private = "file")
 _fmt_tab_new :: proc(req: Control_Request, buf: []u8) -> string {
 	b := strings.builder_make(context.temp_allocator)
 	strings.write_string(&b, "tab new")
 	if req.view_id > 0 do fmt.sbprintf(&b, " --view %d", req.view_id)
+	if req.group_id > 0 do fmt.sbprintf(&b, " --group %d", req.group_id)
+	else if len(req.group_name) > 0 do fmt.sbprintf(&b, " --group %s", req.group_name)
 	if req.session_id > 0 do fmt.sbprintf(&b, " --session %d", req.session_id)
 	s := strings.to_string(b)
 	copy(buf, s)

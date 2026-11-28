@@ -41,7 +41,16 @@ control_op_view_ls :: proc(app: ^Term_App, tree: bool, b: ^strings.Builder) -> b
 	return false
 }
 
-control_op_tab_new :: proc(app: ^Term_App, view_id, session_id: u32, b: ^strings.Builder) -> bool {
+control_op_tab_new :: proc(app: ^Term_App, view_id, session_id, gid: u32, gname: string, b: ^strings.Builder) -> bool {
+	if !control_check_view(view_id, b) do return false
+	target_group: ^tabs_feat.Tab_Group = nil
+	if gid > 0 || len(gname) > 0 {
+		target_group = control_find_group(app, gid, gname)
+		if target_group == nil {
+			ctrl_feat.control_write_err(b, .Not_Found, "no such group")
+			return false
+		}
+	}
 	pane_id: u32
 	if session_id > 0 {
 		p, _, ok := _control_attach_session(app, session_id, b)
@@ -57,6 +66,8 @@ control_op_tab_new :: proc(app: ^Term_App, view_id, session_id: u32, b: ^strings
 	}
 	title := app_pane_title(app, pane_id, "Shell")
 	tab_id, new_tab_idx := tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, title, pane_id)
+	if target_group != nil do _ = tabs_feat.tabs_manager_assign_tab_group(&app.tabs_mgr, tab_id, target_group.id, true)
+	_ = app_sync_tabs_group(app)
 	if new_tab_idx >= 0 do app_select_tab(app, new_tab_idx)
 	app_show_window(app)
 	ctrl_feat.control_write_ok(b)

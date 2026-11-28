@@ -20,6 +20,14 @@ control_parse_request :: proc(line: string) -> (req: Control_Request, err: Contr
 	case "view":
 		if v1 != "ls" do return {}, .Unknown_Verb
 		return _parse_view_ls(s, &pos)
+	case "group":
+		switch v1 {
+		case "new":    return _parse_group_new(s, &pos)
+		case "ls":     return _parse_group_ls(s, &pos)
+		case "rename": return _parse_group_rename(s, &pos)
+		case "close":  return _parse_group_close(s, &pos)
+		case: return {}, .Unknown_Verb
+		}
 	case "tab":
 		switch v1 {
 		case "new":    return _parse_tab_new(s, &pos)
@@ -62,6 +70,14 @@ _parse_tab_new :: proc(s: string, pos: ^int) -> (req: Control_Request, err: Cont
 			v_tok, has_v := _next_token(s, pos)
 			if !has_v do return {}, .Missing_Arg
 			req.view_id = _parse_id(v_tok) or_return
+		case "--group":
+			g_tok, has_g := _next_token(s, pos)
+			if !has_g do return {}, .Missing_Arg
+			if gid, id_err := _parse_id(g_tok); id_err == .None {
+				req.group_id = gid
+			} else {
+				req.group_name = g_tok
+			}
 		case "--session":
 			s_tok, has_s := _next_token(s, pos)
 			if !has_s do return {}, .Missing_Arg
@@ -106,11 +122,24 @@ _parse_tab_move :: proc(s: string, pos: ^int) -> (req: Control_Request, err: Con
 	t_tok, ok_t := _next_token(s, pos)
 	if !ok_t do return {}, .Missing_Arg
 	req.tab_id = _parse_id(t_tok) or_return
-	i_tok, ok_i := _next_token(s, pos)
-	if !ok_i do return {}, .Missing_Arg
-	idx, is_num := strconv.parse_int(i_tok, 10)
-	if !is_num || idx < 0 do return {}, .Bad_Arg
-	req.index = idx
+	tok2, ok2 := _next_token(s, pos)
+	if !ok2 do return {}, .Missing_Arg
+	switch tok2 {
+	case "--ungroup":
+		req.ungroup = true
+	case "--group":
+		g_tok, has_g := _next_token(s, pos)
+		if !has_g do return {}, .Missing_Arg
+		if gid, id_err := _parse_id(g_tok); id_err == .None {
+			req.group_id = gid
+		} else {
+			req.group_name = g_tok
+		}
+	case:
+		idx, is_num := strconv.parse_int(tok2, 10)
+		if !is_num || idx < 0 do return {}, .Bad_Arg
+		req.index = idx
+	}
 	if _, extra := _next_token(s, pos); extra do return {}, .Extra_Args
 	return req, .None
 }
@@ -174,7 +203,6 @@ _parse_pane_swap :: proc(s: string, pos: ^int) -> (req: Control_Request, err: Co
 	return req, .None
 }
 
-@(private = "file")
 _next_token :: proc(s: string, pos: ^int) -> (token: string, ok: bool) {
 	i := pos^
 	for i < len(s) && s[i] == ' ' do i += 1
@@ -188,7 +216,6 @@ _next_token :: proc(s: string, pos: ^int) -> (token: string, ok: bool) {
 	return s[start:i], true
 }
 
-@(private = "file")
 _parse_id :: proc(s: string) -> (id: u32, err: Control_Parse_Error) {
 	if len(s) == 0 do return 0, .Bad_Id
 	v, ok := strconv.parse_uint(s, 10)

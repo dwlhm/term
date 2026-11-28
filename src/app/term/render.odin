@@ -93,6 +93,10 @@ app_sync_tab_titles :: proc(app: ^Term_App) -> (dirty: bool) {
 			dirty = true
 		}
 	}
+	if app_sync_tabs_group(app) {
+		chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+		dirty = true
+	}
 	return dirty
 }
 
