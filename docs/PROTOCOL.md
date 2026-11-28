@@ -9,6 +9,7 @@ an endpoint, a forked tool that asks a session for something, a daemon.
 | | |
 |---|---|
 | Socket | `$TERM_SESSION_DIR/core.sock`, default `$TMPDIR/term-<uid>/core.sock` (`/tmp` when `TMPDIR` is unset) |
+| Lock file | `$TERM_SESSION_DIR/core.sock.lock` (mode 0600, `flock` held by the active core so concurrent auto-spawns yield at most one core) |
 | Who may connect | the same uid only (the core checks the peer) |
 | Your own session | `$TERM_SESSION_ID` (set in every program a session runs) |
 

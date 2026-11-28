@@ -23,6 +23,7 @@ _Listener :: struct {
 	fd:        posix.FD,
 	src:       u32,
 	ino:       u64,
+	lock:      _Lock,
 	path:      [_SUN_PATH]u8,
 	path_len:  int,
 	on_accept: proc(data: rawptr, fd: posix.FD), // fd: ours, same uid, not yet nonblocking
@@ -32,9 +33,9 @@ _Listener :: struct {
 
 @(private)
 _listener_open :: proc(l: ^_Listener, p: ^_Poll, path: string, on_accept: proc(data: rawptr, fd: posix.FD), on_broken: proc(data: rawptr), data: rawptr) -> Error {
-	fd, ino, err := _bind_listener(path)
+	fd, ino, lock, err := _bind_listener(path)
 	if err.kind != .None do return err
-	l^ = {set = p, fd = fd, ino = ino, on_accept = on_accept, on_broken = on_broken, data = data}
+	l^ = {set = p, fd = fd, ino = ino, lock = lock, on_accept = on_accept, on_broken = on_broken, data = data}
 	l.path_len = copy(l.path[:], path)
 	id, ok := _poll_add(p, {fd = fd, want = {.IN}, on = _listener_ready, data = l, on_due = _listener_resume})
 	if !ok {
@@ -50,7 +51,9 @@ _listener_close :: proc(l: ^_Listener) {
 	if l.set == nil do return
 	_poll_remove(l.set, l.src)
 	if l.fd >= 0 do posix.close(l.fd)
-	_unlink_if_ours(string(l.path[:l.path_len]), l.ino)
+	path := string(l.path[:l.path_len])
+	_unlink_if_ours(path, l.ino)
+	_lock_release(&l.lock, path)
 	l^ = {}
 }
 

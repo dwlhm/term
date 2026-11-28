@@ -99,55 +99,71 @@ _unlink_bound :: proc(fd: posix.FD, cpath: cstring) {
 	posix.unlink(cpath)
 }
 
-// _bind_listener binds and listens on path. If the socket exists and a live
-// server is running, returns .Already_Running. If it exists as a stale socket
-// owned by us, unlinks it and rebinds.
-@(private)
-_bind_listener :: proc(path: string) -> (fd: posix.FD, ino: u64, err: Error) {
-	path_c: [256]u8
-	cpath, ok := cstring_from(path_c[:], path)
-	if !ok do return -1, 0, {kind = .Unsafe_Path, reason = fmt.tprintf("cannot use %s", path)}
+@(private = "file")
+_clear_stale_socket :: proc(path: string, cpath: cstring) -> Error {
 	st: posix.stat_t
 	exists := posix.lstat(cpath, &st) == .OK
 	if !exists && posix.errno() != .ENOENT {
-		return -1, 0, {kind = .Start_Failed, reason = fmt.tprintf("cannot listen at %s", path)}
+		return {kind = .Start_Failed, reason = fmt.tprintf("cannot listen at %s", path)}
 	}
-	if exists && (!posix.S_ISSOCK(st.st_mode) || st.st_uid != posix.getuid()) {
-		return -1, 0, {kind = .Unsafe_Path, reason = fmt.tprintf("cannot use %s", path)}
+	if !exists do return {}
+	if !posix.S_ISSOCK(st.st_mode) || st.st_uid != posix.getuid() {
+		return {kind = .Unsafe_Path, reason = fmt.tprintf("cannot use %s", path)}
 	}
-	if exists {
-		if _probe_settled(path) {
-			return -1, 0, {kind = .Already_Running, reason = fmt.tprintf("another server listens at %s", path)}
-		}
-		if posix.unlink(cpath) != .OK {
-			return -1, 0, {kind = .Start_Failed, reason = fmt.tprintf("cannot listen at %s", path)}
-		}
+	if _probe_settled(path) {
+		return {kind = .Already_Running, reason = fmt.tprintf("another server listens at %s", path)}
 	}
-	addr: posix.sockaddr_un
-	if !_fill_sockaddr(path, &addr) do return -1, 0, {kind = .Unsafe_Path, reason = fmt.tprintf("cannot use %s", path)}
+	if posix.unlink(cpath) != .OK {
+		return {kind = .Start_Failed, reason = fmt.tprintf("cannot listen at %s", path)}
+	}
+	return {}
+}
+
+@(private = "file")
+_bind_socket :: proc(path: string, cpath: cstring, addr: ^posix.sockaddr_un) -> (fd: posix.FD, ino: u64, err: Error) {
 	sock := posix.socket(.UNIX, .STREAM)
 	if sock == -1 do return -1, 0, {kind = .Start_Failed, reason = fmt.tprintf("cannot listen at %s", path)}
 	if !_set_nonblocking_cloexec(sock) {
 		posix.close(sock)
 		return -1, 0, {kind = .Start_Failed, reason = fmt.tprintf("cannot listen at %s", path)}
 	}
-	if posix.bind(sock, (^posix.sockaddr)(&addr), size_of(addr)) != .OK {
+	if posix.bind(sock, (^posix.sockaddr)(addr), size_of(addr^)) != .OK {
 		posix.close(sock)
 		return -1, 0, {kind = .Start_Failed, reason = fmt.tprintf("cannot listen at %s", path)}
 	}
-	if posix.chmod(cpath, posix.mode_t{.IRUSR, .IWUSR}) != .OK {
+	if posix.chmod(cpath, posix.mode_t{.IRUSR, .IWUSR}) != .OK || posix.listen(sock, _LISTEN_BACKLOG) != .OK {
 		_unlink_bound(sock, cpath)
 		return -1, 0, {kind = .Start_Failed, reason = fmt.tprintf("cannot listen at %s", path)}
 	}
-	if posix.listen(sock, _LISTEN_BACKLOG) != .OK {
-		_unlink_bound(sock, cpath)
-		return -1, 0, {kind = .Start_Failed, reason = fmt.tprintf("cannot listen at %s", path)}
-	}
+	st: posix.stat_t
 	if posix.lstat(cpath, &st) != .OK {
 		_unlink_bound(sock, cpath)
 		return -1, 0, {kind = .Start_Failed, reason = fmt.tprintf("cannot listen at %s", path)}
 	}
 	return sock, u64(st.st_ino), {}
+}
+
+// _bind_listener acquires <path>.lock before probing, unlinking a stale socket,
+// binding, and listening. The returned lock stays held until the listener closes.
+@(private)
+_bind_listener :: proc(path: string) -> (fd: posix.FD, ino: u64, lock: _Lock, err: Error) {
+	lock = {fd = -1}
+	path_c: [256]u8
+	cpath, ok := cstring_from(path_c[:], path)
+	addr: posix.sockaddr_un
+	if !ok || !_fill_sockaddr(path, &addr) {
+		return -1, 0, lock, {kind = .Unsafe_Path, reason = fmt.tprintf("cannot use %s", path)}
+	}
+	if lock, err = _lock_acquire(path); err.kind != .None do return -1, 0, lock, err
+	if err = _clear_stale_socket(path, cpath); err.kind != .None {
+		_lock_release(&lock, path)
+		return -1, 0, lock, err
+	}
+	if fd, ino, err = _bind_socket(path, cpath, &addr); err.kind != .None {
+		_lock_release(&lock, path)
+		return -1, 0, lock, err
+	}
+	return fd, ino, lock, {}
 }
 
 // _peer_uid returns the effective uid of the connected peer.
