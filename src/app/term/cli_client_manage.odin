@@ -73,7 +73,7 @@ _client_json :: proc(rows: []proto.Client_Row) {
 @(private = "file")
 _role_name :: proc(r: proto.Stream_Role) -> string {
 	#partial switch r {
-	case .Viewer: return "window"
+	case .Viewer: return "viewer"
 	case .Cli:    return "cli"
 	}
 	return "other"
