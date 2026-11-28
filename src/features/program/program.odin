@@ -12,6 +12,7 @@ import "core:sys/posix"
 import ipc "../../platform/ipc"
 import pty "../../platform/pty"
 import lua "../../platform/lua"
+import proto "../session_proto"
 
 PROGRAM_KEY :: "term.program.native"
 MODULE_KEY :: "term.program.module" // program.lua's table (run, help, describe)
@@ -22,6 +23,7 @@ Run_Opts :: struct {
 	shell:                 string, // what session_open runs without argv
 	session:               u32,    // the term session it runs in (0 = none): p.session_id, what its requests come from
 	term:                  string, // the termctl executable running it: p.term ("" = "termctl" on PATH)
+	contract:              Maybe(proto.Contract),
 }
 
 Program :: struct {
@@ -119,7 +121,7 @@ program_run :: proc(path: string, argv: []string, opts: Run_Opts) -> int {
 		lua.pushstring(L, a)
 		lua.rawseti(L, -2, lua.Integer(i + 1))
 	}
-	lua.createtable(L, 0, 4)
+	lua.createtable(L, 0, 5)
 	lua.pushstring(L, opts.term if len(opts.term) > 0 else "termctl")
 	lua.setfield(L, -2, "term")
 	lua.pushstring(L, opts.cwd)
@@ -127,6 +129,10 @@ program_run :: proc(path: string, argv: []string, opts: Run_Opts) -> int {
 	lua.pushstring(L, opts.home)
 	lua.setfield(L, -2, "home")
 	if opts.session != 0 do set_int(L, "session", int(opts.session))
+	if c, has_c := opts.contract.?; has_c {
+		contract_push_table(L, c)
+		lua.setfield(L, -2, "contract")
+	}
 	lua.xmove(L, T, 4)
 	return program_loop(pg, T)
 }

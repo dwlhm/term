@@ -33,7 +33,7 @@ termctl run greet.lua ann --times 2   # a path
 termctl run greet ann                 # a name: ./.term/programs/greet.lua, then ~/.config/term/programs/greet.lua
 termctl run greet --help              # made from description and args
 termctl program ls [--json]           # every program found, with its description
-termctl program check greet           # load it and say what is wrong
+termctl check greet                   # load it and say what is wrong
 ```
 
 ## `term.program{…}`

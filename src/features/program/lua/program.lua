@@ -6,6 +6,7 @@ local K, handle = ...
 local json = require "term.json"
 
 local PROGRAM = { __name = "term.program" }
+local CONTRACT = { __name = "term.contract" }
 local FIELDS = { name = "string", description = "string", args = "table", main = "function" }
 
 -- exit codes a program ends with (an error's code picks one)
@@ -62,8 +63,14 @@ function term.program(t)
   return setmetatable(t, PROGRAM)
 end
 
+function term.contract(t)
+  if type(t) ~= "table" then error("term.contract takes a table", 2) end
+  return setmetatable(t, CONTRACT)
+end
+
 local M = {}
 function M.is_program(v) return getmetatable(v) == PROGRAM end
+function M.is_contract(v) return getmetatable(v) == CONTRACT end
 
 -- usage ---------------------------------------------------------------------
 

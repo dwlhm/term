@@ -50,6 +50,7 @@ app_cli_termctl :: proc(args: []string) -> int {
 	}
 	switch args[0] {
 	case "run":     return app_cli_run(args[1:])
+	case "check":   return app_cli_check(args[1:])
 	case "program": return app_cli_program(args[1:])
 	case "skill":   return app_cli_skill(args[1:])
 	case "studio":  return app_cli_studio(args[1:])

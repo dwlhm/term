@@ -167,7 +167,7 @@ app_session_usage :: proc(verb: string) -> int {
 app_session_verb_names :: proc() -> string {
 	names := make([dynamic]string, context.temp_allocator)
 	for v in SESSION_VERBS do append(&names, v.name)
-	append(&names, "run", "program", "skill", "studio")
+	append(&names, "run", "check", "program", "skill", "studio")
 	return strings.join(names[:], ", ", context.temp_allocator)
 }
 
@@ -189,7 +189,8 @@ app_cli_termctl_help :: proc(args: []string) -> int {
 		for v in SESSION_VERBS do fmt.printfln("  %-8s %s", v.name, v.summary)
 		fmt.println("\nPROGRAMS & UI:")
 		fmt.println("  run      Run a term program (termctl run <program> --help)")
-		fmt.println("  program  List or check programs (termctl program <ls|check>)")
+		fmt.println("  check    Validate a contract or program (termctl check <file.lua> [--json])")
+		fmt.println("  program  List programs in library (termctl program ls [--json])")
 		fmt.println("  studio   Native multi-surface GPU compositor TUI cockpit")
 		fmt.println("  skill    Manage AI agent skill (termctl skill <setup|status|show|remove>)")
 		fmt.println("\nInside a term session, $TERM_SESSION_ID is your own id (termctl whoami).")
@@ -199,6 +200,7 @@ app_cli_termctl_help :: proc(args: []string) -> int {
 	}
 	switch args[0] {
 	case "run":     return app_cli_run({"--help"})
+	case "check":   return app_cli_check({"--help"})
 	case "program": return app_cli_program({"--help"})
 	case "skill":   return app_cli_skill({"--help"})
 	case "studio":  return app_cli_studio({"--help"})

@@ -1,15 +1,14 @@
 package term
 
 // `termctl program ls [--json]` lists the programs `termctl run` finds, with what
-// each does; `termctl program check <program | file.lua>` loads one and says
-// whether it is a valid term.program.
+// each does. Programs and contracts are checked via `termctl check <file.lua | program>`.
 
 import "core:encoding/json"
 import "core:fmt"
 import "core:strings"
 import program "../../features/program"
 
-PROGRAM_USAGE :: "usage: termctl program <ls [--json] | check <program | file.lua>>"
+PROGRAM_USAGE :: "usage: termctl program ls [--json]"
 
 app_cli_program :: proc(args: []string) -> int {
 	if len(args) == 0 {
@@ -19,20 +18,14 @@ app_cli_program :: proc(args: []string) -> int {
 	switch args[0] {
 	case "-h", "--help":
 		fmt.println(PROGRAM_USAGE)
-		fmt.println("\n  ls       the programs in ./.term/programs and ~/.config/term/programs\n           (a name in both: the project's); --json: one object per program\n  check    load one and report what is wrong with it")
+		fmt.println("\n  ls       the programs in ./.term/programs and ~/.config/term/programs\n           (a name in both: the project's); --json: one object per program")
 		return 0
 	case "ls":
 		if len(args) > 2 || (len(args) == 2 && args[1] != "--json") {
-			fmt.eprintln("usage: termctl program ls [--json]")
+			fmt.eprintln(PROGRAM_USAGE)
 			return 2
 		}
 		return _program_ls(len(args) == 2)
-	case "check":
-		if len(args) != 2 {
-			fmt.eprintln("usage: termctl program check <program | file.lua>")
-			return 2
-		}
-		return _program_check(args[1])
 	}
 	fmt.eprintfln("termctl program: unknown verb '%s'\n%s", args[0], PROGRAM_USAGE)
 	return 2
@@ -79,21 +72,4 @@ _ls_line :: proc(name, desc: string) -> string {
 	}
 	_ = json.unmarshal_string(desc, &d, allocator = context.temp_allocator)
 	return fmt.tprintf("%-16s %s", name, d.description)
-}
-
-@(private = "file")
-_program_check :: proc(target: string) -> int {
-	opts := program_run_opts()
-	path, found := program.program_resolve(target, opts)
-	if !found {
-		fmt.eprintfln("termctl program: no program '%s'", target)
-		return 2
-	}
-	_, err, state := program.program_text(path, opts, false, context.temp_allocator)
-	if state != .Ok {
-		fmt.eprintfln("%s: %s", path, err)
-		return 1
-	}
-	fmt.printfln("%s: ok", path)
-	return 0
 }

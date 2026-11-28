@@ -64,7 +64,7 @@ rig_run_path :: proc(path: string, argv: []string, input: Maybe(string), dir: st
 	return {code, string(out), string(err)}
 }
 
-@(private = "file")
+@(private)
 _open_out :: proc(path: string) -> posix.FD {
 	return posix.open(strings.clone_to_cstring(path, context.temp_allocator), {.WRONLY, .CREAT, .TRUNC}, {.IRUSR, .IWUSR})
 }

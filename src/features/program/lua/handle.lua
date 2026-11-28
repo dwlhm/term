@@ -3,8 +3,60 @@
 -- fiber waits for (op); Lua itself touches nothing.
 local K, native = ...
 
+local function make_readonly(tbl)
+  if type(tbl) ~= "table" then return tbl end
+  return setmetatable({}, {
+    __index = function(_, k)
+      local v = tbl[k]
+      return type(v) == "table" and make_readonly(v) or v
+    end,
+    __newindex = function() error("contract is read-only", 2) end,
+    __pairs = function() return pairs(tbl) end,
+    __ipairs = function() return ipairs(tbl) end,
+    __len = function() return #tbl end,
+  })
+end
+
+local function contract_allows(c, class, target)
+  if not c or not c.allow then return false end
+  local rule = c.allow[class]
+  if not rule then return false end
+  if class == "spawn" then return true end
+  if not target or target == "own" then
+    return rule.sessions == "own" or rule.sessions == "any"
+  end
+  if rule.sessions == "any" then return true end
+  if type(rule.sessions) == "table" then
+    for _, t in ipairs(rule.sessions) do if t == target then return true end end
+  end
+  return false
+end
+
+local function wrap_contract(raw)
+  if not raw then return nil end
+  return setmetatable({}, {
+    __name = "term.contract.readonly",
+    __index = function(_, k)
+      if k == "allows" then return function(_, cls, tgt) return contract_allows(raw, cls, tgt) end end
+      local v = raw[k]
+      return type(v) == "table" and make_readonly(v) or v
+    end,
+    __newindex = function() error("contract is read-only", 2) end,
+    __pairs = function() return pairs(raw) end,
+    __ipairs = function() return ipairs(raw) end,
+    __len = function() return #raw end,
+  })
+end
+
 local P = { __name = "term.program.handle" }
-P.__index = P
+P.__index = function(self, k)
+  if k == "contract" then return rawget(self, "_contract") end
+  return P[k]
+end
+P.__newindex = function(self, k, v)
+  if k == "contract" or k == "_contract" then error("p.contract is read-only", 2) end
+  rawset(self, k, v)
+end
 
 local function call(name, args)
   K.check()
@@ -297,5 +349,9 @@ function P:screen_load(path)
 end
 
 return function(info)
-  return setmetatable({ name = info.name, cwd = info.cwd, home = info.home, session_id = info.session, term = info.term }, P)
+  return setmetatable({
+    name = info.name, cwd = info.cwd, home = info.home,
+    session_id = info.session, term = info.term,
+    _contract = wrap_contract(info.contract),
+  }, P)
 end
