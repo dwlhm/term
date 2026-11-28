@@ -2,7 +2,6 @@ package ui_components
 
 import ui ".."
 import dl "../draw_list"
-import "../splits"
 
 @(private = "file")
 _emit_tab_close :: proc(draw_list: ^dl.Ui_Draw_List, close_box: ui.Ui_Box, s, alpha: f32, is_active, is_close_hovered: bool, measure: Text_Measure) {
@@ -16,38 +15,6 @@ _emit_tab_close :: proc(draw_list: ^dl.Ui_Draw_List, close_box: ui.Ui_Box, s, al
 	cx := close_r[0] + (close_r[2] - close_w) * 0.5
 	cy := close_r[1] + (close_r[3] - close_h) * 0.5
 	dl.ui_draw_text(draw_list, {cx, cy, close_w + 4.0 * s, close_h}, "✕", ui.color_with_alpha(close_col, alpha))
-}
-
-@(private = "file")
-_emit_split_badge :: proc(draw_list: ^dl.Ui_Draw_List, rect: [4]f32, zone: splits.Split_Drop_Zone, s, alpha: f32) {
-	dl.ui_draw_rounded_rect(draw_list, rect, ui.color_with_alpha(ui.COLOR_CHROME_RAISED, alpha), ui.RADIUS_SM * s)
-	ix := rect[0] + 3.0 * s
-	iy := rect[1] + 3.0 * s
-	iw := rect[2] - 6.0 * s
-	ih := rect[3] - 6.0 * s
-	gap := 1.5 * s
-	hw := max(f32(0.0), (iw - gap) * 0.5)
-	hh := max(f32(0.0), (ih - gap) * 0.5)
-	act := ui.color_with_alpha(ui.COLOR_CHROME_ACCENT, alpha)
-	inact := ui.color_with_alpha(ui.COLOR_CHROME_TEXT_FAINT, 0.5 * alpha)
-
-	if zone == .Left || zone == .Right {
-		dl.ui_draw_rounded_rect(draw_list, {ix, iy, hw, ih}, act if zone == .Left else inact, 1.5 * s)
-		dl.ui_draw_rounded_rect(draw_list, {ix + hw + gap, iy, hw, ih}, act if zone == .Right else inact, 1.5 * s)
-	} else if zone == .Top || zone == .Bottom {
-		dl.ui_draw_rounded_rect(draw_list, {ix, iy, iw, hh}, act if zone == .Top else inact, 1.5 * s)
-		dl.ui_draw_rounded_rect(draw_list, {ix, iy + hh + gap, iw, hh}, act if zone == .Bottom else inact, 1.5 * s)
-	}
-}
-
-@(private = "file")
-_emit_detach_badge :: proc(draw_list: ^dl.Ui_Draw_List, rect: [4]f32, s, alpha: f32) {
-	dl.ui_draw_rounded_rect(draw_list, rect, ui.color_with_alpha(ui.COLOR_CHROME_RAISED, alpha), ui.RADIUS_SM * s)
-	back_col := ui.color_with_alpha(ui.COLOR_CHROME_TEXT_FAINT, 0.6 * alpha)
-	front_col := ui.color_with_alpha(ui.COLOR_CHROME_ACCENT, alpha)
-	dl.ui_draw_rounded_rect(draw_list, {rect[0] + 3.5 * s, rect[1] + 3.5 * s, 10.0 * s, 8.0 * s}, back_col, 1.5 * s)
-	dl.ui_draw_rounded_rect(draw_list, {rect[0] + 6.5 * s, rect[1] + 6.5 * s, 10.0 * s, 8.0 * s}, front_col, 1.5 * s)
-	dl.ui_draw_rounded_rect(draw_list, {rect[0] + 8.0 * s, rect[1] + 8.0 * s, 3.0 * s, 1.5 * s}, ui.color_with_alpha(ui.COLOR_WINDOW_BG, alpha), 0.5 * s)
 }
 
 @(private = "file")
@@ -124,12 +91,7 @@ _emit_tab_card :: proc(draw_list: ^dl.Ui_Draw_List, item: Resolved_Tab_Item, tab
 		_emit_tab_close(draw_list, item.close_box, s, alpha, tab.active, item.is_close_hovered, props.measure)
 	}
 	if item.show_badge {
-		br := ui.box_rect(item.badge_box)
-		if props.drag.phase == .Dock_Split {
-			_emit_split_badge(draw_list, br, props.drag.drop_zone, s, alpha)
-		} else if props.drag.phase == .Detach_Window {
-			_emit_detach_badge(draw_list, br, s, alpha)
-		}
+		tab_emit_badge(draw_list, item.badge_box, props.drag, s, alpha)
 	}
 }
 

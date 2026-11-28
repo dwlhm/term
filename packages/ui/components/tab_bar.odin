@@ -8,67 +8,6 @@ _is_floating_phase :: proc(phase: Tab_Drag_Phase) -> bool {
 }
 
 @(private = "file")
-_cut_tab_card_children :: proc(
-	item: ^Resolved_Tab_Item,
-	tab: Tab_Item_Props,
-	drag: Tab_Drag_Props,
-	cmd_held: bool,
-	s, tab_h: f32,
-) {
-	inner := item.card_box
-	is_floating_dock_or_detach := item.presentation == .Floating && (drag.phase == .Dock_Split || drag.phase == .Detach_Window)
-
-	if is_floating_dock_or_detach {
-		badge_s := min(20.0 * s, ui.box_rect(inner)[3])
-		_ = ui.box_cut_right(&inner, 6.0 * s)
-		badge_slot := ui.box_cut_right(&inner, badge_s, 4.0 * s)
-		item.badge_box = ui.box_center_y(badge_slot, badge_s)
-		item.show_badge = ui.box_rect(item.badge_box)[2] > 0 && ui.box_rect(item.badge_box)[3] > 0
-	} else {
-		pad := 4.0 * s
-		close_d := max(f32(0), tab_h - 2.0 * pad)
-		can_fit_close := ui.box_rect(item.card_box)[2] >= 44.0 * s && close_d > 0
-		item.show_close = can_fit_close && (tab.active || item.is_hovered) && !tab.renaming && !item.is_dragged
-		if item.show_close {
-			_ = ui.box_cut_right(&inner, pad)
-			close_slot := ui.box_cut_right(&inner, close_d, 4.0 * s)
-			item.close_box = ui.box_center_y(close_slot, close_d)
-		} else {
-			_ = ui.box_cut_right(&inner, 8.0 * s)
-		}
-	}
-
-	item.show_keycap = cmd_held && len(tab.keycap) > 0
-	if item.show_keycap {
-		_ = ui.box_cut_left(&inner, 6.0 * s)
-		kw := 18.0 * s
-		kh := 18.0 * s
-		if ui.box_rect(inner)[2] >= kw + 20.0 * s {
-			k_slot := ui.box_cut_left(&inner, kw, 4.0 * s)
-			item.keycap_box = ui.box_center_y(k_slot, kh)
-		} else {
-			item.show_keycap = false
-		}
-	} else {
-		_ = ui.box_cut_left(&inner, 8.0 * s)
-	}
-
-	item.show_icon = len(tab.icon) > 0
-	if item.show_icon {
-		is := 16.0 * s
-		if ui.box_rect(inner)[2] >= is + 16.0 * s {
-			i_slot := ui.box_cut_left(&inner, is, 6.0 * s)
-			item.icon_box = ui.box_center_y(i_slot, is)
-		} else {
-			item.show_icon = false
-		}
-	}
-
-	th := ui.FONT_CHROME_BODY * s
-	item.title_box = ui.box_center_y(inner, th)
-}
-
-@(private = "file")
 _push_tab_scene :: proc(scene: ^ui.Ui_Scene, item: Resolved_Tab_Item, interactive: bool) {
 	if scene == nil || item.presentation == .Hidden do return
 	if interactive {
@@ -96,56 +35,7 @@ _push_tab_scene :: proc(scene: ^ui.Ui_Scene, item: Resolved_Tab_Item, interactiv
 		id    = item.id,
 		box   = item.card_box,
 	})
-	if item.show_keycap && ui.box_rect(item.keycap_box)[2] > 0 {
-		ui.ui_scene_push_visual(scene, ui.Ui_Visual_Instance{
-			kind       = .None,
-			index      = item.index,
-			id         = item.id,
-			box        = item.keycap_box,
-			parent_box = item.card_box,
-			has_parent = true,
-		})
-	}
-	if item.show_icon && ui.box_rect(item.icon_box)[2] > 0 {
-		ui.ui_scene_push_visual(scene, ui.Ui_Visual_Instance{
-			kind       = .None,
-			index      = item.index,
-			id         = item.id,
-			box        = item.icon_box,
-			parent_box = item.card_box,
-			has_parent = true,
-		})
-	}
-	if ui.box_rect(item.title_box)[2] > 0 {
-		ui.ui_scene_push_visual(scene, ui.Ui_Visual_Instance{
-			kind       = .None,
-			index      = item.index,
-			id         = item.id,
-			box        = item.title_box,
-			parent_box = item.card_box,
-			has_parent = true,
-		})
-	}
-	if item.show_close {
-		ui.ui_scene_push_visual(scene, ui.Ui_Visual_Instance{
-			kind       = .Tab_Close,
-			index      = item.index,
-			id         = item.id,
-			box        = item.close_box,
-			parent_box = item.card_box,
-			has_parent = true,
-		})
-	}
-	if item.show_badge {
-		ui.ui_scene_push_visual(scene, ui.Ui_Visual_Instance{
-			kind       = .None,
-			index      = item.index,
-			id         = item.id,
-			box        = item.badge_box,
-			parent_box = item.card_box,
-			has_parent = true,
-		})
-	}
+	tab_push_child_visuals(scene, item)
 }
 
 tab_bar_resolve :: proc(scene: ^ui.Ui_Scene, props: Tab_Bar_Props) -> Resolved_Tab_Bar {
@@ -243,7 +133,7 @@ tab_bar_resolve :: proc(scene: ^ui.Ui_Scene, props: Tab_Bar_Props) -> Resolved_T
 			item.card_box = ui.box_from_rect({draw_x, tab_y, draw_w, tab_h})
 		}
 
-		_cut_tab_card_children(&item, tab, props.drag, props.cmd_held, s, tab_h)
+		tab_cut_card_children(&item, tab, props.drag, props.cmd_held, s, tab_h)
 		if item.show_close && item.is_close_hovered {
 			res.close_tooltip_idx = i
 		} else if item.is_hovered && len(tab.tooltip) > 0 && !item.is_dragged {
