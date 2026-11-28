@@ -152,17 +152,26 @@ Text_Input_Props :: struct {
 	measure:           Text_Measure,
 }
 
-text_input_emit :: proc(draw_list: ^dl.Ui_Draw_List, props: Text_Input_Props) {
-	if draw_list == nil do return
+Text_Input_Layout :: struct {
+	has_caret:  bool,
+	caret_rect: [4]f32,
+	has_sel:    bool,
+	sel_rect:   [4]f32,
+	has_text:   bool,
+	text_rect:  [4]f32,
+}
+
+text_input_layout :: proc(props: Text_Input_Props) -> Text_Input_Layout {
 	s := max(f32(1.0), props.scale)
-	e := clamp(props.alpha if props.alpha > 0 else f32(1.0), f32(0.0), f32(1.0))
 	r := ui.box_rect(props.box)
-	if r[2] <= 0 || r[3] <= 0 do return
+	if r[2] <= 0 || r[3] <= 0 do return {}
 
 	th := props.font_h if props.font_h > 0 else ui.FONT_CHROME_BODY * s
 	ty := r[1] + (r[3] - th) * 0.5
 	right_limit := r[0] + r[2]
 	has_text := len(props.text) > 0
+	caret_w := 2.0 * s
+	out: Text_Input_Layout
 
 	if props.has_sel && has_text {
 		s_idx := clamp(props.sel_start, 0, len(props.text))
@@ -171,34 +180,50 @@ text_input_emit :: proc(draw_list: ^dl.Ui_Draw_List, props: Text_Input_Props) {
 			sel_x := r[0] + measure_text(props.measure, props.text[:s_idx], th)
 			sel_w := min(measure_text(props.measure, props.text[s_idx:e_idx], th), max(f32(0), right_limit - sel_x))
 			if sel_w > 0 {
-				dl.ui_draw_rounded_rect(
-					draw_list,
-					{sel_x, ty, sel_w, th},
-					ui.color_with_alpha(ui.COLOR_CHROME_ACCENT_SOFT, e),
-					ui.RADIUS_SM * s,
-					props.clip_rect,
-				)
+				out.has_sel = true
+				out.sel_rect = {sel_x, ty, sel_w, th}
 			}
 		}
 	} else {
 		cur_prefix := props.text[:clamp(props.cursor, 0, len(props.text))] if has_text else ""
 		cur_x := r[0] + measure_text(props.measure, cur_prefix, th)
 		if cur_x <= right_limit {
-			dl.ui_draw_rect(
-				draw_list,
-				{cur_x, ty + 1.0 * s, 2.0 * s, max(f32(1.0), th - 2.0 * s)},
-				ui.color_with_alpha(ui.COLOR_CHROME_ACCENT, e),
-				props.clip_rect,
-			)
+			out.has_caret = true
+			out.caret_rect = {cur_x, ty + 1.0 * s, caret_w, max(f32(1.0), th - 2.0 * s)}
 		}
 	}
 
 	txt := props.text if has_text else props.placeholder
-	col := props.text_color if has_text else props.placeholder_color
-	if col == {} {
-		col = ui.COLOR_CHROME_TEXT if has_text else ui.COLOR_CHROME_TEXT_FAINT
-	}
 	if len(txt) > 0 {
-		dl.ui_draw_text(draw_list, {r[0], ty, r[2], th}, txt, ui.color_with_alpha(col, e), props.clip_rect)
+		offset_x := f32(0.0) if has_text else (caret_w + 3.0 * s)
+		text_w := max(f32(0.0), r[2] - offset_x)
+		if text_w > 0 {
+			out.has_text = true
+			out.text_rect = {r[0] + offset_x, ty, text_w, th}
+		}
+	}
+	return out
+}
+
+text_input_emit :: proc(draw_list: ^dl.Ui_Draw_List, props: Text_Input_Props) {
+	if draw_list == nil do return
+	s := max(f32(1.0), props.scale)
+	e := clamp(props.alpha if props.alpha > 0 else f32(1.0), f32(0.0), f32(1.0))
+	layout := text_input_layout(props)
+	has_text := len(props.text) > 0
+
+	if layout.has_sel {
+		dl.ui_draw_rounded_rect(draw_list, layout.sel_rect, ui.color_with_alpha(ui.COLOR_CHROME_ACCENT_SOFT, e), ui.RADIUS_SM * s, props.clip_rect)
+	}
+	if layout.has_caret {
+		dl.ui_draw_rect(draw_list, layout.caret_rect, ui.color_with_alpha(ui.COLOR_CHROME_ACCENT, e), props.clip_rect)
+	}
+	if layout.has_text {
+		txt := props.text if has_text else props.placeholder
+		col := props.text_color if has_text else props.placeholder_color
+		if col == {} {
+			col = ui.COLOR_CHROME_TEXT if has_text else ui.COLOR_CHROME_TEXT_FAINT
+		}
+		dl.ui_draw_text(draw_list, layout.text_rect, txt, ui.color_with_alpha(col, e), props.clip_rect)
 	}
 }

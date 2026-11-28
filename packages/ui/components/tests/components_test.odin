@@ -325,6 +325,74 @@ test_command_palette_resolve_and_emit :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_text_input_caret_clear_of_placeholder :: proc(t: ^testing.T) {
+	// 1. Command Palette empty query: caret sits in front of placeholder with no overlap.
+	scene: ui.Ui_Scene
+	ui.ui_scene_reset(&scene, 1280, 800)
+	anim: comp.Modal_Anim
+	comp.modal_anim_open(&anim)
+	anim.t = 1.0
+
+	pprops := comp.Command_Palette_Props{
+		screen_w    = 1280,
+		screen_h    = 800,
+		scale       = 2.0,
+		anim        = anim,
+		placeholder = "Switch to tab…",
+		measure     = _test_measure(),
+	}
+	pres := comp.command_palette_resolve(&scene, pprops)
+	rep := ui.ui_verify_scene(&scene)
+	testing.expect(t, rep.ok, "command palette scene must verify")
+
+	draw_list: dl.Ui_Draw_List
+	dl.ui_draw_list_init(&draw_list)
+	defer dl.ui_draw_list_destroy(&draw_list)
+	comp.command_palette_emit(&draw_list, pres, pprops)
+
+	caret_rect, ph_rect: [4]f32
+	found_caret, found_ph: bool
+	for cmd in draw_list.commands {
+		if cmd.kind == .Rect && cmd.rect[2] == 4.0 && cmd.color == ui.color_with_alpha(ui.COLOR_CHROME_ACCENT, 1.0) {
+			caret_rect = cmd.rect
+			found_caret = true
+		}
+		if cmd.kind == .Text_Run && cmd.text == "Switch to tab…" {
+			ph_rect = cmd.rect
+			found_ph = true
+		}
+	}
+	testing.expect(t, found_caret && found_ph, "both caret and intact placeholder must be emitted")
+	testing.expect(t, !ui.box_overlaps(ui.box_from_rect(caret_rect), ui.box_from_rect(ph_rect)), "caret and placeholder rects must not overlap")
+	testing.expect(t, caret_rect[0] + caret_rect[2] < ph_rect[0], "caret must precede placeholder with positive optical gap")
+
+	// 2. Search Bar empty query: same invariant + scene verification.
+	ui.ui_scene_reset(&scene, 1280, 800)
+	sprops := comp.Search_Bar_Props{
+		active      = true,
+		screen_w    = 1280,
+		top_y       = 38,
+		scale       = 1.0,
+		placeholder = "Find in scrollback…",
+		measure     = _test_measure(),
+	}
+	sres := comp.search_bar_resolve(&scene, sprops)
+	rep = ui.ui_verify_scene(&scene)
+	testing.expect(t, rep.ok, "search bar scene must verify")
+
+	layout := comp.text_input_layout(comp.Text_Input_Props{
+		box         = sres.input_box,
+		placeholder = sprops.placeholder,
+		font_h      = ui.FONT_CHROME_BODY,
+		scale       = 1.0,
+		measure     = _test_measure(),
+	})
+	testing.expect(t, layout.has_caret && layout.has_text, "search bar layout must have caret and placeholder")
+	testing.expect(t, !ui.box_overlaps(ui.box_from_rect(layout.caret_rect), ui.box_from_rect(layout.text_rect)), "search bar caret and placeholder must not overlap")
+	testing.expect(t, layout.caret_rect[0] + layout.caret_rect[2] < layout.text_rect[0], "search bar caret must precede placeholder")
+}
+
+@(test)
 test_pill_banner_and_scroll_divider :: proc(t: ^testing.T) {
 	scene: ui.Ui_Scene
 	ui.ui_scene_reset(&scene, 1280, 800)
