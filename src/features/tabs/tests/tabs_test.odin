@@ -2,6 +2,8 @@ package feature_tabs_tests
 
 import "core:testing"
 import feature ".."
+import ui "../../../../packages/ui"
+import comp "../../../../packages/ui/components"
 import chrome_draw "../../../../packages/ui/draw_list"
 import chrome_splits "../../../../packages/ui/splits"
 
@@ -50,13 +52,27 @@ test_tabs_lifecycle :: proc(t: ^testing.T) {
 	chrome_draw.ui_draw_list_init(&dl)
 	defer chrome_draw.ui_draw_list_destroy(&dl)
 
-	feature.tabs_manager_emit_draw_list(&tm, &dl)
-	testing.expect(t, len(dl.commands) > 0, "Draw list commands expected for tabs and dividers")
+	scene: ui.Ui_Scene
+	ui.ui_scene_reset(&scene, bar_rect[2], bar_rect[3])
+	items_buf: [comp.MAX_RESOLVED_TABS]comp.Tab_Item_Props
+	props, props_ok := feature.tabs_manager_tab_bar_props(&tm, &items_buf)
+	testing.expect(t, props_ok, "Tab bar props expected")
+	resolved := comp.tab_bar_resolve(&scene, props)
+	comp.tab_bar_emit(&dl, resolved, props)
+	rep := ui.ui_verify_scene(&scene)
+	testing.expectf(t, rep.ok, "Tab bar scene verify failed: %s", string(rep.first_error[:rep.first_error_len]))
+	testing.expect(t, len(dl.commands) > 0, "Draw list commands expected for tabs")
 
-	// Close tab
+	// Close preceding tab 0: active index shifts from 1 to 0
 	closed := feature.tabs_manager_close_tab(&tm, 0)
 	testing.expect(t, closed, "Close tab 0 failed")
 	testing.expect_value(t, feature.tabs_manager_tab_count(&tm), 1)
+	testing.expect_value(t, tm.active_idx, 0)
+
+	// Close final tab: active index resets to -1
+	testing.expect(t, feature.tabs_manager_close_tab(&tm, 0))
+	testing.expect_value(t, feature.tabs_manager_tab_count(&tm), 0)
+	testing.expect_value(t, tm.active_idx, -1)
 }
 
 @test

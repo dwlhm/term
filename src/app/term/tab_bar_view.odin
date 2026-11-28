@@ -40,7 +40,7 @@ tab_bar_view_props :: proc(
 		items_buf[i] = comp.Tab_Item_Props{
 			id               = entry.id,
 			title            = title,
-			active           = (i == tabs.model.active_idx),
+			active           = (i == tabs.active_idx),
 			hovered          = is_tab_hovered,
 			close_hovered    = is_close_hovered,
 			renaming         = is_renaming,

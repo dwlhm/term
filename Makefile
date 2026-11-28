@@ -37,9 +37,9 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all lua test-contrib test-program test-screen-model ipc-example test-session-proto test-byte-ring term release run term-debug harness-features run-harness-features harness-render-chrome run-harness-render-chrome harness-render-terminal run-harness-render-terminal harness-render-composer run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-composer test-chrome test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput
+.PHONY: all lua test-contrib test-program test-screen-model ipc-example test-session-proto test-byte-ring term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput
 
-all: term harness-features harness-render-chrome harness-render-terminal harness-composer
+all: term harness-features harness-render-terminal harness-composer
 
 term: $(LUA_LIB)
 	@mkdir -p $(OUT_DIR)
@@ -132,23 +132,12 @@ portable: bundle
 dist: dmg portable
 endif
 
-harness-render-chrome:
-	@mkdir -p $(OUT_DIR)
-	$(ODIN) build src/cmd/harness_render_chrome -out:$(OUT_DIR)/harness_render_chrome $(DEBUG_FLAGS) $(COMMON_FLAGS)
-
-run-harness-render-chrome: harness-render-chrome
-	./$(OUT_DIR)/harness_render_chrome
-
 harness-render-terminal:
 	@mkdir -p $(OUT_DIR)
 	$(ODIN) build src/cmd/harness_render_terminal -out:$(OUT_DIR)/harness_render_terminal $(DEBUG_FLAGS) $(COMMON_FLAGS)
 
 run-harness-render-terminal: harness-render-terminal
 	./$(OUT_DIR)/harness_render_terminal
-
-harness-render-composer: harness-render-chrome
-
-run-harness-render-composer: run-harness-render-chrome
 
 harness-composer:
 	@mkdir -p $(OUT_DIR)
@@ -178,7 +167,7 @@ bench-session:
 bench-throughput: term
 	python3 -I scripts/stress/throughput.py -t $(OUT_DIR)/term $(ARGS)
 
-test: test-layers test-app test-screen-model test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-proto test-byte-ring test-tabs test-multiplexer test-interaction test-ui test-composer test-chrome test-render-contract test-gpu test-features test-e2e test-contrib
+test: test-layers test-app test-screen-model test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-proto test-byte-ring test-tabs test-multiplexer test-interaction test-ui test-composer test-render-contract test-gpu test-features test-e2e test-contrib
 
 # term-contrib (programs and clients built only on Term's public surface,
 # https://github.com/dwlhm/term-contrib) runs its tests against this build, so
@@ -315,11 +304,6 @@ test-ui:
 test-composer:
 	$(ODIN) test packages/composer/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
-test-chrome:
-	$(ODIN) test src/core/chrome/tabs $(CHECK_FLAGS) $(TEST_FLAGS)
-	$(ODIN) test src/core/chrome/modals $(CHECK_FLAGS) $(TEST_FLAGS)
-	$(ODIN) test src/core/chrome/hit_test $(CHECK_FLAGS) $(TEST_FLAGS)
-
 test-gpu: harness-render-terminal
 	./$(OUT_DIR)/harness_render_terminal --test
 
@@ -329,7 +313,6 @@ test-render-contract:
 
 check: $(LUA_LIB)
 	$(ODIN) check src/cmd/harness_helper $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check src/cmd/harness_render_chrome $(CHECK_FLAGS)
 	$(ODIN) check src/cmd/harness_render_terminal $(CHECK_FLAGS)
 	$(ODIN) check src/cmd/harness_composer $(CHECK_FLAGS)
 	$(ODIN) check src/cmd/bench_parser $(CHECK_FLAGS)
@@ -363,9 +346,6 @@ check: $(LUA_LIB)
 	$(ODIN) check src/core/render/atlas $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/core/render/terminal $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/core/render/terminal/instance $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check src/core/chrome/tabs $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check src/core/chrome/hit_test $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check src/core/chrome/modals $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/core/terminal/extension $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/session $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/client_vt $(CHECK_FLAGS) -no-entry-point
@@ -405,9 +385,7 @@ help:
 	@echo "  dist                        Create all distribution packages (dmg + portable)"
 	@echo "  install                     Install Term.app to /Applications"
 	@echo "  uninstall                   Remove Term.app from /Applications"
-	@echo "  harness-render-chrome       Build standalone GUI harness & chrome preview benchmark"
 	@echo "  harness-render-terminal     Build standalone terminal render harness"
-	@echo "  harness-render-composer     Alias for harness-render-chrome"
 	@echo "  harness-composer            Build standalone GUI harness & pure compositor benchmark"
 	@echo "  test                        Run all active core unit tests"
 	@echo "  test-composer               Run composer pipeline unit tests"

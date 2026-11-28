@@ -36,12 +36,6 @@ test_no_direct_draw_list_imports_in_app_widgets :: proc(t: ^testing.T) {
 			"%s must not import draw_list directly (only chrome_view.odin and drop_effect*.odin may)",
 			entry.name,
 		)
-		testing.expectf(
-			t,
-			!strings.contains(src, "core/chrome/"),
-			"%s must not import legacy core/chrome/ (use packages/ui instead)",
-			entry.name,
-		)
 	}
 }
 

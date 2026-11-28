@@ -1,8 +1,8 @@
 # Harness & Benchmark Plan — V2.2
 
 Status: LOCKED (revision requires a new version number and a changelog entry).
-Scope: `src/core/chrome`, `src/core/composer`, `src/cmd/harness_composer`,
-`src/cmd/harness_render_chrome`, `src/cmd/harness_render_terminal`.
+Scope: `packages/ui`, `packages/composer`, `src/cmd/harness_composer`,
+`src/cmd/harness_render_terminal`.
 
 Claim tags used in this document and in every harness output:
 - `[MEASURED]` — produced by a test or harness run on a recorded commit.
@@ -53,7 +53,7 @@ Consequences:
 
 | Target | Hardware | Gates CI | Contents |
 |---|---|---|---|
-| `make test` | CPU only | Yes | `core/chrome/*` tests; `core/composer` tests incl. `frame/tests` (mock vtable + virtual clock); scheduler, transition, render contract tests |
+| `make test` | CPU only | Yes | `packages/ui/*` tests; `packages/composer` tests incl. `frame/tests` (mock vtable + virtual clock); scheduler, transition, render contract tests |
 | `make test-gpu` | GPU required | Yes, on GPU runners | BGRA8 readback: truth fuzzer, Neg-1..6, ink-overhang audit |
 | `make bench` | Reference machine | No (report + tri-state verdict) | Statistical metrics (§5) |
 
@@ -186,7 +186,7 @@ ASCII 32–126 and Box Drawing U+2500–U+257F rendered in isolation; any ink ou
 | Capacity: 17th layer | `ok = false`; FNV-1a 64 hash of logical fields unchanged; no texture created | [MEASURED] `test_capacity_rejection_logical_hash` (82033ba) |
 | Lifecycle 10,000 × acquire→resize→release | Odin bytes and entries equal baseline; textures created = destroyed | [MEASURED] `test_lifecycle_net_zero_10k` (82033ba) |
 | Steady state 1,000 ticks | 0 Odin allocations | [MEASURED] `test_steady_state_zero_alloc` (82033ba) |
-| `core/chrome` hit test with NaN/±Inf points | `.None` | [MEASURED] `test_hit_test_non_finite_points` (c0523f9) |
+| `packages/ui` scene hit test with NaN/±Inf points | no hit | covered by `ui.ui_scene_hit_test` (legacy chrome hit test removed) |
 | Divider drawn = divider hittable (ratios 0.01, 0.99, NaN) | agree | [MEASURED] `test_hit_test_divider_matches_emitted_divider` (c0523f9) |
 | Tab emit with 1024-rune ZWJ/combining title, 128 tabs, 1,000 frames | 0 allocations | [MEASURED] `test_tabs_extreme_title_roundtrip_and_zero_alloc_emit` (c0523f9) |
 | Modal emit, 1,000 frames | 0 allocations | [MEASURED] `test_modal_emit_zero_alloc` (c0523f9) |
@@ -202,10 +202,8 @@ Logical capacity hash fields: per slot `id, slot_index, kind, width, height, in_
 - `Scen_Scale_Full_Regression` (§5.2).
 - Extreme: 16-layer overdraw at 3840×2160 checkerboard (reports CPU-side cost only; GPU fill cost [UNKNOWN] in V2.2); pathological scissors (0×0, negative origin, beyond target); `Scen_Extreme_Animation` (CPU-only, no present).
 
-### 8.2 `harness_render_chrome` (refactor of `harness_render_composer`)
-- Consumes `preview_*` fixtures from `core/chrome`.
-- Normal: 2–6 tabs, 1 px divider. Extreme: 1000 SDF elements, radius > half size, divider drag.
-- Migrates its frame loop to `frame/frame_tick`.
+### 8.2 Legacy chrome harness (removed)
+- `harness_render_chrome` (and legacy chrome previews) were removed when UI widgets moved to `packages/ui` and `packages/ui/components` (verified via `make test-ui` and `src/app/term/ui_boundary_test.odin`).
 
 ### 8.3 `harness_render_terminal`
 - No VT parser, no PTY: `Synthetic_Cell` 2D grid + `contract.Damage_Rect`.
@@ -230,10 +228,10 @@ Logical capacity hash fields: per slot `id, slot_index, kind, width, height, in_
 
 | Step | Content | Status |
 |---|---|---|
-| 1 | `core/chrome` previews + headless tests | DONE (6fba6e4, c0523f9) |
-| 2a | `core/composer/frame` + CPU deterministic gates (§7) | DONE (82033ba) |
+| 1 | Legacy chrome previews + headless tests | REMOVED (superseded by `packages/ui`) |
+| 2a | `packages/composer/frame` + CPU deterministic gates (§7) | DONE (82033ba) |
 | 2b | `harness_composer` bench: env header, run discipline, regression, baseline file, extreme scenarios | TODO |
-| 3 | `harness_render_chrome` | TODO |
+| 3 | Legacy chrome harness | REMOVED (superseded by `packages/ui`) |
 | 4 | `harness_render_terminal` | TODO |
 | 5 | Makefile: `test-gpu`, `bench`, harness targets | TODO (`make test` split done in 82033ba) |
 

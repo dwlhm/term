@@ -6,6 +6,8 @@ import feature ".."
 import tabs "../../tabs"
 import multiplexer "../../multiplexer"
 import session "../../session"
+import ui "../../../../packages/ui"
+import comp "../../../../packages/ui/components"
 import chrome_splits "../../../../packages/ui/splits"
 import terminal "../../../core/terminal"
 import terminal_grid "../../../core/terminal/grid"
@@ -282,6 +284,62 @@ test_selection_canceled_on_user_input :: proc(t: ^testing.T) {
 	// User types a command character 'l'
 	_ = feature.interaction_on_key_press(&inter, &tm, &mux, 'l', {})
 	testing.expect(t, !inter.selection.active, "Selection must be canceled/cleared on user input command")
+}
+
+@test
+test_interaction_tab_and_divider_scene_hits :: proc(t: ^testing.T) {
+	tm: tabs.Tabs_Manager
+	mux: multiplexer.Multiplexer
+	inter: feature.Interaction_State
+
+	bar_rect: [4]f32 = {0.0, 0.0, 800.0, 36.0}
+	tabs.tabs_manager_init(&tm, bar_rect)
+	multiplexer.multiplexer_init(&mux, test_provider())
+	feature.interaction_init(&inter)
+	defer {
+		tabs.tabs_manager_destroy(&tm)
+		multiplexer.multiplexer_destroy(&mux, true)
+	}
+
+	cfg := session.Session_Config{shell = "/bin/sh", rows = 24, cols = 80}
+	p1 := multiplexer.multiplexer_create_terminal_pane(&mux, cfg)
+	p2 := multiplexer.multiplexer_create_terminal_pane(&mux, cfg)
+	p3 := multiplexer.multiplexer_create_terminal_pane(&mux, cfg)
+	tabs.tabs_manager_create_tab(&tm, "Tab 1", p1)
+	chrome_splits.split_node_split(tm.entries[0].split_tree, .Horizontal, 0.5, p2)
+	tabs.tabs_manager_create_tab(&tm, "Tab 2", p3)
+
+	content_rect: [4]f32 = {0.0, 36.0, 800.0, 564.0}
+	tabs.tabs_manager_update_layout(&tm, content_rect)
+	multiplexer.multiplexer_sync_split_rects(&mux, tm.entries[0].split_tree)
+
+	// Hit split divider via Ui_Scene
+	div_act := feature.interaction_on_mouse_down(&inter, &tm, &mux, {400.0, 200.0}, 1, {})
+	testing.expect_value(t, div_act.kind, feature.Action_Kind.None)
+	testing.expect_value(t, inter.mode, feature.Interaction_Mode.Dragging_Divider)
+	feature.interaction_on_mouse_up(&inter, &mux, 1)
+
+	// Resolve tab bar geometry from packages/ui to click Tab 2 header
+	scene: ui.Ui_Scene
+	items_buf: [comp.MAX_RESOLVED_TABS]comp.Tab_Item_Props
+	props, ok := tabs.tabs_manager_tab_bar_props(&tm, &items_buf)
+	testing.expect(t, ok, "Tab bar props expected")
+	resolved := comp.tab_bar_resolve(&scene, props)
+
+	t2_rect := ui.box_rect(resolved.items[1].card_box)
+	sel_act := feature.interaction_on_mouse_down(&inter, &tm, &mux, {t2_rect[0] + 12.0, t2_rect[1] + 10.0}, 1, {})
+	testing.expect_value(t, sel_act.kind, feature.Action_Kind.Tab_Selected)
+	testing.expect_value(t, sel_act.index, 1)
+	testing.expect_value(t, tm.active_idx, 1)
+
+	// Re-resolve with Tab 2 active (so its close button is visible) and click close
+	props2, _ := tabs.tabs_manager_tab_bar_props(&tm, &items_buf)
+	resolved2 := comp.tab_bar_resolve(&scene, props2)
+	close_r := ui.box_rect(resolved2.items[1].close_box)
+	close_act := feature.interaction_on_mouse_down(&inter, &tm, &mux, {close_r[0] + close_r[2] * 0.5, close_r[1] + close_r[3] * 0.5}, 1, {})
+	testing.expect_value(t, close_act.kind, feature.Action_Kind.Tab_Closed)
+	testing.expect_value(t, close_act.index, 1)
+	testing.expect_value(t, tabs.tabs_manager_tab_count(&tm), 1)
 }
 
 

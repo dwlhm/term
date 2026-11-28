@@ -1,16 +1,8 @@
 package feature_tabs
 
-// feature_tabs: Composition slice uniting core_chrome/tabs and core_chrome/splits.
-// Part of Tier 2 Feature Composition Layer.
-//
-// Zero horizontal coupling: Does not depend on feature_session or feature_interaction.
-// Manages tab order, active tab index, per-tab split tree topology, and draw list generation.
-
 import "base:runtime"
-import "core:strings"
-import chrome_tabs "../../core/chrome/tabs"
+import comp "../../../packages/ui/components"
 import chrome_splits "../../../packages/ui/splits"
-import chrome_draw "../../../packages/ui/draw_list"
 
 Tab_Entry :: struct {
 	id:             u32,
@@ -22,17 +14,39 @@ Tab_Entry :: struct {
 }
 
 Tabs_Manager :: struct {
-	model:       chrome_tabs.Chrome_Tabs_Model,
 	entries:     [dynamic]Tab_Entry,
+	active_idx:  int,
+	bar_rect:    [4]f32,
 	next_tab_id: u32,
 	allocator:   runtime.Allocator,
+}
+
+@(private = "file")
+_copy_title :: proc(entry: ^Tab_Entry, title: string) {
+	copy_len := min(len(title), len(entry.title_buf) - 1)
+	copy(entry.title_buf[:copy_len], title[:copy_len])
+	entry.title_len = copy_len
+}
+
+@(private = "file")
+_adjust_active_after_remove :: proc(tm: ^Tabs_Manager, removed_idx: int) {
+	if len(tm.entries) == 0 {
+		tm.active_idx = -1
+		return
+	}
+	if tm.active_idx > removed_idx {
+		tm.active_idx -= 1
+	} else if tm.active_idx >= len(tm.entries) {
+		tm.active_idx = len(tm.entries) - 1
+	}
 }
 
 tabs_manager_init :: proc(tm: ^Tabs_Manager, bar_rect: [4]f32, allocator := context.allocator) {
 	if tm == nil do return
 	tm.allocator = allocator
+	tm.bar_rect = bar_rect
+	tm.active_idx = -1
 	tm.next_tab_id = 1
-	chrome_tabs.tabs_model_init(&tm.model, bar_rect, allocator)
 	tm.entries = make([dynamic]Tab_Entry, allocator)
 }
 
@@ -46,7 +60,7 @@ tabs_manager_destroy :: proc(tm: ^Tabs_Manager) {
 	}
 	delete(tm.entries)
 	tm.entries = nil
-	chrome_tabs.tabs_model_destroy(&tm.model)
+	tm.active_idx = -1
 }
 
 tabs_manager_create_tab :: proc(tm: ^Tabs_Manager, title: string, initial_pane_id: u32) -> (tab_id: u32, tab_idx: int) {
@@ -55,19 +69,18 @@ tabs_manager_create_tab :: proc(tm: ^Tabs_Manager, title: string, initial_pane_i
 	tab_id = tm.next_tab_id
 	tm.next_tab_id += 1
 
-	entry: Tab_Entry
-	entry.id = tab_id
-	copy_len := min(len(title), len(entry.title_buf) - 1)
-	copy(entry.title_buf[:copy_len], title[:copy_len])
-	entry.title_len = copy_len
-	entry.active_pane_id = initial_pane_id
+	entry := Tab_Entry{
+		id             = tab_id,
+		active_pane_id = initial_pane_id,
+		split_tree     = chrome_splits.split_node_create_leaf(initial_pane_id, tm.allocator),
+	}
+	_copy_title(&entry, title)
 
-	// Create root split leaf for this tab
-	entry.split_tree = chrome_splits.split_node_create_leaf(initial_pane_id, tm.allocator)
-
+	tab_idx = len(tm.entries)
 	append(&tm.entries, entry)
-	tab_idx = chrome_tabs.tabs_add(&tm.model, tab_id, string(entry.title_buf[:entry.title_len]))
-
+	if tm.active_idx < 0 || tm.active_idx >= len(tm.entries) {
+		tm.active_idx = tab_idx
+	}
 	return tab_id, tab_idx
 }
 
@@ -78,9 +91,9 @@ tabs_manager_close_tab :: proc(tm: ^Tabs_Manager, tab_idx: int) -> bool {
 		chrome_splits.split_tree_destroy(tm.entries[tab_idx].split_tree, tm.allocator)
 		tm.entries[tab_idx].split_tree = nil
 	}
-
 	ordered_remove(&tm.entries, tab_idx)
-	return chrome_tabs.tabs_remove(&tm.model, tab_idx)
+	_adjust_active_after_remove(tm, tab_idx)
+	return true
 }
 
 tabs_manager_detach_tab_tree :: proc(tm: ^Tabs_Manager, tab_idx: int) -> (tree: ^chrome_splits.Split_Node, active_pane_id: u32, ok: bool) {
@@ -91,14 +104,14 @@ tabs_manager_detach_tab_tree :: proc(tm: ^Tabs_Manager, tab_idx: int) -> (tree: 
 	tm.entries[tab_idx].split_tree = nil
 
 	ordered_remove(&tm.entries, tab_idx)
-	chrome_tabs.tabs_remove(&tm.model, tab_idx)
-
+	_adjust_active_after_remove(tm, tab_idx)
 	return tree, active_pane_id, true
 }
 
 tabs_manager_select_tab :: proc(tm: ^Tabs_Manager, tab_idx: int) -> bool {
 	if tm == nil || tab_idx < 0 || tab_idx >= len(tm.entries) do return false
-	return chrome_tabs.tabs_set_active(&tm.model, tab_idx)
+	tm.active_idx = tab_idx
+	return true
 }
 
 tabs_manager_move_tab :: proc(tm: ^Tabs_Manager, from_idx, to_idx: int) -> bool {
@@ -109,14 +122,21 @@ tabs_manager_move_tab :: proc(tm: ^Tabs_Manager, from_idx, to_idx: int) -> bool 
 	ordered_remove(&tm.entries, from_idx)
 	inject_at(&tm.entries, to_idx, entry)
 
-	return chrome_tabs.tabs_move(&tm.model, from_idx, to_idx)
+	if tm.active_idx == from_idx {
+		tm.active_idx = to_idx
+	} else if from_idx < tm.active_idx && to_idx >= tm.active_idx {
+		tm.active_idx -= 1
+	} else if from_idx > tm.active_idx && to_idx <= tm.active_idx {
+		tm.active_idx += 1
+	}
+	return true
 }
 
 tabs_manager_get_active :: proc(tm: ^Tabs_Manager) -> (tab_idx: int, entry: ^Tab_Entry) {
-	if tm == nil || tm.model.active_idx < 0 || tm.model.active_idx >= len(tm.entries) {
+	if tm == nil || tm.active_idx < 0 || tm.active_idx >= len(tm.entries) {
 		return -1, nil
 	}
-	return tm.model.active_idx, &tm.entries[tm.model.active_idx]
+	return tm.active_idx, &tm.entries[tm.active_idx]
 }
 
 tabs_manager_set_title :: proc(tm: ^Tabs_Manager, tab_idx: int, title: string, force: bool = false) -> bool {
@@ -124,14 +144,7 @@ tabs_manager_set_title :: proc(tm: ^Tabs_Manager, tab_idx: int, title: string, f
 
 	entry := &tm.entries[tab_idx]
 	if entry.custom_title && !force do return false
-
-	copy_len := min(len(title), len(entry.title_buf) - 1)
-	copy(entry.title_buf[:copy_len], title[:copy_len])
-	entry.title_len = copy_len
-
-	if tab_idx < len(tm.model.tabs) {
-		tm.model.tabs[tab_idx].title = string(entry.title_buf[:entry.title_len])
-	}
+	_copy_title(entry, title)
 	return true
 }
 
@@ -141,12 +154,7 @@ tabs_manager_set_custom_title :: proc(tm: ^Tabs_Manager, tab_idx: int, title: st
 	entry := &tm.entries[tab_idx]
 	if len(title) > 0 {
 		entry.custom_title = true
-		copy_len := min(len(title), len(entry.title_buf) - 1)
-		copy(entry.title_buf[:copy_len], title[:copy_len])
-		entry.title_len = copy_len
-		if tab_idx < len(tm.model.tabs) {
-			tm.model.tabs[tab_idx].title = string(entry.title_buf[:entry.title_len])
-		}
+		_copy_title(entry, title)
 	} else {
 		entry.custom_title = false
 	}
@@ -166,12 +174,29 @@ tabs_manager_update_layout :: proc(tm: ^Tabs_Manager, content_rect: [4]f32) {
 	}
 }
 
-tabs_manager_emit_draw_list :: proc(tm: ^Tabs_Manager, dl: ^chrome_draw.Ui_Draw_List) {
-	if tm == nil || dl == nil do return
-	chrome_tabs.tabs_emit_draw_list(&tm.model, dl)
+tabs_manager_tab_bar_props :: proc(
+	tm: ^Tabs_Manager,
+	items_buf: ^[comp.MAX_RESOLVED_TABS]comp.Tab_Item_Props,
+) -> (props: comp.Tab_Bar_Props, ok: bool) {
+	if tm == nil || items_buf == nil || tm.bar_rect[2] <= 0 || tm.bar_rect[3] <= 0 do return {}, false
 
-	_, active_entry := tabs_manager_get_active(tm)
-	if active_entry != nil && active_entry.split_tree != nil {
-		chrome_splits.split_tree_emit_dividers(active_entry.split_tree, dl)
+	count := min(len(tm.entries), comp.MAX_RESOLVED_TABS)
+	for i in 0..<count {
+		e := &tm.entries[i]
+		items_buf[i] = comp.Tab_Item_Props{
+			id     = e.id,
+			title  = string(e.title_buf[:e.title_len]) if e.title_len > 0 else "Shell",
+			active = (i == tm.active_idx),
+		}
 	}
+	return comp.Tab_Bar_Props{
+		screen_w      = tm.bar_rect[2],
+		bar_h         = tm.bar_rect[3],
+		offset_y      = tm.bar_rect[1],
+		alpha         = 1.0,
+		scale         = 1.0,
+		interactive   = true,
+		is_fullscreen = true,
+		tabs          = items_buf[:count],
+	}, true
 }

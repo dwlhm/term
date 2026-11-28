@@ -76,7 +76,7 @@ app_tab_drag_start :: proc(app: ^Term_App, tab_idx: int, mx, my: f32) {
 	d.current_mx = mx
 	d.current_my = my
 	d.grab_offset_x = clamp(mx - tab_x, 0.0, g.tab_w)
-	d.origin_active_idx = app.tabs_mgr.model.active_idx
+	d.origin_active_idx = app.tabs_mgr.active_idx
 	d.target_canvas_idx = -1
 	d.card_x = {val = tab_x, vel = 0.0, target = tab_x}
 	d.card_y = {val = g.tab_y, vel = 0.0, target = g.tab_y}

@@ -183,7 +183,7 @@ make run
 # Type check all packages
 make check
 
-# Run all test suites (terminal, pty, session, tabs, multiplexer, interaction, composer, chrome, render, gpu, features, e2e)
+# Run all test suites (terminal, pty, session, tabs, multiplexer, interaction, ui, composer, render, gpu, features, e2e)
 make test
 ```
 
@@ -227,13 +227,12 @@ term/
 │   ├── app/term/            # Application layer (main, lifecycle, input, keymap, chrome_view, command_center, ...)
 │   ├── cmd/                 # Harnesses & standalone entry points (harness_*, bench_session, demo_session, term_driver, test_e2e_real)
 │   ├── core/
-│   │   ├── chrome/          # UI chrome data (draw_list, hit_test, modals, splits, tabs)
-│   │   ├── composer/        # Render composition (blit, frame, layer, pipeline, scheduler, transition)
 │   │   ├── cursor/          # Cursor model
-│   │   ├── render/          # Atlas, chrome, contract, shaders, terminal (instance/tile/fullscreen)
+│   │   ├── render/          # Atlas, contract, shaders, terminal (instance/tile/fullscreen)
 │   │   └── terminal/        # VT state machine (cell, damage, egc, extension, grid, parser)
 │   ├── features/            # control, interaction, multiplexer, session, tabs, telemetry
 │   └── platform/            # clipboard, font, gpu/wgpu, ipc (control socket), pty, window
+├── packages/                # Reusable pure packages (ui, composer, state_sync)
 ├── tests/e2e/               # Declarative end-to-end runner and specs
 ├── Makefile                 # Build, test, check, and benchmark automation
 ├── RELEASE_NOTES.md         # Release history and feature notes (v0.3.0)

@@ -375,14 +375,14 @@ app_execute_action :: proc(app: ^Term_App, act: Action_Id) {
 	case .Tab_Next:
 		cnt := len(app.tabs_mgr.entries)
 		if cnt > 0 {
-			next_idx := (app.tabs_mgr.model.active_idx + 1) % cnt
+			next_idx := (app.tabs_mgr.active_idx + 1) % cnt
 			app_select_tab(app, next_idx)
 		}
 
 	case .Tab_Prev:
 		cnt := len(app.tabs_mgr.entries)
 		if cnt > 0 {
-			prev_idx := (app.tabs_mgr.model.active_idx - 1 + cnt) % cnt
+			prev_idx := (app.tabs_mgr.active_idx - 1 + cnt) % cnt
 			app_select_tab(app, prev_idx)
 		}
 

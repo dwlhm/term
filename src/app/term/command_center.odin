@@ -86,7 +86,7 @@ _rebuild :: proc(cc: ^Command_Center_State, src: Command_Center_Sources) {
 	cc.scroll_offset, cc.accum_wheel = 0, 0
 	target := -1
 	if cc.mode == .Tabs && src.tabs != nil {
-		for i in 0..<cc.row_count do if cc.rows[i].tab_index == src.tabs.model.active_idx do target = i
+		for i in 0..<cc.row_count do if cc.rows[i].tab_index == src.tabs.active_idx do target = i
 	}
 	_select_row(cc, target)
 }

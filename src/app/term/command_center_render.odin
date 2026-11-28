@@ -62,7 +62,7 @@ command_center_props :: proc(
 				}
 			}
 		case .Tab:
-			is_active := src.tabs != nil && row.tab_index == src.tabs.model.active_idx
+			is_active := src.tabs != nil && row.tab_index == src.tabs.active_idx
 			title := "Shell"
 			if src.tabs != nil && row.tab_index >= 0 && row.tab_index < len(src.tabs.entries) {
 				if e := &src.tabs.entries[row.tab_index]; e.title_len > 0 do title = string(e.title_buf[:e.title_len])

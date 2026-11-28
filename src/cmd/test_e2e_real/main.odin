@@ -20,6 +20,8 @@ import mux_feat "../../features/multiplexer"
 import inter_feat "../../features/interaction"
 import sess_feat "../../features/session"
 import client_feat "../../features/session_client"
+import ui "../../../packages/ui"
+import comp "../../../packages/ui/components"
 import chrome_splits "../../../packages/ui/splits"
 import chrome_dl "../../../packages/ui/draw_list"
 
@@ -217,13 +219,18 @@ main :: proc() {
 		os.exit(1)
 	}
 
-	// Layout tabs
+	// Layout tabs via packages/ui/components/tab_bar
 	chrome_dl.ui_draw_list_clear(&dl)
-	tabs_feat.tabs_manager_emit_draw_list(&tm, &dl)
+	scene: ui.Ui_Scene
+	ui.ui_scene_reset(&scene, SCREEN_W, SCREEN_H)
+	tab_items: [comp.MAX_RESOLVED_TABS]comp.Tab_Item_Props
+	props, _ := tabs_feat.tabs_manager_tab_bar_props(&tm, &tab_items)
+	resolved_tabs := comp.tab_bar_resolve(&scene, props)
+	comp.tab_bar_emit(&dl, resolved_tabs, props)
 
 	// 2. User clicks on Tab 1 header to switch back
 	fmt.println("  2. User clicks Tab 1 header to switch active tab")
-	tab1_rect := tm.model.tabs[0].rect
+	tab1_rect := ui.box_rect(resolved_tabs.items[0].card_box)
 	click_tab1_pos: [2]f32 = {tab1_rect[0] + 20.0, tab1_rect[1] + 10.0}
 	act_tab_sw := inter_feat.interaction_on_mouse_down(&inter, &tm, &mux, click_tab1_pos, 1, {})
 	if act_tab_sw.kind != .Tab_Selected || act_tab_sw.index != 0 {

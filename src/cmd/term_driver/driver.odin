@@ -154,7 +154,7 @@ driver_tab_new :: proc(d: ^Driver) -> (tab_id: u32, ok: bool) {
 }
 
 driver_tab_close :: proc(d: ^Driver, idx: int) -> bool {
-	close_idx := idx if idx >= 0 else int(d.tm.model.active_idx)
+	close_idx := idx if idx >= 0 else int(d.tm.active_idx)
 	tabs_feat.tabs_manager_close_tab(&d.tm, close_idx)
 	if len(d.tm.entries) > 0 {
 		_, tab := tabs_feat.tabs_manager_get_active(&d.tm)

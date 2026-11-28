@@ -57,7 +57,7 @@ test_close_tab_with_running_program_asks :: proc(t: ^testing.T) {
 	rel: Guard_Release
 	app := _guard_app(2, &rel)
 	defer _guard_app_free(app, &rel)
-	app.tabs_mgr.model.active_idx = 1
+	app.tabs_mgr.active_idx = 1
 	sess := app.client.links[1].sess
 
 	app_execute_action(app, .Tab_Close)

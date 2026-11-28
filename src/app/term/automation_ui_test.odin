@@ -152,7 +152,7 @@ test_takeover_finds_the_held_pane_of_the_active_tab :: proc(t: ^testing.T) {
 	append(&app.mux.panes, mux_feat.Pane_Entry{id = 2, session = held})
 	app.mux.focused_pane_id = 1
 	append(&app.tabs_mgr.entries, tabs_feat.Tab_Entry{id = 1, active_pane_id = 2}, tabs_feat.Tab_Entry{id = 2, active_pane_id = 3})
-	app.tabs_mgr.model.active_idx = 0
+	app.tabs_mgr.active_idx = 0
 	app_takeover_open(app)
 	testing.expect(t, app.takeover.anim.visible, "the dialog opens for the held pane of this tab")
 	testing.expect_value(t, string(app.takeover.owner_buf[:app.takeover.owner_len]), "a.lua:here")

@@ -44,7 +44,7 @@ write_state_json :: proc(d: ^Driver) {
 		`"cols": %d, "rows": %d, "cursor": [%d, %d], "alt_screen": %s, "history": %d, "grid": [`,
 		d.active_pane_id,
 		tab_count,
-		d.tm.model.active_idx,
+		d.tm.active_idx,
 		t.cols,
 		t.rows,
 		cur_r,

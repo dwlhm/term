@@ -17,6 +17,8 @@ import wgpu_backend "../../platform/gpu/wgpu"
 import composer "../../../packages/composer"
 import pipeline "../../../packages/composer/pipeline"
 import chrome_render "../../../packages/composer/chrome_gpu"
+import ui "../../../packages/ui"
+import comp "../../../packages/ui/components"
 import chrome_dl "../../../packages/ui/draw_list"
 import chrome_splits "../../../packages/ui/splits"
 import tabs_feat "../../features/tabs"
@@ -311,7 +313,16 @@ main :: proc() {
 
 		// Draw Chrome UI
 		chrome_dl.ui_draw_list_clear(&state.draw_list)
-		tabs_feat.tabs_manager_emit_draw_list(&state.tabs_mgr, &state.draw_list)
+		scene: ui.Ui_Scene
+		ui.ui_scene_reset(&scene, state.screen_w, state.screen_h)
+		tab_items: [comp.MAX_RESOLVED_TABS]comp.Tab_Item_Props
+		if props, ok := tabs_feat.tabs_manager_tab_bar_props(&state.tabs_mgr, &tab_items); ok {
+			resolved := comp.tab_bar_resolve(&scene, props)
+			comp.tab_bar_emit(&state.draw_list, resolved, props)
+		}
+		if active_tab != nil && active_tab.split_tree != nil {
+			chrome_splits.split_tree_emit_dividers(active_tab.split_tree, &state.draw_list)
+		}
 
 		time.sleep(8 * time.Millisecond) // ~120 FPS pace
 	}

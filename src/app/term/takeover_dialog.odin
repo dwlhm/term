@@ -51,7 +51,7 @@ _controlled_pane :: proc(app: ^Term_App) -> ^mux_feat.Pane_Entry {
 		return p.session != nil && len(owner) > 0
 	}
 	if f := mux_feat.multiplexer_get_focused_pane(&app.mux); f != nil && held(f) do return f
-	active := app.tabs_mgr.model.active_idx
+	active := app.tabs_mgr.active_idx
 	for &p in app.mux.panes do if held(&p) && app_tab_of_pane(app, p.id) == active do return &p
 	return nil
 }

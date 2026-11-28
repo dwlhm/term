@@ -1,17 +1,11 @@
 package feature_interaction
 
-// feature_interaction: Ingestion of keyboard and mouse events, spatial routing,
-// and text selection.
-// Part of Tier 2 Feature Composition Layer.
-
-import "base:runtime"
-import chrome_hit "../../core/chrome/hit_test"
+import ui "../../../packages/ui"
 import chrome_splits "../../../packages/ui/splits"
-import tabs "../tabs"
-import multiplexer "../multiplexer"
 import ss "../../../packages/state_sync"
+import multiplexer "../multiplexer"
 import session "../session"
-import terminal_grid "../../core/terminal/grid"
+import tabs "../tabs"
 
 Modifier_Flags :: bit_set[Modifier_Key]
 Modifier_Key :: enum {
@@ -45,14 +39,14 @@ Interaction_Action :: struct {
 }
 
 Interaction_State :: struct {
-	mode:             Interaction_Mode,
-	selection:        Text_Selection,
-	dragged_node:     ^chrome_splits.Split_Node,
-	cell_width:       f32,
-	cell_height:      f32,
-	last_mouse_pos:   [2]f32,
-	clipboard_buf:    [4096]u8,
-	clipboard_len:    int,
+	mode:           Interaction_Mode,
+	selection:      Text_Selection,
+	dragged_node:   ^chrome_splits.Split_Node,
+	cell_width:     f32,
+	cell_height:    f32,
+	last_mouse_pos: [2]f32,
+	clipboard_buf:  [4096]u8,
+	clipboard_len:  int,
 }
 
 interaction_init :: proc(s: ^Interaction_State, cell_w: f32 = 8.5, cell_h: f32 = 17.0) {
@@ -76,69 +70,34 @@ interaction_on_mouse_down :: proc(
 	clicks: int = 1,
 ) -> Interaction_Action {
 	if s == nil || tm == nil || mux == nil do return {kind = .None}
-
 	s.last_mouse_pos = pos
 
-	// Query hit test
 	_, active_tab := tabs.tabs_manager_get_active(tm)
 	split_root: ^chrome_splits.Split_Node = active_tab.split_tree if active_tab != nil else nil
 
-	hit := chrome_hit.chrome_hit_test(&tm.model, split_root, pos)
+	scene: ui.Ui_Scene
+	dividers := _build_hit_scene(&scene, tm, split_root)
+	hit, ok := ui.ui_scene_hit_test(&scene, pos.x, pos.y)
+	if !ok do return {kind = .None}
 
-	switch hit.kind {
-	case .Tab_Header:
+	#partial switch hit.kind {
+	case .Tab_Item:
 		tabs.tabs_manager_select_tab(tm, hit.index)
-		return Interaction_Action{kind = .Tab_Selected, index = hit.index}
-
+		return {kind = .Tab_Selected, index = hit.index}
 	case .Tab_Close:
 		tabs.tabs_manager_close_tab(tm, hit.index)
-		return Interaction_Action{kind = .Tab_Closed, index = hit.index}
-
+		return {kind = .Tab_Closed, index = hit.index}
 	case .Split_Divider:
-		// Start dragging divider
-		s.mode = .Dragging_Divider
-		s.dragged_node = split_root
-		return {kind = .None}
-
-	case .Pane:
-		multiplexer.multiplexer_focus_pane(mux, hit.pane_id)
-		pane := multiplexer.multiplexer_get_pane(mux, hit.pane_id)
-		if pane != nil && pane.kind == .Terminal {
-			s.mode = .Selecting_Text
-			s.selection.active = true
-			s.selection.pane_id = hit.pane_id
-			scroll_off := pane.session.scroll_offset if pane.session != nil else 0
-			c_r, c_c := pixel_to_cell(pos, pane.rect, s.cell_width, s.cell_height, 0.0, 0.0)
-			c_r -= scroll_off
-
-			if clicks >= 3 {
-				cols := pane.session.term.cols if pane.session != nil else 80
-				start_c, end_c := line_find_bounds(cols)
-				s.selection.mode = .Line
-				s.selection.start_cell = {row = c_r, col = start_c}
-				s.selection.end_cell = {row = c_r, col = end_c}
-			} else if clicks == 2 {
-				start_c, end_c := max(0, c_c), max(0, c_c)
-				if pane.session != nil {
-					if row := terminal_grid.grid_get_row(&pane.session.term.grid, c_r); row != nil {
-						start_c, end_c = word_find_bounds(row, max(0, c_c))
-					}
-				}
-				s.selection.mode = .Word
-				s.selection.start_cell = {row = c_r, col = start_c}
-				s.selection.end_cell = {row = c_r, col = end_c}
-			} else {
-				s.selection.mode = .Stream
-				s.selection.start_cell = {row = c_r, col = max(0, c_c)}
-				s.selection.end_cell = s.selection.start_cell
-			}
+		if hit.index >= 0 && hit.index < dividers.count {
+			s.mode = .Dragging_Divider
+			s.dragged_node = dividers.nodes[hit.index]
 		}
-		return Interaction_Action{kind = .Pane_Focused, pane_id = hit.pane_id}
-
-	case .None, .Modal:
 		return {kind = .None}
+	case .Pane_Content:
+		multiplexer.multiplexer_focus_pane(mux, hit.id)
+		_begin_pane_selection(s, multiplexer.multiplexer_get_pane(mux, hit.id), hit.id, pos, clicks)
+		return {kind = .Pane_Focused, pane_id = hit.id}
 	}
-
 	return {kind = .None}
 }
 
@@ -153,29 +112,20 @@ interaction_on_mouse_move :: proc(
 
 	switch s.mode {
 	case .Dragging_Divider:
-		if s.dragged_node != nil && s.dragged_node.kind != .Leaf {
-			if s.dragged_node.kind == .Horizontal {
-				rel_x := pos.x - s.dragged_node.rect[0]
-				new_ratio := rel_x / max(1.0, s.dragged_node.rect[2])
-				s.dragged_node.ratio = clamp(new_ratio, 0.1, 0.9)
-			} else if s.dragged_node.kind == .Vertical {
-				rel_y := pos.y - s.dragged_node.rect[1]
-				new_ratio := rel_y / max(1.0, s.dragged_node.rect[3])
-				s.dragged_node.ratio = clamp(new_ratio, 0.1, 0.9)
-			}
+		node := s.dragged_node
+		if node == nil || node.kind == .Leaf do return
+		if node.kind == .Horizontal {
+			node.ratio = clamp((pos.x - node.rect[0]) / max(1.0, node.rect[2]), 0.1, 0.9)
+		} else if node.kind == .Vertical {
+			node.ratio = clamp((pos.y - node.rect[1]) / max(1.0, node.rect[3]), 0.1, 0.9)
 		}
-
 	case .Selecting_Text:
 		pane := multiplexer.multiplexer_get_pane(mux, s.selection.pane_id)
-		if pane != nil {
-			scroll_off := pane.session.scroll_offset if pane.session != nil else 0
-			c_r, c_c := pixel_to_cell(pos, pane.rect, s.cell_width, s.cell_height, 0.0, 0.0)
-			c_r -= scroll_off
-			s.selection.end_cell = {row = c_r, col = max(0, c_c)}
-		}
-
+		if pane == nil do return
+		scroll_off := pane.session.scroll_offset if pane.session != nil else 0
+		c_r, c_c := pixel_to_cell(pos, pane.rect, s.cell_width, s.cell_height, 0.0, 0.0)
+		s.selection.end_cell = {row = c_r - scroll_off, col = max(0, c_c)}
 	case .Idle:
-		break
 	}
 }
 
@@ -185,18 +135,49 @@ interaction_on_mouse_up :: proc(
 	button: int,
 ) {
 	if s == nil || mux == nil do return
-
 	switch s.mode {
 	case .Dragging_Divider:
 		s.mode = .Idle
 		s.dragged_node = nil
-
 	case .Selecting_Text:
 		s.mode = .Idle
-
 	case .Idle:
-		break
 	}
+}
+
+@(private = "file")
+_handle_shortcut :: proc(
+	s: ^Interaction_State,
+	tm: ^tabs.Tabs_Manager,
+	mux: ^multiplexer.Multiplexer,
+	key_char: rune,
+) -> (Interaction_Action, bool) {
+	switch key_char {
+	case 't', 'T':
+		return {kind = .Tab_New_Requested}, true
+	case 'w', 'W':
+		if act_idx, _ := tabs.tabs_manager_get_active(tm); act_idx >= 0 {
+			tabs.tabs_manager_close_tab(tm, act_idx)
+			return {kind = .Tab_Closed, index = act_idx}, true
+		}
+	case 'd':
+		return {kind = .Pane_Split_Requested}, true
+	case 'a', 'A':
+		pane := multiplexer.multiplexer_get_focused_pane(mux)
+		if pane == nil || pane.session == nil do return {}, false
+		g := &pane.session.term.grid
+		s.selection = {true, .Stream, pane.id, {-g.history_count, 0}, {pane.session.term.rows - 1, max(0, pane.session.term.cols - 1)}}
+		return {kind = .Text_Selected_All, pane_id = pane.id}, true
+	case 'c', 'C':
+		if !s.selection.active do return {}, false
+		pane := multiplexer.multiplexer_get_pane(mux, s.selection.pane_id)
+		if pane == nil || pane.session == nil do return {}, false
+		if text, ok := session_extract_selection(pane.session, s.selection, context.temp_allocator); ok {
+			s.clipboard_len = copy(s.clipboard_buf[:], text)
+			return {kind = .Text_Copied}, true
+		}
+	}
+	return {}, false
 }
 
 interaction_on_key_press :: proc(
@@ -208,58 +189,17 @@ interaction_on_key_press :: proc(
 ) -> Interaction_Action {
 	if s == nil || tm == nil || mux == nil do return {kind = .None}
 
-	// 1. Process Command / Control shortcuts
 	if .Cmd in mods || .Ctrl in mods {
-		switch key_char {
-		case 't', 'T':
-			return Interaction_Action{kind = .Tab_New_Requested}
-		case 'w', 'W':
-			act_idx, _ := tabs.tabs_manager_get_active(tm)
-			if act_idx >= 0 {
-				tabs.tabs_manager_close_tab(tm, act_idx)
-				return Interaction_Action{kind = .Tab_Closed, index = act_idx}
-			}
-		case 'd':
-			return Interaction_Action{kind = .Pane_Split_Requested}
-		case 'a', 'A':
-			// Select All
-			pane := multiplexer.multiplexer_get_focused_pane(mux)
-			if pane != nil && pane.session != nil {
-				g := &pane.session.term.grid
-				s.selection.active = true
-				s.selection.mode = .Stream
-				s.selection.pane_id = pane.id
-				s.selection.start_cell = {row = -g.history_count, col = 0}
-				s.selection.end_cell = {row = pane.session.term.rows - 1, col = max(0, pane.session.term.cols - 1)}
-				return Interaction_Action{kind = .Text_Selected_All, pane_id = pane.id}
-			}
-		case 'c', 'C':
-			// Copy selection
-			if s.selection.active {
-				pane := multiplexer.multiplexer_get_pane(mux, s.selection.pane_id)
-				if pane != nil && pane.session != nil {
-					if text, ok := session_extract_selection(pane.session, s.selection, context.temp_allocator); ok {
-						copy_len := min(len(text), len(s.clipboard_buf))
-						copy(s.clipboard_buf[:copy_len], text[:copy_len])
-						s.clipboard_len = copy_len
-						return Interaction_Action{kind = .Text_Copied}
-					}
-				}
-			}
-		}
+		if act, handled := _handle_shortcut(s, tm, mux, key_char); handled do return act
 	}
 
-	// 2. Normal key routed to active terminal session PTY
 	pane := multiplexer.multiplexer_get_focused_pane(mux)
 	if pane != nil && pane.kind == .Terminal && pane.session != nil {
-		if s.selection.active {
-			s.selection.active = false
-		}
+		s.selection.active = false
 		if key_char >= 0 && key_char <= 127 {
 			buf := [1]u8{u8(key_char)}
 			_ = session.session_send_input(pane.session, pane.surface_id, ss.Raw_Input{bytes = buf[:]})
 		}
 	}
-
 	return {kind = .None}
 }
