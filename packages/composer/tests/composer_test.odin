@@ -173,7 +173,7 @@ test_layer_pool_reuse_and_version :: proc(t: ^testing.T) {
 	testing.expect_value(t, l3.height, u32(150))
 
 	// Reallocating due to depth requirement increments version to 3
-	l4, ok4 := layer.layer_pool_acquire(&pool, _MOCK_DEVICE, composer.Layer_Id(1), .Three_D, 200, 150, true)
+	l4, ok4 := layer.layer_pool_acquire(&pool, _MOCK_DEVICE, composer.Layer_Id(1), .Terminal, 200, 150, true)
 	testing.expect(t, ok4 && l4 == l1, "Depth-changed layer must reuse slot pointer")
 	testing.expect_value(t, l4.version, u32(3))
 	testing.expect(t, l4.has_depth, "Layer must have depth enabled")

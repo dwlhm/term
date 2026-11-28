@@ -4,26 +4,23 @@ package feature_multiplexer
 // Part of Tier 2 Feature Composition Layer.
 //
 // Zero horizontal coupling with other features.
-// Supports both Terminal PTY panes and 3D Canvas panes as first-class citizens.
+// Manages Terminal PTY panes.
 
 import "base:runtime"
 import chrome_splits "../../../packages/ui/splits"
 import session "../session"
-import three_d "../../core/render/three_d"
 
 Pane_Kind :: enum {
 	Terminal,
-	Three_D,
 }
 
 Pane_Entry :: struct {
 	id:          u32,
 	kind:        Pane_Kind,
-	session:     ^session.Terminal_Session, // Nil if Three_D
+	session:     ^session.Terminal_Session,
 	surface_id:  u16,                       // 0 = Root session pane, >0 = OSC 8400 surface
 	is_floating: bool,                      // true for floating/popup panes (OSC 8400;3)
 	z:           int,                       // stacking order for floating panes
-	interactor:  three_d.Three_D_Interactor, // For 3D camera/orbit
 	rect:        [4]f32,
 	is_focused:  bool,
 	is_zoomed:   bool,
@@ -103,28 +100,6 @@ multiplexer_find_surface_pane :: proc(m: ^Multiplexer, sess: ^session.Terminal_S
 		}
 	}
 	return nil
-}
-
-multiplexer_create_3d_pane :: proc(m: ^Multiplexer) -> u32 {
-	if m == nil do return 0
-
-	pane_id := m.next_pane_id
-	m.next_pane_id += 1
-
-	p: Pane_Entry
-	p.id = pane_id
-	p.kind = .Three_D
-	p.session = nil
-	three_d.interactor_init(&p.interactor)
-	p.is_focused = (len(m.panes) == 0)
-	p.is_zoomed = false
-
-	append(&m.panes, p)
-	if p.is_focused {
-		m.focused_pane_id = pane_id
-	}
-
-	return pane_id
 }
 
 // multiplexer_close_pane removes a pane. kill: its terminal session ends

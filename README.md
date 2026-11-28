@@ -230,7 +230,7 @@ term/
 │   │   ├── chrome/          # UI chrome data (draw_list, hit_test, modals, splits, tabs)
 │   │   ├── composer/        # Render composition (blit, frame, layer, pipeline, scheduler, transition)
 │   │   ├── cursor/          # Cursor model
-│   │   ├── render/          # Atlas, chrome, contract, shaders, terminal (instance/tile/fullscreen), three_d
+│   │   ├── render/          # Atlas, chrome, contract, shaders, terminal (instance/tile/fullscreen)
 │   │   └── terminal/        # VT state machine (cell, damage, egc, extension, grid, parser)
 │   ├── features/            # control, interaction, multiplexer, session, tabs, telemetry
 │   └── platform/            # clipboard, font, gpu/wgpu, ipc (control socket), pty, window

@@ -14,7 +14,6 @@ import extension "extension"
 
 Pane_Kind :: enum {
 	Terminal,
-	Three_D,
 }
 
 Pane_IO_Write_Proc :: #type proc(user_data: rawptr, data: []u8) -> (written: int, ok: bool)

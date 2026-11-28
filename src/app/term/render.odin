@@ -60,7 +60,6 @@ app_pane_title :: proc(app: ^Term_App, pane_id: u32, default_fallback: string = 
 	if app == nil || pane_id == 0 do return default_fallback
 	p := mux_feat.multiplexer_get_pane(&app.mux, pane_id)
 	if p == nil do return default_fallback
-	if p.kind == .Three_D do return "3D Canvas"
 	if p.kind == .Terminal && p.session != nil {
 		scratch_title: [512]u8
 		raw := sess_feat.session_resolve_title(p.session, scratch_title[:], default_fallback)

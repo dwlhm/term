@@ -42,7 +42,6 @@ import chrome_dl "../../../packages/ui/draw_list"
 import chrome_tabs "../../core/chrome/tabs"
 import chrome_splits "../../../packages/ui/splits"
 import chrome_modals "../../core/chrome/modals"
-import three_d "../../core/render/three_d"
 
 PANE_1_ID:       composer.Layer_Id : 1
 PANE_2_ID:       composer.Layer_Id : 2
@@ -68,12 +67,6 @@ Harness_State :: struct {
 	screen_h:            f32,
 	pane_w:              f32,
 	pane_h:              f32,
-
-	// 3D Component Engine Pillar (Pane 2)
-	three_d_renderer:    three_d.Three_D_Renderer,
-	three_d_interactor:  three_d.Three_D_Interactor,
-	mesh_type:           int, // 0 = Unit Cube, 1 = Hexagonal Prism Badge
-	is_dragging_3d:      bool,
 
 	// Chrome UI Pillar (Top Chrome Bar & 2D HUD Elements)
 	chrome_renderer:     chrome.Chrome_Renderer,
@@ -623,18 +616,6 @@ _populate_pane_2_draw_list :: proc(h: ^Harness_State, dl: ^chrome_dl.Ui_Draw_Lis
 	badge_col := [4]f32{0.15, 0.70, 0.95, 1.0} if h.active_pane == 2 else [4]f32{0.18, 0.20, 0.25, 1.0}
 	chrome_dl.ui_draw_rounded_rect(dl, {8, 5, 80, 18}, badge_col, 4.0)
 
-	// Mesh indicator pill
-	mesh_col := [4]f32{0.25, 0.60, 0.90, 0.8} if h.mesh_type == 1 else [4]f32{0.20, 0.45, 0.75, 0.8}
-	chrome_dl.ui_draw_rounded_rect(dl, {96, 5, 60, 18}, mesh_col, 4.0)
-
-	// Wireframe pill
-	wire_col := [4]f32{0.95, 0.65, 0.20, 0.8} if h.three_d_interactor.wireframe_mode else [4]f32{0.20, 0.22, 0.28, 0.8}
-	chrome_dl.ui_draw_rounded_rect(dl, {162, 5, 52, 18}, wire_col, 4.0)
-
-	// Auto-rotate pill
-	rot_col := [4]f32{0.20, 0.80, 0.40, 0.8} if h.three_d_interactor.auto_rotate else [4]f32{0.20, 0.22, 0.28, 0.8}
-	chrome_dl.ui_draw_rounded_rect(dl, {220, 5, 56, 18}, rot_col, 4.0)
-
 	// 2D HUD Telemetry overlay card (bottom-left of Pane 2)
 	card_y := vp_h - 110.0
 	chrome_dl.ui_draw_rounded_rect(dl, {16, card_y, 180, 90}, {0.06, 0.08, 0.12, 0.75}, 6.0)
@@ -658,62 +639,14 @@ _populate_pane_2_draw_list :: proc(h: ^Harness_State, dl: ^chrome_dl.Ui_Draw_Lis
 	chrome_dl.ui_draw_rounded_rect(dl, {vp_w - 40, 5, 24, 18}, {0.25, 0.55, 0.95, 0.85}, 3.0) // Z
 }
 
-// _rasterize_pane_2_encode renders 3D Component Engine with Depth24Plus (Top-Right) to command buffers.
+// _rasterize_pane_2_encode renders Pane 2 2D HUD overlay to command buffers.
 _rasterize_pane_2_encode :: proc(h: ^Harness_State) -> (cmd1: rawptr, cmd2: rawptr) {
 	l2 := pipeline.composer_pipeline_get_layer(&h.composer_pipe, PANE_2_ID)
 	if l2 == nil || !l2.in_use || rawptr(l2.view) == nil do return nil, nil
 
-	wgpu_dev := wgpu.Device(rawptr(h.device))
-
-	cur_ticks := helper.platform_now()
-	elapsed_ns := helper.platform_ticks_to_ns(cur_ticks - h.start_ticks)
-	time_s := f32(f64(elapsed_ns) / 1_000_000_000.0)
-
 	vp_w := f32(l2.width)
 	vp_h := f32(l2.height)
 
-	uniforms := three_d.interactor_compute_uniforms(&h.three_d_interactor, vp_w, vp_h, time_s)
-
-	depth_view_handle := wgpu.TextureView(rawptr(l2.depth_view))
-	if depth_view_handle == nil {
-		depth_view_handle = h.three_d_renderer.depth_view
-	}
-
-	enc := wgpu.DeviceCreateCommandEncoder(wgpu_dev, nil)
-	if enc != nil {
-		color_attachment := wgpu.RenderPassColorAttachment{
-			view       = wgpu.TextureView(rawptr(l2.view)),
-			loadOp     = .Clear,
-			storeOp    = .Store,
-			clearValue = wgpu.Color{ 0.04, 0.05, 0.08, 1.0 },
-			depthSlice = wgpu.DEPTH_SLICE_UNDEFINED,
-		}
-		depth_attachment := wgpu.RenderPassDepthStencilAttachment{
-			view            = depth_view_handle,
-			depthLoadOp     = .Clear,
-			depthStoreOp    = .Store,
-			depthClearValue = 1.0,
-			depthReadOnly   = false,
-		}
-		pass_desc := wgpu.RenderPassDescriptor{
-			colorAttachmentCount   = 1,
-			colorAttachments       = &color_attachment,
-			depthStencilAttachment = &depth_attachment,
-		}
-
-		pass := wgpu.CommandEncoderBeginRenderPass(enc, &pass_desc)
-		if pass != nil {
-			wgpu.RenderPassEncoderSetViewport(pass, 0.0, 0.0, vp_w, vp_h, 0.0, 1.0)
-			three_d.three_d_draw(&h.three_d_renderer, pass, &uniforms)
-			wgpu.RenderPassEncoderEnd(pass)
-			wgpu.RenderPassEncoderRelease(pass)
-
-			cmd1 = rawptr(wgpu.CommandEncoderFinish(enc, nil))
-		}
-		wgpu.CommandEncoderRelease(enc)
-	}
-
-	// 2D Header overlay on Pane 2 (rendered with .Load to preserve 3D scene)
 	dl := &h.draw_list_p2
 	chrome_dl.ui_draw_list_clear(dl)
 	_populate_pane_2_draw_list(h, dl, vp_w, vp_h)
@@ -725,10 +658,10 @@ _rasterize_pane_2_encode :: proc(h: ^Harness_State) -> (cmd1: rawptr, cmd2: rawp
 		l2.view,
 		vp_w,
 		vp_h,
-		{0, 0, 0, 0},
-		.Load,
+		{0.04, 0.05, 0.08, 1.0},
+		.Clear,
 	)
-	return cmd1, cmd2
+	return nil, cmd2
 }
 
 _rasterize_pane_2 :: proc(h: ^Harness_State) {
@@ -1211,53 +1144,12 @@ _rasterize_layer_into_encoder :: proc(h: ^Harness_State, enc: contract.Gpu_Comma
 
 	case PANE_2_ID:
 		h.last_p2_redrawn = true
-		wgpu_enc := wgpu.CommandEncoder(rawptr(enc))
-
-		cur_ticks := helper.platform_now()
-		elapsed_ns := helper.platform_ticks_to_ns(cur_ticks - h.start_ticks)
-		time_s := f32(f64(elapsed_ns) / 1_000_000_000.0)
-
 		vp_w := f32(l.width)
 		vp_h := f32(l.height)
-		uniforms := three_d.interactor_compute_uniforms(&h.three_d_interactor, vp_w, vp_h, time_s)
-
-		depth_view_handle := wgpu.TextureView(rawptr(l.depth_view))
-		if depth_view_handle == nil {
-			depth_view_handle = h.three_d_renderer.depth_view
-		}
-
-		color_attachment := wgpu.RenderPassColorAttachment{
-			view       = wgpu.TextureView(rawptr(l.view)),
-			loadOp     = .Clear,
-			storeOp    = .Store,
-			clearValue = wgpu.Color{ 0.04, 0.05, 0.08, 1.0 },
-			depthSlice = wgpu.DEPTH_SLICE_UNDEFINED,
-		}
-		depth_attachment := wgpu.RenderPassDepthStencilAttachment{
-			view            = depth_view_handle,
-			depthLoadOp     = .Clear,
-			depthStoreOp    = .Store,
-			depthClearValue = 1.0,
-			depthReadOnly   = false,
-		}
-		pass_desc := wgpu.RenderPassDescriptor{
-			colorAttachmentCount   = 1,
-			colorAttachments       = &color_attachment,
-			depthStencilAttachment = &depth_attachment,
-		}
-
-		pass := wgpu.CommandEncoderBeginRenderPass(wgpu_enc, &pass_desc)
-		if pass != nil {
-			wgpu.RenderPassEncoderSetViewport(pass, 0.0, 0.0, vp_w, vp_h, 0.0, 1.0)
-			three_d.three_d_draw(&h.three_d_renderer, pass, &uniforms)
-			wgpu.RenderPassEncoderEnd(pass)
-			wgpu.RenderPassEncoderRelease(pass)
-		}
-
 		dl := &h.draw_list_p2
 		chrome_dl.ui_draw_list_clear(dl)
 		_populate_pane_2_draw_list(h, dl, vp_w, vp_h)
-		return render_ui_draw_list_to_encoder(enc, &h.chrome_renderer.sdf, dl, l.view, vp_w, vp_h, {0, 0, 0, 0}, .Load)
+		return render_ui_draw_list_to_encoder(enc, &h.chrome_renderer.sdf, dl, l.view, vp_w, vp_h, {0.04, 0.05, 0.08, 1.0}, .Clear)
 
 	case PANE_3_ID:
 		h.last_p3_redrawn = true
@@ -1671,9 +1563,9 @@ _update_layer_geometry :: proc(h: ^Harness_State) {
 		}
 	}
 
-	// Layer 2: Pane 2 (3D)
+	// Layer 2: Pane 2
 	if p2_node != nil {
-		l2, _ := pipeline.composer_pipeline_acquire_layer(&h.composer_pipe, PANE_2_ID, .Three_D, u32(p2_node.rect[2]), u32(p2_node.rect[3]), true)
+		l2, _ := pipeline.composer_pipeline_acquire_layer(&h.composer_pipe, PANE_2_ID, .Terminal, u32(p2_node.rect[2]), u32(p2_node.rect[3]), false)
 		if l2 != nil {
 			l2.dest_rect = composer.rect_make(p2_node.rect[0], p2_node.rect[1], p2_node.rect[2], p2_node.rect[3])
 			l2.scissor_rect = composer.rect_make(
@@ -1749,10 +1641,6 @@ _update_layer_geometry :: proc(h: ^Harness_State) {
 	order := [6]composer.Layer_Id{PANE_1_ID, PANE_2_ID, PANE_3_ID, PANE_4_ID, CHROME_LAYER_ID, MODAL_LAYER_ID}
 	pipeline.composer_pipeline_set_layer_order(&h.composer_pipe, order[:])
 
-	if p2_node != nil {
-		_ = three_d.three_d_resize(&h.three_d_renderer, u32(p2_node.rect[2]), u32(p2_node.rect[3]))
-	}
-
 	chrome_splits.split_tree_destroy(root)
 }
 
@@ -1819,8 +1707,6 @@ _warmup_high_gpu_clock :: proc(h: ^Harness_State, frames: int = 200) {
 
 		h.active_line_idx = (i / 3) % 30
 		h.shell_typed_chars = (h.shell_typed_chars + 1) % 40
-		h.three_d_interactor.yaw += 0.05
-		h.three_d_interactor.pitch = 0.3 + 0.15 * math.sin(f32(i) * 0.08)
 		h.build_step = (h.build_step + 1) % 20
 		h.git_diff_step = (h.git_diff_step + 1) % 15
 
@@ -1920,8 +1806,6 @@ _run_benchmark_phase :: proc(
 			// Phase 4: Full 4-Pane Heavy Stress Redraw
 			h.active_line_idx = (i / 3) % 30
 			h.shell_typed_chars = (h.shell_typed_chars + 1) % 40
-			h.three_d_interactor.yaw += 0.05
-			h.three_d_interactor.pitch = 0.3 + 0.15 * math.sin(f32(i) * 0.08)
 			h.build_step = (h.build_step + 1) % 20
 			h.git_diff_step = (h.git_diff_step + 1) % 15
 			pipeline.composer_pipeline_mark_dirty(&h.composer_pipe, PANE_1_ID)
@@ -2723,13 +2607,6 @@ _handle_sdl_event :: proc(h: ^Harness_State, event: ^sdl3.Event) {
 			_mark_layer_dirty(h, CHROME_LAYER_ID)
 			fmt.println("-> Active Tab & Session: 4 (REPL - python)")
 
-		case sdl3.K_R:
-			h.three_d_interactor.auto_rotate = !h.three_d_interactor.auto_rotate
-			_mark_layer_dirty(h, PANE_2_ID)
-			_mark_layer_dirty(h, CHROME_LAYER_ID)
-			scheduler.scheduler_set_anim_active(&h.scheduler, h.three_d_interactor.auto_rotate)
-			fmt.printf("-> 3D Auto-Rotation toggled: %v\n", h.three_d_interactor.auto_rotate)
-
 		case sdl3.K_SPACE:
 			switch h.active_pane {
 			case 1:
@@ -2737,9 +2614,8 @@ _handle_sdl_event :: proc(h: ^Harness_State, event: ^sdl3.Event) {
 				_mark_layer_dirty(h, PANE_1_ID)
 				fmt.printf("-> Typed in Pane 1 (chars=%d). ONLY Pane 1 dirty, Panes 2, 3, 4 CACHED (0 raster passes)!\n", h.shell_typed_chars)
 			case 2:
-				h.three_d_interactor.yaw += 0.25
 				_mark_layer_dirty(h, PANE_2_ID)
-				fmt.println("-> Stepped rotation in Pane 2. ONLY Pane 2 dirty, Panes 1, 3, 4 CACHED!")
+				fmt.println("-> Redrew Pane 2. ONLY Pane 2 dirty, Panes 1, 3, 4 CACHED!")
 			case 3:
 				h.build_step = (h.build_step + 1) % 20
 				_mark_layer_dirty(h, PANE_3_ID)
@@ -2750,20 +2626,6 @@ _handle_sdl_event :: proc(h: ^Harness_State, event: ^sdl3.Event) {
 				fmt.printf("-> Updated git diff in Pane 4 (step=%d). ONLY Pane 4 dirty!\n", h.git_diff_step)
 			}
 			_mark_layer_dirty(h, CHROME_LAYER_ID)
-
-		case sdl3.K_D:
-			h.mesh_type = 1 - h.mesh_type
-			mesh_name := "Hexagonal Prism Badge" if h.mesh_type == 1 else "Unit Cube"
-			_ = three_d.three_d_set_mesh(&h.three_d_renderer, h.mesh_type)
-			_mark_layer_dirty(h, PANE_2_ID)
-			_mark_layer_dirty(h, CHROME_LAYER_ID)
-			fmt.printf("-> 3D Mesh toggled: %s\n", mesh_name)
-
-		case sdl3.K_W:
-			h.three_d_interactor.wireframe_mode = !h.three_d_interactor.wireframe_mode
-			_mark_layer_dirty(h, PANE_2_ID)
-			_mark_layer_dirty(h, CHROME_LAYER_ID)
-			fmt.printf("-> 3D Holographic Wireframe toggled: %v\n", h.three_d_interactor.wireframe_mode)
 
 		case sdl3.K_F:
 			_mark_layer_dirty(h, PANE_1_ID)
@@ -2859,10 +2721,6 @@ _handle_sdl_event :: proc(h: ^Harness_State, event: ^sdl3.Event) {
 		} else if mx >= h.pane_w && my < (CHROME_BAR_HEIGHT + h.pane_h) {
 			h.active_pane = 2
 			chrome_tabs.tabs_set_active(&h.tabs_model, 1)
-			if event.button.button == sdl3.BUTTON_LEFT {
-				h.is_dragging_3d = true
-				three_d.interactor_on_mouse_down(&h.three_d_interactor, mx - h.pane_w, my - CHROME_BAR_HEIGHT, 1)
-			}
 			_mark_layer_dirty(h, CHROME_LAYER_ID)
 		} else if mx < h.pane_w && my < (CHROME_BAR_HEIGHT + h.pane_h) {
 			h.active_pane = 1
@@ -2877,29 +2735,6 @@ _handle_sdl_event :: proc(h: ^Harness_State, event: ^sdl3.Event) {
 			chrome_tabs.tabs_set_active(&h.tabs_model, 3)
 			_mark_layer_dirty(h, CHROME_LAYER_ID)
 		}
-	} else if event.type == .MOUSE_BUTTON_UP {
-		if event.button.button == sdl3.BUTTON_LEFT {
-			h.is_dragging_3d = false
-			three_d.interactor_on_mouse_up(&h.three_d_interactor, 1)
-		}
-	} else if event.type == .MOUSE_MOTION {
-		if h.is_dragging_3d {
-			scale_x := f32(h.window.pixel_w) / f32(h.window.width) if h.window.width > 0 else 1.0
-			scale_y := f32(h.window.pixel_h) / f32(h.window.height) if h.window.height > 0 else 1.0
-			shift := (.LSHIFT in sdl3.GetModState()) || (.RSHIFT in sdl3.GetModState())
-			three_d.interactor_on_mouse_move(
-				&h.three_d_interactor,
-				event.motion.x * scale_x - h.pane_w,
-				event.motion.y * scale_y - CHROME_BAR_HEIGHT,
-				shift,
-			)
-			_mark_layer_dirty(h, PANE_2_ID)
-			_mark_layer_dirty(h, CHROME_LAYER_ID)
-		}
-	} else if event.type == .MOUSE_WHEEL {
-		three_d.interactor_on_mouse_wheel(&h.three_d_interactor, event.wheel.y)
-		_mark_layer_dirty(h, PANE_2_ID)
-		_mark_layer_dirty(h, CHROME_LAYER_ID)
 	} else if event.type == .WINDOW_PIXEL_SIZE_CHANGED || event.type == .WINDOW_RESIZED {
 		plat_win.window_update_pixel_size(&h.window)
 		new_w := f32(h.window.pixel_w)
@@ -2924,7 +2759,6 @@ main :: proc() {
 
 	h.running = true
 	h.active_pane = 1
-	h.mesh_type = 0
 	h.cursor_visible = true
 	h.scissor_test_active = false
 	h.start_ticks = helper.platform_now()
@@ -3009,12 +2843,9 @@ main :: proc() {
 	}
 	defer chrome.chrome_renderer_destroy(&h.chrome_renderer)
 
-	// Initialize 3D Component Engine
+	// Setup hardware timestamp query resources
 	wgpu_dev := wgpu.Device(rawptr(h.device))
 	wgpu_q := wgpu.Queue(rawptr(h.queue))
-	wgpu_fmt := wgpu.TextureFormat.BGRA8Unorm when ODIN_OS == .Darwin else wgpu.TextureFormat.RGBA8Unorm
-
-	// Setup hardware timestamp query resources
 	if wgpu_dev != nil {
 		qs_desc := wgpu.QuerySetDescriptor{
 			type  = .Timestamp,
@@ -3057,26 +2888,6 @@ main :: proc() {
 		}
 	}
 
-	pane_w := screen_w * 0.5
-	pane_h := (screen_h - CHROME_BAR_HEIGHT) * 0.5
-
-	if !three_d.three_d_init(
-		&h.three_d_renderer,
-		wgpu_dev,
-		wgpu_q,
-		wgpu_fmt,
-		u32(pane_w),
-		u32(pane_h),
-	) {
-		fmt.eprintln("harness error: three_d_init failed")
-		os.exit(1)
-	}
-	defer three_d.three_d_destroy(&h.three_d_renderer)
-
-	three_d.interactor_init(&h.three_d_interactor)
-	// Start with auto-rotate off so idle test immediately shows 0 raster passes!
-	h.three_d_interactor.auto_rotate = false
-
 	scheduler.scheduler_init(&h.scheduler)
 	h.blink_interval_ns = 530_000_000 // 530 ms
 	h.blink_enabled = false // start with blink disabled by default for idle measurement, or toggleable with [C]
@@ -3103,13 +2914,10 @@ main :: proc() {
 	fmt.println("=================================================================")
 	fmt.println("Controls:")
 	fmt.println("  [1]     Select Pane 1 (Terminal Shell / Typing)")
-	fmt.println("  [2]     Select Pane 2 (3D Component Engine)")
+	fmt.println("  [2]     Select Pane 2 (2D HUD Telemetry)")
 	fmt.println("  [3]     Select Pane 3 (Build / Monitor logs)")
 	fmt.println("  [4]     Select Pane 4")
-	fmt.println("  [R]     Toggle 3D Auto-Rotation on Pane 2")
 	fmt.println("  [Space] Animate / Type in ACTIVE pane ONLY (Marks ONLY active dirty!)")
-	fmt.println("  [D]     Toggle 3D Mesh (Unit Cube <-> Hexagonal Prism Badge)")
-	fmt.println("  [W]     Toggle Holographic Wireframe on 3D Mesh")
 	fmt.println("  [F]     Trigger Flood Damage (Marks ALL 4 Panes dirty)")
 	fmt.println("  [S]     Toggle Scissor Clipping Test (Proves boundary discard)")
 	fmt.println("  [C]     Toggle Cursor Blink (530ms interval)")
@@ -3120,7 +2928,6 @@ main :: proc() {
 	fmt.println("  [Z]     Toggle Radius > Half-Size Clamping Mode")
 	fmt.println("  [M/P]   Toggle Command Palette & Search Modal Overlay")
 	fmt.println("  [B]     Run Honest Hardware Benchmark (100 Real Frames, <= 25% target)")
-	fmt.println("  [Mouse Drag in Pane 2] Orbit 3D Camera | [Wheel] Zoom")
 	fmt.println("  [ESC]   Exit")
 	fmt.println("=================================================================\n")
 
@@ -3255,9 +3062,6 @@ main :: proc() {
 			}
 		}
 
-		// 3D Auto-Rotation Sync
-		scheduler.scheduler_set_anim_active(&h.scheduler, h.three_d_interactor.auto_rotate)
-
 		// Frame timing
 		cur_ticks := helper.platform_now()
 		dt_s: f32 = 0.008
@@ -3276,13 +3080,6 @@ main :: proc() {
 			_mark_layer_dirty(h, PANE_2_ID)
 			_mark_layer_dirty(h, PANE_3_ID)
 			_mark_layer_dirty(h, PANE_4_ID)
-			_mark_layer_dirty(h, CHROME_LAYER_ID)
-		}
-
-		// If 3D auto-rotates, ONLY Pane 2 is marked dirty!
-		if h.three_d_interactor.auto_rotate {
-			three_d.interactor_update(&h.three_d_interactor, dt_s)
-			_mark_layer_dirty(h, PANE_2_ID)
 			_mark_layer_dirty(h, CHROME_LAYER_ID)
 		}
 

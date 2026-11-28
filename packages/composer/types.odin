@@ -35,7 +35,6 @@ MODAL_LAYER_ID:  Layer_Id : 0xFFFF_FFFF
 Layer_Kind :: enum int {
 	Terminal,
 	Chrome,
-	Three_D,
 	Overlay,
 }
 

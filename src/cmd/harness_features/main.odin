@@ -2,7 +2,7 @@ package main
 
 // Standalone Native GUI Harness: harness_features (Phase 4 Composition Layer)
 // Verifies feature_session, feature_tabs, feature_multiplexer, and feature_interaction.
-// Integrates live PTY shell, multi-tab layout, split pane multiplexer, 3D canvas component,
+// Integrates live PTY shell, multi-tab layout, split pane multiplexer,
 // text selection, and mouse/keyboard event routing.
 
 import "base:runtime"
@@ -10,7 +10,6 @@ import "core:fmt"
 import "core:os"
 import "core:time"
 import "vendor:sdl3"
-import "vendor:wgpu"
 
 import plat_win "../../platform/window"
 import contract "../../core/render/contract"
@@ -19,7 +18,6 @@ import composer "../../../packages/composer"
 import pipeline "../../../packages/composer/pipeline"
 import chrome_render "../../../packages/composer/chrome_gpu"
 import chrome_dl "../../../packages/ui/draw_list"
-import three_d "../../core/render/three_d"
 import chrome_splits "../../../packages/ui/splits"
 import tabs_feat "../../features/tabs"
 import mux_feat "../../features/multiplexer"
@@ -44,7 +42,6 @@ Harness_State :: struct {
 
 	// Render Pillars
 	chrome_rend:   chrome_render.Chrome_Renderer,
-	three_d_rend:  three_d.Three_D_Renderer,
 	draw_list:     chrome_dl.Ui_Draw_List,
 
 	// Feature Layer
@@ -53,7 +50,7 @@ Harness_State :: struct {
 	inter:         inter_feat.Interaction_State,
 
 	pane_terminal: u32,
-	pane_3d:       u32,
+	pane_second:   u32,
 	time_elapsed:  f32,
 }
 
@@ -70,7 +67,7 @@ run_headless_verification :: proc() -> bool {
 		defer tabs_feat.tabs_manager_destroy(&tm)
 
 		t1, _ := tabs_feat.tabs_manager_create_tab(&tm, "Shell Tab", 1)
-		t2, _ := tabs_feat.tabs_manager_create_tab(&tm, "3D Canvas", 2)
+		t2, _ := tabs_feat.tabs_manager_create_tab(&tm, "Second Tab", 2)
 		if t1 != 1 || t2 != 2 || tabs_feat.tabs_manager_tab_count(&tm) != 2 {
 			fmt.eprintln("[FAIL] Tab creation failed")
 			return false
@@ -93,9 +90,9 @@ run_headless_verification :: proc() -> bool {
 			fmt.eprintln("[FAIL] Terminal pane creation failed")
 			return false
 		}
-		p_3d := mux_feat.multiplexer_create_3d_pane(&m)
+		p_term2 := mux_feat.multiplexer_create_terminal_pane(&m, cfg)
 
-		if p_term != 1 || p_3d != 2 || len(m.panes) != 2 {
+		if p_term != 1 || p_term2 != 2 || len(m.panes) != 2 {
 			fmt.eprintln("[FAIL] Multiplexer pane creation failed")
 			return false
 		}
@@ -132,7 +129,6 @@ run_headless_verification :: proc() -> bool {
 		}
 
 		p1 := mux_feat.multiplexer_create_terminal_pane(&m, {shell = "/bin/sh", rows = 24, cols = 80})
-		p2 := mux_feat.multiplexer_create_3d_pane(&m)
 		tabs_feat.tabs_manager_create_tab(&tm, "Main Workspace", p1)
 
 		// Layout
@@ -147,17 +143,7 @@ run_headless_verification :: proc() -> bool {
 			return false
 		}
 
-		// Test 3D interaction zoom
-		p2_pane := mux_feat.multiplexer_get_pane(&m, p2)
-		dist_before := p2_pane.interactor.distance
-		mux_feat.multiplexer_focus_pane(&m, p2)
-		inter_feat.interaction_on_mouse_wheel(&inter, &m, 1.0)
-		if p2_pane.interactor.distance >= dist_before {
-			fmt.eprintln("[FAIL] 3D zoom interaction failed")
-			return false
-		}
-
-		fmt.println("  [PASS] feature_interaction: input routing & 3D camera controls verified")
+		fmt.println("  [PASS] feature_interaction: input routing verified")
 	}
 
 	fmt.println("=================================================================")
@@ -240,25 +226,18 @@ main :: proc() {
 	}
 	state.pane_terminal = p_term
 
-	// Create 3D Canvas component pane
-	state.pane_3d = mux_feat.multiplexer_create_3d_pane(&state.mux)
+	// Create second terminal pane for split layout
+	state.pane_second = mux_feat.multiplexer_create_terminal_pane(&state.mux, term_cfg)
 
-	// Create primary tab with split: Left = Terminal, Right = 3D Canvas
-	tabs_feat.tabs_manager_create_tab(&state.tabs_mgr, "Terminal + 3D Canvas", state.pane_terminal)
+	// Create primary tab with split: Left = Terminal 1, Right = Terminal 2
+	tabs_feat.tabs_manager_create_tab(&state.tabs_mgr, "Terminal Split", state.pane_terminal)
 
 	// Split root tree horizontally (left/right) with ratio 0.55
-	chrome_splits.split_node_split(state.tabs_mgr.entries[0].split_tree, .Horizontal, 0.55, state.pane_3d)
+	chrome_splits.split_node_split(state.tabs_mgr.entries[0].split_tree, .Horizontal, 0.55, state.pane_second)
 
 	// 4. Initialize Renderers
 	chrome_render.chrome_renderer_init(&state.chrome_rend, state.device, state.queue, u32(screen_w), u32(screen_h), state.format)
 	defer chrome_render.chrome_renderer_destroy(&state.chrome_rend)
-
-	wgpu_dev := wgpu.Device(rawptr(state.device))
-	wgpu_q := wgpu.Queue(rawptr(state.queue))
-	wgpu_fmt := wgpu.TextureFormat.BGRA8Unorm when ODIN_OS == .Darwin else wgpu.TextureFormat.RGBA8Unorm
-
-	three_d.three_d_init(&state.three_d_rend, wgpu_dev, wgpu_q, wgpu_fmt, u32(screen_w * 0.5), u32(screen_h - CHROME_BAR_HEIGHT))
-	defer three_d.three_d_destroy(&state.three_d_rend)
 
 	chrome_dl.ui_draw_list_init(&state.draw_list)
 	defer chrome_dl.ui_draw_list_destroy(&state.draw_list)
@@ -268,7 +247,7 @@ main :: proc() {
 	defer pipeline.composer_pipeline_destroy(&state.composer_pipe)
 
 	state.running = true
-	fmt.println("Phase 4 Feature Harness initialized! Press Esc to quit, Cmd+T for new tab, Cmd+3 to toggle 3D.")
+	fmt.println("Phase 4 Feature Harness initialized! Press Esc to quit, Cmd+T for new tab.")
 
 	// Main Frame Loop
 	event: sdl3.Event
@@ -315,8 +294,6 @@ main :: proc() {
 				inter_feat.interaction_on_mouse_move(&state.inter, &state.mux, {mx, my}, mods)
 			case .MOUSE_BUTTON_UP:
 				inter_feat.interaction_on_mouse_up(&state.inter, &state.mux, int(event.button.button))
-			case .MOUSE_WHEEL:
-				inter_feat.interaction_on_mouse_wheel(&state.inter, &state.mux, f32(event.wheel.y))
 			}
 		}
 
@@ -330,12 +307,6 @@ main :: proc() {
 		_, active_tab := tabs_feat.tabs_manager_get_active(&state.tabs_mgr)
 		if active_tab != nil && active_tab.split_tree != nil {
 			mux_feat.multiplexer_sync_split_rects(&state.mux, active_tab.split_tree)
-		}
-
-		// Update 3D rotation
-		p3 := mux_feat.multiplexer_get_pane(&state.mux, state.pane_3d)
-		if p3 != nil {
-			three_d.interactor_update(&p3.interactor, dt)
 		}
 
 		// Draw Chrome UI

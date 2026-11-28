@@ -68,34 +68,6 @@ test_interaction_lifecycle :: proc(t: ^testing.T) {
 	// 4. Keyboard shortcut: Cmd+T -> Tab_New_Requested
 	key_act := feature.interaction_on_key_press(&inter, &tm, &mux, 't', {.Cmd})
 	testing.expect_value(t, key_act.kind, feature.Action_Kind.Tab_New_Requested)
-
-	// 5. 3D canvas interaction test
-	pane_3d := multiplexer.multiplexer_create_3d_pane(&mux)
-	p3 := multiplexer.multiplexer_get_pane(&mux, pane_3d)
-
-	// Split tree into two panes
-	chrome_splits.split_node_split(tm.entries[0].split_tree, .Horizontal, 0.5, pane_3d)
-	tabs.tabs_manager_update_layout(&tm, content_rect)
-	multiplexer.multiplexer_sync_split_rects(&mux, tm.entries[0].split_tree)
-
-	multiplexer.multiplexer_focus_pane(&mux, pane_3d)
-
-	// Click in 3D pane
-	pos_3d: [2]f32 = {450.0, 200.0}
-	action_3d := feature.interaction_on_mouse_down(&inter, &tm, &mux, pos_3d, 1, {})
-	testing.expect_value(t, action_3d.kind, feature.Action_Kind.Pane_Focused)
-	testing.expect_value(t, inter.mode, feature.Interaction_Mode.Interacting_3D)
-
-	// Drag rotates 3D camera
-	feature.interaction_on_mouse_move(&inter, &mux, [2]f32{460.0, 210.0}, {})
-	testing.expect(t, p3.interactor.is_dragging, "3D interactor should be dragging")
-
-	// Mouse wheel zooms
-	feature.interaction_on_mouse_wheel(&inter, &mux, 1.0)
-	testing.expect(t, p3.interactor.distance < 4.2, "3D interactor distance should decrease on zoom in")
-
-	feature.interaction_on_mouse_up(&inter, &mux, 1)
-	testing.expect_value(t, inter.mode, feature.Interaction_Mode.Idle)
 }
 
 @test

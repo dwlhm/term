@@ -1,13 +1,12 @@
 package feature_interaction
 
 // feature_interaction: Ingestion of keyboard and mouse events, spatial routing,
-// text selection, and 3D orbit controls.
+// and text selection.
 // Part of Tier 2 Feature Composition Layer.
 
 import "base:runtime"
 import chrome_hit "../../core/chrome/hit_test"
 import chrome_splits "../../../packages/ui/splits"
-import three_d "../../core/render/three_d"
 import tabs "../tabs"
 import multiplexer "../multiplexer"
 import ss "../../../packages/state_sync"
@@ -26,7 +25,6 @@ Interaction_Mode :: enum {
 	Idle,
 	Dragging_Divider,
 	Selecting_Text,
-	Interacting_3D,
 }
 
 Action_Kind :: enum {
@@ -36,7 +34,6 @@ Action_Kind :: enum {
 	Tab_New_Requested,
 	Pane_Focused,
 	Pane_Split_Requested,
-	Pane_Toggle_3D_Requested,
 	Text_Copied,
 	Text_Selected_All,
 }
@@ -106,39 +103,34 @@ interaction_on_mouse_down :: proc(
 	case .Pane:
 		multiplexer.multiplexer_focus_pane(mux, hit.pane_id)
 		pane := multiplexer.multiplexer_get_pane(mux, hit.pane_id)
-		if pane != nil {
-			if pane.kind == .Three_D {
-				s.mode = .Interacting_3D
-				three_d.interactor_on_mouse_down(&pane.interactor, pos.x, pos.y, button)
-			} else if pane.kind == .Terminal {
-				s.mode = .Selecting_Text
-				s.selection.active = true
-				s.selection.pane_id = hit.pane_id
-				scroll_off := pane.session.scroll_offset if pane.session != nil else 0
-				c_r, c_c := pixel_to_cell(pos, pane.rect, s.cell_width, s.cell_height, 0.0, 0.0)
-				c_r -= scroll_off
+		if pane != nil && pane.kind == .Terminal {
+			s.mode = .Selecting_Text
+			s.selection.active = true
+			s.selection.pane_id = hit.pane_id
+			scroll_off := pane.session.scroll_offset if pane.session != nil else 0
+			c_r, c_c := pixel_to_cell(pos, pane.rect, s.cell_width, s.cell_height, 0.0, 0.0)
+			c_r -= scroll_off
 
-				if clicks >= 3 {
-					cols := pane.session.term.cols if pane.session != nil else 80
-					start_c, end_c := line_find_bounds(cols)
-					s.selection.mode = .Line
-					s.selection.start_cell = {row = c_r, col = start_c}
-					s.selection.end_cell = {row = c_r, col = end_c}
-				} else if clicks == 2 {
-					start_c, end_c := max(0, c_c), max(0, c_c)
-					if pane.session != nil {
-						if row := terminal_grid.grid_get_row(&pane.session.term.grid, c_r); row != nil {
-							start_c, end_c = word_find_bounds(row, max(0, c_c))
-						}
+			if clicks >= 3 {
+				cols := pane.session.term.cols if pane.session != nil else 80
+				start_c, end_c := line_find_bounds(cols)
+				s.selection.mode = .Line
+				s.selection.start_cell = {row = c_r, col = start_c}
+				s.selection.end_cell = {row = c_r, col = end_c}
+			} else if clicks == 2 {
+				start_c, end_c := max(0, c_c), max(0, c_c)
+				if pane.session != nil {
+					if row := terminal_grid.grid_get_row(&pane.session.term.grid, c_r); row != nil {
+						start_c, end_c = word_find_bounds(row, max(0, c_c))
 					}
-					s.selection.mode = .Word
-					s.selection.start_cell = {row = c_r, col = start_c}
-					s.selection.end_cell = {row = c_r, col = end_c}
-				} else {
-					s.selection.mode = .Stream
-					s.selection.start_cell = {row = c_r, col = max(0, c_c)}
-					s.selection.end_cell = s.selection.start_cell
 				}
+				s.selection.mode = .Word
+				s.selection.start_cell = {row = c_r, col = start_c}
+				s.selection.end_cell = {row = c_r, col = end_c}
+			} else {
+				s.selection.mode = .Stream
+				s.selection.start_cell = {row = c_r, col = max(0, c_c)}
+				s.selection.end_cell = s.selection.start_cell
 			}
 		}
 		return Interaction_Action{kind = .Pane_Focused, pane_id = hit.pane_id}
@@ -182,13 +174,6 @@ interaction_on_mouse_move :: proc(
 			s.selection.end_cell = {row = c_r, col = max(0, c_c)}
 		}
 
-	case .Interacting_3D:
-		pane := multiplexer.multiplexer_get_focused_pane(mux)
-		if pane != nil && pane.kind == .Three_D {
-			is_shift := .Shift in mods
-			three_d.interactor_on_mouse_move(&pane.interactor, pos.x, pos.y, is_shift)
-		}
-
 	case .Idle:
 		break
 	}
@@ -209,27 +194,8 @@ interaction_on_mouse_up :: proc(
 	case .Selecting_Text:
 		s.mode = .Idle
 
-	case .Interacting_3D:
-		pane := multiplexer.multiplexer_get_focused_pane(mux)
-		if pane != nil && pane.kind == .Three_D {
-			three_d.interactor_on_mouse_up(&pane.interactor, button)
-		}
-		s.mode = .Idle
-
 	case .Idle:
 		break
-	}
-}
-
-interaction_on_mouse_wheel :: proc(
-	s: ^Interaction_State,
-	mux: ^multiplexer.Multiplexer,
-	dy: f32,
-) {
-	if s == nil || mux == nil do return
-	pane := multiplexer.multiplexer_get_focused_pane(mux)
-	if pane != nil && pane.kind == .Three_D {
-		three_d.interactor_on_mouse_wheel(&pane.interactor, dy)
 	}
 }
 
@@ -255,9 +221,6 @@ interaction_on_key_press :: proc(
 			}
 		case 'd':
 			return Interaction_Action{kind = .Pane_Split_Requested}
-		case '3':
-			// 3D canvas toggle shortcut: Cmd+Shift+3 or Cmd+3
-			return Interaction_Action{kind = .Pane_Toggle_3D_Requested}
 		case 'a', 'A':
 			// Select All
 			pane := multiplexer.multiplexer_get_focused_pane(mux)

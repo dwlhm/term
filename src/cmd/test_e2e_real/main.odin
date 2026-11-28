@@ -4,10 +4,9 @@ package main
 // Exercises Term from the perspective of an actual user:
 // 1. Live shell PTY spawn, keystroke typing, VT parse verification, and OSC title sync.
 // 2. Multi-pane split divider dragging with real-time layout recalculation.
-// 3. 3D Canvas component interaction: mouse drag orbit, shift-pan, wheel zoom, wireframe toggle.
-// 4. Multi-tab management: Cmd+T new tab, header click switching, Cmd+W closing.
-// 5. In-terminal text selection with mouse drag and Cmd+C clipboard copy.
-// 6. Clean process lifecycle, SIGHUP child reaping, and zero memory leaks.
+// 3. Multi-tab management: Cmd+T new tab, header click switching, Cmd+W closing.
+// 4. In-terminal text selection with mouse drag and Cmd+C clipboard copy.
+// 5. Clean process lifecycle, SIGHUP child reaping, and zero memory leaks.
 
 import "base:runtime"
 import "core:fmt"
@@ -23,7 +22,6 @@ import sess_feat "../../features/session"
 import client_feat "../../features/session_client"
 import chrome_splits "../../../packages/ui/splits"
 import chrome_dl "../../../packages/ui/draw_list"
-import three_d "../../core/render/three_d"
 
 SCREEN_W: f32 : 1280.0
 SCREEN_H: f32 : 800.0
@@ -83,17 +81,21 @@ main :: proc() {
 		os.exit(1)
 	}
 
-	p_3d := mux_feat.multiplexer_create_3d_pane(&mux)
+	p_right := mux_feat.multiplexer_create_terminal_pane(&mux, term_cfg)
+	if p_right == 0 {
+		fmt.eprintln("[FAIL] Failed to start the second shell session")
+		os.exit(1)
+	}
 
-	// Primary Tab with horizontal split: Left = Terminal, Right = 3D Canvas
-	tabs_feat.tabs_manager_create_tab(&tm, "Terminal + 3D Canvas", p_term)
-	chrome_splits.split_node_split(tm.entries[0].split_tree, .Horizontal, 0.55, p_3d)
+	// Primary Tab with horizontal split: Left = Terminal 1, Right = Terminal 2
+	tabs_feat.tabs_manager_create_tab(&tm, "Terminal Split", p_term)
+	chrome_splits.split_node_split(tm.entries[0].split_tree, .Horizontal, 0.55, p_right)
 
 	content_area: [4]f32 = {0.0, CHROME_H, SCREEN_W, SCREEN_H - CHROME_H}
 	tabs_feat.tabs_manager_update_layout(&tm, content_area)
 	mux_feat.multiplexer_sync_split_rects(&mux, tm.entries[0].split_tree)
 
-	fmt.println("[BOOTSTRAP] Workspace initialized: 1 tab, 2 split panes (Terminal + 3D).")
+	fmt.println("[BOOTSTRAP] Workspace initialized: 1 tab, 2 split panes.")
 
 	// -----------------------------------------------------------------------------------------
 	// SCENARIO 1: LIVE SHELL TYPING, VT PARSER & OSC DYNAMIC TITLE
@@ -153,13 +155,13 @@ main :: proc() {
 	// -----------------------------------------------------------------------------------------
 	fmt.println("\n--- [SCENARIO 2] Interactive Split Divider Dragging ---")
 	initial_w_term := term_pane.rect[2]
-	initial_w_3d := mux_feat.multiplexer_get_pane(&mux, p_3d).rect[2]
-	fmt.printfln("  Initial Pane Widths: Terminal=%.1f px, 3D=%.1f px (ratio=0.55)", initial_w_term, initial_w_3d)
+	initial_w_right := mux_feat.multiplexer_get_pane(&mux, p_right).rect[2]
+	fmt.printfln("  Initial Pane Widths: Left=%.1f px, Right=%.1f px (ratio=0.55)", initial_w_term, initial_w_right)
 
 	// Divider is at x = 1280.0 * 0.55 = 704.0
 	divider_click_pos: [2]f32 = {704.0, 400.0}
 	fmt.printfln("  1. User moves cursor to divider at (%.1f, %.1f) and presses mouse button", divider_click_pos.x, divider_click_pos.y)
-	act_down := inter_feat.interaction_on_mouse_down(&inter, &tm, &mux, divider_click_pos, 1, {})
+	_ = inter_feat.interaction_on_mouse_down(&inter, &tm, &mux, divider_click_pos, 1, {})
 	if inter.mode != .Dragging_Divider {
 		fmt.eprintln("  [FAIL] Interaction mode should be Dragging_Divider")
 		os.exit(1)
@@ -182,79 +184,23 @@ main :: proc() {
 	mux_feat.multiplexer_sync_split_rects(&mux, tm.entries[0].split_tree)
 
 	new_w_term := term_pane.rect[2]
-	new_w_3d := mux_feat.multiplexer_get_pane(&mux, p_3d).rect[2]
-	fmt.printfln("  Updated Pane Widths: Terminal=%.1f px, 3D=%.1f px", new_w_term, new_w_3d)
+	new_w_right := mux_feat.multiplexer_get_pane(&mux, p_right).rect[2]
+	fmt.printfln("  Updated Pane Widths: Left=%.1f px, Right=%.1f px", new_w_term, new_w_right)
 
 	if math.abs(new_w_term - 450.0) > 5.0 {
 		fmt.eprintfln("  [FAIL] Terminal pane width expected ~450px, got %.1fpx", new_w_term)
 		os.exit(1)
 	}
-	if new_w_3d <= initial_w_3d {
-		fmt.eprintln("  [FAIL] 3D canvas pane should have expanded")
+	if new_w_right <= initial_w_right {
+		fmt.eprintln("  [FAIL] Right pane should have expanded")
 		os.exit(1)
 	}
 	fmt.println("  [PASS] Split divider dragged smoothly; panes dynamically resized.")
 
 	// -----------------------------------------------------------------------------------------
-	// SCENARIO 3: 3D CANVAS COMPONENT ORBIT, PAN & ZOOM
+	// SCENARIO 3: MULTI-TAB WORKSPACE MANAGEMENT
 	// -----------------------------------------------------------------------------------------
-	fmt.println("\n--- [SCENARIO 3] Interactive 3D Canvas (Orbit, Pan & Zoom) ---")
-	pane_3d_entry := mux_feat.multiplexer_get_pane(&mux, p_3d)
-
-	// User clicks inside 3D viewport
-	pos_inside_3d: [2]f32 = {new_w_term + 100.0, 300.0}
-	fmt.printfln("  1. User clicks inside 3D canvas at (%.1f, %.1f)", pos_inside_3d.x, pos_inside_3d.y)
-	act_3d := inter_feat.interaction_on_mouse_down(&inter, &tm, &mux, pos_inside_3d, 1, {})
-	if act_3d.pane_id != p_3d || inter.mode != .Interacting_3D {
-		fmt.eprintln("  [FAIL] Expected focus on 3D pane and Interacting_3D mode")
-		os.exit(1)
-	}
-
-	init_yaw := pane_3d_entry.interactor.yaw
-	init_pitch := pane_3d_entry.interactor.pitch
-	init_dist := pane_3d_entry.interactor.distance
-
-	// 2. Drag to rotate yaw & pitch
-	fmt.println("  2. User drags mouse to orbit camera (yaw & pitch)")
-	inter_feat.interaction_on_mouse_move(&inter, &mux, {pos_inside_3d.x + 60.0, pos_inside_3d.y + 40.0}, {})
-	if pane_3d_entry.interactor.yaw == init_yaw || pane_3d_entry.interactor.pitch == init_pitch {
-		fmt.eprintln("  [FAIL] 3D camera yaw/pitch did not change on drag")
-		os.exit(1)
-	}
-	fmt.printfln("     -> Rotated: yaw %.2f -> %.2f, pitch %.2f -> %.2f", init_yaw, pane_3d_entry.interactor.yaw, init_pitch, pane_3d_entry.interactor.pitch)
-
-	// 3. Shift + drag to pan
-	fmt.println("  3. User Shift + drags mouse to pan camera target")
-	inter_feat.interaction_on_mouse_move(&inter, &mux, {pos_inside_3d.x + 120.0, pos_inside_3d.y + 80.0}, {.Shift})
-	fmt.printfln("     -> Panned camera target: (%.2f, %.2f, %.2f)", pane_3d_entry.interactor.target[0], pane_3d_entry.interactor.target[1], pane_3d_entry.interactor.target[2])
-
-	// 4. Mouse wheel to zoom
-	fmt.println("  4. User scrolls mouse wheel to zoom in")
-	inter_feat.interaction_on_mouse_wheel(&inter, &mux, 1.5)
-	if pane_3d_entry.interactor.distance >= init_dist {
-		fmt.eprintln("  [FAIL] 3D distance should have decreased on zoom in")
-		os.exit(1)
-	}
-	fmt.printfln("     -> Zoomed distance: %.2f -> %.2f", init_dist, pane_3d_entry.interactor.distance)
-
-	inter_feat.interaction_on_mouse_up(&inter, &mux, 1)
-
-	// 5. Shortcut Cmd+3: toggle wireframe mode
-	fmt.println("  5. User presses Cmd+3 to toggle 3D holographic wireframe")
-	act_wire := inter_feat.interaction_on_key_press(&inter, &tm, &mux, '3', {.Cmd})
-	if act_wire.kind == .Pane_Toggle_3D_Requested {
-		pane_3d_entry.interactor.wireframe_mode = !pane_3d_entry.interactor.wireframe_mode
-	}
-	if !pane_3d_entry.interactor.wireframe_mode {
-		fmt.eprintln("  [FAIL] 3D wireframe mode toggle failed")
-		os.exit(1)
-	}
-	fmt.println("  [PASS] 3D Canvas component interacted cleanly (orbit, pan, zoom, wireframe).")
-
-	// -----------------------------------------------------------------------------------------
-	// SCENARIO 4: MULTI-TAB WORKSPACE MANAGEMENT
-	// -----------------------------------------------------------------------------------------
-	fmt.println("\n--- [SCENARIO 4] Multi-Tab Workspace Management ---")
+	fmt.println("\n--- [SCENARIO 3] Multi-Tab Workspace Management ---")
 	// 1. User presses Cmd+T
 	fmt.println("  1. User presses Cmd+T to create new tab")
 	act_new_tab := inter_feat.interaction_on_key_press(&inter, &tm, &mux, 't', {.Cmd})
@@ -300,9 +246,9 @@ main :: proc() {
 	fmt.println("  [PASS] Tab closed cleanly; remaining tab automatically focused.")
 
 	// -----------------------------------------------------------------------------------------
-	// SCENARIO 5: TEXT SELECTION & CLIPBOARD COPY WORKFLOW
+	// SCENARIO 4: TEXT SELECTION & CLIPBOARD COPY WORKFLOW
 	// -----------------------------------------------------------------------------------------
-	fmt.println("\n--- [SCENARIO 5] In-Terminal Text Selection & Clipboard Copy ---")
+	fmt.println("\n--- [SCENARIO 4] In-Terminal Text Selection & Clipboard Copy ---")
 	tabs_feat.tabs_manager_update_layout(&tm, content_area)
 	_, act_tab_now := tabs_feat.tabs_manager_get_active(&tm)
 	mux_feat.multiplexer_sync_split_rects(&mux, act_tab_now.split_tree)
@@ -345,9 +291,9 @@ main :: proc() {
 	fmt.println("  [PASS] Monospace text selected and copied to clipboard successfully.")
 
 	// -----------------------------------------------------------------------------------------
-	// SCENARIO 6: CLEAN SHUTDOWN & SIGHUP CHILD REAPING
+	// SCENARIO 5: CLEAN SHUTDOWN & SIGHUP CHILD REAPING
 	// -----------------------------------------------------------------------------------------
-	fmt.println("\n--- [SCENARIO 6] Clean Shutdown & Process Reaping ---")
+	fmt.println("\n--- [SCENARIO 5] Clean Shutdown & Process Reaping ---")
 	fmt.println("  User quits application. Verifying clean SIGHUP to child shell processes...")
 
 	alive_before, _ := sess_feat.session_is_alive(term_pane.session)
@@ -366,12 +312,11 @@ main :: proc() {
 	fmt.println("\n================================================================================")
 	fmt.println(" [VERDICT: 100% PASS] REAL USER END-TO-END (E2E) TEST COMPLETED SUCCESSFULLY!  ")
 	fmt.println("================================================================================")
-	fmt.println("All 6 User Scenarios Verified:")
+	fmt.println("All 5 User Scenarios Verified:")
 	fmt.println("  ✔ Scenario 1: Live Shell PTY Input/Output & OSC Window Title Sync")
 	fmt.println("  ✔ Scenario 2: Real-time Multi-Pane Split Divider Dragging")
-	fmt.println("  ✔ Scenario 3: 3D Canvas Orbit, Pan, Zoom, and Wireframe Controls")
-	fmt.println("  ✔ Scenario 4: Multi-Tab Creation, Switching, and Deletion")
-	fmt.println("  ✔ Scenario 5: In-Terminal Monospace Selection & Clipboard Copy")
-	fmt.println("  ✔ Scenario 6: SIGHUP Signal Propagation, Process Reaping & Zero Leaks")
+	fmt.println("  ✔ Scenario 3: Multi-Tab Creation, Switching, and Deletion")
+	fmt.println("  ✔ Scenario 4: In-Terminal Monospace Selection & Clipboard Copy")
+	fmt.println("  ✔ Scenario 5: SIGHUP Signal Propagation, Process Reaping & Zero Leaks")
 	fmt.println("================================================================================")
 }

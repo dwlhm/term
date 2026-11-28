@@ -34,14 +34,14 @@ test_multiplexer_lifecycle :: proc(t: ^testing.T) {
 	testing.expect(t, p1 != nil, "Pane 1 not found")
 	testing.expect_value(t, p1.kind, feature.Pane_Kind.Terminal)
 
-	// 2. Create 3D Canvas pane
-	id2 := feature.multiplexer_create_3d_pane(&m)
+	// 2. Create second Terminal pane
+	id2 := feature.multiplexer_create_terminal_pane(&m, cfg)
 	testing.expect_value(t, id2, u32(2))
 
 	p2 := feature.multiplexer_get_pane(&m, id2)
 	testing.expect(t, p2 != nil, "Pane 2 not found")
-	testing.expect_value(t, p2.kind, feature.Pane_Kind.Three_D)
-	testing.expect(t, p2.session == nil, "3D pane should have nil session")
+	testing.expect_value(t, p2.kind, feature.Pane_Kind.Terminal)
+	testing.expect(t, p2.session != nil, "Terminal pane should have session")
 
 	// 3. Focus cycling
 	next_f := feature.multiplexer_cycle_focus(&m, forward = true)
