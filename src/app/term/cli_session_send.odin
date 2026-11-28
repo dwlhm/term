@@ -1,6 +1,6 @@
 package term
 
-// CLI handler for `term session send` (spec 4.5, S1–S31).
+// CLI handler for `termctl send` (spec 4.5, S1–S31).
 // Connects to core, sends batch ACT, and formats output.
 
 import "core:fmt"
@@ -13,7 +13,7 @@ import plat_ipc "../../platform/ipc"
 
 app_cli_session_send :: proc(args: []string) -> int {
 	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {
-		fmt.println("usage: term session send <id> [text] [options...]")
+		fmt.println("usage: termctl send <id> [text] [options...]")
 		return 0
 	}
 	opts, ok := app_cli_parse_send(args)
@@ -43,10 +43,10 @@ _fail_exit :: proc(err: plat_ipc.Error) -> int {
 	case .None: return 0
 	case .Interrupted: return 130
 	case .No_Server:
-		fmt.eprintln("term: no term session is running")
+		fmt.eprintln("termctl: no session is running")
 		return 2
 	case .Closed:
-		fmt.eprintln("term: the term session core went away")
+		fmt.eprintln("termctl: the session core went away")
 		return 2
 	}
 	fmt.eprintfln("term: %s", proto.error_text(err))

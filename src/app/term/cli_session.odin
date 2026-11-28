@@ -1,6 +1,6 @@
 package term
 
-// `term session ls [--output text|json]`: synchronous LIST to session core.
+// `termctl ls [--json | --output text|json]`: synchronous LIST to session core.
 
 import "core:encoding/json"
 import "core:fmt"
@@ -28,7 +28,7 @@ Ls_Json_Row :: struct {
 	rows:      u16,
 	attached:  bool,
 	held_by:   string,
-	listening: u32, // workers waiting in `term session next`
+	listening: u32, // workers waiting in `termctl next`
 	serving:   u32, // requests to it that run
 	title:     string,
 }

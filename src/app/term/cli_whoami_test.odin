@@ -1,6 +1,6 @@
 package term
 
-// Tests W1–W3: term session whoami (spec 4.8).
+// Tests W1–W3: termctl whoami (spec 4.8).
 
 import "core:os"
 import "core:strings"

@@ -6,32 +6,21 @@ import "core:testing"
 
 @(test)
 test_X1_observe_deprecated :: proc(t: ^testing.T) {
-	handled, code := app_cli_agent([]string{"observe", "1"})
-	testing.expect(t, handled)
+	code := app_cli_termctl([]string{"observe", "1"})
 	testing.expect_value(t, code, 1)
 }
 
 @(test)
 test_X2_watch_wait_deprecated :: proc(t: ^testing.T) {
-	h1, c1 := app_cli_agent([]string{"watch", "1"})
-	testing.expect(t, h1)
+	c1 := app_cli_termctl([]string{"watch", "1"})
 	testing.expect_value(t, c1, 1)
 
-	h2, c2 := app_cli_agent([]string{"wait", "1"})
-	testing.expect(t, h2)
+	c2 := app_cli_termctl([]string{"wait", "1"})
 	testing.expect_value(t, c2, 1)
 }
 
 @(test)
-test_X3_run_deprecated :: proc(t: ^testing.T) {
-	handled, code := app_cli_agent([]string{"run", "1", "ls"})
-	testing.expect(t, handled)
-	testing.expect_value(t, code, 1)
-}
-
-@(test)
 test_X4_new_endpoint_deprecated :: proc(t: ^testing.T) {
-	handled, code := app_cli_agent([]string{"new", "--endpoint", "virt"})
-	testing.expect(t, handled)
+	code := app_cli_termctl([]string{"new", "--endpoint", "virt"})
 	testing.expect_value(t, code, 1)
 }

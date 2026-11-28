@@ -217,6 +217,6 @@ _finish :: proc(pg: ^Program, T: ^lua.State, nres: c.int) -> int {
 
 @(private = "file")
 _fail :: proc(pg: ^Program, msg: string, code := 1) -> int {
-	_ = write_all(pg.opts.stderr, transmute([]u8)strings.concatenate({"term run: ", msg, "\n"}, context.temp_allocator))
+	_ = write_all(pg.opts.stderr, transmute([]u8)strings.concatenate({"termctl run: ", msg, "\n"}, context.temp_allocator))
 	return code
 }

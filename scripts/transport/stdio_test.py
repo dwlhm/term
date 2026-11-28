@@ -50,10 +50,10 @@ def scenario(core, local):
     check("an observer lists the sessions", kind == sw.SESSIONS and struct.unpack_from("<I", p)[0] == 1, (kind, p[:8]))
     check("an observer may not send", ask(link, sw.SEND, struct.pack("<I", local) + b"x") == ("fail", FORBIDDEN))
     check("an observer may not create", ask(link, sw.CREATE, spawn_body(["/bin/true"])) == ("fail", FORBIDDEN))
-    check("term client ls shows the principal", "ssh:alice" in core.run("client", "ls").stdout)
+    check("termd grant ls shows the principal", "ssh:alice" in core.daemon("grant", "ls").stdout)
     link.close()
     check("closing the pipe ends the command", wait_for(lambda: proc.poll() is not None, 3) and proc.returncode == 0, proc.poll())
-    check("and its client", wait_for(lambda: "ssh:alice" not in core.run("client", "ls").stdout, 3))
+    check("and its client", wait_for(lambda: "ssh:alice" not in core.daemon("grant", "ls").stdout, 3))
 
     proc, link, pre = stdio(core, "--principal", "ssh:bob", "--mode", "control", "--create")
     check("control is in the preamble", pre.endswith(" control"), pre)

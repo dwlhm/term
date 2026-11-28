@@ -41,14 +41,14 @@ def first_frame(link, channel, timeout=5):
 
 def ticks(core, sid):
     """The last tick number session sid shows."""
-    lines = [l for l in core.run("session", "read", str(sid)).stdout.split("\n") if l.startswith("tick ")]
+    lines = [l for l in core.ctl("read", str(sid)).stdout.split("\n") if l.startswith("tick ")]
     return int(lines[-1].split()[1]) if lines else 0
 
 
 def rows(core):
     """id → (state, pid) of every session."""
     out = {}
-    for row in core.run("session", "ls").stdout.split("\n")[1:]:
+    for row in core.ctl("ls").stdout.split("\n")[1:]:
         cols = row.split()
         if cols:
             out[cols[0]] = (cols[1], cols[2])
@@ -73,7 +73,7 @@ def crash_once(core, a, viewer, stream, n):
         check("crash %d: alice's channel is gone" % n, True)
     except RuntimeError as e:
         check("crash %d: alice's channel is gone" % n, False, e)
-    check("crash %d: the core drops alice's client" % n, wait_for(lambda: "test:alice" not in core.run("client", "ls").stdout, 3))
+    check("crash %d: the core drops alice's client" % n, wait_for(lambda: "test:alice" not in core.daemon("grant", "ls").stdout, 3))
     sw.pump(viewer, [stream], 0.5)
     check("crash %d: the local viewer still gets A's output" % n, stream.bytes > seen and not stream.closed, (seen, stream.bytes))
     check("crash %d: A's program goes on" % n, wait_for(lambda: ticks(core, a) > before, 3), (before, ticks(core, a)))

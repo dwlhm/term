@@ -1,6 +1,6 @@
 package term
 
-// CLI pre-validation tests for `term session signal` (spec 4.5, G2, G3).
+// CLI pre-validation tests for `termctl signal` (spec 4.5, G2, G3).
 
 import "core:testing"
 

@@ -1,6 +1,6 @@
 package term
 
-// The worker's side of requests: `term session next` waits for the next
+// The worker's side of requests: `termctl next` waits for the next
 // request to a session (default: the caller's own) and prints it; `answer`
 // ends it with a text, `progress` replaces its progress note. The CLI does
 // not hold what it took: once `next` returns, any client that may give the
@@ -21,7 +21,7 @@ Next_Json :: struct {
 	body:    string,
 }
 
-// app_cli_session_next: `term session next [<id>] [-t seconds] [--json]`.
+// app_cli_session_next: `termctl next [<id>] [-t seconds] [--json]`.
 app_cli_session_next :: proc(args: []string) -> int {
 	a, parsed := _req_parse("next", args, {.Json, .Timeout})
 	if !parsed || len(a.words) > 1 do return app_session_usage("next")
@@ -54,7 +54,7 @@ app_cli_session_next :: proc(args: []string) -> int {
 		return 0
 	}
 	from := fmt.tprintf("session %d", m.from) if m.from != 0 else "outside term"
-	fmt.printfln("request %d from %s (answer: term session answer %d <text|->)", m.id, from, m.id)
+	fmt.printfln("request %d from %s (answer: termctl answer %d <text|->)", m.id, from, m.id)
 	os.write(os.stdout, transmute([]u8)m.body)
 	if len(m.body) > 0 && m.body[len(m.body) - 1] != '\n' do fmt.println()
 	return 0

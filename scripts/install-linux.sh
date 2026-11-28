@@ -55,7 +55,7 @@ done
 
 if [ "$UNINSTALL" = true ]; then
     echo "Uninstalling Term from ${DESTDIR}${PREFIX}..."
-    rm -f "${DESTDIR}${PREFIX}/bin/term"
+    rm -f "${DESTDIR}${PREFIX}/bin/term" "${DESTDIR}${PREFIX}/bin/termd" "${DESTDIR}${PREFIX}/bin/termctl"
     rm -f "${DESTDIR}${PREFIX}/share/applications/term.desktop"
     rm -f "${DESTDIR}${PREFIX}/share/icons/hicolor/512x512/apps/term.png"
     rm -f "${DESTDIR}${PREFIX}/share/icons/hicolor/scalable/apps/term.svg"
@@ -127,9 +127,11 @@ fi
 
 echo "Installing Term to ${DESTDIR}${PREFIX}..."
 
-# 1. Binary
+# 1. Binary & multi-call symlinks
 install -d "${DESTDIR}${PREFIX}/bin"
 install -m 755 "$BIN_SRC" "${DESTDIR}${PREFIX}/bin/term"
+ln -sf term "${DESTDIR}${PREFIX}/bin/termd"
+ln -sf term "${DESTDIR}${PREFIX}/bin/termctl"
 
 # 2. Desktop entry
 install -d "${DESTDIR}${PREFIX}/share/applications"

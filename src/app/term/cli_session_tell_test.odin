@@ -29,7 +29,7 @@ test_request_verbs_reject_bad_calls :: proc(t: ^testing.T) {
 		{"answer", "1"}, {"answer", "x", "hi", "--session", "1"}, {"progress", "1", "hi", "--failed"},
 	}
 	for c in calls {
-		handled, code := app_cli_agent(c)
-		testing.expectf(t, handled && code == 1, "%v: handled %v, exit %d", c, handled, code)
+		code := app_cli_termctl(c)
+		testing.expectf(t, code == 1, "%v: exit %d", c, code)
 	}
 }

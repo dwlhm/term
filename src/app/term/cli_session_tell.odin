@@ -1,6 +1,6 @@
 package term
 
-// The sender's side of requests: `term session tell` asks a session (a worker
+// The sender's side of requests: `termctl tell` asks a session (a worker
 // waiting in `next` takes it) and waits for its answer unless --async;
 // `result` reads, waits for or cancels one later by its id. The sender is
 // this process's own session ($TERM_SESSION_ID; none outside term).
@@ -36,7 +36,7 @@ app_cli_session_tell :: proc(args: []string) -> int {
 	return _tell_print(res, .Json in a.set)
 }
 
-// app_cli_session_result: `term session result <request>… [--wait|--follow]
+// app_cli_session_result: `termctl result <request>… [--wait|--follow]
 // [-t s] [--json]` or `result <request> --cancel`.
 app_cli_session_result :: proc(args: []string) -> int {
 	a, parsed := _req_parse("result", args, {.Json, .Wait, .Follow, .Timeout, .Cancel})
@@ -111,7 +111,7 @@ _tell_print :: proc(res: proto.Tell_Result, as_json: bool) -> int {
 		if !as_json do fmt.eprintfln("term: %s", _reject_reason(res))
 		return AGENT_EXIT_REJECTED
 	case .Accepted:
-		if !as_json do fmt.println(res.id) // ID=$(term session tell … --async)
+		if !as_json do fmt.println(res.id) // ID=$(termctl tell … --async)
 		return 0
 	case .Running, .Progress:
 		if !as_json do fmt.printfln("[#%d running]%s%s", res.id, " " if len(res.progress) > 0 else "", res.progress)
@@ -155,7 +155,7 @@ _status_word :: proc(s: proto.Tell_Status) -> string {
 _reject_reason :: proc(res: proto.Tell_Result) -> string {
 	switch res.reject {
 	case .None, .Busy:   return fmt.tprintf("session %d is busy: its workers are all taken", res.to)
-	case .Not_Listening: return fmt.tprintf("session %d takes no requests: no worker waits in `term session next`", res.to)
+	case .Not_Listening: return fmt.tprintf("session %d takes no requests: no worker waits in `termctl next`", res.to)
 	case .Empty:         return "empty request"
 	case .Too_Large:     return fmt.tprintf("request over %d bytes", proto.TELL_BODY_MAX)
 	case .Full:          return "too many requests in flight"

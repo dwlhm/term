@@ -1,6 +1,6 @@
 package term
 
-// Keyboard dispatch, modal management, and action execution for `term studio`.
+// Keyboard dispatch, modal management, and action execution for `termctl studio`.
 
 studio_open_modal :: proc(s: ^Studio_State, kind: Studio_Modal_Kind) {
 	s.modal = kind

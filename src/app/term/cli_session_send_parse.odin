@@ -1,6 +1,6 @@
 package term
 
-// Argument parsing for `term session send` (spec 4.5, S1–S31).
+// Argument parsing for `termctl send` (spec 4.5, S1–S31).
 // Parses text, --key, --paste, --click, --double-click, --scroll, --drag,
 // and --raw.
 

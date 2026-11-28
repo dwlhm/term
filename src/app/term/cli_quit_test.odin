@@ -55,16 +55,16 @@ test_cli_quit_not_running :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_cli_kill_not_running :: proc(t: ^testing.T) {
+test_cli_stop_all_not_running :: proc(t: ^testing.T) {
 	e := _quit_env_isolate(t, "kill")
 	defer _quit_env_restore(&e)
-	handled, code := app_run_control_cli([]string{"term", "kill"})
+	handled, code := app_run_control_cli([]string{"termd", "stop", "--all"})
 	testing.expect(t, handled)
 	testing.expect_value(t, code, 0)
 }
 
 // _shared_gui starts a Primary app on the shared dir of the scratch TMPDIR:
-// the window a developer has open while a sandbox runs `term kill`.
+// the window a developer has open while a sandbox runs `termd stop --all`.
 @(private = "file")
 _shared_gui :: proc(t: ^testing.T) -> ^Term_App {
 	app := new(Term_App)
@@ -105,42 +105,42 @@ _cli_while_serving :: proc(app: ^Term_App, args: ..string) -> int {
 	return run.code
 }
 
-// Incident 2026-11-24: `term kill` from a sandbox's session dir stopped the
-// user's Term. It reaches only the GUI of its own dir (EC-2).
+// Incident 2026-11-24: `termd stop --all` from a sandbox's session dir must
+// reach only the GUI of its own dir (EC-2).
 @(test)
-test_cli_kill_private_dir_spares_shared_gui :: proc(t: ^testing.T) {
+test_cli_stop_all_private_dir_spares_shared_gui :: proc(t: ^testing.T) {
 	e := _quit_env_isolate(t, "spare")
 	defer _quit_env_restore(&e)
 	app := _shared_gui(t)
 	defer _shared_gui_close(app)
 
 	os.set_env("TERM_SESSION_DIR", fmt.tprintf("%s/sandbox", e.base))
-	testing.expect_value(t, _cli_while_serving(app, "term", "kill"), 0)
+	testing.expect_value(t, _cli_while_serving(app, "termd", "stop", "--all"), 0)
 	testing.expect_value(t, app.running, true)
 }
 
 // A session dir that cannot be used fails before any socket is reached:
 // too long for a socket (the incident) or open to others (EC-1, EC-12, EC-15).
 @(test)
-test_cli_kill_bad_session_dir_fails :: proc(t: ^testing.T) {
+test_cli_stop_all_bad_session_dir_fails :: proc(t: ^testing.T) {
 	e := _quit_env_isolate(t, "bad")
 	defer _quit_env_restore(&e)
 	app := _shared_gui(t)
 	defer _shared_gui_close(app)
 
 	os.set_env("TERM_SESSION_DIR", fmt.tprintf("%s/%s", e.base, strings.repeat("d", 100, context.temp_allocator)))
-	testing.expect_value(t, _cli_while_serving(app, "term", "kill"), 1)
+	testing.expect_value(t, _cli_while_serving(app, "termd", "stop", "--all"), 1)
 	os.set_env("TERM_SESSION_DIR", strings.repeat("/x", 200, context.temp_allocator))
-	testing.expect_value(t, _cli_while_serving(app, "term", "kill"), 1)
+	testing.expect_value(t, _cli_while_serving(app, "termd", "stop", "--all"), 1)
 	open_dir := fmt.tprintf("%s/open", e.base)
 	testing.expect(t, os.make_directory(open_dir, {.Read_User, .Write_User, .Execute_User, .Read_Other, .Execute_Other}) == nil, "open dir")
 	os.set_env("TERM_SESSION_DIR", open_dir)
-	testing.expect_value(t, _cli_while_serving(app, "term", "kill"), 1)
+	testing.expect_value(t, _cli_while_serving(app, "termd", "stop", "--all"), 1)
 	testing.expect_value(t, app.running, true)
 }
 
 // `term quit` asks the window (its quit dialog, default keep) instead of
-// killing what runs in it; `term kill` ends everything, even while that
+// killing what runs in it; `termd stop --all` ends everything, even while that
 // dialog is open (EC-7, EC-16).
 @(test)
 test_cli_quit_asks_the_gui :: proc(t: ^testing.T) {
@@ -157,6 +157,6 @@ test_cli_quit_asks_the_gui :: proc(t: ^testing.T) {
 	testing.expect_value(t, app.running, true)
 	testing.expect_value(t, app.quit.phase, Quit_Phase.Asking)
 
-	testing.expect_value(t, _cli_while_serving(app, "term", "kill"), 0)
+	testing.expect_value(t, _cli_while_serving(app, "termd", "stop", "--all"), 0)
 	testing.expect_value(t, app.running, false)
 }

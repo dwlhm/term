@@ -1,6 +1,6 @@
 package term
 
-// Native Surface & Layer Protocol emitters for `term studio`.
+// Native Surface & Layer Protocol emitters for `termctl studio`.
 
 import "core:encoding/base64"
 import "core:fmt"

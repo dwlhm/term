@@ -1,6 +1,6 @@
 package term
 
-// CLI pre-validation tests for `term session read --tail` (spec 4.4, T21–T23).
+// CLI pre-validation tests for `termctl read --tail` (spec 4.4, T21–T23).
 
 import "core:testing"
 import "core:time"

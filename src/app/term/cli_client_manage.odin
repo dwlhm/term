@@ -1,7 +1,7 @@
 package term
 
-// `term client ls | kick | detach` (D21): the clients connected to the
-// session core, seen and managed from this machine.
+// `termd grant ls` and `termd kick <client>`: the clients connected to the
+// session core, seen and managed by the local owner.
 
 import "core:encoding/json"
 import "core:fmt"
@@ -26,11 +26,12 @@ Client_Json_Row :: struct {
 
 @(private)
 _client_ls :: proc(args: []string) -> int {
-	as_json := len(args) == 2 && args[0] == "--output" && args[1] == "json"
-	if len(args) > 0 && !as_json {
-		fmt.eprintln("usage: term client ls [--output json]")
-		return 1
+	if len(args) > 0 && _is_help(args[0]) {
+		fmt.println("usage: termd grant ls [--json]")
+		return 0
 	}
+	as_json, ok := _parse_json_flag(args, "usage: termd grant ls [--json]")
+	if !ok do return 2
 	c: plat_ipc.Client
 	if code := app_agent_open(&c, false); code != 0 do return code
 	defer plat_ipc.client_close(&c)
@@ -85,36 +86,18 @@ _mode_name :: proc(row: proto.Client_Row) -> string {
 	return "control" if row.control else "observe"
 }
 
-// _client_kick: term client kick <client>.
+// _client_kick: termd kick <client>.
 @(private)
 _client_kick :: proc(args: []string) -> int {
 	id: u32
 	ok := false
 	if len(args) == 1 do id, ok = _parse_id(args[0])
 	if !ok {
-		fmt.eprintln("usage: term client kick <client> (an ID from term client ls)")
-		return 1
+		fmt.eprintln("usage: termd kick <client> (an ID from termd grant ls)")
+		return 2
 	}
 	b := [4]u8{u8(id), u8(id >> 8), u8(id >> 16), u8(id >> 24)}
 	return _client_call(proto.MSG_CLIENT_KICK, b[:])
-}
-
-// _client_detach: term client detach <client> [<session>].
-@(private)
-_client_detach :: proc(args: []string) -> int {
-	id: u32
-	ok := false
-	if len(args) == 1 || len(args) == 2 do id, ok = _parse_id(args[0])
-	session: u32
-	if ok && len(args) == 2 do session, ok = _parse_id(args[1])
-	if !ok {
-		fmt.eprintln("usage: term client detach <client> [<session>]")
-		return 1
-	}
-	b: [8]u8
-	w := plat_ipc.wire_writer(b[:])
-	proto.enc_client_detach(&w, {client = id, session = session})
-	return _client_call(proto.MSG_CLIENT_DETACH, plat_ipc.wire_bytes_written(&w))
 }
 
 @(private = "file")

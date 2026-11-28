@@ -70,7 +70,7 @@ test_opencode_permission_forms :: proc(t: ^testing.T) {
 	changed, ok = permission_install(home, oc)
 	testing.expect(t, ok && changed)
 	text := _get(home, ".config/opencode/opencode.json")
-	testing.expect(t, strings.contains(text, `"*": "ask"`) && strings.contains(text, `"term session answer *": "allow"`), "ask stays for every other command")
+	testing.expect(t, strings.contains(text, `"*": "ask"`) && strings.contains(text, `"termctl answer *": "allow"`), "ask stays for every other command")
 
 	_put(home, ".config/opencode/opencode.json", `{"permission": {"bash": "allow"}}`)
 	testing.expect_value(t, permission_state(home, oc), Permission_State.Installed) // everything is allowed already

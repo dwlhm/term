@@ -1,6 +1,6 @@
 package term
 
-// Tail runner for `term session read --tail` (spec 4.4, T1–T27).
+// Tail runner for `termctl read --tail` (spec 4.4, T1–T27).
 // Event-driven generational polling via SNAPSHOT and SETTLE.
 
 import "core:fmt"

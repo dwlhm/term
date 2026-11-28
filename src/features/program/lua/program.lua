@@ -74,7 +74,7 @@ local function label(spec)
 end
 
 local function usage(prog)
-  local parts = { "usage: term run " .. prog.name }
+  local parts = { "usage: termctl run " .. prog.name }
   local opts = false
   for _, s in ipairs(prog.args or {}) do
     if s[1]:sub(1, 2) == "--" then opts = true

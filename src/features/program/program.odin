@@ -21,7 +21,7 @@ Run_Opts :: struct {
 	cwd, home:             string,
 	shell:                 string, // what session_open runs without argv
 	session:               u32,    // the term session it runs in (0 = none): p.session_id, what its requests come from
-	term:                  string, // the term executable running it: p.term ("" = "term" on PATH)
+	term:                  string, // the termctl executable running it: p.term ("" = "termctl" on PATH)
 }
 
 Program :: struct {
@@ -104,7 +104,7 @@ program_run :: proc(path: string, argv: []string, opts: Run_Opts) -> int {
 	pg, err, state := program_open(path, opts)
 	defer program_close(pg)
 	if state != .Ok {
-		_ = write_all(opts.stderr, transmute([]u8)strings.concatenate({"term run: ", err, "\n"}, context.temp_allocator))
+		_ = write_all(opts.stderr, transmute([]u8)strings.concatenate({"termctl run: ", err, "\n"}, context.temp_allocator))
 		return 1
 	}
 	L := pg.vm.L
@@ -120,7 +120,7 @@ program_run :: proc(path: string, argv: []string, opts: Run_Opts) -> int {
 		lua.rawseti(L, -2, lua.Integer(i + 1))
 	}
 	lua.createtable(L, 0, 4)
-	lua.pushstring(L, opts.term if len(opts.term) > 0 else "term")
+	lua.pushstring(L, opts.term if len(opts.term) > 0 else "termctl")
 	lua.setfield(L, -2, "term")
 	lua.pushstring(L, opts.cwd)
 	lua.setfield(L, -2, "cwd")

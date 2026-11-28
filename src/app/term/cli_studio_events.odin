@@ -1,6 +1,6 @@
 package term
 
-// Event extraction & OSC 8400 stream demuxer for `term studio`.
+// Event extraction & OSC 8400 stream demuxer for `termctl studio`.
 
 import "core:strconv"
 import "core:strings"

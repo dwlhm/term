@@ -1,13 +1,15 @@
 package term
 
-// `term` control subcommands (client side; never creates a window).
-// Session verbs served by the core live in cli_agent.odin; this file sends
-// `term session attach <id>`, `term show` and `term quit` to the GUI.
-// Exit codes: 0 ok · 1 error reply / bad usage / unusable session dir ·
-// 4 the session has exited. `term quit` when nothing runs is 0.
+// CLI dispatch by basename(os.args[0]):
+//   "termctl" -> client verbs (cli_agent.odin)
+//   "termd"   -> owner verbs (cli_termd.odin)
+//   "term"    -> GUI and deferred verbs (show, split, tab, quit, session attach,
+//                client attach|connect, transport stdio).
+// Exit codes: 0 ok · 1 error · 2 bad usage or no core · 4 exited.
 
 import "core:fmt"
 import "core:os"
+import "core:path/filepath"
 import "core:strings"
 import "core:time"
 
@@ -15,6 +17,8 @@ import proto "../../features/session_proto"
 import plat_ipc "../../platform/ipc"
 import ctrl_feat "../../features/control"
 import api "../../features/session_api"
+
+TERM_DEFERRED_USAGE :: "usage: term [options] | show | split <right|down> [id] | tab [id] | quit | session attach <id> | client attach|connect … | transport stdio …"
 
 @(private = "file")
 _control_cli_help :: proc(verb: string) -> bool {
@@ -25,6 +29,9 @@ _control_cli_help :: proc(verb: string) -> bool {
 	case "tab":
 		fmt.println("usage: term tab [session_id]\n")
 		fmt.println("Open a new tab and optionally attach a session.")
+	case "session":
+		fmt.println("usage: term session attach <id>\n")
+		fmt.println("Show a background session in the running window.")
 	case:
 		fmt.println("usage: term show\n\nBring the term window to the front.")
 	}
@@ -50,38 +57,64 @@ _control_send_and_report :: proc(req: ctrl_feat.Control_Request) -> (handled: bo
 	return true, 0
 }
 
-// app_run_control_cli: handled = false when args[1] is not "session",
-// "show", "quit" or "kill" (normal GUI startup continues). Core verbs go to
-// app_cli_agent; attach/show/quit/kill go to the control sockets.
+@(private = "file")
+_cli_prog_name :: proc(args: []string) -> string {
+	if len(args) == 0 || len(args[0]) == 0 do return "term"
+	return filepath.base(args[0])
+}
+
+// app_run_control_cli dispatches by basename(args[0]).
+// Returns handled = false only for `term` with no args or GUI flags (starts GUI).
 app_run_control_cli :: proc(args: []string) -> (handled: bool, exit_code: int) {
+	switch _cli_prog_name(args) {
+	case "termctl": return true, app_cli_termctl(args[1:])
+	case "termd":   return true, app_cli_termd(args[1:])
+	}
 	if len(args) < 2 do return false, 0
-	line: string
 	switch args[1] {
 	case "--help", "-h", "help": return true, app_cli_help()
-	case "skill":                return true, app_cli_skill(args[2:])
-	case "studio", "top":        return true, app_cli_studio(args[2:])
-	case "run":                  return true, app_cli_run(args[2:])
-	case "program":              return true, app_cli_program(args[2:])
 	case "client":               return true, app_cli_client(args[2:])
 	case "transport":            return true, app_cli_transport(args[2:])
-	case "quit", "kill":         return true, app_cli_quit(args[1:])
-	case "show", "split", "tab":
-		if len(args) > 2 && (args[2] == "--help" || args[2] == "-h") {
-			return true, _control_cli_help(args[1]) ? 0 : 1
-		}
-		line = strings.join(args[1:], " ", context.temp_allocator)
-	case "session":
-		if handled, code := app_cli_agent(args[2:]); handled do return true, code
-		line = strings.join(args[2:], " ", context.temp_allocator)
-	case: return false, 0
+	case "quit":                 return true, app_cli_quit(args[1:])
+	case "show", "split", "tab": return _dispatch_window_ctrl(args[1:])
+	case "session":              return _dispatch_term_session(args[2:])
 	}
+	if strings.has_prefix(args[1], "-") do return false, 0
+	fmt.eprintfln("term: unknown command %q\n%s", args[1], TERM_DEFERRED_USAGE)
+	return true, 2
+}
+
+@(private = "file")
+_dispatch_window_ctrl :: proc(args: []string) -> (bool, int) {
+	if len(args) > 1 && _is_help(args[1]) {
+		return true, _control_cli_help(args[0]) ? 0 : 1
+	}
+	line := strings.join(args, " ", context.temp_allocator)
 	req, perr := ctrl_feat.control_parse_request(line)
 	if perr != .None {
 		fmt.eprintfln("term: %s", ctrl_feat.control_parse_error_message(perr))
 		return true, 1
 	}
-	if (args[1] == "session") != (req.verb == .Attach) {
-		fmt.eprintln(APP_CLI_USAGE)
+	return _control_send_and_report(req)
+}
+
+@(private = "file")
+_dispatch_term_session :: proc(args: []string) -> (bool, int) {
+	if len(args) == 0 {
+		fmt.eprintln("usage: term session attach <id>")
+		return true, 2
+	}
+	if _is_help(args[0]) || (args[0] == "attach" && len(args) > 1 && _is_help(args[1])) {
+		return true, _control_cli_help("session") ? 0 : 1
+	}
+	if args[0] != "attach" {
+		fmt.eprintfln("term: unknown session verb %q\nusage: term session attach <id>", args[0])
+		return true, 2
+	}
+	line := strings.join(args, " ", context.temp_allocator)
+	req, perr := ctrl_feat.control_parse_request(line)
+	if perr != .None {
+		fmt.eprintfln("term: %s", ctrl_feat.control_parse_error_message(perr))
 		return true, 1
 	}
 	return _control_send_and_report(req)
@@ -115,7 +148,6 @@ _confirm_quit_with_running_programs :: proc(core_client: ^plat_ipc.Client) -> bo
 
 @(private = "file")
 _parse_quit_args :: proc(args: []string) -> (force, show_help: bool) {
-	force = len(args) > 0 && args[0] == "kill"
 	for a in args {
 		switch a {
 		case "-h", "--help": return false, true
@@ -129,7 +161,7 @@ _parse_quit_args :: proc(args: []string) -> (force, show_help: bool) {
 // local grant (a `term client connect` to another machine) may not: it ends
 // only the sessions its principal started (the core refuses the others).
 @(private = "file")
-_shutdown_core :: proc(core_client: ^plat_ipc.Client) {
+_shutdown_core :: proc(core_client: ^plat_ipc.Client, prog: string) {
 	defer plat_ipc.client_close(core_client)
 	_, err := plat_ipc.client_call(core_client, proto.MSG_SHUTDOWN, nil, {timeout = 2000 * time.Millisecond})
 	if err.kind != .Failed || err.code != u8(proto.Fail_Code.Forbidden) do return
@@ -137,21 +169,16 @@ _shutdown_core :: proc(core_client: ^plat_ipc.Client) {
 	if lerr.kind != .None do return
 	ended := 0
 	for row in rows do if api.api_kill(core_client, row.id).kind == .None do ended += 1
-	fmt.printfln("term: this link may end only the sessions it started: ended %d of %d", ended, len(rows))
+	fmt.printfln("%s: this link may end only the sessions it started: ended %d of %d", prog, ended, len(rows))
 }
 
-// app_cli_quit stops the Term of this session dir. `term quit` asks its
-// window (quit dialog, default keep running) and leaves the core alone;
-// without a window it asks on the terminal. `term kill` / -f ends every
-// window, session and tier.
-app_cli_quit :: proc(args: []string) -> int {
-	force, show_help := _parse_quit_args(args)
-	if show_help do return _quit_help()
+@(private)
+_stop_session_dir :: proc(force: bool, prog: string) -> int {
 	dir_buf, at_buf: [256]u8
 	_, derr := proto.session_dir(dir_buf[:])
 	at, aerr := proto.control_endpoint(at_buf[:])
 	if err := derr if derr.kind != .None else aerr; err.kind != .None {
-		fmt.eprintfln("term: cannot use this session dir: %s", plat_ipc.error_message(err) if err.reason == "" else err.reason)
+		fmt.eprintfln("%s: cannot use this session dir: %s", prog, plat_ipc.error_message(err) if err.reason == "" else err.reason)
 		return 1
 	}
 	core_client: plat_ipc.Client
@@ -161,7 +188,7 @@ app_cli_quit :: proc(args: []string) -> int {
 	gui_running := rerr.kind == .None && strings.has_prefix(reply, "ok")
 	switch {
 	case !core_running && !gui_running:
-		fmt.println("term: not running")
+		fmt.printfln("%s: not running", prog)
 	case gui_running && !force:
 		if core_running do plat_ipc.client_close(&core_client)
 		_, _ = app_control_request(at, "quit", reply_buf[:])
@@ -171,20 +198,26 @@ app_cli_quit :: proc(args: []string) -> int {
 		fmt.println("Cancelled.")
 	case:
 		if gui_running do _, _ = app_control_request(at, "quit --force", reply_buf[:])
-		if core_running do _shutdown_core(&core_client)
-		fmt.println("term stopped.")
+		if core_running do _shutdown_core(&core_client, prog)
+		fmt.printfln("%s stopped.", prog)
 	}
 	return 0
 }
 
+// app_cli_quit stops the Term of this session dir (deferred to W1-5/W3-3).
+app_cli_quit :: proc(args: []string) -> int {
+	force, show_help := _parse_quit_args(args)
+	if show_help do return _quit_help()
+	return _stop_session_dir(force, "term")
+}
+
 @(private = "file")
 _quit_help :: proc() -> int {
-	fmt.println("usage: term quit [-f|--force]")
-	fmt.println("       term kill\n")
+	fmt.println("usage: term quit [-f|--force]\n")
 	fmt.println("Quit the Term of this session dir ($TERM_SESSION_DIR, else the shared one).")
 	fmt.println("With a window open, quit asks it: the window lists running programs, default keep running.")
 	fmt.println("Options:")
-	fmt.println("  -f, --force, -y    End every window, session and tier without asking (= term kill)")
+	fmt.println("  -f, --force, -y    End every window, session and tier without asking (= termd stop --all)")
 	return 0
 }
 

@@ -1,6 +1,6 @@
 package term
 
-// CLI handler for `term session read` (spec 4.4, RD1–RD24).
+// CLI handler for `termctl read` (spec 4.4, RD1–RD24).
 // Reads screen text, history (-n), last command output (--last), or elements.
 
 import "core:encoding/json"

@@ -1,6 +1,6 @@
 package term
 
-// Tab content visual renderers for `term studio`.
+// Tab content visual renderers for `termctl studio`.
 
 import "core:fmt"
 import "core:strings"

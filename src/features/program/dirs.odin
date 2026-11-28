@@ -1,6 +1,6 @@
 package feature_program
 
-// Where programs are found: `term run <name>` looks for <name>.lua in the
+// Where programs are found: `termctl run <name>` looks for <name>.lua in the
 // project (./.term/programs), then the user's (~/.config/term/programs, or
 // $XDG_CONFIG_HOME/term/programs); a path (with a / or ending in .lua) is
 // used as it is. require looks in the program's own directory first.
@@ -24,7 +24,7 @@ program_dirs :: proc(opts: Run_Opts, own := "") -> []string {
 	return dirs[:]
 }
 
-// program_resolve: the file `term run target` runs (temp allocator).
+// program_resolve: the file `termctl run target` runs (temp allocator).
 program_resolve :: proc(target: string, opts: Run_Opts) -> (path: string, ok: bool) {
 	if strings.contains_rune(target, '/') || strings.has_suffix(target, ".lua") {
 		return program_path(&Program{opts = opts}, target), true

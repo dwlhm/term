@@ -9,9 +9,8 @@ import proto "../../features/session_proto"
 
 @(test)
 test_U1_unknown_verb_lists_verbs :: proc(t: ^testing.T) {
-	handled, code := app_cli_agent([]string{"bogus_verb"})
-	testing.expect(t, handled, "handled unknown verb")
-	testing.expect_value(t, code, 1)
+	code := app_cli_termctl([]string{"bogus_verb"})
+	testing.expect_value(t, code, 2)
 }
 
 @(test)

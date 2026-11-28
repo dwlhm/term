@@ -1,6 +1,6 @@
 package term
 
-// Visual rendering procedures for `term studio`.
+// Visual rendering procedures for `termctl studio`.
 
 import "core:fmt"
 import "core:strings"

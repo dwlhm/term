@@ -121,9 +121,11 @@ mkdir -p "$STAGING_DIR/bin"
 mkdir -p "$STAGING_DIR/assets"
 mkdir -p "$OUT_DIR"
 
-# Copy binary
+# Copy binary & multi-call symlinks
 cp "$TARGET" "$STAGING_DIR/bin/term"
 chmod 755 "$STAGING_DIR/bin/term"
+ln -sf term "$STAGING_DIR/bin/termd"
+ln -sf term "$STAGING_DIR/bin/termctl"
 
 # Copy assets
 if [ -d "assets/fonts" ]; then

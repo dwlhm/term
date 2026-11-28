@@ -1,7 +1,7 @@
 package feature_program_tests
 
 // Programs written to a temp directory and run with files for stdout and
-// stderr (and a pipe for stdin when a test types), as `term run` would.
+// stderr (and a pipe for stdin when a test types), as `termctl run` would.
 
 import "core:fmt"
 import "core:os"

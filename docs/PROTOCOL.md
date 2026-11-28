@@ -1,6 +1,6 @@
-# term session protocol
+# Term session protocol
 
-Every `term session` verb is a thin client of one unix socket. Any program can
+Every `termctl` verb is a thin client of one unix socket. Any program can
 speak it directly, without spawning the CLI: an app that answers requests for
 an endpoint, a forked tool that asks a session for something, a daemon.
 
@@ -13,8 +13,8 @@ an endpoint, a forked tool that asks a session for something, a daemon.
 | Who may connect | the same uid only (the core checks the peer) |
 | Your own session | `$TERM_SESSION_ID` (set in every program a session runs) |
 
-The core runs while a window or a session exists. `term session ls` (or
-`term session new …`) starts it when nothing runs.
+The core runs while a window or a session exists. `termctl new …`
+starts it when nothing runs.
 
 ## Framing and encoding
 
@@ -159,7 +159,7 @@ The program's environment is the holder's (frozen when the holder starts), minus
   `DATA` is the program's output as it came, for recorders that parse it
   themselves. A reader that falls behind has the stream closed (no repaint).
 - **None**: `ATTACH` fails (8 Unsupported); `CREATE` only creates the session
-  (channel 0), for someone else to attach (`term session new`).
+  (channel 0), for someone else to attach (`termctl new`).
 
 Everything on an attach channel is a frame of that channel with no `req`:
 the payload is exactly what is written here (`V_FRAME_ACK` is the bare u64).

@@ -44,12 +44,16 @@ all: term harness-features harness-render-chrome harness-render-terminal harness
 term: $(LUA_LIB)
 	@mkdir -p $(OUT_DIR)
 	$(ODIN) build src/app/term -out:$(OUT_DIR)/term $(RELEASE_FLAGS) $(COMMON_FLAGS)
+	@ln -sf term $(OUT_DIR)/termd
+	@ln -sf term $(OUT_DIR)/termctl
 
 release: term
 
 term-debug: $(LUA_LIB)
 	@mkdir -p $(OUT_DIR)
 	$(ODIN) build src/app/term -out:$(OUT_DIR)/term $(DEBUG_FLAGS) $(COMMON_FLAGS)
+	@ln -sf term $(OUT_DIR)/termd
+	@ln -sf term $(OUT_DIR)/termctl
 
 lua: $(LUA_LIB)
 
@@ -68,6 +72,8 @@ bundle: term
 	@mkdir -p $(OUT_DIR)/Term.app/Contents/MacOS
 	@mkdir -p $(OUT_DIR)/Term.app/Contents/Resources
 	cp $(OUT_DIR)/term $(OUT_DIR)/Term.app/Contents/MacOS/
+	ln -sf term $(OUT_DIR)/Term.app/Contents/MacOS/termd
+	ln -sf term $(OUT_DIR)/Term.app/Contents/MacOS/termctl
 	cp assets/Info.plist $(OUT_DIR)/Term.app/Contents/Info.plist
 	cp assets/term.icns $(OUT_DIR)/Term.app/Contents/Resources/
 	rm -rf $(OUT_DIR)/Term.app/Contents/Resources/fonts
@@ -83,14 +89,18 @@ install: bundle
 	@echo "Installed Term.app to /Applications successfully."
 	@mkdir -p $(HOME)/.local/bin
 	@ln -sf /Applications/Term.app/Contents/MacOS/term $(HOME)/.local/bin/term
+	@ln -sf /Applications/Term.app/Contents/MacOS/termd $(HOME)/.local/bin/termd
+	@ln -sf /Applications/Term.app/Contents/MacOS/termctl $(HOME)/.local/bin/termctl
 	@echo "Configuring Term agent skills..."
-	@/Applications/Term.app/Contents/MacOS/term skill setup || true
+	@/Applications/Term.app/Contents/MacOS/termctl skill setup || true
 
 link: term
 	@mkdir -p $(HOME)/.local/bin
 	@ln -sf $(CURDIR)/$(OUT_DIR)/term $(HOME)/.local/bin/term
-	@echo "Linked $(CURDIR)/$(OUT_DIR)/term -> $(HOME)/.local/bin/term"
-	@$(CURDIR)/$(OUT_DIR)/term skill setup || true
+	@ln -sf $(CURDIR)/$(OUT_DIR)/termd $(HOME)/.local/bin/termd
+	@ln -sf $(CURDIR)/$(OUT_DIR)/termctl $(HOME)/.local/bin/termctl
+	@echo "Linked $(CURDIR)/$(OUT_DIR)/{term,termd,termctl} -> $(HOME)/.local/bin/"
+	@$(CURDIR)/$(OUT_DIR)/termctl skill setup || true
 
 uninstall:
 	@echo "Uninstalling Term.app from /Applications..."

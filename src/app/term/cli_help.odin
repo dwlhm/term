@@ -1,7 +1,7 @@
 package term
 
-// One table describes every `term session` verb: the overview, per-verb help
-// and usage errors all print from it.
+// One table describes every `termctl` session verb: the overview, per-verb
+// help and usage errors all print from it.
 
 import "core:fmt"
 import "core:strings"
@@ -33,14 +33,8 @@ SESSION_VERBS := [?]Verb_Help{
 	},
 	{
 		"ls",
-		"[--output text|json]",
+		"[--json | --output text|json]",
 		"List sessions (state, pid, cwd, size, held-by, requests, title)",
-		"",
-	},
-	{
-		"attach",
-		"<id>",
-		"Show a background session in the running window",
 		"",
 	},
 	{
@@ -86,10 +80,10 @@ SESSION_VERBS := [?]Verb_Help{
 		"tell",
 		"<id> <text|-> [--async] [-t seconds] [--parent request] [--json]",
 		"Ask a session to do something and wait for its answer",
-		"A worker of the session (waiting in `term session next`) takes the request.\n" +
+		"A worker of the session (waiting in `termctl next`) takes the request.\n" +
 			"With none waiting it is rejected at once (exit 5): there is no queue.\n" +
 			"Progress notes go to stderr, the answer to stdout. --async prints the\n" +
-			"request id and returns (read it later: term session result <id>).\n" +
+			"request id and returns (read it later: termctl result <id>).\n" +
 			"-t: give up after that many seconds (default 1800). From inside a\n" +
 			"session the request comes from it; a request it sends while serving one\n" +
 			"serves that one (--parent names which): when that one ends, so does this.",
@@ -107,7 +101,7 @@ SESSION_VERBS := [?]Verb_Help{
 		"[id] [-t seconds] [--json]",
 		"Wait for the next request to a session (default: your own)",
 		"Prints `request <n> from …` and the request; answer it with\n" +
-			"term session answer <n> <text>. -t: give up after that many seconds\n" +
+			"termctl answer <n> <text>. -t: give up after that many seconds\n" +
 			"(exit 3). Any client that may give the session input can answer it.",
 	},
 	{
@@ -137,53 +131,67 @@ SESSION_VERBS := [?]Verb_Help{
 	},
 }
 
-APP_CLI_USAGE :: "usage: term session <verb> … (term session --help lists the verbs)"
+APP_CLI_USAGE :: "usage: termctl <verb> … (termctl --help lists the verbs)"
 
 // app_session_usage prints a verb's usage line from SESSION_VERBS; exit 1.
 app_session_usage :: proc(verb: string) -> int {
 	for v in SESSION_VERBS {
 		if v.name != verb do continue
-		fmt.eprintfln("usage: term session %s %s", v.name, v.args)
+		fmt.eprintfln("usage: termctl %s %s", v.name, v.args)
 		return 1
 	}
 	fmt.eprintln(APP_CLI_USAGE)
 	return 1
 }
 
-// app_session_verb_names: every verb, comma separated (an unknown verb's error).
+// app_session_verb_names: every termctl verb, comma separated.
 app_session_verb_names :: proc() -> string {
 	names := make([dynamic]string, context.temp_allocator)
 	for v in SESSION_VERBS do append(&names, v.name)
+	append(&names, "run", "program", "skill", "studio")
 	return strings.join(names[:], ", ", context.temp_allocator)
 }
 
 app_cli_help :: proc() -> int {
 	fmt.println("term — GPU terminal emulator with persistent sessions\n")
-	fmt.println("  term                         open a window (or show the running one)")
-	fmt.println("  term studio [--demo]         native multi-surface GPU compositor TUI cockpit")
-	fmt.println("  term session <verb> …        sessions (below)")
-	fmt.println("  term run <program> …         run a term program (term run <program> --help)")
-	fmt.println("  term program <ls|check> …    the programs term run finds")
-	fmt.println("  term client <attach|ls|kick|detach> …   who is connected; show a session in a window or this terminal")
-	fmt.println("  term transport stdio …       a session link on stdin/stdout, for a pipe from elsewhere (ssh)")
-	fmt.println("  term skill <setup|status|show|remove>   agent skill for AI coding agents")
-	fmt.println("  term show | term split <right|down> [id] | term tab [id]\n")
-	fmt.println("SESSION VERBS:")
-	for v in SESSION_VERBS do fmt.printfln("  %-8s %s", v.name, v.summary)
-	fmt.println("\nInside a term session, $TERM_SESSION_ID is your own id (term session whoami).")
-	fmt.println("Exit codes: 0 ok · 1 error (a request failed, was cancelled) · 2 no session core · 3 timed out · 4 wait --text ended first · 5 rejected")
-	fmt.println("Details: term session <verb> --help")
+	fmt.println("  term [options]                     open a window (or show the running one)")
+	fmt.println("  term show | split <right|down> [id] | tab [id] | quit")
+	fmt.println("  term session attach <id>           show a background session in the window")
+	fmt.println("  term client attach|connect …       attach in window/tty or connect to another machine")
+	fmt.println("  term transport stdio …             session link on stdin/stdout (ssh forced command)\n")
+	fmt.println("Client & daemon CLIs:")
+	fmt.println("  termctl --help                     drive sessions, run programs, studio, skill")
+	fmt.println("  termd --help                       owner daemon control (status, stop, grant, kick)")
 	return 0
 }
 
-app_cli_session_help :: proc(args: []string) -> int {
-	if len(args) == 0 do return app_cli_help()
+app_cli_termctl_help :: proc(args: []string) -> int {
+	if len(args) == 0 {
+		fmt.println("termctl — client CLI for term sessions and programs\n")
+		fmt.println("SESSION VERBS:")
+		for v in SESSION_VERBS do fmt.printfln("  %-8s %s", v.name, v.summary)
+		fmt.println("\nPROGRAMS & UI:")
+		fmt.println("  run      Run a term program (termctl run <program> --help)")
+		fmt.println("  program  List or check programs (termctl program <ls|check>)")
+		fmt.println("  studio   Native multi-surface GPU compositor TUI cockpit")
+		fmt.println("  skill    Manage AI agent skill (termctl skill <setup|status|show|remove>)")
+		fmt.println("\nInside a term session, $TERM_SESSION_ID is your own id (termctl whoami).")
+		fmt.println("Exit codes: 0 ok · 1 error · 2 bad arguments / no core · 3 timed out · 4 exited · 5 rejected")
+		fmt.println("Details: termctl <verb> --help")
+		return 0
+	}
+	switch args[0] {
+	case "run":     return app_cli_run({"--help"})
+	case "program": return app_cli_program({"--help"})
+	case "skill":   return app_cli_skill({"--help"})
+	case "studio":  return app_cli_studio({"--help"})
+	}
 	for v in SESSION_VERBS {
 		if v.name != args[0] do continue
-		fmt.printfln("usage: term session %s %s\n\n%s", v.name, v.args, v.summary)
+		fmt.printfln("usage: termctl %s %s\n\n%s", v.name, v.args, v.summary)
 		if len(v.detail) > 0 do fmt.printfln("\n%s", v.detail)
 		return 0
 	}
-	fmt.eprintfln("term: unknown session verb %q (term session --help)", args[0])
-	return 1
+	fmt.eprintfln("termctl: unknown verb %q (termctl --help)", args[0])
+	return 2
 }

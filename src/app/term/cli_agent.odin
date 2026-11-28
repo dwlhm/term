@@ -1,9 +1,10 @@
 package term
 
-// Agent-facing session commands (served by the session core, no GUI needed):
-//   term session new, kill, ls, attach, resize, whoami, read, send,
-//   signal, cancel.
-// Exit codes: 0 ok · 1 error · 2 no session core running · 3 timed out.
+// Client CLI commands (`termctl`, no GUI needed):
+//   termctl new, kill, ls, resize, whoami, read, send, snapshot,
+//   tell, result, next, answer, progress, signal, cancel,
+//   run, program, skill, studio.
+// Exit codes: 0 ok · 1 error · 2 bad usage / no session core · 3 timed out.
 
 import "core:fmt"
 import "core:os"
@@ -29,30 +30,48 @@ _deprecated_message :: proc(verb: string) -> (string, bool) {
 			"%s was removed: use read --tail --until/--prompt/--exit/--idle",
 			verb,
 		), true
-	case "run":
-		return "run was removed: send … --key Enter, " +
-			"then read --tail --prompt and read --last", true
 	}
 	return "", false
 }
 
-// app_cli_agent: handled = false when args[0] is not an agent verb.
-app_cli_agent :: proc(args: []string) -> (handled: bool, code: int) {
-	if len(args) == 0 do return false, 0
-	if _is_help(args[0]) do return true, app_cli_session_help(args[1:])
+// app_cli_termctl dispatches every `termctl` verb.
+app_cli_termctl :: proc(args: []string) -> int {
+	if len(args) == 0 {
+		fmt.eprintln(APP_CLI_USAGE)
+		return 2
+	}
+	if _is_help(args[0]) do return app_cli_termctl_help(args[1:])
+	if args[0] == "-v" || args[0] == "--version" {
+		fmt.printfln("Term %s", VERSION)
+		return 0
+	}
+	switch args[0] {
+	case "run":     return app_cli_run(args[1:])
+	case "program": return app_cli_program(args[1:])
+	case "skill":   return app_cli_skill(args[1:])
+	case "studio":  return app_cli_studio(args[1:])
+	}
 	if len(args) >= 2 && _is_help(args[1]) {
-		return true, app_cli_session_help([]string{args[0]})
+		return app_cli_termctl_help([]string{args[0]})
 	}
 	if msg, is_dep := _deprecated_message(args[0]); is_dep {
 		fmt.eprintln(msg)
-		return true, 1
+		return 1
 	}
+	if handled, code := _termctl_session_verb(args); handled do return code
+	fmt.eprintfln("termctl: unknown verb %q", args[0])
+	fmt.eprintfln("verbs: %s", app_session_verb_names())
+	return 2
+}
+
+@(private = "file")
+_termctl_session_verb :: proc(args: []string) -> (bool, int) {
 	switch args[0] {
-	case "ls":     return true, app_cli_session_ls(args[1:])
-	case "new":    return true, app_cli_agent_new(args[1:])
-	case "whoami": return true, _agent_whoami(args[1:])
-	case "read":   return true, app_cli_session_read(args[1:])
-	case "send":   return true, app_cli_session_send(args[1:])
+	case "ls":       return true, app_cli_session_ls(args[1:])
+	case "new":      return true, app_cli_agent_new(args[1:])
+	case "whoami":   return true, _agent_whoami(args[1:])
+	case "read":     return true, app_cli_session_read(args[1:])
+	case "send":     return true, app_cli_session_send(args[1:])
 	case "snapshot": return true, app_cli_session_snapshot(args[1:])
 	case "tell":     return true, app_cli_session_tell(args[1:])
 	case "result":   return true, app_cli_session_result(args[1:])
@@ -61,12 +80,6 @@ app_cli_agent :: proc(args: []string) -> (handled: bool, code: int) {
 	case "progress": return true, app_cli_session_answer(args[1:], final = false)
 	case "cancel", "kill", "signal", "resize":
 		return _agent_dispatch_target(args)
-	case:
-		if args[0] != "attach" {
-			fmt.eprintfln("unknown session verb %q", args[0])
-			fmt.eprintfln("verbs: %s", app_session_verb_names())
-			return true, 1
-		}
 	}
 	return false, 0
 }
@@ -85,8 +98,8 @@ _agent_dispatch_target :: proc(args: []string) -> (bool, int) {
 }
 
 // _agent_target: the session a verb acts on. Verbs that only look at a session
-// (read, observe) default to the caller's own ($TERM_SESSION_ID); verbs
-// that change one always need an explicit id.
+// (read) default to the caller's own ($TERM_SESSION_ID); verbs that change one
+// always need an explicit id.
 _agent_target :: proc(args: []string) -> (id: u32, rest: []string, ok: bool) {
 	if len(args) >= 2 {
 		if v, is_id := _parse_id(args[1]); is_id {
@@ -103,7 +116,7 @@ _agent_target :: proc(args: []string) -> (id: u32, rest: []string, ok: bool) {
 		}
 		fmt.eprintfln("which session? %s <id>", args[0])
 	case:
-		fmt.eprintfln("usage: term session %s <id>", args[0])
+		fmt.eprintfln("usage: termctl %s <id>", args[0])
 	}
 	return 0, nil, false
 }

@@ -1,6 +1,6 @@
 package term
 
-// State types, developer models, and actions for `term studio`.
+// State types, developer models, and actions for `termctl studio`.
 
 import "core:os"
 import "core:strconv"

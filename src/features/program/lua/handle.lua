@@ -191,7 +191,7 @@ end
 -- refuse(ad, id, reason): party id is turned away
 function P:refuse(ad, id, reason) return call("refuse", { adapter = adapter_id(ad), id = id, reason = tostring(reason or "refused") }) end
 
--- screen_load(path): a snapshot saved with term session snapshot --save
+-- screen_load(path): a snapshot saved with termctl snapshot --save
 function P:screen_load(path)
   if type(path) ~= "string" then error("screen_load takes a path", 2) end
   return call("screen_load", path)

@@ -1,7 +1,7 @@
 package term
 
-// `term program ls [--json]` lists the programs `term run` finds, with what
-// each does; `term program check <program | file.lua>` loads one and says
+// `termctl program ls [--json]` lists the programs `termctl run` finds, with what
+// each does; `termctl program check <program | file.lua>` loads one and says
 // whether it is a valid term.program.
 
 import "core:encoding/json"
@@ -9,7 +9,7 @@ import "core:fmt"
 import "core:strings"
 import program "../../features/program"
 
-PROGRAM_USAGE :: "usage: term program <ls [--json] | check <program | file.lua>>"
+PROGRAM_USAGE :: "usage: termctl program <ls [--json] | check <program | file.lua>>"
 
 app_cli_program :: proc(args: []string) -> int {
 	if len(args) == 0 {
@@ -23,18 +23,18 @@ app_cli_program :: proc(args: []string) -> int {
 		return 0
 	case "ls":
 		if len(args) > 2 || (len(args) == 2 && args[1] != "--json") {
-			fmt.eprintln("usage: term program ls [--json]")
+			fmt.eprintln("usage: termctl program ls [--json]")
 			return 2
 		}
 		return _program_ls(len(args) == 2)
 	case "check":
 		if len(args) != 2 {
-			fmt.eprintln("usage: term program check <program | file.lua>")
+			fmt.eprintln("usage: termctl program check <program | file.lua>")
 			return 2
 		}
 		return _program_check(args[1])
 	}
-	fmt.eprintfln("term program: unknown verb '%s'\n%s", args[0], PROGRAM_USAGE)
+	fmt.eprintfln("termctl program: unknown verb '%s'\n%s", args[0], PROGRAM_USAGE)
 	return 2
 }
 
@@ -86,7 +86,7 @@ _program_check :: proc(target: string) -> int {
 	opts := program_run_opts()
 	path, found := program.program_resolve(target, opts)
 	if !found {
-		fmt.eprintfln("term program: no program '%s'", target)
+		fmt.eprintfln("termctl program: no program '%s'", target)
 		return 2
 	}
 	_, err, state := program.program_text(path, opts, false, context.temp_allocator)

@@ -29,11 +29,11 @@ return term.program {
 ```
 
 ```bash
-term run greet.lua ann --times 2   # a path
-term run greet ann                 # a name: ./.term/programs/greet.lua, then ~/.config/term/programs/greet.lua
-term run greet --help              # made from description and args
-term program ls [--json]           # every program found, with its description
-term program check greet           # load it and say what is wrong
+termctl run greet.lua ann --times 2   # a path
+termctl run greet ann                 # a name: ./.term/programs/greet.lua, then ~/.config/term/programs/greet.lua
+termctl run greet --help              # made from description and args
+termctl program ls [--json]           # every program found, with its description
+termctl program check greet           # load it and say what is wrong
 ```
 
 ## `term.program{…}`
@@ -41,8 +41,8 @@ term program check greet           # load it and say what is wrong
 | Field | |
 |---|---|
 | `name` | required: `a-z`, `0-9`, `_`, `-` |
-| `description` | one line; shown by `--help` and `term program ls` |
-| `args` | the arguments `term run` parses (below); without it `main` gets the raw list |
+| `description` | one line; shown by `--help` and `termctl program ls` |
+| `args` | the arguments `termctl run` parses (below); without it `main` gets the raw list |
 | `main` | required: `main(p, args)` |
 
 Each entry of `args` is `{ name, help, … }`:
@@ -83,8 +83,8 @@ Error codes from packages pick the exit code: `args` 2, `timeout` 3,
 | `p:window{verb, …}` | the GUI window: `{"split", direction = "right", session = id}`, `{"tab", session = id}`, `{"show"}`, `{"attach", session = id}` |
 
 `p.name`, `p.cwd` and `p.home` are plain fields; `p.session_id` is the id
-of the term session the program runs in (`nil` outside one); `p.term` is the
-`term` executable running the program (tell another program to run that one,
+of the session the program runs in (`nil` outside one); `p.term` is the
+`termctl` executable running the program (tell another program to run that one,
 so it talks to the same session core).
 
 ### Sessions
@@ -98,7 +98,7 @@ program at the latest.
 |---|---|
 | `p:sessions()` | every session: `{id, name, state, process, cwd, title, status, controller, listening, serving, pid, cols, rows, quiet, exit_code, last_exit}` (listening: workers waiting for requests; serving: requests it runs) |
 | `p:session(id or name)` | that one, or an error |
-| `p:session_open{argv, cwd, name, env, clean_env, cols, rows}` | a new session (no `argv`: the login shell; a core is started when none runs); it outlives the program unless closed. `clean_env = true` is `term session new --clean-env` |
+| `p:session_open{argv, cwd, name, env, clean_env, cols, rows}` | a new session (no `argv`: the login shell; a core is started when none runs); it outlives the program unless closed. `clean_env = true` is `termctl new --clean-env` |
 | `p:session_close(sess)` | kill it |
 | `p:snapshot(sess, {history = n})` | the screen now (read it with `term.screen`) |
 | `p:wait(sess, {since = gen, quiet = s, timeout = s})` | until the screen moved past `since` and stayed quiet for `quiet` (default 0.05 s), or `timeout` (default 10 s): `{gen, exited, exit_code}` |
@@ -111,7 +111,7 @@ program at the latest.
 ### Requests
 
 One party asks a session for something and gets one answer back
-(`term session tell` from a shell, `p:tell` from a program). A worker of that
+(`termctl tell` from a shell, `p:tell` from a program). A worker of that
 session takes it; with none waiting the request is refused at once (no
 queue). A request a program sends comes from `p.session_id`, and one it sends
 while serving another serves that one: when that one ends, so does this.
@@ -127,7 +127,7 @@ while serving another serves that one: when that one ends, so does this.
 `term.flow.serve(p, sess, fn, {workers = 1})` puts these together: it takes
 the requests to `sess`, `workers` at a time, answers each with what
 `fn(p, req)` returns (an error answers it failed; `nil`: it was answered
-another way, as when the app in the session runs `term session answer`
+another way, as when the app in the session runs `termctl answer`
 itself), and cancels `fn` when its request ends first. Ready-made programs
 for apps (agy, fzf, …) live in their own repository, `term-contrib`.
 
@@ -170,7 +170,7 @@ kind, msg, gen}` (OSC 7501; `gen`: the screen generation it last changed at,
 so a turn that went working → done between two looks still shows). Its methods are `line(n)`, `lines()`, `history()`,
 `cell(row, col)` (raw attributes: `char`, `fg`, `bg`, `rgb_fg`, `bold`,
 `inverse`, `link`, …) and `elements()`. Rows and columns are 1-based.
-`term session snapshot <id>` prints one with its elements; `--save` writes
+`termctl snapshot <id>` prints one with its elements; `--save` writes
 the JSON `p:screen_load` reads.
 
 Each element is `{ref, role, name, text, row, col, width, height, parent,
@@ -253,4 +253,4 @@ once, with its terminal put back.
   module is plain Lua; if it needs Term, it takes `p` as an argument.
 
 Examples: `examples/term_studio.lua` and `examples/tui_surfaces.lua`
-(`term run examples/term_studio.lua --demo`).
+(`termctl run examples/term_studio.lua --demo`).

@@ -32,7 +32,7 @@ def main(term):
     connect = lambda *cmd, **kw: subprocess.run([term, "client", "connect", target, "--", *cmd], env=env, capture_output=True, text=True, timeout=30, **kw)  # noqa: E731
     try:
         sid = remote.session("/bin/sh", "-c", "echo REMOTE_MARK; exec sleep 300")
-        r = connect(term, "session", "read", str(sid))
+        r = connect(remote.ctl_bin, "read", str(sid))
         check("a term command in connect reaches the other machine", r.returncode == 0 and "REMOTE_MARK" in r.stdout, (r.returncode, r.stdout, r.stderr))
         r = connect("/bin/sh", "-c", 'echo "[$TERM_SESSION_ID]"; exit 7')
         check("the command is in no session there, and its exit code is connect's", r.returncode == 7 and r.stdout.strip() == "[]", (r.returncode, r.stdout))
@@ -69,10 +69,10 @@ def main(term):
 
 def attach(term, local, env, target, sid):
     """attach shows the remote session in a terminal (a local session) and detaches."""
-    host = local.run("session", "new", "-s", "70x10", "-e", "PATH=" + env["PATH"], "--", term, "client", "attach", target, str(sid), "--tty").stdout.strip()
-    check("attach shows a session of the other machine", wait_for(lambda: "REMOTE_MARK" in local.run("session", "read", host).stdout, 10), local.run("session", "read", host).stdout)
-    local.run("session", "send", host, "--key", "Enter", "~.")
-    check("Enter ~. detaches, and connect ends", wait_for(lambda: "exited" in local.run("session", "ls").stdout.split(host, 1)[-1].split("\n")[0] or not helpers(), 10), local.run("session", "ls").stdout)
+    host = local.ctl("new", "-s", "70x10", "-e", "PATH=" + env["PATH"], "--", term, "client", "attach", target, str(sid), "--tty").stdout.strip()
+    check("attach shows a session of the other machine", wait_for(lambda: "REMOTE_MARK" in local.ctl("read", host).stdout, 10), local.ctl("read", host).stdout)
+    local.ctl("send", host, "--key", "Enter", "~.")
+    check("Enter ~. detaches, and connect ends", wait_for(lambda: "exited" in local.ctl("ls").stdout.split(host, 1)[-1].split("\n")[0] or not helpers(), 10), local.ctl("ls").stdout)
     check("no helper is left after the detach", wait_for(lambda: not helpers(), 5), helpers())
 
 

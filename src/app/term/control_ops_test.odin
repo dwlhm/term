@@ -223,5 +223,5 @@ test_cli_not_handled_for_gui_args :: proc(t: ^testing.T) {
 
 	handled3, code3 := app_run_control_cli([]string{"term", "session"})
 	testing.expect_value(t, handled3, true)
-	testing.expect_value(t, code3, 1)
+	testing.expect_value(t, code3, 2)
 }

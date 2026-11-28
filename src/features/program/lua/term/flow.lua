@@ -21,7 +21,7 @@
 --   serve(p, sess, fn, {workers = 1})
 --       takes the requests to sess, workers at a time: fn(p, req) returns the
 --       answer's text (an error answers it failed; nil: it was answered
---       another way, the app in the session ran term session answer); a
+--       another way, the app in the session ran termctl answer); a
 --       request that ends meanwhile (its sender cancelled it, …) cancels its
 --       fn. Runs until the program is stopped or fails.
 local screen = require "term.screen"

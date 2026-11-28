@@ -1,7 +1,7 @@
 package feature_program_tests
 
 // term.program itself: what a file must return, its args and help, require,
-// and where `term run <name>` finds it.
+// and where `termctl run <name>` finds it.
 
 import "core:strings"
 import "core:testing"
@@ -42,7 +42,7 @@ test_args_are_parsed_or_refused :: proc(t: ^testing.T) {
 		testing.expectf(t, ok, "%v: %s", c.argv, rig_describe(r))
 	}
 	help := rig_run(ARGS_PROGRAM, {"--help"})
-	testing.expectf(t, help.code == 0 && strings.contains(help.out, "usage: term run greet [options] <who> [<rest>…]") &&
+	testing.expectf(t, help.code == 0 && strings.contains(help.out, "usage: termctl run greet [options] <who> [<rest>…]") &&
 		strings.contains(help.out, "--times <times>  how often (default 1)"), "help: %s", rig_describe(help))
 }
 
@@ -135,5 +135,5 @@ test_handle_fields_keep_methods :: proc(t: ^testing.T) {
 	r := rig_run(`return term.program { name = "t", main = function(p)
   p:print(p.session_id, type(p.session), type(p.tell), type(p.next_request), p.name, p.term)
 end }`)
-	testing.expectf(t, r.code == 0 && r.out == "nil\tfunction\tfunction\tfunction\tt\tterm\n", "%s", rig_describe(r))
+	testing.expectf(t, r.code == 0 && r.out == "nil\tfunction\tfunction\tfunction\tt\ttermctl\n", "%s", rig_describe(r))
 }

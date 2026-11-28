@@ -5,8 +5,8 @@ package term
 //
 // Invariant: the owner side runs entirely on the UI thread inside app_run and
 // never blocks (a .Line Server queues lines under its mutex and writes on its
-// own IO thread). Every request gets exactly one reply. `term session
-// ls|kill` talk to the session core, not to this socket.
+// own IO thread). Every request gets exactly one reply. `termctl ls|kill`
+// talk to the session core, not to this socket.
 
 import "core:fmt"
 import "core:strings"
@@ -99,7 +99,7 @@ _control_dispatch :: proc(
 		quit = true
 		force = req.force
 	case .List, .Kill:
-		ctrl_feat.control_write_err(b, .Bad_Request, "served by the session core: term session ls|kill")
+		ctrl_feat.control_write_err(b, .Bad_Request, "served by the session core: termctl ls|kill")
 	case .Attach:
 		dirty = _control_attach(app, req.id, b)
 	case .Split:

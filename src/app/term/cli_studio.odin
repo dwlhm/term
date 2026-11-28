@@ -1,7 +1,8 @@
 package term
 
-// CLI entrypoint & interactive event loop for `term studio`.
+// CLI entrypoint & interactive event loop for `termctl studio`.
 
+import "core:fmt"
 import "core:math"
 import "core:os"
 import posix "core:sys/posix"
@@ -31,6 +32,10 @@ _studio_sample_telemetry :: proc(s: ^Studio_State) {
 }
 
 app_cli_studio :: proc(args: []string) -> int {
+	if len(args) > 0 && _is_help(args[0]) {
+		fmt.println("usage: termctl studio [--demo]\n\nNative multi-surface GPU compositor TUI cockpit.")
+		return 0
+	}
 	is_demo := false
 	for a in args do if a == "--demo" do is_demo = true
 

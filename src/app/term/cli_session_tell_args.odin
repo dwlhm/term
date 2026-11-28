@@ -30,7 +30,7 @@ _req_parse :: proc(verb: string, args: []string, takes: Req_Flags) -> (a: Req_Ar
 			continue
 		}
 		if flag not_in takes {
-			fmt.eprintfln("term: %s does not take %s (term session %s --help)", verb, args[i], verb)
+			fmt.eprintfln("termctl: %s does not take %s (termctl %s --help)", verb, args[i], verb)
 			return
 		}
 		a.set += {flag}

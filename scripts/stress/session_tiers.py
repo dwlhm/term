@@ -19,6 +19,7 @@ from session_wire import CAPS_TYPIST, CREDIT, DATA, Link, Stream, pump  # noqa: 
 from tier_proc import cpu_s, task_info, tier_pid  # noqa: E402
 
 TERM = os.path.abspath(sys.argv[1] if len(sys.argv) in (2, 5) else "bin/term")
+TERMCTL = os.path.join(os.path.dirname(TERM), "termctl")
 DIR = os.environ.get("TERM_SESSION_DIR") or "/tmp/tst-%d" % os.getpid()
 ENV = dict(os.environ, TERM_SESSION_DIR=DIR)
 SOCK = DIR + "/core.sock"
@@ -32,14 +33,14 @@ def check(ok, what):
 
 
 def session_ls():
-    return subprocess.run([TERM, "session", "ls"], env=ENV, capture_output=True, text=True).stdout
+    return subprocess.run([TERMCTL, "ls"], env=ENV, capture_output=True, text=True).stdout
 
 
 def screen_shows(sid, marker, seconds):
-    """Waits until the core's screen of sid shows marker (`term session read`)."""
+    """Waits until the core's screen of sid shows marker (`termctl read`)."""
     deadline = time.time() + seconds
     while time.time() < deadline:
-        out = subprocess.run([TERM, "session", "read", str(sid)], env=ENV, capture_output=True, text=True).stdout
+        out = subprocess.run([TERMCTL, "read", str(sid)], env=ENV, capture_output=True, text=True).stdout
         if marker in out:
             return True
         time.sleep(0.2)
@@ -90,7 +91,7 @@ def flood_kill_core():
     print("  core back after %.2f s (pid %s -> %s); %.1f MB relayed before the kill" % (
         time.time() - t0, old, tier_pid(TERM, "core"), (a.bytes + b.bytes) / 1e6))
     ids = [int(r.split()[0]) for r in session_ls().strip().split("\n")[1:]]
-    check(sorted(ids) == sorted([ida, idb]), "term session ls lists both sessions: %s" % ids)
+    check(sorted(ids) == sorted([ida, idb]), "termctl ls lists both sessions: %s" % ids)
     # The core's screen proves the programs ran on and the new core caught up;
     # a raw stream carries every byte, so a reader slower than the flood
     # would only say how fast this script reads.
@@ -203,7 +204,7 @@ def kill_holder():
         time.sleep(0.05)
     check(exited, "core reports every session exited")
     for r in rows:
-        subprocess.run([TERM, "session", "kill", r.split()[0]], env=ENV, check=False)
+        subprocess.run([TERMCTL, "kill", r.split()[0]], env=ENV, check=False)
 
 
 def viewer_main(sid, stat):

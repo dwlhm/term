@@ -1,6 +1,6 @@
 package term
 
-// Argument parsing for `term session read` (spec 4.4, RD1–RD24, T1–T27).
+// Argument parsing for `termctl read` (spec 4.4, RD1–RD24, T1–T27).
 // Parses -n, --last, --clean, --elements, --tail, --until, --prompt, --exit,
 // --idle, --quiet, -t, and --output.
 

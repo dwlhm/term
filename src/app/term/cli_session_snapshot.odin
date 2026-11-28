@@ -1,6 +1,6 @@
 package term
 
-// `term session snapshot <id>`: the parsed screen and the elements found on
+// `termctl snapshot <id>`: the parsed screen and the elements found on
 // it (for writing programs); --save writes it as JSON, which p:screen_load
 // reads back.
 
@@ -16,7 +16,7 @@ import plat_ipc "../../platform/ipc"
 app_cli_session_snapshot :: proc(args: []string) -> int {
 	id, history, as_json, save, ok := _parse_snapshot_args(args)
 	if !ok {
-		fmt.eprintln("usage: term session snapshot <id> [-n lines] [--json] [--save file]")
+		fmt.eprintln("usage: termctl snapshot <id> [-n lines] [--json] [--save file]")
 		return 1
 	}
 	b: [16]u8

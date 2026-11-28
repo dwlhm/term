@@ -5,7 +5,7 @@
 In a session core of its own: a transport program lets parties in through
 the adapter; each speaks the session link on its own connection, held by
 the core to its grant. Checks what an observer and a controller may do, a
-refused party, `term client ls`, kill -9 of the adapter (it is started
+refused party, `termd grant ls`, kill -9 of the adapter (it is started
 again; its parties were dropped, new ones get in), and ^C of the program
 (the adapter and its channels go; the core and its sessions stay).
 """
@@ -25,14 +25,15 @@ def main(term):
     try:
         local = core.session("/bin/sleep", "300")
         core.serve()
-        scenario(core.run, core.net, local, core.prog)
-        crash_loop(term, core.env, core.work)
+        scenario(core, local)
+        crash_loop(core.ctl_bin, core.env, core.work)
     finally:
         core.close()
     verdict()
 
 
-def scenario(run, net, local, prog):
+def scenario(core, local):
+    net, prog = core.net, core.prog
     alice, why = party(net, b"alice")
     check("alice is let in", alice is not None, why)
     kind, p = ask(alice, sw.LIST)
@@ -51,8 +52,8 @@ def scenario(run, net, local, prog):
     check("mallory is refused with the reason", why == "refused: unknown party", why)
     _, why = party(net, b"boom")
     check("a failing principal hook refuses", why is not None and "no key for boom" in why, why)
-    ls = run("client", "ls").stdout
-    check("term client ls shows the principals", "test:alice" in ls and "test:bob" in ls, ls)
+    ls = core.daemon("grant", "ls").stdout
+    check("termd grant ls shows the principals", "test:alice" in ls and "test:bob" in ls, ls)
     first = adapter_pids(net)
     check("one adapter runs", len(first) == 1, first)
     os.kill(first[0], signal.SIGKILL)
@@ -77,7 +78,7 @@ def scenario(run, net, local, prog):
         check("carol's channel is gone", False)
     except (EOFError, RuntimeError, OSError):
         check("carol's channel is gone", True)
-    check("the core and the local session stay", str(local) in run("session", "ls").stdout)
+    check("the core and the local session stay", str(local) in core.ctl("ls").stdout)
 
 
 CRASHING = """local transport = require "term.transport"
@@ -88,11 +89,11 @@ end }
 """
 
 
-def crash_loop(term, env, work):
+def crash_loop(ctl, env, work):
     """An adapter that cannot start is started again, waiting longer each time up to backoff.max."""
     with open(work + "/crash.lua", "w") as f:
         f.write(CRASHING)
-    prog = subprocess.Popen([term, "run", work + "/crash.lua"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    prog = subprocess.Popen([ctl, "run", work + "/crash.lua"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     time.sleep(1.6)
     prog.send_signal(signal.SIGINT)
     err = prog.communicate(timeout=10)[1]

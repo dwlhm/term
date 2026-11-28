@@ -9,24 +9,25 @@ The CLI documents itself, so this file only says where to look:
 
 | What | Where |
 |---|---|
-| Commands | `term --help` |
-| One session verb | `term session <verb> --help` |
-| Programs (`term run`, `term program`) | [`docs/PROGRAM.md`](PROGRAM.md) |
-| Guide for AI agents | `term skill show` (installed by `term skill setup`) |
+| Commands (`termctl`, `termd`, `term`) | `termctl --help` · `termd --help` · `term --help` |
+| One client verb | `termctl <verb> --help` |
+| Programs (`termctl run`, `termctl program`) | [`docs/PROGRAM.md`](PROGRAM.md) |
+| Guide for AI agents | `termctl skill show` (installed by `termctl skill setup`) |
 | The socket protocol (any program can use it) | [`docs/PROTOCOL.md`](PROTOCOL.md) |
 
 Interacting with another session uses non-invasive reading and atomic sending:
-- `term session read [id] --tail --prompt` waits reactively for command completion.
-- `term session read [id] --last` retrieves clean command output.
-- `term session send [id] "command" --key Enter` sends input directly to the PTY.
-- `term session tell <id> "task"` asks a session and waits for its answer; a
-  worker there takes it with `term session next` and ends it with
-  `term session answer <request> "result"` (no worker waiting: rejected, exit 5).
+- `termctl read [id] --tail --prompt` waits reactively for command completion.
+- `termctl read [id] --last` retrieves clean command output.
+- `termctl send [id] "command" --key Enter` sends input directly to the PTY.
+- `termctl tell <id> "task"` asks a session and waits for its answer; a
+  worker there takes it with `termctl next` and ends it with
+  `termctl answer <request> "result"` (no worker waiting: rejected, exit 5).
 - `term split <right|down> [id]` and `term tab [id]` control GUI window layout.
-- `term run <program>` runs a term program (a Lua file returning `term.program{…}`); `term program ls` lists them.
+- `termctl run <program>` runs a term program (a Lua file returning `term.program{…}`); `termctl program ls` lists them.
+- `termd status`, `termd grant ls`, `termd kick <client>`, and `termd stop --all` manage the local daemon and clients.
 - `term client attach ssh:server <id>` shows a session of another machine (term installed there,
   a `term transport stdio` forced command in its `authorized_keys`); `term client connect ssh:server`
-  gives a shell where every term command reaches it. The ssh helper is `term-adapter-ssh` from
+  gives a shell where every `termctl` command reaches it. The ssh helper is `term-adapter-ssh` from
   [term-contrib](https://github.com/dwlhm/term-contrib); see `docs/PROTOCOL.md` ("Stdio transport",
   "Remote helpers").
 

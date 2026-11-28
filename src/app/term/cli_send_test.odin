@@ -1,6 +1,6 @@
 package term
 
-// CLI pre-validation tests for `term session send`
+// CLI pre-validation tests for `termctl send`
 // (spec 4.5, S2, S6, S22, S26).
 
 import "core:testing"

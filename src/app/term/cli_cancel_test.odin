@@ -1,6 +1,6 @@
 package term
 
-// CLI pre-validation tests for `term session cancel` (spec 4.7, C3, U7).
+// CLI pre-validation tests for `termctl cancel` (spec 4.7, C3, U7).
 
 import "core:testing"
 

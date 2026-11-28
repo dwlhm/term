@@ -1,6 +1,6 @@
 package term
 
-// Session Hub IPC integration for `term studio`.
+// Session Hub IPC integration for `termctl studio`.
 
 import "core:fmt"
 import "core:strings"
@@ -122,7 +122,7 @@ studio_session_update_tail :: proc(s: ^Studio_State, is_demo: bool) {
 	sel_idx := clamp(s.selected_row - 1, 0, s.session_count - 1)
 	target_id := s.sessions[sel_idx].id
 
-	// If current session is term studio itself, avoid inception mirroring
+	// If current session is termctl studio itself, avoid inception mirroring
 	if !is_demo && s.has_current_session && target_id == s.current_session_id {
 		_studio_write_self_info(s, sel_idx)
 		return

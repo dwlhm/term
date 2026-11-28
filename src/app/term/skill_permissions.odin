@@ -1,9 +1,9 @@
 package term
 
 // The permission an agent needs to answer requests without a prompt each
-// time: it answers one it was given (by `term session next`, or a term
-// program serving its session) with `term session answer` and reports with
-// `term session progress`. `term skill setup` merges exactly those allow rules into the
+// time: it answers one it was given (by `termctl next`, or a term
+// program serving its session) with `termctl answer` and reports with
+// `termctl progress`. `termctl skill setup` merges exactly those allow rules into the
 // agent's own config, `remove` takes them out, `status` reports them.
 // A config is backed up once to <file>.term-backup before the first change;
 // one that is not plain JSON (comments, a parse error) is never written.
@@ -31,17 +31,17 @@ AGENT_PERMISSIONS := [?]Agent_Permission{
 }
 
 @(private = "file")
-CLAUDE_RULES := [?]string{"Bash(term session answer:*)", "Bash(term session progress:*)"}
+CLAUDE_RULES := [?]string{"Bash(termctl answer:*)", "Bash(termctl progress:*)"}
 @(private = "file")
-OPENCODE_RULES := [?]string{"term session answer *", "term session progress *"}
+OPENCODE_RULES := [?]string{"termctl answer *", "termctl progress *"}
 
 Permission_State :: enum u8 { No_Host, Missing, Installed, Unreadable }
 
 // permission_rules: what to add by hand when the config cannot be edited.
 permission_rules :: proc(p: Agent_Permission) -> string {
 	switch p.format {
-	case .Claude:   return `"permissions": {"allow": ["Bash(term session answer:*)", "Bash(term session progress:*)"]}`
-	case .Opencode: return `"permission": {"bash": {"term session answer *": "allow", "term session progress *": "allow"}}`
+	case .Claude:   return `"permissions": {"allow": ["Bash(termctl answer:*)", "Bash(termctl progress:*)"]}`
+	case .Opencode: return `"permission": {"bash": {"termctl answer *": "allow", "termctl progress *": "allow"}}`
 	}
 	return ""
 }

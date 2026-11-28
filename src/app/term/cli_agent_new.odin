@@ -1,11 +1,9 @@
 package term
 
-// `term session new [-d dir] [-s COLSxROWS] [-e KEY=VAL]… [--clean-env] [-- prog args…]`:
+// `termctl new [-d dir] [-s COLSxROWS] [-e KEY=VAL]… [--clean-env] [-- prog args…]`:
 // the core creates the session and the CLI prints its id. Without a program
 // the session runs $SHELL; -e entries win over the inherited environment, and
 // --clean-env inherits only the user, locale, paths and Term's own variables.
-// `term session new --endpoint <name>`: a virtual session (no program) that
-// lives until killed; an app takes its requests with `next --as <id>`.
 
 import "core:fmt"
 import "core:os"
@@ -102,7 +100,7 @@ app_cli_parse_size :: proc(s: string) -> (size: proto.Size_Msg, ok: bool) {
 app_cli_agent_new :: proc(args: []string) -> int {
 	if len(args) > 0 && args[0] == "--endpoint" {
 		fmt.eprintln(
-			"--endpoint was removed: term session no longer carries requests",
+			"--endpoint was removed: use termctl tell/next on a session",
 		)
 		return 1
 	}

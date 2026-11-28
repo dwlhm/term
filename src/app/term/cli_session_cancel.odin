@@ -1,6 +1,6 @@
 package term
 
-// CLI handler for `term session cancel <id> [-t sec]` (spec 4.7, C1–C9).
+// CLI handler for `termctl cancel <id> [-t sec]` (spec 4.7, C1–C9).
 
 import "core:fmt"
 import "core:strconv"
@@ -34,7 +34,7 @@ _cancel_parse_args :: proc(args: []string) -> (timeout_sec: int, ok: bool) {
 		arg := args[i]
 		if arg == "-t" || arg == "--timeout" {
 			if i + 1 >= len(args) {
-				fmt.eprintln("usage: term session cancel <id> [-t sec]")
+				fmt.eprintln("usage: termctl cancel <id> [-t sec]")
 				return 0, false
 			}
 			sec, parse_ok := strconv.parse_int(args[i + 1], 10)
@@ -83,10 +83,10 @@ _cancel_fail_exit :: proc(err: plat_ipc.Error, id: u32) -> int {
 	case .None: return 0
 	case .Interrupted: return 130
 	case .No_Server:
-		fmt.eprintln("term: no term session is running")
+		fmt.eprintln("termctl: no session is running")
 		return 2
 	case .Closed:
-		fmt.eprintln("term: the term session core went away")
+		fmt.eprintln("termctl: the session core went away")
 		return 2
 	}
 	#partial switch err.kind {

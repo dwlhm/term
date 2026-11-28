@@ -99,6 +99,8 @@ class Core:
 
     def __init__(self, term, prefix):
         self.term, self.work = term, tempfile.mkdtemp(prefix=prefix, dir="/tmp")
+        self.ctl_bin = os.path.join(os.path.dirname(term), "termctl")
+        self.termd_bin = os.path.join(os.path.dirname(term), "termd")
         self.env = dict(os.environ, TERM_SESSION_DIR=self.work + "/s", TERM_CORE_GRACE_MS="300")
         self.env.pop("TERM_SESSION_ID", None)
         self.net, self.prog = self.work + "/net.sock", None
@@ -106,21 +108,27 @@ class Core:
     def run(self, *args):
         return subprocess.run([self.term, *args], env=self.env, capture_output=True, text=True)
 
+    def ctl(self, *args):
+        return subprocess.run([self.ctl_bin, *args], env=self.env, capture_output=True, text=True)
+
+    def daemon(self, *args):
+        return subprocess.run([self.termd_bin, *args], env=self.env, capture_output=True, text=True)
+
     def session(self, *argv):
-        return int(self.run("session", "new", "--", *argv).stdout.strip())
+        return int(self.ctl("new", "--", *argv).stdout.strip())
 
     def serve(self):
         with open(self.work + "/tp.lua", "w") as f:
             f.write(PROGRAM % (os.path.join(HERE, "unix_adapter.py"), self.net))
         self.err = open(self.work + "/tp.err", "w")
-        self.prog = subprocess.Popen([self.term, "run", self.work + "/tp.lua"], env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=self.err)
+        self.prog = subprocess.Popen([self.ctl_bin, "run", self.work + "/tp.lua"], env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=self.err)
 
     def close(self):
         if self.prog and self.prog.poll() is None:
             self.prog.kill()
-        for row in self.run("session", "ls").stdout.split("\n")[1:]:
+        for row in self.ctl("ls").stdout.split("\n")[1:]:
             if row.split():
-                self.run("session", "kill", row.split()[0])
+                self.ctl("kill", row.split()[0])
         for pid in adapter_pids(self.net):
             os.kill(pid, signal.SIGKILL)
         if self.prog:

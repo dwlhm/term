@@ -1,15 +1,15 @@
 # Agents and `term`
 
-Shells in term are sessions you can drive with `term session …`. The agent guide
+Shells in term are sessions you can drive with `termctl …`. The agent guide
 is the bundled skill — read it instead of guessing:
 
 ```bash
-term skill show          # how to run commands, send and take requests, wait, observe
-term session --help      # every verb; term session <verb> --help for its flags
-term session whoami      # your own session id ($TERM_SESSION_ID)
+termctl skill show       # how to run commands, send and take requests, wait, observe
+termctl --help           # every verb; termctl <verb> --help for its flags
+termctl whoami           # your own session id ($TERM_SESSION_ID)
 ```
 
-`term session` is not Luvus: do not use the luvus CLI or skill for term sessions.
+`termctl` is not Luvus: do not use the luvus CLI or skill for term sessions.
 
 ## Testing a build of term without touching the user's Term
 
@@ -17,8 +17,8 @@ The user's own Term runs while you work. Give a test build its own session dir:
 
 ```bash
 export TERM_SESSION_DIR=/tmp/term-sbx-$$     # short: the socket paths must fit 104 bytes
-./bin/term session new -- <prog>             # a core of its own starts in that dir
-./bin/term session kill <id>                 # end what you started, one id at a time
+./bin/termctl new -- <prog>                  # a core of its own starts in that dir
+./bin/termctl kill <id>                      # end what you started, one id at a time
 ```
 
 The sandbox core exits by itself about 3 s after its last session ends; nothing else

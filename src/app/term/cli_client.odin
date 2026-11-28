@@ -10,7 +10,7 @@ import posix "core:sys/posix"
 import client_vt "../../features/client_vt"
 import ctrl_feat "../../features/control"
 
-APP_CLIENT_USAGE :: "usage: term client attach [<scheme>:<target>] <id> [--tty] | connect <scheme>:<target> [-- <command…>] | ls [--output json] | kick <client> | detach <client> [<session>]"
+APP_CLIENT_USAGE :: "usage: term client attach [<scheme>:<target>] <id> [--tty] | connect <scheme>:<target> [-- <command…>]"
 
 app_cli_client :: proc(args: []string) -> int {
 	if len(args) > 0 && (args[0] == "--help" || args[0] == "-h") {
@@ -18,24 +18,18 @@ app_cli_client :: proc(args: []string) -> int {
 		fmt.println("  attach <id>        show session <id> in a window of Term")
 		fmt.println("  attach <id> --tty  show it in this terminal (the default over SSH); Enter then ~. detaches")
 		fmt.println("  attach ssh:host <id> [--tty]  the same for session <id> of another machine")
-		fmt.println("  connect ssh:host [-- <cmd…>]  run cmd (default: $SHELL) with every term command reaching that machine")
+		fmt.println("  connect ssh:host [-- <cmd…>]  run cmd (default: $SHELL) with every termctl command reaching that machine")
 		fmt.println("                     (runs term-adapter-<scheme> from PATH; see docs/PROTOCOL.md, Remote helpers)")
-		fmt.println("  ls                 the clients connected to the session core")
-		fmt.println("  kick <client>      disconnect a client")
-		fmt.println("  detach <client> [<session>]  end a client's attaches (to one session, or all)")
 		return 0
 	}
 	if len(args) > 0 {
 		switch args[0] {
 		case "attach":  return _client_attach(args[1:])
 		case "connect": return _client_connect(args[1:])
-		case "ls":     return _client_ls(args[1:])
-		case "kick":   return _client_kick(args[1:])
-		case "detach": return _client_detach(args[1:])
 		}
 	}
 	fmt.eprintln(APP_CLIENT_USAGE)
-	return 1
+	return 2
 }
 
 @(private = "file")

@@ -1,6 +1,6 @@
 package core_terminal
 
-// Plain text of a Terminal: selections, `term session read`, state-sync rows.
+// Plain text of a Terminal: selections, `termctl read`, state-sync rows.
 // EGC clusters are resolved, wide continuations skipped, an empty cell is a
 // space, and no control character ever comes out (a client may write the
 // text to another terminal: SS26).
