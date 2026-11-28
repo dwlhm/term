@@ -38,7 +38,10 @@ TERM_SKILL_CONTENT: string : (
 	"prompt).\n" +
 	"- Ask a session for something with `tell`; it is taken by a worker " +
 	"waiting in\n" +
-	"  `next` (no worker waiting: rejected at once, exit 5).\n" +
+	"  `next` (no worker waiting: rejected at once, exit 5). Start `next` " +
+	"before\n" +
+	"  spawning a worker; omit `-t` for long tasks (waits forever) and use " +
+	"`tell --async` for fire-and-forget callbacks.\n" +
 	"- When you get a request (`next`), answer it with `answer <request> " +
 	"<text>`\n" +
 	"  (`--failed` if you could not do it); report on the way with " +
@@ -84,6 +87,12 @@ TERM_SKILL_CONTENT: string : (
 	"# Serve the requests sent to your own session:\n" +
 	"term session next --json        # {id, from, body}\n" +
 	"term session answer <id> \"done: 3 tests fixed\"\n" +
+	"\n" +
+	"# Wait for a spawned agent/worker to report back (no polling/timer):\n" +
+	"term session next \"$ME\" --json > /tmp/reply.json & NEXT_PID=$!\n" +
+	"W=$(term session new --name worker -d ~/project -- zsh -lic \"res=\\$(...); term session tell $ME \\\"\\$res\\\" --async\")\n" +
+	"term split right \"$W\"\n" +
+	"wait $NEXT_PID\n" +
 	"\n" +
 	"# Split pane and view in running window:\n" +
 	"term split right \"$SH\"\n" +
