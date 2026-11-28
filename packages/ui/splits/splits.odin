@@ -147,6 +147,12 @@ split_tree_first_leaf :: proc(node: ^Split_Node) -> ^Split_Node {
 	return split_tree_first_leaf(node.right)
 }
 
+split_tree_pane_count :: proc(node: ^Split_Node) -> int {
+	if node == nil do return 0
+	if node.kind == .Leaf do return 1
+	return split_tree_pane_count(node.left) + split_tree_pane_count(node.right)
+}
+
 split_tree_remove_pane :: proc(root: ^^Split_Node, pane_id: u32, allocator := context.allocator) -> bool {
 	if root == nil || root^ == nil do return false
 	curr := root^

@@ -33,11 +33,24 @@ _cut_tab_card_children :: proc(
 			close_slot := ui.box_cut_right(&inner, close_d, 4.0 * s)
 			item.close_box = ui.box_center_y(close_slot, close_d)
 		} else {
-			_ = ui.box_cut_right(&inner, 10.0 * s)
+			_ = ui.box_cut_right(&inner, 8.0 * s)
 		}
 	}
 
-	_ = ui.box_cut_left(&inner, 12.0 * s)
+	item.show_icon = len(tab.icon) > 0
+	if item.show_icon {
+		_ = ui.box_cut_left(&inner, 8.0 * s)
+		is := 16.0 * s
+		if ui.box_rect(inner)[2] >= is + 16.0 * s {
+			i_slot := ui.box_cut_left(&inner, is, 6.0 * s)
+			item.icon_box = ui.box_center_y(i_slot, is)
+		} else {
+			item.show_icon = false
+		}
+	} else {
+		_ = ui.box_cut_left(&inner, 12.0 * s)
+	}
+
 	th := ui.FONT_CHROME_BODY * s
 	item.title_box = ui.box_center_y(inner, th)
 }
@@ -70,6 +83,16 @@ _push_tab_scene :: proc(scene: ^ui.Ui_Scene, item: Resolved_Tab_Item, interactiv
 		id    = item.id,
 		box   = item.card_box,
 	})
+	if item.show_icon && ui.box_rect(item.icon_box)[2] > 0 {
+		ui.ui_scene_push_visual(scene, ui.Ui_Visual_Instance{
+			kind       = .None,
+			index      = item.index,
+			id         = item.id,
+			box        = item.icon_box,
+			parent_box = item.card_box,
+			has_parent = true,
+		})
+	}
 	if ui.box_rect(item.title_box)[2] > 0 {
 		ui.ui_scene_push_visual(scene, ui.Ui_Visual_Instance{
 			kind       = .None,

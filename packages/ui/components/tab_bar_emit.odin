@@ -74,6 +74,17 @@ _emit_tab_card :: proc(draw_list: ^dl.Ui_Draw_List, item: Resolved_Tab_Item, tab
 		dl.ui_draw_rounded_rect(draw_list, cr, ui.color_with_alpha(bg, alpha), radius)
 	}
 
+	if item.show_icon {
+		ir := ui.box_rect(item.icon_box)
+		dl.ui_draw_rounded_rect(draw_list, ir, ui.color_with_alpha(ui.COLOR_CHROME_RAISED, alpha), ui.RADIUS_SM * s)
+		gh := 10.0 * s
+		gw := measure_text(props.measure, tab.icon, gh)
+		gx := ir[0] + (ir[2] - gw) * 0.5
+		gy := ir[1] + (ir[3] - gh) * 0.5
+		icol := ui.COLOR_TAB_TEXT_ACTIVE if tab.active else (ui.COLOR_TAB_TEXT_HOVER if item.is_hovered else ui.COLOR_CHROME_TEXT_MUTED)
+		dl.ui_draw_text(draw_list, {gx, gy, gw + 2.0 * s, gh}, tab.icon, ui.color_with_alpha(icol, alpha))
+	}
+
 	clip_rect := [4]f32{cr[0], cr[1], cr[0] + cr[2], cr[1] + cr[3]}
 	tr := ui.box_rect(item.title_box)
 	if tr[2] > 8.0 * s {

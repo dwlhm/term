@@ -138,7 +138,7 @@ chrome_view_build_draw_list :: proc(
 	// 3. Render Modern Integrated Top Bar & Tabs (Two-Pass Immediate Scene)
 	tab_items_buf: [comp.MAX_RESOLVED_TABS]comp.Tab_Item_Props
 	pill_buf: [64]u8
-	if tprops, tok := tab_bar_view_props(layout, tabs, cmd_center, sessions, &tab_items_buf, &pill_buf); tok {
+	if tprops, tok := tab_bar_view_props(layout, tabs, cmd_center, sessions, &tab_items_buf, &pill_buf, mux); tok {
 		cv.resolved_tabs = comp.tab_bar_resolve(&cv.scene, tprops)
 		comp.tab_bar_emit(&cv.draw_list, cv.resolved_tabs, tprops)
 	}

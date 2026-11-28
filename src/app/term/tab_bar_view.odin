@@ -4,31 +4,43 @@ package term
 // Part of Tier 3 Application Shell (src/app/term/*).
 
 import comp "../../../packages/ui/components"
+import chrome_splits "../../../packages/ui/splits"
 import tabs_feat "../../features/tabs"
 import sess_feat "../../features/session"
+import mux_feat "../../features/multiplexer"
 
-tab_bar_view_props :: proc(
+@(private = "file")
+_tab_item_icon :: proc(entry: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer) -> string {
+	pane_id: u32 = 0
+	if entry.split_tree != nil {
+		if leaf := chrome_splits.split_tree_first_leaf(entry.split_tree); leaf != nil {
+			pane_id = leaf.pane_id
+		}
+	}
+	if pane_id == 0 do pane_id = entry.active_pane_id
+
+	if mux != nil {
+		if p := mux_feat.multiplexer_get_pane(mux, pane_id); p != nil && p.session != nil {
+			return sess_feat.session_get_tab_icon(p.session)
+		}
+	}
+	return ">"
+}
+
+@(private = "file")
+_resolve_tab_item_props :: proc(
 	layout: ^Layout_State,
 	tabs: ^tabs_feat.Tabs_Manager,
-	cmd_center: ^Command_Center_State,
-	sessions: ^sess_feat.Session_Registry,
+	mux: ^mux_feat.Multiplexer,
 	items_buf: ^[comp.MAX_RESOLVED_TABS]comp.Tab_Item_Props,
-	pill_buf: ^[64]u8,
-) -> (props: comp.Tab_Bar_Props, ok: bool) {
-	if layout == nil || tabs == nil || items_buf == nil || layout.tab_bar_anim_t <= 0.001 do return {}, false
-
-	pill_w := session_pill_width(layout, sessions)
-	g := tab_bar_geometry(layout, pill_w)
-	layout_tab_bar_clamp_scroll(layout, len(tabs.entries), pill_w)
-
+) -> int {
 	count := min(len(tabs.entries), comp.MAX_RESOLVED_TABS)
 	for i in 0..<count {
 		entry := &tabs.entries[i]
 		title := string(entry.title_buf[:entry.title_len]) if entry.title_len > 0 else "Shell"
 		is_renaming := layout.tab_rename.active && layout.tab_rename.tab_idx == i
 		rename_text := ""
-		rename_cursor := 0
-		sel_s, sel_e := 0, 0
+		rename_cursor, sel_s, sel_e := 0, 0, 0
 		has_sel := false
 		if is_renaming {
 			rename_text = text_input_as_string(&layout.tab_rename.input)
@@ -37,9 +49,11 @@ tab_bar_view_props :: proc(
 		}
 		is_tab_hovered := (layout.tab_bar_hover.kind == .Tab || layout.tab_bar_hover.kind == .Tab_Close) && layout.tab_bar_hover.tab_idx == i
 		is_close_hovered := layout.tab_bar_hover.kind == .Tab_Close && layout.tab_bar_hover.tab_idx == i
+
 		items_buf[i] = comp.Tab_Item_Props{
 			id               = entry.id,
 			title            = title,
+			icon             = _tab_item_icon(entry, mux),
 			active           = (i == tabs.active_idx),
 			hovered          = is_tab_hovered,
 			close_hovered    = is_close_hovered,
@@ -52,6 +66,25 @@ tab_bar_view_props :: proc(
 			slot_offset_x    = layout.tab_drag.slot_offsets[i].val,
 		}
 	}
+	return count
+}
+
+tab_bar_view_props :: proc(
+	layout: ^Layout_State,
+	tabs: ^tabs_feat.Tabs_Manager,
+	cmd_center: ^Command_Center_State,
+	sessions: ^sess_feat.Session_Registry,
+	items_buf: ^[comp.MAX_RESOLVED_TABS]comp.Tab_Item_Props,
+	pill_buf: ^[64]u8,
+	mux: ^mux_feat.Multiplexer = nil,
+) -> (props: comp.Tab_Bar_Props, ok: bool) {
+	if layout == nil || tabs == nil || items_buf == nil || layout.tab_bar_anim_t <= 0.001 do return {}, false
+
+	pill_w := session_pill_width(layout, sessions)
+	g := tab_bar_geometry(layout, pill_w)
+	layout_tab_bar_clamp_scroll(layout, len(tabs.entries), pill_w)
+
+	count := _resolve_tab_item_props(layout, tabs, mux, items_buf)
 
 	pill_label := session_pill_label(sessions, pill_buf[:]) if pill_buf != nil else ""
 	pill_att := sess_feat.session_registry_attention_count(sessions)

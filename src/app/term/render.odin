@@ -75,11 +75,14 @@ app_sync_tab_titles :: proc(app: ^Term_App) -> (dirty: bool) {
 
 	for i in 0..<len(app.tabs_mgr.entries) {
 		entry := &app.tabs_mgr.entries[i]
-		pane_id := entry.active_pane_id
-		if pane_id == 0 && entry.split_tree != nil {
+		pane_id: u32 = 0
+		if entry.split_tree != nil {
 			if leaf := chrome_splits.split_tree_first_leaf(entry.split_tree); leaf != nil {
 				pane_id = leaf.pane_id
 			}
+		}
+		if pane_id == 0 {
+			pane_id = entry.active_pane_id
 		}
 
 		target_title := app_pane_title(app, pane_id, "Shell")
