@@ -1,41 +1,91 @@
 package feature_session_core_tests
 
+import "core:sync"
 import "core:testing"
+import "core:thread"
+import "core:time"
 import core ".."
 import proto "../../session_proto"
+import ss "../../../../packages/state_sync"
+import wire "../../../../packages/state_sync/wire"
 import ipc "../../../platform/ipc"
 
 @(test)
 test_attach_contract_permissions :: proc(t: ^testing.T) {
 	r: Rig
-	testing.expect(t, rig_make(&r) && rig_attach(&r) == 0, "rig")
+	testing.expect(t, rig_make(&r), "rig make")
 	defer rig_destroy(&r)
 
-	// r.peers[0] is attached to session 1 as a viewer
+	// Step 1: Client opens via proto.session_open so it is accepted as a Viewer on the core Server.
+	i := r.n
+	r.n += 1
+	Open :: struct { c: ^ipc.Client, err: ipc.Error, done: bool }
+	o := Open{c = &r.peers[i]}
+	th := thread.create_and_start_with_poly_data(&o, proc(o: ^Open) {
+		o.err = proto.session_open(o.c, .Viewer, false)
+		sync.atomic_store(&o.done, true)
+	})
+	for !sync.atomic_load(&o.done) do rig_pump(&r)
+	thread.join(th)
+	thread.destroy(th)
+	testing.expect(t, o.err.kind == .None, "client opened")
+
 	s := r.s
 	testing.expect(t, s != nil, "session exists")
-	a := &s.attaches[0]
-	testing.expect(t, a.used, "attach used")
 
-	v := core.core_viewer_of(r.c, a.peer)
-	testing.expect(t, v != nil, "viewer found")
+	// The joined viewer is in r.c.viewers
+	var_v: ^core.Core_Viewer
+	for &cand in r.c.viewers {
+		if cand.used {
+			var_v = &cand
+			break
+		}
+	}
+	testing.expect(t, var_v != nil, "viewer record found")
+	v := var_v
 
-	// 1. Observer-only contract (Observe allowed, Act omitted, Shape omitted)
+	// (1) Install observe-only contract BEFORE attach (real attach path)
 	v.contract = {}
 	v.contract.observe = {
 		omitted = false,
 		rule = {sessions = {kind = .Any}, expiry = {use_limit = .Unlimited, local_only = true}},
 	}
-	testing.expect(t, !core.core_attach_allows(r.c, s, a, .Act), "observer cannot act")
-	testing.expect(t, !core.core_attach_allows(r.c, s, a, .Shape), "observer cannot shape")
 
-	// Verify takeover ignored
+	// Now attach through real attach request path with State_Sync caps and valid model
+	b_att: [64]u8
+	w_att := ipc.wire_writer(b_att[:])
+	proto.enc_attach(&w_att, {
+		id = s.id,
+		size = {cols = 80, rows = 24},
+		caps = transmute(u64)ss.Caps{.State_Sync, .Semantic_Input},
+		model = ss.model_pack(ss.MODEL_VERSION),
+	})
+	tk, err := ipc.client_start(&r.peers[i], proto.MSG_ATTACH, ipc.wire_bytes_written(&w_att))
+	testing.expect(t, err.kind == .None, "attach started")
+
+	attached := false
+	for err.kind == .None {
+		rig_pump(&r)
+		ev, perr := ipc.client_poll(&r.peers[i], 50 * time.Millisecond)
+		if la, ok := ev.(ipc.Late_Answer); ok && la.ticket == tk {
+			attached = (la.err.kind == .None)
+			break
+		}
+		if perr.kind != .None && perr.kind != .Timeout do break
+	}
+	testing.expect(t, attached, "client attached")
+
+	// Prove that a.observe == true automatically from contract without setting it manually
+	a := &s.attaches[0]
+	testing.expect(t, a.used, "attach used")
+	testing.expect(t, a.observe, "a.observe must be true for observe-only contract")
+
+	// Takeover and direct MSG_V_RESIZE ignored under observer contract
 	s.lease = {used = true, owner_len = copy(s.lease.owner_buf[:], "test_lease")}
 	f_takeover := ipc.Stream_Input{peer = a.peer, channel = a.channel, kind = proto.MSG_V_TAKEOVER}
 	core.core_attach_input(r.c, f_takeover)
 	testing.expect(t, s.lease.used, "observer cannot takeover lease")
 
-	// Verify resize ignored
 	s.size = {cols = 80, rows = 24}
 	a.size = {cols = 80, rows = 24}
 	b_resize: [8]u8
@@ -45,20 +95,44 @@ test_attach_contract_permissions :: proc(t: ^testing.T) {
 	core.core_attach_input(r.c, f_resize)
 	testing.expect(t, a.size.cols == 80 && a.size.rows == 24, "observer resize ignored")
 
-	// 2. Act without Shape contract
+	// (2) test MSG_V_EVENT input ketik lewat core_sync_input ditolak untuk observe-only dan diterima untuk act.
+	// We test with a.observe = false to verify that contract gating alone in core_sync_input gates typing!
+	msg_raw := make([dynamic]u8, context.temp_allocator)
+	wire.encode_input(ss.Raw_Input{bytes = transmute([]u8)string("OBSERVE_KEY\r")}, 0, &msg_raw)
+	f_event := ipc.Stream_Input{peer = a.peer, channel = a.channel, kind = proto.MSG_V_EVENT, body = msg_raw[:]}
+
+	a.observe = false
+	// Contract currently only has observe rule, act is omitted
+	testing.expect(t, !core.core_attach_allows(r.c, s, a, .Act), "act not allowed in contract")
+	core.core_sync_input(r.c, s, a, f_event)
+	testing.expectf(t, len(s.lease.held) == 0, "observe-only contract cannot type even if a.observe=false (held: %d)", len(s.lease.held))
+
+	// Now grant act contract
 	v.contract.act = {
 		omitted = false,
 		rule = {sessions = {kind = .Any}, expiry = {use_limit = .Unlimited, local_only = true}},
 	}
-	a.observe = false
-	testing.expect(t, core.core_attach_allows(r.c, s, a, .Act), "act allowed")
-	testing.expect(t, !core.core_attach_allows(r.c, s, a, .Shape), "shape still denied")
+	testing.expect(t, core.core_attach_allows(r.c, s, a, .Act), "act now allowed in contract")
+	core.core_sync_input(r.c, s, a, f_event)
+	testing.expectf(t, len(s.lease.held) > 0, "act contract can type (held: %d)", len(s.lease.held))
 
-	// Takeover should succeed now
+	// Takeover should succeed now under act
 	core.core_attach_input(r.c, f_takeover)
 	testing.expect(t, !s.lease.used, "act contract can takeover lease")
 
-	// Resize should still be ignored
-	core.core_attach_input(r.c, f_resize)
-	testing.expect(t, a.size.cols == 80 && a.size.rows == 24, "resize still ignored without shape")
+	// (3) test ss.Resize_Input lewat V_EVENT ditolak tanpa shape
+	msg_resize := make([dynamic]u8, context.temp_allocator)
+	wire.encode_input(ss.Resize_Input{cols = 120, rows = 40}, 0, &msg_resize)
+	f_resize_event := ipc.Stream_Input{peer = a.peer, channel = a.channel, kind = proto.MSG_V_EVENT, body = msg_resize[:]}
+
+	core.core_sync_input(r.c, s, a, f_resize_event)
+	testing.expect(t, a.size.cols == 80 && a.size.rows == 24, "Resize_Input rejected without shape")
+
+	// Grant shape contract
+	v.contract.shape = {
+		omitted = false,
+		rule = {sessions = {kind = .Any}, expiry = {use_limit = .Unlimited, local_only = true}},
+	}
+	core.core_sync_input(r.c, s, a, f_resize_event)
+	testing.expect(t, a.size.cols == 120 && a.size.rows == 40, "Resize_Input accepted with shape")
 }

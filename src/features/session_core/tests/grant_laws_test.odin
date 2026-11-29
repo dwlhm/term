@@ -41,6 +41,45 @@ CATALOG_TABLE := [?]Catalog_Entry{
 
 OWNER_TABLE := [?]u8{proto.MSG_SHUTDOWN, proto.MSG_CLIENTS, proto.MSG_CLIENT_KICK, proto.MSG_CLIENT_DETACH}
 
+// DISPATCHED_VIEWER_REQUESTS enumerates every kind handled by core_viewer_request
+// (src/features/session_core/core_viewer_req.odin:17-47).
+// Note: Odin does not have compile-time AST reflection to read switch cases across files,
+// so this list explicitly enumerates the 31 dispatched kinds to ensure every dispatched
+// request belongs to exactly one partition table.
+DISPATCHED_VIEWER_REQUESTS := [?]u8{
+	proto.MSG_LIST,
+	proto.MSG_CREATE,
+	proto.MSG_ATTACH,
+	proto.MSG_KILL,
+	proto.MSG_SHUTDOWN,
+	proto.MSG_OBSERVE,
+	proto.MSG_READ,
+	proto.MSG_SEND,
+	proto.MSG_WATCH,
+	proto.MSG_BLOCK_SUB,
+	proto.MSG_SNAPSHOT,
+	proto.MSG_SETTLE,
+	proto.MSG_ACT,
+	proto.MSG_LEASE,
+	proto.MSG_LEASE_RELEASE,
+	proto.MSG_LEASE_MODE,
+	proto.MSG_ELEMENTS,
+	proto.MSG_NARROW,
+	proto.MSG_CLIENTS,
+	proto.MSG_CLIENT_KICK,
+	proto.MSG_CLIENT_DETACH,
+	proto.MSG_SESSION_SIGNAL,
+	proto.MSG_SESSION_SIZE,
+	proto.MSG_TELL,
+	proto.MSG_QUEUE_LIST,
+	proto.MSG_QUEUE_SHOW,
+	proto.MSG_QUEUE_CLAIM,
+	proto.MSG_QUEUE_RELEASE,
+	proto.MSG_QUEUE_WAIT,
+	proto.MSG_QUEUE_SET,
+	proto.MSG_QUEUE_UNCLAIM_WAIT,
+}
+
 @(test)
 test_catalog_class_map :: proc(t: ^testing.T) {
 	for entry in CATALOG_TABLE {
@@ -61,6 +100,15 @@ test_catalog_class_map :: proc(t: ^testing.T) {
 
 @(test)
 test_catalog_enumeration_0_to_255 :: proc(t: ^testing.T) {
+	// Verify that every kind dispatched by core_viewer_request is in exactly one table
+	for b in DISPATCHED_VIEWER_REQUESTS {
+		in_cat := _in_catalog(b)
+		in_owner := _in_owner(b)
+		in_ungated := _in_ungated(b)
+		count := (1 if in_cat else 0) + (1 if in_owner else 0) + (1 if in_ungated else 0)
+		testing.expectf(t, count == 1, "dispatched msg %d must belong to exactly 1 partition (got %d)", b, count)
+	}
+
 	for k in 0 ..= 255 {
 		b := u8(k)
 		in_cat := _in_catalog(b)
