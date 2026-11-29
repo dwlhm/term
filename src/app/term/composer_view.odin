@@ -14,9 +14,6 @@ POPUP_LAYER_ID:    composer.Layer_Id : 125
 CURSOR_LAYER_ID:   composer.Layer_Id : 151
 CHROME_LAYER_ID:   composer.Layer_Id : 201
 
-COMPOSER_LAYER_ORDER :: [4]composer.Layer_Id{
-	TERMINAL_LAYER_ID, CHROME_LAYER_ID, POPUP_LAYER_ID, CURSOR_LAYER_ID,
-}
 COMPOSER_LAYER_BUCKET :: u32(256)
 
 @(private)
@@ -34,6 +31,7 @@ Composer_View :: struct {
 	format:   contract.Gpu_Format,
 	screen_w: f32,
 	screen_h: f32,
+	app_keys: [composer.COMPOSER_APP_LAYERS]App_Layer_Key,
 }
 
 @(private)
@@ -58,6 +56,7 @@ composer_view_init :: proc(
 	if cv == nil do return false
 	cv.device, cv.queue, cv.format = device, queue, format
 	cv.screen_w, cv.screen_h = screen_w, screen_h
+	cv.app_keys = {}
 
 	if !pipeline.composer_pipeline_init(&cv.pipe, device, queue, format, screen_w, screen_h) do return false
 	scheduler.scheduler_init(&cv.sched)
@@ -76,14 +75,15 @@ composer_view_init :: proc(
 	pipeline.composer_pipeline_mark_dirty(&cv.pipe, CURSOR_LAYER_ID)
 	scheduler.scheduler_mark_damage(&cv.sched, CURSOR_LAYER_ID)
 
-	order := COMPOSER_LAYER_ORDER
-	pipeline.composer_pipeline_set_layer_order(&cv.pipe, order[:])
+	order: [COMPOSER_LAYER_ORDER_CAP]composer.Layer_Id
+	composer_view_build_layer_order(cv, nil, nil, order[:])
 	return true
 }
 
 composer_view_destroy :: proc(cv: ^Composer_View) {
 	if cv == nil do return
 	pipeline.composer_pipeline_destroy(&cv.pipe)
+	cv.app_keys = {}
 }
 
 composer_view_set_clear_color :: proc(cv: ^Composer_View, color: [4]f64) {
@@ -123,8 +123,6 @@ composer_view_sync_popup :: proc(cv: ^Composer_View, want: bool) {
 		w := _quantize_layer_cap(0, u32(cv.screen_w))
 		h := _quantize_layer_cap(0, u32(cv.screen_h))
 		_acquire_full_layer(cv, POPUP_LAYER_ID, .Terminal, w, h)
-		order := COMPOSER_LAYER_ORDER
-		pipeline.composer_pipeline_set_layer_order(&cv.pipe, order[:])
 	} else if popup != nil {
 		pipeline.composer_pipeline_release_layer(&cv.pipe, POPUP_LAYER_ID)
 	}

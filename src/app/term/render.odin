@@ -328,6 +328,51 @@ _app_raster_cursor :: proc(app: ^Term_App, enc: contract.Gpu_CommandEncoder, l: 
 }
 
 @(private = "file")
+_app_raster_one_pane :: proc(
+	app: ^Term_App,
+	enc: contract.Gpu_CommandEncoder,
+	l: ^composer.Composer_Layer,
+	pane: ^mux_feat.Pane_Entry,
+	floating: bool,
+	first: ^bool,
+	target_w, target_h: f32,
+) {
+	if pane.kind != .Terminal || pane.session == nil || pane.is_floating != floating || pane.rect[2] <= 10 do return
+	load_op: contract.Gpu_Load_Op = .Clear if first^ else .Load
+	first^ = false
+	dirty_cells := terminal_view_encode_pane(
+		&app.term_view, enc, pane.session, pane.id, pane.rect, pane.is_focused,
+		&app.mouse, app.time_elapsed, l.view, &app.text_atlas, app.layout.metrics,
+		target_w, target_h, load_op, app.hyperlink_openable_bg,
+		app.hyperlink_blocked_bg, pane.surface_id, pane.is_floating,
+	)
+	telemetry.telemetry_add_pane(&app.diag.tel, dirty_cells)
+}
+
+@(private = "file")
+_app_raster_terminal_layer :: proc(app: ^Term_App, enc: contract.Gpu_CommandEncoder, l: ^composer.Composer_Layer, floating: bool) -> bool {
+	first := true
+	target_w := f32(max(u32(1), l.width))
+	target_h := f32(max(u32(1), l.height))
+	if floating {
+		ordered: [mux_feat.MAX_FLOATING_ORDER]^mux_feat.Pane_Entry
+		count := mux_feat.multiplexer_floating_pane_order(&app.mux, ordered[:])
+		for i in 0 ..< count {
+			_app_raster_one_pane(app, enc, l, ordered[i], floating, &first, target_w, target_h)
+		}
+	} else {
+		for i in 0 ..< len(app.mux.panes) {
+			_app_raster_one_pane(app, enc, l, &app.mux.panes[i], floating, &first, target_w, target_h)
+		}
+	}
+	if first {
+		pass := contract.begin_render_pass(enc, l.view, {0.0, 0.0, 0.0, 0.0}, .Clear)
+		if rawptr(pass) != nil do contract.end_render_pass(pass)
+	}
+	return true
+}
+
+@(private = "file")
 _app_frame_raster :: proc(user: rawptr, enc: contract.Gpu_CommandEncoder, l: ^composer.Composer_Layer) -> bool {
 	ctx := (^App_Frame_Context)(user)
 	if ctx == nil || ctx.app == nil || rawptr(enc) == nil || l == nil do return false
@@ -335,42 +380,7 @@ _app_frame_raster :: proc(user: rawptr, enc: contract.Gpu_CommandEncoder, l: ^co
 
 	switch l.id {
 	case TERMINAL_LAYER_ID, POPUP_LAYER_ID:
-		want_floating := l.id == POPUP_LAYER_ID
-		first := true
-		target_w := f32(max(u32(1), l.width))
-		target_h := f32(max(u32(1), l.height))
-		for &pane in app.mux.panes {
-			if pane.is_floating == want_floating && pane.kind == .Terminal && pane.session != nil && pane.rect[2] > 10 {
-				load_op: contract.Gpu_Load_Op = .Clear if first else .Load
-				first = false
-				dirty_cells := terminal_view_encode_pane(
-					&app.term_view,
-					enc,
-					pane.session,
-					pane.id,
-					pane.rect,
-					pane.is_focused,
-					&app.mouse,
-					app.time_elapsed,
-					l.view,
-					&app.text_atlas,
-					app.layout.metrics,
-					target_w,
-					target_h,
-					load_op,
-					app.hyperlink_openable_bg,
-					app.hyperlink_blocked_bg,
-					pane.surface_id,
-					pane.is_floating,
-				)
-				telemetry.telemetry_add_pane(&app.diag.tel, dirty_cells)
-			}
-		}
-		if first {
-			pass := contract.begin_render_pass(enc, l.view, {0.0, 0.0, 0.0, 0.0}, .Clear)
-			if rawptr(pass) != nil do contract.end_render_pass(pass)
-		}
-		return true
+		return _app_raster_terminal_layer(app, enc, l, l.id == POPUP_LAYER_ID)
 
 	case CURSOR_LAYER_ID:
 		return _app_raster_cursor(app, enc, l)
@@ -399,6 +409,19 @@ _app_wants_popup_layer :: proc(mux: ^mux_feat.Multiplexer) -> bool {
 		if pane.is_floating && pane.kind == .Terminal && pane.session != nil do return true
 	}
 	return false
+}
+
+@(private = "file")
+_app_sync_composer_layers :: proc(app: ^Term_App) {
+	_, active_tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
+	tree: ^chrome_splits.Split_Node = nil
+	if active_tab != nil do tree = active_tab.split_tree
+	wants: [MAX_APP_LAYER_WANTS]App_Layer_Want
+	count := composer_view_build_app_layer_wants(app.mux.panes[:], tree, wants[:])
+	composer_view_sync_popup(&app.composer, _app_wants_popup_layer(&app.mux))
+	composer_view_sync_app_layers(&app.composer, wants[:count])
+	order: [COMPOSER_LAYER_ORDER_CAP]composer.Layer_Id
+	composer_view_build_layer_order(&app.composer, &app.mux, wants[:count], order[:])
 }
 
 // app_render_frame executes production frame_tick: rasters only dirty layers onto
@@ -430,7 +453,7 @@ app_render_frame :: proc(app: ^Term_App, term_dirty: bool = true, chrome_event_d
 
 	now_ns := u64(time.duration_nanoseconds(time.since(app.start_time)))
 
-	composer_view_sync_popup(&app.composer, _app_wants_popup_layer(&app.mux))
+	_app_sync_composer_layers(app)
 	if term_dirty {
 		pipeline.composer_pipeline_mark_dirty(&app.composer.pipe, TERMINAL_LAYER_ID)
 		scheduler.scheduler_mark_damage(&app.composer.sched, TERMINAL_LAYER_ID)

@@ -178,6 +178,35 @@ multiplexer_focus_pane :: proc(m: ^Multiplexer, pane_id: u32) -> bool {
 	return found
 }
 
+MAX_FLOATING_ORDER :: 256
+
+// multiplexer_floating_before is the single z rule: ascending z, ties by pane
+// creation order (id). Hit-testing, rendering and composer ordering share it.
+multiplexer_floating_before :: proc "contextless" (a, b: ^Pane_Entry) -> bool {
+	if a.z != b.z do return a.z < b.z
+	return a.id < b.id
+}
+
+// multiplexer_floating_pane_order fills out with visible floating panes in the
+// same back-to-front order used by rendering and the composer.
+multiplexer_floating_pane_order :: proc(m: ^Multiplexer, out: []^Pane_Entry) -> int {
+	if m == nil do return 0
+	n := 0
+	for i in 0 ..< len(m.panes) {
+		p := &m.panes[i]
+		if !p.is_floating || p.rect[2] <= 0 || p.rect[3] <= 0 do continue
+		if n >= len(out) do break
+		j := n
+		for j > 0 && multiplexer_floating_before(p, out[j-1]) {
+			out[j] = out[j-1]
+			j -= 1
+		}
+		out[j] = p
+		n += 1
+	}
+	return n
+}
+
 // multiplexer_pane_at resolves the topmost visible pane under `(x, y)` (floating
 // panes ordered by highest `z` first, then tiled panes).
 multiplexer_pane_at :: proc(m: ^Multiplexer, x, y: f32) -> ^Pane_Entry {
@@ -187,7 +216,7 @@ multiplexer_pane_at :: proc(m: ^Multiplexer, x, y: f32) -> ^Pane_Entry {
 		p := &m.panes[i]
 		if !p.is_floating || p.rect[2] <= 0 || p.rect[3] <= 0 do continue
 		if x >= p.rect[0] && x <= p.rect[0] + p.rect[2] && y >= p.rect[1] && y <= p.rect[1] + p.rect[3] {
-			if var_top == nil || p.z >= var_top.z do var_top = p
+			if var_top == nil || multiplexer_floating_before(var_top, p) do var_top = p
 		}
 	}
 	if var_top != nil do return var_top
