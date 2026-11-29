@@ -83,13 +83,19 @@ core_viewer_allows :: proc(v: ^Core_Viewer, cls: proto.Grant_Class, id: u32, own
 
 // core_attach_allows: checks whether an attach channel's peer is permitted cls on session s.
 core_attach_allows :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, cls: proto.Grant_Class) -> bool {
-	if cls in a.used_classes do return true
 	v := core_viewer_of(c, a.peer)
 	if v == nil do return false
 	owned := principal_text(&s.owner) == principal_text(&v.principal)
-	if !core_viewer_allows(v, cls, s.id, owned, core_session_name(s)) do return false
-	a.used_classes += {cls}
-	v.used_counts[cls] += 1
+	used := a.used_counts[cls] if cls in a.used_classes else v.used_counts[cls]
+	use: proto.Use_Req = .First
+	now := time.Duration(_now() - v.granted_at)
+	req := proto.Guest_Req{cls = cls, target_own = owned, session_id = s.id, session_name = core_session_name(s), used = used, now = now, use = use}
+	if !proto.contract_allows(v.contract, req, v.guest_kind) do return false
+	if cls not_in a.used_classes {
+		a.used_classes += {cls}
+		a.used_counts[cls] = v.used_counts[cls]
+		v.used_counts[cls] += 1
+	}
 	return true
 }
 

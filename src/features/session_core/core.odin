@@ -13,8 +13,12 @@ import session "../session"
 import ss "../../../packages/state_sync"
 import ssb "../../../packages/state_sync/build"
 
-CORE_MAX_SESSIONS :: 256; CORE_MAX_HOLDERS :: 4; CORE_MAX_VIEWERS :: 16
-CORE_MAX_ATTACH   :: 8; CORE_GRACE_MS :: 3000; CORE_PROC_WAIT_MS :: 300
+CORE_MAX_SESSIONS :: 256
+CORE_MAX_HOLDERS  :: 4
+CORE_MAX_VIEWERS  :: 16
+CORE_MAX_ATTACH   :: 8
+CORE_GRACE_MS     :: 3000
+CORE_PROC_WAIT_MS :: 300 // LIST waits this long for fresh foreground info
 CORE_TEXT_HISTORY_MAX :: 10_000 // scrollback lines a read or a stitch returns at most
 CORE_SETTLE_MS :: 250 // output quiet this long → refresh the foreground process (titles, active)
 CORE_HOLDER_CTL   :: 2 << 20
@@ -50,6 +54,7 @@ Core_Attach :: struct {
 	px_wait:    [dynamic]u64,      // pixel hashes the viewer asked for, not sent yet (core_sync_pixels.odin)
 	px_off:     int,               // bytes of px_wait[0] already streamed (a viewer without fds)
 	used_classes: bit_set[proto.Grant_Class],
+	used_counts:  [proto.Grant_Class]u32,
 }
 Core_Link :: struct {
 	core: ^Core,

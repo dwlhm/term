@@ -160,9 +160,43 @@ test_attach_channel_grant_use :: proc(t: ^testing.T) {
 	testing.expect(t, core.core_attach_allows(r.c, s, a0, .Act), "subsequent act on same channel allowed")
 	testing.expect(t, v0.used_counts[.Act] == 1, "used_counts[.Act] stays 1")
 
+	// Clearing contract revokes act on the used attach channel immediately
+	v0.contract = {}
+	testing.expect(t, !core.core_attach_allows(r.c, s, a0, .Act), "act rejected after contract emptied")
+
 	// Second attach channel for same viewer rejected for Act
 	a1 := &s.attaches[1]
 	a1^ = {used = true, peer = v0.peer, channel = 99, size = {cols = 80, rows = 24}}
 	testing.expect(t, !core.core_attach_allows(r.c, s, a1, .Act), "second attach channel rejected for Act under once")
 	testing.expect(t, v0.used_counts[.Act] == 1, "used_counts stays 1 after reject")
+}
+
+@(test)
+test_attach_channel_duration_expiry :: proc(t: ^testing.T) {
+	r: Rig
+	testing.expect(t, rig_make(&r), "rig make")
+	defer rig_destroy(&r)
+	i0, v0 := _open_viewer(&r)
+	s := r.s
+	v0.contract = {}
+	v0.contract.act = {omitted = false, rule = {sessions = {kind = .Any}, expiry = {use_limit = .Unlimited, duration = 100 * time.Millisecond, local_only = true}}}
+	v0.contract.observe = {omitted = false, rule = {sessions = {kind = .Any}, expiry = {use_limit = .Unlimited, local_only = true}}}
+
+	b_att: [64]u8
+	w_att := ipc.wire_writer(b_att[:])
+	proto.enc_attach(&w_att, {id = s.id, size = {cols = 80, rows = 24}, caps = transmute(u64)ss.Caps{.State_Sync, .Semantic_Input}, model = ss.model_pack(ss.MODEL_VERSION)})
+	tk, err := ipc.client_start(&r.peers[i0], proto.MSG_ATTACH, ipc.wire_bytes_written(&w_att))
+	for err.kind == .None {
+		rig_pump(&r)
+		ev, perr := ipc.client_poll(&r.peers[i0], 50 * time.Millisecond)
+		if la, ok := ev.(ipc.Late_Answer); ok && la.ticket == tk do break
+		if perr.kind != .None && perr.kind != .Timeout do break
+	}
+
+	a0 := &s.attaches[0]
+	testing.expect(t, a0.used && !a0.observe, "attach 0 ready")
+	testing.expect(t, core.core_attach_allows(r.c, s, a0, .Act), "first typing allowed within duration")
+
+	time.sleep(150 * time.Millisecond)
+	testing.expect(t, !core.core_attach_allows(r.c, s, a0, .Act), "typing on same channel rejected after duration expired")
 }
