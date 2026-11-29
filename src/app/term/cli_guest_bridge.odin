@@ -61,7 +61,7 @@ app_cli_guest_bridge_with :: proc(args: []string, connect: Guest_Bridge_Connect,
 		fmt.eprintfln("termctl guest %s: %s", name, res.err)
 		return 2
 	}
-	m := proto.Narrow_Request{contract = res.contract, principal = name}
+	m := proto.Narrow_Request{contract = res.contract, principal = name, remote = true}
 	fd, code := _guest_bridge_link(m, connect, data)
 	if code != 0 do return code
 	defer posix.close(fd)

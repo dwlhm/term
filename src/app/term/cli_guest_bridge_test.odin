@@ -104,6 +104,7 @@ test_guest_bridge_narrows_argv_name_not_ssh_original_command :: proc(t: ^testing
 	testing.expect_value(t, cap.calls, 1)
 	testing.expect_value(t, cap.name, "laptop-b")
 	testing.expect_value(t, cap.m.principal, "laptop-b")
+	testing.expect(t, cap.m.remote, "an inbound bridge asks for a Remote connection")
 	testing.expect(t, !cap.m.contract.observe.omitted, "observe comes from the grant file")
 	testing.expect(t, cap.m.contract.act.omitted, "act is not in the grant file")
 	testing.expect(t, cap.m.contract.observe.rule.expiry.local_only, "the local transport accepts the expiry")

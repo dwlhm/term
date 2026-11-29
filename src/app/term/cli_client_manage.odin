@@ -22,6 +22,7 @@ Client_Json_Row :: struct {
 	principal: string,
 	idle_s:    u32,
 	attaches:  []Client_Json_Attach,
+	remote:    bool,
 }
 
 Grant_Json_Row :: struct {
@@ -93,7 +94,7 @@ _grant_ls_json_text :: proc(rows: []proto.Client_Row, grants: []Grant_Entry) -> 
 	for row, i in rows {
 		att := make([]Client_Json_Attach, len(row.attaches), context.temp_allocator)
 		for a, j in row.attaches do att[j] = {a.session, a.observe, a.frames}
-		clients[i] = {id = row.id, role = _role_name(row.role), mode = _mode_name(row), principal = row.principal, idle_s = row.idle_s, attaches = att}
+		clients[i] = {id = row.id, role = _role_name(row.role), mode = _mode_name(row), principal = row.principal, idle_s = row.idle_s, attaches = att, remote = row.remote}
 	}
 	out := make([]Grant_Json_Row, len(grants), context.temp_allocator)
 	for g, i in grants do out[i] = {g.name, g.classes, g.expiry, g.path, g.err}
@@ -124,6 +125,7 @@ _role_name :: proc(r: proto.Stream_Role) -> string {
 
 @(private = "file")
 _mode_name :: proc(row: proto.Client_Row) -> string {
+	if row.remote do return "remote"
 	if row.local do return "local"
 	return "control" if row.control else "observe"
 }

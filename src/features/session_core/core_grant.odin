@@ -129,26 +129,25 @@ core_notify_session :: proc(c: ^Core, id: u32, kind: u8, payload: []u8) {
 // core_viewer_narrow answers MSG_NARROW: the client keeps only what it asks
 // for, if that is within what it had, and acts as the principal it names
 // (only while it still has the local grant: a transport's opener naming the
-// connection it hands to an adapter).
+// connection it hands to an adapter). `remote` is one-way: Local → Remote.
 core_viewer_narrow :: proc(c: ^Core, req: ^ipc.Request) {
 	m: proto.Narrow_Request
 	if !ipc.request_decode(req, &m, proto.dec_narrow) do return
 	v := core_viewer_of(c, req.peer)
 	if v == nil do return
 	cid := core_client_id(v.peer)
-	princ := principal_text(&v.principal)
+	if v.guest_kind == .Remote && !m.remote {
+		_narrow_deny(c, req, v, "a remote connection cannot become local")
+		return
+	}
 	left := proto.contract_remaining(v.contract, time.Duration(_now() - v.granted_at))
 	if !proto.contract_within(m.contract, left, v.guest_kind) {
-		reason := "a client may only narrow its grant"
-		core_audit(c, {event = "deny", client = cid, principal = princ, kind = req.kind, reason = reason})
-		core_viewer_fail(c, req, .Forbidden, reason)
+		_narrow_deny(c, req, v, "a client may only narrow its grant")
 		return
 	}
 	if len(m.principal) > 0 {
 		if !v.local {
-			reason := "only a client with the local grant names a principal"
-			core_audit(c, {event = "deny", client = cid, principal = princ, kind = req.kind, reason = reason})
-			core_viewer_fail(c, req, .Forbidden, reason)
+			_narrow_deny(c, req, v, "only a client with the local grant names a principal")
 			return
 		}
 		if problem := _principal_problem(m.principal); problem != "" {
@@ -163,8 +162,15 @@ core_viewer_narrow :: proc(c: ^Core, req: ^ipc.Request) {
 	}
 	if len(m.principal) > 0 do v.principal = principal_of(m.principal)
 	v.contract, v.granted_at, v.local = kept, _now(), false
-	core_audit(c, {event = "narrow", client = cid, principal = principal_text(&v.principal), kind = req.kind})
+	if m.remote do v.guest_kind = .Remote
+	core_audit(c, {event = "narrow", client = cid, principal = principal_text(&v.principal), kind = req.kind, remote = m.remote})
 	ipc.reply(&c.srv, req^)
+}
+
+@(private = "file")
+_narrow_deny :: proc(c: ^Core, req: ^ipc.Request, v: ^Core_Viewer, reason: string) {
+	core_audit(c, {event = "deny", client = core_client_id(v.peer), principal = principal_text(&v.principal), kind = req.kind, reason = reason})
+	core_viewer_fail(c, req, .Forbidden, reason)
 }
 
 @(private = "file")

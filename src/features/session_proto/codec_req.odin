@@ -113,15 +113,18 @@ dec_act :: proc(r: ^ipc.Wire_Reader) -> (m: Act_Request) {
 
 enc_narrow :: proc(w: ^ipc.Wire_Writer, m: Narrow_Request) {
 	enc_contract(w, m.contract)
-	if len(m.principal) > 0 do ipc.ww_str(w, m.principal)
+	ipc.ww_str(w, m.principal)
+	ipc.ww_bool(w, m.remote)
 }
 
 // dec_narrow: the contract's guests and targets are read into static scratch;
-// a receiver keeps them with contract_keep before it reads the next.
+// a receiver keeps them with contract_keep before it reads the next. A body
+// without the 0.11.0 tails names no principal and stays Local.
 dec_narrow :: proc(r: ^ipc.Wire_Reader) -> (m: Narrow_Request) {
 	@(static) scratch: Contract_Scratch
 	m.contract = dec_contract(r, &scratch)
 	if !ipc.wr_done(r) do m.principal = ipc.wr_str(r)
+	if !ipc.wr_done(r) do m.remote = ipc.wr_bool(r)
 	return
 }
 
@@ -149,6 +152,7 @@ enc_client_row :: proc(w: ^ipc.Wire_Writer, m: Client_Row) {
 	for a in m.attaches[:n] {
 		ipc.ww_u32(w, a.session); ipc.ww_bool(w, a.observe); ipc.ww_bool(w, a.frames)
 	}
+	ipc.ww_bool(w, m.remote)
 }
 
 // dec_client_row: attaches go to allocator.
@@ -162,6 +166,7 @@ dec_client_row :: proc(r: ^ipc.Wire_Reader, allocator := context.temp_allocator)
 	}
 	m.attaches = make([]Client_Attach, n, allocator)
 	for &a in m.attaches do a = {session = ipc.wr_u32(r), observe = ipc.wr_bool(r), frames = ipc.wr_bool(r)}
+	m.remote = ipc.wr_bool(r)
 	return
 }
 

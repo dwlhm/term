@@ -65,12 +65,14 @@ Act_Request :: struct {
 
 // Narrow_Request: the contract a connection keeps from now on; it may only
 // narrow what it has (an adapter's or plugin's own hands, D21). Durations in
-// it count from the moment it is accepted. principal (a tail field, "" =
-// keep): who the connection acts as from now on; only a connection with the
-// local transport's contract names one, so only once.
+// it count from the moment it is accepted. principal ("" = keep) names who
+// the connection acts as from now on; only a connection with the local
+// transport's contract names one, so only once. remote marks an inbound
+// bridge: it can only turn a Local connection Remote, never back.
 Narrow_Request :: struct {
 	contract:  Contract,
 	principal: string, // ≤ NARROW_PRINCIPAL_MAX bytes, printable, never "local"; a view into the body
+	remote:    bool,
 }
 
 // Guest_Start_Request: the process instance (pid and start time, which
@@ -109,6 +111,7 @@ Client_Row :: struct {
 	principal: string,
 	idle_s:    u32, // since it last sent anything
 	attaches:  []Client_Attach,
+	remote:    bool, // an inbound bridge, not a local or locally narrowed client
 }
 
 Client_Attach :: struct {

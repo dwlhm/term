@@ -41,33 +41,41 @@ _format_audit_line :: proc(e: proto.Audit_Entry, allocator := context.temp_alloc
 	_write_json_str(&b, e.principal)
 	strings.write_string(&b, ",\"kind\":")
 	strings.write_u64(&b, u64(e.kind))
-
-	if len(e.class) > 0 {
-		strings.write_string(&b, ",\"class\":")
-		_write_json_str(&b, e.class)
-	}
-	if e.session > 0 {
-		strings.write_string(&b, ",\"session\":")
-		strings.write_u64(&b, u64(e.session))
-	}
-	if e.target > 0 {
-		strings.write_string(&b, ",\"target\":")
-		strings.write_u64(&b, u64(e.target))
-	}
-	if e.pid > 0 {
-		strings.write_string(&b, ",\"pid\":")
-		strings.write_i64(&b, i64(e.pid))
-	}
-	if len(e.reason) > 0 {
-		strings.write_string(&b, ",\"reason\":")
-		_write_json_str(&b, e.reason)
-	}
-	if len(e.auth) > 0 {
-		strings.write_string(&b, ",\"auth\":")
-		_write_json_str(&b, e.auth)
-	}
+	_write_audit_extras(&b, e)
 	strings.write_string(&b, "}\n")
 	return strings.to_string(b)
+}
+
+@(private = "file")
+_write_audit_extras :: proc(b: ^strings.Builder, e: proto.Audit_Entry) {
+	if len(e.class) > 0 {
+		strings.write_string(b, ",\"class\":")
+		_write_json_str(b, e.class)
+	}
+	if e.session > 0 {
+		strings.write_string(b, ",\"session\":")
+		strings.write_u64(b, u64(e.session))
+	}
+	if e.target > 0 {
+		strings.write_string(b, ",\"target\":")
+		strings.write_u64(b, u64(e.target))
+	}
+	if e.pid > 0 {
+		strings.write_string(b, ",\"pid\":")
+		strings.write_i64(b, i64(e.pid))
+	}
+	if len(e.reason) > 0 {
+		strings.write_string(b, ",\"reason\":")
+		_write_json_str(b, e.reason)
+	}
+	if len(e.auth) > 0 {
+		strings.write_string(b, ",\"auth\":")
+		_write_json_str(b, e.auth)
+	}
+	if e.event == "narrow" {
+		strings.write_string(b, ",\"remote\":")
+		strings.write_string(b, "true" if e.remote else "false")
+	}
 }
 
 @(private = "file")
