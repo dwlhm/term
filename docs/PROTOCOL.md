@@ -440,3 +440,67 @@ kind, payload = call(sock, 60, b"")  # LIST (60) → SESSIONS (80)
 count = struct.unpack_from("<I", payload)[0]
 print(f"Term has {count} active session(s)")
 ```
+
+## History
+
+The history tier serves finished command blocks and their metadata over a separate unix socket.
+
+| | |
+|---|---|
+| Socket | `$TERM_SESSION_DIR/history.sock`, default `$TMPDIR/term-<uid>/history.sock` |
+| Who may connect | the same uid only (peer uid checked by server) |
+| Protocol name | `"term history"` |
+| Wire version | **0.1.0** (`0x000100`) |
+| Allowed roles | `Cli` (4) only; connecting with `Viewer` (3) is rejected |
+
+Framing and envelope are identical to the session protocol (9-byte frame header, channel 0, `u32 req` on requests and answers, 1 MiB payload limit).
+
+### Requests and Answers
+
+#### `HISTORY_LIST` (30)
+
+Lists metadata of finished blocks recorded for a session.
+
+Request body:
+- `session: u32`
+
+Answer: `HISTORY_LIST_RESULT` (31)
+- `n: u32` — count of block metadata entries
+- For each entry:
+  - `id: u32`
+  - `source: u8` (0 None, 1 Osc133, 2 Pgrp, 3 Unstructured)
+  - `command: str`
+  - `has_exit: bool`
+  - `exit: i32`
+  - `status: u8` (0 None, 1 Ok, 2 Error)
+  - `cwd: str`
+  - `started_ns: i64`
+  - `ended_ns: i64`
+  - `lines: u32`
+  - `gap: bool`
+  - `alt: bool`
+  - `truncated: bool`
+
+#### `HISTORY_READ` (32)
+
+Reads a finished block with pagination. If payload exceeds 1 MiB, the server returns as many whole lines as fit; the client continues reading subsequent lines by passing the next `from_line`.
+
+Request body:
+- `session: u32`
+- `sel: u8` (0 = last, 1 = nth from back, 2 = block id)
+- `arg: u32` (ignored for last; n for nth; block id for id)
+- `from_line: u32` (starting line offset)
+- `max_lines: u32` (0 = as many as fit in payload)
+
+Answer: `HISTORY_BLOCK` (33)
+- Metadata (same layout as in `HISTORY_LIST_RESULT`):
+  - `id: u32`, `source: u8`, `command: str`, `has_exit: bool`, `exit: i32`, `status: u8`, `cwd: str`, `started_ns: i64`, `ended_ns: i64`, `lines: u32`, `gap: bool`, `alt: bool`, `truncated: bool`
+- `total_lines: u32`
+- `from_line: u32`
+- `n: u32`
+- `n × str line`
+
+Errors:
+- `FAIL` 1 `Not_Found`: session or block does not exist
+- `FAIL` 3 `Bad_Request`: invalid selector (`sel` > 2) or malformed payload
+

@@ -9,6 +9,8 @@ import proto "../session_proto"
 
 @(private = "file")
 _history_stop: bool
+@(private = "file")
+_history_poll_set: ^ipc.Poll_Set
 
 history_run :: proc() -> int {
 	store: History_Store
@@ -23,7 +25,16 @@ history_run :: proc() -> int {
 
 history_run_with_store :: proc(store: ^History_Store) -> int {
 	sync.atomic_store(&_history_stop, false)
+	set: ipc.Poll_Set
+	if err := ipc.poll_set_init(&set, 32); err.kind != .None {
+		fmt.eprintfln("history: failed to init poll set: %s", ipc.error_message(err))
+		return 1
+	}
+	defer ipc.poll_set_destroy(&set)
+	_history_poll_set = &set
+	defer _history_poll_set = nil
 	_install_history_signals()
+
 	c: ipc.Client
 	if err := proto.session_open(&c, .Derived, false); err.kind != .None {
 		fmt.eprintfln("history: failed to connect to core: %s", proto.error_text(err))
@@ -31,19 +42,80 @@ history_run_with_store :: proc(store: ^History_Store) -> int {
 	}
 	defer ipc.client_close(&c)
 
+	srv: ipc.Server
+	if err := history_server_open(&srv, &set); err.kind != .None {
+		fmt.eprintfln("history: failed to open history server: %s", ipc.error_message(err))
+		return 1
+	}
+	defer ipc.server_close(&srv)
+
+	return _history_run_services(store, &c, &srv, &set)
+}
+
+@(private = "file")
+_history_run_services :: proc(store: ^History_Store, c: ^ipc.Client, srv: ^ipc.Server, set: ^ipc.Poll_Set) -> int {
+	pfd, _, ok := ipc.client_pollfd(c)
+	if !ok {
+		fmt.eprintfln("history: failed to get client pollfd")
+		return 1
+	}
+	watch, werr := ipc.poll_set_watch(set, pfd.fd, _on_client_ready, nil, _fd_want_from_pollfd(pfd))
+	if werr.kind != .None {
+		fmt.eprintfln("history: failed to watch core client fd: %s", ipc.error_message(werr))
+		return 1
+	}
+	defer ipc.poll_set_unwatch(set, watch)
+
 	subscribed := make(map[u32]bool, 16)
 	defer delete(subscribed)
-	list_tk, _ := ipc.client_start(&c, proto.MSG_LIST, nil)
+	list_tk, _ := ipc.client_start(c, proto.MSG_LIST, nil)
 
+	return _history_main_loop(store, c, srv, set, watch, &subscribed, list_tk)
+}
+
+@(private = "file")
+_history_main_loop :: proc(
+	store: ^History_Store,
+	c: ^ipc.Client,
+	srv: ^ipc.Server,
+	set: ^ipc.Poll_Set,
+	watch: ipc.Fd_Watch,
+	subscribed: ^map[u32]bool,
+	list_tk: ipc.Ticket,
+) -> int {
 	for !sync.atomic_load(&_history_stop) {
-		ev, err := ipc.client_poll(&c, 500 * time.Millisecond)
-		if err.kind != .None {
-			if err.kind == .Timeout do continue
-			break
+		pfd, due, ok := ipc.client_pollfd(c)
+		if !ok do break
+		ipc.poll_set_want(set, watch, _fd_want_from_pollfd(pfd))
+		due_ns: i64 = -1
+		if due._nsec > 0 do due_ns = due._nsec
+		ipc.poll_set_wait(set, due_ns)
+
+		core_lost := false
+		for {
+			ev, err := ipc.client_poll(c, ipc.NO_WAIT)
+			if err.kind == .Timeout do break
+			if err.kind != .None {
+				core_lost = true
+				break
+			}
+			_dispatch_event(store, c, subscribed, list_tk, ev)
 		}
-		_dispatch_event(store, &c, &subscribed, list_tk, ev)
+		if core_lost do break
+		history_server_drain(srv, store)
 	}
 	return 0
+}
+
+@(private = "file")
+_on_client_ready :: proc(data: rawptr, ev: ipc.Fd_Event) {}
+
+@(private = "file")
+_fd_want_from_pollfd :: proc(pfd: posix.pollfd) -> ipc.Fd_Want {
+	want: ipc.Fd_Want
+	if .IN in pfd.events do want += {.Readable}
+	if .OUT in pfd.events do want += {.Writable}
+	return want
 }
 
 @(private = "file")
@@ -116,6 +188,9 @@ _handle_notice :: proc(store: ^History_Store, c: ^ipc.Client, subscribed: ^map[u
 @(private = "file")
 _sig_handler :: proc "c" (sig: posix.Signal) {
 	sync.atomic_store(&_history_stop, true)
+	if _history_poll_set != nil {
+		ipc.poll_set_poke(_history_poll_set)
+	}
 }
 
 @(private = "file")

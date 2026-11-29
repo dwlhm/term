@@ -13,6 +13,7 @@ import ipc "../../platform/ipc"
 
 HOLDER_VERSION  :: ipc.Version{0, 0, 2}
 SESSION_VERSION :: ipc.Version{0, 7, 0}
+HISTORY_VERSION :: ipc.Version{0, 1, 0}
 
 // A client that sends nothing for SESSION_IDLE_MS is dropped (D16, Q6);
 // every client says something at least every SESSION_KEEPALIVE_MS while it
@@ -81,6 +82,24 @@ session :: proc() -> ipc.Protocol {
 		version = SESSION_VERSION,
 		roles = {int(Stream_Role.Viewer), int(Stream_Role.Cli), int(Stream_Role.Derived)},
 		catalog = session_catalog[:],
+		hello_kind = MSG_HELLO,
+		fail_kind = MSG_FAIL,
+	}
+}
+
+@(rodata)
+history_catalog := [?]ipc.Msg_Spec{
+	{request = MSG_HISTORY_LIST, answer = MSG_HISTORY_LIST_RESULT},
+	{request = MSG_HISTORY_READ, answer = MSG_HISTORY_BLOCK},
+}
+
+// history: clients ↔ history tier, a Server/Client.
+history :: proc() -> ipc.Protocol {
+	return {
+		name = "term history",
+		version = HISTORY_VERSION,
+		roles = {int(Stream_Role.Cli)},
+		catalog = history_catalog[:],
 		hello_kind = MSG_HELLO,
 		fail_kind = MSG_FAIL,
 	}

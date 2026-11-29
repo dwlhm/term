@@ -5,9 +5,10 @@ package feature_session_proto
 
 import ipc "../../platform/ipc"
 
-CORE_SOCKET :: "core.sock"
-CORE_LOG    :: "core.log"
-HISTORY_LOG :: "history.log"
+CORE_SOCKET    :: "core.sock"
+CORE_LOG       :: "core.log"
+HISTORY_SOCKET :: "history.sock"
+HISTORY_LOG    :: "history.log"
 // AUDIT_LOG: grant decisions as JSON lines (Audit_Entry); at 1 MiB it moves to AUDIT_LOG_OLD.
 AUDIT_LOG     :: "audit.jsonl"
 AUDIT_LOG_OLD :: "audit.jsonl.1"
