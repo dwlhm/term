@@ -10,6 +10,7 @@ import "core:fmt"
 import "core:os"
 import terminal "../../core/terminal"
 import extension "../../core/terminal/extension"
+import session "../session"
 import proto "../session_proto"
 import ipc "../../platform/ipc"
 
@@ -39,7 +40,20 @@ core_restore_snapshot :: proc(c: ^Core, s: ^Core_Session) -> bool {
 	terminal.terminal_feed_bytes(&s.sess.term, data)
 	for terminal.terminal_drain_response(&s.sess.term, c.msg[:4096]) > 0 {}
 	_ = terminal.terminal_consume_damage(&s.sess.term)
+	_core_restore_request_skipped_surfaces(s)
 	return true
+}
+
+@(private = "file")
+_core_restore_request_skipped_surfaces :: proc(s: ^Core_Session) {
+	ks := terminal.terminal_kitty_state(&s.sess.term)
+	for i in 0 ..< len(s.sess.term.surfaces) {
+		surf := &s.sess.term.surfaces[i]
+		if surf.image_id == 0 do continue
+		if extension.kitty_graphics_get_image(ks, surf.image_id) == nil {
+			session.session_notify_surface_resize(s.sess, surf.id, surf.grid.col_count, surf.grid.row_count)
+		}
+	}
 }
 
 // core_sweep_snapshots removes snapshots no adopted session will claim

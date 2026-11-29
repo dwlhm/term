@@ -99,10 +99,16 @@ session_resize_pane :: proc(
 		s.cell_rect[2] = c
 		s.cell_rect[3] = r
 		s.scroll_offset = clamp(s.scroll_offset, 0, s.grid.history_count)
-		buf: [64]u8
-		msg := fmt.bprintf(buf[:], "\x1b]8400;9;%d;%d;%d\x1b\\", surface_id, c, r)
-		session_write(sess, transmute([]u8)msg)
+		session_notify_surface_resize(sess, surface_id, c, r)
 		return true
 	}
 	return false
+}
+
+// session_notify_surface_resize tells the app its surface is `cols` x `rows`
+// (`OSC 8400;9`); an app that draws a bound image answers by sending a frame.
+session_notify_surface_resize :: proc(sess: ^Terminal_Session, surface_id: u16, cols, rows: int) {
+	buf: [64]u8
+	msg := fmt.bprintf(buf[:], "\x1b]8400;9;%d;%d;%d\x1b\\", surface_id, cols, rows)
+	session_write(sess, transmute([]u8)msg)
 }

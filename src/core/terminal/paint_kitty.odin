@@ -7,6 +7,9 @@ import extension "extension"
 // the chunk size the protocol recommends.
 PAINT_KITTY_CHUNK :: 3072
 
+// Bound canvas images larger than 4 MiB skip base64 dump during handover snapshot (IM-13).
+PAINT_CANVAS_SKIP_BYTES :: 4 * 1024 * 1024
+
 // _paint_kitty re-emits the kitty images used on the active screen (direct
 // RGBA transmission) and then their placements, without moving the cursor or
 // asking the receiver for a reply. Images that exceed the protocol limits are
@@ -17,7 +20,7 @@ _paint_kitty :: proc(t: ^Terminal, out: ^[dynamic]u8) {
 	screen: extension.Kitty_Screen = .Alternate if t.parser.in_alt_screen else .Primary
 	for &img in ks.images {
 		if img.id == 0 || !_paint_kitty_image_used(ks, &img, screen, t.rows) do continue
-		if !_paint_kitty_transmit(out, &img) do continue
+		if !_paint_kitty_transmit(ks, out, &img) do continue
 		_paint_kitty_frames(out, &img)
 		_paint_kitty_anim_ctrl(out, &img)
 		if img.is_virtual {
@@ -48,15 +51,17 @@ _paint_kitty_placement_visible :: proc(pl: ^extension.Kitty_Placement, screen: e
 
 _paint_kitty_image_used :: proc(ks: ^extension.Kitty_Extension, img: ^extension.Kitty_Image, screen: extension.Kitty_Screen, rows: int) -> bool {
 	if img.is_virtual do return img.screen == screen
+	if extension.kitty_is_pinned(ks, img.id) do return true
 	for &pl in ks.placements {
 		if pl.image_id == img.id && _paint_kitty_placement_visible(&pl, screen, rows) do return true
 	}
 	return false
 }
 
-_paint_kitty_transmit :: proc(out: ^[dynamic]u8, img: ^extension.Kitty_Image) -> bool {
+_paint_kitty_transmit :: proc(ks: ^extension.Kitty_Extension, out: ^[dynamic]u8, img: ^extension.Kitty_Image) -> bool {
 	size := img.width * img.height * 4
 	if !extension.kitty_dims_valid(img.width, img.height) || len(img.pixels) < size do return false
+	if extension.kitty_is_pinned(ks, img.id) && size > PAINT_CANVAS_SKIP_BYTES do return false
 	if (size + 2) / 3 * 4 > extension.KITTY_MAX_PAYLOAD_BYTES do return false
 	_paint_kitty_key(out, "\x1b_Ga=t,f=32,t=d,q=2,i", int(img.id))
 	_paint_kitty_key(out, ",s", img.width)

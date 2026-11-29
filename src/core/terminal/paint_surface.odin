@@ -109,6 +109,20 @@ _paint_popup_init :: proc(s: ^Terminal_Surface, out: ^[dynamic]u8) {
 	}
 }
 
+// _paint_surface_bind re-binds a surface's image after the surfaces exist and
+// after _paint_kitty: the bind pins the id, so it is also right when the pixels
+// were skipped and the app sends a frame later.
+_paint_surface_bind :: proc(s: ^Terminal_Surface, out: ^[dynamic]u8) {
+	if s.image_id == 0 do return
+	_paint_str(out, "\x1b]8400;10;")
+	_paint_int(out, int(s.id))
+	_paint_str(out, ";")
+	_paint_int(out, int(s.image_id))
+	_paint_str(out, ";")
+	_paint_int(out, int(s.fit))
+	_paint_str(out, "\x1b\\")
+}
+
 _paint_surfaces_content :: proc(t: ^Terminal, out: ^[dynamic]u8, pen: ^Paint_Pen) {
 	if len(t.surfaces) == 0 do return
 	for i in 0 ..< len(t.surfaces) {
@@ -130,6 +144,7 @@ _paint_surfaces_content :: proc(t: ^Terminal, out: ^[dynamic]u8, pen: ^Paint_Pen
 		_paint_int(out, int(t.focused_surface_id))
 		_paint_str(out, "\x1b\\")
 	}
+	for &s in t.surfaces do _paint_surface_bind(&s, out)
 	_paint_str(out, "\x1b]8400;1;")
 	_paint_int(out, int(t.active_surface_id))
 	_paint_str(out, "\x07")
