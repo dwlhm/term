@@ -38,6 +38,14 @@ principal_of :: proc(name: string) -> (p: Principal) {
 
 principal_text :: proc(p: ^Principal) -> string { return string(p.buf[:p.len]) }
 
+// core_viewer_guest_req builds a Guest_Req populated with viewer's used counts and use state.
+core_viewer_guest_req :: proc(v: ^Core_Viewer, cls: proto.Grant_Class, id: u32, owned := false, name := "") -> proto.Guest_Req {
+	used := v.used_counts[cls]
+	use: proto.Use_Req = .First if used == 0 else .Subsequent
+	now := time.Duration(_now() - v.granted_at)
+	return {cls = cls, target_own = owned, session_id = id, session_name = name, used = used, now = now, use = use}
+}
+
 // core_viewer_allowed: false = req was refused (Forbidden) for the grant of
 // the client that sent it.
 core_viewer_allowed :: proc(c: ^Core, req: ^ipc.Request) -> bool {
@@ -51,9 +59,11 @@ core_viewer_allowed :: proc(c: ^Core, req: ^ipc.Request) -> bool {
 		return false
 	}
 	id, owned, name := _resolve_target(c, v, req, scoped)
-	now := time.Duration(_now() - v.granted_at)
-	greq := proto.Guest_Req{cls = cls, target_own = owned, session_id = id, session_name = name, now = now}
-	if proto.contract_allows(v.contract, greq, v.guest_kind) do return true
+	greq := core_viewer_guest_req(v, cls, id, owned, name)
+	if proto.contract_allows(v.contract, greq, v.guest_kind) {
+		v.used_counts[cls] += 1
+		return true
+	}
 	cls_str := proto.GRANT_CLASSES[cls]
 	what := fmt.tprintf(" session %d", id) if scoped else ""
 	core_viewer_fail(c, req, .Forbidden, fmt.tprintf("this client may not %s%s", cls_str, what))
@@ -67,17 +77,20 @@ core_viewer_may_read :: proc(v: ^Core_Viewer, id: u32, owned := false, name := "
 
 // core_viewer_allows checks whether v's contract allows class cls on target session.
 core_viewer_allows :: proc(v: ^Core_Viewer, cls: proto.Grant_Class, id: u32, owned := false, name := "") -> bool {
-	now := time.Duration(_now() - v.granted_at)
-	greq := proto.Guest_Req{cls = cls, target_own = owned, session_id = id, session_name = name, now = now}
+	greq := core_viewer_guest_req(v, cls, id, owned, name)
 	return proto.contract_allows(v.contract, greq, v.guest_kind)
 }
 
 // core_attach_allows: checks whether an attach channel's peer is permitted cls on session s.
 core_attach_allows :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, cls: proto.Grant_Class) -> bool {
+	if cls in a.used_classes do return true
 	v := core_viewer_of(c, a.peer)
 	if v == nil do return false
 	owned := principal_text(&s.owner) == principal_text(&v.principal)
-	return core_viewer_allows(v, cls, s.id, owned, core_session_name(s))
+	if !core_viewer_allows(v, cls, s.id, owned, core_session_name(s)) do return false
+	a.used_classes += {cls}
+	v.used_counts[cls] += 1
+	return true
 }
 
 // core_notify_session sends a notice about session id to every client whose
