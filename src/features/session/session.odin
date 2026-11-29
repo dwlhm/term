@@ -245,9 +245,9 @@ _osc_1337_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_
 	return false
 }
 
-// session_create builds the Terminal side of a session. The program runs
+// session_create builds the Terminal side of session id (the core id; a viewer mirror passes 0). The program runs
 // behind link (the caller already asked for it to be spawned).
-session_create :: proc(size: proto.Size_Msg, link: Session_Link, allocator: runtime.Allocator = context.allocator) -> ^Terminal_Session {
+session_create :: proc(size: proto.Size_Msg, id: u32, link: Session_Link, allocator: runtime.Allocator = context.allocator) -> ^Terminal_Session {
 	rows, cols := max(1, int(size.rows)), max(1, int(size.cols))
 	xp, yp := int(size.xpixel) if size.xpixel > 0 else cols * 10, int(size.ypixel) if size.ypixel > 0 else rows * 20
 
@@ -260,6 +260,7 @@ session_create :: proc(size: proto.Size_Msg, link: Session_Link, allocator: runt
 
 	terminal.terminal_init(&sess.term, rows, cols, allocator)
 	sess.term.user_data = rawptr(sess)
+	sess.term.session_id = id
 	sess.term.on_clear = _session_on_clear
 	sess.term.on_alt_screen = _session_on_alt_screen
 	sess.term.grid.user_data = rawptr(sess)

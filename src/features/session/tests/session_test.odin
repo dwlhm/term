@@ -2,6 +2,7 @@ package feature_session_tests
 
 import "core:fmt"
 import "core:strings"
+import "core:sys/posix"
 import "core:testing"
 import proto "../../session_proto"
 import extension "../../../core/terminal/extension"
@@ -20,7 +21,7 @@ Loopback_Link :: struct {
 }
 
 loopback_session :: proc(l: ^Loopback_Link, cols: u16 = 80, rows: u16 = 24) -> ^session.Terminal_Session {
-	return session.session_create({cols = cols, rows = rows}, {
+	return session.session_create({cols = cols, rows = rows}, 0, {
 		write    = proc(user: rawptr, data: []u8) { append(&(^Loopback_Link)(user).written, ..data) },
 		resize   = proc(user: rawptr, size: proto.Size_Msg) {
 			l := (^Loopback_Link)(user)
@@ -280,4 +281,18 @@ test_session_view_stays_inside_shrunken_history :: proc(t: ^testing.T) {
 	_push_frame(sess, 2, 2, 0, 0) // a new epoch with no history
 	testing.expect_value(t, sess.term.grid.history_count, 0)
 	testing.expect_value(t, sess.scroll_offset, 0)
+}
+
+// The id given to session_create scopes the SHM names a surface-bound image may read.
+@(test)
+test_session_id_scopes_surface_shm :: proc(t: ^testing.T) {
+	l: Loopback_Link
+	defer delete(l.written)
+	sess := session.session_create({cols = 80, rows = 24}, 42, {user = &l})
+	defer session.session_destroy(sess)
+	ks := terminal.terminal_kitty_state(&sess.term)
+	testing.expect_value(t, sess.term.session_id, u32(42))
+	testing.expect_value(t, ks.session_id, u32(42))
+	testing.expect(t, extension.kitty_shm_name_allowed(fmt.tprintf("/term-shm-%d-42-a", posix.getuid()), ks.session_id), "own session")
+	testing.expect(t, !extension.kitty_shm_name_allowed(fmt.tprintf("/term-shm-%d-0-a", posix.getuid()), ks.session_id), "another session")
 }

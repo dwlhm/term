@@ -20,6 +20,16 @@ Surface_Op :: enum u8 {
 	Event_Input  = 7,
 	Event_Focus  = 8,
 	Event_Resize = 9,
+	Bind_Image   = 10,
+	Frame_Fence  = 13,
+}
+
+// Surface_Fit places a bound image inside its surface rect.
+Surface_Fit :: enum u8 {
+	Contain = 0,
+	Cover   = 1,
+	Stretch = 2,
+	Native  = 3, // 1:1 pixels, anchored top-left
 }
 
 Surface_Split_Dir :: enum u8 {
@@ -61,6 +71,9 @@ Osc_Surface_Command :: struct {
 	visible:   bool,
 	title_buf: [MAX_SURFACE_TITLE]u8,
 	title_len: int,
+	image_id:  u32, // Bind_Image: 0 unbinds
+	fit:       Surface_Fit,
+	seq:       u32, // Frame_Fence
 }
 
 // _next_semi_field splits `rest^` at the next `;` without allocating.
@@ -132,6 +145,27 @@ _parse_popup_params :: proc(cmd: ^Osc_Surface_Command, rest: ^string) -> bool {
 	return true
 }
 
+@(private = "file")
+_parse_req_u32 :: proc(rest: ^string) -> (val: u32, ok: bool) {
+	tok, t_ok := _next_semi_field(rest)
+	if !t_ok || len(tok) == 0 do return 0, false
+	v, v_ok := strconv.parse_u64(tok)
+	if !v_ok || v > u64(max(u32)) do return 0, false
+	return u32(v), true
+}
+
+@(private = "file")
+_parse_bind_params :: proc(cmd: ^Osc_Surface_Command, rest: ^string) -> bool {
+	id, ok := _parse_req_u16(rest, false)
+	if !ok do return false
+	cmd.id = id
+	cmd.image_id = _parse_req_u32(rest) or_return
+	fit := _parse_opt_int(rest, 0)
+	if fit < 0 || fit > int(max(Surface_Fit)) do return false
+	cmd.fit = Surface_Fit(fit)
+	return true
+}
+
 // _decode_b64_into decodes a standard Base64 string into `dst` with 0 heap allocations.
 @(private = "file")
 _decode_b64_into :: proc(src: string, dst: []u8) -> int {
@@ -173,34 +207,39 @@ osc_surface_parse :: proc(payload: string) -> (cmd: Osc_Surface_Command, ok: boo
 	if !has_op || len(op_tok) == 0 do return {}, false
 	op_int, op_ok := strconv.parse_int(op_tok)
 	if !op_ok do return {}, false
+	if !_parse_op_params(&cmd, op_int, &rest) do return {}, false
+	return cmd, true
+}
 
+@(private = "file")
+_parse_op_params :: proc(cmd: ^Osc_Surface_Command, op_int: int, rest: ^string) -> (ok: bool) {
 	switch op_int {
 	case 0:
 		cmd.op = .Reset
-		return cmd, true
-	case 1:
-		cmd.op = .Target
-		cmd.id, ok = _parse_req_u16(&rest, true)
-		return cmd, ok
+		return true
+	case 1, 4:
+		cmd.op = .Target if op_int == 1 else .Focus
+		cmd.id, ok = _parse_req_u16(rest, true)
 	case 2:
 		cmd.op = .Split
-		return cmd, _parse_split_params(&cmd, &rest)
+		ok = _parse_split_params(cmd, rest)
 	case 3:
 		cmd.op = .Popup
-		return cmd, _parse_popup_params(&cmd, &rest)
-	case 4:
-		cmd.op = .Focus
-		cmd.id, ok = _parse_req_u16(&rest, true)
-		return cmd, ok
+		ok = _parse_popup_params(cmd, rest)
 	case 5:
 		cmd.op = .Visibility
-		cmd.id, ok = _parse_req_u16(&rest, false)
-		cmd.visible = _parse_opt_int(&rest, 1) != 0
-		return cmd, ok
+		cmd.id, ok = _parse_req_u16(rest, false)
+		cmd.visible = _parse_opt_int(rest, 1) != 0
 	case 6:
 		cmd.op = .Close
-		cmd.id, ok = _parse_req_u16(&rest, false)
-		return cmd, ok
+		cmd.id, ok = _parse_req_u16(rest, false)
+	case 10:
+		cmd.op = .Bind_Image
+		ok = _parse_bind_params(cmd, rest)
+	case 13:
+		cmd.op = .Frame_Fence
+		cmd.id = _parse_req_u16(rest, false) or_return
+		cmd.seq, ok = _parse_req_u32(rest)
 	}
-	return {}, false
+	return ok
 }

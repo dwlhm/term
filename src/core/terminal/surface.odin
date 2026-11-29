@@ -36,6 +36,8 @@ Terminal_Surface :: struct {
 	cell_rect:     [4]int, // {col, row, cols, rows} in 0-indexed pane cells
 	norm_rect:     [4]f32, // {x, y, w, h} normalized 0..1 within pane
 	scroll_offset: int,
+	image_id:      u32, // bound Kitty image (OSC 8400;10); 0 = the surface shows its grid
+	fit:           extension.Surface_Fit,
 	grid:          grid.Grid,
 	damage:        damage.Damage_Tracker,
 	parser:        parser.Parser,
@@ -148,6 +150,7 @@ terminal_surface_focus :: proc(t: ^Terminal, id: u16, emit_event: bool = false) 
 terminal_surfaces_destroy :: proc(t: ^Terminal) {
 	if t == nil do return
 	for i in 0 ..< len(t.surfaces) {
+		_surface_unbind_image(t, &t.surfaces[i])
 		grid.grid_destroy(&t.surfaces[i].grid)
 		damage.damage_destroy(&t.surfaces[i].damage)
 		parser.parser_destroy(&t.surfaces[i].parser)
@@ -176,6 +179,7 @@ terminal_surfaces_reset :: proc(t: ^Terminal) {
 	}
 	_ = terminal_surface_target(t, 0)
 	for i in 0 ..< len(t.surfaces) {
+		_surface_unbind_image(t, &t.surfaces[i])
 		grid.grid_destroy(&t.surfaces[i].grid)
 		damage.damage_destroy(&t.surfaces[i].damage)
 		parser.parser_destroy(&t.surfaces[i].parser)

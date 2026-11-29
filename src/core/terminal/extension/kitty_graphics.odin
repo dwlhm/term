@@ -50,6 +50,7 @@ Kitty_Screen_Provider    :: #type proc(term: rawptr) -> Kitty_Screen
 
 Kitty_Extension :: struct {
 	images:              [MAX_KITTY_IMAGES]Kitty_Image,
+	pins:                [MAX_KITTY_PINS]Kitty_Pin,
 	image_count:         int,
 	lru_counter:         u64,
 	versions:            u64, // the last Kitty_Image.version handed out
@@ -85,6 +86,7 @@ Kitty_Extension :: struct {
 	cursor_advancer:     Kitty_Cursor_Advancer,
 	damage_notifier:     Kitty_Damage_Notifier,
 	screen_provider:     Kitty_Screen_Provider,
+	session_id:          u32, // names the SHM objects a bound image may read (Terminal.session_id)
 	next_anon_id:        u32,
 	total_pixel_bytes:   int,
 	allocator:           runtime.Allocator,
@@ -141,7 +143,7 @@ _kitty_reclaim_pixels :: proc(state: ^Kitty_Extension, needed: int) -> bool {
 	for i in 0..<MAX_KITTY_IMAGES {
 		if state.total_pixel_bytes + needed <= KITTY_MAX_TOTAL_PIXEL_BYTES do return true
 		img := &state.images[i]
-		if img.id == 0 || img.is_active || img.is_virtual do continue
+		if img.id == 0 || img.is_active || img.is_virtual || kitty_is_pinned(state, img.id) do continue
 		_kitty_handle_delete(state, img.id, 'i', 0, 0, 0, 0)
 	}
 	return state.total_pixel_bytes + needed <= KITTY_MAX_TOTAL_PIXEL_BYTES
@@ -153,7 +155,7 @@ _kitty_find_lru_slot :: proc(state: ^Kitty_Extension) -> int {
 	slot := -1
 	for i in 0..<MAX_KITTY_IMAGES {
 		img := &state.images[i]
-		if !img.is_active && img.last_used < oldest_lru {
+		if !img.is_active && !kitty_is_pinned(state, img.id) && img.last_used < oldest_lru {
 			oldest_lru = img.last_used
 			slot = i
 		}
@@ -163,12 +165,12 @@ _kitty_find_lru_slot :: proc(state: ^Kitty_Extension) -> int {
 	oldest_lru = max(u64)
 	for i in 0..<MAX_KITTY_IMAGES {
 		img := &state.images[i]
-		if img.last_used < oldest_lru {
+		if !kitty_is_pinned(state, img.id) && img.last_used < oldest_lru {
 			oldest_lru = img.last_used
 			slot = i
 		}
 	}
-	return slot if slot != -1 else 0
+	return slot
 }
 
 _kitty_store_image :: proc(state: ^Kitty_Extension, img_id: u32, w, h: int, px: []u8, term: rawptr, place: bool) -> bool {
@@ -190,6 +192,10 @@ _kitty_store_image :: proc(state: ^Kitty_Extension, img_id: u32, w, h: int, px: 
 		}
 	}
 	if slot == -1 do slot = _kitty_find_lru_slot(state)
+	if slot == -1 {
+		_kitty_account_release(state, len(px))
+		return false
+	}
 
 	target := &state.images[slot]
 	if target.id != 0 do _kitty_handle_delete(state, target.id, 'i', 0, 0, 0, 0)
@@ -263,8 +269,8 @@ _kitty_decode_chunk_buf :: proc(state: ^Kitty_Extension) -> (px: []u8, w, h: int
 	defer clear(&state.chunk_buf)
 
 	clean_buf := _kitty_sanitize_base64(state.chunk_buf[:], state.allocator)
-	if len(clean_buf) == 0 do return nil, 0, 0
 	defer delete(clean_buf, state.allocator)
+	if len(clean_buf) == 0 do return nil, 0, 0
 
 	raw_str := string(clean_buf)
 	decoded, dec_err := base64.decode(raw_str, allocator = state.allocator)

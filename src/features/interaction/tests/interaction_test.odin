@@ -17,7 +17,7 @@ import cell "../../../core/terminal/cell"
 // test_provider gives panes Terminal-only sessions: no program behind them.
 test_provider :: proc() -> session.Session_Provider {
 	return {spawn = proc(user: rawptr, config: session.Session_Config) -> ^session.Terminal_Session {
-		return session.session_create(session.session_config_size(config), {})
+		return session.session_create(session.session_config_size(config), 0, {})
 	}}
 }
 

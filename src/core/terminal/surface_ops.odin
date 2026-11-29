@@ -203,6 +203,7 @@ terminal_surface_close :: proc(t: ^Terminal, id: u16) -> bool {
 	for i in 0 ..< len(t.surfaces) {
 		if t.surfaces[i].parent_id == id do t.surfaces[i].parent_id = parent_id
 	}
+	_surface_unbind_image(t, &t.surfaces[idx])
 	grid.grid_destroy(&t.surfaces[idx].grid)
 	damage.damage_destroy(&t.surfaces[idx].damage)
 	parser.parser_destroy(&t.surfaces[idx].parser)
@@ -242,6 +243,10 @@ _terminal_handle_osc_surface :: proc(t: ^Terminal, payload: string) -> bool {
 		return true
 	case .Close:
 		return terminal_surface_close(t, msg.id)
+	case .Bind_Image:
+		return terminal_surface_bind_image(t, msg.id, msg.image_id, msg.fit)
+	case .Frame_Fence:
+		return _surface_frame_fence(t, msg.id, msg.seq)
 	}
 	return false
 }

@@ -63,11 +63,22 @@ function ui.show(id) return osc("5;" .. int(id, 1, 1) .. ";1") end
 function ui.hide(id) return osc("5;" .. int(id, 1, 1) .. ";0") end
 function ui.close(id) return osc("6;" .. int(id, 1, 1)) end
 
+local FIT = { contain = 0, cover = 1, stretch = 2, native = 3 }
+
+-- bind(id, image_id, fit = contain|cover|stretch|native): surface id shows Kitty
+-- image image_id (send its frames with APC G i=image_id); image 0 shows the grid again
+function ui.bind(id, image_id, fit)
+  return osc(("10;%d;%d;%d"):format(int(id, 1, 1), int(image_id, 0, 0), enum(FIT, fit, 0)))
+end
+
+-- fence(id, seq): Term answers with a fence event once the frames sent before it are committed
+function ui.fence(id, seq) return osc(("13;%d;%d"):format(int(id, 1, 1), int(seq, 0, 0))) end
+
 local function unhex(h)
   return (h:gsub("%x%x", function(x) return string.char(tonumber(x, 16)) end))
 end
 
--- parse_event(bytes): {kind = probe|close|input|focus|resize, id, …} for the
+-- parse_event(bytes): {kind = probe|close|input|focus|resize|fence, id, …} for the
 -- first OSC 8400 event in bytes (its ST or BEL may be cut off), or nil
 function ui.parse_event(raw)
   if type(raw) ~= "string" then return nil end
@@ -76,7 +87,9 @@ function ui.parse_event(raw)
   local body = raw:sub(at + 7)
   local stop = body:find("\27\\", 1, true) or body:find("\7", 1, true)
   if stop then body = body:sub(1, stop - 1) end
-  if body == "?1" then return { kind = "probe", supported = true } end
+  if body:match("^%?1") then
+    return { kind = "probe", supported = true, layer = body:find(";layer=1", 1, true) ~= nil }
+  end
   local op, id, rest = body:match("^(%d+);(%d+);?(.*)$")
   if not op then return nil end
   id = tonumber(id)
@@ -86,6 +99,10 @@ function ui.parse_event(raw)
   if op == "9" then
     local cols, rows = rest:match("^(%d+);(%d+)")
     if cols then return { kind = "resize", id = id, cols = tonumber(cols), rows = tonumber(rows) } end
+  end
+  if op == "13" then
+    local seq = rest:match("^(%d+)")
+    if seq then return { kind = "fence", id = id, seq = tonumber(seq) } end
   end
   return nil
 end

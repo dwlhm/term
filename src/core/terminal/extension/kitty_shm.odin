@@ -3,6 +3,7 @@ package terminal_extension
 import "base:runtime"
 import "core:bytes"
 import "core:c"
+import "core:fmt"
 import "core:compress/zlib"
 import "core:image"
 import "core:image/jpeg"
@@ -136,11 +137,14 @@ _kitty_load_image_from_bytes :: proc(state: ^Kitty_Extension, data: []u8) -> (pi
 	h := state.current_height
 	// Raw transfers declare their geometry up front: reject implausible sizes
 	// before allocating, then zero-fill any short (truncated) payload so the
-	// result is always a fully initialized w*h*4 buffer.
+	// result is always a fully initialized w*h*4 buffer. A frame for an image
+	// bound to a surface is dropped instead, so the surface keeps its last
+	// whole frame rather than showing a black band.
 	if !kitty_dims_valid(w, h) do return nil, 0, 0
 	bytes_per_px := 3 if state.current_format == 24 else 4
 	required := w * h * bytes_per_px
 	if required <= 0 do return nil, 0, 0
+	if len(data) < required && kitty_is_pinned(state, state.current_id) do return nil, 0, 0
 
 	if state.current_format == 24 {
 		return _convert_rgb_to_rgba(data[:min(required, len(data))], w, h, state.allocator), w, h
@@ -167,22 +171,34 @@ _kitty_load_file :: proc(state: ^Kitty_Extension, file_path: string, is_temp: bo
 	return _kitty_load_image_from_bytes(state, data)
 }
 
+// kitty_shm_name_allowed: a transfer into an image bound to a surface may only
+// name an object this user's app created for this session:
+// /term-shm-<uid>-<session id>-<name>, with no further slash.
+kitty_shm_name_allowed :: proc(name: string, session_id: u32) -> bool {
+	prefix := fmt.tprintf("/term-shm-%d-%d-", posix.getuid(), session_id)
+	if !strings.has_prefix(name, prefix) || len(name) == len(prefix) do return false
+	return !strings.contains_rune(name[len(prefix):], '/')
+}
+
 // _kitty_load_shm maps a POSIX shared memory object, reads pixel data, and unlinks it.
 _kitty_load_shm :: proc(state: ^Kitty_Extension, shm_name: string) -> (pixels: []u8, width: int, height: int) {
 	if state == nil || len(shm_name) == 0 do return nil, 0, 0
 
+	if kitty_is_pinned(state, state.current_id) && !kitty_shm_name_allowed(shm_name, state.session_id) do return nil, 0, 0
+
 	c_name := strings.clone_to_cstring(shm_name, context.temp_allocator)
 	fd := posix.shm_open(c_name, posix.O_Flags{}, {})
 	if fd < 0 do return nil, 0, 0
-	defer {
-		posix.close(fd)
-		posix.shm_unlink(c_name)
-	}
+	defer posix.close(fd)
+
+	// Only an object of this user is read and unlinked: the stream must not
+	// make the terminal remove another user's shared memory.
+	info: posix.stat_t
+	if posix.fstat(fd, &info) != .OK || info.st_uid != posix.getuid() do return nil, 0, 0
+	defer posix.shm_unlink(c_name)
 
 	// Clamp the mapping to the real object size and to the payload ceiling: an
 	// S= value larger than the object would otherwise SIGBUS on first touch.
-	info: posix.stat_t
-	if posix.fstat(fd, &info) != .OK do return nil, 0, 0
 	real_size := int(info.st_size)
 	if real_size <= 0 || real_size > KITTY_MAX_PAYLOAD_BYTES do return nil, 0, 0
 
@@ -191,6 +207,7 @@ _kitty_load_shm :: proc(state: ^Kitty_Extension, shm_name: string) -> (pixels: [
 	bytes_per_px := 4 if state.current_format == 32 else 3
 	requested := state.current_shm_size if state.current_shm_size > 0 else (w * h * bytes_per_px)
 	if requested <= 0 do return nil, 0, 0
+	if real_size < requested && kitty_is_pinned(state, state.current_id) do return nil, 0, 0
 	expected_bytes := min(requested, real_size)
 
 	ptr := posix.mmap(nil, uint(expected_bytes), posix.Prot_Flags{.READ}, posix.Map_Flags{.SHARED}, fd, 0)

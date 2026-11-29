@@ -15,7 +15,7 @@ test_tabs_palette_rows_secondary_subtitle :: proc(t: ^testing.T) {
 	tabs_feat.tabs_manager_init(&app.tabs_mgr, {0, 0, 800, 30})
 	defer tabs_feat.tabs_manager_destroy(&app.tabs_mgr)
 
-	sess := sess_feat.session_create({cols = 80, rows = 24}, {})
+	sess := sess_feat.session_create({cols = 80, rows = 24}, 0, {})
 	defer sess_feat.session_destroy(sess)
 	sess_feat.session_set_info(sess, 10, 10, true, 0, "claude", "/Users/dwlhm/project/term")
 

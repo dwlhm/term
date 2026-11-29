@@ -250,7 +250,14 @@ once, with its terminal put back.
   - `term.json`: `encode`, `decode`, `null`
   - `term.ui`: OSC 8400 surfaces (`split`, `popup`, `target`, `focus`,
     `show`, `hide`, `close`, `reset`, `probe`, `parse_event`); show what they
-    build with `p:out`
+    build with `p:out`. `bind(id, image_id, fit)` binds a Kitty image to a
+    surface and `fence(id, seq)` asks for a `fence` event once the frames
+    before it are committed. The core accepts both (a bound image id is
+    kept out of eviction; a frame shorter than `w*h*4` is dropped, and a
+    `t=s` transfer into it must name `/term-shm-<uid>-<session id>-<name>`),
+    but a viewer shows the image instead of the grid only when the probe
+    event has `layer = true`. The core does not report that yet, so do not
+    rely on bind for output
 - anything else: `<name>.lua` (dots are directories) from the program's own
   directory, then `./.term/programs`, then `~/.config/term/programs`. A
   module is plain Lua; if it needs Term, it takes `p` as an argument.

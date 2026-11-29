@@ -45,6 +45,10 @@ Terminal :: struct {
 	on_clear:           proc(user: rawptr, mode: int),
 	on_alt_screen:      proc(user: rawptr, enter: bool),
 	user_data:          rawptr,
+	// session_id is the core id of the session this Terminal serves; it scopes
+	// the SHM names a surface-bound image may read. Set it before registering
+	// the Kitty extension, or through terminal_set_session_id after.
+	session_id:         u32,
 	outbox:             [dynamic]Terminal_Event, // terminal_events.odin
 	allocator:          runtime.Allocator,
 }
@@ -493,6 +497,12 @@ terminal_sample_bg :: proc(t: ^Terminal, scroll_offset: int = 0) -> (dc: cell.Di
 	return {}, 0, false
 }
 
+terminal_set_session_id :: proc(t: ^Terminal, id: u32) {
+	if t == nil do return
+	t.session_id = id
+	if ks := terminal_kitty_state(t); ks != nil do ks.session_id = id
+}
+
 terminal_register_osc :: proc(t: ^Terminal, osc_id: int, handler: extension.Osc_Handler_Proc, user_data: rawptr = nil) -> bool {
 	if t == nil do return false
 	return extension.registry_register_osc(&t.extensions, osc_id, handler, user_data)
@@ -506,6 +516,7 @@ terminal_register_extension :: proc(t: ^Terminal, ext: extension.Terminal_Extens
 			e := &t.extensions.extensions[i]
 			if e.name == "kitty_graphics" && e.user_data != nil {
 				kstate := (^extension.Kitty_Extension)(e.user_data)
+				kstate.session_id = t.session_id
 				if kstate.screen_provider == nil {
 					kstate.screen_provider = proc(term_ptr: rawptr) -> extension.Kitty_Screen {
 						if term_ptr == nil do return .Primary

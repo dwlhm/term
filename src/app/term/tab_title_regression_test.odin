@@ -17,7 +17,7 @@ test_a16_osc2_title_via_state_sync_reaches_tab :: proc(t: ^testing.T) {
 	tabs_feat.tabs_manager_init(&app.tabs_mgr, {0, 0, 800, 30})
 	defer tabs_feat.tabs_manager_destroy(&app.tabs_mgr)
 
-	sess := sess_feat.session_create({cols = 80, rows = 24}, {})
+	sess := sess_feat.session_create({cols = 80, rows = 24}, 0, {})
 	defer sess_feat.session_destroy(sess)
 	sess_feat.session_enable_sync(sess)
 
@@ -58,11 +58,11 @@ test_tab_title_uses_first_pane_and_custom_title_sticks :: proc(t: ^testing.T) {
 	tabs_feat.tabs_manager_init(&app.tabs_mgr, {0, 0, 800, 30})
 	defer tabs_feat.tabs_manager_destroy(&app.tabs_mgr)
 
-	sess1 := sess_feat.session_create({cols = 80, rows = 24}, {})
+	sess1 := sess_feat.session_create({cols = 80, rows = 24}, 0, {})
 	defer sess_feat.session_destroy(sess1)
 	sess_feat.session_set_info(sess1, 10, 10, true, 0, "nvim", "/tmp")
 
-	sess2 := sess_feat.session_create({cols = 80, rows = 24}, {})
+	sess2 := sess_feat.session_create({cols = 80, rows = 24}, 0, {})
 	defer sess_feat.session_destroy(sess2)
 	sess_feat.session_set_info(sess2, 20, 20, true, 0, "top", "/tmp")
 
