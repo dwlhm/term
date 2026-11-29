@@ -27,6 +27,7 @@ Guest_Parse :: struct {
 }
 
 app_cli_guest :: proc(args: []string) -> int {
+	if app_cli_guest_bridge_wanted(args) do return app_cli_guest_bridge(args)
 	return app_cli_guest_with_auth(args, _guest_os_auth, nil)
 }
 
@@ -92,7 +93,8 @@ _guest_help :: proc() -> int {
 	fmt.println("                     expiry: never | once | instance | <duration> (e.g. 8h)")
 	fmt.println("  -- cmd…            the program to run after the guest instance is registered")
 	fmt.println("Example: termctl guest --as tester --allow observe:sessions=any;expiry=never -- claude")
-	return 0
+	fmt.println()
+	return app_cli_guest_bridge_help()
 }
 
 Guest_Contract :: struct {

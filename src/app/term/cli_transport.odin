@@ -39,28 +39,42 @@ _transport_stdio :: proc(args: []string) -> int {
 		fmt.eprintln(TRANSPORT_USAGE)
 		return 1
 	}
-	conn: plat_ipc.Client
-	if code := app_agent_open(&conn, true); code != 0 do return code
-	b: [4096]u8
-	w := plat_ipc.wire_writer(b[:])
-	proto.enc_narrow(&w, m)
-	if _, err := plat_ipc.client_call(&conn, proto.MSG_NARROW, plat_ipc.wire_bytes_written(&w)); err.kind != .None {
-		plat_ipc.client_close(&conn)
+	fd, err := transport_narrow(m, true)
+	if err.kind != .None {
 		code := app_fail(err)
 		return AGENT_EXIT_REJECTED if err.kind == .Failed && err.code == u8(proto.Fail_Code.Forbidden) else code
 	}
-	fd, err := plat_ipc.client_release(&conn)
-	if err.kind != .None {
-		plat_ipc.client_close(&conn)
-		return app_fail(err)
-	}
 	defer posix.close(fd)
-	_ = posix.fcntl(fd, .SETFL, posix.fcntl(fd, .GETFL) & ~c.int(posix.O_NONBLOCK)) // this process blocks; the core's end is its own
-	v := proto.SESSION_VERSION
-	line := fmt.tprintf("term-stdio %d %d.%d.%d %s\n", STDIO_PREAMBLE_VERSION, v.major, v.minor, v.patch, "observe" if m.contract.act.omitted else "control")
-	if !_write_all(1, transmute([]u8)line) do return 1
-	_bridge(fd)
+	if !transport_write_all(1, transmute([]u8)transport_preamble(m.contract)) do return 1
+	transport_bridge(fd)
 	return 0
+}
+
+// transport_narrow: one NARROW for both stdio bridges; start is true only for
+// the outbound bridge. The released fd blocks, the core's end keeps its flags.
+transport_narrow :: proc(m: proto.Narrow_Request, start: bool) -> (fd: posix.FD, err: plat_ipc.Error) {
+	conn: plat_ipc.Client
+	err = proto.session_open(&conn, .Cli, start)
+	if err.kind != .None do return -1, err
+	b: [4096]u8
+	w := plat_ipc.wire_writer(b[:])
+	proto.enc_narrow(&w, m)
+	if _, err = plat_ipc.client_call(&conn, proto.MSG_NARROW, plat_ipc.wire_bytes_written(&w)); err.kind != .None {
+		plat_ipc.client_close(&conn)
+		return -1, err
+	}
+	out, rel_err := plat_ipc.client_release(&conn)
+	if rel_err.kind != .None {
+		plat_ipc.client_close(&conn)
+		return -1, rel_err
+	}
+	_ = posix.fcntl(out, .SETFL, posix.fcntl(out, .GETFL) & ~c.int(posix.O_NONBLOCK))
+	return out, {}
+}
+
+transport_preamble :: proc(c: proto.Contract) -> string {
+	v := proto.SESSION_VERSION
+	return fmt.tprintf("term-stdio %d %d.%d.%d %s\n", STDIO_PREAMBLE_VERSION, v.major, v.minor, v.patch, "observe" if c.act.omitted else "control")
 }
 
 // _stdio_grant: the NARROW the flags ask for (all sessions unless --session).
@@ -94,9 +108,8 @@ _stdio_grant :: proc(args: []string, scratch: ^proto.Contract_Scratch) -> (m: pr
 	return m, m.principal != ""
 }
 
-// _bridge copies stdin to the link and the link to stdout until either ends.
-@(private = "file")
-_bridge :: proc(link: posix.FD) {
+// transport_bridge copies stdin to the link and the link to stdout until one ends.
+transport_bridge :: proc(link: posix.FD) {
 	buf: [64 * 1024]u8
 	for {
 		fds := [2]posix.pollfd{{fd = 0, events = {.IN}}, {fd = link, events = {.IN}}}
@@ -110,13 +123,12 @@ _bridge :: proc(link: posix.FD) {
 			if i == 1 do src, dst = link, posix.FD(1)
 			n := posix.read(src, raw_data(buf[:]), len(buf))
 			if n < 0 && posix.errno() == .EINTR do continue
-			if n <= 0 || !_write_all(dst, buf[:n]) do return
+			if n <= 0 || !transport_write_all(dst, buf[:n]) do return
 		}
 	}
 }
 
-@(private = "file")
-_write_all :: proc(fd: posix.FD, b: []u8) -> bool {
+transport_write_all :: proc(fd: posix.FD, b: []u8) -> bool {
 	for off := 0; off < len(b); {
 		n := posix.write(fd, raw_data(b[off:]), uint(len(b)) - uint(off))
 		if n < 0 && posix.errno() == .EINTR do continue

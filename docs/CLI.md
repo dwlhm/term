@@ -28,6 +28,18 @@ Interacting with another session uses non-invasive reading and atomic sending:
 - `termctl run <program>` runs a term program (a Lua file returning `term.program{…}`); `termctl program ls` lists them.
 - `termd status`, `termd grant ls`, `termd kick <client>`, and `termd stop --all` manage the local daemon and clients.
 - Named grants live in the owner's config dir (`$XDG_CONFIG_HOME/term/grants`, default `~/.config/term/grants`) as Lua `term.contract{}` files (dir 0700, file 0600): `termd grant allow <nama> [--class k] [--for d | --always] [--replace]` asks the OS to authenticate before writing, `termd grant check [--json] [file.lua]...` evaluates them, and `termd grant remove <nama>` deletes one without auth. `termd grant ls [--json]` shows both connected clients and these files. Without flags `allow` grants `observe:sessions=any` for 24h; `--always` omits the deadline.
+- An SSH guest enters through a named grant: `termctl guest <g>` is meant for an `authorized_keys`
+  forced command, e.g.
+  `command="termctl guest laptop-b",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 … rekan`.
+  It loads the owner's file `<g>.lua`, narrows its own core connection once as principal `<g>` and
+  bridges stdin/stdout to the core — with no OS auth (the TTY is the guest's) and no new core. The
+  name comes from argv, never from `SSH_ORIGINAL_COMMAND`. The far end speaks the same pipe protocol
+  as [`term transport stdio`](PROTOCOL.md#stdio-transport-a-session-link-over-any-pipe): a
+  `term-stdio 1 <link version> <observe|control>` preamble, then session-link frames. The guest runs
+  `ssh -T owner@host` (the forced command) and speaks frames on that pipe with a `term transport`-compatible
+  client; term-contrib `clients/sync_tty.py` renders such a link when the client has handed it a
+  socket. Exits 0 pipe/core ended · 1 grant or core missing · 2 bad argument or broken grant ·
+  5 forbidden or expired. All decisions appear in `termd grant log`.
 - `term client attach ssh:server <id>` shows a session of another machine (term installed there,
   a `term transport stdio` forced command in its `authorized_keys`); `term client connect ssh:server`
   gives a shell where every `termctl` command reaches it. The ssh helper is `term-adapter-ssh` from

@@ -41,7 +41,9 @@ test_guest_parse_rejects_bad_forms_with_two :: proc(t: ^testing.T) {
 		{"--", ""},
 	}
 	for args in bad do testing.expectf(t, app_cli_guest_parse(args).code == 2, "%v should be rejected", args)
-	testing.expect_value(t, app_cli_guest({"sh"}), 2)
+	// A bare name is the W4-6 forced-command bridge: "sh" is a grant name,
+	// so an absent grant exits 1 (not a parse error).
+	testing.expect_value(t, app_cli_guest({"sh"}), 1)
 	testing.expect_value(t, app_cli_guest({"--", "sh"}), 2)
 }
 

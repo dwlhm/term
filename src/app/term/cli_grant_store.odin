@@ -177,14 +177,28 @@ _grant_classes :: proc(c: proto.Contract, allocator := context.temp_allocator) -
 	return out[:]
 }
 
+// A loaded grant is narrowed by a bridge while it still holds the local
+// transport's contract, so every expiry must be local_only like that one.
 @(private = "file")
 _grant_set_remaining :: proc(c: ^proto.Contract, left: time.Duration) {
-	if !c.spawn.omitted do c.spawn.rule.expiry.duration = left
-	if !c.observe.omitted do c.observe.rule.expiry.duration = left
-	if !c.act.omitted do c.act.rule.expiry.duration = left
-	if !c.kill.omitted do c.kill.rule.expiry.duration = left
-	if !c.shape.omitted do c.shape.rule.expiry.duration = left
-	if !c.message.omitted do c.message.rule.expiry.duration = left
+	if !c.spawn.omitted {
+		c.spawn.rule.expiry.duration, c.spawn.rule.expiry.local_only = left, true
+	}
+	if !c.observe.omitted {
+		c.observe.rule.expiry.duration, c.observe.rule.expiry.local_only = left, true
+	}
+	if !c.act.omitted {
+		c.act.rule.expiry.duration, c.act.rule.expiry.local_only = left, true
+	}
+	if !c.kill.omitted {
+		c.kill.rule.expiry.duration, c.kill.rule.expiry.local_only = left, true
+	}
+	if !c.shape.omitted {
+		c.shape.rule.expiry.duration, c.shape.rule.expiry.local_only = left, true
+	}
+	if !c.message.omitted {
+		c.message.rule.expiry.duration, c.message.rule.expiry.local_only = left, true
+	}
 }
 
 @(private = "file")
