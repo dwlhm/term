@@ -46,7 +46,7 @@ test_osc_surface_probe_and_split_isolation :: proc(t: ^testing.T) {
 	term.terminal_feed_string(&tm, "\x1b]8400;?\x1b\\")
 	buf: [128]u8
 	n := term.terminal_drain_response(&tm, buf[:])
-	testing.expect_value(t, string(buf[:n]), "\x1b]8400;?1\x1b\\")
+	testing.expect_value(t, string(buf[:n]), "\x1b]8400;?1;layer=1\x1b\\")
 
 	// Create right split (id=1, ratio=50, focus=1) and write to both surfaces in one chunk
 	term.terminal_feed_string(&tm,
@@ -129,7 +129,7 @@ test_osc_surface_probe_and_paint_roundtrip :: proc(t: ^testing.T) {
 	term.terminal_feed_string(&src, "\x1b]8400;?\x1b\\")
 	reply: [64]u8
 	n := term.terminal_drain_response(&src, reply[:])
-	testing.expect_value(t, string(reply[:n]), "\x1b]8400;?1\x1b\\")
+	testing.expect_value(t, string(reply[:n]), "\x1b]8400;?1;layer=1\x1b\\")
 
 	// Create split 1 and popup 2, write content, and roundtrip through terminal_paint
 	term.terminal_feed_string(&src,

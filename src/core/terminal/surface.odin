@@ -7,7 +7,7 @@ import parser "parser"
 
 MAX_SURFACES            :: 256
 MAX_SURFACE_CELL_BUDGET :: 1_048_576
-OSC_SURFACE_SUPPORTED   :: "\x1b]8400;?1\x1b\\"
+OSC_SURFACE_SUPPORTED   :: "\x1b]8400;?1;layer=1\x1b\\"
 
 Surface_Kind :: enum u8 {
 	Split,
@@ -41,6 +41,8 @@ Terminal_Surface :: struct {
 	width_px:      u32, // real backing pixel width
 	height_px:     u32, // real backing pixel height
 	scale_pct:     u16, // HiDPI scale factor percentage (e.g. 100, 200)
+	fallback_dest: [4]f32, // app-layer pixel rect used when no layer slot fits
+	fallback_src:  [4]f32, // source crop in image pixels for fallback quads
 	grid:          grid.Grid,
 	damage:        damage.Damage_Tracker,
 	parser:        parser.Parser,
@@ -113,6 +115,16 @@ terminal_surface_find :: proc(t: ^Terminal, id: u16) -> ^Terminal_Surface {
 		if t.surfaces[i].id == id do return &t.surfaces[i]
 	}
 	return nil
+}
+
+terminal_surface_clear_fallbacks :: proc(t: ^Terminal) {
+	if t == nil do return
+	t.fallback_surface_ids = {}
+}
+
+terminal_surface_mark_fallback :: proc(t: ^Terminal, id: u16) {
+	if t == nil || id == 0 || int(id) >= MAX_SURFACES do return
+	t.fallback_surface_ids[int(id)] = true
 }
 
 terminal_surface_parts :: proc(t: ^Terminal, id: u16) -> (^grid.Grid, ^damage.Damage_Tracker, ^parser.Parser) {

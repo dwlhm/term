@@ -36,7 +36,10 @@ Terminal :: struct {
 	focused_surface_id: u16,
 	focus_requested:    bool,
 	surface_cells_used: int,
-	surfaces_dirty:     bool,
+	// Fallback surfaces are drawn as Kitty quads when no app layer slot is
+	// available. The app marks them each frame; the renderer reads this set.
+	fallback_surface_ids: [MAX_SURFACES]bool,
+	surfaces_dirty:       bool,
 	// retarget: the output target changed or t.surfaces moved, so the parser
 	// running now may be stale; every parser's stop points here.
 	retarget:           bool,

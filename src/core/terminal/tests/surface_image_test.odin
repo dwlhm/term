@@ -43,14 +43,14 @@ test_osc_surface_parse_bind_and_fence :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_osc_surface_probe_does_not_claim_layers :: proc(t: ^testing.T) {
+test_osc_surface_probe_announces_layer_support :: proc(t: ^testing.T) {
 	tm: term.Terminal
 	term.terminal_init(&tm, 10, 40)
 	defer term.terminal_destroy(&tm)
 	term.terminal_feed_string(&tm, "\x1b]8400;?\x1b\\")
 	buf: [64]u8
 	n := term.terminal_drain_response(&tm, buf[:])
-	testing.expect_value(t, string(buf[:n]), "\x1b]8400;?1\x1b\\")
+	testing.expect_value(t, string(buf[:n]), "\x1b]8400;?1;layer=1\x1b\\")
 }
 
 @(test)

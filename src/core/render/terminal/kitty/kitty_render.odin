@@ -151,7 +151,7 @@ kitty_renderer_has_images :: proc(r: ^Kitty_Renderer, term: ^core_terminal.Termi
 			}
 		}
 	}
-	return false
+	return _kitty_has_fallback(term)
 }
 
 _kitty_count_active :: proc(term: ^core_terminal.Terminal) -> int {
@@ -180,7 +180,7 @@ kitty_renderer_prepare :: proc(
 	active_count := _kitty_count_active(term)
 	clear(&r.instance_data)
 	clear(&r.draw_batches)
-	if active_count == 0 do return
+	if active_count == 0 && !_kitty_has_fallback(term) do return
 
 	current_screen: ext.Kitty_Screen = .Alternate if core_terminal.terminal_in_alt_screen(term) else .Primary
 	for i in 0..<term.extensions.ext_count {
@@ -214,6 +214,7 @@ kitty_renderer_prepare :: proc(
 			}
 		}
 	}
+	_kitty_emit_fallbacks(r, term)
 
 	if len(r.instance_data) > 0 {
 		_kitty_ensure_instance_capacity(r, len(r.instance_data))

@@ -153,6 +153,7 @@ composer_view_sync_app_layers :: proc(cv: ^Composer_View, wants: []App_Layer_Wan
 		wants[i].layer_id = 0
 		wants[i].fallback = true
 	}
+	_clear_fallbacks(wants)
 	order: [MAX_APP_LAYER_WANTS]int
 	count := _sort_wants(wants, order[:])
 	slots := _assign_slots(cv, wants, order[:count])
@@ -184,6 +185,7 @@ composer_view_sync_app_layers :: proc(cv: ^Composer_View, wants: []App_Layer_Wan
 		cv.app_keys[slot] = w.key
 		w.layer_id, w.fallback = id, false
 	}
+	_mark_fallback_wants(wants)
 }
 
 @(private = "file")

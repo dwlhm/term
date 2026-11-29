@@ -1,6 +1,7 @@
 package terminal_kitty
 
 import contract "../../contract"
+import core_terminal "../../../terminal"
 import ext "../../../terminal/extension"
 
 Kitty_Draw_Batch :: struct {
@@ -39,5 +40,55 @@ _kitty_calc_placement_record :: proc(
 		uv_rect  = {u0, v0, u1, v1},
 		fg_color = {1, 1, 1, 1},
 		bg_color = {0, 0, 0, 0},
+	}
+}
+
+_kitty_fallback_image :: proc(term: ^core_terminal.Terminal, id: u16) -> ^ext.Kitty_Image {
+	s := core_terminal.terminal_surface_find(term, id)
+	if s == nil || s.image_id == 0 do return nil
+	for i in 0 ..< term.extensions.ext_count {
+		e := &term.extensions.extensions[i]
+		if e.name != "kitty_graphics" || e.user_data == nil do continue
+		kstate := (^ext.Kitty_Extension)(e.user_data)
+		img := ext.kitty_graphics_get_image(kstate, s.image_id)
+		if img != nil && img.is_active do return img
+	}
+	return nil
+}
+
+_kitty_has_fallback :: proc(term: ^core_terminal.Terminal) -> bool {
+	for id in 0 ..< core_terminal.MAX_SURFACES {
+		if !term.fallback_surface_ids[id] do continue
+		img := _kitty_fallback_image(term, u16(id))
+		if img != nil && img.gpu_group != nil do return true
+	}
+	return false
+}
+
+// _kitty_emit_fallbacks draws layer-starved surfaces as regular Kitty quads,
+// using the fit rect the app computed for its composer layer path.
+_kitty_emit_fallbacks :: proc(r: ^Kitty_Renderer, term: ^core_terminal.Terminal) {
+	for id in 0 ..< core_terminal.MAX_SURFACES {
+		if !term.fallback_surface_ids[id] do continue
+		s := core_terminal.terminal_surface_find(term, u16(id))
+		img := _kitty_fallback_image(term, u16(id))
+		if s == nil || img == nil || img.gpu_group == nil do continue
+		if s.fallback_dest[2] <= 0 || s.fallback_dest[3] <= 0 || s.fallback_src[2] <= 0 || s.fallback_src[3] <= 0 do continue
+		u0 := s.fallback_src[0] / f32(img.width)
+		v0 := s.fallback_src[1] / f32(img.height)
+		u1 := (s.fallback_src[0] + s.fallback_src[2]) / f32(img.width)
+		v1 := (s.fallback_src[1] + s.fallback_src[3]) / f32(img.height)
+		start := len(r.instance_data)
+		append(&r.instance_data, contract.Instance_Record{
+			pos_size = s.fallback_dest,
+			uv_rect  = {u0, v0, u1, v1},
+			fg_color = {1, 1, 1, 1},
+		})
+		append(&r.draw_batches, Kitty_Draw_Batch{
+			gpu_group      = img.gpu_group,
+			start_instance = start,
+			instance_count = 1,
+			z_index        = 0,
+		})
 	}
 }

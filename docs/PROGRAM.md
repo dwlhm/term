@@ -257,9 +257,10 @@ once, with its terminal put back.
     before it are committed. The core accepts both (a bound image id is
     kept out of eviction; a frame shorter than `w*h*4` is dropped, and a
     `t=s` transfer into it must name `/term-shm-<uid>-<session id>-<name>`),
-    but a viewer shows the image instead of the grid only when the probe
-    event has `layer = true`. The core does not report that yet, so do not
-    rely on bind for output
+    and a viewer shows the image instead of the grid when the probe answers
+    `layer=1`, which Term now reports. A bound image uses a composer layer
+    when one is free; otherwise it is drawn as a Kitty quad in the surface's
+    fit rect, so bind is valid output in either case
 - anything else: `<name>.lua` (dots are directories) from the program's own
   directory, then `./.term/programs`, then `~/.config/term/programs`. A
   module is plain Lua; if it needs Term, it takes `p` as an argument.

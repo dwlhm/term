@@ -44,6 +44,31 @@ app_layer_fit_rect :: proc(dest: [4]f32, img_w, img_h: int, fit: extension.Surfa
 	return
 }
 
+_clear_fallbacks :: proc(wants: []App_Layer_Want) {
+	for i in 0 ..< len(wants) {
+		if sess := (^sess_feat.Terminal_Session)(wants[i].key.session); sess != nil {
+			core_terminal.terminal_surface_clear_fallbacks(&sess.term)
+		}
+	}
+}
+
+// _mark_fallback_wants gives every unpromoted surface its fit rect so the
+// existing Kitty renderer can draw it without a composer layer.
+_mark_fallback_wants :: proc(wants: []App_Layer_Want) {
+	for i in 0 ..< len(wants) {
+		w := &wants[i]
+		if !w.fallback do continue
+		sess := (^sess_feat.Terminal_Session)(w.key.session)
+		if sess == nil do continue
+		s := core_terminal.terminal_surface_find(&sess.term, w.key.surface_id)
+		if s == nil || s.image_id == 0 do continue
+		img := extension.kitty_graphics_get_image(core_terminal.terminal_kitty_state(&sess.term), s.image_id)
+		if img == nil do continue
+		s.fallback_dest, s.fallback_src = app_layer_fit_rect(w.rect, img.width, img.height, s.fit)
+		core_terminal.terminal_surface_mark_fallback(&sess.term, s.id)
+	}
+}
+
 @(private = "file")
 _reset_slot :: proc(slot: ^App_Pixel_Slot, key: App_Layer_Key) {
 	slot^ = {}

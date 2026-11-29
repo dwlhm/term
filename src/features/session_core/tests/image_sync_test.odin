@@ -88,14 +88,22 @@ test_state_sync_viewer_without_fds_gets_streamed_pixels :: proc(t: ^testing.T) {
 
 	tiers := tiers_start()
 	v := view_open()
-	v.c.sync_caps = transmute(u64)ss.Caps{.State_Sync, .Semantic_Input, .Images}
-	s := view_sh(v, fmt.tprintf("cat %s; /bin/sleep 100", path))
+	v.c.sync_caps = transmute(u64)ss.Caps{.State_Sync, .Semantic_Input, .Images, .Surfaces}
+	s := view_sh(v, fmt.tprintf(
+		"cat %s; printf '\\033]8400;2;5\\033\\\\'; printf '\\033]8400;10;5;3\\033\\\\'; /bin/sleep 100",
+		path,
+	))
 	_ = view_attached(v, s)
 	deadline := time.tick_now()._nsec + 5 * i64(time.Second)
 	for _shown(s, 3) == nil && time.tick_now()._nsec < deadline do view_pump(v, 5)
 	img := _shown(s, 3)
 	if testing.expect(t, img != nil, "the viewer shows image 3") {
 		testing.expect(t, len(img.pixels) == len(px) && string(img.pixels) == string(px), "every pixel arrived intact")
+	}
+	deadline = time.tick_now()._nsec + 5 * i64(time.Second)
+	for terminal.terminal_surface_find(&s.term, 5) == nil && time.tick_now()._nsec < deadline do view_pump(v, 5)
+	if surf := terminal.terminal_surface_find(&s.term, 5); testing.expect(t, surf != nil, "the viewer mirrors the bound surface") {
+		testing.expect_value(t, surf.image_id, u32(3))
 	}
 	view_close(v)
 	testing.expect(t, tiers_stop(tiers), "tiers end")
