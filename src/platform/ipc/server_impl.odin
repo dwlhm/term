@@ -34,6 +34,7 @@ _Peer_Slot :: struct {
 	gen:          u16,
 	state:        _Peer_State,
 	role:         u8, // from its HELLO
+	pid:          i32, // from accept
 	closing:      bool, // gone: what it sent is still handed out, then it is dropped
 	open:         []_Open_Req,
 	next_channel: u32,
@@ -58,34 +59,6 @@ _Server :: struct {
 @(private)
 _server :: proc(s: ^Server) -> ^_Server { return (^_Server)(s._impl) }
 
-@(private)
-_server_push :: proc(k: ^_Server, ev: Server_Event) {
-	if k.ev_len == len(k.events) do return // cannot happen: 2 events per slot + Down fit
-	k.events[(k.ev_head + k.ev_len) % len(k.events)] = ev
-	k.ev_len += 1
-}
-
-@(private)
-_server_pop :: proc(k: ^_Server) -> (ev: Server_Event, ok: bool) {
-	if k.ev_len == 0 do return
-	ev = k.events[k.ev_head]
-	k.ev_head = (k.ev_head + 1) % len(k.events)
-	k.ev_len -= 1
-	return ev, true
-}
-
-@(private)
-_peer_of :: proc(k: ^_Server, p: Peer) -> ^_Peer_Slot {
-	if k == nil || int(p.slot) >= len(k.peers) do return nil
-	slot := &k.peers[p.slot]
-	return slot if slot.state == .Joined && slot.gen == p.gen else nil
-}
-
-@(private)
-_peer_handle :: proc(slot: ^_Peer_Slot) -> Peer {
-	return {u16((uintptr(slot) - uintptr(raw_data(slot.srv.peers))) / size_of(_Peer_Slot)), slot.gen}
-}
-
 // _HELLO_SPARE: slots beyond max_peers for peers still saying HELLO, so a
 // full server reads a newcomer's HELLO before it answers Busy (closing a unix
 // socket with unread input resets it, and the refusal would be lost), and a
@@ -96,6 +69,7 @@ _HELLO_SPARE :: 2
 @(private)
 _server_accept :: proc(data: rawptr, fd: posix.FD) {
 	k := (^_Server)(data)
+	pid, _ := _peer_pid(fd)
 	for &slot in k.peers {
 		if slot.state != .Free do continue
 		_socket_buffers(fd)
@@ -106,7 +80,7 @@ _server_accept :: proc(data: rawptr, fd: posix.FD) {
 			stream_conn_detach(&slot.conn)
 			return
 		}
-		slot.src, slot.state = id, .Hello
+		slot.src, slot.state, slot.pid = id, .Hello, pid
 		return
 	}
 	_refuse_fd(k, fd, FAIL_BUSY, k.opts.busy_reason)
@@ -205,7 +179,7 @@ _peer_hello :: proc(slot: ^_Peer_Slot) {
 		slot.state, slot.role = .Joined, h.role
 		if s := _poll_source(k.set, slot.src); s != nil do s.due = 0
 		_peer_idle_from_now(slot)
-		_server_push(k, Peer_Joined{_peer_handle(slot), h.role})
+		_server_push(k, Peer_Joined{_peer_handle(slot), h.role, slot.pid})
 	}
 }
 
@@ -258,7 +232,7 @@ _peer_drop :: proc(slot: ^_Peer_Slot) {
 	_poll_remove(k.set, slot.src)
 	stream_conn_detach(&slot.conn)
 	for &o in slot.open do o = {}
-	slot.src, slot.state, slot.closing, slot.next_channel = 0, .Free, false, 0
+	slot.src, slot.state, slot.closing, slot.next_channel, slot.pid = 0, .Free, false, 0, 0
 	slot.gen += 1
 }
 

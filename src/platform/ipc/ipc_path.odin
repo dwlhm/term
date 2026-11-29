@@ -12,6 +12,8 @@ when ODIN_OS == .Darwin {
 	foreign libc {
 		getpeereid :: proc(fd: posix.FD, uid: ^posix.uid_t, gid: ^posix.gid_t) -> posix.result ---
 	}
+	SOL_LOCAL     :: 0
+	LOCAL_PEERPID :: 0x002
 } else {
 	Peer_Cred :: struct {
 		pid: posix.pid_t,
@@ -180,6 +182,27 @@ _peer_uid :: proc(fd: posix.FD) -> (uid: posix.uid_t, ok: bool) {
 		opt := posix.Sock_Option(SO_PEERCRED)
 		if posix.getsockopt(fd, posix.SOL_SOCKET, opt, &cred, &cred_len) != .OK do return 0, false
 		return cred.uid, true
+	}
+}
+
+// _peer_pid returns the process id of the connected peer (0 if unknown).
+// Darwin: getsockopt(SOL_LOCAL, LOCAL_PEERPID). Linux: getsockopt SO_PEERCRED.
+// Can return 0 / ok=false when the peer already terminated before credentials
+// were read, or across socket abstractions that do not track peer pid.
+@(private)
+_peer_pid :: proc(fd: posix.FD) -> (pid: i32, ok: bool) {
+	when ODIN_OS == .Darwin {
+		peer_pid: posix.pid_t
+		len := posix.socklen_t(size_of(peer_pid))
+		opt := posix.Sock_Option(LOCAL_PEERPID)
+		if posix.getsockopt(fd, SOL_LOCAL, opt, &peer_pid, &len) != .OK do return 0, false
+		return i32(peer_pid), true
+	} else {
+		cred: Peer_Cred
+		cred_len := posix.socklen_t(size_of(cred))
+		opt := posix.Sock_Option(SO_PEERCRED)
+		if posix.getsockopt(fd, posix.SOL_SOCKET, opt, &cred, &cred_len) != .OK do return 0, false
+		return i32(cred.pid), true
 	}
 }
 

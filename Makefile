@@ -37,7 +37,7 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all lua test-contrib test-program test-screen-model ipc-example test-session-proto test-history test-byte-ring term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput
+.PHONY: all lua test-contrib test-program test-screen-model ipc-example test-session-proto test-history test-byte-ring test-procinfo term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput
 
 all: term harness-features harness-render-terminal harness-composer
 
@@ -167,7 +167,7 @@ bench-session:
 bench-throughput: term
 	python3 -I scripts/stress/throughput.py -t $(OUT_DIR)/term $(ARGS)
 
-test: test-layers test-app test-screen-model test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-proto test-history test-byte-ring test-tabs test-multiplexer test-interaction test-ui test-composer test-render-contract test-gpu test-features test-e2e test-contrib
+test: test-layers test-app test-screen-model test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-proto test-history test-byte-ring test-procinfo test-tabs test-multiplexer test-interaction test-ui test-composer test-render-contract test-gpu test-features test-e2e test-contrib
 
 # term-contrib (programs and clients built only on Term's public surface,
 # https://github.com/dwlhm/term-contrib) runs its tests against this build, so
@@ -255,6 +255,9 @@ test-history:
 test-byte-ring:
 	$(ODIN) test src/core/byte_ring/tests $(TEST_FLAGS)
 
+test-procinfo:
+	$(ODIN) test src/platform/procinfo/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+
 test-tabs:
 	$(ODIN) test src/features/tabs/tests $(TEST_FLAGS)
 
@@ -336,6 +339,8 @@ check: $(LUA_LIB)
 	$(ODIN) check packages/state_sync/vt $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/ipc $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/shm $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check src/platform/procinfo $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) test src/platform/procinfo/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 	$(ODIN) check src/platform/ipc/example $(CHECK_FLAGS)
 	$(ODIN) test src/platform/ipc/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 	$(ODIN) check src/features/control $(CHECK_FLAGS) -no-entry-point
