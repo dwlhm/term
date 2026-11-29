@@ -32,6 +32,7 @@ core_viewer_request :: proc(c: ^Core, req: ^ipc.Request) {
 	case proto.MSG_LEASE_MODE:     core_viewer_lease_mode(c, req)
 	case proto.MSG_ELEMENTS:       core_viewer_elements(c, req)
 	case proto.MSG_NARROW:         core_viewer_narrow(c, req)
+	case proto.MSG_GUEST_START:    core_viewer_guest_start(c, req)
 	case proto.MSG_CLIENTS:        core_viewer_clients(c, req)
 	case proto.MSG_CLIENT_KICK:    core_viewer_client_kick(c, req)
 	case proto.MSG_CLIENT_DETACH:  core_viewer_client_detach(c, req)

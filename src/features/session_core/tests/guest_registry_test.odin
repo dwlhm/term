@@ -1,0 +1,129 @@
+package feature_session_core_tests
+
+// The guest registry (core_guest.odin) without a core: an entry is an
+// instance (pid and start time); only a live instance owns a tree; what a
+// guest registers is within what it has.
+
+import "core:os"
+import "core:sys/posix"
+import "core:testing"
+import "core:time"
+import core ".."
+import proto "../../session_proto"
+import pi "../../../platform/procinfo"
+
+@(private = "file")
+_sleeper :: proc(t: ^testing.T) -> (p: os.Process, id: pi.Proc_Id, ok: bool) {
+	err: os.Error
+	p, err = os.process_start({command = {"/bin/sleep", "30"}})
+	if !testing.expect(t, err == nil, "a child to register") do return
+	_, start_ns, got := pi.proc_info(i32(p.pid))
+	return p, {i32(p.pid), start_ns}, got
+}
+
+@(private = "file")
+_reap :: proc(p: os.Process) {
+	_ = os.process_kill(p)
+	_, _ = os.process_wait(p)
+}
+
+@(private = "file")
+_viewer_at :: proc(pid: i32) -> ^core.Core_Viewer {
+	v := new(core.Core_Viewer)
+	v^ = {used = true, contract = core.CORE_CONTRACT_LOCAL, local = true, principal = core.principal_of(core.CORE_PRINCIPAL_LOCAL), pid = pid}
+	return v
+}
+
+@(test)
+test_guest_join_follows_the_process_instance_not_the_pid :: proc(t: ^testing.T) {
+	child, id, ok := _sleeper(t)
+	if !ok do return
+	defer _reap(child)
+	gs := new(core.Core_Guests)
+	defer free(gs)
+	scratch: proto.Contract_Scratch
+	narrow := proto.narrow_contract(false, false, true, nil, 0, false, &scratch)
+	stale := pi.Proc_Id{id.pid, id.start_ns + 1} // the pid, reused by another process
+	_, err := core.core_guest_add(gs, stale, "old", 0, narrow, 0)
+	testing.expect_value(t, err, core.Guest_Add_Error.None)
+	testing.expect(t, core.core_guest_find(gs, {id}) == nil, "the same pid at another start time is no match")
+	v := _viewer_at(id.pid)
+	defer free(v)
+	core.core_guest_join(gs, v)
+	testing.expect(t, v.local && v.guest == 0, "a reused pid inherits nothing")
+	testing.expect_value(t, core.core_guest_count(gs), 0)
+
+	g, _ := core.core_guest_add(gs, id, "live", 0, narrow, 0)
+	testing.expect(t, core.core_guest_find(gs, {{pid = 1, start_ns = 1}, id}) == g, "an ancestor instance matches")
+	core.core_guest_join(gs, v)
+	testing.expect(t, !v.local && v.guest == g.id, "the live instance's process joins as its guest")
+	testing.expect(t, core.principal_text(&v.principal) == "live", "as the guest's name")
+	testing.expect(t, !proto.contract_allows(v.contract, {cls = .Act}, .Local), "with its contract")
+}
+
+@(test)
+test_guest_ends_with_its_process_and_an_unknown_pid_stays_local :: proc(t: ^testing.T) {
+	child, id, ok := _sleeper(t)
+	if !ok do return
+	gs := new(core.Core_Guests)
+	defer free(gs)
+	scratch: proto.Contract_Scratch
+	_, err := core.core_guest_add(gs, id, "gone", 0, proto.narrow_contract(false, false, true, nil, 0, false, &scratch), 0)
+	testing.expect_value(t, err, core.Guest_Add_Error.None)
+	core.core_guest_sweep(gs)
+	testing.expect_value(t, core.core_guest_count(gs), 1)
+	_reap(child)
+	core.core_guest_sweep(gs)
+	testing.expect_value(t, core.core_guest_count(gs), 0)
+
+}
+
+@(test)
+test_guest_unknown_pid_keeps_the_local_grant_and_a_full_registry_is_busy :: proc(t: ^testing.T) {
+	gs := new(core.Core_Guests)
+	defer free(gs)
+	self := i32(posix.getpid())
+	_, start_ns, _ := pi.proc_info(self)
+	scratch: proto.Contract_Scratch
+	narrow := proto.narrow_contract(false, false, true, nil, 0, false, &scratch)
+	_, err := core.core_guest_add(gs, {self, start_ns}, "me", 0, narrow, 0)
+	testing.expect_value(t, err, core.Guest_Add_Error.None)
+	unknown := _viewer_at(0)
+	defer free(unknown)
+	core.core_guest_join(gs, unknown)
+	testing.expect(t, unknown.local && unknown.guest == 0, "pid 0 (unknown) is the local owner")
+	known := _viewer_at(self)
+	defer free(known)
+	core.core_guest_join(gs, known)
+	testing.expect(t, !known.local && known.guest != 0, "the same process with a known pid is its guest")
+	for i in 1 ..< core.CORE_MAX_GUESTS do core.core_guest_add(gs, {i32(i) + 1_000_000, 1}, "x", 0, narrow, 0)
+	_, err = core.core_guest_add(gs, {1_000_000, 1}, "one more", 0, narrow, 0)
+	testing.expect_value(t, err, core.Guest_Add_Error.Full)
+}
+
+@(private = "file")
+_parents :: proc(s: ^[4]proto.Contract_Scratch) -> (cs: [4]proto.Contract) {
+	cs[0] = proto.narrow_contract(false, false, true, nil, 0, false, &s[0])
+	cs[1] = proto.narrow_contract(true, false, true, nil, 0, false, &s[1])
+	cs[2] = proto.narrow_contract(true, true, false, {1, 2}, 10 * time.Second, false, &s[2])
+	cs[3] = proto.narrow_contract(true, false, false, {2}, 5 * time.Second, true, &s[3])
+	return
+}
+
+// G-L3: whatever a guest asks for, what it gets is within its parent.
+@(test)
+test_guest_registered_by_a_guest_is_within_its_parent :: proc(t: ^testing.T) {
+	ps, cs: [4]proto.Contract_Scratch
+	parents, asked := _parents(&ps), _parents(&cs)
+	for parent in parents do for want in asked {
+		v := _viewer_at(1)
+		v.local, v.contract, v.granted_at = false, parent, 0
+		got := core.core_guest_effective(v, want, 1_000_000)
+		testing.expect(t, proto.contract_within(got, parent, .Local), "the effective contract is within the parent's")
+		free(v)
+	}
+	owner := _viewer_at(1)
+	defer free(owner)
+	got := core.core_guest_effective(owner, asked[1], 0)
+	testing.expect(t, proto.contract_within(got, asked[1], .Local) && proto.contract_within(asked[1], got, .Local), "the local owner gets what it asks for")
+}

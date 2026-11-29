@@ -7,11 +7,29 @@ package feature_session_core
 import proto "../session_proto"
 import ipc "../../platform/ipc"
 
+// Core_Viewer: one peer of the session Server (a window or a CLI), from
+// Peer_Joined to Peer_Left. Requests it left open answer nobody.
+Core_Viewer :: struct {
+	used:       bool,
+	peer:       ipc.Peer,
+	role:       proto.Stream_Role,
+	contract:   proto.Contract,
+	guest_kind: proto.Guest_Kind,
+	keep:       proto.Contract_Keep, // contract's guests and targets live here
+	local:      bool, // the built-in local transport's contract, until it narrows
+	principal:  Principal,
+	granted_at: i64,
+	active_ns:  i64, // it last sent anything
+	used_counts: [proto.Grant_Class]u32,
+	pid:        i32, // the process that connected; 0 = unknown
+	guest:      u32, // the Core_Guest it joined through; 0 = none
+}
+
 // core_viewer_events serves what the Server has after a wait.
 core_viewer_events :: proc(c: ^Core) {
 	for ev in ipc.server_next(&c.srv) {
 		switch e in ev {
-		case ipc.Peer_Joined:  _viewer_join(c, e.peer, proto.Stream_Role(e.role))
+		case ipc.Peer_Joined:  _viewer_join(c, e.peer, proto.Stream_Role(e.role), e.pid)
 		case ipc.Peer_Left:    _viewer_drop(c, e.peer)
 		case ipc.Request:
 			req := e
@@ -30,10 +48,11 @@ core_viewer_of :: proc(c: ^Core, peer: ipc.Peer) -> ^Core_Viewer {
 	return nil
 }
 
-// _viewer_join: the Server admits at most CORE_MAX_VIEWERS peers, and Left
+// _viewer_join: a process inside a registered guest's tree joins with that
+// guest's contract (core_guest.odin), any other with the local one. The Server admits at most CORE_MAX_VIEWERS peers, and Left
 // comes before the Joined that reuses a place.
 @(private = "file")
-_viewer_join :: proc(c: ^Core, peer: ipc.Peer, role: proto.Stream_Role) {
+_viewer_join :: proc(c: ^Core, peer: ipc.Peer, role: proto.Stream_Role, pid: i32) {
 	for &v in c.viewers {
 		if v.used do continue
 		v = {
@@ -46,7 +65,9 @@ _viewer_join :: proc(c: ^Core, peer: ipc.Peer, role: proto.Stream_Role) {
 			principal  = principal_of(CORE_PRINCIPAL_LOCAL),
 			granted_at = _now(),
 			active_ns  = _now(),
+			pid        = pid,
 		}
+		core_guest_join(&c.guests, &v)
 		return
 	}
 }

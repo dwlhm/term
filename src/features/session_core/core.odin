@@ -113,22 +113,6 @@ core_session_name :: proc(s: ^Core_Session) -> string {
 	return string(s.name_buf[:s.name_len])
 }
 
-// Core_Viewer: one peer of the session Server (a window or a CLI), from
-// Peer_Joined to Peer_Left. Requests it left open answer nobody.
-Core_Viewer :: struct {
-	used:       bool,
-	peer:       ipc.Peer,
-	role:       proto.Stream_Role,
-	contract:   proto.Contract,
-	guest_kind: proto.Guest_Kind,
-	keep:       proto.Contract_Keep, // contract's guests and targets live here
-	local:      bool, // the built-in local transport's contract, until it narrows
-	principal:  Principal,
-	granted_at: i64,
-	active_ns:  i64, // it last sent anything
-	used_counts: [proto.Grant_Class]u32,
-}
-
 // Core_List: a LIST waiting (≤ CORE_PROC_WAIT_MS) for fresh foreground info.
 Core_List :: struct {
 	used:   bool,
@@ -150,6 +134,7 @@ Core :: struct {
 	holders:     [CORE_MAX_HOLDERS]Core_Holder,
 	sessions:    [CORE_MAX_SESSIONS]Core_Session,
 	viewers:     [CORE_MAX_VIEWERS]Core_Viewer,
+	guests:      Core_Guests, // core_guest.odin
 	lists:       [CORE_MAX_LISTS]Core_List,
 	watchers:    [CORE_MAX_WATCHERS]Core_Watcher,
 	settles:     [CORE_MAX_SETTLES]Core_Settle,

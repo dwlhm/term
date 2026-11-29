@@ -17,6 +17,8 @@ MSG_LEASE_EVENT     :: u8(95)  // Lease_Event, core → the lease owner, wheneve
 MSG_V_TAKEOVER      :: u8(109) // viewer → core on an attach channel: the person took the session back
 MSG_ELEMENTS        :: u8(110) // u32 session → MSG_ELEMENTS_RESULT | MSG_FAIL
 MSG_NARROW          :: u8(116) // Narrow_Request → MSG_OK | MSG_FAIL 9 (it would widen): this connection's grant (D15, D21)
+MSG_GUEST_START     :: u8(124) // Guest_Start_Request → MSG_GUEST_STARTED | MSG_FAIL 3 (no such live process) · 9 (not the sender's own tree) · 5 (registry full): a process tree's contract (G-L3)
+MSG_GUEST_STARTED   :: u8(81)  // u32 guest id
 MSG_CLIENTS         :: u8(117) // (empty) → MSG_CLIENTS_RESULT: every connected client (local transport only)
 MSG_CLIENT_KICK     :: u8(118) // u32 client → MSG_OK | MSG_FAIL 1: drop that client
 MSG_CLIENT_DETACH   :: u8(119) // u32 client · u32 session (0 = all) → MSG_OK | MSG_FAIL 1: end its attaches

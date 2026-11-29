@@ -54,6 +54,10 @@ _format_audit_line :: proc(e: proto.Audit_Entry, allocator := context.temp_alloc
 		strings.write_string(&b, ",\"target\":")
 		strings.write_u64(&b, u64(e.target))
 	}
+	if e.pid > 0 {
+		strings.write_string(&b, ",\"pid\":")
+		strings.write_i64(&b, i64(e.pid))
+	}
 	if len(e.reason) > 0 {
 		strings.write_string(&b, ",\"reason\":")
 		_write_json_str(&b, e.reason)

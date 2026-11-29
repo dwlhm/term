@@ -30,6 +30,15 @@ CORE_CONTRACT_LOCAL :: proto.Contract{
 	message = {omitted = false, rule = {sessions = {kind = .Any}, expiry = {use_limit = .Unlimited, local_only = true}}},
 }
 
+CORE_CONTRACT_NONE :: proto.Contract{
+	spawn   = {omitted = true},
+	observe = {omitted = true},
+	act     = {omitted = true},
+	kill    = {omitted = true},
+	shape   = {omitted = true},
+	message = {omitted = true},
+}
+
 principal_of :: proc(name: string) -> (p: Principal) {
 	p.len = u8(copy(p.buf[:], name))
 	return
@@ -169,7 +178,6 @@ _resolve_target :: proc(c: ^Core, v: ^Core_Viewer, req: ^ipc.Request, scoped: bo
 	return
 }
 
-@(private = "file")
 _principal_problem :: proc(name: string) -> string {
 	if len(name) > proto.NARROW_PRINCIPAL_MAX do return fmt.tprintf("a principal is at most %d bytes", proto.NARROW_PRINCIPAL_MAX)
 	if name == CORE_PRINCIPAL_LOCAL do return "the principal \"local\" belongs to the local transport"
@@ -179,7 +187,7 @@ _principal_problem :: proc(name: string) -> string {
 }
 
 @(rodata)
-CORE_UNGATED_REQUESTS := [?]u8{proto.MSG_LIST, proto.MSG_NARROW}
+CORE_UNGATED_REQUESTS := [?]u8{proto.MSG_LIST, proto.MSG_NARROW, proto.MSG_GUEST_START}
 
 // _action_of: what a request does (gated = false: anyone may send it;
 // scoped = its body starts with the session it acts on).

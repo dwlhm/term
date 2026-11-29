@@ -73,6 +73,16 @@ Narrow_Request :: struct {
 	principal: string, // ≤ NARROW_PRINCIPAL_MAX bytes, printable, never "local"; a view into the body
 }
 
+// Guest_Start_Request: the process instance (pid and start time, which
+// survives pid reuse) whose tree acts under contract from now on, as name.
+// The core keeps the intersection with the sender's own contract (G-L3).
+Guest_Start_Request :: struct {
+	pid:      u32,
+	start_ns: i64,
+	name:     string, // as NARROW's principal, but never empty; a view into the body
+	contract: Contract,
+}
+
 NARROW_PRINCIPAL_MAX :: 64
 
 NARROW_MAX_SESSIONS :: 64

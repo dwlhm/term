@@ -97,14 +97,7 @@ core_viewer_client_revoke :: proc(c: ^Core, req: ^ipc.Request) {
 	cid := core_client_id(req.peer)
 	caller_p := principal_text(&caller.principal) if caller != nil else ""
 	core_audit(c, {event = "revoke", client = cid, principal = caller_p, kind = req.kind, target = id})
-	none := proto.Contract{}
-	none.spawn = {omitted = true}
-	none.observe = {omitted = true}
-	none.act = {omitted = true}
-	none.kill = {omitted = true}
-	none.shape = {omitted = true}
-	none.message = {omitted = true}
-	v.contract = none
+	v.contract = CORE_CONTRACT_NONE
 	v.local = false
 	ipc.reply(&c.srv, req^) // first: the client may be the one asking
 	for &s in c.sessions do if s.used {

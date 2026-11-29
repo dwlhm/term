@@ -22,6 +22,7 @@ Audit_Entry :: struct {
 	class:     string,
 	session:   u32,
 	target:    u32,
+	pid:       i32,
 	reason:    string,
 }
 

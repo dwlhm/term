@@ -125,6 +125,20 @@ dec_narrow :: proc(r: ^ipc.Wire_Reader) -> (m: Narrow_Request) {
 	return
 }
 
+enc_guest_start :: proc(w: ^ipc.Wire_Writer, m: Guest_Start_Request) {
+	ipc.ww_u32(w, m.pid); ipc.ww_i64(w, m.start_ns); ipc.ww_str(w, m.name)
+	enc_contract(w, m.contract)
+}
+
+// dec_guest_start: like dec_narrow, the contract lives in static scratch until
+// the receiver keeps it.
+dec_guest_start :: proc(r: ^ipc.Wire_Reader) -> (m: Guest_Start_Request) {
+	@(static) scratch: Contract_Scratch
+	m.pid, m.start_ns, m.name = ipc.wr_u32(r), ipc.wr_i64(r), ipc.wr_str(r)
+	m.contract = dec_contract(r, &scratch)
+	return
+}
+
 enc_client_row :: proc(w: ^ipc.Wire_Writer, m: Client_Row) {
 	ipc.ww_u32(w, m.id); ipc.ww_u8(w, u8(m.role)); ipc.ww_bool(w, m.control); ipc.ww_bool(w, m.local)
 	ipc.ww_str(w, m.principal); ipc.ww_u32(w, m.idle_s)
