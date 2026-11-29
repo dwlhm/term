@@ -7,7 +7,7 @@ CONTRACT_GUESTS_MAX :: 8
 
 Contract_Scratch :: struct {
 	guests:  [CONTRACT_GUESTS_MAX]string,
-	targets: [5][NARROW_MAX_SESSIONS]Session_Target,
+	targets: [5][2][NARROW_MAX_SESSIONS]Session_Target,
 }
 
 enc_expiry :: proc(w: ^ipc.Wire_Writer, e: Expiry_Field) {
@@ -33,40 +33,47 @@ dec_expiry :: proc(r: ^ipc.Wire_Reader) -> (e: Expiry_Field) {
 }
 
 enc_sess_rule :: proc(w: ^ipc.Wire_Writer, s: Sess_Rule) {
-	ipc.ww_u8(w, u8(s.sessions.kind))
-	ipc.ww_bool(w, s.sessions.own_only)
-	if len(s.sessions.targets) > NARROW_MAX_SESSIONS {
-		w.ok = false
-		return
-	}
-	ipc.ww_u32(w, u32(len(s.sessions.targets)))
-	for t in s.sessions.targets {
-		ipc.ww_u32(w, t.id)
-		ipc.ww_str(w, t.name)
-	}
+	ipc.ww_bool(w, s.sessions.any)
+	ipc.ww_bool(w, s.sessions.own)
+	_enc_targets(w, s.sessions.targets)
+	_enc_targets(w, s.sessions.owned_targets)
 	enc_expiry(w, s.expiry)
 }
 
-dec_sess_rule :: proc(r: ^ipc.Wire_Reader, scratch: []Session_Target) -> (s: Sess_Rule) {
-	sk := ipc.wr_u8(r)
-	if sk > u8(Sessions_Kind.List) {
-		r.ok = false
+@(private = "file")
+_enc_targets :: proc(w: ^ipc.Wire_Writer, targets: []Session_Target) {
+	if len(targets) > NARROW_MAX_SESSIONS {
+		w.ok = false
 		return
 	}
-	s.sessions.kind = Sessions_Kind(sk)
-	s.sessions.own_only = ipc.wr_bool(r)
+	ipc.ww_u32(w, u32(len(targets)))
+	for t in targets {
+		ipc.ww_u32(w, t.id)
+		ipc.ww_str(w, t.name)
+	}
+}
+
+dec_sess_rule :: proc(r: ^ipc.Wire_Reader, targets, owned: []Session_Target) -> (s: Sess_Rule) {
+	s.sessions.any = ipc.wr_bool(r)
+	s.sessions.own = ipc.wr_bool(r)
+	s.sessions.targets = _dec_targets(r, targets)
+	s.sessions.owned_targets = _dec_targets(r, owned)
+	s.expiry = dec_expiry(r)
+	return
+}
+
+@(private = "file")
+_dec_targets :: proc(r: ^ipc.Wire_Reader, scratch: []Session_Target) -> []Session_Target {
 	n := int(ipc.wr_u32(r))
-	if n > NARROW_MAX_SESSIONS {
+	if n > NARROW_MAX_SESSIONS || n > len(scratch) {
 		r.ok = false
-		return
+		return nil
 	}
 	for i in 0 ..< n {
 		scratch[i].id = ipc.wr_u32(r)
 		scratch[i].name = ipc.wr_str(r)
 	}
-	s.sessions.targets = scratch[:n]
-	s.expiry = dec_expiry(r)
-	return
+	return scratch[:n]
 }
 
 enc_sess_entry :: proc(w: ^ipc.Wire_Writer, e: Entry(Sess_Rule)) {
@@ -74,9 +81,9 @@ enc_sess_entry :: proc(w: ^ipc.Wire_Writer, e: Entry(Sess_Rule)) {
 	if !e.omitted do enc_sess_rule(w, e.rule)
 }
 
-dec_sess_entry :: proc(r: ^ipc.Wire_Reader, scratch: []Session_Target) -> (e: Entry(Sess_Rule)) {
+dec_sess_entry :: proc(r: ^ipc.Wire_Reader, targets, owned: []Session_Target) -> (e: Entry(Sess_Rule)) {
 	e.omitted = ipc.wr_bool(r)
-	if !e.omitted do e.rule = dec_sess_rule(r, scratch)
+	if !e.omitted do e.rule = dec_sess_rule(r, targets, owned)
 	return
 }
 
@@ -114,10 +121,10 @@ dec_contract :: proc(r: ^ipc.Wire_Reader, scratch: ^Contract_Scratch) -> (c: Con
 		c.spawn.rule.max.limit = ipc.wr_u32(r)
 		c.spawn.rule.expiry = dec_expiry(r)
 	}
-	c.observe = dec_sess_entry(r, scratch.targets[0][:])
-	c.act = dec_sess_entry(r, scratch.targets[1][:])
-	c.kill = dec_sess_entry(r, scratch.targets[2][:])
-	c.shape = dec_sess_entry(r, scratch.targets[3][:])
-	c.message = dec_sess_entry(r, scratch.targets[4][:])
+	c.observe = dec_sess_entry(r, scratch.targets[0][0][:], scratch.targets[0][1][:])
+	c.act = dec_sess_entry(r, scratch.targets[1][0][:], scratch.targets[1][1][:])
+	c.kill = dec_sess_entry(r, scratch.targets[2][0][:], scratch.targets[2][1][:])
+	c.shape = dec_sess_entry(r, scratch.targets[3][0][:], scratch.targets[3][1][:])
+	c.message = dec_sess_entry(r, scratch.targets[4][0][:], scratch.targets[4][1][:])
 	return
 }

@@ -65,43 +65,32 @@ target_matches :: proc(t: Session_Target, req: Guest_Req) -> bool {
 	return true
 }
 
+sess_empty :: proc(s: Sessions_Field) -> bool {
+	return !s.any && !s.own && len(s.targets) == 0 && len(s.owned_targets) == 0
+}
+
 sess_allows :: proc(s: Sessions_Field, req: Guest_Req) -> bool {
-	#partial switch s.kind {
-	case .Missing:
-		return false
-	case .Any:
-		return true
-	case .Own:
-		return req.target_own
-	case .List:
-		if s.own_only && !req.target_own do return false
-		for t in s.targets {
+	if s.any do return true
+	if s.own && req.target_own do return true
+	for t in s.targets {
+		if target_matches(t, req) do return true
+	}
+	if req.target_own {
+		for t in s.owned_targets {
 			if target_matches(t, req) do return true
 		}
-		return false
 	}
 	return false
 }
 
 sess_inter :: proc(a, b: Sessions_Field, allocator := context.allocator) -> Sessions_Field {
-	if a.kind == .Missing || b.kind == .Missing do return {kind = .Missing}
-	if a.kind == .Any do return contract_clone_sessions(b, allocator)
-	if b.kind == .Any do return contract_clone_sessions(a, allocator)
-	if a.kind == .Own && b.kind == .Own do return {kind = .Own}
-	if a.kind == .List && b.kind == .List {
-		return _sess_list_inter(a, b, allocator)
-	}
-	if a.kind == .Own && b.kind == .List {
-		res := contract_clone_sessions(b, allocator)
-		res.own_only = true
-		return res
-	}
-	if a.kind == .List && b.kind == .Own {
-		res := contract_clone_sessions(a, allocator)
-		res.own_only = true
-		return res
-	}
-	return {kind = .Missing}
+	if sess_empty(a) || sess_empty(b) do return {}
+	res: Sessions_Field
+	res.any = a.any && b.any
+	res.own = (a.any || a.own) && (b.any || b.own)
+	res.targets = _inter_targets(a.targets, b.targets, a.any, b.any, allocator)
+	res.owned_targets = _inter_owned(a, b, allocator)
+	return res
 }
 
 @(private = "file")
@@ -129,24 +118,55 @@ _target_inter :: proc(at, bt: Session_Target, allocator: runtime.Allocator) -> (
 }
 
 @(private = "file")
-_sess_list_inter :: proc(a, b: Sessions_Field, allocator: runtime.Allocator) -> Sessions_Field {
+_inter_targets :: proc(a, b: []Session_Target, a_any, b_any: bool, allocator: runtime.Allocator) -> []Session_Target {
+	if a_any && b_any do return nil
+	if a_any do return contract_clone_sessions({targets = b}, allocator).targets
+	if b_any do return contract_clone_sessions({targets = a}, allocator).targets
 	matched := make([dynamic]Session_Target, allocator)
-	for at in a.targets {
-		for bt in b.targets {
+	for at in a {
+		for bt in b {
 			t, ok := _target_inter(at, bt, allocator)
-			if !ok do continue
-			dup := false
-			for m in matched {
-				if m.id == t.id && m.name == t.name {
-					dup = true
-					break
-				}
-			}
-			if !dup do append(&matched, t)
+			if ok && !_has_target(matched[:], t) do append(&matched, t)
 		}
 	}
-	if len(matched) == 0 do return {kind = .Missing}
-	return {kind = .List, own_only = (a.own_only || b.own_only), targets = matched[:]}
+	return matched[:]
+}
+
+@(private = "file")
+_inter_owned :: proc(a, b: Sessions_Field, allocator: runtime.Allocator) -> []Session_Target {
+	lists := [4][]Session_Target{a.targets, a.owned_targets, b.targets, b.owned_targets}
+	candidates := make([dynamic]Session_Target, allocator)
+	for list in lists {
+		for t in list {
+			if !_has_target(candidates[:], t) do append(&candidates, t)
+		}
+	}
+	out := make([dynamic]Session_Target, allocator)
+	for t in candidates {
+		if _sess_may_allow(a, t) && _sess_may_allow(b, t) do append(&out, t)
+	}
+	return out[:]
+}
+
+@(private = "file")
+_sess_may_allow :: proc(s: Sessions_Field, t: Session_Target) -> bool {
+	if s.any || s.own do return true
+	req := Guest_Req{session_id = t.id, session_name = t.name}
+	for x in s.targets {
+		if target_matches(x, req) do return true
+	}
+	for x in s.owned_targets {
+		if target_matches(x, req) do return true
+	}
+	return false
+}
+
+@(private = "file")
+_has_target :: proc(list: []Session_Target, t: Session_Target) -> bool {
+	for x in list {
+		if x.id == t.id && x.name == t.name do return true
+	}
+	return false
 }
 
 spawn_inter :: proc(gk: Guest_Kind, a, b: Entry(Spawn_Rule)) -> Entry(Spawn_Rule) {
@@ -161,7 +181,7 @@ sess_entry_inter :: proc(gk: Guest_Kind, a, b: Entry(Sess_Rule), allocator := co
 	if a.omitted || b.omitted do return {omitted = true}
 	s := sess_inter(a.rule.sessions, b.rule.sessions, allocator)
 	ex := exp_inter(a.rule.expiry, b.rule.expiry, gk)
-	if s.kind == .Missing || ex.use_limit == .Missing do return {omitted = true}
+	if sess_empty(s) || ex.use_limit == .Missing do return {omitted = true}
 	return {omitted = false, rule = {sessions = s, expiry = ex}}
 }
 

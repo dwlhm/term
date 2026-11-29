@@ -166,11 +166,11 @@ test_G_L2_empty_field_denied :: proc(t: ^testing.T) {
 	}
 	v.contract.observe = {
 		omitted = false,
-		rule = {sessions = {kind = .Missing}, expiry = {use_limit = .Unlimited, duration = time.Hour}},
+		rule = {sessions = {}, expiry = {use_limit = .Unlimited, duration = time.Hour}},
 	}
 	v.contract.act = {
 		omitted = false,
-		rule = {sessions = {kind = .Missing}, expiry = {use_limit = .Unlimited, duration = time.Hour}},
+		rule = {sessions = {}, expiry = {use_limit = .Unlimited, duration = time.Hour}},
 	}
 
 	req_spawn := proto.Guest_Req{cls = .Spawn, used = 0, now = 0}

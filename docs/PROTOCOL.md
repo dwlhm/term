@@ -18,7 +18,7 @@ starts it when nothing runs.
 
 ## Framing and encoding
 
-Wire version **0.11.0** (the session link; the core ↔ holder link stays 0.0.2).
+Wire version **0.12.0** (the session link; the core ↔ holder link stays 0.0.2).
 A frame is `[kind u8][channel u32][length u32][payload]`, 9-byte header, at
 most 1 MiB of payload. Requests and answers use channel 0. Every integer is
 little-endian. `bool` is one byte (0 or 1). `str` is a `u32` byte length
@@ -45,7 +45,7 @@ no `req`:
 
 | field | type | value |
 |---|---|---|
-| version | u32 | `0x000B00` (major<<16 · minor<<8 · patch = 0.11.0) |
+| version | u32 | `0x000C00` (major<<16 · minor<<8 · patch = 0.12.0) |
 | role | u8 | 4 (a client: `Cli`); 5 `Derived` is a tier the core started (history), which does not keep an idle core alive |
 | caps | u64 | 0 |
 | build | str | anything (informational) |
@@ -86,9 +86,12 @@ alone.
 leaves the connection only that, for good. The contract is u8 n · n × str
 guest · bool spawn omitted, and if not omitted: bool max present · u32 max ·
 expiry; then five session entries in the order observe, act, kill, shape,
-message, each bool omitted, and if not omitted: u8 sessions kind (0 missing ·
-1 own · 2 any · 3 list) · bool own only · u32 n (≤ 64) · n × (u32 id · str
-name) · expiry. An expiry is u8 use limit (0 missing · 1 once · 2 instance · 3
+message, each bool omitted, and if not omitted: sessions as bool any · bool
+own · u32 n targets (≤ 64) · n × (u32 id · str name) · u32 n owned targets
+(≤ 64) · n × (u32 id · str name) · expiry. A session is allowed when any, or
+own and the target is owned, or it is in targets, or it is in owned targets
+and owned. The zero sessions field (`any` and `own` false, both lists empty)
+allows nothing. An expiry is u8 use limit (0 missing · 1 once · 2 instance · 3
 unlimited) · i64 duration in ns (0 = none, never negative) · bool local only.
 A duration counts from the moment the core accepts the NARROW, so a later
 NARROW is checked against what is left of the first. The core keeps the
@@ -400,7 +403,7 @@ to stdout, then carries bytes between its stdin/stdout and that connection
 until either side ends:
 
 ```
-term-stdio 1 <session link version, e.g. 0.11.0> <observe|control>\n
+term-stdio 1 <session link version, e.g. 0.12.0> <observe|control>\n
 ```
 
 After the line, the pipe *is* the session link past HELLO: send frames with

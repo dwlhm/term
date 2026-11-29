@@ -41,6 +41,7 @@ _clients_query :: proc(conn: ^Cli) -> (rows: []proto.Client_Row, code: proto.Fai
 
 @test
 test_G_L9_audit_deny_narrow_and_client_actions :: proc(t: ^testing.T) {
+	before := len(_read_audit_lines()) // the log is shared by every test of the run
 	tiers := tiers_start()
 	defer testing.expect(t, tiers_stop(tiers), "tiers end")
 
@@ -105,7 +106,8 @@ test_G_L9_audit_deny_narrow_and_client_actions :: proc(t: ^testing.T) {
 	testing.expect(t, okk && fk.kind == proto.MSG_OK, "admin kick ok")
 
 	// Verify audit entries
-	lines := _read_audit_lines()
+	all := _read_audit_lines()
+	lines := all[min(before, len(all)):]
 	testing.expect(t, len(lines) >= 7, "at least 7 audit lines expected")
 	_verify_audit_entries(t, lines, id, guest_id)
 }

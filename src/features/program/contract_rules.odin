@@ -38,26 +38,42 @@ contract_push_table :: proc(L: ^lua.State, c: proto.Contract) {
 _push_sess_entry :: proc(L: ^lua.State, name: string, entry: proto.Entry(proto.Sess_Rule)) {
 	if entry.omitted do return
 	lua.createtable(L, 0, 2)
-	#partial switch entry.rule.sessions.kind {
-	case .Own:
-		lua.pushstring(L, "own")
-	case .Any:
-		lua.pushstring(L, "any")
-	case .List:
-		lua.createtable(L, i32(len(entry.rule.sessions.targets)), 0)
-		for t, i in entry.rule.sessions.targets {
-			if t.id > 0 do lua.pushinteger(L, lua.Integer(t.id))
-			else do lua.pushstring(L, t.name)
-			lua.rawseti(L, -2, lua.Integer(i + 1))
-		}
-	case:
-		lua.pushnil(L)
-	}
+	_push_sessions(L, entry.rule.sessions)
 	lua.setfield(L, -2, "sessions")
 	lua.pushstring(L, proto.format_expiry(entry.rule.expiry))
 	lua.setfield(L, -2, "expiry")
 	c_name := strings.clone_to_cstring(name, context.temp_allocator)
 	lua.setfield(L, -2, c_name)
+}
+
+@(private = "file")
+_push_sessions :: proc(L: ^lua.State, s: proto.Sessions_Field) {
+	if s.any || (!s.own && len(s.targets) == 0 && len(s.owned_targets) == 0) {
+		lua.pushstring(L, "any" if s.any else "")
+		return
+	}
+	if s.own && len(s.targets) == 0 && len(s.owned_targets) == 0 {
+		lua.pushstring(L, "own")
+		return
+	}
+	lua.createtable(L, i32(len(s.targets)), 2)
+	if s.own {
+		lua.pushboolean(L, 1)
+		lua.setfield(L, -2, "own")
+	}
+	for t, i in s.targets do _push_target(L, t, lua.Integer(i + 1))
+	if len(s.owned_targets) > 0 {
+		lua.createtable(L, i32(len(s.owned_targets)), 0)
+		for t, i in s.owned_targets do _push_target(L, t, lua.Integer(i + 1))
+		lua.setfield(L, -2, "owned")
+	}
+}
+
+@(private = "file")
+_push_target :: proc(L: ^lua.State, t: proto.Session_Target, at: lua.Integer) {
+	if t.id > 0 do lua.pushinteger(L, lua.Integer(t.id))
+	else do lua.pushstring(L, t.name)
+	lua.rawseti(L, -2, at)
 }
 
 @(private)
@@ -112,7 +128,7 @@ _parse_sess_rule :: proc(L: ^lua.State, idx: c.int, cls_name: string, entry: ^pr
 	}
 	sf, sok := _parse_sessions_field(L, -1, cls_name, allocator)
 	lua.pop(L, 1)
-	if !sok do return sf.kind == .Missing ? fmt.tprintf("class '%s': invalid sessions", cls_name) : "", false
+	if !sok do return proto.sess_empty(sf) ? fmt.tprintf("class '%s': invalid sessions", cls_name) : "", false
 
 	lua.getfield(L, idx, "expiry")
 	if lua.type(L, -1) != .String {
@@ -130,41 +146,70 @@ _parse_sess_rule :: proc(L: ^lua.State, idx: c.int, cls_name: string, entry: ^pr
 }
 
 @(private = "file")
-_parse_sessions_field :: proc(L: ^lua.State, idx: c.int, cls_name: string, allocator: runtime.Allocator) -> (proto.Sessions_Field, bool) {
+_parse_sessions_field :: proc(L: ^lua.State, idx: c.int, cls_name: string, allocator: runtime.Allocator) -> (sf: proto.Sessions_Field, ok: bool) {
 	if lua.type(L, idx) == .String {
 		s := lua.tostring(L, idx)
-		if s == "own" do return {kind = .Own}, true
-		if s == "any" do return {kind = .Any}, true
-		return {kind = .Missing}, false
+		if s == "own" do return {own = true}, true
+		if s == "any" do return {any = true}, true
+		return {}, false
 	}
-	if lua.type(L, idx) == .Table {
-		n := int(lua.rawlen(L, idx))
-		if n == 0 do return {kind = .Missing}, false
-		targets := make([]proto.Session_Target, n, allocator)
-		for i in 1 ..= n {
-			lua.rawgeti(L, idx, lua.Integer(i))
-			#partial switch lua.type(L, -1) {
-			case .Number:
-				id := lua.tointegerx(L, -1, nil)
-				if id <= 0 {
-					lua.pop(L, 1)
-					return {kind = .Missing}, false
-				}
-				targets[i - 1] = {id = u32(id)}
-			case .String:
-				name := strings.clone(lua.tostring(L, -1), allocator)
-				if len(name) == 0 {
-					lua.pop(L, 1)
-					return {kind = .Missing}, false
-				}
-				targets[i - 1] = {name = name}
-			case:
-				lua.pop(L, 1)
-				return {kind = .Missing}, false
-			}
-			lua.pop(L, 1)
-		}
-		return {kind = .List, targets = targets}, true
+	if lua.type(L, idx) != .Table do return {}, false
+	sf.own = _lua_bool_field(L, idx, "own")
+	sf.owned_targets, ok = _lua_owned_targets(L, idx, allocator)
+	if !ok do return {}, false
+	n := int(lua.rawlen(L, idx))
+	if n == 0 && !sf.own && len(sf.owned_targets) == 0 do return {}, false
+	targets := make([]proto.Session_Target, n, allocator)
+	for i in 1 ..= n {
+		lua.rawgeti(L, idx, lua.Integer(i))
+		t, good := _lua_target(L, allocator)
+		if !good do return {}, false
+		targets[i - 1] = t
 	}
-	return {kind = .Missing}, false
+	sf.targets = targets
+	return sf, true
+}
+
+@(private = "file")
+_lua_bool_field :: proc(L: ^lua.State, idx: c.int, key: cstring) -> bool {
+	lua.getfield(L, idx, key)
+	v := lua.toboolean(L, -1) != 0
+	lua.pop(L, 1)
+	return v
+}
+
+@(private = "file")
+_lua_owned_targets :: proc(L: ^lua.State, idx: c.int, allocator: runtime.Allocator) -> (targets: []proto.Session_Target, ok: bool) {
+	lua.getfield(L, idx, "owned")
+	defer lua.pop(L, 1)
+	if lua.type(L, -1) == .Nil do return nil, true
+	if lua.type(L, -1) != .Table do return nil, false
+	n := int(lua.rawlen(L, -1))
+	if n == 0 do return nil, false
+	targets = make([]proto.Session_Target, n, allocator)
+	for i in 1 ..= n {
+		lua.rawgeti(L, -1, lua.Integer(i))
+		t, good := _lua_target(L, allocator)
+		if !good do return nil, false
+		targets[i - 1] = t
+	}
+	return targets, true
+}
+
+@(private = "file")
+_lua_target :: proc(L: ^lua.State, allocator: runtime.Allocator) -> (t: proto.Session_Target, ok: bool) {
+	#partial switch lua.type(L, -1) {
+	case .Number:
+		id := lua.tointegerx(L, -1, nil)
+		if id <= 0 do break
+		defer lua.pop(L, 1)
+		return {id = u32(id)}, true
+	case .String:
+		name := strings.clone(lua.tostring(L, -1), allocator)
+		if len(name) == 0 do break
+		defer lua.pop(L, 1)
+		return {name = name}, true
+	}
+	lua.pop(L, 1)
+	return {}, false
 }

@@ -73,8 +73,8 @@ test_grant_use_expiry_once :: proc(t: ^testing.T) {
 	defer rig_destroy(&r)
 	i, v := _open_viewer(&r)
 	v.contract = {}
-	v.contract.act = {omitted = false, rule = {sessions = {kind = .Any}, expiry = {use_limit = .Once, local_only = true}}}
-	v.contract.observe = {omitted = false, rule = {sessions = {kind = .Any}, expiry = {use_limit = .Unlimited, local_only = true}}}
+	v.contract.act = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Once, local_only = true}}}
+	v.contract.observe = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, local_only = true}}}
 
 	b_send: [16]u8
 	w_send := ipc.wire_writer(b_send[:])
@@ -104,7 +104,7 @@ test_grant_use_instance_and_reset :: proc(t: ^testing.T) {
 	defer rig_destroy(&r)
 	i, v := _open_viewer(&r)
 	v.contract = {}
-	v.contract.act = {omitted = false, rule = {sessions = {kind = .Any}, expiry = {use_limit = .Instance, local_only = true}}}
+	v.contract.act = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Instance, local_only = true}}}
 
 	b_send: [16]u8
 	w_send := ipc.wire_writer(b_send[:])
@@ -134,8 +134,8 @@ test_attach_channel_grant_use :: proc(t: ^testing.T) {
 	i0, v0 := _open_viewer(&r)
 	s := r.s
 	v0.contract = {}
-	v0.contract.act = {omitted = false, rule = {sessions = {kind = .Any}, expiry = {use_limit = .Once, local_only = true}}}
-	v0.contract.observe = {omitted = false, rule = {sessions = {kind = .Any}, expiry = {use_limit = .Unlimited, local_only = true}}}
+	v0.contract.act = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Once, local_only = true}}}
+	v0.contract.observe = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, local_only = true}}}
 
 	b_att: [64]u8
 	w_att := ipc.wire_writer(b_att[:])
@@ -179,8 +179,8 @@ test_attach_channel_duration_expiry :: proc(t: ^testing.T) {
 	i0, v0 := _open_viewer(&r)
 	s := r.s
 	v0.contract = {}
-	v0.contract.act = {omitted = false, rule = {sessions = {kind = .Any}, expiry = {use_limit = .Unlimited, duration = 100 * time.Millisecond, local_only = true}}}
-	v0.contract.observe = {omitted = false, rule = {sessions = {kind = .Any}, expiry = {use_limit = .Unlimited, local_only = true}}}
+	v0.contract.act = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, duration = 100 * time.Millisecond, local_only = true}}}
+	v0.contract.observe = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, local_only = true}}}
 
 	b_att: [64]u8
 	w_att := ipc.wire_writer(b_att[:])

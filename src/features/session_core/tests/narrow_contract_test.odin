@@ -22,7 +22,7 @@ _TARGET := [1]proto.Session_Target{{id = 1}}
 @(private = "file")
 _contract :: proc(cls: proto.Grant_Class, how: Widening, wide: bool) -> (c: proto.Contract) {
 	exp := proto.Expiry_Field{use_limit = .Unlimited, duration = 30 * time.Second, local_only = true}
-	rule := proto.Sess_Rule{sessions = {kind = .List, targets = _TARGET[:]}, expiry = exp}
+	rule := proto.Sess_Rule{sessions = {targets = _TARGET[:]}, expiry = exp}
 	c.spawn = {rule = {max = {present = true, limit = 5}, expiry = exp}}
 	c.observe, c.act, c.kill, c.shape, c.message = {rule = rule}, {rule = rule}, {rule = rule}, {rule = rule}, {rule = rule}
 	e := &c.spawn.rule.expiry
@@ -43,7 +43,7 @@ _contract :: proc(cls: proto.Grant_Class, how: Widening, wide: bool) -> (c: prot
 		if cls == .Spawn {
 			c.spawn.rule.max.limit = 6 if wide else 5
 		} else if wide {
-			r.sessions = {kind = .Any}
+			r.sessions = {any = true}
 		}
 	case .Once_To_Unlimited:
 		if !wide do e.use_limit = .Once
@@ -118,7 +118,7 @@ test_narrow_contract_then_requests_outside_are_forbidden :: proc(t: ^testing.T) 
 	exp := proto.Expiry_Field{use_limit = .Unlimited, local_only = true}
 	c: proto.Contract
 	c.spawn, c.act, c.kill, c.shape, c.message = {omitted = true}, {omitted = true}, {omitted = true}, {omitted = true}, {omitted = true}
-	c.observe = {rule = {sessions = {kind = .List, targets = targets[:]}, expiry = exp}}
+	c.observe = {rule = {sessions = {targets = targets[:]}, expiry = exp}}
 	testing.expect_value(t, _send(&conn, c), proto.Fail_Code{})
 	body := [8]u8{0 = u8(b), 1 = u8(b >> 8), 2 = u8(b >> 16), 3 = u8(b >> 24)}
 	cli_send(&conn, proto.MSG_READ, body[:])

@@ -1,5 +1,6 @@
 package feature_program_tests
 
+import "core:os"
 import "core:strings"
 import "core:testing"
 import program ".."
@@ -15,6 +16,15 @@ SAMPLE_CONTRACT :: `return term.contract {
   },
 }`
 
+UNION_CONTRACT :: `return term.contract {
+  allow = {
+    spawn = { max = 1, expiry = "1h" },
+    act = { sessions = { own = true, 3, 5 }, expiry = "1h" },
+    kill = { sessions = { owned = { 3, 5 } }, expiry = "1h" },
+    shape = { sessions = { "own" }, expiry = "1h" },
+  },
+}`
+
 @(test)
 test_valid_contract_eval :: proc(t: ^testing.T) {
 	res := program.contract_eval(SAMPLE_CONTRACT)
@@ -23,12 +33,55 @@ test_valid_contract_eval :: proc(t: ^testing.T) {
 	testing.expect(t, !res.contract.spawn.omitted, "spawn present")
 	testing.expect(t, res.contract.spawn.rule.max.limit == 8, "spawn limit")
 	testing.expect(t, !res.contract.act.omitted, "act present")
-	testing.expect(t, res.contract.act.rule.sessions.kind == .Own, "act own")
+	testing.expect(t, res.contract.act.rule.sessions.own, "act own")
 	testing.expect(t, !res.contract.observe.omitted, "observe present")
-	testing.expect(t, res.contract.observe.rule.sessions.kind == .Any, "observe any")
+	testing.expect(t, res.contract.observe.rule.sessions.any, "observe any")
 	testing.expect(t, !res.contract.message.omitted, "message present")
-	testing.expect(t, res.contract.message.rule.sessions.kind == .List, "message list")
+	testing.expect(t, !res.contract.message.rule.sessions.any && len(res.contract.message.rule.sessions.targets) > 0, "message list")
 	testing.expect(t, res.contract.kill.omitted, "kill omitted")
+}
+
+@(test)
+test_sessions_own_union_list_forms :: proc(t: ^testing.T) {
+	res := program.contract_eval(UNION_CONTRACT)
+	testing.expect(t, res.ok, "own union list contract should be valid")
+	act := res.contract.act.rule.sessions
+	testing.expect(t, act.own && len(act.targets) == 2 && len(act.owned_targets) == 0, "own + targets")
+	testing.expect(t, act.targets[0].id == 3 && act.targets[1].id == 5, "union target ids")
+	owned := res.contract.kill.rule.sessions
+	testing.expect(t, !owned.own && len(owned.targets) == 0 && len(owned.owned_targets) == 2, "owned-only list")
+	named := res.contract.shape.rule.sessions
+	testing.expect(t, !named.own && len(named.targets) == 1 && named.targets[0].name == "own", "\"own\" in an array is a name")
+}
+
+@(test)
+test_p_contract_allows_own_union_list :: proc(t: ^testing.T) {
+	c_res := program.contract_eval(UNION_CONTRACT)
+	testing.expect(t, c_res.ok, "sample contract valid")
+	dir := rig_dir()
+	opts := rig_opts(dir)
+	opts.contract = c_res.contract
+	src := `return term.program {
+    name = "test_own_union",
+    main = function(p)
+      if not p.contract:allows("act", "own") then error("own denied", 0) end
+      if not p.contract:allows("act", 3) then error("target 3 denied", 0) end
+      if not p.contract:allows("act", 5) then error("target 5 denied", 0) end
+      if p.contract:allows("act", 99) then error("other id allowed", 0) end
+      if not p.contract:allows("spawn") then error("spawn denied", 0) end
+      p:print("allows_ok")
+    end,
+  }`
+	path := rig_write(dir, "main.lua", src)
+	out_path := rig_write(dir, "stdout", "")
+	err_path := rig_write(dir, "stderr", "")
+	opts.stdout = _open_out(out_path)
+	opts.stderr = _open_out(err_path)
+	code := program.program_run(path, nil, opts)
+	out, _ := os.read_entire_file(out_path, context.temp_allocator)
+	err, _ := os.read_entire_file(err_path, context.temp_allocator)
+	r := Run{code, string(out), string(err)}
+	testing.expectf(t, code == 0 && strings.contains(r.out, "allows_ok"), "allows: %s", rig_describe(r))
 }
 
 @(test)

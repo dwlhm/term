@@ -10,11 +10,11 @@ import "core:time"
 // not granted is omitted. sessions is copied into scratch.
 narrow_contract :: proc(control, create, all_sessions: bool, sessions: []u32, expires: time.Duration, named: bool, scratch: ^Contract_Scratch) -> (c: Contract) {
 	n := 0 if all_sessions else min(len(sessions), NARROW_MAX_SESSIONS)
-	targets := scratch.targets[0][:n]
+	targets := scratch.targets[0][0][:n]
 	for id, i in sessions[:n] do targets[i] = {id = id}
-	sf := Sessions_Field{kind = .Any if all_sessions else .List, targets = targets}
+	sf := Sessions_Field{any = all_sessions, targets = targets}
 	sf_kill := sf
-	if all_sessions && named do sf_kill.kind = .Own
+	if all_sessions && named do sf_kill = {own = true}
 	exp := Expiry_Field{use_limit = .Unlimited, duration = expires, local_only = true}
 	c.spawn.omitted, c.act.omitted, c.kill.omitted, c.shape.omitted, c.message.omitted = true, true, true, true, true
 	if create do c.spawn = {rule = {max = {present = true, limit = max(u32)}, expiry = exp}}

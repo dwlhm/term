@@ -16,7 +16,10 @@ contract_keep :: proc(k: ^Contract_Keep, c: Contract) -> (kept: Contract, ok: bo
 	need := 0
 	for g in c.guests do need += len(g)
 	entries := [5]Entry(Sess_Rule){c.observe, c.act, c.kill, c.shape, c.message}
-	for e in entries do for t in e.rule.sessions.targets do need += len(t.name)
+	for e in entries {
+		for t in e.rule.sessions.targets do need += len(t.name)
+		for t in e.rule.sessions.owned_targets do need += len(t.name)
+	}
 	if need > CONTRACT_KEEP_BYTES || len(c.guests) > CONTRACT_GUESTS_MAX do return c, false
 	k.used = 0
 	kept = c
@@ -34,8 +37,11 @@ contract_keep :: proc(k: ^Contract_Keep, c: Contract) -> (kept: Contract, ok: bo
 _keep_entry :: proc(k: ^Contract_Keep, e: Entry(Sess_Rule), at: int) -> (kept: Entry(Sess_Rule)) {
 	kept = e
 	src := e.rule.sessions.targets
-	for t, i in src do k.targets[at][i] = {id = t.id, name = _keep_str(k, t.name)}
-	kept.rule.sessions.targets = k.targets[at][:len(src)]
+	for t, i in src do k.targets[at][0][i] = {id = t.id, name = _keep_str(k, t.name)}
+	kept.rule.sessions.targets = k.targets[at][0][:len(src)]
+	owned := e.rule.sessions.owned_targets
+	for t, i in owned do k.targets[at][1][i] = {id = t.id, name = _keep_str(k, t.name)}
+	kept.rule.sessions.owned_targets = k.targets[at][1][:len(owned)]
 	return
 }
 

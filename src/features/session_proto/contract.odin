@@ -1,5 +1,6 @@
 package feature_session_proto
 
+import "base:runtime"
 import "core:fmt"
 import "core:strings"
 import "core:time"
@@ -34,22 +35,19 @@ grant_class_from_string :: proc(s: string) -> (Grant_Class, bool) {
 	return .Spawn, false
 }
 
-Sessions_Kind :: enum u8 {
-	Missing,
-	Own,
-	Any,
-	List,
-}
-
 Session_Target :: struct {
 	id:   u32,
 	name: string,
 }
 
+// The zero value is SessEmpty (FM-3): nothing is allowed. FM-3's
+// sess_allows = any | (own & t.owned) | t.id in targets |
+// (t.id in owned_targets & t.owned). Names are resolved to ids outside the model.
 Sessions_Field :: struct {
-	kind:     Sessions_Kind,
-	own_only: bool,
-	targets:  []Session_Target,
+	any:            bool,
+	own:            bool,
+	targets:        []Session_Target,
+	owned_targets:  []Session_Target,
 }
 
 Use_Limit :: enum u8 {
@@ -150,37 +148,49 @@ format_expiry :: proc(exp: Expiry_Field, allocator := context.temp_allocator) ->
 }
 
 format_sessions :: proc(sf: Sessions_Field, allocator := context.temp_allocator) -> string {
-	switch sf.kind {
-	case .Missing: return ""
-	case .Own:     return "own"
-	case .Any:     return "any"
-	case .List:
-		b: strings.Builder
-		strings.builder_init(&b, allocator)
-		strings.write_string(&b, "{")
-		for t, i in sf.targets {
-			if i > 0 do strings.write_string(&b, ", ")
-			if t.id > 0 {
-				strings.write_string(&b, fmt.tprintf("%d", t.id))
-			} else {
-				strings.write_string(&b, fmt.tprintf("%q", t.name))
-			}
-		}
-		strings.write_string(&b, "}")
-		return strings.to_string(b)
+	if sf.any do return "any"
+	b: strings.Builder
+	strings.builder_init(&b, allocator)
+	if sf.own do strings.write_string(&b, "own")
+	if len(sf.targets) > 0 {
+		if sf.own do strings.write_string(&b, "+")
+		_format_targets(&b, sf.targets, allocator)
 	}
-	return ""
+	if len(sf.owned_targets) > 0 {
+		if sf.own || len(sf.targets) > 0 do strings.write_string(&b, "+")
+		strings.write_string(&b, "owned")
+		_format_targets(&b, sf.owned_targets, allocator)
+	}
+	return strings.to_string(b)
+}
+
+@(private = "file")
+_format_targets :: proc(b: ^strings.Builder, targets: []Session_Target, allocator: runtime.Allocator) {
+	strings.write_string(b, "{")
+	for t, i in targets {
+		if i > 0 do strings.write_string(b, ", ")
+		if t.id > 0 {
+			strings.write_string(b, fmt.tprintf("%d", t.id))
+		} else {
+			strings.write_string(b, fmt.tprintf("%q", t.name))
+		}
+	}
+	strings.write_string(b, "}")
 }
 
 contract_clone_sessions :: proc(sf: Sessions_Field, allocator := context.allocator) -> Sessions_Field {
 	res := sf
-	if len(sf.targets) > 0 {
-		res.targets = make([]Session_Target, len(sf.targets), allocator)
-		for t, i in sf.targets {
-			res.targets[i] = {id = t.id, name = strings.clone(t.name, allocator)}
-		}
-	}
+	res.targets = _clone_targets(sf.targets, allocator)
+	res.owned_targets = _clone_targets(sf.owned_targets, allocator)
 	return res
+}
+
+@(private = "file")
+_clone_targets :: proc(targets: []Session_Target, allocator: runtime.Allocator) -> []Session_Target {
+	if len(targets) == 0 do return nil
+	out := make([]Session_Target, len(targets), allocator)
+	for t, i in targets do out[i] = {id = t.id, name = strings.clone(t.name, allocator)}
+	return out
 }
 
 contract_clone :: proc(c: Contract, allocator := context.allocator) -> Contract {

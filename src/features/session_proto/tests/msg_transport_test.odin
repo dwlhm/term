@@ -49,10 +49,10 @@ test_msg_transport_roundtrips :: proc(t: ^testing.T) {
 	proto.enc_narrow(&w, {contract = proto.narrow_contract(true, false, false, ids[:], 0, true, &sc), principal = "iroh:abc"})
 	r = ipc.wire_reader(ipc.wire_bytes_written(&w))
 	n := proto.dec_narrow(&r)
-	testing.expect(t, ipc.wr_done(&r) && !n.contract.act.omitted && n.contract.act.rule.sessions.kind == .List && len(n.contract.act.rule.sessions.targets) == 1 && n.contract.act.rule.sessions.targets[0].id == 9 && n.principal == "iroh:abc")
+	testing.expect(t, ipc.wr_done(&r) && !n.contract.act.omitted && len(n.contract.act.rule.sessions.targets) == 1 && n.contract.act.rule.sessions.targets[0].id == 9 && n.principal == "iroh:abc")
 	w = ipc.wire_writer(buf[:])
 	proto.enc_narrow(&w, {contract = proto.narrow_contract(false, false, true, nil, 5 * time.Second, false, &sc)})
 	r = ipc.wire_reader(ipc.wire_bytes_written(&w))
 	n = proto.dec_narrow(&r)
-	testing.expect(t, ipc.wr_done(&r) && n.contract.act.omitted && n.contract.observe.rule.sessions.kind == .Any && n.contract.observe.rule.expiry.duration == 5 * time.Second && n.principal == "")
+	testing.expect(t, ipc.wr_done(&r) && n.contract.act.omitted && n.contract.observe.rule.sessions.any && n.contract.observe.rule.expiry.duration == 5 * time.Second && n.principal == "")
 }

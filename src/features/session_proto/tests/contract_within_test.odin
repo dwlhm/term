@@ -9,8 +9,8 @@ import proto ".."
 test_contract_within_explicit :: proc(t: ^testing.T) {
 	// 1. Any does not fit in List; List{1} fits in Any
 	t1 := [1]proto.Session_Target{{id = 1, name = ""}}
-	sf_any := proto.Sessions_Field{kind = .Any}
-	sf_list := proto.Sessions_Field{kind = .List, targets = t1[:]}
+	sf_any := proto.Sessions_Field{any = true}
+	sf_list := proto.Sessions_Field{targets = t1[:]}
 	testing.expect(t, !proto.sess_within(sf_any, sf_list), "Any not within List")
 	testing.expect(t, proto.sess_within(sf_list, sf_any), "List{1} within Any")
 
@@ -28,11 +28,10 @@ test_contract_within_explicit :: proc(t: ^testing.T) {
 	testing.expect(t, !proto.exp_within(exp_0s, exp_10s, .Local), "0s not within 10s")
 	testing.expect(t, !proto.exp_within(exp_10s, exp_5s, .Local), "10s not within 5s")
 
-	// 4. own_only check
-	sf_own_true := proto.Sessions_Field{kind = .List, own_only = true, targets = t1[:]}
-	sf_own_false := proto.Sessions_Field{kind = .List, own_only = false, targets = t1[:]}
-	testing.expect(t, !proto.sess_within(sf_own_false, sf_own_true), "own_only=false not within own_only=true")
-	testing.expect(t, proto.sess_within(sf_own_true, sf_own_false), "own_only=true within own_only=false")
+	// 4. The second list grants only its own target, never a non-owned one
+	sf_owned := proto.Sessions_Field{owned_targets = t1[:]}
+	testing.expect(t, !proto.sess_within(sf_list, sf_owned), "List not within owned-only target")
+	testing.expect(t, proto.sess_within(sf_owned, proto.Sessions_Field{own = true}), "owned-only target within Own")
 }
 
 @(private = "file")
@@ -47,24 +46,19 @@ _gen_rand_expiry :: proc() -> proto.Expiry_Field {
 
 @(private = "file")
 _gen_rand_sess_entry :: proc(targets_pool: []proto.Session_Target) -> proto.Entry(proto.Sess_Rule) {
-	if rand.choice([]bool{false, true}) {
-		return {omitted = true}
+	if rand.choice([]bool{false, true}) do return {omitted = true}
+	cnt := 1 + rand.int_max(len(targets_pool))
+	t_slice := targets_pool[:cnt]
+	sf: proto.Sessions_Field
+	switch rand.int_max(6) {
+	case 0: sf = {any = true}
+	case 1: sf = {own = true}
+	case 2: sf = {targets = t_slice}
+	case 3: sf = {owned_targets = t_slice}
+	case 4: sf = {own = true, targets = t_slice}
+	case 5: sf = {own = true, owned_targets = t_slice}
 	}
-	kinds := [3]proto.Sessions_Kind{.Own, .Any, .List}
-	k := kinds[rand.int_max(len(kinds))]
-	own := rand.choice([]bool{false, true})
-	t_slice: []proto.Session_Target
-	if k == .List {
-		cnt := 1 + rand.int_max(len(targets_pool))
-		t_slice = targets_pool[:cnt]
-	}
-	return {
-		omitted = false,
-		rule = {
-			sessions = {kind = k, own_only = own, targets = t_slice},
-			expiry = _gen_rand_expiry(),
-		},
-	}
+	return {rule = {sessions = sf, expiry = _gen_rand_expiry()}}
 }
 
 @(private = "file")
@@ -131,17 +125,22 @@ _check_transitive :: proc(t: ^testing.T, x, y, z: proto.Contract, premises: ^int
 @(test)
 test_contract_within_own_semantics :: proc(t: ^testing.T) {
 	t1 := [1]proto.Session_Target{{id = 1}}
-	own := proto.Sessions_Field{kind = .Own}
-	any := proto.Sessions_Field{kind = .Any}
-	list_own := proto.Sessions_Field{kind = .List, own_only = true, targets = t1[:]}
-	list := proto.Sessions_Field{kind = .List, targets = t1[:]}
+	own := proto.Sessions_Field{own = true}
+	any := proto.Sessions_Field{any = true}
+	list_owned := proto.Sessions_Field{owned_targets = t1[:]}
+	list := proto.Sessions_Field{targets = t1[:]}
+	own_list := proto.Sessions_Field{own = true, targets = t1[:]}
 	testing.expect(t, proto.sess_within(own, own), "Own within Own")
 	testing.expect(t, !proto.sess_within(any, own), "Any not within Own")
 	testing.expect(t, !proto.sess_within(list, own), "List not within Own")
-	testing.expect(t, proto.sess_within(list_own, own), "own_only List within Own")
+	testing.expect(t, proto.sess_within(list_owned, own), "owned-only List within Own")
+	testing.expect(t, proto.sess_within(list_owned, list), "owned-only List within plain List")
 	testing.expect(t, !proto.sess_within(own, list), "Own not within List")
-	testing.expect(t, !proto.sess_within({}, any) && !proto.sess_within(any, {}), "Missing is never within")
-	testing.expect(t, proto.sess_within(any, {kind = .Any, own_only = true}), "own_only is ignored for Any")
+	testing.expect(t, !proto.sess_within(own_list, own), "Own+targets not within Own")
+	testing.expect(t, !proto.sess_within(own_list, list), "Own+targets not within List")
+	testing.expect(t, proto.sess_within(own_list, any), "Own+targets within Any")
+	testing.expect(t, proto.sess_within({}, any), "SessEmpty within anything")
+	testing.expect(t, !proto.sess_within(any, {}), "Any not within SessEmpty")
 }
 
 @(test)

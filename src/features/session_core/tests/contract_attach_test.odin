@@ -48,7 +48,7 @@ test_attach_contract_permissions :: proc(t: ^testing.T) {
 	v.contract = {}
 	v.contract.observe = {
 		omitted = false,
-		rule = {sessions = {kind = .Any}, expiry = {use_limit = .Unlimited, local_only = true}},
+		rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, local_only = true}},
 	}
 
 	// Now attach through real attach request path with State_Sync caps and valid model
@@ -110,7 +110,7 @@ test_attach_contract_permissions :: proc(t: ^testing.T) {
 	// Now grant act contract
 	v.contract.act = {
 		omitted = false,
-		rule = {sessions = {kind = .Any}, expiry = {use_limit = .Unlimited, local_only = true}},
+		rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, local_only = true}},
 	}
 	testing.expect(t, core.core_attach_allows(r.c, s, a, .Act), "act now allowed in contract")
 	core.core_sync_input(r.c, s, a, f_event)
@@ -131,7 +131,7 @@ test_attach_contract_permissions :: proc(t: ^testing.T) {
 	// Grant shape contract
 	v.contract.shape = {
 		omitted = false,
-		rule = {sessions = {kind = .Any}, expiry = {use_limit = .Unlimited, local_only = true}},
+		rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, local_only = true}},
 	}
 	core.core_sync_input(r.c, s, a, f_resize_event)
 	testing.expect(t, a.size.cols == 120 && a.size.rows == 40, "Resize_Input accepted with shape")

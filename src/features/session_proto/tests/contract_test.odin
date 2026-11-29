@@ -85,7 +85,7 @@ test_G_L2_empty_fields_denied :: proc(t: ^testing.T) {
 	c.act = {
 		omitted = false,
 		rule = {
-			sessions = {kind = .Missing},
+			sessions = {},
 			expiry = {use_limit = .Unlimited, duration = time.Hour},
 		},
 	}
@@ -103,7 +103,7 @@ test_expiry_never_local_only :: proc(t: ^testing.T) {
 	c.act = {
 		omitted = false,
 		rule = {
-			sessions = {kind = .Own},
+			sessions = {own = true},
 			expiry = {use_limit = .Unlimited, local_only = true},
 		},
 	}
@@ -117,35 +117,30 @@ test_expiry_never_local_only :: proc(t: ^testing.T) {
 test_sess_list_inter_does_not_leak_name :: proc(t: ^testing.T) {
 	// A has name "foo", B has name "bar" -> inter is Missing
 	a_foo := proto.Sessions_Field{
-		kind = .List,
 		targets = []proto.Session_Target{{id = 0, name = "foo"}},
 	}
 	b_bar := proto.Sessions_Field{
-		kind = .List,
 		targets = []proto.Session_Target{{id = 0, name = "bar"}},
 	}
 	inter_ab := proto.sess_inter(a_foo, b_bar, context.temp_allocator)
-	testing.expect(t, inter_ab.kind == .Missing, "foo and bar conflict -> missing")
+	testing.expect(t, proto.sess_empty(inter_ab), "foo and bar conflict -> missing")
 
 	// A has {id=54, name="foo"}, B has {id=54, name="bar"} -> conflict, missing
 	a_id_foo := proto.Sessions_Field{
-		kind = .List,
 		targets = []proto.Session_Target{{id = 54, name = "foo"}},
 	}
 	b_id_bar := proto.Sessions_Field{
-		kind = .List,
 		targets = []proto.Session_Target{{id = 54, name = "bar"}},
 	}
 	inter_id := proto.sess_inter(a_id_foo, b_id_bar, context.temp_allocator)
-	testing.expect(t, inter_id.kind == .Missing, "same id different name -> missing")
+	testing.expect(t, proto.sess_empty(inter_id), "same id different name -> missing")
 
 	// A has {id=54, name="foo"}, B has {id=54} (no name) -> inter has {id=54, name="foo"}
 	b_id_only := proto.Sessions_Field{
-		kind = .List,
 		targets = []proto.Session_Target{{id = 54, name = ""}},
 	}
 	inter_merged := proto.sess_inter(a_id_foo, b_id_only, context.temp_allocator)
-	testing.expect(t, inter_merged.kind == .List, "merged kind is list")
+	testing.expect(t, len(inter_merged.targets) > 0, "merged kind is list")
 	testing.expect(t, len(inter_merged.targets) == 1, "merged has 1 target")
 	testing.expect(t, inter_merged.targets[0].id == 54, "merged id is 54")
 	testing.expect(t, inter_merged.targets[0].name == "foo", "merged name is foo")
@@ -188,13 +183,13 @@ test_G_L3_intersect_property :: proc(t: ^testing.T) {
 	target_foo := proto.Session_Target{id = 0, name = "foo"}
 
 	sess_configs := [?]proto.Sessions_Field{
-		{kind = .Missing},
-		{kind = .Own},
-		{kind = .Any},
-		{kind = .List, targets = []proto.Session_Target{target_54}},
-		{kind = .List, targets = []proto.Session_Target{target_build}},
-		{kind = .List, targets = []proto.Session_Target{target_54_build}},
-		{kind = .List, targets = []proto.Session_Target{target_99, target_foo}},
+		{},
+		{own = true},
+		{any = true},
+		{targets = []proto.Session_Target{target_54}},
+		{targets = []proto.Session_Target{target_build}},
+		{targets = []proto.Session_Target{target_54_build}},
+		{targets = []proto.Session_Target{target_99, target_foo}},
 	}
 
 	requests := [?]proto.Guest_Req{
@@ -213,11 +208,11 @@ test_G_L3_intersect_property :: proc(t: ^testing.T) {
 					for sess_c in sess_configs {
 						parent, child: proto.Contract
 						parent.act = {
-							omitted = (sess_p.kind == .Missing || exp_p.use_limit == .Missing),
+							omitted = (proto.sess_empty(sess_p) || exp_p.use_limit == .Missing),
 							rule = {sessions = sess_p, expiry = exp_p},
 						}
 						child.act = {
-							omitted = (sess_c.kind == .Missing || exp_c.use_limit == .Missing),
+							omitted = (proto.sess_empty(sess_c) || exp_c.use_limit == .Missing),
 							rule = {sessions = sess_c, expiry = exp_c},
 						}
 
@@ -233,7 +228,7 @@ test_G_L3_intersect_property :: proc(t: ^testing.T) {
 								t,
 								allow_i == (allow_p && allow_c),
 								"G-L3 equality failed: gk=%v, p_sess=%v p_exp=%v, c_sess=%v c_exp=%v, req=%v: inter=%v vs (p=%v && c=%v)",
-								gk, sess_p.kind, exp_p, sess_c.kind, exp_c, req,
+								gk, sess_p, exp_p, sess_c, exp_c, req,
 								allow_i, allow_p, allow_c,
 							)
 							// G-L3: allow(irisan) <= allow(induk)

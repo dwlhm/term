@@ -17,19 +17,30 @@ local function make_readonly(tbl)
   })
 end
 
+local function sessions_allows(sessions, target, own)
+  if sessions == "any" then return true end
+  local own_flag = sessions == "own"
+  local plain, owned_list = {}, nil
+  if type(sessions) == "table" then
+    own_flag = sessions.own == true
+    plain = sessions
+    owned_list = sessions.owned
+  end
+  if own and own_flag then return true end
+  for _, t in ipairs(plain) do if t == target then return true end end
+  if own and type(owned_list) == "table" then
+    for _, t in ipairs(owned_list) do if t == target then return true end end
+  end
+  return false
+end
+
 local function contract_allows(c, class, target)
   if not c or not c.allow then return false end
   local rule = c.allow[class]
   if not rule then return false end
   if class == "spawn" then return true end
-  if not target or target == "own" then
-    return rule.sessions == "own" or rule.sessions == "any"
-  end
-  if rule.sessions == "any" then return true end
-  if type(rule.sessions) == "table" then
-    for _, t in ipairs(rule.sessions) do if t == target then return true end end
-  end
-  return false
+  if not target then return false end
+  return sessions_allows(rule.sessions, target, target == "own")
 end
 
 local function wrap_contract(raw)

@@ -23,11 +23,11 @@ CORE_PRINCIPAL_LOCAL :: "local"
 
 CORE_CONTRACT_LOCAL :: proto.Contract{
 	spawn   = {omitted = false, rule = {max = {present = true, limit = max(u32)}, expiry = {use_limit = .Unlimited, local_only = true}}},
-	observe = {omitted = false, rule = {sessions = {kind = .Any}, expiry = {use_limit = .Unlimited, local_only = true}}},
-	act     = {omitted = false, rule = {sessions = {kind = .Any}, expiry = {use_limit = .Unlimited, local_only = true}}},
-	kill    = {omitted = false, rule = {sessions = {kind = .Any}, expiry = {use_limit = .Unlimited, local_only = true}}},
-	shape   = {omitted = false, rule = {sessions = {kind = .Any}, expiry = {use_limit = .Unlimited, local_only = true}}},
-	message = {omitted = false, rule = {sessions = {kind = .Any}, expiry = {use_limit = .Unlimited, local_only = true}}},
+	observe = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, local_only = true}}},
+	act     = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, local_only = true}}},
+	kill    = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, local_only = true}}},
+	shape   = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, local_only = true}}},
+	message = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, local_only = true}}},
 }
 
 CORE_CONTRACT_NONE :: proto.Contract{

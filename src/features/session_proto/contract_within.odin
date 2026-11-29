@@ -2,10 +2,9 @@ package feature_session_proto
 
 import "core:time"
 
-// Containment: inner grants nothing outer does not (G-L3, FM-3).
-// own_only is effective only for Own and List, as in sess_allows; an
-// Own/List-own_only inner is therefore within an Own outer, which
-// contract_intersect(Own, List) relies on.
+// Containment: inner grants nothing outer does not (G-L3, L-W1, FM-3).
+// The two flag implications cover every id no list mentions; each listed
+// target of inner is then checked against outer's two lists.
 
 exp_within :: proc(inner, outer: Expiry_Field, gk: Guest_Kind) -> bool {
 	if inner.use_limit == .Missing do return false
@@ -30,44 +29,35 @@ spawn_within :: proc(inner, outer: Entry(Spawn_Rule), gk: Guest_Kind) -> bool {
 	return exp_within(inner.rule.expiry, outer.rule.expiry, gk)
 }
 
-target_within :: proc(it: Session_Target, ot: Session_Target) -> bool {
-	if ot.id > 0 && it.id != ot.id do return false
-	if len(ot.name) > 0 && it.name != ot.name do return false
-	return true
-}
-
-own_effective :: proc(s: Sessions_Field) -> bool {
-	return s.kind == .Own || (s.kind == .List && s.own_only)
-}
-
-targets_covered :: proc(inner, outer: []Session_Target) -> bool {
-	for it in inner {
-		covered := false
-		for ot in outer {
-			if target_within(it, ot) {
-				covered = true
-				break
-			}
-		}
-		if !covered do return false
+@(private = "file")
+target_in :: proc(list: []Session_Target, t: Session_Target) -> bool {
+	req := Guest_Req{session_id = t.id, session_name = t.name}
+	for x in list {
+		if target_matches(x, req) do return true
 	}
-	return true
+	return false
+}
+
+@(private = "file")
+target_all :: proc(s: Sessions_Field, t: Session_Target) -> bool {
+	return s.any || s.own || target_in(s.targets, t) || target_in(s.owned_targets, t)
 }
 
 sess_within :: proc(inner, outer: Sessions_Field) -> bool {
-	if inner.kind == .Missing || outer.kind == .Missing do return false
-	if own_effective(outer) && !own_effective(inner) do return false
-	switch outer.kind {
-	case .Missing:
-		return false
-	case .Any:
-		return true
-	case .Own:
-		return true
-	case .List:
-		return inner.kind == .List && targets_covered(inner.targets, outer.targets)
+	if sess_empty(inner) do return true
+	if sess_empty(outer) do return false
+	if inner.any && !outer.any do return false
+	if (inner.any || inner.own) && !(outer.any || outer.own) do return false
+	for t in inner.targets {
+		if !outer.any && !target_in(outer.targets, t) do return false
 	}
-	return false
+	for t in inner.targets {
+		if !target_all(outer, t) do return false
+	}
+	for t in inner.owned_targets {
+		if !target_all(outer, t) do return false
+	}
+	return true
 }
 
 sess_entry_within :: proc(inner, outer: Entry(Sess_Rule), gk: Guest_Kind) -> bool {

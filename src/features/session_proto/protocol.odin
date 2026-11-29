@@ -12,7 +12,7 @@ package feature_session_proto
 import ipc "../../platform/ipc"
 
 HOLDER_VERSION  :: ipc.Version{0, 0, 2}
-SESSION_VERSION :: ipc.Version{0, 11, 0}
+SESSION_VERSION :: ipc.Version{0, 12, 0}
 HISTORY_VERSION :: ipc.Version{0, 1, 0}
 
 // A client that sends nothing for SESSION_IDLE_MS is dropped (D16, Q6);
