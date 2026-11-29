@@ -1,5 +1,6 @@
 package term
 
+import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
@@ -18,7 +19,8 @@ test_termctl_check_valid_contract :: proc(t: ^testing.T) {
 test_G_L2_termctl_check_empty_field_fails :: proc(t: ^testing.T) {
 	base_dir := os.get_env("TMPDIR", context.temp_allocator)
 	if len(base_dir) == 0 do base_dir = "/tmp"
-	tmp_path := filepath.join({base_dir, "test_empty_kill.lua"}, context.temp_allocator) or_else "/tmp/test_empty_kill.lua"
+	file_name := fmt.tprintf("test_empty_kill-%d.lua", os.get_pid())
+	tmp_path := filepath.join({base_dir, file_name}, context.temp_allocator) or_else fmt.tprintf("/tmp/%s", file_name)
 	src := `return term.contract {
     guests = { "claude" },
     allow = {

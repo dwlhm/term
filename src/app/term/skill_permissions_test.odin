@@ -4,6 +4,7 @@ package term
 // into a config that is not plain JSON.
 
 import "core:encoding/json"
+import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
@@ -11,7 +12,10 @@ import "core:testing"
 
 @(private = "file")
 _home :: proc(tag: string) -> string {
-	home, _ := filepath.join({os.get_env("TMPDIR", context.temp_allocator), strings.concatenate({"term-perm-", tag}, context.temp_allocator)}, context.temp_allocator)
+	base_dir := os.get_env("TMPDIR", context.temp_allocator)
+	if len(base_dir) == 0 do base_dir = "/tmp"
+	name := fmt.tprintf("term-perm-%d-%s", os.get_pid(), tag)
+	home, _ := filepath.join({base_dir, name}, context.temp_allocator)
 	os.remove_all(home)
 	os.make_directory(home)
 	return home

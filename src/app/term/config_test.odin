@@ -2,6 +2,7 @@ package term
 
 // Behavioral tests for theme color config parsing & resolution.
 
+import "core:fmt"
 import "core:os"
 import "core:testing"
 import ui "../../../packages/ui"
@@ -221,8 +222,8 @@ test_config_shell_integration_resolution :: proc(t: ^testing.T) {
 
 @test
 test_config_ensure_default_file :: proc(t: ^testing.T) {
-	test_dir := "/tmp/test_term_config_auto_init"
-	test_file := "/tmp/test_term_config_auto_init/config.json5"
+	test_dir := fmt.tprintf("/tmp/test_term_config_auto_init-%d", os.get_pid())
+	test_file := fmt.tprintf("%s/config.json5", test_dir)
 	_ = os.remove(test_file)
 	_ = os.remove(test_dir)
 
