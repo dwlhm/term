@@ -25,7 +25,7 @@ Caps :: bit_set[Cap; u64] // ATTACH carries want_caps; the core answers with wan
 
 Model_Version :: struct { major, minor, patch: u8 }
 
-MODEL_VERSION :: Model_Version{0, 1, 0}
+MODEL_VERSION :: Model_Version{0, 2, 0}
 
 // model_pack / model_unpack: the version as a u32 (major << 16 | minor << 8 | patch), as on the wire.
 model_pack :: proc(v: Model_Version) -> u32 { return u32(v.major) << 16 | u32(v.minor) << 8 | u32(v.patch) }

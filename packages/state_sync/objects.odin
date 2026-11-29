@@ -41,6 +41,8 @@ Grid_Desc :: struct {
 	chrome:  u8,
 	visible: bool,
 	title:   string,
+	image:   u32,    // bound Kitty image (0 = surface displays its grid)
+	fit:     u8,     // Surface_Fit
 }
 
 Grid_Change :: struct {

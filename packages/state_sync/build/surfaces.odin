@@ -40,13 +40,14 @@ surface_desc :: proc(st: terminal.Surface_State) -> ss.Grid_Desc {
 		dir = u8(st.split_dir), ratio = u8(clamp(st.split_ratio, 0, 100)), z = i32(st.z), anchor = u8(st.anchor),
 		rect = {i32(st.req_x), i32(st.req_y), i32(st.cols), i32(st.rows)},
 		chrome = u8(st.chrome), visible = st.visible, title = st.title,
+		image = st.image_id, fit = u8(st.fit),
 	}
 }
 
 @(private = "file")
 _fingerprint :: proc(d: ss.Grid_Desc) -> u64 {
-	buf: [40]u8
-	fields := [?]i32{i32(d.kind), i32(d.parent), i32(d.dir), i32(d.ratio), d.z, i32(d.anchor), d.rect[0], d.rect[1], d.rect[2], d.rect[3]}
+	buf: [48]u8
+	fields := [?]i32{i32(d.kind), i32(d.parent), i32(d.dir), i32(d.ratio), d.z, i32(d.anchor), d.rect[0], d.rect[1], d.rect[2], d.rect[3], i32(d.image), i32(d.fit)}
 	for v, i in fields {
 		buf[i * 4], buf[i * 4 + 1], buf[i * 4 + 2], buf[i * 4 + 3] = u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)
 	}

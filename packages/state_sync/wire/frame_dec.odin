@@ -147,6 +147,10 @@ _grid_desc :: proc(b: ^ipc.Wire_Reader) -> (d: ss.Grid_Desc) {
 	d.dir, d.ratio, d.z, d.anchor = ipc.wr_u8(b), ipc.wr_u8(b), ipc.wr_i32(b), ipc.wr_u8(b)
 	for &v in d.rect do v = ipc.wr_i32(b)
 	d.chrome, d.visible, d.title = ipc.wr_u8(b), ipc.wr_bool(b), ipc.wr_str(b)
+	if b.off < len(b.buf) {
+		d.image = ipc.wr_u32(b)
+		d.fit = ipc.wr_u8(b)
+	}
 	return
 }
 

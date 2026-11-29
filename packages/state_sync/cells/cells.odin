@@ -158,6 +158,7 @@ _apply_grid_change :: proc(t: ^terminal.Terminal, gc: ss.Grid_Change) {
 		visible = d.visible, split_dir = extension.Surface_Split_Dir(d.dir & 3), split_ratio = int(d.ratio),
 		anchor = extension.Surface_Anchor(min(d.anchor, 2)), req_x = int(d.rect[0]), req_y = int(d.rect[1]),
 		z = int(d.z), chrome = extension.Surface_Chrome(min(d.chrome, 2)), title = d.title,
+		image_id = d.image, fit = extension.Surface_Fit(min(d.fit, u8(max(extension.Surface_Fit)))),
 		cols = int(max(d.rect[2], 1)), rows = int(max(d.rect[3], 1)),
 	})
 }

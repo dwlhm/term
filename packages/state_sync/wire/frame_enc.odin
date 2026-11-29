@@ -136,6 +136,7 @@ _put_grid_desc :: proc(w: Writer, d: ss.Grid_Desc) {
 	put_u8(w, d.dir); put_u8(w, d.ratio); put_i32(w, d.z); put_u8(w, d.anchor)
 	for v in d.rect do put_i32(w, v)
 	put_u8(w, d.chrome); put_bool(w, d.visible); put_str(w, d.title)
+	put_u32(w, d.image); put_u8(w, d.fit)
 }
 
 @(private = "file")

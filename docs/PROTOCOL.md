@@ -153,7 +153,7 @@ u32 model) and `ATTACH` (63: u32 session · size · bool observe · u64 caps ·
 u64 budget min · u64 budget max · u32 model) answer `ATTACHED` (82): u32
 session · u32 channel · u64 granted caps · u32 core model. `model` is the
 state_sync model version (major<<16 · minor<<8 · patch; this core serves
-0.1.0 = `0x000100`); a state-sync attach
+0.2.0 = `0x000200`); a state-sync attach
 whose model the core cannot serve (before 1.0: another major or minor) fails
 with 8 and a reason naming both versions. The core is the only parser: an attach never gets PTY bytes to
 parse and never types bytes. Caps (state_sync `Cap` bits) pick what it gets:
@@ -204,7 +204,7 @@ not know (a newer core). In order:
 | 4 `VIEW`* | u16 grid (0 = the main screen) · i64 top_line · i64 history_count · u16 rows · u16 cols · u32 n · n × row |
 | 5 `CURSOR` | u16 grid · u16 row · u16 col (0-based on that grid's visible rows, whichever frame its `VIEW` came in) · u8 shape (0 block, 1 beam, 2 underline) · bool blink · bool visible |
 | 6 `HINTS`? | bool mouse captured (clicks are the program's, not a selection) · bool alt screen (a wheel without mouse capture means arrow keys; the frames already show the right screen) · bool sync output (?2026 held: keep showing what you show) · str pointer shape · 3 × u8 default fg · 3 × u8 default bg · u8 lines per wheel step (0 = yours) · bool app cursor · u8 kitty keyboard flags · u8 mouse mode (0 none, 1 ?9, 2 ?1000, 3 ?1002, 4 ?1003) · u8 mouse format (0 X10, 1 SGR, 2 SGR pixels) · bool bracketed paste · bool focus reports · u16 focused grid. Absent: unchanged |
-| 7 `GRID`* | u8 op (0 create, 1 update, 2 destroy) · u16 id · u8 kind (0 split, 1 popup) · u16 parent · u8 dir · u8 ratio · i32 z · u8 anchor · 4 × i32 rect · u8 chrome · bool visible · str title: an OSC 8400 surface (this core sends them to every state-sync attach and grants `SURFACES`) |
+| 7 `GRID`* | u8 op (0 create, 1 update, 2 destroy) · u16 id · u8 kind (0 split, 1 popup) · u16 parent · u8 dir · u8 ratio · i32 z · u8 anchor · 4 × i32 rect · u8 chrome · bool visible · str title · u32 image · u8 fit: an OSC 8400 surface (this core sends them to every state-sync attach and grants `SURFACES`) |
 | 8 `IMAGE`* | u32 id · u32 width · u32 height · u64 hash · u8 anim · u32 loops · u32 current · u32 n · n × (u32 delay ms · u32 x · u32 y · u32 width · u32 height · u8 composition · u8 channels · u64 pixel hash · u32 size) (cap `IMAGES`; pixels by `V_IMAGE_REQ`) |
 | 9 `PLACE`* | u32 id · u32 image · u16 grid · i64 line · u16 col · u16 cols · u16 rows · i32 z · 4 × u32 source rect |
 | 10 `UNPLACE`*, 12 `UNDEFINE`* | u32 id: a placement, an image gone |

@@ -20,6 +20,8 @@ Surface_State :: struct {
 	z:             int,
 	chrome:        extension.Surface_Chrome,
 	title:         string,
+	image_id:      u32,
+	fit:           extension.Surface_Fit,
 	cols, rows:    int, // the surface grid's size
 }
 
@@ -29,6 +31,7 @@ terminal_surface_state :: proc(s: ^Terminal_Surface) -> Surface_State {
 		split_dir = s.split_dir, split_ratio = s.split_ratio, anchor = s.anchor,
 		req_x = s.req_x, req_y = s.req_y, z = s.z, chrome = s.chrome,
 		title = terminal_surface_title(s),
+		image_id = s.image_id, fit = s.fit,
 		cols = s.grid.col_count, rows = s.grid.row_count,
 	}
 }
@@ -57,6 +60,7 @@ terminal_surface_mirror :: proc(t: ^Terminal, st: Surface_State) -> ^Terminal_Su
 	s.split_dir, s.split_ratio, s.anchor = st.split_dir, st.split_ratio, st.anchor
 	s.req_x, s.req_y, s.req_w, s.req_h = st.req_x, st.req_y, st.cols, st.rows
 	s.z, s.chrome = st.z, st.chrome
+	s.image_id, s.fit = st.image_id, st.fit
 	s.title_len = copy(s.title_buf[:], st.title)
 	s.cell_rect[2], s.cell_rect[3] = st.cols, st.rows
 	t.surfaces_dirty = true
