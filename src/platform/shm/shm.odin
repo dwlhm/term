@@ -3,7 +3,7 @@ package platform_shm
 // Read-only pixel handoff between local processes by fd (the session core to
 // its viewers, D10). The object is anonymous: its random name is unlinked
 // before shm_create returns, so only fd holders can reach it; the creator's
-// mapping is gone too, so once the fd is passed nobody can write it.
+// mapping and writable fd are gone too, so nobody can write it.
 
 import "core:c"
 import "core:crypto"
@@ -12,20 +12,26 @@ import "core:sys/posix"
 
 MAX_BYTES :: 256 << 20 // larger than any image a core keeps
 
-// shm_create returns an fd of a new anonymous object holding data; the
-// caller closes it (after passing it on). ok = false: data is empty or too
-// big, or the system refused.
+// shm_create returns a read-only fd of a new anonymous object holding data;
+// the caller closes it (after passing it on). The only writable fd is closed
+// before returning, so an fd handed out, or kept and handed out again, can
+// neither be written nor resized by its holders. ok = false: data is empty or
+// too big, or the system refused.
 shm_create :: proc(data: []u8) -> (fd: posix.FD, ok: bool) {
 	if len(data) == 0 || len(data) > MAX_BYTES do return -1, false
-	fd = _open_anonymous()
-	if fd < 0 do return -1, false
-	defer if !ok do posix.close(fd)
-	if posix.ftruncate(fd, posix.off_t(len(data))) != .OK do return
-	ptr := posix.mmap(nil, uint(len(data)), {.READ, .WRITE}, {.SHARED}, fd, 0)
-	if ptr == posix.MAP_FAILED do return
+	name, rw := _open_anonymous()
+	if rw < 0 do return -1, false
+	defer {
+		posix.shm_unlink(name)
+		posix.close(rw)
+	}
+	if posix.ftruncate(rw, posix.off_t(len(data))) != .OK do return -1, false
+	ptr := posix.mmap(nil, uint(len(data)), {.READ, .WRITE}, {.SHARED}, rw, 0)
+	if ptr == posix.MAP_FAILED do return -1, false
 	copy(([^]u8)(ptr)[:len(data)], data)
 	posix.munmap(ptr, uint(len(data)))
-	return fd, true
+	fd = posix.shm_open(name, {}, 0)
+	return fd, fd >= 0
 }
 
 // shm_map_read maps size bytes of fd read-only. The object must hold at
@@ -43,22 +49,19 @@ shm_map_read :: proc(fd: posix.FD, size: int) -> (bytes: []u8, ok: bool) {
 }
 
 // _open_anonymous creates a shm object under a random name (O_EXCL: never
-// one somebody else made) and unlinks the name at once. Darwin allows 31
+// one somebody else made); the caller unlinks the name. Darwin allows 31
 // characters, so the name carries 96 random bits.
 @(private = "file")
-_open_anonymous :: proc() -> posix.FD {
+_open_anonymous :: proc() -> (name: cstring, fd: posix.FD) {
 	for _ in 0 ..< 4 {
 		r: [2]u64
 		crypto.rand_bytes(([^]u8)(&r)[:size_of(r)])
-		name := fmt.ctprintf("/tpx%016x%08x", r[0], u32(r[1])) // 96 bits: 28 characters
-		fd := posix.shm_open(name, {.RDWR, .CREAT, .EXCL}, c.uint(0o600)) // a C vararg: an int-sized mode
-		if fd >= 0 {
-			posix.shm_unlink(name)
-			return fd
-		}
-		if posix.errno() != .EEXIST do return -1
+		name = fmt.ctprintf("/tpx%016x%08x", r[0], u32(r[1])) // 96 bits: 28 characters
+		fd = posix.shm_open(name, {.RDWR, .CREAT, .EXCL}, c.uint(0o600)) // a C vararg: an int-sized mode
+		if fd >= 0 do return
+		if posix.errno() != .EEXIST do return
 	}
-	return -1
+	return name, -1
 }
 
 // _is_shm: Darwin reports a shm object as neither a regular file nor a

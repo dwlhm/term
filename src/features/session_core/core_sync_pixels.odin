@@ -55,21 +55,22 @@ _pixels_fds :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach) {
 	for h in a.px_wait {
 		px := ssb.frame_pixels(&s.sess.term, a.sync, h)
 		if px == nil {
+			pixel_cache_drop(&s.px_cache, h)
 			done += 1
 			continue
 		}
-		fd, ok := shm.shm_create(px)
+		fd, borrowed, ok := pixel_cache_get(&s.px_cache, h, px)
 		if !ok {
 			fmt.eprintln("core: no shared memory for an image:", posix.errno())
 			done += 1
 			continue
 		}
+		defer if !borrowed do posix.close(fd)
 		b: [12]u8
 		w := ipc.wire_writer(b[:])
 		ipc.ww_u64(&w, h)
 		ipc.ww_u32(&w, u32(len(px)))
 		sent := ipc.server_stream_fd(&c.srv, a.peer, a.channel, proto.MSG_V_IMAGE_FD, fd, ipc.wire_bytes_written(&w))
-		posix.close(fd) // the connection holds its own copy
 		if !sent do return
 		done += 1
 	}

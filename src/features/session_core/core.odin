@@ -106,6 +106,7 @@ Core_Session :: struct {
 	block_sub_mask:    bit_set[0..<CORE_MAX_VIEWERS; u16],
 	block_gap_mask:    bit_set[0..<CORE_MAX_VIEWERS; u16],
 	block_gap_id:      [CORE_MAX_VIEWERS]u32,
+	px_cache:          Pixel_Cache,
 }
 
 core_session_name :: proc(s: ^Core_Session) -> string {

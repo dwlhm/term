@@ -25,6 +25,7 @@ _session_new :: proc(c: ^Core, id: u32, holder: int, size: proto.Size_Msg) -> ^C
 	for &s in c.sessions {
 		if s.used do continue
 		s = {used = true, id = id, holder = holder, started_unix = _now_unix(), output_ns = _now(), size = size, sm = sm_init()}
+		pixel_cache_init(&s.px_cache)
 		qsm_init(&s.queue, id)
 		core_block_init(&s.block, context.allocator)
 		s.link = {core = c, id = id}
@@ -216,6 +217,7 @@ core_session_kill :: proc(c: ^Core, s: ^Core_Session) {
 
 core_session_free :: proc(c: ^Core, s: ^Core_Session) {
 	for &a in s.attaches do core_sync_release(&a)
+	pixel_cache_clear(&s.px_cache)
 	core_stitch_free(s)
 	delete(s.lease.held) // a lease still open when the session goes
 	qsm_destroy(&s.queue)
