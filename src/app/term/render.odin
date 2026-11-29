@@ -132,7 +132,8 @@ app_sync_layout_and_winsize :: proc(app: ^Term_App, sync_titles: bool = true) ->
 			rows := max(1, int((pane.rect[3] - 2.0 * app.layout.metrics.pane_pad_y + 0.5) / ch))
 			xpixel := u16(f32(cols) * cw)
 			ypixel := u16(f32(rows) * ch)
-			if sess_feat.session_resize_pane(pane.session, pane.surface_id, u16(cols), u16(rows), xpixel, ypixel) {
+			w_px, h_px, sp := pane_content_pixel_size(pane.rect, app.layout.metrics.pane_pad_x, app.layout.metrics.pane_pad_y, app.layout.metrics.scale)
+			if sess_feat.session_resize_pane(pane.session, pane.surface_id, u16(cols), u16(rows), xpixel, ypixel, w_px, h_px, sp) {
 				dirty = true
 			}
 			if app.mouse.is_dragging_divider {

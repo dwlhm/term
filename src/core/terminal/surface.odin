@@ -38,6 +38,9 @@ Terminal_Surface :: struct {
 	scroll_offset: int,
 	image_id:      u32, // bound Kitty image (OSC 8400;10); 0 = the surface shows its grid
 	fit:           extension.Surface_Fit,
+	width_px:      u32, // real backing pixel width
+	height_px:     u32, // real backing pixel height
+	scale_pct:     u16, // HiDPI scale factor percentage (e.g. 100, 200)
 	grid:          grid.Grid,
 	damage:        damage.Damage_Tracker,
 	parser:        parser.Parser,

@@ -250,7 +250,9 @@ once, with its terminal put back.
   - `term.json`: `encode`, `decode`, `null`
   - `term.ui`: OSC 8400 surfaces (`split`, `popup`, `target`, `focus`,
     `show`, `hide`, `close`, `reset`, `probe`, `parse_event`); show what they
-    build with `p:out`. `bind(id, image_id, fit)` binds a Kitty image to a
+    build with `p:out`. An incoming resize event (`op 9`) brings `{kind="resize", id, cols, rows, w_px, h_px, scale}`
+    where `w_px`, `h_px` and `scale` (% e.g. 100, 200) reflect true unquantized backing pixels and DPI (nil if unknown).
+    `bind(id, image_id, fit)` binds a Kitty image to a
     surface and `fence(id, seq)` asks for a `fence` event once the frames
     before it are committed. The core accepts both (a bound image id is
     kept out of eviction; a frame shorter than `w*h*4` is dropped, and a

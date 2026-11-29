@@ -22,7 +22,7 @@ CAP_STATE_SYNC, CAP_SEMANTIC_INPUT, CAP_RAW_STREAM = 1 << 0, 1 << 1, 1 << 5
 CAPS_TYPIST = CAP_STATE_SYNC | CAP_SEMANTIC_INPUT  # frames it never reads, input it sends
 ROLE_VIEWER = 3
 PROTO_VERSION = 0x000800  # session link 0.8.0 (major<<16 | minor<<8 | patch)
-MODEL_VERSION = 0x000200  # state_sync model 0.2.0: a state-sync attach must name it
+MODEL_VERSION = 0x000300  # state_sync model 0.3.0: a state-sync attach must name it
 
 
 def _str(b):

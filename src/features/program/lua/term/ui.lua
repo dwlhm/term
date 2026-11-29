@@ -97,8 +97,21 @@ function ui.parse_event(raw)
   if op == "7" then return { kind = "input", id = id, data = unhex(rest:match("^[^;]*")) } end
   if op == "8" then return { kind = "focus", id = id } end
   if op == "9" then
-    local cols, rows = rest:match("^(%d+);(%d+)")
-    if cols then return { kind = "resize", id = id, cols = tonumber(cols), rows = tonumber(rows) } end
+    local cols, rows, w_px, h_px, scale = rest:match("^(%d+);(%d+);?(%d*);?(%d*);?(%d*)")
+    if cols then
+      w_px = tonumber(w_px)
+      h_px = tonumber(h_px)
+      scale = tonumber(scale)
+      return {
+        kind = "resize",
+        id = id,
+        cols = tonumber(cols),
+        rows = tonumber(rows),
+        w_px = (w_px and w_px > 0) and w_px or nil,
+        h_px = (h_px and h_px > 0) and h_px or nil,
+        scale = (scale and scale > 0) and scale or nil,
+      }
+    end
   end
   if op == "13" then
     local seq = rest:match("^(%d+)")

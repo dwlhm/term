@@ -69,11 +69,16 @@ core_attach_touch :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach) {
 	core_apply_leader(c, s)
 }
 
-core_apply_leader :: proc(c: ^Core, s: ^Core_Session) {
+core_size_leader :: proc(s: ^Core_Session) -> ^Core_Attach {
 	leader: ^Core_Attach
 	for &a in s.attaches {
 		if a.used && !a.observe && (leader == nil || a.active_ns > leader.active_ns) do leader = &a
 	}
+	return leader
+}
+
+core_apply_leader :: proc(c: ^Core, s: ^Core_Session) {
+	leader := core_size_leader(s)
 	if leader == nil || leader.size.cols == 0 || leader.size.rows == 0 || leader.size == s.size do return
 	// Pixels alone change too (a font size, another display): the core's
 	// Terminal answers size and kitty queries with them.

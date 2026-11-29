@@ -153,7 +153,7 @@ u32 model) and `ATTACH` (63: u32 session · size · bool observe · u64 caps ·
 u64 budget min · u64 budget max · u32 model) answer `ATTACHED` (82): u32
 session · u32 channel · u64 granted caps · u32 core model. `model` is the
 state_sync model version (major<<16 · minor<<8 · patch; this core serves
-0.2.0 = `0x000200`); a state-sync attach
+0.3.0 = `0x000300`); a state-sync attach
 whose model the core cannot serve (before 1.0: another major or minor) fails
 with 8 and a reason naming both versions. The core is the only parser: an attach never gets PTY bytes to
 parse and never types bytes. Caps (state_sync `Cap` bits) pick what it gets:

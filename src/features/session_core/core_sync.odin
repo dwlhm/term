@@ -183,7 +183,11 @@ _free_events :: proc(a: ^Core_Attach) {
 _sync_surface :: proc(s: ^Core_Session, a: ^Core_Attach, e: ss.Surface_Input) {
 	if a.observe do return
 	switch e.op {
-	case .Resize: _ = session.session_resize_pane(s.sess, u16(e.id), e.cols, e.rows)
+	case .Resize:
+		// EC-10: Only the controlling size leader can trigger surface resizing / OSC 8400;9
+		leader := core_size_leader(s)
+		if leader != nil && leader != a do return
+		_ = session.session_resize_pane(s.sess, u16(e.id), e.cols, e.rows, 0, 0, e.width_px, e.height_px, e.scale_pct)
 	case .Close:  session.session_close_pane(s.sess, u16(e.id))
 	case .Focus:  session.session_focus_pane(s.sess, u16(e.id))
 	}

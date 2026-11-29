@@ -50,8 +50,24 @@ encode_input :: proc(input: ss.Input, grid: ss.Grid_Id, out: ^[dynamic]u8) {
 	case ss.Surface_Input:
 		at := begin_record(w, IN_SURFACE)
 		put_u8(w, u8(e.op)); put_u16(w, u16(e.id)); put_u16(w, e.cols); put_u16(w, e.rows)
+		put_u32(w, e.width_px); put_u32(w, e.height_px); put_u16(w, e.scale_pct)
 		end_record(w, at)
 	}
+}
+
+// decode_surface_input reads a Surface_Input body; ok = false for an unknown op.
+decode_surface_input :: proc(b: ^ipc.Wire_Reader) -> (in_: ss.Surface_Input, ok: bool) {
+	op := ipc.wr_u8(b)
+	if op > u8(max(ss.Surface_Op)) do return {}, false
+	return ss.Surface_Input{
+		op = ss.Surface_Op(op),
+		id = ss.Grid_Id(ipc.wr_u16(b)),
+		cols = ipc.wr_u16(b),
+		rows = ipc.wr_u16(b),
+		width_px = ipc.wr_u32(b),
+		height_px = ipc.wr_u32(b),
+		scale_pct = ipc.wr_u16(b),
+	}, true
 }
 
 // decode_input reads one input record; ok = false for a malformed or unknown
@@ -86,9 +102,8 @@ decode_input :: proc(msg: []u8) -> (input: ss.Input, grid: ss.Grid_Id, ok: bool)
 	case IN_RESIZE: input = ss.Resize_Input{cols = ipc.wr_u16(&b), rows = ipc.wr_u16(&b), xpixel = ipc.wr_u16(&b), ypixel = ipc.wr_u16(&b)}
 	case IN_RAW:    input = ss.Raw_Input{bytes = ipc.wr_bytes(&b)}
 	case IN_SURFACE:
-		op := ipc.wr_u8(&b)
-		if op > u8(max(ss.Surface_Op)) do return nil, 0, false
-		input = ss.Surface_Input{op = ss.Surface_Op(op), id = ss.Grid_Id(ipc.wr_u16(&b)), cols = ipc.wr_u16(&b), rows = ipc.wr_u16(&b)}
+		surface := decode_surface_input(&b) or_return
+		input = surface
 	case:           return nil, 0, false
 	}
 	return input, grid, b.ok

@@ -94,6 +94,7 @@ test_ss23_input_round_trip :: proc(t: ^testing.T) {
 		ss.Focus_Input{focused = true},
 		ss.Resize_Input{cols = 80, rows = 24, xpixel = 800, ypixel = 480},
 		ss.Raw_Input{bytes = {0x1b, 'x'}},
+		ss.Surface_Input{op = .Resize, id = 3, cols = 40, rows = 12, width_px = 640, height_px = 360, scale_pct = 200},
 	}
 	for input, i in inputs {
 		grid := ss.Grid_Id(i % 2 * 7) // every other one for surface 7

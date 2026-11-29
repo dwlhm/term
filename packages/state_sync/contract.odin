@@ -25,7 +25,7 @@ Caps :: bit_set[Cap; u64] // ATTACH carries want_caps; the core answers with wan
 
 Model_Version :: struct { major, minor, patch: u8 }
 
-MODEL_VERSION :: Model_Version{0, 2, 0}
+MODEL_VERSION :: Model_Version{0, 3, 0}
 
 // model_pack / model_unpack: the version as a u32 (major << 16 | minor << 8 | patch), as on the wire.
 model_pack :: proc(v: Model_Version) -> u32 { return u32(v.major) << 16 | u32(v.minor) << 8 | u32(v.patch) }
@@ -47,7 +47,15 @@ Raw_Input    :: struct { bytes: []u8 } // agents and VT adapters; sanitized by t
 // Surface_Input: the viewer acting on an OSC 8400 surface (D9). The core
 // applies it to its own surface and tells the program (OSC 8400;9/6/8).
 Surface_Op    :: enum u8 { Resize, Close, Focus }
-Surface_Input :: struct { op: Surface_Op, id: Grid_Id, cols, rows: u16 }
+Surface_Input :: struct {
+	op:        Surface_Op,
+	id:        Grid_Id,
+	cols:      u16,
+	rows:      u16,
+	width_px:  u32,
+	height_px: u32,
+	scale_pct: u16, // 100 = 1x, 200 = 2x, 0 = unknown
+}
 
 // Input: what a client sends; the core encodes it for the program's modes.
 Input :: union {
