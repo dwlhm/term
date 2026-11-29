@@ -139,6 +139,7 @@ app_event_watch :: proc "c" (userdata: rawptr, event: ^sdl3.Event) -> bool {
 		defer app.in_event_watch = false
 		for {
 			app.resize_pending = false
+			for &p in app.mux.panes do if p.session != nil do sess_feat.session_set_pixel_requests_paused(p.session, !app.window_visible)
 			_, shown_pre := mux_feat.multiplexer_drain_all(&app.mux)
 			resized := app_handle_window_resize(app)
 			_, shown_post := mux_feat.multiplexer_drain_all(&app.mux)

@@ -422,6 +422,7 @@ app_run :: proc(app: ^Term_App) {
 		_ = modal_anim_update(&app.takeover.anim, dt)
 		if divider_anim_update(&app.divider_anim, dt) do chrome_dirty = true
 
+		for &p in app.mux.panes do if p.session != nil do sess_feat.session_set_pixel_requests_paused(p.session, !app.window_visible)
 		drained, shown := mux_feat.multiplexer_drain_all(&app.mux)
 		telemetry.telemetry_add_drain(&app.diag.tel, drained)
 		if shown do term_dirty = true

@@ -33,7 +33,6 @@ App_Layer_Want :: struct {
 	fallback:   bool,
 }
 
-@(private = "file")
 _same_key :: proc(a, b: App_Layer_Key) -> bool {
 	return a.session == b.session && a.surface_id == b.surface_id
 }
@@ -142,12 +141,13 @@ _release_unwanted :: proc(cv: ^Composer_View, slots: []App_Layer_Key) {
 		if _slot_of(slots, old) >= 0 do continue
 		layer.layer_pool_release(&cv.pipe.layer_pool, composer.Layer_Id(APP_LAYER_ID_FIRST + u32(s)))
 		cv.app_keys[s] = {}
+		cv.app_pixels[s] = {}
 	}
 }
 
 // composer_view_sync_app_layers keeps the eight highest-z/largest wants on app
-// layers; the rest stay marked as fallback quads for S3c to raster.
-composer_view_sync_app_layers :: proc(cv: ^Composer_View, wants: []App_Layer_Want) {
+// layers and uploads a bound image only when its version or texture changed.
+composer_view_sync_app_layers :: proc(cv: ^Composer_View, wants: []App_Layer_Want, visible: bool = true) {
 	if cv == nil do return
 	for i in 0 ..< len(wants) {
 		wants[i].layer_id = 0
@@ -165,18 +165,22 @@ composer_view_sync_app_layers :: proc(cv: ^Composer_View, wants: []App_Layer_Wan
 		width, height := u32(w.rect[2]), u32(w.rect[3])
 		if !layer.layer_pool_app_room(&cv.pipe.layer_pool, width, height, .RGBA8_Unorm) {
 			cv.app_keys[slot] = {}
+			cv.app_pixels[slot] = {}
 			continue
 		}
 		l, ok := layer.layer_pool_acquire(&cv.pipe.layer_pool, cv.pipe.device, id, .Pixel_Buffer, width, height, .RGBA8_Unorm)
 		if !ok || l == nil {
 			cv.app_keys[slot] = {}
+			cv.app_pixels[slot] = {}
 			continue
 		}
-		l.dest_rect = composer.rect_make(w.rect[0], w.rect[1], w.rect[2], w.rect[3])
 		l.scissor_rect = composer.rect_make(0, 0, cv.screen_w, cv.screen_h)
 		l.opacity = 1.0
-		pipeline.composer_pipeline_mark_dirty(&cv.pipe, id)
-		scheduler.scheduler_mark_damage(&cv.sched, id)
+		changed := app_pixels_sync_slot(cv, &cv.app_pixels[slot], l, w, visible)
+		if changed {
+			pipeline.composer_pipeline_mark_dirty(&cv.pipe, id)
+			scheduler.scheduler_mark_damage(&cv.sched, id)
+		}
 		cv.app_keys[slot] = w.key
 		w.layer_id, w.fallback = id, false
 	}

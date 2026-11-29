@@ -419,7 +419,7 @@ _app_sync_composer_layers :: proc(app: ^Term_App) {
 	wants: [MAX_APP_LAYER_WANTS]App_Layer_Want
 	count := composer_view_build_app_layer_wants(app.mux.panes[:], tree, wants[:])
 	composer_view_sync_popup(&app.composer, _app_wants_popup_layer(&app.mux))
-	composer_view_sync_app_layers(&app.composer, wants[:count])
+	composer_view_sync_app_layers(&app.composer, wants[:count], app.window_visible)
 	order: [COMPOSER_LAYER_ORDER_CAP]composer.Layer_Id
 	composer_view_build_layer_order(&app.composer, &app.mux, wants[:count], order[:])
 }

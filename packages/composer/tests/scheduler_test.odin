@@ -27,6 +27,22 @@ test_scheduler_first_frame_forces_render :: proc(t: ^testing.T) {
 }
 
 @test
+test_scheduler_damage_tracks_layer_ids :: proc(t: ^testing.T) {
+	s: scheduler.Frame_Scheduler
+	scheduler.scheduler_init(&s)
+	scheduler.scheduler_frame_done(&s)
+
+	scheduler.scheduler_mark_damage(&s, composer.Layer_Id(300))
+	scheduler.scheduler_mark_damage(&s, composer.Layer_Id(300))
+	testing.expect(t, scheduler.scheduler_damage_has(&s, 300), "app id must be recorded")
+	testing.expect(t, !scheduler.scheduler_damage_has(&s, 101), "terminal must stay untouched")
+	testing.expect_value(t, s.damage_id_count, 1)
+
+	scheduler.scheduler_frame_done(&s)
+	testing.expect(t, !scheduler.scheduler_damage_has(&s, 300), "frame_done clears ids")
+}
+
+@test
 test_scheduler_damage_triggers_frame_and_done_clears :: proc(t: ^testing.T) {
 	s: scheduler.Frame_Scheduler
 	// Initially quiescent

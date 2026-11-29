@@ -33,7 +33,7 @@ _sync_pixels :: proc(sess: ^Terminal_Session) -> (shown: bool) {
 	if sess.sync == nil do return
 	if sess.sync.px_shown do shown = true
 	sess.sync.px_shown = false
-	_sync_ask_pixels(sess)
+	if !sess.pixel_requests_paused do _sync_ask_pixels(sess)
 	return
 }
 

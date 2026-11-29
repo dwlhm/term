@@ -31,7 +31,8 @@ Composer_View :: struct {
 	format:   contract.Gpu_Format,
 	screen_w: f32,
 	screen_h: f32,
-	app_keys: [composer.COMPOSER_APP_LAYERS]App_Layer_Key,
+	app_keys:  [composer.COMPOSER_APP_LAYERS]App_Layer_Key,
+	app_pixels: [composer.COMPOSER_APP_LAYERS]App_Pixel_Slot,
 }
 
 @(private)
@@ -57,6 +58,7 @@ composer_view_init :: proc(
 	cv.device, cv.queue, cv.format = device, queue, format
 	cv.screen_w, cv.screen_h = screen_w, screen_h
 	cv.app_keys = {}
+	cv.app_pixels = {}
 
 	if !pipeline.composer_pipeline_init(&cv.pipe, device, queue, format, screen_w, screen_h) do return false
 	scheduler.scheduler_init(&cv.sched)
@@ -84,6 +86,7 @@ composer_view_destroy :: proc(cv: ^Composer_View) {
 	if cv == nil do return
 	pipeline.composer_pipeline_destroy(&cv.pipe)
 	cv.app_keys = {}
+	cv.app_pixels = {}
 }
 
 composer_view_set_clear_color :: proc(cv: ^Composer_View, color: [4]f64) {

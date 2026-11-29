@@ -17,6 +17,8 @@ Frame_Scheduler :: struct {
 	anim_active:      bool,
 	force_next:       bool,
 	next_deadline:    u64, // ns timestamp (from platform_now ticks_to_ns); 0 = parked / none
+	damage_ids:       [16]composer.Layer_Id, // which layers were marked since the last frame
+	damage_id_count:  int,
 
 	// Telemetry
 	rendered_frames:  u64, // frames where needs_frame was true and frame_done succeeded
@@ -56,16 +58,29 @@ scheduler_frame_done :: proc(s: ^Frame_Scheduler) {
 	if s == nil do return
 	s.damage_pending = false
 	s.force_next = false
+	s.damage_ids = {}
+	s.damage_id_count = 0
 	s.rendered_frames += 1
 }
 
 // scheduler_mark_damage marks damage pending for composer layers.
-// Rect parameter is preserved for fine-grained damage tracking.
+// Rect parameter is preserved for fine-grained damage tracking; the id list
+// lets callers prove which layers a change actually touched.
 scheduler_mark_damage :: proc(s: ^Frame_Scheduler, layer_id: composer.Layer_Id, rect: [4]f32 = {0, 0, 0, 0}) {
 	if s == nil do return
-	_ = layer_id
 	_ = rect
+	if !scheduler_damage_has(s, layer_id) && s.damage_id_count < len(s.damage_ids) {
+		s.damage_ids[s.damage_id_count] = layer_id
+		s.damage_id_count += 1
+	}
 	s.damage_pending = true
+}
+
+// scheduler_damage_has reports whether layer_id was marked since the last frame.
+scheduler_damage_has :: proc(s: ^Frame_Scheduler, layer_id: composer.Layer_Id) -> bool {
+	if s == nil do return false
+	for id in s.damage_ids[:s.damage_id_count] do if id == layer_id do return true
+	return false
 }
 
 // scheduler_force_next requests that the next tick unconditionally renders a frame.

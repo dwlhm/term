@@ -26,6 +26,13 @@ Session_Sync :: struct {
 
 HISTORY_REQ_LINES :: 256 // lines asked for at a time when the view reaches the end of its history
 
+// A viewer with a hidden window keeps draining bytes but does not ask the core
+// for image pixels: nothing can show them until the window is exposed again.
+// The next drain after the session unpauses asks for what is still missing.
+session_set_pixel_requests_paused :: proc(sess: ^Terminal_Session, paused: bool) {
+	if sess != nil do sess.pixel_requests_paused = paused
+}
+
 // session_request_history asks the core for the block of history right above
 // the oldest line this viewer holds: the view was scrolled to its end. Once
 // per oldest line; it stops at line 0 and when the viewer's history is full.

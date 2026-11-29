@@ -38,6 +38,7 @@ Terminal_Session :: struct {
 	link:            Session_Link,
 	inbox:           Session_Inbox,
 	sync:            ^Session_Sync, // nil = the link delivers PTY bytes for term to parse
+	pixel_requests_paused: bool, // hidden viewer: drain frames, do not ask the core for pixels
 	info:            Session_Info,
 	term:            terminal.Terminal,
 	in_prompt:       bool,
