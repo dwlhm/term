@@ -45,6 +45,7 @@ _viewer_join :: proc(c: ^Core, peer: ipc.Peer, role: proto.Stream_Role) {
 			guest_kind = .Local,
 			grant      = ss.GRANT_LOCAL,
 			principal  = principal_of(CORE_PRINCIPAL_LOCAL),
+			granted_at = _now(),
 			active_ns  = _now(),
 		}
 		return

@@ -27,7 +27,7 @@ CORE_HOLDER_CTL   :: 2 << 20
 CORE_ANSWER_MAX   :: ipc.STREAM_MAX_PAYLOAD - 4 // a channel 0 answer also carries its u32 req
 CORE_MAX_LISTS    :: 32  // LISTs waiting for foreground info at once
 CORE_BUSY_REASON  :: "the session core already serves its maximum of windows and commands"
-CORE_POISON_CRASHES :: 3 // recent core crashes after which tails are not replayed
+CORE_POISON_CRASHES :: 3
 
 Core_Holder :: struct {
 	used:     bool,
@@ -56,7 +56,6 @@ Core_Attach :: struct {
 	px_wait:    [dynamic]u64,      // pixel hashes the viewer asked for, not sent yet (core_sync_pixels.odin)
 	px_off:     int,               // bytes of px_wait[0] already streamed (a viewer without fds)
 }
-
 Core_Link :: struct {
 	core: ^Core,
 	id:   u32,
@@ -94,10 +93,10 @@ Core_Session :: struct {
 	last_sigint_ns:    i64, // last SIGINT sent (cancel throttle C7)
 	lease:             Core_Lease, // an automation holding its input (core_auto_lease.odin)
 	queue:             Session_Queue, // internal per-session task queue (core_queue_sm.odin)
-	gen:               u64, // screen generation: +1 per output chunk or resize (MSG_SNAPSHOT / MSG_SETTLE)
-	input_gen:         u64, // screen generation when input was last received (ACT, send, window typing)
-	prompt_gen:        u64, // screen generation when OSC 133 prompt was last observed
-	status_gen:        u64, // screen generation when OSC 7501 status last changed
+	gen:               u64, // screen gen: +1 per output/resize
+	input_gen:         u64, // screen gen when input last received
+	prompt_gen:        u64,
+	status_gen:        u64,
 	name_buf:          [64]u8,
 	name_len:          int,
 	ref_table:         [dynamic]Ref_Entry,
@@ -120,6 +119,7 @@ Core_Viewer :: struct {
 	grant:      ss.Grant, // compatibility for client row / attach
 	scope:      [proto.NARROW_MAX_SESSIONS]u32, // grant.sessions points here
 	principal:  Principal,
+	granted_at: i64,
 	active_ns:  i64, // it last sent anything
 }
 

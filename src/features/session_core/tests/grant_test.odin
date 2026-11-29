@@ -4,6 +4,7 @@ package feature_session_core_tests
 // can do only what is left; it can never widen it again.
 
 import "core:testing"
+import "core:time"
 import proto "../../session_proto"
 import ipc "../../../platform/ipc"
 
@@ -128,4 +129,30 @@ test_ss31_a_narrowed_client_acts_as_its_principal :: proc(t: ^testing.T) {
 	testing.expect(t, seen, "client ls shows the principal, not local")
 	testing.expect_value(t, _ask(&conn, proto.MSG_KILL, proto.MSG_OK, _id_body(own)), proto.Fail_Code{})
 	testing.expect(t, wait_cli_screen(a, "SESSION_A"), "the local session lives on")
+}
+
+@(test)
+test_grant_expiry_relative_and_past :: proc(t: ^testing.T) {
+	tiers := tiers_start()
+	defer testing.expect(t, tiers_stop(tiers), "tiers end")
+	v := view_open()
+	defer view_close(v)
+	a := view_attached(v, view_sh(v, "echo READY; /bin/sleep 100"))
+	if !testing.expect(t, wait_cli_screen(a, "READY"), "session ready") do return
+
+	// Past expires_unix is refused immediately
+	past: Cli
+	if !testing.expect(t, cli_conn(&past), "connected past") do return
+	defer cli_close(&past)
+	now_unix := time.to_unix_seconds(time.now())
+	testing.expect_value(t, _narrow(&past, {all_sessions = true, expires_unix = now_unix - 10}), proto.Fail_Code.Bad_Request)
+
+	// Expires in 1s: allowed now, forbidden after 1.5s
+	conn: Cli
+	if !testing.expect(t, cli_conn(&conn), "connected conn") do return
+	defer cli_close(&conn)
+	testing.expect_value(t, _narrow(&conn, {all_sessions = true, expires_unix = time.to_unix_seconds(time.now()) + 1}), proto.Fail_Code{})
+	testing.expect_value(t, _ask(&conn, proto.MSG_READ, proto.MSG_TEXT, _id_body(a, 0)), proto.Fail_Code{})
+	time.sleep(1500 * time.Millisecond)
+	testing.expect_value(t, _ask(&conn, proto.MSG_READ, proto.MSG_TEXT, _id_body(a, 0)), proto.Fail_Code.Forbidden)
 }

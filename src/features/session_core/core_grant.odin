@@ -51,7 +51,7 @@ core_viewer_allowed :: proc(c: ^Core, req: ^ipc.Request) -> bool {
 		return false
 	}
 	id, owned, name := _resolve_target(c, v, req, scoped)
-	now := time.Duration(_now())
+	now := time.Duration(_now() - v.granted_at)
 	greq := proto.Guest_Req{cls = cls, target_own = owned, session_id = id, session_name = name, now = now}
 	if proto.contract_allows(v.contract, greq, v.guest_kind) do return true
 	cls_str := proto.GRANT_CLASSES[cls]
@@ -62,7 +62,7 @@ core_viewer_allowed :: proc(c: ^Core, req: ^ipc.Request) -> bool {
 
 // core_viewer_may_read: v's grant covers session id (its rows, its events).
 core_viewer_may_read :: proc(v: ^Core_Viewer, id: u32, owned := false, name := "") -> bool {
-	now := time.Duration(_now())
+	now := time.Duration(_now() - v.granted_at)
 	greq := proto.Guest_Req{cls = .Observe, target_own = owned, session_id = id, session_name = name, now = now}
 	return proto.contract_allows(v.contract, greq, v.guest_kind)
 }
@@ -87,6 +87,15 @@ core_viewer_narrow :: proc(c: ^Core, req: ^ipc.Request) {
 	if !ipc.request_decode(req, &m, proto.dec_narrow) do return
 	v := core_viewer_of(c, req.peer)
 	if v == nil do return
+	dur: time.Duration
+	if m.expires_unix > 0 {
+		rem := m.expires_unix - _now_unix()
+		if rem <= 0 {
+			core_viewer_fail(c, req, .Bad_Request, "already expired")
+			return
+		}
+		dur = time.Duration(rem * i64(time.Second))
+	}
 	want := ss.Grant{mode = .Control if m.control else .Observe, create = m.create, all_sessions = m.all_sessions, sessions = m.sessions, expires_unix = m.expires_unix}
 	if !ss.grant_within(want, v.grant) {
 		core_viewer_fail(c, req, .Forbidden, "a client may only narrow its grant")
@@ -103,12 +112,12 @@ core_viewer_narrow :: proc(c: ^Core, req: ^ipc.Request) {
 		}
 		v.principal = principal_of(m.principal)
 	}
-	_apply_narrow_contract(v, &m, want)
+	_apply_narrow_contract(v, &m, want, dur)
 	ipc.reply(&c.srv, req^)
 }
 
 @(private = "file")
-_apply_narrow_contract :: proc(v: ^Core_Viewer, m: ^proto.Narrow_Request, want: ss.Grant) {
+_apply_narrow_contract :: proc(v: ^Core_Viewer, m: ^proto.Narrow_Request, want: ss.Grant, dur: time.Duration) {
 	n := copy(v.scope[:], m.sessions)
 	for id, i in v.scope[:n] do v.targets[i] = {id = id}
 	sf_kind: proto.Sessions_Kind = .Any if m.all_sessions else .List
@@ -117,7 +126,6 @@ _apply_narrow_contract :: proc(v: ^Core_Viewer, m: ^proto.Narrow_Request, want: 
 	if m.all_sessions && (len(m.principal) > 0 || !v.grant.local) {
 		sf_kill.kind = .Own
 	}
-	dur := time.Duration(m.expires_unix * i64(time.Second)) if m.expires_unix > 0 else 0
 	exp := proto.Expiry_Field{use_limit = .Unlimited, duration = dur, local_only = true}
 	c: proto.Contract
 	if m.create do c.spawn = {omitted = false, rule = {max = {present = true, limit = max(u32)}, expiry = exp}}
@@ -129,6 +137,7 @@ _apply_narrow_contract :: proc(v: ^Core_Viewer, m: ^proto.Narrow_Request, want: 
 		c.kill = {omitted = false, rule = {sessions = sf_kill, expiry = exp}}
 	}
 	v.contract = c
+	v.granted_at = _now()
 	w := want
 	if len(m.principal) > 0 do w.local = false
 	w.sessions = v.scope[:n]
