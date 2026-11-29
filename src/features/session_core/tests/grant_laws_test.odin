@@ -25,6 +25,7 @@ CATALOG_TABLE := [?]Catalog_Entry{
 	{proto.MSG_QUEUE_LIST, .Observe, true},
 	{proto.MSG_QUEUE_SHOW, .Observe, true},
 	{proto.MSG_QUEUE_WAIT, .Observe, true},
+	{proto.MSG_BLOCK_SUB, .Observe, true},
 	{proto.MSG_SEND, .Act, true},
 	{proto.MSG_SESSION_SIGNAL, .Act, true},
 	{proto.MSG_ACT, .Act, true},

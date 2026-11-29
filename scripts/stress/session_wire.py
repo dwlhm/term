@@ -14,6 +14,7 @@ HDR = struct.Struct("<BII")
 DATA, CREDIT, CLOSE = 0, 1, 2
 HELLO, LIST, CREATE, KILL, ATTACH = 10, 60, 61, 62, 63
 READ, SEND, SESSIONS, OK, TEXT = 66, 67, 80, 85, 87
+BLOCK_SUB = 78
 V_EVENT = 112  # one semantic input (state_sync/wire)
 IN_RAW = 7
 ATTACHED, FAIL = 82, 84
@@ -143,6 +144,11 @@ class Link:
         """Types bytes on a state-sync attach: an IN_RAW record in V_EVENT."""
         body = struct.pack("<I", len(data)) + data
         self.send(V_EVENT, channel, struct.pack("<BI", IN_RAW, len(body)) + body)
+
+    def block_sub(self, sid, enable=True):
+        body = struct.pack("<I?", sid, enable)
+        req = self.request(BLOCK_SUB, body)
+        return self.answer(req)
 
 
 class Stream:

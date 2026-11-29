@@ -16,7 +16,8 @@ core_block_emit :: proc(c: ^Core, s: ^Core_Session, ev: proto.Block_Event, b: ^C
 		proto.enc_block_event(&w, ev)
 	}
 	ensure(w.ok, "a block event fits CORE_ANSWER_MAX: the BLOCK_CAP_* bounds guarantee it")
-	core_notify_session(c, s.id, proto.MSG_BLOCK, ipc.wire_bytes_written(&w))
+	payload := ipc.wire_bytes_written(&w)
+	_emit_to_subscribers(c, s, ev.block_id, payload)
 }
 
 core_block_emit_partial :: proc(c: ^Core, s: ^Core_Session, open_tail: bool) {
@@ -71,6 +72,37 @@ core_block_finish :: proc(c: ^Core, s: ^Core_Session, step: State_Step) {
 	b.alt = false
 	b.cont_head = false
 	b.cmd_len = 0
+}
+
+@(private = "file")
+_emit_to_subscribers :: proc(c: ^Core, s: ^Core_Session, block_id: u32, payload: []u8) {
+	gap_buf: [64]u8
+	w_gap := ipc.wire_writer(gap_buf[:])
+	proto.enc_block_event(&w_gap, proto.Block_Event{session_id = s.id, block_id = 0, kind = .Gap})
+	gap_payload_len := len(ipc.wire_bytes_written(&w_gap))
+
+	for &v, i in c.viewers {
+		if !v.used || i not_in s.block_sub_mask || !core_viewer_may_read(&v, s.id) do continue
+		if i in s.block_gap_mask {
+			if s.block_gap_id[i] == block_id do continue
+			total_need := gap_payload_len + len(payload)
+			if !ipc.server_can_send_ctl(&c.srv, v.peer, total_need) {
+				s.block_gap_id[i] = block_id
+				continue
+			}
+			gw := ipc.wire_writer(gap_buf[:])
+			proto.enc_block_event(&gw, proto.Block_Event{session_id = s.id, block_id = s.block_gap_id[i], kind = .Gap})
+			ipc.notify(&c.srv, v.peer, proto.MSG_BLOCK, ipc.wire_bytes_written(&gw))
+			s.block_gap_mask -= {i}
+			s.block_gap_id[i] = 0
+		}
+		if !ipc.server_can_send_ctl(&c.srv, v.peer, len(payload)) {
+			s.block_gap_mask += {i}
+			s.block_gap_id[i] = block_id
+			continue
+		}
+		ipc.notify(&c.srv, v.peer, proto.MSG_BLOCK, payload)
+	}
 }
 
 @(private = "file")

@@ -113,3 +113,12 @@ endpoint_alive :: proc(at: Endpoint) -> bool {
 	path, err := _endpoint_path(at, path_buf[:])
 	return err.kind == .None && _probe_settled(path)
 }
+
+// server_can_send_ctl: true when the peer's control ring has room for extra bytes.
+server_can_send_ctl :: proc(s: ^Server, peer: Peer, bytes: int) -> bool {
+	k := _server(s)
+	if k == nil do return false
+	slot := _peer_of(k, peer)
+	if slot == nil || slot.state != .Joined || slot.closing do return false
+	return len(slot.conn.ctl.buf) - slot.conn.ctl.len >= STREAM_HEADER + 4 + bytes
+}

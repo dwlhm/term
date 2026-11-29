@@ -1,8 +1,6 @@
 package feature_session_core
 
-// The core tier (`libexec/term/core`): one headless Terminal per session, fed by
-// holders and served to viewers/CLIs. Single-threaded Poll_Set loop; zero
-// steady-state allocations; sessions outlive viewers until CORE_GRACE_MS.
+// Headless core tier (`libexec/term/core`): one Terminal per session.
 
 import "core:mem/virtual"
 import "core:os"
@@ -103,6 +101,9 @@ Core_Session :: struct {
 	next_ref_id:       u32,
 	block:             Core_Block,
 	next_block_id:     u32,
+	block_sub_mask:    bit_set[0..<CORE_MAX_VIEWERS; u16],
+	block_gap_mask:    bit_set[0..<CORE_MAX_VIEWERS; u16],
+	block_gap_id:      [CORE_MAX_VIEWERS]u32,
 }
 
 core_session_name :: proc(s: ^Core_Session) -> string {

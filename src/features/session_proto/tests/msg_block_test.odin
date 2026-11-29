@@ -51,7 +51,7 @@ test_block_complete_roundtrip :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_block_partial_and_clear_roundtrip :: proc(t: ^testing.T) {
+test_block_partial_and_clear_and_gap_roundtrip :: proc(t: ^testing.T) {
 	part := proto.Block_Event{
 		session_id = 1,
 		block_id   = 12,
@@ -83,6 +83,38 @@ test_block_partial_and_clear_roundtrip :: proc(t: ^testing.T) {
 	testing.expect(t, ipc.wr_done(&r_clr))
 	testing.expect_value(t, got_clr.kind, proto.Block_Kind.Clear)
 	testing.expect_value(t, len(got_clr.lines), 0)
+
+	gap := proto.Block_Event{
+		session_id = 1,
+		block_id   = 99,
+		kind       = .Gap,
+	}
+	w_gap := ipc.wire_writer(buf[:])
+	proto.enc_block_event(&w_gap, gap)
+	r_gap := ipc.wire_reader(ipc.wire_bytes_written(&w_gap))
+	got_gap := proto.dec_block_event(&r_gap)
+	testing.expect(t, ipc.wr_done(&r_gap))
+	testing.expect_value(t, got_gap.kind, proto.Block_Kind.Gap)
+	testing.expect_value(t, got_gap.block_id, 99)
+	testing.expect_value(t, len(got_gap.lines), 0)
+}
+
+@(test)
+test_block_sub_roundtrip :: proc(t: ^testing.T) {
+	req := proto.Block_Sub_Request{
+		id     = 42,
+		enable = true,
+	}
+	buf: [16]u8
+	w := ipc.wire_writer(buf[:])
+	proto.enc_block_sub_req(&w, req)
+	testing.expect(t, w.ok)
+
+	r := ipc.wire_reader(ipc.wire_bytes_written(&w))
+	got := proto.dec_block_sub_req(&r)
+	testing.expect(t, ipc.wr_done(&r))
+	testing.expect_value(t, got.id, 42)
+	testing.expect_value(t, got.enable, true)
 }
 
 @(test)

@@ -135,6 +135,8 @@ def main():
         sock_path = os.path.join(sbx_dir, "core.sock")
         link = session_wire.Link(sock_path, timeout=5.0)
         print("Connected wire link to core.sock")
+        link.block_sub(int(sid), True)
+        print(f"Subscribed to blocks for session {sid}")
 
         # Allow shell integration to finish initial prompt and drain startup block
         init_blocks = drain_blocks(link, duration=1.5)

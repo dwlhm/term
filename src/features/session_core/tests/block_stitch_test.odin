@@ -17,7 +17,7 @@ import proto "../../session_proto"
 @(test)
 test_block_soft_wrap_joined_logical_line :: proc(t: ^testing.T) {
 	r: Rig
-	testing.expect(t, rig_make(&r) && rig_attach(&r) == 0, "rig")
+	testing.expect(t, rig_make(&r) && rig_attach(&r) == 0 && rig_block_sub(&r, 0, r.s.id, true), "rig")
 	defer rig_destroy(&r)
 
 	blocks := make([dynamic]proto.Block_Event, context.temp_allocator)
@@ -51,7 +51,7 @@ test_block_soft_wrap_joined_logical_line :: proc(t: ^testing.T) {
 @(test)
 test_block_cap_exceeded_partial :: proc(t: ^testing.T) {
 	r: Rig
-	testing.expect(t, rig_make(&r) && rig_attach(&r) == 0, "rig")
+	testing.expect(t, rig_make(&r) && rig_attach(&r) == 0 && rig_block_sub(&r, 0, r.s.id, true), "rig")
 	defer rig_destroy(&r)
 
 	blocks := make([dynamic]proto.Block_Event, context.temp_allocator)
@@ -80,7 +80,7 @@ test_block_cap_exceeded_partial :: proc(t: ^testing.T) {
 @(test)
 test_block_alt_screen_marker :: proc(t: ^testing.T) {
 	r: Rig
-	testing.expect(t, rig_make(&r) && rig_attach(&r) == 0, "rig")
+	testing.expect(t, rig_make(&r) && rig_attach(&r) == 0 && rig_block_sub(&r, 0, r.s.id, true), "rig")
 	defer rig_destroy(&r)
 
 	blocks := make([dynamic]proto.Block_Event, context.temp_allocator)
@@ -104,7 +104,7 @@ test_block_alt_screen_marker :: proc(t: ^testing.T) {
 @(test)
 test_block_csi_3_j_clear :: proc(t: ^testing.T) {
 	r: Rig
-	testing.expect(t, rig_make(&r) && rig_attach(&r) == 0, "rig")
+	testing.expect(t, rig_make(&r) && rig_attach(&r) == 0 && rig_block_sub(&r, 0, r.s.id, true), "rig")
 	defer rig_destroy(&r)
 
 	blocks := make([dynamic]proto.Block_Event, context.temp_allocator)
@@ -124,7 +124,7 @@ test_block_csi_3_j_clear :: proc(t: ^testing.T) {
 @(test)
 test_block_fake_133_during_child :: proc(t: ^testing.T) {
 	r: Rig
-	testing.expect(t, rig_make(&r) && rig_attach(&r) == 0, "rig")
+	testing.expect(t, rig_make(&r) && rig_attach(&r) == 0 && rig_block_sub(&r, 0, r.s.id, true), "rig")
 	defer rig_destroy(&r)
 
 	r.s.sess.info.pid = 100
@@ -143,7 +143,7 @@ test_block_fake_133_during_child :: proc(t: ^testing.T) {
 @(test)
 test_block_1_5mb_soft_wrapped_line_intact :: proc(t: ^testing.T) {
 	r: Rig
-	testing.expect(t, rig_make(&r) && rig_attach(&r) == 0, "rig")
+	testing.expect(t, rig_make(&r) && rig_attach(&r) == 0 && rig_block_sub(&r, 0, r.s.id, true), "rig")
 	defer rig_destroy(&r)
 
 	blocks := feed_long_line(&r, 1_500_000, 'a')
@@ -155,7 +155,7 @@ test_block_1_5mb_soft_wrapped_line_intact :: proc(t: ^testing.T) {
 @(test)
 test_block_buffer_shrinks_after_large_command :: proc(t: ^testing.T) {
 	r: Rig
-	testing.expect(t, rig_make(&r) && rig_attach(&r) == 0, "rig")
+	testing.expect(t, rig_make(&r) && rig_attach(&r) == 0 && rig_block_sub(&r, 0, r.s.id, true), "rig")
 	defer rig_destroy(&r)
 
 	testing.expect_value(t, cap(r.s.block.text), core.BLOCK_INIT_TEXT_CAP)
@@ -188,7 +188,7 @@ test_block_buffer_shrinks_after_large_command :: proc(t: ^testing.T) {
 @(test)
 test_block_no_leak_on_repeated_partials :: proc(t: ^testing.T) {
 	r: Rig
-	testing.expect(t, rig_make(&r) && rig_attach(&r) == 0, "rig")
+	testing.expect(t, rig_make(&r) && rig_attach(&r) == 0 && rig_block_sub(&r, 0, r.s.id, true), "rig")
 	defer rig_destroy(&r)
 
 	core.core_block_start(r.c, r.s, .Osc133)

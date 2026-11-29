@@ -23,6 +23,7 @@ core_viewer_request :: proc(c: ^Core, req: ^ipc.Request) {
 	case proto.MSG_READ:           _read(c, req)
 	case proto.MSG_SEND:           core_viewer_send(c, req)
 	case proto.MSG_WATCH:          core_viewer_watch(c, req)
+	case proto.MSG_BLOCK_SUB:      core_viewer_block_sub(c, req)
 	case proto.MSG_SNAPSHOT:       core_viewer_snapshot(c, req)
 	case proto.MSG_SETTLE:         core_viewer_settle(c, req)
 	case proto.MSG_ACT:            core_viewer_act(c, req)

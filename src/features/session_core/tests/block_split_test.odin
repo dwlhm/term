@@ -51,6 +51,7 @@ FEED_CHUNK :: 16 * 1024
 // feed_command runs one command: cmd is its text and body its output. It returns
 // the block events the core produced.
 feed_command :: proc(r: ^Rig, cmd, body: string) -> [dynamic]proto.Block_Event {
+	rig_block_sub(r, 0, r.s.id, true)
 	blocks := make([dynamic]proto.Block_Event, context.temp_allocator)
 	drain_blocks(r, 0, &blocks)
 	clear(&blocks)
@@ -123,10 +124,10 @@ test_block_worst_partial_fits_answer :: proc(t: ^testing.T) {
 	testing.expect(t, rig_make(&r) && rig_attach(&r) == 0, "rig")
 	defer rig_destroy(&r)
 
-	// 4096 lines of 187 bytes: the line cap fires with the text near BLOCK_CAP_BYTES.
+	// With BLOCK_CAP_BYTES = 64 KiB, 4096 lines of 15 bytes triggers the line cap with text near 64 KiB.
 	// A 1024-byte command adds the largest header the partial carries.
 	cmd := strings.repeat("x", 1024, context.temp_allocator)
-	row := strings.concatenate({strings.repeat("y", 187, context.temp_allocator), "\r\n"}, context.temp_allocator)
+	row := strings.concatenate({strings.repeat("y", 15, context.temp_allocator), "\r\n"}, context.temp_allocator)
 	body := strings.repeat(row, core.BLOCK_CAP_LINES, context.temp_allocator)
 	blocks := feed_command(&r, cmd, body[:len(body) - 2])
 	testing.expect_value(t, len(blocks), 2)

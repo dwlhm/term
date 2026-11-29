@@ -58,10 +58,12 @@ _viewer_join :: proc(c: ^Core, peer: ipc.Peer, role: proto.Stream_Role) {
 // can show them.
 @(private = "file")
 _viewer_drop :: proc(c: ^Core, peer: ipc.Peer) {
+	v_idx := core_viewer_index(c, peer)
 	v := core_viewer_of(c, peer)
 	if v == nil do return
 	was_viewer := v.role == .Viewer
 	v^ = {}
+	if v_idx >= 0 do core_block_sub_viewer_drop(c, v_idx)
 	for &s in c.sessions {
 		if !s.used do continue
 		for &a in s.attaches do if a.used && a.peer == peer do core_detach(c, &s, &a, false)

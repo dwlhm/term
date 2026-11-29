@@ -7,7 +7,7 @@ import grid "../../core/terminal/grid"
 import proto "../session_proto"
 import session "../session"
 
-BLOCK_CAP_BYTES      :: 768 * 1024
+BLOCK_CAP_BYTES      :: 64 * 1024
 BLOCK_CAP_LINES      :: 4096
 BLOCK_INIT_TEXT_CAP  :: 64 * 1024
 BLOCK_INIT_SPANS_CAP :: 512

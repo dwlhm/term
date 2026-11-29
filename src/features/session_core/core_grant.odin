@@ -177,7 +177,7 @@ _action_of :: proc(kind: u8) -> (cls: proto.Grant_Class, scoped, gated, ok: bool
 		return .Kill, true, true, true
 	case proto.MSG_SESSION_SIZE:
 		return .Shape, true, true, true
-	case proto.MSG_ATTACH, proto.MSG_OBSERVE, proto.MSG_READ, proto.MSG_WATCH, proto.MSG_SNAPSHOT, proto.MSG_SETTLE, proto.MSG_ELEMENTS, proto.MSG_QUEUE_LIST, proto.MSG_QUEUE_SHOW, proto.MSG_QUEUE_WAIT:
+	case proto.MSG_ATTACH, proto.MSG_OBSERVE, proto.MSG_READ, proto.MSG_WATCH, proto.MSG_SNAPSHOT, proto.MSG_SETTLE, proto.MSG_ELEMENTS, proto.MSG_QUEUE_LIST, proto.MSG_QUEUE_SHOW, proto.MSG_QUEUE_WAIT, proto.MSG_BLOCK_SUB:
 		return .Observe, true, true, true
 	case proto.MSG_SEND, proto.MSG_SESSION_SIGNAL, proto.MSG_ACT, proto.MSG_LEASE, proto.MSG_LEASE_RELEASE, proto.MSG_LEASE_MODE:
 		return .Act, true, true, true

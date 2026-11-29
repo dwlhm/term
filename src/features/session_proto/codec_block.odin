@@ -32,7 +32,7 @@ dec_block_event :: proc(r: ^ipc.Wire_Reader, allocator := context.temp_allocator
 	m.session_id = ipc.wr_u32(r)
 	m.block_id = ipc.wr_u32(r)
 	k := ipc.wr_u8(r)
-	if k < u8(Block_Kind.Complete) || k > u8(Block_Kind.Clear) do r.ok = false
+	if k < u8(Block_Kind.Complete) || k > u8(Block_Kind.Gap) do r.ok = false
 	m.kind = Block_Kind(k)
 	src := ipc.wr_u8(r)
 	if src > u8(Block_Source.Unstructured) do r.ok = false
@@ -58,5 +58,16 @@ dec_block_event :: proc(r: ^ipc.Wire_Reader, allocator := context.temp_allocator
 		}
 		m.lines = lines
 	}
+	return
+}
+
+enc_block_sub_req :: proc(w: ^ipc.Wire_Writer, m: Block_Sub_Request) {
+	ipc.ww_u32(w, m.id)
+	ipc.ww_bool(w, m.enable)
+}
+
+dec_block_sub_req :: proc(r: ^ipc.Wire_Reader) -> (m: Block_Sub_Request) {
+	m.id = ipc.wr_u32(r)
+	m.enable = ipc.wr_bool(r)
 	return
 }

@@ -100,3 +100,21 @@ test_P22_one_peer_too_many_gets_busy :: proc(t: ^testing.T) {
 	expect_kind(t, err, .Busy, "third client_open")
 	testing.expect_value(t, err.reason, "full up")
 }
+
+@(test)
+test_server_can_send_ctl :: proc(t: ^testing.T) {
+	testing.set_fail_timeout(t, 10 * time.Second)
+	dir := test_dir()
+	defer test_dir_remove(dir)
+	flood: _Flood
+	o := Owner{data = &flood, handle = _flood_event}
+	if !owner_open(t, &o, {dir, "s"}, opts = {max_peers = 2}) do return
+	defer owner_close(&o)
+	c: ipc.Client
+	if !open_client(t, &c, {dir, "s"}) do return
+	defer ipc.client_close(&c)
+	ping(t, &c, 1)
+	testing.expect(t, flood.have, "peer joined")
+	testing.expect(t, ipc.server_can_send_ctl(&o.srv, flood.stuck, 1024), "has room for 1 KB")
+	testing.expect(t, !ipc.server_can_send_ctl(&o.srv, flood.stuck, ipc.STREAM_MAX_PAYLOAD + 100), "cannot fit oversize")
+}

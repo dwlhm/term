@@ -114,3 +114,18 @@ rig_deliver :: proc(r: ^Rig, i: int, into: ^terminal.Terminal = nil) -> int {
 		if got == 0 do return total
 	}
 }
+
+// rig_block_sub subscribes or unsubscribes peer i to blocks of session sid.
+rig_block_sub :: proc(r: ^Rig, i: int, sid: u32, enable: bool) -> bool {
+	b: [16]u8
+	w := ipc.wire_writer(b[:])
+	proto.enc_block_sub_req(&w, {id = sid, enable = enable})
+	tk, err := ipc.client_start(&r.peers[i], proto.MSG_BLOCK_SUB, ipc.wire_bytes_written(&w))
+	for err.kind == .None {
+		rig_pump(r)
+		ev, perr := ipc.client_poll(&r.peers[i], 50 * time.Millisecond)
+		if la, ok := ev.(ipc.Late_Answer); ok && la.ticket == tk do return la.err.kind == .None
+		if perr.kind != .None && perr.kind != .Timeout do return false
+	}
+	return false
+}

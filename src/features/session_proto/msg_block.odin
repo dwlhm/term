@@ -1,15 +1,17 @@
 package feature_session_proto
 
 // Live command blocks: stitched by core per command (133 C or pgrp child to finish)
-// and announced as MSG_BLOCK notices (Complete, Partial, or Clear).
+// and announced as MSG_BLOCK notices (Complete, Partial, Clear, or Gap).
 // Core does not store finished blocks (that is history layer 3, W3-4b).
 
-MSG_BLOCK :: u8(120)
+MSG_BLOCK     :: u8(120)
+MSG_BLOCK_SUB :: u8(78) // Block_Sub_Request -> MSG_OK | MSG_FAIL
 
 Block_Kind :: enum u8 {
 	Complete = 1,
 	Partial  = 2,
 	Clear    = 3,
+	Gap      = 4,
 }
 
 Block_Source :: enum u8 {
@@ -35,4 +37,9 @@ Block_Event :: struct {
 	cont_head:     bool, // the first line continues the previous event's open last line
 	cont_tail:     bool, // the last line is open: the next event's first line continues it
 	lines:         []string,
+}
+
+Block_Sub_Request :: struct {
+	id:     u32,
+	enable: bool,
 }
