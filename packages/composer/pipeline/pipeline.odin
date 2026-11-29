@@ -121,6 +121,7 @@ composer_pipeline_acquire_layer :: proc(
 		kind,
 		width,
 		height,
+		.Undefined,
 		need_depth,
 	)
 	if !ok || layer_ptr == nil {

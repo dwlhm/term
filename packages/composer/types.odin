@@ -14,6 +14,8 @@ import "base:runtime"
 import contract "../../src/core/render/contract"
 
 COMPOSER_LAYER_BUCKET :: u32(256)
+COMPOSER_APP_LAYERS   :: 8
+COMPOSER_APP_VRAM     :: u64(128) * 1024 * 1024
 
 // composer_quantize_layer_cap rounds target up to the next COMPOSER_LAYER_BUCKET
 // multiple and never shrinks below prev_cap, avoiding GPU texture churn on resize.
@@ -36,12 +38,14 @@ Layer_Kind :: enum int {
 	Terminal,
 	Chrome,
 	Overlay,
+	Pixel_Buffer,
 }
 
 Composer_Layer :: struct {
 	id:            Layer_Id,
 	slot_index:    int,
 	kind:          Layer_Kind,
+	format:        contract.Gpu_Format,
 	texture:       contract.Gpu_Texture,
 	view:          contract.Gpu_TextureView,
 	depth_texture: contract.Gpu_Texture,
@@ -49,6 +53,8 @@ Composer_Layer :: struct {
 	has_depth:     bool,
 	width:         u32,
 	height:        u32,
+	cap_width:     u32,
+	cap_height:    u32,
 	dest_rect:     Composer_Rect,
 	scissor_rect:  Composer_Rect,
 	is_dirty:      bool,
