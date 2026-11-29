@@ -122,7 +122,7 @@ core_viewer_guest_start :: proc(c: ^Core, req: ^ipc.Request) {
 	case .Full: core_viewer_fail(c, req, .Busy, "no free guest slot")
 	case .Too_Big: core_viewer_fail(c, req, .Bad_Request, "the contract names more than a core keeps")
 	case .None:
-		core_audit(c, {event = "guest", client = core_client_id(v.peer), principal = principal_text(&g.name), kind = req.kind, target = g.id, pid = g.proc_id.pid})
+		core_audit(c, {event = "guest", client = core_client_id(v.peer), principal = principal_text(&g.name), kind = req.kind, target = g.id, pid = g.proc_id.pid, auth = proto.auth_name(m.auth)})
 		b: [4]u8
 		w := ipc.wire_writer(b[:])
 		ipc.ww_u32(&w, g.id)

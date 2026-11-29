@@ -82,11 +82,11 @@ probe_read_body :: proc(buf: []u8, id: u32) -> []u8 {
 
 // guest_start asks, as conn, for a guest of the process (its real start time
 // unless start_ns says otherwise); the guest's id when it answered.
-guest_start :: proc(conn: ^Cli, pid: i32, name: string, c: proto.Contract, start_ns: Maybe(i64) = nil) -> (id: u32, code: proto.Fail_Code) {
+guest_start :: proc(conn: ^Cli, pid: i32, name: string, c: proto.Contract, start_ns: Maybe(i64) = nil, auth: u8 = 0) -> (id: u32, code: proto.Fail_Code) {
 	_, real, _ := pi.proc_info(pid)
 	b: [4096]u8
 	w := ipc.wire_writer(b[:])
-	proto.enc_guest_start(&w, {pid = u32(pid), start_ns = start_ns.? or_else real, name = name, contract = c})
+	proto.enc_guest_start(&w, {pid = u32(pid), start_ns = start_ns.? or_else real, name = name, contract = c, auth = auth})
 	cli_send(conn, proto.MSG_GUEST_START, ipc.wire_bytes_written(&w))
 	f, ok := cli_answer(conn, proto.MSG_GUEST_STARTED, 3000)
 	if !ok do return 0, .Timeout

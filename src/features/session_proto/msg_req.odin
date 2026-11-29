@@ -81,6 +81,19 @@ Guest_Start_Request :: struct {
 	start_ns: i64,
 	name:     string, // as NARROW's principal, but never empty; a view into the body
 	contract: Contract,
+	auth:     u8, // Auth_Method claimed by the CLI, not verified by the core
+}
+
+AUTH_NONE :: u8(0)
+AUTH_TOUCH_ID :: u8(1)
+AUTH_PASSWORD :: u8(2)
+
+auth_name :: proc(auth: u8) -> string {
+	switch auth {
+	case AUTH_TOUCH_ID: return "touchid"
+	case AUTH_PASSWORD: return "password"
+	case: return "none"
+	}
 }
 
 NARROW_PRINCIPAL_MAX :: 64

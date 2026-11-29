@@ -86,6 +86,27 @@ test_msg_queue_roundtrips :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_guest_start_roundtrips_the_auth_claim :: proc(t: ^testing.T) {
+	scratch: proto.Contract_Scratch
+	want := []string{"none", "touchid", "password"}
+	claims := []u8{proto.AUTH_NONE, proto.AUTH_TOUCH_ID, proto.AUTH_PASSWORD}
+	buf: [2048]u8
+	for claim in claims {
+		w := ipc.wire_writer(buf[:])
+		proto.enc_guest_start(&w, {
+			pid = 42, start_ns = 123, name = "agent-a",
+			contract = proto.narrow_contract(false, false, true, nil, 0, false, &scratch),
+			auth = claim,
+		})
+		r := ipc.wire_reader(ipc.wire_bytes_written(&w))
+		m := proto.dec_guest_start(&r)
+		testing.expect(t, ipc.wr_done(&r), "the whole guest start body was read")
+		testing.expect_value(t, m.auth, claim)
+		testing.expect_value(t, proto.auth_name(m.auth), want[claim])
+	}
+}
+
+@(test)
 test_msg_queue_rejects_truncated_and_out_of_range :: proc(t: ^testing.T) {
 	buf: [512]u8
 	w := ipc.wire_writer(buf[:])

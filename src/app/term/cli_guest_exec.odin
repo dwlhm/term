@@ -11,8 +11,10 @@ import "core:sys/posix"
 import pi "../../platform/procinfo"
 import proto "../../features/session_proto"
 import plat_ipc "../../platform/ipc"
+import auth "../../platform/osauth"
 
-Guest_Register :: proc(pid: i32, start_ns: i64, name: string, c: proto.Contract, data: rawptr) -> (code: int, err: string)
+Guest_Auth :: proc(reason: string, tty: posix.FD, data: rawptr) -> (auth.Auth_Method, auth.Auth_Error)
+Guest_Register :: proc(pid: i32, start_ns: i64, name: string, c: proto.Contract, method: u8, data: rawptr) -> (code: int, err: string)
 
 @(private = "file")
 _guest_child_pid: i32
@@ -30,7 +32,13 @@ _guest_install_signals :: proc() {
 	for sig in ([]posix.Signal{.SIGINT, .SIGTERM, .SIGHUP}) do posix.sigaction(sig, &act, nil)
 }
 
-_guest_run :: proc(opts: Guest_Options, c: proto.Contract, register: Guest_Register, data: rawptr, stdout_fd: posix.FD) -> int {
+_guest_run :: proc(opts: Guest_Options, c: proto.Contract, ask: Guest_Auth, ask_data: rawptr, register: Guest_Register, data: rawptr, stdout_fd: posix.FD) -> int {
+	reason := fmt.tprintf("termctl guest %s: start a guest with %s", opts.name, _guest_class_summary(c))
+	method, problem := ask(reason, posix.STDIN_FILENO, ask_data)
+	if problem != .None {
+		fmt.eprintfln("termctl guest: Auth_Failed (%s)", _guest_auth_error_text(problem))
+		return 5
+	}
 	argv := _guest_argv(opts.cmd)
 	defer delete(argv)
 	gate: [2]posix.FD
@@ -48,18 +56,18 @@ _guest_run :: proc(opts: Guest_Options, c: proto.Contract, register: Guest_Regis
 	if pid == 0 do _guest_child(gate, argv, stdout_fd)
 	intrinsics.atomic_store(&_guest_child_pid, i32(pid))
 	defer intrinsics.atomic_store(&_guest_child_pid, 0)
-	return _guest_parent(pid, gate, opts, c, register, data)
+	return _guest_parent(pid, gate, opts, c, u8(method), register, data)
 }
 
 @(private = "file")
-_guest_parent :: proc(pid: posix.pid_t, gate: [2]posix.FD, opts: Guest_Options, c: proto.Contract, register: Guest_Register, data: rawptr) -> int {
+_guest_parent :: proc(pid: posix.pid_t, gate: [2]posix.FD, opts: Guest_Options, c: proto.Contract, method: u8, register: Guest_Register, data: rawptr) -> int {
 	posix.close(gate[0])
 	_, start_ns, ok := pi.proc_info(i32(pid))
 	if !ok {
 		posix.close(gate[1]); _guest_fail_child(pid, "cannot read the child's start time")
 		return 1
 	}
-	code, err := register(i32(pid), start_ns, opts.name, c, data)
+	code, err := register(i32(pid), start_ns, opts.name, c, method, data)
 	if code != 0 {
 		posix.close(gate[1]); _guest_fail_child(pid, err)
 		return code
@@ -124,16 +132,27 @@ _guest_child :: proc(gate: [2]posix.FD, argv: []cstring, stdout_fd: posix.FD) ->
 
 // _guest_core_register sends the instance the parent really forked, with the
 // start time proc_info reports for it; the core intersects it with our grant.
-_guest_core_register :: proc(pid: i32, start_ns: i64, name: string, c: proto.Contract, data: rawptr) -> (int, string) {
+_guest_core_register :: proc(pid: i32, start_ns: i64, name: string, c: proto.Contract, method: u8, data: rawptr) -> (int, string) {
 	conn: plat_ipc.Client
 	if code := app_agent_open(&conn, true); code != 0 do return code, "cannot open the session core"
 	defer plat_ipc.client_close(&conn)
 	buf: [8192]u8
 	w := plat_ipc.wire_writer(buf[:])
-	proto.enc_guest_start(&w, {pid = u32(pid), start_ns = start_ns, name = name, contract = c})
+	proto.enc_guest_start(&w, {pid = u32(pid), start_ns = start_ns, name = name, contract = c, auth = method})
 	_, err := plat_ipc.client_call(&conn, proto.MSG_GUEST_START, plat_ipc.wire_bytes_written(&w))
 	if err.kind != .None do return _guest_error_code(err), proto.error_text(err)
 	return 0, ""
+}
+
+@(private = "file")
+_guest_auth_error_text :: proc(err: auth.Auth_Error) -> string {
+	switch err {
+	case .Cancelled: return "cancelled"
+	case .Unavailable: return "unavailable"
+	case .Failed: return "failed"
+	case .None: return "none"
+	}
+	return "none"
 }
 
 @(private = "file")

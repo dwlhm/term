@@ -62,6 +62,10 @@ _format_audit_line :: proc(e: proto.Audit_Entry, allocator := context.temp_alloc
 		strings.write_string(&b, ",\"reason\":")
 		_write_json_str(&b, e.reason)
 	}
+	if len(e.auth) > 0 {
+		strings.write_string(&b, ",\"auth\":")
+		_write_json_str(&b, e.auth)
+	}
 	strings.write_string(&b, "}\n")
 	return strings.to_string(b)
 }

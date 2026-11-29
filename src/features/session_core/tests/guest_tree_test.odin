@@ -69,6 +69,23 @@ test_guest_process_tree_gets_the_contract_of_its_instance :: proc(t: ^testing.T)
 }
 
 @(test)
+test_guest_start_records_the_auth_claim_in_audit :: proc(t: ^testing.T) {
+	f: Fixture
+	if !_fixture(t, &f) do return
+	defer _fixture_end(t, &f)
+	a, ok := probe_start(f.sock)
+	if !testing.expect(t, ok, "probe A started") do return
+	defer probe_stop(&a)
+	scratch: proto.Contract_Scratch
+	id, code := guest_start(&f.owner, a.pid, "agent-a", _observe_only(&scratch), auth = proto.AUTH_TOUCH_ID)
+	testing.expect(t, id > 0 && code == {}, "the owner registers its child")
+	testing.expect_value(t,
+		audit_count(`"event":"guest"`, `"principal":"agent-a"`, `"auth":"touchid"`), 1)
+	testing.expect_value(t,
+		audit_count(`"event":"guest"`, `"principal":"agent-a"`, `"auth":"password"`), 0)
+}
+
+@(test)
 test_guest_inside_a_guest_only_narrows :: proc(t: ^testing.T) {
 	f: Fixture
 	if !_fixture(t, &f) do return

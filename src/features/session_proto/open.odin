@@ -24,6 +24,7 @@ Audit_Entry :: struct {
 	target:    u32,
 	pid:       i32,
 	reason:    string,
+	auth:      string, // guest start only: the CLI's claim ("touchid"|"password"|"none")
 }
 
 // session_endpoint: core.sock in the session dir; dir lives in buf.
