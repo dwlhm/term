@@ -45,6 +45,7 @@ _handle_clear :: proc(store: ^History_Store, sh: ^Session_History) {
 	sh.blocks_tail = nil
 	sh.block_count = 0
 	if sh.has_open_block {
+		store.total_bytes -= sh.open.open_bytes
 		_destroy_open_block(&sh.open, store.allocator)
 		sh.has_open_block = false
 	}
@@ -64,12 +65,12 @@ _handle_partial :: proc(store: ^History_Store, sh: ^Session_History, ev: proto.B
 		return
 	}
 	if !sh.has_open_block {
-		_init_open_block(sh, ev, store.allocator)
+		_init_open_block(store, sh, ev)
 	} else if sh.open.id != ev.block_id {
 		_close_open_block(store, sh)
-		_init_open_block(sh, ev, store.allocator)
+		_init_open_block(store, sh, ev)
 	}
-	_append_event_lines(&sh.open, ev, store.allocator)
+	_append_event_lines(store, sh, ev)
 	sh.open.cont_tail = ev.cont_tail
 }
 
@@ -80,13 +81,13 @@ _handle_complete :: proc(store: ^History_Store, sh: ^Session_History, ev: proto.
 		return
 	}
 	if !sh.has_open_block {
-		_init_open_block(sh, ev, store.allocator)
+		_init_open_block(store, sh, ev)
 	} else if sh.open.id != ev.block_id {
 		_close_open_block(store, sh)
-		_init_open_block(sh, ev, store.allocator)
+		_init_open_block(store, sh, ev)
 	}
-	_update_open_meta(&sh.open, ev, store.allocator)
-	_append_event_lines(&sh.open, ev, store.allocator)
+	_update_open_meta(store, &sh.open, ev)
+	_append_event_lines(store, sh, ev)
 	sh.open.cont_tail = false
 	_close_open_block(store, sh)
 }

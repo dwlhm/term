@@ -4,10 +4,12 @@ import "base:runtime"
 import proto "../session_proto"
 
 DEFAULT_MAX_BYTES :: 32 * 1024 * 1024 // 32 MiB
+DEFAULT_MAX_BLOCK_BYTES :: 4 * 1024 * 1024 // 4 MiB
 DEFAULT_MAX_BLOCKS_PER_SESSION :: 500
 
 History_Opts :: struct {
 	max_total_bytes:        int,
+	max_block_bytes:        int,
 	max_blocks_per_session: int,
 }
 
@@ -24,6 +26,7 @@ Block_Meta :: struct {
 	num_lines:     int,
 	gap:           bool,
 	alt:           bool,
+	truncated:     bool,
 }
 
 History_Block :: struct {
@@ -39,6 +42,7 @@ History_Block :: struct {
 	ended_ns:      i64,
 	alt:           bool,
 	gap:           bool,
+	truncated:     bool,
 	lines:         []string,
 	byte_size:     int,
 }
@@ -55,9 +59,11 @@ Open_Block :: struct {
 	ended_ns:      i64,
 	alt:           bool,
 	gap:           bool,
+	truncated:     bool,
 	cont_tail:     bool,
 	lines:         [dynamic]string,
 	curr_line:     [dynamic]u8,
+	open_bytes:    int,
 }
 
 History_Node :: struct {
@@ -87,5 +93,6 @@ History_Store :: struct {
 	total_bytes:          int,
 	dropped_bytes_cap:    int,
 	dropped_session_cap:  int,
+	dropped_open_lines:   int,
 	ignored_duplicate_id: int,
 }

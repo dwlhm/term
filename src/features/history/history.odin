@@ -7,7 +7,13 @@ import proto "../session_proto"
 history_init :: proc(store: ^History_Store, opts := History_Opts{}, allocator := context.allocator) {
 	store^ = {}
 	store.allocator = allocator
-	store.opts.max_total_bytes = opts.max_total_bytes if opts.max_total_bytes > 0 else DEFAULT_MAX_BYTES
+	max_total := opts.max_total_bytes if opts.max_total_bytes > 0 else DEFAULT_MAX_BYTES
+	max_block := opts.max_block_bytes if opts.max_block_bytes > 0 else DEFAULT_MAX_BLOCK_BYTES
+	if max_block > max_total {
+		max_block = max_total
+	}
+	store.opts.max_total_bytes = max_total
+	store.opts.max_block_bytes = max_block
 	store.opts.max_blocks_per_session = opts.max_blocks_per_session if opts.max_blocks_per_session > 0 else DEFAULT_MAX_BLOCKS_PER_SESSION
 	store.sessions = make(map[u32]^Session_History, 16, allocator)
 }
@@ -45,6 +51,7 @@ history_forget :: proc(store: ^History_Store, session_id: u32) {
 		node = next
 	}
 	if sh.has_open_block {
+		store.total_bytes -= sh.open.open_bytes
 		_destroy_open_block(&sh.open, store.allocator)
 	}
 	delete_key(&store.sessions, session_id)

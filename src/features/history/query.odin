@@ -59,6 +59,7 @@ history_list :: proc(store: ^History_Store, session_id: u32, allocator := contex
 			num_lines     = len(b.lines),
 			gap           = b.gap,
 			alt           = b.alt,
+			truncated     = b.truncated,
 		}
 		curr = curr.next_sess
 		idx += 1
