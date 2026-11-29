@@ -8,6 +8,21 @@ import ipc "../../platform/ipc"
 CORE_SOCKET :: "core.sock"
 CORE_LOG    :: "core.log"
 HISTORY_LOG :: "history.log"
+// AUDIT_LOG: grant decisions as JSON lines (Audit_Entry); at 1 MiB it moves to AUDIT_LOG_OLD.
+AUDIT_LOG     :: "audit.jsonl"
+AUDIT_LOG_OLD :: "audit.jsonl.1"
+
+Audit_Entry :: struct {
+	ts:        i64, // unix ms
+	event:     string,
+	client:    u32,
+	principal: string,
+	kind:      u8,
+	class:     string,
+	session:   u32,
+	target:    u32,
+	reason:    string,
+}
 
 // session_endpoint: core.sock in the session dir; dir lives in buf.
 session_endpoint :: proc(buf: []u8) -> (ipc.Endpoint, ipc.Error) {

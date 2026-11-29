@@ -53,9 +53,13 @@ core_viewer_allowed :: proc(c: ^Core, req: ^ipc.Request) -> bool {
 	if !gated do return true
 	v := core_viewer_of(c, req.peer)
 	if v == nil do return false
+	cid := core_client_id(v.peer)
+	princ := principal_text(&v.principal)
 	if !ok {
-		if v.guest_kind == .Local && v.grant.local && principal_text(&v.principal) == CORE_PRINCIPAL_LOCAL do return true
-		core_viewer_fail(c, req, .Forbidden, "this request is reserved for the local owner")
+		if v.guest_kind == .Local && v.grant.local && princ == CORE_PRINCIPAL_LOCAL do return true
+		reason := "this request is reserved for the local owner"
+		core_audit(c, {event = "deny", client = cid, principal = princ, kind = req.kind, reason = reason})
+		core_viewer_fail(c, req, .Forbidden, reason)
 		return false
 	}
 	id, owned, name := _resolve_target(c, v, req, scoped)
@@ -66,7 +70,9 @@ core_viewer_allowed :: proc(c: ^Core, req: ^ipc.Request) -> bool {
 	}
 	cls_str := proto.GRANT_CLASSES[cls]
 	what := fmt.tprintf(" session %d", id) if scoped else ""
-	core_viewer_fail(c, req, .Forbidden, fmt.tprintf("this client may not %s%s", cls_str, what))
+	reason := fmt.tprintf("this client may not %s%s", cls_str, what)
+	core_audit(c, {event = "deny", client = cid, principal = princ, kind = req.kind, class = cls_str, session = id if scoped else 0, reason = reason})
+	core_viewer_fail(c, req, .Forbidden, reason)
 	return false
 }
 
@@ -121,6 +127,8 @@ core_viewer_narrow :: proc(c: ^Core, req: ^ipc.Request) {
 	if !ipc.request_decode(req, &m, proto.dec_narrow) do return
 	v := core_viewer_of(c, req.peer)
 	if v == nil do return
+	cid := core_client_id(v.peer)
+	princ := principal_text(&v.principal)
 	dur: time.Duration
 	if m.expires_unix > 0 {
 		rem := m.expires_unix - _now_unix()
@@ -132,12 +140,16 @@ core_viewer_narrow :: proc(c: ^Core, req: ^ipc.Request) {
 	}
 	want := ss.Grant{mode = .Control if m.control else .Observe, create = m.create, all_sessions = m.all_sessions, sessions = m.sessions, expires_unix = m.expires_unix}
 	if !ss.grant_within(want, v.grant) {
-		core_viewer_fail(c, req, .Forbidden, "a client may only narrow its grant")
+		reason := "a client may only narrow its grant"
+		core_audit(c, {event = "deny", client = cid, principal = princ, kind = req.kind, reason = reason})
+		core_viewer_fail(c, req, .Forbidden, reason)
 		return
 	}
 	if len(m.principal) > 0 {
 		if !v.grant.local {
-			core_viewer_fail(c, req, .Forbidden, "only a client with the local grant names a principal")
+			reason := "only a client with the local grant names a principal"
+			core_audit(c, {event = "deny", client = cid, principal = princ, kind = req.kind, reason = reason})
+			core_viewer_fail(c, req, .Forbidden, reason)
 			return
 		}
 		if problem := _principal_problem(m.principal); problem != "" {
@@ -147,6 +159,7 @@ core_viewer_narrow :: proc(c: ^Core, req: ^ipc.Request) {
 		v.principal = principal_of(m.principal)
 	}
 	_apply_narrow_contract(v, &m, want, dur)
+	core_audit(c, {event = "narrow", client = cid, principal = principal_text(&v.principal), kind = req.kind})
 	ipc.reply(&c.srv, req^)
 }
 

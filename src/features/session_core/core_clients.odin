@@ -52,6 +52,10 @@ core_viewer_client_kick :: proc(c: ^Core, req: ^ipc.Request) {
 		core_viewer_fail(c, req, .Not_Found, "no such client")
 		return
 	}
+	caller := core_viewer_of(c, req.peer)
+	cid := core_client_id(req.peer)
+	caller_p := principal_text(&caller.principal) if caller != nil else ""
+	core_audit(c, {event = "kick", client = cid, principal = caller_p, kind = req.kind, target = id})
 	peer := v.peer
 	ipc.reply(&c.srv, req^) // first: the client may be the one asking
 	ipc.server_disconnect(&c.srv, peer)
@@ -67,6 +71,10 @@ core_viewer_client_detach :: proc(c: ^Core, req: ^ipc.Request) {
 		core_viewer_fail(c, req, .Not_Found, "no such client")
 		return
 	}
+	caller := core_viewer_of(c, req.peer)
+	cid := core_client_id(req.peer)
+	caller_p := principal_text(&caller.principal) if caller != nil else ""
+	core_audit(c, {event = "detach", client = cid, principal = caller_p, kind = req.kind, session = m.session, target = m.client})
 	for &s in c.sessions do if s.used && (m.session == 0 || s.id == m.session) {
 		for &a in s.attaches do if a.used && a.peer == v.peer do core_detach(c, &s, &a, true)
 	}
@@ -85,6 +93,10 @@ core_viewer_client_revoke :: proc(c: ^Core, req: ^ipc.Request) {
 		core_viewer_fail(c, req, .Not_Found, "no such client")
 		return
 	}
+	caller := core_viewer_of(c, req.peer)
+	cid := core_client_id(req.peer)
+	caller_p := principal_text(&caller.principal) if caller != nil else ""
+	core_audit(c, {event = "revoke", client = cid, principal = caller_p, kind = req.kind, target = id})
 	none := proto.Contract{}
 	none.spawn = {omitted = true}
 	none.observe = {omitted = true}
