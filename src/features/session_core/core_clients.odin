@@ -72,3 +72,30 @@ core_viewer_client_detach :: proc(c: ^Core, req: ^ipc.Request) {
 	}
 	ipc.reply(&c.srv, req^)
 }
+
+// core_viewer_client_revoke takes a client's grant away at once (G-L4): every
+// class is omitted, the local grant is gone, so its next gated request is
+// Forbidden and MSG_NARROW has nothing to widen from. Its attaches end; the
+// client stays connected.
+core_viewer_client_revoke :: proc(c: ^Core, req: ^ipc.Request) {
+	id: u32
+	if !ipc.request_decode(req, &id, proto.dec_id) do return
+	v := _client_by_id(c, id)
+	if v == nil {
+		core_viewer_fail(c, req, .Not_Found, "no such client")
+		return
+	}
+	none := proto.Contract{}
+	none.spawn = {omitted = true}
+	none.observe = {omitted = true}
+	none.act = {omitted = true}
+	none.kill = {omitted = true}
+	none.shape = {omitted = true}
+	none.message = {omitted = true}
+	v.contract = none
+	v.grant = {}
+	ipc.reply(&c.srv, req^) // first: the client may be the one asking
+	for &s in c.sessions do if s.used {
+		for &a in s.attaches do if a.used && a.peer == v.peer do core_detach(c, &s, &a, true)
+	}
+}

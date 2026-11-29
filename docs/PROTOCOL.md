@@ -104,7 +104,9 @@ watches, `LIST` and row events show only sessions in scope.
 control · bool local · str principal · u32 idle seconds · u32 n · n × (u32
 session · bool observe · bool frames). `CLIENT_KICK` (118, u32 client)
 drops it; `CLIENT_DETACH` (119, u32 client · u32 session, 0 = all) ends its
-attaches and leaves it connected. Both answer `OK` or 1 Not_Found.
+attaches and leaves it connected. `CLIENT_REVOKE` (123, u32 client)
+revokes its grant at once and closes its attaches while leaving the connection open.
+All answer `OK` or 1 Not_Found.
 
 ## Sessions
 

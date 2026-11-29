@@ -46,3 +46,15 @@ test_termd_grant_check :: proc(t: ^testing.T) {
 	code := app_cli_termd([]string{"grant", "check", "contracts/agent.lua"})
 	testing.expect_value(t, code, 0)
 }
+
+@(test)
+test_termd_grant_revoke_cli_parse :: proc(t: ^testing.T) {
+	code_no_args := app_cli_termd([]string{"grant", "revoke"})
+	testing.expect_value(t, code_no_args, 2)
+
+	code_extra := app_cli_termd([]string{"grant", "revoke", "1", "extra"})
+	testing.expect_value(t, code_extra, 2)
+
+	code_invalid := app_cli_termd([]string{"grant", "revoke", "abc"})
+	testing.expect_value(t, code_invalid, 2)
+}

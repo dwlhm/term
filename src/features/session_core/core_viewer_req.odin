@@ -35,6 +35,7 @@ core_viewer_request :: proc(c: ^Core, req: ^ipc.Request) {
 	case proto.MSG_CLIENTS:        core_viewer_clients(c, req)
 	case proto.MSG_CLIENT_KICK:    core_viewer_client_kick(c, req)
 	case proto.MSG_CLIENT_DETACH:  core_viewer_client_detach(c, req)
+	case proto.MSG_CLIENT_REVOKE:  core_viewer_client_revoke(c, req)
 	case proto.MSG_SESSION_SIGNAL: core_viewer_signal(c, req)
 	case proto.MSG_SESSION_SIZE:   core_viewer_resize(c, req)
 	case proto.MSG_TELL:               core_viewer_tell(c, req)

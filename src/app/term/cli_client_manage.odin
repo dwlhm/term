@@ -100,6 +100,20 @@ _client_kick :: proc(args: []string) -> int {
 	return _client_call(proto.MSG_CLIENT_KICK, b[:])
 }
 
+// _client_revoke: termd grant revoke <client>.
+@(private)
+_client_revoke :: proc(args: []string) -> int {
+	id: u32
+	ok := false
+	if len(args) == 1 do id, ok = _parse_id(args[0])
+	if !ok {
+		fmt.eprintln("usage: termd grant revoke <client> (an ID from termd grant ls)")
+		return 2
+	}
+	b := [4]u8{u8(id), u8(id >> 8), u8(id >> 16), u8(id >> 24)}
+	return _client_call(proto.MSG_CLIENT_REVOKE, b[:])
+}
+
 @(private = "file")
 _client_call :: proc(kind: u8, body: []u8) -> int {
 	c: plat_ipc.Client

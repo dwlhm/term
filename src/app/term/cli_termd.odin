@@ -51,7 +51,7 @@ _termd_help :: proc(args: []string) -> int {
 			fmt.println("usage: termd stop --all\n\nStop the GUI window, session core, and all sessions in this session dir.")
 			return 0
 		case "grant":
-			fmt.println("usage: termd grant <ls [--json] | check <file.lua> [--json]>\n\nManage grants: ls lists connected clients; check validates term.contract files.")
+			fmt.println("usage: termd grant <ls [--json] | check <file.lua> [--json] | revoke <client>>\n\nManage grants: ls lists connected clients; check validates contract files; revoke revokes a grant.")
 			return 0
 		case "kick":
 			fmt.println("usage: termd kick <client>\n\nDisconnect a client (ID from termd grant ls).")
@@ -63,7 +63,7 @@ _termd_help :: proc(args: []string) -> int {
 	fmt.println("termd — owner-side daemon control\n")
 	fmt.println("  termd status [--json]      backend status, version, socket (no auto-spawn)")
 	fmt.println("  termd stop --all           stop window, core, and all sessions")
-	fmt.println("  termd grant <ls|check>     list connected clients or validate contract files")
+	fmt.println("  termd grant <ls|check|revoke> manage client grants (ls, check, revoke)")
 	fmt.println("  termd kick <client>        disconnect a client")
 	fmt.println("\nExit codes: 0 ok · 1 error · 2 bad arguments or no core · 5 forbidden")
 	return 0
@@ -164,16 +164,23 @@ _termd_stop :: proc(args: []string) -> int {
 @(private = "file")
 _termd_grant :: proc(args: []string) -> int {
 	if len(args) == 0 {
-		fmt.eprintln("usage: termd grant <ls [--json] | check <file.lua> [--json]>")
+		fmt.eprintln("usage: termd grant <ls [--json] | check <file.lua> [--json] | revoke <client>>")
 		return 2
 	}
 	switch args[0] {
 	case "-h", "--help", "help": return _termd_help({"grant"})
 	case "ls":                   return _client_ls(args[1:])
 	case "check":                return app_cli_check(args[1:])
+	case "revoke":               return _termd_revoke(args[1:])
 	}
-	fmt.eprintfln("termd grant: unknown verb %q\nusage: termd grant <ls [--json] | check <file.lua> [--json]>", args[0])
+	fmt.eprintfln("termd grant: unknown verb %q\nusage: termd grant <ls [--json] | check <file.lua> [--json] | revoke <client>>", args[0])
 	return 2
+}
+
+@(private = "file")
+_termd_revoke :: proc(args: []string) -> int {
+	if len(args) > 0 && _is_help(args[0]) do return _termd_help({"grant"})
+	return _client_revoke(args)
 }
 
 @(private = "file")

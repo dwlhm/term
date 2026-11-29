@@ -210,7 +210,7 @@ _action_of :: proc(kind: u8) -> (cls: proto.Grant_Class, scoped, gated, ok: bool
 	switch kind {
 	case proto.MSG_CREATE:
 		return .Spawn, false, true, true
-	case proto.MSG_SHUTDOWN, proto.MSG_CLIENTS, proto.MSG_CLIENT_KICK, proto.MSG_CLIENT_DETACH:
+	case proto.MSG_SHUTDOWN, proto.MSG_CLIENTS, proto.MSG_CLIENT_KICK, proto.MSG_CLIENT_DETACH, proto.MSG_CLIENT_REVOKE:
 		return .Spawn, false, true, false
 	case proto.MSG_KILL:
 		return .Kill, true, true, true

@@ -46,6 +46,7 @@ session_catalog := [?]ipc.Msg_Spec{
 	{request = MSG_CLIENTS, answer = MSG_CLIENTS_RESULT},
 	{request = MSG_CLIENT_KICK, answer = MSG_OK},
 	{request = MSG_CLIENT_DETACH, answer = MSG_OK},
+	{request = MSG_CLIENT_REVOKE, answer = MSG_OK},
 	{request = MSG_TELL, answer = MSG_TELL_RESULT},
 	{request = MSG_QUEUE_LIST, answer = MSG_QUEUE_LIST_RESULT},
 	{request = MSG_QUEUE_SHOW, answer = MSG_QUEUE_SHOW_RESULT},

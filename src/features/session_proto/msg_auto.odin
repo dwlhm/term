@@ -20,6 +20,7 @@ MSG_NARROW          :: u8(116) // Narrow_Request → MSG_OK | MSG_FAIL 9 (it wou
 MSG_CLIENTS         :: u8(117) // (empty) → MSG_CLIENTS_RESULT: every connected client (local transport only)
 MSG_CLIENT_KICK     :: u8(118) // u32 client → MSG_OK | MSG_FAIL 1: drop that client
 MSG_CLIENT_DETACH   :: u8(119) // u32 client · u32 session (0 = all) → MSG_OK | MSG_FAIL 1: end its attaches
+MSG_CLIENT_REVOKE   :: u8(123) // u32 client → MSG_OK | MSG_FAIL 1: revoke its grant at once
 MSG_CLIENTS_RESULT  :: u8(99)  // u32 n + n Client_Row
 MSG_ELEMENTS_RESULT :: u8(97)  // u32 n + n Element_Report
 

@@ -39,12 +39,12 @@ CATALOG_TABLE := [?]Catalog_Entry{
 	{proto.MSG_QUEUE_UNCLAIM_WAIT, .Message, true},
 }
 
-OWNER_TABLE := [?]u8{proto.MSG_SHUTDOWN, proto.MSG_CLIENTS, proto.MSG_CLIENT_KICK, proto.MSG_CLIENT_DETACH}
+OWNER_TABLE := [?]u8{proto.MSG_SHUTDOWN, proto.MSG_CLIENTS, proto.MSG_CLIENT_KICK, proto.MSG_CLIENT_DETACH, proto.MSG_CLIENT_REVOKE}
 
 // DISPATCHED_VIEWER_REQUESTS enumerates every kind handled by core_viewer_request
 // (src/features/session_core/core_viewer_req.odin:17-47).
 // Note: Odin does not have compile-time AST reflection to read switch cases across files,
-// so this list explicitly enumerates the 31 dispatched kinds to ensure every dispatched
+// so this list explicitly enumerates the 32 dispatched kinds to ensure every dispatched
 // request belongs to exactly one partition table.
 DISPATCHED_VIEWER_REQUESTS := [?]u8{
 	proto.MSG_LIST,
@@ -68,6 +68,7 @@ DISPATCHED_VIEWER_REQUESTS := [?]u8{
 	proto.MSG_CLIENTS,
 	proto.MSG_CLIENT_KICK,
 	proto.MSG_CLIENT_DETACH,
+	proto.MSG_CLIENT_REVOKE,
 	proto.MSG_SESSION_SIGNAL,
 	proto.MSG_SESSION_SIZE,
 	proto.MSG_TELL,
