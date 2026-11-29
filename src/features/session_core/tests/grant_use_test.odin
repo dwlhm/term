@@ -160,15 +160,15 @@ test_attach_channel_grant_use :: proc(t: ^testing.T) {
 	testing.expect(t, core.core_attach_allows(r.c, s, a0, .Act), "subsequent act on same channel allowed")
 	testing.expect(t, v0.used_counts[.Act] == 1, "used_counts[.Act] stays 1")
 
-	// Clearing contract revokes act on the used attach channel immediately
-	v0.contract = {}
-	testing.expect(t, !core.core_attach_allows(r.c, s, a0, .Act), "act rejected after contract emptied")
-
-	// Second attach channel for same viewer rejected for Act
+	// Second attach channel for same viewer rejected for Act under once (contract still intact)
 	a1 := &s.attaches[1]
 	a1^ = {used = true, peer = v0.peer, channel = 99, size = {cols = 80, rows = 24}}
 	testing.expect(t, !core.core_attach_allows(r.c, s, a1, .Act), "second attach channel rejected for Act under once")
 	testing.expect(t, v0.used_counts[.Act] == 1, "used_counts stays 1 after reject")
+
+	// Now empty contract -> channel 0 rejected as well
+	v0.contract = {}
+	testing.expect(t, !core.core_attach_allows(r.c, s, a0, .Act), "act rejected after contract emptied")
 }
 
 @(test)

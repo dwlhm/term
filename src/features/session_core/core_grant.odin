@@ -39,9 +39,9 @@ principal_of :: proc(name: string) -> (p: Principal) {
 principal_text :: proc(p: ^Principal) -> string { return string(p.buf[:p.len]) }
 
 // core_viewer_guest_req builds a Guest_Req populated with viewer's used counts and use state.
-core_viewer_guest_req :: proc(v: ^Core_Viewer, cls: proto.Grant_Class, id: u32, owned := false, name := "") -> proto.Guest_Req {
-	used := v.used_counts[cls]
-	use: proto.Use_Req = .First if used == 0 else .Subsequent
+core_viewer_guest_req :: proc(v: ^Core_Viewer, cls: proto.Grant_Class, id: u32, owned := false, name := "", override_used: Maybe(u32) = nil, override_use: Maybe(proto.Use_Req) = nil) -> proto.Guest_Req {
+	used := override_used.? or_else v.used_counts[cls]
+	use := override_use.? or_else (.First if used == 0 else .Subsequent)
 	now := time.Duration(_now() - v.granted_at)
 	return {cls = cls, target_own = owned, session_id = id, session_name = name, used = used, now = now, use = use}
 }
@@ -86,10 +86,12 @@ core_attach_allows :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, cls: pro
 	v := core_viewer_of(c, a.peer)
 	if v == nil do return false
 	owned := principal_text(&s.owner) == principal_text(&v.principal)
-	used := a.used_counts[cls] if cls in a.used_classes else v.used_counts[cls]
-	use: proto.Use_Req = .First
-	now := time.Duration(_now() - v.granted_at)
-	req := proto.Guest_Req{cls = cls, target_own = owned, session_id = s.id, session_name = core_session_name(s), used = used, now = now, use = use}
+	req: proto.Guest_Req
+	if cls in a.used_classes {
+		req = core_viewer_guest_req(v, cls, s.id, owned, core_session_name(s), a.used_counts[cls], .First)
+	} else {
+		req = core_viewer_guest_req(v, cls, s.id, owned, core_session_name(s))
+	}
 	if !proto.contract_allows(v.contract, req, v.guest_kind) do return false
 	if cls not_in a.used_classes {
 		a.used_classes += {cls}
