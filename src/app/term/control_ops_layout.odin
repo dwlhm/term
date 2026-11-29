@@ -41,15 +41,13 @@ control_op_view_ls :: proc(app: ^Term_App, tree: bool, b: ^strings.Builder) -> b
 	return false
 }
 
-control_op_tab_new :: proc(app: ^Term_App, view_id, session_id, gid: u32, gname: string, b: ^strings.Builder) -> bool {
+control_op_tab_new :: proc(app: ^Term_App, view_id, session_id, gid: u32, gname, principal: string, b: ^strings.Builder) -> bool {
 	if !control_check_view(view_id, b) do return false
-	target_group: ^tabs_feat.Tab_Group = nil
-	if gid > 0 || len(gname) > 0 {
-		target_group = control_find_group(app, gid, gname)
-		if target_group == nil {
-			ctrl_feat.control_write_err(b, .Not_Found, "no such group")
-			return false
-		}
+	target_group, ok := _control_tab_new_group(app, gid, gname, principal, b)
+	if !ok do return false
+	if len(principal) > 0 && session_id == 0 {
+		ctrl_feat.control_write_err(b, .Bad_Request, "a remote guest needs a session")
+		return false
 	}
 	pane_id: u32
 	if session_id > 0 {
@@ -75,7 +73,34 @@ control_op_tab_new :: proc(app: ^Term_App, view_id, session_id, gid: u32, gname:
 	return true
 }
 
-control_op_tab_close :: proc(app: ^Term_App, tab_id: u32, b: ^strings.Builder) -> bool {
+@(private = "file")
+_control_tab_new_group :: proc(app: ^Term_App, gid: u32, gname, principal: string, b: ^strings.Builder) -> (g: ^tabs_feat.Tab_Group, ok: bool) {
+	if len(principal) == 0 {
+		if gid > 0 || len(gname) > 0 {
+			g = control_find_group(app, gid, gname)
+			if g == nil {
+				ctrl_feat.control_write_err(b, .Not_Found, "no such group")
+				return nil, false
+			}
+		}
+		return g, true
+	}
+	g = control_guest_group(app, principal)
+	if g == nil {
+		ctrl_feat.control_write_err(b, .Bad_Request, "create a group first")
+		return nil, false
+	}
+	if gid > 0 || len(gname) > 0 {
+		_, ok = control_guest_guard_group(app, principal, gid, gname, b)
+		if !ok do return nil, false
+	}
+	return g, true
+}
+
+control_op_tab_close :: proc(app: ^Term_App, tab_id: u32, principal: string, b: ^strings.Builder) -> bool {
+	if len(principal) > 0 {
+		if _, ok := control_guest_tab_index(app, principal, tab_id, b); !ok do return false
+	}
 	target_idx := -1
 	if tab_id > 0 {
 		for &tab, i in app.tabs_mgr.entries {
@@ -100,7 +125,10 @@ control_op_tab_close :: proc(app: ^Term_App, tab_id: u32, b: ^strings.Builder) -
 	return true
 }
 
-control_op_tab_rename :: proc(app: ^Term_App, tab_id: u32, name: string, auto: bool, b: ^strings.Builder) -> bool {
+control_op_tab_rename :: proc(app: ^Term_App, tab_id: u32, name: string, auto: bool, principal: string, b: ^strings.Builder) -> bool {
+	if len(principal) > 0 {
+		if _, ok := control_guest_tab_index(app, principal, tab_id, b); !ok do return false
+	}
 	target_idx := -1
 	if tab_id > 0 {
 		for &tab, i in app.tabs_mgr.entries {
@@ -126,7 +154,10 @@ control_op_tab_rename :: proc(app: ^Term_App, tab_id: u32, name: string, auto: b
 	return true
 }
 
-control_op_tab_move :: proc(app: ^Term_App, tab_id: u32, target_idx: int, b: ^strings.Builder) -> bool {
+control_op_tab_move :: proc(app: ^Term_App, tab_id: u32, target_idx: int, principal: string, b: ^strings.Builder) -> bool {
+	if len(principal) > 0 {
+		if _, ok := control_guest_tab_index(app, principal, tab_id, b); !ok do return false
+	}
 	from_idx := -1
 	for &tab, i in app.tabs_mgr.entries {
 		if tab.id == tab_id {

@@ -2,12 +2,51 @@ package feature_control
 
 // Term Control Protocol line parser (src/features/control/*). Pure: no I/O.
 
-import "core:strconv"
+import "core:fmt"
 import "core:strings"
+import "core:unicode/utf8"
+
+import proto "../session_proto"
 
 control_parse_request :: proc(line: string) -> (req: Control_Request, err: Control_Parse_Error) {
 	s := strings.trim_space(line)
 	if len(s) == 0 do return {}, .Empty
+	as, body, perr := _take_as(s)
+	if perr != .None do return {}, perr
+	req, err = _parse_body(body)
+	if err != .None do return {}, err
+	req.as = as
+	return req, .None
+}
+
+control_principal_problem :: proc(name: string) -> string {
+	if len(name) == 0 do return "a principal cannot be empty"
+	if len(name) > proto.NARROW_PRINCIPAL_MAX do return fmt.tprintf("a principal is at most %d bytes", proto.NARROW_PRINCIPAL_MAX)
+	if name == "local" do return "the name \"local\" belongs to the local transport"
+	if !utf8.valid_string(name) do return "a principal is UTF-8 text"
+	for r in name {
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) do return "a principal has no control characters"
+		if r == '/' || r == '\\' do return "a principal cannot contain a path separator"
+	}
+	if name == "." || name == ".." do return "a principal cannot be a directory entry"
+	return ""
+}
+
+@(private = "file")
+_take_as :: proc(s: string) -> (as: string, body: string, err: Control_Parse_Error) {
+	if !strings.has_prefix(s, "as=") do return "", s, .None
+	rest := s[3:]
+	end := strings.index_byte(rest, ' ')
+	if end < 0 do return "", "", .Missing_Arg
+	as = rest[:end]
+	if control_principal_problem(as) != "" do return "", "", .Bad_Principal
+	body = strings.trim_space(rest[end + 1:])
+	if len(body) == 0 do return "", "", .Empty
+	return as, body, .None
+}
+
+@(private = "file")
+_parse_body :: proc(s: string) -> (req: Control_Request, err: Control_Parse_Error) {
 	pos := 0
 	v0, _ := _next_token(s, &pos)
 	if v0 == "ping" {
@@ -114,111 +153,4 @@ _parse_tab_rename :: proc(s: string, pos: ^int) -> (req: Control_Request, err: C
 	if tok1 == "--auto" do req.auto_rename = true
 	else do req.name = tok1
 	return req, .None
-}
-
-@(private = "file")
-_parse_tab_move :: proc(s: string, pos: ^int) -> (req: Control_Request, err: Control_Parse_Error) {
-	req.verb = .Tab_Move
-	t_tok, ok_t := _next_token(s, pos)
-	if !ok_t do return {}, .Missing_Arg
-	req.tab_id = _parse_id(t_tok) or_return
-	tok2, ok2 := _next_token(s, pos)
-	if !ok2 do return {}, .Missing_Arg
-	switch tok2 {
-	case "--ungroup":
-		req.ungroup = true
-	case "--group":
-		g_tok, has_g := _next_token(s, pos)
-		if !has_g do return {}, .Missing_Arg
-		if gid, id_err := _parse_id(g_tok); id_err == .None {
-			req.group_id = gid
-		} else {
-			req.group_name = g_tok
-		}
-	case:
-		idx, is_num := strconv.parse_int(tok2, 10)
-		if !is_num || idx < 0 do return {}, .Bad_Arg
-		req.index = idx
-	}
-	if _, extra := _next_token(s, pos); extra do return {}, .Extra_Args
-	return req, .None
-}
-
-@(private = "file")
-_parse_pane_split :: proc(s: string, pos: ^int) -> (req: Control_Request, err: Control_Parse_Error) {
-	req.verb = .Pane_Split
-	req.ratio = 0.5
-	for {
-		tok, ok := _next_token(s, pos)
-		if !ok do break
-		switch tok {
-		case "--tab":
-			t_tok, has_t := _next_token(s, pos)
-			if !has_t do return {}, .Missing_Arg
-			req.tab_id = _parse_id(t_tok) or_return
-		case "--dir":
-			d_tok, has_d := _next_token(s, pos)
-			if !has_d do return {}, .Missing_Direction
-			switch d_tok {
-			case "h", "horizontal", "right": req.split_dir = .Horizontal
-			case "v", "vertical", "down":     req.split_dir = .Vertical
-			case: return {}, .Bad_Direction
-			}
-		case "--ratio":
-			r_tok, has_r := _next_token(s, pos)
-			if !has_r do return {}, .Missing_Arg
-			r, r_ok := strconv.parse_f32(r_tok)
-			if !r_ok || r <= 0.0 || r >= 1.0 do return {}, .Bad_Arg
-			req.ratio = r
-		case "--session":
-			s_tok, has_s := _next_token(s, pos)
-			if !has_s do return {}, .Missing_Arg
-			req.session_id = _parse_id(s_tok) or_return
-		case: return {}, .Extra_Args
-		}
-	}
-	return req, .None
-}
-
-@(private = "file")
-_parse_pane_close :: proc(s: string, pos: ^int) -> (req: Control_Request, err: Control_Parse_Error) {
-	req.verb = .Pane_Close
-	if tok, ok := _next_token(s, pos); ok {
-		req.pane_id = _parse_id(tok) or_return
-		if _, extra := _next_token(s, pos); extra do return {}, .Extra_Args
-	}
-	return req, .None
-}
-
-@(private = "file")
-_parse_pane_swap :: proc(s: string, pos: ^int) -> (req: Control_Request, err: Control_Parse_Error) {
-	req.verb = .Pane_Swap
-	a_tok, ok_a := _next_token(s, pos)
-	if !ok_a do return {}, .Missing_Arg
-	req.pane_id = _parse_id(a_tok) or_return
-	b_tok, ok_b := _next_token(s, pos)
-	if !ok_b do return {}, .Missing_Arg
-	req.target_pane = _parse_id(b_tok) or_return
-	if _, extra := _next_token(s, pos); extra do return {}, .Extra_Args
-	return req, .None
-}
-
-_next_token :: proc(s: string, pos: ^int) -> (token: string, ok: bool) {
-	i := pos^
-	for i < len(s) && s[i] == ' ' do i += 1
-	if i >= len(s) {
-		pos^ = i
-		return "", false
-	}
-	start := i
-	for i < len(s) && s[i] != ' ' do i += 1
-	pos^ = i
-	return s[start:i], true
-}
-
-_parse_id :: proc(s: string) -> (id: u32, err: Control_Parse_Error) {
-	if len(s) == 0 do return 0, .Bad_Id
-	v, ok := strconv.parse_uint(s, 10)
-	if !ok || v == 0 || v > 0xFFFF_FFFF do return 0, .Bad_Id
-	return u32(v), .None
 }

@@ -45,6 +45,8 @@ _control_answer :: proc(app: ^Term_App, req: plat_ipc.Request) -> (dirty: bool) 
 	parsed, perr := ctrl_feat.control_parse_request(plat_ipc.request_line(&req))
 	if perr != .None {
 		ctrl_feat.control_write_err(&b, .Bad_Request, ctrl_feat.control_parse_error_message(perr))
+	} else if !_control_guest_allowed(parsed, &b) {
+		// The guard above has already written the reply.
 	} else {
 		dirty = _control_dispatch(app, parsed, &b)
 	}
@@ -54,43 +56,74 @@ _control_answer :: proc(app: ^Term_App, req: plat_ipc.Request) -> (dirty: bool) 
 }
 
 @(private = "file")
+_control_guest_allowed :: proc(req: ctrl_feat.Control_Request, b: ^strings.Builder) -> bool {
+	if len(req.as) == 0 do return true
+	if problem := ctrl_feat.control_principal_problem(req.as); problem != "" {
+		ctrl_feat.control_write_err(b, .Bad_Request, problem)
+		return false
+	}
+	if !control_guest_verb_allowed(req.verb) {
+		ctrl_feat.control_write_err(b, .Forbidden, CONTROL_GUEST_FORBIDDEN)
+		return false
+	}
+	return true
+}
+
+@(private = "file")
 _control_dispatch :: proc(app: ^Term_App, req: ctrl_feat.Control_Request, b: ^strings.Builder) -> (dirty: bool) {
-	switch req.verb {
+	#partial switch req.verb {
 	case .Ping:
 		ctrl_feat.control_write_ok(b)
 		fmt.sbprintf(b, "term %s\n", VERSION)
 	case .View_Ls:
 		dirty = control_op_view_ls(app, req.tree, b)
-	case .Group_New:
-		dirty = control_op_group_new(app, req.name, req.view_id, b)
-	case .Group_Ls:
-		dirty = control_op_group_ls(app, req.json, b)
-	case .Group_Rename:
-		dirty = control_op_group_rename(app, req.group_id, req.group_name, req.name, b)
-	case .Group_Close:
-		dirty = control_op_group_close(app, req.group_id, req.group_name, b)
-	case .Tab_New:
-		dirty = control_op_tab_new(app, req.view_id, req.session_id, req.group_id, req.group_name, b)
-	case .Tab_Close:
-		dirty = control_op_tab_close(app, req.tab_id, b)
-	case .Tab_Rename:
-		dirty = control_op_tab_rename(app, req.tab_id, req.name, req.auto_rename, b)
-	case .Tab_Move:
-		if req.ungroup {
-			dirty = control_op_tab_ungroup(app, req.tab_id, b)
-		} else if req.group_id > 0 || len(req.group_name) > 0 {
-			dirty = control_op_tab_move_group(app, req.tab_id, req.group_id, req.group_name, b)
-		} else {
-			dirty = control_op_tab_move(app, req.tab_id, req.index, b)
-		}
-	case .Pane_Split:
-		dirty = control_op_pane_split(app, req.tab_id, req.split_dir, req.ratio, req.session_id, b)
-	case .Pane_Close:
-		dirty = control_op_pane_close(app, req.pane_id, b)
-	case .Pane_Swap:
-		dirty = control_op_pane_swap(app, req.pane_id, req.target_pane, b)
+	case .Group_New, .Group_Ls, .Group_Rename, .Group_Close:
+		return _control_dispatch_group(app, req, b)
+	case .Tab_New, .Tab_Close, .Tab_Rename, .Tab_Move:
+		return _control_dispatch_tab(app, req, b)
+	case .Pane_Split, .Pane_Close, .Pane_Swap:
+		return _control_dispatch_pane(app, req, b)
 	}
 	return dirty
+}
+
+@(private = "file")
+_control_dispatch_group :: proc(app: ^Term_App, req: ctrl_feat.Control_Request, b: ^strings.Builder) -> bool {
+	#partial switch req.verb {
+	case .Group_New:    return control_op_group_new(app, req.name, req.view_id, req.as, b)
+	case .Group_Ls:     return control_op_group_ls(app, req.as, req.json, b)
+	case .Group_Rename: return control_op_group_rename(app, req.group_id, req.group_name, req.name, req.as, b)
+	case .Group_Close:  return control_op_group_close(app, req.group_id, req.group_name, req.as, b)
+	}
+	return false
+}
+
+@(private = "file")
+_control_dispatch_tab :: proc(app: ^Term_App, req: ctrl_feat.Control_Request, b: ^strings.Builder) -> bool {
+	#partial switch req.verb {
+	case .Tab_New:
+		return control_op_tab_new(app, req.view_id, req.session_id, req.group_id, req.group_name, req.as, b)
+	case .Tab_Close:  return control_op_tab_close(app, req.tab_id, req.as, b)
+	case .Tab_Rename: return control_op_tab_rename(app, req.tab_id, req.name, req.auto_rename, req.as, b)
+	case .Tab_Move:
+		if req.ungroup {
+			return control_op_tab_ungroup(app, req.tab_id, req.as, b)
+		} else if req.group_id > 0 || len(req.group_name) > 0 {
+			return control_op_tab_move_group(app, req.tab_id, req.group_id, req.group_name, req.as, b)
+		}
+		return control_op_tab_move(app, req.tab_id, req.index, req.as, b)
+	}
+	return false
+}
+
+@(private = "file")
+_control_dispatch_pane :: proc(app: ^Term_App, req: ctrl_feat.Control_Request, b: ^strings.Builder) -> bool {
+	#partial switch req.verb {
+	case .Pane_Split: return control_op_pane_split(app, req.tab_id, req.split_dir, req.ratio, req.session_id, b)
+	case .Pane_Close: return control_op_pane_close(app, req.pane_id, b)
+	case .Pane_Swap:  return control_op_pane_swap(app, req.pane_id, req.target_pane, b)
+	}
+	return false
 }
 
 app_control_stop :: proc(app: ^Term_App) {

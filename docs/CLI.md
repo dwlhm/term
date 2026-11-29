@@ -41,6 +41,14 @@ Interacting with another session uses non-invasive reading and atomic sending:
   client; term-contrib `clients/sync_tty.py` renders such a link when the client has handed it a
   socket. Exits 0 pipe/core ended · 1 grant or core missing · 2 bad argument or broken grant ·
   5 forbidden or expired. All decisions appear in `termd grant log`.
+- A second key may expose the layout channel: `command="termctl guest laptop-b --layout",no-pty,…`
+  in `authorized_keys` reads one control request per stdin line and writes the reply to stdout.
+  The bridge accepts only `group`/`tab` verbs, prefixes every line with `as=laptop-b`, and refuses
+  the same principal from stdin. Term.app keeps one group per principal (G-L5): a second
+  `group new` is Busy, and a guest cannot rename, close, or move another principal's group or tab.
+  `tab new -- cmd` creates the session on a core link narrowed to the grant first (so spawn is
+  denied without a spawn class, G-L6); its id is printed even when Term.app is unreachable (A-I1).
+  `termctl guest --help` lists both forced-command forms.
 - `term client attach ssh:server <id>` shows a session of another machine (term installed there,
   a `term transport stdio` forced command in its `authorized_keys`); `term client connect ssh:server`
   gives a shell where every `termctl` command reaches it. The ssh helper is `term-adapter-ssh` from
