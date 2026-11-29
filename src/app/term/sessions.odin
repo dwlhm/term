@@ -61,6 +61,7 @@ _apply_row :: proc(app: ^Term_App, row: proto.Session_Row) -> bool {
 			effective_cwd = string(shown.info.cwd_buf[:shown.info.cwd_len])
 		}
 		sess_feat.session_set_info(shown, i32(row.pid), 0, row.state != .Exit, int(row.exit_code), row.process, effective_cwd)
+		sess_feat.session_set_command(shown, row.command)
 		app_quit_note_row(app, row)
 		controlled = sess_feat.session_set_controller(shown, row.controller, row.controller_pass)
 		if app_sync_tab_titles(app) {

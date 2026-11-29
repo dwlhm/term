@@ -42,6 +42,8 @@ Terminal_Session :: struct {
 	term:            terminal.Terminal,
 	in_prompt:       bool,
 	command_running: bool,
+	command_buf:     [proto.ROW_COMMAND_MAX]u8,
+	command_len:     int,
 	scroll_offset:   int,
 	cwd_buf:         [512]u8,
 	cwd_len:         int,

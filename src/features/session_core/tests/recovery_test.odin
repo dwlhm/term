@@ -63,9 +63,9 @@ test_core_restart_preserves_elapsed :: proc(t: ^testing.T) {
 	testing.expect(t, tiers_stop(tiers), "tiers end")
 }
 
-// hostile_link connects by hand; with hello it says HELLO (0.1.0, Viewer) first.
+// hostile_link connects by hand; with hello it says HELLO first.
 @(private = "file")
-hostile_link :: proc(hello: bool) -> (fd: posix.FD, ok: bool) {
+hostile_link :: proc(hello: bool, ver: u32 = 0) -> (fd: posix.FD, ok: bool) {
 	buf, sbuf: [128]u8
 	dir, _ := proto.session_dir(buf[:])
 	sock, _ := proto.session_path(sbuf[:], dir, proto.CORE_SOCKET)
@@ -74,7 +74,7 @@ hostile_link :: proc(hello: bool) -> (fd: posix.FD, ok: bool) {
 	hb: [9 + 64]u8
 	w := ipc.wire_writer(hb[9:])
 	v := proto.SESSION_VERSION
-	v_u32 := u32(v.major) << 16 | u32(v.minor) << 8 | u32(v.patch)
+	v_u32 := ver if ver != 0 else (u32(v.major) << 16 | u32(v.minor) << 8 | u32(v.patch))
 	proto.enc_hello(&w, {version = v_u32, role = .Viewer, build = "hostile"})
 	_raw_header(hb[:], proto.MSG_HELLO, 0, u32(w.n))
 	posix.send(fd, raw_data(hb[:]), uint(9 + w.n), {.NOSIGNAL})
@@ -180,6 +180,17 @@ test_hostile_viewers_dropped :: proc(t: ^testing.T) {
 	testing.expect(t, hostile_dropped(true, bad_credit[:]), "malformed CREDIT")
 	session.session_write_string(s, "still-here\n")
 	testing.expect(t, view_wait_screen(v, s, "echo:still-here"), "the good viewer is unaffected")
+
+	// Peer with link version 0.6.0 is refused at handshake and dropped
+	fd6, ok6 := hostile_link(true, 0x000600)
+	testing.expect(t, ok6, "connected as 0.6.0 peer")
+	if ok6 {
+		defer posix.close(fd6)
+		junk: [8192]u8
+		_, closed := hostile_read(fd6, junk[:], true)
+		testing.expect(t, closed, "peer 0.6.0 is refused and dropped")
+	}
+
 	view_close(v)
 	testing.expect(t, tiers_stop(tiers), "tiers end")
 }

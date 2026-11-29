@@ -161,6 +161,8 @@ session_resolve_title :: proc(sess: ^Terminal_Session, out_buf: []u8, default_fa
 
 	scratch_proc: [128]u8
 	proc_name := session_get_foreground_process(sess, scratch_proc[:])
+	cmd := session_command(sess)
+	running_cmd := cmd if len(cmd) > 0 else proc_name
 	is_running := session_is_running_job(sess)
 
 	scratch_cwd: [1024]u8
@@ -168,7 +170,7 @@ session_resolve_title :: proc(sess: ^Terminal_Session, out_buf: []u8, default_fa
 
 	res := session_select_tab_title(Tab_Title_Inputs{
 		program_title = osc_title,
-		running_cmd   = proc_name,
+		running_cmd   = running_cmd,
 		is_running    = is_running,
 		cwd           = cwd,
 		fallback      = default_fallback,

@@ -17,6 +17,8 @@ core_row_get :: proc(c: ^Core, s: ^Core_Session, title_buf: []u8) -> proto.Sessi
 	for &a in s.attaches do attached ||= a.used && !a.observe
 	process := session.session_process_name(sess)
 	if len(process) == 0 && sess.program_status.app_len > 0 do process = extension.program_status_app(&sess.program_status)
+	cmd := core_block_command(s)
+	if sess != nil do session.session_set_command(sess, cmd)
 	p := &sess.term.parser if sess != nil else nil
 	n := core_requests_counts(c, s.id)
 	return {
@@ -41,6 +43,7 @@ core_row_get :: proc(c: ^Core, s: ^Core_Session, title_buf: []u8) -> proto.Sessi
 		finish_code     = s.sm.last_finish_code,
 		name            = core_session_name(s),
 		process         = process,
+		command         = cmd,
 		cwd             = session.session_get_cwd_path(sess) if sess.cwd_len > 0 else session.session_process_cwd(sess),
 		title           = session.session_resolve_title(sess, title_buf, "Shell"),
 		status          = extension.program_status_msg(&sess.program_status),

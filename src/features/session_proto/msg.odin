@@ -183,6 +183,7 @@ Session_Row :: struct {
 	finish_code:     i32,
 	name:            string,
 	process:         string,
+	command:         string,
 	cwd:             string,
 	title:           string,
 	status:          string, // OSC 7501 message

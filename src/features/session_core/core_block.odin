@@ -32,6 +32,7 @@ Core_Block :: struct {
 	cmd_start_col:  int,
 	cmd_buf:        [1024]u8,
 	cmd_len:        int,
+	cmd_out_buf:    [proto.ROW_COMMAND_MAX]u8,
 	cwd_buf:        [512]u8,
 	cwd_len:        int,
 	text:           [dynamic]u8,

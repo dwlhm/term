@@ -13,10 +13,10 @@ import ipc "../../../platform/ipc"
 test_msg_transport_roundtrips :: proc(t: ^testing.T) {
 	buf: [8192]u8
 	w := ipc.wire_writer(buf[:])
-	proto.enc_transport_hello(&w, {version = proto.TRANSPORT_VERSION, link = 0x000600})
+	proto.enc_transport_hello(&w, {version = proto.TRANSPORT_VERSION, link = 0x000700})
 	r := ipc.wire_reader(ipc.wire_bytes_written(&w))
 	h := proto.dec_transport_hello(&r)
-	testing.expect(t, ipc.wr_done(&r) && h.version == proto.TRANSPORT_VERSION && h.link == 0x000600)
+	testing.expect(t, ipc.wr_done(&r) && h.version == proto.TRANSPORT_VERSION && h.link == 0x000700)
 
 	w = ipc.wire_writer(buf[:])
 	proto.enc_transport_open(&w, {id = 3, claim = "alice"})

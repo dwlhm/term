@@ -171,7 +171,7 @@ test_termd_status_json_and_errors :: proc(t: ^testing.T) {
 	want := Status_Json{
 		running      = true,
 		version      = "2.1.1",
-		link_version = "0.6.0",
+		link_version = "0.7.0",
 		socket       = "/tmp/t/core.sock",
 		sessions     = 3,
 		clients      = 2,
