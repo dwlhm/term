@@ -38,6 +38,21 @@ _enforce_session_limit :: proc(store: ^History_Store, sh: ^Session_History) {
 }
 
 @(private)
+_find_largest_open_session :: proc(store: ^History_Store) -> ^Session_History {
+	largest_sh: ^Session_History = nil
+	max_bytes := 0
+	for _, sh in store.sessions {
+		if sh.has_open_block && len(sh.open.lines) > 0 {
+			if sh.open.open_bytes > max_bytes {
+				max_bytes = sh.open.open_bytes
+				largest_sh = sh
+			}
+		}
+	}
+	return largest_sh
+}
+
+@(private)
 _enforce_total_bytes_limit :: proc(store: ^History_Store) {
 	for store.total_bytes > store.opts.max_total_bytes && store.head_order != nil {
 		oldest := store.head_order
@@ -50,5 +65,13 @@ _enforce_total_bytes_limit :: proc(store: ^History_Store) {
 		store.dropped_bytes_cap += 1
 		_destroy_history_block(&oldest.block, store.allocator)
 		free(oldest, store.allocator)
+	}
+	for store.total_bytes > store.opts.max_total_bytes {
+		sh := _find_largest_open_session(store)
+		if sh == nil do break
+		excess := store.total_bytes - store.opts.max_total_bytes
+		target := sh.open.open_bytes - excess
+		if target < 0 do target = 0
+		_trim_open_lines_batch(store, &sh.open, target)
 	}
 }

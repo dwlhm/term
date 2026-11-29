@@ -72,8 +72,8 @@ _append_event_lines :: proc(store: ^History_Store, sh: ^Session_History, ev: pro
 		if !is_last || !ev.cont_tail {
 			_commit_curr_line(store, o)
 		}
-		_enforce_open_block_bounds(store, sh)
 	}
+	_enforce_open_block_bounds(store, sh)
 }
 
 @(private)

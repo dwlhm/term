@@ -3,6 +3,7 @@ package feature_history_tests
 import "core:fmt"
 import "core:mem"
 import "core:testing"
+import "core:time"
 import hist ".."
 import proto "../../session_proto"
 
@@ -110,4 +111,59 @@ test_clear_in_middle_of_open_block :: proc(t: ^testing.T) {
 	}
 
 	testing.expect_value(t, len(track.allocation_map), 0)
+}
+
+@(test)
+test_multi_session_open_block_pruning_on_total_cap :: proc(t: ^testing.T) {
+	store: hist.History_Store
+	// 8 MiB max total, 4 MiB max block
+	hist.history_init(&store, hist.History_Opts{max_total_bytes = 8 * 1024 * 1024, max_block_bytes = 4 * 1024 * 1024})
+	defer hist.history_destroy(&store)
+
+	chunk := make([]string, 1024, context.temp_allocator)
+	for i in 0..<1024 do chunk[i] = "12345678901234567890123456789012" // 32 bytes
+	defer delete(chunk, context.temp_allocator)
+
+	// Stream to 10 sessions without Complete
+	for round in 1..=30 {
+		for s in 1..=10 {
+			ev := proto.Block_Event{
+				session_id = u32(s),
+				block_id   = 1,
+				kind       = .Partial,
+				lines      = chunk,
+			}
+			hist.history_ingest(&store, ev)
+			testing.expect(
+				t,
+				store.total_bytes <= store.opts.max_total_bytes,
+				"total bytes must remain <= max_total_bytes at all times across all open sessions",
+			)
+		}
+	}
+}
+
+@(test)
+test_perf_regression_forty_partials_sixty_four_k_lines :: proc(t: ^testing.T) {
+	store: hist.History_Store
+	hist.history_init(&store, hist.History_Opts{max_block_bytes = 4 * 1024 * 1024, max_total_bytes = 8 * 1024 * 1024})
+	defer hist.history_destroy(&store)
+
+	lines := make([]string, 65536, context.temp_allocator)
+	for i in 0..<65536 do lines[i] = "y"
+	defer delete(lines, context.temp_allocator)
+
+	start := time.now()
+	for p in 1..=40 {
+		ev := proto.Block_Event{
+			session_id = 1,
+			block_id   = 1,
+			kind       = .Partial,
+			lines      = lines,
+		}
+		hist.history_ingest(&store, ev)
+	}
+	elapsed := time.since(start)
+	elapsed_sec := time.duration_seconds(elapsed)
+	testing.expectf(t, elapsed_sec < 5.0, "expected 40 partials x 64K lines to finish under 5s, took %f s", elapsed_sec)
 }

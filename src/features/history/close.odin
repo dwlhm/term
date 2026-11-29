@@ -1,17 +1,30 @@
 package feature_history
 
 @(private)
+_trim_open_lines_batch :: proc(store: ^History_Store, o: ^Open_Block, target_bytes: int) {
+	if o.open_bytes <= target_bytes || len(o.lines) == 0 do return
+	k := 0
+	freed := 0
+	for line in o.lines {
+		freed += len(line) + size_of(string)
+		k += 1
+		if o.open_bytes - freed <= target_bytes do break
+	}
+	for i in 0..<k {
+		delete(o.lines[i], store.allocator)
+	}
+	remove_range(&o.lines, 0, k)
+	o.open_bytes -= freed
+	store.total_bytes -= freed
+	o.truncated = true
+	store.dropped_open_lines += k
+}
+
+@(private)
 _enforce_open_block_bounds :: proc(store: ^History_Store, sh: ^Session_History) {
 	o := &sh.open
-	for o.open_bytes > store.opts.max_block_bytes && len(o.lines) > 0 {
-		oldest := o.lines[0]
-		bytes_freed := len(oldest) + size_of(string)
-		delete(oldest, store.allocator)
-		ordered_remove(&o.lines, 0)
-		o.open_bytes -= bytes_freed
-		store.total_bytes -= bytes_freed
-		o.truncated = true
-		store.dropped_open_lines += 1
+	if o.open_bytes > store.opts.max_block_bytes {
+		_trim_open_lines_batch(store, o, store.opts.max_block_bytes)
 	}
 	_enforce_total_bytes_limit(store)
 }
