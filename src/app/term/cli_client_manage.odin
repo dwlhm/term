@@ -24,6 +24,19 @@ Client_Json_Row :: struct {
 	attaches:  []Client_Json_Attach,
 }
 
+Grant_Json_Row :: struct {
+	name:    string,
+	classes: []string,
+	expiry:  string,
+	path:    string,
+	error:   string,
+}
+
+Ls_Json :: struct {
+	clients: []Client_Json_Row,
+	grants:  []Grant_Json_Row,
+}
+
 @(private)
 _client_ls :: proc(args: []string) -> int {
 	if len(args) > 0 && _is_help(args[0]) {
@@ -32,17 +45,28 @@ _client_ls :: proc(args: []string) -> int {
 	}
 	as_json, ok := _parse_json_flag(args, "usage: termd grant ls [--json]")
 	if !ok do return 2
+
+	grants := grant_list()
+	rows := make([]proto.Client_Row, 0, context.temp_allocator)
+	code := 0
 	c: plat_ipc.Client
-	if code := app_agent_open(&c, false); code != 0 do return code
-	defer plat_ipc.client_close(&c)
-	a, err := plat_ipc.client_call(&c, proto.MSG_CLIENTS, nil)
-	if err.kind != .None do return app_fail(err)
-	r := plat_ipc.wire_reader(a.body)
-	rows := make([]proto.Client_Row, int(plat_ipc.wr_u32(&r)), context.temp_allocator)
-	for &row in rows do row = proto.dec_client_row(&r)
-	if as_json do _client_json(rows)
-	else do _client_table(rows)
-	return 0
+	if code = app_agent_open(&c, false); code == 0 {
+		defer plat_ipc.client_close(&c)
+		a, err := plat_ipc.client_call(&c, proto.MSG_CLIENTS, nil)
+		if err.kind != .None {
+			code = app_fail(err)
+		} else {
+			r := plat_ipc.wire_reader(a.body)
+			rows = make([]proto.Client_Row, int(plat_ipc.wr_u32(&r)), context.temp_allocator)
+			for &row in rows do row = proto.dec_client_row(&r)
+		}
+	}
+	if as_json do _client_ls_json(rows, grants)
+	else {
+		_client_table(rows)
+		_grant_table(grants)
+	}
+	return code
 }
 
 @(private = "file")
@@ -60,15 +84,32 @@ _client_table :: proc(rows: []proto.Client_Row) {
 }
 
 @(private = "file")
-_client_json :: proc(rows: []proto.Client_Row) {
-	out := make([]Client_Json_Row, len(rows), context.temp_allocator)
+_client_ls_json :: proc(rows: []proto.Client_Row, grants: []Grant_Entry) {
+	fmt.println(_grant_ls_json_text(rows, grants))
+}
+
+_grant_ls_json_text :: proc(rows: []proto.Client_Row, grants: []Grant_Entry) -> string {
+	clients := make([]Client_Json_Row, len(rows), context.temp_allocator)
 	for row, i in rows {
 		att := make([]Client_Json_Attach, len(row.attaches), context.temp_allocator)
 		for a, j in row.attaches do att[j] = {a.session, a.observe, a.frames}
-		out[i] = {id = row.id, role = _role_name(row.role), mode = _mode_name(row), principal = row.principal, idle_s = row.idle_s, attaches = att}
+		clients[i] = {id = row.id, role = _role_name(row.role), mode = _mode_name(row), principal = row.principal, idle_s = row.idle_s, attaches = att}
 	}
-	data, _ := json.marshal(out, {pretty = true}, context.temp_allocator)
-	fmt.println(string(data))
+	out := make([]Grant_Json_Row, len(grants), context.temp_allocator)
+	for g, i in grants do out[i] = {g.name, g.classes, g.expiry, g.path, g.err}
+	data, _ := json.marshal(Ls_Json{clients, out}, {pretty = true}, context.temp_allocator)
+	return string(data)
+}
+
+@(private = "file")
+_grant_table :: proc(grants: []Grant_Entry) {
+	fmt.println()
+	fmt.printfln("%-16s %-24s %-20s %s", "GRANT", "CLASSES", "EXPIRY", "PATH")
+	for g in grants {
+		err_suffix := ""
+		if g.err != "" do err_suffix = fmt.tprintf("  %s", g.err)
+		fmt.printfln("%-16s %-24s %-20s %s%s", g.name, strings.join(g.classes, ",", context.temp_allocator), g.expiry, g.path, err_suffix)
+	}
 }
 
 @(private = "file")

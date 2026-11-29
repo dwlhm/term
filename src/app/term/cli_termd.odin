@@ -11,6 +11,7 @@ import proto "../../features/session_proto"
 import plat_ipc "../../platform/ipc"
 
 TERMD_USAGE :: "usage: termd <status|stop|grant|kick> … (termd --help lists the verbs)"
+TERMD_GRANT_USAGE :: "usage: termd grant <ls [--json] | allow <nama> [--class k:field=nilai,...] [--for d | --always] [--replace] | check [--json] [file.lua...] | remove <nama> | revoke <client> | log [--json] [-n N]>"
 
 Status_Json :: struct {
 	running:      bool,
@@ -51,7 +52,12 @@ _termd_help :: proc(args: []string) -> int {
 			fmt.println("usage: termd stop --all\n\nStop the GUI window, session core, and all sessions in this session dir.")
 			return 0
 		case "grant":
-			fmt.println("usage: termd grant <ls [--json] | check <file.lua> [--json] | revoke <client> | log [--json] [-n N]>\n\nManage grants: ls lists connected clients; check validates contract files; revoke revokes a grant; log reads audit trail.")
+			fmt.println(TERMD_GRANT_USAGE)
+			fmt.println("\n  ls      connected clients + named grant files from $XDG_CONFIG_HOME/term/grants")
+			fmt.println("  allow   create a named contract file after OS auth (default: 24h)")
+			fmt.println("  check   evaluate all named grants (and any given file); expired = failure")
+			fmt.println("  remove  delete a named grant (no auth: it only narrows)")
+			fmt.println("  revoke  revoke a connected client; log reads the audit trail")
 			return 0
 		case "kick":
 			fmt.println("usage: termd kick <client>\n\nDisconnect a client (ID from termd grant ls).")
@@ -63,9 +69,9 @@ _termd_help :: proc(args: []string) -> int {
 	fmt.println("termd — owner-side daemon control\n")
 	fmt.println("  termd status [--json]      backend status, version, socket (no auto-spawn)")
 	fmt.println("  termd stop --all           stop window, core, and all sessions")
-	fmt.println("  termd grant <ls|check|revoke|log> manage client grants (ls, check, revoke, log)")
+	fmt.println("  termd grant <ls|allow|check|remove|revoke|log> manage owner grants")
 	fmt.println("  termd kick <client>        disconnect a client")
-	fmt.println("\nExit codes: 0 ok · 1 error · 2 bad arguments or no core · 5 forbidden")
+	fmt.println("\nExit codes: 0 ok · 1 error · 2 bad arguments or no core · 5 forbidden/auth failed")
 	return 0
 }
 
@@ -164,18 +170,26 @@ _termd_stop :: proc(args: []string) -> int {
 @(private = "file")
 _termd_grant :: proc(args: []string) -> int {
 	if len(args) == 0 {
-		fmt.eprintln("usage: termd grant <ls [--json] | check <file.lua> [--json] | revoke <client> | log [--json] [-n N]>")
+		fmt.eprintln(TERMD_GRANT_USAGE)
 		return 2
 	}
 	switch args[0] {
 	case "-h", "--help", "help": return _termd_help({"grant"})
 	case "ls":                   return _client_ls(args[1:])
-	case "check":                return app_cli_check(args[1:])
+	case "allow":                return app_cli_grant_allow(args[1:])
+	case "check":                return app_cli_grant_check(args[1:])
+	case "remove":               return _termd_remove(args[1:])
 	case "revoke":               return _termd_revoke(args[1:])
 	case "log":                  return _client_grant_log(args[1:])
 	}
-	fmt.eprintfln("termd grant: unknown verb %q\nusage: termd grant <ls [--json] | check <file.lua> [--json] | revoke <client> | log [--json] [-n N]>", args[0])
+	fmt.eprintfln("termd grant: unknown verb %q\n%s", args[0], TERMD_GRANT_USAGE)
 	return 2
+}
+
+@(private = "file")
+_termd_remove :: proc(args: []string) -> int {
+	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") do return _termd_help({"grant"})
+	return grant_remove(args[0] if len(args) == 1 else "")
 }
 
 @(private = "file")

@@ -46,8 +46,7 @@ _parse_check_args :: proc(args: []string) -> (as_json: bool, ok: bool) {
 	return as_json, true
 }
 
-@(private = "file")
-_emit_contract_result :: proc(c_res: program.Contract_Validation_Result, path: string, as_json: bool) {
+app_emit_contract_result :: proc(c_res: program.Contract_Validation_Result, path: string, as_json: bool) {
 	if as_json {
 		fmt.println(program.contract_format_json(c_res.contract, c_res.warnings[:], path, context.temp_allocator))
 	} else {
@@ -70,7 +69,7 @@ _check_file_or_program :: proc(target: string, as_json: bool) -> int {
 
 	c_res := program.contract_load(path, context.temp_allocator)
 	if c_res.ok {
-		_emit_contract_result(c_res, path, as_json)
+		app_emit_contract_result(c_res, path, as_json)
 		return 0
 	}
 	if _is_contract_error(c_res.err) {

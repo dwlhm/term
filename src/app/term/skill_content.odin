@@ -57,6 +57,12 @@ TERM_SKILL_CONTENT: string : (
 	"  program (`term.transport` in Lua) with a grant of their own; `termd " +
 	"grant ls`\n" +
 	"  shows who is connected (principal, mode) and `termd kick <client>` drops one.\n" +
+	"  Named grants are owner-owned `term.contract{}` Lua files in\n" +
+	"  `$XDG_CONFIG_HOME/term/grants` (default `~/.config/term/grants`):\n" +
+	"  `termd grant allow <nama> [--class k] [--for d | --always] [--replace]`\n" +
+	"  asks the OS once before writing, `termd grant check [--json] [file.lua]...`\n" +
+	"  evaluates them, `termd grant remove <nama>` deletes one, and `termd grant\n" +
+	"  ls [--json]` lists both clients and grant files. Default: 24h.\n" +
 	"\n" +
 	"## Commands\n" +
 	"| Goal | Command |\n" +
@@ -79,6 +85,7 @@ TERM_SKILL_CONTENT: string : (
 	"| Run a term program | `termctl run <program> [args…]` (`termctl program ls` lists them) |\n" +
 	"| Run as a narrowed guest | `termctl guest [--as n] [--contract c.lua] [--allow observe:sessions=any;expiry=never,...] -- <cmd…>` (the program starts only after the core registers its pid; a nested guest can only narrow) |\n" +
 	"| Daemon & clients | `termd status` · `termd grant ls [--json]` · `termd kick <client>` · `termd stop --all` |\n" +
+	"| Named grants | `termd grant allow <nama> [--class k] [--for d \\| --always] [--replace]` · `termd grant check [--json] [file.lua]...` · `termd grant remove <nama>` |\n" +
 	"\n" +
 	"## Recipes\n" +
 	"```bash\n" +

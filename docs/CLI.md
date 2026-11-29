@@ -27,6 +27,7 @@ Interacting with another session uses non-invasive reading and atomic sending:
 - `term split <right|down> [id]` and `term tab [id]` control GUI window layout.
 - `termctl run <program>` runs a term program (a Lua file returning `term.program{…}`); `termctl program ls` lists them.
 - `termd status`, `termd grant ls`, `termd kick <client>`, and `termd stop --all` manage the local daemon and clients.
+- Named grants live in the owner's config dir (`$XDG_CONFIG_HOME/term/grants`, default `~/.config/term/grants`) as Lua `term.contract{}` files (dir 0700, file 0600): `termd grant allow <nama> [--class k] [--for d | --always] [--replace]` asks the OS to authenticate before writing, `termd grant check [--json] [file.lua]...` evaluates them, and `termd grant remove <nama>` deletes one without auth. `termd grant ls [--json]` shows both connected clients and these files. Without flags `allow` grants `observe:sessions=any` for 24h; `--always` omits the deadline.
 - `term client attach ssh:server <id>` shows a session of another machine (term installed there,
   a `term transport stdio` forced command in its `authorized_keys`); `term client connect ssh:server`
   gives a shell where every `termctl` command reaches it. The ssh helper is `term-adapter-ssh` from
