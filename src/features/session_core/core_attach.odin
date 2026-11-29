@@ -29,7 +29,8 @@ core_attach :: proc(c: ^Core, s: ^Core_Session, req: ^ipc.Request, m: proto.Atta
 	ipc.reply(&c.srv, req^, ipc.wire_bytes_written(&w))
 	a := &s.attaches[slot]
 	raw := .State_Sync not_in granted
-	observing := v != nil && v.grant.mode == .Observe // its grant lets it only watch (D15)
+	owned := v != nil && principal_text(&s.owner) == principal_text(&v.principal)
+	observing := v == nil || !core_viewer_allows(v, .Act, s.id, owned, core_session_name(s))
 	a^ = {used = true, observe = m.observe || raw || observing, peer = req.peer, channel = channel, size = m.size, active_ns = _now()}
 	core_apply_leader(c, s)
 	if !raw do core_sync_open(a, granted, m) // its first frame goes out with the next flush
@@ -99,9 +100,10 @@ core_attach_input :: proc(c: ^Core, f: ipc.Stream_Input) {
 	r := ipc.wire_reader(f.body)
 	switch f.kind {
 	case proto.MSG_V_TAKEOVER:
-		if a.observe do return
+		if a.observe || !core_attach_allows(c, s, a, .Act) do return
 		core_lease_takeover(c, s)
 	case proto.MSG_V_RESIZE:
+		if !core_attach_allows(c, s, a, .Shape) do return
 		size := proto.dec_size(&r)
 		if !ipc.wr_done(&r) || size.cols == 0 || size.rows == 0 do return
 		a.size = size

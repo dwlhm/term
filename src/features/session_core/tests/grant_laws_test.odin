@@ -39,6 +39,8 @@ CATALOG_TABLE := [?]Catalog_Entry{
 	{proto.MSG_QUEUE_UNCLAIM_WAIT, .Message, true},
 }
 
+OWNER_TABLE := [?]u8{proto.MSG_SHUTDOWN, proto.MSG_CLIENTS, proto.MSG_CLIENT_KICK, proto.MSG_CLIENT_DETACH}
+
 @(test)
 test_catalog_class_map :: proc(t: ^testing.T) {
 	for entry in CATALOG_TABLE {
@@ -47,16 +49,50 @@ test_catalog_class_map :: proc(t: ^testing.T) {
 		testing.expectf(t, cls == entry.cls, "msg %d expected class %v, got %v", entry.msg, entry.cls, cls)
 		testing.expectf(t, scoped == entry.scoped, "msg %d expected scoped %v, got %v", entry.msg, entry.scoped, scoped)
 	}
-	owner_msgs := [?]u8{proto.MSG_SHUTDOWN, proto.MSG_CLIENTS, proto.MSG_CLIENT_KICK, proto.MSG_CLIENT_DETACH}
-	for msg in owner_msgs {
+	for msg in OWNER_TABLE {
 		_, _, gated, ok := core._action_of(msg)
 		testing.expectf(t, gated && !ok, "owner msg %d must be gated and not a guest class", msg)
 	}
-	ungated := [?]u8{proto.MSG_LIST, proto.MSG_NARROW}
-	for msg in ungated {
+	for msg in core.CORE_UNGATED_REQUESTS {
 		_, _, gated, _ := core._action_of(msg)
 		testing.expectf(t, !gated, "msg %d should be ungated", msg)
 	}
+}
+
+@(test)
+test_catalog_enumeration_0_to_255 :: proc(t: ^testing.T) {
+	for k in 0 ..= 255 {
+		b := u8(k)
+		in_cat := _in_catalog(b)
+		in_owner := _in_owner(b)
+		in_ungated := _in_ungated(b)
+		is_known := in_cat || in_owner || in_ungated
+		if is_known {
+			count := (1 if in_cat else 0) + (1 if in_owner else 0) + (1 if in_ungated else 0)
+			testing.expectf(t, count == 1, "known msg %d must belong to exactly 1 partition (got %d)", b, count)
+		} else {
+			_, _, gated, ok := core._action_of(b)
+			testing.expectf(t, gated && !ok, "unknown msg %d must default to gated Forbidden", b)
+		}
+	}
+}
+
+@(private = "file")
+_in_catalog :: proc(b: u8) -> bool {
+	for e in CATALOG_TABLE do if e.msg == b do return true
+	return false
+}
+
+@(private = "file")
+_in_owner :: proc(b: u8) -> bool {
+	for o in OWNER_TABLE do if o == b do return true
+	return false
+}
+
+@(private = "file")
+_in_ungated :: proc(b: u8) -> bool {
+	for u in core.CORE_UNGATED_REQUESTS do if u == b do return true
+	return false
 }
 
 @(test)

@@ -62,9 +62,22 @@ core_viewer_allowed :: proc(c: ^Core, req: ^ipc.Request) -> bool {
 
 // core_viewer_may_read: v's grant covers session id (its rows, its events).
 core_viewer_may_read :: proc(v: ^Core_Viewer, id: u32, owned := false, name := "") -> bool {
+	return core_viewer_allows(v, .Observe, id, owned, name)
+}
+
+// core_viewer_allows checks whether v's contract allows class cls on target session.
+core_viewer_allows :: proc(v: ^Core_Viewer, cls: proto.Grant_Class, id: u32, owned := false, name := "") -> bool {
 	now := time.Duration(_now() - v.granted_at)
-	greq := proto.Guest_Req{cls = .Observe, target_own = owned, session_id = id, session_name = name, now = now}
+	greq := proto.Guest_Req{cls = cls, target_own = owned, session_id = id, session_name = name, now = now}
 	return proto.contract_allows(v.contract, greq, v.guest_kind)
+}
+
+// core_attach_allows: checks whether an attach channel's peer is permitted cls on session s.
+core_attach_allows :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, cls: proto.Grant_Class) -> bool {
+	v := core_viewer_of(c, a.peer)
+	if v == nil do return false
+	owned := principal_text(&s.owner) == principal_text(&v.principal)
+	return core_viewer_allows(v, cls, s.id, owned, core_session_name(s))
 }
 
 // core_notify_session sends a notice about session id to every client whose
@@ -164,10 +177,15 @@ _principal_problem :: proc(name: string) -> string {
 	return ""
 }
 
+@(rodata)
+CORE_UNGATED_REQUESTS := [?]u8{proto.MSG_LIST, proto.MSG_NARROW}
+
 // _action_of: what a request does (gated = false: anyone may send it;
 // scoped = its body starts with the session it acts on).
 // Shutdown and Manage are local-owner-only primitives (not guest classes).
+// Default is gated and Forbidden (!ok) for unknown requests.
 _action_of :: proc(kind: u8) -> (cls: proto.Grant_Class, scoped, gated, ok: bool) {
+	for u in CORE_UNGATED_REQUESTS do if kind == u do return .Spawn, false, false, true
 	switch kind {
 	case proto.MSG_CREATE:
 		return .Spawn, false, true, true
@@ -184,5 +202,5 @@ _action_of :: proc(kind: u8) -> (cls: proto.Grant_Class, scoped, gated, ok: bool
 	case proto.MSG_TELL, proto.MSG_QUEUE_CLAIM, proto.MSG_QUEUE_RELEASE, proto.MSG_QUEUE_SET, proto.MSG_QUEUE_UNCLAIM_WAIT:
 		return .Message, true, true, true
 	}
-	return .Spawn, false, false, true // LIST is filtered, NARROW only narrows
+	return .Spawn, false, true, false
 }

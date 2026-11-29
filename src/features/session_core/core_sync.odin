@@ -111,7 +111,7 @@ core_sync_input :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, f: ipc.Stre
 	case proto.MSG_V_IMAGE_REQ:
 		if a.sync != nil do _pixels_want(a, f.body)
 	case proto.MSG_V_EVENT:
-		if a.sync == nil || a.observe do return true // an observer only watches (D15)
+		if a.sync == nil || a.observe || !core_attach_allows(c, s, a, .Act) do return true
 		if input, grid, ok := wire.decode_input(f.body); ok do _sync_event(c, s, a, input, grid)
 	case:
 		return false
@@ -123,7 +123,7 @@ core_sync_input :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, f: ipc.Stre
 _sync_event :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, input: ss.Input, grid: ss.Grid_Id) {
 	#partial switch e in input {
 	case ss.Resize_Input:
-		if e.cols == 0 || e.rows == 0 do return
+		if e.cols == 0 || e.rows == 0 || !core_attach_allows(c, s, a, .Shape) do return
 		a.size = {cols = e.cols, rows = e.rows, xpixel = e.xpixel, ypixel = e.ypixel}
 		core_attach_touch(c, s, a)
 		return
