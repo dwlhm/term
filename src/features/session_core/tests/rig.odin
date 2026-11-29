@@ -27,23 +27,34 @@ Rig :: struct {
 	dir_buf: [64]u8,
 	dir:     string,
 	ready:   [2]posix.FD, // a pipe holding one byte: a watch fd that is always readable
+	owns_env: bool,
 }
 
 @(private = "file")
 _rig_seq: int
 
+// The session dir travels in a process-wide env var, so a rig owns it for its
+// whole lifetime: concurrent tests must not point another core at this dir.
+_rig_env_mutex: sync.Mutex
+
 rig_make :: proc(r: ^Rig) -> bool {
-	_rig_seq += 1
-	r.dir = fmt.bprintf(r.dir_buf[:], "/tmp/trig-%d-%d", posix.getpid(), _rig_seq)
+	sync.mutex_lock(&_rig_env_mutex)
+	ok := false
+	defer if !ok do sync.mutex_unlock(&_rig_env_mutex)
+	n := sync.atomic_add(&_rig_seq, 1)
+	r.dir = fmt.bprintf(r.dir_buf[:], "/tmp/trig-%d-%d", posix.getpid(), n)
 	os.set_env(proto.SESSION_DIR_ENV, r.dir)
 	if posix.pipe(&r.ready) != .OK do return false
 	b := u8(1)
 	posix.write(r.ready[1], &b, 1)
 	r.c = core.core_new()
-	if ipc.poll_set_init(&r.c.set, core.CORE_MAX_POLL).kind != .None || core.core_listen(r.c).kind != .None do return false
+	if ipc.poll_set_init(&r.c.set, core.CORE_MAX_POLL).kind != .None do return false
+	if core.core_listen(r.c).kind != .None do return false
 	core.core_session_adopt(r.c, -1, {id = 1, size = {cols = 80, rows = 24}})
 	r.s = core.core_session_find(r.c, 1)
-	return r.s != nil
+	ok = r.s != nil
+	r.owns_env = ok
+	return ok
 }
 
 // rig_pump runs one core round without waiting.
@@ -82,12 +93,15 @@ rig_attach :: proc(r: ^Rig) -> int {
 }
 
 rig_destroy :: proc(r: ^Rig) {
+	if !r.owns_env do return
+	defer sync.mutex_unlock(&_rig_env_mutex)
 	for i in 0 ..< r.n do ipc.client_close(&r.peers[i])
 	core.core_destroy(r.c)
 	for fd in r.ready do posix.close(fd)
 	cbuf: [64]u8
 	copy(cbuf[:len(cbuf) - 1], r.dir)
 	posix.rmdir(cstring(raw_data(cbuf[:])))
+	sync.mutex_unlock(&_rig_env_mutex)
 }
 
 // rig_deliver hands viewer i everything the core queued for it, feeding the

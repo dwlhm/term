@@ -22,6 +22,7 @@ _core_step :: proc(c: ^Core) {
 	core_watchers_due(c, _now())
 	core_settles_due(c, _now())
 	core_requests_due(c, _now())
+	core_pairing_tick(c, _now())
 	core_sync_flush(c)
 }
 
@@ -39,6 +40,7 @@ _due_ns :: proc(c: ^Core) -> i64 {
 		if s.settle_due_ns != 0 do due = _earliest(due, s.settle_due_ns)
 		if s.state_settle_due_ns != 0 do due = _earliest(due, s.state_settle_due_ns)
 		if s.stitch != nil && s.stitch.active do due = _earliest(due, core_stitch_due_ns(&s))
+		if s.pair.used do due = _earliest(due, s.pair.due_ns)
 	}
 	if settle := core_settles_next_ns(c); settle >= 0 do due = _earliest(due, settle)
 	if r := core_requests_next_ns(c); r >= 0 do due = _earliest(due, r)

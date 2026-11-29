@@ -26,6 +26,8 @@ Audit_Entry :: struct {
 	reason:    string,
 	auth:      string, // guest start only: the CLI's claim ("touchid"|"password"|"none")
 	remote:    bool, // narrow only: the connection became an inbound bridge's
+	name:      string, // pair only: the named grant being paired
+	ok:        bool, // pair only: the owner's confirmation result
 }
 
 // session_endpoint: core.sock in the session dir; dir lives in buf.

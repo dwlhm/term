@@ -121,3 +121,9 @@ _send_sessions :: proc(c: ^Core, req: ^ipc.Request) {
 	if w.ok do ipc.reply(&c.srv, req^, ipc.wire_bytes_written(&w))
 	else do core_viewer_fail(c, req, .Busy, "the session rows do not fit in one answer")
 }
+
+core_session_count :: proc(c: ^Core) -> int {
+	n := 0
+	for &s in c.sessions do if s.used do n += 1
+	return n
+}

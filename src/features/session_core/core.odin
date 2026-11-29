@@ -93,6 +93,7 @@ Core_Session :: struct {
 	last_sigint_ns:    i64, // last SIGINT sent (cancel throttle C7)
 	lease:             Core_Lease, // an automation holding its input (core_auto_lease.odin)
 	queue:             Session_Queue, // internal per-session task queue (core_queue_sm.odin)
+	pair:              Core_Pairing, // one in-flight E2E pairing (core_pair.odin)
 	gen:               u64, // screen gen: +1 per output/resize
 	input_gen:         u64, // screen gen when input last received
 	prompt_gen:        u64,

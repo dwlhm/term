@@ -56,6 +56,7 @@ Terminal_Session :: struct {
 	scroll_accum:        f32,
 	program_status:      extension.Program_Status,
 	osc_7501_ctx:        extension.Osc_7501_Context,
+	osc_8401_ctx:        extension.E2E_Pair_Context,
 	last_notification:   extension.Terminal_Notification,
 	has_notification:    bool,
 	command_start_time:  time.Time,
@@ -187,6 +188,12 @@ _osc_7501_sink :: proc(user_data: rawptr, status: extension.Program_Status) -> b
 	return true
 }
 
+_osc_8401_sink :: proc(user_data: rawptr, public: [extension.E2E_PUBLIC_SIZE]u8) {
+	sess := (^Terminal_Session)(user_data)
+	if sess == nil || sess.link.on_e2e_pair == nil do return
+	sess.link.on_e2e_pair(sess.link.user, public)
+}
+
 // session_take_terminal_events hands what the program sent besides screen
 // state (notifications, OSC 52 clipboard writes) to this session's UI.
 session_take_terminal_events :: proc(sess: ^Terminal_Session) {
@@ -283,6 +290,12 @@ session_create :: proc(size: proto.Size_Msg, id: u32, link: Session_Link, alloca
 		user_data = rawptr(sess),
 	}
 	terminal.terminal_register_osc(&sess.term, extension.OSC_PROGRAM_STATUS, extension.osc_7501_handler, rawptr(&sess.osc_7501_ctx))
+
+	sess.osc_8401_ctx = extension.E2E_Pair_Context{
+		sink      = _osc_8401_sink,
+		user_data = rawptr(sess),
+	}
+	terminal.terminal_register_osc(&sess.term, extension.OSC_TERM_E2E, extension.osc_8401_handler, rawptr(&sess.osc_8401_ctx))
 
 
 	sess.osc_color_cfg.responder = _session_emit_responder

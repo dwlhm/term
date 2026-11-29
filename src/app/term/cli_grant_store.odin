@@ -25,6 +25,7 @@ Grant_Entry :: struct {
 	expiry:      string,
 	expires_at:  i64,
 	err:         string,
+	paired:      bool,
 }
 
 grant_dir :: proc(allocator := context.temp_allocator) -> string {
@@ -155,7 +156,7 @@ _grant_entry :: proc(name, path: string, allocator := context.temp_allocator) ->
 	if found && !valid do return {name = name, path = path, err = "invalid expires_at"}
 	res := program.contract_eval(string(data), path, allocator)
 	if !res.ok do return {name = name, path = path, err = res.err, expires_at = deadline}
-	e := Grant_Entry{name = name, path = path, classes = _grant_classes(res.contract, allocator), linked = grant_linked_sessions(res.contract, allocator), expires_at = deadline}
+	e := Grant_Entry{name = name, path = path, classes = _grant_classes(res.contract, allocator), linked = grant_linked_sessions(res.contract, allocator), expires_at = deadline, paired = pair_exists(name)}
 	if !found {
 		e.expiry = "always"
 	} else if time.to_unix_nanoseconds(time.now()) >= deadline {

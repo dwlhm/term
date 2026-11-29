@@ -11,7 +11,7 @@ import proto "../../features/session_proto"
 import plat_ipc "../../platform/ipc"
 
 TERMD_USAGE :: "usage: termd <status|stop|grant|kick> … (termd --help lists the verbs)"
-TERMD_GRANT_USAGE :: "usage: termd grant <ls [--json] | allow <nama> [--class k:field=nilai,...] [--for d | --always] [--replace] [--session <id>... | --unlink-session <id>...] | check [--json] [file.lua...] | remove <nama> | revoke <client> | log [--json] [-n N]>"
+TERMD_GRANT_USAGE :: "usage: termd grant <ls [--json] | allow <nama> [--class k:field=nilai,...] [--for d | --always] [--replace] [--session <id>... | --unlink-session <id>...] | pair <nama> --code [--session <id>] [--replace] | unpair <nama> | check [--json] [file.lua...] | remove <nama> | revoke <client> | log [--json] [-n N]>"
 
 Status_Json :: struct {
 	running:      bool,
@@ -55,6 +55,8 @@ _termd_help :: proc(args: []string) -> int {
 			fmt.println(TERMD_GRANT_USAGE)
 			fmt.println("\n  ls      connected clients + named grant files from $XDG_CONFIG_HOME/term/grants")
 			fmt.println("  allow   create a named contract file after OS auth (default: 24h); --session links an owner session, --unlink-session removes one")
+			fmt.println("  pair    pair a guest after OS auth and a six-digit code confirmation")
+			fmt.println("  unpair  forget the stored keys of a named grant")
 			fmt.println("  check   evaluate all named grants (and any given file); expired = failure")
 			fmt.println("  remove  delete a named grant (no auth: it only narrows)")
 			fmt.println("  revoke  revoke a connected client; log reads the audit trail")
@@ -69,7 +71,7 @@ _termd_help :: proc(args: []string) -> int {
 	fmt.println("termd — owner-side daemon control\n")
 	fmt.println("  termd status [--json]      backend status, version, socket (no auto-spawn)")
 	fmt.println("  termd stop --all           stop window, core, and all sessions")
-	fmt.println("  termd grant <ls|allow|check|remove|revoke|log> manage owner grants")
+	fmt.println("  termd grant <ls|allow|pair|unpair|check|remove|revoke|log> manage owner grants")
 	fmt.println("  termd kick <client>        disconnect a client")
 	fmt.println("\nExit codes: 0 ok · 1 error · 2 bad arguments or no core · 5 forbidden/auth failed")
 	return 0
@@ -177,6 +179,8 @@ _termd_grant :: proc(args: []string) -> int {
 	case "-h", "--help", "help": return _termd_help({"grant"})
 	case "ls":                   return _client_ls(args[1:])
 	case "allow":                return app_cli_grant_allow(args[1:])
+	case "pair":                 return app_cli_grant_pair(args[1:])
+	case "unpair":               return app_cli_grant_unpair(args[1:])
 	case "check":                return app_cli_grant_check(args[1:])
 	case "remove":               return _termd_remove(args[1:])
 	case "revoke":               return _termd_revoke(args[1:])

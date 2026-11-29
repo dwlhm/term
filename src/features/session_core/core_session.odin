@@ -13,12 +13,6 @@ core_session_find :: proc(c: ^Core, id: u32) -> ^Core_Session {
 	return nil
 }
 
-core_session_count :: proc(c: ^Core) -> int {
-	n := 0
-	for &s in c.sessions do if s.used do n += 1
-	return n
-}
-
 // _session_new allocates the Terminal for id; its link goes to the session's holder.
 @(private)
 _session_new :: proc(c: ^Core, id: u32, holder: int, size: proto.Size_Msg) -> ^Core_Session {
@@ -32,6 +26,7 @@ _session_new :: proc(c: ^Core, id: u32, holder: int, size: proto.Size_Msg) -> ^C
 		s.sess = session.session_create(size, id, {
 			write = _link_write, resize = _link_resize,
 			on_osc_133 = core_state_on_osc133, on_osc_7501 = core_state_on_osc7501,
+			on_e2e_pair = core_pair_on_key,
 			on_clear = core_link_on_clear, on_alt_screen = core_link_on_alt_screen,
 			on_retire_row = core_link_on_retire_row, user = &s.link,
 		})
@@ -177,6 +172,7 @@ core_session_exited :: proc(c: ^Core, s: ^Core_Session, exit: proto.Exit_Msg, re
 	if s.exited do return
 	s.exited, s.exit = true, exit
 	s.sess.info.alive, s.sess.info.exit_code = false, int(exit.code)
+	core_pair_cancel(c, s)
 	core_state_on_exit(c, s)
 	core_holder_send(c, s.holder, proto.MSG_RELEASE, s.id)
 	for &a in s.attaches {
@@ -204,6 +200,7 @@ core_session_kill :: proc(c: ^Core, s: ^Core_Session) {
 	hup := _i32_bytes(i32(posix.Signal.SIGHUP))
 	if !s.exited do core_holder_send(c, s.holder, proto.MSG_SIGNAL, s.id, hup[:])
 	core_holder_send(c, s.holder, proto.MSG_RELEASE, s.id)
+	core_pair_cancel(c, s)
 	core_stitch_abort(c, s)
 	for &a in s.attaches do if a.used do ipc.server_stream_close(&c.srv, a.peer, a.channel, "killed")
 	id := s.id

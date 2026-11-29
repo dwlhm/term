@@ -32,6 +32,7 @@ Grant_Json_Row :: struct {
 	expiry:  string,
 	path:    string,
 	error:   string,
+	paired:  bool,
 }
 
 Ls_Json :: struct {
@@ -98,7 +99,7 @@ _grant_ls_json_text :: proc(rows: []proto.Client_Row, grants: []Grant_Entry) -> 
 		clients[i] = {id = row.id, role = _role_name(row.role), mode = _mode_name(row), principal = row.principal, idle_s = row.idle_s, attaches = att, remote = row.remote}
 	}
 	out := make([]Grant_Json_Row, len(grants), context.temp_allocator)
-	for g, i in grants do out[i] = {g.name, g.classes, g.linked, g.expiry, g.path, g.err}
+	for g, i in grants do out[i] = {g.name, g.classes, g.linked, g.expiry, g.path, g.err, g.paired}
 	data, _ := json.marshal(Ls_Json{clients, out}, {pretty = true}, context.temp_allocator)
 	return string(data)
 }
@@ -106,11 +107,12 @@ _grant_ls_json_text :: proc(rows: []proto.Client_Row, grants: []Grant_Entry) -> 
 @(private = "file")
 _grant_table :: proc(grants: []Grant_Entry) {
 	fmt.println()
-	fmt.printfln("%-16s %-24s %-12s %-20s %s", "GRANT", "CLASSES", "LINKED", "EXPIRY", "PATH")
+	fmt.printfln("%-16s %-24s %-12s %-20s %-7s %s", "GRANT", "CLASSES", "LINKED", "EXPIRY", "PAIRED", "PATH")
 	for g in grants {
 		err_suffix := ""
 		if g.err != "" do err_suffix = fmt.tprintf("  %s", g.err)
-		fmt.printfln("%-16s %-24s %-12s %-20s %s%s", g.name, strings.join(g.classes, ",", context.temp_allocator), strings.join(g.linked, ",", context.temp_allocator), g.expiry, g.path, err_suffix)
+		paired := "no" if !g.paired else "yes"
+		fmt.printfln("%-16s %-24s %-12s %-20s %-7s %s%s", g.name, strings.join(g.classes, ",", context.temp_allocator), strings.join(g.linked, ",", context.temp_allocator), g.expiry, paired, g.path, err_suffix)
 	}
 }
 

@@ -8,7 +8,7 @@ import e2e ".."
 test_osc_8401_round_trip :: proc(t: ^testing.T) {
 	p := new_pair()
 	sealed: [512]u8
-	frame := e2e.e2e_seal(&p.alice, bytes("over pty"), sealed[:])
+	frame := e2e.e2e_seal(&p.alice, e2e.DIR_L2R, bytes("over pty"), sealed[:])
 
 	encoded: [2048]u8
 	packet := e2e.e2e_osc_encode(frame, encoded[:])
@@ -24,7 +24,7 @@ test_osc_8401_round_trip :: proc(t: ^testing.T) {
 	testing.expect(t, decoded[0] == e2e.FRAME_VERSION, "version preserved")
 
 	opened: [512]u8
-	got, err := e2e.e2e_open(&p.bob, decoded, opened[:])
+	got, err := e2e.e2e_open(&p.bob, e2e.DIR_L2R, decoded, opened[:])
 	testing.expect_value(t, err, e2e.E2E_Error.None)
 	testing.expect(t, string(got) == "over pty", "round trip through OSC")
 }
@@ -58,4 +58,26 @@ test_osc_decode_rejects_oversize_frame :: proc(t: ^testing.T) {
 	out: [e2e.OSC_MAX_FRAME + 1]u8
 	_, ok := e2e.e2e_osc_decode(payload, out[:])
 	testing.expect(t, !ok, "payload above 64 KiB rejected")
+}
+
+@(test)
+test_osc_8401_pair_payload_round_trip :: proc(t: ^testing.T) {
+	kp := e2e.e2e_keypair_new()
+	buf: [256]u8
+	packet := e2e.e2e_pair_osc_encode(kp.public, buf[:])
+	testing.expect(t, len(packet) > 0, "pair packet encoded")
+	payload := packet[len(e2e.OSC_HEADER) : len(packet)-len(e2e.OSC_SUFFIX)]
+	got, ok := e2e.e2e_pair_osc_decode(payload)
+	testing.expect(t, ok, "pair payload decoded")
+	testing.expect(t, got == kp.public, "public key preserved")
+
+	wrong: [256]u8
+	copy(wrong[:], "f;")
+	copy(wrong[2:], payload[len(e2e.OSC_PAIR_PREFIX):])
+	_, ok = e2e.e2e_pair_osc_decode(transmute(string)(wrong[:2+len(payload)-len(e2e.OSC_PAIR_PREFIX)]))
+	testing.expect(t, !ok, "wrong subcommand rejected")
+	_, ok = e2e.e2e_pair_osc_decode(e2e.OSC_PAIR_PREFIX + "AAAA")
+	testing.expect(t, !ok, "short public key rejected")
+	_, ok = e2e.e2e_pair_osc_decode(e2e.OSC_PAIR_PREFIX + "not@base64")
+	testing.expect(t, !ok, "invalid base64 rejected")
 }

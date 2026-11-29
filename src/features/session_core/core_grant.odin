@@ -206,6 +206,8 @@ _action_of :: proc(kind: u8) -> (cls: proto.Grant_Class, scoped, gated, ok: bool
 		return .Spawn, false, true, true
 	case proto.MSG_SHUTDOWN, proto.MSG_CLIENTS, proto.MSG_CLIENT_KICK, proto.MSG_CLIENT_DETACH, proto.MSG_CLIENT_REVOKE:
 		return .Spawn, false, true, false
+	case proto.MSG_PAIR_START, proto.MSG_PAIR_CONFIRM:
+		return .Act, true, true, false
 	case proto.MSG_KILL:
 		return .Kill, true, true, true
 	case proto.MSG_SESSION_SIZE:

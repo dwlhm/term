@@ -18,7 +18,7 @@ starts it when nothing runs.
 
 ## Framing and encoding
 
-Wire version **0.12.0** (the session link; the core ↔ holder link stays 0.0.2).
+Wire version **0.13.0** (the session link; the core ↔ holder link stays 0.0.2).
 A frame is `[kind u8][channel u32][length u32][payload]`, 9-byte header, at
 most 1 MiB of payload. Requests and answers use channel 0. Every integer is
 little-endian. `bool` is one byte (0 or 1). `str` is a `u32` byte length
@@ -45,7 +45,7 @@ no `req`:
 
 | field | type | value |
 |---|---|---|
-| version | u32 | `0x000C00` (major<<16 · minor<<8 · patch = 0.12.0) |
+| version | u32 | `0x000D00` (major<<16 · minor<<8 · patch = 0.13.0) |
 | role | u8 | 4 (a client: `Cli`); 5 `Derived` is a tier the core started (history), which does not keep an idle core alive |
 | caps | u64 | 0 |
 | build | str | anything (informational) |
@@ -168,6 +168,20 @@ Executing.
 | `WATCH` (77) | u8 events (bit 0 prompt, 1 executing, 2 exit) · u32 timeout ms · bool has since · u32 since (a prompt with cmd_seq > since answers at once) | `WATCH_RESULT` (90): u32 id · u8 event (0, 1, 2) · i32 exit code · u8 prompt state · u32 cmd_seq; FAIL 7 when the time is up |
 | `BLOCK_SUB` (78) | bool enable (subscribe or unsubscribe this client to command blocks for session id) | `OK` |
 | `ELEMENTS` (110) | — | `ELEMENTS_RESULT` (97): u32 n, then per element u32 ref · u8 role (0 panel, 1 dialog, 2 button, 3 checkbox, 4 radio, 5 input, 6 listitem, 7 tab, 8 scrollbar, 9 statusbar, 10 link, 11 prompt, 12 output) · u16 row · u16 col · u16 width · u16 height · u8 state (1 focused, 2 selected, 4 checked) · str name · str text |
+| `PAIR_START` (125) | str name (≤ 64 bytes, a named grant) | `PAIR_RESULT` (128), later; `FAIL` 1 / 2 / 3 / 5 / 9 |
+| `PAIR_CONFIRM` (127) | bool ok · 6 raw digit bytes (the code the owner was shown) | `PAIR_RESULT` (128); `FAIL` 3 / 5 / 7 / 9 |
+
+`PAIR_CODE` (126) is a notice to the requester: u32 session · str name ·
+6 raw digit bytes. The core writes its temporary X25519 public key into that
+session's PTY as `OSC 8401 ; pair ; <base64 32 bytes> ST`, waits for the
+peer's key on the same channel, then sends this notice. `PAIR_RESULT` (128)
+is u32 session · str name · bool ok · 32 remote public bytes · 32 local public
+bytes · 32 local private bytes (all zero when ok is false). Only the local
+owner may start or confirm a pairing; one session holds at most one pairing
+for 120 seconds. A timed-out or rejected pairing clears the keys; no secret
+ever appears in the PTY. A second guest key during one pairing aborts it, and
+CONFIRM succeeds only when its code equals the current one (compared in
+constant time); otherwise no keys are returned.
 
 ### Reactive Command Tracking
 Each session tracks command execution sequence and completion:
@@ -403,7 +417,7 @@ to stdout, then carries bytes between its stdin/stdout and that connection
 until either side ends:
 
 ```
-term-stdio 1 <session link version, e.g. 0.12.0> <observe|control>\n
+term-stdio 1 <session link version, e.g. 0.13.0> <observe|control>\n
 ```
 
 After the line, the pipe *is* the session link past HELLO: send frames with
@@ -470,7 +484,7 @@ def call(sock, kind, payload):
 path = os.path.join(os.environ.get("TERM_SESSION_DIR") or
                     f"{os.environ.get('TMPDIR', '/tmp').rstrip('/')}/term-{os.getuid()}", "core.sock")
 sock = socket.socket(socket.AF_UNIX); sock.connect(path)
-sock.sendall(frame(10, struct.pack("<IBQ", 0x000B00, 4, 0) + s("example")))
+sock.sendall(frame(10, struct.pack("<IBQ", 0x000D00, 4, 0) + s("example")))
 assert read_frame(sock)[0] == 10                        # the core's HELLO
 
 kind, payload = call(sock, 60, b"")  # LIST (60) → SESSIONS (80)
