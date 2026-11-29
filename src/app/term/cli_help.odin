@@ -198,6 +198,7 @@ app_cli_termctl_help :: proc(args: []string) -> int {
 		for v in SESSION_VERBS do fmt.printfln("  %-8s %s", v.name, v.summary)
 		fmt.println("\nPROGRAMS & UI:")
 		fmt.println("  run      Run a term program (termctl run <program> --help)")
+		fmt.println("  guest    Run a command as a narrowed guest (termctl guest --help)")
 		fmt.println("  check    Validate a contract or program (termctl check <file.lua> [--json])")
 		fmt.println("  program  List programs in library (termctl program ls [--json])")
 		fmt.println("  studio   Native multi-surface GPU compositor TUI cockpit")
@@ -209,6 +210,7 @@ app_cli_termctl_help :: proc(args: []string) -> int {
 	}
 	switch args[0] {
 	case "run":     return app_cli_run({"--help"})
+	case "guest":   return app_cli_guest({"--help"})
 	case "check":   return app_cli_check({"--help"})
 	case "program": return app_cli_program({"--help"})
 	case "skill":   return app_cli_skill({"--help"})

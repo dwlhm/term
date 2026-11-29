@@ -103,6 +103,10 @@ _is_contract_error :: proc(err: string) -> bool {
 		strings.contains(err, "term.contract takes a table")
 }
 
+app_cli_check_error :: proc(path, err: string, as_json := false) {
+	_print_check_err(path, err, as_json)
+}
+
 @(private = "file")
 _print_check_err :: proc(path, err: string, as_json: bool) {
 	if as_json {

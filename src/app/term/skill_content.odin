@@ -77,6 +77,7 @@ TERM_SKILL_CONTENT: string : (
 	"| Enqueue / reply | `termctl tell [session] <text> [--urgency u] [--timeout d]` · `termctl tell <req> <text> \\| --done ok\\|fail [text] \\| --cancel` |\n" +
 	"| Queue ops | `termctl queue [session]` · `queue show <req>` · `queue claim [session] [--max n] [--no-wait]` · `queue release <req>` · `queue wait <req> [--for reply\\|done]` · `queue set [session] --max-claim n --cap n` |\n" +
 	"| Run a term program | `termctl run <program> [args…]` (`termctl program ls` lists them) |\n" +
+	"| Run as a narrowed guest | `termctl guest [--as n] [--contract c.lua] [--allow observe:sessions=any;expiry=never,...] -- <cmd…>` (the program starts only after the core registers its pid; a nested guest can only narrow) |\n" +
 	"| Daemon & clients | `termd status` · `termd grant ls [--json]` · `termd kick <client>` · `termd stop --all` |\n" +
 	"\n" +
 	"## Recipes\n" +
