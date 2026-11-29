@@ -11,7 +11,7 @@ import proto "../../features/session_proto"
 import plat_ipc "../../platform/ipc"
 
 TERMD_USAGE :: "usage: termd <status|stop|grant|kick> … (termd --help lists the verbs)"
-TERMD_GRANT_USAGE :: "usage: termd grant <ls [--json] | allow <nama> [--class k:field=nilai,...] [--for d | --always] [--replace] | check [--json] [file.lua...] | remove <nama> | revoke <client> | log [--json] [-n N]>"
+TERMD_GRANT_USAGE :: "usage: termd grant <ls [--json] | allow <nama> [--class k:field=nilai,...] [--for d | --always] [--replace] [--session <id>... | --unlink-session <id>...] | check [--json] [file.lua...] | remove <nama> | revoke <client> | log [--json] [-n N]>"
 
 Status_Json :: struct {
 	running:      bool,
@@ -54,7 +54,7 @@ _termd_help :: proc(args: []string) -> int {
 		case "grant":
 			fmt.println(TERMD_GRANT_USAGE)
 			fmt.println("\n  ls      connected clients + named grant files from $XDG_CONFIG_HOME/term/grants")
-			fmt.println("  allow   create a named contract file after OS auth (default: 24h)")
+			fmt.println("  allow   create a named contract file after OS auth (default: 24h); --session links an owner session, --unlink-session removes one")
 			fmt.println("  check   evaluate all named grants (and any given file); expired = failure")
 			fmt.println("  remove  delete a named grant (no auth: it only narrows)")
 			fmt.println("  revoke  revoke a connected client; log reads the audit trail")

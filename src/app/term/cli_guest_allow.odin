@@ -117,7 +117,7 @@ _guest_lua_error :: proc(b: ^strings.Builder, msg: string) {
 }
 
 // Lua string literals understand \ddd, but fmt's %q does not emit them.
-@(private = "file")
+@(private)
 _guest_lua_quote :: proc(s: string) -> string {
 	b: strings.Builder
 	strings.builder_init(&b)

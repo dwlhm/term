@@ -16,11 +16,12 @@ import program "../../features/program"
 import proto "../../features/session_proto"
 
 EXPIRES_AT_FIELD :: "expires_at = "
-GRANT_USAGE :: "usage: termd grant allow <nama> [--class k:field=nilai,...] [--for d | --always] [--replace]"
+GRANT_USAGE :: "usage: termd grant allow <nama> [--class k:field=nilai,...] [--for d | --always] [--replace] [--session <id>... | --unlink-session <id>...]"
 
 Grant_Entry :: struct {
 	name, path:  string,
 	classes:     []string,
+	linked:      []string,
 	expiry:      string,
 	expires_at:  i64,
 	err:         string,
@@ -154,7 +155,7 @@ _grant_entry :: proc(name, path: string, allocator := context.temp_allocator) ->
 	if found && !valid do return {name = name, path = path, err = "invalid expires_at"}
 	res := program.contract_eval(string(data), path, allocator)
 	if !res.ok do return {name = name, path = path, err = res.err, expires_at = deadline}
-	e := Grant_Entry{name = name, path = path, classes = _grant_classes(res.contract, allocator), expires_at = deadline}
+	e := Grant_Entry{name = name, path = path, classes = _grant_classes(res.contract, allocator), linked = grant_linked_sessions(res.contract, allocator), expires_at = deadline}
 	if !found {
 		e.expiry = "always"
 	} else if time.to_unix_nanoseconds(time.now()) >= deadline {

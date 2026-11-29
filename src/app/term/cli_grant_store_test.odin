@@ -29,6 +29,7 @@ Grant_Allow_Capture :: struct {
 
 Grant_Check_Capture :: struct { args: []string }
 Grant_Capture_Fn :: proc(data: rawptr) -> int
+@(private)
 _grant_fake_auth :: proc(reason: string, tty: posix.FD, data: rawptr) -> (auth.Auth_Method, auth.Auth_Error) {
 	_ = tty
 	cap := cast(^Grant_Test_Auth)data
@@ -37,6 +38,7 @@ _grant_fake_auth :: proc(reason: string, tty: posix.FD, data: rawptr) -> (auth.A
 	return .Touch_Id, cap.problem
 }
 
+@(private)
 _grant_env_push :: proc() -> Grant_Test_Env {
 	tmp := os.get_env("TMPDIR", context.temp_allocator)
 	if len(tmp) == 0 do tmp = "/tmp"
@@ -52,6 +54,7 @@ _grant_env_push :: proc() -> Grant_Test_Env {
 	return e
 }
 
+@(private)
 _grant_env_pop :: proc(e: Grant_Test_Env) {
 	if e.had_xdg do os.set_env("XDG_CONFIG_HOME", e.xdg); else do os.unset_env("XDG_CONFIG_HOME")
 	if e.had_session do os.set_env("TERM_SESSION_DIR", e.session); else do os.unset_env("TERM_SESSION_DIR")
@@ -60,6 +63,7 @@ _grant_env_pop :: proc(e: Grant_Test_Env) {
 
 // Capture one fd while a CLI call runs; the pipe's write end closes first so
 // read returns instead of blocking.
+@(private)
 _grant_capture :: proc(fd: posix.FD, fn: Grant_Capture_Fn, data: rawptr) -> (code: int, output: string) {
 	p: [2]posix.FD
 	if posix.pipe(&p) != .OK do return -1, ""
@@ -85,11 +89,13 @@ _grant_check_capture :: proc(data: rawptr) -> int {
 	return app_cli_grant_check(ctx.args)
 }
 
+@(private)
 _grant_ls_capture :: proc(data: rawptr) -> int {
 	_ = data
 	return app_cli_termd([]string{"grant", "ls", "--json"})
 }
 
+@(private)
 _grant_test_path :: proc(name: string) -> string {
 	path, ok := grant_path(name)
 	if !ok do return ""
