@@ -50,15 +50,15 @@ op_admit :: proc(pg: ^Program, L: ^lua.State) -> (c.int, string) {
 	if err != "" do return 0, err
 	principal := field_str(L, 2, "principal")
 	if principal == "" do return 0, "admit takes a principal (who the party is)"
-	m, gerr := _grant_arg(L)
+	scratch: proto.Contract_Scratch
+	m, gerr := _grant_arg(L, principal, &scratch)
 	if gerr != "" do return 0, gerr
-	m.principal = principal
 	fd, oerr := _narrowed_link(m)
 	if oerr != "" do return 0, oerr
 	defer posix.close(fd)
 	b: [16]u8
 	w := ipc.wire_writer(b[:])
-	proto.enc_transport_channel(&w, {id = a.pending[at], control = m.control, create = m.create})
+	proto.enc_transport_channel(&w, {id = a.pending[at], control = !m.contract.act.omitted, create = !m.contract.spawn.omitted})
 	if !ipc.stream_send_fd(&a.conn, proto.TRANSPORT_CHANNEL, 0, fd, ipc.wire_bytes_written(&w)) do return 0, "admit: the adapter is not reading its control channel"
 	_settle(a, at)
 	return 0, ""
@@ -88,7 +88,7 @@ push_adapter_open :: proc(L: ^lua.State, payload: []u8) -> bool {
 _narrowed_link :: proc(m: proto.Narrow_Request) -> (posix.FD, string) {
 	c: ipc.Client
 	if err := proto.session_open(&c, .Cli, true); err.kind != .None do return -1, fmt.tprintf("admit: %s", proto.error_text(err))
-	b: [512]u8
+	b: [4096]u8
 	w := ipc.wire_writer(b[:])
 	proto.enc_narrow(&w, m)
 	if _, err := ipc.client_call(&c, proto.MSG_NARROW, ipc.wire_bytes_written(&w), {timeout = 3 * time.Second}); err.kind != .None {

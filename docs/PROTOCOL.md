@@ -18,7 +18,7 @@ starts it when nothing runs.
 
 ## Framing and encoding
 
-Wire version **0.7.0** (the session link; the core ↔ holder link stays 0.0.2).
+Wire version **0.8.0** (the session link; the core ↔ holder link stays 0.0.2).
 A frame is `[kind u8][channel u32][length u32][payload]`, 9-byte header, at
 most 1 MiB of payload. Requests and answers use channel 0. Every integer is
 little-endian. `bool` is one byte (0 or 1). `str` is a `u32` byte length
@@ -45,7 +45,7 @@ no `req`:
 
 | field | type | value |
 |---|---|---|
-| version | u32 | `0x000700` (major<<16 · minor<<8 · patch = 0.7.0) |
+| version | u32 | `0x000800` (major<<16 · minor<<8 · patch = 0.8.0) |
 | role | u8 | 4 (a client: `Cli`); 5 `Derived` is a tier the core started (history), which does not keep an idle core alive |
 | caps | u64 | 0 |
 | build | str | anything (informational) |
@@ -82,10 +82,19 @@ ask for that input: mouse reports, a key it has no encoding for) ·
 alone.
 
 **Grants.** A client of the same uid on the local socket may do everything.
-`NARROW` (116: bool control (false = observe) · bool create · bool all
-sessions · u32 n · n × u32 session · i64 expires_unix (0 = never), then
-optionally str principal) answers `OK` and leaves the connection only that,
-for good: a narrowing that would widen anything fails 9. A principal names
+`NARROW` (116: a contract, then optionally str principal) answers `OK` and
+leaves the connection only that, for good. The contract is u8 n · n × str
+guest · bool spawn omitted, and if not omitted: bool max present · u32 max ·
+expiry; then five session entries in the order observe, act, kill, shape,
+message, each bool omitted, and if not omitted: u8 sessions kind (0 missing ·
+1 own · 2 any · 3 list) · bool own only · u32 n (≤ 64) · n × (u32 id · str
+name) · expiry. An expiry is u8 use limit (0 missing · 1 once · 2 instance · 3
+unlimited) · i64 duration in ns (0 = none, never negative) · bool local only.
+A duration counts from the moment the core accepts the NARROW, so a later
+NARROW is checked against what is left of the first. The core keeps the
+contract only when it is within what the connection has left (nothing in it
+grants more than the old one: omitted entries, session lists, use limits,
+durations, guests and local-only each only shrink); a NARROW that would widen anything fails 9. A principal names
 who the connection acts as from then on (what it creates is that
 principal's): only a connection that still has the local grant may name one,
 so it is named once; it is ≤ 64 bytes of text without control characters
@@ -366,7 +375,7 @@ to stdout, then carries bytes between its stdin/stdout and that connection
 until either side ends:
 
 ```
-term-stdio 1 <session link version, e.g. 0.7.0> <observe|control>\n
+term-stdio 1 <session link version, e.g. 0.8.0> <observe|control>\n
 ```
 
 After the line, the pipe *is* the session link past HELLO: send frames with
@@ -433,7 +442,7 @@ def call(sock, kind, payload):
 path = os.path.join(os.environ.get("TERM_SESSION_DIR") or
                     f"{os.environ.get('TMPDIR', '/tmp').rstrip('/')}/term-{os.getuid()}", "core.sock")
 sock = socket.socket(socket.AF_UNIX); sock.connect(path)
-sock.sendall(frame(10, struct.pack("<IBQ", 0x000700, 4, 0) + s("example")))
+sock.sendall(frame(10, struct.pack("<IBQ", 0x000800, 4, 0) + s("example")))
 assert read_frame(sock)[0] == 10                        # the core's HELLO
 
 kind, payload = call(sock, 60, b"")  # LIST (60) → SESSIONS (80)

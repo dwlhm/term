@@ -1,5 +1,7 @@
 package feature_session_proto
 
+import "core:time"
+
 // Containment: inner grants nothing outer does not (G-L3, FM-3).
 // own_only is effective only for Own and List, as in sess_allows; an
 // Own/List-own_only inner is therefore within an Own outer, which
@@ -99,4 +101,25 @@ contract_within :: proc(inner, outer: Contract, gk: Guest_Kind = .Local) -> bool
 	if !sess_entry_within(inner.shape, outer.shape, gk) do return false
 	if !sess_entry_within(inner.message, outer.message, gk) do return false
 	return true
+}
+
+// contract_remaining: c as it stands `elapsed` after it was granted: a
+// relative duration is what is left of it (a spent one keeps 1ns, never
+// "unlimited"), so a narrow checked against it cannot outlive the original.
+contract_remaining :: proc(c: Contract, elapsed: time.Duration) -> (r: Contract) {
+	r = c
+	r.spawn.rule.expiry = _exp_remaining(c.spawn.rule.expiry, elapsed)
+	r.observe.rule.expiry = _exp_remaining(c.observe.rule.expiry, elapsed)
+	r.act.rule.expiry = _exp_remaining(c.act.rule.expiry, elapsed)
+	r.kill.rule.expiry = _exp_remaining(c.kill.rule.expiry, elapsed)
+	r.shape.rule.expiry = _exp_remaining(c.shape.rule.expiry, elapsed)
+	r.message.rule.expiry = _exp_remaining(c.message.rule.expiry, elapsed)
+	return
+}
+
+@(private = "file")
+_exp_remaining :: proc(e: Expiry_Field, elapsed: time.Duration) -> (r: Expiry_Field) {
+	r = e
+	if e.duration > 0 do r.duration = max(e.duration - elapsed, 1)
+	return
 }

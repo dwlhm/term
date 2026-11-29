@@ -120,9 +120,8 @@ Core_Viewer :: struct {
 	role:       proto.Stream_Role,
 	contract:   proto.Contract,
 	guest_kind: proto.Guest_Kind,
-	targets:    [proto.NARROW_MAX_SESSIONS]proto.Session_Target,
-	grant:      ss.Grant, // compatibility for client row / attach
-	scope:      [proto.NARROW_MAX_SESSIONS]u32, // grant.sessions points here
+	keep:       proto.Contract_Keep, // contract's guests and targets live here
+	local:      bool, // the built-in local transport's contract, until it narrows
 	principal:  Principal,
 	granted_at: i64,
 	active_ns:  i64, // it last sent anything

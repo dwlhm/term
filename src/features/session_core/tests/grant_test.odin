@@ -17,12 +17,19 @@ _ask :: proc(conn: ^Cli, kind, want: u8, body: []u8 = nil) -> proto.Fail_Code {
 	return {} if f.kind == want else cli_fail_code(f.payload)
 }
 
+// narrow_body encodes the NARROW the way a sender builds it: through narrow_contract.
+narrow_body :: proc(buf: []u8, control, create, all_sessions: bool, sessions: []u32 = nil, expires: time.Duration = 0, principal := "") -> []u8 {
+	scratch: proto.Contract_Scratch
+	c := proto.narrow_contract(control, create, all_sessions, sessions, expires, principal != "", &scratch)
+	w := ipc.wire_writer(buf)
+	proto.enc_narrow(&w, {contract = c, principal = principal})
+	return ipc.wire_bytes_written(&w)
+}
+
 @(private = "file")
-_narrow :: proc(conn: ^Cli, m: proto.Narrow_Request) -> proto.Fail_Code {
-	b: [512]u8
-	w := ipc.wire_writer(b[:])
-	proto.enc_narrow(&w, m)
-	return _ask(conn, proto.MSG_NARROW, proto.MSG_OK, ipc.wire_bytes_written(&w))
+_narrow :: proc(conn: ^Cli, control, create, all_sessions: bool, sessions: []u32 = nil, expires: time.Duration = 0, principal := "") -> proto.Fail_Code {
+	b: [4096]u8
+	return _ask(conn, proto.MSG_NARROW, proto.MSG_OK, narrow_body(b[:], control, create, all_sessions, sessions, expires, principal))
 }
 
 @(private = "file")
@@ -46,9 +53,9 @@ test_ss31_a_narrowed_client_does_only_what_is_left :: proc(t: ^testing.T) {
 	if !testing.expect(t, cli_conn(&conn), "connected") do return
 	defer cli_close(&conn)
 	scope := [1]u32{a}
-	testing.expect_value(t, _narrow(&conn, {control = false, sessions = scope[:]}), proto.Fail_Code{})
-	testing.expect_value(t, _narrow(&conn, {control = true, sessions = scope[:]}), proto.Fail_Code.Forbidden)
-	testing.expect_value(t, _narrow(&conn, {all_sessions = true}), proto.Fail_Code.Forbidden)
+	testing.expect_value(t, _narrow(&conn, false, false, false, scope[:]), proto.Fail_Code{})
+	testing.expect_value(t, _narrow(&conn, true, false, false, scope[:]), proto.Fail_Code.Forbidden)
+	testing.expect_value(t, _narrow(&conn, false, false, true), proto.Fail_Code.Forbidden)
 	// what an observer of session A may not do
 	testing.expect_value(t, _ask(&conn, proto.MSG_KILL, proto.MSG_OK, _id_body(a)), proto.Fail_Code.Forbidden)
 	testing.expect_value(t, _ask(&conn, proto.MSG_SHUTDOWN, proto.MSG_OK), proto.Fail_Code.Forbidden)
@@ -93,14 +100,14 @@ test_ss31_a_narrowed_client_acts_as_its_principal :: proc(t: ^testing.T) {
 	bad: Cli
 	if !testing.expect(t, cli_conn(&bad), "connected") do return
 	for name in ([]string{"local", "a\x1bb", "bad\u0085", "x0123456789012345678901234567890123456789012345678901234567890123"}) {
-		testing.expectf(t, _narrow(&bad, {control = true, all_sessions = true, principal = name}) == .Bad_Request, "principal %q refused", name)
+		testing.expectf(t, _narrow(&bad, true, false, true, principal = name) == .Bad_Request, "principal %q refused", name)
 	}
 	cli_close(&bad)
 	conn: Cli
 	if !testing.expect(t, cli_conn(&conn), "connected") do return
 	defer cli_close(&conn)
-	testing.expect_value(t, _narrow(&conn, {control = true, create = true, all_sessions = true, principal = "test:alice"}), proto.Fail_Code{})
-	testing.expect_value(t, _narrow(&conn, {control = true, create = true, all_sessions = true, principal = "test:bob"}), proto.Fail_Code.Forbidden)
+	testing.expect_value(t, _narrow(&conn, true, true, true, principal = "test:alice"), proto.Fail_Code{})
+	testing.expect_value(t, _narrow(&conn, true, true, true, principal = "test:bob"), proto.Fail_Code.Forbidden)
 	testing.expect_value(t, _ask(&conn, proto.MSG_KILL, proto.MSG_OK, _id_body(a)), proto.Fail_Code.Forbidden)
 	spawn: [256]u8
 	w := ipc.wire_writer(spawn[:])
@@ -140,18 +147,17 @@ test_grant_expiry_relative_and_past :: proc(t: ^testing.T) {
 	a := view_attached(v, view_sh(v, "echo READY; /bin/sleep 100"))
 	if !testing.expect(t, wait_cli_screen(a, "READY"), "session ready") do return
 
-	// Past expires_unix is refused immediately
+	// A duration already spent is refused at decode
 	past: Cli
 	if !testing.expect(t, cli_conn(&past), "connected past") do return
 	defer cli_close(&past)
-	now_unix := time.to_unix_seconds(time.now())
-	testing.expect_value(t, _narrow(&past, {all_sessions = true, expires_unix = now_unix - 10}), proto.Fail_Code.Bad_Request)
+	testing.expect_value(t, _narrow(&past, false, false, true, expires = -10 * time.Second), proto.Fail_Code.Bad_Request)
 
 	// Expires in 1s: allowed now, forbidden after 1.5s
 	conn: Cli
 	if !testing.expect(t, cli_conn(&conn), "connected conn") do return
 	defer cli_close(&conn)
-	testing.expect_value(t, _narrow(&conn, {all_sessions = true, expires_unix = time.to_unix_seconds(time.now()) + 1}), proto.Fail_Code{})
+	testing.expect_value(t, _narrow(&conn, false, false, true, expires = time.Second), proto.Fail_Code{})
 	testing.expect_value(t, _ask(&conn, proto.MSG_READ, proto.MSG_TEXT, _id_body(a, 0)), proto.Fail_Code{})
 	time.sleep(1500 * time.Millisecond)
 	testing.expect_value(t, _ask(&conn, proto.MSG_READ, proto.MSG_TEXT, _id_body(a, 0)), proto.Fail_Code.Forbidden)

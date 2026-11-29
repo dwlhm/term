@@ -112,25 +112,15 @@ dec_act :: proc(r: ^ipc.Wire_Reader) -> (m: Act_Request) {
 }
 
 enc_narrow :: proc(w: ^ipc.Wire_Writer, m: Narrow_Request) {
-	ipc.ww_bool(w, m.control); ipc.ww_bool(w, m.create); ipc.ww_bool(w, m.all_sessions)
-	ipc.ww_u32(w, u32(len(m.sessions)))
-	for id in m.sessions do ipc.ww_u32(w, id)
-	ipc.ww_i64(w, m.expires_unix)
+	enc_contract(w, m.contract)
 	if len(m.principal) > 0 do ipc.ww_str(w, m.principal)
 }
 
-// dec_narrow: sessions is read into scratch (≤ NARROW_MAX_SESSIONS ids).
+// dec_narrow: the contract's guests and targets are read into static scratch;
+// a receiver keeps them with contract_keep before it reads the next.
 dec_narrow :: proc(r: ^ipc.Wire_Reader) -> (m: Narrow_Request) {
-	@(static) scratch: [NARROW_MAX_SESSIONS]u32
-	m.control, m.create, m.all_sessions = ipc.wr_bool(r), ipc.wr_bool(r), ipc.wr_bool(r)
-	n := int(ipc.wr_u32(r))
-	if n > NARROW_MAX_SESSIONS {
-		r.ok = false
-		return
-	}
-	for i in 0 ..< n do scratch[i] = ipc.wr_u32(r)
-	m.sessions = scratch[:n]
-	m.expires_unix = ipc.wr_i64(r)
+	@(static) scratch: Contract_Scratch
+	m.contract = dec_contract(r, &scratch)
 	if !ipc.wr_done(r) do m.principal = ipc.wr_str(r)
 	return
 }

@@ -33,14 +33,15 @@ app_cli_transport :: proc(args: []string) -> int {
 
 @(private = "file")
 _transport_stdio :: proc(args: []string) -> int {
-	m, ok := _stdio_grant(args)
+	scratch: proto.Contract_Scratch
+	m, ok := _stdio_grant(args, &scratch)
 	if !ok {
 		fmt.eprintln(TRANSPORT_USAGE)
 		return 1
 	}
 	conn: plat_ipc.Client
 	if code := app_agent_open(&conn, true); code != 0 do return code
-	b: [512]u8
+	b: [4096]u8
 	w := plat_ipc.wire_writer(b[:])
 	proto.enc_narrow(&w, m)
 	if _, err := plat_ipc.client_call(&conn, proto.MSG_NARROW, plat_ipc.wire_bytes_written(&w)); err.kind != .None {
@@ -56,7 +57,7 @@ _transport_stdio :: proc(args: []string) -> int {
 	defer posix.close(fd)
 	_ = posix.fcntl(fd, .SETFL, posix.fcntl(fd, .GETFL) & ~c.int(posix.O_NONBLOCK)) // this process blocks; the core's end is its own
 	v := proto.SESSION_VERSION
-	line := fmt.tprintf("term-stdio %d %d.%d.%d %s\n", STDIO_PREAMBLE_VERSION, v.major, v.minor, v.patch, "control" if m.control else "observe")
+	line := fmt.tprintf("term-stdio %d %d.%d.%d %s\n", STDIO_PREAMBLE_VERSION, v.major, v.minor, v.patch, "observe" if m.contract.act.omitted else "control")
 	if !_write_all(1, transmute([]u8)line) do return 1
 	_bridge(fd)
 	return 0
@@ -64,30 +65,32 @@ _transport_stdio :: proc(args: []string) -> int {
 
 // _stdio_grant: the NARROW the flags ask for (all sessions unless --session).
 @(private = "file")
-_stdio_grant :: proc(args: []string) -> (m: proto.Narrow_Request, ok: bool) {
+_stdio_grant :: proc(args: []string, scratch: ^proto.Contract_Scratch) -> (m: proto.Narrow_Request, ok: bool) {
 	sessions := make([dynamic]u32, context.temp_allocator)
+	control, create: bool
+	expires: time.Duration
 	for i := 0; i < len(args); i += 1 {
 		valued := args[i] == "--principal" || args[i] == "--mode" || args[i] == "--session" || args[i] == "--expires"
 		if valued && i + 1 >= len(args) do return m, false
 		switch args[i] {
 		case "--principal": m.principal = args[i + 1]
-		case "--create":    m.create = true
+		case "--create":    create = true
 		case "--mode":
 			if args[i + 1] != "observe" && args[i + 1] != "control" do return m, false
-			m.control = args[i + 1] == "control"
+			control = args[i + 1] == "control"
 		case "--session":
 			id, is := strconv.parse_uint(args[i + 1])
-			if !is || id == 0 || id > 0xFFFF_FFFF do return m, false
+			if !is || id == 0 || id > 0xFFFF_FFFF || len(sessions) == proto.NARROW_MAX_SESSIONS do return m, false
 			append(&sessions, u32(id))
 		case "--expires":
-			s, is := strconv.parse_uint(args[i + 1])
-			if !is || s == 0 do return m, false
-			m.expires_unix = time.time_to_unix(time.now()) + i64(s)
+			secs, is := strconv.parse_uint(args[i + 1])
+			if !is || secs == 0 do return m, false
+			expires = time.Duration(secs) * time.Second
 		case: return m, false
 		}
 		if valued do i += 1
 	}
-	m.all_sessions, m.sessions = len(sessions) == 0, sessions[:]
+	m.contract = proto.narrow_contract(control, create, len(sessions) == 0, sessions[:], expires, m.principal != "", scratch)
 	return m, m.principal != ""
 }
 

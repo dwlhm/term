@@ -1,7 +1,7 @@
 package feature_session_core
 
 // `term client ls / kick / detach` (D21): the clients of this core, seen and
-// managed from the local transport only (Action.Manage).
+// managed from the local transport only.
 
 import "core:time"
 import proto "../session_proto"
@@ -37,7 +37,7 @@ _row :: proc(c: ^Core, v: ^Core_Viewer) -> proto.Client_Row {
 		}
 	}
 	return {
-		id = core_client_id(v.peer), role = v.role, control = v.grant.mode == .Control, local = v.grant.local,
+		id = core_client_id(v.peer), role = v.role, control = !v.contract.act.omitted, local = v.local,
 		principal = principal_text(&v.principal), idle_s = u32(max(_now() - v.active_ns, 0) / i64(time.Second)),
 		attaches = attaches[:],
 	}
@@ -105,7 +105,7 @@ core_viewer_client_revoke :: proc(c: ^Core, req: ^ipc.Request) {
 	none.shape = {omitted = true}
 	none.message = {omitted = true}
 	v.contract = none
-	v.grant = {}
+	v.local = false
 	ipc.reply(&c.srv, req^) // first: the client may be the one asking
 	for &s in c.sessions do if s.used {
 		for &a in s.attaches do if a.used && a.peer == v.peer do core_detach(c, &s, &a, true)

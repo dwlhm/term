@@ -63,17 +63,14 @@ Act_Request :: struct {
 	items:   [ACT_ITEMS_MAX]Act_Batch_Item,
 }
 
-// Narrow_Request: the grant a connection keeps from now on; it may only
-// narrow what it has (an adapter's or plugin's own hands, D21). principal
-// (a tail field, "" = keep): who the connection acts as from now on; only a
-// connection with the local transport's grant names one, so only once.
+// Narrow_Request: the contract a connection keeps from now on; it may only
+// narrow what it has (an adapter's or plugin's own hands, D21). Durations in
+// it count from the moment it is accepted. principal (a tail field, "" =
+// keep): who the connection acts as from now on; only a connection with the
+// local transport's contract names one, so only once.
 Narrow_Request :: struct {
-	control:      bool,  // false = observe
-	create:       bool,
-	all_sessions: bool,
-	sessions:     []u32, // the scope when not all_sessions (≤ NARROW_MAX_SESSIONS); a view into the body
-	expires_unix: i64,   // 0 = never
-	principal:    string, // ≤ NARROW_PRINCIPAL_MAX bytes, printable, never "local"; a view into the body
+	contract:  Contract,
+	principal: string, // ≤ NARROW_PRINCIPAL_MAX bytes, printable, never "local"; a view into the body
 }
 
 NARROW_PRINCIPAL_MAX :: 64

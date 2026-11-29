@@ -71,10 +71,8 @@ test_client_ls_detach_and_kick :: proc(t: ^testing.T) {
 	testing.expect(t, !answered, "the kicked client is gone")
 	// a narrowed client may not manage clients
 	scope := [1]u32{id}
-	nb: [256]u8
-	nw := ipc.wire_writer(nb[:])
-	proto.enc_narrow(&nw, {control = true, sessions = scope[:]})
-	cli_send(&admin, proto.MSG_NARROW, ipc.wire_bytes_written(&nw))
+	nb: [4096]u8
+	cli_send(&admin, proto.MSG_NARROW, narrow_body(nb[:], true, false, false, scope[:]))
 	_, _ = cli_answer(&admin, proto.MSG_OK, 3000)
 	_, refused := _clients(&admin)
 	testing.expect_value(t, refused, proto.Fail_Code.Forbidden)
@@ -92,10 +90,8 @@ test_client_revoke :: proc(t: ^testing.T) {
 	defer { cli_close(&guest); cli_close(&admin) }
 
 	scope := [1]u32{id}
-	nb: [256]u8
-	nw := ipc.wire_writer(nb[:])
-	proto.enc_narrow(&nw, {control = true, sessions = scope[:]})
-	cli_send(&guest, proto.MSG_NARROW, ipc.wire_bytes_written(&nw))
+	nb: [4096]u8
+	cli_send(&guest, proto.MSG_NARROW, narrow_body(nb[:], true, false, false, scope[:]))
 	fn, okn := cli_answer(&guest, proto.MSG_OK, 3000)
 	if !testing.expect(t, okn && fn.kind == proto.MSG_OK, "guest narrowed") do return
 
@@ -169,10 +165,8 @@ _test_revoked_client_state :: proc(t: ^testing.T, guest, admin: ^Cli, guest_id, 
 	testing.expect(t, oks2 && fs2.kind == proto.MSG_FAIL && cli_fail_code(fs2.payload) == .Forbidden, "guest send after revoke is Forbidden")
 
 	scope := [1]u32{id}
-	nb: [256]u8
-	nw := ipc.wire_writer(nb[:])
-	proto.enc_narrow(&nw, {control = true, sessions = scope[:]})
-	cli_send(guest, proto.MSG_NARROW, ipc.wire_bytes_written(&nw))
+	nb: [4096]u8
+	cli_send(guest, proto.MSG_NARROW, narrow_body(nb[:], true, false, false, scope[:]))
 	fn2, okn2 := cli_answer(guest, proto.MSG_FAIL, 3000)
 	testing.expect(t, okn2 && fn2.kind == proto.MSG_FAIL && cli_fail_code(fn2.payload) == .Forbidden, "guest narrow after revoke is Forbidden")
 }

@@ -43,23 +43,6 @@ test_ss11_paste_bracketed_and_plain :: proc(t: ^testing.T) {
 	if !_ss11_marker(t) do return
 }
 
-// SS12: an observe attach sending KEY/RESIZE -> Unsupported.
-@(test)
-test_ss12_observe_grant_refuses_input :: proc(t: ^testing.T) {
-	session_ids := [1]u32{1}
-	observe := ss.Grant{mode = .Observe}
-	control := ss.Grant{mode = .Control, sessions = session_ids[:]}
-	actions := [2]ss.Action{.Input, .Resize}
-	for action in actions {
-		ok, err := ss.grant_allows(observe, action, 1, false, 0)
-		if !testing.expect_value(t, err, ss.Error.None) do return
-		if !testing.expect_value(t, ok, false) do return
-		ok, err = ss.grant_allows(control, action, 1, false, 0)
-		if !testing.expect_value(t, err, ss.Error.None) do return
-		if !testing.expect_value(t, ok, true) do return
-	}
-}
-
 // SS39: one state source — for the same core state, the snapshot (a session
 // read) and a new-epoch frame give identical text, style, cursor and
 // (line, gen). S2 moves both onto build's row extraction.

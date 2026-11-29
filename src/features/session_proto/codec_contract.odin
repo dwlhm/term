@@ -24,6 +24,10 @@ dec_expiry :: proc(r: ^ipc.Wire_Reader) -> (e: Expiry_Field) {
 	}
 	e.use_limit = Use_Limit(ul)
 	e.duration = time.Duration(ipc.wr_i64(r))
+	if e.duration < 0 {
+		r.ok = false
+		return
+	}
 	e.local_only = ipc.wr_bool(r)
 	return
 }

@@ -119,33 +119,33 @@ _send_refuse :: proc(a: ^Adapter, id: u32, reason: string) {
 }
 
 // _grant_arg: the grant {control, create, sessions, expires} of the table at
-// index 2's "grant" as the NARROW that keeps only it.
+// index 2's "grant" as the NARROW that keeps only it, naming principal.
 @(private)
-_grant_arg :: proc(L: ^lua.State) -> (m: proto.Narrow_Request, err: string) {
+_grant_arg :: proc(L: ^lua.State, principal: string, scratch: ^proto.Contract_Scratch) -> (m: proto.Narrow_Request, err: string) {
 	lua.getfield(L, 2, "grant")
 	defer lua.pop(L, 1)
 	if lua.type(L, -1) != .Table do return m, "admit takes a grant {control, create, sessions, expires}"
 	g := lua.gettop(L)
-	m.control, m.create = field_bool(L, g, "control"), field_bool(L, g, "create")
+	control, create := field_bool(L, g, "control"), field_bool(L, g, "create")
 	expires := field_num(L, g, "expires")
 	if expires < 0 do return m, "grant.expires takes seconds ≥ 0"
-	if expires > 0 do m.expires_unix = time.time_to_unix(time.now()) + i64(expires)
 	lua.getfield(L, g, "sessions")
 	defer lua.pop(L, 1)
-	if lua.type(L, -1) != .Table {
-		m.all_sessions = true
-		return
+	ids: []u32
+	all := lua.type(L, -1) != .Table
+	if !all {
+		n := int(lua.rawlen(L, -1))
+		if n > proto.NARROW_MAX_SESSIONS do return m, fmt.tprintf("grant.sessions holds at most %d", proto.NARROW_MAX_SESSIONS)
+		ids = make([]u32, n, context.temp_allocator)
+		for k in 0 ..< n {
+			lua.rawgeti(L, -1, lua.Integer(k + 1))
+			v := lua.tointegerx(L, -1, nil)
+			lua.pop(L, 1)
+			if v <= 0 || v > 0xFFFF_FFFF do return m, "grant.sessions holds session ids"
+			ids[k] = u32(v)
+		}
 	}
-	n := int(lua.rawlen(L, -1))
-	if n > proto.NARROW_MAX_SESSIONS do return m, fmt.tprintf("grant.sessions holds at most %d", proto.NARROW_MAX_SESSIONS)
-	ids := make([]u32, n, context.temp_allocator)
-	for k in 0 ..< n {
-		lua.rawgeti(L, -1, lua.Integer(k + 1))
-		v := lua.tointegerx(L, -1, nil)
-		lua.pop(L, 1)
-		if v <= 0 || v > 0xFFFF_FFFF do return m, "grant.sessions holds session ids"
-		ids[k] = u32(v)
-	}
-	m.sessions = ids
+	m.principal = principal
+	m.contract = proto.narrow_contract(control, create, all, ids, time.Duration(f64(expires) * f64(time.Second)), principal != "", scratch)
 	return
 }

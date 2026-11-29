@@ -54,10 +54,8 @@ test_G_L9_audit_deny_narrow_and_client_actions :: proc(t: ^testing.T) {
 
 	// Narrow guest to observe only (id)
 	scope := [1]u32{id}
-	nb: [256]u8
-	nw := ipc.wire_writer(nb[:])
-	proto.enc_narrow(&nw, {control = false, sessions = scope[:]})
-	cli_send(&guest, proto.MSG_NARROW, ipc.wire_bytes_written(&nw))
+	nb: [4096]u8
+	cli_send(&guest, proto.MSG_NARROW, narrow_body(nb[:], false, false, false, scope[:]))
 	fn, okn := cli_answer(&guest, proto.MSG_OK, 3000)
 	testing.expect(t, okn && fn.kind == proto.MSG_OK, "narrow ok")
 
@@ -75,9 +73,7 @@ test_G_L9_audit_deny_narrow_and_client_actions :: proc(t: ^testing.T) {
 	testing.expect(t, okc && fc.kind == proto.MSG_FAIL && cli_fail_code(fc.payload) == .Forbidden, "guest clients is Forbidden")
 
 	// 3. Narrow widening -> Denied
-	nw2 := ipc.wire_writer(nb[:])
-	proto.enc_narrow(&nw2, {control = true, all_sessions = true})
-	cli_send(&guest, proto.MSG_NARROW, ipc.wire_bytes_written(&nw2))
+	cli_send(&guest, proto.MSG_NARROW, narrow_body(nb[:], true, false, true))
 	fn2, okn2 := cli_answer(&guest, proto.MSG_FAIL, 3000)
 	testing.expect(t, okn2 && fn2.kind == proto.MSG_FAIL && cli_fail_code(fn2.payload) == .Forbidden, "narrow widen is Forbidden")
 

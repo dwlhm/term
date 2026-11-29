@@ -1,0 +1,48 @@
+package feature_session_proto
+
+// Contract_Keep: the storage a holder of a contract keeps it in, so its
+// guests, targets and names outlive the request body they were decoded from.
+CONTRACT_KEEP_BYTES :: 2048
+
+Contract_Keep :: struct {
+	using scratch: Contract_Scratch,
+	bytes:         [CONTRACT_KEEP_BYTES]u8,
+	used:          int,
+}
+
+// contract_keep copies c into k and returns the copy; false (k untouched) when
+// its guest and target names do not fit CONTRACT_KEEP_BYTES.
+contract_keep :: proc(k: ^Contract_Keep, c: Contract) -> (kept: Contract, ok: bool) {
+	need := 0
+	for g in c.guests do need += len(g)
+	entries := [5]Entry(Sess_Rule){c.observe, c.act, c.kill, c.shape, c.message}
+	for e in entries do for t in e.rule.sessions.targets do need += len(t.name)
+	if need > CONTRACT_KEEP_BYTES || len(c.guests) > CONTRACT_GUESTS_MAX do return c, false
+	k.used = 0
+	kept = c
+	for g, i in c.guests do k.guests[i] = _keep_str(k, g)
+	kept.guests = k.guests[:len(c.guests)]
+	kept.observe = _keep_entry(k, c.observe, 0)
+	kept.act = _keep_entry(k, c.act, 1)
+	kept.kill = _keep_entry(k, c.kill, 2)
+	kept.shape = _keep_entry(k, c.shape, 3)
+	kept.message = _keep_entry(k, c.message, 4)
+	return kept, true
+}
+
+@(private = "file")
+_keep_entry :: proc(k: ^Contract_Keep, e: Entry(Sess_Rule), at: int) -> (kept: Entry(Sess_Rule)) {
+	kept = e
+	src := e.rule.sessions.targets
+	for t, i in src do k.targets[at][i] = {id = t.id, name = _keep_str(k, t.name)}
+	kept.rule.sessions.targets = k.targets[at][:len(src)]
+	return
+}
+
+@(private = "file")
+_keep_str :: proc(k: ^Contract_Keep, s: string) -> string {
+	n := copy(k.bytes[k.used:], s)
+	out := string(k.bytes[k.used:k.used + n])
+	k.used += n
+	return out
+}
