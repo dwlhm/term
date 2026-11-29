@@ -27,6 +27,9 @@ TERM_SKILL_CONTENT: string : (
 	"into PTY.\n" +
 	"  - `termctl read [id] …`: read text, command output (`--last`), or " +
 	"follow (`--tail`).\n" +
+	"  - `termctl read <id> --block last|<n>|id:<k>`: a finished command's " +
+	"output from the history tier (`--until finish --block last` waits for the " +
+	"next one and prints it; exit 2 if history is down, 1 if no such block).\n" +
 	"- Follow execution without polling (`--until` is repeatable, stops on first match):\n" +
 	"  - `termctl read <id> --until finish`: wait for the next command finish " +
 	"(exits with the command's exit code, or 1 on error without code).\n" +
@@ -66,7 +69,7 @@ TERM_SKILL_CONTENT: string : (
 	"| Send input | `termctl send <id> [text] [--key K] [--click P] [--raw S]…` |\n" +
 	"| Mouse input | `termctl mouse [id] click|scroll <col> <row> [--button left|middle|right] [--up|--down]` |\n" +
 	"| Hold input lease | `termctl lease [id] [--pass] [--json]` (releases on SIGINT/SIGTERM/EOF) |\n" +
-	"| Read screen | `termctl read [id] [-n lines] [--last] [--clean] [--elements]` |\n" +
+	"| Read screen | `termctl read [id] [-n lines] [--last] [--block last|<n>|id:<k>] [--clean] [--elements]` |\n" +
 	"| Follow updates | `termctl read [id] [--tail] [--until prompt|running|blocked|finish|exit|idle:<d>|text:<re>]… [-t d]` |\n" +
 	"| Interrupt | `termctl cancel <id> [-t sec]` |\n" +
 	"| Send signal | `termctl signal <id> <name|number>` |\n" +

@@ -40,6 +40,8 @@ app_cli_session_read :: proc(args: []string) -> int {
 		return 2
 	}
 
+	if opts.block.sel != .None do return _cli_read_block(opts)
+
 	c: plat_ipc.Client
 	if err := proto.session_open(&c, .Cli, false); err.kind != .None {
 		return app_fail(err)

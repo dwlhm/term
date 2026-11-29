@@ -21,6 +21,7 @@ Cli_Read_Options :: struct {
 	untils:      [MAX_READ_UNTILS]Read_Until_Cond,
 	until_count: int,
 	timeout_sec: f64,
+	block:       Read_Block_Sel,
 	err_msg:     string,
 }
 
@@ -47,7 +48,7 @@ app_cli_parse_read :: proc(
 		}
 		opts.id = self_id
 	}
-	return opts, _validate_read_opts(&opts)
+	return opts, _validate_read_opts(&opts) && _validate_block_opts(&opts)
 }
 
 @(private = "file")
@@ -75,6 +76,10 @@ _parse_read_flag :: proc(
 		return _parse_lines(args, i, opts)
 	case a == "--last":
 		opts.last = true
+	case a == "--block":
+		return _parse_block_arg(args, i, opts)
+	case strings.has_prefix(a, "--block="):
+		return _parse_block_val(a[len("--block="):], opts)
 	case a == "--clean":
 		opts.clean = true
 	case a == "--elements":

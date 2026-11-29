@@ -51,7 +51,7 @@ SESSION_VERBS := [?]Verb_Help{
 	},
 	{
 		"read",
-		"[id] [-n lines] [--last] [--clean] [--elements] [--tail] " +
+		"[id] [-n lines] [--last] [--block last|<n>|id:<k>] [--clean] [--elements] [--tail] " +
 			"[--until <cond>]… [-t|--timeout <d>] [--output text|json]",
 		"Read screen text, command output, or interactive UI elements",
 		"Never alters session, size, scroll or focus. -n adds history; " +
@@ -59,7 +59,10 @@ SESSION_VERBS := [?]Verb_Help{
 			"--elements lists UI elements;\n--tail streams updates; --until " +
 			"<cond> (repeatable, stops on first match):\n" +
 			"prompt | running | blocked | finish | exit | idle:<dur> | text:<regex>.\n" +
-			"When finish triggers, termctl exits with the command's exit code.",
+			"When finish triggers, termctl exits with the command's exit code.\n" +
+			"--block reads a finished block from the history tier (1 = last, id:<k> by id);\n" +
+			"with --until finish --block last it prints the block that ends next (exit 0;\n" +
+			"history down: exit 2; no such block: exit 1).",
 	},
 	{
 		"send",

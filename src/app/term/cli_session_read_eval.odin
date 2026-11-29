@@ -155,7 +155,10 @@ _match_snap_cond :: proc(
 ) -> (m: Until_Match) {
 	for i in 0 ..< opts.until_count {
 		m = _match_single_cond(opts.untils[i], snap, init_finish_seq, finish_ev, has_finish_ev, include_history)
-		if m.matched do return m
+		if m.matched {
+			if opts.block.sel != .None do m.cli_exit_code = 0
+			return m
+		}
 	}
 	return {}
 }
@@ -183,7 +186,9 @@ _print_row_json :: proc(line: string) {
 }
 
 @(private = "package")
-_print_rows :: proc(rows: []proto.Snap_Row, clean: bool, as_json: bool) {
+_print_rows :: proc(rows: []proto.Snap_Row, opts: Cli_Read_Options) {
+	if opts.block.sel != .None do return
+	clean, as_json := opts.clean, opts.as_json
 	for row in rows {
 		txt := _read_row_to_string(row)
 		if clean do txt = app_clean_text(txt, context.temp_allocator)

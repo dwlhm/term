@@ -31,7 +31,7 @@ _cli_read_tail :: proc(c: ^plat_ipc.Client, opts: Cli_Read_Options) -> int {
 	if snap_err.kind != .None do return app_fail(snap_err)
 	init_finish_seq := snap.finish_seq
 	if init_code, done := _check_initial(opts, &snap, init_finish_seq); done do return init_code
-	_print_rows(snap.screen, opts.clean, opts.as_json)
+	_print_rows(snap.screen, opts)
 
 	last_gen, last_top := snap.gen, snap.top_line
 	start := time.now()
@@ -110,12 +110,12 @@ _check_initial :: proc(
 	init_finish_seq: u32,
 ) -> (code: int, done: bool) {
 	if m := _match_snap_cond(opts, snap, init_finish_seq); m.matched {
-		_print_rows(snap.screen, opts.clean, opts.as_json)
+		_print_rows(snap.screen, opts)
 		_report_until(opts, m.cond.raw, m.exit_code, m.has_exit)
 		return m.cli_exit_code, true
 	}
 	if snap.exited || snap.state == .Exit {
-		_print_rows(snap.screen, opts.clean, opts.as_json)
+		_print_rows(snap.screen, opts)
 		return _report_early_exit(opts, snap.exit_code), true
 	}
 	return 0, false
@@ -203,7 +203,7 @@ _handle_tail_exited :: proc(
 	watch: ^Tail_Event_Watch,
 ) -> int {
 	if snap, err := _fetch_snap(c, opts.id, 1000, last_top); err.kind == .None {
-		_print_rows(snap.history, opts.clean, opts.as_json)
+		_print_rows(snap.history, opts)
 		snap.exited = true
 		snap.state = .Exit
 		snap.exit_code = exit_code
@@ -225,7 +225,7 @@ _process_tail_update :: proc(
 	snap: ^proto.Snapshot,
 	watch: ^Tail_Event_Watch,
 ) -> (code: int, finished: bool) {
-	_print_rows(snap.history, opts.clean, opts.as_json)
+	_print_rows(snap.history, opts)
 	if m := _match_snap_cond(opts, snap, watch.init_finish_seq, watch.finish_ev, watch.has_finish, true); m.matched {
 		_report_until(opts, m.cond.raw, m.exit_code, m.has_exit)
 		return m.cli_exit_code, true
