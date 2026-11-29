@@ -2,19 +2,27 @@ package feature_session_client
 
 // Every binary that shows sessions is also its own holder and core: the tiers
 // start each other by running this executable with argv[0] set to
-// `libexec/term/holder` or `libexec/term/core`, dispatched first thing in main.
+// `libexec/term/holder`, `libexec/term/core` or `libexec/term/history`, dispatched first thing in main.
 
 import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:sys/posix"
+import history_feat "../history"
 import holder_feat "../holder"
 import core_feat "../session_core"
 import proto "../session_proto"
 
-// client_tier_main runs `libexec/term/holder <socket>` or `libexec/term/core`
-// based on args[0] (no window, no SDL). handled = false for every other call.
+// client_tier_main is the tier entry of a real binary's main: it registers the
+// binary as a tier dispatcher (so it may self-exec tiers) and dispatches.
 client_tier_main :: proc(args: []string) -> (handled: bool, code: int) {
+	proto.register_tier_dispatcher()
+	return client_tier_dispatch(args)
+}
+
+// client_tier_dispatch runs `libexec/term/holder <socket>`, `libexec/term/core`
+// or `libexec/term/history` based on args[0] (no window, no SDL). handled = false for every other call.
+client_tier_dispatch :: proc(args: []string) -> (handled: bool, code: int) {
 	if len(args) == 0 do return false, 0
 	if _argv0_is(args[0], proto.TIER_HOLDER_ARGV0) {
 		if len(args) != 2 {
@@ -29,6 +37,13 @@ client_tier_main :: proc(args: []string) -> (handled: bool, code: int) {
 			return true, 2
 		}
 		return true, core_feat.core_run()
+	}
+	if _argv0_is(args[0], proto.TIER_HISTORY_ARGV0) {
+		if len(args) != 1 {
+			fmt.eprintln("usage: libexec/term/history")
+			return true, 2
+		}
+		return true, history_feat.history_run()
 	}
 	return false, 0
 }

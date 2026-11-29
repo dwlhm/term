@@ -46,7 +46,7 @@ no `req`:
 | field | type | value |
 |---|---|---|
 | version | u32 | `0x000700` (major<<16 · minor<<8 · patch = 0.7.0) |
-| role | u8 | 4 (a client: `Cli`) |
+| role | u8 | 4 (a client: `Cli`); 5 `Derived` is a tier the core started (history), which does not keep an idle core alive |
 | caps | u64 | 0 |
 | build | str | anything (informational) |
 

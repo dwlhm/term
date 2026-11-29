@@ -15,7 +15,7 @@ enc_hello :: proc(w: ^ipc.Wire_Writer, m: Hello_Msg) {
 dec_hello :: proc(r: ^ipc.Wire_Reader) -> (m: Hello_Msg) {
 	m.version = ipc.wr_u32(r)
 	role := ipc.wr_u8(r)
-	if role < u8(Stream_Role.Core) || role > u8(Stream_Role.Cli) do r.ok = false
+	if role < u8(Stream_Role.Core) || role > u8(Stream_Role.Derived) do r.ok = false
 	m.role = Stream_Role(role)
 	m.caps = ipc.wr_u64(r)
 	m.build = ipc.wr_str(r)

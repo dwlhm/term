@@ -196,6 +196,7 @@ core_run :: proc() -> int {
 	if err := core_listen(c); err.kind != .None do return 0 if err.kind == .Already_Running else 1
 	_stop_open(c)
 	_install_stop_signals()
+	core_start_history()
 	core_adopt_holders(c)
 	if core_current_holder(c) < 0 && !core_start_holder(c) do return 1
 	c.empty_since = _now()
@@ -250,6 +251,6 @@ _core_done :: proc(c: ^Core) -> bool {
 @(private = "file")
 _viewer_count :: proc(c: ^Core) -> int {
 	n := 0
-	for &v in c.viewers do if v.used do n += 1
+	for &v in c.viewers do if v.used && v.role != .Derived do n += 1
 	return n
 }

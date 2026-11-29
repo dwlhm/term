@@ -7,6 +7,7 @@ package feature_session_proto
 
 import "core:c"
 import "core:fmt"
+import "core:sync"
 import "core:sys/posix"
 
 when ODIN_OS == .Darwin {
@@ -17,9 +18,21 @@ when ODIN_OS == .Darwin {
 	}
 }
 
-SPAWN_MAX_ARGS    :: 8
-TIER_CORE_ARGV0   :: "libexec/term/core"
-TIER_HOLDER_ARGV0 :: "libexec/term/holder"
+SPAWN_MAX_ARGS     :: 8
+TIER_CORE_ARGV0    :: "libexec/term/core"
+TIER_HOLDER_ARGV0  :: "libexec/term/holder"
+TIER_HISTORY_ARGV0 :: "libexec/term/history"
+
+@(private = "file")
+_tier_dispatcher_registered: bool
+
+register_tier_dispatcher :: proc() {
+	sync.atomic_store(&_tier_dispatcher_registered, true)
+}
+
+tier_dispatcher_registered :: proc() -> bool {
+	return sync.atomic_load(&_tier_dispatcher_registered)
+}
 
 // self_exe is the absolute path of the running binary ("" if unknown).
 self_exe :: proc(buf: []u8) -> string {
@@ -53,8 +66,9 @@ spawn_self :: proc(args: []string, log: string) -> bool {
 }
 
 // spawn_self_as starts this binary detached with argv[0] set to argv0.
+// Self-exec tier is only allowed when the running binary registered as tier dispatcher.
 spawn_self_as :: proc(argv0: string, args: []string, log: string) -> bool {
-	if argv0 == "" do return false
+	if argv0 == "" || !tier_dispatcher_registered() do return false
 	return _spawn_self(argv0, args, log)
 }
 

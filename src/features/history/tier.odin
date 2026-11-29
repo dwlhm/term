@@ -1,0 +1,126 @@
+package feature_history
+
+import "core:fmt"
+import "core:sync"
+import "core:sys/posix"
+import "core:time"
+import ipc "../../platform/ipc"
+import proto "../session_proto"
+
+@(private = "file")
+_history_stop: bool
+
+history_run :: proc() -> int {
+	store: History_Store
+	history_init(&store, {
+		max_total_bytes        = DEFAULT_MAX_BYTES,
+		max_block_bytes        = DEFAULT_MAX_BLOCK_BYTES,
+		max_blocks_per_session = DEFAULT_MAX_BLOCKS_PER_SESSION,
+	})
+	defer history_destroy(&store)
+	return history_run_with_store(&store)
+}
+
+history_run_with_store :: proc(store: ^History_Store) -> int {
+	sync.atomic_store(&_history_stop, false)
+	_install_history_signals()
+	c: ipc.Client
+	if err := proto.session_open(&c, .Derived, false); err.kind != .None {
+		fmt.eprintfln("history: failed to connect to core: %s", proto.error_text(err))
+		return 1
+	}
+	defer ipc.client_close(&c)
+
+	subscribed := make(map[u32]bool, 16)
+	defer delete(subscribed)
+	list_tk, _ := ipc.client_start(&c, proto.MSG_LIST, nil)
+
+	for !sync.atomic_load(&_history_stop) {
+		ev, err := ipc.client_poll(&c, 500 * time.Millisecond)
+		if err.kind != .None {
+			if err.kind == .Timeout do continue
+			break
+		}
+		_dispatch_event(store, &c, &subscribed, list_tk, ev)
+	}
+	return 0
+}
+
+@(private = "file")
+_dispatch_event :: proc(
+	store: ^History_Store,
+	c: ^ipc.Client,
+	subscribed: ^map[u32]bool,
+	list_tk: ipc.Ticket,
+	ev: ipc.Client_Event,
+) {
+	switch e in ev {
+	case ipc.Late_Answer:
+		if e.ticket == list_tk && e.err.kind == .None && e.answer.kind == proto.MSG_SESSIONS {
+			_handle_sessions_reply(c, subscribed, e.answer.body)
+		}
+	case ipc.Notice:
+		_handle_notice(store, c, subscribed, e)
+	case ipc.Stream_Fd:
+		posix.close(e.fd)
+	case ipc.Progress, ipc.Stream_Data, ipc.Stream_End:
+	}
+}
+
+@(private = "file")
+_subscribe_session :: proc(c: ^ipc.Client, subscribed: ^map[u32]bool, id: u32) {
+	if id == 0 || subscribed[id] do return
+	subscribed[id] = true
+	buf: [16]u8
+	w := ipc.wire_writer(buf[:])
+	proto.enc_block_sub_req(&w, {id = id, enable = true})
+	_, _ = ipc.client_start(c, proto.MSG_BLOCK_SUB, ipc.wire_bytes_written(&w))
+}
+
+@(private = "file")
+_handle_sessions_reply :: proc(c: ^ipc.Client, subscribed: ^map[u32]bool, body: []u8) {
+	r := ipc.wire_reader(body)
+	count := ipc.wr_u32(&r)
+	for _ in 0 ..< count {
+		if !r.ok do break
+		row := proto.dec_row(&r)
+		_subscribe_session(c, subscribed, row.id)
+	}
+}
+
+@(private = "file")
+_handle_notice :: proc(store: ^History_Store, c: ^ipc.Client, subscribed: ^map[u32]bool, n: ipc.Notice) {
+	r := ipc.wire_reader(n.body)
+	switch n.kind {
+	case proto.MSG_EVENT:
+		row := proto.dec_row(&r)
+		if r.ok && row.id > 0 do _subscribe_session(c, subscribed, row.id)
+	case proto.MSG_BLOCK:
+		block := proto.dec_block_event(&r)
+		if r.ok {
+			history_ingest(store, block)
+			if block.kind == .Complete || block.kind == .Partial {
+				fmt.printf("history: block sess=%d id=%d kind=%v lines=%d\n", block.session_id, block.block_id, block.kind, len(block.lines))
+			}
+		}
+	case proto.MSG_REMOVED:
+		id := ipc.wr_u32(&r)
+		if r.ok {
+			history_forget(store, id)
+			delete_key(subscribed, id)
+			fmt.printf("history: forget sess=%d\n", id)
+		}
+	}
+}
+
+@(private = "file")
+_sig_handler :: proc "c" (sig: posix.Signal) {
+	sync.atomic_store(&_history_stop, true)
+}
+
+@(private = "file")
+_install_history_signals :: proc() {
+	posix.signal(.SIGTERM, _sig_handler)
+	posix.signal(.SIGINT, _sig_handler)
+	posix.signal(.SIGPIPE, auto_cast posix.SIG_IGN)
+}

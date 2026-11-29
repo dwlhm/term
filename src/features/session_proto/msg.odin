@@ -62,7 +62,8 @@ MSG_OBSERVE_RESULT :: u8(88) // Observe_Result
 MSG_FINISH         :: u8(89) // Finish_Event notice (running|blocked → prompt)
 MSG_WATCH_RESULT   :: u8(90) // Watch_Result
 
-Stream_Role :: enum u8 { Core = 1, Holder, Viewer, Cli }
+// Derived: a layer-3 tier the core started (history); it never keeps the core alive.
+Stream_Role :: enum u8 { Core = 1, Holder, Viewer, Cli, Derived }
 
 Goodbye :: enum u8 { Handover = 1, Shutdown }
 

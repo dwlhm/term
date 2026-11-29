@@ -79,7 +79,7 @@ session :: proc() -> ipc.Protocol {
 	return {
 		name = "term session",
 		version = SESSION_VERSION,
-		roles = {int(Stream_Role.Viewer), int(Stream_Role.Cli)},
+		roles = {int(Stream_Role.Viewer), int(Stream_Role.Cli), int(Stream_Role.Derived)},
 		catalog = session_catalog[:],
 		hello_kind = MSG_HELLO,
 		fail_kind = MSG_FAIL,

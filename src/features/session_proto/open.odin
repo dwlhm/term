@@ -7,6 +7,7 @@ import ipc "../../platform/ipc"
 
 CORE_SOCKET :: "core.sock"
 CORE_LOG    :: "core.log"
+HISTORY_LOG :: "history.log"
 
 // session_endpoint: core.sock in the session dir; dir lives in buf.
 session_endpoint :: proc(buf: []u8) -> (ipc.Endpoint, ipc.Error) {
@@ -15,14 +16,15 @@ session_endpoint :: proc(buf: []u8) -> (ipc.Endpoint, ipc.Error) {
 }
 
 // session_open connects c to the session core with role; start = start a
-// core when none runs (otherwise .No_Server).
+// core when none runs (otherwise .No_Server), only from a registered tier
+// dispatcher (spawn_self_as).
 session_open :: proc(c: ^ipc.Client, role: Stream_Role, start := true) -> ipc.Error {
 	dir_buf, log_buf: [256]u8
 	at, err := session_endpoint(dir_buf[:])
 	if err.kind != .None do return err
 	// A viewer takes image pixels as fds (state sync, Image_Shm); nobody else takes any.
 	opts := ipc.Client_Opts{role = u8(role), accept_fds = role == .Viewer, keepalive_ms = SESSION_KEEPALIVE_MS}
-	if start {
+	if start && tier_dispatcher_registered() {
 		opts.start = {TIER_CORE_ARGV0}
 		opts.start_self = true
 		opts.log = log_path(log_buf[:], CORE_LOG)
