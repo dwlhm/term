@@ -60,3 +60,39 @@ default to it; a request it sends comes from it, and `next`, `answer` and
 `progress` act on it. Exit codes: 0 ok · 1 error (or a request failed or was
 cancelled) · 2 no session core · 3 timed out · 4 the session ended first ·
 5 rejected.
+
+## Orchestrating agents in background sessions
+
+An agent can spawn other agents as background sessions and let them report back:
+
+1. Start the child with a route to its parent:
+
+   ```bash
+   termctl new --name reviewer -d ~/project/repo -e TERM_PARENT=$TERM_SESSION_ID -- claude -p "review the diff"
+   ```
+
+   The child learns where to report from `$TERM_PARENT`; `--name` is only a label.
+
+2. The child reports by itself:
+
+   ```bash
+   termctl send "$TERM_PARENT" "DONE review 3 findings in auth" --key enter
+   ```
+
+   `send` types the message into the parent's PTY like ordinary input, so a busy
+   agent reads it as its next message. This is **not** `termctl tell`: `tell` never
+   writes to a PTY and is for workers taking tasks with `queue claim`.
+
+3. Check children without waiting:
+
+   ```bash
+   termctl ls                        # state per session: running | blocked | prompt | exit
+   termctl read 7 --last             # clean output of the last command
+   termctl read 7 -n 40              # same, plus 40 lines of history
+   termctl read 7 --until finish -t 2m   # wait only when the result is needed
+   ```
+
+   `--until blocked` and `--until exit` work the same way.
+
+4. Known limit: a child that dies or hangs before reporting sends nothing. There
+   is no automatic notification yet — check `termctl ls` for the `exit` state.

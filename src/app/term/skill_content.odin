@@ -108,6 +108,16 @@ TERM_SKILL_CONTENT: string : (
 	"\n" +
 	"# Programs: ready-made tools in Lua (termctl run <program> --help shows how):\n" +
 	"termctl program ls\n" +
+	"\n" +
+	"# Orchestrate child agents: give each a route back to your session:\n" +
+	"CH=$(termctl new --name reviewer -d ~/project/repo -e TERM_PARENT=$TERM_SESSION_ID -- claude -p \"review the diff\")\n" +
+	"termctl ls                              # running | blocked | prompt | exit per session\n" +
+	"termctl read \"$CH\" --last               # check without waiting (-n 40 adds history)\n" +
+	"termctl read \"$CH\" --until finish -t 2m  # wait only when you need the result\n" +
+	"# In the child, report back (types into the parent's PTY as ordinary input):\n" +
+	"termctl send \"$TERM_PARENT\" \"DONE review 3 findings in auth\" --key enter\n" +
+	"# termctl tell is different: never reaches a PTY; workers take it via queue claim.\n" +
+	"# A child that exits or hangs before reporting sends nothing: check termctl ls.\n" +
 	"```\n" +
 	"\n" +
 	"## Driving TUIs: term programs\n" +
