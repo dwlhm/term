@@ -3,6 +3,7 @@ package feature_session_core
 // Core wiring for Session_SM: OSC 133 / OSC 7501 hooks, pgrp classification,
 // zero-allocation MSG_FINISH notices, and SettleToPrompt deadline handling.
 
+import "core:fmt"
 import "core:strconv"
 import "core:strings"
 import extension "../../core/terminal/extension"
@@ -45,6 +46,24 @@ core_state_emit_finish :: proc(c: ^Core, s: ^Core_Session, step: State_Step) {
 	core_notify_session(c, s.id, proto.MSG_FINISH, ipc.wire_bytes_written(&w))
 }
 
+// core_notify_report types one safety-net line into the parent's PTY through
+// the same input path as `termctl send`. A replay or a stale target is dropped.
+core_notify_report :: proc(c: ^Core, s: ^Core_Session, blocked: bool) {
+	if s.replaying || s.notify == 0 || s.notify == s.id do return
+	t := core_session_find(c, s.notify)
+	if t == nil || t.exited do return
+	name_buf: [64]u8
+	name := _notify_safe_name(core_session_name(s), name_buf[:])
+	buf: [256]u8
+	n := 0
+	if blocked {
+		n = len(fmt.bprintf(buf[:], "[term] session %d %s is blocked\r", s.id, name))
+	} else {
+		n = len(fmt.bprintf(buf[:], "[term] session %d %s exited %d\r", s.id, name, s.exit.code))
+	}
+	if n > 0 do core_send_input(c, t, buf[:n])
+}
+
 core_state_schedule_settle :: proc(s: ^Core_Session, now: i64) {
 	if s.sm.alive && s.sm.pgrp == .Shell && s.sm.state != .Prompt {
 		s.state_settle_due_ns = now + CORE_STATE_SETTLE_MS * 1_000_000
@@ -74,6 +93,7 @@ core_state_on_osc7501 :: proc(user: rawptr, status: extension.Program_Status) {
 	if s == nil do return
 	step := sm_apply_osc7501(&s.sm, status.state)
 	core_state_emit_finish(l.core, s, step)
+	if step.prev_state != .Blocked && step.state == .Blocked do core_notify_report(l.core, s, true)
 }
 
 core_state_on_proc_info :: proc(c: ^Core, s: ^Core_Session, info: proto.Proc_Info_Msg) {
@@ -94,6 +114,7 @@ core_state_on_exit :: proc(c: ^Core, s: ^Core_Session) {
 	step := sm_apply_exit(&s.sm)
 	s.state_settle_due_ns = 0
 	if s.block.active do core_block_finish(c, s, step)
+	core_notify_report(c, s, false)
 }
 
 core_state_settle_due :: proc(c: ^Core, now: i64) {
@@ -104,4 +125,19 @@ core_state_settle_due :: proc(c: ^Core, now: i64) {
 		core_state_emit_finish(c, &s, step)
 		core_row_changed(c, &s)
 	}
+}
+
+// _notify_safe_name keeps the line inert when the parent is a shell: the name
+// is chosen by whoever created the child, so only [A-Za-z0-9._-] pass.
+@(private = "file")
+_notify_safe_name :: proc(name: string, out: []u8) -> string {
+	n := 0
+	for i in 0 ..< len(name) {
+		if n == len(out) do break
+		ch := name[i]
+		ok := (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '_' || ch == '-'
+		out[n] = ch if ok else '_'
+		n += 1
+	}
+	return string(out[:n])
 }

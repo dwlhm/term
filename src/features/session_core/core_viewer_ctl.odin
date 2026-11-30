@@ -29,14 +29,19 @@ core_viewer_shutdown :: proc(c: ^Core, req: ^ipc.Request) {
 	core_request_shutdown()
 }
 
+// core_send_input is the one path from the core to a session's input PTY.
+core_send_input :: proc(c: ^Core, s: ^Core_Session, bytes: []u8) {
+	s.input_gen = s.gen
+	core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, bytes)
+}
+
 // core_viewer_send types bytes into a session: like a person typing.
 core_viewer_send :: proc(c: ^Core, req: ^ipc.Request) {
 	m: proto.Send_Request
 	if !ipc.request_decode(req, &m, proto.dec_send_req) do return
 	s := _target(c, req, m.id, true)
 	if s == nil || core_lease_fail(c, s, req) do return
-	s.input_gen = s.gen
-	core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, m.bytes)
+	core_send_input(c, s, m.bytes)
 	_ok(c, req)
 }
 

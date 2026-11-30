@@ -1,6 +1,6 @@
 package term
 
-// `termctl new [-d dir] [-s COLSxROWS] [-e KEY=VAL]… [--clean-env] [-- prog args…]`:
+// `termctl new [-d dir] [-s COLSxROWS] [-e KEY=VAL]… [--notify id|self] [--clean-env] [-- prog args…]`:
 // the core creates the session and the CLI prints its id. Without a program
 // the session runs $SHELL; -e entries win over the inherited environment, and
 // --clean-env inherits only the user, locale, paths and Term's own variables.
@@ -43,8 +43,29 @@ _add_env :: proc(spec: ^proto.Spawn_Msg, entry: string) -> bool {
 	return true
 }
 
+// _parse_notify resolves --notify <id|self>. `self` is the calling session's
+// own id; an unset or malformed TERM_SESSION_ID is a usage error.
+@(private = "file")
+_parse_notify :: proc(raw: string) -> (id: u32, ok: bool) {
+	s := raw
+	if s == "self" {
+		s = os.get_env("TERM_SESSION_ID", context.temp_allocator)
+		if len(s) == 0 {
+			fmt.eprintln("--notify self needs TERM_SESSION_ID")
+			return 0, false
+		}
+	}
+	v := strconv.parse_uint(s, 10) or_return
+	if v == 0 || v > uint(max(u32)) {
+		fmt.eprintln("--notify needs a session id")
+		return 0, false
+	}
+	return u32(v), true
+}
+
 // app_cli_parse_new fills spec from the `new` arguments; false on bad usage.
-app_cli_parse_new :: proc(args: []string, spec: ^proto.Spawn_Msg) -> bool {
+// notify is set only by `termctl new`; other builders leave it nil.
+app_cli_parse_new :: proc(args: []string, spec: ^proto.Spawn_Msg, notify: ^u32 = nil) -> bool {
 	spec^ = {
 		cwd = os.get_env("PWD", context.temp_allocator),
 		size = NEW_DEFAULT_SIZE,
@@ -70,6 +91,9 @@ app_cli_parse_new :: proc(args: []string, spec: ^proto.Spawn_Msg) -> bool {
 			_add_env(spec, rest[1]) or_return
 		case "--name":
 			spec.name = rest[1]
+		case "--notify":
+			if notify == nil do return false
+			notify^ = _parse_notify(rest[1]) or_return
 		case: return false
 		}
 		rest = rest[2:]
@@ -105,7 +129,8 @@ app_cli_agent_new :: proc(args: []string) -> int {
 		return 1
 	}
 	spec: proto.Spawn_Msg
-	if !app_cli_parse_new(args, &spec) {
+	notify: u32
+	if !app_cli_parse_new(args, &spec, &notify) {
 		fmt.eprintln(APP_CLI_USAGE)
 		return 1
 	}
@@ -115,7 +140,7 @@ app_cli_agent_new :: proc(args: []string) -> int {
 	}
 	defer plat_ipc.client_close(&c)
 
-	id, err := api.api_new(&c, &spec)
+	id, err := api.api_new(&c, &spec, notify = notify)
 	if err.kind != .None do return app_fail(err)
 	fmt.println(id)
 	return 0

@@ -1,5 +1,6 @@
 package term
 
+import "core:os"
 import "core:testing"
 import proto "../../features/session_proto"
 
@@ -54,6 +55,32 @@ test_cli_parse_new :: proc(t: ^testing.T) {
 	many[0] = "--"
 	for i in 1..<len(many) do many[i] = "a"
 	testing.expect(t, !app_cli_parse_new(many, &spec), "too many args is an error, not a silent cut")
+}
+
+@(test)
+test_cli_parse_new_notify :: proc(t: ^testing.T) {
+	spec: proto.Spawn_Msg
+	n: u32
+	testing.expect(t, app_cli_parse_new({"--notify", "42", "--", "/bin/true"}, &spec, &n))
+	testing.expect_value(t, n, u32(42))
+	testing.expect_value(t, spec.argv[0], "/bin/true")
+
+	old := os.get_env("TERM_SESSION_ID", context.temp_allocator)
+	defer os.set_env("TERM_SESSION_ID", old)
+	os.set_env("TERM_SESSION_ID", "7")
+	testing.expect(t, app_cli_parse_new({"--notify", "self"}, &spec, &n))
+	testing.expect_value(t, n, u32(7))
+
+	for bad in ([]string{"0", "-1", "x", "4294967296"}) {
+		n = 0
+		testing.expectf(t, !app_cli_parse_new({"--notify", bad}, &spec, &n), "rejects %q", bad)
+	}
+	os.set_env("TERM_SESSION_ID", "")
+	n = 0
+	testing.expect(t, !app_cli_parse_new({"--notify", "self"}, &spec, &n), "self needs TERM_SESSION_ID")
+	n = 9
+	testing.expect(t, app_cli_parse_new({}, &spec, &n), "no --notify is unchanged")
+	testing.expect_value(t, n, u32(9))
 }
 
 @(test)

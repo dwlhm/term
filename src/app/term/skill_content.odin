@@ -68,7 +68,7 @@ TERM_SKILL_CONTENT: string : (
 	"| Goal | Command |\n" +
 	"|---|---|\n" +
 	"| Who am I · list | `termctl whoami` · `termctl ls [--json]` |\n" +
-	"| Start session | `termctl new [-d dir] [-s CxR] [-e K=V]… [--name name] [--clean-env] [-- prog args…]` |\n" +
+	"| Start session | `termctl new [-d dir] [-s CxR] [-e K=V]… [--name name] [--notify <id-or-self>] [--clean-env] [-- prog args…]` |\n" +
 	"| Window layout | `termctl tab new [--view v] [--group g] [--session id | -- cmd…]` · `termctl tab move <tab> --group g | --ungroup` · `termctl pane split [--dir h|v] [--session id | -- cmd…]` · `termctl view ls [--tree]` |\n" +
 	"| Tab groups | `termctl group new [--name n]` · `termctl group ls [--json]` · `termctl group rename <g> <nama>` · `termctl group close <g>` (tabs close, sessions keep running) |\n" +
 	"| Resize session | `termctl resize <id> <COLSxROWS>` |\n" +
@@ -109,15 +109,17 @@ TERM_SKILL_CONTENT: string : (
 	"# Programs: ready-made tools in Lua (termctl run <program> --help shows how):\n" +
 	"termctl program ls\n" +
 	"\n" +
-	"# Orchestrate child agents: give each a route back to your session:\n" +
-	"CH=$(termctl new --name reviewer -d ~/project/repo -e TERM_PARENT=$TERM_SESSION_ID -- claude -p \"review the diff\")\n" +
+	"# Orchestrate child agents: give each a route back to your session,\n" +
+	"# plus a core safety net when the child exits or blocks:\n" +
+	"CH=$(termctl new --name reviewer --notify self -d ~/project/repo -e TERM_PARENT=$TERM_SESSION_ID -- claude -p \"review the diff\")\n" +
 	"termctl ls                              # running | blocked | prompt | exit per session\n" +
 	"termctl read \"$CH\" --last               # check without waiting (-n 40 adds history)\n" +
 	"termctl read \"$CH\" --until finish -t 2m  # wait only when you need the result\n" +
 	"# In the child, report back (types into the parent's PTY as ordinary input):\n" +
 	"termctl send \"$TERM_PARENT\" \"DONE review 3 findings in auth\" --key enter\n" +
 	"# termctl tell is different: never reaches a PTY; workers take it via queue claim.\n" +
-	"# A child that exits or hangs before reporting sends nothing: check termctl ls.\n" +
+	"# --notify only types `[term] session <id> <name> exited <code>` / `is blocked` once;\n" +
+	"# results still come from the child via termctl send. Check termctl ls for state.\n" +
 	"```\n" +
 	"\n" +
 	"## Driving TUIs: term programs\n" +

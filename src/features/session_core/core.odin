@@ -79,6 +79,7 @@ Core_Session :: struct {
 	size:              proto.Size_Msg, // what the size owner asked for last (cells and pixels), applied
 	id:                u32,
 	holder:            int,
+	notify:            u32, // session that gets the exit/blocked report line (0 = none)
 	started_unix:      i64,
 	row_hash:          u64,
 	exit:              proto.Exit_Msg,

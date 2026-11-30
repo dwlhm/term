@@ -18,7 +18,7 @@ starts it when nothing runs.
 
 ## Framing and encoding
 
-Wire version **0.13.0** (the session link; the core ↔ holder link stays 0.0.2).
+Wire version **0.14.0** (the session link; the core ↔ holder link stays 0.0.2).
 A frame is `[kind u8][channel u32][length u32][payload]`, 9-byte header, at
 most 1 MiB of payload. Requests and answers use channel 0. Every integer is
 little-endian. `bool` is one byte (0 or 1). `str` is a `u32` byte length
@@ -45,7 +45,7 @@ no `req`:
 
 | field | type | value |
 |---|---|---|
-| version | u32 | `0x000D00` (major<<16 · minor<<8 · patch = 0.13.0) |
+| version | u32 | `0x000E00` (major<<16 · minor<<8 · patch = 0.14.0) |
 | role | u8 | 4 (a client: `Cli`); 5 `Derived` is a tier the core started (history), which does not keep an idle core alive |
 | caps | u64 | 0 |
 | build | str | anything (informational) |
@@ -191,7 +191,7 @@ Each session tracks command execution sequence and completion:
 
 `CREATE` (61: str name · u32 argc · argc × str · u32 envc · envc × str
 "K=V" · str cwd · size, then u64 caps · u64 budget min · u64 budget max ·
-u32 model) and `ATTACH` (63: u32 session · size · bool observe · u64 caps ·
+u32 model · u32 notify) and `ATTACH` (63: u32 session · size · bool observe · u64 caps ·
 u64 budget min · u64 budget max · u32 model) answer `ATTACHED` (82): u32
 session · u32 channel · u64 granted caps · u32 core model. `model` is the
 state_sync model version (major<<16 · minor<<8 · patch; this core serves
@@ -199,6 +199,15 @@ state_sync model version (major<<16 · minor<<8 · patch; this core serves
 whose model the core cannot serve (before 1.0: another major or minor) fails
 with 8 and a reason naming both versions. The core is the only parser: an attach never gets PTY bytes to
 parse and never types bytes. Caps (state_sync `Cap` bits) pick what it gets:
+
+`notify` is the session whose input receives one safety-net line when the
+created session exits (`[term] session <id> <name> exited <code>`) or first
+enters `blocked` (`[term] session <id> <name> is blocked`), each followed by
+Enter. 0 sends nothing; a target that is gone or has exited is silently
+dropped, and a session never notifies itself. A CREATE with notify requires
+`act` on the target, checked with the caller's contract at creation time;
+otherwise the CREATE fails 9. The program's normal reports still go through
+`SEND` by the application itself.
 
 The program's environment is the holder's (frozen when the holder starts), minus other terminals' identities and coding-agent session markers (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `AI_AGENT`, …; `src/platform/pty/pty_env.odin`), then Term's own (`TERM`, `TERM_PROGRAM`, …), then CREATE's `K=V` entries (a later entry replaces an earlier one with the same key; `TERM_SESSION_ID` is set last). The entry `TERM_SESSION_ENV=clean` is a request, not a variable: the holder removes it and passes on only `HOME USER LOGNAME SHELL PATH TMPDIR TZ LANG LANGUAGE LC_* XDG_* SSH_AUTH_SOCK __CF_USER_TEXT_ENCODING` and `TERM_SESSION_DIR TERM_CTL_SOCK TERM_SESSION_OWNED` of its own environment. It travels as an entry because the spawn body reaches holders byte for byte; an older holder sets it as a plain variable.
 
@@ -417,7 +426,7 @@ to stdout, then carries bytes between its stdin/stdout and that connection
 until either side ends:
 
 ```
-term-stdio 1 <session link version, e.g. 0.13.0> <observe|control>\n
+term-stdio 1 <session link version, e.g. 0.14.0> <observe|control>\n
 ```
 
 After the line, the pipe *is* the session link past HELLO: send frames with
@@ -484,7 +493,7 @@ def call(sock, kind, payload):
 path = os.path.join(os.environ.get("TERM_SESSION_DIR") or
                     f"{os.environ.get('TMPDIR', '/tmp').rstrip('/')}/term-{os.getuid()}", "core.sock")
 sock = socket.socket(socket.AF_UNIX); sock.connect(path)
-sock.sendall(frame(10, struct.pack("<IBQ", 0x000D00, 4, 0) + s("example")))
+sock.sendall(frame(10, struct.pack("<IBQ", 0x000E00, 4, 0) + s("example")))
 assert read_frame(sock)[0] == 10                        # the core's HELLO
 
 kind, payload = call(sock, 60, b"")  # LIST (60) → SESSIONS (80)

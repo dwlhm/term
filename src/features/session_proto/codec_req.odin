@@ -18,6 +18,7 @@ dec_create :: proc(r: ^ipc.Wire_Reader) -> (m: Create_Request) {
 	if r.ok && r.off < len(r.buf) do m.caps = ipc.wr_u64(r)
 	if r.ok && r.off < len(r.buf) do m.budget_min, m.budget_max = ipc.wr_u64(r), ipc.wr_u64(r)
 	if r.ok && r.off < len(r.buf) do m.model = ipc.wr_u32(r)
+	if r.ok && r.off < len(r.buf) do m.notify = ipc.wr_u32(r)
 	return
 }
 
@@ -28,6 +29,7 @@ enc_create_tail :: proc(w: ^ipc.Wire_Writer, m: Create_Request) {
 	ipc.ww_u64(w, m.budget_min)
 	ipc.ww_u64(w, m.budget_max)
 	ipc.ww_u32(w, m.model)
+	ipc.ww_u32(w, m.notify)
 }
 
 enc_observe_req :: proc(w: ^ipc.Wire_Writer, m: Observe_Request) { ipc.ww_u32(w, m.id); ipc.ww_u32(w, m.lines) }

@@ -65,13 +65,17 @@ cancelled) · 2 no session core · 3 timed out · 4 the session ended first ·
 
 An agent can spawn other agents as background sessions and let them report back:
 
-1. Start the child with a route to its parent:
+1. Start the child with a route to its parent, plus a safety net:
 
    ```bash
-   termctl new --name reviewer -d ~/project/repo -e TERM_PARENT=$TERM_SESSION_ID -- claude -p "review the diff"
+   termctl new --name reviewer --notify self -d ~/project/repo -e TERM_PARENT=$TERM_SESSION_ID -- claude -p "review the diff"
    ```
 
    The child learns where to report from `$TERM_PARENT`; `--name` is only a label.
+   `--notify self` (or a numeric session id) asks the core to type one line into the
+   parent's PTY if the child exits or becomes blocked, so a child that dies or hangs
+   before reporting is not silently missed. The core sends it only to a session the
+   caller may `Act` on; a missing or exited target is a no-op.
 
 2. The child reports by itself:
 
@@ -94,5 +98,7 @@ An agent can spawn other agents as background sessions and let them report back:
 
    `--until blocked` and `--until exit` work the same way.
 
-4. Known limit: a child that dies or hangs before reporting sends nothing. There
-   is no automatic notification yet — check `termctl ls` for the `exit` state.
+4. `--notify` is a safety net, not the result channel: it reports only exit or
+   blocked, once per transition, with the line `[term] session <id> <name> exited
+   <code>` or `[term] session <id> <name> is blocked`. Keep sending normal results
+   with `termctl send`; use `termctl ls` for the full state.

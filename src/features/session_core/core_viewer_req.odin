@@ -53,6 +53,20 @@ core_viewer_request :: proc(c: ^Core, req: ^ipc.Request) {
 	}
 }
 
+// _create_notify_fail: why the creator may not name session id as its notify
+// target, or .None. The target must exist now: ids only grow, so allowing a
+// missing one would let a guest aim at a session the owner creates later.
+@(private = "file")
+_create_notify_fail :: proc(c: ^Core, req: ^ipc.Request, id: u32) -> proto.Fail_Code {
+	v := core_viewer_of(c, req.peer)
+	if v == nil do return .Forbidden
+	t := core_session_find(c, id)
+	if t == nil || t.exited do return .Not_Found
+	owned := principal_text(&t.owner) == principal_text(&v.principal)
+	if !core_viewer_allows(v, .Act, t.id, owned, core_session_name(t)) do return .Forbidden
+	return {}
+}
+
 @(private = "file")
 _create :: proc(c: ^Core, req: ^ipc.Request) {
 	m: proto.Create_Request
@@ -65,12 +79,20 @@ _create :: proc(c: ^Core, req: ^ipc.Request) {
 		core_viewer_fail(c, req, .Unsupported, reason)
 		return
 	}
+	if m.notify != 0 {
+		if code := _create_notify_fail(c, req, m.notify); code != {} {
+			why := "the notify session does not exist" if code == .Not_Found else "this client may not act on the notify session"
+			core_viewer_fail(c, req, code, why)
+			return
+		}
+	}
 	s := core_session_create(c, m.raw, m.spec.size)
 	if s == nil {
 		core_viewer_fail(c, req, .Spawn_Failed, "no holder or no free session slot")
 		return
 	}
 	if v := core_viewer_of(c, req.peer); v != nil do s.owner = v.principal
+	s.notify = m.notify
 	if m.caps == 0 {
 		// Created for someone else to attach (`term session new`): no channel.
 		b: [20]u8
