@@ -137,11 +137,11 @@ _block_fail :: proc(err: plat_ipc.Error) -> int {
 	return app_fail(err)
 }
 
-_cli_read_block :: proc(opts: Cli_Read_Options) -> int {
+_cli_read_block :: proc(c: ^plat_ipc.Client, opts: Cli_Read_Options) -> int {
 	h: client.History_Client
 	if err := client.history_client_open(&h); err.kind != .None do return _block_fail(err)
 	defer client.history_client_close(&h)
-	if opts.until_count > 0 do return _cli_read_block_after_finish(&h, opts)
+	if opts.until_count > 0 do return _cli_read_block_after_finish(c, &h, opts)
 	return _print_block(&h, opts, _block_sel(opts.block.sel), opts.block.arg)
 }
 
@@ -176,14 +176,11 @@ _last_block_id :: proc(h: ^client.History_Client, session: u32) -> (id: u32, err
 }
 
 @(private = "file")
-_cli_read_block_after_finish :: proc(h: ^client.History_Client, opts: Cli_Read_Options) -> int {
+_cli_read_block_after_finish :: proc(c: ^plat_ipc.Client, h: ^client.History_Client, opts: Cli_Read_Options) -> int {
 	before, err := _last_block_id(h, opts.id)
 	if err.kind != .None do return _block_fail(err)
-	c: plat_ipc.Client
-	if oerr := proto.session_open(&c, .Cli, false); oerr.kind != .None do return app_fail(oerr)
 	start := time.now()
-	code := _cli_read_tail(&c, opts)
-	plat_ipc.client_close(&c)
+	code := _cli_read_tail(c, opts)
 	if code != 0 do return code
 	limit := READ_BLOCK_GRACE
 	if opts.timeout_sec > 0 do limit = time.Duration(opts.timeout_sec * f64(time.Second))

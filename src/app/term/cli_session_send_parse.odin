@@ -11,6 +11,7 @@ import proto "../../features/session_proto"
 
 Cli_Send_Options :: struct {
 	id:      u32,
+	ref:     string,
 	items:   [dynamic]proto.Act_Batch_Item,
 	as_json: bool,
 	err_msg: string,
@@ -23,12 +24,8 @@ app_cli_parse_send :: proc(
 		opts.err_msg = "send what? text, --key, --paste, --click..."
 		return opts, false
 	}
-	id_val, id_ok := strconv.parse_uint(args[0], 10)
-	if !id_ok || id_val == 0 || id_val > uint(max(u32)) {
-		opts.err_msg = "not a session id"
-		return opts, false
-	}
-	opts.id = u32(id_val)
+	opts.ref = args[0]
+	if v, is_id := _parse_id(args[0]); is_id do opts.id = v
 	opts.items = make([dynamic]proto.Act_Batch_Item, context.temp_allocator)
 
 	i := 1

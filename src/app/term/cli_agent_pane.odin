@@ -71,11 +71,12 @@ app_cli_pane :: proc(args: []string) -> int {
 
 @(private = "file")
 Pane_Split_Opts :: struct {
-	tab_id:     u32,
-	session_id: u32,
-	dir_str:    string,
-	ratio_str:  string,
-	cmd_start:  int,
+	tab_id:      u32,
+	session_id:  u32,
+	session_ref: string,
+	dir_str:     string,
+	ratio_str:   string,
+	cmd_start:   int,
 }
 
 @(private = "file")
@@ -93,9 +94,9 @@ _parse_pane_split_opts :: proc(args: []string) -> (opts: Pane_Split_Opts, ok: bo
 			opts.tab_id = u32(v); i += 2
 		case "--session":
 			if i + 1 >= len(args) { fmt.eprintln("missing argument for --session"); return {}, false }
-			s, s_ok := strconv.parse_uint(args[i + 1], 10)
-			if !s_ok || s == 0 { fmt.eprintln("invalid session id"); return {}, false }
-			opts.session_id = u32(s); i += 2
+			opts.session_ref = args[i + 1]
+			if v, is_id := _parse_id(opts.session_ref); is_id do opts.session_id = v
+			i += 2
 		case "--dir":
 			if i + 1 >= len(args) { fmt.eprintln("missing argument for --dir"); return {}, false }
 			opts.dir_str = args[i + 1]; i += 2
@@ -115,6 +116,11 @@ _pane_split :: proc(args: []string) -> int {
 	opts, ok := _parse_pane_split_opts(args)
 	if !ok do return 2
 	session_id := opts.session_id
+	if session_id == 0 && len(opts.session_ref) > 0 {
+		resolved, code := app_session_ref_cli(opts.session_ref)
+		if code != 0 do return code
+		session_id = resolved
+	}
 	if session_id == 0 {
 		spec: proto.Spawn_Msg
 		spawn_args := args[opts.cmd_start:] if opts.cmd_start >= 0 else []string{}

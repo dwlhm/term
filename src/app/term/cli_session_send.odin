@@ -13,7 +13,7 @@ import plat_ipc "../../platform/ipc"
 
 app_cli_session_send :: proc(args: []string) -> int {
 	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {
-		fmt.println("usage: termctl send <id> [text] [options...]")
+		fmt.println("usage: termctl send <id|name> [text] [options...]")
 		return 0
 	}
 	opts, ok := app_cli_parse_send(args)
@@ -28,6 +28,11 @@ app_cli_session_send :: proc(args: []string) -> int {
 	}
 	defer plat_ipc.client_close(&c)
 
+	if len(opts.ref) > 0 {
+		id, rerr := app_session_ref(&c, opts.ref)
+		if rerr.code != 0 do return app_session_ref_fail(rerr)
+		opts.id = id
+	}
 	gen, err := api.api_act_batch(&c, opts.id, opts.items[:], 5 * time.Second)
 	if err.kind != .None do return _fail_exit(err)
 
@@ -58,6 +63,7 @@ _fail_exit :: proc(err: plat_ipc.Error) -> int {
 		case .Bad_Request, .Spawn_Failed: return 1
 		case .Busy, .Unsupported, .Forbidden: return 5
 		case .Timeout: return 3
+		case .Name_Taken: return 2
 		}
 	}
 	return 1

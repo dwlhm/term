@@ -12,6 +12,7 @@ import "core:time"
 
 Cli_Read_Options :: struct {
 	id:          u32,
+	ref:         string,
 	lines:       u32,
 	last:        bool,
 	clean:       bool,
@@ -43,7 +44,7 @@ app_cli_parse_read :: proc(
 	if !has_id {
 		self_id, inside := app_agent_self_id()
 		if !inside {
-			opts.err_msg = "which session? read <id>"
+			opts.err_msg = "which session? read <id|name>"
 			return opts, false
 		}
 		opts.id = self_id

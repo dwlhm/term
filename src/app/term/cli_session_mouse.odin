@@ -1,6 +1,6 @@
 package term
 
-// `termctl mouse [id] click|scroll <col> <row> [--button left|middle|right] [--up|--down] [--json]`:
+// `termctl mouse [id|name] click|scroll <col> <row> [--button left|middle|right] [--up|--down] [--json]`:
 // sends MSG_ACT Act_Mouse to a session when the program has mouse reporting enabled.
 
 import "core:fmt"
@@ -12,6 +12,7 @@ import plat_ipc "../../platform/ipc"
 
 Cli_Mouse_Options :: struct {
 	id:      u32,
+	ref:     string,
 	scroll:  bool,
 	col:     u16,
 	row:     u16,
@@ -38,7 +39,7 @@ app_cli_parse_mouse :: proc(args: []string) -> (opts: Cli_Mouse_Options, ok: boo
 			if !_parse_mouse_flag(args, &i, &opts, &st) do return opts, false
 		} else {
 			if npos >= len(pos) {
-				opts.err_msg = "usage: termctl mouse [id] click|scroll <col> <row> [options]"
+				opts.err_msg = "usage: termctl mouse [id|name] click|scroll <col> <row> [options]"
 				return opts, false
 			}
 			pos[npos] = a
@@ -111,22 +112,18 @@ _parse_mouse_positionals :: proc(pos: []string, opts: ^Cli_Mouse_Options) -> boo
 	action_idx := 0
 	switch len(pos) {
 	case 4:
-		v, ok := _parse_id(pos[0])
-		if !ok {
-			opts.err_msg = "not a session id"
-			return false
-		}
-		opts.id = v
+		opts.ref = pos[0]
+		if v, ok := _parse_id(pos[0]); ok do opts.id = v
 		action_idx = 1
 	case 3:
 		self_id, inside := app_agent_self_id()
 		if !inside {
-			opts.err_msg = "which session? mouse <id> click|scroll <col> <row>"
+			opts.err_msg = "which session? mouse <id|name> click|scroll <col> <row>"
 			return false
 		}
 		opts.id = self_id
 	case:
-		opts.err_msg = "usage: termctl mouse [id] click|scroll <col> <row> [options]"
+		opts.err_msg = "usage: termctl mouse [id|name] click|scroll <col> <row> [options]"
 		return false
 	}
 	switch pos[action_idx] {
@@ -182,6 +179,11 @@ app_cli_session_mouse :: proc(args: []string) -> int {
 	}
 	defer plat_ipc.client_close(&c)
 
+	if len(opts.ref) > 0 {
+		id, rerr := app_session_ref(&c, opts.ref)
+		if rerr.code != 0 do return app_session_ref_fail(rerr)
+		opts.id = id
+	}
 	gen, code := _mouse_send(&c, opts)
 	if code != 0 do return code
 	if opts.as_json {
@@ -241,6 +243,7 @@ _act_cli_fail_exit :: proc(err: plat_ipc.Error, unsupported_msg: string) -> int 
 		case .Timeout:                                return 3
 		case .Exited:                                 return 4
 		case .Busy, .Unsupported, .Forbidden:         return 5
+		case .Name_Taken:                             return 2
 		}
 	}
 	return 1

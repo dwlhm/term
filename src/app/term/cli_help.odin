@@ -22,6 +22,7 @@ SESSION_VERBS := [?]Verb_Help{
 			"Its environment has\nTERM_SESSION_ID=<id> " +
 			"(and TERM_PROGRAM=term). Markers of the agent session that started\n" +
 			"term (CLAUDECODE, CODEX_THREAD_ID, …) are never passed on.\n" +
+			"--name must be unique among live sessions (empty names may repeat).\n" +
 			"--notify <id|self> asks the core to type `[term] session <id> <name> exited <code>`\n" +
 			"or `… is blocked` once into that session's PTY (`self` = $TERM_SESSION_ID).\n" +
 			"Normal results still come from the child via `termctl send`.\n" +
@@ -30,7 +31,7 @@ SESSION_VERBS := [?]Verb_Help{
 	},
 	{
 		"kill",
-		"<id>",
+		"<id|name>",
 		"End the program and remove the session",
 		"",
 	},
@@ -42,7 +43,7 @@ SESSION_VERBS := [?]Verb_Help{
 	},
 	{
 		"resize",
-		"<id> <COLSxROWS>",
+		"<id|name> <COLSxROWS>",
 		"Resize a session no window shows",
 		"",
 	},
@@ -54,7 +55,7 @@ SESSION_VERBS := [?]Verb_Help{
 	},
 	{
 		"read",
-		"[id] [-n lines] [--last] [--block last|<n>|id:<k>] [--clean] [--elements] [--tail] " +
+		"[id|name] [-n lines] [--last] [--block last|<n>|id:<k>] [--clean] [--elements] [--tail] " +
 			"[--until <cond>]… [-t|--timeout <d>] [--output text|json]",
 		"Read screen text, command output, or interactive UI elements",
 		"Never alters session, size, scroll or focus. -n adds history; " +
@@ -69,21 +70,21 @@ SESSION_VERBS := [?]Verb_Help{
 	},
 	{
 		"send",
-		"<id> [text] [--key K] [--click P] [--raw S]…",
+		"<id|name> [text] [--key K] [--click P] [--raw S]…",
 		"Send keystrokes, text, mouse events or raw bytes into session",
 		"Batched atomic input into the session's PTY. " +
 			"Never alters scroll or focus.",
 	},
 	{
 		"mouse",
-		"[id] click|scroll <col> <row> [--button left|middle|right] [--up|--down] [--json]",
+		"[id|name] click|scroll <col> <row> [--button left|middle|right] [--up|--down] [--json]",
 		"Send a mouse click or wheel event to a session with mouse mode enabled",
 		"1-based <col> <row>. Defaults to $TERM_SESSION_ID, left button for click,\n" +
 			"and --down for scroll. Exits 5 when the program does not take the mouse.",
 	},
 	{
 		"lease",
-		"[id] [--pass] [--json]",
+		"[id|name] [--pass] [--json]",
 		"Hold exclusive input lease on a session in the foreground",
 		"Defaults to $TERM_SESSION_ID. Streams Lease_Event lines (or JSON lines\n" +
 			"with --json) until SIGINT/SIGTERM, stdin EOF, or takeover/exit/removal,\n" +
@@ -92,7 +93,7 @@ SESSION_VERBS := [?]Verb_Help{
 	},
 	{
 		"snapshot",
-		"<id> [-n lines] [--json] [--save file]",
+		"<id|name> [-n lines] [--json] [--save file]",
 		"The parsed screen and its elements (for writing programs)",
 		"Never resizes, scrolls or focuses the session. Lists the elements found on it\n" +
 			"(marked by the program: OSC 133, OSC 8; inferred: panels, dialogs, buttons,\n" +
@@ -102,23 +103,23 @@ SESSION_VERBS := [?]Verb_Help{
 	},
 	{
 		"tell",
-		"[session] <text|-> [--urgency low|normal|high|critical] [--timeout d] [--json]\n" +
+		"[id|name] <text|-> [--urgency low|normal|high|critical] [--timeout d] [--json]\n" +
 			"       termctl tell <req> <text|-> [--json]\n" +
 			"       termctl tell <req> --done ok|fail [text|-] [--json] | --cancel [--json]",
 		"Enqueue a task in a session queue, reply in its thread, or finish/cancel it",
-		"IDs are hierarchical: session 54, task 54#7, thread message 54#7.3.\n" +
+		"A session may be named; task ids stay numeric: 54, 54#7, 54#7.3.\n" +
 			"tell never writes to the session's PTY. When the queue cap is full, tell\n" +
 			"is rejected with exit 5. A message from the claimer extends its claim lease;\n" +
 			"--done ok|fail is idempotent.",
 	},
 	{
 		"queue",
-		"[session] [--state pending|claimed|done] [--urgency u] [--json]\n" +
+		"[id|name] [--state pending|claimed|done] [--urgency u] [--json]\n" +
 			"       termctl queue show <req> [--since <msg>] [--json]\n" +
-			"       termctl queue claim [session] [--max n] [--no-wait] [-t d] [--json] | queue claim <req>\n" +
+			"       termctl queue claim [id|name] [--max n] [--no-wait] [-t d] [--json] | queue claim <req>\n" +
 			"       termctl queue release <req> [--json]\n" +
 			"       termctl queue wait <req> [--for reply|done] [--timeout d] [--json]\n" +
-			"       termctl queue set [session] --max-claim n --cap n [--json]",
+			"       termctl queue set [id|name] --max-claim n --cap n [--json]",
 		"Inspect, claim, release, wait on, or configure a session's internal queue",
 		"Claims belong to the worker's origin session ($TERM_SESSION_ID), not the\n" +
 			"connection: reconnecting keeps claims; worker session exit or lease expiry\n" +
@@ -126,13 +127,13 @@ SESSION_VERBS := [?]Verb_Help{
 	},
 	{
 		"signal",
-		"<id> <INT|TERM|HUP|9…>",
+		"<id|name> <INT|TERM|HUP|9…>",
 		"Signal the session's foreground process group (like ^C)",
 		"",
 	},
 	{
 		"cancel",
-		"<id> [-t sec]",
+		"<id|name> [-t sec]",
 		"Interrupt a running command (SIGINT) and wait for the prompt",
 		"",
 	},
@@ -150,13 +151,13 @@ SESSION_VERBS := [?]Verb_Help{
 	},
 	{
 		"tab",
-		"new [--view v] [--group g] [--session id | -- cmd…] | close [id] | rename [id] <name> | --auto | move <tab> --group g | --ungroup",
+		"new [--view v] [--group g] [--session id|name | -- cmd…] | close [id] | rename [id] <name> | --auto | move <tab> --group g | --ungroup",
 		"Manage tabs in the running window of Term.app",
 		"",
 	},
 	{
 		"pane",
-		"split [--tab t] [--dir h|v] [--ratio r] [--session id | -- cmd…] | close [id] | swap <a> <b>",
+		"split [--tab t] [--dir h|v] [--ratio r] [--session id|name | -- cmd…] | close [id] | swap <a> <b>",
 		"Manage panes in the active tab of Term.app",
 		"",
 	},
@@ -206,7 +207,8 @@ app_cli_termctl_help :: proc(args: []string) -> int {
 		fmt.println("  program  List programs in library (termctl program ls [--json])")
 		fmt.println("  studio   Native multi-surface GPU compositor TUI cockpit")
 		fmt.println("  skill    Manage AI agent skill (termctl skill <setup|status|show|remove>)")
-		fmt.println("\nInside a term session, $TERM_SESSION_ID is your own id (termctl whoami).")
+		fmt.println("\nA session ref is an id or an exact live name (termctl new --name; names are unique).")
+		fmt.println("Inside a term session, $TERM_SESSION_ID is your own id (termctl whoami).")
 		fmt.println("Exit codes: 0 ok · 1 error · 2 bad arguments / no core · 3 timed out · 4 exited · 5 rejected")
 		fmt.println("Details: termctl <verb> --help")
 		return 0

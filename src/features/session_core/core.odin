@@ -99,7 +99,7 @@ Core_Session :: struct {
 	input_gen:         u64, // screen gen when input last received
 	prompt_gen:        u64,
 	status_gen:        u64,
-	name_buf:          [64]u8,
+	name_buf:          [CORE_SESSION_NAME_MAX]u8,
 	name_len:          int,
 	ref_table:         [dynamic]Ref_Entry,
 	next_ref_id:       u32,
@@ -110,6 +110,8 @@ Core_Session :: struct {
 	block_gap_id:      [CORE_MAX_VIEWERS]u32,
 	px_cache:          Pixel_Cache,
 }
+
+CORE_SESSION_NAME_MAX :: 64
 
 core_session_name :: proc(s: ^Core_Session) -> string {
 	return string(s.name_buf[:s.name_len])

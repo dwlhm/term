@@ -1,7 +1,7 @@
 package term
 
-// `termctl signal <id> <INT|SIGINT|2|…>` and
-// `termctl resize <id> <COLSxROWS>`.
+// `termctl signal <id|name> <INT|SIGINT|2|…>` and
+// `termctl resize <id|name> <COLSxROWS>`.
 // A signal goes where ^C goes (the foreground job). A resize applies only
 // while no window shows the session: a window leads its size.
 

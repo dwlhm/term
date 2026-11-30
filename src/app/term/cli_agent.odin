@@ -91,8 +91,13 @@ _termctl_session_verb :: proc(args: []string) -> (bool, int) {
 
 @(private = "file")
 _agent_dispatch_target :: proc(args: []string) -> (bool, int) {
-	id, rest, ok := _agent_target(args)
+	ref, rest, ok := _agent_target(args)
 	if !ok do return true, 1
+	c: plat_ipc.Client
+	if code := app_agent_open(&c, false); code != 0 do return true, code
+	defer plat_ipc.client_close(&c)
+	id, err := app_session_ref(&c, ref)
+	if err.code != 0 do return true, app_session_ref_fail(err)
 	switch args[0] {
 	case "cancel": return true, app_cli_session_cancel(id, rest)
 	case "kill":   return true, _agent_kill(id, rest)
@@ -102,28 +107,14 @@ _agent_dispatch_target :: proc(args: []string) -> (bool, int) {
 	return false, 0
 }
 
-// _agent_target: the session a verb acts on. Verbs that only look at a session
-// (read) default to the caller's own ($TERM_SESSION_ID); verbs that change one
-// always need an explicit id.
-_agent_target :: proc(args: []string) -> (id: u32, rest: []string, ok: bool) {
+// _agent_target: the session a verb acts on, as an id or a name. Mutating
+// verbs always need one; read has its own parser and defaults to this shell.
+_agent_target :: proc(args: []string) -> (ref: string, rest: []string, ok: bool) {
 	if len(args) >= 2 {
-		if v, is_id := _parse_id(args[1]); is_id {
-			return v, args[2:], true
-		} else {
-			fmt.eprintln("not a session id")
-			return 0, nil, false
-		}
+		return args[1], args[2:], true
 	}
-	switch args[0] {
-	case "read":
-		if self, inside := app_agent_self_id(); inside {
-			return self, args[1:], true
-		}
-		fmt.eprintfln("which session? %s <id>", args[0])
-	case:
-		fmt.eprintfln("usage: termctl %s <id>", args[0])
-	}
-	return 0, nil, false
+	fmt.eprintfln("usage: termctl %s <id|name>", args[0])
+	return "", nil, false
 }
 
 // app_agent_self_id is the session this process runs in ($TERM_SESSION_ID).
@@ -207,14 +198,20 @@ app_agent_call :: proc(
 	body: []u8,
 	opts := plat_ipc.Call_Opts{},
 	start := false,
-) -> (
-	answer: []u8,
-	code: int,
-) {
+) -> (answer: []u8, code: int) {
 	c: plat_ipc.Client
 	if code = app_agent_open(&c, start); code != 0 do return
 	defer plat_ipc.client_close(&c)
-	a, err := plat_ipc.client_call(&c, kind, body, opts)
+	return app_agent_call_on(&c, kind, body, opts)
+}
+
+app_agent_call_on :: proc(
+	c: ^plat_ipc.Client,
+	kind: u8,
+	body: []u8,
+	opts := plat_ipc.Call_Opts{},
+) -> (answer: []u8, code: int) {
+	a, err := plat_ipc.client_call(c, kind, body, opts)
 	if err.kind != .None do return nil, app_fail(err)
 	return slice.clone(a.body, context.temp_allocator), 0
 }
@@ -241,6 +238,7 @@ app_fail :: proc(err: plat_ipc.Error) -> int {
 		return 2
 	case .Failed:
 		if err.code == plat_ipc.FAIL_TIMEOUT do return AGENT_EXIT_TIMEOUT
+		if proto.Fail_Code(err.code) == .Name_Taken do return 2
 	}
 	return 1
 }

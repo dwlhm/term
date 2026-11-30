@@ -1,6 +1,6 @@
 package term
 
-// CLI handler for `termctl cancel <id> [-t sec]` (spec 4.7, C1–C9).
+// CLI handler for `termctl cancel <id|name> [-t sec]` (spec 4.7, C1–C9).
 
 import "core:fmt"
 import "core:strconv"
@@ -34,7 +34,7 @@ _cancel_parse_args :: proc(args: []string) -> (timeout_sec: int, ok: bool) {
 		arg := args[i]
 		if arg == "-t" || arg == "--timeout" {
 			if i + 1 >= len(args) {
-				fmt.eprintln("usage: termctl cancel <id> [-t sec]")
+				fmt.eprintln("usage: termctl cancel <id|name> [-t sec]")
 				return 0, false
 			}
 			sec, parse_ok := strconv.parse_int(args[i + 1], 10)
@@ -104,6 +104,7 @@ _cancel_fail_exit :: proc(err: plat_ipc.Error, id: u32) -> int {
 		case .Bad_Request, .Spawn_Failed: return 1
 		case .Unsupported, .Forbidden: return 5
 		case .Timeout: return 3
+		case .Name_Taken: return 2
 		}
 	}
 	fmt.eprintfln("term: %s", proto.error_text(err))

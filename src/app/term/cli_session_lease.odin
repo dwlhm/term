@@ -17,6 +17,7 @@ import plat_ipc "../../platform/ipc"
 
 Cli_Lease_Options :: struct {
 	id:      u32,
+	ref:     string,
 	pass:    bool,
 	as_json: bool,
 	err_msg: string,
@@ -60,19 +61,15 @@ app_cli_parse_lease :: proc(args: []string) -> (opts: Cli_Lease_Options, ok: boo
 				opts.err_msg = fmt.tprintf("unexpected argument: %s", a)
 				return opts, false
 			}
-			v, id_ok := _parse_id(a)
-			if !id_ok {
-				opts.err_msg = "not a session id"
-				return opts, false
-			}
-			opts.id = v
+			opts.ref = a
+			if v, id_ok := _parse_id(a); id_ok do opts.id = v
 			has_id = true
 		}
 	}
 	if !has_id {
 		self_id, inside := app_agent_self_id()
 		if !inside {
-			opts.err_msg = "which session? lease <id>"
+			opts.err_msg = "which session? lease <id|name>"
 			return opts, false
 		}
 		opts.id = self_id
@@ -124,6 +121,11 @@ app_cli_session_lease :: proc(args: []string) -> int {
 	}
 	defer plat_ipc.client_close(&c)
 
+	if len(opts.ref) > 0 {
+		id, rerr := app_session_ref(&c, opts.ref)
+		if rerr.code != 0 do return app_session_ref_fail(rerr)
+		opts.id = id
+	}
 	owner := fmt.tprintf("termctl:%d", os.get_pid())
 	if err := api.api_lease(&c, opts.id, owner); err.kind != .None {
 		return _lease_fail_exit(err)

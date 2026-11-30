@@ -31,7 +31,10 @@ app_cli_session_queue :: proc(args: []string) -> int {
 _queue_list :: proc(args: []string) -> int {
 	a, ok := _queue_parse("queue", args, {.Json, .State, .Urgency})
 	if !ok || len(a.words) > 1 do return _queue_usage()
-	sid, sid_ok := _queue_self_or_arg(a.words[:])
+	c: plat_ipc.Client
+	if err := proto.session_open(&c, .Cli, false); err.kind != .None do return _queue_fail(err)
+	defer plat_ipc.client_close(&c)
+	sid, sid_ok := _queue_self_or_arg(&c, a.words[:])
 	if !sid_ok do return 2
 	b: [16]u8
 	w := plat_ipc.wire_writer(b[:])
@@ -40,7 +43,7 @@ _queue_list :: proc(args: []string) -> int {
 		filter_state   = u8(a.state) if .State in a.set else 0,
 		filter_urgency = u8(a.urgency) if .Urgency in a.set else 0,
 	})
-	answer, code := _queue_call(proto.MSG_QUEUE_LIST, plat_ipc.wire_bytes_written(&w))
+	answer, code := _queue_call_on(&c, proto.MSG_QUEUE_LIST, plat_ipc.wire_bytes_written(&w))
 	if code != 0 do return code
 	r := plat_ipc.wire_reader(answer)
 	res := proto.dec_queue_list_res(&r, context.temp_allocator)
@@ -79,6 +82,9 @@ _queue_show :: proc(args: []string) -> int {
 _queue_claim :: proc(args: []string) -> int {
 	a, ok := _queue_parse("queue claim", args, {.Json, .Max, .No_Wait, .Timeout})
 	if !ok || len(a.words) > 1 do return _queue_usage()
+	c: plat_ipc.Client
+	if err := proto.session_open(&c, .Cli, false); err.kind != .None do return _queue_fail(err)
+	defer plat_ipc.client_close(&c)
 	wsid, _ := app_agent_self_id()
 	req := proto.Queue_Claim_Request{
 		worker_session = wsid,
@@ -92,7 +98,7 @@ _queue_claim :: proc(args: []string) -> int {
 		if !parsed do return _queue_bad("queue claim", "expected <session>#<seq>")
 		req.session, req.seq = tid.session, tid.seq
 	} else {
-		sid, sid_ok := _queue_self_or_arg(a.words[:])
+		sid, sid_ok := _queue_self_or_arg(&c, a.words[:])
 		if !sid_ok do return 2
 		req.session = sid
 	}
@@ -100,7 +106,7 @@ _queue_claim :: proc(args: []string) -> int {
 	w := plat_ipc.wire_writer(b[:])
 	proto.enc_queue_claim_req(&w, req)
 	wait := _claim_wait_dur(req)
-	answer, code := _queue_call(proto.MSG_QUEUE_CLAIM, plat_ipc.wire_bytes_written(&w), wait)
+	answer, code := _queue_call_on(&c, proto.MSG_QUEUE_CLAIM, plat_ipc.wire_bytes_written(&w), wait)
 	if code != 0 do return code
 	r := plat_ipc.wire_reader(answer)
 	res := proto.dec_queue_claim_res(&r, context.temp_allocator)
@@ -159,12 +165,15 @@ _queue_set :: proc(args: []string) -> int {
 	if .Max_Claim not_in a.set && .Cap not_in a.set {
 		return _queue_bad("queue set", "pass --max-claim <n> and/or --cap <n>")
 	}
-	sid, sid_ok := _queue_self_or_arg(a.words[:])
+	c: plat_ipc.Client
+	if err := proto.session_open(&c, .Cli, false); err.kind != .None do return _queue_fail(err)
+	defer plat_ipc.client_close(&c)
+	sid, sid_ok := _queue_self_or_arg(&c, a.words[:])
 	if !sid_ok do return 2
 	b: [16]u8
 	w := plat_ipc.wire_writer(b[:])
 	proto.enc_queue_set_req(&w, {session = sid, max_claim = a.max_claim, cap = a.cap})
-	if _, code := _queue_call(proto.MSG_QUEUE_SET, plat_ipc.wire_bytes_written(&w)); code != 0 do return code
+	if _, code := _queue_call_on(&c, proto.MSG_QUEUE_SET, plat_ipc.wire_bytes_written(&w)); code != 0 do return code
 	_print_queue_set(sid, a.max_claim, a.cap, .Json in a.set)
 	return 0
 }

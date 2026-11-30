@@ -67,6 +67,19 @@ _create_notify_fail :: proc(c: ^Core, req: ^ipc.Request, id: u32) -> proto.Fail_
 	return {}
 }
 
+// _named_session finds a live session with that name. Empty names are labels
+// only: many sessions may have one. Names longer than the row buffer are
+// compared after the same truncation the row gets.
+@(private = "file")
+_named_session :: proc(c: ^Core, name: string) -> ^Core_Session {
+	if len(name) == 0 do return nil
+	key := name[:min(len(name), CORE_SESSION_NAME_MAX)]
+	for &s in c.sessions {
+		if s.used && !s.exited && core_session_name(&s) == key do return &s
+	}
+	return nil
+}
+
 @(private = "file")
 _create :: proc(c: ^Core, req: ^ipc.Request) {
 	m: proto.Create_Request
@@ -77,6 +90,11 @@ _create :: proc(c: ^Core, req: ^ipc.Request) {
 	}
 	if reason := core_sync_model_problem(m.caps, m.model); reason != "" {
 		core_viewer_fail(c, req, .Unsupported, reason)
+		return
+	}
+	if taken := _named_session(c, m.spec.name); taken != nil {
+		reason := fmt.tprintf("session named %s already exists (id %d)", m.spec.name, taken.id)
+		core_viewer_fail(c, req, .Name_Taken, reason)
 		return
 	}
 	if m.notify != 0 {

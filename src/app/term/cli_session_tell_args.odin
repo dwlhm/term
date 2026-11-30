@@ -163,17 +163,17 @@ _req_text :: proc(arg: string) -> (string, bool) {
 	return string(data), true
 }
 
-_queue_self_or_arg :: proc(words: []string) -> (sid: u32, ok: bool) {
+_queue_self_or_arg :: proc(c: ^plat_ipc.Client, words: []string) -> (sid: u32, ok: bool) {
 	if len(words) == 1 {
-		id, parsed := _parse_id(words[0])
-		if !parsed {
-			fmt.eprintfln("termctl: not a session id: %q", words[0])
+		id, err := app_session_ref(c, words[0])
+		if err.code != 0 {
+			_ = app_session_ref_fail(err)
 			return 0, false
 		}
 		return id, true
 	}
 	if id, inside := app_agent_self_id(); inside do return id, true
-	fmt.eprintln("termctl: which session? (pass <session> or run inside a term session)")
+	fmt.eprintln("termctl: which session? (pass <id|name> or run inside a term session)")
 	return 0, false
 }
 
@@ -183,7 +183,11 @@ _queue_call :: proc(kind: u8, body: []u8, timeout := plat_ipc.CALL_DEFAULT) -> (
 		return nil, _queue_fail(err)
 	}
 	defer plat_ipc.client_close(&c)
-	a, err := plat_ipc.client_call(&c, kind, body, {timeout = timeout})
+	return _queue_call_on(&c, kind, body, timeout)
+}
+
+_queue_call_on :: proc(c: ^plat_ipc.Client, kind: u8, body: []u8, timeout := plat_ipc.CALL_DEFAULT) -> (answer: []u8, code: int) {
+	a, err := plat_ipc.client_call(c, kind, body, {timeout = timeout})
 	if err.kind != .None do return nil, _queue_fail(err)
 	return slice.clone(a.body, context.temp_allocator), 0
 }
@@ -202,6 +206,7 @@ _queue_fail :: proc(err: plat_ipc.Error) -> int {
 		case .Exited:                    return AGENT_EXIT_EXITED
 		case .Busy, .Forbidden, .Unsupported: return AGENT_EXIT_REJECTED
 		case .Not_Found, .Bad_Request, .Spawn_Failed: return 1
+		case .Name_Taken:                          return 2
 		}
 	}
 	return 1

@@ -33,6 +33,10 @@ test_lease_parse_explicit_and_flags :: proc(t: ^testing.T) {
 	testing.expect_value(t, opts2.id, u32(12))
 	testing.expect_value(t, opts2.pass, false)
 	testing.expect_value(t, opts2.as_json, true)
+
+	named, nok := app_cli_parse_lease({"inbox", "--json"})
+	testing.expect(t, nok)
+	testing.expect_value(t, named.ref, "inbox")
 }
 
 @(test)
@@ -50,8 +54,6 @@ test_lease_parse_default_target_and_errors :: proc(t: ^testing.T) {
 	testing.expect(t, !no_id_ok)
 
 	bad := [][]string{
-		{"0"},
-		{"abc"},
 		{"1", "2"},
 		{"1", "--release"},
 		{"1", "--bogus"},
@@ -84,6 +86,10 @@ test_mouse_parse_click_and_scroll :: proc(t: ^testing.T) {
 	s2, ok3 := app_cli_parse_mouse({"5", "scroll", "1", "1"})
 	testing.expect(t, ok3)
 	testing.expect_value(t, s2.up, false)
+
+	named, nok := app_cli_parse_mouse({"inbox", "click", "3", "2"})
+	testing.expect(t, nok)
+	testing.expect_value(t, named.ref, "inbox")
 }
 
 @(test)

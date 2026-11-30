@@ -1,6 +1,6 @@
 package term
 
-// `termctl snapshot <id>`: the parsed screen and the elements found on
+// `termctl snapshot <id|name>`: the parsed screen and the elements found on
 // it (for writing programs); --save writes it as JSON, which p:screen_load
 // reads back.
 
@@ -14,15 +14,23 @@ import proto "../../features/session_proto"
 import plat_ipc "../../platform/ipc"
 
 app_cli_session_snapshot :: proc(args: []string) -> int {
-	id, history, as_json, save, ok := _parse_snapshot_args(args)
+	id, history, ref, as_json, save, ok := _parse_snapshot_args(args)
 	if !ok {
-		fmt.eprintln("usage: termctl snapshot <id> [-n lines] [--json] [--save file]")
+		fmt.eprintln("usage: termctl snapshot <id|name> [-n lines] [--json] [--save file]")
 		return 1
+	}
+	c: plat_ipc.Client
+	if err := proto.session_open(&c, .Cli, false); err.kind != .None do return app_fail(err)
+	defer plat_ipc.client_close(&c)
+	if len(ref) > 0 {
+		resolved, rerr := app_session_ref(&c, ref)
+		if rerr.code != 0 do return app_session_ref_fail(rerr)
+		id = resolved
 	}
 	b: [16]u8
 	w := plat_ipc.wire_writer(b[:])
 	proto.enc_snapshot_req(&w, {id = id, history = history, since = -1})
-	answer, code := app_agent_call(proto.MSG_SNAPSHOT, plat_ipc.wire_bytes_written(&w))
+	answer, code := app_agent_call_on(&c, proto.MSG_SNAPSHOT, plat_ipc.wire_bytes_written(&w))
 	if code != 0 do return code
 	r := plat_ipc.wire_reader(answer)
 	snap := proto.dec_snapshot(&r, context.temp_allocator)
@@ -46,7 +54,7 @@ app_cli_session_snapshot :: proc(args: []string) -> int {
 }
 
 @(private = "file")
-_parse_snapshot_args :: proc(args: []string) -> (id, history: u32, as_json: bool, save: string, ok: bool) {
+_parse_snapshot_args :: proc(args: []string) -> (id, history: u32, ref: string, as_json: bool, save: string, ok: bool) {
 	rest := args
 	for len(rest) > 0 {
 		switch rest[0] {
@@ -63,10 +71,11 @@ _parse_snapshot_args :: proc(args: []string) -> (id, history: u32, as_json: bool
 			continue
 		}
 		if id != 0 do return
-		id = u32(strconv.parse_uint(rest[0], 10) or_return)
+		ref = rest[0]
+		if v, is_id := _parse_id(ref); is_id do id = v
 		rest = rest[1:]
 	}
-	return id, history, as_json, save, id != 0
+	return id, history, ref, as_json, save, len(ref) > 0
 }
 
 @(private = "file")

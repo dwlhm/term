@@ -29,6 +29,45 @@ test_create_without_caps_only_creates :: proc(t: ^testing.T) {
 	testing.expect(t, tiers_stop(tiers), "tiers end")
 }
 
+@(test)
+test_create_rejects_live_duplicate_name :: proc(t: ^testing.T) {
+	tiers := tiers_start()
+	c: ipc.Client
+	if !testing.expect(t, proto.session_open(&c, .Cli, false).kind == .None, "cli connected") {
+		_ = tiers_stop(tiers)
+		return
+	}
+	spec: proto.Spawn_Msg
+	argv := [?]string{"/bin/cat"}
+	for a, i in argv do spec.argv[i] = a
+	spec.argc, spec.cols, spec.rows, spec.name = len(argv), 80, 24, "inbox"
+	first, err := api.api_new(&c, &spec)
+	if !testing.expectf(t, err.kind == .None && first != 0, "first session %d (%v)", first, err) {
+		ipc.client_close(&c)
+		_ = tiers_stop(tiers)
+		return
+	}
+
+	_, dup := api.api_new(&c, &spec)
+	if !testing.expect(t, dup.kind == .Failed, "duplicate name fails") {
+		_ = cli_kill(first)
+		ipc.client_close(&c)
+		_ = tiers_stop(tiers)
+		return
+	}
+	testing.expectf(t, proto.Fail_Code(dup.code) == .Name_Taken, "code 10, got %d", dup.code)
+	testing.expect_value(t, dup.reason, "session named inbox already exists (id 1)")
+
+	spec.name = ""
+	second, err2 := api.api_new(&c, &spec)
+	if testing.expectf(t, err2.kind == .None && second != 0, "empty names may repeat (%v)", err2) {
+		_ = cli_kill(second)
+	}
+	testing.expect(t, cli_kill(first), "killed first")
+	ipc.client_close(&c)
+	testing.expect(t, tiers_stop(tiers), "tiers end")
+}
+
 @(private = "file")
 _shows :: proc(id: u32, text: string) -> bool {
 	for _ in 0 ..< 100 {

@@ -50,40 +50,45 @@ app_cli_tab :: proc(args: []string) -> int {
 }
 
 @(private = "file")
-_parse_tab_new_opts :: proc(args: []string) -> (view_id, session_id: u32, group_str: string, cmd_start: int, ok: bool) {
+_parse_tab_new_opts :: proc(args: []string) -> (view_id, session_id: u32, session_ref, group_str: string, cmd_start: int, ok: bool) {
 	cmd_start = -1
 	i := 0
 	for i < len(args) {
 		if args[i] == "--" { cmd_start = i; break }
 		switch args[i] {
 		case "--view":
-			if i + 1 >= len(args) { fmt.eprintln("missing argument for --view"); return 0, 0, "", -1, false }
+			if i + 1 >= len(args) { fmt.eprintln("missing argument for --view"); return 0, 0, "", "", -1, false }
 			v, v_ok := strconv.parse_uint(args[i + 1], 10)
-			if !v_ok || v == 0 { fmt.eprintln("invalid view id"); return 0, 0, "", -1, false }
+			if !v_ok || v == 0 { fmt.eprintln("invalid view id"); return 0, 0, "", "", -1, false }
 			view_id = u32(v); i += 2
 		case "--group":
-			if i + 1 >= len(args) { fmt.eprintln("missing argument for --group"); return 0, 0, "", -1, false }
+			if i + 1 >= len(args) { fmt.eprintln("missing argument for --group"); return 0, 0, "", "", -1, false }
 			group_str = args[i + 1]; i += 2
 		case "--session":
-			if i + 1 >= len(args) { fmt.eprintln("missing argument for --session"); return 0, 0, "", -1, false }
-			s, s_ok := strconv.parse_uint(args[i + 1], 10)
-			if !s_ok || s == 0 { fmt.eprintln("invalid session id"); return 0, 0, "", -1, false }
-			session_id = u32(s); i += 2
+			if i + 1 >= len(args) { fmt.eprintln("missing argument for --session"); return 0, 0, "", "", -1, false }
+			session_ref = args[i + 1]
+			if v, is_id := _parse_id(session_ref); is_id do session_id = v
+			i += 2
 		case:
 			fmt.eprintfln("termctl tab new: unexpected option %q", args[i])
-			return 0, 0, "", -1, false
+			return 0, 0, "", "", -1, false
 		}
 	}
-	return view_id, session_id, group_str, cmd_start, true
+	return view_id, session_id, session_ref, group_str, cmd_start, true
 }
 
 @(private = "file")
 _tab_new :: proc(args: []string) -> int {
-	view_id, session_id, group_str, cmd_start, opts_ok := _parse_tab_new_opts(args)
+	view_id, session_id, session_ref, group_str, cmd_start, opts_ok := _parse_tab_new_opts(args)
 	if !opts_ok do return 2
 	if len(group_str) > 0 && !app_ctl_word(group_str) {
 		fmt.eprintln("termctl tab new: a group is one word (no spaces)")
 		return 2
+	}
+	if session_id == 0 && len(session_ref) > 0 {
+		resolved, code := app_session_ref_cli(session_ref)
+		if code != 0 do return code
+		session_id = resolved
 	}
 	if session_id == 0 {
 		spec: proto.Spawn_Msg

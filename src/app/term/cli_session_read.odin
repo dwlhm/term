@@ -6,7 +6,6 @@ package term
 import "core:encoding/json"
 import "core:fmt"
 import "core:os"
-import "core:strconv"
 import "core:strings"
 import "core:time"
 import api "../../features/session_api"
@@ -23,12 +22,8 @@ _parse_read_target :: proc(
 		opts.err_msg = "too many arguments for read"
 		return false
 	}
-	val, ok := strconv.parse_uint(a, 10)
-	if !ok || val == 0 || val > uint(max(u32)) {
-		opts.err_msg = "which session? read <id>"
-		return false
-	}
-	opts.id = u32(val)
+	opts.ref = a
+	if v, is_id := _parse_id(a); is_id do opts.id = v
 	has_id^ = true
 	return true
 }
@@ -40,14 +35,16 @@ app_cli_session_read :: proc(args: []string) -> int {
 		return 2
 	}
 
-	if opts.block.sel != .None do return _cli_read_block(opts)
-
 	c: plat_ipc.Client
-	if err := proto.session_open(&c, .Cli, false); err.kind != .None {
-		return app_fail(err)
-	}
+	if err := proto.session_open(&c, .Cli, false); err.kind != .None do return app_fail(err)
 	defer plat_ipc.client_close(&c)
 
+	if len(opts.ref) > 0 {
+		id, rerr := app_session_ref(&c, opts.ref)
+		if rerr.code != 0 do return app_session_ref_fail(rerr)
+		opts.id = id
+	}
+	if opts.block.sel != .None do return _cli_read_block(&c, opts)
 	if opts.tail || opts.until_count > 0 {
 		return _cli_read_tail(&c, opts)
 	}

@@ -6,14 +6,14 @@ import "core:testing"
 
 @(test)
 test_RD3_read_missing_session_error :: proc(t: ^testing.T) {
-	// Outside term session, reading without ID must error "which session? read <id>"
+	// Outside term session, reading without a ref must error "which session? read <id|name>"
 	orig_id := os.get_env("TERM_SESSION_ID", context.temp_allocator)
 	os.unset_env("TERM_SESSION_ID")
 	defer if len(orig_id) > 0 do os.set_env("TERM_SESSION_ID", orig_id)
 
 	opts, ok := app_cli_parse_read({})
 	testing.expect(t, !ok, "fails without ID when not inside term")
-	testing.expect_value(t, opts.err_msg, "which session? read <id>")
+	testing.expect_value(t, opts.err_msg, "which session? read <id|name>")
 }
 
 @(test)

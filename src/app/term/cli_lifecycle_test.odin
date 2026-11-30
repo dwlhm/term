@@ -14,12 +14,15 @@ test_U1_unknown_verb_lists_verbs :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_U4_bad_session_id_rejected :: proc(t: ^testing.T) {
-	bad_ids := []string{"abc", "-1", "0", "99999999999"}
-	for id_str in bad_ids {
-		_, _, ok := _agent_target([]string{"kill", id_str})
-		testing.expect(t, !ok, "invalid id rejected")
+test_U4_bad_session_ref_rejected :: proc(t: ^testing.T) {
+	bad_refs := []string{"", "0", "99999999999"}
+	for ref in bad_refs {
+		_, err := session_ref_from_rows(nil, ref)
+		testing.expectf(t, err.code != 0, "invalid ref %q rejected", ref)
 	}
+	_, err := session_ref_from_rows(nil, "ghost")
+	testing.expect_value(t, err.msg, "no session named ghost")
+	testing.expect_value(t, err.code, 1)
 }
 
 @(test)

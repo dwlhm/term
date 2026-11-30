@@ -16,12 +16,13 @@ The CLI documents itself, so this file only says where to look:
 | The socket protocol (any program can use it) | [`docs/PROTOCOL.md`](PROTOCOL.md) |
 
 Interacting with another session uses non-invasive reading and atomic sending:
-- `termctl read [id] --until finish` waits reactively for the next command finish (repeatable `--until`: `prompt`, `running`, `blocked`, `finish`, `exit`, `idle:<dur>`, `text:<regex>`).
-- `termctl read [id] --last` retrieves clean command output.
-- `termctl send [id] "command" --key Enter` sends input directly to the PTY.
-- `termctl mouse [id] click|scroll <col> <row> [--button left|middle|right] [--up|--down]` sends mouse input when the program enables mouse reporting (exits 5 otherwise).
-- `termctl lease [id] [--pass] [--json]` holds an exclusive input lease in the foreground, streaming lease events until SIGINT/SIGTERM or stdin EOF (releases with flush).
-- `termctl tell <id> "task"` asks a session and waits for its answer; a
+- A session ref is its numeric id or the exact name given to `termctl new --name`. Names must be unique among live sessions; an unknown name exits 1, an ambiguous one exits 2.
+- `termctl read [id|name] --until finish` waits reactively for the next command finish (repeatable `--until`: `prompt`, `running`, `blocked`, `finish`, `exit`, `idle:<dur>`, `text:<regex>`).
+- `termctl read [id|name] --last` retrieves clean command output.
+- `termctl send [id|name] "command" --key Enter` sends input directly to the PTY.
+- `termctl mouse [id|name] click|scroll <col> <row> [--button left|middle|right] [--up|--down]` sends mouse input when the program enables mouse reporting (exits 5 otherwise).
+- `termctl lease [id|name] [--pass] [--json]` holds an exclusive input lease in the foreground, streaming lease events until SIGINT/SIGTERM or stdin EOF (releases with flush).
+- `termctl tell [id|name] "task"` asks a session and waits for its answer; a
   worker there takes it with `termctl next` and ends it with
   `termctl answer <request> "result"` (no worker waiting: rejected, exit 5).
 - `term split <right|down> [id]` and `term tab [id]` control GUI window layout.
@@ -71,7 +72,9 @@ An agent can spawn other agents as background sessions and let them report back:
    termctl new --name reviewer --notify self -d ~/project/repo -e TERM_PARENT=$TERM_SESSION_ID -- claude -p "review the diff"
    ```
 
-   The child learns where to report from `$TERM_PARENT`; `--name` is only a label.
+   The child learns where to report from `$TERM_PARENT`; a nonempty `--name` is
+   a unique, reusable handle for the same session, so `termctl read reviewer`
+   works wherever `termctl read <id>` did. A second live `reviewer` is refused.
    `--notify self` (or a numeric session id) asks the core to type one line into the
    parent's PTY if the child exits or becomes blocked, so a child that dies or hangs
    before reporting is not silently missed. The core sends it only to a session the
@@ -91,9 +94,9 @@ An agent can spawn other agents as background sessions and let them report back:
 
    ```bash
    termctl ls                        # state per session: running | blocked | prompt | exit
-   termctl read 7 --last             # clean output of the last command
-   termctl read 7 -n 40              # same, plus 40 lines of history
-   termctl read 7 --until finish -t 2m   # wait only when the result is needed
+   termctl read reviewer --last      # clean output of the last command
+   termctl read reviewer -n 40       # same, plus 40 lines of history
+   termctl read reviewer --until finish -t 2m  # wait only when needed
    ```
 
    `--until blocked` and `--until exit` work the same way.
