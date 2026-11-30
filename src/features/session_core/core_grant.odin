@@ -1,7 +1,8 @@
 package feature_session_core
 
 // Grants (D15, D21): what each connection may do. The built-in local
-// transport gives a client of the same uid everything (CORE_CONTRACT_LOCAL); a
+// transport gives a client of the same uid everything (CORE_CONTRACT_LOCAL,
+// without local_only: that flag only limits the grants it derives); a
 // connection may narrow its own grant (MSG_NARROW), never widen it. Every
 // request passes core_viewer_allowed before it is handled; session rows reach
 // only the clients whose grant covers the session.
@@ -22,12 +23,12 @@ Principal :: struct {
 CORE_PRINCIPAL_LOCAL :: "local"
 
 CORE_CONTRACT_LOCAL :: proto.Contract{
-	spawn   = {omitted = false, rule = {max = {present = true, limit = max(u32)}, expiry = {use_limit = .Unlimited, local_only = true}}},
-	observe = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, local_only = true}}},
-	act     = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, local_only = true}}},
-	kill    = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, local_only = true}}},
-	shape   = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, local_only = true}}},
-	message = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, local_only = true}}},
+	spawn   = {omitted = false, rule = {max = {present = true, limit = max(u32)}, expiry = {use_limit = .Unlimited}}},
+	observe = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited}}},
+	act     = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited}}},
+	kill    = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited}}},
+	shape   = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited}}},
+	message = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited}}},
 }
 
 CORE_CONTRACT_NONE :: proto.Contract{
@@ -136,12 +137,14 @@ core_viewer_narrow :: proc(c: ^Core, req: ^ipc.Request) {
 	v := core_viewer_of(c, req.peer)
 	if v == nil do return
 	cid := core_client_id(v.peer)
+	kind_after := v.guest_kind
+	if m.remote do kind_after = .Remote
 	if v.guest_kind == .Remote && !m.remote {
 		_narrow_deny(c, req, v, "a remote connection cannot become local")
 		return
 	}
 	left := proto.contract_remaining(v.contract, time.Duration(_now() - v.granted_at))
-	if !proto.contract_within(m.contract, left, v.guest_kind) {
+	if !proto.contract_within(m.contract, left, kind_after) {
 		_narrow_deny(c, req, v, "a client may only narrow its grant")
 		return
 	}
@@ -162,7 +165,7 @@ core_viewer_narrow :: proc(c: ^Core, req: ^ipc.Request) {
 	}
 	if len(m.principal) > 0 do v.principal = principal_of(m.principal)
 	v.contract, v.granted_at, v.local = kept, _now(), false
-	if m.remote do v.guest_kind = .Remote
+	v.guest_kind = kind_after
 	core_audit(c, {event = "narrow", client = cid, principal = principal_text(&v.principal), kind = req.kind, remote = m.remote})
 	ipc.reply(&c.srv, req^)
 }

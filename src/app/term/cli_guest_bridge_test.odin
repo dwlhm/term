@@ -107,7 +107,7 @@ test_guest_bridge_narrows_argv_name_not_ssh_original_command :: proc(t: ^testing
 	testing.expect(t, cap.m.remote, "an inbound bridge asks for a Remote connection")
 	testing.expect(t, !cap.m.contract.observe.omitted, "observe comes from the grant file")
 	testing.expect(t, cap.m.contract.act.omitted, "act is not in the grant file")
-	testing.expect(t, cap.m.contract.observe.rule.expiry.local_only, "the local transport accepts the expiry")
+	testing.expect(t, !cap.m.contract.observe.rule.expiry.local_only, "a loaded grant is not forced local_only")
 }
 
 @(test)
@@ -145,4 +145,29 @@ test_guest_bridge_help_names_the_forced_command_recipe :: proc(t: ^testing.T) {
 _bridge_help_capture :: proc(data: rawptr) -> int {
 	_ = data
 	return app_cli_guest_bridge({"--help"})
+}
+
+@(test)
+test_grant_load_gives_a_remote_exactly_the_grant :: proc(t: ^testing.T) {
+	e := _grant_env_push()
+	defer _grant_env_pop(e)
+	soon := time.to_unix_nanoseconds(time.now()) + i64(10 * time.Minute)
+	testing.expect(t, _bridge_write("capped", grant_source({"act:sessions=1"}, "1h", soon, false)))
+	testing.expect(t, _bridge_write("shorter", grant_source({"act:sessions=1"}, "5m", soon, false)))
+	testing.expect(t, _bridge_write("private", grant_source({"act:sessions=1"}, "never", 0, true)))
+	act1 := proto.Guest_Req{cls = .Act, session_id = 1}
+	act2 := proto.Guest_Req{cls = .Act, session_id = 2}
+	capped, _ := grant_load(_grant_test_path("capped"))
+	if !testing.expect(t, capped.ok, capped.err) do return
+	exp := capped.contract.act.rule.expiry
+	testing.expect(t, !exp.local_only, "no local_only is forced")
+	testing.expect(t, exp.duration > 9 * time.Minute && exp.duration <= 10 * time.Minute, "the absolute deadline caps a longer duration")
+	testing.expect(t, proto.contract_allows(capped.contract, act1, .Remote), "a Remote may act on the granted session")
+	testing.expect(t, !proto.contract_allows(capped.contract, act2, .Remote), "but not on another")
+	shorter, _ := grant_load(_grant_test_path("shorter"))
+	testing.expect_value(t, shorter.contract.act.rule.expiry.duration, 5 * time.Minute)
+	local, _ := grant_load(_grant_test_path("private"))
+	testing.expect(t, local.contract.act.rule.expiry.local_only, "a `never` grant stays local_only")
+	testing.expect(t, !proto.contract_allows(local.contract, act1, .Remote), "and gives a Remote nothing")
+	testing.expect(t, proto.contract_allows(local.contract, act1, .Local), "while a Local keeps it")
 }

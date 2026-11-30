@@ -22,7 +22,6 @@ LEGACY_IDS :: [2]u32{11, 22}
 @(private = "file")
 _mask :: proc(j: int) -> u8 { return u8(1) << u8(j) }
 
-@(private = "file")
 _field :: proc(i: int) -> Oracle_Field {
 	if i == 0 do return {}
 	v := i - 1
@@ -42,7 +41,6 @@ _bit_of :: proc(t: Oracle_Target) -> int {
 	return 3
 }
 
-@(private = "file")
 _allows :: proc(m: Oracle_Field, t: Oracle_Target) -> bool {
 	bit := _bit_of(t)
 	in_ids, in_owned := false, false
@@ -53,7 +51,6 @@ _allows :: proc(m: Oracle_Field, t: Oracle_Target) -> bool {
 	return m.any || (m.own && t.own) || in_ids || (in_owned && t.own)
 }
 
-@(private = "file")
 _empty :: proc(m: Oracle_Field) -> bool { return !m.any && !m.own && m.ids == 0 && m.owned == 0 }
 
 @(private = "file")
@@ -88,7 +85,6 @@ _within :: proc(a, b: Oracle_Field) -> bool {
 	return true
 }
 
-@(private = "file")
 _enumerated_within :: proc(a, b: Oracle_Field) -> bool {
 	for t in ORACLE_TARGETS {
 		if _allows(a, t) && !_allows(b, t) do return false
@@ -96,7 +92,6 @@ _enumerated_within :: proc(a, b: Oracle_Field) -> bool {
 	return true
 }
 
-@(private = "file")
 _to_proto :: proc(m: Oracle_Field, plain, owned: []proto.Session_Target) -> proto.Sessions_Field {
 	n, k := 0, 0
 	for j in 0 ..< 3 {
@@ -116,7 +111,6 @@ _to_proto :: proc(m: Oracle_Field, plain, owned: []proto.Session_Target) -> prot
 @(private = "file")
 _req :: proc(t: Oracle_Target) -> proto.Guest_Req { return {cls = .Act, target_own = t.own, session_id = t.id} }
 
-@(private = "file")
 _report :: proc(label: string, cases: int, start: i64) {
 	ms := f64(time.tick_now()._nsec - start) / 1_000_000
 	fmt.printf("%s: %d cases, %.2f ms\n", label, cases, ms)

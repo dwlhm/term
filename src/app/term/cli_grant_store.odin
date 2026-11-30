@@ -179,28 +179,22 @@ _grant_classes :: proc(c: proto.Contract, allocator := context.temp_allocator) -
 	return out[:]
 }
 
-// A loaded grant is narrowed by a bridge while it still holds the local
-// transport's contract, so every expiry must be local_only like that one.
+// The deadline of a loaded grant is absolute: no class outlives it, and a
+// shorter relative duration of its own is kept.
 @(private = "file")
 _grant_set_remaining :: proc(c: ^proto.Contract, left: time.Duration) {
-	if !c.spawn.omitted {
-		c.spawn.rule.expiry.duration, c.spawn.rule.expiry.local_only = left, true
-	}
-	if !c.observe.omitted {
-		c.observe.rule.expiry.duration, c.observe.rule.expiry.local_only = left, true
-	}
-	if !c.act.omitted {
-		c.act.rule.expiry.duration, c.act.rule.expiry.local_only = left, true
-	}
-	if !c.kill.omitted {
-		c.kill.rule.expiry.duration, c.kill.rule.expiry.local_only = left, true
-	}
-	if !c.shape.omitted {
-		c.shape.rule.expiry.duration, c.shape.rule.expiry.local_only = left, true
-	}
-	if !c.message.omitted {
-		c.message.rule.expiry.duration, c.message.rule.expiry.local_only = left, true
-	}
+	_grant_cap(c.spawn.omitted, &c.spawn.rule.expiry, left)
+	_grant_cap(c.observe.omitted, &c.observe.rule.expiry, left)
+	_grant_cap(c.act.omitted, &c.act.rule.expiry, left)
+	_grant_cap(c.kill.omitted, &c.kill.rule.expiry, left)
+	_grant_cap(c.shape.omitted, &c.shape.rule.expiry, left)
+	_grant_cap(c.message.omitted, &c.message.rule.expiry, left)
+}
+
+@(private = "file")
+_grant_cap :: proc(omitted: bool, e: ^proto.Expiry_Field, left: time.Duration) {
+	if omitted do return
+	if e.duration == 0 || e.duration > left do e.duration = left
 }
 
 @(private = "file")

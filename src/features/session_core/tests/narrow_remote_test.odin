@@ -11,7 +11,6 @@ import "core:testing"
 import proto "../../session_proto"
 import ipc "../../../platform/ipc"
 
-@(private = "file")
 _narrow_remote :: proc(conn: ^Cli, c: proto.Contract, principal: string, remote: bool) -> (code: proto.Fail_Code, reason: string) {
 	b: [4096]u8
 	w := ipc.wire_writer(b[:])
@@ -23,7 +22,6 @@ _narrow_remote :: proc(conn: ^Cli, c: proto.Contract, principal: string, remote:
 	return cli_fail_code(f.payload), cli_fail_reason(f.payload)
 }
 
-@(private = "file")
 _read_body :: proc(id: u32) -> [8]u8 {
 	return {0 = u8(id), 1 = u8(id >> 8), 2 = u8(id >> 16), 3 = u8(id >> 24)}
 }
