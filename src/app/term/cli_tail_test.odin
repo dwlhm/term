@@ -14,21 +14,22 @@ test_until_parse_valid_and_repeated :: proc(t: ^testing.T) {
 		"1", "--until", "prompt", "--until", "running", "--until", "blocked",
 		"--until", "finish", "--until", "exit",
 		"--until", "idle:500ms", "--until=idle:2s", "--until", "idle:1m",
-		"--until", "text:^done [0-9]+", "-t", "5s",
+		"--until", "text:^done [0-9]+", "--until", "idle", "-t", "5s",
 	})
 	testing.expect(t, ok, opts.err_msg)
-	testing.expect_value(t, opts.until_count, 9)
+	testing.expect_value(t, opts.until_count, 10)
 	testing.expect_value(t, opts.untils[0].kind, Read_Until_Kind.Prompt)
 	testing.expect_value(t, opts.untils[1].kind, Read_Until_Kind.Running)
 	testing.expect_value(t, opts.untils[2].kind, Read_Until_Kind.Blocked)
 	testing.expect_value(t, opts.untils[3].kind, Read_Until_Kind.Finish)
 	testing.expect_value(t, opts.untils[4].kind, Read_Until_Kind.Exit)
-	testing.expect_value(t, opts.untils[5].kind, Read_Until_Kind.Idle)
+	testing.expect_value(t, opts.untils[5].kind, Read_Until_Kind.Quiet)
 	testing.expect_value(t, opts.untils[5].idle_dur, 500 * time.Millisecond)
 	testing.expect_value(t, opts.untils[6].idle_dur, 2 * time.Second)
 	testing.expect_value(t, opts.untils[7].idle_dur, 60 * time.Second)
 	testing.expect_value(t, opts.untils[8].kind, Read_Until_Kind.Text)
 	testing.expect_value(t, opts.untils[8].raw, "text:^done [0-9]+")
+	testing.expect_value(t, opts.untils[9].kind, Read_Until_Kind.Agent_Idle)
 	testing.expect_value(t, opts.timeout_sec, 5.0)
 }
 
@@ -84,7 +85,6 @@ test_until_rejects_unknown_broken_regex_and_duration :: proc(t: ^testing.T) {
 	bad := [][]string{
 		{"1", "--until"},
 		{"1", "--until", "ready"},
-		{"1", "--until", "idle"},
 		{"1", "--until", "text"},
 		{"1", "--until", "idle:"},
 		{"1", "--until", "idle:0s"},
@@ -192,6 +192,24 @@ test_until_regex_and_idle_matching :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_until_agent_idle_matches_idle_state :: proc(t: ^testing.T) {
+	opts, ok := app_cli_parse_read({"1", "--until", "idle"})
+	testing.expect(t, ok, opts.err_msg)
+
+	running := proto.Snapshot{state = .Running, source = .Pgrp}
+	no_match := _match_snap_cond(opts, &running, 0)
+	testing.expect(t, !no_match.matched, "idle condition waits while running")
+
+	idle := proto.Snapshot{state = .Idle, source = .Osc7501}
+	match := _match_snap_cond(opts, &idle, 0)
+	testing.expect(t, match.matched, "idle condition matches agent-idle state")
+	testing.expect_value(t, match.cond.raw, "idle")
+
+	initial, done := _check_initial(opts, &idle, 0)
+	testing.expect(t, done && initial == 0, "idle condition stops immediately if already idle")
+}
+
+@(test)
 test_tail_settle_action_retries_only_core_timeout :: proc(t: ^testing.T) {
 	testing.expect_value(t, _tail_settle_action({kind = .None}), Tail_Settle_Action.Proceed)
 
@@ -214,4 +232,19 @@ test_tail_settle_action_retries_only_core_timeout :: proc(t: ^testing.T) {
 	for err in fatal_errs {
 		testing.expect_value(t, _tail_settle_action(err), Tail_Settle_Action.Fail)
 	}
+}
+
+@(test)
+test_ls_cells_show_app_kind_and_msg :: proc(t: ^testing.T) {
+	row := proto.Session_Row{
+		id = 7, name = "rev", state = .Blocked, app = "opencode", kind = "permission", status = "needs approval",
+		cols = 80, rows = 24,
+	}
+	cells := _cli_cells(row)
+	testing.expect_value(t, cells[0], "7")
+	testing.expect_value(t, cells[1], "blocked (permission)")
+	testing.expect_value(t, cells[5], "80x24") // older columns keep their position
+	testing.expect_value(t, cells[10], "opencode")
+	testing.expect_value(t, cells[9], "rev")
+	testing.expect_value(t, cells[CLI_COLUMNS - 1], "needs approval")
 }

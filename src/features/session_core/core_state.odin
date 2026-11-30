@@ -37,6 +37,8 @@ Session_SM :: struct {
 	pgrp:               Pgrp_Kind,
 	osc133:             Osc133_Mark,
 	osc7501:            Osc7501_Mark,
+	report:             extension.Program_Status,
+	report_from_child:  bool,
 	suspect:            bool,
 	finish_seq:         u32,
 	has_finish_code:    bool,
@@ -72,7 +74,10 @@ _is_133_prompt :: proc(o: Osc133_Mark) -> bool {
 resolve_state :: proc(pg: Pgrp_Kind, o133: Osc133_Mark, o7501: Osc7501_Mark) -> proto.Session_State {
 	if o7501 == .Blocked do return .Blocked
 	if o7501 == .Working do return .Running
-	if _is_7501_prompt(o7501) && pg == .Shell do return .Prompt
+	if _is_7501_prompt(o7501) {
+		if pg == .Child do return .Idle
+		return .Prompt
+	}
 	if o133 == .C do return .Running
 	if _is_133_prompt(o133) && pg == .Shell do return .Prompt
 	if pg == .Child do return .Running
@@ -81,14 +86,15 @@ resolve_state :: proc(pg: Pgrp_Kind, o133: Osc133_Mark, o7501: Osc7501_Mark) -> 
 
 resolve_source :: proc(pg: Pgrp_Kind, o133: Osc133_Mark, o7501: Osc7501_Mark) -> proto.State_Source {
 	if o7501 == .Blocked || o7501 == .Working do return .Osc7501
-	if _is_7501_prompt(o7501) && pg == .Shell do return .Osc7501
+	if _is_7501_prompt(o7501) do return .Osc7501
 	if o133 == .C do return .Osc133
 	if _is_133_prompt(o133) && pg == .Shell do return .Osc133
 	return .Pgrp
 }
 
 finish_delta :: proc(old_s, new_s: proto.Session_State) -> u8 {
-	if (old_s == .Running || old_s == .Blocked) && new_s == .Prompt do return 1
+	if old_s != .Running && old_s != .Blocked do return 0
+	if new_s == .Prompt || new_s == .Idle do return 1
 	return 0
 }
 
@@ -117,6 +123,10 @@ sm_apply_osc133 :: proc(sm: ^Session_SM, m: Osc133_Mark, has_code: bool, code: i
 	prev := sm.state
 	fd := finish_delta(prev, new_s)
 	sm.osc133, sm.osc7501 = m, next7501
+	if next7501 == .None {
+		sm.report = {}
+		sm.report_from_child = false
+	}
 	sm.state, sm.source, sm.suspect = new_s, new_src, false
 	f_has := fd == 1 && m == .D && has_code
 	f_code := code if f_has else 0
@@ -125,9 +135,17 @@ sm_apply_osc133 :: proc(sm: ^Session_SM, m: Osc133_Mark, has_code: bool, code: i
 	return {prev, new_s, new_src, false, fd, f_has, f_code, f_st}
 }
 
-sm_apply_osc7501 :: proc(sm: ^Session_SM, st: extension.Program_State) -> State_Step {
+sm_apply_osc7501 :: proc(sm: ^Session_SM, status: extension.Program_Status) -> State_Step {
 	if sm.state == .Exit do return _noop_step(sm)
+	st := status.state
 	next7501 := _map_7501(st)
+	if next7501 == .None {
+		sm.report = {}
+		sm.report_from_child = false
+	} else {
+		sm.report = status
+		sm.report_from_child = sm.pgrp == .Child
+	}
 	next133 := Osc133_Mark.None if (_is_7501_prompt(next7501) && sm.pgrp == .Shell && sm.osc133 == .C) else sm.osc133
 	new_s := resolve_state(sm.pgrp, next133, next7501)
 	new_src := resolve_source(sm.pgrp, next133, next7501)
@@ -161,15 +179,22 @@ sm_apply_pgrp :: proc(sm: ^Session_SM, pg: Pgrp_Kind) -> State_Step {
 	prev := sm.state
 	if pg == .Child {
 		next133 := Osc133_Mark.None if _is_133_prompt(sm.osc133) else sm.osc133
-		next7501 := Osc7501_Mark.None if _is_7501_prompt(sm.osc7501) else sm.osc7501
+		next7501 := sm.osc7501
+		if !sm.report_from_child && _is_7501_prompt(next7501) do next7501 = .None
 		new_s, new_src := resolve_state(.Child, next133, next7501), resolve_source(.Child, next133, next7501)
 		sm.pgrp, sm.osc133, sm.osc7501 = .Child, next133, next7501
+		if next7501 == .None {
+			sm.report = {}
+			sm.report_from_child = false
+		}
 		sm.state, sm.source, sm.suspect = new_s, new_src, false
 		return {prev, new_s, new_src, false, 0, false, 0, .None}
 	}
-	new_s, new_src := resolve_state(.Shell, sm.osc133, sm.osc7501), resolve_source(.Shell, sm.osc133, sm.osc7501)
+	new_s, new_src := resolve_state(.Shell, sm.osc133, .None), resolve_source(.Shell, sm.osc133, .None)
 	fd := finish_delta(prev, new_s)
-	sm.pgrp, sm.state, sm.source, sm.suspect = .Shell, new_s, new_src, false
+	sm.pgrp, sm.osc7501 = .Shell, .None
+	sm.report, sm.report_from_child = {}, false
+	sm.state, sm.source, sm.suspect = new_s, new_src, false
 	f_st := proto.Finish_Status.Ok if fd == 1 else proto.Finish_Status.None
 	if fd == 1 do _record_finish(sm, false, 0, .Ok)
 	return {prev, new_s, new_src, false, fd, false, 0, f_st}
@@ -188,8 +213,19 @@ sm_settle_to_prompt :: proc(sm: ^Session_SM) -> State_Step {
 	prev := sm.state
 	fd := finish_delta(prev, .Prompt)
 	sm.osc133, sm.osc7501 = .None, .None
+	sm.report, sm.report_from_child = {}, false
 	sm.state, sm.source, sm.suspect = .Prompt, .Pgrp, false
 	f_st := proto.Finish_Status.Ok if fd == 1 else proto.Finish_Status.None
 	if fd == 1 do _record_finish(sm, false, 0, .Ok)
 	return {prev, .Prompt, .Pgrp, false, fd, false, 0, f_st}
+}
+
+// sm_notify_state is the --notify line a 7501 step earns, or .Prompt for none:
+// blocked on entry, idle only after the program itself reported (a freshly
+// started agent's first idle is silent).
+sm_notify_state :: proc(prev_source: proto.State_Source, step: State_Step) -> proto.Session_State {
+	if step.prev_state == step.state do return .Prompt
+	if step.state == .Blocked do return .Blocked
+	if step.state == .Idle && prev_source == .Osc7501 do return .Idle
+	return .Prompt
 }

@@ -54,13 +54,14 @@ _state_rank :: proc(e: ^sess_feat.Detached_Session_Entry) -> int {
 	switch e.state {
 	case .Blocked: return 0
 	case .Running: return 1
-	case .Prompt:  return 2
-	case .Exit:    return 3
+	case .Idle:    return 2
+	case .Prompt:  return 3
+	case .Exit:    return 4
 	}
-	return 4
+	return 5
 }
 
-// _by_session orders attention first, then Blocked, Running, Prompt, Exit, then id.
+// _by_session orders attention first, then Blocked, Running, Idle, Prompt, Exit, then id.
 @(private = "file")
 _by_session :: proc(src: Command_Center_Sources, a, b: Command_Center_Row) -> bool {
 	ea := sess_feat.session_registry_find(src.sessions, a.session_id)

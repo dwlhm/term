@@ -56,7 +56,7 @@ _dec_snapshot_head :: proc(r: ^ipc.Wire_Reader, m: ^Snapshot) {
 	m.history_truncated = ipc.wr_bool(r)
 	m.input_gen, m.prompt_gen, m.status_gen = ipc.wr_u64(r), ipc.wr_u64(r), ipc.wr_u64(r)
 	st := ipc.wr_u8(r)
-	if st < u8(Session_State.Prompt) || st > u8(Session_State.Exit) do r.ok = false
+	if st < u8(Session_State.Prompt) || st > u8(Session_State.Idle) do r.ok = false
 	m.state = Session_State(st)
 	src := ipc.wr_u8(r)
 	if src < u8(State_Source.Pgrp) || src > u8(State_Source.Exit) do r.ok = false

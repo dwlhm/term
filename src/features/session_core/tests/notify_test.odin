@@ -81,6 +81,30 @@ test_notify_reports_blocked_once :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_notify_reports_idle_after_work :: proc(t: ^testing.T) {
+	tiers, v, s, parent, ok := _new_parent(t)
+	if !testing.expect(t, ok, "parent session") do return
+	defer _close_parent(tiers, v)
+
+	conn, connected := _conn(t)
+	if !connected do return
+	defer cli_close(&conn)
+
+	// The first idle (agent start) is silent; idle after working is reported.
+	// exec + a pause: the reports must come from a foreground program the core
+	// already knows is not the shell, or they are dropped.
+	script := `exec /usr/bin/perl -e '$|=1; select(undef,undef,undef,1.5); for my $s ("idle","working","idle") { print "\e]7501;state=$s\a"; select(undef,undef,undef,0.3) } sleep 100'`
+	child, err := _spawn_child(&conn.c, "agent", script, parent)
+	if !testing.expect(t, err.kind == .None, "child created") do return
+	want := fmt.tprintf("[term] session %d agent is idle", child)
+	testing.expectf(t, view_wait_screen(v, s, want, 15000), "parent saw %q", want)
+	view_pump(v, 1000) // past the last report, so a second line would show
+	got := _count(screen_text(s), "is idle")
+	testing.expectf(t, got == 1, "exactly one idle line, got %d", got)
+	_ = cli_kill(child)
+}
+
+@(test)
 test_notify_missing_target_is_refused :: proc(t: ^testing.T) {
 	tiers := tiers_start()
 	defer testing.expect(t, tiers_stop(tiers), "tiers end")

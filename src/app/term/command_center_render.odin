@@ -125,6 +125,7 @@ command_center_props :: proc(
 				case .Blocked: state_str, dot_col = "blocked", ui.COLOR_CHROME_WARNING
 				case .Running: state_str, dot_col = "running", ui.COLOR_CHROME_ACCENT
 				case .Prompt:  state_str, dot_col = "prompt", ui.COLOR_CHROME_TEXT_FAINT
+				case .Idle:    state_str, dot_col = "idle", ui.COLOR_CHROME_WARNING
 				case .Exit:    state_str, dot_col = "exit", ui.COLOR_CHROME_DANGER
 				}
 				if entry.attention do dot_col = ui.COLOR_CHROME_WARNING

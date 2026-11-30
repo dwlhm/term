@@ -1,6 +1,6 @@
 package term
 
-// `termctl new [-d dir] [-s COLSxROWS] [-e KEY=VAL]… [--notify id|self] [--clean-env] [-- prog args…]`:
+// `termctl new [-d dir] [-s COLSxROWS] [-e KEY=VAL]… [--notify id|name|self] [--clean-env] [-- prog args…]`:
 // the core creates the session and the CLI prints its id. Without a program
 // the session runs $SHELL; -e entries win over the inherited environment, and
 // --clean-env inherits only the user, locale, paths and Term's own variables.
@@ -43,29 +43,22 @@ _add_env :: proc(spec: ^proto.Spawn_Msg, entry: string) -> bool {
 	return true
 }
 
-// _parse_notify resolves --notify <id|self>. `self` is the calling session's
-// own id; an unset or malformed TERM_SESSION_ID is a usage error.
+// _parse_notify reads --notify <id|name|self>. `self` is the calling
+// session's own id; the ref is resolved once the core client is open.
 @(private = "file")
-_parse_notify :: proc(raw: string) -> (id: u32, ok: bool) {
-	s := raw
-	if s == "self" {
-		s = os.get_env("TERM_SESSION_ID", context.temp_allocator)
-		if len(s) == 0 {
-			fmt.eprintln("--notify self needs TERM_SESSION_ID")
-			return 0, false
-		}
+_parse_notify :: proc(raw: string) -> (ref: string, ok: bool) {
+	if raw != "self" do return raw, len(raw) > 0
+	ref = os.get_env("TERM_SESSION_ID", context.temp_allocator)
+	if len(ref) == 0 {
+		fmt.eprintln("--notify self needs TERM_SESSION_ID")
+		return "", false
 	}
-	v := strconv.parse_uint(s, 10) or_return
-	if v == 0 || v > uint(max(u32)) {
-		fmt.eprintln("--notify needs a session id")
-		return 0, false
-	}
-	return u32(v), true
+	return ref, true
 }
 
 // app_cli_parse_new fills spec from the `new` arguments; false on bad usage.
 // notify is set only by `termctl new`; other builders leave it nil.
-app_cli_parse_new :: proc(args: []string, spec: ^proto.Spawn_Msg, notify: ^u32 = nil) -> bool {
+app_cli_parse_new :: proc(args: []string, spec: ^proto.Spawn_Msg, notify: ^string = nil) -> bool {
 	spec^ = {
 		cwd = os.get_env("PWD", context.temp_allocator),
 		size = NEW_DEFAULT_SIZE,
@@ -129,8 +122,8 @@ app_cli_agent_new :: proc(args: []string) -> int {
 		return 1
 	}
 	spec: proto.Spawn_Msg
-	notify: u32
-	if !app_cli_parse_new(args, &spec, &notify) {
+	notify_ref: string
+	if !app_cli_parse_new(args, &spec, &notify_ref) {
 		fmt.eprintln(APP_CLI_USAGE)
 		return 1
 	}
@@ -140,6 +133,12 @@ app_cli_agent_new :: proc(args: []string) -> int {
 	}
 	defer plat_ipc.client_close(&c)
 
+	notify: u32
+	if len(notify_ref) > 0 {
+		ref_err: Session_Ref_Error
+		notify, ref_err = app_session_ref(&c, notify_ref)
+		if ref_err.code != 0 do return app_session_ref_fail(ref_err)
+	}
 	id, err := api.api_new(&c, &spec, notify = notify)
 	if err.kind != .None do return app_fail(err)
 	fmt.println(id)

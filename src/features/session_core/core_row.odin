@@ -47,6 +47,8 @@ core_row_get :: proc(c: ^Core, s: ^Core_Session, title_buf: []u8) -> proto.Sessi
 		cwd             = session.session_get_cwd_path(sess) if sess.cwd_len > 0 else session.session_process_cwd(sess),
 		title           = session.session_resolve_title(sess, title_buf, "Shell"),
 		status          = extension.program_status_msg(&sess.program_status),
+		app             = extension.program_status_app(&s.sm.report),
+		kind            = extension.program_status_kind(&s.sm.report),
 		controller      = core_lease_owner(s),
 		controller_pass = s.lease.used && s.lease.pass,
 		queue_pending   = n.pending,

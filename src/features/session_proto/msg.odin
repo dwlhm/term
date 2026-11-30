@@ -144,7 +144,7 @@ Attach_Msg :: struct {
 	model: u32,
 }
 
-Session_State :: enum u8 { Prompt = 1, Running, Blocked, Exit }
+Session_State :: enum u8 { Prompt = 1, Running, Blocked, Exit, Idle }
 
 State_Source :: enum u8 { Pgrp = 1, Osc133, Osc7501, Exit }
 
@@ -188,6 +188,8 @@ Session_Row :: struct {
 	cwd:             string,
 	title:           string,
 	status:          string, // OSC 7501 message
+	app:             string, // OSC 7501 app that owns the report
+	kind:            string, // OSC 7501 blocked kind
 	controller:      string, // the automation that holds its lease ("" = none)
 	controller_pass: bool,   // its lease passes a person's input through (a handoff)
 	queue_pending:   u32,    // pending tasks in this session's internal queue

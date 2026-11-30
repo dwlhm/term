@@ -36,12 +36,13 @@ TERM_SKILL_CONTENT: string : (
 	"(exits with the command's exit code, or 1 on error without code).\n" +
 	"  - `termctl read <id|name> --until prompt`: wait until session state is prompt " +
 	"(5s grace if source stays pgrp without OSC 133, or `-t <d>`).\n" +
-	"  - `termctl read <id|name> --until running|blocked`: wait until session enters " +
-	"that state (exits immediately if already in it).\n" +
+	"  - `termctl read <id|name> --until running|blocked|idle`: wait until session " +
+	"enters that state (`idle` = agent reported idle; exits immediately if " +
+	"already in it).\n" +
 	"  - `termctl read <id|name> --until text:<regex>`: wait until a line " +
 	"matches the regex.\n" +
 	"  - `termctl read <id|name> --until idle:<dur>`: wait until no output " +
-	"arrives for `<dur>` (e.g. `500ms`, `2s`, `1m`).\n" +
+	"arrives for `<dur>` (quiet time, e.g. `500ms`, `2s`, `1m`).\n" +
 	"  - `termctl read <id|name> --until exit`: wait until process exits.\n" +
 	"- Interrupt cleanly with `termctl cancel <id|name>` (SIGINT and wait for " +
 	"prompt).\n" +
@@ -69,7 +70,7 @@ TERM_SKILL_CONTENT: string : (
 	"| Goal | Command |\n" +
 	"|---|---|\n" +
 	"| Who am I · list | `termctl whoami` · `termctl ls [--json]` |\n" +
-	"| Start session | `termctl new [-d dir] [-s CxR] [-e K=V]… [--name name] [--notify <id-or-self>] [--clean-env] [-- prog args…]` |\n" +
+	"| Start session | `termctl new [-d dir] [-s CxR] [-e K=V]… [--name name] [--notify <id-name-or-self>] [--clean-env] [-- prog args…]` |\n" +
 	"| Window layout | `termctl tab new [--view v] [--group g] [--session id|name | -- cmd…]` · `termctl tab move <tab> --group g | --ungroup` · `termctl pane split [--dir h|v] [--session id|name | -- cmd…]` · `termctl view ls [--tree]` |\n" +
 	"| Tab groups | `termctl group new [--name n]` · `termctl group ls [--json]` · `termctl group rename <g> <nama>` · `termctl group close <g>` (tabs close, sessions keep running) |\n" +
 	"| Resize session | `termctl resize <id|name> <COLSxROWS>` |\n" +
@@ -77,7 +78,7 @@ TERM_SKILL_CONTENT: string : (
 	"| Mouse input | `termctl mouse [id|name] click|scroll <col> <row> [--button left|middle|right] [--up|--down]` |\n" +
 	"| Hold input lease | `termctl lease [id|name] [--pass] [--json]` (releases on SIGINT/SIGTERM/EOF) |\n" +
 	"| Read screen | `termctl read [id|name] [-n lines] [--last] [--block last|<n>|id:<k>] [--clean] [--elements]` |\n" +
-	"| Follow updates | `termctl read [id|name] [--tail] [--until prompt|running|blocked|finish|exit|idle:<d>|text:<re>]… [-t d]` |\n" +
+	"| Follow updates | `termctl read [id|name] [--tail] [--until prompt|running|blocked|idle|finish|exit|idle:<d>|text:<re>]… [-t d]` |\n" +
 	"| Interrupt | `termctl cancel <id|name> [-t sec]` |\n" +
 	"| Send signal | `termctl signal <id|name> <name|number>` |\n" +
 	"| Terminate | `termctl kill <id|name>` |\n" +
@@ -112,14 +113,17 @@ TERM_SKILL_CONTENT: string : (
 	"\n" +
 	"# Orchestrate child agents: give each a unique --name and a route back,\n" +
 	"# plus a core safety net when the child exits or blocks:\n" +
-	"termctl new --name reviewer --notify self -d ~/project/repo -e TERM_PARENT=$TERM_SESSION_ID -- claude -p \"review the diff\"\n" +
-	"termctl ls                              # running | blocked | prompt | exit per session\n" +
+	"termctl new --name reviewer --notify self -d ~/project/repo -e TERM_PARENT=$TERM_SESSION_ID -- claude \"review the diff\"\n" +
+	"# Run agents interactive with an initial prompt (claude \"...\", opencode --auto --prompt \"...\"): they report\n" +
+	"# status (ls shows idle | blocked (permission) + APP). Headless (claude -p, opencode run) reports nothing;\n" +
+	"# Claude Code's first trust-folder screen is not reported either.\n" +
+	"termctl ls                              # running | blocked | idle | prompt | exit per session\n" +
 	"termctl read reviewer --last             # check without waiting (-n 40 adds history)\n" +
 	"termctl read reviewer --until finish -t 2m  # wait only when you need the result\n" +
 	"# In the child, report back (types into the parent's PTY as ordinary input):\n" +
 	"termctl send \"$TERM_PARENT\" \"DONE review 3 findings in auth\" --key enter\n" +
 	"# termctl tell is different: never reaches a PTY; workers take it via queue claim.\n" +
-	"# --notify only types `[term] session <id> <name> exited <code>` / `is blocked` once;\n" +
+	"# --notify types `[term] session <id> <name> exited <code>` / `is blocked` / `is idle` once per change;\n" +
 	"# results still come from the child via termctl send. Check termctl ls for state.\n" +
 	"```\n" +
 	"\n" +

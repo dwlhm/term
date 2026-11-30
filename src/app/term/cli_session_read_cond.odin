@@ -1,7 +1,7 @@
 package term
 
 // Condition parsing and evaluation for `termctl read --until <condition>`.
-// Supports: prompt, running, blocked, finish, exit, idle:<duration>, text:<regex>.
+// Supports: prompt, running, blocked, idle (agent), finish, exit, idle:<duration> (quiet), text:<regex>.
 
 import "core:fmt"
 import "core:math"
@@ -18,7 +18,8 @@ Read_Until_Kind :: enum {
 	Blocked,
 	Finish,
 	Exit,
-	Idle,
+	Quiet,
+	Agent_Idle,
 	Text,
 }
 
@@ -50,19 +51,21 @@ app_parse_until_cond :: proc(raw: string) -> (cond: Read_Until_Cond, err_msg: st
 		return Read_Until_Cond{kind = .Finish, raw = raw}, "", true
 	case "exit":
 		return Read_Until_Cond{kind = .Exit, raw = raw}, "", true
+	case "idle":
+		return Read_Until_Cond{kind = .Agent_Idle, raw = raw}, "", true
 	}
 	if strings.has_prefix(raw, "idle:") {
 		dur, dur_ok := app_parse_duration(raw[len("idle:"):])
 		if !dur_ok {
 			return {}, fmt.tprintf("invalid idle duration in %q (use e.g. 500ms, 2s, 1m)", raw), false
 		}
-		return Read_Until_Cond{kind = .Idle, raw = raw, idle_dur = dur}, "", true
+		return Read_Until_Cond{kind = .Quiet, raw = raw, idle_dur = dur}, "", true
 	}
 	if strings.has_prefix(raw, "text:") {
 		return _parse_text_cond(raw)
 	}
 	return {}, fmt.tprintf(
-		"unknown --until condition %q (use prompt, running, blocked, finish, exit, idle:<dur>, text:<regex>)",
+		"unknown --until condition %q (use prompt, running, blocked, idle, finish, exit, idle:<dur>, text:<regex>)",
 		raw,
 	), false
 }

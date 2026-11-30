@@ -48,7 +48,8 @@ core_state_emit_finish :: proc(c: ^Core, s: ^Core_Session, step: State_Step) {
 
 // core_notify_report types one safety-net line into the parent's PTY through
 // the same input path as `termctl send`. A replay or a stale target is dropped.
-core_notify_report :: proc(c: ^Core, s: ^Core_Session, blocked: bool) {
+// state is .Blocked, .Idle (the agent finished a turn) or .Exit.
+core_notify_report :: proc(c: ^Core, s: ^Core_Session, state: proto.Session_State) {
 	if s.replaying || s.notify == 0 || s.notify == s.id do return
 	t := core_session_find(c, s.notify)
 	if t == nil || t.exited do return
@@ -56,9 +57,12 @@ core_notify_report :: proc(c: ^Core, s: ^Core_Session, blocked: bool) {
 	name := _notify_safe_name(core_session_name(s), name_buf[:])
 	buf: [256]u8
 	n := 0
-	if blocked {
+	#partial switch state {
+	case .Blocked:
 		n = len(fmt.bprintf(buf[:], "[term] session %d %s is blocked\r", s.id, name))
-	} else {
+	case .Idle:
+		n = len(fmt.bprintf(buf[:], "[term] session %d %s is idle\r", s.id, name))
+	case .Exit:
 		n = len(fmt.bprintf(buf[:], "[term] session %d %s exited %d\r", s.id, name, s.exit.code))
 	}
 	if n > 0 do core_send_input(c, t, buf[:n])
@@ -91,14 +95,18 @@ core_state_on_osc7501 :: proc(user: rawptr, status: extension.Program_Status) {
 	l := (^Core_Link)(user)
 	s := core_session_find(l.core, l.id)
 	if s == nil do return
-	step := sm_apply_osc7501(&s.sm, status.state)
+	prev_source := s.sm.source
+	step := sm_apply_osc7501(&s.sm, status)
 	core_state_emit_finish(l.core, s, step)
-	if step.prev_state != .Blocked && step.state == .Blocked do core_notify_report(l.core, s, true)
+	if n := sm_notify_state(prev_source, step); n != .Prompt do core_notify_report(l.core, s, n)
 }
 
 core_state_on_proc_info :: proc(c: ^Core, s: ^Core_Session, info: proto.Proc_Info_Msg) {
 	pg := classify_pgrp(s.sess.info.pid, info.pgid, info.name)
+	had_report := s.sm.report_from_child
 	step := sm_apply_pgrp(&s.sm, pg)
+	if had_report && s.sm.pgrp == .Shell do s.sess.program_status = {}
+	core_row_changed(c, s)
 	if step.prev_state != .Running && step.state == .Running && !s.block.active {
 		core_block_start(c, s, .Pgrp)
 	}
@@ -114,7 +122,7 @@ core_state_on_exit :: proc(c: ^Core, s: ^Core_Session) {
 	step := sm_apply_exit(&s.sm)
 	s.state_settle_due_ns = 0
 	if s.block.active do core_block_finish(c, s, step)
-	core_notify_report(c, s, false)
+	core_notify_report(c, s, .Exit)
 }
 
 core_state_settle_due :: proc(c: ^Core, now: i64) {

@@ -17,7 +17,8 @@ The CLI documents itself, so this file only says where to look:
 
 Interacting with another session uses non-invasive reading and atomic sending:
 - A session ref is its numeric id or the exact name given to `termctl new --name`. Names must be unique among live sessions; an unknown name exits 1, an ambiguous one exits 2.
-- `termctl read [id|name] --until finish` waits reactively for the next command finish (repeatable `--until`: `prompt`, `running`, `blocked`, `finish`, `exit`, `idle:<dur>`, `text:<regex>`).
+- `termctl read [id|name] --until finish` waits reactively for the next command finish (repeatable `--until`: `prompt`, `running`, `blocked`, `idle` (agent reported idle), `finish`, `exit`, `idle:<dur>` (quiet time), `text:<regex>`).
+- `termctl ls` shows `STATE` and, after the older columns, `NAME`, `APP` and `MSG` (the foreground program's own OSC 7501 report); a permission prompt appears as `blocked (permission)`.
 - `termctl read [id|name] --last` retrieves clean command output.
 - `termctl send [id|name] "command" --key Enter` sends input directly to the PTY.
 - `termctl mouse [id|name] click|scroll <col> <row> [--button left|middle|right] [--up|--down]` sends mouse input when the program enables mouse reporting (exits 5 otherwise).
@@ -69,16 +70,24 @@ An agent can spawn other agents as background sessions and let them report back:
 1. Start the child with a route to its parent, plus a safety net:
 
    ```bash
-   termctl new --name reviewer --notify self -d ~/project/repo -e TERM_PARENT=$TERM_SESSION_ID -- claude -p "review the diff"
+   termctl new --name reviewer --notify self -d ~/project/repo -e TERM_PARENT=$TERM_SESSION_ID -- claude "review the diff"
    ```
 
    The child learns where to report from `$TERM_PARENT`; a nonempty `--name` is
    a unique, reusable handle for the same session, so `termctl read reviewer`
    works wherever `termctl read <id>` did. A second live `reviewer` is refused.
-   `--notify self` (or a numeric session id) asks the core to type one line into the
-   parent's PTY if the child exits or becomes blocked, so a child that dies or hangs
-   before reporting is not silently missed. The core sends it only to a session the
-   caller may `Act` on; a missing or exited target is a no-op.
+
+   Run agents in interactive mode with an initial prompt (`claude "…"`,
+   `opencode --auto --prompt "…"`). Interactive agents report their own status
+   (OSC 7501), so `termctl ls` shows `running`, `idle` or `blocked (permission)`
+   and the APP column names the agent. Headless modes (`claude -p`,
+   `opencode run`) report nothing, so they only show `running` until they exit.
+   Claude Code's first trust-this-folder and permission screens are not reported either.
+   `--notify self` (or a session id or name) asks the core to type one line into the
+   parent's PTY when the child exits, becomes blocked, or (an agent that reports
+   status) goes idle after working, so a child that dies, hangs or finishes without
+   reporting is not silently missed. The target must exist and the caller must be
+   allowed to `Act` on it, or `new` fails.
 
 2. The child reports by itself:
 
@@ -93,7 +102,7 @@ An agent can spawn other agents as background sessions and let them report back:
 3. Check children without waiting:
 
    ```bash
-   termctl ls                        # state per session: running | blocked | prompt | exit
+   termctl ls                        # state per session: running | blocked | idle | prompt | exit
    termctl read reviewer --last      # clean output of the last command
    termctl read reviewer -n 40       # same, plus 40 lines of history
    termctl read reviewer --until finish -t 2m  # wait only when needed
@@ -101,7 +110,7 @@ An agent can spawn other agents as background sessions and let them report back:
 
    `--until blocked` and `--until exit` work the same way.
 
-4. `--notify` is a safety net, not the result channel: it reports only exit or
-   blocked, once per transition, with the line `[term] session <id> <name> exited
-   <code>` or `[term] session <id> <name> is blocked`. Keep sending normal results
+4. `--notify` is a safety net, not the result channel: it reports exit, blocked
+   and idle-after-working, once per transition, with the line `[term] session <id>
+   <name> exited <code>`, `… is blocked` or `… is idle`. Keep sending normal results
    with `termctl send`; use `termctl ls` for the full state.

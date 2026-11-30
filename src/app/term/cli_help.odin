@@ -16,15 +16,16 @@ Verb_Help :: struct {
 SESSION_VERBS := [?]Verb_Help{
 	{
 		"new",
-		"[-d dir] [-s COLSxROWS] [-e K=V]… [--name name] [--notify id|self] [--clean-env] [-- prog args…]",
+		"[-d dir] [-s COLSxROWS] [-e K=V]… [--name name] [--notify id|name|self] [--clean-env] [-- prog args…]",
 		"Start a background session; prints its id",
 		"The program keeps running after the CLI exits. " +
 			"Its environment has\nTERM_SESSION_ID=<id> " +
 			"(and TERM_PROGRAM=term). Markers of the agent session that started\n" +
 			"term (CLAUDECODE, CODEX_THREAD_ID, …) are never passed on.\n" +
 			"--name must be unique among live sessions (empty names may repeat).\n" +
-			"--notify <id|self> asks the core to type `[term] session <id> <name> exited <code>`\n" +
-			"or `… is blocked` once into that session's PTY (`self` = $TERM_SESSION_ID).\n" +
+			"--notify <id|name|self> asks the core to type `[term] session <id> <name> exited <code>`,\n" +
+			"`… is blocked` or `… is idle` (an agent finished a turn) once per change into\n" +
+			"that session's PTY (`self` = $TERM_SESSION_ID).\n" +
 			"Normal results still come from the child via `termctl send`.\n" +
 			"--clean-env passes only HOME, USER, SHELL, PATH, locale, XDG_*,\n" +
 			"SSH_AUTH_SOCK and Term's own variables (then -e).",
@@ -38,7 +39,7 @@ SESSION_VERBS := [?]Verb_Help{
 	{
 		"ls",
 		"[--json | --output text|json]",
-		"List sessions (state, pid, cwd, size, held-by, queue, title)",
+		"List sessions (state, app, msg, pid, cwd, size, held-by, queue, title)",
 		"",
 	},
 	{
@@ -62,7 +63,7 @@ SESSION_VERBS := [?]Verb_Help{
 			"--last reads\nlast command output; --clean strips box drawing; " +
 			"--elements lists UI elements;\n--tail streams updates; --until " +
 			"<cond> (repeatable, stops on first match):\n" +
-			"prompt | running | blocked | finish | exit | idle:<dur> | text:<regex>.\n" +
+			"prompt | running | blocked | idle (agent) | finish | exit | idle:<dur> (quiet) | text:<regex>.\n" +
 			"When finish triggers, termctl exits with the command's exit code.\n" +
 			"--block reads a finished block from the history tier (1 = last, id:<k> by id);\n" +
 			"with --until finish --block last it prints the block that ends next (exit 0;\n" +

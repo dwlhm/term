@@ -18,7 +18,7 @@ starts it when nothing runs.
 
 ## Framing and encoding
 
-Wire version **0.15.0** (the session link; the core ↔ holder link stays 0.0.2).
+Wire version **0.16.0** (the session link; the core ↔ holder link stays 0.0.2).
 A frame is `[kind u8][channel u32][length u32][payload]`, 9-byte header, at
 most 1 MiB of payload. Requests and answers use channel 0. Every integer is
 little-endian. `bool` is one byte (0 or 1). `str` is a `u32` byte length
@@ -45,7 +45,7 @@ no `req`:
 
 | field | type | value |
 |---|---|---|
-| version | u32 | `0x000F00` (major<<16 · minor<<8 · patch = 0.15.0) |
+| version | u32 | `0x001000` (major<<16 · minor<<8 · patch = 0.16.0) |
 | role | u8 | 4 (a client: `Cli`); 5 `Derived` is a tier the core started (history), which does not keep an idle core alive |
 | caps | u64 | 0 |
 | build | str | anything (informational) |
@@ -148,7 +148,7 @@ All answer `OK` or 1 Not_Found.
 ## Sessions
 
 `LIST` (60) answers `SESSIONS` (80): u32 count, then one row per session. A row is:
-`u32 id · u8 state (1 Prompt, 2 Running, 3 Blocked, 4 Exit) · u8 source (1 Pgrp, 2 Osc133, 3 Osc7501, 4 Exit) · bool suspect · bool active · bool attached · u32 pid · u32 elapsed_s · u32 quiet_s · i32 exit_code · u16 cols · u16 rows · u32 cmd_seq · i32 last_cmd_exit · bool has_cmd_exit · u32 finish_seq · u8 finish_status (0 none, 1 ok, 2 error) · bool has_finish_code · i32 finish_code · str name · str process · str command · str cwd · str title · str status (OSC 7501) · str controller (the lease owner) · bool controller_pass · u32 listening (workers waiting in NEXT) · u32 serving (requests to it that run)`
+`u32 id · u8 state (1 Prompt, 2 Running, 3 Blocked, 4 Exit, 5 Idle) · u8 source (1 Pgrp, 2 Osc133, 3 Osc7501, 4 Exit) · bool suspect · bool active · bool attached · u32 pid · u32 elapsed_s · u32 quiet_s · i32 exit_code · u16 cols · u16 rows · u32 cmd_seq · i32 last_cmd_exit · bool has_cmd_exit · u32 finish_seq · u8 finish_status (0 none, 1 ok, 2 error) · bool has_finish_code · i32 finish_code · str name · str process · str command · str cwd · str title · str status (OSC 7501 msg) · str controller (the lease owner) · bool controller_pass · u32 queue_pending · u32 queue_claimed · str app (OSC 7501) · str kind (OSC 7501)`
 
 ### Session verbs
 
@@ -426,7 +426,7 @@ to stdout, then carries bytes between its stdin/stdout and that connection
 until either side ends:
 
 ```
-term-stdio 1 <session link version, e.g. 0.15.0> <observe|control>\n
+term-stdio 1 <session link version, e.g. 0.16.0> <observe|control>\n
 ```
 
 After the line, the pipe *is* the session link past HELLO: send frames with
@@ -493,7 +493,7 @@ def call(sock, kind, payload):
 path = os.path.join(os.environ.get("TERM_SESSION_DIR") or
                     f"{os.environ.get('TMPDIR', '/tmp').rstrip('/')}/term-{os.getuid()}", "core.sock")
 sock = socket.socket(socket.AF_UNIX); sock.connect(path)
-sock.sendall(frame(10, struct.pack("<IBQ", 0x000F00, 4, 0) + s("example")))
+sock.sendall(frame(10, struct.pack("<IBQ", 0x001000, 4, 0) + s("example")))
 assert read_frame(sock)[0] == 10                        # the core's HELLO
 
 kind, payload = call(sock, 60, b"")  # LIST (60) → SESSIONS (80)

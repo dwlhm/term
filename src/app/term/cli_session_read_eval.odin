@@ -45,9 +45,10 @@ _row_matches_state_cond :: proc(
 		case .Prompt:  if row.state == .Prompt do return true
 		case .Running: if row.state == .Running do return true
 		case .Blocked: if row.state == .Blocked do return true
-		case .Exit:    if row.state == .Exit do return true
-		case .Finish:  if row.finish_seq > init_finish_seq do return true
-		case .Idle, .Text:
+		case .Exit:       if row.state == .Exit do return true
+		case .Agent_Idle: if row.state == .Idle do return true
+		case .Finish:     if row.finish_seq > init_finish_seq do return true
+		case .Quiet, .Text:
 		}
 	}
 	return false
@@ -61,7 +62,7 @@ _check_idle_cond :: proc(
 	elapsed := time.since(last_activity)
 	for i in 0 ..< opts.until_count {
 		c := opts.untils[i]
-		if c.kind == .Idle && elapsed >= c.idle_dur {
+		if c.kind == .Quiet && elapsed >= c.idle_dur {
 			return c, true
 		}
 	}
@@ -78,7 +79,7 @@ _next_poll_ms :: proc(opts: Cli_Read_Options, start, last_activity: time.Time) -
 	idle_elapsed := time.since(last_activity)
 	for i in 0 ..< opts.until_count {
 		c := opts.untils[i]
-		if c.kind != .Idle do continue
+		if c.kind != .Quiet do continue
 		rem_ms := time.duration_milliseconds(c.idle_dur - idle_elapsed)
 		to_ms = min(to_ms, u32(max(1.0, rem_ms)))
 	}
@@ -139,7 +140,9 @@ _match_single_cond :: proc(
 		   _read_rows_match_regex(snap.screen, c.re) {
 			return {matched = true, cond = c}
 		}
-	case .Idle:
+	case .Agent_Idle:
+		if snap.state == .Idle do return {matched = true, cond = c}
+	case .Quiet:
 	}
 	return {}
 }

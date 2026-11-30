@@ -12,6 +12,7 @@ _studio_state_pill :: proc(st: proto.Session_State) -> string {
 	case .Running: return STUDIO_ACT
 	case .Blocked: return STUDIO_WAIT
 	case .Prompt:  return STUDIO_IDL
+	case .Idle:    return STUDIO_WAIT
 	case .Exit:    return STUDIO_BLK
 	}
 	return STUDIO_IDL

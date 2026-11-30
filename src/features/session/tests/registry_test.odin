@@ -45,6 +45,17 @@ test_registry_attention_on_finish_and_exit :: proc(t: ^testing.T) {
 }
 
 @test
+test_registry_attention_on_agent_idle :: proc(t: ^testing.T) {
+	reg: session.Session_Registry
+	session.session_registry_init(&reg)
+	defer session.session_registry_destroy(&reg)
+
+	session.session_registry_apply_row(&reg, {id = 9, state = .Running}, false)
+	session.session_registry_apply_row(&reg, {id = 9, state = .Idle}, false)
+	testing.expect_value(t, session.session_registry_attention_count(&reg), 1)
+}
+
+@test
 test_registry_long_text_is_truncated_not_overflowed :: proc(t: ^testing.T) {
 	reg: session.Session_Registry
 	session.session_registry_init(&reg)

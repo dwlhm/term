@@ -57,7 +57,7 @@ session_registry_apply_row :: proc(reg: ^Session_Registry, row: proto.Session_Ro
 	if e == nil {
 		append(&reg.entries, Detached_Session_Entry{id = row.id, state = state})
 		e = &reg.entries[len(reg.entries) - 1]
-	} else if e.state != state && (state == .Exit || state == .Blocked || ((e.state == .Running || e.state == .Blocked) && state == .Prompt)) {
+	} else if e.state != state && (state == .Exit || state == .Blocked || ((e.state == .Running || e.state == .Blocked) && (state == .Prompt || state == .Idle))) {
 		e.attention = true
 	}
 	e.state, e.pid, e.elapsed_s = state, row.pid, row.elapsed_s

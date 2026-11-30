@@ -11,11 +11,16 @@ import api "../../features/session_api"
 import proto "../../features/session_proto"
 import plat_ipc "../../platform/ipc"
 
-@(private = "file")
-CLI_COLUMNS :: 9
+@(private = "package")
+CLI_COLUMNS :: 12
 
 @(private = "file")
-LS_HEADER :: [CLI_COLUMNS]string{"ID", "STATE", "PID", "PROCESS", "CWD", "SIZE", "HELD-BY", "QUEUE", "TITLE"}
+CLI_MSG_MAX :: 48
+
+// New columns go at the end: a script that reads an older column position
+// keeps working (SIZE stays the 6th cell).
+@(private = "file")
+LS_HEADER :: [CLI_COLUMNS]string{"ID", "STATE", "PID", "PROCESS", "CWD", "SIZE", "HELD-BY", "QUEUE", "TITLE", "NAME", "APP", "MSG"}
 
 Finish_Json :: struct {
 	seq:       u32,
@@ -25,6 +30,7 @@ Finish_Json :: struct {
 
 Ls_Json_Row :: struct {
 	id:        u32,
+	name:      string,
 	state:     string,
 	source:    string,
 	suspect:   bool,
@@ -41,6 +47,9 @@ Ls_Json_Row :: struct {
 	queue_pending: u32,
 	queue_claimed: u32,
 	title:         string,
+	app:           string,
+	kind:          string,
+	msg:           string,
 }
 
 cli_finish_json :: proc(seq: u32, status: proto.Finish_Status, has_code: bool, code: i32) -> Maybe(Finish_Json) {
@@ -120,6 +129,7 @@ _cli_print_json :: proc(rows: []proto.Session_Row) {
 	for row in rows {
 		append(&json_rows, Ls_Json_Row{
 			id        = row.id,
+			name      = row.name,
 			state     = proto.session_state_name(row.state),
 			source    = proto.state_source_name(row.source),
 			suspect   = row.suspect,
@@ -136,6 +146,9 @@ _cli_print_json :: proc(rows: []proto.Session_Row) {
 			queue_pending = row.queue_pending,
 			queue_claimed = row.queue_claimed,
 			title         = row.title,
+			app           = row.app,
+			kind          = row.kind,
+			msg           = row.status,
 		})
 	}
 	bytes, err := json.marshal(json_rows[:], {pretty = false}, context.temp_allocator)
@@ -166,10 +179,11 @@ _cli_print_sessions :: proc(rows: []proto.Session_Row) {
 	}
 }
 
-@(private = "file")
+@(private = "package")
 _cli_cells :: proc(r: proto.Session_Row) -> [CLI_COLUMNS]string {
 	state_str := proto.session_state_name(r.state)
 	if r.state == .Exit do state_str = fmt.tprintf("exit %d", r.exit_code)
+	if r.state == .Blocked && len(r.kind) > 0 do state_str = fmt.tprintf("blocked (%s)", r.kind)
 	size_str := "-"
 	if r.cols > 0 && r.rows > 0 {
 		size_str = fmt.tprintf("%dx%d", r.cols, r.rows)
@@ -185,6 +199,9 @@ _cli_cells :: proc(r: proto.Session_Row) -> [CLI_COLUMNS]string {
 		_cli_clean(held_str),
 		_requests_cell(r),
 		_cli_clean(r.title),
+		_cli_clean(r.name) if len(r.name) > 0 else "-",
+		_cli_clean(r.app) if len(r.app) > 0 else "-",
+		_cli_short_msg(r.status),
 	}
 }
 
@@ -197,6 +214,17 @@ _requests_cell :: proc(r: proto.Session_Row) -> string {
 	case r.queue_claimed > 0:                        return fmt.tprintf("%d claimed", r.queue_claimed)
 	}
 	return "-"
+}
+
+@(private = "file")
+_cli_short_msg :: proc(s: string) -> string {
+	clean := _cli_clean(s)
+	if len(clean) == 0 do return "-"
+	if len(clean) <= CLI_MSG_MAX do return clean
+	b := strings.builder_make(context.temp_allocator)
+	strings.write_string(&b, clean[:CLI_MSG_MAX])
+	strings.write_string(&b, "…")
+	return strings.to_string(b)
 }
 
 _cli_clean :: proc(s: string) -> string {

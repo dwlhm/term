@@ -44,6 +44,11 @@ program_status_msg :: proc "contextless" (p: ^Program_Status) -> string {
 	return string(p.msg_buf[:p.msg_len])
 }
 
+program_status_kind :: proc "contextless" (p: ^Program_Status) -> string {
+	if p == nil || p.kind_len == 0 do return ""
+	return string(p.kind_buf[:p.kind_len])
+}
+
 program_status_title :: proc "contextless" (p: ^Program_Status) -> string {
 	if p == nil || p.title_len == 0 do return ""
 	return string(p.title_buf[:p.title_len])

@@ -202,6 +202,7 @@ studio_paint_inspector :: proc(s: ^Studio_State) {
 	case .Running: state_pill = STUDIO_ACT
 	case .Blocked: state_pill = STUDIO_WAIT
 	case .Prompt:  state_pill = STUDIO_IDL
+	case .Idle:    state_pill = STUDIO_WAIT
 	case .Exit:    state_pill = STUDIO_BLK
 	}
 	fmt.sbprintf(&b, " State      : %s\r\n", state_pill)

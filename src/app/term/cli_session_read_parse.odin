@@ -128,7 +128,7 @@ _parse_until_arg :: proc(
 ) -> bool {
 	i^ += 1
 	if i^ >= len(args) {
-		opts.err_msg = "--until takes a condition (prompt, running, blocked, finish, exit, idle:<dur>, text:<regex>)"
+		opts.err_msg = "--until takes a condition (prompt, running, blocked, idle, finish, exit, idle:<dur>, text:<regex>)"
 		return false
 	}
 	return _add_until_cond(args[i^], opts)

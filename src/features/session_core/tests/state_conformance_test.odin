@@ -1,6 +1,6 @@
 package feature_session_core_tests
 
-// FM-2 conformance tests against formal/SessionState.tla (S-I1..S-I8, S-L1).
+// FM-2 conformance tests against formal/SessionState.tla (S-I1..S-I9, S-L1).
 // Every invariant has table-driven trace cases plus a guard-removal mutation check.
 
 import "core:testing"
@@ -9,9 +9,10 @@ import extension "../../../core/terminal/extension"
 import proto "../../session_proto"
 
 @(private = "file")
-_valid_state :: proc(s: proto.Session_State) -> bool {
-	return s == .Prompt || s == .Running || s == .Blocked || s == .Exit
-}
+_status :: proc(s: extension.Program_State) -> extension.Program_Status { return {state = s} }
+
+@(private = "file")
+_valid_state :: proc(s: proto.Session_State) -> bool { return s == .Prompt || s == .Running || s == .Blocked || s == .Idle || s == .Exit }
 
 @(test)
 test_S_I1_state_domain_and_finish_is_event :: proc(t: ^testing.T) {
@@ -20,7 +21,7 @@ test_S_I1_state_domain_and_finish_is_event :: proc(t: ^testing.T) {
 	o7501s := [?]core.Osc7501_Mark{.None, .Working, .Blocked, .Idle, .Done, .Error}
 	for pg in pgrps do for m in o133s do for st in o7501s {
 		s := core.resolve_state(pg, m, st)
-		testing.expect(t, _valid_state(s) && s != .Exit, "resolve_state stays in {Prompt, Running, Blocked}")
+		testing.expect(t, _valid_state(s) && s != .Exit, "resolve_state stays in {Prompt, Running, Blocked, Idle}")
 	}
 	sm := core.sm_init()
 	_ = core.sm_apply_osc133(&sm, .C, false, 0)
@@ -42,7 +43,7 @@ test_S_I2_exit_is_absorbing :: proc(t: ^testing.T) {
 		testing.expect(t, st.state == .Exit && st.finish_delta == 0 && sm.state == .Exit && sm.finish_seq == 0)
 	}
 	for s7 in ([?]extension.Program_State{.Clear, .Idle, .Working, .Blocked, .Done, .Error}) {
-		st := core.sm_apply_osc7501(&sm, s7)
+		st := core.sm_apply_osc7501(&sm, _status(s7))
 		testing.expect(t, st.state == .Exit && st.finish_delta == 0 && sm.state == .Exit)
 	}
 	for pg in ([?]core.Pgrp_Kind{.Child, .Shell}) {
@@ -67,14 +68,15 @@ test_S_I3_prompt_requires_shell_and_spoof_is_suspect :: proc(t: ^testing.T) {
 		testing.expect_value(t, step.finish_delta, u8(0))
 		testing.expect_value(t, sm.state, proto.Session_State.Running)
 	}
-	// 7501 idle/done/error while child is foreground never reports prompt.
+	// The foreground program's own 7501 idle/done/error is trusted: idle, never prompt.
 	for s7 in ([?]extension.Program_State{.Idle, .Done, .Error}) {
-		step := core.sm_apply_osc7501(&sm, s7)
-		testing.expect_value(t, step.state, proto.Session_State.Running)
-		testing.expect_value(t, step.finish_delta, u8(0))
+		step := core.sm_apply_osc7501(&sm, _status(s7))
+		testing.expect_value(t, step.state, proto.Session_State.Idle)
+		testing.expect_value(t, sm.state, proto.Session_State.Idle)
+		testing.expect_value(t, step.finish_delta, u8(s7 == .Idle))
 	}
 	// Legitimate 133 C -> pgrp shell -> 133 D (with no leftover 7501 prompt) transitions to prompt.
-	_ = core.sm_apply_osc7501(&sm, .Clear)
+	_ = core.sm_apply_osc7501(&sm, _status(.Clear))
 	_ = core.sm_apply_osc133(&sm, .C, false, 0)
 	_ = core.sm_apply_pgrp(&sm, .Shell)
 	fin := core.sm_apply_osc133(&sm, .D, true, 0)
@@ -93,6 +95,9 @@ test_S_I4_priority_7501_over_133_over_pgrp :: proc(t: ^testing.T) {
 	cases := [?]Case{
 		{.Child, .C, .Blocked, .Blocked, .Osc7501},
 		{.Child, .C, .Working, .Running, .Osc7501},
+		{.Child, .C, .Idle, .Idle, .Osc7501},
+		{.Child, .C, .Done, .Idle, .Osc7501},
+		{.Child, .C, .Error, .Idle, .Osc7501},
 		{.Shell, .A, .Idle, .Prompt, .Osc7501},
 		{.Shell, .B, .Done, .Prompt, .Osc7501},
 		{.Shell, .D, .Error, .Prompt, .Osc7501},
@@ -132,11 +137,16 @@ test_S_I5_exactly_one_finish_and_code_only_from_133_d :: proc(t: ^testing.T) {
 	testing.expect(t, s3.finish_delta == 1 && !s3.has_code && s3.finish_status == .Ok)
 
 	// 4. Blocked -> Prompt via 7501 done at shell fires 1 finish with no exit code.
-	_ = core.sm_apply_osc7501(&sm2, .Blocked)
-	s4 := core.sm_apply_osc7501(&sm2, .Done)
+	_ = core.sm_apply_osc7501(&sm2, _status(.Blocked))
+	s4 := core.sm_apply_osc7501(&sm2, _status(.Done))
 	testing.expect(t, s4.finish_delta == 1 && !s4.has_code && s4.finish_status == .Ok)
 
-	// 5. Running -> Exit fires 0 finish.
+	// 5. Running -> Idle via child 7501 idle fires exactly 1 finish, no exit code.
+	_ = core.sm_apply_pgrp(&sm2, .Child)
+	s5 := core.sm_apply_osc7501(&sm2, _status(.Idle))
+	testing.expect(t, s5.finish_delta == 1 && !s5.has_code && s5.finish_status == .Ok)
+
+	// 6. Running -> Exit fires 0 finish.
 	_ = core.sm_apply_pgrp(&sm2, .Child)
 	testing.expect_value(t, core.sm_apply_exit(&sm2).finish_delta, u8(0))
 }
@@ -151,7 +161,7 @@ test_S_I6_blocked_only_from_osc7501 :: proc(t: ^testing.T) {
 	}
 	sm := core.sm_init()
 	_ = core.sm_apply_pgrp(&sm, .Child)
-	step := core.sm_apply_osc7501(&sm, .Blocked)
+	step := core.sm_apply_osc7501(&sm, _status(.Blocked))
 	testing.expect(t, step.state == .Blocked && step.source == .Osc7501 && sm.osc7501 == .Blocked)
 }
 
@@ -159,19 +169,19 @@ test_S_I6_blocked_only_from_osc7501 :: proc(t: ^testing.T) {
 test_S_I7_kq7501_error_done_idle_clear :: proc(t: ^testing.T) {
 	// error while shell -> prompt + finish{status=error, code=none}
 	sm := core.sm_init()
-	_ = core.sm_apply_osc7501(&sm, .Working)
-	err_step := core.sm_apply_osc7501(&sm, .Error)
+	_ = core.sm_apply_osc7501(&sm, _status(.Working))
+	err_step := core.sm_apply_osc7501(&sm, _status(.Error))
 	testing.expect(t, err_step.state == .Prompt && err_step.finish_delta == 1 && err_step.finish_status == .Error && !err_step.has_code)
 
-	// error while child -> stays running, finish_delta=0, finish_status=none
+	// error while child -> idle + finish{status=error, code=none}
 	_ = core.sm_apply_pgrp(&sm, .Child)
-	child_err := core.sm_apply_osc7501(&sm, .Error)
-	testing.expect(t, child_err.state == .Running && child_err.finish_delta == 0 && child_err.finish_status == .None)
+	child_err := core.sm_apply_osc7501(&sm, _status(.Error))
+	testing.expect(t, child_err.state == .Idle && child_err.finish_delta == 1 && child_err.finish_status == .Error)
 
 	// clear drops 7501 and falls back to 133/pgrp
-	_ = core.sm_apply_osc7501(&sm, .Blocked)
+	_ = core.sm_apply_osc7501(&sm, _status(.Blocked))
 	testing.expect_value(t, sm.state, proto.Session_State.Blocked)
-	clr := core.sm_apply_osc7501(&sm, .Clear)
+	clr := core.sm_apply_osc7501(&sm, _status(.Clear))
 	testing.expect(t, clr.state == .Running && clr.source == .Pgrp && sm.osc7501 == .None)
 
 	// 133 D with non-zero exit code still has finish_status = .Ok (never .Error)
@@ -183,7 +193,7 @@ test_S_I7_kq7501_error_done_idle_clear :: proc(t: ^testing.T) {
 
 @(test)
 test_S_I8_osc133_p_never_changes_state :: proc(t: ^testing.T) {
-	// Prompt, Running (133 C), Blocked (7501), Running (child pgrp), Exit.
+	// Prompt, Running (133 C), Blocked (7501), Idle (child report), Exit.
 	sm := core.sm_init()
 	_check_p := proc(t: ^testing.T, sm: ^core.Session_SM) {
 		before := sm^
@@ -193,9 +203,9 @@ test_S_I8_osc133_p_never_changes_state :: proc(t: ^testing.T) {
 	_check_p(t, &sm)
 	_ = core.sm_apply_osc133(&sm, .C, false, 0)
 	_check_p(t, &sm)
-	_ = core.sm_apply_osc7501(&sm, .Blocked)
+	_ = core.sm_apply_osc7501(&sm, _status(.Blocked))
 	_check_p(t, &sm)
-	_ = core.sm_apply_pgrp(&sm, .Child)
+	_ = core.sm_apply_osc7501(&sm, _status(.Idle))
 	_check_p(t, &sm)
 	_ = core.sm_apply_exit(&sm)
 	_check_p(t, &sm)
@@ -210,13 +220,13 @@ test_S_L1_shell_pgrp_quiet_settles_to_prompt :: proc(t: ^testing.T) {
 	testing.expect(t, step.state == .Prompt && step.source == .Pgrp && step.finish_delta == 1 && !step.has_code && step.finish_status == .Ok)
 
 	// Stuck in Blocked (7501 without clear) with pgrp=shell -> SettleToPrompt -> Prompt + finish.
-	_ = core.sm_apply_osc7501(&sm, .Blocked)
+	_ = core.sm_apply_osc7501(&sm, _status(.Blocked))
 	step2 := core.sm_settle_to_prompt(&sm)
 	testing.expect(t, step2.state == .Prompt && step2.source == .Pgrp && step2.finish_delta == 1)
 
 	// Child foreground must NEVER settle to prompt.
 	_ = core.sm_apply_pgrp(&sm, .Child)
-	_ = core.sm_apply_osc7501(&sm, .Blocked)
+	_ = core.sm_apply_osc7501(&sm, _status(.Blocked))
 	step3 := core.sm_settle_to_prompt(&sm)
 	testing.expect(t, step3.state == .Blocked && step3.finish_delta == 0 && sm.state == .Blocked)
 }

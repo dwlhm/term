@@ -6,6 +6,7 @@ session_state_name :: proc(s: Session_State) -> string {
 	case .Running: return "running"
 	case .Blocked: return "blocked"
 	case .Exit:    return "exit"
+	case .Idle:    return "idle"
 	}
 	return "prompt"
 }
