@@ -6,7 +6,6 @@ package feature_session
 // Invariant: Pure domain observation provider with zero GUI/WGPU dependencies.
 // Seamlessly reusable by macOS Menu Bar, Headless IPC, and Safety Dialogs.
 
-import "base:runtime"
 import "core:strings"
 import "core:time"
 import "core:unicode/utf8"

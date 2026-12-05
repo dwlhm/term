@@ -1,6 +1,5 @@
 package feature_history
 
-import "base:runtime"
 import "core:strings"
 import proto "../session_proto"
 

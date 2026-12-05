@@ -120,7 +120,7 @@ test_pair_busy_and_guest_forbidden :: proc(t: ^testing.T) {
 	scope := [1]u32{1}
 	ntk, nerr := ipc.client_start(&r.peers[i], proto.MSG_NARROW, narrow_body(nb[:], true, false, false, scope[:], 0, "guest-b"))
 	if !testing.expect(t, nerr.kind == .None, "narrow sent") do return
-	fn, narrowed := _pair_frame(&r, i, proto.MSG_OK, ntk, 1000)
+	_, narrowed := _pair_frame(&r, i, proto.MSG_OK, ntk, 1000)
 	if !testing.expect(t, narrowed, "client narrowed to a guest") do return
 	tk := _pair_start(&r, i, "guest-try")
 	f, answered := _pair_frame(&r, i, proto.MSG_FAIL, tk, 1000)

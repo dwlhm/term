@@ -2,7 +2,6 @@ package terminal_tests
 
 import "core:testing"
 import terminal "../"
-import cell "../cell"
 import grid "../grid"
 
 // _vt420_row_str extracts ASCII characters from `row` across `[0..<cols]`.

@@ -2,7 +2,6 @@ package feature_session_core_tests
 
 // Tests R1, R2, R4, R5: term session resize core mechanics (spec 4.5, R1–R5).
 
-import "core:fmt"
 import "core:strings"
 import "core:testing"
 import proto "../../session_proto"

@@ -1,8 +1,6 @@
 package feature_history
 
 import "base:runtime"
-import "core:strings"
-import proto "../session_proto"
 
 history_init :: proc(store: ^History_Store, opts := History_Opts{}, allocator := context.allocator) {
 	store^ = {}

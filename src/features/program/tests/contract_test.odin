@@ -4,7 +4,6 @@ import "core:os"
 import "core:strings"
 import "core:testing"
 import program ".."
-import proto "../../session_proto"
 
 SAMPLE_CONTRACT :: `return term.contract {
   guests = { "claude", "codex" },

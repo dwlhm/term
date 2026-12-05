@@ -5,7 +5,6 @@ package feature_session_proto_tests
 // not from production code. Domain: 8 session fields x 13 expiry shapes + omitted
 // = 105 act entries (105^2 pairs); 4 max shapes x 13 + omitted = 53 spawn entries.
 
-import "core:fmt"
 import "core:testing"
 import "core:time"
 import proto ".."

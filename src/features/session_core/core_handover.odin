@@ -12,7 +12,6 @@ import terminal "../../core/terminal"
 import extension "../../core/terminal/extension"
 import session "../session"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
 
 CORE_SNAPSHOT_HISTORY :: 10_000 // scrollback lines kept across a planned restart
 

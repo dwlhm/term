@@ -69,7 +69,7 @@ test_T10_tail_prompt_counts_only_after_last_input :: proc(t: ^testing.T) {
 	id := view_attached(v, s)
 	defer { view_close(v); tiers_stop(tiers) }
 
-	snap, ok := snap_until(id, "PROMPT>")
+	_, ok := snap_until(id, "PROMPT>")
 	testing.expect(t, ok)
 
 	conn: Cli

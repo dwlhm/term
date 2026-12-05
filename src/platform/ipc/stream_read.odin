@@ -3,7 +3,6 @@ package platform_ipc
 // Receiving side of a Stream_Conn: non-blocking fill + frame iteration.
 // CREDIT frames are applied here and never reach the caller.
 
-import "core:c"
 import "core:sys/posix"
 
 // stream_fill reads what the socket has. .Closed on EOF; the frames already
@@ -40,9 +39,9 @@ stream_next :: proc(s: ^Stream_Conn) -> (frame: Stream_Frame, ok: bool) {
 		payload := avail[STREAM_HEADER:STREAM_HEADER + length]
 		s.in_used += STREAM_HEADER + length
 		if kind == STREAM_FD {
-			f, ok := _fd_frame(s, channel, payload)
-			if !ok do s.err = .Bad_Frame
-			return f, ok
+			f, fd_ok := _fd_frame(s, channel, payload)
+			if !fd_ok do s.err = .Bad_Frame
+			return f, fd_ok
 		}
 		if kind != STREAM_CREDIT do return {kind = kind, channel = channel, payload = payload}, true
 		if !_apply_credit(s, channel, payload) {

@@ -3,8 +3,6 @@ package feature_session_core_tests
 // Queue test helpers over a Cli link (role Cli): send tell, claim, show, wait,
 // release, set, and list, and decode incoming frames.
 
-import "core:strings"
-import "core:time"
 import proto "../../session_proto"
 import ipc "../../../platform/ipc"
 

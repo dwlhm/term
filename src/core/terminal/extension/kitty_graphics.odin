@@ -4,7 +4,6 @@ import "base:runtime"
 import "core:encoding/base64"
 import "core:fmt"
 import "core:strconv"
-import "core:strings"
 
 MAX_KITTY_IMAGES :: 32
 

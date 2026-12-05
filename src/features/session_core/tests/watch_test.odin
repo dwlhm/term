@@ -5,7 +5,6 @@ package feature_session_core_tests
 import "core:testing"
 import "core:thread"
 import "core:time"
-import client "../../session_client"
 import proto "../../session_proto"
 import ipc "../../../platform/ipc"
 
@@ -101,7 +100,7 @@ test_watch_timeout :: proc(t: ^testing.T) {
 	}
 
 	t0 := time.now()
-	res, ok, timed_out := cli_watch(id, {.Exit}, 200)
+	_, ok, timed_out := cli_watch(id, {.Exit}, 200)
 	dur := time.duration_milliseconds(time.since(t0))
 
 	testing.expect(t, !ok, "watch ok false on timeout")

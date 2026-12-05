@@ -5,12 +5,10 @@ package feature_session_core
 // Rotates to audit.jsonl.1 at 1 MiB limit. File mode 0600.
 
 import "core:fmt"
-import "core:os"
 import "core:strings"
 import "core:sys/posix"
 import "core:time"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
 
 AUDIT_MAX_BYTES :: 1024 * 1024
 

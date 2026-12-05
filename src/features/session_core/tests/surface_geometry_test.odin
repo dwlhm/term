@@ -4,16 +4,13 @@ package feature_session_core_tests
 // OSC 8400;9 emission to application; re-emission on px change;
 // EC-10 leader arbitration between dual viewers.
 
-import "core:fmt"
 import "core:strings"
 import "core:testing"
 import core ".."
 import proto "../../session_proto"
-import session "../../session"
 import ss "../../../../packages/state_sync"
 import wire "../../../../packages/state_sync/wire"
 import terminal "../../../core/terminal"
-import ipc "../../../platform/ipc"
 
 Test_Link :: struct {
 	written: [dynamic]u8,

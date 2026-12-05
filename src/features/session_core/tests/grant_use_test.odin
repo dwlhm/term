@@ -7,7 +7,6 @@ import "core:time"
 import core ".."
 import proto "../../session_proto"
 import ss "../../../../packages/state_sync"
-import wire "../../../../packages/state_sync/wire"
 import ipc "../../../platform/ipc"
 
 @(private = "file")

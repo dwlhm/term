@@ -461,7 +461,6 @@ test_osc_52_extension :: proc(t: ^testing.T) {
 	defer term.terminal_destroy(&terminal)
 
 	captured_text: string
-	sink_called := false
 
 	ctx := extension.Osc_52_Context{
 		sink = proc(user_data: rawptr, text: string) -> bool {
@@ -1146,7 +1145,7 @@ test_grid_clear_preserves_ring_buffer_integrity :: proc(t: ^testing.T) {
 	defer term.terminal_destroy(&terminal)
 
 	// Feed 50 lines to trigger scrolling into scrollback history
-	for i in 0..<50 {
+	for _ in 0..<50 {
 		term.terminal_feed_string(&terminal, "SCROLL_LINE_CONTENT\r\n")
 	}
 

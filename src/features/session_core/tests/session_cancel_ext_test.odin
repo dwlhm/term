@@ -2,7 +2,6 @@ package feature_session_core_tests
 
 // Tests C2, C3, C6, C9: term session cancel edge cases (spec 4.7).
 
-import "core:strings"
 import "core:testing"
 import "core:time"
 import proto "../../session_proto"

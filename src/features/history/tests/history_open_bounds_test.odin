@@ -125,7 +125,7 @@ test_multi_session_open_block_pruning_on_total_cap :: proc(t: ^testing.T) {
 	defer delete(chunk, context.temp_allocator)
 
 	// Stream to 10 sessions without Complete
-	for round in 1..=30 {
+	for _ in 1..=30 {
 		for s in 1..=10 {
 			ev := proto.Block_Event{
 				session_id = u32(s),
@@ -154,7 +154,7 @@ test_perf_regression_forty_partials_sixty_four_k_lines :: proc(t: ^testing.T) {
 	defer delete(lines, context.temp_allocator)
 
 	start := time.now()
-	for p in 1..=40 {
+	for _ in 1..=40 {
 		ev := proto.Block_Event{
 			session_id = 1,
 			block_id   = 1,

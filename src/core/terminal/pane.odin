@@ -9,8 +9,6 @@ package core_terminal
 // Invariant: ZERO OS/Platform dependencies, ZERO graphics/GPU dependencies.
 
 import "base:runtime"
-import cell "cell"
-import extension "extension"
 
 Pane_Kind :: enum {
 	Terminal,

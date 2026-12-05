@@ -7,7 +7,6 @@ package platform_ipc
 // accept error breaks it: on_broken runs once and the listener holds no fd.
 // Closing unlinks the socket path only while it is still the inode we bound.
 
-import "core:fmt"
 import "core:sys/posix"
 import "core:time"
 

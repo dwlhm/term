@@ -13,7 +13,6 @@ import ss "../../../packages/state_sync"
 import wire "../../../packages/state_sync/wire"
 import ssb "../../../packages/state_sync/build"
 import proto "../session_proto"
-import shm "../../platform/shm"
 import ipc "../../platform/ipc"
 
 @(private = "file")

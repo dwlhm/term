@@ -1,6 +1,5 @@
 package feature_history
 
-import "core:time"
 import proto "../session_proto"
 import ipc "../../platform/ipc"
 

@@ -1,12 +1,10 @@
 package feature_session_core_tests
 
 import "core:encoding/json"
-import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:sys/posix"
 import "core:testing"
-import "core:time"
 import core ".."
 import proto "../../session_proto"
 import ipc "../../../platform/ipc"

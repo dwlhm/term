@@ -3,7 +3,6 @@ package feature_session_core_tests
 // Tests RD1–RD24 and S18d–f: term session read semantics, options (-n, --last,
 // --clean, --elements, --output json), and session element ref table.
 
-import "core:fmt"
 import "core:strings"
 import "core:testing"
 import "core:time"

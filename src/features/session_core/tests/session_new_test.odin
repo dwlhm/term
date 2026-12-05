@@ -2,7 +2,6 @@ package feature_session_core_tests
 
 // Tests N2, N4, N6, N8, N11, N12: term session new core semantics (spec 4.3).
 
-import "core:strings"
 import "core:testing"
 import "core:time"
 import proto "../../session_proto"

@@ -137,7 +137,7 @@ _m_elements :: proc "c" (L: ^lua.State) -> c.int {
 	if screen_ref_of(L, 1) == nil do return screen_fail(L, "elements: call it as screen:elements()")
 	es := screen_elements_of(L, 1)
 	lua.createtable(L, c.int(len(es)), 0)
-	for e, i in es {
+	for _, i in es {
 		push_element(L, es, i)
 		lua.rawseti(L, -2, lua.Integer(i + 1))
 	}

@@ -1,7 +1,6 @@
 package feature_session_core_tests
 
 import "core:fmt"
-import "core:strings"
 import "core:sync"
 import "core:testing"
 import "core:thread"

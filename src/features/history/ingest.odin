@@ -1,7 +1,5 @@
 package feature_history
 
-import "base:runtime"
-import "core:strings"
 import proto "../session_proto"
 
 history_ingest :: proc(store: ^History_Store, ev: proto.Block_Event) {

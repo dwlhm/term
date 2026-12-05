@@ -3,14 +3,8 @@ package feature_session_core_tests
 // Handover of bound surfaces: when core restarts, surface image binding survives
 // and if the bound image is skipped (> 4 MiB), OSC 8400;9 resize event is sent to app.
 
-import "core:fmt"
-import "core:os"
-import "core:strings"
 import "core:testing"
 import client "../../session_client"
-import session "../../session"
-import terminal "../../../core/terminal"
-import ext "../../../core/terminal/extension"
 
 @(test)
 test_core_restart_surface_binding_requests_skipped_frame :: proc(t: ^testing.T) {

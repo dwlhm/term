@@ -24,7 +24,7 @@ PAINT_SCENE_ALT ::
 
 _paint_scene :: proc(terminal: ^term.Terminal) {
 	term.terminal_init(terminal, 6, 30)
-	for i in 0 ..< 12 do term.terminal_feed_string(terminal, "history line\r\n")
+	for _ in 0 ..< 12 do term.terminal_feed_string(terminal, "history line\r\n")
 	term.terminal_feed_string(terminal, PAINT_SCENE_MAIN)
 	term.terminal_feed_string(terminal, PAINT_SCENE_ALT)
 }

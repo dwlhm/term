@@ -13,7 +13,6 @@ import "core:thread"
 import "core:time"
 import holder "../../holder"
 import core ".."
-import client "../../session_client"
 import proto "../../session_proto"
 import ipc "../../../platform/ipc"
 

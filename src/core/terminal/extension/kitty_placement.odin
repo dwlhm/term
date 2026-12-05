@@ -263,7 +263,6 @@ _kitty_handle_delete :: proc(
 
 	// 3. Delete at cursor cell: d=c or d=C
 	if del_mode == 'c' || del_mode == 'C' {
-		target_screen: Kitty_Screen = .Primary
 		if state.screen_provider != nil {
 			// Note: term pointer isn't directly passed here, but if available screen matches
 		}

@@ -55,7 +55,7 @@ test_alt_screen_does_not_pollute_scrollback :: proc(t: ^testing.T) {
 	history_before := term.terminal_history_count(&terminal)
 
 	term.terminal_feed_string(&terminal, "\x1b[?1049h")
-	for i in 0..<20 do term.terminal_feed_string(&terminal, "alt output line\r\n")
+	for _ in 0..<20 do term.terminal_feed_string(&terminal, "alt output line\r\n")
 	testing.expect_value(t, term.terminal_history_count(&terminal), 0)
 
 	term.terminal_feed_string(&terminal, "\x1b[?1049l")
@@ -116,7 +116,7 @@ test_alt_screen_repeated_cycles_keep_primary :: proc(t: ^testing.T) {
 	defer term.terminal_destroy(&terminal)
 
 	term.terminal_feed_string(&terminal, "HOME")
-	for i in 0..<5 {
+	for _ in 0..<5 {
 		term.terminal_feed_string(&terminal, "\x1b[?1049h\x1b[H\x1b[2Jcycle")
 		term.terminal_feed_string(&terminal, "\x1b[?1049l")
 	}

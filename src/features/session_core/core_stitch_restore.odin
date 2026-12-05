@@ -51,8 +51,8 @@ _stitch_restore_read :: proc(c: ^Core, s: ^Core_Session, a, b: []string, now: i6
 	}
 	if d, ok := stitch_delta(a, o, col); ok {
 		st.above = d // still above (or, below) the start page: exact
-	} else if d, ok := stitch_delta(a, b, col); ok {
-		st.above += d // too far to overlap: use how far this burst moved
+	} else if moved, moved_ok := stitch_delta(a, b, col); moved_ok {
+		st.above += moved // too far to overlap: use how far this burst moved
 	} else {
 		st.above = st.above_sent
 	}

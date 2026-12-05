@@ -62,7 +62,7 @@ test_E_I7_pair_code_resists_mitm_sample :: proc(t: ^testing.T) {
 
 	attacker: [32]u8
 	collisions := 0
-	for i in 0..<1000 {
+	for _ in 0..<1000 {
 		crypto.rand_bytes(attacker[:])
 		code := e2e.e2e_pair_code(attacker, bob.public)
 		if code == original {

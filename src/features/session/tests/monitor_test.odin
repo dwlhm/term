@@ -5,7 +5,6 @@ package feature_session_tests
 import "core:testing"
 import "core:unicode/utf8"
 import term "../../../core/terminal"
-import extension "../../../core/terminal/extension"
 import session "../"
 
 @test

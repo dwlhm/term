@@ -132,7 +132,7 @@ test_Q_I5_claim_owned_by_worker_session_reconnect :: proc(t: ^testing.T) {
 
 	cli_close(&c1)
 
-	p_cnt, c_cnt, cnt_ok := cli_queue_counts(lead)
+	_, c_cnt, cnt_ok := cli_queue_counts(lead)
 	testing.expect(t, cnt_ok && c_cnt == 1, "disconnect did not release claim (owned by session)")
 
 	c2: Cli

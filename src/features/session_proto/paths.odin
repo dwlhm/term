@@ -42,7 +42,7 @@ ctl_socket_path :: proc(buf: []u8) -> (path: string, err: ipc.Error) {
 	dir_buf: [256]u8
 	dir: string
 	if dir, err = session_dir(dir_buf[:]); err.kind != .None do return
-	if path, ok := session_path(buf, dir, "ctl.sock"); ok && len(path) < len(buf) do return path, {}
+	if p, ok := session_path(buf, dir, "ctl.sock"); ok && len(p) < len(buf) do return p, {}
 	return "", _too_long(dir)
 }
 

@@ -33,7 +33,7 @@ e2e_pair_osc_encode :: proc(public: [32]u8, out: []u8) -> string {
 	}
 	copy(out, OSC_HEADER)
 	copy(out[len(OSC_HEADER):], OSC_PAIR_PREFIX)
-	encoded, err := base64.encode_into_buf(out[len(OSC_HEADER)+len(OSC_PAIR_PREFIX):], pub[:])
+	_, err := base64.encode_into_buf(out[len(OSC_HEADER)+len(OSC_PAIR_PREFIX):], pub[:])
 	if err != nil {
 		return ""
 	}

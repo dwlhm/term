@@ -2,7 +2,6 @@ package feature_session_core_tests
 
 // Tests K1–K6: term session kill mechanics (spec 4.4, K1–K6).
 
-import "core:strings"
 import "core:testing"
 import "core:time"
 import proto "../../session_proto"

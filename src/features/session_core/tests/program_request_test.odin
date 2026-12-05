@@ -3,7 +3,6 @@ package feature_session_core_tests
 // Programs serving queue tasks: flow.serve processes tasks from a session queue
 // via p:tasks iterator, finishes tasks with done=ok or fail, and handles cancellation.
 
-import "core:strings"
 import "core:testing"
 import "core:thread"
 import "core:time"

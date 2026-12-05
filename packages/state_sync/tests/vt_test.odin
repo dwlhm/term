@@ -7,7 +7,6 @@ package state_sync_tests
 import "core:fmt"
 import "core:strings"
 import "core:testing"
-import ss ".."
 import vt "../vt"
 import terminal "../../../src/core/terminal"
 

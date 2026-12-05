@@ -6,7 +6,6 @@ package platform_ipc
 // .Line: one line in, one answer out, then close (the control socket).
 // State: server_impl.odin, server_req.odin.
 
-import "core:sys/posix"
 
 Server :: struct {
 	_impl: rawptr,

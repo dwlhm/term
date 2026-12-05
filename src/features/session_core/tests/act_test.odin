@@ -8,7 +8,6 @@ import "core:encoding/hex"
 import "core:strings"
 import "core:testing"
 import "core:time"
-import client "../../session_client"
 import proto "../../session_proto"
 import ipc "../../../platform/ipc"
 

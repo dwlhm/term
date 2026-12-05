@@ -10,7 +10,7 @@ import ss "../../../../packages/state_sync"
 import wire "../../../../packages/state_sync/wire"
 
 Pixel_Pause_Link :: struct {
-	image_reqs: int
+	image_reqs: int,
 }
 
 _pixel_pause_session :: proc(l: ^Pixel_Pause_Link) -> ^session.Terminal_Session {

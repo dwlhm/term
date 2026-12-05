@@ -3,7 +3,6 @@ package terminal_tests
 import "core:mem"
 import "core:testing"
 import term "../"
-import cell "../cell"
 
 @test
 test_terminal_resize_reflow_narrow :: proc(t: ^testing.T) {
@@ -152,7 +151,7 @@ test_terminal_resize_preserves_prompt_and_history_separation :: proc(t: ^testing
 	defer term.terminal_destroy(&terminal)
 
 	// Feed 10 lines so earlier lines scroll into scrollback history (6 history rows + 5 visible rows)
-	for i in 0..<8 {
+	for _ in 0..<8 {
 		term.terminal_feed_string(&terminal, "scrollback history line\r\n")
 	}
 	term.terminal_feed_string(&terminal, "drwxr-xr-x src\r\n\u256D\u2500 ~/project\r\n\u2570\u2500> ")
@@ -414,7 +413,7 @@ test_terminal_resize_history_pull_preserves_blank_rows_below_cursor :: proc(t: ^
 	defer term.terminal_destroy(&terminal)
 
 	// Push 5 lines into history (total 10 lines on 5-row screen)
-	for i in 0..<9 {
+	for _ in 0..<9 {
 		term.terminal_feed_string(&terminal, "hist line\r\n")
 	}
 	term.terminal_feed_string(&terminal, "active")

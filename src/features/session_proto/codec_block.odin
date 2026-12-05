@@ -1,6 +1,5 @@
 package feature_session_proto
 
-import "base:runtime"
 import ipc "../../platform/ipc"
 
 enc_block_event_header :: proc(w: ^ipc.Wire_Writer, m: Block_Event, num_lines: int) {

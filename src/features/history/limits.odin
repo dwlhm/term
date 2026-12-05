@@ -1,6 +1,5 @@
 package feature_history
 
-import "base:runtime"
 
 @(private)
 _link_node :: proc(store: ^History_Store, sh: ^Session_History, node: ^History_Node) {

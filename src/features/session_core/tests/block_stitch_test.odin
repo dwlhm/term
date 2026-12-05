@@ -11,7 +11,6 @@ import "core:mem"
 import "core:strings"
 import "core:testing"
 import core ".."
-import terminal "../../../core/terminal"
 import proto "../../session_proto"
 
 @(test)

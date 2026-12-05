@@ -8,7 +8,6 @@ import "core:time"
 import client "../../session_client"
 import session "../../session"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
 
 // view_attached waits until the core confirmed sess; its session id or 0. The
 // bound is what a loaded machine may need for the create round trip (spawn,

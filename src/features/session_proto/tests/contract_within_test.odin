@@ -94,7 +94,7 @@ test_contract_within_laws :: proc(t: ^testing.T) {
 	}
 
 	premises := 0
-	for i in 0 ..< 220 {
+	for _ in 0 ..< 220 {
 		a := _gen_rand_contract(targets_pool[:])
 		b := _gen_rand_contract(targets_pool[:])
 

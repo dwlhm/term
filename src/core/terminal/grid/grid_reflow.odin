@@ -197,8 +197,8 @@ _extract_logical_lines :: proc(
 			is_continuation = true
 		}
 
-		row_phys := grid_physical_row(old, r)
-		cur_row := &old.rows[row_phys]
+		prompt_phys := grid_physical_row(old, r)
+		prompt_row := &old.rows[prompt_phys]
 
 		// Prompt boundary protection: all rows within active prompt block are isolated individually
 		// with truncate so that vertical distance to cursor never expands, regardless of prior wrap flags.
@@ -213,13 +213,13 @@ _extract_logical_lines :: proc(
 				ll.cursor_offset = cur_c
 			}
 
-			c_len := _row_content_len(cur_row)
+			c_len := _row_content_len(prompt_row)
 			take_cols := max(c_len, cur_c + 1) if (r == cur_r) else c_len
 			take_cols = clamp(take_cols, 0, old.col_count)
 
 			for c in 0..<take_cols {
-				append(&ll.cells, cur_row.cells[c])
-				clr := cur_row.direct_colors[c] if c < len(cur_row.direct_colors) else cell.Direct_Color{}
+				append(&ll.cells, prompt_row.cells[c])
+				clr := prompt_row.direct_colors[c] if c < len(prompt_row.direct_colors) else cell.Direct_Color{}
 				append(&ll.direct_colors, clr)
 			}
 
