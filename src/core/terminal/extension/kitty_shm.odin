@@ -278,7 +278,7 @@ _kitty_parse_ctrl_params :: proc(state: ^Kitty_Extension, ctrl_str: string) -> (
 		case 'w': state.current_src_w = _parse_int_val(v)
 		case 'h': state.current_src_h = _parse_int_val(v)
 		case 'z':
-			val := _parse_int_val(v)
+			val := _parse_signed_val(v)
 			state.current_z = val
 			state.current_gap = val
 		case 'X': state.current_offset_x = _parse_int_val(v)

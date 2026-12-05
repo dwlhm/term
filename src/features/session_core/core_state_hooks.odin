@@ -4,8 +4,8 @@ package feature_session_core
 // zero-allocation MSG_FINISH notices, and SettleToPrompt deadline handling.
 
 import "core:fmt"
-import "core:strconv"
 import "core:strings"
+import decimal "../../core/decimal"
 import extension "../../core/terminal/extension"
 import ipc "../../platform/ipc"
 import session "../session"
@@ -24,7 +24,8 @@ parse_osc133_payload :: proc(payload: string) -> (mark: Osc133_Mark, has_code: b
 		if len(payload) > 1 && payload[1] == ';' {
 			cs := payload[2:]
 			if semi := strings.index_byte(cs, ';'); semi >= 0 do cs = cs[:semi]
-			if v, ok := strconv.parse_int(cs); ok do return .D, true, i32(v)
+			// A decimal i32; one that does not fit is no code, never a wrapped one.
+			if v, ok := decimal.parse_i64(cs); ok && v >= i64(min(i32)) && v <= i64(max(i32)) do return .D, true, i32(v)
 		}
 		return .D, false, 0
 	}

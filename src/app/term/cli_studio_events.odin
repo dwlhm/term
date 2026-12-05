@@ -2,8 +2,8 @@ package term
 
 // Event extraction & OSC 8400 stream demuxer for `termctl studio`.
 
-import "core:strconv"
 import "core:strings"
+import decimal "../../core/decimal"
 
 Studio_Event_Kind :: enum u8 {
 	None = 0,
@@ -55,9 +55,9 @@ studio_parse_osc_body :: proc(body: string, alloc := context.temp_allocator) -> 
 	op, has_op := strings.split_iterator(&rem, ";")
 	id_s, has_id := strings.split_iterator(&rem, ";")
 	if !has_op || !has_id do return {}, false
-	id_int, id_ok := strconv.parse_int(id_s)
-	if !id_ok do return {}, false
-	id := u16(id_int)
+	id_num, id_ok := decimal.parse_u32(id_s)
+	if !id_ok || id_num > u32(max(u16)) do return {}, false
+	id := u16(id_num)
 
 	switch op {
 	case "6":
@@ -72,9 +72,10 @@ studio_parse_osc_body :: proc(body: string, alloc := context.temp_allocator) -> 
 		c_s, has_c := strings.split_iterator(&rem, ";")
 		r_s, has_r := strings.split_iterator(&rem, ";")
 		if !has_c || !has_r do return {}, false
-		cols, _ := strconv.parse_int(c_s)
-		rows, _ := strconv.parse_int(r_s)
-		return Studio_Event{kind = .Resize, id = id, cols = cols, rows = rows}, true
+		cols, c_ok := decimal.parse_u32(c_s)
+		rows, r_ok := decimal.parse_u32(r_s)
+		if !c_ok || !r_ok do return {}, false
+		return Studio_Event{kind = .Resize, id = id, cols = int(cols), rows = int(rows)}, true
 	}
 	return {}, false
 }

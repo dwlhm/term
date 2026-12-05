@@ -3,7 +3,7 @@ package terminal_extension
 import "base:runtime"
 import "core:encoding/base64"
 import "core:fmt"
-import "core:strconv"
+import decimal "../../decimal"
 
 MAX_KITTY_IMAGES :: 32
 
@@ -91,9 +91,17 @@ Kitty_Extension :: struct {
 	allocator:           runtime.Allocator,
 }
 
+// Kitty graphics numbers are decimal and 32-bit: unsigned for every key but
+// z, signed for z. A malformed one, or one that does not fit, reads as 0;
+// it never wraps round to another value (i=4294967338 is not image 42).
 _parse_int_val :: proc(s: string) -> int {
-	val, ok := strconv.parse_int(s)
-	return val if ok else 0
+	val, ok := decimal.parse_u32(s)
+	return int(val) if ok else 0
+}
+
+_parse_signed_val :: proc(s: string) -> int {
+	val, ok := decimal.parse_i64(s)
+	return int(val) if ok && val >= i64(min(i32)) && val <= i64(max(i32)) else 0
 }
 
 _kitty_handle_query :: proc(state: ^Kitty_Extension, term: rawptr, img_id: u32, is_query_action: bool = false) -> bool {
