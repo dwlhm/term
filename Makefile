@@ -37,7 +37,7 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all lua test-contrib test-program test-screen-model ipc-example test-session-proto test-history test-byte-ring test-procinfo test-e2e-crypto test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput
+.PHONY: all lua test-contrib test-program test-screen-model ipc-example test-session-proto test-history test-byte-ring test-procinfo test-e2e-crypto test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal
 
 all: term harness-features harness-render-terminal harness-composer
 
@@ -322,6 +322,11 @@ test-gpu: harness-render-terminal
 
 test-render-contract:
 	$(ODIN) test src/core/render/contract/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+
+# Proofs over the contract algebra (formal/README.md). Needs z3 on PATH.
+formal:
+	@command -v z3 >/dev/null || { echo "make formal: z3 not found on PATH (add z3 to the devshell)"; exit 1; }
+	python3 -I formal/contract/contract.py
 
 check: $(LUA_LIB)
 	$(ODIN) check src/cmd/harness_helper $(CHECK_FLAGS) -no-entry-point
