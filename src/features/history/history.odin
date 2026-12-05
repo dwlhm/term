@@ -93,10 +93,8 @@ _unlink_node_sess :: proc(sh: ^Session_History, node: ^History_Node) {
 _destroy_history_block :: proc(b: ^History_Block, allocator: runtime.Allocator) {
 	delete(b.command, allocator)
 	delete(b.cwd, allocator)
-	for line in b.lines {
-		delete(line, allocator)
-	}
-	delete(b.lines, allocator)
+	delete(b.lines, allocator) // the lines point into text
+	delete(b.text, allocator)
 	b^ = {}
 }
 
@@ -104,10 +102,7 @@ _destroy_history_block :: proc(b: ^History_Block, allocator: runtime.Allocator) 
 _destroy_open_block :: proc(o: ^Open_Block, allocator: runtime.Allocator) {
 	delete(o.command, allocator)
 	delete(o.cwd, allocator)
-	for line in o.lines {
-		delete(line, allocator)
-	}
-	delete(o.lines)
-	delete(o.curr_line)
+	delete(o.text)
+	delete(o.ends)
 	o^ = {}
 }

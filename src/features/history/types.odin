@@ -43,7 +43,8 @@ History_Block :: struct {
 	alt:           bool,
 	gap:           bool,
 	truncated:     bool,
-	lines:         []string,
+	lines:         []string, // point into text
+	text:          []u8,
 	byte_size:     int,
 }
 
@@ -61,8 +62,14 @@ Open_Block :: struct {
 	gap:           bool,
 	truncated:     bool,
 	cont_tail:     bool,
-	lines:         [dynamic]string,
-	curr_line:     [dynamic]u8,
+	// The lines live in one buffer, not one allocation each: committed line k
+	// is text[_open_line_start(k):ends[k]] for k in [first, len(ends)); lines
+	// before first were trimmed and their bytes go at the next compaction.
+	// The line not committed yet is text[ends[len(ends)-1]:] (all of text
+	// when nothing is committed).
+	text:          [dynamic]u8,
+	ends:          [dynamic]int,
+	first:         int,
 	open_bytes:    int,
 }
 

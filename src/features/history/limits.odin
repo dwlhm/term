@@ -41,7 +41,7 @@ _find_largest_open_session :: proc(store: ^History_Store) -> ^Session_History {
 	largest_sh: ^Session_History = nil
 	max_bytes := 0
 	for _, sh in store.sessions {
-		if sh.has_open_block && len(sh.open.lines) > 0 {
+		if sh.has_open_block && _open_line_count(&sh.open) > 0 {
 			if sh.open.open_bytes > max_bytes {
 				max_bytes = sh.open.open_bytes
 				largest_sh = sh

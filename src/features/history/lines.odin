@@ -19,8 +19,8 @@ _init_open_block :: proc(store: ^History_Store, sh: ^Session_History, ev: proto.
 	o.ended_ns = ev.ended_ns
 	o.alt = ev.alt
 	o.cont_tail = ev.cont_tail
-	o.lines = make([dynamic]string, store.allocator)
-	o.curr_line = make([dynamic]u8, store.allocator)
+	o.text = make([dynamic]u8, store.allocator)
+	o.ends = make([dynamic]int, store.allocator)
 	o.open_bytes = len(o.command) + len(o.cwd)
 	store.total_bytes += o.open_bytes
 	_enforce_total_bytes_limit(store)
@@ -56,18 +56,12 @@ _append_event_lines :: proc(store: ^History_Store, sh: ^Session_History, ev: pro
 	for line, i in ev.lines {
 		is_first := i == 0
 		is_last := i == len(ev.lines) - 1
-		if is_first && ev.cont_head {
-			append(&o.curr_line, ..transmute([]u8)line)
-			o.open_bytes += len(line)
-			store.total_bytes += len(line)
-		} else {
-			if len(o.curr_line) > 0 {
-				_commit_curr_line(store, o)
-			}
-			append(&o.curr_line, ..transmute([]u8)line)
-			o.open_bytes += len(line)
-			store.total_bytes += len(line)
+		if !(is_first && ev.cont_head) && _open_curr_len(o) > 0 {
+			_commit_curr_line(store, o)
 		}
+		append(&o.text, ..transmute([]u8)line)
+		o.open_bytes += len(line)
+		store.total_bytes += len(line)
 		if !is_last || !ev.cont_tail {
 			_commit_curr_line(store, o)
 		}
@@ -75,12 +69,31 @@ _append_event_lines :: proc(store: ^History_Store, sh: ^Session_History, ev: pro
 	_enforce_open_block_bounds(store, sh)
 }
 
+// _commit_curr_line ends the line being built: its bytes are already in text.
+// The budget counts each line as its bytes plus a string header, as the
+// History_Block it becomes holds it.
 @(private)
 _commit_curr_line :: proc(store: ^History_Store, o: ^Open_Block) {
-	s := strings.clone(string(o.curr_line[:]), store.allocator)
-	append(&o.lines, s)
-	clear(&o.curr_line)
+	append(&o.ends, len(o.text))
 	added := size_of(string)
 	o.open_bytes += added
 	store.total_bytes += added
+}
+
+// _open_line_start: where committed line k (an index into ends) starts in text.
+@(private)
+_open_line_start :: proc(o: ^Open_Block, k: int) -> int {
+	return 0 if k == 0 else o.ends[k - 1]
+}
+
+// _open_line_count: committed lines not trimmed.
+@(private)
+_open_line_count :: proc(o: ^Open_Block) -> int {
+	return len(o.ends) - o.first
+}
+
+// _open_curr_len: bytes of the line not committed yet.
+@(private)
+_open_curr_len :: proc(o: ^Open_Block) -> int {
+	return len(o.text) - _open_line_start(o, len(o.ends))
 }

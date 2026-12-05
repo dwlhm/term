@@ -53,10 +53,11 @@ test_open_block_bounded_ten_thousand_partials :: proc(t: ^testing.T) {
 		sh := store.sessions[1]
 		testing.expect(t, sh.open.truncated, "open block must be marked truncated")
 		testing.expect(t, store.dropped_open_lines > 0, "must drop open lines")
-		last_idx := len(sh.open.lines) - 1
-		testing.expect(t, last_idx >= 0, "open block still has lines")
+		last_idx := len(sh.open.ends) - 1
+		testing.expect(t, last_idx >= sh.open.first, "open block still has lines")
 		expected_last := "line 10000 with some content to consume bytes"
-		testing.expect_value(t, sh.open.lines[last_idx], expected_last)
+		last_start := sh.open.ends[last_idx - 1] if last_idx > 0 else 0
+		testing.expect_value(t, string(sh.open.text[last_start:sh.open.ends[last_idx]]), expected_last)
 
 		ev_comp := proto.Block_Event{session_id = 1, block_id = 1, kind = .Complete, has_exit_code = true, exit_code = 0, status = .Ok}
 		hist.history_ingest(&store, ev_comp)
