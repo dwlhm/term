@@ -8,7 +8,6 @@ package instance
 // Invariant: ZERO Horizontal Dependencies (only base:runtime, core:mem, and contract).
 
 import "base:runtime"
-import "core:mem"
 import contract "../../contract"
 
 // INSTANCE_STRIDE is the exact size of one instance record (64 bytes).

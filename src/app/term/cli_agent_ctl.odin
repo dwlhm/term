@@ -11,7 +11,6 @@ import "core:strconv"
 import "core:strings"
 import "core:sys/posix"
 import api "../../features/session_api"
-import proto "../../features/session_proto"
 import plat_ipc "../../platform/ipc"
 
 app_cli_agent_signal :: proc(id: u32, args: []string) -> int {

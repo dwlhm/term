@@ -3,7 +3,6 @@ package term
 // Tests W1–W3: termctl whoami (spec 4.8).
 
 import "core:os"
-import "core:strings"
 import "core:testing"
 import proto "../../features/session_proto"
 

@@ -10,7 +10,6 @@ package composer
 // 2. Zero dynamic heap allocation during steady-state.
 // 3. Strict adherence to Odin -strict-style.
 
-import "base:runtime"
 import contract "../../src/core/render/contract"
 
 COMPOSER_LAYER_BUCKET :: u32(256)

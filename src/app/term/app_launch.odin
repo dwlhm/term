@@ -9,7 +9,6 @@ import "core:sys/posix"
 import "core:time"
 
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
 
 when ODIN_OS == .Darwin {
 	foreign import _launch_libc "system:System.framework"

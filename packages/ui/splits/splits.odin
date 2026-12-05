@@ -3,7 +3,6 @@ package splits
 // Pure Declarative UI Geometry Engine - Binary Split Tree Topology.
 // Part of core_chrome: Tier 1 Autonomous Core Primitives. Invariant: ZERO GPU Dependencies.
 
-import "base:runtime"
 import "core:math"
 import "../draw_list"
 

@@ -7,7 +7,6 @@ import "core:testing"
 import "core:thread"
 import "core:time"
 
-import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 
 // Quit tests run against a scratch TMPDIR with no session overrides: a test

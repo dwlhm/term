@@ -69,7 +69,7 @@ _guest_exec_with_auth :: proc(cmd: []string, ask: Guest_Auth, ask_data: rawptr) 
 	code = _guest_run(opts.opts, proto.Contract{}, ask, ask_data, _capture_guest_register, &cap, out[1])
 	posix.close(out[1])
 	buf: [256]u8
-	if n := posix.read(out[0], raw_data(buf[:]), uint(len(buf))); n > 0 do output = string(buf[:n])
+	if n := posix.read(out[0], raw_data(buf[:]), uint(len(buf))); n > 0 do output = strings.clone(string(buf[:n]), context.temp_allocator)
 	return
 }
 

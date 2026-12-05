@@ -5,7 +5,6 @@ package term
 // flags, and rejects bad options or incompatible flag combinations.
 
 import "core:testing"
-import proto "../../features/session_proto"
 
 @(test)
 test_queue_args_tell_parsing :: proc(t: ^testing.T) {

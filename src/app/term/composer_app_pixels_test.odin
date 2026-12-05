@@ -3,7 +3,6 @@ package term
 import "core:testing"
 
 import contract "../../core/render/contract"
-import composer "../../../packages/composer"
 import layer "../../../packages/composer/layer"
 import scheduler "../../../packages/composer/scheduler"
 import core_terminal "../../core/terminal"
@@ -132,7 +131,7 @@ test_app_pixels_flood_versions_rewrite_in_place :: proc(t: ^testing.T) {
 	s := _pixel_session(1, 7, .Stretch); defer sess_feat.session_destroy(s)
 	want := _pixel_want(s, 1, {0, 0, 100, 100})
 
-	for i in 0 ..< 60 {
+	for _ in 0 ..< 60 {
 		px := _pixel_mirror(s, 7, 2, 2)
 		composer_view_sync_app_layers(cv, want[:])
 		delete(px)

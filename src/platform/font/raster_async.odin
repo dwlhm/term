@@ -7,7 +7,6 @@ package platform_font
 // Mitigates cold-miss frame spikes (e.g. initial output of large CJK / Arabic runs)
 // by offloading rasterization to a background worker thread.
 
-import "base:runtime"
 import "core:sync"
 import "core:thread"
 import core_atlas "../../core/render/atlas"

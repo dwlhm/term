@@ -5,7 +5,7 @@ import "vendor:sdl3"
 
 when ODIN_OS == .Darwin {
 	foreign import libobjc "system:objc"
-	foreign import CoreFoundation "system:CoreFoundation.framework"
+	@(require) foreign import CoreFoundation "system:CoreFoundation.framework"
 
 	@(default_calling_convention="c")
 	foreign libobjc {

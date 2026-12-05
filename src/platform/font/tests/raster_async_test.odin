@@ -2,7 +2,6 @@ package platform_font_tests
 
 // Behavioral unit tests for Asynchronous Glyph Rasterization (B9).
 
-import "core:os"
 import "core:testing"
 import "core:time"
 import core_atlas "../../../core/render/atlas"

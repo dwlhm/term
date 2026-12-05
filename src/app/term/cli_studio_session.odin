@@ -3,7 +3,6 @@ package term
 // Session Hub IPC integration for `termctl studio`.
 
 import "core:fmt"
-import "core:strings"
 import "core:time"
 import api "../../features/session_api"
 import proto "../../features/session_proto"

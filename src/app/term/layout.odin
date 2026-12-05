@@ -4,8 +4,6 @@ package term
 // Part of Tier 3 Application Shell (src/app/term/*).
 // Invariant: Window Outer Margin == Inner Pane Gap == WINDOW_MARGIN.
 
-import "base:runtime"
-import "core:math"
 import ui "../../../packages/ui"
 import comp "../../../packages/ui/components"
 import splits "../../../packages/ui/splits"

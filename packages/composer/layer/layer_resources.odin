@@ -3,7 +3,6 @@ package layer
 // GPU resource helpers for the bounded layer pool.
 // Imports only base:runtime, the render contract, and packages/composer.
 
-import "base:runtime"
 import contract "../../../src/core/render/contract"
 import composer "../"
 

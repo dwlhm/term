@@ -11,7 +11,6 @@ package transition
 // 3. Injectable clock: Uses explicit now_ns directly (ZERO wall-clock platform_now).
 // 4. Strict adherence to Odin -strict-style.
 
-import "base:runtime"
 import "core:math"
 
 import composer "../"

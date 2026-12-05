@@ -25,10 +25,10 @@ quit_dialog_props :: proc(
 	for k in 0..<rows {
 		i := first + k
 		c := &cands[i]
-		title := sess_feat.registry_text(&c.title)
+		row_title := sess_feat.registry_text(&c.title)
 		rows_buf[k] = comp.List_Dialog_Row{
 			index       = i,
-			title       = title if len(title) > 0 else "program",
+			title       = row_title if len(row_title) > 0 else "program",
 			detail      = sess_feat.registry_text(&c.detail),
 			badge       = "Keep running" if c.keep else "Kill",
 			badge_color = ui.COLOR_CHROME_SUCCESS if c.keep else ui.COLOR_CHROME_DANGER,

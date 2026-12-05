@@ -14,7 +14,6 @@ package blit
 // - ZERO Horizontal Dependencies: Imports ONLY base:runtime, contract, composer, and layer.
 // - Strict adherence to Odin -strict-style.
 
-import "base:runtime"
 import contract "../../../src/core/render/contract"
 import composer "../"
 import layer "../layer"

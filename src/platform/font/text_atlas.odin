@@ -4,7 +4,6 @@ package platform_font
 // Platform Font Subsystem (src/platform/font/*).
 
 import "core:sync"
-import core_atlas "../../core/render/atlas"
 import contract "../../core/render/contract"
 
 Text_Atlas :: struct {

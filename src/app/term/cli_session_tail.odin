@@ -128,15 +128,15 @@ _check_loop_timers :: proc(
 	start: time.Time,
 	last_activity: time.Time,
 ) -> (code: int, done: bool) {
-	if code, timed_out := _check_tail_timeout(opts, start); timed_out {
-		return code, true
+	if c, timed_out := _check_tail_timeout(opts, start); timed_out {
+		return c, true
 	}
 	if cond, idle_met := _check_idle_cond(opts, last_activity); idle_met {
 		_report_until(opts, cond.raw, 0, false)
 		return 0, true
 	}
-	if code, missing := _check_missing_osc133(opts, snap, start); missing {
-		return code, true
+	if c, missing := _check_missing_osc133(opts, snap, start); missing {
+		return c, true
 	}
 	return 0, false
 }

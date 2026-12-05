@@ -437,7 +437,7 @@ app_handle_key_down :: proc(app: ^Term_App, ev: sdl3.KeyboardEvent) {
 		if handled do return
 	}
 
-	if tab_drag_is_active(&app.layout) && ev.key == sdl3.K_ESCAPE {
+	if tab_drag_is_active(&app.layout) && ev.key == sdl3.K_ESCAPE { // gitleaks:allow (sdl3 key code)
 		app_tab_cancel_drag(app)
 		return
 	}
@@ -451,7 +451,7 @@ app_handle_key_down :: proc(app: ^Term_App, ev: sdl3.KeyboardEvent) {
 	}
 
 	// Escape clears text selection if active
-	if ev.key == sdl3.K_ESCAPE && app.mouse.selection.active {
+	if ev.key == sdl3.K_ESCAPE && app.mouse.selection.active { // gitleaks:allow (sdl3 key code)
 		mouse_clear_selection(&app.mouse)
 		return
 	}
@@ -479,7 +479,7 @@ app_handle_key_down :: proc(app: ^Term_App, ev: sdl3.KeyboardEvent) {
 		app_execute_action(app, act)
 	} else {
 		if p == nil || p.session == nil do return
-		kev, res, encoded := _encode_sdl_key(p.session, ev, .Repeat if ev.repeat else .Press, p.surface_id)
+		kev, _, encoded := _encode_sdl_key(p.session, ev, .Repeat if ev.repeat else .Press, p.surface_id)
 		if !encoded do return
 		if app.mouse.selection.active {
 			mouse_clear_selection(&app.mouse)

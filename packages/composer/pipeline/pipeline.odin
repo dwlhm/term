@@ -11,7 +11,6 @@ package pipeline
 // 2. Zero dynamic heap allocation during steady-state.
 // 3. Strict adherence to Odin -strict-style.
 
-import "base:runtime"
 import contract "../../../src/core/render/contract"
 import composer "../"
 import layer "../layer"

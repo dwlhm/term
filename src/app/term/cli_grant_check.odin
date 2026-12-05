@@ -5,7 +5,6 @@ package term
 
 import "core:fmt"
 import "core:strings"
-import program "../../features/program"
 
 GRANT_CHECK_USAGE :: "usage: termd grant check [--json] [file.lua...]"
 

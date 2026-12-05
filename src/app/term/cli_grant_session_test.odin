@@ -8,7 +8,6 @@ import "core:strings"
 import "core:sys/posix"
 import "core:testing"
 import proto "../../features/session_proto"
-import auth "../../platform/osauth"
 
 Session_List_Cap :: struct {
 	ids:   []u32,

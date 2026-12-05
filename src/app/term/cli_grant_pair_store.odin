@@ -8,7 +8,6 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
-import "core:sys/posix"
 
 PAIR_FILE_VERSION :: "v1"
 PAIR_PUBLIC_FIELD :: "local_public_b64="

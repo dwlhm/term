@@ -7,7 +7,6 @@ package contract
 // This package depends ONLY on `base:runtime`. It never imports sibling cores
 // or feature slices.
 
-import "base:runtime"
 
 Damage_Rect :: struct {
 	x, y, w, h: u32,

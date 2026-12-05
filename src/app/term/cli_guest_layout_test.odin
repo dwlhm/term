@@ -8,7 +8,6 @@ import "core:fmt"
 import "core:strings"
 import "core:sys/posix"
 import "core:testing"
-import "core:time"
 
 import program "../../features/program"
 import proto "../../features/session_proto"

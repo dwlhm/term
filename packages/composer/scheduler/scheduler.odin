@@ -9,7 +9,6 @@ package scheduler
 // 2. Zero dynamic heap allocation during steady-state.
 // 3. Strict adherence to Odin -strict-style.
 
-import "base:runtime"
 import composer "../"
 
 Frame_Scheduler :: struct {

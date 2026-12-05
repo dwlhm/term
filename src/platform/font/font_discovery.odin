@@ -7,7 +7,6 @@ package platform_font
 // dynamically so font fallbacks follow native system preferences instead of
 // brittle hardcoded paths.
 
-import "base:runtime"
 
 Font_Style_Class :: enum {
 	Mono,

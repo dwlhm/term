@@ -1,6 +1,5 @@
 package term
 
-import "core:math"
 import "core:testing"
 import comp "../../../packages/ui/components"
 import chrome_dl "../../../packages/ui/draw_list"

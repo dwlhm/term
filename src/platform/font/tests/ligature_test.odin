@@ -2,7 +2,6 @@ package platform_font_tests
 
 // Behavioral unit tests for OpenType programming ligatures and Ligature_Cache.
 
-import "core:os"
 import "core:testing"
 import font "../"
 

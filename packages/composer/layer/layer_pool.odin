@@ -3,7 +3,6 @@ package layer
 // Bounded backing surface pool for the OS-Style Layer Compositor Architecture.
 // Imports only base:runtime, the render contract, and packages/composer.
 
-import "base:runtime"
 import contract "../../../src/core/render/contract"
 import composer "../"
 

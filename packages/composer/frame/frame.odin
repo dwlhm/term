@@ -12,7 +12,6 @@ package frame
 // 3. Injectable clock: Uses explicit now_ns directly (ZERO wall-clock platform_now).
 // 4. Strict adherence to Odin -strict-style.
 
-import "base:runtime"
 import contract "../../../src/core/render/contract"
 import composer "../"
 import pipeline "../pipeline"

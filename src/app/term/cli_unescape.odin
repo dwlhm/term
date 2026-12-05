@@ -4,7 +4,6 @@ package term
 // Resolves \e, \n, \r, \t, \\, and \xHH; reports the exact bad escape
 // on failure.
 
-import "core:strings"
 
 app_cli_unescape_raw :: proc(
 	s: string,

@@ -1,11 +1,9 @@
 package term
 
-import "core:encoding/json"
 import "core:fmt"
 import "core:os"
 import "core:strings"
 import program "../../features/program"
-import proto "../../features/session_proto"
 
 CHECK_USAGE :: "usage: termctl check <file.lua | program> [--json]"
 

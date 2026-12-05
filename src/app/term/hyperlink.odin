@@ -48,7 +48,8 @@ _app_hyperlink_cell :: proc(app: ^Term_App, mx, my: f32) -> (pane_id: u32, term:
 			app.layout.metrics.pane_pad_x,
 			app.layout.metrics.pane_pad_y,
 		)
-		screen_row, cell_col := inter_feat.pixel_to_cell(
+		screen_row: int
+		screen_row, cell_col = inter_feat.pixel_to_cell(
 			{mx, my},
 			pane.rect,
 			app.layout.metrics.cell_w,
@@ -56,8 +57,8 @@ _app_hyperlink_cell :: proc(app: ^Term_App, mx, my: f32) -> (pane_id: u32, term:
 			eff_px,
 			eff_py,
 		)
-		cell_row := screen_row - pane.session.scroll_offset
-		link_id, uri := core_terminal.terminal_cell_hyperlink(&pane.session.term, cell_row, cell_col)
+		cell_row = screen_row - pane.session.scroll_offset
+		link_id, uri = core_terminal.terminal_cell_hyperlink(&pane.session.term, cell_row, cell_col)
 		return pane.id, &pane.session.term, cell_row, cell_col, link_id, uri, true
 	}
 	return 0, nil, 0, 0, 0, "", false

@@ -51,8 +51,8 @@ control_op_tab_new :: proc(app: ^Term_App, view_id, session_id, gid: u32, gname,
 	}
 	pane_id: u32
 	if session_id > 0 {
-		p, _, ok := _control_attach_session(app, session_id, b)
-		if !ok do return false
+		p, _, attached := _control_attach_session(app, session_id, b)
+		if !attached do return false
 		pane_id = p
 	} else {
 		new_p, spawn_ok := app_spawn_terminal_pane(app, 24, 80)

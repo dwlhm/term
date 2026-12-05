@@ -3,7 +3,6 @@ package term
 // CLI pre-validation tests for lifecycle verbs
 // (spec 4.1–4.8, U1–U7, N3, N7, N9, A2).
 
-import "core:strings"
 import "core:testing"
 import proto "../../features/session_proto"
 

@@ -97,7 +97,7 @@ test_auto_grouping_by_project_and_manual_move_stays :: proc(t: ^testing.T) {
 	app.tabs_mgr.project_exists_proc = _r22_exists
 	app.tabs_mgr.project_realpath_proc = _r22_realpath
 
-	s1 := _group_add_tab(app, 1, "file:///usr/lib")
+	_ = _group_add_tab(app, 1, "file:///usr/lib")
 	s2 := _group_add_tab(app, 2, "file:///usr/lib")
 	_ = _group_add_tab(app, 3, "")
 	for _ in 0..<50 do _ = app_sync_tabs_group(app)
@@ -119,7 +119,7 @@ test_auto_grouping_by_project_and_manual_move_stays :: proc(t: ^testing.T) {
 	testing.expect_value(t, _r22_calls, 6)
 	testing.expect(t, app.tabs_mgr.entries[0].group_id == named, "manual tab stays in named group")
 
-	s_fail := _group_add_tab(app, 4, "file:///missing/dir")
+	_ = _group_add_tab(app, 4, "file:///missing/dir")
 	for _ in 0..<50 do _ = app_sync_tabs_group(app)
 	testing.expect_value(t, _r22_calls, 7)
 

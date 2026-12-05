@@ -4,7 +4,6 @@ package platform_font
 // Platform Font Subsystem (src/platform/font/*).
 
 import "core:mem"
-import "core:os"
 import contract "../../core/render/contract"
 
 EMOJI_ATLAS_DIM :: 1024
