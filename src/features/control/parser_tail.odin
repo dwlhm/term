@@ -76,7 +76,7 @@ _parse_pane_split :: proc(s: string, pos: ^int) -> (req: Control_Request, err: C
 			r_tok, has_r := _next_token(s, pos)
 			if !has_r do return {}, .Missing_Arg
 			r, r_ok := strconv.parse_f32(r_tok)
-			if !r_ok || r <= 0.0 || r >= 1.0 do return {}, .Bad_Arg
+			if !r_ok || !(r > 0.0 && r < 1.0) do return {}, .Bad_Arg // NaN fails both
 			req.ratio = r
 		case "--session":
 			s_tok, has_s := _next_token(s, pos)

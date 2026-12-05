@@ -2,6 +2,7 @@ package feature_session
 
 import "core:sys/posix"
 import "base:runtime"
+import "core:math"
 import "core:strconv"
 import "core:strings"
 import "core:time"
@@ -241,12 +242,10 @@ _osc_1337_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_
 	prefix := "ScrollSpeed="
 	if strings.has_prefix(payload, prefix) {
 		val_str := payload[len(prefix):]
+		// The program in the pane names it: a NaN or infinite speed is ignored.
 		val, ok := strconv.parse_f32(val_str)
-		if ok && val > 0.0 {
-			sess.custom_scroll_speed = val
-			return true
-		} else if ok && val <= 0.0 {
-			sess.custom_scroll_speed = 0.0
+		if ok && !math.is_nan(val) && !math.is_inf(val) {
+			sess.custom_scroll_speed = val if val > 0.0 else 0.0
 			return true
 		}
 	}

@@ -54,7 +54,7 @@ budget_parse :: proc(text: string) -> (u64, Error) {
 	case: return 0, .Bad_Budget
 	}
 	n, ok := strconv.parse_f64(strings.trim_space(number))
-	if !ok || n < 0 || n > 1 << 30 do return 0, .Bad_Budget
+	if !ok || !(n >= 0 && n <= 1 << 30) do return 0, .Bad_Budget // NaN fails both
 	return u64(n * unit + 0.5), .None
 }
 

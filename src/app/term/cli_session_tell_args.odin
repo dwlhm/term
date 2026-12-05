@@ -149,7 +149,7 @@ _queue_parse_timeout_ms :: proc(s: string) -> (u32, bool) {
 		return u32(ms), true
 	}
 	sec, ok := strconv.parse_f64(s)
-	if !ok || sec <= 0 || sec > f64(max(u32)) / 1000.0 do return 0, false
+	if !ok || !(sec > 0 && sec <= f64(max(u32)) / 1000.0) do return 0, false // NaN fails both
 	return max(u32(1), u32(sec * 1000.0)), true
 }
 

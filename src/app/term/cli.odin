@@ -3,6 +3,7 @@ package term
 // Command-line options for the Term application shell.
 
 import "core:fmt"
+import "core:math"
 import "core:strconv"
 import "core:strings"
 import "core:testing"
@@ -71,17 +72,17 @@ _parse_opt :: proc(opts: ^Cli_Options, args: []string, i: ^int) {
 	case arg == "--no-blur": opts.blur_override = 1
 	case arg == "--opacity" && has_value:
 		i^ += 1
-		if parsed, ok := strconv.parse_f32(args[i^]); ok {
+		if parsed, ok := strconv.parse_f32(args[i^]); ok && !math.is_nan(parsed) && !math.is_inf(parsed) {
 			opts.opacity_override = clamp(parsed, 0.0, 1.0)
 		}
 	case arg == "--pane-opacity" && has_value:
 		i^ += 1
-		if parsed, ok := strconv.parse_f32(args[i^]); ok {
+		if parsed, ok := strconv.parse_f32(args[i^]); ok && !math.is_nan(parsed) && !math.is_inf(parsed) {
 			opts.pane_opacity_override = clamp(parsed, 0.0, 1.0)
 		}
 	case (arg == "-s" || arg == "--scroll-speed") && has_value:
 		i^ += 1
-		if parsed, ok := strconv.parse_f32(args[i^]); ok && parsed > 0.0 {
+		if parsed, ok := strconv.parse_f32(args[i^]); ok && parsed > 0.0 && !math.is_inf(parsed) {
 			opts.scroll_speed_override = parsed
 		}
 	case arg == "--telemetry" && has_value:

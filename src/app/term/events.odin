@@ -350,7 +350,9 @@ app_handle_mouse_wheel :: proc(app: ^Term_App, ev: sdl3.MouseWheelEvent) {
 		is_ctrl  := (mods & sdl3.KMOD_CTRL)  != sdl3.KMOD_NONE
 
 		eff_speed := sess.custom_scroll_speed if sess.custom_scroll_speed > 0.0 else (app.scroll_speed if app.scroll_speed > 0.0 else 1.0)
-		sess.scroll_accum += ev.y * eff_speed
+		// Bounded like the wheel steps below: a huge speed a program set never
+		// reaches the int conversion.
+		sess.scroll_accum = clamp(sess.scroll_accum + ev.y * eff_speed, -1000, 1000)
 		if abs(sess.scroll_accum) < 1.0 do return
 
 		ticks := int(sess.scroll_accum)
