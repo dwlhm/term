@@ -60,7 +60,7 @@ core_session_create :: proc(c: ^Core, spec_payload: []u8, size: proto.Size_Msg) 
 	hi := core_current_holder(c)
 	if hi < 0 && core_start_holder(c) do hi = core_current_holder(c)
 	if hi < 0 do return nil
-	s := _session_new(c, c.next_id, hi, size)
+	s := _session_new(c, core_session_new_id(c), hi, size)
 	if s == nil do return nil
 	r := ipc.wire_reader(spec_payload)
 	spec: proto.Spawn_Msg
@@ -78,10 +78,25 @@ core_session_create :: proc(c: ^Core, spec_payload: []u8, size: proto.Size_Msg) 
 	return s
 }
 
+// core_session_new_id: the next id from c.next_id that is neither 0 (no
+// session, on the wire and in every lookup) nor held by a live session, so a
+// wrapped counter never hands out one twice. At most CORE_MAX_SESSIONS are
+// live, so the search ends within CORE_MAX_SESSIONS + 2 steps.
+core_session_new_id :: proc(c: ^Core) -> u32 {
+	id := c.next_id
+	for _ in 0 ..< CORE_MAX_SESSIONS + 2 {
+		if id != 0 && core_session_find(c, id) == nil do break
+		id += 1
+	}
+	c.next_id = id + 1
+	return id
+}
+
 // core_session_adopt takes over a session a holder already runs.
 core_session_adopt :: proc(c: ^Core, hi: int, held: proto.Held_Session) {
-	if core_session_find(c, held.id) != nil {
-		// Two holders claim one id: it can't be addressed, end the newcomer's.
+	if held.id == 0 || core_session_find(c, held.id) != nil {
+		// Id 0 names no session, and two holders claiming one id leave it
+		// unaddressable: either way, end the newcomer's.
 		core_holder_send(c, hi, proto.MSG_RELEASE, held.id)
 		return
 	}

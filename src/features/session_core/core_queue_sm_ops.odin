@@ -21,7 +21,11 @@ qsm_tell_create :: proc(
 	urg := urgency if urgency >= .Low && urgency <= .Critical else .Normal
 	ms := i64(timeout_ms) if timeout_ms > 0 else i64(CORE_QUEUE_TIMEOUT_MS)
 	seq = q.next_seq
-	q.next_seq += 1
+	for _ in 0 ..< len(q.tasks) + 2 { // 0 is no task; a wrapped counter skips live ones
+		if seq != 0 && qsm_find(q, seq) == nil do break
+		seq += 1
+	}
+	q.next_seq = seq + 1
 	q.accepted_tells += 1
 	task := Queue_Task{
 		session        = q.session,
