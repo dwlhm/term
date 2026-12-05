@@ -29,9 +29,22 @@
           unzip -j ${wgpuNative} lib/libwgpu_native.a -d $lib
         '';
 
+      # compiler-rt 21's AddressSanitizer deadlocks at start-up on macOS 27 (AsanInitInternal ->
+      # get_dyld_hdr -> dyld_shared_cache_iterate_text_swift -> _Block_copy -> malloc), so every
+      # `odin ... -sanitize:address` binary hangs. Odin links through the clang first on its PATH:
+      # put clang 22 (compiler-rt 22, which starts) ahead of the 21 that nixpkgs' wrapper adds.
+      # Codegen stays on Odin's LLVM 21; the 22 runtime takes its instrumentation.
+      odinAsan = pkgs: pkgs.runCommand "odin-${pkgs.odin.version}-asan-clang22" { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
+        mkdir -p $out/bin
+        makeWrapper ${pkgs.odin}/bin/.odin-wrapped $out/bin/odin --argv0 odin \
+          --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.llvmPackages_21.bintools pkgs.llvmPackages_21.llvm pkgs.llvmPackages_21.lld ]} \
+          --prefix PATH : ${pkgs.llvmPackages_22.clang}/bin \
+          --set-default ODIN_ROOT ${pkgs.odin}/share
+      '';
+
       # Build, test and bundle Term on Apple silicon. NoCC: Odin links with Xcode's clang.
       buildShell = pkgs: pkgs.mkShellNoCC {
-        packages = with pkgs; [ odin ols python3 fzf tmux ]; # fzf, tmux: term-contrib's tests (make test-contrib)
+        packages = with pkgs; [ (odinAsan pkgs) ols python3 z3 fzf tmux ]; # fzf, tmux: term-contrib's tests (make test-contrib); z3: make formal
         ODIN_ROOT = "${odinRoot pkgs}";
         LIBRARY_PATH = pkgs.lib.makeLibraryPath (with pkgs; [ sdl3 freetype harfbuzz ]);
         TERM_DEVSHELL = "1";
