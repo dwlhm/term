@@ -9,6 +9,7 @@ import "core:math"
 import "core:strconv"
 import "core:strings"
 import "core:time"
+import decimal "../../core/decimal"
 
 Cli_Read_Options :: struct {
 	id:          u32,
@@ -111,12 +112,12 @@ _parse_lines :: proc(args: []string, i: ^int, opts: ^Cli_Read_Options) -> bool {
 		opts.err_msg = "-n takes a number of lines"
 		return false
 	}
-	val, ok := strconv.parse_int(args[i^])
-	if !ok || val < 0 {
+	val, ok := decimal.parse_u32(args[i^])
+	if !ok {
 		opts.err_msg = "-n takes a number of lines"
 		return false
 	}
-	opts.lines = u32(val)
+	opts.lines = val
 	return true
 }
 

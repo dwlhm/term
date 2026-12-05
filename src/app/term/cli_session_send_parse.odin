@@ -5,8 +5,8 @@ package term
 // and --raw.
 
 import "core:fmt"
-import "core:strconv"
 import "core:strings"
+import decimal "../../core/decimal"
 import proto "../../features/session_proto"
 
 Cli_Send_Options :: struct {
@@ -199,8 +199,8 @@ _parse_scroll_flag :: proc(
 		opts.err_msg = "--scroll ROW,COL up|down N (N >= 1)"
 		return false
 	}
-	cnt, ok := strconv.parse_uint(cnt_str, 10)
-	if !ok || cnt < 1 || cnt > uint(max(u16)) {
+	cnt, ok := decimal.parse_u32(cnt_str)
+	if !ok || cnt < 1 || cnt > u32(max(u16)) {
 		opts.err_msg = "--scroll ROW,COL up|down N (N >= 1)"
 		return false
 	}

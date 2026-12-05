@@ -7,11 +7,11 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:slice"
-import "core:strconv"
 import "core:strings"
 import "core:sys/posix"
 import "core:time"
 import "core:unicode/utf8"
+import decimal "../../core/decimal"
 import program "../../features/program"
 import proto "../../features/session_proto"
 
@@ -144,7 +144,7 @@ grant_deadline :: proc(source: string) -> (deadline: i64, found, valid: bool) {
 	end := start
 	for end < len(source) && source[end] >= '0' && source[end] <= '9' do end += 1
 	if end == start do return 0, true, false
-	value, parsed := strconv.parse_i64(source[start:end])
+	value, parsed := decimal.parse_i64(source[start:end])
 	return value, true, parsed
 }
 

@@ -4,8 +4,8 @@ package term
 // Part of Tier 3 Application Shell (src/app/term/*).
 
 import "core:fmt"
-import "core:strconv"
 import "core:strings"
+import decimal "../../core/decimal"
 
 import api "../../features/session_api"
 import proto "../../features/session_proto"
@@ -58,9 +58,9 @@ _parse_tab_new_opts :: proc(args: []string) -> (view_id, session_id: u32, sessio
 		switch args[i] {
 		case "--view":
 			if i + 1 >= len(args) { fmt.eprintln("missing argument for --view"); return 0, 0, "", "", -1, false }
-			v, v_ok := strconv.parse_uint(args[i + 1], 10)
+			v, v_ok := decimal.parse_u32(args[i + 1])
 			if !v_ok || v == 0 { fmt.eprintln("invalid view id"); return 0, 0, "", "", -1, false }
-			view_id = u32(v); i += 2
+			view_id = v; i += 2
 		case "--group":
 			if i + 1 >= len(args) { fmt.eprintln("missing argument for --group"); return 0, 0, "", "", -1, false }
 			group_str = args[i + 1]; i += 2
@@ -123,7 +123,7 @@ _tab_new :: proc(args: []string) -> int {
 _tab_close :: proc(args: []string) -> int {
 	cmd := "tab close"
 	if len(args) > 0 {
-		v, ok := strconv.parse_uint(args[0], 10)
+		v, ok := decimal.parse_u32(args[0])
 		if !ok || v == 0 { fmt.eprintln("invalid tab id"); return 2 }
 		cmd = fmt.tprintf("tab close %d", v)
 	}
@@ -156,7 +156,7 @@ _tab_move :: proc(args: []string) -> int {
 		fmt.eprintln("usage: termctl tab move <tab> --group g | --ungroup")
 		return 2
 	}
-	tab_id, ok1 := strconv.parse_uint(args[0], 10)
+	tab_id, ok1 := decimal.parse_u32(args[0])
 	if !ok1 || tab_id == 0 {
 		fmt.eprintln("invalid tab id")
 		return 2
@@ -171,7 +171,7 @@ _tab_move :: proc(args: []string) -> int {
 		if !app_ctl_word(args[2]) { fmt.eprintln("termctl tab move: a group is one word (no spaces)"); return 2 }
 		cmd = fmt.tprintf("tab move %d --group %s", tab_id, args[2])
 	} else {
-		idx, ok2 := strconv.parse_int(args[1], 10)
+		idx, ok2 := decimal.parse_int(args[1])
 		if !ok2 || idx < 0 {
 			fmt.eprintln("usage: termctl tab move <tab> --group g | --ungroup")
 			return 2

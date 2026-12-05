@@ -6,10 +6,10 @@ package term
 import "core:encoding/json"
 import "core:fmt"
 import "core:os"
-import "core:strconv"
 import "core:strings"
 import "core:sys/posix"
 import "core:time"
+import decimal "../../core/decimal"
 import proto "../../features/session_proto"
 
 GRANT_LOG_USAGE :: "usage: termd grant log [--json] [-n N]"
@@ -50,7 +50,7 @@ _grant_log_opts :: proc(args: []string) -> (o: Grant_Log_Opts, ok: bool) {
 		case "--json":               o.json = true
 		case "-n":
 			v, v_ok := 0, false
-			if i + 1 < len(args) do v, v_ok = strconv.parse_int(args[i + 1])
+			if i + 1 < len(args) do v, v_ok = decimal.parse_int(args[i + 1])
 			if !v_ok || v <= 0 {
 				fmt.eprintln("termd grant log: -n takes a positive integer")
 				return o, false

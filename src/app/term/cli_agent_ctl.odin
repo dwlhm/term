@@ -7,9 +7,9 @@ package term
 
 import "core:fmt"
 import "core:reflect"
-import "core:strconv"
 import "core:strings"
 import "core:sys/posix"
+import decimal "../../core/decimal"
 import api "../../features/session_api"
 import plat_ipc "../../platform/ipc"
 
@@ -44,7 +44,7 @@ app_cli_agent_resize :: proc(id: u32, args: []string) -> int {
 // app_cli_parse_signal accepts a number (1..64) or a name with or without
 // SIG, any case (INT, sigterm, SIGUSR1).
 app_cli_parse_signal :: proc(s: string) -> (sig: i32, ok: bool) {
-	if n, is_num := strconv.parse_uint(s, 10); is_num {
+	if n, is_num := decimal.parse_u32(s); is_num {
 		return i32(n), n >= 1 && n <= 64
 	}
 	if len(s) == 0 do return 0, false

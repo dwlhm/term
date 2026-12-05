@@ -13,10 +13,10 @@ import "base:intrinsics"
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
-import "core:strconv"
 import "core:strings"
 import "core:sys/posix"
 import "core:time"
+import decimal "../../core/decimal"
 
 REMOTE_READY_WAIT :: 20 * time.Second
 
@@ -203,8 +203,8 @@ _sweep_stale :: proc() {
 		rest := f.name[len(prefix):]
 		dash := strings.index_byte(rest, '-')
 		if dash <= 0 do continue
-		pid, ok := strconv.parse_int(rest[:dash])
-		if !ok || pid <= 0 do continue
+		pid, ok := decimal.parse_u32(rest[:dash])
+		if !ok || pid == 0 || pid > u32(max(i32)) do continue // a pid_t, never a group (negative)
 		if posix.kill(posix.pid_t(pid), posix.Signal(0)) != .OK && posix.errno() == .ESRCH do _remote_dir_remove(f.fullpath)
 	}
 }

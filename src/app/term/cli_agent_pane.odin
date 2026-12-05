@@ -4,9 +4,9 @@ package term
 // Part of Tier 3 Application Shell (src/app/term/*).
 
 import "core:fmt"
-import "core:strconv"
 import "core:strings"
 import "core:time"
+import decimal "../../core/decimal"
 
 import api "../../features/session_api"
 import ctrl_feat "../../features/control"
@@ -89,9 +89,9 @@ _parse_pane_split_opts :: proc(args: []string) -> (opts: Pane_Split_Opts, ok: bo
 		switch args[i] {
 		case "--tab":
 			if i + 1 >= len(args) { fmt.eprintln("missing argument for --tab"); return {}, false }
-			v, v_ok := strconv.parse_uint(args[i + 1], 10)
+			v, v_ok := decimal.parse_u32(args[i + 1])
 			if !v_ok || v == 0 { fmt.eprintln("invalid tab id"); return {}, false }
-			opts.tab_id = u32(v); i += 2
+			opts.tab_id = v; i += 2
 		case "--session":
 			if i + 1 >= len(args) { fmt.eprintln("missing argument for --session"); return {}, false }
 			opts.session_ref = args[i + 1]
@@ -155,7 +155,7 @@ _pane_split :: proc(args: []string) -> int {
 _pane_close :: proc(args: []string) -> int {
 	cmd := "pane close"
 	if len(args) > 0 {
-		v, ok := strconv.parse_uint(args[0], 10)
+		v, ok := decimal.parse_u32(args[0])
 		if !ok || v == 0 { fmt.eprintln("invalid pane id"); return 2 }
 		cmd = fmt.tprintf("pane close %d", v)
 	}
@@ -173,8 +173,8 @@ _pane_swap :: proc(args: []string) -> int {
 		fmt.eprintln("usage: termctl pane swap <a> <b>")
 		return 2
 	}
-	a, ok1 := strconv.parse_uint(args[0], 10)
-	b, ok2 := strconv.parse_uint(args[1], 10)
+	a, ok1 := decimal.parse_u32(args[0])
+	b, ok2 := decimal.parse_u32(args[1])
 	if !ok1 || !ok2 || a == 0 || b == 0 {
 		fmt.eprintln("usage: termctl pane swap <a> <b>")
 		return 2

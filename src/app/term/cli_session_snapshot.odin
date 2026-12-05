@@ -7,8 +7,8 @@ package term
 import "core:encoding/json"
 import "core:fmt"
 import "core:os"
-import "core:strconv"
 import "core:strings"
+import decimal "../../core/decimal"
 import model "../../features/screen_model"
 import proto "../../features/session_proto"
 import plat_ipc "../../platform/ipc"
@@ -65,7 +65,7 @@ _parse_snapshot_args :: proc(args: []string) -> (id, history: u32, ref: string, 
 			if len(rest) < 2 do return
 			switch rest[0] {
 			case "--save": save = rest[1]
-			case:          history = u32(strconv.parse_uint(rest[1], 10) or_return)
+			case:          history = decimal.parse_u32(rest[1]) or_return
 			}
 			rest = rest[2:]
 			continue

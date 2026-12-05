@@ -4,8 +4,8 @@ package term
 // sends MSG_ACT Act_Mouse to a session when the program has mouse reporting enabled.
 
 import "core:fmt"
-import "core:strconv"
 import "core:strings"
+import decimal "../../core/decimal"
 import api "../../features/session_api"
 import proto "../../features/session_proto"
 import plat_ipc "../../platform/ipc"
@@ -145,8 +145,8 @@ _parse_mouse_positionals :: proc(pos: []string, opts: ^Cli_Mouse_Options) -> boo
 
 @(private = "file")
 _parse_mouse_coord :: proc(s: string) -> (u16, bool) {
-	v, ok := strconv.parse_uint(s, 10)
-	return u16(v), ok && v >= 1 && v <= uint(max(u16))
+	v, ok := decimal.parse_u32(s)
+	return u16(v), ok && v >= 1 && v <= u32(max(u16))
 }
 
 @(private = "file")

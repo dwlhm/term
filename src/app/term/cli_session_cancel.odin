@@ -3,8 +3,8 @@ package term
 // CLI handler for `termctl cancel <id|name> [-t sec]` (spec 4.7, C1–C9).
 
 import "core:fmt"
-import "core:strconv"
 import "core:time"
+import decimal "../../core/decimal"
 import api "../../features/session_api"
 import proto "../../features/session_proto"
 import plat_ipc "../../platform/ipc"
@@ -37,7 +37,7 @@ _cancel_parse_args :: proc(args: []string) -> (timeout_sec: int, ok: bool) {
 				fmt.eprintln("usage: termctl cancel <id|name> [-t sec]")
 				return 0, false
 			}
-			sec, parse_ok := strconv.parse_int(args[i + 1], 10)
+			sec, parse_ok := decimal.parse_int(args[i + 1])
 			if !parse_ok || sec <= 0 {
 				fmt.eprintln("-t takes a positive number of seconds")
 				return 0, false

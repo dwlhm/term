@@ -6,9 +6,9 @@ package term
 import "core:encoding/json"
 import "core:fmt"
 import "core:os"
-import "core:strconv"
 import "core:strings"
 import "core:time"
+import decimal "../../core/decimal"
 import client "../../features/session_client"
 import proto "../../features/session_proto"
 import plat_ipc "../../platform/ipc"
@@ -61,8 +61,8 @@ _parse_block_val :: proc(v: string, opts: ^Cli_Read_Options) -> bool {
 	case strings.has_prefix(v, "id:"):
 		kind, num = .Id, v[len("id:"):]
 	}
-	n, ok := strconv.parse_uint(num, 10)
-	if !ok || n == 0 || n > uint(max(u32)) {
+	n, ok := decimal.parse_u32(num)
+	if !ok || n == 0 {
 		opts.err_msg = "--block takes last, <n> (1 = last) or id:<k> (k >= 1)"
 		return false
 	}

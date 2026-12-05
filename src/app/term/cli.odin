@@ -7,6 +7,7 @@ import "core:math"
 import "core:strconv"
 import "core:strings"
 import "core:testing"
+import decimal "../../core/decimal"
 
 Cli_Options :: struct {
 	initial_cmd:           string, // -e: command typed into the initial shell
@@ -27,9 +28,9 @@ Cli_Options :: struct {
 _parse_pos :: proc(s: string) -> (x: i32, y: i32, ok: bool) {
 	comma := strings.index_byte(s, ',')
 	if comma < 0 do return 0, 0, false
-	xv, x_ok := strconv.parse_int(s[:comma], 10)
-	yv, y_ok := strconv.parse_int(s[comma + 1:], 10)
-	if !x_ok || !y_ok do return 0, 0, false
+	xv, x_ok := decimal.parse_i64(s[:comma])
+	yv, y_ok := decimal.parse_i64(s[comma + 1:])
+	if !x_ok || !y_ok || xv != i64(i32(xv)) || yv != i64(i32(yv)) do return 0, 0, false
 	return i32(xv), i32(yv), true
 }
 
@@ -60,8 +61,8 @@ _parse_opt :: proc(opts: ^Cli_Options, args: []string, i: ^int) {
 	case arg == "--attach-window" && has_value:
 		i^ += 1
 		opts.attach_window = true
-		if val, ok := strconv.parse_uint(args[i^], 10); ok {
-			opts.attach_session_id = u32(val)
+		if val, ok := decimal.parse_u32(args[i^]); ok {
+			opts.attach_session_id = val
 		}
 	case (arg == "-p" || arg == "--pos") && has_value:
 		i^ += 1

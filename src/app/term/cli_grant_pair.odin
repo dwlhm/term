@@ -7,10 +7,10 @@ package term
 
 import "core:fmt"
 import "core:os"
-import "core:strconv"
 import "core:strings"
 import "core:sys/posix"
 import "core:time"
+import decimal "../../core/decimal"
 import proto "../../features/session_proto"
 import osauth "../../platform/osauth"
 
@@ -193,13 +193,13 @@ _pair_session :: proc(given: string, code: ^int) -> u32 {
 		code^ = 2
 		return 0
 	}
-	value, ok := strconv.parse_u64(text)
-	if !ok || value == 0 || value > u64(max(u32)) {
+	value, ok := decimal.parse_u32(text)
+	if !ok || value == 0 {
 		fmt.eprintfln("termd grant pair: invalid session id %q", text)
 		code^ = 2
 		return 0
 	}
-	return u32(value)
+	return value
 }
 
 @(private = "file")

@@ -7,8 +7,8 @@ package term
 
 import "core:fmt"
 import "core:os"
-import "core:strconv"
 import "core:strings"
+import decimal "../../core/decimal"
 import api "../../features/session_api"
 import proto "../../features/session_proto"
 import plat_ipc "../../platform/ipc"
@@ -108,8 +108,8 @@ app_cli_parse_new :: proc(args: []string, spec: ^proto.Spawn_Msg, notify: ^strin
 app_cli_parse_size :: proc(s: string) -> (size: proto.Size_Msg, ok: bool) {
 	x := strings.index_byte(s, 'x')
 	if x <= 0 do return {}, false
-	cols := strconv.parse_uint(s[:x], 10) or_return
-	rows := strconv.parse_uint(s[x + 1:], 10) or_return
+	cols := decimal.parse_u32(s[:x]) or_return
+	rows := decimal.parse_u32(s[x + 1:]) or_return
 	if cols < 2 || cols > 1000 || rows < 1 || rows > 500 do return {}, false
 	return {cols = u16(cols), rows = u16(rows)}, true
 }

@@ -3,7 +3,7 @@ package term
 // State types, developer models, and actions for `termctl studio`.
 
 import "core:os"
-import "core:strconv"
+import decimal "../../core/decimal"
 import proto "../../features/session_proto"
 import plat_ipc "../../platform/ipc"
 
@@ -91,8 +91,8 @@ studio_state_init :: proc(s: ^Studio_State) {
 
 	sid_str := os.get_env("TERM_SESSION_ID", context.temp_allocator)
 	if len(sid_str) > 0 {
-		if sid_val, ok := strconv.parse_u64(sid_str); ok {
-			s.current_session_id = u32(sid_val)
+		if sid_val, ok := decimal.parse_u32(sid_str); ok {
+			s.current_session_id = sid_val
 			s.has_current_session = true
 			s.scope = .Session
 		}

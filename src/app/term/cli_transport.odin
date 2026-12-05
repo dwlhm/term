@@ -10,9 +10,9 @@ package term
 
 import "core:c"
 import "core:fmt"
-import "core:strconv"
 import "core:sys/posix"
 import "core:time"
+import decimal "../../core/decimal"
 import proto "../../features/session_proto"
 import plat_ipc "../../platform/ipc"
 
@@ -93,11 +93,11 @@ _stdio_grant :: proc(args: []string, scratch: ^proto.Contract_Scratch) -> (m: pr
 			if args[i + 1] != "observe" && args[i + 1] != "control" do return m, false
 			control = args[i + 1] == "control"
 		case "--session":
-			id, is := strconv.parse_uint(args[i + 1])
-			if !is || id == 0 || id > 0xFFFF_FFFF || len(sessions) == proto.NARROW_MAX_SESSIONS do return m, false
-			append(&sessions, u32(id))
+			id, is := decimal.parse_u32(args[i + 1])
+			if !is || id == 0 || len(sessions) == proto.NARROW_MAX_SESSIONS do return m, false
+			append(&sessions, id)
 		case "--expires":
-			secs, is := strconv.parse_uint(args[i + 1])
+			secs, is := decimal.parse_u32(args[i + 1]) // u32 seconds: the Duration cannot overflow
 			if !is || secs == 0 do return m, false
 			expires = time.Duration(secs) * time.Second
 		case: return m, false

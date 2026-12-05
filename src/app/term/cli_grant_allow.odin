@@ -5,10 +5,10 @@ package term
 
 import "core:fmt"
 import "core:os"
-import "core:strconv"
 import "core:strings"
 import "core:sys/posix"
 import "core:time"
+import decimal "../../core/decimal"
 import program "../../features/program"
 import proto "../../features/session_proto"
 import osauth "../../platform/osauth"
@@ -159,11 +159,9 @@ _grant_parse_option :: proc(flag, value: string, p: ^Grant_Allow_Parse, classes:
 
 @(private = "file")
 _grant_parse_id :: proc(s: string) -> (id: u32, ok: bool) {
-	if len(s) == 0 do return 0, false
-	for c in s do if c < '0' || c > '9' do return 0, false
-	v, parsed := strconv.parse_u64(s)
-	if !parsed || v == 0 || v > 0xffffffff do return 0, false
-	return u32(v), true
+	v, parsed := decimal.parse_u32(s)
+	if !parsed || v == 0 do return 0, false
+	return v, true
 }
 
 @(private = "file")

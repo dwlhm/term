@@ -4,8 +4,8 @@ package term
 // Part of Tier 3 Application Shell (src/app/term/*).
 
 import "core:fmt"
-import "core:strconv"
 import "core:strings"
+import decimal "../../core/decimal"
 
 app_cli_group :: proc(args: []string) -> int {
 	if len(args) == 0 {
@@ -35,9 +35,9 @@ _group_new :: proc(args: []string) -> int {
 			i += 2
 		case "--view":
 			if i + 1 >= len(args) { fmt.eprintln("missing argument for --view"); return 2 }
-			v, ok := strconv.parse_uint(args[i + 1], 10)
+			v, ok := decimal.parse_u32(args[i + 1])
 			if !ok || v == 0 { fmt.eprintln("invalid view id"); return 2 }
-			view_id = u32(v)
+			view_id = v
 			i += 2
 		case:
 			fmt.eprintfln("termctl group new: unexpected option %q", args[i])

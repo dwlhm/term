@@ -9,8 +9,8 @@ package term
 import "core:fmt"
 import "core:os"
 import "core:slice"
-import "core:strconv"
 import "core:time"
+import decimal "../../core/decimal"
 import api "../../features/session_api"
 import proto "../../features/session_proto"
 import plat_ipc "../../platform/ipc"
@@ -181,8 +181,8 @@ _agent_kill :: proc(id: u32, args: []string) -> int {
 
 @(private)
 _parse_id :: proc(s: string) -> (u32, bool) {
-	v, ok := strconv.parse_uint(s, 10)
-	return u32(v), ok && v > 0 && v <= uint(max(u32))
+	v, ok := decimal.parse_u32(s)
+	return v, ok && v > 0
 }
 
 // app_agent_open connects c to the session core (start: a new session may

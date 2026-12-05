@@ -4,9 +4,9 @@ package term
 // Connects to core, sends batch ACT, and formats output.
 
 import "core:fmt"
-import "core:strconv"
 import "core:strings"
 import "core:time"
+import decimal "../../core/decimal"
 import api "../../features/session_api"
 import proto "../../features/session_proto"
 import plat_ipc "../../platform/ipc"
@@ -82,16 +82,16 @@ _parse_btn :: proc(args: []string, i: ^int) -> u8 {
 
 _parse_target :: proc(s: string) -> proto.Act_Target {
 	if strings.has_prefix(s, "@e") {
-		v, num_ok := strconv.parse_uint(s[2:], 10)
+		v, num_ok := decimal.parse_u32(s[2:])
 		if num_ok && v > 0 {
-			return {kind = .Ref, ref = u32(v)}
+			return {kind = .Ref, ref = v}
 		}
 	}
 	comma := strings.index_byte(s, ',')
 	if comma > 0 {
-		r, r_ok := strconv.parse_uint(s[:comma], 10)
-		c, c_ok := strconv.parse_uint(s[comma + 1:], 10)
-		if r_ok && c_ok {
+		r, r_ok := decimal.parse_u32(s[:comma])
+		c, c_ok := decimal.parse_u32(s[comma + 1:])
+		if r_ok && c_ok && r <= u32(max(u16)) && c <= u32(max(u16)) {
 			return {kind = .Pos, row = u16(r), col = u16(c)}
 		}
 	}
