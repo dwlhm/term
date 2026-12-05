@@ -79,3 +79,29 @@ test_mirror_refuses_surfaces_over_the_cell_budget :: proc(t: ^testing.T) {
 	k := ss.Frame{seq = 100, epoch = 100, views = many}
 	testing.expect_value(t, ss.mirror_apply(&m, &k), ss.Error.Too_Big)
 }
+
+// A core's lines count rows scrolled past since the grid began: never
+// negative. A frame with a negative line, or a top so high top + rows
+// overflows, would index the mirror's rows out of range; it is refused whole.
+@(test)
+test_mirror_refuses_lines_no_core_makes :: proc(t: ^testing.T) {
+	m, ok := _mirror(t)
+	if !ok do return
+	defer ss.mirror_destroy(&m)
+	rows := []ss.Row{{line = 1}}
+	bad := []ss.Grid_View{
+		{grid = 0, top_line = min(ss.Line) + 1, rows = 1, cols = 1, changed = rows}, // 1 - top overflows to a negative index
+		{grid = 0, top_line = -5, rows = 1, cols = 1},
+		{grid = 0, top_line = max(ss.Line) - 10, rows = 100, cols = 1},                // top + rows overflows
+		{grid = 0, top_line = 0, rows = 1, cols = 1, changed = []ss.Row{{line = -1}}},
+	}
+	for v, i in bad {
+		views := []ss.Grid_View{v}
+		f := ss.Frame{seq = ss.Seq(i + 1), epoch = 1, views = views}
+		testing.expectf(t, ss.mirror_apply(&m, &f) == .Bad_Range, "view %d is refused", i)
+		testing.expectf(t, len(m.grids) == 0 && m.seq == 0, "view %d left the mirror as it was", i)
+	}
+	high := []ss.Grid_View{{grid = 0, top_line = max(ss.Line) - ss.Line(max(u16)), rows = max(u16), cols = 1}}
+	f := ss.Frame{seq = 1, epoch = 1, views = high}
+	testing.expect_value(t, ss.mirror_apply(&m, &f), ss.Error.None)
+}

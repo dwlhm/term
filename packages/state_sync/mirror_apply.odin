@@ -10,6 +10,7 @@ package state_sync
 // last, else .Stale_Frame and nothing changes. Events go to out_events in
 // arrival order and still point into f; Unknown_Event never reaches it (D12).
 mirror_apply :: proc(m: ^Screen_Mirror, f: ^Frame, out_events: ^[dynamic]Event = nil) -> Error {
+	if !_frame_lines_valid(f) do return .Bad_Range
 	if !_frame_fits(m, f) do return .Too_Big
 	new_epoch := client_accept(&m.client, f) or_return
 	if new_epoch do _forget_epoch(m)
@@ -29,6 +30,19 @@ mirror_apply :: proc(m: ^Screen_Mirror, f: ^Frame, out_events: ^[dynamic]Event =
 	}
 	for ev in f.events do _apply_event(m, ev, out_events)
 	return .None
+}
+
+// _frame_lines_valid: every line f names is one a core makes. A core's lines
+// count the rows scrolled past since the grid began, so none is negative
+// (min(Line) is the mirror's _ABSENT_LINE), and a top stays far enough below
+// max(Line) that top + rows cannot overflow. Row offsets from top then fit.
+@(private = "file")
+_frame_lines_valid :: proc(f: ^Frame) -> bool {
+	for v in f.views {
+		if v.top_line < 0 || v.top_line > max(Line) - Line(max(u16)) do return false
+		for row in v.changed do if row.line < 0 do return false
+	}
+	return true
 }
 
 // _frame_fits: the grids m would hold after f stay within what a core

@@ -9,7 +9,7 @@ Error :: enum u8 {
 	Not_Implemented,
 	Unknown_Seq,   // an ack for a frame that was never sent
 	Stale_Frame,   // base_seq is not the state the mirror holds
-	Bad_Range,     // a history range outside the grid
+	Bad_Range,     // a history range outside the grid, or a frame line no core makes (negative, or past top + rows)
 	Unsupported,   // the program did not ask for this input
 	Bad_Budget,    // a budget text that is not "<n>KB" or "<n>MB"
 	Bad_Input,     // raw input that is not UTF-8 outside escape sequences, or over INPUT_MAX_BYTES (SS26)
