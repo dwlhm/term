@@ -4,6 +4,7 @@ package feature_control
 // under the project's file-size limit while the as= prefix support lives there.
 
 import "core:strconv"
+import decimal "../../core/decimal"
 
 _next_token :: proc(s: string, pos: ^int) -> (token: string, ok: bool) {
 	i := pos^
@@ -20,9 +21,9 @@ _next_token :: proc(s: string, pos: ^int) -> (token: string, ok: bool) {
 
 _parse_id :: proc(s: string) -> (id: u32, err: Control_Parse_Error) {
 	if len(s) == 0 do return 0, .Bad_Id
-	v, ok := strconv.parse_uint(s, 10)
-	if !ok || v == 0 || v > 0xFFFF_FFFF do return 0, .Bad_Id
-	return u32(v), .None
+	v, ok := decimal.parse_u32(s)
+	if !ok || v == 0 do return 0, .Bad_Id
+	return v, .None
 }
 
 _parse_tab_move :: proc(s: string, pos: ^int) -> (req: Control_Request, err: Control_Parse_Error) {
@@ -44,7 +45,7 @@ _parse_tab_move :: proc(s: string, pos: ^int) -> (req: Control_Request, err: Con
 			req.group_name = g_tok
 		}
 	case:
-		idx, is_num := strconv.parse_int(tok2, 10)
+		idx, is_num := decimal.parse_int(tok2)
 		if !is_num || idx < 0 do return {}, .Bad_Arg
 		req.index = idx
 	}

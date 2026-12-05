@@ -1,6 +1,6 @@
 package terminal_parser
 
-import "core:strconv"
+import decimal "../../decimal"
 import "core:strings"
 import cell "../cell"
 import damage "../damage"
@@ -226,7 +226,7 @@ _parser_handle_osc_133 :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Trac
 			if semi := strings.index_byte(code_str, ';'); semi >= 0 {
 				code_str = code_str[:semi]
 			}
-			if code, ok := strconv.parse_int(code_str); ok {
+			if code, ok := decimal.parse_i64(code_str); ok && code >= i64(min(i32)) && code <= i64(max(i32)) {
 				p.has_cmd_exit = true
 				p.last_cmd_exit = i32(code)
 			}
@@ -252,20 +252,16 @@ _parser_dispatch_osc :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracke
 	osc_id := 0
 	payload := ""
 
-	if semi_idx >= 0 {
-		num_str := s[:semi_idx]
-		parsed_id, ok := strconv.parse_int(num_str)
-		if ok {
-			osc_id = parsed_id
-		}
-		if semi_idx + 1 < len(s) {
-			payload = s[semi_idx + 1 :]
-		}
-	} else {
-		parsed_id, ok := strconv.parse_int(s)
-		if ok {
-			osc_id = parsed_id
-		}
+	num_str := s[:semi_idx] if semi_idx >= 0 else s
+	if semi_idx >= 0 && semi_idx + 1 < len(s) {
+		payload = s[semi_idx + 1 :]
+	}
+	// Ps is a decimal number (xterm). A malformed one ("0x2", "+2", one that
+	// overflows) names no OSC: the sequence is dropped, never read as OSC 0.
+	if len(num_str) > 0 {
+		parsed_id, ok := decimal.parse_u32(num_str)
+		if !ok do return
+		osc_id = int(parsed_id)
 	}
 
 	if osc_id == 133 {

@@ -5,8 +5,8 @@ package feature_session_proto
 // and enum text representations.
 
 import "core:fmt"
-import "core:strconv"
 import "core:strings"
+import decimal "../../core/decimal"
 
 queue_urgency_name :: proc(u: Queue_Urgency) -> string {
 	switch u {
@@ -90,6 +90,6 @@ queue_format_msg_id :: proc(id: Queue_Task_Id, msg_seq: u32, allocator := contex
 
 @(private = "file")
 _parse_pos_u32 :: proc(s: string) -> (u32, bool) {
-	v, ok := strconv.parse_uint(s, 10)
-	return u32(v), ok && v > 0 && v <= uint(max(u32))
+	v, ok := decimal.parse_u32(s)
+	return v, ok && v > 0
 }

@@ -4,7 +4,7 @@ package terminal_extension
 // Allows a single CLI/TUI process inside one PTY to multiplex its viewport into
 // isolated VT surfaces (splits and floating popups) backed by the GPU compositor.
 
-import "core:strconv"
+import decimal "../../decimal"
 import "core:strings"
 
 OSC_SURFACE_LAYER :: 8400
@@ -95,7 +95,7 @@ _next_semi_field :: proc(rest: ^string) -> (tok: string, ok: bool) {
 _parse_opt_int :: proc(rest: ^string, def_val: int) -> int {
 	tok, ok := _next_semi_field(rest)
 	if !ok || len(tok) == 0 do return def_val
-	v, v_ok := strconv.parse_int(tok)
+	v, v_ok := decimal.parse_int(tok)
 	return v if v_ok else def_val
 }
 
@@ -103,7 +103,7 @@ _parse_opt_int :: proc(rest: ^string, def_val: int) -> int {
 _parse_req_u16 :: proc(rest: ^string, allow_zero: bool) -> (val: u16, ok: bool) {
 	tok, t_ok := _next_semi_field(rest)
 	if !t_ok || len(tok) == 0 do return 0, false
-	v, v_ok := strconv.parse_int(tok)
+	v, v_ok := decimal.parse_int(tok)
 	if !v_ok || v < 0 || v > 65535 do return 0, false
 	if !allow_zero && v == 0 do return 0, false
 	return u16(v), true
@@ -149,7 +149,7 @@ _parse_popup_params :: proc(cmd: ^Osc_Surface_Command, rest: ^string) -> bool {
 _parse_req_u32 :: proc(rest: ^string) -> (val: u32, ok: bool) {
 	tok, t_ok := _next_semi_field(rest)
 	if !t_ok || len(tok) == 0 do return 0, false
-	v, v_ok := strconv.parse_u64(tok)
+	v, v_ok := decimal.parse_u64(tok)
 	if !v_ok || v > u64(max(u32)) do return 0, false
 	return u32(v), true
 }
@@ -205,7 +205,7 @@ osc_surface_parse :: proc(payload: string) -> (cmd: Osc_Surface_Command, ok: boo
 	rest := payload
 	op_tok, has_op := _next_semi_field(&rest)
 	if !has_op || len(op_tok) == 0 do return {}, false
-	op_int, op_ok := strconv.parse_int(op_tok)
+	op_int, op_ok := decimal.parse_int(op_tok)
 	if !op_ok do return {}, false
 	if !_parse_op_params(&cmd, op_int, &rest) do return {}, false
 	return cmd, true
