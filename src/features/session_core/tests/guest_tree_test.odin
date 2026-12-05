@@ -138,6 +138,42 @@ test_guest_must_be_the_senders_own_tree_and_a_live_instance :: proc(t: ^testing.
 	testing.expect_value(t, probe_raw(&a, proto.MSG_GUEST_START, guest_start_body(buf[:], other.pid, "agent-c", _observe_only(&scratch))), proto.Fail_Code.Forbidden)
 }
 
+// A nested guest whose contract, cut by its parent's, names more targets than
+// a core keeps is refused; the core lives on. The intersection joins the two
+// owned lists, so two lists the decoder accepts can make one it cannot keep.
+@(test)
+test_guest_inside_a_guest_cannot_name_more_targets_than_a_core_keeps :: proc(t: ^testing.T) {
+	f: Fixture
+	if !_fixture(t, &f) do return
+	defer _fixture_end(t, &f)
+	a, ok := probe_start(f.sock)
+	if !testing.expect(t, ok, "probe A started") do return
+	defer probe_stop(&a)
+	scratch: proto.Contract_Scratch
+	_, code := guest_start(&f.owner, a.pid, "agent-a", _observe_only(&scratch))
+	testing.expect_value(t, code, proto.Fail_Code{})
+	probe_ask(&a, "connect")
+	pid := _parse_pid(probe_ask(&a, "spawn"))
+	testing.expect(t, pid > 0, "B is a child of A")
+
+	targets, owned: [proto.NARROW_MAX_SESSIONS]proto.Session_Target
+	for i in 0 ..< proto.NARROW_MAX_SESSIONS {
+		targets[i] = {id = u32(1000 + i)}
+		owned[i] = {id = u32(2000 + i)}
+	}
+	asked := proto.Contract{
+		spawn   = {omitted = true},
+		observe = {rule = {sessions = {own = true, targets = targets[:], owned_targets = owned[:]}, expiry = {use_limit = .Unlimited, local_only = true}}},
+		act     = {omitted = true},
+		kill    = {omitted = true},
+		shape   = {omitted = true},
+		message = {omitted = true},
+	}
+	buf: [4096]u8
+	testing.expect_value(t, probe_raw(&a, proto.MSG_GUEST_START, guest_start_body(buf[:], pid, "agent-b", asked)), proto.Fail_Code.Bad_Request)
+	testing.expect_value(t, probe_raw(&a, proto.MSG_LIST, nil), proto.Fail_Code{})
+}
+
 @(private = "file")
 _parse_pid :: proc(answer: string) -> i32 {
 	pid, _ := strconv.parse_int(strings.trim_prefix(answer, "pid "))

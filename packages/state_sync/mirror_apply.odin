@@ -10,6 +10,7 @@ package state_sync
 // last, else .Stale_Frame and nothing changes. Events go to out_events in
 // arrival order and still point into f; Unknown_Event never reaches it (D12).
 mirror_apply :: proc(m: ^Screen_Mirror, f: ^Frame, out_events: ^[dynamic]Event = nil) -> Error {
+	if !_frame_fits(m, f) do return .Too_Big
 	new_epoch := client_accept(&m.client, f) or_return
 	if new_epoch do _forget_epoch(m)
 	for d in f.styles do m.styles[d.id] = d.style
@@ -28,6 +29,55 @@ mirror_apply :: proc(m: ^Screen_Mirror, f: ^Frame, out_events: ^[dynamic]Event =
 	}
 	for ev in f.events do _apply_event(m, ev, out_events)
 	return .None
+}
+
+// _frame_fits: the grids m would hold after f stay within what a core
+// describes (MIRROR_MAX_GRIDS grids, MIRROR_SURFACE_CELLS surface cells). It
+// runs before anything changes, so a refused frame leaves m as it was. Grid
+// changes go before views, as mirror_apply applies them.
+@(private = "file")
+_frame_fits :: proc(m: ^Screen_Mirror, f: ^Frame) -> bool {
+	_Held :: struct { id: Grid_Id, cells: int }
+	held: [MIRROR_MAX_GRIDS]_Held
+	n := 0
+	find :: proc(held: []_Held, id: Grid_Id) -> int {
+		for h, i in held do if h.id == id do return i
+		return -1
+	}
+	cells :: proc(id: Grid_Id, rows, cols: int) -> int { return 0 if id == 0 else rows * max(cols, 1) }
+	if f.base_seq != 0 && f.epoch == m.core_epoch {
+		if len(m.grids) > MIRROR_MAX_GRIDS do return false
+		for &g in m.grids {
+			held[n] = {g.desc.id, cells(g.desc.id, len(g.visible), int(g.cols))}
+			n += 1
+		}
+	}
+	for gc in f.grids {
+		i := find(held[:n], gc.desc.id)
+		if gc.op == .Destroy {
+			if i >= 0 {
+				held[i] = held[n - 1]
+				n -= 1
+			}
+			continue
+		}
+		if i >= 0 do continue
+		if n == MIRROR_MAX_GRIDS do return false
+		held[n] = {gc.desc.id, 0}
+		n += 1
+	}
+	for v in f.views {
+		i := find(held[:n], v.grid)
+		if i < 0 {
+			if n == MIRROR_MAX_GRIDS do return false
+			i = n
+			n += 1
+		}
+		held[i] = {v.grid, cells(v.grid, int(v.rows), int(v.cols))}
+	}
+	total := 0
+	for h in held[:n] do total += h.cells
+	return total <= MIRROR_SURFACE_CELLS
 }
 
 // _forget_epoch drops rows, history and tables: a new epoch means nothing the

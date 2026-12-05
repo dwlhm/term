@@ -32,6 +32,7 @@ qsm_tell_create :: proc(
 		timeout_due_ns = now + ms * 1_000_000,
 	}
 	_, _ = _append_msg(&task, from, text)
+	qsm_make_room(q)
 	append(&q.tasks, task)
 	return seq, .None
 }

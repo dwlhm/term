@@ -48,10 +48,10 @@ dec_block_event :: proc(r: ^ipc.Wire_Reader, allocator := context.temp_allocator
 	m.alt = ipc.wr_bool(r)
 	m.cont_head = ipc.wr_bool(r)
 	m.cont_tail = ipc.wr_bool(r)
-	n_lines := ipc.wr_u32(r)
+	n_lines := dec_count(r, 4)
 	if r.ok && n_lines > 0 {
-		lines := make([]string, int(n_lines), allocator)
-		for i in 0..<int(n_lines) {
+		lines := make([]string, n_lines, allocator)
+		for i in 0..<n_lines {
 			lines[i] = ipc.wr_str(r)
 			if !r.ok do break
 		}

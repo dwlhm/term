@@ -25,6 +25,9 @@ QUEUE_CAP_MAX           :: 256
 QUEUE_MAX_CLAIM_MAX     :: 64
 QUEUE_DEFAULT_CAP       :: 64
 QUEUE_DEFAULT_MAX_CLAIM :: 4
+// QUEUE_LIST_MAX: the most tasks a queue holds, live and finished together,
+// so every QUEUE_LIST answer decodes (a core drops the oldest finished first).
+QUEUE_LIST_MAX          :: QUEUE_CAP_MAX * 4
 
 Queue_Urgency :: enum u8 {
 	Low      = 1,

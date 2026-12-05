@@ -5,7 +5,19 @@ package feature_session_proto
 
 import ipc "../../platform/ipc"
 
-enc_hello :: proc(w: ^ipc.Wire_Writer, m: Hello_Msg) {
+// dec_count reads a count and rejects one the rest of the payload cannot hold
+// (each item takes at least min_size bytes), so a hostile count never allocates.
+@(private)
+dec_count :: proc(r: ^ipc.Wire_Reader, min_size: int) -> int {
+	n := int(ipc.wr_u32(r))
+	if !r.ok || n * min_size > len(r.buf) - r.off {
+		r.ok = false
+		return 0
+	}
+	return n
+}
+
+enc_hello ::proc(w: ^ipc.Wire_Writer, m: Hello_Msg) {
 	ipc.ww_u32(w, m.version)
 	ipc.ww_u8(w, u8(m.role))
 	ipc.ww_u64(w, m.caps)

@@ -94,30 +94,18 @@ dec_snapshot :: proc(r: ^ipc.Wire_Reader, allocator: runtime.Allocator) -> (m: S
 	_dec_snapshot_head(r, &m)
 	m.history = _dec_rows(r, allocator)
 	m.screen = _dec_rows(r, allocator)
-	n := _dec_count(r, 2 + 4)
+	n := dec_count(r, 2 + 4)
 	m.links = make([]Snap_Link, n, allocator)
 	for &l in m.links do l = {ipc.wr_u16(r), ipc.wr_str(r)}
 	return
 }
 
-// _dec_count reads a count and rejects one the rest of the payload cannot hold
-// (each item takes at least min_size bytes), so a hostile count never allocates.
-@(private = "file")
-_dec_count :: proc(r: ^ipc.Wire_Reader, min_size: int) -> int {
-	n := int(ipc.wr_u32(r))
-	if !r.ok || n * min_size > len(r.buf) - r.off {
-		r.ok = false
-		return 0
-	}
-	return n
-}
-
 @(private = "file")
 _dec_rows :: proc(r: ^ipc.Wire_Reader, allocator: runtime.Allocator) -> []Snap_Row {
-	rows := make([]Snap_Row, _dec_count(r, 8 + 2 + 4), allocator)
+	rows := make([]Snap_Row, dec_count(r, 8 + 2 + 4), allocator)
 	for &row in rows {
 		row.line, row.wrap, row.prompt = ipc.wr_i64(r), ipc.wr_bool(r), ipc.wr_bool(r)
-		row.runs = make([]Snap_Run, _dec_count(r, 2 + 14 + 4), allocator)
+		row.runs = make([]Snap_Run, dec_count(r, 2 + 14 + 4), allocator)
 		for &run in row.runs {
 			run.cells = ipc.wr_u16(r)
 			s := &run.style

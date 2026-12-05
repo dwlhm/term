@@ -11,14 +11,18 @@ Contract_Keep :: struct {
 }
 
 // contract_keep copies c into k and returns the copy; false (k untouched) when
-// its guest and target names do not fit CONTRACT_KEEP_BYTES.
+// its guest and target names do not fit CONTRACT_KEEP_BYTES or a target list
+// is longer than NARROW_MAX_SESSIONS. A decoded contract always fits the list
+// bound; an intersection of two may not (its owned list joins four lists).
 contract_keep :: proc(k: ^Contract_Keep, c: Contract) -> (kept: Contract, ok: bool) {
 	need := 0
 	for g in c.guests do need += len(g)
 	entries := [5]Entry(Sess_Rule){c.observe, c.act, c.kill, c.shape, c.message}
 	for e in entries {
-		for t in e.rule.sessions.targets do need += len(t.name)
-		for t in e.rule.sessions.owned_targets do need += len(t.name)
+		s := e.rule.sessions
+		if len(s.targets) > NARROW_MAX_SESSIONS || len(s.owned_targets) > NARROW_MAX_SESSIONS do return c, false
+		for t in s.targets do need += len(t.name)
+		for t in s.owned_targets do need += len(t.name)
 	}
 	if need > CONTRACT_KEEP_BYTES || len(c.guests) > CONTRACT_GUESTS_MAX do return c, false
 	k.used = 0

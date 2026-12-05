@@ -13,7 +13,15 @@ Error :: enum u8 {
 	Unsupported,   // the program did not ask for this input
 	Bad_Budget,    // a budget text that is not "<n>KB" or "<n>MB"
 	Bad_Input,     // raw input that is not UTF-8 outside escape sequences, or over INPUT_MAX_BYTES (SS26)
+	Too_Big,       // a frame describing more grids or surface cells than a core makes
 }
+
+// MIRROR_MAX_GRIDS / MIRROR_SURFACE_CELLS: the most a core describes, so the
+// most a mirror holds: the main grid plus terminal.MAX_SURFACES surfaces whose
+// rows × cols fit terminal.MAX_SURFACE_CELL_BUDGET together (a test keeps them
+// equal). The main grid's rows are a u16 already.
+MIRROR_MAX_GRIDS     :: 1 + 256
+MIRROR_SURFACE_CELLS :: 1_048_576
 
 // INPUT_MAX_BYTES: the most one input (raw bytes, a paste) may carry.
 INPUT_MAX_BYTES :: 1 << 20

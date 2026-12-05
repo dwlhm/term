@@ -162,6 +162,23 @@ qsm_prune_done :: proc(q: ^Session_Queue, now: i64) {
 	}
 }
 
+// qsm_make_room drops the task that finished first while the queue holds
+// QUEUE_LIST_MAX tasks, so a new one keeps every list answer decodable. Live
+// tasks stay under cap (≤ QUEUE_CAP_MAX), so a full queue always has a
+// finished task to drop.
+qsm_make_room :: proc(q: ^Session_Queue) {
+	for len(q.tasks) >= proto.QUEUE_LIST_MAX {
+		oldest := -1
+		for &t, i in q.tasks {
+			if !qsm_is_terminal(t.state) do continue
+			if oldest < 0 || t.finished_ns < q.tasks[oldest].finished_ns do oldest = i
+		}
+		if oldest < 0 do return
+		_task_free(&q.tasks[oldest])
+		ordered_remove(&q.tasks, oldest)
+	}
+}
+
 qsm_next_due_ns :: proc(q: ^Session_Queue) -> (due: i64) {
 	due = -1
 	ttl := i64(CORE_QUEUE_DONE_TTL_MS) * 1_000_000

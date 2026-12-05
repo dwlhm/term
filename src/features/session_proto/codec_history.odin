@@ -2,6 +2,9 @@ package feature_session_proto
 
 import ipc "../../platform/ipc"
 
+// HISTORY_META_MIN_BYTES: the fewest bytes enc_history_meta writes (both strings empty).
+HISTORY_META_MIN_BYTES :: 4 + 1 + 4 + 1 + 4 + 1 + 4 + 8 + 8 + 4 + 1 + 1 + 1
+
 enc_history_meta :: proc(w: ^ipc.Wire_Writer, m: History_Meta) {
 	ipc.ww_u32(w, m.id)
 	ipc.ww_u8(w, u8(m.source))
@@ -56,10 +59,10 @@ enc_history_list_result :: proc(w: ^ipc.Wire_Writer, m: History_List_Result) {
 }
 
 dec_history_list_result :: proc(r: ^ipc.Wire_Reader, allocator := context.temp_allocator) -> (m: History_List_Result) {
-	n := ipc.wr_u32(r)
+	n := dec_count(r, HISTORY_META_MIN_BYTES)
 	if !r.ok || n == 0 do return
-	items := make([]History_Meta, int(n), allocator)
-	for i in 0..<int(n) {
+	items := make([]History_Meta, n, allocator)
+	for i in 0..<n {
 		items[i] = dec_history_meta(r)
 		if !r.ok do break
 	}
@@ -100,10 +103,10 @@ dec_history_block_result :: proc(r: ^ipc.Wire_Reader, allocator := context.temp_
 	m.meta = dec_history_meta(r)
 	m.total_lines = ipc.wr_u32(r)
 	m.from_line = ipc.wr_u32(r)
-	n := ipc.wr_u32(r)
+	n := dec_count(r, 4)
 	if !r.ok || n == 0 do return
-	lines := make([]string, int(n), allocator)
-	for i in 0..<int(n) {
+	lines := make([]string, n, allocator)
+	for i in 0..<n {
 		lines[i] = ipc.wr_str(r)
 		if !r.ok do break
 	}

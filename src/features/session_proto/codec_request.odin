@@ -71,7 +71,7 @@ enc_queue_list_res :: proc(w: ^ipc.Wire_Writer, m: Queue_List_Result) {
 dec_queue_list_res :: proc(r: ^ipc.Wire_Reader, allocator := context.temp_allocator) -> (m: Queue_List_Result) {
 	m.session, m.cap, m.max_claim = ipc.wr_u32(r), ipc.wr_u32(r), ipc.wr_u32(r)
 	n := int(ipc.wr_u32(r))
-	if !r.ok || n > QUEUE_CAP_MAX * 4 {
+	if !r.ok || n > QUEUE_LIST_MAX {
 		r.ok = false
 		return
 	}
