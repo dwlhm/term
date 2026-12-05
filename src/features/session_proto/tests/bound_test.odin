@@ -110,3 +110,28 @@ test_block_event_refuses_a_count_its_payload_cannot_carry :: proc(t: ^testing.T)
 	testing.expect_value(t, len(m.lines), 0)
 	_expect_no_allocation(t, &track, "dec_block_event")
 }
+
+// A watch names only events there are: a byte with other bits set asks for an
+// answer that never comes. (No event at all is the core's to refuse, with
+// its own reason: core_viewer_watch.)
+@(test)
+test_watch_request_refuses_unknown_events :: proc(t: ^testing.T) {
+	for bits, i in ([]u8{0x80, 0x08, 0x09}) {
+		buf: [32]u8
+		w := ipc.wire_writer(buf[:])
+		ipc.ww_u32(&w, 7)
+		ipc.ww_u8(&w, bits)
+		ipc.ww_u32(&w, 1000)
+		ipc.ww_bool(&w, false)
+		ipc.ww_u32(&w, 0)
+		r := ipc.wire_reader(ipc.wire_bytes_written(&w))
+		_ = proto.dec_watch_req(&r)
+		testing.expectf(t, !r.ok, "events byte %d (0x%02x) is refused", i, bits)
+	}
+	buf: [32]u8
+	w := ipc.wire_writer(buf[:])
+	proto.enc_watch_req(&w, {id = 7, events = {.Prompt, .Exit}, timeout_ms = 1000})
+	r := ipc.wire_reader(ipc.wire_bytes_written(&w))
+	m := proto.dec_watch_req(&r)
+	testing.expect(t, r.ok && m.events == {.Prompt, .Exit}, "known events decode")
+}

@@ -224,7 +224,10 @@ enc_watch_req :: proc(w: ^ipc.Wire_Writer, m: Watch_Request) {
 
 dec_watch_req :: proc(r: ^ipc.Wire_Reader) -> (m: Watch_Request) {
 	m.id = ipc.wr_u32(r)
-	m.events = transmute(Watch_Event_Flags)ipc.wr_u8(r)
+	events := ipc.wr_u8(r)
+	known := transmute(u8)Watch_Event_Flags{.Prompt, .Executing, .Exit}
+	if events & ~known != 0 do r.ok = false
+	m.events = transmute(Watch_Event_Flags)events
 	m.timeout_ms = ipc.wr_u32(r)
 	m.has_since = ipc.wr_bool(r)
 	m.since = ipc.wr_u32(r)
