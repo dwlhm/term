@@ -71,7 +71,7 @@ core_row_changed :: proc(c: ^Core, s: ^Core_Session) {
 	h := hash.fnv64a(row[:proto.ROW_CLOCK_OFF]) ~ hash.fnv64a(row[proto.ROW_CLOCK_END:])
 	if h == s.row_hash do return
 	s.row_hash = h
-	core_notify_session(c, s.id, proto.MSG_EVENT, row)
+	core_notify_session(c, s, proto.MSG_EVENT, row)
 }
 
 core_broadcast_row :: proc(c: ^Core, s: ^Core_Session) {
@@ -116,10 +116,10 @@ _send_sessions :: proc(c: ^Core, req: ^ipc.Request) {
 	v := core_viewer_of(c, req.peer)
 	if v == nil do return
 	shown := 0
-	for &s in c.sessions do if s.used && core_viewer_may_read(v, s.id) do shown += 1
+	for &s in c.sessions do if s.used && core_viewer_may_read(v, &s) do shown += 1
 	w := ipc.wire_writer(c.msg)
 	ipc.ww_u32(&w, u32(shown))
-	for &s in c.sessions do if s.used && core_viewer_may_read(v, s.id) do core_row_write(&w, c, &s)
+	for &s in c.sessions do if s.used && core_viewer_may_read(v, &s) do core_row_write(&w, c, &s)
 	if w.ok do ipc.reply(&c.srv, req^, ipc.wire_bytes_written(&w))
 	else do core_viewer_fail(c, req, .Busy, "the session rows do not fit in one answer")
 }

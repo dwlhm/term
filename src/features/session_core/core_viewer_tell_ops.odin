@@ -47,8 +47,9 @@ core_queue_session :: proc(c: ^Core, req: ^ipc.Request, sid: u32, need_live: boo
 
 core_queue_check_from :: proc(c: ^Core, req: ^ipc.Request, v: ^Core_Viewer, from: u32) -> (u32, bool) {
 	if from == 0 do return 0, true
-	if core_session_find(c, from) == nil do return 0, true
-	if !core_viewer_may_read(v, from) {
+	fs := core_session_find(c, from)
+	if fs == nil do return 0, true
+	if !core_viewer_may_read(v, fs) {
 		core_viewer_fail(c, req, .Forbidden, "this client may not speak for that session")
 		return 0, false
 	}
@@ -62,7 +63,7 @@ core_queue_check_worker :: proc(c: ^Core, req: ^ipc.Request, v: ^Core_Viewer, ws
 		core_viewer_fail(c, req, .Not_Found if ws == nil else .Exited, "worker session is not alive")
 		return 0, false
 	}
-	if !core_viewer_may_read(v, wsid) {
+	if !core_viewer_may_read(v, ws) {
 		core_viewer_fail(c, req, .Forbidden, "this client may not claim for that session")
 		return 0, false
 	}

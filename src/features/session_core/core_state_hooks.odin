@@ -44,7 +44,7 @@ core_state_emit_finish :: proc(c: ^Core, s: ^Core_Session, step: State_Step) {
 	buf: [16]u8
 	w := ipc.wire_writer(buf[:])
 	proto.enc_finish_event(&w, {id = s.id, seq = s.sm.finish_seq, has_code = step.has_code, exit_code = step.finish_code, status = step.finish_status})
-	core_notify_session(c, s.id, proto.MSG_FINISH, ipc.wire_bytes_written(&w))
+	core_notify_session(c, s, proto.MSG_FINISH, ipc.wire_bytes_written(&w))
 }
 
 // core_notify_report types one safety-net line into the parent's PTY through

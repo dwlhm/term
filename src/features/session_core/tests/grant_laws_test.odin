@@ -155,7 +155,8 @@ test_G_L1_unnamed_class_denied :: proc(t: ^testing.T) {
 		greq := proto.Guest_Req{cls = cls, target_own = true, session_id = 1, now = 0}
 		testing.expectf(t, !proto.contract_allows(v.contract, greq, v.guest_kind), "omitted class %v must be denied", cls)
 	}
-	testing.expect(t, !core.core_viewer_may_read(&v, 1), "may_read must be denied on omitted observe")
+	s := core.Core_Session{id = 1}
+	testing.expect(t, !core.core_viewer_may_read(&v, &s), "may_read must be denied on omitted observe")
 }
 
 @(test)
@@ -195,5 +196,6 @@ test_G_L8_local_full :: proc(t: ^testing.T) {
 		greq := proto.Guest_Req{cls = cls, target_own = false, session_id = 42, session_name = "test", now = 0}
 		testing.expectf(t, proto.contract_allows(v.contract, greq, v.guest_kind), "CORE_CONTRACT_LOCAL must allow class %v", cls)
 	}
-	testing.expect(t, core.core_viewer_may_read(&v, 42), "CORE_CONTRACT_LOCAL must allow read on any session")
+	s := core.Core_Session{id = 42}
+	testing.expect(t, core.core_viewer_may_read(&v, &s), "CORE_CONTRACT_LOCAL must allow read on any session")
 }

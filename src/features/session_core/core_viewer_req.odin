@@ -62,8 +62,7 @@ _create_notify_fail :: proc(c: ^Core, req: ^ipc.Request, id: u32) -> proto.Fail_
 	if v == nil do return .Forbidden
 	t := core_session_find(c, id)
 	if t == nil || t.exited do return .Not_Found
-	owned := principal_text(&t.owner) == principal_text(&v.principal)
-	if !core_viewer_allows(v, .Act, t.id, owned, core_session_name(t)) do return .Forbidden
+	if !core_viewer_allows(v, .Act, t) do return .Forbidden
 	return {}
 }
 

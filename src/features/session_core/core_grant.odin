@@ -85,14 +85,20 @@ core_viewer_allowed :: proc(c: ^Core, req: ^ipc.Request) -> bool {
 	return false
 }
 
-// core_viewer_may_read: v's grant covers session id (its rows, its events).
-core_viewer_may_read :: proc(v: ^Core_Viewer, id: u32, owned := false, name := "") -> bool {
-	return core_viewer_allows(v, .Observe, id, owned, name)
+// core_viewer_owns: s belongs to v's principal.
+core_viewer_owns :: proc(v: ^Core_Viewer, s: ^Core_Session) -> bool {
+	return principal_text(&s.owner) == principal_text(&v.principal)
 }
 
-// core_viewer_allows checks whether v's contract allows class cls on target session.
-core_viewer_allows :: proc(v: ^Core_Viewer, cls: proto.Grant_Class, id: u32, owned := false, name := "") -> bool {
-	greq := core_viewer_guest_req(v, cls, id, owned, name)
+// core_viewer_may_read: v's grant covers session s (its rows, its events).
+core_viewer_may_read :: proc(v: ^Core_Viewer, s: ^Core_Session) -> bool {
+	return core_viewer_allows(v, .Observe, s)
+}
+
+// core_viewer_allows checks whether v's contract allows class cls on session
+// s, matched as a grant names it: by id, by name, or as v's principal's own.
+core_viewer_allows :: proc(v: ^Core_Viewer, cls: proto.Grant_Class, s: ^Core_Session) -> bool {
+	greq := core_viewer_guest_req(v, cls, s.id, core_viewer_owns(v, s), core_session_name(s))
 	return proto.contract_allows(v.contract, greq, v.guest_kind)
 }
 
@@ -100,7 +106,7 @@ core_viewer_allows :: proc(v: ^Core_Viewer, cls: proto.Grant_Class, id: u32, own
 core_attach_allows :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, cls: proto.Grant_Class) -> bool {
 	v := core_viewer_of(c, a.peer)
 	if v == nil do return false
-	owned := principal_text(&s.owner) == principal_text(&v.principal)
+	owned := core_viewer_owns(v, s)
 	req: proto.Guest_Req
 	if cls in a.used_classes {
 		req = core_viewer_guest_req(v, cls, s.id, owned, core_session_name(s), a.used_counts[cls], .First)
@@ -116,15 +122,10 @@ core_attach_allows :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, cls: pro
 	return true
 }
 
-// core_notify_session sends a notice about session id to every client whose
+// core_notify_session sends a notice about session s to every client whose
 // grant covers it.
-core_notify_session :: proc(c: ^Core, id: u32, kind: u8, payload: []u8) {
-	s := core_session_find(c, id)
-	for &v in c.viewers {
-		if !v.used do continue
-		owned := s != nil && principal_text(&s.owner) == principal_text(&v.principal)
-		if core_viewer_may_read(&v, id, owned) do ipc.notify(&c.srv, v.peer, kind, payload)
-	}
+core_notify_session :: proc(c: ^Core, s: ^Core_Session, kind: u8, payload: []u8) {
+	for &v in c.viewers do if v.used && core_viewer_may_read(&v, s) do ipc.notify(&c.srv, v.peer, kind, payload)
 }
 
 // core_viewer_narrow answers MSG_NARROW: the client keeps only what it asks
@@ -182,7 +183,7 @@ _resolve_target :: proc(c: ^Core, v: ^Core_Viewer, req: ^ipc.Request, scoped: bo
 	r := ipc.request_peek(req)
 	id = ipc.wr_u32(&r)
 	if s := core_session_find(c, id); s != nil {
-		owned = principal_text(&s.owner) == principal_text(&v.principal)
+		owned, name = core_viewer_owns(v, s), core_session_name(s)
 	}
 	return
 }

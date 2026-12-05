@@ -82,7 +82,7 @@ _emit_to_subscribers :: proc(c: ^Core, s: ^Core_Session, block_id: u32, payload:
 	gap_payload_len := len(ipc.wire_bytes_written(&w_gap))
 
 	for &v, i in c.viewers {
-		if !v.used || i not_in s.block_sub_mask || !core_viewer_may_read(&v, s.id) do continue
+		if !v.used || i not_in s.block_sub_mask || !core_viewer_may_read(&v, s) do continue
 		if i in s.block_gap_mask {
 			if s.block_gap_id[i] == block_id do continue
 			total_need := gap_payload_len + len(payload)
