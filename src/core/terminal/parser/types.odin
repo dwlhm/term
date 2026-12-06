@@ -80,8 +80,9 @@ MAX_CSI_PARAMS      :: 16
 MAX_OSC_BUFFER      :: 1 * 1024 * 1024
 
 // TERM_VERSION is Term's version: what `term --version` prints and what the
-// terminal reports to programs (XTVERSION). The one place to bump it.
-TERM_VERSION :: "2.1.1"
+// terminal reports to programs (XTVERSION). The git tag is its only source:
+// make passes -define:TERM_VERSION from scripts/resolve_version.py.
+TERM_VERSION :: #config(TERM_VERSION, "0.0.0-dev")
 MAX_APC_BUFFER      :: 16777216
 MAX_DCS_BUFFER      :: 16777216
 MAX_RESPONSE_BUFFER :: 1024

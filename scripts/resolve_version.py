@@ -114,14 +114,18 @@ def write_outputs(version: BuildVersion, source: Path, plist: Path | None) -> No
         encoding="utf-8",
     )
     if plist is not None:
-        import plistlib
+        write_plist(version, plist)
 
-        template = Path("assets/Info.plist")
-        data = plistlib.loads(template.read_bytes())
-        data["CFBundleShortVersionString"] = version.numeric
-        data["CFBundleVersion"] = version.numeric
-        plist.parent.mkdir(parents=True, exist_ok=True)
-        plist.write_bytes(plistlib.dumps(data, fmt=plistlib.FMT_XML, sort_keys=False))
+
+def write_plist(version: BuildVersion, plist: Path) -> None:
+    import plistlib
+
+    template = Path("assets/Info.plist")
+    data = plistlib.loads(template.read_bytes())
+    data["CFBundleShortVersionString"] = version.numeric
+    data["CFBundleVersion"] = version.numeric
+    plist.parent.mkdir(parents=True, exist_ok=True)
+    plist.write_bytes(plistlib.dumps(data, fmt=plistlib.FMT_XML, sort_keys=False))
 
 
 def main() -> int:
@@ -129,6 +133,8 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--source", type=Path, default=Path("src/build_info/version.odin"))
     parser.add_argument("--plist", type=Path)
+    parser.add_argument("--print", dest="print_only", action="store_true",
+                        help="print the runtime version and write no source file")
     args = parser.parse_args()
 
     release_tag = os.environ.get("TERM_RELEASE_TAG")
@@ -137,6 +143,11 @@ def main() -> int:
     except VersionError as error:
         print(f"version resolver: {error}", file=sys.stderr)
         return 1
+    if args.print_only:
+        if args.plist is not None:
+            write_plist(version, args.plist)
+        print(version.runtime)
+        return 0
     write_outputs(version, args.source, args.plist)
     print(f"Term version: {version.runtime} (bundle: {version.numeric})")
     return 0

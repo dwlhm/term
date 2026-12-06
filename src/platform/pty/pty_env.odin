@@ -10,13 +10,17 @@ package platform_pty
 import "core:strings"
 import posix "core:sys/posix"
 
+// The same build define as the terminal's TERM_VERSION (the git tag).
+@(private = "file")
+TERM_VERSION :: #config(TERM_VERSION, "0.0.0-dev")
+
 // Our identity, set after the scrubbed user environment (extra_env wins over both).
 @(private = "file")
 TERM_ENV := [?]string{
 	"TERM=xterm-256color",
 	"COLORTERM=truecolor",
 	"TERM_PROGRAM=term",
-	"TERM_PROGRAM_VERSION=0.1.0",
+	"TERM_PROGRAM_VERSION=" + TERM_VERSION,
 	"KITTY_WINDOW_ID=1",
 }
 

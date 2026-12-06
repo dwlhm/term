@@ -120,8 +120,8 @@ Download the latest prebuilt release from [GitHub Releases](https://github.com/d
 Download the latest Linux tarball from [GitHub Releases](https://github.com/dwlhm/term/releases):
 ```bash
 # Download the latest Linux tarball from GitHub Releases:
-tar -xzf term-v0.4.1-linux-x86_64.tar.gz
-cd term-v0.4.1-linux-x86_64
+tar -xzf term-v<version>-linux-x86_64.tar.gz
+cd term-v<version>-linux-x86_64
 sudo ./install.sh
 # (Or install to user directory: ./install.sh --prefix ~/.local)
 ```

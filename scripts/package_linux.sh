@@ -85,12 +85,7 @@ fi
 
 # Determine version
 if [ -z "$VERSION" ]; then
-    if [ -f "src/build_info/version.odin" ]; then
-        VERSION=$(grep -E 'NUMERIC_VERSION ::' src/build_info/version.odin 2>/dev/null | sed -E 's/.*"([^"]+)".*/\1/')
-        if [ -z "$VERSION" ]; then
-            VERSION=$(grep -E 'VERSION ::' src/build_info/version.odin 2>/dev/null | sed -E 's/.*"([^"]+)".*/\1/')
-        fi
-    fi
+    VERSION=$(python3 -I scripts/resolve_version.py --print 2>/dev/null || true)
 fi
 if [ -z "$VERSION" ]; then
     if command -v git >/dev/null 2>&1 && git rev-parse --git-dir >/dev/null 2>&1; then

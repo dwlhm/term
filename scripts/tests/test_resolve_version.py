@@ -86,5 +86,29 @@ class ResolverTests(unittest.TestCase):
         self.assertIn('VERSION :: "2.4.6-dev.3+gabcdef0"', source.read_text())
 
 
+
+class PrintModeTests(unittest.TestCase):
+    """--print is what make uses: the runtime version on stdout, no source file."""
+
+    def test_print_writes_only_the_version(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            run = lambda *a: subprocess.run(["git", "-C", temp, *a], check=True, capture_output=True, text=True)
+            run("init", "-q")
+            run("config", "user.email", "term@example.invalid")
+            run("config", "user.name", "Term Test")
+            (root / "f").write_text("x")
+            run("add", "f")
+            run("commit", "-qm", "x")
+            run("tag", "v0.5.0")
+            script = Path(__file__).resolve().parents[1] / "resolve_version.py"
+            source = root / "src/build_info/version.odin"
+            out = subprocess.run(
+                [sys.executable, "-I", str(script), "--root", temp, "--source", str(source), "--print"],
+                check=True, capture_output=True, text=True,
+            ).stdout
+            self.assertEqual(out, "0.5.0\n")
+            self.assertFalse(source.exists())
+
 if __name__ == "__main__":
     unittest.main()

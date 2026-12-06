@@ -5,6 +5,10 @@ UNAME_S := $(shell uname -s)
 
 GIT_COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 GIT_DIRTY ?= $(shell git diff --quiet 2>/dev/null || echo "-dirty")
+# The git tag is the version's only source (scripts/resolve_version.py).
+ifeq ($(origin TERM_VERSION),undefined)
+TERM_VERSION := $(shell python3 -I scripts/resolve_version.py --print 2>/dev/null || echo 0.0.0-dev)
+endif
 
 ifeq ($(UNAME_S),Darwin)
 # Odin (with wgpu-native), SDL3, freetype and harfbuzz come from flake.nix's dev shell: Odin via
@@ -16,10 +20,10 @@ endif
 endif
 MIN_OS_VERSION ?= 14.0
 LINK_FLAGS ?= -framework Metal -framework MetalKit -framework QuartzCore -framework Cocoa -framework IOKit
-COMMON_FLAGS ?= -define:GIT_COMMIT=\"$(GIT_COMMIT)$(GIT_DIRTY)\" -minimum-os-version:$(MIN_OS_VERSION) -strict-style -extra-linker-flags:"$(LINK_FLAGS)"
+COMMON_FLAGS ?= -define:GIT_COMMIT=\"$(GIT_COMMIT)$(GIT_DIRTY)\" -define:TERM_VERSION=$(TERM_VERSION) -minimum-os-version:$(MIN_OS_VERSION) -strict-style -extra-linker-flags:"$(LINK_FLAGS)"
 else
 LINK_FLAGS ?= -L/usr/local/lib -L/usr/lib -lSDL3 -lfreetype -lharfbuzz
-COMMON_FLAGS ?= -define:GIT_COMMIT=\"$(GIT_COMMIT)$(GIT_DIRTY)\" -strict-style -extra-linker-flags:"$(LINK_FLAGS)"
+COMMON_FLAGS ?= -define:GIT_COMMIT=\"$(GIT_COMMIT)$(GIT_DIRTY)\" -define:TERM_VERSION=$(TERM_VERSION) -strict-style -extra-linker-flags:"$(LINK_FLAGS)"
 endif
 
 CHECK_FLAGS ?= -strict-style
@@ -37,7 +41,7 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all lua test-conformance conformance-esctest test-contrib test-program test-screen-model ipc-example test-session-proto test-history test-byte-ring test-procinfo test-e2e-crypto test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal test-decimal
+.PHONY: all lua test-version test-conformance conformance-esctest test-contrib test-program test-screen-model ipc-example test-session-proto test-history test-byte-ring test-procinfo test-e2e-crypto test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal test-decimal
 
 all: term harness-features harness-render-terminal harness-composer
 
@@ -74,7 +78,7 @@ bundle: term
 	cp $(OUT_DIR)/term $(OUT_DIR)/Term.app/Contents/MacOS/
 	ln -sf term $(OUT_DIR)/Term.app/Contents/MacOS/termd
 	ln -sf term $(OUT_DIR)/Term.app/Contents/MacOS/termctl
-	cp assets/Info.plist $(OUT_DIR)/Term.app/Contents/Info.plist
+	python3 -I scripts/resolve_version.py --print --plist $(OUT_DIR)/Term.app/Contents/Info.plist
 	cp assets/term.icns $(OUT_DIR)/Term.app/Contents/Resources/
 	rm -rf $(OUT_DIR)/Term.app/Contents/Resources/fonts
 	cp -R assets/fonts $(OUT_DIR)/Term.app/Contents/Resources/
@@ -167,7 +171,7 @@ bench-session:
 bench-throughput: term
 	python3 -I scripts/stress/throughput.py -t $(OUT_DIR)/term $(ARGS)
 
-test: test-conformance test-decimal test-layers test-app test-screen-model test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-proto test-history test-byte-ring test-procinfo test-e2e-crypto test-osauth test-tabs test-multiplexer test-interaction test-ui test-composer test-render-contract test-gpu test-features test-e2e test-contrib
+test: test-version test-conformance test-decimal test-layers test-app test-screen-model test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-proto test-history test-byte-ring test-procinfo test-e2e-crypto test-osauth test-tabs test-multiplexer test-interaction test-ui test-composer test-render-contract test-gpu test-features test-e2e test-contrib
 
 # term-contrib (programs and clients built only on Term's public surface,
 # https://github.com/dwlhm/term-contrib) runs its tests against this build, so
@@ -176,6 +180,9 @@ TERM_CONTRIB ?= ../term-contrib
 test-contrib: term
 	@test -f "$(TERM_CONTRIB)/tests/run.sh" || { echo "test-contrib: no term-contrib at $(TERM_CONTRIB): git clone https://github.com/dwlhm/term-contrib $(TERM_CONTRIB), or set TERM_CONTRIB"; exit 1; }
 	sh "$(TERM_CONTRIB)/tests/run.sh" "$(CURDIR)/$(OUT_DIR)/term"
+
+test-version:
+	python3 -I -m unittest discover -s scripts/tests -p 'test_resolve_version.py'
 
 # Spec-derived conformance suites for every public/third-party protocol
 # (tests/conformance): each case cites its clause; known gaps are listed in the
