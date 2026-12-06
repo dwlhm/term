@@ -267,7 +267,7 @@ OSC_CASES := [?]Case{
 		n, ok := session.session_take_notification(c.sess)
 		return ok && extension.terminal_notification_title(&n) == "Title" && extension.terminal_notification_body(&n) == "Body"
 	}},
-	{id = "osc9-4.not-a-notification", gap = "shown as a notification with body \"4;1;50\"", spec = "OSC 9 ; 4 ; st ; pr is progress, never a notification", run = proc(c: ^Ctx) -> bool {
+	{id = "osc9-4.not-a-notification", spec = "OSC 9 ; 4 ; st ; pr is progress, never a notification", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]9;4;1;50\x07")
 		_, ok := session.session_take_notification(c.sess)
 		return !ok

@@ -68,6 +68,11 @@ osc_9_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr:
 	ctx := (^Osc_Notify_Context)(user_data)
 	if ctx == nil || ctx.sink == nil do return false
 
+	// ConEmu progress (`9 ; 4 ; state ; percent`, also used by Windows
+	// Terminal, Ghostty and WezTerm) is not a notification. Term does not show
+	// progress yet; the report is consumed so it never pops a desktop alert.
+	if payload == "4" || strings.has_prefix(payload, "4;") do return true
+
 	body := payload
 	if strings.has_prefix(body, "1;") {
 		body = body[2:]
