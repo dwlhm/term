@@ -37,7 +37,7 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all lua test-contrib test-program test-screen-model ipc-example test-session-proto test-history test-byte-ring test-procinfo test-e2e-crypto test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal test-decimal
+.PHONY: all lua test-conformance conformance-esctest test-contrib test-program test-screen-model ipc-example test-session-proto test-history test-byte-ring test-procinfo test-e2e-crypto test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal test-decimal
 
 all: term harness-features harness-render-terminal harness-composer
 
@@ -167,7 +167,7 @@ bench-session:
 bench-throughput: term
 	python3 -I scripts/stress/throughput.py -t $(OUT_DIR)/term $(ARGS)
 
-test: test-decimal test-layers test-app test-screen-model test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-proto test-history test-byte-ring test-procinfo test-e2e-crypto test-osauth test-tabs test-multiplexer test-interaction test-ui test-composer test-render-contract test-gpu test-features test-e2e test-contrib
+test: test-conformance test-decimal test-layers test-app test-screen-model test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-proto test-history test-byte-ring test-procinfo test-e2e-crypto test-osauth test-tabs test-multiplexer test-interaction test-ui test-composer test-render-contract test-gpu test-features test-e2e test-contrib
 
 # term-contrib (programs and clients built only on Term's public surface,
 # https://github.com/dwlhm/term-contrib) runs its tests against this build, so
@@ -176,6 +176,19 @@ TERM_CONTRIB ?= ../term-contrib
 test-contrib: term
 	@test -f "$(TERM_CONTRIB)/tests/run.sh" || { echo "test-contrib: no term-contrib at $(TERM_CONTRIB): git clone https://github.com/dwlhm/term-contrib $(TERM_CONTRIB), or set TERM_CONTRIB"; exit 1; }
 	sh "$(TERM_CONTRIB)/tests/run.sh" "$(CURDIR)/$(OUT_DIR)/term"
+
+# Spec-derived conformance suites for every public/third-party protocol
+# (tests/conformance): each case cites its clause; known gaps are listed in the
+# case tables, and a gap that starts passing fails the run until it is removed.
+# CONFORMANCE_VERBOSE=true also prints every gap and why it fails.
+CONFORMANCE_VERBOSE ?= false
+test-conformance: $(LUA_LIB)
+	$(ODIN) test tests/conformance $(TEST_FLAGS) -define:CONFORMANCE_VERBOSE=$(CONFORMANCE_VERBOSE)
+
+# esctest2 run headless in a sandboxed session, checked against
+# tests/conformance/esctest-expected-failures.txt (ARGS=--update rewrites it).
+conformance-esctest: term
+	scripts/conformance/esctest.sh $(ARGS)
 
 # VT conformance suite (esctest2) driven inside a real Term pane; requires a GUI
 # session. Extra esctest flags: make esctest ESCTEST_ARGS="--include=CUP"

@@ -1,0 +1,433 @@
+package conformance
+
+// Output-side protocols: what the program sends and how Term answers.
+//   xterm ctlseqs — https://invisible-island.net/xterm/ctlseqs/ctlseqs.html
+//   Synchronized output (2026) — https://gist.github.com/christianparpart/d8a62cc1ab659194337d73e399004036
+//   OSC 8 — https://gist.github.com/egmontkob/eb114294efbcd5adb1944c9f3cb5feda
+//   OSC 133 — https://gitlab.freedesktop.org/Per_Bothner/specifications/blob/master/proposals/semantic-prompts.md
+//   OSC 9;4 — ConEmu / Windows Terminal progress; OSC 99 — kitty desktop notifications
+//   Mode 2027 — https://github.com/contour-terminal/terminal-unicode-core
+//   Mode 2031 — https://contour-terminal.org/vt-extensions/color-palette-update-notifications/
+//   Mode 2048 — https://gist.github.com/rockorager/e695fb2924d36b2bcf1fff4a3704bd83
+//   OSC 66 — https://sw.kovidgoyal.net/kitty/text-sizing-protocol/
+//   iTerm2 OSC 1337 File — https://iterm2.com/documentation-images.html
+//   Sixel — DEC STD 070 / VT340, xterm ctlseqs "Sixel Graphics"
+
+import "core:strings"
+import "core:testing"
+import terminal "../../src/core/terminal"
+import cell "../../src/core/terminal/cell"
+import extension "../../src/core/terminal/extension"
+import session "../../src/features/session"
+
+@(private = "file") clip_text: string
+
+@(private = "file")
+clip_sink :: proc(user: rawptr, text: string) -> bool {
+	clip_text = strings.clone(text, context.temp_allocator)
+	return true
+}
+
+@(private = "file")
+at :: proc(c: ^Ctx, row, col: int) -> cell.Semantic_Cell { return terminal.terminal_get_cell(&c.sess.term, row, col) }
+
+@(private = "file")
+dc :: proc(c: ^Ctx, row, col: int) -> cell.Direct_Color { return terminal.terminal_get_direct_color(&c.sess.term, row, col) }
+
+@(private = "file")
+row_text :: proc(c: ^Ctx, row, n: int) -> string {
+	b := strings.builder_make(context.temp_allocator)
+	for col in 0..<n do strings.write_rune(&b, at(c, row, col).char)
+	return strings.to_string(b)
+}
+
+// sixel_image: the newest image a sixel stream created.
+@(private = "file")
+sixel_image :: proc(c: ^Ctx) -> ^extension.Kitty_Image {
+	best: ^extension.Kitty_Image
+	k := kitty(c)
+	for &img in k.images do if img.id >= 0x82000000 && (best == nil || img.id > best.id) do best = &img
+	return best
+}
+
+VT_MODES_CASES := [?]Case{
+	{id = "2026.set", spec = "CSI ? 2026 h holds presentation", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?2026h")
+		return terminal.terminal_sync_output(&c.sess.term)
+	}},
+	{id = "2026.reset", spec = "CSI ? 2026 l ends it", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?2026h\x1b[?2026l")
+		return !terminal.terminal_sync_output(&c.sess.term)
+	}},
+	{id = "2026.decrqm", spec = "DECRQM ?2026 answers 1 or 2 (supported)", run = proc(c: ^Ctx) -> bool {
+		if ask(c, "\x1b[?2026$p") != "\x1b[?2026;2$y" do return false
+		feed(c, "\x1b[?2026h")
+		return expect_reply(c, "\x1b[?2026$p", "\x1b[?2026;1$y")
+	}},
+	{id = "1049.enter-clears", spec = "?1049 h saves the cursor and shows a cleared alternate screen", run = proc(c: ^Ctx) -> bool {
+		feed(c, "MAIN\x1b[?1049hX\x1b[?1049l\x1b[?1049h")
+		return terminal.terminal_in_alt_screen(&c.sess.term) && at(c, 0, 0).char == ' ' || at(c, 0, 0).char == 0
+	}},
+	{id = "1049.exit-restores", spec = "?1049 l restores the main screen and cursor", run = proc(c: ^Ctx) -> bool {
+		feed(c, "MAIN\x1b[?1049h\x1b[10;10HALT\x1b[?1049l")
+		row, col := cursor(c)
+		return !terminal.terminal_in_alt_screen(&c.sess.term) && row_text(c, 0, 4) == "MAIN" && row == 0 && col == 4
+	}},
+	{id = "1047.alt", spec = "?1047 switches screens without saving the cursor", run = proc(c: ^Ctx) -> bool {
+		feed(c, "MAIN\x1b[?1047hALT\x1b[?1047l")
+		return row_text(c, 0, 4) == "MAIN"
+	}},
+	{id = "1048.save-cursor", spec = "?1048 h/l save and restore the cursor", gap = "mode 1048 is not implemented", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[5;6H\x1b[?1048h\x1b[1;1H\x1b[?1048l")
+		row, col := cursor(c)
+		return row == 4 && col == 5
+	}},
+	{id = "decscusr.shapes", spec = "CSI Ps SP q: 1/2 block, 3/4 underline, 5/6 bar; odd blinks", run = proc(c: ^Ctx) -> bool {
+		want := [7]struct{ shape: string, blink: bool }{{"Block", true}, {"Block", true}, {"Block", false}, {"Underline", true}, {"Underline", false}, {"Beam", true}, {"Beam", false}}
+		params := [7]string{"0", "1", "2", "3", "4", "5", "6"}
+		for w, i in want {
+			feed(c, "\x1b[")
+			feed(c, params[i])
+			feed(c, " q")
+			shape, blink, _ := terminal.terminal_cursor_style(&c.sess.term)
+			name := "Block" if shape == .Block else ("Underline" if shape == .Underline else "Beam")
+			if name != w.shape || blink != w.blink do return false
+		}
+		return true
+	}},
+	{id = "decrqm.irm", spec = "DECRQM 4 (IRM) reports its real state: reset", gap = "IRM is reported as set (state 1)", run = proc(c: ^Ctx) -> bool {
+		return expect_reply(c, "\x1b[4$p", "\x1b[4;2$y")
+	}},
+	{id = "decrqm.unknown", spec = "an unknown mode answers 0", run = proc(c: ^Ctx) -> bool {
+		return expect_reply(c, "\x1b[?31337$p", "\x1b[?31337;0$y")
+	}},
+	{id = "2027.grapheme-mode", spec = "DECRQM ?2027 says the mode is supported", gap = "mode 2027 is not implemented", run = proc(c: ^Ctx) -> bool {
+		r := ask(c, "\x1b[?2027$p")
+		return r == "\x1b[?2027;1$y" || r == "\x1b[?2027;2$y" || r == "\x1b[?2027;3$y"
+	}},
+	{id = "2031.theme-query", spec = "CSI ? 996 n answers CSI ? 997 ; 1|2 n", gap = "mode 2031 is not implemented", run = proc(c: ^Ctx) -> bool {
+		r := ask(c, "\x1b[?996n")
+		return r == "\x1b[?997;1n" || r == "\x1b[?997;2n"
+	}},
+	{id = "2048.in-band-resize", spec = "?2048 h reports CSI 48;rows;cols;hpx;wpx t at once", gap = "mode 2048 is not implemented", run = proc(c: ^Ctx) -> bool {
+		return strings.has_prefix(ask(c, "\x1b[?2048h"), "\x1b[48;24;80;")
+	}},
+}
+
+SGR_CASES := [?]Case{
+	{id = "sgr.38-2-semicolon", spec = "38;2;r;g;b direct foreground", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[38;2;1;2;3mX")
+		d := dc(c, 0, 0)
+		return d.has_fg && d.fg == {1, 2, 3}
+	}},
+	{id = "sgr.38-2-colon", spec = "38:2::r:g:b (ITU T.416, empty colour space)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[38:2::1:2:3mX")
+		d := dc(c, 0, 0)
+		return d.has_fg && d.fg == {1, 2, 3}
+	}},
+	{id = "sgr.48-2", spec = "48;2;r;g;b direct background", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[48;2;4;5;6mX")
+		d := dc(c, 0, 0)
+		return d.has_bg && d.bg == {4, 5, 6}
+	}},
+	{id = "sgr.38-5", spec = "38;5;n indexed foreground", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[38;5;200mX")
+		return at(c, 0, 0).fg == 200
+	}},
+	{id = "sgr.bright", spec = "90–97 are palette 8–15", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[91;102mX")
+		return at(c, 0, 0).fg == 9 && at(c, 0, 0).bg == 10
+	}},
+	{id = "sgr.after-direct-continues", spec = "parameters after 38;2;r;g;b still apply", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[38;2;1;2;3;1mX")
+		return .Bold in at(c, 0, 0).style
+	}},
+	{id = "sgr.4-3-curly", spec = "4:3 curly underline", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[4:3mX")
+		return dc(c, 0, 0).underline_style == .Curly
+	}},
+	{id = "sgr.4-0-off", spec = "4:0 removes the underline", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[4:3m\x1b[4:0mX")
+		return .Underline not_in at(c, 0, 0).style && dc(c, 0, 0).underline_style <= .None
+	}},
+	{id = "sgr.21-double", spec = "21 double underline", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[21mX")
+		return dc(c, 0, 0).underline_style == .Double
+	}},
+	{id = "sgr.58-2", spec = "58;2;r;g;b underline colour", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[4;58;2;7;8;9mX")
+		u := dc(c, 0, 0).underline
+		return u.mode != .Default && u.rgb == {7, 8, 9}
+	}},
+	{id = "sgr.58-5", spec = "58:5:n indexed underline colour", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[4;58:5:33mX")
+		u := dc(c, 0, 0).underline
+		return u.mode != .Default && u.index == 33
+	}},
+	{id = "sgr.59", spec = "59 resets the underline colour", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[4;58;2;7;8;9m\x1b[59mX")
+		return dc(c, 0, 0).underline.mode == .Default
+	}},
+	{id = "sgr.basic", spec = "1 2 3 5 7 8 9 set bold dim italic blink inverse hidden strike", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[1;2;3;5;7;8;9mX")
+		s := at(c, 0, 0).style
+		return s >= {.Bold, .Dim, .Italic, .Blink, .Invert, .Hidden, .Strike}
+	}},
+	{id = "sgr.resets", spec = "22 23 25 27 28 29 24 clear them again", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[1;2;3;4;5;7;8;9m\x1b[22;23;24;25;27;28;29mX")
+		return at(c, 0, 0).style == {}
+	}},
+	{id = "sgr.53-overline", spec = "53 overline, 55 removes it", gap = "overline is not stored", run = nil},
+}
+
+OSC_CASES := [?]Case{
+	// OSC 8
+	{id = "osc8.link", spec = "OSC 8 ; params ; URI links the following cells", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]8;;https://example.com\x1b\\L\x1b]8;;\x1b\\P")
+		_, a := terminal.terminal_cell_hyperlink(&c.sess.term, 0, 0)
+		_, b := terminal.terminal_cell_hyperlink(&c.sess.term, 0, 1)
+		return a == "https://example.com" && b == ""
+	}},
+	{id = "osc8.file-uri", spec = "file:// URIs (ls --hyperlink) are kept", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]8;;file://host/tmp/a\x1b\\F")
+		_, a := terminal.terminal_cell_hyperlink(&c.sess.term, 0, 0)
+		return a == "file://host/tmp/a"
+	}},
+	{id = "osc8.id-param", spec = "id= in params is accepted, the link still applies", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]8;id=x1;https://example.com\x1b\\L")
+		_, a := terminal.terminal_cell_hyperlink(&c.sess.term, 0, 0)
+		return a == "https://example.com"
+	}},
+	{id = "osc8.many-links", gap = "the table holds 64 URIs and never frees one: later links are dropped", spec = "a long listing of distinct links keeps working", run = proc(c: ^Ctx) -> bool {
+		buf: [64]u8
+		for i in 0..<200 {
+			feed(c, "\x1b]8;;https://example.com/")
+			n := len(itoa(buf[:], i))
+			feed(c, string(buf[:n]))
+			feed(c, "\x1b\\L\x1b]8;;\x1b\\\r\n")
+		}
+		_, last := terminal.terminal_cell_hyperlink(&c.sess.term, 22, 0) // the final CR LF left row 23 empty
+		if last != "https://example.com/199" do c.why = fmt_q(last, "https://example.com/199")
+		return last == "https://example.com/199"
+	}},
+	// OSC 52
+	{id = "osc52.write", spec = "OSC 52 ; c ; base64 writes the clipboard", run = proc(c: ^Ctx) -> bool {
+		clip_text = ""
+		session.session_set_clipboard_sink(c.sess, clip_sink, nil)
+		feed(c, "\x1b]52;c;aGVsbG8=\x07")
+		return clip_text == "hello"
+	}},
+	{id = "osc52.empty-target", spec = "an empty selection means s 0 (still writes)", run = proc(c: ^Ctx) -> bool {
+		clip_text = ""
+		session.session_set_clipboard_sink(c.sess, clip_sink, nil)
+		feed(c, "\x1b]52;;aGk=\x07")
+		return clip_text == "hi"
+	}},
+	{id = "osc52.read-refused", spec = "a read (?) may be refused: then nothing is answered", run = proc(c: ^Ctx) -> bool {
+		return ask(c, "\x1b]52;c;?\x07") == ""
+	}},
+	// OSC 133
+	{id = "osc133.prompt", spec = "A starts the prompt", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]133;A\x07$ ")
+		return c.sess.in_prompt && !c.sess.command_running
+	}},
+	{id = "osc133.running", spec = "C: the command runs", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n\x1b]133;C\x07")
+		return !c.sess.in_prompt && c.sess.command_running
+	}},
+	{id = "osc133.finished", spec = "D;exit ends the command", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]133;A\x07\x1b]133;C\x07\x1b]133;D;0\x07")
+		return !c.sess.command_running
+	}},
+	// OSC 7, 0/2, 22
+	{id = "osc7.cwd", spec = "OSC 7 file://host/path sets the working directory", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]7;file://host/tmp/dir\x07")
+		return session.session_get_cwd_path(c.sess) == "/tmp/dir"
+	}},
+	{id = "osc7.percent-decoded", gap = "the path is used without percent-decoding", spec = "the path is percent-encoded", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]7;file://host/tmp/a%20b\x07")
+		return session.session_get_cwd_path(c.sess) == "/tmp/a b"
+	}},
+	{id = "osc2.title", spec = "OSC 2 sets the title", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]2;hello\x07")
+		return session.session_get_title(c.sess) == "hello"
+	}},
+	{id = "osc22.pointer", spec = "OSC 22 sets the pointer shape", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]22;pointer\x07")
+		return session.session_get_pointer_shape(c.sess) == "pointer"
+	}},
+	// Notifications and progress
+	{id = "osc9.notify", spec = "OSC 9 ; text notifies", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]9;build done\x07")
+		n, ok := session.session_take_notification(c.sess)
+		return ok && extension.terminal_notification_body(&n) == "build done"
+	}},
+	{id = "osc777.notify", spec = "OSC 777 ; notify ; title ; body", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]777;notify;Title;Body\x07")
+		n, ok := session.session_take_notification(c.sess)
+		return ok && extension.terminal_notification_title(&n) == "Title" && extension.terminal_notification_body(&n) == "Body"
+	}},
+	{id = "osc9-4.not-a-notification", gap = "shown as a notification with body \"4;1;50\"", spec = "OSC 9 ; 4 ; st ; pr is progress, never a notification", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]9;4;1;50\x07")
+		_, ok := session.session_take_notification(c.sess)
+		return !ok
+	}},
+	{id = "osc9-4.progress", spec = "progress states 0–4 and percent are tracked", gap = "no progress state", run = nil},
+	{id = "osc99.notify", spec = "OSC 99 kitty notifications", gap = "OSC 99 is not handled", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]99;;Hello\x1b\\")
+		_, ok := session.session_take_notification(c.sess)
+		return ok
+	}},
+	// Colours
+	{id = "osc10.query", spec = "OSC 10 ; ? answers OSC 10 ; rgb:… ST", run = proc(c: ^Ctx) -> bool {
+		return strings.has_prefix(ask(c, "\x1b]10;?\x1b\\"), "\x1b]10;rgb:")
+	}},
+	{id = "osc11.query", spec = "OSC 11 ; ? answers OSC 11 ; rgb:… ST", run = proc(c: ^Ctx) -> bool {
+		return strings.has_prefix(ask(c, "\x1b]11;?\x1b\\"), "\x1b]11;rgb:")
+	}},
+	{id = "osc11.query-after-set", gap = "the answer is a fixed default", spec = "the answer is the current background", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]11;rgb:ff/00/00\x1b\\")
+		return expect_reply(c, "\x1b]11;?\x1b\\", "\x1b]11;rgb:ffff/0000/0000\x1b\\")
+	}},
+	{id = "osc10.query-after-set", spec = "the answer is the current foreground", gap = "OSC 10 cannot be set; the answer is fixed", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]10;rgb:00/ff/00\x1b\\")
+		return expect_reply(c, "\x1b]10;?\x1b\\", "\x1b]10;rgb:0000/ffff/0000\x1b\\")
+	}},
+	{id = "osc111.query-after-reset", spec = "after OSC 111 the answer is the default again", run = proc(c: ^Ctx) -> bool {
+		before := ask(c, "\x1b]11;?\x1b\\")
+		feed(c, "\x1b]11;rgb:ff/00/00\x1b\\\x1b]111\x1b\\")
+		return expect_reply(c, "\x1b]11;?\x1b\\", before)
+	}},
+	{id = "osc11.default-is-theme", spec = "with nothing set, the answer is the background the user sees",
+	 gap = "the core does not know the viewer's theme: it answers a fixed default", run = nil},
+	{id = "osc11.rgb-1-digit", spec = "XParseColor rgb:h/h/h with 1–4 hex digits", gap = "only 2+ digit components parse", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]11;rgb:f/0/0\x1b\\")
+		return expect_reply(c, "\x1b]11;?\x1b\\", "\x1b]11;rgb:ffff/0000/0000\x1b\\")
+	}},
+	{id = "osc11.bel-terminator", spec = "the answer ends with the query's terminator (BEL)", gap = "always answers with ST", run = proc(c: ^Ctx) -> bool {
+		return strings.has_suffix(ask(c, "\x1b]11;?\x07"), "\x07")
+	}},
+	{id = "osc111.reset", spec = "OSC 111 restores the default background", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]11;rgb:ff/00/00\x1b\\")
+		feed(c, "\x1b]111\x1b\\")
+		return !c.sess.has_custom_bg
+	}},
+	{id = "osc4.query", spec = "OSC 4 ; n ; ? answers the palette entry", gap = "OSC 4 is not handled", run = proc(c: ^Ctx) -> bool {
+		return strings.has_prefix(ask(c, "\x1b]4;1;?\x1b\\"), "\x1b]4;1;rgb:")
+	}},
+	{id = "osc12.query", spec = "OSC 12 ; ? answers the cursor colour", gap = "OSC 12 is not handled", run = proc(c: ^Ctx) -> bool {
+		return strings.has_prefix(ask(c, "\x1b]12;?\x1b\\"), "\x1b]12;rgb:")
+	}},
+	{id = "osc104.reset", spec = "OSC 104 resets palette entries", gap = "OSC 4/104 are not handled", run = nil},
+	// Other image and text protocols
+	{id = "osc1337.file", spec = "OSC 1337 ; File=inline=1:<base64> shows an image", gap = "only ScrollSpeed= is read", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]1337;File=inline=1:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPgEpH7DwABpAE8k4sOtwAAAABJRU5ErkJggg==\x07")
+		return placements(c, 0) > 0
+	}},
+	{id = "osc66.text-size", spec = "OSC 66 ; s=2 ; text draws scaled text", gap = "OSC 66 is not handled", run = nil},
+}
+
+DEVICE_CASES := [?]Case{
+	{id = "da1.form", spec = "CSI c answers CSI ? Pp ; Ps… c", run = proc(c: ^Ctx) -> bool {
+		r := ask(c, "\x1b[c")
+		return strings.has_prefix(r, "\x1b[?") && strings.has_suffix(r, "c")
+	}},
+	{id = "da1.sixel", spec = "DA1 lists 4 (sixel) when sixel is supported", gap = "DA1 is ?62;c", run = proc(c: ^Ctx) -> bool {
+		r := ask(c, "\x1b[c")
+		return strings.contains(r, ";4;") || strings.has_suffix(r, ";4c")
+	}},
+	{id = "da2.form", spec = "CSI > c answers CSI > Pp ; Pv ; Pc c", run = proc(c: ^Ctx) -> bool {
+		r := ask(c, "\x1b[>c")
+		return strings.has_prefix(r, "\x1b[>") && strings.has_suffix(r, "c") && strings.count(r, ";") == 2
+	}},
+	{id = "xtversion.form", spec = "CSI > q answers DCS > | name(version) ST", run = proc(c: ^Ctx) -> bool {
+		r := ask(c, "\x1b[>q")
+		return strings.has_prefix(r, "\x1bP>|") && strings.has_suffix(r, "\x1b\\")
+	}},
+	{id = "xtversion.real-version", spec = "the version is the build's", gap = "hard-coded term(0.1.0)", run = proc(c: ^Ctx) -> bool {
+		return !strings.contains(ask(c, "\x1b[>q"), "0.1.0")
+	}},
+	{id = "xtgettcap.TN", spec = "DCS + q 544e ST answers DCS 1 + r 544e=… ST", gap = "XTGETTCAP is not implemented", run = proc(c: ^Ctx) -> bool {
+		return strings.has_prefix(ask(c, "\x1bP+q544e\x1b\\"), "\x1bP1+r544e=")
+	}},
+	{id = "xtgettcap.unknown", spec = "an unknown capability answers DCS 0 + r ST", gap = "XTGETTCAP is not implemented", run = proc(c: ^Ctx) -> bool {
+		return strings.has_prefix(ask(c, "\x1bP+q7a7a7a\x1b\\"), "\x1bP0+r")
+	}},
+	{id = "decrqss.sgr", spec = "DCS $ q m ST answers DCS 1 $ r 0 m ST", gap = "DECRQSS is not implemented", run = proc(c: ^Ctx) -> bool {
+		return expect_reply(c, "\x1bP$qm\x1b\\", "\x1bP1$r0m\x1b\\")
+	}},
+	{id = "decrqss.decscusr", spec = "DCS $ q SP q ST reports the cursor style", gap = "DECRQSS is not implemented", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[5 q")
+		return expect_reply(c, "\x1bP$q q\x1b\\", "\x1bP1$r5 q\x1b\\")
+	}},
+}
+
+SIXEL_CASES := [?]Case{
+	{id = "sixel.basic", spec = "DCS q #0;2;100;0;0 #0 ~ draws a 1×6 red column", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1bPq#0;2;100;0;0#0~\x1b\\")
+		img := sixel_image(c)
+		return img != nil && img.width == 1 && img.height == 6 && img.pixels[0] == 255 && img.pixels[1] == 0
+	}},
+	{id = "sixel.raster", spec = "\" Pan;Pad;Ph;Pv sets the image size", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1bPq\"1;1;4;6#0;2;0;100;0#0~\x1b\\")
+		img := sixel_image(c)
+		return img != nil && img.width == 4 && img.height == 6
+	}},
+	{id = "sixel.repeat", spec = "!n repeats a sixel", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1bPq#0;2;0;0;100#0!5~\x1b\\")
+		img := sixel_image(c)
+		return img != nil && img.width == 5
+	}},
+	{id = "sixel.newline", spec = "- starts the next band of six rows", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1bPq#0;2;0;0;100#0~-~\x1b\\")
+		img := sixel_image(c)
+		return img != nil && img.height == 12
+	}},
+	{id = "sixel.hls", gap = "standard HSL is used: hue 0° is red, DEC puts blue there", spec = "#n;1;h;l;s HLS colours (blue at 0°)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1bPq#0;1;0;50;100#0~\x1b\\")
+		img := sixel_image(c)
+		return img != nil && img.pixels[2] > 200 && img.pixels[0] < 50
+	}},
+	{id = "sixel.p2-1-transparent", spec = "P2=1: unset pixels stay transparent", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1bP0;1q\"1;1;1;6#0;2;100;0;0#0@\x1b\\")
+		img := sixel_image(c)
+		return img != nil && img.pixels[4 * 5 + 3] == 0
+	}},
+	{id = "sixel.p2-default-fills", spec = "P2 omitted (0): unset pixels take the background", gap = "an omitted P2 is treated as 1 (transparent)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1bPq\"1;1;1;6#0;2;100;0;0#0@\x1b\\")
+		img := sixel_image(c)
+		return img != nil && img.pixels[4 * 5 + 3] == 255
+	}},
+	{id = "sixel.cursor-below", spec = "with sixel scrolling the cursor ends below the image", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1bPq\"1;1;1;60#0;2;100;0;0#0~-~-~-~-~-~-~-~-~-~\x1b\\")
+		row, _ := cursor(c)
+		return row > 0
+	}},
+	{id = "sixel.decsdm-80", spec = "?80 (DECSDM): image at the top-left, cursor unmoved", gap = "mode 80 is not implemented", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[5;5H\x1b[?80h\x1bPq#0;2;100;0;0#0~\x1b\\")
+		row, col := cursor(c)
+		return row == 4 && col == 4
+	}},
+	{id = "sixel.xtsmgraphics", spec = "CSI ? 1 ; 1 S answers the colour register count", gap = "XTSMGRAPHICS is not implemented", run = proc(c: ^Ctx) -> bool {
+		return strings.has_prefix(ask(c, "\x1b[?1;1;0S"), "\x1b[?1;0;")
+	}},
+	{id = "sixel.1070-private-registers", spec = "?1070 private colour registers per image", gap = "mode 1070 is not implemented", run = nil},
+}
+
+@(private = "file")
+itoa :: proc(buf: []u8, v: int) -> string {
+	n, i := v, len(buf)
+	if n == 0 { i -= 1; buf[i] = '0' }
+	for n > 0 { i -= 1; buf[i] = u8('0' + n % 10); n /= 10 }
+	copy(buf, buf[i:])
+	return string(buf[:len(buf) - i])
+}
+
+@test
+test_conformance_vt_osc :: proc(t: ^testing.T) {
+	run_suite(t, "vt-modes", VT_MODES_CASES[:])
+	run_suite(t, "sgr", SGR_CASES[:])
+	run_suite(t, "osc", OSC_CASES[:])
+	run_suite(t, "device-queries", DEVICE_CASES[:])
+	run_suite(t, "sixel", SIXEL_CASES[:])
+}

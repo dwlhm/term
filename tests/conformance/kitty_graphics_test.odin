@@ -1,0 +1,428 @@
+package conformance
+
+// Kitty graphics protocol — https://sw.kovidgoyal.net/kitty/graphics-protocol/
+// Clause names follow the spec's sections; `kgp.<key|action>.<detail>`.
+
+import "core:encoding/base64"
+import extension "../../src/core/terminal/extension"
+import "core:fmt"
+import "core:os"
+import "core:strings"
+import "core:testing"
+
+// One RGBA pixel (10,20,30,255), the same pixel as RGB, as zlib, as PNG.
+@(private = "file") PX_RGBA :: "ChQe/w=="
+@(private = "file") PX_RGB  :: "ChQe"
+@(private = "file") PX_ZLIB :: "eJzjEpH7DwABowE8"
+@(private = "file") PX_PNG  :: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPgEpH7DwABpAE8k4sOtwAAAABJRU5ErkJggg=="
+@(private = "file") PX_RED  :: "/wAA/w=="
+
+@(private = "file")
+apc :: proc(ctrl: string, payload := "") -> string {
+	return fmt.tprintf("\x1b_G%s;%s\x1b\\", ctrl, payload) if payload != "" else fmt.tprintf("\x1b_G%s\x1b\\", ctrl)
+}
+
+// put1 transmits a 1×1 image id and, when place, displays it with placement pid.
+@(private = "file")
+put1 :: proc(c: ^Ctx, id: u32, pid: u32 = 0, extra := "") {
+	feed(c, apc(fmt.tprintf("a=t,i=%d,f=32,s=1,v=1,q=2", id), PX_RGBA))
+	feed(c, apc(fmt.tprintf("a=p,i=%d,p=%d,q=2%s", id, pid, extra)))
+}
+
+@(private = "file")
+ok_reply :: proc(id: u32) -> string { return fmt.tprintf("\x1b_Gi=%d;OK\x1b\\", id) }
+
+@(private = "file")
+temp_file :: proc(name: string, data: []u8) -> string {
+	dir := os.get_env("TMPDIR", context.temp_allocator)
+	if dir == "" do dir = "/tmp"
+	dir = strings.trim_right(dir, "/")
+	path := fmt.tprintf("%s/%s-%d", dir, name, os.get_pid())
+	_ = os.write_entire_file(path, data)
+	return path
+}
+
+@(private = "file")
+b64 :: proc(s: string) -> string {
+	return base64.encode(transmute([]u8)s, allocator = context.temp_allocator)
+}
+
+KITTY_GRAPHICS_CASES := [?]Case{
+	// --- Transmission ---------------------------------------------------
+	{id = "kgp.t.rgba32", spec = "f=32 RGBA, a=t stores without displaying", run = proc(c: ^Ctx) -> bool {
+		r := ask(c, apc("a=t,i=1,f=32,s=1,v=1", PX_RGBA))
+		return image(c, 1) != nil && placements(c, 1) == 0 && r == ok_reply(1)
+	}},
+	{id = "kgp.t.rgb24", spec = "f=24 RGB", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=24,s=1,v=1", PX_RGB))
+		return image(c, 1) != nil
+	}},
+	{id = "kgp.t.png", spec = "f=100 PNG, size from the PNG", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=100", PX_PNG))
+		img := image(c, 1)
+		return img != nil && img.width == 1 && img.height == 1
+	}},
+	{id = "kgp.t.zlib", spec = "o=z deflate-compressed payload", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,o=z", PX_ZLIB))
+		return image(c, 1) != nil
+	}},
+	{id = "kgp.t.chunked", spec = "m=1 chunks; later chunks carry only m (and q)", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,m=1", "ChQe"))
+		if image(c, 1) != nil do return false
+		feed(c, apc("m=0", "/w=="))
+		return image(c, 1) != nil
+	}},
+	{id = "kgp.t.default-action", spec = "a defaults to t (transmit only)",
+	 gap = "a missing is treated as T: the image is also displayed", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("i=1,f=32,s=1,v=1", PX_RGBA))
+		return image(c, 1) != nil && placements(c, 1) == 0
+	}},
+	{id = "kgp.t.anonymous-silent", spec = "i=0 and no I: no response", run = proc(c: ^Ctx) -> bool {
+		return ask(c, apc("a=t,f=32,s=1,v=1", PX_RGBA)) == ""
+	}},
+	{id = "kgp.t.short-data-error", spec = "too little pixel data is an error (kitty: ENODATA)",
+	 gap = "a short raw payload is zero-filled and stored", run = proc(c: ^Ctx) -> bool {
+		return strings.has_prefix(ask(c, apc("a=t,i=3,f=32,s=2,v=2", PX_RGBA)), "\x1b_Gi=3;E")
+	}},
+	{id = "kgp.t.indexed-8-16", spec = "f=8 and f=16 formats", gap = "decoded as RGBA (4 bytes per pixel)", run = nil},
+	{id = "kgp.t.unknown-format-einval", spec = "f outside (8,16,24,32,100) is rejected", gap = "any f is decoded as RGBA", run = proc(c: ^Ctx) -> bool {
+		return strings.contains(ask(c, apc("a=t,i=1,f=7,s=1,v=1", PX_RGBA)), "EINVAL") && image(c, 1) == nil
+	}},
+	{id = "kgp.t.image-number", spec = "I=n: terminal picks the id and answers i=<id>,I=n", gap = "key I is ignored", run = proc(c: ^Ctx) -> bool {
+		return strings.contains(ask(c, apc("a=t,I=13,f=32,s=1,v=1", PX_RGBA)), "I=13;OK")
+	}},
+	{id = "kgp.t.i-and-I-einval", spec = "both i and I: EINVAL", gap = "key I is ignored", run = proc(c: ^Ctx) -> bool {
+		return strings.contains(ask(c, apc("a=t,i=4,I=13,f=32,s=1,v=1", PX_RGBA)), "EINVAL")
+	}},
+	{id = "kgp.t.file", spec = "t=f reads a regular file", run = proc(c: ^Ctx) -> bool {
+		path := temp_file("tty-graphics-protocol-conf-f", {10, 20, 30, 255})
+		defer os.remove(path)
+		feed(c, apc("a=t,i=1,t=f,f=32,s=1,v=1", b64(path)))
+		return image(c, 1) != nil
+	}},
+	{id = "kgp.t.file-offset", spec = "t=f with S (size) and O (offset)", gap = "key O is ignored", run = proc(c: ^Ctx) -> bool {
+		path := temp_file("tty-graphics-protocol-conf-o", {0, 0, 0, 0, 10, 20, 30, 255})
+		defer os.remove(path)
+		feed(c, apc("a=t,i=1,t=f,f=32,s=1,v=1,S=4,O=4", b64(path)))
+		img := image(c, 1)
+		return img != nil && len(img.pixels) >= 4 && img.pixels[0] == 10
+	}},
+	{id = "kgp.t.tempfile-deleted", spec = "t=t: the file is deleted after reading", run = proc(c: ^Ctx) -> bool {
+		path := temp_file("tty-graphics-protocol-conf-t", {10, 20, 30, 255})
+		feed(c, apc("a=t,i=1,t=t,f=32,s=1,v=1", b64(path)))
+		gone := !os.exists(path)
+		if !gone do os.remove(path)
+		return image(c, 1) != nil && gone
+	}},
+	{id = "kgp.t.tempfile-name-guard", spec = "t=t deletes only files whose name contains tty-graphics-protocol",
+	 gap = "any direct child of TMPDIR is deleted", run = proc(c: ^Ctx) -> bool {
+		path := temp_file("term-conf-not-doomed", {10, 20, 30, 255})
+		defer os.remove(path)
+		feed(c, apc("a=t,i=1,t=t,f=32,s=1,v=1", b64(path)))
+		return os.exists(path)
+	}},
+
+	// --- Responses and quiet ---------------------------------------------
+	{id = "kgp.q.1-no-ok", spec = "q=1 suppresses OK", run = proc(c: ^Ctx) -> bool {
+		return ask(c, apc("a=t,i=1,f=32,s=1,v=1,q=1", PX_RGBA)) == ""
+	}},
+	{id = "kgp.q.1-keeps-errors", spec = "q=1 still reports failures", run = proc(c: ^Ctx) -> bool {
+		return strings.has_prefix(ask(c, apc("a=f,i=99,f=32,s=1,v=1,q=1", PX_RED)), "\x1b_Gi=99;E")
+	}},
+	{id = "kgp.q.2-no-errors", spec = "q=2 suppresses failure responses", gap = "errors are sent whatever q is", run = proc(c: ^Ctx) -> bool {
+		return ask(c, apc("a=f,i=99,f=32,s=1,v=1,q=2", PX_RED)) == ""
+	}},
+	{id = "kgp.p.with-placement-reply", spec = "reply names p when a placement id was given", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		return expect_reply(c, apc("a=p,i=1,p=7"), "\x1b_Gi=1,p=7;OK\x1b\\")
+	}},
+	{id = "kgp.p.missing-enoent", spec = "put of an unknown image: ENOENT", gap = "put of an unknown id answers OK", run = proc(c: ^Ctx) -> bool {
+		return strings.has_prefix(ask(c, apc("a=p,i=99")), "\x1b_Gi=99;ENOENT")
+	}},
+
+	// --- Query -----------------------------------------------------------
+	{id = "kgp.a=q.ok-not-stored", spec = "a=q loads, answers OK, never stores", run = proc(c: ^Ctx) -> bool {
+		r := ask(c, apc("a=q,i=31,s=1,v=1,f=24,t=d", PX_RGB))
+		return r == ok_reply(31) && image(c, 31) == nil
+	}},
+	{id = "kgp.a=q.validates", spec = "a=q answers an error for bad data", gap = "a=q answers OK without loading", run = proc(c: ^Ctx) -> bool {
+		return strings.has_prefix(ask(c, apc("a=q,i=32,s=2,v=2,f=24", PX_RGB)), "\x1b_Gi=32;E")
+	}},
+	{id = "kgp.a=q.no-replace", spec = "a=q never replaces an image with the same id", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		feed(c, apc("a=q,i=1,f=32,s=2,v=1,q=2", "ChQe/woUHv8="))
+		img := image(c, 1)
+		return img != nil && img.width == 1
+	}},
+	{id = "kgp.a=q.feature-e", spec = "e=<action> lists supported keys", gap = "key e is ignored", run = proc(c: ^Ctx) -> bool {
+		return strings.contains(ask(c, apc("a=q,i=40,e=T")), "e=")
+	}},
+
+	// --- Display ---------------------------------------------------------
+	{id = "kgp.T.displays", spec = "a=T transmits and displays", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=T,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		return placements(c, 1) == 1
+	}},
+	{id = "kgp.p.put", spec = "a=p displays a stored image", run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7)
+		return placement(c, 1, 7) != nil
+	}},
+	{id = "kgp.p.at-cursor", spec = "placement starts at the cursor cell", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[5;10H")
+		put1(c, 1, 7)
+		p := placement(c, 1, 7)
+		return p != nil && p.y_row == 4 && p.x_col == 9
+	}},
+	{id = "kgp.p.cols-rows", spec = "c/r give the cell span", run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7, ",c=4,r=2")
+		p := placement(c, 1, 7)
+		return p != nil && p.cols == 4 && p.rows == 2
+	}},
+	{id = "kgp.p.source-rect", spec = "x/y/w/h select the source rectangle", run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7, ",x=0,y=0,w=1,h=1")
+		p := placement(c, 1, 7)
+		return p != nil && p.src_w == 1 && p.src_h == 1
+	}},
+	{id = "kgp.p.z-index", spec = "z is a signed 32-bit z-index", run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7, ",z=-1073741825")
+		p := placement(c, 1, 7)
+		return p != nil && p.z_index == -1073741825
+	}},
+	{id = "kgp.p.cell-offset", spec = "X/Y pixel offset inside the first cell", gap = "X/Y are not kept on the placement", run = nil},
+	{id = "kgp.p.same-id-replaces", spec = "a put with an existing i,p moves that placement", run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7)
+		feed(c, "\x1b[3;3H")
+		feed(c, apc("a=p,i=1,p=7,q=2"))
+		p := placement(c, 1, 7)
+		return placements(c, 1) == 1 && p != nil && p.y_row == 2
+	}},
+	{id = "kgp.C.0-moves-cursor", spec = "C=0 moves the cursor past the image", run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7, ",c=3,r=2")
+		row, col := cursor(c)
+		return row != 0 || col != 0
+	}},
+	{id = "kgp.C.1-keeps-cursor", spec = "C=1 leaves the cursor where it was", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[2;2H")
+		put1(c, 1, 7, ",c=3,r=2,C=1")
+		row, col := cursor(c)
+		return row == 1 && col == 1
+	}},
+	{id = "kgp.p.relative", spec = "P/Q/H/V relative placements", gap = "relative placements are not implemented", run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7)
+		feed(c, apc("a=t,i=2,f=32,s=1,v=1,q=2", PX_RGBA))
+		return strings.has_suffix(ask(c, apc("a=p,i=2,p=1,P=1,Q=7,H=2,V=1")), ";OK\x1b\\") && placement(c, 2, 1) != nil &&
+			placement(c, 2, 1).x_col == placement(c, 1, 7).x_col + 2
+	}},
+	{id = "kgp.p.relative-missing-parent", spec = "relative to a missing parent: ENOPARENT", gap = "relative placements are not implemented", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=2,f=32,s=1,v=1,q=2", PX_RGBA))
+		return strings.contains(ask(c, apc("a=p,i=2,p=1,P=9,Q=9")), "ENOPARENT")
+	}},
+	{id = "kgp.U.virtual", spec = "U=1 creates a virtual placement, nothing drawn", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		feed(c, apc("a=p,U=1,i=1,c=2,r=1,q=2"))
+		img := image(c, 1)
+		return img != nil && img.is_virtual && placements(c, 1) == 0
+	}},
+
+	// --- Delete ----------------------------------------------------------
+	{id = "kgp.d.default-all", spec = "a=d with no keys deletes all visible placements", run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7); put1(c, 2, 1)
+		feed(c, apc("a=d"))
+		return placements(c, 0) == 0
+	}},
+	{id = "kgp.d.A-frees", spec = "d=A also frees unreferenced image data", run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7)
+		feed(c, apc("a=d,d=A"))
+		return image(c, 1) == nil
+	}},
+	{id = "kgp.d.i", spec = "d=i deletes the placements of image i", run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7); put1(c, 2, 1)
+		feed(c, apc("a=d,d=i,i=1"))
+		return placements(c, 1) == 0 && placements(c, 2) == 1
+	}},
+	{id = "kgp.d.I-frees", spec = "d=I also frees image i", run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7)
+		feed(c, apc("a=d,d=I,i=1"))
+		return image(c, 1) == nil
+	}},
+	{id = "kgp.d.i-with-p", gap = "p is ignored: every placement of the image goes", spec = "d=i with p deletes only that placement", run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7)
+		feed(c, "\x1b[3;1H")
+		feed(c, apc("a=p,i=1,p=8,q=2"))
+		feed(c, apc("a=d,d=i,i=1,p=7"))
+		return placement(c, 1, 7) == nil && placement(c, 1, 8) != nil
+	}},
+	{id = "kgp.d.p-cell", gap = "d=p deletes by placement id instead", spec = "d=p deletes placements over cell (x,y), 1-based", run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7)
+		feed(c, "\x1b[5;5H")
+		put1(c, 2, 1)
+		feed(c, apc("a=d,d=p,x=1,y=1"))
+		return placements(c, 1) == 0 && placements(c, 2) == 1
+	}},
+	{id = "kgp.d.c-cursor", spec = "d=c deletes placements under the cursor", run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7, ",C=1")
+		feed(c, apc("a=d,d=c"))
+		return placements(c, 1) == 0
+	}},
+	{id = "kgp.d.z", spec = "d=z deletes placements with z-index z", run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7, ",z=5"); put1(c, 2, 1)
+		feed(c, apc("a=d,d=z,z=5"))
+		return placements(c, 1) == 0 && placements(c, 2) == 1
+	}},
+	{id = "kgp.d.q", gap = "not implemented", spec = "d=q: cell (x,y) and z-index z", run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7, ",z=5"); put1(c, 2, 1, ",C=1")
+		feed(c, apc("a=d,d=q,x=1,y=1,z=5"))
+		return placements(c, 1) == 0 && placements(c, 2) == 1
+	}},
+	{id = "kgp.d.x-column", gap = "not implemented", spec = "d=x deletes placements over column x", run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7)
+		feed(c, apc("a=d,d=x,x=1"))
+		return placements(c, 1) == 0
+	}},
+	{id = "kgp.d.y-row", gap = "not implemented", spec = "d=y deletes placements over row y", run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7)
+		feed(c, apc("a=d,d=y,y=1"))
+		return placements(c, 1) == 0
+	}},
+	{id = "kgp.d.r-range", gap = "not implemented", spec = "d=r deletes images with x ≤ id ≤ y", run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7); put1(c, 2, 1); put1(c, 5, 1)
+		feed(c, apc("a=d,d=r,x=1,y=3"))
+		return placements(c, 1) == 0 && placements(c, 2) == 0 && placements(c, 5) == 1
+	}},
+	{id = "kgp.d.n-number", spec = "d=n deletes the newest image with number I", gap = "key I is ignored", run = nil},
+	{id = "kgp.d.f-frames", spec = "d=f deletes animation frames", gap = "not implemented", run = nil},
+	{id = "kgp.d.keeps-virtual", gap = "d=a deletes every image, virtual ones too", spec = "only d=i/I/r/R/n/N touch virtual placements", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		feed(c, apc("a=p,U=1,i=1,c=2,r=1,q=2"))
+		feed(c, apc("a=d,d=a"))
+		img := image(c, 1)
+		return img != nil && img.is_virtual
+	}},
+	{id = "kgp.d.aborts-chunked", spec = "a delete during a chunked upload aborts it", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,m=1", "ChQe"))
+		feed(c, apc("a=d"))
+		feed(c, apc("m=0", "/w=="))
+		return image(c, 1) == nil
+	}},
+
+	// --- Animation -------------------------------------------------------
+	{id = "kgp.f.adds-frame", spec = "a=f adds a frame", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,q=2", PX_RED))
+		img := image(c, 1)
+		return img != nil && len(img.animation.frames) == 2
+	}},
+	{id = "kgp.f.gap", spec = "z on a=f is the frame gap in ms", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,z=100,q=2", PX_RED))
+		img := image(c, 1)
+		return img != nil && len(img.animation.frames) == 2 && img.animation.frames[1].duration_ms == 100
+	}},
+	{id = "kgp.f.edit-r", spec = "r edits an existing frame instead of adding one", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,q=2", PX_RED))
+		feed(c, apc("a=f,i=1,r=2,f=32,s=1,v=1,q=2", PX_RGBA))
+		img := image(c, 1)
+		return img != nil && len(img.animation.frames) == 2
+	}},
+	{id = "kgp.f.rect-xy", gap = "frames keep only their own rectangle, never composited", spec = "x/y place the frame data inside the canvas", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=2,v=1,q=2", "ChQe/woUHv8="))
+		feed(c, apc("a=f,i=1,f=32,x=1,y=0,s=1,v=1,q=2", PX_RED))
+		img := image(c, 1)
+		if img == nil || len(img.animation.frames) != 2 do return false
+		px := img.animation.frames[1].pixels
+		return len(px) == 8 && px[4] == 255 && px[5] == 0
+	}},
+	{id = "kgp.f.base-c", gap = "c is read as composition mode", spec = "c names the frame used as base", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=2,v=1,q=2", "ChQe/woUHv8="))
+		feed(c, apc("a=f,i=1,c=1,f=32,x=1,y=0,s=1,v=1,q=2", PX_RED))
+		img := image(c, 1)
+		if img == nil || len(img.animation.frames) != 2 do return false
+		px := img.animation.frames[1].pixels
+		return len(px) == 8 && px[0] == 10
+	}},
+	{id = "kgp.f.compose-mode-X", gap = "X is read as an offset", spec = "X=1 overwrites instead of alpha blending", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=2,v=1,q=2", "ChQe/woUHv8="))
+		feed(c, apc("a=f,i=1,c=1,X=1,x=1,f=32,s=1,v=1,q=2", "AAAAAA=="))
+		img := image(c, 1)
+		if img == nil || len(img.animation.frames) != 2 || len(img.animation.frames[1].pixels) != 8 do return false
+		px := img.animation.frames[1].pixels
+		return px[0] == 10 && px[3] == 255 && px[7] == 0
+	}},
+	{id = "kgp.f.blend-default", gap = "frames keep only their own rectangle, never composited", spec = "X=0: a transparent pixel leaves the base visible", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		feed(c, apc("a=f,i=1,c=1,f=32,s=1,v=1,q=2", "AAAAAA=="))
+		img := image(c, 1)
+		return img != nil && len(img.animation.frames) == 2 && len(img.animation.frames[1].pixels) == 4 &&
+			img.animation.frames[1].pixels[0] == 10
+	}},
+	{id = "kgp.f.background-Y", gap = "Y is read as an offset", spec = "Y fills pixels no data covers", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=2,v=1,q=2", "ChQe/woUHv8="))
+		feed(c, apc("a=f,i=1,Y=4278190335,f=32,s=1,v=1,q=2", PX_RED))
+		img := image(c, 1)
+		if img == nil || len(img.animation.frames) != 2 do return false
+		px := img.animation.frames[1].pixels
+		return len(px) == 8 && px[4] == 255 && px[5] == 0 && px[6] == 0 && px[7] == 255
+	}},
+	{id = "kgp.f.key-order", gap = "keys before a= take the meaning of the previous action", spec = "keys may come before a=", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,q=2", PX_RED))
+		feed(c, apc("r=1,z=250,i=1,a=a,q=2"))
+		img := image(c, 1)
+		return img != nil && len(img.animation.frames) == 2 && img.animation.frames[0].duration_ms == 250
+	}},
+	{id = "kgp.d.P-frees-unused", gap = "d=P deletes by placement id and never frees the image", spec = "d=P frees an image once no placement uses it", run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7)
+		feed(c, apc("a=d,d=P,x=1,y=1"))
+		return image(c, 1) == nil
+	}},
+	{id = "kgp.a.stop", spec = "a=a s=1 stops the animation", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,q=2", PX_RED))
+		feed(c, apc("a=a,i=1,s=1,q=2"))
+		img := image(c, 1)
+		return img != nil && img.animation.state == .Stopped
+	}},
+	{id = "kgp.a.run", spec = "a=a s=3 runs the animation", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,q=2", PX_RED))
+		feed(c, apc("a=a,i=1,s=1,q=2"))
+		feed(c, apc("a=a,i=1,s=3,q=2"))
+		img := image(c, 1)
+		return img != nil && img.animation.state == .Running
+	}},
+	{id = "kgp.a.current-c", spec = "a=a c makes a frame current", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,q=2", PX_RED))
+		feed(c, apc("a=a,i=1,s=1,c=2,q=2"))
+		img := image(c, 1)
+		return img != nil && img.animation.current_frame == 1
+	}},
+	{id = "kgp.a.loops-v1-infinite", gap = "v=1 stops after one loop", spec = "v=1 loops forever", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,z=10,q=2", PX_RED))
+		feed(c, apc("a=a,i=1,s=3,v=1,q=2"))
+		img := image(c, 1)
+		if img == nil do return false
+		now := img.animation.last_tick_ms
+		for _ in 0..<10 { now += 1000; _ = extension.kitty_animation_tick(img, now) }
+		return img.animation.state == .Running
+	}},
+	{id = "kgp.a.gap-r", gap = "r is read as rows", spec = "a=a r,z changes the gap of frame r", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,q=2", PX_RED))
+		feed(c, apc("a=a,i=1,r=1,z=250,q=2"))
+		img := image(c, 1)
+		return img != nil && len(img.animation.frames) == 2 && img.animation.frames[0].duration_ms == 250
+	}},
+	{id = "kgp.c.compose", spec = "a=c composes a rectangle of one frame onto another", gap = "action c is not implemented", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,q=2", PX_RED))
+		return strings.has_suffix(ask(c, apc("a=c,i=1,r=1,c=2")), ";OK\x1b\\")
+	}},
+}
+
+@test
+test_conformance_kitty_graphics :: proc(t: ^testing.T) {
+	run_suite(t, "kitty-graphics", KITTY_GRAPHICS_CASES[:])
+}

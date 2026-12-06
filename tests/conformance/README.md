@@ -1,0 +1,33 @@
+# Conformance
+
+Every public or third-party protocol Term implements has a conformance suite
+here, derived from its spec. **Conformance first:** before a protocol is
+implemented or fixed, its suite exists; the fix then turns cases green.
+
+| Suite | Spec |
+|---|---|
+| `kitty_graphics_test.odin` | https://sw.kovidgoyal.net/kitty/graphics-protocol/ |
+| `input_test.odin` | Kitty keyboard, xterm PC-style keys, xterm mouse (1000–1016), bracketed paste |
+| `vt_osc_test.odin` | modes 1047/1048/1049/2026/2027/2031/2048, DECSCUSR, SGR, OSC 7/8/9/9;4/10/11/12/22/52/66/99/133/777/1337, DA/XTVERSION/XTGETTCAP/DECRQSS, Sixel |
+| `esctest-expected-failures.txt` | esctest2 (VT100–VT520/xterm), run by `scripts/conformance/esctest.sh` |
+
+## Cases
+
+A case names the clause it checks (`spec`). It either must pass, or carries
+`gap`: why Term does not meet the clause yet. The runner fails on both drifts —
+a case without a gap that fails (regression), and a gap that passes (remove the
+gap). `run = nil` marks a clause the API cannot express yet; it counts as a gap.
+
+Assert only what the spec requires: where it says "may" or "not necessarily",
+either behaviour conforms and there is no case.
+
+## Running
+
+```sh
+make test-conformance                          # part of make test
+make test-conformance CONFORMANCE_VERBOSE=true # also every gap and why
+make conformance-esctest                       # esctest2, headless, sandboxed core
+make conformance-esctest ARGS=--update         # rewrite the expected failures
+```
+
+Each suite prints `passed/total` and its gap count.
