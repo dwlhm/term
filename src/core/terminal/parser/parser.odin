@@ -234,7 +234,7 @@ _parser_handle_osc_133 :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Trac
 	}
 }
 
-_parser_dispatch_osc :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker) {
+_parser_dispatch_osc :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker, terminator: Osc_Terminator) {
 	if p == nil do return
 	// Oversized/truncated OSC sequences are dropped whole so a clipboard or
 	// hyperlink payload can never be silently cut in half.
@@ -268,7 +268,7 @@ _parser_dispatch_osc :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracke
 		_parser_handle_osc_133(p, g, d, payload)
 	}
 	if p.on_osc != nil {
-		p.on_osc(p.user_data, osc_id, payload)
+		p.on_osc(p.user_data, osc_id, payload, osc_terminator_bytes(terminator))
 	}
 }
 
@@ -585,7 +585,7 @@ parser_parse_byte :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker, 
 	case .Osc_String:
 		if b == 0x07 { // BEL terminates OSC
 			p.state = .Ground
-			_parser_dispatch_osc(p, g, d)
+			_parser_dispatch_osc(p, g, d, .BEL)
 		} else if b == 0x1B { // ESC inside OSC might be ST (ESC \)
 			p.state = .Esc_In_Osc
 		} else if len(p.osc_buf) < MAX_OSC_BUFFER {
@@ -597,7 +597,7 @@ parser_parse_byte :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker, 
 	case .Esc_In_Osc:
 		if b == '\\' { // String Terminator (ST)
 			p.state = .Ground
-			_parser_dispatch_osc(p, g, d)
+			_parser_dispatch_osc(p, g, d, .ST)
 		} else if b == 0x1B {
 			// Stay in Esc_In_Osc
 		} else {

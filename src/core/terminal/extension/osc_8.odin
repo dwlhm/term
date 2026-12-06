@@ -119,7 +119,7 @@ hyperlinks_set :: proc(table: ^Hyperlink_Table, uri: string) -> u16 {
 }
 
 // osc_8_handler parses "<params>;<uri>" payloads and applies them.
-osc_8_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term: rawptr) -> bool {
+osc_8_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term: rawptr, _: string) -> bool {
 	table := (^Hyperlink_Table)(user_data)
 	if table == nil do return false
 

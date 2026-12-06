@@ -34,7 +34,7 @@ osc_52_parse :: proc(payload: string, allocator: runtime.Allocator = context.tem
 
 // osc_52_handler implements Osc_Handler_Proc for OSC 52 remote clipboard synchronization.
 // Decoupled from windowing systems and clipboard implementations.
-osc_52_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term: rawptr) -> bool {
+osc_52_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term: rawptr, _: string) -> bool {
 	ctx := (^Osc_52_Context)(user_data)
 	if ctx == nil || ctx.sink == nil do return false
 

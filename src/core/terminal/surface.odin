@@ -7,7 +7,7 @@ import parser "parser"
 
 MAX_SURFACES            :: 256
 MAX_SURFACE_CELL_BUDGET :: 1_048_576
-OSC_SURFACE_SUPPORTED   :: "\x1b]8400;?1;layer=1\x1b\\"
+OSC_SURFACE_SUPPORTED_BODY :: "8400;?1;layer=1" // reply body to OSC 8400 ; ? (osc_reply wraps it)
 
 Surface_Kind :: enum u8 {
 	Split,

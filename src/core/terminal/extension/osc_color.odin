@@ -18,9 +18,10 @@ Osc_Color_Config :: struct {
 	has_bg:       bool,
 }
 
-// Default colors: foreground light grey/white, background dark slate #14161b
-DEFAULT_OSC_FG_RESP :: "\x1b]10;rgb:c6c6/d0d0/f0f0\x1b\\"
-DEFAULT_OSC_BG_RESP :: "\x1b]11;rgb:1414/1616/1b1b\x1b\\"
+// Default colors: foreground light grey/white, background dark slate #14161b.
+// Reply bodies: osc_reply wraps them in ESC ] … and the query's terminator.
+DEFAULT_OSC_FG_BODY :: "10;rgb:c6c6/d0d0/f0f0"
+DEFAULT_OSC_BG_BODY :: "11;rgb:1414/1616/1b1b"
 
 _parse_hex_digit :: proc(c: u8) -> (int, bool) {
 	switch c {
@@ -85,7 +86,8 @@ _parse_color_payload :: proc(payload: string) -> (r, g, b: f32, ok: bool) {
 }
 
 // osc_color_handler handles OSC 10 (foreground color query), OSC 11 (background color query/set), and OSC 111 (reset).
-osc_color_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term: rawptr) -> bool {
+// A query is answered with the terminator it used (xterm ctlseqs).
+osc_color_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term: rawptr, terminator: string) -> bool {
 	cfg := (^Osc_Color_Config)(user_data)
 	if cfg == nil do return false
 
@@ -101,18 +103,23 @@ osc_color_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term:
 	// Applications query color using payload "?"
 	if strings.has_prefix(payload, "?") {
 		if cfg.responder == nil do return false
-		if osc_id == 10 {
-			return cfg.responder(term, transmute([]u8)string(DEFAULT_OSC_FG_RESP))
-		} else if osc_id == 11 {
-			if cfg.has_bg {
-				buf: [64]u8
-				resp := fmt.bprintf(buf[:], "\x1b]11;rgb:%02x%02x/%02x%02x/%02x%02x\x1b\\",
-					cfg.bg[0], cfg.bg[0], cfg.bg[1], cfg.bg[1], cfg.bg[2], cfg.bg[2])
-				return cfg.responder(term, transmute([]u8)resp)
-			}
-			return cfg.responder(term, transmute([]u8)string(DEFAULT_OSC_BG_RESP))
+		body: string
+		body_buf: [32]u8
+		switch {
+		case osc_id == 10:
+			body = DEFAULT_OSC_FG_BODY
+		case osc_id == 11 && cfg.has_bg:
+			body = fmt.bprintf(body_buf[:], "11;rgb:%02x%02x/%02x%02x/%02x%02x",
+				cfg.bg[0], cfg.bg[0], cfg.bg[1], cfg.bg[1], cfg.bg[2], cfg.bg[2])
+		case osc_id == 11:
+			body = DEFAULT_OSC_BG_BODY
+		case:
+			return false
 		}
-		return false
+		buf: [64]u8
+		resp := osc_reply(buf[:], body, terminator)
+		if resp == nil do return false
+		return cfg.responder(term, resp)
 	}
 
 	// Applications set background color via OSC 11

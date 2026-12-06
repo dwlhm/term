@@ -157,7 +157,7 @@ _session_screen_provider :: proc(term_ptr: rawptr) -> extension.Kitty_Screen {
 	return .Alternate if terminal.terminal_in_alt_screen(t) else .Primary
 }
 
-_osc_cwd_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr) -> bool {
+_osc_cwd_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr, _: string) -> bool {
 	sess := (^Terminal_Session)(user_data)
 	if sess == nil do return false
 	sess.cwd_len = min(len(payload), len(sess.cwd_buf))
@@ -207,7 +207,7 @@ _hex_value :: proc(c: u8) -> (u8, bool) {
 	return 0, false
 }
 
-_osc_133_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr) -> bool {
+_osc_133_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr, _: string) -> bool {
 	sess := (^Terminal_Session)(user_data)
 	if sess == nil || len(payload) == 0 do return false
 
@@ -270,7 +270,7 @@ session_take_notification :: proc(sess: ^Terminal_Session) -> (notif: extension.
 	return sess.last_notification, true
 }
 
-_osc_22_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr) -> bool {
+_osc_22_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr, _: string) -> bool {
 	sess := (^Terminal_Session)(user_data)
 	if sess == nil do return false
 	sess.pointer_shape_len = min(len(payload), len(sess.pointer_shape_buf))
@@ -278,7 +278,7 @@ _osc_22_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_pt
 	return true
 }
 
-_osc_1337_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr) -> bool {
+_osc_1337_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr, _: string) -> bool {
 	sess := (^Terminal_Session)(user_data)
 	if sess == nil || len(payload) == 0 do return false
 

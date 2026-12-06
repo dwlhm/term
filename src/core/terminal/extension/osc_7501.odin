@@ -132,7 +132,7 @@ osc_7501_parse :: proc(payload: string) -> (status: Program_Status, ok: bool) {
 	return status, has_state
 }
 
-osc_7501_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term: rawptr) -> bool {
+osc_7501_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term: rawptr, _: string) -> bool {
 	ctx := (^Osc_7501_Context)(user_data)
 	if ctx == nil || ctx.sink == nil do return false
 

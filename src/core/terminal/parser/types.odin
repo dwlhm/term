@@ -87,7 +87,26 @@ MAX_APC_BUFFER      :: 16777216
 MAX_DCS_BUFFER      :: 16777216
 MAX_RESPONSE_BUFFER :: 1024
 
-Osc_Callback    :: #type proc(user_data: rawptr, osc_id: int, payload: string) -> bool
+// Osc_Terminator is how an OSC string ended. xterm answers a query with the
+// terminator the query used (ctlseqs: "when returning information, uses the
+// same terminator used in a query"). C1 ST (0x9C) is not recognised.
+Osc_Terminator :: enum u8 {
+	ST,  // ESC \
+	BEL, // 0x07
+}
+
+// osc_terminator_bytes is the byte sequence a reply ends with for t.
+osc_terminator_bytes :: proc(t: Osc_Terminator) -> string {
+	switch t {
+	case .BEL: return "\x07"
+	case .ST:  return "\x1b\\"
+	}
+	return "\x1b\\"
+}
+
+// Osc_Callback receives a finished OSC. terminator is the bytes the query
+// ended with ("\x07" or "\x1b\\"): a reply to it must end the same way.
+Osc_Callback    :: #type proc(user_data: rawptr, osc_id: int, payload: string, terminator: string) -> bool
 Csi_Callback    :: #type proc(user_data: rawptr, cmd: rune, params: []int) -> bool
 Apc_Callback    :: #type proc(user_data: rawptr, payload: []u8) -> bool
 Dcs_Callback    :: #type proc(user_data: rawptr, payload: []u8) -> bool

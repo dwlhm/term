@@ -18,7 +18,7 @@ _osc_capture :: struct {
 	scratch: [dynamic]u8,
 }
 
-_osc_capture_proc :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr) -> bool {
+_osc_capture_proc :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr, _: string) -> bool {
 	capture := (^_osc_capture)(user_data)
 	capture.id = osc_id
 	capture.calls += 1

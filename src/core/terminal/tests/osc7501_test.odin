@@ -61,6 +61,9 @@ test_osc_7501_probe_is_answered :: proc(t: ^testing.T) {
 	buf: [64]u8
 	n := parser.parser_drain_response(&terminal.parser, buf[:])
 	testing.expect_value(t, string(buf[:n]), "\x1b]7501;?1\x1b\\")
+	term.terminal_feed_string(&terminal, "\x1b]7501;?\x07") // a BEL query gets a BEL reply
+	n = parser.parser_drain_response(&terminal.parser, buf[:])
+	testing.expect_value(t, string(buf[:n]), "\x1b]7501;?1\x07")
 	term.terminal_feed_string(&terminal, "\x1b]7501;state=idle:app=x\x1b\\")
 	testing.expect_value(t, parser.parser_drain_response(&terminal.parser, buf[:]), 0) // a report is not a query
 }

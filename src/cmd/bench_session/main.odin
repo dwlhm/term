@@ -9,12 +9,10 @@ import "core:strings"
 import "core:time"
 
 import terminal "../../core/terminal"
-import cell "../../core/terminal/cell"
 import grid "../../core/terminal/grid"
 import damage "../../core/terminal/damage"
 import egc "../../core/terminal/egc"
 import byte_ring "../../core/byte_ring"
-import ipc "../../platform/ipc"
 import session "../../features/session"
 import client_feat "../../features/session_client"
 
@@ -215,7 +213,7 @@ bench_suite1_osc :: proc() -> Benchmark_Result {
 
 	// Mock OSC handler
 	counter := 0
-	terminal.terminal_register_osc(&term, 52, proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr) -> bool {
+	terminal.terminal_register_osc(&term, 52, proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr, _: string) -> bool {
 		c := (^int)(user_data)
 		c^ += 1
 		return true
@@ -266,7 +264,6 @@ bench_suite2_scroll_o1 :: proc(rows: int) -> Benchmark_Result {
 	// Populate grid
 	for r in 0..<rows {
 		for c in 0..<80 {
-			cell_val := cell.cell_make('X')
 			_ = terminal.terminal_get_cell(&term, r, c)
 		}
 	}
@@ -503,17 +500,12 @@ bench_suite5_zero_alloc :: proc() -> Benchmark_Result {
 	mem.tracking_allocator_init(&track, context.allocator)
 	defer mem.tracking_allocator_destroy(&track)
 
-	initial_allocs := len(track.allocation_map)
-
 	// Steady-state execution context
 	context.allocator = mem.tracking_allocator(&track)
 
 	term: terminal.Terminal
 	terminal.terminal_init(&term, 24, 80)
 	defer terminal.terminal_destroy(&term)
-
-	// Check allocations after init
-	post_init_allocs := len(track.allocation_map)
 
 	// Stream 100,000 bytes into initialized terminal in steady-state
 	stream_chunk := "\x1b[1;31mSteady State Stream Data\x1b[0m\r\n"
@@ -526,7 +518,7 @@ bench_suite5_zero_alloc :: proc() -> Benchmark_Result {
 
 	before_stream := track.total_memory_allocated
 
-	for i in 0..<1000 {
+	for _ in 0..<1000 {
 		terminal.terminal_feed_bytes(&term, data)
 		_ = terminal.terminal_consume_damage(&term)
 	}

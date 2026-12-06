@@ -28,11 +28,11 @@ _terminal_events_init :: proc(t: ^Terminal) {
 // _terminal_events_osc: OSC 9/777/52 that no registered handler took go to
 // the outbox (an embedder registering its own handler still overrides).
 @(private)
-_terminal_events_osc :: proc(t: ^Terminal, osc_id: int, payload: string, term: rawptr) -> bool {
+_terminal_events_osc :: proc(t: ^Terminal, osc_id: int, payload: string, term: rawptr, terminator: string) -> bool {
 	switch osc_id {
-	case extension.OSC_NOTIFY_9:   return extension.osc_9_handler(&t.notify_ctx, osc_id, payload, term)
-	case extension.OSC_NOTIFY_777: return extension.osc_777_handler(&t.notify_ctx, osc_id, payload, term)
-	case 52:                       return extension.osc_52_handler(&t.clipboard_ctx, osc_id, payload, term)
+	case extension.OSC_NOTIFY_9:   return extension.osc_9_handler(&t.notify_ctx, osc_id, payload, term, terminator)
+	case extension.OSC_NOTIFY_777: return extension.osc_777_handler(&t.notify_ctx, osc_id, payload, term, terminator)
+	case 52:                       return extension.osc_52_handler(&t.clipboard_ctx, osc_id, payload, term, terminator)
 	}
 	return false
 }

@@ -38,7 +38,7 @@ Terminal_Pane :: struct {
 	allocator:     runtime.Allocator,
 }
 
-_pane_osc_title_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr) -> bool {
+_pane_osc_title_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr, _: string) -> bool {
 	p := (^Terminal_Pane)(user_data)
 	if p == nil do return false
 
@@ -48,7 +48,7 @@ _pane_osc_title_handler :: proc(user_data: rawptr, osc_id: int, payload: string,
 	return true
 }
 
-_pane_osc_cwd_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr) -> bool {
+_pane_osc_cwd_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr, _: string) -> bool {
 	p := (^Terminal_Pane)(user_data)
 	if p == nil do return false
 

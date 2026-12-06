@@ -246,28 +246,28 @@ test_osc_extension_dispatch :: proc(t: ^testing.T) {
 	}
 
 	// Register specific handlers
-	term.terminal_register_osc(&terminal, 52, proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr) -> bool {
+	term.terminal_register_osc(&terminal, 52, proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr, _: string) -> bool {
 		m := (^Mock_Osc_State)(user_data)
 		m.osc_52_received = true
 		m.osc_52_payload = strings.clone(payload)
 		return true
 	}, &mock)
 
-	term.terminal_register_osc(&terminal, 7, proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr) -> bool {
+	term.terminal_register_osc(&terminal, 7, proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr, _: string) -> bool {
 		m := (^Mock_Osc_State)(user_data)
 		m.osc_7_received = true
 		m.osc_7_payload = strings.clone(payload)
 		return true
 	}, &mock)
 
-	term.terminal_register_osc(&terminal, 133, proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr) -> bool {
+	term.terminal_register_osc(&terminal, 133, proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr, _: string) -> bool {
 		m := (^Mock_Osc_State)(user_data)
 		m.osc_133_received = true
 		m.osc_133_payload = strings.clone(payload)
 		return true
 	}, &mock)
 
-	term.terminal_register_osc(&terminal, 999, proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr) -> bool {
+	term.terminal_register_osc(&terminal, 999, proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr, _: string) -> bool {
 		m := (^Mock_Osc_State)(user_data)
 		m.custom_received = true
 		return true
@@ -595,14 +595,22 @@ test_osc_color_queries :: proc(t: ^testing.T) {
 	term.terminal_register_osc(&terminal, 10, extension.osc_color_handler, &color_cfg)
 	term.terminal_register_osc(&terminal, 11, extension.osc_color_handler, &color_cfg)
 
-	// Query FG
+	// A reply ends with the query's terminator (xterm ctlseqs): BEL → BEL.
 	term.terminal_feed_string(&terminal, "\x1b]10;?\x07")
 	resp: [64]u8
 	n := term.terminal_drain_response(&terminal, resp[:])
+	testing.expect_value(t, string(resp[:n]), "\x1b]10;rgb:c6c6/d0d0/f0f0\x07")
+
+	term.terminal_feed_string(&terminal, "\x1b]11;?\x07")
+	n = term.terminal_drain_response(&terminal, resp[:])
+	testing.expect_value(t, string(resp[:n]), "\x1b]11;rgb:1414/1616/1b1b\x07")
+
+	// ST → ST
+	term.terminal_feed_string(&terminal, "\x1b]10;?\x1b\\")
+	n = term.terminal_drain_response(&terminal, resp[:])
 	testing.expect_value(t, string(resp[:n]), "\x1b]10;rgb:c6c6/d0d0/f0f0\x1b\\")
 
-	// Query BG
-	term.terminal_feed_string(&terminal, "\x1b]11;?\x07")
+	term.terminal_feed_string(&terminal, "\x1b]11;?\x1b\\")
 	n = term.terminal_drain_response(&terminal, resp[:])
 	testing.expect_value(t, string(resp[:n]), "\x1b]11;rgb:1414/1616/1b1b\x1b\\")
 }
@@ -787,7 +795,7 @@ test_parser_decoupled_osc_callback :: proc(t: ^testing.T) {
 
 	// Override parser callback directly (proving pure decoupling from extensions)
 	terminal.parser.user_data = &capture
-	terminal.parser.on_osc = proc(user_data: rawptr, osc_id: int, payload: string) -> bool {
+	terminal.parser.on_osc = proc(user_data: rawptr, osc_id: int, payload: string, _: string) -> bool {
 		cap := (^Osc_Capture)(user_data)
 		cap.received_id = osc_id
 		cap.payload_len = min(len(payload), len(cap.received_payload))

@@ -18,7 +18,7 @@ E2E_Pair_Context :: struct {
 	discarded: u32,
 }
 
-osc_8401_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term: rawptr) -> bool {
+osc_8401_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term: rawptr, _: string) -> bool {
 	ctx := (^E2E_Pair_Context)(user_data)
 	if ctx == nil || osc_id != OSC_TERM_E2E {
 		return false

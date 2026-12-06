@@ -213,11 +213,14 @@ terminal_surface_close :: proc(t: ^Terminal, id: u16) -> bool {
 	return true
 }
 
-_terminal_handle_osc_surface :: proc(t: ^Terminal, payload: string) -> bool {
+// terminator: the query's; the probe reply ends with it (xterm ctlseqs).
+_terminal_handle_osc_surface :: proc(t: ^Terminal, payload: string, terminator: string) -> bool {
 	msg, ok := extension.osc_surface_parse(payload)
 	if !ok do return false
 	if msg.is_probe {
-		return parser.parser_emit_response(&t.parser, transmute([]u8)string(OSC_SURFACE_SUPPORTED))
+		buf: [32]u8
+		resp := extension.osc_reply(buf[:], OSC_SURFACE_SUPPORTED_BODY, terminator)
+		return resp != nil && parser.parser_emit_response(&t.parser, resp)
 	}
 	#partial switch msg.op {
 	case .Reset:

@@ -47,6 +47,9 @@ test_osc_surface_probe_and_split_isolation :: proc(t: ^testing.T) {
 	buf: [128]u8
 	n := term.terminal_drain_response(&tm, buf[:])
 	testing.expect_value(t, string(buf[:n]), "\x1b]8400;?1;layer=1\x1b\\")
+	term.terminal_feed_string(&tm, "\x1b]8400;?\x07") // a BEL probe gets a BEL reply
+	n = term.terminal_drain_response(&tm, buf[:])
+	testing.expect_value(t, string(buf[:n]), "\x1b]8400;?1;layer=1\x07")
 
 	// Create right split (id=1, ratio=50, focus=1) and write to both surfaces in one chunk
 	term.terminal_feed_string(&tm,

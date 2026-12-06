@@ -2,7 +2,21 @@ package terminal_extension
 
 // Osc_Handler_Proc is called when a terminal parser encounters a finished OSC sequence.
 // Return true if the extension handled the OSC command, false to allow fallthrough.
-Osc_Handler_Proc :: #type proc(user_data: rawptr, osc_id: int, payload: string, term: rawptr) -> (handled: bool)
+// terminator is the bytes the OSC ended with ("\x07" or "\x1b\\"): a handler
+// that answers ends its reply with them (xterm: a reply uses the query's terminator).
+Osc_Handler_Proc :: #type proc(user_data: rawptr, osc_id: int, payload: string, term: rawptr, terminator: string) -> (handled: bool)
+
+// osc_reply writes the reply ESC ] body terminator into buf as one sequence,
+// so it reaches the response buffer whole. terminator is the query's
+// (Osc_Handler_Proc). nil when buf is too small.
+osc_reply :: proc(buf: []u8, body: string, terminator: string) -> []u8 {
+	n := 2 + len(body) + len(terminator)
+	if n > len(buf) do return nil
+	buf[0], buf[1] = 0x1b, ']'
+	copy(buf[2:], body)
+	copy(buf[2 + len(body):], terminator)
+	return buf[:n]
+}
 
 // Csi_Handler_Proc allows custom CSI extension interception (e.g. Kitty keyboard protocol).
 Csi_Handler_Proc :: #type proc(user_data: rawptr, cmd: rune, params: []int, term: rawptr) -> (handled: bool)
@@ -19,7 +33,7 @@ Terminal_Extension :: struct {
 	name:       string,
 	user_data:  rawptr,
 	init:       proc(ext: ^Terminal_Extension, term: rawptr),
-	handle_osc: proc(ext: ^Terminal_Extension, osc_id: int, payload: string, term: rawptr) -> bool,
+	handle_osc: proc(ext: ^Terminal_Extension, osc_id: int, payload: string, term: rawptr, terminator: string) -> bool,
 	handle_csi:   proc(ext: ^Terminal_Extension, cmd: rune, params: []int, term: rawptr) -> bool,
 	handle_apc:   proc(ext: ^Terminal_Extension, payload: []u8, term: rawptr) -> bool,
 	handle_dcs:   proc(ext: ^Terminal_Extension, payload: []u8, term: rawptr) -> bool,
@@ -87,14 +101,14 @@ registry_register_extension :: proc(reg: ^Terminal_Extension_Registry, ext: Term
 }
 
 // registry_dispatch_osc notifies all registered extensions and specific OSC handlers.
-registry_dispatch_osc :: proc(reg: ^Terminal_Extension_Registry, osc_id: int, payload: string, term: rawptr) -> bool {
+registry_dispatch_osc :: proc(reg: ^Terminal_Extension_Registry, osc_id: int, payload: string, term: rawptr, terminator: string) -> bool {
 	if reg == nil do return false
 
 	// 1. Dispatch to dedicated OSC handler registrations (exact match first)
 	for i in 0..<reg.handler_count {
 		entry := &reg.handlers[i]
 		if entry.osc_id == osc_id {
-			if entry.handler(entry.user_data, osc_id, payload, term) {
+			if entry.handler(entry.user_data, osc_id, payload, term, terminator) {
 				return true
 			}
 		}
@@ -104,7 +118,7 @@ registry_dispatch_osc :: proc(reg: ^Terminal_Extension_Registry, osc_id: int, pa
 	for i in 0..<reg.ext_count {
 		ext := &reg.extensions[i]
 		if ext.handle_osc != nil {
-			if ext.handle_osc(ext, osc_id, payload, term) {
+			if ext.handle_osc(ext, osc_id, payload, term, terminator) {
 				return true
 			}
 		}
@@ -114,7 +128,7 @@ registry_dispatch_osc :: proc(reg: ^Terminal_Extension_Registry, osc_id: int, pa
 	for i in 0..<reg.handler_count {
 		entry := &reg.handlers[i]
 		if entry.osc_id == -1 {
-			if entry.handler(entry.user_data, osc_id, payload, term) {
+			if entry.handler(entry.user_data, osc_id, payload, term, terminator) {
 				return true
 			}
 		}

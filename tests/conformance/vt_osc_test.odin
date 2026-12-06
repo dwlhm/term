@@ -362,12 +362,12 @@ OSC_CASES := [?]Case{
 		feed(c, "\x1b]11;rgb:ff/ff/ff\x1b\\\x1b]11;#1234567\x1b\\")
 		return expect_reply(c, "\x1b]11;?\x1b\\", "\x1b]11;rgb:ffff/ffff/ffff\x1b\\")
 	}},
-	{id = "osc11.bel-terminator", spec = "the answer ends with the query's terminator (BEL)", gap = "always answers with ST", run = proc(c: ^Ctx) -> bool {
+	{id = "osc11.bel-terminator", spec = "the answer ends with the query's terminator (BEL)", run = proc(c: ^Ctx) -> bool {
 		got := ask(c, "\x1b]11;?\x07")
 		if !strings.has_suffix(got, "\x07") do c.why = fmt_q(got, "\x1b]11;rgb:…\x07")
 		return strings.has_suffix(got, "\x07")
 	}},
-	{id = "osc11.bel-terminator-after-set", spec = "a BEL query of a set background answers OSC 11 ; rgb:… BEL", gap = "always answers with ST", run = proc(c: ^Ctx) -> bool {
+	{id = "osc11.bel-terminator-after-set", spec = "a BEL query of a set background answers OSC 11 ; rgb:… BEL", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]11;rgb:ff/00/00\x1b\\")
 		return expect_reply(c, "\x1b]11;?\x07", "\x1b]11;rgb:ffff/0000/0000\x07")
 	}},
@@ -375,7 +375,7 @@ OSC_CASES := [?]Case{
 		feed(c, "\x1b]11;rgb:ff/00/00\x1b\\")
 		return expect_reply(c, "\x1b]11;?\x1b\\", "\x1b]11;rgb:ffff/0000/0000\x1b\\")
 	}},
-	{id = "osc10.bel-terminator", spec = "the answer ends with the query's terminator (BEL)", gap = "always answers with ST", run = proc(c: ^Ctx) -> bool {
+	{id = "osc10.bel-terminator", spec = "the answer ends with the query's terminator (BEL)", run = proc(c: ^Ctx) -> bool {
 		r := ask(c, "\x1b]10;?\x07")
 		return strings.has_prefix(r, "\x1b]10;rgb:") && strings.has_suffix(r, "\x07") && !strings.contains(r, "\x1b\\")
 	}},

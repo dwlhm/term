@@ -64,7 +64,7 @@ sanitize_copy :: proc(dst: []u8, src: string) -> int {
 
 // osc_9_handler parses iTerm2 / ConEmu notification payload.
 // Format: `ESC ] 9 ; <message> ST` or `ESC ] 9 ; 1 ; <message> ST`.
-osc_9_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr) -> bool {
+osc_9_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr, _: string) -> bool {
 	ctx := (^Osc_Notify_Context)(user_data)
 	if ctx == nil || ctx.sink == nil do return false
 
@@ -87,7 +87,7 @@ osc_9_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr:
 
 // osc_777_handler parses urxvt notification payload.
 // Format: `ESC ] 777 ; notify ; <title> ; <message> ST`.
-osc_777_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr) -> bool {
+osc_777_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr, _: string) -> bool {
 	ctx := (^Osc_Notify_Context)(user_data)
 	if ctx == nil || ctx.sink == nil do return false
 
