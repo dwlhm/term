@@ -20,9 +20,10 @@ Core_Viewer :: struct {
 	principal:  Principal,
 	granted_at: i64,
 	active_ns:  i64, // it last sent anything
-	used_counts: [proto.Grant_Class]u32,
+	used_counts: [proto.Grant_Class]u32, // its own; while its guest lives, the guest's count (core_viewer_uses)
 	pid:        i32, // the process that connected; 0 = unknown
 	guest:      u32, // the Core_Guest it joined through; 0 = none
+	guest_ref:  ^Core_Guest, // that guest's slot: it is still that guest while used with id == guest
 }
 
 // core_viewer_events serves what the Server has after a wait.

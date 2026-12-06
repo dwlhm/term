@@ -37,7 +37,7 @@ core_attach :: proc(c: ^Core, s: ^Core_Session, req: ^ipc.Request, m: proto.Atta
 	if v != nil {
 		// req counted one use of admit (core_viewer_allowed): the attach is that use.
 		a.admit, a.used_classes = admit, {admit}
-		a.used_counts[admit] = max(v.used_counts[admit], 1) - 1
+		a.used_counts[admit] = max(core_viewer_uses(v)[admit], 1) - 1
 	}
 	core_apply_leader(c, s)
 	if !raw do core_sync_open(a, granted, m) // its first frame goes out with the next flush

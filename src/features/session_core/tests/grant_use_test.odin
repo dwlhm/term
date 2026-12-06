@@ -1,6 +1,7 @@
 package feature_session_core_tests
 
 import "core:sync"
+import "core:sys/posix"
 import "core:testing"
 import "core:thread"
 import "core:time"
@@ -8,6 +9,7 @@ import core ".."
 import proto "../../session_proto"
 import ss "../../../../packages/state_sync"
 import ipc "../../../platform/ipc"
+import pi "../../../platform/procinfo"
 
 @(private = "file")
 _open_viewer :: proc(r: ^Rig) -> (int, ^core.Core_Viewer) {
@@ -198,4 +200,40 @@ test_attach_channel_duration_expiry :: proc(t: ^testing.T) {
 
 	time.sleep(150 * time.Millisecond)
 	testing.expect(t, !core.core_attach_allows(r.c, s, a0, .Act), "typing on same channel rejected after duration expired")
+}
+
+// A guest's uses are its own, whichever connection spends them: two links
+// from one guest's tree (`termctl guest --layout` opens one per line) share
+// a spawn max of 1.
+@(test)
+test_grant_uses_are_counted_per_guest_not_per_connection :: proc(t: ^testing.T) {
+	r: Rig
+	testing.expect(t, rig_make(&r), "rig make")
+	defer rig_destroy(&r)
+	i, v1 := _open_viewer(&r)
+	j, v2 := _open_viewer(&r)
+	self := i32(posix.getpid())
+	_, start_ns, _ := pi.proc_info(self)
+	k := proto.Contract{
+		spawn   = {rule = {max = {present = true, limit = 1}, expiry = {use_limit = .Unlimited}}},
+		observe = {omitted = true}, act = {omitted = true}, kill = {omitted = true}, shape = {omitted = true}, message = {omitted = true},
+	}
+	owner := core.Core_Viewer{guest_kind = .Local, local = true}
+	_, err := core.core_guest_add(&r.c.guests, {self, start_ns}, "agent", &owner, k, 0)
+	if !testing.expect_value(t, err, core.Guest_Add_Error.None) do return
+	v1.pid, v2.pid = self, self
+	core.core_guest_join(&r.c.guests, v1)
+	core.core_guest_join(&r.c.guests, v2)
+	if !testing.expect(t, v1.guest != 0 && v1.guest == v2.guest, "both links joined through the guest") do return
+
+	spec: proto.Spawn_Msg
+	spec.argv[0], spec.argc, spec.cols, spec.rows = "/bin/true", 1, 80, 24
+	b: [256]u8
+	w := ipc.wire_writer(b[:])
+	proto.enc_spawn(&w, &spec)
+	payload := ipc.wire_bytes_written(&w)
+	_, code1 := _send_req(&r, &r.peers[i], proto.MSG_CREATE, payload)
+	testing.expect(t, code1 != u8(proto.Fail_Code.Forbidden), "the first link spends the guest's one spawn")
+	_, code2 := _send_req(&r, &r.peers[j], proto.MSG_CREATE, payload)
+	testing.expect_value(t, proto.Fail_Code(code2), proto.Fail_Code.Forbidden)
 }

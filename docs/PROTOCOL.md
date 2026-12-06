@@ -129,7 +129,8 @@ pid is another instance), as a guest: a connection whose process is that
 instance or below it (a descendant, found by walking parent pids) joins with
 the guest's contract and acts as `name` (the rules of NARROW's principal,
 never empty), whatever else it asks for; it is Remote when the connection
-that registered the guest was. Fails 3 when no live process has
+that registered the guest was. Uses are the guest's: every connection that
+joins through it spends from the same spawn max and use limit. Fails 3 when no live process has
 that pid and start time (or the name is unusable), 9 when the sender is
 neither that process nor an ancestor of it, 5 when the core keeps its 32
 guests already. Like NARROW it needs no class, since it can only narrow: a

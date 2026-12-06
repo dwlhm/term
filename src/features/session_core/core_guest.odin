@@ -26,6 +26,7 @@ Core_Guest :: struct {
 	kind:       proto.Guest_Kind, // the registering connection's: its processes join as remote as it was
 	by:         ipc.Peer, // the connection that registered it
 	granted_at: i64,
+	used_counts: [proto.Grant_Class]u32, // the uses of every connection joined through it
 	contract:   proto.Contract, // lives in keep
 	keep:       proto.Contract_Keep,
 }
@@ -109,6 +110,7 @@ core_guest_join :: proc(gs: ^Core_Guests, v: ^Core_Viewer) -> Guest_Join {
 	kept, fits := proto.contract_keep(&v.keep, g.contract)
 	v.contract = kept if fits else CORE_CONTRACT_NONE
 	v.local, v.principal, v.granted_at, v.guest, v.guest_kind = false, g.name, g.granted_at, g.id, g.kind
+	v.guest_ref = g
 	return .Guest
 }
 

@@ -47,9 +47,23 @@ principal_of :: proc(name: string) -> (p: Principal) {
 
 principal_text :: proc(p: ^Principal) -> string { return string(p.buf[:p.len]) }
 
+// core_viewer_uses: the use counts v's grant spends. Connections joined
+// through one guest share its uses (a max or once is the guest's, however
+// many links it opens); after the guest is gone, v's own count.
+core_viewer_uses :: proc(v: ^Core_Viewer) -> ^[proto.Grant_Class]u32 {
+	if g := v.guest_ref; v.guest != 0 && g != nil && g.used && g.id == v.guest do return &g.used_counts
+	return &v.used_counts
+}
+
+// core_viewer_spend counts one use of cls by v (and its guest).
+core_viewer_spend :: proc(v: ^Core_Viewer, cls: proto.Grant_Class) {
+	if uses := core_viewer_uses(v); uses != &v.used_counts do uses[cls] += 1
+	v.used_counts[cls] += 1
+}
+
 // core_viewer_guest_req builds a Guest_Req populated with viewer's used counts and use state.
 core_viewer_guest_req :: proc(v: ^Core_Viewer, cls: proto.Grant_Class, id: u32, owned := false, name := "", override_used: Maybe(u32) = nil, override_use: Maybe(proto.Use_Req) = nil) -> proto.Guest_Req {
-	used := override_used.? or_else v.used_counts[cls]
+	used := override_used.? or_else core_viewer_uses(v)[cls]
 	use := override_use.? or_else (.First if used == 0 else .Subsequent)
 	now := time.Duration(_now() - v.granted_at)
 	return {cls = cls, target_own = owned, session_id = id, session_name = name, used = used, now = now, use = use}
@@ -74,7 +88,7 @@ core_viewer_allowed :: proc(c: ^Core, req: ^ipc.Request) -> bool {
 	id, owned, name := _resolve_target(c, v, req, scoped)
 	greq := core_viewer_guest_req(v, cls, id, owned, name)
 	if proto.contract_allows(v.contract, greq, v.guest_kind) {
-		v.used_counts[cls] += 1
+		core_viewer_spend(v, cls)
 		return true
 	}
 	cls_str := proto.GRANT_CLASSES[cls]
@@ -116,8 +130,8 @@ core_attach_allows :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, cls: pro
 	if !proto.contract_allows(v.contract, req, v.guest_kind) do return false
 	if cls not_in a.used_classes {
 		a.used_classes += {cls}
-		a.used_counts[cls] = v.used_counts[cls]
-		v.used_counts[cls] += 1
+		a.used_counts[cls] = core_viewer_uses(v)[cls]
+		core_viewer_spend(v, cls)
 	}
 	return true
 }
@@ -127,7 +141,7 @@ core_attach_allows :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, cls: pro
 // (a narrow, a revoke or an expiry while it waited ends it).
 core_wait_allowed :: proc(c: ^Core, req: ^ipc.Request, cls: proto.Grant_Class, s: ^Core_Session) -> bool {
 	if v := core_viewer_of(c, req.peer); v != nil {
-		greq := core_viewer_guest_req(v, cls, s.id, core_viewer_owns(v, s), core_session_name(s), max(v.used_counts[cls], 1) - 1, .First)
+		greq := core_viewer_guest_req(v, cls, s.id, core_viewer_owns(v, s), core_session_name(s), max(core_viewer_uses(v)[cls], 1) - 1, .First)
 		if proto.contract_allows(v.contract, greq, v.guest_kind) do return true
 	}
 	core_viewer_fail(c, req, .Forbidden, CORE_GRANT_LOST)
