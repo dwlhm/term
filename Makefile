@@ -26,10 +26,10 @@ endif
 endif
 MIN_OS_VERSION ?= 14.0
 LINK_FLAGS ?= -framework Metal -framework MetalKit -framework QuartzCore -framework Cocoa -framework IOKit
-COMMON_FLAGS ?= -define:GIT_COMMIT=\"$(GIT_COMMIT)$(GIT_DIRTY)\" -define:TERM_VERSION=$(TERM_VERSION) -minimum-os-version:$(MIN_OS_VERSION) -strict-style -extra-linker-flags:"$(LINK_FLAGS)"
+COMMON_FLAGS ?= -define:GIT_COMMIT=$(GIT_COMMIT)$(GIT_DIRTY) -define:TERM_VERSION=$(TERM_VERSION) -minimum-os-version:$(MIN_OS_VERSION) -strict-style -extra-linker-flags:"$(LINK_FLAGS)"
 else
 LINK_FLAGS ?= -L/usr/local/lib -L/usr/lib -lSDL3 -lfreetype -lharfbuzz
-COMMON_FLAGS ?= -define:GIT_COMMIT=\"$(GIT_COMMIT)$(GIT_DIRTY)\" -define:TERM_VERSION=$(TERM_VERSION) -strict-style -extra-linker-flags:"$(LINK_FLAGS)"
+COMMON_FLAGS ?= -define:GIT_COMMIT=$(GIT_COMMIT)$(GIT_DIRTY) -define:TERM_VERSION=$(TERM_VERSION) -strict-style -extra-linker-flags:"$(LINK_FLAGS)"
 endif
 
 CHECK_FLAGS ?= -strict-style
