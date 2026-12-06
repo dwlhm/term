@@ -27,6 +27,7 @@ Kitty_Error_Code :: enum {
 	Invalid_Request, // EINVAL
 	Out_Of_Space,    // ENOSPC
 	Unsupported,     // EUNSUPPORTED
+	Bad_File,        // EBADF: any failed read of a file medium, always the same answer
 }
 
 kitty_error_name :: proc(code: Kitty_Error_Code) -> string {
@@ -34,6 +35,7 @@ kitty_error_name :: proc(code: Kitty_Error_Code) -> string {
 	case .Invalid_Request: return "EINVAL"
 	case .Out_Of_Space:    return "ENOSPC"
 	case .Unsupported:     return "EUNSUPPORTED"
+	case .Bad_File:        return "EBADF"
 	case .None:            return ""
 	}
 	return ""

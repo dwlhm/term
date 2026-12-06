@@ -168,7 +168,11 @@ _kitty_load_file :: proc(state: ^Kitty_Extension, file_path: string, is_temp: bo
 	defer if delete_after do os.remove(file_path)
 
 	data, ok := _kitty_read_regular_file(file_path, state.allocator)
-	if !ok do return nil, 0, 0
+	if !ok {
+		// One answer for every failure (spec): which check failed is not told.
+		state.current_read_failed = true
+		return nil, 0, 0
+	}
 	defer delete(data, state.allocator)
 
 	return _kitty_load_image_from_bytes(state, data)

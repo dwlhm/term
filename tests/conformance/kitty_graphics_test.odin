@@ -173,22 +173,22 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		thread.destroy(thr)
 		return finished && image(c, 1) == nil
 	}},
-	{id = "kgp.t.file-read-error", spec = "a failed read must answer an error (kitty: EBADF)", gap = "a failed read answers OK", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.t.file-read-error", spec = "a failed read must answer an error (kitty: EBADF)", run = proc(c: ^Ctx) -> bool {
 		r := ask(c, apc("a=t,i=1,t=f,f=32,s=1,v=1", b64("/nonexistent/tty-graphics-protocol")))
 		if r != "\x1b_Gi=1;EBADF\x1b\\" do c.why = fmt_q(r, "\x1b_Gi=1;EBADF\x1b\\")
 		return r == "\x1b_Gi=1;EBADF\x1b\\"
 	}},
-	{id = "kgp.t.no-ok-on-failure", spec = "OK only when the image loaded: a corrupt PNG never answers OK", gap = "OK is sent whether or not the image was stored", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.t.no-ok-on-failure", spec = "OK only when the image loaded: a corrupt PNG never answers OK", run = proc(c: ^Ctx) -> bool {
 		r := ask(c, apc("a=t,i=1,f=100", "iVBORw0KGgoAAAAA"))
 		return image(c, 1) == nil && !strings.contains(r, ";OK")
 	}},
-	{id = "kgp.t.file-read-error-identical", spec = "every read failure must answer one identical error", gap = "a failed read answers OK", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.t.file-read-error-identical", spec = "every read failure must answer one identical error", run = proc(c: ^Ctx) -> bool {
 		missing := ask(c, apc("a=t,i=1,t=f,f=32,s=1,v=1", b64("/nonexistent/tty-graphics-protocol")))
 		special := ask(c, apc("a=t,i=1,t=f,f=32,s=1,v=1", b64("/dev/zero")))
 		relative := ask(c, apc("a=t,i=1,t=t,f=32,s=1,v=1", b64("tty-graphics-protocol")))
 		return strings.has_prefix(missing, "\x1b_Gi=1;E") && missing == special && special == relative
 	}},
-	{id = "kgp.f.file-read-error", spec = "a frame from an unreadable file answers the same error", gap = "a failed read answers OK", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.f.file-read-error", spec = "a frame from an unreadable file answers the same error", run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
 		return expect_reply(c, apc("a=f,i=1,t=f,f=32,s=1,v=1", b64("/nonexistent/tty-graphics-protocol")), "\x1b_Gi=1;EBADF\x1b\\")
 	}},

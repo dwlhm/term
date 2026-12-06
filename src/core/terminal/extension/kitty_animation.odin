@@ -67,8 +67,8 @@ _kitty_handle_frame :: proc(
 	img: ^Kitty_Image,
 	pixels: []u8,
 	w, h: int,
-) {
-	if state == nil || img == nil || len(pixels) == 0 do return
+) -> (ok: bool) {
+	if state == nil || img == nil || len(pixels) == 0 do return false
 	defer delete(pixels, state.allocator)
 	_kitty_ensure_anim_initialized(state, img)
 
@@ -80,7 +80,7 @@ _kitty_handle_frame :: proc(
 	if edit < 0 && (len(img.animation.frames) >= KITTY_MAX_ANIM_FRAMES || !_kitty_reclaim_pixels(state, size) ||
 	   !_kitty_account_reserve(state, size)) {
 		_kitty_respond_error(state, term, img.id, .Out_Of_Space)
-		return
+		return false
 	}
 
 	canvas: []u8
@@ -119,6 +119,7 @@ _kitty_handle_frame :: proc(
 		img.animation.state = .Running
 		img.animation.last_tick_ms = time.to_unix_nanoseconds(time.now()) / 1_000_000
 	}
+	return true
 }
 
 // _kitty_gap: z > 0 is the gap in ms; a negative z makes a gapless frame.

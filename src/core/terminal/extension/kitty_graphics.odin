@@ -81,6 +81,7 @@ Kitty_Extension :: struct {
 	current_anim_loops:                 int,
 	current_offset_x, current_offset_y: int,
 	current_quiet:       int,
+	current_read_failed: bool, // a file medium (f, t) could not be read
 	responder:           Kitty_Responder,
 	cursor_provider:     Kitty_Cursor_Provider,
 	cell_size_provider:  Kitty_Cell_Size_Provider,
@@ -239,6 +240,7 @@ _kitty_reset_ctrl_state :: proc(state: ^Kitty_Extension) {
 	state.current_medium, state.current_format, state.current_delete = 'd', 32, 0
 	state.current_compression = 0
 	state.current_virtual, state.current_cursor_move, state.current_quiet, state.current_shm_size = 0, 0, 0, 0
+	state.current_read_failed = false
 	state.current_action = 'T'
 	state.current_id = 0
 	state.current_placement = 0
@@ -291,14 +293,20 @@ _kitty_decode_chunk_buf :: proc(state: ^Kitty_Extension) -> (px: []u8, w, h: int
 	return _kitty_decode_payload(state, decoded)
 }
 
-_kitty_finish_transmission :: proc(state: ^Kitty_Extension, term: rawptr, place: bool) {
+// _kitty_finish_transmission stores the transmitted image; ok = it was stored
+// (only then may the caller answer OK). Failures answer their own error.
+_kitty_finish_transmission :: proc(state: ^Kitty_Extension, term: rawptr, place: bool) -> (ok: bool) {
 	px, w, h := _kitty_decode_chunk_buf(state)
-	if len(px) == 0 || w <= 0 || h <= 0 do return
+	if len(px) == 0 || w <= 0 || h <= 0 {
+		if len(px) > 0 do delete(px, state.allocator)
+		if state.current_read_failed do _kitty_respond_error(state, term, state.current_id, .Bad_File)
+		return false
+	}
 
 	if !kitty_dims_valid(w, h) || len(px) < w * h * 4 {
 		delete(px, state.allocator)
 		_kitty_respond_error(state, term, state.current_id, .Invalid_Request)
-		return
+		return false
 	}
 
 	img_id := state.current_id
@@ -310,20 +318,26 @@ _kitty_finish_transmission :: proc(state: ^Kitty_Extension, term: rawptr, place:
 	if !_kitty_store_image(state, img_id, w, h, px, term, place) {
 		delete(px, state.allocator)
 		_kitty_respond_error(state, term, img_id, .Out_Of_Space)
+		return false
 	}
+	return true
 }
 
-_kitty_finish_frame_transmission :: proc(state: ^Kitty_Extension, term: rawptr, img_id: u32) {
+_kitty_finish_frame_transmission :: proc(state: ^Kitty_Extension, term: rawptr, img_id: u32) -> (ok: bool) {
 	px, w, h := _kitty_decode_chunk_buf(state)
-	if len(px) == 0 || w <= 0 || h <= 0 do return
+	if len(px) == 0 || w <= 0 || h <= 0 {
+		if len(px) > 0 do delete(px, state.allocator)
+		if state.current_read_failed do _kitty_respond_error(state, term, img_id, .Bad_File)
+		return false
+	}
 
 	img := _kitty_find_image(state, img_id)
 	if img == nil || !kitty_dims_valid(w, h) || len(px) < w * h * 4 {
 		delete(px, state.allocator)
 		_kitty_respond_error(state, term, img_id, .Invalid_Request)
-		return
+		return false
 	}
-	_kitty_handle_frame(state, term, img, px, w, h)
+	return _kitty_handle_frame(state, term, img, px, w, h)
 }
 
 kitty_graphics_handle_apc :: proc(ext: ^Terminal_Extension, payload: []u8, term: rawptr) -> bool {
@@ -376,8 +390,8 @@ kitty_graphics_handle_apc :: proc(ext: ^Terminal_Extension, payload: []u8, term:
 		state.in_chunk_transmission = (more != 0)
 		if more == 0 {
 			finish_id := state.current_id
-			_kitty_finish_frame_transmission(state, term, finish_id)
-			if state.current_quiet == 0 && finish_id > 0 do _kitty_handle_query(state, term, finish_id)
+			stored := _kitty_finish_frame_transmission(state, term, finish_id)
+			if stored && state.current_quiet == 0 && finish_id > 0 do _kitty_handle_query(state, term, finish_id)
 			_kitty_reset_ctrl_state(state)
 		}
 		return true
@@ -394,8 +408,8 @@ kitty_graphics_handle_apc :: proc(ext: ^Terminal_Extension, payload: []u8, term:
 		state.in_chunk_transmission = (more != 0)
 		if more == 0 {
 			finish_id := state.current_id
-			_kitty_finish_transmission(state, term, place = (action == 'T'))
-			if state.current_quiet == 0 && finish_id > 0 do _kitty_handle_query(state, term, finish_id)
+			stored := _kitty_finish_transmission(state, term, place = (action == 'T'))
+			if stored && state.current_quiet == 0 && finish_id > 0 do _kitty_handle_query(state, term, finish_id)
 			_kitty_reset_ctrl_state(state)
 		}
 		return true
