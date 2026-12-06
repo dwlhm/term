@@ -81,7 +81,6 @@ Kitty_Extension :: struct {
 	current_anim_loops:                 int,
 	current_offset_x, current_offset_y: int,
 	current_quiet:       int,
-	current_read_failed: bool, // a file medium (f, t) could not be read
 	responder:           Kitty_Responder,
 	cursor_provider:     Kitty_Cursor_Provider,
 	cell_size_provider:  Kitty_Cell_Size_Provider,
@@ -245,7 +244,6 @@ _kitty_reset_ctrl_state :: proc(state: ^Kitty_Extension) {
 	state.current_medium, state.current_format, state.current_delete = 'd', 32, 0
 	state.current_compression = 0
 	state.current_virtual, state.current_cursor_move, state.current_quiet, state.current_shm_size = 0, 0, 0, 0
-	state.current_read_failed = false
 	state.current_action = 't' // the spec's default for a
 	state.current_id = 0
 	state.current_placement = 0
@@ -282,17 +280,19 @@ _kitty_sanitize_base64 :: proc(raw: []u8, allocator: runtime.Allocator) -> []u8 
 	return clean[:]
 }
 
-_kitty_decode_chunk_buf :: proc(state: ^Kitty_Extension) -> (px: []u8, w, h: int) {
-	if len(state.chunk_buf) == 0 do return nil, 0, 0
+// _kitty_decode_chunk_buf decodes the transfer: px is non-nil exactly when err
+// is .None, and err is the answer for a transfer that did not decode.
+_kitty_decode_chunk_buf :: proc(state: ^Kitty_Extension) -> (px: []u8, w, h: int, err: Kitty_Error_Code) {
+	if len(state.chunk_buf) == 0 do return nil, 0, 0, .Unanswered
 	defer clear(&state.chunk_buf)
 
 	clean_buf := _kitty_sanitize_base64(state.chunk_buf[:], state.allocator)
 	defer delete(clean_buf, state.allocator)
-	if len(clean_buf) == 0 do return nil, 0, 0
+	if len(clean_buf) == 0 do return nil, 0, 0, .Unanswered
 
 	raw_str := string(clean_buf)
 	decoded, dec_err := base64.decode(raw_str, allocator = state.allocator)
-	if dec_err != nil || len(decoded) == 0 do return nil, 0, 0
+	if dec_err != nil || len(decoded) == 0 do return nil, 0, 0, .Unanswered
 	defer delete(decoded, state.allocator)
 
 	return _kitty_decode_payload(state, decoded)
@@ -301,10 +301,9 @@ _kitty_decode_chunk_buf :: proc(state: ^Kitty_Extension) -> (px: []u8, w, h: int
 // _kitty_finish_transmission stores the transmitted image; ok = it was stored
 // (only then may the caller answer OK). Failures answer their own error.
 _kitty_finish_transmission :: proc(state: ^Kitty_Extension, term: rawptr, place: bool) -> (ok: bool) {
-	px, w, h := _kitty_decode_chunk_buf(state)
-	if len(px) == 0 || w <= 0 || h <= 0 {
-		if len(px) > 0 do delete(px, state.allocator)
-		if state.current_read_failed do _kitty_respond_error(state, term, state.current_id, .Bad_File)
+	px, w, h, err := _kitty_decode_chunk_buf(state)
+	if err != .None {
+		_kitty_respond_error(state, term, state.current_id, err)
 		return false
 	}
 
@@ -329,10 +328,9 @@ _kitty_finish_transmission :: proc(state: ^Kitty_Extension, term: rawptr, place:
 }
 
 _kitty_finish_frame_transmission :: proc(state: ^Kitty_Extension, term: rawptr, img_id: u32) -> (ok: bool) {
-	px, w, h := _kitty_decode_chunk_buf(state)
-	if len(px) == 0 || w <= 0 || h <= 0 {
-		if len(px) > 0 do delete(px, state.allocator)
-		if state.current_read_failed do _kitty_respond_error(state, term, img_id, .Bad_File)
+	px, w, h, err := _kitty_decode_chunk_buf(state)
+	if err != .None {
+		_kitty_respond_error(state, term, img_id, err)
 		return false
 	}
 

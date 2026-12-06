@@ -95,8 +95,10 @@ _kitty_load_png :: proc(data: []u8, allocator: runtime.Allocator) -> (^image.Ima
 }
 
 // _kitty_load_image_from_bytes decodes PNG, JPEG, or raw RGB/RGBA buffers with auto-detection.
-_kitty_load_image_from_bytes :: proc(state: ^Kitty_Extension, data: []u8) -> (pixels: []u8, width, height: int) {
-	if state == nil || len(data) == 0 do return nil, 0, 0
+// pixels is non-nil exactly when err is .None: err says why nothing was
+// decoded, so the finish step answers that reason (kitty_dims_error).
+_kitty_load_image_from_bytes :: proc(state: ^Kitty_Extension, data: []u8) -> (pixels: []u8, width, height: int, err: Kitty_Error_Code) {
+	if state == nil || len(data) == 0 do return nil, 0, 0, .Unanswered
 
 	// Check if data is a compressed image format (PNG, JPEG, WebP, BMP, GIF via magic bytes or f=100)
 	is_compressed := (state.current_format == 100) ||
@@ -106,30 +108,36 @@ _kitty_load_image_from_bytes :: proc(state: ^Kitty_Extension, data: []u8) -> (pi
 		(len(data) >= 2 && data[0] == 'B' && data[1] == 'M')
 
 	if is_compressed {
-		// Use stb_image to decode all formats, including progressive JPEGs and all PNG variants
+		// The size is in the header: refuse an image over the limits before
+		// decoding it at all, as kitty does (png-reader.c checks it right
+		// after png_read_info, before inflating).
 		w_c, h_c, comp_c: c.int
+		if stbi.info_from_memory(raw_data(data), c.int(len(data)), &w_c, &h_c, &comp_c) != 0 {
+			if e := kitty_dims_error(int(w_c), int(h_c), decoded = true); e != .None do return nil, 0, 0, e
+		}
+		// Use stb_image to decode all formats, including progressive JPEGs and all PNG variants
 		stb_pixels := stbi.load_from_memory(raw_data(data), c.int(len(data)), &w_c, &h_c, &comp_c, 4)
 		if stb_pixels != nil {
 			defer stbi.image_free(stb_pixels)
 			w := int(w_c)
 			h := int(h_c)
-			if !kitty_dims_valid(w, h) do return nil, 0, 0
+			if e := kitty_dims_error(w, h, decoded = true); e != .None do return nil, 0, 0, e
 			total_bytes := w * h * 4
 			px := make([]u8, total_bytes, state.allocator)
 			copy(px, ([^]u8)(stb_pixels)[:total_bytes])
-			return px, w, h
+			return px, w, h, .None
 		}
 
 		// Fallback to core:image/png if stb_image failed on apple png chunks
-		img, err := _kitty_load_png(data, state.allocator)
-		if err == nil && img != nil {
+		img, img_err := _kitty_load_png(data, state.allocator)
+		if img_err == nil && img != nil {
 			defer image.destroy(img, state.allocator)
-			if !kitty_dims_valid(img.width, img.height) do return nil, 0, 0
+			if e := kitty_dims_error(img.width, img.height, decoded = true); e != .None do return nil, 0, 0, e
 			px := make([]u8, len(img.pixels.buf), state.allocator)
 			copy(px, img.pixels.buf[:])
-			return px, img.width, img.height
+			return px, img.width, img.height, .None
 		}
-		return nil, 0, 0
+		return nil, 0, 0, .Unanswered
 	}
 
 	w := state.current_width
@@ -139,19 +147,18 @@ _kitty_load_image_from_bytes :: proc(state: ^Kitty_Extension, data: []u8) -> (pi
 	// result is always a fully initialized w*h*4 buffer. A frame for an image
 	// bound to a surface is dropped instead, so the surface keeps its last
 	// whole frame rather than showing a black band.
-	if !kitty_dims_valid(w, h) do return nil, 0, 0
+	if e := kitty_dims_error(w, h, decoded = false); e != .None do return nil, 0, 0, e
 	bytes_per_px := 3 if state.current_format == 24 else 4
 	required := w * h * bytes_per_px
-	if required <= 0 do return nil, 0, 0
-	if len(data) < required && kitty_is_pinned(state, state.current_id) do return nil, 0, 0
+	if len(data) < required && kitty_is_pinned(state, state.current_id) do return nil, 0, 0, .Unanswered
 
 	if state.current_format == 24 {
-		return _convert_rgb_to_rgba(data[:min(required, len(data))], w, h, state.allocator), w, h
+		return _convert_rgb_to_rgba(data[:min(required, len(data))], w, h, state.allocator), w, h, .None
 	}
 
 	dst := make([]u8, required, state.allocator)
 	copy(dst, data[:min(required, len(data))])
-	return dst, w, h
+	return dst, w, h, .None
 }
 
 // _kitty_load_file reads an image from disk (regular file 'f' or temp file 't').
@@ -160,8 +167,8 @@ _kitty_load_image_from_bytes :: proc(state: ^Kitty_Extension, data: []u8) -> (pi
 // unlink an arbitrary user file.
 KITTY_TEMP_FILE_MARKER :: "tty-graphics-protocol"
 
-_kitty_load_file :: proc(state: ^Kitty_Extension, file_path: string, is_temp: bool) -> (pixels: []u8, width, height: int) {
-	if state == nil || len(file_path) == 0 do return nil, 0, 0
+_kitty_load_file :: proc(state: ^Kitty_Extension, file_path: string, is_temp: bool) -> (pixels: []u8, width, height: int, err: Kitty_Error_Code) {
+	if state == nil || len(file_path) == 0 do return nil, 0, 0, .Unanswered
 	// Spec (medium t): delete only a file in a temporary directory whose path
 	// names tty-graphics-protocol; anything else is read and left alone.
 	delete_after := is_temp && kitty_path_in_temp_dir(file_path) && strings.contains(file_path, KITTY_TEMP_FILE_MARKER)
@@ -170,8 +177,7 @@ _kitty_load_file :: proc(state: ^Kitty_Extension, file_path: string, is_temp: bo
 	data, ok := _kitty_read_regular_file(file_path, state.allocator)
 	if !ok {
 		// One answer for every failure (spec): which check failed is not told.
-		state.current_read_failed = true
-		return nil, 0, 0
+		return nil, 0, 0, .Bad_File
 	}
 	defer delete(data, state.allocator)
 
@@ -188,37 +194,42 @@ kitty_shm_name_allowed :: proc(name: string, session_id: u32) -> bool {
 }
 
 // _kitty_load_shm maps a POSIX shared memory object, reads pixel data, and unlinks it.
-_kitty_load_shm :: proc(state: ^Kitty_Extension, shm_name: string) -> (pixels: []u8, width: int, height: int) {
-	if state == nil || len(shm_name) == 0 do return nil, 0, 0
+_kitty_load_shm :: proc(state: ^Kitty_Extension, shm_name: string) -> (pixels: []u8, width, height: int, err: Kitty_Error_Code) {
+	if state == nil || len(shm_name) == 0 do return nil, 0, 0, .Unanswered
 
-	if kitty_is_pinned(state, state.current_id) && !kitty_shm_name_allowed(shm_name, state.session_id) do return nil, 0, 0
+	if kitty_is_pinned(state, state.current_id) && !kitty_shm_name_allowed(shm_name, state.session_id) do return nil, 0, 0, .Unanswered
 
 	c_name := strings.clone_to_cstring(shm_name, context.temp_allocator)
 	fd := posix.shm_open(c_name, posix.O_Flags{}, {})
-	if fd < 0 do return nil, 0, 0
+	if fd < 0 do return nil, 0, 0, .Unanswered
 	defer posix.close(fd)
 
 	// Only an object of this user is read and unlinked: the stream must not
 	// make the terminal remove another user's shared memory.
 	info: posix.stat_t
-	if posix.fstat(fd, &info) != .OK || info.st_uid != posix.getuid() do return nil, 0, 0
+	if posix.fstat(fd, &info) != .OK || info.st_uid != posix.getuid() do return nil, 0, 0, .Unanswered
 	defer posix.shm_unlink(c_name)
 
 	// Clamp the mapping to the real object size and to the payload ceiling: an
 	// S= value larger than the object would otherwise SIGBUS on first touch.
 	real_size := int(info.st_size)
-	if real_size <= 0 || real_size > KITTY_MAX_PAYLOAD_BYTES do return nil, 0, 0
+	if real_size <= 0 || real_size > KITTY_MAX_PAYLOAD_BYTES do return nil, 0, 0, .Unanswered
 
 	w := state.current_width
 	h := state.current_height
 	bytes_per_px := 4 if state.current_format == 32 else 3
-	requested := state.current_shm_size if state.current_shm_size > 0 else (w * h * bytes_per_px)
-	if requested <= 0 do return nil, 0, 0
-	if real_size < requested && kitty_is_pinned(state, state.current_id) do return nil, 0, 0
+	// Without S the size comes from the declared geometry: refuse it (and an
+	// overflowing w*h) before it is used, as a direct transfer would.
+	if state.current_shm_size <= 0 && state.current_format != 100 {
+		if e := kitty_dims_error(w, h, decoded = false); e != .None do return nil, 0, 0, e
+	}
+	requested :=state.current_shm_size if state.current_shm_size > 0 else (w * h * bytes_per_px)
+	if requested <= 0 do return nil, 0, 0, .Unanswered
+	if real_size < requested && kitty_is_pinned(state, state.current_id) do return nil, 0, 0, .Unanswered
 	expected_bytes := min(requested, real_size)
 
 	ptr := posix.mmap(nil, uint(expected_bytes), posix.Prot_Flags{.READ}, posix.Map_Flags{.SHARED}, fd, 0)
-	if uintptr(ptr) == ~uintptr(0) do return nil, 0, 0
+	if uintptr(ptr) == ~uintptr(0) do return nil, 0, 0, .Unanswered
 	defer posix.munmap(ptr, uint(expected_bytes))
 
 	src := ([^]u8)(ptr)[:expected_bytes]
@@ -312,12 +323,12 @@ _kitty_parse_ctrl_params :: proc(state: ^Kitty_Extension, ctrl_str: string) -> (
 	return action, more
 }
 
-_kitty_decode_payload :: proc(state: ^Kitty_Extension, decoded: []u8) -> (px: []u8, w, h: int) {
+_kitty_decode_payload :: proc(state: ^Kitty_Extension, decoded: []u8) -> (px: []u8, w, h: int, err: Kitty_Error_Code) {
 	payload := decoded
 	decomp: []u8 = nil
 	if state.current_compression == 'z' {
 		decomp = _kitty_decompress_zlib(decoded, state.allocator)
-		if len(decomp) == 0 do return nil, 0, 0
+		if len(decomp) == 0 do return nil, 0, 0, .Unanswered
 		payload = decomp
 	}
 	defer if decomp != nil do delete(decomp, state.allocator)

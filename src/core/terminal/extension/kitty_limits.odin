@@ -24,19 +24,22 @@ KITTY_MAX_ANIM_FRAMES      :: 256
 // Kitty_Error_Code is the wire-level error vocabulary of the protocol.
 Kitty_Error_Code :: enum {
 	None,
-	Invalid_Request, // EINVAL
+	Invalid_Request, // EINVAL: e.g. declared geometry zero or over the limits
+	Out_Of_Memory,   // ENOMEM: a decoded (PNG, JPEG...) image over the limits
 	Out_Of_Space,    // ENOSPC
 	Unsupported,     // EUNSUPPORTED
 	Bad_File,        // EBADF: any failed read of a file medium, always the same answer
+	Unanswered,      // failed for a reason Term does not answer yet: no reply
 }
 
 kitty_error_name :: proc(code: Kitty_Error_Code) -> string {
 	switch code {
 	case .Invalid_Request: return "EINVAL"
+	case .Out_Of_Memory:   return "ENOMEM"
 	case .Out_Of_Space:    return "ENOSPC"
 	case .Unsupported:     return "EUNSUPPORTED"
 	case .Bad_File:        return "EBADF"
-	case .None:            return ""
+	case .None, .Unanswered: return ""
 	}
 	return ""
 }
@@ -47,6 +50,15 @@ kitty_dims_valid :: proc(w, h: int) -> bool {
 	if w <= 0 || h <= 0 do return false
 	if w > KITTY_MAX_DIMENSION || h > KITTY_MAX_DIMENSION do return false
 	return w * h <= KITTY_MAX_PIXELS
+}
+
+// kitty_dims_error answers geometry that kitty_dims_valid rejects, as kitty
+// does (graphics.c): declared raw geometry is EINVAL ("Zero width/height not
+// allowed", "Image too large"), the size a decoded image reports is ENOMEM
+// (png-reader.c: "PNG image is too large"). .None when the geometry is valid.
+kitty_dims_error :: proc(w, h: int, decoded: bool) -> Kitty_Error_Code {
+	if kitty_dims_valid(w, h) do return .None
+	return .Out_Of_Memory if decoded else .Invalid_Request
 }
 
 // _kitty_temp_dir returns the platform temporary directory without a trailing

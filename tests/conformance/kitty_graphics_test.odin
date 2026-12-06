@@ -262,44 +262,44 @@ KITTY_GRAPHICS_CASES := [?]Case{
 	// large")`. Term's per-image pixel cap (KITTY_MAX_PIXELS) answers as its
 	// side cap does. Nothing is stored either way (kitty_security_test.odin).
 	{id = "kgp.t.zero-size-einval", spec = "zero (or negative, read as 0) width or height: EINVAL",
-	 gap = "geometry checks fail silently: the decode returns nil without a reason", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		return geometry_rejected(c, 5, "a=t,i=5,f=32,s=0,v=1", PX_RGBA, "EINVAL") &&
 			geometry_rejected(c, 5, "a=t,i=5,f=32,s=1,v=0", PX_RGBA, "EINVAL") &&
 			geometry_rejected(c, 5, "a=t,i=5,f=24,s=-1,v=1", PX_RGB, "EINVAL") &&
 			geometry_rejected(c, 5, "a=t,i=5,f=32", PX_RGBA, "EINVAL")
 	}},
 	{id = "kgp.t.dimension-cap-einval", spec = "a width or height over the terminal's limit: EINVAL",
-	 gap = "geometry checks fail silently: the decode returns nil without a reason", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		return geometry_rejected(c, 5, "a=t,i=5,f=32,s=100000,v=1", PX_RGBA, "EINVAL") &&
 			geometry_rejected(c, 5, "a=T,i=5,f=32,s=1,v=8193", PX_RGBA, "EINVAL")
 	}},
 	{id = "kgp.t.pixel-cap-einval", spec = "a pixel count over the terminal's per-image cap: EINVAL",
-	 gap = "geometry checks fail silently: the decode returns nil without a reason", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		return geometry_rejected(c, 5, "a=t,i=5,f=32,s=5000,v=5000", PX_RGBA, "EINVAL")
 	}},
 	{id = "kgp.t.png-over-cap-enomem", spec = "f=100: a PNG whose size is over the limit: ENOMEM",
-	 gap = "an over-cap PNG fails silently: the decode returns nil without a reason", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		return geometry_rejected(c, 5, "a=t,i=5,f=100", png_header(8193, 1), "ENOMEM") &&
 			geometry_rejected(c, 5, "a=t,i=5,f=100", png_header(5000, 5000), "ENOMEM")
 	}},
 	{id = "kgp.f.zero-size-einval", spec = "a=f: zero width or height: EINVAL",
-	 gap = "geometry checks fail silently: the decode returns nil without a reason", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
 		return geometry_rejected(c, 1, "a=f,i=1,f=32,s=0,v=1", PX_RED, "EINVAL", frames = 1) &&
 			geometry_rejected(c, 1, "a=f,i=1,f=32,s=1,v=0", PX_RED, "EINVAL", frames = 1)
 	}},
 	{id = "kgp.f.dimension-cap-einval", spec = "a=f: a width or height over the limit: EINVAL",
-	 gap = "geometry checks fail silently: the decode returns nil without a reason", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
 		return geometry_rejected(c, 1, "a=f,i=1,f=32,s=100000,v=1", PX_RED, "EINVAL", frames = 1)
 	}},
 	{id = "kgp.f.pixel-cap-einval", spec = "a=f: a pixel count over the per-image cap: EINVAL",
-	 gap = "geometry checks fail silently: the decode returns nil without a reason", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
 		return geometry_rejected(c, 1, "a=f,i=1,f=32,s=5000,v=5000", PX_RED, "EINVAL", frames = 1)
 	}},
 	{id = "kgp.f.png-over-cap-enomem", spec = "a=f, f=100: a PNG over the limit: ENOMEM",
-	 gap = "an over-cap PNG fails silently: the decode returns nil without a reason", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
 		return geometry_rejected(c, 1, "a=f,i=1,f=100", png_header(8193, 1), "ENOMEM", frames = 1)
 	}},
