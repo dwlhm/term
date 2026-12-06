@@ -15,11 +15,8 @@ package main
 
 import "core:fmt"
 import "core:math"
-import "core:mem"
 import "core:os"
-import "core:slice"
 import "core:strings"
-import "core:sys/unix"
 import "core:time"
 import "vendor:sdl3"
 import "vendor:wgpu"
@@ -343,7 +340,7 @@ Bench_Environment :: struct {
 
 get_bench_environment :: proc(h: ^Harness_State, seed: u64) -> Bench_Environment {
 	env: Bench_Environment
-	env.git_commit = strings.trim(GIT_COMMIT, "\"")
+	env.git_commit = GIT_COMMIT
 	env.odin_ver = ODIN_VERSION
 	env.wgpu_ver = strings.clone(fmt.tprintf("0x%08x", wgpu.GetVersion()))
 	env.prng_seed = strings.clone(fmt.tprintf("0x%016x", seed))
@@ -358,11 +355,11 @@ get_bench_environment :: proc(h: ^Harness_State, seed: u64) -> Bench_Environment
 		memsize: u64
 		os_ver_buf: [64]u8
 
-		unix.sysctlbyname("machdep.cpu.brand_string", &brand_buf)
-		unix.sysctlbyname("hw.ncpu", &ncpu)
-		unix.sysctlbyname("hw.physicalcpu", &phys_cpu)
-		unix.sysctlbyname("hw.memsize", &memsize)
-		unix.sysctlbyname("kern.osproductversion", &os_ver_buf)
+		darwin_sysctlbyname("machdep.cpu.brand_string", &brand_buf)
+		darwin_sysctlbyname("hw.ncpu", &ncpu)
+		darwin_sysctlbyname("hw.physicalcpu", &phys_cpu)
+		darwin_sysctlbyname("hw.memsize", &memsize)
+		darwin_sysctlbyname("kern.osproductversion", &os_ver_buf)
 
 		brand_str := strings.truncate_to_byte(string(brand_buf[:]), 0)
 		os_ver_str := strings.truncate_to_byte(string(os_ver_buf[:]), 0)
@@ -391,7 +388,7 @@ get_bench_environment :: proc(h: ^Harness_State, seed: u64) -> Bench_Environment
 		disp_mode := sdl3.GetCurrentDisplayMode(display_id)
 		env.refresh_rate = disp_mode.refresh_rate if disp_mode != nil else 60.0
 	} else {
-		env.os_str = ODIN_OS
+		env.os_str = ODIN_OS_STRING
 		env.macos_version = "N/A"
 		env.cpu_brand = "Generic"
 		env.logical_cpu = 1
@@ -1552,7 +1549,7 @@ _test_presented_and_composite_success :: proc(h: ^Harness_State) -> bool {
 	failed_composite := 0
 	frames_to_test := 10
 
-	for f in 0..<frames_to_test {
+	for _ in 0..<frames_to_test {
 		_pump_events()
 
 		tex, view := _acquire_surface(h)
