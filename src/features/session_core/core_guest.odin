@@ -89,16 +89,27 @@ core_guest_add :: proc(gs: ^Core_Guests, id: pi.Proc_Id, name: string, by: ^Core
 	return nil, .Full
 }
 
+Guest_Join :: enum { Local, Guest, Untraceable }
+
 // core_guest_join gives v the contract of the guest its process belongs to.
-core_guest_join :: proc(gs: ^Core_Guests, v: ^Core_Viewer) {
-	if v.pid <= 0 do return
+// A process already gone cannot be placed in a tree (a child may hold its
+// connection): while any guest is registered, v gets nothing (Untraceable).
+core_guest_join :: proc(gs: ^Core_Guests, v: ^Core_Viewer) -> Guest_Join {
+	if v.pid <= 0 do return .Local
 	core_guest_sweep(gs)
 	chain: [CORE_GUEST_DEPTH]pi.Proc_Id
-	g := core_guest_find(gs, chain[:pi.proc_ancestors(v.pid, chain[:])])
-	if g == nil do return
+	n := pi.proc_ancestors(v.pid, chain[:])
+	if n == 0 {
+		if core_guest_count(gs) == 0 do return .Local
+		v.contract, v.local = CORE_CONTRACT_NONE, false
+		return .Untraceable
+	}
+	g := core_guest_find(gs, chain[:n])
+	if g == nil do return .Local
 	kept, fits := proto.contract_keep(&v.keep, g.contract)
 	v.contract = kept if fits else CORE_CONTRACT_NONE
 	v.local, v.principal, v.granted_at, v.guest, v.guest_kind = false, g.name, g.granted_at, g.id, g.kind
+	return .Guest
 }
 
 // core_guest_effective: what a guest registered by v may hold: the contract

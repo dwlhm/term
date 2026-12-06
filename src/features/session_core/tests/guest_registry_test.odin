@@ -132,3 +132,31 @@ test_guest_registered_by_a_guest_is_within_its_parent :: proc(t: ^testing.T) {
 	got := core.core_guest_effective(owner, asked[1], 0)
 	testing.expect(t, proto.contract_within(got, asked[1], .Local) && proto.contract_within(asked[1], got, .Local), "the local owner gets what it asks for")
 }
+
+// A connection whose process is gone by the time the core meets it cannot
+// be placed in a tree (it may live on in a child that inherited it): while
+// a guest is registered it gets nothing; with none it stays the local owner.
+@(test)
+test_guest_join_fails_closed_for_a_process_that_is_gone :: proc(t: ^testing.T) {
+	p, err := os.process_start({command = {"/usr/bin/true"}})
+	if !testing.expect(t, err == nil, "a process to outlive") do return
+	_, _ = os.process_wait(p)
+	gone := i32(p.pid)
+	gs := new(core.Core_Guests)
+	defer free(gs)
+	alone := _viewer_at(gone)
+	defer free(alone)
+	core.core_guest_join(gs, alone)
+	testing.expect(t, alone.local, "no guest registered: the local owner, as before")
+
+	self := i32(posix.getpid())
+	_, start_ns, _ := pi.proc_info(self)
+	scratch: proto.Contract_Scratch
+	_, add_err := core.core_guest_add(gs, {self, start_ns}, "me", &_owner, proto.narrow_contract(false, false, true, nil, 0, false, &scratch), 0)
+	testing.expect_value(t, add_err, core.Guest_Add_Error.None)
+	v := _viewer_at(gone)
+	defer free(v)
+	core.core_guest_join(gs, v)
+	testing.expect(t, !v.local, "a guest is registered: not the local owner")
+	testing.expect(t, !proto.contract_allows(v.contract, {cls = .Observe, target_other = true, session_id = 1}, .Local), "and allowed nothing")
+}

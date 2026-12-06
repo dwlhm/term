@@ -139,7 +139,8 @@ asks for, so a nested guest is within its parent. A guest whose process ended
 is dropped when the core next meets it. The nearest registered ancestor
 decides. Limits: a process that leaves the tree (reparented to init) is
 outside it, and a connection whose peer pid the transport cannot tell keeps
-the local grant; this is a guard against accidents and an audit trail
+the local grant (one whose process is already gone when the core meets it,
+so its tree cannot be told, gets nothing while any guest is registered); this is a guard against accidents and an audit trail
 (`grant log` shows `guest` with the pid), not a boundary against a hostile
 process of the same uid.
 
