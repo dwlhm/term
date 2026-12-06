@@ -331,7 +331,7 @@ Each session has an internal task queue (IDs are hierarchical: session `54`, tas
 - `QUEUE_SHOW` (76): u32 session · u32 seq · u32 since_msg (0 = all messages, else seq > since_msg).
   Answers `QUEUE_SHOW_RESULT` (98): `Queue_Task_Summary` task · array of `Queue_Message_View` (seq, from, text).
 - `QUEUE_CLAIM` (79): u32 session · u32 seq (0 = highest-urgency pending; >0 = specific task) · u32 worker_session ($TERM_SESSION_ID of worker) · u32 max_count (1..64) · u32 timeout ms · bool no_wait.
-  Answers `QUEUE_CLAIM_RESULT` (100): array of claimed `Queue_Task_Summary`; or `FAIL` 7 (`Timeout`) if no pending task and no_wait, or `FAIL` 5 (`Busy`) if worker's active claims >= max_claim.
+  Answers `QUEUE_CLAIM_RESULT` (100): array of claimed `Queue_Task_Summary`; or `FAIL` 7 (`Timeout`) if no pending task and no_wait, or `FAIL` 5 (`Busy`) if worker's active claims >= max_claim. It claims only the tasks its answer carries (fewer than max_count when their texts would not fit one answer). A waiting claim is served whenever its worker may claim again: a new task, one that ended (done, cancel, timeout) or was released, an expired lease, or a raised max_claim. When a worker session ends, its own waits end before its claimed tasks return to pending.
 - `QUEUE_RELEASE` (101): u32 session · u32 seq · u32 worker_session → `OK` (85); returns claimed task to `pending`.
 - `QUEUE_WAIT` (102): u32 session · u32 seq · u32 since_msg · u32 timeout ms · u8 wait_for (1 Done, 2 Reply).
   Answers `QUEUE_WAIT_RESULT` (120): `Queue_Task_Summary` task · u32 last_msg_seq · u32 last_msg_from · str last_msg_text.

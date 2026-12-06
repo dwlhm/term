@@ -11,18 +11,19 @@ import ipc "../../platform/ipc"
 // 3. Target session sid's own active tasks are cancelled and waiters woken.
 core_requests_session_gone :: proc(c: ^Core, sid: u32) {
 	now := _now()
-	for &s in c.sessions {
-		if !s.used || s.id == sid do continue
-		if qsm_worker_session_ended(&s.queue, sid) > 0 {
-			core_queue_wake_claimers(c, &s, now)
-			core_row_changed(c, &s)
-		}
-	}
+	// Its waits end first: the claims handed back below must not go to it.
 	for &w in c.requests.claim_waits {
 		if !w.used do continue
 		if w.session == sid || w.worker.session == sid {
 			core_viewer_fail(c, &w.req, .Exited, "the session ended")
 			w = {}
+		}
+	}
+	for &s in c.sessions {
+		if !s.used || s.id == sid do continue
+		if qsm_worker_session_ended(&s.queue, sid) > 0 {
+			core_queue_wake_claimers(c, &s, now)
+			core_row_changed(c, &s)
 		}
 	}
 	if s := core_session_find(c, sid); s != nil {
@@ -49,10 +50,10 @@ core_requests_due :: proc(c: ^Core, now: i64) {
 		reclaimed := qsm_reclaim_expired(&s.queue, now)
 		expired := qsm_expire_timeouts(&s.queue, now)
 		qsm_prune_done(&s.queue, now)
-		if reclaimed > 0 do core_queue_wake_claimers(c, &s, now)
 		if expired > 0 {
 			for &t in s.queue.tasks do if t.state == .Timeout do core_queue_wake_waiters(c, &t)
 		}
+		if reclaimed > 0 || expired > 0 do core_queue_wake_claimers(c, &s, now) // an expired claim left its worker room
 		if reclaimed > 0 || expired > 0 do core_row_changed(c, &s)
 	}
 	for &w in c.requests.claim_waits {

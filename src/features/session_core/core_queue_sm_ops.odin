@@ -64,14 +64,23 @@ qsm_reply :: proc(
 
 // qsm_claim: Claim highest-urgency pending (seq == 0) or specific seq (Q-I1, Q-I2, Q-I6).
 qsm_claim :: proc(q: ^Session_Queue, seq: u32, worker: Queue_Worker_Id, now: i64) -> (^Queue_Task, Queue_Err) {
+	t, err := qsm_claim_next(q, seq, worker, now)
+	if err != .None do return nil, err
+	t.state, t.claimer, t.lease_due_ns = .Claimed, worker, now + q.lease_ms * 1_000_000
+	return t, .None
+}
+
+// qsm_claim_next: the task qsm_claim would claim now, left as it is (a
+// caller sizes its answer before anything changes); nil and why when none.
+qsm_claim_next :: proc(q: ^Session_Queue, seq: u32, worker: Queue_Worker_Id, now: i64) -> (^Queue_Task, Queue_Err) {
 	if !worker.used do return nil, .Bad_Request
 	if qsm_active_claims(q, worker) >= q.max_claim do return nil, .Max_Claim
-	if seq > 0 do return _claim_specific(q, seq, worker, now)
-	return _claim_highest(q, worker, now)
+	if seq > 0 do return _next_specific(q, seq, now)
+	return _next_highest(q, now)
 }
 
 @(private = "file")
-_claim_specific :: proc(q: ^Session_Queue, seq: u32, worker: Queue_Worker_Id, now: i64) -> (^Queue_Task, Queue_Err) {
+_next_specific :: proc(q: ^Session_Queue, seq: u32, now: i64) -> (^Queue_Task, Queue_Err) {
 	t := qsm_find(q, seq)
 	if t == nil do return nil, .Not_Found
 	if qsm_is_terminal(t.state) do return nil, .Terminal
@@ -80,12 +89,11 @@ _claim_specific :: proc(q: ^Session_Queue, seq: u32, worker: Queue_Worker_Id, no
 	for &other in q.tasks {
 		if other.state == .Pending && u8(other.urgency) > u8(t.urgency) do return nil, .Higher_Urgency
 	}
-	t.state, t.claimer, t.lease_due_ns = .Claimed, worker, now + q.lease_ms * 1_000_000
 	return t, .None
 }
 
 @(private = "file")
-_claim_highest :: proc(q: ^Session_Queue, worker: Queue_Worker_Id, now: i64) -> (^Queue_Task, Queue_Err) {
+_next_highest :: proc(q: ^Session_Queue, now: i64) -> (^Queue_Task, Queue_Err) {
 	best: ^Queue_Task
 	for &t in q.tasks {
 		if t.state != .Pending || t.claimer.used do continue
@@ -93,7 +101,6 @@ _claim_highest :: proc(q: ^Session_Queue, worker: Queue_Worker_Id, now: i64) -> 
 		if best == nil || u8(t.urgency) > u8(best.urgency) do best = &t
 	}
 	if best == nil do return nil, .Not_Found
-	best.state, best.claimer, best.lease_due_ns = .Claimed, worker, now + q.lease_ms * 1_000_000
 	return best, .None
 }
 

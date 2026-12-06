@@ -48,10 +48,10 @@ core_queue_may_cancel :: proc(v: ^Core_Viewer, s: ^Core_Session, seq: u32) -> bo
 core_queue_tick :: proc(c: ^Core, s: ^Core_Session, now: i64) {
 	reclaimed := qsm_reclaim_expired(&s.queue, now)
 	expired := qsm_expire_timeouts(&s.queue, now)
-	if reclaimed > 0 do core_queue_wake_claimers(c, s, now)
 	if expired > 0 {
 		for &t in s.queue.tasks do if t.state == .Timeout do core_queue_wake_waiters(c, &t)
 	}
+	if reclaimed > 0 || expired > 0 do core_queue_wake_claimers(c, s, now)
 	if reclaimed > 0 || expired > 0 do core_row_changed(c, s)
 }
 

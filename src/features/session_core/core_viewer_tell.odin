@@ -30,8 +30,8 @@ core_viewer_tell :: proc(c: ^Core, req: ^ipc.Request) {
 	}
 	if m.action == .Create do core_queue_notify_urgency(s, t)
 	core_queue_reply_tell(c, req, t, msg_seq)
-	if m.action == .Create do core_queue_wake_claimers(c, s, now)
 	if m.action != .Create do core_queue_wake_waiters(c, t)
+	core_queue_wake_claimers(c, s, now) // a new task, or one that ended and left its worker room
 	core_row_changed(c, s)
 }
 
@@ -103,7 +103,7 @@ core_viewer_queue_claim :: proc(c: ^Core, req: ^ipc.Request) {
 		return
 	}
 	buf: [proto.QUEUE_MAX_CLAIM_MAX]proto.Queue_Task_Summary
-	if n := _claim_batch(&s.queue, 0, m.max_count, worker, now, buf[:]); n > 0 {
+	if n := _claim_batch(&s.queue, 0, m.max_count, worker, now, buf[:], len(c.msg)); n > 0 {
 		_reply_claim(c, req, buf[:n])
 		core_row_changed(c, s)
 		return
@@ -172,6 +172,7 @@ core_viewer_queue_set :: proc(c: ^Core, req: ^ipc.Request) {
 		return
 	}
 	_ok(c, req)
+	core_queue_wake_claimers(c, s, _now()) // a higher max_claim gives waiting workers room
 }
 
 core_viewer_queue_unclaim_wait :: proc(c: ^Core, req: ^ipc.Request) {

@@ -138,7 +138,7 @@ core_queue_wake_claimers :: proc(c: ^Core, s: ^Core_Session, now: i64) {
 			w = {}
 			continue
 		}
-		n := _claim_batch(&s.queue, w.seq, w.max_count, w.worker, now, claimed_buf[:])
+		n := _claim_batch(&s.queue, w.seq, w.max_count, w.worker, now, claimed_buf[:], len(c.msg))
 		if n == 0 do continue
 		_reply_claim(c, &w.req, claimed_buf[:n])
 		w = {}
@@ -166,13 +166,21 @@ _claim_batch :: proc(
 	worker: Queue_Worker_Id,
 	now: i64,
 	out: []proto.Queue_Task_Summary,
+	room: int, // the answer's bytes: a task claimed is a task the claimer is told of
 ) -> (n: int) {
 	limit := int(min(max(u32(1), want), u32(len(out))))
 	if seq > 0 do limit = 1
+	used := 4 // the count
 	for n < limit {
-		t, err := qsm_claim(q, seq, worker, now)
+		next, err := qsm_claim_next(q, seq, worker, now)
 		if err != .None do break
+		as_claimed := next^
+		as_claimed.claimer = worker
+		size := proto.queue_task_summary_size(core_queue_summary(&as_claimed))
+		if used + size > room do break
+		t, _ := qsm_claim(q, seq, worker, now)
 		out[n] = core_queue_summary(t)
+		used += size
 		n += 1
 	}
 	return

@@ -41,6 +41,11 @@ enc_queue_task_summary :: proc(w: ^ipc.Wire_Writer, m: Queue_Task_Summary) {
 	ipc.ww_u32(w, m.msg_count); ipc.ww_str(w, m.text)
 }
 
+// queue_task_summary_size: the bytes enc_queue_task_summary writes for m.
+queue_task_summary_size :: proc(m: Queue_Task_Summary) -> int {
+	return 4 + 4 + 4 + 1 + 1 + 1 + 4 + 4 + len(m.claimer_principal) + 4 + 4 + len(m.text)
+}
+
 dec_queue_task_summary :: proc(r: ^ipc.Wire_Reader) -> (m: Queue_Task_Summary) {
 	m.session, m.seq, m.from = ipc.wr_u32(r), ipc.wr_u32(r), ipc.wr_u32(r)
 	st, urg, dr := ipc.wr_u8(r), ipc.wr_u8(r), ipc.wr_u8(r)
