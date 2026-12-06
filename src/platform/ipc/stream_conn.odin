@@ -13,6 +13,9 @@ Stream_Channel :: struct {
 	credited:      bool, // DATA limited by credit (viewer streams); false = control-queue speed
 	credit:        int,
 	pending:       Byte_Ring,
+	lens:          [dynamic]int, // the length of each message in pending, from lens[first] (the oldest)
+	first:         int,
+	sent:          int,          // bytes of lens[first] already taken out of pending
 	ending:        bool, // CLOSE once pending is out
 	needs_repaint: bool, // pending overflowed and was dropped; the owner sends a repaint
 }
@@ -79,7 +82,7 @@ stream_conn_attach :: proc(s: ^Stream_Conn, fd: posix.FD, read_ahead: []u8 = nil
 stream_conn_detach :: proc(s: ^Stream_Conn) {
 	if s.open do posix.close(s.fd)
 	_close_fds(s)
-	for &ch in s.chans do if ch.used do delete(ch.pending.buf, s.allocator)
+	for &ch in s.chans do if ch.used do _channel_free(s, &ch)
 	s.chans = {}
 	s.open, s.fd, s.in_len, s.in_used, s.out_len, s.out_off, s.turn, s.err = false, 0, 0, 0, 0, 0, 0, .None
 	s.ctl_pushed, s.ctl_written = 0, 0
@@ -104,7 +107,7 @@ stream_conn_release :: proc(s: ^Stream_Conn) -> posix.FD {
 @(private = "file")
 _conn_free :: proc(s: ^Stream_Conn) {
 	_close_fds(s)
-	for &ch in s.chans do if ch.used do delete(ch.pending.buf, s.allocator)
+	for &ch in s.chans do if ch.used do _channel_free(s, &ch)
 	delete(s.in_buf, s.allocator)
 	delete(s.ctl.buf, s.allocator)
 	s^ = {}
@@ -146,6 +149,7 @@ stream_channel_open :: proc(s: ^Stream_Conn, id: u32, credited: bool) -> bool {
 		if ch.used do continue
 		ch = {id = id, used = true, credited = credited, credit = STREAM_WINDOW}
 		ch.pending.buf = make([]u8, STREAM_MAX_PENDING, s.allocator)
+		ch.lens = make([dynamic]int, 0, 64, s.allocator)
 		return true
 	}
 	return false
@@ -154,7 +158,7 @@ stream_channel_open :: proc(s: ^Stream_Conn, id: u32, credited: bool) -> bool {
 // stream_channel_close drops what is queued and tells the peer now.
 stream_channel_close :: proc(s: ^Stream_Conn, id: u32, reason: string = "") {
 	if ch := stream_channel(s, id); ch != nil {
-		delete(ch.pending.buf, s.allocator)
+		_channel_free(s, ch)
 		ch^ = {}
 	}
 	stream_send(s, STREAM_CLOSE, id, transmute([]u8)reason)
@@ -166,17 +170,49 @@ stream_channel_finish :: proc(s: ^Stream_Conn, id: u32) {
 	else do stream_send(s, STREAM_CLOSE, id)
 }
 
-// stream_data queues DATA. false = the reader is too far behind: its backlog
-// is dropped and needs_repaint is set; the owner replaces it with a repaint.
+// stream_data queues one message as DATA. false = the reader is too far
+// behind: its backlog is dropped and needs_repaint is set; the owner replaces
+// it with a repaint. Only whole messages are dropped: the one already partly
+// written goes out to its end, so the reader never gets a message cut in two.
 stream_data :: proc(s: ^Stream_Conn, id: u32, bytes: []u8) -> bool {
 	ch := stream_channel(s, id)
 	if ch == nil do return true
 	if !ring_push(&ch.pending, bytes) {
-		ring_clear(&ch.pending)
+		started := ch.lens[ch.first] - ch.sent if ch.sent > 0 && ch.first < len(ch.lens) else 0
+		ring_keep_front(&ch.pending, started)
+		clear(&ch.lens)
+		ch.first, ch.sent = 0, 0
+		if started > 0 do append(&ch.lens, started)
 		ch.needs_repaint = true
 		return false
 	}
+	if len(bytes) > 0 do append(&ch.lens, len(bytes))
 	return true
+}
+
+// _taken: n bytes of ch's pending went out; it moves past the messages they end.
+@(private = "file")
+_taken :: proc(ch: ^Stream_Channel, n: int) {
+	left := n
+	for left > 0 && ch.first < len(ch.lens) {
+		k := min(left, ch.lens[ch.first] - ch.sent)
+		ch.sent += k
+		left -= k
+		if ch.sent == ch.lens[ch.first] do ch.first, ch.sent = ch.first + 1, 0
+	}
+	if ch.first == len(ch.lens) {
+		clear(&ch.lens)
+		ch.first = 0
+	} else if ch.first >= 64 && ch.first * 2 >= len(ch.lens) {
+		remove_range(&ch.lens, 0, ch.first) // in place: no allocation
+		ch.first = 0
+	}
+}
+
+@(private = "file")
+_channel_free :: proc(s: ^Stream_Conn, ch: ^Stream_Channel) {
+	delete(ch.pending.buf, s.allocator)
+	delete(ch.lens)
 }
 
 stream_wants_write :: proc(s: ^Stream_Conn) -> bool {
@@ -230,7 +266,7 @@ _next_data_frame :: proc(s: ^Stream_Conn) -> bool {
 		if !ch.used do continue
 		if ch.pending.len == 0 && ch.ending {
 			id := ch.id
-			delete(ch.pending.buf, s.allocator)
+			_channel_free(s, ch)
 			ch^ = {}
 			stream_send(s, STREAM_CLOSE, id)
 			s.turn = i
@@ -241,6 +277,7 @@ _next_data_frame :: proc(s: ^Stream_Conn) -> bool {
 		if n <= 0 do continue
 		stream_put_header(s.out[:], STREAM_DATA, ch.id, n)
 		ring_pop(&ch.pending, s.out[STREAM_HEADER:STREAM_HEADER + n])
+		_taken(ch, n)
 		if ch.credited do ch.credit -= n
 		s.out_len, s.out_off, s.turn = STREAM_HEADER + n, 0, i
 		return true

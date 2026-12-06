@@ -90,6 +90,13 @@ ring_consume :: proc(r: ^Byte_Ring, n: int) {
 @(private)
 ring_clear :: proc(r: ^Byte_Ring) { r.head, r.len = 0, 0 }
 
+// ring_keep_front keeps the first n queued bytes and drops the rest.
+@(private)
+ring_keep_front :: proc(r: ^Byte_Ring, n: int) {
+	r.len = min(r.len, max(n, 0))
+	if r.len == 0 do r.head = 0
+}
+
 // ring_pop copies up to len(out) bytes out of the ring.
 @(private)
 ring_pop :: proc(r: ^Byte_Ring, out: []u8) -> int {
