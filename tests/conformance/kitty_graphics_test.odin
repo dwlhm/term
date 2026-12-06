@@ -146,7 +146,7 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		return image(c, 1) == nil
 	}},
 	{id = "kgp.t.file-check-before-open", spec = "path checks should run before the file is opened (a FIFO must not block the terminal)",
-	 gap = "the file is opened, then its type checked (a FIFO open may block)", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		path := temp_file("tty-graphics-protocol-conf-fifo", nil)
 		cpath := strings.clone_to_cstring(path, context.temp_allocator)
 		posix.unlink(cpath)

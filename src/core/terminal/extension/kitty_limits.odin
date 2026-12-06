@@ -9,6 +9,7 @@ package terminal_extension
 import "base:runtime"
 import "core:os"
 import "core:strings"
+import "core:sys/posix"
 
 // Protocol-independent storage bounds. A single image may not exceed
 // KITTY_MAX_PIXELS, and all images (plus their animation frames) together may
@@ -132,25 +133,37 @@ _kitty_make_bounded_allocator :: proc(st: ^_Kitty_Bounded_Allocator, parent: run
 	return runtime.Allocator{procedure = _kitty_bounded_allocator_proc, data = rawptr(st)}
 }
 
-// _kitty_read_regular_file reads a size-capped regular file. Symbolic links to
-// regular files are fine, but the opened descriptor must itself be a regular
-// file with a known, bounded size.
+// _kitty_read_regular_file reads a file a guest program named (media f, t).
+// The path is checked before it is opened (spec: opening alone can have side
+// effects; a FIFO would block the parser in open), following symlinks as the
+// spec requires; the open never blocks or takes a controlling tty, and the
+// descriptor is checked again in case the path changed in between.
 _kitty_read_regular_file :: proc(path: string, allocator: runtime.Allocator) -> (data: []u8, ok: bool) {
 	if !_kitty_path_is_plain_absolute(path) do return nil, false
+	cpath := strings.clone_to_cstring(path, context.temp_allocator)
 
-	file, open_err := os.open(path)
-	if open_err != nil do return nil, false
-	defer os.close(file)
+	before: posix.stat_t
+	if posix.stat(cpath, &before) != .OK || !posix.S_ISREG(before.st_mode) do return nil, false
 
-	info, info_err := os.fstat(file, allocator)
-	defer os.file_info_delete(info, allocator)
-	if info_err != nil do return nil, false
-	if info.type != .Regular do return nil, false
-	if info.size <= 0 || info.size > KITTY_MAX_FILE_BYTES do return nil, false
+	fd := posix.open(cpath, {.NONBLOCK, .NOCTTY, .CLOEXEC})
+	if fd < 0 do return nil, false
+	defer posix.close(fd)
 
-	buf, read_err := os.read_entire_file_from_file(file, allocator)
-	if read_err != nil do return nil, false
-	if len(buf) == 0 || len(buf) > KITTY_MAX_FILE_BYTES {
+	info: posix.stat_t
+	if posix.fstat(fd, &info) != .OK || !posix.S_ISREG(info.st_mode) do return nil, false
+	if info.st_dev != before.st_dev || info.st_ino != before.st_ino do return nil, false
+	size := int(info.st_size)
+	if size <= 0 || size > KITTY_MAX_FILE_BYTES do return nil, false
+
+	buf := make([]u8, size, allocator)
+	got := 0
+	for got < size {
+		n := posix.read(fd, raw_data(buf[got:]), uint(size - got))
+		if n < 0 && posix.errno() == .EINTR do continue
+		if n <= 0 do break
+		got += int(n)
+	}
+	if got != size {
 		delete(buf, allocator)
 		return nil, false
 	}
