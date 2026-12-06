@@ -313,12 +313,59 @@ OSC_CASES := [?]Case{
 	}},
 	{id = "osc11.default-is-theme", spec = "with nothing set, the answer is the background the user sees",
 	 gap = "the core does not know the viewer's theme: it answers a fixed default", run = nil},
-	{id = "osc11.rgb-1-digit", spec = "XParseColor rgb:h/h/h with 1–4 hex digits", gap = "only 2+ digit components parse", run = proc(c: ^Ctx) -> bool {
-		feed(c, "\x1b]11;rgb:f/0/0\x1b\\")
-		return expect_reply(c, "\x1b]11;?\x1b\\", "\x1b]11;rgb:ffff/0000/0000\x1b\\")
+	// XParseColor (Xlib §6 "Color Strings"): rgb:<r>/<g>/<b>, each h|hh|hhh|hhhh
+	// scaled to 16 bits (f → ffff, 8 → 8888), digit counts may differ per
+	// component; #RGB/#RRGGBB/#RRRGGGBBB/#RRRRGGGGBBBB are the most significant
+	// bits instead ("#3a7" is "#3000a0007000"). Term keeps 8 bits per component
+	// (the high byte) and answers it repeated: 0xf0 → f0f0.
+	{id = "osc11.rgb-1-digit", spec = "XParseColor rgb:h/h/h: h scaled to 16 bits (f → ffff, 8 → 8888)", gap = "only 2+ digit components parse", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]11;rgb:f/0/8\x1b\\")
+		return expect_reply(c, "\x1b]11;?\x1b\\", "\x1b]11;rgb:ffff/0000/8888\x1b\\")
+	}},
+	{id = "osc11.rgb-2-digit", spec = "XParseColor rgb:hh/hh/hh", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]11;rgb:ea/75/52\x1b\\")
+		return expect_reply(c, "\x1b]11;?\x1b\\", "\x1b]11;rgb:eaea/7575/5252\x1b\\")
+	}},
+	{id = "osc11.rgb-3-digit", spec = "XParseColor rgb:hhh/hhh/hhh (12 bits scaled)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]11;rgb:ccc/320/fff\x1b\\")
+		return expect_reply(c, "\x1b]11;?\x1b\\", "\x1b]11;rgb:cccc/3232/ffff\x1b\\")
+	}},
+	{id = "osc11.rgb-4-digit", spec = "XParseColor rgb:hhhh/hhhh/hhhh (16 bits)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]11;rgb:1234/abcd/FFFF\x1b\\")
+		return expect_reply(c, "\x1b]11;?\x1b\\", "\x1b]11;rgb:1212/abab/ffff\x1b\\")
+	}},
+	{id = "osc11.rgb-mixed-digits", spec = "XParseColor rgb:ff/a5/0: components may differ in digit count", gap = "only 2+ digit components parse", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]11;rgb:ff/a5/0\x1b\\")
+		return expect_reply(c, "\x1b]11;?\x1b\\", "\x1b]11;rgb:ffff/a5a5/0000\x1b\\")
+	}},
+	{id = "osc11.rgb-5-digit-rejected", spec = "a component of 5+ digits is not a colour: the background stays", gap = "the first 2 digits are read, the rest ignored", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]11;rgb:ff/ff/ff\x1b\\\x1b]11;rgb:00000/00/00\x1b\\")
+		return expect_reply(c, "\x1b]11;?\x1b\\", "\x1b]11;rgb:ffff/ffff/ffff\x1b\\")
+	}},
+	{id = "osc11.sharp-rgb", spec = "XParseColor #RGB: 4 most significant bits (#f80 is #f00080000000)", gap = "only #RRGGBB parses", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]11;#f80\x1b\\")
+		return expect_reply(c, "\x1b]11;?\x1b\\", "\x1b]11;rgb:f0f0/8080/0000\x1b\\")
+	}},
+	{id = "osc11.sharp-rrggbb", spec = "XParseColor #RRGGBB", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]11;#ea7552\x1b\\")
+		return expect_reply(c, "\x1b]11;?\x1b\\", "\x1b]11;rgb:eaea/7575/5252\x1b\\")
+	}},
+	{id = "osc11.sharp-rrrgggbbb", spec = "XParseColor #RRRGGGBBB: 12 most significant bits", gap = "read as #RRGGBB", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]11;#123456789\x1b\\")
+		return expect_reply(c, "\x1b]11;?\x1b\\", "\x1b]11;rgb:1212/4545/7878\x1b\\")
+	}},
+	{id = "osc11.sharp-rrrrggggbbbb", spec = "XParseColor #RRRRGGGGBBBB: 16 bits", gap = "read as #RRGGBB", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]11;#1234abcdFFFF\x1b\\")
+		return expect_reply(c, "\x1b]11;?\x1b\\", "\x1b]11;rgb:1212/abab/ffff\x1b\\")
+	}},
+	{id = "osc11.sharp-bad-length", spec = "# with other than 3, 6, 9 or 12 digits is not a colour: the background stays", gap = "the first 6 digits are read", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]11;rgb:ff/ff/ff\x1b\\\x1b]11;#1234567\x1b\\")
+		return expect_reply(c, "\x1b]11;?\x1b\\", "\x1b]11;rgb:ffff/ffff/ffff\x1b\\")
 	}},
 	{id = "osc11.bel-terminator", spec = "the answer ends with the query's terminator (BEL)", gap = "always answers with ST", run = proc(c: ^Ctx) -> bool {
-		return strings.has_suffix(ask(c, "\x1b]11;?\x07"), "\x07")
+		got := ask(c, "\x1b]11;?\x07")
+		if !strings.has_suffix(got, "\x07") do c.why = fmt_q(got, "\x1b]11;rgb:…\x07")
+		return strings.has_suffix(got, "\x07")
 	}},
 	{id = "osc111.reset", spec = "OSC 111 restores the default background", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]11;rgb:ff/00/00\x1b\\")
