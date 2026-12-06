@@ -623,7 +623,7 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 
 	case 'q': // DECSCUSR or XTVERSION
 		if p.csi_prefix == '>' {
-			parser_emit_response(p, []u8{0x1b, 'P', '>', '|', 't', 'e', 'r', 'm', '(', '0', '.', '1', '.', '0', ')', 0x1b, '\\'})
+			parser_emit_response(p, transmute([]u8)string("\x1bP>|term(" + TERM_VERSION + ")\x1b\\"))
 		} else if p.csi_intermediate == ' ' {
 			mode := p.csi_params[0] if p.csi_count > 0 else 0
 			switch mode {
@@ -688,8 +688,9 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 
 	case 'c': // DA - Device Attributes
 		if p.csi_prefix == 0 {
-			// Primary DA: VT220
-			parser_emit_response(p, []u8{0x1b, '[', '?', '6', '2', ';', 'c'})
+			// Primary DA: VT220 (62) with sixel graphics (4) and ANSI colour (22),
+			// so programs that detect sixel through DA1 use it.
+			parser_emit_response(p, transmute([]u8)string("\x1b[?62;4;22c"))
 		} else if p.csi_prefix == '>' {
 			// Secondary DA
 			parser_emit_response(p, []u8{0x1b, '[', '>', '0', ';', '1', '0', ';', '1', 'c'})

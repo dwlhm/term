@@ -167,7 +167,7 @@ _parser_report_mode :: proc(p: ^Parser, mode: int) {
 		}
 	} else {
 		switch mode {
-		case 4: state = 1 // IRM is not modelled; report permanently reset
+		case 4: state = 4 // IRM is not modelled: permanently reset
 		case 20: state = 2
 		}
 	}

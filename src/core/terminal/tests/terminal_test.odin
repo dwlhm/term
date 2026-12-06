@@ -570,10 +570,10 @@ test_parser_queries_response :: proc(t: ^testing.T) {
 	n := term.terminal_drain_response(&terminal, resp[:])
 	testing.expect_value(t, string(resp[:n]), "\x1b[0n")
 
-	// 2. DA1 -> \x1b[?62;c
+	// 2. DA1 -> \x1b[?62;4;22c (VT220, sixel, ANSI colour)
 	term.terminal_feed_string(&terminal, "\x1b[c")
 	n = term.terminal_drain_response(&terminal, resp[:])
-	testing.expect_value(t, string(resp[:n]), "\x1b[?62;c")
+	testing.expect_value(t, string(resp[:n]), "\x1b[?62;4;22c")
 
 	// 3. Move cursor to row 4, col 9 (1-indexed: row 5, col 10) and request CPR
 	term.terminal_feed_string(&terminal, "\x1b[5;10H\x1b[6n")
@@ -1029,7 +1029,7 @@ test_xtversion_query :: proc(t: ^testing.T) {
 	resp_buf: [128]u8
 	n := term.terminal_drain_response(&terminal, resp_buf[:])
 	testing.expect(t, n > 0, "Expected response from XTVERSION query")
-	testing.expect_value(t, string(resp_buf[:n]), "\x1bP>|term(0.1.0)\x1b\\")
+	testing.expect_value(t, string(resp_buf[:n]), "\x1bP>|term(" + term.VERSION + ")\x1b\\")
 }
 
 @test
