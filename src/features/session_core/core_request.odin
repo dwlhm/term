@@ -134,6 +134,10 @@ core_queue_wake_claimers :: proc(c: ^Core, s: ^Core_Session, now: i64) {
 				continue
 			}
 		}
+		if !core_wait_allowed(c, &w.req, .Message, s) { // before any task is claimed for it
+			w = {}
+			continue
+		}
 		n := _claim_batch(&s.queue, w.seq, w.max_count, w.worker, now, claimed_buf[:])
 		if n == 0 do continue
 		_reply_claim(c, &w.req, claimed_buf[:n])
@@ -150,7 +154,7 @@ core_queue_wake_waiters :: proc(c: ^Core, t: ^Queue_Task) {
 		if !w.used || w.session != t.session || w.seq != t.seq do continue
 		ready := terminal || (w.wait_for == .Reply && msg_count > w.since_msg)
 		if !ready do continue
-		_reply_wait(c, &w.req, t)
+		if s := core_session_find(c, t.session); s == nil || core_wait_allowed(c, &w.req, .Observe, s) do _reply_wait(c, &w.req, t)
 		w = {}
 	}
 }

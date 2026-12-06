@@ -71,7 +71,7 @@ core_sync_flush :: proc(c: ^Core) {
 	for &s in c.sessions {
 		if !s.used || (s.stitch != nil && s.stitch.active) do continue
 		for &a in s.attaches {
-			if !a.used || a.sync == nil do continue
+			if !a.used || a.sync == nil || !core_attach_recheck(c, &s, &a) do continue
 			_pixels_send(c, &s, &a)
 			if a.frame_gen == s.gen && !a.sync.full && !ss.sync_history_due(a.sync) do continue
 			if may, _ := ss.sync_may_send(a.sync); may do _sync_send(c, &s, &a)

@@ -116,6 +116,7 @@ core_watchers_cancel_viewer :: proc(c: ^Core, peer: ipc.Peer) {
 
 @(private = "file")
 _watch_fire :: proc(c: ^Core, w: ^Core_Watcher, s: ^Core_Session, event: proto.Watch_Event) {
+	if !core_wait_allowed(c, &w.req, .Observe, s) do return
 	p := &s.sess.term.parser
 	res := proto.Watch_Result{
 		id           = s.id,

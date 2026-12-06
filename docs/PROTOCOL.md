@@ -113,7 +113,12 @@ NEXT, UNLISTEN, ANSWER and PROGRESS need control as well; KILL needs a session o
 client's own principal; SHUTDOWN needs the local transport. CANCEL needs the
 request's sender (its principal) or control of its session; RESULT needs its
 sender. An observe client's attach only
-watches, `LIST` and row events show only sessions in scope.
+watches, `LIST` and row events show only sessions in scope. A grant is
+checked again on every use, not once: an attach whose grant no longer covers
+its session (after a NARROW, a revoke, or once it expired) is closed with the
+reason `the grant no longer covers this session` (CREATE's own attach is
+checked as the create it was), and a WATCH, SETTLE, queue claim or queue wait
+answered after that fails 9.
 
 **Guests of a process tree.** `GUEST_START` (124: u32 pid · i64 start ns ·
 str name · a contract as in NARROW · u8 auth) answers `GUEST_STARTED` (81: u32 guest

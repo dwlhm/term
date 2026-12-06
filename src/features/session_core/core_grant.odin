@@ -122,6 +122,18 @@ core_attach_allows :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, cls: pro
 	return true
 }
 
+// core_wait_allowed: the client whose req waited may still use cls on s,
+// checked as the one use req was admitted as; else req is answered Forbidden
+// (a narrow, a revoke or an expiry while it waited ends it).
+core_wait_allowed :: proc(c: ^Core, req: ^ipc.Request, cls: proto.Grant_Class, s: ^Core_Session) -> bool {
+	if v := core_viewer_of(c, req.peer); v != nil {
+		greq := core_viewer_guest_req(v, cls, s.id, core_viewer_owns(v, s), core_session_name(s), max(v.used_counts[cls], 1) - 1, .First)
+		if proto.contract_allows(v.contract, greq, v.guest_kind) do return true
+	}
+	core_viewer_fail(c, req, .Forbidden, CORE_GRANT_LOST)
+	return false
+}
+
 // core_notify_session sends a notice about session s to every client whose
 // grant covers it.
 core_notify_session :: proc(c: ^Core, s: ^Core_Session, kind: u8, payload: []u8) {
@@ -174,6 +186,7 @@ core_viewer_narrow :: proc(c: ^Core, req: ^ipc.Request) {
 	v.guest_kind = kind_after
 	core_audit(c, {event = "narrow", client = cid, principal = principal_text(&v.principal), kind = req.kind, remote = m.remote})
 	ipc.reply(&c.srv, req^)
+	core_viewer_recheck_attaches(c, v.peer) // what it no longer covers closes now, not at its next frame
 }
 
 @(private = "file")

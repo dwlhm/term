@@ -118,7 +118,7 @@ _create :: proc(c: ^Core, req: ^ipc.Request) {
 		ipc.reply(&c.srv, req^, ipc.wire_bytes_written(&w))
 		return
 	}
-	if !core_attach(c, s, req, {id = s.id, size = m.spec.size, caps = m.caps, budget_min = m.budget_min, budget_max = m.budget_max, model = m.model}) do core_viewer_fail(c, req, .Busy, "no free attach slot")
+	if !core_attach(c, s, req, {id = s.id, size = m.spec.size, caps = m.caps, budget_min = m.budget_min, budget_max = m.budget_max, model = m.model}, .Spawn) do core_viewer_fail(c, req, .Busy, "no free attach slot")
 }
 
 @(private = "file")
@@ -131,7 +131,7 @@ _attach :: proc(c: ^Core, req: ^ipc.Request) {
 	case s.exited:                   core_viewer_fail(c, req, .Exited, "session has exited")
 	case core_sync_grant(m.caps, false) == {}: core_viewer_fail(c, req, .Unsupported, "a viewer asks for state sync or a raw stream")
 	case core_sync_model_problem(m.caps, m.model) != "": core_viewer_fail(c, req, .Unsupported, core_sync_model_problem(m.caps, m.model))
-	case !core_attach(c, s, req, m): core_viewer_fail(c, req, .Busy, "too many viewers on this session")
+	case !core_attach(c, s, req, m, .Observe): core_viewer_fail(c, req, .Busy, "too many viewers on this session")
 	case:                            core_broadcast_row(c, s)
 	}
 }

@@ -11,10 +11,13 @@ import session "../session"
 import terminal "../../core/terminal"
 import ss "../../../packages/state_sync"
 
+CORE_GRANT_LOST :: "the grant no longer covers this session"
+
 // core_attach opens an attach channel to req's peer and answers ATTACHED;
-// the caller checked that the caps it asks for are not refused. false = no
-// free attach slot.
-core_attach :: proc(c: ^Core, s: ^Core_Session, req: ^ipc.Request, m: proto.Attach_Msg) -> bool {
+// the caller checked that the caps it asks for are not refused, and req
+// passed the grant check for admit (ATTACH: observe, CREATE: spawn). false =
+// no free attach slot.
+core_attach :: proc(c: ^Core, s: ^Core_Session, req: ^ipc.Request, m: proto.Attach_Msg, admit: proto.Grant_Class) -> bool {
 	slot := -1
 	for &a, i in s.attaches do if !a.used { slot = i; break }
 	if slot < 0 do return false
@@ -31,6 +34,11 @@ core_attach :: proc(c: ^Core, s: ^Core_Session, req: ^ipc.Request, m: proto.Atta
 	raw := .State_Sync not_in granted
 	observing := v == nil || !core_viewer_allows(v, .Act, s)
 	a^ = {used = true, observe = m.observe || raw || observing, peer = req.peer, channel = channel, size = m.size, active_ns = _now()}
+	if v != nil {
+		// req counted one use of admit (core_viewer_allowed): the attach is that use.
+		a.admit, a.used_classes = admit, {admit}
+		a.used_counts[admit] = max(v.used_counts[admit], 1) - 1
+	}
 	core_apply_leader(c, s)
 	if !raw do core_sync_open(a, granted, m) // its first frame goes out with the next flush
 	return true
@@ -56,9 +64,29 @@ core_detach :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, notify: bool) {
 // fell too far behind is closed (no repaint: its reader parses on its own).
 core_attach_push :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, bytes: []u8) {
 	if a.sync != nil || len(bytes) == 0 do return // frames show the screen (core_sync_flush)
+	if !core_attach_recheck(c, s, a) do return
 	if ipc.server_stream_data(&c.srv, a.peer, a.channel, bytes) do return
 	ipc.server_stream_close(&c.srv, a.peer, a.channel, "the reader fell behind the raw stream")
 	core_detach(c, s, a, false)
+}
+
+// core_attach_recheck: a's grant still covers s, checked as the use that
+// admitted it (a narrow, a revoke or an expiry ends it); else a is closed,
+// with the reason, and false.
+core_attach_recheck :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach) -> bool {
+	if core_attach_allows(c, s, a, a.admit) do return true
+	v := core_viewer_of(c, a.peer)
+	core_audit(c, {event = "detach", client = core_client_id(a.peer), principal = principal_text(&v.principal) if v != nil else "", session = s.id, reason = CORE_GRANT_LOST})
+	ipc.server_stream_close(&c.srv, a.peer, a.channel, CORE_GRANT_LOST)
+	core_detach(c, s, a, false)
+	return false
+}
+
+// core_viewer_recheck_attaches checks again every attach of peer.
+core_viewer_recheck_attaches :: proc(c: ^Core, peer: ipc.Peer) {
+	for &s in c.sessions do if s.used {
+		for &a in s.attaches do if a.used && a.peer == peer do _ = core_attach_recheck(c, &s, &a)
+	}
 }
 
 // core_attach_touch: typing, resizing or focusing makes an attachment the size owner.

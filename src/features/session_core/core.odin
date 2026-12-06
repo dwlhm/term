@@ -52,6 +52,7 @@ Core_Attach :: struct {
 	events:     [dynamic]ss.Event, // for its next frame; strings owned here
 	px_wait:    [dynamic]u64,      // pixel hashes the viewer asked for, not sent yet (core_sync_pixels.odin)
 	px_off:     int,               // bytes of px_wait[0] already streamed (a viewer without fds)
+	admit:        proto.Grant_Class, // the class that admitted it: checked again on every use, as that use
 	used_classes: bit_set[proto.Grant_Class],
 	used_counts:  [proto.Grant_Class]u32,
 }
