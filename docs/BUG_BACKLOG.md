@@ -100,6 +100,15 @@ Item yang butuh keputusan desain, bukan hanya perbaikan lokal:
    jalur di protokol sesi (mis. viewer mengirim palet/fg/bg saat attach dan saat
    reload config) sebelum `osc11.default-is-theme` bisa ditutup.
 
+Penyimpangan yang disengaja (gap tetap dicatat, tidak untuk "diperbaiki"):
+
+1. **Sixel `P2` kosong = transparan** (`sixel.p2-default-fills`, diputuskan 2026-12-07).
+   DEC VT340 dan xterm mengisi piksel kosong dengan register 0 (opaque), tetapi
+   libsixel/img2sixel selalu mengirim `ESC P q` dan mengandalkan piksel kosong
+   sebagai transparan; mengikuti spec membuat gambar mereka berlatar hitam.
+2. **Ctrl+Delete → `^W`** (`xterm.ctrl-delete`, `kkp.1.ctrl-delete`): binding
+   editing Term menang atas protokol.
+
 ## Prioritas yang disarankan
 
 1. **B7** (Sixel) — proyek tersendiri; jangan dikerjakan setengah.

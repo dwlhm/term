@@ -509,7 +509,7 @@ SIXEL_CASES := [?]Case{
 		img := sixel_image(c)
 		return img != nil && img.pixels[4 * 5 + 3] == 0
 	}},
-	{id = "sixel.p2-default-fills", spec = "P2 omitted = 0 (VT340 PRM ch. 14, \"0 or 2 (default)\"): unset pixels are set to the background, colour register 0 (xterm graphics_sixel.c)", gap = "an omitted P2 is treated as 1 (transparent); held: libsixel/img2sixel sends ESC P q and relies on unpainted pixels for transparency", run = proc(c: ^Ctx) -> bool {
+	{id = "sixel.p2-default-fills", spec = "P2 omitted = 0 (VT340 PRM ch. 14, \"0 or 2 (default)\"): unset pixels are set to the background, colour register 0 (xterm graphics_sixel.c)", gap = "by decision (2026-12-07): an omitted P2 stays transparent, because libsixel/img2sixel send ESC P q and rely on unpainted pixels for transparency; see docs/BUG_BACKLOG.md E", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1bPq\"1;1;1;6#0;2;100;0;0#0@\x1b\\")
 		img := sixel_image(c)
 		return img != nil && img.pixels[4 * 5 + 3] == 255
