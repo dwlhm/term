@@ -85,6 +85,21 @@ Dikerjakan per-sub-protokol secara utuh (kontrak root di parser/grid), bukan tam
 2. **Character Protection & Selective Erase** (`DECSCA`, `DECSED`, `DECSEL`) — standar DEC VT220.
    Atribut proteksi sel yang dihormati saat operasi erase selektif.
 
+## E. Conformance (sumber kebenaran: `tests/conformance`)
+
+Daftar gap per protokol ada di tabel kasus `tests/conformance/*_test.odin`
+(`make test-conformance CONFORMANCE_VERBOSE=true` mencetak semuanya beserta
+alasannya) dan di `tests/conformance/esctest-expected-failures.txt`. Jangan
+salin daftarnya ke sini. Aturan: protokol publik/pihak ketiga → suite
+conformance dulu, baru implementasi/perbaikan.
+
+Item yang butuh keputusan desain, bukan hanya perbaikan lokal:
+
+1. **Tema viewer → core (OSC 10/11/4/12 query)**: core menjawab query warna,
+   tetapi tidak tahu tema yang dilihat pengguna (tema hidup di viewer). Butuh
+   jalur di protokol sesi (mis. viewer mengirim palet/fg/bg saat attach dan saat
+   reload config) sebelum `osc11.default-is-theme` bisa ditutup.
+
 ## Prioritas yang disarankan
 
 1. **B7** (Sixel) — proyek tersendiri; jangan dikerjakan setengah.
