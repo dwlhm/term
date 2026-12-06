@@ -6,6 +6,7 @@ package conformance
 import "core:encoding/base64"
 import extension "../../src/core/terminal/extension"
 import "core:fmt"
+import "core:hash"
 import "core:os"
 import "core:strings"
 import "core:sync"
@@ -49,6 +50,46 @@ temp_file :: proc(name: string, data: []u8) -> string {
 @(private = "file")
 b64 :: proc(s: string) -> string {
 	return base64.encode(transmute([]u8)s, allocator = context.temp_allocator)
+}
+
+// png_header is a w×h PNG that ends after IHDR: kitty checks the size in the
+// header (png-reader.c inflate_png_inner, right after png_read_info) before
+// it inflates anything, so no pixel data is needed for the rejection.
+@(private = "file")
+png_header :: proc(w, h: u32) -> string {
+	be :: proc(buf: ^[dynamic]u8, v: u32) { append(buf, u8(v >> 24), u8(v >> 16), u8(v >> 8), u8(v)) }
+	chunk :: proc(buf: ^[dynamic]u8, kind: string, data: []u8) {
+		be(buf, u32(len(data)))
+		start := len(buf)
+		append(buf, kind)
+		append(buf, ..data)
+		be(buf, hash.crc32(buf[start:]))
+	}
+	buf := make([dynamic]u8, context.temp_allocator)
+	append(&buf, "\x89PNG\r\n\x1a\n")
+	ihdr := make([dynamic]u8, context.temp_allocator)
+	be(&ihdr, w)
+	be(&ihdr, h)
+	append(&ihdr, 8, 6, 0, 0, 0) // 8-bit RGBA, deflate, adaptive filter, no interlace
+	chunk(&buf, "IHDR", ihdr[:])
+	chunk(&buf, "IEND", nil)
+	return base64.encode(buf[:], allocator = context.temp_allocator)
+}
+
+// geometry_rejected: the transfer answers `want` for image id and stores
+// nothing (frames > 0: the image keeps exactly that many frames).
+@(private = "file")
+geometry_rejected :: proc(c: ^Ctx, id: u32, ctrl, payload, want: string, frames := 0) -> bool {
+	got := ask(c, apc(ctrl, payload))
+	wanted := fmt.tprintf("\x1b_Gi=%d;%s\x1b\\", id, want)
+	img := image(c, id)
+	kept := img == nil if frames == 0 else (img != nil && max(1, len(img.animation.frames)) == frames)
+	if got != wanted {
+		c.why = fmt.tprintf("%s: %s", ctrl, fmt_q(got, wanted))
+	} else if !kept {
+		c.why = fmt.tprintf("%s: the image was stored or changed", ctrl)
+	}
+	return got == wanted && kept
 }
 
 KITTY_GRAPHICS_CASES := [?]Case{
@@ -208,6 +249,63 @@ KITTY_GRAPHICS_CASES := [?]Case{
 	{id = "kgp.f.file-read-error", spec = "a frame from an unreadable file answers the same error", run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
 		return expect_reply(c, apc("a=f,i=1,t=f,f=32,s=1,v=1", b64("/nonexistent/tty-graphics-protocol")), "\x1b_Gi=1;EBADF\x1b\\")
+	}},
+
+	// --- Geometry limits ---------------------------------------------------
+	// The spec answers a transfer with "OK if reading the pixel data succeeded
+	// or an error message" and leaves the code open; these follow kitty
+	// graphics.c: zero raw geometry is initialize_load_data `ABRT("EINVAL",
+	// "Zero width/height not allowed")`, a side over the limit is
+	// handle_add_command and handle_animation_frame_load_command
+	// `ABRT("EINVAL", "Image too large, width or height greater than %u")`,
+	// and a PNG over it is png-reader.c `ABRT(ENOMEM, "PNG image is too
+	// large")`. Term's per-image pixel cap (KITTY_MAX_PIXELS) answers as its
+	// side cap does. Nothing is stored either way (kitty_security_test.odin).
+	{id = "kgp.t.zero-size-einval", spec = "zero (or negative, read as 0) width or height: EINVAL",
+	 gap = "geometry checks fail silently: the decode returns nil without a reason", run = proc(c: ^Ctx) -> bool {
+		return geometry_rejected(c, 5, "a=t,i=5,f=32,s=0,v=1", PX_RGBA, "EINVAL") &&
+			geometry_rejected(c, 5, "a=t,i=5,f=32,s=1,v=0", PX_RGBA, "EINVAL") &&
+			geometry_rejected(c, 5, "a=t,i=5,f=24,s=-1,v=1", PX_RGB, "EINVAL") &&
+			geometry_rejected(c, 5, "a=t,i=5,f=32", PX_RGBA, "EINVAL")
+	}},
+	{id = "kgp.t.dimension-cap-einval", spec = "a width or height over the terminal's limit: EINVAL",
+	 gap = "geometry checks fail silently: the decode returns nil without a reason", run = proc(c: ^Ctx) -> bool {
+		return geometry_rejected(c, 5, "a=t,i=5,f=32,s=100000,v=1", PX_RGBA, "EINVAL") &&
+			geometry_rejected(c, 5, "a=T,i=5,f=32,s=1,v=8193", PX_RGBA, "EINVAL")
+	}},
+	{id = "kgp.t.pixel-cap-einval", spec = "a pixel count over the terminal's per-image cap: EINVAL",
+	 gap = "geometry checks fail silently: the decode returns nil without a reason", run = proc(c: ^Ctx) -> bool {
+		return geometry_rejected(c, 5, "a=t,i=5,f=32,s=5000,v=5000", PX_RGBA, "EINVAL")
+	}},
+	{id = "kgp.t.png-over-cap-enomem", spec = "f=100: a PNG whose size is over the limit: ENOMEM",
+	 gap = "an over-cap PNG fails silently: the decode returns nil without a reason", run = proc(c: ^Ctx) -> bool {
+		return geometry_rejected(c, 5, "a=t,i=5,f=100", png_header(8193, 1), "ENOMEM") &&
+			geometry_rejected(c, 5, "a=t,i=5,f=100", png_header(5000, 5000), "ENOMEM")
+	}},
+	{id = "kgp.f.zero-size-einval", spec = "a=f: zero width or height: EINVAL",
+	 gap = "geometry checks fail silently: the decode returns nil without a reason", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		return geometry_rejected(c, 1, "a=f,i=1,f=32,s=0,v=1", PX_RED, "EINVAL", frames = 1) &&
+			geometry_rejected(c, 1, "a=f,i=1,f=32,s=1,v=0", PX_RED, "EINVAL", frames = 1)
+	}},
+	{id = "kgp.f.dimension-cap-einval", spec = "a=f: a width or height over the limit: EINVAL",
+	 gap = "geometry checks fail silently: the decode returns nil without a reason", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		return geometry_rejected(c, 1, "a=f,i=1,f=32,s=100000,v=1", PX_RED, "EINVAL", frames = 1)
+	}},
+	{id = "kgp.f.pixel-cap-einval", spec = "a=f: a pixel count over the per-image cap: EINVAL",
+	 gap = "geometry checks fail silently: the decode returns nil without a reason", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		return geometry_rejected(c, 1, "a=f,i=1,f=32,s=5000,v=5000", PX_RED, "EINVAL", frames = 1)
+	}},
+	{id = "kgp.f.png-over-cap-enomem", spec = "a=f, f=100: a PNG over the limit: ENOMEM",
+	 gap = "an over-cap PNG fails silently: the decode returns nil without a reason", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		return geometry_rejected(c, 1, "a=f,i=1,f=100", png_header(8193, 1), "ENOMEM", frames = 1)
+	}},
+	{id = "kgp.t.geometry-error-q2-silent", spec = "q=2 silences the geometry errors too", run = proc(c: ^Ctx) -> bool {
+		r := ask(c, apc("a=t,i=5,f=32,s=100000,v=1,q=2", PX_RGBA))
+		return r == "" && image(c, 5) == nil
 	}},
 
 	// --- Responses and quiet ---------------------------------------------
