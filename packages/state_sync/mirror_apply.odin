@@ -208,10 +208,12 @@ _move_window :: proc(m: ^Screen_Mirror, g: ^Mirror_Grid, top: Line, rows: int) {
 	g.top_line, g.rows = top, u16(rows)
 }
 
-// _history_insert copies a backfilled row into the line-sorted history.
+// _history_insert copies a row the core sent into the line-sorted history.
+// One already held is kept only at the same gen: a new gen is what the core
+// has for that line now (it changed after this mirror first got it).
 @(private = "file")
 _history_insert :: proc(m: ^Screen_Mirror, g: ^Mirror_Grid, row: Row) {
-	if _, found := _history_pos(g.history[:], row.line); found do return
+	if pos, found := _history_pos(g.history[:], row.line); found && g.history[pos].gen == row.gen do return
 	_history_insert_owned(m, g, _clone_row(m, row))
 }
 
