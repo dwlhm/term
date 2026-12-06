@@ -31,42 +31,57 @@ _parse_hex_digit :: proc(c: u8) -> (int, bool) {
 	return 0, false
 }
 
-_parse_hex_byte :: proc(s: string) -> (u8, bool) {
-	if len(s) < 2 do return 0, false
-	hi, ok1 := _parse_hex_digit(s[0])
-	lo, ok2 := _parse_hex_digit(s[1])
-	if !ok1 || !ok2 do return 0, false
-	return u8((hi << 4) | lo), true
+// _parse_hex_u16 reads 1–4 hex digits (case insignificant) as one value.
+_parse_hex_u16 :: proc(s: string) -> (v: u16, ok: bool) {
+	if len(s) < 1 || len(s) > 4 do return 0, false
+	for c in transmute([]u8)s {
+		d := _parse_hex_digit(c) or_return
+		v = v << 4 | u16(d)
+	}
+	return v, true
 }
 
-_parse_color_payload :: proc(payload: string) -> (r, g, b: f32, ok: bool) {
-	p := strings.trim_space(payload)
-	if len(p) == 0 do return 0, 0, 0, false
-
-	// #RRGGBB
-	if p[0] == '#' && len(p) >= 7 {
-		r_byte, ok1 := _parse_hex_byte(p[1:3])
-		g_byte, ok2 := _parse_hex_byte(p[3:5])
-		b_byte, ok3 := _parse_hex_byte(p[5:7])
-		if ok1 && ok2 && ok3 {
-			return f32(r_byte) / 255.0, f32(g_byte) / 255.0, f32(b_byte) / 255.0, true
+// _parse_color_spec reads an XParseColor RGB Device spec (Xlib "Color
+// Strings") as 16-bit components:
+//   rgb:<r>/<g>/<b>  each 1–4 hex digits, counts may differ, the value scaled
+//                    to 16 bits (f → ffff, 8 → 8888, ccc → cccc);
+//   #RGB #RRGGBB #RRRGGGBBB #RRRRGGGGBBBB  the most significant bits
+//                    ("#3a7" is "#3000a0007000"), no other length.
+// Colour names and the device-independent spaces (rgbi:, CIEXYZ:, …) are not read.
+_parse_color_spec :: proc(spec: string) -> (rgb: [3]u16, ok: bool) {
+	if strings.has_prefix(spec, "#") {
+		digits := spec[1:]
+		if len(digits) != 3 && len(digits) != 6 && len(digits) != 9 && len(digits) != 12 do return {}, false
+		n := len(digits) / 3
+		for i in 0..<3 {
+			v := _parse_hex_u16(digits[i * n:(i + 1) * n]) or_return
+			rgb[i] = v << uint(16 - 4 * n)
 		}
+		return rgb, true
 	}
-
-	// rgb:RR/GG/BB or rgb:RRRR/GGGG/BBBB
-	if strings.has_prefix(p, "rgb:") {
-		parts := strings.split(p[4:], "/", context.temp_allocator)
-		if len(parts) >= 3 {
-			r_byte, ok1 := _parse_hex_byte(parts[0])
-			g_byte, ok2 := _parse_hex_byte(parts[1])
-			b_byte, ok3 := _parse_hex_byte(parts[2])
-			if ok1 && ok2 && ok3 {
-				return f32(r_byte) / 255.0, f32(g_byte) / 255.0, f32(b_byte) / 255.0, true
+	if strings.has_prefix(spec, "rgb:") {
+		rest := spec[4:]
+		for i in 0..<3 {
+			comp := rest
+			if slash := strings.index_byte(rest, '/'); slash >= 0 {
+				comp, rest = rest[:slash], rest[slash + 1:]
+			} else if i < 2 {
+				return {}, false
 			}
+			v := _parse_hex_u16(comp) or_return
+			full := u32(1) << uint(4 * len(comp)) - 1
+			rgb[i] = u16(u32(v) * 0xffff / full)
 		}
+		return rgb, true
 	}
+	return {}, false
+}
 
-	return 0, 0, 0, false
+// _parse_color_payload: Term keeps 8 bits per component, the high byte of
+// the 16-bit value; a query answers that byte repeated (0xf0 → f0f0).
+_parse_color_payload :: proc(payload: string) -> (r, g, b: f32, ok: bool) {
+	rgb := _parse_color_spec(strings.trim_space(payload)) or_return
+	return f32(rgb[0] >> 8) / 255.0, f32(rgb[1] >> 8) / 255.0, f32(rgb[2] >> 8) / 255.0, true
 }
 
 // osc_color_handler handles OSC 10 (foreground color query), OSC 11 (background color query/set), and OSC 111 (reset).
