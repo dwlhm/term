@@ -8,7 +8,11 @@ import extension "../../src/core/terminal/extension"
 import "core:fmt"
 import "core:os"
 import "core:strings"
+import "core:sync"
+import "core:sys/posix"
 import "core:testing"
+import "core:thread"
+import "core:time"
 
 // One RGBA pixel (10,20,30,255), the same pixel as RGB, as zlib, as PNG.
 @(private = "file") PX_RGBA :: "ChQe/w=="
@@ -141,7 +145,34 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		feed(c, apc("a=t,i=1,t=f,f=32,s=1,v=1", b64("/dev/zero")))
 		return image(c, 1) == nil
 	}},
-	{id = "kgp.t.file-check-before-open", spec = "path checks should run before the file is opened", gap = "the file is opened, then its type checked (a FIFO open may block)", run = nil},
+	{id = "kgp.t.file-check-before-open", spec = "path checks should run before the file is opened (a FIFO must not block the terminal)",
+	 gap = "the file is opened, then its type checked (a FIFO open may block)", run = proc(c: ^Ctx) -> bool {
+		path := temp_file("tty-graphics-protocol-conf-fifo", nil)
+		cpath := strings.clone_to_cstring(path, context.temp_allocator)
+		posix.unlink(cpath)
+		if posix.mkfifo(cpath, {.IRUSR, .IWUSR}) != .OK do return false
+		defer posix.unlink(cpath)
+
+		Job :: struct { c: ^Ctx, seq: string, done: bool }
+		job := Job{c = c, seq = apc("a=t,i=1,t=f,f=32,s=1,v=1", b64(path))}
+		thr := thread.create_and_start_with_poly_data(&job, proc(j: ^Job) {
+			feed(j.c, j.seq)
+			sync.atomic_store(&j.done, true)
+		})
+		for _ in 0..<100 {
+			if sync.atomic_load(&job.done) do break
+			time.sleep(10 * time.Millisecond)
+		}
+		finished := sync.atomic_load(&job.done)
+		if !finished {
+			// The feed is stuck in open(): a writer releases it so the test ends.
+			c.why = "feeding the FIFO path blocked the parser for 1 s"
+			if fd := posix.open(cpath, {.WRONLY, .NONBLOCK}); fd >= 0 do posix.close(fd)
+		}
+		thread.join(thr)
+		thread.destroy(thr)
+		return finished && image(c, 1) == nil
+	}},
 	{id = "kgp.t.file-read-error", spec = "every read failure answers one identical error (kitty: EBADF)", gap = "a failed read answers nothing", run = proc(c: ^Ctx) -> bool {
 		r := ask(c, apc("a=t,i=1,t=f,f=32,s=1,v=1", b64("/nonexistent/tty-graphics-protocol")))
 		return strings.has_prefix(r, "\x1b_Gi=1;E")
