@@ -10,6 +10,7 @@ import grid "grid"
 import parser "parser"
 
 Cursor_Shape :: parser.Cursor_Shape
+VERSION :: parser.TERM_VERSION
 Cell_Flag    :: cell.Cell_Flag
 Style_Flag   :: cell.Style_Flag
 

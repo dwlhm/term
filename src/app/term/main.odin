@@ -17,6 +17,7 @@ import plat_font "../../platform/font"
 import proto "../../features/session_proto"
 import plat_ipc "../../platform/ipc"
 import contract "../../core/render/contract"
+import core_terminal "../../core/terminal"
 import damage "../../core/terminal/damage"
 import wgpu_backend "../../platform/gpu/wgpu"
 import tabs_feat "../../features/tabs"
@@ -26,7 +27,7 @@ import sess_feat "../../features/session"
 import client_feat "../../features/session_client"
 import telemetry "../../features/telemetry"
 
-VERSION: string : "2.1.1"
+VERSION: string : core_terminal.VERSION
 
 Term_App :: struct {
 	config:        App_Config,

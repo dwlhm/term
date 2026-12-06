@@ -78,6 +78,10 @@ MAX_CSI_PARAMS      :: 16
 // OSC payloads (clipboard OSC 52, OSC 8 hyperlinks, shell integration) are
 // allowed to grow well past a single cell row, but never without a ceiling.
 MAX_OSC_BUFFER      :: 1 * 1024 * 1024
+
+// TERM_VERSION is Term's version: what `term --version` prints and what the
+// terminal reports to programs (XTVERSION). The one place to bump it.
+TERM_VERSION :: "2.1.1"
 MAX_APC_BUFFER      :: 16777216
 MAX_DCS_BUFFER      :: 16777216
 MAX_RESPONSE_BUFFER :: 1024
