@@ -227,11 +227,11 @@ _kitty_load_shm :: proc(state: ^Kitty_Extension, shm_name: string) -> (pixels: [
 
 // _kitty_parse_ctrl_params extracts control key-value pairs from a Kitty graphics control string.
 _kitty_parse_ctrl_params :: proc(state: ^Kitty_Extension, ctrl_str: string) -> (action: u8, more: u8) {
-	if state == nil do return 'T', 0
+	if state == nil do return 't', 0
 
 	is_chunk_continuation := state.in_chunk_transmission || len(state.chunk_buf) > 0
 	if !is_chunk_continuation {
-		state.current_action = 'T'
+		state.current_action = 't' // a missing: the spec's default, t
 		state.current_id = 0
 	}
 	// Keys may come in any order, but c, r, s, v, X and Y mean different

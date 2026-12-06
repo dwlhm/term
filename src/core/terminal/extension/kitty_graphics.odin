@@ -108,22 +108,27 @@ _parse_signed_val :: proc(s: string) -> int {
 	return int(val) if ok && val >= i64(min(i32)) && val <= i64(max(i32)) else 0
 }
 
-_kitty_handle_query :: proc(state: ^Kitty_Extension, term: rawptr, img_id: u32, is_query_action: bool = false) -> bool {
+// A command answers only when it names its image (kitty: `if (g->id ||
+// g->image_number)`), and q silences it: q=1 every OK, q=2 every reply
+// (kitty: `if (is_ok_response || g->quiet > 1) return NULL`). Both replies
+// below go through that gate.
+
+// _kitty_reply_ok answers OK for img_id, naming p when a placement was given.
+_kitty_reply_ok :: proc(state: ^Kitty_Extension, term: rawptr, img_id: u32) -> bool {
 	if state == nil || state.responder == nil || term == nil do return false
-	if img_id == 0 && !is_query_action do return false
+	if img_id == 0 || state.current_quiet >= 1 do return false
 	resp: string
 	if state.current_placement > 0 {
 		resp = fmt.tprintf("\x1b_Gi=%d,p=%d;OK\x1b\\", img_id, state.current_placement)
-	} else if img_id > 0 {
-		resp = fmt.tprintf("\x1b_Gi=%d;OK\x1b\\", img_id)
 	} else {
-		resp = "\x1b_Gi=0;OK\x1b\\"
+		resp = fmt.tprintf("\x1b_Gi=%d;OK\x1b\\", img_id)
 	}
 	return state.responder(term, transmute([]u8)resp)
 }
 
 _kitty_respond_error :: proc(state: ^Kitty_Extension, term: rawptr, img_id: u32, code: Kitty_Error_Code) -> bool {
 	if state == nil || state.responder == nil || term == nil do return false
+	if img_id == 0 || state.current_quiet >= 2 do return false
 	name := kitty_error_name(code)
 	if len(name) == 0 do return false
 	resp := fmt.tprintf("\x1b_Gi=%d;%s\x1b\\", img_id, name)
@@ -241,7 +246,7 @@ _kitty_reset_ctrl_state :: proc(state: ^Kitty_Extension) {
 	state.current_compression = 0
 	state.current_virtual, state.current_cursor_move, state.current_quiet, state.current_shm_size = 0, 0, 0, 0
 	state.current_read_failed = false
-	state.current_action = 'T'
+	state.current_action = 't' // the spec's default for a
 	state.current_id = 0
 	state.current_placement = 0
 	state.in_chunk_transmission = false
@@ -317,7 +322,7 @@ _kitty_finish_transmission :: proc(state: ^Kitty_Extension, term: rawptr, place:
 	// Ownership of `px` transfers to the image store only on success.
 	if !_kitty_store_image(state, img_id, w, h, px, term, place) {
 		delete(px, state.allocator)
-		_kitty_respond_error(state, term, img_id, .Out_Of_Space)
+		_kitty_respond_error(state, term, state.current_id, .Out_Of_Space)
 		return false
 	}
 	return true
@@ -356,9 +361,9 @@ kitty_graphics_handle_apc :: proc(ext: ^Terminal_Extension, payload: []u8, term:
 
 	switch action {
 	case 'q':
-		ok := _kitty_handle_query(state, term, img_id, is_query_action = true)
+		_kitty_reply_ok(state, term, img_id)
 		_kitty_reset_ctrl_state(state)
-		return ok
+		return true
 	case 'd':
 		cur_c, cur_r := 0, 0
 		if state.cursor_provider != nil && term != nil {
@@ -375,12 +380,12 @@ kitty_graphics_handle_apc :: proc(ext: ^Terminal_Extension, payload: []u8, term:
 			cell_x = state.current_src_x,
 			cell_y = state.current_src_y,
 		)
-		if state.current_quiet == 0 && img_id > 0 do _kitty_handle_query(state, term, img_id)
+		_kitty_reply_ok(state, term, img_id)
 		_kitty_reset_ctrl_state(state)
 		return true
 	case 'p':
 		_kitty_handle_put(state, term, img_id)
-		if state.current_quiet == 0 && img_id > 0 do _kitty_handle_query(state, term, img_id)
+		_kitty_reply_ok(state, term, img_id)
 		_kitty_reset_ctrl_state(state)
 		return true
 	case 'f':
@@ -391,14 +396,14 @@ kitty_graphics_handle_apc :: proc(ext: ^Terminal_Extension, payload: []u8, term:
 		if more == 0 {
 			finish_id := state.current_id
 			stored := _kitty_finish_frame_transmission(state, term, finish_id)
-			if stored && state.current_quiet == 0 && finish_id > 0 do _kitty_handle_query(state, term, finish_id)
+			if stored do _kitty_reply_ok(state, term, finish_id)
 			_kitty_reset_ctrl_state(state)
 		}
 		return true
 	case 'a':
 		img := _kitty_find_image(state, img_id)
 		if img != nil do _kitty_handle_anim_ctrl(state, img)
-		if state.current_quiet == 0 && img_id > 0 do _kitty_handle_query(state, term, img_id)
+		_kitty_reply_ok(state, term, img_id)
 		_kitty_reset_ctrl_state(state)
 		return true
 	case 't', 'T':
@@ -409,7 +414,7 @@ kitty_graphics_handle_apc :: proc(ext: ^Terminal_Extension, payload: []u8, term:
 		if more == 0 {
 			finish_id := state.current_id
 			stored := _kitty_finish_transmission(state, term, place = (action == 'T'))
-			if stored && state.current_quiet == 0 && finish_id > 0 do _kitty_handle_query(state, term, finish_id)
+			if stored do _kitty_reply_ok(state, term, finish_id)
 			_kitty_reset_ctrl_state(state)
 		}
 		return true
