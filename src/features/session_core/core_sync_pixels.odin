@@ -94,7 +94,7 @@ _pixels_stream :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach) {
 		wire.encode_pixels({hash = h, total = u32(len(px)), offset = u32(a.px_off), bytes = px[a.px_off:][:n]}, &c.frame_out)
 		wire.end_message(&c.frame_out, at)
 		if !ipc.server_stream_data(&c.srv, a.peer, a.channel, c.frame_out[:]) {
-			_ = ss.sync_new_epoch(a.sync) // the backlog went: as for a frame (core_sync.odin)
+			_ = ss.sync_lost(a.sync) // the backlog went: as for a frame (core_sync.odin)
 			a.px_off = 0                  // and with it the chunks sent so far
 			return
 		}

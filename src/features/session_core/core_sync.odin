@@ -93,7 +93,7 @@ _sync_send :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach) {
 	a.frame_gen = s.gen
 	// A frame that does not fit behind the backlog has the backlog dropped, so
 	// the viewer misses frames: the next one starts a new epoch.
-	if !ipc.server_stream_data(&c.srv, a.peer, a.channel, c.frame_out[:]) do _ = ss.sync_new_epoch(a.sync)
+	if !ipc.server_stream_data(&c.srv, a.peer, a.channel, c.frame_out[:]) do _ = ss.sync_lost(a.sync)
 }
 
 // core_sync_input handles what a state-sync viewer sends on its attach

@@ -113,6 +113,14 @@ sync_new_epoch :: proc(s: ^Attach_Sync) -> Error {
 	return .None
 }
 
+// sync_lost: the frames sent so far went with a dropped backlog. The client
+// never gets them, so never acknowledges them: none is in flight any more,
+// and the next frame starts a new epoch.
+sync_lost :: proc(s: ^Attach_Sync) -> Error {
+	s.acked = s.last_seq
+	return sync_new_epoch(s)
+}
+
 // sync_request_history: the client asked for lines [from, to); the next
 // frames carry them (the latest request replaces an unfinished one).
 sync_request_history :: proc(s: ^Attach_Sync, from, to: Line) -> Error {
