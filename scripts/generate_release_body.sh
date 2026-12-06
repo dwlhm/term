@@ -92,7 +92,7 @@ fi
 cat <<EOF >> "$OUTPUT_FILE"
 ## 🚀 Key Highlights & Architectural Marvels
 
-- **⚡ Steady-State Zero Allocations**: After initialization, normal frame cycles perform zero heap allocations. Input rings, EGC grapheme clusters ($256 \times 4$), shape cache, and GPU atlas slots are pre-allocated.
+- **⚡ Steady-State Zero Allocations**: After initialization, normal frame cycles perform zero heap allocations. Input rings, EGC grapheme clusters (\$256 \times 4$), shape cache, and GPU atlas slots are pre-allocated.
 - **🎨 Full Kitty Graphics Protocol**: Authoritative lifecycle implementation supporting direct inline (\`t=d\`), temp file (\`t=f\`), and POSIX Shared Memory (\`t=s\`) with high-fidelity HiDPI coordinate scaling, sub-rectangle clipping, and leak-free cache eviction.
 - **🎮 Adaptive 3-Strategy GPU Rendering**: Dynamically evaluates work complexity in ~36 ns per frame to route passes across **Instance Strategy** (sparse typing/cursor), **Compute Tile Strategy** (dense full-row output), and **Fullscreen Strategy** (mass refresh).
 - **🪟 Interactive Split Panes & Dragging**: Dynamic split divider dragging, live viewport resizing, and automatic working directory (CWD) inheritance.
