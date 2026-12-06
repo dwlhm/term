@@ -5,6 +5,7 @@ package feature_session_core
 
 import proto "../session_proto"
 import ipc "../../platform/ipc"
+import pi "../../platform/procinfo"
 
 core_queue_dispatch_tell :: proc(s: ^Core_Session, m: proto.Queue_Tell_Request, from: u32, sender: Queue_Worker_Id, now: i64) -> (^Queue_Task, u32, Queue_Err) {
 	switch m.action {
@@ -22,6 +23,18 @@ core_queue_dispatch_tell :: proc(s: ^Core_Session, m: proto.Queue_Tell_Request, 
 		return t, 0, err
 	}
 	return nil, 0, .Bad_Request
+}
+
+// core_viewer_speaks_for: v may act as session x (a TELL's from, a claim's
+// worker): its process runs inside x's program (found by walking parent pids,
+// like a guest's tree) or it has control of x. Sight of x is not enough.
+core_viewer_speaks_for :: proc(v: ^Core_Viewer, x: ^Core_Session) -> bool {
+	if core_viewer_allows(v, .Act, x) do return true
+	prog := x.sess.info.pid
+	if v.pid <= 0 || prog <= 0 || x.exited do return false
+	chain: [CORE_GUEST_DEPTH]pi.Proc_Id
+	for a in chain[:pi.proc_ancestors(v.pid, chain[:])] do if a.pid == prog do return true
+	return false
 }
 
 // core_queue_may_cancel: v sent task seq (its principal) or controls s.
@@ -59,7 +72,7 @@ core_queue_check_from :: proc(c: ^Core, req: ^ipc.Request, v: ^Core_Viewer, from
 	if from == 0 do return 0, true
 	fs := core_session_find(c, from)
 	if fs == nil do return 0, true
-	if !core_viewer_may_read(v, fs) {
+	if !core_viewer_speaks_for(v, fs) {
 		core_viewer_fail(c, req, .Forbidden, "this client may not speak for that session")
 		return 0, false
 	}
@@ -73,7 +86,7 @@ core_queue_check_worker :: proc(c: ^Core, req: ^ipc.Request, v: ^Core_Viewer, ws
 		core_viewer_fail(c, req, .Not_Found if ws == nil else .Exited, "worker session is not alive")
 		return 0, false
 	}
-	if !core_viewer_may_read(v, ws) {
+	if !core_viewer_speaks_for(v, ws) {
 		core_viewer_fail(c, req, .Forbidden, "this client may not claim for that session")
 		return 0, false
 	}
