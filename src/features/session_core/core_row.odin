@@ -21,6 +21,7 @@ core_row_get :: proc(c: ^Core, s: ^Core_Session, title_buf: []u8) -> proto.Sessi
 	if sess != nil do session.session_set_command(sess, cmd)
 	p := &sess.term.parser if sess != nil else nil
 	n := core_requests_counts(c, s.id)
+	osc7 := session.session_get_cwd_path(sess)
 	return {
 		id              = s.id,
 		state           = s.sm.state,
@@ -44,7 +45,7 @@ core_row_get :: proc(c: ^Core, s: ^Core_Session, title_buf: []u8) -> proto.Sessi
 		name            = core_session_name(s),
 		process         = process,
 		command         = cmd,
-		cwd             = session.session_get_cwd_path(sess) if sess.cwd_len > 0 else session.session_process_cwd(sess),
+		cwd             = osc7 if len(osc7) > 0 else session.session_process_cwd(sess),
 		title           = session.session_resolve_title(sess, title_buf, "Shell"),
 		status          = extension.program_status_msg(&sess.program_status),
 		app             = extension.program_status_app(&s.sm.report),

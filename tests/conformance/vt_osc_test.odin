@@ -244,7 +244,7 @@ OSC_CASES := [?]Case{
 		feed(c, "\x1b]7;file://host/tmp/dir\x07")
 		return session.session_get_cwd_path(c.sess) == "/tmp/dir"
 	}},
-	{id = "osc7.percent-decoded", gap = "the path is used without percent-decoding", spec = "the path is percent-encoded", run = proc(c: ^Ctx) -> bool {
+	{id = "osc7.percent-decoded", spec = "the path is percent-encoded", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]7;file://host/tmp/a%20b\x07")
 		return session.session_get_cwd_path(c.sess) == "/tmp/a b"
 	}},
@@ -252,7 +252,7 @@ OSC_CASES := [?]Case{
 		feed(c, "\x1b]7;file:///tmp/dir\x07")
 		return session.session_get_cwd_path(c.sess) == "/tmp/dir"
 	}},
-	{id = "osc7.utf8-percent", spec = "percent-encoded UTF-8 decodes to the bytes", gap = "the path is used without percent-decoding", run = proc(c: ^Ctx) -> bool {
+	{id = "osc7.utf8-percent", spec = "percent-encoded UTF-8 decodes to the bytes", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]7;file://host/tmp/caf%C3%A9\x07")
 		return session.session_get_cwd_path(c.sess) == "/tmp/caf\u00e9"
 	}},

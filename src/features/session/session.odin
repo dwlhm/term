@@ -47,8 +47,9 @@ Terminal_Session :: struct {
 	command_buf:     [proto.ROW_COMMAND_MAX]u8,
 	command_len:     int,
 	scroll_offset:   int,
-	cwd_buf:         [512]u8,
+	cwd_buf:         [512]u8, // OSC 7 as sent (a file:// URL); the one source of the cwd
 	cwd_len:         int,
+	cwd_path_buf:    [512]u8, // scratch for session_get_cwd_path's decoded path
 	custom_bg:       [4]f32,
 	has_custom_bg:   bool,
 	pointer_shape_buf: [32]u8,
@@ -162,6 +163,48 @@ _osc_cwd_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_p
 	sess.cwd_len = min(len(payload), len(sess.cwd_buf))
 	copy(sess.cwd_buf[:sess.cwd_len], payload[:sess.cwd_len])
 	return true
+}
+
+// osc7_path writes the filesystem path an OSC 7 payload names into out and
+// returns its length. A file://host/path URL (RFC 8089) loses its scheme and
+// host and is percent-decoded; anything else is taken as a plain path. 0 when
+// it names no usable path: no path part, a decoded NUL, or longer than out.
+osc7_path :: proc(payload: string, out: []u8) -> int {
+	path := payload
+	url := strings.has_prefix(path, "file://")
+	if url {
+		rest := path[len("file://"):]
+		slash := strings.index_byte(rest, '/')
+		if slash < 0 do return 0
+		path = rest[slash:]
+	}
+	n := 0
+	for i := 0; i < len(path); {
+		b := path[i]
+		i += 1
+		if url && b == '%' && i + 2 <= len(path) {
+			hi, hi_ok := _hex_value(path[i])
+			lo, lo_ok := _hex_value(path[i + 1])
+			if hi_ok && lo_ok {
+				b = hi << 4 | lo
+				i += 2
+			}
+		}
+		if b == 0 || n >= len(out) do return 0
+		out[n] = b
+		n += 1
+	}
+	return n
+}
+
+@(private = "file")
+_hex_value :: proc(c: u8) -> (u8, bool) {
+	switch c {
+	case '0'..='9': return c - '0', true
+	case 'a'..='f': return c - 'a' + 10, true
+	case 'A'..='F': return c - 'A' + 10, true
+	}
+	return 0, false
 }
 
 _osc_133_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr) -> bool {
@@ -424,19 +467,12 @@ session_get_cwd :: proc(sess: ^Terminal_Session) -> string {
 }
 
 // session_get_cwd_path returns the filesystem directory path from OSC 7,
-// stripping file://<hostname> prefix if present.
+// decoded (see osc7_path); "" when the shell named none. The string lives in
+// the session until the next call.
 session_get_cwd_path :: proc(sess: ^Terminal_Session) -> string {
-	raw := session_get_cwd(sess)
-	if len(raw) == 0 do return ""
-
-	if strings.has_prefix(raw, "file://") {
-		rest := raw[len("file://"):]
-		if slash_idx := strings.index_byte(rest, '/'); slash_idx >= 0 {
-			return rest[slash_idx:]
-		}
-		return rest
-	}
-	return raw
+	if sess == nil || sess.cwd_len == 0 do return ""
+	n := osc7_path(session_get_cwd(sess), sess.cwd_path_buf[:])
+	return string(sess.cwd_path_buf[:n])
 }
 
 session_is_in_prompt :: proc(sess: ^Terminal_Session) -> bool {

@@ -101,7 +101,8 @@ session_snapshot_make :: proc(
 	snap.pid = int(sess.info.pid)
 
 	// 2. Working directory
-	cwd_str := string(sess.cwd_buf[:sess.cwd_len]) if sess.cwd_len > 0 else session_process_cwd(sess)
+	cwd_str := session_get_cwd_path(sess)
+	if len(cwd_str) == 0 do cwd_str = session_process_cwd(sess)
 	if len(cwd_str) > 0 do snap.cwd = strings.clone(cwd_str, allocator)
 
 	// 3. Title
