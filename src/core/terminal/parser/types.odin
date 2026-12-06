@@ -62,6 +62,7 @@ Cursor :: struct {
 	saved_col:         int,
 	saved_origin_mode: bool,
 	saved_autowrap:    bool,
+	saved:             bool, // a DECSC (ESC 7, CSI s, ?1048 h, ?1049 h) ran since power-on/DECSTR
 	active_fg:    u8,
 	active_bg:    u8,
 	active_style: cell.Style_Flags,

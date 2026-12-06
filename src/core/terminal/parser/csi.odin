@@ -489,10 +489,7 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 			if p.declrmm {
 				_parser_handle_decslrm(p, g)
 			} else if p.csi_count == 0 {
-				p.cursor.saved_row = p.cursor.row
-				p.cursor.saved_col = p.cursor.col
-				p.cursor.saved_origin_mode = p.origin_mode
-				p.cursor.saved_autowrap = p.autowrap
+				_parser_save_cursor(p)
 			}
 		}
 
@@ -513,11 +510,7 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 			resp := fmt.bprintf(buf[:], "\x1b[?%du", parser_kitty_keyboard_flags(p))
 			parser_emit_response(p, transmute([]u8)resp)
 		case:
-			p.cursor.row = clamp(p.cursor.saved_row, 0, g.row_count - 1)
-			p.cursor.col = clamp(p.cursor.saved_col, 0, g.col_count - 1)
-			p.origin_mode = p.cursor.saved_origin_mode
-			p.autowrap = p.cursor.saved_autowrap
-			p.cursor.pending_wrap = false
+			_parser_restore_cursor(p, g)
 		}
 
 	case 'h': // SM - Set Mode
@@ -540,12 +533,11 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 					p.cursor.visible = true
 				case 69:
 					p.declrmm = true
+				case 1048: // xterm: save cursor as in DECSC
+					_parser_save_cursor(p)
 				case 47, 1047, 1049:
 					if !p.in_alt_screen {
-						if mode == 1049 {
-							p.cursor.saved_row = p.cursor.row
-							p.cursor.saved_col = p.cursor.col
-						}
+						if mode == 1049 do _parser_save_cursor(p)
 						p.in_alt_screen = true
 						p.cursor.pending_wrap = false
 						if p.on_alt_screen != nil do p.on_alt_screen(p.user_data, true, mode)
@@ -599,14 +591,13 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 						if p.on_alt_screen != nil do p.on_alt_screen(p.user_data, false, mode)
 						target_g := p.active_grid if p.active_grid != nil else g
 						p.in_alt_screen = false
-						if mode == 1049 {
-							p.cursor.row = clamp(p.cursor.saved_row, 0, target_g.row_count - 1)
-							p.cursor.col = clamp(p.cursor.saved_col, 0, target_g.col_count - 1)
-						}
+						if mode == 1049 do _parser_restore_cursor(p, target_g)
 						p.cursor.pending_wrap = false
 					} else if p.on_alt_screen != nil {
 						p.on_alt_screen(p.user_data, false, mode)
 					}
+				case 1048: // xterm: restore cursor as in DECRC
+					_parser_restore_cursor(p, g)
 				case 1004:
 					p.report_focus = false
 				case 1007:

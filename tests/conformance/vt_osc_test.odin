@@ -77,12 +77,12 @@ VT_MODES_CASES := [?]Case{
 		feed(c, "MAIN\x1b[?1047hALT\x1b[?1047l")
 		return row_text(c, 0, 4) == "MAIN"
 	}},
-	{id = "1048.save-cursor", spec = "?1048 h/l save and restore the cursor position as DECSC/DECRC", gap = "mode 1048 is not implemented", run = proc(c: ^Ctx) -> bool {
+	{id = "1048.save-cursor", spec = "?1048 h/l save and restore the cursor position as DECSC/DECRC", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[5;6H\x1b[?1048h\x1b[1;1H\x1b[?1048l")
 		row, col := cursor(c)
 		return row == 4 && col == 5
 	}},
-	{id = "1048.restores-origin-mode", spec = "?1048 l restores DECOM as DECRC does (VT510 DECSC: state of origin mode)", gap = "mode 1048 is not implemented", run = proc(c: ^Ctx) -> bool {
+	{id = "1048.restores-origin-mode", spec = "?1048 l restores DECOM as DECRC does (VT510 DECSC: state of origin mode)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[?1048h\x1b[5;10r\x1b[?6h\x1b[?1048l\x1b[1;1HX\x1b[r\x1b[?6l")
 		return at(c, 0, 0).char == 'X'
 	}},
@@ -94,7 +94,7 @@ VT_MODES_CASES := [?]Case{
 		feed(c, "MAIN\x1b[?1048h")
 		return !terminal.terminal_in_alt_screen(&c.sess.term) && row_text(c, 0, 4) == "MAIN"
 	}},
-	{id = "1048.decrqm", spec = "DECRQM ?1048 answers 1 or 2: the mode is recognised", gap = "mode 1048 is not implemented", run = proc(c: ^Ctx) -> bool {
+	{id = "1048.decrqm", spec = "DECRQM ?1048 answers 1 or 2: the mode is recognised", run = proc(c: ^Ctx) -> bool {
 		r := ask(c, "\x1b[?1048$p")
 		return r == "\x1b[?1048;1$y" || r == "\x1b[?1048;2$y"
 	}},

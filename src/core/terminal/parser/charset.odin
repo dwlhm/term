@@ -137,6 +137,27 @@ _parser_soft_reset :: proc(p: ^Parser, g: ^grid.Grid) {
 	p.report_focus = false
 	p.cursor.saved_row = 0
 	p.cursor.saved_col = 0
+	p.cursor.saved = false
+}
+
+// _parser_save_cursor is DECSC (VT510: cursor position, wrap flag, origin
+// mode). ESC 7, SCOSC (CSI s), ?1048 h and ?1049 h all save through it.
+_parser_save_cursor :: proc(p: ^Parser) {
+	p.cursor.saved_row = p.cursor.row
+	p.cursor.saved_col = p.cursor.col
+	p.cursor.saved_origin_mode = p.origin_mode
+	p.cursor.saved_autowrap = p.autowrap
+	p.cursor.saved = true
+}
+
+// _parser_restore_cursor is DECRC: it restores what _parser_save_cursor saved,
+// clamped to g, and clears the last-column flag.
+_parser_restore_cursor :: proc(p: ^Parser, g: ^grid.Grid) {
+	p.cursor.row = clamp(p.cursor.saved_row, 0, g.row_count - 1)
+	p.cursor.col = clamp(p.cursor.saved_col, 0, g.col_count - 1)
+	p.origin_mode = p.cursor.saved_origin_mode
+	p.autowrap = p.cursor.saved_autowrap
+	p.cursor.pending_wrap = false
 }
 
 // _parser_report_mode answers DECRQM/DECRQM-ANSI with the current mode state:
@@ -151,6 +172,9 @@ _parser_report_mode :: proc(p: ^Parser, mode: int) {
 		case 7: state = p.autowrap ? 1 : 2
 		case 25: state = p.cursor.visible ? 1 : 2
 		case 47, 1047, 1049: state = p.in_alt_screen ? 1 : 2
+		// 1048 is an action, not a state: like xterm (misc.c do_dec_rqm), it
+		// reports set once a cursor has been saved.
+		case 1048: state = p.cursor.saved ? 1 : 2
 		case 69: state = p.declrmm ? 1 : 2
 		case 1000, 1002, 1003:
 			enabled := p.mouse_mode != .None

@@ -109,6 +109,29 @@ test_decrqm_mode_reports :: proc(t: ^testing.T) {
 	testing.expect_value(t, string(buf[:n]), "\x1b[?7;1$y")
 }
 
+// ?1048 is an action, so DECRQM answers like xterm (misc.c do_dec_rqm):
+// set once any DECSC form saved the cursor, reset at power-on and after DECSTR.
+@test
+test_decrqm_1048_reports_saved_cursor :: proc(t: ^testing.T) {
+	terminal: term.Terminal
+	term.terminal_init(&terminal, 4, 40)
+	defer term.terminal_destroy(&terminal)
+	buf: [64]u8
+
+	steps := [?]struct{ feed, want: string }{
+		{"", "\x1b[?1048;2$y"},
+		{"\x1b7", "\x1b[?1048;1$y"},
+		{"\x1b[!p", "\x1b[?1048;2$y"},
+		{"\x1b[?1048h", "\x1b[?1048;1$y"},
+	}
+	for s in steps {
+		term.terminal_feed_string(&terminal, s.feed)
+		term.terminal_feed_string(&terminal, "\x1b[?1048$p")
+		n := term.terminal_drain_response(&terminal, buf[:])
+		testing.expect_value(t, string(buf[:n]), s.want)
+	}
+}
+
 @test
 test_origin_mode_decom :: proc(t: ^testing.T) {
 	terminal: term.Terminal

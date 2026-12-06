@@ -444,18 +444,11 @@ parser_parse_byte :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker, 
 			grid.grid_clear_history(target_g)
 			if p.on_clear != nil do p.on_clear(p.user_data, 3)
 			p.state = .Ground
-		case '7': // Save Cursor
-			p.cursor.saved_row = p.cursor.row
-			p.cursor.saved_col = p.cursor.col
-			p.cursor.saved_origin_mode = p.origin_mode
-			p.cursor.saved_autowrap = p.autowrap
+		case '7': // DECSC - Save Cursor
+			_parser_save_cursor(p)
 			p.state = .Ground
-		case '8': // Restore Cursor
-			p.cursor.row = clamp(p.cursor.saved_row, 0, g.row_count - 1)
-			p.cursor.col = clamp(p.cursor.saved_col, 0, g.col_count - 1)
-			p.origin_mode = p.cursor.saved_origin_mode
-			p.autowrap = p.cursor.saved_autowrap
-			p.cursor.pending_wrap = false
+		case '8': // DECRC - Restore Cursor
+			_parser_restore_cursor(p, g)
 			p.state = .Ground
 		case '=', '>': // DECKPAM / DECKPNM
 			p.keypad_app = b == '='
