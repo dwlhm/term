@@ -114,12 +114,37 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		if !gone do os.remove(path)
 		return image(c, 1) != nil && gone
 	}},
-	{id = "kgp.t.tempfile-name-guard", spec = "t=t deletes only files whose name contains tty-graphics-protocol",
+	{id = "kgp.t.tempfile-name-guard", spec = "t=t should delete only a temp-dir file whose path contains tty-graphics-protocol (security)",
 	 gap = "any direct child of TMPDIR is deleted", run = proc(c: ^Ctx) -> bool {
 		path := temp_file("term-conf-not-doomed", {10, 20, 30, 255})
 		defer os.remove(path)
 		feed(c, apc("a=t,i=1,t=t,f=32,s=1,v=1", b64(path)))
 		return os.exists(path)
+	}},
+
+	{id = "kgp.t.tempfile-unguarded-still-read", spec = "the guard only limits deletion: the file is still read", run = proc(c: ^Ctx) -> bool {
+		path := temp_file("term-conf-kept", {10, 20, 30, 255})
+		defer os.remove(path)
+		feed(c, apc("a=t,i=1,t=t,f=32,s=1,v=1", b64(path)))
+		return image(c, 1) != nil
+	}},
+	{id = "kgp.t.file-symlink", spec = "file media must follow symlinks", run = proc(c: ^Ctx) -> bool {
+		target := temp_file("tty-graphics-protocol-conf-target", {10, 20, 30, 255})
+		defer os.remove(target)
+		link := strings.concatenate({target, "-link"}, context.temp_allocator)
+		if os.symlink(target, link) != nil do return false
+		defer os.remove(link)
+		feed(c, apc("a=t,i=1,t=f,f=32,s=1,v=1", b64(link)))
+		return image(c, 1) != nil
+	}},
+	{id = "kgp.t.file-special-refused", spec = "special files must be refused (only regular files)", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,t=f,f=32,s=1,v=1", b64("/dev/zero")))
+		return image(c, 1) == nil
+	}},
+	{id = "kgp.t.file-check-before-open", spec = "path checks should run before the file is opened", gap = "the file is opened, then its type checked (a FIFO open may block)", run = nil},
+	{id = "kgp.t.file-read-error", spec = "every read failure answers one identical error (kitty: EBADF)", gap = "a failed read answers nothing", run = proc(c: ^Ctx) -> bool {
+		r := ask(c, apc("a=t,i=1,t=f,f=32,s=1,v=1", b64("/nonexistent/tty-graphics-protocol")))
+		return strings.has_prefix(r, "\x1b_Gi=1;E")
 	}},
 
 	// --- Responses and quiet ---------------------------------------------
