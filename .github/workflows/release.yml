@@ -27,6 +27,10 @@ jobs:
           repository: dwlhm/term-contrib
           path: term-contrib
 
+      - name: Keep term-contrib out of the release version check
+        # resolve_version.py refuses a dirty tree; the checkout above is not ours.
+        run: echo "term-contrib/" >> .git/info/exclude
+
       - name: Install Nix
         uses: cachix/install-nix-action@v31
 

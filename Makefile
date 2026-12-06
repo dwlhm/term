@@ -7,7 +7,13 @@ GIT_COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 GIT_DIRTY ?= $(shell git diff --quiet 2>/dev/null || echo "-dirty")
 # The git tag is the version's only source (scripts/resolve_version.py).
 ifeq ($(origin TERM_VERSION),undefined)
-TERM_VERSION := $(shell python3 -I scripts/resolve_version.py --print 2>/dev/null || echo 0.0.0-dev)
+TERM_VERSION := $(shell python3 -I scripts/resolve_version.py --print 2>/dev/null)
+ifeq ($(TERM_VERSION),)
+ifneq ($(TERM_RELEASE_TAG),)
+$(error version: scripts/resolve_version.py could not resolve release tag $(TERM_RELEASE_TAG) (tag at HEAD, clean tree?))
+endif
+TERM_VERSION := 0.0.0-dev
+endif
 endif
 
 ifeq ($(UNAME_S),Darwin)
