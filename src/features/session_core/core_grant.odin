@@ -144,6 +144,11 @@ core_viewer_narrow :: proc(c: ^Core, req: ^ipc.Request) {
 		_narrow_deny(c, req, v, "a remote connection cannot become local")
 		return
 	}
+	// Its guests joined as Local and would stay so: they never turn Remote with it.
+	if m.remote && v.guest_kind == .Local && core_guest_registered_by(&c.guests, v.peer) {
+		_narrow_deny(c, req, v, "a connection with live guests cannot become remote")
+		return
+	}
 	left := proto.contract_remaining(v.contract, time.Duration(_now() - v.granted_at))
 	if !proto.contract_within(m.contract, left, kind_after) {
 		_narrow_deny(c, req, v, "a client may only narrow its grant")

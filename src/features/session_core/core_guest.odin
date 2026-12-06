@@ -23,6 +23,8 @@ Core_Guest :: struct {
 	proc_id:    pi.Proc_Id,
 	name:       Principal,
 	parent:     u32, // the guest that registered it; 0 = the local owner
+	kind:       proto.Guest_Kind, // the registering connection's: its processes join as remote as it was
+	by:         ipc.Peer, // the connection that registered it
 	granted_at: i64,
 	contract:   proto.Contract, // lives in keep
 	keep:       proto.Contract_Keep,
@@ -51,6 +53,13 @@ core_guest_count :: proc(gs: ^Core_Guests) -> (n: int) {
 	return
 }
 
+// core_guest_registered_by: a live guest that connection peer registered.
+core_guest_registered_by :: proc(gs: ^Core_Guests, peer: ipc.Peer) -> bool {
+	core_guest_sweep(gs)
+	for &g in gs.items do if g.used && g.by == peer do return true
+	return false
+}
+
 core_guest_by_id :: proc(gs: ^Core_Guests, id: u32) -> ^Core_Guest {
 	if id == 0 do return nil
 	for &g in gs.items do if g.used && g.id == id do return &g
@@ -67,13 +76,14 @@ core_guest_find :: proc(gs: ^Core_Guests, ancestors: []pi.Proc_Id) -> ^Core_Gues
 }
 
 // core_guest_add registers an instance with contract (kept in the entry).
-core_guest_add :: proc(gs: ^Core_Guests, id: pi.Proc_Id, name: string, parent: u32, contract: proto.Contract, now: i64) -> (g: ^Core_Guest, err: Guest_Add_Error) {
+core_guest_add :: proc(gs: ^Core_Guests, id: pi.Proc_Id, name: string, by: ^Core_Viewer, contract: proto.Contract, now: i64) -> (g: ^Core_Guest, err: Guest_Add_Error) {
 	for &slot in gs.items do if !slot.used {
 		kept, fits := proto.contract_keep(&slot.keep, contract)
 		if !fits do return nil, .Too_Big
 		gs.next_id += 1
 		slot.used, slot.id, slot.proc_id, slot.name = true, gs.next_id, id, principal_of(name)
-		slot.parent, slot.granted_at, slot.contract = parent, now, kept
+		slot.parent, slot.kind, slot.by = by.guest, by.guest_kind, by.peer
+		slot.granted_at, slot.contract = now, kept
 		return &slot, .None
 	}
 	return nil, .Full
@@ -88,7 +98,7 @@ core_guest_join :: proc(gs: ^Core_Guests, v: ^Core_Viewer) {
 	if g == nil do return
 	kept, fits := proto.contract_keep(&v.keep, g.contract)
 	v.contract = kept if fits else CORE_CONTRACT_NONE
-	v.local, v.principal, v.granted_at, v.guest = false, g.name, g.granted_at, g.id
+	v.local, v.principal, v.granted_at, v.guest, v.guest_kind = false, g.name, g.granted_at, g.id, g.kind
 }
 
 // core_guest_effective: what a guest registered by v may hold: the contract
@@ -117,7 +127,7 @@ core_viewer_guest_start :: proc(c: ^Core, req: ^ipc.Request) {
 		return
 	}
 	now := _now()
-	g, err := core_guest_add(&c.guests, {i32(m.pid), m.start_ns}, m.name, v.guest, core_guest_effective(v, m.contract, now), now)
+	g, err := core_guest_add(&c.guests, {i32(m.pid), m.start_ns}, m.name, v, core_guest_effective(v, m.contract, now), now)
 	switch err {
 	case .Full: core_viewer_fail(c, req, .Busy, "no free guest slot")
 	case .Too_Big: core_viewer_fail(c, req, .Bad_Request, "the contract names more than a core keeps")

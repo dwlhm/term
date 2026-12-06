@@ -34,6 +34,11 @@ _viewer_at :: proc(pid: i32) -> ^core.Core_Viewer {
 	return v
 }
 
+
+// The local owner registers them: Local, no parent guest.
+@(private = "file")
+_owner := core.Core_Viewer{guest_kind = .Local, local = true}
+
 @(test)
 test_guest_join_follows_the_process_instance_not_the_pid :: proc(t: ^testing.T) {
 	child, id, ok := _sleeper(t)
@@ -44,7 +49,7 @@ test_guest_join_follows_the_process_instance_not_the_pid :: proc(t: ^testing.T) 
 	scratch: proto.Contract_Scratch
 	narrow := proto.narrow_contract(false, false, true, nil, 0, false, &scratch)
 	stale := pi.Proc_Id{id.pid, id.start_ns + 1} // the pid, reused by another process
-	_, err := core.core_guest_add(gs, stale, "old", 0, narrow, 0)
+	_, err := core.core_guest_add(gs, stale, "old", &_owner, narrow, 0)
 	testing.expect_value(t, err, core.Guest_Add_Error.None)
 	testing.expect(t, core.core_guest_find(gs, {id}) == nil, "the same pid at another start time is no match")
 	v := _viewer_at(id.pid)
@@ -53,7 +58,7 @@ test_guest_join_follows_the_process_instance_not_the_pid :: proc(t: ^testing.T) 
 	testing.expect(t, v.local && v.guest == 0, "a reused pid inherits nothing")
 	testing.expect_value(t, core.core_guest_count(gs), 0)
 
-	g, _ := core.core_guest_add(gs, id, "live", 0, narrow, 0)
+	g, _ := core.core_guest_add(gs, id, "live", &_owner, narrow, 0)
 	testing.expect(t, core.core_guest_find(gs, {{pid = 1, start_ns = 1}, id}) == g, "an ancestor instance matches")
 	core.core_guest_join(gs, v)
 	testing.expect(t, !v.local && v.guest == g.id, "the live instance's process joins as its guest")
@@ -68,7 +73,7 @@ test_guest_ends_with_its_process_and_an_unknown_pid_stays_local :: proc(t: ^test
 	gs := new(core.Core_Guests)
 	defer free(gs)
 	scratch: proto.Contract_Scratch
-	_, err := core.core_guest_add(gs, id, "gone", 0, proto.narrow_contract(false, false, true, nil, 0, false, &scratch), 0)
+	_, err := core.core_guest_add(gs, id, "gone", &_owner, proto.narrow_contract(false, false, true, nil, 0, false, &scratch), 0)
 	testing.expect_value(t, err, core.Guest_Add_Error.None)
 	core.core_guest_sweep(gs)
 	testing.expect_value(t, core.core_guest_count(gs), 1)
@@ -86,7 +91,7 @@ test_guest_unknown_pid_keeps_the_local_grant_and_a_full_registry_is_busy :: proc
 	_, start_ns, _ := pi.proc_info(self)
 	scratch: proto.Contract_Scratch
 	narrow := proto.narrow_contract(false, false, true, nil, 0, false, &scratch)
-	_, err := core.core_guest_add(gs, {self, start_ns}, "me", 0, narrow, 0)
+	_, err := core.core_guest_add(gs, {self, start_ns}, "me", &_owner, narrow, 0)
 	testing.expect_value(t, err, core.Guest_Add_Error.None)
 	unknown := _viewer_at(0)
 	defer free(unknown)
@@ -96,8 +101,8 @@ test_guest_unknown_pid_keeps_the_local_grant_and_a_full_registry_is_busy :: proc
 	defer free(known)
 	core.core_guest_join(gs, known)
 	testing.expect(t, !known.local && known.guest != 0, "the same process with a known pid is its guest")
-	for i in 1 ..< core.CORE_MAX_GUESTS do core.core_guest_add(gs, {i32(i) + 1_000_000, 1}, "x", 0, narrow, 0)
-	_, err = core.core_guest_add(gs, {1_000_000, 1}, "one more", 0, narrow, 0)
+	for i in 1 ..< core.CORE_MAX_GUESTS do core.core_guest_add(gs, {i32(i) + 1_000_000, 1}, "x", &_owner, narrow, 0)
+	_, err = core.core_guest_add(gs, {1_000_000, 1}, "one more", &_owner, narrow, 0)
 	testing.expect_value(t, err, core.Guest_Add_Error.Full)
 }
 

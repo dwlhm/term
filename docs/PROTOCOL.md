@@ -104,8 +104,9 @@ so it is named once; it is ≤ 64 bytes of text without control characters
 and never `local` (else 3). A transport names it before handing the
 connection to an adapter (see Transports). `remote=true` marks an inbound
 bridge: it turns a Local connection Remote for good (one way only — a later
-`remote=false` fails 9), and an expiry with local only never grants anything
-to that connection. Every request is then checked: CREATE needs
+`remote=false` fails 9; so does `remote=true` from a connection that has
+registered a guest still alive, which would stay Local), and an expiry with
+local only never grants anything to that connection. Every request is then checked: CREATE needs
 create; reading a session (ATTACH, READ, OBSERVE, WATCH, SNAPSHOT, SETTLE,
 ELEMENTS) needs it in scope; SEND, SIGNAL, ACT, SESSION_SIZE, LEASE, TELL,
 NEXT, UNLISTEN, ANSWER and PROGRESS need control as well; KILL needs a session of the
@@ -122,7 +123,8 @@ not verify it. It registers one process instance, its pid and its start time (a 
 pid is another instance), as a guest: a connection whose process is that
 instance or below it (a descendant, found by walking parent pids) joins with
 the guest's contract and acts as `name` (the rules of NARROW's principal,
-never empty), whatever else it asks for. Fails 3 when no live process has
+never empty), whatever else it asks for; it is Remote when the connection
+that registered the guest was. Fails 3 when no live process has
 that pid and start time (or the name is unusable), 9 when the sender is
 neither that process nor an ancestor of it, 5 when the core keeps its 32
 guests already. Like NARROW it needs no class, since it can only narrow: a
