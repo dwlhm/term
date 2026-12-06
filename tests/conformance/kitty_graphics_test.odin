@@ -178,6 +178,10 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		if r != "\x1b_Gi=1;EBADF\x1b\\" do c.why = fmt_q(r, "\x1b_Gi=1;EBADF\x1b\\")
 		return r == "\x1b_Gi=1;EBADF\x1b\\"
 	}},
+	{id = "kgp.t.no-ok-on-failure", spec = "OK only when the image loaded: a corrupt PNG never answers OK", gap = "OK is sent whether or not the image was stored", run = proc(c: ^Ctx) -> bool {
+		r := ask(c, apc("a=t,i=1,f=100", "iVBORw0KGgoAAAAA"))
+		return image(c, 1) == nil && !strings.contains(r, ";OK")
+	}},
 	{id = "kgp.t.file-read-error-identical", spec = "every read failure must answer one identical error", gap = "a failed read answers OK", run = proc(c: ^Ctx) -> bool {
 		missing := ask(c, apc("a=t,i=1,t=f,f=32,s=1,v=1", b64("/nonexistent/tty-graphics-protocol")))
 		special := ask(c, apc("a=t,i=1,t=f,f=32,s=1,v=1", b64("/dev/zero")))
