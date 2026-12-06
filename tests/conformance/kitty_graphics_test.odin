@@ -81,8 +81,28 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		feed(c, apc("i=1,f=32,s=1,v=1", PX_RGBA))
 		return image(c, 1) != nil && placements(c, 1) == 0
 	}},
+	{id = "kgp.T.chunked-keeps-action", spec = "later chunks carry only m: the first chunk's a=T still applies", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=T,i=1,f=32,s=1,v=1,q=2,m=1", "ChQe"))
+		feed(c, apc("m=0", "/w=="))
+		return image(c, 1) != nil && placements(c, 1) == 1
+	}},
+	{id = "kgp.t.default-action-chunked", spec = "a missing on the first chunk is t for the whole transfer",
+	 gap = "a missing is treated as T: the image is also displayed", run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("i=1,f=32,s=1,v=1,q=2,m=1", "ChQe"))
+		feed(c, apc("m=0", "/w=="))
+		return image(c, 1) != nil && placements(c, 1) == 0
+	}},
 	{id = "kgp.t.anonymous-silent", spec = "i=0 and no I: no response", run = proc(c: ^Ctx) -> bool {
 		return ask(c, apc("a=t,f=32,s=1,v=1", PX_RGBA)) == ""
+	}},
+	// kitty graphics.c finish_command_response_with_keys answers only
+	// `if (g->id || g->image_number)`: without i and I nothing is sent, errors included.
+	{id = "kgp.t.anonymous-error-silent", spec = "i=0 and no I: no error response either",
+	 gap = "errors answer i=0", run = proc(c: ^Ctx) -> bool {
+		bad_file := ask(c, apc("a=t,t=f,f=32,s=1,v=1", b64("/nonexistent/tty-graphics-protocol")))
+		no_image := ask(c, apc("a=f,f=32,s=1,v=1", PX_RED))
+		if bad_file != "" || no_image != "" do c.why = fmt.tprintf("got %q and %q, want none", bad_file, no_image)
+		return bad_file == "" && no_image == ""
 	}},
 	{id = "kgp.t.short-data-error", spec = "too little pixel data is an error (kitty: ENODATA)",
 	 gap = "a short raw payload is zero-filled and stored", run = proc(c: ^Ctx) -> bool {
@@ -201,7 +221,19 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		return strings.has_prefix(ask(c, apc("a=f,i=99,f=32,s=1,v=1,q=1", PX_RED)), "\x1b_Gi=99;E")
 	}},
 	{id = "kgp.q.2-no-errors", spec = "q=2 suppresses failure responses", gap = "errors are sent whatever q is", run = proc(c: ^Ctx) -> bool {
-		return ask(c, apc("a=f,i=99,f=32,s=1,v=1,q=2", PX_RED)) == ""
+		no_image := ask(c, apc("a=f,i=99,f=32,s=1,v=1,q=2", PX_RED))
+		bad_file := ask(c, apc("a=t,i=6,t=f,f=32,s=1,v=1,q=2", b64("/nonexistent/tty-graphics-protocol")))
+		if no_image != "" || bad_file != "" do c.why = fmt.tprintf("got %q and %q, want none", no_image, bad_file)
+		return no_image == "" && bad_file == ""
+	}},
+	// The spec's Unicode-placeholder section: "in quiet mode (q=2) so that there
+	// are no responses from the terminal"; kitty: `if (is_ok_response || g->quiet > 1) return NULL`.
+	{id = "kgp.q.2-no-ok", spec = "q=2 sends no response at all, OK included", run = proc(c: ^Ctx) -> bool {
+		return ask(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA)) == ""
+	}},
+	{id = "kgp.q.1-query-no-ok", spec = "q applies to every command: a=q with q=1 answers no OK",
+	 gap = "a=q answers whatever q is", run = proc(c: ^Ctx) -> bool {
+		return ask(c, apc("a=q,i=31,s=1,v=1,f=24,t=d,q=1", PX_RGB)) == ""
 	}},
 	{id = "kgp.p.with-placement-reply", spec = "reply names p when a placement id was given", run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
@@ -218,6 +250,10 @@ KITTY_GRAPHICS_CASES := [?]Case{
 	}},
 	{id = "kgp.a=q.validates", spec = "a=q answers an error for bad data", gap = "a=q answers OK without loading", run = proc(c: ^Ctx) -> bool {
 		return strings.has_prefix(ask(c, apc("a=q,i=32,s=2,v=2,f=24", PX_RGB)), "\x1b_Gi=32;E")
+	}},
+	{id = "kgp.a=q.no-id-silent", spec = "a=q needs i; without i or I the query is malformed and gets no reply",
+	 gap = "a=q without i answers i=0;OK", run = proc(c: ^Ctx) -> bool {
+		return ask(c, apc("a=q,s=1,v=1,f=24,t=d", PX_RGB)) == ""
 	}},
 	{id = "kgp.a=q.no-replace", spec = "a=q never replaces an image with the same id", run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
