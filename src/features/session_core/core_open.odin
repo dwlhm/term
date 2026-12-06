@@ -16,6 +16,7 @@ _remove_private_dir :: proc(c: ^Core) {
 	env: [256]u8
 	if v, _ := os.lookup_env(env[:], proto.SESSION_DIR_ENV); len(v) == 0 do return
 	ipc.server_close(&c.srv)
+	core_state_remove(c) // the dir goes: nothing is left to hand grants to
 	cbuf: [256]u8
 	copy(cbuf[:len(cbuf) - 1], c.dir)
 	for _ in 0..<50 {

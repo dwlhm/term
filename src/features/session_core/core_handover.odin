@@ -91,7 +91,7 @@ _snapshot_path :: proc(c: ^Core, buf: []u8, id: u32) -> (string, bool) {
 
 // _write_atomic writes temp + rename, mode 0600: a restart interrupted
 // mid-write never leaves half a file behind.
-@(private = "file")
+@(private)
 _write_atomic :: proc(path: string, data: []u8) {
 	tmp_buf: [256]u8
 	tmp := fmt.bprintf(tmp_buf[:], "%s.tmp", path)

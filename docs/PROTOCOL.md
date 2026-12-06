@@ -145,7 +145,11 @@ outside it, and a connection whose peer pid the transport cannot tell keeps
 the local grant (one whose process is already gone when the core meets it,
 so its tree cannot be told, gets nothing while any guest is registered); this is a guard against accidents and an audit trail
 (`grant log` shows `guest` with the pid), not a boundary against a hostile
-process of the same uid.
+process of the same uid. Guests, and each session's owner and name, outlive a
+core restart: the core keeps them in `grants.state` in the session dir
+(0600) and reads it back before it serves anyone; a guest whose process is
+gone is dropped then. A file it cannot read is moved to `grants.state.bad`,
+audited as `state_lost`, and the core starts with no guests.
 
 **Clients** (local transport only, else 9). `CLIENTS` (117) answers
 `CLIENTS_RESULT` (99): u32 n, then per client u32 id · u8 role · bool

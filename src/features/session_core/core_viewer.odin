@@ -68,6 +68,8 @@ _viewer_join :: proc(c: ^Core, peer: ipc.Peer, role: proto.Stream_Role, pid: i32
 			active_ns  = _now(),
 			pid        = pid,
 		}
+		guests := core_guest_count(&c.guests)
+		defer if core_guest_count(&c.guests) != guests do c.state_dirty = true // the join swept some
 		if core_guest_join(&c.guests, &v) == .Untraceable {
 			core_audit(c, {event = "deny", client = core_client_id(peer), principal = principal_text(&v.principal), pid = pid, reason = "the connecting process is gone: its tree cannot be told while guests are registered"})
 		}

@@ -109,6 +109,7 @@ _create :: proc(c: ^Core, req: ^ipc.Request) {
 		return
 	}
 	if v := core_viewer_of(c, req.peer); v != nil do s.owner = v.principal
+	c.state_dirty = true
 	s.notify = m.notify
 	if m.caps == 0 {
 		// Created for someone else to attach (`term session new`): no channel.

@@ -133,6 +133,7 @@ core_viewer_guest_start :: proc(c: ^Core, req: ^ipc.Request) {
 		return
 	}
 	core_guest_sweep(&c.guests)
+	c.state_dirty = true
 	if !_in_tree(v.pid, i32(m.pid)) {
 		reason := "a guest is the sender's own process or one it started"
 		core_audit(c, {event = "deny", client = core_client_id(v.peer), principal = principal_text(&v.principal), kind = req.kind, pid = i32(m.pid), reason = reason})

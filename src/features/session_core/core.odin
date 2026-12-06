@@ -139,6 +139,9 @@ Core :: struct {
 	sessions:    [CORE_MAX_SESSIONS]Core_Session,
 	viewers:     [CORE_MAX_VIEWERS]Core_Viewer,
 	guests:      Core_Guests, // core_guest.odin
+	kept:        [CORE_MAX_SESSIONS]Core_Kept_Session, // owners and names no holder handed over yet (core_grant_state.odin)
+	state_dirty: bool, // grants.state is behind: written at the end of the round
+	state_buf:   []u8, // grants.state as encoded (core_grant_state.odin)
 	lists:       [CORE_MAX_LISTS]Core_List,
 	watchers:    [CORE_MAX_WATCHERS]Core_Watcher,
 	settles:     [CORE_MAX_SETTLES]Core_Settle,
@@ -186,6 +189,7 @@ core_run :: proc() -> int {
 	_stop_open(c)
 	_install_stop_signals()
 	core_start_history()
+	core_state_load(c) // before anyone is served: the adoption below already serves viewers
 	core_adopt_holders(c)
 	if core_current_holder(c) < 0 && !core_start_holder(c) do return 1
 	c.empty_since = _now()
@@ -213,6 +217,7 @@ core_destroy :: proc(c: ^Core) {
 	for &s in c.sessions do if s.used do core_session_free(c, &s)
 	core_requests_destroy(&c.requests)
 	delete(c.replies)
+	delete(c.state_buf)
 	delete(c.paint)
 	delete(c.text)
 	delete(c.snap_runs)

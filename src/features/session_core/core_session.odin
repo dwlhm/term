@@ -62,6 +62,8 @@ core_session_create :: proc(c: ^Core, spec_payload: []u8, size: proto.Size_Msg) 
 	if hi < 0 do return nil
 	s := _session_new(c, core_session_new_id(c), hi, size)
 	if s == nil do return nil
+	core_state_forget(c, s.id) // a session no holder handed back left its id free
+	c.state_dirty = true
 	r := ipc.wire_reader(spec_payload)
 	spec: proto.Spawn_Msg
 	proto.dec_spawn(&r, &spec)
@@ -102,6 +104,7 @@ core_session_adopt :: proc(c: ^Core, hi: int, held: proto.Held_Session) {
 	}
 	s := _session_new(c, held.id, hi, held.size)
 	if s == nil do return
+	core_state_apply(c, s)
 	s.started_unix = held.started_unix
 	s.sess.info.pid = i32(held.pid)
 	if held.exited do core_session_exited(c, s, held.exit, "")
@@ -226,6 +229,7 @@ core_session_kill :: proc(c: ^Core, s: ^Core_Session) {
 	b := _i32_bytes(i32(id))
 	core_notify_session(c, s, proto.MSG_REMOVED, b[:])
 	core_session_free(c, s)
+	c.state_dirty = true
 }
 
 core_session_free :: proc(c: ^Core, s: ^Core_Session) {

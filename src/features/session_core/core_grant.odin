@@ -89,6 +89,7 @@ core_viewer_allowed :: proc(c: ^Core, req: ^ipc.Request) -> bool {
 	greq := core_viewer_guest_req(v, cls, id, owned, name)
 	if proto.contract_allows(v.contract, greq, v.guest_kind) {
 		core_viewer_spend(v, cls)
+		if v.guest != 0 do c.state_dirty = true // the guest's uses are kept
 		return true
 	}
 	cls_str := proto.GRANT_CLASSES[cls]
@@ -132,6 +133,7 @@ core_attach_allows :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, cls: pro
 		a.used_classes += {cls}
 		a.used_counts[cls] = core_viewer_uses(v)[cls]
 		core_viewer_spend(v, cls)
+		if v.guest != 0 do c.state_dirty = true
 	}
 	return true
 }
@@ -171,6 +173,7 @@ core_viewer_narrow :: proc(c: ^Core, req: ^ipc.Request) {
 		return
 	}
 	// Its guests joined as Local and would stay so: they never turn Remote with it.
+	c.state_dirty = true // core_guest_registered_by sweeps
 	if m.remote && v.guest_kind == .Local && core_guest_registered_by(&c.guests, v.peer) {
 		_narrow_deny(c, req, v, "a connection with live guests cannot become remote")
 		return

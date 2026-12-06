@@ -24,6 +24,7 @@ _core_step :: proc(c: ^Core) {
 	core_requests_due(c, _now())
 	core_pairing_tick(c, _now())
 	core_sync_flush(c)
+	core_state_save(c)
 }
 
 // _due_ns: the nearest deadline (a waiting LIST, a stitch step, a request,
