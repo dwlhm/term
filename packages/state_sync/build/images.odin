@@ -52,10 +52,9 @@ _define :: proc(b: ^_Builder, img: ^extension.Kitty_Image) -> ss.Image_Define {
 	} else {
 		frames = make([]ss.Image_Frame, len(anim.frames), b.allocator)
 		for &f, i in anim.frames {
-			// a=f data is RGBA as decoded
+			// Frames are stored whole and composited: each replaces the canvas.
 			frames[i] = _frame(f.pixels, f.width, f.height, 4)
-			frames[i].delay_ms, frames[i].composition = u32(max(f.duration_ms, 0)), f.composition
-			frames[i].x, frames[i].y = u32(max(f.offset_x, 0)), u32(max(f.offset_y, 0))
+			frames[i].delay_ms, frames[i].composition = u32(max(f.duration_ms, 0)), 1
 		}
 	}
 	d := ss.Image_Define{

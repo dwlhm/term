@@ -73,7 +73,10 @@ Kitty_Extension :: struct {
 	current_src_w, current_src_h:       int,
 	current_z:                          int,
 	current_frame_num, current_gap:     int,
-	current_composition:                u8,
+	current_composition:                u8,  // a=f X: 0 alpha blend, 1 overwrite
+	current_base_frame:                 int, // a=f c: frame the new frame starts from
+	current_edit_frame:                 int, // a=a r: frame whose gap z changes
+	current_frame_bg:                   u32, // a=f Y: RGBA for pixels no data covers
 	current_anim_state:                 int,
 	current_anim_loops:                 int,
 	current_offset_x, current_offset_y: int,
@@ -151,7 +154,7 @@ _kitty_reclaim_pixels :: proc(state: ^Kitty_Extension, needed: int) -> bool {
 		if state.total_pixel_bytes + needed <= KITTY_MAX_TOTAL_PIXEL_BYTES do return true
 		img := &state.images[i]
 		if img.id == 0 || img.is_active || img.is_virtual || kitty_is_pinned(state, img.id) do continue
-		_kitty_handle_delete(state, img.id, 'i', 0, 0, 0, 0)
+		_kitty_handle_delete(state, img.id, 'I', 0, 0, 0, 0)
 	}
 	return state.total_pixel_bytes + needed <= KITTY_MAX_TOTAL_PIXEL_BYTES
 }
@@ -205,7 +208,7 @@ _kitty_store_image :: proc(state: ^Kitty_Extension, img_id: u32, w, h: int, px: 
 	}
 
 	target := &state.images[slot]
-	if target.id != 0 do _kitty_handle_delete(state, target.id, 'i', 0, 0, 0, 0)
+	if target.id != 0 do _kitty_handle_delete(state, target.id, 'I', 0, 0, 0, 0)
 	target = &state.images[slot]
 	target.id, target.width, target.height, target.channels, target.pixels = img_id, w, h, 4, px
 	_kitty_bump(state, target)
@@ -230,6 +233,7 @@ _kitty_reset_ctrl_state :: proc(state: ^Kitty_Extension) {
 	state.current_src_x, state.current_src_y, state.current_src_w, state.current_src_h = 0, 0, 0, 0
 	state.current_z, state.current_frame_num, state.current_gap = 0, 0, 0
 	state.current_composition = 0
+	state.current_base_frame, state.current_edit_frame, state.current_frame_bg = 0, 0, 0
 	state.current_anim_state, state.current_anim_loops = 0, 0
 	state.current_offset_x, state.current_offset_y = 0, 0
 	state.current_medium, state.current_format, state.current_delete = 'd', 32, 0
@@ -354,6 +358,8 @@ kitty_graphics_handle_apc :: proc(ext: ^Terminal_Extension, payload: []u8, term:
 			cur_c,
 			cur_r,
 			state.current_z,
+			cell_x = state.current_src_x,
+			cell_y = state.current_src_y,
 		)
 		if state.current_quiet == 0 && img_id > 0 do _kitty_handle_query(state, term, img_id)
 		_kitty_reset_ctrl_state(state)
@@ -410,7 +416,7 @@ kitty_graphics_init :: proc(ext: ^Terminal_Extension, term: rawptr) {
 kitty_graphics_deinit :: proc(ext: ^Terminal_Extension) {
 	if ext == nil || ext.user_data == nil do return
 	state := (^Kitty_Extension)(ext.user_data)
-	_kitty_handle_delete(state, 0, 'a', 0, 0, 0, 0)
+	_kitty_free_all(state)
 	delete(state.chunk_buf)
 	delete(state.placements)
 	free(state, state.allocator)

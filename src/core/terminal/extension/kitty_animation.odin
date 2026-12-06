@@ -9,16 +9,13 @@ Kitty_Anim_State :: enum {
 	Running = 3,
 }
 
+// Kitty_Frame: one whole, already composited frame of the image's size.
 Kitty_Frame :: struct {
 	frame_num:   int,
-	duration_ms: int,
-	composition: u8,
+	duration_ms: int, // 0 = gapless
 	pixels:      []u8,
 	width:       int,
 	height:      int,
-	x, y, w, h:  int,
-	offset_x:    int,
-	offset_y:    int,
 }
 
 Kitty_Animation :: struct {
@@ -49,7 +46,6 @@ _kitty_ensure_anim_initialized :: proc(state: ^Kitty_Extension, img: ^Kitty_Imag
 			append(&img.animation.frames, Kitty_Frame{
 				frame_num   = 1,
 				duration_ms = 40,
-				composition = 1,
 				pixels      = base_px,
 				width       = img.width,
 				height      = img.height,
@@ -59,6 +55,12 @@ _kitty_ensure_anim_initialized :: proc(state: ^Kitty_Extension, img: ^Kitty_Imag
 	}
 }
 
+// _kitty_handle_frame stores a frame as a whole canvas of the image's size
+// (spec, "Transferring animation frame data"): the canvas starts as frame c,
+// or as colour Y (default transparent black) for a new frame, or as frame r
+// when r edits an existing one; the w×h data is then written at x,y, blended
+// over it (X=0) or overwriting it (X=1). Frames are kept composited, so the
+// renderer, painter and state sync only ever see whole frames.
 _kitty_handle_frame :: proc(
 	state: ^Kitty_Extension,
 	term: rawptr,
@@ -67,55 +69,88 @@ _kitty_handle_frame :: proc(
 	w, h: int,
 ) {
 	if state == nil || img == nil || len(pixels) == 0 do return
+	defer delete(pixels, state.allocator)
 	_kitty_ensure_anim_initialized(state, img)
 
-	if len(img.animation.frames) >= KITTY_MAX_ANIM_FRAMES || !_kitty_reclaim_pixels(state, len(pixels)) ||
-	   !_kitty_account_reserve(state, len(pixels)) {
-		delete(pixels, state.allocator)
+	size := img.width * img.height * 4
+	edit := -1
+	if state.current_frame_num > 0 {
+		for f, i in img.animation.frames do if f.frame_num == state.current_frame_num do edit = i
+	}
+	if edit < 0 && (len(img.animation.frames) >= KITTY_MAX_ANIM_FRAMES || !_kitty_reclaim_pixels(state, size) ||
+	   !_kitty_account_reserve(state, size)) {
 		_kitty_respond_error(state, term, img.id, .Out_Of_Space)
 		return
 	}
-	frame_num := state.current_frame_num if state.current_frame_num > 0 else len(img.animation.frames) + 1
-	gap := state.current_gap if state.current_gap > 0 else 40
 
-	new_frame := Kitty_Frame{
-		frame_num   = frame_num,
-		duration_ms = gap,
-		composition = state.current_composition,
-		pixels      = pixels,
-		width       = w,
-		height      = h,
-		x           = state.current_src_x,
-		y           = state.current_src_y,
-		w           = state.current_src_w,
-		h           = state.current_src_h,
-		offset_x    = state.current_offset_x,
-		offset_y    = state.current_offset_y,
-	}
-
-	found_idx := -1
-	for i in 0..<len(img.animation.frames) {
-		if img.animation.frames[i].frame_num == frame_num {
-			found_idx = i
-			break
-		}
-	}
-
-	if found_idx >= 0 {
-		old_f := &img.animation.frames[found_idx]
-		if len(old_f.pixels) > 0 {
-			_kitty_account_release(state, len(old_f.pixels))
-			delete(old_f.pixels, state.allocator)
-		}
-		img.animation.frames[found_idx] = new_frame
+	canvas: []u8
+	if edit >= 0 {
+		canvas = img.animation.frames[edit].pixels
 	} else {
-		append(&img.animation.frames, new_frame)
+		canvas = make([]u8, size, state.allocator)
+		base := -1
+		if state.current_base_frame > 0 {
+			for f, i in img.animation.frames do if f.frame_num == state.current_base_frame do base = i
+		}
+		if base >= 0 && len(img.animation.frames[base].pixels) == size {
+			copy(canvas, img.animation.frames[base].pixels)
+		} else if bg := state.current_frame_bg; bg != 0 {
+			rgba := [4]u8{u8(bg >> 24), u8(bg >> 16), u8(bg >> 8), u8(bg)}
+			for i := 0; i < size; i += 4 do copy(canvas[i:i + 4], rgba[:])
+		}
 	}
+	_kitty_compose(canvas, img.width, img.height, pixels, w, h, state.current_src_x, state.current_src_y, state.current_composition == 1)
+
+	if edit >= 0 {
+		if state.current_gap != 0 do img.animation.frames[edit].duration_ms = _kitty_gap(state.current_gap)
+	} else {
+		append(&img.animation.frames, Kitty_Frame{
+			frame_num   = len(img.animation.frames) + 1,
+			duration_ms = _kitty_gap(state.current_gap) if state.current_gap != 0 else 40,
+			pixels      = canvas,
+			width       = img.width,
+			height      = img.height,
+		})
+	}
+	if edit >= 0 && edit == img.animation.current_frame do _kitty_apply_active_frame(img)
 	_kitty_bump(state, img)
 
 	if len(img.animation.frames) > 1 && img.animation.state == nil {
 		img.animation.state = .Running
 		img.animation.last_tick_ms = time.to_unix_nanoseconds(time.now()) / 1_000_000
+	}
+}
+
+// _kitty_gap: z > 0 is the gap in ms; a negative z makes a gapless frame.
+@(private = "file")
+_kitty_gap :: proc(z: int) -> int {
+	return z if z > 0 else 0
+}
+
+// _kitty_compose writes the sw×sh RGBA src at (x, y) of the cw×ch canvas,
+// clipped to it: straight alpha "over", or a plain copy when overwrite.
+@(private = "file")
+_kitty_compose :: proc(canvas: []u8, cw, ch: int, src: []u8, sw, sh, x, y: int, overwrite: bool) {
+	for row in 0..<sh {
+		cy := y + row
+		if cy < 0 || cy >= ch do continue
+		for col in 0..<sw {
+			cx := x + col
+			if cx < 0 || cx >= cw do continue
+			s := src[(row * sw + col) * 4:][:4]
+			d := canvas[(cy * cw + cx) * 4:][:4]
+			if overwrite || s[3] == 255 {
+				copy(d, s)
+				continue
+			}
+			if s[3] == 0 do continue
+			sa, da := u32(s[3]), u32(d[3])
+			out_a := sa + da * (255 - sa) / 255
+			for k in 0..<3 {
+				d[k] = u8((u32(s[k]) * sa + u32(d[k]) * da * (255 - sa) / 255) / max(out_a, 1))
+			}
+			d[3] = u8(out_a)
+		}
 	}
 }
 
@@ -128,8 +163,13 @@ _kitty_handle_anim_ctrl :: proc(state: ^Kitty_Extension, img: ^Kitty_Image) {
 			img.animation.last_tick_ms = time.to_unix_nanoseconds(time.now()) / 1_000_000
 		}
 	}
+	// v: 0 is ignored, 1 loops forever, n plays n-1 loops (loop_count 0 = forever).
 	if state.current_anim_loops > 0 {
-		img.animation.loop_count = state.current_anim_loops
+		img.animation.loop_count = state.current_anim_loops - 1
+		img.animation.current_loop = 0
+	}
+	if state.current_edit_frame > 0 && state.current_gap != 0 {
+		for &f in img.animation.frames do if f.frame_num == state.current_edit_frame do f.duration_ms = _kitty_gap(state.current_gap)
 	}
 	if state.current_frame_num > 0 {
 		target_idx := state.current_frame_num - 1

@@ -88,9 +88,9 @@ _paint_kitty_payload :: proc(out: ^[dynamic]u8, px: []u8) {
 	}
 }
 
-// _paint_kitty_frames re-transmits every stored animation frame. Each frame is
-// its own kitty `a=f` transmission with the recorded source rect, gap and
-// composition; frames that would exceed the receiver limits are skipped.
+// _paint_kitty_frames re-transmits every stored animation frame. Frames are
+// kept composited, so each goes out whole and overwrites (X=1) the frame it
+// names; frames that would exceed the receiver limits are skipped.
 _paint_kitty_frames :: proc(out: ^[dynamic]u8, img: ^extension.Kitty_Image) {
 	for &frame in img.animation.frames {
 		size := frame.width * frame.height * 4
@@ -100,20 +100,10 @@ _paint_kitty_frames :: proc(out: ^[dynamic]u8, img: ^extension.Kitty_Image) {
 		_paint_kitty_key(out, ",r", frame.frame_num)
 		_paint_kitty_key(out, ",s", frame.width)
 		_paint_kitty_key(out, ",v", frame.height)
-		if frame.composition != 0 do _paint_kitty_key(out, ",c", int(frame.composition))
-		_paint_kitty_key(out, ",z", frame.duration_ms)
-		_paint_kitty_src_rect(out, frame.x, frame.y, frame.w, frame.h)
-		if frame.offset_x != 0 do _paint_kitty_key(out, ",X", frame.offset_x)
-		if frame.offset_y != 0 do _paint_kitty_key(out, ",Y", frame.offset_y)
+		_paint_kitty_key(out, ",X", 1)
+		_paint_kitty_key(out, ",z", frame.duration_ms if frame.duration_ms > 0 else -1) // z=0 is ignored, <0 is gapless
 		_paint_kitty_payload(out, frame.pixels[:size])
 	}
-}
-
-_paint_kitty_src_rect :: proc(out: ^[dynamic]u8, x, y, w, h: int) {
-	if x != 0 do _paint_kitty_key(out, ",x", x)
-	if y != 0 do _paint_kitty_key(out, ",y", y)
-	if w != 0 do _paint_kitty_key(out, ",w", w)
-	if h != 0 do _paint_kitty_key(out, ",h", h)
 }
 
 // _paint_kitty_anim_ctrl restores the animation state machine after the frames:
@@ -124,7 +114,7 @@ _paint_kitty_anim_ctrl :: proc(out: ^[dynamic]u8, img: ^extension.Kitty_Image) {
 	if len(anim.frames) == 0 do return
 	_paint_kitty_key(out, "\x1b_Ga=a,q=2,i", int(img.id))
 	_paint_kitty_key(out, ",s", int(anim.state))
-	_paint_kitty_key(out, ",v", anim.loop_count)
+	_paint_kitty_key(out, ",v", anim.loop_count + 1) // v=1 loops forever, n = n-1 loops
 	_paint_kitty_key(out, ",c", anim.current_frame + 1)
 	idx := clamp(anim.current_frame, 0, len(anim.frames) - 1)
 	_paint_kitty_key(out, ",z", anim.frames[idx].duration_ms)

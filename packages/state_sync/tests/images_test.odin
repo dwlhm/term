@@ -56,7 +56,7 @@ _ss17_tick_unplace :: proc(t: ^testing.T, r: ^Rig, pl: ss.Placement) -> bool {
 	if !ok do return false
 	if !testing.expectf(t, len(f.images) == 0 && len(f.places) == 0, "tick re-sent %d defines, %d places", len(f.images), len(f.places)) do return false
 	// deleting the placement unplaces exactly it; the image stays defined
-	rig_feed(r, "\x1b_Ga=d,d=p,i=1,p=5,q=2\x1b\\")
+	rig_feed(r, "\x1b_Ga=d,d=i,i=1,p=5,q=2\x1b\\")
 	f2, ok2 := rig_pump(t, r)
 	if !ok2 do return false
 	found := false

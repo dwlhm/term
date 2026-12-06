@@ -245,14 +245,14 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		feed(c, apc("a=d,d=I,i=1"))
 		return image(c, 1) == nil
 	}},
-	{id = "kgp.d.i-with-p", gap = "p is ignored: every placement of the image goes", spec = "d=i with p deletes only that placement", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.d.i-with-p", spec = "d=i with p deletes only that placement", run = proc(c: ^Ctx) -> bool {
 		put1(c, 1, 7)
 		feed(c, "\x1b[3;1H")
 		feed(c, apc("a=p,i=1,p=8,q=2"))
 		feed(c, apc("a=d,d=i,i=1,p=7"))
 		return placement(c, 1, 7) == nil && placement(c, 1, 8) != nil
 	}},
-	{id = "kgp.d.p-cell", gap = "d=p deletes by placement id instead", spec = "d=p deletes placements over cell (x,y), 1-based", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.d.p-cell", spec = "d=p deletes placements over cell (x,y), 1-based", run = proc(c: ^Ctx) -> bool {
 		put1(c, 1, 7)
 		feed(c, "\x1b[5;5H")
 		put1(c, 2, 1)
@@ -269,29 +269,29 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		feed(c, apc("a=d,d=z,z=5"))
 		return placements(c, 1) == 0 && placements(c, 2) == 1
 	}},
-	{id = "kgp.d.q", gap = "not implemented", spec = "d=q: cell (x,y) and z-index z", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.d.q", spec = "d=q: cell (x,y) and z-index z", run = proc(c: ^Ctx) -> bool {
 		put1(c, 1, 7, ",z=5"); put1(c, 2, 1, ",C=1")
 		feed(c, apc("a=d,d=q,x=1,y=1,z=5"))
 		return placements(c, 1) == 0 && placements(c, 2) == 1
 	}},
-	{id = "kgp.d.x-column", gap = "not implemented", spec = "d=x deletes placements over column x", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.d.x-column", spec = "d=x deletes placements over column x", run = proc(c: ^Ctx) -> bool {
 		put1(c, 1, 7)
 		feed(c, apc("a=d,d=x,x=1"))
 		return placements(c, 1) == 0
 	}},
-	{id = "kgp.d.y-row", gap = "not implemented", spec = "d=y deletes placements over row y", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.d.y-row", spec = "d=y deletes placements over row y", run = proc(c: ^Ctx) -> bool {
 		put1(c, 1, 7)
 		feed(c, apc("a=d,d=y,y=1"))
 		return placements(c, 1) == 0
 	}},
-	{id = "kgp.d.r-range", gap = "not implemented", spec = "d=r deletes images with x ≤ id ≤ y", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.d.r-range", spec = "d=r deletes images with x ≤ id ≤ y", run = proc(c: ^Ctx) -> bool {
 		put1(c, 1, 7); put1(c, 2, 1); put1(c, 5, 1)
 		feed(c, apc("a=d,d=r,x=1,y=3"))
 		return placements(c, 1) == 0 && placements(c, 2) == 0 && placements(c, 5) == 1
 	}},
 	{id = "kgp.d.n-number", spec = "d=n deletes the newest image with number I", gap = "key I is ignored", run = nil},
 	{id = "kgp.d.f-frames", spec = "d=f deletes animation frames", gap = "not implemented", run = nil},
-	{id = "kgp.d.keeps-virtual", gap = "d=a deletes every image, virtual ones too", spec = "only d=i/I/r/R/n/N touch virtual placements", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.d.keeps-virtual", spec = "only d=i/I/r/R/n/N touch virtual placements", run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
 		feed(c, apc("a=p,U=1,i=1,c=2,r=1,q=2"))
 		feed(c, apc("a=d,d=a"))
@@ -325,7 +325,7 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		img := image(c, 1)
 		return img != nil && len(img.animation.frames) == 2
 	}},
-	{id = "kgp.f.rect-xy", gap = "frames keep only their own rectangle, never composited", spec = "x/y place the frame data inside the canvas", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.f.rect-xy", spec = "x/y place the frame data inside the canvas", run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=2,v=1,q=2", "ChQe/woUHv8="))
 		feed(c, apc("a=f,i=1,f=32,x=1,y=0,s=1,v=1,q=2", PX_RED))
 		img := image(c, 1)
@@ -333,7 +333,7 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		px := img.animation.frames[1].pixels
 		return len(px) == 8 && px[4] == 255 && px[5] == 0
 	}},
-	{id = "kgp.f.base-c", gap = "c is read as composition mode", spec = "c names the frame used as base", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.f.base-c", spec = "c names the frame used as base", run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=2,v=1,q=2", "ChQe/woUHv8="))
 		feed(c, apc("a=f,i=1,c=1,f=32,x=1,y=0,s=1,v=1,q=2", PX_RED))
 		img := image(c, 1)
@@ -341,7 +341,7 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		px := img.animation.frames[1].pixels
 		return len(px) == 8 && px[0] == 10
 	}},
-	{id = "kgp.f.compose-mode-X", gap = "X is read as an offset", spec = "X=1 overwrites instead of alpha blending", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.f.compose-mode-X", spec = "X=1 overwrites instead of alpha blending", run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=2,v=1,q=2", "ChQe/woUHv8="))
 		feed(c, apc("a=f,i=1,c=1,X=1,x=1,f=32,s=1,v=1,q=2", "AAAAAA=="))
 		img := image(c, 1)
@@ -349,14 +349,14 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		px := img.animation.frames[1].pixels
 		return px[0] == 10 && px[3] == 255 && px[7] == 0
 	}},
-	{id = "kgp.f.blend-default", gap = "frames keep only their own rectangle, never composited", spec = "X=0: a transparent pixel leaves the base visible", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.f.blend-default", spec = "X=0: a transparent pixel leaves the base visible", run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
 		feed(c, apc("a=f,i=1,c=1,f=32,s=1,v=1,q=2", "AAAAAA=="))
 		img := image(c, 1)
 		return img != nil && len(img.animation.frames) == 2 && len(img.animation.frames[1].pixels) == 4 &&
 			img.animation.frames[1].pixels[0] == 10
 	}},
-	{id = "kgp.f.background-Y", gap = "Y is read as an offset", spec = "Y fills pixels no data covers", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.f.background-Y", spec = "Y fills pixels no data covers", run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=2,v=1,q=2", "ChQe/woUHv8="))
 		feed(c, apc("a=f,i=1,Y=4278190335,f=32,s=1,v=1,q=2", PX_RED))
 		img := image(c, 1)
@@ -364,14 +364,14 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		px := img.animation.frames[1].pixels
 		return len(px) == 8 && px[4] == 255 && px[5] == 0 && px[6] == 0 && px[7] == 255
 	}},
-	{id = "kgp.f.key-order", gap = "keys before a= take the meaning of the previous action", spec = "keys may come before a=", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.f.key-order", spec = "keys may come before a=", run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
 		feed(c, apc("a=f,i=1,f=32,s=1,v=1,q=2", PX_RED))
 		feed(c, apc("r=1,z=250,i=1,a=a,q=2"))
 		img := image(c, 1)
 		return img != nil && len(img.animation.frames) == 2 && img.animation.frames[0].duration_ms == 250
 	}},
-	{id = "kgp.d.P-frees-unused", gap = "d=P deletes by placement id and never frees the image", spec = "d=P frees an image once no placement uses it", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.d.P-frees-unused", spec = "d=P frees an image once no placement uses it", run = proc(c: ^Ctx) -> bool {
 		put1(c, 1, 7)
 		feed(c, apc("a=d,d=P,x=1,y=1"))
 		return image(c, 1) == nil
@@ -398,7 +398,7 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		img := image(c, 1)
 		return img != nil && img.animation.current_frame == 1
 	}},
-	{id = "kgp.a.loops-v1-infinite", gap = "v=1 stops after one loop", spec = "v=1 loops forever", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.a.loops-v1-infinite", spec = "v=1 loops forever", run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
 		feed(c, apc("a=f,i=1,f=32,s=1,v=1,z=10,q=2", PX_RED))
 		feed(c, apc("a=a,i=1,s=3,v=1,q=2"))
@@ -408,7 +408,7 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		for _ in 0..<10 { now += 1000; _ = extension.kitty_animation_tick(img, now) }
 		return img.animation.state == .Running
 	}},
-	{id = "kgp.a.gap-r", gap = "r is read as rows", spec = "a=a r,z changes the gap of frame r", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.a.gap-r", spec = "a=a r,z changes the gap of frame r", run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
 		feed(c, apc("a=f,i=1,f=32,s=1,v=1,q=2", PX_RED))
 		feed(c, apc("a=a,i=1,r=1,z=250,q=2"))

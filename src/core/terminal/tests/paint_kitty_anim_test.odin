@@ -52,10 +52,7 @@ test_paint_kitty_animation_round_trip :: proc(t: ^testing.T) {
 		got := dst_img.animation.frames[i]
 		testing.expectf(t, got.frame_num == frame.frame_num, "frame %d number", i)
 		testing.expectf(t, got.duration_ms == frame.duration_ms, "frame %d gap", i)
-		testing.expectf(t, got.composition == frame.composition, "frame %d composition", i)
 		testing.expectf(t, got.width == frame.width && got.height == frame.height, "frame %d size", i)
-		testing.expectf(t, got.x == frame.x && got.y == frame.y, "frame %d offset", i)
-		testing.expectf(t, got.w == frame.w && got.h == frame.h, "frame %d source rect", i)
 		testing.expectf(t, slice.equal(got.pixels, frame.pixels), "frame %d pixels", i)
 	}
 	testing.expect_value(t, dst.parser.response_len, 0)

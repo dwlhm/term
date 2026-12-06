@@ -226,6 +226,12 @@ _kitty_parse_ctrl_params :: proc(state: ^Kitty_Extension, ctrl_str: string) -> (
 		state.current_action = 'T'
 		state.current_id = 0
 	}
+	// Keys may come in any order, but c, r, s, v, X and Y mean different
+	// things per action: read a= first.
+	scan := ctrl_str
+	for part in strings.split_iterator(&scan, ",") {
+		if len(part) >= 3 && part[0] == 'a' && part[1] == '=' do state.current_action = part[2]
+	}
 	action = state.current_action
 	more = 0
 
@@ -267,12 +273,17 @@ _kitty_parse_ctrl_params :: proc(state: ^Kitty_Extension, ctrl_str: string) -> (
 			if state.current_action == 'a' do state.current_anim_loops = _parse_int_val(v)
 			else do state.current_height = _parse_int_val(v)
 		case 'c':
-			if state.current_action == 'f' do state.current_composition = u8(_parse_int_val(v))
-			else if state.current_action == 'a' do state.current_frame_num = _parse_int_val(v)
-			else do state.current_cols = _parse_int_val(v)
+			switch state.current_action {
+			case 'f': state.current_base_frame = _parse_int_val(v)
+			case 'a': state.current_frame_num = _parse_int_val(v)
+			case: state.current_cols = _parse_int_val(v)
+			}
 		case 'r':
-			if state.current_action == 'f' do state.current_frame_num = _parse_int_val(v)
-			else do state.current_rows = _parse_int_val(v)
+			switch state.current_action {
+			case 'f': state.current_frame_num = _parse_int_val(v)
+			case 'a': state.current_edit_frame = _parse_int_val(v)
+			case: state.current_rows = _parse_int_val(v)
+			}
 		case 'x': state.current_src_x = _parse_int_val(v)
 		case 'y': state.current_src_y = _parse_int_val(v)
 		case 'w': state.current_src_w = _parse_int_val(v)
@@ -281,8 +292,12 @@ _kitty_parse_ctrl_params :: proc(state: ^Kitty_Extension, ctrl_str: string) -> (
 			val := _parse_signed_val(v)
 			state.current_z = val
 			state.current_gap = val
-		case 'X': state.current_offset_x = _parse_int_val(v)
-		case 'Y': state.current_offset_y = _parse_int_val(v)
+		case 'X':
+			if state.current_action == 'f' do state.current_composition = u8(_parse_int_val(v))
+			else do state.current_offset_x = _parse_int_val(v)
+		case 'Y':
+			if state.current_action == 'f' do state.current_frame_bg = u32(_parse_int_val(v))
+			else do state.current_offset_y = _parse_int_val(v)
 		case 'S': state.current_shm_size = _parse_int_val(v)
 		}
 	}

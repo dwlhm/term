@@ -974,8 +974,8 @@ test_kitty_graphics_lifecycle :: proc(t: ^testing.T) {
 	img25 := extension.kitty_graphics_get_image(rawptr(var_kstate), 25)
 	testing.expect(t, img25 != nil && img25.is_active, "Image 25 should be stored and active (a=T)")
 
-	// 4. Granular delete by ID (a=d, d=i, i=15)
-	term.terminal_feed_string(&terminal, "\x1b_Ga=d,d=i,i=15\x1b\\")
+	// 4. Granular delete by ID, freeing the data (a=d, d=I, i=15)
+	term.terminal_feed_string(&terminal, "\x1b_Ga=d,d=I,i=15\x1b\\")
 	testing.expect(t, extension.kitty_graphics_get_image(rawptr(var_kstate), 15) == nil, "Image 15 should be deleted")
 	testing.expect(t, extension.kitty_graphics_get_image(rawptr(var_kstate), 25) != nil, "Image 25 should still exist")
 
@@ -1074,8 +1074,8 @@ test_kitty_graphics_multi_placement_and_granular_deletion :: proc(t: ^testing.T)
 	testing.expect_value(t, p2.src_w, 50)
 	testing.expect_value(t, p2.z_index, -1)
 
-	// 3. Delete single placement p=2 (d=p)
-	term.terminal_feed_string(&terminal, "\x1b_Ga=d,d=p,i=100,p=2\x1b\\")
+	// 3. Delete single placement p=2 (d=i with p; d=p means a cell)
+	term.terminal_feed_string(&terminal, "\x1b_Ga=d,d=i,i=100,p=2\x1b\\")
 	testing.expect(t, !var_kstate.placements[1].is_active, "Placement 2 should be inactive")
 	testing.expect(t, var_kstate.placements[0].is_active, "Placement 1 should still be active")
 	testing.expect(t, var_kstate.placements[2].is_active, "Placement 3 should still be active")

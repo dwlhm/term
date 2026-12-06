@@ -129,8 +129,8 @@ _install_ready :: proc(cm: ^Cell_Mirror) {
 				break
 			}
 			frames[i] = {
-				frame_num = i + 1, duration_ms = int(fr.delay_ms), composition = fr.composition, pixels = px.bytes,
-				width = int(fr.width), height = int(fr.height), offset_x = int(fr.x), offset_y = int(fr.y),
+				frame_num = i + 1, duration_ms = int(fr.delay_ms), pixels = px.bytes,
+				width = int(fr.width), height = int(fr.height),
 			}
 		}
 		if !ready do continue

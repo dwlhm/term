@@ -231,70 +231,89 @@ _kitty_delete_image_slot :: proc(state: ^Kitty_Extension, img: ^Kitty_Image) {
 	img.id = 0
 }
 
+// _kitty_handle_delete runs a=d (spec, "Deleting images"). Lower case removes
+// placements and keeps the image data; upper case also frees an image that
+// no placement uses any more. cell_x/cell_y are the 1-based x=/y= keys (an id
+// range for d=r). Virtual (Unicode placeholder) placements are only removed
+// by d=i/I/r/R. d=n/N and d=f/F are not supported and do nothing.
 _kitty_handle_delete :: proc(
 	state: ^Kitty_Extension,
 	img_id: u32,
 	del_mode: u8,
 	p_id: u32,
 	cur_col, cur_row, z: int,
+	cell_x := 0,
+	cell_y := 0,
 ) {
 	if state == nil do return
+	mode := del_mode if del_mode != 0 else 'a'
+	upper := mode >= 'A' && mode <= 'Z'
+	touched: [MAX_KITTY_IMAGES]bool
 
-	// 1. Purge all: d=a or d=A
-	if del_mode == 'a' || del_mode == 'A' || (del_mode == 0 && img_id == 0) {
-		for i in 0..<MAX_KITTY_IMAGES {
-			img := &state.images[i]
-			if img.id != 0 do _kitty_delete_image_slot(state, img)
+	// By image id (d=i) or id range (d=r, x ≤ id ≤ y).
+	switch mode | 0x20 {
+	case 'i', 'r':
+		lo, hi := img_id, img_id
+		if mode | 0x20 == 'r' do lo, hi = u32(max(cell_x, 0)), u32(max(cell_y, 0))
+		if lo == 0 && hi == 0 do return
+		for &pl in state.placements {
+			if !pl.is_active || pl.image_id < lo || pl.image_id > hi do continue
+			if mode | 0x20 == 'i' && p_id != 0 && pl.placement_id != p_id do continue
+			pl.is_active = false
 		}
-		clear(&state.placements)
-		return
-	}
-
-	// 2. Delete single placement: d=p or d=P
-	if del_mode == 'p' || del_mode == 'P' {
-		for i in 0..<len(state.placements) {
-			p := &state.placements[i]
-			if p.is_active && p.placement_id == p_id && (img_id == 0 || p.image_id == img_id) {
-				p.is_active = false
+		for &img in state.images {
+			if img.id == 0 || img.id < lo || img.id > hi do continue
+			if mode | 0x20 == 'i' && p_id != 0 do continue // one placement only: image and virtual stay
+			if upper {
+				_kitty_delete_image_slot(state, &img)
+			} else {
+				img.is_virtual = false
+				_kitty_refresh_active(state, &img)
 			}
 		}
 		return
 	}
 
-	// 3. Delete at cursor cell: d=c or d=C
-	if del_mode == 'c' || del_mode == 'C' {
-		if state.screen_provider != nil {
-			// Note: term pointer isn't directly passed here, but if available screen matches
+	for &pl in state.placements {
+		if !pl.is_active do continue
+		hit := false
+		switch mode | 0x20 {
+		case 'a': hit = true
+		case 'c': hit = _kitty_covers(&pl, cur_col, cur_row)
+		case 'p': hit = _kitty_covers(&pl, cell_x - 1, cell_y - 1)
+		case 'q': hit = _kitty_covers(&pl, cell_x - 1, cell_y - 1) && pl.z_index == z
+		case 'x': hit = cell_x - 1 >= pl.x_col && cell_x - 1 < pl.x_col + pl.cols
+		case 'y': hit = cell_y - 1 >= pl.y_row && cell_y - 1 < pl.y_row + pl.rows
+		case 'z': hit = pl.z_index == z
 		}
-		for i in 0..<len(state.placements) {
-			p := &state.placements[i]
-			if !p.is_active do continue
-			if cur_col >= p.x_col && cur_col < p.x_col + p.cols &&
-			   cur_row >= p.y_row && cur_row < p.y_row + p.rows {
-				p.is_active = false
-			}
-		}
-		return
+		if !hit do continue
+		pl.is_active = false
+		for img, i in state.images do if img.id == pl.image_id do touched[i] = true
 	}
+	for &img, i in state.images {
+		if !touched[i] || img.id == 0 do continue
+		_kitty_refresh_active(state, &img)
+		if upper && !img.is_active && !img.is_virtual do _kitty_delete_image_slot(state, &img)
+	}
+}
 
-	// 4. Delete by z-index: d=z or d=Z
-	if del_mode == 'z' || del_mode == 'Z' {
-		for i in 0..<len(state.placements) {
-			p := &state.placements[i]
-			if p.is_active && p.z_index == z do p.is_active = false
-		}
-		return
-	}
+// _kitty_free_all frees every image and placement (teardown).
+_kitty_free_all :: proc(state: ^Kitty_Extension) {
+	for &img in state.images do if img.id != 0 do _kitty_delete_image_slot(state, &img)
+	clear(&state.placements)
+}
 
-	// 5. Delete image by ID: d=i or d=I (or default fallback)
-	for i in 0..<MAX_KITTY_IMAGES {
-		img := &state.images[i]
-		if img.id == img_id && img.id != 0 {
-			_kitty_delete_image_slot(state, img)
-		}
-	}
-	for i in 0..<len(state.placements) {
-		p := &state.placements[i]
-		if p.is_active && p.image_id == img_id do p.is_active = false
-	}
+@(private = "file")
+_kitty_covers :: proc(pl: ^Kitty_Placement, col, row: int) -> bool {
+	return col >= pl.x_col && col < pl.x_col + pl.cols && row >= pl.y_row && row < pl.y_row + pl.rows
+}
+
+// _kitty_refresh_active: an image is shown while a placement (or its virtual
+// placement) uses it; otherwise it may be evicted.
+@(private = "file")
+_kitty_refresh_active :: proc(state: ^Kitty_Extension, img: ^Kitty_Image) {
+	active := img.is_virtual
+	for pl in state.placements do if pl.is_active && pl.image_id == img.id do active = true
+	if img.is_active != active do img.gpu_dirty = true
+	img.is_active = active
 }
