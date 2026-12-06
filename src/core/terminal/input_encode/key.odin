@@ -71,6 +71,17 @@ Key_Modes :: struct {
 // event reporting is silent).
 encode_key :: proc(ev: Key_Event, modes: Key_Modes) -> (res: Encoded, ok: bool) {
 	flags := modes.kitty_flags
+	// A functional key keeps its legacy form under Kitty flags, now with its
+	// modifiers and event type. Term's own line-editing bindings (Cmd+Left,
+	// Ctrl+Delete …) still win; their release sends nothing.
+	if flags != 0 && _kitty_legacy_functional_key(ev.key) {
+		if _key_bound(ev) {
+			if ev.kind == .Release do return {}, false
+		} else {
+			if ev.kind == .Release && flags & KITTY_KBD_EVENT_TYPES == 0 do return {}, false
+			if r, legacy_ok := _encode_kitty_legacy(ev, flags); legacy_ok do return r, true
+		}
+	}
 	if ev.kind == .Release && (flags & KITTY_KBD_EVENT_TYPES == 0 || !kitty_should_encode(ev, flags)) {
 		return {}, false
 	}
@@ -94,7 +105,27 @@ encode_key :: proc(ev: Key_Event, modes: Key_Modes) -> (res: Encoded, ok: bool) 
 	if r, arrow_ok := _encode_arrow(ev.key, xmod, modes.app_cursor); arrow_ok do return r, true
 	if r, edit_ok := _encode_edit(ev.key, xmod, shift); edit_ok do return r, true
 	if r, nav_ok := _encode_nav(ev.key, xmod); nav_ok do return r, true
-	return _encode_fn(ev.key)
+	return _encode_fn(ev.key, xmod)
+}
+
+// _key_bound: a modified key Term maps to line editing (super/alt/ctrl below).
+@(private = "file")
+_key_bound :: proc(ev: Key_Event) -> bool {
+	shift, alt, ctrl, super := .Shift in ev.mods, .Alt in ev.mods, .Ctrl in ev.mods, .Super in ev.mods
+	if super && !ctrl && !alt {
+		_, ok := _encode_super(ev, shift)
+		return ok
+	}
+	if super do return false
+	if alt && !ctrl {
+		_, ok := _encode_alt(ev, shift)
+		return ok
+	}
+	if ctrl && !alt {
+		_, ok := _encode_ctrl(ev)
+		return ok
+	}
+	return false
 }
 
 // key_is_printable: the platform also delivers this key as text input.
@@ -214,7 +245,24 @@ _encode_nav :: proc(key: Key, xmod: int) -> (res: Encoded, ok: bool) {
 }
 
 @(private = "file")
-_encode_fn :: proc(key: Key) -> (res: Encoded, ok: bool) {
+_encode_fn :: proc(key: Key, xmod: int) -> (res: Encoded, ok: bool) {
+	// xterm PC-style: a modified F1–F4 is CSI 1 ; mod P..S, F5+ CSI n ; mod ~.
+	if xmod > 1 {
+		#partial switch key {
+		case .F1: return _fmt("\x1b[1;%dP", xmod)
+		case .F2: return _fmt("\x1b[1;%dQ", xmod)
+		case .F3: return _fmt("\x1b[1;%dR", xmod)
+		case .F4: return _fmt("\x1b[1;%dS", xmod)
+		case .F5: return _encode_tilde(15, xmod)
+		case .F6: return _encode_tilde(17, xmod)
+		case .F7: return _encode_tilde(18, xmod)
+		case .F8: return _encode_tilde(19, xmod)
+		case .F9: return _encode_tilde(20, xmod)
+		case .F10: return _encode_tilde(21, xmod)
+		case .F11: return _encode_tilde(23, xmod)
+		case .F12: return _encode_tilde(24, xmod)
+		}
+	}
 	#partial switch key {
 	case .F1:  return _set("\x1bOP")
 	case .F2:  return _set("\x1bOQ")

@@ -84,7 +84,6 @@ kitty_should_encode :: proc(ev: Key_Event, flags: u8) -> bool {
 // _kitty_legacy_functional_key reports keys that already have an unambiguous
 // legacy escape sequence. They must never be upgraded to CSI u: the enhanced
 // form is optional for them and breaks apps that only parse the legacy form.
-@(private = "file")
 _kitty_legacy_functional_key :: proc(key: Key) -> bool {
 	#partial switch key {
 	case .Up, .Down, .Left, .Right, .Home, .End, .Insert, .Delete, .Page_Up, .Page_Down,
@@ -92,6 +91,59 @@ _kitty_legacy_functional_key :: proc(key: Key) -> bool {
 		return true
 	}
 	return false
+}
+
+// _kitty_legacy_form: the CSI number and final byte the protocol keeps for a
+// functional key ("CSI 1 letter" or "CSI number ~"). F3 is CSI 13 ~: CSI R
+// would read as a cursor position report.
+@(private = "file")
+_kitty_legacy_form :: proc(key: Key) -> (num: int, final: u8) {
+	#partial switch key {
+	case .Up:        return 1, 'A'
+	case .Down:      return 1, 'B'
+	case .Right:     return 1, 'C'
+	case .Left:      return 1, 'D'
+	case .Home:      return 1, 'H'
+	case .End:       return 1, 'F'
+	case .F1:        return 1, 'P'
+	case .F2:        return 1, 'Q'
+	case .F4:        return 1, 'S'
+	case .Insert:    return 2, '~'
+	case .Delete:    return 3, '~'
+	case .Page_Up:   return 5, '~'
+	case .Page_Down: return 6, '~'
+	case .F3:        return 13, '~'
+	case .F5:        return 15, '~'
+	case .F6:        return 17, '~'
+	case .F7:        return 18, '~'
+	case .F8:        return 19, '~'
+	case .F9:        return 20, '~'
+	case .F10:       return 21, '~'
+	case .F11:       return 23, '~'
+	case .F12:       return 24, '~'
+	}
+	return 0, 0
+}
+
+// _encode_kitty_legacy: under Kitty flags a functional key keeps its legacy
+// form, `CSI number ; mods [: event] final`, carrying the modifiers and, with
+// event types (flag 2), repeat and release. ok = false for an unmodified
+// press, which stays the plain legacy bytes (CSI A, SS3 P …).
+_encode_kitty_legacy :: proc(ev: Key_Event, flags: u8) -> (res: Encoded, ok: bool) {
+	num, final := _kitty_legacy_form(ev.key)
+	if final == 0 do return {}, false
+	mods := _kitty_modifiers(ev.mods)
+	text: string
+	switch {
+	case flags & KITTY_KBD_EVENT_TYPES != 0 && ev.kind != .Press:
+		text = fmt.bprintf(res.bytes[:], "\x1b[%d;%d:%d%c", num, mods, int(ev.kind), rune(final))
+	case mods > 1:
+		text = fmt.bprintf(res.bytes[:], "\x1b[%d;%d%c", num, mods, rune(final))
+	case:
+		return {}, false
+	}
+	res.len = len(text)
+	return res, true
 }
 
 // _encode_kitty renders a keypress as `CSI code ; mods : event u`.

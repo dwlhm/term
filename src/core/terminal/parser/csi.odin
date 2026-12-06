@@ -510,7 +510,7 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 			parser_kitty_keyboard_set(p, u8(clamp(flags, 0, 255)), mode)
 		case '?': // query the current flags
 			buf: [16]u8
-			resp := fmt.bprintf(buf[:], "\x1b[?%d u", parser_kitty_keyboard_flags(p))
+			resp := fmt.bprintf(buf[:], "\x1b[?%du", parser_kitty_keyboard_flags(p))
 			parser_emit_response(p, transmute([]u8)resp)
 		case:
 			p.cursor.row = clamp(p.cursor.saved_row, 0, g.row_count - 1)

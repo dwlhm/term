@@ -60,11 +60,11 @@ test_kitty_keyboard_query_response :: proc(t: ^testing.T) {
 	buf: [32]u8
 	term.terminal_feed_string(&terminal, "\x1b[?u")
 	n := term.terminal_drain_response(&terminal, buf[:])
-	testing.expect_value(t, string(buf[:n]), "\x1b[?0 u")
+	testing.expect_value(t, string(buf[:n]), "\x1b[?0u")
 
 	term.terminal_feed_string(&terminal, "\x1b[>5u\x1b[?u")
 	n = term.terminal_drain_response(&terminal, buf[:])
-	testing.expect_value(t, string(buf[:n]), "\x1b[?5 u")
+	testing.expect_value(t, string(buf[:n]), "\x1b[?5u")
 }
 
 @test

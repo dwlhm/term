@@ -36,18 +36,18 @@ key_is :: proc(c: ^Ctx, got, want: string) -> bool {
 
 KITTY_KEYBOARD_CASES := [?]Case{
 	// --- Flag stack ------------------------------------------------------
-	{id = "kkp.query-default", gap = "reply carries a space: CSI ? flags SP u", spec = "CSI ? u answers CSI ? flags u", run = proc(c: ^Ctx) -> bool {
+	{id = "kkp.query-default", spec = "CSI ? u answers CSI ? flags u", run = proc(c: ^Ctx) -> bool {
 		return expect_reply(c, "\x1b[?u", "\x1b[?0u")
 	}},
-	{id = "kkp.push-query", gap = "reply carries a space: CSI ? flags SP u", spec = "CSI > f u pushes", run = proc(c: ^Ctx) -> bool {
+	{id = "kkp.push-query", spec = "CSI > f u pushes", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>5u")
 		return expect_reply(c, "\x1b[?u", "\x1b[?5u")
 	}},
-	{id = "kkp.pop", gap = "reply carries a space: CSI ? flags SP u", spec = "CSI < n u pops n entries", run = proc(c: ^Ctx) -> bool {
+	{id = "kkp.pop", spec = "CSI < n u pops n entries", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>1u\x1b[>3u\x1b[<u")
 		return expect_reply(c, "\x1b[?u", "\x1b[?1u")
 	}},
-	{id = "kkp.set-modes", gap = "reply carries a space: CSI ? flags SP u", spec = "CSI = f ; m u: 1 set, 2 or, 3 and-not", run = proc(c: ^Ctx) -> bool {
+	{id = "kkp.set-modes", spec = "CSI = f ; m u: 1 set, 2 or, 3 and-not", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[=1;1u\x1b[=2;2u")
 		if ask(c, "\x1b[?u") != "\x1b[?3u" do return false
 		feed(c, "\x1b[=1;3u")
@@ -94,11 +94,11 @@ KITTY_KEYBOARD_CASES := [?]Case{
 		feed(c, "\x1b[>1u")
 		return key_is(c, key(c, .Left, 0, {.Ctrl}), "\x1b[1;5D")
 	}},
-	{id = "kkp.1.ctrl-f1", gap = "F1–F4 drop their modifiers (SS3 P)", spec = "F1 is CSI 1;mods P", run = proc(c: ^Ctx) -> bool {
+	{id = "kkp.1.ctrl-f1", spec = "F1 is CSI 1;mods P", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>1u")
 		return key_is(c, key(c, .F1, 0, {.Ctrl}), "\x1b[1;5P")
 	}},
-	{id = "kkp.1.ctrl-f3", gap = "F1–F4 drop their modifiers (SS3 R)", spec = "F3 is CSI 13;mods ~ (no CSI R form)", run = proc(c: ^Ctx) -> bool {
+	{id = "kkp.1.ctrl-f3", spec = "F3 is CSI 13;mods ~ (no CSI R form)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>1u")
 		return key_is(c, key(c, .F3, 0, {.Ctrl}), "\x1b[13;5~")
 	}},
@@ -116,11 +116,11 @@ KITTY_KEYBOARD_CASES := [?]Case{
 		feed(c, "\x1b[>3u")
 		return key_is(c, key(c, .Char, 'a', {.Ctrl}, .Repeat), "\x1b[97;5:2u")
 	}},
-	{id = "kkp.2.release-arrow", gap = "legacy-form keys drop release and repeat", spec = "functional keys report release: CSI 1;mods:3 D", run = proc(c: ^Ctx) -> bool {
+	{id = "kkp.2.release-arrow", spec = "functional keys report release: CSI 1;mods:3 D", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>3u")
 		return key_is(c, key(c, .Left, 0, {.Ctrl}, .Release), "\x1b[1;5:3D")
 	}},
-	{id = "kkp.2.repeat-arrow-unmodified", gap = "legacy-form keys drop release and repeat", spec = "repeat of a plain arrow: CSI 1;1:2 A", run = proc(c: ^Ctx) -> bool {
+	{id = "kkp.2.repeat-arrow-unmodified", spec = "repeat of a plain arrow: CSI 1;1:2 A", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>3u")
 		return key_is(c, key(c, .Up, 0, {}, .Repeat), "\x1b[1;1:2A")
 	}},
@@ -132,7 +132,7 @@ KITTY_KEYBOARD_CASES := [?]Case{
 		feed(c, "\x1b[>1u")
 		return key_is(c, key(c, .Up), "\x1b[A")
 	}},
-	{id = "kkp.2.release-f5", gap = "legacy-form keys drop release and repeat", spec = "CSI 15;mods:3 ~ for F5 release", run = proc(c: ^Ctx) -> bool {
+	{id = "kkp.2.release-f5", spec = "CSI 15;mods:3 ~ for F5 release", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>3u")
 		return key_is(c, key(c, .F5, 0, {.Shift}, .Release), "\x1b[15;2:3~")
 	}},
@@ -187,9 +187,9 @@ XTERM_KEYS_CASES := [?]Case{
 	{id = "xterm.home", spec = "Home is CSI H", run = proc(c: ^Ctx) -> bool { return key_is(c, key(c, .Home), "\x1b[H") }},
 	{id = "xterm.page-up", spec = "Page Up is CSI 5 ~", run = proc(c: ^Ctx) -> bool { return key_is(c, key(c, .Page_Up), "\x1b[5~") }},
 	{id = "xterm.f1", spec = "F1 is SS3 P", run = proc(c: ^Ctx) -> bool { return key_is(c, key(c, .F1), "\x1bOP") }},
-	{id = "xterm.ctrl-f1", gap = "F1–F4 drop their modifiers", spec = "Ctrl+F1 is CSI 1;5 P", run = proc(c: ^Ctx) -> bool { return key_is(c, key(c, .F1, 0, {.Ctrl}), "\x1b[1;5P") }},
-	{id = "xterm.ctrl-f3", gap = "F1–F4 drop their modifiers", spec = "Ctrl+F3 is CSI 1;5 R", run = proc(c: ^Ctx) -> bool { return key_is(c, key(c, .F3, 0, {.Ctrl}), "\x1b[1;5R") }},
-	{id = "xterm.shift-f5", gap = "F5–F12 drop their modifiers", spec = "Shift+F5 is CSI 15;2 ~", run = proc(c: ^Ctx) -> bool { return key_is(c, key(c, .F5, 0, {.Shift}), "\x1b[15;2~") }},
+	{id = "xterm.ctrl-f1", spec = "Ctrl+F1 is CSI 1;5 P", run = proc(c: ^Ctx) -> bool { return key_is(c, key(c, .F1, 0, {.Ctrl}), "\x1b[1;5P") }},
+	{id = "xterm.ctrl-f3", spec = "Ctrl+F3 is CSI 1;5 R", run = proc(c: ^Ctx) -> bool { return key_is(c, key(c, .F3, 0, {.Ctrl}), "\x1b[1;5R") }},
+	{id = "xterm.shift-f5", spec = "Shift+F5 is CSI 15;2 ~", run = proc(c: ^Ctx) -> bool { return key_is(c, key(c, .F5, 0, {.Shift}), "\x1b[15;2~") }},
 	{id = "xterm.ctrl-delete", spec = "Ctrl+Delete is CSI 3;5 ~", gap = "Ctrl+Delete is sent as ^W (word rubout, by choice)", run = proc(c: ^Ctx) -> bool { return key_is(c, key(c, .Delete, 0, {.Ctrl}), "\x1b[3;5~") }},
 }
 

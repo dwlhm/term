@@ -98,12 +98,14 @@ test_key_kitty_all_keys_and_events :: proc(t: ^testing.T) {
 	testing.expect_value(t, _c('a', {}, KA | KE, .Release), "\x1b[97;1:3u")
 	// All keys without event reporting: a release is never sent.
 	testing.expect_value(t, _c('a', {}, KA, .Release), "<none>")
-	// Legacy functional keys never emit a release event.
-	testing.expect_value(t, _k(.Left, {.Ctrl, .Shift}, KA | KE, .Release), "<none>")
+	// Legacy functional keys keep their form; with event types they also
+	// report repeat and release (CSI 1 ; mods : event final).
+	testing.expect_value(t, _k(.Left, {.Ctrl, .Shift}, KA | KE, .Release), "\x1b[1;6:3D")
 	testing.expect_value(t, _k(.Down, {}, KE), "\x1b[B")
-	testing.expect_value(t, _k(.Down, {}, KE, .Release), "<none>")
+	testing.expect_value(t, _k(.Down, {}, KE, .Release), "\x1b[1;1:3B")
 	testing.expect_value(t, _k(.Down, {.Ctrl}, KD | KE), "\x1b[1;5B")
-	testing.expect_value(t, _k(.Down, {.Ctrl}, KD | KE, .Release), "<none>")
+	testing.expect_value(t, _k(.Down, {.Ctrl}, KD | KE, .Release), "\x1b[1;5:3B")
+	testing.expect_value(t, _k(.Down, {.Ctrl}, KD, .Release), "<none>")
 	testing.expect_value(t, _c('a', {.Ctrl}, KD | KE), "\x1b[97;5:1u")
 	testing.expect_value(t, _c('a', {.Ctrl}, KD | KE, .Release), "\x1b[97;5:3u")
 }
