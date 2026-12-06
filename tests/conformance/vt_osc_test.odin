@@ -367,6 +367,22 @@ OSC_CASES := [?]Case{
 		if !strings.has_suffix(got, "\x07") do c.why = fmt_q(got, "\x1b]11;rgb:…\x07")
 		return strings.has_suffix(got, "\x07")
 	}},
+	{id = "osc11.bel-terminator-after-set", spec = "a BEL query of a set background answers OSC 11 ; rgb:… BEL", gap = "always answers with ST", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]11;rgb:ff/00/00\x1b\\")
+		return expect_reply(c, "\x1b]11;?\x07", "\x1b]11;rgb:ffff/0000/0000\x07")
+	}},
+	{id = "osc11.st-terminator", spec = "an ST query is answered with ST", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]11;rgb:ff/00/00\x1b\\")
+		return expect_reply(c, "\x1b]11;?\x1b\\", "\x1b]11;rgb:ffff/0000/0000\x1b\\")
+	}},
+	{id = "osc10.bel-terminator", spec = "the answer ends with the query's terminator (BEL)", gap = "always answers with ST", run = proc(c: ^Ctx) -> bool {
+		r := ask(c, "\x1b]10;?\x07")
+		return strings.has_prefix(r, "\x1b]10;rgb:") && strings.has_suffix(r, "\x07") && !strings.contains(r, "\x1b\\")
+	}},
+	{id = "osc10.st-terminator", spec = "an ST query is answered with ST", run = proc(c: ^Ctx) -> bool {
+		r := ask(c, "\x1b]10;?\x1b\\")
+		return strings.has_prefix(r, "\x1b]10;rgb:") && strings.has_suffix(r, "\x1b\\") && !strings.contains(r, "\x07")
+	}},
 	{id = "osc111.reset", spec = "OSC 111 restores the default background", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]11;rgb:ff/00/00\x1b\\")
 		feed(c, "\x1b]111\x1b\\")
