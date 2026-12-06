@@ -94,7 +94,9 @@ test_guest_inside_a_guest_only_narrows :: proc(t: ^testing.T) {
 	if !testing.expect(t, ok, "probe A started") do return
 	defer probe_stop(&a)
 	scratch, wide: proto.Contract_Scratch
-	_, code := guest_start(&f.owner, a.pid, "agent-a", _observe_only(&scratch))
+	parent := _observe_only(&scratch)
+	parent.guests = {"agent-b"} // a name A may hand out
+	_, code := guest_start(&f.owner, a.pid, "agent-a", parent)
 	testing.expect_value(t, code, proto.Fail_Code{})
 	probe_ask(&a, "connect")
 	pid := _parse_pid(probe_ask(&a, "spawn"))
@@ -170,7 +172,7 @@ test_guest_inside_a_guest_cannot_name_more_targets_than_a_core_keeps :: proc(t: 
 		message = {omitted = true},
 	}
 	buf: [4096]u8
-	testing.expect_value(t, probe_raw(&a, proto.MSG_GUEST_START, guest_start_body(buf[:], pid, "agent-b", asked)), proto.Fail_Code.Bad_Request)
+	testing.expect_value(t, probe_raw(&a, proto.MSG_GUEST_START, guest_start_body(buf[:], pid, "agent-a", asked)), proto.Fail_Code.Bad_Request)
 	testing.expect_value(t, probe_raw(&a, proto.MSG_LIST, nil), proto.Fail_Code{})
 }
 

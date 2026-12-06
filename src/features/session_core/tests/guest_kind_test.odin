@@ -25,9 +25,11 @@ _narrow_body :: proc(buf: []u8, c: proto.Contract, principal: string, remote: bo
 	return ipc.wire_bytes_written(&w)
 }
 
-// _remote_of: whether CLIENTS shows principal's client as remote.
+// _remote_child: whether CLIENTS shows principal's observe-only client (the
+// one that joined through the guest; A's own link has the same principal,
+// with control) as remote.
 @(private = "file")
-_remote_of :: proc(owner: ^Cli, principal: string) -> (remote, found: bool) {
+_remote_child :: proc(owner: ^Cli, principal: string) -> (remote, found: bool) {
 	cli_send(owner, proto.MSG_CLIENTS)
 	f, ok := cli_answer(owner, proto.MSG_CLIENTS_RESULT, 3000)
 	if !ok || f.kind != proto.MSG_CLIENTS_RESULT do return
@@ -35,7 +37,7 @@ _remote_of :: proc(owner: ^Cli, principal: string) -> (remote, found: bool) {
 	n := ipc.wr_u32(&r)
 	for _ in 0 ..< n {
 		row := proto.dec_client_row(&r)
-		if row.principal == principal do return row.remote, true
+		if row.principal == principal && !row.control do return row.remote, true
 	}
 	return
 }
@@ -58,9 +60,9 @@ test_guest_of_a_remote_connection_joins_remote :: proc(t: ^testing.T) {
 	pid := _pid_of(probe_ask(&a, "spawn"))
 	if !testing.expect(t, pid > 0, "B is a child of A") do return
 	observe := proto.narrow_contract(false, false, true, nil, 0, false, &asked)
-	testing.expect_value(t, probe_raw(&a, proto.MSG_GUEST_START, guest_start_body(buf[:], pid, "agent-b", observe)), proto.Fail_Code{})
+	testing.expect_value(t, probe_raw(&a, proto.MSG_GUEST_START, guest_start_body(buf[:], pid, "ssh:a", observe)), proto.Fail_Code{})
 	testing.expect_value(t, probe_ask(&a, "child connect"), "connected")
-	remote, found := _remote_of(&owner, "agent-b")
+	remote, found := _remote_child(&owner, "ssh:a")
 	testing.expect(t, found && remote, "B joined through a guest a Remote connection registered: it is Remote")
 }
 

@@ -139,6 +139,12 @@ core_viewer_guest_start :: proc(c: ^Core, req: ^ipc.Request) {
 		core_viewer_fail(c, req, .Forbidden, reason)
 		return
 	}
+	if !v.local && !_may_name(v, m.name) {
+		reason := "a guest inside a guest takes its parent's name or one its grant lists"
+		core_audit(c, {event = "deny", client = core_client_id(v.peer), principal = principal_text(&v.principal), kind = req.kind, pid = i32(m.pid), reason = reason})
+		core_viewer_fail(c, req, .Forbidden, reason)
+		return
+	}
 	now := _now()
 	g, err := core_guest_add(&c.guests, {i32(m.pid), m.start_ns}, m.name, v, core_guest_effective(v, m.contract, now), now)
 	switch err {
@@ -162,6 +168,16 @@ _guest_problem :: proc(m: proto.Guest_Start_Request) -> string {
 	_, start_ns, ok := pi.proc_info(i32(m.pid))
 	if !ok || start_ns != m.start_ns do return "no live process with that pid and start time"
 	return ""
+}
+
+// _may_name: a sender without the local grant hands out its own name or one
+// its grant lists in guests; any other is another principal's (whose
+// sessions an own-scope grant would then reach).
+@(private = "file")
+_may_name :: proc(v: ^Core_Viewer, name: string) -> bool {
+	if name == principal_text(&v.principal) do return true
+	for g in v.contract.guests do if g == name do return true
+	return false
 }
 
 // _in_tree: pid is the sender's process or one below it.

@@ -136,7 +136,9 @@ neither that process nor an ancestor of it, 5 when the core keeps its 32
 guests already. Like NARROW it needs no class, since it can only narrow: a
 sender with the local grant gets the contract it asks for; any other sender
 (a guest inside a guest) gets the intersection of what it has left and what it
-asks for, so a nested guest is within its parent. A guest whose process ended
+asks for, so a nested guest is within its parent, and names it as itself or
+as a name its contract's guest list holds (else 9: another principal's name
+would let an own-scope grant reach that principal's sessions). A guest whose process ended
 is dropped when the core next meets it. The nearest registered ancestor
 decides. Limits: a process that leaves the tree (reparented to init) is
 outside it, and a connection whose peer pid the transport cannot tell keeps
