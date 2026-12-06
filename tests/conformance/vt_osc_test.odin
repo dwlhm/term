@@ -465,7 +465,7 @@ SIXEL_CASES := [?]Case{
 	// HLS hues: VT330/VT340 Programmer Reference vol. 2, §2.4.4.2 "HLS System" —
 	// blue 0°, red 120°, green 240° (xterm graphics.c hls2rgb: "Rotate so that blue is
 	// at 0 degrees"). Full saturation at 50% lightness is the pure primary.
-	{id = "sixel.hls.blue-0", spec = "#n;1;0;50;100 is pure blue (VT340 §2.4.4.2: blue 0°)", gap = "standard HSL is used: hue 0° decodes as red", run = proc(c: ^Ctx) -> bool {
+	{id = "sixel.hls.blue-0", spec = "#n;1;0;50;100 is pure blue (VT340 §2.4.4.2: blue 0°)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1bPq#0;1;0;50;100#0~\x1b\\")
 		img := sixel_image(c)
 		if img == nil do return false
@@ -473,7 +473,7 @@ SIXEL_CASES := [?]Case{
 		if p[0] == 255 do c.why = "decoded as red"
 		return p[0] == 0 && p[1] == 0 && p[2] == 255 && p[3] == 255
 	}},
-	{id = "sixel.hls.red-120", spec = "#n;1;120;50;100 is pure red (VT340 §2.4.4.2: red 120°)", gap = "standard HSL is used: hue 120° decodes as green", run = proc(c: ^Ctx) -> bool {
+	{id = "sixel.hls.red-120", spec = "#n;1;120;50;100 is pure red (VT340 §2.4.4.2: red 120°)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1bPq#0;1;120;50;100#0~\x1b\\")
 		img := sixel_image(c)
 		if img == nil do return false
@@ -481,7 +481,7 @@ SIXEL_CASES := [?]Case{
 		if p[1] == 255 do c.why = "decoded as green"
 		return p[0] == 255 && p[1] == 0 && p[2] == 0 && p[3] == 255
 	}},
-	{id = "sixel.hls.green-240", spec = "#n;1;240;50;100 is pure green (VT340 §2.4.4.2: green 240°)", gap = "standard HSL is used: hue 240° decodes as blue", run = proc(c: ^Ctx) -> bool {
+	{id = "sixel.hls.green-240", spec = "#n;1;240;50;100 is pure green (VT340 §2.4.4.2: green 240°)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1bPq#0;1;240;50;100#0~\x1b\\")
 		img := sixel_image(c)
 		if img == nil do return false
@@ -489,7 +489,7 @@ SIXEL_CASES := [?]Case{
 		if p[2] == 255 do c.why = "decoded as blue"
 		return p[0] == 0 && p[1] == 255 && p[2] == 0 && p[3] == 255
 	}},
-	{id = "sixel.hls.wrap-360", spec = "hue 360° is the same angle as 0°: pure blue (hue is an angle, VT340 Table 14-1)", gap = "standard HSL is used: hue 360° wraps to red", run = proc(c: ^Ctx) -> bool {
+	{id = "sixel.hls.wrap-360", spec = "hue 360° is the same angle as 0°: pure blue (hue is an angle, VT340 Table 14-1)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1bPq#0;1;360;50;100#0~\x1b\\")
 		img := sixel_image(c)
 		if img == nil do return false

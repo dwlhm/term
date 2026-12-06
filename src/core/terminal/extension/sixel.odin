@@ -43,8 +43,11 @@ _sixel_hue_to_rgb :: proc "contextless" (p, q, t_in: f32) -> f32 {
 	return p
 }
 
+// sixel_hls_to_rgba: DEC HLS, whose hue circle puts blue at 0°, red at 120° and
+// green at 240° (VT330/VT340 Programmer Reference vol. 2, §2.4.4.2; xterm
+// graphics.c hls2rgb). Standard HSL puts red at 0°, so the hue turns by -120°.
 sixel_hls_to_rgba :: proc "contextless" (h_deg, l_pct, s_pct: int) -> [4]u8 {
-	h := f32(h_deg % 360) / 360.0
+	h := f32(((h_deg - 120) % 360 + 360) % 360) / 360.0
 	l := clamp(f32(l_pct) / 100.0, 0.0, 1.0)
 	s := clamp(f32(s_pct) / 100.0, 0.0, 1.0)
 	if s == 0.0 {

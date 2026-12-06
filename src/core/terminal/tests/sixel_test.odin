@@ -66,10 +66,12 @@ test_sixel_hls_color_and_rle_decompression :: proc(t: ^testing.T) {
 	}
 
 	// Sixel sequence:
-	// #2;1;120;50;100 (define color 2 as HLS: 120 deg Green, 50% Lightness, 100% Saturation)
+	// #2;1;240;50;100 (define color 2 as HLS: 240 deg Green, 50% Lightness, 100% Saturation).
+	// DEC HLS puts green at 240° (VT330/VT340 PRM vol. 2 §2.4.4.2); this used 120°,
+	// which is green only in standard HSL and is red in DEC HLS.
 	// #2 (select color 2)
 	// !40~ (RLE repeat 40 times)
-	term.terminal_feed_string(&terminal, "\x1bPq#2;1;120;50;100#2!40~\x1b\\")
+	term.terminal_feed_string(&terminal, "\x1bPq#2;1;240;50;100#2!40~\x1b\\")
 
 	testing.expect(t, len(var_kstate.placements) > 0)
 	last_p := var_kstate.placements[len(var_kstate.placements) - 1]
