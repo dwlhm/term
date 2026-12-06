@@ -158,9 +158,13 @@ _kitty_load_image_from_bytes :: proc(state: ^Kitty_Extension, data: []u8) -> (pi
 // A temp file is deleted afterwards, but only when it really lives in the
 // temporary directory: a guest program must never be able to make the terminal
 // unlink an arbitrary user file.
+KITTY_TEMP_FILE_MARKER :: "tty-graphics-protocol"
+
 _kitty_load_file :: proc(state: ^Kitty_Extension, file_path: string, is_temp: bool) -> (pixels: []u8, width, height: int) {
 	if state == nil || len(file_path) == 0 do return nil, 0, 0
-	delete_after := is_temp && kitty_path_in_temp_dir(file_path)
+	// Spec (medium t): delete only a file in a temporary directory whose path
+	// names tty-graphics-protocol; anything else is read and left alone.
+	delete_after := is_temp && kitty_path_in_temp_dir(file_path) && strings.contains(file_path, KITTY_TEMP_FILE_MARKER)
 	defer if delete_after do os.remove(file_path)
 
 	data, ok := _kitty_read_regular_file(file_path, state.allocator)

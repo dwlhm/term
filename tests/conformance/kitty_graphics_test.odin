@@ -115,7 +115,7 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		return image(c, 1) != nil && gone
 	}},
 	{id = "kgp.t.tempfile-name-guard", spec = "t=t should delete only a temp-dir file whose path contains tty-graphics-protocol (security)",
-	 gap = "any direct child of TMPDIR is deleted", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		path := temp_file("term-conf-not-doomed", {10, 20, 30, 255})
 		defer os.remove(path)
 		feed(c, apc("a=t,i=1,t=t,f=32,s=1,v=1", b64(path)))

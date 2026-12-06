@@ -121,12 +121,29 @@ test_kitty_temp_file_inside_tempdir_is_deleted :: proc(t: ^testing.T) {
 	_kitty_test_init(&terminal)
 	defer term.terminal_destroy(&terminal)
 
-	temp_dir := fmt.aprintf("%s/term-kitty-tmp-test", _kitty_test_temp_dir(), allocator = context.temp_allocator)
+	temp_dir := fmt.aprintf("%s/tty-graphics-protocol-term-test-%d", _kitty_test_temp_dir(), os.get_pid(), allocator = context.temp_allocator)
 	testing.expect(t, os.write_entire_file(temp_dir, "DOOMED") == nil, "temp file must be created")
 
 	_kitty_send_path(&terminal, 't', temp_dir)
 
 	testing.expect(t, !os.exists(temp_dir), "t=t must unlink the transferred temporary file")
+}
+
+// Only a path naming tty-graphics-protocol is ever deleted: a program in the
+// pane cannot make Term remove some other file the user keeps in $TMPDIR.
+@test
+test_kitty_temp_file_without_marker_is_kept :: proc(t: ^testing.T) {
+	terminal: term.Terminal
+	_kitty_test_init(&terminal)
+	defer term.terminal_destroy(&terminal)
+
+	kept := fmt.aprintf("%s/term-kitty-kept-%d", _kitty_test_temp_dir(), os.get_pid(), allocator = context.temp_allocator)
+	testing.expect(t, os.write_entire_file(kept, "KEEP") == nil, "temp file must be created")
+	defer os.remove(kept)
+
+	_kitty_send_path(&terminal, 't', kept)
+
+	testing.expect(t, os.exists(kept), "t=t must not delete a file without tty-graphics-protocol in its path")
 }
 
 @test
