@@ -103,9 +103,7 @@ test_osc8_rejects_unsafe_uris_but_prints_text :: proc(t: ^testing.T) {
 	testing.expect_value(t, uri, "")
 	testing.expect_value(t, term.terminal_get_cell(&terminal, 0, 4).char, 'E')
 
-	used := 0
-	for entry in terminal.hyperlinks.entries do if entry.used do used += 1
-	testing.expect_value(t, used, 1)
+	testing.expect_value(t, extension.hyperlinks_count(&terminal.hyperlinks), 1)
 
 	term.terminal_feed_string(&terminal, "\x1b]8;;HTTPS://x.example\x1b\\F")
 	_, uri = term.terminal_cell_hyperlink(&terminal, 0, 5)

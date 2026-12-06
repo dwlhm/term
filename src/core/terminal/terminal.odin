@@ -70,7 +70,7 @@ terminal_init :: proc(t: ^Terminal, rows, cols: int, allocator: runtime.Allocato
 	egc.egc_pool_init(&t.egc_pool, allocator)
 	t.egc_pool.on_full, t.egc_pool.user = _terminal_egc_live, t
 	extension.registry_init(&t.extensions)
-	extension.hyperlinks_init(&t.hyperlinks, _terminal_set_active_link)
+	extension.hyperlinks_init(&t.hyperlinks, _terminal_set_active_link, allocator)
 	parser.parser_init(&t.parser, t.rows, t.cols)
 	t.parser.egc_pool = &t.egc_pool
 	t.parser.on_osc = _terminal_on_osc
@@ -230,6 +230,7 @@ terminal_destroy :: proc(t: ^Terminal) {
 	damage.damage_destroy(&t.damage)
 	damage.damage_destroy(&t.alt_damage)
 	extension.registry_destroy(&t.extensions)
+	extension.hyperlinks_destroy(&t.hyperlinks)
 	parser.parser_destroy(&t.parser)
 	egc.egc_pool_destroy(&t.egc_pool)
 	t.rows = 0

@@ -6,6 +6,7 @@ package terminal_tests
 import "core:fmt"
 import "core:testing"
 import term "../"
+import extension "../extension"
 
 
 @test
@@ -91,7 +92,7 @@ test_osc8_table_overflow_is_bounded :: proc(t: ^testing.T) {
 	// More distinct URIs than the table holds. Ids are never recycled, so links
 	// already stored on cells must keep resolving to their original URI.
 	term.terminal_feed_string(&terminal, "\x1b]8;;https://example.com/first\x1b\\A")
-	for i in 0..<80 {
+	for i in 0..<extension.MAX_HYPERLINKS + 16 {
 		sequence := fmt.tprintf("\x1b]8;;https://example.com/%d\x1b\\", i)
 		term.terminal_feed_string(&terminal, sequence)
 	}

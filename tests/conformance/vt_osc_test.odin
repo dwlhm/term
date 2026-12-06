@@ -198,7 +198,7 @@ OSC_CASES := [?]Case{
 		_, a := terminal.terminal_cell_hyperlink(&c.sess.term, 0, 0)
 		return a == "https://example.com"
 	}},
-	{id = "osc8.many-links", gap = "the table holds 64 URIs and never frees one: later links are dropped", spec = "a long listing of distinct links keeps working", run = proc(c: ^Ctx) -> bool {
+	{id = "osc8.many-links", spec = "a long listing of distinct links keeps working", run = proc(c: ^Ctx) -> bool {
 		buf: [64]u8
 		for i in 0..<200 {
 			feed(c, "\x1b]8;;https://example.com/")
