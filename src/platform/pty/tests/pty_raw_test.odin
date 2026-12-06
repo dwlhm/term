@@ -187,3 +187,20 @@ test_spawn_raw_clean_env_keeps_only_the_allowlist :: proc(t: ^testing.T) {
 	pty.pty_hangup(master, pid)
 	posix.waitpid(posix.pid_t(pid), nil, {})
 }
+
+@(test)
+test_spawn_raw_does_not_claim_to_be_kitty :: proc(t: ^testing.T) {
+	// KITTY_WINDOW_ID tells programs they run in kitty, and some then drive
+	// `kitty @` remote control, which Term lacks. Graphics support is found by
+	// a Kitty graphics query (a=q), which Term answers.
+	cfg := pty.Pty_Config{shell = "/usr/bin/env", cols = 80, rows = 24}
+	master, pid, err := pty.pty_spawn_raw(cfg, {"END=1"})
+	testing.expect_value(t, err, pty.Pty_Error.None)
+	out := read_until(master, "END=1", 3000)
+	kitty := env_values(out, "KITTY_WINDOW_ID")
+	testing.expectf(t, len(kitty) == 0, "no KITTY_WINDOW_ID, got %v", kitty)
+	prog := env_values(out, "TERM_PROGRAM")
+	testing.expectf(t, slice_eq(prog, {"term"}), "Term names itself, got %v", prog)
+	pty.pty_hangup(master, pid)
+	posix.waitpid(posix.pid_t(pid), nil, {})
+}

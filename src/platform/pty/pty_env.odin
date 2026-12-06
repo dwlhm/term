@@ -15,13 +15,15 @@ import posix "core:sys/posix"
 TERM_VERSION :: #config(TERM_VERSION, "0.0.0-dev")
 
 // Our identity, set after the scrubbed user environment (extra_env wins over both).
+// No KITTY_WINDOW_ID: it tells programs they run in kitty, and some then drive
+// `kitty @` remote control, which Term lacks. Kitty graphics support is found
+// by its query (a=q), which Term answers.
 @(private = "file")
 TERM_ENV := [?]string{
 	"TERM=xterm-256color",
 	"COLORTERM=truecolor",
 	"TERM_PROGRAM=term",
 	"TERM_PROGRAM_VERSION=" + TERM_VERSION,
-	"KITTY_WINDOW_ID=1",
 }
 
 // Per-process markers of a coding-agent session (an entry ending in '_' is a
