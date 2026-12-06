@@ -285,7 +285,7 @@ OSC_CASES := [?]Case{
 	{id = "osc11.query", spec = "OSC 11 ; ? answers OSC 11 ; rgb:… ST", run = proc(c: ^Ctx) -> bool {
 		return strings.has_prefix(ask(c, "\x1b]11;?\x1b\\"), "\x1b]11;rgb:")
 	}},
-	{id = "osc11.query-after-set", gap = "the answer is a fixed default", spec = "the answer is the current background", run = proc(c: ^Ctx) -> bool {
+	{id = "osc11.query-after-set", spec = "the answer is the current background", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]11;rgb:ff/00/00\x1b\\")
 		return expect_reply(c, "\x1b]11;?\x1b\\", "\x1b]11;rgb:ffff/0000/0000\x1b\\")
 	}},

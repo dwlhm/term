@@ -1,5 +1,6 @@
 package terminal_extension
 
+import "core:fmt"
 import "core:strings"
 
 Osc_Color_Responder :: #type proc(term: rawptr, response: []u8) -> bool
@@ -11,6 +12,10 @@ Osc_Color_Config :: struct {
 	on_bg_change: Osc_Color_Callback,
 	on_bg_reset:  Osc_Reset_Callback,
 	user_data:    rawptr,
+	// bg: the background a program set with OSC 11 (and the session applied),
+	// so a query answers what is shown; cleared by OSC 111.
+	bg:           [3]u8,
+	has_bg:       bool,
 }
 
 // Default colors: foreground light grey/white, background dark slate #14161b
@@ -70,6 +75,7 @@ osc_color_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term:
 	if cfg == nil do return false
 
 	if osc_id == 111 {
+		cfg.has_bg = false
 		if cfg.on_bg_reset != nil {
 			cfg.on_bg_reset(cfg.user_data)
 			return true
@@ -83,6 +89,12 @@ osc_color_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term:
 		if osc_id == 10 {
 			return cfg.responder(term, transmute([]u8)string(DEFAULT_OSC_FG_RESP))
 		} else if osc_id == 11 {
+			if cfg.has_bg {
+				buf: [64]u8
+				resp := fmt.bprintf(buf[:], "\x1b]11;rgb:%02x%02x/%02x%02x/%02x%02x\x1b\\",
+					cfg.bg[0], cfg.bg[0], cfg.bg[1], cfg.bg[1], cfg.bg[2], cfg.bg[2])
+				return cfg.responder(term, transmute([]u8)resp)
+			}
 			return cfg.responder(term, transmute([]u8)string(DEFAULT_OSC_BG_RESP))
 		}
 		return false
@@ -91,6 +103,7 @@ osc_color_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term:
 	// Applications set background color via OSC 11
 	if osc_id == 11 && cfg.on_bg_change != nil {
 		if r, g, b, ok := _parse_color_payload(payload); ok {
+			cfg.bg, cfg.has_bg = {u8(r * 255 + 0.5), u8(g * 255 + 0.5), u8(b * 255 + 0.5)}, true
 			cfg.on_bg_change(cfg.user_data, r, g, b)
 			return true
 		}
