@@ -28,6 +28,7 @@ Queue_Task :: struct {
 	session:        u32,
 	seq:            u32,
 	from:           u32,
+	by:             Principal, // who created it: it, or control of the session, may cancel it
 	state:          proto.Queue_State,
 	urgency:        proto.Queue_Urgency,
 	done_result:    proto.Queue_Done_Result,

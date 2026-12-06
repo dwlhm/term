@@ -11,7 +11,9 @@ core_queue_dispatch_tell :: proc(s: ^Core_Session, m: proto.Queue_Tell_Request, 
 	case .Create:
 		seq, err := qsm_tell_create(&s.queue, from, m.urgency, m.text, m.timeout_ms, now)
 		if err != .None do return nil, 0, err
-		return qsm_find(&s.queue, seq), 1, .None
+		t := qsm_find(&s.queue, seq)
+		t.by = sender.principal
+		return t, 1, .None
 	case .Reply:     return qsm_reply(&s.queue, m.seq, from, sender, m.text, now)
 	case .Done_Ok:   return qsm_done(&s.queue, m.seq, from, sender, .Ok, m.text, now)
 	case .Done_Fail: return qsm_done(&s.queue, m.seq, from, sender, .Fail, m.text, now)
@@ -20,6 +22,14 @@ core_queue_dispatch_tell :: proc(s: ^Core_Session, m: proto.Queue_Tell_Request, 
 		return t, 0, err
 	}
 	return nil, 0, .Bad_Request
+}
+
+// core_queue_may_cancel: v sent task seq (its principal) or controls s.
+// An unknown seq is left to the queue to answer.
+core_queue_may_cancel :: proc(v: ^Core_Viewer, s: ^Core_Session, seq: u32) -> bool {
+	t := qsm_find(&s.queue, seq)
+	if t == nil || principal_text(&t.by) == principal_text(&v.principal) do return true
+	return core_viewer_allows(v, .Act, s)
 }
 
 core_queue_tick :: proc(c: ^Core, s: ^Core_Session, now: i64) {

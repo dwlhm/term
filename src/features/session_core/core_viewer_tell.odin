@@ -18,6 +18,10 @@ core_viewer_tell :: proc(c: ^Core, req: ^ipc.Request) {
 	if !ok do return
 	now := _now()
 	core_queue_tick(c, s, now)
+	if m.action == .Cancel && !core_queue_may_cancel(v, s, m.seq) {
+		core_viewer_fail(c, req, .Forbidden, "only the task's sender or a client with control of its session cancels it")
+		return
+	}
 	sender := qsm_worker_make(from, v.principal)
 	t, msg_seq, qerr := core_queue_dispatch_tell(s, m, from, sender, now)
 	if qerr != .None {
