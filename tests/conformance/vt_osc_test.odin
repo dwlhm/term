@@ -248,6 +248,19 @@ OSC_CASES := [?]Case{
 		feed(c, "\x1b]7;file://host/tmp/a%20b\x07")
 		return session.session_get_cwd_path(c.sess) == "/tmp/a b"
 	}},
+	{id = "osc7.empty-host", spec = "file:///path (empty host) is a path", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]7;file:///tmp/dir\x07")
+		return session.session_get_cwd_path(c.sess) == "/tmp/dir"
+	}},
+	{id = "osc7.utf8-percent", spec = "percent-encoded UTF-8 decodes to the bytes", gap = "the path is used without percent-decoding", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]7;file://host/tmp/caf%C3%A9\x07")
+		return session.session_get_cwd_path(c.sess) == "/tmp/caf\u00e9"
+	}},
+	{id = "osc7.nul-rejected", spec = "a path decoding to NUL is not a path", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]7;file://host/tmp/a%00b\x07")
+		p := session.session_get_cwd_path(c.sess)
+		return !strings.contains_rune(p, 0) && p != "/tmp/a"
+	}},
 	{id = "osc2.title", spec = "OSC 2 sets the title", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]2;hello\x07")
 		return session.session_get_title(c.sess) == "hello"
