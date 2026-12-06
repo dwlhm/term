@@ -95,8 +95,8 @@ VT_MODES_CASES := [?]Case{
 		}
 		return true
 	}},
-	{id = "decrqm.irm", spec = "DECRQM 4 (IRM) reports its real state: reset", gap = "IRM is reported as set (state 1)", run = proc(c: ^Ctx) -> bool {
-		return expect_reply(c, "\x1b[4$p", "\x1b[4;2$y")
+	{id = "decrqm.irm", spec = "DECRQM 4: IRM, which Term ignores, is permanently reset (4)", gap = "IRM is reported as set (state 1)", run = proc(c: ^Ctx) -> bool {
+		return expect_reply(c, "\x1b[4$p", "\x1b[4;4$y")
 	}},
 	{id = "decrqm.unknown", spec = "an unknown mode answers 0", run = proc(c: ^Ctx) -> bool {
 		return expect_reply(c, "\x1b[?31337$p", "\x1b[?31337;0$y")
@@ -357,8 +357,11 @@ DEVICE_CASES := [?]Case{
 		r := ask(c, "\x1b[>q")
 		return strings.has_prefix(r, "\x1bP>|") && strings.has_suffix(r, "\x1b\\")
 	}},
-	{id = "xtversion.real-version", spec = "the version is the build's", gap = "hard-coded term(0.1.0)", run = proc(c: ^Ctx) -> bool {
-		return !strings.contains(ask(c, "\x1b[>q"), "0.1.0")
+	{id = "xtversion.real-version", spec = "name(version) carries Term's own version", gap = "hard-coded term(0.1.0)", run = proc(c: ^Ctx) -> bool {
+		r := ask(c, "\x1b[>q")
+		want := strings.concatenate({"\x1bP>|term(", terminal.VERSION, ")\x1b\\"}, context.temp_allocator)
+		if r != want do c.why = fmt_q(r, want)
+		return r == want
 	}},
 	{id = "xtgettcap.TN", spec = "DCS + q 544e ST answers DCS 1 + r 544e=… ST", gap = "XTGETTCAP is not implemented", run = proc(c: ^Ctx) -> bool {
 		return strings.has_prefix(ask(c, "\x1bP+q544e\x1b\\"), "\x1bP1+r544e=")
