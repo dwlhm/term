@@ -218,3 +218,10 @@ margins in CR/BS/NEL/CBT, ISO and DEC protection (SPA/EPA, DECSCA), DECCOLM,
 rectangle operations, XTWINOPS window manipulation, title modes, colour
 changes through esctest's xterm-only queries, and the SGR classes, which read
 attributes through XTREPORTSGR (xterm only).
+
+## Decisions
+
+- RIS keeps the colours OSC 10/11/12 set (decided 2026-12-08): xterm's
+  `ReallyReset` resets only the ANSI palette, and only OSC 110-119 reset the
+  dynamic colours (xterm 414 `charproc.c`, `misc.c`). kitty clears them on
+  reset; the specs require neither, so there is no case.
