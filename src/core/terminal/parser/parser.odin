@@ -456,8 +456,32 @@ parser_parse_byte :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker, 
 			p.state = .Ground
 		case 0x1B: // Restart ESC sequence on consecutive ESC (DEC STD 070)
 			p.state = .Escape
+		case 0x20..=0x27, ',': // an intermediate other than a G0-G3 designator (ECMA-35 13.2)
+			p.esc_intermediate = b
+			p.state = .Esc_Intermediate
 		case:
 			p.state = .Ground
+		}
+
+	case .Esc_Intermediate:
+		switch b {
+		case 0x1B:
+			p.state = .Escape
+		case 0x20..=0x2F: // more intermediates: no sequence Term knows has two
+			p.esc_intermediate = 0xFF
+		case 0x30..=0x7E: // the final byte ends the sequence; it is never printed
+			if p.esc_intermediate == '#' && b == '8' do _parser_decaln(p, g, d)
+			// ESC # 3/4/5/6 (DECDHL, DECSWL, DECDWL): Term has no double-size
+			// lines; ESC SP F/G, ESC % … and the rest are consumed as well.
+			p.state = .Ground
+		case 0x00..=0x1F: // C0 controls inside the sequence are executed (DEC STD 070)
+			p.state = .Ground
+			parser_parse_byte(p, g, d, b)
+			p.state = .Esc_Intermediate
+		case 0x7F: // DEL is ignored
+		case: // not part of an escape sequence: end it and read the byte afresh
+			p.state = .Ground
+			parser_parse_byte(p, g, d, b)
 		}
 
 	case .Esc_Charset:
@@ -611,6 +635,21 @@ _parser_abort_sequence :: proc(p: ^Parser) {
 	p.osc_overflow, p.apc_overflow, p.dcs_overflow = false, false, false
 	p.utf8_state, p.utf8_len = 0, 0
 	p.state = .Ground
+}
+
+// _parser_decaln implements DECALN (ESC # 8, VT510 "Screen Alignment
+// Pattern"): the margins go to the extremes, the cursor home, and every cell
+// of the screen becomes an E in the default rendition, no line wrapped.
+_parser_decaln :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker) {
+	if g == nil do return
+	p.scroll_top, p.scroll_bottom = 0, max(0, g.row_count - 1)
+	p.scroll_left, p.scroll_right = 0, max(0, g.col_count - 1)
+	p.cursor.row, p.cursor.col = 0, 0
+	p.cursor.pending_wrap = false
+	grid.grid_fill_rect(g, d, 0, 0, g.row_count - 1, g.col_count - 1, cell.cell_make('E'))
+	for row in 0 ..< g.row_count {
+		if r := grid.grid_get_row(g, row); r != nil do r.wrap = false
+	}
 }
 
 // parser_parse_bytes feeds data and returns how many bytes it consumed: all of

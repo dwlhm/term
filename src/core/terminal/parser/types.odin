@@ -9,6 +9,7 @@ Parser_State :: enum u8 {
 	Ground,
 	Escape,
 	Esc_Charset,
+	Esc_Intermediate, // ESC I…I F other than a charset designation (ECMA-35 13.2)
 	Dcs_String,
 	Esc_In_Dcs,
 	Apc_String,
@@ -170,6 +171,7 @@ Parser :: struct {
 	gl:               u8,
 	gl_single:        u8, // 2 = SS2 pending, 3 = SS3 pending, 0 = none
 	esc_charset_slot: u8,
+	esc_intermediate: u8, // Esc_Intermediate: its first intermediate byte; 0xFF when there were several
 
 	in_alt_screen:    bool,
 	// One saved cursor per screen, like xterm's screen->sc[screen->whichBuf]:

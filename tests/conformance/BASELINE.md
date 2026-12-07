@@ -180,7 +180,7 @@ Core 60, outside the baseline.
 | 48 | OSC 11 query | pass | `osc11.*`, `osc11.reaches-viewer` |
 | 49 | OSC 7 | pass | `osc7.*` |
 | 50 | 24-bit truecolor | pass | as 12 and 13 |
-| 51 | DECALN (ESC # 8) | gap | esctest DECALNTests 0/3: `ESC # 8` prints `8` |
+| 51 | DECALN (ESC # 8) | pass | `decaln.fills`, `decaln.home`, `decaln.resets-margins`, `esc-hash.line-size-consumed`, `esc.intermediate-consumed`; esctest DECALNTests 3/3 |
 | 52 | DA1 | pass | `da1.form` (esctest DATests expect xterm's own attribute list) |
 | 53 | DSR 5 | pass | `dsr.5` |
 | 54 | DA2 | pass | `da2.form` (esctest DA2Tests expect xterm's id) |

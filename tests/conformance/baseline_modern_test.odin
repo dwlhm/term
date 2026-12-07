@@ -560,7 +560,7 @@ BASELINE_MODERN_CASES := [?]Case{
 	// ESC # 3/4/5/6 (DECDHL/DECSWL/DECDWL) and every ESC I F sequence are one
 	// escape sequence (ECMA-35 13.2: intermediates 02/00-02/15, a final
 	// 03/00-07/14), so none prints its final byte. -----------------------
-	{id = "decaln.fills", spec = "ESC # 8 fills the screen with E (VT510 DECALN; esctest DECALN_FillsScreen)", gap = "ESC # is not parsed: ESC # 8 prints 8", run = proc(c: ^Ctx) -> bool {
+	{id = "decaln.fills", spec = "ESC # 8 fills the screen with E (VT510 DECALN; esctest DECALN_FillsScreen)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b#8")
 		for p in ([5][2]int{{0, 0}, {0, 79}, {23, 0}, {23, 79}, {11, 39}}) {
 			if at(c, p[0], p[1]).char != 'E' {
@@ -570,13 +570,13 @@ BASELINE_MODERN_CASES := [?]Case{
 		}
 		return true
 	}},
-	{id = "decaln.home", spec = "ESC # 8 homes the cursor (VT510 DECALN; esctest DECALN_MovesCursorHome)", gap = "ESC # is not parsed: ESC # 8 prints 8", run = proc(c: ^Ctx) -> bool {
+	{id = "decaln.home", spec = "ESC # 8 homes the cursor (VT510 DECALN; esctest DECALN_MovesCursorHome)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[5;5H\x1b#8")
 		row, col := cursor(c)
 		if row != 0 || col != 0 do c.why = fmt.tprintf("cursor %d,%d, want 0,0", row, col)
 		return row == 0 && col == 0
 	}},
-	{id = "decaln.resets-margins", spec = "ESC # 8 sets the margins to the extremes (VT510 DECALN; esctest DECALN_ClearsMargins)", gap = "ESC # is not parsed: ESC # 8 prints 8", run = proc(c: ^Ctx) -> bool {
+	{id = "decaln.resets-margins", spec = "ESC # 8 sets the margins to the extremes (VT510 DECALN; esctest DECALN_ClearsMargins)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[?69h\x1b[2;3s\x1b[4;5r\x1b#8")
 		feed(c, "\x1b[4;2H\x1b[A")
 		r1, _ := cursor(c)
@@ -589,11 +589,11 @@ BASELINE_MODERN_CASES := [?]Case{
 		if r1 != 2 || r2 != 5 || c1 != 0 || c2 != 3 do c.why = fmt.tprintf("CUU %d CUD %d CUB %d CUF %d, want 2 5 0 3", r1, r2, c1, c2)
 		return r1 == 2 && r2 == 5 && c1 == 0 && c2 == 3
 	}},
-	{id = "esc-hash.line-size-consumed", spec = "ESC # 3/4/5/6 (DECDHL, DECSWL, DECDWL) are consumed, not printed (ECMA-35 13.2)", gap = "ESC # is not parsed: the final byte prints", run = proc(c: ^Ctx) -> bool {
+	{id = "esc-hash.line-size-consumed", spec = "ESC # 3/4/5/6 (DECDHL, DECSWL, DECDWL) are consumed, not printed (ECMA-35 13.2)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b#3A\x1b#4B\x1b#5C\x1b#6D")
 		return row_is(c, 0, "ABCD ")
 	}},
-	{id = "esc.intermediate-consumed", spec = "ESC I F with any intermediate (ESC % G, ESC SP F) is one sequence, its final byte not printed (ECMA-35 13.2)", gap = "ESC intermediates other than charset designators are not parsed", run = proc(c: ^Ctx) -> bool {
+	{id = "esc.intermediate-consumed", spec = "ESC I F with any intermediate (ESC % G, ESC SP F) is one sequence, its final byte not printed (ECMA-35 13.2)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b%GA\x1b FB")
 		return row_is(c, 0, "AB ")
 	}},
