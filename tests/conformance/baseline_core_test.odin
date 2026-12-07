@@ -239,6 +239,104 @@ BASELINE_SCREEN_CASES := [?]Case{
 	}},
 }
 
+// Erasing the saved lines, the resets and the screen mode (Core 30, 38, 44,
+// 72, 73). esctest2 pins each too: EDTests.test_ED_3, RISTests,
+// DECSTRTests, DECRCTests/SCORCTests _Reset, DECRQMTests DECSCNM, CPLTests.
+BASELINE_RESET_CASES := [?]Case{
+	{id = "core.ed.3-erases-history", spec = "ED 3 erases the saved lines (xterm ctlseqs: CSI 3 J Erase Saved Lines)", run = proc(c: ^Ctx) -> bool {
+		lines(c, 30)
+		feed(c, "\x1b[3J")
+		h := history(c)
+		if h != 0 do c.why = fmt.tprintf("history %d, want 0", h)
+		return h == 0
+	}},
+	{id = "core.ed.3-keeps-screen", spec = "ED 3 erases only the saved lines: the screen and the cursor stay (xterm ctlseqs: Erase Saved Lines; esctest EDTests.test_ED_3)",
+	 gap = "ED 3 runs ED 2 too (csi.odin `case 2, 3`): the screen is erased with the scrollback", run = proc(c: ^Ctx) -> bool {
+		lines(c, 30)
+		feed(c, "\x1b[5;7H\x1b[3J")
+		row, col := cursor(c)
+		if row != 4 || col != 6 { c.why = fmt.tprintf("cursor %d,%d, want 4,6", row, col); return false }
+		return row_starts(c, 0, "L7") && row_starts(c, 22, "L29")
+	}},
+	{id = "core.ris.main-screen", spec = "RIS returns to the main screen, erased; the alternate screen is erased too (VT510 RIS: initial state; xterm ReallyReset leaves the alternate screen; esctest RISTests.test_RIS_ExitAltScreen)",
+	 gap = "RIS resets the parser's alt-screen flag but leaves the alternate grid shown, the main one kept behind it", run = proc(c: ^Ctx) -> bool {
+		feed(c, "m\x1b[?1049h\x1b[Ha\x1bc")
+		if !expect_reply(c, "\x1b[?1049$p", "\x1b[?1049;2$y") do return false
+		if at(c, 0, 0).char != ' ' { c.why = fmt.tprintf("after RIS: %q", at(c, 0, 0).char); return false }
+		feed(c, "\x1b[?47h")
+		if at(c, 0, 0).char != ' ' { c.why = fmt.tprintf("the other screen after RIS: %q", at(c, 0, 0).char); return false }
+		return true
+	}},
+	{id = "core.decstr.cursor-stays", spec = "DECSTR leaves the cursor where it is (VT510 DECSTR: the cursor position is not among the states it resets; esctest DECSTRTests.test_DECSTR_CursorStaysPut)",
+	 gap = "DECSTR homes the cursor (charset.odin _parser_soft_reset)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[6;5H\x1b[!p")
+		row, col := cursor(c)
+		if row != 5 || col != 4 do c.why = fmt.tprintf("cursor %d,%d, want 5,4", row, col)
+		return row == 5 && col == 4
+	}},
+	{id = "core.decstr.saved-cursor-home", spec = "after DECSTR, DECRC restores the home position (VT510 DECSTR: Save cursor state (DECSC) Home position; esctest DECRCTests.test_SaveRestoreCursor_Reset)",
+	 gap = "DECSTR homes the cursor, so `b` lands on column 1 and `c` overwrites it", run = proc(c: ^Ctx) -> bool {
+		feed(c, "a\x1b7\x1b[!pb\x1b8c")
+		return row_starts(c, 0, "cb")
+	}},
+	{id = "core.decscnm.decrqm", spec = "CSI ? 5 h / l set and reset reverse video; DECRQM ?5 reports 1 / 2 (VT510 DECSCNM, DECRQM; xterm ctlseqs: Ps = 5 Reverse Video (DECSCNM))",
+	 gap = "DECSCNM is not modelled: DECRQM ?5 answers 0", run = proc(c: ^Ctx) -> bool {
+		if !expect_reply(c, "\x1b[?5$p", "\x1b[?5;2$y") do return false
+		feed(c, "\x1b[?5h")
+		if !expect_reply(c, "\x1b[?5$p", "\x1b[?5;1$y") do return false
+		feed(c, "\x1b[?5l")
+		return expect_reply(c, "\x1b[?5$p", "\x1b[?5;2$y")
+	}},
+	{id = "core.decscnm.keeps-cells", spec = "DECSCNM changes how the screen is shown, not its characters or their colours (VT510 DECSCNM)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[31mA\x1b[0mB\x1b[?5h")
+		return at(c, 0, 0).char == 'A' && at(c, 0, 0).fg == 1 && same_pen(c, 0, 1, 0, 2)
+	}},
+	{id = "core.decscnm.ris-resets", spec = "RIS returns DECSCNM to normal video (VT510 RIS: modes to their initial state; DECSCNM default reset)",
+	 gap = "DECSCNM is not modelled: DECRQM ?5 answers 0", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?5h\x1bc")
+		return expect_reply(c, "\x1b[?5$p", "\x1b[?5;2$y")
+	}},
+	{id = "core.decscnm.reaches-viewer", spec = "reverse video set in the core is the viewer's: a viewer draws the session through state-sync frames (docs/PROTOCOL.md HINTS)",
+	 gap = "DECSCNM is not modelled, so HINTS cannot carry it", run = proc(c: ^Ctx) -> bool {
+		v: Viewer
+		viewer_open(&v)
+		defer viewer_close(&v)
+		feed(c, "\x1b[?5h")
+		viewer_push(c, &v)
+		if got := viewer_reply(&v, "\x1b[?5$p"); got != "\x1b[?5;1$y" { c.why = fmt.tprintf("viewer after ?5 h: %s", fmt_q(got, "\x1b[?5;1$y")); return false }
+		feed(c, "\x1b[?5l")
+		viewer_push(c, &v)
+		got := viewer_reply(&v, "\x1b[?5$p")
+		if got != "\x1b[?5;2$y" do c.why = fmt.tprintf("viewer after ?5 l: %s", fmt_q(got, "\x1b[?5;2$y"))
+		return got == "\x1b[?5;2$y"
+	}},
+	// CPL (Core 30) without DECLRMM; with it the column is xterm's
+	// marginOptions (ctlseqs XTMARGINS), outside the baseline.
+	{id = "core.cpl.stops-at-top-margin", spec = "CPL inside a scroll region stops at the top margin, in column 1 (ECMA-48 8.3.13: the first character position of the n-th preceding line; xterm CursorPrevLine)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[2;4r\x1b[3;5H\x1b[99F")
+		row, col := cursor(c)
+		if row != 1 || col != 0 do c.why = fmt.tprintf("cursor %d,%d, want 1,0", row, col)
+		return row == 1 && col == 0
+	}},
+	{id = "core.cpl.above-region-to-first-line", spec = "CPL begun above the scroll region stops at the first line, in column 1 (ECMA-48 8.3.13; xterm CursorUp outside the margins)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[4;5r\x1b[3;5H\x1b[99F")
+		row, col := cursor(c)
+		if row != 0 || col != 0 do c.why = fmt.tprintf("cursor %d,%d, want 0,0", row, col)
+		return row == 0 && col == 0
+	}},
+}
+
+// viewer_reply asks the viewer's own terminal and returns its answer: the
+// modes a viewer applies from HINTS are the ones it reports.
+@(private = "file")
+viewer_reply :: proc(v: ^Viewer, q: string) -> string {
+	buf: [256]u8
+	for terminal.terminal_drain_response(&v.sess.term, buf[:]) > 0 {}
+	terminal.terminal_feed_string(&v.sess.term, q)
+	n := terminal.terminal_drain_response(&v.sess.term, buf[:])
+	return strings.clone(string(buf[:max(n, 0)]), context.temp_allocator)
+}
+
 BASELINE_CHARSET_CASES := [?]Case{
 	{id = "core.charset.dec-graphics", spec = "ESC ( 0 designates DEC Special Graphics into G0; ESC ( B returns to ASCII (VT510 SCS)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b(0lqk\x1b(Bq")
@@ -337,6 +435,7 @@ icon_is :: proc(c: ^Ctx, want: string) -> bool {
 test_conformance_baseline_core :: proc(t: ^testing.T) {
 	run_suite(t, "core-sgr", BASELINE_SGR_CASES[:])
 	run_suite(t, "core-screen", BASELINE_SCREEN_CASES[:])
+	run_suite(t, "core-reset", BASELINE_RESET_CASES[:])
 	run_suite(t, "core-charset-utf8", BASELINE_CHARSET_CASES[:])
 	run_suite(t, "core-osc", BASELINE_OSC_CASES[:])
 }

@@ -98,6 +98,20 @@ push_frame :: proc(c: ^Ctx, seq: u64, top: i64) {
 }
 
 BASELINE_MODERN_CASES := [?]Case{
+	// --- CNL (Modern 16): without DECLRMM; with it the column is xterm's
+	// marginOptions (ctlseqs XTMARGINS), outside the baseline -------------
+	{id = "cnl.stops-at-bottom-margin", spec = "CNL inside a scroll region stops at the bottom margin, in column 1 (ECMA-48 8.3.12: the first character position of the n-th following line; xterm CursorNextLine)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[2;4r\x1b[3;5H\x1b[99E")
+		row, col := cursor(c)
+		if row != 3 || col != 0 do c.why = fmt.tprintf("cursor %d,%d, want 3,0", row, col)
+		return row == 3 && col == 0
+	}},
+	{id = "cnl.below-region-to-last-line", spec = "CNL begun below the scroll region stops at the last line, in column 1 (ECMA-48 8.3.12; xterm CursorDown outside the margins)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[2;4r\x1b[6;5H\x1b[99E")
+		row, col := cursor(c)
+		if row != 23 || col != 0 do c.why = fmt.tprintf("cursor %d,%d, want 23,0", row, col)
+		return row == 23 && col == 0
+	}},
 	// --- SGR (Modern 3, 4, 11) --------------------------------------------
 	{id = "sgr.4-4-dotted", spec = "SGR 4:4 dotted underline (kitty underlines: 4:4 dotted)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[4:4mX")
@@ -373,28 +387,25 @@ BASELINE_MODERN_CASES := [?]Case{
 }
 
 // Viewer: a viewer session showing c's core session through state-sync
-// frames, built, encoded, decoded and acknowledged as a core and a viewer do.
-@(private = "file")
+// frames, built, encoded, decoded and acknowledged as a core and a viewer do
+// (the Core cases use it too).
 Viewer :: struct {
 	sync: ss.Attach_Sync,
 	sess: ^session.Terminal_Session,
 }
 
-@(private = "file")
 viewer_open :: proc(v: ^Viewer) {
 	_ = ss.sync_init(&v.sync, {.State_Sync}, {0, ss.DEFAULT_HISTORY_MAX})
 	v.sess = session.session_create({cols = 80, rows = 24, xpixel = 800, ypixel = 480}, 0, {})
 	session.session_enable_sync(v.sess)
 }
 
-@(private = "file")
 viewer_close :: proc(v: ^Viewer) {
 	session.session_destroy(v.sess)
 	ss.sync_destroy(&v.sync)
 }
 
 // viewer_push sends the viewer the frame for c's state now.
-@(private = "file")
 viewer_push :: proc(c: ^Ctx, v: ^Viewer) {
 	f: ss.Frame
 	_ = build.frame_build(&c.sess.term, &v.sync, &f, context.temp_allocator)
