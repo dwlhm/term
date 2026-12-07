@@ -257,8 +257,7 @@ BASELINE_RESET_CASES := [?]Case{
 		if row != 4 || col != 6 { c.why = fmt.tprintf("cursor %d,%d, want 4,6", row, col); return false }
 		return row_starts(c, 0, "L7") && row_starts(c, 22, "L29")
 	}},
-	{id = "core.ris.main-screen", spec = "RIS returns to the main screen, erased; the alternate screen is erased too (VT510 RIS: initial state; xterm ReallyReset leaves the alternate screen; esctest RISTests.test_RIS_ExitAltScreen)",
-	 gap = "RIS resets the parser's alt-screen flag but leaves the alternate grid shown, the main one kept behind it", run = proc(c: ^Ctx) -> bool {
+	{id = "core.ris.main-screen", spec = "RIS returns to the main screen, erased; the alternate screen is erased too (VT510 RIS: initial state; xterm ReallyReset leaves the alternate screen; esctest RISTests.test_RIS_ExitAltScreen)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "m\x1b[?1049h\x1b[Ha\x1bc")
 		if !expect_reply(c, "\x1b[?1049$p", "\x1b[?1049;2$y") do return false
 		if at(c, 0, 0).char != ' ' { c.why = fmt.tprintf("after RIS: %q", at(c, 0, 0).char); return false }
