@@ -22,6 +22,8 @@ Osc_Color_Config :: struct {
 // Reply bodies: osc_reply wraps them in ESC ] … and the query's terminator.
 DEFAULT_OSC_FG_BODY :: "10;rgb:c6c6/d0d0/f0f0"
 DEFAULT_OSC_BG_BODY :: "11;rgb:1414/1616/1b1b"
+// The cursor the viewer draws: packages/ui theme COLOR_CURSOR_BLOCK (#89b4fa).
+DEFAULT_OSC_CURSOR_BODY :: "12;rgb:8989/b4b4/fafa"
 
 _parse_hex_digit :: proc(c: u8) -> (int, bool) {
 	switch c {
@@ -85,11 +87,16 @@ _parse_color_payload :: proc(payload: string) -> (r, g, b: f32, ok: bool) {
 	return f32(rgb[0] >> 8) / 255.0, f32(rgb[1] >> 8) / 255.0, f32(rgb[2] >> 8) / 255.0, true
 }
 
-// osc_color_handler handles OSC 10 (foreground color query), OSC 11 (background color query/set), and OSC 111 (reset).
+// osc_color_handler handles OSC 10 (foreground color query), OSC 11 (background color query/set),
+// OSC 12 (cursor color query) and the resets OSC 110, 111 and 112.
+// The viewer draws no foreground or cursor colour a program sets, so OSC 10/12
+// set nothing and answer the default, and OSC 110/112 have nothing to undo.
 // A query is answered with the terminator it used (xterm ctlseqs).
 osc_color_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term: rawptr, terminator: string) -> bool {
 	cfg := (^Osc_Color_Config)(user_data)
 	if cfg == nil do return false
+
+	if osc_id == 110 || osc_id == 112 do return true
 
 	if osc_id == 111 {
 		cfg.has_bg = false
@@ -108,6 +115,8 @@ osc_color_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term:
 		switch {
 		case osc_id == 10:
 			body = DEFAULT_OSC_FG_BODY
+		case osc_id == 12:
+			body = DEFAULT_OSC_CURSOR_BODY
 		case osc_id == 11 && cfg.has_bg:
 			body = fmt.bprintf(body_buf[:], "11;rgb:%02x%02x/%02x%02x/%02x%02x",
 				cfg.bg[0], cfg.bg[0], cfg.bg[1], cfg.bg[1], cfg.bg[2], cfg.bg[2])

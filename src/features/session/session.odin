@@ -323,7 +323,7 @@ session_create :: proc(size: proto.Size_Msg, id: u32, link: Session_Link, alloca
 
 	terminal.terminal_register_osc(&sess.term, 7, _osc_cwd_handler, rawptr(sess))
 	terminal.terminal_register_osc(&sess.term, 22, _osc_22_handler, rawptr(sess))
-	for id in ([?]int{10, 11, 111}) do terminal.terminal_register_osc(&sess.term, id, extension.osc_color_handler, rawptr(&sess.osc_color_cfg))
+	for id in ([?]int{10, 11, 12, 110, 111, 112}) do terminal.terminal_register_osc(&sess.term, id, extension.osc_color_handler, rawptr(&sess.osc_color_cfg))
 	terminal.terminal_register_osc(&sess.term, 133, _osc_133_handler, rawptr(sess))
 	terminal.terminal_register_osc(&sess.term, 1337, _osc_1337_handler, rawptr(sess))
 

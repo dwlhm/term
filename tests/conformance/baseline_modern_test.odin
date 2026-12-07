@@ -280,12 +280,17 @@ BASELINE_MODERN_CASES := [?]Case{
 		feed(c, "\x1b]11;rgb:ff/00/00\x1b\\\x1b]110\x1b\\")
 		return expect_reply(c, "\x1b]11;?\x1b\\", "\x1b]11;rgb:ffff/0000/0000\x1b\\")
 	}},
-	{id = "osc112.reset", spec = "OSC 112 resets the cursor colour: OSC 12 ; ? answers the default again", gap = "OSC 12 is not handled, so its reset cannot be observed", run = proc(c: ^Ctx) -> bool {
+	{id = "osc112.reset", spec = "OSC 112 resets the cursor colour: OSC 12 ; ? answers the default again", run = proc(c: ^Ctx) -> bool {
 		before := ask(c, "\x1b]12;?\x1b\\")
 		feed(c, "\x1b]12;rgb:ff/00/00\x1b\\\x1b]112\x1b\\")
 		got := ask(c, "\x1b]12;?\x1b\\")
 		if got != before || len(got) < 9 || got[:9] != "\x1b]12;rgb:" do c.why = fmt_q(got, before)
 		return got == before && len(got) >= 9 && got[:9] == "\x1b]12;rgb:"
+	}},
+	{id = "osc12.query-after-set", spec = "OSC 12 ; ? answers the cursor colour OSC 12 set (ctlseqs: Ps = 12 text cursor color)",
+	 gap = "the viewer draws its theme's cursor colour, not one a program sets: OSC 12 sets nothing and answers the default", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]12;rgb:ff/00/00\x1b\\")
+		return expect_reply(c, "\x1b]12;?\x1b\\", "\x1b]12;rgb:ffff/0000/0000\x1b\\")
 	}},
 	{id = "osc112.only-cursor", spec = "OSC 112 resets the cursor colour only: a set background stays", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]11;rgb:ff/00/00\x1b\\\x1b]112\x1b\\")

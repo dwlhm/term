@@ -407,7 +407,7 @@ OSC_CASES := [?]Case{
 	{id = "osc4.query", spec = "OSC 4 ; n ; ? answers the palette entry", gap = "OSC 4 is not handled", run = proc(c: ^Ctx) -> bool {
 		return strings.has_prefix(ask(c, "\x1b]4;1;?\x1b\\"), "\x1b]4;1;rgb:")
 	}},
-	{id = "osc12.query", spec = "OSC 12 ; ? answers the cursor colour", gap = "OSC 12 is not handled", run = proc(c: ^Ctx) -> bool {
+	{id = "osc12.query", spec = "OSC 12 ; ? answers the cursor colour", run = proc(c: ^Ctx) -> bool {
 		return strings.has_prefix(ask(c, "\x1b]12;?\x1b\\"), "\x1b]12;rgb:")
 	}},
 	{id = "osc104.reset", spec = "OSC 104 resets palette entries", gap = "OSC 4/104 are not handled", run = nil},
