@@ -546,6 +546,83 @@ SIXEL_CASES := [?]Case{
 	{id = "sixel.1070-private-registers", spec = "?1070 private colour registers per image", gap = "mode 1070 is not implemented", run = nil},
 }
 
+// DECSC (ESC 7) / DECRC (ESC 8) and their aliases SCOSC/SCORC (CSI s / CSI u)
+// and ?1048 h/l.
+//   VT510 DECSC — https://vt100.net/docs/vt510-rm/DECSC.html: cursor position,
+//     SGR attributes, character sets in GL and GR, wrap flag, DECOM, selective
+//     erase attribute, pending SS2/SS3.
+//   VT510 DECRC — https://vt100.net/docs/vt510-rm/DECRC.html: with nothing
+//     saved, home, DECOM reset, attributes off, ASCII in GL.
+//   xterm cursor.c CursorSave/CursorRestore: one saved cursor per screen
+//     buffer (screen->sc[screen->whichBuf]); the restore mask DECSC_FLAGS is
+//     ATTRIBUTES|ORIGIN|PROTECTED, so DECAWM is not restored, while the wrap
+//     (last-column) flag do_wrap is. charproc.c CASE_ANSI_SC saves through the
+//     same CursorSave when DECLRMM is off.
+DECSC_CASES := [?]Case{
+	{id = "decsc.sgr", spec = "DECRC restores the SGR attributes DECSC saved, set or reset (VT510 DECSC: character attributes set by SGR)", gap = "DECSC saves only position, DECOM and DECAWM", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[1;31m\x1b7\x1b[0m\x1b8A\x1b[0m\x1b7\x1b[4m\x1b8B")
+		a, b := at(c, 0, 0), at(c, 0, 1)
+		return .Bold in a.style && a.fg == 1 && b.style == {} && b.fg == 7
+	}},
+	{id = "decsc.direct-colour", spec = "DECRC restores a direct (24-bit) colour (xterm CursorSave saves the colour state)", gap = "DECSC saves only position, DECOM and DECAWM", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[38;2;10;20;30;48;2;1;2;3m\x1b7\x1b[0m\x1b8X")
+		d := dc(c, 0, 0)
+		return d.has_fg && d.fg == {10, 20, 30} && d.has_bg && d.bg == {1, 2, 3}
+	}},
+	{id = "decsc.charsets", spec = "DECRC restores the G0-G3 designations (VT510 DECSC: character sets)", gap = "DECSC does not save the character sets", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b(0\x1b7\x1b(B\x1b8q")
+		return at(c, 0, 0).char == 0x2500
+	}},
+	{id = "decsc.gl-shift", spec = "DECRC restores which G-set is in GL (VT510 DECSC: character sets currently in GL)", gap = "DECSC does not save the GL shift state", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b)0\x0e\x1b7\x0f\x1b8q")
+		return at(c, 0, 0).char == 0x2500
+	}},
+	{id = "decsc.single-shift", spec = "DECRC restores a pending SS2/SS3 (VT510 DECSC: any single shift 2 or 3 sent)", gap = "DECSC does not save a pending SS2/SS3", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b*0\x1bN\x1b7a\x1b8q")
+		return at(c, 0, 0).char == 0x2500
+	}},
+	{id = "decsc.origin-mode", spec = "DECRC restores DECOM, set or reset (VT510 DECSC: state of origin mode)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[5;10r\x1b[?6h\x1b7\x1b[?6l\x1b8")
+		set_ok := expect_reply(c, "\x1b[?6$p", "\x1b[?6;1$y")
+		feed(c, "\x1b[?6l\x1b7\x1b[?6h\x1b8")
+		return set_ok && expect_reply(c, "\x1b[?6$p", "\x1b[?6;2$y")
+	}},
+	{id = "decsc.wrap-flag", spec = "DECRC restores the last-column (wrap) flag (VT510 DECSC: wrap flag; xterm CursorRestore: do_wrap = wrap_flag)", gap = "DECRC clears the last-column flag", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[1;80HA\x1b7\x1b[5;5H\x1b8B")
+		row, col := cursor(c)
+		return at(c, 0, 79).char == 'A' && at(c, 1, 0).char == 'B' && row == 1 && col == 1
+	}},
+	{id = "decsc.decawm-not-restored", spec = "DECRC leaves DECAWM alone (xterm cursor.c DECSC_FLAGS = ATTRIBUTES|ORIGIN|PROTECTED; esctest SaveRestoreCursor_Wrap, xterm mode)", gap = "DECRC restores DECAWM", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?7h\x1b7\x1b[?7l\x1b8")
+		return expect_reply(c, "\x1b[?7$p", "\x1b[?7;2$y")
+	}},
+	{id = "decsc.per-screen", spec = "main and alternate screen each keep their own saved cursor (xterm CursorSave: screen->sc[screen->whichBuf])", gap = "one saved cursor shared by both screens", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[3;2H\x1b7\x1b[?47h\x1b[7;6H\x1b7\x1b[?47l\x1b8")
+		mr, mc := cursor(c)
+		feed(c, "\x1b[?47h\x1b8")
+		ar, ac := cursor(c)
+		return mr == 2 && mc == 1 && ar == 6 && ac == 5
+	}},
+	{id = "decsc.1049-keeps-main", spec = "?1049 l restores the main screen's cursor even after a DECSC on the alternate screen (xterm: per-screen saved cursor)", gap = "one saved cursor shared by both screens", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[4;3H\x1b[?1049h\x1b[9;9H\x1b7\x1b[?1049l")
+		row, col := cursor(c)
+		return row == 3 && col == 2
+	}},
+	{id = "decrc.without-save", spec = "DECRC with nothing saved homes the cursor, resets DECOM, turns attributes off, maps ASCII into GL (VT510 DECRC)", gap = "DECRC without a save keeps attributes and charsets", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[5;10r\x1b[?6h\x1b[1m\x1b(0\x1b[3;4H\x1b8")
+		origin_ok := expect_reply(c, "\x1b[?6$p", "\x1b[?6;2$y")
+		row, col := cursor(c)
+		feed(c, "q")
+		a := at(c, 0, 0)
+		return origin_ok && row == 0 && col == 0 && a.char == 'q' && a.style == {}
+	}},
+	{id = "scosc.same-as-decsc", spec = "SCOSC/SCORC (CSI s / CSI u) save and restore what DECSC/DECRC do (xterm charproc.c CASE_ANSI_SC: CursorSave)", gap = "SCOSC saves only position, DECOM and DECAWM", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[1m\x1b(0\x1b[s\x1b[0m\x1b(B\x1b[uq")
+		a := at(c, 0, 0)
+		return .Bold in a.style && a.char == 0x2500
+	}},
+}
+
 @(private = "file")
 itoa :: proc(buf: []u8, v: int) -> string {
 	n, i := v, len(buf)
@@ -558,6 +635,7 @@ itoa :: proc(buf: []u8, v: int) -> string {
 @test
 test_conformance_vt_osc :: proc(t: ^testing.T) {
 	run_suite(t, "vt-modes", VT_MODES_CASES[:])
+	run_suite(t, "decsc", DECSC_CASES[:])
 	run_suite(t, "sgr", SGR_CASES[:])
 	run_suite(t, "osc", OSC_CASES[:])
 	run_suite(t, "device-queries", DEVICE_CASES[:])
