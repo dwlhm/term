@@ -225,7 +225,7 @@ BASELINE_MODERN_CASES := [?]Case{
 		feed(c, "\x1b[?1007h\x1b[?1h\x1b[?1049h")
 		return is(c, input(c, ss.Wheel_Input{steps = 1, col = 1, row = 1}), "\x1bOA")
 	}},
-	{id = "1007.reset", spec = "?1007 l disables alternate scroll: the wheel sends no keys", gap = "the wheel sends arrows on the alternate screen whatever ?1007 is", run = proc(c: ^Ctx) -> bool {
+	{id = "1007.reset", spec = "?1007 l disables alternate scroll: the wheel sends no keys", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[?1007l\x1b[?1049h")
 		return is(c, input(c, ss.Wheel_Input{steps = 1, col = 1, row = 1}), "")
 	}},

@@ -71,7 +71,7 @@ parser_init :: proc(p: ^Parser, rows, cols: int) {
 	p.origin_mode = false
 	p.autowrap = true
 	p.bracketed_paste = false
-	p.alternate_scroll_mode = false
+	p.alternate_scroll_mode = ALTERNATE_SCROLL_DEFAULT
 	p.mouse_mode = .None
 	p.mouse_format = .X10
 	p.report_focus = false

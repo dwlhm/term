@@ -14,7 +14,8 @@ import ie "../../core/terminal/input_encode"
 // grid whose parser (modes) p is: the main screen or an OSC 8400 surface. .Unsupported
 // when the program did not ask for it (a mouse report without tracking, a
 // focus report without ?1004, a wheel with neither mouse tracking nor the
-// alternate screen, which the client scrolls itself); out is then unchanged.
+// alternate screen under ?1007, which the client scrolls itself); out is then
+// unchanged.
 // A resize or a surface action is no program input: the attach applies it.
 core_encode_input :: proc(p: ^parser.Parser, input: ss.Input, out: ^[dynamic]u8) -> ss.Error {
 	switch e in input {
@@ -76,7 +77,8 @@ _encode_key :: proc(p: ^parser.Parser, ev: ie.Key_Event, out: ^[dynamic]u8) -> s
 }
 
 // _encode_wheel: wheel steps go to a program that tracks the mouse as wheel
-// reports and to an alternate-screen program as arrow keys.
+// reports and, under alternate scroll (?1007), to an alternate-screen program
+// as arrow keys.
 @(private = "file")
 _encode_wheel :: proc(p: ^parser.Parser, w: ss.Wheel_Input, out: ^[dynamic]u8) -> ss.Error {
 	steps := abs(int(w.steps))
@@ -89,7 +91,7 @@ _encode_wheel :: proc(p: ^parser.Parser, w: ss.Wheel_Input, out: ^[dynamic]u8) -
 		}
 		return .None
 	}
-	if !p.in_alt_screen do return .Unsupported
+	if !p.in_alt_screen || !p.alternate_scroll_mode do return .Unsupported
 	key := ie.Key_Event{key = .Up if w.steps > 0 else .Down, kind = .Press}
 	for _ in 0 ..< steps do _ = _encode_key(p, key, out)
 	return .None

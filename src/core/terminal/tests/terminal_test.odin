@@ -863,7 +863,8 @@ test_mouse_and_focus_reporting_modes :: proc(t: ^testing.T) {
 	term.terminal_feed_string(&terminal, "\x1b[?1004h")
 	testing.expect(t, terminal.parser.report_focus, "Expected report_focus == true after ?1004h")
 
-	// DECSET 1007 (Alternate scroll mode)
+	// DECSET 1007 (Alternate scroll mode): set at power-on (ALTERNATE_SCROLL_DEFAULT)
+	testing.expect(t, terminal.parser.alternate_scroll_mode, "Expected alternate_scroll_mode == true at power-on")
 	term.terminal_feed_string(&terminal, "\x1b[?1007h")
 	testing.expect(t, terminal.parser.alternate_scroll_mode, "Expected alternate_scroll_mode == true after ?1007h")
 

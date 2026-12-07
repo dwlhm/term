@@ -100,6 +100,12 @@ SAVED_CURSOR_POWER_ON :: Saved_Cursor{
 	charsets = {CHARSET_ASCII, CHARSET_ASCII, CHARSET_ASCII, CHARSET_ASCII},
 }
 
+// ALTERNATE_SCROLL_DEFAULT: ?1007 (xterm alternateScroll) is set at power-on,
+// as in Ghostty, so the wheel scrolls less, vim and man on the alternate
+// screen; a program turns it off with ?1007 l. xterm's resource defaults to
+// false.
+ALTERNATE_SCROLL_DEFAULT :: true
+
 MAX_CSI_PARAMS      :: 16
 // OSC payloads (clipboard OSC 52, OSC 8 hyperlinks, shell integration) are
 // allowed to grow well past a single cell row, but never without a ceiling.
@@ -191,7 +197,7 @@ Parser :: struct {
 	origin_mode:      bool, // DECOM (?6) - Origin Mode
 	autowrap:         bool, // DECAWM (?7) - Auto-wrap Mode
 	bracketed_paste:       bool, // Bracketed Paste (?2004)
-	alternate_scroll_mode: bool, // Alternate Scroll (?1007)
+	alternate_scroll_mode: bool, // Alternate Scroll (?1007), ALTERNATE_SCROLL_DEFAULT at power-on
 	mouse_mode:            Mouse_Tracking_Mode,
 	mouse_format:     Mouse_Format,
 	report_focus:     bool, // Focus In/Out (?1004)
