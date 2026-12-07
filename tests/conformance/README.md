@@ -11,6 +11,9 @@ implemented or fixed, its suite exists; the fix then turns cases green.
 | `vt_osc_test.odin` | modes 1047/1048/1049/2026/2027/2031/2048, DECSCUSR, SGR, OSC 7/8/9/9;4/10/11/12/22/52/66/99/133/777/1337, DA/XTVERSION/XTGETTCAP/DECRQSS, Sixel |
 | `esctest-expected-failures.txt` | esctest2 (VT100–VT520/xterm), run by `scripts/conformance/esctest.sh` |
 
+The target these suites serve, the Core, Modern and Unicode tiers of a modern
+terminal baseline, is mapped feature by feature in [BASELINE.md](BASELINE.md).
+
 ## Cases
 
 A case names the clause it checks (`spec`). It either must pass, or carries

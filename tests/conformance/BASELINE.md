@@ -1,0 +1,213 @@
+# Modern terminal baseline
+
+Term's target is the **Core**, **Modern** and **Unicode** tiers of terminfo.dev's
+"Terminal Baseline 2026" (https://terminfo-dev.pages.dev/baseline/core,
+`/baseline/modern`, `/baseline/unicode`; lists read 2026-12-07). The Rich tier
+(advanced kitty graphics, OSC 66, OSC 1337 files) is out of scope for now.
+
+terminfo.dev only defines *which* features are in scope. The behaviour each one
+must have comes from its spec (VT510, xterm ctlseqs, the protocol's own page),
+and each feature is pinned as a case in this directory or by esctest2.
+
+Status:
+
+- `pass`: a case or an esctest class passes. The evidence column names it.
+- `gap`: a case or esctest test fails. The evidence column names it.
+- `none`: no case checks it yet. It needs a case before anything else.
+- `n/a`: not a terminal behaviour Term can conform to, with the reason given.
+
+esctest numbers are `passed/total` for the class, from
+`scripts/conformance/esctest.sh` at esctest2 `82893b9`. Where a class has
+failures, the failing tests that fall outside the baseline are named so they
+are not mistaken for baseline gaps.
+
+## Summary
+
+| Tier | pass | gap | none | n/a | total |
+|---|---|---|---|---|---|
+| Core | 54 | 5 | 20 | 1 | 80 |
+| Modern | 41 | 9 | 16 | 3 | 69 |
+| Unicode | 0 | 1 | 7 | 0 | 8 |
+
+## Core (80)
+
+| # | Feature | Status | Evidence |
+|---|---|---|---|
+| 1 | Bold (SGR 1) | pass | `sgr.basic` |
+| 2 | Faint/dim (SGR 2) | pass | `sgr.basic` |
+| 3 | Italic (SGR 3) | pass | `sgr.basic` |
+| 4 | Underline (SGR 4) | none | only `4:n` and the reset are cased |
+| 5 | Inverse video (SGR 7) | pass | `sgr.basic` |
+| 6 | Hidden (SGR 8) | pass | `sgr.basic` |
+| 7 | Strikethrough (SGR 9) | pass | `sgr.basic` |
+| 8 | Standard fg (SGR 30-37) | none | |
+| 9 | Standard bg (SGR 40-47) | none | |
+| 10 | Default fg (SGR 39) | none | |
+| 11 | Default bg (SGR 49) | none | |
+| 12 | Reset bold/dim (SGR 22) | pass | `sgr.resets` |
+| 13 | Reset underline (SGR 24) | pass | `sgr.resets` |
+| 14 | Reset inverse (SGR 27) | pass | `sgr.resets` |
+| 15 | Reset italic (SGR 23) | pass | `sgr.resets` |
+| 16 | Reset all (SGR 0) | none | |
+| 17 | Hide cursor (DECTCEM) | none | |
+| 18 | CUP | pass | esctest CUPTests 6/6 |
+| 19 | CUU | pass | esctest CUUTests 5/5 |
+| 20 | CUD | pass | esctest CUDTests 5/5 |
+| 21 | CUF | pass | esctest CUFTests 5/5 |
+| 22 | CUB | pass | esctest CUBTests 5/7; the 2 failures are reverse wrap (mode 45), outside the baseline |
+| 23 | Cursor home | pass | esctest CUPTests |
+| 24 | DECSC | pass | `decsc.*`; esctest DECRCTests 8/10, see the note below |
+| 25 | CUP at screen boundaries | pass | esctest CUPTests |
+| 26 | CUU stops at top | pass | esctest CUUTests |
+| 27 | CUD stops at bottom | pass | esctest CUDTests |
+| 28 | CUP with DECOM | pass | esctest DECSET_DECOM_Tests 3/3 |
+| 29 | VPA (CSI d) | pass | esctest VPATests 4/4 |
+| 30 | CPL (CSI F) | gap | esctest CPL_StopsAtTopMarginInScrollRegion, CPL_StopsAtTopLineWhenBegunAboveScrollRegion: the column stays 5, want 1 |
+| 31 | HPA (CSI \`) | pass | esctest HPATests 4/4 |
+| 32 | EL 0 | pass | esctest ELTests 6/7; the failure is ISO protection (SPA/EPA), outside the baseline |
+| 33 | EL 1 | pass | esctest ELTests |
+| 34 | EL 2 | pass | esctest ELTests |
+| 35 | ED 1 | pass | esctest EDTests 8/10 |
+| 36 | ED 2 | pass | esctest EDTests |
+| 37 | ED 0 | pass | esctest EDTests |
+| 38 | ED 3 | gap | esctest ED_3: ED 3 also erases the screen; it must erase only the scrollback |
+| 39 | ECH | pass | esctest ECHTests 5/6; the failure is ISO protection |
+| 40 | EL erases with bg colour (BCE) | none | esctest does not check colours |
+| 41 | ED at scroll region boundary | none | |
+| 42 | Enter alt screen (?1049 h) | pass | `1049.enter-clears` |
+| 43 | Exit alt screen (?1049 l) | pass | `1049.exit-restores` |
+| 44 | Reverse video (DECSCNM) | gap | esctest DECRQM_DEC_DECSCNM: DECRQM ?5 answers 0 (not recognised) |
+| 45 | Auto-wrap (DECAWM) | pass | esctest DECSET_DECAWM_Tests 6/6 |
+| 46 | Scrollback accumulates | none | |
+| 47 | Total line count | none | |
+| 48 | SU | pass | esctest SUTests 9/9 |
+| 49 | SD | pass | esctest SDTests 9/9 |
+| 50 | RI | pass | esctest RITests 7/7 |
+| 51 | DECSTBM | pass | esctest DECSTBMTests 11/11 |
+| 52 | Alt screen separate scrollback | none | |
+| 53 | DECSTBM constrains scrolling | pass | esctest DECSTBMTests |
+| 54 | DECSTBM reset to full screen | pass | esctest DECSTBMTests |
+| 55 | Basic text rendering | pass | every esctest checksum test |
+| 56 | Text wraps at width | pass | esctest DECSET_DECAWM_Tests |
+| 57 | CJK wide chars (2 cols) | none | `make test-unicode-width` covers the width table, not a conformance case |
+| 58 | Tab stops | pass | esctest HTSTests, TBCTests, CHTTests |
+| 59 | Tab Stops (HT) | pass | as 58 |
+| 60 | CR | pass | esctest CRTests 3/5; the 2 failures need DECLRMM, outside the baseline |
+| 61 | LF | pass | esctest LFTests 6/6 |
+| 62 | BS | pass | esctest BSTests 8/15; the 7 failures are reverse wrap (45) and DECLRMM |
+| 63 | IND | pass | esctest INDTests 7/7 |
+| 64 | NEL | pass | esctest NELTests 6/7; the failure needs DECLRMM |
+| 65 | RI at scroll top | pass | esctest RITests |
+| 66 | Overwrite at cursor | pass | every esctest checksum test |
+| 67 | HTS (ESC H) | pass | esctest HTSTests 2/2 |
+| 68 | TBC (CSI g) | pass | esctest TBCTests 4/4 |
+| 69 | CHT (CSI I) | pass | esctest CHTTests 3/3 |
+| 70 | CBT (CSI Z) | pass | esctest CBTTests 3/4; CBT_IgnoresRegion needs DECLRMM |
+| 71 | SGR 0 clears attributes | none | |
+| 72 | RIS | gap | esctest RIS_ExitAltScreen: RIS leaves the alternate screen shown (RIS_ResetDECCOLM and RIS_ResetTitleMode are outside the baseline) |
+| 73 | DECSTR | gap | esctest DECSTR_CursorStaysPut: DECSTR homes the cursor, want it left in place |
+| 74 | Backend reset() method | n/a | the API of terminfo.dev's headless backends, not a sequence |
+| 75 | DEC Special Graphics | none | |
+| 76 | UTF-8 mode | none | |
+| 77 | G0/G1 switching | none | `decsc.charsets` and `decsc.gl-shift` only restore the state |
+| 78 | DEC line drawing | none | |
+| 79 | TERM env variable | none | set at spawn; needs a case on the spawn environment |
+| 80 | Icon name (OSC 1) | none | |
+
+Note on 24: DECRCTests and SCORCTests each fail `_Protection` (DECSCA, outside the baseline)
+and `_Reset`. `_Reset` still needs its cause read before it is classified.
+
+## Modern (69)
+
+| # | Feature | Status | Evidence |
+|---|---|---|---|
+| 1 | Double underline (SGR 21) | pass | `sgr.21-double` |
+| 2 | Curly underline (4:3) | pass | `sgr.4-3-curly` |
+| 3 | Dotted underline (4:4) | none | |
+| 4 | Dashed underline (4:5) | none | |
+| 5 | Underline colour (SGR 58) | pass | `sgr.58-2`, `sgr.58-5`, `sgr.59` |
+| 6 | Blink (SGR 5) | pass | `sgr.basic` |
+| 7 | Overline (SGR 53) | gap | `sgr.53-overline` |
+| 8 | Bright fg (90-97) | pass | `sgr.bright` |
+| 9 | Bright bg (100-107) | pass | `sgr.bright` |
+| 10 | 256-colour fg (38;5) | pass | `sgr.38-5` |
+| 11 | 256-colour bg (48;5) | none | |
+| 12 | 24-bit fg (38;2) | pass | `sgr.38-2-semicolon`, `sgr.38-2-colon` |
+| 13 | 24-bit bg (48;2) | pass | `sgr.48-2` |
+| 14 | DECSCUSR | pass | `decscusr.shapes` |
+| 15 | CHA | pass | esctest CHATests 6/6 |
+| 16 | CNL | gap | esctest CNL_StopsAtBottomMarginInScrollRegion, CNL_StopsAtBottomLineWhenBegunBelowScrollRegion: the column stays 5, want 1 |
+| 17 | DSR 6 (CPR) | pass | every esctest position test reads the cursor through CPR |
+| 18 | CSI s | pass | `scosc.same-as-decsc`; esctest SCORCTests 8/10, as Core 24 |
+| 19 | CSI u | pass | as 18 |
+| 20 | ICH | pass | esctest ICHTests 6/6 |
+| 21 | DCH | pass | esctest DCHTests 6/6 |
+| 22 | IL | pass | esctest ILTests 6/6 |
+| 23 | DL | pass | esctest DLTests 10/10 |
+| 24 | REP | pass | esctest REPTests 4/4 |
+| 25 | modifyOtherKeys | none | |
+| 26 | CSI u key encoding | pass | `kkp.*` 25/34; the 9 gaps are listed in `input_test.odin` |
+| 27 | X10 mouse (?9) | none | |
+| 28 | Button-event mouse (1002) | pass | `mouse.1002.drag` |
+| 29 | Bracketed paste (2004) | pass | `paste.2004.*` |
+| 30 | Synchronized output (2026) | pass | `2026.*` |
+| 31 | Mouse tracking (1000) | pass | `mouse.1000.*` |
+| 32 | SGR mouse (1006) | pass | `mouse.1006.*` |
+| 33 | All-motion mouse (1003) | pass | `mouse.1003.hover` |
+| 34 | Focus tracking (1004) | none | |
+| 35 | DECOM | pass | esctest DECSET_DECOM_Tests 3/3 |
+| 36 | IRM | gap | esctest SM_IRM fails; `decrqm.irm` pins IRM as permanently reset and must change when IRM lands |
+| 37 | DECCKM | pass | `xterm.decckm-up` |
+| 38 | DECKPAM | gap | `kkp.1.keypad`: there are no keypad keys in `Key`, so application keypad cannot be sent |
+| 39 | Alt screen legacy (?47) | none | |
+| 40 | ?1047 | pass | `1047.alt` |
+| 41 | ?1048 | pass | `1048.*` |
+| 42 | Alt-scroll (?1007) | none | |
+| 43 | Viewport holds on output | none | viewer behaviour; terminfo.dev shows `?` for every terminal |
+| 44 | Window title (OSC 2) | pass | `osc2.title` |
+| 45 | Icon and title (OSC 0) | none | |
+| 46 | OSC 52 | pass | `osc52.*`; esctest ManipulateSelectionDataTests 1/1 |
+| 47 | OSC 10 query | pass | `osc10.query`; setting it is the `osc10.query-after-set` gap |
+| 48 | OSC 11 query | pass | `osc11.*` |
+| 49 | OSC 7 | pass | `osc7.*` |
+| 50 | 24-bit truecolor | pass | as 12 and 13 |
+| 51 | DECALN (ESC # 8) | gap | esctest DECALNTests 0/3: `ESC # 8` prints `8` |
+| 52 | DA1 | pass | `da1.form` (esctest DATests expect xterm's own attribute list) |
+| 53 | DSR 5 | none | |
+| 54 | DA2 | pass | `da2.form` (esctest DA2Tests expect xterm's id) |
+| 55 | DECRPM | pass | `decrqm.*`, `2026.decrqm`, `1048.decrqm`; esctest DECRQMTests 26/52 fail on modes Term lacks |
+| 56 | CSI 18 t | none | esctest has no text-area test in this revision |
+| 57 | COLORTERM env | none | set at spawn |
+| 58 | TERM_PROGRAM env | none | set at spawn |
+| 59 | VTE_VERSION env | n/a | only VTE terminals set it; Term setting it would claim to be VTE |
+| 60 | NO_COLOR env | n/a | a user preference; a terminal must not set it |
+| 61 | Mode 2031 colour scheme | gap | `2031.theme-query` |
+| 62 | OSC 52 clipboard write | pass | `osc52.write` |
+| 63 | OSC 4 palette | gap | `osc4.query` |
+| 64 | OSC 12 cursor colour | gap | `osc12.query` |
+| 65 | OSC 104 | gap | `osc104.reset` |
+| 66 | OSC 110 | none | |
+| 67 | OSC 111 | pass | `osc111.reset`, `osc111.query-after-reset` |
+| 68 | OSC 112 | none | |
+| 69 | System clipboard paste | n/a | a viewer action (Cmd+V), already pinned by `paste.2004.*` for its bytes |
+
+## Unicode (8)
+
+| # | Feature | Status | Evidence |
+|---|---|---|---|
+| 1 | Emoji wide chars (2 cols) | none | |
+| 2 | Emoji ZWJ sequences (2 cols) | none | |
+| 3 | Regional indicator flags (2 cols) | none | |
+| 4 | VS16 emoji presentation | none | |
+| 5 | Combining characters (0 cols) | none | |
+| 6 | East Asian Ambiguous Width | none | |
+| 7 | Grapheme cluster cursor movement | gap | `2027.grapheme-mode` |
+| 8 | Wide char at line wrap | none | |
+
+## Out of the baseline
+
+These esctest failures are not baseline gaps: reverse wrap (45/1045), DECLRMM
+margins in CR/BS/NEL/CBT, ISO and DEC protection (SPA/EPA, DECSCA), DECCOLM,
+rectangle operations, XTWINOPS window manipulation, title modes, colour
+changes through esctest's xterm-only queries, and the SGR classes, which read
+attributes through XTREPORTSGR (xterm only).
