@@ -25,9 +25,8 @@ are not mistaken for baseline gaps.
 
 | Tier | pass | gap | none | n/a | total |
 |---|---|---|---|---|---|
-| Core | 72 | 7 | 0 | 1 | 80 |
-| Modern | 58 | 8 | 0 | 3 | 69 |
-| Unicode | 8 | 0 | 0 | 0 | 8 |
+| Core | 77 | 2 | 0 | 1 | 80 |
+| Modern | 59 | 7 | 0 | 3 | 69 |
 | Unicode | 8 | 0 | 0 | 0 | 8 |
 
 ## Core (80)
@@ -57,27 +56,27 @@ are not mistaken for baseline gaps.
 | 21 | CUF | pass | esctest CUFTests 5/5 |
 | 22 | CUB | pass | esctest CUBTests 5/7; the 2 failures are reverse wrap (mode 45), outside the baseline |
 | 23 | Cursor home | pass | esctest CUPTests |
-| 24 | DECSC | pass | `decsc.*`; esctest DECRCTests 8/10, see the note below |
+| 24 | DECSC | pass | `decsc.*`, `core.decstr.saved-cursor-home`; esctest DECRCTests 9/10, see the note below |
 | 25 | CUP at screen boundaries | pass | esctest CUPTests |
 | 26 | CUU stops at top | pass | esctest CUUTests |
 | 27 | CUD stops at bottom | pass | esctest CUDTests |
 | 28 | CUP with DECOM | pass | esctest DECSET_DECOM_Tests 3/3 |
 | 29 | VPA (CSI d) | pass | esctest VPATests 4/4 |
-| 30 | CPL (CSI F) | gap | esctest CPL_StopsAtTopMarginInScrollRegion, CPL_StopsAtTopLineWhenBegunAboveScrollRegion: the column stays 5, want 1 |
+| 30 | CPL (CSI F) | pass | `core.cpl.stops-at-top-margin`, `core.cpl.above-region-to-first-line`; esctest CPLTests 3/5: the 2 failures set DECLRMM, outside the baseline (see the note below) |
 | 31 | HPA (CSI \`) | pass | esctest HPATests 4/4 |
 | 32 | EL 0 | pass | esctest ELTests 6/7; the failure is ISO protection (SPA/EPA), outside the baseline |
 | 33 | EL 1 | pass | esctest ELTests |
 | 34 | EL 2 | pass | esctest ELTests |
-| 35 | ED 1 | pass | esctest EDTests 8/10 |
+| 35 | ED 1 | pass | esctest EDTests 9/10; the failure is ISO protection |
 | 36 | ED 2 | pass | esctest EDTests |
 | 37 | ED 0 | pass | esctest EDTests |
-| 38 | ED 3 | gap | esctest ED_3: ED 3 also erases the screen; it must erase only the scrollback |
+| 38 | ED 3 | pass | `core.ed.3-erases-history`, `core.ed.3-keeps-screen`; esctest ED_3 |
 | 39 | ECH | pass | esctest ECHTests 5/6; the failure is ISO protection |
 | 40 | EL erases with bg colour (BCE) | pass | `core.bce.el`, `core.bce.ed`, `core.bce.direct` (xterm-256color advertises `bce`) |
 | 41 | ED at scroll region boundary | pass | `core.ed.ignores-region-below`, `core.ed.ignores-region-above`, `core.ed.2-ignores-region` |
 | 42 | Enter alt screen (?1049 h) | pass | `1049.enter-clears` |
 | 43 | Exit alt screen (?1049 l) | pass | `1049.exit-restores` |
-| 44 | Reverse video (DECSCNM) | gap | esctest DECRQM_DEC_DECSCNM: DECRQM ?5 answers 0 (not recognised) |
+| 44 | Reverse video (DECSCNM) | pass | `core.decscnm.decrqm`, `core.decscnm.keeps-cells`, `core.decscnm.ris-resets`, `core.decscnm.reaches-viewer`; esctest DECRQM_DEC_DECSCNM |
 | 45 | Auto-wrap (DECAWM) | pass | esctest DECSET_DECAWM_Tests 6/6 |
 | 46 | Scrollback accumulates | pass | `core.scrollback.accumulates` |
 | 47 | Total line count | pass | `core.scrollback.total-lines` |
@@ -105,8 +104,8 @@ are not mistaken for baseline gaps.
 | 69 | CHT (CSI I) | pass | esctest CHTTests 3/3 |
 | 70 | CBT (CSI Z) | pass | esctest CBTTests 3/4; CBT_IgnoresRegion needs DECLRMM |
 | 71 | SGR 0 clears attributes | pass | `core.sgr.0-in-list`, `core.sgr.0-then-text` |
-| 72 | RIS | gap | esctest RIS_ExitAltScreen: RIS leaves the alternate screen shown (RIS_ResetDECCOLM and RIS_ResetTitleMode are outside the baseline) |
-| 73 | DECSTR | gap | esctest DECSTR_CursorStaysPut: DECSTR homes the cursor, want it left in place |
+| 72 | RIS | pass | `core.ris.main-screen`; esctest RISTests 6/8 (RIS_ResetDECCOLM and RIS_ResetTitleMode are outside the baseline) |
+| 73 | DECSTR | pass | `core.decstr.cursor-stays`, `core.decstr.saved-cursor-home`; esctest DECSTRTests 11/11 |
 | 74 | Backend reset() method | n/a | the API of terminfo.dev's headless backends, not a sequence |
 | 75 | DEC Special Graphics | pass | `core.charset.dec-graphics`, `core.charset.graphics-keeps-ascii` |
 | 76 | UTF-8 mode | pass | `core.utf8.*` (ill-formed input becomes U+FFFD, WHATWG Encoding) |
@@ -115,8 +114,16 @@ are not mistaken for baseline gaps.
 | 79 | TERM env variable | pass | `src/platform/pty/tests` `test_spawn_raw_sets_terms_identity` (spawn environment, not reachable from a conformance Ctx); TERM=xterm-256color |
 | 80 | Icon name (OSC 1) | pass | `core.osc1.icon-name`, `core.osc1.keeps-title`, `core.osc2.keeps-icon` |
 
-Note on 24: DECRCTests and SCORCTests each fail `_Protection` (DECSCA, outside the baseline)
-and `_Reset`. `_Reset` still needs its cause read before it is classified.
+Note on 24: DECRCTests and SCORCTests each fail `_Protection` (DECSCA, outside
+the baseline). `_Reset` failed because DECSTR homed the cursor (73): the test
+writes after DECSTR, then DECRC goes home and overwrites that write.
+
+Note on 30 (and Modern 16): without DECLRMM, CPL and CNL stop at the scroll
+margin in column 1. The esctest failures set DECLRMM and a left margin of 5.
+Term then goes to the left margin, as its CR does and as xterm did before
+patch #413. esctest's default (`--xterm-margin-opts` 0, xterm 413+
+`marginOptions`) wants column 1. This is the same DECLRMM CR question as
+Core 60, outside the baseline.
 
 ## Modern (69)
 
@@ -137,9 +144,9 @@ and `_Reset`. `_Reset` still needs its cause read before it is classified.
 | 13 | 24-bit bg (48;2) | pass | `sgr.48-2` |
 | 14 | DECSCUSR | pass | `decscusr.shapes` |
 | 15 | CHA | pass | esctest CHATests 6/6 |
-| 16 | CNL | gap | esctest CNL_StopsAtBottomMarginInScrollRegion, CNL_StopsAtBottomLineWhenBegunBelowScrollRegion: the column stays 5, want 1 |
+| 16 | CNL | pass | `cnl.stops-at-bottom-margin`, `cnl.below-region-to-last-line`; esctest CNLTests 3/5: the 2 failures set DECLRMM, as Core 30 |
 | 17 | DSR 6 (CPR) | pass | every esctest position test reads the cursor through CPR |
-| 18 | CSI s | pass | `scosc.same-as-decsc`; esctest SCORCTests 8/10, as Core 24 |
+| 18 | CSI s | pass | `scosc.same-as-decsc`; esctest SCORCTests 9/10, as Core 24 |
 | 19 | CSI u | pass | as 18 |
 | 20 | ICH | pass | esctest ICHTests 6/6 |
 | 21 | DCH | pass | esctest DCHTests 6/6 |
@@ -176,7 +183,7 @@ and `_Reset`. `_Reset` still needs its cause read before it is classified.
 | 52 | DA1 | pass | `da1.form` (esctest DATests expect xterm's own attribute list) |
 | 53 | DSR 5 | pass | `dsr.5` |
 | 54 | DA2 | pass | `da2.form` (esctest DA2Tests expect xterm's id) |
-| 55 | DECRPM | pass | `decrqm.*`, `2026.decrqm`, `1048.decrqm`; esctest DECRQMTests 26/52 fail on modes Term lacks |
+| 55 | DECRPM | pass | `decrqm.*`, `2026.decrqm`, `1048.decrqm`; esctest DECRQMTests 25/52 fail on modes Term lacks |
 | 56 | CSI 18 t | pass | `xtwinops.18` (esctest has no text-area test in this revision) |
 | 57 | COLORTERM env | pass | `src/platform/pty/tests` `test_spawn_raw_sets_terms_identity` (spawn environment, not reachable from a conformance Ctx) |
 | 58 | TERM_PROGRAM env | pass | `src/platform/pty/tests` `test_spawn_raw_sets_terms_identity` (spawn environment, not reachable from a conformance Ctx) |
@@ -214,7 +221,7 @@ DECSET/DECRST ?2027 change nothing.
 ## Out of the baseline
 
 These esctest failures are not baseline gaps: reverse wrap (45/1045), DECLRMM
-margins in CR/BS/NEL/CBT, ISO and DEC protection (SPA/EPA, DECSCA), DECCOLM,
+margins in CR/BS/NEL/CBT/CPL/CNL, ISO and DEC protection (SPA/EPA, DECSCA), DECCOLM,
 rectangle operations, XTWINOPS window manipulation, title modes, colour
 changes through esctest's xterm-only queries, and the SGR classes, which read
 attributes through XTREPORTSGR (xterm only).
