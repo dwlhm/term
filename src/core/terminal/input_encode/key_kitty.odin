@@ -27,6 +27,10 @@ _KITTY_FUNCTIONAL_CODES := [Key]int {
 	.Print_Screen = 57361, .Pause = 57362, .Context_Menu = 57363,
 	.F1 = 57364, .F2 = 57365, .F3 = 57366, .F4 = 57367, .F5 = 57368, .F6 = 57369,
 	.F7 = 57370, .F8 = 57371, .F9 = 57372, .F10 = 57373, .F11 = 57374, .F12 = 57375,
+	.KP_0 = 57399, .KP_1 = 57400, .KP_2 = 57401, .KP_3 = 57402, .KP_4 = 57403,
+	.KP_5 = 57404, .KP_6 = 57405, .KP_7 = 57406, .KP_8 = 57407, .KP_9 = 57408,
+	.KP_Decimal = 57409, .KP_Divide = 57410, .KP_Multiply = 57411, .KP_Subtract = 57412,
+	.KP_Add = 57413, .KP_Enter = 57414, .KP_Equal = 57415, .KP_Separator = 57416,
 }
 
 @(private = "file")

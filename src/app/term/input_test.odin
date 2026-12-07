@@ -29,11 +29,30 @@ test_sdl_key_mapping :: proc(t: ^testing.T) {
 	ev, ok = sdl_key_event(sdl3.K_SPACE, sdl3.KMOD_NONE, .Press)
 	testing.expect(t, ok && ev.key == .Char && ev.char == ' ')
 	ev, ok = sdl_key_event(sdl3.K_KP_ENTER, sdl3.KMOD_NONE, .Press)
-	testing.expect(t, ok && ev.key == .Enter)
+	testing.expect(t, ok && ev.key == .KP_Enter)
 	ev, ok = sdl_key_event(sdl3.K_APPLICATION, sdl3.KMOD_NONE, .Press)
 	testing.expect(t, ok && ev.key == .Context_Menu)
-	_, ok = sdl_key_event(sdl3.K_KP_1, sdl3.KMOD_NONE, .Press)
-	testing.expect(t, !ok, "keypad digits are not encoded")
+	ev, ok = sdl_key_event(sdl3.K_KP_1, sdl3.KMOD_NONE, .Press)
+	testing.expect(t, ok && ev.key == .KP_1, "keypad keys keep their identity")
+}
+
+// The keypad in numeric mode types its characters through text input (the
+// key itself sends nothing), Enter is CR; DECKPAM makes it send SS3.
+@test
+test_sdl_keypad_modes :: proc(t: ^testing.T) {
+	enc :: proc(key: sdl3.Keycode, modes: ie.Key_Modes) -> string {
+		ev, ok := sdl_key_event(key, sdl3.KMOD_NONE, .Press)
+		if !ok do return "<unmapped>"
+		res, enc_ok := ie.encode_key(ev, modes)
+		if !enc_ok do return "<none>"
+		return strings.clone(string(res.bytes[:res.len]), context.temp_allocator)
+	}
+	testing.expect_value(t, enc(sdl3.K_KP_1, {}), "<none>")
+	testing.expect_value(t, enc(sdl3.K_KP_ENTER, {}), "\r")
+	testing.expect_value(t, enc(sdl3.K_KP_1, {keypad_app = true}), "\x1bOq")
+	testing.expect_value(t, enc(sdl3.K_KP_ENTER, {keypad_app = true}), "\x1bOM")
+	ev, _ := sdl_key_event(sdl3.K_KP_1, sdl3.KMOD_NONE, .Press)
+	testing.expect(t, ie.key_is_printable(ev), "a keypad digit also arrives as text: an encoded one must suppress it")
 }
 
 @test

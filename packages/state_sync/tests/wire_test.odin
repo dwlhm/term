@@ -22,7 +22,7 @@ _every_record :: proc() -> ss.Frame {
 		styles = new_clone([2]ss.Style_Define{{id = 1}, {id = 2, style = {fg = {kind = .Rgb, rgb = {1, 2, 3}}, underline = .Curly, flags = {.Bold}}}}, context.temp_allocator)[:],
 		links = new_clone([1]ss.Link_Define{{id = 4, uri = "https://example.com"}}, context.temp_allocator)[:],
 		cursor = {row = 3, col = 4, shape = .Beam, visible = true},
-		hints = ss.Ui_Hints{mouse_captured = true, pointer = "text", default_fg = {9, 9, 9}, input_modes = {key = {app_cursor = true, kitty_flags = 3, modify_other_keys = 2}, bracketed_paste = true},
+		hints = ss.Ui_Hints{mouse_captured = true, pointer = "text", default_fg = {9, 9, 9}, input_modes = {key = {app_cursor = true, kitty_flags = 3, modify_other_keys = 2, keypad_app = true}, bracketed_paste = true},
 			colors_set = {.Foreground, .Cursor}, cursor_color = {4, 5, 6}, reverse_video = true},
 		grids = new_clone([1]ss.Grid_Change{{op = .Create, desc = {id = 7, kind = .Popup, rect = {1, 2, 10, 3}, visible = true, title = "x", image = 42, fit = 1}}}, context.temp_allocator)[:],
 		images = new_clone([1]ss.Image_Define{{id = 1, width = 1, height = 1, hash = 42, anim = 3, loops = 2, current = 1, frames = img_frames[:]}}, context.temp_allocator)[:],
@@ -142,6 +142,18 @@ test_ss23_hints_reverse_video_tail :: proc(t: ^testing.T) {
 	if !testing.expect(t, wire.decode_frame(_hints_frame({0, 0, 0, 0, 1, 0xcc}), &back, context.temp_allocator), "a newer core's hints decode") do return
 	h, _ = back.hints.?
 	testing.expect(t, h.reverse_video, "reverse video read, the future field skipped")
+}
+
+// The application keypad (DECKPAM) is a tail field after reverse video.
+@(test)
+test_ss23_hints_keypad_app_tail :: proc(t: ^testing.T) {
+	back: ss.Frame
+	if !testing.expect(t, wire.decode_frame(_hints_frame({0, 0, 0, 0, 0}), &back, context.temp_allocator), "a core without it decodes") do return
+	h, _ := back.hints.?
+	testing.expect(t, !h.input_modes.key.keypad_app, "an older core leaves the keypad numeric")
+	if !testing.expect(t, wire.decode_frame(_hints_frame({0, 0, 0, 0, 0, 1, 0xee}), &back, context.temp_allocator), "a newer core's hints decode") do return
+	h, _ = back.hints.?
+	testing.expect(t, h.input_modes.key.keypad_app, "keypad mode read, the future field skipped")
 }
 
 // _style_frame: a frame with one STYLE record (id 1, bold) as a core without

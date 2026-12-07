@@ -39,6 +39,18 @@ Key :: enum u8 {
 	Print_Screen,
 	Pause,
 	Context_Menu,
+	// The numeric keypad (appended: Key values travel on the wire). ctlseqs
+	// "VT220-Style Function Keys": numeric mode sends what the key types,
+	// application mode (DECKPAM) SS3 codes.
+	KP_0, KP_1, KP_2, KP_3, KP_4, KP_5, KP_6, KP_7, KP_8, KP_9,
+	KP_Decimal,
+	KP_Divide,
+	KP_Multiply,
+	KP_Subtract,
+	KP_Add,
+	KP_Enter,
+	KP_Equal,
+	KP_Separator, // the keypad comma
 }
 
 Mod :: enum u8 {
@@ -66,11 +78,15 @@ Key_Modes :: struct {
 	app_cursor:        bool, // DECCKM: unmodified arrows as SS3
 	kitty_flags:       u8,   // CSI > flags u
 	modify_other_keys: u8,   // xterm modifyOtherKeys (CSI > 4 ; Pv m): 0, 1 or 2
+	keypad_app:        bool, // DECKPAM (ESC =): unmodified keypad keys as SS3
 }
 
 // key_modes: the modes the program reading parser p asked for.
 key_modes :: proc(p: ^parser.Parser) -> Key_Modes {
-	return {app_cursor = p.cursor_key_mode, kitty_flags = parser.parser_kitty_keyboard_flags(p), modify_other_keys = p.modify_other_keys}
+	return {
+		app_cursor = p.cursor_key_mode, kitty_flags = parser.parser_kitty_keyboard_flags(p),
+		modify_other_keys = p.modify_other_keys, keypad_app = p.keypad_app,
+	}
 }
 
 // encode_key renders ev for a program in modes. ok = false: the key has no
@@ -94,6 +110,19 @@ encode_key :: proc(ev: Key_Event, modes: Key_Modes) -> (res: Encoded, ok: bool) 
 	}
 	if flags != 0 && kitty_should_encode(ev, flags) {
 		if r, kitty_ok := _encode_kitty(ev, flags); kitty_ok do return r, true
+	}
+
+	// A keypad key without a CSI u form: SS3 in application mode when
+	// unmodified (ctlseqs VT220 keypad, Application column; the Kitty flags
+	// replace it), else the key it stands for, as the Numeric column and
+	// Kitty's legacy encoding have it.
+	ev := ev
+	if final := _keypad_ss3_final(ev.key); final != 0 {
+		if modes.keypad_app && flags == 0 && ev.mods == {} {
+			res.bytes[0], res.bytes[1], res.bytes[2], res.len = 0x1b, 'O', final, 3
+			return res, true
+		}
+		ev = keypad_equivalent(ev)
 	}
 
 	if flags == 0 && modes.modify_other_keys != 0 {
@@ -186,9 +215,49 @@ _key_bound :: proc(ev: Key_Event) -> bool {
 	return false
 }
 
-// key_is_printable: the platform also delivers this key as text input.
+// key_is_printable: the platform also delivers this key as text input (a
+// keypad key that types a character counts, Kitty's "text keypad keys").
 key_is_printable :: proc(ev: Key_Event) -> bool {
+	if ev.key != .Char && ev.key != .KP_Enter && _keypad_ss3_final(ev.key) != 0 do return true
 	return ev.key == .Char && ev.char >= 0x20 && ev.char <= 0x7E
+}
+
+// keypad_equivalent: the key a keypad key stands for (Kitty legacy encoding:
+// "keypad keys are reported as their equivalent non-keypad keys"; ctlseqs
+// VT220 keypad, Numeric column): KP_1 is the 1 key, KP_Enter is Enter. Any
+// other key is returned as it is.
+keypad_equivalent :: proc(ev: Key_Event) -> Key_Event {
+	out := ev
+	#partial switch ev.key {
+	case .KP_0 ..= .KP_9: out.key, out.char = .Char, '0' + rune(ev.key - .KP_0)
+	case .KP_Decimal:     out.key, out.char = .Char, '.'
+	case .KP_Divide:      out.key, out.char = .Char, '/'
+	case .KP_Multiply:    out.key, out.char = .Char, '*'
+	case .KP_Subtract:    out.key, out.char = .Char, '-'
+	case .KP_Add:         out.key, out.char = .Char, '+'
+	case .KP_Equal:       out.key, out.char = .Char, '='
+	case .KP_Separator:   out.key, out.char = .Char, ','
+	case .KP_Enter:       out.key, out.char = .Enter, 0
+	}
+	return out
+}
+
+// _keypad_ss3_final: the final byte of a keypad key's application-mode SS3
+// code (ctlseqs VT220 keypad, Application column); 0 for any other key.
+@(private = "file")
+_keypad_ss3_final :: proc(key: Key) -> u8 {
+	#partial switch key {
+	case .KP_0 ..= .KP_9: return 'p' + u8(key - .KP_0)
+	case .KP_Decimal:     return 'n'
+	case .KP_Divide:      return 'o'
+	case .KP_Multiply:    return 'j'
+	case .KP_Subtract:    return 'm'
+	case .KP_Add:         return 'k'
+	case .KP_Enter:       return 'M'
+	case .KP_Equal:       return 'X'
+	case .KP_Separator:   return 'l'
+	}
+	return 0
 }
 
 @(private = "file")

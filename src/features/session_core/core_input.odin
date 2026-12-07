@@ -59,14 +59,15 @@ core_key_modes :: proc(p: ^parser.Parser) -> ie.Key_Modes {
 }
 
 // _encode_key: a key with no escape form is typed text when it is a character
-// with at most Shift, and silent when it is a release the program did not ask
-// to hear about.
+// (a keypad key types its character) with at most Shift, and silent when it is
+// a release the program did not ask to hear about.
 @(private = "file")
-_encode_key :: proc(p: ^parser.Parser, ev: ie.Key_Event, out: ^[dynamic]u8) -> ss.Error {
-	if enc, ok := ie.encode_key(ev, core_key_modes(p)); ok {
+_encode_key :: proc(p: ^parser.Parser, key: ie.Key_Event, out: ^[dynamic]u8) -> ss.Error {
+	if enc, ok := ie.encode_key(key, core_key_modes(p)); ok {
 		append(out, ..enc.bytes[:enc.len])
 		return .None
 	}
+	ev := ie.keypad_equivalent(key)
 	if ev.kind == .Release do return .None
 	if ev.key != .Char || ev.mods - {.Shift} != {} do return .Unsupported
 	ch := ev.char

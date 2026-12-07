@@ -160,15 +160,15 @@ KITTY_KEYBOARD_CASES := [?]Case{
 	// as separate keys with CSI u encoding, using dedicated numbers" (KP_0
 	// 57399 … KP_SEPARATOR 57416); a keypad key that types text with at most
 	// Shift stays that text. Flag 8 reports every key, text keys too.
-	{id = "kkp.1.keypad", spec = "flag 1: a modified keypad key is CSI KP code ; mods u (Ctrl+KP_1 is CSI 57400;5 u)", gap = "no keypad keys in Key", run = proc(c: ^Ctx) -> bool {
+	{id = "kkp.1.keypad", spec = "flag 1: a modified keypad key is CSI KP code ; mods u (Ctrl+KP_1 is CSI 57400;5 u)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>1u")
 		return keys_are(c, {{"Ctrl+Numpad1", "\x1b[57400;5u"}, {"Alt+NumpadAdd", "\x1b[57413;3u"}})
 	}},
-	{id = "kkp.1.keypad-text", spec = "flag 1: an unmodified keypad digit types its text", gap = "no keypad keys in Key", run = proc(c: ^Ctx) -> bool {
+	{id = "kkp.1.keypad-text", spec = "flag 1: an unmodified keypad digit types its text", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>1u")
 		return keys_are(c, {{"Numpad1", "1"}, {"NumpadDecimal", "."}})
 	}},
-	{id = "kkp.8.keypad", spec = "flag 8: every keypad key is CSI KP code u (KP_0 57399 … KP_SEPARATOR 57416)", gap = "no keypad keys in Key", run = proc(c: ^Ctx) -> bool {
+	{id = "kkp.8.keypad", spec = "flag 8: every keypad key is CSI KP code u (KP_0 57399 … KP_SEPARATOR 57416)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>8u")
 		return keys_are(c, {
 			{"Numpad0", "\x1b[57399u"}, {"Numpad9", "\x1b[57408u"}, {"NumpadDecimal", "\x1b[57409u"},
@@ -177,7 +177,7 @@ KITTY_KEYBOARD_CASES := [?]Case{
 			{"NumpadComma", "\x1b[57416u"},
 		})
 	}},
-	{id = "kkp.10.keypad-release", spec = "flags 8+2: a keypad key's release is CSI KP code ; 1:3 u", gap = "no keypad keys in Key", run = proc(c: ^Ctx) -> bool {
+	{id = "kkp.10.keypad-release", spec = "flags 8+2: a keypad key's release is CSI KP code ; 1:3 u", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>10u")
 		return keys_are(c, {{"Numpad1", "\x1b[57400;1:3u"}}, kind = .Release)
 	}},

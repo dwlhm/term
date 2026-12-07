@@ -272,6 +272,7 @@ _apply_hints :: proc(t: ^terminal.Terminal, h: ss.Ui_Hints) {
 	p.kbd_flags[0] = m.key.kitty_flags
 	p.kbd_depth = 1 if m.key.kitty_flags != 0 else 0
 	p.modify_other_keys = m.key.modify_other_keys
+	p.keypad_app = m.key.keypad_app
 	p.mouse_mode, p.mouse_format = m.mouse.mode, m.mouse.format
 	p.bracketed_paste, p.report_focus = m.bracketed_paste, m.report_focus
 	p.in_alt_screen, p.sync_output = h.alt_screen, h.sync_output

@@ -515,35 +515,35 @@ BASELINE_MODERN_CASES := [?]Case{
 	// beginning with ESC"); the keypad keys' bytes are ctlseqs "VT220-Style
 	// Function Keys", Numeric and Application columns. Keys are named as
 	// `termctl send --key` names them (W3C KeyboardEvent.code). ----------
-	{id = "deckpam.digits", spec = "ESC =: keypad 0-9 send SS3 p … SS3 y (ctlseqs VT220 keypad, Application)", gap = "no keypad keys in Key", run = proc(c: ^Ctx) -> bool {
+	{id = "deckpam.digits", spec = "ESC =: keypad 0-9 send SS3 p … SS3 y (ctlseqs VT220 keypad, Application)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b=")
 		return keys_are(c, {
 			{"Numpad0", "\x1bOp"}, {"Numpad1", "\x1bOq"}, {"Numpad2", "\x1bOr"}, {"Numpad3", "\x1bOs"}, {"Numpad4", "\x1bOt"},
 			{"Numpad5", "\x1bOu"}, {"Numpad6", "\x1bOv"}, {"Numpad7", "\x1bOw"}, {"Numpad8", "\x1bOx"}, {"Numpad9", "\x1bOy"},
 		})
 	}},
-	{id = "deckpam.operators", spec = "ESC =: keypad . / * - + Enter = , send SS3 n o j m k M X l (ctlseqs VT220 keypad, Application)", gap = "no keypad keys in Key", run = proc(c: ^Ctx) -> bool {
+	{id = "deckpam.operators", spec = "ESC =: keypad . / * - + Enter = , send SS3 n o j m k M X l (ctlseqs VT220 keypad, Application)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b=")
 		return keys_are(c, {
 			{"NumpadDecimal", "\x1bOn"}, {"NumpadDivide", "\x1bOo"}, {"NumpadMultiply", "\x1bOj"}, {"NumpadSubtract", "\x1bOm"},
 			{"NumpadAdd", "\x1bOk"}, {"NumpadEnter", "\x1bOM"}, {"NumpadEqual", "\x1bOX"}, {"NumpadComma", "\x1bOl"},
 		})
 	}},
-	{id = "deckpnm.numeric", spec = "numeric keypad (power-on): the keys send their characters, Enter CR (ctlseqs VT220 keypad, Numeric)", gap = "no keypad keys in Key", run = proc(c: ^Ctx) -> bool {
+	{id = "deckpnm.numeric", spec = "numeric keypad (power-on): the keys send their characters, Enter CR (ctlseqs VT220 keypad, Numeric)", run = proc(c: ^Ctx) -> bool {
 		return keys_are(c, {
 			{"Numpad0", "0"}, {"Numpad9", "9"}, {"NumpadDecimal", "."}, {"NumpadDivide", "/"}, {"NumpadMultiply", "*"},
 			{"NumpadSubtract", "-"}, {"NumpadAdd", "+"}, {"NumpadEnter", "\r"}, {"NumpadEqual", "="}, {"NumpadComma", ","},
 		})
 	}},
-	{id = "deckpnm.esc-gt", spec = "ESC > returns the keypad to numeric (DECKPNM)", gap = "no keypad keys in Key", run = proc(c: ^Ctx) -> bool {
+	{id = "deckpnm.esc-gt", spec = "ESC > returns the keypad to numeric (DECKPNM)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b=\x1b>")
 		return keys_are(c, {{"Numpad5", "5"}, {"NumpadEnter", "\r"}})
 	}},
-	{id = "deckpam.decstr-resets", spec = "DECSTR returns the keypad to numeric (VT510 DECSTR: keypad mode numeric)", gap = "no keypad keys in Key", run = proc(c: ^Ctx) -> bool {
+	{id = "deckpam.decstr-resets", spec = "DECSTR returns the keypad to numeric (VT510 DECSTR: keypad mode numeric)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b=\x1b[!p")
 		return keys_are(c, {{"Numpad5", "5"}})
 	}},
-	{id = "deckpam.reaches-viewer", spec = "ESC = in the core is the viewer's: its keypad sends SS3 (docs/PROTOCOL.md HINTS)", gap = "no keypad keys in Key", run = proc(c: ^Ctx) -> bool {
+	{id = "deckpam.reaches-viewer", spec = "ESC = in the core is the viewer's: its keypad sends SS3 (docs/PROTOCOL.md HINTS)", run = proc(c: ^Ctx) -> bool {
 		v: Viewer
 		viewer_open(&v)
 		defer viewer_close(&v)

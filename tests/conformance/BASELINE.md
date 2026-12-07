@@ -71,7 +71,7 @@ are not mistaken for baseline gaps.
 | 35 | ED 1 | pass | esctest EDTests 9/10; the failure is ISO protection |
 | 36 | ED 2 | pass | esctest EDTests |
 | 37 | ED 0 | pass | esctest EDTests |
-| 38 | ED 3 | pass | `core.ed.3-erases-history`, `core.ed.3-keeps-screen`; esctest ED_3 |
+| 38 | ED 3 | pass | `core.ed.3-erases-history`, `core.ed.3-keeps-screen`, `kgp.erase.ed3-*` (kitty images on the screen stay); esctest ED_3 |
 | 39 | ECH | pass | esctest ECHTests 5/6; the failure is ISO protection |
 | 40 | EL erases with bg colour (BCE) | pass | `core.bce.el`, `core.bce.ed`, `core.bce.direct` (xterm-256color advertises `bce`) |
 | 41 | ED at scroll region boundary | pass | `core.ed.ignores-region-below`, `core.ed.ignores-region-above`, `core.ed.2-ignores-region` |
@@ -155,7 +155,7 @@ Core 60, outside the baseline.
 | 23 | DL | pass | esctest DLTests 10/10 |
 | 24 | REP | pass | esctest REPTests 4/4 |
 | 25 | modifyOtherKeys | pass | `mok.*` (levels 1 and 2, `CSI 27 ; mod ; code ~`, off and reset) |
-| 26 | CSI u key encoding | pass | `kkp.*` 25/34; the 9 gaps are listed in `input_test.odin` |
+| 26 | CSI u key encoding | pass | `kkp.*` 29/37 (keypad: `kkp.1.keypad`, `kkp.1.keypad-text`, `kkp.8.keypad`, `kkp.10.keypad-release`); the 8 gaps are listed in `input_test.odin` |
 | 27 | X10 mouse (?9) | pass | `mouse.9.*` |
 | 28 | Button-event mouse (1002) | pass | `mouse.1002.drag` |
 | 29 | Bracketed paste (2004) | pass | `paste.2004.*` |
@@ -167,7 +167,7 @@ Core 60, outside the baseline.
 | 35 | DECOM | pass | esctest DECSET_DECOM_Tests 3/3 |
 | 36 | IRM | pass | `irm.*` (insert, cut at the right edge and margin, wide characters, DECSTR/RIS, repaint), `decrqm.irm`; esctest SM_IRM, SM_IRM_TruncatesAtRightMargin, RM_IRM, DECRQM_ANSI_IRM |
 | 37 | DECCKM | pass | `xterm.decckm-up` |
-| 38 | DECKPAM | gap | `kkp.1.keypad`: there are no keypad keys in `Key`, so application keypad cannot be sent |
+| 38 | DECKPAM | pass | `deckpam.digits`, `deckpam.operators`, `deckpnm.numeric`, `deckpnm.esc-gt`, `deckpam.decstr-resets`, `deckpam.reaches-viewer` (ctlseqs VT220 keypad table; keys named as `termctl send --key Numpad1` names them) |
 | 39 | Alt screen legacy (?47) | pass | `47.switch`, `47.keeps-cursor` |
 | 40 | ?1047 | pass | `1047.alt` |
 | 41 | ?1048 | pass | `1048.*` |

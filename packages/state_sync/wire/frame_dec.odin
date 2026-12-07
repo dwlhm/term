@@ -145,6 +145,7 @@ _hints :: proc(b: ^ipc.Wire_Reader) -> (h: ss.Ui_Hints) {
 		for &v in h.cursor_color do v = ipc.wr_u8(b)
 	}
 	if b.off < len(b.buf) do h.reverse_video = ipc.wr_bool(b) // tail field
+	if b.off < len(b.buf) do m.key.keypad_app = ipc.wr_bool(b) // tail field: DECKPAM
 	return
 }
 

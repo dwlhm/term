@@ -12,7 +12,7 @@ _SDL_KEYS := [?]struct {
 	sdl: sdl3.Keycode,
 	key: ie.Key,
 }{
-	{sdl3.K_RETURN, .Enter}, {sdl3.K_KP_ENTER, .Enter}, {sdl3.K_TAB, .Tab},
+	{sdl3.K_RETURN, .Enter}, {sdl3.K_TAB, .Tab},
 	{sdl3.K_BACKSPACE, .Backspace}, {sdl3.K_ESCAPE, .Escape},
 	{sdl3.K_INSERT, .Insert}, {sdl3.K_DELETE, .Delete}, {sdl3.K_HOME, .Home}, {sdl3.K_END, .End},
 	{sdl3.K_PAGEUP, .Page_Up}, {sdl3.K_PAGEDOWN, .Page_Down},
@@ -23,10 +23,17 @@ _SDL_KEYS := [?]struct {
 	{sdl3.K_CAPSLOCK, .Caps_Lock}, {sdl3.K_SCROLLLOCK, .Scroll_Lock},
 	{sdl3.K_NUMLOCKCLEAR, .Num_Lock}, {sdl3.K_PRINTSCREEN, .Print_Screen},
 	{sdl3.K_PAUSE, .Pause}, {sdl3.K_APPLICATION, .Context_Menu},
+	// The keypad: its keys keep their identity, so DECKPAM and the Kitty
+	// protocol can tell them from the main keys (numeric mode sends the same).
+	{sdl3.K_KP_0, .KP_0}, {sdl3.K_KP_1, .KP_1}, {sdl3.K_KP_2, .KP_2}, {sdl3.K_KP_3, .KP_3}, {sdl3.K_KP_4, .KP_4},
+	{sdl3.K_KP_5, .KP_5}, {sdl3.K_KP_6, .KP_6}, {sdl3.K_KP_7, .KP_7}, {sdl3.K_KP_8, .KP_8}, {sdl3.K_KP_9, .KP_9},
+	{sdl3.K_KP_PERIOD, .KP_Decimal}, {sdl3.K_KP_DIVIDE, .KP_Divide}, {sdl3.K_KP_MULTIPLY, .KP_Multiply},
+	{sdl3.K_KP_MINUS, .KP_Subtract}, {sdl3.K_KP_PLUS, .KP_Add}, {sdl3.K_KP_ENTER, .KP_Enter},
+	{sdl3.K_KP_EQUALS, .KP_Equal}, {sdl3.K_KP_COMMA, .KP_Separator},
 }
 
 // sdl_key_event maps an SDL key; ok = false for keys term does not encode
-// (keypad digits, media keys, …).
+// (media keys, …).
 sdl_key_event :: proc(key: sdl3.Keycode, mod: sdl3.Keymod, kind: ie.Key_Event_Kind) -> (ev: ie.Key_Event, ok: bool) {
 	ev.kind = kind
 	ev.mods = sdl_mods(mod)

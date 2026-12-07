@@ -2,7 +2,8 @@ package feature_session_proto
 
 // Key name parsing for session act and CLI send (W3C KeyboardEvent.key with
 // Ctrl+, Alt+, Shift+, Super+ modifiers): "Enter", "Ctrl+C", "Shift+Tab",
-// "ArrowUp", "F5", "a", "Space". Parsed into Act_Key.
+// "ArrowUp", "F5", "a", "Space"; keypad keys by KeyboardEvent.code: "Numpad1",
+// "NumpadEnter", "NumpadAdd". Parsed into Act_Key.
 
 import "core:strings"
 import "core:unicode/utf8"
@@ -21,6 +22,12 @@ _KEY_NAMES := [?]struct {
 	{"f1", .F1}, {"f2", .F2}, {"f3", .F3}, {"f4", .F4}, {"f5", .F5}, {"f6", .F6},
 	{"f7", .F7}, {"f8", .F8}, {"f9", .F9}, {"f10", .F10}, {"f11", .F11}, {"f12", .F12},
 	{"contextmenu", .Context_Menu},
+	// The numeric keypad, by W3C KeyboardEvent.code.
+	{"numpad0", .KP_0}, {"numpad1", .KP_1}, {"numpad2", .KP_2}, {"numpad3", .KP_3}, {"numpad4", .KP_4},
+	{"numpad5", .KP_5}, {"numpad6", .KP_6}, {"numpad7", .KP_7}, {"numpad8", .KP_8}, {"numpad9", .KP_9},
+	{"numpaddecimal", .KP_Decimal}, {"numpaddivide", .KP_Divide}, {"numpadmultiply", .KP_Multiply},
+	{"numpadsubtract", .KP_Subtract}, {"numpadadd", .KP_Add}, {"numpadenter", .KP_Enter},
+	{"numpadequal", .KP_Equal}, {"numpadcomma", .KP_Separator},
 }
 
 // parse_key reads one key name; ok = false names an unknown key.
