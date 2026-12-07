@@ -62,6 +62,7 @@ cell_style :: proc(ch: cell.Semantic_Cell, dc: cell.Direct_Color) -> (style: ss.
 	style.bg = _color(ch.bg, dc.bg, dc.has_bg, cell.cell_bg_is_default(ch))
 	style.flags = ch.style
 	style.underline = cell.cell_underline_style(ch, dc)
+	style.overline = cell.cell_overline(ch, dc)
 	if .Has_Underline_Decor in ch.flags {
 		switch dc.underline.mode {
 		case .Default: style.underline_color = {}

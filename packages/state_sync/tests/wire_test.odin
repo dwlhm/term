@@ -144,6 +144,39 @@ test_ss23_hints_reverse_video_tail :: proc(t: ^testing.T) {
 	testing.expect(t, h.reverse_video, "reverse video read, the future field skipped")
 }
 
+// _style_frame: a frame with one STYLE record (id 1, bold) as a core without
+// decorations wrote it, then `tail`.
+@(private = "file")
+_style_frame :: proc(tail: []u8) -> []u8 {
+	out := make([dynamic]u8, context.temp_allocator)
+	f := ss.Frame{seq = 1, epoch = 1}
+	wire.encode_frame(&f, &out)
+	w := wire.Writer{&out}
+	at := wire.begin_record(w, wire.REC_STYLE)
+	wire.put_u16(w, 1)
+	for _ in 0 ..< 15 do wire.put_u8(w, 0) // fg, bg, underline colour: default
+	wire.put_u8(w, 0)                      // underline: none
+	wire.put_u8(w, 1)                      // flags: bold
+	append(&out, ..tail)
+	wire.end_record(w, at)
+	return out[:]
+}
+
+// The overline is the STYLE record's tail field: a core without it leaves it
+// off, and bits and fields after it are skipped.
+@(test)
+test_ss23_style_overline_tail :: proc(t: ^testing.T) {
+	back: ss.Frame
+	if !testing.expect(t, wire.decode_frame(_style_frame({}), &back, context.temp_allocator), "an older core's style decodes") do return
+	testing.expect(t, len(back.styles) == 1 && back.styles[0].style.flags == {.Bold} && !back.styles[0].style.overline, "no overline from an older core")
+	if !testing.expect(t, wire.decode_frame(_style_frame({0b11, 0xdd}), &back, context.temp_allocator), "a newer core's style decodes") do return
+	testing.expect(t, len(back.styles) == 1 && back.styles[0].style.overline, "overline read, unknown bits and the future field skipped")
+
+	f := ss.Frame{seq = 1, epoch = 1, styles = new_clone([1]ss.Style_Define{{id = 3, style = {overline = true}}}, context.temp_allocator)[:]}
+	if !testing.expect(t, wire.decode_frame(_encoded(&f), &back, context.temp_allocator), "decodes") do return
+	testing.expect(t, back.styles[0].style.overline, "overline survives the round trip")
+}
+
 @(test)
 test_ss23_input_round_trip :: proc(t: ^testing.T) {
 	inputs := [?]ss.Input{

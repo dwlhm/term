@@ -114,6 +114,32 @@ placement :: proc(c: ^Ctx, id, pid: u32) -> ^extension.Kitty_Placement {
 	return nil
 }
 
+// sgr_params_before: the parameters of the SGR a repaint puts in effect for
+// the first `ch` it draws after its screen erase ("" when none precedes it).
+sgr_params_before :: proc(paint: string, ch: byte) -> string {
+	start := strings.index(paint, "\x1b[2J")
+	if start < 0 do return ""
+	i := strings.index_byte(paint[start:], ch)
+	if i < 0 do return ""
+	head := paint[:start + i]
+	open := strings.last_index(head, "\x1b[")
+	if open < 0 || !strings.has_suffix(head, "m") do return ""
+	return head[open + 2:len(head) - 1]
+}
+
+// overline_on_x_only: in a repaint of "X" drawn with SGR 53 and "Y" after
+// SGR 55, X's SGR carries 53 and Y's does not.
+overline_on_x_only :: proc(c: ^Ctx, paint: string) -> bool {
+	x, y := sgr_params_before(paint, 'X'), sgr_params_before(paint, 'Y')
+	has53 :: proc(params: string) -> bool {
+		for p in strings.split(params, ";", context.temp_allocator) do if p == "53" do return true
+		return false
+	}
+	ok := has53(x) && !has53(y)
+	if !ok do c.why = fmt.tprintf("SGR before X %q, before Y %q", x, y)
+	return ok
+}
+
 // -define:CONFORMANCE_VERBOSE=true also prints every known gap and why it fails.
 CONFORMANCE_VERBOSE :: #config(CONFORMANCE_VERBOSE, false)
 

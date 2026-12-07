@@ -112,6 +112,10 @@ _terminal_renderer_push_decorations :: #force_inline proc(
 		thickness := max(1.0, math.floor(cell_h * 0.06))
 		_terminal_renderer_push_decoration(r, x, y + cell_h * 0.55, w, thickness, fg)
 	}
+	if dc.overline { // SGR 53: a rule along the top of the cell, as thick as the underline
+		thickness := max(1.0, math.floor(cell_h * 0.06))
+		_terminal_renderer_push_decoration(r, x, y, w, thickness, fg)
+	}
 }
 
 _terminal_renderer_push_glyph :: #force_inline proc(

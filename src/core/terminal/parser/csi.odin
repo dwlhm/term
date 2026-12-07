@@ -62,10 +62,11 @@ _sgr_underline_style :: proc(code: int) -> cell.Underline_Style {
 	return .Single
 }
 
-// _sgr_sync_underline_flag mirrors the pen's underline shape/colour into the
-// cell side storage flag, so plain single/default underlines add no side cost.
+// _sgr_sync_underline_flag mirrors the pen's underline shape/colour and
+// overline into the cell side storage flag, so plain single/default
+// underlines add no side cost.
 _sgr_sync_underline_flag :: proc(p: ^Parser) {
-	needed := cell.underline_decor_needed(p.cursor.underline_style, p.cursor.direct_color.underline)
+	needed := cell.underline_decor_needed(p.cursor.underline_style, p.cursor.direct_color.underline, p.cursor.direct_color.overline)
 	if needed {
 		p.cursor.active_flags += {.Has_Underline_Decor}
 		p.cursor.direct_color.underline_style = p.cursor.underline_style
@@ -486,7 +487,9 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 				p.cursor.active_style -= {.Blink}
 			case 28: // Reveal
 				p.cursor.active_style -= {.Hidden}
-			case 53, 55: // Overline set/reset (no dedicated cell bit available)
+			case 53, 55: // Overline set/reset (ECMA-48 8.3.117), kept beside the cell
+				p.cursor.direct_color.overline = code == 53
+				_sgr_sync_underline_flag(p)
 			}
 		}
 

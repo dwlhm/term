@@ -114,6 +114,7 @@ _style :: proc(b: ^ipc.Wire_Reader) -> (s: ss.Style) {
 	s.fg, s.bg, s.underline_color = _color(b), _color(b), _color(b)
 	s.underline = cell.Underline_Style(min(ipc.wr_u8(b), u8(max(cell.Underline_Style))))
 	s.flags = transmute(cell.Style_Flags)ipc.wr_u8(b)
+	if b.off < len(b.buf) do s.overline = ipc.wr_u8(b) & 1 != 0 // tail field: decorations (unknown bits dropped)
 	return
 }
 

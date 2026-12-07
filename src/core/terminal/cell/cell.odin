@@ -20,7 +20,7 @@ Cell_Flag :: enum u8 {
 	Has_Egc           = 2, // References an Extended Grapheme Cluster in egc pool
 	Has_Direct_Color  = 3, // Uses 24-bit TrueColor stored in parallel row extension
 	Has_Hyperlink     = 4, // References an active OSC 8 hyperlink ID
-	Has_Underline_Decor = 5, // Uses the underline style/colour in the parallel row extension
+	Has_Underline_Decor = 5, // Uses the line decorations in the parallel row extension: underline style/colour, overline
 	Fg_Explicit       = 6, // fg 7 is palette 7 (SGR 37), not the default foreground (SGR 39)
 	Bg_Explicit       = 7, // bg 0 is palette 0 (SGR 40), not the default background (SGR 49)
 }
@@ -71,13 +71,22 @@ Direct_Color :: struct {
 	link_id: u16, // OSC 8 hyperlink id (0 = none), stored beside the cell
 	underline_style: Underline_Style, // SGR 4:n shape (None unless Has_Underline_Decor)
 	underline:       Underline_Color, // SGR 58/59 underline colour
+	// SGR 53/55 overline (false unless Has_Underline_Decor). Every bit of the
+	// 8-byte cell is taken, so it lives beside the underline decorations.
+	overline:        bool,
 }
 
-// underline_decor_needed reports whether the cell's underline needs the side
-// storage: a non-single shape or a non-default colour. Plain `SGR 4` stays in
-// the 8-byte cell alone, keeping the ASCII fast path free of side reads.
-underline_decor_needed :: proc(style: Underline_Style, color: Underline_Color) -> bool {
-	return style > .Single || color.mode != .Default
+// underline_decor_needed reports whether the cell's line decorations need the
+// side storage: a non-single underline shape, a non-default underline colour
+// or an overline. Plain `SGR 4` stays in the 8-byte cell alone, keeping the
+// ASCII fast path free of side reads.
+underline_decor_needed :: proc(style: Underline_Style, color: Underline_Color, overline: bool) -> bool {
+	return style > .Single || color.mode != .Default || overline
+}
+
+// cell_overline: the cell is overlined (SGR 53).
+cell_overline :: #force_inline proc "contextless" (c: Semantic_Cell, dc: Direct_Color) -> bool {
+	return .Has_Underline_Decor in c.flags && dc.overline
 }
 
 // cell_underline_style resolves the effective underline shape for a cell,

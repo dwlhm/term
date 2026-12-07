@@ -23,6 +23,7 @@ _sgr :: proc(st: ss.Style, out: ^[dynamic]u8) {
 	case .Dotted: strings.write_string(&b, ";4:4")
 	case .Dashed: strings.write_string(&b, ";4:5")
 	}
+	if st.overline do strings.write_string(&b, ";53")
 	_color(&b, st.fg, 30, 90, 38)
 	_color(&b, st.bg, 40, 100, 48)
 	switch st.underline_color.kind {

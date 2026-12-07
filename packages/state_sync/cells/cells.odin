@@ -242,8 +242,8 @@ _cell_style :: proc(cm: ^Cell_Mirror, run: ss.Run) -> (c: cell.Semantic_Cell, dc
 	case .Palette: ul = {mode = .Palette, index = st.underline_color.index}
 	case .Rgb:     ul = {mode = .Rgb, rgb = st.underline_color.rgb}
 	}
-	if cell.underline_decor_needed(st.underline, ul) {
-		dc.underline_style, dc.underline = st.underline, ul
+	if cell.underline_decor_needed(st.underline, ul, st.overline) {
+		dc.underline_style, dc.underline, dc.overline = st.underline, ul, st.overline
 		c.flags += {.Has_Underline_Decor}
 	}
 	if run.link != 0 {

@@ -265,7 +265,7 @@ not know (a newer core). In order:
 | record | body |
 |---|---|
 | 1 `BEGIN` | u64 seq · u64 base_seq · u32 epoch |
-| 2 `STYLE`* | u16 id · color fg · color bg · color underline · u8 underline (0 none, 1 single, 2 double, 3 curly, 4 dotted, 5 dashed) · u8 flags (bit 0 bold, 1 dim, 2 italic, 3 underline, 4 inverse, 5 strike, 6 blink, 7 hidden) |
+| 2 `STYLE`* | u16 id · color fg · color bg · color underline · u8 underline (0 none, 1 single, 2 double, 3 curly, 4 dotted, 5 dashed) · u8 flags (bit 0 bold, 1 dim, 2 italic, 3 underline, 4 inverse, 5 strike, 6 blink, 7 hidden) · u8 decorations (bit 0 overline, SGR 53). Decorations is a tail field: an older core leaves it out (none), and you skip fields after the ones you know |
 | 3 `LINK`* | u16 id · str uri (the core allows only safe schemes) |
 | 4 `VIEW`* | u16 grid (0 = the main screen) · i64 top_line · i64 history_count · u16 rows · u16 cols · u32 n · n × row |
 | 5 `CURSOR` | u16 grid · u16 row · u16 col (0-based on that grid's visible rows, whichever frame its `VIEW` came in) · u8 shape (0 block, 1 beam, 2 underline) · bool blink · bool visible |

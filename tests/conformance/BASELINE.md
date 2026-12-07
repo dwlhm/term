@@ -136,7 +136,7 @@ Core 60, outside the baseline.
 | 4 | Dashed underline (4:5) | pass | `sgr.4-5-dashed` |
 | 5 | Underline colour (SGR 58) | pass | `sgr.58-2`, `sgr.58-5`, `sgr.59` |
 | 6 | Blink (SGR 5) | pass | `sgr.basic` |
-| 7 | Overline (SGR 53) | gap | `sgr.53-overline` |
+| 7 | Overline (SGR 53) | pass | `sgr.53-overline`, `sgr.53-in-reset`, `sgr.53-reaches-viewer` |
 | 8 | Bright fg (90-97) | pass | `sgr.bright` |
 | 9 | Bright bg (100-107) | pass | `sgr.bright` |
 | 10 | 256-colour fg (38;5) | pass | `sgr.38-5` |

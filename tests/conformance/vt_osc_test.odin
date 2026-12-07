@@ -206,19 +206,17 @@ SGR_CASES := [?]Case{
 	}},
 	// ECMA-48 8.3.117 SGR: 53 overlined, 55 not overlined. The cell keeps it
 	// and the repaint (paint_sgr) sends it on.
-	{id = "sgr.53-overline", spec = "53 overline, 55 removes it (ECMA-48 8.3.117)", gap = "overline is not stored", run = proc(c: ^Ctx) -> bool {
+	{id = "sgr.53-overline", spec = "53 overline, 55 removes it (ECMA-48 8.3.117)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[53mX\x1b[55mY")
 		out := make([dynamic]u8, context.temp_allocator)
 		terminal.terminal_paint(&c.sess.term, &out, 0)
-		got := string(out[:])
-		if !strings.contains(got, ";53mX\x1b[0mY") do c.why = "the repaint does not carry SGR 53 on X only"
-		return strings.contains(got, ";53mX\x1b[0mY")
+		return overline_on_x_only(c, string(out[:]))
 	}},
 	{id = "sgr.53-in-reset", spec = "SGR 0 ends the overline too (ECMA-48 8.3.117: 0 cancels every attribute)", run = proc(c: ^Ctx) -> bool {
-		feed(c, "\x1b[53m\x1b[0mX")
+		feed(c, "\x1b[53mX\x1b[0mY")
 		out := make([dynamic]u8, context.temp_allocator)
 		terminal.terminal_paint(&c.sess.term, &out, 0)
-		return !strings.contains(string(out[:]), "53m")
+		return overline_on_x_only(c, string(out[:]))
 	}},
 }
 

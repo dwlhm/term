@@ -49,6 +49,7 @@ Style :: struct {
 	underline_color: Color,
 	underline:       cell.Underline_Style,
 	flags:           cell.Style_Flags,
+	overline:        bool, // SGR 53
 }
 
 Style_Define :: struct {

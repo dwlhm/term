@@ -443,15 +443,13 @@ BASELINE_MODERN_CASES := [?]Case{
 	// --- Overline (Modern 7): ECMA-48 8.3.117 SGR 53 overlined, 55 not
 	// overlined. A viewer draws the session from state-sync frames, so the
 	// overline must travel in them (docs/PROTOCOL.md STYLE). --------------
-	{id = "sgr.53-reaches-viewer", spec = "an overline set in the core is the viewer's (ECMA-48 8.3.117; docs/PROTOCOL.md STYLE)", gap = "overline is not stored", run = proc(c: ^Ctx) -> bool {
+	{id = "sgr.53-reaches-viewer", spec = "an overline set in the core is the viewer's (ECMA-48 8.3.117; docs/PROTOCOL.md STYLE)", run = proc(c: ^Ctx) -> bool {
 		v: Viewer
 		viewer_open(&v)
 		defer viewer_close(&v)
 		feed(c, "\x1b[53mX\x1b[55mY")
 		viewer_push(c, &v)
-		got := paint(&v.sess.term)
-		if !strings.contains(got, ";53mX\x1b[0mY") do c.why = "the viewer's cells do not carry SGR 53 on X only"
-		return strings.contains(got, ";53mX\x1b[0mY")
+		return overline_on_x_only(c, paint(&v.sess.term))
 	}},
 
 	// --- IRM (Modern 36): ECMA-48 8.2.10 / VT510 IRM (SM/RM 4). Set, a

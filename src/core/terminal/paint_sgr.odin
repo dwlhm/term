@@ -58,6 +58,7 @@ _paint_pen_of_cell :: proc(c: cell.Semantic_Cell, dc: cell.Direct_Color) -> Pain
 	if .Has_Underline_Decor in c.flags {
 		pen.dc.underline_style = dc.underline_style
 		pen.dc.underline = dc.underline
+		pen.dc.overline = dc.overline
 	}
 	if .Has_Hyperlink in c.flags do pen.link = dc.link_id
 	return pen
@@ -98,6 +99,7 @@ _paint_sgr :: proc(out: ^[dynamic]u8, pen: Paint_Pen) {
 		_paint_int(out, SGR_STYLE_CODES[flag])
 	}
 	if .Underline in pen.style do _paint_sgr_underline_style(out, pen.dc.underline_style)
+	if pen.dc.overline do _paint_str(out, ";53")
 	_paint_sgr_color(out, pen.dc.has_fg, pen.dc.fg, pen.fg, .Fg_Explicit in pen.explicit, 7, 30, 90, "38")
 	_paint_sgr_color(out, pen.dc.has_bg, pen.dc.bg, pen.bg, .Bg_Explicit in pen.explicit, 0, 40, 100, "48")
 	_paint_sgr_underline_color(out, pen)

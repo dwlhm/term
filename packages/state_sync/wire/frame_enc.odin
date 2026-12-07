@@ -108,6 +108,7 @@ _put_color :: proc(w: Writer, c: ss.Color) {
 _put_style :: proc(w: Writer, s: ss.Style) {
 	_put_color(w, s.fg); _put_color(w, s.bg); _put_color(w, s.underline_color)
 	put_u8(w, u8(s.underline)); put_u8(w, transmute(u8)s.flags)
+	put_u8(w, 1 if s.overline else 0) // tail field: decorations, bit 0 overline
 }
 
 @(private = "file")
