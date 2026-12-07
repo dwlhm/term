@@ -195,7 +195,8 @@ parser_restore_cursor :: proc(p: ^Parser, g: ^grid.Grid) {
 }
 
 // _parser_report_mode answers DECRQM/DECRQM-ANSI with the current mode state:
-// 1 = set, 2 = reset, 0 = not recognised.
+// 1 = set, 2 = reset, 3 = permanently set, 4 = permanently reset,
+// 0 = not recognised.
 _parser_report_mode :: proc(p: ^Parser, mode: int) {
 	if p == nil do return
 	state := -1
@@ -222,6 +223,10 @@ _parser_report_mode :: proc(p: ^Parser, mode: int) {
 		case 1016: state = p.mouse_format == .Sgr_Pixel ? 1 : 2
 		case 2004: state = p.bracketed_paste ? 1 : 2
 		case 2026: state = p.sync_output ? 1 : 2
+		// Grapheme cluster segmentation (terminal-unicode-core): Term always
+		// segments by cluster and has no legacy mode, so DECSET/DECRST ?2027
+		// change nothing and the mode reports 3, permanently set.
+		case 2027: state = 3
 		}
 	} else {
 		switch mode {

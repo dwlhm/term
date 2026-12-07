@@ -121,10 +121,10 @@ VT_MODES_CASES := [?]Case{
 	// reports the mode's state. Term always segments by grapheme cluster and
 	// has no legacy mode, so the answer is DECRPM Pm = 3, permanently set
 	// (ctlseqs DECRQM: "3 - permanently set").
-	{id = "2027.grapheme-mode", spec = "DECRQM ?2027 answers 3, permanently set (terminal-unicode-core; ctlseqs DECRQM)", gap = "DECRQM ?2027 answers 0, not recognised", run = proc(c: ^Ctx) -> bool {
+	{id = "2027.grapheme-mode", spec = "DECRQM ?2027 answers 3, permanently set (terminal-unicode-core; ctlseqs DECRQM)", run = proc(c: ^Ctx) -> bool {
 		return expect_reply(c, "\x1b[?2027$p", "\x1b[?2027;3$y")
 	}},
-	{id = "2027.reset-keeps-set", spec = "DECRST ?2027 cannot turn a permanently set mode off: DECRQM still answers 3", gap = "DECRQM ?2027 answers 0, not recognised", run = proc(c: ^Ctx) -> bool {
+	{id = "2027.reset-keeps-set", spec = "DECRST ?2027 cannot turn a permanently set mode off: DECRQM still answers 3", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[?2027l")
 		return expect_reply(c, "\x1b[?2027$p", "\x1b[?2027;3$y")
 	}},

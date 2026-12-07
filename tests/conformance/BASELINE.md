@@ -27,7 +27,7 @@ are not mistaken for baseline gaps.
 |---|---|---|---|---|---|
 | Core | 72 | 7 | 0 | 1 | 80 |
 | Modern | 57 | 9 | 0 | 3 | 69 |
-| Unicode | 7 | 1 | 0 | 0 | 8 |
+| Unicode | 8 | 0 | 0 | 0 | 8 |
 
 ## Core (80)
 
@@ -201,13 +201,14 @@ and `_Reset`. `_Reset` still needs its cause read before it is classified.
 | 4 | VS16 emoji presentation | pass | `width.vs16`, `width.text-default` |
 | 5 | Combining characters (0 cols) | pass | `width.combining`, `width.combining-stack` |
 | 6 | East Asian Ambiguous Width | pass | `width.ambiguous-narrow` (narrow, as xterm and most terminals outside a CJK locale) |
-| 7 | Grapheme cluster cursor movement | gap | `2027.grapheme-mode` |
-
-Note on 1–5: Term always segments text into grapheme clusters (UAX #29) and
-gives each cluster one width, which is what terminal-unicode-core specifies
-for mode 2027 set. The cases assert that spec. DECRQM ?2027 still answers 0 (row 7), although the mode
-acts permanently set.
+| 7 | Grapheme cluster cursor movement | pass | `2027.grapheme-mode`, `2027.reset-keeps-set`: DECRQM ?2027 answers 3, permanently set |
 | 8 | Wide char at line wrap | pass | `wrap.wide-at-last-column`, `wrap.wide-fits-last-two` |
+
+Note on 1–5 and 7: Term always segments text into grapheme clusters (UAX #29)
+and gives each cluster one width, which is what terminal-unicode-core specifies
+for mode 2027 set; there is no legacy wcwidth mode. The cases assert that spec,
+and DECRQM ?2027 reports the mode as permanently set (ctlseqs DECRPM Pm 3), so
+DECSET/DECRST ?2027 change nothing.
 
 ## Out of the baseline
 
