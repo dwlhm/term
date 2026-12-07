@@ -53,10 +53,11 @@ test_malformed_buffer :: proc(t: ^testing.T) {
 	testing.expect_value(t, ext.kitty_graphics_get_image(rawptr(ks), 7).version, v)
 	testing.expect(t, string(_surface_frame_px(ks, 7)) == string(whole[:]), "the last whole frame stays")
 
-	// The same short frame for an unbound image keeps Kitty's zero fill.
+	// An unbound image is refused the same way: kitty answers short data
+	// ENODATA and stores nothing (graphics.c ABRT_INSUFFICIENT_DATA); it is
+	// no longer zero-filled.
 	term.terminal_feed_string(&tm, _surface_frame_apc(8, 2, 1, short[:]))
-	filled := [8]u8{9, 9, 9, 9, 0, 0, 0, 0}
-	testing.expect(t, string(_surface_frame_px(ks, 8)) == string(filled[:]), "unbound: zero filled")
+	testing.expect(t, _surface_frame_px(ks, 8) == nil, "unbound: a short frame is not stored")
 }
 
 // EC-2: invalid geometry for a bound image never reaches the store.

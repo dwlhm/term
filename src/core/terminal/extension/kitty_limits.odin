@@ -21,15 +21,18 @@ KITTY_MAX_PAYLOAD_BYTES    :: 64 * 1024 * 1024
 KITTY_MAX_FILE_BYTES       :: 64 * 1024 * 1024
 KITTY_MAX_ANIM_FRAMES      :: 256
 
-// Kitty_Error_Code is the wire-level error vocabulary of the protocol.
+// Kitty_Error_Code is the wire-level error vocabulary of the protocol. Every
+// failed load has an answer, as in kitty: its parser drops only a malformed
+// control block, which Term's never rejects.
 Kitty_Error_Code :: enum {
 	None,
-	Invalid_Request, // EINVAL: e.g. declared geometry zero or over the limits
+	Invalid_Request, // EINVAL: declared geometry zero or over the limits; a bad o=z stream
 	Out_Of_Memory,   // ENOMEM: a decoded (PNG, JPEG...) image over the limits
 	Out_Of_Space,    // ENOSPC
 	Unsupported,     // EUNSUPPORTED
-	Bad_File,        // EBADF: any failed read of a file medium, always the same answer
-	Unanswered,      // failed for a reason Term does not answer yet: no reply
+	Bad_File,        // EBADF: any failed or short read of a file medium (t=f/t/s), always the same answer
+	No_Data,         // ENODATA: a direct (t=d) raw payload shorter than s*v*bytes
+	Bad_Png,         // EBADPNG: compressed image data (PNG, JPEG...) that does not decode
 }
 
 kitty_error_name :: proc(code: Kitty_Error_Code) -> string {
@@ -39,7 +42,9 @@ kitty_error_name :: proc(code: Kitty_Error_Code) -> string {
 	case .Out_Of_Space:    return "ENOSPC"
 	case .Unsupported:     return "EUNSUPPORTED"
 	case .Bad_File:        return "EBADF"
-	case .None, .Unanswered: return ""
+	case .No_Data:         return "ENODATA"
+	case .Bad_Png:         return "EBADPNG"
+	case .None:            return ""
 	}
 	return ""
 }

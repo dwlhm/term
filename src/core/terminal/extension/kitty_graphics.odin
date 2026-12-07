@@ -271,7 +271,12 @@ _kitty_sanitize_base64 :: proc(raw: []u8, allocator: runtime.Allocator) -> []u8 
 		}
 	}
 	rem := len(clean) % 4
-	if rem == 2 {
+	if rem == 1 {
+		// One character holds 6 of a byte's 8 bits: no decoder gets a byte
+		// out of it (kitty's base64_decode8 drops it too), so the payload
+		// just decodes shorter and the load answers that.
+		pop(&clean)
+	} else if rem == 2 {
 		append(&clean, '=')
 		append(&clean, '=')
 	} else if rem == 3 {
@@ -282,17 +287,20 @@ _kitty_sanitize_base64 :: proc(raw: []u8, allocator: runtime.Allocator) -> []u8 
 
 // _kitty_decode_chunk_buf decodes the transfer: px is non-nil exactly when err
 // is .None, and err is the answer for a transfer that did not decode.
+// The payload's base64 is never an error by itself (kitty base64.h
+// base64_decode8 ignores the decoder's result): no payload, or one with no
+// valid group, is simply no data, and the load answers why that is not an
+// image (ENODATA, EBADF, EBADPNG, EINVAL).
 _kitty_decode_chunk_buf :: proc(state: ^Kitty_Extension) -> (px: []u8, w, h: int, err: Kitty_Error_Code) {
-	if len(state.chunk_buf) == 0 do return nil, 0, 0, .Unanswered
 	defer clear(&state.chunk_buf)
 
 	clean_buf := _kitty_sanitize_base64(state.chunk_buf[:], state.allocator)
 	defer delete(clean_buf, state.allocator)
-	if len(clean_buf) == 0 do return nil, 0, 0, .Unanswered
 
-	raw_str := string(clean_buf)
-	decoded, dec_err := base64.decode(raw_str, allocator = state.allocator)
-	if dec_err != nil || len(decoded) == 0 do return nil, 0, 0, .Unanswered
+	// clean_buf holds only alphabet characters in whole, padded groups, so
+	// decoding can fail only to allocate.
+	decoded, dec_err := base64.decode(string(clean_buf), allocator = state.allocator)
+	if dec_err != nil do return nil, 0, 0, .Out_Of_Memory
 	defer delete(decoded, state.allocator)
 
 	return _kitty_decode_payload(state, decoded)

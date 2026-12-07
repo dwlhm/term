@@ -220,7 +220,8 @@ test_session_kitty_graphics_stream :: proc(t: ^testing.T) {
 	defer delete(l.written)
 	sess := loopback_session(&l)
 	defer session.session_destroy(sess)
-	feed(sess, "\x1b_Ga=T,i=400,f=32,s=2,v=2,m=1;AAAA\x1b\\\x1b_Gm=0;AAAA\x1b\\")
+	// 2x2 RGBA is 16 bytes (9 + 7): a short payload is refused (kitty: ENODATA).
+	feed(sess, "\x1b_Ga=T,i=400,f=32,s=2,v=2,m=1;AAAAAAAAAAAA\x1b\\\x1b_Gm=0;AAAAAAAAAA==\x1b\\")
 	found_image := false
 	for i in 0..<sess.term.extensions.ext_count {
 		e := &sess.term.extensions.extensions[i]

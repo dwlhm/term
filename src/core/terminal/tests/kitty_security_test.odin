@@ -14,6 +14,27 @@ import "core:strings"
 import "core:testing"
 import term "../"
 import extension "../extension"
+import zlib "vendor:zlib"
+
+// _kitty_blank is a whole w*h RGBA payload of zeros. kitty answers a payload
+// shorter than s*v*4 ENODATA and stores nothing (graphics.c
+// ABRT_INSUFFICIENT_DATA), so a test that needs an image of some size sends
+// all of its pixels.
+_kitty_blank :: proc(w, h: int) -> string {
+	return base64.encode(make([]u8, w * h * 4, context.temp_allocator), allocator = context.temp_allocator)
+}
+
+// _kitty_blank_z is _kitty_blank deflated, for o=z: an image too large to
+// send raw in a test.
+_kitty_blank_z :: proc(w, h: int) -> string {
+	src := make([]u8, w * h * 4, context.temp_allocator)
+	dst_len := zlib.compressBound(zlib.uLong(len(src)))
+	dst := make([]u8, int(dst_len), context.temp_allocator)
+	if zlib.compress2(raw_data(dst), &dst_len, raw_data(src), zlib.uLong(len(src)), zlib.BEST_SPEED) != zlib.OK {
+		panic("zlib compress2 failed")
+	}
+	return base64.encode(dst[:int(dst_len)], allocator = context.temp_allocator)
+}
 
 _kitty_test_state :: proc(t: ^testing.T, terminal: ^term.Terminal) -> ^extension.Kitty_Extension {
 	for i in 0..<terminal.extensions.ext_count {
@@ -68,10 +89,12 @@ test_kitty_pixel_budget_is_enforced :: proc(t: ^testing.T) {
 	defer term.terminal_destroy(&terminal)
 	state := _kitty_test_state(t, &terminal)
 
-	// 4000x4000 RGBA = 64 MB per image, declared with a 3-byte payload. Two fit
-	// the 128 MB budget, the third one must be refused with ENOSPC.
+	// 4000x4000 RGBA = 64 MB per image, sent deflated: a short payload is
+	// refused (ENODATA) before the budget is reached. Two fit the 128 MB
+	// budget, the third one must be refused with ENOSPC.
+	px := _kitty_blank_z(4000, 4000)
 	for id in ([?]u32{10, 11, 12}) {
-		apc := fmt.tprintf("\x1b_Ga=T,i=%d,f=32,s=4000,v=4000;AAAA\x1b\\", id)
+		apc := fmt.tprintf("\x1b_Ga=T,i=%d,f=32,s=4000,v=4000,o=z;%s\x1b\\", id, px)
 		term.terminal_feed_string(&terminal, apc)
 	}
 
@@ -88,8 +111,8 @@ test_kitty_pixel_accounting_returns_to_zero :: proc(t: ^testing.T) {
 	defer term.terminal_destroy(&terminal)
 	state := _kitty_test_state(t, &terminal)
 
-	term.terminal_feed_string(&terminal, "\x1b_Ga=T,i=20,f=32,s=64,v=64;AAAA\x1b\\")
-	term.terminal_feed_string(&terminal, "\x1b_Ga=T,i=21,f=32,s=64,v=64;AAAA\x1b\\")
+	term.terminal_feed_string(&terminal, fmt.tprintf("\x1b_Ga=T,i=20,f=32,s=64,v=64;%s\x1b\\", _kitty_blank(64, 64)))
+	term.terminal_feed_string(&terminal, fmt.tprintf("\x1b_Ga=T,i=21,f=32,s=64,v=64;%s\x1b\\", _kitty_blank(64, 64)))
 	img := extension.kitty_graphics_get_image(rawptr(state), 20)
 	testing.expect(t, img != nil, "image must be stored")
 	testing.expect_value(t, state.total_pixel_bytes, 2 * 64 * 64 * 4)

@@ -15,7 +15,7 @@ test_kitty_lru_cache_eviction :: proc(t: ^testing.T) {
 	// 1. Fill all 32 image slots with 1x1 RGBA images (4 bytes each).
 	// Image 1..32
 	for id in 1 ..= extension.MAX_KITTY_IMAGES {
-		apc := fmt.tprintf("\x1b_Ga=T,i=%d,f=32,s=1,v=1;AAAA\x1b\\", id)
+		apc := fmt.tprintf("\x1b_Ga=T,i=%d,f=32,s=1,v=1;AAAAAA==\x1b\\", id)
 		term.terminal_feed_string(&terminal, apc)
 	}
 
@@ -36,7 +36,7 @@ test_kitty_lru_cache_eviction :: proc(t: ^testing.T) {
 	testing.expect(t, img1.last_used > img2.last_used, "img1 was recently placed so last_used must be newer")
 
 	// 3. Store 33rd image (i=33). Since image 2 is the oldest unused image, it should be evicted!
-	term.terminal_feed_string(&terminal, "\x1b_Ga=T,i=33,f=32,s=1,v=1;AAAA\x1b\\")
+	term.terminal_feed_string(&terminal, "\x1b_Ga=T,i=33,f=32,s=1,v=1;AAAAAA==\x1b\\")
 
 	// Image 33 must exist
 	img33 := extension._kitty_find_image(state, 33)
@@ -51,7 +51,7 @@ test_kitty_lru_cache_eviction :: proc(t: ^testing.T) {
 	testing.expect(t, img2_after == nil, "Image 2 should have been evicted by LRU policy")
 
 	// 4. Store 34th image (i=34). Image 3 should now be the oldest and be evicted!
-	term.terminal_feed_string(&terminal, "\x1b_Ga=T,i=34,f=32,s=1,v=1;AAAA\x1b\\")
+	term.terminal_feed_string(&terminal, "\x1b_Ga=T,i=34,f=32,s=1,v=1;AAAAAA==\x1b\\")
 	img3_after := extension._kitty_find_image(state, 3)
 	testing.expect(t, img3_after == nil, "Image 3 should have been evicted by LRU policy")
 	img34 := extension._kitty_find_image(state, 34)

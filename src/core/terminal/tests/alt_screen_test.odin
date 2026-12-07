@@ -145,7 +145,7 @@ test_kitty_graphics_retained_across_alt_screen_transitions :: proc(t: ^testing.T
 	testing.expect(t, var_kstate != nil, "kitty extension must be loaded")
 
 	// 1. Place Image 42 on the primary screen buffer
-	term.terminal_feed_string(&terminal, "\x1b_Ga=T,i=42,s=2,v=2,f=32;AAAA\x1b\\")
+	term.terminal_feed_string(&terminal, "\x1b_Ga=T,i=42,s=2,v=2,f=32;AAAAAAAAAAAAAAAAAAAAAA==\x1b\\")
 
 	p42_idx := -1
 	for i in 0..<len(var_kstate.placements) {
@@ -164,7 +164,7 @@ test_kitty_graphics_retained_across_alt_screen_transitions :: proc(t: ^testing.T
 	testing.expect(t, var_kstate.placements[p42_idx].is_active, "image 42 on primary screen must stay preserved")
 
 	// 3. Place Image 99 inside alternate screen
-	term.terminal_feed_string(&terminal, "\x1b_Ga=T,i=99,s=2,v=2,f=32;AAAA\x1b\\")
+	term.terminal_feed_string(&terminal, "\x1b_Ga=T,i=99,s=2,v=2,f=32;AAAAAAAAAAAAAAAAAAAAAA==\x1b\\")
 	p99_idx := -1
 	for i in 0..<len(var_kstate.placements) {
 		p := &var_kstate.placements[i]

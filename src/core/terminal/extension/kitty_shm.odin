@@ -12,9 +12,12 @@ import "core:strings"
 import "core:sys/posix"
 import stbi "vendor:stb/image"
 
-// _kitty_decompress_zlib inflates zlib or raw deflate compressed streams into a freshly allocated buffer.
-_kitty_decompress_zlib :: proc(data: []u8, allocator: runtime.Allocator) -> []u8 {
-	if len(data) == 0 do return nil
+// _kitty_decompress_zlib inflates zlib or raw deflate compressed streams into
+// a freshly allocated buffer; ok is false when the stream does not inflate
+// (an empty one included), which kitty answers EINVAL (graphics.c
+// inflate_zlib: "Failed to inflate image data").
+_kitty_decompress_zlib :: proc(data: []u8, allocator: runtime.Allocator) -> (res: []u8, ok: bool) {
+	if len(data) == 0 do return nil, false
 	// Inflate through a bounded allocator so a compression bomb aborts at the
 	// payload ceiling instead of expanding without limit.
 	limiter: _Kitty_Bounded_Allocator
@@ -28,12 +31,12 @@ _kitty_decompress_zlib :: proc(data: []u8, allocator: runtime.Allocator) -> []u8
 	if err != nil {
 		bytes.buffer_reset(&buf)
 		err_raw := zlib.inflate(input = data, buf = &buf, raw = true)
-		if err_raw != nil do return nil
+		if err_raw != nil do return nil, false
 	}
-	if bytes.buffer_length(&buf) > KITTY_MAX_PAYLOAD_BYTES do return nil
-	res := make([]u8, bytes.buffer_length(&buf), allocator)
+	if bytes.buffer_length(&buf) > KITTY_MAX_PAYLOAD_BYTES do return nil, false
+	res = make([]u8, bytes.buffer_length(&buf), allocator)
 	copy(res, bytes.buffer_to_bytes(&buf))
-	return res
+	return res, true
 }
 
 // _convert_rgb_to_rgba converts 24-bit RGB pixel buffer to 32-bit RGBA (alpha = 255).
@@ -91,14 +94,44 @@ _kitty_strip_apple_chunks :: proc(data: []u8, allocator: runtime.Allocator) -> [
 _kitty_load_png :: proc(data: []u8, allocator: runtime.Allocator) -> (^image.Image, image.Error) {
 	clean_data := _kitty_strip_apple_chunks(data, allocator)
 	defer if len(clean_data) > 0 && len(clean_data) != len(data) do delete(clean_data, allocator)
-	return png.load_from_bytes(clean_data, image.Options{.alpha_add_if_missing}, allocator)
+	img, err := png.load_from_bytes(clean_data, image.Options{.alpha_add_if_missing}, allocator)
+	if err != nil && img != nil {
+		// The loader hands back its half-built image with the error.
+		image.destroy(img, allocator)
+		img = nil
+	}
+	return img, err
+}
+
+// _kitty_short_data_error answers raw data shorter than s*v*bytes as kitty
+// does (graphics.c process_image_data, ABRT_INSUFFICIENT_DATA): ENODATA for
+// a direct transfer, and for a file medium (is_file_transmission: t=f, t, s)
+// the one file error, so a reply never tells the size of a file the client
+// could not read itself (spec: "smaller than the client claimed").
+_kitty_short_data_error :: proc(state: ^Kitty_Extension) -> Kitty_Error_Code {
+	switch state.current_medium {
+	case 'f', 't', 's': return .Bad_File
+	}
+	return .No_Data
 }
 
 // _kitty_load_image_from_bytes decodes PNG, JPEG, or raw RGB/RGBA buffers with auto-detection.
 // pixels is non-nil exactly when err is .None: err says why nothing was
 // decoded, so the finish step answers that reason (kitty_dims_error).
+// data is what the medium delivered (the payload, the file or the shm
+// object): o=z inflates it here, for every medium, before it is interpreted
+// (spec: "decompress before interpreting the pixel data").
 _kitty_load_image_from_bytes :: proc(state: ^Kitty_Extension, data: []u8) -> (pixels: []u8, width, height: int, err: Kitty_Error_Code) {
-	if state == nil || len(data) == 0 do return nil, 0, 0, .Unanswered
+	if state == nil do return nil, 0, 0, .Invalid_Request
+
+	data := data
+	compressed := state.current_compression == 'z'
+	if compressed {
+		inflated, ok := _kitty_decompress_zlib(data, state.allocator)
+		if !ok do return nil, 0, 0, .Invalid_Request
+		data = inflated
+	}
+	defer if compressed do delete(data, state.allocator)
 
 	// Check if data is a compressed image format (PNG, JPEG, WebP, BMP, GIF via magic bytes or f=100)
 	is_compressed := (state.current_format == 100) ||
@@ -137,27 +170,30 @@ _kitty_load_image_from_bytes :: proc(state: ^Kitty_Extension, data: []u8) -> (pi
 			copy(px, img.pixels.buf[:])
 			return px, img.width, img.height, .None
 		}
-		return nil, 0, 0, .Unanswered
+		// png-reader.c read_png_error_handler: whatever libpng rejects.
+		return nil, 0, 0, .Bad_Png
 	}
 
 	w := state.current_width
 	h := state.current_height
 	// Raw transfers declare their geometry up front: reject implausible sizes
-	// before allocating, then zero-fill any short (truncated) payload so the
-	// result is always a fully initialized w*h*4 buffer. A frame for an image
-	// bound to a surface is dropped instead, so the surface keeps its last
-	// whole frame rather than showing a black band.
+	// before allocating, then refuse data that does not fill w*h, as kitty
+	// does, so a stored image is always whole (and a surface bound to the
+	// image keeps its last whole frame). Inflated data must be exactly the
+	// size (inflate_zlib: "Image data size post inflation does not match
+	// expected size", and a longer stream does not end in the buffer).
 	if e := kitty_dims_error(w, h, decoded = false); e != .None do return nil, 0, 0, e
 	bytes_per_px := 3 if state.current_format == 24 else 4
 	required := w * h * bytes_per_px
-	if len(data) < required && kitty_is_pinned(state, state.current_id) do return nil, 0, 0, .Unanswered
+	if compressed && len(data) != required do return nil, 0, 0, .Invalid_Request
+	if len(data) < required do return nil, 0, 0, _kitty_short_data_error(state)
 
 	if state.current_format == 24 {
-		return _convert_rgb_to_rgba(data[:min(required, len(data))], w, h, state.allocator), w, h, .None
+		return _convert_rgb_to_rgba(data[:required], w, h, state.allocator), w, h, .None
 	}
 
 	dst := make([]u8, required, state.allocator)
-	copy(dst, data[:min(required, len(data))])
+	copy(dst, data[:required])
 	return dst, w, h, .None
 }
 
@@ -168,7 +204,7 @@ _kitty_load_image_from_bytes :: proc(state: ^Kitty_Extension, data: []u8) -> (pi
 KITTY_TEMP_FILE_MARKER :: "tty-graphics-protocol"
 
 _kitty_load_file :: proc(state: ^Kitty_Extension, file_path: string, is_temp: bool) -> (pixels: []u8, width, height: int, err: Kitty_Error_Code) {
-	if state == nil || len(file_path) == 0 do return nil, 0, 0, .Unanswered
+	if state == nil do return nil, 0, 0, .Invalid_Request
 	// Spec (medium t): delete only a file in a temporary directory whose path
 	// names tty-graphics-protocol; anything else is read and left alone.
 	delete_after := is_temp && kitty_path_in_temp_dir(file_path) && strings.contains(file_path, KITTY_TEMP_FILE_MARKER)
@@ -194,42 +230,51 @@ kitty_shm_name_allowed :: proc(name: string, session_id: u32) -> bool {
 }
 
 // _kitty_load_shm maps a POSIX shared memory object, reads pixel data, and unlinks it.
+// Every failure to read the object, a short one included, answers the one
+// file error EBADF, as kitty's load_image_data_from_file and read_img_file
+// do (FAIL_IMAGE_FILE / FABRT); a name refused for a bound image is the
+// refused path (is_ok_to_read_image_path) and answers the same.
 _kitty_load_shm :: proc(state: ^Kitty_Extension, shm_name: string) -> (pixels: []u8, width, height: int, err: Kitty_Error_Code) {
-	if state == nil || len(shm_name) == 0 do return nil, 0, 0, .Unanswered
+	if state == nil do return nil, 0, 0, .Invalid_Request
+	if len(shm_name) == 0 do return nil, 0, 0, .Bad_File
 
-	if kitty_is_pinned(state, state.current_id) && !kitty_shm_name_allowed(shm_name, state.session_id) do return nil, 0, 0, .Unanswered
+	if kitty_is_pinned(state, state.current_id) && !kitty_shm_name_allowed(shm_name, state.session_id) do return nil, 0, 0, .Bad_File
 
 	c_name := strings.clone_to_cstring(shm_name, context.temp_allocator)
 	fd := posix.shm_open(c_name, posix.O_Flags{}, {})
-	if fd < 0 do return nil, 0, 0, .Unanswered
+	if fd < 0 do return nil, 0, 0, .Bad_File
 	defer posix.close(fd)
 
 	// Only an object of this user is read and unlinked: the stream must not
 	// make the terminal remove another user's shared memory.
 	info: posix.stat_t
-	if posix.fstat(fd, &info) != .OK || info.st_uid != posix.getuid() do return nil, 0, 0, .Unanswered
+	if posix.fstat(fd, &info) != .OK || info.st_uid != posix.getuid() do return nil, 0, 0, .Bad_File
 	defer posix.shm_unlink(c_name)
 
 	// Clamp the mapping to the real object size and to the payload ceiling: an
 	// S= value larger than the object would otherwise SIGBUS on first touch.
 	real_size := int(info.st_size)
-	if real_size <= 0 || real_size > KITTY_MAX_PAYLOAD_BYTES do return nil, 0, 0, .Unanswered
+	if real_size <= 0 || real_size > KITTY_MAX_PAYLOAD_BYTES do return nil, 0, 0, .Bad_File
 
 	w := state.current_width
 	h := state.current_height
 	bytes_per_px := 4 if state.current_format == 32 else 3
+	// Data that is decoded further (o=z, PNG) is read whole, as kitty does
+	// (max_to_read = MAX_DATA_SZ); raw data needs only its declared size.
+	whole := state.current_compression == 'z' || state.current_format == 100
 	// Without S the size comes from the declared geometry: refuse it (and an
 	// overflowing w*h) before it is used, as a direct transfer would.
-	if state.current_shm_size <= 0 && state.current_format != 100 {
+	if state.current_shm_size <= 0 && !whole {
 		if e := kitty_dims_error(w, h, decoded = false); e != .None do return nil, 0, 0, e
 	}
-	requested :=state.current_shm_size if state.current_shm_size > 0 else (w * h * bytes_per_px)
-	if requested <= 0 do return nil, 0, 0, .Unanswered
-	if real_size < requested && kitty_is_pinned(state, state.current_id) do return nil, 0, 0, .Unanswered
+	requested := real_size
+	if state.current_shm_size > 0 do requested = state.current_shm_size
+	else if !whole do requested = w * h * bytes_per_px
+	// An object smaller than the data is short: the load answers EBADF.
 	expected_bytes := min(requested, real_size)
 
 	ptr := posix.mmap(nil, uint(expected_bytes), posix.Prot_Flags{.READ}, posix.Map_Flags{.SHARED}, fd, 0)
-	if uintptr(ptr) == ~uintptr(0) do return nil, 0, 0, .Unanswered
+	if uintptr(ptr) == ~uintptr(0) do return nil, 0, 0, .Bad_File
 	defer posix.munmap(ptr, uint(expected_bytes))
 
 	src := ([^]u8)(ptr)[:expected_bytes]
@@ -323,16 +368,10 @@ _kitty_parse_ctrl_params :: proc(state: ^Kitty_Extension, ctrl_str: string) -> (
 	return action, more
 }
 
-_kitty_decode_payload :: proc(state: ^Kitty_Extension, decoded: []u8) -> (px: []u8, w, h: int, err: Kitty_Error_Code) {
-	payload := decoded
-	decomp: []u8 = nil
-	if state.current_compression == 'z' {
-		decomp = _kitty_decompress_zlib(decoded, state.allocator)
-		if len(decomp) == 0 do return nil, 0, 0, .Unanswered
-		payload = decomp
-	}
-	defer if decomp != nil do delete(decomp, state.allocator)
-
+// _kitty_decode_payload loads what the decoded payload names: the data
+// itself, or a file or shm object's name. o=z applies to the data, not to the
+// name (_kitty_load_image_from_bytes inflates it).
+_kitty_decode_payload :: proc(state: ^Kitty_Extension, payload: []u8) -> (px: []u8, w, h: int, err: Kitty_Error_Code) {
 	switch state.current_medium {
 	case 's': return _kitty_load_shm(state, string(payload))
 	case 'f': return _kitty_load_file(state, string(payload), false)

@@ -966,7 +966,7 @@ test_kitty_graphics_lifecycle :: proc(t: ^testing.T) {
 
 	// 1. Transmit only (a=t): image stored, but not active/placed
 	// 1x1 RGBA pixel (4 bytes: FF 00 00 FF base64 encoded is "/wAA/w==" or similar)
-	term.terminal_feed_string(&terminal, "\x1b_Ga=t,i=15,s=1,v=1,f=32;AAAA\x1b\\")
+	term.terminal_feed_string(&terminal, "\x1b_Ga=t,i=15,s=1,v=1,f=32;AAAAAA==\x1b\\")
 	img15 := extension.kitty_graphics_get_image(rawptr(var_kstate), 15)
 	testing.expect(t, img15 != nil, "Image 15 should be stored")
 	testing.expect(t, !img15.is_active, "Image 15 should not be active yet (a=t)")
@@ -978,7 +978,7 @@ test_kitty_graphics_lifecycle :: proc(t: ^testing.T) {
 	testing.expect_value(t, img15.rows, 3)
 
 	// 3. Transmit & Display (a=T): image stored and placed immediately
-	term.terminal_feed_string(&terminal, "\x1b_Ga=T,i=25,s=1,v=1,f=32;AAAA\x1b\\")
+	term.terminal_feed_string(&terminal, "\x1b_Ga=T,i=25,s=1,v=1,f=32;AAAAAA==\x1b\\")
 	img25 := extension.kitty_graphics_get_image(rawptr(var_kstate), 25)
 	testing.expect(t, img25 != nil && img25.is_active, "Image 25 should be stored and active (a=T)")
 
@@ -992,8 +992,8 @@ test_kitty_graphics_lifecycle :: proc(t: ^testing.T) {
 	testing.expect(t, extension.kitty_graphics_get_image(rawptr(var_kstate), 25) == nil, "All images should be deleted")
 
 	// 6. Multi-chunk transmission (m=1 then m=0) preserves id, cols, rows, and action
-	term.terminal_feed_string(&terminal, "\x1b_Ga=t,i=42,s=2,v=2,f=32,c=40,r=25,m=1;AAAA\x1b\\")
-	term.terminal_feed_string(&terminal, "\x1b_Gm=0;AAAA\x1b\\")
+	term.terminal_feed_string(&terminal, "\x1b_Ga=t,i=42,s=2,v=2,f=32,c=40,r=25,m=1;AAAAAAAAAAAA\x1b\\")
+	term.terminal_feed_string(&terminal, "\x1b_Gm=0;AAAAAAAAAA==\x1b\\")
 	img42 := extension.kitty_graphics_get_image(rawptr(var_kstate), 42)
 	testing.expect(t, img42 != nil, "Multi-chunk image 42 should be stored")
 	if img42 != nil {
@@ -1060,7 +1060,7 @@ test_kitty_graphics_multi_placement_and_granular_deletion :: proc(t: ^testing.T)
 	testing.expect(t, var_kstate != nil, "Kitty state must not be nil")
 
 	// 1. Upload base image (100x100 virtual)
-	term.terminal_feed_string(&terminal, "\x1b_Ga=t,i=100,s=100,v=100,f=32;AAAA\x1b\\")
+	term.terminal_feed_string(&terminal, fmt.tprintf("\x1b_Ga=t,i=100,s=100,v=100,f=32;%s\x1b\\", _kitty_blank(100, 100)))
 	img := extension.kitty_graphics_get_image(rawptr(var_kstate), 100)
 	testing.expect(t, img != nil, "Image 100 should be stored")
 
@@ -1118,13 +1118,13 @@ test_kitty_graphics_animation_and_placeholders :: proc(t: ^testing.T) {
 	testing.expect(t, var_kstate != nil, "Kitty state must not be nil")
 
 	// 1. Unicode Placeholder virtual image upload (U=1)
-	term.terminal_feed_string(&terminal, "\x1b_Ga=t,i=200,s=2,v=2,f=32,U=1;AAAA\x1b\\")
+	term.terminal_feed_string(&terminal, fmt.tprintf("\x1b_Ga=t,i=200,s=2,v=2,f=32,U=1;%s\x1b\\", _kitty_blank(2, 2)))
 	img200 := extension.kitty_graphics_get_image(rawptr(var_kstate), 200)
 	testing.expect(t, img200 != nil, "Image 200 should be stored")
 	testing.expect(t, img200.is_virtual, "Image 200 must be marked virtual")
 
 	// 2. Upload animation frame 2 (a=f) with duration 100ms
-	term.terminal_feed_string(&terminal, "\x1b_Ga=f,i=200,r=2,z=100,s=2,v=2,f=32;AAAA\x1b\\")
+	term.terminal_feed_string(&terminal, fmt.tprintf("\x1b_Ga=f,i=200,r=2,z=100,s=2,v=2,f=32;%s\x1b\\", _kitty_blank(2, 2)))
 	testing.expect_value(t, len(img200.animation.frames), 2)
 	testing.expect_value(t, img200.animation.frames[1].duration_ms, 100)
 
@@ -1249,7 +1249,7 @@ test_kitty_graphics_cursor_advancement_and_scrolling :: proc(t: ^testing.T) {
 	terminal.parser.cursor.col = 5
 
 	// Display image 301 spanning 10 rows (r=10) with default C=0
-	term.terminal_feed_string(&terminal, "\x1b_Ga=T,i=301,s=2,v=2,f=32,r=10;AAAA\x1b\\")
+	term.terminal_feed_string(&terminal, fmt.tprintf("\x1b_Ga=T,i=301,s=2,v=2,f=32,r=10;%s\x1b\\", _kitty_blank(2, 2)))
 
 	// Target row was 20 + 10 = 30 > scroll_bottom (23). Overflow = 7 rows.
 	// Terminal should have scrolled 7 rows up, cursor landed on row 23.
@@ -1338,7 +1338,7 @@ test_kitty_graphics_aspect_ratio_spans :: proc(t: ^testing.T) {
 	// w_px = 40 * 10 = 400.
 	// h_px = 400 / 2 = 200.
 	// rows = 200 / 20 = 10 rows.
-	term.terminal_feed_string(&terminal, "\x1b_Ga=T,i=310,s=400,v=200,f=32,c=40;AAAA\x1b\\")
+	term.terminal_feed_string(&terminal, fmt.tprintf("\x1b_Ga=T,i=310,s=400,v=200,f=32,c=40;%s\x1b\\", _kitty_blank(400, 200)))
 	testing.expect(t, len(var_kstate.placements) > 0, "Must have placement 310")
 	p310 := var_kstate.placements[len(var_kstate.placements) - 1]
 	testing.expect_value(t, p310.cols, 40)
@@ -1348,17 +1348,18 @@ test_kitty_graphics_aspect_ratio_spans :: proc(t: ^testing.T) {
 	// h_px = 10 * 20 = 200.
 	// w_px = 200 * 2 = 400.
 	// cols = 400 / 10 = 40 cols.
-	term.terminal_feed_string(&terminal, "\x1b_Ga=T,i=311,s=400,v=200,f=32,r=10;AAAA\x1b\\")
+	term.terminal_feed_string(&terminal, fmt.tprintf("\x1b_Ga=T,i=311,s=400,v=200,f=32,r=10;%s\x1b\\", _kitty_blank(400, 200)))
 	p311 := var_kstate.placements[len(var_kstate.placements) - 1]
 	testing.expect_value(t, p311.cols, 40)
 	testing.expect_value(t, p311.rows, 10)
 
-	// 3. Oversized image 5000x2500 (aspect 2:1) without c or r.
+	// 3. Oversized image 5000x2500 (aspect 2:1) without c or r, sent
+	// deflated (a short payload is refused, and 50 MB raw is too much here).
 	// Terminal is 100 cols x 30 rows.
 	// Max allowed height is ~28 rows = 560px.
 	// Max allowed width is 100 cols = 1000px.
 	// Scale fits into width 1000px and height 500px (25 rows).
-	term.terminal_feed_string(&terminal, "\x1b_Ga=T,i=312,s=5000,v=2500,f=32;AAAA\x1b\\")
+	term.terminal_feed_string(&terminal, fmt.tprintf("\x1b_Ga=T,i=312,s=5000,v=2500,f=32,o=z;%s\x1b\\", _kitty_blank_z(5000, 2500)))
 	p312 := var_kstate.placements[len(var_kstate.placements) - 1]
 	testing.expect(t, p312.cols <= 100, "Cols must not overflow terminal width")
 	testing.expect(t, p312.rows <= 30, "Rows must not overflow terminal height")
@@ -1447,7 +1448,7 @@ test_kitty_graphics_resize_placement_tracking :: proc(t: ^testing.T) {
 	terminal.parser.cursor.col = 0
 
 	// Place image 330 at row 2, spanning 8 rows
-	term.terminal_feed_string(&terminal, "\x1b_Ga=T,i=330,s=2,v=2,f=32,r=8;AAAA\x1b\\")
+	term.terminal_feed_string(&terminal, fmt.tprintf("\x1b_Ga=T,i=330,s=2,v=2,f=32,r=8;%s\x1b\\", _kitty_blank(2, 2)))
 
 	testing.expect_value(t, len(var_kstate.placements), 1)
 	testing.expect_value(t, var_kstate.placements[0].y_row, 2)
@@ -1534,8 +1535,8 @@ test_kitty_graphics_stream_base64url_and_padding :: proc(t: ^testing.T) {
 	// 2x2 RGBA image (16 bytes: 4 pixels of pure red)
 	// Base64URL with '-' and '_' plus intermediate '=' padding chunks
 	// Normal base64: /wAA/wAA/wAA/wAA -> Base64URL: _wAA_wAA_wAA_wAA
-	term.terminal_feed_string(&terminal, "\x1b_Ga=T,i=360,f=32,s=2,v=2,m=1;_wAA_wAA==\x1b\\")
-	term.terminal_feed_string(&terminal, "\x1b_Gm=0;_wAA_wAA\x1b\\")
+	term.terminal_feed_string(&terminal, "\x1b_Ga=T,i=360,f=32,s=2,v=2,m=1;_wAA__8A==\x1b\\")
+	term.terminal_feed_string(&terminal, "\x1b_Gm=0;AP__AAD__wAA_w\x1b\\")
 
 	img360 := extension.kitty_graphics_get_image(rawptr(var_kstate), 360)
 	testing.expect(t, img360 != nil, "Base64URL and intermediate padded chunks must decode successfully")
@@ -1567,7 +1568,7 @@ test_kitty_graphics_stream_empty_initial_chunk :: proc(t: ^testing.T) {
 
 	// Chunk 1 has NO payload (header metadata only), payload arrives in Chunk 2
 	term.terminal_feed_string(&terminal, "\x1b_Ga=T,i=370,f=32,s=1,v=1,m=1;\x1b\\")
-	term.terminal_feed_string(&terminal, "\x1b_Gm=0;/wAA\x1b\\")
+	term.terminal_feed_string(&terminal, "\x1b_Gm=0;/wAA/w==\x1b\\")
 
 	img370 := extension.kitty_graphics_get_image(rawptr(var_kstate), 370)
 	testing.expect(t, img370 != nil, "Image must be stored when chunk 1 has empty payload")
@@ -1598,8 +1599,9 @@ test_kitty_graphics_transmit_then_place_dimension_preservation :: proc(t: ^testi
 	}
 
 	// Transmit only with explicit c=20, r=10
-	term.terminal_feed_string(&terminal, "\x1b_Ga=t,i=380,f=32,s=100,v=100,c=20,r=10,m=1;AAAA\x1b\\")
-	term.terminal_feed_string(&terminal, "\x1b_Gm=0;AAAA\x1b\\")
+	px380 := _kitty_blank(100, 100)
+	term.terminal_feed_string(&terminal, fmt.tprintf("\x1b_Ga=t,i=380,f=32,s=100,v=100,c=20,r=10,m=1;%s\x1b\\", px380[:4096]))
+	term.terminal_feed_string(&terminal, fmt.tprintf("\x1b_Gm=0;%s\x1b\\", px380[4096:]))
 
 	// Verify image is in cache but not placed
 	img380 := extension.kitty_graphics_get_image(rawptr(var_kstate), 380)

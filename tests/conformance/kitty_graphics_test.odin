@@ -174,33 +174,33 @@ KITTY_GRAPHICS_CASES := [?]Case{
 	// fails as short data. load_image_data_from_file: a shm object that does
 	// not open is FAIL_IMAGE_FILE, "EBADF". Nothing is stored in any case.
 	{id = "kgp.t.short-data-error", spec = "too little raw pixel data: ENODATA, nothing stored",
-	 gap = "a short raw payload is zero-filled and stored", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		return geometry_rejected(c, 3, "a=t,i=3,f=32,s=2,v=2", PX_RGBA, "ENODATA") &&
 			geometry_rejected(c, 3, "a=t,i=3,f=24,s=2,v=1", PX_RGB, "ENODATA") &&
 			geometry_rejected(c, 3, "a=T,i=3,f=32,s=1,v=1", "ChQe", "ENODATA")
 	}},
 	{id = "kgp.t.no-data-enodata", spec = "a raw transfer with no payload at all: ENODATA",
-	 gap = "an empty payload is not answered", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		return geometry_rejected(c, 3, "a=t,i=3,f=32,s=1,v=1", "", "ENODATA")
 	}},
 	{id = "kgp.t.bad-base64-short", spec = "a payload that is not base64, or ends inside a group, decodes short: ENODATA",
-	 gap = "an undecodable payload is not answered", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		return geometry_rejected(c, 3, "a=t,i=3,f=32,s=1,v=1", "!!!!", "ENODATA") &&
 			geometry_rejected(c, 3, "a=t,i=3,f=32,s=1,v=1", "ChQe/", "ENODATA")
 	}},
 	{id = "kgp.f.short-data-error", spec = "a=f: too little raw pixel data: ENODATA, the image keeps its frames",
-	 gap = "a short frame is zero-filled and added", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
 		return geometry_rejected(c, 1, "a=f,i=1,f=32,s=1,v=1", "/wAA", "ENODATA", frames = 1)
 	}},
 	{id = "kgp.t.file-short-ebadf", spec = "t=f/t=t: a file smaller than s*v*bytes answers the file error EBADF",
-	 gap = "a short file is zero-filled and stored", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		path := temp_file("tty-graphics-protocol-conf-short", {10, 20, 30, 255})
 		defer os.remove(path)
 		return geometry_rejected(c, 3, "a=t,i=3,t=f,f=32,s=2,v=2", b64(path), "EBADF")
 	}},
 	{id = "kgp.t.shm-short-ebadf", spec = "t=s: an object smaller than s*v*bytes answers the file error EBADF",
-	 gap = "a short shm object is zero-filled and stored", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		// macOS rounds an object up to whole pages: the frame (64 KiB) is
 		// larger than one page, the object a few bytes. macOS also caps a
 		// name at 31 bytes.
@@ -210,27 +210,27 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		return geometry_rejected(c, 3, "a=t,i=3,t=s,f=32,s=128,v=128", b64(name), "EBADF")
 	}},
 	{id = "kgp.t.shm-missing-ebadf", spec = "t=s: an object that does not open answers EBADF",
-	 gap = "a failed shm open is not answered", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		return geometry_rejected(c, 3, "a=t,i=3,t=s,f=32,s=1,v=1", b64("/tgp-conf-none"), "EBADF")
 	}},
 	{id = "kgp.t.png-corrupt-ebadpng", spec = "f=100: data that is not a decodable PNG: EBADPNG",
-	 gap = "a corrupt PNG is not answered", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		return geometry_rejected(c, 3, "a=t,i=3,f=100", "iVBORw0KGgoAAAAA", "EBADPNG") &&
 			geometry_rejected(c, 3, "a=t,i=3,f=100", png_header(1, 1), "EBADPNG") &&
 			geometry_rejected(c, 3, "a=t,i=3,f=100", "", "EBADPNG")
 	}},
 	{id = "kgp.t.zlib-corrupt-einval", spec = "o=z: a stream that does not inflate: EINVAL",
-	 gap = "a bad zlib stream is not answered", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		return geometry_rejected(c, 3, "a=t,i=3,f=32,s=1,v=1,o=z", "AAAAAAAA", "EINVAL") &&
 			geometry_rejected(c, 3, "a=t,i=3,f=32,s=1,v=1,o=z", PX_ZLIB[:8], "EINVAL")
 	}},
 	{id = "kgp.t.zlib-size-einval", spec = "o=z: data that inflates to another size than s*v*bytes: EINVAL",
-	 gap = "a short inflated payload is zero-filled and stored", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		return geometry_rejected(c, 3, "a=t,i=3,f=32,s=2,v=2,o=z", PX_ZLIB, "EINVAL") &&
 			geometry_rejected(c, 3, "a=t,i=3,f=24,s=1,v=1,o=z", PX_ZLIB, "EINVAL")
 	}},
 	{id = "kgp.t.file-zlib", spec = "o=z applies to the data of any medium: t=f inflates the file's data",
-	 gap = "o=z inflates the file name, not the file's data", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		data, _ := base64.decode(PX_ZLIB, allocator = context.temp_allocator)
 		path := temp_file("tty-graphics-protocol-conf-z", data)
 		defer os.remove(path)
