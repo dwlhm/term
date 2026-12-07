@@ -22,6 +22,11 @@ _paint_state :: proc(t: ^Terminal, out: ^[dynamic]u8, pen: ^Paint_Pen) {
 		append(out, ..t.title_buf[:t.title_len])
 		_paint_str(out, "\x1b\\")
 	}
+	if t.icon_len > 0 {
+		_paint_str(out, "\x1b]1;")
+		append(out, ..t.icon_buf[:t.icon_len])
+		_paint_str(out, "\x1b\\")
+	}
 }
 
 _paint_tab_stops :: proc(t: ^Terminal, out: ^[dynamic]u8) {

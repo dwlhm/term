@@ -27,9 +27,12 @@ Terminal :: struct {
 	parser:     parser.Parser,
 	rows:       int,
 	cols:       int,
-	// Window title from OSC 0/2, kept as VT state so a paint can restore it.
+	// Window title from OSC 0/2 and icon name from OSC 0/1, kept as VT state
+	// so a paint can restore them.
 	title_buf:          [256]u8,
 	title_len:          int,
+	icon_buf:           [256]u8,
+	icon_len:           int,
 	surfaces:           [dynamic]Terminal_Surface,
 	root_cell_rect:     [4]int,
 	root_norm_rect:     [4]f32,
@@ -143,8 +146,13 @@ OSC_7501_SUPPORTED_BODY :: "7501;?1"
 _terminal_on_osc :: proc(user_data: rawptr, osc_id: int, payload: string, terminator: string) -> bool {
 	if user_data == nil do return false
 	t := (^Terminal)(user_data)
+	// xterm ctlseqs: OSC 0 sets the icon name and the window title, OSC 1
+	// only the icon name, OSC 2 only the title.
 	if osc_id == 0 || osc_id == 2 {
 		t.title_len = extension.sanitize_copy(t.title_buf[:], payload)
+	}
+	if osc_id == 0 || osc_id == 1 {
+		t.icon_len = extension.sanitize_copy(t.icon_buf[:], payload)
 	}
 	// OSC 7501 ; ? asks whether the terminal takes program status reports:
 	// agent TUIs (claude-code) only report once it says yes ("?" first).
@@ -387,6 +395,13 @@ terminal_cursor_active_fg :: proc(t: ^Terminal) -> u8 {
 terminal_title :: proc(t: ^Terminal) -> string {
 	if t == nil do return ""
 	return string(t.title_buf[:t.title_len])
+}
+
+// terminal_icon_name is the icon name OSC 0/1 set (xterm: shown for the
+// iconified window); Term keeps it as state, no viewer shows it yet.
+terminal_icon_name :: proc(t: ^Terminal) -> string {
+	if t == nil do return ""
+	return string(t.icon_buf[:t.icon_len])
 }
 
 // terminal_parser_at_ground reports that no escape sequence, control string or

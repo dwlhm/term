@@ -301,21 +301,34 @@ BASELINE_CHARSET_CASES := [?]Case{
 }
 
 BASELINE_OSC_CASES := [?]Case{
-	{id = "core.osc1.icon-name", spec = "OSC 1 ; Pt changes the icon name and leaves the window title (xterm ctlseqs: Ps = 1 Change Icon Name to Pt)",
-	 gap = "the icon name is not kept: OSC 1 is dropped", run = nil},
+	{id = "core.osc1.icon-name", spec = "OSC 1 ; Pt changes the icon name (xterm ctlseqs: Ps = 1 Change Icon Name to Pt)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]1;icon\x07")
+		return icon_is(c, "icon")
+	}},
 	{id = "core.osc1.keeps-title", spec = "OSC 1 does not change the window title (xterm ctlseqs: Ps = 1 Change Icon Name)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]2;title\x07\x1b]1;icon\x07")
 		return session_title_is(c, "title")
 	}},
-	{id = "core.osc0.icon-and-title", spec = "OSC 0 ; Pt changes the icon name and the window title (xterm ctlseqs: Ps = 0 Change Icon Name and Window Title to Pt)",
-	 gap = "the icon name is not kept: only the title is set", run = nil},
-	{id = "core.osc2.keeps-icon", spec = "OSC 2 changes only the window title (xterm ctlseqs: Ps = 2 Change Window Title to Pt)",
-	 gap = "the icon name is not kept", run = nil},
+	{id = "core.osc0.icon-and-title", spec = "OSC 0 ; Pt changes the icon name and the window title (xterm ctlseqs: Ps = 0 Change Icon Name and Window Title to Pt)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]0;both\x1b\\")
+		return session_title_is(c, "both") && icon_is(c, "both")
+	}},
+	{id = "core.osc2.keeps-icon", spec = "OSC 2 changes only the window title (xterm ctlseqs: Ps = 2 Change Window Title to Pt)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]1;icon\x07\x1b]2;title\x07")
+		return session_title_is(c, "title") && icon_is(c, "icon")
+	}},
 }
 
 @(private = "file")
 session_title_is :: proc(c: ^Ctx, want: string) -> bool {
 	got := terminal.terminal_title(&c.sess.term)
+	if got != want do c.why = fmt_q(got, want)
+	return got == want
+}
+
+@(private = "file")
+icon_is :: proc(c: ^Ctx, want: string) -> bool {
+	got := terminal.terminal_icon_name(&c.sess.term)
 	if got != want do c.why = fmt_q(got, want)
 	return got == want
 }

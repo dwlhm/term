@@ -11,6 +11,7 @@ import grid "../grid"
 
 PAINT_SCENE_MAIN ::
 	"\x1b]2;paint title\x1b\\" +
+	"\x1b]1;paint icon\x1b\\" +
 	"\x1b[1;3;31mred\x1b[0m \x1b[38;5;200m256\x1b[48;2;1;2;3mrgb\x1b[0m " +
 	"\x1b[4;5;7;8;9;2mstyles\x1b[0m\r\n" +
 	"wide中x 👍🏽 é \x1b]8;;https://example.com/a\x1b\\link\x1b]8;;\x1b\\ \x1b[44mbce\x1b[K\x1b[0m\r\n" +
@@ -91,6 +92,7 @@ _paint_expect_state_equal :: proc(t: ^testing.T, a, b: ^term.Terminal) {
 	testing.expect_value(t, pb.charsets, pa.charsets)
 	testing.expect_value(t, pb.gl, pa.gl)
 	testing.expect_value(t, term.terminal_title(b), term.terminal_title(a))
+	testing.expect_value(t, term.terminal_icon_name(b), term.terminal_icon_name(a))
 }
 
 @test
