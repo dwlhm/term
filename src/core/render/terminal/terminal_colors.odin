@@ -94,7 +94,7 @@ _terminal_renderer_resolve_active_bg :: proc(
 		if dc.has_bg {
 			active_bg = {f32(dc.bg[0]) / 255.0, f32(dc.bg[1]) / 255.0, f32(dc.bg[2]) / 255.0, eff_opacity}
 		} else if pal != 0 {
-			p_col := PALETTE_PRECOMPUTED[pal & 15]
+			p_col := palette_color_256(pal)
 			active_bg = {p_col[0], p_col[1], p_col[2], eff_opacity}
 		}
 	}
@@ -114,8 +114,8 @@ _terminal_renderer_resolve_colors :: #force_inline proc(
 	has_direct_fg := .Has_Direct_Color in cell_val.flags && dc.has_fg
 	has_direct_bg := .Has_Direct_Color in cell_val.flags && dc.has_bg
 
-	fg = {f32(dc.fg[0]) / 255.0, f32(dc.fg[1]) / 255.0, f32(dc.fg[2]) / 255.0, 1.0} if has_direct_fg else PALETTE_PRECOMPUTED[cell_val.fg & 15]
-	bg = {f32(dc.bg[0]) / 255.0, f32(dc.bg[1]) / 255.0, f32(dc.bg[2]) / 255.0, 1.0} if has_direct_bg else (PALETTE_PRECOMPUTED[cell_val.bg & 15] if cell_val.bg != 0 else default_bg)
+	fg = {f32(dc.fg[0]) / 255.0, f32(dc.fg[1]) / 255.0, f32(dc.fg[2]) / 255.0, 1.0} if has_direct_fg else palette_color_256(cell_val.fg)
+	bg = {f32(dc.bg[0]) / 255.0, f32(dc.bg[1]) / 255.0, f32(dc.bg[2]) / 255.0, 1.0} if has_direct_bg else (palette_color_256(cell_val.bg) if cell_val.bg != 0 else default_bg)
 
 	if .Bold in cell_val.style && cell_val.fg < 8 && !has_direct_fg {
 		fg = PALETTE_PRECOMPUTED[(cell_val.fg + 8) & 15]
@@ -155,7 +155,7 @@ _terminal_renderer_underline_rgb :: #force_inline proc(
 	case .Rgb:
 		return {f32(dc.underline.rgb[0]) / 255.0, f32(dc.underline.rgb[1]) / 255.0, f32(dc.underline.rgb[2]) / 255.0, fg[3]}
 	case .Palette:
-		return PALETTE_PRECOMPUTED[dc.underline.index & 15]
+		return palette_color_256(dc.underline.index)
 	case .Default:
 	}
 	return fg

@@ -42,3 +42,23 @@ test_theme_config_palette_recolors_rendered_cells :: proc(t: ^testing.T) {
 	testing.expect_value(t, bg, pre[4])
 	testing.expect_value(t, color_from_palette_256(1), pre[1])
 }
+
+// A 256-colour index (SGR 38;5 / 48;5 / 58;5) renders as that palette entry,
+// not as the base colour its low 4 bits name (xterm ctlseqs: 16-231 cube,
+// 232-255 grey ramp).
+@test
+test_theme_256_colour_indices_render_their_own_colour :: proc(t: ^testing.T) {
+	render_terminal.init_palette_colors()
+	c := cell.Semantic_Cell{fg = 200, bg = 196}
+	fg, bg := render_terminal._terminal_renderer_resolve_colors(c, {}, false, ui.COLOR_PANE_BG, true)
+	testing.expect_value(t, fg, render_terminal.palette_color_256(200))
+	testing.expect_value(t, bg, render_terminal.palette_color_256(196))
+
+	grey := cell.Semantic_Cell{fg = 244}
+	fg, _ = render_terminal._terminal_renderer_resolve_colors(grey, {}, false, ui.COLOR_PANE_BG, true)
+	testing.expect_value(t, fg, render_terminal.palette_color_256(244))
+
+	dc := cell.Direct_Color{}
+	dc.underline = {mode = .Palette, index = 202}
+	testing.expect_value(t, render_terminal._terminal_renderer_underline_rgb(dc, fg), render_terminal.palette_color_256(202))
+}
