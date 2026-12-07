@@ -26,8 +26,8 @@ are not mistaken for baseline gaps.
 | Tier | pass | gap | none | n/a | total |
 |---|---|---|---|---|---|
 | Core | 54 | 5 | 20 | 1 | 80 |
-| Modern | 41 | 9 | 16 | 3 | 69 |
-| Unicode | 0 | 1 | 7 | 0 | 8 |
+| Modern | 54 | 9 | 3 | 3 | 69 |
+| Unicode | 7 | 1 | 0 | 0 | 8 |
 
 ## Core (80)
 
@@ -123,15 +123,15 @@ and `_Reset`. `_Reset` still needs its cause read before it is classified.
 |---|---|---|---|
 | 1 | Double underline (SGR 21) | pass | `sgr.21-double` |
 | 2 | Curly underline (4:3) | pass | `sgr.4-3-curly` |
-| 3 | Dotted underline (4:4) | none | |
-| 4 | Dashed underline (4:5) | none | |
+| 3 | Dotted underline (4:4) | pass | `sgr.4-4-dotted` |
+| 4 | Dashed underline (4:5) | pass | `sgr.4-5-dashed` |
 | 5 | Underline colour (SGR 58) | pass | `sgr.58-2`, `sgr.58-5`, `sgr.59` |
 | 6 | Blink (SGR 5) | pass | `sgr.basic` |
 | 7 | Overline (SGR 53) | gap | `sgr.53-overline` |
 | 8 | Bright fg (90-97) | pass | `sgr.bright` |
 | 9 | Bright bg (100-107) | pass | `sgr.bright` |
 | 10 | 256-colour fg (38;5) | pass | `sgr.38-5` |
-| 11 | 256-colour bg (48;5) | none | |
+| 11 | 256-colour bg (48;5) | pass | `sgr.48-5`, `sgr.48-5-colon` |
 | 12 | 24-bit fg (38;2) | pass | `sgr.38-2-semicolon`, `sgr.38-2-colon` |
 | 13 | 24-bit bg (48;2) | pass | `sgr.48-2` |
 | 14 | DECSCUSR | pass | `decscusr.shapes` |
@@ -145,25 +145,25 @@ and `_Reset`. `_Reset` still needs its cause read before it is classified.
 | 22 | IL | pass | esctest ILTests 6/6 |
 | 23 | DL | pass | esctest DLTests 10/10 |
 | 24 | REP | pass | esctest REPTests 4/4 |
-| 25 | modifyOtherKeys | none | |
+| 25 | modifyOtherKeys | pass | `mok.*` (levels 1 and 2, `CSI 27 ; mod ; code ~`, off and reset) |
 | 26 | CSI u key encoding | pass | `kkp.*` 25/34; the 9 gaps are listed in `input_test.odin` |
-| 27 | X10 mouse (?9) | none | |
+| 27 | X10 mouse (?9) | pass | `mouse.9.*` |
 | 28 | Button-event mouse (1002) | pass | `mouse.1002.drag` |
 | 29 | Bracketed paste (2004) | pass | `paste.2004.*` |
 | 30 | Synchronized output (2026) | pass | `2026.*` |
 | 31 | Mouse tracking (1000) | pass | `mouse.1000.*` |
 | 32 | SGR mouse (1006) | pass | `mouse.1006.*` |
 | 33 | All-motion mouse (1003) | pass | `mouse.1003.hover` |
-| 34 | Focus tracking (1004) | none | |
+| 34 | Focus tracking (1004) | pass | `focus.1004.in-out`, `focus.off` |
 | 35 | DECOM | pass | esctest DECSET_DECOM_Tests 3/3 |
 | 36 | IRM | gap | esctest SM_IRM fails; `decrqm.irm` pins IRM as permanently reset and must change when IRM lands |
 | 37 | DECCKM | pass | `xterm.decckm-up` |
 | 38 | DECKPAM | gap | `kkp.1.keypad`: there are no keypad keys in `Key`, so application keypad cannot be sent |
-| 39 | Alt screen legacy (?47) | none | |
+| 39 | Alt screen legacy (?47) | pass | `47.switch`, `47.keeps-cursor` |
 | 40 | ?1047 | pass | `1047.alt` |
 | 41 | ?1048 | pass | `1048.*` |
-| 42 | Alt-scroll (?1007) | none | |
-| 43 | Viewport holds on output | none | viewer behaviour; terminfo.dev shows `?` for every terminal |
+| 42 | Alt-scroll (?1007) | pass | `1007.*`; set at power-on (as Ghostty; xterm defaults it off) |
+| 43 | Viewport holds on output | pass | `viewport.holds-on-output`, `viewport.bottom-follows` (a viewer session fed state-sync frames; xterm scrollTtyOutput false) |
 | 44 | Window title (OSC 2) | pass | `osc2.title` |
 | 45 | Icon and title (OSC 0) | none | |
 | 46 | OSC 52 | pass | `osc52.*`; esctest ManipulateSelectionDataTests 1/1 |
@@ -173,10 +173,10 @@ and `_Reset`. `_Reset` still needs its cause read before it is classified.
 | 50 | 24-bit truecolor | pass | as 12 and 13 |
 | 51 | DECALN (ESC # 8) | gap | esctest DECALNTests 0/3: `ESC # 8` prints `8` |
 | 52 | DA1 | pass | `da1.form` (esctest DATests expect xterm's own attribute list) |
-| 53 | DSR 5 | none | |
+| 53 | DSR 5 | pass | `dsr.5` |
 | 54 | DA2 | pass | `da2.form` (esctest DA2Tests expect xterm's id) |
 | 55 | DECRPM | pass | `decrqm.*`, `2026.decrqm`, `1048.decrqm`; esctest DECRQMTests 26/52 fail on modes Term lacks |
-| 56 | CSI 18 t | none | esctest has no text-area test in this revision |
+| 56 | CSI 18 t | pass | `xtwinops.18` (esctest has no text-area test in this revision) |
 | 57 | COLORTERM env | none | set at spawn |
 | 58 | TERM_PROGRAM env | none | set at spawn |
 | 59 | VTE_VERSION env | n/a | only VTE terminals set it; Term setting it would claim to be VTE |
@@ -184,25 +184,30 @@ and `_Reset`. `_Reset` still needs its cause read before it is classified.
 | 61 | Mode 2031 colour scheme | gap | `2031.theme-query` |
 | 62 | OSC 52 clipboard write | pass | `osc52.write` |
 | 63 | OSC 4 palette | gap | `osc4.query` |
-| 64 | OSC 12 cursor colour | gap | `osc12.query` |
+| 64 | OSC 12 cursor colour | gap | `osc12.query` passes; setting it is the `osc12.query-after-set` gap (the viewer draws only its theme's cursor colour) |
 | 65 | OSC 104 | gap | `osc104.reset` |
-| 66 | OSC 110 | none | |
+| 66 | OSC 110 | pass | `osc110.reset`, `osc110.only-fg` (OSC 10 cannot be set yet, row 47, so the reset has nothing to undo) |
 | 67 | OSC 111 | pass | `osc111.reset`, `osc111.query-after-reset` |
-| 68 | OSC 112 | none | |
+| 68 | OSC 112 | pass | `osc112.reset`, `osc112.only-cursor` (as 66: OSC 12 sets nothing yet, row 64) |
 | 69 | System clipboard paste | n/a | a viewer action (Cmd+V), already pinned by `paste.2004.*` for its bytes |
 
 ## Unicode (8)
 
 | # | Feature | Status | Evidence |
 |---|---|---|---|
-| 1 | Emoji wide chars (2 cols) | none | |
-| 2 | Emoji ZWJ sequences (2 cols) | none | |
-| 3 | Regional indicator flags (2 cols) | none | |
-| 4 | VS16 emoji presentation | none | |
-| 5 | Combining characters (0 cols) | none | |
-| 6 | East Asian Ambiguous Width | none | |
+| 1 | Emoji wide chars (2 cols) | pass | `width.emoji` |
+| 2 | Emoji ZWJ sequences (2 cols) | pass | `width.zwj-sequence` |
+| 3 | Regional indicator flags (2 cols) | pass | `width.flag`, `width.flag-then-flag` |
+| 4 | VS16 emoji presentation | pass | `width.vs16`, `width.text-default` |
+| 5 | Combining characters (0 cols) | pass | `width.combining`, `width.combining-stack` |
+| 6 | East Asian Ambiguous Width | pass | `width.ambiguous-narrow` (narrow, as xterm and most terminals outside a CJK locale) |
 | 7 | Grapheme cluster cursor movement | gap | `2027.grapheme-mode` |
-| 8 | Wide char at line wrap | none | |
+
+Note on 1–5: Term always segments text into grapheme clusters (UAX #29) and
+gives each cluster one width, which is what terminal-unicode-core specifies
+for mode 2027 set. The cases assert that spec. DECRQM ?2027 still answers 0 (row 7), although the mode
+acts permanently set.
+| 8 | Wide char at line wrap | pass | `wrap.wide-at-last-column`, `wrap.wide-fits-last-two` |
 
 ## Out of the baseline
 
