@@ -25,8 +25,9 @@ are not mistaken for baseline gaps.
 
 | Tier | pass | gap | none | n/a | total |
 |---|---|---|---|---|---|
-| Core | 77 | 2 | 0 | 1 | 80 |
+| Core | 79 | 0 | 0 | 1 | 80 |
 | Modern | 59 | 7 | 0 | 3 | 69 |
+| Unicode | 8 | 0 | 0 | 0 | 8 |
 | Unicode | 8 | 0 | 0 | 0 | 8 |
 
 ## Core (80)
@@ -40,8 +41,8 @@ are not mistaken for baseline gaps.
 | 5 | Inverse video (SGR 7) | pass | `sgr.basic` |
 | 6 | Hidden (SGR 8) | pass | `sgr.basic` |
 | 7 | Strikethrough (SGR 9) | pass | `sgr.basic` |
-| 8 | Standard fg (SGR 30-37) | gap | `core.sgr.30-37` passes; `core.sgr.37-apart-from-39`: fg 7 is both White and the default, so SGR 37 takes the default colour |
-| 9 | Standard bg (SGR 40-47) | gap | `core.sgr.40-47` passes; `core.sgr.40-apart-from-49`: bg 0 is both Black and the default, so SGR 40 shows the default background |
+| 8 | Standard fg (SGR 30-37) | pass | `core.sgr.30-37`, `core.sgr.37-apart-from-39` |
+| 9 | Standard bg (SGR 40-47) | pass | `core.sgr.40-47`, `core.sgr.40-apart-from-49`, `core.bce.black` |
 | 10 | Default fg (SGR 39) | pass | `core.sgr.39` |
 | 11 | Default bg (SGR 49) | pass | `core.sgr.49` |
 | 12 | Reset bold/dim (SGR 22) | pass | `sgr.resets` |

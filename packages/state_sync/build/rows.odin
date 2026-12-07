@@ -54,11 +54,12 @@ row_runs :: proc(t: ^terminal.Terminal, gr: ^grid.Row, runs: ^[dynamic]Cell_Run,
 	text^ = b.buf
 }
 
-// cell_style: a cell's look in the model. Palette 7 (fg) and 0 (bg) are the
-// cell's default colours, so they map to .Default and back without loss.
+// cell_style: a cell's look in the model. Index 7 (fg) and 0 (bg) are the
+// default colours unless the cell marks them explicit (SGR 37, SGR 40), so
+// .Default and .Palette 7/0 map back to the cell without loss.
 cell_style :: proc(ch: cell.Semantic_Cell, dc: cell.Direct_Color) -> (style: ss.Style, link: u16) {
-	style.fg = _color(ch.fg, dc.fg, dc.has_fg, 7)
-	style.bg = _color(ch.bg, dc.bg, dc.has_bg, 0)
+	style.fg = _color(ch.fg, dc.fg, dc.has_fg, cell.cell_fg_is_default(ch))
+	style.bg = _color(ch.bg, dc.bg, dc.has_bg, cell.cell_bg_is_default(ch))
 	style.flags = ch.style
 	style.underline = cell.cell_underline_style(ch, dc)
 	if .Has_Underline_Decor in ch.flags {
@@ -73,9 +74,9 @@ cell_style :: proc(ch: cell.Semantic_Cell, dc: cell.Direct_Color) -> (style: ss.
 }
 
 @(private = "file")
-_color :: proc(index: u8, rgb: [3]u8, has_rgb: bool, default_index: u8) -> ss.Color {
+_color :: proc(index: u8, rgb: [3]u8, has_rgb: bool, is_default: bool) -> ss.Color {
 	if has_rgb do return {kind = .Rgb, rgb = rgb}
-	if index == default_index do return {}
+	if is_default do return {}
 	return {kind = .Palette, index = index}
 }
 

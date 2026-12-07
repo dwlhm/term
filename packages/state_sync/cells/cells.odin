@@ -231,6 +231,8 @@ _cell_style :: proc(cm: ^Cell_Mirror, run: ss.Run) -> (c: cell.Semantic_Cell, dc
 	c.style = st.flags
 	c.fg = st.fg.index if st.fg.kind == .Palette else 7
 	c.bg = st.bg.index if st.bg.kind == .Palette else 0
+	if st.fg.kind == .Palette do c.flags += cell.cell_palette_flag(c.fg, .Fg_Explicit)
+	if st.bg.kind == .Palette do c.flags += cell.cell_palette_flag(c.bg, .Bg_Explicit)
 	if st.fg.kind == .Rgb do dc.fg, dc.has_fg = st.fg.rgb, true
 	if st.bg.kind == .Rgb do dc.bg, dc.has_bg = st.bg.rgb, true
 	if dc.has_fg || dc.has_bg do c.flags += {.Has_Direct_Color}

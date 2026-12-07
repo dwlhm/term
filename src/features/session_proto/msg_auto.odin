@@ -51,7 +51,8 @@ Snapshot_Request :: struct {
 }
 
 // Snap_Style: one cell's attributes. fg/bg are palette indices (7/0 are also
-// the defaults: the grid does not tell them apart); rgb wins when has_*_rgb.
+// the defaults: a snapshot does not tell them apart, though the grid does);
+// rgb wins when has_*_rgb.
 // style is the cell.Style_Flag bit set: 0 bold, 1 dim, 2 italic, 3 underline,
 // 4 inverse, 5 strike, 6 blink, 7 hidden.
 Snap_Style :: struct {

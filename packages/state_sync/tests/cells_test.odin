@@ -91,6 +91,8 @@ test_cells_match_core_on_a_rich_screen :: proc(t: ^testing.T) {
 	feed_random_mix(r)
 	rig_feed(r, "\x1b[1;1He\xcc\x81 \xf0\x9f\x91\x8d\xf0\x9f\x8f\xbd \xe6\xbc\xa2\xe5\xad\x97 \x1b[38;2;10;20;30m\x1b[48;5;17mTC\x1b[0m")
 	rig_feed(r, "\x1b[2;1H\x1b[4:3m\x1b[58;2;1;2;3mCUR\x1b[0m \x1b]8;;https://example.com\x07LINK\x1b]8;;\x07 \x1b[7;9mINV\x1b[0m")
+	// Palette 7 / 0 (SGR 37, 40, 38;5;7) apart from the defaults (SGR 39, 49), erases included.
+	rig_feed(r, "\x1b[3;1H\x1b[37mW\x1b[39mD\x1b[40mK\x1b[49mN\x1b[38;5;7;48;5;0m\xe6\xbc\xa2\x1b[K\x1b[0m")
 	if !_sync(t, r, v) do return
 	_same_cells(t, r, v)
 }

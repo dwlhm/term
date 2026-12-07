@@ -397,8 +397,8 @@ in `codec_auto.odin`.
   bool rgb bg · 3 × u8 fg rgb · 3 × u8 bg rgb · u8 style bits (bold, dim,
   italic, underline, inverse, strike, blink, hidden) · u8 underline shape ·
   u16 link · str text. Rows end at their last cell with content or
-  attributes. fg 7 / bg 0 are also the defaults: the grid does not tell them
-  apart. A snapshot that does not fit in one frame drops history first.
+  attributes. fg 7 / bg 0 are also the defaults: the snapshot does not tell
+  them apart (the grid and state sync do: a palette colour there). A snapshot that does not fit in one frame drops history first.
 
 ## Transports: the adapter's control channel
 

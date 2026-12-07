@@ -129,7 +129,8 @@ snap_norm :: proc(s: proto.Snap_Style) -> Norm_Style {
 	n: Norm_Style
 	n.flags = s.style
 	n.ul = s.underline
-	// The grid does not tell the default foreground (7) from palette 7.
+	// A snapshot does not tell the default foreground (7) from palette 7, nor
+	// the default background (0) from palette 0.
 	if s.has_fg_rgb { n.kind = 2; n.rgb = s.fg_rgb } else if s.fg != 7 { n.kind = 1; n.idx = s.fg }
 	if s.has_bg_rgb { n.bg_kind = 2; n.bg_rgb = s.bg_rgb } else if s.bg != 0 { n.bg_kind = 1; n.bg_idx = s.bg }
 	return n
@@ -141,17 +142,18 @@ mirror_norm :: proc(s: ss.Style) -> Norm_Style {
 	n: Norm_Style
 	n.flags = transmute(u8) s.flags
 	n.ul = u8(s.underline)
-	n.kind, n.idx, n.rgb = color_norm(s.fg)
-	n.bg_kind, n.bg_idx, n.bg_rgb = color_norm(s.bg)
+	n.kind, n.idx, n.rgb = color_norm(s.fg, 7)
+	n.bg_kind, n.bg_idx, n.bg_rgb = color_norm(s.bg, 0)
 	return n
 }
 
-// color_norm: the colour of a cell, default and palette 7 alike.
+// color_norm: the colour of a cell, the default and its own palette index
+// (7 fg, 0 bg) alike, as a snapshot has them.
 @(private = "file")
-color_norm :: proc(c: ss.Color) -> (kind: u8, idx: u8, rgb: [3]u8) {
+color_norm :: proc(c: ss.Color, default_index: u8) -> (kind: u8, idx: u8, rgb: [3]u8) {
 	#partial switch c.kind {
 	case .Palette:
-		if c.index != 7 { return 1, c.index, c.rgb }
+		if c.index != default_index { return 1, c.index, c.rgb }
 	case .Rgb:
 		return 2, c.index, c.rgb
 	}
