@@ -64,8 +64,9 @@ test_soft_reset_decstr :: proc(t: ^testing.T) {
 	term.terminal_feed_string(&terminal, "\x1b[1;31m\x1b[2;4r\x1b[3;5H\x1b[?1h\x1b[?2004h")
 	term.terminal_feed_string(&terminal, "\x1b[!p")
 
-	testing.expect_value(t, terminal.parser.cursor.row, 0)
-	testing.expect_value(t, terminal.parser.cursor.col, 0)
+	// VT510 DECSTR leaves the cursor where it is.
+	testing.expect_value(t, terminal.parser.cursor.row, 2)
+	testing.expect_value(t, terminal.parser.cursor.col, 4)
 	testing.expect_value(t, terminal.parser.scroll_top, 0)
 	testing.expect_value(t, terminal.parser.scroll_bottom, 5)
 	testing.expect(t, !terminal.parser.cursor_key_mode, "DECSTR must clear application cursor keys")

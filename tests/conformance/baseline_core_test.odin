@@ -265,15 +265,13 @@ BASELINE_RESET_CASES := [?]Case{
 		if at(c, 0, 0).char != ' ' { c.why = fmt.tprintf("the other screen after RIS: %q", at(c, 0, 0).char); return false }
 		return true
 	}},
-	{id = "core.decstr.cursor-stays", spec = "DECSTR leaves the cursor where it is (VT510 DECSTR: the cursor position is not among the states it resets; esctest DECSTRTests.test_DECSTR_CursorStaysPut)",
-	 gap = "DECSTR homes the cursor (charset.odin _parser_soft_reset)", run = proc(c: ^Ctx) -> bool {
+	{id = "core.decstr.cursor-stays", spec = "DECSTR leaves the cursor where it is (VT510 DECSTR: the cursor position is not among the states it resets; esctest DECSTRTests.test_DECSTR_CursorStaysPut)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[6;5H\x1b[!p")
 		row, col := cursor(c)
 		if row != 5 || col != 4 do c.why = fmt.tprintf("cursor %d,%d, want 5,4", row, col)
 		return row == 5 && col == 4
 	}},
-	{id = "core.decstr.saved-cursor-home", spec = "after DECSTR, DECRC restores the home position (VT510 DECSTR: Save cursor state (DECSC) Home position; esctest DECRCTests.test_SaveRestoreCursor_Reset)",
-	 gap = "DECSTR homes the cursor, so `b` lands on column 1 and `c` overwrites it", run = proc(c: ^Ctx) -> bool {
+	{id = "core.decstr.saved-cursor-home", spec = "after DECSTR, DECRC restores the home position (VT510 DECSTR: Save cursor state (DECSC) Home position; esctest DECRCTests.test_SaveRestoreCursor_Reset)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "a\x1b7\x1b[!pb\x1b8c")
 		return row_starts(c, 0, "cb")
 	}},

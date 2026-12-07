@@ -102,13 +102,12 @@ _parser_next_tab_stop :: proc(p: ^Parser, cols: int, from: int) -> int {
 }
 
 // _parser_soft_reset implements DECSTR (CSI ! p): return to the power-on state
-// without touching the screen buffers or the alternate screen.
+// without touching the screen buffers, the alternate screen or the cursor
+// position (VT510 DECSTR resets only the states its table lists).
 _parser_soft_reset :: proc(p: ^Parser, g: ^grid.Grid) {
 	if p == nil do return
 	if p.on_clear != nil do p.on_clear(p.user_data, 4)
 	target_g := p.active_grid if p.active_grid != nil else g
-	p.cursor.row = 0
-	p.cursor.col = 0
 	p.cursor.pending_wrap = false
 	p.cursor.visible = true
 	p.cursor.shape = .Block
