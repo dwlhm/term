@@ -210,9 +210,11 @@ test_autowrap_mode_decawm :: proc(t: ^testing.T) {
 	testing.expect_value(t, c4.char, '7')
 	testing.expect_value(t, c_next.char, ' ') // Row 1 remains empty!
 
-	// Save and restore cursor restores autowrap
+	// DECRC leaves DECAWM alone, as xterm does: its restore mask DECSC_FLAGS
+	// (cursor.c) is ATTRIBUTES|ORIGIN|PROTECTED; the "wrap flag" DECSC saves is
+	// the last-column flag (esctest SaveRestoreCursor_Wrap, xterm mode).
 	term.terminal_feed_string(&terminal, "\x1b[?7h\x1b7\x1b[?7l\x1b8")
-	testing.expect(t, term.terminal_autowrap(&terminal), "DECRC must restore autowrap state")
+	testing.expect(t, !term.terminal_autowrap(&terminal), "DECRC must not restore DECAWM")
 }
 
 @test

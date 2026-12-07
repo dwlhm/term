@@ -40,10 +40,6 @@ parser_init :: proc(p: ^Parser, rows, cols: int) {
 	p.cursor = Cursor{
 		row          = 0,
 		col          = 0,
-		saved_row         = 0,
-		saved_col         = 0,
-		saved_origin_mode = false,
-		saved_autowrap    = true,
 		active_fg         = 7,
 		active_bg    = 0,
 		active_style = {},
@@ -59,6 +55,7 @@ parser_init :: proc(p: ^Parser, rows, cols: int) {
 	p.csi_prefix = 0
 	p.csi_intermediate = 0
 	p.in_alt_screen = false
+	p.saved_cursors = {}
 	p.sync_output = false
 	p.active_link = 0
 	p.kbd_depth = 0

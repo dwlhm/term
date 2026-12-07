@@ -7,6 +7,7 @@ package core_terminal
 
 import "core:strings"
 import grid "grid"
+import parser "parser"
 
 // terminal_cmd_output appends the last command's output; while it still runs
 // (or to_cursor), up to the cursor. head_lost: its first lines are gone.
@@ -32,7 +33,10 @@ terminal_cmd_output :: proc(t: ^Terminal, b: ^strings.Builder, to_cursor := fals
 // program that is the hidden buffer and the cursor ?1049h saved.
 @(private = "file")
 _main_screen :: proc(t: ^Terminal) -> (g: ^grid.Grid, row, col: int) {
-	if t.parser.in_alt_screen do return &t.alt_grid, t.parser.cursor.saved_row, t.parser.cursor.saved_col
+	if t.parser.in_alt_screen {
+		sc := parser.parser_saved_cursor(&t.parser, false)
+		return &t.alt_grid, sc.row, sc.col
+	}
 	return &t.grid, t.parser.cursor.row, t.parser.cursor.col
 }
 

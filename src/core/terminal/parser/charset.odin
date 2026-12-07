@@ -135,29 +135,63 @@ _parser_soft_reset :: proc(p: ^Parser, g: ^grid.Grid) {
 	p.mouse_mode = .None
 	p.mouse_format = .X10
 	p.report_focus = false
-	p.cursor.saved_row = 0
-	p.cursor.saved_col = 0
-	p.cursor.saved = false
+	// VT510 DECSTR: saved cursor state (DECSC) goes to home position.
+	p.saved_cursors = {}
 }
 
-// _parser_save_cursor is DECSC (VT510: cursor position, wrap flag, origin
-// mode). ESC 7, SCOSC (CSI s), ?1048 h and ?1049 h all save through it.
+// parser_saved_cursor is the DECSC slot of the main (alt = false) or the
+// alternate screen.
+parser_saved_cursor :: proc(p: ^Parser, alt: bool) -> ^Saved_Cursor {
+	return &p.saved_cursors[1 if alt else 0]
+}
+
+// _parser_save_cursor is DECSC into the active screen's slot (xterm
+// CursorSave). ESC 7, SCOSC (CSI s), ?1048 h and ?1049 h all save through it.
 _parser_save_cursor :: proc(p: ^Parser) {
-	p.cursor.saved_row = p.cursor.row
-	p.cursor.saved_col = p.cursor.col
-	p.cursor.saved_origin_mode = p.origin_mode
-	p.cursor.saved_autowrap = p.autowrap
-	p.cursor.saved = true
+	parser_saved_cursor(p, p.in_alt_screen)^ = Saved_Cursor{
+		saved           = true,
+		row             = p.cursor.row,
+		col             = p.cursor.col,
+		pending_wrap    = p.cursor.pending_wrap,
+		origin_mode     = p.origin_mode,
+		fg              = p.cursor.active_fg,
+		bg              = p.cursor.active_bg,
+		style           = p.cursor.active_style,
+		flags           = p.cursor.active_flags,
+		underline_style = p.cursor.underline_style,
+		direct_color    = p.cursor.direct_color,
+		charsets        = p.charsets,
+		gl              = p.gl,
+		gl_single       = p.gl_single,
+	}
 }
 
-// _parser_restore_cursor is DECRC: it restores what _parser_save_cursor saved,
-// clamped to g, and clears the last-column flag.
+// _parser_restore_cursor is DECRC from the active screen's slot (xterm
+// CursorRestore), or the VT510 power-on state when nothing was saved. The
+// position is clamped to g; the last-column flag only survives at the very
+// column it was saved in. DECAWM is left alone (xterm DECSC_FLAGS).
 _parser_restore_cursor :: proc(p: ^Parser, g: ^grid.Grid) {
-	p.cursor.row = clamp(p.cursor.saved_row, 0, g.row_count - 1)
-	p.cursor.col = clamp(p.cursor.saved_col, 0, g.col_count - 1)
-	p.origin_mode = p.cursor.saved_origin_mode
-	p.autowrap = p.cursor.saved_autowrap
-	p.cursor.pending_wrap = false
+	slot := parser_saved_cursor(p, p.in_alt_screen)
+	sc := slot^ if slot.saved else SAVED_CURSOR_POWER_ON
+	p.cursor.row = clamp(sc.row, 0, g.row_count - 1)
+	p.cursor.col = clamp(sc.col, 0, g.col_count - 1)
+	p.cursor.pending_wrap = sc.pending_wrap && p.cursor.col == sc.col
+	p.origin_mode = sc.origin_mode
+	p.cursor.active_fg = sc.fg
+	p.cursor.active_bg = sc.bg
+	p.cursor.active_style = sc.style
+	p.cursor.active_flags = sc.flags
+	p.cursor.underline_style = sc.underline_style
+	p.cursor.direct_color = sc.direct_color
+	p.charsets = sc.charsets
+	p.gl = sc.gl
+	p.gl_single = sc.gl_single
+}
+
+// parser_restore_cursor is DECRC for the owner of the parser (a screen switch
+// it finishes itself).
+parser_restore_cursor :: proc(p: ^Parser, g: ^grid.Grid) {
+	_parser_restore_cursor(p, g)
 }
 
 // _parser_report_mode answers DECRQM/DECRQM-ANSI with the current mode state:
@@ -173,8 +207,8 @@ _parser_report_mode :: proc(p: ^Parser, mode: int) {
 		case 25: state = p.cursor.visible ? 1 : 2
 		case 47, 1047, 1049: state = p.in_alt_screen ? 1 : 2
 		// 1048 is an action, not a state: like xterm (misc.c do_dec_rqm), it
-		// reports set once a cursor has been saved.
-		case 1048: state = p.cursor.saved ? 1 : 2
+		// reports set once a cursor has been saved on the active screen.
+		case 1048: state = parser_saved_cursor(p, p.in_alt_screen).saved ? 1 : 2
 		case 69: state = p.declrmm ? 1 : 2
 		case 1000, 1002, 1003:
 			enabled := p.mouse_mode != .None

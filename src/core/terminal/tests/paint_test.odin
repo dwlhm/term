@@ -184,3 +184,33 @@ test_paint_kitty_images_reemitted :: proc(t: ^testing.T) {
 	testing.expect_value(t, dst.parser.cursor.row, src.parser.cursor.row)
 	testing.expect_value(t, dst.parser.response_len, 0)
 }
+
+// Both screens' DECSC slots (position, last-column flag, DECOM, SGR, charsets)
+// must survive a paint, so a DECRC or ?1049 l after attaching restores the same.
+@test
+test_paint_saved_cursors :: proc(t: ^testing.T) {
+	scenes := [?]string{
+		// main slot only, saved in the last column with DECOM and G1 in GL
+		"\x1b[1;31m\x1b)0\x0e\x1b[3;4r\x1b[?6h\x1b[1;10Hx\x1b7\x1b[?6l\x1b[r\x1b[0m\x0f\x1b[4;1H",
+		// main slot saved, then a different alt slot behind ?1047
+		"\x1b[4m\x1b(0\x1b[2;3H\x1b7\x1b[0m\x1b(B\x1b[?1047h" +
+		"\x1b[38;2;1;2;3m\x1b)0\x0e\x1b[1;10Hx\x1b7\x1b[0m\x0f\x1b[3;1H",
+	}
+	for scene in scenes {
+		src, dst: term.Terminal
+		term.terminal_init(&src, 4, 10)
+		term.terminal_init(&dst, 4, 10)
+		term.terminal_feed_string(&src, scene)
+		out: [dynamic]u8
+		term.terminal_paint(&src, &out, 0)
+		term.terminal_feed_bytes(&dst, out[:])
+		testing.expect_value(t, dst.parser.saved_cursors, src.parser.saved_cursors)
+		_paint_expect_state_equal(t, &src, &dst)
+		for target in ([]^term.Terminal{&src, &dst}) do term.terminal_feed_string(target, "\x1b8q")
+		_paint_expect_state_equal(t, &src, &dst)
+		_paint_expect_rows_equal(t, &src, &dst, &src.grid, &dst.grid, 0, 4)
+		delete(out)
+		term.terminal_destroy(&src)
+		term.terminal_destroy(&dst)
+	}
+}

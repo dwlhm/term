@@ -87,16 +87,22 @@ _paint_cursor_style :: proc(p: ^parser.Parser, out: ^[dynamic]u8) {
 CHARSET_SLOT_INTRODUCERS := [4]u8{'(', ')', '*', '+'}
 
 _paint_charsets :: proc(p: ^parser.Parser, out: ^[dynamic]u8) {
-	for set, slot in p.charsets {
+	_paint_charset_state(out, p.charsets, p.gl, p.gl_single)
+}
+
+// _paint_charset_state designates the non-ASCII sets and shifts GL, assuming
+// the receiver holds ASCII everywhere with G0 in GL.
+_paint_charset_state :: proc(out: ^[dynamic]u8, charsets: [4]u8, gl, gl_single: u8) {
+	for set, slot in charsets {
 		if set == parser.CHARSET_ASCII do continue
 		append(out, u8(0x1b), CHARSET_SLOT_INTRODUCERS[slot], set)
 	}
-	switch p.gl {
+	switch gl {
 	case 1: _paint_str(out, "\x0e")
 	case 2: _paint_str(out, "\x1bn")
 	case 3: _paint_str(out, "\x1bo")
 	}
-	switch p.gl_single {
+	switch gl_single {
 	case 2: _paint_str(out, "\x1bN")
 	case 3: _paint_str(out, "\x1bO")
 	}

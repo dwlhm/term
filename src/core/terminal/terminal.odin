@@ -301,9 +301,10 @@ terminal_resize :: proc(t: ^Terminal, new_rows, new_cols: int) {
 	// hidden main screen reflows with its cursor, the one ?1049h saved: leaving
 	// the full-screen program puts it back on the same line.
 	in_alt := t.parser.in_alt_screen
+	main_saved := parser.parser_saved_cursor(&t.parser, false)
 	hidden_disp := 0
 	if in_alt {
-		grid.grid_resize(&t.alt_grid, &t.alt_damage, t.rows, t.cols, &t.parser.cursor.saved_row, &t.parser.cursor.saved_col, nil, &hidden_disp)
+		grid.grid_resize(&t.alt_grid, &t.alt_damage, t.rows, t.cols, &main_saved.row, &main_saved.col, nil, &hidden_disp)
 	} else {
 		grid.grid_resize(&t.alt_grid, &t.alt_damage, t.rows, t.cols, nil, nil, nil, &hidden_disp)
 	}
@@ -315,10 +316,13 @@ terminal_resize :: proc(t: ^Terminal, new_rows, new_cols: int) {
 	t.parser.scroll_right = max(0, t.cols - 1)
 	_cmd_output_relocate(t, cmd_lines)
 
-	// Keep saved cursor in sync with reflow displacement so DECRC (\x1b8 / CSI u) restores accurately
-	if !in_alt do t.parser.cursor.saved_row += t.parser.cursor.row - old_cur_r
-	t.parser.cursor.saved_row = clamp(t.parser.cursor.saved_row, 0, t.rows - 1)
-	t.parser.cursor.saved_col = clamp(t.parser.cursor.saved_col, 0, t.cols - 1)
+	// Keep the main screen's saved cursor in sync with reflow displacement so
+	// DECRC (\x1b8 / CSI u) restores accurately; the alternate screen does not reflow.
+	if !in_alt do main_saved.row += t.parser.cursor.row - old_cur_r
+	for &sc in t.parser.saved_cursors {
+		sc.row = clamp(sc.row, 0, t.rows - 1)
+		sc.col = clamp(sc.col, 0, t.cols - 1)
+	}
 
 	// Notify extensions of terminal resize and grid vertical displacement
 	extension.registry_dispatch_resize(&t.extensions, t.rows, t.cols, disp, rawptr(t))

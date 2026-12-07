@@ -3,6 +3,7 @@ package core_terminal
 import cell "cell"
 import egc "egc"
 import grid "grid"
+import parser "parser"
 
 // PAINT_PREAMBLE resets whatever state the receiving terminal is in: CAN aborts
 // a half-received sequence, DECSTR resets the pen/margins/modes, and the rest
@@ -39,8 +40,12 @@ terminal_paint :: proc(t: ^Terminal, out: ^[dynamic]u8, history: int) {
 	if !alt do _paint_surfaces_splits_init(t, out)
 	_paint_lines(t, main_grid, -h, main_grid.row_count, out, &pen)
 	if alt {
+		// The main screen's DECSC slot is filled before the switch, which
+		// therefore must not save (?1047, not ?1049).
+		main_sc := parser.parser_saved_cursor(&t.parser, false)
+		if main_sc.saved do _paint_saved_cursor(t, main_grid, main_sc^, out, &pen)
 		_paint_set_pen(t, out, &pen, PAINT_PEN_DEFAULT)
-		_paint_str(out, "\x1b[?1049h\x1b[H")
+		_paint_str(out, "\x1b[?1047h\x1b[H")
 		_paint_surfaces_splits_init(t, out)
 		_paint_lines(t, &t.grid, 0, t.grid.row_count, out, &pen)
 	}

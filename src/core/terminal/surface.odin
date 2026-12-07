@@ -56,11 +56,8 @@ _surface_on_alt_screen :: proc(user_data: rawptr, enter: bool, mode: int) {
 		if t.parser.in_alt_screen {
 			_terminal_on_alt_screen(user_data, false, mode)
 			t.parser.in_alt_screen = false
-			if mode == 1049 {
-				t.parser.cursor.row = clamp(t.parser.cursor.saved_row, 0, t.grid.row_count - 1)
-				t.parser.cursor.col = clamp(t.parser.cursor.saved_col, 0, t.grid.col_count - 1)
-			}
 			t.parser.cursor.pending_wrap = false
+			if mode == 1049 do parser.parser_restore_cursor(&t.parser, &t.grid)
 		}
 		return
 	}
@@ -100,8 +97,10 @@ terminal_surface_resize_grid :: proc(g: ^grid.Grid, d: ^damage.Damage_Tracker, p
 	grid.grid_resize(g, d, r, c, &p.cursor.row, &p.cursor.col, &p.cursor.pending_wrap, &disp)
 	p.cursor.row = clamp(p.cursor.row, 0, r - 1)
 	p.cursor.col = clamp(p.cursor.col, 0, c - 1)
-	p.cursor.saved_row = clamp(p.cursor.saved_row, 0, r - 1)
-	p.cursor.saved_col = clamp(p.cursor.saved_col, 0, c - 1)
+	for &sc in p.saved_cursors {
+		sc.row = clamp(sc.row, 0, r - 1)
+		sc.col = clamp(sc.col, 0, c - 1)
+	}
 	p.scroll_top = clamp(p.scroll_top, 0, r - 1)
 	p.scroll_bottom = max(0, r - 1)
 	p.scroll_left = clamp(p.scroll_left, 0, c - 1)

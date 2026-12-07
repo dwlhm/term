@@ -59,8 +59,8 @@ test_terminal_resize_saved_cursor_synchronization :: proc(t: ^testing.T) {
 	term.terminal_feed_string(&terminal, "\x1b[3;16H\x1b7")
 	testing.expect_value(t, terminal.parser.cursor.row, 2)
 	testing.expect_value(t, terminal.parser.cursor.col, 15)
-	testing.expect_value(t, terminal.parser.cursor.saved_row, 2)
-	testing.expect_value(t, terminal.parser.cursor.saved_col, 15)
+	testing.expect_value(t, terminal.parser.saved_cursors[0].row, 2)
+	testing.expect_value(t, terminal.parser.saved_cursors[0].col, 15)
 
 	// Move cursor away to (0, 0)
 	term.terminal_feed_string(&terminal, "\x1b[1;1H")
@@ -68,7 +68,7 @@ test_terminal_resize_saved_cursor_synchronization :: proc(t: ^testing.T) {
 
 	// Narrow columns to 10: saved_col must be clamped to 9
 	term.terminal_resize(&terminal, 6, 10)
-	testing.expect_value(t, terminal.parser.cursor.saved_col, 9)
+	testing.expect_value(t, terminal.parser.saved_cursors[0].col, 9)
 
 	// Restore cursor with DECRC (\x1b8)
 	term.terminal_feed_string(&terminal, "\x1b8")

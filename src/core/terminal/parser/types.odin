@@ -58,11 +58,6 @@ Cmd_Output :: struct {
 Cursor :: struct {
 	row:          int,
 	col:          int,
-	saved_row:         int,
-	saved_col:         int,
-	saved_origin_mode: bool,
-	saved_autowrap:    bool,
-	saved:             bool, // a DECSC (ESC 7, CSI s, ?1048 h, ?1049 h) ran since power-on/DECSTR
 	active_fg:    u8,
 	active_bg:    u8,
 	active_style: cell.Style_Flags,
@@ -73,6 +68,36 @@ Cursor :: struct {
 	pending_wrap: bool,
 	shape:        Cursor_Shape,
 	blinking:     bool,
+}
+
+// Saved_Cursor is what DECSC saves and DECRC restores (VT510 DECSC: cursor
+// position, SGR attributes, character sets in GL, wrap flag, DECOM, pending
+// SS2/SS3). As in xterm (cursor.c CursorSave2/CursorRestore) the wrap flag is
+// the last-column flag, not DECAWM: xterm's restore mask DECSC_FLAGS is
+// ATTRIBUTES|ORIGIN|PROTECTED. The zero value is "nothing saved", which DECRC
+// treats as SAVED_CURSOR_POWER_ON (VT510 DECRC).
+Saved_Cursor :: struct {
+	saved:           bool, // a DECSC (ESC 7, CSI s, ?1048 h, ?1049 h) ran since power-on/DECSTR
+	row:             int,
+	col:             int,
+	pending_wrap:    bool,
+	origin_mode:     bool,
+	fg:              u8,
+	bg:              u8,
+	style:           cell.Style_Flags,
+	flags:           cell.Cell_Flags,
+	underline_style: cell.Underline_Style,
+	direct_color:    cell.Direct_Color,
+	charsets:        [4]u8,
+	gl:              u8,
+	gl_single:       u8,
+}
+
+// SAVED_CURSOR_POWER_ON is what DECRC restores when nothing was saved (VT510
+// DECRC): home, DECOM reset, all attributes off, ASCII mapped into GL.
+SAVED_CURSOR_POWER_ON :: Saved_Cursor{
+	fg       = 7,
+	charsets = {CHARSET_ASCII, CHARSET_ASCII, CHARSET_ASCII, CHARSET_ASCII},
 }
 
 MAX_CSI_PARAMS      :: 16
@@ -141,6 +166,9 @@ Parser :: struct {
 	esc_charset_slot: u8,
 
 	in_alt_screen:    bool,
+	// One saved cursor per screen, like xterm's screen->sc[screen->whichBuf]:
+	// [0] main, [1] alternate. parser_saved_cursor picks the active one.
+	saved_cursors:    [2]Saved_Cursor,
 	saw_osc133:       bool,
 	prompt_state:     Prompt_State,
 	has_cmd_exit:     bool,
