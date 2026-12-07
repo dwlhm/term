@@ -275,8 +275,7 @@ BASELINE_RESET_CASES := [?]Case{
 		feed(c, "a\x1b7\x1b[!pb\x1b8c")
 		return row_starts(c, 0, "cb")
 	}},
-	{id = "core.decscnm.decrqm", spec = "CSI ? 5 h / l set and reset reverse video; DECRQM ?5 reports 1 / 2 (VT510 DECSCNM, DECRQM; xterm ctlseqs: Ps = 5 Reverse Video (DECSCNM))",
-	 gap = "DECSCNM is not modelled: DECRQM ?5 answers 0", run = proc(c: ^Ctx) -> bool {
+	{id = "core.decscnm.decrqm", spec = "CSI ? 5 h / l set and reset reverse video; DECRQM ?5 reports 1 / 2 (VT510 DECSCNM, DECRQM; xterm ctlseqs: Ps = 5 Reverse Video (DECSCNM))", run = proc(c: ^Ctx) -> bool {
 		if !expect_reply(c, "\x1b[?5$p", "\x1b[?5;2$y") do return false
 		feed(c, "\x1b[?5h")
 		if !expect_reply(c, "\x1b[?5$p", "\x1b[?5;1$y") do return false
@@ -287,13 +286,11 @@ BASELINE_RESET_CASES := [?]Case{
 		feed(c, "\x1b[31mA\x1b[0mB\x1b[?5h")
 		return at(c, 0, 0).char == 'A' && at(c, 0, 0).fg == 1 && same_pen(c, 0, 1, 0, 2)
 	}},
-	{id = "core.decscnm.ris-resets", spec = "RIS returns DECSCNM to normal video (VT510 RIS: modes to their initial state; DECSCNM default reset)",
-	 gap = "DECSCNM is not modelled: DECRQM ?5 answers 0", run = proc(c: ^Ctx) -> bool {
+	{id = "core.decscnm.ris-resets", spec = "RIS returns DECSCNM to normal video (VT510 RIS: modes to their initial state; DECSCNM default reset)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[?5h\x1bc")
 		return expect_reply(c, "\x1b[?5$p", "\x1b[?5;2$y")
 	}},
-	{id = "core.decscnm.reaches-viewer", spec = "reverse video set in the core is the viewer's: a viewer draws the session through state-sync frames (docs/PROTOCOL.md HINTS)",
-	 gap = "DECSCNM is not modelled, so HINTS cannot carry it", run = proc(c: ^Ctx) -> bool {
+	{id = "core.decscnm.reaches-viewer", spec = "reverse video set in the core is the viewer's: a viewer draws the session through state-sync frames (docs/PROTOCOL.md HINTS)", run = proc(c: ^Ctx) -> bool {
 		v: Viewer
 		viewer_open(&v)
 		defer viewer_close(&v)

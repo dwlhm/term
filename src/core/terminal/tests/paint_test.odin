@@ -22,7 +22,7 @@ PAINT_SCENE_ALT ::
 	"\x1b[?1049h\x1b[H\x1b[2JALT \x1b[92;48;5;17mscreen\x1b[0m\r\nline2" +
 	"\x1b[2;5r\x1b[?6h\x1b[2;4H\x1b[1;38;2;9;8;7m" +
 	"\x1b[?1h\x1b=\x1b[?2004h\x1b[?1002h\x1b[?1006h\x1b[?1004h\x1b[?1007l\x1b[>4;2m\x1b[>1u\x1b[>5u" +
-	"\x1b[6 q\x1b[?25l\x1b(0\x1b)A\x0e"
+	"\x1b[6 q\x1b[?25l\x1b[?5h\x1b(0\x1b)A\x0e"
 
 _paint_scene :: proc(terminal: ^term.Terminal) {
 	term.terminal_init(terminal, 6, 30)
@@ -90,6 +90,7 @@ _paint_expect_state_equal :: proc(t: ^testing.T, a, b: ^term.Terminal) {
 	testing.expect_value(t, pb.kbd_flags, pa.kbd_flags)
 	testing.expect_value(t, pb.modify_other_keys, pa.modify_other_keys)
 	testing.expect_value(t, pb.alternate_scroll_mode, pa.alternate_scroll_mode)
+	testing.expect_value(t, pb.reverse_video, pa.reverse_video)
 	testing.expect_value(t, pb.charsets, pa.charsets)
 	testing.expect_value(t, pb.gl, pa.gl)
 	testing.expect_value(t, term.terminal_title(b), term.terminal_title(a))
@@ -103,6 +104,7 @@ test_paint_round_trip :: proc(t: ^testing.T) {
 	_paint_scene(&src)
 	defer term.terminal_destroy(&src)
 	testing.expect(t, src.parser.in_alt_screen && src.grid.history_count == 0)
+	testing.expect(t, src.parser.reverse_video, "the scene sets DECSCNM")
 	testing.expect_value(t, src.colors.colors.set, extension.Dynamic_Color_Set{.Foreground, .Cursor})
 	want_flags := cell.Cell_Flags{.Wide_Lead, .Wide_Continuation, .Has_Egc, .Has_Direct_Color, .Has_Hyperlink}
 	testing.expect_value(t, _paint_scene_flags(&src.alt_grid) & want_flags, want_flags)

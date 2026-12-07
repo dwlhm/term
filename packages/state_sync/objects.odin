@@ -26,6 +26,7 @@ Ui_Hints :: struct {
 	focused_grid:   Grid_Id, // the surface the program focused (OSC 8400), 0 = the main screen
 	colors_set:     Dynamic_Color_Set, // the colours the program set; the rest are the client's own
 	cursor_color:   [3]u8, // OSC 12, when .Cursor in colors_set
+	reverse_video:  bool, // DECSCNM (?5): draw the screen with default fg and bg swapped
 }
 
 // Dynamic_Color: the xterm dynamic colours a program can set (OSC 10, 11, 12)

@@ -188,6 +188,12 @@ terminal_dynamic_color_f32 :: proc(t: ^Terminal, which: extension.Dynamic_Color)
 	return {f32(rgb[0]) / 255, f32(rgb[1]) / 255, f32(rgb[2]) / 255, 1}, true
 }
 
+// terminal_reverse_video: DECSCNM (?5) is set, so the screen is drawn with the
+// default foreground and background swapped (xterm: the whole screen).
+terminal_reverse_video :: proc(t: ^Terminal) -> bool {
+	return t != nil && t.parser.reverse_video
+}
+
 _terminal_on_csi :: proc(user_data: rawptr, cmd: rune, params: []int) -> bool {
 	if user_data == nil do return false
 	t := (^Terminal)(user_data)

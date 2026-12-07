@@ -143,6 +143,7 @@ _hints :: proc(b: ^ipc.Wire_Reader) -> (h: ss.Ui_Hints) {
 		h.colors_set = transmute(ss.Dynamic_Color_Set)ipc.wr_u8(b) & {.Foreground, .Background, .Cursor}
 		for &v in h.cursor_color do v = ipc.wr_u8(b)
 	}
+	if b.off < len(b.buf) do h.reverse_video = ipc.wr_bool(b) // tail field
 	return
 }
 

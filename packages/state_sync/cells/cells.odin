@@ -273,6 +273,8 @@ _apply_hints :: proc(t: ^terminal.Terminal, h: ss.Ui_Hints) {
 	p.mouse_mode, p.mouse_format = m.mouse.mode, m.mouse.format
 	p.bracketed_paste, p.report_focus = m.bracketed_paste, m.report_focus
 	p.in_alt_screen, p.sync_output = h.alt_screen, h.sync_output
+	if p.reverse_video != h.reverse_video do damage.damage_mark_all(&t.damage) // every cell changes look
+	p.reverse_video = h.reverse_video
 	t.colors.colors = {
 		rgb = {.Foreground = h.default_fg, .Background = h.default_bg, .Cursor = h.cursor_color},
 		set = transmute(extension.Dynamic_Color_Set)h.colors_set,

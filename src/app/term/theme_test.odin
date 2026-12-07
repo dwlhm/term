@@ -3,6 +3,7 @@ package term
 import "core:testing"
 import ui "../../../packages/ui"
 import render_terminal "../../core/render/terminal"
+import core_terminal "../../core/terminal"
 import cell "../../core/terminal/cell"
 
 @test
@@ -86,4 +87,39 @@ test_theme_osc10_foreground_recolors_default_cells :: proc(t: ^testing.T) {
 	testing.expect_value(t, fg, render_terminal.PALETTE_PRECOMPUTED[7])
 	fg, _ = render_terminal._terminal_renderer_resolve_colors(cell.Semantic_Cell{fg = 7, style = {.Bold}}, {}, false, ui.COLOR_PANE_BG, true)
 	testing.expect_value(t, fg, render_terminal.PALETTE_PRECOMPUTED[15])
+}
+
+// DECSCNM (?5) draws the whole screen in reverse video (xterm): the default
+// foreground and background swap, the theme's or the ones OSC 10/11 set.
+@test
+test_theme_decscnm_swaps_default_colours :: proc(t: ^testing.T) {
+	render_terminal.init_palette_colors()
+	term: core_terminal.Terminal
+	core_terminal.terminal_init(&term, 4, 20)
+	defer core_terminal.terminal_destroy(&term)
+	rgb :: proc(r, g, b: f32) -> [4]f32 { return {r / 255, g / 255, b / 255, 1} }
+
+	fg, bg := render_terminal.terminal_default_colors(&term)
+	testing.expect(t, fg == nil && bg == nil, "normal video: the theme's own colours")
+
+	core_terminal.terminal_feed_string(&term, "\x1b[?5h")
+	fg, bg = render_terminal.terminal_default_colors(&term)
+	testing.expect_value(t, fg.? or_else {}, ui.COLOR_PANE_BG)
+	testing.expect_value(t, bg.? or_else {}, render_terminal.PALETTE_PRECOMPUTED[7])
+	// A cell in the default foreground is drawn in the background's colour;
+	// one an SGR colour picked keeps its colour.
+	cell_fg, _ := render_terminal._terminal_renderer_resolve_colors(cell.Semantic_Cell{fg = 7}, {}, false, bg.? or_else {}, true, fg)
+	testing.expect_value(t, cell_fg, ui.COLOR_PANE_BG)
+	cell_fg, _ = render_terminal._terminal_renderer_resolve_colors(cell.Semantic_Cell{fg = 1}, {}, false, bg.? or_else {}, true, fg)
+	testing.expect_value(t, cell_fg, render_terminal.PALETTE_PRECOMPUTED[1])
+
+	core_terminal.terminal_feed_string(&term, "\x1b]10;#010203\x1b\\\x1b]11;#040506\x1b\\")
+	fg, bg = render_terminal.terminal_default_colors(&term)
+	testing.expect_value(t, fg.? or_else {}, rgb(4, 5, 6))
+	testing.expect_value(t, bg.? or_else {}, rgb(1, 2, 3))
+
+	core_terminal.terminal_feed_string(&term, "\x1b[?5l")
+	fg, bg = render_terminal.terminal_default_colors(&term)
+	testing.expect_value(t, fg.? or_else {}, rgb(1, 2, 3))
+	testing.expect_value(t, bg.? or_else {}, rgb(4, 5, 6))
 }

@@ -76,6 +76,7 @@ parser_init :: proc(p: ^Parser, rows, cols: int) {
 	p.mouse_mode = .None
 	p.mouse_format = .X10
 	p.report_focus = false
+	p.reverse_video = false
 	p.osc_overflow = false
 	if p.osc_buf == nil {
 		p.osc_buf = make([dynamic]u8, 0, 1024)

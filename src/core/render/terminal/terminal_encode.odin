@@ -158,8 +158,7 @@ terminal_renderer_encode :: proc(
 
 	t_start := time.tick_now()
 	active_bg := _terminal_renderer_resolve_active_bg(term, scroll_offset, has_custom_bg, custom_bg, is_focused, pane_opacity)
-	default_fg: Maybe([4]f32)
-	if program_fg, ok := core_terminal.terminal_dynamic_color_f32(term, .Foreground); ok do default_fg = program_fg
+	default_fg, _ := terminal_default_colors(term)
 
 	instance.instance_renderer_begin(&r.inst_rend)
 	instance.instance_renderer_begin(&r.emoji_rend)

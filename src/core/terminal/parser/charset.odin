@@ -202,6 +202,7 @@ _parser_report_mode :: proc(p: ^Parser, mode: int) {
 	if p.csi_prefix == '?' {
 		switch mode {
 		case 1: state = p.cursor_key_mode ? 1 : 2
+		case 5: state = p.reverse_video ? 1 : 2
 		case 6: state = p.origin_mode ? 1 : 2
 		case 7: state = p.autowrap ? 1 : 2
 		case 25: state = p.cursor.visible ? 1 : 2

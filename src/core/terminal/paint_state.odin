@@ -19,6 +19,7 @@ _paint_state :: proc(t: ^Terminal, out: ^[dynamic]u8, pen: ^Paint_Pen) {
 	_paint_cursor_style(p, out)
 	_paint_charsets(p, out)
 	_paint_dynamic_colors(t, out)
+	if p.reverse_video do _paint_dec_mode(out, 5, true)
 	if t.title_len > 0 {
 		_paint_str(out, "\x1b]2;")
 		append(out, ..t.title_buf[:t.title_len])

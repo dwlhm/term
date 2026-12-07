@@ -131,6 +131,7 @@ _put_hints :: proc(w: Writer, h: ss.Ui_Hints) {
 	put_u8(w, m.key.modify_other_keys)
 	put_u8(w, transmute(u8)h.colors_set)
 	for b in h.cursor_color do put_u8(w, b)
+	put_bool(w, h.reverse_video)
 }
 
 @(private = "file")

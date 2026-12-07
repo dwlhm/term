@@ -147,9 +147,9 @@ terminal_view_encode_cursor :: proc(
 terminal_view_resolve_active_bg :: proc(sess: ^sess_feat.Terminal_Session) -> [4]f32 {
 	if sess == nil do return ui.COLOR_PANE_BG
 
-	// 1. Explicit OSC 11 background
-	if bg, ok := core_terminal.terminal_dynamic_color_f32(&sess.term, .Background); ok {
-		return bg
+	// 1. Explicit OSC 11 background, or the foreground under DECSCNM
+	if _, bg := terminal_render.terminal_default_colors(&sess.term); bg != nil {
+		return bg.?
 	}
 
 	// 2. Active TUI grid background sampling (only active inside alternate screen, e.g. Neovim)
@@ -231,7 +231,8 @@ terminal_view_encode_pane :: proc(
 		metrics.pane_pad_y,
 	)
 
-	bg, has_bg := core_terminal.terminal_dynamic_color_f32(&sess.term, .Background)
+	_, default_bg := terminal_render.terminal_default_colors(&sess.term)
+	bg, has_bg := default_bg.?
 	radius := metrics.border_radius
 	opacity := metrics.pane_opacity
 	if is_floating {
@@ -329,7 +330,8 @@ terminal_view_render_pane :: proc(
 		metrics.pane_pad_y,
 	)
 
-	program_bg, program_bg_set := core_terminal.terminal_dynamic_color_f32(&sess.term, .Background)
+	_, default_bg := terminal_render.terminal_default_colors(&sess.term)
+	program_bg, program_bg_set := default_bg.?
 	terminal_render.terminal_renderer_render(
 		rend,
 		&sess.term,

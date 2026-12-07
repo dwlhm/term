@@ -544,6 +544,9 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 				switch mode {
 				case 1:
 					p.cursor_key_mode = true
+				case 5: // DECSCNM: the whole screen changes look, so redraw it all
+					if !p.reverse_video do damage.damage_mark_all(d)
+					p.reverse_video = true
 				case 6:
 					p.origin_mode = true
 					p.cursor.row = p.scroll_top
@@ -595,6 +598,9 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 				switch mode {
 				case 1:
 					p.cursor_key_mode = false
+				case 5:
+					if p.reverse_video do damage.damage_mark_all(d)
+					p.reverse_video = false
 				case 6:
 					p.origin_mode = false
 					p.cursor.row = 0

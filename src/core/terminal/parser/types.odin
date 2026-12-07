@@ -204,6 +204,7 @@ Parser :: struct {
 	mouse_mode:            Mouse_Tracking_Mode,
 	mouse_format:     Mouse_Format,
 	report_focus:     bool, // Focus In/Out (?1004)
+	reverse_video:    bool, // DECSCNM (?5): the screen shown with default fg and bg swapped
 
 	osc_buf:          [dynamic]u8,
 	osc_overflow:     bool,

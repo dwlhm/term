@@ -78,6 +78,18 @@ palette_color_256 :: proc "contextless" (idx: u8) -> [4]f32 {
 	return {gray, gray, gray, 1.0}
 }
 
+// terminal_default_colors: the colours a cell left in the default
+// foreground and background is drawn in, nil where the theme's own apply
+// (OSC 10 and 11 unset). DECSCNM (?5) swaps the two, as xterm reverses the
+// whole screen, so both are then set: the theme's background is
+// ui.COLOR_PANE_BG and its foreground palette 7.
+terminal_default_colors :: proc(term: ^core_terminal.Terminal) -> (fg, bg: Maybe([4]f32)) {
+	if c, ok := core_terminal.terminal_dynamic_color_f32(term, .Foreground); ok do fg = c
+	if c, ok := core_terminal.terminal_dynamic_color_f32(term, .Background); ok do bg = c
+	if !core_terminal.terminal_reverse_video(term) do return
+	return bg.? or_else ui.COLOR_PANE_BG, fg.? or_else PALETTE_PRECOMPUTED[7]
+}
+
 _terminal_renderer_resolve_active_bg :: proc(
 	term: ^core_terminal.Terminal,
 	scroll_offset: int,

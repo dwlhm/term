@@ -206,6 +206,7 @@ _hints :: proc(t: ^terminal.Terminal) -> ss.Ui_Hints {
 		input_modes = modes, focused_grid = ss.Grid_Id(t.focused_surface_id),
 		default_fg = c.rgb[.Foreground], default_bg = c.rgb[.Background], cursor_color = c.rgb[.Cursor],
 		colors_set = transmute(ss.Dynamic_Color_Set)c.set,
+		reverse_video = p.reverse_video,
 	}
 }
 
