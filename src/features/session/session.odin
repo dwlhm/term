@@ -405,6 +405,8 @@ session_drain :: proc(sess: ^Terminal_Session) -> (bytes: int, shown: bool) {
 	if sess == nil do return 0, false
 	buf: [65536]u8
 	total_drained := 0
+	top_before := sess.term.grid.scrolled
+	epoch_before := sess.sync.epoch if sess.sync != nil else 0
 	for {
 		n := _inbox_pop(sess, buf[:])
 		if n <= 0 do break
@@ -414,6 +416,15 @@ session_drain :: proc(sess: ^Terminal_Session) -> (bytes: int, shown: bool) {
 	}
 	pixels := _sync_pixels(sess) // after the frames: they say which pixels are needed
 	if total_drained > 0 {
+		// A view scrolled into history holds its lines while output arrives
+		// (xterm scrollTtyOutput false): the offset counts from the bottom, so
+		// it grows by the lines output scrolled into history. A new epoch
+		// rebuilt the history; the offset is only clamped then.
+		if sess.scroll_offset > 0 && sess.sync != nil && sess.sync.epoch == epoch_before {
+			if scrolled := sess.term.grid.scrolled - top_before; scrolled > 0 {
+				sess.scroll_offset += int(min(scrolled, i64(sess.term.grid.history_count)))
+			}
+		}
 		// ED 3 (a program's `clear`, a history resync) can shrink the history under the view.
 		sess.scroll_offset = min(sess.scroll_offset, sess.term.grid.history_count)
 		if sess.link.consumed != nil do sess.link.consumed(sess.link.user, total_drained)

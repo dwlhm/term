@@ -245,7 +245,7 @@ BASELINE_MODERN_CASES := [?]Case{
 	// and WezTerm behave. The view lives in a viewer, so these cases make the
 	// session a viewer and feed it the state-sync frames a core sends.
 	{id = "viewport.holds-on-output", spec = "xterm scrollTtyOutput false: a view scrolled into history keeps its lines while output scrolls the screen",
-	 gap = "the view is an offset from the bottom: output scrolls the history under it", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		session.session_enable_sync(c.sess)
 		push_frame(c, 1, 10)
 		c.sess.scroll_offset = 5
