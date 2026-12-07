@@ -184,7 +184,7 @@ BASELINE_MODERN_CASES := [?]Case{
 		feed(c, "\x1b[?9h")
 		return is(c, input(c, ie.Mouse_Event{kind = .Motion, button = .Left, col = 2, row = 2}), "")
 	}},
-	{id = "mouse.9.no-modifiers", gap = "X10 mode adds the modifier bits as Normal tracking does", spec = "?9 does not report modifiers: Shift+Ctrl+press is still Cb = button", run = proc(c: ^Ctx) -> bool {
+	{id = "mouse.9.no-modifiers",spec = "?9 does not report modifiers: Shift+Ctrl+press is still Cb = button", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[?9h")
 		return is(c, input(c, ie.Mouse_Event{kind = .Press, button = .Right, mods = {.Shift, .Ctrl}, col = 1, row = 1}), "\x1b[M\"!!")
 	}},

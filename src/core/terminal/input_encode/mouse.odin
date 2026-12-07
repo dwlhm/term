@@ -64,9 +64,13 @@ encode_mouse :: proc(ev: Mouse_Event, modes: Mouse_Modes) -> (res: Encoded, ok: 
 	case .Press, .Release, .Motion: cb = int(ev.button)
 	}
 	if ev.kind == .Motion do cb += 32
-	if .Shift in ev.mods do cb += 4
-	if .Alt in ev.mods do cb += 8
-	if .Ctrl in ev.mods do cb += 16
+	// X10 compatibility mode (?9) reports the button only (ctlseqs: "Cb is
+	// button−1"); the modifier bits belong to Normal tracking and up.
+	if modes.mode != .X10 {
+		if .Shift in ev.mods do cb += 4
+		if .Alt in ev.mods do cb += 8
+		if .Ctrl in ev.mods do cb += 16
+	}
 
 	final := 'm' if ev.kind == .Release else 'M'
 	text: string
