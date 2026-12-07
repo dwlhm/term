@@ -117,9 +117,16 @@ VT_MODES_CASES := [?]Case{
 	{id = "decrqm.unknown", spec = "an unknown mode answers 0", run = proc(c: ^Ctx) -> bool {
 		return expect_reply(c, "\x1b[?31337$p", "\x1b[?31337;0$y")
 	}},
-	{id = "2027.grapheme-mode", spec = "DECRQM ?2027 says the mode is supported", gap = "mode 2027 is not implemented", run = proc(c: ^Ctx) -> bool {
-		r := ask(c, "\x1b[?2027$p")
-		return r == "\x1b[?2027;1$y" || r == "\x1b[?2027;2$y" || r == "\x1b[?2027;3$y"
+	// terminal-unicode-core "Feature and Mode State Detection": DECRQM ?2027
+	// reports the mode's state. Term always segments by grapheme cluster and
+	// has no legacy mode, so the answer is DECRPM Pm = 3, permanently set
+	// (ctlseqs DECRQM: "3 - permanently set").
+	{id = "2027.grapheme-mode", spec = "DECRQM ?2027 answers 3, permanently set (terminal-unicode-core; ctlseqs DECRQM)", gap = "DECRQM ?2027 answers 0, not recognised", run = proc(c: ^Ctx) -> bool {
+		return expect_reply(c, "\x1b[?2027$p", "\x1b[?2027;3$y")
+	}},
+	{id = "2027.reset-keeps-set", spec = "DECRST ?2027 cannot turn a permanently set mode off: DECRQM still answers 3", gap = "DECRQM ?2027 answers 0, not recognised", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?2027l")
+		return expect_reply(c, "\x1b[?2027$p", "\x1b[?2027;3$y")
 	}},
 	{id = "2031.theme-query", spec = "CSI ? 996 n answers CSI ? 997 ; 1|2 n", gap = "mode 2031 is not implemented", run = proc(c: ^Ctx) -> bool {
 		r := ask(c, "\x1b[?996n")
