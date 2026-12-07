@@ -517,6 +517,52 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		return img != nil && img.is_virtual && placements(c, 1) == 0
 	}},
 
+	// --- Screen erases ---------------------------------------------------
+	// ED 3 is xterm's "Erase Saved Lines" (ctlseqs CSI 3 J): the scrollback
+	// only, the screen stays, and so do the images on it. ED 2 erases the
+	// screen, RIS the whole terminal.
+	{id = "kgp.erase.ed3-keeps-screen", spec = "ED 3 keeps a placement on the screen (ctlseqs ED 3: saved lines only)", gap = "ED 3 deactivates every placement", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[3;3H")
+		put1(c, 1, 7)
+		feed(c, "\x1b[3J")
+		return placement(c, 1, 7) != nil
+	}},
+	{id = "kgp.erase.ed3-drops-history", spec = "ED 3 drops a placement wholly in the scrollback", run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7, ",C=1")
+		feed(c, "\x1b[24;1H")
+		for _ in 0 ..< 30 do feed(c, "\n")
+		if placement(c, 1, 7) == nil { c.why = "the placement left before ED 3"; return false }
+		feed(c, "\x1b[3J")
+		return placements(c, 1) == 0
+	}},
+	{id = "kgp.erase.ed3-keeps-straddling", spec = "ED 3 keeps a placement still partly on the screen", gap = "ED 3 deactivates every placement", run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7, ",r=4,C=1")
+		feed(c, "\x1b[24;1H\n\n")
+		p := placement(c, 1, 7)
+		if p == nil || p.y_row >= 0 { c.why = "the placement did not reach the scrollback"; return false }
+		feed(c, "\x1b[3J")
+		return placement(c, 1, 7) != nil
+	}},
+	{id = "kgp.erase.ed2-drops-screen", spec = "ED 2 drops the placements on the screen", run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7)
+		feed(c, "\x1b[2J")
+		return placements(c, 1) == 0
+	}},
+	{id = "kgp.erase.ris-drops-all", spec = "RIS drops every placement, screen and scrollback", run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7, ",C=1")
+		feed(c, "\x1b[24;1H")
+		for _ in 0 ..< 30 do feed(c, "\n")
+		put1(c, 2, 8)
+		feed(c, "\x1bc")
+		return placements(c, 0) == 0
+	}},
+	{id = "kgp.erase.alt-exit-drops-alt", spec = "leaving the alternate screen (?1049 l) drops the placements made on it", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?1049h")
+		put1(c, 1, 7)
+		feed(c, "\x1b[?1049l")
+		return placements(c, 1) == 0
+	}},
+
 	// --- Delete ----------------------------------------------------------
 	{id = "kgp.d.default-all", spec = "a=d with no keys deletes all visible placements", run = proc(c: ^Ctx) -> bool {
 		put1(c, 1, 7); put1(c, 2, 1)

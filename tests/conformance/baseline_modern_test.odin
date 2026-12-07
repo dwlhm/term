@@ -15,12 +15,15 @@ package conformance
 // automation input reaches the program through.
 
 import "core:fmt"
+import "core:strings"
 import "core:testing"
 import ss "../../packages/state_sync"
 import terminal "../../src/core/terminal"
 import cell "../../src/core/terminal/cell"
 import extension "../../src/core/terminal/extension"
 import ie "../../src/core/terminal/input_encode"
+import parser "../../src/core/terminal/parser"
+import proto "../../src/features/session_proto"
 import core "../../src/features/session_core"
 import session "../../src/features/session"
 import wire "../../packages/state_sync/wire"
@@ -95,6 +98,58 @@ push_frame :: proc(c: ^Ctx, seq: u64, top: i64) {
 	wire.end_message(&msg, at)
 	session.session_inbox_push(c.sess, msg[:])
 	_, _ = session.session_drain(c.sess)
+}
+
+// named_key types the key termctl names `name` (session_proto.parse_key, as
+// `termctl send --key` does) through the core's encoder, for the modes of p
+// (nil: c's session); "" when the program did not ask for it.
+named_key :: proc(c: ^Ctx, name: string, p: ^parser.Parser = nil, kind: ie.Key_Event_Kind = .Press) -> string {
+	k, ok := proto.parse_key(name)
+	if !ok {
+		c.why = fmt.tprintf("no key is named %q", name)
+		return "<no such key>"
+	}
+	ev := ie.Key_Event{key = ie.Key(k.key), char = rune(k.char), mods = transmute(ie.Mods)k.mods, kind = kind}
+	out := make([dynamic]u8, context.temp_allocator)
+	if core.core_encode_input(p if p != nil else &c.sess.term.parser, ev, &out) != .None do return ""
+	return string(out[:])
+}
+
+Named_Key :: struct {
+	name, bytes: string,
+}
+
+// keys_are: each named key types its wanted bytes.
+keys_are :: proc(c: ^Ctx, want: []Named_Key, p: ^parser.Parser = nil, kind: ie.Key_Event_Kind = .Press) -> bool {
+	for w in want {
+		got := named_key(c, w.name, p, kind)
+		if got != w.bytes {
+			c.why = fmt.tprintf("%s: %s", w.name, fmt_q(got, w.bytes))
+			return false
+		}
+	}
+	return true
+}
+
+// row_is: the characters of row from column `from` are want (a blank reads ' ').
+@(private = "file")
+row_is :: proc(c: ^Ctx, row: int, want: string, from := 0) -> bool {
+	b := strings.builder_make(context.temp_allocator)
+	for col in from ..< from + len(want) {
+		ch := at(c, row, col).char
+		strings.write_rune(&b, ' ' if ch == 0 else ch)
+	}
+	got := strings.to_string(b)
+	if got != want do c.why = fmt.tprintf("row %d: %s", row, fmt_q(got, want))
+	return got == want
+}
+
+// paint: t as the repaint (terminal_paint) sends it.
+@(private = "file")
+paint :: proc(t: ^terminal.Terminal) -> string {
+	out := make([dynamic]u8, context.temp_allocator)
+	terminal.terminal_paint(t, &out, 0)
+	return string(out[:])
 }
 
 BASELINE_MODERN_CASES := [?]Case{
@@ -383,6 +438,166 @@ BASELINE_MODERN_CASES := [?]Case{
 			}
 		}
 		return true
+	}},
+
+	// --- Overline (Modern 7): ECMA-48 8.3.117 SGR 53 overlined, 55 not
+	// overlined. A viewer draws the session from state-sync frames, so the
+	// overline must travel in them (docs/PROTOCOL.md STYLE). --------------
+	{id = "sgr.53-reaches-viewer", spec = "an overline set in the core is the viewer's (ECMA-48 8.3.117; docs/PROTOCOL.md STYLE)", gap = "overline is not stored", run = proc(c: ^Ctx) -> bool {
+		v: Viewer
+		viewer_open(&v)
+		defer viewer_close(&v)
+		feed(c, "\x1b[53mX\x1b[55mY")
+		viewer_push(c, &v)
+		got := paint(&v.sess.term)
+		if !strings.contains(got, ";53mX\x1b[0mY") do c.why = "the viewer's cells do not carry SGR 53 on X only"
+		return strings.contains(got, ";53mX\x1b[0mY")
+	}},
+
+	// --- IRM (Modern 36): ECMA-48 8.2.10 / VT510 IRM (SM/RM 4). Set, a
+	// printed character shifts the cursor's character and the rest of the
+	// line right; characters pushed past the right margin are lost (esctest
+	// SMTests IRM, RMTests IRM). ------------------------------------------
+	{id = "irm.inserts", spec = "SM 4: a printed character shifts the line right (ECMA-48 8.2.10; esctest SM_IRM)", gap = "IRM is not implemented", run = proc(c: ^Ctx) -> bool {
+		feed(c, "abc\x1b[1;1H\x1b[4hX")
+		return row_is(c, 0, "Xabc")
+	}},
+	{id = "irm.inserts-run", spec = "SM 4: every character of a run is inserted, not only the first", gap = "IRM is not implemented", run = proc(c: ^Ctx) -> bool {
+		feed(c, "abc\x1b[1;1H\x1b[4hXYZ")
+		row, col := cursor(c)
+		return row_is(c, 0, "XYZabc") && row == 0 && col == 3
+	}},
+	{id = "irm.truncates-at-right-edge", spec = "SM 4: the character pushed past the last column is lost, nothing wraps (VT510 IRM)", gap = "IRM is not implemented", run = proc(c: ^Ctx) -> bool {
+		feed(c, "0123456789012345678901234567890123456789012345678901234567890123456789012345678Z")
+		feed(c, "\x1b[1;1H\x1b[4hX")
+		return row_is(c, 0, "X01", 0) && row_is(c, 0, "78", 78) && row_is(c, 1, " ")
+	}},
+	{id = "irm.truncates-at-right-margin", spec = "SM 4 with DECLRMM: the line is cut at the right margin (esctest SM_IRM_TruncatesAtRightMargin)", gap = "IRM is not implemented", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[1;5Habcdef\x1b[?69h\x1b[5;10s\x1b[1;7H\x1b[4hX\x1b[?69l")
+		return row_is(c, 0, "abXcde ", 4)
+	}},
+	{id = "irm.wide-char-shifts-two", spec = "SM 4: a wide character inserts two columns, its width (terminal-unicode-core)", gap = "IRM is not implemented", run = proc(c: ^Ctx) -> bool {
+		feed(c, "ab\x1b[1;1H\x1b[4h中")
+		return at(c, 0, 0).char == 0x4E2D && .Wide_Lead in at(c, 0, 0).flags && .Wide_Continuation in at(c, 0, 1).flags && row_is(c, 0, "ab", 2)
+	}},
+	{id = "irm.wide-char-cut-at-edge", spec = "SM 4: a wide character pushed half past the last column is erased whole, never left as half a character", gap = "IRM is not implemented", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[1;79H中\x1b[1;1H\x1b[4hX")
+		last := at(c, 0, 79)
+		if last.char == 0x4E2D || .Wide_Lead in last.flags || .Wide_Continuation in last.flags {
+			c.why = "half a wide character is left in the last column"
+			return false
+		}
+		return at(c, 0, 0).char == 'X'
+	}},
+	{id = "irm.no-wrap-unless-at-margin", spec = "SM 4 does not wrap by itself; a character at the last column wraps as in replace mode (esctest SM_IRM_DoesNotWrapUnlessCursorAtMargin)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab")
+		feed(c, "\x1b[1;1H\x1b[4hX")
+		if !row_is(c, 1, " ") do return false
+		feed(c, "\x1b[1;80HYZ")
+		return row_is(c, 1, "Z")
+	}},
+	{id = "irm.rm-replaces", spec = "RM 4 returns to replace mode (esctest RM_IRM)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[4h\x1b[1;1HX\x1b[1;1HW\x1b[1;1H\x1b[4lYZ")
+		return row_is(c, 0, "YZ")
+	}},
+	{id = "irm.decstr-resets", spec = "DECSTR resets IRM to replace (VT510 DECSTR: IRM replace)", gap = "IRM is not implemented", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[4h\x1b[!p")
+		return expect_reply(c, "\x1b[4$p", "\x1b[4;2$y")
+	}},
+	{id = "irm.ris-resets", spec = "RIS resets IRM to replace (VT510 RIS: modes to their initial state)", gap = "IRM is not implemented", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[4h\x1bc")
+		return expect_reply(c, "\x1b[4$p", "\x1b[4;2$y")
+	}},
+	{id = "irm.repaint", spec = "the repaint keeps IRM: a terminal rebuilt from it inserts as the session does", gap = "IRM is not implemented", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[4h")
+		return strings.contains(paint(&c.sess.term), "\x1b[4h")
+	}},
+
+	// --- DECKPAM / DECKPNM (Modern 38): ESC = and ESC > (ctlseqs "Controls
+	// beginning with ESC"); the keypad keys' bytes are ctlseqs "VT220-Style
+	// Function Keys", Numeric and Application columns. Keys are named as
+	// `termctl send --key` names them (W3C KeyboardEvent.code). ----------
+	{id = "deckpam.digits", spec = "ESC =: keypad 0-9 send SS3 p … SS3 y (ctlseqs VT220 keypad, Application)", gap = "no keypad keys in Key", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b=")
+		return keys_are(c, {
+			{"Numpad0", "\x1bOp"}, {"Numpad1", "\x1bOq"}, {"Numpad2", "\x1bOr"}, {"Numpad3", "\x1bOs"}, {"Numpad4", "\x1bOt"},
+			{"Numpad5", "\x1bOu"}, {"Numpad6", "\x1bOv"}, {"Numpad7", "\x1bOw"}, {"Numpad8", "\x1bOx"}, {"Numpad9", "\x1bOy"},
+		})
+	}},
+	{id = "deckpam.operators", spec = "ESC =: keypad . / * - + Enter = , send SS3 n o j m k M X l (ctlseqs VT220 keypad, Application)", gap = "no keypad keys in Key", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b=")
+		return keys_are(c, {
+			{"NumpadDecimal", "\x1bOn"}, {"NumpadDivide", "\x1bOo"}, {"NumpadMultiply", "\x1bOj"}, {"NumpadSubtract", "\x1bOm"},
+			{"NumpadAdd", "\x1bOk"}, {"NumpadEnter", "\x1bOM"}, {"NumpadEqual", "\x1bOX"}, {"NumpadComma", "\x1bOl"},
+		})
+	}},
+	{id = "deckpnm.numeric", spec = "numeric keypad (power-on): the keys send their characters, Enter CR (ctlseqs VT220 keypad, Numeric)", gap = "no keypad keys in Key", run = proc(c: ^Ctx) -> bool {
+		return keys_are(c, {
+			{"Numpad0", "0"}, {"Numpad9", "9"}, {"NumpadDecimal", "."}, {"NumpadDivide", "/"}, {"NumpadMultiply", "*"},
+			{"NumpadSubtract", "-"}, {"NumpadAdd", "+"}, {"NumpadEnter", "\r"}, {"NumpadEqual", "="}, {"NumpadComma", ","},
+		})
+	}},
+	{id = "deckpnm.esc-gt", spec = "ESC > returns the keypad to numeric (DECKPNM)", gap = "no keypad keys in Key", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b=\x1b>")
+		return keys_are(c, {{"Numpad5", "5"}, {"NumpadEnter", "\r"}})
+	}},
+	{id = "deckpam.decstr-resets", spec = "DECSTR returns the keypad to numeric (VT510 DECSTR: keypad mode numeric)", gap = "no keypad keys in Key", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b=\x1b[!p")
+		return keys_are(c, {{"Numpad5", "5"}})
+	}},
+	{id = "deckpam.reaches-viewer", spec = "ESC = in the core is the viewer's: its keypad sends SS3 (docs/PROTOCOL.md HINTS)", gap = "no keypad keys in Key", run = proc(c: ^Ctx) -> bool {
+		v: Viewer
+		viewer_open(&v)
+		defer viewer_close(&v)
+		feed(c, "\x1b=")
+		viewer_push(c, &v)
+		if !keys_are(c, {{"Numpad1", "\x1bOq"}}, &v.sess.term.parser) do return false
+		feed(c, "\x1b>")
+		viewer_push(c, &v)
+		return keys_are(c, {{"Numpad1", "1"}}, &v.sess.term.parser)
+	}},
+
+	// --- DECALN (Modern 51): ESC # 8, VT510 DECALN: fills the screen with E,
+	// sets the margins to the extremes, homes the cursor (esctest DECALNTests).
+	// ESC # 3/4/5/6 (DECDHL/DECSWL/DECDWL) and every ESC I F sequence are one
+	// escape sequence (ECMA-35 13.2: intermediates 02/00-02/15, a final
+	// 03/00-07/14), so none prints its final byte. -----------------------
+	{id = "decaln.fills", spec = "ESC # 8 fills the screen with E (VT510 DECALN; esctest DECALN_FillsScreen)", gap = "ESC # is not parsed: ESC # 8 prints 8", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b#8")
+		for p in ([5][2]int{{0, 0}, {0, 79}, {23, 0}, {23, 79}, {11, 39}}) {
+			if at(c, p[0], p[1]).char != 'E' {
+				c.why = fmt.tprintf("cell %d,%d is %q", p[0], p[1], at(c, p[0], p[1]).char)
+				return false
+			}
+		}
+		return true
+	}},
+	{id = "decaln.home", spec = "ESC # 8 homes the cursor (VT510 DECALN; esctest DECALN_MovesCursorHome)", gap = "ESC # is not parsed: ESC # 8 prints 8", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[5;5H\x1b#8")
+		row, col := cursor(c)
+		if row != 0 || col != 0 do c.why = fmt.tprintf("cursor %d,%d, want 0,0", row, col)
+		return row == 0 && col == 0
+	}},
+	{id = "decaln.resets-margins", spec = "ESC # 8 sets the margins to the extremes (VT510 DECALN; esctest DECALN_ClearsMargins)", gap = "ESC # is not parsed: ESC # 8 prints 8", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?69h\x1b[2;3s\x1b[4;5r\x1b#8")
+		feed(c, "\x1b[4;2H\x1b[A")
+		r1, _ := cursor(c)
+		feed(c, "\x1b[5;2H\x1b[B")
+		r2, _ := cursor(c)
+		feed(c, "\x1b[4;2H\x1b[D")
+		_, c1 := cursor(c)
+		feed(c, "\x1b[4;3H\x1b[C")
+		_, c2 := cursor(c)
+		if r1 != 2 || r2 != 5 || c1 != 0 || c2 != 3 do c.why = fmt.tprintf("CUU %d CUD %d CUB %d CUF %d, want 2 5 0 3", r1, r2, c1, c2)
+		return r1 == 2 && r2 == 5 && c1 == 0 && c2 == 3
+	}},
+	{id = "esc-hash.line-size-consumed", spec = "ESC # 3/4/5/6 (DECDHL, DECSWL, DECDWL) are consumed, not printed (ECMA-35 13.2)", gap = "ESC # is not parsed: the final byte prints", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b#3A\x1b#4B\x1b#5C\x1b#6D")
+		return row_is(c, 0, "ABCD ")
+	}},
+	{id = "esc.intermediate-consumed", spec = "ESC I F with any intermediate (ESC % G, ESC SP F) is one sequence, its final byte not printed (ECMA-35 13.2)", gap = "ESC intermediates other than charset designators are not parsed", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b%GA\x1b FB")
+		return row_is(c, 0, "AB ")
 	}},
 }
 

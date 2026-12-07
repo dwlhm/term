@@ -111,8 +111,12 @@ VT_MODES_CASES := [?]Case{
 		}
 		return true
 	}},
-	{id = "decrqm.irm", spec = "DECRQM 4: IRM, which Term ignores, is permanently reset (4)", run = proc(c: ^Ctx) -> bool {
-		return expect_reply(c, "\x1b[4$p", "\x1b[4;4$y")
+	{id = "decrqm.irm", spec = "DECRQM 4 reports IRM: 2 reset at power-on, 1 after SM 4, 2 after RM 4 (ctlseqs DECRQM; esctest DECRQM_ANSI_IRM)", gap = "IRM is not modelled: DECRQM answers 4, permanently reset", run = proc(c: ^Ctx) -> bool {
+		if got := ask(c, "\x1b[4$p"); got != "\x1b[4;2$y" { c.why = fmt_q(got, "\x1b[4;2$y"); return false }
+		feed(c, "\x1b[4h")
+		if got := ask(c, "\x1b[4$p"); got != "\x1b[4;1$y" { c.why = fmt_q(got, "\x1b[4;1$y"); return false }
+		feed(c, "\x1b[4l")
+		return expect_reply(c, "\x1b[4$p", "\x1b[4;2$y")
 	}},
 	{id = "decrqm.unknown", spec = "an unknown mode answers 0", run = proc(c: ^Ctx) -> bool {
 		return expect_reply(c, "\x1b[?31337$p", "\x1b[?31337;0$y")
@@ -200,7 +204,22 @@ SGR_CASES := [?]Case{
 		feed(c, "\x1b[1;2;3;4;5;7;8;9m\x1b[22;23;24;25;27;28;29mX")
 		return at(c, 0, 0).style == {}
 	}},
-	{id = "sgr.53-overline", spec = "53 overline, 55 removes it", gap = "overline is not stored", run = nil},
+	// ECMA-48 8.3.117 SGR: 53 overlined, 55 not overlined. The cell keeps it
+	// and the repaint (paint_sgr) sends it on.
+	{id = "sgr.53-overline", spec = "53 overline, 55 removes it (ECMA-48 8.3.117)", gap = "overline is not stored", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[53mX\x1b[55mY")
+		out := make([dynamic]u8, context.temp_allocator)
+		terminal.terminal_paint(&c.sess.term, &out, 0)
+		got := string(out[:])
+		if !strings.contains(got, ";53mX\x1b[0mY") do c.why = "the repaint does not carry SGR 53 on X only"
+		return strings.contains(got, ";53mX\x1b[0mY")
+	}},
+	{id = "sgr.53-in-reset", spec = "SGR 0 ends the overline too (ECMA-48 8.3.117: 0 cancels every attribute)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[53m\x1b[0mX")
+		out := make([dynamic]u8, context.temp_allocator)
+		terminal.terminal_paint(&c.sess.term, &out, 0)
+		return !strings.contains(string(out[:]), "53m")
+	}},
 }
 
 OSC_CASES := [?]Case{

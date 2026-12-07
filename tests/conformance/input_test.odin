@@ -156,7 +156,31 @@ KITTY_KEYBOARD_CASES := [?]Case{
 	}},
 	{id = "kkp.8.modifier-keys", spec = "modifier keys report (LEFT_SHIFT 57441 …)", gap = "no modifier keys in Key", run = nil},
 	{id = "kkp.8.lock-bits", spec = "caps/num lock modifier bits 64/128", gap = "Mods has no lock bits", run = nil},
-	{id = "kkp.1.keypad", spec = "keypad keys are separate (KP_0 57399 …)", gap = "no keypad keys in Key", run = nil},
+	// "Disambiguate escape codes": "all non text keypad keys will be reported
+	// as separate keys with CSI u encoding, using dedicated numbers" (KP_0
+	// 57399 … KP_SEPARATOR 57416); a keypad key that types text with at most
+	// Shift stays that text. Flag 8 reports every key, text keys too.
+	{id = "kkp.1.keypad", spec = "flag 1: a modified keypad key is CSI KP code ; mods u (Ctrl+KP_1 is CSI 57400;5 u)", gap = "no keypad keys in Key", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>1u")
+		return keys_are(c, {{"Ctrl+Numpad1", "\x1b[57400;5u"}, {"Alt+NumpadAdd", "\x1b[57413;3u"}})
+	}},
+	{id = "kkp.1.keypad-text", spec = "flag 1: an unmodified keypad digit types its text", gap = "no keypad keys in Key", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>1u")
+		return keys_are(c, {{"Numpad1", "1"}, {"NumpadDecimal", "."}})
+	}},
+	{id = "kkp.8.keypad", spec = "flag 8: every keypad key is CSI KP code u (KP_0 57399 … KP_SEPARATOR 57416)", gap = "no keypad keys in Key", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>8u")
+		return keys_are(c, {
+			{"Numpad0", "\x1b[57399u"}, {"Numpad9", "\x1b[57408u"}, {"NumpadDecimal", "\x1b[57409u"},
+			{"NumpadDivide", "\x1b[57410u"}, {"NumpadMultiply", "\x1b[57411u"}, {"NumpadSubtract", "\x1b[57412u"},
+			{"NumpadAdd", "\x1b[57413u"}, {"NumpadEnter", "\x1b[57414u"}, {"NumpadEqual", "\x1b[57415u"},
+			{"NumpadComma", "\x1b[57416u"},
+		})
+	}},
+	{id = "kkp.10.keypad-release", spec = "flags 8+2: a keypad key's release is CSI KP code ; 1:3 u", gap = "no keypad keys in Key", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>10u")
+		return keys_are(c, {{"Numpad1", "\x1b[57400;1:3u"}}, kind = .Release)
+	}},
 	{id = "kkp.F13-F35", spec = "F13–F35 are 57376–57398", gap = "no F13+ in Key", run = nil},
 	{id = "kkp.media", spec = "media keys 57428–57440", gap = "no media keys in Key", run = nil},
 
