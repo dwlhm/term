@@ -26,8 +26,7 @@ are not mistaken for baseline gaps.
 | Tier | pass | gap | none | n/a | total |
 |---|---|---|---|---|---|
 | Core | 79 | 0 | 0 | 1 | 80 |
-| Modern | 59 | 7 | 0 | 3 | 69 |
-| Unicode | 8 | 0 | 0 | 0 | 8 |
+| Modern | 63 | 3 | 0 | 3 | 69 |
 | Unicode | 8 | 0 | 0 | 0 | 8 |
 
 ## Core (80)
@@ -184,7 +183,7 @@ Core 60, outside the baseline.
 | 52 | DA1 | pass | `da1.form` (esctest DATests expect xterm's own attribute list) |
 | 53 | DSR 5 | pass | `dsr.5` |
 | 54 | DA2 | pass | `da2.form` (esctest DA2Tests expect xterm's id) |
-| 55 | DECRPM | pass | `decrqm.*`, `2026.decrqm`, `1048.decrqm`; esctest DECRQMTests 25/52 fail on modes Term lacks |
+| 55 | DECRPM | pass | `decrqm.*`, `2026.decrqm`, `1048.decrqm`; esctest DECRQMTests 24/52 fail on modes Term lacks |
 | 56 | CSI 18 t | pass | `xtwinops.18` (esctest has no text-area test in this revision) |
 | 57 | COLORTERM env | pass | `src/platform/pty/tests` `test_spawn_raw_sets_terms_identity` (spawn environment, not reachable from a conformance Ctx) |
 | 58 | TERM_PROGRAM env | pass | `src/platform/pty/tests` `test_spawn_raw_sets_terms_identity` (spawn environment, not reachable from a conformance Ctx) |

@@ -54,9 +54,6 @@ DA2Tests.test_DA2_0
 DA2Tests.test_DA2_NoParameter
 DATests.test_DA_0
 DATests.test_DA_NoParameter
-DECALNTests.test_DECALN_ClearsMargins
-DECALNTests.test_DECALN_FillsScreen
-DECALNTests.test_DECALN_MovesCursorHome
 DECBITests.test_DECBI_Basic
 DECBITests.test_DECBI_LeftOfMargin
 DECBITests.test_DECBI_Scrolls
@@ -141,7 +138,6 @@ DECRQMTests.test_DECRQM_ANSI_FEAM
 DECRQMTests.test_DECRQM_ANSI_FETM
 DECRQMTests.test_DECRQM_ANSI_GATM
 DECRQMTests.test_DECRQM_ANSI_HEM
-DECRQMTests.test_DECRQM_ANSI_IRM
 DECRQMTests.test_DECRQM_ANSI_KAM
 DECRQMTests.test_DECRQM_ANSI_LNM
 DECRQMTests.test_DECRQM_ANSI_MATM
@@ -230,8 +226,6 @@ ResetSpecialColorTests.test_ResetSpecialColor_Multiple2
 ResetSpecialColorTests.test_ResetSpecialColor_Single
 ResetSpecialColorTests.test_ResetSpecialColor_Single2
 SCORCTests.test_SaveRestoreCursor_Protection
-SMTests.test_SM_IRM
-SMTests.test_SM_IRM_TruncatesAtRightMargin
 SMTests.test_SM_LNM
 SMTests.test_SM_LNM_LR
 SMTests.test_SM_LNM_TB

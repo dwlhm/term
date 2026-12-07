@@ -10,7 +10,7 @@ implemented or fixed, its suite exists; the fix then turns cases green.
 | `input_test.odin` | Kitty keyboard, xterm PC-style keys, xterm mouse (1000–1016), bracketed paste |
 | `vt_osc_test.odin` | modes 1047/1048/1049/2026/2027/2031/2048, DECSCUSR, SGR, OSC 7/8/9/9;4/10/11/12/22/52/66/99/133/777/1337, DA/XTVERSION/XTGETTCAP/DECRQSS, Sixel |
 | `baseline_core_test.odin` | Core baseline rows (BASELINE.md): SGR 0/4/30-49, DECTCEM, BCE, ED in a region, scrollback, alt-screen history, CJK width, DEC Special Graphics/G0-G1, UTF-8 (WHATWG decoder), OSC 0/1, ED 3, RIS, DECSTR, DECSCNM, CPL |
-| `baseline_modern_test.odin` | Modern/Unicode baseline rows (BASELINE.md): CNL, SGR 4:4/4:5/48;5, modifyOtherKeys, ?9, ?1004, ?47, ?1007, the scrolled-back view, DSR 5, CSI 18 t, OSC 10/12 set and OSC 110/112 undo, dynamic colours reaching a viewer, grapheme widths |
+| `baseline_modern_test.odin` | Modern/Unicode baseline rows (BASELINE.md): CNL, SGR 4:4/4:5/48;5, modifyOtherKeys, ?9, ?1004, ?47, ?1007, the scrolled-back view, DSR 5, CSI 18 t, OSC 10/12 set and OSC 110/112 undo, dynamic colours reaching a viewer, overline reaching a viewer, IRM, DECKPAM/DECKPNM keypad, DECALN and ESC intermediates, grapheme widths |
 | `esctest-expected-failures.txt` | esctest2 (VT100–VT520/xterm), run by `scripts/conformance/esctest.sh` |
 
 The target these suites serve, the Core, Modern and Unicode tiers of a modern
