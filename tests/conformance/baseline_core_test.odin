@@ -250,8 +250,7 @@ BASELINE_RESET_CASES := [?]Case{
 		if h != 0 do c.why = fmt.tprintf("history %d, want 0", h)
 		return h == 0
 	}},
-	{id = "core.ed.3-keeps-screen", spec = "ED 3 erases only the saved lines: the screen and the cursor stay (xterm ctlseqs: Erase Saved Lines; esctest EDTests.test_ED_3)",
-	 gap = "ED 3 runs ED 2 too (csi.odin `case 2, 3`): the screen is erased with the scrollback", run = proc(c: ^Ctx) -> bool {
+	{id = "core.ed.3-keeps-screen", spec = "ED 3 erases only the saved lines: the screen and the cursor stay (xterm ctlseqs: Erase Saved Lines; esctest EDTests.test_ED_3)", run = proc(c: ^Ctx) -> bool {
 		lines(c, 30)
 		feed(c, "\x1b[5;7H\x1b[3J")
 		row, col := cursor(c)

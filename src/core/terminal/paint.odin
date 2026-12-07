@@ -17,10 +17,11 @@ PAINT_PREAMBLE ::
 	"\x1b[?1004l\x1b[?2004l\x1b[?2026l\x1b[<16u\x1b[>4m\x1b[?1049l\x1b>" +
 	"\x1b(B\x1b)B\x1b*B\x1b+B\x0f\x1b]8;;\x1b\\\x1b]133;C\x1b\\\x1b_Ga=d,d=A,q=2\x1b\\"
 
-// A paint that asks for history replaces the receiver's scrollback (ED 3);
-// one without keeps it (ED 2), so a viewer that skipped output keeps what it saw.
+// A paint that asks for history also replaces the receiver's scrollback (ED 3
+// after ED 2: ED 3 erases only the saved lines); one without keeps it, so a
+// viewer that skipped output keeps what it saw.
 PAINT_ERASE_SCREEN  :: "\x1b[H\x1b[2J"
-PAINT_ERASE_HISTORY :: "\x1b[H\x1b[3J"
+PAINT_ERASE_HISTORY :: "\x1b[H\x1b[2J\x1b[3J"
 
 // terminal_paint serializes `t` as VT bytes that rebuild it in a fresh
 // Terminal of the same size: up to `history` scrollback lines (main screen
