@@ -123,3 +123,68 @@ test_theme_decscnm_swaps_default_colours :: proc(t: ^testing.T) {
 	testing.expect_value(t, fg.? or_else {}, rgb(1, 2, 3))
 	testing.expect_value(t, bg.? or_else {}, rgb(4, 5, 6))
 }
+
+// _theme_drawn_colors feeds `vt` to a fresh 1x8 terminal and resolves the cells
+// of row 0 as the renderer does: OSC 10 as the default foreground, OSC 11 (or
+// the pane's theme background) as the default background.
+@(private = "file")
+_theme_drawn_colors :: proc(vt: string) -> (fg, bg: [8][4]f32) {
+	tm: core_terminal.Terminal
+	core_terminal.terminal_init(&tm, 1, 8)
+	defer core_terminal.terminal_destroy(&tm)
+	core_terminal.terminal_feed_string(&tm, vt)
+	default_fg: Maybe([4]f32)
+	if c, ok := core_terminal.terminal_dynamic_color_f32(&tm, .Foreground); ok do default_fg = c
+	default_bg := ui.COLOR_PANE_BG
+	if c, ok := core_terminal.terminal_dynamic_color_f32(&tm, .Background); ok do default_bg = c
+	for col in 0 ..< 8 {
+		c := core_terminal.terminal_get_cell(&tm, 0, col)
+		dc := core_terminal.terminal_get_direct_color(&tm, 0, col)
+		fg[col], bg[col] = render_terminal._terminal_renderer_resolve_colors(c, dc, false, default_bg, true, default_fg)
+	}
+	return
+}
+
+// SGR 37 draws palette 7 (White) and SGR 39 the default foreground; OSC 10
+// recolours only the default (xterm ctlseqs: 37 White, 39 default (original);
+// OSC 10 sets the VT100 text foreground). Bold 37 brightens to palette 15.
+@test
+test_theme_sgr_37_draws_white_apart_from_39 :: proc(t: ^testing.T) {
+	render_terminal.init_palette_colors()
+	white, bright := render_terminal.PALETTE_PRECOMPUTED[7], render_terminal.PALETTE_PRECOMPUTED[15]
+	sgr :: "\x1b[37mA\x1b[39mB\x1b[1;37mC\x1b[39mD"
+
+	// Without OSC 10 the default foreground is palette 7 (theme.foreground sets it).
+	fg, _ := _theme_drawn_colors(sgr)
+	testing.expect_value(t, fg[0], white)
+	testing.expect_value(t, fg[1], white)
+	testing.expect_value(t, fg[2], bright)
+
+	green := [4]f32{0, 1, 0, 1}
+	fg, _ = _theme_drawn_colors("\x1b]10;rgb:00/ff/00\x1b\\" + sgr)
+	testing.expect_value(t, fg[0], white)
+	testing.expect_value(t, fg[1], green)
+	testing.expect_value(t, fg[2], bright)
+	testing.expect_value(t, fg[3], green)
+}
+
+// SGR 40 draws palette 0 (Black) and SGR 49 the default background: the
+// theme's, or OSC 11's (xterm ctlseqs: 40 Black, 49 default (original)). An
+// erase keeps whichever the pen has (bce).
+@test
+test_theme_sgr_40_draws_black_apart_from_49 :: proc(t: ^testing.T) {
+	render_terminal.init_palette_colors()
+	black := render_terminal.palette_color_256(0)
+	sgr :: "\x1b[40mA\x1b[49mB\x1b[40m\x1b[K"
+
+	_, bg := _theme_drawn_colors(sgr)
+	testing.expect_value(t, bg[0], black)
+	testing.expect_value(t, bg[1], ui.COLOR_PANE_BG)
+	testing.expect_value(t, bg[7], black)
+
+	blue := [4]f32{0, 0, 1, 1}
+	_, bg = _theme_drawn_colors("\x1b]11;rgb:00/00/ff\x1b\\" + sgr)
+	testing.expect_value(t, bg[0], black)
+	testing.expect_value(t, bg[1], blue)
+	testing.expect_value(t, bg[7], black)
+}

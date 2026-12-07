@@ -479,6 +479,8 @@ terminal_clear_history :: proc(t: ^Terminal) {
 	grid.grid_clear_history(&t.grid)
 }
 
+// terminal_sample_bg: found with dc.has_bg is a direct colour, found without
+// it is palette_idx (0 too: SGR 40, the default background never counts).
 terminal_sample_bg :: proc(t: ^Terminal, scroll_offset: int = 0) -> (dc: cell.Direct_Color, palette_idx: u8, found: bool) {
 	if t == nil || t.rows <= 0 || t.cols <= 0 do return {}, 0, false
 
@@ -511,7 +513,7 @@ terminal_sample_bg :: proc(t: ^Terminal, scroll_offset: int = 0) -> (dc: cell.Di
 			if .Has_Direct_Color in cell_val.flags && cc < len(row.direct_colors) && row.direct_colors[cc].has_bg {
 				key = 0x01000000 | (u32(row.direct_colors[cc].bg[0]) << 16) | (u32(row.direct_colors[cc].bg[1]) << 8) | u32(row.direct_colors[cc].bg[2])
 				ok = true
-			} else if cell_val.bg != 0 {
+			} else if !cell.cell_bg_is_default(cell_val) {
 				key = 0x02000000 | u32(cell_val.bg)
 				ok = true
 			}

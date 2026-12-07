@@ -105,7 +105,7 @@ _terminal_renderer_resolve_active_bg :: proc(
 	} else if dc, pal, ok := core_terminal.terminal_sample_bg(term, scroll_offset); ok {
 		if dc.has_bg {
 			active_bg = {f32(dc.bg[0]) / 255.0, f32(dc.bg[1]) / 255.0, f32(dc.bg[2]) / 255.0, eff_opacity}
-		} else if pal != 0 {
+		} else {
 			p_col := palette_color_256(pal)
 			active_bg = {p_col[0], p_col[1], p_col[2], eff_opacity}
 		}
@@ -126,14 +126,14 @@ _terminal_renderer_resolve_colors :: #force_inline proc(
 ) -> (fg, bg: [4]f32) {
 	has_direct_fg := .Has_Direct_Color in cell_val.flags && dc.has_fg
 	has_direct_bg := .Has_Direct_Color in cell_val.flags && dc.has_bg
-	// A cell keeps the default foreground as palette 7 (SGR 39 and SGR 37 are
-	// one value), as it keeps the default background as 0: OSC 10 colours it.
+	// OSC 10 colours the default foreground (SGR 39), never palette 7 (SGR 37).
 	program_fg, has_program_fg := default_fg.?
-	has_program_fg &&= !has_direct_fg && cell_val.fg == 7
+	has_program_fg &&= !has_direct_fg && cell.cell_fg_is_default(cell_val)
+	has_palette_bg := !cell.cell_bg_is_default(cell_val)
 
 	fg = {f32(dc.fg[0]) / 255.0, f32(dc.fg[1]) / 255.0, f32(dc.fg[2]) / 255.0, 1.0} if has_direct_fg else palette_color_256(cell_val.fg)
 	if has_program_fg do fg = program_fg
-	bg = {f32(dc.bg[0]) / 255.0, f32(dc.bg[1]) / 255.0, f32(dc.bg[2]) / 255.0, 1.0} if has_direct_bg else (palette_color_256(cell_val.bg) if cell_val.bg != 0 else default_bg)
+	bg = {f32(dc.bg[0]) / 255.0, f32(dc.bg[1]) / 255.0, f32(dc.bg[2]) / 255.0, 1.0} if has_direct_bg else (palette_color_256(cell_val.bg) if has_palette_bg else default_bg)
 
 	if .Bold in cell_val.style && cell_val.fg < 8 && !has_direct_fg && !has_program_fg {
 		fg = PALETTE_PRECOMPUTED[(cell_val.fg + 8) & 15]
@@ -153,7 +153,7 @@ _terminal_renderer_resolve_colors :: #force_inline proc(
 		fg[2] *= 0.55
 		fg[3] = 1.0
 
-		if has_direct_bg || cell_val.bg != 0 {
+		if has_direct_bg || has_palette_bg {
 			bg[0] *= 0.70
 			bg[1] *= 0.70
 			bg[2] *= 0.70

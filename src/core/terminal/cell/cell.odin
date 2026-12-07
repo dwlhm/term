@@ -21,6 +21,8 @@ Cell_Flag :: enum u8 {
 	Has_Direct_Color  = 3, // Uses 24-bit TrueColor stored in parallel row extension
 	Has_Hyperlink     = 4, // References an active OSC 8 hyperlink ID
 	Has_Underline_Decor = 5, // Uses the underline style/colour in the parallel row extension
+	Fg_Explicit       = 6, // fg 7 is palette 7 (SGR 37), not the default foreground (SGR 39)
+	Bg_Explicit       = 7, // bg 0 is palette 0 (SGR 40), not the default background (SGR 49)
 }
 Cell_Flags :: distinct bit_set[Cell_Flag; u8]
 
@@ -86,6 +88,28 @@ cell_underline_style :: proc(c: Semantic_Cell, dc: Direct_Color) -> Underline_St
 	return .Single
 }
 
+// The default colours share their byte with a palette entry (fg 7, bg 0). A
+// palette colour equal to that byte carries its explicit flag; any other index
+// never does, so each colour has exactly one encoding.
+CELL_EXPLICIT_COLORS :: Cell_Flags{.Fg_Explicit, .Bg_Explicit}
+
+// cell_fg_is_default: the cell takes the default foreground (SGR 39).
+cell_fg_is_default :: #force_inline proc "contextless" (c: Semantic_Cell) -> bool {
+	return c.fg == CELL_DEFAULT.fg && .Fg_Explicit not_in c.flags
+}
+
+// cell_bg_is_default: the cell takes the default background (SGR 49).
+cell_bg_is_default :: #force_inline proc "contextless" (c: Semantic_Cell) -> bool {
+	return c.bg == CELL_DEFAULT.bg && .Bg_Explicit not_in c.flags
+}
+
+// cell_palette_flag: the explicit flag a palette index needs as fg (`flag` =
+// .Fg_Explicit) or bg (.Bg_Explicit): set only for the default's own index.
+cell_palette_flag :: #force_inline proc "contextless" (index: u8, flag: Cell_Flag) -> Cell_Flags {
+	default_index := CELL_DEFAULT.fg if flag == .Fg_Explicit else CELL_DEFAULT.bg
+	return {flag} if index == default_index else {}
+}
+
 // CELL_DEFAULT represents a blank terminal cell with default attributes.
 CELL_DEFAULT :: Semantic_Cell{
 	char  = ' ',
@@ -111,5 +135,6 @@ cell_reset :: proc(c: ^Semantic_Cell) {
 }
 
 cell_is_empty :: proc(c: Semantic_Cell) -> bool {
-	return (c.char == ' ' || c.char == 0) && c.bg == 0 && c.style == {} && c.flags == {}
+	// The foreground of a blank does not show, as before for any other index.
+	return (c.char == ' ' || c.char == 0) && c.bg == 0 && c.style == {} && c.flags - {.Fg_Explicit} == {}
 }

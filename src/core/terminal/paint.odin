@@ -83,7 +83,7 @@ _paint_lines :: proc(t: ^Terminal, g: ^grid.Grid, from, to: int, out: ^[dynamic]
 		}
 		if last || wrapped do continue
 		// LF erases with the current background (BCE): reset the pen first.
-		if pen.bg != 0 || pen.dc.has_bg do _paint_set_pen(t, out, pen, Paint_Pen{fg = 7, link = pen.link})
+		if pen.bg != 0 || .Bg_Explicit in pen.explicit || pen.dc.has_bg do _paint_set_pen(t, out, pen, Paint_Pen{fg = 7, link = pen.link})
 		_paint_str(out, "\r\n")
 	}
 }

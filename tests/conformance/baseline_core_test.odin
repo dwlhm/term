@@ -56,13 +56,13 @@ runes_are :: proc(c: ^Ctx, row: int, want: []rune) -> bool {
 same_pen :: proc(c: ^Ctx, ar, ac, br, bc: int) -> bool {
 	a, b := at(c, ar, ac), at(c, br, bc)
 	ad, bd := dc(c, ar, ac), dc(c, br, bc)
-	pen :: proc(x: cell.Semantic_Cell, d: cell.Direct_Color) -> (u8, u8, cell.Style_Flags, bool, bool, cell.Underline_Style) {
+	pen :: proc(x: cell.Semantic_Cell, d: cell.Direct_Color) -> (u8, u8, cell.Style_Flags, bool, bool, cell.Underline_Style, cell.Cell_Flags) {
 		direct := .Has_Direct_Color in x.flags
-		return x.fg, x.bg, x.style, direct && d.has_fg, direct && d.has_bg, cell.cell_underline_style(x, d)
+		return x.fg, x.bg, x.style, direct && d.has_fg, direct && d.has_bg, cell.cell_underline_style(x, d), x.flags & cell.CELL_EXPLICIT_COLORS
 	}
-	a1, a2, a3, a4, a5, a6 := pen(a, ad)
-	b1, b2, b3, b4, b5, b6 := pen(b, bd)
-	ok := a1 == b1 && a2 == b2 && a3 == b3 && a4 == b4 && a5 == b5 && a6 == b6 && .Has_Underline_Decor not_in b.flags
+	a1, a2, a3, a4, a5, a6, a7 := pen(a, ad)
+	b1, b2, b3, b4, b5, b6, b7 := pen(b, bd)
+	ok := a1 == b1 && a2 == b2 && a3 == b3 && a4 == b4 && a5 == b5 && a6 == b6 && a7 == b7 && .Has_Underline_Decor not_in b.flags
 	if !ok do c.why = fmt.tprintf("cell %v %v vs %v %v", a, ad, b, bd)
 	return ok
 }
@@ -113,20 +113,20 @@ BASELINE_SGR_CASES := [?]Case{
 		return true
 	}},
 	{id = "core.sgr.39", spec = "SGR 39: default foreground, as a cell never coloured (ECMA-48 8.3.117; xterm ctlseqs: Set foreground color to default (original))", run = proc(c: ^Ctx) -> bool {
-		feed(c, "D\x1b[31m\x1b[39mX\x1b[38;2;1;2;3m\x1b[39mY\x1b[38;5;200m\x1b[39mZ")
-		return same_pen(c, 0, 0, 0, 1) && same_pen(c, 0, 0, 0, 2) && same_pen(c, 0, 0, 0, 3)
+		feed(c, "D\x1b[31m\x1b[39mX\x1b[38;2;1;2;3m\x1b[39mY\x1b[38;5;200m\x1b[39mZ\x1b[37m\x1b[39mW")
+		return same_pen(c, 0, 0, 0, 1) && same_pen(c, 0, 0, 0, 2) && same_pen(c, 0, 0, 0, 3) && same_pen(c, 0, 0, 0, 4)
 	}},
 	{id = "core.sgr.49", spec = "SGR 49: default background, as a cell never coloured (ECMA-48 8.3.117; xterm ctlseqs: Set background color to default (original))", run = proc(c: ^Ctx) -> bool {
-		feed(c, "D\x1b[41m\x1b[49mX\x1b[48;2;1;2;3m\x1b[49mY")
-		return same_pen(c, 0, 0, 0, 1) && same_pen(c, 0, 0, 0, 2)
+		feed(c, "D\x1b[41m\x1b[49mX\x1b[48;2;1;2;3m\x1b[49mY\x1b[40m\x1b[49mZ")
+		return same_pen(c, 0, 0, 0, 1) && same_pen(c, 0, 0, 0, 2) && same_pen(c, 0, 0, 0, 3)
 	}},
 	{id = "core.sgr.37-apart-from-39", spec = "SGR 37 (White) is a colour of its own, not the default foreground of SGR 39 (xterm ctlseqs: 37 White, 39 default (original))",
-	 gap = "one palette byte per colour: fg 7 is both White and the default, so SGR 37 cells take the default (renderer terminal_colors.odin:117; OSC 10 reports c6d0f0, palette 7 is bac2de)", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[37mA\x1b[39mB")
 		return !same_pen(c, 0, 0, 0, 1)
 	}},
 	{id = "core.sgr.40-apart-from-49", spec = "SGR 40 (Black) is a colour of its own, not the default background of SGR 49 (xterm ctlseqs: 40 Black, 49 default (original))",
-	 gap = "one palette byte per colour: bg 0 is both Black and the default, so SGR 40 cells show the default background (renderer terminal_colors.odin:118)", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[40mA\x1b[49mB")
 		return !same_pen(c, 0, 0, 0, 1)
 	}},
@@ -181,7 +181,11 @@ BASELINE_SCREEN_CASES := [?]Case{
 		above := at(c, 0, 0).bg == 6 && at(c, 11, 39).bg == 6 && at(c, 11, 40).bg != 6
 		return all && below && above
 	}},
-	{id = "core.bce.direct", spec = "erasing keeps a direct (24-bit) background too (xterm-256color terminfo bce)", run = proc(c: ^Ctx) -> bool {
+	{id = "core.bce.black", spec = "erasing after SGR 40 fills with Black, not the default background of SGR 49 (xterm-256color terminfo bce; xterm ctlseqs: 40 Black)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[1;1H\x1b[40m\x1b[K\x1b[2;1H\x1b[49m\x1b[K\x1b[0m")
+		return !same_pen(c, 0, 40, 1, 40)
+	}},
+	{id = "core.bce.direct",spec = "erasing keeps a direct (24-bit) background too (xterm-256color terminfo bce)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[48;2;1;2;3m\x1b[K\x1b[0m")
 		d := dc(c, 0, 40)
 		return .Has_Direct_Color in at(c, 0, 40).flags && d.has_bg && d.bg == {1, 2, 3}

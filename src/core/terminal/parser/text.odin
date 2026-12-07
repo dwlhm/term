@@ -51,7 +51,8 @@ _parser_apply_link :: #force_inline proc(
 }
 
 _parser_erase_cell :: proc(p: ^Parser) -> (c: cell.Semantic_Cell, dc: cell.Direct_Color) {
-	flags: cell.Cell_Flags = {}
+	// Erasing keeps the pen's colours (BCE), palette 0 apart from the default too.
+	flags := p.cursor.active_flags & cell.CELL_EXPLICIT_COLORS
 	if .Has_Direct_Color in p.cursor.active_flags && p.cursor.direct_color.has_bg {
 		flags += {.Has_Direct_Color}
 		// Erasing keeps the background (BCE) but never the pen's underline.
@@ -142,7 +143,7 @@ _parser_extend_anchor :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Track
 		new_cell.flags += {.Wide_Lead}
 		grid.grid_set_cell(g, d, p.cursor.row, target_col, new_cell, base_dc)
 		if target_col + 1 < g.col_count {
-			cont := cell.cell_make(' ', base.fg, base.bg, base.style, {.Wide_Continuation})
+			cont := cell.cell_make(' ', base.fg, base.bg, base.style, (base.flags & cell.CELL_EXPLICIT_COLORS) + {.Wide_Continuation})
 			grid.grid_set_cell(g, d, p.cursor.row, target_col + 1, cont, base_dc)
 		}
 		if p.cursor.col == target_col + 1 {

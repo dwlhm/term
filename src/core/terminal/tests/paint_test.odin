@@ -73,6 +73,8 @@ _paint_expect_state_equal :: proc(t: ^testing.T, a, b: ^term.Terminal) {
 	testing.expect_value(t, pb.cursor.blinking, pa.cursor.blinking)
 	testing.expect_value(t, pb.cursor.visible, pa.cursor.visible)
 	testing.expect_value(t, pb.cursor.active_fg, pa.cursor.active_fg)
+	testing.expect_value(t, pb.cursor.active_bg, pa.cursor.active_bg)
+	testing.expect_value(t, pb.cursor.active_flags, pa.cursor.active_flags)
 	testing.expect_value(t, pb.cursor.active_style, pa.cursor.active_style)
 	testing.expect_value(t, pb.cursor.underline_style, pa.cursor.underline_style)
 	testing.expect_value(t, pb.cursor.direct_color, pa.cursor.direct_color)
@@ -222,4 +224,33 @@ test_paint_saved_cursors :: proc(t: ^testing.T) {
 		term.terminal_destroy(&src)
 		term.terminal_destroy(&dst)
 	}
+}
+
+// SGR 37/40 (palette 7/0) are colours of their own, not the defaults of SGR
+// 39/49: a repaint keeps them apart in the cells, an erase (bce), a wide
+// character, the pen and the saved cursor. 38;5;7 / 48;5;0 are the same colours.
+@test
+test_paint_explicit_palette_7_and_0 :: proc(t: ^testing.T) {
+	src: term.Terminal
+	term.terminal_init(&src, 3, 12)
+	defer term.terminal_destroy(&src)
+	term.terminal_feed_string(&src,
+		"\x1b[37mA\x1b[39mB\x1b[40mC\x1b[49mD\x1b[37;40mE\x1b[0m\x1b[38;5;7;48;5;0mE\x1b[0m\x1b[40m中\x1b[K\r\n" +
+		"\x1b[37;40m\x1b7\x1b[0m\x1b[3;1H\x1b[37;40m")
+	a, b := term.terminal_get_cell(&src, 0, 0), term.terminal_get_cell(&src, 0, 1)
+	testing.expectf(t, a.fg != b.fg || a.flags != b.flags, "SGR 37 and SGR 39 cells are the same: %v", a)
+	c, d := term.terminal_get_cell(&src, 0, 2), term.terminal_get_cell(&src, 0, 3)
+	testing.expectf(t, c.bg != d.bg || c.flags != d.flags, "SGR 40 and SGR 49 cells are the same: %v", c)
+	testing.expect_value(t, term.terminal_get_cell(&src, 0, 5), term.terminal_get_cell(&src, 0, 4))
+
+	out: [dynamic]u8
+	defer delete(out)
+	term.terminal_paint(&src, &out, 0)
+	dst: term.Terminal
+	term.terminal_init(&dst, 3, 12)
+	defer term.terminal_destroy(&dst)
+	term.terminal_feed_bytes(&dst, out[:])
+	_paint_expect_state_equal(t, &src, &dst)
+	_paint_expect_rows_equal(t, &src, &dst, &src.grid, &dst.grid, 0, 3)
+	testing.expect_value(t, dst.parser.saved_cursors, src.parser.saved_cursors)
 }

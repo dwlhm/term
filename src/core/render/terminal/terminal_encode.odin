@@ -48,13 +48,13 @@ _encode_cell :: proc(
 	if .Wide_Continuation in cell_val.flags && c > 0 && .Wide_Lead in row.cells[c - 1].flags do return
 	dc := row.direct_colors[c] if (.Has_Direct_Color in cell_val.flags || .Has_Underline_Decor in cell_val.flags) && c < len(row.direct_colors) else cell.Direct_Color{}
 	cell_style := cell_val.style + ({.Underline} if is_hovered || .Has_Hyperlink in cell_val.flags else {})
-	if !is_selected && cell_val.char <= ' ' && cell_val.bg == 0 && cell_style == {} && .Has_Hyperlink not_in cell_val.flags && !dc.has_bg do return
+	if !is_selected && cell_val.char <= ' ' && cell.cell_bg_is_default(cell_val) && cell_style == {} && .Has_Hyperlink not_in cell_val.flags && !dc.has_bg do return
 
 	ch, is_wide, is_italic, is_bold := cell_val.char, .Wide_Lead in cell_val.flags, .Italic in cell_style, .Bold in cell_style
 	gw := cell_w * 2.0 if is_wide else cell_w
 	fg, bg := _terminal_renderer_resolve_colors(cell_val, dc, is_selected, active_bg, is_focused, default_fg)
 	if is_hovered do bg = hover_blocked_bg if hover_blocked else hover_openable_bg
-	if !((.Has_Direct_Color in cell_val.flags && dc.has_bg) || cell_val.bg != 0 || is_selected || is_hovered || (.Invert in cell_val.style)) do bg = {0, 0, 0, 0}
+	if !((.Has_Direct_Color in cell_val.flags && dc.has_bg) || !cell.cell_bg_is_default(cell_val) || is_selected || is_hovered || (.Invert in cell_val.style)) do bg = {0, 0, 0, 0}
 	if .Hidden in cell_val.style do fg = bg
 
 	if lig_char >= plat_font.CONTENT_LIGATURE_BASE {

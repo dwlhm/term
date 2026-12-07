@@ -157,9 +157,7 @@ terminal_view_resolve_active_bg :: proc(sess: ^sess_feat.Terminal_Session) -> [4
 		if dc.has_bg {
 			return [4]f32{f32(dc.bg[0]) / 255.0, f32(dc.bg[1]) / 255.0, f32(dc.bg[2]) / 255.0, 1.0}
 		}
-		if pal != 0 {
-			return color_from_palette_256(pal)
-		}
+		return color_from_palette_256(pal)
 	}
 
 	return ui.COLOR_PANE_BG

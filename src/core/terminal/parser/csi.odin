@@ -75,6 +75,22 @@ _sgr_sync_underline_flag :: proc(p: ^Parser) {
 	}
 }
 
+// _sgr_set_palette_fg sets the pen's palette foreground. SGR 30-37/90-97/38;5
+// pick a palette entry (explicit); SGR 39 picks the default, which shares
+// index 7 with White and differs only by the flag (cell.Fg_Explicit).
+_sgr_set_palette_fg :: proc(p: ^Parser, index: u8, explicit := true) {
+	p.cursor.active_fg = index
+	p.cursor.active_flags -= {.Fg_Explicit}
+	if explicit do p.cursor.active_flags += cell.cell_palette_flag(index, .Fg_Explicit)
+}
+
+// _sgr_set_palette_bg: as _sgr_set_palette_fg, for SGR 40-47/100-107/48;5 and 49.
+_sgr_set_palette_bg :: proc(p: ^Parser, index: u8, explicit := true) {
+	p.cursor.active_bg = index
+	p.cursor.active_flags -= {.Bg_Explicit}
+	if explicit do p.cursor.active_flags += cell.cell_palette_flag(index, .Bg_Explicit)
+}
+
 _sgr_set_underline :: proc(p: ^Parser, style: cell.Underline_Style) {
 	p.cursor.underline_style = style
 	if style == .None {
@@ -368,37 +384,37 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 			case 27: p.cursor.active_style -= {.Invert}
 			case 29: p.cursor.active_style -= {.Strike}
 			case 30..=37: // Standard FG (0..7)
-				p.cursor.active_fg = u8(code - 30)
+				_sgr_set_palette_fg(p, u8(code - 30))
 				p.cursor.direct_color.has_fg = false
 				if !p.cursor.direct_color.has_bg {
 					p.cursor.active_flags -= {.Has_Direct_Color}
 				}
 			case 39: // Default FG
-				p.cursor.active_fg = 7
+				_sgr_set_palette_fg(p, 7, explicit = false)
 				p.cursor.direct_color.has_fg = false
 				if !p.cursor.direct_color.has_bg {
 					p.cursor.active_flags -= {.Has_Direct_Color}
 				}
 			case 40..=47: // Standard BG (0..7)
-				p.cursor.active_bg = u8(code - 40)
+				_sgr_set_palette_bg(p, u8(code - 40))
 				p.cursor.direct_color.has_bg = false
 				if !p.cursor.direct_color.has_fg {
 					p.cursor.active_flags -= {.Has_Direct_Color}
 				}
 			case 49: // Default BG
-				p.cursor.active_bg = 0
+				_sgr_set_palette_bg(p, 0, explicit = false)
 				p.cursor.direct_color.has_bg = false
 				if !p.cursor.direct_color.has_fg {
 					p.cursor.active_flags -= {.Has_Direct_Color}
 				}
 			case 90..=97: // Bright FG (8..15)
-				p.cursor.active_fg = u8(code - 90 + 8)
+				_sgr_set_palette_fg(p, u8(code - 90 + 8))
 				p.cursor.direct_color.has_fg = false
 				if !p.cursor.direct_color.has_bg {
 					p.cursor.active_flags -= {.Has_Direct_Color}
 				}
 			case 100..=107: // Bright BG (8..15)
-				p.cursor.active_bg = u8(code - 100 + 8)
+				_sgr_set_palette_bg(p, u8(code - 100 + 8))
 				p.cursor.direct_color.has_bg = false
 				if !p.cursor.direct_color.has_fg {
 					p.cursor.active_flags -= {.Has_Direct_Color}
@@ -411,9 +427,10 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 					if color.has_rgb {
 						p.cursor.direct_color.fg = color.rgb
 						p.cursor.direct_color.has_fg = true
+						p.cursor.active_flags -= {.Fg_Explicit} // the index under a direct colour is stale
 						p.cursor.active_flags += {.Has_Direct_Color}
 					} else if color.has_palette {
-						p.cursor.active_fg = color.palette
+						_sgr_set_palette_fg(p, color.palette)
 					}
 					if !p.cursor.direct_color.has_bg do p.cursor.active_flags -= {.Has_Direct_Color}
 					if p.cursor.direct_color.has_fg || p.cursor.direct_color.has_bg {
@@ -427,8 +444,9 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 					if color.has_rgb {
 						p.cursor.direct_color.bg = color.rgb
 						p.cursor.direct_color.has_bg = true
+						p.cursor.active_flags -= {.Bg_Explicit}
 					} else if color.has_palette {
-						p.cursor.active_bg = color.palette
+						_sgr_set_palette_bg(p, color.palette)
 					}
 					if !p.cursor.direct_color.has_fg do p.cursor.active_flags -= {.Has_Direct_Color}
 					if p.cursor.direct_color.has_fg || p.cursor.direct_color.has_bg {

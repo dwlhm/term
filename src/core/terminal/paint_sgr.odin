@@ -8,10 +8,11 @@ import extension "extension"
 // Paint_Pen is the SGR + OSC 8 state the paint stream has put into effect, so a
 // run of equally styled cells costs one SGR sequence instead of one per cell.
 Paint_Pen :: struct {
-	fg, bg: u8,
-	style:  cell.Style_Flags,
-	dc:     cell.Direct_Color, // has_fg/has_bg/rgb only; link_id lives in `link`
-	link:   u16,
+	fg, bg:   u8,
+	style:    cell.Style_Flags,
+	explicit: cell.Cell_Flags, // cell.CELL_EXPLICIT_COLORS only: fg 7 / bg 0 as palette entries
+	dc:       cell.Direct_Color, // has_fg/has_bg/rgb only; link_id lives in `link`
+	link:     u16,
 }
 
 PAINT_PEN_DEFAULT :: Paint_Pen{fg = 7, bg = 0}
@@ -50,7 +51,7 @@ _paint_cup :: proc(out: ^[dynamic]u8, row, col: int) {
 }
 
 _paint_pen_of_cell :: proc(c: cell.Semantic_Cell, dc: cell.Direct_Color) -> Paint_Pen {
-	pen := Paint_Pen{fg = c.fg, bg = c.bg, style = c.style}
+	pen := Paint_Pen{fg = c.fg, bg = c.bg, style = c.style, explicit = c.flags & cell.CELL_EXPLICIT_COLORS}
 	if .Has_Direct_Color in c.flags {
 		pen.dc = cell.Direct_Color{fg = dc.fg, bg = dc.bg, has_fg = dc.has_fg, has_bg = dc.has_bg}
 	}
@@ -64,7 +65,7 @@ _paint_pen_of_cell :: proc(c: cell.Semantic_Cell, dc: cell.Direct_Color) -> Pain
 
 // _paint_set_pen emits the SGR and OSC 8 changes needed to go from `cur` to `want`.
 _paint_set_pen :: proc(t: ^Terminal, out: ^[dynamic]u8, cur: ^Paint_Pen, want: Paint_Pen) {
-	if cur.fg != want.fg || cur.bg != want.bg || cur.style != want.style || cur.dc != want.dc {
+	if cur.fg != want.fg || cur.bg != want.bg || cur.style != want.style || cur.explicit != want.explicit || cur.dc != want.dc {
 		_paint_sgr(out, want)
 	}
 	if cur.link != want.link {
@@ -97,8 +98,8 @@ _paint_sgr :: proc(out: ^[dynamic]u8, pen: Paint_Pen) {
 		_paint_int(out, SGR_STYLE_CODES[flag])
 	}
 	if .Underline in pen.style do _paint_sgr_underline_style(out, pen.dc.underline_style)
-	_paint_sgr_color(out, pen.dc.has_fg, pen.dc.fg, pen.fg, 7, 30, 90, "38")
-	_paint_sgr_color(out, pen.dc.has_bg, pen.dc.bg, pen.bg, 0, 40, 100, "48")
+	_paint_sgr_color(out, pen.dc.has_fg, pen.dc.fg, pen.fg, .Fg_Explicit in pen.explicit, 7, 30, 90, "38")
+	_paint_sgr_color(out, pen.dc.has_bg, pen.dc.bg, pen.bg, .Bg_Explicit in pen.explicit, 0, 40, 100, "48")
 	_paint_sgr_underline_color(out, pen)
 	_paint_str(out, "m")
 }
@@ -132,7 +133,7 @@ _paint_sgr_underline_color :: proc(out: ^[dynamic]u8, pen: Paint_Pen) {
 	}
 }
 
-_paint_sgr_color :: proc(out: ^[dynamic]u8, has_rgb: bool, rgb: [3]u8, idx, default_idx: u8, base, bright_base: int, ext: string) {
+_paint_sgr_color :: proc(out: ^[dynamic]u8, has_rgb: bool, rgb: [3]u8, idx: u8, explicit: bool, default_idx: u8, base, bright_base: int, ext: string) {
 	_paint_str(out, ";")
 	switch {
 	case has_rgb:
@@ -142,7 +143,7 @@ _paint_sgr_color :: proc(out: ^[dynamic]u8, has_rgb: bool, rgb: [3]u8, idx, defa
 			_paint_str(out, ";")
 			_paint_int(out, int(v))
 		}
-	case idx == default_idx:
+	case idx == default_idx && !explicit:
 		_paint_int(out, base + 9)
 	case idx < 8:
 		_paint_int(out, base + int(idx))
