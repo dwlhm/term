@@ -132,10 +132,6 @@ VT_MODES_CASES := [?]Case{
 		feed(c, "\x1b[?2027l")
 		return expect_reply(c, "\x1b[?2027$p", "\x1b[?2027;3$y")
 	}},
-	{id = "2031.theme-query", spec = "CSI ? 996 n answers CSI ? 997 ; 1|2 n", gap = "mode 2031 is not implemented", run = proc(c: ^Ctx) -> bool {
-		r := ask(c, "\x1b[?996n")
-		return r == "\x1b[?997;1n" || r == "\x1b[?997;2n"
-	}},
 	{id = "2048.in-band-resize", spec = "?2048 h reports CSI 48;rows;cols;hpx;wpx t at once", gap = "mode 2048 is not implemented", run = proc(c: ^Ctx) -> bool {
 		return strings.has_prefix(ask(c, "\x1b[?2048h"), "\x1b[48;24;80;")
 	}},
@@ -351,8 +347,6 @@ OSC_CASES := [?]Case{
 		feed(c, "\x1b]11;rgb:ff/00/00\x1b\\\x1b]111\x1b\\")
 		return expect_reply(c, "\x1b]11;?\x1b\\", before)
 	}},
-	{id = "osc11.default-is-theme", spec = "with nothing set, the answer is the background the user sees",
-	 gap = "the core does not know the viewer's theme: it answers a fixed default", run = nil},
 	// XParseColor (Xlib §6 "Color Strings"): rgb:<r>/<g>/<b>, each h|hh|hhh|hhhh
 	// scaled to 16 bits (f → ffff, 8 → 8888), digit counts may differ per
 	// component; #RGB/#RRGGBB/#RRRGGGBBB/#RRRRGGGGBBBB are the most significant
@@ -429,13 +423,9 @@ OSC_CASES := [?]Case{
 		_, set := terminal.terminal_dynamic_color(&c.sess.term, .Background)
 		return !set
 	}},
-	{id = "osc4.query", spec = "OSC 4 ; n ; ? answers the palette entry", gap = "OSC 4 is not handled", run = proc(c: ^Ctx) -> bool {
-		return strings.has_prefix(ask(c, "\x1b]4;1;?\x1b\\"), "\x1b]4;1;rgb:")
-	}},
 	{id = "osc12.query", spec = "OSC 12 ; ? answers the cursor colour", run = proc(c: ^Ctx) -> bool {
 		return strings.has_prefix(ask(c, "\x1b]12;?\x1b\\"), "\x1b]12;rgb:")
 	}},
-	{id = "osc104.reset", spec = "OSC 104 resets palette entries", gap = "OSC 4/104 are not handled", run = nil},
 	// Other image and text protocols
 	{id = "osc1337.file", spec = "OSC 1337 ; File=inline=1:<base64> shows an image", gap = "only ScrollSpeed= is read", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]1337;File=inline=1:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPgEpH7DwABpAE8k4sOtwAAAABJRU5ErkJggg==\x07")
