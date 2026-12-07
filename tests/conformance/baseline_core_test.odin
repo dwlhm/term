@@ -274,33 +274,27 @@ BASELINE_CHARSET_CASES := [?]Case{
 		feed(c, "\xadA")
 		return runes_are(c, 0, {0x4e2d, 'A'})
 	}},
-	{id = "core.utf8.invalid-byte", spec = "a byte that cannot start a sequence (0x80-0xBF, 0xC0, 0xC1, 0xF5-0xFF) is one U+FFFD (WHATWG Encoding UTF-8 decoder)",
-	 gap = "invalid bytes are dropped, not replaced (parser/utf8.odin)", run = proc(c: ^Ctx) -> bool {
+	{id = "core.utf8.invalid-byte", spec = "a byte that cannot start a sequence (0x80-0xBF, 0xC0, 0xC1, 0xF5-0xFF) is one U+FFFD (WHATWG Encoding UTF-8 decoder)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x80A\xffB\xc1C")
 		return runes_are(c, 0, {0xFFFD, 'A', 0xFFFD, 'B', 0xFFFD, 'C'})
 	}},
-	{id = "core.utf8.truncated", spec = "a sequence cut short by a byte that does not continue it is one U+FFFD, then that byte (WHATWG Encoding UTF-8 decoder)",
-	 gap = "invalid bytes are dropped, not replaced (parser/utf8.odin)", run = proc(c: ^Ctx) -> bool {
+	{id = "core.utf8.truncated", spec = "a sequence cut short by a byte that does not continue it is one U+FFFD, then that byte (WHATWG Encoding UTF-8 decoder)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\xe4\xb8A\xf0\x90\x8d\r\nB")
 		return runes_are(c, 0, {0xFFFD, 'A', 0xFFFD}) && runes_are(c, 1, {'B'})
 	}},
-	{id = "core.utf8.overlong", spec = "an overlong form is not decoded: each byte of it is a U+FFFD (WHATWG Encoding UTF-8 decoder; Unicode 3.9 Table 3-8)",
-	 gap = "overlong forms are decoded (parser/utf8.odin)", run = proc(c: ^Ctx) -> bool {
+	{id = "core.utf8.overlong", spec = "an overlong form is not decoded: each byte of it is a U+FFFD (WHATWG Encoding UTF-8 decoder; Unicode 3.9 Table 3-8)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\xc0\xafA\xe0\x80\xafB")
 		return runes_are(c, 0, {0xFFFD, 0xFFFD, 'A', 0xFFFD, 0xFFFD, 0xFFFD, 'B'})
 	}},
-	{id = "core.utf8.surrogate", spec = "an encoded surrogate (ED A0..BF) is not decoded: three U+FFFD (WHATWG Encoding UTF-8 decoder; Unicode 3.9 Table 3-8)",
-	 gap = "surrogates are decoded (parser/utf8.odin)", run = proc(c: ^Ctx) -> bool {
+	{id = "core.utf8.surrogate", spec = "an encoded surrogate (ED A0..BF) is not decoded: three U+FFFD (WHATWG Encoding UTF-8 decoder; Unicode 3.9 Table 3-8)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\xed\xa0\x80A")
 		return runes_are(c, 0, {0xFFFD, 0xFFFD, 0xFFFD, 'A'})
 	}},
-	{id = "core.utf8.above-max", spec = "F4 90.. (above U+10FFFF) is not decoded: four U+FFFD (WHATWG Encoding UTF-8 decoder)",
-	 gap = "invalid bytes are dropped, not replaced (parser/utf8.odin)", run = proc(c: ^Ctx) -> bool {
+	{id = "core.utf8.above-max", spec = "F4 90.. (above U+10FFFF) is not decoded: four U+FFFD (WHATWG Encoding UTF-8 decoder)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\xf4\x90\x80\x80A")
 		return runes_are(c, 0, {0xFFFD, 0xFFFD, 0xFFFD, 0xFFFD, 'A'})
 	}},
-	{id = "core.utf8.cut-by-escape", spec = "an ESC inside a sequence ends it with U+FFFD and still starts the escape sequence (WHATWG Encoding UTF-8 decoder)",
-	 gap = "invalid bytes are dropped, not replaced (parser/utf8.odin)", run = proc(c: ^Ctx) -> bool {
+	{id = "core.utf8.cut-by-escape", spec = "an ESC inside a sequence ends it with U+FFFD and still starts the escape sequence (WHATWG Encoding UTF-8 decoder)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\xe4\x1b[1mA")
 		return runes_are(c, 0, {0xFFFD, 'A'}) && .Bold in at(c, 0, 1).style
 	}},

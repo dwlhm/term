@@ -275,6 +275,7 @@ parser_parse_byte :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker, 
 	// CAN/SUB cancel any escape sequence or control string in progress (DEC
 	// STD 070), so a stream that ends mid-sequence can be resynchronised.
 	if b == 0x18 || b == 0x1A {
+		if p.state == .Ground do _parser_utf8_interrupted(p, g, d)
 		_parser_abort_sequence(p)
 		return
 	}
@@ -286,10 +287,7 @@ parser_parse_byte :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker, 
 			return
 		}
 
-		if p.utf8_state != 0 {
-			p.utf8_state = 0
-			p.utf8_len = 0
-		}
+		_parser_utf8_interrupted(p, g, d)
 
 		switch b {
 		case 0x1B: // ESC
