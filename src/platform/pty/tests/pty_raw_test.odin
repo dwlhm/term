@@ -204,3 +204,30 @@ test_spawn_raw_does_not_claim_to_be_kitty :: proc(t: ^testing.T) {
 	pty.pty_hangup(master, pid)
 	posix.waitpid(posix.pid_t(pid), nil, {})
 }
+
+@(test)
+test_spawn_raw_sets_terms_identity :: proc(t: ^testing.T) {
+	// Terminal Baseline 2026 (Core 79, Modern 57/58): a spawned program finds
+	// TERM, COLORTERM and TERM_PROGRAM set by Term, whatever the holder
+	// inherited. TERM=xterm-256color names a terminfo entry every system ships;
+	// COLORTERM=truecolor is the de-facto signal for SGR 38;2 / 48;2.
+	keys := [3]cstring{"TERM", "COLORTERM", "TERM_PROGRAM"}
+	saved: [3]cstring
+	for k, i in keys {
+		if v := posix.getenv(k); v != nil do saved[i] = strings.clone_to_cstring(string(v), context.temp_allocator)
+		posix.setenv(k, "foreign", true)
+	}
+	defer for k, i in keys {
+		if saved[i] != nil do posix.setenv(k, saved[i], true)
+		else do posix.unsetenv(k)
+	}
+	cfg := pty.Pty_Config{shell = "/usr/bin/env", cols = 80, rows = 24}
+	master, pid, err := pty.pty_spawn_raw(cfg, {"END=1"})
+	testing.expect_value(t, err, pty.Pty_Error.None)
+	out := read_until(master, "END=1", 3000)
+	testing.expectf(t, slice_eq(env_values(out, "TERM"), {"xterm-256color"}), "TERM: %v", env_values(out, "TERM"))
+	testing.expectf(t, slice_eq(env_values(out, "COLORTERM"), {"truecolor"}), "COLORTERM: %v", env_values(out, "COLORTERM"))
+	testing.expectf(t, slice_eq(env_values(out, "TERM_PROGRAM"), {"term"}), "TERM_PROGRAM: %v", env_values(out, "TERM_PROGRAM"))
+	pty.pty_hangup(master, pid)
+	posix.waitpid(posix.pid_t(pid), nil, {})
+}
