@@ -165,7 +165,7 @@ Core 60, outside the baseline.
 | 33 | All-motion mouse (1003) | pass | `mouse.1003.hover` |
 | 34 | Focus tracking (1004) | pass | `focus.1004.in-out`, `focus.off` |
 | 35 | DECOM | pass | esctest DECSET_DECOM_Tests 3/3 |
-| 36 | IRM | gap | esctest SM_IRM fails; `decrqm.irm` pins IRM as permanently reset and must change when IRM lands |
+| 36 | IRM | pass | `irm.*` (insert, cut at the right edge and margin, wide characters, DECSTR/RIS, repaint), `decrqm.irm`; esctest SM_IRM, SM_IRM_TruncatesAtRightMargin, RM_IRM, DECRQM_ANSI_IRM |
 | 37 | DECCKM | pass | `xterm.decckm-up` |
 | 38 | DECKPAM | gap | `kkp.1.keypad`: there are no keypad keys in `Key`, so application keypad cannot be sent |
 | 39 | Alt screen legacy (?47) | pass | `47.switch`, `47.keeps-cursor` |

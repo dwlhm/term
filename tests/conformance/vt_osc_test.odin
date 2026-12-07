@@ -111,7 +111,7 @@ VT_MODES_CASES := [?]Case{
 		}
 		return true
 	}},
-	{id = "decrqm.irm", spec = "DECRQM 4 reports IRM: 2 reset at power-on, 1 after SM 4, 2 after RM 4 (ctlseqs DECRQM; esctest DECRQM_ANSI_IRM)", gap = "IRM is not modelled: DECRQM answers 4, permanently reset", run = proc(c: ^Ctx) -> bool {
+	{id = "decrqm.irm", spec = "DECRQM 4 reports IRM: 2 reset at power-on, 1 after SM 4, 2 after RM 4 (ctlseqs DECRQM; esctest DECRQM_ANSI_IRM)", run = proc(c: ^Ctx) -> bool {
 		if got := ask(c, "\x1b[4$p"); got != "\x1b[4;2$y" { c.why = fmt_q(got, "\x1b[4;2$y"); return false }
 		feed(c, "\x1b[4h")
 		if got := ask(c, "\x1b[4$p"); got != "\x1b[4;1$y" { c.why = fmt_q(got, "\x1b[4;1$y"); return false }

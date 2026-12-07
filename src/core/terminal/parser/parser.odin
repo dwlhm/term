@@ -69,6 +69,7 @@ parser_init :: proc(p: ^Parser, rows, cols: int) {
 	p.esc_charset_slot = 0
 	p.cursor_key_mode = false
 	p.keypad_app = false
+	p.insert_mode = false
 	p.origin_mode = false
 	p.autowrap = true
 	p.bracketed_paste = false

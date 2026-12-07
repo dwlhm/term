@@ -610,6 +610,8 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 					p.sync_output = true
 				}
 			}
+		} else if p.csi_prefix == 0 {
+			for idx in 0..<p.csi_count do if p.csi_params[idx] == 4 do p.insert_mode = true // IRM
 		}
 
 	case 'l': // RM - Reset Mode
@@ -661,6 +663,8 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 					p.sync_output = false
 				}
 			}
+		} else if p.csi_prefix == 0 {
+			for idx in 0..<p.csi_count do if p.csi_params[idx] == 4 do p.insert_mode = false // IRM
 		}
 
 	case 'q': // DECSCUSR or XTVERSION

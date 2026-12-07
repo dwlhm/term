@@ -127,6 +127,7 @@ _parser_soft_reset :: proc(p: ^Parser, g: ^grid.Grid) {
 	}
 	p.cursor_key_mode = false
 	p.keypad_app = false
+	p.insert_mode = false
 	p.origin_mode = false
 	p.autowrap = true
 	p.bracketed_paste = false
@@ -230,7 +231,7 @@ _parser_report_mode :: proc(p: ^Parser, mode: int) {
 		}
 	} else {
 		switch mode {
-		case 4: state = 4 // IRM is not modelled: permanently reset
+		case 4: state = p.insert_mode ? 1 : 2
 		case 20: state = 2
 		}
 	}

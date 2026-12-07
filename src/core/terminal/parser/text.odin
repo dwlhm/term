@@ -8,14 +8,15 @@ import uw "../../unicode_width"
 
 // _parser_print_ascii prints a run of printable ASCII. Each segment that fits
 // before the right margin is one grid write; a pending wrap, or autowrap off,
-// takes the per-character path for that byte (wrap, scroll, prompt rows).
+// takes the per-character path for that byte (wrap, scroll, prompt rows), as
+// does every byte in insert mode (IRM shifts the line per character).
 _parser_print_ascii :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker, text: []u8) {
 	_parser_mark_prompt_row(p, g)
 	has_h_margins := p.declrmm && (p.scroll_left > 0 || p.scroll_right < g.col_count - 1)
 	i := 0
 	for i < len(text) {
 		n := 0
-		if !has_h_margins && !p.cursor.pending_wrap && p.autowrap {
+		if !has_h_margins && !p.cursor.pending_wrap && p.autowrap && !p.insert_mode {
 			c := cell.cell_make(0, p.cursor.active_fg, p.cursor.active_bg, p.cursor.active_style, p.cursor.active_flags)
 			linked, dc := _parser_apply_link(p, c, p.cursor.direct_color)
 			n = grid.grid_write_ascii(g, d, p.cursor.row, p.cursor.col, text[i:], linked, dc)
@@ -247,6 +248,10 @@ _parser_put_char :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker, c
 		}
 	}
 	_parser_mark_prompt_row(p, g)
+
+	// IRM (ECMA-48 8.2.10): make room as ICH does, shifting the rest of the
+	// line right by the character's width; what passes the right margin is lost.
+	if p.insert_mode do _parser_ich(p, g, d, w)
 
 	// Wide character boundary sanitization prior to overwrite
 	_parser_sanitize_wide_boundary(g, d, p.cursor.row, p.cursor.col)

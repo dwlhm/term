@@ -456,29 +456,29 @@ BASELINE_MODERN_CASES := [?]Case{
 	// printed character shifts the cursor's character and the rest of the
 	// line right; characters pushed past the right margin are lost (esctest
 	// SMTests IRM, RMTests IRM). ------------------------------------------
-	{id = "irm.inserts", spec = "SM 4: a printed character shifts the line right (ECMA-48 8.2.10; esctest SM_IRM)", gap = "IRM is not implemented", run = proc(c: ^Ctx) -> bool {
+	{id = "irm.inserts", spec = "SM 4: a printed character shifts the line right (ECMA-48 8.2.10; esctest SM_IRM)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "abc\x1b[1;1H\x1b[4hX")
 		return row_is(c, 0, "Xabc")
 	}},
-	{id = "irm.inserts-run", spec = "SM 4: every character of a run is inserted, not only the first", gap = "IRM is not implemented", run = proc(c: ^Ctx) -> bool {
+	{id = "irm.inserts-run", spec = "SM 4: every character of a run is inserted, not only the first", run = proc(c: ^Ctx) -> bool {
 		feed(c, "abc\x1b[1;1H\x1b[4hXYZ")
 		row, col := cursor(c)
 		return row_is(c, 0, "XYZabc") && row == 0 && col == 3
 	}},
-	{id = "irm.truncates-at-right-edge", spec = "SM 4: the character pushed past the last column is lost, nothing wraps (VT510 IRM)", gap = "IRM is not implemented", run = proc(c: ^Ctx) -> bool {
+	{id = "irm.truncates-at-right-edge", spec = "SM 4: the character pushed past the last column is lost, nothing wraps (VT510 IRM)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "0123456789012345678901234567890123456789012345678901234567890123456789012345678Z")
 		feed(c, "\x1b[1;1H\x1b[4hX")
 		return row_is(c, 0, "X01", 0) && row_is(c, 0, "78", 78) && row_is(c, 1, " ")
 	}},
-	{id = "irm.truncates-at-right-margin", spec = "SM 4 with DECLRMM: the line is cut at the right margin (esctest SM_IRM_TruncatesAtRightMargin)", gap = "IRM is not implemented", run = proc(c: ^Ctx) -> bool {
+	{id = "irm.truncates-at-right-margin", spec = "SM 4 with DECLRMM: the line is cut at the right margin (esctest SM_IRM_TruncatesAtRightMargin)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[1;5Habcdef\x1b[?69h\x1b[5;10s\x1b[1;7H\x1b[4hX\x1b[?69l")
 		return row_is(c, 0, "abXcde ", 4)
 	}},
-	{id = "irm.wide-char-shifts-two", spec = "SM 4: a wide character inserts two columns, its width (terminal-unicode-core)", gap = "IRM is not implemented", run = proc(c: ^Ctx) -> bool {
+	{id = "irm.wide-char-shifts-two", spec = "SM 4: a wide character inserts two columns, its width (terminal-unicode-core)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "ab\x1b[1;1H\x1b[4h中")
 		return at(c, 0, 0).char == 0x4E2D && .Wide_Lead in at(c, 0, 0).flags && .Wide_Continuation in at(c, 0, 1).flags && row_is(c, 0, "ab", 2)
 	}},
-	{id = "irm.wide-char-cut-at-edge", spec = "SM 4: a wide character pushed half past the last column is erased whole, never left as half a character", gap = "IRM is not implemented", run = proc(c: ^Ctx) -> bool {
+	{id = "irm.wide-char-cut-at-edge", spec = "SM 4: a wide character pushed half past the last column is erased whole, never left as half a character", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[1;79H中\x1b[1;1H\x1b[4hX")
 		last := at(c, 0, 79)
 		if last.char == 0x4E2D || .Wide_Lead in last.flags || .Wide_Continuation in last.flags {
@@ -498,15 +498,15 @@ BASELINE_MODERN_CASES := [?]Case{
 		feed(c, "\x1b[4h\x1b[1;1HX\x1b[1;1HW\x1b[1;1H\x1b[4lYZ")
 		return row_is(c, 0, "YZ")
 	}},
-	{id = "irm.decstr-resets", spec = "DECSTR resets IRM to replace (VT510 DECSTR: IRM replace)", gap = "IRM is not implemented", run = proc(c: ^Ctx) -> bool {
+	{id = "irm.decstr-resets", spec = "DECSTR resets IRM to replace (VT510 DECSTR: IRM replace)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[4h\x1b[!p")
 		return expect_reply(c, "\x1b[4$p", "\x1b[4;2$y")
 	}},
-	{id = "irm.ris-resets", spec = "RIS resets IRM to replace (VT510 RIS: modes to their initial state)", gap = "IRM is not implemented", run = proc(c: ^Ctx) -> bool {
+	{id = "irm.ris-resets", spec = "RIS resets IRM to replace (VT510 RIS: modes to their initial state)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[4h\x1bc")
 		return expect_reply(c, "\x1b[4$p", "\x1b[4;2$y")
 	}},
-	{id = "irm.repaint", spec = "the repaint keeps IRM: a terminal rebuilt from it inserts as the session does", gap = "IRM is not implemented", run = proc(c: ^Ctx) -> bool {
+	{id = "irm.repaint", spec = "the repaint keeps IRM: a terminal rebuilt from it inserts as the session does", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[4h")
 		return strings.contains(paint(&c.sess.term), "\x1b[4h")
 	}},

@@ -23,6 +23,9 @@ _paint_surface_vt :: proc(t: ^Terminal, g: ^grid.Grid, p: ^parser.Parser, out: ^
 	_paint_dec_mode(out, 6, p.origin_mode)
 	_paint_dec_mode(out, 7, p.autowrap)
 	_paint_surface_cursor(t, g, p, out, pen)
+	// IRM after the last printed cell (the cursor may reprint one): DECSTR in
+	// the preamble left the receiver in replace mode.
+	if p.insert_mode do _paint_str(out, "\x1b[4h")
 }
 
 _paint_surface_cursor :: proc(t: ^Terminal, g: ^grid.Grid, p: ^parser.Parser, out: ^[dynamic]u8, pen: ^Paint_Pen) {
