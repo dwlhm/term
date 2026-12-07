@@ -128,6 +128,7 @@ _put_hints :: proc(w: Writer, h: ss.Ui_Hints) {
 	put_u8(w, u8(m.mouse.mode)); put_u8(w, u8(m.mouse.format))
 	put_bool(w, m.bracketed_paste); put_bool(w, m.report_focus)
 	put_u16(w, u16(h.focused_grid))
+	put_u8(w, m.key.modify_other_keys)
 }
 
 @(private = "file")

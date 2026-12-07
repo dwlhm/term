@@ -6,6 +6,7 @@ package input_encode
 // the same code.
 
 import "core:fmt"
+import parser "../parser"
 
 ENCODED_MAX :: 32
 
@@ -62,8 +63,14 @@ Key_Event :: struct {
 }
 
 Key_Modes :: struct {
-	app_cursor:  bool, // DECCKM: unmodified arrows as SS3
-	kitty_flags: u8,   // CSI > flags u
+	app_cursor:        bool, // DECCKM: unmodified arrows as SS3
+	kitty_flags:       u8,   // CSI > flags u
+	modify_other_keys: u8,   // xterm modifyOtherKeys (CSI > 4 ; Pv m): 0, 1 or 2
+}
+
+// key_modes: the modes the program reading parser p asked for.
+key_modes :: proc(p: ^parser.Parser) -> Key_Modes {
+	return {app_cursor = p.cursor_key_mode, kitty_flags = parser.parser_kitty_keyboard_flags(p), modify_other_keys = p.modify_other_keys}
 }
 
 // encode_key renders ev for a program in modes. ok = false: the key has no
@@ -89,6 +96,10 @@ encode_key :: proc(ev: Key_Event, modes: Key_Modes) -> (res: Encoded, ok: bool) 
 		if r, kitty_ok := _encode_kitty(ev, flags); kitty_ok do return r, true
 	}
 
+	if flags == 0 && modes.modify_other_keys != 0 {
+		if r, mok_ok := _encode_modify_other(ev, modes.modify_other_keys); mok_ok do return r, true
+	}
+
 	shift, alt, ctrl, super := .Shift in ev.mods, .Alt in ev.mods, .Ctrl in ev.mods, .Super in ev.mods
 	if super && !ctrl && !alt {
 		if r, super_ok := _encode_super(ev, shift); super_ok do return r, true
@@ -106,6 +117,53 @@ encode_key :: proc(ev: Key_Event, modes: Key_Modes) -> (res: Encoded, ok: bool) 
 	if r, edit_ok := _encode_edit(ev.key, xmod, shift); edit_ok do return r, true
 	if r, nav_ok := _encode_nav(ev.key, xmod); nav_ok do return r, true
 	return _encode_fn(ev.key, xmod)
+}
+
+// _encode_modify_other: xterm modifyOtherKeys with formatOtherKeys 0, CSI 27 ;
+// mod ; code ~, for the keys and modifiers xterm's input.c ModifyOtherKeys
+// modifies. Function, cursor and editing keys keep their own forms. Level 1
+// leaves keys with a well-known form alone: Control or Shift alone on a
+// letter-range key (Control+a is 0x01), Control alone on a key whose form is a
+// control character (Control-Space is NUL), and Backspace. Level 2 modifies
+// those too, except Backspace with Control alone. Shift alone on a character
+// key stays text (xterm only modifies it on Space, level 2). A letter's code is
+// its shifted keysym (Control+Shift+a is 65); other characters keep the
+// unshifted one, the layout's shifted symbol being unknown here. Super has no
+// bit in xterm's modifier parameter: such keys take Term's own forms.
+@(private = "file")
+_encode_modify_other :: proc(ev: Key_Event, level: u8) -> (res: Encoded, ok: bool) {
+	mods := ev.mods
+	if .Super in mods || mods == {} do return {}, false
+	shift_only, ctrl_only := mods == {.Shift}, mods == {.Ctrl}
+	modify: bool
+	code: int
+	#partial switch ev.key {
+	case .Enter:
+		code, modify = 13, true
+	case .Tab: // Shift+Tab is ISO_Left_Tab, CSI Z, unless another modifier joins
+		code, modify = 9, !shift_only
+	case .Escape: // ESC is a control character: level 1 keeps Shift or Control alone
+		code, modify = 27, level >= 2 || (!shift_only && mods - {.Ctrl} != {})
+	case .Backspace:
+		code, modify = 127, level >= 2 && mods - {.Ctrl} != {}
+	case .Char:
+		c := ev.char
+		if .Shift in mods && c >= 'a' && c <= 'z' do c -= 'a' - 'A'
+		code = int(c)
+		switch {
+		case shift_only:
+			modify = level >= 2 && c == ' '
+		case c >= 0x40 && c <= 0x7f: // IsControlInput: Control+letter has a control form
+			modify = level >= 2 || !ctrl_only
+		case c == ' ' && .Ctrl in mods: // IsControlAlias: Control-Space is NUL
+			modify = level >= 2 || mods - {.Ctrl} != {}
+		case:
+			modify = true
+		}
+	}
+	if !modify do return {}, false
+	xmod := 1 + (1 if .Shift in mods else 0) + (2 if .Alt in mods else 0) + (4 if .Ctrl in mods else 0)
+	return _fmt("\x1b[27;%d;%d~", xmod, code)
 }
 
 // _key_bound: a modified key Term maps to line editing (super/alt/ctrl below).

@@ -119,19 +119,19 @@ BASELINE_MODERN_CASES := [?]Case{
 	// 1 modifies other keys except those with well-known behaviour (Control+
 	// letter, Control-Space → NUL), 2 modifies them too. formatOtherKeys 0
 	// sends CSI 27 ; modifier ; code ~. Function keys are not affected.
-	{id = "mok.2.ctrl-letter", gap = "CSI > 4 ; Pv m is ignored: no modifyOtherKeys", spec = "modifyOtherKeys 2: Control+a is CSI 27;5;97 ~", run = proc(c: ^Ctx) -> bool {
+	{id = "mok.2.ctrl-letter", spec = "modifyOtherKeys 2: Control+a is CSI 27;5;97 ~", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>4;2m")
 		return is(c, key(c, .Char, 'a', {.Ctrl}), "\x1b[27;5;97~")
 	}},
-	{id = "mok.2.ctrl-space", gap = "CSI > 4 ; Pv m is ignored: no modifyOtherKeys", spec = "modifyOtherKeys 2 includes the exceptions of 1: Control-Space is CSI 27;5;32 ~", run = proc(c: ^Ctx) -> bool {
+	{id = "mok.2.ctrl-space", spec = "modifyOtherKeys 2 includes the exceptions of 1: Control-Space is CSI 27;5;32 ~", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>4;2m")
 		return is(c, key(c, .Char, ' ', {.Ctrl}), "\x1b[27;5;32~")
 	}},
-	{id = "mok.2.ctrl-digit", gap = "CSI > 4 ; Pv m is ignored: no modifyOtherKeys", spec = "modifyOtherKeys 2: Control+1 is CSI 27;5;49 ~", run = proc(c: ^Ctx) -> bool {
+	{id = "mok.2.ctrl-digit", spec = "modifyOtherKeys 2: Control+1 is CSI 27;5;49 ~", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>4;2m")
 		return is(c, key(c, .Char, '1', {.Ctrl}), "\x1b[27;5;49~")
 	}},
-	{id = "mok.2.ctrl-enter", gap = "CSI > 4 ; Pv m is ignored: no modifyOtherKeys", spec = "modifyOtherKeys 2: a modified Return is CSI 27;mod;13 ~", run = proc(c: ^Ctx) -> bool {
+	{id = "mok.2.ctrl-enter", spec = "modifyOtherKeys 2: a modified Return is CSI 27;mod;13 ~", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>4;2m")
 		return is(c, key(c, .Enter, 0, {.Ctrl}), "\x1b[27;5;13~")
 	}},
@@ -147,11 +147,11 @@ BASELINE_MODERN_CASES := [?]Case{
 		feed(c, "\x1b[>4;1m")
 		return is(c, key(c, .Char, ' ', {.Ctrl}), "\x00")
 	}},
-	{id = "mok.1.ctrl-alt-letter", gap = "CSI > 4 ; Pv m is ignored: no modifyOtherKeys", spec = "modifyOtherKeys 1: Control+Alt+a has no well-known form, CSI 27;7;97 ~", run = proc(c: ^Ctx) -> bool {
+	{id = "mok.1.ctrl-alt-letter", spec = "modifyOtherKeys 1: Control+Alt+a has no well-known form, CSI 27;7;97 ~", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>4;1m")
 		return is(c, key(c, .Char, 'a', {.Ctrl, .Alt}), "\x1b[27;7;97~")
 	}},
-	{id = "mok.1.ctrl-enter", gap = "CSI > 4 ; Pv m is ignored: no modifyOtherKeys", spec = "modifyOtherKeys 1: a modified Return is CSI 27;mod;13 ~", run = proc(c: ^Ctx) -> bool {
+	{id = "mok.1.ctrl-enter", spec = "modifyOtherKeys 1: a modified Return is CSI 27;mod;13 ~", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>4;1m")
 		return is(c, key(c, .Enter, 0, {.Ctrl}), "\x1b[27;5;13~")
 	}},

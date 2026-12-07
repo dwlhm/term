@@ -22,7 +22,7 @@ _every_record :: proc() -> ss.Frame {
 		styles = new_clone([2]ss.Style_Define{{id = 1}, {id = 2, style = {fg = {kind = .Rgb, rgb = {1, 2, 3}}, underline = .Curly, flags = {.Bold}}}}, context.temp_allocator)[:],
 		links = new_clone([1]ss.Link_Define{{id = 4, uri = "https://example.com"}}, context.temp_allocator)[:],
 		cursor = {row = 3, col = 4, shape = .Beam, visible = true},
-		hints = ss.Ui_Hints{mouse_captured = true, pointer = "text", default_fg = {9, 9, 9}, input_modes = {key = {app_cursor = true, kitty_flags = 3}, bracketed_paste = true}},
+		hints = ss.Ui_Hints{mouse_captured = true, pointer = "text", default_fg = {9, 9, 9}, input_modes = {key = {app_cursor = true, kitty_flags = 3, modify_other_keys = 2}, bracketed_paste = true}},
 		grids = new_clone([1]ss.Grid_Change{{op = .Create, desc = {id = 7, kind = .Popup, rect = {1, 2, 10, 3}, visible = true, title = "x", image = 42, fit = 1}}}, context.temp_allocator)[:],
 		images = new_clone([1]ss.Image_Define{{id = 1, width = 1, height = 1, hash = 42, anim = 3, loops = 2, current = 1, frames = img_frames[:]}}, context.temp_allocator)[:],
 		places = new_clone([1]ss.Placement{{id = 5, image = 1, line = 5, col = 2, cols = 2, rows = 1}}, context.temp_allocator)[:],
@@ -48,7 +48,7 @@ test_ss23_frame_round_trip :: proc(t: ^testing.T) {
 	testing.expect_value(t, string(_encoded(&back)), string(first))
 	testing.expect_value(t, back.views[0].changed[0].runs[1].text, "漢")
 	h, has := back.hints.?
-	testing.expect(t, has && h.input_modes.key.kitty_flags == 3 && h.pointer == "text", "hints survive")
+	testing.expect(t, has && h.input_modes.key.kitty_flags == 3 && h.input_modes.key.modify_other_keys == 2 && h.pointer == "text", "hints survive")
 	testing.expect_value(t, len(back.events), 4)
 	testing.expect(t, len(back.undefines) == 1 && back.images[0].frames[1].composition == 1 && back.images[0].loops == 2, "images survive")
 	testing.expect(t, len(back.grids) == 1 && back.grids[0].desc.image == 42 && back.grids[0].desc.fit == 1, "grid desc image and fit survive")

@@ -59,6 +59,7 @@ parser_init :: proc(p: ^Parser, rows, cols: int) {
 	p.sync_output = false
 	p.active_link = 0
 	p.kbd_depth = 0
+	p.modify_other_keys = 0
 	for i in 0..<len(p.kbd_flags) do p.kbd_flags[i] = 0
 	p.last_print = 0
 	for i in 0..<len(p.tab_stops) do p.tab_stops[i] = (i % 8 == 0)

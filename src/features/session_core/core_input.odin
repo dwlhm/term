@@ -55,7 +55,7 @@ core_input_for :: proc(t: ^terminal.Terminal, grid: ss.Grid_Id, input: ss.Input,
 }
 
 core_key_modes :: proc(p: ^parser.Parser) -> ie.Key_Modes {
-	return {app_cursor = p.cursor_key_mode, kitty_flags = parser.parser_kitty_keyboard_flags(p)}
+	return ie.key_modes(p)
 }
 
 // _encode_key: a key with no escape form is typed text when it is a character

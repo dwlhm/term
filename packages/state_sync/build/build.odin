@@ -190,7 +190,7 @@ _cursor :: proc(t: ^terminal.Terminal) -> ss.Cursor {
 _hints :: proc(t: ^terminal.Terminal) -> ss.Ui_Hints {
 	p := &t.parser
 	modes := ss.Input_Modes{
-		key = {app_cursor = p.cursor_key_mode, kitty_flags = terminal.terminal_kitty_keyboard_flags(t)},
+		key = ie.key_modes(p),
 		mouse = ie.mouse_modes(p),
 		bracketed_paste = p.bracketed_paste,
 		report_focus = p.report_focus,

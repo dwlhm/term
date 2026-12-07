@@ -138,6 +138,7 @@ _hints :: proc(b: ^ipc.Wire_Reader) -> (h: ss.Ui_Hints) {
 	m.mouse.format = parser.Mouse_Format(min(ipc.wr_u8(b), u8(max(parser.Mouse_Format))))
 	m.bracketed_paste, m.report_focus = ipc.wr_bool(b), ipc.wr_bool(b)
 	if b.off < len(b.buf) do h.focused_grid = ss.Grid_Id(ipc.wr_u16(b)) // tail field
+	if b.off < len(b.buf) do m.key.modify_other_keys = min(ipc.wr_u8(b), 2) // tail field
 	return
 }
 

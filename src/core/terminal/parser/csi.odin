@@ -85,6 +85,24 @@ _sgr_set_underline :: proc(p: ^Parser, style: cell.Underline_Style) {
 	_sgr_sync_underline_flag(p)
 }
 
+// _parser_set_key_modifier_options handles XTMODKEYS (CSI > Pp ; Pv m).
+// Term models resource Pp = 4, modifyOtherKeys: Pv 0, 1 or 2 sets it; an
+// omitted Pv (CSI > 4 m), or no parameters at all (CSI > m), resets it to its
+// initial value, off. Other resources (modifyCursorKeys …) and values are
+// ignored.
+_parser_set_key_modifier_options :: proc(p: ^Parser) {
+	if p.csi_count == 0 {
+		p.modify_other_keys = 0
+		return
+	}
+	if p.csi_params[0] != 4 do return
+	if p.csi_count < 2 {
+		p.modify_other_keys = 0
+		return
+	}
+	if v := p.csi_params[1]; v >= 0 && v <= 2 do p.modify_other_keys = u8(v)
+}
+
 _parser_emit_cpr :: proc(p: ^Parser, extended: bool) {
 	buf: [32]u8
 	r_buf: [16]u8
@@ -309,6 +327,10 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 		// XTMODKEYS (keyboard options), which clients such as OpenCode emit on
 		// startup. Treating its parameters as attributes would leave the whole
 		// screen underlined/bold.
+		if p.csi_prefix == '>' {
+			_parser_set_key_modifier_options(p)
+			return
+		}
 		if p.csi_prefix != 0 do return
 
 		if p.csi_count == 0 {

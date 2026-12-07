@@ -5,6 +5,7 @@ import terminal "../../core/terminal"
 import damage "../../core/terminal/damage"
 import grid "../../core/terminal/grid"
 import parser "../../core/terminal/parser"
+import ie "../../core/terminal/input_encode"
 import ss "../../../packages/state_sync"
 
 // session_pane_parts returns the active Grid, Damage_Tracker, and Parser for a
@@ -17,10 +18,10 @@ session_pane_parts :: proc(
 	return terminal.terminal_surface_parts(&sess.term, surface_id)
 }
 
-session_pane_key_modes :: proc(sess: ^Terminal_Session, surface_id: u16) -> (app_cursor: bool, kitty_flags: u8, ok: bool) {
+session_pane_key_modes :: proc(sess: ^Terminal_Session, surface_id: u16) -> (modes: ie.Key_Modes, ok: bool) {
 	_, _, p := session_pane_parts(sess, surface_id)
-	if p == nil do return false, 0, false
-	return p.cursor_key_mode, parser.parser_kitty_keyboard_flags(p), true
+	if p == nil do return {}, false
+	return ie.key_modes(p), true
 }
 
 // session_pane_scroll_offset returns a pointer to the scrollback offset for

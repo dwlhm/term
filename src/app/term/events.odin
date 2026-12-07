@@ -502,16 +502,12 @@ app_handle_key_down :: proc(app: ^Term_App, ev: sdl3.KeyboardEvent) {
 }
 
 // _encode_sdl_key encodes an SDL key for the target pane's parser, with the modes
-// it asked for (DECCKM, Kitty keyboard flags).
+// it asked for (DECCKM, Kitty keyboard flags, modifyOtherKeys).
 @(private = "file")
 _encode_sdl_key :: proc(sess: ^sess_feat.Terminal_Session, ev: sdl3.KeyboardEvent, kind: ie.Key_Event_Kind, surface_id: u16 = 0) -> (kev: ie.Key_Event, res: ie.Encoded, ok: bool) {
-	app_cur, k_flags, modes_ok := sess_feat.session_pane_key_modes(sess, surface_id)
+	modes, modes_ok := sess_feat.session_pane_key_modes(sess, surface_id)
 	if !modes_ok do return {}, {}, false
 	kev = sdl_key_event(ev.key, ev.mod, kind) or_return
-	modes := ie.Key_Modes{
-		app_cursor  = app_cur,
-		kitty_flags = k_flags,
-	}
 	res = ie.encode_key(kev, modes) or_return
 	return kev, res, true
 }

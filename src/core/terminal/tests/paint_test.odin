@@ -19,7 +19,7 @@ PAINT_SCENE_MAIN ::
 PAINT_SCENE_ALT ::
 	"\x1b[?1049h\x1b[H\x1b[2JALT \x1b[92;48;5;17mscreen\x1b[0m\r\nline2" +
 	"\x1b[2;5r\x1b[?6h\x1b[2;4H\x1b[1;38;2;9;8;7m" +
-	"\x1b[?1h\x1b=\x1b[?2004h\x1b[?1002h\x1b[?1006h\x1b[?1004h\x1b[>1u\x1b[>5u" +
+	"\x1b[?1h\x1b=\x1b[?2004h\x1b[?1002h\x1b[?1006h\x1b[?1004h\x1b[?1007l\x1b[>4;2m\x1b[>1u\x1b[>5u" +
 	"\x1b[6 q\x1b[?25l\x1b(0\x1b)A\x0e"
 
 _paint_scene :: proc(terminal: ^term.Terminal) {
@@ -86,6 +86,8 @@ _paint_expect_state_equal :: proc(t: ^testing.T, a, b: ^term.Terminal) {
 	testing.expect_value(t, pb.report_focus, pa.report_focus)
 	testing.expect_value(t, pb.kbd_depth, pa.kbd_depth)
 	testing.expect_value(t, pb.kbd_flags, pa.kbd_flags)
+	testing.expect_value(t, pb.modify_other_keys, pa.modify_other_keys)
+	testing.expect_value(t, pb.alternate_scroll_mode, pa.alternate_scroll_mode)
 	testing.expect_value(t, pb.charsets, pa.charsets)
 	testing.expect_value(t, pb.gl, pa.gl)
 	testing.expect_value(t, term.terminal_title(b), term.terminal_title(a))

@@ -190,6 +190,9 @@ Parser :: struct {
 	// The top of the stack is what key encoding must honour.
 	kbd_flags:        [16]u8,
 	kbd_depth:        u8,
+	// xterm modifyOtherKeys (CSI > 4 ; Pv m): 0 off, 1 or 2. Kitty flags,
+	// when set, take precedence over it.
+	modify_other_keys: u8,
 	tab_stops:        [256]bool,
 	last_print:       rune,
 	cursor_key_mode:  bool, // DECCKM (?1)
