@@ -129,6 +129,8 @@ _put_hints :: proc(w: Writer, h: ss.Ui_Hints) {
 	put_bool(w, m.bracketed_paste); put_bool(w, m.report_focus)
 	put_u16(w, u16(h.focused_grid))
 	put_u8(w, m.key.modify_other_keys)
+	put_u8(w, transmute(u8)h.colors_set)
+	for b in h.cursor_color do put_u8(w, b)
 }
 
 @(private = "file")

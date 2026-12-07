@@ -62,3 +62,28 @@ test_theme_256_colour_indices_render_their_own_colour :: proc(t: ^testing.T) {
 	dc.underline = {mode = .Palette, index = 202}
 	testing.expect_value(t, render_terminal._terminal_renderer_underline_rgb(dc, fg), render_terminal.palette_color_256(202))
 }
+
+// OSC 10 colours the cells drawn in the default foreground (palette 7, what
+// SGR 39 leaves), bold ones too, and nothing an SGR colour picked.
+@test
+test_theme_osc10_foreground_recolors_default_cells :: proc(t: ^testing.T) {
+	render_terminal.init_palette_colors()
+	green := [4]f32{0, 1, 0, 1}
+
+	fg, _ := render_terminal._terminal_renderer_resolve_colors(cell.Semantic_Cell{fg = 7}, {}, false, ui.COLOR_PANE_BG, true, green)
+	testing.expect_value(t, fg, green)
+	fg, _ = render_terminal._terminal_renderer_resolve_colors(cell.Semantic_Cell{fg = 7, style = {.Bold}}, {}, false, ui.COLOR_PANE_BG, true, green)
+	testing.expect_value(t, fg, green)
+
+	fg, _ = render_terminal._terminal_renderer_resolve_colors(cell.Semantic_Cell{fg = 1}, {}, false, ui.COLOR_PANE_BG, true, green)
+	testing.expect_value(t, fg, render_terminal.PALETTE_PRECOMPUTED[1])
+	direct := cell.Direct_Color{fg = {255, 0, 0}, has_fg = true}
+	fg, _ = render_terminal._terminal_renderer_resolve_colors(cell.Semantic_Cell{fg = 7, flags = {.Has_Direct_Color}}, direct, false, ui.COLOR_PANE_BG, true, green)
+	testing.expect_value(t, fg, [4]f32{1, 0, 0, 1})
+
+	// Without OSC 10 the palette draws it, bold brightening to 15 as before.
+	fg, _ = render_terminal._terminal_renderer_resolve_colors(cell.Semantic_Cell{fg = 7}, {}, false, ui.COLOR_PANE_BG, true)
+	testing.expect_value(t, fg, render_terminal.PALETTE_PRECOMPUTED[7])
+	fg, _ = render_terminal._terminal_renderer_resolve_colors(cell.Semantic_Cell{fg = 7, style = {.Bold}}, {}, false, ui.COLOR_PANE_BG, true)
+	testing.expect_value(t, fg, render_terminal.PALETTE_PRECOMPUTED[15])
+}

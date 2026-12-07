@@ -22,7 +22,8 @@ _every_record :: proc() -> ss.Frame {
 		styles = new_clone([2]ss.Style_Define{{id = 1}, {id = 2, style = {fg = {kind = .Rgb, rgb = {1, 2, 3}}, underline = .Curly, flags = {.Bold}}}}, context.temp_allocator)[:],
 		links = new_clone([1]ss.Link_Define{{id = 4, uri = "https://example.com"}}, context.temp_allocator)[:],
 		cursor = {row = 3, col = 4, shape = .Beam, visible = true},
-		hints = ss.Ui_Hints{mouse_captured = true, pointer = "text", default_fg = {9, 9, 9}, input_modes = {key = {app_cursor = true, kitty_flags = 3, modify_other_keys = 2}, bracketed_paste = true}},
+		hints = ss.Ui_Hints{mouse_captured = true, pointer = "text", default_fg = {9, 9, 9}, input_modes = {key = {app_cursor = true, kitty_flags = 3, modify_other_keys = 2}, bracketed_paste = true},
+			colors_set = {.Foreground, .Cursor}, cursor_color = {4, 5, 6}},
 		grids = new_clone([1]ss.Grid_Change{{op = .Create, desc = {id = 7, kind = .Popup, rect = {1, 2, 10, 3}, visible = true, title = "x", image = 42, fit = 1}}}, context.temp_allocator)[:],
 		images = new_clone([1]ss.Image_Define{{id = 1, width = 1, height = 1, hash = 42, anim = 3, loops = 2, current = 1, frames = img_frames[:]}}, context.temp_allocator)[:],
 		places = new_clone([1]ss.Placement{{id = 5, image = 1, line = 5, col = 2, cols = 2, rows = 1}}, context.temp_allocator)[:],
@@ -49,6 +50,7 @@ test_ss23_frame_round_trip :: proc(t: ^testing.T) {
 	testing.expect_value(t, back.views[0].changed[0].runs[1].text, "漢")
 	h, has := back.hints.?
 	testing.expect(t, has && h.input_modes.key.kitty_flags == 3 && h.input_modes.key.modify_other_keys == 2 && h.pointer == "text", "hints survive")
+	testing.expect(t, h.colors_set == {.Foreground, .Cursor} && h.default_fg == {9, 9, 9} && h.cursor_color == {4, 5, 6}, "dynamic colours survive")
 	testing.expect_value(t, len(back.events), 4)
 	testing.expect(t, len(back.undefines) == 1 && back.images[0].frames[1].composition == 1 && back.images[0].loops == 2, "images survive")
 	testing.expect(t, len(back.grids) == 1 && back.grids[0].desc.image == 42 && back.grids[0].desc.fit == 1, "grid desc image and fit survive")
@@ -82,6 +84,49 @@ test_ss23_unknown_and_truncated :: proc(t: ^testing.T) {
 	testing.expect(t, wire.decode_frame(out[:], &back, context.temp_allocator), "an unknown record is skipped")
 	testing.expect_value(t, back.seq, ss.Seq(1))
 	testing.expect(t, !wire.decode_frame(out[:len(out) - 2], &back, context.temp_allocator), "a cut message is refused")
+}
+
+// _hints_frame: a frame whose HINTS record holds the fields an older core
+// wrote, up to modifyOtherKeys, then `tail` (bytes a newer core adds).
+@(private = "file")
+_hints_frame :: proc(tail: []u8) -> []u8 {
+	out := make([dynamic]u8, context.temp_allocator)
+	f := ss.Frame{seq = 1, epoch = 1}
+	wire.encode_frame(&f, &out)
+	w := wire.Writer{&out}
+	at := wire.begin_record(w, wire.REC_HINTS)
+	wire.put_bool(w, false); wire.put_bool(w, false); wire.put_bool(w, false)
+	wire.put_str(w, "")
+	for _ in 0..<6 do wire.put_u8(w, 7) // default fg, default bg
+	wire.put_u8(w, 0)                    // lines per wheel step
+	wire.put_bool(w, false); wire.put_u8(w, 0); wire.put_u8(w, 0); wire.put_u8(w, 0)
+	wire.put_bool(w, false); wire.put_bool(w, false)
+	wire.put_u16(w, 0) // focused grid
+	wire.put_u8(w, 1)  // modifyOtherKeys
+	append(&out, ..tail)
+	wire.end_record(w, at)
+	return out[:]
+}
+
+// The dynamic colours are tail fields: a frame from a core without them sets
+// none (its default fg/bg bytes are not colours), and bytes after them are
+// skipped (a newer core's fields).
+@(test)
+test_ss23_hints_dynamic_color_tail :: proc(t: ^testing.T) {
+	back: ss.Frame
+	if !testing.expect(t, wire.decode_frame(_hints_frame({}), &back, context.temp_allocator), "an older core's hints decode") do return
+	h, has := back.hints.?
+	testing.expect(t, has && h.input_modes.key.modify_other_keys == 1 && h.colors_set == {}, "no colour is set by an older core")
+
+	newer := []u8{0b111, 1, 2, 3, 0xaa, 0xbb} // all three set, cursor 1/2/3, then a future field
+	if !testing.expect(t, wire.decode_frame(_hints_frame(newer), &back, context.temp_allocator), "a newer core's hints decode") do return
+	h, has = back.hints.?
+	testing.expect(t, has && h.colors_set == {.Foreground, .Background, .Cursor} && h.cursor_color == {1, 2, 3} && h.default_bg == {7, 7, 7}, "colours read, the future field skipped")
+
+	unknown_bits := []u8{0xf8 | 0b010, 0, 0, 0} // bits a later version may define
+	if !testing.expect(t, wire.decode_frame(_hints_frame(unknown_bits), &back, context.temp_allocator), "unknown colour bits decode") do return
+	h, _ = back.hints.?
+	testing.expect(t, h.colors_set == {.Background}, "unknown colour bits are dropped")
 }
 
 @(test)

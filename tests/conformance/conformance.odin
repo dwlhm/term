@@ -13,7 +13,7 @@ package conformance
 // input it needs does not exist), so it always counts as a gap.
 //
 // The suites drive a real Terminal_Session (what the session core runs for
-// every pane), so handlers a session registers (OSC 7, 10/11, 133 …) are in
+// every pane), so handlers a session registers (OSC 7, 22, 133 …) are in
 // scope, not only the bare Terminal.
 
 import "core:fmt"

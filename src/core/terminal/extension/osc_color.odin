@@ -4,18 +4,22 @@ import "core:fmt"
 import "core:strings"
 
 Osc_Color_Responder :: #type proc(term: rawptr, response: []u8) -> bool
-Osc_Color_Callback  :: #type proc(user_data: rawptr, r, g, b: f32)
-Osc_Reset_Callback  :: #type proc(user_data: rawptr)
+
+// Dynamic_Color: the xterm dynamic colours Term takes (ctlseqs OSC Ps = 10
+// text foreground, 11 text background, 12 text cursor; Ps + 100 resets one).
+Dynamic_Color     :: enum u8 { Foreground, Background, Cursor }
+Dynamic_Color_Set :: bit_set[Dynamic_Color; u8]
+
+// Dynamic_Colors: what programs set. A colour outside `set` is the viewer's
+// own (its theme); rgb is meaningful only inside it.
+Dynamic_Colors :: struct {
+	rgb: [Dynamic_Color][3]u8,
+	set: Dynamic_Color_Set,
+}
 
 Osc_Color_Config :: struct {
-	responder:    Osc_Color_Responder,
-	on_bg_change: Osc_Color_Callback,
-	on_bg_reset:  Osc_Reset_Callback,
-	user_data:    rawptr,
-	// bg: the background a program set with OSC 11 (and the session applied),
-	// so a query answers what is shown; cleared by OSC 111.
-	bg:           [3]u8,
-	has_bg:       bool,
+	responder: Osc_Color_Responder,
+	colors:    Dynamic_Colors,
 }
 
 // Default colors: foreground light grey/white, background dark slate #14161b.
@@ -80,50 +84,57 @@ _parse_color_spec :: proc(spec: string) -> (rgb: [3]u16, ok: bool) {
 	return {}, false
 }
 
-// _parse_color_payload: Term keeps 8 bits per component, the high byte of
-// the 16-bit value; a query answers that byte repeated (0xf0 → f0f0).
-_parse_color_payload :: proc(payload: string) -> (r, g, b: f32, ok: bool) {
-	rgb := _parse_color_spec(strings.trim_space(payload)) or_return
-	return f32(rgb[0] >> 8) / 255.0, f32(rgb[1] >> 8) / 255.0, f32(rgb[2] >> 8) / 255.0, true
+// _parse_color_rgb8: Term keeps 8 bits per component, the high byte of the
+// 16-bit value; a query answers that byte repeated (0xf0 → f0f0).
+_parse_color_rgb8 :: proc(payload: string) -> (rgb: [3]u8, ok: bool) {
+	wide := _parse_color_spec(strings.trim_space(payload)) or_return
+	return {u8(wide[0] >> 8), u8(wide[1] >> 8), u8(wide[2] >> 8)}, true
 }
 
-// osc_color_handler handles OSC 10 (foreground color query), OSC 11 (background color query/set),
-// OSC 12 (cursor color query) and the resets OSC 110, 111 and 112.
-// The viewer draws no foreground or cursor colour a program sets, so OSC 10/12
-// set nothing and answer the default, and OSC 110/112 have nothing to undo.
-// A query is answered with the terminator it used (xterm ctlseqs).
+// osc_dynamic_color maps an OSC id to the colour it sets or queries (10, 11,
+// 12) or resets (110, 111, 112).
+osc_dynamic_color :: proc(osc_id: int) -> (which: Dynamic_Color, reset: bool, ok: bool) {
+	switch osc_id {
+	case 10:  return .Foreground, false, true
+	case 11:  return .Background, false, true
+	case 12:  return .Cursor, false, true
+	case 110: return .Foreground, true, true
+	case 111: return .Background, true, true
+	case 112: return .Cursor, true, true
+	}
+	return {}, false, false
+}
+
+@(private = "file")
+DEFAULT_BODIES := [Dynamic_Color]string{
+	.Foreground = DEFAULT_OSC_FG_BODY,
+	.Background = DEFAULT_OSC_BG_BODY,
+	.Cursor     = DEFAULT_OSC_CURSOR_BODY,
+}
+
+// osc_color_handler handles the dynamic colours (ctlseqs "Operating System
+// Commands", Ps = 10, 11, 12 and 110, 111, 112): Pt "?" answers the colour in
+// the form that sets it, an XParseColor spec sets it, and Ps + 100 resets it
+// to the default. A query is answered with the terminator it used. One colour
+// per control: the multi-parameter form (OSC 10 ; fg ; bg) is not read.
 osc_color_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term: rawptr, terminator: string) -> bool {
 	cfg := (^Osc_Color_Config)(user_data)
 	if cfg == nil do return false
+	which, reset := osc_dynamic_color(osc_id) or_return
+	c := &cfg.colors
 
-	if osc_id == 110 || osc_id == 112 do return true
-
-	if osc_id == 111 {
-		cfg.has_bg = false
-		if cfg.on_bg_reset != nil {
-			cfg.on_bg_reset(cfg.user_data)
-			return true
-		}
-		return false
+	if reset {
+		c.set -= {which}
+		return true
 	}
 
-	// Applications query color using payload "?"
 	if strings.has_prefix(payload, "?") {
 		if cfg.responder == nil do return false
-		body: string
+		body := DEFAULT_BODIES[which]
 		body_buf: [32]u8
-		switch {
-		case osc_id == 10:
-			body = DEFAULT_OSC_FG_BODY
-		case osc_id == 12:
-			body = DEFAULT_OSC_CURSOR_BODY
-		case osc_id == 11 && cfg.has_bg:
-			body = fmt.bprintf(body_buf[:], "11;rgb:%02x%02x/%02x%02x/%02x%02x",
-				cfg.bg[0], cfg.bg[0], cfg.bg[1], cfg.bg[1], cfg.bg[2], cfg.bg[2])
-		case osc_id == 11:
-			body = DEFAULT_OSC_BG_BODY
-		case:
-			return false
+		if which in c.set {
+			v := c.rgb[which]
+			body = fmt.bprintf(body_buf[:], "%d;rgb:%02x%02x/%02x%02x/%02x%02x", osc_id, v[0], v[0], v[1], v[1], v[2], v[2])
 		}
 		buf: [64]u8
 		resp := osc_reply(buf[:], body, terminator)
@@ -131,14 +142,8 @@ osc_color_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term:
 		return cfg.responder(term, resp)
 	}
 
-	// Applications set background color via OSC 11
-	if osc_id == 11 && cfg.on_bg_change != nil {
-		if r, g, b, ok := _parse_color_payload(payload); ok {
-			cfg.bg, cfg.has_bg = {u8(r * 255 + 0.5), u8(g * 255 + 0.5), u8(b * 255 + 0.5)}, true
-			cfg.on_bg_change(cfg.user_data, r, g, b)
-			return true
-		}
-	}
-
-	return false
+	rgb := _parse_color_rgb8(payload) or_return
+	c.rgb[which] = rgb
+	c.set += {which}
+	return true
 }

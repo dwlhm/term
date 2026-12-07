@@ -42,6 +42,7 @@ _encode_cell :: proc(
 	row: ^grid.Row, c: int, lig_char: u32, x_pos, y_pos, cell_w, cell_h: f32,
 	active_bg, hover_openable_bg, hover_blocked_bg: [4]f32,
 	is_selected, is_hovered, hover_blocked, is_focused: bool,
+	default_fg: Maybe([4]f32),
 ) {
 	cell_val := row.cells[c]
 	if .Wide_Continuation in cell_val.flags && c > 0 && .Wide_Lead in row.cells[c - 1].flags do return
@@ -51,7 +52,7 @@ _encode_cell :: proc(
 
 	ch, is_wide, is_italic, is_bold := cell_val.char, .Wide_Lead in cell_val.flags, .Italic in cell_style, .Bold in cell_style
 	gw := cell_w * 2.0 if is_wide else cell_w
-	fg, bg := _terminal_renderer_resolve_colors(cell_val, dc, is_selected, active_bg, is_focused)
+	fg, bg := _terminal_renderer_resolve_colors(cell_val, dc, is_selected, active_bg, is_focused, default_fg)
 	if is_hovered do bg = hover_blocked_bg if hover_blocked else hover_openable_bg
 	if !((.Has_Direct_Color in cell_val.flags && dc.has_bg) || cell_val.bg != 0 || is_selected || is_hovered || (.Invert in cell_val.style)) do bg = {0, 0, 0, 0}
 	if .Hidden in cell_val.style do fg = bg
@@ -157,6 +158,8 @@ terminal_renderer_encode :: proc(
 
 	t_start := time.tick_now()
 	active_bg := _terminal_renderer_resolve_active_bg(term, scroll_offset, has_custom_bg, custom_bg, is_focused, pane_opacity)
+	default_fg: Maybe([4]f32)
+	if program_fg, ok := core_terminal.terminal_dynamic_color_f32(term, .Foreground); ok do default_fg = program_fg
 
 	instance.instance_renderer_begin(&r.inst_rend)
 	instance.instance_renderer_begin(&r.emoji_rend)
@@ -215,7 +218,7 @@ terminal_renderer_encode :: proc(
 				row_chars[c] if c < 512 else 0,
 				x_pos, y_pos, cell_w, cell_h,
 				active_bg, hover_openable_bg, hover_blocked_bg,
-				is_sel, is_hov, hover.blocked, is_focused,
+				is_sel, is_hov, hover.blocked, is_focused, default_fg,
 			)
 		}
 	}

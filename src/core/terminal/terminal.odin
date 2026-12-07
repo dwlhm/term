@@ -49,7 +49,10 @@ Terminal :: struct {
 	retarget:           bool,
 	notify_ctx:         extension.Osc_Notify_Context,
 	clipboard_ctx:      extension.Osc_52_Context,
-	on_clear:           proc(user: rawptr, mode: int),
+	// colors: the dynamic colours programs set (OSC 10/11/12, reset by
+	// 110/111/112). The core parses them; a viewer gets them in frames.
+	colors:             extension.Osc_Color_Config,
+	on_clear:          proc(user: rawptr, mode: int),
 	on_alt_screen:      proc(user: rawptr, enter: bool),
 	user_data:          rawptr,
 	// session_id is the core id of the session this Terminal serves; it scopes
@@ -88,6 +91,7 @@ terminal_init :: proc(t: ^Terminal, rows, cols: int, allocator: runtime.Allocato
 	t.parser.user_data = rawptr(t)
 	t.parser.stop = &t.retarget
 	_terminal_events_init(t)
+	t.colors.responder = terminal_emit_response
 	t.root_cell_rect = {0, 0, t.cols, t.rows}
 	t.root_norm_rect = {0, 0, 1, 1}
 }
@@ -165,7 +169,23 @@ _terminal_on_osc :: proc(user_data: rawptr, osc_id: int, payload: string, termin
 		return _terminal_handle_osc_surface(t, payload, terminator)
 	}
 	if extension.registry_dispatch_osc(&t.extensions, osc_id, payload, user_data, terminator) do return true
+	if _, _, is_color := extension.osc_dynamic_color(osc_id); is_color {
+		return extension.osc_color_handler(&t.colors, osc_id, payload, user_data, terminator)
+	}
 	return _terminal_events_osc(t, osc_id, payload, user_data, terminator)
+}
+
+// terminal_dynamic_color: the colour a program set with OSC 10/11/12, as
+// 8-bit RGB; ok = false when none is set and the viewer's own is drawn.
+terminal_dynamic_color :: proc(t: ^Terminal, which: extension.Dynamic_Color) -> (rgb: [3]u8, ok: bool) {
+	if t == nil || which not_in t.colors.colors.set do return {}, false
+	return t.colors.colors.rgb[which], true
+}
+
+// terminal_dynamic_color_f32: terminal_dynamic_color as an opaque RGBA colour.
+terminal_dynamic_color_f32 :: proc(t: ^Terminal, which: extension.Dynamic_Color) -> (color: [4]f32, ok: bool) {
+	rgb := terminal_dynamic_color(t, which) or_return
+	return {f32(rgb[0]) / 255, f32(rgb[1]) / 255, f32(rgb[2]) / 255, 1}, true
 }
 
 _terminal_on_csi :: proc(user_data: rawptr, cmd: rune, params: []int) -> bool {

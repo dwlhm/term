@@ -19,6 +19,7 @@ import "core:testing"
 import ss "../../packages/state_sync"
 import terminal "../../src/core/terminal"
 import cell "../../src/core/terminal/cell"
+import extension "../../src/core/terminal/extension"
 import ie "../../src/core/terminal/input_encode"
 import core "../../src/features/session_core"
 import session "../../src/features/session"
@@ -288,8 +289,7 @@ BASELINE_MODERN_CASES := [?]Case{
 		if got != before || len(got) < 9 || got[:9] != "\x1b]12;rgb:" do c.why = fmt_q(got, before)
 		return got == before && len(got) >= 9 && got[:9] == "\x1b]12;rgb:"
 	}},
-	{id = "osc12.query-after-set", spec = "OSC 12 ; ? answers the cursor colour OSC 12 set (ctlseqs: Ps = 12 text cursor color)",
-	 gap = "the viewer draws its theme's cursor colour, not one a program sets: OSC 12 sets nothing and answers the default", run = proc(c: ^Ctx) -> bool {
+	{id = "osc12.query-after-set", spec = "OSC 12 ; ? answers the cursor colour OSC 12 set (ctlseqs: Ps = 12 text cursor color)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]12;rgb:ff/00/00\x1b\\")
 		return expect_reply(c, "\x1b]12;?\x1b\\", "\x1b]12;rgb:ffff/0000/0000\x1b\\")
 	}},
@@ -301,71 +301,117 @@ BASELINE_MODERN_CASES := [?]Case{
 	// "Ps = 1 0 -> Change VT100 text foreground color to Pt", "Ps = 1 2 ->
 	// Change text cursor color to Pt", "The dynamic colors can also be reset
 	// to their default (resource) values: Ps = 1 1 0 … 1 1 2".
-	{id = "osc110.undoes-set", spec = "OSC 110 undoes an OSC 10 set: the answer goes from the set colour back to the default",
-	 gap = "OSC 10 sets nothing, so there is nothing to undo", run = proc(c: ^Ctx) -> bool {
+	{id = "osc110.undoes-set", spec = "OSC 110 undoes an OSC 10 set: the answer goes from the set colour back to the default", run = proc(c: ^Ctx) -> bool {
 		before := ask(c, "\x1b]10;?\x1b\\")
 		feed(c, "\x1b]10;rgb:00/ff/00\x1b\\")
 		if !expect_reply(c, "\x1b]10;?\x1b\\", "\x1b]10;rgb:0000/ffff/0000\x1b\\") do return false
 		feed(c, "\x1b]110\x1b\\")
 		return expect_reply(c, "\x1b]10;?\x1b\\", before)
 	}},
-	{id = "osc112.undoes-set", spec = "OSC 112 undoes an OSC 12 set: the answer goes from the set colour back to the default",
-	 gap = "OSC 12 sets nothing, so there is nothing to undo", run = proc(c: ^Ctx) -> bool {
+	{id = "osc112.undoes-set", spec = "OSC 112 undoes an OSC 12 set: the answer goes from the set colour back to the default", run = proc(c: ^Ctx) -> bool {
 		before := ask(c, "\x1b]12;?\x1b\\")
 		feed(c, "\x1b]12;rgb:ff/00/00\x1b\\")
 		if !expect_reply(c, "\x1b]12;?\x1b\\", "\x1b]12;rgb:ffff/0000/0000\x1b\\") do return false
 		feed(c, "\x1b]112\x1b\\")
 		return expect_reply(c, "\x1b]12;?\x1b\\", before)
 	}},
-	{id = "osc110.keeps-cursor", spec = "OSC 110 resets the foreground only: a set cursor colour stays",
-	 gap = "OSC 12 sets nothing", run = proc(c: ^Ctx) -> bool {
+	{id = "osc110.keeps-cursor", spec = "OSC 110 resets the foreground only: a set cursor colour stays", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]10;rgb:00/ff/00\x1b\\\x1b]12;rgb:ff/00/00\x1b\\\x1b]110\x1b\\")
 		return expect_reply(c, "\x1b]12;?\x1b\\", "\x1b]12;rgb:ffff/0000/0000\x1b\\")
 	}},
-	{id = "osc10.bel-after-set", spec = "a BEL query of a set foreground answers OSC 10 ; rgb:… BEL (the query's terminator, as OSC 11)",
-	 gap = "OSC 10 sets nothing; the answer is fixed", run = proc(c: ^Ctx) -> bool {
+	{id = "osc10.bel-after-set", spec = "a BEL query of a set foreground answers OSC 10 ; rgb:… BEL (the query's terminator, as OSC 11)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]10;rgb:12/34/56\x07")
 		return expect_reply(c, "\x1b]10;?\x07", "\x1b]10;rgb:1212/3434/5656\x07")
 	}},
-	{id = "osc12.sharp-form", spec = "OSC 12 reads XParseColor #RRGGBB as OSC 11 does", gap = "OSC 12 sets nothing; the answer is fixed", run = proc(c: ^Ctx) -> bool {
+	{id = "osc12.sharp-form", spec = "OSC 12 reads XParseColor #RRGGBB as OSC 11 does", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]12;#ea7552\x1b\\")
 		return expect_reply(c, "\x1b]12;?\x1b\\", "\x1b]12;rgb:eaea/7575/5252\x1b\\")
 	}},
 	// The colours a program sets are drawn by the viewer, which sees the core
 	// only through state-sync frames: they must travel in them.
-	{id = "osc11.reaches-viewer", spec = "an OSC 11 background set in the core is the viewer's background",
-	 gap = "frames carry no dynamic colour: the viewer keeps its theme background", run = proc(c: ^Ctx) -> bool {
+	{id = "osc11.reaches-viewer", spec = "an OSC 11 background set in the core is the viewer's background", run = proc(c: ^Ctx) -> bool {
+		v: Viewer
+		viewer_open(&v)
+		defer viewer_close(&v)
 		feed(c, "\x1b]11;rgb:12/34/56\x1b\\")
-		v := viewer_of(c)
-		defer session.session_destroy(v)
-		return v.has_custom_bg && v.custom_bg == {f32(0x12) / 255, f32(0x34) / 255, f32(0x56) / 255, 1}
+		viewer_push(c, &v)
+		return viewer_color(c, &v, .Background, {0x12, 0x34, 0x56})
 	}},
-	{id = "osc10.reaches-viewer", spec = "an OSC 10 foreground set in the core is the viewer's default foreground",
-	 gap = "frames carry no dynamic colour and the API cannot read a viewer's foreground", run = nil},
-	{id = "osc12.reaches-viewer", spec = "an OSC 12 cursor colour set in the core is the viewer's cursor colour",
-	 gap = "frames carry no dynamic colour and the API cannot read a viewer's cursor colour", run = nil},
-	{id = "osc110.reaches-viewer", spec = "OSC 110/111/112 in the core return the viewer to its own colours",
-	 gap = "frames carry no dynamic colour", run = nil},
+	{id = "osc10.reaches-viewer", spec = "an OSC 10 foreground set in the core is the viewer's default foreground", run = proc(c: ^Ctx) -> bool {
+		v: Viewer
+		viewer_open(&v)
+		defer viewer_close(&v)
+		feed(c, "\x1b]10;rgb:ab/cd/ef\x1b\\")
+		viewer_push(c, &v)
+		return viewer_color(c, &v, .Foreground, {0xab, 0xcd, 0xef})
+	}},
+	{id = "osc12.reaches-viewer", spec = "an OSC 12 cursor colour set in the core is the viewer's cursor colour", run = proc(c: ^Ctx) -> bool {
+		v: Viewer
+		viewer_open(&v)
+		defer viewer_close(&v)
+		feed(c, "\x1b]12;#ff8000\x1b\\")
+		viewer_push(c, &v)
+		return viewer_color(c, &v, .Cursor, {0xff, 0x80, 0x00})
+	}},
+	{id = "osc110.reaches-viewer", spec = "OSC 110/111/112 in the core return the viewer to its own colours", run = proc(c: ^Ctx) -> bool {
+		v: Viewer
+		viewer_open(&v)
+		defer viewer_close(&v)
+		feed(c, "\x1b]10;#010203\x1b\\\x1b]11;#040506\x1b\\\x1b]12;#070809\x1b\\")
+		viewer_push(c, &v)
+		if !viewer_color(c, &v, .Cursor, {7, 8, 9}) do return false
+		feed(c, "\x1b]110\x1b\\\x1b]111\x1b\\\x1b]112\x1b\\")
+		viewer_push(c, &v)
+		for which in extension.Dynamic_Color {
+			if _, set := terminal.terminal_dynamic_color(&v.sess.term, which); set {
+				c.why = fmt.tprintf("%v still set in the viewer", which)
+				return false
+			}
+		}
+		return true
+	}},
 }
 
-// viewer_of: a viewer session showing c's core session through one state-sync
-// frame, built, encoded and decoded as a core and a viewer do.
+// Viewer: a viewer session showing c's core session through state-sync
+// frames, built, encoded, decoded and acknowledged as a core and a viewer do.
 @(private = "file")
-viewer_of :: proc(c: ^Ctx) -> ^session.Terminal_Session {
-	sync: ss.Attach_Sync
-	_ = ss.sync_init(&sync, {.State_Sync}, {0, ss.DEFAULT_HISTORY_MAX})
-	defer ss.sync_destroy(&sync)
+Viewer :: struct {
+	sync: ss.Attach_Sync,
+	sess: ^session.Terminal_Session,
+}
+
+@(private = "file")
+viewer_open :: proc(v: ^Viewer) {
+	_ = ss.sync_init(&v.sync, {.State_Sync}, {0, ss.DEFAULT_HISTORY_MAX})
+	v.sess = session.session_create({cols = 80, rows = 24, xpixel = 800, ypixel = 480}, 0, {})
+	session.session_enable_sync(v.sess)
+}
+
+@(private = "file")
+viewer_close :: proc(v: ^Viewer) {
+	session.session_destroy(v.sess)
+	ss.sync_destroy(&v.sync)
+}
+
+// viewer_push sends the viewer the frame for c's state now.
+@(private = "file")
+viewer_push :: proc(c: ^Ctx, v: ^Viewer) {
 	f: ss.Frame
-	_ = build.frame_build(&c.sess.term, &sync, &f, context.temp_allocator)
+	_ = build.frame_build(&c.sess.term, &v.sync, &f, context.temp_allocator)
 	msg := make([dynamic]u8, context.temp_allocator)
 	at := wire.begin_message(&msg)
 	wire.encode_frame(&f, &msg)
 	wire.end_message(&msg, at)
-	v := session.session_create({cols = 80, rows = 24, xpixel = 800, ypixel = 480}, 0, {})
-	session.session_enable_sync(v)
-	session.session_inbox_push(v, msg[:])
-	_, _ = session.session_drain(v)
-	return v
+	session.session_inbox_push(v.sess, msg[:])
+	_, _ = session.session_drain(v.sess)
+	_ = ss.sync_ack(&v.sync, f.seq)
+}
+
+@(private = "file")
+viewer_color :: proc(c: ^Ctx, v: ^Viewer, which: extension.Dynamic_Color, want: [3]u8) -> bool {
+	got, set := terminal.terminal_dynamic_color(&v.sess.term, which)
+	if !set || got != want do c.why = fmt.tprintf("viewer %v: got %v (set %v), want %v", which, got, set, want)
+	return set && got == want
 }
 
 // Term segments every line into grapheme clusters (UAX #29) and gives a

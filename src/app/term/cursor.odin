@@ -25,6 +25,7 @@ Cursor_State :: struct {
 	last_is_wide:   bool,
 	last_is_italic: bool,
 	last_is_bold:   bool,
+	last_color:     [4]f32, // the colour the cursor layer was drawn in (theme or OSC 12)
 }
 
 cursor_init :: proc(c: ^Cursor_State) {
@@ -42,6 +43,7 @@ cursor_init :: proc(c: ^Cursor_State) {
 	c.last_is_wide = false
 	c.last_is_italic = false
 	c.last_is_bold = false
+	c.last_color = {}
 }
 
 // cursor_reset_blink forces the cursor visible and pushes the next blink deadline

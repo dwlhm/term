@@ -195,9 +195,17 @@ _hints :: proc(t: ^terminal.Terminal) -> ss.Ui_Hints {
 		bracketed_paste = p.bracketed_paste,
 		report_focus = p.report_focus,
 	}
+	// The model's colour set has the Terminal's bits (cells.odin maps it back).
+	#assert(size_of(ss.Dynamic_Color_Set) == size_of(extension.Dynamic_Color_Set))
+	#assert(int(ss.Dynamic_Color.Foreground) == int(extension.Dynamic_Color.Foreground))
+	#assert(int(ss.Dynamic_Color.Background) == int(extension.Dynamic_Color.Background))
+	#assert(int(ss.Dynamic_Color.Cursor) == int(extension.Dynamic_Color.Cursor))
+	c := t.colors.colors
 	return {
 		mouse_captured = p.mouse_mode != .None, alt_screen = p.in_alt_screen, sync_output = p.sync_output,
 		input_modes = modes, focused_grid = ss.Grid_Id(t.focused_surface_id),
+		default_fg = c.rgb[.Foreground], default_bg = c.rgb[.Background], cursor_color = c.rgb[.Cursor],
+		colors_set = transmute(ss.Dynamic_Color_Set)c.set,
 	}
 }
 

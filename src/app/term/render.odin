@@ -268,9 +268,16 @@ _cursor_eval_state :: proc(
 		target_opacity = ui.COLOR_CURSOR_BLOCK[3]
 	}
 
+	// OSC 12: the cursor colour a program set, drawn at the theme's alpha.
+	cur_color := ui.COLOR_CURSOR_BLOCK
+	if rgb, ok := core_terminal.terminal_dynamic_color(&p.session.term, .Cursor); ok {
+		cur_color = {f32(rgb[0]) / 255, f32(rgb[1]) / 255, f32(rgb[2]) / 255, ui.COLOR_CURSOR_BLOCK[3]}
+	}
+
 	content_dirty = cur_c != app.cursor.last_col || cur_r != app.cursor.last_row ||
 	                cur_ch != app.cursor.last_char || cur_shape != app.cursor.shape ||
-	                app.window_focused != app.cursor.last_focused || p.id != app.cursor.last_pane_id
+	                app.window_focused != app.cursor.last_focused || p.id != app.cursor.last_pane_id ||
+	                cur_color != app.cursor.last_color
 	app.cursor.shape = cur_shape
 	if content_dirty {
 		app.cursor.last_col = cur_c
@@ -282,6 +289,7 @@ _cursor_eval_state :: proc(
 		app.cursor.last_is_wide = is_wide
 		app.cursor.last_is_italic = is_italic
 		app.cursor.last_is_bold = is_bold
+		app.cursor.last_color = cur_color
 	}
 	return target_rect, target_scissor, target_opacity, target_radius, content_dirty
 }
@@ -320,7 +328,7 @@ _app_raster_cursor :: proc(app: ^Term_App, enc: contract.Gpu_CommandEncoder, l: 
 		app.cursor.last_is_italic,
 		app.cursor.last_is_bold,
 		parser_ptr.cursor.shape,
-		ui.COLOR_CURSOR_BLOCK,
+		app.cursor.last_color,
 		{0.08, 0.09, 0.12, 1.0},
 		l.corner_radius,
 	)

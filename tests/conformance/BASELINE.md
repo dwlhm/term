@@ -26,7 +26,8 @@ are not mistaken for baseline gaps.
 | Tier | pass | gap | none | n/a | total |
 |---|---|---|---|---|---|
 | Core | 72 | 7 | 0 | 1 | 80 |
-| Modern | 57 | 9 | 0 | 3 | 69 |
+| Modern | 58 | 8 | 0 | 3 | 69 |
+| Unicode | 8 | 0 | 0 | 0 | 8 |
 | Unicode | 8 | 0 | 0 | 0 | 8 |
 
 ## Core (80)
@@ -167,8 +168,8 @@ and `_Reset`. `_Reset` still needs its cause read before it is classified.
 | 44 | Window title (OSC 2) | pass | `osc2.title` |
 | 45 | Icon and title (OSC 0) | pass | `core.osc0.icon-and-title` |
 | 46 | OSC 52 | pass | `osc52.*`; esctest ManipulateSelectionDataTests 1/1 |
-| 47 | OSC 10 query | pass | `osc10.query`; setting it is the `osc10.query-after-set` gap |
-| 48 | OSC 11 query | pass | `osc11.*` |
+| 47 | OSC 10 query | pass | `osc10.query`, `osc10.query-after-set`, `osc10.bel-after-set`; `osc10.reaches-viewer` (a set foreground draws the cells left in the default foreground) |
+| 48 | OSC 11 query | pass | `osc11.*`, `osc11.reaches-viewer` |
 | 49 | OSC 7 | pass | `osc7.*` |
 | 50 | 24-bit truecolor | pass | as 12 and 13 |
 | 51 | DECALN (ESC # 8) | gap | esctest DECALNTests 0/3: `ESC # 8` prints `8` |
@@ -184,11 +185,11 @@ and `_Reset`. `_Reset` still needs its cause read before it is classified.
 | 61 | Mode 2031 colour scheme | gap | `2031.theme-query` |
 | 62 | OSC 52 clipboard write | pass | `osc52.write` |
 | 63 | OSC 4 palette | gap | `osc4.query` |
-| 64 | OSC 12 cursor colour | gap | `osc12.query` passes; setting it is the `osc12.query-after-set` gap (the viewer draws only its theme's cursor colour) |
+| 64 | OSC 12 cursor colour | pass | `osc12.query`, `osc12.query-after-set`, `osc12.sharp-form`, `osc12.reaches-viewer` (the viewer draws the set colour) |
 | 65 | OSC 104 | gap | `osc104.reset` |
-| 66 | OSC 110 | pass | `osc110.reset`, `osc110.only-fg` (OSC 10 cannot be set yet, row 47, so the reset has nothing to undo) |
+| 66 | OSC 110 | pass | `osc110.reset`, `osc110.undoes-set`, `osc110.only-fg`, `osc110.keeps-cursor`, `osc110.reaches-viewer` |
 | 67 | OSC 111 | pass | `osc111.reset`, `osc111.query-after-reset` |
-| 68 | OSC 112 | pass | `osc112.reset`, `osc112.only-cursor` (as 66: OSC 12 sets nothing yet, row 64) |
+| 68 | OSC 112 | pass | `osc112.reset`, `osc112.undoes-set`, `osc112.only-cursor`, `osc110.reaches-viewer` |
 | 69 | System clipboard paste | n/a | a viewer action (Cmd+V), already pinned by `paste.2004.*` for its bytes |
 
 ## Unicode (8)

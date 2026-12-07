@@ -1,5 +1,6 @@
 package core_terminal
 
+import extension "extension"
 import parser "parser"
 
 // _paint_state restores everything but the cells, after the cells are written
@@ -17,6 +18,7 @@ _paint_state :: proc(t: ^Terminal, out: ^[dynamic]u8, pen: ^Paint_Pen) {
 	_paint_input_modes(p, out)
 	_paint_cursor_style(p, out)
 	_paint_charsets(p, out)
+	_paint_dynamic_colors(t, out)
 	if t.title_len > 0 {
 		_paint_str(out, "\x1b]2;")
 		append(out, ..t.title_buf[:t.title_len])
@@ -25,6 +27,23 @@ _paint_state :: proc(t: ^Terminal, out: ^[dynamic]u8, pen: ^Paint_Pen) {
 	if t.icon_len > 0 {
 		_paint_str(out, "\x1b]1;")
 		append(out, ..t.icon_buf[:t.icon_len])
+		_paint_str(out, "\x1b\\")
+	}
+}
+
+// _paint_dynamic_colors restores the colours a program set with OSC 10/11/12
+// (a fresh Terminal has none set, so unset ones need nothing).
+_paint_dynamic_colors :: proc(t: ^Terminal, out: ^[dynamic]u8) {
+	hex := "0123456789abcdef"
+	ids := [extension.Dynamic_Color]string{.Foreground = "10", .Background = "11", .Cursor = "12"}
+	for which in t.colors.colors.set {
+		_paint_str(out, "\x1b]")
+		_paint_str(out, ids[which])
+		_paint_str(out, ";rgb:")
+		for v, i in t.colors.colors.rgb[which] {
+			if i > 0 do append(out, '/')
+			append(out, hex[v >> 4], hex[v & 15])
+		}
 		_paint_str(out, "\x1b\\")
 	}
 }

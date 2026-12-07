@@ -110,14 +110,20 @@ _terminal_renderer_resolve_colors :: #force_inline proc(
 	is_selected: bool,
 	default_bg: [4]f32,
 	is_focused: bool = true,
+	default_fg: Maybe([4]f32) = nil, // the OSC 10 foreground, nil = the palette's
 ) -> (fg, bg: [4]f32) {
 	has_direct_fg := .Has_Direct_Color in cell_val.flags && dc.has_fg
 	has_direct_bg := .Has_Direct_Color in cell_val.flags && dc.has_bg
+	// A cell keeps the default foreground as palette 7 (SGR 39 and SGR 37 are
+	// one value), as it keeps the default background as 0: OSC 10 colours it.
+	program_fg, has_program_fg := default_fg.?
+	has_program_fg &&= !has_direct_fg && cell_val.fg == 7
 
 	fg = {f32(dc.fg[0]) / 255.0, f32(dc.fg[1]) / 255.0, f32(dc.fg[2]) / 255.0, 1.0} if has_direct_fg else palette_color_256(cell_val.fg)
+	if has_program_fg do fg = program_fg
 	bg = {f32(dc.bg[0]) / 255.0, f32(dc.bg[1]) / 255.0, f32(dc.bg[2]) / 255.0, 1.0} if has_direct_bg else (palette_color_256(cell_val.bg) if cell_val.bg != 0 else default_bg)
 
-	if .Bold in cell_val.style && cell_val.fg < 8 && !has_direct_fg {
+	if .Bold in cell_val.style && cell_val.fg < 8 && !has_direct_fg && !has_program_fg {
 		fg = PALETTE_PRECOMPUTED[(cell_val.fg + 8) & 15]
 	}
 	if .Dim in cell_val.style {

@@ -273,6 +273,10 @@ _apply_hints :: proc(t: ^terminal.Terminal, h: ss.Ui_Hints) {
 	p.mouse_mode, p.mouse_format = m.mouse.mode, m.mouse.format
 	p.bracketed_paste, p.report_focus = m.bracketed_paste, m.report_focus
 	p.in_alt_screen, p.sync_output = h.alt_screen, h.sync_output
+	t.colors.colors = {
+		rgb = {.Foreground = h.default_fg, .Background = h.default_bg, .Cursor = h.cursor_color},
+		set = transmute(extension.Dynamic_Color_Set)h.colors_set,
+	}
 	if t.focused_surface_id != u16(h.focused_grid) {
 		t.focused_surface_id = u16(h.focused_grid)
 		t.focus_requested = true // the GUI moves its pane focus

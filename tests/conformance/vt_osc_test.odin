@@ -325,7 +325,7 @@ OSC_CASES := [?]Case{
 		feed(c, "\x1b]11;rgb:ff/00/00\x1b\\")
 		return expect_reply(c, "\x1b]11;?\x1b\\", "\x1b]11;rgb:ffff/0000/0000\x1b\\")
 	}},
-	{id = "osc10.query-after-set", spec = "the answer is the current foreground", gap = "OSC 10 cannot be set; the answer is fixed", run = proc(c: ^Ctx) -> bool {
+	{id = "osc10.query-after-set", spec = "the answer is the current foreground", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]10;rgb:00/ff/00\x1b\\")
 		return expect_reply(c, "\x1b]10;?\x1b\\", "\x1b]10;rgb:0000/ffff/0000\x1b\\")
 	}},
@@ -409,7 +409,8 @@ OSC_CASES := [?]Case{
 	{id = "osc111.reset", spec = "OSC 111 restores the default background", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]11;rgb:ff/00/00\x1b\\")
 		feed(c, "\x1b]111\x1b\\")
-		return !c.sess.has_custom_bg
+		_, set := terminal.terminal_dynamic_color(&c.sess.term, .Background)
+		return !set
 	}},
 	{id = "osc4.query", spec = "OSC 4 ; n ; ? answers the palette entry", gap = "OSC 4 is not handled", run = proc(c: ^Ctx) -> bool {
 		return strings.has_prefix(ask(c, "\x1b]4;1;?\x1b\\"), "\x1b]4;1;rgb:")

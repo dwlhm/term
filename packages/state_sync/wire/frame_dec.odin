@@ -139,6 +139,10 @@ _hints :: proc(b: ^ipc.Wire_Reader) -> (h: ss.Ui_Hints) {
 	m.bracketed_paste, m.report_focus = ipc.wr_bool(b), ipc.wr_bool(b)
 	if b.off < len(b.buf) do h.focused_grid = ss.Grid_Id(ipc.wr_u16(b)) // tail field
 	if b.off < len(b.buf) do m.key.modify_other_keys = min(ipc.wr_u8(b), 2) // tail field
+	if b.off < len(b.buf) { // tail fields: the dynamic colours set (unknown bits dropped), the cursor colour
+		h.colors_set = transmute(ss.Dynamic_Color_Set)ipc.wr_u8(b) & {.Foreground, .Background, .Cursor}
+		for &v in h.cursor_color do v = ipc.wr_u8(b)
+	}
 	return
 }
 

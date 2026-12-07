@@ -19,12 +19,19 @@ Ui_Hints :: struct {
 	alt_screen:     bool, // a wheel without mouse capture becomes arrow keys
 	sync_output:    bool, // ?2026 held: keep showing the previous frame
 	pointer:        string, // OSC 22 pointer shape name, "" = default
-	default_fg:     [3]u8,
-	default_bg:     [3]u8,
+	default_fg:     [3]u8, // OSC 10, when .Foreground in colors_set
+	default_bg:     [3]u8, // OSC 11, when .Background in colors_set
 	scroll_lines:   u8, // lines per wheel step the program asked for, 0 = client default
 	input_modes:    Input_Modes,
 	focused_grid:   Grid_Id, // the surface the program focused (OSC 8400), 0 = the main screen
+	colors_set:     Dynamic_Color_Set, // the colours the program set; the rest are the client's own
+	cursor_color:   [3]u8, // OSC 12, when .Cursor in colors_set
 }
+
+// Dynamic_Color: the xterm dynamic colours a program can set (OSC 10, 11, 12)
+// and reset (OSC 110, 111, 112).
+Dynamic_Color     :: enum u8 { Foreground, Background, Cursor }
+Dynamic_Color_Set :: bit_set[Dynamic_Color; u8]
 
 Grid_Kind :: enum u8 { Split, Popup }
 Grid_Op   :: enum u8 { Create, Update, Destroy }

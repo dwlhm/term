@@ -50,8 +50,6 @@ Terminal_Session :: struct {
 	cwd_buf:         [512]u8, // OSC 7 as sent (a file:// URL); the one source of the cwd
 	cwd_len:         int,
 	cwd_path_buf:    [512]u8, // scratch for session_get_cwd_path's decoded path
-	custom_bg:       [4]f32,
-	has_custom_bg:   bool,
 	pointer_shape_buf: [32]u8,
 	pointer_shape_len: int,
 	custom_scroll_speed: f32,
@@ -63,7 +61,6 @@ Terminal_Session :: struct {
 	has_notification:    bool,
 	command_start_time:  time.Time,
 	osc_52_ctx:          extension.Osc_52_Context,
-	osc_color_cfg:       extension.Osc_Color_Config,
 	controller:          Session_Controller, // a program holding its lease
 	allocator:       runtime.Allocator,
 }
@@ -323,7 +320,6 @@ session_create :: proc(size: proto.Size_Msg, id: u32, link: Session_Link, alloca
 
 	terminal.terminal_register_osc(&sess.term, 7, _osc_cwd_handler, rawptr(sess))
 	terminal.terminal_register_osc(&sess.term, 22, _osc_22_handler, rawptr(sess))
-	for id in ([?]int{10, 11, 12, 110, 111, 112}) do terminal.terminal_register_osc(&sess.term, id, extension.osc_color_handler, rawptr(&sess.osc_color_cfg))
 	terminal.terminal_register_osc(&sess.term, 133, _osc_133_handler, rawptr(sess))
 	terminal.terminal_register_osc(&sess.term, 1337, _osc_1337_handler, rawptr(sess))
 
@@ -340,10 +336,6 @@ session_create :: proc(size: proto.Size_Msg, id: u32, link: Session_Link, alloca
 	terminal.terminal_register_osc(&sess.term, extension.OSC_TERM_E2E, extension.osc_8401_handler, rawptr(&sess.osc_8401_ctx))
 
 
-	sess.osc_color_cfg.responder = _session_emit_responder
-	sess.osc_color_cfg.user_data = rawptr(sess)
-	sess.osc_color_cfg.on_bg_change = proc(ud: rawptr, r, g, b: f32) { if s := (^Terminal_Session)(ud); s != nil do s.custom_bg, s.has_custom_bg = {r, g, b, 1.0}, true }
-	sess.osc_color_cfg.on_bg_reset = proc(ud: rawptr) { if s := (^Terminal_Session)(ud); s != nil do s.has_custom_bg = false }
 
 	kitty_ext := extension.kitty_graphics_extension_make(allocator)
 	terminal.terminal_register_extension(&sess.term, kitty_ext)
