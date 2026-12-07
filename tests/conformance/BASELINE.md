@@ -25,8 +25,8 @@ are not mistaken for baseline gaps.
 
 | Tier | pass | gap | none | n/a | total |
 |---|---|---|---|---|---|
-| Core | 54 | 5 | 20 | 1 | 80 |
-| Modern | 54 | 9 | 3 | 3 | 69 |
+| Core | 72 | 7 | 0 | 1 | 80 |
+| Modern | 57 | 9 | 0 | 3 | 69 |
 | Unicode | 7 | 1 | 0 | 0 | 8 |
 
 ## Core (80)
@@ -36,20 +36,20 @@ are not mistaken for baseline gaps.
 | 1 | Bold (SGR 1) | pass | `sgr.basic` |
 | 2 | Faint/dim (SGR 2) | pass | `sgr.basic` |
 | 3 | Italic (SGR 3) | pass | `sgr.basic` |
-| 4 | Underline (SGR 4) | none | only `4:n` and the reset are cased |
+| 4 | Underline (SGR 4) | pass | `core.sgr.4-underline` |
 | 5 | Inverse video (SGR 7) | pass | `sgr.basic` |
 | 6 | Hidden (SGR 8) | pass | `sgr.basic` |
 | 7 | Strikethrough (SGR 9) | pass | `sgr.basic` |
-| 8 | Standard fg (SGR 30-37) | none | |
-| 9 | Standard bg (SGR 40-47) | none | |
-| 10 | Default fg (SGR 39) | none | |
-| 11 | Default bg (SGR 49) | none | |
+| 8 | Standard fg (SGR 30-37) | gap | `core.sgr.30-37` passes; `core.sgr.37-apart-from-39`: fg 7 is both White and the default, so SGR 37 takes the default colour |
+| 9 | Standard bg (SGR 40-47) | gap | `core.sgr.40-47` passes; `core.sgr.40-apart-from-49`: bg 0 is both Black and the default, so SGR 40 shows the default background |
+| 10 | Default fg (SGR 39) | pass | `core.sgr.39` |
+| 11 | Default bg (SGR 49) | pass | `core.sgr.49` |
 | 12 | Reset bold/dim (SGR 22) | pass | `sgr.resets` |
 | 13 | Reset underline (SGR 24) | pass | `sgr.resets` |
 | 14 | Reset inverse (SGR 27) | pass | `sgr.resets` |
 | 15 | Reset italic (SGR 23) | pass | `sgr.resets` |
-| 16 | Reset all (SGR 0) | none | |
-| 17 | Hide cursor (DECTCEM) | none | |
+| 16 | Reset all (SGR 0) | pass | `core.sgr.0-reset-all`, `core.sgr.empty-is-0` |
+| 17 | Hide cursor (DECTCEM) | pass | `core.dectcem.hide-show`, `core.dectcem.decrqm` |
 | 18 | CUP | pass | esctest CUPTests 6/6 |
 | 19 | CUU | pass | esctest CUUTests 5/5 |
 | 20 | CUD | pass | esctest CUDTests 5/5 |
@@ -72,24 +72,24 @@ are not mistaken for baseline gaps.
 | 37 | ED 0 | pass | esctest EDTests |
 | 38 | ED 3 | gap | esctest ED_3: ED 3 also erases the screen; it must erase only the scrollback |
 | 39 | ECH | pass | esctest ECHTests 5/6; the failure is ISO protection |
-| 40 | EL erases with bg colour (BCE) | none | esctest does not check colours |
-| 41 | ED at scroll region boundary | none | |
+| 40 | EL erases with bg colour (BCE) | pass | `core.bce.el`, `core.bce.ed`, `core.bce.direct` (xterm-256color advertises `bce`) |
+| 41 | ED at scroll region boundary | pass | `core.ed.ignores-region-below`, `core.ed.ignores-region-above`, `core.ed.2-ignores-region` |
 | 42 | Enter alt screen (?1049 h) | pass | `1049.enter-clears` |
 | 43 | Exit alt screen (?1049 l) | pass | `1049.exit-restores` |
 | 44 | Reverse video (DECSCNM) | gap | esctest DECRQM_DEC_DECSCNM: DECRQM ?5 answers 0 (not recognised) |
 | 45 | Auto-wrap (DECAWM) | pass | esctest DECSET_DECAWM_Tests 6/6 |
-| 46 | Scrollback accumulates | none | |
-| 47 | Total line count | none | |
+| 46 | Scrollback accumulates | pass | `core.scrollback.accumulates` |
+| 47 | Total line count | pass | `core.scrollback.total-lines` |
 | 48 | SU | pass | esctest SUTests 9/9 |
 | 49 | SD | pass | esctest SDTests 9/9 |
 | 50 | RI | pass | esctest RITests 7/7 |
 | 51 | DECSTBM | pass | esctest DECSTBMTests 11/11 |
-| 52 | Alt screen separate scrollback | none | |
+| 52 | Alt screen separate scrollback | pass | `core.alt.no-scrollback` |
 | 53 | DECSTBM constrains scrolling | pass | esctest DECSTBMTests |
 | 54 | DECSTBM reset to full screen | pass | esctest DECSTBMTests |
 | 55 | Basic text rendering | pass | every esctest checksum test |
 | 56 | Text wraps at width | pass | esctest DECSET_DECAWM_Tests |
-| 57 | CJK wide chars (2 cols) | none | `make test-unicode-width` covers the width table, not a conformance case |
+| 57 | CJK wide chars (2 cols) | pass | `core.wide.cjk-2-cols`, `core.wide.cjk-wraps` |
 | 58 | Tab stops | pass | esctest HTSTests, TBCTests, CHTTests |
 | 59 | Tab Stops (HT) | pass | as 58 |
 | 60 | CR | pass | esctest CRTests 3/5; the 2 failures need DECLRMM, outside the baseline |
@@ -103,16 +103,16 @@ are not mistaken for baseline gaps.
 | 68 | TBC (CSI g) | pass | esctest TBCTests 4/4 |
 | 69 | CHT (CSI I) | pass | esctest CHTTests 3/3 |
 | 70 | CBT (CSI Z) | pass | esctest CBTTests 3/4; CBT_IgnoresRegion needs DECLRMM |
-| 71 | SGR 0 clears attributes | none | |
+| 71 | SGR 0 clears attributes | pass | `core.sgr.0-in-list`, `core.sgr.0-then-text` |
 | 72 | RIS | gap | esctest RIS_ExitAltScreen: RIS leaves the alternate screen shown (RIS_ResetDECCOLM and RIS_ResetTitleMode are outside the baseline) |
 | 73 | DECSTR | gap | esctest DECSTR_CursorStaysPut: DECSTR homes the cursor, want it left in place |
 | 74 | Backend reset() method | n/a | the API of terminfo.dev's headless backends, not a sequence |
-| 75 | DEC Special Graphics | none | |
-| 76 | UTF-8 mode | none | |
-| 77 | G0/G1 switching | none | `decsc.charsets` and `decsc.gl-shift` only restore the state |
-| 78 | DEC line drawing | none | |
-| 79 | TERM env variable | none | set at spawn; needs a case on the spawn environment |
-| 80 | Icon name (OSC 1) | none | |
+| 75 | DEC Special Graphics | pass | `core.charset.dec-graphics`, `core.charset.graphics-keeps-ascii` |
+| 76 | UTF-8 mode | pass | `core.utf8.*` (ill-formed input becomes U+FFFD, WHATWG Encoding) |
+| 77 | G0/G1 switching | pass | `core.charset.so-si`, `core.charset.g1-ascii-g0-graphics` |
+| 78 | DEC line drawing | pass | `core.charset.line-drawing` |
+| 79 | TERM env variable | pass | `src/platform/pty/tests` `test_spawn_raw_sets_terms_identity` (spawn environment, not reachable from a conformance Ctx); TERM=xterm-256color |
+| 80 | Icon name (OSC 1) | pass | `core.osc1.icon-name`, `core.osc1.keeps-title`, `core.osc2.keeps-icon` |
 
 Note on 24: DECRCTests and SCORCTests each fail `_Protection` (DECSCA, outside the baseline)
 and `_Reset`. `_Reset` still needs its cause read before it is classified.
@@ -165,7 +165,7 @@ and `_Reset`. `_Reset` still needs its cause read before it is classified.
 | 42 | Alt-scroll (?1007) | pass | `1007.*`; set at power-on (as Ghostty; xterm defaults it off) |
 | 43 | Viewport holds on output | pass | `viewport.holds-on-output`, `viewport.bottom-follows` (a viewer session fed state-sync frames; xterm scrollTtyOutput false) |
 | 44 | Window title (OSC 2) | pass | `osc2.title` |
-| 45 | Icon and title (OSC 0) | none | |
+| 45 | Icon and title (OSC 0) | pass | `core.osc0.icon-and-title` |
 | 46 | OSC 52 | pass | `osc52.*`; esctest ManipulateSelectionDataTests 1/1 |
 | 47 | OSC 10 query | pass | `osc10.query`; setting it is the `osc10.query-after-set` gap |
 | 48 | OSC 11 query | pass | `osc11.*` |
@@ -177,8 +177,8 @@ and `_Reset`. `_Reset` still needs its cause read before it is classified.
 | 54 | DA2 | pass | `da2.form` (esctest DA2Tests expect xterm's id) |
 | 55 | DECRPM | pass | `decrqm.*`, `2026.decrqm`, `1048.decrqm`; esctest DECRQMTests 26/52 fail on modes Term lacks |
 | 56 | CSI 18 t | pass | `xtwinops.18` (esctest has no text-area test in this revision) |
-| 57 | COLORTERM env | none | set at spawn |
-| 58 | TERM_PROGRAM env | none | set at spawn |
+| 57 | COLORTERM env | pass | `src/platform/pty/tests` `test_spawn_raw_sets_terms_identity` (spawn environment, not reachable from a conformance Ctx) |
+| 58 | TERM_PROGRAM env | pass | `src/platform/pty/tests` `test_spawn_raw_sets_terms_identity` (spawn environment, not reachable from a conformance Ctx) |
 | 59 | VTE_VERSION env | n/a | only VTE terminals set it; Term setting it would claim to be VTE |
 | 60 | NO_COLOR env | n/a | a user preference; a terminal must not set it |
 | 61 | Mode 2031 colour scheme | gap | `2031.theme-query` |
