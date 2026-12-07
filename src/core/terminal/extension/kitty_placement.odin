@@ -150,23 +150,19 @@ _kitty_handle_put :: proc(state: ^Kitty_Extension, term: rawptr, img_id: u32) {
 	}
 }
 
-_kitty_handle_clear_screen :: proc(state: ^Kitty_Extension, mode: int, screen: Kitty_Screen = .Primary) {
+// _kitty_handle_clear_screen deactivates the placements of `screen` that an
+// erase took away: ED 2 those starting on the screen (y_row >= 0), ED 3 only
+// those wholly in the scrollback (a placement still partly on the screen
+// stays), and a full reset every one.
+_kitty_handle_clear_screen :: proc(state: ^Kitty_Extension, scope: Clear_Scope, screen: Kitty_Screen = .Primary) {
 	if state == nil do return
-	if mode == 2 {
-		// Clear visible screen: deactivate placements currently visible on screen (y_row >= 0) in the target screen
-		for i in 0..<len(state.placements) {
-			p := &state.placements[i]
-			if p.is_active && p.screen == screen && p.y_row >= 0 {
-				p.is_active = false
-			}
-		}
-	} else if mode == 3 {
-		// Clear visible screen AND scrollback history: deactivate all placements in the target screen
-		for i in 0..<len(state.placements) {
-			p := &state.placements[i]
-			if p.screen == screen {
-				p.is_active = false
-			}
+	for i in 0..<len(state.placements) {
+		p := &state.placements[i]
+		if !p.is_active || p.screen != screen do continue
+		switch scope {
+		case .Screen:  if p.y_row >= 0 do p.is_active = false
+		case .History: if p.y_row + max(p.rows, 1) <= 0 do p.is_active = false
+		case .All:     p.is_active = false
 		}
 	}
 }

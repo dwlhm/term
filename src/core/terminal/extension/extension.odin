@@ -28,6 +28,14 @@ Osc_Handler_Registration :: struct {
 	user_data: rawptr,
 }
 
+// Clear_Scope is what an erase took away, for extensions that keep things
+// anchored to the grid (kitty placements).
+Clear_Scope :: enum u8 {
+	Screen,  // ED 2: the visible screen
+	History, // ED 3 (xterm "Erase Saved Lines"): the scrollback only, the screen stays
+	All,     // RIS, terminal_reset, leaving the alternate screen: screen and scrollback
+}
+
 // Terminal_Extension defines a lifecycle-managed modular extension.
 Terminal_Extension :: struct {
 	name:       string,
@@ -37,7 +45,7 @@ Terminal_Extension :: struct {
 	handle_csi:   proc(ext: ^Terminal_Extension, cmd: rune, params: []int, term: rawptr) -> bool,
 	handle_apc:   proc(ext: ^Terminal_Extension, payload: []u8, term: rawptr) -> bool,
 	handle_dcs:   proc(ext: ^Terminal_Extension, payload: []u8, term: rawptr) -> bool,
-	handle_clear: proc(ext: ^Terminal_Extension, mode: int, term: rawptr),
+	handle_clear: proc(ext: ^Terminal_Extension, scope: Clear_Scope, term: rawptr),
 	handle_scroll: proc(ext: ^Terminal_Extension, n: int, top, bottom: int, term: rawptr),
 	handle_resize: proc(ext: ^Terminal_Extension, new_rows, new_cols: int, delta_y: int, term: rawptr),
 	deinit:       proc(ext: ^Terminal_Extension),
@@ -179,13 +187,13 @@ registry_dispatch_dcs :: proc(reg: ^Terminal_Extension_Registry, payload: []u8, 
 	return false
 }
 
-// registry_dispatch_clear notifies registered extensions when display erase occurs (e.g. ED 2 / ED 3).
-registry_dispatch_clear :: proc(reg: ^Terminal_Extension_Registry, mode: int, term: rawptr) {
+// registry_dispatch_clear notifies registered extensions of an erase (ED 2, ED 3, RIS …).
+registry_dispatch_clear :: proc(reg: ^Terminal_Extension_Registry, scope: Clear_Scope, term: rawptr) {
 	if reg == nil do return
 	for i in 0..<reg.ext_count {
 		ext := &reg.extensions[i]
 		if ext.handle_clear != nil {
-			ext.handle_clear(ext, mode, term)
+			ext.handle_clear(ext, scope, term)
 		}
 	}
 }

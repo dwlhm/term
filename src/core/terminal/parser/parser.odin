@@ -434,7 +434,7 @@ parser_parse_byte :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker, 
 			}
 			p.state = .Ground
 		case 'c': // RIS - Reset to Initial State
-			if p.on_clear != nil do p.on_clear(p.user_data, 4)
+			if p.on_clear != nil do p.on_clear(p.user_data, CLEAR_SURFACES)
 			// The initial state is the main screen (xterm ReallyReset): leave
 			// the alternate one as ?1047 l does, which erases it on the way.
 			if p.in_alt_screen && p.on_alt_screen != nil do p.on_alt_screen(p.user_data, false, 1047)
@@ -443,7 +443,7 @@ parser_parse_byte :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker, 
 			parser_reset(p, target_g.row_count, target_g.col_count)
 			grid.grid_clear_all(target_g, target_d)
 			grid.grid_clear_history(target_g)
-			if p.on_clear != nil do p.on_clear(p.user_data, 3)
+			if p.on_clear != nil do p.on_clear(p.user_data, CLEAR_ALL)
 			p.state = .Ground
 		case '7': // DECSC - Save Cursor
 			_parser_save_cursor(p)

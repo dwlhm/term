@@ -143,7 +143,13 @@ Osc_Callback    :: #type proc(user_data: rawptr, osc_id: int, payload: string, t
 Csi_Callback    :: #type proc(user_data: rawptr, cmd: rune, params: []int) -> bool
 Apc_Callback    :: #type proc(user_data: rawptr, payload: []u8) -> bool
 Dcs_Callback    :: #type proc(user_data: rawptr, payload: []u8) -> bool
+// Clear_Callback reports an erase; mode is one of the CLEAR_* below.
 Clear_Callback  :: #type proc(user_data: rawptr, mode: int)
+
+CLEAR_SCREEN   :: 2 // ED 2: the visible screen
+CLEAR_HISTORY  :: 3 // ED 3 (xterm "Erase Saved Lines"): the scrollback only, the screen stays
+CLEAR_SURFACES :: 4 // DECSTR / RIS: the OSC 8400 surfaces go
+CLEAR_ALL      :: 5 // RIS: the screen and the scrollback
 // Alt_Screen_Callback is raised when the alternate screen buffer is entered or
 // left. `mode` carries the original DEC private mode number (47/1047/1049).
 Alt_Screen_Callback :: #type proc(user_data: rawptr, enter: bool, mode: int)

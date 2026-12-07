@@ -4,6 +4,7 @@ import "base:runtime"
 import "core:unicode/utf8"
 import terminal "../../core/terminal"
 import grid "../../core/terminal/grid"
+import parser "../../core/terminal/parser"
 import proto "../session_proto"
 import session "../session"
 
@@ -138,7 +139,7 @@ core_block_on_retire :: proc(c: ^Core, s: ^Core_Session, row: ^grid.Row, line: i
 }
 
 core_block_on_clear :: proc(c: ^Core, s: ^Core_Session, mode: int) {
-	if mode != 3 do return
+	if mode != parser.CLEAR_HISTORY && mode != parser.CLEAR_ALL do return // the scrollback went
 	ev := proto.Block_Event{
 		session_id = s.id,
 		block_id   = 0,

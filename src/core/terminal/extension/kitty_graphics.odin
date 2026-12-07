@@ -448,14 +448,14 @@ kitty_graphics_deinit :: proc(ext: ^Terminal_Extension) {
 	ext.user_data = nil
 }
 
-kitty_graphics_handle_clear :: proc(ext: ^Terminal_Extension, mode: int, term: rawptr) {
+kitty_graphics_handle_clear :: proc(ext: ^Terminal_Extension, scope: Clear_Scope, term: rawptr) {
 	if ext == nil || ext.user_data == nil do return
 	state := (^Kitty_Extension)(ext.user_data)
 	screen: Kitty_Screen = .Primary
 	if state.screen_provider != nil && term != nil {
 		screen = state.screen_provider(term)
 	}
-	_kitty_handle_clear_screen(state, mode, screen)
+	_kitty_handle_clear_screen(state, scope, screen)
 }
 
 kitty_graphics_handle_scroll :: proc(ext: ^Terminal_Extension, n: int, top, bottom: int, term: rawptr) {

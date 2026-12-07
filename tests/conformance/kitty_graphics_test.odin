@@ -521,7 +521,7 @@ KITTY_GRAPHICS_CASES := [?]Case{
 	// ED 3 is xterm's "Erase Saved Lines" (ctlseqs CSI 3 J): the scrollback
 	// only, the screen stays, and so do the images on it. ED 2 erases the
 	// screen, RIS the whole terminal.
-	{id = "kgp.erase.ed3-keeps-screen", spec = "ED 3 keeps a placement on the screen (ctlseqs ED 3: saved lines only)", gap = "ED 3 deactivates every placement", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.erase.ed3-keeps-screen", spec = "ED 3 keeps a placement on the screen (ctlseqs ED 3: saved lines only)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[3;3H")
 		put1(c, 1, 7)
 		feed(c, "\x1b[3J")
@@ -535,7 +535,7 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		feed(c, "\x1b[3J")
 		return placements(c, 1) == 0
 	}},
-	{id = "kgp.erase.ed3-keeps-straddling", spec = "ED 3 keeps a placement still partly on the screen", gap = "ED 3 deactivates every placement", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.erase.ed3-keeps-straddling", spec = "ED 3 keeps a placement still partly on the screen", run = proc(c: ^Ctx) -> bool {
 		put1(c, 1, 7, ",r=4,C=1")
 		feed(c, "\x1b[24;1H\n\n")
 		p := placement(c, 1, 7)

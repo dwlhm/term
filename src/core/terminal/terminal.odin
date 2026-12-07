@@ -215,11 +215,17 @@ _terminal_on_dcs :: proc(user_data: rawptr, payload: []u8) -> bool {
 _terminal_on_clear :: proc(user_data: rawptr, mode: int) {
 	if user_data == nil do return
 	t := (^Terminal)(user_data)
-	if mode == 4 {
+	scope: extension.Clear_Scope
+	switch mode {
+	case parser.CLEAR_SURFACES:
 		terminal_surfaces_reset(t)
 		return
+	case parser.CLEAR_SCREEN:  scope = .Screen
+	case parser.CLEAR_HISTORY: scope = .History
+	case parser.CLEAR_ALL:     scope = .All
+	case: return
 	}
-	extension.registry_dispatch_clear(&t.extensions, mode, user_data)
+	extension.registry_dispatch_clear(&t.extensions, scope, user_data)
 	if t.on_clear != nil do t.on_clear(t.user_data, mode)
 }
 
@@ -237,7 +243,7 @@ _terminal_on_alt_screen :: proc(user_data: rawptr, enter: bool, mode: int) {
 	// When leaving alternate screen: clear its grid and alternate screen placements (mode 47 preserves)
 	if !enter && mode != 47 {
 		grid.grid_clear_all(&t.grid, &t.damage)
-		extension.registry_dispatch_clear(&t.extensions, 3, rawptr(t))
+		extension.registry_dispatch_clear(&t.extensions, .All, rawptr(t))
 	}
 
 	t.grid, t.alt_grid = t.alt_grid, t.grid
@@ -283,7 +289,7 @@ terminal_reset :: proc(t: ^Terminal) {
 	grid.grid_clear_history(&t.grid)
 	egc.egc_pool_reset(&t.egc_pool)
 	parser.parser_reset(&t.parser, t.rows, t.cols)
-	extension.registry_dispatch_clear(&t.extensions, 3, rawptr(t))
+	extension.registry_dispatch_clear(&t.extensions, .All, rawptr(t))
 }
 
 terminal_advance_cursor_for_image :: proc(t: ^Terminal, cols, rows: int) {

@@ -106,7 +106,7 @@ _parser_next_tab_stop :: proc(p: ^Parser, cols: int, from: int) -> int {
 // position (VT510 DECSTR resets only the states its table lists).
 _parser_soft_reset :: proc(p: ^Parser, g: ^grid.Grid) {
 	if p == nil do return
-	if p.on_clear != nil do p.on_clear(p.user_data, 4)
+	if p.on_clear != nil do p.on_clear(p.user_data, CLEAR_SURFACES)
 	target_g := p.active_grid if p.active_grid != nil else g
 	p.cursor.pending_wrap = false
 	p.cursor.visible = true

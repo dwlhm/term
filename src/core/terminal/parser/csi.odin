@@ -288,10 +288,10 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 			grid.grid_clear_line(g, d, p.cursor.row, 0, p.cursor.col + 1, erase_c, erase_dc)
 		case 2: // Erase all
 			grid.grid_clear_all(g, d, erase_c, erase_dc)
-			if p.on_clear != nil do p.on_clear(p.user_data, mode)
+			if p.on_clear != nil do p.on_clear(p.user_data, CLEAR_SCREEN)
 		case 3: // Erase saved lines (xterm): the scrollback only, the screen stays
 			grid.grid_clear_history(g)
-			if p.on_clear != nil do p.on_clear(p.user_data, mode)
+			if p.on_clear != nil do p.on_clear(p.user_data, CLEAR_HISTORY)
 		}
 
 	case 'K': // EL - Erase in Line (BCE aware)
