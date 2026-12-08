@@ -199,6 +199,11 @@ XTGETTCAP_CASES := [?]Case{
 	{id = "pm-sos.not-dcs", spec = "ESC ^ (PM) and ESC X (SOS) strings are ignored: a query inside them is not answered (ECMA-48 8.3.94, 8.3.128)", run = proc(c: ^Ctx) -> bool {
 		return expect_reply(c, "\x1b^+q5463\x1b\\", "") && expect_reply(c, "\x1bX$qm\x1b\\", "")
 	}},
+	{id = "pm-sos.no-sixel", spec = "a sixel stream inside SOS draws nothing (ECMA-48 8.3.128: SOS content is not interpreted)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1bXq#0;2;100;0;0#0~\x1b\\\x1b^q#0;2;100;0;0#0~\x1b\\")
+		for img in kitty(c).images do if img.id != 0 { c.why = "an image was created"; return false }
+		return true
+	}},
 }
 
 DECRQSS_CASES := [?]Case{

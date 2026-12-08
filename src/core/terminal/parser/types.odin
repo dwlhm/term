@@ -228,6 +228,7 @@ Parser :: struct {
 
 	dcs_buf:          [dynamic]u8,
 	dcs_overflow:     bool,
+	dcs_discard:      bool, // the string is a PM or SOS: read to its end, never dispatched
 
 	response_buf:     [MAX_RESPONSE_BUFFER]u8,
 	response_len:     int,

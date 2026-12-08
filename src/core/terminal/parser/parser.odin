@@ -157,7 +157,7 @@ _parser_dispatch_dcs :: proc(p: ^Parser) {
 		clear(&p.dcs_buf)
 		p.dcs_overflow = false
 	}
-	if p.dcs_overflow || len(p.dcs_buf) == 0 do return
+	if p.dcs_discard || p.dcs_overflow || len(p.dcs_buf) == 0 do return
 
 	if p.on_dcs != nil {
 		p.on_dcs(p.user_data, p.dcs_buf[:])
@@ -421,11 +421,16 @@ parser_parse_byte :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker, 
 			p.state = .Dcs_String
 			clear(&p.dcs_buf)
 			p.dcs_overflow = false
+			p.dcs_discard = false
 		case '_': // APC - Application Program Command
 			p.state = .Apc_String
 			clear(&p.apc_buf)
-		case '^', 'X': // PM / SOS
+		case '^', 'X': // PM / SOS: read to ST like a DCS, but never kept or dispatched
+			// (ECMA-48 8.3.94, 8.3.128: their content is not interpreted).
 			p.state = .Dcs_String
+			clear(&p.dcs_buf)
+			p.dcs_overflow = false
+			p.dcs_discard = true
 		case 'M': // Reverse Index (scroll down if at top margin)
 			if p.cursor.row == p.scroll_top {
 				if _parser_in_h_margins(p, g) {
@@ -508,6 +513,8 @@ parser_parse_byte :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker, 
 			p.state = .Ground
 		} else if b == 0x1B {
 			p.state = .Esc_In_Dcs
+		} else if p.dcs_discard {
+			// PM / SOS content: dropped as it arrives.
 		} else if len(p.dcs_buf) < MAX_DCS_BUFFER {
 			append(&p.dcs_buf, b)
 		} else {
