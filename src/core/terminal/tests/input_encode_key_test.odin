@@ -76,6 +76,8 @@ test_key_kitty_disambiguate :: proc(t: ^testing.T) {
 	testing.expect_value(t, _k(.Tab, {.Shift}, KD), "\x1b[9;2u")
 	testing.expect_value(t, _k(.Backspace, {.Alt}, KD), "\x1b[127;3u")
 	testing.expect_value(t, _k(.Left, {.Ctrl}, KD), "\x1b[1;5D")
+	testing.expect_value(t, _k(.Delete, {.Ctrl}, KD), "\x1b[3;5~")
+	testing.expect_value(t, _k(.Delete, {.Ctrl}, KD, .Release), "<none>")
 	testing.expect_value(t, _k(.Enter, {}, KD), "\r")
 	testing.expect_value(t, _c('a', {}, KD), "<none>")
 	// Shift alone on printable keys is plain text, never CSI u.
@@ -106,6 +108,9 @@ test_key_kitty_all_keys_and_events :: proc(t: ^testing.T) {
 	testing.expect_value(t, _k(.Down, {.Ctrl}, KD | KE), "\x1b[1;5B")
 	testing.expect_value(t, _k(.Down, {.Ctrl}, KD | KE, .Release), "\x1b[1;5:3B")
 	testing.expect_value(t, _k(.Down, {.Ctrl}, KD, .Release), "<none>")
+	testing.expect_value(t, _k(.Delete, {.Ctrl}, KD | KE), "\x1b[3;5~")
+	testing.expect_value(t, _k(.Delete, {.Ctrl}, KD | KE, .Repeat), "\x1b[3;5:2~")
+	testing.expect_value(t, _k(.Delete, {.Ctrl}, KD | KE, .Release), "\x1b[3;5:3~")
 	testing.expect_value(t, _c('a', {.Ctrl}, KD | KE), "\x1b[97;5:1u")
 	testing.expect_value(t, _c('a', {.Ctrl}, KD | KE, .Release), "\x1b[97;5:3u")
 }

@@ -151,8 +151,8 @@ encode_key :: proc(key: Key_Event, modes: Key_Modes) -> (res: Encoded, ok: bool)
 	ev := full
 	ev.mods -= LOCK_MODS
 	// A functional key keeps its legacy form under Kitty flags, now with its
-	// modifiers and event type. Term's own line-editing bindings (Cmd+Left,
-	// Ctrl+Delete …) still win; their release sends nothing.
+	// modifiers and event type. Term's own Super/Alt line-editing bindings
+	// (Cmd+Left, Alt+Delete …) still win; their release sends nothing.
 	if flags != 0 && _kitty_legacy_functional_key(ev.key) {
 		if _key_bound(ev) {
 			if ev.kind == .Release do return {}, false
@@ -250,7 +250,9 @@ _encode_modify_other :: proc(ev: Key_Event, level: u8) -> (res: Encoded, ok: boo
 	return _fmt("\x1b[27;%d;%d~", xmod, code)
 }
 
-// _key_bound: a modified key Term maps to line editing (super/alt/ctrl below).
+// _key_bound: a modified functional key Term maps to line editing (super/alt
+// below). Ctrl+Delete is intentionally excluded so it follows the Kitty
+// keyboard protocol when any kitty flag is set.
 @(private = "file")
 _key_bound :: proc(ev: Key_Event) -> bool {
 	shift, alt, ctrl, super := .Shift in ev.mods, .Alt in ev.mods, .Ctrl in ev.mods, .Super in ev.mods
@@ -261,10 +263,6 @@ _key_bound :: proc(ev: Key_Event) -> bool {
 	if super do return false
 	if alt && !ctrl {
 		_, ok := _encode_alt(ev, shift)
-		return ok
-	}
-	if ctrl && !alt {
-		_, ok := _encode_ctrl(ev)
 		return ok
 	}
 	return false

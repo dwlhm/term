@@ -129,9 +129,12 @@ KITTY_KEYBOARD_CASES := [?]Case{
 		feed(c, "\x1b[>1u")
 		return keys_are(c, {{"Pause", "\x1b[57362u"}, {"PrintScreen", "\x1b[57361u"}, {"ContextMenu", "\x1b[57363u"}})
 	}},
-	{id = "kkp.1.ctrl-delete", gap = "Term binds Ctrl+Delete to ^W (word rubout); the binding wins over the protocol", spec = "Delete is CSI 3;mods ~", run = proc(c: ^Ctx) -> bool {
+	{id = "kkp.1.ctrl-delete", spec = "Legacy functional keys: \"CSI number ; modifier ~\", DELETE is \"CSI 3 ~\", Modifiers: ctrl is 4 (1+4=5) -> CSI 3;5~ (https://sw.kovidgoyal.net/kitty/keyboard-protocol/#legacy-functional-keys)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>1u")
 		return key_is(c, key(c, .Delete, 0, {.Ctrl}), "\x1b[3;5~")
+	}},
+	{id = "kkp.0.ctrl-delete-legacy", spec = "legacy mode (no kitty flags): Term keeps its Ctrl+Delete -> ^W (0x17) binding", run = proc(c: ^Ctx) -> bool {
+		return key_is(c, key(c, .Delete, 0, {.Ctrl}), "\x17")
 	}},
 
 	// --- Flag 2: event types ---------------------------------------------
@@ -162,6 +165,10 @@ KITTY_KEYBOARD_CASES := [?]Case{
 	{id = "kkp.2.release-f5", spec = "CSI 15;mods:3 ~ for F5 release", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>3u")
 		return key_is(c, key(c, .F5, 0, {.Shift}, .Release), "\x1b[15;2:3~")
+	}},
+	{id = "kkp.2.release-ctrl-delete", spec = "Event types: \"reported (if requested 0b10) as a sub-field of the modifiers field (separated by a colon)... release type is 3\" -> CSI 3;5:3~ (https://sw.kovidgoyal.net/kitty/keyboard-protocol/#event-types)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>3u")
+		return key_is(c, key(c, .Delete, 0, {.Ctrl}, .Release), "\x1b[3;5:3~")
 	}},
 
 	// --- Flag 8: all keys as escape codes ---------------------------------
