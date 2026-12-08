@@ -24,6 +24,24 @@ export TERM_SESSION_DIR=/tmp/term-sbx-$$     # short: the socket paths must fit 
 The sandbox core exits by itself about 3 s after its last session ends; nothing else
 needs cleaning up. Run `make test-app` and other suites with `TMPDIR=<scratch dir>`.
 
+## Third-party rules come from their original source
+
+Any rule, format or behaviour that a third party defines must come from its
+original source or its author. This covers escape sequences, protocols, file
+formats, APIs, and other programs' behaviour (ECMA-48, VT510, xterm, kitty,
+fish, Neovim, terminfo.dev and so on). Use the specification text, the
+author's own documentation, or the reference implementation's source and
+tests. Quote the exact clause or line with its URL or path and version, in the
+conformance case `spec`, the commit body, or the report.
+
+- Memory, summaries, blog posts and another agent's report are leads, not
+  evidence. Check them against the original before you rely on them.
+- Other implementations (VTE, foot, Ghostty, …) show how a rule is read in
+  practice. They are not the rule, unless their author defines the protocol.
+- Could not read the original? Say so and mark the claim unverified; do not
+  fill the gap. When originals disagree, or say nothing, write down which
+  reading Term follows and why (`tests/conformance/BASELINE.md` "Decisions").
+
 ## UI & Chrome Architecture (Two-Pass Immediate Scene + RectCut)
 
 - **`packages/ui/` (Hulu)**: Pure `contextless` RectCut layout (`box.odin`), damped springs (`spring.odin`), Catppuccin Mocha design tokens (`theme.odin`), fixed-size Z-ordered `Ui_Scene` (`scene.odin`, zero steady-state allocations), structural/containment verifier (`verify.odin`), `draw_list/` (`Ui_Draw_List` + FNV-1a hash), `splits/` (binary split tree), and `components/` (standalone Web-style UI Component Library: `atoms`, `pill_banner`, `search_bar`, `scroll_divider`, `tab_bar`, `dialog`, `command_palette`).
