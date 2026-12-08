@@ -15,7 +15,8 @@ HOLDER_BACKOFF_CAP_MS  :: 60_000
 HOLDER_RESTART_WINDOW  :: 5 * 60 * 1000 // ms: restarts counted for the backoff
 
 Supervisor :: struct {
-	grace:        i64, // ns
+	grace:        i64, // ns in effect: the start grace until a core linked, then idle
+	idle:         i64, // ns, TERM_HOLDER_GRACE_MS: how long it stays once alone again
 	no_core:      bool, // TERM_HOLDER_NO_CORE=1: never start a core (tests)
 	linked:       bool,
 	absent_since: i64, // no core since
@@ -28,12 +29,18 @@ _supervisor_init :: proc(sup: ^Supervisor, now: i64) {
 	buf: [32]u8
 	grace_ms := HOLDER_GRACE_MS
 	if v, ok := strconv.parse_int(os.get_env(buf[:], "TERM_HOLDER_GRACE_MS")); ok && v >= 0 do grace_ms = v
-	sup.grace = _ms(grace_ms)
+	// The override shortens only the idle exit: the first core always gets the
+	// full start grace, however slowly a loaded machine schedules it.
+	sup.idle = _ms(grace_ms)
+	sup.grace = max(sup.idle, _ms(HOLDER_GRACE_MS))
 	sup.no_core = os.get_env(buf[:], "TERM_HOLDER_NO_CORE") == "1"
 	sup.absent_since, sup.empty_since = now, now
 }
 
-_supervisor_linked :: proc(sup: ^Supervisor) { sup.linked = true }
+_supervisor_linked :: proc(sup: ^Supervisor) {
+	sup.linked = true
+	sup.grace = sup.idle
+}
 
 _supervisor_unlinked :: proc(sup: ^Supervisor, now: i64) {
 	sup.linked = false

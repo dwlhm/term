@@ -70,7 +70,9 @@ tiers_core_restart_stop :: proc(t: ^Tiers) {
 // tiers_stop kills what is left, then waits for the core to shut the holder
 // down and remove the dir. false = a tier did not end on its own.
 tiers_stop :: proc(t: ^Tiers) -> bool {
-	if t.core_th != nil {
+	// A core that already ended has nothing to kill, and a CLI link would
+	// create the session dir again (proto.session_dir).
+	if t.core_th != nil && !sync.atomic_load(&t.core_done) {
 		ids: [64]u32
 		for id in cli_list_ids(ids[:]) do cli_kill(id)
 	}

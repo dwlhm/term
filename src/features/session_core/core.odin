@@ -134,7 +134,8 @@ Core :: struct {
 	srv:         ipc.Server, // the session link: core.sock
 	next_id:     u32,
 	empty_since: i64,
-	grace_ns:    i64,
+	grace_ns:    i64, // in effect: the start grace until anything was served, then idle_ns
+	idle_ns:     i64, // TERM_CORE_GRACE_MS: how long the core stays once it is empty again
 	owned:       bool, // SESSION_OWNED_ENV: sessions end with the owner's last viewer
 	set:         ipc.Poll_Set, // core_request_stop / SIGTERM poke it
 	holders:     [CORE_MAX_HOLDERS]Core_Holder,
@@ -171,7 +172,10 @@ core_new :: proc() -> ^Core {
 	c := new(Core)
 	c.build = proto.build_id(c.build_buf[:])
 	c.next_id = 1
-	c.grace_ns = _grace_ms() * 1_000_000
+	// The override shortens only the idle exit: the first viewer always gets the
+	// full start grace, however slowly a loaded machine schedules it.
+	c.idle_ns = _grace_ms() * 1_000_000
+	c.grace_ns = max(c.idle_ns, CORE_GRACE_MS * 1_000_000)
 	owned_buf: [64]u8 // lookup_env also stores the key here
 	c.owned = os.get_env(owned_buf[:], proto.SESSION_OWNED_ENV) == "1"
 	c.msg = make([]u8, CORE_ANSWER_MAX)
@@ -238,6 +242,7 @@ core_destroy :: proc(c: ^Core) {
 _core_done :: proc(c: ^Core) -> bool {
 	if core_session_count(c) > 0 || _viewer_count(c) > 0 {
 		c.empty_since = 0
+		c.grace_ns = c.idle_ns
 		return false
 	}
 	if c.empty_since == 0 do c.empty_since = _now()
