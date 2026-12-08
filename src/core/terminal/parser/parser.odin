@@ -78,6 +78,7 @@ parser_init :: proc(p: ^Parser, rows, cols: int) {
 	p.mouse_format = .X10
 	p.report_focus = false
 	p.reverse_video = false
+	p.color_scheme_reports = false
 	p.osc_overflow = false
 	if p.osc_buf == nil {
 		p.osc_buf = make([dynamic]u8, 0, 1024)
@@ -125,7 +126,9 @@ parser_reset :: proc(p: ^Parser, rows, cols: int) {
 	on_osc, on_csi, on_apc, on_dcs := p.on_osc, p.on_csi, p.on_apc, p.on_dcs
 	on_clear, on_scroll, on_alt_screen := p.on_clear, p.on_scroll, p.on_alt_screen
 	cell_w, cell_h, user_data := p.cell_w, p.cell_h, p.user_data
+	light := p.color_scheme_light // the theme's, not program state
 	parser_init(p, rows, cols)
+	p.color_scheme_light = light
 	p.egc_pool = egc_pool
 	p.active_grid, p.active_damage = active_grid, active_damage
 	p.on_osc, p.on_csi, p.on_apc, p.on_dcs = on_osc, on_csi, on_apc, on_dcs

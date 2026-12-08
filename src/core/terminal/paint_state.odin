@@ -122,6 +122,7 @@ _paint_input_modes :: proc(p: ^parser.Parser, out: ^[dynamic]u8) {
 	if p.mouse_format != .X10 do _paint_dec_mode(out, MOUSE_FORMAT_NUMBERS[p.mouse_format], true)
 	for i in 0 ..< int(p.kbd_depth) do _paint_csi_int(out, ">", int(p.kbd_flags[i]), "u")
 	if p.modify_other_keys != 0 do _paint_csi_int(out, ">4;", int(p.modify_other_keys), "m")
+	if p.color_scheme_reports do _paint_dec_mode(out, 2031, true)
 }
 
 _paint_cursor_style :: proc(p: ^parser.Parser, out: ^[dynamic]u8) {

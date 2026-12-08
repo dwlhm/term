@@ -2,6 +2,8 @@ package ui
 
 // Catppuccin Mocha chrome/tab design tokens and text measurement callback.
 
+import "core:math"
+
 RADIUS_SM: f32 : 4.0
 RADIUS_MD: f32 : 6.0
 RADIUS_LG: f32 : 8.0
@@ -82,7 +84,7 @@ GROUP_ACCENT_ANSI :: [6]int{4, 5, 6, 2, 3, 1}
 //
 // One source: the renderer draws terminal_theme, config.theme changes it, and
 // the viewer tells the session core (docs/PROTOCOL.md `V_THEME`), which answers
-// OSC 4/10/11/12 queries with it.
+// OSC 4/10/11/12 queries and mode 2031 with it.
 Terminal_Theme :: struct {
 	foreground: [3]u8,
 	background: [3]u8,
@@ -119,6 +121,17 @@ ansi_256_rgb :: proc "contextless" (base: [16][3]u8, idx: u8) -> [3]u8 {
 	}
 	g := (idx - 232) * 10 + 8
 	return {g, g, g}
+}
+
+// terminal_theme_is_dark: the theme's background is darker than mid grey,
+// CIE L* below 50 (relative luminance Y below 0.1842, sRGB / WCAG 2.x).
+terminal_theme_is_dark :: proc(theme: Terminal_Theme) -> bool {
+	lin :: proc(v: u8) -> f32 {
+		c := f32(v) / 255
+		return c / 12.92 if c <= 0.04045 else math.pow((c + 0.055) / 1.055, 2.4)
+	}
+	bg := theme.background
+	return 0.2126 * lin(bg[0]) + 0.7152 * lin(bg[1]) + 0.0722 * lin(bg[2]) < 0.1842
 }
 
 ansi_palette_default :: proc "contextless" () -> (out: [16][4]f32) {

@@ -214,6 +214,11 @@ Parser :: struct {
 	mouse_format:     Mouse_Format,
 	report_focus:     bool, // Focus In/Out (?1004)
 	reverse_video:    bool, // DECSCNM (?5): the screen shown with default fg and bg swapped
+	// Colour palette update notifications (contour): ?2031 set = report the
+	// theme's dark/light (CSI ? 997 ; 1|2 n) when the theme changes. The
+	// theme's light is kept by its owner (terminal_set_theme) across resets.
+	color_scheme_reports: bool,
+	color_scheme_light:   bool,
 
 	osc_buf:          [dynamic]u8,
 	osc_overflow:     bool,

@@ -23,7 +23,7 @@ PAINT_SCENE_ALT ::
 	"\x1b[?1049h\x1b[H\x1b[2JALT \x1b[92;48;5;17mscreen\x1b[0m\r\nline2" +
 	"\x1b[2;5r\x1b[?6h\x1b[2;4H\x1b[1;38;2;9;8;7m" +
 	"\x1b[?1h\x1b=\x1b[?2004h\x1b[?1002h\x1b[?1006h\x1b[?1004h\x1b[?1007l\x1b[>4;2m\x1b[>1u\x1b[>5u" +
-	"\x1b[6 q\x1b[?25l\x1b[?5h\x1b(0\x1b)A\x0e"
+	"\x1b[6 q\x1b[?25l\x1b[?5h\x1b[?2031h\x1b(0\x1b)A\x0e"
 
 _paint_scene :: proc(terminal: ^term.Terminal) {
 	term.terminal_init(terminal, 6, 30)
@@ -100,6 +100,7 @@ _paint_expect_state_equal :: proc(t: ^testing.T, a, b: ^term.Terminal) {
 	testing.expect_value(t, term.terminal_icon_name(b), term.terminal_icon_name(a))
 	testing.expect_value(t, b.colors.colors, a.colors.colors)
 	testing.expect_value(t, b.colors.palette, a.colors.palette)
+	testing.expect_value(t, pb.color_scheme_reports, pa.color_scheme_reports)
 }
 
 @test

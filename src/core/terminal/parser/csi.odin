@@ -165,8 +165,17 @@ _parser_handle_dsr :: proc(p: ^Parser) {
 		switch param0_val {
 		case 6: // DECXCPR - Extended Cursor Position Report -> \x1b[?<row>;<col>;1R
 			_parser_emit_cpr(p, true)
+		case 996: // contour colour palette update notifications: the theme's dark/light
+			parser_report_color_scheme(p)
 		}
 	}
+}
+
+// parser_report_color_scheme answers CSI ? 996 n, and is the unsolicited
+// report ?2031 asks for: CSI ? 997 ; 1 n for a dark theme, 2 for a light one
+// (https://contour-terminal.org/vt-extensions/color-palette-update-notifications/).
+parser_report_color_scheme :: proc(p: ^Parser) {
+	parser_emit_response(p, transmute([]u8)string("\x1b[?997;2n" if p.color_scheme_light else "\x1b[?997;1n"))
 }
 
 _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker, cmd: u8) {
@@ -608,6 +617,8 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 					p.bracketed_paste = true
 				case 2026:
 					p.sync_output = true
+				case 2031:
+					p.color_scheme_reports = true
 				}
 			}
 		} else if p.csi_prefix == 0 {
@@ -661,6 +672,8 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 					p.bracketed_paste = false
 				case 2026:
 					p.sync_output = false
+				case 2031:
+					p.color_scheme_reports = false
 				}
 			}
 		} else if p.csi_prefix == 0 {

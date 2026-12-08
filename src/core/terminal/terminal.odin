@@ -198,11 +198,14 @@ terminal_palette_color :: proc(t: ^Terminal, i: u8) -> (rgb: [3]u8, ok: bool) {
 }
 
 // terminal_set_theme gives the Terminal the theme its viewer draws: queries
-// of colours no program set answer it (OSC 4/10/11/12). false = the theme
-// did not change.
+// of colours no program set answer it (OSC 4/10/11/12, CSI ? 996 n). A
+// change is a palette update (contour mode 2031): a program that set ?2031
+// gets the theme's dark/light at once. false = the theme did not change.
 terminal_set_theme :: proc(t: ^Terminal, theme: ui.Terminal_Theme) -> bool {
 	if t == nil || t.colors.theme == theme do return false
 	t.colors.theme = theme
+	t.parser.color_scheme_light = !ui.terminal_theme_is_dark(theme)
+	if t.parser.color_scheme_reports do parser.parser_report_color_scheme(&t.parser)
 	return true
 }
 

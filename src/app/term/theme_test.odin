@@ -21,6 +21,7 @@ test_theme_single_source_default :: proc(t: ^testing.T) {
 	testing.expect_value(t, def.background, [3]u8{0x1e, 0x1e, 0x2e})
 	testing.expect_value(t, def.foreground, [3]u8{0xcd, 0xd6, 0xf4})
 	testing.expect_value(t, def.cursor, [3]u8{0x89, 0xb4, 0xfa})
+	testing.expect(t, ui.terminal_theme_is_dark(def), "Mocha is dark")
 
 	theme, changed := config_resolve_terminal_theme(nil)
 	testing.expect(t, !changed, "nil config has no override")

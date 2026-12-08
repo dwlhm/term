@@ -122,8 +122,8 @@ core_apply_leader :: proc(c: ^Core, s: ^Core_Session) {
 
 // core_apply_theme gives the session's Terminal the theme its program sees:
 // the one the size leader sent (V_THEME), else ui.TERMINAL_THEME_DEFAULT (no
-// controlling attach, or one that sent none). Whatever the Terminal answers
-// to a changed theme goes to the program.
+// controlling attach, or one that sent none). A changed theme can answer a
+// program that subscribed to mode 2031: that report goes to the program.
 core_apply_theme :: proc(c: ^Core, s: ^Core_Session, leader: ^Core_Attach) {
 	theme := ui.TERMINAL_THEME_DEFAULT
 	if leader != nil do theme = leader.theme.? or_else theme

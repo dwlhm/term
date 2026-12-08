@@ -75,3 +75,19 @@ test_theme_reaches_the_program :: proc(t: ^testing.T) {
 	view_close(v)
 	testing.expect(t, tiers_stop(tiers), "tiers end")
 }
+
+// A program that set ?2031 hears the scheme when the theme it sees changes.
+@(test)
+test_theme_change_reports_mode_2031 :: proc(t: ^testing.T) {
+	tiers := tiers_start()
+	v := view_open()
+	// min 0 time 50: the read gives up after 5 s, so a missing report ends the program.
+	s := view_sh(v, "/bin/stty -echo -icanon min 0 time 50; printf '\\033[?2031hREADY\\n'; " +
+		"r=$(/bin/dd bs=9 count=1 2>/dev/null); printf 'GOT=%s\\n' \"${r#?}\"; /bin/sleep 1")
+	_ = view_attached(v, s)
+	testing.expect(t, view_wait_screen(v, s, "READY", 5000), "the program subscribed")
+	client.client_set_theme(&v.c, _theme_bg({0xef, 0xf1, 0xf5}))
+	testing.expect(t, view_wait_screen(v, s, "GOT=[?997;2n", 5000), "a light theme is reported to the subscriber")
+	view_close(v)
+	testing.expect(t, tiers_stop(tiers), "tiers end")
+}

@@ -26,7 +26,7 @@ are not mistaken for baseline gaps.
 | Tier | pass | gap | none | n/a | total |
 |---|---|---|---|---|---|
 | Core | 79 | 0 | 0 | 1 | 80 |
-| Modern | 65 | 1 | 0 | 3 | 69 |
+| Modern | 66 | 0 | 0 | 3 | 69 |
 | Unicode | 8 | 0 | 0 | 0 | 8 |
 
 ## Core (80)
@@ -189,7 +189,7 @@ Core 60, outside the baseline.
 | 58 | TERM_PROGRAM env | pass | `src/platform/pty/tests` `test_spawn_raw_sets_terms_identity` (spawn environment, not reachable from a conformance Ctx) |
 | 59 | VTE_VERSION env | n/a | only VTE terminals set it; Term setting it would claim to be VTE |
 | 60 | NO_COLOR env | n/a | a user preference; a terminal must not set it |
-| 61 | Mode 2031 colour scheme | gap | `2031.theme-query` |
+| 61 | Mode 2031 colour scheme | pass | `2031.*` (colours suite: CSI ? 996 n from the theme background, DECRQM, reports on a theme change only while subscribed, RIS unsubscribes) |
 | 62 | OSC 52 clipboard write | pass | `osc52.write` |
 | 63 | OSC 4 palette | pass | `osc4.*` (query, set, pairs, cube and grey ramp, the theme's base colours, stop on error, RIS resets, `osc4.reaches-viewer`); esctest ChangeColorTests RGB/Hash*/Multiple |
 | 64 | OSC 12 cursor colour | pass | `osc12.query`, `osc12.default-is-theme`, `osc12.query-after-set`, `osc12.sharp-form`, `osc12.reaches-viewer` (the viewer draws the set colour) |

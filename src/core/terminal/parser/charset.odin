@@ -224,6 +224,7 @@ _parser_report_mode :: proc(p: ^Parser, mode: int) {
 		case 1016: state = p.mouse_format == .Sgr_Pixel ? 1 : 2
 		case 2004: state = p.bracketed_paste ? 1 : 2
 		case 2026: state = p.sync_output ? 1 : 2
+		case 2031: state = p.color_scheme_reports ? 1 : 2
 		// Grapheme cluster segmentation (terminal-unicode-core): Term always
 		// segments by cluster and has no legacy mode, so DECSET/DECRST ?2027
 		// change nothing and the mode reports 3, permanently set.

@@ -247,14 +247,17 @@ the payload is exactly what is written here (`V_FRAME_ACK` is the bare u64).
 `CREDIT` (1, u32 bytes) on it for what you consumed. The session's size is
 the size of its most recently active controlling attach: the size in
 `ATTACH`, then `V_RESIZE` (71, a size with pixels) when yours changes.
-The colours a program reads (OSC 4, 10, 11, 12 queries) are the ones the user sees where it set none: tell the core yours
+The colours a program reads (OSC 4, 10, 11, 12 queries; `CSI ? 996 n` and
+mode 2031) are the ones the user sees where it set none: tell the core yours
 with `V_THEME` (129: 3 × u8 default fg · 3 × u8 default bg · 3 × u8 cursor ·
 16 × 3 × u8 ANSI colours 0–15; 16–255 follow xterm's cube and grey ramp;
 fields after these are skipped) right after `ATTACHED` and again when they
 change. The session's program sees the theme of the attach that owns its size;
 when that attach sent none, or none controls the session, the core answers
 Term's default theme (Catppuccin Mocha: fg `#cdd6f4`, bg `#1e1e2e`, cursor
-`#89b4fa`, `packages/ui` `TERMINAL_THEME_DEFAULT`). `V_THEME` has no answer; an older
+`#89b4fa`, `packages/ui` `TERMINAL_THEME_DEFAULT`). A change the program sees is
+a palette update: one that set `?2031` gets `CSI ? 997 ; 1|2 n` (dark|light,
+from the background: dark below CIE L* 50). `V_THEME` has no answer; an older
 core ignores it.
 Detaching is `CLOSE` (2) on the channel (no answer). When the session's
 program ends, the frames still queued arrive, then the core closes the

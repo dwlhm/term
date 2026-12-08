@@ -175,24 +175,24 @@ COLOR_CASES := [?]Case{
 	}},
 
 	// Mode 2031: the theme's dark or light.
-	{id = "2031.theme-query", spec = "CSI ? 996 n answers CSI ? 997 ; 1|2 n", gap = "mode 2031 is not implemented", run = proc(c: ^Ctx) -> bool {
+	{id = "2031.theme-query", spec = "CSI ? 996 n answers CSI ? 997 ; 1|2 n", run = proc(c: ^Ctx) -> bool {
 		r := ask(c, "\x1b[?996n")
 		return r == "\x1b[?997;1n" || r == "\x1b[?997;2n"
 	}},
-	{id = "2031.default-dark", spec = "the default theme (Mocha, Base #1e1e2e) is dark: 1", gap = "mode 2031 is not implemented", run = proc(c: ^Ctx) -> bool {
+	{id = "2031.default-dark", spec = "the default theme (Mocha, Base #1e1e2e) is dark: 1", run = proc(c: ^Ctx) -> bool {
 		return expect_reply(c, "\x1b[?996n", "\x1b[?997;1n")
 	}},
-	{id = "2031.light-theme", spec = "a light theme answers 2", gap = "mode 2031 is not implemented", run = proc(c: ^Ctx) -> bool {
+	{id = "2031.light-theme", spec = "a light theme answers 2", run = proc(c: ^Ctx) -> bool {
 		if !theme_set(c, LIGHT_FG, LIGHT_BG, {1, 2, 3}) do return false
 		_ = reply(c)
 		return expect_reply(c, "\x1b[?996n", "\x1b[?997;2n")
 	}},
-	{id = "2031.decrqm", spec = "DECRQM ?2031 answers 2, then 1 after CSI ? 2031 h (ctlseqs DECRQM)", gap = "mode 2031 is not implemented", run = proc(c: ^Ctx) -> bool {
+	{id = "2031.decrqm", spec = "DECRQM ?2031 answers 2, then 1 after CSI ? 2031 h (ctlseqs DECRQM)", run = proc(c: ^Ctx) -> bool {
 		if !expect_reply(c, "\x1b[?2031$p", "\x1b[?2031;2$y") do return false
 		feed(c, "\x1b[?2031h")
 		return expect_reply(c, "\x1b[?2031$p", "\x1b[?2031;1$y")
 	}},
-	{id = "2031.notify", spec = "subscribed (?2031 h), a palette change sends CSI ? 997 ; Ps n unasked", gap = "mode 2031 is not implemented", run = proc(c: ^Ctx) -> bool {
+	{id = "2031.notify", spec = "subscribed (?2031 h), a palette change sends CSI ? 997 ; Ps n unasked", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[?2031h")
 		_ = reply(c)
 		if !theme_set(c, LIGHT_FG, LIGHT_BG, {1, 2, 3}) do return false
@@ -205,7 +205,7 @@ COLOR_CASES := [?]Case{
 		c.why = fmt_q(r, "\x1b[?997;1n")
 		return r == "\x1b[?997;1n"
 	}},
-	{id = "2031.notify-palette-only", spec = "a palette change that keeps the scheme dark still reports (only when the palette is updated)", gap = "mode 2031 is not implemented", run = proc(c: ^Ctx) -> bool {
+	{id = "2031.notify-palette-only", spec = "a palette change that keeps the scheme dark still reports (only when the palette is updated)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[?2031h")
 		_ = reply(c)
 		if !theme_set(c, {0xcd, 0xd6, 0xf4}, {0x11, 0x11, 0x1b}, {1, 2, 3}) do return false
@@ -242,7 +242,7 @@ COLOR_CASES := [?]Case{
 		c.why = fmt_q(r, "")
 		return r == ""
 	}},
-	{id = "2031.ris-unsubscribes", spec = "RIS resets ?2031 as it resets every DEC private mode", gap = "mode 2031 is not implemented", run = proc(c: ^Ctx) -> bool {
+	{id = "2031.ris-unsubscribes", spec = "RIS resets ?2031 as it resets every DEC private mode", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[?2031h\x1bc")
 		return expect_reply(c, "\x1b[?2031$p", "\x1b[?2031;2$y")
 	}},
