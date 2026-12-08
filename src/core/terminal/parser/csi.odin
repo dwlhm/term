@@ -632,6 +632,7 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 					if !p.in_alt_screen {
 						if mode == 1049 do _parser_save_cursor(p)
 						p.in_alt_screen = true
+						parser_kitty_keyboard_screen(p, true)
 						p.cursor.pending_wrap = false
 						if p.on_alt_screen != nil do p.on_alt_screen(p.user_data, true, mode)
 					}
@@ -691,6 +692,7 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 						if p.on_alt_screen != nil do p.on_alt_screen(p.user_data, false, mode)
 						target_g := p.active_grid if p.active_grid != nil else g
 						p.in_alt_screen = false
+						parser_kitty_keyboard_screen(p, false)
 						p.cursor.pending_wrap = false
 						if mode == 1049 do _parser_restore_cursor(p, target_g)
 					} else if p.on_alt_screen != nil {

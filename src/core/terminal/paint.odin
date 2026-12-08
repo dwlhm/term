@@ -9,12 +9,14 @@ import parser "parser"
 // a half-received sequence, DECSTR resets the pen/margins/modes, and the rest
 // switches off what DECSTR leaves alone (mouse, focus, paste, sync, keyboard
 // flags, modifyOtherKeys, alternate screen, reverse video, colour scheme
-// reports, charsets, hyperlink, kitty images, keypad). The
+// reports, charsets, hyperlink, kitty images, keypad). The keyboard flags
+// are popped after leaving the alternate screen: each screen has its own
+// stack, and leaving brings back the main screen's. The
 // screen erase follows it (PAINT_ERASE_*).
 PAINT_PREAMBLE ::
 	"\x18\x1b[!p" +
 	"\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1016l\x1b[?1007l" +
-	"\x1b[?1004l\x1b[?2004l\x1b[?2026l\x1b[<16u\x1b[>4m\x1b[?1049l\x1b[?5l\x1b[?2031l\x1b>" +
+	"\x1b[?1004l\x1b[?2004l\x1b[?2026l\x1b[>4m\x1b[?1049l\x1b[<16u\x1b[?5l\x1b[?2031l\x1b>" +
 	"\x1b(B\x1b)B\x1b*B\x1b+B\x0f\x1b]8;;\x1b\\\x1b]133;C\x1b\\\x1b_Ga=d,d=A,q=2\x1b\\"
 
 // A paint that asks for history also replaces the receiver's scrollback (ED 3
@@ -46,6 +48,9 @@ terminal_paint :: proc(t: ^Terminal, out: ^[dynamic]u8, history: int) {
 		// therefore must not save (?1047, not ?1049).
 		main_sc := parser.parser_saved_cursor(&t.parser, false)
 		if main_sc.saved do _paint_saved_cursor(t, main_grid, main_sc^, out, &pen)
+		// The main screen's kitty keyboard stack is pushed while it is shown;
+		// _paint_input_modes pushes the alternate screen's.
+		for i in 0 ..< int(t.parser.kbd_main_depth) do _paint_csi_int(out, ">", int(t.parser.kbd_main_flags[i]), "u")
 		_paint_set_pen(t, out, &pen, PAINT_PEN_DEFAULT)
 		_paint_str(out, "\x1b[?1047h\x1b[H")
 		_paint_surfaces_splits_init(t, out)

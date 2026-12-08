@@ -61,6 +61,7 @@ parser_init :: proc(p: ^Parser, rows, cols: int) {
 	p.kbd_depth = 0
 	p.modify_other_keys = 0
 	for i in 0..<len(p.kbd_flags) do p.kbd_flags[i] = 0
+	p.kbd_main_flags, p.kbd_main_depth = {}, 0
 	p.last_print = 0
 	for i in 0..<len(p.tab_stops) do p.tab_stops[i] = (i % 8 == 0)
 	p.charsets = [4]u8{CHARSET_ASCII, CHARSET_ASCII, CHARSET_ASCII, CHARSET_ASCII}

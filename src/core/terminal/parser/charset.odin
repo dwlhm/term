@@ -269,6 +269,23 @@ parser_kitty_keyboard_push :: proc(p: ^Parser, flags: u8) {
 	p.kbd_depth += 1
 }
 
+// parser_kitty_keyboard_screen switches the flag stack with the screen, as
+// the spec asks ("Terminals must maintain separate stacks for the main and
+// alternate screens"): an editor pushes and pops on the alternate screen
+// without touching the shell's flags. The alternate screen's stack starts
+// empty each time it is entered; the main screen's waits meanwhile. Call it
+// only when the screen actually changes.
+parser_kitty_keyboard_screen :: proc(p: ^Parser, alt: bool) {
+	if p == nil do return
+	if alt {
+		p.kbd_main_flags, p.kbd_main_depth = p.kbd_flags, p.kbd_depth
+		p.kbd_flags, p.kbd_depth = {}, 0
+	} else {
+		p.kbd_flags, p.kbd_depth = p.kbd_main_flags, p.kbd_main_depth
+		p.kbd_main_flags, p.kbd_main_depth = {}, 0
+	}
+}
+
 parser_kitty_keyboard_pop :: proc(p: ^Parser, count: int) {
 	if p == nil do return
 	for _ in 0..<count {

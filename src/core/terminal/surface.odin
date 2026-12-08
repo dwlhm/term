@@ -56,6 +56,7 @@ _surface_on_alt_screen :: proc(user_data: rawptr, enter: bool, mode: int) {
 		if t.parser.in_alt_screen {
 			_terminal_on_alt_screen(user_data, false, mode)
 			t.parser.in_alt_screen = false
+			parser.parser_kitty_keyboard_screen(&t.parser, false)
 			t.parser.cursor.pending_wrap = false
 			if mode == 1049 do parser.parser_restore_cursor(&t.parser, &t.grid)
 		}

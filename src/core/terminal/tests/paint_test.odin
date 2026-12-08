@@ -17,7 +17,8 @@ PAINT_SCENE_MAIN ::
 	"\x1b[1;3;31mred\x1b[0m \x1b[38;5;200m256\x1b[48;2;1;2;3mrgb\x1b[0m " +
 	"\x1b[4;5;7;8;9;2mstyles\x1b[0m\r\n" +
 	"wide中x 👍🏽 é \x1b]8;;https://example.com/a\x1b\\link\x1b]8;;\x1b\\ \x1b[44mbce\x1b[K\x1b[0m\r\n" +
-	"0123456789012345678901234567890123456789wrapped\r\n"
+	"0123456789012345678901234567890123456789wrapped\r\n" +
+	"\x1b[>3u\x1b[>9u" // the main screen's kitty keyboard stack
 
 PAINT_SCENE_ALT ::
 	"\x1b[?1049h\x1b[H\x1b[2JALT \x1b[92;48;5;17mscreen\x1b[0m\r\nline2" +
@@ -91,6 +92,8 @@ _paint_expect_state_equal :: proc(t: ^testing.T, a, b: ^term.Terminal) {
 	testing.expect_value(t, pb.report_focus, pa.report_focus)
 	testing.expect_value(t, pb.kbd_depth, pa.kbd_depth)
 	testing.expect_value(t, pb.kbd_flags, pa.kbd_flags)
+	testing.expect_value(t, pb.kbd_main_depth, pa.kbd_main_depth)
+	testing.expect_value(t, pb.kbd_main_flags, pa.kbd_main_flags)
 	testing.expect_value(t, pb.modify_other_keys, pa.modify_other_keys)
 	testing.expect_value(t, pb.alternate_scroll_mode, pa.alternate_scroll_mode)
 	testing.expect_value(t, pb.reverse_video, pa.reverse_video)

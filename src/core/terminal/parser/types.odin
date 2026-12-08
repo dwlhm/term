@@ -198,6 +198,10 @@ Parser :: struct {
 	// The top of the stack is what key encoding must honour.
 	kbd_flags:        [16]u8,
 	kbd_depth:        u8,
+	// The main screen's stack while the alternate screen is shown (each
+	// screen keeps its own; parser_kitty_keyboard_screen swaps them).
+	kbd_main_flags:   [16]u8,
+	kbd_main_depth:   u8,
 	// xterm modifyOtherKeys (CSI > 4 ; Pv m): 0 off, 1 or 2. Kitty flags,
 	// when set, take precedence over it.
 	modify_other_keys: u8,

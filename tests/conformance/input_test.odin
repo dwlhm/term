@@ -54,8 +54,8 @@ KITTY_KEYBOARD_CASES := [?]Case{
 		feed(c, "\x1b[=1;3u")
 		return expect_reply(c, "\x1b[?u", "\x1b[?2u")
 	}},
-	{id = "kkp.screens-separate", spec = "main and alternate screens keep separate stacks",
-	 gap = "one stack is shared by both screens", run = proc(c: ^Ctx) -> bool {
+	{id = "kkp.screens-separate", spec = "main and alternate screens keep separate stacks (Progressive enhancement: \"Terminals must maintain separate stacks for the main and alternate screens\")",
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>1u\x1b[?1049h")
 		if ask(c, "\x1b[?u") != "\x1b[?0u" do return false
 		feed(c, "\x1b[>3u\x1b[?1049l")
