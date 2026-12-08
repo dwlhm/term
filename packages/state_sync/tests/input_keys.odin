@@ -41,11 +41,13 @@ _ss9_mode :: proc(t: ^testing.T, flags: u8, app: bool) -> bool {
 	for alt in alt_modes {
 		term: terminal.Terminal
 		terminal.terminal_init(&term, 4, 20)
+		// The program asks for its modes on the screen it runs on: the
+		// alternate screen has its own kitty keyboard stack.
+		if alt do terminal.terminal_feed_string(&term, "\x1b[?1049h")
 		if !feed_key_modes(t, &term, flags, app) {
 			terminal.terminal_destroy(&term)
 			return false
 		}
-		if alt do terminal.terminal_feed_string(&term, "\x1b[?1049h")
 		ok := _ss9_keys(t, &term, flags, app)
 		terminal.terminal_destroy(&term)
 		if !ok do return false
