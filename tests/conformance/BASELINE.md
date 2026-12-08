@@ -218,6 +218,117 @@ for mode 2027 set; there is no legacy wcwidth mode. The cases assert that spec,
 and DECRQM ?2027 reports the mode as permanently set (ctlseqs DECRPM Pm 3), so
 DECSET/DECRST ?2027 change nothing.
 
+## Rich (96): mapped, not a target yet
+
+terminfo.dev's next tier, https://terminfo-dev.pages.dev/baseline/rich (read
+2026-12-08). No terminal it tests reaches 100% (iTerm2 79, kitty 75, Ghostty
+72). This map shows where Term stands; whether Rich, or which part of it,
+becomes a target is still open. Same status words as above; the Summary
+table above covers only the committed tiers.
+
+| pass | gap | none | n/a | total |
+|---|---|---|---|---|
+| 21 | 23 | 48 | 4 | 96 |
+
+| # | Feature | Status | Evidence |
+|---|---|---|---|
+| 1 | Underline colour, indexed (SGR 58;5) | pass | `sgr.58-5` |
+| 2 | Underline colour, truecolor (SGR 58;2) | pass | `sgr.58-2` |
+| 3 | Reset underline colour (SGR 59) | pass | `sgr.59` |
+| 4 | Reverse wrap (mode 45) | gap | esctest DECSET_RevWrap_Tests 2/5 (ReverseWraparound_BS, ..._LastCol_BS, ..._Multi fail) |
+| 5 | Selective erase (DECSED) | gap | esctest DECSEDTests 9/18: every `_Protection` / `DECSCA` test fails (DECSCA is not implemented) |
+| 6 | SL shift left (CSI Ps SP @) | none |  |
+| 7 | SR shift right (CSI Ps SP A) | none |  |
+| 8 | DECIC insert columns | gap | esctest DECICTests 1/7 |
+| 9 | DECDC delete columns | gap | esctest DECDCTests 1/7 |
+| 10 | Pixel mouse (1016) | pass | `mouse.1016.pixels` |
+| 11 | urxvt mouse (1015) | gap | `mouse.1015.urxvt` |
+| 12 | DECLRMM (mode 69) | gap | esctest DECSET_DECLRMM_Tests 4/5; margins also fail CR/BS/NEL/CBT esctests (Core notes) |
+| 13 | UTF-8 mouse (?1005) | gap | `mouse.1005.utf8` |
+| 14 | Kitty keyboard protocol | pass | `kkp.*` push/pop/query/set-modes; flag rows below carry the gaps |
+| 15 | Kitty graphics protocol | pass | `kgp.*` 95/109; sub-rows below carry the gaps |
+| 16 | Sixel graphics | pass | `sixel.*` 11/15 (gaps: `decsdm-80`, `xtsmgraphics`, `1070-private-registers`; `p2-default-fills` by decision) |
+| 17 | Hyperlinks (OSC 8) | pass | `osc8.*` |
+| 18 | Text reflow on resize | none | reflow has unit tests (`prompt_resize_test.odin`), no conformance case |
+| 19 | Semantic prompts (OSC 133) | pass | `osc133.*` |
+| 20 | VS Code shell integration (OSC 633) | none | OSC 633 is not handled |
+| 21 | OSC 133;A prompt start | pass | `osc133.prompt` |
+| 22 | OSC 133;B command start | none |  |
+| 23 | OSC 133;C command executed | pass | `osc133.running` |
+| 24 | OSC 133;D command finished | pass | `osc133.finished` |
+| 25 | OSC 133;P properties | none |  |
+| 26 | OSC 633;A | none |  |
+| 27 | OSC 633;B | none |  |
+| 28 | OSC 633;C | none |  |
+| 29 | OSC 633;D | none |  |
+| 30 | OSC 633;E | none |  |
+| 31 | OSC 633;P | none |  |
+| 32 | Notifications (OSC 9/777) | pass | `osc9.notify`, `osc777.notify` |
+| 33 | iTerm2 inline images (OSC 1337 File) | gap | `osc1337.file` |
+| 34 | DA3 | none |  |
+| 35 | DECRQSS | gap | `decrqss.*`; esctest DECRQSSTests 3/14 (in progress) |
+| 36 | XTGETTCAP | gap | `xtgettcap.*` (in progress) |
+| 37 | XTVERSION | pass | `xtversion.form`, `xtversion.real-version` |
+| 38 | TERM_FEATURES | none | iTerm2's feature-reporting env/sequence |
+| 39 | CSI 14 t window size in pixels | none | implemented (`parser/csi.odin` XTWINOPS 14), no case |
+| 40 | CSI 16 t cell size in pixels | none | implemented (XTWINOPS 16), no case |
+| 41 | CSI 20 t icon label | none | not handled |
+| 42 | CSI 21 t window title | none | not handled |
+| 43 | CSI 22;0 t push title | none | not handled |
+| 44 | CSI 23;0 t pop title | none | not handled |
+| 45 | XTREPORTCOLORS (CSI # R) | none |  |
+| 46 | XTGETXRES (DCS + Q) | none |  |
+| 47 | LC_TERMINAL env | n/a | iTerm2 sets it to name itself; Term setting it would claim to be iTerm2 |
+| 48 | KITTY_* env | n/a | kitty's own variables |
+| 49 | WEZTERM_* env | n/a | WezTerm's own variables |
+| 50 | WT_SESSION env | n/a | Windows Terminal's own variable |
+| 51 | iTerm2 cell size (OSC 1337) | none |  |
+| 52 | iTerm2 capabilities (OSC 1337) | none |  |
+| 53 | Sixel in DA1 | pass | `da1.sixel` |
+| 54 | Sixel geometry report (XTSMGRAPHICS) | gap | `sixel.xtsmgraphics` |
+| 55 | OSC 9;4 progress | gap | `osc9-4.progress` |
+| 56 | OSC 66 text sizing | gap | `osc66.text-size` |
+| 57 | OSC 5522 clipboard | none |  |
+| 58 | XTPUSHSGR (CSI # {) | none |  |
+| 59 | XTPOPSGR (CSI # }) | none |  |
+| 60 | XTSAVE (CSI ? Pm s) | gap | esctest XtermSaveTests 0/2 |
+| 61 | XTRESTORE (CSI ? Pm r) | gap | esctest XtermSaveTests 0/2 |
+| 62 | XTPUSHCOLORS (CSI # P) | none |  |
+| 63 | XTPOPCOLORS (CSI # Q) | none |  |
+| 64 | modifyOtherKeys mode 3 | none | levels 0-2 are cased (`baseline_modern_test.odin`) |
+| 65 | Kitty keyboard flag 1 | pass | `kkp.1.*` (`kkp.1.ctrl-delete` deviates by decision) |
+| 66 | Kitty keyboard flag 2 | pass | `kkp.2.*` |
+| 67 | Kitty keyboard flag 4 | gap | `kkp.4.shifted` |
+| 68 | Kitty keyboard flag 8 | gap | `kkp.8.modifier-keys`, `kkp.8.lock-bits`, `kkp.F13-F35`, `kkp.media` |
+| 69 | Kitty keyboard flag 16 | gap | `kkp.16.text` |
+| 70 | Kitty graphics: transmit | gap | `kgp.t.indexed-8-16`, `kgp.t.unknown-format-einval`, `kgp.t.image-number`, `kgp.t.file-offset` |
+| 71 | Kitty graphics: display | gap | `kgp.p.cell-offset`, `kgp.p.relative*`, `kgp.p.missing-enoent` |
+| 72 | Kitty graphics: animation | gap | `kgp.c.compose`, `kgp.d.f-frames` |
+| 73 | Kitty graphics: Unicode placeholders | pass | `kgp.U.virtual` |
+| 74 | OSC 52 clipboard read | gap | `osc52.read-refused`: Term refuses reads; whether to allow them (with consent) is a product decision |
+| 75 | Special colour (OSC 5) | none | see `docs/BUG_BACKLOG.md` F5 |
+| 76 | Reset highlight bg (OSC 117) | none |  |
+| 77 | Reset highlight fg (OSC 119) | none |  |
+| 78 | Highlight bg (OSC 17) | none |  |
+| 79 | Highlight fg (OSC 19) | none |  |
+| 80 | Pointer shape (OSC 22) | pass | `osc22.pointer` |
+| 81 | Notifications (OSC 99) | gap | `osc99.notify` |
+| 82 | Notifications (OSC 777) | pass | `osc777.notify` |
+| 83 | VTE termprop (OSC 666) | none |  |
+| 84 | Systemd context (OSC 3008) | none |  |
+| 85 | Reset pointer fg (OSC 113) | none |  |
+| 86 | Reset pointer bg (OSC 114) | none |  |
+| 87 | Kitty colour protocol (OSC 21) | none |  |
+| 88 | Kitty colour stack push (OSC 30001) | none |  |
+| 89 | Kitty colour stack pop (OSC 30101) | none |  |
+| 90 | Wayland app-id (OSC 176) | none |  |
+| 91 | Screen flash (OSC 555) | none |  |
+| 92 | Font size (OSC 7770) | none |  |
+| 93 | Font + window size (OSC 7777) | none |  |
+| 94 | Font ligatures | none | implemented (BUG_BACKLOG baseline B10), no conformance case |
+| 95 | Kitty click events (OSC 133 `click_events`) | none | fish 4.2 sends `133;A;click_events=1` |
+| 96 | DSR ?996 colour scheme query | pass | `2031.theme-query`, `2031.*` |
+
 ## Out of the baseline
 
 These esctest failures are not baseline gaps: reverse wrap (45/1045), DECLRMM
