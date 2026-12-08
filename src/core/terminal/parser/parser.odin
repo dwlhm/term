@@ -158,6 +158,7 @@ _parser_dispatch_dcs :: proc(p: ^Parser) {
 		p.dcs_overflow = false
 	}
 	if p.dcs_discard || p.dcs_overflow || len(p.dcs_buf) == 0 do return
+	if _parser_dcs_query(p, p.dcs_buf[:]) do return // XTGETTCAP, DECRQSS (dcs_query.odin)
 
 	if p.on_dcs != nil {
 		p.on_dcs(p.user_data, p.dcs_buf[:])

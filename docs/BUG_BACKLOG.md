@@ -122,9 +122,11 @@ memblokir baseline.
 4. **DECSCNM (`?5`) belum membalik warna kursor (OSC 12) maupun sampling latar
    alt screen** (`terminal_sample_bg`).
 5. **Warna dinamis yang belum didukung:** bentuk multi-parameter
-   `OSC 10;fg;bg;cursor` (xterm ctlseqs) dan OSC 5 (special colours). esctest
-   `ChangeSpecialColor*` saat ini lolos hanya karena indeks ≥ 16 dipetakan ke
-   OSC 4. Itu kebetulan, bukan dukungan OSC 5.
+   `OSC 10;fg;bg;cursor` (xterm ctlseqs) dan special colours (OSC 5, atau
+   OSC 4 dengan indeks 256+n). esctest `ChangeSpecialColor*` dulu lolos hanya
+   karena tanpa jawaban XTGETTCAP `Co` esctest mengira 16 warna dan menguji
+   palet 16/17. Sejak XTGETTCAP menjawab `Co=256` tes itu gagal jujur dan
+   tercatat di `tests/conformance/esctest-expected-failures.txt`.
 6. **Keypad:** tombol navigasi keypad saat NumLock mati (KP_Left dan seterusnya)
    belum ada, karena macOS tidak punya NumLock. xterm `modifyKeypadKeys` juga
    belum ada, jadi Ctrl+KP1 masih dikirim seperti Ctrl+1.
