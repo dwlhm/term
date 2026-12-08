@@ -15,12 +15,36 @@ Sgr_Extended_Color :: struct {
 	palette:     u8,
 }
 
-// _sgr_read_extended consumes the parameters of an extended colour specifier.
-// The colon form carries an optional colour-space identifier before RGB values
-// (`38:2:<cs>:<r>:<g>:<b>`), which the semicolon form does not.
-_sgr_read_extended :: proc(p: ^Parser, idx: ^int, colon_syntax: bool) -> (color: Sgr_Extended_Color, ok: bool) {
+// _csi_group_end returns the index one past the last sub-parameter of the
+// parameter at i. ECMA-48 5.4.2 / ITU T.416 join a parameter and its
+// sub-parameters with ':', so the group runs to the next ';' or the end.
+_csi_group_end :: proc(p: ^Parser, i: int) -> int {
+	if i >= p.csi_count do return p.csi_count
+	j := i
+	for j + 1 < p.csi_count && p.csi_sep[j] == ':' do j += 1
+	return j + 1
+}
+
+// _sgr_read_extended consumes the parameters of an extended colour specifier
+// (38/48/58); idx points just past the selector. Three forms:
+//   38:5:n, 38:2:[cs:]r:g:b   the selector's own colon group (ITU T.416 8.1.3)
+//   38;5:n, 38;2:[cs:]r:g:b   the next parameter's group (xterm accepts)
+//   38;5;n, 38;2;r;g;b        plain parameters, no colour space
+// A colon group is consumed whole, so the parameter after its ';' is always
+// a new attribute, whatever the group holds.
+_sgr_read_extended :: proc(p: ^Parser, idx: ^int) -> (color: Sgr_Extended_Color, ok: bool) {
 	i := idx^
+	if i >= 1 && p.csi_sep[i - 1] == ':' {
+		end := _csi_group_end(p, i - 1)
+		idx^ = end
+		return _sgr_extended_from_group(p.csi_params[i:end])
+	}
 	if i >= p.csi_count do return {}, false
+	if p.csi_sep[i] == ':' {
+		end := _csi_group_end(p, i)
+		idx^ = end
+		return _sgr_extended_from_group(p.csi_params[i:end])
+	}
 
 	mode := p.csi_params[i]
 	i += 1
@@ -33,20 +57,35 @@ _sgr_read_extended :: proc(p: ^Parser, idx: ^int, colon_syntax: bool) -> (color:
 		idx^ = i
 		return Sgr_Extended_Color{has_palette = true, palette = u8(value)}, true
 	case 2: // 24-bit RGB
-		if colon_syntax && p.csi_count - i >= 4 {
-			i += 1 // skip the ITU T.416 colour-space identifier
-		}
 		if p.csi_count - i < 3 do return {}, false
-		color.has_rgb = true
-		color.rgb = [3]u8{
-			u8(clamp(p.csi_params[i], 0, 255)),
-			u8(clamp(p.csi_params[i + 1], 0, 255)),
-			u8(clamp(p.csi_params[i + 2], 0, 255)),
-		}
 		idx^ = i + 3
-		return color, true
+		return _sgr_extended_rgb(p.csi_params[i:i + 3]), true
 	}
 	return {}, false
+}
+
+// _sgr_extended_from_group resolves a colon group `mode:values...`. Direct
+// colour tells the optional colour-space id by count, as xterm
+// (parse_extended_colors: "3 after 2 (no color space identifier), 4 or more
+// after 2 (color space identifier)"), foot and kitty do; T.416 parameters 6
+// and above (unused, tolerance) are ignored. Too few values set no colour.
+_sgr_extended_from_group :: proc(group: []int) -> (color: Sgr_Extended_Color, ok: bool) {
+	if len(group) < 2 do return {}, false
+	values := group[1:]
+	switch group[0] {
+	case 5:
+		if values[0] < 0 || values[0] > 255 do return {}, false
+		return Sgr_Extended_Color{has_palette = true, palette = u8(values[0])}, true
+	case 2:
+		if len(values) < 3 do return {}, false
+		if len(values) >= 4 do values = values[1:] // skip the colour-space id
+		return _sgr_extended_rgb(values[:3]), true
+	}
+	return {}, false
+}
+
+_sgr_extended_rgb :: proc(v: []int) -> Sgr_Extended_Color {
+	return Sgr_Extended_Color{has_rgb = true, rgb = [3]u8{u8(clamp(v[0], 0, 255)), u8(clamp(v[1], 0, 255)), u8(clamp(v[2], 0, 255))}}
 }
 
 // _sgr_underline_style maps an SGR 4:<n> sub-parameter to a shape. Values
@@ -430,8 +469,7 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 					p.cursor.active_flags -= {.Has_Direct_Color}
 				}
 			case 38: // Extended FG (256 colour or TrueColor), ';' or ':' syntax
-				colon := idx >= 1 && p.csi_sep[idx - 1] == ':'
-				if color, ok := _sgr_read_extended(p, &idx, colon); ok {
+				if color, ok := _sgr_read_extended(p, &idx); ok {
 					p.cursor.direct_color.has_fg = false
 					p.cursor.active_flags -= {.Has_Direct_Color}
 					if color.has_rgb {
@@ -448,8 +486,7 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 					}
 				}
 			case 48: // Extended BG
-				colon := idx >= 1 && p.csi_sep[idx - 1] == ':'
-				if color, ok := _sgr_read_extended(p, &idx, colon); ok {
+				if color, ok := _sgr_read_extended(p, &idx); ok {
 					p.cursor.direct_color.has_bg = false
 					if color.has_rgb {
 						p.cursor.direct_color.bg = color.rgb
@@ -464,8 +501,7 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 					}
 				}
 			case 58: // Underline colour: RGB (`58:2::r:g:b`) or 256 colour (`58;5;n`)
-				colon := idx >= 1 && p.csi_sep[idx - 1] == ':'
-				if color, ok := _sgr_read_extended(p, &idx, colon); ok {
+				if color, ok := _sgr_read_extended(p, &idx); ok {
 					if color.has_rgb {
 						p.cursor.direct_color.underline = {mode = .Rgb, rgb = color.rgb}
 					} else if color.has_palette {

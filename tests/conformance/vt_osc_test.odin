@@ -155,7 +155,7 @@ SGR_CASES := [?]Case{
 	// identifier), 4 or more after 2 (color space identifier)"), foot (csi.c
 	// have_color_space_id = sub.idx >= 5) and kitty (cursor.c parse_color)
 	// count the sub-parameters to tell; T.416 parameters 6-8 are ignored.
-	{id = "sgr.38-2-colon-no-cs", spec = "38:2:r:g:b;1 is rgb(r,g,b) and bold (T.416 8.1.3; xterm: 3 after 2 = no colour space)", gap = "the reader counts every parameter, not the colon group: 38:2:10:20:30;1 gives rgb(20,30,1) and drops bold", run = proc(c: ^Ctx) -> bool {
+	{id = "sgr.38-2-colon-no-cs", spec = "38:2:r:g:b;1 is rgb(r,g,b) and bold (T.416 8.1.3; xterm: 3 after 2 = no colour space)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[38:2:10:20:30;1mX")
 		d := dc(c, 0, 0)
 		return d.has_fg && d.fg == {10, 20, 30} && .Bold in at(c, 0, 0).style
@@ -170,12 +170,12 @@ SGR_CASES := [?]Case{
 		d := dc(c, 0, 0)
 		return d.has_fg && d.fg == {10, 20, 30} && .Bold in at(c, 0, 0).style
 	}},
-	{id = "sgr.38-2-colon-extra", spec = "38:2:cs:r:g:b:p6:p7:p8;1 ignores parameters 6-8 (T.416 8.1.3; xterm ignores 6 and above)", gap = "sub-parameters past b are read as SGR codes", run = proc(c: ^Ctx) -> bool {
+	{id = "sgr.38-2-colon-extra", spec = "38:2:cs:r:g:b:p6:p7:p8;1 ignores parameters 6-8 (T.416 8.1.3; xterm ignores 6 and above)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[38:2:0:10:20:30:0:0:0;1mX")
 		d := dc(c, 0, 0)
 		return d.has_fg && d.fg == {10, 20, 30} && .Bold in at(c, 0, 0).style
 	}},
-	{id = "sgr.38-2-colon-too-few", spec = "38:2:r:g;1 sets no colour and the 1 after ';' stays bold (xterm, foot, kitty: fewer than 3 values is not a colour)", gap = "the reader takes the 1 after ';' as blue", run = proc(c: ^Ctx) -> bool {
+	{id = "sgr.38-2-colon-too-few", spec = "38:2:r:g;1 sets no colour and the 1 after ';' stays bold (xterm, foot, kitty: fewer than 3 values is not a colour)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[38:2:1:2;1mX")
 		return !dc(c, 0, 0).has_fg && .Bold in at(c, 0, 0).style
 	}},
@@ -183,12 +183,12 @@ SGR_CASES := [?]Case{
 		feed(c, "\x1b[38:5:200;1mX")
 		return at(c, 0, 0).fg == 200 && .Bold in at(c, 0, 0).style
 	}},
-	{id = "sgr.48-2-colon-no-cs", spec = "48:2:r:g:b;4 is background rgb(r,g,b) and underline (T.416 8.1.3)", gap = "same colon-group miscount as 38:2:r:g:b", run = proc(c: ^Ctx) -> bool {
+	{id = "sgr.48-2-colon-no-cs", spec = "48:2:r:g:b;4 is background rgb(r,g,b) and underline (T.416 8.1.3)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[48:2:10:20:30;4mX")
 		d := dc(c, 0, 0)
 		return d.has_bg && d.bg == {10, 20, 30} && .Underline in at(c, 0, 0).style
 	}},
-	{id = "sgr.58-2-colon-no-cs", spec = "58:2:r:g:b;1 is underline colour rgb(r,g,b) and bold (kitty underline colour, T.416 form)", gap = "same colon-group miscount as 38:2:r:g:b", run = proc(c: ^Ctx) -> bool {
+	{id = "sgr.58-2-colon-no-cs", spec = "58:2:r:g:b;1 is underline colour rgb(r,g,b) and bold (kitty underline colour, T.416 form)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[4;58:2:10:20:30;1mX")
 		u := dc(c, 0, 0).underline
 		return u.mode == .Rgb && u.rgb == {10, 20, 30} && .Bold in at(c, 0, 0).style
@@ -198,7 +198,7 @@ SGR_CASES := [?]Case{
 		d := dc(c, 0, 0)
 		return d.has_fg && d.fg == {10, 20, 30} && .Bold in at(c, 0, 0).style
 	}},
-	{id = "sgr.38-semi-2-colon-cs", spec = "38;2:cs:r:g:b;1 skips the colour-space id (xterm: 4 or more after 2)", gap = "the ';' before 2 makes the reader take the colour-space id as red", run = proc(c: ^Ctx) -> bool {
+	{id = "sgr.38-semi-2-colon-cs", spec = "38;2:cs:r:g:b;1 skips the colour-space id (xterm: 4 or more after 2)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[38;2:1:10:20:30;1mX")
 		d := dc(c, 0, 0)
 		return d.has_fg && d.fg == {10, 20, 30} && .Bold in at(c, 0, 0).style
