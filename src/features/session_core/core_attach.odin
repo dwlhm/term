@@ -10,6 +10,7 @@ import ipc "../../platform/ipc"
 import session "../session"
 import terminal "../../core/terminal"
 import ss "../../../packages/state_sync"
+import ui "../../../packages/ui"
 
 CORE_GRANT_LOST :: "the grant no longer covers this session"
 
@@ -106,6 +107,7 @@ core_size_leader :: proc(s: ^Core_Session) -> ^Core_Attach {
 
 core_apply_leader :: proc(c: ^Core, s: ^Core_Session) {
 	leader := core_size_leader(s)
+	core_apply_theme(c, s, leader)
 	if leader == nil || leader.size.cols == 0 || leader.size.rows == 0 || leader.size == s.size do return
 	// Pixels alone change too (a font size, another display): the core's
 	// Terminal answers size and kitty queries with them.
@@ -116,6 +118,23 @@ core_apply_leader :: proc(c: ^Core, s: ^Core_Session) {
 	if !reflow do return
 	s.gen += 1 // the screen reflowed
 	_ = terminal.terminal_consume_damage(t)
+}
+
+// core_apply_theme gives the session's Terminal the theme its program sees:
+// the one the size leader sent (V_THEME), else ui.TERMINAL_THEME_DEFAULT (no
+// controlling attach, or one that sent none). Whatever the Terminal answers
+// to a changed theme goes to the program.
+core_apply_theme :: proc(c: ^Core, s: ^Core_Session, leader: ^Core_Attach) {
+	theme := ui.TERMINAL_THEME_DEFAULT
+	if leader != nil do theme = leader.theme.? or_else theme
+	t := &s.sess.term
+	if !terminal.terminal_set_theme(t, theme) do return
+	buf: [64]u8
+	for {
+		n := terminal.terminal_drain_response(t, buf[:])
+		if n <= 0 do break
+		if !s.exited && !s.replaying do core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, buf[:n])
+	}
 }
 
 // core_attach_repaint starts a new epoch for every state-sync viewer of a
@@ -140,6 +159,13 @@ core_attach_input :: proc(c: ^Core, f: ipc.Stream_Input) {
 		if !ipc.wr_done(&r) || size.cols == 0 || size.rows == 0 do return
 		a.size = size
 		core_attach_touch(c, s, a)
+	case proto.MSG_V_THEME:
+		// Any attach may say what it draws; only the leader's reaches the
+		// program, and telling it is not activity (it does not lead).
+		theme, ok := proto.dec_theme(&r)
+		if !ok do return
+		a.theme = theme
+		core_apply_theme(c, s, core_size_leader(s))
 	case ipc.STREAM_CLOSE:
 		core_detach(c, s, a, false)
 	}

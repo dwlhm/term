@@ -14,6 +14,7 @@ import proto "../session_proto"
 import ipc "../../platform/ipc"
 import session "../session"
 import ss "../../../packages/state_sync"
+import ui "../../../packages/ui"
 
 CLIENT_MAX_LINKS   :: 128 // ≤ 256: a link key keeps the index in 8 bits
 CLIENT_EVENTS      :: 4 << 20 // events waiting for client_poll
@@ -54,6 +55,10 @@ Client :: struct {
 	ops:       byte_ring.Byte_Ring,
 	events:    byte_ring.Byte_Ring,
 	sync_caps: u64, // state_sync.Caps asked for on every CREATE/ATTACH (_SYNC_CAPS)
+	// theme: the colours this viewer draws, told to the core on every attach
+	// (V_THEME) once has_theme (client_set_theme); c.mutex guards both.
+	theme:     ui.Terminal_Theme,
+	has_theme: bool,
 	scratch:   []u8, // UI thread: one event, see client_poll
 	io_buf:    []u8, // IO thread: one op
 }
@@ -62,7 +67,8 @@ Client :: struct {
 // and starts the IO thread. wake is called (from the IO thread) when there is
 // something for client_poll or a session inbox.
 client_connect :: proc(c: ^Client, wake: Client_Wake, wake_data: rawptr) -> bool {
-	c^ = {wake = wake, wake_data = wake_data, sync_caps = transmute(u64)_SYNC_CAPS}
+	theme, has_theme := c.theme, c.has_theme // set before connecting: kept
+	c^ = {wake = wake, wake_data = wake_data, sync_caps = transmute(u64)_SYNC_CAPS, theme = theme, has_theme = has_theme}
 	c.ops.buf = make([]u8, CLIENT_OPS)
 	c.events.buf = make([]u8, CLIENT_EVENTS)
 	c.scratch = make([]u8, ipc.STREAM_MAX_PAYLOAD)

@@ -83,11 +83,10 @@ test_config_json5_comments_and_trailing_commas :: proc(t: ^testing.T) {
 	testing.expect_value(t, cfg.theme.foreground, "#cdd6f4")
 
 	// Verify theme palette resolution
-	palette, has_palette := config_resolve_theme_palette(&cfg)
-	testing.expect(t, has_palette, "palette override must be detected")
-	testing.expect(t, abs(palette[0][0] - 0.117) < 0.01, "background red")
-	testing.expect(t, abs(palette[0][1] - 0.117) < 0.01, "background green")
-	testing.expect(t, abs(palette[0][2] - 0.180) < 0.01, "background blue")
+	theme, changed := config_resolve_terminal_theme(&cfg)
+	testing.expect(t, changed, "theme overrides must be detected")
+	testing.expect_value(t, theme.background, [3]u8{0x1e, 0x1e, 0x2e})
+	testing.expect_value(t, theme.foreground, [3]u8{0xcd, 0xd6, 0xf4})
 }
 
 @test

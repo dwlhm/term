@@ -13,7 +13,6 @@ FONT_CHROME_META:  f32 : 15.0
 
 // Background & Card Colors (Catppuccin Mocha)
 COLOR_WINDOW_BG   := [4]f32{0.067, 0.067, 0.106, 1.0} // Crust (#11111b)
-COLOR_PANE_BG     := [4]f32{0.118, 0.118, 0.180, 1.0} // Base (#1e1e2e)
 COLOR_PANE_BORDER := [4]f32{0.000, 0.000, 0.000, 0.0} // Borderless
 COLOR_PANE_FOCUS  := [4]f32{0.537, 0.706, 0.980, 0.0} // Borderless
 
@@ -46,8 +45,8 @@ COLOR_CHROME_DANGER        := [4]f32{0.953, 0.545, 0.659, 1.00} // Red (#f38ba8)
 COLOR_CHROME_KEYCAP_BG     := [4]f32{0.192, 0.196, 0.267, 0.80} // Surface0
 COLOR_CHROME_KEYCAP_BORDER := [4]f32{0.000, 0.000, 0.000, 0.00}
 
-// Terminal Cursor, Selection & Hyperlink Tokens
-COLOR_CURSOR_BLOCK          := [4]f32{0.537, 0.706, 0.980, 0.85} // Blue
+// Terminal Cursor, Selection & Hyperlink Tokens (the cursor's colour is terminal_theme.cursor)
+CURSOR_BLOCK_ALPHA: f32 : 0.85
 COLOR_SELECTION_BG          := [4]f32{0.345, 0.357, 0.439, 0.45} // Surface2
 COLOR_HYPERLINK_OPENABLE_BG :: [4]f32{0.141, 0.322, 0.220, 1.0}
 COLOR_HYPERLINK_BLOCKED_BG  :: [4]f32{0.380, 0.161, 0.149, 1.0}
@@ -75,6 +74,52 @@ ANSI_PALETTE_RGB :: [16][3]u8{
 // GROUP_ACCENT_ANSI lists the ANSI_PALETTE_RGB indices a tab group takes its color from:
 // Blue, Mauve, Teal, Green, Yellow, Red.
 GROUP_ACCENT_ANSI :: [6]int{4, 5, 6, 2, 3, 1}
+
+// Terminal_Theme: the colours the terminal viewport is drawn in where a
+// program set none of its own: the default foreground (SGR 39), the default
+// background (SGR 49), the text cursor, and the 16 ANSI colours (the 256-colour
+// cube and grey ramp follow from xterm's formula, ansi_256_rgb).
+//
+// One source: the renderer draws terminal_theme, config.theme changes it, and
+// the viewer tells the session core (docs/PROTOCOL.md `V_THEME`), which answers
+// OSC 4/10/11/12 queries with it.
+Terminal_Theme :: struct {
+	foreground: [3]u8,
+	background: [3]u8,
+	cursor:     [3]u8,
+	palette:    [16][3]u8,
+}
+
+// TERMINAL_THEME_DEFAULT: Catppuccin Mocha. The background is Base (the L0
+// canvas, docs/DESIGN_RULEBOOK.md 2.1), the foreground Text, the cursor Blue.
+TERMINAL_THEME_DEFAULT :: Terminal_Theme{
+	foreground = {205, 214, 244}, // Text (#cdd6f4)
+	background = {30, 30, 46},    // Base (#1e1e2e)
+	cursor     = {137, 180, 250}, // Blue (#89b4fa)
+	palette    = ANSI_PALETTE_RGB,
+}
+
+// terminal_theme: the live terminal colours (config.theme overrides them).
+terminal_theme := TERMINAL_THEME_DEFAULT
+
+// rgb_f32: an 8-bit colour as RGBA.
+rgb_f32 :: #force_inline proc "contextless" (c: [3]u8, alpha: f32 = 1) -> [4]f32 {
+	return {f32(c[0]) / 255, f32(c[1]) / 255, f32(c[2]) / 255, alpha}
+}
+
+// ansi_256_rgb: entry idx of the 256-colour table built on `base` (xterm
+// 256colres.h): 0-15 the base colours, 16-231 the 6x6x6 cube (levels 0, 95,
+// 135, 175, 215, 255), 232-255 the grey ramp 8, 18, … 238.
+ansi_256_rgb :: proc "contextless" (base: [16][3]u8, idx: u8) -> [3]u8 {
+	level :: proc "contextless" (v: u8) -> u8 { return 0 if v == 0 else v * 40 + 55 }
+	if idx < 16 do return base[idx]
+	if idx < 232 {
+		c := idx - 16
+		return {level(c / 36), level((c / 6) % 6), level(c % 6)}
+	}
+	g := (idx - 232) * 10 + 8
+	return {g, g, g}
+}
 
 ansi_palette_default :: proc "contextless" () -> (out: [16][4]f32) {
 	raw := ANSI_PALETTE_RGB

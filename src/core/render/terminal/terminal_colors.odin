@@ -6,6 +6,7 @@ import "core:math"
 import ui "../../../../packages/ui"
 import core_terminal "../../terminal"
 import cell "../../terminal/cell"
+import extension "../../terminal/extension"
 
 COLOR_WORDS_PER_CELL :: 3 // fg ARGB, bg ARGB, underline ARGB (0 = use fg)
 COLOR_BYTES_PER_CELL :: COLOR_WORDS_PER_CELL * size_of(u32)
@@ -60,34 +61,28 @@ init_palette_colors :: proc() {
 	set_palette_colors(ui.ansi_palette_default())
 }
 
-palette_color_256 :: proc "contextless" (idx: u8) -> [4]f32 {
-	if idx < 16 {
-		return PALETTE_PRECOMPUTED[idx]
-	}
-	if idx < 232 {
-		c := idx - 16
-		b_val := c % 6
-		g_val := (c / 6) % 6
-		r_val := c / 36
-		r := f32(r_val == 0 ? 0 : r_val * 40 + 55) / 255.0
-		g := f32(g_val == 0 ? 0 : g_val * 40 + 55) / 255.0
-		b := f32(b_val == 0 ? 0 : b_val * 40 + 55) / 255.0
-		return {r, g, b, 1.0}
-	}
-	gray := f32((idx - 232) * 10 + 8) / 255.0
-	return {gray, gray, gray, 1.0}
+// palette_color_256: palette entry idx as drawn: the one a program set with
+// OSC 4 (`program`, the Terminal's), else the theme's.
+palette_color_256 :: proc "contextless" (idx: u8, program: ^extension.Palette_Colors = nil) -> [4]f32 {
+	if program != nil && extension.palette_is_set(program, idx) do return ui.rgb_f32(program.rgb[idx])
+	if idx < 16 do return PALETTE_PRECOMPUTED[idx]
+	return ui.rgb_f32(ui.ansi_256_rgb(ui.terminal_theme.palette, idx))
 }
+
+// theme_default_fg, theme_default_bg: the theme's default foreground and
+// background (ui.terminal_theme), drawn where no program set its own.
+theme_default_fg :: proc "contextless" () -> [4]f32 { return ui.rgb_f32(ui.terminal_theme.foreground) }
+theme_default_bg :: proc "contextless" () -> [4]f32 { return ui.rgb_f32(ui.terminal_theme.background) }
 
 // terminal_default_colors: the colours a cell left in the default
 // foreground and background is drawn in, nil where the theme's own apply
 // (OSC 10 and 11 unset). DECSCNM (?5) swaps the two, as xterm reverses the
-// whole screen, so both are then set: the theme's background is
-// ui.COLOR_PANE_BG and its foreground palette 7.
+// whole screen, so both are then set from the theme's where unset.
 terminal_default_colors :: proc(term: ^core_terminal.Terminal) -> (fg, bg: Maybe([4]f32)) {
 	if c, ok := core_terminal.terminal_dynamic_color_f32(term, .Foreground); ok do fg = c
 	if c, ok := core_terminal.terminal_dynamic_color_f32(term, .Background); ok do bg = c
 	if !core_terminal.terminal_reverse_video(term) do return
-	return bg.? or_else ui.COLOR_PANE_BG, fg.? or_else PALETTE_PRECOMPUTED[7]
+	return bg.? or_else theme_default_bg(), fg.? or_else theme_default_fg()
 }
 
 _terminal_renderer_resolve_active_bg :: proc(
@@ -99,14 +94,14 @@ _terminal_renderer_resolve_active_bg :: proc(
 	pane_opacity: f32,
 ) -> [4]f32 {
 	eff_opacity := clamp(pane_opacity, 0.0, 1.0)
-	active_bg: [4]f32 = {0.08, 0.09, 0.12, eff_opacity}
+	active_bg := ui.rgb_f32(ui.terminal_theme.background, eff_opacity)
 	if has_custom_bg {
 		active_bg = {custom_bg[0], custom_bg[1], custom_bg[2], custom_bg[3] * eff_opacity}
 	} else if dc, pal, ok := core_terminal.terminal_sample_bg(term, scroll_offset); ok {
 		if dc.has_bg {
 			active_bg = {f32(dc.bg[0]) / 255.0, f32(dc.bg[1]) / 255.0, f32(dc.bg[2]) / 255.0, eff_opacity}
 		} else {
-			p_col := palette_color_256(pal)
+			p_col := palette_color_256(pal, &term.colors.palette)
 			active_bg = {p_col[0], p_col[1], p_col[2], eff_opacity}
 		}
 	}
@@ -122,21 +117,23 @@ _terminal_renderer_resolve_colors :: #force_inline proc(
 	is_selected: bool,
 	default_bg: [4]f32,
 	is_focused: bool = true,
-	default_fg: Maybe([4]f32) = nil, // the OSC 10 foreground, nil = the palette's
+	default_fg: Maybe([4]f32) = nil, // the OSC 10 foreground, nil = the theme's
+	palette: ^extension.Palette_Colors = nil, // the OSC 4 entries a program set
 ) -> (fg, bg: [4]f32) {
 	has_direct_fg := .Has_Direct_Color in cell_val.flags && dc.has_fg
 	has_direct_bg := .Has_Direct_Color in cell_val.flags && dc.has_bg
-	// OSC 10 colours the default foreground (SGR 39), never palette 7 (SGR 37).
-	program_fg, has_program_fg := default_fg.?
-	has_program_fg &&= !has_direct_fg && cell.cell_fg_is_default(cell_val)
+	// The default foreground (SGR 39) is OSC 10's or the theme's, never
+	// palette 7 (SGR 37).
+	is_default_fg := !has_direct_fg && cell.cell_fg_is_default(cell_val)
 	has_palette_bg := !cell.cell_bg_is_default(cell_val)
 
-	fg = {f32(dc.fg[0]) / 255.0, f32(dc.fg[1]) / 255.0, f32(dc.fg[2]) / 255.0, 1.0} if has_direct_fg else palette_color_256(cell_val.fg)
-	if has_program_fg do fg = program_fg
-	bg = {f32(dc.bg[0]) / 255.0, f32(dc.bg[1]) / 255.0, f32(dc.bg[2]) / 255.0, 1.0} if has_direct_bg else (palette_color_256(cell_val.bg) if has_palette_bg else default_bg)
+	fg = {f32(dc.fg[0]) / 255.0, f32(dc.fg[1]) / 255.0, f32(dc.fg[2]) / 255.0, 1.0} if has_direct_fg else palette_color_256(cell_val.fg, palette)
+	if is_default_fg do fg = default_fg.? or_else theme_default_fg()
+	bg = {f32(dc.bg[0]) / 255.0, f32(dc.bg[1]) / 255.0, f32(dc.bg[2]) / 255.0, 1.0} if has_direct_bg else (palette_color_256(cell_val.bg, palette) if has_palette_bg else default_bg)
 
-	if .Bold in cell_val.style && cell_val.fg < 8 && !has_direct_fg && !has_program_fg {
-		fg = PALETTE_PRECOMPUTED[(cell_val.fg + 8) & 15]
+	// Bold brightens the 8 base colours an SGR picked, not the default.
+	if .Bold in cell_val.style && cell_val.fg < 8 && !has_direct_fg && !is_default_fg {
+		fg = palette_color_256((cell_val.fg + 8) & 15, palette)
 	}
 	if .Dim in cell_val.style {
 		fg[0] *= 0.6; fg[1] *= 0.6; fg[2] *= 0.6
@@ -168,12 +165,13 @@ _terminal_renderer_resolve_colors :: #force_inline proc(
 _terminal_renderer_underline_rgb :: #force_inline proc(
 	dc: cell.Direct_Color,
 	fg: [4]f32,
+	palette: ^extension.Palette_Colors = nil,
 ) -> [4]f32 {
 	switch dc.underline.mode {
 	case .Rgb:
 		return {f32(dc.underline.rgb[0]) / 255.0, f32(dc.underline.rgb[1]) / 255.0, f32(dc.underline.rgb[2]) / 255.0, fg[3]}
 	case .Palette:
-		return palette_color_256(dc.underline.index)
+		return palette_color_256(dc.underline.index, palette)
 	case .Default:
 	}
 	return fg

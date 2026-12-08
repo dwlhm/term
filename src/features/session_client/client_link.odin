@@ -11,6 +11,7 @@ import ipc "../../platform/ipc"
 import session "../session"
 import ss "../../../packages/state_sync"
 import wire "../../../packages/state_sync/wire"
+import ui "../../../packages/ui"
 
 // _link_write types bytes into the session: a Raw_Input the core sanitizes (D7).
 @(private)
@@ -106,6 +107,24 @@ _link_consumed :: proc(user: rawptr, n: int) {
 client_takeover :: proc(c: ^Client, sess: ^session.Terminal_Session) {
 	l := client_link_of(c, sess)
 	if l != nil do _link_send(l, proto.MSG_V_TAKEOVER, nil)
+}
+
+// client_set_theme records the colours this viewer draws where a program set
+// none and tells the core on every attached session (V_THEME); a session
+// attached later gets it when its attach binds. The core answers OSC 4/10/
+// 11/12 queries with the theme of the attach that leads the session.
+client_set_theme :: proc(c: ^Client, theme: ui.Terminal_Theme) {
+	b: [proto.THEME_BYTES]u8
+	w := ipc.wire_writer(b[:])
+	proto.enc_theme(&w, theme)
+	sync.mutex_lock(&c.mutex)
+	changed := !c.has_theme || c.theme != theme
+	c.theme, c.has_theme = theme, true
+	if changed {
+		for &l in c.links do if l.state == .Attached do _queue_stream(c, &l, proto.MSG_V_THEME, ipc.wire_bytes_written(&w))
+	}
+	sync.mutex_unlock(&c.mutex)
+	if changed && c.io != nil do ipc.client_interrupt(&c.link)
 }
 
 // _queue_stream queues one frame for l's channel (c.mutex held). A full

@@ -23,7 +23,7 @@ _every_record :: proc() -> ss.Frame {
 		links = new_clone([1]ss.Link_Define{{id = 4, uri = "https://example.com"}}, context.temp_allocator)[:],
 		cursor = {row = 3, col = 4, shape = .Beam, visible = true},
 		hints = ss.Ui_Hints{mouse_captured = true, pointer = "text", default_fg = {9, 9, 9}, input_modes = {key = {app_cursor = true, kitty_flags = 3, modify_other_keys = 2, keypad_app = true}, bracketed_paste = true},
-			colors_set = {.Foreground, .Cursor}, cursor_color = {4, 5, 6}, reverse_video = true},
+			colors_set = {.Foreground, .Cursor}, cursor_color = {4, 5, 6}, reverse_video = true, palette = _two_entries()},
 		grids = new_clone([1]ss.Grid_Change{{op = .Create, desc = {id = 7, kind = .Popup, rect = {1, 2, 10, 3}, visible = true, title = "x", image = 42, fit = 1}}}, context.temp_allocator)[:],
 		images = new_clone([1]ss.Image_Define{{id = 1, width = 1, height = 1, hash = 42, anim = 3, loops = 2, current = 1, frames = img_frames[:]}}, context.temp_allocator)[:],
 		places = new_clone([1]ss.Placement{{id = 5, image = 1, line = 5, col = 2, cols = 2, rows = 1}}, context.temp_allocator)[:],
@@ -31,6 +31,14 @@ _every_record :: proc() -> ss.Frame {
 		undefines = new_clone([1]u32{8}, context.temp_allocator)[:],
 		events = new_clone([4]ss.Event{ss.Title_Event{text = "t"}, ss.Notify_Event{title = "T", body = "B"}, ss.Clipboard_Event{target = 'c', data = {1}}, ss.Bell_Event{}}, context.temp_allocator)[:],
 	}
+}
+
+// _two_entries: OSC 4 set entries 3 and 255.
+@(private = "file")
+_two_entries :: proc() -> (p: ss.Palette) {
+	p.rgb[3], p.rgb[255] = {1, 2, 3}, {0xfe, 0xdc, 0xba}
+	p.set = {0b1000, 0, 0, 1 << 63}
+	return
 }
 
 @(private = "file")
@@ -52,6 +60,7 @@ test_ss23_frame_round_trip :: proc(t: ^testing.T) {
 	testing.expect(t, has && h.input_modes.key.kitty_flags == 3 && h.input_modes.key.modify_other_keys == 2 && h.pointer == "text", "hints survive")
 	testing.expect(t, h.colors_set == {.Foreground, .Cursor} && h.default_fg == {9, 9, 9} && h.cursor_color == {4, 5, 6}, "dynamic colours survive")
 	testing.expect(t, h.reverse_video, "reverse video survives")
+	testing.expect_value(t, h.palette, _two_entries())
 	testing.expect_value(t, len(back.events), 4)
 	testing.expect(t, len(back.undefines) == 1 && back.images[0].frames[1].composition == 1 && back.images[0].loops == 2, "images survive")
 	testing.expect(t, len(back.grids) == 1 && back.grids[0].desc.image == 42 && back.grids[0].desc.fit == 1, "grid desc image and fit survive")
@@ -119,7 +128,7 @@ test_ss23_hints_dynamic_color_tail :: proc(t: ^testing.T) {
 	h, has := back.hints.?
 	testing.expect(t, has && h.input_modes.key.modify_other_keys == 1 && h.colors_set == {}, "no colour is set by an older core")
 
-	newer := []u8{0b111, 1, 2, 3, 0, 0xaa, 0xbb} // all three set, cursor 1/2/3, normal video, then a future field
+	newer := []u8{0b111, 1, 2, 3, 0, 0, 0, 0, 0xaa, 0xbb} // all three set, cursor 1/2/3, normal video, numeric keypad, no palette, then a future field
 	if !testing.expect(t, wire.decode_frame(_hints_frame(newer), &back, context.temp_allocator), "a newer core's hints decode") do return
 	h, has = back.hints.?
 	testing.expect(t, has && h.colors_set == {.Foreground, .Background, .Cursor} && h.cursor_color == {1, 2, 3} && h.default_bg == {7, 7, 7}, "colours read, the future field skipped")
@@ -139,7 +148,7 @@ test_ss23_hints_reverse_video_tail :: proc(t: ^testing.T) {
 	h, _ := back.hints.?
 	testing.expect(t, !h.reverse_video, "an older core leaves reverse video off")
 
-	if !testing.expect(t, wire.decode_frame(_hints_frame({0, 0, 0, 0, 1, 0xcc}), &back, context.temp_allocator), "a newer core's hints decode") do return
+	if !testing.expect(t, wire.decode_frame(_hints_frame({0, 0, 0, 0, 1, 0, 0, 0, 0xcc}), &back, context.temp_allocator), "a newer core's hints decode") do return
 	h, _ = back.hints.?
 	testing.expect(t, h.reverse_video, "reverse video read, the future field skipped")
 }
@@ -151,7 +160,7 @@ test_ss23_hints_keypad_app_tail :: proc(t: ^testing.T) {
 	if !testing.expect(t, wire.decode_frame(_hints_frame({0, 0, 0, 0, 0}), &back, context.temp_allocator), "a core without it decodes") do return
 	h, _ := back.hints.?
 	testing.expect(t, !h.input_modes.key.keypad_app, "an older core leaves the keypad numeric")
-	if !testing.expect(t, wire.decode_frame(_hints_frame({0, 0, 0, 0, 0, 1, 0xee}), &back, context.temp_allocator), "a newer core's hints decode") do return
+	if !testing.expect(t, wire.decode_frame(_hints_frame({0, 0, 0, 0, 0, 1, 0, 0, 0xee}), &back, context.temp_allocator), "a newer core's hints decode") do return
 	h, _ = back.hints.?
 	testing.expect(t, h.input_modes.key.keypad_app, "keypad mode read, the future field skipped")
 }
@@ -187,6 +196,26 @@ test_ss23_style_overline_tail :: proc(t: ^testing.T) {
 	f := ss.Frame{seq = 1, epoch = 1, styles = new_clone([1]ss.Style_Define{{id = 3, style = {overline = true}}}, context.temp_allocator)[:]}
 	if !testing.expect(t, wire.decode_frame(_encoded(&f), &back, context.temp_allocator), "decodes") do return
 	testing.expect(t, back.styles[0].style.overline, "overline survives the round trip")
+}
+
+// The palette a program set (OSC 4) is a tail field after the keypad mode: a
+// core without it sets no entry, a listed entry is set, the rest stay the
+// client's, and a newer core's fields after it are skipped.
+@(test)
+test_ss23_hints_palette_tail :: proc(t: ^testing.T) {
+	back: ss.Frame
+	if !testing.expect(t, wire.decode_frame(_hints_frame({0, 0, 0, 0, 0, 0}), &back, context.temp_allocator), "a core without the palette decodes") do return
+	h, _ := back.hints.?
+	testing.expect_value(t, h.palette.set, [4]u64{})
+
+	two := []u8{0, 0, 0, 0, 0, 0, 2, 0, 1, 0x12, 0x34, 0x56, 200, 7, 8, 9, 0xcc}
+	if !testing.expect(t, wire.decode_frame(_hints_frame(two), &back, context.temp_allocator), "a newer core's palette decodes") do return
+	h, _ = back.hints.?
+	testing.expect_value(t, h.palette.set, [4]u64{0b10, 0, 0, 1 << (200 - 192)})
+	testing.expect(t, h.palette.rgb[1] == {0x12, 0x34, 0x56} && h.palette.rgb[200] == {7, 8, 9}, "entries read, the future field skipped")
+
+	short := []u8{0, 0, 0, 0, 0, 0, 2, 0, 1, 0x12, 0x34, 0x56}
+	testing.expect(t, !wire.decode_frame(_hints_frame(short), &back, context.temp_allocator), "a palette cut short is refused")
 }
 
 @(test)

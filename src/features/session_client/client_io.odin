@@ -157,6 +157,13 @@ _bind :: proc(c: ^Client, l: ^Client_Link, id, channel: u32) {
 	// The size first: held input then reaches a program that already has it.
 	if size, resized := l.pending_size.?; resized do _send_size(c, l, size)
 	l.pending_size = nil
+	// The theme next: the program's colour queries are answered with it.
+	if c.has_theme {
+		b: [proto.THEME_BYTES]u8
+		w := ipc.wire_writer(b[:])
+		proto.enc_theme(&w, c.theme)
+		_ = ipc.client_stream_send(&c.link, l.channel, proto.MSG_V_THEME, ipc.wire_bytes_written(&w))
+	}
 	_link_release_held(c, l)
 	_emit(c, .Attached, _link_key(c, l))
 }

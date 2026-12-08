@@ -146,6 +146,16 @@ _hints :: proc(b: ^ipc.Wire_Reader) -> (h: ss.Ui_Hints) {
 	}
 	if b.off < len(b.buf) do h.reverse_video = ipc.wr_bool(b) // tail field
 	if b.off < len(b.buf) do m.key.keypad_app = ipc.wr_bool(b) // tail field: DECKPAM
+	if b.off < len(b.buf) { // tail field: the palette entries the program set
+		n := int(ipc.wr_u16(b))
+		for _ in 0 ..< n {
+			i := ipc.wr_u8(b)
+			rgb := [3]u8{ipc.wr_u8(b), ipc.wr_u8(b), ipc.wr_u8(b)}
+			if !b.ok do break // a short record: decode_frame rejects the frame
+			h.palette.rgb[i] = rgb
+			h.palette.set[i >> 6] |= u64(1) << (i & 63)
+		}
+	}
 	return
 }
 

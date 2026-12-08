@@ -265,14 +265,13 @@ _cursor_eval_state :: proc(
 	if !app.window_focused {
 		target_opacity = 0.35
 	} else if !parser_ptr.cursor.blinking || app.cursor.is_visible {
-		target_opacity = ui.COLOR_CURSOR_BLOCK[3]
+		target_opacity = ui.CURSOR_BLOCK_ALPHA
 	}
 
-	// OSC 12: the cursor colour a program set, drawn at the theme's alpha.
-	cur_color := ui.COLOR_CURSOR_BLOCK
-	if rgb, ok := core_terminal.terminal_dynamic_color(&p.session.term, .Cursor); ok {
-		cur_color = {f32(rgb[0]) / 255, f32(rgb[1]) / 255, f32(rgb[2]) / 255, ui.COLOR_CURSOR_BLOCK[3]}
-	}
+	// The theme's cursor, or the one a program set (OSC 12), at the theme's alpha.
+	cur_rgb := ui.terminal_theme.cursor
+	if rgb, ok := core_terminal.terminal_dynamic_color(&p.session.term, .Cursor); ok do cur_rgb = rgb
+	cur_color := ui.rgb_f32(cur_rgb, ui.CURSOR_BLOCK_ALPHA)
 
 	content_dirty = cur_c != app.cursor.last_col || cur_r != app.cursor.last_row ||
 	                cur_ch != app.cursor.last_char || cur_shape != app.cursor.shape ||

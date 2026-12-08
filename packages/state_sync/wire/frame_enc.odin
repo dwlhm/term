@@ -134,6 +134,15 @@ _put_hints :: proc(w: Writer, h: ss.Ui_Hints) {
 	for b in h.cursor_color do put_u8(w, b)
 	put_bool(w, h.reverse_video)
 	put_bool(w, m.key.keypad_app)
+	// tail: the palette entries the program set, u16 n · n × (u8 index · 3 × u8 rgb)
+	n := 0
+	for word in h.palette.set do n += int(card(transmute(bit_set[0..<64; u64])word))
+	put_u16(w, u16(n))
+	for i in 0 ..< 256 {
+		if h.palette.set[i >> 6] & (u64(1) << uint(i & 63)) == 0 do continue
+		put_u8(w, u8(i))
+		for b in h.palette.rgb[i] do put_u8(w, b)
+	}
 }
 
 @(private = "file")

@@ -33,20 +33,47 @@ _paint_state :: proc(t: ^Terminal, out: ^[dynamic]u8, pen: ^Paint_Pen) {
 }
 
 // _paint_dynamic_colors restores the colours a program set with OSC 10/11/12
-// (a fresh Terminal has none set, so unset ones need nothing).
+// and the palette entries it set with OSC 4 (a fresh Terminal has none set,
+// so unset ones need nothing).
 _paint_dynamic_colors :: proc(t: ^Terminal, out: ^[dynamic]u8) {
-	hex := "0123456789abcdef"
 	ids := [extension.Dynamic_Color]string{.Foreground = "10", .Background = "11", .Cursor = "12"}
 	for which in t.colors.colors.set {
 		_paint_str(out, "\x1b]")
 		_paint_str(out, ids[which])
-		_paint_str(out, ";rgb:")
-		for v, i in t.colors.colors.rgb[which] {
-			if i > 0 do append(out, '/')
-			append(out, hex[v >> 4], hex[v & 15])
-		}
+		_paint_str(out, ";")
+		_paint_rgb(out, t.colors.colors.rgb[which])
 		_paint_str(out, "\x1b\\")
 	}
+	for i in 0 ..< 256 {
+		if !extension.palette_is_set(&t.colors.palette, u8(i)) do continue
+		_paint_str(out, "\x1b]4;")
+		_paint_uint(out, i)
+		_paint_str(out, ";")
+		_paint_rgb(out, t.colors.palette.rgb[i])
+		_paint_str(out, "\x1b\\")
+	}
+}
+
+@(private = "file")
+_paint_rgb :: proc(out: ^[dynamic]u8, rgb: [3]u8) {
+	hex := "0123456789abcdef"
+	_paint_str(out, "rgb:")
+	for v, i in rgb {
+		if i > 0 do append(out, '/')
+		append(out, hex[v >> 4], hex[v & 15])
+	}
+}
+
+@(private = "file")
+_paint_uint :: proc(out: ^[dynamic]u8, v: int) {
+	buf: [8]u8
+	n := len(buf)
+	for x := v; ; x /= 10 {
+		n -= 1
+		buf[n] = u8('0' + x % 10)
+		if x < 10 do break
+	}
+	append(out, ..buf[n:])
 }
 
 _paint_tab_stops :: proc(t: ^Terminal, out: ^[dynamic]u8) {

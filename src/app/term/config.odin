@@ -41,10 +41,13 @@ Pane_Config :: struct {
 }
 
 // Theme_Config holds color overrides driven from config.json. Colors use
-// "#RRGGBB" hex strings; empty strings keep the built-in theme defaults.
+// "#RRGGBB" hex strings; empty strings keep the built-in theme defaults
+// (ui.TERMINAL_THEME_DEFAULT). background, foreground and cursor are the
+// terminal's default colours; palette[i] is ANSI colour i.
 Theme_Config :: struct {
 	background:            string     `json:"background"`,
 	foreground:            string     `json:"foreground"`,
+	cursor:                string     `json:"cursor"`,
 	palette:               [16]string `json:"palette"`,
 	hyperlink_openable_bg: string     `json:"hyperlink_openable_bg"`,
 	hyperlink_blocked_bg:  string     `json:"hyperlink_blocked_bg"`,
@@ -247,34 +250,25 @@ config_resolve_hyperlink_colors :: proc(cfg: ^App_Config) -> (openable, blocked:
 	return
 }
 
-// config_resolve_theme_palette resolves the 16-color ANSI palette and background
-// overrides from user configuration, returning has_palette = true if modified.
-config_resolve_theme_palette :: proc(cfg: ^App_Config) -> (palette: [16][4]f32, has_palette: bool) {
-	palette = ui.ansi_palette_default()
-	if cfg == nil do return palette, false
-	has_palette = false
-	for i in 0..<16 {
-		if len(cfg.theme.palette[i]) > 0 {
-			if c, ok := _config_parse_hex_color(cfg.theme.palette[i]); ok {
-				palette[i] = c
-				has_palette = true
-			}
-		}
+// config_resolve_terminal_theme resolves the terminal theme: the built-in
+// ui.TERMINAL_THEME_DEFAULT with the config's overrides. foreground,
+// background and cursor are the default colours (SGR 39, SGR 49, the text
+// cursor), not palette entries; palette[i] is ANSI colour i. changed = true
+// when any override applied.
+config_resolve_terminal_theme :: proc(cfg: ^App_Config) -> (theme: ui.Terminal_Theme, changed: bool) {
+	theme = ui.TERMINAL_THEME_DEFAULT
+	if cfg == nil do return theme, false
+	override :: proc(spec: string, into: ^[3]u8) -> bool {
+		if len(spec) == 0 do return false
+		c := _config_parse_hex_color(spec) or_return
+		into^ = {u8(c[0] * 255 + 0.5), u8(c[1] * 255 + 0.5), u8(c[2] * 255 + 0.5)}
+		return true
 	}
-	if len(cfg.theme.foreground) > 0 {
-		if c, ok := _config_parse_hex_color(cfg.theme.foreground); ok {
-			palette[7] = c
-			palette[15] = c
-			has_palette = true
-		}
-	}
-	if len(cfg.theme.background) > 0 {
-		if c, ok := _config_parse_hex_color(cfg.theme.background); ok {
-			palette[0] = c
-			has_palette = true
-		}
-	}
-	return palette, has_palette
+	for i in 0..<16 do changed |= override(cfg.theme.palette[i], &theme.palette[i])
+	changed |= override(cfg.theme.foreground, &theme.foreground)
+	changed |= override(cfg.theme.background, &theme.background)
+	changed |= override(cfg.theme.cursor, &theme.cursor)
+	return theme, changed
 }
 
 // config_resolve_font_path resolves custom font configuration (explicit path or family name).

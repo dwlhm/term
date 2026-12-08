@@ -47,10 +47,12 @@ DEFAULT_CONFIG_JSON5: string : `// Term Configuration (JSON5)
   // Automatic shell integration (OSC 133 + OSC 7) for zsh, bash, and fish
   shell_integration: true,
 
-  // Optional theme overrides (hex color strings)
+  // Optional theme overrides (hex color strings). background, foreground and
+  // cursor are the terminal's default colours; palette lists ANSI colours 0-15.
   // theme: {
   //   background: "#1e1e2e",
   //   foreground: "#cdd6f4",
+  //   cursor: "#89b4fa",
   // },
 }
 `

@@ -106,7 +106,7 @@ _terminal_renderer_push_decorations :: #force_inline proc(
 	if .Underline in style {
 		ul_style := dc.underline_style
 		if ul_style == .None do ul_style = .Single
-		_terminal_renderer_push_underline(r, ul_style, x, y, w, cell_h, _terminal_renderer_underline_rgb(dc, fg))
+		_terminal_renderer_push_underline(r, ul_style, x, y, w, cell_h, _terminal_renderer_underline_rgb(dc, fg, r.palette))
 	}
 	if .Strike in style {
 		thickness := max(1.0, math.floor(cell_h * 0.06))

@@ -4,6 +4,7 @@ package feature_session_proto
 // Wire_Writer; dec_* read from a Wire_Reader and leave validity in r.ok.
 
 import ipc "../../platform/ipc"
+import ui "../../../packages/ui"
 
 // dec_count reads a count and rejects one the rest of the payload cannot hold
 // (each item takes at least min_size bytes), so a hostile count never allocates.
@@ -111,6 +112,24 @@ dec_held :: proc(r: ^ipc.Wire_Reader) -> (m: Held_Session) {
 	m.id, m.pid, m.started_unix, m.size = ipc.wr_u32(r), ipc.wr_u32(r), i64(ipc.wr_u64(r)), dec_size(r)
 	m.exited, m.exit = ipc.wr_bool(r), dec_exit(r)
 	return
+}
+
+// THEME_BYTES: a V_THEME body, 3 × u8 fg · 3 × u8 bg · 3 × u8 cursor ·
+// 16 × 3 × u8 palette; a newer viewer may append fields, read past.
+THEME_BYTES :: 3 * 3 + 16 * 3
+
+enc_theme :: proc(w: ^ipc.Wire_Writer, m: ui.Terminal_Theme) {
+	for c in ([3][3]u8{m.foreground, m.background, m.cursor}) do for b in c do ipc.ww_u8(w, b)
+	for c in m.palette do for b in c do ipc.ww_u8(w, b)
+}
+
+// dec_theme reads a V_THEME body; ok = false when it is too short.
+dec_theme :: proc(r: ^ipc.Wire_Reader) -> (m: ui.Terminal_Theme, ok: bool) {
+	for &b in m.foreground do b = ipc.wr_u8(r)
+	for &b in m.background do b = ipc.wr_u8(r)
+	for &b in m.cursor do b = ipc.wr_u8(r)
+	for &c in m.palette do for &b in c do b = ipc.wr_u8(r)
+	return m, r.ok
 }
 
 enc_attach :: proc(w: ^ipc.Wire_Writer, m: Attach_Msg) {

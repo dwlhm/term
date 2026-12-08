@@ -13,6 +13,7 @@ PAINT_SCENE_MAIN ::
 	"\x1b]2;paint title\x1b\\" +
 	"\x1b]1;paint icon\x1b\\" +
 	"\x1b]10;#102030\x1b\\\x1b]12;rgb:a/b/c\x1b\\" + // dynamic colours (OSC 11 stays unset)
+	"\x1b]4;1;#010203;255;#fefdfc\x1b\\" + // palette entries
 	"\x1b[1;3;31mred\x1b[0m \x1b[38;5;200m256\x1b[48;2;1;2;3mrgb\x1b[0m " +
 	"\x1b[4;5;7;8;9;2mstyles\x1b[0m\r\n" +
 	"wide中x 👍🏽 é \x1b]8;;https://example.com/a\x1b\\link\x1b]8;;\x1b\\ \x1b[44mbce\x1b[K\x1b[0m\r\n" +
@@ -98,6 +99,7 @@ _paint_expect_state_equal :: proc(t: ^testing.T, a, b: ^term.Terminal) {
 	testing.expect_value(t, term.terminal_title(b), term.terminal_title(a))
 	testing.expect_value(t, term.terminal_icon_name(b), term.terminal_icon_name(a))
 	testing.expect_value(t, b.colors.colors, a.colors.colors)
+	testing.expect_value(t, b.colors.palette, a.colors.palette)
 }
 
 @test

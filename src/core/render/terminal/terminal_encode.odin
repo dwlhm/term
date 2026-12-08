@@ -52,7 +52,7 @@ _encode_cell :: proc(
 
 	ch, is_wide, is_italic, is_bold := cell_val.char, .Wide_Lead in cell_val.flags, .Italic in cell_style, .Bold in cell_style
 	gw := cell_w * 2.0 if is_wide else cell_w
-	fg, bg := _terminal_renderer_resolve_colors(cell_val, dc, is_selected, active_bg, is_focused, default_fg)
+	fg, bg := _terminal_renderer_resolve_colors(cell_val, dc, is_selected, active_bg, is_focused, default_fg, &term.colors.palette)
 	if is_hovered do bg = hover_blocked_bg if hover_blocked else hover_openable_bg
 	if !((.Has_Direct_Color in cell_val.flags && dc.has_bg) || !cell.cell_bg_is_default(cell_val) || is_selected || is_hovered || (.Invert in cell_val.style)) do bg = {0, 0, 0, 0}
 	if .Hidden in cell_val.style do fg = bg
@@ -159,6 +159,8 @@ terminal_renderer_encode :: proc(
 	t_start := time.tick_now()
 	active_bg := _terminal_renderer_resolve_active_bg(term, scroll_offset, has_custom_bg, custom_bg, is_focused, pane_opacity)
 	default_fg, _ := terminal_default_colors(term)
+	r.palette = &term.colors.palette
+	defer r.palette = nil
 
 	instance.instance_renderer_begin(&r.inst_rend)
 	instance.instance_renderer_begin(&r.emoji_rend)

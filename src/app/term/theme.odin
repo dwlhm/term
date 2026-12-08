@@ -8,6 +8,7 @@ import atlas "../../core/render/atlas"
 import render_terminal "../../core/render/terminal"
 import ui "../../../packages/ui"
 import comp "../../../packages/ui/components"
+import client_feat "../../features/session_client"
 
 RADIUS_SM:            f32 : ui.RADIUS_SM
 RADIUS_MD:            f32 : ui.RADIUS_MD
@@ -63,12 +64,15 @@ visual_metrics_make :: proc(scale: f32 = 1.0, pad_x: f32 = DEFAULT_PANE_PAD_X, p
 	}
 }
 
-theme_apply_palette :: proc(palette: [16][4]f32) {
+// theme_apply makes `theme` the terminal theme: the renderer draws it
+// (ui.terminal_theme, the base palette), and the session client tells the
+// core, which answers colour queries with it (docs/PROTOCOL.md V_THEME).
+theme_apply :: proc(theme: ui.Terminal_Theme, client: ^client_feat.Client = nil) {
+	ui.terminal_theme = theme
+	palette: [16][4]f32
+	for c, i in theme.palette do palette[i] = ui.rgb_f32(c)
 	render_terminal.set_palette_colors(palette)
-}
-
-color_from_palette_256 :: proc(idx: u8) -> [4]f32 {
-	return render_terminal.palette_color_256(idx)
+	if client != nil do client_feat.client_set_theme(client, theme)
 }
 
 // chrome_text_advance is the fallback per-rune advance of chrome text drawn at height

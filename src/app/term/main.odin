@@ -128,9 +128,9 @@ app_apply_config :: proc(app: ^Term_App, opts: Cli_Options = {}) {
 	base_font_size := config_resolve_effective_font_size(&app.config)
 	app_apply_font_size(app, base_font_size)
 
-	// Theme Palette overrides
-	palette, _ := config_resolve_theme_palette(&app.config)
-	theme_apply_palette(palette)
+	// The terminal theme: drawn here, and told to the core for its queries.
+	theme, _ := config_resolve_terminal_theme(&app.config)
+	theme_apply(theme, &app.client)
 	for &pane in app.mux.panes {
 		if pane.kind == .Terminal && pane.session != nil {
 			damage.damage_mark_all(&pane.session.term.damage)

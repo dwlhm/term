@@ -587,32 +587,30 @@ test_osc_color_queries :: proc(t: ^testing.T) {
 	term.terminal_init(&terminal, 24, 80)
 	defer term.terminal_destroy(&terminal)
 
-	color_cfg := extension.Osc_Color_Config{
-		responder = proc(term_ptr: rawptr, response: []u8) -> bool {
-			return term.terminal_emit_response(term_ptr, response)
-		},
-	}
-	term.terminal_register_osc(&terminal, 10, extension.osc_color_handler, &color_cfg)
-	term.terminal_register_osc(&terminal, 11, extension.osc_color_handler, &color_cfg)
-
-	// A reply ends with the query's terminator (xterm ctlseqs): BEL → BEL.
+	// Unset, the colours are the theme's: ui.TERMINAL_THEME_DEFAULT until a
+	// viewer's theme is set. A reply ends with the query's terminator (xterm
+	// ctlseqs): BEL → BEL.
 	term.terminal_feed_string(&terminal, "\x1b]10;?\x07")
 	resp: [64]u8
 	n := term.terminal_drain_response(&terminal, resp[:])
-	testing.expect_value(t, string(resp[:n]), "\x1b]10;rgb:c6c6/d0d0/f0f0\x07")
+	testing.expect_value(t, string(resp[:n]), "\x1b]10;rgb:cdcd/d6d6/f4f4\x07")
 
 	term.terminal_feed_string(&terminal, "\x1b]11;?\x07")
 	n = term.terminal_drain_response(&terminal, resp[:])
-	testing.expect_value(t, string(resp[:n]), "\x1b]11;rgb:1414/1616/1b1b\x07")
+	testing.expect_value(t, string(resp[:n]), "\x1b]11;rgb:1e1e/1e1e/2e2e\x07")
 
 	// ST → ST
 	term.terminal_feed_string(&terminal, "\x1b]10;?\x1b\\")
 	n = term.terminal_drain_response(&terminal, resp[:])
-	testing.expect_value(t, string(resp[:n]), "\x1b]10;rgb:c6c6/d0d0/f0f0\x1b\\")
+	testing.expect_value(t, string(resp[:n]), "\x1b]10;rgb:cdcd/d6d6/f4f4\x1b\\")
 
+	theme := terminal.colors.theme
+	theme.background = {1, 2, 3}
+	testing.expect(t, term.terminal_set_theme(&terminal, theme), "a new theme is a change")
+	testing.expect(t, !term.terminal_set_theme(&terminal, theme), "the same theme is not")
 	term.terminal_feed_string(&terminal, "\x1b]11;?\x1b\\")
 	n = term.terminal_drain_response(&terminal, resp[:])
-	testing.expect_value(t, string(resp[:n]), "\x1b]11;rgb:1414/1616/1b1b\x1b\\")
+	testing.expect_value(t, string(resp[:n]), "\x1b]11;rgb:0101/0202/0303\x1b\\")
 }
 
 @test

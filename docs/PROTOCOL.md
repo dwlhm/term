@@ -247,6 +247,15 @@ the payload is exactly what is written here (`V_FRAME_ACK` is the bare u64).
 `CREDIT` (1, u32 bytes) on it for what you consumed. The session's size is
 the size of its most recently active controlling attach: the size in
 `ATTACH`, then `V_RESIZE` (71, a size with pixels) when yours changes.
+The colours a program reads (OSC 4, 10, 11, 12 queries) are the ones the user sees where it set none: tell the core yours
+with `V_THEME` (129: 3 × u8 default fg · 3 × u8 default bg · 3 × u8 cursor ·
+16 × 3 × u8 ANSI colours 0–15; 16–255 follow xterm's cube and grey ramp;
+fields after these are skipped) right after `ATTACHED` and again when they
+change. The session's program sees the theme of the attach that owns its size;
+when that attach sent none, or none controls the session, the core answers
+Term's default theme (Catppuccin Mocha: fg `#cdd6f4`, bg `#1e1e2e`, cursor
+`#89b4fa`, `packages/ui` `TERMINAL_THEME_DEFAULT`). `V_THEME` has no answer; an older
+core ignores it.
 Detaching is `CLOSE` (2) on the channel (no answer). When the session's
 program ends, the frames still queued arrive, then the core closes the
 channel the same way; the session stays listed as exited until it is killed
@@ -269,7 +278,7 @@ not know (a newer core). In order:
 | 3 `LINK`* | u16 id · str uri (the core allows only safe schemes) |
 | 4 `VIEW`* | u16 grid (0 = the main screen) · i64 top_line · i64 history_count · u16 rows · u16 cols · u32 n · n × row |
 | 5 `CURSOR` | u16 grid · u16 row · u16 col (0-based on that grid's visible rows, whichever frame its `VIEW` came in) · u8 shape (0 block, 1 beam, 2 underline) · bool blink · bool visible |
-| 6 `HINTS`? | bool mouse captured (clicks are the program's, not a selection) · bool alt screen (a wheel without mouse capture means arrow keys; the frames already show the right screen) · bool sync output (?2026 held: keep showing what you show) · str pointer shape · 3 × u8 default fg (OSC 10) · 3 × u8 default bg (OSC 11) · u8 lines per wheel step (0 = yours) · bool app cursor · u8 kitty keyboard flags · u8 mouse mode (0 none, 1 ?9, 2 ?1000, 3 ?1002, 4 ?1003) · u8 mouse format (0 X10, 1 SGR, 2 SGR pixels) · bool bracketed paste · bool focus reports · u16 focused grid · u8 modifyOtherKeys (0–2) · u8 colours set (bit 0 fg, 1 bg, 2 cursor; an unset one is yours, its bytes mean nothing) · 3 × u8 cursor colour (OSC 12) · bool reverse video (DECSCNM ?5: draw the screen with the default fg and bg swapped) · bool application keypad (DECKPAM, ESC =: an unmodified keypad key sends SS3, xterm ctlseqs VT220 keypad). Fields after focused grid are tail fields: an older core leaves them out (nothing set), and you skip fields after the ones you know. Absent: unchanged |
+| 6 `HINTS`? | bool mouse captured (clicks are the program's, not a selection) · bool alt screen (a wheel without mouse capture means arrow keys; the frames already show the right screen) · bool sync output (?2026 held: keep showing what you show) · str pointer shape · 3 × u8 default fg (OSC 10) · 3 × u8 default bg (OSC 11) · u8 lines per wheel step (0 = yours) · bool app cursor · u8 kitty keyboard flags · u8 mouse mode (0 none, 1 ?9, 2 ?1000, 3 ?1002, 4 ?1003) · u8 mouse format (0 X10, 1 SGR, 2 SGR pixels) · bool bracketed paste · bool focus reports · u16 focused grid · u8 modifyOtherKeys (0–2) · u8 colours set (bit 0 fg, 1 bg, 2 cursor; an unset one is yours, its bytes mean nothing) · 3 × u8 cursor colour (OSC 12) · bool reverse video (DECSCNM ?5: draw the screen with the default fg and bg swapped) · bool application keypad (DECKPAM, ESC =: an unmodified keypad key sends SS3, xterm ctlseqs VT220 keypad) · u16 n · n × (u8 index · 3 × u8 rgb): the palette entries the program set (OSC 4; every set entry each time, an entry not listed is yours). Fields after focused grid are tail fields: an older core leaves them out (nothing set), and you skip fields after the ones you know. Absent: unchanged |
 | 7 `GRID`* | u8 op (0 create, 1 update, 2 destroy) · u16 id · u8 kind (0 split, 1 popup) · u16 parent · u8 dir · u8 ratio · i32 z · u8 anchor · 4 × i32 rect · u8 chrome · bool visible · str title · u32 image · u8 fit: an OSC 8400 surface (this core sends them to every state-sync attach and grants `SURFACES`) |
 | 8 `IMAGE`* | u32 id · u32 width · u32 height · u64 hash · u8 anim · u32 loops · u32 current · u32 n · n × (u32 delay ms · u32 x · u32 y · u32 width · u32 height · u8 composition · u8 channels · u64 pixel hash · u32 size) (cap `IMAGES`; pixels by `V_IMAGE_REQ`) |
 | 9 `PLACE`* | u32 id · u32 image · u16 grid · i64 line · u16 col · u16 cols · u16 rows · i32 z · 4 × u32 source rect |

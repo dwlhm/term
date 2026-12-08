@@ -10,6 +10,7 @@ import contract "../contract"
 import "instance"
 import kitty "kitty"
 import plat_font "../../../platform/font"
+import extension "../../terminal/extension"
 
 GLYPH_WGSL :: #load("../shaders/glyph.wgsl", string)
 BG_WGSL    :: #load("../shaders/bg.wgsl", string)
@@ -94,6 +95,8 @@ Terminal_Renderer :: struct {
 	bound_atlas_view: contract.Gpu_TextureView,
 	bound_emoji_view: contract.Gpu_TextureView,
 	ligature_cache:   plat_font.Ligature_Cache,
+	// palette: the OSC 4 entries of the Terminal being encoded (nil outside an encode).
+	palette:          ^extension.Palette_Colors,
 
 	available:        bool,
 	allocator:        runtime.Allocator,

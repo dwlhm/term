@@ -48,6 +48,7 @@ MSG_V_EVENT     :: u8(112) // state_sync attach: one semantic input (state_sync/
 MSG_V_HISTORY_REQ :: u8(113) // state_sync attach: i64 from, i64 to: send history lines [from, to) in frames
 MSG_V_IMAGE_REQ   :: u8(114) // state_sync attach: u64 pixel hashes the viewer lacks (≤ IMAGE_REQ_MAX)
 MSG_V_IMAGE_FD    :: u8(115) // core → viewer fd message (Image_Shm): u64 hash, u32 size + a read-only shm fd
+MSG_V_THEME       :: u8(129) // ui.Terminal_Theme (enc_theme): the colours this viewer draws where a program set none
 IMAGE_REQ_MAX     :: 32
 
 // core → viewer/cli

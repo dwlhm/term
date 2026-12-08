@@ -207,6 +207,16 @@ _hints :: proc(t: ^terminal.Terminal) -> ss.Ui_Hints {
 		default_fg = c.rgb[.Foreground], default_bg = c.rgb[.Background], cursor_color = c.rgb[.Cursor],
 		colors_set = transmute(ss.Dynamic_Color_Set)c.set,
 		reverse_video = p.reverse_video,
+		palette = _palette(&t.colors.palette),
 	}
+}
+
+// _palette: the entries a program set; an unset entry's bytes are zero, so
+// equal palettes compare equal (HINTS go out when something changed).
+@(private = "file")
+_palette :: proc(p: ^extension.Palette_Colors) -> (out: ss.Palette) {
+	out.set = p.set
+	for i in 0 ..< 256 do if extension.palette_is_set(p, u8(i)) do out.rgb[i] = p.rgb[i]
+	return
 }
 

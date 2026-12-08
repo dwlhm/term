@@ -282,6 +282,9 @@ _apply_hints :: proc(t: ^terminal.Terminal, h: ss.Ui_Hints) {
 		rgb = {.Foreground = h.default_fg, .Background = h.default_bg, .Cursor = h.cursor_color},
 		set = transmute(extension.Dynamic_Color_Set)h.colors_set,
 	}
+	palette := extension.Palette_Colors{rgb = h.palette.rgb, set = h.palette.set}
+	if palette != t.colors.palette do damage.damage_mark_all(&t.damage) // cells of a changed entry change look
+	t.colors.palette = palette
 	if t.focused_surface_id != u16(h.focused_grid) {
 		t.focused_surface_id = u16(h.focused_grid)
 		t.focus_requested = true // the GUI moves its pane focus

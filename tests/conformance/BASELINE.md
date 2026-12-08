@@ -26,7 +26,7 @@ are not mistaken for baseline gaps.
 | Tier | pass | gap | none | n/a | total |
 |---|---|---|---|---|---|
 | Core | 79 | 0 | 0 | 1 | 80 |
-| Modern | 63 | 3 | 0 | 3 | 69 |
+| Modern | 65 | 1 | 0 | 3 | 69 |
 | Unicode | 8 | 0 | 0 | 0 | 8 |
 
 ## Core (80)
@@ -175,8 +175,8 @@ Core 60, outside the baseline.
 | 44 | Window title (OSC 2) | pass | `osc2.title` |
 | 45 | Icon and title (OSC 0) | pass | `core.osc0.icon-and-title` |
 | 46 | OSC 52 | pass | `osc52.*`; esctest ManipulateSelectionDataTests 1/1 |
-| 47 | OSC 10 query | pass | `osc10.query`, `osc10.query-after-set`, `osc10.bel-after-set`; `osc10.reaches-viewer` (a set foreground draws the cells left in the default foreground) |
-| 48 | OSC 11 query | pass | `osc11.*`, `osc11.reaches-viewer` |
+| 47 | OSC 10 query | pass | `osc10.query`, `osc10.default-is-theme-default`, `osc10.default-is-theme` (unset: the theme the viewer draws, told by `V_THEME`), `osc10.query-after-set`, `osc10.bel-after-set`; `osc10.reaches-viewer` (a set foreground draws the cells left in the default foreground) |
+| 48 | OSC 11 query | pass | `osc11.*` (`osc11.default-is-theme`: unset, the background the viewer draws), `osc111.back-to-theme`, `osc11.reaches-viewer` |
 | 49 | OSC 7 | pass | `osc7.*` |
 | 50 | 24-bit truecolor | pass | as 12 and 13 |
 | 51 | DECALN (ESC # 8) | pass | `decaln.fills`, `decaln.home`, `decaln.resets-margins`, `esc-hash.line-size-consumed`, `esc.intermediate-consumed`; esctest DECALNTests 3/3 |
@@ -191,9 +191,9 @@ Core 60, outside the baseline.
 | 60 | NO_COLOR env | n/a | a user preference; a terminal must not set it |
 | 61 | Mode 2031 colour scheme | gap | `2031.theme-query` |
 | 62 | OSC 52 clipboard write | pass | `osc52.write` |
-| 63 | OSC 4 palette | gap | `osc4.query` |
-| 64 | OSC 12 cursor colour | pass | `osc12.query`, `osc12.query-after-set`, `osc12.sharp-form`, `osc12.reaches-viewer` (the viewer draws the set colour) |
-| 65 | OSC 104 | gap | `osc104.reset` |
+| 63 | OSC 4 palette | pass | `osc4.*` (query, set, pairs, cube and grey ramp, the theme's base colours, stop on error, RIS resets, `osc4.reaches-viewer`); esctest ChangeColorTests RGB/Hash*/Multiple |
+| 64 | OSC 12 cursor colour | pass | `osc12.query`, `osc12.default-is-theme`, `osc12.query-after-set`, `osc12.sharp-form`, `osc12.reaches-viewer` (the viewer draws the set colour) |
+| 65 | OSC 104 | pass | `osc104.*` (one, several, all entries; keeps OSC 10/11/12; `osc104.reaches-viewer`); esctest ResetColorTests 2/2 |
 | 66 | OSC 110 | pass | `osc110.reset`, `osc110.undoes-set`, `osc110.only-fg`, `osc110.keeps-cursor`, `osc110.reaches-viewer` |
 | 67 | OSC 111 | pass | `osc111.reset`, `osc111.query-after-reset` |
 | 68 | OSC 112 | pass | `osc112.reset`, `osc112.undoes-set`, `osc112.only-cursor`, `osc110.reaches-viewer` |

@@ -8,6 +8,7 @@ import egc "egc"
 import extension "extension"
 import grid "grid"
 import parser "parser"
+import ui "../../../packages/ui"
 
 Cursor_Shape :: parser.Cursor_Shape
 VERSION :: parser.TERM_VERSION
@@ -92,6 +93,7 @@ terminal_init :: proc(t: ^Terminal, rows, cols: int, allocator: runtime.Allocato
 	t.parser.stop = &t.retarget
 	_terminal_events_init(t)
 	t.colors.responder = terminal_emit_response
+	terminal_set_theme(t, ui.TERMINAL_THEME_DEFAULT)
 	t.root_cell_rect = {0, 0, t.cols, t.rows}
 	t.root_norm_rect = {0, 0, 1, 1}
 }
@@ -169,7 +171,7 @@ _terminal_on_osc :: proc(user_data: rawptr, osc_id: int, payload: string, termin
 		return _terminal_handle_osc_surface(t, payload, terminator)
 	}
 	if extension.registry_dispatch_osc(&t.extensions, osc_id, payload, user_data, terminator) do return true
-	if _, _, is_color := extension.osc_dynamic_color(osc_id); is_color {
+	if _, _, is_color := extension.osc_dynamic_color(osc_id); is_color || extension.osc_color_is_palette(osc_id) {
 		return extension.osc_color_handler(&t.colors, osc_id, payload, user_data, terminator)
 	}
 	return _terminal_events_osc(t, osc_id, payload, user_data, terminator)
@@ -186,6 +188,22 @@ terminal_dynamic_color :: proc(t: ^Terminal, which: extension.Dynamic_Color) -> 
 terminal_dynamic_color_f32 :: proc(t: ^Terminal, which: extension.Dynamic_Color) -> (color: [4]f32, ok: bool) {
 	rgb := terminal_dynamic_color(t, which) or_return
 	return {f32(rgb[0]) / 255, f32(rgb[1]) / 255, f32(rgb[2]) / 255, 1}, true
+}
+
+// terminal_palette_color: palette entry i a program set with OSC 4; ok =
+// false when it is unset and the theme's is drawn.
+terminal_palette_color :: proc(t: ^Terminal, i: u8) -> (rgb: [3]u8, ok: bool) {
+	if t == nil || !extension.palette_is_set(&t.colors.palette, i) do return {}, false
+	return t.colors.palette.rgb[i], true
+}
+
+// terminal_set_theme gives the Terminal the theme its viewer draws: queries
+// of colours no program set answer it (OSC 4/10/11/12). false = the theme
+// did not change.
+terminal_set_theme :: proc(t: ^Terminal, theme: ui.Terminal_Theme) -> bool {
+	if t == nil || t.colors.theme == theme do return false
+	t.colors.theme = theme
+	return true
 }
 
 // terminal_reverse_video: DECSCNM (?5) is set, so the screen is drawn with the
@@ -222,7 +240,11 @@ _terminal_on_clear :: proc(user_data: rawptr, mode: int) {
 		return
 	case parser.CLEAR_SCREEN:  scope = .Screen
 	case parser.CLEAR_HISTORY: scope = .History
-	case parser.CLEAR_ALL:     scope = .All
+	case parser.CLEAR_ALL: // RIS
+		scope = .All
+		// xterm ReallyReset resets the ANSI colours, not the dynamic ones
+		// (and DECSTR neither).
+		extension.osc_color_palette_reset_all(&t.colors)
 	case: return
 	}
 	extension.registry_dispatch_clear(&t.extensions, scope, user_data)

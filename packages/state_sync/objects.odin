@@ -27,6 +27,14 @@ Ui_Hints :: struct {
 	colors_set:     Dynamic_Color_Set, // the colours the program set; the rest are the client's own
 	cursor_color:   [3]u8, // OSC 12, when .Cursor in colors_set
 	reverse_video:  bool, // DECSCNM (?5): draw the screen with default fg and bg swapped
+	palette:        Palette, // OSC 4 entries the program set
+}
+
+// Palette: the 256-colour palette entries a program set (OSC 4, reset by OSC
+// 104 and RIS); an entry outside `set` is the client's own (its theme).
+Palette :: struct {
+	rgb: [256][3]u8,
+	set: [4]u64, // bit i of set[i / 64]: entry i is set
 }
 
 // Dynamic_Color: the xterm dynamic colours a program can set (OSC 10, 11, 12)
