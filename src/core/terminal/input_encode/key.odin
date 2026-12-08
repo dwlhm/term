@@ -68,6 +68,13 @@ Key :: enum u8 {
 	Volume_Down,
 	Volume_Up,
 	Volume_Mute,
+	// Modifier keys, appended likewise: Kitty reports them under flag 8
+	// only (LEFT_SHIFT 57441 … RIGHT_META 57452, ISO_LEVEL3_SHIFT 57453,
+	// ISO_LEVEL5_SHIFT 57454).
+	Left_Shift, Left_Ctrl, Left_Alt, Left_Super, Left_Hyper, Left_Meta,
+	Right_Shift, Right_Ctrl, Right_Alt, Right_Super, Right_Hyper, Right_Meta,
+	ISO_Level3_Shift,
+	ISO_Level5_Shift,
 }
 
 // Mod: the bits are the Kitty keyboard protocol's modifier bits (shift 1 …
@@ -119,12 +126,22 @@ key_modes :: proc(p: ^parser.Parser) -> Key_Modes {
 // encode_key renders ev for a program in modes. ok = false: the key has no
 // byte form here (a plain character is text input, a release without Kitty
 // event reporting is silent).
-encode_key :: proc(full: Key_Event, modes: Key_Modes) -> (res: Encoded, ok: bool) {
+encode_key :: proc(key: Key_Event, modes: Key_Modes) -> (res: Encoded, ok: bool) {
+	full := key
 	flags := modes.kitty_flags
 	// Lock modifiers decide nothing: they reach only the Kitty forms, which
 	// encode `full` ("If a modifier is active ... the key event must have the
 	// bit"); every decision and legacy form sees the key without them ("lock
 	// keys ... are not encoded as the legacy mode has no encoding for them").
+	// A modifier key exists only under "report all keys" ("with this mode,
+	// events for pressing modifier keys are reported"); its own bit is set
+	// while it is down ("when pressing the LEFT_CONTROL key, the ctrl bit
+	// must be set and when releasing it, it must be reset"). A release keeps
+	// the bits it came with: the other Shift may still be held.
+	if mod, is_mod := modifier_key_mod(full.key); is_mod {
+		if flags & KITTY_KBD_ALL_KEYS == 0 do return {}, false
+		if full.kind != .Release do full.mods += mod
+	}
 	ev := full
 	ev.mods -= LOCK_MODS
 	// A functional key keeps its legacy form under Kitty flags, now with its
@@ -245,6 +262,21 @@ _key_bound :: proc(ev: Key_Event) -> bool {
 		return ok
 	}
 	return false
+}
+
+// modifier_key_mod: is_mod for a modifier key, with the bit it sets (none
+// for the ISO level shifts, which have no modifier bit).
+modifier_key_mod :: proc(key: Key) -> (mod: Mods, is_mod: bool) {
+	#partial switch key {
+	case .Left_Shift, .Right_Shift: return {.Shift}, true
+	case .Left_Ctrl, .Right_Ctrl:   return {.Ctrl}, true
+	case .Left_Alt, .Right_Alt:     return {.Alt}, true
+	case .Left_Super, .Right_Super: return {.Super}, true
+	case .Left_Hyper, .Right_Hyper: return {.Hyper}, true
+	case .Left_Meta, .Right_Meta:   return {.Meta}, true
+	case .ISO_Level3_Shift, .ISO_Level5_Shift: return {}, true
+	}
+	return {}, false
 }
 
 // key_is_printable: the platform also delivers this key as text input (a

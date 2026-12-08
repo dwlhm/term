@@ -34,6 +34,13 @@ _KEY_NAMES := [?]struct {
 	{"mediareverse", .Media_Reverse}, {"mediastop", .Media_Stop}, {"mediafastforward", .Media_Fast_Forward},
 	{"mediarewind", .Media_Rewind}, {"mediatracknext", .Media_Track_Next},
 	{"mediatrackprevious", .Media_Track_Previous}, {"mediarecord", .Media_Record},
+	// Modifier keys, by W3C KeyboardEvent.code ("MetaLeft" is the Super key,
+	// as "meta+" is Super; Kitty's own Meta keys have no W3C name).
+	{"shiftleft", .Left_Shift}, {"shiftright", .Right_Shift}, {"controlleft", .Left_Ctrl},
+	{"controlright", .Right_Ctrl}, {"altleft", .Left_Alt}, {"altright", .Right_Alt},
+	{"metaleft", .Left_Super}, {"metaright", .Right_Super}, {"superleft", .Left_Super},
+	{"superright", .Right_Super}, {"hyperleft", .Left_Hyper}, {"hyperright", .Right_Hyper},
+	{"altgraph", .ISO_Level3_Shift}, {"level5shift", .ISO_Level5_Shift},
 	{"audiovolumedown", .Volume_Down}, {"audiovolumeup", .Volume_Up}, {"audiovolumemute", .Volume_Mute},
 	// The numeric keypad, by W3C KeyboardEvent.code.
 	{"numpad0", .KP_0}, {"numpad1", .KP_1}, {"numpad2", .KP_2}, {"numpad3", .KP_3}, {"numpad4", .KP_4},

@@ -178,7 +178,7 @@ KITTY_KEYBOARD_CASES := [?]Case{
 	// the ctrl bit must be set and when releasing it, it must be reset";
 	// hyper is bit 16.
 	{id = "kkp.8.modifier-keys", spec = "flag 8: a modifier key's press is CSI code ; mods u with its own bit set (LEFT_SHIFT 57441 …)",
-	 gap = "no modifier keys in Key", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>8u")
 		return keys_are(c, {
 			{"ShiftLeft", "\x1b[57441;2u"}, {"ControlLeft", "\x1b[57442;5u"}, {"AltLeft", "\x1b[57443;3u"},
@@ -189,12 +189,12 @@ KITTY_KEYBOARD_CASES := [?]Case{
 		})
 	}},
 	{id = "kkp.10.modifier-release", spec = "flags 8+2: releasing the only Shift resets its bit: CSI 57441;1:3 u",
-	 gap = "no modifier keys in Key", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>10u")
 		return keys_are(c, {{"ShiftLeft", "\x1b[57441;1:3u"}}, kind = .Release)
 	}},
 	{id = "kkp.3.modifier-keys-silent", spec = "without flag 8 a modifier key sends nothing, held modifiers or not",
-	 gap = "no modifier keys in Key", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>3u")
 		return keys_are(c, {{"ShiftLeft", ""}, {"Ctrl+ShiftLeft", ""}, {"Alt+ControlRight", ""}})
 	}},

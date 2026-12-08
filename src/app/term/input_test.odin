@@ -48,6 +48,11 @@ test_sdl_key_mapping :: proc(t: ^testing.T) {
 	testing.expect_value(t, _sdl(sdl3.K_A, sdl3.KMOD_CAPS, 8), "\x1b[97;65u")
 	testing.expect_value(t, _sdl(sdl3.K_A, sdl3.KMOD_CAPS | sdl3.KMOD_LCTRL), "\x01")
 	testing.expect_value(t, _sdl(sdl3.K_UP, sdl3.KMOD_NUM), "\x1b[A")
+
+	// SDL sets a modifier key's own bit in the press event's mods already.
+	testing.expect_value(t, _sdl(sdl3.K_RCTRL, sdl3.KMOD_RCTRL, 8), "\x1b[57448;5u")
+	testing.expect_value(t, _sdl(sdl3.K_LSHIFT, sdl3.KMOD_LSHIFT, 1), "<none>")
+	testing.expect_value(t, _sdl(sdl3.K_LGUI, sdl3.KMOD_LGUI), "<none>")
 }
 
 // The keypad in numeric mode types its characters through text input (the

@@ -39,6 +39,10 @@ _KITTY_FUNCTIONAL_CODES := [Key]int {
 	.Media_Stop = 57432, .Media_Fast_Forward = 57433, .Media_Rewind = 57434,
 	.Media_Track_Next = 57435, .Media_Track_Previous = 57436, .Media_Record = 57437,
 	.Volume_Down = 57438, .Volume_Up = 57439, .Volume_Mute = 57440,
+	.Left_Shift = 57441, .Left_Ctrl = 57442, .Left_Alt = 57443, .Left_Super = 57444,
+	.Left_Hyper = 57445, .Left_Meta = 57446, .Right_Shift = 57447, .Right_Ctrl = 57448,
+	.Right_Alt = 57449, .Right_Super = 57450, .Right_Hyper = 57451, .Right_Meta = 57452,
+	.ISO_Level3_Shift = 57453, .ISO_Level5_Shift = 57454,
 }
 
 // _kitty_modifiers: the modifier field, 1 + the bits (Mods has the

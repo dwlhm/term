@@ -41,6 +41,12 @@ _SDL_KEYS := [?]struct {
 	{sdl3.K_MEDIA_NEXT_TRACK, .Media_Track_Next}, {sdl3.K_MEDIA_PREVIOUS_TRACK, .Media_Track_Previous},
 	{sdl3.K_MEDIA_RECORD, .Media_Record}, {sdl3.K_VOLUMEDOWN, .Volume_Down},
 	{sdl3.K_VOLUMEUP, .Volume_Up}, {sdl3.K_MUTE, .Volume_Mute},
+	// Modifier keys (sent only when the program asked for all keys).
+	{sdl3.K_LSHIFT, .Left_Shift}, {sdl3.K_LCTRL, .Left_Ctrl}, {sdl3.K_LALT, .Left_Alt},
+	{sdl3.K_LGUI, .Left_Super}, {sdl3.K_LHYPER, .Left_Hyper}, {sdl3.K_LMETA, .Left_Meta},
+	{sdl3.K_RSHIFT, .Right_Shift}, {sdl3.K_RCTRL, .Right_Ctrl}, {sdl3.K_RALT, .Right_Alt},
+	{sdl3.K_RGUI, .Right_Super}, {sdl3.K_RHYPER, .Right_Hyper}, {sdl3.K_RMETA, .Right_Meta},
+	{sdl3.K_MODE, .ISO_Level3_Shift}, {sdl3.K_LEVEL5_SHIFT, .ISO_Level5_Shift},
 }
 
 // sdl_key_event maps an SDL key; ok = false for keys term does not encode.
