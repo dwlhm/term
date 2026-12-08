@@ -40,6 +40,9 @@ _winsize :: proc(cols, rows, xpixel, ypixel: int) -> Winsize {
 // pty_spawn_raw forks cfg's program on a new PTY. The master is
 // O_NONBLOCK|FD_CLOEXEC and owned by the caller (release with pty_hangup).
 // Every allocation happens in the parent before fork: the child only execs.
+// It returns once the child leads its own session on the PTY with default
+// signal dispositions, so a signal sent right away (pty_signal) reaches it.
+// Before, kill(-pid) found no such group yet and the signal was lost.
 pty_spawn_raw :: proc(cfg: Pty_Config, extra_env: []string) -> (master_fd: i32, pid: i32, err: Pty_Error) {
 	argv := _exec_argv(cfg)
 	defer _free_cstrings(argv)
@@ -55,22 +58,45 @@ pty_spawn_raw :: proc(cfg: Pty_Config, extra_env: []string) -> (master_fd: i32, 
 	if open_err := _pty_open(&pair, &ws); open_err != .None do return -1, -1, open_err
 	_fd_set_cloexec(pair.master)
 	_fd_set_nonblocking(pair.master)
+	// The child writes one byte once it is set up. The parent waits for that
+	// byte, not for EOF: a fork on another thread before FD_CLOEXEC is set may
+	// hold a copy of the write end for as long as its program runs.
+	exec_pipe: [2]posix.FD
+	if posix.pipe(&exec_pipe) != .OK {
+		posix.close(pair.master)
+		posix.close(pair.slave)
+		return -1, -1, .Fork_Failed
+	}
+	if exec_pipe[1] < 3 { // the child's dup2 onto 0-2 must not take it
+		high := posix.FD(posix.fcntl(exec_pipe[1], .DUPFD, c.int(3)))
+		posix.close(exec_pipe[1])
+		exec_pipe[1] = high
+	}
+	_fd_set_cloexec(exec_pipe[0])
+	_fd_set_cloexec(exec_pipe[1])
 
 	child := posix.fork()
 	if child < 0 {
 		posix.close(pair.master)
 		posix.close(pair.slave)
+		posix.close(exec_pipe[0])
+		posix.close(exec_pipe[1])
 		return -1, -1, .Fork_Failed
 	}
-	if child == 0 do _child_exec(&pair, &ws, cwd, exe, argv, envp)
+	if child == 0 do _child_exec(&pair, &ws, cwd, exe, argv, envp, exec_pipe[1])
 	posix.close(pair.slave)
+	posix.close(exec_pipe[1])
+	b: u8
+	for posix.read(exec_pipe[0], &b, 1) < 0 && posix.errno() == .EINTR {} // 0 = EOF: the child is gone
+	posix.close(exec_pipe[0])
 	return i32(pair.master), i32(child), .None
 }
 
 // _child_exec runs in the forked child: default signal state, the PTY as
-// controlling terminal on fds 0-2, nothing else inherited, then execve.
+// controlling terminal on fds 0-2 (then one byte on ready tells the parent),
+// nothing else inherited, then execve.
 @(private = "file")
-_child_exec :: proc(pair: ^_Pty_Pair, ws: ^Winsize, cwd, exe: cstring, argv, envp: []cstring) -> ! {
+_child_exec :: proc(pair: ^_Pty_Pair, ws: ^Winsize, cwd, exe: cstring, argv, envp: []cstring, ready: posix.FD) -> ! {
 	empty: posix.sigset_t
 	posix.sigemptyset(&empty)
 	posix.sigprocmask(.SETMASK, &empty, nil)
@@ -81,6 +107,8 @@ _child_exec :: proc(pair: ^_Pty_Pair, ws: ^Winsize, cwd, exe: cstring, argv, env
 	}
 	posix.close(pair.master)
 	_child_attach_tty(pair, ws)
+	b: u8 = 1
+	for posix.write(ready, &b, 1) < 0 && posix.errno() == .EINTR {}
 	for fd in 3..<1024 do posix.close(posix.FD(fd))
 	if cwd != nil do posix.chdir(cwd)
 	posix.execve(exe, raw_data(argv), raw_data(envp))

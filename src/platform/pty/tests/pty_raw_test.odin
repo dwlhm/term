@@ -78,12 +78,14 @@ test_spawn_raw_resolves_bare_name_on_path :: proc(t: ^testing.T) {
 	cfg2 := pty.Pty_Config{shell = "bin", cols = 80, rows = 24}
 	master2, pid2, err2 := pty.pty_spawn_raw(cfg2, {"PATH=/usr:/nowhere"})
 	testing.expect_value(t, err2, pty.Pty_Error.None)
-	pty.pty_hangup(master2, -1)
+	// Reap before hanging up: the child leads the PTY's session once spawn
+	// returns, so an early hangup would end it with SIGHUP instead.
 	status: c.int
 	for _ in 0..<300 {
 		if posix.waitpid(posix.pid_t(pid2), &status, {.NOHANG}) == posix.pid_t(pid2) do break
 		time.sleep(10 * time.Millisecond)
 	}
+	pty.pty_hangup(master2, -1)
 	testing.expect(t, posix.WIFEXITED(status) && posix.WEXITSTATUS(status) == 127, "unresolved name exits 127")
 }
 
@@ -203,6 +205,35 @@ test_spawn_raw_does_not_claim_to_be_kitty :: proc(t: ^testing.T) {
 	testing.expectf(t, slice_eq(prog, {"term"}), "Term names itself, got %v", prog)
 	pty.pty_hangup(master, pid)
 	posix.waitpid(posix.pid_t(pid), nil, {})
+}
+
+// A signal sent as soon as pty_spawn_raw returns reaches the program: the
+// child already leads its own session on the PTY with default dispositions,
+// so kill(-pid) cannot miss it and no inherited handler can take it.
+@(test)
+test_signal_right_after_spawn_reaches_the_program :: proc(t: ^testing.T) {
+	for i in 0 ..< 20 {
+		cfg := pty.Pty_Config{shell = "/bin/sleep", argv = {"30"}, cols = 80, rows = 24}
+		master, pid, err := pty.pty_spawn_raw(cfg, nil)
+		if !testing.expect_value(t, err, pty.Pty_Error.None) do return
+		delivered := pty.pty_signal(master, pid, .SIGTERM)
+		status: c.int
+		reaped := false
+		for _ in 0 ..< 300 {
+			if posix.waitpid(posix.pid_t(pid), &status, {.NOHANG}) == posix.pid_t(pid) {
+				reaped = true
+				break
+			}
+			time.sleep(10 * time.Millisecond)
+		}
+		if !reaped {
+			pty.pty_hangup(master, pid)
+			posix.waitpid(posix.pid_t(pid), nil, {})
+		}
+		posix.close(posix.FD(master))
+		killed := reaped && posix.WIFSIGNALED(status) && posix.WTERMSIG(status) == .SIGTERM
+		if !testing.expectf(t, delivered && killed, "spawn %d: SIGTERM delivered %v, program killed by it %v", i, delivered, killed) do return
+	}
 }
 
 @(test)
