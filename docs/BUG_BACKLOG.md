@@ -133,6 +133,11 @@ memblokir baseline.
 7. **Harness GPU (`make test-gpu`) belum punya target overline.**
 8. **API `terminal_reset` tidak keluar dari alt screen.** RIS sudah keluar.
 
+9. **DECRQSS untuk DECSCL (`"p`) dan DECSCA (`"q`), serta tombol keypad di XTGETTCAP
+   (`kcuu1` dan sejenisnya), belum dijawab.** Keduanya baru masuk akal setelah
+   fiturnya ada. Untuk sekarang DECRQSS menjawab `0$r` dan XTGETTCAP `0+r`
+   (`src/core/terminal/parser/dcs_query.odin`).
+
 Belum diverifikasi di GUI (core dan headless sudah):
 - Keypad fisik (numpad) dengan DECKPAM, `printf '\e='; cat -v`: tekan keypad 1,
   hasilnya harus `^[Oq`.
