@@ -4,8 +4,7 @@ package feature_session_core
 // zero-allocation MSG_FINISH notices, and SettleToPrompt deadline handling.
 
 import "core:fmt"
-import "core:strings"
-import decimal "../../core/decimal"
+import parser "../../core/terminal/parser"
 import extension "../../core/terminal/extension"
 import ipc "../../platform/ipc"
 import session "../session"
@@ -13,21 +12,20 @@ import proto "../session_proto"
 
 CORE_STATE_SETTLE_MS :: 1500 // quiet time with pgrp=shell before SettleToPrompt (S-L1)
 
+// parse_osc133_payload maps a semantic-prompt mark (OSC 133, or 633 A-D) read
+// as the parser reads it (parser.osc133_parse) onto the state machine's marks:
+// a secondary prompt (k=s, k=c) is no new prompt (.P), I ends the prompt as B
+// does, and L (fresh-line) changes no state.
 parse_osc133_payload :: proc(payload: string) -> (mark: Osc133_Mark, has_code: bool, code: i32) {
-	if len(payload) == 0 do return
-	switch payload[0] {
-	case 'A': return .A, false, 0
-	case 'B': return .B, false, 0
+	m := parser.osc133_parse(payload)
+	switch m.cmd {
+	case 'A', 'N':
+		if m.kind == .Secondary || m.kind == .Continuation do return .P, false, 0
+		return .A, false, 0
+	case 'B', 'I': return .B, false, 0
 	case 'C': return .C, false, 0
 	case 'P': return .P, false, 0
-	case 'D':
-		if len(payload) > 1 && payload[1] == ';' {
-			cs := payload[2:]
-			if semi := strings.index_byte(cs, ';'); semi >= 0 do cs = cs[:semi]
-			// A decimal i32; one that does not fit is no code, never a wrapped one.
-			if v, ok := decimal.parse_i64(cs); ok && v >= i64(min(i32)) && v <= i64(max(i32)) do return .D, true, i32(v)
-		}
-		return .D, false, 0
+	case 'D': return .D, m.has_code, m.code
 	}
 	return .None, false, 0
 }

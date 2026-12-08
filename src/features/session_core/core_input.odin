@@ -12,7 +12,8 @@ import ie "../../core/terminal/input_encode"
 
 // core_encode_input appends in's bytes to out for the program reading the
 // grid whose parser (modes) p is: the main screen or an OSC 8400 surface. .Unsupported
-// when the program did not ask for it (a mouse report without tracking, a
+// when the program did not ask for it (a mouse report without tracking that
+// is no click in a prompt asking for click events, a
 // focus report without ?1004, a wheel with neither mouse tracking nor the
 // alternate screen under ?1007, which the client scrolls itself); out is then
 // unchanged.
@@ -23,6 +24,8 @@ core_encode_input :: proc(p: ^parser.Parser, input: ss.Input, out: ^[dynamic]u8)
 		return _encode_key(p, e, out)
 	case ie.Mouse_Event:
 		enc, ok := ie.encode_mouse(e, ie.mouse_modes(p))
+		// Not tracked: a click in a prompt that asked for click events.
+		if !ok && p.mouse_mode == .None do enc, ok = ie.encode_prompt_click(e, ie.prompt_click_modes(p))
 		if !ok do return .Unsupported
 		append(out, ..enc.bytes[:enc.len])
 	case ss.Wheel_Input:

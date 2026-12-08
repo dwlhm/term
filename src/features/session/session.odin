@@ -46,6 +46,8 @@ Terminal_Session :: struct {
 	command_running: bool,
 	command_buf:     [proto.ROW_COMMAND_MAX]u8,
 	command_len:     int,
+	shell_cmd_buf:   [SHELL_COMMAND_MAX]u8, // the command line the shell reported (session_shell.odin)
+	shell_cmd_len:   int,
 	scroll_offset:   int,
 	cwd_buf:         [512]u8, // OSC 7 as sent (a file:// URL); the one source of the cwd
 	cwd_len:         int,
@@ -204,23 +206,6 @@ _hex_value :: proc(c: u8) -> (u8, bool) {
 	return 0, false
 }
 
-_osc_133_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr, _: string) -> bool {
-	sess := (^Terminal_Session)(user_data)
-	if sess == nil || len(payload) == 0 do return false
-
-	switch payload[0] {
-	case 'A', 'B':
-		sess.in_prompt, sess.command_running = true, false
-	case 'D':
-		sess.in_prompt, sess.command_running = false, false
-	case 'C':
-		sess.in_prompt, sess.command_running = false, true
-		sess.command_start_time = time.now()
-	}
-	if sess.link.on_osc_133 != nil do sess.link.on_osc_133(sess.link.user, payload)
-	return true
-}
-
 _osc_7501_sink :: proc(user_data: rawptr, status: extension.Program_Status) -> bool {
 	sess := (^Terminal_Session)(user_data)
 	if sess == nil do return false
@@ -321,6 +306,7 @@ session_create :: proc(size: proto.Size_Msg, id: u32, link: Session_Link, alloca
 	terminal.terminal_register_osc(&sess.term, 7, _osc_cwd_handler, rawptr(sess))
 	terminal.terminal_register_osc(&sess.term, 22, _osc_22_handler, rawptr(sess))
 	terminal.terminal_register_osc(&sess.term, 133, _osc_133_handler, rawptr(sess))
+	terminal.terminal_register_osc(&sess.term, 633, _osc_633_handler, rawptr(sess))
 	terminal.terminal_register_osc(&sess.term, 1337, _osc_1337_handler, rawptr(sess))
 
 	sess.osc_7501_ctx = extension.Osc_7501_Context{

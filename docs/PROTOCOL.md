@@ -201,8 +201,17 @@ constant time); otherwise no keys are returned.
 ### Reactive Command Tracking
 Each session tracks command execution sequence and completion:
 - `cmd_seq`: Monotonically incrementing command sequence number (from OSC 133 prompt markers).
-- `has_cmd_exit`: True when the previous command has finished with an exit status.
-- `last_cmd_exit`: The exit status of the previous command.
+- `has_cmd_exit`: True when the previous command has finished with an exit status
+  (its `D` carried one; a `D` without one clears it).
+- `last_cmd_exit`: The exit status of the previous command (`err=` takes precedence).
+
+The markers are OSC 133 (semantic prompts with kitty's options) and VS Code's
+OSC 633 `A`/`B`/`C`/`D`, which mean the same. A row's and a block's `command`
+is the line the shell reported (`133;C;cmdline_url=` or `cmdline=`, `633;E`)
+when it reported one, otherwise the text between `133;B` and `C` on the
+screen; control characters never reach it. `633;P;Cwd=<path>` sets `cwd` as
+OSC 7 does. Term sets no `VSCODE_NONCE`, so a 633 nonce is not checked: the
+command line is only shown, never run, and the cwd is trusted as OSC 7's is.
 
 `CREATE` (61: str name · u32 argc · argc × str · u32 envc · envc × str
 "K=V" · str cwd · size, then u64 caps · u64 budget min · u64 budget max ·

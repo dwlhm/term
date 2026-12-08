@@ -102,6 +102,7 @@ parser_init :: proc(p: ^Parser, rows, cols: int) {
 	p.utf8_state = 0
 	p.utf8_len = 0
 	p.prompt_state = .None
+	p.prompt = {}
 	p.egc_pool = nil
 	p.on_osc = nil
 	p.on_csi = nil
@@ -182,11 +183,42 @@ _parser_clear_prompt_rows :: proc(g: ^grid.Grid, from_row, to_row: int) {
 	}
 }
 
-_parser_handle_osc_133 :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker, payload: string) {
-	if p == nil || g == nil || p.in_alt_screen || len(payload) == 0 do return
+// _parser_fresh_line: [SP] L "If the cursor is the initial column (left ...),
+// do nothing. Otherwise, do the equivalent of \"\r\n\"."
+_parser_fresh_line :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker) {
+	if p.cursor.col == 0 && !p.cursor.pending_wrap do return
+	parser_parse_byte(p, g, d, '\r')
+	parser_parse_byte(p, g, d, '\n')
+}
+
+// _parser_secondary_prompt: a continuation or secondary (PS2) prompt starts
+// on this line inside the current command; the prompt above stays.
+@(private = "file")
+_parser_secondary_prompt :: proc(p: ^Parser, g: ^grid.Grid) {
+	p.prompt_state = .Prompt
+	_parser_mark_prompt_row(p, g)
+	p.prompt.has_sec, p.prompt.sec_line = true, g.scrolled + i64(p.cursor.row)
+}
+
+// _parser_handle_osc_133 applies a semantic-prompt mark (OSC 133, or OSC 633
+// A-D read as one; see osc133.odin).
+_parser_handle_osc_133 :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker, m: Osc133) {
+	if p == nil || g == nil || p.in_alt_screen || m.cmd == 0 do return
 	p.saw_osc133 = true
-	switch payload[0] {
-	case 'A':
+	switch m.cmd {
+	case 'L':
+		_parser_fresh_line(p, g, d)
+	case 'A', 'N':
+		// [KI] A;k=s: "the secondary (PS2) prompt is starting at the current line".
+		if m.kind == .Secondary || m.kind == .Continuation {
+			_parser_secondary_prompt(p, g)
+			return
+		}
+		// [SP] A: "First do a fresh-line. Then start a new command". An A while
+		// the prompt is still open is the shell redrawing it (below), not a
+		// new command, and starts where the shell put the cursor.
+		redrawing := p.prompt_state == .Prompt || p.prompt_state == .Input
+		if !redrawing do _parser_fresh_line(p, g, d)
 		// A prompt starts a logical line. At column 0 the row above may only
 		// have wrapped into it as padding (zsh's PROMPT_SP fills the "%" row
 		// with spaces): it ends there, so no reflow pulls the prompt up onto it.
@@ -194,7 +226,10 @@ _parser_handle_osc_133 :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Trac
 			above := grid.grid_physical_row(g, p.cursor.row - 1)
 			if above >= 0 && above < len(g.rows) do g.rows[above].wrap = false
 		}
-		if p.prompt_state != .None {
+		// A shell that redraws its prompt (on resize) erases the old one first;
+		// [KI] redraw=0: "the shell will not redraw the prompt on resize so it
+		// should not erase it".
+		if p.prompt_state != .None && m.redraw {
 			erase_c, erase_dc := _parser_erase_cell(p)
 			for p.cursor.row > 0 {
 				above := grid.grid_physical_row(g, p.cursor.row - 1)
@@ -206,10 +241,16 @@ _parser_handle_osc_133 :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Trac
 		_parser_clear_prompt_rows(g, 0, g.row_count)
 		p.prompt_state = .Prompt
 		_parser_mark_prompt_row(p, g)
+		p.prompt = {click = m.click, has_line = true, line = g.scrolled + i64(p.cursor.row)}
 	case 'P':
+		if m.kind == .Secondary || m.kind == .Continuation {
+			_parser_secondary_prompt(p, g)
+			return
+		}
 		p.prompt_state = .Prompt
 		_parser_mark_prompt_row(p, g)
-	case 'B':
+	case 'B', 'I':
+		// [SP] B / I: "End of prompt and start of user input".
 		p.prompt_state = .Input
 		if phys := grid.grid_physical_row(g, p.cursor.row); phys >= 0 && phys < len(g.rows) {
 			g.rows[phys].is_prompt = true
@@ -226,16 +267,9 @@ _parser_handle_osc_133 :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Trac
 			p.cmd_out.ended, p.cmd_out.end, p.cmd_out.end_col = true, g.scrolled + i64(p.cursor.row), p.cursor.col
 		}
 		_parser_clear_prompt_rows(g, 0, g.row_count)
-		if len(payload) > 1 && payload[1] == ';' {
-			code_str := payload[2:]
-			if semi := strings.index_byte(code_str, ';'); semi >= 0 {
-				code_str = code_str[:semi]
-			}
-			if code, ok := decimal.parse_i64(code_str); ok && code >= i64(min(i32)) && code <= i64(max(i32)) {
-				p.has_cmd_exit = true
-				p.last_cmd_exit = i32(code)
-			}
-		}
+		// [SP] "The exit-code need not be specified": then there is none, not
+		// the previous command's.
+		p.has_cmd_exit, p.last_cmd_exit = m.has_code, m.code
 	}
 }
 
@@ -269,8 +303,11 @@ _parser_dispatch_osc :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracke
 		osc_id = int(parsed_id)
 	}
 
-	if osc_id == 133 {
-		_parser_handle_osc_133(p, g, d, payload)
+	switch osc_id {
+	case 133:
+		_parser_handle_osc_133(p, g, d, osc133_parse(payload))
+	case 633:
+		if m, ok := osc633_as_133(payload); ok do _parser_handle_osc_133(p, g, d, m)
 	}
 	if p.on_osc != nil {
 		p.on_osc(p.user_data, osc_id, payload, osc_terminator_bytes(terminator))

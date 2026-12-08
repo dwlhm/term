@@ -47,6 +47,16 @@ Prompt_State :: enum u8 {
 	Executing, // OSC 133;C: shell is executing command
 }
 
+// Prompt_Marks: where the shell's current prompt is and what it asked of its
+// primary OSC 133;A (kitty's click_events).
+Prompt_Marks :: struct {
+	click:    u8,   // 0 none, 1 clicks with absolute y, 2 with y relative to the prompt
+	has_line: bool,
+	line:     i64,  // grid line (grid.scrolled + row) where the primary prompt starts
+	has_sec:  bool,
+	sec_line: i64,  // ... where its latest secondary prompt (k=s, k=c) starts
+}
+
 Cmd_Output :: struct {
 	started:   bool, // 133;C seen
 	ended:     bool, // 133;D seen after it
@@ -185,6 +195,7 @@ Parser :: struct {
 	saved_cursors:    [2]Saved_Cursor,
 	saw_osc133:       bool,
 	prompt_state:     Prompt_State,
+	prompt:           Prompt_Marks,
 	has_cmd_exit:     bool,
 	last_cmd_exit:    i32,
 	cmd_seq:          u32, // commands finished (OSC 133;D), for edge waits

@@ -109,9 +109,17 @@ core_block_on_osc133_b :: proc(s: ^Core_Session) {
 	s.block.cmd_len = 0
 }
 
+// core_block_on_osc133_c: the command is the line the shell reported (133;C
+// cmdline/cmdline_url, 633;E) when it reported one, else the text between
+// 133;B and here on the screen.
 core_block_on_osc133_c :: proc(c: ^Core, s: ^Core_Session) {
 	if s.block.active do return
-	_extract_cmd_text(s)
+	if line := session.session_shell_command(s.sess); len(line) > 0 {
+		s.block.has_prompt_pos = false
+		s.block.cmd_len = copy(s.block.cmd_buf[:], line)
+	} else {
+		_extract_cmd_text(s)
+	}
 	core_block_start(c, s, .Osc133)
 }
 
