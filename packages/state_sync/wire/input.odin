@@ -28,6 +28,7 @@ encode_input :: proc(input: ss.Input, grid: ss.Grid_Id, out: ^[dynamic]u8) {
 		mods := transmute(u8)e.mods
 		put_u8(w, u8(e.key)); put_u32(w, u32(e.char)); put_u8(w, mods & 0xF); put_u8(w, u8(e.kind))
 		put_u8(w, mods >> 4) // tail field: hyper, meta, caps lock, num lock (a core before them refuses mods > 0xF)
+		put_u32(w, u32(e.shifted)); put_u32(w, u32(e.base)); put_u32(w, u32(e.text)) // tail fields: the layout's say
 		end_record(w, at)
 	case ie.Mouse_Event:
 		at := begin_record(w, IN_MOUSE)
@@ -89,7 +90,11 @@ decode_input :: proc(msg: []u8) -> (input: ss.Input, grid: ss.Grid_Id, ok: bool)
 		k, ch, mods, kind := ipc.wr_u8(&b), ipc.wr_u32(&b), ipc.wr_u8(&b), ipc.wr_u8(&b)
 		if k > u8(max(ie.Key)) || kind < 1 || kind > 3 || mods > 0xF do return nil, 0, false
 		if b.off < len(b.buf) do mods |= (ipc.wr_u8(&b) & 0xF) << 4 // tail field: the high modifier bits
-		input = ie.Key_Event{key = ie.Key(k), char = rune(ch), mods = transmute(ie.Mods)mods, kind = ie.Key_Event_Kind(kind)}
+		ev := ie.Key_Event{key = ie.Key(k), char = rune(ch), mods = transmute(ie.Mods)mods, kind = ie.Key_Event_Kind(kind)}
+		if b.off < len(b.buf) { // tail fields: shifted key, base layout key, text (0 = not said)
+			ev.shifted, ev.base, ev.text = _rune(ipc.wr_u32(&b)), _rune(ipc.wr_u32(&b)), _rune(ipc.wr_u32(&b))
+		}
+		input = ev
 	case IN_MOUSE:
 		kind, button, mods := ipc.wr_u8(&b), ipc.wr_u8(&b), ipc.wr_u8(&b)
 		if kind > u8(max(ie.Mouse_Kind)) || button > u8(max(ie.Mouse_Button)) || mods > 0xF do return nil, 0, false
@@ -110,6 +115,12 @@ decode_input :: proc(msg: []u8) -> (input: ss.Input, grid: ss.Grid_Id, ok: bool)
 	case:           return nil, 0, false
 	}
 	return input, grid, b.ok
+}
+
+// _rune: a code point off the wire; 0 (not said) for anything else.
+@(private = "file")
+_rune :: proc(v: u32) -> rune {
+	return rune(v) if v <= 0x10FFFF && (v < 0xD800 || v > 0xDFFF) else 0
 }
 
 // Acks are a bare u64 seq.

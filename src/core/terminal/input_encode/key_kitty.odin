@@ -4,11 +4,12 @@ package input_encode
 //
 // Clients opt in progressively with `CSI > flags u`; the terminal must then stop
 // emitting ambiguous legacy byte sequences for the affected keys. Flags supported
-// here: disambiguate (1), report event types (2) and report all keys as escape
-// codes (8). Alternate keys (4) and associated text (16) are accepted but not
-// generated, which the protocol explicitly allows.
+// here: all five, disambiguate (1), report event types (2), report alternate
+// keys (4: shifted and base layout key, for character keys), report all keys
+// as escape codes (8) and report associated text (16).
 
 import "core:fmt"
+import "core:strings"
 
 KITTY_KBD_DISAMBIGUATE :: u8(1)
 KITTY_KBD_EVENT_TYPES  :: u8(2)
@@ -181,15 +182,61 @@ _encode_kitty :: proc(ev: Key_Event, flags: u8) -> (res: Encoded, ok: bool) {
 
 	mods := _kitty_modifiers(ev.mods)
 	event := int(ev.kind)
-	text: string
-	switch {
-	case flags & KITTY_KBD_EVENT_TYPES != 0:
-		text = fmt.bprintf(res.bytes[:], "\x1b[%d;%d:%du", code, mods, event)
-	case mods > 1:
-		text = fmt.bprintf(res.bytes[:], "\x1b[%d;%du", code, mods)
-	case:
-		text = fmt.bprintf(res.bytes[:], "\x1b[%du", code)
+	b := strings.builder_from_bytes(res.bytes[:])
+	fmt.sbprintf(&b, "\x1b[%d", code)
+	if flags & KITTY_KBD_ALT_KEYS != 0 && ev.key == .Char {
+		// Key codes: "the shifted key must be present only if shift is also
+		// present"; "If only one alternate key is present, it is the shifted
+		// key"; a base layout key alone follows an empty shifted sub-field.
+		shifted := key_shifted(ev) if .Shift in ev.mods else 0
+		if int(shifted) == code do shifted = 0
+		base := ev.base if int(ev.base) != code else 0
+		if shifted != 0 do fmt.sbprintf(&b, ":%d", shifted)
+		if base != 0 do fmt.sbprintf(&b, "%s:%d", "" if shifted != 0 else ":", base)
 	}
-	res.len = len(text)
-	return res, true
+	text := key_text(ev) if flags & KITTY_KBD_TEXT != 0 && ev.kind != .Release else 0
+	switch {
+	case flags & KITTY_KBD_EVENT_TYPES != 0: fmt.sbprintf(&b, ";%d:%d", mods, event)
+	case mods > 1:                           fmt.sbprintf(&b, ";%d", mods)
+	case text != 0:                          strings.write_byte(&b, ';')
+	}
+	// Text as code points: "CSI unicode-key-code:alternate-key-codes ;
+	// modifiers:event-type ; text-as-codepoints u".
+	if text != 0 do fmt.sbprintf(&b, ";%d", text)
+	strings.write_byte(&b, 'u')
+	res.len = strings.builder_len(b)
+	return res, res.len < ENCODED_MAX // a full buffer cut the sequence
+}
+
+// key_shifted: the key's shifted character, as the platform gave it, else a
+// lowercase letter's uppercase (the same on every Latin layout); 0 unknown.
+key_shifted :: proc(ev: Key_Event) -> rune {
+	if ev.key != .Char do return 0
+	if ev.shifted != 0 do return ev.shifted
+	if ev.char >= 'a' && ev.char <= 'z' do return ev.char - ('a' - 'A')
+	return 0
+}
+
+// key_text: the one code point the key types, 0 for none. The platform's
+// text when it gave one; else a character key's own character, a letter in
+// uppercase under Shift or Caps Lock (not both), and with Shift any other
+// key's shifted character when the platform gave it. A key with Ctrl, Alt,
+// Super, Hyper or Meta types nothing (Term reads Option as Alt), and the
+// text is never a control code ("The associated text must not contain
+// control codes"). A keypad key types the character it stands for.
+key_text :: proc(ev: Key_Event) -> rune {
+	if ev.mods & {.Ctrl, .Alt, .Super, .Hyper, .Meta} != {} do return 0
+	k := keypad_equivalent(ev)
+	t := ev.text
+	if t == 0 && k.key == .Char {
+		c := k.char
+		is_letter := c >= 'a' && c <= 'z'
+		switch {
+		case is_letter && (.Shift in ev.mods) != (.Caps_Lock in ev.mods): t = c - ('a' - 'A')
+		case is_letter || .Shift not_in ev.mods:                          t = c
+		case:                                                             t = key_shifted(k)
+		}
+	}
+	if t < 0x20 || (t >= 0x7f && t <= 0x9f) || t > 0x10FFFF do return 0
+	return t
 }

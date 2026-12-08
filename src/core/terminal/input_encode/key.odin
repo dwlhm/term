@@ -8,7 +8,7 @@ package input_encode
 import "core:fmt"
 import parser "../parser"
 
-ENCODED_MAX :: 32
+ENCODED_MAX :: 64
 
 Encoded :: struct {
 	bytes: [ENCODED_MAX]u8,
@@ -106,6 +106,12 @@ Key_Event :: struct {
 	char: rune, // Key.Char only: lowercase letter, digit, punctuation or ' '
 	mods: Mods,
 	kind: Key_Event_Kind,
+	// What the platform's keyboard layout says, for Kitty flags 4 and 16; 0
+	// when it did not say (automation, an older viewer): the encoder then
+	// reads the key as a Latin layout would (key_shifted, key_text).
+	shifted: rune, // Char: the character with Shift on the active layout
+	base:    rune, // Char: the key at this physical place on a PC-101 US layout
+	text:    rune, // the character the key types with these modifiers; 0 none known
 }
 
 Key_Modes :: struct {

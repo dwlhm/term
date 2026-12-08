@@ -252,8 +252,8 @@ test_key_high_mods_tail :: proc(t: ^testing.T) {
 	out := make([dynamic]u8, context.temp_allocator)
 	key := ie.Key_Event{key = .Char, char = 'a', mods = {.Ctrl, .Caps_Lock, .Num_Lock, .Hyper}, kind = .Press}
 	wire.encode_input(key, 0, &out)
-	// kind · u32 len · u8 key · u32 char · u8 mods · u8 kind · tail u8
-	if !testing.expect_value(t, len(out), 1 + 4 + 8) do return
+	// kind · u32 len · u8 key · u32 char · u8 mods · u8 kind · tail u8 · 3 × u32
+	if !testing.expect_value(t, len(out), 1 + 4 + 8 + 12) do return
 	testing.expect_value(t, out[10], u8(0x4)) // the old mods byte: ctrl only
 	back, _, ok := wire.decode_input(out[:])
 	testing.expect(t, ok && back.(ie.Key_Event).mods == key.mods, "all bits come back")
@@ -261,6 +261,22 @@ test_key_high_mods_tail :: proc(t: ^testing.T) {
 	old := []u8{1, 7, 0, 0, 0, 1, 'a', 0, 0, 0, 0x5, 1} // an older viewer's Shift+Ctrl+a
 	back, _, ok = wire.decode_input(old)
 	testing.expect(t, ok && back.(ie.Key_Event).mods == {.Shift, .Ctrl}, "a key without the tail decodes")
+}
+
+// Flags 4 and 16 need what the viewer's layout says: shifted key, base
+// layout key and text are tail fields; a key without them reads 0 (not said).
+@(test)
+test_key_layout_tail :: proc(t: ^testing.T) {
+	out := make([dynamic]u8, context.temp_allocator)
+	key := ie.Key_Event{key = .Char, char = '7', mods = {.Shift}, kind = .Press, shifted = '/', base = '7', text = '/'}
+	wire.encode_input(key, 0, &out)
+	back, _, ok := wire.decode_input(out[:])
+	testing.expect(t, ok && back.(ie.Key_Event) == key, "the layout's say comes back")
+
+	short := []u8{1, 8, 0, 0, 0, 1, 'a', 0, 0, 0, 0, 1, 0} // a viewer with the mods tail only
+	back, _, ok = wire.decode_input(short)
+	k := back.(ie.Key_Event)
+	testing.expect(t, ok && k.shifted == 0 && k.base == 0 && k.text == 0, "absent: not said")
 }
 
 @(test)

@@ -70,6 +70,51 @@ sdl_key_event :: proc(key: sdl3.Keycode, mod: sdl3.Keymod, kind: ie.Key_Event_Ki
 	return {}, false
 }
 
+// sdl_key_layout adds what the keyboard layout says, for the Kitty flags 4
+// (shifted key, base layout key) and 16 (text): SDL's event keycode reads a
+// non-Latin layout's letters as US ones (SDL_HINT_KEYCODE_OPTIONS
+// latin_letters), so the shifted key is taken from the layout only when the
+// layout's own key is that keycode; the base layout key is the scancode's
+// key on a PC-101 US layout; the text is the layout's character for Shift,
+// Caps Lock and AltGr (SDL_GetKeyFromScancode with key_event false), none
+// with Ctrl, Alt or Super.
+sdl_key_layout :: proc(ev: ^ie.Key_Event, scancode: sdl3.Scancode, mod: sdl3.Keymod) {
+	is_text :: proc(k: sdl3.Keycode) -> bool { return k >= 0x20 && k != 0x7F && k < 0x110000 }
+	if ev.key == .Char {
+		ev.base = sdl_us_key(scancode)
+		if sdl3.GetKeyFromScancode(scancode, sdl3.KMOD_NONE, false) == sdl3.Keycode(ev.char) {
+			if s := sdl3.GetKeyFromScancode(scancode, sdl3.KMOD_LSHIFT, false); is_text(s) do ev.shifted = rune(s)
+		}
+	}
+	if mod & (sdl3.KMOD_CTRL | sdl3.KMOD_ALT | sdl3.KMOD_GUI) == sdl3.KMOD_NONE {
+		layout_mod := mod & (sdl3.KMOD_SHIFT | sdl3.KMOD_CAPS | sdl3.KMOD_MODE | sdl3.KMOD_LEVEL5)
+		if t := sdl3.GetKeyFromScancode(scancode, layout_mod, false); is_text(t) do ev.text = rune(t)
+	}
+}
+
+// sdl_us_key: the character of the key at scancode's place on a PC-101 US
+// layout (USB HID usage table, as SDL's scancodes are); 0 for other keys.
+sdl_us_key :: proc(scancode: sdl3.Scancode) -> rune {
+	#partial switch scancode {
+	case .A ..= .Z:  return 'a' + rune(int(scancode) - int(sdl3.Scancode.A))
+	case ._1 ..= ._9: return '1' + rune(int(scancode) - int(sdl3.Scancode._1))
+	case ._0:         return '0'
+	case .SPACE:      return ' '
+	case .MINUS:      return '-'
+	case .EQUALS:     return '='
+	case .LEFTBRACKET:  return '['
+	case .RIGHTBRACKET: return ']'
+	case .BACKSLASH, .NONUSHASH: return '\\'
+	case .SEMICOLON:  return ';'
+	case .APOSTROPHE: return '\''
+	case .GRAVE:      return '`'
+	case .COMMA:      return ','
+	case .PERIOD:     return '.'
+	case .SLASH:      return '/'
+	}
+	return 0
+}
+
 sdl_mods :: proc(mod: sdl3.Keymod) -> (mods: ie.Mods) {
 	if mod & sdl3.KMOD_SHIFT != sdl3.KMOD_NONE do mods += {.Shift}
 	if mod & sdl3.KMOD_ALT != sdl3.KMOD_NONE do mods += {.Alt}

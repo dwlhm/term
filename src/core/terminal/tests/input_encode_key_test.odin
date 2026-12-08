@@ -119,7 +119,9 @@ test_key_kitty_yazi_flags_keep_legacy_functional :: proc(t: ^testing.T) {
 	testing.expect_value(t, _k(.Home, {}, flags), "\x1b[H")
 	testing.expect_value(t, _k(.End, {}, flags), "\x1b[F")
 	testing.expect_value(t, _k(.Page_Up, {}, flags), "\x1b[5~")
-	testing.expect_value(t, _c('a', {}, flags), "\x1b[97u")
+	// Flag 16 embeds the text, as kitty does (kitty_tests/keys.py: a with
+	// flags 0b11000 is CSI 97;;97 u).
+	testing.expect_value(t, _c('a', {}, flags), "\x1b[97;;97u")
 	testing.expect_value(t, _k(.Up, {.Ctrl}, flags), "\x1b[1;5A")
 	testing.expect_value(t, _k(.Insert, {.Ctrl}, flags), "\x1b[2;5~")
 	testing.expect_value(t, _k(.Caps_Lock, {}, flags), "\x1b[57358u")

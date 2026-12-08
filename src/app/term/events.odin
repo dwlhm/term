@@ -508,6 +508,7 @@ _encode_sdl_key :: proc(sess: ^sess_feat.Terminal_Session, ev: sdl3.KeyboardEven
 	modes, modes_ok := sess_feat.session_pane_key_modes(sess, surface_id)
 	if !modes_ok do return {}, {}, false
 	kev = sdl_key_event(ev.key, ev.mod, kind) or_return
+	sdl_key_layout(&kev, ev.scancode, ev.mod)
 	res = ie.encode_key(kev, modes) or_return
 	return kev, res, true
 }

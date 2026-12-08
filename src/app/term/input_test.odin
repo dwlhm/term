@@ -55,6 +55,18 @@ test_sdl_key_mapping :: proc(t: ^testing.T) {
 	testing.expect_value(t, _sdl(sdl3.K_LGUI, sdl3.KMOD_LGUI), "<none>")
 }
 
+// The base layout key is the PC-101 US key at the scancode's place.
+@test
+test_sdl_us_key :: proc(t: ^testing.T) {
+	testing.expect_value(t, sdl_us_key(.Q), 'q')
+	testing.expect_value(t, sdl_us_key(.Z), 'z')
+	testing.expect_value(t, sdl_us_key(._1), '1')
+	testing.expect_value(t, sdl_us_key(._0), '0')
+	testing.expect_value(t, sdl_us_key(.GRAVE), '`')
+	testing.expect_value(t, sdl_us_key(.SLASH), '/')
+	testing.expect_value(t, sdl_us_key(.F1), 0)
+}
+
 // The keypad in numeric mode types its characters through text input (the
 // key itself sends nothing), Enter is CR; DECKPAM makes it send SS3.
 @test

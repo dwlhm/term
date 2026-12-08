@@ -12,14 +12,23 @@ import ie "../../src/core/terminal/input_encode"
 
 // key encodes ev with the modes the program set through the session.
 @(private = "file")
-key :: proc(c: ^Ctx, k: ie.Key, ch: rune = 0, mods: ie.Mods = {}, kind: ie.Key_Event_Kind = .Press) -> string {
+key :: proc(c: ^Ctx, k: ie.Key, ch: rune = 0, mods: ie.Mods = {}, kind: ie.Key_Event_Kind = .Press, layout: ie.Key_Event = {}) -> string {
 	modes := ie.Key_Modes{
 		app_cursor  = terminal.terminal_cursor_key_mode(&c.sess.term),
 		kitty_flags = terminal.terminal_kitty_keyboard_flags(&c.sess.term),
 	}
-	res, ok := ie.encode_key({key = k, char = ch, mods = mods, kind = kind}, modes)
+	res, ok := ie.encode_key({key = k, char = ch, mods = mods, kind = kind, shifted = layout.shifted, base = layout.base, text = layout.text}, modes)
 	if !ok do return ""
 	return clone_tmp(string(res.bytes[:res.len]))
+}
+
+// key_ev encodes a whole event, with what a platform layout adds (shifted,
+// base, text); a press unless ev says otherwise.
+@(private = "file")
+key_ev :: proc(c: ^Ctx, ev: ie.Key_Event) -> string {
+	e := ev
+	if e.kind == {} do e.kind = .Press
+	return key(c, e.key, e.char, e.mods, e.kind, e)
 }
 
 @(private = "file")
@@ -271,7 +280,7 @@ KITTY_KEYBOARD_CASES := [?]Case{
 	}},
 
 	// --- Flags 4 and 16 --------------------------------------------------
-	{id = "kkp.4.shifted", spec = "alternate keys: CSI 97:65;2 u for Shift+a", gap = "flag 4 is accepted but not generated", run = proc(c: ^Ctx) -> bool {
+	{id = "kkp.4.shifted", spec = "alternate keys: CSI 97:65;2 u for Shift+a", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>12u")
 		return key_is(c, key(c, .Char, 'a', {.Shift}), "\x1b[97:65;2u")
 	}},
@@ -284,9 +293,16 @@ KITTY_KEYBOARD_CASES := [?]Case{
 		return key_is(c, key(c, .Char, 'a', {.Ctrl}), "\x1b[97;5u")
 	}},
 	{id = "kkp.4.layout-shifted", spec = "flag 4: the shifted key is the active layout's (German Shift+7 is /: CSI 55:47;2 u)",
-	 gap = "flag 4 is accepted but not generated", run = nil},
+	 run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>12u")
+		return key_is(c, key_ev(c, {key = .Char, char = '7', shifted = '/', mods = {.Shift}}), "\x1b[55:47;2u")
+	}},
 	{id = "kkp.4.base-layout", spec = "flag 4: the base layout key follows an empty shifted sub-field (AZERTY Ctrl+a on the PC-101 q key: CSI 97::113;5 u)",
-	 gap = "flag 4 is accepted but not generated", run = nil},
+	 run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>5u")
+		return key_is(c, key_ev(c, {key = .Char, char = 'a', base = 'q', mods = {.Ctrl}}), "\x1b[97::113;5u") &&
+			key_is(c, key_ev(c, {key = .Char, char = 'a', shifted = 'A', base = 'q', mods = {.Ctrl, .Shift}}), "\x1b[97:65:113;6u")
+	}},
 	// Report alternate keys: "only key events represented as escape codes due
 	// to the other enhancements in effect will be affected".
 	{id = "kkp.4.text-stays-text", spec = "flag 4 alone: Shift+a stays the text A", run = proc(c: ^Ctx) -> bool {
@@ -295,15 +311,15 @@ KITTY_KEYBOARD_CASES := [?]Case{
 	}},
 	// Text as code points: "shift+a -> CSI 97 ; 2 ; 65 u"; "The associated
 	// text must not contain control codes".
-	{id = "kkp.16.text", spec = "associated text: CSI 97;;97 u", gap = "flag 16 is accepted but not generated", run = proc(c: ^Ctx) -> bool {
+	{id = "kkp.16.text", spec = "associated text: CSI 97;;97 u", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>24u")
 		return key_is(c, key(c, .Char, 'a'), "\x1b[97;;97u")
 	}},
-	{id = "kkp.16.shifted-text", spec = "associated text: shift+a -> CSI 97;2;65 u", gap = "flag 16 is accepted but not generated", run = proc(c: ^Ctx) -> bool {
+	{id = "kkp.16.shifted-text", spec = "associated text: shift+a -> CSI 97;2;65 u", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>24u")
 		return keys_are(c, {{"Shift+a", "\x1b[97;2;65u"}})
 	}},
-	{id = "kkp.16.keypad-text", spec = "associated text: a keypad digit carries its text (CSI 57400;;49 u)", gap = "flag 16 is accepted but not generated", run = proc(c: ^Ctx) -> bool {
+	{id = "kkp.16.keypad-text", spec = "associated text: a keypad digit carries its text (CSI 57400;;49 u)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>24u")
 		return keys_are(c, {{"Numpad1", "\x1b[57400;;49u"}})
 	}},
@@ -312,8 +328,11 @@ KITTY_KEYBOARD_CASES := [?]Case{
 		return keys_are(c, {{"Ctrl+a", "\x1b[97;5u"}, {"Enter", "\x1b[13u"}, {"Escape", "\x1b[27u"}})
 	}},
 	{id = "kkp.16.layout-text", spec = "associated text is what the layout types (German Shift+7 types /: CSI 55;2;47 u)",
-	 gap = "flag 16 is accepted but not generated", run = nil},
-	{id = "kkp.28.all", spec = "flags 4+8+16 together: CSI 97:65;2;65 u for Shift+a", gap = "flags 4 and 16 are accepted but not generated", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>24u")
+		return key_is(c, key_ev(c, {key = .Char, char = '7', shifted = '/', text = '/', mods = {.Shift}}), "\x1b[55;2;47u")
+	}},
+	{id = "kkp.28.all", spec = "flags 4+8+16 together: CSI 97:65;2;65 u for Shift+a", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>28u")
 		return keys_are(c, {{"Shift+a", "\x1b[97:65;2;65u"}})
 	}},
