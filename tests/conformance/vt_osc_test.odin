@@ -457,19 +457,7 @@ DEVICE_CASES := [?]Case{
 		if r != want do c.why = fmt_q(r, want)
 		return r == want
 	}},
-	{id = "xtgettcap.TN", spec = "DCS + q 544e ST answers DCS 1 + r 544e=… ST", gap = "XTGETTCAP is not implemented", run = proc(c: ^Ctx) -> bool {
-		return strings.has_prefix(ask(c, "\x1bP+q544e\x1b\\"), "\x1bP1+r544e=")
-	}},
-	{id = "xtgettcap.unknown", spec = "an unknown capability answers DCS 0 + r ST", gap = "XTGETTCAP is not implemented", run = proc(c: ^Ctx) -> bool {
-		return strings.has_prefix(ask(c, "\x1bP+q7a7a7a\x1b\\"), "\x1bP0+r")
-	}},
-	{id = "decrqss.sgr", spec = "DCS $ q m ST answers DCS 1 $ r 0 m ST", gap = "DECRQSS is not implemented", run = proc(c: ^Ctx) -> bool {
-		return expect_reply(c, "\x1bP$qm\x1b\\", "\x1bP1$r0m\x1b\\")
-	}},
-	{id = "decrqss.decscusr", spec = "DCS $ q SP q ST reports the cursor style", gap = "DECRQSS is not implemented", run = proc(c: ^Ctx) -> bool {
-		feed(c, "\x1b[5 q")
-		return expect_reply(c, "\x1bP$q q\x1b\\", "\x1bP1$r5 q\x1b\\")
-	}},
+	// XTGETTCAP and DECRQSS: device_query_test.odin.
 }
 
 SIXEL_CASES := [?]Case{
