@@ -226,6 +226,12 @@ terminfo.dev's next tier, https://terminfo-dev.pages.dev/baseline/rich (read
 becomes a target is still open. Same status words as above; the Summary
 table above covers only the committed tiers.
 
+Targets taken from Rich (decided 2026-12-08), because fish, Neovim, Helix and
+agent TUIs use them directly: XTGETTCAP and DECRQSS (35, 36, done), the kitty
+keyboard protocol and its flags (14, 65-69), and shell integration (19, 21-31,
+95: OSC 133 incl. `;B`, `;P` and `click_events`, OSC 633). The other rows stay
+a map.
+
 | pass | gap | none | n/a | total |
 |---|---|---|---|---|
 | 23 | 21 | 48 | 4 | 96 |
