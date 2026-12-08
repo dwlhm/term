@@ -23,6 +23,22 @@ _kitty_find_image :: proc(state: ^Kitty_Extension, img_id: u32) -> ^Kitty_Image 
 	return nil
 }
 
+// _kitty_find_image_by_number returns the newest image carrying image_number == img_num
+// (spec: "will act on only the newest image with that number").
+_kitty_find_image_by_number :: proc(state: ^Kitty_Extension, img_num: u32) -> ^Kitty_Image {
+	if state == nil || img_num == 0 do return nil
+	newest: ^Kitty_Image = nil
+	for i in 0..<MAX_KITTY_IMAGES {
+		img := &state.images[i]
+		if img.id != 0 && img.image_number == img_num {
+			if newest == nil || img.created_seq > newest.created_seq {
+				newest = img
+			}
+		}
+	}
+	return newest
+}
+
 _kitty_calculate_span :: proc(
 	state: ^Kitty_Extension,
 	img: ^Kitty_Image,
@@ -223,7 +239,10 @@ _kitty_delete_image_slot :: proc(state: ^Kitty_Extension, img: ^Kitty_Image) {
 	img.gpu_dirty = true
 	img.is_active = false
 	img.is_virtual = false
+	img.is_indexed = false
 	img.last_used = 0
+	img.created_seq = 0
+	img.image_number = 0
 	img.id = 0
 }
 
@@ -231,7 +250,7 @@ _kitty_delete_image_slot :: proc(state: ^Kitty_Extension, img: ^Kitty_Image) {
 // placements and keeps the image data; upper case also frees an image that
 // no placement uses any more. cell_x/cell_y are the 1-based x=/y= keys (an id
 // range for d=r). Virtual (Unicode placeholder) placements are only removed
-// by d=i/I/r/R. d=n/N and d=f/F are not supported and do nothing.
+// by d=i/I/r/R/n/N. d=f/F is not supported and does nothing.
 _kitty_handle_delete :: proc(
 	state: ^Kitty_Extension,
 	img_id: u32,
@@ -240,11 +259,31 @@ _kitty_handle_delete :: proc(
 	cur_col, cur_row, z: int,
 	cell_x := 0,
 	cell_y := 0,
+	img_num: u32 = 0,
 ) {
 	if state == nil do return
 	mode := del_mode if del_mode != 0 else 'a'
 	upper := mode >= 'A' && mode <= 'Z'
 	touched: [MAX_KITTY_IMAGES]bool
+
+	// By image number (d=n/N): acts only on the newest image with number I.
+	if mode | 0x20 == 'n' {
+		target := _kitty_find_image_by_number(state, img_num)
+		if target == nil do return
+		for &pl in state.placements {
+			if !pl.is_active || pl.image_id != target.id do continue
+			if p_id != 0 && pl.placement_id != p_id do continue
+			pl.is_active = false
+		}
+		if p_id != 0 do return // one placement only: image and virtual stay
+		if upper {
+			_kitty_delete_image_slot(state, target)
+		} else {
+			target.is_virtual = false
+			_kitty_refresh_active(state, target)
+		}
+		return
+	}
 
 	// By image id (d=i) or id range (d=r, x ≤ id ≤ y).
 	switch mode | 0x20 {

@@ -252,7 +252,7 @@ side of 95). The other rows stay a map.
 | 12 | DECLRMM (mode 69) | gap | esctest DECSET_DECLRMM_Tests 4/5; margins also fail CR/BS/NEL/CBT esctests (Core notes) |
 | 13 | UTF-8 mouse (?1005) | gap | `mouse.1005.utf8` |
 | 14 | Kitty keyboard protocol | pass | `kkp.*` 55/55: push/pop/query/set-modes, `kkp.push-full-evicts-oldest`, `kkp.screens-separate`; flags in rows 65-69 |
-| 15 | Kitty graphics protocol | pass | `kgp.*` 95/109; sub-rows below carry the gaps |
+| 15 | Kitty graphics protocol | pass | `kgp.*` 104/110; sub-rows below carry the gaps |
 | 16 | Sixel graphics | pass | `sixel.*` 11/15 (gaps: `decsdm-80`, `xtsmgraphics`, `1070-private-registers`; `p2-default-fills` by decision) |
 | 17 | Hyperlinks (OSC 8) | pass | `osc8.*` |
 | 18 | Text reflow on resize | none | reflow has unit tests (`prompt_resize_test.odin`), no conformance case |
@@ -307,8 +307,8 @@ side of 95). The other rows stay a map.
 | 67 | Kitty keyboard flag 4 | pass | `kkp.4.shifted`, `kkp.4.no-shift`, `kkp.4.layout-shifted`, `kkp.4.base-layout`, `kkp.4.text-stays-text`, `kkp.28.all` |
 | 68 | Kitty keyboard flag 8 | pass | `kkp.8.*` incl. `kkp.8.modifier-keys`, `kkp.10.modifier-release`, `kkp.3.modifier-keys-silent`, `kkp.8.lock-bits`; `kkp.F13-F35`, `kkp.media` |
 | 69 | Kitty keyboard flag 16 | pass | `kkp.16.text`, `kkp.16.shifted-text`, `kkp.16.keypad-text`, `kkp.16.no-control-text`, `kkp.16.layout-text` |
-| 70 | Kitty graphics: transmit | gap | `kgp.t.indexed-8-16`, `kgp.t.unknown-format-einval`, `kgp.t.image-number`, `kgp.t.file-offset` |
-| 71 | Kitty graphics: display | gap | `kgp.p.cell-offset`, `kgp.p.relative*`, `kgp.p.missing-enoent` |
+| 70 | Kitty graphics: transmit | gap | `kgp.t.indexed-redraw` |
+| 71 | Kitty graphics: display | gap | `kgp.p.cell-offset`, `kgp.p.relative*` |
 | 72 | Kitty graphics: animation | gap | `kgp.c.compose`, `kgp.d.f-frames` |
 | 73 | Kitty graphics: Unicode placeholders | pass | `kgp.U.virtual` |
 | 74 | OSC 52 clipboard read | gap | `osc52.read-refused`: Term refuses reads; whether to allow them (with consent) is a product decision |

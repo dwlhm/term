@@ -3,6 +3,7 @@ package terminal_extension
 import "base:runtime"
 import "core:encoding/base64"
 import "core:fmt"
+import "core:strings"
 import decimal "../../decimal"
 
 MAX_KITTY_IMAGES :: 32
@@ -14,12 +15,15 @@ Kitty_Screen :: enum u8 {
 
 Kitty_Image :: struct {
 	id:                 u32,
+	image_number:       u32,
+	created_seq:        u64,
 	width, height:      int,
 	channels:           int,
 	pixels:             []u8,
 	cols, rows:         int,
 	x_col, y_row:       int,
 	is_virtual:         bool,
+	is_indexed:         bool,
 	is_active:          bool,
 	screen:             Kitty_Screen,
 	last_used:          u64,
@@ -56,16 +60,18 @@ Kitty_Extension :: struct {
 	placements:          [dynamic]Kitty_Placement,
 	chunk_buf:           [dynamic]u8,
 	in_chunk_transmission: bool,
-	current_action:      u8,
-	current_id:          u32,
-	current_placement:   u32,
-	current_format:      int, // 32 = RGBA, 24 = RGB, 100 = PNG
-	current_medium:      u8,  // 'd' = direct, 's' = shm, 'f' = file, 't' = temp file
-	current_compression: u8,  // 'z' = zlib / deflate
-	current_delete:      u8,  // 'a', 'i', 'p', 'c', 'z'
-	current_cursor_move: int, // 0 = advance, 1 = keep
-	current_virtual:     int, // 1 = placeholder only (U=1)
-	current_shm_size:    int,
+	current_action:       u8,
+	current_id:           u32,
+	current_image_number: u32,
+	current_placement:    u32,
+	current_format:       int, // 8/16 = indexed, 24 = RGB, 32 = RGBA, 100 = PNG
+	current_medium:       u8,  // 'd' = direct, 's' = shm, 'f' = file, 't' = temp file
+	current_compression:  u8,  // 'z' = zlib / deflate
+	current_delete:       u8,  // 'a', 'i', 'n', 'p', 'c', 'q', 'r', 'x', 'y', 'z' (and upper)
+	current_cursor_move:  int, // 0 = advance, 1 = keep
+	current_virtual:      int, // 1 = placeholder only (U=1)
+	current_shm_size:     int,
+	current_file_offset:  int,
 	current_width:       int,
 	current_height:      int,
 	current_cols, current_rows:         int,
@@ -88,8 +94,10 @@ Kitty_Extension :: struct {
 	cursor_advancer:     Kitty_Cursor_Advancer,
 	damage_notifier:     Kitty_Damage_Notifier,
 	screen_provider:     Kitty_Screen_Provider,
+	colors:              ^Osc_Color_Config,
 	session_id:          u32, // names the SHM objects a bound image may read (Terminal.session_id)
 	next_anon_id:        u32,
+	image_seq:           u64,
 	total_pixel_bytes:   int,
 	allocator:           runtime.Allocator,
 }
@@ -112,26 +120,68 @@ _parse_signed_val :: proc(s: string) -> int {
 // (kitty: `if (is_ok_response || g->quiet > 1) return NULL`). Both replies
 // below go through that gate.
 
-// _kitty_reply_ok answers OK for img_id, naming p when a placement was given.
-_kitty_reply_ok :: proc(state: ^Kitty_Extension, term: rawptr, img_id: u32) -> bool {
+// _kitty_reply_ok answers OK for img_id / current_image_number, naming p when a placement was given.
+_kitty_reply_ok :: proc(state: ^Kitty_Extension, term: rawptr, img_id: u32, extra_keys := "") -> bool {
 	if state == nil || state.responder == nil || term == nil do return false
-	if img_id == 0 || state.current_quiet >= 1 do return false
-	resp: string
-	if state.current_placement > 0 {
-		resp = fmt.tprintf("\x1b_Gi=%d,p=%d;OK\x1b\\", img_id, state.current_placement)
-	} else {
-		resp = fmt.tprintf("\x1b_Gi=%d;OK\x1b\\", img_id)
+	img_num := state.current_image_number
+	if (img_id == 0 && img_num == 0) || state.current_quiet >= 1 do return false
+	b := strings.builder_make(context.temp_allocator)
+	strings.write_string(&b, "\x1b_G")
+	wrote := false
+	if img_id > 0 {
+		fmt.sbprintf(&b, "i=%d", img_id)
+		wrote = true
 	}
+	if img_num > 0 {
+		fmt.sbprintf(&b, "%sI=%d", "," if wrote else "", img_num)
+		wrote = true
+	}
+	if state.current_placement > 0 {
+		fmt.sbprintf(&b, "%sp=%d", "," if wrote else "", state.current_placement)
+	}
+	if len(extra_keys) > 0 {
+		strings.write_string(&b, extra_keys)
+	}
+	strings.write_string(&b, ";OK\x1b\\")
+	resp := strings.to_string(b)
 	return state.responder(term, transmute([]u8)resp)
 }
 
 _kitty_respond_error :: proc(state: ^Kitty_Extension, term: rawptr, img_id: u32, code: Kitty_Error_Code) -> bool {
 	if state == nil || state.responder == nil || term == nil do return false
-	if img_id == 0 || state.current_quiet >= 2 do return false
+	img_num := state.current_image_number
+	if (img_id == 0 && img_num == 0) || state.current_quiet >= 2 do return false
 	name := kitty_error_name(code)
 	if len(name) == 0 do return false
-	resp := fmt.tprintf("\x1b_Gi=%d;%s\x1b\\", img_id, name)
+	b := strings.builder_make(context.temp_allocator)
+	strings.write_string(&b, "\x1b_G")
+	wrote := false
+	if img_id > 0 {
+		fmt.sbprintf(&b, "i=%d", img_id)
+		wrote = true
+	}
+	if img_num > 0 {
+		fmt.sbprintf(&b, "%sI=%d", "," if wrote else "", img_num)
+	}
+	fmt.sbprintf(&b, ";%s\x1b\\", name)
+	resp := strings.to_string(b)
 	return state.responder(term, transmute([]u8)resp)
+}
+
+// _kitty_pick_free_id returns the lowest unused image id >= 1 (kitty graphics.c find_free_client_id).
+_kitty_pick_free_id :: proc(state: ^Kitty_Extension) -> u32 {
+	candidate: u32 = 1
+	for {
+		used := false
+		for i in 0..<MAX_KITTY_IMAGES {
+			if state.images[i].id == candidate {
+				used = true
+				break
+			}
+		}
+		if !used do return candidate
+		candidate += 1
+	}
 }
 
 _kitty_animation_bytes :: proc(anim: ^Kitty_Animation) -> int {
@@ -216,6 +266,10 @@ _kitty_store_image :: proc(state: ^Kitty_Extension, img_id: u32, w, h: int, px: 
 	if target.id != 0 do _kitty_handle_delete(state, target.id, 'I', 0, 0, 0, 0)
 	target = &state.images[slot]
 	target.id, target.width, target.height, target.channels, target.pixels = img_id, w, h, 4, px
+	target.image_number = state.current_image_number
+	state.image_seq += 1
+	target.created_seq = state.image_seq
+	target.is_indexed = (state.current_format == 8 || state.current_format == 16)
 	_kitty_bump(state, target)
 	target.screen = state.screen_provider(term) if (state.screen_provider != nil && term != nil) else .Primary
 	target.is_virtual = (state.current_virtual == 1)
@@ -244,8 +298,10 @@ _kitty_reset_ctrl_state :: proc(state: ^Kitty_Extension) {
 	state.current_medium, state.current_format, state.current_delete = 'd', 32, 0
 	state.current_compression = 0
 	state.current_virtual, state.current_cursor_move, state.current_quiet, state.current_shm_size = 0, 0, 0, 0
+	state.current_file_offset = 0
 	state.current_action = 't' // the spec's default for a
 	state.current_id = 0
+	state.current_image_number = 0
 	state.current_placement = 0
 	state.in_chunk_transmission = false
 }
@@ -291,10 +347,9 @@ _kitty_sanitize_base64 :: proc(raw: []u8, allocator: runtime.Allocator) -> []u8 
 // base64_decode8 ignores the decoder's result): no payload, or one with no
 // valid group, is simply no data, and the load answers why that is not an
 // image (ENODATA, EBADF, EBADPNG, EINVAL).
-_kitty_decode_chunk_buf :: proc(state: ^Kitty_Extension) -> (px: []u8, w, h: int, err: Kitty_Error_Code) {
-	defer clear(&state.chunk_buf)
-
-	clean_buf := _kitty_sanitize_base64(state.chunk_buf[:], state.allocator)
+// _kitty_decode_raw_b64 decodes base64 payload bytes without touching state.chunk_buf.
+_kitty_decode_raw_b64 :: proc(state: ^Kitty_Extension, raw: []u8) -> (px: []u8, w, h: int, err: Kitty_Error_Code) {
+	clean_buf := _kitty_sanitize_base64(raw, state.allocator)
 	defer delete(clean_buf, state.allocator)
 
 	// clean_buf holds only alphabet characters in whole, padded groups, so
@@ -306,49 +361,213 @@ _kitty_decode_chunk_buf :: proc(state: ^Kitty_Extension) -> (px: []u8, w, h: int
 	return _kitty_decode_payload(state, decoded)
 }
 
+_kitty_decode_chunk_buf :: proc(state: ^Kitty_Extension) -> (px: []u8, w, h: int, err: Kitty_Error_Code) {
+	defer clear(&state.chunk_buf)
+	return _kitty_decode_raw_b64(state, state.chunk_buf[:])
+}
+
 // _kitty_finish_transmission stores the transmitted image; ok = it was stored
 // (only then may the caller answer OK). Failures answer their own error.
-_kitty_finish_transmission :: proc(state: ^Kitty_Extension, term: rawptr, place: bool) -> (ok: bool) {
+_kitty_finish_transmission :: proc(state: ^Kitty_Extension, term: rawptr, place: bool) -> (ok: bool, assigned_id: u32) {
 	px, w, h, err := _kitty_decode_chunk_buf(state)
 	if err != .None {
 		_kitty_respond_error(state, term, state.current_id, err)
-		return false
+		return false, 0
 	}
 
 	if !kitty_dims_valid(w, h) || len(px) < w * h * 4 {
 		delete(px, state.allocator)
 		_kitty_respond_error(state, term, state.current_id, .Invalid_Request)
-		return false
+		return false, 0
 	}
 
 	img_id := state.current_id
 	if img_id == 0 {
-		state.next_anon_id += 1
-		img_id = 0x80000000 + state.next_anon_id
+		if state.current_image_number > 0 {
+			img_id = _kitty_pick_free_id(state)
+		} else {
+			state.next_anon_id += 1
+			img_id = 0x80000000 + state.next_anon_id
+		}
 	}
 	// Ownership of `px` transfers to the image store only on success.
 	if !_kitty_store_image(state, img_id, w, h, px, term, place) {
 		delete(px, state.allocator)
 		_kitty_respond_error(state, term, state.current_id, .Out_Of_Space)
-		return false
+		return false, 0
 	}
-	return true
+	return true, img_id if (state.current_id > 0 || state.current_image_number > 0) else 0
 }
 
-_kitty_finish_frame_transmission :: proc(state: ^Kitty_Extension, term: rawptr, img_id: u32) -> (ok: bool) {
-	px, w, h, err := _kitty_decode_chunk_buf(state)
-	if err != .None {
-		_kitty_respond_error(state, term, img_id, err)
-		return false
+_kitty_finish_frame_transmission :: proc(state: ^Kitty_Extension, term: rawptr, img_id: u32) -> (ok: bool, resolved_id: u32) {
+	img := _kitty_find_image(state, img_id) if img_id > 0 else _kitty_find_image_by_number(state, state.current_image_number)
+	if img == nil {
+		clear(&state.chunk_buf)
+		_kitty_respond_error(state, term, img_id, .Not_Found)
+		return false, 0
+	}
+	if img.is_indexed || state.current_format == 8 || state.current_format == 16 {
+		clear(&state.chunk_buf)
+		_kitty_respond_error(state, term, img.id, .Invalid_Request)
+		return false, 0
 	}
 
-	img := _kitty_find_image(state, img_id)
-	if img == nil || !kitty_dims_valid(w, h) || len(px) < w * h * 4 {
-		delete(px, state.allocator)
-		_kitty_respond_error(state, term, img_id, .Invalid_Request)
-		return false
+	px, w, h, err := _kitty_decode_chunk_buf(state)
+	if err != .None {
+		_kitty_respond_error(state, term, img.id, err)
+		return false, 0
 	}
-	return _kitty_handle_frame(state, term, img, px, w, h)
+
+	if !kitty_dims_valid(w, h) || len(px) < w * h * 4 {
+		delete(px, state.allocator)
+		_kitty_respond_error(state, term, img.id, .Invalid_Request)
+		return false, 0
+	}
+	return _kitty_handle_frame(state, term, img, px, w, h), img.id
+}
+
+// _kitty_handle_feature_query handles a=q with e=<action> without mutating
+// state.current_* or state.chunk_buf so an in-progress chunked upload is
+// unaffected (spec: "Querying support for protocol features", kitty graphics.c:1050-1146).
+_kitty_handle_feature_query :: proc(state: ^Kitty_Extension, ctrl_str: string, term: rawptr) -> bool {
+	act: u8 = 0
+	feat: u8 = 0
+	qid: u32 = 0
+	qnum: u32 = 0
+	quiet: int = 0
+	scan := ctrl_str
+	for part in strings.split_iterator(&scan, ",") {
+		eq := strings.index_byte(part, '=')
+		if eq < 1 do continue
+		k, v := part[0], part[eq + 1:]
+		switch k {
+		case 'a': if len(v) > 0 do act = v[0]
+		case 'e': if len(v) > 0 do feat = v[0]
+		case 'i': qid = u32(_parse_int_val(v))
+		case 'I': qnum = u32(_parse_int_val(v))
+		case 'q': quiet = _parse_int_val(v)
+		}
+	}
+	if act != 'q' || feat == 0 do return false
+
+	if qid > 0 && qnum > 0 {
+		if state.responder != nil && term != nil && quiet < 2 {
+			resp := fmt.tprintf("\x1b_Gi=%d,I=%d;EINVAL\x1b\\", qid, qnum)
+			state.responder(term, transmute([]u8)resp)
+		}
+		return true
+	}
+	if qid == 0 do return true
+	if state.responder == nil || term == nil || quiet >= 1 do return true
+
+	b := strings.builder_make(context.temp_allocator)
+	fmt.sbprintf(&b, "\x1b_Gi=%d", qid)
+
+	// Actions Term supports: t, T, q, p, d, f, a (not c: frame compose).
+	supported_action := false
+	switch feat {
+	case 't', 'T', 'q', 'p', 'd', 'f', 'a': supported_action = true
+	}
+	if supported_action {
+		fmt.sbprintf(&b, ",e=%c", feat)
+		it := ctrl_str
+		for part in strings.split_iterator(&it, ",") {
+			eq := strings.index_byte(part, '=')
+			if eq < 1 do continue
+			k, v := part[0], part[eq + 1:]
+			// a, i, I, m, q, e are never echoed as feature keys.
+			if k == 'a' || k == 'i' || k == 'I' || k == 'm' || k == 'q' || k == 'e' do continue
+			switch feat {
+			case 't', 'T', 'q', 'f':
+				switch k {
+				case 't':
+					if len(v) > 0 && (v[0] == 'd' || v[0] == 'f' || v[0] == 't' || v[0] == 's') {
+						fmt.sbprintf(&b, ",t=%c", v[0])
+					}
+				case 'o':
+					if len(v) > 0 && v[0] == 'z' do strings.write_string(&b, ",o=z")
+				case 'f':
+					fv := _parse_int_val(v)
+					if fv == 24 || fv == 32 || fv == 100 || (feat != 'f' && (fv == 8 || fv == 16)) {
+						fmt.sbprintf(&b, ",f=%d", fv)
+					}
+				case 's', 'v':
+					iv := _parse_int_val(v)
+					if iv > 0 && iv <= KITTY_MAX_DIMENSION do fmt.sbprintf(&b, ",%c=%d", k, iv)
+				case 'S', 'O':
+					iv := _parse_int_val(v)
+					if iv > 0 do fmt.sbprintf(&b, ",%c=%d", k, iv)
+				case 'x', 'y', 'c', 'r':
+					if feat == 'f' || feat == 'T' {
+						iv := _parse_int_val(v)
+						if iv > 0 do fmt.sbprintf(&b, ",%c=%d", k, iv)
+					}
+				case 'z':
+					if feat == 'f' || feat == 'T' {
+						sv := _parse_signed_val(v)
+						if sv != 0 do fmt.sbprintf(&b, ",z=%d", sv)
+					}
+				case 'X':
+					if feat == 'f' && _parse_int_val(v) == 1 do strings.write_string(&b, ",X=1")
+				case 'Y':
+					if feat == 'f' {
+						iv := _parse_int_val(v)
+						if iv > 0 do fmt.sbprintf(&b, ",Y=%d", iv)
+					}
+				case 'p', 'w', 'h':
+					if feat == 'T' {
+						iv := _parse_int_val(v)
+						if iv > 0 do fmt.sbprintf(&b, ",%c=%d", k, iv)
+					}
+				case 'C', 'U':
+					if feat == 'T' && _parse_int_val(v) == 1 do fmt.sbprintf(&b, ",%c=1", k)
+				}
+			case 'p':
+				switch k {
+				case 'p', 'x', 'y', 'w', 'h', 'c', 'r':
+					iv := _parse_int_val(v)
+					if iv > 0 do fmt.sbprintf(&b, ",%c=%d", k, iv)
+				case 'C', 'U':
+					if _parse_int_val(v) == 1 do fmt.sbprintf(&b, ",%c=1", k)
+				case 'z':
+					sv := _parse_signed_val(v)
+					if sv != 0 do fmt.sbprintf(&b, ",z=%d", sv)
+				}
+			case 'd':
+				switch k {
+				case 'd':
+					if len(v) > 0 {
+						switch v[0] | 0x20 {
+						case 'a', 'i', 'n', 'c', 'p', 'q', 'r', 'x', 'y', 'z':
+							fmt.sbprintf(&b, ",d=%c", v[0])
+						}
+					}
+				case 'p', 'x', 'y':
+					iv := _parse_int_val(v)
+					if iv > 0 do fmt.sbprintf(&b, ",%c=%d", k, iv)
+				case 'z':
+					sv := _parse_signed_val(v)
+					if sv != 0 do fmt.sbprintf(&b, ",z=%d", sv)
+				}
+			case 'a':
+				switch k {
+				case 's':
+					iv := _parse_int_val(v)
+					if iv >= 1 && iv <= 3 do fmt.sbprintf(&b, ",s=%d", iv)
+				case 'v', 'r', 'c':
+					iv := _parse_int_val(v)
+					if iv > 0 do fmt.sbprintf(&b, ",%c=%d", k, iv)
+				case 'z':
+					sv := _parse_signed_val(v)
+					if sv != 0 do fmt.sbprintf(&b, ",z=%d", sv)
+				}
+			}
+		}
+	}
+	strings.write_string(&b, ";OK\x1b\\")
+	resp := strings.to_string(b)
+	state.responder(term, transmute([]u8)resp)
+	return true
 }
 
 kitty_graphics_handle_apc :: proc(ext: ^Terminal_Extension, payload: []u8, term: rawptr) -> bool {
@@ -362,12 +581,31 @@ kitty_graphics_handle_apc :: proc(ext: ^Terminal_Extension, payload: []u8, term:
 	}
 
 	ctrl_str := string(payload[1:semi_idx]) if semi_idx >= 0 else string(payload[1:])
+	if _kitty_handle_feature_query(state, ctrl_str, term) do return true
+
 	action, more := _kitty_parse_ctrl_params(state, ctrl_str)
 	img_id := state.current_id
 
+	// Spec: "Specifying both i and I keys in any command is an error. The
+	// terminal must reply with an EINVAL error message, unless silenced."
+	if state.current_id > 0 && state.current_image_number > 0 {
+		_kitty_respond_error(state, term, state.current_id, .Invalid_Request)
+		if !state.in_chunk_transmission do _kitty_reset_ctrl_state(state)
+		return true
+	}
+
 	switch action {
 	case 'q':
-		_kitty_reply_ok(state, term, img_id)
+		if img_id > 0 {
+			raw_b64 := payload[semi_idx + 1:] if (semi_idx >= 0 && semi_idx + 1 < len(payload)) else nil
+			px, _, _, err := _kitty_decode_raw_b64(state, raw_b64)
+			if err != .None {
+				_kitty_respond_error(state, term, img_id, err)
+			} else {
+				delete(px, state.allocator)
+				_kitty_reply_ok(state, term, img_id)
+			}
+		}
 		_kitty_reset_ctrl_state(state)
 		return true
 	case 'd':
@@ -385,13 +623,21 @@ kitty_graphics_handle_apc :: proc(ext: ^Terminal_Extension, payload: []u8, term:
 			state.current_z,
 			cell_x = state.current_src_x,
 			cell_y = state.current_src_y,
+			img_num = state.current_image_number,
 		)
 		_kitty_reply_ok(state, term, img_id)
 		_kitty_reset_ctrl_state(state)
 		return true
 	case 'p':
-		_kitty_handle_put(state, term, img_id)
-		_kitty_reply_ok(state, term, img_id)
+		if img_id > 0 || state.current_image_number > 0 {
+			img := _kitty_find_image(state, img_id) if img_id > 0 else _kitty_find_image_by_number(state, state.current_image_number)
+			if img == nil {
+				_kitty_respond_error(state, term, img_id, .Not_Found)
+			} else {
+				_kitty_handle_put(state, term, img.id)
+				_kitty_reply_ok(state, term, img.id)
+			}
+		}
 		_kitty_reset_ctrl_state(state)
 		return true
 	case 'f':
@@ -401,15 +647,15 @@ kitty_graphics_handle_apc :: proc(ext: ^Terminal_Extension, payload: []u8, term:
 		state.in_chunk_transmission = (more != 0)
 		if more == 0 {
 			finish_id := state.current_id
-			stored := _kitty_finish_frame_transmission(state, term, finish_id)
-			if stored do _kitty_reply_ok(state, term, finish_id)
+			stored, resolved_id := _kitty_finish_frame_transmission(state, term, finish_id)
+			if stored do _kitty_reply_ok(state, term, resolved_id)
 			_kitty_reset_ctrl_state(state)
 		}
 		return true
 	case 'a':
-		img := _kitty_find_image(state, img_id)
+		img := _kitty_find_image(state, img_id) if img_id > 0 else _kitty_find_image_by_number(state, state.current_image_number)
 		if img != nil do _kitty_handle_anim_ctrl(state, img)
-		_kitty_reply_ok(state, term, img_id)
+		_kitty_reply_ok(state, term, img.id if img != nil else img_id)
 		_kitty_reset_ctrl_state(state)
 		return true
 	case 't', 'T':
@@ -418,9 +664,8 @@ kitty_graphics_handle_apc :: proc(ext: ^Terminal_Extension, payload: []u8, term:
 		}
 		state.in_chunk_transmission = (more != 0)
 		if more == 0 {
-			finish_id := state.current_id
-			stored := _kitty_finish_transmission(state, term, place = (action == 'T'))
-			if stored do _kitty_reply_ok(state, term, finish_id)
+			stored, assigned_id := _kitty_finish_transmission(state, term, place = (action == 'T'))
+			if stored do _kitty_reply_ok(state, term, assigned_id)
 			_kitty_reset_ctrl_state(state)
 		}
 		return true

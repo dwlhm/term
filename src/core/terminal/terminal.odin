@@ -604,6 +604,7 @@ terminal_register_extension :: proc(t: ^Terminal, ext: extension.Terminal_Extens
 			if e.name == "kitty_graphics" && e.user_data != nil {
 				kstate := (^extension.Kitty_Extension)(e.user_data)
 				kstate.session_id = t.session_id
+				kstate.colors = &t.colors
 				if kstate.screen_provider == nil {
 					kstate.screen_provider = proc(term_ptr: rawptr) -> extension.Kitty_Screen {
 						if term_ptr == nil do return .Primary

@@ -239,14 +239,43 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		if r != ok_reply(1) do c.why = fmt_q(r, ok_reply(1))
 		return r == ok_reply(1) && img != nil && len(img.pixels) == 4 && img.pixels[0] == 10
 	}},
-	{id = "kgp.t.indexed-8-16", spec = "f=8 and f=16 formats", gap = "decoded as RGBA (4 bytes per pixel)", run = nil},
-	{id = "kgp.t.unknown-format-einval", spec = "f outside (8,16,24,32,100) is rejected", gap = "any f is decoded as RGBA", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.t.indexed-8-16", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Indexed color data": "With f=8 every pixel is a single byte, the palette index, and the image is fully opaque... With f=16 every pixel is two bytes, the palette index followed by the alpha (opacity) of the pixel... Animation and frame composition are not supported for images in these formats."`,
+	 run = proc(c: ^Ctx) -> bool {
+		// f=8: 1 byte per pixel (index 1 = ANSI red), opaque (alpha 255).
+		r8 := ask(c, apc("a=t,i=1,f=8,s=1,v=1", b64("\x01")))
+		img8 := image(c, 1)
+		// f=16: 2 bytes per pixel (index 248 = default bg, alpha 128).
+		r16 := ask(c, apc("a=t,i=2,f=16,s=1,v=1", b64("\xf8\x80")))
+		img16 := image(c, 2)
+		// Animation frame on indexed image is rejected with EINVAL (kitty/graphics.c).
+		rf := ask(c, apc("a=f,i=1,f=32,s=1,v=1", PX_RGBA))
+		return r8 == ok_reply(1) && img8 != nil && len(img8.pixels) == 4 && img8.pixels[3] == 255 &&
+			r16 == ok_reply(2) && img16 != nil && len(img16.pixels) == 4 && img16.pixels[3] == 128 &&
+			strings.contains(rf, "EINVAL")
+	}},
+	{id = "kgp.t.indexed-redraw", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Indexed color data": "The image is drawn using the current colors of the terminal and is automatically redrawn when they change"`,
+	 gap = "indexed colours are resolved at load, not redrawn on a palette change",
+	 run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=8,s=1,v=1,q=2", b64("\x01")))
+		feed(c, "\x1b]4;1;rgb:12/34/56\x1b\\")
+		img := image(c, 1)
+		return img != nil && len(img.pixels) == 4 &&
+			img.pixels[0] == 0x12 && img.pixels[1] == 0x34 && img.pixels[2] == 0x56
+	}},
+	{id = "kgp.t.unknown-format-einval", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Control data reference": "f: The format in which the image data is sent (8, 16, 24, 32, 100)."; kitty/graphics.c:919 default: ABRT("EINVAL", "Unknown image format: %u", data_fmt)`,
+	 run = proc(c: ^Ctx) -> bool {
 		return strings.contains(ask(c, apc("a=t,i=1,f=7,s=1,v=1", PX_RGBA)), "EINVAL") && image(c, 1) == nil
 	}},
-	{id = "kgp.t.image-number", spec = "I=n: terminal picks the id and answers i=<id>,I=n", gap = "key I is ignored", run = proc(c: ^Ctx) -> bool {
-		return strings.contains(ask(c, apc("a=t,I=13,f=32,s=1,v=1", PX_RGBA)), "I=13;OK")
+	{id = "kgp.t.image-number", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Requesting image ids from the terminal": "When creating a new image, even if an existing image has the same number a new one is created. And the terminal will reply with the id of the newly created image. For example, when creating an image with I=13, the terminal will send the response: <ESC>_Gi=99,I=13;OK<ESC>\\"`,
+	 run = proc(c: ^Ctx) -> bool {
+		r1 := ask(c, apc("a=t,I=13,f=32,s=1,v=1", PX_RGBA))
+		r2 := ask(c, apc("a=t,I=13,f=32,s=1,v=1", PX_RED))
+		return strings.has_prefix(r1, "\x1b_Gi=") && strings.contains(r1, ",I=13;OK") &&
+			strings.has_prefix(r2, "\x1b_Gi=") && strings.contains(r2, ",I=13;OK") &&
+			r1 != r2
 	}},
-	{id = "kgp.t.i-and-I-einval", spec = "both i and I: EINVAL", gap = "key I is ignored", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.t.i-and-I-einval", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Requesting image ids from the terminal": "Specifying both i and I keys in any command is an error. The terminal must reply with an EINVAL error message, unless silenced."; kitty/graphics.c:3124-3127`,
+	 run = proc(c: ^Ctx) -> bool {
 		return strings.contains(ask(c, apc("a=t,i=4,I=13,f=32,s=1,v=1", PX_RGBA)), "EINVAL")
 	}},
 	{id = "kgp.t.file", spec = "t=f reads a regular file", run = proc(c: ^Ctx) -> bool {
@@ -255,7 +284,8 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		feed(c, apc("a=t,i=1,t=f,f=32,s=1,v=1", b64(path)))
 		return image(c, 1) != nil
 	}},
-	{id = "kgp.t.file-offset", spec = "t=f with S (size) and O (offset)", gap = "key O is ignored", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.t.file-offset", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Local client": "The client can also specify a size and offset to tell the terminal emulator to only read a part of the specified file. This is done using the S and O keys respectively."; kitty/graphics.c:407-447`,
+	 run = proc(c: ^Ctx) -> bool {
 		path := temp_file("tty-graphics-protocol-conf-o", {0, 0, 0, 0, 10, 20, 30, 255})
 		defer os.remove(path)
 		feed(c, apc("a=t,i=1,t=f,f=32,s=1,v=1,S=4,O=4", b64(path)))
@@ -426,7 +456,8 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
 		return expect_reply(c, apc("a=p,i=1,p=7"), "\x1b_Gi=1,p=7;OK\x1b\\")
 	}},
-	{id = "kgp.p.missing-enoent", spec = "put of an unknown image: ENOENT", gap = "put of an unknown id answers OK", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.p.missing-enoent", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Display images on screen": "<ESC>_Gi=<id>;ENOENT:<some detailed error msg><ESC>\\ when the image with the specified id was not found."; kitty/graphics.c:1453-1456`,
+	 run = proc(c: ^Ctx) -> bool {
 		return strings.has_prefix(ask(c, apc("a=p,i=99")), "\x1b_Gi=99;ENOENT")
 	}},
 
@@ -435,7 +466,8 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		r := ask(c, apc("a=q,i=31,s=1,v=1,f=24,t=d", PX_RGB))
 		return r == ok_reply(31) && image(c, 31) == nil
 	}},
-	{id = "kgp.a=q.validates", spec = "a=q answers an error for bad data", gap = "a=q answers OK without loading", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.a=q.validates", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Querying support and available transmission mediums": "use the query action, set a=q. Then the terminal emulator will try to load the image and respond with either OK or an error, as above, but it will not replace an existing image with the same id, nor will it store the image."; kitty/graphics.c:3156-3164`,
+	 run = proc(c: ^Ctx) -> bool {
 		return strings.has_prefix(ask(c, apc("a=q,i=32,s=2,v=2,f=24", PX_RGB)), "\x1b_Gi=32;E")
 	}},
 	{id = "kgp.a=q.no-id-silent", spec = "a=q needs i; without i or I the query is malformed and gets no reply", run = proc(c: ^Ctx) -> bool {
@@ -447,8 +479,21 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		img := image(c, 1)
 		return img != nil && img.width == 1
 	}},
-	{id = "kgp.a=q.feature-e", spec = "e=<action> lists supported keys", gap = "key e is ignored", run = proc(c: ^Ctx) -> bool {
-		return strings.contains(ask(c, apc("a=q,i=40,e=T")), "e=")
+	{id = "kgp.a=q.feature-e", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Querying support for protocol features": "send a feature query: a query action with the e key set to the action you are interested in... The terminal emulator will include in its reply every key from the feature query that has a non-default value which it supports for that action, with that value, as well as e itself"; kitty/graphics.c:1050-1146,3150-3155`,
+	 run = proc(c: ^Ctx) -> bool {
+		r_t := ask(c, apc("a=q,i=40,e=T,U=1,C=1"))
+		r_unsup := ask(c, apc("a=q,i=41,e=T,f=42,C=7"))
+		r_bad_act := ask(c, apc("a=q,i=42,e=c,r=1"))
+		return strings.has_prefix(r_t, "\x1b_Gi=40,") &&
+			strings.contains(r_t, "e=T") &&
+			strings.contains(r_t, "U=1") &&
+			strings.contains(r_t, "C=1") &&
+			strings.has_suffix(r_t, ";OK\x1b\\") &&
+			strings.contains(r_unsup, "e=T") &&
+			!strings.contains(r_unsup, "f=42") &&
+			!strings.contains(r_unsup, "C=7") &&
+			!strings.contains(r_bad_act, "e=") &&
+			strings.has_suffix(r_bad_act, ";OK\x1b\\")
 	}},
 
 	// --- Display ---------------------------------------------------------
@@ -628,7 +673,33 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		feed(c, apc("a=d,d=r,x=1,y=3"))
 		return placements(c, 1) == 0 && placements(c, 2) == 0 && placements(c, 5) == 1
 	}},
-	{id = "kgp.d.n-number", spec = "d=n deletes the newest image with number I", gap = "key I is ignored", run = nil},
+	{id = "kgp.d.n-number", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Deleting images": "n or N: Delete newest image with the specified number, specified using the I key. If you specify a p key for the placement id as well, then only the placement with the specified number and placement id will be deleted."; kitty/graphics.c:3003,3042-3055`,
+	 run = proc(c: ^Ctx) -> bool {
+		// Create two images with the same number I=7; both are placed.
+		r1 := ask(c, apc("a=T,I=7,f=32,s=1,v=1", PX_RGBA))
+		r2 := ask(c, apc("a=T,I=7,f=32,s=1,v=1", PX_RED))
+		// Parse the assigned image ids from "\x1b_Gi=<id>,I=7;OK\x1b\\".
+		parse_id :: proc(resp: string) -> u32 {
+			if !strings.has_prefix(resp, "\x1b_Gi=") do return 0
+			rest := resp[len("\x1b_Gi="):]
+			end := strings.index_byte(rest, ',')
+			if end <= 0 do return 0
+			val: u32 = 0
+			for ch in transmute([]u8)rest[:end] {
+				if ch < '0' || ch > '9' do return 0
+				val = val * 10 + u32(ch - '0')
+			}
+			return val
+		}
+		id1, id2 := parse_id(r1), parse_id(r2)
+		if id1 == 0 || id2 == 0 || id1 == id2 do return false
+		// d=n removes placement of newest image (id2) but keeps its image data and keeps id1's placement.
+		feed(c, apc("a=d,d=n,I=7"))
+		if placements(c, id2) != 0 || image(c, id2) == nil || placements(c, id1) != 1 do return false
+		// d=N frees newest image (id2) completely; id1 still stays.
+		feed(c, apc("a=d,d=N,I=7"))
+		return image(c, id2) == nil && image(c, id1) != nil && placements(c, id1) == 1
+	}},
 	{id = "kgp.d.f-frames", spec = "d=f deletes animation frames", gap = "not implemented", run = nil},
 	{id = "kgp.d.keeps-virtual", spec = "only d=i/I/r/R/n/N touch virtual placements", run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))

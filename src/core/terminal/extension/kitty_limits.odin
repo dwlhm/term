@@ -33,6 +33,7 @@ Kitty_Error_Code :: enum {
 	Bad_File,        // EBADF: any failed or short read of a file medium (t=f/t/s), always the same answer
 	No_Data,         // ENODATA: a direct (t=d) raw payload shorter than s*v*bytes
 	Bad_Png,         // EBADPNG: compressed image data (PNG, JPEG...) that does not decode
+	Not_Found,       // ENOENT: put/animation command refers to a non-existent image id/number
 }
 
 kitty_error_name :: proc(code: Kitty_Error_Code) -> string {
@@ -44,6 +45,7 @@ kitty_error_name :: proc(code: Kitty_Error_Code) -> string {
 	case .Bad_File:        return "EBADF"
 	case .No_Data:         return "ENODATA"
 	case .Bad_Png:         return "EBADPNG"
+	case .Not_Found:       return "ENOENT"
 	case .None:            return ""
 	}
 	return ""
@@ -157,7 +159,7 @@ _kitty_make_bounded_allocator :: proc(st: ^_Kitty_Bounded_Allocator, parent: run
 // effects; a FIFO would block the parser in open), following symlinks as the
 // spec requires; the open never blocks or takes a controlling tty, and the
 // descriptor is checked again in case the path changed in between.
-_kitty_read_regular_file :: proc(path: string, allocator: runtime.Allocator) -> (data: []u8, ok: bool) {
+_kitty_read_regular_file :: proc(path: string, allocator: runtime.Allocator, offset := 0, req_size := 0) -> (data: []u8, ok: bool) {
 	if !_kitty_path_is_plain_absolute(path) do return nil, false
 	cpath := strings.clone_to_cstring(path, context.temp_allocator)
 
@@ -171,18 +173,23 @@ _kitty_read_regular_file :: proc(path: string, allocator: runtime.Allocator) -> 
 	info: posix.stat_t
 	if posix.fstat(fd, &info) != .OK || !posix.S_ISREG(info.st_mode) do return nil, false
 	if info.st_dev != before.st_dev || info.st_ino != before.st_ino do return nil, false
-	size := int(info.st_size)
-	if size <= 0 || size > KITTY_MAX_FILE_BYTES do return nil, false
+	file_size := int(info.st_size)
+	if file_size <= 0 || offset < 0 || offset >= file_size do return nil, false
 
-	buf := make([]u8, size, allocator)
+	available := file_size - offset
+	to_read := available
+	if req_size > 0 && req_size < to_read do to_read = req_size
+	if to_read <= 0 || to_read > KITTY_MAX_FILE_BYTES do return nil, false
+
+	buf := make([]u8, to_read, allocator)
 	got := 0
-	for got < size {
-		n := posix.read(fd, raw_data(buf[got:]), uint(size - got))
+	for got < to_read {
+		n := posix.pread(fd, raw_data(buf[got:]), uint(to_read - got), posix.off_t(offset + got))
 		if n < 0 && posix.errno() == .EINTR do continue
 		if n <= 0 do break
 		got += int(n)
 	}
-	if got != size {
+	if got != to_read {
 		delete(buf, allocator)
 		return nil, false
 	}

@@ -914,8 +914,8 @@ test_kitty_graphics_apc_query :: proc(t: ^testing.T) {
 		}
 	}
 
-	// Send Kitty Graphics Query
-	term.terminal_feed_string(&terminal, "\x1b_Ga=q,i=42\x1b\\")
+	// Send Kitty Graphics Query (spec example: 1x1 f=24 direct payload)
+	term.terminal_feed_string(&terminal, "\x1b_Ga=q,i=42,s=1,v=1,f=24,t=d;AAAA\x1b\\")
 
 	resp_buf: [128]u8
 	n := term.terminal_drain_response(&terminal, resp_buf[:])

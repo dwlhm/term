@@ -21,14 +21,14 @@ test_kitty_numbers_parse_decimal_only :: proc(t: ^testing.T) {
 		}
 	}
 	for id in ([]string{"4294967338", "18446744073709551658", "0x2a", "+42", "4_2", "-42"}) {
-		term.terminal_feed_string(&terminal, "\x1b_Ga=q,i=")
+		term.terminal_feed_string(&terminal, "\x1b_Ga=q,s=1,v=1,f=24,t=d,i=")
 		term.terminal_feed_string(&terminal, id)
-		term.terminal_feed_string(&terminal, "\x1b\\")
+		term.terminal_feed_string(&terminal, ";AAAA\x1b\\")
 		buf: [128]u8
 		n := term.terminal_drain_response(&terminal, buf[:])
 		testing.expectf(t, string(buf[:n]) != "\x1b_Gi=42;OK\x1b\\", "i=%s does not name image 42", id)
 	}
-	term.terminal_feed_string(&terminal, "\x1b_Ga=q,i=42\x1b\\")
+	term.terminal_feed_string(&terminal, "\x1b_Ga=q,s=1,v=1,f=24,t=d,i=42;AAAA\x1b\\")
 	buf: [128]u8
 	n := term.terminal_drain_response(&terminal, buf[:])
 	testing.expect_value(t, string(buf[:n]), "\x1b_Gi=42;OK\x1b\\")

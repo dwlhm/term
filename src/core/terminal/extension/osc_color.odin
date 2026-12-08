@@ -63,6 +63,33 @@ osc_color_palette_rgb :: proc "contextless" (cfg: ^Osc_Color_Config, i: u8) -> [
 	return ui.ansi_256_rgb(cfg.theme.palette, i)
 }
 
+// osc_color_indexed_rgb maps a kitty graphics indexed-color palette byte (f=8/f=16)
+// per https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Indexed color data":
+// 0-247: SGR 256-color table; 248: default bg; 249: default fg;
+// 250/252: selection bg / cursor (default fg fallback); 251/253: selection fg /
+// cursor text (default bg fallback); 254: URL hover; 255: reserved (default fg).
+osc_color_indexed_rgb :: proc "contextless" (cfg: ^Osc_Color_Config, idx: u8) -> [3]u8 {
+	theme := cfg.theme if cfg != nil else ui.TERMINAL_THEME_DEFAULT
+	if idx <= 247 {
+		if cfg != nil do return osc_color_palette_rgb(cfg, idx)
+		return ui.ansi_256_rgb(theme.palette, idx)
+	}
+	fg := cfg.colors.rgb[.Foreground] if (cfg != nil && .Foreground in cfg.colors.set) else theme.foreground
+	bg := cfg.colors.rgb[.Background] if (cfg != nil && .Background in cfg.colors.set) else theme.background
+	cur := cfg.colors.rgb[.Cursor] if (cfg != nil && .Cursor in cfg.colors.set) else theme.cursor
+	switch idx {
+	case 248: return bg
+	case 249: return fg
+	case 250: return fg
+	case 251: return bg
+	case 252: return cur
+	case 253: return bg
+	case 254: return fg
+	case 255: return fg
+	}
+	return fg
+}
+
 _parse_hex_digit :: proc(c: u8) -> (int, bool) {
 	switch c {
 	case '0'..='9': return int(c - '0'), true

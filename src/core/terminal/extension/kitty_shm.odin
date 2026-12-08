@@ -39,6 +39,19 @@ _kitty_decompress_zlib :: proc(data: []u8, allocator: runtime.Allocator) -> (res
 	return res, true
 }
 
+// _kitty_format_bytes_per_pixel validates the f= format key (spec: 8, 16, 24, 32, 100;
+// 0 defaults to 32 as in kitty graphics.c:942). Returns bpp=0 for PNG (100).
+_kitty_format_bytes_per_pixel :: proc(format: int) -> (bpp: int, ok: bool) {
+	switch format {
+	case 8:     return 1, true
+	case 16:    return 2, true
+	case 24:    return 3, true
+	case 0, 32: return 4, true
+	case 100:   return 0, true
+	}
+	return 0, false
+}
+
 // _convert_rgb_to_rgba converts 24-bit RGB pixel buffer to 32-bit RGBA (alpha = 255).
 _convert_rgb_to_rgba :: proc(src: []u8, w, h: int, allocator: runtime.Allocator) -> []u8 {
 	total_pixels := w * h
@@ -50,6 +63,24 @@ _convert_rgb_to_rgba :: proc(src: []u8, w, h: int, allocator: runtime.Allocator)
 		dst[i * 4 + 1] = src[i * 3 + 1]
 		dst[i * 4 + 2] = src[i * 3 + 2]
 		dst[i * 4 + 3] = 255
+	}
+	return dst
+}
+
+// _convert_indexed_to_rgba expands f=8 (1 byte/px, opaque) or f=16 (2 bytes/px, index+alpha)
+// into 32-bit RGBA using the terminal's current palette and theme colors.
+_convert_indexed_to_rgba :: proc(src: []u8, w, h, bpp: int, colors: ^Osc_Color_Config, allocator: runtime.Allocator) -> []u8 {
+	total_pixels := w * h
+	if total_pixels <= 0 || (bpp != 1 && bpp != 2) do return nil
+	dst := make([]u8, total_pixels * 4, allocator)
+	px_count := min(total_pixels, len(src) / bpp)
+	for i in 0..<px_count {
+		idx := src[i * bpp]
+		rgb := osc_color_indexed_rgb(colors, idx)
+		dst[i * 4 + 0] = rgb[0]
+		dst[i * 4 + 1] = rgb[1]
+		dst[i * 4 + 2] = rgb[2]
+		dst[i * 4 + 3] = 255 if bpp == 1 else src[i * bpp + 1]
 	}
 	return dst
 }
@@ -133,12 +164,17 @@ _kitty_load_image_from_bytes :: proc(state: ^Kitty_Extension, data: []u8) -> (pi
 	}
 	defer if compressed do delete(data, state.allocator)
 
-	// Check if data is a compressed image format (PNG, JPEG, WebP, BMP, GIF via magic bytes or f=100)
+	bpp, fmt_ok := _kitty_format_bytes_per_pixel(state.current_format)
+	if !fmt_ok do return nil, 0, 0, .Invalid_Request
+
+	// Check if data is a compressed image format (PNG, JPEG, WebP, BMP, GIF via magic bytes or f=100).
+	// Explicit raw formats (f=8, f=16, f=24) are never magic-byte auto-detected.
 	is_compressed := (state.current_format == 100) ||
-		(len(data) >= 8 && string(data[:8]) == "\x89PNG\r\n\x1a\n") ||
-		(len(data) >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF) ||
-		(len(data) >= 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "WEBP") ||
-		(len(data) >= 2 && data[0] == 'B' && data[1] == 'M')
+		((state.current_format == 32 || state.current_format == 0) && (
+			(len(data) >= 8 && string(data[:8]) == "\x89PNG\r\n\x1a\n") ||
+			(len(data) >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF) ||
+			(len(data) >= 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "WEBP") ||
+			(len(data) >= 2 && data[0] == 'B' && data[1] == 'M')))
 
 	if is_compressed {
 		// The size is in the header: refuse an image over the limits before
@@ -183,12 +219,14 @@ _kitty_load_image_from_bytes :: proc(state: ^Kitty_Extension, data: []u8) -> (pi
 	// size (inflate_zlib: "Image data size post inflation does not match
 	// expected size", and a longer stream does not end in the buffer).
 	if e := kitty_dims_error(w, h, decoded = false); e != .None do return nil, 0, 0, e
-	bytes_per_px := 3 if state.current_format == 24 else 4
-	required := w * h * bytes_per_px
+	required := w * h * bpp
 	if compressed && len(data) != required do return nil, 0, 0, .Invalid_Request
 	if len(data) < required do return nil, 0, 0, _kitty_short_data_error(state)
 
-	if state.current_format == 24 {
+	switch state.current_format {
+	case 8, 16:
+		return _convert_indexed_to_rgba(data[:required], w, h, bpp, state.colors, state.allocator), w, h, .None
+	case 24:
 		return _convert_rgb_to_rgba(data[:required], w, h, state.allocator), w, h, .None
 	}
 
@@ -210,7 +248,7 @@ _kitty_load_file :: proc(state: ^Kitty_Extension, file_path: string, is_temp: bo
 	delete_after := is_temp && kitty_path_in_temp_dir(file_path) && strings.contains(file_path, KITTY_TEMP_FILE_MARKER)
 	defer if delete_after do os.remove(file_path)
 
-	data, ok := _kitty_read_regular_file(file_path, state.allocator)
+	data, ok := _kitty_read_regular_file(file_path, state.allocator, state.current_file_offset, state.current_shm_size)
 	if !ok {
 		// One answer for every failure (spec): which check failed is not told.
 		return nil, 0, 0, .Bad_File
@@ -254,11 +292,14 @@ _kitty_load_shm :: proc(state: ^Kitty_Extension, shm_name: string) -> (pixels: [
 	// Clamp the mapping to the real object size and to the payload ceiling: an
 	// S= value larger than the object would otherwise SIGBUS on first touch.
 	real_size := int(info.st_size)
-	if real_size <= 0 || real_size > KITTY_MAX_PAYLOAD_BYTES do return nil, 0, 0, .Bad_File
+	offset := state.current_file_offset
+	if real_size <= 0 || real_size > KITTY_MAX_PAYLOAD_BYTES || offset < 0 || offset >= real_size do return nil, 0, 0, .Bad_File
+	available := real_size - offset
 
 	w := state.current_width
 	h := state.current_height
-	bytes_per_px := 4 if state.current_format == 32 else 3
+	bytes_per_px, fmt_ok := _kitty_format_bytes_per_pixel(state.current_format)
+	if !fmt_ok do return nil, 0, 0, .Invalid_Request
 	// Data that is decoded further (o=z, PNG) is read whole, as kitty does
 	// (max_to_read = MAX_DATA_SZ); raw data needs only its declared size.
 	whole := state.current_compression == 'z' || state.current_format == 100
@@ -267,17 +308,18 @@ _kitty_load_shm :: proc(state: ^Kitty_Extension, shm_name: string) -> (pixels: [
 	if state.current_shm_size <= 0 && !whole {
 		if e := kitty_dims_error(w, h, decoded = false); e != .None do return nil, 0, 0, e
 	}
-	requested := real_size
+	requested := available
 	if state.current_shm_size > 0 do requested = state.current_shm_size
 	else if !whole do requested = w * h * bytes_per_px
 	// An object smaller than the data is short: the load answers EBADF.
-	expected_bytes := min(requested, real_size)
+	expected_bytes := min(requested, available)
+	map_len := offset + expected_bytes
 
-	ptr := posix.mmap(nil, uint(expected_bytes), posix.Prot_Flags{.READ}, posix.Map_Flags{.SHARED}, fd, 0)
+	ptr := posix.mmap(nil, uint(map_len), posix.Prot_Flags{.READ}, posix.Map_Flags{.SHARED}, fd, 0)
 	if uintptr(ptr) == ~uintptr(0) do return nil, 0, 0, .Bad_File
-	defer posix.munmap(ptr, uint(expected_bytes))
+	defer posix.munmap(ptr, uint(map_len))
 
-	src := ([^]u8)(ptr)[:expected_bytes]
+	src := ([^]u8)(ptr)[offset:map_len]
 	return _kitty_load_image_from_bytes(state, src)
 }
 
@@ -327,6 +369,7 @@ _kitty_parse_ctrl_params :: proc(state: ^Kitty_Extension, ctrl_str: string) -> (
 		case 'C': state.current_cursor_move = _parse_int_val(v)
 		case 'U': state.current_virtual = _parse_int_val(v)
 		case 'i': state.current_id = u32(_parse_int_val(v))
+		case 'I': state.current_image_number = u32(_parse_int_val(v))
 		case 'p': state.current_placement = u32(_parse_int_val(v))
 		case 'q': state.current_quiet = _parse_int_val(v)
 		case 'f': state.current_format = _parse_int_val(v)
@@ -363,6 +406,7 @@ _kitty_parse_ctrl_params :: proc(state: ^Kitty_Extension, ctrl_str: string) -> (
 			if state.current_action == 'f' do state.current_frame_bg = u32(_parse_int_val(v))
 			else do state.current_offset_y = _parse_int_val(v)
 		case 'S': state.current_shm_size = _parse_int_val(v)
+		case 'O': state.current_file_offset = _parse_int_val(v)
 		}
 	}
 	return action, more
@@ -372,6 +416,9 @@ _kitty_parse_ctrl_params :: proc(state: ^Kitty_Extension, ctrl_str: string) -> (
 // itself, or a file or shm object's name. o=z applies to the data, not to the
 // name (_kitty_load_image_from_bytes inflates it).
 _kitty_decode_payload :: proc(state: ^Kitty_Extension, payload: []u8) -> (px: []u8, w, h: int, err: Kitty_Error_Code) {
+	if _, ok := _kitty_format_bytes_per_pixel(state.current_format); !ok {
+		return nil, 0, 0, .Invalid_Request
+	}
 	switch state.current_medium {
 	case 's': return _kitty_load_shm(state, string(payload))
 	case 'f': return _kitty_load_file(state, string(payload), false)
