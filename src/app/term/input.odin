@@ -30,10 +30,20 @@ _SDL_KEYS := [?]struct {
 	{sdl3.K_KP_PERIOD, .KP_Decimal}, {sdl3.K_KP_DIVIDE, .KP_Divide}, {sdl3.K_KP_MULTIPLY, .KP_Multiply},
 	{sdl3.K_KP_MINUS, .KP_Subtract}, {sdl3.K_KP_PLUS, .KP_Add}, {sdl3.K_KP_ENTER, .KP_Enter},
 	{sdl3.K_KP_EQUALS, .KP_Equal}, {sdl3.K_KP_COMMA, .KP_Separator},
+	// Keys only the Kitty protocol encodes. SDL has no F25–F35 nor a media
+	// "reverse" key; macOS keeps the media keys of Apple keyboards to itself.
+	{sdl3.K_F13, .F13}, {sdl3.K_F14, .F14}, {sdl3.K_F15, .F15}, {sdl3.K_F16, .F16},
+	{sdl3.K_F17, .F17}, {sdl3.K_F18, .F18}, {sdl3.K_F19, .F19}, {sdl3.K_F20, .F20},
+	{sdl3.K_F21, .F21}, {sdl3.K_F22, .F22}, {sdl3.K_F23, .F23}, {sdl3.K_F24, .F24},
+	{sdl3.K_MEDIA_PLAY, .Media_Play}, {sdl3.K_MEDIA_PAUSE, .Media_Pause},
+	{sdl3.K_MEDIA_PLAY_PAUSE, .Media_Play_Pause}, {sdl3.K_MEDIA_STOP, .Media_Stop},
+	{sdl3.K_MEDIA_FAST_FORWARD, .Media_Fast_Forward}, {sdl3.K_MEDIA_REWIND, .Media_Rewind},
+	{sdl3.K_MEDIA_NEXT_TRACK, .Media_Track_Next}, {sdl3.K_MEDIA_PREVIOUS_TRACK, .Media_Track_Previous},
+	{sdl3.K_MEDIA_RECORD, .Media_Record}, {sdl3.K_VOLUMEDOWN, .Volume_Down},
+	{sdl3.K_VOLUMEUP, .Volume_Up}, {sdl3.K_MUTE, .Volume_Mute},
 }
 
-// sdl_key_event maps an SDL key; ok = false for keys term does not encode
-// (media keys, …).
+// sdl_key_event maps an SDL key; ok = false for keys term does not encode.
 sdl_key_event :: proc(key: sdl3.Keycode, mod: sdl3.Keymod, kind: ie.Key_Event_Kind) -> (ev: ie.Key_Event, ok: bool) {
 	ev.kind = kind
 	ev.mods = sdl_mods(mod)

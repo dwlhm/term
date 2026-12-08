@@ -31,6 +31,14 @@ _KITTY_FUNCTIONAL_CODES := [Key]int {
 	.KP_5 = 57404, .KP_6 = 57405, .KP_7 = 57406, .KP_8 = 57407, .KP_9 = 57408,
 	.KP_Decimal = 57409, .KP_Divide = 57410, .KP_Multiply = 57411, .KP_Subtract = 57412,
 	.KP_Add = 57413, .KP_Enter = 57414, .KP_Equal = 57415, .KP_Separator = 57416,
+	.F13 = 57376, .F14 = 57377, .F15 = 57378, .F16 = 57379, .F17 = 57380, .F18 = 57381,
+	.F19 = 57382, .F20 = 57383, .F21 = 57384, .F22 = 57385, .F23 = 57386, .F24 = 57387,
+	.F25 = 57388, .F26 = 57389, .F27 = 57390, .F28 = 57391, .F29 = 57392, .F30 = 57393,
+	.F31 = 57394, .F32 = 57395, .F33 = 57396, .F34 = 57397, .F35 = 57398,
+	.Media_Play = 57428, .Media_Pause = 57429, .Media_Play_Pause = 57430, .Media_Reverse = 57431,
+	.Media_Stop = 57432, .Media_Fast_Forward = 57433, .Media_Rewind = 57434,
+	.Media_Track_Next = 57435, .Media_Track_Previous = 57436, .Media_Record = 57437,
+	.Volume_Down = 57438, .Volume_Up = 57439, .Volume_Mute = 57440,
 }
 
 @(private = "file")
@@ -68,7 +76,7 @@ kitty_should_encode :: proc(ev: Key_Event, flags: u8) -> bool {
 	if _kitty_legacy_functional_key(ev.key) do return false
 	if flags & KITTY_KBD_ALL_KEYS != 0 do return true
 	if flags & KITTY_KBD_DISAMBIGUATE == 0 do return false
-	if ev.key == .Escape do return true
+	if ev.key == .Escape || _kitty_no_text_key(ev.key) do return true
 	if ev.mods == {} do return false
 
 	// Only keys that would otherwise be ambiguous need the enhanced encoding.
@@ -83,6 +91,19 @@ kitty_should_encode :: proc(ev: Key_Event, flags: u8) -> bool {
 
 	_, ok := _kitty_key_code(ev)
 	return ok
+}
+
+// _kitty_no_text_key: a key that types no text and has no legacy form, so
+// disambiguate (flag 1) reports it as CSI code u even unmodified ("all key
+// events that do not generate text are represented" as escape codes). Lock
+// keys are left to flag 8 with the other modifier keys, as kitty does.
+@(private = "file")
+_kitty_no_text_key :: proc(key: Key) -> bool {
+	#partial switch key {
+	case .Print_Screen, .Pause, .Context_Menu, .F13 ..= .Volume_Mute:
+		return true
+	}
+	return false
 }
 
 // _kitty_legacy_functional_key reports keys that already have an unambiguous

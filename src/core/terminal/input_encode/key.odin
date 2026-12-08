@@ -51,6 +51,23 @@ Key :: enum u8 {
 	KP_Enter,
 	KP_Equal,
 	KP_Separator, // the keypad comma
+	// Keys with no legacy form, appended likewise: Kitty's functional keys
+	// F13–F35 and the media keys (CSI u codes 57376–57398, 57428–57440).
+	F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24,
+	F25, F26, F27, F28, F29, F30, F31, F32, F33, F34, F35,
+	Media_Play,
+	Media_Pause,
+	Media_Play_Pause,
+	Media_Reverse,
+	Media_Stop,
+	Media_Fast_Forward,
+	Media_Rewind,
+	Media_Track_Next,
+	Media_Track_Previous,
+	Media_Record,
+	Volume_Down,
+	Volume_Up,
+	Volume_Mute,
 }
 
 Mod :: enum u8 {

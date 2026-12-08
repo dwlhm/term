@@ -34,6 +34,13 @@ test_sdl_key_mapping :: proc(t: ^testing.T) {
 	testing.expect(t, ok && ev.key == .Context_Menu)
 	ev, ok = sdl_key_event(sdl3.K_KP_1, sdl3.KMOD_NONE, .Press)
 	testing.expect(t, ok && ev.key == .KP_1, "keypad keys keep their identity")
+	ev, ok = sdl_key_event(sdl3.K_F24, sdl3.KMOD_NONE, .Press)
+	testing.expect(t, ok && ev.key == .F24)
+	ev, ok = sdl_key_event(sdl3.K_MEDIA_PLAY_PAUSE, sdl3.KMOD_NONE, .Press)
+	testing.expect(t, ok && ev.key == .Media_Play_Pause)
+	testing.expect_value(t, _sdl(sdl3.K_F13, sdl3.KMOD_NONE, 1), "\x1b[57376u")
+	testing.expect_value(t, _sdl(sdl3.K_MUTE, sdl3.KMOD_NONE, 1), "\x1b[57440u")
+	testing.expect_value(t, _sdl(sdl3.K_F13, sdl3.KMOD_NONE), "<none>") // no legacy form: Term sends nothing
 }
 
 // The keypad in numeric mode types its characters through text input (the

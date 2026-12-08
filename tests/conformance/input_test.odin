@@ -116,7 +116,7 @@ KITTY_KEYBOARD_CASES := [?]Case{
 	// modifier [~ABCDEFHPQS]" (functional key table: PRINT_SCREEN 57361,
 	// PAUSE 57362, MENU 57363). Lock keys count as modifier keys (flag 8).
 	{id = "kkp.1.no-text-keys", spec = "flag 1: an unmodified key without text is CSI code u (Pause 57362, PrintScreen 57361, Menu 57363)",
-	 gap = "flag 1 encodes these keys only with a modifier", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>1u")
 		return keys_are(c, {{"Pause", "\x1b[57362u"}, {"PrintScreen", "\x1b[57361u"}, {"ContextMenu", "\x1b[57363u"}})
 	}},
@@ -252,14 +252,14 @@ KITTY_KEYBOARD_CASES := [?]Case{
 	}},
 	// Functional key definitions: F13 57376 … F35 57398, MEDIA_PLAY 57428 …
 	// MUTE_VOLUME 57440; no legacy form, so CSI u under flag 1.
-	{id = "kkp.F13-F35", spec = "F13–F35 are CSI 57376 u … CSI 57398 u", gap = "no F13+ in Key", run = proc(c: ^Ctx) -> bool {
+	{id = "kkp.F13-F35", spec = "F13–F35 are CSI 57376 u … CSI 57398 u", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>1u")
 		want := make([dynamic]Named_Key, context.temp_allocator)
 		for n in 13 ..= 35 do append(&want, Named_Key{fmt.tprintf("F%d", n), fmt.tprintf("\x1b[%du", 57376 + n - 13)})
 		append(&want, Named_Key{"Ctrl+F20", "\x1b[57383;5u"})
 		return keys_are(c, want[:])
 	}},
-	{id = "kkp.media", spec = "media keys are CSI 57428 u … CSI 57440 u", gap = "no media keys in Key", run = proc(c: ^Ctx) -> bool {
+	{id = "kkp.media", spec = "media keys are CSI 57428 u … CSI 57440 u", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>1u")
 		return keys_are(c, {
 			{"MediaPlay", "\x1b[57428u"}, {"MediaPause", "\x1b[57429u"}, {"MediaPlayPause", "\x1b[57430u"},

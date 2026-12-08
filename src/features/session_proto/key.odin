@@ -2,8 +2,9 @@ package feature_session_proto
 
 // Key name parsing for session act and CLI send (W3C KeyboardEvent.key with
 // Ctrl+, Alt+, Shift+, Super+ modifiers): "Enter", "Ctrl+C", "Shift+Tab",
-// "ArrowUp", "F5", "a", "Space"; keypad keys by KeyboardEvent.code: "Numpad1",
-// "NumpadEnter", "NumpadAdd". Parsed into Act_Key.
+// "ArrowUp", "F5", "F13", "a", "Space", "MediaPlayPause", "AudioVolumeUp";
+// keypad keys by KeyboardEvent.code: "Numpad1", "NumpadEnter", "NumpadAdd".
+// Parsed into Act_Key.
 
 import "core:strings"
 import "core:unicode/utf8"
@@ -21,7 +22,17 @@ _KEY_NAMES := [?]struct {
 	{"arrowleft", .Left}, {"left", .Left}, {"arrowright", .Right}, {"right", .Right},
 	{"f1", .F1}, {"f2", .F2}, {"f3", .F3}, {"f4", .F4}, {"f5", .F5}, {"f6", .F6},
 	{"f7", .F7}, {"f8", .F8}, {"f9", .F9}, {"f10", .F10}, {"f11", .F11}, {"f12", .F12},
-	{"contextmenu", .Context_Menu},
+	{"f13", .F13}, {"f14", .F14}, {"f15", .F15}, {"f16", .F16}, {"f17", .F17}, {"f18", .F18},
+	{"f19", .F19}, {"f20", .F20}, {"f21", .F21}, {"f22", .F22}, {"f23", .F23}, {"f24", .F24},
+	{"f25", .F25}, {"f26", .F26}, {"f27", .F27}, {"f28", .F28}, {"f29", .F29}, {"f30", .F30},
+	{"f31", .F31}, {"f32", .F32}, {"f33", .F33}, {"f34", .F34}, {"f35", .F35},
+	{"contextmenu", .Context_Menu}, {"pause", .Pause}, {"printscreen", .Print_Screen},
+	// Media keys, by W3C KeyboardEvent.key ("MediaReverse" has none: Kitty's MEDIA_REVERSE).
+	{"mediaplay", .Media_Play}, {"mediapause", .Media_Pause}, {"mediaplaypause", .Media_Play_Pause},
+	{"mediareverse", .Media_Reverse}, {"mediastop", .Media_Stop}, {"mediafastforward", .Media_Fast_Forward},
+	{"mediarewind", .Media_Rewind}, {"mediatracknext", .Media_Track_Next},
+	{"mediatrackprevious", .Media_Track_Previous}, {"mediarecord", .Media_Record},
+	{"audiovolumedown", .Volume_Down}, {"audiovolumeup", .Volume_Up}, {"audiovolumemute", .Volume_Mute},
 	// The numeric keypad, by W3C KeyboardEvent.code.
 	{"numpad0", .KP_0}, {"numpad1", .KP_1}, {"numpad2", .KP_2}, {"numpad3", .KP_3}, {"numpad4", .KP_4},
 	{"numpad5", .KP_5}, {"numpad6", .KP_6}, {"numpad7", .KP_7}, {"numpad8", .KP_8}, {"numpad9", .KP_9},
