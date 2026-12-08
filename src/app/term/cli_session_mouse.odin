@@ -1,7 +1,9 @@
 package term
 
 // `termctl mouse [id|name] click|scroll <col> <row> [--button left|middle|right] [--up|--down] [--json]`:
-// sends MSG_ACT Act_Mouse to a session when the program has mouse reporting enabled.
+// sends MSG_ACT Act_Mouse to a session: a click when the program has mouse
+// reporting enabled, a wheel step wherever the GUI's wheel would send one
+// (input_encode.wheel_route).
 
 import "core:fmt"
 import "core:strings"
@@ -202,7 +204,8 @@ _mouse_send :: proc(c: ^plat_ipc.Client, opts: Cli_Mouse_Options) -> (u64, int) 
 			row    = opts.row,
 		}
 		gen, err := api.api_act_mouse(c, opts.id, m)
-		if err.kind != .None do return 0, _mouse_fail_exit(err)
+		// The core says why a wheel went nowhere (a view scroll, ?1007 l).
+		if err.kind != .None do return 0, _act_cli_fail_exit(err, "")
 		return gen, 0
 	}
 	press := proto.Act_Mouse{kind = 0, button = opts.button, col = opts.col, row = opts.row}

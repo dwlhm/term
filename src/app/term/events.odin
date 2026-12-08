@@ -359,8 +359,8 @@ app_handle_mouse_wheel :: proc(app: ^Term_App, ev: sdl3.MouseWheelEvent) {
 		sess.scroll_accum -= f32(ticks)
 
 		// A program tracking the mouse gets wheel reports, one on the alternate
-		// screen (less, vim, man) arrow keys: the core decides which (D7).
-		if mouse_protocol_should_handle(sess, is_shift, sid) || parser_ptr.in_alt_screen {
+		// screen (less, vim, man) arrow keys: the core encodes which (D7).
+		if mouse_protocol_wheel_to_program(ie.wheel_modes(parser_ptr), is_shift) {
 			eff_px, eff_py := pane_grid_pad(target_pane.rect, g.row_count, g.col_count, app.layout.metrics.cell_w, app.layout.metrics.cell_h, app.layout.metrics.pane_pad_x, app.layout.metrics.pane_pad_y)
 			at, _ := mouse_protocol_event(sess, .Wheel, 0, mx, my, target_pane.rect, app.layout.metrics.cell_w, app.layout.metrics.cell_h, eff_px, eff_py, 1.0 if ticks > 0 else -1.0, is_shift, is_alt, is_ctrl, sid)
 			_ = sess_feat.session_send_input(sess, sid, ss.Wheel_Input{steps = i16(clamp(ticks, -1000, 1000)), col = at.col, row = at.row, px = at.px, py = at.py, mods = at.mods})

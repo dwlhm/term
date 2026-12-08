@@ -190,6 +190,11 @@ _act_mouse :: proc(
 	   m.row == 0 || int(m.row) > t.rows {
 		return .Bad_Request, "malformed mouse event"
 	}
+	// A wheel goes where the GUI's wheel goes, mouse reporting or not.
+	#partial switch ie.Mouse_Kind(m.kind) {
+	case .Wheel_Up:   return _act_wheel(c, s, true, 1, int(m.row), int(m.col), transmute(ie.Mods)m.mods)
+	case .Wheel_Down: return _act_wheel(c, s, false, 1, int(m.row), int(m.col), transmute(ie.Mods)m.mods)
+	}
 	cw := t.parser.cell_w if t.parser.cell_w > 0 else 1
 	ch := t.parser.cell_h if t.parser.cell_h > 0 else 1
 	ev := ie.Mouse_Event{

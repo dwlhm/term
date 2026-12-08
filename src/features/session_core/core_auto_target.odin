@@ -6,6 +6,7 @@ import "core:fmt"
 import ie "../../core/terminal/input_encode"
 import model "../screen_model"
 import proto "../session_proto"
+import ss "../../../packages/state_sync"
 
 _act_batch_click :: proc(
 	c: ^Core,
@@ -33,15 +34,34 @@ _act_batch_scroll :: proc(
 	s: ^Core_Session,
 	item: proto.Act_Batch_Item,
 ) -> (proto.Fail_Code, string) {
-	t := &s.sess.term
-	if t.parser.mouse_mode == .None {
-		return .Unsupported, fmt.tprintf("session %d does not take the mouse", s.id)
-	}
 	row, col, code, reason := _resolve_target(c, s, item.target)
 	if code != {} do return code, reason
-	kind := ie.Mouse_Kind.Wheel_Up if item.dir == 0 else ie.Mouse_Kind.Wheel_Down
-	for _ in 0 ..< item.count {
-		_encode_mouse(c, s, kind, .None, row, col)
+	return _act_wheel(c, s, item.dir == 0, int(item.count), row, col)
+}
+
+// _act_wheel sends count wheel steps at row, col (1-based) where a real wheel
+// would send them (ie.wheel_route, the GUI's table). Where the wheel scrolls
+// a viewer's view, or sends nothing (?1007 l), nothing is sent and the act is
+// refused with the reason: the view is the viewer's, not the program's input.
+_act_wheel :: proc(c: ^Core, s: ^Core_Session, up: bool, count: int, row, col: int, mods: ie.Mods = {}) -> (proto.Fail_Code, string) {
+	t := &s.sess.term
+	#partial switch ie.wheel_route(ie.wheel_modes(&t.parser)) {
+	case .View:
+		return .Unsupported, fmt.tprintf("session %d: the wheel would scroll the view into history (main screen, no mouse reporting); termctl does not move a viewer's view", s.id)
+	case .None:
+		return .Unsupported, fmt.tprintf("session %d: the alternate screen turned alternate scroll off (?1007 l); the wheel sends nothing", s.id)
+	}
+	cw := t.parser.cell_w if t.parser.cell_w > 0 else 1
+	ch := t.parser.cell_h if t.parser.cell_h > 0 else 1
+	w := ss.Wheel_Input{
+		steps = 1 if up else -1, mods = mods,
+		col = col, row = row,
+		px = (col - 1) * cw + 1, py = (row - 1) * ch + 1,
+	}
+	for _ in 0 ..< count {
+		if core_encode_input(&t.parser, w, &c.act) != .None {
+			return .Unsupported, fmt.tprintf("session %d does not take the wheel", s.id)
+		}
 	}
 	return {}, ""
 }

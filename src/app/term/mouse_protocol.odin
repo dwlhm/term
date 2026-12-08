@@ -25,6 +25,16 @@ mouse_protocol_should_handle :: proc(sess: ^sess_feat.Terminal_Session, is_shift
 	return p != nil && p.mouse_mode != .None
 }
 
+// mouse_protocol_wheel_to_program: the wheel goes to the program (the core
+// encodes it) unless ie.wheel_route, the table termctl mouse scroll shares,
+// leaves it to the view. Shift on the main screen keeps the wheel for the
+// view even when the program tracks the mouse, as it keeps clicks for
+// selection (mouse_protocol_should_handle).
+mouse_protocol_wheel_to_program :: proc(m: ie.Wheel_Modes, is_shift: bool) -> bool {
+	if ie.wheel_route(m) == .View do return false
+	return !is_shift || m.alt_screen
+}
+
 // mouse_protocol_event maps a window mouse event onto the pane's cells; the
 // core encodes it the way the pane's program asked for (D7).
 mouse_protocol_event :: proc(

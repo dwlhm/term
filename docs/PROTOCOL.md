@@ -385,6 +385,10 @@ in `codec_auto.odin`.
   (an embedded `ESC [201~` is dropped), else typed. Mouse: u8 kind (0 press,
   1 release, 2 motion, 3 wheel up, 4 wheel down) · u8 button (0 left,
   1 middle, 2 right, 3 none) · u8 mods · u16 col · u16 row (1-based cells).
+  A wheel goes where the window's wheel goes (`input_encode.wheel_route`):
+  a report when the program tracks the mouse, else cursor up/down on the
+  alternate screen under ?1007; `FAIL` 5 with the reason under ?1007 l and on
+  the main screen, where the wheel would scroll a viewer's view.
 - **Lease.** One connection may hold a session's input. While it does, input
   from anyone else (`ACT`, `SEND`, `SIGNAL`, `SESSION_SIZE`, a history `READ`
   of a full-screen program) gets `FAIL` 5, and what people type in windows is

@@ -79,9 +79,14 @@ SESSION_VERBS := [?]Verb_Help{
 	{
 		"mouse",
 		"[id|name] click|scroll <col> <row> [--button left|middle|right] [--up|--down] [--json]",
-		"Send a mouse click or wheel event to a session with mouse mode enabled",
+		"Send a mouse click or wheel event to a session as a real mouse would",
 		"1-based <col> <row>. Defaults to $TERM_SESSION_ID, left button for click,\n" +
-			"and --down for scroll. Exits 5 when the program does not take the mouse.",
+			"and --down for scroll. click exits 5 when the program does not take the mouse.\n" +
+			"scroll goes where the GUI's wheel goes: a wheel report when the program\n" +
+			"reports the mouse; else on the alternate screen cursor up/down (DECCKM-aware)\n" +
+			"under ?1007 (on by default); exits 5 with the reason when ?1007 l leaves the\n" +
+			"wheel nothing to send, or on the main screen, where the wheel scrolls a\n" +
+			"viewer's view into history (termctl never moves a view).",
 	},
 	{
 		"lease",

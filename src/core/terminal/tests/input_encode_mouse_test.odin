@@ -80,3 +80,29 @@ test_mouse_modes_follow_the_parser :: proc(t: ^testing.T) {
 	testing.expect_value(t, modes.mode, parser.Mouse_Tracking_Mode.Button_Event)
 	testing.expect_value(t, modes.format, parser.Mouse_Format.Sgr)
 }
+
+// The wheel's one decision table, shared by the GUI and the core (termctl
+// mouse scroll, send --scroll): xterm sends a wheel report to a program that
+// tracks the mouse; else, on the alternate screen under alternateScroll
+// (?1007), cursor up/down keys; ?1007 l there sends nothing; on the main
+// screen the wheel scrolls the view.
+@test
+test_wheel_route :: proc(t: ^testing.T) {
+	Case :: struct { mode: parser.Mouse_Tracking_Mode, alt, alt_scroll: bool, want: ie.Wheel_Route }
+	cases := []Case{
+		{.Normal, false, true, .Report},
+		{.X10, true, true, .Report},
+		{.Any_Event, true, false, .Report},
+		{.None, true, true, .Keys},
+		{.None, true, false, .None},
+		{.None, false, true, .View},
+		{.None, false, false, .View},
+	}
+	for c in cases {
+		testing.expectf(t, ie.wheel_route({c.mode, c.alt, c.alt_scroll}) == c.want, "%v", c)
+	}
+	p: parser.Parser
+	parser.parser_init(&p, 4, 10)
+	defer parser.parser_destroy(&p)
+	testing.expect_value(t, ie.wheel_modes(&p), ie.Wheel_Modes{.None, false, parser.ALTERNATE_SCROLL_DEFAULT})
+}

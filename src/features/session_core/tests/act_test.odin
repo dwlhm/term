@@ -186,6 +186,47 @@ test_act_mouse_only_when_reported :: proc(t: ^testing.T) {
 	testing.expect(t, !refused && code == .Bad_Request, "outside the screen")
 }
 
+// A wheel act goes where a real wheel would (ie.wheel_route): a report to a
+// program tracking the mouse, cursor keys to an alternate-screen program under
+// ?1007, nothing under ?1007 l; on the main screen it would scroll a viewer's
+// view, which is no program input, so it is refused.
+@(test)
+test_act_wheel_routes_like_the_gui :: proc(t: ^testing.T) {
+	tiers := tiers_start()
+	v := view_open()
+	alt := echo_open(v, "\\x1b[?1049h")
+	alt_app := echo_open(v, "\\x1b[?1049h\\x1b[?1h")
+	alt_off := echo_open(v, "\\x1b[?1049h\\x1b[?1007l")
+	main_screen := echo_open(v, "")
+	sgr := echo_open(v, "\\x1b[?1049h\\x1b[?1000h\\x1b[?1006h")
+	x10 := echo_open(v, "\\x1b[?1000h")
+	defer { view_close(v); tiers_stop(tiers) }
+
+	WHEEL_UP :: u8(3)
+	WHEEL_DOWN :: u8(4)
+	_, ok := _mouse(alt, {kind = WHEEL_UP, button = 3, col = 3, row = 4})
+	testing.expect(t, ok && echo_received(alt, "\x1b[A"), "alternate screen: wheel up is cursor up")
+	_, ok = _mouse(alt, {kind = WHEEL_DOWN, button = 3, col = 3, row = 4})
+	testing.expect(t, ok && echo_received(alt, "\x1b[B"), "alternate screen: wheel down is cursor down")
+	_, ok = _mouse(alt_app, {kind = WHEEL_UP, button = 3, col = 3, row = 4})
+	testing.expect(t, ok && echo_received(alt_app, "\x1bOA"), "DECCKM cursor keys")
+	code, refused := _mouse(alt_off, {kind = WHEEL_UP, button = 3, col = 3, row = 4})
+	testing.expect(t, !refused && code == .Unsupported, "?1007 l: the wheel sends nothing")
+	code, refused = _mouse(main_screen, {kind = WHEEL_UP, button = 3, col = 3, row = 4})
+	testing.expect(t, !refused && code == .Unsupported, "main screen: the wheel scrolls a view, not the program")
+	_, ok = _mouse(sgr, {kind = WHEEL_UP, button = 3, col = 3, row = 4})
+	testing.expect(t, ok && echo_received(sgr, "\x1b[<64;3;4M"), "mouse tracking wins over alternate scroll")
+	_, ok = _mouse(x10, {kind = WHEEL_DOWN, button = 3, col = 3, row = 4})
+	testing.expect(t, ok && echo_received(x10, "\x1b[Ma#$"), "X10 wheel down report")
+
+	// send --scroll takes the same route.
+	item := []proto.Act_Batch_Item{{kind = .Scroll, target = {kind = .Pos, row = 1, col = 1}, dir = 0, count = 2}}
+	_, _, ok = cli_act(proc(w: ^ipc.Wire_Writer, id: u32, data: rawptr) {
+		proto.enc_act_batch(w, id, (^[]proto.Act_Batch_Item)(data)^)
+	}, alt, &item)
+	testing.expect(t, ok && echo_received(alt, "\x1b[A\x1b[A"), "send --scroll on the alternate screen: cursor keys")
+}
+
 @(test)
 test_act_reports_the_generation_and_refuses_ended_targets :: proc(t: ^testing.T) {
 	tiers := tiers_start()

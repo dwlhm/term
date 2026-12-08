@@ -77,23 +77,25 @@ _encode_key :: proc(p: ^parser.Parser, key: ie.Key_Event, out: ^[dynamic]u8) -> 
 	return .None
 }
 
-// _encode_wheel: wheel steps go to a program that tracks the mouse as wheel
-// reports and, under alternate scroll (?1007), to an alternate-screen program
-// as arrow keys.
+// _encode_wheel: wheel steps go where ie.wheel_route sends them: wheel reports
+// to a program that tracks the mouse, arrow keys to an alternate-screen
+// program under alternate scroll (?1007), else nowhere (.Unsupported).
 @(private = "file")
 _encode_wheel :: proc(p: ^parser.Parser, w: ss.Wheel_Input, out: ^[dynamic]u8) -> ss.Error {
 	steps := abs(int(w.steps))
-	if p.mouse_mode != .None {
+	switch ie.wheel_route(ie.wheel_modes(p)) {
+	case .View, .None:
+		return .Unsupported
+	case .Report:
 		ev := ie.Mouse_Event{kind = .Wheel_Up if w.steps > 0 else .Wheel_Down, button = .None, mods = w.mods, col = w.col, row = w.row, px = w.px, py = w.py}
 		for _ in 0 ..< steps {
 			enc, ok := ie.encode_mouse(ev, ie.mouse_modes(p))
 			if !ok do return .Unsupported
 			append(out, ..enc.bytes[:enc.len])
 		}
-		return .None
+	case .Keys:
+		key := ie.Key_Event{key = .Up if w.steps > 0 else .Down, kind = .Press}
+		for _ in 0 ..< steps do _ = _encode_key(p, key, out)
 	}
-	if !p.in_alt_screen || !p.alternate_scroll_mode do return .Unsupported
-	key := ie.Key_Event{key = .Up if w.steps > 0 else .Down, kind = .Press}
-	for _ in 0 ..< steps do _ = _encode_key(p, key, out)
 	return .None
 }

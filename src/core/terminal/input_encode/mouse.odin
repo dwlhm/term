@@ -41,6 +41,33 @@ mouse_modes :: proc(p: ^parser.Parser) -> Mouse_Modes {
 	return {p.mouse_mode, p.mouse_format}
 }
 
+// Wheel_Route: where a wheel step goes. The one decision table for the GUI's
+// wheel and the core's (termctl mouse scroll, send --scroll).
+Wheel_Route :: enum u8 {
+	View,   // main screen, no mouse tracking: the viewer scrolls its view into history
+	Report, // the program tracks the mouse: a wheel report
+	Keys,   // alternate screen under alternate scroll (?1007): cursor up/down
+	None,   // alternate screen with ?1007 l: nothing
+}
+
+Wheel_Modes :: struct {
+	mouse:            parser.Mouse_Tracking_Mode,
+	alt_screen:       bool,
+	alternate_scroll: bool,
+}
+
+wheel_modes :: proc(p: ^parser.Parser) -> Wheel_Modes {
+	return {p.mouse_mode, p.in_alt_screen, p.alternate_scroll_mode}
+}
+
+// wheel_route follows xterm: mouse tracking wins; else alternateScroll
+// (?1007) turns the wheel into cursor keys on the alternate screen only.
+wheel_route :: proc(m: Wheel_Modes) -> Wheel_Route {
+	if m.mouse != .None do return .Report
+	if !m.alt_screen do return .View
+	return .Keys if m.alternate_scroll else .None
+}
+
 // mouse_reports: the program's tracking mode wants this event.
 mouse_reports :: proc(ev: Mouse_Event, mode: parser.Mouse_Tracking_Mode) -> bool {
 	switch mode {

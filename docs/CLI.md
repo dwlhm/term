@@ -21,7 +21,7 @@ Interacting with another session uses non-invasive reading and atomic sending:
 - `termctl ls` shows `STATE` and, after the older columns, `NAME`, `APP` and `MSG` (the foreground program's own OSC 7501 report); a permission prompt appears as `blocked (permission)`.
 - `termctl read [id|name] --last` retrieves clean command output.
 - `termctl send [id|name] "command" --key Enter` sends input directly to the PTY.
-- `termctl mouse [id|name] click|scroll <col> <row> [--button left|middle|right] [--up|--down]` sends mouse input when the program enables mouse reporting (exits 5 otherwise).
+- `termctl mouse [id|name] click|scroll <col> <row> [--button left|middle|right] [--up|--down]` sends mouse input as a real mouse would. A click needs mouse reporting (exits 5 otherwise). A scroll goes where the GUI's wheel goes (one table, `input_encode.wheel_route`): a wheel report when the program reports the mouse; else, on the alternate screen under `?1007` (on by default), cursor up/down (`CSI A`/`B`, `SS3 A`/`B` under DECCKM). It exits 5 with the reason when `?1007 l` leaves the wheel nothing to send, or on the main screen without mouse reporting, where the wheel scrolls a viewer's view into history: the view belongs to the viewer, so `termctl` never moves it.
 - `termctl lease [id|name] [--pass] [--json]` holds an exclusive input lease in the foreground, streaming lease events until SIGINT/SIGTERM or stdin EOF (releases with flush).
 - `termctl tell [id|name] "task"` asks a session and waits for its answer; a
   worker there takes it with `termctl next` and ends it with
