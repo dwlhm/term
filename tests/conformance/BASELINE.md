@@ -154,7 +154,7 @@ Core 60, outside the baseline.
 | 23 | DL | pass | esctest DLTests 10/10 |
 | 24 | REP | pass | esctest REPTests 4/4 |
 | 25 | modifyOtherKeys | pass | `mok.*` (levels 1 and 2, `CSI 27 ; mod ; code ~`, off and reset) |
-| 26 | CSI u key encoding | pass | `kkp.*` 29/37 (keypad: `kkp.1.keypad`, `kkp.1.keypad-text`, `kkp.8.keypad`, `kkp.10.keypad-release`); the 8 gaps are listed in `input_test.odin` |
+| 26 | CSI u key encoding | pass | `kkp.*` 52/53 (keypad: `kkp.1.keypad`, `kkp.1.keypad-text`, `kkp.8.keypad`, `kkp.10.keypad-release`); the one gap, `kkp.1.ctrl-delete`, deviates by decision |
 | 27 | X10 mouse (?9) | pass | `mouse.9.*` |
 | 28 | Button-event mouse (1002) | pass | `mouse.1002.drag` |
 | 29 | Bracketed paste (2004) | pass | `paste.2004.*` |
@@ -234,7 +234,7 @@ a map.
 
 | pass | gap | none | n/a | total |
 |---|---|---|---|---|
-| 23 | 21 | 48 | 4 | 96 |
+| 26 | 18 | 48 | 4 | 96 |
 
 | # | Feature | Status | Evidence |
 |---|---|---|---|
@@ -251,7 +251,7 @@ a map.
 | 11 | urxvt mouse (1015) | gap | `mouse.1015.urxvt` |
 | 12 | DECLRMM (mode 69) | gap | esctest DECSET_DECLRMM_Tests 4/5; margins also fail CR/BS/NEL/CBT esctests (Core notes) |
 | 13 | UTF-8 mouse (?1005) | gap | `mouse.1005.utf8` |
-| 14 | Kitty keyboard protocol | pass | `kkp.*` push/pop/query/set-modes; flag rows below carry the gaps |
+| 14 | Kitty keyboard protocol | pass | `kkp.*` 52/53: push/pop/query/set-modes, `kkp.push-full-evicts-oldest`, `kkp.screens-separate`; flags in rows 65-69 |
 | 15 | Kitty graphics protocol | pass | `kgp.*` 95/109; sub-rows below carry the gaps |
 | 16 | Sixel graphics | pass | `sixel.*` 11/15 (gaps: `decsdm-80`, `xtsmgraphics`, `1070-private-registers`; `p2-default-fills` by decision) |
 | 17 | Hyperlinks (OSC 8) | pass | `osc8.*` |
@@ -302,11 +302,11 @@ a map.
 | 62 | XTPUSHCOLORS (CSI # P) | none |  |
 | 63 | XTPOPCOLORS (CSI # Q) | none |  |
 | 64 | modifyOtherKeys mode 3 | none | levels 0-2 are cased (`baseline_modern_test.odin`) |
-| 65 | Kitty keyboard flag 1 | pass | `kkp.1.*` (`kkp.1.ctrl-delete` deviates by decision) |
+| 65 | Kitty keyboard flag 1 | pass | `kkp.1.*` incl. `kkp.1.no-text-keys`, `kkp.1.lock-bits-no-text`, `kkp.1.lock-text-stays-text`, `kkp.0.lock-bits-ignored` (`kkp.1.ctrl-delete` deviates by decision) |
 | 66 | Kitty keyboard flag 2 | pass | `kkp.2.*` |
-| 67 | Kitty keyboard flag 4 | gap | `kkp.4.shifted` |
-| 68 | Kitty keyboard flag 8 | gap | `kkp.8.modifier-keys`, `kkp.8.lock-bits`, `kkp.F13-F35`, `kkp.media` |
-| 69 | Kitty keyboard flag 16 | gap | `kkp.16.text` |
+| 67 | Kitty keyboard flag 4 | pass | `kkp.4.shifted`, `kkp.4.no-shift`, `kkp.4.layout-shifted`, `kkp.4.base-layout`, `kkp.4.text-stays-text`, `kkp.28.all` |
+| 68 | Kitty keyboard flag 8 | pass | `kkp.8.*` incl. `kkp.8.modifier-keys`, `kkp.10.modifier-release`, `kkp.3.modifier-keys-silent`, `kkp.8.lock-bits`; `kkp.F13-F35`, `kkp.media` |
+| 69 | Kitty keyboard flag 16 | pass | `kkp.16.text`, `kkp.16.shifted-text`, `kkp.16.keypad-text`, `kkp.16.no-control-text`, `kkp.16.layout-text` |
 | 70 | Kitty graphics: transmit | gap | `kgp.t.indexed-8-16`, `kgp.t.unknown-format-einval`, `kgp.t.image-number`, `kgp.t.file-offset` |
 | 71 | Kitty graphics: display | gap | `kgp.p.cell-offset`, `kgp.p.relative*`, `kgp.p.missing-enoent` |
 | 72 | Kitty graphics: animation | gap | `kgp.c.compose`, `kgp.d.f-frames` |
