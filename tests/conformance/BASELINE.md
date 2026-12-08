@@ -228,13 +228,13 @@ table above covers only the committed tiers.
 
 Targets taken from Rich (decided 2026-12-08), because fish, Neovim, Helix and
 agent TUIs use them directly: XTGETTCAP and DECRQSS (35, 36, done), the kitty
-keyboard protocol and its flags (14, 65-69), and shell integration (19, 21-31,
-95: OSC 133 incl. `;B`, `;P` and `click_events`, OSC 633). The other rows stay
-a map.
+keyboard protocol and its flags (14, 65-69), and shell integration (19-31,
+95: OSC 133 incl. `;B`, `;P` and `click_events`, OSC 633; done but for the GUI
+side of 95). The other rows stay a map.
 
 | pass | gap | none | n/a | total |
 |---|---|---|---|---|
-| 26 | 18 | 48 | 4 | 96 |
+| 35 | 19 | 38 | 4 | 96 |
 
 | # | Feature | Status | Evidence |
 |---|---|---|---|
@@ -256,19 +256,19 @@ a map.
 | 16 | Sixel graphics | pass | `sixel.*` 11/15 (gaps: `decsdm-80`, `xtsmgraphics`, `1070-private-registers`; `p2-default-fills` by decision) |
 | 17 | Hyperlinks (OSC 8) | pass | `osc8.*` |
 | 18 | Text reflow on resize | none | reflow has unit tests (`prompt_resize_test.odin`), no conformance case |
-| 19 | Semantic prompts (OSC 133) | pass | `osc133.*` |
-| 20 | VS Code shell integration (OSC 633) | none | OSC 633 is not handled |
-| 21 | OSC 133;A prompt start | pass | `osc133.prompt` |
-| 22 | OSC 133;B command start | none |  |
-| 23 | OSC 133;C command executed | pass | `osc133.running` |
-| 24 | OSC 133;D command finished | pass | `osc133.finished` |
-| 25 | OSC 133;P properties | none |  |
-| 26 | OSC 633;A | none |  |
-| 27 | OSC 633;B | none |  |
-| 28 | OSC 633;C | none |  |
-| 29 | OSC 633;D | none |  |
-| 30 | OSC 633;E | none |  |
-| 31 | OSC 633;P | none |  |
+| 19 | Semantic prompts (OSC 133) | pass | `shell_integration_test.odin` 36/36: `osc133.*` (A/N/P/B/I/C/D/L, k=, redraw=0, err=, cmdline, cmdline_url); `vt_osc_test.odin` `osc133.*` |
+| 20 | VS Code shell integration (OSC 633) | pass | `osc633.*` (A-D, E with nonce, P;Cwd, unknown properties); F/G/H/I and the Env* properties are ignored |
+| 21 | OSC 133;A prompt start | pass | `osc133.A.prompt-mode`, `osc133.A.fresh-line`, `osc133.A.unknown-options`, `osc133.N.prompt` |
+| 22 | OSC 133;B command start | pass | `osc133.B.input`, `osc133.B.options`, `osc133.I.input` |
+| 23 | OSC 133;C command executed | pass | `osc133.C.output`, `osc133.C.cmdline_url`, `osc133.C.cmdline` |
+| 24 | OSC 133;D command finished | pass | `osc133.D.exit-code`, `osc133.D.no-code`, `osc133.D.cancelled`, `osc133.D.without-A`, `osc133.D.err-*` |
+| 25 | OSC 133;P properties | pass | `osc133.P.prompt`, `osc133.P.continuation`, `osc133.A.k-s` |
+| 26 | OSC 633;A | pass | `osc633.A` |
+| 27 | OSC 633;B | pass | `osc633.B` |
+| 28 | OSC 633;C | pass | `osc633.C` |
+| 29 | OSC 633;D | pass | `osc633.D.exit`, `osc633.D.no-code` |
+| 30 | OSC 633;E | pass | `osc633.E.commandline`, `osc633.E.nonce` (the nonce is not checked: Term sets no `VSCODE_NONCE`, the line is only shown) |
+| 31 | OSC 633;P | pass | `osc633.P.cwd`, `osc633.P.unknown`, `osc633.P.is-property` |
 | 32 | Notifications (OSC 9/777) | pass | `osc9.notify`, `osc777.notify` |
 | 33 | iTerm2 inline images (OSC 1337 File) | gap | `osc1337.file` |
 | 34 | DA3 | none |  |
@@ -332,7 +332,7 @@ a map.
 | 92 | Font size (OSC 7770) | none |  |
 | 93 | Font + window size (OSC 7777) | none |  |
 | 94 | Font ligatures | none | implemented (BUG_BACKLOG baseline B10), no conformance case |
-| 95 | Kitty click events (OSC 133 `click_events`) | none | fish 4.2 sends `133;A;click_events=1` |
+| 95 | Kitty click events (OSC 133 `click_events`) | gap | `osc133.A.click-events*` pass: the core sends a prompt click as `CSI < 0;x;y M` and `termctl mouse click` reaches it; the GUI does not send a plain click there yet (a product decision: it competes with selection and double-click) |
 | 96 | DSR ?996 colour scheme query | pass | `2031.theme-query`, `2031.*` |
 
 ## Out of the baseline
