@@ -1,7 +1,8 @@
 package feature_session_proto
 
 // Key name parsing for session act and CLI send (W3C KeyboardEvent.key with
-// Ctrl+, Alt+, Shift+, Super+ modifiers): "Enter", "Ctrl+C", "Shift+Tab",
+// Ctrl+, Alt+, Shift+, Super+, Hyper+ modifiers; CapsLock+ and NumLock+ say
+// the lock is on): "Enter", "Ctrl+C", "Shift+Tab",
 // "ArrowUp", "F5", "F13", "a", "Space", "MediaPlayPause", "AudioVolumeUp";
 // keypad keys by KeyboardEvent.code: "Numpad1", "NumpadEnter", "NumpadAdd".
 // Parsed into Act_Key.
@@ -27,6 +28,7 @@ _KEY_NAMES := [?]struct {
 	{"f25", .F25}, {"f26", .F26}, {"f27", .F27}, {"f28", .F28}, {"f29", .F29}, {"f30", .F30},
 	{"f31", .F31}, {"f32", .F32}, {"f33", .F33}, {"f34", .F34}, {"f35", .F35},
 	{"contextmenu", .Context_Menu}, {"pause", .Pause}, {"printscreen", .Print_Screen},
+	{"capslock", .Caps_Lock}, {"numlock", .Num_Lock}, {"scrolllock", .Scroll_Lock},
 	// Media keys, by W3C KeyboardEvent.key ("MediaReverse" has none: Kitty's MEDIA_REVERSE).
 	{"mediaplay", .Media_Play}, {"mediapause", .Media_Pause}, {"mediaplaypause", .Media_Play_Pause},
 	{"mediareverse", .Media_Reverse}, {"mediastop", .Media_Stop}, {"mediafastforward", .Media_Fast_Forward},
@@ -53,6 +55,9 @@ parse_key :: proc(name: string) -> (k: Act_Key, ok: bool) {
 		case "alt", "option":        mods += {.Alt}
 		case "shift":                mods += {.Shift}
 		case "super", "cmd", "meta": mods += {.Super}
+		case "hyper":                mods += {.Hyper}
+		case "capslock":             mods += {.Caps_Lock} // the lock is on
+		case "numlock":              mods += {.Num_Lock}
 		case: return {}, false
 		}
 		rest = rest[plus + 1:]

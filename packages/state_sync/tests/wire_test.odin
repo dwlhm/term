@@ -244,6 +244,25 @@ test_ss23_input_round_trip :: proc(t: ^testing.T) {
 	testing.expect(t, !ok, "an unknown input kind is refused")
 }
 
+// A key's high modifier bits (hyper, meta, caps lock, num lock) are a tail
+// field: the mods byte an older core reads stays within 0xF, and a key from
+// an older viewer (no tail) decodes with the low bits only.
+@(test)
+test_key_high_mods_tail :: proc(t: ^testing.T) {
+	out := make([dynamic]u8, context.temp_allocator)
+	key := ie.Key_Event{key = .Char, char = 'a', mods = {.Ctrl, .Caps_Lock, .Num_Lock, .Hyper}, kind = .Press}
+	wire.encode_input(key, 0, &out)
+	// kind · u32 len · u8 key · u32 char · u8 mods · u8 kind · tail u8
+	if !testing.expect_value(t, len(out), 1 + 4 + 8) do return
+	testing.expect_value(t, out[10], u8(0x4)) // the old mods byte: ctrl only
+	back, _, ok := wire.decode_input(out[:])
+	testing.expect(t, ok && back.(ie.Key_Event).mods == key.mods, "all bits come back")
+
+	old := []u8{1, 7, 0, 0, 0, 1, 'a', 0, 0, 0, 0x5, 1} // an older viewer's Shift+Ctrl+a
+	back, _, ok = wire.decode_input(old)
+	testing.expect(t, ok && back.(ie.Key_Event).mods == {.Shift, .Ctrl}, "a key without the tail decodes")
+}
+
 @(test)
 test_ss23_stream_messages :: proc(t: ^testing.T) {
 	stream := make([dynamic]u8, context.temp_allocator)

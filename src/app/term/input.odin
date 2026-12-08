@@ -47,6 +47,9 @@ _SDL_KEYS := [?]struct {
 sdl_key_event :: proc(key: sdl3.Keycode, mod: sdl3.Keymod, kind: ie.Key_Event_Kind) -> (ev: ie.Key_Event, ok: bool) {
 	ev.kind = kind
 	ev.mods = sdl_mods(mod)
+	// The lock state rides with keys only (Kitty modifier bits 64/128).
+	if mod & sdl3.KMOD_CAPS != sdl3.KMOD_NONE do ev.mods += {.Caps_Lock}
+	if mod & sdl3.KMOD_NUM != sdl3.KMOD_NONE do ev.mods += {.Num_Lock}
 	// Character keycodes are their unshifted ASCII value (letters lowercase).
 	if key >= 0x20 && key <= 0x7E {
 		ev.key, ev.char = .Char, rune(key)

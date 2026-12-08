@@ -59,8 +59,9 @@ core_key_modes :: proc(p: ^parser.Parser) -> ie.Key_Modes {
 }
 
 // _encode_key: a key with no escape form is typed text when it is a character
-// (a keypad key types its character) with at most Shift, and silent when it is
-// a release the program did not ask to hear about.
+// (a keypad key types its character) with at most Shift and the locks (Caps
+// Lock or Shift makes a letter uppercase, not both), and silent when it is a
+// release the program did not ask to hear about.
 @(private = "file")
 _encode_key :: proc(p: ^parser.Parser, key: ie.Key_Event, out: ^[dynamic]u8) -> ss.Error {
 	if enc, ok := ie.encode_key(key, core_key_modes(p)); ok {
@@ -69,9 +70,9 @@ _encode_key :: proc(p: ^parser.Parser, key: ie.Key_Event, out: ^[dynamic]u8) -> 
 	}
 	ev := ie.keypad_equivalent(key)
 	if ev.kind == .Release do return .None
-	if ev.key != .Char || ev.mods - {.Shift} != {} do return .Unsupported
+	if ev.key != .Char || ev.mods - {.Shift} - ie.LOCK_MODS != {} do return .Unsupported
 	ch := ev.char
-	if .Shift in ev.mods && ch >= 'a' && ch <= 'z' do ch -= 'a' - 'A'
+	if (.Shift in ev.mods) != (.Caps_Lock in ev.mods) && ch >= 'a' && ch <= 'z' do ch -= 'a' - 'A'
 	b, n := utf8.encode_rune(ch)
 	append(out, ..b[:n])
 	return .None

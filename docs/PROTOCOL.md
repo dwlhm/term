@@ -318,7 +318,7 @@ grid: for that surface):
 
 | record | body |
 |---|---|
-| 1 key | u8 key · u32 char · u8 mods (bit 0 shift, 1 alt, 2 ctrl, 3 super) · u8 kind (1 press, 2 repeat, 3 release). key: 0 none, 1 a character (char: its unshifted lowercase value), 2 enter, 3 tab, 4 backspace, 5 escape, 6 insert, 7 delete, 8 home, 9 end, 10 page up, 11 page down, 12 up, 13 down, 14 left, 15 right, 16–27 F1–F12, 28 caps lock, 29 scroll lock, 30 num lock, 31 print screen, 32 pause, 33 menu, 34–43 keypad 0–9, 44 keypad decimal, 45 divide, 46 multiply, 47 subtract, 48 add, 49 enter, 50 equal, 51 separator (comma), 52–74 F13–F35, 75 media play, 76 pause, 77 play/pause, 78 reverse, 79 stop, 80 fast forward, 81 rewind, 82 next track, 83 previous track, 84 record, 85 volume down, 86 volume up, 87 mute. A core that predates a key refuses the input |
+| 1 key | u8 key · u32 char · u8 mods (bit 0 shift, 1 alt, 2 ctrl, 3 super) · u8 kind (1 press, 2 repeat, 3 release) · tail: u8 more mods (bit 0 hyper, 1 meta, 2 caps lock on, 3 num lock on; a core before it refuses a mods byte above 0xF, so these never go there; absent: none). key: 0 none, 1 a character (char: its unshifted lowercase value), 2 enter, 3 tab, 4 backspace, 5 escape, 6 insert, 7 delete, 8 home, 9 end, 10 page up, 11 page down, 12 up, 13 down, 14 left, 15 right, 16–27 F1–F12, 28 caps lock, 29 scroll lock, 30 num lock, 31 print screen, 32 pause, 33 menu, 34–43 keypad 0–9, 44 keypad decimal, 45 divide, 46 multiply, 47 subtract, 48 add, 49 enter, 50 equal, 51 separator (comma), 52–74 F13–F35, 75 media play, 76 pause, 77 play/pause, 78 reverse, 79 stop, 80 fast forward, 81 rewind, 82 next track, 83 previous track, 84 record, 85 volume down, 86 volume up, 87 mute. A core that predates a key refuses the input |
 | 2 mouse | u8 kind (0 press, 1 release, 2 motion) · u8 button (0 left, 1 middle, 2 right, 3 none) · u8 mods · u32 col · u32 row (1-based cells) · u32 px · u32 py (1-based pixels, used only when the program asked for SGR pixels; else 0) |
 | 3 wheel | i16 steps (positive = up) · u8 mods · u32 col · u32 row · u32 px · u32 py |
 | 4 paste | str text |
@@ -377,7 +377,8 @@ in `codec_auto.odin`.
   at that moment (DECCKM, Kitty flags, ?2004, mouse mode and format), the same
   encoder the window uses. Keys: u32 n (1..64) + n × (u8 key · u32 char ·
   u8 mods); key and mods are `core/terminal/input_encode` `Key` and `Mods`
-  (1 Shift, 2 Alt, 4 Ctrl, 8 Super), char is printable ASCII for `Key.Char`;
+  (1 Shift, 2 Alt, 4 Ctrl, 8 Super, 16 Hyper, 32 Meta, 64 Caps Lock on,
+  128 Num Lock on; a core before the last four refuses them), char is printable ASCII for `Key.Char`;
   each key is a tap (press, then release when the program reports releases).
   Text: bool paste · str (1 byte..64 KiB). Typed text is one key tap per
   character (`\n` Enter, `\t` Tab, an uppercase letter is Shift + the

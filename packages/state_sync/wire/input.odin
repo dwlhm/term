@@ -25,7 +25,9 @@ encode_input :: proc(input: ss.Input, grid: ss.Grid_Id, out: ^[dynamic]u8) {
 	switch e in input {
 	case ie.Key_Event:
 		at := begin_record(w, IN_KEY)
-		put_u8(w, u8(e.key)); put_u32(w, u32(e.char)); put_u8(w, transmute(u8)e.mods); put_u8(w, u8(e.kind))
+		mods := transmute(u8)e.mods
+		put_u8(w, u8(e.key)); put_u32(w, u32(e.char)); put_u8(w, mods & 0xF); put_u8(w, u8(e.kind))
+		put_u8(w, mods >> 4) // tail field: hyper, meta, caps lock, num lock (a core before them refuses mods > 0xF)
 		end_record(w, at)
 	case ie.Mouse_Event:
 		at := begin_record(w, IN_MOUSE)
@@ -86,6 +88,7 @@ decode_input :: proc(msg: []u8) -> (input: ss.Input, grid: ss.Grid_Id, ok: bool)
 	case IN_KEY:
 		k, ch, mods, kind := ipc.wr_u8(&b), ipc.wr_u32(&b), ipc.wr_u8(&b), ipc.wr_u8(&b)
 		if k > u8(max(ie.Key)) || kind < 1 || kind > 3 || mods > 0xF do return nil, 0, false
+		if b.off < len(b.buf) do mods |= (ipc.wr_u8(&b) & 0xF) << 4 // tail field: the high modifier bits
 		input = ie.Key_Event{key = ie.Key(k), char = rune(ch), mods = transmute(ie.Mods)mods, kind = ie.Key_Event_Kind(kind)}
 	case IN_MOUSE:
 		kind, button, mods := ipc.wr_u8(&b), ipc.wr_u8(&b), ipc.wr_u8(&b)

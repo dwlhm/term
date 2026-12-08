@@ -41,6 +41,13 @@ test_sdl_key_mapping :: proc(t: ^testing.T) {
 	testing.expect_value(t, _sdl(sdl3.K_F13, sdl3.KMOD_NONE, 1), "\x1b[57376u")
 	testing.expect_value(t, _sdl(sdl3.K_MUTE, sdl3.KMOD_NONE, 1), "\x1b[57440u")
 	testing.expect_value(t, _sdl(sdl3.K_F13, sdl3.KMOD_NONE), "<none>") // no legacy form: Term sends nothing
+
+	// The lock state rides with keys: Kitty bits 64/128, nothing in legacy forms.
+	ev, ok = sdl_key_event(sdl3.K_A, sdl3.KMOD_CAPS | sdl3.KMOD_NUM | sdl3.KMOD_LCTRL, .Press)
+	testing.expect(t, ok && ev.mods == {.Ctrl, .Caps_Lock, .Num_Lock})
+	testing.expect_value(t, _sdl(sdl3.K_A, sdl3.KMOD_CAPS, 8), "\x1b[97;65u")
+	testing.expect_value(t, _sdl(sdl3.K_A, sdl3.KMOD_CAPS | sdl3.KMOD_LCTRL), "\x01")
+	testing.expect_value(t, _sdl(sdl3.K_UP, sdl3.KMOD_NUM), "\x1b[A")
 }
 
 // The keypad in numeric mode types its characters through text input (the

@@ -202,12 +202,12 @@ KITTY_KEYBOARD_CASES := [?]Case{
 	// the key event occurs, i.e. ... the lock (for caps lock/num lock) is
 	// enabled, the key event must have the bit for that modifier set."
 	{id = "kkp.8.lock-bits", spec = "flag 8: Caps Lock adds 64, Num Lock 128 to the modifiers (CSI 97;65 u, CSI 57400;129 u)",
-	 gap = "Mods has no lock bits", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>8u")
 		return keys_are(c, {{"CapsLock+a", "\x1b[97;65u"}, {"NumLock+Numpad1", "\x1b[57400;129u"}, {"CapsLock+Shift+Enter", "\x1b[13;66u"}})
 	}},
 	{id = "kkp.1.lock-bits-no-text", spec = "flag 1: keys without text carry the lock bits (CSI 27;65 u, CSI 97;69 u, CSI 1;65 A)",
-	 gap = "Mods has no lock bits", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>1u")
 		return keys_are(c, {{"CapsLock+Escape", "\x1b[27;65u"}, {"CapsLock+Ctrl+a", "\x1b[97;69u"}, {"CapsLock+ArrowUp", "\x1b[1;65A"}})
 	}},
@@ -215,14 +215,14 @@ KITTY_KEYBOARD_CASES := [?]Case{
 	// keys"; Enter, Tab and Backspace "still generate the same bytes as in
 	// legacy mode".
 	{id = "kkp.1.lock-text-stays-text", spec = "flag 1: lock modifiers alone leave text keys, Enter, Tab and Backspace as they are",
-	 gap = "Mods has no lock bits", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>1u")
 		return keys_are(c, {{"NumLock+a", "a"}, {"CapsLock+a", "A"}, {"CapsLock+Enter", "\r"}, {"NumLock+Tab", "\t"}, {"CapsLock+Backspace", "\x7f"}})
 	}},
 	// Legacy functional keys: "lock keys (such as Num lock and Caps lock) are
 	// not encoded as the legacy mode has no encoding for them".
 	{id = "kkp.0.lock-bits-ignored", spec = "legacy mode: lock modifiers change no bytes (CSI A, CSI 1;5 A, 0x01)",
-	 gap = "Mods has no lock bits", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		return keys_are(c, {{"CapsLock+ArrowUp", "\x1b[A"}, {"NumLock+Ctrl+ArrowUp", "\x1b[1;5A"}, {"CapsLock+Ctrl+a", "\x01"}})
 	}},
 	// "Disambiguate escape codes": "all non text keypad keys will be reported

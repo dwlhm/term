@@ -70,13 +70,23 @@ Key :: enum u8 {
 	Volume_Mute,
 }
 
+// Mod: the bits are the Kitty keyboard protocol's modifier bits (shift 1 …
+// num_lock 128). Hyper and Meta are X11/Wayland modifiers; Caps_Lock and
+// Num_Lock say the lock is on. Only the Kitty forms report the last four:
+// legacy bytes have no field for them (LOCK_MODS are dropped there).
 Mod :: enum u8 {
 	Shift,
 	Alt,
 	Ctrl,
 	Super,
+	Hyper,
+	Meta,
+	Caps_Lock,
+	Num_Lock,
 }
 Mods :: bit_set[Mod; u8]
+
+LOCK_MODS :: Mods{.Caps_Lock, .Num_Lock}
 
 Key_Event_Kind :: enum u8 {
 	Press   = 1,
@@ -109,8 +119,14 @@ key_modes :: proc(p: ^parser.Parser) -> Key_Modes {
 // encode_key renders ev for a program in modes. ok = false: the key has no
 // byte form here (a plain character is text input, a release without Kitty
 // event reporting is silent).
-encode_key :: proc(ev: Key_Event, modes: Key_Modes) -> (res: Encoded, ok: bool) {
+encode_key :: proc(full: Key_Event, modes: Key_Modes) -> (res: Encoded, ok: bool) {
 	flags := modes.kitty_flags
+	// Lock modifiers decide nothing: they reach only the Kitty forms, which
+	// encode `full` ("If a modifier is active ... the key event must have the
+	// bit"); every decision and legacy form sees the key without them ("lock
+	// keys ... are not encoded as the legacy mode has no encoding for them").
+	ev := full
+	ev.mods -= LOCK_MODS
 	// A functional key keeps its legacy form under Kitty flags, now with its
 	// modifiers and event type. Term's own line-editing bindings (Cmd+Left,
 	// Ctrl+Delete …) still win; their release sends nothing.
@@ -119,21 +135,20 @@ encode_key :: proc(ev: Key_Event, modes: Key_Modes) -> (res: Encoded, ok: bool) 
 			if ev.kind == .Release do return {}, false
 		} else {
 			if ev.kind == .Release && flags & KITTY_KBD_EVENT_TYPES == 0 do return {}, false
-			if r, legacy_ok := _encode_kitty_legacy(ev, flags); legacy_ok do return r, true
+			if r, legacy_ok := _encode_kitty_legacy(full, flags); legacy_ok do return r, true
 		}
 	}
 	if ev.kind == .Release && (flags & KITTY_KBD_EVENT_TYPES == 0 || !kitty_should_encode(ev, flags)) {
 		return {}, false
 	}
 	if flags != 0 && kitty_should_encode(ev, flags) {
-		if r, kitty_ok := _encode_kitty(ev, flags); kitty_ok do return r, true
+		if r, kitty_ok := _encode_kitty(full, flags); kitty_ok do return r, true
 	}
 
 	// A keypad key without a CSI u form: SS3 in application mode when
 	// unmodified (ctlseqs VT220 keypad, Application column; the Kitty flags
 	// replace it), else the key it stands for, as the Numeric column and
 	// Kitty's legacy encoding have it.
-	ev := ev
 	if final := _keypad_ss3_final(ev.key); final != 0 {
 		if modes.keypad_app && flags == 0 && ev.mods == {} {
 			res.bytes[0], res.bytes[1], res.bytes[2], res.len = 0x1b, 'O', final, 3

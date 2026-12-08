@@ -41,14 +41,12 @@ _KITTY_FUNCTIONAL_CODES := [Key]int {
 	.Volume_Down = 57438, .Volume_Up = 57439, .Volume_Mute = 57440,
 }
 
+// _kitty_modifiers: the modifier field, 1 + the bits (Mods has the
+// protocol's bit order: shift 1, alt 2, ctrl 4, super 8, hyper 16, meta 32,
+// caps_lock 64, num_lock 128).
 @(private = "file")
 _kitty_modifiers :: proc(mods: Mods) -> int {
-	result := 1
-	if .Shift in mods do result += 1
-	if .Alt in mods do result += 2
-	if .Ctrl in mods do result += 4
-	if .Super in mods do result += 8
-	return result
+	return 1 + int(transmute(u8)mods)
 }
 
 // _kitty_key_code: an ASCII codepoint for character keys (lowercase,
@@ -68,7 +66,8 @@ _kitty_key_code :: proc(ev: Key_Event) -> (code: int, ok: bool) {
 
 // kitty_should_encode reports whether a key must be expressed as a CSI u
 // sequence instead of its legacy bytes. It also decides whether a release is
-// reported at all: legacy bytes have no event field.
+// reported at all: legacy bytes have no event field. Lock modifiers never
+// decide it (encode_key passes ev without them).
 kitty_should_encode :: proc(ev: Key_Event, flags: u8) -> bool {
 	// Functional keys with an unambiguous legacy encoding must always use it:
 	// kitty's own encoder keeps them in the legacy form (CSI 1;mods A,
@@ -87,7 +86,7 @@ kitty_should_encode :: proc(ev: Key_Event, flags: u8) -> bool {
 
 	// Under disambiguate mode (flag 1), printable keys with Shift alone produce
 	// plain text (e.g. Shift+; -> ':' or Shift+a -> 'A') and are not ambiguous.
-	if ev.mods & {.Ctrl, .Alt, .Super} == {} && key_is_printable(ev) do return false
+	if ev.mods - {.Shift} == {} && key_is_printable(ev) do return false
 
 	_, ok := _kitty_key_code(ev)
 	return ok
