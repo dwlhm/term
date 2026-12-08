@@ -256,14 +256,17 @@ _parser_report_mode :: proc(p: ^Parser, mode: int) {
 // CSI < n u when an application exits, so a nested editor never leaves the shell
 // with keyboard flags it never asked for.
 
+// parser_kitty_keyboard_push pushes flags; on a full stack the oldest entry
+// is evicted (spec: "If a push request is received and the stack is full, the
+// oldest entry from the stack must be evicted").
 parser_kitty_keyboard_push :: proc(p: ^Parser, flags: u8) {
 	if p == nil do return
-	if int(p.kbd_depth) < len(p.kbd_flags) {
-		p.kbd_flags[p.kbd_depth] = flags
-		p.kbd_depth += 1
-	} else {
-		p.kbd_flags[len(p.kbd_flags) - 1] = flags
+	if int(p.kbd_depth) == len(p.kbd_flags) {
+		copy(p.kbd_flags[:], p.kbd_flags[1:])
+		p.kbd_depth -= 1
 	}
+	p.kbd_flags[p.kbd_depth] = flags
+	p.kbd_depth += 1
 }
 
 parser_kitty_keyboard_pop :: proc(p: ^Parser, count: int) {

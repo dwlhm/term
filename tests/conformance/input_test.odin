@@ -62,7 +62,7 @@ KITTY_KEYBOARD_CASES := [?]Case{
 		return expect_reply(c, "\x1b[?u", "\x1b[?1u")
 	}},
 	{id = "kkp.push-full-evicts-oldest", spec = "a push onto a full stack evicts the oldest entry (Progressive enhancement: \"If a push request is received and the stack is full, the oldest entry from the stack must be evicted\")",
-	 gap = "a push onto a full stack overwrites the newest entry", run = proc(c: ^Ctx) -> bool {
+	 run = proc(c: ^Ctx) -> bool {
 		// 20 pushes (flags 1..20) outgrow any stack shorter than 20; with
 		// eviction one pop leaves the 19th push, however long the stack is.
 		for f in 1 ..= 20 do feed(c, fmt.tprintf("\x1b[>%du", f))
