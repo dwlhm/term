@@ -67,6 +67,24 @@ README sudah dikoreksi untuk tidak mengklaim fitur ini. Jangan tambahkan klaim s
 
 ## C. Technical debt
 
+Temuan saat memperbaiki segfault `test_ss33_model_versions` (2026-12-08):
+
+- **`program_flow_test` masih bisa flaky.** Core keluar karena idle 100 ms di
+  antara dua fase test (override `TERM_CORE_GRACE_MS` di
+  `src/features/session_core/tests/tiers.odin`). Kelasnya sama dengan ss33,
+  tapi terjadi setelah klien pertama, jadi perbaikan masa tunggu awal
+  (`c7233cf`) tidak menutupnya.
+- **Sekitar 55 file test memakai `view_open()` tanpa cek nil.** Akibatnya
+  kegagalan setup muncul sebagai SEGV, bukan assertion yang jelas.
+- **`client_connect` membocorkan buffernya saat gagal**
+  (`src/features/session_client/client.odin`, sekitar baris 72-75).
+- **Branch `kompas/segv1` (`db993fa`) belum di-merge.** Isinya fix UAF
+  poll-wake saat teardown (`core_request_stop` menulis ke `Poll_Set` yang
+  sudah dibebaskan). Race-nya tampaknya masih ada di `main`, dan fix itu
+  sengaja membiarkan satu fd bocor per poll set, jadi perlu ditinjau ulang
+  sebelum di-merge.
+
+
 1. `make test` selalu rebuild semua harness (lambat); pertimbangkan target incremental.
 2. Terminal menyimpan pointer ke dirinya sendiri (`parser.user_data`), sehingga struct
    `Terminal` **tidak boleh di-copy setelah `terminal_init`**. Saat ini aman karena
