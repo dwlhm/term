@@ -1,4 +1,4 @@
-package state_sync_tests
+package terminal_tests
 
 // A history row the core sends again with a new gen replaces the one the
 // mirror holds (as the core's own and the GUI's Cell_Mirror do): a line that
@@ -6,9 +6,9 @@ package state_sync_tests
 
 import "core:strings"
 import "core:testing"
-import ss ".."
-import build "../build"
-import terminal "../../../src/core/terminal"
+import ss "../../../../packages/state_sync"
+import build "../../../../packages/state_sync/build"
+import terminal "../"
 
 @(private = "file")
 _text :: proc(row: ss.Row) -> string {

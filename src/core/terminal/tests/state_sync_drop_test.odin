@@ -1,13 +1,13 @@
-package state_sync_tests
+package terminal_tests
 
 // Frames dropped with a slow viewer's backlog never reach it, so it never
 // acknowledges them: once their loss is recorded they are not in flight, and
 // the core keeps sending (a new epoch), however many were lost.
 
 import "core:testing"
-import ss ".."
-import build "../build"
-import terminal "../../../src/core/terminal"
+import ss "../../../../packages/state_sync"
+import build "../../../../packages/state_sync/build"
+import terminal "../"
 
 @(test)
 test_frames_lost_with_a_backlog_are_not_in_flight :: proc(t: ^testing.T) {

@@ -3,22 +3,17 @@ package state_sync_tests
 // A mirror holds no more than a core can describe: the main grid plus at most
 // MAX_SURFACES surfaces whose cells fit MAX_SURFACE_CELL_BUDGET together. A
 // frame describing more is refused whole, like a stale one, so a few bytes on
-// the wire never make the mirror allocate gigabytes.
+// the wire never make the mirror allocate gigabytes. That these bounds equal
+// the core's is checked where both are in reach:
+// src/core/terminal/tests/state_sync_mirror_bound_test.odin.
 
 import "core:testing"
 import ss ".."
-import terminal "../../../src/core/terminal"
 
 @(private = "file")
 _mirror :: proc(t: ^testing.T) -> (m: ss.Screen_Mirror, ok: bool) {
 	err := ss.mirror_init(&m, ss.History_Budget{0, ss.DEFAULT_HISTORY_MAX})
 	return m, testing.expect_value(t, err, ss.Error.None)
-}
-
-@(test)
-test_mirror_bounds_match_the_core :: proc(t: ^testing.T) {
-	testing.expect_value(t, ss.MIRROR_MAX_GRIDS, 1 + terminal.MAX_SURFACES)
-	testing.expect_value(t, ss.MIRROR_SURFACE_CELLS, terminal.MAX_SURFACE_CELL_BUDGET)
 }
 
 @(test)
