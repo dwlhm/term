@@ -228,7 +228,7 @@ table above covers only the committed tiers.
 
 | pass | gap | none | n/a | total |
 |---|---|---|---|---|
-| 21 | 23 | 48 | 4 | 96 |
+| 23 | 21 | 48 | 4 | 96 |
 
 | # | Feature | Status | Evidence |
 |---|---|---|---|
@@ -266,8 +266,8 @@ table above covers only the committed tiers.
 | 32 | Notifications (OSC 9/777) | pass | `osc9.notify`, `osc777.notify` |
 | 33 | iTerm2 inline images (OSC 1337 File) | gap | `osc1337.file` |
 | 34 | DA3 | none |  |
-| 35 | DECRQSS | gap | `decrqss.*`; esctest DECRQSSTests 3/14 (in progress) |
-| 36 | XTGETTCAP | gap | `xtgettcap.*` (in progress) |
+| 35 | DECRQSS | pass | `decrqss.*` 13/13 (SGR, DECSCUSR, DECSTBM, DECSLRM; others answer `0$r`) |
+| 36 | XTGETTCAP | pass | `xtgettcap.*` 27/27 (`device_query_test.odin`) |
 | 37 | XTVERSION | pass | `xtversion.form`, `xtversion.real-version` |
 | 38 | TERM_FEATURES | none | iTerm2's feature-reporting env/sequence |
 | 39 | CSI 14 t window size in pixels | none | implemented (`parser/csi.odin` XTWINOPS 14), no case |
