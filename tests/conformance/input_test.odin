@@ -5,6 +5,7 @@ package conformance
 //   xterm mouse (1000/1002/1003/1006/1016) and bracketed paste (2004) —
 //   https://invisible-island.net/xterm/ctlseqs/ctlseqs.html
 
+import "core:fmt"
 import "core:testing"
 import terminal "../../src/core/terminal"
 import ie "../../src/core/terminal/input_encode"
@@ -60,6 +61,14 @@ KITTY_KEYBOARD_CASES := [?]Case{
 		feed(c, "\x1b[>3u\x1b[?1049l")
 		return expect_reply(c, "\x1b[?u", "\x1b[?1u")
 	}},
+	{id = "kkp.push-full-evicts-oldest", spec = "a push onto a full stack evicts the oldest entry (Progressive enhancement: \"If a push request is received and the stack is full, the oldest entry from the stack must be evicted\")",
+	 gap = "a push onto a full stack overwrites the newest entry", run = proc(c: ^Ctx) -> bool {
+		// 20 pushes (flags 1..20) outgrow any stack shorter than 20; with
+		// eviction one pop leaves the 19th push, however long the stack is.
+		for f in 1 ..= 20 do feed(c, fmt.tprintf("\x1b[>%du", f))
+		feed(c, "\x1b[<u")
+		return expect_reply(c, "\x1b[?u", "\x1b[?19u")
+	}},
 
 	// --- Flag 1: disambiguate --------------------------------------------
 	{id = "kkp.1.escape", spec = "Esc is CSI 27 u", run = proc(c: ^Ctx) -> bool {
@@ -101,6 +110,15 @@ KITTY_KEYBOARD_CASES := [?]Case{
 	{id = "kkp.1.ctrl-f3", spec = "F3 is CSI 13;mods ~ (no CSI R form)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>1u")
 		return key_is(c, key(c, .F3, 0, {.Ctrl}), "\x1b[13;5~")
+	}},
+	// Disambiguate: "all key events that do not generate text are represented
+	// in one of the following two forms: CSI number; modifier u, CSI 1;
+	// modifier [~ABCDEFHPQS]" (functional key table: PRINT_SCREEN 57361,
+	// PAUSE 57362, MENU 57363). Lock keys count as modifier keys (flag 8).
+	{id = "kkp.1.no-text-keys", spec = "flag 1: an unmodified key without text is CSI code u (Pause 57362, PrintScreen 57361, Menu 57363)",
+	 gap = "flag 1 encodes these keys only with a modifier", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>1u")
+		return keys_are(c, {{"Pause", "\x1b[57362u"}, {"PrintScreen", "\x1b[57361u"}, {"ContextMenu", "\x1b[57363u"}})
 	}},
 	{id = "kkp.1.ctrl-delete", gap = "Term binds Ctrl+Delete to ^W (word rubout); the binding wins over the protocol", spec = "Delete is CSI 3;mods ~", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>1u")
@@ -154,8 +172,59 @@ KITTY_KEYBOARD_CASES := [?]Case{
 		feed(c, "\x1b[>8u")
 		return key_is(c, key(c, .Caps_Lock), "\x1b[57358u")
 	}},
-	{id = "kkp.8.modifier-keys", spec = "modifier keys report (LEFT_SHIFT 57441 …)", gap = "no modifier keys in Key", run = nil},
-	{id = "kkp.8.lock-bits", spec = "caps/num lock modifier bits 64/128", gap = "Mods has no lock bits", run = nil},
+	// Report all keys: "with this mode, events for pressing modifier keys are
+	// reported" (LEFT_SHIFT 57441 … RIGHT_META 57452, ISO_LEVEL3_SHIFT 57453,
+	// ISO_LEVEL5_SHIFT 57454). Modifiers: "when pressing the LEFT_CONTROL key,
+	// the ctrl bit must be set and when releasing it, it must be reset";
+	// hyper is bit 16.
+	{id = "kkp.8.modifier-keys", spec = "flag 8: a modifier key's press is CSI code ; mods u with its own bit set (LEFT_SHIFT 57441 …)",
+	 gap = "no modifier keys in Key", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>8u")
+		return keys_are(c, {
+			{"ShiftLeft", "\x1b[57441;2u"}, {"ControlLeft", "\x1b[57442;5u"}, {"AltLeft", "\x1b[57443;3u"},
+			{"SuperLeft", "\x1b[57444;9u"}, {"HyperLeft", "\x1b[57445;17u"},
+			{"ShiftRight", "\x1b[57447;2u"}, {"ControlRight", "\x1b[57448;5u"}, {"AltRight", "\x1b[57449;3u"},
+			{"SuperRight", "\x1b[57450;9u"}, {"HyperRight", "\x1b[57451;17u"},
+			{"AltGraph", "\x1b[57453u"}, {"Level5Shift", "\x1b[57454u"},
+		})
+	}},
+	{id = "kkp.10.modifier-release", spec = "flags 8+2: releasing the only Shift resets its bit: CSI 57441;1:3 u",
+	 gap = "no modifier keys in Key", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>10u")
+		return keys_are(c, {{"ShiftLeft", "\x1b[57441;1:3u"}}, kind = .Release)
+	}},
+	{id = "kkp.3.modifier-keys-silent", spec = "without flag 8 a modifier key sends nothing, held modifiers or not",
+	 gap = "no modifier keys in Key", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>3u")
+		return keys_are(c, {{"ShiftLeft", ""}, {"Ctrl+ShiftLeft", ""}, {"Alt+ControlRight", ""}})
+	}},
+	// Modifiers: caps_lock 64, num_lock 128; "If a modifier is active when
+	// the key event occurs, i.e. ... the lock (for caps lock/num lock) is
+	// enabled, the key event must have the bit for that modifier set."
+	{id = "kkp.8.lock-bits", spec = "flag 8: Caps Lock adds 64, Num Lock 128 to the modifiers (CSI 97;65 u, CSI 57400;129 u)",
+	 gap = "Mods has no lock bits", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>8u")
+		return keys_are(c, {{"CapsLock+a", "\x1b[97;65u"}, {"NumLock+Numpad1", "\x1b[57400;129u"}, {"CapsLock+Shift+Enter", "\x1b[13;66u"}})
+	}},
+	{id = "kkp.1.lock-bits-no-text", spec = "flag 1: keys without text carry the lock bits (CSI 27;65 u, CSI 97;69 u, CSI 1;65 A)",
+	 gap = "Mods has no lock bits", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>1u")
+		return keys_are(c, {{"CapsLock+Escape", "\x1b[27;65u"}, {"CapsLock+Ctrl+a", "\x1b[97;69u"}, {"CapsLock+ArrowUp", "\x1b[1;65A"}})
+	}},
+	// Disambiguate: "the Lock modifiers are not reported for text producing
+	// keys"; Enter, Tab and Backspace "still generate the same bytes as in
+	// legacy mode".
+	{id = "kkp.1.lock-text-stays-text", spec = "flag 1: lock modifiers alone leave text keys, Enter, Tab and Backspace as they are",
+	 gap = "Mods has no lock bits", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>1u")
+		return keys_are(c, {{"NumLock+a", "a"}, {"CapsLock+a", "A"}, {"CapsLock+Enter", "\r"}, {"NumLock+Tab", "\t"}, {"CapsLock+Backspace", "\x7f"}})
+	}},
+	// Legacy functional keys: "lock keys (such as Num lock and Caps lock) are
+	// not encoded as the legacy mode has no encoding for them".
+	{id = "kkp.0.lock-bits-ignored", spec = "legacy mode: lock modifiers change no bytes (CSI A, CSI 1;5 A, 0x01)",
+	 gap = "Mods has no lock bits", run = proc(c: ^Ctx) -> bool {
+		return keys_are(c, {{"CapsLock+ArrowUp", "\x1b[A"}, {"NumLock+Ctrl+ArrowUp", "\x1b[1;5A"}, {"CapsLock+Ctrl+a", "\x01"}})
+	}},
 	// "Disambiguate escape codes": "all non text keypad keys will be reported
 	// as separate keys with CSI u encoding, using dedicated numbers" (KP_0
 	// 57399 … KP_SEPARATOR 57416); a keypad key that types text with at most
@@ -181,17 +250,72 @@ KITTY_KEYBOARD_CASES := [?]Case{
 		feed(c, "\x1b[>10u")
 		return keys_are(c, {{"Numpad1", "\x1b[57400;1:3u"}}, kind = .Release)
 	}},
-	{id = "kkp.F13-F35", spec = "F13–F35 are 57376–57398", gap = "no F13+ in Key", run = nil},
-	{id = "kkp.media", spec = "media keys 57428–57440", gap = "no media keys in Key", run = nil},
+	// Functional key definitions: F13 57376 … F35 57398, MEDIA_PLAY 57428 …
+	// MUTE_VOLUME 57440; no legacy form, so CSI u under flag 1.
+	{id = "kkp.F13-F35", spec = "F13–F35 are CSI 57376 u … CSI 57398 u", gap = "no F13+ in Key", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>1u")
+		want := make([dynamic]Named_Key, context.temp_allocator)
+		for n in 13 ..= 35 do append(&want, Named_Key{fmt.tprintf("F%d", n), fmt.tprintf("\x1b[%du", 57376 + n - 13)})
+		append(&want, Named_Key{"Ctrl+F20", "\x1b[57383;5u"})
+		return keys_are(c, want[:])
+	}},
+	{id = "kkp.media", spec = "media keys are CSI 57428 u … CSI 57440 u", gap = "no media keys in Key", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>1u")
+		return keys_are(c, {
+			{"MediaPlay", "\x1b[57428u"}, {"MediaPause", "\x1b[57429u"}, {"MediaPlayPause", "\x1b[57430u"},
+			{"MediaReverse", "\x1b[57431u"}, {"MediaStop", "\x1b[57432u"}, {"MediaFastForward", "\x1b[57433u"},
+			{"MediaRewind", "\x1b[57434u"}, {"MediaTrackNext", "\x1b[57435u"}, {"MediaTrackPrevious", "\x1b[57436u"},
+			{"MediaRecord", "\x1b[57437u"}, {"AudioVolumeDown", "\x1b[57438u"}, {"AudioVolumeUp", "\x1b[57439u"},
+			{"AudioVolumeMute", "\x1b[57440u"}, {"Shift+MediaPlayPause", "\x1b[57430;2u"},
+		})
+	}},
 
 	// --- Flags 4 and 16 --------------------------------------------------
 	{id = "kkp.4.shifted", spec = "alternate keys: CSI 97:65;2 u for Shift+a", gap = "flag 4 is accepted but not generated", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>12u")
 		return key_is(c, key(c, .Char, 'a', {.Shift}), "\x1b[97:65;2u")
 	}},
+	// Key codes: "the shifted key must be present only if shift is also
+	// present in the modifiers"; the base layout key is "the key
+	// corresponding to the physical key in the standard PC-101 key layout",
+	// sent with an empty shifted sub-field when there is no shifted key.
+	{id = "kkp.4.no-shift", spec = "flag 4: without Shift no shifted key: CSI 97;5 u for Ctrl+a", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>5u")
+		return key_is(c, key(c, .Char, 'a', {.Ctrl}), "\x1b[97;5u")
+	}},
+	{id = "kkp.4.layout-shifted", spec = "flag 4: the shifted key is the active layout's (German Shift+7 is /: CSI 55:47;2 u)",
+	 gap = "flag 4 is accepted but not generated", run = nil},
+	{id = "kkp.4.base-layout", spec = "flag 4: the base layout key follows an empty shifted sub-field (AZERTY Ctrl+a on the PC-101 q key: CSI 97::113;5 u)",
+	 gap = "flag 4 is accepted but not generated", run = nil},
+	// Report alternate keys: "only key events represented as escape codes due
+	// to the other enhancements in effect will be affected".
+	{id = "kkp.4.text-stays-text", spec = "flag 4 alone: Shift+a stays the text A", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>4u")
+		return keys_are(c, {{"Shift+a", "A"}})
+	}},
+	// Text as code points: "shift+a -> CSI 97 ; 2 ; 65 u"; "The associated
+	// text must not contain control codes".
 	{id = "kkp.16.text", spec = "associated text: CSI 97;;97 u", gap = "flag 16 is accepted but not generated", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>24u")
 		return key_is(c, key(c, .Char, 'a'), "\x1b[97;;97u")
+	}},
+	{id = "kkp.16.shifted-text", spec = "associated text: shift+a -> CSI 97;2;65 u", gap = "flag 16 is accepted but not generated", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>24u")
+		return keys_are(c, {{"Shift+a", "\x1b[97;2;65u"}})
+	}},
+	{id = "kkp.16.keypad-text", spec = "associated text: a keypad digit carries its text (CSI 57400;;49 u)", gap = "flag 16 is accepted but not generated", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>24u")
+		return keys_are(c, {{"Numpad1", "\x1b[57400;;49u"}})
+	}},
+	{id = "kkp.16.no-control-text", spec = "associated text: keys that type no text or a control code carry none (Ctrl+a, Enter, Escape)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>24u")
+		return keys_are(c, {{"Ctrl+a", "\x1b[97;5u"}, {"Enter", "\x1b[13u"}, {"Escape", "\x1b[27u"}})
+	}},
+	{id = "kkp.16.layout-text", spec = "associated text is what the layout types (German Shift+7 types /: CSI 55;2;47 u)",
+	 gap = "flag 16 is accepted but not generated", run = nil},
+	{id = "kkp.28.all", spec = "flags 4+8+16 together: CSI 97:65;2;65 u for Shift+a", gap = "flags 4 and 16 are accepted but not generated", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>28u")
+		return keys_are(c, {{"Shift+a", "\x1b[97:65;2;65u"}})
 	}},
 }
 
