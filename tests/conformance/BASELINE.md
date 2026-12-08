@@ -349,3 +349,13 @@ attributes through XTREPORTSGR (xterm only).
   `ReallyReset` resets only the ANSI palette, and only OSC 110-119 reset the
   dynamic colours (xterm 414 `charproc.c`, `misc.c`). kitty clears them on
   reset; the specs require neither, so there is no case.
+- A colon sub-parameter on an SGR code that defines none is ignored and the
+  code still applies (decided 2026-12-08): ECMA-48 5th ed. 5.4.2 b)/c) make
+  `1:2` one parameter sub-string, and xterm ctlseqs (Patch #413) defines
+  colon sub-parameters only for 38/48. Term reads them for 4 (`4:n`) and
+  38/48/58; cases `sgr.subparam-*`. VTE (`sgr.hh`), foot (`csi.c`) and kitty
+  (`cursor.c`) also apply the code; Ghostty skips it as unknown.
+- `4:n` with a style Term does not know (`4:9`) is a single underline
+  (decided 2026-12-08): neither ECMA-48 nor xterm defines `4:n`, and
+  implementations disagree (VTE skips it, foot turns the underline off, kitty
+  clamps to 5, Ghostty uses single). Term keeps what it did; there is no case.

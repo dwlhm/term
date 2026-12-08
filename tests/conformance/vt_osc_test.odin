@@ -278,23 +278,23 @@ SGR_CASES := [?]Case{
 	// colours 38/48; Term also reads 4:n (underline style) and 58. A
 	// sub-parameter on any other code is ignored and the code still applies
 	// (as VTE sgr.hh, foot csi.c and kitty cursor.c do).
-	{id = "sgr.subparam-1-2", spec = "1:2 is one parameter: bold, the :2 sub-parameter is ignored, no dim (ECMA-48 5.4.2 b, c)", gap = "the :2 sub-parameter is read as SGR 2", run = proc(c: ^Ctx) -> bool {
+	{id = "sgr.subparam-1-2", spec = "1:2 is one parameter: bold, the :2 sub-parameter is ignored, no dim (ECMA-48 5.4.2 b, c)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[1:2mX")
 		return at(c, 0, 0).style == {.Bold}
 	}},
-	{id = "sgr.subparam-0-1", spec = "0:1 resets only: the :1 sub-parameter is ignored, no bold (ECMA-48 5.4.2 b, c)", gap = "the :1 sub-parameter is read as SGR 1", run = proc(c: ^Ctx) -> bool {
+	{id = "sgr.subparam-0-1", spec = "0:1 resets only: the :1 sub-parameter is ignored, no bold (ECMA-48 5.4.2 b, c)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[3m\x1b[0:1mX")
 		return at(c, 0, 0).style == {}
 	}},
-	{id = "sgr.subparam-mid", spec = "7:1;3 is inverse and italic: the :1 is ignored, the 3 after ';' applies (ECMA-48 5.4.2 b, c)", gap = "the :1 sub-parameter is read as SGR 1", run = proc(c: ^Ctx) -> bool {
+	{id = "sgr.subparam-mid", spec = "7:1;3 is inverse and italic: the :1 is ignored, the 3 after ';' applies (ECMA-48 5.4.2 b, c)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[7:1;3mX")
 		return at(c, 0, 0).style == {.Invert, .Italic}
 	}},
-	{id = "sgr.subparam-colour", spec = "31:1 is red foreground only: the :1 is ignored (ECMA-48 5.4.2 b, c)", gap = "the :1 sub-parameter is read as SGR 1", run = proc(c: ^Ctx) -> bool {
+	{id = "sgr.subparam-colour", spec = "31:1 is red foreground only: the :1 is ignored (ECMA-48 5.4.2 b, c)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[31:1mX")
 		return at(c, 0, 0).fg == 1 && at(c, 0, 0).style == {}
 	}},
-	{id = "sgr.subparam-after-rgb", spec = "38;2;10;20;30:5;1 is rgb and bold: the :5 belongs to the 30 sub-string and is ignored (ECMA-48 5.4.2 b, c)", gap = "the :5 sub-parameter is read as SGR 5", run = proc(c: ^Ctx) -> bool {
+	{id = "sgr.subparam-after-rgb", spec = "38;2;10;20;30:5;1 is rgb and bold: the :5 belongs to the 30 sub-string and is ignored (ECMA-48 5.4.2 b, c)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[38;2;10;20;30:5;1mX")
 		d := dc(c, 0, 0)
 		return d.has_fg && d.fg == {10, 20, 30} && at(c, 0, 0).style == {.Bold}

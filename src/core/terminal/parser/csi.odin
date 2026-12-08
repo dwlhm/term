@@ -536,6 +536,14 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 				p.cursor.direct_color.overline = code == 53
 				_sgr_sync_underline_flag(p)
 			}
+			// ECMA-48 5.4.2 b)/c): ':' joins the parts of ONE parameter
+			// sub-string, ';' starts the next. Whatever of the current
+			// sub-string the code did not read (`1:2`, `31:1`, the `:5` in
+			// `38;2;r;g;b:5`, `4:3:7`) is a sub-parameter it does not define:
+			// skip it, so the next code is the one after ';'.
+			if idx < p.csi_count && p.csi_sep[idx - 1] == ':' {
+				idx = _csi_group_end(p, idx - 1)
+			}
 		}
 
 	case 'b': // REP - Repeat the preceding graphic character
