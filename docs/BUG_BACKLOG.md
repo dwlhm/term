@@ -93,13 +93,6 @@ alasannya) dan di `tests/conformance/esctest-expected-failures.txt`. Jangan
 salin daftarnya ke sini. Aturan: protokol publik/pihak ketiga → suite
 conformance dulu, baru implementasi/perbaikan.
 
-Item yang butuh keputusan desain, bukan hanya perbaikan lokal:
-
-1. **Tema viewer → core (OSC 10/11/4/12 query)**: core menjawab query warna,
-   tetapi tidak tahu tema yang dilihat pengguna (tema hidup di viewer). Butuh
-   jalur di protokol sesi (mis. viewer mengirim palet/fg/bg saat attach dan saat
-   reload config) sebelum `osc11.default-is-theme` bisa ditutup.
-
 Penyimpangan yang disengaja (gap tetap dicatat, tidak untuk "diperbaiki"):
 
 1. **Sixel `P2` kosong = transparan** (`sixel.p2-default-fills`, diputuskan 2026-12-07).
@@ -108,6 +101,40 @@ Penyimpangan yang disengaja (gap tetap dicatat, tidak untuk "diperbaiki"):
    sebagai transparan; mengikuti spec membuat gambar mereka berlatar hitam.
 2. **Ctrl+Delete → `^W`** (`xterm.ctrl-delete`, `kkp.1.ctrl-delete`): binding
    editing Term menang atas protokol.
+
+## F. Ditunda dari Modern Terminal Baseline (diputuskan 2026-12-08)
+
+Baseline Core/Modern/Unicode di `tests/conformance/BASELINE.md` tidak punya gap
+lagi. Item berikut sengaja ditunda saat mengerjakannya, dan tidak ada yang
+memblokir baseline.
+
+1. **`termctl mouse scroll` di layar utama tidak menggeser view viewer.** Saat ini
+   keluar dengan exit 5 beserta alasannya (`wheel_route` → `.View`,
+   `src/core/terminal/input_encode/mouse.odin`). Untuk menggesernya, core perlu
+   pesan baru ke viewer yang mengubah `scroll_offset`. Dengan pesan itu, cek
+   "viewport holds on output" (Modern 43) juga bisa dijalankan headless.
+2. **`MSG_SNAPSHOT` (`termctl snapshot`) kehilangan sebagian style.** Palette 7/0
+   eksplisit tidak bisa dibedakan dari warna default, dan overline tidak ikut
+   terkirim. Byte style tiap run sudah penuh, jadi perbaikannya menunggu format
+   snapshot naik versi (lihat `Snap_Style`, `docs/PROTOCOL.md`).
+3. **`termctl attach --tty` (`client_vt`) tidak mengirim `V_THEME`.** Session yang
+   dipimpinnya menjawab OSC 10/11/12 dengan tema default.
+4. **DECSCNM (`?5`) belum membalik warna kursor (OSC 12) maupun sampling latar
+   alt screen** (`terminal_sample_bg`).
+5. **Warna dinamis yang belum didukung:** bentuk multi-parameter
+   `OSC 10;fg;bg;cursor` (xterm ctlseqs) dan OSC 5 (special colours). esctest
+   `ChangeSpecialColor*` saat ini lolos hanya karena indeks ≥ 16 dipetakan ke
+   OSC 4. Itu kebetulan, bukan dukungan OSC 5.
+6. **Keypad:** tombol navigasi keypad saat NumLock mati (KP_Left dan seterusnya)
+   belum ada, karena macOS tidak punya NumLock. xterm `modifyKeypadKeys` juga
+   belum ada, jadi Ctrl+KP1 masih dikirim seperti Ctrl+1.
+7. **Harness GPU (`make test-gpu`) belum punya target overline.**
+8. **API `terminal_reset` tidak keluar dari alt screen.** RIS sudah keluar.
+
+Belum diverifikasi di GUI (core dan headless sudah):
+- Keypad fisik (numpad) dengan DECKPAM, `printf '\e='; cat -v`: tekan keypad 1,
+  hasilnya harus `^[Oq`.
+- View yang sedang di-scroll ke history tetap diam saat ada output baru.
 
 ## Prioritas yang disarankan
 
