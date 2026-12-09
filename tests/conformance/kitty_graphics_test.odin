@@ -98,7 +98,7 @@ shm_make :: proc(name: string, data: []u8) -> bool {
 @(private = "file")
 geometry_rejected :: proc(c: ^Ctx, id: u32, ctrl, payload, want: string, frames := 0) -> bool {
 	got := ask(c, apc(ctrl, payload))
-	wanted := fmt.tprintf("\x1b_Gi=%d;%s\x1b\\", id, want)
+	wanted := fmt.tprintf("\x1b_Gi=%d,r=%d;%s\x1b\\", id, frames + 1, want) if frames > 0 else fmt.tprintf("\x1b_Gi=%d;%s\x1b\\", id, want)
 	img := image(c, id)
 	kept := img == nil if frames == 0 else (img != nil && max(1, len(img.animation.frames)) == frames)
 	if got != wanted {
@@ -371,7 +371,7 @@ KITTY_GRAPHICS_CASES := [?]Case{
 	}},
 	{id = "kgp.f.file-read-error", spec = "a frame from an unreadable file answers the same error", run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
-		return expect_reply(c, apc("a=f,i=1,t=f,f=32,s=1,v=1", b64("/nonexistent/tty-graphics-protocol")), "\x1b_Gi=1;EBADF\x1b\\")
+		return expect_reply(c, apc("a=f,i=1,t=f,f=32,s=1,v=1", b64("/nonexistent/tty-graphics-protocol")), "\x1b_Gi=1,r=2;EBADF\x1b\\")
 	}},
 
 	// --- Geometry limits ---------------------------------------------------
@@ -962,11 +962,43 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		img := image(c, 1)
 		return img != nil && len(img.animation.frames) == 2
 	}},
-	{id = "kgp.f.by-image-number", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Transferring animation frame data": "with the addition of: a=f,i=<image id> or a=f,I=<image number>."; kitty/graphics.c:3176 (commit d8b932e2)`,
+	{id = "kgp.f.by-image-number", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Transferring animation frame data": "with the addition of: a=f,i=<image id> or a=f,I=<image number>."; kitty/graphics.c:1164-1169,3176 (commit d8b932e2)`,
 	 run = proc(c: ^Ctx) -> bool {
 		r1 := ask(c, apc("a=t,I=21,f=32,s=1,v=1", PX_RGBA))
 		rf := ask(c, apc("a=f,I=21,f=32,s=1,v=1", PX_RED))
-		return strings.contains(r1, ",I=21;OK") && strings.contains(rf, ",I=21;OK")
+		return strings.contains(r1, ",I=21;OK") && strings.contains(rf, ",I=21,r=2;OK")
+	}},
+	{id = "kgp.f.reply-frame-number", spec = `kitty/graphics.h:34, kitty/graphics.c:1164-1169,2089-2092,3186-3196 (commit d8b932e2): "if (g->num_lines && (g->action == 'f' || g->action == 'a')) print(\",r=%u\", g->num_lines);"; "if (!frame_number || frame_number > img->extra_framecnt + 2) frame_number = img->extra_framecnt + 2; g->frame_number = frame_number;"; kitty_tests/graphics.py:2052-2060,2309-2330`,
+	 run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		r_new := ask(c, apc("a=f,i=1,f=32,s=1,v=1", PX_RED))
+		r_edit := ask(c, apc("a=f,i=1,r=2,f=32,s=1,v=1", PX_RGBA))
+		r_clamp := ask(c, apc("a=f,i=1,r=9,f=32,s=1,v=1", PX_RED))
+		// Chunked a=f whose continuation has no r carries the start chunk's r.
+		feed(c, apc("a=f,i=1,r=2,f=32,s=1,v=1,m=1", "/wAA"))
+		r_chunk := ask(c, apc("a=f,m=0", "/w=="))
+		// With I= the reply carries i=<id>,I=<num>,r=<frame>;OK.
+		feed(c, apc("a=t,I=77,f=32,s=1,v=1,q=2", PX_RGBA))
+		r_num := ask(c, apc("a=f,I=77,f=32,s=1,v=1", PX_RED))
+		return r_new == "\x1b_Gi=1,r=2;OK\x1b\\" &&
+			r_edit == "\x1b_Gi=1,r=2;OK\x1b\\" &&
+			r_clamp == "\x1b_Gi=1,r=3;OK\x1b\\" &&
+			r_chunk == "\x1b_Gi=1,r=2;OK\x1b\\" &&
+			strings.has_prefix(r_num, "\x1b_Gi=") &&
+			strings.has_suffix(r_num, ",I=77,r=2;OK\x1b\\")
+	}},
+	{id = "kgp.f.error-frame-number", spec = `kitty/graphics.c:1164-1169,2088-2092,2109-2110,3177-3179 (commit d8b932e2): errors after frame_number resolution carry r=<resolved>; indexed EINVAL (line 2088) and missing-image ENOENT (line 3177) carry only the client's own r if nonzero`,
+	 run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		r_over := ask(c, apc("a=f,i=1,f=32,s=2,v=1", "ChQe/woUHv8="))
+		feed(c, apc("a=t,i=2,f=8,s=1,v=1,q=2", b64("\x01")))
+		r_idx0 := ask(c, apc("a=f,i=2,f=32,s=1,v=1", PX_RGBA))
+		r_idx5 := ask(c, apc("a=f,i=2,r=5,f=32,s=1,v=1", PX_RGBA))
+		r_miss := ask(c, apc("a=f,i=99,r=4,f=32,s=1,v=1", PX_RGBA))
+		return r_over == "\x1b_Gi=1,r=2;EINVAL\x1b\\" &&
+			r_idx0 == "\x1b_Gi=2;EINVAL\x1b\\" &&
+			r_idx5 == "\x1b_Gi=2,r=5;EINVAL\x1b\\" &&
+			r_miss == "\x1b_Gi=99,r=4;ENOENT\x1b\\"
 	}},
 	{id = "kgp.f.gap", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Transferring animation frame data": "while transferring frame data, the frame gap can also be specified using the z key... z=positive number sets the gap to the specified number of milliseconds"; kitty/graphics.c:2124-2126 (commit d8b932e2)`,
 	 run = proc(c: ^Ctx) -> bool {
@@ -1009,7 +1041,7 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		feed(c, apc("a=f,i=1,f=32,s=1,v=1,z=88,m=1", "ChQe"))
 		r2 := ask(c, apc("m=0", "/w=="))
 		img := image(c, 1)
-		return r1 == ok_reply(1) && r2 == ok_reply(1) &&
+		return r1 == "\x1b_Gi=1,r=2;OK\x1b\\" && r2 == "\x1b_Gi=1,r=3;OK\x1b\\" &&
 			img != nil && len(img.animation.frames) == 3 &&
 			img.animation.frames[1].duration_ms == 77 && img.animation.frames[1].pixels[0] == 255 &&
 			img.animation.frames[2].duration_ms == 88 && img.animation.frames[2].pixels[0] == 10
@@ -1157,9 +1189,17 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		img := image(c, 1)
 		return img != nil && len(img.animation.frames) == 2 && img.animation.frames[0].duration_ms == 250
 	}},
-	{id = "kgp.a.missing-enoent", spec = `kitty/graphics.c:3177-3179 (commit d8b932e2): "if (!img) { set_command_failed_response(\"ENOENT\", ...); ret = finish_command_response(g, false); }"`,
+	{id = "kgp.a.no-reply", spec = `kitty/graphics.c:3197-3199 (commit d8b932e2): "else if (ag.action == 'a') { handle_animation_control_command(self, is_dirty, &ag, img); }" (no ret: a=a success sends no reply at all, whatever q is)`,
 	 run = proc(c: ^Ctx) -> bool {
-		return strings.has_prefix(ask(c, apc("a=a,i=99,s=1")), "\x1b_Gi=99;ENOENT")
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,q=2", PX_RED))
+		return ask(c, apc("a=a,i=1,s=3")) == ""
+	}},
+	{id = "kgp.a.missing-enoent", spec = `kitty/graphics.c:1164-1169,3177-3179 (commit d8b932e2): "if (!img) { set_command_failed_response(\"ENOENT\", ...); ret = finish_command_response(g, false); }" and "if (g->num_lines && (g->action == 'f' || g->action == 'a')) print(\",r=%u\", g->num_lines);"`,
+	 run = proc(c: ^Ctx) -> bool {
+		r0 := ask(c, apc("a=a,i=99,s=1"))
+		rr := ask(c, apc("a=a,i=99,r=3,z=50"))
+		return r0 == "\x1b_Gi=99;ENOENT\x1b\\" && rr == "\x1b_Gi=99,r=3;ENOENT\x1b\\"
 	}},
 	{id = "kgp.c.compose", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Composing animation frames": "To achieve this use the a=c key. The source frame is specified with r=frame number and the destination frame as c=frame number. The size of the rectangle is specified as w=width,h=height pixels. If unspecified, the full image width and height are used."; kitty/graphics.c:2435-2520,3215-3228 (commit d8b932e2)`,
 	 run = proc(c: ^Ctx) -> bool {

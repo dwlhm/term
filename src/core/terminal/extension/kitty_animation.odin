@@ -67,11 +67,12 @@ _kitty_handle_frame :: proc(
 	img: ^Kitty_Image,
 	pixels: []u8,
 	w, h: int,
+	resolved_frame := 0,
 ) -> (ok: bool) {
 	if state == nil || img == nil || len(pixels) == 0 do return false
 	defer delete(pixels, state.allocator)
 	if w > img.width || h > img.height {
-		_kitty_respond_error(state, term, img.id, .Invalid_Request)
+		_kitty_respond_error(state, term, img.id, .Invalid_Request, frame_num = resolved_frame)
 		return false
 	}
 	_kitty_ensure_anim_initialized(state, img)
@@ -83,7 +84,7 @@ _kitty_handle_frame :: proc(
 	}
 	if edit < 0 && (len(img.animation.frames) >= KITTY_MAX_ANIM_FRAMES || !_kitty_reclaim_pixels(state, size) ||
 	   !_kitty_account_reserve(state, size)) {
-		_kitty_respond_error(state, term, img.id, .Out_Of_Space)
+		_kitty_respond_error(state, term, img.id, .Out_Of_Space, frame_num = resolved_frame)
 		return false
 	}
 

@@ -252,7 +252,7 @@ side of 95). The other rows stay a map.
 | 12 | DECLRMM (mode 69) | gap | esctest DECSET_DECLRMM_Tests 4/5; margins also fail CR/BS/NEL/CBT esctests (Core notes) |
 | 13 | UTF-8 mouse (?1005) | gap | `mouse.1005.utf8` |
 | 14 | Kitty keyboard protocol | pass | `kkp.*` 86/86: push/pop/query/set-modes, `kkp.push-full-evicts-oldest`, `kkp.screens-separate`; flags in rows 65-69 |
-| 15 | Kitty graphics protocol | pass | `kgp.*` 132/134; sub-rows below carry the gaps |
+| 15 | Kitty graphics protocol | pass | `kgp.*` 135/137; sub-rows below carry the gaps |
 | 16 | Sixel graphics | pass | `sixel.*` 11/15 (gaps: `decsdm-80`, `xtsmgraphics`, `1070-private-registers`; `p2-default-fills` by decision) |
 | 17 | Hyperlinks (OSC 8) | pass | `osc8.*` |
 | 18 | Text reflow on resize | none | reflow has unit tests (`prompt_resize_test.odin`), no conformance case |
@@ -379,8 +379,13 @@ attributes through XTREPORTSGR (xterm only).
   (commit `d8b932e2`): `r` selects the 1-based frame (`r=0` -> frame 1, `r > count`
   clamps to the last frame); when only the root frame remains, `d=f` is a no-op
   and `d=F` deletes the image and its placements.
-- Kitty graphics animation replies (`a=a`, `a=f`; decided 2026-12-09): kitty
-  `kitty/graphics.c:3197-3199` sends no `OK` on `a=a` (only `ENOENT` if the image
-  is missing) and `graphics.c:1167` appends `,r=<frame>` on `a=f` `OK` replies.
-  Term answers `ENOENT` on missing image for `a=a` and keeps its existing `OK`
-  reply format (`i=<id>;OK`) on `a=a` and `a=f` when `i`/`I` is given and `q=0`.
+- Kitty graphics animation replies (`a=a`, `a=f`; decided 2026-12-09): the
+  protocol doc does not specify `a=a` / `a=f` reply formatting; Term follows
+  kitty commit `d8b932e2` (`kitty/graphics.h:34`, `kitty/graphics.c:1164-1169,2088-2092,3170-3199`,
+  `kitty_tests/graphics.py:2052-2060,2309-2330`): `a=a` sends no reply on
+  success (whatever `q` is) and replies `ENOENT` (with `,r=<r>` if `r` was
+  given) when the image is missing; `a=f` resolves the 1-based frame number
+  (`r=0` or `r > count+1` -> `count+1`) before decoding and includes `,r=<frame>`
+  after `i`/`I`/`p` on both `OK` and post-resolution error replies (while
+  missing-image `ENOENT` and indexed `EINVAL` carry only the client's own
+  nonzero `r`).
