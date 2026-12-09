@@ -131,6 +131,8 @@ _paint_kitty_place :: proc(out: ^[dynamic]u8, pl: ^extension.Kitty_Placement) {
 	_paint_kitty_key(out, ",y", pl.src_y)
 	_paint_kitty_key(out, ",w", pl.src_w)
 	_paint_kitty_key(out, ",h", pl.src_h)
+	if pl.cell_x_offset > 0 do _paint_kitty_key(out, ",X", pl.cell_x_offset)
+	if pl.cell_y_offset > 0 do _paint_kitty_key(out, ",Y", pl.cell_y_offset)
 	_paint_kitty_key(out, ",z", pl.z_index)
 	_paint_str(out, "\x1b\\")
 }

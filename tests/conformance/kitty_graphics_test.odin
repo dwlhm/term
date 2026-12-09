@@ -495,6 +495,24 @@ KITTY_GRAPHICS_CASES := [?]Case{
 			!strings.contains(r_bad_act, "e=") &&
 			strings.has_suffix(r_bad_act, ";OK\x1b\\")
 	}},
+	{id = "kgp.a=q.feature-e-placement", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Querying support for protocol features": "The terminal emulator will include in its reply every key from the feature query that has a non-default value which it supports for that action, with that value"; kitty/graphics.c:1096-1113 (X, Y, P, Q, H, V for e=T and e=p)`,
+	 run = proc(c: ^Ctx) -> bool {
+		r_p := ask(c, apc("a=q,i=43,e=p,X=3,Y=4,P=1,Q=2,H=-1,V=2"))
+		r_T := ask(c, apc("a=q,i=44,e=T,X=3,Y=4,P=1,Q=2,H=2,V=-3"))
+		r_def := ask(c, apc("a=q,i=45,e=p,X=0,Y=0,P=0,Q=0,H=0,V=0"))
+		r_t := ask(c, apc("a=q,i=46,e=t,X=3,Y=4,P=1,Q=2,H=1,V=1"))
+		return strings.contains(r_p, "e=p") &&
+			strings.contains(r_p, "X=3") && strings.contains(r_p, "Y=4") &&
+			strings.contains(r_p, "P=1") && strings.contains(r_p, "Q=2") &&
+			strings.contains(r_p, "H=-1") && strings.contains(r_p, "V=2") &&
+			strings.has_suffix(r_p, ";OK\x1b\\") &&
+			strings.contains(r_T, "e=T") &&
+			strings.contains(r_T, "X=3") && strings.contains(r_T, "Y=4") &&
+			strings.contains(r_T, "P=1") && strings.contains(r_T, "Q=2") &&
+			strings.contains(r_T, "H=2") && strings.contains(r_T, "V=-3") &&
+			!strings.contains(r_def, "X=") && !strings.contains(r_def, "P=") && !strings.contains(r_def, "H=") &&
+			!strings.contains(r_t, "X=") && !strings.contains(r_t, "P=") && !strings.contains(r_t, "H=")
+	}},
 
 	// --- Display ---------------------------------------------------------
 	{id = "kgp.T.displays", spec = "a=T transmits and displays", run = proc(c: ^Ctx) -> bool {
@@ -526,7 +544,19 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		p := placement(c, 1, 7)
 		return p != nil && p.z_index == -1073741825
 	}},
-	{id = "kgp.p.cell-offset", spec = "X/Y pixel offset inside the first cell", gap = "X/Y are not kept on the placement", run = nil},
+	{id = "kgp.p.cell-offset", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Controlling displayed image layout": "You can also specify extra X=3 and Y=4 pixel offsets to display from a different origin within the cell. Note that the offsets must be smaller than the size of the cell... if you specify a start cell offset via the X,Y keys, it is not added to the number of rows/columns."; kitty/graphics.c:1525-1526`,
+	 run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7, ",X=3,Y=4,c=2,r=2")
+		p := placement(c, 1, 7)
+		return p != nil && p.cell_x_offset == 3 && p.cell_y_offset == 4 && p.cols == 2 && p.rows == 2
+	}},
+	{id = "kgp.p.cell-offset-clamped", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Controlling displayed image layout": "Note that the offsets must be smaller than the size of the cell."; kitty/graphics.c:1525-1526 (MIN(g->cell_x_offset, cell.width - 1))`,
+	 run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7, ",X=50,Y=50")
+		p := placement(c, 1, 7)
+		// Ctx opens with 80x24 cells of 10x20 pixels.
+		return p != nil && p.cell_x_offset == 9 && p.cell_y_offset == 19
+	}},
 	{id = "kgp.p.same-id-replaces", spec = "a put with an existing i,p moves that placement", run = proc(c: ^Ctx) -> bool {
 		put1(c, 1, 7)
 		feed(c, "\x1b[3;3H")
@@ -545,16 +575,133 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		row, col := cursor(c)
 		return row == 1 && col == 1
 	}},
-	{id = "kgp.p.relative", spec = "P/Q/H/V relative placements", gap = "relative placements are not implemented", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.p.relative", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Relative placements": "use the P=<image_id>,Q=<placement_id> keys... offset from the parent's location by a specified number of cells, using the H and V keys for horizontal and vertical displacement. Positive values move right and down. Negative values move left and up."; kitty/graphics.c:1463-1535`,
+	 run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[4;5H")
 		put1(c, 1, 7)
 		feed(c, apc("a=t,i=2,f=32,s=1,v=1,q=2", PX_RGBA))
-		return strings.has_suffix(ask(c, apc("a=p,i=2,p=1,P=1,Q=7,H=2,V=1")), ";OK\x1b\\") && placement(c, 2, 1) != nil &&
-			placement(c, 2, 1).x_col == placement(c, 1, 7).x_col + 2
+		r := ask(c, apc("a=p,i=2,p=1,P=1,Q=7,H=2,V=1"))
+		par, ch := placement(c, 1, 7), placement(c, 2, 1)
+		return r == "\x1b_Gi=2,p=1;OK\x1b\\" && par != nil && ch != nil &&
+			ch.x_col == par.x_col + 2 && ch.y_row == par.y_row + 1
 	}},
-	{id = "kgp.p.relative-missing-parent", spec = "relative to a missing parent: ENOPARENT", gap = "relative placements are not implemented", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.p.relative-default-offsets", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Relative placements" & "Control data reference": H/V default to 0 (origin is parent's top-left cell), negative H/V move left/up; omitting Q binds to the parent image's first placement (kitty/graphics.c:1473-1486, kitty_tests/graphics.py:1098-1108)`,
+	 run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[5;6H")
+		put1(c, 1, 7)
 		feed(c, apc("a=t,i=2,f=32,s=1,v=1,q=2", PX_RGBA))
-		return strings.contains(ask(c, apc("a=p,i=2,p=1,P=9,Q=9")), "ENOPARENT")
+		r0 := ask(c, apc("a=p,i=2,p=1,P=1"))
+		r_neg := ask(c, apc("a=p,i=2,p=2,P=1,Q=7,H=-2,V=-3"))
+		par, c0, cn := placement(c, 1, 7), placement(c, 2, 1), placement(c, 2, 2)
+		return strings.has_suffix(r0, ";OK\x1b\\") && strings.has_suffix(r_neg, ";OK\x1b\\") &&
+			par != nil && c0 != nil && cn != nil &&
+			c0.x_col == par.x_col && c0.y_row == par.y_row &&
+			cn.x_col == par.x_col - 2 && cn.y_row == par.y_row - 3
 	}},
+	{id = "kgp.p.relative-cursor-unchanged", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Relative placements": "the cursor must not move after a relative position, regardless of the value of the C key to control cursor movement."; kitty/graphics.c:1546-1552`,
+	 run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7, ",C=1")
+		feed(c, "\x1b[3;4H")
+		feed(c, apc("a=t,i=2,f=32,s=1,v=1,q=2", PX_RGBA))
+		feed(c, apc("a=p,i=2,p=1,P=1,Q=7,c=3,r=2,C=0,q=2"))
+		row, col := cursor(c)
+		return row == 2 && col == 3
+	}},
+	{id = "kgp.p.relative-missing-parent", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Relative placements": "If a client attempts to create a reference to a placement that does not exist the terminal must respond with the ENOPARENT error code."; kitty/graphics.c:1463-1484`,
+	 run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA)) // image 1 with no placements
+		feed(c, apc("a=t,i=2,f=32,s=1,v=1,q=2", PX_RGBA))
+		r_no_img := ask(c, apc("a=p,i=2,p=1,P=9,Q=9"))
+		r_no_pl := ask(c, apc("a=p,i=2,p=2,P=1"))
+		feed(c, apc("a=p,i=1,p=7,q=2"))
+		r_bad_q := ask(c, apc("a=p,i=2,p=3,P=1,Q=99"))
+		return strings.contains(r_no_img, "ENOPARENT") &&
+			strings.contains(r_no_pl, "ENOPARENT") &&
+			strings.contains(r_bad_q, "ENOPARENT") &&
+			placements(c, 2) == 0
+	}},
+	{id = "kgp.p.relative-self-parent", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Relative placements"; kitty/graphics.c:1494-1497 ("Put command refers to itself as its own parent": EINVAL); kitty_tests/graphics.py:1091`,
+	 run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7)
+		r := ask(c, apc("a=p,i=1,p=7,P=1,Q=7"))
+		return strings.contains(r, "EINVAL") && placement(c, 1, 7) != nil
+	}},
+	{id = "kgp.p.relative-chain", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Relative placements": "When the parent placement moves, the relative placement moves along with it... A relative placement can refer to another relative placement as its parent. Thus the relative placements can form a chain."; kitty/graphics.c:1589-1623`,
+	 run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[2;3H")
+		put1(c, 1, 1)
+		feed(c, apc("a=p,i=1,p=2,P=1,Q=1,H=2,V=1,q=2"))
+		feed(c, apc("a=p,i=1,p=3,P=1,Q=2,H=-1,V=2,q=2"))
+		p3 := placement(c, 1, 3)
+		if p3 == nil || p3.x_col != 3 || p3.y_row != 4 do return false
+		// Move root placement (1, 1) to row 6, col 8 (0-based 5, 7)
+		feed(c, "\x1b[6;8H")
+		feed(c, apc("a=p,i=1,p=1,q=2"))
+		p2, p3_after := placement(c, 1, 2), placement(c, 1, 3)
+		return p2 != nil && p2.x_col == 9 && p2.y_row == 6 &&
+			p3_after != nil && p3_after.x_col == 8 && p3_after.y_row == 8
+	}},
+	{id = "kgp.p.relative-cycle", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Relative placements": "Terminals are required to reject the creation of a relative placement that would create a cycle... In such cases, the terminal must respond with the ECYCLE error code."; kitty/graphics.c:1416-1423,1498-1506`,
+	 run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[2;2H")
+		put1(c, 1, 1)
+		feed(c, apc("a=p,i=1,p=2,P=1,Q=1,H=1,V=0,q=2"))
+		feed(c, apc("a=p,i=1,p=3,P=1,Q=2,H=1,V=0,q=2"))
+		r := ask(c, apc("a=p,i=1,p=1,P=1,Q=3"))
+		p1, p3 := placement(c, 1, 1), placement(c, 1, 3)
+		return strings.contains(r, "ECYCLE") && p1 != nil && p1.x_col == 1 && p3 != nil && p3.x_col == 3
+	}},
+	{id = "kgp.p.relative-toodeep", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Relative placements": "implementation must allow a chain of length at least 8. If the implementation max depth is exceeded, the terminal must respond with the ETOODEEP error code."; kitty/graphics.c:83,1424-1427`,
+	 run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 1) // depth 0 (root)
+		for i in u32(2) ..= 9 { // depth 1..8 must succeed
+			r := ask(c, apc(fmt.tprintf("a=p,i=1,p=%d,P=1,Q=%d,H=1", i, i - 1)))
+			if !strings.has_suffix(r, ";OK\x1b\\") {
+				c.why = fmt.tprintf("depth %d failed: %q", i - 1, r)
+				return false
+			}
+		}
+		r_deep := ask(c, apc("a=p,i=1,p=10,P=1,Q=9,H=1"))
+		return strings.contains(r_deep, "ETOODEEP") && placement(c, 1, 10) == nil
+	}},
+	{id = "kgp.p.relative-parent-deleted", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Relative placements": "If its parent is deleted, it is deleted as well. If the image that the relative placement is a placement of, has no more placements, the image is deleted as well."; kitty_tests/graphics.py:1120-1134`,
+	 run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 1)
+		feed(c, apc("a=t,i=2,f=32,s=1,v=1,q=2", PX_RGBA))
+		feed(c, apc("a=t,i=3,f=32,s=1,v=1,q=2", PX_RGBA))
+		// image 2 has placement 1 (independent) and placement 2 (child of 1,1)
+		feed(c, apc("a=p,i=2,p=1,q=2"))
+		feed(c, apc("a=p,i=2,p=2,P=1,Q=1,H=1,q=2"))
+		// image 3 has only placement 1 (grandchild via 2,2)
+		feed(c, apc("a=p,i=3,p=1,P=2,Q=2,V=1,q=2"))
+		feed(c, apc("a=d,d=i,i=1,p=1"))
+		// 2,2 and 3,1 must be deleted; image 3 has no remaining placements so it is freed; image 2 keeps placement 1
+		return placement(c, 1, 1) == nil &&
+			placement(c, 2, 2) == nil &&
+			placement(c, 3, 1) == nil &&
+			image(c, 3) == nil &&
+			placement(c, 2, 1) != nil && image(c, 2) != nil
+	}},
+	{id = "kgp.p.relative-scroll", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Relative placements" & "Interaction with other terminal actions": "When the parent placement moves, the relative placement moves along with it... When scrolling the screen... images must be scrolled along with text."; kitty/graphics.c:2740-2741`,
+	 run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[5;3H")
+		put1(c, 1, 1, ",C=1")
+		feed(c, apc("a=p,i=1,p=2,P=1,Q=1,H=2,V=1,q=2"))
+		feed(c, "\x1b[24;1H\n\n") // scroll screen up by 2 rows
+		p1, p2 := placement(c, 1, 1), placement(c, 1, 2)
+		return p1 != nil && p2 != nil && p1.y_row == 2 && p2.y_row == 3 && p2.x_col == 4
+	}},
+	{id = "kgp.p.relative-virtual-rejected", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Relative placements": "Virtual placements created for Unicode placeholder based images cannot also be relative placements... If a client attempts to make a virtual placement relative the terminal must respond with the EINVAL error code."; kitty/graphics.c:1446-1449`,
+	 run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 1)
+		feed(c, apc("a=t,i=2,f=32,s=1,v=1,q=2", PX_RGBA))
+		r := ask(c, apc("a=p,i=2,p=1,U=1,P=1,Q=1"))
+		img2 := image(c, 2)
+		return strings.contains(r, "EINVAL") && img2 != nil && !img2.is_virtual && placements(c, 2) == 0
+	}},
+	{id = "kgp.p.relative-virtual-parent", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Relative placements": "a relative placement can refer to a virtual placement as its parent. When a virtual placement is the parent, its position is derived from all the actual Unicode placeholder images that refer to it."; kitty/graphics.c:1603-1607`,
+	 gap = "virtual placements are stored as img.is_virtual without placement records or live U+10EEEE grid-cell min(x,y) tracking in Kitty_Extension",
+	 run = nil},
 	{id = "kgp.U.virtual", spec = "U=1 creates a virtual placement, nothing drawn", run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
 		feed(c, apc("a=p,U=1,i=1,c=2,r=1,q=2"))

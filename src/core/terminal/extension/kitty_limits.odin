@@ -20,6 +20,7 @@ KITTY_MAX_TOTAL_PIXEL_BYTES :: 128 * 1024 * 1024
 KITTY_MAX_PAYLOAD_BYTES    :: 64 * 1024 * 1024
 KITTY_MAX_FILE_BYTES       :: 64 * 1024 * 1024
 KITTY_MAX_ANIM_FRAMES      :: 256
+KITTY_MAX_PARENT_DEPTH     :: 8 // spec: "implementation must allow a chain of length at least 8" (kitty/graphics.c:83)
 
 // Kitty_Error_Code is the wire-level error vocabulary of the protocol. Every
 // failed load has an answer, as in kitty: its parser drops only a malformed
@@ -34,6 +35,9 @@ Kitty_Error_Code :: enum {
 	No_Data,         // ENODATA: a direct (t=d) raw payload shorter than s*v*bytes
 	Bad_Png,         // EBADPNG: compressed image data (PNG, JPEG...) that does not decode
 	Not_Found,       // ENOENT: put/animation command refers to a non-existent image id/number
+	No_Parent,       // ENOPARENT: relative placement refers to a missing parent image or placement
+	Cycle,           // ECYCLE: relative placement would create a cycle
+	Too_Deep,        // ETOODEEP: relative placement chain exceeds KITTY_MAX_PARENT_DEPTH
 }
 
 kitty_error_name :: proc(code: Kitty_Error_Code) -> string {
@@ -46,6 +50,9 @@ kitty_error_name :: proc(code: Kitty_Error_Code) -> string {
 	case .No_Data:         return "ENODATA"
 	case .Bad_Png:         return "EBADPNG"
 	case .Not_Found:       return "ENOENT"
+	case .No_Parent:       return "ENOPARENT"
+	case .Cycle:           return "ECYCLE"
+	case .Too_Deep:        return "ETOODEEP"
 	case .None:            return ""
 	}
 	return ""

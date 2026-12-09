@@ -130,8 +130,9 @@ _placement :: proc(t: ^terminal.Terminal, p: ^extension.Kitty_Placement) -> ss.P
 		image = p.image_id, line = t.grid.scrolled + ss.Line(p.y_row), col = u16(max(p.x_col, 0)),
 		cols = u16(max(p.cols, 0)), rows = u16(max(p.rows, 0)), z = i32(p.z_index),
 		src = {u32(max(p.src_x, 0)), u32(max(p.src_y, 0)), u32(max(p.src_w, 0)), u32(max(p.src_h, 0))},
+		cell_x_offset = u16(max(p.cell_x_offset, 0)), cell_y_offset = u16(max(p.cell_y_offset, 0)),
 	}
-	key := _u32s(pl.image, p.placement_id, u32(pl.line), u32(pl.line >> 32), u32(pl.col), u32(pl.cols), u32(pl.rows), pl.src[0], pl.src[1], pl.src[2], pl.src[3], u32(pl.z))
+	key := _u32s(pl.image, p.placement_id, u32(pl.line), u32(pl.line >> 32), u32(pl.col), u32(pl.cols), u32(pl.rows), pl.src[0], pl.src[1], pl.src[2], pl.src[3], u32(pl.z), u32(pl.cell_x_offset), u32(pl.cell_y_offset))
 	pl.id = u32(xxhash.XXH3_64_default(key)) | 1 // never 0
 	return pl
 }

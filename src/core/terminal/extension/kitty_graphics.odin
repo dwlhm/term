@@ -86,6 +86,10 @@ Kitty_Extension :: struct {
 	current_anim_state:                 int,
 	current_anim_loops:                 int,
 	current_offset_x, current_offset_y: int,
+	current_parent_id:                  u32,
+	current_parent_placement:           u32,
+	current_parent_offset_x:            int,
+	current_parent_offset_y:            int,
 	current_quiet:       int,
 	responder:           Kitty_Responder,
 	cursor_provider:     Kitty_Cursor_Provider,
@@ -97,6 +101,7 @@ Kitty_Extension :: struct {
 	colors:              ^Osc_Color_Config,
 	session_id:          u32, // names the SHM objects a bound image may read (Terminal.session_id)
 	next_anon_id:        u32,
+	next_placement_uid:  u64,
 	image_seq:           u64,
 	total_pixel_bytes:   int,
 	allocator:           runtime.Allocator,
@@ -162,6 +167,10 @@ _kitty_respond_error :: proc(state: ^Kitty_Extension, term: rawptr, img_id: u32,
 	}
 	if img_num > 0 {
 		fmt.sbprintf(&b, "%sI=%d", "," if wrote else "", img_num)
+		wrote = true
+	}
+	if state.current_placement > 0 {
+		fmt.sbprintf(&b, "%sp=%d", "," if wrote else "", state.current_placement)
 	}
 	fmt.sbprintf(&b, ";%s\x1b\\", name)
 	resp := strings.to_string(b)
@@ -238,12 +247,12 @@ _kitty_find_lru_slot :: proc(state: ^Kitty_Extension) -> int {
 	return slot
 }
 
-_kitty_store_image :: proc(state: ^Kitty_Extension, img_id: u32, w, h: int, px: []u8, term: rawptr, place: bool) -> bool {
-	if state == nil do return false
-	if !kitty_dims_valid(w, h) do return false
-	if len(px) < w * h * 4 do return false
-	if !_kitty_reclaim_pixels(state, len(px)) do return false
-	if !_kitty_account_reserve(state, len(px)) do return false
+_kitty_store_image :: proc(state: ^Kitty_Extension, img_id: u32, w, h: int, px: []u8, term: rawptr, place: bool) -> (bool, Kitty_Error_Code) {
+	if state == nil do return false, .Invalid_Request
+	if !kitty_dims_valid(w, h) do return false, .Invalid_Request
+	if len(px) < w * h * 4 do return false, .Invalid_Request
+	if !_kitty_reclaim_pixels(state, len(px)) do return false, .Out_Of_Space
+	if !_kitty_account_reserve(state, len(px)) do return false, .Out_Of_Space
 
 	slot := -1
 	for i in 0..<MAX_KITTY_IMAGES {
@@ -259,7 +268,7 @@ _kitty_store_image :: proc(state: ^Kitty_Extension, img_id: u32, w, h: int, px: 
 	if slot == -1 do slot = _kitty_find_lru_slot(state)
 	if slot == -1 {
 		_kitty_account_release(state, len(px))
-		return false
+		return false, .Out_Of_Space
 	}
 
 	target := &state.images[slot]
@@ -272,7 +281,7 @@ _kitty_store_image :: proc(state: ^Kitty_Extension, img_id: u32, w, h: int, px: 
 	target.is_indexed = (state.current_format == 8 || state.current_format == 16)
 	_kitty_bump(state, target)
 	target.screen = state.screen_provider(term) if (state.screen_provider != nil && term != nil) else .Primary
-	target.is_virtual = (state.current_virtual == 1)
+	target.is_virtual = (!place && state.current_virtual == 1)
 	target.gpu_dirty = true
 	target.is_active = place || target.is_virtual
 	target.cols = state.current_cols
@@ -280,10 +289,14 @@ _kitty_store_image :: proc(state: ^Kitty_Extension, img_id: u32, w, h: int, px: 
 	state.lru_counter += 1
 	target.last_used = state.lru_counter
 
-	if place && !target.is_virtual {
-		_kitty_handle_put(state, term, img_id)
+	if place {
+		put_err := _kitty_handle_put(state, term, img_id)
+		if put_err != .None {
+			target.is_active = target.is_virtual
+			return false, put_err
+		}
 	}
-	return true
+	return true, .None
 }
 
 _kitty_reset_ctrl_state :: proc(state: ^Kitty_Extension) {
@@ -295,6 +308,8 @@ _kitty_reset_ctrl_state :: proc(state: ^Kitty_Extension) {
 	state.current_base_frame, state.current_edit_frame, state.current_frame_bg = 0, 0, 0
 	state.current_anim_state, state.current_anim_loops = 0, 0
 	state.current_offset_x, state.current_offset_y = 0, 0
+	state.current_parent_id, state.current_parent_placement = 0, 0
+	state.current_parent_offset_x, state.current_parent_offset_y = 0, 0
 	state.current_medium, state.current_format, state.current_delete = 'd', 32, 0
 	state.current_compression = 0
 	state.current_virtual, state.current_cursor_move, state.current_quiet, state.current_shm_size = 0, 0, 0, 0
@@ -390,10 +405,14 @@ _kitty_finish_transmission :: proc(state: ^Kitty_Extension, term: rawptr, place:
 			img_id = 0x80000000 + state.next_anon_id
 		}
 	}
-	// Ownership of `px` transfers to the image store only on success.
-	if !_kitty_store_image(state, img_id, w, h, px, term, place) {
-		delete(px, state.allocator)
-		_kitty_respond_error(state, term, state.current_id, .Out_Of_Space)
+	// Ownership of `px` transfers to the image store when stored (even if a=T's put subsequently fails).
+	stored, store_err := _kitty_store_image(state, img_id, w, h, px, term, place)
+	if !stored {
+		if store_err == .Out_Of_Space || store_err == .Invalid_Request && _kitty_find_image(state, img_id) == nil {
+			delete(px, state.allocator)
+		}
+		reply_id := img_id if (state.current_id > 0 || state.current_image_number > 0) else state.current_id
+		_kitty_respond_error(state, term, reply_id, store_err)
 		return false, 0
 	}
 	return true, img_id if (state.current_id > 0 || state.current_image_number > 0) else 0
@@ -508,30 +527,40 @@ _kitty_handle_feature_query :: proc(state: ^Kitty_Extension, ctrl_str: string, t
 						if sv != 0 do fmt.sbprintf(&b, ",z=%d", sv)
 					}
 				case 'X':
-					if feat == 'f' && _parse_int_val(v) == 1 do strings.write_string(&b, ",X=1")
-				case 'Y':
 					if feat == 'f' {
+						if _parse_int_val(v) == 1 do strings.write_string(&b, ",X=1")
+					} else if feat == 'T' {
+						iv := _parse_int_val(v)
+						if iv > 0 do fmt.sbprintf(&b, ",X=%d", iv)
+					}
+				case 'Y':
+					if feat == 'f' || feat == 'T' {
 						iv := _parse_int_val(v)
 						if iv > 0 do fmt.sbprintf(&b, ",Y=%d", iv)
 					}
-				case 'p', 'w', 'h':
+				case 'p', 'w', 'h', 'P', 'Q':
 					if feat == 'T' {
 						iv := _parse_int_val(v)
 						if iv > 0 do fmt.sbprintf(&b, ",%c=%d", k, iv)
+					}
+				case 'H', 'V':
+					if feat == 'T' {
+						sv := _parse_signed_val(v)
+						if sv != 0 do fmt.sbprintf(&b, ",%c=%d", k, sv)
 					}
 				case 'C', 'U':
 					if feat == 'T' && _parse_int_val(v) == 1 do fmt.sbprintf(&b, ",%c=1", k)
 				}
 			case 'p':
 				switch k {
-				case 'p', 'x', 'y', 'w', 'h', 'c', 'r':
+				case 'p', 'x', 'y', 'w', 'h', 'c', 'r', 'X', 'Y', 'P', 'Q':
 					iv := _parse_int_val(v)
 					if iv > 0 do fmt.sbprintf(&b, ",%c=%d", k, iv)
 				case 'C', 'U':
 					if _parse_int_val(v) == 1 do fmt.sbprintf(&b, ",%c=1", k)
-				case 'z':
+				case 'z', 'H', 'V':
 					sv := _parse_signed_val(v)
-					if sv != 0 do fmt.sbprintf(&b, ",z=%d", sv)
+					if sv != 0 do fmt.sbprintf(&b, ",%c=%d", k, sv)
 				}
 			case 'd':
 				switch k {
@@ -634,8 +663,12 @@ kitty_graphics_handle_apc :: proc(ext: ^Terminal_Extension, payload: []u8, term:
 			if img == nil {
 				_kitty_respond_error(state, term, img_id, .Not_Found)
 			} else {
-				_kitty_handle_put(state, term, img.id)
-				_kitty_reply_ok(state, term, img.id)
+				err := _kitty_handle_put(state, term, img.id)
+				if err != .None {
+					_kitty_respond_error(state, term, img.id, err)
+				} else {
+					_kitty_reply_ok(state, term, img.id)
+				}
 			}
 		}
 		_kitty_reset_ctrl_state(state)
@@ -742,7 +775,7 @@ kitty_graphics_handle_dcs :: proc(ext: ^Terminal_Extension, payload: []u8, term:
 	state.next_anon_id += 1
 	img_id := 0x82000000 + state.next_anon_id
 
-	_kitty_store_image(state, img_id, w, h, px, term, place = true)
+	_, _ = _kitty_store_image(state, img_id, w, h, px, term, place = true)
 	return true
 }
 

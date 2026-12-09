@@ -30,8 +30,8 @@ _kitty_calc_placement_record :: proc(
 		v1 = f32(p.src_y + p.src_h) / f32(img.height)
 	}
 
-	qx := pane_rect[0] + pad_x + f32(p.x_col) * cell_w
-	qy := pane_rect[1] + pad_y + f32(p.y_row + scroll_offset) * cell_h
+	qx := pane_rect[0] + pad_x + f32(p.x_col) * cell_w + f32(p.cell_x_offset)
+	qy := pane_rect[1] + pad_y + f32(p.y_row + scroll_offset) * cell_h + f32(p.cell_y_offset)
 	qw := f32(p.cols) * cell_w
 	qh := f32(p.rows) * cell_h
 

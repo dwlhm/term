@@ -1,15 +1,22 @@
 package terminal_extension
 
 Kitty_Placement :: struct {
-	image_id:     u32,
-	placement_id: u32,
-	x_col, y_row: int,
-	cols, rows:   int,
-	src_x, src_y: int,
-	src_w, src_h: int,
-	z_index:      int,
-	screen:       Kitty_Screen,
-	is_active:    bool,
+	image_id:            u32,
+	placement_id:        u32,
+	uid:                 u64, // unique internal id (stable across updates to the same i,p)
+	parent_uid:          u64, // 0 = root placement; >0 = relative to parent placement uid
+	parent_image_id:     u32,
+	parent_placement_id: u32,
+	offset_x, offset_y:  int, // H, V cell offsets from parent's top-left cell
+	x_col, y_row:        int,
+	cols, rows:          int,
+	src_x, src_y:        int,
+	src_w, src_h:        int,
+	cell_x_offset:       int,
+	cell_y_offset:       int,
+	z_index:             int,
+	screen:              Kitty_Screen,
+	is_active:           bool,
 }
 
 _kitty_find_image :: proc(state: ^Kitty_Extension, img_id: u32) -> ^Kitty_Image {
@@ -39,16 +46,22 @@ _kitty_find_image_by_number :: proc(state: ^Kitty_Extension, img_num: u32) -> ^K
 	return newest
 }
 
+@(private = "file")
+_kitty_cell_size :: proc(state: ^Kitty_Extension, term: rawptr) -> (cw, ch_px: int) {
+	cw, ch_px = 19, 43
+	if state.cell_size_provider != nil && term != nil {
+		pw, ph := state.cell_size_provider(term)
+		if pw > 0 do cw, ch_px = pw, ph
+	}
+	return
+}
+
 _kitty_calculate_span :: proc(
 	state: ^Kitty_Extension,
 	img: ^Kitty_Image,
 	term: rawptr,
 ) -> (cols, rows: int) {
-	cw, ch_px := 19, 43
-	if state.cell_size_provider != nil && term != nil {
-		pw, ph := state.cell_size_provider(term)
-		if pw > 0 do cw, ch_px = pw, ph
-	}
+	cw, ch_px := _kitty_cell_size(state, term)
 	ref_w := state.current_src_w if state.current_src_w > 0 else img.width
 	ref_h := state.current_src_h if state.current_src_h > 0 else img.height
 	if ref_w <= 0 do ref_w = 1
@@ -97,73 +110,222 @@ _kitty_calculate_span :: proc(
 	return raw_c, raw_r
 }
 
-_kitty_handle_put :: proc(state: ^Kitty_Extension, term: rawptr, img_id: u32) {
-	if state == nil do return
-	img := _kitty_find_image(state, img_id)
-	if img == nil do return
-
-	if state.current_cols > 0 do img.cols = state.current_cols
-	if state.current_rows > 0 do img.rows = state.current_rows
-	if state.current_virtual == 1 do img.is_virtual = true
-
-	img.is_active = true
-	img.gpu_dirty = true
-	state.lru_counter += 1
-	img.last_used = state.lru_counter
-	if img.is_virtual do return
-
-	cols, rows := _kitty_calculate_span(state, img, term)
-	cur_r, cur_c := 0, 0
-	if state.cursor_provider != nil && term != nil {
-		cur_r, cur_c = state.cursor_provider(term)
+@(private = "file")
+_kitty_find_placement_by_uid :: proc(state: ^Kitty_Extension, uid: u64) -> ^Kitty_Placement {
+	if uid == 0 do return nil
+	for &p in state.placements {
+		if p.is_active && p.uid == uid do return &p
 	}
+	return nil
+}
+
+@(private = "file")
+_kitty_find_parent_placement :: proc(state: ^Kitty_Extension, parent_img_id, parent_pl_id: u32, screen: Kitty_Screen) -> ^Kitty_Placement {
+	parent_img := _kitty_find_image(state, parent_img_id)
+	if parent_img == nil || parent_img.id != parent_img_id do return nil
+	for &p in state.placements {
+		if !p.is_active || p.image_id != parent_img_id || p.screen != screen do continue
+		if parent_pl_id == 0 || p.placement_id == parent_pl_id do return &p
+	}
+	return nil
+}
+
+@(private = "file")
+_kitty_check_ancestry :: proc(state: ^Kitty_Extension, parent_uid, self_uid: u64) -> Kitty_Error_Code {
+	cur_uid := parent_uid
+	depth := 1
+	for cur_uid != 0 {
+		if self_uid != 0 && cur_uid == self_uid do return .Cycle
+		if depth > KITTY_MAX_PARENT_DEPTH do return .Too_Deep
+		par := _kitty_find_placement_by_uid(state, cur_uid)
+		if par == nil do return .No_Parent
+		cur_uid = par.parent_uid
+		if cur_uid != 0 do depth += 1
+	}
+	return .None
+}
+
+// _kitty_sync_relative_positions resolves x_col/y_row for every active relative
+// placement from its root ancestor plus accumulated H/V offsets.
+@(private = "file")
+_kitty_sync_relative_positions :: proc(state: ^Kitty_Extension) {
+	for &p in state.placements {
+		if !p.is_active || p.parent_uid == 0 do continue
+		dx, dy := p.offset_x, p.offset_y
+		cur_uid := p.parent_uid
+		root: ^Kitty_Placement = nil
+		for _ in 0 ..= KITTY_MAX_PARENT_DEPTH {
+			par := _kitty_find_placement_by_uid(state, cur_uid)
+			if par == nil do break
+			if par.parent_uid == 0 {
+				root = par
+				break
+			}
+			dx += par.offset_x
+			dy += par.offset_y
+			cur_uid = par.parent_uid
+		}
+		if root != nil {
+			p.x_col = root.x_col + dx
+			p.y_row = root.y_row + dy
+		}
+	}
+}
+
+// _kitty_prune_orphaned_relatives deactivates any relative placement whose
+// parent is gone, and deletes images that lose their last placement this way
+// (spec, "Relative placements": parent + descendants form a group).
+@(private = "file")
+_kitty_prune_orphaned_relatives :: proc(state: ^Kitty_Extension) {
+	orphaned_imgs: [MAX_KITTY_IMAGES]bool
+	any_pruned := false
+	for _ in 0 ..= KITTY_MAX_PARENT_DEPTH {
+		changed := false
+		for &pl in state.placements {
+			if !pl.is_active || pl.parent_uid == 0 do continue
+			if _kitty_find_placement_by_uid(state, pl.parent_uid) == nil {
+				pl.is_active = false
+				changed = true
+				any_pruned = true
+				for img, i in state.images {
+					if img.id == pl.image_id do orphaned_imgs[i] = true
+				}
+			}
+		}
+		if !changed do break
+	}
+	if any_pruned {
+		for &img, i in state.images {
+			if !orphaned_imgs[i] || img.id == 0 do continue
+			_kitty_refresh_active(state, &img)
+			if !img.is_active && !img.is_virtual {
+				_kitty_delete_image_slot(state, &img)
+			}
+		}
+	}
+}
+
+_kitty_handle_put :: proc(state: ^Kitty_Extension, term: rawptr, img_id: u32) -> Kitty_Error_Code {
+	if state == nil do return .Invalid_Request
+	if state.current_virtual == 1 && state.current_parent_id > 0 {
+		return .Invalid_Request
+	}
+	img := _kitty_find_image(state, img_id)
+	if img == nil do return .Not_Found
+
+	if state.current_virtual == 1 {
+		if state.current_cols > 0 do img.cols = state.current_cols
+		if state.current_rows > 0 do img.rows = state.current_rows
+		img.is_virtual = true
+		img.is_active = true
+		img.gpu_dirty = true
+		state.lru_counter += 1
+		img.last_used = state.lru_counter
+		return .None
+	}
+	if img.is_virtual do return .None
 
 	target_screen: Kitty_Screen = .Primary
 	if state.screen_provider != nil && term != nil {
 		target_screen = state.screen_provider(term)
 	}
 
-	slot_idx := -1
+	existing_idx := -1
+	free_idx := -1
 	for i in 0..<len(state.placements) {
 		p := &state.placements[i]
-		if p.is_active && p.image_id == img.id && p.placement_id == state.current_placement && p.screen == target_screen {
-			slot_idx = i
+		if state.current_placement > 0 && p.is_active && p.image_id == img.id && p.placement_id == state.current_placement && p.screen == target_screen {
+			existing_idx = i
 			break
 		}
-		if slot_idx == -1 && !p.is_active do slot_idx = i
+		if free_idx == -1 && !p.is_active do free_idx = i
+	}
+	existing_uid := state.placements[existing_idx].uid if existing_idx >= 0 else 0
+
+	parent_uid: u64 = 0
+	parent_img_id: u32 = 0
+	parent_pl_id: u32 = 0
+	if state.current_parent_id > 0 {
+		parent := _kitty_find_parent_placement(state, state.current_parent_id, state.current_parent_placement, target_screen)
+		if parent == nil do return .No_Parent
+		if existing_uid != 0 && parent.uid == existing_uid do return .Invalid_Request
+		if anc_err := _kitty_check_ancestry(state, parent.uid, existing_uid); anc_err != .None {
+			return anc_err
+		}
+		parent_uid = parent.uid
+		parent_img_id = parent.image_id
+		parent_pl_id = parent.placement_id
+	}
+
+	if state.current_cols > 0 do img.cols = state.current_cols
+	if state.current_rows > 0 do img.rows = state.current_rows
+	img.is_active = true
+	img.gpu_dirty = true
+	state.lru_counter += 1
+	img.last_used = state.lru_counter
+
+	cols, rows := _kitty_calculate_span(state, img, term)
+	cw, ch_px := _kitty_cell_size(state, term)
+	cell_x_off := min(max(state.current_offset_x, 0), max(cw - 1, 0))
+	cell_y_off := min(max(state.current_offset_y, 0), max(ch_px - 1, 0))
+
+	cur_r, cur_c := 0, 0
+	if state.cursor_provider != nil && term != nil {
+		cur_r, cur_c = state.cursor_provider(term)
+	}
+
+	uid := existing_uid
+	if uid == 0 {
+		state.next_placement_uid += 1
+		uid = state.next_placement_uid
 	}
 
 	new_p := Kitty_Placement{
-		image_id     = img.id,
-		placement_id = state.current_placement,
-		x_col        = cur_c,
-		y_row        = cur_r,
-		cols         = cols,
-		rows         = rows,
-		src_x        = state.current_src_x,
-		src_y        = state.current_src_y,
-		src_w        = state.current_src_w,
-		src_h        = state.current_src_h,
-		z_index      = state.current_z,
-		screen       = target_screen,
-		is_active    = true,
+		image_id            = img.id,
+		placement_id        = state.current_placement,
+		uid                 = uid,
+		parent_uid          = parent_uid,
+		parent_image_id     = parent_img_id,
+		parent_placement_id = parent_pl_id,
+		offset_x            = state.current_parent_offset_x if parent_uid != 0 else 0,
+		offset_y            = state.current_parent_offset_y if parent_uid != 0 else 0,
+		x_col               = cur_c,
+		y_row               = cur_r,
+		cols                = cols,
+		rows                = rows,
+		src_x               = state.current_src_x,
+		src_y               = state.current_src_y,
+		src_w               = state.current_src_w,
+		src_h               = state.current_src_h,
+		cell_x_offset       = cell_x_off,
+		cell_y_offset       = cell_y_off,
+		z_index             = state.current_z,
+		screen              = target_screen,
+		is_active           = true,
 	}
 
+	slot_idx := existing_idx if existing_idx >= 0 else free_idx
 	if slot_idx >= 0 {
 		state.placements[slot_idx] = new_p
 	} else {
+		slot_idx = len(state.placements)
 		append(&state.placements, new_p)
 	}
 
+	_kitty_sync_relative_positions(state)
+
+	placed_row := state.placements[slot_idx].y_row
 	// Notify grid damage across rows occupied by image so compositor triggers render frame immediately
 	if state.damage_notifier != nil && term != nil {
-		state.damage_notifier(term, cur_r, rows)
+		state.damage_notifier(term, placed_row, rows)
 	}
 
-	// Advance cursor according to KGP cursor movement policy (C=0 default: advance, C=1: do not move)
-	if state.current_cursor_move == 0 && state.cursor_advancer != nil && term != nil {
+	// Advance cursor according to KGP cursor movement policy (C=0 default: advance, C=1: do not move).
+	// Spec: relative placements never move the cursor regardless of C.
+	if parent_uid == 0 && state.current_cursor_move == 0 && state.cursor_advancer != nil && term != nil {
 		state.cursor_advancer(term, cols, rows)
 	}
+	return .None
 }
 
 // _kitty_handle_clear_screen deactivates the placements of `screen` that an
@@ -181,13 +343,14 @@ _kitty_handle_clear_screen :: proc(state: ^Kitty_Extension, scope: Clear_Scope, 
 		case .All:     p.is_active = false
 		}
 	}
+	_kitty_prune_orphaned_relatives(state)
 }
 
 _kitty_handle_grid_scroll :: proc(state: ^Kitty_Extension, n: int, top, bottom: int, screen: Kitty_Screen = .Primary) {
 	if state == nil || n == 0 do return
 	for i in 0..<len(state.placements) {
 		p := &state.placements[i]
-		if !p.is_active || p.screen != screen do continue
+		if !p.is_active || p.screen != screen || p.parent_uid != 0 do continue
 		if top == 0 {
 			p.y_row -= n
 		} else {
@@ -196,6 +359,7 @@ _kitty_handle_grid_scroll :: proc(state: ^Kitty_Extension, n: int, top, bottom: 
 			}
 		}
 	}
+	_kitty_sync_relative_positions(state)
 }
 
 _kitty_handle_resize :: proc(state: ^Kitty_Extension, new_rows, new_cols: int, delta_y: int, term: rawptr) {
@@ -207,14 +371,14 @@ _kitty_handle_resize :: proc(state: ^Kitty_Extension, new_rows, new_cols: int, d
 	if delta_y != 0 {
 		for i in 0..<len(state.placements) {
 			p := &state.placements[i]
-			if !p.is_active || p.screen != current_screen do continue
+			if !p.is_active || p.screen != current_screen || p.parent_uid != 0 do continue
 			p.y_row += delta_y
 		}
 	}
 	if new_cols > 0 {
 		for i in 0..<len(state.placements) {
 			p := &state.placements[i]
-			if !p.is_active || p.screen != current_screen do continue
+			if !p.is_active || p.screen != current_screen || p.parent_uid != 0 do continue
 			if p.x_col + p.cols > new_cols {
 				if p.cols <= new_cols {
 					p.x_col = max(0, new_cols - p.cols)
@@ -222,6 +386,7 @@ _kitty_handle_resize :: proc(state: ^Kitty_Extension, new_rows, new_cols: int, d
 			}
 		}
 	}
+	_kitty_sync_relative_positions(state)
 }
 
 _kitty_delete_image_slot :: proc(state: ^Kitty_Extension, img: ^Kitty_Image) {
@@ -275,13 +440,17 @@ _kitty_handle_delete :: proc(
 			if p_id != 0 && pl.placement_id != p_id do continue
 			pl.is_active = false
 		}
-		if p_id != 0 do return // one placement only: image and virtual stay
+		if p_id != 0 {
+			_kitty_prune_orphaned_relatives(state)
+			return // one placement only: image and virtual stay
+		}
 		if upper {
 			_kitty_delete_image_slot(state, target)
 		} else {
 			target.is_virtual = false
 			_kitty_refresh_active(state, target)
 		}
+		_kitty_prune_orphaned_relatives(state)
 		return
 	}
 
@@ -306,6 +475,7 @@ _kitty_handle_delete :: proc(
 				_kitty_refresh_active(state, &img)
 			}
 		}
+		_kitty_prune_orphaned_relatives(state)
 		return
 	}
 
@@ -330,6 +500,7 @@ _kitty_handle_delete :: proc(
 		_kitty_refresh_active(state, &img)
 		if upper && !img.is_active && !img.is_virtual do _kitty_delete_image_slot(state, &img)
 	}
+	_kitty_prune_orphaned_relatives(state)
 }
 
 // _kitty_free_all frees every image and placement (teardown).

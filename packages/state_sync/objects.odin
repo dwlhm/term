@@ -93,14 +93,16 @@ Image_Define :: struct {
 }
 
 Placement :: struct {
-	id:         u32,
-	image:      u32,
-	grid:       Grid_Id,
-	line:       Line,
-	col:        u16,
-	cols, rows: u16,
-	src:        [4]u32, // the part of the image shown: x, y, w, h (0 w/h = all)
-	z:          i32,
+	id:            u32,
+	image:         u32,
+	grid:          Grid_Id,
+	line:          Line,
+	col:           u16,
+	cols, rows:    u16,
+	src:           [4]u32, // the part of the image shown: x, y, w, h (0 w/h = all)
+	z:             i32,
+	cell_x_offset: u16, // pixel offset inside the first cell (KGP X/Y)
+	cell_y_offset: u16,
 }
 
 Title_Event     :: struct { text: string }

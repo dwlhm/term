@@ -193,6 +193,9 @@ _place :: proc(b: ^ipc.Wire_Reader) -> (p: ss.Placement) {
 	p.id, p.image, p.grid, p.line = ipc.wr_u32(b), ipc.wr_u32(b), ss.Grid_Id(ipc.wr_u16(b)), ipc.wr_i64(b)
 	p.col, p.cols, p.rows, p.z = ipc.wr_u16(b), ipc.wr_u16(b), ipc.wr_u16(b), ipc.wr_i32(b)
 	for &v in p.src do v = ipc.wr_u32(b)
+	if b.off + 4 <= len(b.buf) {
+		p.cell_x_offset, p.cell_y_offset = ipc.wr_u16(b), ipc.wr_u16(b)
+	}
 	return
 }
 

@@ -65,6 +65,7 @@ _put_objects :: proc(w: Writer, f: ^ss.Frame) {
 		put_u32(w, p.id); put_u32(w, p.image); put_u16(w, u16(p.grid)); put_i64(w, p.line)
 		put_u16(w, p.col); put_u16(w, p.cols); put_u16(w, p.rows); put_i32(w, p.z)
 		for v in p.src do put_u32(w, v)
+		put_u16(w, p.cell_x_offset); put_u16(w, p.cell_y_offset)
 		end_record(w, at)
 	}
 	for id in f.unplaces {

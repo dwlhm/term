@@ -26,7 +26,7 @@ _every_record :: proc() -> ss.Frame {
 			colors_set = {.Foreground, .Cursor}, cursor_color = {4, 5, 6}, reverse_video = true, palette = _two_entries()},
 		grids = new_clone([1]ss.Grid_Change{{op = .Create, desc = {id = 7, kind = .Popup, rect = {1, 2, 10, 3}, visible = true, title = "x", image = 42, fit = 1}}}, context.temp_allocator)[:],
 		images = new_clone([1]ss.Image_Define{{id = 1, width = 1, height = 1, hash = 42, anim = 3, loops = 2, current = 1, frames = img_frames[:]}}, context.temp_allocator)[:],
-		places = new_clone([1]ss.Placement{{id = 5, image = 1, line = 5, col = 2, cols = 2, rows = 1}}, context.temp_allocator)[:],
+		places = new_clone([1]ss.Placement{{id = 5, image = 1, line = 5, col = 2, cols = 2, rows = 1, cell_x_offset = 3, cell_y_offset = 4}}, context.temp_allocator)[:],
 		unplaces = new_clone([1]u32{3}, context.temp_allocator)[:],
 		undefines = new_clone([1]u32{8}, context.temp_allocator)[:],
 		events = new_clone([4]ss.Event{ss.Title_Event{text = "t"}, ss.Notify_Event{title = "T", body = "B"}, ss.Clipboard_Event{target = 'c', data = {1}}, ss.Bell_Event{}}, context.temp_allocator)[:],
@@ -63,6 +63,7 @@ test_ss23_frame_round_trip :: proc(t: ^testing.T) {
 	testing.expect_value(t, h.palette, _two_entries())
 	testing.expect_value(t, len(back.events), 4)
 	testing.expect(t, len(back.undefines) == 1 && back.images[0].frames[1].composition == 1 && back.images[0].loops == 2, "images survive")
+	testing.expect(t, len(back.places) == 1 && back.places[0].cell_x_offset == 3 && back.places[0].cell_y_offset == 4, "placement cell offsets survive")
 	testing.expect(t, len(back.grids) == 1 && back.grids[0].desc.image == 42 && back.grids[0].desc.fit == 1, "grid desc image and fit survive")
 }
 

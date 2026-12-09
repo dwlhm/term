@@ -157,6 +157,7 @@ _seat_places :: proc(cm: ^Cell_Mirror) {
 			image_id = p.image, placement_id = p.id, x_col = int(p.col), y_row = int(p.line - t.grid.scrolled),
 			cols = int(p.cols), rows = int(p.rows), z_index = int(p.z), screen = screen, is_active = true,
 			src_x = int(p.src[0]), src_y = int(p.src[1]), src_w = int(p.src[2]), src_h = int(p.src[3]),
+			cell_x_offset = int(p.cell_x_offset), cell_y_offset = int(p.cell_y_offset),
 		})
 	}
 	extension.kitty_placements_mirror(ks, seated[:])

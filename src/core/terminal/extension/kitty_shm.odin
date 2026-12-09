@@ -407,6 +407,10 @@ _kitty_parse_ctrl_params :: proc(state: ^Kitty_Extension, ctrl_str: string) -> (
 			else do state.current_offset_y = _parse_int_val(v)
 		case 'S': state.current_shm_size = _parse_int_val(v)
 		case 'O': state.current_file_offset = _parse_int_val(v)
+		case 'P': state.current_parent_id = u32(_parse_int_val(v))
+		case 'Q': state.current_parent_placement = u32(_parse_int_val(v))
+		case 'H': state.current_parent_offset_x = _parse_signed_val(v)
+		case 'V': state.current_parent_offset_y = _parse_signed_val(v)
 		}
 	}
 	return action, more
