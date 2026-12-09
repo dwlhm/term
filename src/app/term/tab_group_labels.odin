@@ -22,7 +22,7 @@ tab_group_label_props :: proc(tabs: ^tabs_feat.Tabs_Manager, mux: ^mux_feat.Mult
 			first_tab = i,
 			name      = tabs_feat.group_name(g),
 			color     = g.color,
-			status    = _label_status(status),
+			status    = tab_group_label_status(status),
 			active    = _group_holds_active(tabs, g.id),
 		}
 		count += 1
@@ -42,8 +42,7 @@ _group_holds_active :: proc(tabs: ^tabs_feat.Tabs_Manager, gid: u32) -> bool {
 	return tabs.active_idx >= 0 && tabs.active_idx < len(tabs.entries) && tabs.entries[tabs.active_idx].group_id == gid
 }
 
-@(private = "file")
-_label_status :: proc(s: tabs_feat.Group_Status) -> comp.Group_Label_Status {
+tab_group_label_status :: proc(s: tabs_feat.Group_Status) -> comp.Group_Label_Status {
 	switch s {
 	case .Idle:    return .Idle
 	case .Running: return .Running

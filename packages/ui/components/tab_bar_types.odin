@@ -40,6 +40,7 @@ Tab_Item_Props :: struct {
 	rename_sel_end:   int,
 	rename_has_sel:   bool,
 	slot_offset_x:    f32,
+	status:           Group_Label_Status,
 }
 
 Tab_Drag_Props :: struct {
@@ -94,10 +95,12 @@ Resolved_Tab_Item :: struct {
 	title_box:        ui.Ui_Box,
 	close_box:        ui.Ui_Box,
 	badge_box:        ui.Ui_Box,
+	status_box:       ui.Ui_Box,
 	show_keycap:      bool,
 	show_icon:        bool,
 	show_close:       bool,
 	show_badge:       bool,
+	show_status_word: bool,
 	is_hovered:       bool,
 	is_close_hovered: bool,
 	is_dragged:       bool,

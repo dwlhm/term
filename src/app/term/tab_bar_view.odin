@@ -84,6 +84,7 @@ _resolve_tab_item_props :: proc(
 			rename_sel_end   = sel_e,
 			rename_has_sel   = has_sel,
 			slot_offset_x    = layout.tab_drag.slot_offsets[i].val,
+			status           = tab_group_label_status(app_tab_status(entry, mux)),
 		}
 	}
 	return count

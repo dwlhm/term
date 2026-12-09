@@ -75,15 +75,43 @@ tab_cut_icon :: proc(
 	}
 }
 
+tab_cut_status :: proc(
+	item: ^Resolved_Tab_Item,
+	tab: Tab_Item_Props,
+	inner: ^ui.Ui_Box,
+	s: f32,
+	measure: Text_Measure,
+) {
+	if tab.status == .Idle do return
+	min_title := 48.0 * s
+	gap := GROUP_LABEL_GAP * s
+	glyph_w := GROUP_LABEL_GLYPH * s
+	word := status_word(tab.status)
+	word_w := measure_text(measure, word, ui.FONT_CHROME_META * s)
+	full_w := glyph_w + gap + word_w
+	avail := ui.box_rect(inner^)[2]
+	if avail - (full_w + gap) >= min_title {
+		slot := ui.box_cut_right(inner, full_w, gap)
+		item.status_box = ui.box_center_y(slot, ui.FONT_CHROME_META * s)
+		item.show_status_word = true
+	} else if avail - (glyph_w + gap) >= min_title {
+		slot := ui.box_cut_right(inner, glyph_w, gap)
+		item.status_box = ui.box_center_y(slot, glyph_w)
+		item.show_status_word = false
+	}
+}
+
 tab_cut_card_children :: proc(
 	item: ^Resolved_Tab_Item,
 	tab: Tab_Item_Props,
 	drag: Tab_Drag_Props,
 	cmd_held: bool,
 	s, tab_h: f32,
+	measure: Text_Measure,
 ) {
 	inner := item.card_box
 	tab_cut_close_or_badge(item, tab, drag, &inner, s, tab_h)
+	tab_cut_status(item, tab, &inner, s, measure)
 	tab_cut_keycap(item, tab, &inner, cmd_held, s)
 	tab_cut_icon(item, tab, &inner, s)
 	th := ui.FONT_CHROME_BODY * s
@@ -111,6 +139,9 @@ tab_push_child_visuals :: proc(scene: ^ui.Ui_Scene, item: Resolved_Tab_Item) {
 	}
 	if ui.box_rect(item.title_box)[2] > 0 {
 		_push_child_visual(scene, item, item.title_box)
+	}
+	if ui.box_rect(item.status_box)[2] > 0 {
+		_push_child_visual(scene, item, item.status_box)
 	}
 	if item.show_close {
 		_push_child_visual(scene, item, item.close_box, .Tab_Close)

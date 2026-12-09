@@ -87,6 +87,19 @@ _emit_tab_card :: proc(draw_list: ^dl.Ui_Draw_List, item: Resolved_Tab_Item, tab
 		}
 	}
 
+	sr := ui.box_rect(item.status_box)
+	if tab.status != .Idle && sr[2] > 0 {
+		gh := GROUP_LABEL_GLYPH * s
+		glyph_r := [4]f32{sr[0], sr[1] + (sr[3] - gh) * 0.5, gh, gh}
+		status_glyph_emit(draw_list, glyph_r, tab.status, s, alpha)
+		if item.show_status_word {
+			word := status_word(tab.status)
+			wx := sr[0] + gh + GROUP_LABEL_GAP * s
+			ww := max(f32(0), sr[2] - gh - GROUP_LABEL_GAP * s)
+			dl.ui_draw_text(draw_list, {wx, sr[1], ww, sr[3]}, word, ui.color_with_alpha(status_color(tab.status), alpha), clip_rect)
+		}
+	}
+
 	if item.show_close {
 		_emit_tab_close(draw_list, item.close_box, s, alpha, tab.active, item.is_close_hovered, props.measure)
 	}

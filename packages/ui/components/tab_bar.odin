@@ -134,7 +134,7 @@ tab_bar_resolve :: proc(scene: ^ui.Ui_Scene, props: Tab_Bar_Props) -> Resolved_T
 			item.card_box = ui.box_from_rect({draw_x, tab_y, draw_w, tab_h})
 		}
 
-		tab_cut_card_children(&item, tab, props.drag, props.cmd_held, s, tab_h)
+		tab_cut_card_children(&item, tab, props.drag, props.cmd_held, s, tab_h, props.measure)
 		if item.show_close && item.is_close_hovered {
 			res.close_tooltip_idx = i
 		} else if item.is_hovered && len(tab.tooltip) > 0 && !item.is_dragged {

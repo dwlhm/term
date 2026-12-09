@@ -129,12 +129,38 @@ group_label_emit :: proc(draw_list: ^dl.Ui_Draw_List, item: Resolved_Group_Label
 	txt_col := ui.COLOR_TAB_TEXT_ACTIVE if item.active else ui.COLOR_TAB_TEXT_INACT
 	dl.ui_draw_text(draw_list, nr, item.name, ui.color_with_alpha(txt_col, alpha), clip)
 
-	gr := ui.box_rect(item.glyph_box)
-	switch item.status {
+	status_glyph_emit(draw_list, ui.box_rect(item.glyph_box), item.status, s, alpha)
+}
+
+@(private)
+status_word :: proc(status: Group_Label_Status) -> string {
+	switch status {
+	case .Idle:    return ""
+	case .Running: return "running"
+	case .Waiting: return "needs you"
+	case .Failed:  return "failed"
+	}
+	return ""
+}
+
+@(private)
+status_color :: proc(status: Group_Label_Status) -> [4]f32 {
+	switch status {
+	case .Idle:    return {}
+	case .Running: return ui.COLOR_CHROME_ACCENT
+	case .Waiting: return ui.COLOR_CHROME_WARNING
+	case .Failed:  return ui.COLOR_CHROME_DANGER
+	}
+	return {}
+}
+
+@(private)
+status_glyph_emit :: proc(draw_list: ^dl.Ui_Draw_List, rect: [4]f32, status: Group_Label_Status, s, alpha: f32) {
+	switch status {
 	case .Idle:
-	case .Running: _emit_glyph_dot(draw_list, gr, ui.COLOR_CHROME_ACCENT, s, alpha)
-	case .Failed:  _emit_glyph_dot(draw_list, gr, ui.COLOR_CHROME_DANGER, s, alpha)
-	case .Waiting: _emit_bell(draw_list, gr, s, alpha)
+	case .Running: _emit_glyph_dot(draw_list, rect, ui.COLOR_CHROME_ACCENT, s, alpha)
+	case .Failed:  _emit_glyph_dot(draw_list, rect, ui.COLOR_CHROME_DANGER, s, alpha)
+	case .Waiting: _emit_bell(draw_list, rect, s, alpha)
 	}
 }
 
