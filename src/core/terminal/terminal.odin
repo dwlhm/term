@@ -689,6 +689,13 @@ terminal_drain_response :: proc(t: ^Terminal, out: []u8) -> int {
 	return 0
 }
 
+// terminal_report_text_area queues the in-band resize report (?2048) for the
+// main screen's text area; the caller sends it once the PTY has the new size.
+terminal_report_text_area :: proc(t: ^Terminal) {
+	if t == nil do return
+	parser.parser_report_text_area(&t.parser, t.rows, t.cols)
+}
+
 terminal_set_cell_size :: proc(t: ^Terminal, cell_w, cell_h: int) {
 	if t == nil do return
 	t.parser.cell_w = cell_w

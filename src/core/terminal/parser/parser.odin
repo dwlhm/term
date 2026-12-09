@@ -82,6 +82,7 @@ parser_init :: proc(p: ^Parser, rows, cols: int) {
 	p.color_scheme_reports = false
 	p.sixel_display_mode = false
 	p.sixel_shared_colors = false
+	p.in_band_resize = false
 	p.osc_overflow = false
 	if p.osc_buf == nil {
 		p.osc_buf = make([dynamic]u8, 0, 1024)

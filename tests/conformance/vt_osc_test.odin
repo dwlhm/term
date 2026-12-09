@@ -132,8 +132,57 @@ VT_MODES_CASES := [?]Case{
 		feed(c, "\x1b[?2027l")
 		return expect_reply(c, "\x1b[?2027$p", "\x1b[?2027;3$y")
 	}},
-	{id = "2048.in-band-resize", spec = "?2048 h reports CSI 48;rows;cols;hpx;wpx t at once", gap = "mode 2048 is not implemented", run = proc(c: ^Ctx) -> bool {
-		return strings.has_prefix(ask(c, "\x1b[?2048h"), "\x1b[48;24;80;")
+	// In-band resize, https://gist.github.com/rockorager/e695fb2924d36b2bcf1fff4a3704bd83
+	// (rev a1e61ea): "CSI 48 ; height_chars ; width_chars ; height_pix ;
+	// width_pix t"; "When first enabled, the terminal MUST send a report of the
+	// current size"; "If the mode is already enabled, the terminal MUST
+	// immediately report the current size if an attempt is made to enable the
+	// feature"; "The reported area MUST be the text area size. Font size
+	// changes can also affect the text area size"; detection by DECRQM.
+	{id = "2048.in-band-resize", spec = "?2048 h reports CSI 48;rows;cols;hpx;wpx t at once", run = proc(c: ^Ctx) -> bool {
+		return expect_reply(c, "\x1b[?2048h", "\x1b[48;24;80;480;800t")
+	}},
+	{id = "2048.enable-again", spec = "?2048 h while set reports again", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?2048h")
+		return expect_reply(c, "\x1b[?2048h", "\x1b[48;24;80;480;800t")
+	}},
+	{id = "2048.on-resize", spec = "a resize sends a report of the new size", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?2048h")
+		_ = reply(c)
+		session.session_resize(c.sess, 100, 30, 1000, 600)
+		got := reply(c)
+		if got != "\x1b[48;30;100;600;1000t" do c.why = fmt_q(got, "\x1b[48;30;100;600;1000t")
+		return got == "\x1b[48;30;100;600;1000t"
+	}},
+	{id = "2048.on-cell-size", spec = "a new cell size with the same grid changes the text area: report it", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?2048h")
+		_ = reply(c)
+		session.session_resize(c.sess, 80, 24, 960, 576)
+		got := reply(c)
+		if got != "\x1b[48;24;80;576;960t" do c.why = fmt_q(got, "\x1b[48;24;80;576;960t")
+		return got == "\x1b[48;24;80;576;960t"
+	}},
+	{id = "2048.same-size", spec = "a resize to the same size changes nothing: no report", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?2048h")
+		_ = reply(c)
+		session.session_resize(c.sess, 80, 24, 800, 480)
+		return reply(c) == ""
+	}},
+	{id = "2048.off", spec = "with ?2048 reset a resize sends nothing", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?2048h\x1b[?2048l")
+		_ = reply(c)
+		session.session_resize(c.sess, 100, 30, 1000, 600)
+		return reply(c) == ""
+	}},
+	{id = "2048.decrqm", spec = "DECRQM ?2048 answers 2 (supported, reset), then 1 once set", run = proc(c: ^Ctx) -> bool {
+		if !expect_reply(c, "\x1b[?2048$p", "\x1b[?2048;2$y") do return false
+		feed(c, "\x1b[?2048h")
+		_ = reply(c)
+		return expect_reply(c, "\x1b[?2048$p", "\x1b[?2048;1$y")
+	}},
+	{id = "2048.ris", spec = "RIS resets ?2048", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?2048h\x1bc")
+		return expect_reply(c, "\x1b[?2048$p", "\x1b[?2048;2$y")
 	}},
 }
 

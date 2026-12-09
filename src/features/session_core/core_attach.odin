@@ -115,6 +115,7 @@ core_apply_leader :: proc(c: ^Core, s: ^Core_Session) {
 	reflow := int(leader.size.cols) != t.cols || int(leader.size.rows) != t.rows
 	s.size = leader.size
 	session.session_resize(s.sess, leader.size.cols, leader.size.rows, leader.size.xpixel, leader.size.ypixel)
+	core_send_replies(c, s) // an in-band resize report (?2048), after MSG_RESIZE
 	if !reflow do return
 	s.gen += 1 // the screen reflowed
 	_ = terminal.terminal_consume_damage(t)
@@ -129,9 +130,15 @@ core_apply_theme :: proc(c: ^Core, s: ^Core_Session, leader: ^Core_Attach) {
 	if leader != nil do theme = leader.theme.? or_else theme
 	t := &s.sess.term
 	if !terminal.terminal_set_theme(t, theme) do return
+	core_send_replies(c, s)
+}
+
+// core_send_replies sends the answers the session's Terminal queued outside a
+// feed (a theme report, an in-band resize report) to its program.
+core_send_replies :: proc(c: ^Core, s: ^Core_Session) {
 	buf: [64]u8
 	for {
-		n := terminal.terminal_drain_response(t, buf[:])
+		n := terminal.terminal_drain_response(&s.sess.term, buf[:])
 		if n <= 0 do break
 		if !s.exited && !s.replaying do core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, buf[:n])
 	}

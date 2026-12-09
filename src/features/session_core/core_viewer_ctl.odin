@@ -90,6 +90,7 @@ core_viewer_resize :: proc(c: ^Core, req: ^ipc.Request) {
 		return
 	}
 	session.session_resize(s.sess, size.cols, size.rows, size.xpixel, size.ypixel)
+	core_send_replies(c, s) // an in-band resize report (?2048), after MSG_RESIZE
 	s.gen += 1 // the screen reflowed
 	_ = terminal.terminal_consume_damage(&s.sess.term)
 	_ok(c, req)

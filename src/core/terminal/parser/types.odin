@@ -251,6 +251,7 @@ Parser :: struct {
 	// power-on and after RIS, as in xterm: DECSDM reset, private registers on.
 	sixel_display_mode:   bool, // DECSDM (?80) set: no sixel scrolling, image at 0,0, cursor stays
 	sixel_shared_colors:  bool, // ?1070 reset: the colour registers persist across images
+	in_band_resize:       bool, // ?2048: report the text area size (CSI 48 … t) on every change
 
 	osc_buf:          [dynamic]u8,
 	osc_overflow:     bool,

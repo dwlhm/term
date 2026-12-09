@@ -135,3 +135,34 @@ test_R5_resize_rapid_succession :: proc(t: ^testing.T) {
 	testing.expect_value(t, snap.cols, 100)
 	testing.expect_value(t, snap.rows, 24)
 }
+
+// In-band resize (?2048, https://gist.github.com/rockorager/e695fb2924d36b2bcf1fff4a3704bd83):
+// "The terminal MUST NOT send notifications until the internal resize is
+// complete ... the terminal must be prepared for the TTY and application to
+// behave at the new size prior to sending the sequence". The program reads
+// the report, then asks the PTY its size: it must already be the new one.
+@(test)
+test_in_band_resize_report_follows_the_pty_resize :: proc(t: ^testing.T) {
+	tiers := tiers_start()
+	v := view_open()
+	// min 0 time 50: a read gives up after 5 s, so a missing report ends the program.
+	s := view_sh(v, "/bin/stty -echo -icanon min 0 time 50; printf '\\033[?2048h'; " +
+		"/bin/dd bs=64 count=1 2>/dev/null >/dev/null; printf 'READY\\n'; " +
+		"r=$(/bin/dd bs=64 count=1 2>/dev/null); printf 'GOT=%s SIZE=%s\\n' \"${r#?}\" \"$(/bin/stty size)\"; " +
+		"/bin/sleep 100")
+	id := view_attached(v, s)
+	_, ready := snap_until(id, "READY")
+	testing.expect(t, ready, "the program enabled ?2048 and read the first report")
+	view_close(v) // a background session: MSG_SESSION_SIZE resizes it
+	defer tiers_stop(tiers)
+
+	conn: Cli
+	testing.expect(t, cli_conn(&conn))
+	defer cli_close(&conn)
+	ok, _, _ := _send_size(&conn, id, 100, 30)
+	testing.expect(t, ok, "resize answered OK")
+	_, got := snap_until(id, "SIZE=30 100")
+	testing.expect(t, got, "the report reached the program after the PTY had the new size")
+	_, report := snap_until(id, "GOT=[48;30;100;")
+	testing.expect(t, report, "the report carries the new size")
+}

@@ -238,6 +238,17 @@ _parser_xtsmgraphics :: proc(p: ^Parser, g: ^grid.Grid) {
 	parser_emit_response(p, transmute([]u8)resp)
 }
 
+// parser_report_text_area sends the in-band resize report (?2048),
+// CSI 48 ; height_chars ; width_chars ; height_pix ; width_pix t
+// (https://gist.github.com/rockorager/e695fb2924d36b2bcf1fff4a3704bd83):
+// pixels are 0 while the cell size is unknown ("If a terminal is not capable
+// of reporting pixel sizes, it must report them as 0").
+parser_report_text_area :: proc(p: ^Parser, rows, cols: int) {
+	buf: [64]u8
+	resp := fmt.bprintf(buf[:], "\x1b[48;%d;%d;%d;%dt", rows, cols, rows * max(p.cell_h, 0), cols * max(p.cell_w, 0))
+	parser_emit_response(p, transmute([]u8)resp)
+}
+
 _parser_handle_dsr :: proc(p: ^Parser) {
 	param0_val := p.csi_params[0] if p.csi_count > 0 else 0
 	if p.csi_prefix == 0 {
@@ -723,6 +734,9 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 					p.sync_output = true
 				case 2031:
 					p.color_scheme_reports = true
+				case 2048: // reports at once, also when already set
+					p.in_band_resize = true
+					parser_report_text_area(p, g.row_count, g.col_count)
 				}
 			}
 		} else if p.csi_prefix == 0 {
@@ -786,6 +800,8 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 					p.sync_output = false
 				case 2031:
 					p.color_scheme_reports = false
+				case 2048:
+					p.in_band_resize = false
 				}
 			}
 		} else if p.csi_prefix == 0 {

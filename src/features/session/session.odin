@@ -421,6 +421,8 @@ session_write_string :: proc(sess: ^Terminal_Session, s: string) {
 
 session_resize :: proc(sess: ^Terminal_Session, cols, rows: u16, xpixel: u16 = 0, ypixel: u16 = 0) {
 	if sess == nil do return
+	p := &sess.term.parser
+	before := [4]int{sess.term.rows, sess.term.cols, p.cell_h, p.cell_w}
 	terminal.terminal_resize(&sess.term, int(rows), int(cols))
 	if cols > 0 && xpixel > 0 && rows > 0 && ypixel > 0 {
 		terminal.terminal_set_cell_size(&sess.term, int(xpixel / cols), int(ypixel / rows))
@@ -429,6 +431,13 @@ session_resize :: proc(sess: ^Terminal_Session, cols, rows: u16, xpixel: u16 = 0
 		sess.link.resize(sess.link.user, {cols = cols, rows = rows, xpixel = xpixel, ypixel = ypixel})
 	}
 	sess.scroll_offset = clamp(sess.scroll_offset, 0, sess.term.grid.history_count)
+	// In-band resize (?2048): the report is queued only now, after the link
+	// resized the PTY, so the program reads it at the new size ("The terminal
+	// MUST NOT send notifications until the internal resize is complete").
+	after := [4]int{sess.term.rows, sess.term.cols, p.cell_h, p.cell_w}
+	if p.in_band_resize && after != before {
+		terminal.terminal_report_text_area(&sess.term)
+	}
 }
 
 session_is_alive :: proc(sess: ^Terminal_Session) -> (bool, int) {
