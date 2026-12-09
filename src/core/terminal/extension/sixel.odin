@@ -33,6 +33,16 @@ DEFAULT_SIXEL_PALETTE := [16][4]u8{
 	{230, 230, 230, 255}, // 15: White 90%
 }
 
+// Sixel_Registers: the 256 colour registers an image draws with (XTSMGRAPHICS
+// reports the count, parser SIXEL_COLOR_REGISTERS).
+Sixel_Registers :: [256][4]u8
+
+// sixel_registers_reset loads the defaults: the VT340 palette in 0-15, white above.
+sixel_registers_reset :: proc "contextless" (r: ^Sixel_Registers) {
+	copy(r[:16], DEFAULT_SIXEL_PALETTE[:])
+	for i in 16..<len(r) do r[i] = {255, 255, 255, 255}
+}
+
 _sixel_hue_to_rgb :: proc "contextless" (p, q, t_in: f32) -> f32 {
 	t := t_in
 	if t < 0.0 do t += 1.0
@@ -152,7 +162,10 @@ _sixel_write_slice :: proc(pixels: []u8, w, h, x, y: int, mask: u8, color: [4]u8
 	}
 }
 
-sixel_decode :: proc(payload: []u8, allocator: runtime.Allocator) -> (pixels: []u8, width, height: int, ok: bool) {
+// sixel_decode draws payload with the colour registers in palette, which keeps
+// every register the image defines (shared registers, ?1070 reset, carry them
+// to the next image).
+sixel_decode :: proc(payload: []u8, palette: ^Sixel_Registers, allocator: runtime.Allocator) -> (pixels: []u8, width, height: int, ok: bool) {
 	data_start, bg_mode, header_ok := _sixel_parse_header(payload)
 	if !header_ok || data_start >= len(payload) do return nil, 0, 0, false
 
@@ -162,10 +175,6 @@ sixel_decode :: proc(payload: []u8, allocator: runtime.Allocator) -> (pixels: []
 	total_bytes := w * h * 4
 	px := make([]u8, total_bytes, allocator)
 	defer if !ok && len(px) > 0 do delete(px, allocator)
-
-	palette: [256][4]u8
-	copy(palette[:16], DEFAULT_SIXEL_PALETTE[:])
-	for i in 16..<256 do palette[i] = {255, 255, 255, 255}
 
 	// If background mode 0 or 2, fill canvas with color register 0
 	if bg_mode == 0 || bg_mode == 2 {

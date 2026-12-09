@@ -234,6 +234,10 @@ Parser :: struct {
 	// theme's light is kept by its owner (terminal_set_theme) across resets.
 	color_scheme_reports: bool,
 	color_scheme_light:   bool,
+	// Sixel modes, read by the decoder when an image arrives. Both are zero at
+	// power-on and after RIS, as in xterm: DECSDM reset, private registers on.
+	sixel_display_mode:   bool, // DECSDM (?80) set: no sixel scrolling, image at 0,0, cursor stays
+	sixel_shared_colors:  bool, // ?1070 reset: the colour registers persist across images
 
 	osc_buf:          [dynamic]u8,
 	osc_overflow:     bool,

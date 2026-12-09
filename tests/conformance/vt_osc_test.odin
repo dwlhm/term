@@ -627,15 +627,101 @@ SIXEL_CASES := [?]Case{
 		row, _ := cursor(c)
 		return row > 0
 	}},
-	{id = "sixel.decsdm-80", spec = "?80 (DECSDM): image at the top-left, cursor unmoved", gap = "mode 80 is not implemented", run = proc(c: ^Ctx) -> bool {
+	// DECSDM (?80). ctlseqs (xterm patch #413) DECRST 80: "Disable Sixel Display
+	// Mode (DECSDM) ... Turns on "Sixel Scrolling"". xterm 413 ptyx.h:3823
+	// SixelScrolling(xw) is !(flags & MODE_DECSDM); with it off graphics_sixel.c
+	// init_sixel_background places the image at 0,0 and finished_parsing leaves
+	// the cursor alone. Default reset (charproc.c:754 sixelScrolling True), and
+	// RIS restores it (ReallyReset). The VT330/VT340 manual reads the mode the
+	// other way round; Term follows xterm (BASELINE.md Decisions).
+	{id = "sixel.decsdm-80", spec = "?80 h (xterm DECSDM, no sixel scrolling): the cursor does not move", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[5;5H\x1b[?80h\x1bPq#0;2;100;0;0#0~\x1b\\")
 		row, col := cursor(c)
 		return row == 4 && col == 4
 	}},
-	{id = "sixel.xtsmgraphics", spec = "CSI ? 1 ; 1 S answers the colour register count", gap = "XTSMGRAPHICS is not implemented", run = proc(c: ^Ctx) -> bool {
-		return strings.has_prefix(ask(c, "\x1b[?1;1;0S"), "\x1b[?1;0;")
+	{id = "sixel.decsdm-80.home", spec = "?80 h: the image is placed at the top-left of the screen (xterm get_new_graphic(xw, 0, 0))", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[5;5H\x1b[?80h\x1bPq#0;2;100;0;0#0~\x1b\\")
+		img := sixel_image(c)
+		if img == nil do return false
+		p := placement(c, img.id, 0)
+		return p != nil && p.y_row == 0 && p.x_col == 0
 	}},
-	{id = "sixel.1070-private-registers", spec = "?1070 private colour registers per image", gap = "mode 1070 is not implemented", run = nil},
+	{id = "sixel.decsdm-80.decrqm", spec = "DECRQM ?80 reports reset by default and set after ?80 h", run = proc(c: ^Ctx) -> bool {
+		if !expect_reply(c, "\x1b[?80$p", "\x1b[?80;2$y") do return false
+		feed(c, "\x1b[?80h")
+		return expect_reply(c, "\x1b[?80$p", "\x1b[?80;1$y")
+	}},
+	{id = "sixel.decsdm-80.ris", spec = "RIS resets DECSDM to its default (xterm ReallyReset)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?80h\x1bc")
+		return expect_reply(c, "\x1b[?80$p", "\x1b[?80;2$y")
+	}},
+	// XTSMGRAPHICS, ctlseqs (xterm patch #413): "CSI ? Pi ; Pa ; Pv S ... xterm
+	// replies with a control sequence of the same form: CSI ? Pi ; Ps ; Pv S",
+	// Ps 0 success, 1 error in Pi, 2 error in Pa, 3 failure. xterm 413
+	// charproc.c CASE_GRAPHICS_ATTRIBUTES: no reply unless there are exactly 3
+	// parameters; Pv follows only on success; geometry is width;height.
+	// Term's sixel decoder has a fixed 256 registers, so set fails (Ps 3), and
+	// its largest image every limit allows is 4096×4096 (kitty_limits.odin).
+	{id = "sixel.xtsmgraphics", spec = "?1;1;0 S reads the colour register count", run = proc(c: ^Ctx) -> bool {
+		return expect_reply(c, "\x1b[?1;1;0S", "\x1b[?1;0;256S")
+	}},
+	{id = "sixel.xtsmgraphics.colors-max", spec = "?1;4;0 S reads the maximum register count", run = proc(c: ^Ctx) -> bool {
+		return expect_reply(c, "\x1b[?1;4;0S", "\x1b[?1;0;256S")
+	}},
+	{id = "sixel.xtsmgraphics.colors-reset", spec = "?1;2;0 S resets the count to its default and answers it", run = proc(c: ^Ctx) -> bool {
+		return expect_reply(c, "\x1b[?1;2;0S", "\x1b[?1;0;256S")
+	}},
+	{id = "sixel.xtsmgraphics.colors-set", spec = "?1;3;Pv S on a fixed register count answers failure (Ps 3) without Pv", run = proc(c: ^Ctx) -> bool {
+		return expect_reply(c, "\x1b[?1;3;16S", "\x1b[?1;3S")
+	}},
+	{id = "sixel.xtsmgraphics.geometry", spec = "?2;1;0 S reads the sixel geometry, width;height in pixels, the window bounded by the maximum", run = proc(c: ^Ctx) -> bool {
+		return expect_reply(c, "\x1b[?2;1;0S", "\x1b[?2;0;800;480S")
+	}},
+	{id = "sixel.xtsmgraphics.geometry-max", spec = "?2;4;0 S reads the maximum sixel geometry", run = proc(c: ^Ctx) -> bool {
+		return expect_reply(c, "\x1b[?2;4;0S", "\x1b[?2;0;4096;4096S")
+	}},
+	{id = "sixel.xtsmgraphics.geometry-set", spec = "?2;3;0 S: setting the geometry fails (xterm: \"disallows modifying those sizes\")", run = proc(c: ^Ctx) -> bool {
+		return expect_reply(c, "\x1b[?2;3;0S", "\x1b[?2;3S")
+	}},
+	{id = "sixel.xtsmgraphics.bad-item", spec = "?3;1;0 S (ReGIS, which Term lacks) answers error in Pi", run = proc(c: ^Ctx) -> bool {
+		return expect_reply(c, "\x1b[?3;1;0S", "\x1b[?3;1S")
+	}},
+	{id = "sixel.xtsmgraphics.bad-action", spec = "?1;5;0 S answers error in Pa", run = proc(c: ^Ctx) -> bool {
+		return expect_reply(c, "\x1b[?1;5;0S", "\x1b[?1;2S")
+	}},
+	{id = "sixel.xtsmgraphics.two-params", spec = "a request without exactly 3 parameters gets no reply", run = proc(c: ^Ctx) -> bool {
+		return expect_reply(c, "\x1b[?1;1S", "")
+	}},
+	{id = "sixel.xtsmgraphics.not-su", spec = "CSI ? … S is not SU: the screen does not scroll", run = proc(c: ^Ctx) -> bool {
+		feed(c, "A\x1b[?1;1;0S")
+		if at(c, 0, 0).char != 'A' do c.why = "the screen scrolled"
+		return at(c, 0, 0).char == 'A'
+	}},
+	// ?1070, ctlseqs (xterm patch #413): "use private color registers for each
+	// graphic". xterm 413: default set (charproc.c:762 privateColorRegisters
+	// True); graphics.c init_graphic starts private registers from the
+	// defaults, shared ones persist across graphics; RIS restores the default
+	// mode and re-initialises the shared registers (reset_displayed_graphics).
+	{id = "sixel.1070-private-registers", spec = "?1070 is set by default: a colour one image defines does not reach the next", run = proc(c: ^Ctx) -> bool {
+		if !expect_reply(c, "\x1b[?1070$p", "\x1b[?1070;1$y") do return false
+		feed(c, "\x1bPq#1;2;100;0;0#1~\x1b\\\x1bPq#1~\x1b\\")
+		img := sixel_image(c)
+		return img != nil && img.pixels[0] == extension.DEFAULT_SIXEL_PALETTE[1][0] && img.pixels[2] == extension.DEFAULT_SIXEL_PALETTE[1][2]
+	}},
+	{id = "sixel.1070.shared", spec = "?1070 l: the registers are shared, a colour one image defines reaches the next", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?1070l")
+		if !expect_reply(c, "\x1b[?1070$p", "\x1b[?1070;2$y") do return false
+		feed(c, "\x1bPq#1;2;100;0;0#1~\x1b\\\x1bPq#1~\x1b\\")
+		img := sixel_image(c)
+		return img != nil && img.pixels[0] == 255 && img.pixels[1] == 0 && img.pixels[2] == 0
+	}},
+	{id = "sixel.1070.ris", spec = "RIS sets ?1070 again and resets the shared registers to their defaults", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?1070l\x1bPq#1;2;100;0;0#1~\x1b\\\x1bc")
+		if !expect_reply(c, "\x1b[?1070$p", "\x1b[?1070;1$y") do return false
+		feed(c, "\x1b[?1070l\x1bPq#1~\x1b\\")
+		img := sixel_image(c)
+		return img != nil && img.pixels[0] == extension.DEFAULT_SIXEL_PALETTE[1][0] && img.pixels[2] == extension.DEFAULT_SIXEL_PALETTE[1][2]
+	}},
 }
 
 // DECSC (ESC 7) / DECRC (ESC 8) and their aliases SCOSC/SCORC (CSI s / CSI u)

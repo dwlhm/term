@@ -234,7 +234,7 @@ side of 95). The other rows stay a map.
 
 | pass | gap | none | n/a | total |
 |---|---|---|---|---|
-| 36 | 18 | 38 | 4 | 96 |
+| 37 | 17 | 38 | 4 | 96 |
 
 | # | Feature | Status | Evidence |
 |---|---|---|---|
@@ -253,7 +253,7 @@ side of 95). The other rows stay a map.
 | 13 | UTF-8 mouse (?1005) | gap | `mouse.1005.utf8` |
 | 14 | Kitty keyboard protocol | pass | `kkp.*` 86/86: push/pop/query/set-modes, `kkp.push-full-evicts-oldest`, `kkp.screens-separate`; flags in rows 65-69 |
 | 15 | Kitty graphics protocol | pass | `kgp.*` 141/143; sub-rows below carry the gaps |
-| 16 | Sixel graphics | pass | `sixel.*` 11/15 (gaps: `decsdm-80`, `xtsmgraphics`, `1070-private-registers`; `p2-default-fills` by decision) |
+| 16 | Sixel graphics | pass | `sixel.*` 29/30: `sixel.decsdm-80*` (?80), `sixel.1070*` (private/shared registers); the gap `p2-default-fills` is by decision |
 | 17 | Hyperlinks (OSC 8) | pass | `osc8.*` |
 | 18 | Text reflow on resize | none | reflow has unit tests (`prompt_resize_test.odin`), no conformance case |
 | 19 | Semantic prompts (OSC 133) | pass | `shell_integration_test.odin` 36/36: `osc133.*` (A/N/P/B/I/C/D/L, k=, redraw=0, err=, cmdline, cmdline_url); `vt_osc_test.odin` `osc133.*` |
@@ -291,7 +291,7 @@ side of 95). The other rows stay a map.
 | 51 | iTerm2 cell size (OSC 1337) | none |  |
 | 52 | iTerm2 capabilities (OSC 1337) | none |  |
 | 53 | Sixel in DA1 | pass | `da1.sixel` |
-| 54 | Sixel geometry report (XTSMGRAPHICS) | gap | `sixel.xtsmgraphics` |
+| 54 | Sixel geometry report (XTSMGRAPHICS) | pass | `sixel.xtsmgraphics*` (registers, geometry, errors, not SU) |
 | 55 | OSC 9;4 progress | gap | `osc9-4.progress` |
 | 56 | OSC 66 text sizing | gap | `osc66.text-size` |
 | 57 | OSC 5522 clipboard | none |  |
@@ -345,6 +345,18 @@ attributes through XTREPORTSGR (xterm only).
 
 ## Decisions
 
+- Sixel DECSDM (?80) follows xterm (decided 2026-12-09): set means *no*
+  sixel scrolling, the image at the top-left and the cursor unmoved (xterm 413
+  `ptyx.h:3823` `SixelScrolling(xw) (!((xw)->keyboard.flags & MODE_DECSDM))`,
+  `graphics_sixel.c` `init_sixel_background`). The VT330/VT340 manual (2nd ed.)
+  says the opposite and the VT382 manuals agree with xterm (ctlseqs "Technical
+  manuals"); programs that use ?80 target xterm. Cases `sixel.decsdm-80*`.
+- XTSMGRAPHICS answers what Term's decoder has (decided 2026-12-09): 256 colour
+  registers that cannot be resized, so `Pa=3` answers failure (Ps 3), and a
+  maximum geometry of 4096×4096, the largest square `KITTY_MAX_PIXELS` allows.
+  ctlseqs allows either: implementations *"configured for graphics should
+  report zeroes for the maximum geometry rather than a failure"* only when they
+  have no maximum. Cases `sixel.xtsmgraphics*`.
 - RIS keeps the colours OSC 10/11/12 set (decided 2026-12-08): xterm's
   `ReallyReset` resets only the ANSI palette, and only OSC 110-119 reset the
   dynamic colours (xterm 414 `charproc.c`, `misc.c`). kitty clears them on

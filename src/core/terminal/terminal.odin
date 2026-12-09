@@ -246,8 +246,10 @@ _terminal_on_clear :: proc(user_data: rawptr, mode: int) {
 	case parser.CLEAR_ALL: // RIS
 		scope = .All
 		// xterm ReallyReset resets the ANSI colours, not the dynamic ones
-		// (and DECSTR neither).
+		// (and DECSTR neither), and the shared sixel colour registers
+		// (graphics.c reset_displayed_graphics).
 		extension.osc_color_palette_reset_all(&t.colors)
+		if ks := terminal_kitty_state(t); ks != nil do extension.sixel_registers_reset(&ks.sixel_registers)
 	case: return
 	}
 	extension.registry_dispatch_clear(&t.extensions, scope, user_data)
@@ -638,6 +640,13 @@ terminal_register_extension :: proc(t: ^Terminal, ext: extension.Terminal_Extens
 						if term_ptr == nil do return
 						term := (^Terminal)(term_ptr)
 						terminal_advance_cursor_for_image(term, cols, rows)
+					}
+				}
+				if kstate.sixel_modes == nil {
+					kstate.sixel_modes = proc(term_ptr: rawptr) -> (bool, bool) {
+						if term_ptr == nil do return false, false
+						term := (^Terminal)(term_ptr)
+						return term.parser.sixel_display_mode, term.parser.sixel_shared_colors
 					}
 				}
 				if kstate.damage_notifier == nil {

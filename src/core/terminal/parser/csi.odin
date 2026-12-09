@@ -191,6 +191,53 @@ _parser_emit_cpr :: proc(p: ^Parser, extended: bool) {
 	parser_emit_response(p, buf[:idx])
 }
 
+// What the sixel decoder (extension/sixel.odin) can do: a fixed palette of 256
+// registers, and images up to KITTY_MAX_PIXELS (16 Mi pixels), so 4096×4096 is
+// the largest geometry every limit allows.
+SIXEL_COLOR_REGISTERS :: 256
+SIXEL_MAX_GEOMETRY    :: 4096
+
+// _parser_xtsmgraphics answers XTSMGRAPHICS, CSI ? Pi ; Pa ; Pv S, with
+// CSI ? Pi ; Ps [; Pv] S (xterm ctlseqs; xterm 413 charproc.c
+// CASE_GRAPHICS_ATTRIBUTES): Ps 0 success, 1 error in Pi, 2 error in Pa,
+// 3 failure, Pv only on success. A request without exactly 3 parameters gets
+// no reply, as in xterm. Neither the register count nor the geometry can be
+// changed, so setting fails; reset answers the (unchanged) default.
+_parser_xtsmgraphics :: proc(p: ^Parser, g: ^grid.Grid) {
+	if p.csi_count != 3 do return
+	item, action := p.csi_params[0], p.csi_params[1]
+	status, v1, v2 := 3, 0, 0
+	switch item {
+	case 1: // colour registers
+		switch action {
+		case 1, 2, 4: status, v1 = 0, SIXEL_COLOR_REGISTERS
+		case 3:
+		case: status = 2
+		}
+	case 2: // sixel geometry in pixels, width;height
+		switch action {
+		case 1:
+			cw := p.cell_w if p.cell_w > 0 else 10
+			ch := p.cell_h if p.cell_h > 0 else 20
+			status = 0
+			v1 = min(g.col_count * cw, SIXEL_MAX_GEOMETRY)
+			v2 = min(g.row_count * ch, SIXEL_MAX_GEOMETRY)
+		case 4: status, v1, v2 = 0, SIXEL_MAX_GEOMETRY, SIXEL_MAX_GEOMETRY
+		case 2, 3:
+		case: status = 2
+		}
+	case: status = 1 // 3 is ReGIS, which Term does not have
+	}
+	buf: [48]u8
+	resp: string
+	switch {
+	case status != 0: resp = fmt.bprintf(buf[:], "\x1b[?%d;%dS", item, status)
+	case item == 1:   resp = fmt.bprintf(buf[:], "\x1b[?%d;0;%dS", item, v1)
+	case:             resp = fmt.bprintf(buf[:], "\x1b[?%d;0;%d;%dS", item, v1, v2)
+	}
+	parser_emit_response(p, transmute([]u8)resp)
+}
+
 _parser_handle_dsr :: proc(p: ^Parser) {
 	param0_val := p.csi_params[0] if p.csi_count > 0 else 0
 	if p.csi_prefix == 0 {
@@ -375,9 +422,13 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 			_parser_scroll_up(p, g, d, p.cursor.row, p.scroll_bottom, param0, erase_c, erase_dc)
 		}
 
-	case 'S': // SU - Scroll Up
-		erase_c, erase_dc := _parser_erase_cell(p)
-		_parser_scroll_up(p, g, d, p.scroll_top, p.scroll_bottom, param0, erase_c, erase_dc)
+	case 'S': // SU - Scroll Up; CSI ? … S is XTSMGRAPHICS
+		if p.csi_prefix == '?' {
+			_parser_xtsmgraphics(p, g)
+		} else {
+			erase_c, erase_dc := _parser_erase_cell(p)
+			_parser_scroll_up(p, g, d, p.scroll_top, p.scroll_bottom, param0, erase_c, erase_dc)
+		}
 
 	case 'T': // SD - Scroll Down
 		erase_c, erase_dc := _parser_erase_cell(p)
@@ -634,6 +685,8 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 					p.cursor.visible = true
 				case 69:
 					p.declrmm = true
+				case 80:
+					p.sixel_display_mode = true
 				case 1048: // xterm: save cursor as in DECSC
 					_parser_save_cursor(p)
 				case 47, 1047, 1049:
@@ -658,6 +711,8 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 					p.alternate_scroll_mode = true
 				case 1016:
 					p.mouse_format = .Sgr_Pixel
+				case 1070:
+					p.sixel_shared_colors = false
 				case 2004:
 					p.bracketed_paste = true
 				case 2026:
@@ -691,6 +746,8 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 					p.mouse_mode = .None
 				case 25:
 					p.cursor.visible = false
+				case 80:
+					p.sixel_display_mode = false
 				case 69:
 					p.declrmm = false
 					p.scroll_left = 0
@@ -714,6 +771,8 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 					p.alternate_scroll_mode = false
 				case 1006, 1016:
 					p.mouse_format = .X10
+				case 1070:
+					p.sixel_shared_colors = true
 				case 2004:
 					p.bracketed_paste = false
 				case 2026:

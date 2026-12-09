@@ -270,7 +270,7 @@ _kitty_handle_put :: proc(state: ^Kitty_Extension, term: rawptr, img_id: u32) ->
 	cell_y_off := min(max(state.current_offset_y, 0), max(ch_px - 1, 0))
 
 	cur_r, cur_c := 0, 0
-	if state.cursor_provider != nil && term != nil {
+	if state.cursor_provider != nil && term != nil && !state.put_at_home {
 		cur_r, cur_c = state.cursor_provider(term)
 	}
 

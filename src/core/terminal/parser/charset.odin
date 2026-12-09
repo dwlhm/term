@@ -212,6 +212,8 @@ _parser_report_mode :: proc(p: ^Parser, mode: int) {
 		// reports set once a cursor has been saved on the active screen.
 		case 1048: state = parser_saved_cursor(p, p.in_alt_screen).saved ? 1 : 2
 		case 69: state = p.declrmm ? 1 : 2
+		case 80: state = p.sixel_display_mode ? 1 : 2
+		case 1070: state = p.sixel_shared_colors ? 2 : 1
 		case 1000, 1002, 1003:
 			enabled := p.mouse_mode != .None
 			if mode == 1002 do enabled = p.mouse_mode == .Button_Event

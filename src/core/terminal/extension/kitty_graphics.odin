@@ -50,6 +50,8 @@ Kitty_Grid_Size_Provider :: #type proc(term: rawptr) -> (cols: int, rows: int)
 Kitty_Cursor_Advancer    :: #type proc(term: rawptr, cols: int, rows: int)
 Kitty_Damage_Notifier    :: #type proc(term: rawptr, start_row, row_count: int)
 Kitty_Screen_Provider    :: #type proc(term: rawptr) -> Kitty_Screen
+// Sixel_Modes_Provider: DECSDM (?80) set, and ?1070 reset (shared colour registers).
+Sixel_Modes_Provider     :: #type proc(term: rawptr) -> (display_mode: bool, shared_colors: bool)
 
 Kitty_Extension :: struct {
 	images:              [MAX_KITTY_IMAGES]Kitty_Image,
@@ -69,6 +71,7 @@ Kitty_Extension :: struct {
 	current_compression:  u8,  // 'z' = zlib / deflate
 	current_delete:       u8,  // 'a', 'i', 'n', 'p', 'c', 'q', 'r', 'x', 'y', 'z' (and upper)
 	current_cursor_move:  int, // 0 = advance, 1 = keep
+	put_at_home:          bool, // place at row 0, col 0 instead of the cursor (sixel DECSDM)
 	current_virtual:      int, // 1 = placeholder only (U=1)
 	current_shm_size:     int,
 	current_file_offset:  int,
@@ -98,6 +101,10 @@ Kitty_Extension :: struct {
 	cursor_advancer:     Kitty_Cursor_Advancer,
 	damage_notifier:     Kitty_Damage_Notifier,
 	screen_provider:     Kitty_Screen_Provider,
+	sixel_modes:         Sixel_Modes_Provider,
+	// The shared sixel colour registers (?1070 reset): they keep what images
+	// define until RIS (sixel_registers_reset).
+	sixel_registers:     Sixel_Registers,
 	colors:              ^Osc_Color_Config,
 	session_id:          u32, // names the SHM objects a bound image may read (Terminal.session_id)
 	next_anon_id:        u32,
@@ -765,6 +772,7 @@ kitty_graphics_init :: proc(ext: ^Terminal_Extension, term: rawptr) {
 	state.chunk_buf = make([dynamic]u8, 0, 16384, state.allocator)
 	state.placements = make([dynamic]Kitty_Placement, 0, 256, state.allocator)
 	_kitty_reset_ctrl_state(state)
+	sixel_registers_reset(&state.sixel_registers)
 	ext.user_data = rawptr(state)
 }
 
@@ -821,13 +829,30 @@ kitty_graphics_handle_dcs :: proc(ext: ^Terminal_Extension, payload: []u8, term:
 	}
 	if !q_found do return false
 
-	px, w, h, ok := sixel_decode(payload, state.allocator)
+	display_mode, shared_colors := false, false
+	if state.sixel_modes != nil && term != nil do display_mode, shared_colors = state.sixel_modes(term)
+
+	// ?1070 set (the default): each image starts from the default registers
+	// (xterm graphics.c init_graphic).
+	private_registers: Sixel_Registers
+	registers := &state.sixel_registers
+	if !shared_colors {
+		sixel_registers_reset(&private_registers)
+		registers = &private_registers
+	}
+	px, w, h, ok := sixel_decode(payload, registers, state.allocator)
 	if !ok || len(px) == 0 || w <= 0 || h <= 0 do return false
 
 	state.next_anon_id += 1
 	img_id := 0x82000000 + state.next_anon_id
 
+	// DECSDM set, no sixel scrolling (xterm graphics_sixel.c): the image goes
+	// to the top-left of the screen and the cursor stays where it is.
+	// The control state may belong to a kitty transmission still in chunks.
+	saved_move := state.current_cursor_move
+	state.put_at_home, state.current_cursor_move = display_mode, 1 if display_mode else 0
 	_, _ = _kitty_store_image(state, img_id, w, h, px, term, place = true)
+	state.put_at_home, state.current_cursor_move = false, saved_move
 	return true
 }
 
