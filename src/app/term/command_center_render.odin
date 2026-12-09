@@ -60,7 +60,7 @@ _format_tab_palette_row :: proc(src: Command_Center_Sources, tab_index, idx: int
 
 @(private = "file") CC_LABELS := [Command_Center_Mode]string{.Commands = "Commands", .Tabs = "Tabs", .Sessions = "Sessions"}
 @(private = "file") CC_PLACEHOLDERS := [Command_Center_Mode]string{.Commands = "Search commands…", .Tabs = "Switch to tab…", .Sessions = "Filter background sessions…"}
-@(private = "file") CC_EMPTY := [Command_Center_Mode]string{.Commands = "No matching commands", .Tabs = "No matching tabs", .Sessions = "No background sessions — ⌥⌘B detaches the focused pane"}
+@(private = "file") CC_EMPTY := [Command_Center_Mode]string{.Commands = "No matching commands", .Tabs = "No matching tabs", .Sessions = "No background sessions. Keep Running in Background (⌥⌘B) moves the focused pane here."}
 
 command_center_props :: proc(
 	cc: ^Command_Center_State,

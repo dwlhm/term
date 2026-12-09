@@ -129,3 +129,31 @@ test_keymap_catalog_bidirectional_sync :: proc(t: ^testing.T) {
 		testing.expectf(t, found && len(meta.shortcut) > 0, "bound action %v missing from ACTION_CATALOG", b.action)
 	}
 }
+
+// UI redesign, phase 1 (canvas "Term UI Redesign", plan page): one action,
+// one name, one shortcut. ⌘K clears as in Terminal.app; the palette is
+// Search on ⇧⌘P only; labels name what the user sees, not the architecture.
+@test
+test_keymap_redesign_vocabulary :: proc(t: ^testing.T) {
+	act, ok := keymap_evaluate(sdl3.K_K, sdl3.KMOD_GUI)
+	testing.expect(t, ok && act == .Scroll_Clear, "⌘K clears")
+	_, shift_k := keymap_evaluate(sdl3.K_K, sdl3.KMOD_GUI | sdl3.KMOD_SHIFT)
+	testing.expect(t, !shift_k, "⇧⌘K is no longer bound")
+	act, ok = keymap_evaluate(sdl3.K_P, sdl3.KMOD_GUI | sdl3.KMOD_SHIFT)
+	testing.expect(t, ok && act == .Command_Center_Toggle, "⇧⌘P opens Search")
+
+	want := [?]struct{ id: Action_Id, title, shortcut: string }{
+		{.Command_Center_Toggle, "Search", "⇧⌘P"},
+		{.Scroll_Clear, "Clear", "⌘K"},
+		{.Tab_Detach, "Keep Running in Background", "⌥⌘B"},
+		{.Automation_Takeover, "Take Back Control", "⇧⌘."},
+		{.Pane_Toggle_Zoom, "Maximize or Restore Pane", "⇧⌘Enter"},
+		{.App_Quit, "Quit Term", "⌘Q"},
+	}
+	for w in want {
+		m, found := action_get_metadata(w.id)
+		if !testing.expectf(t, found, "%v has metadata", w.id) do continue
+		testing.expect_value(t, m.title, w.title)
+		testing.expect_value(t, m.shortcut, w.shortcut)
+	}
+}

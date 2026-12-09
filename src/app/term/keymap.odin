@@ -66,13 +66,13 @@ Key_Binding :: struct {
 }
 
 ACTION_CATALOG := []Action_Metadata{
-	{.Command_Center_Toggle, "Command Center / Spotlight", "⌘K / ⇧⌘P",    "Open command search palette", .App},
+	{.Command_Center_Toggle, "Search",                     "⇧⌘P",         "Search commands, tabs, and running programs", .App},
 	{.Search_Toggle,         "Find in Terminal",           "⌘F",          "Search the visible grid and scrollback", .Search},
 	{.Tab_New,               "New Tab",                    "⌘T",          "Open a new terminal tab", .Tabs},
 	{.Tab_Close,             "Close Tab",                  "⌘W",          "Close the active tab", .Tabs},
-	{.Tab_Detach,            "Detach Pane to Background",  "⌥⌘B",         "Move the focused pane to background sessions", .Sessions},
+	{.Tab_Detach,            "Keep Running in Background", "⌥⌘B",         "Close this pane; its program keeps running as a background session", .Sessions},
 	{.Sessions_Toggle,       "Background Sessions",        "⌥⌘A",         "Attach, inspect or kill background sessions", .Sessions},
-	{.Automation_Takeover,   "Take Over from Automation",  "⇧⌘.",         "Stop the program driving this pane", .Sessions},
+	{.Automation_Takeover,   "Take Back Control",          "⇧⌘.",         "Stop another program from typing in this pane", .Sessions},
 	{.Tab_Next,              "Next Tab",                   "^Tab / ⇧⌘]",  "Switch to the next tab", .Tabs},
 	{.Tab_Prev,              "Previous Tab",               "⇧^Tab / ⇧⌘[", "Switch to previous tab", .Tabs},
 	{.Tab_Overview_Toggle,   "Show All Tabs",              "⇧⌘A / ⇧⌘O",   "Open tab overview and quick switcher", .Tabs},
@@ -90,12 +90,12 @@ ACTION_CATALOG := []Action_Metadata{
 	{.Pane_Close,            "Close Pane",                 "⇧⌘W",         "Close active split pane", .Panes},
 	{.Pane_Focus_Next,       "Focus Next Pane",            "⌘]",          "Move focus to next pane", .Panes},
 	{.Pane_Focus_Prev,       "Focus Previous Pane",        "⌘[",          "Move focus to previous pane", .Panes},
-	{.Pane_Toggle_Zoom,      "Toggle Maximize Pane",       "⇧⌘Enter",     "Maximize or restore pane", .Panes},
+	{.Pane_Toggle_Zoom,      "Maximize or Restore Pane",   "⇧⌘Enter",     "Show only this pane, or all panes again", .Panes},
 	{.Scroll_Page_Up,        "Scroll Page Up",             "⇧PgUp",       "Scroll history page up", .Scroll},
 	{.Scroll_Page_Down,      "Scroll Page Down",           "⇧PgDn",       "Scroll history page down", .Scroll},
 	{.Scroll_To_Top,         "Scroll to Top",              "⇧Home",       "Scroll to top of history", .Scroll},
 	{.Scroll_To_Bottom,      "Scroll to Bottom",           "⇧End",        "Scroll to bottom of history", .Scroll},
-	{.Scroll_Clear,          "Clear Scrollback",           "⇧⌘K",         "Clear terminal screen and buffer", .Scroll},
+	{.Scroll_Clear,          "Clear",                      "⌘K",          "Erase the screen and the scrollback", .Scroll},
 	{.Clipboard_Copy,        "Copy Text",                  "⌘C",          "Copy selected text", .Clipboard},
 	{.Clipboard_Paste,       "Paste Text",                 "⌘V",          "Paste text into terminal", .Clipboard},
 	{.Select_All,            "Select All Text",            "⌘A",          "Select all terminal text", .Selection},
@@ -112,7 +112,7 @@ ACTION_CATALOG := []Action_Metadata{
 	{.Font_Zoom_Reset,       "Reset Font Zoom",            "⌘0",          "Reset terminal text size", .View},
 	{.Toggle_Fullscreen,     "Toggle Fullscreen",          "^⌘F",         "Toggle fullscreen mode", .View},
 	{.App_Reload_Config,     "Reload Configuration",       "⇧⌘R",         "Reload config.json5 from disk", .App},
-	{.App_Quit,              "Close Window",               "⌘Q",          "Hide Term; sessions keep running", .App},
+	{.App_Quit,              "Quit Term",                  "⌘Q",          "Quit the app; sessions you keep stay running", .App},
 }
 
 KEY_BINDINGS := []Key_Binding{
@@ -127,7 +127,6 @@ KEY_BINDINGS := []Key_Binding{
 	{sdl3.K_RIGHTBRACKET, {.Cmd, .Shift}, .Tab_Next},
 	{sdl3.K_LEFTBRACKET,  {.Cmd, .Shift}, .Tab_Prev},
 	{sdl3.K_R,            {.Cmd, .Shift}, .App_Reload_Config},
-	{sdl3.K_K,            {.Cmd, .Shift}, .Scroll_Clear},
 	{sdl3.K_PERIOD,       {.Cmd, .Shift}, .Automation_Takeover},
 	{sdl3.K_GREATER,      {.Cmd, .Shift}, .Automation_Takeover},
 	{sdl3.K_PLUS,         {.Cmd, .Shift}, .Font_Zoom_In},
@@ -139,7 +138,7 @@ KEY_BINDINGS := []Key_Binding{
 	{sdl3.K_B,            {.Cmd, .Alt},   .Tab_Detach},
 	{sdl3.K_A,            {.Cmd, .Alt},   .Sessions_Toggle},
 	// macOS Cmd shortcuts
-	{sdl3.K_K,            {.Cmd},         .Command_Center_Toggle},
+	{sdl3.K_K,            {.Cmd},         .Scroll_Clear},
 	{sdl3.K_F,            {.Cmd},         .Search_Toggle},
 	{sdl3.K_T,            {.Cmd},         .Tab_New},
 	{sdl3.K_W,            {.Cmd},         .Tab_Close},
