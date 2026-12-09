@@ -11,10 +11,11 @@ import sess_feat "../../features/session"
 
 // Quit tests run against a scratch TMPDIR with no session overrides: a test
 // must never reach the Term the developer is using (quit-scope IM-7).
-@(private = "file")
+// Other CLI tests that reach a socket use them too.
+@(private)
 Quit_Env :: struct { tmp, dir, sock: string, had_tmp, had_dir, had_sock: bool, base: string }
 
-@(private = "file")
+@(private)
 _quit_env_isolate :: proc(t: ^testing.T, name: string) -> (e: Quit_Env) {
 	e.tmp, e.had_tmp = os.lookup_env("TMPDIR", context.allocator)
 	e.dir, e.had_dir = os.lookup_env("TERM_SESSION_DIR", context.allocator)
@@ -27,7 +28,7 @@ _quit_env_isolate :: proc(t: ^testing.T, name: string) -> (e: Quit_Env) {
 	return
 }
 
-@(private = "file")
+@(private)
 _quit_env_restore :: proc(e: ^Quit_Env) {
 	_restore :: proc(key, v: string, had: bool) { if had do os.set_env(key, v); else do os.unset_env(key) }
 	_restore("TMPDIR", e.tmp, e.had_tmp)
