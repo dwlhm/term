@@ -252,7 +252,7 @@ side of 95). The other rows stay a map.
 | 12 | DECLRMM (mode 69) | gap | esctest DECSET_DECLRMM_Tests 4/5; margins also fail CR/BS/NEL/CBT esctests (Core notes) |
 | 13 | UTF-8 mouse (?1005) | gap | `mouse.1005.utf8` |
 | 14 | Kitty keyboard protocol | pass | `kkp.*` 86/86: push/pop/query/set-modes, `kkp.push-full-evicts-oldest`, `kkp.screens-separate`; flags in rows 65-69 |
-| 15 | Kitty graphics protocol | pass | `kgp.*` 135/137; sub-rows below carry the gaps |
+| 15 | Kitty graphics protocol | pass | `kgp.*` 136/138; sub-rows below carry the gaps |
 | 16 | Sixel graphics | pass | `sixel.*` 11/15 (gaps: `decsdm-80`, `xtsmgraphics`, `1070-private-registers`; `p2-default-fills` by decision) |
 | 17 | Hyperlinks (OSC 8) | pass | `osc8.*` |
 | 18 | Text reflow on resize | none | reflow has unit tests (`prompt_resize_test.odin`), no conformance case |
@@ -389,3 +389,8 @@ attributes through XTREPORTSGR (xterm only).
   after `i`/`I`/`p` on both `OK` and post-resolution error replies (while
   missing-image `ENOENT` and indexed `EINVAL` carry only the client's own
   nonzero `r`).
+- Kitty graphics delete replies (`a=d`; decided 2026-12-09): the protocol doc
+  does not say whether a delete replies. Term follows kitty commit `d8b932e2`
+  (`kitty/graphics.c:3120,3214`; `kitty_tests/graphics.py:1983`): `a=d` never
+  replies, whatever `q` is, except the `EINVAL` for both `i` and `I` that every
+  command gets (`graphics.c:3124-3127`).

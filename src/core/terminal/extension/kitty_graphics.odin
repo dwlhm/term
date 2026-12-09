@@ -684,7 +684,8 @@ kitty_graphics_handle_apc :: proc(ext: ^Terminal_Extension, payload: []u8, term:
 			img_num = state.current_image_number,
 			frame_num = state.current_frame_num,
 		)
-		_kitty_reply_ok(state, term, img_id)
+		// No reply, OK or error: kitty's grman_handle_command leaves ret NULL
+		// for a=d (kitty/graphics.c:3120,3214).
 		_kitty_reset_ctrl_state(state)
 		return true
 	case 'p':

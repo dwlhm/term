@@ -777,6 +777,12 @@ KITTY_GRAPHICS_CASES := [?]Case{
 	}},
 
 	// --- Delete ----------------------------------------------------------
+	{id = "kgp.d.no-reply", spec = `kitty/graphics.c:3120,3214 (commit d8b932e2): "const char *ret = NULL;" ... "case 'd': handle_delete_command(self, g, c, is_dirty, cell); break;" (ret stays NULL: a delete never replies, whatever q is); kitty_tests/graphics.py:1983: "self.assertIsNone(li(a='d', d='f', i=1, r=3))"`,
+	 run = proc(c: ^Ctx) -> bool {
+		put1(c, 1, 7)
+		return ask(c, apc("a=d,d=i,i=1")) == "" && ask(c, apc("a=d,d=I,i=1")) == "" &&
+			ask(c, apc("a=d,d=I,i=99")) == "" && ask(c, apc("a=d")) == ""
+	}},
 	{id = "kgp.d.default-all", spec = "a=d with no keys deletes all visible placements", run = proc(c: ^Ctx) -> bool {
 		put1(c, 1, 7); put1(c, 2, 1)
 		feed(c, apc("a=d"))
