@@ -178,7 +178,7 @@ app_sync_cursor_layer :: proc(app: ^Term_App, now_ns: u64) -> (damaged: bool) {
 
 	can_blink := can_show && app.window_focused && foc_p.cursor.blinking
 	toggled := cursor_update_blink(&app.cursor, now_ns, can_blink)
-	scheduler.scheduler_set_deadline(&app.composer.sched, app.cursor.next_blink_ns)
+	app_recompute_next_deadline(app, now_ns, time.to_unix_nanoseconds(time.now()) / 1_000_000)
 
 	target_rect, target_scissor, target_opacity, target_radius, content_dirty := _cursor_eval_state(app, p, can_show, can_blink)
 
@@ -334,6 +334,13 @@ _app_raster_cursor :: proc(app: ^Term_App, enc: contract.Gpu_CommandEncoder, l: 
 	return true
 }
 
+// app_pane_rasterizes reports whether the terminal layer draws pane at all. The
+// kitty animation wake (kitty_anim_wake.odin) uses the same test: a pane it
+// waits for but never draws would leave its frame due forever.
+app_pane_rasterizes :: proc(pane: ^mux_feat.Pane_Entry) -> bool {
+	return pane.kind == .Terminal && pane.session != nil && pane.rect[2] > 10
+}
+
 @(private = "file")
 _app_raster_one_pane :: proc(
 	app: ^Term_App,
@@ -344,7 +351,7 @@ _app_raster_one_pane :: proc(
 	first: ^bool,
 	target_w, target_h: f32,
 ) {
-	if pane.kind != .Terminal || pane.session == nil || pane.is_floating != floating || pane.rect[2] <= 10 do return
+	if !app_pane_rasterizes(pane) || pane.is_floating != floating do return
 	load_op: contract.Gpu_Load_Op = .Clear if first^ else .Load
 	first^ = false
 	dirty_cells := terminal_view_encode_pane(
@@ -482,4 +489,8 @@ app_render_frame :: proc(app: ^Term_App, term_dirty: bool = true, chrome_event_d
 
 	out := frame.frame_tick(&app.composer.sched, &app.composer.pipe, nil, &driver, now_ns)
 	app.last_frame_acquire_failed = (out.fail == .Acquire_Failed)
+	post_now := time.now()
+	post_ns := u64(time.duration_nanoseconds(time.diff(app.start_time, post_now)))
+	post_unix_ms := time.to_unix_nanoseconds(post_now) / 1_000_000
+	app_recompute_next_deadline(app, post_ns, post_unix_ms)
 }

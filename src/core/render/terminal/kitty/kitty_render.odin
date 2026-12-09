@@ -154,6 +154,40 @@ kitty_renderer_has_images :: proc(r: ^Kitty_Renderer, term: ^core_terminal.Termi
 	return _kitty_has_fallback(term)
 }
 
+// kitty_renderer_next_anim_due_ms returns the earliest unix-ms timestamp at
+// which any active animated image placed on term's current screen needs to
+// advance. Pure and GPU-independent; uses the same placement filter as
+// kitty_renderer_has_images.
+kitty_renderer_next_anim_due_ms :: proc(term: ^core_terminal.Terminal) -> (due_ms: i64, ok: bool) {
+	if term == nil do return 0, false
+	current_screen: ext.Kitty_Screen = .Alternate if core_terminal.terminal_in_alt_screen(term) else .Primary
+	for i in 0 ..< term.extensions.ext_count {
+		e := &term.extensions.extensions[i]
+		if e.name != "kitty_graphics" || e.user_data == nil do continue
+		kstate := (^ext.Kitty_Extension)(e.user_data)
+		for j in 0 ..< ext.MAX_KITTY_IMAGES {
+			img := &kstate.images[j]
+			if !img.is_active do continue
+			img_due, img_ok := ext.kitty_animation_due_ms(img)
+			if !img_ok do continue
+			placed := false
+			for k in 0 ..< len(kstate.placements) {
+				p := &kstate.placements[k]
+				if p.is_active && p.image_id == img.id && p.screen == current_screen {
+					placed = true
+					break
+				}
+			}
+			if !placed do continue
+			if !ok || img_due < due_ms {
+				due_ms = img_due
+				ok = true
+			}
+		}
+	}
+	return due_ms, ok
+}
+
 _kitty_count_active :: proc(term: ^core_terminal.Terminal) -> int {
 	count := 0
 	for i in 0..<term.extensions.ext_count {

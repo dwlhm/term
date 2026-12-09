@@ -322,21 +322,36 @@ _kitty_apply_active_frame :: proc(img: ^Kitty_Image) {
 	img.gpu_dirty = true
 }
 
-kitty_animation_tick :: proc(img: ^Kitty_Image, now_ms: i64) -> bool {
+@(private = "file")
+_kitty_frame_duration_ms :: proc(f: ^Kitty_Frame) -> i64 {
+	dur := i64(f.duration_ms)
+	if dur <= 0 do dur = 40
+	return dur
+}
+
+// kitty_animation_due_ms returns the unix-ms timestamp when img's animation
+// next needs to advance, mirroring kitty_animation_tick without mutating img.
+// ok=false when stopped, single-frame, out-of-range, or .Loading at the last
+// frame. last_tick_ms == 0 means due immediately (returns 0, true).
+kitty_animation_due_ms :: proc(img: ^Kitty_Image) -> (due_ms: i64, ok: bool) {
 	if img == nil || (img.animation.state != .Running && img.animation.state != .Loading) || len(img.animation.frames) <= 1 {
-		return false
+		return 0, false
 	}
 	cur_idx := img.animation.current_frame
-	if cur_idx < 0 || cur_idx >= len(img.animation.frames) do return false
+	if cur_idx < 0 || cur_idx >= len(img.animation.frames) do return 0, false
+	if img.animation.state == .Loading && cur_idx + 1 >= len(img.animation.frames) {
+		return 0, false
+	}
+	if img.animation.last_tick_ms == 0 do return 0, true
+	return img.animation.last_tick_ms + _kitty_frame_duration_ms(&img.animation.frames[cur_idx]), true
+}
 
-	dur := i64(img.animation.frames[cur_idx].duration_ms)
-	if dur <= 0 do dur = 40
+kitty_animation_tick :: proc(img: ^Kitty_Image, now_ms: i64) -> bool {
+	due_ms, ok := kitty_animation_due_ms(img)
+	if !ok || now_ms < due_ms do return false
 
-	if now_ms - img.animation.last_tick_ms < dur do return false
-
-	next_idx := cur_idx + 1
+	next_idx := img.animation.current_frame + 1
 	if next_idx >= len(img.animation.frames) {
-		if img.animation.state == .Loading do return false
 		next_idx = 0
 		if img.animation.loop_count > 0 {
 			img.animation.current_loop += 1

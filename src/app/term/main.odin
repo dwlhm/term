@@ -458,8 +458,10 @@ app_run :: proc(app: ^Term_App) {
 		}
 
 		now_ns := u64(time.duration_nanoseconds(time.diff(app.start_time, now)))
+		now_unix_ms := time.to_unix_nanoseconds(now) / 1_000_000
 		cursor_damaged := app_sync_cursor_layer(app, now_ns)
-		needs_frame := term_dirty || chrome_dirty || cursor_damaged || app_needs_animation(app) || app.composer.sched.force_next || app.composer.sched.damage_pending
+		anim_damaged := app_sync_kitty_anim_deadline(app, now_ns, now_unix_ms)
+		needs_frame := term_dirty || chrome_dirty || cursor_damaged || anim_damaged || app_needs_animation(app) || app.composer.sched.force_next || app.composer.sched.damage_pending
 
 		// Render only on real change, cursor toggle, or active animation; stay parked otherwise.
 		// A window nobody sees waits one frame instead (its damage stays pending for the expose).
