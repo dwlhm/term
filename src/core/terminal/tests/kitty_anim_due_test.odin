@@ -80,6 +80,28 @@ test_kitty_animation_due_ms_states :: proc(t: ^testing.T) {
 		_, ok := ext.kitty_animation_due_ms(&img)
 		testing.expect(t, !ok, "exhausted animation must not be due")
 	}
+	// All-gapless -> !ok (no busy loop)
+	{
+		img := _make_anim_img(.Running, 0, 1000, {0, 0})
+		defer _free_anim_img(&img)
+		_, ok := ext.kitty_animation_due_ms(&img)
+		testing.expect(t, !ok, "all-gapless animation must not be due")
+	}
+	// Gapless current frame with a timed successor -> due immediately at last_tick_ms
+	{
+		img := _make_anim_img(.Running, 0, 1000, {0, 200})
+		defer _free_anim_img(&img)
+		due, ok := ext.kitty_animation_due_ms(&img)
+		testing.expect(t, ok, "gapless current with timed successor must be due")
+		testing.expect_value(t, due, i64(1000))
+	}
+	// Loading with only gapless frames remaining -> !ok
+	{
+		img := _make_anim_img(.Loading, 0, 1000, {200, 0})
+		defer _free_anim_img(&img)
+		_, ok := ext.kitty_animation_due_ms(&img)
+		testing.expect(t, !ok, "loading with only gapless frames remaining must not be due")
+	}
 }
 
 @(test)
@@ -92,7 +114,7 @@ test_kitty_animation_due_ms_matches_tick_property :: proc(t: ^testing.T) {
 	}
 	cases := [?]Case{
 		{.Running, 0, 1000, {500, 200}},
-		{.Running, 0, 1000, {0, 200}},   // gap <= 0 defaults to 40ms
+		{.Running, 0, 1000, {0, 200}},   // gapless frame 0 -> due immediately at last_tick_ms
 		{.Running, 0, 0, {500, 200}},    // last_tick == 0 -> due now
 		{.Loading, 0, 5000, {120, 120}}, // loading not at last frame
 	}

@@ -1131,8 +1131,8 @@ test_kitty_graphics_animation_and_placeholders :: proc(t: ^testing.T) {
 	term.terminal_feed_string(&terminal, "\x1b_Ga=a,i=200,s=1\x1b\\")
 	testing.expect(t, img200.animation.state == .Stopped, "Animation should be stopped")
 
-	// 4. Animation control (a=a): Run (s=3)
-	term.terminal_feed_string(&terminal, "\x1b_Ga=a,i=200,s=3\x1b\\")
+	// 4. Animation control (a=a): Set root frame gap and Run (s=3)
+	term.terminal_feed_string(&terminal, "\x1b_Ga=a,i=200,r=1,z=100,s=3\x1b\\")
 	testing.expect(t, img200.animation.state == .Running, "Animation should be running")
 
 	// 5. Jump directly to frame 2 (c=2)

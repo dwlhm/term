@@ -286,12 +286,12 @@ _kitty_handle_anim_ctrl :: proc(state: ^Kitty_Extension, img: ^Kitty_Image) {
 	if state == nil || img == nil do return
 	defer _kitty_bump(state, img) // how it plays is part of the definition
 	if state.current_anim_state >= 1 && state.current_anim_state <= 3 {
+		old_state := img.animation.state
 		img.animation.state = Kitty_Anim_State(state.current_anim_state)
-		if img.animation.state == .Stopped {
-			img.animation.current_loop = 0
-		} else if img.animation.last_tick_ms == 0 {
+		if img.animation.state != .Stopped && (old_state == .Stopped || img.animation.last_tick_ms == 0) {
 			img.animation.last_tick_ms = time.to_unix_nanoseconds(time.now()) / 1_000_000
 		}
+		img.animation.current_loop = 0
 	}
 	// v: 0 is ignored, 1 loops forever, n plays n-1 loops (loop_count 0 = forever).
 	if state.current_anim_loops > 0 {
@@ -323,45 +323,63 @@ _kitty_apply_active_frame :: proc(img: ^Kitty_Image) {
 }
 
 @(private = "file")
-_kitty_frame_duration_ms :: proc(f: ^Kitty_Frame) -> i64 {
-	dur := i64(f.duration_ms)
-	if dur <= 0 do dur = 40
-	return dur
+_kitty_anim_has_timed_frame :: proc(frames: []Kitty_Frame) -> bool {
+	for &f in frames do if f.duration_ms > 0 do return true
+	return false
+}
+
+@(private = "file")
+_kitty_loading_has_next_timed_frame :: proc(frames: []Kitty_Frame, cur_idx: int) -> bool {
+	for i in cur_idx + 1 ..< len(frames) {
+		if frames[i].duration_ms > 0 do return true
+	}
+	return false
 }
 
 // kitty_animation_due_ms returns the unix-ms timestamp when img's animation
 // next needs to advance, mirroring kitty_animation_tick without mutating img.
-// ok=false when stopped, single-frame, out-of-range, or .Loading at the last
-// frame. last_tick_ms == 0 means due immediately (returns 0, true).
+// ok=false when stopped, single-frame, out-of-range, all-gapless (kitty
+// graphics.c:2384-2388), or .Loading with no timed frame after current_frame.
+// last_tick_ms == 0 means due immediately (returns 0, true).
 kitty_animation_due_ms :: proc(img: ^Kitty_Image) -> (due_ms: i64, ok: bool) {
 	if img == nil || (img.animation.state != .Running && img.animation.state != .Loading) || len(img.animation.frames) <= 1 {
 		return 0, false
 	}
 	cur_idx := img.animation.current_frame
 	if cur_idx < 0 || cur_idx >= len(img.animation.frames) do return 0, false
-	if img.animation.state == .Loading && cur_idx + 1 >= len(img.animation.frames) {
+	if !_kitty_anim_has_timed_frame(img.animation.frames[:]) do return 0, false
+	if img.animation.state == .Loading && !_kitty_loading_has_next_timed_frame(img.animation.frames[:], cur_idx) {
 		return 0, false
 	}
 	if img.animation.last_tick_ms == 0 do return 0, true
-	return img.animation.last_tick_ms + _kitty_frame_duration_ms(&img.animation.frames[cur_idx]), true
+	gap := max(i64(0), i64(img.animation.frames[cur_idx].duration_ms))
+	return img.animation.last_tick_ms + gap, true
 }
 
 kitty_animation_tick :: proc(img: ^Kitty_Image, now_ms: i64) -> bool {
 	due_ms, ok := kitty_animation_due_ms(img)
 	if !ok || now_ms < due_ms do return false
 
-	next_idx := img.animation.current_frame + 1
-	if next_idx >= len(img.animation.frames) {
-		next_idx = 0
-		if img.animation.loop_count > 0 {
-			img.animation.current_loop += 1
-			if img.animation.current_loop >= img.animation.loop_count {
-				img.animation.state = .Stopped
-				next_idx = len(img.animation.frames) - 1
+	n := len(img.animation.frames)
+	next_idx := img.animation.current_frame
+	exhausted := false
+	for _ in 0 ..< n {
+		next_idx = (next_idx + 1) % n
+		if next_idx == 0 {
+			if img.animation.state == .Loading do return false
+			if img.animation.loop_count > 0 {
+				img.animation.current_loop += 1
+				if img.animation.current_loop >= img.animation.loop_count {
+					img.animation.state = .Stopped
+					exhausted = true
+					break
+				}
 			}
 		}
+		if img.animation.frames[next_idx].duration_ms > 0 do break
 	}
 	img.animation.last_tick_ms = now_ms
+	if exhausted do return true
 
 	img.animation.current_frame = next_idx
 	_kitty_apply_active_frame(img)

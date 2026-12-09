@@ -1187,6 +1187,83 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		feed(c, apc("a=a,i=1,s=1,q=2"))
 		return img.animation.state == .Stopped && img.animation.current_loop == 0
 	}},
+	{id = "kgp.a.gapless-skip", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Transferring animation frame data": "Gapless frames are not displayed to the user since they are instantly skipped over"; kitty/graphics.c:2405-2412 (commit d8b932e2): "do { uint32_t next = (img->current_frame_index + 1) % (img->extra_framecnt + 1); ... img->current_frame_index = next; } while (!current_frame(img)->gap);"`,
+	 run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))         // f1 (root): default gap 0
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,z=100,q=2", PX_RED))    // f2: gap 100
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,z=-1,q=2", PX_RGBA))    // f3: gapless (0)
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,z=100,q=2", PX_RED))    // f4: gap 100
+		feed(c, apc("a=a,i=1,s=3,v=1,q=2"))
+		img := image(c, 1)
+		if img == nil || len(img.animation.frames) != 4 do return false
+		now := img.animation.last_tick_ms
+		// First tick (at now): skips gapless root (idx 0) -> lands on f2 (idx 1).
+		if !extension.kitty_animation_tick(img, now) || img.animation.current_frame != 1 do return false
+		// Next tick (+100ms): skips gapless f3 (idx 2) -> lands on f4 (idx 3).
+		now += 100
+		if !extension.kitty_animation_tick(img, now) || img.animation.current_frame != 3 do return false
+		// Next tick (+100ms): wraps past gapless root (idx 0) -> lands on f2 (idx 1).
+		now += 100
+		return extension.kitty_animation_tick(img, now) && img.animation.current_frame == 1
+	}},
+	{id = "kgp.a.all-gapless", spec = `kitty/graphics.c:2384-2388 (commit d8b932e2): "image_is_animatable: ... && img->animation_duration && ..." (all-gapless frames -> animation_duration == 0 -> never animates)`,
+	 run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))      // f1: default gap 0
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,z=-1,q=2", PX_RED))  // f2: gapless (0)
+		feed(c, apc("a=a,i=1,s=3,q=2"))
+		img := image(c, 1)
+		if img == nil do return false
+		_, ok := extension.kitty_animation_due_ms(img)
+		now := img.animation.last_tick_ms + 1000
+		return !ok && !extension.kitty_animation_tick(img, now)
+	}},
+	{id = "kgp.a.root-gap-default-zero", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Controlling animations": "In particular, the first frame or root frame is created with the base image data and has no gap, so its gap must be set using this control code."; kitty/graphics.c:2405-2412 (commit d8b932e2)`,
+	 run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))      // f1 (root): default gap 0
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,z=100,q=2", PX_RED)) // f2: gap 100
+		feed(c, apc("a=a,i=1,s=3,c=2,q=2"))
+		img := image(c, 1)
+		if img == nil do return false
+		now := img.animation.last_tick_ms + 100
+		// With root gap 0, ticking from f2 (idx 1) skips root (idx 0) and stays on f2 (idx 1).
+		if !extension.kitty_animation_tick(img, now) || img.animation.current_frame != 1 do return false
+		// After a=a r=1,z=100, ticking from f2 lands on root (idx 0).
+		feed(c, apc("a=a,i=1,r=1,z=100,q=2"))
+		now += 100
+		return extension.kitty_animation_tick(img, now) && img.animation.current_frame == 0
+	}},
+	{id = "kgp.a.restart-resets-clock", spec = `kitty/graphics.c:2359-2377 (commit d8b932e2): "if (old_state == ANIMATION_STOPPED) { img->current_frame_shown_at = monotonic(); ... } img->current_loop = 0;"`,
+	 run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,z=500,q=2", PX_RED))
+		feed(c, apc("a=a,i=1,r=1,z=500,s=1,q=2"))
+		img := image(c, 1)
+		if img == nil do return false
+		// Simulate stale last_tick_ms from long before restart.
+		img.animation.last_tick_ms = 1000
+		feed(c, apc("a=a,i=1,s=3,q=2"))
+		// Clock must have been reset to now (>> 1000), so ticking at last_tick_ms + 100 must NOT jump immediately.
+		return img.animation.last_tick_ms > 1000 &&
+			!extension.kitty_animation_tick(img, img.animation.last_tick_ms + 100)
+	}},
+	{id = "kgp.a.loop-wrap-gapless", spec = `kitty/graphics.c:2405-2412 (commit d8b932e2): "if (!next) { ... if (++img->current_loop >= img->max_loops && img->max_loops) goto skip_image; } ... while (!current_frame(img)->gap);"`,
+	 run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))      // f1: gap 0
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,z=100,q=2", PX_RED)) // f2: gap 100
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,z=-1,q=2", PX_RGBA)) // f3: gapless (0)
+		feed(c, apc("a=a,i=1,s=3,v=3,q=2"))                    // 2 loops
+		img := image(c, 1)
+		if img == nil do return false
+		now := img.animation.last_tick_ms
+		// Skip root -> f2 (idx 1), loop 0.
+		if !extension.kitty_animation_tick(img, now) || img.animation.current_frame != 1 || img.animation.current_loop != 0 do return false
+		// Wrap past gapless f3 and gapless root -> back to f2, loop 1.
+		now += 100
+		if !extension.kitty_animation_tick(img, now) || img.animation.current_frame != 1 || img.animation.current_loop != 1 || img.animation.state != .Running do return false
+		// Second wrap exhausts loops (2 >= 2) -> stops on f2.
+		now += 100
+		return extension.kitty_animation_tick(img, now) && img.animation.state == .Stopped && img.animation.current_frame == 1
+	}},
 	{id = "kgp.a.gap-r", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Controlling animations": "Finally, the gap for frames can be set using the z key... <ESC>_Ga=a,i=7,r=3,z=48<ESC>\\ This sets the gap for the third frame of the image with id 7 to 48 milliseconds."; kitty/graphics.c:2343-2349 (commit d8b932e2)`,
 	 run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
