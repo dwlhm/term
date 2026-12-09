@@ -55,6 +55,7 @@ app_sessions_poll :: proc(app: ^Term_App) -> (dirty: bool) {
 _apply_row :: proc(app: ^Term_App, row: proto.Session_Row) -> bool {
 	shown := app_shown_session(app, row.id)
 	controlled := false // an automation took or left it: its banner changes
+	core_changed := false
 	if shown != nil {
 		effective_cwd := row.cwd
 		if len(effective_cwd) == 0 && shown.info.cwd_len > 0 {
@@ -62,13 +63,32 @@ _apply_row :: proc(app: ^Term_App, row: proto.Session_Row) -> bool {
 		}
 		sess_feat.session_set_info(shown, i32(row.pid), 0, row.state != .Exit, int(row.exit_code), row.process, effective_cwd)
 		sess_feat.session_set_command(shown, row.command)
+		core_changed = sess_feat.session_set_core_view(shown, row)
+		if _session_in_active_tab(app, shown) {
+			shown.core_seen_seq = shown.core.finish_seq
+		}
 		app_quit_note_row(app, row)
 		controlled = sess_feat.session_set_controller(shown, row.controller, row.controller_pass)
 		if app_sync_tab_titles(app) {
 			chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
 		}
 	}
-	return sess_feat.session_registry_apply_row(&app.session_reg, row, shown != nil) || controlled
+	return sess_feat.session_registry_apply_row(&app.session_reg, row, shown != nil) || controlled || core_changed
+}
+
+@(private = "file")
+_session_in_active_tab :: proc(app: ^Term_App, sess: ^sess_feat.Terminal_Session) -> bool {
+	if app == nil || sess == nil do return false
+	_, active_tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
+	if active_tab == nil do return false
+	pane_ids := make([dynamic]u32, context.temp_allocator)
+	app_tab_pane_ids(active_tab, &pane_ids)
+	for pid in pane_ids {
+		if p := mux_feat.multiplexer_get_pane(&app.mux, pid); p != nil && p.session == sess {
+			return true
+		}
+	}
+	return false
 }
 
 // app_shown_session is the pane session of this viewer showing core session id.

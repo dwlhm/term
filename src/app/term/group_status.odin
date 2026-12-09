@@ -68,6 +68,19 @@ app_group_status :: proc(tabs: ^tabs_feat.Tabs_Manager, mux: ^mux_feat.Multiplex
 
 app_pane_facts :: proc(sess: ^sess_feat.Terminal_Session) -> tabs_feat.Pane_Facts {
 	alive, exit_code := sess_feat.session_is_alive(sess)
+	if sess.core.has {
+		c := sess.core
+		at_rest := c.state == .Prompt || c.state == .Idle
+		return tabs_feat.Pane_Facts{
+			alive         = alive,
+			exit_code     = exit_code,
+			program_error = at_rest && c.finish_status == .Error,
+			blocked       = c.state == .Blocked,
+			notified      = sess.has_notification,
+			running       = c.state == .Running,
+			done          = at_rest && c.finish_status == .Ok && c.finish_seq > sess.core_seen_seq,
+		}
+	}
 	return tabs_feat.Pane_Facts{
 		alive         = alive,
 		exit_code     = exit_code,
@@ -75,6 +88,18 @@ app_pane_facts :: proc(sess: ^sess_feat.Terminal_Session) -> tabs_feat.Pane_Fact
 		blocked       = sess.program_status.state == .Blocked,
 		notified      = sess.has_notification,
 		running       = sess_feat.session_is_running_job(sess),
+	}
+}
+
+// app_mark_tab_seen marks every pane session in tab as having seen its current finish_seq.
+app_mark_tab_seen :: proc(tab: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer) {
+	if tab == nil || mux == nil do return
+	pane_ids := make([dynamic]u32, context.temp_allocator)
+	app_tab_pane_ids(tab, &pane_ids)
+	for pid in pane_ids {
+		if p := mux_feat.multiplexer_get_pane(mux, pid); p != nil && p.session != nil && p.session.core.has {
+			p.session.core_seen_seq = p.session.core.finish_seq
+		}
 	}
 }
 

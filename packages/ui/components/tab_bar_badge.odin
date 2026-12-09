@@ -63,11 +63,11 @@ tab_status_display :: proc(status: Group_Label_Status, progress: Tab_Progress) -
 			word  = word,
 		}
 	}
-	if status == .Running {
+	if status == .Running || status == .Done {
 		return Tab_Status_Display{
 			glyph = .Dot,
-			color = status_color(.Running),
-			word  = status_word(.Running),
+			color = status_color(status),
+			word  = status_word(status),
 		}
 	}
 	return {}

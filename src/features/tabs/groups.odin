@@ -11,6 +11,7 @@ Group_Origin :: enum u8 {
 // Group_Status is what a group shows: the highest status among its tabs.
 Group_Status :: enum u8 {
 	Idle,
+	Done,
 	Running,
 	Waiting,
 	Failed,
@@ -24,6 +25,7 @@ Pane_Facts :: struct {
 	blocked:       bool,
 	notified:      bool,
 	running:       bool,
+	done:          bool,
 }
 
 GROUP_NAME_MAX :: 63
@@ -54,6 +56,7 @@ group_status_of :: proc "contextless" (f: Pane_Facts) -> Group_Status {
 	if (!f.alive && f.exit_code != 0) || f.program_error do return .Failed
 	if f.blocked || f.notified do return .Waiting
 	if f.running do return .Running
+	if f.done do return .Done
 	return .Idle
 }
 
@@ -64,6 +67,7 @@ group_status_join :: proc "contextless" (a, b: Group_Status) -> Group_Status {
 group_status_name :: proc "contextless" (s: Group_Status) -> string {
 	switch s {
 	case .Idle:    return "idle"
+	case .Done:    return "done"
 	case .Running: return "running"
 	case .Waiting: return "waiting"
 	case .Failed:  return "failed"

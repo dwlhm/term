@@ -124,11 +124,12 @@ test_tab_bar_status_mixed_scene_verifies :: proc(t: ^testing.T) {
 	dl.ui_draw_list_init(&draw_list)
 	defer dl.ui_draw_list_destroy(&draw_list)
 
-	tabs := [4]comp.Tab_Item_Props{
+	tabs := [5]comp.Tab_Item_Props{
 		{id = 1, title = "idle",    icon = ">", active = false, status = .Idle},
-		{id = 2, title = "running", icon = ">", active = false, status = .Running},
-		{id = 3, title = "waiting", icon = ">", active = false, status = .Waiting},
-		{id = 4, title = "failed",  icon = ">", active = true,  status = .Failed},
+		{id = 2, title = "done",    icon = ">", active = false, status = .Done},
+		{id = 3, title = "running", icon = ">", active = false, status = .Running},
+		{id = 4, title = "waiting", icon = ">", active = false, status = .Waiting},
+		{id = 5, title = "failed",  icon = ">", active = true,  status = .Failed},
 	}
 
 	props := _base_props(tabs[:])
@@ -138,7 +139,45 @@ test_tab_bar_status_mixed_scene_verifies :: proc(t: ^testing.T) {
 	rep := ui.ui_verify_scene(&scene)
 	testing.expect(t, rep.ok, "tab bar scene with mixed statuses must pass verification")
 	testing.expect_value(t, ui.box_rect(res.items[0].status_box)[2], f32(0))
-	testing.expect(t, ui.box_rect(res.items[1].status_box)[2] > 0, "running tab must show status")
-	testing.expect(t, ui.box_rect(res.items[2].status_box)[2] > 0, "waiting tab must show status")
-	testing.expect(t, ui.box_rect(res.items[3].status_box)[2] > 0, "failed tab must show status")
+	testing.expect(t, ui.box_rect(res.items[1].status_box)[2] > 0, "done tab must show status")
+	testing.expect_value(t, res.items[1].status_word, "done")
+	testing.expect(t, ui.box_rect(res.items[2].status_box)[2] > 0, "running tab must show status")
+	testing.expect(t, ui.box_rect(res.items[3].status_box)[2] > 0, "waiting tab must show status")
+	testing.expect(t, ui.box_rect(res.items[4].status_box)[2] > 0, "failed tab must show status")
+}
+
+@test
+test_tab_bar_status_done_emits_glyph_and_word :: proc(t: ^testing.T) {
+	scene: ui.Ui_Scene
+	ui.ui_scene_reset(&scene, 1280, 800)
+
+	draw_list: dl.Ui_Draw_List
+	dl.ui_draw_list_init(&draw_list)
+	defer dl.ui_draw_list_destroy(&draw_list)
+
+	tabs := [1]comp.Tab_Item_Props{
+		{id = 1, title = "build", icon = ">", active = false, status = .Done},
+	}
+
+	props := _base_props(tabs[:])
+	res := comp.tab_bar_resolve(&scene, props)
+	comp.tab_bar_emit(&draw_list, res, props)
+
+	item := res.items[0]
+	testing.expect(t, ui.box_rect(item.status_box)[2] > 0, "done tab must have non-empty status box")
+	testing.expect(t, item.show_status_word, "done tab at normal width must show status word")
+	testing.expect_value(t, item.status_word, "done")
+
+	found_word := false
+	found_dot := false
+	for cmd in draw_list.commands {
+		if cmd.kind == .Text_Run && cmd.text == "done" && cmd.color == ui.COLOR_CHROME_SUCCESS {
+			found_word = true
+		}
+		if cmd.kind == .Rounded_Rect && cmd.color == ui.COLOR_CHROME_SUCCESS {
+			found_dot = true
+		}
+	}
+	testing.expect(t, found_word, "done tab must emit 'done' in COLOR_CHROME_SUCCESS")
+	testing.expect(t, found_dot, "done tab must emit solid dot glyph in COLOR_CHROME_SUCCESS")
 }

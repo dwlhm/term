@@ -81,6 +81,7 @@ app_select_tab :: proc(app: ^Term_App, idx: int) {
 	if !tabs_feat.tabs_manager_select_tab(&app.tabs_mgr, idx) do return
 
 	_, active_tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
+	app_mark_tab_seen(active_tab, &app.mux)
 	if active_tab != nil && active_tab.active_pane_id != 0 {
 		if old_p != nil && old_p.session != nil && old_p.id != active_tab.active_pane_id {
 			mouse_protocol_report_focus(old_p.session, false, old_p.surface_id)
@@ -140,6 +141,7 @@ app_close_tab :: proc(app: ^Term_App, tab_idx: int) {
 	// Select and focus the newly active tab
 	act_idx, active_tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
 	if act_idx >= 0 && active_tab != nil {
+		app_mark_tab_seen(active_tab, &app.mux)
 		if active_tab.active_pane_id != 0 {
 			mux_feat.multiplexer_focus_pane(&app.mux, active_tab.active_pane_id)
 		}

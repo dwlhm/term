@@ -76,6 +76,8 @@ test_group_color_is_stable_and_opaque :: proc(t: ^testing.T) {
 @(test)
 test_group_status_is_highest_fact :: proc(t: ^testing.T) {
 	testing.expect_value(t, tabs.group_status_of({alive = true}), tabs.Group_Status.Idle)
+	testing.expect_value(t, tabs.group_status_of({alive = true, done = true}), tabs.Group_Status.Done)
+	testing.expect_value(t, tabs.group_status_of({alive = true, done = true, running = true}), tabs.Group_Status.Running)
 	testing.expect_value(t, tabs.group_status_of({alive = true, running = true}), tabs.Group_Status.Running)
 	testing.expect_value(t, tabs.group_status_of({alive = true, running = true, notified = true}), tabs.Group_Status.Waiting)
 	testing.expect_value(t, tabs.group_status_of({alive = true, blocked = true}), tabs.Group_Status.Waiting)
@@ -86,10 +88,14 @@ test_group_status_is_highest_fact :: proc(t: ^testing.T) {
 
 @(test)
 test_group_status_join_takes_the_worst :: proc(t: ^testing.T) {
+	testing.expect_value(t, tabs.group_status_join(.Idle, .Done), tabs.Group_Status.Done)
+	testing.expect_value(t, tabs.group_status_join(.Done, .Running), tabs.Group_Status.Running)
+	testing.expect_value(t, tabs.group_status_join(.Failed, .Done), tabs.Group_Status.Failed)
 	s := tabs.group_status_join(.Idle, .Running)
 	s = tabs.group_status_join(s, .Waiting)
 	testing.expect_value(t, s, tabs.Group_Status.Waiting)
 	testing.expect_value(t, tabs.group_status_join(.Failed, .Running), tabs.Group_Status.Failed)
+	testing.expect_value(t, tabs.group_status_name(.Done), "done")
 	testing.expect_value(t, tabs.group_status_name(.Waiting), "waiting")
 }
 

@@ -45,6 +45,7 @@ _group_holds_active :: proc(tabs: ^tabs_feat.Tabs_Manager, gid: u32) -> bool {
 tab_group_label_status :: proc(s: tabs_feat.Group_Status) -> comp.Group_Label_Status {
 	switch s {
 	case .Idle:    return .Idle
+	case .Done:    return .Done
 	case .Running: return .Running
 	case .Waiting: return .Waiting
 	case .Failed:  return .Failed

@@ -64,7 +64,36 @@ Terminal_Session :: struct {
 	command_start_time:  time.Time,
 	osc_52_ctx:          extension.Osc_52_Context,
 	controller:          Session_Controller, // a program holding its lease
+	core:                Session_Core_View,  // last Session_Row status from the session core
+	core_seen_seq:       u32,                // finish_seq already seen in an active tab
 	allocator:       runtime.Allocator,
+}
+
+// Session_Core_View mirrors the core's Session_Row status fields for a viewer session.
+Session_Core_View :: struct {
+	has:             bool,
+	state:           proto.Session_State,
+	finish_seq:      u32,
+	finish_status:   proto.Finish_Status,
+	has_finish_code: bool,
+	finish_code:     i32,
+}
+
+session_set_core_view :: proc(sess: ^Terminal_Session, row: proto.Session_Row) -> (changed: bool) {
+	if sess == nil do return false
+	next := Session_Core_View{
+		has             = true,
+		state           = row.state,
+		finish_seq      = row.finish_seq,
+		finish_status   = row.finish_status,
+		has_finish_code = row.has_finish_code,
+		finish_code     = row.finish_code,
+	}
+	// What finished before this viewer showed the session is not news.
+	if !sess.core.has do sess.core_seen_seq = row.finish_seq
+	changed = sess.core != next
+	sess.core = next
+	return
 }
 
 // Session_Controller: the automation that holds a session's input, as the core

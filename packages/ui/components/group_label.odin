@@ -15,6 +15,7 @@ GROUP_LABEL_NAME_MAX :: f32(120.0)
 
 Group_Label_Status :: enum u8 {
 	Idle,
+	Done,
 	Running,
 	Waiting,
 	Failed,
@@ -136,6 +137,7 @@ group_label_emit :: proc(draw_list: ^dl.Ui_Draw_List, item: Resolved_Group_Label
 status_word :: proc(status: Group_Label_Status) -> string {
 	switch status {
 	case .Idle:    return ""
+	case .Done:    return "done"
 	case .Running: return "running"
 	case .Waiting: return "needs you"
 	case .Failed:  return "failed"
@@ -147,6 +149,7 @@ status_word :: proc(status: Group_Label_Status) -> string {
 status_color :: proc(status: Group_Label_Status) -> [4]f32 {
 	switch status {
 	case .Idle:    return {}
+	case .Done:    return ui.COLOR_CHROME_SUCCESS
 	case .Running: return ui.COLOR_CHROME_ACCENT
 	case .Waiting: return ui.COLOR_CHROME_WARNING
 	case .Failed:  return ui.COLOR_CHROME_DANGER
@@ -158,6 +161,7 @@ status_color :: proc(status: Group_Label_Status) -> [4]f32 {
 status_glyph_emit :: proc(draw_list: ^dl.Ui_Draw_List, rect: [4]f32, status: Group_Label_Status, s, alpha: f32) {
 	switch status {
 	case .Idle:
+	case .Done:    status_glyph_dot_emit(draw_list, rect, ui.COLOR_CHROME_SUCCESS, s, alpha)
 	case .Running: status_glyph_dot_emit(draw_list, rect, ui.COLOR_CHROME_ACCENT, s, alpha)
 	case .Failed:  status_glyph_dot_emit(draw_list, rect, ui.COLOR_CHROME_DANGER, s, alpha)
 	case .Waiting: status_glyph_bell_emit(draw_list, rect, s, alpha)
