@@ -3,7 +3,9 @@ package term
 // Status a tab group shows: the highest status among the panes of its tabs.
 // Part of Tier 3 Application Shell (src/app/term/*).
 
+import comp "../../../packages/ui/components"
 import chrome_splits "../../../packages/ui/splits"
+import extension "../../core/terminal/extension"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"
@@ -19,6 +21,39 @@ app_tab_status :: proc(tab: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer) ->
 		status = tabs_feat.group_status_join(status, tabs_feat.group_status_of(app_pane_facts(p.session)))
 	}
 	return status
+}
+
+app_tab_progress_state :: proc(s: extension.Progress_State) -> comp.Tab_Progress_State {
+	switch s {
+	case .None:          return .None
+	case .Normal:        return .Normal
+	case .Error:         return .Error
+	case .Indeterminate: return .Indeterminate
+	case .Paused:        return .Paused
+	}
+	return .None
+}
+
+app_tab_progress :: proc(tab: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer) -> comp.Tab_Progress {
+	if tab == nil || mux == nil do return {}
+	if p := mux_feat.multiplexer_get_pane(mux, tab.active_pane_id); p != nil && p.session != nil {
+		pr := p.session.term.progress
+		if pr.state != .None {
+			return comp.Tab_Progress{state = app_tab_progress_state(pr.state), value = pr.value}
+		}
+	}
+	pane_ids := make([dynamic]u32, context.temp_allocator)
+	app_tab_pane_ids(tab, &pane_ids)
+	for pid in pane_ids {
+		if pid == tab.active_pane_id do continue
+		p := mux_feat.multiplexer_get_pane(mux, pid)
+		if p == nil || p.session == nil do continue
+		pr := p.session.term.progress
+		if pr.state != .None {
+			return comp.Tab_Progress{state = app_tab_progress_state(pr.state), value = pr.value}
+		}
+	}
+	return {}
 }
 
 app_group_status :: proc(tabs: ^tabs_feat.Tabs_Manager, mux: ^mux_feat.Multiplexer, group_id: u32) -> tabs_feat.Group_Status {

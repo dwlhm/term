@@ -24,6 +24,19 @@ Tab_Presentation :: enum u8 {
 	Floating,
 }
 
+Tab_Progress_State :: enum u8 {
+	None,
+	Normal,
+	Error,
+	Indeterminate,
+	Paused,
+}
+
+Tab_Progress :: struct {
+	state: Tab_Progress_State,
+	value: u8,
+}
+
 Tab_Item_Props :: struct {
 	id:               u32,
 	title:            string,
@@ -41,6 +54,7 @@ Tab_Item_Props :: struct {
 	rename_has_sel:   bool,
 	slot_offset_x:    f32,
 	status:           Group_Label_Status,
+	progress:         Tab_Progress,
 }
 
 Tab_Drag_Props :: struct {
@@ -96,6 +110,9 @@ Resolved_Tab_Item :: struct {
 	close_box:        ui.Ui_Box,
 	badge_box:        ui.Ui_Box,
 	status_box:       ui.Ui_Box,
+	progress_box:     ui.Ui_Box,
+	progress_fill_w:  f32,
+	status_word:      string,
 	show_keycap:      bool,
 	show_icon:        bool,
 	show_close:       bool,

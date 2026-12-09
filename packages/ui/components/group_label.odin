@@ -158,22 +158,22 @@ status_color :: proc(status: Group_Label_Status) -> [4]f32 {
 status_glyph_emit :: proc(draw_list: ^dl.Ui_Draw_List, rect: [4]f32, status: Group_Label_Status, s, alpha: f32) {
 	switch status {
 	case .Idle:
-	case .Running: _emit_glyph_dot(draw_list, rect, ui.COLOR_CHROME_ACCENT, s, alpha)
-	case .Failed:  _emit_glyph_dot(draw_list, rect, ui.COLOR_CHROME_DANGER, s, alpha)
-	case .Waiting: _emit_bell(draw_list, rect, s, alpha)
+	case .Running: status_glyph_dot_emit(draw_list, rect, ui.COLOR_CHROME_ACCENT, s, alpha)
+	case .Failed:  status_glyph_dot_emit(draw_list, rect, ui.COLOR_CHROME_DANGER, s, alpha)
+	case .Waiting: status_glyph_bell_emit(draw_list, rect, s, alpha)
 	}
 }
 
-@(private = "file")
-_emit_glyph_dot :: proc(draw_list: ^dl.Ui_Draw_List, r: [4]f32, col: [4]f32, s, alpha: f32) {
+@(private)
+status_glyph_dot_emit :: proc(draw_list: ^dl.Ui_Draw_List, r: [4]f32, col: [4]f32, s, alpha: f32) {
 	d := 6.0 * s
 	dot := [4]f32{r[0] + (r[2] - d) * 0.5, r[1] + (r[3] - d) * 0.5, d, d}
 	dl.ui_draw_rounded_rect(draw_list, dot, ui.color_with_alpha(col, alpha), d * 0.5)
 }
 
-// _emit_bell draws the SS-12 bell from three rounded rects: body, rim and clapper.
-@(private = "file")
-_emit_bell :: proc(draw_list: ^dl.Ui_Draw_List, r: [4]f32, s, alpha: f32) {
+// status_glyph_bell_emit draws the SS-12 bell from three rounded rects: body, rim and clapper.
+@(private)
+status_glyph_bell_emit :: proc(draw_list: ^dl.Ui_Draw_List, r: [4]f32, s, alpha: f32) {
 	col := ui.color_with_alpha(ui.COLOR_CHROME_WARNING, alpha)
 	dl.ui_draw_rounded_rect(draw_list, {r[0] + 2.0 * s, r[1] + 1.0 * s, 6.0 * s, 6.0 * s}, col, 3.0 * s)
 	dl.ui_draw_rounded_rect(draw_list, {r[0] + 1.0 * s, r[1] + 6.5 * s, 8.0 * s, 1.5 * s}, col, 0.75 * s)

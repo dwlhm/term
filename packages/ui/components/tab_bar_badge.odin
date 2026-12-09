@@ -1,8 +1,77 @@
 package ui_components
 
+import "core:math"
 import ui ".."
 import dl "../draw_list"
 import "../splits"
+
+@(private = "file", rodata)
+PERCENT_WORDS := [101]string{
+	"0%",   "1%",  "2%",  "3%",  "4%",  "5%",  "6%",  "7%",  "8%",  "9%",
+	"10%",  "11%", "12%", "13%", "14%", "15%", "16%", "17%", "18%", "19%",
+	"20%",  "21%", "22%", "23%", "24%", "25%", "26%", "27%", "28%", "29%",
+	"30%",  "31%", "32%", "33%", "34%", "35%", "36%", "37%", "38%", "39%",
+	"40%",  "41%", "42%", "43%", "44%", "45%", "46%", "47%", "48%", "49%",
+	"50%",  "51%", "52%", "53%", "54%", "55%", "56%", "57%", "58%", "59%",
+	"60%",  "61%", "62%", "63%", "64%", "65%", "66%", "67%", "68%", "69%",
+	"70%",  "71%", "72%", "73%", "74%", "75%", "76%", "77%", "78%", "79%",
+	"80%",  "81%", "82%", "83%", "84%", "85%", "86%", "87%", "88%", "89%",
+	"90%",  "91%", "92%", "93%", "94%", "95%", "96%", "97%", "98%", "99%",
+	"100%",
+}
+
+Tab_Status_Glyph :: enum u8 {
+	None,
+	Dot,
+	Bell,
+}
+
+Tab_Status_Display :: struct {
+	glyph: Tab_Status_Glyph,
+	color: [4]f32,
+	word:  string,
+}
+
+@(private)
+tab_progress_color :: proc(state: Tab_Progress_State) -> [4]f32 {
+	switch state {
+	case .None:          return {}
+	case .Normal:        return ui.COLOR_CHROME_ACCENT
+	case .Error:         return ui.COLOR_CHROME_DANGER
+	case .Indeterminate: return ui.COLOR_CHROME_ACCENT
+	case .Paused:        return ui.COLOR_CHROME_WARNING
+	}
+	return {}
+}
+
+@(private)
+tab_status_display :: proc(status: Group_Label_Status, progress: Tab_Progress) -> Tab_Status_Display {
+	if status == .Failed || status == .Waiting {
+		glyph: Tab_Status_Glyph = .Bell if status == .Waiting else .Dot
+		return Tab_Status_Display{
+			glyph = glyph,
+			color = status_color(status),
+			word  = status_word(status),
+		}
+	}
+	if progress.state != .None {
+		col := tab_progress_color(progress.state)
+		word := "running" if progress.state == .Indeterminate else PERCENT_WORDS[min(progress.value, u8(100))]
+		return Tab_Status_Display{
+			glyph = .Dot,
+			color = col,
+			word  = word,
+		}
+	}
+	if status == .Running {
+		return Tab_Status_Display{
+			glyph = .Dot,
+			color = status_color(.Running),
+			word  = status_word(.Running),
+		}
+	}
+	return {}
+}
 
 tab_cut_close_or_badge :: proc(
 	item: ^Resolved_Tab_Item,
@@ -82,22 +151,40 @@ tab_cut_status :: proc(
 	s: f32,
 	measure: Text_Measure,
 ) {
-	if tab.status == .Idle do return
+	disp := tab_status_display(tab.status, tab.progress)
+	if disp.glyph == .None do return
 	min_title := 48.0 * s
 	gap := GROUP_LABEL_GAP * s
 	glyph_w := GROUP_LABEL_GLYPH * s
-	word := status_word(tab.status)
-	word_w := measure_text(measure, word, ui.FONT_CHROME_META * s)
+	word_w := measure_text(measure, disp.word, ui.FONT_CHROME_META * s)
 	full_w := glyph_w + gap + word_w
 	avail := ui.box_rect(inner^)[2]
 	if avail - (full_w + gap) >= min_title {
 		slot := ui.box_cut_right(inner, full_w, gap)
 		item.status_box = ui.box_center_y(slot, ui.FONT_CHROME_META * s)
 		item.show_status_word = true
+		item.status_word = disp.word
 	} else if avail - (glyph_w + gap) >= min_title {
 		slot := ui.box_cut_right(inner, glyph_w, gap)
 		item.status_box = ui.box_center_y(slot, glyph_w)
 		item.show_status_word = false
+		item.status_word = ""
+	}
+}
+
+tab_cut_progress :: proc(
+	item: ^Resolved_Tab_Item,
+	tab: Tab_Item_Props,
+	s: f32,
+) {
+	if tab.progress.state == .None do return
+	strip := ui.box_inset(item.card_box, 10.0 * s, 0)
+	_ = ui.box_cut_bottom(&strip, 3.0 * s)
+	item.progress_box = ui.box_cut_bottom(&strip, 2.0 * s)
+	track_w := ui.box_rect(item.progress_box)[2]
+	if track_w > 0 {
+		pct := f32(30) if tab.progress.state == .Indeterminate else f32(min(tab.progress.value, u8(100)))
+		item.progress_fill_w = clamp(math.round(track_w * pct / 100.0), f32(0), track_w)
 	}
 }
 
@@ -116,6 +203,7 @@ tab_cut_card_children :: proc(
 	tab_cut_icon(item, tab, &inner, s)
 	th := ui.FONT_CHROME_BODY * s
 	item.title_box = ui.box_center_y(inner, th)
+	tab_cut_progress(item, tab, s)
 }
 
 @(private = "file")
@@ -142,6 +230,9 @@ tab_push_child_visuals :: proc(scene: ^ui.Ui_Scene, item: Resolved_Tab_Item) {
 	}
 	if ui.box_rect(item.status_box)[2] > 0 {
 		_push_child_visual(scene, item, item.status_box)
+	}
+	if ui.box_rect(item.progress_box)[2] > 0 && ui.box_rect(item.progress_box)[3] > 0 {
+		_push_child_visual(scene, item, item.progress_box)
 	}
 	if item.show_close {
 		_push_child_visual(scene, item, item.close_box, .Tab_Close)

@@ -88,15 +88,29 @@ _emit_tab_card :: proc(draw_list: ^dl.Ui_Draw_List, item: Resolved_Tab_Item, tab
 	}
 
 	sr := ui.box_rect(item.status_box)
-	if tab.status != .Idle && sr[2] > 0 {
+	disp := tab_status_display(tab.status, tab.progress)
+	if disp.glyph != .None && sr[2] > 0 {
 		gh := GROUP_LABEL_GLYPH * s
 		glyph_r := [4]f32{sr[0], sr[1] + (sr[3] - gh) * 0.5, gh, gh}
-		status_glyph_emit(draw_list, glyph_r, tab.status, s, alpha)
-		if item.show_status_word {
-			word := status_word(tab.status)
+		switch disp.glyph {
+		case .None:
+		case .Dot:  status_glyph_dot_emit(draw_list, glyph_r, disp.color, s, alpha)
+		case .Bell: status_glyph_bell_emit(draw_list, glyph_r, s, alpha)
+		}
+		if item.show_status_word && len(disp.word) > 0 {
 			wx := sr[0] + gh + GROUP_LABEL_GAP * s
 			ww := max(f32(0), sr[2] - gh - GROUP_LABEL_GAP * s)
-			dl.ui_draw_text(draw_list, {wx, sr[1], ww, sr[3]}, word, ui.color_with_alpha(status_color(tab.status), alpha), clip_rect)
+			dl.ui_draw_text(draw_list, {wx, sr[1], ww, sr[3]}, disp.word, ui.color_with_alpha(disp.color, alpha), clip_rect)
+		}
+	}
+
+	pr := ui.box_rect(item.progress_box)
+	if tab.progress.state != .None && pr[2] > 0 && pr[3] > 0 {
+		rad := pr[3] * 0.5
+		dl.ui_draw_rounded_rect(draw_list, pr, ui.color_with_alpha(ui.COLOR_CHROME_TEXT_FAINT, 0.35 * alpha), rad)
+		if item.progress_fill_w > 0 {
+			fill_col := tab_progress_color(tab.progress.state)
+			dl.ui_draw_rounded_rect(draw_list, {pr[0], pr[1], item.progress_fill_w, pr[3]}, ui.color_with_alpha(fill_col, alpha), rad)
 		}
 	}
 
