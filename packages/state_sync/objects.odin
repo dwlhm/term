@@ -28,6 +28,14 @@ Ui_Hints :: struct {
 	cursor_color:   [3]u8, // OSC 12, when .Cursor in colors_set
 	reverse_video:  bool, // DECSCNM (?5): draw the screen with default fg and bg swapped
 	palette:        Palette, // OSC 4 entries the program set
+	progress:       Progress, // OSC 9;4
+}
+
+// Progress: what the program last reported with OSC 9;4 (ConEmu): state 0
+// none, 1 normal, 2 error, 3 indeterminate, 4 paused; value 0-100.
+Progress :: struct {
+	state: u8,
+	value: u8,
 }
 
 // Palette: the 256-colour palette entries a program set (OSC 4, reset by OSC

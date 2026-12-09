@@ -208,6 +208,7 @@ _hints :: proc(t: ^terminal.Terminal) -> ss.Ui_Hints {
 		colors_set = transmute(ss.Dynamic_Color_Set)c.set,
 		reverse_video = p.reverse_video,
 		palette = _palette(&t.colors.palette),
+		progress = {state = u8(t.progress.state), value = t.progress.value},
 	}
 }
 

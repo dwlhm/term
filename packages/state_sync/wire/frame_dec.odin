@@ -156,6 +156,10 @@ _hints :: proc(b: ^ipc.Wire_Reader) -> (h: ss.Ui_Hints) {
 			h.palette.set[i >> 6] |= u64(1) << (i & 63)
 		}
 	}
+	if len(b.buf) - b.off >= 2 { // tail field: OSC 9;4 progress, read only whole (an unknown state reads as none)
+		st, v := ipc.wr_u8(b), ipc.wr_u8(b)
+		if st <= 4 do h.progress = {state = st, value = min(v, 100)}
+	}
 	return
 }
 

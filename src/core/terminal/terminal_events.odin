@@ -21,7 +21,7 @@ Terminal_Event :: union {
 
 @(private)
 _terminal_events_init :: proc(t: ^Terminal) {
-	t.notify_ctx = {sink = _outbox_notify, user_data = rawptr(t)}
+	t.notify_ctx = {sink = _outbox_notify, user_data = rawptr(t), progress = &t.progress}
 	t.clipboard_ctx = {sink = _outbox_clipboard, user_data = rawptr(t)}
 }
 

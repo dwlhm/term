@@ -49,6 +49,7 @@ Terminal :: struct {
 	// running now may be stale; every parser's stop points here.
 	retarget:           bool,
 	notify_ctx:         extension.Osc_Notify_Context,
+	progress:           extension.Terminal_Progress, // OSC 9;4
 	clipboard_ctx:      extension.Osc_52_Context,
 	// colors: the dynamic colours programs set (OSC 10/11/12, reset by
 	// 110/111/112). The core parses them; a viewer gets them in frames.
@@ -249,6 +250,7 @@ _terminal_on_clear :: proc(user_data: rawptr, mode: int) {
 		// (and DECSTR neither), and the shared sixel colour registers
 		// (graphics.c reset_displayed_graphics).
 		extension.osc_color_palette_reset_all(&t.colors)
+		t.progress = {} // OSC 9;4 (BASELINE.md Decisions: RIS removes progress)
 		if ks := terminal_kitty_state(t); ks != nil do extension.sixel_registers_reset(&ks.sixel_registers)
 	case: return
 	}

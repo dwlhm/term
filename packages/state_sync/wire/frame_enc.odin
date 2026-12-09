@@ -144,6 +144,7 @@ _put_hints :: proc(w: Writer, h: ss.Ui_Hints) {
 		put_u8(w, u8(i))
 		for b in h.palette.rgb[i] do put_u8(w, b)
 	}
+	put_u8(w, h.progress.state); put_u8(w, h.progress.value) // tail: OSC 9;4
 }
 
 @(private = "file")

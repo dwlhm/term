@@ -234,7 +234,7 @@ side of 95). The other rows stay a map.
 
 | pass | gap | none | n/a | total |
 |---|---|---|---|---|
-| 39 | 15 | 38 | 4 | 96 |
+| 40 | 14 | 38 | 4 | 96 |
 
 | # | Feature | Status | Evidence |
 |---|---|---|---|
@@ -292,7 +292,7 @@ side of 95). The other rows stay a map.
 | 52 | iTerm2 capabilities (OSC 1337) | none |  |
 | 53 | Sixel in DA1 | pass | `da1.sixel` |
 | 54 | Sixel geometry report (XTSMGRAPHICS) | pass | `sixel.xtsmgraphics*` (registers, geometry, errors, not SU) |
-| 55 | OSC 9;4 progress | gap | `osc9-4.progress` |
+| 55 | OSC 9;4 progress | pass | `osc9-4.*` (states 0-4, value, the cases ConEmu leaves open); the state reaches a viewer in HINTS (`test_progress_reaches_the_viewer`) |
 | 56 | OSC 66 text sizing | gap | `osc66.text-size` |
 | 57 | OSC 5522 clipboard | none |  |
 | 58 | XTPUSHSGR (CSI # {) | none |  |
@@ -345,6 +345,12 @@ attributes through XTREPORTSGR (xterm only).
 
 ## Decisions
 
+- OSC 9;4 where ConEmu (AnsiEscapeCodes.html) and Windows Terminal
+  (progress-bar-sequences, 2025-08-21) say nothing (decided 2026-12-10): an
+  unknown or missing st changes nothing; an omitted or non-numeric pr keeps
+  the value (ConEmu: *"pr is optional"* for 2 and 4); pr over 100 is held at
+  100; st 3 keeps the value it ignores; RIS removes progress. Cases
+  `osc9-4.*`.
 - Mouse coordinates follow xterm 413 `button.c` byte for byte (decided
   2026-12-09): in the X10 and ?1005 forms a position past the limit (223,
   2015) is sent as NUL, xterm's *"past-end marker"*, where Term used to send

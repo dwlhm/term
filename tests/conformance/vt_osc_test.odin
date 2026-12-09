@@ -13,6 +13,7 @@ package conformance
 //   iTerm2 OSC 1337 File — https://iterm2.com/documentation-images.html
 //   Sixel — DEC STD 070 / VT340, xterm ctlseqs "Sixel Graphics"
 
+import "core:fmt"
 import "core:strings"
 import "core:testing"
 import terminal "../../src/core/terminal"
@@ -39,6 +40,15 @@ row_text :: proc(c: ^Ctx, row, n: int) -> string {
 	b := strings.builder_make(context.temp_allocator)
 	for col in 0..<n do strings.write_rune(&b, at(c, row, col).char)
 	return strings.to_string(b)
+}
+
+// progress_is: the OSC 9;4 progress the terminal holds is st with value v.
+@(private = "file")
+progress_is :: proc(c: ^Ctx, st: extension.Progress_State, v: int) -> bool {
+	p := c.sess.term.progress
+	ok := p.state == st && int(p.value) == v
+	if !ok do c.why = fmt.tprintf("got %v %d, want %v %d", p.state, p.value, st, v)
+	return ok
 }
 
 // sixel_image: the newest image a sixel stream created.
@@ -459,7 +469,51 @@ OSC_CASES := [?]Case{
 		_, ok := session.session_take_notification(c.sess)
 		return !ok
 	}},
-	{id = "osc9-4.progress", spec = "progress states 0–4 and percent are tracked", gap = "no progress state", run = nil},
+	// OSC 9;4 progress. ConEmu (the author), https://conemu.github.io/en/AnsiEscapeCodes.html:
+	// "ESC ] 9 ; 4 ; st ; pr ST ... When st is 0: remove progress. When st is 1:
+	// set progress value to pr (number, 0-100). When st is 2: set error state ...,
+	// pr is optional. When st is 3: set indeterminate state. When st is 4: set
+	// paused state, pr is optional." Windows Terminal
+	// (learn.microsoft.com/windows/terminal/tutorials/progress-bar-sequences,
+	// 2025-08-21): 3 "ignores the <progress> value"; 4 is "Warning". Neither says
+	// what a value over 100, an omitted value or an unknown state does: Term's
+	// reading is in BASELINE.md Decisions.
+	{id = "osc9-4.progress", spec = "st 1 sets the progress value (0-100)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]9;4;1;50\x07")
+		return progress_is(c, .Normal, 50)
+	}},
+	{id = "osc9-4.remove", spec = "st 0 removes progress", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]9;4;1;50\x07\x1b]9;4;0\x07")
+		return progress_is(c, .None, 0)
+	}},
+	{id = "osc9-4.error", spec = "st 2 sets the error state with a value", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]9;4;2;30\x1b\\")
+		return progress_is(c, .Error, 30)
+	}},
+	{id = "osc9-4.error-keeps-value", spec = "st 2 without pr (\"pr is optional\") keeps the value", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]9;4;1;40\x07\x1b]9;4;2\x07")
+		return progress_is(c, .Error, 40)
+	}},
+	{id = "osc9-4.indeterminate", spec = "st 3 is indeterminate and ignores pr", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]9;4;1;20\x07\x1b]9;4;3;70\x07")
+		return progress_is(c, .Indeterminate, 20)
+	}},
+	{id = "osc9-4.paused", spec = "st 4 is paused/warning with a value", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]9;4;4;80\x07")
+		return progress_is(c, .Paused, 80)
+	}},
+	{id = "osc9-4.over-100", spec = "a value over 100 is held at 100 (Term's reading)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]9;4;1;150\x07")
+		return progress_is(c, .Normal, 100)
+	}},
+	{id = "osc9-4.unknown-state", spec = "an unknown st changes nothing (Term's reading)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]9;4;1;20\x07\x1b]9;4;7;50\x07\x1b]9;4;x\x07")
+		return progress_is(c, .Normal, 20)
+	}},
+	{id = "osc9-4.ris", spec = "RIS removes progress (Term's reading)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b]9;4;1;50\x07\x1bc")
+		return progress_is(c, .None, 0)
+	}},
 	{id = "osc99.notify", spec = "OSC 99 kitty notifications", gap = "OSC 99 is not handled", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]99;;Hello\x1b\\")
 		_, ok := session.session_take_notification(c.sess)

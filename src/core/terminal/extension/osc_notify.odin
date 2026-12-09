@@ -37,6 +37,22 @@ Osc_Notify_Sink :: #type proc(user_data: rawptr, notif: Terminal_Notification) -
 Osc_Notify_Context :: struct {
 	sink:      Osc_Notify_Sink,
 	user_data: rawptr,
+	progress:  ^Terminal_Progress, // where OSC 9;4 progress goes (nil: dropped)
+}
+
+// Progress_State: the ConEmu OSC 9;4 states, st 0-4.
+Progress_State :: enum u8 {
+	None,          // 0: no progress shown
+	Normal,        // 1
+	Error,         // 2
+	Indeterminate, // 3
+	Paused,        // 4: ConEmu "paused", Windows Terminal "Warning"
+}
+
+// Terminal_Progress is what a program last reported with OSC 9;4.
+Terminal_Progress :: struct {
+	state: Progress_State,
+	value: u8, // 0-100
 }
 
 // sanitize_copy strips terminal controls and invalid UTF-8 without truncating
@@ -66,12 +82,15 @@ sanitize_copy :: proc(dst: []u8, src: string) -> int {
 // Format: `ESC ] 9 ; <message> ST` or `ESC ] 9 ; 1 ; <message> ST`.
 osc_9_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr, _: string) -> bool {
 	ctx := (^Osc_Notify_Context)(user_data)
-	if ctx == nil || ctx.sink == nil do return false
+	if ctx == nil do return false
 
-	// ConEmu progress (`9 ; 4 ; state ; percent`, also used by Windows
-	// Terminal, Ghostty and WezTerm) is not a notification. Term does not show
-	// progress yet; the report is consumed so it never pops a desktop alert.
-	if payload == "4" || strings.has_prefix(payload, "4;") do return true
+	// ConEmu progress (`9 ; 4 ; st ; pr`, also used by Windows Terminal) is
+	// not a notification: it updates the terminal's progress and is consumed.
+	if payload == "4" || strings.has_prefix(payload, "4;") {
+		if ctx.progress != nil do osc_9_4_apply(ctx.progress, payload)
+		return true
+	}
+	if ctx.sink == nil do return false
 
 	body := payload
 	if strings.has_prefix(body, "1;") {
@@ -83,6 +102,41 @@ osc_9_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr:
 	if notif.body_len == 0 do return false
 
 	return ctx.sink(ctx.user_data, notif)
+}
+
+// osc_9_4_apply reads `4 ; st [; pr]` (ConEmu, AnsiEscapeCodes.html) into p.
+// Where ConEmu and Windows Terminal say nothing, Term's reading
+// (tests/conformance/BASELINE.md Decisions): an unknown or missing st changes
+// nothing, an omitted or non-numeric pr keeps the value, pr over 100 is 100,
+// and st 3 (indeterminate) ignores pr.
+osc_9_4_apply :: proc(p: ^Terminal_Progress, payload: string) {
+	st_text, pr_text := "", ""
+	rest := payload[min(len(payload), 2):] // after "4;"
+	if i := strings.index_byte(rest, ';'); i >= 0 {
+		st_text, pr_text = rest[:i], rest[i + 1:]
+	} else {
+		st_text = rest
+	}
+	st, st_ok := _osc_9_4_number(st_text)
+	if !st_ok || st > 4 do return
+	state := Progress_State(st)
+	if state == .None {
+		p^ = {}
+		return
+	}
+	p.state = state
+	if state == .Indeterminate do return
+	if pr, ok := _osc_9_4_number(pr_text); ok do p.value = u8(min(pr, 100))
+}
+
+@(private = "file")
+_osc_9_4_number :: proc "contextless" (s: string) -> (n: int, ok: bool) {
+	if len(s) == 0 || len(s) > 9 do return 0, false
+	for c in transmute([]u8)s {
+		if c < '0' || c > '9' do return 0, false
+		n = n * 10 + int(c - '0')
+	}
+	return n, true
 }
 
 // osc_777_handler parses urxvt notification payload.

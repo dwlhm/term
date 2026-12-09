@@ -23,7 +23,7 @@ _every_record :: proc() -> ss.Frame {
 		links = new_clone([1]ss.Link_Define{{id = 4, uri = "https://example.com"}}, context.temp_allocator)[:],
 		cursor = {row = 3, col = 4, shape = .Beam, visible = true},
 		hints = ss.Ui_Hints{mouse_captured = true, pointer = "text", default_fg = {9, 9, 9}, input_modes = {key = {app_cursor = true, kitty_flags = 3, modify_other_keys = 2, keypad_app = true}, bracketed_paste = true},
-			colors_set = {.Foreground, .Cursor}, cursor_color = {4, 5, 6}, reverse_video = true, palette = _two_entries()},
+			colors_set = {.Foreground, .Cursor}, cursor_color = {4, 5, 6}, reverse_video = true, palette = _two_entries(), progress = {state = 2, value = 30}},
 		grids = new_clone([1]ss.Grid_Change{{op = .Create, desc = {id = 7, kind = .Popup, rect = {1, 2, 10, 3}, visible = true, title = "x", image = 42, fit = 1}}}, context.temp_allocator)[:],
 		images = new_clone([1]ss.Image_Define{{id = 1, width = 1, height = 1, hash = 42, anim = 3, loops = 2, current = 1, frames = img_frames[:]}}, context.temp_allocator)[:],
 		places = new_clone([1]ss.Placement{{id = 5, image = 1, line = 5, col = 2, cols = 2, rows = 1, cell_x_offset = 3, cell_y_offset = 4}}, context.temp_allocator)[:],
@@ -61,6 +61,7 @@ test_ss23_frame_round_trip :: proc(t: ^testing.T) {
 	testing.expect(t, h.colors_set == {.Foreground, .Cursor} && h.default_fg == {9, 9, 9} && h.cursor_color == {4, 5, 6}, "dynamic colours survive")
 	testing.expect(t, h.reverse_video, "reverse video survives")
 	testing.expect_value(t, h.palette, _two_entries())
+	testing.expect_value(t, h.progress, ss.Progress{state = 2, value = 30})
 	testing.expect_value(t, len(back.events), 4)
 	testing.expect(t, len(back.undefines) == 1 && back.images[0].frames[1].composition == 1 && back.images[0].loops == 2, "images survive")
 	testing.expect(t, len(back.places) == 1 && back.places[0].cell_x_offset == 3 && back.places[0].cell_y_offset == 4, "placement cell offsets survive")
@@ -164,6 +165,19 @@ test_ss23_hints_keypad_app_tail :: proc(t: ^testing.T) {
 	if !testing.expect(t, wire.decode_frame(_hints_frame({0, 0, 0, 0, 0, 1, 0, 0, 0xee}), &back, context.temp_allocator), "a newer core's hints decode") do return
 	h, _ = back.hints.?
 	testing.expect(t, h.input_modes.key.keypad_app, "keypad mode read, the future field skipped")
+}
+
+// OSC 9;4 progress is a tail field after the palette: a core without it
+// leaves no progress, and a newer core's fields after it are skipped.
+@(test)
+test_ss23_hints_progress_tail :: proc(t: ^testing.T) {
+	back: ss.Frame
+	if !testing.expect(t, wire.decode_frame(_hints_frame({0, 0, 0, 0, 0, 0, 0, 0}), &back, context.temp_allocator), "a core without progress decodes") do return
+	h, _ := back.hints.?
+	testing.expect_value(t, h.progress, ss.Progress{})
+	if !testing.expect(t, wire.decode_frame(_hints_frame({0, 0, 0, 0, 0, 0, 0, 0, 2, 30, 0xaa}), &back, context.temp_allocator), "a newer core's hints decode") do return
+	h, _ = back.hints.?
+	testing.expect_value(t, h.progress, ss.Progress{state = 2, value = 30})
 }
 
 // _style_frame: a frame with one STYLE record (id 1, bold) as a core without
