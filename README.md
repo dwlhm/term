@@ -72,7 +72,7 @@ Rather than forcing a single rendering method across varying terminal workloads,
 - **Scrollback Scrollbar**: Proportional thumb with drag-to-scroll, hover highlight and Retina-correct geometry.
 - **Session Persistence & Background Sessions**: Closing the window or pressing `⌘Q` only hides Term — shells keep running. Detach the focused pane with `⌥⌘B`, then attach, inspect or kill background sessions from the Command Center (`⌥⌘A`) or the CLI (`termctl ls | kill <id>`, `term session attach <id>`, `term show`, `term quit`, `termd stop --all`) over a local socket.
 - **OSC 7501 Program Status Protocol**: Explicit semantic operational reporting (`working`, `blocked`, `done`, `error`) from modern CLI tools, integrated into the multi-tier telemetry provider.
-- **Declarative Configuration (`config.json[5]`)**: JSON5 configuration file (`~/.config/term/config.json5`, comments, trailing commas) with custom font family/size, theme background/foreground/16-color ANSI palette, window vibrancy blur/opacity, and on-the-fly reload via `⇧⌘R`.
+- **Declarative Configuration (`config.json[5]`)**: JSON5 configuration file (`~/.config/term/config.json5`, comments, trailing commas) with custom font family/size, theme background/foreground/16-color ANSI palette, window vibrancy blur/opacity, `shell_integration`, `kitty_super_keys` (opt-in Kitty protocol encoding for Cmd+Left/Right/Delete/Backspace; default `false` keeps macOS `^A`/`^E`/`^U` shortcuts; carried from the viewer with each key so live reload applies immediately), and on-the-fly reload via `⇧⌘R`.
 
 > **Not implemented yet** (tracked in [`docs/BUG_BACKLOG.md`](docs/BUG_BACKLOG.md)): i18n localization. This is *not* claimed as supported.
 

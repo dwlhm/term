@@ -47,6 +47,9 @@ DEFAULT_CONFIG_JSON5: string : `// Term Configuration (JSON5)
   // Automatic shell integration (OSC 133 + OSC 7) for zsh, bash, and fish
   shell_integration: true,
 
+  // Send Cmd+Left/Right/Delete/Backspace as Kitty protocol keys under kitty flags (default: false, keeps ^A/^E/^U)
+  kitty_super_keys: false,
+
   // Optional theme overrides (hex color strings). background, foreground and
   // cursor are the terminal's default colours; palette lists ANSI colours 0-15.
   // theme: {

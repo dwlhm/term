@@ -17,6 +17,8 @@ IN_RAW    :: u8(7)
 IN_SURFACE :: u8(8)
 IN_GRID    :: u8(9) // u16 grid the next input is for; absent = grid 0
 
+KEY_FLAG_KITTY_SUPER :: u8(1) // bit 0: Cmd/Super line-editing keys are sent in the kitty protocol form
+
 encode_input :: proc(input: ss.Input, grid: ss.Grid_Id, out: ^[dynamic]u8) {
 	w := Writer{out}
 	if grid != 0 {
@@ -29,6 +31,7 @@ encode_input :: proc(input: ss.Input, grid: ss.Grid_Id, out: ^[dynamic]u8) {
 		put_u8(w, u8(e.key)); put_u32(w, u32(e.char)); put_u8(w, mods & 0xF); put_u8(w, u8(e.kind))
 		put_u8(w, mods >> 4) // tail field: hyper, meta, caps lock, num lock (a core before them refuses mods > 0xF)
 		put_u32(w, u32(e.shifted)); put_u32(w, u32(e.base)); put_u32(w, u32(e.text)) // tail fields: the layout's say
+		put_u8(w, KEY_FLAG_KITTY_SUPER if e.kitty_super_keys else 0) // tail field: key flags (bit 0: kitty_super_keys)
 		end_record(w, at)
 	case ie.Mouse_Event:
 		at := begin_record(w, IN_MOUSE)
@@ -93,6 +96,9 @@ decode_input :: proc(msg: []u8) -> (input: ss.Input, grid: ss.Grid_Id, ok: bool)
 		ev := ie.Key_Event{key = ie.Key(k), char = rune(ch), mods = transmute(ie.Mods)mods, kind = ie.Key_Event_Kind(kind)}
 		if b.off < len(b.buf) { // tail fields: shifted key, base layout key, text (0 = not said)
 			ev.shifted, ev.base, ev.text = _rune(ipc.wr_u32(&b)), _rune(ipc.wr_u32(&b)), _rune(ipc.wr_u32(&b))
+		}
+		if b.off < len(b.buf) { // tail field: key flags (bit 0: kitty_super_keys; absent: 0)
+			ev.kitty_super_keys = (ipc.wr_u8(&b) & KEY_FLAG_KITTY_SUPER) != 0
 		}
 		input = ev
 	case IN_MOUSE:

@@ -57,8 +57,10 @@ core_input_for :: proc(t: ^terminal.Terminal, grid: ss.Grid_Id, input: ss.Input,
 	return .None
 }
 
-core_key_modes :: proc(p: ^parser.Parser) -> ie.Key_Modes {
-	return ie.key_modes(p)
+core_key_modes :: proc(p: ^parser.Parser, kitty_super_keys: bool = false) -> ie.Key_Modes {
+	m := ie.key_modes(p)
+	m.kitty_super_keys = kitty_super_keys
+	return m
 }
 
 // _encode_key: a key with no escape form is typed text when it is a character
@@ -67,7 +69,7 @@ core_key_modes :: proc(p: ^parser.Parser) -> ie.Key_Modes {
 // release the program did not ask to hear about.
 @(private = "file")
 _encode_key :: proc(p: ^parser.Parser, key: ie.Key_Event, out: ^[dynamic]u8) -> ss.Error {
-	if enc, ok := ie.encode_key(key, core_key_modes(p)); ok {
+	if enc, ok := ie.encode_key(key, core_key_modes(p, key.kitty_super_keys)); ok {
 		append(out, ..enc.bytes[:enc.len])
 		return .None
 	}

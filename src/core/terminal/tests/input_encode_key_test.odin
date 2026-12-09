@@ -13,18 +13,18 @@ KE :: ie.KITTY_KBD_EVENT_TYPES
 KA :: ie.KITTY_KBD_ALL_KEYS
 
 @(private = "file")
-_k :: proc(key: ie.Key, mods: ie.Mods = {}, flags: u8 = 0, kind := ie.Key_Event_Kind.Press, app_cursor := false) -> string {
-	return _enc({key = key, mods = mods, kind = kind}, flags, app_cursor)
+_k :: proc(key: ie.Key, mods: ie.Mods = {}, flags: u8 = 0, kind := ie.Key_Event_Kind.Press, app_cursor := false, kitty_super_keys := false) -> string {
+	return _enc({key = key, mods = mods, kind = kind}, flags, app_cursor, kitty_super_keys)
 }
 
 @(private = "file")
 _c :: proc(char: rune, mods: ie.Mods = {}, flags: u8 = 0, kind := ie.Key_Event_Kind.Press) -> string {
-	return _enc({key = .Char, char = char, mods = mods, kind = kind}, flags, false)
+	return _enc({key = .Char, char = char, mods = mods, kind = kind}, flags, false, false)
 }
 
 @(private = "file")
-_enc :: proc(ev: ie.Key_Event, flags: u8, app_cursor: bool) -> string {
-	res, ok := ie.encode_key(ev, {app_cursor = app_cursor, kitty_flags = flags})
+_enc :: proc(ev: ie.Key_Event, flags: u8, app_cursor: bool, kitty_super_keys: bool) -> string {
+	res, ok := ie.encode_key(ev, {app_cursor = app_cursor, kitty_flags = flags, kitty_super_keys = kitty_super_keys})
 	if !ok do return "<none>"
 	return strings.clone(string(res.bytes[:res.len]), context.temp_allocator) // res lives on this stack frame
 }
@@ -54,11 +54,13 @@ test_key_legacy :: proc(t: ^testing.T) {
 test_key_super_alt_ctrl_editing :: proc(t: ^testing.T) {
 	testing.expect_value(t, _k(.Backspace, {.Super}), "\x15")
 	testing.expect_value(t, _k(.Delete, {.Super}), "\x15")
+	testing.expect_value(t, _k(.Delete, {.Super, .Shift}), "\x15")
 	testing.expect_value(t, _k(.Left, {.Super}), "\x01")
 	testing.expect_value(t, _k(.Right, {.Super}), "\x05")
 	testing.expect_value(t, _c('c', {.Super}), "<none>")
 	testing.expect_value(t, _k(.Backspace, {.Alt}), "\x1b\x7f")
 	testing.expect_value(t, _k(.Delete, {.Alt}), "\x1b\x7f")
+	testing.expect_value(t, _k(.Delete, {.Alt, .Shift}), "\x1b\x7f")
 	testing.expect_value(t, _c('b', {.Alt}), "\x1bb")
 	testing.expect_value(t, _c('b', {.Alt, .Shift}), "\x1bB")
 	testing.expect_value(t, _c('5', {.Alt}), "\x1b5")
@@ -78,6 +80,27 @@ test_key_kitty_disambiguate :: proc(t: ^testing.T) {
 	testing.expect_value(t, _k(.Left, {.Ctrl}, KD), "\x1b[1;5D")
 	testing.expect_value(t, _k(.Delete, {.Ctrl}, KD), "\x1b[3;5~")
 	testing.expect_value(t, _k(.Delete, {.Ctrl}, KD, .Release), "<none>")
+	// Default (kitty_super_keys=false): Cmd line-editing shortcuts win under kitty flags.
+	testing.expect_value(t, _k(.Delete, {.Super}, KD), "\x15")
+	testing.expect_value(t, _k(.Delete, {.Super}, KD, .Release), "<none>")
+	testing.expect_value(t, _k(.Delete, {.Super, .Shift}, KD), "\x15")
+	testing.expect_value(t, _k(.Backspace, {.Super}, KD), "\x15")
+	testing.expect_value(t, _k(.Left, {.Super}, KD), "\x01")
+	testing.expect_value(t, _k(.Right, {.Super}, KD), "\x05")
+	// Opt-in (kitty_super_keys=true): Cmd keys follow Kitty protocol under kitty flags,
+	// while legacy mode (flags=0) stays unchanged.
+	testing.expect_value(t, _k(.Delete, {.Super}, KD, kitty_super_keys = true), "\x1b[3;9~")
+	testing.expect_value(t, _k(.Delete, {.Super, .Shift}, KD, kitty_super_keys = true), "\x1b[3;10~")
+	testing.expect_value(t, _k(.Backspace, {.Super}, KD, kitty_super_keys = true), "\x1b[127;9u")
+	testing.expect_value(t, _k(.Left, {.Super}, KD, kitty_super_keys = true), "\x1b[1;9D")
+	testing.expect_value(t, _k(.Right, {.Super}, KD, kitty_super_keys = true), "\x1b[1;9C")
+	testing.expect_value(t, _k(.Delete, {.Super}, 0, kitty_super_keys = true), "\x15")
+	testing.expect_value(t, _k(.Backspace, {.Super}, 0, kitty_super_keys = true), "\x15")
+	testing.expect_value(t, _k(.Left, {.Super}, 0, kitty_super_keys = true), "\x01")
+	testing.expect_value(t, _k(.Right, {.Super}, 0, kitty_super_keys = true), "\x05")
+	// Alt+Delete always follows Kitty protocol under kitty flags.
+	testing.expect_value(t, _k(.Delete, {.Alt}, KD), "\x1b[3;3~")
+	testing.expect_value(t, _k(.Delete, {.Alt, .Shift}, KD), "\x1b[3;4~")
 	testing.expect_value(t, _k(.Enter, {}, KD), "\r")
 	testing.expect_value(t, _c('a', {}, KD), "<none>")
 	// Shift alone on printable keys is plain text, never CSI u.
@@ -111,6 +134,20 @@ test_key_kitty_all_keys_and_events :: proc(t: ^testing.T) {
 	testing.expect_value(t, _k(.Delete, {.Ctrl}, KD | KE), "\x1b[3;5~")
 	testing.expect_value(t, _k(.Delete, {.Ctrl}, KD | KE, .Repeat), "\x1b[3;5:2~")
 	testing.expect_value(t, _k(.Delete, {.Ctrl}, KD | KE, .Release), "\x1b[3;5:3~")
+	// Default (kitty_super_keys=false): Cmd line-editing releases send nothing.
+	testing.expect_value(t, _k(.Delete, {.Super}, KD | KE, .Release), "<none>")
+	testing.expect_value(t, _k(.Delete, {.Super, .Shift}, KD | KE, .Release), "<none>")
+	testing.expect_value(t, _k(.Backspace, {.Super}, KD | KE, .Release), "<none>")
+	testing.expect_value(t, _k(.Left, {.Super}, KD | KE, .Release), "<none>")
+	testing.expect_value(t, _k(.Right, {.Super}, KD | KE, .Release), "<none>")
+	// Opt-in (kitty_super_keys=true): Cmd releases report :3 under flag 2.
+	testing.expect_value(t, _k(.Delete, {.Super}, KD | KE, .Release, kitty_super_keys = true), "\x1b[3;9:3~")
+	testing.expect_value(t, _k(.Delete, {.Super, .Shift}, KD | KE, .Release, kitty_super_keys = true), "\x1b[3;10:3~")
+	testing.expect_value(t, _k(.Backspace, {.Super}, KD | KE, .Release, kitty_super_keys = true), "\x1b[127;9:3u")
+	testing.expect_value(t, _k(.Left, {.Super}, KD | KE, .Release, kitty_super_keys = true), "\x1b[1;9:3D")
+	testing.expect_value(t, _k(.Right, {.Super}, KD | KE, .Release, kitty_super_keys = true), "\x1b[1;9:3C")
+	testing.expect_value(t, _k(.Delete, {.Alt}, KD | KE, .Release), "\x1b[3;3:3~")
+	testing.expect_value(t, _k(.Delete, {.Alt, .Shift}, KD | KE, .Release), "\x1b[3;4:3~")
 	testing.expect_value(t, _c('a', {.Ctrl}, KD | KE), "\x1b[97;5:1u")
 	testing.expect_value(t, _c('a', {.Ctrl}, KD | KE, .Release), "\x1b[97;5:3u")
 }

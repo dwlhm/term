@@ -109,9 +109,10 @@ Key_Event :: struct {
 	// What the platform's keyboard layout says, for Kitty flags 4 and 16; 0
 	// when it did not say (automation, an older viewer): the encoder then
 	// reads the key as a Latin layout would (key_shifted, key_text).
-	shifted: rune, // Char: the character with Shift on the active layout
-	base:    rune, // Char: the key at this physical place on a PC-101 US layout
-	text:    rune, // the character the key types with these modifiers; 0 none known
+	shifted:          rune, // Char: the character with Shift on the active layout
+	base:             rune, // Char: the key at this physical place on a PC-101 US layout
+	text:             rune, // the character the key types with these modifiers; 0 none known
+	kitty_super_keys: bool, // viewer preference: send Cmd/Super line-editing keys as Kitty protocol (wire key flags bit 0)
 }
 
 Key_Modes :: struct {
@@ -119,6 +120,7 @@ Key_Modes :: struct {
 	kitty_flags:       u8,   // CSI > flags u
 	modify_other_keys: u8,   // xterm modifyOtherKeys (CSI > 4 ; Pv m): 0, 1 or 2
 	keypad_app:        bool, // DECKPAM (ESC =): unmodified keypad keys as SS3
+	kitty_super_keys:  bool, // opt-in: send Cmd+Left/Right/Delete/Backspace as Kitty protocol instead of ^A/^E/^U
 }
 
 // key_modes: the modes the program reading parser p asked for.
@@ -150,16 +152,21 @@ encode_key :: proc(key: Key_Event, modes: Key_Modes) -> (res: Encoded, ok: bool)
 	}
 	ev := full
 	ev.mods -= LOCK_MODS
-	// A functional key keeps its legacy form under Kitty flags, now with its
-	// modifiers and event type. Term's own Super/Alt line-editing bindings
-	// (Cmd+Left, Alt+Delete …) still win; their release sends nothing.
-	if flags != 0 && _kitty_legacy_functional_key(ev.key) {
-		if _key_bound(ev) {
+	// Unless kitty_super_keys is opted in, Term's macOS Cmd line-editing
+	// shortcuts (Cmd+Left/Right/Delete/Backspace -> ^A/^E/^U) win even under
+	// Kitty flags; their release sends nothing.
+	if !modes.kitty_super_keys && .Super in ev.mods && .Ctrl not_in ev.mods && .Alt not_in ev.mods {
+		if r, super_ok := _encode_super(ev, .Shift in ev.mods); super_ok {
 			if ev.kind == .Release do return {}, false
-		} else {
-			if ev.kind == .Release && flags & KITTY_KBD_EVENT_TYPES == 0 do return {}, false
-			if r, legacy_ok := _encode_kitty_legacy(full, flags); legacy_ok do return r, true
+			return r, true
 		}
+	}
+	// A functional key keeps its legacy form under Kitty flags, now with its
+	// modifiers and event type. Term's Alt/Ctrl line-editing bindings apply
+	// only in legacy mode (no kitty flags).
+	if flags != 0 && _kitty_legacy_functional_key(ev.key) {
+		if ev.kind == .Release && flags & KITTY_KBD_EVENT_TYPES == 0 do return {}, false
+		if r, legacy_ok := _encode_kitty_legacy(full, flags); legacy_ok do return r, true
 	}
 	if ev.kind == .Release && (flags & KITTY_KBD_EVENT_TYPES == 0 || !kitty_should_encode(ev, flags)) {
 		return {}, false
@@ -248,24 +255,6 @@ _encode_modify_other :: proc(ev: Key_Event, level: u8) -> (res: Encoded, ok: boo
 	if !modify do return {}, false
 	xmod := 1 + (1 if .Shift in mods else 0) + (2 if .Alt in mods else 0) + (4 if .Ctrl in mods else 0)
 	return _fmt("\x1b[27;%d;%d~", xmod, code)
-}
-
-// _key_bound: a modified functional key Term maps to line editing (super/alt
-// below). Ctrl+Delete is intentionally excluded so it follows the Kitty
-// keyboard protocol when any kitty flag is set.
-@(private = "file")
-_key_bound :: proc(ev: Key_Event) -> bool {
-	shift, alt, ctrl, super := .Shift in ev.mods, .Alt in ev.mods, .Ctrl in ev.mods, .Super in ev.mods
-	if super && !ctrl && !alt {
-		_, ok := _encode_super(ev, shift)
-		return ok
-	}
-	if super do return false
-	if alt && !ctrl {
-		_, ok := _encode_alt(ev, shift)
-		return ok
-	}
-	return false
 }
 
 // modifier_key_mod: is_mod for a modifier key, with the bit it sets (none

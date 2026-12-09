@@ -75,6 +75,7 @@ App_Config :: struct {
 	drop_animation:    bool        `json:"drop_animation"`,
 	drop:              Drop_Config `json:"drop"`,
 	shell_integration: bool        `json:"shell_integration"`,
+	kitty_super_keys:  bool        `json:"kitty_super_keys"`,
 }
 
 config_default :: proc() -> App_Config {
@@ -103,6 +104,7 @@ config_default :: proc() -> App_Config {
 			animation = false,
 		},
 		shell_integration = true,
+		kitty_super_keys  = false,
 	}
 }
 
@@ -204,6 +206,14 @@ config_resolve_drop_animation :: proc(cfg: ^App_Config) -> bool {
 config_resolve_shell_integration :: proc(cfg: ^App_Config) -> bool {
 	if cfg == nil do return true
 	return cfg.shell_integration
+}
+
+// config_resolve_kitty_super_keys checks whether Cmd+Left/Right/Delete/Backspace
+// are sent as Kitty keyboard protocol sequences under kitty flags instead of
+// Term's macOS line-editing shortcuts (^A/^E/^U) (default false).
+config_resolve_kitty_super_keys :: proc(cfg: ^App_Config) -> bool {
+	if cfg == nil do return false
+	return cfg.kitty_super_keys
 }
 
 _config_hex_digit :: proc(c: u8) -> (int, bool) {

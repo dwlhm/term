@@ -481,7 +481,7 @@ app_handle_key_down :: proc(app: ^Term_App, ev: sdl3.KeyboardEvent) {
 		app_execute_action(app, act)
 	} else {
 		if p == nil || p.session == nil do return
-		kev, _, encoded := _encode_sdl_key(p.session, ev, .Repeat if ev.repeat else .Press, p.surface_id)
+		kev, _, encoded := _encode_sdl_key(p.session, ev, .Repeat if ev.repeat else .Press, p.surface_id, config_resolve_kitty_super_keys(&app.config))
 		if !encoded do return
 		if app.mouse.selection.active {
 			mouse_clear_selection(&app.mouse)
@@ -504,10 +504,12 @@ app_handle_key_down :: proc(app: ^Term_App, ev: sdl3.KeyboardEvent) {
 // _encode_sdl_key encodes an SDL key for the target pane's parser, with the modes
 // it asked for (DECCKM, Kitty keyboard flags, modifyOtherKeys).
 @(private = "file")
-_encode_sdl_key :: proc(sess: ^sess_feat.Terminal_Session, ev: sdl3.KeyboardEvent, kind: ie.Key_Event_Kind, surface_id: u16 = 0) -> (kev: ie.Key_Event, res: ie.Encoded, ok: bool) {
+_encode_sdl_key :: proc(sess: ^sess_feat.Terminal_Session, ev: sdl3.KeyboardEvent, kind: ie.Key_Event_Kind, surface_id: u16 = 0, kitty_super_keys: bool = false) -> (kev: ie.Key_Event, res: ie.Encoded, ok: bool) {
 	modes, modes_ok := sess_feat.session_pane_key_modes(sess, surface_id)
 	if !modes_ok do return {}, {}, false
+	modes.kitty_super_keys = kitty_super_keys
 	kev = sdl_key_event(ev.key, ev.mod, kind) or_return
+	kev.kitty_super_keys = kitty_super_keys
 	sdl_key_layout(&kev, ev.scancode, ev.mod)
 	res = ie.encode_key(kev, modes) or_return
 	return kev, res, true
@@ -521,7 +523,7 @@ app_handle_key_up :: proc(app: ^Term_App, ev: sdl3.KeyboardEvent) {
 
 	// encode_key reports a release only under Kitty event-type reporting and
 	// never for keys sent as legacy bytes (they have no event field).
-	kev, _, encoded := _encode_sdl_key(p.session, ev, .Release, p.surface_id)
+	kev, _, encoded := _encode_sdl_key(p.session, ev, .Release, p.surface_id, config_resolve_kitty_super_keys(&app.config))
 	if !encoded do return
 	_ = sess_feat.session_send_input(p.session, p.surface_id, kev)
 }

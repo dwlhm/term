@@ -202,6 +202,22 @@ test_default_config_template_parsing :: proc(t: ^testing.T) {
 	testing.expect_value(t, config_resolve_scroll_multiplier(&cfg), 1.0)
 	testing.expect_value(t, config_resolve_drop_animation(&cfg), false)
 	testing.expect_value(t, config_resolve_shell_integration(&cfg), true)
+	testing.expect_value(t, config_resolve_kitty_super_keys(&cfg), false)
+}
+
+@test
+test_config_kitty_super_keys_resolution :: proc(t: ^testing.T) {
+	testing.expect(t, !config_resolve_kitty_super_keys(nil), "nil config defaults to false")
+	cfg_def := config_default()
+	testing.expect(t, !config_resolve_kitty_super_keys(&cfg_def), "default config disables kitty_super_keys")
+
+	cfg_on, ok1 := config_parse_json5(transmute([]byte)string(`{ kitty_super_keys: true }`))
+	testing.expect(t, ok1, "JSON5 kitty_super_keys: true parses")
+	testing.expect(t, config_resolve_kitty_super_keys(&cfg_on), "kitty_super_keys: true enables it")
+
+	cfg_empty, ok2 := config_parse_json5(transmute([]byte)string(`{}`))
+	testing.expect(t, ok2, "empty JSON5 parses")
+	testing.expect(t, !config_resolve_kitty_super_keys(&cfg_empty), "omitted kitty_super_keys defaults to false")
 }
 
 @test

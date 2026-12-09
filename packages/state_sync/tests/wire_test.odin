@@ -253,8 +253,8 @@ test_key_high_mods_tail :: proc(t: ^testing.T) {
 	out := make([dynamic]u8, context.temp_allocator)
 	key := ie.Key_Event{key = .Char, char = 'a', mods = {.Ctrl, .Caps_Lock, .Num_Lock, .Hyper}, kind = .Press}
 	wire.encode_input(key, 0, &out)
-	// kind · u32 len · u8 key · u32 char · u8 mods · u8 kind · tail u8 · 3 × u32
-	if !testing.expect_value(t, len(out), 1 + 4 + 8 + 12) do return
+	// kind · u32 len · u8 key · u32 char · u8 mods · u8 kind · tail u8 · 3 × u32 · tail u8 key flags
+	if !testing.expect_value(t, len(out), 1 + 4 + 8 + 12 + 1) do return
 	testing.expect_value(t, out[10], u8(0x4)) // the old mods byte: ctrl only
 	back, _, ok := wire.decode_input(out[:])
 	testing.expect(t, ok && back.(ie.Key_Event).mods == key.mods, "all bits come back")
@@ -278,6 +278,22 @@ test_key_layout_tail :: proc(t: ^testing.T) {
 	back, _, ok = wire.decode_input(short)
 	k := back.(ie.Key_Event)
 	testing.expect(t, ok && k.shifted == 0 && k.base == 0 && k.text == 0, "absent: not said")
+}
+
+// Tail field: u8 key flags (bit 0: kitty_super_keys; absent: 0).
+@(test)
+test_key_flags_tail :: proc(t: ^testing.T) {
+	out := make([dynamic]u8, context.temp_allocator)
+	key := ie.Key_Event{key = .Left, mods = {.Super}, kind = .Press, kitty_super_keys = true}
+	wire.encode_input(key, 0, &out)
+	testing.expect_value(t, out[len(out) - 1], wire.KEY_FLAG_KITTY_SUPER)
+	back, _, ok := wire.decode_input(out[:])
+	testing.expect(t, ok && back.(ie.Key_Event) == key, "key flags bit 0 round-trips")
+
+	// Older viewer without the key flags tail (20-byte body: 7 base + 1 more mods + 12 layout): bit defaults to 0.
+	old := []u8{1, 20, 0, 0, 0, u8(ie.Key.Left), 0, 0, 0, 0, 0x8, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+	back, _, ok = wire.decode_input(old)
+	testing.expect(t, ok && !back.(ie.Key_Event).kitty_super_keys, "absent key flags tail decodes as 0")
 }
 
 @(test)

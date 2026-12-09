@@ -29,9 +29,9 @@ CHARS :: [?]rune{'a', 'z', '0', '9', ' ', '[', '/', '`'}
 @(private = "file")
 MODS :: [?]ie.Mods{{}, {.Shift}, {.Alt}, {.Ctrl}, {.Super}, {.Shift, .Ctrl}, {.Alt, .Ctrl}, {.Shift, .Alt, .Ctrl}, {.Shift, .Alt, .Ctrl, .Super}}
 
-// {app_cursor, kitty_flags, modify_other_keys, keypad_app}: legacy, DECCKM, then the flag sets programs push.
+// {app_cursor, kitty_flags, modify_other_keys, keypad_app, kitty_super_keys}: legacy, DECCKM, then the flag sets programs push (default kitty_super_keys=false).
 @(private = "file")
-MODES :: [?]ie.Key_Modes{{false, 0, 0, false}, {true, 0, 0, false}, {false, 1, 0, false}, {true, 1, 0, false}, {false, 3, 0, false}, {false, 8, 0, false}, {false, 11, 0, false}, {false, 31, 0, false}}
+MODES :: [?]ie.Key_Modes{{false, 0, 0, false, false}, {true, 0, 0, false, false}, {false, 1, 0, false, false}, {true, 1, 0, false, false}, {false, 3, 0, false, false}, {false, 8, 0, false, false}, {false, 11, 0, false, false}, {false, 31, 0, false, false}}
 
 @(private = "file")
 MOUSE_MODS :: [?]ie.Mods{{}, {.Shift}, {.Alt}, {.Ctrl}, {.Shift, .Alt, .Ctrl}}

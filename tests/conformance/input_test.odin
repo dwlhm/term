@@ -12,10 +12,11 @@ import ie "../../src/core/terminal/input_encode"
 
 // key encodes ev with the modes the program set through the session.
 @(private = "file")
-key :: proc(c: ^Ctx, k: ie.Key, ch: rune = 0, mods: ie.Mods = {}, kind: ie.Key_Event_Kind = .Press, layout: ie.Key_Event = {}) -> string {
+key :: proc(c: ^Ctx, k: ie.Key, ch: rune = 0, mods: ie.Mods = {}, kind: ie.Key_Event_Kind = .Press, layout: ie.Key_Event = {}, kitty_super_keys := false) -> string {
 	modes := ie.Key_Modes{
-		app_cursor  = terminal.terminal_cursor_key_mode(&c.sess.term),
-		kitty_flags = terminal.terminal_kitty_keyboard_flags(&c.sess.term),
+		app_cursor       = terminal.terminal_cursor_key_mode(&c.sess.term),
+		kitty_flags      = terminal.terminal_kitty_keyboard_flags(&c.sess.term),
+		kitty_super_keys = kitty_super_keys,
 	}
 	res, ok := ie.encode_key({key = k, char = ch, mods = mods, kind = kind, shifted = layout.shifted, base = layout.base, text = layout.text}, modes)
 	if !ok do return ""
@@ -136,6 +137,75 @@ KITTY_KEYBOARD_CASES := [?]Case{
 	{id = "kkp.0.ctrl-delete-legacy", spec = "legacy mode (no kitty flags): Term keeps its Ctrl+Delete -> ^W (0x17) binding", run = proc(c: ^Ctx) -> bool {
 		return key_is(c, key(c, .Delete, 0, {.Ctrl}), "\x17")
 	}},
+	{id = "kkp.1.super-delete-default", spec = "default (kitty_super_keys=false): Cmd+Delete keeps ^U (0x15) under flag 1 so fish/macOS line editing works (Ghostty Config.zig default natural text editing)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>1u")
+		return key_is(c, key(c, .Delete, 0, {.Super}), "\x15")
+	}},
+	{id = "kkp.1.super-shift-delete-default", spec = "default (kitty_super_keys=false): Cmd+Shift+Delete keeps ^U (0x15) under flag 1", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>1u")
+		return key_is(c, key(c, .Delete, 0, {.Super, .Shift}), "\x15")
+	}},
+	{id = "kkp.1.super-backspace-default", spec = "default (kitty_super_keys=false): Cmd+Backspace keeps ^U (0x15) under flag 1", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>1u")
+		return key_is(c, key(c, .Backspace, 0, {.Super}), "\x15")
+	}},
+	{id = "kkp.1.super-left-default", spec = "default (kitty_super_keys=false): Cmd+Left keeps ^A (0x01) under flag 1", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>1u")
+		return key_is(c, key(c, .Left, 0, {.Super}), "\x01")
+	}},
+	{id = "kkp.1.super-right-default", spec = "default (kitty_super_keys=false): Cmd+Right keeps ^E (0x05) under flag 1", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>1u")
+		return key_is(c, key(c, .Right, 0, {.Super}), "\x05")
+	}},
+	{id = "kkp.1.super-delete", spec = "opt-in (kitty_super_keys=true) Legacy functional keys: \"CSI number ; modifier ~\", DELETE is \"CSI 3 ~\", Modifiers: super is 0b1000 (8), 1+8=9 -> CSI 3;9~ (https://sw.kovidgoyal.net/kitty/keyboard-protocol/#legacy-functional-keys)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>1u")
+		return key_is(c, key(c, .Delete, 0, {.Super}, kitty_super_keys = true), "\x1b[3;9~")
+	}},
+	{id = "kkp.1.super-shift-delete", spec = "opt-in (kitty_super_keys=true) Legacy functional keys: \"CSI number ; modifier ~\", DELETE is \"CSI 3 ~\", Modifiers: shift 1 + super 8 (1+9=10) -> CSI 3;10~ (https://sw.kovidgoyal.net/kitty/keyboard-protocol/#legacy-functional-keys)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>1u")
+		return key_is(c, key(c, .Delete, 0, {.Super, .Shift}, kitty_super_keys = true), "\x1b[3;10~")
+	}},
+	{id = "kkp.1.super-backspace", spec = "opt-in (kitty_super_keys=true) Functional key definitions: BACKSPACE is \"127 u\", Modifiers: super is 0b1000 (8), 1+8=9 -> CSI 127;9u (https://sw.kovidgoyal.net/kitty/keyboard-protocol/#functional-key-definitions)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>1u")
+		return key_is(c, key(c, .Backspace, 0, {.Super}, kitty_super_keys = true), "\x1b[127;9u")
+	}},
+	{id = "kkp.1.super-left", spec = "opt-in (kitty_super_keys=true) Legacy functional keys: \"CSI 1 ; modifier {ABCDEFHPQS}\", LEFT is \"CSI D\", Modifiers: super is 0b1000 (8), 1+8=9 -> CSI 1;9D (https://sw.kovidgoyal.net/kitty/keyboard-protocol/#legacy-functional-keys)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>1u")
+		return key_is(c, key(c, .Left, 0, {.Super}, kitty_super_keys = true), "\x1b[1;9D")
+	}},
+	{id = "kkp.1.super-right", spec = "opt-in (kitty_super_keys=true) Legacy functional keys: \"CSI 1 ; modifier {ABCDEFHPQS}\", RIGHT is \"CSI C\", Modifiers: super is 0b1000 (8), 1+8=9 -> CSI 1;9C (https://sw.kovidgoyal.net/kitty/keyboard-protocol/#legacy-functional-keys)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>1u")
+		return key_is(c, key(c, .Right, 0, {.Super}, kitty_super_keys = true), "\x1b[1;9C")
+	}},
+	{id = "kkp.1.alt-delete", spec = "Legacy functional keys: \"CSI number ; modifier ~\", DELETE is \"CSI 3 ~\", Modifiers: alt is 0b10 (2), 1+2=3 -> CSI 3;3~ (https://sw.kovidgoyal.net/kitty/keyboard-protocol/#legacy-functional-keys)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>1u")
+		return key_is(c, key(c, .Delete, 0, {.Alt}), "\x1b[3;3~")
+	}},
+	{id = "kkp.1.alt-shift-delete", spec = "Legacy functional keys: \"CSI number ; modifier ~\", DELETE is \"CSI 3 ~\", Modifiers: shift 1 + alt 2 (1+3=4) -> CSI 3;4~ (https://sw.kovidgoyal.net/kitty/keyboard-protocol/#legacy-functional-keys)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>1u")
+		return key_is(c, key(c, .Delete, 0, {.Alt, .Shift}), "\x1b[3;4~")
+	}},
+	{id = "kkp.0.super-delete-legacy", spec = "legacy mode (no kitty flags): Term keeps its Super+Delete -> ^U (0x15) binding", run = proc(c: ^Ctx) -> bool {
+		return key_is(c, key(c, .Delete, 0, {.Super}), "\x15")
+	}},
+	{id = "kkp.0.super-shift-delete-legacy", spec = "legacy mode (no kitty flags): Term keeps its Super+Shift+Delete -> ^U (0x15) binding", run = proc(c: ^Ctx) -> bool {
+		return key_is(c, key(c, .Delete, 0, {.Super, .Shift}), "\x15")
+	}},
+	{id = "kkp.0.super-backspace-legacy", spec = "legacy mode (no kitty flags): Term keeps its Super+Backspace -> ^U (0x15) binding", run = proc(c: ^Ctx) -> bool {
+		return key_is(c, key(c, .Backspace, 0, {.Super}), "\x15")
+	}},
+	{id = "kkp.0.super-left-legacy", spec = "legacy mode (no kitty flags): Term keeps its Super+Left -> ^A (0x01) binding", run = proc(c: ^Ctx) -> bool {
+		return key_is(c, key(c, .Left, 0, {.Super}), "\x01")
+	}},
+	{id = "kkp.0.super-right-legacy", spec = "legacy mode (no kitty flags): Term keeps its Super+Right -> ^E (0x05) binding", run = proc(c: ^Ctx) -> bool {
+		return key_is(c, key(c, .Right, 0, {.Super}), "\x05")
+	}},
+	{id = "kkp.0.alt-delete-legacy", spec = "legacy mode (no kitty flags): Term keeps its Alt+Delete -> ESC DEL (0x1b 0x7f) binding", run = proc(c: ^Ctx) -> bool {
+		return key_is(c, key(c, .Delete, 0, {.Alt}), "\x1b\x7f")
+	}},
+	{id = "kkp.0.alt-shift-delete-legacy", spec = "legacy mode (no kitty flags): Term keeps its Alt+Shift+Delete -> ESC DEL (0x1b 0x7f) binding", run = proc(c: ^Ctx) -> bool {
+		return key_is(c, key(c, .Delete, 0, {.Alt, .Shift}), "\x1b\x7f")
+	}},
 
 	// --- Flag 2: event types ---------------------------------------------
 	{id = "kkp.2.release-text", spec = "release is :3", run = proc(c: ^Ctx) -> bool {
@@ -169,6 +239,54 @@ KITTY_KEYBOARD_CASES := [?]Case{
 	{id = "kkp.2.release-ctrl-delete", spec = "Event types: \"reported (if requested 0b10) as a sub-field of the modifiers field (separated by a colon)... release type is 3\" -> CSI 3;5:3~ (https://sw.kovidgoyal.net/kitty/keyboard-protocol/#event-types)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[>3u")
 		return key_is(c, key(c, .Delete, 0, {.Ctrl}, .Release), "\x1b[3;5:3~")
+	}},
+	{id = "kkp.2.release-super-delete-default", spec = "default (kitty_super_keys=false): Cmd+Delete release sends nothing under flag 2", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>3u")
+		return key_is(c, key(c, .Delete, 0, {.Super}, .Release), "")
+	}},
+	{id = "kkp.2.release-super-shift-delete-default", spec = "default (kitty_super_keys=false): Cmd+Shift+Delete release sends nothing under flag 2", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>3u")
+		return key_is(c, key(c, .Delete, 0, {.Super, .Shift}, .Release), "")
+	}},
+	{id = "kkp.2.release-super-backspace-default", spec = "default (kitty_super_keys=false): Cmd+Backspace release sends nothing under flag 2", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>3u")
+		return key_is(c, key(c, .Backspace, 0, {.Super}, .Release), "")
+	}},
+	{id = "kkp.2.release-super-left-default", spec = "default (kitty_super_keys=false): Cmd+Left release sends nothing under flag 2", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>3u")
+		return key_is(c, key(c, .Left, 0, {.Super}, .Release), "")
+	}},
+	{id = "kkp.2.release-super-right-default", spec = "default (kitty_super_keys=false): Cmd+Right release sends nothing under flag 2", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>3u")
+		return key_is(c, key(c, .Right, 0, {.Super}, .Release), "")
+	}},
+	{id = "kkp.2.release-super-delete", spec = "opt-in (kitty_super_keys=true) Event types: release is :3, Modifiers: super is 8 (1+8=9) -> CSI 3;9:3~ (https://sw.kovidgoyal.net/kitty/keyboard-protocol/#event-types)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>3u")
+		return key_is(c, key(c, .Delete, 0, {.Super}, .Release, kitty_super_keys = true), "\x1b[3;9:3~")
+	}},
+	{id = "kkp.2.release-super-shift-delete", spec = "opt-in (kitty_super_keys=true) Event types: release is :3, Modifiers: shift 1 + super 8 (1+9=10) -> CSI 3;10:3~ (https://sw.kovidgoyal.net/kitty/keyboard-protocol/#event-types)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>3u")
+		return key_is(c, key(c, .Delete, 0, {.Super, .Shift}, .Release, kitty_super_keys = true), "\x1b[3;10:3~")
+	}},
+	{id = "kkp.2.release-super-backspace", spec = "opt-in (kitty_super_keys=true) Event types: release is :3, BACKSPACE is 127 u, super is 8 (1+8=9) -> CSI 127;9:3u (https://sw.kovidgoyal.net/kitty/keyboard-protocol/#event-types)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>3u")
+		return key_is(c, key(c, .Backspace, 0, {.Super}, .Release, kitty_super_keys = true), "\x1b[127;9:3u")
+	}},
+	{id = "kkp.2.release-super-left", spec = "opt-in (kitty_super_keys=true) Event types: release is :3, Modifiers: super is 8 (1+8=9) -> CSI 1;9:3D (https://sw.kovidgoyal.net/kitty/keyboard-protocol/#event-types)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>3u")
+		return key_is(c, key(c, .Left, 0, {.Super}, .Release, kitty_super_keys = true), "\x1b[1;9:3D")
+	}},
+	{id = "kkp.2.release-super-right", spec = "opt-in (kitty_super_keys=true) Event types: release is :3, Modifiers: super is 8 (1+8=9) -> CSI 1;9:3C (https://sw.kovidgoyal.net/kitty/keyboard-protocol/#event-types)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>3u")
+		return key_is(c, key(c, .Right, 0, {.Super}, .Release, kitty_super_keys = true), "\x1b[1;9:3C")
+	}},
+	{id = "kkp.2.release-alt-delete", spec = "Event types: \"reported (if requested 0b10) as a sub-field of the modifiers field (separated by a colon)... release type is 3\", Modifiers: alt is 2 (1+2=3) -> CSI 3;3:3~ (https://sw.kovidgoyal.net/kitty/keyboard-protocol/#event-types)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>3u")
+		return key_is(c, key(c, .Delete, 0, {.Alt}, .Release), "\x1b[3;3:3~")
+	}},
+	{id = "kkp.2.release-alt-shift-delete", spec = "Event types: \"reported (if requested 0b10) as a sub-field of the modifiers field (separated by a colon)... release type is 3\", Modifiers: shift 1 + alt 2 (1+3=4) -> CSI 3;4:3~ (https://sw.kovidgoyal.net/kitty/keyboard-protocol/#event-types)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[>3u")
+		return key_is(c, key(c, .Delete, 0, {.Alt, .Shift}, .Release), "\x1b[3;4:3~")
 	}},
 
 	// --- Flag 8: all keys as escape codes ---------------------------------
