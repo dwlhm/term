@@ -33,14 +33,15 @@ test_mouse_formats :: proc(t: ^testing.T) {
 
 @test
 test_mouse_x10_is_raw_bytes :: proc(t: ^testing.T) {
-	// Columns past 95 are single bytes above 0x7F, never UTF-8 sequences.
+	// Columns past 95 are single bytes above 0x7F, never UTF-8 sequences; a
+	// position past 223 is sent as NUL (xterm 413 button.c EmitMousePosition).
 	ev := ie.Mouse_Event{kind = .Press, button = .Right, col = 200, row = 300}
 	res, ok := ie.encode_mouse(ev, {.Normal, .X10})
 	testing.expect(t, ok)
 	testing.expect_value(t, res.len, 6)
 	testing.expect_value(t, res.bytes[3], 34)
 	testing.expect_value(t, res.bytes[4], 232)
-	testing.expect_value(t, res.bytes[5], 255)
+	testing.expect_value(t, res.bytes[5], 0)
 }
 
 @test

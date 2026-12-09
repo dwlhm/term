@@ -866,8 +866,11 @@ test_mouse_and_focus_reporting_modes :: proc(t: ^testing.T) {
 	term.terminal_feed_string(&terminal, "\x1b[?1007h")
 	testing.expect(t, terminal.parser.alternate_scroll_mode, "Expected alternate_scroll_mode == true after ?1007h")
 
-	// DECRST 1000, 1006, 1004, 1007 (Reset modes)
-	term.terminal_feed_string(&terminal, "\x1b[?1000;1006;1004;1007l")
+	// DECRST 1000, 1016, 1004, 1007 (Reset modes). A coordinate-mode reset only
+	// ends its own mode (xterm charproc.c), so ?1016 is the one to reset.
+	term.terminal_feed_string(&terminal, "\x1b[?1006l")
+	testing.expect(t, terminal.parser.mouse_format == .Sgr_Pixel, "Expected ?1006l to leave ?1016 set")
+	term.terminal_feed_string(&terminal, "\x1b[?1000;1016;1004;1007l")
 	testing.expect(t, terminal.parser.mouse_mode == .None, "Expected mouse_mode == .None after reset")
 	testing.expect(t, terminal.parser.mouse_format == .X10, "Expected mouse_format == .X10 after reset")
 	testing.expect(t, !terminal.parser.report_focus, "Expected report_focus == false after reset")

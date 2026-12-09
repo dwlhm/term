@@ -221,9 +221,8 @@ _parser_report_mode :: proc(p: ^Parser, mode: int) {
 			if mode == 1000 do enabled = p.mouse_mode == .Normal || p.mouse_mode == .X10
 			state = enabled ? 1 : 2
 		case 1004: state = p.report_focus ? 1 : 2
-		case 1006: state = p.mouse_format == .Sgr ? 1 : 2
+		case 1005, 1006, 1015, 1016: state = p.mouse_format == mouse_format_of(mode) ? 1 : 2
 		case 1007: state = p.alternate_scroll_mode ? 1 : 2
-		case 1016: state = p.mouse_format == .Sgr_Pixel ? 1 : 2
 		case 2004: state = p.bracketed_paste ? 1 : 2
 		case 2026: state = p.sync_output ? 1 : 2
 		case 2031: state = p.color_scheme_reports ? 1 : 2

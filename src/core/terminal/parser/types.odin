@@ -38,6 +38,19 @@ Mouse_Format :: enum u8 {
 	X10,       // Default legacy 1-byte encoding
 	Sgr,       // ?1006
 	Sgr_Pixel, // ?1016
+	Utf8,      // ?1005: X10 bytes, positions of 95 and more as two-byte UTF-8
+	Urxvt,     // ?1015: CSI Cb;Cx;Cy M, all decimal
+}
+
+// mouse_format_of: the format a coordinate mode (?1005/?1006/?1015/?1016) sets.
+mouse_format_of :: proc "contextless" (mode: int) -> Mouse_Format {
+	switch mode {
+	case 1005: return .Utf8
+	case 1006: return .Sgr
+	case 1015: return .Urxvt
+	case 1016: return .Sgr_Pixel
+	}
+	return .X10
 }
 
 Prompt_State :: enum u8 {

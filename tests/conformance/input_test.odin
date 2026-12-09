@@ -535,13 +535,71 @@ MOUSE_CASES := [?]Case{
 		feed(c, "\x1b[?1000h\x1b[?1006h\x1b[?1006l")
 		return key_is(c, mouse(c, {kind = .Press, button = .Left, col = 1, row = 1}), "\x1b[M !!")
 	}},
-	{id = "mouse.1005.utf8", spec = "1005 UTF-8 coordinates", gap = "not implemented (legacy)", run = proc(c: ^Ctx) -> bool {
+	// Extended coordinates, ctlseqs (xterm patch #413) "Mouse Tracking":
+	// 1005 "enables UTF-8 encoding for Cx and Cy ... expanding the maximum
+	// encodable position from 223 to 2015. For positions less than 95, the
+	// resulting output is identical"; 1015 "CSI followed by semicolon-separated
+	// encoded button value, the Px and Py ordinates and final character M ...
+	// the same button encoding as X10, but printing it as a decimal integer".
+	// Byte-level rules from xterm 413 button.c: EmitMousePosition (a position
+	// clamped to the limit is sent as NUL, "a past-end marker"; MOUSE_LIMIT
+	// 223, EXT_MOUSE_LIMIT 2015, EXT_MOUSE_START 95), EmitButtonCode,
+	// EditorButton (releases are button 3 except in SGR). charproc.c: the
+	// coordinate modes "are mutually exclusive ... a reset is only effective
+	// against the matching mode".
+	{id = "mouse.1000.past-limit", spec = "X10 form: a position past 223 is clamped and sent as NUL (xterm EmitMousePosition)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?1000h")
+		return key_is(c, mouse(c, {kind = .Press, button = .Left, col = 300, row = 223}), "\x1b[M \x00\xff")
+	}},
+	{id = "mouse.1005.utf8", spec = "1005: a position of 95 or more is two-byte UTF-8 (300 → U+014C)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[?1000h\x1b[?1005h")
 		return key_is(c, mouse(c, {kind = .Press, button = .Left, col = 300, row = 1}), "\x1b[M Ō!")
 	}},
-	{id = "mouse.1015.urxvt", spec = "1015 CSI Cb;Cx;Cy M", gap = "not implemented (legacy)", run = proc(c: ^Ctx) -> bool {
+	{id = "mouse.1005.below-95", spec = "1005: positions below 95 are the X10 bytes (94 → 0x7f)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?1000h\x1b[?1005h")
+		return key_is(c, mouse(c, {kind = .Press, button = .Left, col = 95, row = 1}), "\x1b[M \x7f!")
+	}},
+	{id = "mouse.1005.first-utf8", spec = "1005: position 96 (value 95) is U+0080, C2 80", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?1000h\x1b[?1005h")
+		return key_is(c, mouse(c, {kind = .Press, button = .Left, col = 96, row = 1}), "\x1b[M \xc2\x80!")
+	}},
+	{id = "mouse.1005.past-limit", spec = "1005: a position past 2015 is clamped and sent as NUL", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?1000h\x1b[?1005h")
+		return key_is(c, mouse(c, {kind = .Press, button = .Left, col = 3000, row = 2016}), "\x1b[M \x00\x00")
+	}},
+	{id = "mouse.1005.release", spec = "1005: a release is button 3, as in X10", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?1000h\x1b[?1005h")
+		return key_is(c, mouse(c, {kind = .Release, button = .Right, col = 1, row = 1}), "\x1b[M#!!")
+	}},
+	{id = "mouse.1015.urxvt", spec = "1015: CSI Cb;Cx;Cy M with Cb decimal (+32)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[?1000h\x1b[?1015h")
 		return key_is(c, mouse(c, {kind = .Press, button = .Left, col = 5, row = 6}), "\x1b[32;5;6M")
+	}},
+	{id = "mouse.1015.release", spec = "1015: a release is button 3 (35) and still ends with M", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?1000h\x1b[?1015h")
+		return key_is(c, mouse(c, {kind = .Release, button = .Right, col = 5, row = 6}), "\x1b[35;5;6M")
+	}},
+	{id = "mouse.1015.no-limit", spec = "1015: positions are not limited", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?1000h\x1b[?1015h")
+		return key_is(c, mouse(c, {kind = .Press, button = .Left, col = 3000, row = 2500}), "\x1b[32;3000;2500M")
+	}},
+	{id = "mouse.1015.wheel-mods", spec = "1015: wheel and modifiers as in X10 (64+32, shift/meta/ctrl)", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?1000h\x1b[?1015h")
+		return key_is(c, mouse(c, {kind = .Wheel_Up, mods = {.Shift, .Alt, .Ctrl}, col = 1, row = 1}), "\x1b[124;1;1M")
+	}},
+	{id = "mouse.formats-exclusive", spec = "the coordinate modes are exclusive: the last one set wins", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?1000h\x1b[?1006h\x1b[?1015h")
+		return key_is(c, mouse(c, {kind = .Press, button = .Left, col = 5, row = 6}), "\x1b[32;5;6M")
+	}},
+	{id = "mouse.formats-reset-matching", spec = "a reset only ends its own coordinate mode", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?1000h\x1b[?1015h\x1b[?1006l")
+		return key_is(c, mouse(c, {kind = .Press, button = .Left, col = 5, row = 6}), "\x1b[32;5;6M")
+	}},
+	{id = "mouse.1005-1015.decrqm", spec = "DECRQM reports ?1005 and ?1015", run = proc(c: ^Ctx) -> bool {
+		feed(c, "\x1b[?1005h")
+		if !expect_reply(c, "\x1b[?1005$p\x1b[?1015$p", "\x1b[?1005;1$y\x1b[?1015;2$y") do return false
+		feed(c, "\x1b[?1015h")
+		return expect_reply(c, "\x1b[?1005$p\x1b[?1015$p", "\x1b[?1005;2$y\x1b[?1015;1$y")
 	}},
 }
 

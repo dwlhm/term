@@ -96,6 +96,8 @@ mouse_format_of :: proc(format: parser.Mouse_Format) -> u16 {
 	#partial switch format {
 	case .Sgr: return 1006
 	case .Sgr_Pixel: return 1016
+	case .Utf8: return 1005
+	case .Urxvt: return 1015
 	}
 	return 0
 }
@@ -113,6 +115,8 @@ mouse_modes_for :: proc(tracking: u16, format: u16) -> ie.Mouse_Modes {
 	switch format {
 	case 1006: modes.format = .Sgr
 	case 1016: modes.format = .Sgr_Pixel
+	case 1005: modes.format = .Utf8
+	case 1015: modes.format = .Urxvt
 	}
 	return modes
 }

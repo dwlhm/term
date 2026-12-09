@@ -102,7 +102,7 @@ Snapshot :: struct {
 	sync_output:     bool, // ?2026 held
 	kitty_flags:     u8,
 	mouse_mode:      u8, // 0 none, 1 ?9, 2 ?1000, 3 ?1002, 4 ?1003
-	mouse_format:    u8, // 0 X10, 1 SGR ?1006, 2 SGR-pixel ?1016
+	mouse_format:    u8, // 0 X10, 1 SGR ?1006, 2 SGR-pixel ?1016, 3 UTF-8 ?1005, 4 urxvt ?1015
 	prompt_state:    Prompt_State,
 	has_cmd_exit:    bool,
 	cmd_exit_code:   i32,

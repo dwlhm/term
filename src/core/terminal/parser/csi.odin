@@ -705,10 +705,14 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 					p.mouse_mode = .Any_Event
 				case 1004:
 					p.report_focus = true
+				case 1005:
+					p.mouse_format = .Utf8
 				case 1006:
 					p.mouse_format = .Sgr
 				case 1007:
 					p.alternate_scroll_mode = true
+				case 1015:
+					p.mouse_format = .Urxvt
 				case 1016:
 					p.mouse_format = .Sgr_Pixel
 				case 1070:
@@ -769,8 +773,11 @@ _parser_handle_csi :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 					p.report_focus = false
 				case 1007:
 					p.alternate_scroll_mode = false
-				case 1006, 1016:
-					p.mouse_format = .X10
+				// The coordinate modes are exclusive, and a reset only ends
+				// its own (xterm charproc.c: "a reset is only effective
+				// against the matching mode").
+				case 1005, 1006, 1015, 1016:
+					if p.mouse_format == mouse_format_of(mode) do p.mouse_format = .X10
 				case 1070:
 					p.sixel_shared_colors = true
 				case 2004:

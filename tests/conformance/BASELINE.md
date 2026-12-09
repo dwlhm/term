@@ -234,7 +234,7 @@ side of 95). The other rows stay a map.
 
 | pass | gap | none | n/a | total |
 |---|---|---|---|---|
-| 37 | 17 | 38 | 4 | 96 |
+| 39 | 15 | 38 | 4 | 96 |
 
 | # | Feature | Status | Evidence |
 |---|---|---|---|
@@ -248,9 +248,9 @@ side of 95). The other rows stay a map.
 | 8 | DECIC insert columns | gap | esctest DECICTests 1/7 |
 | 9 | DECDC delete columns | gap | esctest DECDCTests 1/7 |
 | 10 | Pixel mouse (1016) | pass | `mouse.1016.pixels` |
-| 11 | urxvt mouse (1015) | gap | `mouse.1015.urxvt` |
+| 11 | urxvt mouse (1015) | pass | `mouse.1015.*`, `mouse.formats-*`, `mouse.1005-1015.decrqm` |
 | 12 | DECLRMM (mode 69) | gap | esctest DECSET_DECLRMM_Tests 4/5; margins also fail CR/BS/NEL/CBT esctests (Core notes) |
-| 13 | UTF-8 mouse (?1005) | gap | `mouse.1005.utf8` |
+| 13 | UTF-8 mouse (?1005) | pass | `mouse.1005.*` (UTF-8 from 95, NUL past 2015), `mouse.1000.past-limit` |
 | 14 | Kitty keyboard protocol | pass | `kkp.*` 86/86: push/pop/query/set-modes, `kkp.push-full-evicts-oldest`, `kkp.screens-separate`; flags in rows 65-69 |
 | 15 | Kitty graphics protocol | pass | `kgp.*` 141/143; sub-rows below carry the gaps |
 | 16 | Sixel graphics | pass | `sixel.*` 29/30: `sixel.decsdm-80*` (?80), `sixel.1070*` (private/shared registers); the gap `p2-default-fills` is by decision |
@@ -345,6 +345,12 @@ attributes through XTREPORTSGR (xterm only).
 
 ## Decisions
 
+- Mouse coordinates follow xterm 413 `button.c` byte for byte (decided
+  2026-12-09): in the X10 and ?1005 forms a position past the limit (223,
+  2015) is sent as NUL, xterm's *"past-end marker"*, where Term used to send
+  0xFF; the coordinate modes ?1005/?1006/?1015/?1016 are exclusive and a reset
+  only ends its own (`charproc.c`). Cases `mouse.1000.past-limit`,
+  `mouse.formats-*`.
 - Sixel DECSDM (?80) follows xterm (decided 2026-12-09): set means *no*
   sixel scrolling, the image at the top-left and the cursor unmoved (xterm 413
   `ptyx.h:3823` `SixelScrolling(xw) (!((xw)->keyboard.flags & MODE_DECSDM))`,

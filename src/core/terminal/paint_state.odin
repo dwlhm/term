@@ -108,6 +108,8 @@ MOUSE_FORMAT_NUMBERS := [parser.Mouse_Format]int {
 	.X10       = 0,
 	.Sgr       = 1006,
 	.Sgr_Pixel = 1016,
+	.Utf8      = 1005,
+	.Urxvt     = 1015,
 }
 
 // _paint_input_modes restores the modes that change what the viewer sends back.

@@ -15,7 +15,7 @@ import parser "parser"
 // screen erase follows it (PAINT_ERASE_*).
 PAINT_PREAMBLE ::
 	"\x18\x1b[!p" +
-	"\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1016l\x1b[?1007l" +
+	"\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?1016l\x1b[?1007l" +
 	"\x1b[?1004l\x1b[?2004l\x1b[?2026l\x1b[>4m\x1b[?1049l\x1b[<16u\x1b[?5l\x1b[?2031l\x1b>" +
 	"\x1b(B\x1b)B\x1b*B\x1b+B\x0f\x1b]8;;\x1b\\\x1b]133;C\x1b\\\x1b_Ga=d,d=A,q=2\x1b\\"
 

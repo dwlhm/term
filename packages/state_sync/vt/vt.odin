@@ -154,6 +154,8 @@ _format :: proc(f: parser.Mouse_Format) -> int {
 	case .X10:       return 0
 	case .Sgr:       return 1006
 	case .Sgr_Pixel: return 1016
+	case .Utf8:      return 1005
+	case .Urxvt:     return 1015
 	}
 	return 0
 }
