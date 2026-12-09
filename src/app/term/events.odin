@@ -143,6 +143,7 @@ app_event_watch :: proc "c" (userdata: rawptr, event: ^sdl3.Event) -> bool {
 			_, shown_pre := mux_feat.multiplexer_drain_all(&app.mux)
 			resized := app_handle_window_resize(app)
 			_, shown_post := mux_feat.multiplexer_drain_all(&app.mux)
+			app_mark_active_tab_seen(&app.tabs_mgr, &app.mux)
 			expose := event.type == .WINDOW_EXPOSED || event.type == .WINDOW_RESTORED
 			if resized || shown_pre || shown_post || expose {
 				app_render_frame(app, true)

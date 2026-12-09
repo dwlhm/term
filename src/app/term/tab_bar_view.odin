@@ -86,6 +86,8 @@ _resolve_tab_item_props :: proc(
 			slot_offset_x    = layout.tab_drag.slot_offsets[i].val,
 			status           = tab_group_label_status(app_tab_status(entry, mux)),
 			progress         = app_tab_progress(entry, mux),
+			unread           = app_tab_unread(entry, mux),
+			blocked          = app_tab_blocked(entry, mux),
 		}
 	}
 	return count

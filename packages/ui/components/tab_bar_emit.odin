@@ -85,7 +85,7 @@ _emit_tab_card :: proc(draw_list: ^dl.Ui_Draw_List, item: Resolved_Tab_Item, tab
 	}
 
 	sr := ui.box_rect(item.status_box)
-	disp := tab_status_display(tab.status, tab.progress)
+	disp := tab_status_display(tab.status, tab.progress, tab.unread, tab.blocked)
 	if disp.glyph != .None && sr[2] > 0 {
 		gh := GROUP_LABEL_GLYPH * s
 		glyph_r := [4]f32{sr[0], sr[1] + (sr[3] - gh) * 0.5, gh, gh}

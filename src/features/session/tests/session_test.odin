@@ -297,3 +297,21 @@ test_session_id_scopes_surface_shm :: proc(t: ^testing.T) {
 	testing.expect(t, extension.kitty_shm_name_allowed(fmt.tprintf("/term-shm-%d-42-a", posix.getuid()), ks.session_id), "own session")
 	testing.expect(t, !extension.kitty_shm_name_allowed(fmt.tprintf("/term-shm-%d-0-a", posix.getuid()), ks.session_id), "another session")
 }
+
+@test
+test_session_notify_counts_and_saturates :: proc(t: ^testing.T) {
+	sess: session.Terminal_Session
+	session.session_notify(&sess, {})
+	session.session_notify(&sess, {})
+	testing.expect_value(t, sess.notify_unread, u32(2))
+
+	sess.notify_unread = max(u32)
+	session.session_notify(&sess, {})
+	testing.expect_value(t, sess.notify_unread, max(u32))
+
+	_, ok := session.session_take_notification(&sess)
+	testing.expect(t, ok, "take returns true while unread > 0")
+	testing.expect_value(t, sess.notify_unread, u32(0))
+	_, ok2 := session.session_take_notification(&sess)
+	testing.expect(t, !ok2, "take returns false once unread == 0")
+}

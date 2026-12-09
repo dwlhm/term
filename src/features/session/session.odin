@@ -60,7 +60,7 @@ Terminal_Session :: struct {
 	osc_7501_ctx:        extension.Osc_7501_Context,
 	osc_8401_ctx:        extension.E2E_Pair_Context,
 	last_notification:   extension.Terminal_Notification,
-	has_notification:    bool,
+	notify_unread:       u32,
 	command_start_time:  time.Time,
 	osc_52_ctx:          extension.Osc_52_Context,
 	controller:          Session_Controller, // a program holding its lease
@@ -265,8 +265,11 @@ session_take_terminal_events :: proc(sess: ^Terminal_Session) {
 }
 
 session_notify :: proc(sess: ^Terminal_Session, notif: extension.Terminal_Notification) {
+	if sess == nil do return
 	sess.last_notification = notif
-	sess.has_notification = true
+	if sess.notify_unread < max(u32) {
+		sess.notify_unread += 1
+	}
 }
 
 // session_clipboard_write: an OSC 52 write, for the UI's clipboard sink
@@ -276,8 +279,8 @@ session_clipboard_write :: proc(sess: ^Terminal_Session, text: string) {
 }
 
 session_take_notification :: proc(sess: ^Terminal_Session) -> (notif: extension.Terminal_Notification, ok: bool) {
-	if sess == nil || !sess.has_notification do return {}, false
-	sess.has_notification = false
+	if sess == nil || sess.notify_unread == 0 do return {}, false
+	sess.notify_unread = 0
 	return sess.last_notification, true
 }
 

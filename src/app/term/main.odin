@@ -424,6 +424,7 @@ app_run :: proc(app: ^Term_App) {
 
 		for &p in app.mux.panes do if p.session != nil do sess_feat.session_set_pixel_requests_paused(p.session, !app.window_visible)
 		drained, shown := mux_feat.multiplexer_drain_all(&app.mux)
+		app_mark_active_tab_seen(&app.tabs_mgr, &app.mux)
 		telemetry.telemetry_add_drain(&app.diag.tel, drained)
 		if shown do term_dirty = true
 		if drained > 0 {

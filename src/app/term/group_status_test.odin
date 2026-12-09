@@ -163,3 +163,69 @@ test_first_core_view_counts_as_seen :: proc(t: ^testing.T) {
 	sess_feat.session_set_core_view(&sess, proto.Session_Row{state = .Prompt, finish_seq = 6, finish_status = .Ok})
 	testing.expect(t, app_pane_facts(&sess).done, "a finish after the first row is done")
 }
+
+// Regression test: notifications increment notify_unread and app_mark_tab_seen clears them
+// so a notification never leaves a pane Waiting forever.
+@(test)
+test_notification_unread_count_and_mark_tab_seen :: proc(t: ^testing.T) {
+	mux: mux_feat.Multiplexer
+	mux_feat.multiplexer_init(&mux, {}, {})
+	defer mux_feat.multiplexer_destroy(&mux, false)
+
+	tm: tabs_feat.Tabs_Manager
+	tabs_feat.tabs_manager_init(&tm, {0, 0, 800, 40})
+	defer tabs_feat.tabs_manager_destroy(&tm)
+
+	active_sess: sess_feat.Terminal_Session
+	active_sess.info.alive = true
+	sess_feat.session_set_core_view(&active_sess, proto.Session_Row{state = .Prompt})
+
+	bg_sess: sess_feat.Terminal_Session
+	bg_sess.info.alive = true
+	// Fallback path (core.has == false) to verify both paths clear unread.
+
+	p0 := mux_feat.multiplexer_add_terminal_pane(&mux, &active_sess)
+	p1 := mux_feat.multiplexer_add_terminal_pane(&mux, &bg_sess)
+	_, _ = tabs_feat.tabs_manager_create_tab(&tm, "active", p0)
+	_, _ = tabs_feat.tabs_manager_create_tab(&tm, "bg", p1)
+	defer {
+		mux.panes[0].session = nil
+		mux.panes[1].session = nil
+	}
+	_ = tabs_feat.tabs_manager_select_tab(&tm, 0)
+
+	// Notify active and background sessions twice each.
+	sess_feat.session_notify(&active_sess, {})
+	sess_feat.session_notify(&active_sess, {})
+	testing.expect_value(t, active_sess.notify_unread, u32(2))
+	testing.expect(t, app_pane_facts(&active_sess).notified, "notify_unread > 0 sets notified (core path)")
+	testing.expect_value(t, app_tab_unread(&tm.entries[0], &mux), u32(2))
+	testing.expect_value(t, app_tab_status(&tm.entries[0], &mux), tabs_feat.Group_Status.Waiting)
+
+	sess_feat.session_notify(&bg_sess, {})
+	sess_feat.session_notify(&bg_sess, {})
+	testing.expect_value(t, bg_sess.notify_unread, u32(2))
+	testing.expect(t, app_pane_facts(&bg_sess).notified, "notify_unread > 0 sets notified (fallback path)")
+	testing.expect_value(t, app_tab_unread(&tm.entries[1], &mux), u32(2))
+	testing.expect_value(t, app_tab_status(&tm.entries[1], &mux), tabs_feat.Group_Status.Waiting)
+
+	// Active tab is seen immediately on tick; background tab keeps its unread count.
+	app_mark_active_tab_seen(&tm, &mux)
+	testing.expect_value(t, active_sess.notify_unread, u32(0))
+	testing.expect(t, !app_pane_facts(&active_sess).notified, "notified must be false after seen")
+	testing.expect_value(t, app_tab_unread(&tm.entries[0], &mux), u32(0))
+	testing.expect_value(t, app_tab_status(&tm.entries[0], &mux), tabs_feat.Group_Status.Idle)
+	testing.expect_value(t, bg_sess.notify_unread, u32(2))
+
+	// Marking the background tab seen clears its unread and drops Waiting -> Idle.
+	app_mark_tab_seen(&tm.entries[1], &mux)
+	testing.expect_value(t, bg_sess.notify_unread, u32(0))
+	testing.expect(t, !app_pane_facts(&bg_sess).notified, "notified must be false after app_mark_tab_seen")
+	testing.expect_value(t, app_tab_unread(&tm.entries[1], &mux), u32(0))
+	testing.expect_value(t, app_tab_status(&tm.entries[1], &mux), tabs_feat.Group_Status.Idle)
+
+	// Blocked reports via app_tab_blocked.
+	testing.expect(t, !app_tab_blocked(&tm.entries[0], &mux), "prompt tab is not blocked")
+	sess_feat.session_set_core_view(&active_sess, proto.Session_Row{state = .Blocked})
+	testing.expect(t, app_tab_blocked(&tm.entries[0], &mux), "blocked pane makes tab blocked")
+}

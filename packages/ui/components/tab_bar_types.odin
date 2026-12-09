@@ -55,6 +55,8 @@ Tab_Item_Props :: struct {
 	slot_offset_x:    f32,
 	status:           Group_Label_Status,
 	progress:         Tab_Progress,
+	unread:           u32,
+	blocked:          bool,
 }
 
 Tab_Drag_Props :: struct {

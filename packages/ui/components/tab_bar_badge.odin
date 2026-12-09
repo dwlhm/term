@@ -20,6 +20,21 @@ PERCENT_WORDS := [101]string{
 	"100%",
 }
 
+@(private = "file", rodata)
+UNREAD_WORDS := [101]string{
+	"",    "1",  "2",  "3",  "4",  "5",  "6",  "7",  "8",  "9",
+	"10",  "11", "12", "13", "14", "15", "16", "17", "18", "19",
+	"20",  "21", "22", "23", "24", "25", "26", "27", "28", "29",
+	"30",  "31", "32", "33", "34", "35", "36", "37", "38", "39",
+	"40",  "41", "42", "43", "44", "45", "46", "47", "48", "49",
+	"50",  "51", "52", "53", "54", "55", "56", "57", "58", "59",
+	"60",  "61", "62", "63", "64", "65", "66", "67", "68", "69",
+	"70",  "71", "72", "73", "74", "75", "76", "77", "78", "79",
+	"80",  "81", "82", "83", "84", "85", "86", "87", "88", "89",
+	"90",  "91", "92", "93", "94", "95", "96", "97", "98", "99",
+	"99+",
+}
+
 Tab_Status_Glyph :: enum u8 {
 	None,
 	Dot,
@@ -45,13 +60,26 @@ tab_progress_color :: proc(state: Tab_Progress_State) -> [4]f32 {
 }
 
 @(private)
-tab_status_display :: proc(status: Group_Label_Status, progress: Tab_Progress) -> Tab_Status_Display {
-	if status == .Failed || status == .Waiting {
-		glyph: Tab_Status_Glyph = .Bell if status == .Waiting else .Dot
+tab_status_display :: proc(status: Group_Label_Status, progress: Tab_Progress, unread: u32 = 0, blocked: bool = false) -> Tab_Status_Display {
+	if status == .Failed {
 		return Tab_Status_Display{
-			glyph = glyph,
-			color = status_color(status),
-			word  = status_word(status),
+			glyph = .Dot,
+			color = status_color(.Failed),
+			word  = status_word(.Failed),
+		}
+	}
+	if blocked || (status == .Waiting && unread == 0) {
+		return Tab_Status_Display{
+			glyph = .Bell,
+			color = status_color(.Waiting),
+			word  = status_word(.Waiting),
+		}
+	}
+	if unread > 0 {
+		return Tab_Status_Display{
+			glyph = .Bell,
+			color = ui.COLOR_CHROME_WARNING,
+			word  = UNREAD_WORDS[min(unread, u32(100))],
 		}
 	}
 	if progress.state != .None {
@@ -151,7 +179,7 @@ tab_cut_status :: proc(
 	s: f32,
 	measure: Text_Measure,
 ) {
-	disp := tab_status_display(tab.status, tab.progress)
+	disp := tab_status_display(tab.status, tab.progress, tab.unread, tab.blocked)
 	if disp.glyph == .None do return
 	min_title := 48.0 * s
 	gap := GROUP_LABEL_GAP * s
