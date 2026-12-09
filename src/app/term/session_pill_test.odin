@@ -144,7 +144,7 @@ test_tab_bar_hover_reveals_inactive_close :: proc(t: ^testing.T) {
 
 	if tp, tok := tab_bar_view_props(&layout, &tabs, nil, nil, &tab_items_buf, &tab_groups_buf, &pill_buf); tok {
 		res := comp.tab_bar_resolve(&scene, tp)
-		comp.tab_bar_emit(&dl, res, tp)
+		comp.tab_bar_emit(&dl, &res, tp)
 	}
 	close_count_idle := 0
 	for cmd in dl.commands do if cmd.kind == .Text_Run && cmd.text == "✕" do close_count_idle += 1
@@ -155,7 +155,7 @@ test_tab_bar_hover_reveals_inactive_close :: proc(t: ^testing.T) {
 	layout.tab_bar_hover = {kind = .Tab, tab_idx = 1}
 	if tp, tok := tab_bar_view_props(&layout, &tabs, nil, nil, &tab_items_buf, &tab_groups_buf, &pill_buf); tok {
 		res := comp.tab_bar_resolve(&scene, tp)
-		comp.tab_bar_emit(&dl, res, tp)
+		comp.tab_bar_emit(&dl, &res, tp)
 	}
 	close_count_hovered := 0
 	for cmd in dl.commands do if cmd.kind == .Text_Run && cmd.text == "✕" do close_count_hovered += 1
@@ -166,7 +166,7 @@ test_tab_bar_hover_reveals_inactive_close :: proc(t: ^testing.T) {
 	layout.tab_bar_hover = {kind = .Tab_Close, tab_idx = 0}
 	if tp, tok := tab_bar_view_props(&layout, &tabs, nil, nil, &tab_items_buf, &tab_groups_buf, &pill_buf); tok {
 		res := comp.tab_bar_resolve(&scene, tp)
-		comp.tab_bar_emit(&dl, res, tp)
+		comp.tab_bar_emit(&dl, &res, tp)
 	}
 	has_tip_label, has_tip_keycap, has_shadow := false, false, false
 	for cmd in dl.commands {
@@ -243,7 +243,7 @@ test_tab_bar_drag_clean_rendering :: proc(t: ^testing.T) {
 	ui.ui_scene_reset(&scene, layout.screen_w, layout.screen_h)
 	if tp, tok := tab_bar_view_props(&layout, &tabs, nil, nil, &tab_items_buf, &tab_groups_buf, &pill_buf); tok {
 		res := comp.tab_bar_resolve(&scene, tp)
-		comp.tab_bar_emit(&dl, res, tp)
+		comp.tab_bar_emit(&dl, &res, tp)
 	}
 
 	shadow_count := 0

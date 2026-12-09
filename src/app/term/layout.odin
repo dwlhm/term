@@ -46,7 +46,8 @@ Layout_State :: struct {
 	tab_bar_reveal_timer: f32, // Seconds to keep tab bar visible after an action in fullscreen
 	tab_bar_anim_t:       f32, // 0.0 (hidden) .. 1.0 (fully visible)
 	tab_scroll_offset:    f32, // Horizontal scroll offset for tab bar
-	tab_leads:            [comp.MAX_RESOLVED_TABS]f32, // Group label width before each tab (set by tab_bar_view_props)
+	tab_leads:            [comp.MAX_RESOLVED_TABS]f32, // Group tray/badge offset before each tab (set by tab_bar_view_props)
+	tab_trailing_pad:     f32, // Trailing tray right pad when the last tab is grouped (set by tab_bar_view_props)
 	tab_drag:             Tab_Drag_State,
 	tab_rename:           Tab_Rename_State,
 	cmd_held:             bool,
@@ -71,7 +72,7 @@ layout_init :: proc(l: ^Layout_State, scale: f32 = 1.0, pad_x: f32 = DEFAULT_PAN
 layout_tab_bar_clamp_scroll :: proc(l: ^Layout_State, tab_count: int, pill_w: f32 = 0) {
 	if l == nil do return
 	g := tab_bar_geometry(l, pill_w)
-	total_tabs_w := tab_bar_slot_left(g, &l.tab_leads, tab_count - 1) + g.tab_w if tab_count > 0 else f32(0)
+	total_tabs_w := tab_bar_slot_left(g, &l.tab_leads, tab_count - 1) + g.tab_w + l.tab_trailing_pad if tab_count > 0 else f32(0)
 	avail_w := max(40.0 * l.metrics.scale, g.tabs_end_x - g.tabs_x)
 	max_scroll := max(0.0, total_tabs_w - avail_w)
 	l.tab_scroll_offset = clamp(l.tab_scroll_offset, 0.0, max_scroll)

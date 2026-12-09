@@ -163,7 +163,7 @@ test_tab_bar_progress_mixed_scene_verifies :: proc(t: ^testing.T) {
 
 	props := _progress_base_props(tabs[:])
 	res := comp.tab_bar_resolve(&scene, props)
-	comp.tab_bar_emit(&draw_list, res, props)
+	comp.tab_bar_emit(&draw_list, &res, props)
 
 	rep := ui.ui_verify_scene(&scene)
 	testing.expectf(t, rep.ok, "tab bar scene with mixed progress must pass verification: %s", string(rep.first_error[:rep.first_error_len]))

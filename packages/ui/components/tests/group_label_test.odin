@@ -57,19 +57,31 @@ test_group_labels_sit_before_their_first_tab :: proc(t: ^testing.T) {
 
 @test
 test_group_leads_add_up_label_widths :: proc(t: ^testing.T) {
+	// [A: tabs 0-1], ungrouped tab 2, [B: tabs 3-5]
 	groups := [2]comp.Group_Label_Props{
-		{id = 1, first_tab = 0, name = "one", status = .Idle},
-		{id = 2, first_tab = 2, name = "two", status = .Running},
+		{id = 1, first_tab = 0, last_tab = 1, name = "alpha", status = .Idle},
+		{id = 2, first_tab = 3, last_tab = 5, name = "beta", status = .Running},
 	}
 	measure := comp.Text_Measure{width = _label_measure_proc}
-	w1 := comp.group_label_width(groups[0], 1.0, measure)
-	w2 := comp.group_label_width(groups[1], 1.0, measure)
+	wA := comp.group_label_width(groups[0], 1.0, measure)
+	wB := comp.group_label_width(groups[1], 1.0, measure)
+	in_extra := comp.GROUP_TRAY_ITEM_GAP - comp.TAB_BAR_ITEM_GAP
+	strip_extra := comp.GROUP_STRIP_GAP - comp.TAB_BAR_ITEM_GAP
+	tray_pad := comp.GROUP_TRAY_PAD_X
+
 	leads: [comp.MAX_RESOLVED_TABS]f32
-	comp.group_leads(groups[:], 3, 1.0, measure, &leads)
-	testing.expect_value(t, leads[0], w1)
-	testing.expect_value(t, leads[1], w1)
-	testing.expect_value(t, leads[2], w1 + w2)
-	testing.expect(t, w2 > comp.group_label_width(comp.Group_Label_Props{name = "two", status = .Idle}, 1.0, measure), "a status glyph adds room")
+	comp.group_leads(groups[:], 6, 1.0, measure, &leads)
+	testing.expect_value(t, leads[0], wA)
+	testing.expect_value(t, leads[1], wA + in_extra)
+	testing.expect_value(t, leads[2], wA + in_extra + tray_pad + strip_extra)
+	testing.expect_value(t, leads[3], wA + in_extra + tray_pad + strip_extra + strip_extra + wB)
+	testing.expect_value(t, leads[4], leads[3] + in_extra)
+	testing.expect_value(t, leads[5], leads[4] + in_extra)
+
+	// Badge shows name only (status glyph does not widen the badge).
+	testing.expect_value(t, wB, comp.group_label_width(comp.Group_Label_Props{name = "beta", status = .Idle}, 1.0, measure))
+	testing.expect_value(t, comp.group_trailing_pad(groups[:], 6, 1.0), tray_pad)
+	testing.expect_value(t, comp.group_trailing_pad(groups[:1], 3, 1.0), f32(0))
 }
 
 @test
@@ -118,7 +130,7 @@ test_verifier_rejects_label_on_a_tab :: proc(t: ^testing.T) {
 @test
 test_label_emit_draws_without_error :: proc(t: ^testing.T) {
 	tabs := _three_tabs()
-	groups := [1]comp.Group_Label_Props{{id = 1, first_tab = 0, name = "proj", color = {0.5, 0.5, 1, 1}, status = .Waiting, active = true}}
+	groups := [1]comp.Group_Label_Props{{id = 1, first_tab = 0, last_tab = 1, name = "proj", color = {0.5, 0.5, 1, 1}, status = .Waiting, active = true}}
 	props := _label_props(tabs[:], groups[:])
 	scene: ui.Ui_Scene
 	ui.ui_scene_reset(&scene, 1280, 800)
@@ -126,6 +138,141 @@ test_label_emit_draws_without_error :: proc(t: ^testing.T) {
 	draw_list: dl.Ui_Draw_List
 	dl.ui_draw_list_init(&draw_list)
 	defer dl.ui_draw_list_destroy(&draw_list)
-	comp.tab_bar_emit(&draw_list, res, props)
+	comp.tab_bar_emit(&draw_list, &res, props)
 	testing.expect(t, len(draw_list.commands) > 0, "emit writes commands")
+}
+
+@test
+test_group_tray_spacing_containment_active_bg_and_uppercase :: proc(t: ^testing.T) {
+	tabs := [6]comp.Tab_Item_Props{
+		{id = 1, title = "a0", active = true},
+		{id = 2, title = "a1"},
+		{id = 3, title = "u2"},
+		{id = 4, title = "b3"},
+		{id = 5, title = "b4"},
+		{id = 6, title = "b5"},
+	}
+	col_a := [4]f32{0.537, 0.706, 0.980, 1.0}
+	col_b := [4]f32{0.651, 0.890, 0.631, 1.0}
+	groups := [2]comp.Group_Label_Props{
+		{id = 10, first_tab = 0, last_tab = 1, name = "alpha", color = col_a, active = true},
+		{id = 20, first_tab = 3, last_tab = 5, name = "beta", color = col_b},
+	}
+	props := _label_props(tabs[:], groups[:])
+	props.screen_w = 1600
+	scene: ui.Ui_Scene
+	ui.ui_scene_reset(&scene, 1600, 800)
+	res := comp.tab_bar_resolve(&scene, props)
+
+	rep := ui.ui_verify_scene(&scene)
+	testing.expectf(t, rep.ok, "grouped tray scene must pass verification: %s", string(rep.first_error[:rep.first_error_len]))
+	testing.expect_value(t, res.tray_count, 2)
+	testing.expect_value(t, res.label_count, 2)
+
+	// In-group gap == 10*s; gap between tray A end and ungrouped tab 2 == 16*s; gap between tab 2 and tray B start == 16*s.
+	r0 := ui.box_rect(res.items[0].card_box)
+	r1 := ui.box_rect(res.items[1].card_box)
+	r2 := ui.box_rect(res.items[2].card_box)
+	tray_a := ui.box_rect(res.trays[0].box)
+	tray_b := ui.box_rect(res.trays[1].box)
+	testing.expect_value(t, r1[0] - (r0[0] + res.tab_w), comp.GROUP_TRAY_ITEM_GAP)
+	testing.expect_value(t, r2[0] - (tray_a[0] + tray_a[2]), comp.GROUP_STRIP_GAP)
+	testing.expect_value(t, tray_b[0] - (r2[0] + res.tab_w), comp.GROUP_STRIP_GAP)
+
+	// Tray box contains its badge and all of its tabs.
+	testing.expect(t, ui.box_contains(res.trays[0].box, res.labels[0].box), "tray A contains badge A")
+	testing.expect(t, ui.box_contains(res.trays[0].box, res.items[0].card_box), "tray A contains tab 0")
+	testing.expect(t, ui.box_contains(res.trays[0].box, res.items[1].card_box), "tray A contains tab 1")
+	testing.expect(t, ui.box_contains(res.trays[1].box, res.labels[1].box), "tray B contains badge B")
+	testing.expect(t, ui.box_contains(res.trays[1].box, res.items[3].card_box), "tray B contains tab 3")
+	testing.expect(t, ui.box_contains(res.trays[1].box, res.items[5].card_box), "tray B contains tab 5")
+
+	// Active grouped tab gets group color at alpha 0.24; inactive grouped tab stays transparent.
+	expected_active_bg := [4]f32{col_a[0], col_a[1], col_a[2], comp.GROUP_ACTIVE_TAB_BG_ALPHA}
+	testing.expect_value(t, res.items[0].bg_color, expected_active_bg)
+	testing.expect_value(t, res.items[1].bg_color, ui.COLOR_TAB_INACTIVE_BG)
+
+	// Badge text is uppercased in resolve and emitted as bold text without allocation.
+	testing.expect_value(t, comp.group_label_text(&res.labels[0]), "ALPHA")
+	testing.expect_value(t, comp.group_label_text(&res.labels[1]), "BETA")
+
+	draw_list: dl.Ui_Draw_List
+	dl.ui_draw_list_init(&draw_list)
+	defer dl.ui_draw_list_destroy(&draw_list)
+	comp.tab_bar_emit(&draw_list, &res, props)
+
+	found_tray, found_badge_text := false, false
+	tray_idx, badge_text_idx := -1, -1
+	for cmd, idx in draw_list.commands {
+		if cmd.kind == .Rounded_Rect && cmd.rect == tray_a && cmd.color[3] == comp.GROUP_TRAY_BG_ALPHA {
+			found_tray = true
+			tray_idx = idx
+		}
+		if cmd.kind == .Text_Run && cmd.text == "ALPHA" {
+			found_badge_text = true
+			badge_text_idx = idx
+			testing.expect_value(t, cmd.color, comp.group_badge_text_color(col_a))
+			testing.expect_value(t, cmd.border_width, f32(1.0)) // bold
+		}
+	}
+	testing.expect(t, found_tray, "tray A rounded rect must be emitted")
+	testing.expect(t, found_badge_text, "uppercased badge text ALPHA must be emitted")
+	testing.expect(t, tray_idx < badge_text_idx, "tray must be emitted before badge")
+}
+
+@test
+test_group_tray_scale_doubles_every_spacing :: proc(t: ^testing.T) {
+	tabs := [4]comp.Tab_Item_Props{
+		{id = 1, title = "a0", active = true},
+		{id = 2, title = "a1"},
+		{id = 3, title = "u2"},
+		{id = 4, title = "b3"},
+	}
+	groups := [2]comp.Group_Label_Props{
+		{id = 10, first_tab = 0, last_tab = 1, name = "work", color = {0.5, 0.7, 1, 1}, active = true},
+		{id = 20, first_tab = 3, last_tab = 3, name = "play", color = {0.6, 0.9, 0.6, 1}},
+	}
+	p1 := _label_props(tabs[:], groups[:])
+	p1.screen_w = 1600
+	p2 := p1
+	p2.scale = 2.0
+	p2.screen_w = 3200
+	p2.bar_h = 76
+
+	s1, s2: ui.Ui_Scene
+	ui.ui_scene_reset(&s1, 1600, 800)
+	ui.ui_scene_reset(&s2, 3200, 1600)
+	r1 := comp.tab_bar_resolve(&s1, p1)
+	r2 := comp.tab_bar_resolve(&s2, p2)
+
+	testing.expect(t, ui.ui_verify_scene(&s1).ok, "scale 1 scene verifies")
+	testing.expect(t, ui.ui_verify_scene(&s2).ok, "scale 2 scene verifies")
+
+	for i in 0..<4 {
+		testing.expect_value(t, r2.leads[i], r1.leads[i] * 2.0)
+	}
+	testing.expect_value(t, ui.box_rect(r2.trays[0].box)[2], ui.box_rect(r1.trays[0].box)[2] * 2.0)
+	testing.expect_value(t, ui.box_rect(r2.trays[0].box)[3], ui.box_rect(r1.trays[0].box)[3] * 2.0)
+	testing.expect_value(t, ui.box_rect(r2.labels[0].box)[2], ui.box_rect(r1.labels[0].box)[2] * 2.0)
+	testing.expect_value(t, ui.box_rect(r2.labels[0].box)[3], ui.box_rect(r1.labels[0].box)[3] * 2.0)
+	testing.expect_value(t, comp.group_trailing_pad(groups[:], 4, 2.0), comp.group_trailing_pad(groups[:], 4, 1.0) * 2.0)
+}
+
+@test
+test_group_tray_partial_scroll_clips_tray_and_hides_badge :: proc(t: ^testing.T) {
+	tabs := _three_tabs()
+	groups := [1]comp.Group_Label_Props{
+		{id = 1, first_tab = 0, last_tab = 1, name = "proj", color = {0.5, 0.5, 1, 1}},
+	}
+	props := _label_props(tabs[:], groups[:])
+	props.scroll_offset = 24 // scrolls badge partly past strip_x while tabs stay visible
+	scene: ui.Ui_Scene
+	ui.ui_scene_reset(&scene, 1280, 800)
+	res := comp.tab_bar_resolve(&scene, props)
+
+	testing.expect_value(t, res.label_count, 0)
+	testing.expect_value(t, res.tray_count, 1)
+	strip_x := ui.box_rect(res.strip_box)[0]
+	testing.expect_value(t, ui.box_rect(res.trays[0].box)[0], strip_x)
+	testing.expect(t, ui.ui_verify_scene(&scene).ok, "partially scrolled tray still verifies")
 }

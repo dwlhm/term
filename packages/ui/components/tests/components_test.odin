@@ -94,7 +94,7 @@ test_tab_bar_idle_and_drag_phases :: proc(t: ^testing.T) {
 				testing.expect_value(t, ui.box_rect(resolved.items[1].card_box)[1], resolved.tab_y)
 			}
 
-			comp.tab_bar_emit(&draw_list, resolved, props)
+			comp.tab_bar_emit(&draw_list, &resolved, props)
 			testing.expect(t, len(draw_list.commands) > 0, "tab_bar_emit should produce draw commands")
 		}
 	}

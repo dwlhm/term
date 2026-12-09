@@ -16,10 +16,15 @@ tab_group_label_props :: proc(tabs: ^tabs_feat.Tabs_Manager, mux: ^mux_feat.Mult
 		if count >= comp.MAX_RESOLVED_TABS do break
 		g := tabs_feat.tabs_manager_find_group(tabs, tab.group_id)
 		if g == nil do continue
+		last := i
+		for j := i + 1; j < len(tabs.entries); j += 1 {
+			if tabs.entries[j].group_id == g.id do last = j
+		}
 		status := app_group_status(tabs, mux, g.id)
 		groups_buf[count] = comp.Group_Label_Props{
 			id        = g.id,
 			first_tab = i,
+			last_tab  = last,
 			name      = tabs_feat.group_name(g),
 			color     = g.color,
 			status    = tab_group_label_status(status),

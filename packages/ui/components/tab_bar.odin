@@ -7,6 +7,31 @@ _is_floating_phase :: proc(phase: Tab_Drag_Phase) -> bool {
 	return phase == .Reorder || phase == .Dock_Split || phase == .Detach_Window || phase == .Fly_Back
 }
 
+// tab_item_bg_color selects the card fill for a tab: active/dragged tabs inside a group use the
+// group tint at alpha 0.24; ungrouped, hovered and inactive tabs keep the standard tokens.
+tab_item_bg_color :: proc(is_active_like, is_hovered, in_group: bool, group_color: [4]f32) -> [4]f32 {
+	if is_active_like {
+		if in_group {
+			return {group_color[0], group_color[1], group_color[2], GROUP_ACTIVE_TAB_BG_ALPHA}
+		}
+		return ui.COLOR_TAB_ACTIVE_BG
+	}
+	if is_hovered do return ui.COLOR_TAB_HOVER_BG
+	return ui.COLOR_TAB_INACTIVE_BG
+}
+
+@(private = "file")
+_tab_group_color :: proc(groups: []Group_Label_Props, tab_idx, count: int) -> ([4]f32, bool) {
+	for p in groups {
+		if p.first_tab < 0 || p.first_tab >= count do continue
+		last := min(max(p.first_tab, p.last_tab), count - 1)
+		if tab_idx >= p.first_tab && tab_idx <= last {
+			return p.color, true
+		}
+	}
+	return {}, false
+}
+
 @(private = "file")
 _push_tab_scene :: proc(scene: ^ui.Ui_Scene, item: Resolved_Tab_Item, interactive: bool) {
 	if scene == nil || item.presentation == .Hidden do return
@@ -97,14 +122,21 @@ tab_bar_resolve :: proc(scene: ^ui.Ui_Scene, props: Tab_Bar_Props) -> Resolved_T
 		})
 	}
 
+	group_trays_resolve(scene, &res, props, s, strip_x, strip_end_x)
+
 	for i in 0..<count {
 		tab := props.tabs[i]
+		drop_lit := props.drag.drop_animating && i == props.drag.drop_tab_idx
+		is_dragged := (i == floating_idx)
+		is_hovered := tab.hovered || tab.close_hovered || is_dragged
+		group_col, in_group := _tab_group_color(props.groups, i, count)
 		item := Resolved_Tab_Item{
 			index            = i,
 			id               = tab.id,
-			is_dragged       = (i == floating_idx),
-			is_hovered       = tab.hovered || tab.close_hovered || (i == floating_idx),
-			is_close_hovered = tab.close_hovered && (i != floating_idx),
+			is_dragged       = is_dragged,
+			is_hovered       = is_hovered,
+			is_close_hovered = tab.close_hovered && !is_dragged,
+			bg_color         = tab_item_bg_color(tab.active || is_dragged || drop_lit, is_hovered, in_group, group_col),
 		}
 
 		if i == floating_idx {

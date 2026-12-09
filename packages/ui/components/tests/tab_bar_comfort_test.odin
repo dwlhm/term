@@ -61,7 +61,7 @@ test_tab_bar_keycap_icon_and_visual_integrity :: proc(t: ^testing.T) {
 	}
 
 	res := comp.tab_bar_resolve(&scene, props)
-	comp.tab_bar_emit(&draw_list, res, props)
+	comp.tab_bar_emit(&draw_list, &res, props)
 
 	rep := ui.ui_verify_scene(&scene)
 	testing.expect(t, rep.ok, "tab bar scene must pass verification with 0 violations")

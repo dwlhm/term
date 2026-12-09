@@ -7,6 +7,7 @@ import "core:fmt"
 import "core:strings"
 import "core:testing"
 
+import ui "../../../packages/ui"
 import comp "../../../packages/ui/components"
 import mux_feat "../../features/multiplexer"
 import proto "../../features/session_proto"
@@ -247,4 +248,48 @@ test_group_label_click_focuses_last_active_tab :: proc(t: ^testing.T) {
 	app_group_focus(app, gid)
 	app_group_focus(app, 99)
 	testing.expect_value(t, app.tabs_mgr.active_idx, 2)
+}
+
+@(test)
+test_grouped_strip_slot_left_matches_component_resolve :: proc(t: ^testing.T) {
+	rel: Group_Rel
+	app := _group_test_app(&rel)
+	defer _group_test_app_free(app, &rel)
+	app.layout.screen_w = 1600
+	app.layout.tab_bar_anim_t = 1.0
+
+	for id in u32(1)..=u32(6) {
+		_ = _group_add_tab(app, id, "")
+	}
+	ga, _ := tabs_feat.tabs_manager_create_group(&app.tabs_mgr, "alpha", .Named)
+	gb, _ := tabs_feat.tabs_manager_create_group(&app.tabs_mgr, "beta", .Named)
+	_ = tabs_feat.tabs_manager_assign_tab_group(&app.tabs_mgr, app.tabs_mgr.entries[0].id, ga, true)
+	_ = tabs_feat.tabs_manager_assign_tab_group(&app.tabs_mgr, app.tabs_mgr.entries[1].id, ga, true)
+	_ = tabs_feat.tabs_manager_assign_tab_group(&app.tabs_mgr, app.tabs_mgr.entries[3].id, gb, true)
+	_ = tabs_feat.tabs_manager_assign_tab_group(&app.tabs_mgr, app.tabs_mgr.entries[4].id, gb, true)
+	_ = tabs_feat.tabs_manager_assign_tab_group(&app.tabs_mgr, app.tabs_mgr.entries[5].id, gb, true)
+
+	items_buf: [comp.MAX_RESOLVED_TABS]comp.Tab_Item_Props
+	groups_buf: [comp.MAX_RESOLVED_TABS]comp.Group_Label_Props
+	pill_buf: [64]u8
+	props, ok := tab_bar_view_props(&app.layout, &app.tabs_mgr, nil, nil, &items_buf, &groups_buf, &pill_buf, &app.mux)
+	testing.expect(t, ok, "tab_bar_view_props must succeed")
+	testing.expect_value(t, len(props.groups), 2)
+	testing.expect_value(t, props.groups[0].first_tab, 0)
+	testing.expect_value(t, props.groups[0].last_tab, 1)
+	testing.expect_value(t, props.groups[1].first_tab, 3)
+	testing.expect_value(t, props.groups[1].last_tab, 5)
+
+	scene: ui.Ui_Scene
+	ui.ui_scene_reset(&scene, app.layout.screen_w, app.layout.screen_h)
+	res := comp.tab_bar_resolve(&scene, props)
+	testing.expect(t, ui.ui_verify_scene(&scene).ok, "resolved grouped strip must verify")
+
+	g := tab_bar_geometry(&app.layout, 0)
+	for i in 0..<6 {
+		app_x := g.tabs_x + tab_bar_slot_left(g, &app.layout.tab_leads, i) - app.layout.tab_scroll_offset
+		comp_x := ui.box_rect(res.items[i].card_box)[0]
+		testing.expect_value(t, app_x, comp_x)
+	}
+	testing.expect_value(t, app.layout.tab_trailing_pad, comp.GROUP_TRAY_PAD_X * app.layout.metrics.scale)
 }

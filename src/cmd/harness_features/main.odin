@@ -5,7 +5,6 @@ package main
 // Integrates live PTY shell, multi-tab layout, split pane multiplexer,
 // text selection, and mouse/keyboard event routing.
 
-import "base:runtime"
 import "core:fmt"
 import "core:os"
 import "core:time"
@@ -14,7 +13,6 @@ import "vendor:sdl3"
 import plat_win "../../platform/window"
 import contract "../../core/render/contract"
 import wgpu_backend "../../platform/gpu/wgpu"
-import composer "../../../packages/composer"
 import pipeline "../../../packages/composer/pipeline"
 import chrome_render "../../../packages/composer/chrome_gpu"
 import ui "../../../packages/ui"
@@ -267,7 +265,7 @@ main :: proc() {
 			case .QUIT:
 				state.running = false
 			case .KEY_DOWN:
-				if event.key.key == sdl3.K_ESCAPE {
+				if event.key.key == sdl3.K_ESCAPE { // gitleaks:allow (an SDL key code, not a secret)
 					state.running = false
 				}
 				mods: inter_feat.Modifier_Flags
@@ -318,7 +316,7 @@ main :: proc() {
 		tab_items: [comp.MAX_RESOLVED_TABS]comp.Tab_Item_Props
 		if props, ok := tabs_feat.tabs_manager_tab_bar_props(&state.tabs_mgr, &tab_items); ok {
 			resolved := comp.tab_bar_resolve(&scene, props)
-			comp.tab_bar_emit(&state.draw_list, resolved, props)
+			comp.tab_bar_emit(&state.draw_list, &resolved, props)
 		}
 		if active_tab != nil && active_tab.split_tree != nil {
 			chrome_splits.split_tree_emit_dividers(active_tab.split_tree, &state.draw_list)

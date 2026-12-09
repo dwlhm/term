@@ -33,10 +33,7 @@ _emit_tab_card :: proc(draw_list: ^dl.Ui_Draw_List, item: Resolved_Tab_Item, tab
 		dl.ui_draw_shadow(draw_list, {cr[0], shadow_y, cr[2], cr[3]}, shadow_col, radius, {}, blur)
 	}
 
-	drop_lit := props.drag.drop_animating && item.index == props.drag.drop_tab_idx
-	bg := ui.COLOR_TAB_ACTIVE_BG if (tab.active || item.is_dragged || drop_lit) else (
-		ui.COLOR_TAB_HOVER_BG if item.is_hovered else ui.COLOR_TAB_INACTIVE_BG
-	)
+	bg := item.bg_color
 	if bg[3] > 0.001 {
 		dl.ui_draw_rounded_rect(draw_list, cr, ui.color_with_alpha(bg, alpha), radius)
 	}
@@ -155,8 +152,8 @@ _emit_overview_button :: proc(draw_list: ^dl.Ui_Draw_List, box: ui.Ui_Box, strip
 	dl.ui_draw_rounded_rect(draw_list, {tl_x + sq_s + sq_gap, tl_y + sq_s + sq_gap, sq_s, sq_s}, col, rad)
 }
 
-tab_bar_emit :: proc(draw_list: ^dl.Ui_Draw_List, resolved: Resolved_Tab_Bar, props: Tab_Bar_Props) {
-	if draw_list == nil || !resolved.visible do return
+tab_bar_emit :: proc(draw_list: ^dl.Ui_Draw_List, resolved: ^Resolved_Tab_Bar, props: Tab_Bar_Props) {
+	if draw_list == nil || resolved == nil || !resolved.visible do return
 	s := max(f32(1.0), props.scale)
 	alpha := clamp(props.alpha, f32(0.0), f32(1.0))
 
@@ -169,6 +166,9 @@ tab_bar_emit :: proc(draw_list: ^dl.Ui_Draw_List, resolved: Resolved_Tab_Bar, pr
 		)
 	}
 
+	for i in 0..<resolved.tray_count {
+		group_tray_emit(draw_list, resolved.trays[i], s, alpha)
+	}
 	for i in 0..<resolved.item_count {
 		item := resolved.items[i]
 		if item.presentation == .In_Strip {
@@ -176,7 +176,7 @@ tab_bar_emit :: proc(draw_list: ^dl.Ui_Draw_List, resolved: Resolved_Tab_Bar, pr
 		}
 	}
 	for i in 0..<resolved.label_count {
-		group_label_emit(draw_list, resolved.labels[i], s, alpha)
+		group_label_emit(draw_list, &resolved.labels[i], s, alpha)
 	}
 
 	strip_x := ui.box_rect(resolved.strip_box)[0]

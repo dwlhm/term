@@ -121,6 +121,7 @@ Resolved_Tab_Item :: struct {
 	is_hovered:       bool,
 	is_close_hovered: bool,
 	is_dragged:       bool,
+	bg_color:         [4]f32,
 }
 
 Resolved_Tab_Bar :: struct {
@@ -136,6 +137,8 @@ Resolved_Tab_Bar :: struct {
 	items:             [MAX_RESOLVED_TABS]Resolved_Tab_Item,
 	item_count:        int,
 	leads:             [MAX_RESOLVED_TABS]f32,
+	trays:             [MAX_RESOLVED_TABS]Resolved_Group_Tray,
+	tray_count:        int,
 	labels:            [MAX_RESOLVED_TABS]Resolved_Group_Label,
 	label_count:       int,
 	floating_idx:      int,

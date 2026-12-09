@@ -134,7 +134,7 @@ test_tab_bar_status_mixed_scene_verifies :: proc(t: ^testing.T) {
 
 	props := _base_props(tabs[:])
 	res := comp.tab_bar_resolve(&scene, props)
-	comp.tab_bar_emit(&draw_list, res, props)
+	comp.tab_bar_emit(&draw_list, &res, props)
 
 	rep := ui.ui_verify_scene(&scene)
 	testing.expect(t, rep.ok, "tab bar scene with mixed statuses must pass verification")
@@ -161,7 +161,7 @@ test_tab_bar_status_done_emits_glyph_and_word :: proc(t: ^testing.T) {
 
 	props := _base_props(tabs[:])
 	res := comp.tab_bar_resolve(&scene, props)
-	comp.tab_bar_emit(&draw_list, res, props)
+	comp.tab_bar_emit(&draw_list, &res, props)
 
 	item := res.items[0]
 	testing.expect(t, ui.box_rect(item.status_box)[2] > 0, "done tab must have non-empty status box")

@@ -108,6 +108,7 @@ tab_bar_view_props :: proc(
 	count := _resolve_tab_item_props(layout, tabs, mux, items_buf)
 	group_count := tab_group_label_props(tabs, mux, groups_buf)
 	comp.group_leads(groups_buf[:group_count], count, layout.metrics.scale, metrics_text_measure(&layout.metrics), &layout.tab_leads)
+	layout.tab_trailing_pad = comp.group_trailing_pad(groups_buf[:group_count], count, layout.metrics.scale)
 	layout_tab_bar_clamp_scroll(layout, len(tabs.entries), pill_w)
 
 	pill_label := session_pill_label(sessions, pill_buf[:]) if pill_buf != nil else ""

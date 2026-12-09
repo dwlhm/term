@@ -58,7 +58,7 @@ test_tabs_lifecycle :: proc(t: ^testing.T) {
 	props, props_ok := feature.tabs_manager_tab_bar_props(&tm, &items_buf)
 	testing.expect(t, props_ok, "Tab bar props expected")
 	resolved := comp.tab_bar_resolve(&scene, props)
-	comp.tab_bar_emit(&dl, resolved, props)
+	comp.tab_bar_emit(&dl, &resolved, props)
 	rep := ui.ui_verify_scene(&scene)
 	testing.expectf(t, rep.ok, "Tab bar scene verify failed: %s", string(rep.first_error[:rep.first_error_len]))
 	testing.expect(t, len(dl.commands) > 0, "Draw list commands expected for tabs")

@@ -141,7 +141,7 @@ chrome_view_build_draw_list :: proc(
 	pill_buf: [64]u8
 	if tprops, tok := tab_bar_view_props(layout, tabs, cmd_center, sessions, &tab_items_buf, &tab_groups_buf, &pill_buf, mux); tok {
 		cv.resolved_tabs = comp.tab_bar_resolve(&cv.scene, tprops)
-		comp.tab_bar_emit(&cv.draw_list, cv.resolved_tabs, tprops)
+		comp.tab_bar_emit(&cv.draw_list, &cv.resolved_tabs, tprops)
 	}
 
 	// 3b. Search bar (Cmd+F)

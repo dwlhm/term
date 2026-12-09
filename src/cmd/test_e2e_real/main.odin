@@ -8,7 +8,6 @@ package main
 // 4. In-terminal text selection with mouse drag and Cmd+C clipboard copy.
 // 5. Clean process lifecycle, SIGHUP child reaping, and zero memory leaks.
 
-import "base:runtime"
 import "core:fmt"
 import "core:os"
 import "core:strings"
@@ -226,7 +225,7 @@ main :: proc() {
 	tab_items: [comp.MAX_RESOLVED_TABS]comp.Tab_Item_Props
 	props, _ := tabs_feat.tabs_manager_tab_bar_props(&tm, &tab_items)
 	resolved_tabs := comp.tab_bar_resolve(&scene, props)
-	comp.tab_bar_emit(&dl, resolved_tabs, props)
+	comp.tab_bar_emit(&dl, &resolved_tabs, props)
 
 	// 2. User clicks on Tab 1 header to switch back
 	fmt.println("  2. User clicks Tab 1 header to switch active tab")
