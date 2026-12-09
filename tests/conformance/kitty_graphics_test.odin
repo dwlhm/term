@@ -483,7 +483,7 @@ KITTY_GRAPHICS_CASES := [?]Case{
 	 run = proc(c: ^Ctx) -> bool {
 		r_t := ask(c, apc("a=q,i=40,e=T,U=1,C=1"))
 		r_unsup := ask(c, apc("a=q,i=41,e=T,f=42,C=7"))
-		r_bad_act := ask(c, apc("a=q,i=42,e=c,r=1"))
+		r_bad_act := ask(c, apc("a=q,i=42,e=z,r=1"))
 		return strings.has_prefix(r_t, "\x1b_Gi=40,") &&
 			strings.contains(r_t, "e=T") &&
 			strings.contains(r_t, "U=1") &&
@@ -512,6 +512,27 @@ KITTY_GRAPHICS_CASES := [?]Case{
 			strings.contains(r_T, "H=2") && strings.contains(r_T, "V=-3") &&
 			!strings.contains(r_def, "X=") && !strings.contains(r_def, "P=") && !strings.contains(r_def, "H=") &&
 			!strings.contains(r_t, "X=") && !strings.contains(r_t, "P=") && !strings.contains(r_t, "H=")
+	}},
+	{id = "kgp.a=q.feature-e-animation", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Animation": "Clients can detect support for animation by sending feature queries with e=f, e=a and e=c for loading frames, controlling animations and composing frames, respectively."; kitty/graphics.c:1075-1094,1114-1138 (commit d8b932e2)`,
+	 run = proc(c: ^Ctx) -> bool {
+		r_f := ask(c, apc("a=q,i=47,e=f,x=1,y=2,c=1,r=2,z=-1,X=1,Y=255,f=8"))
+		r_a := ask(c, apc("a=q,i=48,e=a,s=2,v=3,r=1,c=2,z=50"))
+		r_c := ask(c, apc("a=q,i=49,e=c,r=1,c=2,x=1,y=2,w=3,h=4,X=5,Y=6,C=1"))
+		r_df := ask(c, apc("a=q,i=50,e=d,d=f"))
+		r_dF := ask(c, apc("a=q,i=51,e=d,d=F"))
+		return strings.contains(r_f, "e=f") && strings.contains(r_f, "x=1") && strings.contains(r_f, "y=2") &&
+			strings.contains(r_f, "c=1") && strings.contains(r_f, "r=2") && strings.contains(r_f, "z=-1") &&
+			strings.contains(r_f, "X=1") && strings.contains(r_f, "Y=255") && !strings.contains(r_f, "f=8") &&
+			strings.has_suffix(r_f, ";OK\x1b\\") &&
+			strings.contains(r_a, "e=a") && strings.contains(r_a, "s=2") && strings.contains(r_a, "v=3") &&
+			strings.contains(r_a, "r=1") && strings.contains(r_a, "c=2") && strings.contains(r_a, "z=50") &&
+			strings.has_suffix(r_a, ";OK\x1b\\") &&
+			strings.contains(r_c, "e=c") && strings.contains(r_c, "r=1") && strings.contains(r_c, "c=2") &&
+			strings.contains(r_c, "x=1") && strings.contains(r_c, "y=2") && strings.contains(r_c, "w=3") &&
+			strings.contains(r_c, "h=4") && strings.contains(r_c, "X=5") && strings.contains(r_c, "Y=6") &&
+			strings.contains(r_c, "C=1") && strings.has_suffix(r_c, ";OK\x1b\\") &&
+			strings.contains(r_df, "e=d") && strings.contains(r_df, "d=f") &&
+			strings.contains(r_dF, "e=d") && strings.contains(r_dF, "d=F")
 	}},
 
 	// --- Display ---------------------------------------------------------
@@ -847,7 +868,78 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		feed(c, apc("a=d,d=N,I=7"))
 		return image(c, id2) == nil && image(c, id1) != nil && placements(c, id1) == 1
 	}},
-	{id = "kgp.d.f-frames", spec = "d=f deletes animation frames", gap = "not implemented", run = nil},
+	{id = "kgp.d.f-frames", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Deleting images": "f or F: Delete animation frames."; kitty/graphics.c:2287-2339,3056-3064 (commit d8b932e2): "uint32_t frame_number = MIN(img->extra_framecnt + 1, g->frame_number); if (!frame_number) frame_number = 1; if (!img->extra_framecnt) return g->delete_action == 'F' ? img : NULL;"; kitty_tests/graphics.py:2147-2178`,
+	 run = proc(c: ^Ctx) -> bool {
+		// 2x1 image with 4 frames: root(10,20,30,255 | 10,20,30,255), f2(red|red), f3(c=2 + green at x=1), f4(blue|blue).
+		px_root :: "ChQe/woUHv8="
+		px_f2   :: "/wAA//8AAP8="
+		px_grn  :: "AP8A/w=="
+		px_f4   :: "AAD//wAA//8="
+		feed(c, apc("a=t,i=1,f=32,s=2,v=1,q=2", px_root))
+		feed(c, apc("a=f,i=1,f=32,s=2,v=1,q=2", px_f2))
+		feed(c, apc("a=f,i=1,c=2,x=1,f=32,s=1,v=1,q=2", px_grn)) // dependent on frame 2: [red, green]
+		feed(c, apc("a=f,i=1,f=32,s=2,v=1,q=2", px_f4))
+		img := image(c, 1)
+		if img == nil || len(img.animation.frames) != 4 do return false
+		bytes_before := kitty(c).total_pixel_bytes
+		ver_before := img.version
+
+		// d=f,r=2 deletes frame 2; frame 3 (now frame 2) keeps its composed [red, green] pixels; storage reclaimed & version bumped.
+		feed(c, apc("a=d,d=f,i=1,r=2,q=2"))
+		if len(img.animation.frames) != 3 do return false
+		if kitty(c).total_pixel_bytes >= bytes_before || img.version == ver_before do return false
+		f2_px := img.animation.frames[1].pixels
+		if len(f2_px) != 8 || f2_px[0] != 255 || f2_px[5] != 255 do return false
+
+		// d=f with r > count clamps to last frame (deletes frame 3 = blue).
+		feed(c, apc("a=d,d=f,i=1,r=99,q=2"))
+		if len(img.animation.frames) != 2 do return false
+		if img.animation.frames[1].pixels[5] != 255 do return false
+
+		// d=f with no r (r=0 -> frame 1) deletes root; frame 2 ([red, green]) becomes root.
+		feed(c, apc("a=d,d=f,i=1,q=2"))
+		if len(img.animation.frames) != 1 do return false
+		if img.animation.frames[0].pixels[0] != 255 || img.animation.frames[0].pixels[5] != 255 do return false
+
+		// d=f on single-frame image keeps the image intact.
+		feed(c, apc("a=d,d=f,i=1,q=2"))
+		if image(c, 1) == nil || len(img.animation.frames) != 1 do return false
+
+		// d=F on single-frame image deletes the entire image and releases storage.
+		feed(c, apc("a=d,d=F,i=1,q=2"))
+		if image(c, 1) != nil || kitty(c).total_pixel_bytes != 0 do return false
+
+		// Also works by image number I=.
+		feed(c, apc("a=t,I=55,f=32,s=1,v=1,q=2", PX_RGBA))
+		feed(c, apc("a=f,I=55,f=32,s=1,v=1,q=2", PX_RED))
+		feed(c, apc("a=d,d=f,I=55,r=2,q=2"))
+		feed(c, apc("a=d,d=F,I=55,q=2"))
+		return kitty(c).total_pixel_bytes == 0
+	}},
+	{id = "kgp.d.f-current-frame", spec = `kitty/graphics.c:2330-2337 (commit d8b932e2): "if (img->current_frame_index > img->extra_framecnt) { img->current_frame_index = img->extra_framecnt; update_current_frame(...); } ... if (img->current_frame_index > removed_index) img->current_frame_index--; else if (img->current_frame_index == removed_index) update_current_frame(...);"; kitty_tests/graphics.py:1977-2007`,
+	 run = proc(c: ^Ctx) -> bool {
+		px_g :: "AP8A/w==" // (0,255,0,255)
+		px_b :: "AAD//w==" // (0,0,255,255)
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA)) // f1: (10,20,30)
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,q=2", PX_RED))  // f2: (255,0,0)
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,q=2", px_g))    // f3: (0,255,0)
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,q=2", px_b))    // f4: (0,0,255)
+		img := image(c, 1)
+		if img == nil do return false
+
+		// Current = frame 3 (idx 2, green); delete frame 3 -> current stays idx 2, now shows successor (blue).
+		feed(c, apc("a=a,i=1,s=1,c=3,q=2"))
+		feed(c, apc("a=d,d=f,i=1,r=3,q=2"))
+		if img.animation.current_frame != 2 || img.pixels[2] != 255 do return false
+
+		// Current = last frame (idx 2, blue); delete last frame (r=3) -> current clamps to idx 1 (red).
+		feed(c, apc("a=d,d=f,i=1,r=3,q=2"))
+		if img.animation.current_frame != 1 || img.pixels[0] != 255 do return false
+
+		// Current = frame 2 (idx 1, red); delete frame 1 (before current) -> current decrements to idx 0 (still red).
+		feed(c, apc("a=d,d=f,i=1,r=1,q=2"))
+		return img.animation.current_frame == 0 && img.pixels[0] == 255 && len(img.animation.frames) == 1
+	}},
 	{id = "kgp.d.keeps-virtual", spec = "only d=i/I/r/R/n/N touch virtual placements", run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
 		feed(c, apc("a=p,U=1,i=1,c=2,r=1,q=2"))
@@ -863,26 +955,75 @@ KITTY_GRAPHICS_CASES := [?]Case{
 	}},
 
 	// --- Animation -------------------------------------------------------
-	{id = "kgp.f.adds-frame", spec = "a=f adds a frame", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.f.adds-frame", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Transferring animation frame data": "To transfer frame data the a=f key must be used in all escape codes. First, to transfer a simple frame that has data for the full image area, the escape codes used are exactly the same as for transferring image data, with the addition of: a=f,i=<image id> or a=f,I=<image number>."; kitty/graphics.c:2081-2138 (commit d8b932e2)`,
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
 		feed(c, apc("a=f,i=1,f=32,s=1,v=1,q=2", PX_RED))
 		img := image(c, 1)
 		return img != nil && len(img.animation.frames) == 2
 	}},
-	{id = "kgp.f.gap", spec = "z on a=f is the frame gap in ms", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.f.by-image-number", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Transferring animation frame data": "with the addition of: a=f,i=<image id> or a=f,I=<image number>."; kitty/graphics.c:3176 (commit d8b932e2)`,
+	 run = proc(c: ^Ctx) -> bool {
+		r1 := ask(c, apc("a=t,I=21,f=32,s=1,v=1", PX_RGBA))
+		rf := ask(c, apc("a=f,I=21,f=32,s=1,v=1", PX_RED))
+		return strings.contains(r1, ",I=21;OK") && strings.contains(rf, ",I=21;OK")
+	}},
+	{id = "kgp.f.gap", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Transferring animation frame data": "while transferring frame data, the frame gap can also be specified using the z key... z=positive number sets the gap to the specified number of milliseconds"; kitty/graphics.c:2124-2126 (commit d8b932e2)`,
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
 		feed(c, apc("a=f,i=1,f=32,s=1,v=1,z=100,q=2", PX_RED))
 		img := image(c, 1)
 		return img != nil && len(img.animation.frames) == 2 && img.animation.frames[1].duration_ms == 100
 	}},
-	{id = "kgp.f.edit-r", spec = "r edits an existing frame instead of adding one", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.f.gap-semantics", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Control data reference": "z: The gap (in milliseconds) of this frame from the next one. A value of zero is ignored. Negative values create a gapless frame. If not specified, frames have a default gap of 40ms. The root frame defaults to zero gap."; kitty/graphics.c:2124-2126,2196 (commit d8b932e2); kitty_tests/graphics.py:2122`,
+	 run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,q=2", PX_RED))         // f2: unspecified z -> 40ms
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,z=0,q=2", PX_RED))     // f3: z=0 ignored -> 40ms
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,z=-5,q=2", PX_RED))    // f4: negative -> gapless (0)
+		feed(c, apc("a=f,i=1,r=2,f=32,s=1,v=1,z=90,q=2", PX_RED))
+		feed(c, apc("a=f,i=1,r=2,f=32,s=1,v=1,z=0,q=2", PX_RED)) // edit z=0 ignored -> stays 90ms
+		img := image(c, 1)
+		return img != nil && len(img.animation.frames) == 4 &&
+			img.animation.frames[0].duration_ms == 0 &&
+			img.animation.frames[1].duration_ms == 90 &&
+			img.animation.frames[2].duration_ms == 40 &&
+			img.animation.frames[3].duration_ms == 0
+	}},
+	{id = "kgp.f.oversize-einval", spec = `kitty/graphics.c:2109-2110 (commit d8b932e2): "if (load_data->width > img->width) ABRT(\"EINVAL\", ...); if (load_data->height > img->height) ABRT(\"EINVAL\", ...);"`,
+	 run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		r_w := ask(c, apc("a=f,i=1,f=32,s=2,v=1", "ChQe/woUHv8="))
+		r_h := ask(c, apc("a=f,i=1,f=32,s=1,v=2", "ChQe/woUHv8="))
+		img := image(c, 1)
+		return strings.contains(r_w, "EINVAL") && strings.contains(r_h, "EINVAL") &&
+			img != nil && len(img.animation.frames) <= 1
+	}},
+	{id = "kgp.f.chunked", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Transferring animation frame data": "To transfer frame data the a=f key must be used in all escape codes."; kitty/graphics.c:3130-3135,3182-3195 (commit d8b932e2); kitty_tests/graphics.py:2294-2338`,
+	 run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		// Subsequent chunk carries a=f without i=.
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,z=77,m=1", "/wAA"))
+		r1 := ask(c, apc("a=f,m=0", "/w=="))
+		// Subsequent chunk carries only m=0.
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,z=88,m=1", "ChQe"))
+		r2 := ask(c, apc("m=0", "/w=="))
+		img := image(c, 1)
+		return r1 == ok_reply(1) && r2 == ok_reply(1) &&
+			img != nil && len(img.animation.frames) == 3 &&
+			img.animation.frames[1].duration_ms == 77 && img.animation.frames[1].pixels[0] == 255 &&
+			img.animation.frames[2].duration_ms == 88 && img.animation.frames[2].pixels[0] == 10
+	}},
+	{id = "kgp.f.edit-r", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Transferring animation frame data": "When specifying the r key the data for an existing frame is edited. The same composition operation as above happens, but now the background canvas is the existing frame itself. r is a 1-based index"; kitty/graphics.c:2194-2235 (commit d8b932e2)`,
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
 		feed(c, apc("a=f,i=1,f=32,s=1,v=1,q=2", PX_RED))
 		feed(c, apc("a=f,i=1,r=2,f=32,s=1,v=1,q=2", PX_RGBA))
 		img := image(c, 1)
-		return img != nil && len(img.animation.frames) == 2
+		return img != nil && len(img.animation.frames) == 2 && img.animation.frames[1].pixels[0] == 10
 	}},
-	{id = "kgp.f.rect-xy", spec = "x/y place the frame data inside the canvas", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.f.rect-xy", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Transferring animation frame data": "If the frame has data for only a part of the image, you can specify the rectangle for it using the x, y, s, v keys"; kitty/graphics.c:2116-2120 (commit d8b932e2)`,
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=2,v=1,q=2", "ChQe/woUHv8="))
 		feed(c, apc("a=f,i=1,f=32,x=1,y=0,s=1,v=1,q=2", PX_RED))
 		img := image(c, 1)
@@ -890,7 +1031,8 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		px := img.animation.frames[1].pixels
 		return len(px) == 8 && px[4] == 255 && px[5] == 0
 	}},
-	{id = "kgp.f.base-c", spec = "c names the frame used as base", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.f.base-c", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Transferring animation frame data": "To use the data from a previous frame, specify the c key which is a 1-based frame number. Thus c=1 refers to the root frame (the base image data), c=2 refers to the second frame and so on."; kitty/graphics.c:2139-2181 (commit d8b932e2)`,
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=2,v=1,q=2", "ChQe/woUHv8="))
 		feed(c, apc("a=f,i=1,c=1,f=32,x=1,y=0,s=1,v=1,q=2", PX_RED))
 		img := image(c, 1)
@@ -898,7 +1040,8 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		px := img.animation.frames[1].pixels
 		return len(px) == 8 && px[0] == 10
 	}},
-	{id = "kgp.f.compose-mode-X", spec = "X=1 overwrites instead of alpha blending", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.f.compose-mode-X", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Transferring animation frame data": "The composition can be of two types, either a simple replacement (X=1) key or a full alpha blend (the default)."; kitty/graphics.c:2123 (commit d8b932e2); kitty_tests/graphics.py:2095-2106`,
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=2,v=1,q=2", "ChQe/woUHv8="))
 		feed(c, apc("a=f,i=1,c=1,X=1,x=1,f=32,s=1,v=1,q=2", "AAAAAA=="))
 		img := image(c, 1)
@@ -906,14 +1049,16 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		px := img.animation.frames[1].pixels
 		return px[0] == 10 && px[3] == 255 && px[7] == 0
 	}},
-	{id = "kgp.f.blend-default", spec = "X=0: a transparent pixel leaves the base visible", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.f.blend-default", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Transferring animation frame data": "The composition can be of two types, either a simple replacement (X=1) key or a full alpha blend (the default)."; kitty/graphics.c:2123 (commit d8b932e2); kitty_tests/graphics.py:2095-2100`,
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
 		feed(c, apc("a=f,i=1,c=1,f=32,s=1,v=1,q=2", "AAAAAA=="))
 		img := image(c, 1)
 		return img != nil && len(img.animation.frames) == 2 && len(img.animation.frames[1].pixels) == 4 &&
 			img.animation.frames[1].pixels[0] == 10
 	}},
-	{id = "kgp.f.background-Y", spec = "Y fills pixels no data covers", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.f.background-Y", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Transferring animation frame data": "To use a background color for the canvas, specify the Y key as a 32-bit RGBA color... The default background color when none is specified is 0 i.e. a black, transparent pixel."; kitty/graphics.c:2127 (commit d8b932e2)`,
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=2,v=1,q=2", "ChQe/woUHv8="))
 		feed(c, apc("a=f,i=1,Y=4278190335,f=32,s=1,v=1,q=2", PX_RED))
 		img := image(c, 1)
@@ -921,7 +1066,8 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		px := img.animation.frames[1].pixels
 		return len(px) == 8 && px[4] == 255 && px[5] == 0 && px[6] == 0 && px[7] == 255
 	}},
-	{id = "kgp.f.key-order", spec = "keys may come before a=", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.f.key-order", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Control data reference": keys in the comma-separated control block may appear in any order regardless of a= position`,
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
 		feed(c, apc("a=f,i=1,f=32,s=1,v=1,q=2", PX_RED))
 		feed(c, apc("r=1,z=250,i=1,a=a,q=2"))
@@ -933,14 +1079,32 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		feed(c, apc("a=d,d=P,x=1,y=1"))
 		return image(c, 1) == nil
 	}},
-	{id = "kgp.a.stop", spec = "a=a s=1 stops the animation", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.a.stop", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Controlling animations": "The animation state is controlled by the s key. s=1 stops the animation."; kitty/graphics.c:2361 (commit d8b932e2)`,
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
 		feed(c, apc("a=f,i=1,f=32,s=1,v=1,q=2", PX_RED))
 		feed(c, apc("a=a,i=1,s=1,q=2"))
 		img := image(c, 1)
 		return img != nil && img.animation.state == .Stopped
 	}},
-	{id = "kgp.a.run", spec = "a=a s=3 runs the animation", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.a.loading-s2", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Controlling animations": "s=2 runs the animation, but in loading mode, in this mode when reaching the last frame, instead of looping, the terminal will wait for the arrival of more frames."; kitty/graphics.c:2362,2407-2408 (commit d8b932e2)`,
+	 run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,z=10,q=2", PX_RED))
+		feed(c, apc("a=a,i=1,r=1,z=10,q=2"))
+		feed(c, apc("a=a,i=1,s=2,c=1,q=2"))
+		img := image(c, 1)
+		if img == nil || img.animation.state != .Loading do return false
+		now := img.animation.last_tick_ms + 50
+		t1 := extension.kitty_animation_tick(img, now)
+		if !t1 || img.animation.current_frame != 1 do return false
+		// At last frame in Loading mode: does not loop back to frame 0, stays .Loading at frame 1.
+		now += 50
+		t2 := extension.kitty_animation_tick(img, now)
+		return !t2 && img.animation.state == .Loading && img.animation.current_frame == 1
+	}},
+	{id = "kgp.a.run", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Controlling animations": "s=3 runs the animation normally, after the last frame, the terminal loops back to the first frame."; kitty/graphics.c:2363 (commit d8b932e2)`,
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
 		feed(c, apc("a=f,i=1,f=32,s=1,v=1,q=2", PX_RED))
 		feed(c, apc("a=a,i=1,s=1,q=2"))
@@ -948,14 +1112,16 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		img := image(c, 1)
 		return img != nil && img.animation.state == .Running
 	}},
-	{id = "kgp.a.current-c", spec = "a=a c makes a frame current", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.a.current-c", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Controlling animations": "To change the current frame, use the c key: <ESC>_Ga=a,i=3,c=7<ESC>\\ This will make the seventh frame in the image with id 3 the current frame."; kitty/graphics.c:2350-2357 (commit d8b932e2)`,
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
 		feed(c, apc("a=f,i=1,f=32,s=1,v=1,q=2", PX_RED))
 		feed(c, apc("a=a,i=1,s=1,c=2,q=2"))
 		img := image(c, 1)
 		return img != nil && img.animation.current_frame == 1
 	}},
-	{id = "kgp.a.loops-v1-infinite", spec = "v=1 loops forever", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.a.loops-v1-infinite", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Controlling animations": "The number of loops can be controlled by the v key. v=0 is ignored (acts as though v was not specified), v=1 is loop infinitely, and any other positive number is loop number - 1 times."; kitty/graphics.c:2378-2381 (commit d8b932e2)`,
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
 		feed(c, apc("a=f,i=1,f=32,s=1,v=1,z=10,q=2", PX_RED))
 		feed(c, apc("a=a,i=1,s=3,v=1,q=2"))
@@ -965,17 +1131,119 @@ KITTY_GRAPHICS_CASES := [?]Case{
 		for _ in 0..<10 { now += 1000; _ = extension.kitty_animation_tick(img, now) }
 		return img.animation.state == .Running
 	}},
-	{id = "kgp.a.gap-r", spec = "a=a r,z changes the gap of frame r", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.a.loops-finite-and-stop-resets", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Controlling animations": "v=0 is ignored (acts as though v was not specified), v=1 is loop infinitely, and any other positive number is loop number - 1 times. Note that stopping the animation resets the loop counter."; kitty/graphics.c:2366-2367,2378-2381 (commit d8b932e2)`,
+	 run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
+		feed(c, apc("a=f,i=1,f=32,s=1,v=1,z=10,q=2", PX_RED))
+		feed(c, apc("a=a,i=1,r=1,z=10,q=2"))
+		feed(c, apc("a=a,i=1,s=3,v=3,q=2")) // 2 loops
+		feed(c, apc("a=a,i=1,v=0,q=2"))     // v=0 ignored -> still 2 loops
+		img := image(c, 1)
+		if img == nil || img.animation.loop_count != 2 do return false
+		now := img.animation.last_tick_ms
+		// 1 full loop (0->1->0) increments current_loop to 1.
+		now += 50; _ = extension.kitty_animation_tick(img, now)
+		now += 50; _ = extension.kitty_animation_tick(img, now)
+		if img.animation.current_loop != 1 || img.animation.state != .Running do return false
+		// Stopping resets loop counter.
+		feed(c, apc("a=a,i=1,s=1,q=2"))
+		return img.animation.state == .Stopped && img.animation.current_loop == 0
+	}},
+	{id = "kgp.a.gap-r", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Controlling animations": "Finally, the gap for frames can be set using the z key... <ESC>_Ga=a,i=7,r=3,z=48<ESC>\\ This sets the gap for the third frame of the image with id 7 to 48 milliseconds."; kitty/graphics.c:2343-2349 (commit d8b932e2)`,
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
 		feed(c, apc("a=f,i=1,f=32,s=1,v=1,q=2", PX_RED))
 		feed(c, apc("a=a,i=1,r=1,z=250,q=2"))
 		img := image(c, 1)
 		return img != nil && len(img.animation.frames) == 2 && img.animation.frames[0].duration_ms == 250
 	}},
-	{id = "kgp.c.compose", spec = "a=c composes a rectangle of one frame onto another", gap = "action c is not implemented", run = proc(c: ^Ctx) -> bool {
+	{id = "kgp.a.missing-enoent", spec = `kitty/graphics.c:3177-3179 (commit d8b932e2): "if (!img) { set_command_failed_response(\"ENOENT\", ...); ret = finish_command_response(g, false); }"`,
+	 run = proc(c: ^Ctx) -> bool {
+		return strings.has_prefix(ask(c, apc("a=a,i=99,s=1")), "\x1b_Gi=99;ENOENT")
+	}},
+	{id = "kgp.c.compose", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Composing animation frames": "To achieve this use the a=c key. The source frame is specified with r=frame number and the destination frame as c=frame number. The size of the rectangle is specified as w=width,h=height pixels. If unspecified, the full image width and height are used."; kitty/graphics.c:2435-2520,3215-3228 (commit d8b932e2)`,
+	 run = proc(c: ^Ctx) -> bool {
 		feed(c, apc("a=t,i=1,f=32,s=1,v=1,q=2", PX_RGBA))
 		feed(c, apc("a=f,i=1,f=32,s=1,v=1,q=2", PX_RED))
-		return strings.has_suffix(ask(c, apc("a=c,i=1,r=1,c=2")), ";OK\x1b\\")
+		feed(c, apc("a=a,i=1,s=1,c=2,q=2")) // frame 2 is current (red)
+		img := image(c, 1)
+		if img == nil do return false
+		ver_before := img.version
+		r := ask(c, apc("a=c,i=1,r=1,c=2"))
+		// Full frame 1 (10,20,30,255) composed onto frame 2; version bumped; active canvas updated.
+		ok_id := r == ok_reply(1) && img.version != ver_before &&
+			img.animation.frames[1].pixels[0] == 10 && img.animation.frames[1].pixels[1] == 20 &&
+			img.pixels[0] == 10 && img.pixels[1] == 20
+		// Also works by image number I=.
+		feed(c, apc("a=t,I=66,f=32,s=1,v=1,q=2", PX_RGBA))
+		feed(c, apc("a=f,I=66,f=32,s=1,v=1,q=2", PX_RED))
+		r_num := ask(c, apc("a=c,I=66,r=1,c=2"))
+		return ok_id && strings.contains(r_num, ",I=66;OK")
+	}},
+	{id = "kgp.c.rect-and-mode", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Composing animation frames": "The offset of the rectangle from the top-left corner for the source frame is specified by the X,Y keys and the destination frame by the x,y keys. The composition operation is specified by the C key with the default being to alpha blend the source rectangle onto the destination rectangle. With C=1 it will be a simple replacement of pixels."; kitty/graphics.c:2451-2494 (commit d8b932e2)`,
+	 run = proc(c: ^Ctx) -> bool {
+		// 2x1 image: frame 1 = [(0,0,0,0) transparent, (255,0,0,255) red]; frame 2 = [(10,20,30,255), (10,20,30,255)].
+		f1 := base64.encode([]u8{0, 0, 0, 0, 255, 0, 0, 255}, allocator = context.temp_allocator)
+		f2 := base64.encode([]u8{10, 20, 30, 255, 10, 20, 30, 255}, allocator = context.temp_allocator)
+		feed(c, apc("a=t,i=1,f=32,s=2,v=1,q=2", f1))
+		feed(c, apc("a=f,i=1,f=32,s=2,v=1,q=2", f2))
+		// Default C=0 (alpha blend): copy src(0,0) transparent onto dst(0,0) -> dst(0,0) unchanged (10,20,30,255).
+		r_blend := ask(c, apc("a=c,i=1,r=1,c=2,w=1,h=1,X=0,Y=0,x=0,y=0"))
+		// Copy src(1,0) red onto dst(1,0).
+		r_rect := ask(c, apc("a=c,i=1,r=1,c=2,w=1,h=1,X=1,Y=0,x=1,y=0"))
+		img := image(c, 1)
+		if img == nil || r_blend != ok_reply(1) || r_rect != ok_reply(1) do return false
+		px := img.animation.frames[1].pixels
+		if px[0] != 10 || px[3] != 255 || px[4] != 255 || px[5] != 0 do return false
+		// C=1 (overwrite): copy src(0,0) transparent onto dst(0,0) -> dst(0,0) becomes transparent (0,0,0,0).
+		r_over := ask(c, apc("a=c,i=1,r=1,c=2,w=1,h=1,X=0,Y=0,x=0,y=0,C=1"))
+		if r_over != ok_reply(1) || px[0] != 0 || px[3] != 0 do return false
+		// Verify C/w/h from a=c did NOT leak into a subsequent a=p (C=0 must advance cursor).
+		feed(c, "\x1b[1;1H")
+		feed(c, apc("a=p,i=1,p=1,c=2,r=1,q=2"))
+		row, col := cursor(c)
+		return row != 0 || col != 0
+	}},
+	{id = "kgp.c.errors", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Composing animation frames" & "Indexed color data": "If the frames or the image are not found the terminal emulator must respond with ENOENT. If the rectangles go out of bounds of the image the terminal must respond with EINVAL."; "Animation and frame composition are not supported for images in these formats."; kitty/graphics.c:2436-2461,3221-3223 (commit d8b932e2); kitty_tests/graphics.py:2226-2235`,
+	 run = proc(c: ^Ctx) -> bool {
+		feed(c, apc("a=t,i=1,f=32,s=2,v=2,q=2", base64.encode([]u8{
+			10, 20, 30, 255, 10, 20, 30, 255,
+			10, 20, 30, 255, 10, 20, 30, 255,
+		}, allocator = context.temp_allocator)))
+		feed(c, apc("a=f,i=1,f=32,s=2,v=2,q=2", base64.encode([]u8{
+			255, 0, 0, 255, 255, 0, 0, 255,
+			255, 0, 0, 255, 255, 0, 0, 255,
+		}, allocator = context.temp_allocator)))
+		feed(c, apc("a=t,i=2,f=8,s=1,v=1,q=2", b64("\x01")))
+		r_no_img := ask(c, apc("a=c,i=99,r=1,c=2"))
+		r_no_src := ask(c, apc("a=c,i=1,r=9,c=2"))
+		r_no_dst := ask(c, apc("a=c,i=1,r=1,c=9"))
+		r_oob_dst := ask(c, apc("a=c,i=1,r=1,c=2,w=2,h=1,x=1,y=0"))
+		r_oob_src := ask(c, apc("a=c,i=1,r=1,c=2,w=1,h=2,X=0,Y=1"))
+		r_ovf_x := ask(c, apc("a=c,i=1,r=1,c=2,x=4294967295"))
+		r_ovf_X := ask(c, apc("a=c,i=1,r=1,c=2,X=4294967295"))
+		r_idx := ask(c, apc("a=c,i=2,r=1,c=1"))
+		return strings.contains(r_no_img, "ENOENT") &&
+			strings.contains(r_no_src, "ENOENT") &&
+			strings.contains(r_no_dst, "ENOENT") &&
+			strings.contains(r_oob_dst, "EINVAL") &&
+			strings.contains(r_oob_src, "EINVAL") &&
+			strings.contains(r_ovf_x, "EINVAL") &&
+			strings.contains(r_ovf_X, "EINVAL") &&
+			strings.contains(r_idx, "EINVAL")
+	}},
+	{id = "kgp.c.same-frame-overlap", spec = `https://sw.kovidgoyal.net/kitty/graphics-protocol/ "Composing animation frames": "If the source and destination frames are the same and the rectangles overlap, the terminal must respond with EINVAL."; kitty/graphics.c:2462-2469 (commit d8b932e2)`,
+	 run = proc(c: ^Ctx) -> bool {
+		// 2x1 image: [red, blue]
+		f1 := base64.encode([]u8{255, 0, 0, 255, 0, 0, 255, 255}, allocator = context.temp_allocator)
+		feed(c, apc("a=t,i=1,f=32,s=2,v=1,q=2", f1))
+		// Same frame, overlapping (full frame onto itself) -> EINVAL.
+		r_ov := ask(c, apc("a=c,i=1,r=1,c=1"))
+		// Same frame, non-overlapping: src(0,0) 1x1 red -> dst(1,0) -> OK, pixel 1 becomes red.
+		r_ok := ask(c, apc("a=c,i=1,r=1,c=1,w=1,h=1,X=0,Y=0,x=1,y=0,C=1"))
+		img := image(c, 1)
+		return strings.contains(r_ov, "EINVAL") && r_ok == ok_reply(1) &&
+			img != nil && len(img.pixels) == 8 && img.pixels[4] == 255 && img.pixels[6] == 0
 	}},
 }
 

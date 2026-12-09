@@ -366,7 +366,9 @@ _kitty_parse_ctrl_params :: proc(state: ^Kitty_Extension, ctrl_str: string) -> (
 		case 'o': if len(v) > 0 do state.current_compression = v[0]
 		case 't': if len(v) > 0 do state.current_medium = v[0]
 		case 'd': if len(v) > 0 do state.current_delete = v[0]
-		case 'C': state.current_cursor_move = _parse_int_val(v)
+		case 'C':
+			if state.current_action == 'c' do state.current_composition = u8(_parse_int_val(v))
+			else do state.current_cursor_move = _parse_int_val(v)
 		case 'U': state.current_virtual = _parse_int_val(v)
 		case 'i': state.current_id = u32(_parse_int_val(v))
 		case 'I': state.current_image_number = u32(_parse_int_val(v))
@@ -381,13 +383,13 @@ _kitty_parse_ctrl_params :: proc(state: ^Kitty_Extension, ctrl_str: string) -> (
 			else do state.current_height = _parse_int_val(v)
 		case 'c':
 			switch state.current_action {
-			case 'f': state.current_base_frame = _parse_int_val(v)
+			case 'f', 'c': state.current_base_frame = _parse_int_val(v)
 			case 'a': state.current_frame_num = _parse_int_val(v)
 			case: state.current_cols = _parse_int_val(v)
 			}
 		case 'r':
 			switch state.current_action {
-			case 'f': state.current_frame_num = _parse_int_val(v)
+			case 'f', 'c', 'd': state.current_frame_num = _parse_int_val(v)
 			case 'a': state.current_edit_frame = _parse_int_val(v)
 			case: state.current_rows = _parse_int_val(v)
 			}

@@ -482,10 +482,10 @@ _kitty_handle_feature_query :: proc(state: ^Kitty_Extension, ctrl_str: string, t
 	b := strings.builder_make(context.temp_allocator)
 	fmt.sbprintf(&b, "\x1b_Gi=%d", qid)
 
-	// Actions Term supports: t, T, q, p, d, f, a (not c: frame compose).
+	// Actions Term supports: t, T, q, p, d, f, a, c.
 	supported_action := false
 	switch feat {
-	case 't', 'T', 'q', 'p', 'd', 'f', 'a': supported_action = true
+	case 't', 'T', 'q', 'p', 'd', 'f', 'a', 'c': supported_action = true
 	}
 	if supported_action {
 		fmt.sbprintf(&b, ",e=%c", feat)
@@ -567,7 +567,7 @@ _kitty_handle_feature_query :: proc(state: ^Kitty_Extension, ctrl_str: string, t
 				case 'd':
 					if len(v) > 0 {
 						switch v[0] | 0x20 {
-						case 'a', 'i', 'n', 'c', 'p', 'q', 'r', 'x', 'y', 'z':
+						case 'a', 'i', 'n', 'c', 'f', 'p', 'q', 'r', 'x', 'y', 'z':
 							fmt.sbprintf(&b, ",d=%c", v[0])
 						}
 					}
@@ -589,6 +589,14 @@ _kitty_handle_feature_query :: proc(state: ^Kitty_Extension, ctrl_str: string, t
 				case 'z':
 					sv := _parse_signed_val(v)
 					if sv != 0 do fmt.sbprintf(&b, ",z=%d", sv)
+				}
+			case 'c':
+				switch k {
+				case 'r', 'c', 'x', 'y', 'w', 'h', 'X', 'Y':
+					iv := _parse_int_val(v)
+					if iv > 0 do fmt.sbprintf(&b, ",%c=%d", k, iv)
+				case 'C':
+					if _parse_int_val(v) == 1 do strings.write_string(&b, ",C=1")
 				}
 			}
 		}
@@ -653,6 +661,7 @@ kitty_graphics_handle_apc :: proc(ext: ^Terminal_Extension, payload: []u8, term:
 			cell_x = state.current_src_x,
 			cell_y = state.current_src_y,
 			img_num = state.current_image_number,
+			frame_num = state.current_frame_num,
 		)
 		_kitty_reply_ok(state, term, img_id)
 		_kitty_reset_ctrl_state(state)
@@ -686,9 +695,31 @@ kitty_graphics_handle_apc :: proc(ext: ^Terminal_Extension, payload: []u8, term:
 		}
 		return true
 	case 'a':
-		img := _kitty_find_image(state, img_id) if img_id > 0 else _kitty_find_image_by_number(state, state.current_image_number)
-		if img != nil do _kitty_handle_anim_ctrl(state, img)
-		_kitty_reply_ok(state, term, img.id if img != nil else img_id)
+		if img_id > 0 || state.current_image_number > 0 {
+			img := _kitty_find_image(state, img_id) if img_id > 0 else _kitty_find_image_by_number(state, state.current_image_number)
+			if img == nil {
+				_kitty_respond_error(state, term, img_id, .Not_Found)
+			} else {
+				_kitty_handle_anim_ctrl(state, img)
+				_kitty_reply_ok(state, term, img.id)
+			}
+		}
+		_kitty_reset_ctrl_state(state)
+		return true
+	case 'c':
+		if img_id > 0 || state.current_image_number > 0 {
+			img := _kitty_find_image(state, img_id) if img_id > 0 else _kitty_find_image_by_number(state, state.current_image_number)
+			if img == nil {
+				_kitty_respond_error(state, term, img_id, .Not_Found)
+			} else {
+				err := _kitty_handle_compose(state, img)
+				if err != .None {
+					_kitty_respond_error(state, term, img.id, err)
+				} else {
+					_kitty_reply_ok(state, term, img.id)
+				}
+			}
+		}
 		_kitty_reset_ctrl_state(state)
 		return true
 	case 't', 'T':

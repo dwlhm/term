@@ -415,7 +415,7 @@ _kitty_delete_image_slot :: proc(state: ^Kitty_Extension, img: ^Kitty_Image) {
 // placements and keeps the image data; upper case also frees an image that
 // no placement uses any more. cell_x/cell_y are the 1-based x=/y= keys (an id
 // range for d=r). Virtual (Unicode placeholder) placements are only removed
-// by d=i/I/r/R/n/N. d=f/F is not supported and does nothing.
+// by d=i/I/r/R/n/N. d=f/F deletes animation frames (frame_num = r=).
 _kitty_handle_delete :: proc(
 	state: ^Kitty_Extension,
 	img_id: u32,
@@ -425,11 +425,19 @@ _kitty_handle_delete :: proc(
 	cell_x := 0,
 	cell_y := 0,
 	img_num: u32 = 0,
+	frame_num := 0,
 ) {
 	if state == nil do return
 	mode := del_mode if del_mode != 0 else 'a'
 	upper := mode >= 'A' && mode <= 'Z'
 	touched: [MAX_KITTY_IMAGES]bool
+
+	// Animation frames (d=f/F): deletes 1-based frame r (d=F frees image if no extra frames).
+	if mode | 0x20 == 'f' {
+		_kitty_handle_delete_frame(state, img_id, img_num, frame_num, free_empty = upper)
+		_kitty_prune_orphaned_relatives(state)
+		return
+	}
 
 	// By image number (d=n/N): acts only on the newest image with number I.
 	if mode | 0x20 == 'n' {

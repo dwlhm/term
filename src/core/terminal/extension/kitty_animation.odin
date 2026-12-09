@@ -45,7 +45,7 @@ _kitty_ensure_anim_initialized :: proc(state: ^Kitty_Extension, img: ^Kitty_Imag
 			copy(base_px, img.pixels)
 			append(&img.animation.frames, Kitty_Frame{
 				frame_num   = 1,
-				duration_ms = 40,
+				duration_ms = 0, // spec: "The root frame defaults to zero gap."
 				pixels      = base_px,
 				width       = img.width,
 				height      = img.height,
@@ -70,6 +70,10 @@ _kitty_handle_frame :: proc(
 ) -> (ok: bool) {
 	if state == nil || img == nil || len(pixels) == 0 do return false
 	defer delete(pixels, state.allocator)
+	if w > img.width || h > img.height {
+		_kitty_respond_error(state, term, img.id, .Invalid_Request)
+		return false
+	}
 	_kitty_ensure_anim_initialized(state, img)
 
 	size := img.width * img.height * 4
@@ -132,14 +136,16 @@ _kitty_gap :: proc(z: int) -> int {
 // clipped to it: straight alpha "over", or a plain copy when overwrite.
 @(private = "file")
 _kitty_compose :: proc(canvas: []u8, cw, ch: int, src: []u8, sw, sh, x, y: int, overwrite: bool) {
+	if cw <= 0 || ch <= 0 || sw <= 0 || sh <= 0 do return
+	if i64(len(canvas)) < i64(cw) * i64(ch) * 4 || i64(len(src)) < i64(sw) * i64(sh) * 4 do return
 	for row in 0..<sh {
-		cy := y + row
-		if cy < 0 || cy >= ch do continue
+		cy := i64(y) + i64(row)
+		if cy < 0 || cy >= i64(ch) do continue
 		for col in 0..<sw {
-			cx := x + col
-			if cx < 0 || cx >= cw do continue
+			cx := i64(x) + i64(col)
+			if cx < 0 || cx >= i64(cw) do continue
 			s := src[(row * sw + col) * 4:][:4]
-			d := canvas[(cy * cw + cx) * 4:][:4]
+			d := canvas[(int(cy) * cw + int(cx)) * 4:][:4]
 			if overwrite || s[3] == 255 {
 				copy(d, s)
 				continue
@@ -155,12 +161,134 @@ _kitty_compose :: proc(canvas: []u8, cw, ch: int, src: []u8, sw, sh, x, y: int, 
 	}
 }
 
+// _kitty_handle_compose runs a=c (spec, "Composing animation frames"; kitty/graphics.c:2435-2520).
+// Composes a w×h rectangle from source frame r at (X, Y) onto destination frame c at (x, y),
+// alpha-blended (C=0) or overwritten (C=1). All rect bounds are checked in i64 before indexing.
+_kitty_handle_compose :: proc(state: ^Kitty_Extension, img: ^Kitty_Image) -> Kitty_Error_Code {
+	if state == nil || img == nil do return .Not_Found
+	if img.is_indexed do return .Invalid_Request
+
+	total_frames := len(img.animation.frames) if len(img.animation.frames) > 0 else 1
+	src_num := state.current_frame_num
+	dst_num := state.current_base_frame
+	if src_num < 1 || src_num > total_frames || dst_num < 1 || dst_num > total_frames {
+		return .Not_Found
+	}
+
+	img_w := i64(img.width)
+	img_h := i64(img.height)
+	if img_w <= 0 || img_h <= 0 do return .Invalid_Request
+
+	w := i64(state.current_src_w) if state.current_src_w > 0 else img_w
+	h := i64(state.current_src_h) if state.current_src_h > 0 else img_h
+	dst_x := i64(state.current_src_x)
+	dst_y := i64(state.current_src_y)
+	src_x := i64(state.current_offset_x)
+	src_y := i64(state.current_offset_y)
+
+	if w <= 0 || h <= 0 || dst_x < 0 || dst_y < 0 || src_x < 0 || src_y < 0 do return .Invalid_Request
+	if dst_x + w > img_w || dst_y + h > img_h do return .Invalid_Request
+	if src_x + w > img_w || src_y + h > img_h do return .Invalid_Request
+
+	if src_num == dst_num {
+		x_overlaps := max(src_x, dst_x) < min(src_x, dst_x) + w
+		y_overlaps := max(src_y, dst_y) < min(src_y, dst_y) + h
+		if x_overlaps && y_overlaps do return .Invalid_Request
+	}
+
+	_kitty_ensure_anim_initialized(state, img)
+	src_idx := src_num - 1
+	dst_idx := dst_num - 1
+	if src_idx >= len(img.animation.frames) || dst_idx >= len(img.animation.frames) {
+		return .Out_Of_Space
+	}
+
+	src_px := img.animation.frames[src_idx].pixels
+	dst_px := img.animation.frames[dst_idx].pixels
+	need_bytes := img_w * img_h * 4
+	if i64(len(src_px)) < need_bytes || i64(len(dst_px)) < need_bytes do return .Invalid_Request
+
+	overwrite := state.current_composition == 1
+	stride := int(img_w)
+	rw, rh := int(w), int(h)
+	sx0, sy0 := int(src_x), int(src_y)
+	dx0, dy0 := int(dst_x), int(dst_y)
+
+	for row in 0 ..< rh {
+		for col in 0 ..< rw {
+			s := src_px[((sy0 + row) * stride + (sx0 + col)) * 4:][:4]
+			d := dst_px[((dy0 + row) * stride + (dx0 + col)) * 4:][:4]
+			if overwrite || s[3] == 255 {
+				copy(d, s)
+				continue
+			}
+			if s[3] == 0 do continue
+			sa, da := u32(s[3]), u32(d[3])
+			out_a := sa + da * (255 - sa) / 255
+			for k in 0 ..< 3 {
+				d[k] = u8((u32(s[k]) * sa + u32(d[k]) * da * (255 - sa) / 255) / max(out_a, 1))
+			}
+			d[3] = u8(out_a)
+		}
+	}
+
+	if dst_idx == img.animation.current_frame do _kitty_apply_active_frame(img)
+	_kitty_bump(state, img)
+	img.gpu_dirty = true
+	return .None
+}
+
+// _kitty_handle_delete_frame runs a=d with d=f/F (kitty/graphics.c:2287-2339,3056-3064).
+// Deletes 1-based frame r (r=0 -> 1; r > count -> last). When only the root frame
+// remains, d=f is a no-op and d=F deletes the entire image and its placements.
+_kitty_handle_delete_frame :: proc(state: ^Kitty_Extension, img_id, img_num: u32, frame_num: int, free_empty: bool) {
+	if state == nil || (img_id == 0 && img_num == 0) do return
+	img := _kitty_find_image(state, img_id) if img_id > 0 else _kitty_find_image_by_number(state, img_num)
+	if img == nil do return
+
+	if len(img.animation.frames) <= 1 {
+		if free_empty {
+			for &pl in state.placements {
+				if pl.is_active && pl.image_id == img.id do pl.is_active = false
+			}
+			_kitty_delete_image_slot(state, img)
+		}
+		return
+	}
+
+	target := min(len(img.animation.frames), frame_num)
+	if target <= 0 do target = 1
+	removed_idx := target - 1
+
+	victim := &img.animation.frames[removed_idx]
+	if len(victim.pixels) > 0 {
+		_kitty_account_release(state, len(victim.pixels))
+		delete(victim.pixels, state.allocator)
+	}
+	ordered_remove(&img.animation.frames, removed_idx)
+	for &f, i in img.animation.frames do f.frame_num = i + 1
+
+	if img.animation.current_frame >= len(img.animation.frames) {
+		img.animation.current_frame = len(img.animation.frames) - 1
+		_kitty_apply_active_frame(img)
+	} else if img.animation.current_frame > removed_idx {
+		img.animation.current_frame -= 1
+	} else if img.animation.current_frame == removed_idx {
+		_kitty_apply_active_frame(img)
+	}
+
+	_kitty_bump(state, img)
+	img.gpu_dirty = true
+}
+
 _kitty_handle_anim_ctrl :: proc(state: ^Kitty_Extension, img: ^Kitty_Image) {
 	if state == nil || img == nil do return
 	defer _kitty_bump(state, img) // how it plays is part of the definition
 	if state.current_anim_state >= 1 && state.current_anim_state <= 3 {
 		img.animation.state = Kitty_Anim_State(state.current_anim_state)
-		if img.animation.state == .Running && img.animation.last_tick_ms == 0 {
+		if img.animation.state == .Stopped {
+			img.animation.current_loop = 0
+		} else if img.animation.last_tick_ms == 0 {
 			img.animation.last_tick_ms = time.to_unix_nanoseconds(time.now()) / 1_000_000
 		}
 	}
@@ -194,7 +322,7 @@ _kitty_apply_active_frame :: proc(img: ^Kitty_Image) {
 }
 
 kitty_animation_tick :: proc(img: ^Kitty_Image, now_ms: i64) -> bool {
-	if img == nil || img.animation.state != .Running || len(img.animation.frames) <= 1 {
+	if img == nil || (img.animation.state != .Running && img.animation.state != .Loading) || len(img.animation.frames) <= 1 {
 		return false
 	}
 	cur_idx := img.animation.current_frame
@@ -205,9 +333,9 @@ kitty_animation_tick :: proc(img: ^Kitty_Image, now_ms: i64) -> bool {
 
 	if now_ms - img.animation.last_tick_ms < dur do return false
 
-	img.animation.last_tick_ms = now_ms
 	next_idx := cur_idx + 1
 	if next_idx >= len(img.animation.frames) {
+		if img.animation.state == .Loading do return false
 		next_idx = 0
 		if img.animation.loop_count > 0 {
 			img.animation.current_loop += 1
@@ -217,6 +345,7 @@ kitty_animation_tick :: proc(img: ^Kitty_Image, now_ms: i64) -> bool {
 			}
 		}
 	}
+	img.animation.last_tick_ms = now_ms
 
 	img.animation.current_frame = next_idx
 	_kitty_apply_active_frame(img)

@@ -234,7 +234,7 @@ side of 95). The other rows stay a map.
 
 | pass | gap | none | n/a | total |
 |---|---|---|---|---|
-| 35 | 19 | 38 | 4 | 96 |
+| 36 | 18 | 38 | 4 | 96 |
 
 | # | Feature | Status | Evidence |
 |---|---|---|---|
@@ -252,7 +252,7 @@ side of 95). The other rows stay a map.
 | 12 | DECLRMM (mode 69) | gap | esctest DECSET_DECLRMM_Tests 4/5; margins also fail CR/BS/NEL/CBT esctests (Core notes) |
 | 13 | UTF-8 mouse (?1005) | gap | `mouse.1005.utf8` |
 | 14 | Kitty keyboard protocol | pass | `kkp.*` 86/86: push/pop/query/set-modes, `kkp.push-full-evicts-oldest`, `kkp.screens-separate`; flags in rows 65-69 |
-| 15 | Kitty graphics protocol | pass | `kgp.*` 118/122; sub-rows below carry the gaps |
+| 15 | Kitty graphics protocol | pass | `kgp.*` 132/134; sub-rows below carry the gaps |
 | 16 | Sixel graphics | pass | `sixel.*` 11/15 (gaps: `decsdm-80`, `xtsmgraphics`, `1070-private-registers`; `p2-default-fills` by decision) |
 | 17 | Hyperlinks (OSC 8) | pass | `osc8.*` |
 | 18 | Text reflow on resize | none | reflow has unit tests (`prompt_resize_test.odin`), no conformance case |
@@ -309,7 +309,7 @@ side of 95). The other rows stay a map.
 | 69 | Kitty keyboard flag 16 | pass | `kkp.16.text`, `kkp.16.shifted-text`, `kkp.16.keypad-text`, `kkp.16.no-control-text`, `kkp.16.layout-text` |
 | 70 | Kitty graphics: transmit | gap | `kgp.t.indexed-redraw` |
 | 71 | Kitty graphics: display | gap | `kgp.p.relative-virtual-parent` (`kgp.p.cell-offset*` and non-virtual `kgp.p.relative*` pass) |
-| 72 | Kitty graphics: animation | gap | `kgp.c.compose`, `kgp.d.f-frames` |
+| 72 | Kitty graphics: animation | pass | `kgp.f.*`, `kgp.a.*`, `kgp.c.*`, `kgp.d.f-*`, `kgp.a=q.feature-e-animation` |
 | 73 | Kitty graphics: Unicode placeholders | pass | `kgp.U.virtual` |
 | 74 | OSC 52 clipboard read | gap | `osc52.read-refused`: Term refuses reads; whether to allow them (with consent) is a product decision |
 | 75 | Special colour (OSC 5) | none | see `docs/BUG_BACKLOG.md` F5 |
@@ -373,3 +373,14 @@ attributes through XTREPORTSGR (xterm only).
   bindings and uses `map ... send_text <modes>` (`normal`, `application`,
   `kitty`, `all`). `Alt+Delete` and `Ctrl+Delete` always follow the Kitty
   protocol under any kitty flag; legacy mode (`flags == 0`) is unchanged.
+- Kitty graphics `d=f` / `d=F` frame deletion (decided 2026-12-09): the protocol
+  doc only says *"Delete animation frames"* without specifying which frame or
+  when the image itself is freed. Term follows kitty `kitty/graphics.c:2287-2339,3056-3064`
+  (commit `d8b932e2`): `r` selects the 1-based frame (`r=0` -> frame 1, `r > count`
+  clamps to the last frame); when only the root frame remains, `d=f` is a no-op
+  and `d=F` deletes the image and its placements.
+- Kitty graphics animation replies (`a=a`, `a=f`; decided 2026-12-09): kitty
+  `kitty/graphics.c:3197-3199` sends no `OK` on `a=a` (only `ENOENT` if the image
+  is missing) and `graphics.c:1167` appends `,r=<frame>` on `a=f` `OK` replies.
+  Term answers `ENOENT` on missing image for `a=a` and keeps its existing `OK`
+  reply format (`i=<id>;OK`) on `a=a` and `a=f` when `i`/`I` is given and `q=0`.
