@@ -5,11 +5,18 @@ package feature_session_api
 // Pure, synchronous, and non-blocking under the hood using packages/ipc.
 
 import "core:time"
+import decimal "../../../packages/decimal"
 import ipc "../../../packages/ipc"
 import proto "../session_proto"
 import ss "../../../packages/state_sync"
 
 DEFAULT_TIMEOUT :: 3 * time.Second
+
+// api_parse_id reads a session id: a decimal u32, never 0 (no session has id 0).
+api_parse_id :: proc(s: string) -> (id: u32, ok: bool) {
+	id, ok = decimal.parse_u32(s)
+	return id, ok && id > 0
+}
 
 // api_open connects an ipc.Client to the session core.
 // If start is true, starts the core if none is running.

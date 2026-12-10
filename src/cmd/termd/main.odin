@@ -1,0 +1,15 @@
+package termd
+
+// termd: the owner's binary (docs/SPEC.md §2). Run as term-core, term-holder
+// or term-history (hard links to it, see session_proto/spawn.odin) it is that
+// tier; otherwise it runs the owner verbs.
+
+import "core:os"
+
+import cli "../../app/cli"
+import client_feat "../../features/session_client"
+
+main :: proc() {
+	if handled, code := client_feat.client_tier_main(os.args); handled do os.exit(code)
+	os.exit(cli.app_cli_termd(os.args[1:]))
+}

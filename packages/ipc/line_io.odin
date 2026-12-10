@@ -23,7 +23,7 @@ _line_accept :: proc(data: rawptr, fd: posix.FD) {
 		if !ok do break
 		sl.fd, sl.src, sl.in_len, sl.taken = fd, id, 0, false
 		if busy >= ln.max_peers {
-			_line_answer(&sl, "err busy\n")
+			_line_answer(&sl, LINE_BUSY_REPLY)
 			return
 		}
 		_line_set_state(&sl, .Reading, ln.hello_ms)

@@ -56,6 +56,7 @@ done
 if [ "$UNINSTALL" = true ]; then
     echo "Uninstalling Term from ${DESTDIR}${PREFIX}..."
     rm -f "${DESTDIR}${PREFIX}/bin/term" "${DESTDIR}${PREFIX}/bin/termd" "${DESTDIR}${PREFIX}/bin/termctl"
+    rm -f "${DESTDIR}${PREFIX}/bin/term-core" "${DESTDIR}${PREFIX}/bin/term-holder" "${DESTDIR}${PREFIX}/bin/term-history"
     rm -f "${DESTDIR}${PREFIX}/share/applications/term.desktop"
     rm -f "${DESTDIR}${PREFIX}/share/icons/hicolor/512x512/apps/term.png"
     rm -f "${DESTDIR}${PREFIX}/share/icons/hicolor/scalable/apps/term.svg"
@@ -127,11 +128,21 @@ fi
 
 echo "Installing Term to ${DESTDIR}${PREFIX}..."
 
-# 1. Binary & multi-call symlinks
+# 1. Binaries (termd and termctl sit beside term) and the tier helpers: hard
+#    links to termd (src/features/session_proto/spawn.odin)
+BIN_DIR="$(dirname "$BIN_SRC")"
 install -d "${DESTDIR}${PREFIX}/bin"
 install -m 755 "$BIN_SRC" "${DESTDIR}${PREFIX}/bin/term"
-ln -sf term "${DESTDIR}${PREFIX}/bin/termd"
-ln -sf term "${DESTDIR}${PREFIX}/bin/termctl"
+for bin in termd termctl; do
+    if [ ! -f "$BIN_DIR/$bin" ]; then
+        echo "Error: $bin binary not found in $BIN_DIR" >&2
+        exit 1
+    fi
+    install -m 755 "$BIN_DIR/$bin" "${DESTDIR}${PREFIX}/bin/$bin"
+done
+for helper in term-core term-holder term-history; do
+    ln -f "${DESTDIR}${PREFIX}/bin/termd" "${DESTDIR}${PREFIX}/bin/$helper"
+done
 
 # 2. Desktop entry
 install -d "${DESTDIR}${PREFIX}/share/applications"

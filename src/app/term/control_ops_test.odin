@@ -11,6 +11,7 @@ import proto "../../features/session_proto"
 import plat_ipc "../../../packages/ipc"
 import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"
+import ctrl_feat "../../features/control"
 
 @(private = "file")
 ctl_socket_counter: int
@@ -95,7 +96,7 @@ Client_Arg :: struct {
 
 @(private = "file")
 client_thread :: proc(a: ^Client_Arg) {
-	r, e := app_control_request(a.at, a.line, a.out)
+	r, e := ctrl_feat.control_request(a.at, a.line, a.out)
 	a.result.reply = r
 	a.result.err = e
 	a.result.done = true

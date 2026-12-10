@@ -40,10 +40,11 @@ make_exe :: proc(t: ^testing.T, path: string, mode := posix.mode_t{.IRUSR, .IWUS
 	testing.expect_value(t, posix.chmod(strings.clone_to_cstring(path, context.temp_allocator), mode), posix.result.OK)
 }
 
+// resolve: as a binary that dispatches tiers itself (termd).
 @(private = "file")
-resolve :: proc(exe, argv0: string) -> string {
+resolve :: proc(exe, argv0: string, self_dispatches := true) -> string {
 	buf: [1024]u8
-	return strings.clone(proto.tier_exe_of(buf[:], exe, argv0), context.temp_allocator)
+	return strings.clone(proto.tier_exe_of(buf[:], exe, argv0, self_dispatches), context.temp_allocator)
 }
 
 @test
@@ -106,4 +107,17 @@ test_tier_exe_skips_non_executable_helper :: proc(t: ^testing.T) {
 @test
 test_tier_exe_unknown_exe :: proc(t: ^testing.T) {
 	testing.expect_value(t, resolve("", proto.TIER_CORE_ARGV0), "")
+}
+
+// termctl, term and test binaries do not dispatch tiers: they start a tier
+// from its helper (a copy of termd) and never run themselves as one.
+@test
+test_tier_exe_non_dispatcher_takes_only_a_helper :: proc(t: ^testing.T) {
+	d := real_dir(t)
+	defer os.remove_all(d)
+	make_exe(t, fmt.tprintf("%s/bin/termctl", d))
+	make_exe(t, fmt.tprintf("%s/bin/term-core", d))
+	exe := fmt.tprintf("%s/bin/termctl", d)
+	testing.expect_value(t, resolve(exe, proto.TIER_CORE_ARGV0, self_dispatches = false), fmt.tprintf("%s/bin/term-core", d))
+	testing.expect_value(t, resolve(exe, proto.TIER_HISTORY_ARGV0, self_dispatches = false), "")
 }

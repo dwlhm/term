@@ -26,7 +26,7 @@ Interacting with another session uses non-invasive reading and atomic sending:
 - `termctl tell [id|name] "task"` asks a session and waits for its answer; a
   worker there takes it with `termctl next` and ends it with
   `termctl answer <request> "result"` (no worker waiting: rejected, exit 5).
-- `term split <right|down> [id]` and `term tab [id]` control GUI window layout.
+- `term view|group|tab|pane …` control the window layout of the running Term.app over its local `ctl.sock` (`term --help`).
 - `termctl run <program>` runs a term program (a Lua file returning `term.program{…}`); `termctl program ls` lists them.
 - `termd status`, `termd grant ls`, `termd kick <client>`, and `termd stop --all` manage the local daemon and clients.
 - Named grants live in the owner's config dir (`$XDG_CONFIG_HOME/term/grants`, default `~/.config/term/grants`) as Lua `term.contract{}` files (dir 0700, file 0600): `termd grant allow <nama> [--class k] [--for d | --always] [--replace] [--session id... | --unlink-session id...]` asks the OS to authenticate before writing, `termd grant check [--json] [file.lua]...` evaluates them, and `termd grant remove <nama>` deletes one without auth. `termd grant ls [--json]` shows both connected clients and these files. Without flags `allow` grants `observe:sessions=any` for 24h; `--always` omits the deadline.
@@ -43,14 +43,6 @@ Interacting with another session uses non-invasive reading and atomic sending:
   client; term-contrib `clients/sync_tty.py` renders such a link when the client has handed it a
   socket. Exits 0 pipe/core ended · 1 grant or core missing · 2 bad argument or broken grant ·
   5 forbidden or expired. All decisions appear in `termd grant log`.
-- A second key may expose the layout channel: `command="termctl guest laptop-b --layout",no-pty,…`
-  in `authorized_keys` reads one control request per stdin line and writes the reply to stdout.
-  The bridge accepts only `group`/`tab` verbs, prefixes every line with `as=laptop-b`, and refuses
-  the same principal from stdin. Term.app keeps one group per principal (G-L5): a second
-  `group new` is Busy, and a guest cannot rename, close, or move another principal's group or tab.
-  `tab new -- cmd` creates the session on a core link narrowed to the grant first (so spawn is
-  denied without a spawn class, G-L6); its id is printed even when Term.app is unreachable (A-I1).
-  `termctl guest --help` lists both forced-command forms.
 - `term client attach ssh:server <id>` shows a session of another machine (term installed there,
   a `term transport stdio` forced command in its `authorized_keys`); `term client connect ssh:server`
   gives a shell where every `termctl` command reaches it. The ssh helper is `term-adapter-ssh` from

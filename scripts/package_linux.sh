@@ -116,11 +116,21 @@ mkdir -p "$STAGING_DIR/bin"
 mkdir -p "$STAGING_DIR/assets"
 mkdir -p "$OUT_DIR"
 
-# Copy binary & multi-call symlinks
+# Copy the binaries (termd and termctl are built beside term) and the tier
+# helpers: hard links to termd (src/features/session_proto/spawn.odin)
+BIN_DIR="$(dirname "$TARGET")"
 cp "$TARGET" "$STAGING_DIR/bin/term"
-chmod 755 "$STAGING_DIR/bin/term"
-ln -sf term "$STAGING_DIR/bin/termd"
-ln -sf term "$STAGING_DIR/bin/termctl"
+for bin in termd termctl; do
+    if [ ! -f "$BIN_DIR/$bin" ]; then
+        echo "Error: binary '$BIN_DIR/$bin' not found (make term builds it)" >&2
+        exit 1
+    fi
+    cp "$BIN_DIR/$bin" "$STAGING_DIR/bin/$bin"
+done
+chmod 755 "$STAGING_DIR/bin/term" "$STAGING_DIR/bin/termd" "$STAGING_DIR/bin/termctl"
+for helper in term-core term-holder term-history; do
+    ln -f "$STAGING_DIR/bin/termd" "$STAGING_DIR/bin/$helper"
+done
 
 # Copy assets
 if [ -d "assets/fonts" ]; then

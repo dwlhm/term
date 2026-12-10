@@ -37,8 +37,8 @@ session_endpoint :: proc(buf: []u8) -> (ipc.Endpoint, ipc.Error) {
 }
 
 // session_open connects c to the session core with role; start = start a
-// core when none runs (otherwise .No_Server), only from a registered tier
-// dispatcher (spawn_self_as).
+// core when none runs and some file runs the core tier (tier_exe), otherwise
+// .No_Server.
 session_open :: proc(c: ^ipc.Client, role: Stream_Role, start := true) -> ipc.Error {
 	dir_buf, log_buf: [256]u8
 	exe_buf: [1024]u8
@@ -46,11 +46,13 @@ session_open :: proc(c: ^ipc.Client, role: Stream_Role, start := true) -> ipc.Er
 	if err.kind != .None do return err
 	// A viewer takes image pixels as fds (state sync, Image_Shm); nobody else takes any.
 	opts := ipc.Client_Opts{role = u8(role), accept_fds = role == .Viewer, keepalive_ms = SESSION_KEEPALIVE_MS}
-	if start && tier_dispatcher_registered() {
-		opts.start = {TIER_CORE_ARGV0}
-		opts.start_self = true
-		opts.start_exe = tier_exe(exe_buf[:], TIER_CORE_ARGV0)
-		opts.log = log_path(log_buf[:], CORE_LOG)
+	if start {
+		if core_exe := tier_exe(exe_buf[:], TIER_CORE_ARGV0); core_exe != "" {
+			opts.start = {TIER_CORE_ARGV0}
+			opts.start_self = true
+			opts.start_exe = core_exe
+			opts.log = log_path(log_buf[:], CORE_LOG)
+		}
 	}
 	return ipc.client_open(c, at, session(), opts)
 }

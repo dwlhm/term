@@ -17,6 +17,7 @@ import "core:strings"
 import "core:sys/posix"
 import "core:time"
 import decimal "../../../packages/decimal"
+import api "../../features/session_api"
 
 REMOTE_READY_WAIT :: 20 * time.Second
 
@@ -61,7 +62,7 @@ _client_attach_remote :: proc(scheme, target: string, args: []string) -> int {
 	for a in args {
 		if a == "--tty" {
 			tty = true
-		} else if _, is_id := _parse_id(a); is_id && id == "" {
+		} else if _, is_id := api.api_parse_id(a); is_id && id == "" {
 			id = a
 		} else {
 			fmt.eprintln(APP_CLIENT_USAGE)

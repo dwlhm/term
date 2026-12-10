@@ -1,0 +1,88 @@
+package cli
+
+// A session reference is either a numeric id or the exact name of a live
+// session. Names come from MSG_LIST; an id never needs a lookup.
+
+import "core:fmt"
+import "core:slice"
+import "core:strings"
+import api "../../features/session_api"
+import proto "../../features/session_proto"
+import plat_ipc "../../../packages/ipc"
+
+Session_Ref_Error :: struct {
+	msg:  string,
+	code: int,
+}
+
+app_session_ref :: proc(c: ^plat_ipc.Client, ref: string) -> (id: u32, err: Session_Ref_Error) {
+	if v, is_id := api.api_parse_id(ref); is_id do return v, {}
+	if _is_numeric(ref) do return 0, {msg = "not a session id", code = 1}
+	rows, call_err := api.api_ls(c, context.temp_allocator)
+	if call_err.kind != .None {
+		return 0, {msg = proto.error_text(call_err), code = 2}
+	}
+	return session_ref_from_rows(rows, ref)
+}
+
+session_ref_from_rows :: proc(rows: []proto.Session_Row, ref: string) -> (id: u32, err: Session_Ref_Error) {
+	if v, is_id := api.api_parse_id(ref); is_id do return v, {}
+	if _is_numeric(ref) do return 0, {msg = "not a session id", code = 1}
+
+	// A live session wins over exited ones of the same name: the core keeps
+	// names unique only among live sessions.
+	matches := _named(rows, ref, live = true)
+	if len(matches) == 0 do matches = _named(rows, ref, live = false)
+	if len(matches) == 0 {
+		return 0, {msg = fmt.tprintf("no session named %s", ref), code = 1}
+	}
+	if len(matches) > 1 {
+		slice.sort(matches[:])
+		return 0, {msg = fmt.tprintf(
+			"name %s matches sessions %s — use the id",
+			ref, _session_ids_text(matches[:]),
+		), code = 2}
+	}
+	return matches[0], {}
+}
+
+app_session_ref_fail :: proc(err: Session_Ref_Error) -> int {
+	fmt.eprintln(err.msg)
+	return err.code
+}
+
+// app_session_ref_cli is for verbs that have no core client open yet.
+app_session_ref_cli :: proc(ref: string) -> (id: u32, code: int) {
+	c: plat_ipc.Client
+	if code = app_agent_open(&c, false); code != 0 do return
+	defer plat_ipc.client_close(&c)
+	resolved, err := app_session_ref(&c, ref)
+	if err.code != 0 do return 0, app_session_ref_fail(err)
+	return resolved, 0
+}
+
+@(private = "file")
+_named :: proc(rows: []proto.Session_Row, name: string, live: bool) -> [dynamic]u32 {
+	ids := make([dynamic]u32, context.temp_allocator)
+	for row in rows {
+		if row.name == name && (!live || row.state != .Exit) do append(&ids, row.id)
+	}
+	return ids
+}
+
+@(private = "file")
+_is_numeric :: proc(s: string) -> bool {
+	if len(s) == 0 do return false
+	for ch in s do if ch < '0' || ch > '9' do return false
+	return true
+}
+
+@(private = "file")
+_session_ids_text :: proc(ids: []u32) -> string {
+	b := strings.builder_make(context.temp_allocator)
+	for id, i in ids {
+		if i > 0 do strings.write_string(&b, ", ")
+		fmt.sbprintf(&b, "%d", id)
+	}
+	return strings.to_string(b)
+}

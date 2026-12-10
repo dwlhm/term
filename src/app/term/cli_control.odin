@@ -1,87 +1,71 @@
 package term
 
-// CLI dispatch by basename(os.args[0]):
-//   "termctl" -> client verbs (cli_agent.odin)
-//   "termd"   -> owner verbs (cli_termd.odin)
-//   "term"    -> GUI and deferred verbs (client attach|connect, transport stdio).
+// `term <verb>`: the commands of the GUI binary (docs/SPEC.md §5). Window
+// layout verbs talk to the running Term.app over ctl.sock; `client` and
+// `transport` stay here until termbridge takes them (docs/SPEC.md §6).
 // Exit codes: 0 ok · 1 error · 2 bad usage or no core.
 
 import "core:fmt"
-import "core:path/filepath"
 import "core:strings"
-import "core:time"
 
-import proto "../../features/session_proto"
-import plat_ipc "../../../packages/ipc"
-import api "../../features/session_api"
+import cli "../cli"
 
-TERM_USAGE :: "usage: term [options] | client attach|connect … | transport stdio …"
+TERM_USAGE :: "usage: term [options] | <view|group|tab|pane> … | client attach|connect … | transport stdio … (term --help)"
 
-@(private = "file")
-_cli_prog_name :: proc(args: []string) -> string {
-	if len(args) == 0 || len(args[0]) == 0 do return "term"
-	return filepath.base(args[0])
+// LAYOUT_VERBS: the window layout verbs, for help and usage.
+LAYOUT_VERBS := [?]cli.Verb_Help{
+	{"view", "ls [--tree] [--json]", "List views, tabs and panes in Term.app", ""},
+	{"group", "new [--name n] [--view v] | ls [--json] | rename <g> <name> | close <g>", "Manage tab groups (spaces) in Term.app", ""},
+	{
+		"tab",
+		"new [--view v] [--group g] [--session id|name | -- cmd…] | close [id] | rename [id] <name> | --auto | move <tab> --group g | --ungroup",
+		"Manage tabs in the running window of Term.app",
+		"",
+	},
+	{"pane", "split [--tab t] [--dir h|v] [--ratio r] [--session id|name | -- cmd…] | close [id] | swap <a> <b>", "Manage panes in the active tab of Term.app", ""},
 }
 
-// app_run_control_cli dispatches by basename(args[0]).
-// Returns handled = false only for `term` with no args or GUI flags (starts GUI).
+// app_run_control_cli runs a `term <verb>`; handled = false for `term` with
+// no verb or with GUI flags (the window starts).
 app_run_control_cli :: proc(args: []string) -> (handled: bool, exit_code: int) {
-	switch _cli_prog_name(args) {
-	case "termctl": return true, app_cli_termctl(args[1:])
-	case "termd":   return true, app_cli_termd(args[1:])
-	}
 	if len(args) < 2 do return false, 0
-	switch args[1] {
-	case "--help", "-h", "help": return true, app_cli_help()
-	case "client":               return true, app_cli_client(args[2:])
-	case "transport":            return true, app_cli_transport(args[2:])
+	verb, rest := args[1], args[2:]
+	switch verb {
+	case "--help", "-h", "help": return true, app_cli_help(rest)
+	case "client":               return true, app_cli_client(rest)
+	case "transport":            return true, cli.app_cli_transport(rest)
+	case "view", "group", "tab", "pane":
+		if len(rest) > 0 && cli.is_help(rest[0]) do return true, app_cli_help({verb})
 	}
-	if strings.has_prefix(args[1], "-") do return false, 0
-	fmt.eprintfln("term: unknown command %q\n%s", args[1], TERM_USAGE)
+	switch verb {
+	case "view":  return true, app_cli_view(rest)
+	case "group": return true, app_cli_group(rest)
+	case "tab":   return true, app_cli_tab(rest)
+	case "pane":  return true, app_cli_pane(rest)
+	}
+	if strings.has_prefix(verb, "-") do return false, 0
+	fmt.eprintfln("term: unknown command %q\n%s", verb, TERM_USAGE)
 	return true, 2
 }
 
-// _shutdown_core ends the core and every session in it.
-@(private = "file")
-_shutdown_core :: proc(core_client: ^plat_ipc.Client, prog: string) {
-	defer plat_ipc.client_close(core_client)
-	_, err := plat_ipc.client_call(core_client, proto.MSG_SHUTDOWN, nil, {timeout = 2000 * time.Millisecond})
-	if err.kind != .Failed || err.code != u8(proto.Fail_Code.Forbidden) do return
-	rows, lerr := api.api_ls(core_client, context.temp_allocator)
-	if lerr.kind != .None do return
-	ended := 0
-	for row in rows do if api.api_kill(core_client, row.id).kind == .None do ended += 1
-	fmt.printfln("%s: this link may end only the sessions it started: ended %d of %d", prog, ended, len(rows))
-}
-
-@(private)
-_stop_session_dir :: proc(force: bool, prog: string) -> int {
-	dir_buf: [256]u8
-	_, derr := proto.session_dir(dir_buf[:])
-	if derr.kind != .None {
-		fmt.eprintfln("%s: cannot use this session dir: %s", prog, plat_ipc.error_message(derr) if derr.reason == "" else derr.reason)
-		return 1
+// app_cli_help: `term --help`, or one layout verb's usage.
+app_cli_help :: proc(args: []string) -> int {
+	if len(args) > 0 {
+		for v in LAYOUT_VERBS {
+			if v.name != args[0] do continue
+			fmt.printfln("usage: term %s %s\n\n%s", v.name, v.args, v.summary)
+			return 0
+		}
+		fmt.eprintfln("term: unknown command %q\n%s", args[0], TERM_USAGE)
+		return 2
 	}
-	core_client: plat_ipc.Client
-	core_running := proto.session_open(&core_client, .Cli, false).kind == .None
-	if !core_running {
-		fmt.printfln("%s: not running", prog)
-		return 0
-	}
-	_shutdown_core(&core_client, prog)
-	fmt.printfln("%s stopped.", prog)
+	fmt.println("term — GPU terminal emulator with persistent sessions\n")
+	fmt.println("  term [options]                     open a window (or focus the running one)")
+	for v in LAYOUT_VERBS do fmt.printfln("  term %-29s %s", v.name, v.summary)
+	fmt.println("  term client attach|connect …       attach in window/tty or connect to another machine")
+	fmt.println("  term transport stdio …             session link on stdin/stdout (ssh forced command)\n")
+	fmt.println("Client & daemon CLIs:")
+	fmt.println("  termctl --help                     drive sessions, run programs, studio, skill")
+	fmt.println("  termd --help                       owner daemon control (status, stop, grant, kick)")
 	return 0
-}
-
-// app_control_request is ipc.line_call with a short backoff while the .Line
-// server sheds load: it answers overload in-band as "err busy\n".
-app_control_request :: proc(at: plat_ipc.Endpoint, line: string, out: []u8) -> (reply: string, err: plat_ipc.Error) {
-	backoff := 25 * time.Millisecond
-	for attempt in 0..<5 {
-		reply, err = plat_ipc.line_call(at, line, out)
-		if err.kind != .None || reply != "err busy\n" || attempt == 4 do return
-		time.sleep(backoff)
-		backoff *= 2
-	}
-	return
 }

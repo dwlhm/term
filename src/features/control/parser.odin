@@ -2,51 +2,11 @@ package feature_control
 
 // Term Control Protocol line parser (src/features/control/*). Pure: no I/O.
 
-import "core:fmt"
 import "core:strings"
-import "core:unicode/utf8"
-
-import proto "../session_proto"
 
 control_parse_request :: proc(line: string) -> (req: Control_Request, err: Control_Parse_Error) {
 	s := strings.trim_space(line)
 	if len(s) == 0 do return {}, .Empty
-	as, body, perr := _take_as(s)
-	if perr != .None do return {}, perr
-	req, err = _parse_body(body)
-	if err != .None do return {}, err
-	req.as = as
-	return req, .None
-}
-
-control_principal_problem :: proc(name: string) -> string {
-	if len(name) == 0 do return "a principal cannot be empty"
-	if len(name) > proto.NARROW_PRINCIPAL_MAX do return fmt.tprintf("a principal is at most %d bytes", proto.NARROW_PRINCIPAL_MAX)
-	if name == "local" do return "the name \"local\" belongs to the local transport"
-	if !utf8.valid_string(name) do return "a principal is UTF-8 text"
-	for r in name {
-		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) do return "a principal has no control characters"
-		if r == '/' || r == '\\' do return "a principal cannot contain a path separator"
-	}
-	if name == "." || name == ".." do return "a principal cannot be a directory entry"
-	return ""
-}
-
-@(private = "file")
-_take_as :: proc(s: string) -> (as: string, body: string, err: Control_Parse_Error) {
-	if !strings.has_prefix(s, "as=") do return "", s, .None
-	rest := s[3:]
-	end := strings.index_byte(rest, ' ')
-	if end < 0 do return "", "", .Missing_Arg
-	as = rest[:end]
-	if control_principal_problem(as) != "" do return "", "", .Bad_Principal
-	body = strings.trim_space(rest[end + 1:])
-	if len(body) == 0 do return "", "", .Empty
-	return as, body, .None
-}
-
-@(private = "file")
-_parse_body :: proc(s: string) -> (req: Control_Request, err: Control_Parse_Error) {
 	pos := 0
 	v0, _ := _next_token(s, &pos)
 	if v0 == "ping" {

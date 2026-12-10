@@ -16,6 +16,10 @@ Framing :: enum u8 {
 	Line,
 }
 
+// LINE_BUSY_REPLY is a .Line server's whole answer when every peer slot is
+// taken: the line was not read, and the same line may be sent again.
+LINE_BUSY_REPLY :: "err busy\n"
+
 Server_Opts :: struct {
 	framing:     Framing,
 	max_peers:   int,    // 0 = 16; at most 256

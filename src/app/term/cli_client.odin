@@ -8,6 +8,7 @@ import "core:fmt"
 import "core:os"
 import posix "core:sys/posix"
 import client_vt "../../features/client_vt"
+import api "../../features/session_api"
 
 APP_CLIENT_USAGE :: "usage: term client attach [<scheme>:<target>] <id> [--tty] | connect <scheme>:<target> [-- <command…>]"
 
@@ -41,7 +42,7 @@ _client_attach :: proc(args: []string) -> int {
 	for a in args {
 		if a == "--tty" {
 			tty = true
-		} else if v, is_id := _parse_id(a); is_id && !have {
+		} else if v, is_id := api.api_parse_id(a); is_id && !have {
 			id, have = v, true
 		} else {
 			fmt.eprintln(APP_CLIENT_USAGE)

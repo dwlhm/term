@@ -120,19 +120,11 @@ control_check_view :: proc(view_id: u32, b: ^strings.Builder) -> bool {
 	return false
 }
 
-control_op_group_new :: proc(app: ^Term_App, name: string, view_id: u32, principal: string, b: ^strings.Builder) -> bool {
+control_op_group_new :: proc(app: ^Term_App, name: string, view_id: u32, b: ^strings.Builder) -> bool {
 	if !control_check_view(view_id, b) do return false
-	g_name, key := name, ""
-	if len(principal) > 0 {
-		if control_guest_group(app, principal) != nil {
-			ctrl_feat.control_write_err(b, .Busy, "this guest already has a group")
-			return false
-		}
-		g_name, key = _cut_utf8(principal, tabs_feat.GROUP_NAME_MAX), principal
-	} else if len(g_name) == 0 {
-		g_name = fmt.tprintf("group-%d", app.tabs_mgr.next_group_id)
-	}
-	gid, ok := tabs_feat.tabs_manager_create_group(&app.tabs_mgr, g_name, .Named, key)
+	g_name := name
+	if len(g_name) == 0 do g_name = fmt.tprintf("group-%d", app.tabs_mgr.next_group_id)
+	gid, ok := tabs_feat.tabs_manager_create_group(&app.tabs_mgr, g_name, .Named, "")
 	if !ok {
 		ctrl_feat.control_write_err(b, .Bad_Request, "group name must be 1-63 bytes")
 		return false
@@ -143,15 +135,14 @@ control_op_group_new :: proc(app: ^Term_App, name: string, view_id: u32, princip
 	return true
 }
 
-control_op_group_ls :: proc(app: ^Term_App, principal: string, as_json: bool, b: ^strings.Builder) -> bool {
+control_op_group_ls :: proc(app: ^Term_App, as_json: bool, b: ^strings.Builder) -> bool {
 	_ = app_sync_tabs_group(app)
 	ctrl_feat.control_write_ok(b)
 	if as_json do fmt.sbprintf(b, "[")
 	else do fmt.sbprintf(b, "ID\tNAME\tORIGIN\tTABS\tSTATUS\n")
 	row := 0
 	for &g in app.tabs_mgr.groups {
-		if len(principal) > 0 && (g.origin != .Named || tabs_feat.group_key(&g) != principal) do continue
-		_group_ls_row(app, &g, row, len(principal) > 0, as_json, b)
+		_group_ls_row(app, &g, row, as_json, b)
 		row += 1
 	}
 	if as_json do fmt.sbprintf(b, "]\n")
@@ -159,10 +150,10 @@ control_op_group_ls :: proc(app: ^Term_App, principal: string, as_json: bool, b:
 }
 
 @(private = "file")
-_group_ls_row :: proc(app: ^Term_App, g: ^tabs_feat.Tab_Group, index: int, guest, as_json: bool, b: ^strings.Builder) {
+_group_ls_row :: proc(app: ^Term_App, g: ^tabs_feat.Tab_Group, index: int, as_json: bool, b: ^strings.Builder) {
 	cnt := tabs_feat.tabs_manager_tab_count_for_group(&app.tabs_mgr, g.id)
 	st := tabs_feat.group_status_name(app_group_status(&app.tabs_mgr, &app.mux, g.id))
-	origin := "auto" if g.origin == .Auto else ("guest" if guest else "named")
+	origin := "auto" if g.origin == .Auto else "named"
 	if !as_json {
 		fmt.sbprintf(b, "%d\t%s\t%s\t%d\t%s\n", g.id, tabs_feat.group_name(g), origin, cnt, st)
 		return
@@ -171,15 +162,11 @@ _group_ls_row :: proc(app: ^Term_App, g: ^tabs_feat.Tab_Group, index: int, guest
 	fmt.sbprintf(b, "{{\"id\":%d,\"name\":%q,\"origin\":%q,\"tabs\":%d,\"status\":%q}}", g.id, tabs_feat.group_name(g), origin, cnt, st)
 }
 
-control_op_group_rename :: proc(app: ^Term_App, gid: u32, gname: string, new_name: string, principal: string, b: ^strings.Builder) -> bool {
+control_op_group_rename :: proc(app: ^Term_App, gid: u32, gname: string, new_name: string, b: ^strings.Builder) -> bool {
 	g := control_find_group(app, gid, gname)
 	if g == nil {
 		ctrl_feat.control_write_err(b, .Not_Found, "no such group")
 		return false
-	}
-	if len(principal) > 0 {
-		_, ok := control_guest_guard_group(app, principal, gid, gname, b)
-		if !ok do return false
 	}
 	if !tabs_feat.tabs_manager_rename_group(&app.tabs_mgr, g.id, new_name) {
 		ctrl_feat.control_write_err(b, .Bad_Request, "group name must be 1-63 bytes")
@@ -190,15 +177,11 @@ control_op_group_rename :: proc(app: ^Term_App, gid: u32, gname: string, new_nam
 	return true
 }
 
-control_op_group_close :: proc(app: ^Term_App, gid: u32, gname: string, principal: string, b: ^strings.Builder) -> bool {
+control_op_group_close :: proc(app: ^Term_App, gid: u32, gname: string, b: ^strings.Builder) -> bool {
 	g := control_find_group(app, gid, gname)
 	if g == nil {
 		ctrl_feat.control_write_err(b, .Not_Found, "no such group")
 		return false
-	}
-	if len(principal) > 0 {
-		_, ok := control_guest_guard_group(app, principal, gid, gname, b)
-		if !ok do return false
 	}
 	target := g.id
 	tab_ids := make([dynamic]u32, 0, len(app.tabs_mgr.entries), context.temp_allocator)
@@ -230,11 +213,7 @@ control_tab_index :: proc(app: ^Term_App, tab_id: u32, b: ^strings.Builder) -> (
 	return -1, false
 }
 
-control_op_tab_move_group :: proc(app: ^Term_App, tab_id: u32, gid: u32, gname, principal: string, b: ^strings.Builder) -> bool {
-	if len(principal) > 0 {
-		if !control_guest_tab_in_group(app, principal, tab_id, b) do return false
-		if _, ok := control_guest_guard_group(app, principal, gid, gname, b); !ok do return false
-	}
+control_op_tab_move_group :: proc(app: ^Term_App, tab_id: u32, gid: u32, gname: string, b: ^strings.Builder) -> bool {
 	if _, ok := control_tab_index(app, tab_id, b); !ok do return false
 	g := control_find_group(app, gid, gname)
 	if g == nil {
@@ -244,11 +223,7 @@ control_op_tab_move_group :: proc(app: ^Term_App, tab_id: u32, gid: u32, gname, 
 	return _tab_assign_group(app, tab_id, g.id, b)
 }
 
-control_op_tab_ungroup :: proc(app: ^Term_App, tab_id: u32, principal: string, b: ^strings.Builder) -> bool {
-	if len(principal) > 0 {
-		ctrl_feat.control_write_err(b, .Forbidden, CONTROL_GUEST_FORBIDDEN)
-		return false
-	}
+control_op_tab_ungroup :: proc(app: ^Term_App, tab_id: u32, b: ^strings.Builder) -> bool {
 	if _, ok := control_tab_index(app, tab_id, b); !ok do return false
 	return _tab_assign_group(app, tab_id, 0, b)
 }

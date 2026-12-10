@@ -1,7 +1,7 @@
 package feature_control
 
-// Tail of the pure text-line parser. Kept in its own file so parser.odin stays
-// under the project's file-size limit while the as= prefix support lives there.
+// Tail of the pure text-line parser, kept in its own file so parser.odin stays
+// under the project's file-size limit.
 
 import "core:strconv"
 import decimal "../../../packages/decimal"

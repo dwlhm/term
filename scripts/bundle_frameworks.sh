@@ -16,10 +16,14 @@ if [ ! -d "$APP_BUNDLE" ]; then
 fi
 
 EXEC="$APP_BUNDLE/Contents/MacOS/term"
-if [ ! -f "$EXEC" ]; then
-    echo "Error: Executable not found at $EXEC"
-    exit 1
-fi
+# The headless binaries (docs/SPEC.md §1.3) link no library outside the OS.
+HEADLESS=("$APP_BUNDLE/Contents/MacOS/termd" "$APP_BUNDLE/Contents/MacOS/termctl")
+for bin in "$EXEC" "${HEADLESS[@]}"; do
+    if [ ! -f "$bin" ]; then
+        echo "Error: Executable not found at $bin"
+        exit 1
+    fi
+done
 
 FRAMEWORKS_DIR="$APP_BUNDLE/Contents/Frameworks"
 rm -rf "$FRAMEWORKS_DIR"
@@ -38,6 +42,18 @@ is_system() {
         *) return 1 ;;
     esac
 }
+
+for bin in "${HEADLESS[@]}"; do
+    while IFS= read -r dep; do
+        [ -n "$dep" ] || continue
+        if ! is_system "$dep"; then
+            echo "Error: headless $(basename "$bin") links $dep"
+            exit 1
+        fi
+    done <<EOF
+$(deps_of "$bin")
+EOF
+done
 
 echo "==> Bundling dylibs into $FRAMEWORKS_DIR..."
 BUNDLED=()
@@ -88,14 +104,14 @@ if ! otool -l "$EXEC" | grep -A 2 LC_RPATH | grep -q "@executable_path/../Framew
 fi
 relocate_deps "$EXEC"
 
-# Tier helpers (src/features/session_proto/spawn.odin): one copy of the binary,
+# Tier helpers (src/features/session_proto/spawn.odin): one copy of termd,
 # signed on its own, and hard links to it, so each tier runs under a name of its
-# own. Not hard links to $EXEC: signing the bundle rewrites the main executable.
+# own. Not hard links to MacOS/termd: that file is signed as itself.
 HELPERS_DIR="$APP_BUNDLE/Contents/Helpers"
 HELPERS=(term-core term-holder term-history)
 rm -rf "$HELPERS_DIR"
 mkdir -p "$HELPERS_DIR"
-cp "$EXEC" "$HELPERS_DIR/${HELPERS[0]}"
+cp "$APP_BUNDLE/Contents/MacOS/termd" "$HELPERS_DIR/${HELPERS[0]}"
 
 echo "==> Performing inside-out ad-hoc codesigning..."
 for name in "${BUNDLED[@]}"; do
@@ -114,6 +130,10 @@ echo "  Signing tier helpers: ${HELPERS[*]}"
 sign_exec "$HELPERS_DIR/${HELPERS[0]}"
 for name in "${HELPERS[@]:1}"; do
     ln -f "$HELPERS_DIR/${HELPERS[0]}" "$HELPERS_DIR/$name"
+done
+echo "  Signing headless binaries"
+for bin in "${HEADLESS[@]}"; do
+    sign_exec "$bin"
 done
 echo "  Signing binary"
 sign_exec "$EXEC"

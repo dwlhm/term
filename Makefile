@@ -26,11 +26,14 @@ endif
 endif
 MIN_OS_VERSION ?= 14.0
 LINK_FLAGS ?= -framework Metal -framework MetalKit -framework QuartzCore -framework Cocoa -framework IOKit
-COMMON_FLAGS ?= -define:GIT_COMMIT=$(GIT_COMMIT)$(GIT_DIRTY) -define:TERM_VERSION=$(TERM_VERSION) -minimum-os-version:$(MIN_OS_VERSION) -strict-style -extra-linker-flags:"$(LINK_FLAGS)"
+HEADLESS_FLAGS ?= -define:GIT_COMMIT=$(GIT_COMMIT)$(GIT_DIRTY) -define:TERM_VERSION=$(TERM_VERSION) -minimum-os-version:$(MIN_OS_VERSION) -strict-style
 else
 LINK_FLAGS ?= -L/usr/local/lib -L/usr/lib -lSDL3 -lfreetype -lharfbuzz
-COMMON_FLAGS ?= -define:GIT_COMMIT=$(GIT_COMMIT)$(GIT_DIRTY) -define:TERM_VERSION=$(TERM_VERSION) -strict-style -extra-linker-flags:"$(LINK_FLAGS)"
+HEADLESS_FLAGS ?= -define:GIT_COMMIT=$(GIT_COMMIT)$(GIT_DIRTY) -define:TERM_VERSION=$(TERM_VERSION) -strict-style
 endif
+# HEADLESS_FLAGS build termd and termctl (docs/SPEC.md §1.3: no GUI library);
+# COMMON_FLAGS add the GUI's libraries.
+COMMON_FLAGS ?= $(HEADLESS_FLAGS) -extra-linker-flags:"$(LINK_FLAGS)"
 
 CHECK_FLAGS ?= -strict-style
 TEST_FLAGS ?= -define:ODIN_TEST_THREADS=1
@@ -47,29 +50,40 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all lua test-version test-conformance conformance-esctest test-contrib test-program test-screen-model ipc-example test-session-proto test-history test-byte-ring test-procinfo test-e2e-crypto test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal test-decimal
+.PHONY: all headless termd termctl test-cli lua test-version test-conformance conformance-esctest test-contrib test-program test-screen-model ipc-example test-session-proto test-history test-byte-ring test-procinfo test-e2e-crypto test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal test-decimal
 
 all: term harness-features harness-render-terminal harness-composer
 
-# Tier helpers: hard links to term, so each tier runs under a name of its own
+# BUILD_MODE_FLAGS: release by default; term-debug builds every binary with DEBUG_FLAGS.
+BUILD_MODE_FLAGS ?= $(RELEASE_FLAGS)
+
+# Tier helpers: hard links to termd, so each tier runs under a name of its own
 # (ps, Activity Monitor); see src/features/session_proto/spawn.odin.
 TIER_HELPERS := term-core term-holder term-history
 
-term: $(LUA_LIB)
+# Three binaries (docs/SPEC.md): termd and termctl are headless, term is the GUI.
+headless: termd termctl
+
+# A multi-call build left termd and termctl as symlinks to term: an -out:
+# through one would overwrite term.
+termd: $(LUA_LIB)
 	@mkdir -p $(OUT_DIR)
-	$(ODIN) build src/app/term -out:$(OUT_DIR)/term $(RELEASE_FLAGS) $(COMMON_FLAGS)
-	@ln -sf term $(OUT_DIR)/termd
-	@ln -sf term $(OUT_DIR)/termctl
-	@for h in $(TIER_HELPERS); do ln -f $(OUT_DIR)/term $(OUT_DIR)/$$h; done
+	@if [ -L $(OUT_DIR)/termd ]; then rm $(OUT_DIR)/termd; fi
+	$(ODIN) build src/cmd/termd -out:$(OUT_DIR)/termd $(BUILD_MODE_FLAGS) $(HEADLESS_FLAGS)
+	@for h in $(TIER_HELPERS); do ln -f $(OUT_DIR)/termd $(OUT_DIR)/$$h; done
+
+termctl: $(LUA_LIB)
+	@mkdir -p $(OUT_DIR)
+	@if [ -L $(OUT_DIR)/termctl ]; then rm $(OUT_DIR)/termctl; fi
+	$(ODIN) build src/cmd/termctl -out:$(OUT_DIR)/termctl $(BUILD_MODE_FLAGS) $(HEADLESS_FLAGS)
+
+term: headless
+	$(ODIN) build src/app/term -out:$(OUT_DIR)/term $(BUILD_MODE_FLAGS) $(COMMON_FLAGS)
 
 release: term
 
-term-debug: $(LUA_LIB)
-	@mkdir -p $(OUT_DIR)
-	$(ODIN) build src/app/term -out:$(OUT_DIR)/term $(DEBUG_FLAGS) $(COMMON_FLAGS)
-	@ln -sf term $(OUT_DIR)/termd
-	@ln -sf term $(OUT_DIR)/termctl
-	@for h in $(TIER_HELPERS); do ln -f $(OUT_DIR)/term $(OUT_DIR)/$$h; done
+term-debug:
+	$(MAKE) term BUILD_MODE_FLAGS="$(DEBUG_FLAGS)"
 
 lua: $(LUA_LIB)
 
@@ -87,9 +101,7 @@ ifeq ($(UNAME_S),Darwin)
 bundle: term
 	@mkdir -p $(OUT_DIR)/Term.app/Contents/MacOS
 	@mkdir -p $(OUT_DIR)/Term.app/Contents/Resources
-	cp $(OUT_DIR)/term $(OUT_DIR)/Term.app/Contents/MacOS/
-	ln -sf term $(OUT_DIR)/Term.app/Contents/MacOS/termd
-	ln -sf term $(OUT_DIR)/Term.app/Contents/MacOS/termctl
+	cp $(OUT_DIR)/term $(OUT_DIR)/termd $(OUT_DIR)/termctl $(OUT_DIR)/Term.app/Contents/MacOS/
 	python3 -I scripts/resolve_version.py --print --plist $(OUT_DIR)/Term.app/Contents/Info.plist
 	cp assets/term.icns $(OUT_DIR)/Term.app/Contents/Resources/
 	rm -rf $(OUT_DIR)/Term.app/Contents/Resources/fonts
@@ -188,7 +200,7 @@ bench-session:
 bench-throughput: term
 	python3 -I scripts/stress/throughput.py -t $(OUT_DIR)/term $(ARGS)
 
-test: test-version test-conformance test-decimal test-layers test-app test-screen-model test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-proto test-history test-byte-ring test-procinfo test-e2e-crypto test-osauth test-tabs test-multiplexer test-interaction test-ui test-gui test-text test-composer test-render-contract test-gpu test-features test-e2e test-contrib
+test: test-version test-conformance test-decimal test-layers test-app test-cli test-screen-model test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-proto test-history test-byte-ring test-procinfo test-e2e-crypto test-osauth test-tabs test-multiplexer test-interaction test-ui test-gui test-text test-composer test-render-contract test-gpu test-features test-e2e test-contrib
 
 # term-contrib (programs and clients built only on Term's public surface,
 # https://github.com/dwlhm/term-contrib) runs its tests against this build, so
@@ -225,6 +237,9 @@ test-layers:
 
 test-app: $(LUA_LIB)
 	$(ODIN) test src/app/term $(TEST_FLAGS)
+
+test-cli: $(LUA_LIB)
+	$(ODIN) test src/app/cli $(TEST_FLAGS)
 
 test-screen-model:
 	$(ODIN) test src/features/screen_model/tests $(TEST_FLAGS)
@@ -411,6 +426,8 @@ formal:
 	python3 -I formal/contract/contract.py
 
 check: $(LUA_LIB)
+	$(ODIN) check src/cmd/termd $(CHECK_FLAGS)
+	$(ODIN) check src/cmd/termctl $(CHECK_FLAGS)
 	$(ODIN) check src/cmd/harness_helper $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/cmd/harness_render_terminal $(CHECK_FLAGS)
 	$(ODIN) check src/cmd/harness_composer $(CHECK_FLAGS)
@@ -492,7 +509,8 @@ help:
 	@echo ""
 	@echo "Targets:"
 	@echo "  all                         Build both active GUI harnesses (default)"
-	@echo "  term                        Build release terminal binary to bin/term"
+	@echo "  term                        Build release binaries to bin/: term (GUI), termd, termctl"
+	@echo "  headless                    Build only termd and termctl (no GUI libraries)"
 	@echo "  release                     Alias for term (build release binary)"
 	@echo "  bundle                      Create macOS self-contained application bundle (Term.app)"
 	@echo "  dmg                         Create macOS disk image installer (Term.dmg)"

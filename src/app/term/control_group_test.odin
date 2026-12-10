@@ -66,7 +66,7 @@ test_A_I2_group_close_keeps_sessions :: proc(t: ^testing.T) {
 	testing.expect(t, gid > 0, "two tabs in one project make an auto group")
 
 	b := strings.builder_make(context.temp_allocator)
-	testing.expect(t, control_op_group_close(app, gid, "", "", &b), "close ok")
+	testing.expect(t, control_op_group_close(app, gid, "", &b), "close ok")
 	testing.expect_value(t, len(rel.kept), 2)
 	testing.expect_value(t, rel.killed, 0)
 	testing.expect_value(t, len(app.tabs_mgr.entries), 1)
@@ -194,12 +194,12 @@ test_group_ls_shows_worst_status :: proc(t: ^testing.T) {
 	_ = tabs_feat.tabs_manager_assign_tab_group(&app.tabs_mgr, app.tabs_mgr.entries[0].id, gid, true)
 
 	b := strings.builder_make(context.temp_allocator)
-	_ = control_op_group_ls(app, "", false, &b)
+	_ = control_op_group_ls(app, false, &b)
 	testing.expect_value(t, strings.to_string(b), "ok\nID\tNAME\tORIGIN\tTABS\tSTATUS\n1\twork\tnamed\t1\twaiting\n")
 
 	sess.program_status.state = .Error
 	b = strings.builder_make(context.temp_allocator)
-	_ = control_op_group_ls(app, "", false, &b)
+	_ = control_op_group_ls(app, false, &b)
 	testing.expect(t, strings.has_suffix(strings.to_string(b), "\t1\tfailed\n"), "a program error outranks waiting")
 }
 

@@ -1,6 +1,5 @@
 package feature_control_tests
 
-import "core:fmt"
 import "core:strings"
 import "core:testing"
 import control ".."
@@ -132,28 +131,14 @@ test_format_roundtrip :: proc(t: ^testing.T) {
 	}
 }
 
+// ctl.sock is strictly local and owner-only (docs/SPEC.md §1.5): no line may
+// assert another principal, so an as= prefix is no verb.
 @test
-test_as_principal_roundtrip_and_bad_names :: proc(t: ^testing.T) {
-	good := []string{"g", "laptop-b", "ü", "名字"}
-	buf: [128]u8
-	for p in good {
-		line := control.control_format_request({verb = .Group_Ls, as = p}, buf[:])
-		parsed, err := control.control_parse_request(line)
-		testing.expectf(t, err == .None, "%q: %v", line, err)
-		testing.expectf(t, parsed.as == p, "%q: principal %q", line, parsed.as)
-		testing.expectf(t, parsed.verb == .Group_Ls, "%q: verb %v", line, parsed.verb)
-	}
-	long := "01234567890123456789012345678901234567890123456789012345678901234"
-	bad := []string{
-		"as= ping", "as=local ping", "as=a/b ping", "as=a\\b ping",
-		"as=. ping", "as=.. ping", fmt.tprintf("as=%s ping", long),
-		"as=a\x01b ping", "as=g",
-	}
-	for line in bad {
+test_principal_prefix_is_refused :: proc(t: ^testing.T) {
+	for line in ([]string{"as=g ping", "as=laptop-b group ls", "as=g tab close 1"}) {
 		_, err := control.control_parse_request(line)
-		testing.expectf(t, err == .Bad_Principal || err == .Missing_Arg, "%q: expected bad principal, got %v", line, err)
+		testing.expectf(t, err == .Unknown_Verb, "%q: expected unknown verb, got %v", line, err)
 	}
-	testing.expect(t, control.control_principal_problem("ok") == "", "a plain name is valid")
 }
 
 @test

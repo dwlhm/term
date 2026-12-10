@@ -9,6 +9,7 @@ import "core:sys/posix"
 import "core:time"
 
 import proto "../../features/session_proto"
+import ctrl_feat "../../features/control"
 
 when ODIN_OS == .Darwin {
 	foreign import _launch_libc "system:System.framework"
@@ -133,7 +134,7 @@ app_probe_socket :: proc() -> bool {
 	at, aerr := proto.control_endpoint(at_buf[:])
 	if aerr.kind != .None do return false
 	reply_buf: [proto.CONTROL_MAX_REPLY]u8
-	reply, err := app_control_request(at, "ping", reply_buf[:])
+	reply, err := ctrl_feat.control_request(at, "ping", reply_buf[:])
 	return err.kind == .None && strings.has_prefix(reply, "ok")
 }
 

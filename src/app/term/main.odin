@@ -26,6 +26,7 @@ import ss "../../../packages/state_sync"
 import sess_feat "../../features/session"
 import client_feat "../../features/session_client"
 import telemetry "../../features/telemetry"
+import ctrl_feat "../../features/control"
 
 VERSION: string : core_terminal.VERSION
 
@@ -514,7 +515,7 @@ _main_start_control :: proc(app: ^Term_App) {
 			os.exit(1)
 		}
 		reply_buf: [proto.CONTROL_MAX_REPLY]u8
-		_, cerr := app_control_request(at, "tab new", reply_buf[:])
+		_, cerr := ctrl_feat.control_request(at, "tab new", reply_buf[:])
 		os.exit(0 if cerr.kind == .None else 1)
 	case .Unsafe_Path: // $TERM_SESSION_DIR (or the shared dir) is unusable: no other dir to fall back to
 		fmt.eprintf("term: cannot use this session dir (%s)\n", err.reason if len(err.reason) > 0 else plat_ipc.error_message(err))

@@ -161,3 +161,85 @@ test_layer_import_boundaries :: proc(t: ^testing.T) {
 		)
 	}
 }
+
+// docs/SPEC.md §1.3: termd and termctl build and run without a GUI library.
+// Every package they reach, transitively, is checked (test files are not
+// linked, so they are skipped).
+@(private = "file")
+HEADLESS_ROOTS := [?]string{"src/cmd/termd", "src/cmd/termctl"}
+
+@(private = "file")
+HEADLESS_FORBIDDEN_DIRS := [?]string{
+	"src/app/term",
+	"src/core/render",
+	"src/platform/clipboard",
+	"src/platform/font",
+	"src/platform/gpu",
+	"src/platform/window",
+	"packages/composer",
+	"packages/gui",
+	"packages/ui",
+}
+
+@(private = "file")
+HEADLESS_FORBIDDEN_COLLECTIONS := [?]string{"vendor:glfw", "vendor:sdl2", "vendor:sdl3", "vendor:wgpu"}
+
+// _package_imports: the imports of one package dir's non-test files, each
+// with the file that names it (repo-relative).
+@(private = "file")
+_package_imports :: proc(t: ^testing.T, repo_root, dir: string) -> (raws, files: [dynamic]string) {
+	raws = make([dynamic]string, context.temp_allocator)
+	files = make([dynamic]string, context.temp_allocator)
+	entries, err := os.read_all_directory_by_path(dir, context.temp_allocator)
+	if err != nil {
+		testing.expectf(t, false, "failed to read directory %s (%v)", dir, err)
+		return
+	}
+	for e in entries {
+		if e.type != .Regular || !strings.has_suffix(e.name, ".odin") || strings.has_suffix(e.name, "_test.odin") do continue
+		data, read_err := os.read_entire_file_from_path(e.fullpath, context.temp_allocator)
+		if read_err != nil {
+			testing.expectf(t, false, "failed to read %s (%v)", e.fullpath, read_err)
+			continue
+		}
+		text := string(data)
+		for line in strings.split_lines_iterator(&text) {
+			raw, ok := _extract_import_path(line)
+			if !ok do continue
+			append(&raws, raw)
+			append(&files, _rel_from_root(repo_root, e.fullpath))
+		}
+	}
+	return
+}
+
+@(test)
+test_headless_binaries_reach_no_gui :: proc(t: ^testing.T) {
+	repo_root, _ := filepath.clean(#directory + "/../..", context.temp_allocator)
+	for root in HEADLESS_ROOTS {
+		seen := make(map[string]bool, allocator = context.temp_allocator)
+		queue := make([dynamic]string, context.temp_allocator)
+		append(&queue, root)
+		seen[root] = true
+		for len(queue) > 0 {
+			pkg := pop_front(&queue)
+			raws, files := _package_imports(t, repo_root, fmt.tprintf("%s/%s", repo_root, pkg))
+			for raw, i in raws {
+				if strings.contains_rune(raw, ':') {
+					for c in HEADLESS_FORBIDDEN_COLLECTIONS {
+						testing.expectf(t, !_matches_prefix(raw, c), "%s reaches GUI library %q via %s", root, raw, files[i])
+					}
+					continue
+				}
+				resolved, _ := filepath.clean(fmt.tprintf("%s/%s/%s", repo_root, pkg, raw), context.temp_allocator)
+				target := _rel_from_root(repo_root, resolved)
+				for dir in HEADLESS_FORBIDDEN_DIRS {
+					testing.expectf(t, !_matches_prefix(target, dir), "%s reaches GUI package %s via %s", root, target, files[i])
+				}
+				if target in seen do continue
+				seen[target] = true
+				append(&queue, target)
+			}
+		}
+	}
+}

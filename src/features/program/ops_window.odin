@@ -6,13 +6,10 @@ package feature_program
 import "core:c"
 import "core:fmt"
 import "core:strings"
-import "core:time"
 import ctrl_feat "../control"
 import proto "../session_proto"
 import ipc "../../../packages/ipc"
 import lua "../../platform/lua"
-
-WINDOW_BUSY_TRIES :: 5
 
 op_tab_new :: proc(pg: ^Program, L: ^lua.State) -> (c.int, string) {
 	sid, has_sid := _opt_u32(L, 2, "session")
@@ -97,15 +94,7 @@ _window_send :: proc(cmd: string) -> string {
 	at, aerr := proto.control_endpoint(at_buf[:])
 	if aerr.kind != .None do return "window: the GUI is not available"
 	reply_buf: [proto.CONTROL_MAX_REPLY]u8
-	reply: string
-	err: ipc.Error
-	backoff := 25 * time.Millisecond
-	for attempt in 0 ..< WINDOW_BUSY_TRIES {
-		reply, err = ipc.line_call(at, cmd, reply_buf[:])
-		if err.kind != .None || reply != "err busy\n" || attempt == WINDOW_BUSY_TRIES - 1 do break
-		time.sleep(backoff)
-		backoff *= 2
-	}
+	reply, err := ctrl_feat.control_request(at, cmd, reply_buf[:])
 	if err.kind == .No_Server do return "window: the GUI is not running"
 	if err.kind != .None do return fmt.tprintf("window: %s", err.reason if len(err.reason) > 0 else ipc.error_message(err))
 	ok, code, msg, _, well_formed := ctrl_feat.control_split_reply(reply)

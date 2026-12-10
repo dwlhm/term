@@ -1,23 +1,11 @@
 package feature_control
 
-// Text formatter for Control_Request. The optional as= prefix is emitted here
-// so a request that crosses the app path round-trips through the parser.
+// Text formatter for Control_Request: the line control_parse_request reads.
 
 import "core:fmt"
 import "core:strings"
 
 control_format_request :: proc(req: Control_Request, buf: []u8) -> string {
-	body := _control_format_body(req, buf)
-	if len(req.as) == 0 do return body
-	b := strings.builder_make(context.temp_allocator)
-	fmt.sbprintf(&b, "as=%s %s", req.as, body)
-	s := strings.to_string(b)
-	copy(buf, s)
-	return string(buf[:len(s)])
-}
-
-@(private = "file")
-_control_format_body :: proc(req: Control_Request, buf: []u8) -> string {
 	#partial switch req.verb {
 	case .Ping: return fmt.bprintf(buf, "ping")
 	case .View_Ls:

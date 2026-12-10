@@ -29,7 +29,6 @@ Control_Verb :: enum u8 {
 
 Control_Request :: struct {
 	verb:        Control_Verb,
-	as:          string, // "" = owner; otherwise the principal asserted by the bridge
 	view_id:     u32,
 	group_id:    u32,
 	group_name:  string,
@@ -58,7 +57,6 @@ Control_Parse_Error :: enum u8 {
 	Missing_Direction,
 	Bad_Direction,
 	Extra_Args,
-	Bad_Principal,
 }
 
 Control_Err_Code :: enum u8 {
@@ -68,8 +66,6 @@ Control_Err_Code :: enum u8 {
 	Internal,
 	GUI_Unavailable,
 	Timeout,
-	Busy,
-	Forbidden,
 }
 
 @(private = "file")
@@ -80,8 +76,6 @@ _ERR_CODES := [Control_Err_Code]string{
 	.Internal        = "internal",
 	.GUI_Unavailable = "gui_unavailable",
 	.Timeout         = "timeout",
-	.Busy            = "busy",
-	.Forbidden       = "forbidden",
 }
 
 @(private = "file")
@@ -96,7 +90,6 @@ _PARSE_MESSAGES := [Control_Parse_Error]string{
 	.Missing_Direction = "missing split direction (h|v)",
 	.Bad_Direction     = "invalid split direction (expected h|v|right|down)",
 	.Extra_Args        = "too many arguments",
-	.Bad_Principal     = "invalid principal",
 }
 
 control_write_ok :: proc(b: ^strings.Builder) { fmt.sbprintf(b, "ok\n") }

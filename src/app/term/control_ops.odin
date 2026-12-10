@@ -45,28 +45,12 @@ _control_answer :: proc(app: ^Term_App, req: plat_ipc.Request) -> (dirty: bool) 
 	parsed, perr := ctrl_feat.control_parse_request(plat_ipc.request_line(&req))
 	if perr != .None {
 		ctrl_feat.control_write_err(&b, .Bad_Request, ctrl_feat.control_parse_error_message(perr))
-	} else if !_control_guest_allowed(parsed, &b) {
-		// The guard above has already written the reply.
 	} else {
 		dirty = _control_dispatch(app, parsed, &b)
 	}
 	text := strings.to_string(b)
 	plat_ipc.reply(&app.control, req, transmute([]u8)text)
 	return dirty
-}
-
-@(private = "file")
-_control_guest_allowed :: proc(req: ctrl_feat.Control_Request, b: ^strings.Builder) -> bool {
-	if len(req.as) == 0 do return true
-	if problem := ctrl_feat.control_principal_problem(req.as); problem != "" {
-		ctrl_feat.control_write_err(b, .Bad_Request, problem)
-		return false
-	}
-	if !control_guest_verb_allowed(req.verb) {
-		ctrl_feat.control_write_err(b, .Forbidden, CONTROL_GUEST_FORBIDDEN)
-		return false
-	}
-	return true
 }
 
 @(private = "file")
@@ -90,10 +74,10 @@ _control_dispatch :: proc(app: ^Term_App, req: ctrl_feat.Control_Request, b: ^st
 @(private = "file")
 _control_dispatch_group :: proc(app: ^Term_App, req: ctrl_feat.Control_Request, b: ^strings.Builder) -> bool {
 	#partial switch req.verb {
-	case .Group_New:    return control_op_group_new(app, req.name, req.view_id, req.as, b)
-	case .Group_Ls:     return control_op_group_ls(app, req.as, req.json, b)
-	case .Group_Rename: return control_op_group_rename(app, req.group_id, req.group_name, req.name, req.as, b)
-	case .Group_Close:  return control_op_group_close(app, req.group_id, req.group_name, req.as, b)
+	case .Group_New:    return control_op_group_new(app, req.name, req.view_id, b)
+	case .Group_Ls:     return control_op_group_ls(app, req.json, b)
+	case .Group_Rename: return control_op_group_rename(app, req.group_id, req.group_name, req.name, b)
+	case .Group_Close:  return control_op_group_close(app, req.group_id, req.group_name, b)
 	}
 	return false
 }
@@ -102,16 +86,16 @@ _control_dispatch_group :: proc(app: ^Term_App, req: ctrl_feat.Control_Request, 
 _control_dispatch_tab :: proc(app: ^Term_App, req: ctrl_feat.Control_Request, b: ^strings.Builder) -> bool {
 	#partial switch req.verb {
 	case .Tab_New:
-		return control_op_tab_new(app, req.view_id, req.session_id, req.group_id, req.group_name, req.as, b)
-	case .Tab_Close:  return control_op_tab_close(app, req.tab_id, req.as, b)
-	case .Tab_Rename: return control_op_tab_rename(app, req.tab_id, req.name, req.auto_rename, req.as, b)
+		return control_op_tab_new(app, req.view_id, req.session_id, req.group_id, req.group_name, b)
+	case .Tab_Close:  return control_op_tab_close(app, req.tab_id, b)
+	case .Tab_Rename: return control_op_tab_rename(app, req.tab_id, req.name, req.auto_rename, b)
 	case .Tab_Move:
 		if req.ungroup {
-			return control_op_tab_ungroup(app, req.tab_id, req.as, b)
+			return control_op_tab_ungroup(app, req.tab_id, b)
 		} else if req.group_id > 0 || len(req.group_name) > 0 {
-			return control_op_tab_move_group(app, req.tab_id, req.group_id, req.group_name, req.as, b)
+			return control_op_tab_move_group(app, req.tab_id, req.group_id, req.group_name, b)
 		}
-		return control_op_tab_move(app, req.tab_id, req.index, req.as, b)
+		return control_op_tab_move(app, req.tab_id, req.index, b)
 	}
 	return false
 }
