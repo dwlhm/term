@@ -47,7 +47,7 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all lua test-version test-conformance conformance-esctest test-contrib test-program test-screen-model ipc-example test-session-proto test-history test-byte-ring test-procinfo test-e2e-crypto test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal test-decimal
+.PHONY: all lua test-version test-conformance conformance-esctest test-contrib test-program test-screen-model ipc-example test-session-proto test-history test-byte-ring test-procinfo test-e2e-crypto test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal test-decimal
 
 all: term harness-features harness-render-terminal harness-composer
 
@@ -162,6 +162,11 @@ bench: harness-composer
 bench-quick: harness-composer
 	./$(OUT_DIR)/harness_composer --bench --quick
 
+# gui frame cost on js-framework-benchmark's operations.
+bench-gui:
+	@mkdir -p $(OUT_DIR)
+	$(ODIN) run packages/gui/bench -o:speed $(CHECK_FLAGS) -out:$(OUT_DIR)/gui_bench
+
 # Parser + grid throughput per workload (no PTY/IPC/GPU); ARGS="--rows 50 --cols 200".
 bench-parser:
 	@mkdir -p $(OUT_DIR)
@@ -177,7 +182,7 @@ bench-session:
 bench-throughput: term
 	python3 -I scripts/stress/throughput.py -t $(OUT_DIR)/term $(ARGS)
 
-test: test-version test-conformance test-decimal test-layers test-app test-screen-model test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-proto test-history test-byte-ring test-procinfo test-e2e-crypto test-osauth test-tabs test-multiplexer test-interaction test-ui test-composer test-render-contract test-gpu test-features test-e2e test-contrib
+test: test-version test-conformance test-decimal test-layers test-app test-screen-model test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-proto test-history test-byte-ring test-procinfo test-e2e-crypto test-osauth test-tabs test-multiplexer test-interaction test-ui test-gui test-composer test-render-contract test-gpu test-features test-e2e test-contrib
 
 # term-contrib (programs and clients built only on Term's public surface,
 # https://github.com/dwlhm/term-contrib) runs its tests against this build, so
@@ -342,6 +347,10 @@ test-ui:
 	$(ODIN) test packages/ui/splits $(CHECK_FLAGS) $(TEST_FLAGS)
 	$(ODIN) test packages/ui/components/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
+# packages/gui: layout conformance (Taffy flex fixtures), core and widgets.
+test-gui:
+	$(ODIN) test packages/gui/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+
 test-composer:
 	$(ODIN) test packages/composer/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
@@ -407,6 +416,9 @@ check: $(LUA_LIB)
 	$(ODIN) check packages/ui/draw_list $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/ui/splits $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/ui/components $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/gui $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/gui/widgets $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/gui/bench $(CHECK_FLAGS)
 	$(ODIN) check packages/composer $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/layer $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/blit $(CHECK_FLAGS) -no-entry-point
