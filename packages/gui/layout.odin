@@ -10,8 +10,9 @@ package gui
 // this engine, which is what the Chrome-generated conformance fixtures check.
 //
 // Not implemented yet: flex-wrap, baseline alignment, aspect-ratio, overflow
-// and scrollbars, content-box sizing, right-to-left, and absolutely positioned
-// children (they get a zero rect).
+// and scrollbars, content-box sizing, right-to-left, and out-of-flow containing
+// blocks above the direct flex parent (absolute children always position
+// against their direct parent; no fixed/sticky).
 
 import "core:math"
 import "core:mem"
@@ -741,9 +742,9 @@ flex_compute :: proc(t: ^Layout_Tree, node: u32, inp: Layout_Input) -> [2]f32 {
 
 	align_line(&c, total_cross)
 	final_layout_pass(t, &c, items)
+	layout_absolute_children(t, node, &c, border, st.overflow)
 	for ch := t.first_child[node]; ch != NONE; ch = t.next_sibling[ch] {
-		cs := &t.style[ch]
-		if cs.hidden || cs.position == .Absolute do zero_subtree(t, ch)
+		if t.style[ch].hidden do zero_subtree(t, ch)
 	}
 	return c.container_size
 }
@@ -1382,5 +1383,354 @@ final_layout_pass :: proc(t: ^Layout_Tree, c: ^Flex_Ctx, items: []Flex_Item) {
 		pos[cross] = offset_cross
 		t.rect[it.node] = {pos[0], pos[1], size[0], size[1]}
 		total_main += it.offset_main + main_sum(it.margin, c.row) + size[main]
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Out-of-flow (position: absolute) children
+//
+// CSS Flexbox Level 1 §4.1 (https://www.w3.org/TR/css-flexbox-1/#abspos-items)
+// and CSS Positioned Layout Level 3 §5 (https://www.w3.org/TR/css-position-3/#abspos-layout),
+// ported from Taffy (src/compute/flexbox.rs and src/compute/oof.rs at 6d53ad8, MIT).
+// Containing block is always the direct flex parent's padding box.
+
+@(private)
+Static_Edge :: enum u8 {
+	Start,
+	Center,
+	End,
+}
+
+@(private)
+Oof_Align :: enum u8 {
+	Normal,
+	Stretch,
+	Start,
+	Center,
+	End,
+}
+
+@(private)
+Oof_Axis :: struct {
+	cb_size:        f32,
+	inset:          [2]Maybe(f32),
+	margin:         [2]Maybe(f32),
+	static_area:    [2]f32, // {start, end} relative to containing block's padding box
+	static_edge:    Static_Edge,
+	alignment:      Oof_Align,
+	is_inline:      bool,
+	is_scroll_axis: bool,
+}
+
+@(private)
+resolve_margin_opt :: proc "contextless" (d: Dim, basis: f32) -> Maybe(f32) {
+	switch d.unit {
+	case .Unset:
+		return 0
+	case .Auto:
+		return nil
+	case .Px:
+		return d.value
+	case .Pct:
+		return basis * d.value
+	}
+	return 0
+}
+
+@(private)
+align_in_line :: #force_inline proc "contextless" (line: [2]f32, size: f32, edge: Static_Edge) -> f32 {
+	switch edge {
+	case .Start:
+		return line[0]
+	case .End:
+		return line[1] - size
+	case .Center:
+		return (line[0] + line[1] - size) / 2
+	}
+	return line[0]
+}
+
+// CSS Flexbox §4.1: static-position main-axis edge from justify-content (LTR).
+@(private)
+abs_static_main_edge :: proc "contextless" (j: Justify, reverse: bool) -> Static_Edge {
+	switch j {
+	case .Start:
+		return .Start
+	case .End:
+		return .End
+	case .Flex_Start, .Space_Between:
+		return .End if reverse else .Start
+	case .Flex_End:
+		return .Start if reverse else .End
+	case .Center, .Space_Around, .Space_Evenly:
+		return .Center
+	}
+	return .Start
+}
+
+// CSS Flexbox §4.1: static-position cross-axis edge from align-self / align-items (LTR, nowrap).
+// Stretch does not apply to absolutely positioned items and falls back to flex-start (Example 3).
+@(private)
+abs_static_cross_edge :: proc "contextless" (a: Align) -> Static_Edge {
+	switch a {
+	case .Stretch, .Flex_Start, .Start:
+		return .Start
+	case .Flex_End, .End:
+		return .End
+	case .Center:
+		return .Center
+	}
+	return .Start
+}
+
+// Self-alignment for an absolutely positioned box: `auto` behaves as `normal`
+// and does not inherit the containing block's `align-items` (css-align-3).
+@(private)
+oof_align_from_self :: proc "contextless" (a: Align_Self) -> Oof_Align {
+	switch a {
+	case .Auto:
+		return .Normal
+	case .Stretch:
+		return .Stretch
+	case .Flex_Start, .Start:
+		return .Start
+	case .Flex_End, .End:
+		return .End
+	case .Center:
+		return .Center
+	}
+	return .Normal
+}
+
+// Inset-modified containing block (css-position-3 §5.2 #resolving-insets).
+@(private)
+oof_imcb :: proc "contextless" (ax: Oof_Axis) -> [2]f32 {
+	s, s_ok := ax.inset[0].?
+	e, e_ok := ax.inset[1].?
+	imcb: [2]f32
+	weaker := Static_Edge.End
+	switch {
+	case s_ok && e_ok:
+		imcb = {s, ax.cb_size - e}
+	case s_ok:
+		imcb = {s, ax.cb_size}
+	case e_ok:
+		imcb = {0, ax.cb_size - e}
+		weaker = .Start
+	case:
+		switch ax.static_edge {
+		case .Start:
+			imcb = {ax.static_area[0], ax.cb_size}
+		case .End:
+			imcb = {0, ax.static_area[1]}
+		case .Center:
+			center := (ax.static_area[0] + ax.static_area[1]) / 2
+			start_dist := center
+			end_dist := ax.cb_size - center
+			if abs(start_dist) <= abs(end_dist) {
+				imcb = {0, 2 * start_dist}
+			} else {
+				imcb = {ax.cb_size - 2 * end_dist, ax.cb_size}
+			}
+		}
+	}
+	if imcb[1] < imcb[0] {
+		if weaker == .Start {
+			imcb[0] = imcb[1]
+		} else {
+			imcb[1] = imcb[0]
+		}
+	}
+	return imcb
+}
+
+// Stretch-fit size: IMCB size minus non-auto margins (css-position-3 #abspos-auto-size).
+@(private)
+oof_stretch_fit_size :: proc "contextless" (ax: Oof_Axis) -> f32 {
+	imcb := oof_imcb(ax)
+	return max(imcb[1] - imcb[0] - (or0(ax.margin[0]) + or0(ax.margin[1])), 0)
+}
+
+@(private)
+oof_is_stretch_sized :: #force_inline proc "contextless" (ax: Oof_Axis) -> bool {
+	_, s_ok := ax.inset[0].?
+	_, e_ok := ax.inset[1].?
+	return s_ok && e_ok && (ax.alignment == .Normal || ax.alignment == .Stretch)
+}
+
+// Resolve auto margins given the box's final size (css-position-3 #abspos-margins).
+@(private)
+oof_resolve_margins :: proc "contextless" (ax: Oof_Axis, size: f32) -> [2]f32 {
+	_, s_in := ax.inset[0].?
+	_, e_in := ax.inset[1].?
+	ms, ms_ok := ax.margin[0].?
+	me, me_ok := ax.margin[1].?
+	if ms_ok && me_ok do return {ms, me}
+	if !(s_in && e_in) do return {ms if ms_ok else 0, me if me_ok else 0}
+	imcb := oof_imcb(ax)
+	free := imcb[1] - imcb[0] - size
+	if ms_ok do return {ms, free - ms}
+	if me_ok do return {free - me, me}
+	if free < 0 && ax.is_inline do return {0, free}
+	return {free / 2, free / 2}
+}
+
+// Align the margin box within the IMCB (css-position-3 #abspos-alignment).
+@(private)
+oof_position :: proc "contextless" (ax: Oof_Axis, size: f32, margin: [2]f32) -> f32 {
+	imcb := oof_imcb(ax)
+	_, s_in := ax.inset[0].?
+	_, e_in := ax.inset[1].?
+	switch {
+	case !s_in && !e_in:
+		margin_box := size + margin[0] + margin[1]
+		return align_in_line(ax.static_area, margin_box, ax.static_edge) + margin[0]
+	case s_in && !e_in:
+		return imcb[0] + margin[0]
+	case !s_in && e_in:
+		return imcb[1] - size - margin[1]
+	}
+	_, ms_ok := ax.margin[0].?
+	_, me_ok := ax.margin[1].?
+	if !ms_ok || !me_ok do return imcb[0] + margin[0]
+
+	margin_box := size + margin[0] + margin[1]
+	imcb_size := imcb[1] - imcb[0]
+	edge := Static_Edge.Start
+	if ax.alignment == .Center do edge = .Center
+	else if ax.alignment == .End do edge = .End
+
+	// Default overflow alignment for absolutely positioned boxes (css-align-3 #auto-safety-position).
+	if margin_box <= imcb_size || ax.alignment == .Normal {
+		return align_in_line(imcb, margin_box, edge) + margin[0]
+	}
+	limit := [2]f32{min(imcb[0], 0), max(imcb[1], ax.cb_size)}
+	if ax.is_scroll_axis do limit[1] = math.INF_F32
+	if margin_box <= limit[1] - limit[0] {
+		start := align_in_line(imcb, margin_box, edge)
+		return max(min(start, limit[1] - margin_box), limit[0]) + margin[0]
+	}
+	return align_in_line(limit, margin_box, .Start) + margin[0]
+}
+
+// CSS Flexbox §4.1: lay out absolutely positioned direct children against the
+// container's padding box (border box minus border).
+@(private)
+layout_absolute_children :: proc(t: ^Layout_Tree, node: u32, c: ^Flex_Ctx, parent_border: Edges, parent_overflow: [2]Overflow) {
+	area_size := [2]f32 {
+		c.container_size[0] - (parent_border.left + parent_border.right),
+		c.container_size[1] - (parent_border.top + parent_border.bottom),
+	}
+	area_offset := [2]f32{parent_border.left, parent_border.top}
+	// Static-position area is the container's content box, relative to its padding box.
+	static_x := [2]f32{c.inset.left - area_offset[0], c.container_size[0] - c.inset.right - area_offset[0]}
+	static_y := [2]f32{c.inset.top - area_offset[1], c.container_size[1] - c.inset.bottom - area_offset[1]}
+	main_edge := abs_static_main_edge(c.justify, c.reverse)
+
+	for ch := t.first_child[node]; ch != NONE; ch = t.next_sibling[ch] {
+		cs := &t.style[ch]
+		if cs.hidden || cs.position != .Absolute do continue
+
+		padding := edges_resolve(cs.padding, area_size[0])
+		border := edges_resolve(cs.border, area_size[0])
+		pb := [2]f32 {
+			padding.left + padding.right + border.left + border.right,
+			padding.top + padding.bottom + border.top + border.bottom,
+		}
+
+		min_size, max_size, known: [2]Maybe(f32)
+		for a in 0 ..< 2 {
+			style_size := resolve_dim(size_dim(cs, a), area_size[a])
+			min_size[a] = max(unwrap_or(resolve_dim(min_dim(cs, a), area_size[a]), pb[a]), pb[a])
+			max_size[a] = resolve_dim(max_dim(cs, a), area_size[a])
+			known[a] = opt_clamp(style_size, min_size[a], max_size[a])
+		}
+
+		cross_align := c.align_items if cs.align_self == .Auto else Align(u8(cs.align_self) - 1)
+		cross_edge := abs_static_cross_edge(cross_align)
+		edge_x := main_edge if c.row else cross_edge
+		edge_y := cross_edge if c.row else main_edge
+
+		axes := [2]Oof_Axis {
+			{
+				cb_size        = area_size[0],
+				inset          = {resolve_dim(cs.inset.left, area_size[0]), resolve_dim(cs.inset.right, area_size[0])},
+				margin         = {resolve_margin_opt(cs.margin.left, area_size[0]), resolve_margin_opt(cs.margin.right, area_size[0])},
+				static_area    = static_x,
+				static_edge    = edge_x,
+				alignment      = .Normal,
+				is_inline      = true,
+				is_scroll_axis = parent_overflow[0] == .Hidden,
+			},
+			{
+				cb_size        = area_size[1],
+				inset          = {resolve_dim(cs.inset.top, area_size[1]), resolve_dim(cs.inset.bottom, area_size[1])},
+				margin         = {resolve_margin_opt(cs.margin.top, area_size[0]), resolve_margin_opt(cs.margin.bottom, area_size[0])},
+				static_area    = static_y,
+				static_edge    = edge_y,
+				alignment      = oof_align_from_self(cs.align_self),
+				is_inline      = false,
+				is_scroll_axis = parent_overflow[1] == .Hidden,
+			},
+		}
+
+		stretch_fit := [2]f32{oof_stretch_fit_size(axes[0]), oof_stretch_fit_size(axes[1])}
+		avail := [2]Avail {
+			definite(f_clamp(stretch_fit[0], min_size[0], max_size[0])),
+			definite(f_clamp(stretch_fit[1], min_size[1], max_size[1])),
+		}
+		for a in 0 ..< 2 {
+			if _, ok := known[a].?; !ok && oof_is_stretch_sized(axes[a]) {
+				known[a] = f_clamp(stretch_fit[a], min_size[a], max_size[a])
+			}
+		}
+		_, height_definite := known[1].?
+
+		w, wok := known[0].?
+		h, hok := known[1].?
+		final_size: [2]f32
+		if wok && hok {
+			final_size = {w, h}
+		} else {
+			measured := compute_child(
+				t,
+				ch,
+				{
+					known          = known,
+					known_definite = {true, true},
+					parent         = {area_size[0], area_size[1]},
+					avail          = avail,
+					run            = .Compute_Size,
+					sizing         = .Content_Size,
+					axis           = .Both,
+				},
+			)
+			final_size = {w if wok else measured[0], h if hok else measured[1]}
+		}
+		final_size[0] = f_clamp(final_size[0], min_size[0], max_size[0])
+		final_size[1] = f_clamp(final_size[1], min_size[1], max_size[1])
+
+		compute_child(
+			t,
+			ch,
+			{
+				known          = {final_size[0], final_size[1]},
+				known_definite = {true, height_definite},
+				parent         = {area_size[0], area_size[1]},
+				avail          = avail,
+				run            = .Perform_Layout,
+				sizing         = .Content_Size,
+				axis           = .Both,
+			},
+		)
+
+		hm := oof_resolve_margins(axes[0], final_size[0])
+		vm := oof_resolve_margins(axes[1], final_size[1])
+		t.rect[ch] = {
+			oof_position(axes[0], final_size[0], hm) + area_offset[0],
+			oof_position(axes[1], final_size[1], vm) + area_offset[1],
+			final_size[0],
+			final_size[1],
+		}
 	}
 }
