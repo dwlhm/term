@@ -373,6 +373,20 @@ test-text-bidi:
 gen-text-bidi:
 	$(ODIN) run packages/text/bidi/gen $(CHECK_FLAGS) -- packages/text/bidi/gen/ucd packages/text/bidi/tables.odin
 
+.PHONY: test-text-linebreak gen-text-linebreak
+# packages/text/linebreak: UAX #14 (Unicode 18.0.0) line breaking conformance and unit tests.
+test-text-linebreak:
+	$(ODIN) test packages/text/linebreak/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+
+# Regenerates packages/text/linebreak/tables.odin from Unicode 18.0.0 UCD files.
+gen-text-linebreak:
+	@mkdir -p $(UCD_18_DIR)
+	@test -f $(UCD_18_DIR)/LineBreak.txt || curl -fsSL -o $(UCD_18_DIR)/LineBreak.txt https://www.unicode.org/Public/18.0.0/ucd/LineBreak.txt
+	@test -f $(UCD_18_DIR)/EastAsianWidth.txt || curl -fsSL -o $(UCD_18_DIR)/EastAsianWidth.txt https://www.unicode.org/Public/18.0.0/ucd/EastAsianWidth.txt
+	@test -f $(UCD_18_DIR)/UnicodeData.txt || curl -fsSL -o $(UCD_18_DIR)/UnicodeData.txt https://www.unicode.org/Public/18.0.0/ucd/UnicodeData.txt
+	@test -f $(UCD_18_DIR)/emoji-data.txt || curl -fsSL -o $(UCD_18_DIR)/emoji-data.txt https://www.unicode.org/Public/18.0.0/ucd/emoji/emoji-data.txt
+	$(ODIN) run packages/text/linebreak/gen $(CHECK_FLAGS) -- $(UCD_18_DIR) packages/text/linebreak/tables.odin
+
 test-composer:
 	$(ODIN) test packages/composer/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
