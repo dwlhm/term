@@ -17,7 +17,7 @@ TAFFY_FLEX :: #load("conformance/taffy/flex_border_box_ltr.xml", string)
 
 // The number of fixtures skipped for unsupported CSS. A change here means
 // support was added (lower it) or a fixture was newly excluded (justify it).
-TAFFY_FLEX_EXPECTED_SKIPS :: 378
+TAFFY_FLEX_EXPECTED_SKIPS :: 332
 
 @(test)
 taffy_flex_conformance :: proc(t: ^testing.T) {
@@ -59,7 +59,7 @@ taffy_flex_conformance :: proc(t: ^testing.T) {
 		if !has_div do reason = "element text"
 		tree.count = 0
 		root := gui.NONE
-		if reason == "" do root, reason = build_node(doc, root_el, &tree, gui.NONE, true)
+		if reason == "" do root, reason = build_node(doc, root_el, &tree, gui.NONE, true, true)
 		if reason != "" {
 			skipped += 1
 			if reason in reasons {
@@ -124,10 +124,17 @@ attr_f32 :: proc(doc: ^xml.Document, id: xml.Element_ID, key: string) -> f32 {
 
 // build_node turns a fixture <div> into a node, or returns why it cannot.
 @(private = "file")
-build_node :: proc(doc: ^xml.Document, el: xml.Element_ID, tree: ^gui.Layout_Tree, parent: u32, is_root: bool) -> (u32, string) {
+build_node :: proc(doc: ^xml.Document, el: xml.Element_ID, tree: ^gui.Layout_Tree, parent: u32, is_root: bool, parent_positioned: bool) -> (u32, string) {
 	st: gui.Style
+	positioned := false
 	for a in doc.elements[el].attribs {
+		if a.key == "position" && (a.val == "relative" || a.val == "absolute") do positioned = true
 		if reason := apply_attr(&st, a.key, a.val, is_root); reason != "" do return gui.NONE, reason
+	}
+	// Only direct flex parents act as containing blocks; skip absolute children
+	// whose parent is position: static (containing block is an ancestor).
+	if !is_root && st.position == .Absolute && !parent_positioned {
+		return gui.NONE, "containing block"
 	}
 	node := gui.layout_tree_add(tree, st, parent)
 	for v in doc.elements[el].value {
@@ -136,7 +143,7 @@ build_node :: proc(doc: ^xml.Document, el: xml.Element_ID, tree: ^gui.Layout_Tre
 			if strings.trim_space(x) != "" do return gui.NONE, "text content"
 		case xml.Element_ID:
 			if doc.elements[x].ident != "div" do return gui.NONE, fmt.tprintf("element %s", doc.elements[x].ident)
-			if _, reason := build_node(doc, x, tree, node, false); reason != "" do return gui.NONE, reason
+			if _, reason := build_node(doc, x, tree, node, false, positioned); reason != "" do return gui.NONE, reason
 		}
 	}
 	return node, ""
@@ -154,7 +161,7 @@ apply_attr :: proc(st: ^gui.Style, key, val: string, is_root: bool) -> string {
 			st.position = .Relative
 		case "absolute":
 			// The fixture root is absolute only to place it at the origin.
-			ok = is_root
+			if !is_root do st.position = .Absolute
 		case:
 			ok = false
 		}
