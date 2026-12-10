@@ -3,6 +3,7 @@ package feature_session_core
 // Session lifecycle in the core: create/adopt, program output, exit, kill.
 
 import "core:sys/posix"
+import "core:time"
 import terminal "../../../packages/vt"
 import proto "../session_proto"
 import ipc "../../../packages/ipc"
@@ -257,6 +258,7 @@ _i32_bytes :: proc(v: i32) -> [4]u8 {
 // (D1), and appends its answers to queries (DA, DSR, kitty…) to replies.
 @(private = "file")
 _feed :: proc(s: ^Core_Session, bytes: []u8, replies: ^[dynamic]u8) {
+	core_feed_clock(s)
 	terminal.terminal_feed_bytes(&s.sess.term, bytes)
 	buf: [4096]u8
 	for {
@@ -264,4 +266,10 @@ _feed :: proc(s: ^Core_Session, bytes: []u8, replies: ^[dynamic]u8) {
 		if n <= 0 do break
 		append(replies, ..buf[:n])
 	}
+}
+
+// core_feed_clock tells the session's Terminal the time of the bytes about to
+// be fed: the engine reads no clock (core spec V2), the core is its clock.
+core_feed_clock :: proc(s: ^Core_Session) {
+	terminal.terminal_set_clock(&s.sess.term, time.to_unix_nanoseconds(time.now()) / 1_000_000)
 }

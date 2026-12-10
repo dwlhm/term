@@ -1679,3 +1679,34 @@ test_terminal_mouse_cursor_decisions :: proc(t: ^testing.T) {
 
 
 
+
+// Core spec V2: an animation starts at the embedder's clock, never the wall
+// clock, so the same bytes at the same clock give the same state.
+@test
+test_kitty_animation_starts_at_the_embedder_clock :: proc(t: ^testing.T) {
+	for start in ([?]i64{1_000, 2_000_000}) {
+		terminal: term.Terminal
+		term.terminal_init(&terminal, 24, 80)
+		defer term.terminal_destroy(&terminal)
+		term.terminal_register_extension(&terminal, extension.kitty_graphics_extension_make())
+		var_kstate: ^extension.Kitty_Extension
+		for i in 0 ..< terminal.extensions.ext_count {
+			e := &terminal.extensions.extensions[i]
+			if e.name == "kitty_graphics" && e.user_data != nil do var_kstate = (^extension.Kitty_Extension)(e.user_data)
+		}
+		if !testing.expect(t, var_kstate != nil, "kitty state") do return
+
+		term.terminal_set_clock(&terminal, start)
+		term.terminal_feed_string(&terminal, fmt.tprintf("\x1b_Ga=t,i=7,s=2,v=2,f=32;%s\x1b\\", _kitty_blank(2, 2)))
+		term.terminal_feed_string(&terminal, fmt.tprintf("\x1b_Ga=f,i=7,r=2,z=100,s=2,v=2,f=32;%s\x1b\\", _kitty_blank(2, 2)))
+		img := extension.kitty_graphics_get_image(rawptr(var_kstate), 7)
+		if !testing.expect(t, img != nil && img.animation.state == .Running, "a second frame starts the animation") do return
+		testing.expect_value(t, img.animation.last_tick_ms, start)
+
+		// Stopped, then run again later: it restarts at the clock of that feed.
+		term.terminal_feed_string(&terminal, "\x1b_Ga=a,i=7,s=1\x1b\\")
+		term.terminal_set_clock(&terminal, start + 500)
+		term.terminal_feed_string(&terminal, "\x1b_Ga=a,i=7,s=3\x1b\\")
+		testing.expect_value(t, img.animation.last_tick_ms, start + 500)
+	}
+}

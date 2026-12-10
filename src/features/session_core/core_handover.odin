@@ -36,6 +36,7 @@ core_restore_snapshot :: proc(c: ^Core, s: ^Core_Session) -> bool {
 	if err != nil do return false
 	defer delete(data)
 	os.remove(path)
+	core_feed_clock(s)
 	terminal.terminal_feed_bytes(&s.sess.term, data)
 	for terminal.terminal_drain_response(&s.sess.term, c.msg[:4096]) > 0 {}
 	_ = terminal.terminal_consume_damage(&s.sess.term)

@@ -62,6 +62,9 @@ Terminal :: struct {
 	// the Kitty extension, or through terminal_set_session_id after.
 	session_id:         u32,
 	outbox:             [dynamic]Terminal_Event, // terminal_events.odin
+	// now_ms: the embedder's clock (unix ms) at the bytes it feeds next
+	// (terminal_set_clock); the engine reads no clock of its own. 0 = unknown.
+	now_ms:             i64,
 	allocator:          runtime.Allocator,
 }
 
@@ -339,6 +342,13 @@ terminal_advance_cursor_for_image :: proc(t: ^Terminal, cols, rows: int) {
 	p.cursor.pending_wrap = false
 }
 
+// terminal_set_clock tells the engine the time (unix ms) of the bytes fed
+// next, for what depends on it (a Kitty animation starts at it). The same
+// bytes at the same clock give the same state.
+terminal_set_clock :: proc(t: ^Terminal, now_ms: i64) {
+	if t != nil do t.now_ms = now_ms
+}
+
 terminal_feed_bytes :: proc(t: ^Terminal, data: []u8) {
 	if t == nil || len(data) == 0 do return
 	// One parse call per run of bytes for the same target; a retarget (OSC 7502
@@ -608,6 +618,7 @@ terminal_register_extension :: proc(t: ^Terminal, ext: extension.Terminal_Extens
 			if e.name == "kitty_graphics" && e.user_data != nil {
 				kstate := (^extension.Kitty_Extension)(e.user_data)
 				kstate.session_id = t.session_id
+				kstate.clock = &t.now_ms
 				kstate.colors = &t.colors
 				if kstate.screen_provider == nil {
 					kstate.screen_provider = proc(term_ptr: rawptr) -> extension.Kitty_Screen {

@@ -1,7 +1,6 @@
 package terminal_extension
 
 import "base:runtime"
-import "core:time"
 
 Kitty_Anim_State :: enum {
 	Stopped = 1,
@@ -122,7 +121,7 @@ _kitty_handle_frame :: proc(
 
 	if len(img.animation.frames) > 1 && img.animation.state == nil {
 		img.animation.state = .Running
-		img.animation.last_tick_ms = time.to_unix_nanoseconds(time.now()) / 1_000_000
+		img.animation.last_tick_ms = _kitty_now(state)
 	}
 	return true
 }
@@ -289,7 +288,7 @@ _kitty_handle_anim_ctrl :: proc(state: ^Kitty_Extension, img: ^Kitty_Image) {
 		old_state := img.animation.state
 		img.animation.state = Kitty_Anim_State(state.current_anim_state)
 		if img.animation.state != .Stopped && (old_state == .Stopped || img.animation.last_tick_ms == 0) {
-			img.animation.last_tick_ms = time.to_unix_nanoseconds(time.now()) / 1_000_000
+			img.animation.last_tick_ms = _kitty_now(state)
 		}
 		img.animation.current_loop = 0
 	}
@@ -384,4 +383,11 @@ kitty_animation_tick :: proc(img: ^Kitty_Image, now_ms: i64) -> bool {
 	img.animation.current_frame = next_idx
 	_kitty_apply_active_frame(img)
 	return true
+}
+
+// _kitty_now: the embedder's clock (Terminal.now_ms), 0 when unknown; 0 makes
+// the animation due at once (kitty_animation_due_ms).
+@(private = "file")
+_kitty_now :: proc(state: ^Kitty_Extension) -> i64 {
+	return state.clock^ if state != nil && state.clock != nil else 0
 }

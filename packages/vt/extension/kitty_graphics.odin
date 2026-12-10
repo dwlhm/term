@@ -106,6 +106,7 @@ Kitty_Extension :: struct {
 	// define until RIS (sixel_registers_reset).
 	sixel_registers:     Sixel_Registers,
 	colors:              ^Osc_Color_Config,
+	clock:               ^i64, // the Terminal's now_ms (terminal_set_clock); nil = unknown
 	session_id:          u32, // names the SHM objects a bound image may read (Terminal.session_id)
 	next_anon_id:        u32,
 	next_placement_uid:  u64,
