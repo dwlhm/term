@@ -2,7 +2,7 @@ package terminal_extension
 
 import "core:fmt"
 import "core:strings"
-import ui "../../ui"
+import pal "../palette"
 
 Osc_Color_Responder :: #type proc(term: rawptr, response: []u8) -> bool
 
@@ -42,13 +42,13 @@ Osc_Color_Config :: struct {
 	palette:   Palette_Colors,
 	// theme: the colours the viewer draws where a program set none, which a
 	// query of an unset colour answers. terminal_init starts it at
-	// ui.TERMINAL_THEME_DEFAULT; the session core gives it the theme of the
+	// pal.PALETTE_DEFAULT; the session core gives it the theme of the
 	// attach leading the session (terminal_set_theme).
-	theme:     ui.Terminal_Theme,
+	theme:     pal.Palette,
 }
 
 // theme_dynamic_color: the theme's colour for one dynamic colour.
-theme_dynamic_color :: proc "contextless" (theme: ui.Terminal_Theme, which: Dynamic_Color) -> [3]u8 {
+theme_dynamic_color :: proc "contextless" (theme: pal.Palette, which: Dynamic_Color) -> [3]u8 {
 	switch which {
 	case .Foreground: return theme.foreground
 	case .Background: return theme.background
@@ -60,7 +60,7 @@ theme_dynamic_color :: proc "contextless" (theme: ui.Terminal_Theme, which: Dyna
 // osc_color_palette_rgb: palette entry i as drawn, the program's or the theme's.
 osc_color_palette_rgb :: proc "contextless" (cfg: ^Osc_Color_Config, i: u8) -> [3]u8 {
 	if palette_is_set(&cfg.palette, i) do return cfg.palette.rgb[i]
-	return ui.ansi_256_rgb(cfg.theme.palette, i)
+	return pal.palette_256_rgb(cfg.theme.palette, i)
 }
 
 // osc_color_indexed_rgb maps a kitty graphics indexed-color palette byte (f=8/f=16)
@@ -69,10 +69,10 @@ osc_color_palette_rgb :: proc "contextless" (cfg: ^Osc_Color_Config, i: u8) -> [
 // 250/252: selection bg / cursor (default fg fallback); 251/253: selection fg /
 // cursor text (default bg fallback); 254: URL hover; 255: reserved (default fg).
 osc_color_indexed_rgb :: proc "contextless" (cfg: ^Osc_Color_Config, idx: u8) -> [3]u8 {
-	theme := cfg.theme if cfg != nil else ui.TERMINAL_THEME_DEFAULT
+	theme := cfg.theme if cfg != nil else pal.PALETTE_DEFAULT
 	if idx <= 247 {
 		if cfg != nil do return osc_color_palette_rgb(cfg, idx)
-		return ui.ansi_256_rgb(theme.palette, idx)
+		return pal.palette_256_rgb(theme.palette, idx)
 	}
 	fg := cfg.colors.rgb[.Foreground] if (cfg != nil && .Foreground in cfg.colors.set) else theme.foreground
 	bg := cfg.colors.rgb[.Background] if (cfg != nil && .Background in cfg.colors.set) else theme.background

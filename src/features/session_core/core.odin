@@ -11,7 +11,7 @@ import ipc "../../../packages/ipc"
 import session "../session"
 import ss "../../../packages/state_sync"
 import ssb "../../../packages/state_sync/build"
-import ui "../../../packages/ui"
+import pal "../../../packages/vt/palette"
 
 CORE_MAX_SESSIONS :: 256
 CORE_MAX_HOLDERS  :: 4
@@ -56,7 +56,7 @@ Core_Attach :: struct {
 	admit:        proto.Grant_Class, // the class that admitted it: checked again on every use, as that use
 	used_classes: bit_set[proto.Grant_Class],
 	used_counts:  [proto.Grant_Class]u32,
-	theme:        Maybe(ui.Terminal_Theme), // the colours this viewer draws (V_THEME); nil = none sent
+	theme:        Maybe(pal.Palette), // the colours this viewer draws (V_THEME); nil = none sent
 }
 Core_Link :: struct {
 	core: ^Core,

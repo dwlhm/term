@@ -22,7 +22,7 @@ Allowed_Import :: struct {
 @(private = "file")
 LAYER_RULES := [?]Layer_Rule{
 	{"src/platform", "src/features", "src/platform/** must not import src/features/**"},
-	{"packages/vt", "src/app", "packages/vt/** must not import src/app/**"},
+	{"packages/vt", "packages/ui", "packages/vt/** must not import packages/ui/** (core spec V3)"},
 	{"packages", "src", "packages/** must not import src/**"},
 }
 

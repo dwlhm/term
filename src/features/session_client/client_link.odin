@@ -11,7 +11,7 @@ import ipc "../../../packages/ipc"
 import session "../session"
 import ss "../../../packages/state_sync"
 import wire "../../../packages/state_sync/wire"
-import ui "../../../packages/ui"
+import pal "../../../packages/vt/palette"
 
 // _link_write types bytes into the session: a Raw_Input the core sanitizes (D7).
 @(private)
@@ -113,7 +113,7 @@ client_takeover :: proc(c: ^Client, sess: ^session.Terminal_Session) {
 // none and tells the core on every attached session (V_THEME); a session
 // attached later gets it when its attach binds. The core answers OSC 4/10/
 // 11/12 queries with the theme of the attach that leads the session.
-client_set_theme :: proc(c: ^Client, theme: ui.Terminal_Theme) {
+client_set_theme :: proc(c: ^Client, theme: pal.Palette) {
 	b: [proto.THEME_BYTES]u8
 	w := ipc.wire_writer(b[:])
 	proto.enc_theme(&w, theme)

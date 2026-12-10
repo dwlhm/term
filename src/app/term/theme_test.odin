@@ -5,6 +5,7 @@ import ui "../../../packages/ui"
 import render_terminal "../../core/render/terminal"
 import core_terminal "../../../packages/vt"
 import cell "../../../packages/vt/cell"
+import vt_palette "../../../packages/vt/palette"
 
 // _theme_reset puts the built-in theme back (tests change the live one).
 @(private = "file")
@@ -26,6 +27,16 @@ test_theme_single_source_default :: proc(t: ^testing.T) {
 	theme, changed := config_resolve_terminal_theme(nil)
 	testing.expect(t, !changed, "nil config has no override")
 	testing.expect_value(t, theme, def)
+}
+
+// The chrome's default theme and the engine's default palette are the same
+// colours: a session core with no viewer theme answers queries with what
+// the viewer would draw.
+@test
+test_theme_default_matches_engine_palette :: proc(t: ^testing.T) {
+	testing.expect_value(t, theme_palette(ui.TERMINAL_THEME_DEFAULT), vt_palette.PALETTE_DEFAULT)
+	testing.expect_value(t, vt_palette.palette_is_dark(vt_palette.PALETTE_DEFAULT), ui.terminal_theme_is_dark(ui.TERMINAL_THEME_DEFAULT))
+	for i in 0 ..< 256 do testing.expect_value(t, vt_palette.palette_256_rgb(vt_palette.ANSI_DEFAULT, u8(i)), ui.ansi_256_rgb(ui.ANSI_PALETTE_RGB, u8(i)))
 }
 
 // A cell in the default colours (SGR 39/49) with no OSC 10/11 is drawn in the

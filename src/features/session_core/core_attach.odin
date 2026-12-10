@@ -10,7 +10,7 @@ import ipc "../../../packages/ipc"
 import session "../session"
 import terminal "../../../packages/vt"
 import ss "../../../packages/state_sync"
-import ui "../../../packages/ui"
+import pal "../../../packages/vt/palette"
 
 CORE_GRANT_LOST :: "the grant no longer covers this session"
 
@@ -122,11 +122,11 @@ core_apply_leader :: proc(c: ^Core, s: ^Core_Session) {
 }
 
 // core_apply_theme gives the session's Terminal the theme its program sees:
-// the one the size leader sent (V_THEME), else ui.TERMINAL_THEME_DEFAULT (no
+// the one the size leader sent (V_THEME), else pal.PALETTE_DEFAULT (no
 // controlling attach, or one that sent none). A changed theme can answer a
 // program that subscribed to mode 2031: that report goes to the program.
 core_apply_theme :: proc(c: ^Core, s: ^Core_Session, leader: ^Core_Attach) {
-	theme := ui.TERMINAL_THEME_DEFAULT
+	theme := pal.PALETTE_DEFAULT
 	if leader != nil do theme = leader.theme.? or_else theme
 	t := &s.sess.term
 	if !terminal.terminal_set_theme(t, theme) do return

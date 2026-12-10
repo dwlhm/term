@@ -14,7 +14,7 @@ import proto "../session_proto"
 import ipc "../../../packages/ipc"
 import session "../session"
 import ss "../../../packages/state_sync"
-import ui "../../../packages/ui"
+import pal "../../../packages/vt/palette"
 
 CLIENT_MAX_LINKS   :: 128 // ≤ 256: a link key keeps the index in 8 bits
 CLIENT_EVENTS      :: 4 << 20 // events waiting for client_poll
@@ -57,7 +57,7 @@ Client :: struct {
 	sync_caps: u64, // state_sync.Caps asked for on every CREATE/ATTACH (_SYNC_CAPS)
 	// theme: the colours this viewer draws, told to the core on every attach
 	// (V_THEME) once has_theme (client_set_theme); c.mutex guards both.
-	theme:     ui.Terminal_Theme,
+	theme:     pal.Palette,
 	has_theme: bool,
 	scratch:   []u8, // UI thread: one event, see client_poll
 	io_buf:    []u8, // IO thread: one op

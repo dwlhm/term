@@ -8,7 +8,7 @@ import egc "egc"
 import extension "extension"
 import grid "grid"
 import parser "parser"
-import ui "../ui"
+import palette "palette"
 
 Cursor_Shape :: parser.Cursor_Shape
 VERSION :: parser.TERM_VERSION
@@ -94,7 +94,7 @@ terminal_init :: proc(t: ^Terminal, rows, cols: int, allocator: runtime.Allocato
 	t.parser.stop = &t.retarget
 	_terminal_events_init(t)
 	t.colors.responder = terminal_emit_response
-	terminal_set_theme(t, ui.TERMINAL_THEME_DEFAULT)
+	terminal_set_theme(t, palette.PALETTE_DEFAULT)
 	t.root_cell_rect = {0, 0, t.cols, t.rows}
 	t.root_norm_rect = {0, 0, 1, 1}
 }
@@ -202,10 +202,10 @@ terminal_palette_color :: proc(t: ^Terminal, i: u8) -> (rgb: [3]u8, ok: bool) {
 // of colours no program set answer it (OSC 4/10/11/12, CSI ? 996 n). A
 // change is a palette update (contour mode 2031): a program that set ?2031
 // gets the theme's dark/light at once. false = the theme did not change.
-terminal_set_theme :: proc(t: ^Terminal, theme: ui.Terminal_Theme) -> bool {
+terminal_set_theme :: proc(t: ^Terminal, theme: palette.Palette) -> bool {
 	if t == nil || t.colors.theme == theme do return false
 	t.colors.theme = theme
-	t.parser.color_scheme_light = !ui.terminal_theme_is_dark(theme)
+	t.parser.color_scheme_light = !palette.palette_is_dark(theme)
 	if t.parser.color_scheme_reports do parser.parser_report_color_scheme(&t.parser)
 	return true
 }

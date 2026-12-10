@@ -9,6 +9,7 @@ import render_terminal "../../core/render/terminal"
 import ui "../../../packages/ui"
 import comp "../../../packages/ui/components"
 import client_feat "../../features/session_client"
+import vt_palette "../../../packages/vt/palette"
 
 RADIUS_SM:            f32 : ui.RADIUS_SM
 RADIUS_MD:            f32 : ui.RADIUS_MD
@@ -72,7 +73,13 @@ theme_apply :: proc(theme: ui.Terminal_Theme, client: ^client_feat.Client = nil)
 	palette: [16][4]f32
 	for c, i in theme.palette do palette[i] = ui.rgb_f32(c)
 	render_terminal.set_palette_colors(palette)
-	if client != nil do client_feat.client_set_theme(client, theme)
+	if client != nil do client_feat.client_set_theme(client, theme_palette(theme))
+}
+
+// theme_palette: the chrome's theme as the engine's palette, the one place the
+// two meet (packages/ui may import only base: and core:).
+theme_palette :: proc(theme: ui.Terminal_Theme) -> vt_palette.Palette {
+	return {foreground = theme.foreground, background = theme.background, cursor = theme.cursor, palette = theme.palette}
 }
 
 // chrome_text_advance is the fallback per-rune advance of chrome text drawn at height

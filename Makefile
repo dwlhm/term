@@ -451,6 +451,7 @@ check: $(LUA_LIB)
 	$(ODIN) check src/core/render/terminal $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/core/render/terminal/instance $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/vt/extension $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/vt/palette $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/session $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/client_vt $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/tabs $(CHECK_FLAGS) -no-entry-point

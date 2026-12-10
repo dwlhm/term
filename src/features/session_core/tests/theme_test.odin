@@ -10,7 +10,7 @@ import client "../../session_client"
 import session "../../session"
 import proto "../../session_proto"
 import ipc "../../../../packages/ipc"
-import ui "../../../../packages/ui"
+import pal "../../../../packages/vt/palette"
 
 // The program asks OSC 11 once per byte typed and prints the answer as BG<n>=<rgb>.
 @(private = "file")
@@ -20,8 +20,8 @@ THEME_PROBE :: "/bin/stty -echo -icanon min 1 time 0; n=0; " +
 	"n=$((n+1)); printf 'BG%d=%.14s\\n' \"$n\" \"$r\"; done"
 
 @(private = "file")
-_theme_bg :: proc(bg: [3]u8) -> ui.Terminal_Theme {
-	theme := ui.TERMINAL_THEME_DEFAULT
+_theme_bg :: proc(bg: [3]u8) -> pal.Palette {
+	theme := pal.PALETTE_DEFAULT
 	theme.background = bg
 	return theme
 }
@@ -35,7 +35,7 @@ _theme_ask :: proc(v: ^View, s: ^session.Terminal_Session, n: int, bg: [3]u8) ->
 }
 
 @(private = "file")
-_theme_send :: proc(conn: ^Cli, channel: u32, theme: ui.Terminal_Theme) {
+_theme_send :: proc(conn: ^Cli, channel: u32, theme: pal.Palette) {
 	b: [proto.THEME_BYTES]u8
 	w := ipc.wire_writer(b[:])
 	proto.enc_theme(&w, theme)
