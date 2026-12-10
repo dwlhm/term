@@ -365,6 +365,14 @@ gen-text-segment:
 	done
 	$(ODIN) run packages/text/segment/gen $(CHECK_FLAGS) -- $(UCD_18_DIR) packages/text/segment/tables.odin
 
+.PHONY: test-text-bidi gen-text-bidi
+# packages/text/bidi: UAX #9 (Unicode 18.0.0) conformance and unit tests.
+test-text-bidi:
+	$(ODIN) test packages/text/bidi/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+
+gen-text-bidi:
+	$(ODIN) run packages/text/bidi/gen $(CHECK_FLAGS) -- packages/text/bidi/gen/ucd packages/text/bidi/tables.odin
+
 test-composer:
 	$(ODIN) test packages/composer/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
