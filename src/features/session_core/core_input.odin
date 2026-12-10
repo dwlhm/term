@@ -6,9 +6,9 @@ package feature_session_core
 
 import "core:unicode/utf8"
 import ss "../../../packages/state_sync"
-import terminal "../../core/terminal"
-import parser "../../core/terminal/parser"
-import ie "../../core/terminal/input_encode"
+import terminal "../../../packages/vt"
+import parser "../../../packages/vt/parser"
+import ie "../../../packages/vt/input_encode"
 
 // core_encode_input appends in's bytes to out for the program reading the
 // grid whose parser (modes) p is: the main screen or an OSC 8400 surface. .Unsupported

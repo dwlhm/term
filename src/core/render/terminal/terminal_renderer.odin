@@ -10,7 +10,7 @@ import contract "../contract"
 import "instance"
 import kitty "kitty"
 import plat_font "../../../platform/font"
-import extension "../../terminal/extension"
+import extension "../../../../packages/vt/extension"
 
 GLYPH_WGSL :: #load("../shaders/glyph.wgsl", string)
 BG_WGSL    :: #load("../shaders/bg.wgsl", string)

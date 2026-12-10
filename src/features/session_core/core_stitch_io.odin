@@ -4,9 +4,9 @@ package feature_session_core
 // screen snapshots, the reply text and the hold buffer. Nothing here sleeps.
 
 import "core:strings"
-import terminal "../../core/terminal"
-import grid "../../core/terminal/grid"
-import ie "../../core/terminal/input_encode"
+import terminal "../../../packages/vt"
+import grid "../../../packages/vt/grid"
+import ie "../../../packages/vt/input_encode"
 import proto "../session_proto"
 
 // _stitch_reply answers the read with the stitched history and the screen the

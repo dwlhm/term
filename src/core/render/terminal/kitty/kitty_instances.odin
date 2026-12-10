@@ -1,8 +1,8 @@
 package terminal_kitty
 
 import contract "../../contract"
-import core_terminal "../../../terminal"
-import ext "../../../terminal/extension"
+import core_terminal "../../../../../packages/vt"
+import ext "../../../../../packages/vt/extension"
 
 Kitty_Draw_Batch :: struct {
 	gpu_group:      rawptr,

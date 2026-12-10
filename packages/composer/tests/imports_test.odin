@@ -3,7 +3,7 @@ package composer_tests
 // Boundary guard verifying packages/composer (and all its subpackages) only
 // imports base:, core:, internal packages/composer/* subpackages, packages/ui/*,
 // src/core/render/contract, and src/core/render/atlas.
-// NEVER src/app/, src/features/, src/core/terminal/, or vendor:*.
+// NEVER src/app/, src/features/, packages/vt/, or vendor:*.
 
 import "core:fmt"
 import "core:os"

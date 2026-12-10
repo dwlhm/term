@@ -6,7 +6,7 @@ package state_sync_build
 
 import "core:hash"
 import ss ".."
-import terminal "../../../src/core/terminal"
+import terminal "../../vt"
 
 @(private)
 _surfaces :: proc(b: ^_Builder) -> bool {

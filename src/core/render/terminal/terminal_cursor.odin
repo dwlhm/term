@@ -8,7 +8,7 @@ package render_terminal
 import contract "../contract"
 import "instance"
 import plat_font "../../../platform/font"
-import core_terminal "../../../core/terminal"
+import core_terminal "../../../../packages/vt"
 
 // terminal_renderer_encode_cursor rasters a single focused cursor cell (solid block, beam,
 // or underline with optional high-contrast text glyph) directly onto target_view.

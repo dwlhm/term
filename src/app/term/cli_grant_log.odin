@@ -9,7 +9,7 @@ import "core:os"
 import "core:strings"
 import "core:sys/posix"
 import "core:time"
-import decimal "../../core/decimal"
+import decimal "../../../packages/decimal"
 import proto "../../features/session_proto"
 
 GRANT_LOG_USAGE :: "usage: termd grant log [--json] [-n N]"

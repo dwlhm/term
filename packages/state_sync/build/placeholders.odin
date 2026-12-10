@@ -7,9 +7,9 @@ package state_sync_build
 
 import "core:hash/xxhash"
 import ss ".."
-import terminal "../../../src/core/terminal"
-import extension "../../../src/core/terminal/extension"
-import grid "../../../src/core/terminal/grid"
+import terminal "../../vt"
+import extension "../../vt/extension"
+import grid "../../vt/grid"
 
 @(private = "file")
 _Ph :: struct {

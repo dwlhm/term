@@ -5,7 +5,7 @@ package term
 import "core:encoding/base64"
 import "core:fmt"
 import "core:os"
-import ext "../../core/terminal/extension"
+import ext "../../../packages/vt/extension"
 
 OSC_STUDIO :: 7502
 

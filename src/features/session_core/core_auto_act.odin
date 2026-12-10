@@ -5,8 +5,8 @@ package feature_session_core
 
 import "core:strings"
 import "core:unicode/utf8"
-import terminal "../../core/terminal"
-import ie "../../core/terminal/input_encode"
+import terminal "../../../packages/vt"
+import ie "../../../packages/vt/input_encode"
 import ss "../../../packages/state_sync"
 import proto "../session_proto"
 import ipc "../../../packages/ipc"

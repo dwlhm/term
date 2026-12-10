@@ -6,7 +6,7 @@ package feature_session_tests
 import "core:strings"
 import "core:testing"
 import "core:unicode/utf8"
-import terminal "../../../core/terminal"
+import terminal "../../../../packages/vt"
 import session ".."
 
 @(private = "file")

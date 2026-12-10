@@ -4,7 +4,7 @@ package feature_control
 // under the project's file-size limit while the as= prefix support lives there.
 
 import "core:strconv"
-import decimal "../../core/decimal"
+import decimal "../../../packages/decimal"
 
 _next_token :: proc(s: string, pos: ^int) -> (token: string, ok: bool) {
 	i := pos^

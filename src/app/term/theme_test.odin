@@ -3,8 +3,8 @@ package term
 import "core:testing"
 import ui "../../../packages/ui"
 import render_terminal "../../core/render/terminal"
-import core_terminal "../../core/terminal"
-import cell "../../core/terminal/cell"
+import core_terminal "../../../packages/vt"
+import cell "../../../packages/vt/cell"
 
 // _theme_reset puts the built-in theme back (tests change the live one).
 @(private = "file")

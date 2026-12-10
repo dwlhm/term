@@ -5,7 +5,7 @@ package term
 
 import "core:fmt"
 import "core:strings"
-import decimal "../../core/decimal"
+import decimal "../../../packages/decimal"
 
 app_cli_group :: proc(args: []string) -> int {
 	if len(args) == 0 {

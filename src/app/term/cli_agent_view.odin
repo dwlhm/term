@@ -5,7 +5,7 @@ package term
 
 import "core:fmt"
 import "core:strings"
-import decimal "../../core/decimal"
+import decimal "../../../packages/decimal"
 
 import api "../../features/session_api"
 import proto "../../features/session_proto"

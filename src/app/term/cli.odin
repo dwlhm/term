@@ -7,7 +7,7 @@ import "core:math"
 import "core:strconv"
 import "core:strings"
 import "core:testing"
-import decimal "../../core/decimal"
+import decimal "../../../packages/decimal"
 
 Cli_Options :: struct {
 	initial_cmd:           string, // -e: command typed into the initial shell

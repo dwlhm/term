@@ -2,7 +2,7 @@ package feature_session
 
 import "core:os"
 import "core:strings"
-import extension "../../core/terminal/extension"
+import extension "../../../packages/vt/extension"
 
 // session_is_shell_process returns true if the process name represents a standard interactive shell.
 session_is_shell_process :: proc(proc_name: string) -> bool {

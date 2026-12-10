@@ -5,7 +5,7 @@ package term
 // core uses for automation keys too.
 
 import "vendor:sdl3"
-import ie "../../core/terminal/input_encode"
+import ie "../../../packages/vt/input_encode"
 
 @(private = "file")
 _SDL_KEYS := [?]struct {

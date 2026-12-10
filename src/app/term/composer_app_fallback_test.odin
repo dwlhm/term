@@ -4,8 +4,8 @@ import "core:testing"
 
 import contract "../../core/render/contract"
 import kitty "../../core/render/terminal/kitty"
-import core_terminal "../../core/terminal"
-import extension "../../core/terminal/extension"
+import core_terminal "../../../packages/vt"
+import extension "../../../packages/vt/extension"
 import layer "../../../packages/composer/layer"
 import sess_feat "../../features/session"
 

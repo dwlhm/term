@@ -8,8 +8,8 @@ package term
 
 import "core:strings"
 import "vendor:sdl3"
-import cursor "../../core/cursor"
-import core_terminal "../../core/terminal"
+import cursor "../../../packages/vt/cursor"
+import core_terminal "../../../packages/vt"
 import inter_feat "../../features/interaction"
 
 _hyperlink_scheme_allowed :: proc(uri: string) -> bool {

@@ -11,7 +11,7 @@ import "core:strings"
 import "core:sys/posix"
 import "core:time"
 import "core:unicode/utf8"
-import decimal "../../core/decimal"
+import decimal "../../../packages/decimal"
 import program "../../features/program"
 import proto "../../features/session_proto"
 

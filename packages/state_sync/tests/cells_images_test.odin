@@ -8,8 +8,8 @@ import "core:slice"
 import "core:testing"
 import ss ".."
 import cells "../cells"
-import terminal "../../../src/core/terminal"
-import extension "../../../src/core/terminal/extension"
+import terminal "../../vt"
+import extension "../../vt/extension"
 
 @(private = "file")
 _Viewer :: struct {

@@ -10,7 +10,7 @@ import core ".."
 import proto "../../session_proto"
 import ss "../../../../packages/state_sync"
 import wire "../../../../packages/state_sync/wire"
-import terminal "../../../core/terminal"
+import terminal "../../../../packages/vt"
 
 Test_Link :: struct {
 	written: [dynamic]u8,

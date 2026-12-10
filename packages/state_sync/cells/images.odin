@@ -10,8 +10,8 @@ package state_sync_cells
 import "base:runtime"
 import "core:sys/posix"
 import ss ".."
-import terminal "../../../src/core/terminal"
-import extension "../../../src/core/terminal/extension"
+import terminal "../../vt"
+import extension "../../vt/extension"
 
 Pixels :: struct {
 	bytes:  []u8,

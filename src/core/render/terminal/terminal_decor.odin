@@ -5,8 +5,8 @@ package render_terminal
 import "core:math"
 import contract "../contract"
 import "instance"
-import cell "../../terminal/cell"
-import grid "../../terminal/grid"
+import cell "../../../../packages/vt/cell"
+import grid "../../../../packages/vt/grid"
 import plat_font "../../../platform/font"
 
 _terminal_renderer_push_emoji :: #force_inline proc(

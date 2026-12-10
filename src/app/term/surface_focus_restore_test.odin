@@ -2,7 +2,7 @@ package term
 
 import "core:testing"
 
-import core_terminal "../../core/terminal"
+import core_terminal "../../../packages/vt"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"

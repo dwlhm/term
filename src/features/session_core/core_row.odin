@@ -7,7 +7,7 @@ import "core:hash"
 import proto "../session_proto"
 import ipc "../../../packages/ipc"
 import session "../session"
-import extension "../../core/terminal/extension"
+import extension "../../../packages/vt/extension"
 
 // core_row_get: the row's title may be written into title_buf, which must
 // outlive the row.

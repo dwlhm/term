@@ -9,8 +9,8 @@ package feature_session
 import "core:strings"
 import "core:time"
 import "core:unicode/utf8"
-import extension "../../core/terminal/extension"
-import terminal "../../core/terminal"
+import extension "../../../packages/vt/extension"
+import terminal "../../../packages/vt"
 
 Session_Snapshot :: struct {
 	session_id:      u32,

@@ -8,7 +8,7 @@ package term
 
 import contract "../../core/render/contract"
 import terminal_render "../../core/render/terminal"
-import core_terminal "../../core/terminal"
+import core_terminal "../../../packages/vt"
 import sess_feat "../../features/session"
 import plat_font "../../platform/font"
 

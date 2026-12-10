@@ -3,7 +3,7 @@ package feature_session_core
 // Session lifecycle in the core: create/adopt, program output, exit, kill.
 
 import "core:sys/posix"
-import terminal "../../core/terminal"
+import terminal "../../../packages/vt"
 import proto "../session_proto"
 import ipc "../../../packages/ipc"
 import session "../session"

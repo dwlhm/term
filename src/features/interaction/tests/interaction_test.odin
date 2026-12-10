@@ -9,9 +9,9 @@ import session "../../session"
 import ui "../../../../packages/ui"
 import comp "../../../../packages/ui/components"
 import chrome_splits "../../../../packages/ui/splits"
-import terminal "../../../core/terminal"
-import terminal_grid "../../../core/terminal/grid"
-import cell "../../../core/terminal/cell"
+import terminal "../../../../packages/vt"
+import terminal_grid "../../../../packages/vt/grid"
+import cell "../../../../packages/vt/cell"
 
 
 // test_provider gives panes Terminal-only sessions: no program behind them.

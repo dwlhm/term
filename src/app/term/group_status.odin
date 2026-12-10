@@ -5,7 +5,7 @@ package term
 
 import comp "../../../packages/ui/components"
 import chrome_splits "../../../packages/ui/splits"
-import extension "../../core/terminal/extension"
+import extension "../../../packages/vt/extension"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"

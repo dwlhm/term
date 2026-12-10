@@ -6,7 +6,7 @@ package term
 
 import "core:fmt"
 import "core:strings"
-import decimal "../../core/decimal"
+import decimal "../../../packages/decimal"
 import proto "../../features/session_proto"
 
 Cli_Send_Options :: struct {

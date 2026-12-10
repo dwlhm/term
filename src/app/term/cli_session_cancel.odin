@@ -4,7 +4,7 @@ package term
 
 import "core:fmt"
 import "core:time"
-import decimal "../../core/decimal"
+import decimal "../../../packages/decimal"
 import api "../../features/session_api"
 import proto "../../features/session_proto"
 import plat_ipc "../../../packages/ipc"

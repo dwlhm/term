@@ -4,8 +4,8 @@ package feature_session_core
 // zero-allocation MSG_FINISH notices, and SettleToPrompt deadline handling.
 
 import "core:fmt"
-import parser "../../core/terminal/parser"
-import extension "../../core/terminal/extension"
+import parser "../../../packages/vt/parser"
+import extension "../../../packages/vt/extension"
 import ipc "../../../packages/ipc"
 import session "../session"
 import proto "../session_proto"

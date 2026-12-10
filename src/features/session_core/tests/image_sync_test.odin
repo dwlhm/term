@@ -13,8 +13,8 @@ import "core:testing"
 import "core:time"
 import ss "../../../../packages/state_sync"
 import session "../../session"
-import terminal "../../../core/terminal"
-import extension "../../../core/terminal/extension"
+import terminal "../../../../packages/vt"
+import extension "../../../../packages/vt/extension"
 
 @(private = "file")
 _shown :: proc(s: ^session.Terminal_Session, id: u32) -> ^extension.Kitty_Image {

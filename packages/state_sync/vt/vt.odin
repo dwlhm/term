@@ -9,7 +9,7 @@ package state_sync_vt
 
 import "core:fmt"
 import ss ".."
-import parser "../../../src/core/terminal/parser"
+import parser "../../vt/parser"
 
 Vt :: struct {
 	rows, cols: int,            // the host's size

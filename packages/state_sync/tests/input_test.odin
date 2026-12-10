@@ -6,9 +6,9 @@ package state_sync_tests
 // the same screen.
 
 import "core:testing"
-import ie "../../../src/core/terminal/input_encode"
+import ie "../../vt/input_encode"
 import ss ".."
-import terminal "../../../src/core/terminal"
+import terminal "../../vt"
 import core "../../../src/features/session_core"
 import rig "../../../src/features/session_core/tests"
 

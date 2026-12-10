@@ -6,7 +6,7 @@ package term
 import "core:fmt"
 import "core:strings"
 import "core:time"
-import decimal "../../core/decimal"
+import decimal "../../../packages/decimal"
 
 import api "../../features/session_api"
 import ctrl_feat "../../features/control"

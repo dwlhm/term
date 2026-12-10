@@ -6,7 +6,7 @@ package state_sync_tests
 import "core:testing"
 import ss ".."
 import wire "../wire"
-import ie "../../../src/core/terminal/input_encode"
+import ie "../../vt/input_encode"
 
 // _every_record: a frame with at least one record of every kind.
 @(private = "file")

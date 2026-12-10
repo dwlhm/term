@@ -5,7 +5,7 @@ package feature_interaction_tests
 
 import "core:fmt"
 import "core:testing"
-import term "../../../core/terminal"
+import term "../../../../packages/vt"
 import feature "../"
 
 // The Terminal stores self-referential pointers (parser.user_data), so it must be

@@ -6,7 +6,7 @@ package feature_session_proto
 
 import "core:fmt"
 import "core:strings"
-import decimal "../../core/decimal"
+import decimal "../../../packages/decimal"
 
 queue_urgency_name :: proc(u: Queue_Urgency) -> string {
 	switch u {

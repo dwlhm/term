@@ -7,10 +7,10 @@ package state_sync_build
 import "core:mem"
 import "core:strings"
 import ss ".."
-import terminal "../../../src/core/terminal"
-import cell "../../../src/core/terminal/cell"
-import extension "../../../src/core/terminal/extension"
-import grid "../../../src/core/terminal/grid"
+import terminal "../../vt"
+import cell "../../vt/cell"
+import extension "../../vt/extension"
+import grid "../../vt/grid"
 
 // Cell_Run: one run of a row; its text is text[start:end] of the buffer
 // row_runs filled.

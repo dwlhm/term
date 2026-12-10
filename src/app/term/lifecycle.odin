@@ -15,7 +15,7 @@ import chrome_render "../../../packages/composer/chrome_gpu"
 import chrome_splits "../../../packages/ui/splits"
 import mux_feat "../../features/multiplexer"
 import tabs_feat "../../features/tabs"
-import damage "../../core/terminal/damage"
+import damage "../../../packages/vt/damage"
 
 // Instance_Role decides what "close" means for this process.
 Instance_Role :: enum u8 {

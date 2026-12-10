@@ -10,7 +10,7 @@ import "core:testing"
 import "core:time"
 import core ".."
 import e2e "../../e2e"
-import terminal "../../../core/terminal"
+import terminal "../../../../packages/vt"
 import proto "../../session_proto"
 import ipc "../../../../packages/ipc"
 

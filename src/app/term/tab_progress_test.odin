@@ -2,7 +2,7 @@ package term
 
 import "core:testing"
 import comp "../../../packages/ui/components"
-import extension "../../core/terminal/extension"
+import extension "../../../packages/vt/extension"
 
 @test
 test_app_tab_progress_state_mapping :: proc(t: ^testing.T) {

@@ -9,7 +9,7 @@ import "core:fmt"
 import "core:reflect"
 import "core:strings"
 import "core:sys/posix"
-import decimal "../../core/decimal"
+import decimal "../../../packages/decimal"
 import api "../../features/session_api"
 import plat_ipc "../../../packages/ipc"
 

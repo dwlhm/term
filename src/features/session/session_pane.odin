@@ -1,11 +1,11 @@
 package feature_session
 
 import "core:fmt"
-import terminal "../../core/terminal"
-import damage "../../core/terminal/damage"
-import grid "../../core/terminal/grid"
-import parser "../../core/terminal/parser"
-import ie "../../core/terminal/input_encode"
+import terminal "../../../packages/vt"
+import damage "../../../packages/vt/damage"
+import grid "../../../packages/vt/grid"
+import parser "../../../packages/vt/parser"
+import ie "../../../packages/vt/input_encode"
 import ss "../../../packages/state_sync"
 
 // session_pane_parts returns the active Grid, Damage_Tracker, and Parser for a

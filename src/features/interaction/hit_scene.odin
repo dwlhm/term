@@ -3,7 +3,7 @@ package feature_interaction
 import ui "../../../packages/ui"
 import comp "../../../packages/ui/components"
 import chrome_splits "../../../packages/ui/splits"
-import terminal_grid "../../core/terminal/grid"
+import terminal_grid "../../../packages/vt/grid"
 import multiplexer "../multiplexer"
 import tabs "../tabs"
 

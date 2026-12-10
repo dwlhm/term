@@ -10,7 +10,7 @@ import "core:os"
 import "core:strconv"
 import "core:time"
 
-import terminal "../../core/terminal"
+import terminal "../../../packages/vt"
 
 CHUNK :: 64 * 1024
 

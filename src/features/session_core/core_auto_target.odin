@@ -3,7 +3,7 @@ package feature_session_core
 // Target resolution (@eN, text, pos) and mouse event encoding for automation.
 
 import "core:fmt"
-import ie "../../core/terminal/input_encode"
+import ie "../../../packages/vt/input_encode"
 import model "../screen_model"
 import proto "../session_proto"
 import ss "../../../packages/state_sync"

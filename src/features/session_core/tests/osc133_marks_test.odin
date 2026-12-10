@@ -6,8 +6,8 @@ package feature_session_core_tests
 import "core:testing"
 import core ".."
 import ss "../../../../packages/state_sync"
-import terminal "../../../core/terminal"
-import ie "../../../core/terminal/input_encode"
+import terminal "../../../../packages/vt"
+import ie "../../../../packages/vt/input_encode"
 
 @(test)
 test_osc133_marks_map_onto_the_state_machine :: proc(t: ^testing.T) {

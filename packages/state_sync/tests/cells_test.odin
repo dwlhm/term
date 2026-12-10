@@ -10,9 +10,9 @@ import "core:strings"
 import "core:testing"
 import ss ".."
 import cells "../cells"
-import terminal "../../../src/core/terminal"
-import extension "../../../src/core/terminal/extension"
-import grid "../../../src/core/terminal/grid"
+import terminal "../../vt"
+import extension "../../vt/extension"
+import grid "../../vt/grid"
 
 @(private = "file")
 _Viewer :: struct {

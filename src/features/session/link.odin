@@ -8,8 +8,8 @@ package feature_session
 import "core:sync"
 import "core:sys/posix"
 import byte_ring "../../core/byte_ring"
-import extension "../../core/terminal/extension"
-import grid "../../core/terminal/grid"
+import extension "../../../packages/vt/extension"
+import grid "../../../packages/vt/grid"
 import proto "../session_proto"
 import ipc "../../../packages/ipc"
 

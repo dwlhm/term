@@ -12,13 +12,13 @@ import "core:testing"
 import "core:time"
 import ss ".."
 import wire "../wire"
-import ie "../../../src/core/terminal/input_encode"
+import ie "../../vt/input_encode"
 import proto "../../../src/features/session_proto"
 import ipc "../../ipc"
 import rig "../../../src/features/session_core/tests"
 import session "../../../src/features/session"
-import grid "../../../src/core/terminal/grid"
-import core_terminal "../../../src/core/terminal"
+import grid "../../vt/grid"
+import core_terminal "../../vt"
 
 @(private = "file")
 _Sync_Client :: struct {

@@ -5,7 +5,7 @@ package term
 
 import ui "../../../packages/ui"
 import comp "../../../packages/ui/components"
-import core_terminal "../../core/terminal"
+import core_terminal "../../../packages/vt"
 import mux_feat "../../features/multiplexer"
 
 // surface_popup_body_rect computes the floating Pane_Entry rectangle (including

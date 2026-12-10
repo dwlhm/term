@@ -5,7 +5,7 @@ package term
 // selection override.
 
 import "core:testing"
-import ie "../../core/terminal/input_encode"
+import ie "../../../packages/vt/input_encode"
 
 @(test)
 test_wheel_to_program_follows_the_shared_route :: proc(t: ^testing.T) {

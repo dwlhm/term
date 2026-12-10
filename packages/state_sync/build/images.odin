@@ -7,8 +7,8 @@ package state_sync_build
 
 import "core:hash/xxhash"
 import ss ".."
-import terminal "../../../src/core/terminal"
-import extension "../../../src/core/terminal/extension"
+import terminal "../../vt"
+import extension "../../vt/extension"
 
 @(private)
 _images :: proc(b: ^_Builder) {

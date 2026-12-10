@@ -7,9 +7,9 @@ package state_sync_tests
 
 import "core:strings"
 import "core:testing"
-import cell "../../../src/core/terminal/cell"
+import cell "../../vt/cell"
 import ss ".."
-import terminal "../../../src/core/terminal"
+import terminal "../../vt"
 
 // SS13: core restart -> the client gets a new epoch, no stale rows.
 @(test)

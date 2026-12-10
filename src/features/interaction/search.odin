@@ -7,7 +7,7 @@ package feature_interaction
 // buffer exactly once.
 
 import "core:unicode"
-import core_terminal "../../core/terminal"
+import core_terminal "../../../packages/vt"
 
 MAX_SEARCH_RUNES :: 128
 

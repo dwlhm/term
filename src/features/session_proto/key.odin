@@ -9,7 +9,7 @@ package feature_session_proto
 
 import "core:strings"
 import "core:unicode/utf8"
-import ie "../../core/terminal/input_encode"
+import ie "../../../packages/vt/input_encode"
 
 @(private = "file")
 _KEY_NAMES := [?]struct {

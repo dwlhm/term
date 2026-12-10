@@ -5,7 +5,7 @@ package feature_session_core_tests
 
 import "core:testing"
 import core ".."
-import extension "../../../core/terminal/extension"
+import extension "../../../../packages/vt/extension"
 import proto "../../session_proto"
 
 @(private = "file")

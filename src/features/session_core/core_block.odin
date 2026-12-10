@@ -2,9 +2,9 @@ package feature_session_core
 
 import "base:runtime"
 import "core:unicode/utf8"
-import terminal "../../core/terminal"
-import grid "../../core/terminal/grid"
-import parser "../../core/terminal/parser"
+import terminal "../../../packages/vt"
+import grid "../../../packages/vt/grid"
+import parser "../../../packages/vt/parser"
 import proto "../session_proto"
 import session "../session"
 

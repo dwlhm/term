@@ -4,7 +4,7 @@ package state_sync_wire
 // after an IN_GRID record when it is meant for an OSC 8400 surface (D9).
 
 import ss ".."
-import ie "../../../src/core/terminal/input_encode"
+import ie "../../vt/input_encode"
 import ipc "../../ipc"
 
 IN_KEY    :: u8(1)

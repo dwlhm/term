@@ -16,9 +16,9 @@ package conformance
 
 import "core:fmt"
 import "core:testing"
-import terminal "../../src/core/terminal"
-import ie "../../src/core/terminal/input_encode"
-import parser "../../src/core/terminal/parser"
+import terminal "../../packages/vt"
+import ie "../../packages/vt/input_encode"
+import parser "../../packages/vt/parser"
 import session "../../src/features/session"
 
 @(private = "file")

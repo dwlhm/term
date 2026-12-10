@@ -8,7 +8,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:strings"
 import "core:sync"
-import uw "../../core/unicode_width"
+import uw "../../../packages/vt/unicode_width"
 
 FONT_DISCOVERY_PATHS := []string{
 	"assets/fonts/GeistMonoNerdFont-Regular.otf",

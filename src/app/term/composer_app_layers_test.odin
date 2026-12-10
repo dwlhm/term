@@ -6,7 +6,7 @@ import contract "../../core/render/contract"
 import layer "../../../packages/composer/layer"
 import scheduler "../../../packages/composer/scheduler"
 import chrome_splits "../../../packages/ui/splits"
-import core_terminal "../../core/terminal"
+import core_terminal "../../../packages/vt"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 

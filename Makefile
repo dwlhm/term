@@ -233,7 +233,7 @@ test-program: $(LUA_LIB)
 	$(ODIN) test src/features/program/tests $(TEST_FLAGS)
 
 test-terminal:
-	$(ODIN) test src/core/terminal/tests $(TEST_FLAGS)
+	$(ODIN) test packages/vt/tests $(TEST_FLAGS)
 
 test-pty:
 	$(ODIN) test src/platform/pty/tests $(TEST_FLAGS)
@@ -253,11 +253,11 @@ test-font:
 	$(ODIN) test src/platform/font/tests $(TEST_FLAGS)
 
 test-unicode-width:
-	$(ODIN) test src/core/unicode_width/tests $(TEST_FLAGS)
+	$(ODIN) test packages/vt/unicode_width/tests $(TEST_FLAGS)
 
 # Regenerates the unicode_width lookup tables from unicode_width/reference.
 gen-unicode:
-	$(ODIN) run src/core/unicode_width/gen -- src/core/unicode_width/tables.odin
+	$(ODIN) run packages/vt/unicode_width/gen -- packages/vt/unicode_width/tables.odin
 
 test-window:
 	$(ODIN) test src/platform/window $(TEST_FLAGS)
@@ -290,7 +290,7 @@ test-history:
 	$(ODIN) test src/features/history/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
 test-decimal:
-	$(ODIN) test src/core/decimal/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+	$(ODIN) test packages/decimal/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
 test-byte-ring:
 	$(ODIN) test src/core/byte_ring/tests $(TEST_FLAGS)
@@ -416,11 +416,11 @@ check: $(LUA_LIB)
 	$(ODIN) check src/cmd/harness_composer $(CHECK_FLAGS)
 	$(ODIN) check src/cmd/bench_parser $(CHECK_FLAGS)
 	$(ODIN) check src/cmd/term_driver $(CHECK_FLAGS)
-	$(ODIN) check src/core/cursor $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/vt/cursor $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/core/byte_ring $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check src/core/unicode_width $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check src/core/unicode_width/reference $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check src/core/unicode_width/gen $(CHECK_FLAGS)
+	$(ODIN) check packages/vt/unicode_width $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/vt/unicode_width/reference $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/vt/unicode_width/gen $(CHECK_FLAGS)
 	$(ODIN) check src/core/render/contract $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/gpu/wgpu $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/window $(CHECK_FLAGS) -no-entry-point
@@ -450,7 +450,7 @@ check: $(LUA_LIB)
 	$(ODIN) check src/core/render/atlas $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/core/render/terminal $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/core/render/terminal/instance $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check src/core/terminal/extension $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/vt/extension $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/session $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/client_vt $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/tabs $(CHECK_FLAGS) -no-entry-point

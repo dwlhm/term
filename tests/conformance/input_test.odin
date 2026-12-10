@@ -7,8 +7,8 @@ package conformance
 
 import "core:fmt"
 import "core:testing"
-import terminal "../../src/core/terminal"
-import ie "../../src/core/terminal/input_encode"
+import terminal "../../packages/vt"
+import ie "../../packages/vt/input_encode"
 
 // key encodes ev with the modes the program set through the session.
 @(private = "file")

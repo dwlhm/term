@@ -16,7 +16,7 @@ package feature_session
 import "core:time"
 import "core:unicode/utf8"
 import "core:strings"
-import parser "../../core/terminal/parser"
+import parser "../../../packages/vt/parser"
 
 // SHELL_COMMAND_MAX bounds the command line a shell reports, as the core's
 // command block bounds the one it reads off the screen (Core_Block.cmd_buf).

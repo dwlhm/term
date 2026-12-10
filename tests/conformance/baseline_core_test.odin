@@ -16,8 +16,8 @@ package conformance
 import "core:fmt"
 import "core:strings"
 import "core:testing"
-import terminal "../../src/core/terminal"
-import cell "../../src/core/terminal/cell"
+import terminal "../../packages/vt"
+import cell "../../packages/vt/cell"
 
 @(private = "file")
 at :: proc(c: ^Ctx, row, col: int) -> cell.Semantic_Cell { return terminal.terminal_get_cell(&c.sess.term, row, col) }

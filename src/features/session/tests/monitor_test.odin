@@ -4,7 +4,7 @@ package feature_session_tests
 
 import "core:testing"
 import "core:unicode/utf8"
-import term "../../../core/terminal"
+import term "../../../../packages/vt"
 import session "../"
 
 @test

@@ -1,6 +1,6 @@
 package feature_session_core
 
-import terminal "../../core/terminal"
+import terminal "../../../packages/vt"
 import ipc "../../../packages/ipc"
 
 // Stitch: the history of a full-screen program, read by scrolling it. A

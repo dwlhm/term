@@ -8,7 +8,7 @@ package feature_session_core
 
 import "core:unicode/utf8"
 import ss "../../../packages/state_sync"
-import parser "../../core/terminal/parser"
+import parser "../../../packages/vt/parser"
 
 // core_raw_filter appends what of raw may reach the program reading the grid
 // of parser p to out;

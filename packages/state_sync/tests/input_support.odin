@@ -7,9 +7,9 @@ package state_sync_tests
 import "core:fmt"
 import "core:strings"
 import "core:testing"
-import ie "../../../src/core/terminal/input_encode"
-import parser "../../../src/core/terminal/parser"
-import terminal "../../../src/core/terminal"
+import ie "../../vt/input_encode"
+import parser "../../vt/parser"
+import terminal "../../vt"
 
 // HEX_DIGITS: the golden tables write bytes in lower case hex.
 @(private = "file")

@@ -6,7 +6,7 @@ package state_sync_vt
 import "core:encoding/base64"
 import "core:strings"
 import ss ".."
-import cell "../../../src/core/terminal/cell"
+import cell "../../vt/cell"
 
 // _sgr sets the host to st from a reset.
 @(private)

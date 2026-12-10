@@ -9,8 +9,8 @@ import "core:strings"
 
 import ss "../../../packages/state_sync"
 import session "../session"
-import terminal_grid "../../core/terminal/grid"
-import terminal "../../core/terminal"
+import terminal_grid "../../../packages/vt/grid"
+import terminal "../../../packages/vt"
 
 Clipboard_Set_Text_Proc :: proc(text: string, user_data: rawptr) -> bool
 Clipboard_Get_Text_Proc :: proc(allocator: runtime.Allocator, user_data: rawptr) -> (string, bool)

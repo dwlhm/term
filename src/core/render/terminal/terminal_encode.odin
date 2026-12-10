@@ -6,11 +6,11 @@ import "core:time"
 import contract "../contract"
 import "instance"
 import kitty "kitty"
-import core_terminal "../../terminal"
-import cell "../../terminal/cell"
-import grid "../../terminal/grid"
+import core_terminal "../../../../packages/vt"
+import cell "../../../../packages/vt/cell"
+import grid "../../../../packages/vt/grid"
 import plat_font "../../../platform/font"
-import uw "../../unicode_width"
+import uw "../../../../packages/vt/unicode_width"
 
 @(private = "file")
 _encode_egc_cell :: proc(

@@ -12,7 +12,7 @@ import "core:c"
 import "core:fmt"
 import "core:sys/posix"
 import "core:time"
-import decimal "../../core/decimal"
+import decimal "../../../packages/decimal"
 import proto "../../features/session_proto"
 import plat_ipc "../../../packages/ipc"
 

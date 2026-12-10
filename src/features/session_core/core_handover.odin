@@ -8,8 +8,8 @@ package feature_session_core
 
 import "core:fmt"
 import "core:os"
-import terminal "../../core/terminal"
-import extension "../../core/terminal/extension"
+import terminal "../../../packages/vt"
+import extension "../../../packages/vt/extension"
 import session "../session"
 import proto "../session_proto"
 

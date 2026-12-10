@@ -3,7 +3,7 @@ package state_sync
 // Everything in a Frame besides rows: UI hints (D7), OSC 8400 grids (D9),
 // images (D10) and events (D11, D12).
 
-import ie "../../src/core/terminal/input_encode"
+import ie "../vt/input_encode"
 
 // Input_Modes: what the program asked of its terminal. A VT adapter copies
 // them to its host terminal, so bytes typed there need no re-encoding.

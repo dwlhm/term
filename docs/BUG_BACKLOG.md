@@ -11,7 +11,7 @@ Status terakhir diperbarui pada hardening v2.1.1. Dokumen ini **hanya berisi ite
 
 - Font fallback optical calibration (cap-height + baseline) — `src/app/term/font.odin`
 - Emoji warna: atlas RGBA8 + pipeline emoji — `src/app/term/emoji_atlas.odin`, `src/core/render/shaders/emoji.wgsl`
-- Grapheme clustering UAX #29 (combining marks, ZWJ emoji, VS16, keycap, RI) — `src/core/terminal/{cell/grapheme.odin, parser/parser.odin, egc/egc.odin}`
+- Grapheme clustering UAX #29 (combining marks, ZWJ emoji, VS16, keycap, RI) — `packages/vt/{cell/grapheme.odin, parser/parser.odin, egc/egc.odin}`
 - Clipboard copy UTF-8 + resolusi EGC — `src/app/term/clipboard.odin`
 - TrueColor 24-bit direct color (`38;2` / `48;2` / bentuk `:`), 256-color, SGR extended styles
 - Mouse reporting (1000/1002/1003/1004/1006/1016), mouse cursor sync
@@ -22,7 +22,7 @@ Status terakhir diperbarui pada hardening v2.1.1. Dokumen ini **hanya berisi ite
   guard path (tidak boleh hapus file di luar TMPDIR), budget 128 MiB, validasi GPU
 - EGC pool free-list LIFO (slot aktif tidak pernah dipakai dua kali)
 - Tab stops (HTS/TBC/CHT/CBT), REP, DECSTR, DECRQM, IND/NEL
-- DECRQCRA `CSI Ps;Ps;Ps;Ps;Ps * y` (checksum grid 16-bit DEC VT420/VT520, clipping, origin-relative) — `src/core/terminal/parser/checksum.odin`
+- DECRQCRA `CSI Ps;Ps;Ps;Ps;Ps * y` (checksum grid 16-bit DEC VT420/VT520, clipping, origin-relative) — `packages/vt/parser/checksum.odin`
 - Origin Mode (`DEC 6`), Auto-wrap Mode (`DEC 7`), dan DECRC/DECSC save-restore
 - Dynamic OS Font Discovery & Cascade (CoreText on macOS / Fontconfig on Linux) — font fixed-pitch dan daftar cascade resmi OS (Geeza Pro Arab, CJK, Emoji, Symbols) dimuat secara dinamis
 - B8 Arabic font fallback & contextual shaping via HarfBuzz (`0x0600..0x06FF` / Presentation Forms)
@@ -128,7 +128,7 @@ memblokir baseline.
 
 1. **`termctl mouse scroll` di layar utama tidak menggeser view viewer.** Saat ini
    keluar dengan exit 5 beserta alasannya (`wheel_route` → `.View`,
-   `src/core/terminal/input_encode/mouse.odin`). Untuk menggesernya, core perlu
+   `packages/vt/input_encode/mouse.odin`). Untuk menggesernya, core perlu
    pesan baru ke viewer yang mengubah `scroll_offset`. Dengan pesan itu, cek
    "viewport holds on output" (Modern 43) juga bisa dijalankan headless.
 2. **`MSG_SNAPSHOT` (`termctl snapshot`) kehilangan sebagian style.** Palette 7/0
@@ -154,7 +154,7 @@ memblokir baseline.
 9. **DECRQSS untuk DECSCL (`"p`) dan DECSCA (`"q`), serta tombol keypad di XTGETTCAP
    (`kcuu1` dan sejenisnya), belum dijawab.** Keduanya baru masuk akal setelah
    fiturnya ada. Untuk sekarang DECRQSS menjawab `0$r` dan XTGETTCAP `0+r`
-   (`src/core/terminal/parser/dcs_query.odin`).
+   (`packages/vt/parser/dcs_query.odin`).
 
 Belum diverifikasi di GUI (core dan headless sudah):
 - Keypad fisik (numpad) dengan DECKPAM, `printf '\e='; cat -v`: tekan keypad 1,
@@ -174,7 +174,7 @@ Belum diverifikasi di GUI (core dan headless sudah):
 ```sh
 make check          # type-check semua paket
 make test           # unit + harness + e2e
-odin test src/core/terminal/tests -define:ODIN_TEST_THREADS=1   # terminal core
+odin test packages/vt/tests -define:ODIN_TEST_THREADS=1   # terminal core
 make term           # build release
 ./bin/term --grid-dump /tmp/grid -e '<command>'   # real-run grid snapshot (SIGUSR1)
 ```

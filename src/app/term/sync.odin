@@ -8,7 +8,7 @@ package term
 // from freezing presentation forever.
 
 import "core:time"
-import core_terminal "../../core/terminal"
+import core_terminal "../../../packages/vt"
 
 SYNC_OUTPUT_HOLD_MS :: f64(150.0)
 

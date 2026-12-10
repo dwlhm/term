@@ -3,7 +3,7 @@ package term
 // State types, developer models, and actions for `termctl studio`.
 
 import "core:os"
-import decimal "../../core/decimal"
+import decimal "../../../packages/decimal"
 import proto "../../features/session_proto"
 import plat_ipc "../../../packages/ipc"
 

@@ -8,7 +8,7 @@ import "core:strings"
 import "core:testing"
 import ss ".."
 import build "../build"
-import terminal "../../../src/core/terminal"
+import terminal "../../vt"
 
 Rig :: struct {
 	term:   terminal.Terminal,

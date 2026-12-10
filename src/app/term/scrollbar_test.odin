@@ -3,7 +3,7 @@ package term
 // Behavioral tests for the scrollback scrollbar geometry and drag mapping.
 
 import "core:testing"
-import cursor "../../core/cursor"
+import cursor "../../../packages/vt/cursor"
 
 @test
 test_scrollbar_geometry_proportional_thumb :: proc(t: ^testing.T) {

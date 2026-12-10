@@ -4,9 +4,9 @@ package render_terminal
 
 import "core:math"
 import ui "../../../../packages/ui"
-import core_terminal "../../terminal"
-import cell "../../terminal/cell"
-import extension "../../terminal/extension"
+import core_terminal "../../../../packages/vt"
+import cell "../../../../packages/vt/cell"
+import extension "../../../../packages/vt/extension"
 
 COLOR_WORDS_PER_CELL :: 3 // fg ARGB, bg ARGB, underline ARGB (0 = use fg)
 COLOR_BYTES_PER_CELL :: COLOR_WORDS_PER_CELL * size_of(u32)

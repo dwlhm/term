@@ -7,7 +7,7 @@ package term
 import "core:fmt"
 import chrome_render "../../../packages/composer/chrome_gpu"
 import chrome_splits "../../../packages/ui/splits"
-import damage "../../core/terminal/damage"
+import damage "../../../packages/vt/damage"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import client_feat "../../features/session_client"

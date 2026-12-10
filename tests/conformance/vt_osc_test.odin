@@ -16,9 +16,9 @@ package conformance
 import "core:fmt"
 import "core:strings"
 import "core:testing"
-import terminal "../../src/core/terminal"
-import cell "../../src/core/terminal/cell"
-import extension "../../src/core/terminal/extension"
+import terminal "../../packages/vt"
+import cell "../../packages/vt/cell"
+import extension "../../packages/vt/extension"
 import session "../../src/features/session"
 
 @(private = "file") clip_text: string

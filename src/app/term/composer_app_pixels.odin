@@ -4,8 +4,8 @@ package term
 
 import contract "../../core/render/contract"
 import composer "../../../packages/composer"
-import extension "../../core/terminal/extension"
-import core_terminal "../../core/terminal"
+import extension "../../../packages/vt/extension"
+import core_terminal "../../../packages/vt"
 import sess_feat "../../features/session"
 
 App_Pixel_Slot :: struct {

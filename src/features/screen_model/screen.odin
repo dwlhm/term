@@ -6,7 +6,7 @@ package feature_screen_model
 
 import "core:strings"
 import "core:unicode/utf8"
-import uw "../../core/unicode_width"
+import uw "../../../packages/vt/unicode_width"
 import proto "../session_proto"
 
 Screen_Cell :: struct {

@@ -3,8 +3,8 @@ package feature_session_core_tests
 import "core:testing"
 import core ".."
 import ss "../../../../packages/state_sync"
-import terminal "../../../core/terminal"
-import ie "../../../core/terminal/input_encode"
+import terminal "../../../../packages/vt"
+import ie "../../../../packages/vt/input_encode"
 
 @(test)
 test_key_input_kitty_super_keys_flag :: proc(t: ^testing.T) {

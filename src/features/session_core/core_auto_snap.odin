@@ -4,10 +4,10 @@ package feature_session_core
 // runs, cursor, modes, shell (OSC 133) and program (OSC 7501) state. No side
 // effects: it never resizes, scrolls or focuses the session.
 
-import terminal "../../core/terminal"
-import extension "../../core/terminal/extension"
-import grid "../../core/terminal/grid"
-import parser "../../core/terminal/parser"
+import terminal "../../../packages/vt"
+import extension "../../../packages/vt/extension"
+import grid "../../../packages/vt/grid"
+import parser "../../../packages/vt/parser"
 import proto "../session_proto"
 import ipc "../../../packages/ipc"
 import ssb "../../../packages/state_sync/build"

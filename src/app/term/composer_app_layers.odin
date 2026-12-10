@@ -8,7 +8,7 @@ import layer "../../../packages/composer/layer"
 import pipeline "../../../packages/composer/pipeline"
 import scheduler "../../../packages/composer/scheduler"
 import chrome_splits "../../../packages/ui/splits"
-import core_terminal "../../core/terminal"
+import core_terminal "../../../packages/vt"
 import mux_feat "../../features/multiplexer"
 
 // App ids live at 300..307; system ids are 101, 125, 151 and 201.

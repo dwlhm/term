@@ -5,7 +5,7 @@ package state_sync_tests
 // frame describing more is refused whole, like a stale one, so a few bytes on
 // the wire never make the mirror allocate gigabytes. That these bounds equal
 // the core's is checked where both are in reach:
-// src/core/terminal/tests/state_sync_mirror_bound_test.odin.
+// packages/vt/tests/state_sync_mirror_bound_test.odin.
 
 import "core:testing"
 import ss ".."

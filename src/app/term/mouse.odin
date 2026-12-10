@@ -8,7 +8,7 @@ import "vendor:sdl3"
 import chrome_splits "../../../packages/ui/splits"
 import feat_inter "../../features/interaction"
 import sess_feat "../../features/session"
-import terminal_grid "../../core/terminal/grid"
+import terminal_grid "../../../packages/vt/grid"
 
 Cell_Pos                 :: feat_inter.Cell_Pos
 Selection_Mode           :: feat_inter.Selection_Mode

@@ -5,8 +5,8 @@ package term
 
 import "vendor:sdl3"
 
-import cursor "../../core/cursor"
-import ie "../../core/terminal/input_encode"
+import cursor "../../../packages/vt/cursor"
+import ie "../../../packages/vt/input_encode"
 import ss "../../../packages/state_sync"
 import sess_feat "../../features/session"
 

@@ -8,8 +8,8 @@ import "core:testing"
 import ss ".."
 import cells "../cells"
 import wire "../wire"
-import terminal "../../../src/core/terminal"
-import extension "../../../src/core/terminal/extension"
+import terminal "../../vt"
+import extension "../../vt/extension"
 
 @(test)
 test_progress_reaches_the_viewer :: proc(t: ^testing.T) {

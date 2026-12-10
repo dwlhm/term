@@ -8,8 +8,8 @@ package state_sync_build
 
 import "core:mem"
 import ss ".."
-import terminal "../../../src/core/terminal"
-import grid "../../../src/core/terminal/grid"
+import terminal "../../vt"
+import grid "../../vt/grid"
 
 // _history adds what the client is owed below top_line, newest first and at
 // most HISTORY_FRAME_BYTES a frame: the range it asked for, then the backfill

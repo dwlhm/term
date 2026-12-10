@@ -6,8 +6,8 @@ package state_sync_wire
 
 import "core:mem"
 import ss ".."
-import parser "../../../src/core/terminal/parser"
-import cell "../../../src/core/terminal/cell"
+import parser "../../vt/parser"
+import cell "../../vt/cell"
 import ipc "../../ipc"
 
 // decode_frame reads one frame message; false = the message is malformed.

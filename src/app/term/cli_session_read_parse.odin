@@ -9,7 +9,7 @@ import "core:math"
 import "core:strconv"
 import "core:strings"
 import "core:time"
-import decimal "../../core/decimal"
+import decimal "../../../packages/decimal"
 
 Cli_Read_Options :: struct {
 	id:          u32,

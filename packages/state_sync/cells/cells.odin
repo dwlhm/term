@@ -8,13 +8,13 @@ package state_sync_cells
 // colours, hyperlinks), so a row reads back the same as on the core.
 
 import ss ".."
-import terminal "../../../src/core/terminal"
-import cell "../../../src/core/terminal/cell"
-import damage "../../../src/core/terminal/damage"
-import egc "../../../src/core/terminal/egc"
-import extension "../../../src/core/terminal/extension"
-import grid "../../../src/core/terminal/grid"
-import uw "../../../src/core/unicode_width"
+import terminal "../../vt"
+import cell "../../vt/cell"
+import damage "../../vt/damage"
+import egc "../../vt/egc"
+import extension "../../vt/extension"
+import grid "../../vt/grid"
+import uw "../../vt/unicode_width"
 
 Cell_Mirror :: struct {
 	using client: ss.Client_Seq,

@@ -4,7 +4,7 @@ package term
 
 import "core:testing"
 import "core:time"
-import terminal "../../core/terminal"
+import terminal "../../../packages/vt"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 

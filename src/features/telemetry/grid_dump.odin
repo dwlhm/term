@@ -9,8 +9,8 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:sys/posix"
-import core_terminal "../../core/terminal"
-import grid "../../core/terminal/grid"
+import core_terminal "../../../packages/vt"
+import grid "../../../packages/vt/grid"
 
 // Set from the async signal handler; the only state a handler may safely touch.
 @(private = "file")

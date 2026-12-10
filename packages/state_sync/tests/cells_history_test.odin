@@ -11,8 +11,8 @@ import "core:strings"
 import "core:testing"
 import ss ".."
 import cells "../cells"
-import terminal "../../../src/core/terminal"
-import grid "../../../src/core/terminal/grid"
+import terminal "../../vt"
+import grid "../../vt/grid"
 
 @(private = "file")
 _row_text :: proc(t: ^terminal.Terminal, r: ^grid.Row) -> string {

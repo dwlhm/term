@@ -2,7 +2,7 @@ package feature_session_core
 
 import proto "../session_proto"
 import ipc "../../../packages/ipc"
-import grid "../../core/terminal/grid"
+import grid "../../../packages/vt/grid"
 
 core_block_emit :: proc(c: ^Core, s: ^Core_Session, ev: proto.Block_Event, b: ^Core_Block = nil) {
 	w := ipc.wire_writer(c.msg)

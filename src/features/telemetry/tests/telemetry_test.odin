@@ -4,7 +4,7 @@ import "core:mem"
 import "core:os"
 import "core:strings"
 import "core:testing"
-import core_terminal "../../../core/terminal"
+import core_terminal "../../../../packages/vt"
 import telemetry "../"
 
 // One file per test: the runner executes tests in parallel threads.

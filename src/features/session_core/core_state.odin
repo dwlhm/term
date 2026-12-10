@@ -3,7 +3,7 @@ package feature_session_core
 // Pure session state machine: 1:1 transliteration of formal model FM-2
 // (SessionState.tla: ResolveState, ResolveSource, FinishDelta, S-I1..S-I8, S-L1).
 
-import extension "../../core/terminal/extension"
+import extension "../../../packages/vt/extension"
 import proto "../session_proto"
 
 Pgrp_Kind :: enum u8 {

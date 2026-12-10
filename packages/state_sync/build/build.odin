@@ -6,10 +6,10 @@ package state_sync_build
 
 import "core:mem"
 import ss ".."
-import terminal "../../../src/core/terminal"
-import extension "../../../src/core/terminal/extension"
-import grid "../../../src/core/terminal/grid"
-import ie "../../../src/core/terminal/input_encode"
+import terminal "../../vt"
+import extension "../../vt/extension"
+import grid "../../vt/grid"
+import ie "../../vt/input_encode"
 
 // frame_build fills out with what the client of s lacks, from the frame sent
 // before to t's state now, and records it as sent. Frame memory comes from

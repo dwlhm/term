@@ -7,8 +7,8 @@ package state_sync
 // Screen_Mirror. Strings and slices in a Frame live in the allocator the frame
 // was built with.
 
-import cell "../../src/core/terminal/cell"
-import parser "../../src/core/terminal/parser"
+import cell "../vt/cell"
+import parser "../vt/parser"
 
 Grid_Id :: distinct u16 // 0 = the session's main screen; each OSC 8400 surface has its own
 Line    :: i64          // stable row address (scrolled + row); history is above top_line

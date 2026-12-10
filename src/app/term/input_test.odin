@@ -6,7 +6,7 @@ package term
 import "core:strings"
 import "core:testing"
 import "vendor:sdl3"
-import ie "../../core/terminal/input_encode"
+import ie "../../../packages/vt/input_encode"
 
 @(private = "file")
 _sdl :: proc(key: sdl3.Keycode, mod: sdl3.Keymod, flags: u8 = 0) -> string {

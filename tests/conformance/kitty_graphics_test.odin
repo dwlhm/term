@@ -5,7 +5,7 @@ package conformance
 
 import "core:c"
 import "core:encoding/base64"
-import extension "../../src/core/terminal/extension"
+import extension "../../packages/vt/extension"
 import "core:fmt"
 import "core:hash"
 import "core:os"

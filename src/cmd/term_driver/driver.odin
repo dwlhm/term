@@ -14,7 +14,7 @@ import sess_feat "../../features/session"
 import client_feat "../../features/session_client"
 import chrome_splits "../../../packages/ui/splits"
 import chrome_dl "../../../packages/ui/draw_list"
-import core_term "../../core/terminal"
+import core_term "../../../packages/vt"
 import telemetry "../../features/telemetry"
 
 Driver :: struct {

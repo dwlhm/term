@@ -8,7 +8,7 @@ package feature_session_core
 import proto "../session_proto"
 import ipc "../../../packages/ipc"
 import session "../session"
-import terminal "../../core/terminal"
+import terminal "../../../packages/vt"
 import ss "../../../packages/state_sync"
 import ui "../../../packages/ui"
 

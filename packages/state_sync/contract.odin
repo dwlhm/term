@@ -2,7 +2,7 @@ package state_sync
 
 // Capabilities and versions (D13, D17), semantic input (D7) and the errors every operation of the model returns.
 
-import ie "../../src/core/terminal/input_encode"
+import ie "../vt/input_encode"
 
 Error :: enum u8 {
 	None,

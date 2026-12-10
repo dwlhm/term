@@ -3,8 +3,8 @@ package terminal_kitty
 import "base:runtime"
 import "core:time"
 import contract "../../contract"
-import core_terminal "../../../terminal"
-import ext "../../../terminal/extension"
+import core_terminal "../../../../../packages/vt"
+import ext "../../../../../packages/vt/extension"
 
 Kitty_Renderer :: struct {
 	device:          contract.Gpu_Device,

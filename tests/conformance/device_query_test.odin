@@ -17,8 +17,8 @@ package conformance
 
 import "core:strings"
 import "core:testing"
-import terminal "../../src/core/terminal"
-import cell "../../src/core/terminal/cell"
+import terminal "../../packages/vt"
+import cell "../../packages/vt/cell"
 import session "../../src/features/session"
 
 @(private = "file") dq_clip: string

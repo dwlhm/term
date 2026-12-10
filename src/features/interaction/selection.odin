@@ -4,7 +4,7 @@ package feature_interaction
 // Pure data structure and geometric calculation layer.
 // Independent of windowing libraries (Zero SDL3/OS leaks).
 
-import terminal_grid "../../core/terminal/grid"
+import terminal_grid "../../../packages/vt/grid"
 
 Cell_Pos :: struct {
 	row: int,

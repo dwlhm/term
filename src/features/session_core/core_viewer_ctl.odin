@@ -9,7 +9,7 @@ import "core:time"
 import proto "../session_proto"
 import ipc "../../../packages/ipc"
 import session "../session"
-import terminal "../../core/terminal"
+import terminal "../../../packages/vt"
 
 core_viewer_kill :: proc(c: ^Core, req: ^ipc.Request) {
 	id: u32

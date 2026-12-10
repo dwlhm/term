@@ -4,8 +4,8 @@ import "core:testing"
 import "core:time"
 
 import scheduler "../../../packages/composer/scheduler"
-import core_terminal "../../core/terminal"
-import extension "../../core/terminal/extension"
+import core_terminal "../../../packages/vt"
+import extension "../../../packages/vt/extension"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 

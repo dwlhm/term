@@ -8,8 +8,8 @@ import "core:fmt"
 import "core:strings"
 import "core:testing"
 import ss ".."
-import terminal "../../../src/core/terminal"
-import extension "../../../src/core/terminal/extension"
+import terminal "../../vt"
+import extension "../../vt/extension"
 
 // SS17: IMAGE_DEFINE once per id; PLACE_SET/DEL; placeholder -> explicit
 // placement; animated image: all frames + delays sent once, nothing per tick,

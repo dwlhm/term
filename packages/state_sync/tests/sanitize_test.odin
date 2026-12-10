@@ -7,7 +7,7 @@ package state_sync_tests
 import "core:strings"
 import "core:testing"
 import ss ".."
-import terminal "../../../src/core/terminal"
+import terminal "../../vt"
 import core "../../../src/features/session_core"
 
 @(private = "file")

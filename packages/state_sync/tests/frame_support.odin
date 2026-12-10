@@ -8,7 +8,7 @@ import "core:math/rand"
 import "core:strings"
 import "core:testing"
 import ss ".."
-import terminal "../../../src/core/terminal"
+import terminal "../../vt"
 
 // feed_random_mix writes a seeded mix of printable text, SGR (palette and
 // 38;2 truecolor, bold/italic/underline), CR LF and CSI H moves.

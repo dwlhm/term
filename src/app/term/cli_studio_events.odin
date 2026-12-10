@@ -3,7 +3,7 @@ package term
 // Event extraction & OSC 8400 stream demuxer for `termctl studio`.
 
 import "core:strings"
-import decimal "../../core/decimal"
+import decimal "../../../packages/decimal"
 
 Studio_Event_Kind :: enum u8 {
 	None = 0,

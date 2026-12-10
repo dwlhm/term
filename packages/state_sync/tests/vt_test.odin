@@ -8,7 +8,7 @@ import "core:fmt"
 import "core:strings"
 import "core:testing"
 import vt "../vt"
-import terminal "../../../src/core/terminal"
+import terminal "../../vt"
 
 @(private = "file")
 _Host :: struct {

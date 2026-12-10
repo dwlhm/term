@@ -12,7 +12,7 @@ import sess_feat "../../features/session"
 import client_feat "../../features/session_client"
 import mux_feat "../../features/multiplexer"
 import tabs_feat "../../features/tabs"
-import damage "../../core/terminal/damage"
+import damage "../../../packages/vt/damage"
 import chrome_splits "../../../packages/ui/splits"
 import chrome_render "../../../packages/composer/chrome_gpu"
 

@@ -1,6 +1,6 @@
 package state_sync_tests
 
-// The frozen byte tables of the core encoder (src/core/terminal/tests/golden):
+// The frozen byte tables of the core encoder (packages/vt/tests/golden):
 // every key and every mouse case of the S0 tables, in the modes the line
 // names. The core encoder must produce exactly these bytes for a program
 // that asked for those modes.
@@ -8,15 +8,15 @@ package state_sync_tests
 import "core:reflect"
 import "core:strings"
 import "core:testing"
-import ie "../../../src/core/terminal/input_encode"
-import parser "../../../src/core/terminal/parser"
+import ie "../../vt/input_encode"
+import parser "../../vt/parser"
 import ss ".."
-import terminal "../../../src/core/terminal"
+import terminal "../../vt"
 import core "../../../src/features/session_core"
 
-KEY_GOLDEN :: #load("../../../src/core/terminal/tests/golden/input_encode_key.txt", string)
+KEY_GOLDEN :: #load("../../../packages/vt/tests/golden/input_encode_key.txt", string)
 
-MOUSE_GOLDEN :: #load("../../../src/core/terminal/tests/golden/input_encode_mouse.txt", string)
+MOUSE_GOLDEN :: #load("../../../packages/vt/tests/golden/input_encode_mouse.txt", string)
 
 // Key_Case: one line of the key golden table.
 Key_Case :: struct {

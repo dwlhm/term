@@ -16,7 +16,7 @@ import "core:path/filepath"
 import "core:strings"
 import "core:sys/posix"
 import "core:time"
-import decimal "../../core/decimal"
+import decimal "../../../packages/decimal"
 
 REMOTE_READY_WAIT :: 20 * time.Second
 

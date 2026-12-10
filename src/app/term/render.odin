@@ -18,8 +18,8 @@ import tabs_feat "../../features/tabs"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import telemetry "../../features/telemetry"
-import core_terminal "../../core/terminal"
-import terminal_grid "../../core/terminal/grid"
+import core_terminal "../../../packages/vt"
+import terminal_grid "../../../packages/vt/grid"
 
 // tab_title_mask_path replaces $HOME or /Users/<user> / /home/<user> with ~
 tab_title_mask_path :: proc(title: string, allocator := context.temp_allocator) -> string {

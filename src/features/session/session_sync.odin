@@ -7,7 +7,7 @@ package feature_session
 import "core:fmt"
 import "core:mem/virtual"
 import ss "../../../packages/state_sync"
-import extension "../../core/terminal/extension"
+import extension "../../../packages/vt/extension"
 import cells "../../../packages/state_sync/cells"
 import wire "../../../packages/state_sync/wire"
 

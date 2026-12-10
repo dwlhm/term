@@ -12,7 +12,7 @@ import ssb "../../../packages/state_sync/build"
 import wire "../../../packages/state_sync/wire"
 import proto "../session_proto"
 import session "../session"
-import terminal "../../core/terminal"
+import terminal "../../../packages/vt"
 import ipc "../../../packages/ipc"
 
 // CORE_SYNC_CAPS: what this core can serve on a state-sync attach today

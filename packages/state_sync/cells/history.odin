@@ -10,8 +10,8 @@ package state_sync_cells
 import "base:runtime"
 import "core:slice"
 import ss ".."
-import grid "../../../src/core/terminal/grid"
-import cell "../../../src/core/terminal/cell"
+import grid "../../vt/grid"
+import cell "../../vt/cell"
 
 History_Store :: struct {
 	lines:     [dynamic]Stored_Line, // ascending line

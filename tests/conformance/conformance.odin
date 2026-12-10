@@ -20,8 +20,8 @@ import "core:fmt"
 import "core:strings"
 import "core:testing"
 import proto "../../src/features/session_proto"
-import terminal "../../src/core/terminal"
-import extension "../../src/core/terminal/extension"
+import terminal "../../packages/vt"
+import extension "../../packages/vt/extension"
 import session "../../src/features/session"
 
 Case :: struct {

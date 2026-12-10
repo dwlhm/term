@@ -6,7 +6,7 @@ package feature_session_core
 
 import "core:fmt"
 import "core:strings"
-import terminal "../../core/terminal"
+import terminal "../../../packages/vt"
 import proto "../session_proto"
 import ss "../../../packages/state_sync"
 import ipc "../../../packages/ipc"

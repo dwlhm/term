@@ -9,7 +9,7 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 
-import core_term "../../core/terminal"
+import core_term "../../../packages/vt"
 import tabs_feat "../../features/tabs"
 
 Cmd_Request :: struct {
