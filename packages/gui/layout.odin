@@ -213,9 +213,8 @@ key_eq :: #force_inline proc "contextless" (a, b: Cache_Key) -> bool {
 
 @(private)
 Cache_Entry :: struct {
-	key:  Cache_Key,
-	out:  [2]f32,
-	used: bool,
+	key: Cache_Key,
+	out: [2]f32,
 }
 
 @(private)
@@ -241,11 +240,55 @@ cache_key :: proc "contextless" (inp: Layout_Input) -> Cache_Key {
 	}
 }
 
+// FACT_SLOTS item facts per node: a parent's flex pass asks for its
+// children's max-content, min-content and final sizes, each in its own context.
+FACT_SLOTS :: 3
+
 Layout_Cache :: struct {
-	entries: [CACHE_SLOTS]Cache_Entry,
-	perform: Cache_Entry,
-	stamp:   u64,
-	next:    u8,
+	entries:     [CACHE_SLOTS]Cache_Entry,
+	perform:     Cache_Entry,
+	facts:       [FACT_SLOTS]Item_Facts,
+	stamp:       u64,
+	used:        u8, // bit i: entries[i] holds a result
+	facts_used:  u8, // bit i: facts[i] holds an item
+	next:        u8,
+	facts_next:  u8,
+	has_perform: bool,
+	// The last two passes that laid this node's children out, so a parent
+	// keeps its children's facts only while it changes frame after frame.
+	ran_at, ran_before: u64,
+}
+
+// Item_Facts holds what §9.2 step 3 measured for a child in one context of
+// its parent's pass. It follows from the child's style, its subtree's sizes
+// (fixed while its cache stamp holds) and the key, and spares the two
+// measurements of the child that step makes.
+@(private)
+Item_Facts :: struct {
+	key:                          Facts_Key,
+	flex_basis, resolved_min_main: f32,
+	basis_definite:               bool,
+}
+
+// Facts_Key is what generate_items and flex_base_sizes read from the parent:
+// its inner size, the space available on each axis, and flags.
+@(private)
+Facts_Key :: struct {
+	inner, cross_avail: u64,
+	meta:               u32,
+}
+
+@(private)
+facts_key :: proc "contextless" (c: ^Flex_Ctx, avail: [2]Avail) -> Facts_Key {
+	meta := u32(c.known_definite[0]) | u32(c.known_definite[1]) << 1 | u32(c.row) << 2 | u32(c.align_items) << 3
+	meta |= u32(avail[c.main].kind) << 6
+	ca := avail[c.cross]
+	cv := transmute(u32)ca.value if ca.kind == .Definite else 0
+	return {
+		inner = u64(opt_bits(c.node_inner[0])) << 32 | u64(opt_bits(c.node_inner[1])),
+		cross_avail = u64(ca.kind) << 32 | u64(cv),
+		meta = meta,
+	}
 }
 
 @(private)
@@ -257,7 +300,12 @@ cache_of :: #force_inline proc "contextless" (t: ^Layout_Tree, node: u32) -> ^La
 
 @(private)
 cache_fresh :: #force_inline proc "contextless" (t: ^Layout_Tree, c: ^Layout_Cache) {
-	if c.stamp != t.stamp do c^ = {stamp = t.stamp}
+	// Validity lives in the bit masks, so going stale clears only those.
+	if c.stamp != t.stamp {
+		c.stamp = t.stamp
+		c.used, c.facts_used, c.next, c.facts_next = 0, 0, 0, 0
+		c.has_perform = false
+	}
 }
 
 @(private)
@@ -307,6 +355,7 @@ Flex_Ctx :: struct {
 	known_definite, has_definite:       [2]bool,
 	container_size, inner_container:    [2]f32,
 	line_cross, line_offset_cross:      f32,
+	keep_facts:                         bool,
 }
 
 @(private)
@@ -469,20 +518,22 @@ compute_child :: proc(t: ^Layout_Tree, node: u32, inp: Layout_Input) -> [2]f32 {
 	cache_fresh(t, c)
 	key := cache_key(inp)
 	if inp.run == .Compute_Size {
-		for &e in c.entries {
-			if e.used && key_eq(e.key, key) do return e.out
+		for i in 0 ..< u8(CACHE_SLOTS) {
+			if c.used & (1 << i) != 0 && key_eq(c.entries[i].key, key) do return c.entries[i].out
 		}
-	} else if t.clean[node] && c.perform.used && key_eq(c.perform.key, key) {
+	} else if t.clean[node] && c.has_perform && key_eq(c.perform.key, key) {
 		// The subtree and its rects are unchanged and were laid out for these inputs.
 		return c.perform.out
 	}
 	out := flex_compute(t, node, inp) if t.first_child[node] != NONE else leaf_compute(t, node, inp)
 	cache_fresh(t, c)
 	if inp.run == .Compute_Size {
-		c.entries[c.next] = {key, out, true}
+		c.entries[c.next] = {key, out}
+		c.used |= 1 << c.next
 		c.next = (c.next + 1) % CACHE_SLOTS
 	} else {
-		c.perform = {key, out, true}
+		c.perform = {key, out}
+		c.has_perform = true
 	}
 	return out
 }
@@ -648,6 +699,16 @@ flex_compute :: proc(t: ^Layout_Tree, node: u32, inp: Layout_Input) -> [2]f32 {
 		}
 	}
 
+	// Keeping facts costs a write per child; it pays off only when the
+	// node is laid out again next pass, as it is while it keeps changing.
+	if nc := cache_of(t, node); nc != nil {
+		if nc.ran_at != t.stamp {
+			nc.ran_before = nc.ran_at
+			nc.ran_at = t.stamp
+		}
+		c.keep_facts = nc.ran_before + 1 == t.stamp
+	}
+
 	base := t.items_top
 	items := generate_items(t, node, &c)
 	t.items_top = base + len(items)
@@ -765,8 +826,18 @@ item_known_definite :: proc "contextless" (c: ^Flex_Ctx, it: ^Flex_Item) -> [2]b
 @(private)
 flex_base_sizes :: proc(t: ^Layout_Tree, c: ^Flex_Ctx, avail: [2]Avail, items: []Flex_Item) {
 	main, cross := c.main, c.cross
+	key := facts_key(c, avail)
 	for &it in items {
 		cs := &t.style[it.node]
+		pb_main := main_sum(it.padding, c.row) + main_sum(it.border, c.row)
+		if f := facts_find(t, it.node, key); f != nil {
+			it.flex_basis = f.flex_basis
+			it.basis_definite = f.basis_definite
+			it.inner_flex_basis = f.flex_basis - pb_main
+			it.resolved_min_main = f.resolved_min_main
+			hyp_main(&it, c, pb_main)
+			continue
+		}
 		cross_parent := c.node_inner[cross]
 		child_parent: [2]Maybe(f32)
 		child_parent[cross] = cross_parent
@@ -804,12 +875,14 @@ flex_base_sizes :: proc(t: ^Layout_Tree, c: ^Flex_Ctx, avail: [2]Avail, items: [
 			it.flex_basis = measure_child(t, it.node, ckd, child_parent, child_avail, .Content_Size, main)
 		}
 
-		pb_main := main_sum(it.padding, c.row) + main_sum(it.border, c.row)
 		it.flex_basis = max(it.flex_basis, pb_main)
 		it.inner_flex_basis = it.flex_basis - pb_main
 
+		// A scroll container's automatic minimum size is 0 (Taffy flexbox.rs:1221).
 		if mv, ok := it.min_size[main].?; ok {
 			it.resolved_min_main = mv
+		} else if cs.overflow[main] == .Hidden {
+			it.resolved_min_main = 0
 		} else {
 			child_avail: [2]Avail
 			child_avail[main] = MIN_CONTENT
@@ -818,10 +891,41 @@ flex_base_sizes :: proc(t: ^Layout_Tree, c: ^Flex_Ctx, avail: [2]Avail, items: [
 			it.resolved_min_main = max(f_min(f_min(min_content, it.size[main]), it.max_size[main]), pb_main)
 		}
 
-		hyp_min := max(f_max(it.resolved_min_main, it.min_size[main]), pb_main)
-		it.hyp_inner[main] = f_clamp(it.flex_basis, hyp_min, it.max_size[main])
-		it.hyp_outer[main] = it.hyp_inner[main] + main_sum(it.margin, c.row)
+		hyp_main(&it, c, pb_main)
+		if c.keep_facts do facts_store(t, it.node, key, &it)
 	}
+}
+
+// hyp_main sets an item's hypothetical main size from its base sizes.
+@(private)
+hyp_main :: #force_inline proc "contextless" (it: ^Flex_Item, c: ^Flex_Ctx, pb_main: f32) {
+	main := c.main
+	hyp_min := max(f_max(it.resolved_min_main, it.min_size[main]), pb_main)
+	it.hyp_inner[main] = f_clamp(it.flex_basis, hyp_min, it.max_size[main])
+	it.hyp_outer[main] = it.hyp_inner[main] + main_sum(it.margin, c.row)
+}
+
+@(private)
+facts_find :: #force_inline proc "contextless" (t: ^Layout_Tree, node: u32, key: Facts_Key) -> ^Item_Facts {
+	c := cache_of(t, node)
+	if c == nil || c.stamp != t.stamp do return nil
+	for i in 0 ..< u8(FACT_SLOTS) {
+		if c.facts_used & (1 << i) != 0 && c.facts[i].key == key do return &c.facts[i]
+	}
+	return nil
+}
+
+// facts_store keeps a clean node's item facts: only a clean node is asked the
+// same again next frame, and storing a new one costs more than it saves.
+@(private)
+facts_store :: proc "contextless" (t: ^Layout_Tree, node: u32, key: Facts_Key, it: ^Flex_Item) {
+	if !t.clean[node] do return
+	c := cache_of(t, node)
+	if c == nil do return
+	cache_fresh(t, c)
+	c.facts[c.facts_next] = {key, it.flex_basis, it.resolved_min_main, it.basis_definite}
+	c.facts_used |= 1 << c.facts_next
+	c.facts_next = (c.facts_next + 1) % FACT_SLOTS
 }
 
 // §9.2 step 4: the main size of a container whose main size is not known.
@@ -859,6 +963,9 @@ container_main_size :: proc(t: ^Layout_Tree, avail: [2]Avail, items: []Flex_Item
 				contribution = max(min(pref, max_main), min_main) + margin_sum
 			case max_main <= min_main:
 				contribution = min_main + margin_sum
+			case is_scroll_container(&t.style[it.node]):
+				// Taffy flexbox.rs:1606; no enabled fixture covers it yet.
+				contribution = it.flex_basis + margin_sum
 			case has_pref:
 				pb_main := main_sum(it.padding, c.row) + main_sum(it.border, c.row)
 				inner := max(pref, pb_main)

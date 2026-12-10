@@ -36,58 +36,74 @@ memo_end :: proc(ui: ^Ui, deps: u64, style: Style, key: u64, loc: runtime.Source
 
 // copy_children appends the previous frame's subtree under p as the children
 // of n. It fails, copying nothing, when the frame cannot hold it.
+//
+// The subtree is a contiguous index range in both frames, and so is its text
+// (nodes copy their text in creation order), so every array moves as one
+// block and only the links are shifted afterwards.
 @(private)
 copy_children :: proc(ui: ^Ui, f, prev: ^Frame, n, p: u32) -> bool {
-	count := prev.size[p] - 1
+	count := int(prev.size[p] - 1)
 	if count == 0 do return true
-	start := u32(f.tree.count)
-	if int(start + count) > ui.cfg.max_nodes do return false
-	text_bytes := 0
-	for j in p + 1 ..< p + 1 + count do text_bytes += int(prev.text[j].len)
+	start := f.tree.count
+	if start + count > ui.cfg.max_nodes do return false
+	from := int(p + 1)
+	text_from, text_bytes := 0, 0
+	for j in from ..< from + count {
+		t := prev.text[j]
+		if t.len == 0 do continue
+		if text_bytes == 0 do text_from = int(t.off)
+		text_bytes += int(t.len)
+	}
 	if f.text_len + text_bytes > len(f.text_buf) do return false
 
-	shift :: #force_inline proc "contextless" (v, from, to: u32) -> u32 {
-		return v if v == NONE else v - from + to
-	}
-	from := p + 1
-	for j in from ..< from + count {
-		i := shift(j, from, start)
-		f.tree.style[i] = prev.tree.style[j]
-		f.tree.first_child[i] = shift(prev.tree.first_child[j], from, start)
-		f.tree.next_sibling[i] = shift(prev.tree.next_sibling[j], from, start)
-		f.tree.rect[i] = prev.tree.rect[j]
-		f.tree.clean[i] = true
-		f.id[i] = prev.id[j]
-		f.parent[i] = n if prev.parent[j] == p else shift(prev.parent[j], from, start)
-		f.last_child[i] = shift(prev.last_child[j], from, start)
-		f.size[i] = prev.size[j]
-		f.prev_index[i] = j
-		f.name[i] = prev.name[j]
-		f.visual[i] = prev.visual[j]
-		f.loc[i] = prev.loc[j]
-		f.same[i] = true
-		t := prev.text[j]
-		if t.len > 0 {
-			off := f.text_len
-			copy(f.text_buf[off:], prev.text_buf[t.off:][:t.len])
-			f.text_len += int(t.len)
-			f.text[i] = {u32(off), t.len}
+	block :: #force_inline proc "contextless" (dst, src: $T/[]$E, at, from, count: int) {
+		// A call to memmove costs more than a short loop.
+		if count <= 8 {
+			for k in 0 ..< count do dst[at + k] = src[from + k]
 		} else {
-			f.text[i] = {}
+			copy(dst[at:at + count], src[from:from + count])
 		}
+	}
+	block(f.tree.style, prev.tree.style, start, from, count)
+	block(f.tree.first_child, prev.tree.first_child, start, from, count)
+	block(f.tree.next_sibling, prev.tree.next_sibling, start, from, count)
+	block(f.tree.rect, prev.tree.rect, start, from, count)
+	block(f.id, prev.id, start, from, count)
+	block(f.parent, prev.parent, start, from, count)
+	block(f.last_child, prev.last_child, start, from, count)
+	block(f.size, prev.size, start, from, count)
+	block(f.name, prev.name, start, from, count)
+	block(f.visual, prev.visual, start, from, count)
+	block(f.loc, prev.loc, start, from, count)
+	block(f.text, prev.text, start, from, count)
+	copy(f.text_buf[f.text_len:], prev.text_buf[text_from:][:text_bytes])
+
+	shift := u32(start - from)
+	text_shift := u32(f.text_len - text_from)
+	for i in u32(start) ..< u32(start + count) {
+		j := i - shift
+		if v := f.tree.first_child[i]; v != NONE do f.tree.first_child[i] = v + shift
+		if v := f.tree.next_sibling[i]; v != NONE do f.tree.next_sibling[i] = v + shift
+		if v := f.last_child[i]; v != NONE do f.last_child[i] = v + shift
+		f.parent[i] = n if f.parent[i] == p else f.parent[i] + shift
+		if f.text[i].len > 0 do f.text[i].off += text_shift
+		f.tree.clean[i] = true
+		f.same[i] = true
+		f.prev_index[i] = j
 		f.slot[i] = NONE
-		if s := state_find(ui, f.id[i]); s != nil {
+		if s := slot_of(ui, prev, j); s != nil {
 			s.prev_seen = s.seen
 			s.seen = ui.build
 			s.node[ui.cur] = i
 			f.slot[i] = state_index(ui, s)
 		}
 	}
+	f.text_len += text_bytes
 	// The copied subtree's last top-level sibling ends the list under n.
-	f.tree.first_child[n] = start
-	last := start
-	for last != NONE && f.tree.next_sibling[last] != NONE do last = f.tree.next_sibling[last]
+	f.tree.first_child[n] = u32(start)
+	last := u32(start)
+	for f.tree.next_sibling[last] != NONE do last = f.tree.next_sibling[last]
 	f.last_child[n] = last
-	f.tree.count += int(count)
+	f.tree.count += count
 	return true
 }

@@ -35,6 +35,9 @@ Node_Flag :: enum u8 {
 	Hit, // takes pointer input
 	Focusable,
 	Clip, // clips children to its rect
+	// The build read the node's size from the frame on screen (node_rect);
+	// when layout gives it another size, frame_end asks for one more frame.
+	Reads_Size,
 }
 Node_Flags :: bit_set[Node_Flag;u8]
 
@@ -159,6 +162,8 @@ Ui :: struct {
 	mouse_down:     bool,
 	mouse_pressed:  bool,
 	mouse_released: bool,
+	scroll:         [2]f32, // wheel delta since the last frame
+	scroll_target:  Id, // innermost scroll container under the pointer
 	hot, active:    Id,
 	focus:          Id,
 	cursor:         Cursor,
@@ -250,8 +255,9 @@ frame_begin :: proc(ui: ^Ui, width, height: f32, loc := #caller_location) {
 	ui.error_count = 0
 
 	prev := &ui.frames[1 - ui.cur]
-	hot_index := hit_test(prev, ui.mouse)
+	hot_index, scroll_index := hit_test(prev, ui.mouse)
 	ui.hot = prev.id[hot_index] if hot_index != NONE else 0
+	ui.scroll_target = prev.id[scroll_index] if scroll_index != NONE else 0
 	ui.cursor = prev.visual[hot_index].cursor if hot_index != NONE else .Default
 	if ui.mouse_pressed {
 		ui.active = ui.hot
@@ -284,10 +290,15 @@ frame_end :: proc(ui: ^Ui) {
 	ui.layout_stamp = f.tree.stamp
 	layout_run(&f.tree, 0, {definite(ui.width), definite(ui.height)})
 	f.abs[0] = {f.tree.rounded[0].x, f.tree.rounded[0].y}
+	resized := false
 	for i in 1 ..< f.tree.count {
 		r := f.tree.rounded[i]
 		f.abs[i] = f.abs[f.parent[i]] + {r.x, r.y}
 		if f.tree.clean[i] do ui.stats.clean += 1
+		if .Reads_Size in f.visual[i].flags {
+			p := f.prev_index[i]
+			resized ||= p == NONE || prev.tree.rounded[p].w != r.w || prev.tree.rounded[p].h != r.h
+		}
 	}
 	t1 := time.tick_now()
 	emit_commands(ui, f)
@@ -301,8 +312,9 @@ frame_end :: proc(ui: ^Ui) {
 	if ui.mouse_released do ui.active = 0
 	ui.mouse_pressed = false
 	ui.mouse_released = false
+	ui.scroll = {}
 	state_sweep(ui)
-	ui.dirty = false
+	ui.dirty = resized
 }
 
 // ---------------------------------------------------------------------------
@@ -437,6 +449,25 @@ response :: proc "contextless" (ui: ^Ui, n: u32) -> Response {
 	return r
 }
 
+// node_rect returns where node n's id sits on screen, in absolute pixels:
+// its rect in the previous frame, the one responses come from. ok is false
+// when it was not there. A node that sizes its body from this rect should
+// carry Reads_Size, so a new size is followed by one more frame.
+node_rect :: proc "contextless" (ui: ^Ui, n: u32) -> (r: Layout_Rect, ok: bool) {
+	if n == NONE do return
+	p := ui.frames[ui.cur].prev_index[n]
+	if p == NONE do return
+	return abs_rect(&ui.frames[1 - ui.cur], p), true
+}
+
+// scroll_delta returns the wheel movement for node n this frame: non-zero
+// only for the innermost scroll container (a style overflow of Hidden)
+// under the pointer. Positive values move toward the end of the content.
+scroll_delta :: proc "contextless" (ui: ^Ui, n: u32) -> [2]f32 {
+	if n == NONE || ui.scroll_target == 0 do return {}
+	return ui.scroll if ui.frames[ui.cur].id[n] == ui.scroll_target else {}
+}
+
 // commands returns the last frame's drawing commands in paint order.
 commands :: proc "contextless" (ui: ^Ui) -> []Cmd {
 	f := &ui.frames[ui.cur]
@@ -462,6 +493,13 @@ input_mouse_button :: proc "contextless" (ui: ^Ui, down: bool) {
 	if down == ui.mouse_down do return
 	ui.mouse_down = down
 	if down {ui.mouse_pressed = true} else {ui.mouse_released = true}
+	ui.dirty = true
+}
+
+// input_scroll adds a wheel or touchpad movement in pixels; positive dy
+// scrolls toward the end of the content.
+input_scroll :: proc "contextless" (ui: ^Ui, dx, dy: f32) {
+	ui.scroll += {dx, dy}
 	ui.dirty = true
 }
 
@@ -531,21 +569,25 @@ leaf_measure :: proc(user: rawptr, node: u32, known: [2]Maybe(f32), avail: [2]Av
 	return {f32(runes) * size * 0.6, size * 1.25}
 }
 
-// hit_test returns the topmost Hit node under p, honouring Clip ancestors.
+// hit_test returns the topmost Hit node and the innermost scroll container
+// under p, honouring Clip ancestors.
 @(private)
-hit_test :: proc(f: ^Frame, p: [2]f32) -> u32 {
+hit_test :: proc(f: ^Frame, p: [2]f32) -> (hit, scroll: u32) {
 	Clip :: struct {
 		end:  u32,
 		rect: Layout_Rect,
 	}
 	clips: [64]Clip
 	depth := 0
-	hit := NONE
+	hit, scroll = NONE, NONE
 	for i in 0 ..< u32(f.tree.count) {
 		for depth > 0 && clips[depth - 1].end <= i do depth -= 1
 		r := abs_rect(f, i)
 		visible := depth == 0 || rect_contains(clips[depth - 1].rect, p)
-		if visible && .Hit in f.visual[i].flags && rect_contains(r, p) do hit = i
+		if visible && rect_contains(r, p) {
+			if .Hit in f.visual[i].flags do hit = i
+			if is_scroll_container(&f.tree.style[i]) do scroll = i
+		}
 		if .Clip in f.visual[i].flags && depth < len(clips) {
 			c := r
 			if depth > 0 do c = rect_intersect(c, clips[depth - 1].rect)
@@ -553,7 +595,7 @@ hit_test :: proc(f: ^Frame, p: [2]f32) -> u32 {
 			depth += 1
 		}
 	}
-	return hit
+	return
 }
 
 @(private)
@@ -620,7 +662,10 @@ emit_commands :: proc(ui: ^Ui, f: ^Frame) {
 }
 
 // compute_damage unions the old and new rects of every node that appeared,
-// vanished, moved, resized or changed its look.
+// vanished, moved, resized or changed its look. A vanished node's state slot
+// is freed at once unless it holds widget state (state()), which lives for
+// state_ttl builds: its layout cache and memo deps serve only the next frame,
+// and a long scroll would otherwise fill the table with them.
 @(private)
 compute_damage :: proc(ui: ^Ui, f: ^Frame) {
 	prev := &ui.frames[1 - ui.cur]
@@ -640,8 +685,10 @@ compute_damage :: proc(ui: ^Ui, f: ^Frame) {
 	}
 	if ui.build > 1 {
 		for j in 0 ..< u32(prev.tree.count) {
-			s := state_find(ui, prev.id[j])
-			if s == nil || s.seen != ui.build do d = rect_union(d, abs_rect(prev, j))
+			s := slot_of(ui, prev, j)
+			if s != nil && s.seen == ui.build do continue
+			d = rect_union(d, abs_rect(prev, j))
+			if s != nil && s.data_type == nil do state_remove(ui, int(state_index(ui, s)))
 		}
 	}
 	ui.damage = d

@@ -35,6 +35,14 @@ state_find :: proc "contextless" (ui: ^Ui, id: Id) -> ^State_Slot {
 	}
 }
 
+// slot_of returns the state slot of node j of frame f: where the node left
+// it, unless a removal has shifted it since, else by lookup.
+@(private)
+slot_of :: #force_inline proc "contextless" (ui: ^Ui, f: ^Frame, j: u32) -> ^State_Slot {
+	if i := f.slot[j]; i != NONE && ui.states[i].id == f.id[j] do return &ui.states[i]
+	return state_find(ui, f.id[j])
+}
+
 // state_get returns the slot for id, inserting it; nil when the table is full.
 @(private)
 state_get :: proc "contextless" (ui: ^Ui, id: Id) -> ^State_Slot {
@@ -63,7 +71,7 @@ state_remove :: proc "contextless" (ui: ^Ui, at: int) {
 	mask := len(ui.states) - 1
 	i := at
 	ui.states[i] = {}
-	ui.layout_cache[i] = {}
+	ui.layout_cache[i].stamp = 0 // stale: no layout pass has stamp 0
 	ui.state_count -= 1
 	for j := (i + 1) & mask; ui.states[j].id != 0; j = (j + 1) & mask {
 		h := state_home(ui, ui.states[j].id)
@@ -73,7 +81,7 @@ state_remove :: proc "contextless" (ui: ^Ui, at: int) {
 			ui.states[i] = ui.states[j]
 			ui.layout_cache[i] = ui.layout_cache[j]
 			ui.states[j] = {}
-			ui.layout_cache[j] = {}
+			ui.layout_cache[j].stamp = 0
 			i = j
 		}
 	}

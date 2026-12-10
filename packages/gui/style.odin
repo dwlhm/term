@@ -85,6 +85,16 @@ Align_Content :: enum u8 {
 	Space_Evenly,
 }
 
+// Overflow is overflow-x / overflow-y. Hidden makes the box a scroll
+// container: its content is clipped and can scroll, and as a flex item its
+// automatic minimum size is 0 (css-flexbox-1 §4.5). Scroll, which also
+// reserves a scrollbar gutter, is not supported yet.
+Overflow :: enum u8 {
+	Visible,
+	Clip,
+	Hidden,
+}
+
 Position :: enum u8 {
 	Relative,
 	Absolute,
@@ -113,9 +123,16 @@ Style :: struct {
 	inset:   Sides, // top/right/bottom/left offsets; unset/auto = none
 
 	column_gap, row_gap: Dim,
+
+	overflow: [2]Overflow, // x, y
 }
 
 style_shrink :: #force_inline proc "contextless" (s: ^Style) -> f32 {
 	v, ok := s.shrink.?
 	return v if ok else 1
+}
+
+// is_scroll_container: overflow on either axis is Hidden.
+is_scroll_container :: #force_inline proc "contextless" (s: ^Style) -> bool {
+	return s.overflow[0] == .Hidden || s.overflow[1] == .Hidden
 }

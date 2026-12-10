@@ -17,7 +17,7 @@ TAFFY_FLEX :: #load("conformance/taffy/flex_border_box_ltr.xml", string)
 
 // The number of fixtures skipped for unsupported CSS. A change here means
 // support was added (lower it) or a fixture was newly excluded (justify it).
-TAFFY_FLEX_EXPECTED_SKIPS :: 382
+TAFFY_FLEX_EXPECTED_SKIPS :: 378
 
 @(test)
 taffy_flex_conformance :: proc(t: ^testing.T) {
@@ -293,6 +293,20 @@ apply_attr :: proc(st: ^gui.Style, key, val: string, is_root: bool) -> string {
 		st.column_gap, ok = parse_length(val)
 	case "row-gap":
 		st.row_gap, ok = parse_length(val)
+	case "overflow-x", "overflow-y":
+		axis := 0 if key == "overflow-x" else 1
+		switch val {
+		case "visible":
+			st.overflow[axis] = .Visible
+		case "clip":
+			st.overflow[axis] = .Clip
+		case "hidden":
+			st.overflow[axis] = .Hidden
+		case:
+			ok = false
+		}
+	case "scrollbar-width":
+	// Only overflow: scroll reserves the gutter, and such fixtures skip on that.
 	case:
 		return key
 	}
