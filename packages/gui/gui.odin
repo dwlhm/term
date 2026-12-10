@@ -78,6 +78,7 @@ Response_Flag :: enum u8 {
 	Pressed,
 	Clicked,
 	Focused,
+	Focus_Visible, // focused, and focus came from the keyboard
 }
 Response :: bit_set[Response_Flag;u8]
 
@@ -166,8 +167,17 @@ Ui :: struct {
 	scroll_target:  Id, // innermost scroll container under the pointer
 	hot, active:    Id,
 	focus:          Id,
+	focus_visible:  bool,
+	focus_built:    Id, // focus as the build began, to see changes during it
 	cursor:         Cursor,
 	dirty:          bool,
+
+	// Keys, fed by input_key; the build sees keys[:key_batch].
+	keys:         [KEY_QUEUE]Key_Event,
+	key_count:    int,
+	key_batch:    int,
+	keys_dropped: int,
+	keys_held:    bit_set[Key],
 
 	// Results of the last frame_end.
 	damage:     Layout_Rect,
@@ -262,7 +272,14 @@ frame_begin :: proc(ui: ^Ui, width, height: f32, loc := #caller_location) {
 	if ui.mouse_pressed {
 		ui.active = ui.hot
 		ui.focus = ui.hot if hot_index != NONE && .Focusable in prev.visual[hot_index].flags else 0
+		ui.focus_visible = false
 	}
+	if ui.keys_dropped > 0 {
+		report(ui, "gui: %d key events dropped: over %d arrived between frames; build a frame whenever wants_frame is true", ui.keys_dropped, KEY_QUEUE)
+		ui.keys_dropped = 0
+	}
+	key_batch_take(ui, prev)
+	ui.focus_built = ui.focus
 
 	f := &ui.frames[ui.cur]
 	f.tree.count = 0
@@ -314,7 +331,11 @@ frame_end :: proc(ui: ^Ui) {
 	ui.mouse_released = false
 	ui.scroll = {}
 	state_sweep(ui)
-	ui.dirty = resized
+	focus_check(ui, f)
+	key_batch_drop(ui)
+	// A focus change during the build, or keys left for the next batch,
+	// need one more frame.
+	ui.dirty = resized || ui.focus != ui.focus_built || ui.key_count > 0
 }
 
 // ---------------------------------------------------------------------------
@@ -446,6 +467,7 @@ response :: proc "contextless" (ui: ^Ui, n: u32) -> Response {
 	if ui.active == id && ui.mouse_down do r += {.Pressed}
 	if ui.active == id && ui.mouse_released && ui.hot == id do r += {.Clicked}
 	if ui.focus == id do r += {.Focused}
+	if ui.focus == id && ui.focus_visible do r += {.Focus_Visible}
 	return r
 }
 

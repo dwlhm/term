@@ -22,6 +22,7 @@ dump :: proc(ui: ^Ui, b: ^strings.Builder) {
 		if .Hovered in resp do strings.write_string(b, " hovered")
 		if .Pressed in resp do strings.write_string(b, " pressed")
 		if .Focused in resp do strings.write_string(b, " focused")
+		if .Focus_Visible in resp do strings.write_string(b, " focus-visible")
 		strings.write_byte(b, '\n')
 	}
 }

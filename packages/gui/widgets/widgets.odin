@@ -11,6 +11,7 @@ Theme :: struct {
 	button_bg:    gui.Color,
 	button_hover: gui.Color,
 	button_press: gui.Color,
+	focus_ring:   gui.Color,
 	font_size:    f32,
 	radius:       f32,
 }
@@ -20,6 +21,7 @@ THEME :: Theme {
 	button_bg    = 0x313244FF,
 	button_hover = 0x45475AFF,
 	button_press = 0x585B70FF,
+	focus_ring   = 0x89B4FAFF,
 	font_size    = 14,
 	radius       = 6,
 }
@@ -57,27 +59,48 @@ text :: proc(ui: ^gui.Ui, s: string, key: u64 = 0, loc := #caller_location) {
 	gui.node_close(ui)
 }
 
+@(private)
+Button_State :: struct {
+	space: bool, // Space went down while the button had focus
+}
+
+// button is clicked by the pointer, or with focus by Enter (on press) and
+// Space (on release; pressed while held), as the WAI-ARIA APG button pattern
+// asks: "Space: Activates the button." / "Enter: Activates the button."
 button :: proc(ui: ^gui.Ui, label: string, key: u64 = 0, loc := #caller_location) -> gui.Response {
 	style := gui.Style {
 		padding = {left = gui.px(12), right = gui.px(12), top = gui.px(6), bottom = gui.px(6)},
 	}
 	n := gui.node_open(ui, "button", style, {}, label, key, loc)
 	r := gui.response(ui, n)
+	if .Focused in r {
+		if gui.key_pressed(ui, n, .Enter) do r += {.Clicked}
+		if st := gui.state(ui, n, Button_State); st != nil {
+			if gui.key_pressed(ui, n, .Space) do st.space = true
+			if st.space && gui.key_released(ui, n, .Space) {
+				r += {.Clicked}
+				st.space = false
+			}
+			st.space &&= gui.key_down(ui, .Space)
+			if st.space do r += {.Pressed}
+		}
+	}
 	bg := THEME.button_bg
 	if .Hovered in r do bg = THEME.button_hover
 	if .Pressed in r do bg = THEME.button_press
-	gui.node_set_visual(
-		ui,
-		n,
-		{
-			bg = bg,
-			radius = THEME.radius,
-			text_color = THEME.text,
-			font_size = THEME.font_size,
-			cursor = .Pointer,
-			flags = {.Hit, .Focusable},
-		},
-	)
+	visual := gui.Visual {
+		bg         = bg,
+		radius     = THEME.radius,
+		text_color = THEME.text,
+		font_size  = THEME.font_size,
+		cursor     = .Pointer,
+		flags      = {.Hit, .Focusable},
+	}
+	if .Focus_Visible in r {
+		visual.border_color = THEME.focus_ring
+		visual.border_width = 2
+	}
+	gui.node_set_visual(ui, n, visual)
 	gui.node_close(ui)
 	return r
 }

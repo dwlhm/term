@@ -252,6 +252,8 @@ steady_frames_allocate_nothing :: proc(t: ^testing.T) {
 	context.temp_allocator = mem.tracking_allocator(&track)
 	for i in 0 ..< 20 {
 		gui.input_mouse_move(&ui, f32(i), 20)
+		gui.input_key(&ui, .Tab, true, {.Shift} if i % 3 == 0 else {})
+		gui.input_key(&ui, .Enter, i % 2 == 0, {})
 		demo_frame(&ui, &d)
 		memo_frame(&ui, u64(i % 2), 200, &runs)
 	}
