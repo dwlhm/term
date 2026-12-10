@@ -11,6 +11,7 @@ import proto "../session_proto"
 import terminal "../../../packages/vt"
 import grid "../../../packages/vt/grid"
 import extension "../../../packages/vt/extension"
+import vt_media "../../../packages/vt_media"
 import cell "../../../packages/vt/cell"
 import damage "../../../packages/vt/damage"
 
@@ -357,6 +358,7 @@ session_create :: proc(size: proto.Size_Msg, id: u32, link: Session_Link, alloca
 
 	kitty_ext := extension.kitty_graphics_extension_make(allocator)
 	terminal.terminal_register_extension(&sess.term, kitty_ext)
+	terminal.terminal_set_media_loader(&sess.term, vt_media.loader())
 	for i in 0..<sess.term.extensions.ext_count {
 		e := &sess.term.extensions.extensions[i]
 		if e.name == "kitty_graphics" && e.user_data != nil {

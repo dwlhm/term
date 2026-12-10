@@ -3,13 +3,10 @@ package terminal_extension
 import "base:runtime"
 import "core:bytes"
 import "core:c"
-import "core:fmt"
 import "core:compress/zlib"
 import "core:image"
 import "core:image/png"
-import "core:os"
 import "core:strings"
-import "core:sys/posix"
 import stbi "vendor:stb/image"
 
 // _kitty_decompress_zlib inflates zlib or raw deflate compressed streams into
@@ -235,92 +232,70 @@ _kitty_load_image_from_bytes :: proc(state: ^Kitty_Extension, data: []u8) -> (pi
 	return dst, w, h, .None
 }
 
-// _kitty_load_file reads an image from disk (regular file 'f' or temp file 't').
-// A temp file is deleted afterwards, but only when it really lives in the
-// temporary directory: a guest program must never be able to make the terminal
-// unlink an arbitrary user file.
-KITTY_TEMP_FILE_MARKER :: "tty-graphics-protocol"
-
+// _kitty_load_file reads an image through the embedder's Media_Loader:
+// a regular file ('f') or a temporary file ('t'), which the loader removes
+// only when it really is one (vt_media).
 _kitty_load_file :: proc(state: ^Kitty_Extension, file_path: string, is_temp: bool) -> (pixels: []u8, width, height: int, err: Kitty_Error_Code) {
 	if state == nil do return nil, 0, 0, .Invalid_Request
-	// Spec (medium t): delete only a file in a temporary directory whose path
-	// names tty-graphics-protocol; anything else is read and left alone.
-	delete_after := is_temp && kitty_path_in_temp_dir(file_path) && strings.contains(file_path, KITTY_TEMP_FILE_MARKER)
-	defer if delete_after do os.remove(file_path)
-
-	data, ok := _kitty_read_regular_file(file_path, state.allocator, state.current_file_offset, state.current_shm_size)
-	if !ok {
-		// One answer for every failure (spec): which check failed is not told.
-		return nil, 0, 0, .Bad_File
+	req := Media_Request{
+		kind       = .Temp_File if is_temp else .File,
+		name       = file_path,
+		offset     = state.current_file_offset,
+		size       = state.current_shm_size,
+		limit      = KITTY_MAX_FILE_BYTES,
+		session_id = state.session_id,
 	}
+	data, ok := media_load(state.media, req, state.allocator)
+	// One answer for every failure (spec): which check failed is not told.
+	if !ok do return nil, 0, 0, .Bad_File
 	defer delete(data, state.allocator)
-
 	return _kitty_load_image_from_bytes(state, data)
 }
 
-// kitty_shm_name_allowed: a transfer into an image bound to a surface may only
-// name an object this user's app created for this session:
-// /term-shm-<uid>-<session id>-<name>, with no further slash.
-kitty_shm_name_allowed :: proc(name: string, session_id: u32) -> bool {
-	prefix := fmt.tprintf("/term-shm-%d-%d-", posix.getuid(), session_id)
-	if !strings.has_prefix(name, prefix) || len(name) == len(prefix) do return false
-	return !strings.contains_rune(name[len(prefix):], '/')
-}
-
-// _kitty_load_shm maps a POSIX shared memory object, reads pixel data, and unlinks it.
-// Every failure to read the object, a short one included, answers the one
-// file error EBADF, as kitty's load_image_data_from_file and read_img_file
-// do (FAIL_IMAGE_FILE / FABRT); a name refused for a bound image is the
-// refused path (is_ok_to_read_image_path) and answers the same.
+// _kitty_load_shm reads pixel data from a POSIX shared memory object through
+// the embedder's Media_Loader, which unlinks it. Every failure to read the
+// object, a short one included, answers the one file error EBADF, as kitty's
+// load_image_data_from_file and read_img_file do (FAIL_IMAGE_FILE / FABRT);
+// a name refused for a bound image is the refused path
+// (is_ok_to_read_image_path) and answers the same. A request the geometry
+// refuses still consumes the object, and answers its own error after.
 _kitty_load_shm :: proc(state: ^Kitty_Extension, shm_name: string) -> (pixels: []u8, width, height: int, err: Kitty_Error_Code) {
 	if state == nil do return nil, 0, 0, .Invalid_Request
 	if len(shm_name) == 0 do return nil, 0, 0, .Bad_File
 
-	if kitty_is_pinned(state, state.current_id) && !kitty_shm_name_allowed(shm_name, state.session_id) do return nil, 0, 0, .Bad_File
-
-	c_name := strings.clone_to_cstring(shm_name, context.temp_allocator)
-	fd := posix.shm_open(c_name, posix.O_Flags{}, {})
-	if fd < 0 do return nil, 0, 0, .Bad_File
-	defer posix.close(fd)
-
-	// Only an object of this user is read and unlinked: the stream must not
-	// make the terminal remove another user's shared memory.
-	info: posix.stat_t
-	if posix.fstat(fd, &info) != .OK || info.st_uid != posix.getuid() do return nil, 0, 0, .Bad_File
-	defer posix.shm_unlink(c_name)
-
-	// Clamp the mapping to the real object size and to the payload ceiling: an
-	// S= value larger than the object would otherwise SIGBUS on first touch.
-	real_size := int(info.st_size)
-	offset := state.current_file_offset
-	if real_size <= 0 || real_size > KITTY_MAX_PAYLOAD_BYTES || offset < 0 || offset >= real_size do return nil, 0, 0, .Bad_File
-	available := real_size - offset
-
-	w := state.current_width
-	h := state.current_height
+	refused := Kitty_Error_Code.None
 	bytes_per_px, fmt_ok := _kitty_format_bytes_per_pixel(state.current_format)
-	if !fmt_ok do return nil, 0, 0, .Invalid_Request
+	if !fmt_ok do refused = .Invalid_Request
 	// Data that is decoded further (o=z, PNG) is read whole, as kitty does
 	// (max_to_read = MAX_DATA_SZ); raw data needs only its declared size.
 	whole := state.current_compression == 'z' || state.current_format == 100
-	// Without S the size comes from the declared geometry: refuse it (and an
-	// overflowing w*h) before it is used, as a direct transfer would.
-	if state.current_shm_size <= 0 && !whole {
-		if e := kitty_dims_error(w, h, decoded = false); e != .None do return nil, 0, 0, e
+	size := 0
+	if state.current_shm_size > 0 {
+		size = state.current_shm_size
+	} else if !whole && refused == .None {
+		// Without S the size comes from the declared geometry: refuse it (and
+		// an overflowing w*h) before it is used, as a direct transfer would.
+		if e := kitty_dims_error(state.current_width, state.current_height, decoded = false); e != .None {
+			refused = e
+		} else {
+			size = state.current_width * state.current_height * bytes_per_px
+		}
 	}
-	requested := available
-	if state.current_shm_size > 0 do requested = state.current_shm_size
-	else if !whole do requested = w * h * bytes_per_px
-	// An object smaller than the data is short: the load answers EBADF.
-	expected_bytes := min(requested, available)
-	map_len := offset + expected_bytes
-
-	ptr := posix.mmap(nil, uint(map_len), posix.Prot_Flags{.READ}, posix.Map_Flags{.SHARED}, fd, 0)
-	if uintptr(ptr) == ~uintptr(0) do return nil, 0, 0, .Bad_File
-	defer posix.munmap(ptr, uint(map_len))
-
-	src := ([^]u8)(ptr)[offset:map_len]
-	return _kitty_load_image_from_bytes(state, src)
+	req := Media_Request{
+		kind       = .Shm,
+		name       = shm_name,
+		offset     = state.current_file_offset,
+		size       = size,
+		limit      = KITTY_MAX_PAYLOAD_BYTES,
+		session_id = state.session_id,
+		bound      = kitty_is_pinned(state, state.current_id),
+		discard    = refused != .None,
+	}
+	data, ok := media_load(state.media, req, state.allocator)
+	if !ok do return nil, 0, 0, .Bad_File
+	if refused != .None do return nil, 0, 0, refused
+	defer delete(data, state.allocator)
+	return _kitty_load_image_from_bytes(state, data)
 }
 
 // _kitty_parse_ctrl_params extracts control key-value pairs from a Kitty graphics control string.

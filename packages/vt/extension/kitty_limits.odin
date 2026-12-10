@@ -7,9 +7,6 @@ package terminal_extension
 // allocate memory, touch the file system, or reach the GPU backend.
 
 import "base:runtime"
-import "core:os"
-import "core:strings"
-import "core:sys/posix"
 
 // Protocol-independent storage bounds. A single image may not exceed
 // KITTY_MAX_PIXELS, and all images (plus their animation frames) together may
@@ -75,45 +72,6 @@ kitty_dims_error :: proc(w, h: int, decoded: bool) -> Kitty_Error_Code {
 	return .Out_Of_Memory if decoded else .Invalid_Request
 }
 
-// _kitty_temp_dir returns the platform temporary directory without a trailing
-// separator. Allocated from the temp allocator: valid for the current scope.
-_kitty_temp_dir :: proc() -> string {
-	dir, found := os.lookup_env("TMPDIR", context.temp_allocator)
-	if !found || len(dir) == 0 do return "/tmp"
-	for len(dir) > 1 && dir[len(dir) - 1] == '/' {
-		dir = dir[:len(dir) - 1]
-	}
-	return dir
-}
-
-_kitty_path_is_relative :: proc(path: string) -> bool {
-	if len(path) == 0 do return true
-	if path[0] != '/' do return true
-	return strings.contains(path, "/../") || strings.has_suffix(path, "/..")
-}
-
-// kitty_path_in_temp_dir reports whether path names a direct child of the
-// temporary directory. Kitty only ever hands out doomed files from there, so a
-// path outside it must never be deleted on behalf of the guest program.
-kitty_path_in_temp_dir :: proc(path: string) -> bool {
-	if _kitty_path_is_relative(path) do return false
-	base := _kitty_temp_dir()
-	if !strings.has_prefix(path, base) do return false
-	rest := path[len(base):]
-	if len(rest) > 0 && rest[0] == '/' do rest = rest[1:]
-	if len(rest) == 0 do return false
-	return !strings.contains(rest, "/")
-}
-
-// _kitty_path_is_readable_file accepts any absolute regular-file path that the
-// guest program is entitled to read. Device nodes, FIFOs, sockets and
-// directories are rejected so a hostile stream cannot block or exhaust us.
-_kitty_path_is_plain_absolute :: proc(path: string) -> bool {
-	if _kitty_path_is_relative(path) do return false
-	if strings.contains_rune(path, 0) do return false
-	return true
-}
-
 // _kitty_bounded_allocator caps a single decode pass (zlib inflate) so a
 // compression bomb cannot expand past KITTY_MAX_PAYLOAD_BYTES.
 _Kitty_Bounded_Allocator :: struct {
@@ -161,44 +119,3 @@ _kitty_make_bounded_allocator :: proc(st: ^_Kitty_Bounded_Allocator, parent: run
 	return runtime.Allocator{procedure = _kitty_bounded_allocator_proc, data = rawptr(st)}
 }
 
-// _kitty_read_regular_file reads a file a guest program named (media f, t).
-// The path is checked before it is opened (spec: opening alone can have side
-// effects; a FIFO would block the parser in open), following symlinks as the
-// spec requires; the open never blocks or takes a controlling tty, and the
-// descriptor is checked again in case the path changed in between.
-_kitty_read_regular_file :: proc(path: string, allocator: runtime.Allocator, offset := 0, req_size := 0) -> (data: []u8, ok: bool) {
-	if !_kitty_path_is_plain_absolute(path) do return nil, false
-	cpath := strings.clone_to_cstring(path, context.temp_allocator)
-
-	before: posix.stat_t
-	if posix.stat(cpath, &before) != .OK || !posix.S_ISREG(before.st_mode) do return nil, false
-
-	fd := posix.open(cpath, {.NONBLOCK, .NOCTTY, .CLOEXEC})
-	if fd < 0 do return nil, false
-	defer posix.close(fd)
-
-	info: posix.stat_t
-	if posix.fstat(fd, &info) != .OK || !posix.S_ISREG(info.st_mode) do return nil, false
-	if info.st_dev != before.st_dev || info.st_ino != before.st_ino do return nil, false
-	file_size := int(info.st_size)
-	if file_size <= 0 || offset < 0 || offset >= file_size do return nil, false
-
-	available := file_size - offset
-	to_read := available
-	if req_size > 0 && req_size < to_read do to_read = req_size
-	if to_read <= 0 || to_read > KITTY_MAX_FILE_BYTES do return nil, false
-
-	buf := make([]u8, to_read, allocator)
-	got := 0
-	for got < to_read {
-		n := posix.pread(fd, raw_data(buf[got:]), uint(to_read - got), posix.off_t(offset + got))
-		if n < 0 && posix.errno() == .EINTR do continue
-		if n <= 0 do break
-		got += int(n)
-	}
-	if got != to_read {
-		delete(buf, allocator)
-		return nil, false
-	}
-	return buf, true
-}

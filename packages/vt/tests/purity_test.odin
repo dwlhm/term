@@ -1,8 +1,10 @@
 package terminal_tests
 
-// Core spec V2/V3 guard: the engine reads no clock and starts no thread; time
-// comes from its embedder (terminal_set_clock). Walks packages/vt except its
-// tests and the unicode_width generators, which are tools, not the engine.
+// Core spec V2/V3 guard: the engine reads no clock, starts no thread and
+// touches no file system: time comes from its embedder (terminal_set_clock),
+// bytes outside the stream through its Media_Loader (packages/vt_media).
+// Walks packages/vt except its tests and the unicode_width generators, which
+// are tools, not the engine.
 
 import "core:fmt"
 import "core:os"
@@ -11,7 +13,7 @@ import "core:strings"
 import "core:testing"
 
 @(private = "file")
-FORBIDDEN_IMPORTS :: [?]string{"core:time", "core:thread"}
+FORBIDDEN_IMPORTS :: [?]string{"core:time", "core:thread", "core:os", "core:sys/"}
 
 @(private = "file")
 SKIPPED_DIRS :: [?]string{"tests", "gen", "reference"}
@@ -40,7 +42,7 @@ _forbidden_in :: proc(dir: string, bad: ^[dynamic]string) {
 			l := strings.trim_space(line)
 			if !strings.has_prefix(l, "import ") do continue
 			for f in forbidden {
-				if strings.contains(l, fmt.tprintf("%q", f)) {
+				if strings.contains(l, fmt.tprintf("\"%s", f)) {
 					rel, _ := filepath.rel(#directory + "/..", e.fullpath, context.temp_allocator)
 					append(bad, fmt.tprintf("%s: %s", rel, l))
 				}
@@ -50,7 +52,7 @@ _forbidden_in :: proc(dir: string, bad: ^[dynamic]string) {
 }
 
 @(test)
-test_V2_engine_reads_no_clock_and_starts_no_thread :: proc(t: ^testing.T) {
+test_V2_V3_engine_reads_no_clock_thread_or_files :: proc(t: ^testing.T) {
 	bad := make([dynamic]string, context.temp_allocator)
 	_forbidden_in(#directory + "/..", &bad)
 	for b in bad do testing.expectf(t, false, "packages/vt imports %s", b)

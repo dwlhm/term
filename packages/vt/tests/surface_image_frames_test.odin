@@ -11,6 +11,7 @@ import "core:sys/posix"
 import "core:testing"
 import term ".."
 import ext "../extension"
+import vt_media "../../vt_media"
 
 _surface_frame_apc :: proc(id: u32, w, h: int, pixels: []u8) -> string {
 	enc := base64.encode(pixels, base64.ENC_TABLE, context.temp_allocator)
@@ -125,6 +126,7 @@ test_shm_short_file_safety :: proc(t: ^testing.T) {
 	tm: term.Terminal
 	ks := _surface_image_test_init(&tm)
 	defer term.terminal_destroy(&tm)
+	term.terminal_set_media_loader(&tm, vt_media.loader())
 	term.terminal_feed_string(&tm, "\x1b]8400;10;5;7\x1b\\")
 	pid := int(posix.getpid())
 	whole_name := fmt.tprintf("/term-shm-%d-0-w%d", posix.getuid(), pid)

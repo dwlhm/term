@@ -11,10 +11,12 @@ import "core:sys/posix"
 import "core:testing"
 import term ".."
 import ext "../extension"
+import vt_media "../../vt_media"
 
 SHM_SESSION :: u32(77)
 
 _shm_guard_send :: proc(tm: ^term.Terminal, image: u32, name: string) {
+	term.terminal_set_media_loader(tm, vt_media.loader()) // the name guard under test lives there
 	enc := base64.encode(transmute([]u8)name, base64.ENC_TABLE, context.temp_allocator)
 	term.terminal_feed_string(tm, fmt.tprintf("\x1b_Ga=t,q=2,t=s,i=%d,f=32,s=2,v=1;%s\x1b\\", image, enc))
 }

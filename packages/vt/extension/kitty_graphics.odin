@@ -107,6 +107,7 @@ Kitty_Extension :: struct {
 	sixel_registers:     Sixel_Registers,
 	colors:              ^Osc_Color_Config,
 	clock:               ^i64, // the Terminal's now_ms (terminal_set_clock); nil = unknown
+	media:               ^Media_Loader, // the Terminal's (terminal_set_media_loader); nil = file and shm transfers fail
 	session_id:          u32, // names the SHM objects a bound image may read (Terminal.session_id)
 	next_anon_id:        u32,
 	next_placement_uid:  u64,

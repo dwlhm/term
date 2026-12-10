@@ -6,6 +6,7 @@ import "core:sys/posix"
 import "core:testing"
 import proto "../../session_proto"
 import extension "../../../../packages/vt/extension"
+import vt_media "../../../../packages/vt_media"
 import terminal "../../../../packages/vt"
 import session "../"
 import ss "../../../../packages/state_sync"
@@ -294,8 +295,8 @@ test_session_id_scopes_surface_shm :: proc(t: ^testing.T) {
 	ks := terminal.terminal_kitty_state(&sess.term)
 	testing.expect_value(t, sess.term.session_id, u32(42))
 	testing.expect_value(t, ks.session_id, u32(42))
-	testing.expect(t, extension.kitty_shm_name_allowed(fmt.tprintf("/term-shm-%d-42-a", posix.getuid()), ks.session_id), "own session")
-	testing.expect(t, !extension.kitty_shm_name_allowed(fmt.tprintf("/term-shm-%d-0-a", posix.getuid()), ks.session_id), "another session")
+	testing.expect(t, vt_media.shm_name_allowed(fmt.tprintf("/term-shm-%d-42-a", posix.getuid()), ks.session_id), "own session")
+	testing.expect(t, !vt_media.shm_name_allowed(fmt.tprintf("/term-shm-%d-0-a", posix.getuid()), ks.session_id), "another session")
 }
 
 @test

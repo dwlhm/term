@@ -14,6 +14,7 @@ import "core:strings"
 import "core:testing"
 import term ".."
 import extension "../extension"
+import vt_media "../../vt_media"
 import zlib "vendor:zlib"
 
 // _kitty_blank is a whole w*h RGBA payload of zeros. kitty answers a payload
@@ -51,6 +52,7 @@ _kitty_test_state :: proc(t: ^testing.T, terminal: ^term.Terminal) -> ^extension
 _kitty_test_init :: proc(terminal: ^term.Terminal) {
 	term.terminal_init(terminal, 24, 80)
 	term.terminal_register_extension(terminal, extension.kitty_graphics_extension_make())
+	term.terminal_set_media_loader(terminal, vt_media.loader()) // the guards under test live there
 }
 
 _kitty_send_path :: proc(terminal: ^term.Terminal, medium: u8, path: string) {
@@ -198,18 +200,37 @@ test_kitty_shm_unknown_object_is_ignored :: proc(t: ^testing.T) {
 
 @test
 test_kitty_path_guards :: proc(t: ^testing.T) {
-	testing.expect(t, !extension.kitty_path_in_temp_dir("../escape"), "relative paths are rejected")
-	testing.expect(t, !extension.kitty_path_in_temp_dir("/tmp/../etc/passwd"), "parent traversal is rejected")
-	testing.expect(t, !extension.kitty_path_in_temp_dir("/tmp/sub/dir/file"), "nested temp paths are rejected")
-	testing.expect(t, !extension.kitty_path_in_temp_dir("/"), "root is rejected")
+	testing.expect(t, !vt_media.path_in_temp_dir("../escape"), "relative paths are rejected")
+	testing.expect(t, !vt_media.path_in_temp_dir("/tmp/../etc/passwd"), "parent traversal is rejected")
+	testing.expect(t, !vt_media.path_in_temp_dir("/tmp/sub/dir/file"), "nested temp paths are rejected")
+	testing.expect(t, !vt_media.path_in_temp_dir("/"), "root is rejected")
 
 	temp_root := _kitty_test_temp_dir()
 	inside := fmt.aprintf("%s/kitty-child", temp_root, allocator = context.temp_allocator)
-	testing.expect(t, extension.kitty_path_in_temp_dir(inside), "direct temp child is accepted")
+	testing.expect(t, vt_media.path_in_temp_dir(inside), "direct temp child is accepted")
 }
 
 _kitty_test_temp_dir :: proc() -> string {
 	dir, found := os.lookup_env("TMPDIR", context.temp_allocator)
 	if !found || len(dir) == 0 do return "/tmp"
 	return strings.trim_right(dir, "/")
+}
+
+// Core spec Media_Loader: with no loader the engine reads and removes
+// nothing; a transfer by temporary file fails as an unreadable file does.
+@test
+test_kitty_file_transfer_without_loader_touches_nothing :: proc(t: ^testing.T) {
+	terminal: term.Terminal
+	term.terminal_init(&terminal, 24, 80)
+	defer term.terminal_destroy(&terminal)
+	term.terminal_register_extension(&terminal, extension.kitty_graphics_extension_make())
+	ks := _kitty_test_state(t, &terminal)
+	if ks == nil do return
+
+	path := fmt.tprintf("%s/tty-graphics-protocol-noloader-%d", _kitty_test_temp_dir(), os.get_pid())
+	if !testing.expect(t, os.write_entire_file(path, transmute([]u8)_kitty_blank(1, 1)) == nil, "fixture written") do return
+	defer os.remove(path)
+	_kitty_send_path(&terminal, 't', path)
+	testing.expect(t, os.exists(path), "no loader: the temporary file stays")
+	testing.expect(t, extension.kitty_graphics_get_image(rawptr(ks), 1) == nil, "no loader: no image")
 }
