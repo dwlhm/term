@@ -38,6 +38,10 @@ _open_pane :: proc(d: ^Driver) -> u32 {
 	}
 	d.ttys[d.n_ttys] = {id, tty, file}
 	d.n_ttys += 1
+	// The tty file is written before the shell starts: wait for its prompt,
+	// or a spec's first feed races it (05_cursor_modes saw the cursor after
+	// the prompt instead of at home).
+	_settle(d)
 	return id
 }
 
