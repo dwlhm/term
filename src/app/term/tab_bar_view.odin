@@ -4,14 +4,46 @@ package term
 // Part of Tier 3 Application Shell (src/app/term/*).
 
 import "core:fmt"
+import "core:os"
+import "core:strings"
 import comp "../../../packages/ui/components"
 import chrome_splits "../../../packages/ui/splits"
 import tabs_feat "../../features/tabs"
 import sess_feat "../../features/session"
 import mux_feat "../../features/multiplexer"
 
+// tab_where_abbreviate shortens a session cwd by replacing a leading $HOME with "~".
+// Always returns a literal or a string allocated in `allocator` so callers may pass stack buffers.
+tab_where_abbreviate :: proc(cwd, home: string, allocator := context.temp_allocator) -> string {
+	if len(cwd) == 0 do return ""
+	h := home
+	for len(h) > 1 && h[len(h) - 1] == '/' {
+		h = h[:len(h) - 1]
+	}
+	if len(h) > 0 {
+		if cwd == h do return "~"
+		if strings.has_prefix(cwd, h) && len(cwd) > len(h) && cwd[len(h)] == '/' {
+			rest := cwd[len(h):]
+			if rest == "/" do return "~"
+			return strings.concatenate({"~", rest}, allocator)
+		}
+	}
+	return strings.clone(cwd, allocator)
+}
+
+// _home_dir is $HOME, read once: the tab bar asks for it per tab on every frame.
 @(private = "file")
-_tab_item_meta :: proc(entry: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer) -> (icon: string, tooltip: string) {
+_home_dir :: proc() -> string {
+	@(static) home: string
+	@(static) read: bool
+	if !read {
+		home, read = os.get_env("HOME", context.allocator), true
+	}
+	return home
+}
+
+@(private = "file")
+_tab_item_meta :: proc(entry: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer) -> (icon: string, where_dir: string, tooltip: string) {
 	pane_id: u32 = 0
 	if entry.split_tree != nil {
 		if leaf := chrome_splits.split_tree_first_leaf(entry.split_tree); leaf != nil {
@@ -32,7 +64,10 @@ _tab_item_meta :: proc(entry: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer) 
 			icon = sess_feat.session_get_tab_icon(p.session)
 			scratch_cwd: [1024]u8
 			raw_cwd := sess_feat.session_get_current_cwd(p.session, scratch_cwd[:])
-			if len(raw_cwd) > 0 do cwd_full = raw_cwd
+			if len(raw_cwd) > 0 {
+				cwd_full = raw_cwd
+				where_dir = tab_where_abbreviate(raw_cwd, _home_dir())
+			}
 			scratch_proc: [128]u8
 			raw_proc := sess_feat.session_get_foreground_process(p.session, scratch_proc[:])
 			if len(raw_proc) > 0 do proc_name = sess_feat.session_clean_process_name(raw_proc)
@@ -65,12 +100,13 @@ _resolve_tab_item_props :: proc(
 		is_tab_hovered := (layout.tab_bar_hover.kind == .Tab || layout.tab_bar_hover.kind == .Tab_Close) && layout.tab_bar_hover.tab_idx == i
 		is_close_hovered := layout.tab_bar_hover.kind == .Tab_Close && layout.tab_bar_hover.tab_idx == i
 
-		icon, tooltip := _tab_item_meta(entry, mux)
+		icon, where_dir, tooltip := _tab_item_meta(entry, mux)
 		keycap_str := fmt.tprintf("%d", i + 1) if i < 9 else ""
 
 		items_buf[i] = comp.Tab_Item_Props{
 			id               = entry.id,
 			title            = title,
+			cwd              = where_dir,
 			icon             = icon,
 			keycap           = keycap_str,
 			tooltip          = tooltip,

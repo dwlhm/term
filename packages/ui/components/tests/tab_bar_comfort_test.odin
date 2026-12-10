@@ -83,3 +83,21 @@ test_tab_bar_keycap_icon_and_visual_integrity :: proc(t: ^testing.T) {
 
 	testing.expect_value(t, res.hover_tooltip_idx, 0)
 }
+
+// Owner's screenshot 2026-12-10: tab 0's path tooltip stayed on screen with nothing hovered,
+// because hover_tooltip_idx started at 0. Two tabs keep the normal strip (not single-title mode).
+@test
+test_tab_bar_no_tooltip_without_hover :: proc(t: ^testing.T) {
+	scene: ui.Ui_Scene
+	ui.ui_scene_reset(&scene, 1280, 800)
+	tabs := [2]comp.Tab_Item_Props{
+		{id = 1, title = "zsh", icon = ">", active = true, tooltip = "~/a · zsh · local · 1 pane"},
+		{id = 2, title = "vim", icon = "V", tooltip = "~/b · vim · local · 1 pane"},
+	}
+	props := comp.Tab_Bar_Props{screen_w = 1280, bar_h = 38, alpha = 1, scale = 1, interactive = true, traffic_clearance = 76, window_margin = 8, tabs = tabs[:]}
+	res := comp.tab_bar_resolve(&scene, props)
+	testing.expect_value(t, res.hover_tooltip_idx, -1)
+	tabs[1].hovered = true
+	res = comp.tab_bar_resolve(&scene, props)
+	testing.expect_value(t, res.hover_tooltip_idx, 1)
+}

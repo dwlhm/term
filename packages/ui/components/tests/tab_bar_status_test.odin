@@ -35,7 +35,7 @@ test_tab_bar_status_idle_leaves_title_unchanged :: proc(t: ^testing.T) {
 	scene: ui.Ui_Scene
 	ui.ui_scene_reset(&scene, 1280, 800)
 
-	tabs := [1]comp.Tab_Item_Props{
+	tabs := [2]comp.Tab_Item_Props{
 		{
 			id     = 1,
 			title  = "shell",
@@ -43,6 +43,7 @@ test_tab_bar_status_idle_leaves_title_unchanged :: proc(t: ^testing.T) {
 			active = false,
 			status = .Idle,
 		},
+		{id = 2, title = "other"},
 	}
 
 	res := comp.tab_bar_resolve(&scene, _base_props(tabs[:]))
@@ -59,7 +60,7 @@ test_tab_bar_status_failed_normal_width :: proc(t: ^testing.T) {
 	scene: ui.Ui_Scene
 	ui.ui_scene_reset(&scene, 1280, 800)
 
-	tabs := [1]comp.Tab_Item_Props{
+	tabs := [2]comp.Tab_Item_Props{
 		{
 			id     = 1,
 			title  = "build",
@@ -67,6 +68,7 @@ test_tab_bar_status_failed_normal_width :: proc(t: ^testing.T) {
 			active = true,
 			status = .Failed,
 		},
+		{id = 2, title = "other"},
 	}
 
 	res := comp.tab_bar_resolve(&scene, _base_props(tabs[:]))
@@ -155,8 +157,9 @@ test_tab_bar_status_done_emits_glyph_and_word :: proc(t: ^testing.T) {
 	dl.ui_draw_list_init(&draw_list)
 	defer dl.ui_draw_list_destroy(&draw_list)
 
-	tabs := [1]comp.Tab_Item_Props{
+	tabs := [2]comp.Tab_Item_Props{
 		{id = 1, title = "build", icon = ">", active = false, status = .Done},
+		{id = 2, title = "other"},
 	}
 
 	props := _base_props(tabs[:])

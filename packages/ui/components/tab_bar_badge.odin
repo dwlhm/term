@@ -200,6 +200,13 @@ tab_cut_status :: proc(
 	}
 }
 
+@(private)
+tab_progress_fill_width :: proc(progress: Tab_Progress, track_w: f32) -> f32 {
+	if progress.state == .None || track_w <= 0 do return 0
+	pct := f32(30) if progress.state == .Indeterminate else f32(min(progress.value, u8(100)))
+	return clamp(math.round(track_w * pct / 100.0), f32(0), track_w)
+}
+
 tab_cut_progress :: proc(
 	item: ^Resolved_Tab_Item,
 	tab: Tab_Item_Props,
@@ -209,11 +216,7 @@ tab_cut_progress :: proc(
 	strip := ui.box_inset(item.card_box, 10.0 * s, 0)
 	_ = ui.box_cut_bottom(&strip, 3.0 * s)
 	item.progress_box = ui.box_cut_bottom(&strip, 2.0 * s)
-	track_w := ui.box_rect(item.progress_box)[2]
-	if track_w > 0 {
-		pct := f32(30) if tab.progress.state == .Indeterminate else f32(min(tab.progress.value, u8(100)))
-		item.progress_fill_w = clamp(math.round(track_w * pct / 100.0), f32(0), track_w)
-	}
+	item.progress_fill_w = tab_progress_fill_width(tab.progress, ui.box_rect(item.progress_box)[2])
 }
 
 tab_cut_card_children :: proc(
@@ -235,38 +238,44 @@ tab_cut_card_children :: proc(
 }
 
 @(private = "file")
-_push_child_visual :: proc(scene: ^ui.Ui_Scene, item: Resolved_Tab_Item, box: ui.Ui_Box, kind: ui.Ui_Target_Kind = .None) {
+_push_child_visual :: proc(scene: ^ui.Ui_Scene, item: Resolved_Tab_Item, box: ui.Ui_Box, parent: ui.Ui_Box, kind: ui.Ui_Target_Kind = .None) {
 	ui.ui_scene_push_visual(scene, ui.Ui_Visual_Instance{
 		kind       = kind,
 		index      = item.index,
 		id         = item.id,
 		box        = box,
-		parent_box = item.card_box,
+		parent_box = parent,
 		has_parent = true,
 	})
 }
 
-tab_push_child_visuals :: proc(scene: ^ui.Ui_Scene, item: Resolved_Tab_Item) {
+tab_push_child_visuals :: proc(scene: ^ui.Ui_Scene, item: Resolved_Tab_Item, progress_parent: ui.Ui_Box) {
 	if item.show_keycap && ui.box_rect(item.keycap_box)[2] > 0 {
-		_push_child_visual(scene, item, item.keycap_box)
+		_push_child_visual(scene, item, item.keycap_box, item.card_box)
 	}
 	if item.show_icon && ui.box_rect(item.icon_box)[2] > 0 {
-		_push_child_visual(scene, item, item.icon_box)
+		_push_child_visual(scene, item, item.icon_box, item.card_box)
+	}
+	if item.show_glyph && ui.box_rect(item.glyph_box)[2] > 0 {
+		_push_child_visual(scene, item, item.glyph_box, item.card_box)
 	}
 	if ui.box_rect(item.title_box)[2] > 0 {
-		_push_child_visual(scene, item, item.title_box)
+		_push_child_visual(scene, item, item.title_box, item.card_box)
+	}
+	if item.show_where && ui.box_rect(item.where_box)[2] > 0 {
+		_push_child_visual(scene, item, item.where_box, item.card_box)
 	}
 	if ui.box_rect(item.status_box)[2] > 0 {
-		_push_child_visual(scene, item, item.status_box)
+		_push_child_visual(scene, item, item.status_box, item.card_box)
 	}
 	if ui.box_rect(item.progress_box)[2] > 0 && ui.box_rect(item.progress_box)[3] > 0 {
-		_push_child_visual(scene, item, item.progress_box)
+		_push_child_visual(scene, item, item.progress_box, progress_parent)
 	}
 	if item.show_close {
-		_push_child_visual(scene, item, item.close_box, .Tab_Close)
+		_push_child_visual(scene, item, item.close_box, item.card_box, .Tab_Close)
 	}
 	if item.show_badge {
-		_push_child_visual(scene, item, item.badge_box)
+		_push_child_visual(scene, item, item.badge_box, item.card_box)
 	}
 }
 

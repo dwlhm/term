@@ -4,6 +4,66 @@ import ui ".."
 import dl "../draw_list"
 
 @(private = "file")
+_emit_status_glyph :: proc(draw_list: ^dl.Ui_Draw_List, glyph_r: [4]f32, disp: Tab_Status_Display, s, alpha: f32) {
+	switch disp.glyph {
+	case .None:
+	case .Dot:  status_glyph_dot_emit(draw_list, glyph_r, disp.color, s, alpha)
+	case .Bell: status_glyph_bell_emit(draw_list, glyph_r, s, alpha)
+	}
+}
+
+@(private = "file")
+_emit_tab_progress :: proc(draw_list: ^dl.Ui_Draw_List, progress_box: ui.Ui_Box, fill_w: f32, state: Tab_Progress_State, alpha: f32, rounded: bool) {
+	pr := ui.box_rect(progress_box)
+	if state == .None || pr[2] <= 0 || pr[3] <= 0 do return
+	rad := pr[3] * 0.5 if rounded else f32(0)
+	dl.ui_draw_rounded_rect(draw_list, pr, ui.color_with_alpha(ui.COLOR_CHROME_TEXT_FAINT, 0.35 * alpha), rad)
+	if fill_w > 0 {
+		fill_col := tab_progress_color(state)
+		dl.ui_draw_rounded_rect(draw_list, {pr[0], pr[1], fill_w, pr[3]}, ui.color_with_alpha(fill_col, alpha), rad)
+	}
+}
+
+@(private = "file")
+_emit_single_title :: proc(draw_list: ^dl.Ui_Draw_List, item: Resolved_Tab_Item, tab: Tab_Item_Props, props: Tab_Bar_Props) {
+	s := max(f32(1.0), props.scale)
+	alpha := clamp(props.alpha, f32(0.0), f32(1.0))
+
+	disp := tab_status_display(tab.status, tab.progress, tab.unread, tab.blocked)
+	if item.show_glyph && disp.glyph != .None {
+		gr := ui.box_rect(item.glyph_box)
+		if gr[2] > 0 && gr[3] > 0 {
+			_emit_status_glyph(draw_list, gr, disp, s, alpha)
+		}
+	}
+
+	tr := ui.box_rect(item.title_box)
+	if tr[2] > 0 {
+		title := tab.title if len(tab.title) > 0 else "Shell"
+		tclip := [4]f32{tr[0], tr[1], tr[0] + tr[2], tr[1] + tr[3]}
+		dl.ui_draw_text_bold(draw_list, tr, title, ui.color_with_alpha(ui.COLOR_TAB_TEXT_ACTIVE, alpha), tclip)
+	}
+
+	if item.show_where && len(tab.cwd) > 0 {
+		wr := ui.box_rect(item.where_box)
+		if wr[2] > 0 {
+			wclip := [4]f32{wr[0], wr[1], wr[0] + wr[2], wr[1] + wr[3]}
+			dl.ui_draw_text(draw_list, wr, tab.cwd, ui.color_with_alpha(ui.COLOR_CHROME_TEXT_MUTED, alpha), wclip)
+		}
+	}
+
+	if item.show_status_word && len(disp.word) > 0 {
+		sr := ui.box_rect(item.status_box)
+		if sr[2] > 0 {
+			sclip := [4]f32{sr[0], sr[1], sr[0] + sr[2], sr[1] + sr[3]}
+			dl.ui_draw_text(draw_list, sr, disp.word, ui.color_with_alpha(disp.color, alpha), sclip)
+		}
+	}
+
+	_emit_tab_progress(draw_list, item.progress_box, item.progress_fill_w, tab.progress.state, alpha, false)
+}
+
+@(private = "file")
 _emit_tab_close :: proc(draw_list: ^dl.Ui_Draw_List, close_box: ui.Ui_Box, s, alpha: f32, is_active, is_close_hovered: bool, measure: Text_Measure) {
 	close_r := ui.box_rect(close_box)
 	if is_close_hovered {
@@ -89,11 +149,7 @@ _emit_tab_card :: proc(draw_list: ^dl.Ui_Draw_List, item: Resolved_Tab_Item, tab
 	if disp.glyph != .None && sr[2] > 0 {
 		gh := GROUP_LABEL_GLYPH * s
 		glyph_r := [4]f32{sr[0], sr[1] + (sr[3] - gh) * 0.5, gh, gh}
-		switch disp.glyph {
-		case .None:
-		case .Dot:  status_glyph_dot_emit(draw_list, glyph_r, disp.color, s, alpha)
-		case .Bell: status_glyph_bell_emit(draw_list, glyph_r, s, alpha)
-		}
+		_emit_status_glyph(draw_list, glyph_r, disp, s, alpha)
 		if item.show_status_word && len(disp.word) > 0 {
 			wx := sr[0] + gh + GROUP_LABEL_GAP * s
 			ww := max(f32(0), sr[2] - gh - GROUP_LABEL_GAP * s)
@@ -101,15 +157,7 @@ _emit_tab_card :: proc(draw_list: ^dl.Ui_Draw_List, item: Resolved_Tab_Item, tab
 		}
 	}
 
-	pr := ui.box_rect(item.progress_box)
-	if tab.progress.state != .None && pr[2] > 0 && pr[3] > 0 {
-		rad := pr[3] * 0.5
-		dl.ui_draw_rounded_rect(draw_list, pr, ui.color_with_alpha(ui.COLOR_CHROME_TEXT_FAINT, 0.35 * alpha), rad)
-		if item.progress_fill_w > 0 {
-			fill_col := tab_progress_color(tab.progress.state)
-			dl.ui_draw_rounded_rect(draw_list, {pr[0], pr[1], item.progress_fill_w, pr[3]}, ui.color_with_alpha(fill_col, alpha), rad)
-		}
-	}
+	_emit_tab_progress(draw_list, item.progress_box, item.progress_fill_w, tab.progress.state, alpha, true)
 
 	if item.show_close {
 		_emit_tab_close(draw_list, item.close_box, s, alpha, tab.active, item.is_close_hovered, props.measure)
@@ -171,8 +219,11 @@ tab_bar_emit :: proc(draw_list: ^dl.Ui_Draw_List, resolved: ^Resolved_Tab_Bar, p
 	}
 	for i in 0..<resolved.item_count {
 		item := resolved.items[i]
-		if item.presentation == .In_Strip {
+		#partial switch item.presentation {
+		case .In_Strip:
 			_emit_tab_card(draw_list, item, props.tabs[i], props)
+		case .Single_Title:
+			_emit_single_title(draw_list, item, props.tabs[i], props)
 		}
 	}
 	for i in 0..<resolved.label_count {

@@ -36,7 +36,7 @@ test_tab_bar_progress_running_normal_62 :: proc(t: ^testing.T) {
 	scene: ui.Ui_Scene
 	ui.ui_scene_reset(&scene, 1280, 800)
 
-	tabs := [1]comp.Tab_Item_Props{
+	tabs := [2]comp.Tab_Item_Props{
 		{
 			id       = 1,
 			title    = "build",
@@ -45,6 +45,7 @@ test_tab_bar_progress_running_normal_62 :: proc(t: ^testing.T) {
 			status   = .Running,
 			progress = {state = .Normal, value = 62},
 		},
+		{id = 2, title = "other"},
 	}
 
 	res := comp.tab_bar_resolve(&scene, _progress_base_props(tabs[:]))
@@ -67,7 +68,7 @@ test_tab_bar_progress_failed_keeps_failed_word_and_bar :: proc(t: ^testing.T) {
 	scene: ui.Ui_Scene
 	ui.ui_scene_reset(&scene, 1280, 800)
 
-	tabs := [1]comp.Tab_Item_Props{
+	tabs := [2]comp.Tab_Item_Props{
 		{
 			id       = 1,
 			title    = "build",
@@ -76,6 +77,7 @@ test_tab_bar_progress_failed_keeps_failed_word_and_bar :: proc(t: ^testing.T) {
 			status   = .Failed,
 			progress = {state = .Normal, value = 40},
 		},
+		{id = 2, title = "other"},
 	}
 
 	res := comp.tab_bar_resolve(&scene, _progress_base_props(tabs[:]))
@@ -94,7 +96,7 @@ test_tab_bar_progress_idle_none_unchanged :: proc(t: ^testing.T) {
 	scene: ui.Ui_Scene
 	ui.ui_scene_reset(&scene, 1280, 800)
 
-	tabs := [1]comp.Tab_Item_Props{
+	tabs := [2]comp.Tab_Item_Props{
 		{
 			id       = 1,
 			title    = "shell",
@@ -103,6 +105,7 @@ test_tab_bar_progress_idle_none_unchanged :: proc(t: ^testing.T) {
 			status   = .Idle,
 			progress = {state = .None, value = 0},
 		},
+		{id = 2, title = "other"},
 	}
 
 	res := comp.tab_bar_resolve(&scene, _progress_base_props(tabs[:]))
@@ -122,7 +125,7 @@ test_tab_bar_progress_indeterminate_shows_running_and_bar :: proc(t: ^testing.T)
 	scene: ui.Ui_Scene
 	ui.ui_scene_reset(&scene, 1280, 800)
 
-	tabs := [1]comp.Tab_Item_Props{
+	tabs := [2]comp.Tab_Item_Props{
 		{
 			id       = 1,
 			title    = "sync",
@@ -131,6 +134,7 @@ test_tab_bar_progress_indeterminate_shows_running_and_bar :: proc(t: ^testing.T)
 			status   = .Running,
 			progress = {state = .Indeterminate, value = 0},
 		},
+		{id = 2, title = "other"},
 	}
 
 	res := comp.tab_bar_resolve(&scene, _progress_base_props(tabs[:]))

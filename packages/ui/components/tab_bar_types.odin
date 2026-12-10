@@ -22,6 +22,7 @@ Tab_Presentation :: enum u8 {
 	Hidden,
 	In_Strip,
 	Floating,
+	Single_Title,
 }
 
 Tab_Progress_State :: enum u8 {
@@ -40,6 +41,7 @@ Tab_Progress :: struct {
 Tab_Item_Props :: struct {
 	id:               u32,
 	title:            string,
+	cwd:              string, // shortened folder ("where") shown in single-tab title mode (`where` is an Odin keyword)
 	icon:             string,
 	keycap:           string,
 	tooltip:          string,
@@ -108,7 +110,9 @@ Resolved_Tab_Item :: struct {
 	card_box:         ui.Ui_Box,
 	keycap_box:       ui.Ui_Box,
 	icon_box:         ui.Ui_Box,
+	glyph_box:        ui.Ui_Box,
 	title_box:        ui.Ui_Box,
+	where_box:        ui.Ui_Box,
 	close_box:        ui.Ui_Box,
 	badge_box:        ui.Ui_Box,
 	status_box:       ui.Ui_Box,
@@ -117,6 +121,8 @@ Resolved_Tab_Item :: struct {
 	status_word:      string,
 	show_keycap:      bool,
 	show_icon:        bool,
+	show_glyph:       bool,
+	show_where:       bool,
 	show_close:       bool,
 	show_badge:       bool,
 	show_status_word: bool,
@@ -146,5 +152,6 @@ Resolved_Tab_Bar :: struct {
 	floating_idx:      int,
 	close_tooltip_idx: int,
 	hover_tooltip_idx: int,
+	single_mode:       bool,
 	visible:           bool,
 }
