@@ -26,7 +26,7 @@ import "core:fmt"
 import "core:strings"
 import byte_ring "../../core/byte_ring"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 HOLDER_MAX_SESSIONS :: 256
 HOLDER_TAIL_BYTES   :: 1 << 20

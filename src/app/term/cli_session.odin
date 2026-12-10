@@ -8,7 +8,7 @@ import "core:os"
 import "core:strings"
 import api "../../features/session_api"
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 
 @(private = "package")
 CLI_COLUMNS :: 12

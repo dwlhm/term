@@ -19,7 +19,7 @@ import "core:thread"
 import "core:time"
 
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"
 import mux_feat "../../features/multiplexer"

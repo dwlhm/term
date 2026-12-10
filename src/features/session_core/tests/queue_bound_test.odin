@@ -7,7 +7,7 @@ package feature_session_core_tests
 import "core:testing"
 import core ".."
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(test)
 test_queue_keeps_every_list_answer_decodable :: proc(t: ^testing.T) {

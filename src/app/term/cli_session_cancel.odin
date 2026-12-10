@@ -7,7 +7,7 @@ import "core:time"
 import decimal "../../core/decimal"
 import api "../../features/session_api"
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 
 app_cli_session_cancel :: proc(id: u32, args: []string) -> int {
 	timeout_sec, ok := _cancel_parse_args(args)

@@ -13,7 +13,7 @@ package feature_session_core
 import "core:fmt"
 import "core:os"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 CORE_STATE_FILE  :: "grants.state"
 CORE_STATE_MAGIC :: u32(0x31534754) // "TGS1"

@@ -7,7 +7,7 @@ import "core:testing"
 import "core:time"
 import proto "../../session_proto"
 import api "../../session_api"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(test)
 test_create_without_caps_only_creates :: proc(t: ^testing.T) {

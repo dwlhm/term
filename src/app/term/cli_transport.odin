@@ -14,7 +14,7 @@ import "core:sys/posix"
 import "core:time"
 import decimal "../../core/decimal"
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 
 TRANSPORT_USAGE :: "usage: term transport stdio --principal <name> [--mode observe|control] [--create] [--session <id>]… [--expires <seconds>]"
 STDIO_PREAMBLE_VERSION :: 1

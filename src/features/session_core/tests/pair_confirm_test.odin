@@ -6,7 +6,7 @@ package feature_session_core_tests
 import "core:testing"
 import e2e "../../e2e"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 // _pair_until_code runs START and the guest's first key up to the code notice.
 _pair_until_code :: proc(t: ^testing.T, r: ^Rig, i: int, name: string) -> (start: ipc.Ticket, ok: bool) {

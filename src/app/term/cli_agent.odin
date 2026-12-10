@@ -13,7 +13,7 @@ import "core:time"
 import decimal "../../core/decimal"
 import api "../../features/session_api"
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 
 
 _is_help :: proc(s: string) -> bool {

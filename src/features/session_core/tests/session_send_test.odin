@@ -7,7 +7,7 @@ import "core:strings"
 import "core:testing"
 import "core:time"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(private = "file")
 key_item :: proc(key: u8, mods: u8 = 0) -> proto.Act_Batch_Item {

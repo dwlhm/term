@@ -2,7 +2,7 @@ package feature_session_proto_tests
 
 import "core:testing"
 import "core:time"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 import proto ".."
 
 @(private = "file")

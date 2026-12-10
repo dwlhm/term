@@ -2,10 +2,10 @@ package feature_session_api
 
 // Unified programmatic client API for term sessions.
 // Single source of truth for both CLI commands and the Lua runtime.
-// Pure, synchronous, and non-blocking under the hood using platform/ipc.
+// Pure, synchronous, and non-blocking under the hood using packages/ipc.
 
 import "core:time"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import proto "../session_proto"
 import ss "../../../packages/state_sync"
 

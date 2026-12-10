@@ -8,7 +8,7 @@ import "core:time"
 import hist "../../history"
 import client "../../session_client"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(private = "file")
 History_Pagin_Runner :: struct {

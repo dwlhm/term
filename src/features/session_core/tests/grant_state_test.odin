@@ -10,7 +10,7 @@ import "core:sys/posix"
 import "core:testing"
 import core ".."
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 import pi "../../../platform/procinfo"
 
 @(private = "file")

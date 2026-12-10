@@ -1,7 +1,7 @@
 package feature_history
 
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 MAX_HISTORY_PAYLOAD :: 1 << 20 // 1 MiB ipc server max payload limit
 

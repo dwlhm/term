@@ -14,7 +14,7 @@ import "core:time"
 import holder "../../holder"
 import core ".."
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 Tiers :: struct {
 	dir_buf:     [64]u8,

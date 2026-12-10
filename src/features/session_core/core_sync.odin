@@ -13,7 +13,7 @@ import wire "../../../packages/state_sync/wire"
 import proto "../session_proto"
 import session "../session"
 import terminal "../../core/terminal"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 // CORE_SYNC_CAPS: what this core can serve on a state-sync attach today
 // (surfaces and history go to every state-sync attach; granting them says so).

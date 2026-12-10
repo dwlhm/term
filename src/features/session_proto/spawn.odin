@@ -3,10 +3,14 @@ package feature_session_proto
 // How term's tiers start each other: this executable with argv[0] set to
 // `libexec/term/holder` or `libexec/term/core`, detached from the caller's
 // session, and which build is running (tiers of another build never adopt
-// each other's state: old holders drain).
+// each other's state: old holders drain). Where a helper copy of the binary
+// exists (term-core, term-holder, term-history), the tier runs from it, so
+// ps and Activity Monitor show the tier's name: macOS names a process after
+// the file it executed, never after argv[0] or a symlink.
 
 import "core:c"
 import "core:fmt"
+import "core:strings"
 import "core:sync"
 import "core:sys/posix"
 
@@ -22,6 +26,11 @@ SPAWN_MAX_ARGS     :: 8
 TIER_CORE_ARGV0    :: "libexec/term/core"
 TIER_HOLDER_ARGV0  :: "libexec/term/holder"
 TIER_HISTORY_ARGV0 :: "libexec/term/history"
+
+// Helper file names, one per tier (see tier_exe_of).
+TIER_CORE_HELPER    :: "term-core"
+TIER_HOLDER_HELPER  :: "term-holder"
+TIER_HISTORY_HELPER :: "term-history"
 
 @(private = "file")
 _tier_dispatcher_registered: bool
@@ -48,6 +57,44 @@ self_exe :: proc(buf: []u8) -> string {
 	}
 }
 
+// tier_helper_name is the helper file of tier argv0 ("" for none).
+tier_helper_name :: proc(argv0: string) -> string {
+	switch argv0 {
+	case TIER_CORE_ARGV0:    return TIER_CORE_HELPER
+	case TIER_HOLDER_ARGV0:  return TIER_HOLDER_HELPER
+	case TIER_HISTORY_ARGV0: return TIER_HISTORY_HELPER
+	}
+	return ""
+}
+
+// tier_exe is the file that runs tier argv0 (see tier_exe_of); "" if this
+// binary's path is unknown.
+tier_exe :: proc(buf: []u8, argv0: string) -> string {
+	exe_buf: [1024]u8
+	return tier_exe_of(buf, self_exe(exe_buf[:]), argv0)
+}
+
+// tier_exe_of resolves exe's symlinks, then takes the tier's helper next to
+// it (bin/term-core) or in the bundle (Contents/MacOS/term ->
+// Contents/Helpers/term-core); without one, the resolved exe itself.
+tier_exe_of :: proc(buf: []u8, exe, argv0: string) -> string {
+	exe_c_buf, real_buf: [1024]u8
+	exe_c, ok := _cstr(exe_c_buf[:], exe)
+	if !ok || exe == "" do return ""
+	real := exe
+	if r := posix.realpath(exe_c, raw_data(real_buf[:])); r != nil do real = string(r)
+	if name := tier_helper_name(argv0); name != "" {
+		dir := real[:max(strings.last_index_byte(real, '/'), 0)]
+		for pattern in ([?]string{"%s/%s", "%s/../Helpers/%s"}) {
+			cand_buf: [1024]u8
+			cand := fmt.bprintf(cand_buf[:], pattern, dir, name)
+			if cand_c, cok := _cstr(buf, cand); cok && posix.access(cand_c, {.X_OK}) == .OK do return string(cand_c)
+		}
+	}
+	if len(real) > len(buf) do return ""
+	return string(buf[:copy(buf, real)])
+}
+
 // build_id names the running build: binary size + mtime.
 build_id :: proc(buf: []u8) -> string {
 	exe_buf, cbuf: [1024]u8
@@ -65,7 +112,8 @@ spawn_self :: proc(args: []string, log: string) -> bool {
 	return _spawn_self("", args, log)
 }
 
-// spawn_self_as starts this binary detached with argv[0] set to argv0.
+// spawn_self_as starts tier argv0 detached (from its helper when one
+// exists, see tier_exe) with argv[0] set to argv0.
 // Self-exec tier is only allowed when the running binary registered as tier dispatcher.
 spawn_self_as :: proc(argv0: string, args: []string, log: string) -> bool {
 	if argv0 == "" || !tier_dispatcher_registered() do return false
@@ -78,7 +126,7 @@ _spawn_self :: proc(argv0: string, args: []string, log: string) -> bool {
 	store: [SPAWN_MAX_ARGS][512]u8
 	argv: [SPAWN_MAX_ARGS + 1]cstring
 	exe_buf, exe_c_buf: [1024]u8
-	exe := self_exe(exe_buf[:])
+	exe := tier_exe(exe_buf[:], argv0) if argv0 != "" else self_exe(exe_buf[:])
 	exe_c, exe_ok := _cstr(exe_c_buf[:], exe)
 	if !exe_ok || exe == "" do return false
 	ok: bool

@@ -10,7 +10,7 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:testing"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 
 @(test)
 test_dispatch_term_rejects_moved_verbs :: proc(t: ^testing.T) {

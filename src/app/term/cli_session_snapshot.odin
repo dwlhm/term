@@ -11,7 +11,7 @@ import "core:strings"
 import decimal "../../core/decimal"
 import model "../../features/screen_model"
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 
 app_cli_session_snapshot :: proc(args: []string) -> int {
 	id, history, ref, as_json, save, ok := _parse_snapshot_args(args)

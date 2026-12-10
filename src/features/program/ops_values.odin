@@ -6,7 +6,7 @@ package feature_program
 import "core:fmt"
 import "core:strings"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import lua "../../platform/lua"
 
 push_true :: proc(L: ^lua.State, payload: []u8) -> bool {

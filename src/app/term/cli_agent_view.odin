@@ -9,7 +9,7 @@ import decimal "../../core/decimal"
 
 import api "../../features/session_api"
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 
 app_cli_view :: proc(args: []string) -> int {
 	if len(args) == 0 || args[0] != "ls" {

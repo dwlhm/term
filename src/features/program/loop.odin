@@ -11,7 +11,7 @@ import "core:c"
 import "core:strings"
 import "core:sys/posix"
 import "core:time"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import pty "../../platform/pty"
 import lua "../../platform/lua"
 

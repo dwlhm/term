@@ -9,7 +9,7 @@ import "core:crypto"
 import "core:time"
 import e2e "../../features/e2e"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 PAIR_TIMEOUT_NS :: i64(120) * i64(time.Second)
 

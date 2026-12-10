@@ -8,7 +8,7 @@ package feature_session_core_tests
 import "core:testing"
 import "core:time"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(private = "file")
 TICKER :: "echo READY; while :; do echo TICK; sleep 0.05; done"

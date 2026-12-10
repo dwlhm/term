@@ -3,7 +3,7 @@ package feature_program
 // Native ops for the internal per-session queue (G5: one definition per catalog verb).
 
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import lua "../../platform/lua"
 
 op_start_tell :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) {

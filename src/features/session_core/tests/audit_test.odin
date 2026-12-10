@@ -7,7 +7,7 @@ import "core:sys/posix"
 import "core:testing"
 import core ".."
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(private = "file")
 _read_audit_lines :: proc(allocator := context.temp_allocator) -> []string {

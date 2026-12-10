@@ -6,7 +6,7 @@ import "core:strings"
 import "core:testing"
 import "core:time"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 cli_observe :: proc(id: u32, lines: u32 = 0) -> (res: proto.Observe_Result, ok: bool, code: proto.Fail_Code) {
 	conn: Cli

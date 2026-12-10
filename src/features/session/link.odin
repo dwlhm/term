@@ -11,7 +11,7 @@ import byte_ring "../../core/byte_ring"
 import extension "../../core/terminal/extension"
 import grid "../../core/terminal/grid"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 // One credit window plus one chunk: the sender never has more in flight.
 SESSION_INBOX_BYTES :: ipc.STREAM_WINDOW + ipc.STREAM_DATA_CHUNK

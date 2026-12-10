@@ -3,7 +3,7 @@ package feature_history
 import "core:fmt"
 import "core:sync"
 import "core:sys/posix"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import proto "../session_proto"
 
 @(private = "file")

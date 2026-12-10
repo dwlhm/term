@@ -9,7 +9,7 @@ import "core:fmt"
 import "core:sys/posix"
 import "core:time"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import lua "../../platform/lua"
 
 // adapters_pollfds adds the adapters' control sockets to fds from n on.

@@ -8,7 +8,7 @@ package feature_session_client
 
 import "core:sync"
 import byte_ring "../../core/byte_ring"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 @(private)
 _REC_HEADER :: 9

@@ -5,7 +5,7 @@ package term
 import "core:os"
 import decimal "../../core/decimal"
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 
 Studio_Palette_Action :: struct {
 	key:   string,

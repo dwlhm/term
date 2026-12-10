@@ -9,7 +9,7 @@ import "core:testing"
 import client "../../session_client"
 import session "../../session"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 import ui "../../../../packages/ui"
 
 // The program asks OSC 11 once per byte typed and prints the answer as BG<n>=<rgb>.

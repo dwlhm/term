@@ -11,7 +11,7 @@ import "core:time"
 import decimal "../../core/decimal"
 import client "../../features/session_client"
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 
 READ_BLOCK_GRACE :: 5 * time.Second
 READ_BLOCK_POLL  :: 50 * time.Millisecond

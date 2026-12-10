@@ -8,7 +8,7 @@ import "core:time"
 import client "../../session_client"
 import session "../../session"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(test)
 test_core_restart_restores_screen :: proc(t: ^testing.T) {

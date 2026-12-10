@@ -7,7 +7,7 @@ package feature_session_proto_tests
 import "core:testing"
 import "core:time"
 import proto "../"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(test)
 test_narrow_contract_classes_and_kill_scope :: proc(t: ^testing.T) {

@@ -6,7 +6,7 @@ import "core:testing"
 import "core:time"
 import holder ".."
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 // A burst far larger than one drain arrives complete and in order, every
 // frame within the drain budget, before EXITED.

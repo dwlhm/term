@@ -5,7 +5,7 @@ import "core:testing"
 import "core:time"
 import holder ".."
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 // A core that never reads: the holder's queue stays bounded and the program
 // is throttled (it blocks on its full PTY instead of filling memory).

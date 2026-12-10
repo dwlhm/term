@@ -3,7 +3,7 @@ package feature_session_proto_tests
 import "core:strings"
 import "core:testing"
 import proto ".."
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 // queue_task_summary_size is what enc_queue_task_summary writes: a claim
 // sizes its answer with it before it claims anything.

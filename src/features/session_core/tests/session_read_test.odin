@@ -7,7 +7,7 @@ import "core:strings"
 import "core:testing"
 import "core:time"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(test)
 test_RD1_plain_read_trimmed :: proc(t: ^testing.T) {

@@ -7,7 +7,7 @@ package feature_session_core_tests
 import "core:testing"
 import ss "../../../../packages/state_sync"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(private = "file")
 _clients :: proc(conn: ^Cli) -> (rows: []proto.Client_Row, code: proto.Fail_Code) {

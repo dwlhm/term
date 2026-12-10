@@ -9,7 +9,7 @@ import terminal "../../core/terminal"
 import ie "../../core/terminal/input_encode"
 import ss "../../../packages/state_sync"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 core_viewer_act :: proc(c: ^Core, req: ^ipc.Request) {
 	m: proto.Act_Request

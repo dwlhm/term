@@ -4,7 +4,7 @@ package feature_holder
 // the masters' readiness.
 
 import "core:time"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 NO_DEADLINE :: max(i64)
 

@@ -11,7 +11,7 @@ import "core:strings"
 import "core:sys/posix"
 import decimal "../../core/decimal"
 import api "../../features/session_api"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 
 app_cli_agent_signal :: proc(id: u32, args: []string) -> int {
 	sig, ok := app_cli_parse_signal(args[0] if len(args) == 1 else "")

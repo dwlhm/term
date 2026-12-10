@@ -11,7 +11,7 @@ import decimal "../../core/decimal"
 import api "../../features/session_api"
 import ctrl_feat "../../features/control"
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 
 // app_ctl_exit_code maps a control error code to the exit code of command-catalog.md
 // ("Output & Exit Code"): 2 backend unavailable, 3 timeout, 4 exited, 5 forbidden or busy, else 1.

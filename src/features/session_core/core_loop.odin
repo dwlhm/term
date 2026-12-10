@@ -3,7 +3,7 @@ package feature_session_core
 // One loop round: wait on the Poll_Set (the session Server and the holders'
 // ipc.Links) until the nearest deadline, then serve.
 
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 // CORE_MAX_POLL: the wake pipe, the Server's listener and its peer slots
 // (HELLO spares included), and two sources per holder Link.

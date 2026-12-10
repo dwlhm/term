@@ -10,7 +10,7 @@ package feature_session_core
 import "core:fmt"
 import "core:strings"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 Core_Lease :: struct {
 	used:       bool,

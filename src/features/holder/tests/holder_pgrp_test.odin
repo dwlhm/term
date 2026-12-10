@@ -6,7 +6,7 @@ package feature_holder_tests
 
 import "core:testing"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(private = "file")
 _proc_info_count :: proc(c: ^Client, id: u32) -> (n: int, last: proto.Proc_Info_Msg) {

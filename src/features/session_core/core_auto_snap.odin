@@ -9,7 +9,7 @@ import extension "../../core/terminal/extension"
 import grid "../../core/terminal/grid"
 import parser "../../core/terminal/parser"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import ssb "../../../packages/state_sync/build"
 import session "../session"
 

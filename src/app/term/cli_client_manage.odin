@@ -7,7 +7,7 @@ import "core:encoding/json"
 import "core:fmt"
 import "core:strings"
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 
 Client_Json_Attach :: struct {
 	session: u32,

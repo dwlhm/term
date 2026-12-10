@@ -10,7 +10,7 @@ import "core:strings"
 import "core:testing"
 import "core:time"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 Widening :: enum { Omitted_To_Present, List_To_Any, Once_To_Unlimited, Longer_Duration }
 

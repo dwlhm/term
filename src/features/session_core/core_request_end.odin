@@ -3,7 +3,7 @@ package feature_session_core
 // Queue lifecycle hooks: worker/target session end (Q-L1), client disconnect
 // (Q-I5: claims survive!), lease/task deadlines (Q-L1, Q-L2), and poll timer.
 
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 // core_requests_session_gone: sid exited or was removed.
 // 1. Any task claimed by worker session sid returns to Pending (Q-L1).

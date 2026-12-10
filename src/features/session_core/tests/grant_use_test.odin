@@ -8,7 +8,7 @@ import "core:time"
 import core ".."
 import proto "../../session_proto"
 import ss "../../../../packages/state_sync"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 import pi "../../../platform/procinfo"
 
 @(private = "file")

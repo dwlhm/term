@@ -5,7 +5,7 @@ package state_sync_wire
 
 import ss ".."
 import ie "../../../src/core/terminal/input_encode"
-import ipc "../../../src/platform/ipc"
+import ipc "../../ipc"
 
 IN_KEY    :: u8(1)
 IN_MOUSE  :: u8(2)

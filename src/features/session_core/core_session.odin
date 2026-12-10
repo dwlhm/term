@@ -5,7 +5,7 @@ package feature_session_core
 import "core:sys/posix"
 import terminal "../../core/terminal"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import session "../session"
 
 core_session_find :: proc(c: ^Core, id: u32) -> ^Core_Session {

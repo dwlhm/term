@@ -7,7 +7,7 @@ import "core:strings"
 import "core:testing"
 import "core:time"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(test)
 test_T6_tail_until_immediate_if_already_on_screen :: proc(t: ^testing.T) {

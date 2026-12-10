@@ -51,11 +51,16 @@ endif
 
 all: term harness-features harness-render-terminal harness-composer
 
+# Tier helpers: hard links to term, so each tier runs under a name of its own
+# (ps, Activity Monitor); see src/features/session_proto/spawn.odin.
+TIER_HELPERS := term-core term-holder term-history
+
 term: $(LUA_LIB)
 	@mkdir -p $(OUT_DIR)
 	$(ODIN) build src/app/term -out:$(OUT_DIR)/term $(RELEASE_FLAGS) $(COMMON_FLAGS)
 	@ln -sf term $(OUT_DIR)/termd
 	@ln -sf term $(OUT_DIR)/termctl
+	@for h in $(TIER_HELPERS); do ln -f $(OUT_DIR)/term $(OUT_DIR)/$$h; done
 
 release: term
 
@@ -64,6 +69,7 @@ term-debug: $(LUA_LIB)
 	$(ODIN) build src/app/term -out:$(OUT_DIR)/term $(DEBUG_FLAGS) $(COMMON_FLAGS)
 	@ln -sf term $(OUT_DIR)/termd
 	@ln -sf term $(OUT_DIR)/termctl
+	@for h in $(TIER_HELPERS); do ln -f $(OUT_DIR)/term $(OUT_DIR)/$$h; done
 
 lua: $(LUA_LIB)
 
@@ -263,19 +269,19 @@ test-control:
 	$(ODIN) test src/features/control/tests $(TEST_FLAGS)
 
 # The echo example proves the IPC package stands alone (spec 7.1); test-ipc
-# builds it, test-ipc-contract runs it (P37).
+# builds it and runs it: it must exit 0 (P37).
 IPC_EXAMPLE := build/ipc-echo
 
 ipc-example:
 	@mkdir -p build
-	$(ODIN) build src/platform/ipc/example $(CHECK_FLAGS) -out:$(IPC_EXAMPLE)
+	$(ODIN) build packages/ipc/example $(CHECK_FLAGS) -out:$(IPC_EXAMPLE)
 
 test-ipc: ipc-example
-	ulimit -n 1024 2>/dev/null || true; $(ODIN) test src/platform/ipc $(CHECK_FLAGS) $(TEST_FLAGS) -out:build/ipc-private
-	$(ODIN) test src/platform/ipc/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+	ulimit -n 1024 2>/dev/null || true; $(ODIN) test packages/ipc $(CHECK_FLAGS) $(TEST_FLAGS) -out:build/ipc-private
+	$(ODIN) test packages/ipc/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 	$(ODIN) test src/platform/shm $(CHECK_FLAGS) $(TEST_FLAGS) -out:build/shm-tests
-	$(ODIN) test src/platform/ipc/contract $(CHECK_FLAGS) $(TEST_FLAGS) -out:build/ipc-contract \
-		-define:IPC_EXAMPLE=$(CURDIR)/$(IPC_EXAMPLE)
+	$(ODIN) test packages/ipc/contract $(CHECK_FLAGS) $(TEST_FLAGS) -out:build/ipc-contract
+	./$(IPC_EXAMPLE)
 
 test-session-proto:
 	$(ODIN) test src/features/session_proto/tests $(CHECK_FLAGS) $(TEST_FLAGS)
@@ -424,14 +430,14 @@ check: $(LUA_LIB)
 	$(ODIN) check packages/state_sync/wire $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/state_sync/cells $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/state_sync/vt $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check src/platform/ipc $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/ipc $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/shm $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/procinfo $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) test src/platform/procinfo/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 	$(ODIN) check src/platform/osauth $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) test src/platform/osauth/tests $(CHECK_FLAGS) $(TEST_FLAGS)
-	$(ODIN) check src/platform/ipc/example $(CHECK_FLAGS)
-	$(ODIN) test src/platform/ipc/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+	$(ODIN) check packages/ipc/example $(CHECK_FLAGS)
+	$(ODIN) test packages/ipc/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 	$(ODIN) check src/features/control $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/e2e $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/screen_model $(CHECK_FLAGS) -no-entry-point

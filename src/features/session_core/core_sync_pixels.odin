@@ -13,7 +13,7 @@ import ss "../../../packages/state_sync"
 import wire "../../../packages/state_sync/wire"
 import ssb "../../../packages/state_sync/build"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 @(private = "file")
 _PX_WAIT_MAX :: 4 * proto.IMAGE_REQ_MAX

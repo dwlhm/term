@@ -12,7 +12,7 @@ import "core:thread"
 import "core:time"
 import holder ".."
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 Fixture :: struct {
 	dir:      string,

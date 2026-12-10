@@ -7,7 +7,7 @@ import "core:fmt"
 import "core:sys/posix"
 import byte_ring "../../core/byte_ring"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import pty "../../platform/pty"
 
 _session_find :: proc(h: ^Holder, id: u32) -> ^Session {

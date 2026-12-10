@@ -5,7 +5,7 @@ package feature_session_core
 
 import "core:time"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 // core_client_id: a client's id while it stays connected (its slot and generation).
 core_client_id :: proc(p: ipc.Peer) -> u32 { return u32(p.slot) << 16 | u32(p.gen) }

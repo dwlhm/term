@@ -1,6 +1,6 @@
 package feature_session_proto
 
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 enc_transport_hello :: proc(w: ^ipc.Wire_Writer, m: Transport_Hello) { ipc.ww_u32(w, m.version); ipc.ww_u32(w, m.link) }
 dec_transport_hello :: proc(r: ^ipc.Wire_Reader) -> Transport_Hello { return {ipc.wr_u32(r), ipc.wr_u32(r)} }

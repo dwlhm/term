@@ -2,7 +2,7 @@ package feature_session_proto
 
 // Wire codecs for the local pairing messages (msg_pair.odin).
 
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 enc_pair_start_req :: proc(w: ^ipc.Wire_Writer, m: Pair_Start_Request) {
 	ipc.ww_u32(w, m.session)

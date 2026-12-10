@@ -9,7 +9,7 @@ import "core:strings"
 import "core:time"
 import ctrl_feat "../control"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import lua "../../platform/lua"
 
 WINDOW_BUSY_TRIES :: 5

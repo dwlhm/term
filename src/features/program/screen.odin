@@ -12,7 +12,7 @@ import "core:mem/virtual"
 import "core:os"
 import "core:strings"
 import lua "../../platform/lua"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import proto "../session_proto"
 import model "../screen_model"
 

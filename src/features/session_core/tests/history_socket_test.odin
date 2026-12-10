@@ -9,7 +9,7 @@ import hist "../../history"
 import core ".."
 import client "../../session_client"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(private = "file")
 History_Runner :: struct {

@@ -7,7 +7,7 @@ package feature_session_core
 
 import "core:sync"
 import "core:sys/posix"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 @(private = "file")
 _stop_requested: bool

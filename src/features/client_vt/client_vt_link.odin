@@ -10,7 +10,7 @@ import ss "../../../packages/state_sync"
 import vt "../../../packages/state_sync/vt"
 import wire "../../../packages/state_sync/wire"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import pty "../../platform/pty"
 
 @(private)

@@ -2,13 +2,13 @@ package feature_session_proto
 
 // Where term's sockets and logs live, from the environment: the session dir
 // ($TERM_SESSION_DIR or $TMPDIR/term-<uid>), the control socket in it (or
-// $TERM_CTL_SOCK) and the tier logs. platform/ipc knows none
+// $TERM_CTL_SOCK) and the tier logs. packages/ipc knows none
 // of these names; it validates whatever dir it is given.
 
 import "core:fmt"
 import "core:os"
 import "core:sys/posix"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 // SESSION_ID_ENV names the session a program runs in (set for every spawn,
 // last so it wins over an inherited one): `term session` verbs default to it.

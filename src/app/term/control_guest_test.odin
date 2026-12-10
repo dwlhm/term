@@ -11,7 +11,7 @@ import "core:testing"
 import ctrl_feat "../../features/control"
 import client_feat "../../features/session_client"
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 import sess_feat "../../features/session"
 
 _guest_client_ready :: proc(app: ^Term_App) {

@@ -9,7 +9,7 @@ import "core:fmt"
 import "core:strings"
 import "core:sys/posix"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 core_start :: proc(pg: ^Program, kind: u8, body: []u8, push: Push_Value, start := false) -> (Op, string) {
 	if e := core_link(pg, start); len(e) > 0 do return {}, e

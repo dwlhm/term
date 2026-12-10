@@ -1,12 +1,12 @@
 package feature_session_proto
 
-// The control socket (term show|quit, session attach) on platform/ipc: a
+// The control socket (term show|quit, session attach) on packages/ipc: a
 // Server{.Line} (IPC spec 7.6) — one line in, one answer out, then close.
 // A .Line protocol needs no catalog and no version, so the package never
 // resolves either. control_endpoint splits ctl_socket_path so the package
 // validates the dir: $TERM_CTL_SOCK is no longer used unchecked (gap G6).
 
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 // CONTROL_MAX_REPLY is a line client's reply buffer; a longer answer comes
 // back from the package as "err too_large\n".

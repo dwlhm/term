@@ -12,7 +12,7 @@ import core ".."
 import e2e "../../e2e"
 import terminal "../../../core/terminal"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 _Pair_Capture :: struct { buf: [128]u8, n: int }
 _capture: _Pair_Capture

@@ -6,7 +6,7 @@ import "core:testing"
 import "core:thread"
 import "core:time"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(private = "file")
 cli_watch :: proc(id: u32, events: proto.Watch_Event_Flags, timeout_ms: u32) -> (res: proto.Watch_Result, ok, timed_out: bool) {

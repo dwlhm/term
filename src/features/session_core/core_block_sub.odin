@@ -1,7 +1,7 @@
 package feature_session_core
 
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 core_viewer_block_sub :: proc(c: ^Core, req: ^ipc.Request) {
 	m: proto.Block_Sub_Request

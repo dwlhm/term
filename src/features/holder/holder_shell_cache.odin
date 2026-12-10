@@ -5,7 +5,7 @@ package feature_holder
 import "core:fmt"
 import "core:os"
 import "core:sys/posix"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 @(private = "file")
 SHELL_SCRIPT_ZSH :: #load("shell/zsh.zsh", string)

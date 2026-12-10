@@ -5,7 +5,7 @@ package feature_session_proto_tests
 
 import "core:testing"
 import proto "../"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(private = "file")
 _write_snapshot :: proc(buf: []u8) -> []u8 {

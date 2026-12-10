@@ -1,6 +1,6 @@
 package feature_session_proto
 
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 // HISTORY_META_MIN_BYTES: the fewest bytes enc_history_meta writes (both strings empty).
 HISTORY_META_MIN_BYTES :: 4 + 1 + 4 + 1 + 4 + 1 + 4 + 8 + 8 + 4 + 1 + 1 + 1

@@ -5,7 +5,7 @@ package feature_session_core
 
 import "core:hash"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import session "../session"
 import extension "../../core/terminal/extension"
 

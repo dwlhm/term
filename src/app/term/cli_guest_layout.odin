@@ -12,7 +12,7 @@ import "core:sys/posix"
 import ctrl_feat "../../features/control"
 import api "../../features/session_api"
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 
 Guest_Layout_Send :: proc(line: string, buf: []u8) -> (reply: string, err: plat_ipc.Error)
 Guest_Layout_Create :: proc(name: string, contract: proto.Contract, spec: ^proto.Spawn_Msg, data: rawptr) -> (id: u32, err: plat_ipc.Error)

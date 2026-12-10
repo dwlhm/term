@@ -4,7 +4,7 @@ package state_sync_wire
 // takes no fds: a message whose first record is REC_PIXELS carries one
 // chunk, never a frame. Chunks of a hash come in order, offset 0 first.
 
-import ipc "../../../src/platform/ipc"
+import ipc "../../ipc"
 
 REC_PIXELS :: u8(13)
 

@@ -5,7 +5,7 @@ package feature_session_core_tests
 import "core:strings"
 import "core:testing"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(private = "file")
 _send_size :: proc(

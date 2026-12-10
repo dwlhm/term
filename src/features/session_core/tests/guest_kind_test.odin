@@ -10,7 +10,7 @@ import "core:strconv"
 import "core:strings"
 import "core:testing"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(private = "file")
 _pid_of :: proc(answer: string) -> i32 {

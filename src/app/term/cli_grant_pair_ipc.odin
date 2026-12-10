@@ -7,7 +7,7 @@ package term
 import "core:sys/posix"
 import "core:time"
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 
 Pair_Ipc :: struct {
 	c:       plat_ipc.Client,

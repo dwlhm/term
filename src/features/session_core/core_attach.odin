@@ -6,7 +6,7 @@ package feature_session_core
 // recently active attachment that is not observing.
 
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import session "../session"
 import terminal "../../core/terminal"
 import ss "../../../packages/state_sync"

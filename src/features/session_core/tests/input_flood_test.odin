@@ -9,7 +9,7 @@ import "core:testing"
 import "core:time"
 import session "../../session"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 FLOOD_BYTES :: 16 << 20
 FLOOD_CHUNK :: 64 << 10

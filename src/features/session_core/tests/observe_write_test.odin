@@ -8,7 +8,7 @@ import "core:testing"
 import session "../../session"
 import proto "../../session_proto"
 import ss "../../../../packages/state_sync"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(private = "file")
 _observe_write_attach :: proc(conn: ^Cli, id: u32, observe: bool, caps := CLI_SYNC_CAPS) -> (u32, bool) {

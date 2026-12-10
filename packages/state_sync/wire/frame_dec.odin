@@ -8,7 +8,7 @@ import "core:mem"
 import ss ".."
 import parser "../../../src/core/terminal/parser"
 import cell "../../../src/core/terminal/cell"
-import ipc "../../../src/platform/ipc"
+import ipc "../../ipc"
 
 // decode_frame reads one frame message; false = the message is malformed.
 decode_frame :: proc(msg: []u8, f: ^ss.Frame, allocator: mem.Allocator) -> bool {

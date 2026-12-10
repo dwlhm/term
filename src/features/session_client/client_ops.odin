@@ -6,7 +6,7 @@ package feature_session_client
 import "core:sync"
 import proto "../session_proto"
 import ss "../../../packages/state_sync"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import session "../session"
 
 Client_Event_Kind :: enum u8 { None, Attached, Failed, Closed, Row, Removed, Sessions, Ok, Core_Lost }

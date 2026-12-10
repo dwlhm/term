@@ -3,8 +3,6 @@ package main
 // Term Headless E2E Test Driver: Core Driver Operations (<250 lines)
 // Part of Tier 4 Harnesses & Automation (src/cmd/term_driver/*).
 
-import "core:fmt"
-import "core:math"
 import "core:os"
 import "core:strings"
 import "core:time"

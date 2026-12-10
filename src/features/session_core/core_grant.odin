@@ -11,7 +11,7 @@ import "core:fmt"
 import "core:time"
 import "core:unicode/utf8"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 // Principal: who a client is, as a transport named it (opaque to the core);
 // a session belongs to the principal of the client that created it.

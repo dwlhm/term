@@ -9,7 +9,7 @@ package feature_session_core_tests
 import "core:testing"
 import core ".."
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(test)
 test_block_non_subscribers_receive_no_blocks :: proc(t: ^testing.T) {

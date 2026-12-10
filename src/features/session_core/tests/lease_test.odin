@@ -9,7 +9,7 @@ import "core:strings"
 import "core:testing"
 import client "../../session_client"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 // Driver: one connection that keeps its lease and collects lease events.
 @(private = "file")

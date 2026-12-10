@@ -4,7 +4,7 @@ package feature_session_proto
 // the shape ipc.request_decode takes: it reads the whole body, and leaves
 // structural failures in r.ok (request_decode then answers Bad_Request).
 
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 dec_empty :: proc(r: ^ipc.Wire_Reader) -> Empty_Request { return {} }
 

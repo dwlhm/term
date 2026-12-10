@@ -9,7 +9,7 @@ import "core:strings"
 import "core:testing"
 import "core:time"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 // ECHO_FIXTURE: raw mode, prints argv[1] (escapes decoded: the modes to ask
 // for), then one "IN:<hex>" line per read.

@@ -11,7 +11,7 @@ import "core:testing"
 
 import program "../../features/program"
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 
 @(private = "file")
 layout_data: rawptr

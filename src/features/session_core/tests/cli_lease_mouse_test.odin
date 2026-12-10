@@ -6,7 +6,7 @@ import "core:testing"
 import "core:time"
 import api "../../session_api"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(test)
 test_api_lease_blocks_other_driver_and_releases :: proc(t: ^testing.T) {

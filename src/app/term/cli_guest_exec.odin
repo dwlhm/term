@@ -10,7 +10,7 @@ import "core:strings"
 import "core:sys/posix"
 import pi "../../platform/procinfo"
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 import auth "../../platform/osauth"
 
 Guest_Auth :: proc(reason: string, tty: posix.FD, data: rawptr) -> (auth.Auth_Method, auth.Auth_Error)

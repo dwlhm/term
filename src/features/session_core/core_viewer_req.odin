@@ -9,7 +9,7 @@ import "core:strings"
 import terminal "../../core/terminal"
 import proto "../session_proto"
 import ss "../../../packages/state_sync"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 core_viewer_request :: proc(c: ^Core, req: ^ipc.Request) {
 	if !core_viewer_allowed(c, req) do return

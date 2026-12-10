@@ -15,7 +15,7 @@ import core ".."
 import terminal "../../../core/terminal"
 import proto "../../session_proto"
 import ss "../../../../packages/state_sync"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 RIG_VIEWERS :: 2
 

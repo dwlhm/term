@@ -7,7 +7,7 @@ package feature_session_client
 
 import "core:sync"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import session "../session"
 import ss "../../../packages/state_sync"
 import wire "../../../packages/state_sync/wire"

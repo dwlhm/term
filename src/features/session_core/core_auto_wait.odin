@@ -5,7 +5,7 @@ package feature_session_core
 // wake-up, the loop checks waits once per round.
 
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 CORE_MAX_SETTLES :: 32
 

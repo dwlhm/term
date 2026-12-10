@@ -10,7 +10,7 @@ import "base:runtime"
 import "core:c"
 import "core:strings"
 import "core:time"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import lua "../../platform/lua"
 
 // Op: native work a fiber waits for, or a stream it reads.

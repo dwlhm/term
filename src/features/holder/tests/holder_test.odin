@@ -5,7 +5,7 @@ import "core:sys/posix"
 import "core:testing"
 import "core:time"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(test)
 test_output_before_exit :: proc(t: ^testing.T) {

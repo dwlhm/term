@@ -9,7 +9,7 @@ import "core:time"
 import core ".."
 import extension "../../../core/terminal/extension"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(private = "file")
 _drain_finishes :: proc(r: ^Rig, peer_idx: int, out: ^[dynamic]proto.Finish_Event) {

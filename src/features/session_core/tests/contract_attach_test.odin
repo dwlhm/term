@@ -8,7 +8,7 @@ import core ".."
 import proto "../../session_proto"
 import ss "../../../../packages/state_sync"
 import wire "../../../../packages/state_sync/wire"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(test)
 test_attach_contract_permissions :: proc(t: ^testing.T) {

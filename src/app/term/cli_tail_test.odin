@@ -6,7 +6,7 @@ import "core:strings"
 import "core:testing"
 import "core:time"
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 
 @(test)
 test_until_parse_valid_and_repeated :: proc(t: ^testing.T) {

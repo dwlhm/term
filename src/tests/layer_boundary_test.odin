@@ -103,6 +103,8 @@ ALLOWED_IMPORTS := [?]Allowed_Import{
 	{"packages/state_sync/tests/input_test.odin", "src/features/session_core/tests"},
 	{"packages/state_sync/tests/mirror_test.odin", "src/core/terminal"},
 	{"packages/state_sync/tests/mirror_test.odin", "src/core/terminal/cell"},
+	{"packages/state_sync/tests/progress_test.odin", "src/core/terminal"},
+	{"packages/state_sync/tests/progress_test.odin", "src/core/terminal/extension"},
 	{"packages/state_sync/tests/rig.odin", "src/core/terminal"},
 	{"packages/state_sync/tests/sanitize_test.odin", "src/core/terminal"},
 	{"packages/state_sync/tests/sanitize_test.odin", "src/features/session_core"},
@@ -112,18 +114,13 @@ ALLOWED_IMPORTS := [?]Allowed_Import{
 	{"packages/state_sync/tests/sync_attach_test.odin", "src/features/session"},
 	{"packages/state_sync/tests/sync_attach_test.odin", "src/features/session_core/tests"},
 	{"packages/state_sync/tests/sync_attach_test.odin", "src/features/session_proto"},
-	{"packages/state_sync/tests/sync_attach_test.odin", "src/platform/ipc"},
 	{"packages/state_sync/tests/vt_test.odin", "src/core/terminal"},
 	{"packages/state_sync/tests/wire_test.odin", "src/core/terminal/input_encode"},
 	{"packages/state_sync/vt/sgr.odin", "src/core/terminal/cell"},
 	{"packages/state_sync/vt/vt.odin", "src/core/terminal/parser"},
 	{"packages/state_sync/wire/frame_dec.odin", "src/core/terminal/cell"},
 	{"packages/state_sync/wire/frame_dec.odin", "src/core/terminal/parser"},
-	{"packages/state_sync/wire/frame_dec.odin", "src/platform/ipc"},
 	{"packages/state_sync/wire/input.odin", "src/core/terminal/input_encode"},
-	{"packages/state_sync/wire/input.odin", "src/platform/ipc"},
-	{"packages/state_sync/wire/pixels.odin", "src/platform/ipc"},
-	{"packages/state_sync/wire/writer.odin", "src/platform/ipc"},
 }
 
 @(private = "file")

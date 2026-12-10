@@ -11,7 +11,7 @@ import "core:time"
 import core ".."
 import proto "../../session_proto"
 import session "../../session"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 // _queue_core: a core with one local client (viewer 0) and sessions 1..n,
 // each with a queue; no holder.

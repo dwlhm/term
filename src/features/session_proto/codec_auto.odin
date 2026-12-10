@@ -5,7 +5,7 @@ package feature_session_proto
 //   head · u32 n + n history rows · u32 n + n screen rows · u32 n + n links
 
 import "base:runtime"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 enc_snapshot_req :: proc(w: ^ipc.Wire_Writer, m: Snapshot_Request) {
 	ipc.ww_u32(w, m.id); ipc.ww_u32(w, m.history); ipc.ww_i64(w, m.since)

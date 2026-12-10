@@ -8,7 +8,7 @@ import "core:strings"
 import "core:testing"
 import "core:time"
 import proto "../"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(test)
 test_msg_transport_roundtrips :: proc(t: ^testing.T) {

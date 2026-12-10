@@ -14,7 +14,7 @@ package feature_program
 import "core:c"
 import "core:fmt"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import lua "../../platform/lua"
 
 // op_start_act: stack index 2 = {id, inputs = {input…}}.

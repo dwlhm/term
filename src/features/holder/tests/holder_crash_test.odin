@@ -2,7 +2,7 @@ package feature_holder_tests
 
 import "core:testing"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 // Every core link that ends without GOODBYE counts as a crash; WELCOME reports
 // those of the last 5 minutes so a core can stop replaying tails that crash it.

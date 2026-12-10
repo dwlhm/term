@@ -10,7 +10,7 @@ import "core:os"
 import "core:strconv"
 import "core:strings"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 import pi "../../../platform/procinfo"
 
 Probe :: struct {

@@ -7,7 +7,7 @@ import "core:fmt"
 import "core:strings"
 import ss "../../../packages/state_sync"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 CORE_MAX_WORKERS      :: 64
 CORE_MAX_RESULT_WAITS :: 64

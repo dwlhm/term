@@ -6,7 +6,7 @@ package feature_session_core_tests
 import "core:testing"
 import "core:time"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 // _ask sends one request and says how it was answered: 0 = want, else the FAIL code.
 @(private = "file")

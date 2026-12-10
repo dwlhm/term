@@ -9,7 +9,7 @@ package term
 import "core:fmt"
 import "core:strings"
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 
 app_cli_session_tell :: proc(args: []string) -> int {
 	a, ok := _queue_parse("tell", args, {.Json, .Urgency, .Timeout, .Done, .Cancel})

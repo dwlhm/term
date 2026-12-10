@@ -12,7 +12,7 @@ import "core:fmt"
 import "core:strings"
 import "core:time"
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 
 app_cli_session_queue :: proc(args: []string) -> int {
 	if len(args) > 0 {

@@ -9,7 +9,7 @@ import "core:strings"
 import "core:sys/posix"
 import "core:time"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 HOLDER_PREFIX :: "h."
 

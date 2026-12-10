@@ -8,7 +8,7 @@ import "core:sync"
 import "core:sys/posix"
 import "core:time"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import session "../session"
 import ss "../../../packages/state_sync"
 

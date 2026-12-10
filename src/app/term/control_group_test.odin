@@ -13,7 +13,7 @@ import mux_feat "../../features/multiplexer"
 import proto "../../features/session_proto"
 import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 
 @(private = "file")
 Group_Rel :: struct {

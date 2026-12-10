@@ -7,7 +7,7 @@ package feature_session_core_tests
 
 import "core:testing"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(test)
 test_ss28_a_window_can_join_when_commands_filled_the_rest :: proc(t: ^testing.T) {

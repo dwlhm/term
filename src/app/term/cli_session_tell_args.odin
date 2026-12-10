@@ -8,7 +8,7 @@ import "core:slice"
 import "core:strconv"
 import "core:time"
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 
 AGENT_EXIT_EXITED   :: 4
 AGENT_EXIT_REJECTED :: 5

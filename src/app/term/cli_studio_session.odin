@@ -6,7 +6,7 @@ import "core:fmt"
 import "core:time"
 import api "../../features/session_api"
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 
 studio_session_connect :: proc(s: ^Studio_State) -> bool {
 	if s.has_ipc_conn do return true

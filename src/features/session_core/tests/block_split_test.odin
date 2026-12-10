@@ -9,7 +9,7 @@ import "core:testing"
 import "core:time"
 import core ".."
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 // drain_blocks reads what the core queued for peer_idx until DRAIN_IDLE_ROUNDS
 // rounds in a row bring nothing: a frame of 768 KiB arrives in several reads.

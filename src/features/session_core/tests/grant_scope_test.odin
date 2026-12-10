@@ -7,7 +7,7 @@ package feature_session_core_tests
 
 import "core:testing"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(private = "file")
 EXP_U :: proto.Expiry_Field{use_limit = .Unlimited}

@@ -5,7 +5,7 @@ package feature_session_core
 // and attach-channel input, and leave. Requests: core_viewer_req.odin.
 
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 // Core_Viewer: one peer of the session Server (a window or a CLI), from
 // Peer_Joined to Peer_Left. Requests it left open answer nobody.

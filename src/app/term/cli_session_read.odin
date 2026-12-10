@@ -10,7 +10,7 @@ import "core:strings"
 import api "../../features/session_api"
 import model "../../features/screen_model"
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 
 _parse_read_target :: proc(
 	a: string,

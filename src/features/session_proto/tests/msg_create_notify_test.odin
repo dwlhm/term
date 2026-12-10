@@ -4,7 +4,7 @@ package feature_session_proto_tests
 // Old bodies stop at the model and decode as notify = 0.
 
 import "core:testing"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 import proto ".."
 import ss "../../../../packages/state_sync"
 

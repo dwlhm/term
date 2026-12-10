@@ -1,7 +1,7 @@
 package feature_session_proto
 
 // Message catalog for both of term's links. Every payload is encoded with
-// the Wire_Writer/Wire_Reader of platform/ipc; decoded strings are views
+// the Wire_Writer/Wire_Reader of packages/ipc; decoded strings are views
 // into the frame payload. Kinds 0..2 are the transport's own.
 
 // Every link starts with HELLO from the connecting side, answered by HELLO.
@@ -28,7 +28,7 @@ MSG_BYE          :: u8(46) // channel 0: last frame before the holder lets go
 MSG_PROC_INFO    :: u8(47) // Proc_Info_Msg
 
 // viewer/cli → core, channel 0. On the wire every channel 0 frame starts
-// with u32 req (platform/ipc adds and strips it); the layouts below follow it.
+// with u32 req (packages/ipc adds and strips it); the layouts below follow it.
 MSG_LIST   :: u8(60) // → MSG_SESSIONS
 MSG_CREATE :: u8(61) // Create_Request → MSG_ATTACHED (attached with the caps it asked for; none: created only, channel 0) | MSG_FAIL
 MSG_KILL   :: u8(62) // u32 id → MSG_OK | MSG_FAIL

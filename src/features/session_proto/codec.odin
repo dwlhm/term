@@ -3,7 +3,7 @@ package feature_session_proto
 // Encoders/decoders for the structs in msg.odin. enc_* append to a
 // Wire_Writer; dec_* read from a Wire_Reader and leave validity in r.ok.
 
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import ui "../../../packages/ui"
 
 // dec_count reads a count and rejects one the rest of the payload cannot hold

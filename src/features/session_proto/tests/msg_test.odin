@@ -2,7 +2,7 @@ package feature_session_proto_tests
 
 import "core:testing"
 import proto "../"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(test)
 test_msg_spawn_roundtrip :: proc(t: ^testing.T) {

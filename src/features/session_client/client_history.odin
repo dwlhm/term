@@ -2,7 +2,7 @@ package feature_session_client
 
 import "core:time"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 History_Client :: struct {
 	conn: ipc.Client,

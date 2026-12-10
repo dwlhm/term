@@ -1,7 +1,7 @@
 package feature_session_proto
 
 import "core:time"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 CONTRACT_GUESTS_MAX :: 8
 

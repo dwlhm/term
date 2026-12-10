@@ -4,7 +4,7 @@ package feature_session_core
 // periodic tick (lease reclamation, timeout expiration), and error mapping.
 
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import pi "../../platform/procinfo"
 
 core_queue_dispatch_tell :: proc(s: ^Core_Session, m: proto.Queue_Tell_Request, from: u32, sender: Queue_Worker_Id, now: i64) -> (^Queue_Task, u32, Queue_Err) {

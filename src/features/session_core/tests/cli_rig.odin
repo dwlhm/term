@@ -11,7 +11,7 @@ import "core:time"
 import proto "../../session_proto"
 import ss "../../../../packages/state_sync"
 import wire "../../../../packages/state_sync/wire"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 Cli :: struct {
 	c:    ipc.Client,

@@ -7,7 +7,7 @@ import "core:strings"
 import "core:testing"
 
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 import sess_feat "../../features/session"
 
 Guest_Session_Rel :: struct {

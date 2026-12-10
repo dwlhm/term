@@ -2,7 +2,7 @@ package feature_session_proto
 
 // Wire codecs for internal per-session queue messages (msg_request.odin).
 
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 enc_queue_tell_req :: proc(w: ^ipc.Wire_Writer, m: Queue_Tell_Request) {
 	ipc.ww_u32(w, m.session); ipc.ww_u32(w, m.seq); ipc.ww_u32(w, m.from)

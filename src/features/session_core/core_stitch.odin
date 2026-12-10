@@ -1,7 +1,7 @@
 package feature_session_core
 
 import terminal "../../core/terminal"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 // Stitch: the history of a full-screen program, read by scrolling it. A
 // program in the alternate screen keeps its history itself, so a `term session

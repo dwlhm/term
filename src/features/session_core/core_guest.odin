@@ -11,7 +11,7 @@ package feature_session_core
 
 import "core:time"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import pi "../../platform/procinfo"
 
 CORE_MAX_GUESTS   :: 32

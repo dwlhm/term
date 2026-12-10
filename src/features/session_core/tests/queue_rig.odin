@@ -4,7 +4,7 @@ package feature_session_core_tests
 // release, set, and list, and decode incoming frames.
 
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 cli_queue_tell :: proc(conn: ^Cli, m: proto.Queue_Tell_Request) -> (res: proto.Queue_Tell_Result, code: proto.Fail_Code, ok: bool) {
 	b: [proto.QUEUE_TEXT_MAX + 64]u8

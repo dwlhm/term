@@ -8,7 +8,7 @@ import "core:os"
 import "core:strconv"
 import "core:sys/posix"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 HOLDER_BACKOFF_MAX_N   :: 6
 HOLDER_BACKOFF_CAP_MS  :: 60_000

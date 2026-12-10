@@ -8,7 +8,7 @@ package feature_program
 import "core:fmt"
 import "core:time"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import lua "../../platform/lua"
 
 SESSION_SIZE_DEFAULT :: proto.Size_Msg{cols = 120, rows = 36}

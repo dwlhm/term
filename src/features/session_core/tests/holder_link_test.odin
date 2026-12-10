@@ -11,7 +11,7 @@ import "core:testing"
 import "core:thread"
 import "core:time"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 // A fake holder socket next to the real one: a starting core dials every
 // h.*.sock, so it says HELLO here too. The first frame is kept, then the

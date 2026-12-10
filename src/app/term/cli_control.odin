@@ -12,7 +12,7 @@ import "core:strings"
 import "core:time"
 
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 import api "../../features/session_api"
 
 TERM_USAGE :: "usage: term [options] | client attach|connect … | transport stdio …"

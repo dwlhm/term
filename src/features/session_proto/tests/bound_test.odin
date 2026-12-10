@@ -8,7 +8,7 @@ package feature_session_proto_tests
 import "core:mem"
 import "core:testing"
 import proto ".."
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(private = "file")
 _observe_only :: proc(targets, owned: []proto.Session_Target) -> proto.Contract {

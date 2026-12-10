@@ -11,7 +11,7 @@ import "core:strings"
 import decimal "../../core/decimal"
 import api "../../features/session_api"
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 
 @(private = "file")
 NEW_DEFAULT_SIZE :: proto.Size_Msg{cols = 120, rows = 36}

@@ -3,7 +3,7 @@ package feature_session_proto
 // Opening the session link: the core's endpoint in the session dir, and an
 // ipc.Client that starts a core (`libexec/term/core`) when none runs.
 
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 CORE_SOCKET    :: "core.sock"
 CORE_LOG       :: "core.log"
@@ -41,6 +41,7 @@ session_endpoint :: proc(buf: []u8) -> (ipc.Endpoint, ipc.Error) {
 // dispatcher (spawn_self_as).
 session_open :: proc(c: ^ipc.Client, role: Stream_Role, start := true) -> ipc.Error {
 	dir_buf, log_buf: [256]u8
+	exe_buf: [1024]u8
 	at, err := session_endpoint(dir_buf[:])
 	if err.kind != .None do return err
 	// A viewer takes image pixels as fds (state sync, Image_Shm); nobody else takes any.
@@ -48,6 +49,7 @@ session_open :: proc(c: ^ipc.Client, role: Stream_Role, start := true) -> ipc.Er
 	if start && tier_dispatcher_registered() {
 		opts.start = {TIER_CORE_ARGV0}
 		opts.start_self = true
+		opts.start_exe = tier_exe(exe_buf[:], TIER_CORE_ARGV0)
 		opts.log = log_path(log_buf[:], CORE_LOG)
 	}
 	return ipc.client_open(c, at, session(), opts)

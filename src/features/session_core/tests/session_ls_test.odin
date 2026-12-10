@@ -5,7 +5,7 @@ package feature_session_core_tests
 import "core:testing"
 import "core:time"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(test)
 test_L1_ls_empty_sessions :: proc(t: ^testing.T) {

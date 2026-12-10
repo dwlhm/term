@@ -16,7 +16,7 @@ import proto "../../session_proto"
 import api "../../session_api"
 import terminal "../../../core/terminal"
 import pty "../../../platform/pty"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(private = "file")
 _Host :: struct {

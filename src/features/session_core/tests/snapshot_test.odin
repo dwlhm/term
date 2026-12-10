@@ -10,7 +10,7 @@ import "core:testing"
 import "core:thread"
 import "core:time"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 cli_snapshot :: proc(id: u32, history: u32 = 0, since: i64 = -1) -> (snap: proto.Snapshot, code: proto.Fail_Code, ok: bool) {
 	conn: Cli

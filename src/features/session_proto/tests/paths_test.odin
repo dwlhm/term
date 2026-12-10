@@ -6,7 +6,7 @@ import "core:strings"
 import "core:sync"
 import "core:sys/posix"
 import "core:testing"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 import proto "../"
 
 @(private = "file")

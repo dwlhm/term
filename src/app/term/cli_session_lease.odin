@@ -13,7 +13,7 @@ import "core:sys/posix"
 import "core:time"
 import api "../../features/session_api"
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 
 Cli_Lease_Options :: struct {
 	id:      u32,

@@ -2,7 +2,7 @@ package feature_session_proto_tests
 
 import "core:strings"
 import "core:testing"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 import proto ".."
 
 @test

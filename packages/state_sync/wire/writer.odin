@@ -4,10 +4,10 @@ package state_sync_wire
 // endian, strings and byte runs prefixed with their u32 length. A message is
 // a sequence of records [u8 kind][u32 length][body]; a decoder skips kinds it
 // does not know and fields past the ones it knows (D12), so later versions
-// only add kinds and tail fields. Decoding reuses platform/ipc's Wire_Reader;
+// only add kinds and tail fields. Decoding reuses packages/ipc's Wire_Reader;
 // the writer grows its buffer because a frame's size is not known up front.
 
-import ipc "../../../src/platform/ipc"
+import ipc "../../ipc"
 
 Writer :: struct {
 	buf: ^[dynamic]u8,

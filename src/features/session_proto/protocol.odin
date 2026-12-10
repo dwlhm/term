@@ -1,6 +1,6 @@
 package feature_session_proto
 
-// Term's two protocols on platform/ipc, as Protocol values (IPC spec 7.3,
+// Term's two protocols on packages/ipc, as Protocol values (IPC spec 7.3,
 // 7.10), built from the message kinds of this package (msg*.odin).
 //
 // Both links keep term's HELLO = 10 and FAIL = 84. The holder link stays
@@ -9,7 +9,7 @@ package feature_session_proto
 // state-sync frames or a read-only raw stream (no PTY bytes to parse, no
 // typing as bytes); detaching is a CLOSE on the attach channel.
 
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 HOLDER_VERSION  :: ipc.Version{0, 0, 2}
 SESSION_VERSION :: ipc.Version{0, 16, 0}

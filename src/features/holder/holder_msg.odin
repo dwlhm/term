@@ -6,7 +6,7 @@ package feature_holder
 import "core:sys/posix"
 import byte_ring "../../core/byte_ring"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import pty "../../platform/pty"
 
 // _core_message returns false for a malformed or unknown request.

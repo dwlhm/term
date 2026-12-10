@@ -3,7 +3,7 @@ package feature_program
 // Lua value pushers for internal per-session queue answers (ops_request.odin).
 
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import lua "../../platform/lua"
 
 push_nil :: proc(L: ^lua.State, payload: []u8) -> bool {

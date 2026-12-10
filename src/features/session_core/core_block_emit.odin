@@ -1,7 +1,7 @@
 package feature_session_core
 
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import grid "../../core/terminal/grid"
 
 core_block_emit :: proc(c: ^Core, s: ^Core_Session, ev: proto.Block_Event, b: ^Core_Block = nil) {

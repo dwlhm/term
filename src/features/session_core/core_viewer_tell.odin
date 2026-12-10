@@ -5,7 +5,7 @@ package feature_session_core
 //   observe (Read grant):  QUEUE_LIST, QUEUE_SHOW, QUEUE_WAIT
 
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 core_viewer_tell :: proc(c: ^Core, req: ^ipc.Request) {
 	m: proto.Queue_Tell_Request

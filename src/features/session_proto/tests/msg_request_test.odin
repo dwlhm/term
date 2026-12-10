@@ -5,7 +5,7 @@ package feature_session_proto_tests
 
 import "core:testing"
 import proto "../"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(test)
 test_queue_id_parse_and_format :: proc(t: ^testing.T) {

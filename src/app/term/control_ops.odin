@@ -11,7 +11,7 @@ import "core:fmt"
 import "core:strings"
 
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 import ctrl_feat "../../features/control"
 
 app_control_start :: proc(app: ^Term_App) -> plat_ipc.Error {

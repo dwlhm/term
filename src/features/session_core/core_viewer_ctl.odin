@@ -7,7 +7,7 @@ import "core:fmt"
 import "core:strings"
 import "core:time"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import session "../session"
 import terminal "../../core/terminal"
 

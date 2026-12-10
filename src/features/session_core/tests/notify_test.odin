@@ -9,7 +9,7 @@ import "core:testing"
 import api "../../session_api"
 import session "../../session"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(private = "file")
 _new_parent :: proc(t: ^testing.T) -> (tiers: ^Tiers, v: ^View, s: ^session.Terminal_Session, id: u32, ok: bool) {

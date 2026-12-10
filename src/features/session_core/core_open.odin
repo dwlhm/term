@@ -7,7 +7,7 @@ import "core:os"
 import "core:sys/posix"
 import "core:time"
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 // _remove_private_dir: a private session (TERM_SESSION_DIR) ends with its last
 // tier. rmdir only succeeds once the holder removed its socket (empty dir).

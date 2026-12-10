@@ -4,7 +4,7 @@ package feature_session_core
 // shell-integration edge (OSC 133) or exit.
 
 import proto "../session_proto"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 
 CORE_MAX_WATCHERS :: 32
 

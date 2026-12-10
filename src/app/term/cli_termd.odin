@@ -8,7 +8,7 @@ import "core:fmt"
 import "core:time"
 import api "../../features/session_api"
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 
 TERMD_USAGE :: "usage: termd <status|stop|grant|kick> … (termd --help lists the verbs)"
 TERMD_GRANT_USAGE :: "usage: termd grant <ls [--json] | allow <nama> [--class k:field=nilai,...] [--for d | --always] [--replace] [--session <id>... | --unlink-session <id>...] | pair <nama> --code [--session <id>] [--replace] | unpair <nama> | check [--json] [file.lua...] | remove <nama> | revoke <client> | log [--json] [-n N]>"

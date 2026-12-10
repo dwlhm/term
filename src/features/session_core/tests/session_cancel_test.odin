@@ -6,7 +6,7 @@ import "core:strings"
 import "core:testing"
 import "core:time"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 @(private = "file")
 _send_sig :: proc(conn: ^Cli, id: u32, sig: i32) -> (ok: bool, msg: string) {

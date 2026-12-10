@@ -6,7 +6,7 @@ import "core:testing"
 import "core:time"
 import client "../../session_client"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 // cli_ctl sends one channel-0 request: id + extra bytes; OK → ok, FAIL → its code.
 cli_ctl :: proc(kind: u8, id: u32, extra: []u8 = nil) -> (ok: bool, code: proto.Fail_Code) {

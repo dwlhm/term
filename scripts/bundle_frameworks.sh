@@ -59,7 +59,9 @@ while [ ${#queue[@]} -gt 0 ]; do
         chmod 755 "$FRAMEWORKS_DIR/$name"
         BUNDLED+=("$name")
         queue+=("$dep")
-    done < <(deps_of "$current")
+    done <<EOF
+$(deps_of "$current")
+EOF
 done
 
 relocate_deps() {
@@ -68,7 +70,9 @@ relocate_deps() {
         [ -n "$dep" ] || continue
         is_system "$dep" && continue
         install_name_tool -change "$dep" "@rpath/$(basename "$dep")" "$target"
-    done < <(deps_of "$target")
+    done <<EOF
+$(deps_of "$target")
+EOF
 }
 
 echo "==> Relocating install names and dependencies..."
@@ -84,19 +88,35 @@ if ! otool -l "$EXEC" | grep -A 2 LC_RPATH | grep -q "@executable_path/../Framew
 fi
 relocate_deps "$EXEC"
 
+# Tier helpers (src/features/session_proto/spawn.odin): one copy of the binary,
+# signed on its own, and hard links to it, so each tier runs under a name of its
+# own. Not hard links to $EXEC: signing the bundle rewrites the main executable.
+HELPERS_DIR="$APP_BUNDLE/Contents/Helpers"
+HELPERS=(term-core term-holder term-history)
+rm -rf "$HELPERS_DIR"
+mkdir -p "$HELPERS_DIR"
+cp "$EXEC" "$HELPERS_DIR/${HELPERS[0]}"
+
 echo "==> Performing inside-out ad-hoc codesigning..."
 for name in "${BUNDLED[@]}"; do
     codesign --force --sign - "$FRAMEWORKS_DIR/$name"
 done
 
 ENTITLEMENTS="${REPO_ROOT}/assets/Term.entitlements"
-if [ -f "$ENTITLEMENTS" ]; then
-    echo "  Signing binary with entitlements: $ENTITLEMENTS"
-    codesign --force --sign - --entitlements "$ENTITLEMENTS" "$EXEC"
-else
-    echo "  Signing binary without entitlements"
-    codesign --force --sign - "$EXEC"
-fi
+sign_exec() {
+    if [ -f "$ENTITLEMENTS" ]; then
+        codesign --force --sign - --entitlements "$ENTITLEMENTS" "$1"
+    else
+        codesign --force --sign - "$1"
+    fi
+}
+echo "  Signing tier helpers: ${HELPERS[*]}"
+sign_exec "$HELPERS_DIR/${HELPERS[0]}"
+for name in "${HELPERS[@]:1}"; do
+    ln -f "$HELPERS_DIR/${HELPERS[0]}" "$HELPERS_DIR/$name"
+done
+echo "  Signing binary"
+sign_exec "$EXEC"
 
 echo "  Signing application bundle: $APP_BUNDLE"
 codesign --force --sign - "$APP_BUNDLE"

@@ -9,7 +9,7 @@ import "core:time"
 import decimal "../../core/decimal"
 import api "../../features/session_api"
 import proto "../../features/session_proto"
-import plat_ipc "../../platform/ipc"
+import plat_ipc "../../../packages/ipc"
 
 app_cli_session_send :: proc(args: []string) -> int {
 	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {

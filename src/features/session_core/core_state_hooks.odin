@@ -6,7 +6,7 @@ package feature_session_core
 import "core:fmt"
 import parser "../../core/terminal/parser"
 import extension "../../core/terminal/extension"
-import ipc "../../platform/ipc"
+import ipc "../../../packages/ipc"
 import session "../session"
 import proto "../session_proto"
 

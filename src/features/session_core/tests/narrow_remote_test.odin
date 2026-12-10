@@ -9,7 +9,7 @@ import "core:os"
 import "core:strings"
 import "core:testing"
 import proto "../../session_proto"
-import ipc "../../../platform/ipc"
+import ipc "../../../../packages/ipc"
 
 _narrow_remote :: proc(conn: ^Cli, c: proto.Contract, principal: string, remote: bool) -> (code: proto.Fail_Code, reason: string) {
 	b: [4096]u8
