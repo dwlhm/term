@@ -201,12 +201,15 @@ test_group_tray_spacing_containment_active_bg_and_uppercase :: proc(t: ^testing.
 	defer dl.ui_draw_list_destroy(&draw_list)
 	comp.tab_bar_emit(&draw_list, &res, props)
 
-	found_tray, found_badge_text := false, false
+	found_tray, found_badge_text, found_tray_edge := false, false, false
 	tray_idx, badge_text_idx := -1, -1
 	for cmd, idx in draw_list.commands {
 		if cmd.kind == .Rounded_Rect && cmd.rect == tray_a && cmd.color[3] == comp.GROUP_TRAY_BG_ALPHA {
 			found_tray = true
 			tray_idx = idx
+		}
+		if cmd.kind == .Border && cmd.rect == tray_a && cmd.border_color[3] == comp.GROUP_TRAY_BORDER_ALPHA {
+			found_tray_edge = true
 		}
 		if cmd.kind == .Text_Run && cmd.text == "ALPHA" {
 			found_badge_text = true
@@ -216,6 +219,7 @@ test_group_tray_spacing_containment_active_bg_and_uppercase :: proc(t: ^testing.
 		}
 	}
 	testing.expect(t, found_tray, "tray A rounded rect must be emitted")
+	testing.expect(t, found_tray_edge, "the tray has a 1px edge in the group color")
 	testing.expect(t, found_badge_text, "uppercased badge text ALPHA must be emitted")
 	testing.expect(t, tray_idx < badge_text_idx, "tray must be emitted before badge")
 }

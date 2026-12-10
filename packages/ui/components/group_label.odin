@@ -15,7 +15,8 @@ GROUP_LABEL_NAME_MAX      :: f32(120.0)
 GROUP_TRAY_H              :: f32(34.0)
 GROUP_TRAY_PAD_X          :: f32(6.0)
 GROUP_TRAY_RADIUS         :: f32(10.0)
-GROUP_TRAY_BG_ALPHA       :: f32(0.10)
+GROUP_TRAY_BG_ALPHA       :: f32(0.16)
+GROUP_TRAY_BORDER_ALPHA   :: f32(0.35) // the tray edge: a 10% tint alone was lost on the blurred bar
 GROUP_TRAY_ITEM_GAP       :: f32(10.0)
 GROUP_STRIP_GAP           :: f32(16.0)
 GROUP_ACTIVE_TAB_BG_ALPHA :: f32(0.24)
@@ -258,6 +259,8 @@ group_tray_emit :: proc(draw_list: ^dl.Ui_Draw_List, tray: Resolved_Group_Tray, 
 	if tr[2] <= 0 || tr[3] <= 0 do return
 	fill := [4]f32{tray.color[0], tray.color[1], tray.color[2], GROUP_TRAY_BG_ALPHA}
 	dl.ui_draw_rounded_rect(draw_list, tr, ui.color_with_alpha(fill, alpha), GROUP_TRAY_RADIUS * s)
+	edge := [4]f32{tray.color[0], tray.color[1], tray.color[2], GROUP_TRAY_BORDER_ALPHA}
+	dl.ui_draw_border(draw_list, tr, ui.color_with_alpha(edge, alpha), GROUP_TRAY_RADIUS * s, {}, 1.0 * s)
 }
 
 group_label_emit :: proc(draw_list: ^dl.Ui_Draw_List, item: ^Resolved_Group_Label, s, alpha: f32) {
