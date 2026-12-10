@@ -118,6 +118,8 @@ Resolved_Tab_Item :: struct {
 	status_box:       ui.Ui_Box,
 	progress_box:     ui.Ui_Box,
 	progress_fill_w:  f32,
+	status_glyph:     Tab_Status_Glyph,
+	status_color:     [4]f32,
 	status_word:      string,
 	show_keycap:      bool,
 	show_icon:        bool,

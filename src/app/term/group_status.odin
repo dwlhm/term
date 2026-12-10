@@ -10,47 +10,21 @@ import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"
 
-app_tab_status :: proc(tab: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer) -> tabs_feat.Group_Status {
-	status := tabs_feat.Group_Status.Idle
-	if tab == nil || mux == nil do return status
-	pane_ids := make([dynamic]u32, context.temp_allocator)
-	app_tab_pane_ids(tab, &pane_ids)
-	for pid in pane_ids {
-		p := mux_feat.multiplexer_get_pane(mux, pid)
-		if p == nil || p.session == nil do continue
-		status = tabs_feat.group_status_join(status, tabs_feat.group_status_of(app_pane_facts(p.session)))
-	}
-	return status
+Tab_Facts :: struct {
+	status:        tabs_feat.Group_Status,
+	progress:      comp.Tab_Progress,
+	unread:        u32,
+	blocked:       bool,
+	first_pane_id: u32,
+	pane_count:    int,
 }
 
-app_tab_unread :: proc(tab: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer) -> u32 {
-	if tab == nil || mux == nil do return 0
-	pane_ids := make([dynamic]u32, context.temp_allocator)
-	app_tab_pane_ids(tab, &pane_ids)
-	total: u32 = 0
-	for pid in pane_ids {
-		p := mux_feat.multiplexer_get_pane(mux, pid)
-		if p == nil || p.session == nil do continue
-		n := p.session.notify_unread
-		if max(u32) - total < n {
-			total = max(u32)
-		} else {
-			total += n
-		}
-	}
-	return total
-}
-
-app_tab_blocked :: proc(tab: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer) -> bool {
-	if tab == nil || mux == nil do return false
-	pane_ids := make([dynamic]u32, context.temp_allocator)
-	app_tab_pane_ids(tab, &pane_ids)
-	for pid in pane_ids {
-		p := mux_feat.multiplexer_get_pane(mux, pid)
-		if p == nil || p.session == nil do continue
-		if app_pane_facts(p.session).blocked do return true
-	}
-	return false
+@(private = "file")
+_Tab_Facts_Acc :: struct {
+	mux:                 ^mux_feat.Multiplexer,
+	active_pane_id:      u32,
+	active_has_progress: bool,
+	facts:               Tab_Facts,
 }
 
 app_tab_progress_state :: proc(s: extension.Progress_State) -> comp.Tab_Progress_State {
@@ -64,34 +38,77 @@ app_tab_progress_state :: proc(s: extension.Progress_State) -> comp.Tab_Progress
 	return .None
 }
 
-app_tab_progress :: proc(tab: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer) -> comp.Tab_Progress {
-	if tab == nil || mux == nil do return {}
-	if p := mux_feat.multiplexer_get_pane(mux, tab.active_pane_id); p != nil && p.session != nil {
-		pr := p.session.term.progress
-		if pr.state != .None {
-			return comp.Tab_Progress{state = app_tab_progress_state(pr.state), value = pr.value}
+@(private = "file")
+_tab_facts_visit_pane :: proc(acc: ^_Tab_Facts_Acc, pid: u32) {
+	if acc.facts.first_pane_id == 0 do acc.facts.first_pane_id = pid
+	acc.facts.pane_count += 1
+	if acc.mux == nil do return
+	p := mux_feat.multiplexer_get_pane(acc.mux, pid)
+	if p == nil || p.session == nil do return
+
+	pf := app_pane_facts(p.session)
+	acc.facts.status = tabs_feat.group_status_join(acc.facts.status, tabs_feat.group_status_of(pf))
+	if pf.blocked do acc.facts.blocked = true
+
+	n := p.session.notify_unread
+	if max(u32) - acc.facts.unread < n {
+		acc.facts.unread = max(u32)
+	} else {
+		acc.facts.unread += n
+	}
+
+	pr := p.session.term.progress
+	if pr.state != .None {
+		if pid == acc.active_pane_id {
+			acc.facts.progress = comp.Tab_Progress{
+				state = app_tab_progress_state(pr.state),
+				value = pr.value,
+			}
+			acc.active_has_progress = true
+		} else if !acc.active_has_progress && acc.facts.progress.state == .None {
+			acc.facts.progress = comp.Tab_Progress{
+				state = app_tab_progress_state(pr.state),
+				value = pr.value,
+			}
 		}
 	}
-	pane_ids := make([dynamic]u32, context.temp_allocator)
-	app_tab_pane_ids(tab, &pane_ids)
-	for pid in pane_ids {
-		if pid == tab.active_pane_id do continue
-		p := mux_feat.multiplexer_get_pane(mux, pid)
-		if p == nil || p.session == nil do continue
-		pr := p.session.term.progress
-		if pr.state != .None {
-			return comp.Tab_Progress{state = app_tab_progress_state(pr.state), value = pr.value}
-		}
-	}
-	return {}
 }
 
+@(private = "file")
+_tab_facts_walk :: proc(node: ^chrome_splits.Split_Node, acc: ^_Tab_Facts_Acc) {
+	if node == nil do return
+	if node.kind == .Leaf {
+		_tab_facts_visit_pane(acc, node.pane_id)
+		return
+	}
+	_tab_facts_walk(node.left, acc)
+	_tab_facts_walk(node.right, acc)
+}
+
+// app_tab_facts walks a tab's panes once (zero allocations) and aggregates status, progress,
+// saturating unread count, blocked flag, first leaf pane id, and pane count.
+app_tab_facts :: proc(tab: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer) -> Tab_Facts {
+	if tab == nil do return {}
+	acc := _Tab_Facts_Acc{
+		mux            = mux,
+		active_pane_id = tab.active_pane_id,
+		facts          = Tab_Facts{status = .Idle},
+	}
+	if tab.split_tree == nil {
+		_tab_facts_visit_pane(&acc, tab.active_pane_id)
+	} else {
+		_tab_facts_walk(tab.split_tree, &acc)
+	}
+	return acc.facts
+}
+
+// app_group_status aggregates group status across a group's tabs (used by control socket group ls).
 app_group_status :: proc(tabs: ^tabs_feat.Tabs_Manager, mux: ^mux_feat.Multiplexer, group_id: u32) -> tabs_feat.Group_Status {
 	status := tabs_feat.Group_Status.Idle
-	if mux == nil do return status
+	if tabs == nil || mux == nil do return status
 	for &tab in tabs.entries {
 		if tab.group_id != group_id do continue
-		status = tabs_feat.group_status_join(status, app_tab_status(&tab, mux))
+		status = tabs_feat.group_status_join(status, app_tab_facts(&tab, mux).status)
 	}
 	return status
 }
@@ -121,19 +138,35 @@ app_pane_facts :: proc(sess: ^sess_feat.Terminal_Session) -> tabs_feat.Pane_Fact
 	}
 }
 
+@(private = "file")
+_mark_pane_seen :: proc(mux: ^mux_feat.Multiplexer, pid: u32) {
+	if p := mux_feat.multiplexer_get_pane(mux, pid); p != nil && p.session != nil {
+		if p.session.core.has {
+			p.session.core_seen_seq = p.session.core.finish_seq
+		}
+		p.session.notify_unread = 0
+	}
+}
+
+@(private = "file")
+_mark_tree_seen :: proc(node: ^chrome_splits.Split_Node, mux: ^mux_feat.Multiplexer) {
+	if node == nil do return
+	if node.kind == .Leaf {
+		_mark_pane_seen(mux, node.pane_id)
+		return
+	}
+	_mark_tree_seen(node.left, mux)
+	_mark_tree_seen(node.right, mux)
+}
+
 // app_mark_tab_seen marks every pane session in tab as having seen its current finish_seq and notifications.
 app_mark_tab_seen :: proc(tab: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer) {
 	if tab == nil || mux == nil do return
-	pane_ids := make([dynamic]u32, context.temp_allocator)
-	app_tab_pane_ids(tab, &pane_ids)
-	for pid in pane_ids {
-		if p := mux_feat.multiplexer_get_pane(mux, pid); p != nil && p.session != nil {
-			if p.session.core.has {
-				p.session.core_seen_seq = p.session.core.finish_seq
-			}
-			p.session.notify_unread = 0
-		}
+	if tab.split_tree == nil {
+		_mark_pane_seen(mux, tab.active_pane_id)
+		return
 	}
+	_mark_tree_seen(tab.split_tree, mux)
 }
 
 // app_mark_active_tab_seen marks the active tab's panes as seen (finish_seq and unread notifications).

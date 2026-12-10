@@ -269,8 +269,12 @@ test_group_label_props_follow_strip_and_status :: proc(t: ^testing.T) {
 	_ = tabs_feat.tabs_manager_assign_tab_group(&app.tabs_mgr, app.tabs_mgr.entries[2].id, idle, true)
 	_ = tabs_feat.tabs_manager_select_tab(&app.tabs_mgr, 0)
 
+	facts: [3]Tab_Facts
+	for i in 0..<3 {
+		facts[i] = app_tab_facts(&app.tabs_mgr.entries[i], &app.mux)
+	}
 	labels: [comp.MAX_RESOLVED_TABS]comp.Group_Label_Props
-	testing.expect_value(t, tab_group_label_props(&app.tabs_mgr, &app.mux, &labels), 2)
+	testing.expect_value(t, tab_group_label_props(&app.tabs_mgr, facts[:], &labels), 2)
 	testing.expect_value(t, labels[0].name, "work")
 	testing.expect_value(t, labels[0].first_tab, 0)
 	testing.expect_value(t, labels[0].status, comp.Group_Label_Status.Waiting)

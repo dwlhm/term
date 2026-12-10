@@ -4,10 +4,10 @@ import ui ".."
 import dl "../draw_list"
 
 @(private = "file")
-_emit_status_glyph :: proc(draw_list: ^dl.Ui_Draw_List, glyph_r: [4]f32, disp: Tab_Status_Display, s, alpha: f32) {
-	switch disp.glyph {
+_emit_status_glyph :: proc(draw_list: ^dl.Ui_Draw_List, glyph_r: [4]f32, glyph: Tab_Status_Glyph, color: [4]f32, s, alpha: f32) {
+	switch glyph {
 	case .None:
-	case .Dot:  status_glyph_dot_emit(draw_list, glyph_r, disp.color, s, alpha)
+	case .Dot:  status_glyph_dot_emit(draw_list, glyph_r, color, s, alpha)
 	case .Bell: status_glyph_bell_emit(draw_list, glyph_r, s, alpha)
 	}
 }
@@ -29,11 +29,10 @@ _emit_single_title :: proc(draw_list: ^dl.Ui_Draw_List, item: Resolved_Tab_Item,
 	s := max(f32(1.0), props.scale)
 	alpha := clamp(props.alpha, f32(0.0), f32(1.0))
 
-	disp := tab_status_display(tab.status, tab.progress, tab.unread, tab.blocked)
-	if item.show_glyph && disp.glyph != .None {
+	if item.show_glyph && item.status_glyph != .None {
 		gr := ui.box_rect(item.glyph_box)
 		if gr[2] > 0 && gr[3] > 0 {
-			_emit_status_glyph(draw_list, gr, disp, s, alpha)
+			_emit_status_glyph(draw_list, gr, item.status_glyph, item.status_color, s, alpha)
 		}
 	}
 
@@ -52,11 +51,11 @@ _emit_single_title :: proc(draw_list: ^dl.Ui_Draw_List, item: Resolved_Tab_Item,
 		}
 	}
 
-	if item.show_status_word && len(disp.word) > 0 {
+	if item.show_status_word && len(item.status_word) > 0 {
 		sr := ui.box_rect(item.status_box)
 		if sr[2] > 0 {
 			sclip := [4]f32{sr[0], sr[1], sr[0] + sr[2], sr[1] + sr[3]}
-			dl.ui_draw_text(draw_list, sr, disp.word, ui.color_with_alpha(disp.color, alpha), sclip)
+			dl.ui_draw_text(draw_list, sr, item.status_word, ui.color_with_alpha(item.status_color, alpha), sclip)
 		}
 	}
 
@@ -145,15 +144,14 @@ _emit_tab_card :: proc(draw_list: ^dl.Ui_Draw_List, item: Resolved_Tab_Item, tab
 	}
 
 	sr := ui.box_rect(item.status_box)
-	disp := tab_status_display(tab.status, tab.progress, tab.unread, tab.blocked)
-	if disp.glyph != .None && sr[2] > 0 {
+	if item.status_glyph != .None && sr[2] > 0 {
 		gh := GROUP_LABEL_GLYPH * s
 		glyph_r := [4]f32{sr[0], sr[1] + (sr[3] - gh) * 0.5, gh, gh}
-		_emit_status_glyph(draw_list, glyph_r, disp, s, alpha)
-		if item.show_status_word && len(disp.word) > 0 {
+		_emit_status_glyph(draw_list, glyph_r, item.status_glyph, item.status_color, s, alpha)
+		if item.show_status_word && len(item.status_word) > 0 {
 			wx := sr[0] + gh + GROUP_LABEL_GAP * s
 			ww := max(f32(0), sr[2] - gh - GROUP_LABEL_GAP * s)
-			dl.ui_draw_text(draw_list, {wx, sr[1], ww, sr[3]}, disp.word, ui.color_with_alpha(disp.color, alpha), clip_rect)
+			dl.ui_draw_text(draw_list, {wx, sr[1], ww, sr[3]}, item.status_word, ui.color_with_alpha(item.status_color, alpha), clip_rect)
 		}
 	}
 

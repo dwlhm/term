@@ -5,11 +5,16 @@ package term
 // Part of Tier 3 Application Shell (src/app/term/*).
 
 import comp "../../../packages/ui/components"
-import mux_feat "../../features/multiplexer"
 import tabs_feat "../../features/tabs"
 
 // tab_group_label_props fills groups_buf with a label per group that has tabs, in strip order.
-tab_group_label_props :: proc(tabs: ^tabs_feat.Tabs_Manager, mux: ^mux_feat.Multiplexer, groups_buf: ^[comp.MAX_RESOLVED_TABS]comp.Group_Label_Props) -> int {
+// Group status is joined from the per-tab facts already computed this frame.
+tab_group_label_props :: proc(
+	tabs: ^tabs_feat.Tabs_Manager,
+	tab_facts: []Tab_Facts,
+	groups_buf: ^[comp.MAX_RESOLVED_TABS]comp.Group_Label_Props,
+) -> int {
+	if tabs == nil || groups_buf == nil do return 0
 	count := 0
 	for &tab, i in tabs.entries {
 		if tab.group_id == 0 || _group_seen_before(tabs, i) do continue
@@ -17,10 +22,14 @@ tab_group_label_props :: proc(tabs: ^tabs_feat.Tabs_Manager, mux: ^mux_feat.Mult
 		g := tabs_feat.tabs_manager_find_group(tabs, tab.group_id)
 		if g == nil do continue
 		last := i
-		for j := i + 1; j < len(tabs.entries); j += 1 {
-			if tabs.entries[j].group_id == g.id do last = j
+		status := tabs_feat.Group_Status.Idle
+		for j := i; j < len(tabs.entries); j += 1 {
+			if tabs.entries[j].group_id != g.id do continue
+			last = j
+			if j < len(tab_facts) {
+				status = tabs_feat.group_status_join(status, tab_facts[j].status)
+			}
 		}
-		status := app_group_status(tabs, mux, g.id)
 		groups_buf[count] = comp.Group_Label_Props{
 			id        = g.id,
 			first_tab = i,

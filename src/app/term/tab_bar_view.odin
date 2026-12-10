@@ -7,10 +7,12 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import comp "../../../packages/ui/components"
-import chrome_splits "../../../packages/ui/splits"
 import tabs_feat "../../features/tabs"
 import sess_feat "../../features/session"
 import mux_feat "../../features/multiplexer"
+
+@(private = "file", rodata)
+_TAB_KEYCAPS := [9]string{"1", "2", "3", "4", "5", "6", "7", "8", "9"}
 
 // tab_where_abbreviate shortens a session cwd by replacing a leading $HOME with "~".
 // Always returns a literal or a string allocated in `allocator` so callers may pass stack buffers.
@@ -43,20 +45,13 @@ _home_dir :: proc() -> string {
 }
 
 @(private = "file")
-_tab_item_meta :: proc(entry: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer) -> (icon: string, where_dir: string, tooltip: string) {
-	pane_id: u32 = 0
-	if entry.split_tree != nil {
-		if leaf := chrome_splits.split_tree_first_leaf(entry.split_tree); leaf != nil {
-			pane_id = leaf.pane_id
-		}
-	}
-	if pane_id == 0 do pane_id = entry.active_pane_id
+_tab_item_meta :: proc(entry: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer, facts: Tab_Facts) -> (icon: string, where_dir: string, tooltip: string) {
+	pane_id := facts.first_pane_id if facts.first_pane_id != 0 else entry.active_pane_id
 
 	icon = ">"
 	cwd_full := "~"
 	proc_name := "shell"
-	pane_count := chrome_splits.split_tree_pane_count(entry.split_tree) if entry.split_tree != nil else 1
-	if pane_count <= 0 do pane_count = 1
+	pane_count := facts.pane_count if facts.pane_count > 0 else 1
 	pane_str := fmt.tprintf("%d panes", pane_count) if pane_count > 1 else "1 pane"
 
 	if mux != nil {
@@ -83,6 +78,7 @@ _resolve_tab_item_props :: proc(
 	tabs: ^tabs_feat.Tabs_Manager,
 	mux: ^mux_feat.Multiplexer,
 	items_buf: ^[comp.MAX_RESOLVED_TABS]comp.Tab_Item_Props,
+	facts_buf: ^[comp.MAX_RESOLVED_TABS]Tab_Facts,
 ) -> int {
 	count := min(len(tabs.entries), comp.MAX_RESOLVED_TABS)
 	for i in 0..<count {
@@ -100,8 +96,10 @@ _resolve_tab_item_props :: proc(
 		is_tab_hovered := (layout.tab_bar_hover.kind == .Tab || layout.tab_bar_hover.kind == .Tab_Close) && layout.tab_bar_hover.tab_idx == i
 		is_close_hovered := layout.tab_bar_hover.kind == .Tab_Close && layout.tab_bar_hover.tab_idx == i
 
-		icon, where_dir, tooltip := _tab_item_meta(entry, mux)
-		keycap_str := fmt.tprintf("%d", i + 1) if i < 9 else ""
+		facts := app_tab_facts(entry, mux)
+		facts_buf[i] = facts
+		icon, where_dir, tooltip := _tab_item_meta(entry, mux, facts)
+		keycap_str := _TAB_KEYCAPS[i] if i < len(_TAB_KEYCAPS) else ""
 
 		items_buf[i] = comp.Tab_Item_Props{
 			id               = entry.id,
@@ -120,10 +118,10 @@ _resolve_tab_item_props :: proc(
 			rename_sel_end   = sel_e,
 			rename_has_sel   = has_sel,
 			slot_offset_x    = layout.tab_drag.slot_offsets[i].val,
-			status           = tab_group_label_status(app_tab_status(entry, mux)),
-			progress         = app_tab_progress(entry, mux),
-			unread           = app_tab_unread(entry, mux),
-			blocked          = app_tab_blocked(entry, mux),
+			status           = tab_group_label_status(facts.status),
+			progress         = facts.progress,
+			unread           = facts.unread,
+			blocked          = facts.blocked,
 		}
 	}
 	return count
@@ -143,8 +141,9 @@ tab_bar_view_props :: proc(
 
 	pill_w := session_pill_width(layout, sessions)
 	g := tab_bar_geometry(layout, pill_w)
-	count := _resolve_tab_item_props(layout, tabs, mux, items_buf)
-	group_count := tab_group_label_props(tabs, mux, groups_buf)
+	tab_facts: [comp.MAX_RESOLVED_TABS]Tab_Facts
+	count := _resolve_tab_item_props(layout, tabs, mux, items_buf, &tab_facts)
+	group_count := tab_group_label_props(tabs, tab_facts[:count], groups_buf)
 	comp.group_leads(groups_buf[:group_count], count, layout.metrics.scale, metrics_text_measure(&layout.metrics), &layout.tab_leads)
 	layout.tab_trailing_pad = comp.group_trailing_pad(groups_buf[:group_count], count, layout.metrics.scale)
 	layout_tab_bar_clamp_scroll(layout, len(tabs.entries), pill_w)

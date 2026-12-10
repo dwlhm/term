@@ -161,6 +161,8 @@ _resolve_single_title :: proc(
 		g_slot := ui.box_cut_left(&inner, glyph_w, gap)
 		item.glyph_box = ui.box_center_y(g_slot, glyph_w)
 		item.show_glyph = true
+		item.status_glyph = disp.glyph
+		item.status_color = disp.color
 	}
 	if name_w > 0 {
 		next_gap := gap if (show_where || show_word) else f32(0)
@@ -178,6 +180,7 @@ _resolve_single_title :: proc(
 		item.status_box = ui.box_center_y(s_slot, ui.FONT_CHROME_META * s)
 		item.show_status_word = true
 		item.status_word = disp.word
+		item.status_color = disp.color
 	}
 
 	res.items[0] = item

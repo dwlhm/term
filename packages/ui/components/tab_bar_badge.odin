@@ -190,11 +190,15 @@ tab_cut_status :: proc(
 	if avail - (full_w + gap) >= min_title {
 		slot := ui.box_cut_right(inner, full_w, gap)
 		item.status_box = ui.box_center_y(slot, ui.FONT_CHROME_META * s)
+		item.status_glyph = disp.glyph
+		item.status_color = disp.color
 		item.show_status_word = true
 		item.status_word = disp.word
 	} else if avail - (glyph_w + gap) >= min_title {
 		slot := ui.box_cut_right(inner, glyph_w, gap)
 		item.status_box = ui.box_center_y(slot, glyph_w)
+		item.status_glyph = disp.glyph
+		item.status_color = disp.color
 		item.show_status_word = false
 		item.status_word = ""
 	}
