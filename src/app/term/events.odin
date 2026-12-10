@@ -307,6 +307,15 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 	}
 }
 
+// app_handle_mouse_leave clears the tab bar hover when the pointer leaves the
+// window: no motion event follows, so a tab's tooltip would stay on screen.
+app_handle_mouse_leave :: proc(app: ^Term_App) -> (changed: bool) {
+	changed = app.layout.tab_bar_hover.kind != .None || app.layout.tab_bar_hovered
+	app.layout.tab_bar_hover = {kind = .None, tab_idx = -1}
+	app.layout.tab_bar_hovered = false
+	return
+}
+
 app_handle_mouse_wheel :: proc(app: ^Term_App, ev: sdl3.MouseWheelEvent) {
 	if app.quit.dialog.anim.visible do return
 	ratio := app.window.pixel_ratio
@@ -680,6 +689,11 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 			}
 			dirty.term = true
 			dirty.chrome = true
+		case .WINDOW_MOUSE_LEAVE:
+			if app_handle_mouse_leave(app) {
+				chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+				dirty.chrome = true
+			}
 		case .WINDOW_FOCUS_LOST:
 			app.window_focused = false
 			pane := mux_feat.multiplexer_get_focused_pane(&app.mux)
