@@ -14,60 +14,86 @@ import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import chrome_render "../../../packages/composer/chrome_gpu"
 
-// app_sync_tabs_group gives every auto tab the group of its project and drops auto groups
-// left empty. Manual tabs keep their group. Reports whether any tab or group changed.
+@(private = "file")
+_Tab_Project :: struct {
+	key:  string,
+	name: string,
+	ok:   bool,
+}
+
+// app_sync_tabs_group puts non-manual tabs sharing a project key (2+ tabs) into that project's
+// auto group and drops auto groups left empty. Manual tabs keep their group and do not count
+// toward an auto group. Reports whether any tab or group changed.
 app_sync_tabs_group :: proc(app: ^Term_App) -> (changed: bool) {
 	if app == nil do return false
 	groups_before := len(app.tabs_mgr.groups)
-	for &tab in app.tabs_mgr.entries {
+	resolved := make([]_Tab_Project, len(app.tabs_mgr.entries), context.temp_allocator)
+	counts := make(map[string]int, 0, context.temp_allocator)
+
+	for &tab, i in app.tabs_mgr.entries {
 		if tab.manual_group do continue
-		gid := _auto_group_id(app, &tab)
+		key, name, ok := _resolve_tab_project(app, &tab)
+		if !ok do continue
+		resolved[i] = {key = key, name = name, ok = true}
+		counts[key] += 1
+	}
+
+	for &tab, i in app.tabs_mgr.entries {
+		if tab.manual_group do continue
+		gid: u32
+		if resolved[i].ok && counts[resolved[i].key] >= 2 {
+			gid = _ensure_auto_group(app, resolved[i].key, resolved[i].name)
+		}
 		if gid != tab.group_id {
 			tab.group_id = gid
 			changed = true
 		}
 	}
+
 	tabs_feat.tabs_manager_cleanup_empty_auto_groups(&app.tabs_mgr)
 	if len(app.tabs_mgr.groups) != groups_before do changed = true
 	if changed do tabs_feat.tabs_manager_reorder_group_adjacent(&app.tabs_mgr)
 	return changed
 }
 
-// _auto_group_id is the auto group of a tab's project, creating it on first use. 0 = no group
-// (no cwd, or the cwd is gone). Caches (cwd -> key, name) on Tab_Entry to avoid filesystem syscalls.
-_auto_group_id :: proc(app: ^Term_App, tab: ^tabs_feat.Tab_Entry) -> u32 {
+// _resolve_tab_project resolves a tab's project key and name. Caches (cwd -> key, name)
+// on Tab_Entry to avoid filesystem syscalls.
+_resolve_tab_project :: proc(app: ^Term_App, tab: ^tabs_feat.Tab_Entry) -> (key: string, name: string, ok: bool) {
 	pane_ids := make([dynamic]u32, context.temp_allocator)
 	app_tab_pane_ids(tab, &pane_ids)
-	if len(pane_ids) == 0 do return 0
+	if len(pane_ids) == 0 do return "", "", false
 	p := mux_feat.multiplexer_get_pane(&app.mux, pane_ids[0])
-	if p == nil || p.session == nil do return 0
+	if p == nil || p.session == nil do return "", "", false
 
 	scratch: [1024]u8
 	cwd := sess_feat.session_get_current_cwd(p.session, scratch[:])
 	if len(cwd) == 0 {
 		tab.cwd_checked, tab.has_space, tab.cached_cwd_over_limit = false, false, false
 		tab.cached_cwd_len, tab.cached_key_len, tab.cached_name_len = 0, 0, 0
-		return 0
+		return "", "", false
 	}
 	if len(cwd) > len(tab.cached_cwd_buf) {
 		tab.cwd_checked, tab.cached_cwd_over_limit, tab.has_space = true, true, false
 		tab.cached_cwd_len, tab.cached_key_len, tab.cached_name_len = 0, 0, 0
-		return 0
+		return "", "", false
 	}
 	cached_cwd := string(tab.cached_cwd_buf[:tab.cached_cwd_len])
 	if !tab.cwd_checked || tab.cached_cwd_over_limit || cached_cwd != cwd {
 		key_buf: [tabs_feat.GROUP_KEY_MAX]u8
 		exists_proc := app.tabs_mgr.project_exists_proc
 		realpath_proc := app.tabs_mgr.project_realpath_proc
-		key, name, ok := tabs_feat.resolve_project_key_custom(cwd, key_buf[:], exists_proc, realpath_proc)
-		tab.cwd_checked, tab.cached_cwd_over_limit, tab.has_space = true, false, ok
+		k, n, resolved_ok := tabs_feat.resolve_project_key_custom(cwd, key_buf[:], exists_proc, realpath_proc)
+		tab.cwd_checked, tab.cached_cwd_over_limit, tab.has_space = true, false, resolved_ok
 		tab.cached_cwd_len = copy(tab.cached_cwd_buf[:], cwd)
-		tab.cached_key_len = copy(tab.cached_key_buf[:], key) if ok else 0
-		tab.cached_name_len = copy(tab.cached_name_buf[:], name) if ok else 0
+		tab.cached_key_len = copy(tab.cached_key_buf[:], k) if resolved_ok else 0
+		tab.cached_name_len = copy(tab.cached_name_buf[:], n) if resolved_ok else 0
 	}
-	if !tab.has_space do return 0
-	key := string(tab.cached_key_buf[:tab.cached_key_len])
-	name := string(tab.cached_name_buf[:tab.cached_name_len])
+	if !tab.has_space do return "", "", false
+	return string(tab.cached_key_buf[:tab.cached_key_len]), string(tab.cached_name_buf[:tab.cached_name_len]), true
+}
+
+@(private = "file")
+_ensure_auto_group :: proc(app: ^Term_App, key: string, name: string) -> u32 {
 	if g := tabs_feat.tabs_manager_find_auto_group_by_key(&app.tabs_mgr, key); g != nil do return g.id
 	gid, created := tabs_feat.tabs_manager_create_group(&app.tabs_mgr, _cut_utf8(name, tabs_feat.GROUP_NAME_MAX), .Auto, key)
 	return gid if created else 0
@@ -175,8 +201,17 @@ control_op_group_close :: proc(app: ^Term_App, gid: u32, gname: string, principa
 		if !ok do return false
 	}
 	target := g.id
-	for i := len(app.tabs_mgr.entries) - 1; i >= 0; i -= 1 {
-		if app.tabs_mgr.entries[i].group_id == target do control_detach_tab(app, i)
+	tab_ids := make([dynamic]u32, 0, len(app.tabs_mgr.entries), context.temp_allocator)
+	for &tab in app.tabs_mgr.entries {
+		if tab.group_id == target do append(&tab_ids, tab.id)
+	}
+	for tid in tab_ids {
+		for &tab, i in app.tabs_mgr.entries {
+			if tab.id == tid {
+				control_detach_tab(app, i)
+				break
+			}
+		}
 	}
 	_ = tabs_feat.tabs_manager_remove_group(&app.tabs_mgr, target)
 	tabs_feat.tabs_manager_reorder_group_adjacent(&app.tabs_mgr)

@@ -111,7 +111,9 @@ test_auto_grouping_by_project_and_manual_move_stays :: proc(t: ^testing.T) {
 	named, _ := tabs_feat.tabs_manager_create_group(&app.tabs_mgr, "work", .Named)
 	moved := app.tabs_mgr.entries[0].id
 	_ = tabs_feat.tabs_manager_assign_tab_group(&app.tabs_mgr, moved, named, true)
-	testing.expect(t, !app_sync_tabs_group(app), "auto-grouping leaves a manual tab alone")
+	testing.expect(t, app_sync_tabs_group(app), "leaving one auto tab dissolves its auto group")
+	testing.expect(t, !app_sync_tabs_group(app), "subsequent sync is a no-op")
+	testing.expect(t, tabs_feat.tabs_manager_find_group(&app.tabs_mgr, auto) == nil, "auto group removed")
 	testing.expect_value(t, tabs_feat.tabs_manager_tab_count_for_group(&app.tabs_mgr, named), 1)
 	testing.expect_value(t, _r22_calls, 4)
 
@@ -129,8 +131,55 @@ test_auto_grouping_by_project_and_manual_move_stays :: proc(t: ^testing.T) {
 	for i in 0..<len(t_long.cached_cwd_buf) do t_long.cached_cwd_buf[i] = 'a'
 	t_long.cached_cwd_len = len(t_long.cached_cwd_buf)
 	calls_before := _r22_calls
-	for _ in 0..<50 do _ = _auto_group_id(app, t_long)
+	for _ in 0..<50 do _, _, _ = _resolve_tab_project(app, t_long)
 	testing.expect(t, _r22_calls - calls_before <= 1, "long cwd resolves at most once")
+}
+
+@(test)
+test_auto_group_requires_at_least_two_tabs :: proc(t: ^testing.T) {
+	rel: Group_Rel
+	app := _group_test_app(&rel)
+	defer _group_test_app_free(app, &rel)
+	app.tabs_mgr.project_exists_proc = _r22_exists
+	app.tabs_mgr.project_realpath_proc = _r22_realpath
+
+	// One tab in a project -> no auto group.
+	_ = _group_add_tab(app, 1, "file:///usr/lib")
+	testing.expect(t, !app_sync_tabs_group(app), "single tab creates no group")
+	testing.expect_value(t, len(app.tabs_mgr.groups), 0)
+	testing.expect_value(t, app.tabs_mgr.entries[0].group_id, u32(0))
+
+	// Two tabs in different projects -> no auto group.
+	s2 := _group_add_tab(app, 2, "file:///usr/alt")
+	testing.expect(t, !app_sync_tabs_group(app), "tabs in different projects create no group")
+	testing.expect_value(t, len(app.tabs_mgr.groups), 0)
+	testing.expect_value(t, app.tabs_mgr.entries[0].group_id, u32(0))
+	testing.expect_value(t, app.tabs_mgr.entries[1].group_id, u32(0))
+
+	// Second tab enters the same project -> both in one auto group.
+	s2.cwd_len = copy(s2.cwd_buf[:], "file:///usr/lib")
+	testing.expect(t, app_sync_tabs_group(app), "second tab in same project creates auto group")
+	testing.expect_value(t, len(app.tabs_mgr.groups), 1)
+	gid := app.tabs_mgr.entries[0].group_id
+	testing.expect(t, gid > 0, "auto group assigned")
+	testing.expect_value(t, app.tabs_mgr.entries[1].group_id, gid)
+	testing.expect_value(t, tabs_feat.tabs_manager_tab_count_for_group(&app.tabs_mgr, gid), 2)
+
+	// Close one of the two -> remaining tab ungrouped, auto group removed.
+	testing.expect(t, tabs_feat.tabs_manager_close_tab(&app.tabs_mgr, 1), "close second tab")
+	testing.expect(t, app_sync_tabs_group(app), "closing second tab dissolves auto group")
+	testing.expect_value(t, len(app.tabs_mgr.groups), 0)
+	testing.expect_value(t, app.tabs_mgr.entries[0].group_id, u32(0))
+
+	// Manual tab + one auto tab of the same project -> no auto group.
+	_ = _group_add_tab(app, 3, "file:///usr/lib")
+	named, ok := tabs_feat.tabs_manager_create_group(&app.tabs_mgr, "work", .Named)
+	testing.expect(t, ok, "create named group")
+	testing.expect(t, tabs_feat.tabs_manager_assign_tab_group(&app.tabs_mgr, app.tabs_mgr.entries[0].id, named, true), "assign manual tab")
+	testing.expect(t, !app_sync_tabs_group(app), "manual tab does not count toward auto group")
+	testing.expect_value(t, len(app.tabs_mgr.groups), 1)
+	testing.expect_value(t, app.tabs_mgr.entries[0].group_id, named)
+	testing.expect_value(t, app.tabs_mgr.entries[1].group_id, u32(0))
 }
 
 @(test)
