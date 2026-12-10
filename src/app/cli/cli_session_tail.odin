@@ -118,7 +118,7 @@ _check_initial :: proc(
 		_print_rows(snap.screen, opts)
 		return _report_early_exit(opts, snap.exit_code), true
 	}
-	return 0, false
+	return EXIT_OK, false
 }
 
 @(private = "file")
@@ -133,12 +133,12 @@ _check_loop_timers :: proc(
 	}
 	if cond, idle_met := _check_idle_cond(opts, last_activity); idle_met {
 		_report_until(opts, cond.raw, 0, false)
-		return 0, true
+		return EXIT_OK, true
 	}
 	if c, missing := _check_missing_osc133(opts, snap, start); missing {
 		return c, true
 	}
-	return 0, false
+	return EXIT_OK, false
 }
 
 @(private = "package")
@@ -147,11 +147,11 @@ _check_missing_osc133 :: proc(
 	snap: ^proto.Snapshot,
 	start: time.Time,
 ) -> (code: int, missing: bool) {
-	if !_read_has_cond(opts, .Prompt) || opts.timeout_sec > 0 do return 0, false
-	if snap.source != .Pgrp do return 0, false
-	if time.duration_seconds(time.since(start)) < OSC133_STARTUP_GRACE_SEC do return 0, false
+	if !_read_has_cond(opts, .Prompt) || opts.timeout_sec > 0 do return EXIT_OK, false
+	if snap.source != .Pgrp do return EXIT_OK, false
+	if time.duration_seconds(time.since(start)) < OSC133_STARTUP_GRACE_SEC do return EXIT_OK, false
 	fmt.eprintfln("term: session %d does not mark commands (OSC 133)", opts.id)
-	return 1, true
+	return EXIT_ERROR, true
 }
 
 @(private = "file")
@@ -159,15 +159,15 @@ _check_tail_timeout :: proc(
 	opts: Cli_Read_Options,
 	start: time.Time,
 ) -> (code: int, timed_out: bool) {
-	if opts.timeout_sec <= 0 do return 0, false
+	if opts.timeout_sec <= 0 do return EXIT_OK, false
 	if time.duration_seconds(time.since(start)) >= opts.timeout_sec {
 		fmt.eprintfln(
 			"term: timed out after %vs waiting for %s",
 			opts.timeout_sec, _read_conds_summary(opts),
 		)
-		return 3, true
+		return EXIT_TIMEOUT, true
 	}
-	return 0, false
+	return EXIT_OK, false
 }
 
 @(private = "file")
@@ -214,7 +214,7 @@ _handle_tail_exited :: proc(
 	}
 	if cond, has_exit := _read_find_cond(opts, .Exit); has_exit {
 		_report_until(opts, cond.raw, exit_code, true)
-		return 0
+		return EXIT_OK
 	}
 	return _report_early_exit(opts, exit_code)
 }
@@ -230,5 +230,5 @@ _process_tail_update :: proc(
 		_report_until(opts, m.cond.raw, m.exit_code, m.has_exit)
 		return m.cli_exit_code, true
 	}
-	return 0, false
+	return EXIT_OK, false
 }

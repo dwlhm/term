@@ -35,7 +35,7 @@ _queue_list :: proc(args: []string) -> int {
 	if err := proto.session_open(&c, .Cli, false); err.kind != .None do return _queue_fail(err)
 	defer plat_ipc.client_close(&c)
 	sid, sid_ok := _queue_self_or_arg(&c, a.words[:])
-	if !sid_ok do return 2
+	if !sid_ok do return EXIT_USAGE
 	b: [16]u8
 	w := plat_ipc.wire_writer(b[:])
 	proto.enc_queue_list_req(&w, {
@@ -44,15 +44,15 @@ _queue_list :: proc(args: []string) -> int {
 		filter_urgency = u8(a.urgency) if .Urgency in a.set else 0,
 	})
 	answer, code := _queue_call_on(&c, proto.MSG_QUEUE_LIST, plat_ipc.wire_bytes_written(&w))
-	if code != 0 do return code
+	if code != EXIT_OK do return code
 	r := plat_ipc.wire_reader(answer)
 	res := proto.dec_queue_list_res(&r, context.temp_allocator)
 	if !plat_ipc.wr_done(&r) {
 		fmt.eprintln("termctl: malformed queue list answer")
-		return 1
+		return EXIT_ERROR
 	}
 	_print_queue_list(res, .Json in a.set)
-	return 0
+	return EXIT_OK
 }
 
 @(private = "file")
@@ -62,20 +62,20 @@ _queue_show :: proc(args: []string) -> int {
 	tid, parsed := proto.queue_parse_task_id(a.words[0])
 	if !parsed do return _queue_bad("queue show", "expected <session>#<seq>")
 	since, sok := _resolve_since(tid, a)
-	if !sok do return 2
+	if !sok do return EXIT_USAGE
 	b: [16]u8
 	w := plat_ipc.wire_writer(b[:])
 	proto.enc_queue_show_req(&w, {session = tid.session, seq = tid.seq, since_msg = since})
 	answer, code := _queue_call(proto.MSG_QUEUE_SHOW, plat_ipc.wire_bytes_written(&w))
-	if code != 0 do return code
+	if code != EXIT_OK do return code
 	r := plat_ipc.wire_reader(answer)
 	res := proto.dec_queue_show_res(&r, context.temp_allocator)
 	if !plat_ipc.wr_done(&r) {
 		fmt.eprintln("termctl: malformed queue show answer")
-		return 1
+		return EXIT_ERROR
 	}
 	_print_queue_show(res, .Json in a.set)
-	return 0
+	return EXIT_OK
 }
 
 @(private = "file")
@@ -99,7 +99,7 @@ _queue_claim :: proc(args: []string) -> int {
 		req.session, req.seq = tid.session, tid.seq
 	} else {
 		sid, sid_ok := _queue_self_or_arg(&c, a.words[:])
-		if !sid_ok do return 2
+		if !sid_ok do return EXIT_USAGE
 		req.session = sid
 	}
 	b: [32]u8
@@ -107,15 +107,15 @@ _queue_claim :: proc(args: []string) -> int {
 	proto.enc_queue_claim_req(&w, req)
 	wait := _claim_wait_dur(req)
 	answer, code := _queue_call_on(&c, proto.MSG_QUEUE_CLAIM, plat_ipc.wire_bytes_written(&w), wait)
-	if code != 0 do return code
+	if code != EXIT_OK do return code
 	r := plat_ipc.wire_reader(answer)
 	res := proto.dec_queue_claim_res(&r, context.temp_allocator)
 	if !plat_ipc.wr_done(&r) {
 		fmt.eprintln("termctl: malformed queue claim answer")
-		return 1
+		return EXIT_ERROR
 	}
 	_print_queue_claim(res.tasks, .Max in a.set, .Json in a.set)
-	return 0
+	return EXIT_OK
 }
 
 @(private = "file")
@@ -128,9 +128,9 @@ _queue_release :: proc(args: []string) -> int {
 	b: [16]u8
 	w := plat_ipc.wire_writer(b[:])
 	proto.enc_queue_release_req(&w, {session = tid.session, seq = tid.seq, worker_session = wsid})
-	if _, code := _queue_call(proto.MSG_QUEUE_RELEASE, plat_ipc.wire_bytes_written(&w)); code != 0 do return code
+	if _, code := _queue_call(proto.MSG_QUEUE_RELEASE, plat_ipc.wire_bytes_written(&w)); code != EXIT_OK do return code
 	_print_queue_release(tid, .Json in a.set)
-	return 0
+	return EXIT_OK
 }
 
 @(private = "file")
@@ -140,19 +140,19 @@ _queue_wait :: proc(args: []string) -> int {
 	tid, parsed := proto.queue_parse_task_id(a.words[0])
 	if !parsed do return _queue_bad("queue wait", "expected <session>#<seq>")
 	since, sok := _resolve_since(tid, a)
-	if !sok do return 2
+	if !sok do return EXIT_USAGE
 	wf := a.wait_for if .For in a.set else .Done
 	b: [32]u8
 	w := plat_ipc.wire_writer(b[:])
 	proto.enc_queue_wait_req(&w, {session = tid.session, seq = tid.seq, since_msg = since, timeout_ms = a.timeout_ms, wait_for = wf})
 	wait := time.Duration(a.timeout_ms) * time.Millisecond + QUEUE_GRACE_MS * time.Millisecond if a.timeout_ms > 0 else plat_ipc.WAIT_FOREVER
 	answer, code := _queue_call(proto.MSG_QUEUE_WAIT, plat_ipc.wire_bytes_written(&w), wait)
-	if code != 0 do return code
+	if code != EXIT_OK do return code
 	r := plat_ipc.wire_reader(answer)
 	res := proto.dec_queue_wait_res(&r)
 	if !plat_ipc.wr_done(&r) {
 		fmt.eprintln("termctl: malformed queue wait answer")
-		return 1
+		return EXIT_ERROR
 	}
 	_print_queue_wait(res, .Json in a.set)
 	return _wait_exit_code(res.task, wf)
@@ -169,13 +169,13 @@ _queue_set :: proc(args: []string) -> int {
 	if err := proto.session_open(&c, .Cli, false); err.kind != .None do return _queue_fail(err)
 	defer plat_ipc.client_close(&c)
 	sid, sid_ok := _queue_self_or_arg(&c, a.words[:])
-	if !sid_ok do return 2
+	if !sid_ok do return EXIT_USAGE
 	b: [16]u8
 	w := plat_ipc.wire_writer(b[:])
 	proto.enc_queue_set_req(&w, {session = sid, max_claim = a.max_claim, cap = a.cap})
-	if _, code := _queue_call_on(&c, proto.MSG_QUEUE_SET, plat_ipc.wire_bytes_written(&w)); code != 0 do return code
+	if _, code := _queue_call_on(&c, proto.MSG_QUEUE_SET, plat_ipc.wire_bytes_written(&w)); code != EXIT_OK do return code
 	_print_queue_set(sid, a.max_claim, a.cap, .Json in a.set)
-	return 0
+	return EXIT_OK
 }
 
 @(private = "file")
@@ -199,23 +199,23 @@ _claim_wait_dur :: proc(req: proto.Queue_Claim_Request) -> time.Duration {
 @(private = "file")
 _wait_exit_code :: proc(t: proto.Queue_Task_Summary, wf: proto.Queue_Wait_For) -> int {
 	switch t.state {
-	case .Done:      return 0 if t.done_result == .Ok else 1
-	case .Cancelled: return 1
-	case .Timeout:   return AGENT_EXIT_TIMEOUT
+	case .Done:      return EXIT_OK if t.done_result == .Ok else EXIT_ERROR
+	case .Cancelled: return EXIT_ERROR
+	case .Timeout:   return EXIT_TIMEOUT
 	case .Pending, .Claimed:
-		return 0 if wf == .Reply else 1
+		return EXIT_OK if wf == .Reply else EXIT_ERROR
 	}
-	return 1
+	return EXIT_ERROR
 }
 
 @(private = "file")
 _queue_usage :: proc() -> int {
 	_ = app_session_usage("queue")
-	return 2
+	return EXIT_USAGE
 }
 
 @(private = "file")
 _queue_bad :: proc(verb, msg: string) -> int {
 	fmt.eprintfln("termctl %s: %s", verb, msg)
-	return 2
+	return EXIT_USAGE
 }

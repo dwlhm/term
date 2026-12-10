@@ -17,35 +17,35 @@ Grant_Session_List :: proc(data: rawptr) -> (ids: []u32, code: int)
 app_cli_grant_link :: proc(p: Grant_Allow_Parse, ask: Grant_Auth, ask_data: rawptr, list: Grant_Session_List, list_data: rawptr) -> int {
 	if problem := _grant_link_args_problem(p); problem != "" {
 		fmt.eprintfln("termd grant allow: %s", problem)
-		return 2
+		return EXIT_USAGE
 	}
 	path, ok := grant_path(p.name)
-	if !ok do return 2
+	if !ok do return EXIT_USAGE
 	if !os.exists(path) {
 		fmt.eprintfln("termd grant allow: %s: grant not found (Not_Found); create it first with --class", p.name)
-		return 1
+		return EXIT_ERROR
 	}
 	src, read_ok := _grant_link_read(path)
-	if !read_ok do return 2
+	if !read_ok do return EXIT_USAGE
 	c, deadline, eval_ok := _grant_link_eval(src, path)
-	if !eval_ok do return 2
+	if !eval_ok do return EXIT_USAGE
 	add := len(p.sessions) > 0
 	requested := p.sessions if add else p.unlink_sessions
 	ids, code := list(list_data)
-	if code != 0 {
+	if code != EXIT_OK {
 		fmt.eprintln("termd grant allow: cannot list owner sessions (core unavailable)")
-		return 1
+		return EXIT_ERROR
 	}
-	if !_grant_link_known(ids, requested) do return 1
-	if !add && !_grant_link_narrowable(c) do return 1
+	if !_grant_link_known(ids, requested) do return EXIT_ERROR
+	if !add && !_grant_link_narrowable(c) do return EXIT_ERROR
 	linked := _grant_linked_source(c, deadline, requested, add)
-	if code = _grant_link_auth(p.name, add, ask, ask_data); code != 0 do return code
+	if code = _grant_link_auth(p.name, add, ask, ask_data); code != EXIT_OK do return code
 	if !grant_write(path, linked) {
 		fmt.eprintfln("termd grant allow: cannot write %s", path)
-		return 1
+		return EXIT_ERROR
 	}
 	fmt.printfln("%s (%s)", path, _grant_expiry_text(deadline))
-	return 0
+	return EXIT_OK
 }
 
 @(private = "file")
@@ -107,13 +107,13 @@ _grant_link_narrowable :: proc(c: proto.Contract) -> bool {
 
 @(private = "file")
 _grant_link_auth :: proc(name: string, add: bool, ask: Grant_Auth, data: rawptr) -> int {
-	if !add do return 0
+	if !add do return EXIT_OK
 	_, err := ask(fmt.tprintf("termd grant allow %s --session", name), posix.STDIN_FILENO, data)
 	if err != .None {
 		fmt.eprintfln("termd grant allow: Auth_Failed (%s)", _grant_auth_text(err))
-		return 5
+		return EXIT_REJECTED
 	}
-	return 0
+	return EXIT_OK
 }
 
 @(private = "file")
@@ -232,14 +232,14 @@ grant_linked_sessions :: proc(c: proto.Contract, allocator := context.temp_alloc
 _grant_core_sessions :: proc(data: rawptr) -> (ids: []u32, code: int) {
 	_ = data
 	body, call_code := app_agent_call(proto.MSG_LIST, nil)
-	if call_code != 0 do return nil, 1
+	if call_code != 0 do return nil, EXIT_ERROR
 	r := plat_ipc.wire_reader(body)
 	n := int(plat_ipc.wr_u32(&r))
-	if !r.ok || n < 0 || n > 4096 do return nil, 1
+	if !r.ok || n < 0 || n > 4096 do return nil, EXIT_ERROR
 	ids = make([]u32, n, context.temp_allocator)
 	for i in 0 ..< n {
 		ids[i] = proto.dec_row(&r).id
 	}
-	if !r.ok do return nil, 1
-	return ids, 0
+	if !r.ok do return nil, EXIT_ERROR
+	return ids, EXIT_OK
 }

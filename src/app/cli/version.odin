@@ -6,5 +6,5 @@ import vt "../../../packages/vt"
 // print_version is what `--version` prints, the same in every binary.
 print_version :: proc() -> int {
 	fmt.printfln("Term %s", vt.VERSION)
-	return 0
+	return EXIT_OK
 }

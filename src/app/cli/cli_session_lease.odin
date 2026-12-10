@@ -112,7 +112,7 @@ app_cli_session_lease :: proc(args: []string) -> int {
 	opts, ok := app_cli_parse_lease(args)
 	if !ok {
 		fmt.eprintln(opts.err_msg)
-		return 2
+		return EXIT_USAGE
 	}
 
 	c: plat_ipc.Client
@@ -123,7 +123,7 @@ app_cli_session_lease :: proc(args: []string) -> int {
 
 	if len(opts.ref) > 0 {
 		id, rerr := app_session_ref(&c, opts.ref)
-		if rerr.code != 0 do return app_session_ref_fail(rerr)
+		if rerr.code != EXIT_OK do return app_session_ref_fail(rerr)
 		opts.id = id
 	}
 	owner := fmt.tprintf("termctl:%d", os.get_pid())
@@ -139,7 +139,7 @@ app_cli_session_lease :: proc(args: []string) -> int {
 
 	_lease_install_signals()
 	ended_by_core, code := _lease_event_loop(&c, opts)
-	if !ended_by_core && code == 0 {
+	if !ended_by_core && code == EXIT_OK {
 		_ = api.api_lease_release(&c, opts.id, true, 2 * time.Second)
 	}
 	return code
@@ -158,13 +158,13 @@ _lease_event_loop :: proc(c: ^plat_ipc.Client, opts: Cli_Lease_Options) -> (ende
 	watch_stdin := _lease_stdin_watchable()
 	for !intrinsics.atomic_load(&_lease_stop) {
 		pfd, due, ok := plat_ipc.client_pollfd(c)
-		if !ok do return false, 2
-		if _lease_poll_step(pfd, due, watch_stdin) do return false, 0
-		if intrinsics.atomic_load(&_lease_stop) do return false, 0
+		if !ok do return false, EXIT_USAGE
+		if _lease_poll_step(pfd, due, watch_stdin) do return false, EXIT_OK
+		if intrinsics.atomic_load(&_lease_stop) do return false, EXIT_OK
 		done, ended, dcode := _lease_drain(c, opts)
 		if done do return ended, dcode
 	}
-	return false, 0
+	return false, EXIT_OK
 }
 
 @(private = "file")
@@ -188,8 +188,8 @@ _lease_drain :: proc(c: ^plat_ipc.Client, opts: Cli_Lease_Options) -> (done, end
 	for {
 		ev, err := plat_ipc.client_poll(c, plat_ipc.NO_WAIT)
 		#partial switch err.kind {
-		case .Timeout:     return false, false, 0
-		case .Interrupted: return true, false, 0
+		case .Timeout:     return false, false, EXIT_OK
+		case .Interrupted: return true, false, EXIT_OK
 		case .None:
 		case:              return true, true, _lease_fail_exit(err)
 		}
@@ -199,7 +199,7 @@ _lease_drain :: proc(c: ^plat_ipc.Client, opts: Cli_Lease_Options) -> (done, end
 		lev := proto.dec_lease_event(&r)
 		if !r.ok || lev.id != opts.id do continue
 		_lease_print_event(lev, opts.as_json)
-		if lev.kind != .Human do return true, true, 0
+		if lev.kind != .Human do return true, true, EXIT_OK
 	}
 }
 

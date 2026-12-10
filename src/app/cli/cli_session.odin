@@ -62,13 +62,13 @@ cli_finish_json :: proc(seq: u32, status: proto.Finish_Status, has_code: bool, c
 
 app_cli_session_ls :: proc(args: []string) -> int {
 	as_json, ok := _ls_parse_args(args)
-	if !ok do return 1
+	if !ok do return EXIT_ERROR
 
 	c: plat_ipc.Client
 	if err := api.api_open(&c, false); err.kind == .No_Server {
 		if as_json do fmt.println("[]")
 		else do _print_empty_header()
-		return 0
+		return EXIT_OK
 	} else if err.kind != .None {
 		return app_fail(err)
 	}
@@ -79,7 +79,7 @@ app_cli_session_ls :: proc(args: []string) -> int {
 
 	if as_json do _cli_print_json(rows)
 	else do _cli_print_sessions(rows)
-	return 0
+	return EXIT_OK
 }
 
 @(private = "file")

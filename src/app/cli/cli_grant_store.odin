@@ -85,17 +85,17 @@ grant_remove :: proc(name: string) -> int {
 	path, ok := grant_path(name)
 	if !ok {
 		fmt.eprintfln("termd grant remove: %s", grant_name_problem(name))
-		return 2
+		return EXIT_USAGE
 	}
 	if !os.exists(path) {
 		fmt.eprintfln("termd grant remove: %s: not found", name)
-		return 1
+		return EXIT_ERROR
 	}
 	if os.remove(path) != nil {
 		fmt.eprintfln("termd grant remove: cannot remove %s", path)
-		return 1
+		return EXIT_ERROR
 	}
-	return 0
+	return EXIT_OK
 }
 
 grant_list :: proc(allocator := context.temp_allocator) -> []Grant_Entry {

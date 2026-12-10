@@ -13,26 +13,26 @@ import plat_ipc "../../../packages/ipc"
 
 app_cli_session_tell :: proc(args: []string) -> int {
 	a, ok := _queue_parse("tell", args, {.Json, .Urgency, .Timeout, .Done, .Cancel})
-	if !ok do return 2
+	if !ok do return EXIT_USAGE
 	if .Done in a.set && .Cancel in a.set do return _tell_bad("cannot combine --done and --cancel")
 	c: plat_ipc.Client
 	if err := proto.session_open(&c, .Cli, false); err.kind != .None do return _queue_fail(err)
 	defer plat_ipc.client_close(&c)
 	req, valid := _build_tell_req(&c, a)
-	if !valid do return 2
+	if !valid do return EXIT_USAGE
 	msg := make([]u8, len(req.text) + 64, context.temp_allocator)
 	w := plat_ipc.wire_writer(msg)
 	proto.enc_queue_tell_req(&w, req)
 	answer, code := _queue_call_on(&c, proto.MSG_TELL, plat_ipc.wire_bytes_written(&w))
-	if code != 0 do return code
+	if code != EXIT_OK do return code
 	r := plat_ipc.wire_reader(answer)
 	res := proto.dec_queue_tell_res(&r)
 	if !plat_ipc.wr_done(&r) {
 		fmt.eprintln("termctl: malformed tell answer from core")
-		return 1
+		return EXIT_ERROR
 	}
 	_print_tell_res(res, req.action, .Json in a.set)
-	return 0
+	return EXIT_OK
 }
 
 @(private = "file")
@@ -114,7 +114,7 @@ _build_tell_create_or_reply :: proc(c: ^plat_ipc.Client, a: Queue_Args, from: u3
 		return {session = tid.session, seq = tid.seq, from = from, action = .Reply, text = text}, true
 	}
 	sid, err := app_session_ref(c, a.words[0])
-	if err.code != 0 {
+	if err.code != EXIT_OK {
 		_ = app_session_ref_fail(err)
 		return {}, false
 	}
@@ -125,5 +125,5 @@ _build_tell_create_or_reply :: proc(c: ^plat_ipc.Client, a: Queue_Args, from: u3
 @(private = "file")
 _tell_bad :: proc(msg: string) -> int {
 	fmt.eprintfln("termctl tell: %s", msg)
-	return 2
+	return EXIT_USAGE
 }

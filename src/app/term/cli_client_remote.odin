@@ -18,6 +18,7 @@ import "core:sys/posix"
 import "core:time"
 import decimal "../../../packages/decimal"
 import api "../../features/session_api"
+import cli "../cli"
 
 REMOTE_READY_WAIT :: 20 * time.Second
 
@@ -66,12 +67,12 @@ _client_attach_remote :: proc(scheme, target: string, args: []string) -> int {
 			id = a
 		} else {
 			fmt.eprintln(APP_CLIENT_USAGE)
-			return 1
+			return cli.EXIT_ERROR
 		}
 	}
 	if id == "" {
 		fmt.eprintln(APP_CLIENT_USAGE)
-		return 1
+		return cli.EXIT_ERROR
 	}
 	if os.get_env("SSH_TTY", context.temp_allocator) != "" && posix.isatty(0) do tty = true
 	exe, _ := os.get_executable_path(context.temp_allocator)
@@ -97,7 +98,7 @@ _client_connect :: proc(args: []string) -> int {
 @(private = "file")
 _connect_usage :: proc() -> int {
 	fmt.eprintln("usage: term client connect <scheme>:<target> [-- <command…>]   (e.g. ssh:server; default: $SHELL)")
-	return 1
+	return cli.EXIT_ERROR
 }
 
 // remote_run runs cmd against the other machine; its exit code (1: the
@@ -106,30 +107,30 @@ remote_run :: proc(scheme, target: string, cmd: []string) -> int {
 	helper := _on_path(fmt.tprintf("term-adapter-%s", scheme))
 	if helper == "" {
 		fmt.eprintfln("term: no term-adapter-%s on PATH (the helper for %s: targets)", scheme, scheme)
-		return 1
+		return cli.EXIT_ERROR
 	}
 	_remote_signals()
 	dir := _remote_dir()
 	if dir == "" {
 		fmt.eprintln("term: cannot make a private dir for the connection")
-		return 1
+		return cli.EXIT_ERROR
 	}
 	defer _remote_dir_remove(dir)
 	h, err := os.process_start({command = {helper, "connect", target, dir}, stdin = os.stdin, stdout = os.stderr, stderr = os.stderr})
 	if err != nil {
 		fmt.eprintfln("term: cannot run %s: %v", helper, err)
-		return 1
+		return cli.EXIT_ERROR
 	}
 	defer _stop(h)
 	if !_wait_ready(h, dir) {
 		fmt.eprintfln("term: %s could not connect to %s", filepath.base(helper), target)
-		return 1
+		return cli.EXIT_ERROR
 	}
 	env := _remote_env(dir)
 	child, cerr := os.process_start({command = cmd, env = env, stdin = os.stdin, stdout = os.stdout, stderr = os.stderr})
 	if cerr != nil {
 		fmt.eprintfln("term: cannot run %s: %v", cmd[0], cerr)
-		return 1
+		return cli.EXIT_ERROR
 	}
 	return _run_while(child, h, target)
 }
@@ -144,7 +145,7 @@ _run_while :: proc(child, helper: os.Process, target: string) -> int {
 			fmt.eprintfln("term: the connection to %s ended", target)
 			_ = posix.kill(posix.pid_t(child.pid), .SIGHUP)
 			_, _ = os.process_wait(child)
-			return 1
+			return cli.EXIT_ERROR
 		}
 	}
 }

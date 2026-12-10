@@ -17,31 +17,31 @@ Session_Ref_Error :: struct {
 
 app_session_ref :: proc(c: ^plat_ipc.Client, ref: string) -> (id: u32, err: Session_Ref_Error) {
 	if v, is_id := api.api_parse_id(ref); is_id do return v, {}
-	if _is_numeric(ref) do return 0, {msg = "not a session id", code = 1}
+	if _is_numeric(ref) do return 0, {msg = "not a session id", code = EXIT_ERROR}
 	rows, call_err := api.api_ls(c, context.temp_allocator)
 	if call_err.kind != .None {
-		return 0, {msg = proto.error_text(call_err), code = 2}
+		return 0, {msg = proto.error_text(call_err), code = EXIT_USAGE}
 	}
 	return session_ref_from_rows(rows, ref)
 }
 
 session_ref_from_rows :: proc(rows: []proto.Session_Row, ref: string) -> (id: u32, err: Session_Ref_Error) {
 	if v, is_id := api.api_parse_id(ref); is_id do return v, {}
-	if _is_numeric(ref) do return 0, {msg = "not a session id", code = 1}
+	if _is_numeric(ref) do return 0, {msg = "not a session id", code = EXIT_ERROR}
 
 	// A live session wins over exited ones of the same name: the core keeps
 	// names unique only among live sessions.
 	matches := _named(rows, ref, live = true)
 	if len(matches) == 0 do matches = _named(rows, ref, live = false)
 	if len(matches) == 0 {
-		return 0, {msg = fmt.tprintf("no session named %s", ref), code = 1}
+		return 0, {msg = fmt.tprintf("no session named %s", ref), code = EXIT_ERROR}
 	}
 	if len(matches) > 1 {
 		slice.sort(matches[:])
 		return 0, {msg = fmt.tprintf(
 			"name %s matches sessions %s — use the id",
 			ref, _session_ids_text(matches[:]),
-		), code = 2}
+		), code = EXIT_USAGE}
 	}
 	return matches[0], {}
 }
@@ -54,11 +54,11 @@ app_session_ref_fail :: proc(err: Session_Ref_Error) -> int {
 // app_session_ref_cli is for verbs that have no core client open yet.
 app_session_ref_cli :: proc(ref: string) -> (id: u32, code: int) {
 	c: plat_ipc.Client
-	if code = app_agent_open(&c, false); code != 0 do return
+	if code = app_agent_open(&c, false); code != EXIT_OK do return
 	defer plat_ipc.client_close(&c)
 	resolved, err := app_session_ref(&c, ref)
-	if err.code != 0 do return 0, app_session_ref_fail(err)
-	return resolved, 0
+	if err.code != EXIT_OK do return 0, app_session_ref_fail(err)
+	return resolved, EXIT_OK
 }
 
 @(private = "file")

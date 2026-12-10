@@ -25,20 +25,20 @@ Grant_Log_Opts :: struct {
 @(private)
 _client_grant_log :: proc(args: []string) -> int {
 	opts, ok := _grant_log_opts(args)
-	if !ok do return 2
+	if !ok do return EXIT_USAGE
 	if opts.help {
 		fmt.printfln("%s\n\nShow grant audit log entries (default last 50).", GRANT_LOG_USAGE)
-		return 0
+		return EXIT_OK
 	}
 	lines, code := _audit_lines(opts.limit)
-	if code != 0 do return code
+	if code != EXIT_OK do return code
 	if len(lines) == 0 {
 		fmt.println("no audit entries")
-		return 0
+		return EXIT_OK
 	}
 	if !opts.json do fmt.println(GRANT_LOG_HEAD)
 	for line in lines do fmt.println(line if opts.json else _audit_row(line))
-	return 0
+	return EXIT_OK
 }
 
 @(private)
@@ -70,13 +70,13 @@ _grant_log_opts :: proc(args: []string) -> (o: Grant_Log_Opts, ok: bool) {
 _audit_lines :: proc(limit: int) -> (lines: []string, code: int) {
 	buf: [512]u8
 	path := proto.log_path(buf[:], proto.AUDIT_LOG)
-	if posix.access(strings.clone_to_cstring(path, context.temp_allocator), {}) != .OK do return nil, 0
+	if posix.access(strings.clone_to_cstring(path, context.temp_allocator), {}) != .OK do return nil, EXIT_OK
 	data, err := os.read_entire_file(path, context.temp_allocator)
 	if err != nil {
 		fmt.eprintfln("termd grant log: cannot read %s", path)
-		return nil, 1
+		return nil, EXIT_ERROR
 	}
-	return _audit_tail(string(data), limit), 0
+	return _audit_tail(string(data), limit), EXIT_OK
 }
 
 @(private)

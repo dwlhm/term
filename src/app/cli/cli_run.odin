@@ -13,18 +13,18 @@ RUN_USAGE :: "usage: termctl run <program | file.lua> [args…]"
 app_cli_run :: proc(args: []string) -> int {
 	if len(args) == 0 {
 		fmt.eprintln(RUN_USAGE)
-		return 2
+		return EXIT_USAGE
 	}
 	if args[0] == "-h" || args[0] == "--help" {
 		fmt.println(RUN_USAGE)
 		fmt.println("\nRuns a Lua file that returns term.program{…}. A name is looked up as\n<name>.lua in ./.term/programs, then ~/.config/term/programs.\n`termctl run <program> --help` shows its arguments; `termctl program ls` lists them.")
-		return 0
+		return EXIT_OK
 	}
 	opts := program_run_opts()
 	path, found := program.program_resolve(args[0], opts)
 	if !found {
 		fmt.eprintfln("termctl run: no program '%s' (termctl program ls lists them)", args[0])
-		return 2
+		return EXIT_USAGE
 	}
 	return program.program_run(path, args[1:], opts)
 }

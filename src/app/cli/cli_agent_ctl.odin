@@ -17,7 +17,7 @@ app_cli_agent_signal :: proc(id: u32, args: []string) -> int {
 	sig, ok := app_cli_parse_signal(args[0] if len(args) == 1 else "")
 	if !ok {
 		fmt.eprintln("unknown signal")
-		return 1
+		return EXIT_ERROR
 	}
 	c: plat_ipc.Client
 	if err := api.api_open(&c, false); err.kind != .None {
@@ -31,7 +31,7 @@ app_cli_agent_resize :: proc(id: u32, args: []string) -> int {
 	size, ok := app_cli_parse_size(args[0] if len(args) == 1 else "")
 	if !ok {
 		fmt.eprintln("size is COLSxROWS within 2x1..1000x500")
-		return 1
+		return EXIT_ERROR
 	}
 	c: plat_ipc.Client
 	if err := api.api_open(&c, false); err.kind != .None {

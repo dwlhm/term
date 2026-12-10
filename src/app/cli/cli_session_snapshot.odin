@@ -18,40 +18,40 @@ app_cli_session_snapshot :: proc(args: []string) -> int {
 	id, history, ref, as_json, save, ok := _parse_snapshot_args(args)
 	if !ok {
 		fmt.eprintln("usage: termctl snapshot <id|name> [-n lines] [--json] [--save file]")
-		return 1
+		return EXIT_ERROR
 	}
 	c: plat_ipc.Client
 	if err := proto.session_open(&c, .Cli, false); err.kind != .None do return app_fail(err)
 	defer plat_ipc.client_close(&c)
 	if len(ref) > 0 {
 		resolved, rerr := app_session_ref(&c, ref)
-		if rerr.code != 0 do return app_session_ref_fail(rerr)
+		if rerr.code != EXIT_OK do return app_session_ref_fail(rerr)
 		id = resolved
 	}
 	b: [16]u8
 	w := plat_ipc.wire_writer(b[:])
 	proto.enc_snapshot_req(&w, {id = id, history = history, since = -1})
 	answer, code := app_agent_call_on(&c, proto.MSG_SNAPSHOT, plat_ipc.wire_bytes_written(&w))
-	if code != 0 do return code
+	if code != EXIT_OK do return code
 	r := plat_ipc.wire_reader(answer)
 	snap := proto.dec_snapshot(&r, context.temp_allocator)
 	if !plat_ipc.wr_done(&r) {
 		fmt.eprintln("term: malformed snapshot from core")
-		return 1
+		return EXIT_ERROR
 	}
 	if as_json || len(save) > 0 {
 		data, err := json.marshal(snap, {use_enum_names = true}, context.temp_allocator)
-		if err != nil do return 1
+		if err != nil do return EXIT_ERROR
 		if len(save) > 0 && os.write_entire_file(save, data) != nil {
 			fmt.eprintfln("term: cannot write %s", save)
-			return 1
+			return EXIT_ERROR
 		}
 		if as_json do fmt.println(string(data))
 		if !as_json do fmt.printfln("saved %s", save)
-		return 0
+		return EXIT_OK
 	}
 	_print_snapshot(snap)
-	return 0
+	return EXIT_OK
 }
 
 @(private = "file")

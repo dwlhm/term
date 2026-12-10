@@ -172,7 +172,7 @@ app_cli_session_mouse :: proc(args: []string) -> int {
 	opts, ok := app_cli_parse_mouse(args)
 	if !ok {
 		fmt.eprintln(opts.err_msg)
-		return 2
+		return EXIT_USAGE
 	}
 
 	c: plat_ipc.Client
@@ -183,15 +183,15 @@ app_cli_session_mouse :: proc(args: []string) -> int {
 
 	if len(opts.ref) > 0 {
 		id, rerr := app_session_ref(&c, opts.ref)
-		if rerr.code != 0 do return app_session_ref_fail(rerr)
+		if rerr.code != EXIT_OK do return app_session_ref_fail(rerr)
 		opts.id = id
 	}
 	gen, code := _mouse_send(&c, opts)
-	if code != 0 do return code
+	if code != EXIT_OK do return code
 	if opts.as_json {
 		fmt.printfln("{{\"session\":%d,\"gen\":%d}}", opts.id, gen)
 	}
-	return 0
+	return EXIT_OK
 }
 
 @(private = "file")
@@ -206,15 +206,15 @@ _mouse_send :: proc(c: ^plat_ipc.Client, opts: Cli_Mouse_Options) -> (u64, int) 
 		gen, err := api.api_act_mouse(c, opts.id, m)
 		// The core says why a wheel went nowhere (a view scroll, ?1007 l).
 		if err.kind != .None do return 0, _act_cli_fail_exit(err, "")
-		return gen, 0
+		return gen, EXIT_OK
 	}
 	press := proto.Act_Mouse{kind = 0, button = opts.button, col = opts.col, row = opts.row}
 	gen, err := api.api_act_mouse(c, opts.id, press)
 	if err.kind != .None do return 0, _mouse_fail_exit(err)
 	rel := proto.Act_Mouse{kind = 1, button = opts.button, col = opts.col, row = opts.row}
 	gen2, rel_err := api.api_act_mouse(c, opts.id, rel)
-	if rel_err.kind == .None do return gen2, 0
-	if rel_err.kind == .Failed && proto.Fail_Code(rel_err.code) == .Unsupported do return gen, 0
+	if rel_err.kind == .None do return gen2, EXIT_OK
+	if rel_err.kind == .Failed && proto.Fail_Code(rel_err.code) == .Unsupported do return gen, EXIT_OK
 	return 0, _mouse_fail_exit(rel_err)
 }
 
@@ -226,28 +226,28 @@ _mouse_fail_exit :: proc(err: plat_ipc.Error) -> int {
 @(private = "package")
 _act_cli_fail_exit :: proc(err: plat_ipc.Error, unsupported_msg: string) -> int {
 	#partial switch err.kind {
-	case .None:        return 0
-	case .Interrupted: return 130
+	case .None:        return EXIT_OK
+	case .Interrupted: return EXIT_INTERRUPTED
 	case .No_Server:
 		fmt.eprintln("termctl: no session is running")
-		return 2
+		return EXIT_USAGE
 	case .Closed:
 		fmt.eprintln("termctl: the session core went away")
-		return 2
+		return EXIT_USAGE
 	}
 	if len(unsupported_msg) > 0 && err.kind == .Failed && proto.Fail_Code(err.code) == .Unsupported {
 		fmt.eprintfln("termctl: %s", unsupported_msg)
-		return 5
+		return EXIT_REJECTED
 	}
 	fmt.eprintfln("termctl: %s", proto.error_text(err))
 	if err.kind == .Failed {
 		switch proto.Fail_Code(err.code) {
-		case .Not_Found, .Bad_Request, .Spawn_Failed: return 1
-		case .Timeout:                                return 3
-		case .Exited:                                 return 4
-		case .Busy, .Unsupported, .Forbidden:         return 5
-		case .Name_Taken:                             return 2
+		case .Not_Found, .Bad_Request, .Spawn_Failed: return EXIT_ERROR
+		case .Timeout:                                return EXIT_TIMEOUT
+		case .Exited:                                 return EXIT_EXITED
+		case .Busy, .Unsupported, .Forbidden:         return EXIT_REJECTED
+		case .Name_Taken:                             return EXIT_USAGE
 		}
 	}
-	return 1
+	return EXIT_ERROR
 }

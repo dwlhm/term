@@ -10,10 +10,10 @@ CHECK_USAGE :: "usage: termctl check <file.lua | program> [--json]"
 app_cli_check :: proc(args: []string) -> int {
 	if len(args) == 0 {
 		fmt.eprintln(CHECK_USAGE)
-		return 2
+		return EXIT_USAGE
 	}
 	as_json, ok := _parse_check_args(args)
-	if !ok do return 2
+	if !ok do return EXIT_USAGE
 
 	target := ""
 	for a in args {
@@ -21,17 +21,17 @@ app_cli_check :: proc(args: []string) -> int {
 		if a == "-h" || a == "--help" || a == "help" {
 			fmt.println(CHECK_USAGE)
 			fmt.println("\nLoad and validate a term.contract or term.program file.")
-			return 0
+			return EXIT_OK
 		}
 		if strings.has_prefix(a, "-") {
 			fmt.eprintfln("termctl check: unknown option '%s'\n%s", a, CHECK_USAGE)
-			return 2
+			return EXIT_USAGE
 		}
 		target = a
 	}
 	if len(target) == 0 {
 		fmt.eprintln(CHECK_USAGE)
-		return 2
+		return EXIT_USAGE
 	}
 	return _check_file_or_program(target, as_json)
 }
@@ -60,7 +60,7 @@ _check_file_or_program :: proc(target: string, as_json: bool) -> int {
 		resolved, found := program.program_resolve(target, opts)
 		if !found || !os.exists(resolved) {
 			fmt.eprintfln("termctl check: no such file '%s'", target)
-			return 2
+			return EXIT_USAGE
 		}
 		path = resolved
 	}
@@ -68,26 +68,26 @@ _check_file_or_program :: proc(target: string, as_json: bool) -> int {
 	c_res := program.contract_load(path, context.temp_allocator)
 	if c_res.ok {
 		app_emit_contract_result(c_res, path, as_json)
-		return 0
+		return EXIT_OK
 	}
 	if _is_contract_error(c_res.err) {
 		_print_check_err(path, c_res.err, as_json)
-		return 1
+		return EXIT_ERROR
 	}
 
 	desc, perr, pstate := program.program_text(path, opts, false, context.temp_allocator)
 	if pstate == .Ok {
 		if as_json do fmt.println(desc)
 		else do fmt.printfln("%s: ok", path)
-		return 0
+		return EXIT_OK
 	}
 	if pstate == .Failed {
 		_print_check_err(path, perr, as_json)
-		return 1
+		return EXIT_ERROR
 	}
 
 	_print_check_err(path, fmt.tprintf("does not return term.contract{…} or term.program{…} (%s)", c_res.err), as_json)
-	return 1
+	return EXIT_ERROR
 }
 
 @(private = "file")

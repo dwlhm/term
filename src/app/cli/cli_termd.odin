@@ -30,7 +30,7 @@ Status_Json :: struct {
 app_cli_termd :: proc(args: []string) -> int {
 	if len(args) == 0 {
 		fmt.eprintln(TERMD_USAGE)
-		return 2
+		return EXIT_USAGE
 	}
 	switch args[0] {
 	case "-h", "--help", "help": return _termd_help(args[1:])
@@ -41,7 +41,7 @@ app_cli_termd :: proc(args: []string) -> int {
 	case "kick":   return _termd_kick(args[1:])
 	}
 	fmt.eprintfln("termd: unknown verb %q\n%s", args[0], TERMD_USAGE)
-	return 2
+	return EXIT_USAGE
 }
 
 @(private = "file")
@@ -50,10 +50,10 @@ _termd_help :: proc(args: []string) -> int {
 		switch args[0] {
 		case "status":
 			fmt.println("usage: termd status [--json]\n\nCheck if the session core is running (never auto-spawns).")
-			return 0
+			return EXIT_OK
 		case "stop":
 			fmt.println("usage: termd stop --all\n\nStop the GUI window, session core, and all sessions in this session dir.")
-			return 0
+			return EXIT_OK
 		case "grant":
 			fmt.println(TERMD_GRANT_USAGE)
 			fmt.println("\n  ls      connected clients + named grant files from $XDG_CONFIG_HOME/term/grants")
@@ -63,13 +63,13 @@ _termd_help :: proc(args: []string) -> int {
 			fmt.println("  check   evaluate all named grants (and any given file); expired = failure")
 			fmt.println("  remove  delete a named grant (no auth: it only narrows)")
 			fmt.println("  revoke  revoke a connected client; log reads the audit trail")
-			return 0
+			return EXIT_OK
 		case "kick":
 			fmt.println("usage: termd kick <client>\n\nDisconnect a client (ID from termd grant ls).")
-			return 0
+			return EXIT_OK
 		}
 		fmt.eprintfln("termd: unknown verb %q\n%s", args[0], TERMD_USAGE)
-		return 2
+		return EXIT_USAGE
 	}
 	fmt.println("termd — owner-side daemon control\n")
 	fmt.println("  termd status [--json]      backend status, version, socket (no auto-spawn)")
@@ -77,20 +77,20 @@ _termd_help :: proc(args: []string) -> int {
 	fmt.println("  termd grant <ls|allow|pair|unpair|check|remove|revoke|log> manage owner grants")
 	fmt.println("  termd kick <client>        disconnect a client")
 	fmt.println("\nExit codes: 0 ok · 1 error · 2 bad arguments or no core · 5 forbidden/auth failed")
-	return 0
+	return EXIT_OK
 }
 
 @(private = "file")
 _termd_status :: proc(args: []string) -> int {
 	as_json, ok := _parse_json_flag(args, "usage: termd status [--json]")
-	if !ok do return 2
+	if !ok do return EXIT_USAGE
 	if len(args) > 0 && is_help(args[0]) do return _termd_help({"status"})
 
 	dir_buf, sock_buf: [256]u8
 	ep, eerr := proto.session_endpoint(dir_buf[:])
 	if eerr.kind != .None {
 		fmt.eprintfln("termd: cannot use this session dir: %s", plat_ipc.error_message(eerr) if eerr.reason == "" else eerr.reason)
-		return 1
+		return EXIT_ERROR
 	}
 	sock, _ := proto.session_path(sock_buf[:], ep.dir, ep.name)
 	v := proto.SESSION_VERSION
@@ -99,8 +99,8 @@ _termd_status :: proc(args: []string) -> int {
 	c: plat_ipc.Client
 	err := proto.session_open(&c, .Cli, false)
 	if err.kind == .No_Server {
-		if !_print_status({false, vt.VERSION, link_ver, sock, 0, 0}, as_json) do return 1
-		return 2
+		if !_print_status({false, vt.VERSION, link_ver, sock, 0, 0}, as_json) do return EXIT_ERROR
+		return EXIT_USAGE
 	}
 	if err.kind != .None do return app_fail(err)
 	defer plat_ipc.client_close(&c)
@@ -109,8 +109,8 @@ _termd_status :: proc(args: []string) -> int {
 	if serr.kind != .None do return app_fail(serr)
 	clients, cerr := _count_clients(&c)
 	if cerr.kind != .None do return app_fail(cerr)
-	if !_print_status({true, vt.VERSION, link_ver, sock, sessions, clients}, as_json) do return 1
-	return 0
+	if !_print_status({true, vt.VERSION, link_ver, sock, sessions, clients}, as_json) do return EXIT_ERROR
+	return EXIT_OK
 }
 
 @(private = "package")
@@ -163,11 +163,11 @@ _termd_stop :: proc(args: []string) -> int {
 	if len(args) > 0 && is_help(args[0]) do return _termd_help({"stop"})
 	if len(args) == 0 {
 		fmt.eprintln("termd stop: stopping core without ending sessions is not implemented yet; use 'termd stop --all'")
-		return 2
+		return EXIT_USAGE
 	}
 	if len(args) != 1 || args[0] != "--all" {
 		fmt.eprintln("usage: termd stop --all")
-		return 2
+		return EXIT_USAGE
 	}
 	return _stop_session_dir()
 }
@@ -179,16 +179,16 @@ _stop_session_dir :: proc() -> int {
 	_, derr := proto.session_dir(dir_buf[:])
 	if derr.kind != .None {
 		fmt.eprintfln("termd: cannot use this session dir: %s", plat_ipc.error_message(derr) if derr.reason == "" else derr.reason)
-		return 1
+		return EXIT_ERROR
 	}
 	core_client: plat_ipc.Client
 	if proto.session_open(&core_client, .Cli, false).kind != .None {
 		fmt.println("termd: not running")
-		return 0
+		return EXIT_OK
 	}
 	_shutdown_core(&core_client)
 	fmt.println("termd stopped.")
-	return 0
+	return EXIT_OK
 }
 
 // _shutdown_core ends the core and every session in it; a link that may end
@@ -209,7 +209,7 @@ _shutdown_core :: proc(core_client: ^plat_ipc.Client) {
 _termd_grant :: proc(args: []string) -> int {
 	if len(args) == 0 {
 		fmt.eprintln(TERMD_GRANT_USAGE)
-		return 2
+		return EXIT_USAGE
 	}
 	switch args[0] {
 	case "-h", "--help", "help": return _termd_help({"grant"})
@@ -223,7 +223,7 @@ _termd_grant :: proc(args: []string) -> int {
 	case "log":                  return _client_grant_log(args[1:])
 	}
 	fmt.eprintfln("termd grant: unknown verb %q\n%s", args[0], TERMD_GRANT_USAGE)
-	return 2
+	return EXIT_USAGE
 }
 
 @(private = "file")

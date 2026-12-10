@@ -34,9 +34,9 @@ app_cli_guest :: proc(args: []string) -> int {
 app_cli_guest_with_auth :: proc(args: []string, ask: Guest_Auth, data: rawptr) -> int {
 	p := app_cli_guest_parse(args)
 	if p.help do return _guest_help()
-	if p.code != 0 do return p.code
+	if p.code != EXIT_OK do return p.code
 	res := guest_resolve_contract(p.opts)
-	if res.code != 0 do return res.code
+	if res.code != EXIT_OK do return res.code
 	return _guest_run(p.opts, res.contract, ask, data, _guest_core_register, nil, -1)
 }
 
@@ -80,7 +80,7 @@ app_cli_guest_parse :: proc(args: []string) -> (p: Guest_Parse) {
 @(private = "file")
 _guest_parse_error :: proc() -> Guest_Parse {
 	fmt.eprintln(GUEST_USAGE)
-	return {code = 2}
+	return {code = EXIT_USAGE}
 }
 
 @(private = "file")
@@ -124,14 +124,14 @@ _guest_class_summary :: proc(c: proto.Contract) -> string {
 guest_resolve_contract :: proc(opts: Guest_Options) -> (res: Guest_Contract) {
 	if len(opts.contract) == 0 && len(opts.allow) == 0 {
 		fmt.eprintln("termctl guest: a guest needs --contract or --allow")
-		res.code = 2
+		res.code = EXIT_USAGE
 		return
 	}
 	if len(opts.contract) > 0 {
 		loaded := program.contract_load(opts.contract)
 		if !loaded.ok {
 			app_cli_check_error(opts.contract, loaded.err)
-			res.code = 2
+			res.code = EXIT_USAGE
 			return
 		}
 		res.contract = loaded.contract
@@ -140,7 +140,7 @@ guest_resolve_contract :: proc(opts: Guest_Options) -> (res: Guest_Contract) {
 		allowed := program.contract_eval(guest_allow_source(opts.allow[:]), "@--allow")
 		if !allowed.ok {
 			app_cli_check_error("--allow", allowed.err)
-			res.code = 2
+			res.code = EXIT_USAGE
 			return
 		}
 		if len(opts.contract) == 0 do res.contract = allowed.contract

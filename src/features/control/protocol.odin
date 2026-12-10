@@ -103,6 +103,12 @@ control_write_err :: proc(b: ^strings.Builder, code: Control_Err_Code, message: 
 	strings.write_byte(b, '\n')
 }
 
+// control_err_code_parse reads the code word of an "err <code>" reply.
+control_err_code_parse :: proc(word: string) -> (code: Control_Err_Code, ok: bool) {
+	for name, c in _ERR_CODES do if name == word do return c, true
+	return {}, false
+}
+
 control_parse_error_message :: proc(err: Control_Parse_Error) -> string {
 	return _PARSE_MESSAGES[err]
 }

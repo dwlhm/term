@@ -85,17 +85,17 @@ pair_remove :: proc(name: string) -> int {
 	path, ok := pair_path(name)
 	if !ok {
 		fmt.eprintfln("termd grant unpair: %s", grant_name_problem(name))
-		return 2
+		return EXIT_USAGE
 	}
 	if !os.exists(path) {
 		fmt.eprintfln("termd grant unpair: %s: not paired", name)
-		return 1
+		return EXIT_ERROR
 	}
 	if os.remove(path) != nil {
 		fmt.eprintfln("termd grant unpair: cannot remove %s", path)
-		return 1
+		return EXIT_ERROR
 	}
-	return 0
+	return EXIT_OK
 }
 
 pair_b64 :: proc(public: [32]u8, allocator := context.temp_allocator) -> string {

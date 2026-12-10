@@ -15,30 +15,30 @@ import cli "../cli"
 app_cli_view :: proc(args: []string) -> int {
 	if len(args) == 0 || args[0] != "ls" {
 		fmt.eprintln("usage: term view ls [--tree] [--json]")
-		return 2
+		return cli.EXIT_USAGE
 	}
 	tree := false
 	for a in args[1:] {
 		if a == "--tree" do tree = true
 		else if a != "--json" {
 			fmt.eprintfln("term view ls: unknown option %q", a)
-			return 2
+			return cli.EXIT_USAGE
 		}
 	}
 	cmd := "view ls --tree" if tree else "view ls"
 	reply, ok, _, msg := app_send_ctl(cmd)
 	if !ok {
 		fmt.eprintfln("term view: %s", msg)
-		return 1
+		return cli.EXIT_ERROR
 	}
 	fmt.print(reply)
-	return 0
+	return cli.EXIT_OK
 }
 
 app_cli_tab :: proc(args: []string) -> int {
 	if len(args) == 0 {
 		fmt.eprintln("usage: term tab new|close|rename|move …")
-		return 2
+		return cli.EXIT_USAGE
 	}
 	switch args[0] {
 	case "new":    return _tab_new(args[1:])
@@ -47,7 +47,7 @@ app_cli_tab :: proc(args: []string) -> int {
 	case "move":   return _tab_move(args[1:])
 	}
 	fmt.eprintfln("term tab: unknown subcommand %q", args[0])
-	return 2
+	return cli.EXIT_USAGE
 }
 
 @(private = "file")
@@ -81,14 +81,14 @@ _parse_tab_new_opts :: proc(args: []string) -> (view_id, session_id: u32, sessio
 @(private = "file")
 _tab_new :: proc(args: []string) -> int {
 	view_id, session_id, session_ref, group_str, cmd_start, opts_ok := _parse_tab_new_opts(args)
-	if !opts_ok do return 2
+	if !opts_ok do return cli.EXIT_USAGE
 	if len(group_str) > 0 && !app_ctl_word(group_str) {
 		fmt.eprintln("term tab new: a group is one word (no spaces)")
-		return 2
+		return cli.EXIT_USAGE
 	}
 	if session_id == 0 && len(session_ref) > 0 {
 		resolved, code := cli.app_session_ref_cli(session_ref)
-		if code != 0 do return code
+		if code != cli.EXIT_OK do return code
 		session_id = resolved
 	}
 	if session_id == 0 {
@@ -96,7 +96,7 @@ _tab_new :: proc(args: []string) -> int {
 		spawn_args := args[cmd_start:] if cmd_start >= 0 else []string{}
 		if !cli.app_cli_parse_new(spawn_args, &spec) {
 			fmt.eprintln("term tab new: cannot parse spawn arguments")
-			return 1
+			return cli.EXIT_ERROR
 		}
 		c: plat_ipc.Client
 		if err := api.api_open(&c, start = true); err.kind != .None do return cli.app_fail(err)
@@ -117,7 +117,7 @@ _tab_new :: proc(args: []string) -> int {
 		return app_ctl_exit_code(code)
 	}
 	fmt.println(session_id)
-	return 0
+	return cli.EXIT_OK
 }
 
 @(private = "file")
@@ -125,57 +125,57 @@ _tab_close :: proc(args: []string) -> int {
 	cmd := "tab close"
 	if len(args) > 0 {
 		v, ok := decimal.parse_u32(args[0])
-		if !ok || v == 0 { fmt.eprintln("invalid tab id"); return 2 }
+		if !ok || v == 0 { fmt.eprintln("invalid tab id"); return cli.EXIT_USAGE }
 		cmd = fmt.tprintf("tab close %d", v)
 	}
 	_, ok, _, msg := app_send_ctl(cmd)
 	if !ok {
 		fmt.eprintfln("term tab close: %s", msg)
-		return 1
+		return cli.EXIT_ERROR
 	}
-	return 0
+	return cli.EXIT_OK
 }
 
 @(private = "file")
 _tab_rename :: proc(args: []string) -> int {
 	if len(args) == 0 {
 		fmt.eprintln("usage: term tab rename [id] <name> | --auto")
-		return 2
+		return cli.EXIT_USAGE
 	}
 	cmd := strings.concatenate({"tab rename ", strings.join(args, " ", context.temp_allocator)}, context.temp_allocator)
 	_, ok, _, msg := app_send_ctl(cmd)
 	if !ok {
 		fmt.eprintfln("term tab rename: %s", msg)
-		return 1
+		return cli.EXIT_ERROR
 	}
-	return 0
+	return cli.EXIT_OK
 }
 
 @(private = "file")
 _tab_move :: proc(args: []string) -> int {
 	if len(args) < 2 {
 		fmt.eprintln("usage: term tab move <tab> --group g | --ungroup")
-		return 2
+		return cli.EXIT_USAGE
 	}
 	tab_id, ok1 := decimal.parse_u32(args[0])
 	if !ok1 || tab_id == 0 {
 		fmt.eprintln("invalid tab id")
-		return 2
+		return cli.EXIT_USAGE
 	}
 	cmd := ""
 	if args[1] == "--ungroup" {
-		if len(args) > 2 { fmt.eprintln("term tab move: unexpected extra arguments"); return 2 }
+		if len(args) > 2 { fmt.eprintln("term tab move: unexpected extra arguments"); return cli.EXIT_USAGE }
 		cmd = fmt.tprintf("tab move %d --ungroup", tab_id)
 	} else if args[1] == "--group" {
-		if len(args) < 3 { fmt.eprintln("missing argument for --group"); return 2 }
-		if len(args) > 3 { fmt.eprintln("term tab move: unexpected extra arguments"); return 2 }
-		if !app_ctl_word(args[2]) { fmt.eprintln("term tab move: a group is one word (no spaces)"); return 2 }
+		if len(args) < 3 { fmt.eprintln("missing argument for --group"); return cli.EXIT_USAGE }
+		if len(args) > 3 { fmt.eprintln("term tab move: unexpected extra arguments"); return cli.EXIT_USAGE }
+		if !app_ctl_word(args[2]) { fmt.eprintln("term tab move: a group is one word (no spaces)"); return cli.EXIT_USAGE }
 		cmd = fmt.tprintf("tab move %d --group %s", tab_id, args[2])
 	} else {
 		idx, ok2 := decimal.parse_int(args[1])
 		if !ok2 || idx < 0 {
 			fmt.eprintln("usage: term tab move <tab> --group g | --ungroup")
-			return 2
+			return cli.EXIT_USAGE
 		}
 		cmd = fmt.tprintf("tab move %d %d", tab_id, idx)
 	}
@@ -184,5 +184,5 @@ _tab_move :: proc(args: []string) -> int {
 		fmt.eprintfln("term tab move: %s", msg)
 		return app_ctl_exit_code(code)
 	}
-	return 0
+	return cli.EXIT_OK
 }

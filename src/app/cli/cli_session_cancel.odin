@@ -9,9 +9,12 @@ import api "../../features/session_api"
 import proto "../../features/session_proto"
 import plat_ipc "../../../packages/ipc"
 
+// CANCEL_EXIT_STILL_RUNNING: the command outlived SIGINT and the wait.
+CANCEL_EXIT_STILL_RUNNING :: 6
+
 app_cli_session_cancel :: proc(id: u32, args: []string) -> int {
 	timeout_sec, ok := _cancel_parse_args(args)
-	if !ok do return 1
+	if !ok do return EXIT_ERROR
 
 	c: plat_ipc.Client
 	if err := proto.session_open(&c, .Cli, false); err.kind != .None {
@@ -59,7 +62,7 @@ _cancel_check_preconditions :: proc(
 ) -> (code: int, should_stop: bool) {
 	if snap.exited {
 		fmt.eprintfln("session %d has exited", id)
-		return 4, true
+		return EXIT_EXITED, true
 	}
 	if snap.alt_screen || snap.prompt_state == .None {
 		pname := snap.process if len(snap.process) > 0 else "this program"
@@ -67,48 +70,48 @@ _cancel_check_preconditions :: proc(
 			"cancel stops shell commands: for %s use send --key Escape, or signal",
 			pname,
 		)
-		return 1, true
+		return EXIT_ERROR, true
 	}
 	if (snap.prompt_state == .Prompt || snap.prompt_state == .Input) &&
 	   snap.output_end != -1 {
 		fmt.println("nothing is running")
-		return 0, true
+		return EXIT_OK, true
 	}
-	return 0, false
+	return EXIT_OK, false
 }
 
 @(private = "file")
 _cancel_fail_exit :: proc(err: plat_ipc.Error, id: u32) -> int {
 	#partial switch err.kind {
-	case .None: return 0
-	case .Interrupted: return 130
+	case .None: return EXIT_OK
+	case .Interrupted: return EXIT_INTERRUPTED
 	case .No_Server:
 		fmt.eprintln("termctl: no session is running")
-		return 2
+		return EXIT_USAGE
 	case .Closed:
 		fmt.eprintln("termctl: the session core went away")
-		return 2
+		return EXIT_USAGE
 	}
 	#partial switch err.kind {
 	case .Failed:
 		switch proto.Fail_Code(err.code) {
 		case .Not_Found:
 			fmt.eprintfln("no session %d", id)
-			return 1
+			return EXIT_ERROR
 		case .Exited:
 			fmt.eprintfln("session %d has exited", id)
-			return 4
+			return EXIT_EXITED
 		case .Busy:
 			fmt.eprintfln("held by %s", proto.error_text(err))
-			return 5
-		case .Bad_Request, .Spawn_Failed: return 1
-		case .Unsupported, .Forbidden: return 5
-		case .Timeout: return 3
-		case .Name_Taken: return 2
+			return EXIT_REJECTED
+		case .Bad_Request, .Spawn_Failed: return EXIT_ERROR
+		case .Unsupported, .Forbidden: return EXIT_REJECTED
+		case .Timeout: return EXIT_TIMEOUT
+		case .Name_Taken: return EXIT_USAGE
 		}
 	}
 	fmt.eprintfln("term: %s", proto.error_text(err))
-	return 1
+	return EXIT_ERROR
 }
 
 @(private = "file")
@@ -120,7 +123,7 @@ _cancel_send_sigint :: proc(
 	if err.kind != .None {
 		return _cancel_fail_exit(err, id), false
 	}
-	return 0, true
+	return EXIT_OK, true
 }
 
 @(private = "file")
@@ -133,7 +136,7 @@ _cancel_snapshot :: proc(
 	if err.kind != .None {
 		return {}, _cancel_fail_exit(err, id), false
 	}
-	return snap, 0, true
+	return snap, EXIT_OK, true
 }
 
 @(private = "file")
@@ -152,13 +155,13 @@ _cancel_loop :: proc(cli: ^plat_ipc.Client, id: u32, timeout_sec: int) -> int {
 		if !ok do return code
 		if snap.exited {
 			fmt.printfln("stopped (exited %d)", snap.exit_code)
-			return 0
+			return EXIT_OK
 		}
 		stopped := (snap.prompt_state == .Prompt || snap.prompt_state == .Input) ||
 			(snap.has_cmd_exit && snap.output_end != -1)
 		if stopped {
 			fmt.printfln("stopped (exit %d)", snap.cmd_exit_code)
-			return 0
+			return EXIT_OK
 		}
 		if time.now()._nsec >= deadline {
 			fmt.printfln(
@@ -166,7 +169,7 @@ _cancel_loop :: proc(cli: ^plat_ipc.Client, id: u32, timeout_sec: int) -> int {
 				timeout_sec,
 				id,
 			)
-			return 6
+			return CANCEL_EXIT_STILL_RUNNING
 		}
 	}
 }

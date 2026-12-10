@@ -17,11 +17,11 @@ app_cli_grant_check :: proc(args: []string) -> int {
 			fmt.println(GRANT_CHECK_USAGE)
 			fmt.println("\n  Evaluate every *.lua in $XDG_CONFIG_HOME/term/grants (or ~/.config/term/grants).")
 			fmt.println("  An absolute expires_at deadline is enforced; extra files are checked too.")
-			return 0
+			return EXIT_OK
 		case a == "--json": as_json = true
 		case strings.has_prefix(a, "-"):
 			fmt.eprintfln("termd grant check: unknown option %q\n%s", a, GRANT_CHECK_USAGE)
-			return 2
+			return EXIT_USAGE
 		case: append(&targets, a)
 		}
 	}
@@ -37,7 +37,7 @@ app_cli_grant_check :: proc(args: []string) -> int {
 	if len(entries) == 0 && len(targets) == 0 {
 		fmt.println("no named grants (termd grant allow <nama> --class ...)")
 	}
-	return 1 if bad > 0 else 0
+	return EXIT_ERROR if bad > 0 else EXIT_OK
 }
 
 @(private = "file")
@@ -45,8 +45,8 @@ _grant_check_file :: proc(path: string, as_json: bool) -> int {
 	res, _ := grant_load(path)
 	if !res.ok {
 		app_cli_check_error(path, res.err, as_json)
-		return 1
+		return EXIT_ERROR
 	}
 	app_emit_contract_result(res, path, as_json)
-	return 0
+	return EXIT_OK
 }

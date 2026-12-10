@@ -154,3 +154,17 @@ test_write_err_and_split_reply :: proc(t: ^testing.T) {
 	testing.expect_value(t, code, "not_found")
 	testing.expect_value(t, message, "no such tab")
 }
+
+// Every error code a reply carries reads back as itself; other words do not.
+@test
+test_err_code_roundtrip :: proc(t: ^testing.T) {
+	for c in control.Control_Err_Code {
+		b := strings.builder_make(context.temp_allocator)
+		control.control_write_err(&b, c, "why")
+		_, word, _, _, well_formed := control.control_split_reply(strings.to_string(b))
+		got, known := control.control_err_code_parse(word)
+		testing.expectf(t, well_formed && known && got == c, "%v: read back %v (%v)", c, got, known)
+	}
+	_, known := control.control_err_code_parse("forbidden")
+	testing.expect(t, !known, "forbidden is no longer a control error code")
+}

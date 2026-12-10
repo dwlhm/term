@@ -14,12 +14,12 @@ import plat_ipc "../../../packages/ipc"
 app_cli_session_send :: proc(args: []string) -> int {
 	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {
 		fmt.println("usage: termctl send <id|name> [text] [options...]")
-		return 0
+		return EXIT_OK
 	}
 	opts, ok := app_cli_parse_send(args)
 	if !ok {
 		fmt.eprintln(opts.err_msg)
-		return 1
+		return EXIT_ERROR
 	}
 
 	c: plat_ipc.Client
@@ -30,7 +30,7 @@ app_cli_session_send :: proc(args: []string) -> int {
 
 	if len(opts.ref) > 0 {
 		id, rerr := app_session_ref(&c, opts.ref)
-		if rerr.code != 0 do return app_session_ref_fail(rerr)
+		if rerr.code != EXIT_OK do return app_session_ref_fail(rerr)
 		opts.id = id
 	}
 	gen, err := api.api_act_batch(&c, opts.id, opts.items[:], 5 * time.Second)
@@ -39,34 +39,34 @@ app_cli_session_send :: proc(args: []string) -> int {
 	if opts.as_json {
 		fmt.printfln("{{\"session\":%d,\"gen\":%d}}", opts.id, gen)
 	}
-	return 0
+	return EXIT_OK
 }
 
 @(private = "file")
 _fail_exit :: proc(err: plat_ipc.Error) -> int {
 	#partial switch err.kind {
-	case .None: return 0
-	case .Interrupted: return 130
+	case .None: return EXIT_OK
+	case .Interrupted: return EXIT_INTERRUPTED
 	case .No_Server:
 		fmt.eprintln("termctl: no session is running")
-		return 2
+		return EXIT_USAGE
 	case .Closed:
 		fmt.eprintln("termctl: the session core went away")
-		return 2
+		return EXIT_USAGE
 	}
 	fmt.eprintfln("term: %s", proto.error_text(err))
 	#partial switch err.kind {
 	case .Failed:
 		switch proto.Fail_Code(err.code) {
-		case .Not_Found: return 1
-		case .Exited: return 4
-		case .Bad_Request, .Spawn_Failed: return 1
-		case .Busy, .Unsupported, .Forbidden: return 5
-		case .Timeout: return 3
-		case .Name_Taken: return 2
+		case .Not_Found: return EXIT_ERROR
+		case .Exited: return EXIT_EXITED
+		case .Bad_Request, .Spawn_Failed: return EXIT_ERROR
+		case .Busy, .Unsupported, .Forbidden: return EXIT_REJECTED
+		case .Timeout: return EXIT_TIMEOUT
+		case .Name_Taken: return EXIT_USAGE
 		}
 	}
-	return 1
+	return EXIT_ERROR
 }
 
 _parse_btn :: proc(args: []string, i: ^int) -> u8 {

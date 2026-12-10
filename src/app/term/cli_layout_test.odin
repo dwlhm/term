@@ -4,14 +4,24 @@ package term
 
 import "core:testing"
 
+import ctrl_feat "../../features/control"
+
+// The reply's code word, as Term.app writes it, to the catalog's exit code.
+@(private = "file")
+_ctl_exit_of :: proc(t: ^testing.T, word: string) -> int {
+	code, known := ctrl_feat.control_err_code_parse(word)
+	testing.expectf(t, known, "%q is a control error code", word)
+	return app_ctl_exit_code(code)
+}
+
 @(test)
 test_ctl_exit_code_follows_catalog :: proc(t: ^testing.T) {
-	testing.expect_value(t, app_ctl_exit_code("bad_request"), 1)
-	testing.expect_value(t, app_ctl_exit_code("not_found"), 1)
-	testing.expect_value(t, app_ctl_exit_code("internal"), 1)
-	testing.expect_value(t, app_ctl_exit_code("gui_unavailable"), 2)
-	testing.expect_value(t, app_ctl_exit_code("timeout"), 3)
-	testing.expect_value(t, app_ctl_exit_code("exited"), 4)
+	testing.expect_value(t, _ctl_exit_of(t, "bad_request"), 1)
+	testing.expect_value(t, _ctl_exit_of(t, "not_found"), 1)
+	testing.expect_value(t, _ctl_exit_of(t, "internal"), 1)
+	testing.expect_value(t, _ctl_exit_of(t, "gui_unavailable"), 2)
+	testing.expect_value(t, _ctl_exit_of(t, "timeout"), 3)
+	testing.expect_value(t, _ctl_exit_of(t, "exited"), 4)
 }
 
 @(test)

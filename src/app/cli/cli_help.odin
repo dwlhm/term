@@ -152,10 +152,10 @@ app_session_usage :: proc(verb: string) -> int {
 	for v in SESSION_VERBS {
 		if v.name != verb do continue
 		fmt.eprintfln("usage: termctl %s %s", v.name, v.args)
-		return 1
+		return EXIT_ERROR
 	}
 	fmt.eprintln(APP_CLI_USAGE)
-	return 1
+	return EXIT_ERROR
 }
 
 // app_session_verb_names: every termctl verb, comma separated.
@@ -182,7 +182,7 @@ app_cli_termctl_help :: proc(args: []string) -> int {
 		fmt.println("Inside a term session, $TERM_SESSION_ID is your own id (termctl whoami).")
 		fmt.println("Exit codes: 0 ok · 1 error · 2 bad arguments / no core · 3 timed out · 4 exited · 5 rejected")
 		fmt.println("Details: termctl <verb> --help")
-		return 0
+		return EXIT_OK
 	}
 	switch args[0] {
 	case "run":     return app_cli_run({"--help"})
@@ -196,8 +196,8 @@ app_cli_termctl_help :: proc(args: []string) -> int {
 		if v.name != args[0] do continue
 		fmt.printfln("usage: termctl %s %s\n\n%s", v.name, v.args, v.summary)
 		if len(v.detail) > 0 do fmt.printfln("\n%s", v.detail)
-		return 0
+		return EXIT_OK
 	}
 	fmt.eprintfln("termctl: unknown verb %q (termctl --help)", args[0])
-	return 2
+	return EXIT_USAGE
 }

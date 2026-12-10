@@ -28,7 +28,7 @@ LAYOUT_VERBS := [?]cli.Verb_Help{
 // app_run_control_cli runs a `term <verb>`; handled = false for `term` with
 // no verb or with GUI flags (the window starts).
 app_run_control_cli :: proc(args: []string) -> (handled: bool, exit_code: int) {
-	if len(args) < 2 do return false, 0
+	if len(args) < 2 do return false, cli.EXIT_OK
 	verb, rest := args[1], args[2:]
 	switch verb {
 	case "--help", "-h", "help": return true, app_cli_help(rest)
@@ -43,9 +43,9 @@ app_run_control_cli :: proc(args: []string) -> (handled: bool, exit_code: int) {
 	case "tab":   return true, app_cli_tab(rest)
 	case "pane":  return true, app_cli_pane(rest)
 	}
-	if strings.has_prefix(verb, "-") do return false, 0
+	if strings.has_prefix(verb, "-") do return false, cli.EXIT_OK
 	fmt.eprintfln("term: unknown command %q\n%s", verb, TERM_USAGE)
-	return true, 2
+	return true, cli.EXIT_USAGE
 }
 
 // app_cli_help: `term --help`, or one layout verb's usage.
@@ -54,10 +54,10 @@ app_cli_help :: proc(args: []string) -> int {
 		for v in LAYOUT_VERBS {
 			if v.name != args[0] do continue
 			fmt.printfln("usage: term %s %s\n\n%s", v.name, v.args, v.summary)
-			return 0
+			return cli.EXIT_OK
 		}
 		fmt.eprintfln("term: unknown command %q\n%s", args[0], TERM_USAGE)
-		return 2
+		return cli.EXIT_USAGE
 	}
 	fmt.println("term — GPU terminal emulator with persistent sessions\n")
 	fmt.println("  term [options]                     open a window (or focus the running one)")
@@ -67,5 +67,5 @@ app_cli_help :: proc(args: []string) -> int {
 	fmt.println("Client & daemon CLIs:")
 	fmt.println("  termctl --help                     drive sessions, run programs, studio, skill")
 	fmt.println("  termd --help                       owner daemon control (status, stop, grant, kick)")
-	return 0
+	return cli.EXIT_OK
 }

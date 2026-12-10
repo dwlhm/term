@@ -131,7 +131,7 @@ _block_fail :: proc(err: plat_ipc.Error) -> int {
 	case .Failed:
 		if proto.Fail_Code(err.code) == .Not_Found {
 			fmt.eprintfln("term: %s", err.reason)
-			return 1
+			return EXIT_ERROR
 		}
 	}
 	return app_fail(err)
@@ -163,7 +163,7 @@ _print_block :: proc(h: ^client.History_Client, opts: Cli_Read_Options, sel: pro
 	} else {
 		os.write(os.stdout, transmute([]u8)_block_text(lines, opts.clean))
 	}
-	return 0
+	return EXIT_OK
 }
 
 @(private = "file")
@@ -181,7 +181,7 @@ _cli_read_block_after_finish :: proc(c: ^plat_ipc.Client, h: ^client.History_Cli
 	if err.kind != .None do return _block_fail(err)
 	start := time.now()
 	code := _cli_read_tail(c, opts)
-	if code != 0 do return code
+	if code != EXIT_OK do return code
 	limit := READ_BLOCK_GRACE
 	if opts.timeout_sec > 0 do limit = time.Duration(opts.timeout_sec * f64(time.Second))
 	for {
@@ -194,5 +194,5 @@ _cli_read_block_after_finish :: proc(c: ^plat_ipc.Client, h: ^client.History_Cli
 		time.sleep(READ_BLOCK_POLL)
 	}
 	fmt.eprintfln("term: timed out after %vs waiting for the finished block in history", f64(limit) / f64(time.Second))
-	return AGENT_EXIT_TIMEOUT
+	return EXIT_TIMEOUT
 }

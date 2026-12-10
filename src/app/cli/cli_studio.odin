@@ -34,7 +34,7 @@ _studio_sample_telemetry :: proc(s: ^Studio_State) {
 app_cli_studio :: proc(args: []string) -> int {
 	if len(args) > 0 && is_help(args[0]) {
 		fmt.println("usage: termctl studio [--demo]\n\nNative multi-surface GPU compositor TUI cockpit.")
-		return 0
+		return EXIT_OK
 	}
 	is_demo := false
 	for a in args do if a == "--demo" do is_demo = true
@@ -85,7 +85,7 @@ _studio_run_demo :: proc(s: ^Studio_State) -> int {
 	studio_open_modal(s, .Inspect)
 	time.sleep(60 * time.Millisecond)
 	studio_close_modal(s)
-	return 0
+	return EXIT_OK
 }
 
 @(private = "file")
@@ -113,13 +113,13 @@ _studio_run_loop :: proc(s: ^Studio_State) -> int {
 				clear(&events)
 				studio_demux_chunk(string(buf[:n]), &events, context.temp_allocator)
 				for ev in events {
-					if _studio_dispatch_event(s, ev) do return 0
+					if _studio_dispatch_event(s, ev) do return EXIT_OK
 				}
 			}
 		}
 		free_all(context.temp_allocator)
 	}
-	return 0
+	return EXIT_OK
 }
 
 @(private = "file")

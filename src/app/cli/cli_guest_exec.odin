@@ -37,21 +37,21 @@ _guest_run :: proc(opts: Guest_Options, c: proto.Contract, ask: Guest_Auth, ask_
 	method, problem := ask(reason, posix.STDIN_FILENO, ask_data)
 	if problem != .None {
 		fmt.eprintfln("termctl guest: Auth_Failed (%s)", _guest_auth_error_text(problem))
-		return 5
+		return EXIT_REJECTED
 	}
 	argv := _guest_argv(opts.cmd)
 	defer delete(argv)
 	gate: [2]posix.FD
 	if posix.pipe(&gate) != .OK {
 		fmt.eprintln("termctl guest: cannot make the start pipe")
-		return 1
+		return EXIT_ERROR
 	}
 	_guest_install_signals()
 	pid := posix.fork()
 	if pid < 0 {
 		posix.close(gate[0]); posix.close(gate[1])
 		fmt.eprintln("termctl guest: cannot fork")
-		return 1
+		return EXIT_ERROR
 	}
 	if pid == 0 do _guest_child(gate, argv, stdout_fd)
 	intrinsics.atomic_store(&_guest_child_pid, i32(pid))
@@ -65,10 +65,10 @@ _guest_parent :: proc(pid: posix.pid_t, gate: [2]posix.FD, opts: Guest_Options, 
 	_, start_ns, ok := pi.proc_info(i32(pid))
 	if !ok {
 		posix.close(gate[1]); _guest_fail_child(pid, "cannot read the child's start time")
-		return 1
+		return EXIT_ERROR
 	}
 	code, err := register(i32(pid), start_ns, opts.name, c, method, data)
-	if code != 0 {
+	if code != EXIT_OK {
 		posix.close(gate[1]); _guest_fail_child(pid, err)
 		return code
 	}
@@ -77,7 +77,7 @@ _guest_parent :: proc(pid: posix.pid_t, gate: [2]posix.FD, opts: Guest_Options, 
 	posix.close(gate[1])
 	if n != 1 {
 		_guest_fail_child(pid, "cannot release the child")
-		return 1
+		return EXIT_ERROR
 	}
 	return _guest_wait(pid)
 }
@@ -95,13 +95,13 @@ _guest_wait :: proc(pid: posix.pid_t) -> int {
 	for {
 		if posix.waitpid(pid, &status, {}) == -1 {
 			if posix.errno() == .EINTR do continue
-			return 1
+			return EXIT_ERROR
 		}
 		break
 	}
 	if posix.WIFEXITED(status) do return int(posix.WEXITSTATUS(status))
-	if posix.WIFSIGNALED(status) do return 128 + int(posix.WTERMSIG(status))
-	return 1
+	if posix.WIFSIGNALED(status) do return EXIT_SIGNAL_BASE + int(posix.WTERMSIG(status))
+	return EXIT_ERROR
 }
 
 @(private = "file")
@@ -134,7 +134,7 @@ _guest_child :: proc(gate: [2]posix.FD, argv: []cstring, stdout_fd: posix.FD) ->
 // start time proc_info reports for it; the core intersects it with our grant.
 _guest_core_register :: proc(pid: i32, start_ns: i64, name: string, c: proto.Contract, method: u8, data: rawptr) -> (int, string) {
 	conn: plat_ipc.Client
-	if code := app_agent_open(&conn, true); code != 0 do return code, "cannot open the session core"
+	if code := app_agent_open(&conn, true); code != EXIT_OK do return code, "cannot open the session core"
 	defer plat_ipc.client_close(&conn)
 	buf: [8192]u8
 	w := plat_ipc.wire_writer(buf[:])
@@ -157,10 +157,10 @@ _guest_auth_error_text :: proc(err: auth.Auth_Error) -> string {
 
 @(private = "file")
 _guest_error_code :: proc(err: plat_ipc.Error) -> int {
-	if err.kind == .No_Server do return 2
+	if err.kind == .No_Server do return EXIT_USAGE
 	if err.kind == .Failed {
-		if err.code == u8(proto.Fail_Code.Forbidden) || err.code == u8(proto.Fail_Code.Busy) do return 5
-		if err.code == u8(proto.Fail_Code.Bad_Request) do return 2
+		if err.code == u8(proto.Fail_Code.Forbidden) || err.code == u8(proto.Fail_Code.Busy) do return EXIT_REJECTED
+		if err.code == u8(proto.Fail_Code.Bad_Request) do return EXIT_USAGE
 	}
-	return 1
+	return EXIT_ERROR
 }

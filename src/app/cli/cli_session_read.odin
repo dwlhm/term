@@ -31,7 +31,7 @@ app_cli_session_read :: proc(args: []string) -> int {
 	opts, ok := app_cli_parse_read(args)
 	if !ok {
 		fmt.eprintln(opts.err_msg)
-		return 2
+		return EXIT_USAGE
 	}
 
 	c: plat_ipc.Client
@@ -40,7 +40,7 @@ app_cli_session_read :: proc(args: []string) -> int {
 
 	if len(opts.ref) > 0 {
 		id, rerr := app_session_ref(&c, opts.ref)
-		if rerr.code != 0 do return app_session_ref_fail(rerr)
+		if rerr.code != EXIT_OK do return app_session_ref_fail(rerr)
 		opts.id = id
 	}
 	if opts.block.sel != .None do return _cli_read_block(&c, opts)
@@ -78,7 +78,7 @@ _cli_read_elements :: proc(
 			)
 		}
 	}
-	return 0
+	return EXIT_OK
 }
 
 @(private = "file")
@@ -99,7 +99,7 @@ _cli_read_text :: proc(
 	} else {
 		os.write(os.stdout, transmute([]u8)text)
 	}
-	return 0
+	return EXIT_OK
 }
 
 @(private = "file")

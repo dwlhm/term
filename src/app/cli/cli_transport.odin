@@ -24,11 +24,11 @@ app_cli_transport :: proc(args: []string) -> int {
 		fmt.println(TRANSPORT_USAGE)
 		fmt.println("  stdio   a session link on stdin/stdout, narrowed to this grant and principal")
 		fmt.println("          (ssh: command=\"term transport stdio --principal ssh:laptop --mode control\" in authorized_keys)")
-		return 0
+		return EXIT_OK
 	}
 	if len(args) > 0 && args[0] == "stdio" do return _transport_stdio(args[1:])
 	fmt.eprintln(TRANSPORT_USAGE)
-	return 1
+	return EXIT_ERROR
 }
 
 @(private = "file")
@@ -37,17 +37,17 @@ _transport_stdio :: proc(args: []string) -> int {
 	m, ok := _stdio_grant(args, &scratch)
 	if !ok {
 		fmt.eprintln(TRANSPORT_USAGE)
-		return 1
+		return EXIT_ERROR
 	}
 	fd, err := transport_narrow(m, true)
 	if err.kind != .None {
 		code := app_fail(err)
-		return AGENT_EXIT_REJECTED if err.kind == .Failed && err.code == u8(proto.Fail_Code.Forbidden) else code
+		return EXIT_REJECTED if err.kind == .Failed && err.code == u8(proto.Fail_Code.Forbidden) else code
 	}
 	defer posix.close(fd)
-	if !transport_write_all(1, transmute([]u8)transport_preamble(m.contract)) do return 1
+	if !transport_write_all(1, transmute([]u8)transport_preamble(m.contract)) do return EXIT_ERROR
 	transport_bridge(fd)
-	return 0
+	return EXIT_OK
 }
 
 // transport_narrow: one NARROW for both stdio bridges; start is true only for

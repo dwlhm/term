@@ -30,8 +30,8 @@ _read_row_to_string :: proc(row: proto.Snap_Row) -> string {
 @(private = "package")
 _finish_cli_exit :: proc(has_code: bool, exit_code: i32, status: proto.Finish_Status) -> int {
 	if has_code do return int(exit_code)
-	if status == .Error do return 1
-	return 0
+	if status == .Error do return EXIT_ERROR
+	return EXIT_OK
 }
 
 @(private = "package")
@@ -159,7 +159,7 @@ _match_snap_cond :: proc(
 	for i in 0 ..< opts.until_count {
 		m = _match_single_cond(opts.untils[i], snap, init_finish_seq, finish_ev, has_finish_ev, include_history)
 		if m.matched {
-			if opts.block.sel != .None do m.cli_exit_code = 0
+			if opts.block.sel != .None do m.cli_exit_code = EXIT_OK
 			return m
 		}
 	}
@@ -173,9 +173,9 @@ _report_early_exit :: proc(opts: Cli_Read_Options, exit_code: i32) -> int {
 			"term: session %d exited (%d) before %s",
 			opts.id, exit_code, _read_conds_summary(opts),
 		)
-		return 4
+		return EXIT_EXITED
 	}
-	return 0
+	return EXIT_OK
 }
 
 @(private = "file")

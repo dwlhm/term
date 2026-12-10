@@ -37,7 +37,7 @@ app_cli_skill :: proc(args: []string) -> int {
 
 app_cli_skill_setup :: proc() -> int {
 	home := os.get_env("HOME", context.temp_allocator)
-	if len(home) == 0 do return 1
+	if len(home) == 0 do return EXIT_ERROR
 	fmt.println("Configuring skill for local AI agents...")
 	count := 0
 	for h in AGENT_HOSTS {
@@ -54,7 +54,7 @@ app_cli_skill_setup :: proc() -> int {
 	_ensure_local_bin_symlink(home)
 	_permissions_setup(home)
 	fmt.printfln("Setup complete: %d agent host(s) updated.", count)
-	return 0
+	return EXIT_OK
 }
 
 // _permissions_setup lets agents answer served requests.
@@ -73,7 +73,7 @@ _permissions_setup :: proc(home: string) {
 
 app_cli_skill_status :: proc() -> int {
 	home := os.get_env("HOME", context.temp_allocator)
-	if len(home) == 0 do return 1
+	if len(home) == 0 do return EXIT_ERROR
 	fmt.println("Term Agent Skill Status:")
 	for h in AGENT_HOSTS {
 		detect_full, _ := filepath.join({home, h.detect_dir}, context.temp_allocator)
@@ -103,17 +103,17 @@ app_cli_skill_status :: proc() -> int {
 			fmt.printfln("  ! %-20s [missing: ~/.local/bin/%s]", name, name)
 		}
 	}
-	return 0
+	return EXIT_OK
 }
 
 app_cli_skill_show :: proc() -> int {
 	fmt.println(TERM_SKILL_CONTENT)
-	return 0
+	return EXIT_OK
 }
 
 app_cli_skill_remove :: proc() -> int {
 	home := os.get_env("HOME", context.temp_allocator)
-	if len(home) == 0 do return 1
+	if len(home) == 0 do return EXIT_ERROR
 	fmt.println("Removing skill from local AI agents...")
 	for h in AGENT_HOSTS {
 		skill_file, _ := filepath.join({home, h.skills_path, "SKILL.md"}, context.temp_allocator)
@@ -126,7 +126,7 @@ app_cli_skill_remove :: proc() -> int {
 		if permission_state(home, p) != .Installed do continue
 		if changed, ok := permission_remove(home, p); ok && changed do fmt.printfln("  ✔ Removed the termctl tell/queue permission from ~/%s", p.file)
 	}
-	return 0
+	return EXIT_OK
 }
 
 Skill_State :: enum { Missing, Current, Outdated }

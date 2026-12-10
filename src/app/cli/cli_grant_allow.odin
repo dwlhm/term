@@ -38,15 +38,15 @@ app_cli_grant_allow_with_auth :: proc(args: []string, ask: Grant_Auth, data: raw
 app_cli_grant_allow_with_io :: proc(args: []string, ask: Grant_Auth, ask_data: rawptr, list: Grant_Session_List, list_data: rawptr) -> int {
 	p := _grant_allow_parse(args)
 	if p.help do return _grant_allow_help()
-	if p.code != 0 do return p.code
+	if p.code != EXIT_OK do return p.code
 	if problem := grant_name_problem(p.name); problem != "" {
 		fmt.eprintfln("termd grant allow: %s", problem)
-		return 2
+		return EXIT_USAGE
 	}
 	if len(p.sessions) > 0 || len(p.unlink_sessions) > 0 {
 		if p.for_d != "" || p.always || p.replace || len(p.classes) > 0 {
 			fmt.eprintln("termd grant allow: --session/--unlink-session cannot be combined with --class, --for, --always, or --replace")
-			return 2
+			return EXIT_USAGE
 		}
 		return app_cli_grant_link(p, ask, ask_data, list, list_data)
 	}
@@ -57,7 +57,7 @@ app_cli_grant_allow_with_io :: proc(args: []string, ask: Grant_Auth, ask_data: r
 _grant_allow_create :: proc(p: Grant_Allow_Parse, ask: Grant_Auth, data: rawptr) -> int {
 	if p.for_d != "" && p.always {
 		fmt.eprintln("termd grant allow: --for and --always cannot be combined")
-		return 2
+		return EXIT_USAGE
 	}
 	duration := time.Duration(24 * time.Hour)
 	if !p.always && p.for_d != "" {
@@ -65,7 +65,7 @@ _grant_allow_create :: proc(p: Grant_Allow_Parse, ask: Grant_Auth, data: rawptr)
 		duration, ok = proto.parse_duration(p.for_d)
 		if !ok {
 			fmt.eprintfln("termd grant allow: invalid duration %q", p.for_d)
-			return 2
+			return EXIT_USAGE
 		}
 	}
 	expiry := proto.format_duration(duration)
@@ -78,7 +78,7 @@ _grant_allow_create :: proc(p: Grant_Allow_Parse, ask: Grant_Auth, data: rawptr)
 	res := program.contract_eval(src, fmt.tprintf("@termd grant allow %s", p.name))
 	if !res.ok {
 		fmt.eprintfln("termctl check: %s", res.err)
-		return 2
+		return EXIT_USAGE
 	}
 	return _grant_allow_finish(p.name, src, p.replace, deadline, ask, data)
 }
@@ -86,23 +86,23 @@ _grant_allow_create :: proc(p: Grant_Allow_Parse, ask: Grant_Auth, data: rawptr)
 @(private = "file")
 _grant_allow_finish :: proc(name, src: string, replace: bool, deadline: i64, ask: Grant_Auth, data: rawptr) -> int {
 	path, ok := grant_path(name)
-	if !ok do return 2
+	if !ok do return EXIT_USAGE
 	if os.exists(path) && !replace {
 		fmt.eprintfln("termd grant allow: %s: exists (use --replace)", name)
-		return 1
+		return EXIT_ERROR
 	}
 	reason := fmt.tprintf("termd grant allow %s", name)
 	_, auth_err := ask(reason, posix.STDIN_FILENO, data)
 	if auth_err != .None {
 		fmt.eprintfln("termd grant allow: Auth_Failed (%s)", _grant_auth_text(auth_err))
-		return 5
+		return EXIT_REJECTED
 	}
 	if !grant_write(path, src) {
 		fmt.eprintfln("termd grant allow: cannot write %s", path)
-		return 1
+		return EXIT_ERROR
 	}
 	fmt.printfln("%s (%s)", path, _grant_expiry_text(deadline))
-	return 0
+	return EXIT_OK
 }
 
 @(private = "file")
@@ -119,7 +119,7 @@ _grant_allow_parse :: proc(args: []string) -> (p: Grant_Allow_Parse) {
 		case a == "--class" || a == "--for" || a == "--session" || a == "--unlink-session":
 			if i + 1 >= len(args) || !_grant_parse_option(a, args[i + 1], &p, &classes, &sessions, &unlink) {
 				fmt.eprintln(GRANT_USAGE)
-				p.code = 2
+				p.code = EXIT_USAGE
 				return
 			}
 			i += 1
@@ -127,19 +127,19 @@ _grant_allow_parse :: proc(args: []string) -> (p: Grant_Allow_Parse) {
 		case a == "--replace": p.replace = true
 		case strings.has_prefix(a, "-"):
 			fmt.eprintfln("termd grant allow: unknown option %q\n%s", a, GRANT_USAGE)
-			p.code = 2
+			p.code = EXIT_USAGE
 			return
 		case len(p.name) == 0: p.name = a
 		case:
 			fmt.eprintln(GRANT_USAGE)
-			p.code = 2
+			p.code = EXIT_USAGE
 			return
 		}
 	}
 	p.classes, p.sessions, p.unlink_sessions = classes[:], sessions[:], unlink[:]
 	if len(p.name) == 0 {
 		fmt.eprintln(GRANT_USAGE)
-		p.code = 2
+		p.code = EXIT_USAGE
 	}
 	return
 }
@@ -174,7 +174,7 @@ _grant_allow_help :: proc() -> int {
 	fmt.println("  --session <id>              link an existing owner session to this guest (repeatable; OS auth)")
 	fmt.println("  --unlink-session <id>       remove a linked session (narrowing, no OS auth)")
 	fmt.println("\n--session edits an existing grant; create one first with --class. The owner is asked for OS auth before a contract file is written.")
-	return 0
+	return EXIT_OK
 }
 
 @(private)

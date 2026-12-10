@@ -13,22 +13,22 @@ PROGRAM_USAGE :: "usage: termctl program ls [--json]"
 app_cli_program :: proc(args: []string) -> int {
 	if len(args) == 0 {
 		fmt.eprintln(PROGRAM_USAGE)
-		return 2
+		return EXIT_USAGE
 	}
 	switch args[0] {
 	case "-h", "--help":
 		fmt.println(PROGRAM_USAGE)
 		fmt.println("\n  ls       the programs in ./.term/programs and ~/.config/term/programs\n           (a name in both: the project's); --json: one object per program")
-		return 0
+		return EXIT_OK
 	case "ls":
 		if len(args) > 2 || (len(args) == 2 && args[1] != "--json") {
 			fmt.eprintln(PROGRAM_USAGE)
-			return 2
+			return EXIT_USAGE
 		}
 		return _program_ls(len(args) == 2)
 	}
 	fmt.eprintfln("termctl program: unknown verb '%s'\n%s", args[0], PROGRAM_USAGE)
-	return 2
+	return EXIT_USAGE
 }
 
 @(private = "file")
@@ -62,7 +62,7 @@ _program_ls :: proc(as_json: bool) -> int {
 	} else {
 		for r in rows do fmt.println(r)
 	}
-	return 0
+	return EXIT_OK
 }
 
 @(private = "file")

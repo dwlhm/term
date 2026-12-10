@@ -11,8 +11,6 @@ import proto "../../features/session_proto"
 import plat_ipc "../../../packages/ipc"
 import api "../../features/session_api"
 
-AGENT_EXIT_EXITED   :: 4
-AGENT_EXIT_REJECTED :: 5
 QUEUE_GRACE_MS      :: 5000
 
 Queue_Flag :: enum u8 {
@@ -167,7 +165,7 @@ _req_text :: proc(arg: string) -> (string, bool) {
 _queue_self_or_arg :: proc(c: ^plat_ipc.Client, words: []string) -> (sid: u32, ok: bool) {
 	if len(words) == 1 {
 		id, err := app_session_ref(c, words[0])
-		if err.code != 0 {
+		if err.code != EXIT_OK {
 			_ = app_session_ref_fail(err)
 			return 0, false
 		}
@@ -190,25 +188,25 @@ _queue_call :: proc(kind: u8, body: []u8, timeout := plat_ipc.CALL_DEFAULT) -> (
 _queue_call_on :: proc(c: ^plat_ipc.Client, kind: u8, body: []u8, timeout := plat_ipc.CALL_DEFAULT) -> (answer: []u8, code: int) {
 	a, err := plat_ipc.client_call(c, kind, body, {timeout = timeout})
 	if err.kind != .None do return nil, _queue_fail(err)
-	return slice.clone(a.body, context.temp_allocator), 0
+	return slice.clone(a.body, context.temp_allocator), EXIT_OK
 }
 
 _queue_fail :: proc(err: plat_ipc.Error) -> int {
 	#partial switch err.kind {
-	case .None:        return 0
-	case .Interrupted: return 130
+	case .None:        return EXIT_OK
+	case .Interrupted: return EXIT_INTERRUPTED
 	}
 	fmt.eprintfln("termctl: %s", proto.error_text(err))
 	#partial switch err.kind {
-	case .No_Server, .Closed: return 2
+	case .No_Server, .Closed: return EXIT_USAGE
 	case .Failed:
 		switch proto.Fail_Code(err.code) {
-		case .Timeout:                   return AGENT_EXIT_TIMEOUT
-		case .Exited:                    return AGENT_EXIT_EXITED
-		case .Busy, .Forbidden, .Unsupported: return AGENT_EXIT_REJECTED
-		case .Not_Found, .Bad_Request, .Spawn_Failed: return 1
-		case .Name_Taken:                          return 2
+		case .Timeout:                   return EXIT_TIMEOUT
+		case .Exited:                    return EXIT_EXITED
+		case .Busy, .Forbidden, .Unsupported: return EXIT_REJECTED
+		case .Not_Found, .Bad_Request, .Spawn_Failed: return EXIT_ERROR
+		case .Name_Taken:                          return EXIT_USAGE
 		}
 	}
-	return 1
+	return EXIT_ERROR
 }

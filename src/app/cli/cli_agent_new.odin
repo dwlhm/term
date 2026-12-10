@@ -119,13 +119,13 @@ app_cli_agent_new :: proc(args: []string) -> int {
 		fmt.eprintln(
 			"--endpoint was removed: use termctl tell/next on a session",
 		)
-		return 1
+		return EXIT_ERROR
 	}
 	spec: proto.Spawn_Msg
 	notify_ref: string
 	if !app_cli_parse_new(args, &spec, &notify_ref) {
 		fmt.eprintln(APP_CLI_USAGE)
-		return 1
+		return EXIT_ERROR
 	}
 	c: plat_ipc.Client
 	if err := api.api_open(&c, start = true); err.kind != .None {
@@ -137,10 +137,10 @@ app_cli_agent_new :: proc(args: []string) -> int {
 	if len(notify_ref) > 0 {
 		ref_err: Session_Ref_Error
 		notify, ref_err = app_session_ref(&c, notify_ref)
-		if ref_err.code != 0 do return app_session_ref_fail(ref_err)
+		if ref_err.code != EXIT_OK do return app_session_ref_fail(ref_err)
 	}
 	id, err := api.api_new(&c, &spec, notify = notify)
 	if err.kind != .None do return app_fail(err)
 	fmt.println(id)
-	return 0
+	return EXIT_OK
 }

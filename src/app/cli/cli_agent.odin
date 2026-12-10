@@ -37,7 +37,7 @@ _deprecated_message :: proc(verb: string) -> (string, bool) {
 app_cli_termctl :: proc(args: []string) -> int {
 	if len(args) == 0 {
 		fmt.eprintln(APP_CLI_USAGE)
-		return 2
+		return EXIT_USAGE
 	}
 	if is_help(args[0]) do return app_cli_termctl_help(args[1:])
 	if len(args) >= 2 && is_help(args[1]) {
@@ -54,12 +54,12 @@ app_cli_termctl :: proc(args: []string) -> int {
 	}
 	if msg, is_dep := _deprecated_message(args[0]); is_dep {
 		fmt.eprintln(msg)
-		return 1
+		return EXIT_ERROR
 	}
 	if handled, code := _termctl_session_verb(args); handled do return code
 	fmt.eprintfln("termctl: unknown verb %q", args[0])
 	fmt.eprintfln("verbs: %s", app_session_verb_names())
-	return 2
+	return EXIT_USAGE
 }
 
 @(private = "file")
@@ -78,25 +78,25 @@ _termctl_session_verb :: proc(args: []string) -> (bool, int) {
 	case "cancel", "kill", "signal", "resize":
 		return _agent_dispatch_target(args)
 	}
-	return false, 0
+	return false, EXIT_OK
 }
 
 @(private = "file")
 _agent_dispatch_target :: proc(args: []string) -> (bool, int) {
 	ref, rest, ok := _agent_target(args)
-	if !ok do return true, 1
+	if !ok do return true, EXIT_ERROR
 	c: plat_ipc.Client
-	if code := app_agent_open(&c, false); code != 0 do return true, code
+	if code := app_agent_open(&c, false); code != EXIT_OK do return true, code
 	defer plat_ipc.client_close(&c)
 	id, err := app_session_ref(&c, ref)
-	if err.code != 0 do return true, app_session_ref_fail(err)
+	if err.code != EXIT_OK do return true, app_session_ref_fail(err)
 	switch args[0] {
 	case "cancel": return true, app_cli_session_cancel(id, rest)
 	case "kill":   return true, _agent_kill(id, rest)
 	case "signal": return true, app_cli_agent_signal(id, rest)
 	case "resize": return true, app_cli_agent_resize(id, rest)
 	}
-	return false, 0
+	return false, EXIT_OK
 }
 
 // _agent_target: the session a verb acts on, as an id or a name. Mutating
@@ -120,9 +120,9 @@ _agent_verify_session :: proc(id: u32) -> int {
 	if err := proto.session_open(&c, .Cli, false); err.kind != .None {
 		if err.kind == .No_Server {
 			fmt.eprintln("no term session is running")
-			return 2
+			return EXIT_USAGE
 		}
-		return 1
+		return EXIT_ERROR
 	}
 	defer plat_ipc.client_close(&c)
 
@@ -135,33 +135,33 @@ _agent_verify_session :: proc(id: u32) -> int {
 	)
 	if err.kind == .Failed && proto.Fail_Code(err.code) == .Not_Found {
 		fmt.eprintfln("no session %d", id)
-		return 1
+		return EXIT_ERROR
 	}
-	return 0
+	return EXIT_OK
 }
 
 _agent_whoami :: proc(args: []string) -> int {
 	if len(args) != 0 {
 		fmt.eprintln(APP_CLI_USAGE)
-		return 1
+		return EXIT_ERROR
 	}
 	id, inside := app_agent_self_id()
 	if !inside {
 		fmt.eprintln("not inside a term session")
-		return 1
+		return EXIT_ERROR
 	}
-	if code := _agent_verify_session(id); code != 0 {
+	if code := _agent_verify_session(id); code != EXIT_OK {
 		return code
 	}
 	fmt.println(id)
-	return 0
+	return EXIT_OK
 }
 
 @(private = "file")
 _agent_kill :: proc(id: u32, args: []string) -> int {
 	if len(args) != 0 {
 		fmt.eprintln(APP_CLI_USAGE)
-		return 1
+		return EXIT_ERROR
 	}
 	c: plat_ipc.Client
 	if err := api.api_open(&c, false); err.kind != .None {
@@ -186,7 +186,7 @@ app_agent_call :: proc(
 	start := false,
 ) -> (answer: []u8, code: int) {
 	c: plat_ipc.Client
-	if code = app_agent_open(&c, start); code != 0 do return
+	if code = app_agent_open(&c, start); code != EXIT_OK do return
 	defer plat_ipc.client_close(&c)
 	return app_agent_call_on(&c, kind, body, opts)
 }
@@ -199,7 +199,7 @@ app_agent_call_on :: proc(
 ) -> (answer: []u8, code: int) {
 	a, err := plat_ipc.client_call(c, kind, body, opts)
 	if err.kind != .None do return nil, app_fail(err)
-	return slice.clone(a.body, context.temp_allocator), 0
+	return slice.clone(a.body, context.temp_allocator), EXIT_OK
 }
 
 // app_agent_request_ok sends one request answered OK or FAIL.
@@ -208,23 +208,21 @@ app_agent_request_ok :: proc(kind: u8, payload: []u8) -> int {
 	return code
 }
 
-AGENT_EXIT_TIMEOUT :: 3
-
 // app_fail prints why a session link call failed and returns the CLI exit
 // code: 0 none, 2 no session core, 3 the core answered Timeout (a wait ran
 // out), 130 interrupted, 1 anything else.
 app_fail :: proc(err: plat_ipc.Error) -> int {
 	#partial switch err.kind {
-	case .None:        return 0
-	case .Interrupted: return 130
+	case .None:        return EXIT_OK
+	case .Interrupted: return EXIT_INTERRUPTED
 	}
 	fmt.eprintfln("term: %s", proto.error_text(err))
 	#partial switch err.kind {
 	case .No_Server:
-		return 2
+		return EXIT_USAGE
 	case .Failed:
-		if err.code == plat_ipc.FAIL_TIMEOUT do return AGENT_EXIT_TIMEOUT
-		if proto.Fail_Code(err.code) == .Name_Taken do return 2
+		if err.code == plat_ipc.FAIL_TIMEOUT do return EXIT_TIMEOUT
+		if proto.Fail_Code(err.code) == .Name_Taken do return EXIT_USAGE
 	}
-	return 1
+	return EXIT_ERROR
 }

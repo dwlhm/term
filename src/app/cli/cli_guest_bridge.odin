@@ -31,48 +31,48 @@ app_cli_guest_bridge_help :: proc() -> int {
 	fmt.println("  narrows once as principal <g>, then bridges stdin/stdout to an already running core")
 	fmt.println(`  authorized_keys: command="termctl guest <g>",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 …`)
 	fmt.println("  exits 0 pipe/core ended · 1 grant or core missing · 2 bad argument or broken grant · 5 forbidden")
-	return 0
+	return EXIT_OK
 }
 
 app_cli_guest_bridge_with :: proc(args: []string, connect: Guest_Bridge_Connect, data: rawptr) -> int {
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") do return app_cli_guest_bridge_help()
 	if !app_cli_guest_bridge_wanted(args) {
 		fmt.eprintln(GUEST_BRIDGE_USAGE)
-		return 2
+		return EXIT_USAGE
 	}
 	name := args[0]
 	contract, grant_code := _guest_bridge_grant(name)
 	if grant_code != 0 do return grant_code
 	m := proto.Narrow_Request{contract = contract, principal = name, remote = true}
 	fd, code := _guest_bridge_link(m, connect, data)
-	if code != 0 do return code
+	if code != EXIT_OK do return code
 	defer posix.close(fd)
 	transport_bridge(fd)
-	return 0
+	return EXIT_OK
 }
 
 @(private = "file")
 _guest_bridge_grant :: proc(name: string) -> (res: proto.Contract, code: int) {
 	if problem := grant_name_problem(name); problem != "" {
 		fmt.eprintfln("termctl guest: %s", problem)
-		return {}, 2
+		return {}, EXIT_USAGE
 	}
 	path, ok := grant_path(name)
-	if !ok do return {}, 2
+	if !ok do return {}, EXIT_USAGE
 	if !os.exists(path) {
 		fmt.eprintfln("termctl guest %s: grant not found (Not_Found)", name)
-		return {}, 1
+		return {}, EXIT_ERROR
 	}
 	loaded, expired := grant_load(path)
 	if !loaded.ok {
 		if expired {
 			fmt.eprintfln("termctl guest %s: grant expired (Forbidden)", name)
-			return {}, 5
+			return {}, EXIT_REJECTED
 		}
 		fmt.eprintfln("termctl guest %s: %s", name, loaded.err)
-		return {}, 2
+		return {}, EXIT_USAGE
 	}
-	return loaded.contract, 0
+	return loaded.contract, EXIT_OK
 }
 
 _guest_bridge_link :: proc(m: proto.Narrow_Request, connect: Guest_Bridge_Connect, data: rawptr) -> (posix.FD, int) {
@@ -81,14 +81,14 @@ _guest_bridge_link :: proc(m: proto.Narrow_Request, connect: Guest_Bridge_Connec
 	if err.kind != .None {
 		if err.kind == .No_Server {
 			fmt.eprintfln("termctl guest %s: no session is running", m.principal)
-			return -1, 1
+			return -1, EXIT_ERROR
 		}
 		code := app_fail(err)
-		return -1, AGENT_EXIT_REJECTED if err.kind == .Failed && err.code == u8(proto.Fail_Code.Forbidden) else code
+		return -1, EXIT_REJECTED if err.kind == .Failed && err.code == u8(proto.Fail_Code.Forbidden) else code
 	}
 	if !transport_write_all(1, transmute([]u8)transport_preamble(m.contract)) {
 		posix.close(fd)
-		return -1, 1
+		return -1, EXIT_ERROR
 	}
-	return fd, 0
+	return fd, EXIT_OK
 }

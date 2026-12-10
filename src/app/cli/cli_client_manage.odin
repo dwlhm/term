@@ -45,16 +45,16 @@ Ls_Json :: struct {
 _client_ls :: proc(args: []string) -> int {
 	if len(args) > 0 && is_help(args[0]) {
 		fmt.println("usage: termd grant ls [--json]")
-		return 0
+		return EXIT_OK
 	}
 	as_json, ok := _parse_json_flag(args, "usage: termd grant ls [--json]")
-	if !ok do return 2
+	if !ok do return EXIT_USAGE
 
 	grants := grant_list()
 	rows := make([]proto.Client_Row, 0, context.temp_allocator)
-	code := 0
+	code := EXIT_OK
 	c: plat_ipc.Client
-	if code = app_agent_open(&c, false); code == 0 {
+	if code = app_agent_open(&c, false); code == EXIT_OK {
 		defer plat_ipc.client_close(&c)
 		a, err := plat_ipc.client_call(&c, proto.MSG_CLIENTS, nil)
 		if err.kind != .None {
@@ -142,7 +142,7 @@ _client_kick :: proc(args: []string) -> int {
 	if len(args) == 1 do id, ok = api.api_parse_id(args[0])
 	if !ok {
 		fmt.eprintln("usage: termd kick <client> (an ID from termd grant ls)")
-		return 2
+		return EXIT_USAGE
 	}
 	b := [4]u8{u8(id), u8(id >> 8), u8(id >> 16), u8(id >> 24)}
 	return _client_call(proto.MSG_CLIENT_KICK, b[:])
@@ -156,7 +156,7 @@ _client_revoke :: proc(args: []string) -> int {
 	if len(args) == 1 do id, ok = api.api_parse_id(args[0])
 	if !ok {
 		fmt.eprintln("usage: termd grant revoke <client> (an ID from termd grant ls)")
-		return 2
+		return EXIT_USAGE
 	}
 	b := [4]u8{u8(id), u8(id >> 8), u8(id >> 16), u8(id >> 24)}
 	return _client_call(proto.MSG_CLIENT_REVOKE, b[:])
@@ -165,8 +165,8 @@ _client_revoke :: proc(args: []string) -> int {
 @(private = "file")
 _client_call :: proc(kind: u8, body: []u8) -> int {
 	c: plat_ipc.Client
-	if code := app_agent_open(&c, false); code != 0 do return code
+	if code := app_agent_open(&c, false); code != EXIT_OK do return code
 	defer plat_ipc.client_close(&c)
 	if _, err := plat_ipc.client_call(&c, kind, body); err.kind != .None do return app_fail(err)
-	return 0
+	return EXIT_OK
 }
