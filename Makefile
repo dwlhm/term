@@ -351,6 +351,20 @@ test-ui:
 test-gui:
 	$(ODIN) test packages/gui/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
+# packages/text/segment: UAX #29 (Unicode 18.0.0) grapheme and word segmentation.
+.PHONY: test-text-segment gen-text-segment
+test-text-segment:
+	$(ODIN) test packages/text/segment/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+
+UCD_18_DIR ?= build/ucd-18.0.0
+gen-text-segment:
+	@mkdir -p $(UCD_18_DIR)
+	@for f in auxiliary/GraphemeBreakProperty.txt auxiliary/WordBreakProperty.txt emoji/emoji-data.txt DerivedCoreProperties.txt; do \
+		base=$$(basename $$f); \
+		[ -f "$(UCD_18_DIR)/$$base" ] || curl -fsSL "https://www.unicode.org/Public/18.0.0/ucd/$$f" -o "$(UCD_18_DIR)/$$base"; \
+	done
+	$(ODIN) run packages/text/segment/gen $(CHECK_FLAGS) -- $(UCD_18_DIR) packages/text/segment/tables.odin
+
 test-composer:
 	$(ODIN) test packages/composer/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
