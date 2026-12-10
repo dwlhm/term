@@ -135,10 +135,12 @@ Frame_Stats :: struct {
 }
 
 ERROR_SLOTS :: 8
+// A report may name two call sites; room for two PATH_MAX (1024) paths.
+ERROR_BYTES :: 2 * 1024 + 256
 
 @(private)
 Error_Msg :: struct {
-	buf: [240]u8,
+	buf: [ERROR_BYTES]u8,
 	len: int,
 }
 

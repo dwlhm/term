@@ -182,7 +182,7 @@ bench-session:
 bench-throughput: term
 	python3 -I scripts/stress/throughput.py -t $(OUT_DIR)/term $(ARGS)
 
-test: test-version test-conformance test-decimal test-layers test-app test-screen-model test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-proto test-history test-byte-ring test-procinfo test-e2e-crypto test-osauth test-tabs test-multiplexer test-interaction test-ui test-gui test-composer test-render-contract test-gpu test-features test-e2e test-contrib
+test: test-version test-conformance test-decimal test-layers test-app test-screen-model test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-proto test-history test-byte-ring test-procinfo test-e2e-crypto test-osauth test-tabs test-multiplexer test-interaction test-ui test-gui test-text test-composer test-render-contract test-gpu test-features test-e2e test-contrib
 
 # term-contrib (programs and clients built only on Term's public surface,
 # https://github.com/dwlhm/term-contrib) runs its tests against this build, so
@@ -351,40 +351,42 @@ test-ui:
 test-gui:
 	$(ODIN) test packages/gui/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
-# packages/text/segment: UAX #29 (Unicode 18.0.0) grapheme and word segmentation.
-.PHONY: test-text-segment gen-text-segment
+# packages/text: Unicode 18.0.0 algorithms for UI text. Each gen-text-* target
+# regenerates its tables.odin from UCD files fetched once into UCD_18_DIR.
+.PHONY: test-text test-text-segment test-text-bidi test-text-linebreak ucd-18 gen-text-segment gen-text-bidi gen-text-linebreak
+test-text: test-text-segment test-text-bidi test-text-linebreak
+
+# UAX #29 grapheme and word segmentation.
 test-text-segment:
 	$(ODIN) test packages/text/segment/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
-UCD_18_DIR ?= build/ucd-18.0.0
-gen-text-segment:
-	@mkdir -p $(UCD_18_DIR)
-	@for f in auxiliary/GraphemeBreakProperty.txt auxiliary/WordBreakProperty.txt emoji/emoji-data.txt DerivedCoreProperties.txt; do \
-		base=$$(basename $$f); \
-		[ -f "$(UCD_18_DIR)/$$base" ] || curl -fsSL "https://www.unicode.org/Public/18.0.0/ucd/$$f" -o "$(UCD_18_DIR)/$$base"; \
-	done
-	$(ODIN) run packages/text/segment/gen $(CHECK_FLAGS) -- $(UCD_18_DIR) packages/text/segment/tables.odin
-
-.PHONY: test-text-bidi gen-text-bidi
-# packages/text/bidi: UAX #9 (Unicode 18.0.0) conformance and unit tests.
+# UAX #9 bidi levels and reordering.
 test-text-bidi:
 	$(ODIN) test packages/text/bidi/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
-gen-text-bidi:
-	$(ODIN) run packages/text/bidi/gen $(CHECK_FLAGS) -- packages/text/bidi/gen/ucd packages/text/bidi/tables.odin
-
-.PHONY: test-text-linebreak gen-text-linebreak
-# packages/text/linebreak: UAX #14 (Unicode 18.0.0) line breaking conformance and unit tests.
+# UAX #14 line breaking.
 test-text-linebreak:
 	$(ODIN) test packages/text/linebreak/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
-# Regenerates packages/text/linebreak/tables.odin from Unicode 18.0.0 UCD files.
-gen-text-linebreak:
+UCD_18_DIR ?= build/ucd-18.0.0
+UCD_18_URL := https://www.unicode.org/Public/18.0.0/ucd
+UCD_18_FILES := auxiliary/GraphemeBreakProperty.txt auxiliary/WordBreakProperty.txt \
+	emoji/emoji-data.txt DerivedCoreProperties.txt extracted/DerivedBidiClass.txt \
+	BidiBrackets.txt BidiMirroring.txt LineBreak.txt EastAsianWidth.txt UnicodeData.txt
+ucd-18:
 	@mkdir -p $(UCD_18_DIR)
-	@test -f $(UCD_18_DIR)/LineBreak.txt || curl -fsSL -o $(UCD_18_DIR)/LineBreak.txt https://www.unicode.org/Public/18.0.0/ucd/LineBreak.txt
-	@test -f $(UCD_18_DIR)/EastAsianWidth.txt || curl -fsSL -o $(UCD_18_DIR)/EastAsianWidth.txt https://www.unicode.org/Public/18.0.0/ucd/EastAsianWidth.txt
-	@test -f $(UCD_18_DIR)/UnicodeData.txt || curl -fsSL -o $(UCD_18_DIR)/UnicodeData.txt https://www.unicode.org/Public/18.0.0/ucd/UnicodeData.txt
-	@test -f $(UCD_18_DIR)/emoji-data.txt || curl -fsSL -o $(UCD_18_DIR)/emoji-data.txt https://www.unicode.org/Public/18.0.0/ucd/emoji/emoji-data.txt
+	@for f in $(UCD_18_FILES); do \
+		base=$$(basename $$f); \
+		[ -f "$(UCD_18_DIR)/$$base" ] || curl -fsSL "$(UCD_18_URL)/$$f" -o "$(UCD_18_DIR)/$$base" || exit 1; \
+	done
+
+gen-text-segment: ucd-18
+	$(ODIN) run packages/text/segment/gen $(CHECK_FLAGS) -- $(UCD_18_DIR) packages/text/segment/tables.odin
+
+gen-text-bidi: ucd-18
+	$(ODIN) run packages/text/bidi/gen $(CHECK_FLAGS) -- $(UCD_18_DIR) packages/text/bidi/tables.odin
+
+gen-text-linebreak: ucd-18
 	$(ODIN) run packages/text/linebreak/gen $(CHECK_FLAGS) -- $(UCD_18_DIR) packages/text/linebreak/tables.odin
 
 test-composer:
@@ -455,6 +457,12 @@ check: $(LUA_LIB)
 	$(ODIN) check packages/gui $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/gui/widgets $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/gui/bench $(CHECK_FLAGS)
+	$(ODIN) check packages/text/segment $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/text/segment/gen $(CHECK_FLAGS)
+	$(ODIN) check packages/text/bidi $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/text/bidi/gen $(CHECK_FLAGS)
+	$(ODIN) check packages/text/linebreak $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/text/linebreak/gen $(CHECK_FLAGS)
 	$(ODIN) check packages/composer $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/layer $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/blit $(CHECK_FLAGS) -no-entry-point

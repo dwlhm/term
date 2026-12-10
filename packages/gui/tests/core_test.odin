@@ -1,5 +1,6 @@
 package gui_tests
 
+import "base:runtime"
 import "core:mem"
 import "core:os"
 import "core:strings"
@@ -117,6 +118,20 @@ duplicate_id_names_both_call_sites :: proc(t: ^testing.T) {
 		testing.expect(t, strings.contains(errs[0], "share an id"), errs[0])
 		testing.expect(t, strings.count(errs[0], "core_test.odin:") == 2, errs[0])
 	}
+
+	// Both call sites survive a long path, as in a deep worktree.
+	long := runtime.Source_Code_Location {
+		file_path = strings.repeat("/deep", 120, context.temp_allocator),
+		line      = 7,
+	}
+	gui.frame_begin(&ui, 200, 100)
+	for _ in 0 ..< 2 {
+		gui.node_open(&ui, "dup", {}, {}, loc = long)
+		gui.node_close(&ui)
+	}
+	errs = gui.errors(&ui)
+	gui.frame_end(&ui)
+	testing.expect(t, len(errs) == 1 && strings.count(errs[0], "/deep:7") == 2, "both long call sites in the report")
 
 	// A key per item fixes it.
 	gui.frame_begin(&ui, 200, 100)
