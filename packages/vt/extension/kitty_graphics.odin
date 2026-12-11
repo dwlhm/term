@@ -858,9 +858,12 @@ kitty_graphics_handle_dcs :: proc(ext: ^Terminal_Extension, payload: []u8, term:
 	return true
 }
 
+// KITTY_EXTENSION_NAME: the name the kitty graphics extension registers under.
+KITTY_EXTENSION_NAME :: "kitty_graphics"
+
 kitty_graphics_extension_make :: proc(allocator := context.allocator) -> Terminal_Extension {
 	return Terminal_Extension{
-		name          = "kitty_graphics",
+		name          = KITTY_EXTENSION_NAME,
 		user_data     = nil,
 		init          = kitty_graphics_init,
 		handle_apc    = kitty_graphics_handle_apc,

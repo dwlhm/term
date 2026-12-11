@@ -24,8 +24,7 @@ _session_new :: proc(c: ^Core, id: u32, holder: int, size: proto.Size_Msg) -> ^C
 		pixel_cache_init(&s.px_cache)
 		core_block_init(&s.block, context.allocator)
 		s.link = {core = c, id = id}
-		s.sess = session.session_create(size, id, {
-			write = _link_write, resize = _link_resize,
+		s.sess = session.session_create(size, id, {write = _link_write, resize = _link_resize, user = &s.link}, {
 			on_osc_133 = core_state_on_osc133, on_osc_7501 = core_state_on_osc7501,
 			on_e2e_pair = core_pair_on_key,
 			on_clear = core_link_on_clear, on_alt_screen = core_link_on_alt_screen,

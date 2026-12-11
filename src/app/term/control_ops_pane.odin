@@ -15,6 +15,7 @@ import tabs_feat "../../features/tabs"
 import damage "../../../packages/vt/damage"
 import chrome_splits "../../../packages/ui/splits"
 import chrome_render "../../../packages/composer/chrome_gpu"
+import hl "../../../packages/headless"
 
 @(private = "file")
 _control_prepare_pane :: proc(app: ^Term_App, session_id: u32, b: ^strings.Builder) -> (pane_id: u32, sess: ^sess_feat.Terminal_Session, ok: bool) {
@@ -159,7 +160,7 @@ _control_attach_session :: proc(app: ^Term_App, id: u32, b: ^strings.Builder) ->
 		ctrl_feat.control_write_err(b, .Internal, "failed to attach session")
 		return 0, nil, false
 	}
-	sess_feat.session_set_clipboard_sink(sess, _app_osc_52_sink, rawptr(&app.clipboard))
+	hl.model_set_clipboard_sink(sess, _app_osc_52_sink, rawptr(&app.clipboard))
 	pane_id = mux_feat.multiplexer_add_terminal_pane(&app.mux, sess)
 	_ = sess_feat.session_registry_remove(&app.session_reg, id)
 	return pane_id, sess, true

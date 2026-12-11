@@ -9,6 +9,7 @@ import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import session "../session"
 import extension "../../../packages/vt/extension"
+import hl "../../../packages/headless"
 
 // core_row_get: the row's title may be written into title_buf, which must
 // outlive the row.
@@ -21,7 +22,7 @@ core_row_get :: proc(c: ^Core, s: ^Core_Session, title_buf: []u8) -> proto.Sessi
 	cmd := core_block_command(s)
 	if sess != nil do session.session_set_command(sess, cmd)
 	p := &sess.term.parser if sess != nil else nil
-	osc7 := session.session_get_cwd_path(sess)
+	osc7 := hl.model_cwd_path(sess)
 	return {
 		id              = s.id,
 		state           = wire_state(s.sm.state),

@@ -11,6 +11,7 @@ import "core:time"
 import "core:unicode/utf8"
 import extension "../../../packages/vt/extension"
 import terminal "../../../packages/vt"
+import hl "../../../packages/headless"
 
 Session_Snapshot :: struct {
 	session_id:      u32,
@@ -101,7 +102,7 @@ session_snapshot_make :: proc(
 	snap.pid = int(sess.info.pid)
 
 	// 2. Working directory
-	cwd_str := session_get_cwd_path(sess)
+	cwd_str := hl.model_cwd_path(sess)
 	if len(cwd_str) == 0 do cwd_str = session_process_cwd(sess)
 	if len(cwd_str) > 0 do snap.cwd = strings.clone(cwd_str, allocator)
 
@@ -111,8 +112,8 @@ session_snapshot_make :: proc(
 	if len(title_str) > 0 do snap.title = strings.clone(title_str, allocator)
 
 	// 4. Elapsed runtime
-	if sess.command_running && time.to_unix_nanoseconds(sess.command_start_time) > 0 {
-		snap.elapsed_seconds = f32(time.duration_seconds(time.since(sess.command_start_time)))
+	if sess.command_running && sess.command_start_ms > 0 {
+		snap.elapsed_seconds = f32(time.duration_seconds(time.Duration(time.to_unix_nanoseconds(time.now()) - sess.command_start_ms * i64(time.Millisecond))))
 	}
 
 	// 5. Status Message (OSC 7501 explicit msg or line peeker fallback)

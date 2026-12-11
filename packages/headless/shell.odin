@@ -1,9 +1,9 @@
-package feature_session
+package headless
 
 // Shell integration marks: OSC 133 (semantic prompts with kitty's options)
 // and VS Code's OSC 633. The parser applies the prompt marks to the screen
 // (parser/osc133.odin); here the session keeps what the shell says about its
-// command, and hands every mark to its link (the core's state machine and
+// command, and hands every mark to its hooks (the core's state machine and
 // command blocks).
 //   [KI] https://sw.kovidgoyal.net/kitty/shell-integration/ (cmdline, cmdline_url)
 //   [VS] https://code.visualstudio.com/docs/terminal/shell-integration and
@@ -13,25 +13,24 @@ package feature_session
 // fixed buffer (no allocation), at most its size, and control characters and
 // invalid UTF-8 never come out.
 
-import "core:time"
 import "core:unicode/utf8"
 import "core:strings"
-import parser "../../../packages/vt/parser"
+import parser "../vt/parser"
 
 // SHELL_COMMAND_MAX bounds the command line a shell reports, as the core's
 // command block bounds the one it reads off the screen (Core_Block.cmd_buf).
 SHELL_COMMAND_MAX :: 1024
 
-// session_shell_command is the command line the shell reported for the
+// model_shell_command is the command line the shell reported for the
 // command it is about to run or runs (133;C cmdline/cmdline_url, 633;E);
 // "" when it reported none since its last prompt.
-session_shell_command :: proc(sess: ^Terminal_Session) -> string {
+model_shell_command :: proc(sess: ^Terminal_Model) -> string {
 	if sess == nil do return ""
 	return string(sess.shell_cmd_buf[:sess.shell_cmd_len])
 }
 
 _osc_133_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr, _: string) -> bool {
-	sess := (^Terminal_Session)(user_data)
+	sess := (^Terminal_Model)(user_data)
 	if sess == nil do return false
 	m := parser.osc133_parse(payload)
 	if m.cmd == 0 do return false
@@ -40,7 +39,7 @@ _osc_133_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_p
 }
 
 _osc_633_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr, _: string) -> bool {
-	sess := (^Terminal_Session)(user_data)
+	sess := (^Terminal_Model)(user_data)
 	if sess == nil do return false
 	if m, ok := parser.osc633_as_133(payload); ok {
 		_session_on_mark(sess, m, payload)
@@ -72,7 +71,7 @@ _osc_633_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_p
 
 // _session_on_mark: one prompt mark, OSC 133 or 633 A-D.
 @(private = "file")
-_session_on_mark :: proc(sess: ^Terminal_Session, m: parser.Osc133, payload: string) {
+_session_on_mark :: proc(sess: ^Terminal_Model, m: parser.Osc133, payload: string) {
 	switch m.cmd {
 	case 'A', 'N':
 		// A primary prompt starts a new command: the last one's line is gone.
@@ -82,7 +81,7 @@ _session_on_mark :: proc(sess: ^Terminal_Session, m: parser.Osc133, payload: str
 		sess.in_prompt, sess.command_running = true, false
 	case 'C':
 		sess.in_prompt, sess.command_running = false, true
-		sess.command_start_time = time.now()
+		sess.command_start_ms = sess.term.now_ms
 		// [KI] "<OSC>133;C;cmdline=cmdline encoded by %q<ST> or
 		// <OSC>133;C;cmdline_url=cmdline as UTF-8 URL %-escaped text<ST>".
 		// As kitty/screen.c reads it (strstr(buf + 1, ";cmdline") == buf + 1),
@@ -98,7 +97,7 @@ _session_on_mark :: proc(sess: ^Terminal_Session, m: parser.Osc133, payload: str
 	case 'D':
 		sess.in_prompt, sess.command_running = false, false
 	}
-	if sess.link.on_osc_133 != nil do sess.link.on_osc_133(sess.link.user, payload)
+	if sess.hooks.on_osc_133 != nil do sess.hooks.on_osc_133(sess.hooks.user, payload)
 	if m.cmd == 'D' do sess.shell_cmd_len = 0
 }
 
@@ -106,7 +105,7 @@ _session_on_mark :: proc(sess: ^Terminal_Session, m: parser.Osc133, payload: str
 // (file:///<percent-encoded path>), so every reader of the cwd sees one form.
 // A relative path, a NUL, or one that does not fit is ignored.
 @(private = "file")
-_set_cwd_path :: proc(sess: ^Terminal_Session, path: string) {
+_set_cwd_path :: proc(sess: ^Terminal_Model, path: string) {
 	if len(path) == 0 || path[0] != '/' do return
 	hex := "0123456789ABCDEF"
 	buf: [len(sess.cwd_buf)]u8 // the cwd changes only once the whole URL fits

@@ -8,6 +8,7 @@ import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import proto "../../../packages/session_wire"
 import tabs_feat "../../features/tabs"
+import hl "../../../packages/headless"
 
 @test
 test_app_pane_facts_uses_core_view :: proc(t: ^testing.T) {
@@ -197,16 +198,16 @@ test_notification_unread_count_and_mark_tab_seen :: proc(t: ^testing.T) {
 	_ = tabs_feat.tabs_manager_select_tab(&tm, 0)
 
 	// Notify active and background sessions twice each.
-	sess_feat.session_notify(&active_sess, {})
-	sess_feat.session_notify(&active_sess, {})
+	hl.model_notify(&active_sess, {})
+	hl.model_notify(&active_sess, {})
 	testing.expect_value(t, active_sess.notify_unread, u32(2))
 	testing.expect(t, app_pane_facts(&active_sess).notified, "notify_unread > 0 sets notified (core path)")
 	f0 := app_tab_facts(&tm.entries[0], &mux)
 	testing.expect_value(t, f0.unread, u32(2))
 	testing.expect_value(t, f0.status, tabs_feat.Group_Status.Waiting)
 
-	sess_feat.session_notify(&bg_sess, {})
-	sess_feat.session_notify(&bg_sess, {})
+	hl.model_notify(&bg_sess, {})
+	hl.model_notify(&bg_sess, {})
 	testing.expect_value(t, bg_sess.notify_unread, u32(2))
 	testing.expect(t, app_pane_facts(&bg_sess).notified, "notify_unread > 0 sets notified (fallback path)")
 	f1 := app_tab_facts(&tm.entries[1], &mux)

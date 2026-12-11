@@ -11,6 +11,7 @@ import terminal "../../../../packages/vt"
 import session "../"
 import ss "../../../../packages/state_sync"
 import wire "../../../../packages/state_sync/wire"
+import hl "../../../../packages/headless"
 
 // Loopback_Link records what a session sends to its program.
 Loopback_Link :: struct {
@@ -38,7 +39,7 @@ loopback_session :: proc(l: ^Loopback_Link, cols: u16 = 80, rows: u16 = 24) -> ^
 // (the only tier that parses, D1) and takes the events it raised.
 feed :: proc(sess: ^session.Terminal_Session, s: string) {
 	terminal.terminal_feed_string(&sess.term, s)
-	session.session_take_terminal_events(sess)
+	hl.model_take_terminal_events(sess)
 }
 
 row_text :: proc(sess: ^session.Terminal_Session, r: int) -> string {
@@ -97,12 +98,12 @@ test_session_osc_extensions :: proc(t: ^testing.T) {
 	defer session.session_destroy(sess)
 	feed(sess, "\x1b]0;My Cool Window\x07\x1b]7;file:///Users/dwlhm/project/term\x07\x1b]133;A\x07")
 	testing.expect_value(t, session.session_get_title(sess), "My Cool Window")
-	testing.expect_value(t, session.session_get_cwd(sess), "file:///Users/dwlhm/project/term")
-	testing.expect_value(t, session.session_get_cwd_path(sess), "/Users/dwlhm/project/term")
-	testing.expect(t, session.session_is_in_prompt(sess), "Expected in_prompt == true from OSC 133;A")
+	testing.expect_value(t, hl.model_cwd(sess), "file:///Users/dwlhm/project/term")
+	testing.expect_value(t, hl.model_cwd_path(sess), "/Users/dwlhm/project/term")
+	testing.expect(t, hl.model_is_in_prompt(sess), "Expected in_prompt == true from OSC 133;A")
 
 	copied_clipboard: string
-	session.session_set_clipboard_sink(sess, proc(user_data: rawptr, text: string) -> bool {
+	hl.model_set_clipboard_sink(sess, proc(user_data: rawptr, text: string) -> bool {
 		(^string)(user_data)^ = strings.clone(text)
 		return true
 	}, &copied_clipboard)
@@ -111,17 +112,17 @@ test_session_osc_extensions :: proc(t: ^testing.T) {
 	delete(copied_clipboard)
 
 	feed(sess, "\x1b]22;pointer\x07\x1b]1337;ScrollSpeed=0.75\x07")
-	testing.expect_value(t, session.session_get_pointer_shape(sess), "pointer")
+	testing.expect_value(t, hl.model_pointer_shape(sess), "pointer")
 	testing.expect_value(t, sess.custom_scroll_speed, 0.75)
 
 	// Notifications: OSC 9 and OSC 777
 	feed(sess, "\x1b]9;Build Finished\x07")
-	notif9, ok9 := session.session_take_notification(sess)
+	notif9, ok9 := hl.model_take_notification(sess)
 	testing.expect(t, ok9, "Expected notification from OSC 9")
 	testing.expect_value(t, extension.terminal_notification_body(&notif9), "Build Finished")
 
 	feed(sess, "\x1b]777;notify;Cargo;Done in 3s\x07")
-	notif777, ok777 := session.session_take_notification(sess)
+	notif777, ok777 := hl.model_take_notification(sess)
 	testing.expect(t, ok777, "Expected notification from OSC 777")
 	testing.expect_value(t, extension.terminal_notification_title(&notif777), "Cargo")
 	testing.expect_value(t, extension.terminal_notification_body(&notif777), "Done in 3s")
@@ -302,17 +303,17 @@ test_session_id_scopes_surface_shm :: proc(t: ^testing.T) {
 @test
 test_session_notify_counts_and_saturates :: proc(t: ^testing.T) {
 	sess: session.Terminal_Session
-	session.session_notify(&sess, {})
-	session.session_notify(&sess, {})
+	hl.model_notify(&sess, {})
+	hl.model_notify(&sess, {})
 	testing.expect_value(t, sess.notify_unread, u32(2))
 
 	sess.notify_unread = max(u32)
-	session.session_notify(&sess, {})
+	hl.model_notify(&sess, {})
 	testing.expect_value(t, sess.notify_unread, max(u32))
 
-	_, ok := session.session_take_notification(&sess)
+	_, ok := hl.model_take_notification(&sess)
 	testing.expect(t, ok, "take returns true while unread > 0")
 	testing.expect_value(t, sess.notify_unread, u32(0))
-	_, ok2 := session.session_take_notification(&sess)
+	_, ok2 := hl.model_take_notification(&sess)
 	testing.expect(t, !ok2, "take returns false once unread == 0")
 }

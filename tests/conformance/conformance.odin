@@ -24,6 +24,7 @@ import proto "../../packages/session_wire"
 import terminal "../../packages/vt"
 import extension "../../packages/vt/extension"
 import session "../../src/features/session"
+import hl "../../packages/headless"
 
 Case :: struct {
 	id:   string,                 // stable, e.g. "kgp.delete.p"
@@ -56,7 +57,7 @@ ctx_close :: proc(c: ^Ctx) {
 feed :: proc(c: ^Ctx, s: string) {
 	terminal.terminal_set_clock(&c.sess.term, time.to_unix_nanoseconds(time.now()) / i64(time.Millisecond))
 	terminal.terminal_feed_string(&c.sess.term, s)
-	session.session_take_terminal_events(c.sess)
+	hl.model_take_terminal_events(c.sess)
 }
 
 // reply drains every answer the terminal queued for the program.

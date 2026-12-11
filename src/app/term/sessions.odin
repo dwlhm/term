@@ -13,6 +13,7 @@ import sess_feat "../../features/session"
 import client_feat "../../features/session_client"
 import tabs_feat "../../features/tabs"
 import proto "../../../packages/session_wire"
+import hl "../../../packages/headless"
 // app_sessions_poll applies what the core reported; true when the UI changed.
 app_sessions_poll :: proc(app: ^Term_App) -> (dirty: bool) {
 	ev: client_feat.Client_Event
@@ -154,7 +155,7 @@ app_attach_background_session :: proc(app: ^Term_App, id: u32) -> bool {
 	}
 	sess := client_feat.client_attach(&app.client, {id = id, size = size})
 	if sess == nil do return false
-	sess_feat.session_set_clipboard_sink(sess, _app_osc_52_sink, rawptr(&app.clipboard))
+	hl.model_set_clipboard_sink(sess, _app_osc_52_sink, rawptr(&app.clipboard))
 	pane_id := mux_feat.multiplexer_add_terminal_pane(&app.mux, sess)
 	_, new_tab_idx := tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, title if len(title) > 0 else "Restored", pane_id)
 	_ = sess_feat.session_registry_remove(&app.session_reg, id)

@@ -20,6 +20,7 @@ import tabs_feat "../../features/tabs"
 import mux_feat "../../features/multiplexer"
 import ss "../../../packages/state_sync"
 import sess_feat "../../features/session"
+import hl "../../../packages/headless"
 
 // FRAME_TICK_MS is the WaitEventTimeout wake interval: it paces cursor blink and
 // tab-bar animation, and bounds PTY output latency when no SDL event arrives.
@@ -563,7 +564,7 @@ app_update_hyperlink_hover :: proc(app: ^Term_App) -> bool {
 		if is_cmd && new_hover.active {
 			app_set_mouse_cursor(.Not_Allowed if new_hover.blocked else .Pointer)
 		} else {
-			app_set_mouse_cursor(sess_feat.session_get_mouse_cursor(hovered_pane.session, is_shift))
+			app_set_mouse_cursor(hl.model_mouse_cursor(hovered_pane.session, is_shift))
 		}
 	} else {
 		app_set_mouse_cursor(.Default)

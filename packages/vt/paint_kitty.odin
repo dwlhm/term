@@ -40,7 +40,7 @@ _paint_kitty :: proc(t: ^Terminal, out: ^[dynamic]u8) {
 terminal_kitty_state :: proc(t: ^Terminal) -> ^extension.Kitty_Extension {
 	for i in 0 ..< t.extensions.ext_count {
 		e := &t.extensions.extensions[i]
-		if e.name == "kitty_graphics" do return (^extension.Kitty_Extension)(e.user_data)
+		if e.name == extension.KITTY_EXTENSION_NAME do return (^extension.Kitty_Extension)(e.user_data)
 	}
 	return nil
 }

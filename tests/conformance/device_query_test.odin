@@ -19,7 +19,7 @@ import "core:strings"
 import "core:testing"
 import terminal "../../packages/vt"
 import cell "../../packages/vt/cell"
-import session "../../src/features/session"
+import hl "../../packages/headless"
 
 @(private = "file") dq_clip: string
 
@@ -115,7 +115,7 @@ XTGETTCAP_CASES := [?]Case{
 	}},
 	{id = "xtgettcap.Ms", spec = "Ms answers OSC 52 ; Pc ; Pd BEL, which writes the clipboard (Neovim osc52: the value must start with ESC ] 52)", run = proc(c: ^Ctx) -> bool {
 		dq_clip = ""
-		session.session_set_clipboard_sink(c.sess, dq_clip_sink, nil)
+		hl.model_set_clipboard_sink(c.sess, dq_clip_sink, nil)
 		feed(c, "\x1b]52;c;aGk=\x07")
 		return dq_clip == "hi" && expect_cap(c, "Ms", "\x1b]52;%p1%s;%p2%s\x07")
 	}},

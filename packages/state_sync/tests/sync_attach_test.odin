@@ -19,6 +19,7 @@ import rig "../../../src/features/session_core/tests"
 import session "../../../src/features/session"
 import grid "../../vt/grid"
 import core_terminal "../../vt"
+import hl "../../headless"
 
 @(private = "file")
 _Sync_Client :: struct {
@@ -239,7 +240,7 @@ test_sync_title_and_notify_reach_the_viewer :: proc(t: ^testing.T) {
 	if !testing.expect(t, rig.view_attached(v, sess) != 0 && sess.sync != nil, "state-sync session up") do return
 	if !testing.expect(t, rig.view_wait_screen(v, sess, "READY", 5000), "screen shown") do return
 	testing.expect_value(t, string(sess.term.title_buf[:sess.term.title_len]), "My Title")
-	notif, ok := session.session_take_notification(sess)
+	notif, ok := hl.model_take_notification(sess)
 	if !testing.expect(t, ok, "the notification arrived") do return
 	testing.expect_value(t, string(notif.body_buf[:notif.body_len]), "build done")
 }

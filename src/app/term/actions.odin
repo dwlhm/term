@@ -19,6 +19,7 @@ import damage "../../../packages/vt/damage"
 import core_terminal "../../../packages/vt"
 import chrome_render "../../../packages/composer/chrome_gpu"
 import telemetry "../../features/telemetry"
+import hl "../../../packages/headless"
 
 _app_osc_52_sink :: proc(user_data: rawptr, text: string) -> bool {
 	cb := (^Clipboard_Bridge)(user_data)
@@ -29,7 +30,7 @@ _app_osc_52_sink :: proc(user_data: rawptr, text: string) -> bool {
 app_bind_session_extensions :: proc(app: ^Term_App, p_id: u32) {
 	p := mux_feat.multiplexer_get_pane(&app.mux, p_id)
 	if p != nil && p.session != nil {
-		sess_feat.session_set_clipboard_sink(p.session, _app_osc_52_sink, rawptr(&app.clipboard))
+		hl.model_set_clipboard_sink(p.session, _app_osc_52_sink, rawptr(&app.clipboard))
 	}
 }
 

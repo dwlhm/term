@@ -20,6 +20,7 @@ import terminal "../../packages/vt"
 import cell "../../packages/vt/cell"
 import extension "../../packages/vt/extension"
 import session "../../src/features/session"
+import hl "../../packages/headless"
 
 @(private = "file") clip_text: string
 
@@ -397,13 +398,13 @@ OSC_CASES := [?]Case{
 	// OSC 52
 	{id = "osc52.write", spec = "OSC 52 ; c ; base64 writes the clipboard", run = proc(c: ^Ctx) -> bool {
 		clip_text = ""
-		session.session_set_clipboard_sink(c.sess, clip_sink, nil)
+		hl.model_set_clipboard_sink(c.sess, clip_sink, nil)
 		feed(c, "\x1b]52;c;aGVsbG8=\x07")
 		return clip_text == "hello"
 	}},
 	{id = "osc52.empty-target", spec = "an empty selection means s 0 (still writes)", run = proc(c: ^Ctx) -> bool {
 		clip_text = ""
-		session.session_set_clipboard_sink(c.sess, clip_sink, nil)
+		hl.model_set_clipboard_sink(c.sess, clip_sink, nil)
 		feed(c, "\x1b]52;;aGk=\x07")
 		return clip_text == "hi"
 	}},
@@ -426,23 +427,23 @@ OSC_CASES := [?]Case{
 	// OSC 7, 0/2, 22
 	{id = "osc7.cwd", spec = "OSC 7 file://host/path sets the working directory", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]7;file://host/tmp/dir\x07")
-		return session.session_get_cwd_path(c.sess) == "/tmp/dir"
+		return hl.model_cwd_path(c.sess) == "/tmp/dir"
 	}},
 	{id = "osc7.percent-decoded", spec = "the path is percent-encoded", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]7;file://host/tmp/a%20b\x07")
-		return session.session_get_cwd_path(c.sess) == "/tmp/a b"
+		return hl.model_cwd_path(c.sess) == "/tmp/a b"
 	}},
 	{id = "osc7.empty-host", spec = "file:///path (empty host) is a path", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]7;file:///tmp/dir\x07")
-		return session.session_get_cwd_path(c.sess) == "/tmp/dir"
+		return hl.model_cwd_path(c.sess) == "/tmp/dir"
 	}},
 	{id = "osc7.utf8-percent", spec = "percent-encoded UTF-8 decodes to the bytes", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]7;file://host/tmp/caf%C3%A9\x07")
-		return session.session_get_cwd_path(c.sess) == "/tmp/caf\u00e9"
+		return hl.model_cwd_path(c.sess) == "/tmp/caf\u00e9"
 	}},
 	{id = "osc7.nul-rejected", spec = "a path decoding to NUL is not a path", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]7;file://host/tmp/a%00b\x07")
-		p := session.session_get_cwd_path(c.sess)
+		p := hl.model_cwd_path(c.sess)
 		return !strings.contains_rune(p, 0) && p != "/tmp/a"
 	}},
 	{id = "osc2.title", spec = "OSC 2 sets the title", run = proc(c: ^Ctx) -> bool {
@@ -451,22 +452,22 @@ OSC_CASES := [?]Case{
 	}},
 	{id = "osc22.pointer", spec = "OSC 22 sets the pointer shape", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]22;pointer\x07")
-		return session.session_get_pointer_shape(c.sess) == "pointer"
+		return hl.model_pointer_shape(c.sess) == "pointer"
 	}},
 	// Notifications and progress
 	{id = "osc9.notify", spec = "OSC 9 ; text notifies", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]9;build done\x07")
-		n, ok := session.session_take_notification(c.sess)
+		n, ok := hl.model_take_notification(c.sess)
 		return ok && extension.terminal_notification_body(&n) == "build done"
 	}},
 	{id = "osc777.notify", spec = "OSC 777 ; notify ; title ; body", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]777;notify;Title;Body\x07")
-		n, ok := session.session_take_notification(c.sess)
+		n, ok := hl.model_take_notification(c.sess)
 		return ok && extension.terminal_notification_title(&n) == "Title" && extension.terminal_notification_body(&n) == "Body"
 	}},
 	{id = "osc9-4.not-a-notification", spec = "OSC 9 ; 4 ; st ; pr is progress, never a notification", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]9;4;1;50\x07")
-		_, ok := session.session_take_notification(c.sess)
+		_, ok := hl.model_take_notification(c.sess)
 		return !ok
 	}},
 	// OSC 9;4 progress. ConEmu (the author), https://conemu.github.io/en/AnsiEscapeCodes.html:
@@ -516,7 +517,7 @@ OSC_CASES := [?]Case{
 	}},
 	{id = "osc99.notify", spec = "OSC 99 kitty notifications", gap = "OSC 99 is not handled", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]99;;Hello\x1b\\")
-		_, ok := session.session_take_notification(c.sess)
+		_, ok := hl.model_take_notification(c.sess)
 		return ok
 	}},
 	// Colours

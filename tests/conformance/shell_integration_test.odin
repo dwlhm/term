@@ -19,7 +19,7 @@ import "core:testing"
 import terminal "../../packages/vt"
 import ie "../../packages/vt/input_encode"
 import parser "../../packages/vt/parser"
-import session "../../src/features/session"
+import hl "../../packages/headless"
 
 @(private = "file")
 ps :: proc(c: ^Ctx) -> ^parser.Parser { return &c.sess.term.parser }
@@ -78,7 +78,7 @@ click_is :: proc(c: ^Ctx, col, row: int, want: string, mods: ie.Mods = {}) -> bo
 
 @(private = "file")
 command_is :: proc(c: ^Ctx, want: string) -> bool {
-	got := session.session_shell_command(c.sess)
+	got := hl.model_shell_command(c.sess)
 	if got != want do c.why = fmt_q(got, want)
 	return got == want
 }
@@ -243,13 +243,13 @@ SHELL_INTEGRATION_CASES := [?]Case{
 	}},
 	{id = "osc633.P.cwd", spec = "[VS] \"Cwd: Reports the current working directory to the terminal.\" (OSC 633 ; P ; Cwd=<value> ; <nonce>, value deserialized)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]633;P;Cwd=/tmp/a\\x3bb c;0123abcd\x07")
-		got := session.session_get_cwd_path(c.sess)
+		got := hl.model_cwd_path(c.sess)
 		if got != "/tmp/a;b c" do c.why = fmt_q(got, "/tmp/a;b c")
 		return got == "/tmp/a;b c"
 	}},
 	{id = "osc633.P.unknown", spec = "[VS] P: \"only known properties will be handled\"", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]7;file:///tmp/x\x07\x1b]633;P;Foo=/elsewhere\x07\x1b]633;P;Cwd\x07")
-		return session.session_get_cwd_path(c.sess) == "/tmp/x"
+		return hl.model_cwd_path(c.sess) == "/tmp/x"
 	}},
 	{id = "osc633.P.is-property", spec = "[VS] 633;P is \"Set a property\", not 133's prompt start: the input area stays open", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]133;A\x07$ \x1b]133;B\x07\x1b]633;P;IsWindows=False\x07")

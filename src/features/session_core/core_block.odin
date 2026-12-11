@@ -6,7 +6,7 @@ import terminal "../../../packages/vt"
 import grid "../../../packages/vt/grid"
 import parser "../../../packages/vt/parser"
 import proto "../../../packages/session_wire"
-import session "../session"
+import hl "../../../packages/headless"
 
 BLOCK_CAP_BYTES      :: 64 * 1024
 BLOCK_CAP_LINES      :: 4096
@@ -114,7 +114,7 @@ core_block_on_osc133_b :: proc(s: ^Core_Session) {
 // 133;B and here on the screen.
 core_block_on_osc133_c :: proc(c: ^Core, s: ^Core_Session) {
 	if s.block.active do return
-	if line := session.session_shell_command(s.sess); len(line) > 0 {
+	if line := hl.model_shell_command(s.sess); len(line) > 0 {
 		s.block.has_prompt_pos = false
 		s.block.cmd_len = copy(s.block.cmd_buf[:], line)
 	} else {
@@ -135,7 +135,7 @@ core_block_start :: proc(c: ^Core, s: ^Core_Session, source: proto.Block_Source)
 	core_block_reset_buffers(b)
 	b.cmd_start_line = s.sess.term.grid.scrolled + i64(s.sess.term.parser.cursor.row)
 	b.cmd_start_col = s.sess.term.parser.cursor.col
-	cwd := session.session_get_cwd(s.sess)
+	cwd := hl.model_cwd(s.sess)
 	b.cwd_len = copy(b.cwd_buf[:], cwd)
 }
 

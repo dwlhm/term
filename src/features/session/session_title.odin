@@ -3,6 +3,7 @@ package feature_session
 import "core:os"
 import "core:strings"
 import extension "../../../packages/vt/extension"
+import hl "../../../packages/headless"
 
 // session_is_shell_process returns true if the process name represents a standard interactive shell.
 session_is_shell_process :: proc(proc_name: string) -> bool {
@@ -142,7 +143,7 @@ session_get_current_cwd :: proc(sess: ^Terminal_Session, out_buf: []u8) -> strin
 	if sess == nil do return ""
 
 	// 1. OSC 7 path if reported by shell
-	osc7_path := session_get_cwd_path(sess)
+	osc7_path := hl.model_cwd_path(sess)
 	if len(osc7_path) > 0 {
 		copy_len := min(len(osc7_path), len(out_buf))
 		copy(out_buf[:copy_len], osc7_path[:copy_len])

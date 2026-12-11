@@ -624,7 +624,7 @@ terminal_register_extension :: proc(t: ^Terminal, ext: extension.Terminal_Extens
 	if ok {
 		for i in 0..<t.extensions.ext_count {
 			e := &t.extensions.extensions[i]
-			if e.name == "kitty_graphics" && e.user_data != nil {
+			if e.name == extension.KITTY_EXTENSION_NAME && e.user_data != nil {
 				kstate := (^extension.Kitty_Extension)(e.user_data)
 				kstate.session_id = t.session_id
 				kstate.clock = &t.now_ms

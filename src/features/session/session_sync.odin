@@ -10,6 +10,7 @@ import ss "../../../packages/state_sync"
 import extension "../../../packages/vt/extension"
 import cells "../../../packages/state_sync/cells"
 import wire "../../../packages/state_sync/wire"
+import hl "../../../packages/headless"
 
 Session_Sync :: struct {
 	cm:     cells.Cell_Mirror,
@@ -126,8 +127,8 @@ _sync_apply :: proc(sess: ^Terminal_Session) {
 	}
 	for ev in events {
 		#partial switch e in ev {
-		case ss.Notify_Event:    session_notify(sess, _notification(e))
-		case ss.Clipboard_Event: session_clipboard_write(sess, string(e.data))
+		case ss.Notify_Event:    hl.model_notify(sess, _notification(e))
+		case ss.Clipboard_Event: hl.model_clipboard_write(sess, string(e.data))
 		}
 	}
 	if sess.link.frame_ack != nil do sess.link.frame_ack(sess.link.user, f.seq)

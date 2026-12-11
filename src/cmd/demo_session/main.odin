@@ -6,6 +6,7 @@ import "core:strings"
 import "core:time"
 import session "../../features/session"
 import client_feat "../../features/session_client"
+import hl "../../../packages/headless"
 
 main :: proc() {
 	if handled, code := client_feat.client_tier_main(os.args); handled do os.exit(code)
@@ -61,7 +62,7 @@ main :: proc() {
 
 	// Display captured OSC extension state
 	fmt.printfln("    -> Captured OSC 0 Title : '%s'", session.session_get_title(sess))
-	fmt.printfln("    -> Captured OSC 7 CWD   : '%s'", session.session_get_cwd(sess))
+	fmt.printfln("    -> Captured OSC 7 CWD   : '%s'", hl.model_cwd(sess))
 
 	// Print visual grid snapshot (first 10 non-empty rows)
 	fmt.println("\n[5] Visual Snapshot of Terminal Grid (from core_terminal):")
