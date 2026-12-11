@@ -23,8 +23,8 @@ core_row_get :: proc(c: ^Core, s: ^Core_Session, title_buf: []u8) -> proto.Sessi
 	osc7 := session.session_get_cwd_path(sess)
 	return {
 		id              = s.id,
-		state           = s.sm.state,
-		source          = s.sm.source,
+		state           = wire_state(s.sm.state),
+		source          = wire_source(s.sm.source),
 		suspect         = s.sm.suspect,
 		active          = s.sm.state == .Running || s.sm.state == .Blocked,
 		attached        = attached,
@@ -38,7 +38,7 @@ core_row_get :: proc(c: ^Core, s: ^Core_Session, title_buf: []u8) -> proto.Sessi
 		last_cmd_exit   = p.last_cmd_exit if p != nil else 0,
 		has_cmd_exit    = p.has_cmd_exit if p != nil else false,
 		finish_seq      = s.sm.finish_seq,
-		finish_status   = s.sm.last_finish_status,
+		finish_status   = wire_finish(s.sm.last_finish_status),
 		has_finish_code = s.sm.has_finish_code,
 		finish_code     = s.sm.last_finish_code,
 		name            = core_session_name(s),

@@ -13,6 +13,7 @@ import session "../session"
 import ss "../../../packages/state_sync"
 import ssb "../../../packages/state_sync/build"
 import pal "../../../packages/vt/palette"
+import hl "../../../packages/headless"
 
 CORE_MAX_SESSIONS :: 256
 CORE_MAX_HOLDERS  :: 4
@@ -78,7 +79,7 @@ Core_Session :: struct {
 	proc_pending:        bool,
 	settle_due_ns:       i64, // output settles then: foreground process query (0 = nothing due)
 	state_settle_due_ns: i64, // quiet with pgrp=shell: SettleToPrompt deadline (0 = none)
-	sm:                  Session_SM,
+	sm:                  hl.Session_SM,
 	size:              proto.Size_Msg, // what the size owner asked for last (cells and pixels), applied
 	id:                u32,
 	holder:            int,

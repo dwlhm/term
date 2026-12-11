@@ -1,10 +1,19 @@
-package feature_session_core
+package headless
 
 // Pure session state machine: 1:1 transliteration of formal model FM-2
 // (SessionState.tla: ResolveState, ResolveSource, FinishDelta, S-I1..S-I8, S-L1).
 
-import extension "../../../packages/vt/extension"
-import proto "../../../packages/session_wire"
+import extension "../vt/extension"
+import parser "../vt/parser"
+// Session_State: what a session is doing, as FM-2 resolves it.
+Session_State :: enum u8 { Prompt = 1, Running, Blocked, Exit, Idle }
+
+// State_Source: which signal decided the state.
+State_Source :: enum u8 { Pgrp = 1, Osc133, Osc7501, Exit }
+
+// Finish_Status: how the last command finished.
+Finish_Status :: enum u8 { None = 0, Ok = 1, Error = 2 }
+
 Pgrp_Kind :: enum u8 {
 	Shell = 0,
 	Child = 1,
@@ -29,8 +38,8 @@ Osc7501_Mark :: enum u8 {
 }
 
 Session_SM :: struct {
-	state:              proto.Session_State,
-	source:             proto.State_Source,
+	state:              Session_State,
+	source:             State_Source,
 	alive:              bool,
 	was_exit:           bool,
 	pgrp:               Pgrp_Kind,
@@ -42,18 +51,18 @@ Session_SM :: struct {
 	finish_seq:         u32,
 	has_finish_code:    bool,
 	last_finish_code:   i32,
-	last_finish_status: proto.Finish_Status,
+	last_finish_status: Finish_Status,
 }
 
 State_Step :: struct {
-	prev_state:    proto.Session_State,
-	state:         proto.Session_State,
-	source:        proto.State_Source,
+	prev_state:    Session_State,
+	state:         Session_State,
+	source:        State_Source,
 	suspect:       bool,
 	finish_delta:  u8,
 	has_code:      bool,
 	finish_code:   i32,
-	finish_status: proto.Finish_Status,
+	finish_status: Finish_Status,
 }
 
 sm_init :: proc() -> Session_SM {
@@ -70,7 +79,7 @@ _is_133_prompt :: proc(o: Osc133_Mark) -> bool {
 	return o == .A || o == .B || o == .D
 }
 
-resolve_state :: proc(pg: Pgrp_Kind, o133: Osc133_Mark, o7501: Osc7501_Mark) -> proto.Session_State {
+resolve_state :: proc(pg: Pgrp_Kind, o133: Osc133_Mark, o7501: Osc7501_Mark) -> Session_State {
 	if o7501 == .Blocked do return .Blocked
 	if o7501 == .Working do return .Running
 	if _is_7501_prompt(o7501) {
@@ -83,7 +92,7 @@ resolve_state :: proc(pg: Pgrp_Kind, o133: Osc133_Mark, o7501: Osc7501_Mark) -> 
 	return .Prompt
 }
 
-resolve_source :: proc(pg: Pgrp_Kind, o133: Osc133_Mark, o7501: Osc7501_Mark) -> proto.State_Source {
+resolve_source :: proc(pg: Pgrp_Kind, o133: Osc133_Mark, o7501: Osc7501_Mark) -> State_Source {
 	if o7501 == .Blocked || o7501 == .Working do return .Osc7501
 	if _is_7501_prompt(o7501) do return .Osc7501
 	if o133 == .C do return .Osc133
@@ -91,7 +100,7 @@ resolve_source :: proc(pg: Pgrp_Kind, o133: Osc133_Mark, o7501: Osc7501_Mark) ->
 	return .Pgrp
 }
 
-finish_delta :: proc(old_s, new_s: proto.Session_State) -> u8 {
+finish_delta :: proc(old_s, new_s: Session_State) -> u8 {
 	if old_s != .Running && old_s != .Blocked do return 0
 	if new_s == .Prompt || new_s == .Idle do return 1
 	return 0
@@ -103,7 +112,7 @@ _noop_step :: proc(sm: ^Session_SM) -> State_Step {
 }
 
 @(private = "file")
-_record_finish :: proc(sm: ^Session_SM, has_code: bool, code: i32, status: proto.Finish_Status) {
+_record_finish :: proc(sm: ^Session_SM, has_code: bool, code: i32, status: Finish_Status) {
 	sm.finish_seq += 1
 	sm.has_finish_code = has_code
 	sm.last_finish_code = code if has_code else 0
@@ -129,7 +138,7 @@ sm_apply_osc133 :: proc(sm: ^Session_SM, m: Osc133_Mark, has_code: bool, code: i
 	sm.state, sm.source, sm.suspect = new_s, new_src, false
 	f_has := fd == 1 && m == .D && has_code
 	f_code := code if f_has else 0
-	f_st := proto.Finish_Status.Ok if fd == 1 else proto.Finish_Status.None
+	f_st := Finish_Status.Ok if fd == 1 else Finish_Status.None
 	if fd == 1 do _record_finish(sm, f_has, f_code, f_st)
 	return {prev, new_s, new_src, false, fd, f_has, f_code, f_st}
 }
@@ -152,7 +161,7 @@ sm_apply_osc7501 :: proc(sm: ^Session_SM, status: extension.Program_Status) -> S
 	fd := finish_delta(prev, new_s)
 	sm.osc7501, sm.osc133 = next7501, next133
 	sm.state, sm.source, sm.suspect = new_s, new_src, false
-	f_st := proto.Finish_Status.None
+	f_st := Finish_Status.None
 	if fd == 1 {
 		f_st = .Error if st == .Error else .Ok
 		_record_finish(sm, false, 0, f_st)
@@ -194,7 +203,7 @@ sm_apply_pgrp :: proc(sm: ^Session_SM, pg: Pgrp_Kind) -> State_Step {
 	sm.pgrp, sm.osc7501 = .Shell, .None
 	sm.report, sm.report_from_child = {}, false
 	sm.state, sm.source, sm.suspect = new_s, new_src, false
-	f_st := proto.Finish_Status.Ok if fd == 1 else proto.Finish_Status.None
+	f_st := Finish_Status.Ok if fd == 1 else Finish_Status.None
 	if fd == 1 do _record_finish(sm, false, 0, .Ok)
 	return {prev, new_s, new_src, false, fd, false, 0, f_st}
 }
@@ -214,7 +223,7 @@ sm_settle_to_prompt :: proc(sm: ^Session_SM) -> State_Step {
 	sm.osc133, sm.osc7501 = .None, .None
 	sm.report, sm.report_from_child = {}, false
 	sm.state, sm.source, sm.suspect = .Prompt, .Pgrp, false
-	f_st := proto.Finish_Status.Ok if fd == 1 else proto.Finish_Status.None
+	f_st := Finish_Status.Ok if fd == 1 else Finish_Status.None
 	if fd == 1 do _record_finish(sm, false, 0, .Ok)
 	return {prev, .Prompt, .Pgrp, false, fd, false, 0, f_st}
 }
@@ -222,9 +231,27 @@ sm_settle_to_prompt :: proc(sm: ^Session_SM) -> State_Step {
 // sm_notify_state is the --notify line a 7501 step earns, or .Prompt for none:
 // blocked on entry, idle only after the program itself reported (a freshly
 // started agent's first idle is silent).
-sm_notify_state :: proc(prev_source: proto.State_Source, step: State_Step) -> proto.Session_State {
+sm_notify_state :: proc(prev_source: State_Source, step: State_Step) -> Session_State {
 	if step.prev_state == step.state do return .Prompt
 	if step.state == .Blocked do return .Blocked
 	if step.state == .Idle && prev_source == .Osc7501 do return .Idle
 	return .Prompt
+}
+
+// parse_osc133_payload maps a semantic-prompt mark (OSC 133, or 633 A-D) read
+// as the parser reads it (parser.osc133_parse) onto the state machine's marks:
+// a secondary prompt (k=s, k=c) is no new prompt (.P), I ends the prompt as B
+// does, and L (fresh-line) changes no state.
+parse_osc133_payload :: proc(payload: string) -> (mark: Osc133_Mark, has_code: bool, code: i32) {
+	m := parser.osc133_parse(payload)
+	switch m.cmd {
+	case 'A', 'N':
+		if m.kind == .Secondary || m.kind == .Continuation do return .P, false, 0
+		return .A, false, 0
+	case 'B', 'I': return .B, false, 0
+	case 'C': return .C, false, 0
+	case 'P': return .P, false, 0
+	case 'D': return .D, m.has_code, m.code
+	}
+	return .None, false, 0
 }

@@ -1,16 +1,16 @@
-package feature_session_core
+package headless
 
 // The single input encoder (D7, SS41): every client's semantic input and every
 // automation act become program bytes here, for the modes the session's
 // program asked for.
 
 import "core:unicode/utf8"
-import ss "../../../packages/state_sync"
-import terminal "../../../packages/vt"
-import parser "../../../packages/vt/parser"
-import ie "../../../packages/vt/input_encode"
+import ss "../state_sync"
+import terminal "../vt"
+import parser "../vt/parser"
+import ie "../vt/input_encode"
 
-// core_encode_input appends in's bytes to out for the program reading the
+// encode_input appends in's bytes to out for the program reading the
 // grid whose parser (modes) p is: the main screen or an OSC 8400 surface. .Unsupported
 // when the program did not ask for it (a mouse report without tracking that
 // is no click in a prompt asking for click events, a
@@ -18,7 +18,7 @@ import ie "../../../packages/vt/input_encode"
 // alternate screen under ?1007, which the client scrolls itself); out is then
 // unchanged.
 // A resize or a surface action is no program input: the attach applies it.
-core_encode_input :: proc(p: ^parser.Parser, input: ss.Input, out: ^[dynamic]u8) -> ss.Error {
+encode_input :: proc(p: ^parser.Parser, input: ss.Input, out: ^[dynamic]u8) -> ss.Error {
 	switch e in input {
 	case ie.Key_Event:
 		return _encode_key(p, e, out)
@@ -37,27 +37,27 @@ core_encode_input :: proc(p: ^parser.Parser, input: ss.Input, out: ^[dynamic]u8)
 		if !p.report_focus do return .Unsupported
 		append(out, "\x1b[I" if e.focused else "\x1b[O")
 	case ss.Raw_Input:
-		return core_raw_filter(p, e.bytes, out)
+		return raw_filter(p, e.bytes, out)
 	case ss.Resize_Input, ss.Surface_Input:
 		return .Unsupported // applied by the attach, not typed (core_sync.odin)
 	}
 	return .None
 }
 
-// core_input_for appends in's bytes for the program reading grid of t (0 =
+// input_for appends in's bytes for the program reading grid of t (0 =
 // the main screen; an OSC 8400 surface gets them wrapped in OSC 8400;7).
 // .Unsupported for a surface that is gone.
-core_input_for :: proc(t: ^terminal.Terminal, grid: ss.Grid_Id, input: ss.Input, out: ^[dynamic]u8) -> ss.Error {
-	if grid == 0 do return core_encode_input(&t.parser, input, out)
+input_for :: proc(t: ^terminal.Terminal, grid: ss.Grid_Id, input: ss.Input, out: ^[dynamic]u8) -> ss.Error {
+	if grid == 0 do return encode_input(&t.parser, input, out)
 	surf := terminal.terminal_surface_find(t, u16(grid))
 	if surf == nil do return .Unsupported
 	raw := make([dynamic]u8, context.temp_allocator)
-	core_encode_input(&surf.parser, input, &raw) or_return
+	encode_input(&surf.parser, input, &raw) or_return
 	terminal.terminal_surface_input_append(out, u16(grid), raw[:])
 	return .None
 }
 
-core_key_modes :: proc(p: ^parser.Parser, kitty_super_keys: bool = false) -> ie.Key_Modes {
+key_modes :: proc(p: ^parser.Parser, kitty_super_keys: bool = false) -> ie.Key_Modes {
 	m := ie.key_modes(p)
 	m.kitty_super_keys = kitty_super_keys
 	return m
@@ -69,7 +69,7 @@ core_key_modes :: proc(p: ^parser.Parser, kitty_super_keys: bool = false) -> ie.
 // release the program did not ask to hear about.
 @(private = "file")
 _encode_key :: proc(p: ^parser.Parser, key: ie.Key_Event, out: ^[dynamic]u8) -> ss.Error {
-	if enc, ok := ie.encode_key(key, core_key_modes(p, key.kitty_super_keys)); ok {
+	if enc, ok := ie.encode_key(key, key_modes(p, key.kitty_super_keys)); ok {
 		append(out, ..enc.bytes[:enc.len])
 		return .None
 	}

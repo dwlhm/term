@@ -10,6 +10,7 @@ import core ".."
 import extension "../../../../packages/vt/extension"
 import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
+import hl "../../../../packages/headless"
 
 @(private = "file")
 _drain_finishes :: proc(r: ^Rig, peer_idx: int, out: ^[dynamic]proto.Finish_Event) {
@@ -32,7 +33,7 @@ test_S_I3_wire_cat_fake_133a_while_child_foreground :: proc(t: ^testing.T) {
 
 	r.s.sess.info.pid = 100
 	core.core_session_proc_info(r.c, r.s, {pgid = 200, name = "sleep"})
-	testing.expect_value(t, r.s.sm.state, proto.Session_State.Running)
+	testing.expect_value(t, r.s.sm.state, hl.Session_State.Running)
 
 	// Hostile child output prints OSC 133;A (fake prompt).
 	core.core_session_output(r.c, r.s, transmute([]u8)string("\x1b]133;A\x07"))
@@ -84,10 +85,10 @@ test_S_I7_S_I8_S_L1_wire_7501_and_133p_and_settle :: proc(t: ^testing.T) {
 	// 7501 working -> 133 P (must be noop) -> 7501 error (prompt + finish error, no code).
 	core.core_session_output(r.c, r.s, transmute([]u8)string("\x1b]7501;state=working\x07"))
 	core.core_session_output(r.c, r.s, transmute([]u8)string("\x1b]133;P\x07"))
-	testing.expect_value(t, r.s.sm.state, proto.Session_State.Running)
+	testing.expect_value(t, r.s.sm.state, hl.Session_State.Running)
 	core.core_session_output(r.c, r.s, transmute([]u8)string("\x1b]7501;state=error\x07"))
 	_drain_finishes(&r, 0, &finishes)
-	testing.expect_value(t, r.s.sm.state, proto.Session_State.Prompt)
+	testing.expect_value(t, r.s.sm.state, hl.Session_State.Prompt)
 	testing.expect_value(t, len(finishes), 1)
 	if len(finishes) == 1 {
 		testing.expect(t, finishes[0].status == .Error && !finishes[0].has_code)
@@ -114,14 +115,14 @@ test_S_I9_wire_child_idle_report_reaches_row_and_shell_clears_it :: proc(t: ^tes
 
 	r.s.sess.info.pid = 100
 	core.core_session_proc_info(r.c, r.s, {pgid = 200, name = "opencode"})
-	testing.expect_value(t, r.s.sm.state, proto.Session_State.Running)
+	testing.expect_value(t, r.s.sm.state, hl.Session_State.Running)
 	finishes := make([dynamic]proto.Finish_Event, context.temp_allocator)
 	_drain_finishes(&r, 0, &finishes)
 	clear(&finishes)
 
 	core.core_session_output(r.c, r.s, transmute([]u8)string("\x1b]7501;state=idle:app=opencode:kind=turn:msg=cmVhZHk=\x07"))
 	_drain_finishes(&r, 0, &finishes)
-	testing.expect_value(t, r.s.sm.state, proto.Session_State.Idle)
+	testing.expect_value(t, r.s.sm.state, hl.Session_State.Idle)
 	testing.expect_value(t, len(finishes), 1)
 	if len(finishes) == 1 {
 		testing.expect(t, finishes[0].status == .Ok && !finishes[0].has_code)
@@ -155,12 +156,12 @@ test_S_I9_wire_report_before_child_pgrp_is_discarded :: proc(t: ^testing.T) {
 	r.s.sess.info.pid = 100
 	core.core_session_proc_info(r.c, r.s, {pgid = 100, name = "bash"})
 	core.core_session_output(r.c, r.s, transmute([]u8)string("\x1b]7501;state=idle:app=fake\x07"))
-	testing.expect_value(t, r.s.sm.state, proto.Session_State.Prompt)
+	testing.expect_value(t, r.s.sm.state, hl.Session_State.Prompt)
 	testing.expect(t, !r.s.sm.report_from_child)
 
 	// The shell was foreground when the report arrived: it cannot vouch for it.
 	core.core_session_proc_info(r.c, r.s, {pgid = 200, name = "opencode"})
-	testing.expect_value(t, r.s.sm.state, proto.Session_State.Running)
+	testing.expect_value(t, r.s.sm.state, hl.Session_State.Running)
 	title_buf: [64]u8
 	row := core.core_row_get(r.c, r.s, title_buf[:])
 	testing.expect_value(t, row.app, "")
@@ -170,23 +171,23 @@ test_S_I9_wire_report_before_child_pgrp_is_discarded :: proc(t: ^testing.T) {
 @(test)
 test_S_I9_child_report_trusted_shell_report_discarded :: proc(t: ^testing.T) {
 	// A report from the foreground program is trusted even if pgrp arrives later.
-	sm := core.sm_init()
-	_ = core.sm_apply_pgrp(&sm, .Child)
+	sm := hl.sm_init()
+	_ = hl.sm_apply_pgrp(&sm, .Child)
 	idle, ok := extension.osc_7501_parse("state=idle:app=opencode:kind=turn")
 	testing.expect(t, ok, "parse agent report")
-	step := core.sm_apply_osc7501(&sm, idle)
+	step := hl.sm_apply_osc7501(&sm, idle)
 	testing.expect(t, step.state == .Idle && sm.report_from_child, "child's own idle is trusted")
 	testing.expect_value(t, extension.program_status_app(&sm.report), "opencode")
 	testing.expect_value(t, extension.program_status_kind(&sm.report), "turn")
 
 	// Back to the shell, the report belongs to no foreground program and is gone.
-	back := core.sm_apply_pgrp(&sm, .Shell)
+	back := hl.sm_apply_pgrp(&sm, .Shell)
 	testing.expect(t, back.state == .Prompt && !sm.report_from_child && sm.report.state == .Clear)
 
 	// A report seen while the shell owns pgrp is spoofable: not trusted, dropped
 	// when the child actually takes foreground.
-	_ = core.sm_apply_osc7501(&sm, idle)
+	_ = hl.sm_apply_osc7501(&sm, idle)
 	testing.expect(t, sm.state == .Prompt && !sm.report_from_child)
-	_ = core.sm_apply_pgrp(&sm, .Child)
+	_ = hl.sm_apply_pgrp(&sm, .Child)
 	testing.expect(t, sm.state == .Running && !sm.report_from_child && sm.report.state == .Clear)
 }

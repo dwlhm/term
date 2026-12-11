@@ -1,4 +1,4 @@
-package feature_session_core
+package headless
 
 // Pure stitch geometry: page rows are trimmed, a right-edge scrollbar column is
 // ignored, and an upward scroll is recovered by aligning rows. No IO, no

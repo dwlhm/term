@@ -3,6 +3,7 @@ package feature_session_core
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import grid "../../../packages/vt/grid"
+import hl "../../../packages/headless"
 
 core_block_emit :: proc(c: ^Core, s: ^Core_Session, ev: proto.Block_Event, b: ^Core_Block = nil) {
 	w := ipc.wire_writer(c.msg)
@@ -41,7 +42,7 @@ core_block_emit_partial :: proc(c: ^Core, s: ^Core_Session, open_tail: bool) {
 	clear(&b.curr_line)
 }
 
-core_block_finish :: proc(c: ^Core, s: ^Core_Session, step: State_Step) {
+core_block_finish :: proc(c: ^Core, s: ^Core_Session, step: hl.State_Step) {
 	b := &s.block
 	if !b.active do return
 	if !b.alt {
@@ -55,7 +56,7 @@ core_block_finish :: proc(c: ^Core, s: ^Core_Session, step: State_Step) {
 		command       = string(b.cmd_buf[:b.cmd_len]),
 		has_exit_code = step.has_code,
 		exit_code     = step.finish_code,
-		status        = step.finish_status,
+		status        = wire_finish(step.finish_status),
 		cwd           = string(b.cwd_buf[:b.cwd_len]),
 		started_ns    = b.started_ns,
 		ended_ns      = _now(),

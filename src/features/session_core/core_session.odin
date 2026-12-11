@@ -8,6 +8,7 @@ import terminal "../../../packages/vt"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import session "../session"
+import hl "../../../packages/headless"
 
 core_session_find :: proc(c: ^Core, id: u32) -> ^Core_Session {
 	for &s in c.sessions do if s.used && s.id == id do return &s
@@ -19,7 +20,7 @@ core_session_find :: proc(c: ^Core, id: u32) -> ^Core_Session {
 _session_new :: proc(c: ^Core, id: u32, holder: int, size: proto.Size_Msg) -> ^Core_Session {
 	for &s in c.sessions {
 		if s.used do continue
-		s = {used = true, id = id, holder = holder, started_unix = _now_unix(), output_ns = _now(), size = size, sm = sm_init()}
+		s = {used = true, id = id, holder = holder, started_unix = _now_unix(), output_ns = _now(), size = size, sm = hl.sm_init()}
 		pixel_cache_init(&s.px_cache)
 		core_block_init(&s.block, context.allocator)
 		s.link = {core = c, id = id}

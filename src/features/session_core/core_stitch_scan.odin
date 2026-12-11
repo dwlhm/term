@@ -1,5 +1,7 @@
 package feature_session_core
 
+import hl "../../../packages/headless"
+
 // The scanning half of a stitch: the probe, one upward page per notch and the
 // decision to keep going. Every observation is a measured distance; a page that
 // did not move is only believed after the program had a chance to answer, so a
@@ -10,10 +12,10 @@ package feature_session_core
 @(private)
 _stitch_probe_down :: proc(c: ^Core, s: ^Core_Session, a, b: []string) {
 	st := s.stitch
-	col := stitch_scrollbar_col(a, b)
-	st.was_scrolled = !stitch_same(a, b, col)
+	col := hl.stitch_scrollbar_col(a, b)
+	st.was_scrolled = !hl.stitch_same(a, b, col)
 	if st.was_scrolled {
-		if d, ok := stitch_delta(a, b, col); ok do st.above += d
+		if d, ok := hl.stitch_delta(a, b, col); ok do st.above += d
 	}
 	st.quiet_steps = 0
 	st.phase = .Probe_Up
@@ -24,8 +26,8 @@ _stitch_probe_down :: proc(c: ^Core, s: ^Core_Session, a, b: []string) {
 @(private)
 _stitch_scan :: proc(c: ^Core, s: ^Core_Session, a, b: []string, now: i64) {
 	st := s.stitch
-	col := stitch_scrollbar_col(a, b)
-	if stitch_same(a, b, col) {
+	col := hl.stitch_scrollbar_col(a, b)
+	if hl.stitch_same(a, b, col) {
 		// Silence right after a notch is not proof of the top: the program may
 		// not have looked at the wheel yet.
 		if !_stitch_answered(st) && now - st.sent_ns < STITCH_EDGE_MS * 1_000_000 {
@@ -33,7 +35,7 @@ _stitch_scan :: proc(c: ^Core, s: ^Core_Session, a, b: []string, now: i64) {
 			return
 		}
 		st.quiet_steps += 1
-	} else if d, ok := stitch_shift(a, b, col); ok {
+	} else if d, ok := hl.stitch_shift(a, b, col); ok {
 		st.quiet_steps = 0
 		st.above += d
 		if st.phase == .Up || !st.was_scrolled do _stitch_glue(st, a, b, col, d)
@@ -59,9 +61,9 @@ _stitch_answered :: proc(st: ^Stitch_State) -> bool {
 // buffer is kept newest-first, which is what the reply walks backwards.
 @(private = "file")
 _stitch_glue :: proc(st: ^Stitch_State, a, b: []string, col: int, d: int) {
-	from, to := stitch_glue_range(a, b, col, d)
+	from, to := hl.stitch_glue_range(a, b, col, d)
 	for i := to - 1; i >= from; i -= 1 {
-		append(&st.hist, ..transmute([]u8)stitch_key(a[i], col))
+		append(&st.hist, ..transmute([]u8)hl.stitch_key(a[i], col))
 		append(&st.hist, '\n')
 		st.got += 1
 	}

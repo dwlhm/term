@@ -8,6 +8,7 @@ import terminal "../../../packages/vt"
 import grid "../../../packages/vt/grid"
 import ie "../../../packages/vt/input_encode"
 import proto "../../../packages/session_wire"
+import hl "../../../packages/headless"
 // _stitch_reply answers the read with the stitched history and the screen the
 // read started on (the view has scrolled away and comes back to it).
 @(private)
@@ -83,7 +84,7 @@ _stitch_wheel :: proc(t: ^terminal.Terminal, down: bool, out: []u8) -> int {
 		px   = (col - 1) * cw + 1, py = (row - 1) * ch + 1,
 	}
 	enc := make([dynamic]u8, 0, ie.ENCODED_MAX, context.temp_allocator)
-	if core_encode_input(&t.parser, ev, &enc) != .None do return 0
+	if hl.encode_input(&t.parser, ev, &enc) != .None do return 0
 	return copy(out, enc[:])
 }
 
@@ -91,7 +92,7 @@ _stitch_wheel :: proc(t: ^terminal.Terminal, down: bool, out: []u8) -> int {
 @(private)
 _stitch_read :: proc(s: ^Core_Session, page: ^Stitch_Page) -> bool {
 	t := &s.sess.term
-	rows := min(t.rows, STITCH_MAX_ROWS)
+	rows := min(t.rows, hl.STITCH_MAX_ROWS)
 	need := rows * (t.cols * STITCH_CELL_BYTES + 1)
 	if need > cap(page.text) do return false
 	page.count = 0

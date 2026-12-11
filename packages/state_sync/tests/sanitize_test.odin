@@ -8,13 +8,13 @@ import "core:strings"
 import "core:testing"
 import ss ".."
 import terminal "../../vt"
-import core "../../../src/features/session_core"
+import hl "../../headless"
 
 @(private = "file")
 _raw :: proc(term: ^terminal.Terminal, bytes: string) -> (string, ss.Error) {
 	out := make([dynamic]u8, context.temp_allocator)
 	inp: ss.Input = ss.Raw_Input{bytes = transmute([]u8)bytes}
-	err := core.core_encode_input(&term.parser, inp, &out)
+	err := hl.encode_input(&term.parser, inp, &out)
 	return string(out[:]), err
 }
 
@@ -62,7 +62,7 @@ test_ss26_paste_cannot_leave_bracketed_paste :: proc(t: ^testing.T) {
 	terminal.terminal_feed_string(&term, "\x1b[?2004h")
 	out := make([dynamic]u8, context.temp_allocator)
 	inp: ss.Input = ss.Paste_Input{text = "a\x1b[201~\x1b[20\x1b[201~1~; rm -rf ~\n"}
-	testing.expect_value(t, core.core_encode_input(&term.parser, inp, &out), ss.Error.None)
+	testing.expect_value(t, hl.encode_input(&term.parser, inp, &out), ss.Error.None)
 	body := string(out[len("\x1b[200~"):len(out) - len("\x1b[201~")])
 	testing.expectf(t, !strings.contains(body, "\x1b[201~") && strings.has_prefix(string(out[:]), "\x1b[200~"), "the paste left its brackets: %q", string(out[:]))
 }

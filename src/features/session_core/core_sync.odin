@@ -14,6 +14,7 @@ import proto "../../../packages/session_wire"
 import session "../session"
 import terminal "../../../packages/vt"
 import ipc "../../../packages/ipc"
+import hl "../../../packages/headless"
 
 // CORE_SYNC_CAPS: what this core can serve on a state-sync attach today
 // (surfaces and history go to every state-sync attach; granting them says so).
@@ -133,13 +134,13 @@ _sync_event :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, input: ss.Input
 	case ss.Focus_Input:
 		core_attach_touch(c, s, a)
 		clear(&c.act)
-		if core_input_for(&s.sess.term, grid, input, &c.act) == .None && !s.exited {
+		if hl.input_for(&s.sess.term, grid, input, &c.act) == .None && !s.exited {
 			core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, c.act[:])
 		}
 		return
 	}
 	clear(&c.act)
-	if core_input_for(&s.sess.term, grid, input, &c.act) != .None || len(c.act) == 0 do return
+	if hl.input_for(&s.sess.term, grid, input, &c.act) != .None || len(c.act) == 0 do return
 	core_attach_type(c, s, a, c.act[:])
 }
 

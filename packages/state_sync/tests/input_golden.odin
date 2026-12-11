@@ -12,7 +12,7 @@ import ie "../../vt/input_encode"
 import parser "../../vt/parser"
 import ss ".."
 import terminal "../../vt"
-import core "../../../src/features/session_core"
+import hl "../../headless"
 
 KEY_GOLDEN :: #load("../../../packages/vt/tests/golden/input_encode_key.txt", string)
 
@@ -131,7 +131,7 @@ expect_key_bytes :: proc(t: ^testing.T, term: ^terminal.Terminal, out: ^[dynamic
 	if !testing.expect_value(t, hex_of(res.bytes[:res.len]), c.hex) do return false
 	inp: ss.Input = ev
 	clear(out)
-	err := core.core_encode_input(&term.parser, inp, out)
+	err := hl.encode_input(&term.parser, inp, out)
 	if !testing.expect_value(t, err, ss.Error.None) do return false
 	return testing.expect_value(t, hex_of(out[:]), c.hex)
 }
@@ -145,7 +145,7 @@ expect_mouse_bytes :: proc(t: ^testing.T, term: ^terminal.Terminal, out: ^[dynam
 	if !testing.expect_value(t, hex_of(res.bytes[:res.len]), c.hex) do return false
 	inp: ss.Input = ev
 	clear(out)
-	err := core.core_encode_input(&term.parser, inp, out)
+	err := hl.encode_input(&term.parser, inp, out)
 	if !testing.expect_value(t, err, ss.Error.None) do return false
 	return testing.expect_value(t, hex_of(out[:]), c.hex)
 }

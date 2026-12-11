@@ -1,10 +1,10 @@
-package feature_session_core_tests
+package headless_tests
 
 import "core:testing"
-import core ".."
-import ss "../../../../packages/state_sync"
-import terminal "../../../../packages/vt"
-import ie "../../../../packages/vt/input_encode"
+import hl ".."
+import ss "../../state_sync"
+import terminal "../../vt"
+import ie "../../vt/input_encode"
 
 @(test)
 test_key_input_kitty_super_keys_flag :: proc(t: ^testing.T) {
@@ -15,11 +15,11 @@ test_key_input_kitty_super_keys_flag :: proc(t: ^testing.T) {
 
 	out := make([dynamic]u8, context.temp_allocator)
 	with_flag := ie.Key_Event{key = .Left, mods = {.Super}, kind = .Press, kitty_super_keys = true}
-	testing.expect_value(t, core.core_encode_input(&term.parser, with_flag, &out), ss.Error.None)
+	testing.expect_value(t, hl.encode_input(&term.parser, with_flag, &out), ss.Error.None)
 	testing.expect_value(t, string(out[:]), "\x1b[1;9D")
 
 	clear(&out)
 	without_flag := ie.Key_Event{key = .Left, mods = {.Super}, kind = .Press, kitty_super_keys = false}
-	testing.expect_value(t, core.core_encode_input(&term.parser, without_flag, &out), ss.Error.None)
+	testing.expect_value(t, hl.encode_input(&term.parser, without_flag, &out), ss.Error.None)
 	testing.expect_value(t, string(out[:]), "\x01")
 }

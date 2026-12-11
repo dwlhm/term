@@ -1,5 +1,7 @@
 package feature_session_core
 
+import hl "../../../packages/headless"
+
 // Putting the view back after a scan. A stitch is complete only when the
 // screen matches the page the read started on, so the remaining distance is
 // measured instead of assumed from a notch count: a slow program can answer two
@@ -34,10 +36,10 @@ _stitch_restore_begin :: proc(c: ^Core, s: ^Core_Session) {
 @(private)
 _stitch_restore_read :: proc(c: ^Core, s: ^Core_Session, a, b: []string, now: i64) {
 	st := s.stitch
-	rows_start: [STITCH_MAX_ROWS]string
+	rows_start: [hl.STITCH_MAX_ROWS]string
 	o := _stitch_rows(&st.pages[2], rows_start[:])
-	col := stitch_scrollbar_col(a, o, b)
-	if stitch_same(a, o, col) {
+	col := hl.stitch_scrollbar_col(a, o, b)
+	if hl.stitch_same(a, o, col) {
 		_stitch_finish(c, s) // verified: the view is where the read found it
 		return
 	}
@@ -49,9 +51,9 @@ _stitch_restore_read :: proc(c: ^Core, s: ^Core_Session, a, b: []string, now: i6
 		_stitch_restore_give_up(c, s) // silent and still not there: do not claim success
 		return
 	}
-	if d, ok := stitch_delta(a, o, col); ok {
+	if d, ok := hl.stitch_delta(a, o, col); ok {
 		st.above = d // still above (or, below) the start page: exact
-	} else if moved, moved_ok := stitch_delta(a, b, col); moved_ok {
+	} else if moved, moved_ok := hl.stitch_delta(a, b, col); moved_ok {
 		st.above += moved // too far to overlap: use how far this burst moved
 	} else {
 		st.above = st.above_sent
@@ -117,5 +119,5 @@ _stitch_restore_give_up :: proc(c: ^Core, s: ^Core_Session) {
 @(private = "file")
 _stitch_per_notch :: proc(st: ^Stitch_State) -> int {
 	if st.notches <= 0 || st.above <= 0 do return 1
-	return clamp((st.above + st.notches - 1) / st.notches, 1, STITCH_SHIFT_MAX)
+	return clamp((st.above + st.notches - 1) / st.notches, 1, hl.STITCH_SHIFT_MAX)
 }

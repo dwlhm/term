@@ -1,4 +1,4 @@
-package feature_session_core
+package headless
 
 // Raw input sanitizing (D7, SS26): bytes an agent or a VT adapter typed reach
 // the program only as what a person could type for the program's modes now.
@@ -7,13 +7,13 @@ package feature_session_core
 // strings) are dropped; text outside escape sequences must be UTF-8.
 
 import "core:unicode/utf8"
-import ss "../../../packages/state_sync"
-import parser "../../../packages/vt/parser"
+import ss "../state_sync"
+import parser "../vt/parser"
 
-// core_raw_filter appends what of raw may reach the program reading the grid
+// raw_filter appends what of raw may reach the program reading the grid
 // of parser p to out;
 // .Bad_Input (out unchanged) for invalid UTF-8 text or an oversized input.
-core_raw_filter :: proc(p: ^parser.Parser, raw: []u8, out: ^[dynamic]u8) -> ss.Error {
+raw_filter :: proc(p: ^parser.Parser, raw: []u8, out: ^[dynamic]u8) -> ss.Error {
 	if len(raw) > ss.INPUT_MAX_BYTES do return .Bad_Input
 	start := len(out)
 	for i := 0; i < len(raw); {

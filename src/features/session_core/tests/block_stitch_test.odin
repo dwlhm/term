@@ -12,6 +12,7 @@ import "core:strings"
 import "core:testing"
 import core ".."
 import proto "../../../../packages/session_wire"
+import hl "../../../../packages/headless"
 @(test)
 test_block_soft_wrap_joined_logical_line :: proc(t: ^testing.T) {
 	r: Rig
@@ -127,7 +128,7 @@ test_block_fake_133_during_child :: proc(t: ^testing.T) {
 
 	r.s.sess.info.pid = 100
 	core.core_session_proc_info(r.c, r.s, {pgid = 200, name = "worker"})
-	testing.expect_value(t, r.s.sm.state, proto.Session_State.Running)
+	testing.expect_value(t, r.s.sm.state, hl.Session_State.Running)
 	init_block_id := r.s.block.id
 
 	// Child tries hostile injection of 133 B and 133 C

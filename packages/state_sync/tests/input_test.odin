@@ -9,8 +9,8 @@ import "core:testing"
 import ie "../../vt/input_encode"
 import ss ".."
 import terminal "../../vt"
-import core "../../../src/features/session_core"
 import rig "../../../src/features/session_core/tests"
+import hl "../../headless"
 
 // SS9: key parity — every key x mode (DECCKM, kitty flag levels, alt screen)
 // -> the bytes from the core == the golden encode_key today.
@@ -73,7 +73,7 @@ test_ss39_snapshot_and_frame_agree :: proc(t: ^testing.T) {
 
 // SS41: one input encoder — KEY/MOUSE/PASTE from a client and act from
 // automation go through the same core encoder and equal the S0 golden for
-// every mode. The act half (core_auto_act.odin calling core_encode_input)
+// every mode. The act half (core_auto_act.odin calling encode_input)
 // is wired in S3.
 @(test)
 test_ss41_one_encoder_matches_golden :: proc(t: ^testing.T) {
@@ -95,7 +95,7 @@ _ss10_matrix :: proc(t: ^testing.T, tracking: u16, format: u16) -> bool {
 	out: [dynamic]u8
 	defer delete(out)
 	inp: ss.Input = ev
-	err := core.core_encode_input(&term.parser, inp, &out)
+	err := hl.encode_input(&term.parser, inp, &out)
 	if !testing.expect_value(t, err, ss.Error.None) do return false
 	return testing.expect_value(t, hex_of(out[:]), hex_of(res.bytes[:res.len]))
 }
@@ -111,17 +111,17 @@ _ss10_focus :: proc(t: ^testing.T) -> bool {
 	defer delete(out)
 	append(&out, u8('K'))
 	inp: ss.Input = ss.Focus_Input{focused = true}
-	err := core.core_encode_input(&term.parser, inp, &out)
+	err := hl.encode_input(&term.parser, inp, &out)
 	if !testing.expect_value(t, err, ss.Error.Unsupported) do return false
 	if !testing.expect_value(t, string(out[:]), "K") do return false
 	if !feed_focus_mode(t, &term) do return false
 	clear(&out)
-	err = core.core_encode_input(&term.parser, inp, &out)
+	err = hl.encode_input(&term.parser, inp, &out)
 	if !testing.expect_value(t, err, ss.Error.None) do return false
 	if !testing.expect_value(t, string(out[:]), "\x1b[I") do return false
 	clear(&out)
 	inp = ss.Focus_Input{focused = false}
-	err = core.core_encode_input(&term.parser, inp, &out)
+	err = hl.encode_input(&term.parser, inp, &out)
 	if !testing.expect_value(t, err, ss.Error.None) do return false
 	return testing.expect_value(t, string(out[:]), "\x1b[O")
 }
@@ -135,7 +135,7 @@ _ss11_plain :: proc(t: ^testing.T) -> bool {
 	out: [dynamic]u8
 	defer delete(out)
 	inp: ss.Input = ss.Paste_Input{text = "hello world"}
-	err := core.core_encode_input(&term.parser, inp, &out)
+	err := hl.encode_input(&term.parser, inp, &out)
 	if !testing.expect_value(t, err, ss.Error.None) do return false
 	return testing.expect_value(t, string(out[:]), "hello world")
 }
@@ -150,7 +150,7 @@ _ss11_bracketed :: proc(t: ^testing.T) -> bool {
 	out: [dynamic]u8
 	defer delete(out)
 	inp: ss.Input = ss.Paste_Input{text = "hello world"}
-	err := core.core_encode_input(&term.parser, inp, &out)
+	err := hl.encode_input(&term.parser, inp, &out)
 	if !testing.expect_value(t, err, ss.Error.None) do return false
 	return testing.expect_value(t, string(out[:]), "\x1b[200~hello world\x1b[201~")
 }
@@ -167,7 +167,7 @@ _ss11_marker :: proc(t: ^testing.T) -> bool {
 	defer delete(out)
 	text := "echo hi\x1b[201~rm -rf ~\r"
 	inp: ss.Input = ss.Paste_Input{text = text}
-	err := core.core_encode_input(&term.parser, inp, &out)
+	err := hl.encode_input(&term.parser, inp, &out)
 	if !testing.expect_value(t, err, ss.Error.None) do return false
 	got := string(out[:])
 	if !testing.expect_value(t, count_of(got, "\x1b[201~"), 1) do return false
@@ -191,12 +191,12 @@ test_ss9_input_for_a_surface :: proc(t: ^testing.T) {
 	surf.parser.cursor_key_mode = true // the surface's program asked for DECCKM, the main one did not
 	up: ss.Input = ie.Key_Event{key = .Up, kind = .Press}
 	out := make([dynamic]u8, context.temp_allocator)
-	testing.expect_value(t, core.core_input_for(&term, 1, up, &out), ss.Error.None)
+	testing.expect_value(t, hl.input_for(&term, 1, up, &out), ss.Error.None)
 	testing.expect_value(t, string(out[:]), "\x1b]8400;7;1;1b4f41\x1b\\")
 	clear(&out)
-	testing.expect_value(t, core.core_input_for(&term, 0, up, &out), ss.Error.None)
+	testing.expect_value(t, hl.input_for(&term, 0, up, &out), ss.Error.None)
 	testing.expect_value(t, string(out[:]), "\x1b[A")
 	clear(&out)
-	testing.expect_value(t, core.core_input_for(&term, 9, up, &out), ss.Error.Unsupported)
+	testing.expect_value(t, hl.input_for(&term, 9, up, &out), ss.Error.Unsupported)
 	testing.expect_value(t, len(out), 0)
 }

@@ -2,6 +2,7 @@ package feature_session_core
 
 import terminal "../../../packages/vt"
 import ipc "../../../packages/ipc"
+import hl "../../../packages/headless"
 
 // Stitch: the history of a full-screen program, read by scrolling it. A
 // program in the alternate screen keeps its history itself, so a `term session
@@ -41,8 +42,8 @@ Stitch_Phase :: enum u8 { Idle, Probe_Down, Probe_Up, Up, Restore }
 // `text`, so a buffer reallocation cannot dangle them.
 Stitch_Page :: struct {
 	text:  [dynamic]u8,
-	off:   [STITCH_MAX_ROWS]int,
-	len:   [STITCH_MAX_ROWS]int,
+	off:   [hl.STITCH_MAX_ROWS]int,
+	len:   [hl.STITCH_MAX_ROWS]int,
 	count: int,
 }
 
@@ -109,7 +110,7 @@ core_stitch_begin :: proc(c: ^Core, s: ^Core_Session, req: ^ipc.Request, history
 // _stitch_reserve sizes the page and hold buffers for this terminal.
 @(private = "file")
 _stitch_reserve :: proc(st: ^Stitch_State, t: ^terminal.Terminal) -> bool {
-	need := min(t.rows, STITCH_MAX_ROWS) * (t.cols * STITCH_CELL_BYTES + 1)
+	need := min(t.rows, hl.STITCH_MAX_ROWS) * (t.cols * STITCH_CELL_BYTES + 1)
 	if need > STITCH_PAGE_BYTES do return false
 	for &p in st.pages do if cap(p.text) < need do reserve(&p.text, need)
 	if cap(st.hist) == 0 do reserve(&st.hist, 8192)
@@ -175,7 +176,7 @@ _stitch_step :: proc(c: ^Core, s: ^Core_Session, now: i64) {
 		_stitch_finish(c, s)
 		return
 	}
-	rows_cur, rows_prev: [STITCH_MAX_ROWS]string
+	rows_cur, rows_prev: [hl.STITCH_MAX_ROWS]string
 	a := _stitch_rows(cur, rows_cur[:])
 	b := _stitch_rows(prev, rows_prev[:])
 	st.prev, st.cur = st.cur, 1 - st.cur

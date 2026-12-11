@@ -11,7 +11,7 @@ package conformance
 //     (grapheme clusters are the unit, a cluster with emoji presentation is two
 //     columns), UAX #11 East Asian Width, UAX #29 grapheme clusters.
 //
-// Input goes through core_encode_input: the one encoder every viewer and
+// Input goes through encode_input: the one encoder every viewer and
 // automation input reaches the program through.
 
 import "core:fmt"
@@ -24,7 +24,7 @@ import extension "../../packages/vt/extension"
 import ie "../../packages/vt/input_encode"
 import parser "../../packages/vt/parser"
 import proto "../../packages/session_wire"
-import core "../../src/features/session_core"
+import hl "../../packages/headless"
 import session "../../src/features/session"
 import wire "../../packages/state_sync/wire"
 import build "../../packages/state_sync/build"
@@ -40,7 +40,7 @@ dc :: proc(c: ^Ctx, row, col: int) -> cell.Direct_Color { return terminal.termin
 @(private = "file")
 input :: proc(c: ^Ctx, in_: ss.Input) -> string {
 	out := make([dynamic]u8, context.temp_allocator)
-	if core.core_encode_input(&c.sess.term.parser, in_, &out) != .None do return ""
+	if hl.encode_input(&c.sess.term.parser, in_, &out) != .None do return ""
 	return string(out[:])
 }
 
@@ -111,7 +111,7 @@ named_key :: proc(c: ^Ctx, name: string, p: ^parser.Parser = nil, kind: ie.Key_E
 	}
 	ev := ie.Key_Event{key = ie.Key(k.key), char = rune(k.char), mods = transmute(ie.Mods)k.mods, kind = kind}
 	out := make([dynamic]u8, context.temp_allocator)
-	if core.core_encode_input(p if p != nil else &c.sess.term.parser, ev, &out) != .None do return ""
+	if hl.encode_input(p if p != nil else &c.sess.term.parser, ev, &out) != .None do return ""
 	return string(out[:])
 }
 

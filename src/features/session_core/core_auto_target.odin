@@ -7,6 +7,7 @@ import ie "../../../packages/vt/input_encode"
 import model "../screen_model"
 import proto "../../../packages/session_wire"
 import ss "../../../packages/state_sync"
+import hl "../../../packages/headless"
 
 _act_batch_click :: proc(
 	c: ^Core,
@@ -59,7 +60,7 @@ _act_wheel :: proc(c: ^Core, s: ^Core_Session, up: bool, count: int, row, col: i
 		px = (col - 1) * cw + 1, py = (row - 1) * ch + 1,
 	}
 	for _ in 0 ..< count {
-		if core_encode_input(&t.parser, w, &c.act) != .None {
+		if hl.encode_input(&t.parser, w, &c.act) != .None {
 			return .Unsupported, fmt.tprintf("session %d does not take the wheel", s.id)
 		}
 	}
@@ -219,7 +220,7 @@ _encode_mouse :: proc(
 		px = (col - 1) * cw + 1,
 		py = (row - 1) * ch + 1,
 	}
-	_ = core_encode_input(&t.parser, ev, &c.act) // nothing when the program does not report it
+	_ = hl.encode_input(&t.parser, ev, &c.act) // nothing when the program does not report it
 }
 
 _role_str :: proc(r: u8) -> string {
