@@ -6,6 +6,9 @@ import "core:path/filepath"
 import "core:strings"
 import "core:sys/posix"
 
+// BIN_NAMES: the binaries `skill setup` links into ~/.local/bin.
+BIN_NAMES :: [?]string{"term", "termd", "termctl"}
+
 Agent_Host :: struct {
 	name:        string,
 	detect_dir:  string,
@@ -72,7 +75,7 @@ app_cli_skill_status :: proc() -> int {
 		case .Missing:  fmt.printfln("  ! %-20s [host active, skill missing]", h.name)
 		}
 	}
-	for name in ([?]string{"term", "termd", "termctl"}) {
+	for name in BIN_NAMES {
 		bin_path, _ := filepath.join({home, ".local/bin", name}, context.temp_allocator)
 		if os.exists(bin_path) {
 			fmt.printfln("  ✔ %-20s [installed: %s]", name, bin_path)
@@ -134,18 +137,24 @@ _resolve_real_binary :: proc() -> string {
 	return exe
 }
 
-@(private = "file")
+// _ensure_local_bin_symlink links each of BIN_NAMES in ~/.local/bin to the
+// binary of that name beside this one (bin/ or Term.app/Contents/MacOS); a
+// name with no binary there keeps whatever link it has.
+@(private)
 _ensure_local_bin_symlink :: proc(home: string) {
 	local_bin, _ := filepath.join({home, ".local/bin"}, context.temp_allocator)
-	_ = os.make_directory(local_bin)
-	src := _resolve_real_binary()
-	if len(src) == 0 do return
-	for name in ([?]string{"term", "termd", "termctl"}) {
-		target_symlink, _ := filepath.join({local_bin, name}, context.temp_allocator)
-		if target_symlink == src do continue
-		_ = os.remove(target_symlink)
-		if os.symlink(src, target_symlink) == os.ERROR_NONE {
-			fmt.printfln("  ✔ Created CLI symlink -> %s", target_symlink)
+	if os.make_directory_all(local_bin) != nil do return
+	self := _resolve_real_binary()
+	if len(self) == 0 do return
+	bin_dir := filepath.dir(self)
+	for name in BIN_NAMES {
+		src, _ := filepath.join({bin_dir, name}, context.temp_allocator)
+		if !os.exists(src) do continue
+		link, _ := filepath.join({local_bin, name}, context.temp_allocator)
+		if link == src do continue
+		_ = os.remove(link)
+		if os.symlink(src, link) == os.ERROR_NONE {
+			fmt.printfln("  ✔ Created CLI symlink %s -> %s", link, src)
 		}
 	}
 }
