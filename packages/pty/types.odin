@@ -13,6 +13,9 @@ Pty_Error :: enum {
 	Fork_Failed,
 	// An env entry has no '=' or an empty key: execve would pass it on as is.
 	Invalid_Env,
+	// The program is not found on the child's PATH, is not a regular file or
+	// may not be executed: no child is made (law P7).
+	Exec_Failed,
 }
 
 Pty_Config :: struct {

@@ -83,3 +83,14 @@ slice_has :: proc(list: []string, s: string) -> bool {
 	for x in list do if x == s do return true
 	return false
 }
+
+// P7: a program that is not there, or not executable, is Exec_Failed and
+// makes no child; not a session that dies at once.
+@(test)
+test_P7_a_missing_program_is_exec_failed :: proc(t: ^testing.T) {
+	for prog in ([]string{"/nonexistent", "/etc/hosts", "/usr", "no-such-program-on-path"}) {
+		cfg := pty.Pty_Config{shell = prog, cols = 80, rows = 24, env = {"PATH=/bin:/usr/bin"}}
+		master, pid, err := pty.pty_spawn_raw(cfg)
+		testing.expectf(t, err == .Exec_Failed && master == -1 && pid == -1, "%s: %v (master %d, pid %d)", prog, err, master, pid)
+	}
+}

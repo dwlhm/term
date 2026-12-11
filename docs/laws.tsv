@@ -17,9 +17,9 @@ pty	P1 Descriptor	packages/pty/tests::test_P1_master_flags_and_child_fds	this
 pty	P2 No zombie	packages/pty/tests::test_P2_P3_hangup_leaves_no_child	this
 pty	P3 Bounded hangup	packages/pty/tests::test_P2_P3_hangup_leaves_no_child	this	no grace_ms: pty_hangup sends SIGKILL at once, bound 50 ms
 pty	P4 Size	packages/pty/tests::test_P4_child_sees_the_last_size	this
-pty	P5 Pure env	-	-	env_build is in the holder now
+pty	P5 Pure env	src/features/holder/tests::test_P5_child_env_is_a_pure_function	this	the policy lives in the holder (holder.child_env)
 pty	P6 No policy	packages/pty/tests::test_P6_package_names_no_term_or_agent_variable	this
-pty	P7 Exec failed	-	-
+pty	P7 Exec failed	packages/pty/tests::test_P7_a_missing_program_is_exec_failed	this
 session_wire	W1 Round-trip	packages/session_wire/tests::test_w1_every_kind_round_trips	this
 session_wire	W2 Total decoder	packages/session_wire/tests::test_w2_every_decoder_is_total	0cc199b	found dec_client_row over-alloc
 session_wire	W3 Closed catalog	packages/session_wire/tests::test_w3_catalog_is_closed	this

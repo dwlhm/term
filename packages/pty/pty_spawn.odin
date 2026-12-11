@@ -85,6 +85,7 @@ pty_spawn_raw :: proc(cfg: Pty_Config) -> (master_fd: i32, pid: i32, err: Pty_Er
 	defer _free_cstrings(argv)
 	exe := _exec_path(string(argv[0]), cfg.env, cfg.cwd)
 	defer delete(exe)
+	if !_executable(exe, cfg.cwd) do return -1, -1, .Exec_Failed
 	cwd := strings.clone_to_cstring(cfg.cwd) if len(cfg.cwd) > 0 else nil
 	defer delete(cwd)
 
@@ -148,6 +149,21 @@ _child_exec :: proc(pair: ^_Pty_Pair, ws: ^Winsize, cwd, exe: cstring, argv, env
 	if cwd != nil do posix.chdir(cwd)
 	posix.execve(exe, raw_data(argv), raw_data(envp))
 	posix._exit(EXEC_FAILED_STATUS)
+}
+
+// _executable: exe (relative ones from cwd, as the child resolves them) is a
+// regular file this process may execute. Checked before the fork: the child
+// cannot report a failed execve without a pipe the parent waits on to EOF,
+// which another thread's fork may hold open (see pty_spawn_raw). An execve
+// that fails anyway still exits EXEC_FAILED_STATUS.
+@(private = "file")
+_executable :: proc(exe: cstring, cwd: string) -> bool {
+	path := string(exe)
+	if len(cwd) > 0 && len(path) > 0 && path[0] != '/' do path = strings.concatenate({cwd, "/", path}, context.temp_allocator)
+	cpath := strings.clone_to_cstring(path, context.temp_allocator)
+	st: posix.stat_t
+	if posix.stat(cpath, &st) != .OK || !posix.S_ISREG(st.st_mode) do return false
+	return posix.access(cpath, {.X_OK}) == .OK
 }
 
 // argv = [program, args...] exactly as given; no program → env's SHELL (else

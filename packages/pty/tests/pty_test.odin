@@ -117,15 +117,12 @@ test_spawn_raw_resolves_bare_name_on_envs_path :: proc(t: ^testing.T) {
 	testing.expectf(t, strings.contains(out, "BARE_OK"), "bare `sh` runs from PATH: %q", out)
 
 	// The child's PATH (env) decides, and a directory named like the program
-	// is skipped: /usr is searched first and has a `bin` directory.
+	// is skipped: /usr is searched first and has a `bin` directory. Nothing
+	// runs then: P7, Exec_Failed and no child.
 	cfg2 := pty.Pty_Config{shell = "bin", cols = 80, rows = 24, env = {"PATH=/usr:/nowhere"}}
-	master2, pid2, err2 := pty.pty_spawn_raw(cfg2)
-	testing.expect_value(t, err2, pty.Pty_Error.None)
-	// Reap before hanging up: the child leads the PTY's session once spawn
-	// returns, so an early hangup would end it with SIGHUP instead.
-	status, _ := wait_exit(pid2)
-	pty.pty_hangup(master2, -1)
-	testing.expect(t, posix.WIFEXITED(status) && posix.WEXITSTATUS(status) == 127, "unresolved name exits 127")
+	_, pid2, err2 := pty.pty_spawn_raw(cfg2)
+	testing.expect_value(t, err2, pty.Pty_Error.Exec_Failed)
+	testing.expect_value(t, pid2, -1)
 }
 
 @(test)

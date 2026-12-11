@@ -59,19 +59,26 @@ ENV_CLEAN_KEEP := [?]string{
 	"TERM_SESSION_DIR", "TERM_CTL_SOCK", "TERM_SESSION_OWNED",
 }
 
-// _child_env composes a program's environment from the holder's own and the
-// request's entries (an entry without a key is dropped). Strings are views of
-// both; the slice is in context.temp_allocator.
+// _child_env: child_env of the holder's own environment.
 @(private)
 _child_env :: proc(request: []string, clean: bool) -> []string {
-	out := make([dynamic]string, context.temp_allocator)
+	own := make([dynamic]string, context.temp_allocator)
 	if posix.environ != nil {
-		for i := 0; posix.environ[i] != nil; i += 1 {
-			entry := string(posix.environ[i])
-			kept := _key_in(entry, ENV_CLEAN_KEEP[:]) if clean else !_key_in(entry, FOREIGN_TERMINAL_ENV[:]) && !_key_in(entry, AGENT_SESSION_MARKERS[:])
-			if !kept || _overridden(entry, TERM_ENV[:]) || _overridden(entry, request) do continue
-			append(&out, entry)
-		}
+		for i := 0; posix.environ[i] != nil; i += 1 do append(&own, string(posix.environ[i]))
+	}
+	return child_env(own[:], request, clean)
+}
+
+// child_env composes a program's environment from own (the environment it
+// would inherit) and the request's entries (an entry without a key is
+// dropped); a pure function of its inputs (law P5). Strings are views of
+// both; the slice is in context.temp_allocator.
+child_env :: proc(own, request: []string, clean: bool) -> []string {
+	out := make([dynamic]string, context.temp_allocator)
+	for entry in own {
+		kept := _key_in(entry, ENV_CLEAN_KEEP[:]) if clean else !_key_in(entry, FOREIGN_TERMINAL_ENV[:]) && !_key_in(entry, AGENT_SESSION_MARKERS[:])
+		if !kept || _overridden(entry, TERM_ENV[:]) || _overridden(entry, request) do continue
+		append(&out, entry)
 	}
 	for entry in TERM_ENV do if !_overridden(entry, request) do append(&out, entry)
 	for entry, i in request {
