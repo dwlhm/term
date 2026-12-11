@@ -15,13 +15,13 @@ package conformance
 //
 // "The theme" is what the user sees where a program set no colour: the viewer
 // tells the core (docs/PROTOCOL.md `V_THEME`); with no viewer the core holds
-// ui.TERMINAL_THEME_DEFAULT (Catppuccin Mocha: Text, Base, Blue).
+// palette.PALETTE_DEFAULT (Catppuccin Mocha: Text, Base, Blue).
 
 import "core:fmt"
 import "core:testing"
 import terminal "../../packages/vt"
 import extension "../../packages/vt/extension"
-import ui "../../packages/ui"
+import palette "../../packages/vt/palette"
 
 
 
@@ -29,7 +29,7 @@ import ui "../../packages/ui"
 // theme_set gives the core the theme a viewer would send: the default theme
 // with fg, bg and cursor replaced, and palette entry 1 when p1 is not zero.
 theme_set :: proc(c: ^Ctx, fg, bg, cursor: [3]u8, p1: [3]u8 = {}) -> bool {
-	theme := ui.TERMINAL_THEME_DEFAULT
+	theme := palette.PALETTE_DEFAULT
 	theme.foreground, theme.background, theme.cursor = fg, bg, cursor
 	if p1 != {} do theme.palette[1] = p1
 	terminal.terminal_set_theme(&c.sess.term, theme)

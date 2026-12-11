@@ -19,6 +19,7 @@ package conformance
 import "core:fmt"
 import "core:strings"
 import "core:testing"
+import "core:time"
 import proto "../../src/features/session_proto"
 import terminal "../../packages/vt"
 import extension "../../packages/vt/extension"
@@ -50,8 +51,10 @@ ctx_close :: proc(c: ^Ctx) {
 	delete(c.written)
 }
 
-// feed gives program output to the session the way the core does.
+// feed gives program output to the session the way the core does: stamped
+// with the wall clock first (core_feed_clock), since the engine reads none.
 feed :: proc(c: ^Ctx, s: string) {
+	terminal.terminal_set_clock(&c.sess.term, time.to_unix_nanoseconds(time.now()) / i64(time.Millisecond))
 	terminal.terminal_feed_string(&c.sess.term, s)
 	session.session_take_terminal_events(c.sess)
 }
