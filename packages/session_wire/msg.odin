@@ -209,12 +209,20 @@ Observe_Result :: struct {
 	text:          string,
 }
 
+// Watch_Event: what a WATCH waits for. Prompt, Executing: shell edges (OSC
+// 133). Exit: the program ended. Blocked, Idle: the session's state (FM-2)
+// became that; a watch on them answers at once when the session already is.
 Watch_Event :: enum u8 {
 	Prompt    = 0,
 	Executing = 1,
 	Exit      = 2,
+	Blocked   = 3, // since 0.18.0
+	Idle      = 4, // since 0.18.0
 }
 Watch_Event_Flags :: distinct bit_set[Watch_Event; u8]
+
+// WATCH_EVENTS: every event a watch may name.
+WATCH_EVENTS :: Watch_Event_Flags{.Prompt, .Executing, .Exit, .Blocked, .Idle}
 
 Watch_Request :: struct {
 	id:             u32,

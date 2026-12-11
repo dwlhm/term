@@ -251,7 +251,7 @@ enc_watch_req :: proc(w: ^codec.Wire_Writer, m: Watch_Request) {
 dec_watch_req :: proc(r: ^codec.Wire_Reader) -> (m: Watch_Request) {
 	m.id = codec.wr_u32(r)
 	events := codec.wr_u8(r)
-	known := transmute(u8)Watch_Event_Flags{.Prompt, .Executing, .Exit}
+	known := transmute(u8)WATCH_EVENTS
 	if events & ~known != 0 do r.ok = false
 	m.events = transmute(Watch_Event_Flags)events
 	m.timeout_ms = codec.wr_u32(r)
@@ -271,7 +271,7 @@ enc_watch_result :: proc(w: ^codec.Wire_Writer, m: Watch_Result) {
 dec_watch_result :: proc(r: ^codec.Wire_Reader) -> (m: Watch_Result) {
 	m.id = codec.wr_u32(r)
 	ev := codec.wr_u8(r)
-	if ev > u8(Watch_Event.Exit) do r.ok = false
+	if ev > u8(max(Watch_Event)) do r.ok = false
 	m.event = Watch_Event(ev)
 	m.exit_code = codec.wr_i32(r)
 	ps := codec.wr_u8(r)

@@ -55,6 +55,7 @@ engine_proc_info :: proc(e: ^Engine, id: u32, pgid: i32, name, cwd: string, now:
 	step = sm_apply_pgrp(&s.sm, classify_pgrp(s.info.pid, pgid, name))
 	if had_report && s.sm.pgrp == .Shell do s.program_status = {}
 	_finish(e, s, step)
+	_queue_answers(e)
 	if !_settles(s) do s.settle_due_ns = 0
 	else if s.settle_due_ns == 0 do s.settle_due_ns = now + STATE_SETTLE_NS
 	return step, true
@@ -109,6 +110,7 @@ _state_due :: proc(e: ^Engine, s: ^Session, now: i64) {
 	if s.settle_due_ns == 0 || now < s.settle_due_ns do return
 	s.settle_due_ns = 0
 	_finish(e, s, sm_settle_to_prompt(&s.sm))
+	_queue_answers(e)
 	append(&e.out, Session_Changed{s.term.session_id})
 }
 
@@ -118,9 +120,13 @@ _settles :: proc(s: ^Session) -> bool {
 	return s.sm.alive && s.sm.pgrp == .Shell && s.sm.state != .Prompt
 }
 
+// _finish tells what step means: a watch on the state it reached, and a
+// Finish when it ended a command or a turn.
 @(private = "file")
 _finish :: proc(e: ^Engine, s: ^Session, step: State_Step) {
-	if s.replaying || step.finish_delta != 1 do return
+	if s.replaying do return
+	if event, ok := state_event(step.state); ok && step.state != step.prev_state do waits_state(&e.waits, s, event, &e.answers)
+	if step.finish_delta != 1 do return
 	append(&e.out, Finish{session = s.term.session_id, seq = s.sm.finish_seq, step = step})
 }
 

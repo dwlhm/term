@@ -120,6 +120,12 @@ _read_has_cond :: proc(opts: Cli_Read_Options, kind: Read_Until_Kind) -> bool {
 	return false
 }
 
+// _read_cond_of: the first condition of kind (opts must have one).
+_read_cond_of :: proc(opts: Cli_Read_Options, kind: Read_Until_Kind) -> Read_Until_Cond {
+	for i in 0 ..< opts.until_count do if opts.untils[i].kind == kind do return opts.untils[i]
+	return {}
+}
+
 _read_find_cond :: proc(opts: Cli_Read_Options, kind: Read_Until_Kind) -> (Read_Until_Cond, bool) {
 	for i in 0 ..< opts.until_count {
 		if opts.untils[i].kind == kind do return opts.untils[i], true

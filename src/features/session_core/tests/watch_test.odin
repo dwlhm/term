@@ -172,3 +172,23 @@ test_watch_answers_at_once_for_exited_and_removed :: proc(t: ^testing.T) {
 	view_close(v)
 	testing.expect(t, tiers_stop(tiers), "tiers end and remove the dir")
 }
+
+// A watch on Blocked (link 0.18.0) wakes when the program's state becomes
+// Blocked, even when it says working again in the same breath: the core
+// watches every transition, not the state a row shows afterwards.
+@(test)
+test_watch_blocking_on_a_brief_blocked :: proc(t: ^testing.T) {
+	tiers := tiers_start()
+	v := view_open()
+	cmd := "/bin/sh -c '/bin/sleep 0.3; printf \"\\033]7501;state=blocked\\007\\033]7501;state=working\\007\"; /bin/sleep 2'"
+	s := view_sh(v, cmd)
+	id := view_attached(v, s)
+	defer {
+		view_close(v)
+		tiers_stop(tiers)
+	}
+
+	res, ok, timed_out := cli_watch(id, {.Blocked}, 3000)
+	testing.expect(t, ok && !timed_out, "the watch is answered")
+	testing.expect_value(t, res.event, proto.Watch_Event.Blocked)
+}

@@ -132,11 +132,11 @@ test_client_row_refuses_a_count_its_payload_cannot_carry :: proc(t: ^testing.T) 
 }
 
 // A watch names only events there are: a byte with other bits set asks for an
-// answer that never comes. (No event at all is the core's to refuse, with
-// its own reason: core_viewer_watch.)
+// answer that never comes. (No event at all is the engine's to refuse, with
+// its own reason: hl.engine_request, "a watch needs an event".)
 @(test)
 test_watch_request_refuses_unknown_events :: proc(t: ^testing.T) {
-	for bits, i in ([]u8{0x80, 0x08, 0x09}) {
+	for bits, i in ([]u8{0x80, 0x20, 0x21, 0x40}) {
 		buf: [32]u8
 		w := codec.wire_writer(buf[:])
 		codec.ww_u32(&w, 7)
@@ -154,4 +154,9 @@ test_watch_request_refuses_unknown_events :: proc(t: ^testing.T) {
 	r := codec.wire_reader(codec.wire_bytes_written(&w))
 	m := proto.dec_watch_req(&r)
 	testing.expect(t, r.ok && m.events == {.Prompt, .Exit}, "known events decode")
+	w = codec.wire_writer(buf[:])
+	proto.enc_watch_req(&w, {id = 7, events = proto.WATCH_EVENTS, timeout_ms = 1000})
+	r = codec.wire_reader(codec.wire_bytes_written(&w))
+	m = proto.dec_watch_req(&r)
+	testing.expect(t, r.ok && m.events == proto.WATCH_EVENTS, "every event there is decodes (0.18.0: blocked, idle)")
 }

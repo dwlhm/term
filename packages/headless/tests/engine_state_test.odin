@@ -13,6 +13,13 @@ import hl ".."
 @(private = "file")
 SID :: 7
 
+// AGENT_PGID, AGENT_NAME: a program (not the shell) in the foreground.
+@(private = "file")
+AGENT_PGID :: 4242
+
+@(private = "file")
+AGENT_NAME :: "agent"
+
 @(private = "file")
 _kit :: proc(t: ^testing.T) -> ^hl.Engine {
 	e := new(hl.Engine)
@@ -103,4 +110,32 @@ test_engine_replay_changes_state_but_tells_no_one :: proc(t: ^testing.T) {
 	testing.expect_value(t, s.sm.finish_seq, 1)
 	testing.expect_value(t, s.sm.state, proto.Session_State.Blocked)
 	testing.expect_value(t, len(_states(e)), 0)
+}
+
+// A watch on Blocked or Idle answers when the session's state becomes that,
+// even for a moment inside one chunk of output, and at once when the
+// session already is in it.
+@(test)
+test_engine_watch_answers_state_changes :: proc(t: ^testing.T) {
+	e := _kit(t)
+	defer _done(e)
+	d := Drained{answers = make([dynamic]hl.Answer, context.temp_allocator)}
+	blocked := hl.engine_request(e, 1, proto.Watch_Request{id = SID, events = {.Blocked}}, 1)
+	drain(e, nil, &d)
+	testing.expect_value(t, len(d.answers), 0)
+
+	_feed(e, "\x1b]7501;state=blocked\x07\x1b]7501;state=working\x07", 2) // blocked for a moment only
+	drain(e, nil, &d)
+	if !testing.expect_value(t, len(d.answers), 1) do return
+	r, is_watch := d.answers[0].result.(proto.Watch_Result)
+	testing.expect(t, d.answers[0].ticket == blocked && is_watch && r.event == .Blocked, "the watch saw Blocked")
+
+	clear(&d.answers)
+	_, _ = hl.engine_proc_info(e, SID, AGENT_PGID, AGENT_NAME, "", 3) // FM-2: Idle needs a program in the foreground
+	_feed(e, "\x1b]7501;state=idle\x07", 3)
+	idle := hl.engine_request(e, 1, proto.Watch_Request{id = SID, events = {.Idle, .Blocked}}, 4)
+	drain(e, nil, &d)
+	if !testing.expect_value(t, len(d.answers), 1) do return
+	r, is_watch = d.answers[0].result.(proto.Watch_Result)
+	testing.expect(t, d.answers[0].ticket == idle && is_watch && r.event == .Idle, "a session already idle answers at once")
 }

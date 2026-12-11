@@ -38,7 +38,7 @@ test_w6_retired_kinds_stay_retired :: proc(t: ^testing.T) {
 // to them without a SESSION_VERSION bump fails here; after a bump, record the
 // new bytes (the failure prints them) with the new version.
 @(private = "file")
-FIXTURE_VERSION :: codec.Version{0, 17, 0}
+FIXTURE_VERSION :: codec.Version{0, 18, 0}
 
 @(private = "file")
 Fixture :: struct {
@@ -55,6 +55,7 @@ FIXTURES := [?]Fixture{
 	{"attach", "07000000500018002003e001015f000000000000000000000000000000000000000000000000000000"},
 	{"send", "070000006c730d"},
 	{"snapshot", "0700000064000000ffffffffffffffff"},
+	{"watch", "070000001cf40100000000000000"},
 }
 
 @(private = "file")
@@ -77,6 +78,8 @@ _encode :: proc(name: string, w: ^codec.Wire_Writer) {
 		proto.enc_attach(w, {id = 7, size = {cols = 80, rows = 24, xpixel = 800, ypixel = 480}, observe = true, caps = 0x5f})
 	case "send":
 		proto.enc_send_req(w, {id = 7, bytes = transmute([]u8)string("ls\r")})
+	case "watch":
+		proto.enc_watch_req(w, {id = 7, events = {.Exit, .Blocked, .Idle}, timeout_ms = 500})
 	case "snapshot":
 		proto.enc_snapshot_req(w, {id = 7, history = 100, since = -1})
 	}

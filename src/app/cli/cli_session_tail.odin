@@ -25,6 +25,7 @@ Tail_Event_Watch :: struct {
 	has_finish:      bool,
 	finish_ev:       proto.Finish_Event,
 	state_changed:   bool,
+	state_hit:       Maybe(Read_Until_Cond), // a WATCH saw the session become Blocked or Idle
 }
 
 _cli_read_tail :: proc(c: ^plat_ipc.Client, opts: Cli_Read_Options) -> int {
@@ -181,6 +182,7 @@ _settle_poll :: proc(
 	watch: ^Tail_Event_Watch,
 ) -> (proto.Settle_Result, plat_ipc.Error) {
 	to_ms := _next_poll_ms(opts, start, last_activity)
+	if events := _state_watch_events(opts); events != {} do return _state_watch(c, opts, events, to_ms, watch)
 	buf: [24]u8
 	w := codec.wire_writer(buf[:])
 	proto.enc_settle_req(&w, {id = opts.id, since = last_gen, quiet_ms = 50, timeout_ms = to_ms})
@@ -193,6 +195,49 @@ _settle_poll :: proc(
 	if err.kind != .None do return {}, err
 	r := codec.wire_reader(a.body)
 	return proto.dec_settle_result(&r), {}
+}
+
+// _state_watch_events: the states (FM-2) the conditions wait for, which the
+// core watches itself (WATCH Blocked / Idle, link 0.18.0), so a state that
+// lasts only inside one chunk of output is still seen; Exit ends the wait.
+@(private = "package")
+_state_watch_events :: proc(opts: Cli_Read_Options) -> (events: proto.Watch_Event_Flags) {
+	if _read_has_cond(opts, .Blocked) do events += {.Blocked}
+	if _read_has_cond(opts, .Agent_Idle) do events += {.Idle}
+	if events != {} do events += {.Exit}
+	return
+}
+
+// _state_watch waits up to to_ms for the session to become one of events;
+// it answers like _settle_poll (an exit, or a Timeout to retry), and a
+// state reached is kept in watch.state_hit.
+@(private = "file")
+_state_watch :: proc(
+	c: ^plat_ipc.Client,
+	opts: Cli_Read_Options,
+	events: proto.Watch_Event_Flags,
+	to_ms: u32,
+	watch: ^Tail_Event_Watch,
+) -> (proto.Settle_Result, plat_ipc.Error) {
+	buf: [24]u8
+	w := codec.wire_writer(buf[:])
+	proto.enc_watch_req(&w, {id = opts.id, events = events, timeout_ms = to_ms})
+	call_opts := plat_ipc.Call_Opts{
+		timeout  = time.Duration(to_ms + 2000) * time.Millisecond,
+		on_event = _on_tail_event,
+		data     = watch,
+	}
+	a, err := plat_ipc.client_call(c, proto.MSG_WATCH, codec.wire_bytes_written(&w), call_opts)
+	if err.kind != .None do return {}, err
+	r := codec.wire_reader(a.body)
+	res := proto.dec_watch_result(&r)
+	#partial switch res.event {
+	case .Exit:    return {id = res.id, exited = true, exit_code = res.exit_code}, {}
+	case .Blocked: watch.state_hit = _read_cond_of(opts, .Blocked)
+	case .Idle:    watch.state_hit = _read_cond_of(opts, .Agent_Idle)
+	}
+	watch.state_changed = watch.state_hit != nil
+	return {id = res.id}, {}
 }
 
 @(private = "file")
@@ -227,6 +272,10 @@ _process_tail_update :: proc(
 	watch: ^Tail_Event_Watch,
 ) -> (code: int, finished: bool) {
 	_print_rows(snap.history, opts)
+	if hit, ok := watch.state_hit.?; ok {
+		_report_until(opts, hit.raw, 0, false)
+		return EXIT_OK, true
+	}
 	if m := _match_snap_cond(opts, snap, watch.init_finish_seq, watch.finish_ev, watch.has_finish, true); m.matched {
 		_report_until(opts, m.cond.raw, m.exit_code, m.has_exit)
 		return m.cli_exit_code, true

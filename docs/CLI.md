@@ -34,7 +34,7 @@ A person's terminal shows a session the way `docker attach` does, without Term.a
 
 Interacting with another session uses non-invasive reading and atomic sending:
 - A session ref is its numeric id or the exact name given to `termctl new --name`. Names must be unique among live sessions; an unknown name exits 1, an ambiguous one exits 2.
-- `termctl read [id|name] --until finish` waits reactively for the next command finish (repeatable `--until`: `prompt`, `running`, `blocked`, `idle` (agent reported idle), `finish`, `exit`, `idle:<dur>` (quiet time), `text:<regex>`).
+- `termctl read [id|name] --until finish` waits reactively for the next command finish (repeatable `--until`: `prompt`, `running`, `blocked`, `idle` (agent reported idle), `finish`, `exit`, `idle:<dur>` (quiet time), `text:<regex>`). `blocked` and `idle` are watched by the core itself (WATCH, link 0.18.0): a state that lasts only a moment is still seen.
 - `termctl ls` shows `STATE` and, after the older columns, `NAME`, `APP` and `MSG` (the foreground program's own OSC 7501 report); a permission prompt appears as `blocked (permission)`.
 - `termctl read [id|name] --last` retrieves clean command output.
 - `termctl send [id|name] "command" --key Enter` sends input directly to the PTY.

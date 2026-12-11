@@ -1,7 +1,8 @@
 package headless
 
-// Waits (SETTLE, WATCH): a client waits for a session's screen to settle or
-// for a shell edge (OSC 133) or its exit.
+// Waits (SETTLE, WATCH): a client waits for a session's screen to settle,
+// for a shell edge (OSC 133), for its state (FM-2) to become Blocked or Idle,
+// or for its exit.
 //
 // Law H4: a wait ends with its condition when that held at some time before
 // its deadline, else with Timeout once the deadline is reached, whatever
@@ -115,19 +116,37 @@ wait_settle :: proc(w: ^Waits, s: ^Session, t: Ticket, from: Client_Id, cond: Se
 	return .None
 }
 
-// wait_watch makes a WATCH wait on s; an exited session, or with has_since a
-// command that finished after since, answers into out at once.
+// wait_watch makes a WATCH wait on s; an exited session, with has_since a
+// command that finished after since, or a session already in a state it
+// names (Blocked, Idle) answers into out at once.
 wait_watch :: proc(w: ^Waits, s: ^Session, t: Ticket, from: Client_Id, cond: Watch_Cond, has_since: bool, since: u32, timeout_ns, now: i64, out: ^[dynamic]Answer) -> Wait_Error {
 	if cond.events == {} do return .No_Event
 	i := _wait_slot(w, Watch_Cond, WAITS_WATCH_MAX) or_return
 	_wait_open(w, i, s, t, from, cond, timeout_ns, now)
+	state, is_state := state_event(s.sm.state)
 	switch {
 	case session_exited(s):
 		_answer(w, i, out, _watch_result(s, .Exit))
 	case .Prompt in cond.events && has_since && s.term.parser.cmd_seq > since:
 		_answer(w, i, out, _watch_result(s, .Prompt))
+	case is_state && state in cond.events:
+		_answer(w, i, out, _watch_result(s, state))
 	}
 	return .None
+}
+
+// state_event: the watch event a session state is (ok = false: none).
+state_event :: proc(state: proto.Session_State) -> (event: proto.Watch_Event, ok: bool) {
+	#partial switch state {
+	case .Blocked: return .Blocked, true
+	case .Idle:    return .Idle, true
+	}
+	return {}, false
+}
+
+// waits_state answers s's watches for event: its state just became that.
+waits_state :: proc(w: ^Waits, s: ^Session, event: proto.Watch_Event, out: ^[dynamic]Answer) {
+	_watch_fire(w, s, event, out)
 }
 
 // waits_due judges s's waits at now, before any input of that instant:

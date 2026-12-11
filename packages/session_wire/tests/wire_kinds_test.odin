@@ -389,7 +389,7 @@ _observe_result :: proc(g: ^Gen) -> proto.Observe_Result {
 
 @(private = "file")
 _watch_req :: proc(g: ^Gen) -> proto.Watch_Request {
-	known := transmute(u8)proto.Watch_Event_Flags{.Prompt, .Executing, .Exit}
+	known := transmute(u8)proto.WATCH_EVENTS
 	return {id = _int(g, u32), events = transmute(proto.Watch_Event_Flags)(_int(g, u8) & known), timeout_ms = _int(g, u32), has_since = _bool(g), since = _int(g, u32)}
 }
 
