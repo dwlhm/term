@@ -53,7 +53,7 @@ test_guest_allow_translation_matches_handwritten_lua :: proc(t: ^testing.T) {
 		"observe:sessions=any;expiry=never",
 		"act:sessions=own;expiry=1h",
 		"spawn:max=3;expiry=8h",
-		"message:sessions=1+foo;expiry=never",
+		"shape:sessions=1+foo;expiry=never",
 	}
 	generated := program.contract_eval(guest_allow_source(specs))
 	if !testing.expect(t, generated.ok, generated.err) do return
@@ -62,7 +62,7 @@ test_guest_allow_translation_matches_handwritten_lua :: proc(t: ^testing.T) {
     observe = { sessions = "any", expiry = "never" },
     act = { sessions = "own", expiry = "1h" },
     spawn = { max = 3, expiry = "8h" },
-    message = { sessions = {1, "foo"}, expiry = "never" },
+    shape = { sessions = {1, "foo"}, expiry = "never" },
   },
 }`)
 	if !testing.expect(t, manual.ok, manual.err) do return

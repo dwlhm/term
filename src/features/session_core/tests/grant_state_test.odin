@@ -45,7 +45,7 @@ _u32s :: proc(vals: ..u32) -> []u8 {
 @(private = "file")
 _own :: proc() -> proto.Contract {
 	own := proto.Entry(proto.Sess_Rule){rule = {sessions = {own = true}, expiry = EXP_U}}
-	return {spawn = {rule = {max = {present = true, limit = 4}, expiry = EXP_U}}, observe = own, act = own, kill = own, shape = NONE_S, message = NONE_S}
+	return {spawn = {rule = {max = {present = true, limit = 4}, expiry = EXP_U}}, observe = own, act = own, kill = own, shape = NONE_S}
 }
 
 @(test)
@@ -94,7 +94,7 @@ test_guests_owners_and_names_outlive_a_core_restart :: proc(t: ^testing.T) {
 	if !testing.expect(t, cli_conn(&carol), "carol") do return
 	defer cli_close(&carol)
 	tgt := [1]proto.Session_Target{{name = "build"}}
-	k := proto.Contract{spawn = {omitted = true}, observe = {rule = {sessions = {targets = tgt[:]}, expiry = EXP_U}}, act = NONE_S, kill = NONE_S, shape = NONE_S, message = NONE_S}
+	k := proto.Contract{spawn = {omitted = true}, observe = {rule = {sessions = {targets = tgt[:]}, expiry = EXP_U}}, act = NONE_S, kill = NONE_S, shape = NONE_S}
 	testing.expect_value(t, _narrow(&carol, k, "test:carol"), proto.Fail_Code{})
 	testing.expect_value(t, _ask(&carol, proto.MSG_READ, proto.MSG_TEXT, _u32s(build, 0)), proto.Fail_Code{})
 }

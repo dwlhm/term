@@ -80,7 +80,7 @@ test_grant_by_name_covers_the_named_session :: proc(t: ^testing.T) {
 	if !testing.expect(t, cli_conn(&conn), "connected") do return
 	defer cli_close(&conn)
 	tgt := [1]proto.Session_Target{{name = "build"}}
-	k := proto.Contract{spawn = {omitted = true}, observe = {rule = {sessions = {targets = tgt[:]}, expiry = EXP_U}}, act = NONE_S, kill = NONE_S, shape = NONE_S, message = NONE_S}
+	k := proto.Contract{spawn = {omitted = true}, observe = {rule = {sessions = {targets = tgt[:]}, expiry = EXP_U}}, act = NONE_S, kill = NONE_S, shape = NONE_S}
 	testing.expect_value(t, _narrow(&conn, k), proto.Fail_Code{})
 	testing.expect_value(t, _ask(&conn, proto.MSG_READ, proto.MSG_TEXT, _u32s(build, 0)), proto.Fail_Code{})
 	testing.expect_value(t, _ask(&conn, proto.MSG_READ, proto.MSG_TEXT, _u32s(other, 0)), proto.Fail_Code.Forbidden)
@@ -102,7 +102,7 @@ test_own_scope_lists_and_hears_about_its_sessions :: proc(t: ^testing.T) {
 	if !testing.expect(t, cli_conn(&conn), "connected") do return
 	defer cli_close(&conn)
 	own := proto.Entry(proto.Sess_Rule){rule = {sessions = {own = true}, expiry = EXP_U}}
-	k := proto.Contract{spawn = {rule = {max = {present = true, limit = 4}, expiry = EXP_U}}, observe = own, act = own, kill = own, shape = NONE_S, message = NONE_S}
+	k := proto.Contract{spawn = {rule = {max = {present = true, limit = 4}, expiry = EXP_U}}, observe = own, act = own, kill = own, shape = NONE_S}
 	testing.expect_value(t, _narrow(&conn, k, "test:bob"), proto.Fail_Code{})
 	mine, created := _create(&conn)
 	if !testing.expect(t, created, "bob creates a session") do return

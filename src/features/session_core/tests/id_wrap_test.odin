@@ -1,6 +1,6 @@
 package feature_session_core_tests
 
-// Ids are never 0 (0 means "no session" / "no task" on the wire and in
+// Session ids are never 0 (0 means "no session" on the wire and in
 // lookups) and never one still in use, also after their counter wraps.
 
 import "core:testing"
@@ -28,19 +28,4 @@ test_session_adopt_refuses_id_0 :: proc(t: ^testing.T) {
 	n := 0
 	for &s in c.sessions do if s.used do n += 1
 	testing.expect_value(t, n, 0)
-}
-
-@(test)
-test_queue_seqs_skip_0_and_live_ones_after_a_wrap :: proc(t: ^testing.T) {
-	q: core.Session_Queue
-	core.qsm_init(&q, 54)
-	defer core.qsm_destroy(&q)
-	first, err := core.qsm_tell_create(&q, 1, .Normal, "build", 0, 1000) // seq 1, still pending
-	testing.expect(t, err == .None && first == 1, "the first task is 1")
-	q.next_seq = max(u32)
-	a, _ := core.qsm_tell_create(&q, 1, .Normal, "test", 0, 1000)
-	b, _ := core.qsm_tell_create(&q, 1, .Normal, "lint", 0, 1000)
-	testing.expect_value(t, a, max(u32))
-	testing.expect_value(t, b, u32(2)) // past the wrap: not 0, not the live 1
-	testing.expect(t, core.qsm_find(&q, a) != nil && core.qsm_find(&q, b) != nil, "both are found")
 }

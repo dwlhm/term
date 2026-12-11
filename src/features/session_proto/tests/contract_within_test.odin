@@ -79,7 +79,6 @@ _gen_rand_contract :: proc(targets_pool: []proto.Session_Target) -> proto.Contra
 	c.act = _gen_rand_sess_entry(targets_pool)
 	c.kill = _gen_rand_sess_entry(targets_pool)
 	c.shape = _gen_rand_sess_entry(targets_pool)
-	c.message = _gen_rand_sess_entry(targets_pool)
 	return c
 }
 
@@ -176,6 +175,5 @@ _only_spawn :: proc(m: proto.Max_Field, ex: proto.Expiry_Field) -> proto.Contrac
 		act     = {omitted = true},
 		kill    = {omitted = true},
 		shape   = {omitted = true},
-		message = {omitted = true},
 	}
 }

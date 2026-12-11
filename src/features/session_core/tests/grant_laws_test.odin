@@ -22,9 +22,6 @@ CATALOG_TABLE := [?]Catalog_Entry{
 	{proto.MSG_SNAPSHOT, .Observe, true},
 	{proto.MSG_SETTLE, .Observe, true},
 	{proto.MSG_ELEMENTS, .Observe, true},
-	{proto.MSG_QUEUE_LIST, .Observe, true},
-	{proto.MSG_QUEUE_SHOW, .Observe, true},
-	{proto.MSG_QUEUE_WAIT, .Observe, true},
 	{proto.MSG_BLOCK_SUB, .Observe, true},
 	{proto.MSG_SEND, .Act, true},
 	{proto.MSG_SESSION_SIGNAL, .Act, true},
@@ -32,17 +29,12 @@ CATALOG_TABLE := [?]Catalog_Entry{
 	{proto.MSG_LEASE, .Act, true},
 	{proto.MSG_LEASE_RELEASE, .Act, true},
 	{proto.MSG_LEASE_MODE, .Act, true},
-	{proto.MSG_TELL, .Message, true},
-	{proto.MSG_QUEUE_CLAIM, .Message, true},
-	{proto.MSG_QUEUE_RELEASE, .Message, true},
-	{proto.MSG_QUEUE_SET, .Message, true},
-	{proto.MSG_QUEUE_UNCLAIM_WAIT, .Message, true},
 }
 
 OWNER_TABLE := [?]u8{proto.MSG_SHUTDOWN, proto.MSG_CLIENTS, proto.MSG_CLIENT_KICK, proto.MSG_CLIENT_DETACH, proto.MSG_CLIENT_REVOKE, proto.MSG_PAIR_START, proto.MSG_PAIR_CONFIRM}
 
 // DISPATCHED_VIEWER_REQUESTS enumerates every kind handled by core_viewer_request
-// (src/features/session_core/core_viewer_req.odin:17-47).
+// (src/features/session_core/core_viewer_req.odin:17-43).
 // Note: Odin does not have compile-time AST reflection to read switch cases across files,
 // so this list explicitly enumerates the 32 dispatched kinds to ensure every dispatched
 // request belongs to exactly one partition table.
@@ -73,14 +65,6 @@ DISPATCHED_VIEWER_REQUESTS := [?]u8{
 	proto.MSG_PAIR_CONFIRM,
 	proto.MSG_SESSION_SIGNAL,
 	proto.MSG_SESSION_SIZE,
-	proto.MSG_TELL,
-	proto.MSG_QUEUE_LIST,
-	proto.MSG_QUEUE_SHOW,
-	proto.MSG_QUEUE_CLAIM,
-	proto.MSG_QUEUE_RELEASE,
-	proto.MSG_QUEUE_WAIT,
-	proto.MSG_QUEUE_SET,
-	proto.MSG_QUEUE_UNCLAIM_WAIT,
 }
 
 @(test)

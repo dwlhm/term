@@ -11,7 +11,7 @@ SAMPLE_CONTRACT :: `return term.contract {
     spawn = { max = 8, expiry = "8h" },
     act = { sessions = "own", expiry = "8h" },
     observe = { sessions = "any", expiry = "8h" },
-    message = { sessions = { 54, "build" }, expiry = "8h" },
+    shape = { sessions = { 54, "build" }, expiry = "8h" },
   },
 }`
 
@@ -35,9 +35,18 @@ test_valid_contract_eval :: proc(t: ^testing.T) {
 	testing.expect(t, res.contract.act.rule.sessions.own, "act own")
 	testing.expect(t, !res.contract.observe.omitted, "observe present")
 	testing.expect(t, res.contract.observe.rule.sessions.any, "observe any")
-	testing.expect(t, !res.contract.message.omitted, "message present")
-	testing.expect(t, !res.contract.message.rule.sessions.any && len(res.contract.message.rule.sessions.targets) > 0, "message list")
+	testing.expect(t, !res.contract.shape.omitted, "shape present")
+	testing.expect(t, !res.contract.shape.rule.sessions.any && len(res.contract.shape.rule.sessions.targets) > 0, "shape list")
 	testing.expect(t, res.contract.kill.omitted, "kill omitted")
+}
+
+// The message class went with tell/queue (docs/SPEC.md §2.3): an owner's
+// grant file that still names it is refused, not read as a narrower grant.
+@(test)
+test_message_class_is_refused :: proc(t: ^testing.T) {
+	res := program.contract_eval(`return term.contract { allow = { message = { sessions = "any" } } }`)
+	testing.expect(t, !res.ok, "a contract with message is refused")
+	testing.expectf(t, strings.contains(res.err, "unknown grant class 'message'"), "error names the class: %q", res.err)
 }
 
 @(test)

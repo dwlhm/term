@@ -156,7 +156,6 @@ _parse_allow :: proc(L: ^lua.State, idx: c.int, res: ^Contract_Validation_Result
 	res.contract.act = {omitted = true}
 	res.contract.kill = {omitted = true}
 	res.contract.shape = {omitted = true}
-	res.contract.message = {omitted = true}
 
 	lua.pushnil(L)
 	for lua.next(L, c_idx) != 0 {
@@ -198,7 +197,6 @@ _parse_allow_entry :: proc(L: ^lua.State, k: string, res: ^Contract_Validation_R
 	case .Act:     res.contract.act = entry
 	case .Kill:    res.contract.kill = entry
 	case .Shape:   res.contract.shape = entry
-	case .Message: res.contract.message = entry
 	}
 	return "", true
 }

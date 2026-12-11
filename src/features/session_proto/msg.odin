@@ -193,8 +193,6 @@ Session_Row :: struct {
 	kind:            string, // OSC 7501 blocked kind
 	controller:      string, // the automation that holds its lease ("" = none)
 	controller_pass: bool,   // its lease passes a person's input through (a handoff)
-	queue_pending:   u32,    // pending tasks in this session's internal queue
-	queue_claimed:   u32,    // claimed tasks in this session's internal queue
 }
 
 Prompt_State :: enum u8 { None = 0, Prompt = 1, Input = 2, Executing = 3 }

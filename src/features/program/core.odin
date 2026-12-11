@@ -1,8 +1,8 @@
 package feature_program
 
 // The program's one link to the session core, opened by its first session
-// op and driven by the loop (ipc.client_pollfd): .Core and .Queue_Claim ops
-// are requests in flight that their answer or FAIL ends; a LEASE_EVENT notice
+// op and driven by the loop (ipc.client_pollfd): .Core ops are requests in
+// flight that their answer or FAIL ends; a LEASE_EVENT notice
 // goes to the streams of its session.
 
 import "core:fmt"
@@ -47,9 +47,9 @@ core_pump :: proc(pg: ^Program) {
 }
 
 @(private = "file")
-ON_LINK :: bit_set[Op_Kind]{.Core, .Queue_Claim, .Lease_Events}
+ON_LINK :: bit_set[Op_Kind]{.Core, .Lease_Events}
 @(private = "file")
-TICKETED :: bit_set[Op_Kind]{.Core, .Queue_Claim}
+TICKETED :: bit_set[Op_Kind]{.Core}
 
 core_close :: proc(pg: ^Program, why: string) {
 	if !pg.core_open do return

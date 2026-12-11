@@ -14,7 +14,7 @@ test_narrow_contract_classes_and_kill_scope :: proc(t: ^testing.T) {
 	sc: proto.Contract_Scratch
 	ids := [2]u32{4, 7}
 	c := proto.narrow_contract(false, false, false, ids[:], 0, false, &sc)
-	testing.expect(t, !c.observe.omitted && c.spawn.omitted && c.act.omitted && c.kill.omitted && c.shape.omitted && c.message.omitted, "observe only")
+	testing.expect(t, !c.observe.omitted && c.spawn.omitted && c.act.omitted && c.kill.omitted && c.shape.omitted, "observe only")
 	testing.expect(t, len(c.observe.rule.sessions.targets) == 2 && c.observe.rule.sessions.targets[1].id == 7, "listed")
 	c = proto.narrow_contract(true, true, true, nil, 0, false, &sc)
 	testing.expect(t, !c.spawn.omitted && !c.act.omitted && c.kill.rule.sessions.any, "control, create, all: kill over any")
@@ -26,7 +26,6 @@ test_narrow_contract_classes_and_kill_scope :: proc(t: ^testing.T) {
 		act     = {rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, local_only = true}}},
 		kill    = {rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, local_only = true}}},
 		shape   = {rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, local_only = true}}},
-		message = {rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, local_only = true}}},
 	}
 	testing.expect(t, proto.contract_within(c, local, .Local), "what the builder makes is within the local contract")
 }

@@ -175,7 +175,6 @@ _grant_classes :: proc(c: proto.Contract, allocator := context.temp_allocator) -
 	if !c.act.omitted do append(&out, proto.GRANT_CLASSES[.Act])
 	if !c.kill.omitted do append(&out, proto.GRANT_CLASSES[.Kill])
 	if !c.shape.omitted do append(&out, proto.GRANT_CLASSES[.Shape])
-	if !c.message.omitted do append(&out, proto.GRANT_CLASSES[.Message])
 	return out[:]
 }
 
@@ -188,7 +187,6 @@ _grant_set_remaining :: proc(c: ^proto.Contract, left: time.Duration) {
 	_grant_cap(c.act.omitted, &c.act.rule.expiry, left)
 	_grant_cap(c.kill.omitted, &c.kill.rule.expiry, left)
 	_grant_cap(c.shape.omitted, &c.shape.rule.expiry, left)
-	_grant_cap(c.message.omitted, &c.message.rule.expiry, left)
 }
 
 @(private = "file")

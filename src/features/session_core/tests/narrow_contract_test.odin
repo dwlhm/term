@@ -24,7 +24,7 @@ _contract :: proc(cls: proto.Grant_Class, how: Widening, wide: bool) -> (c: prot
 	exp := proto.Expiry_Field{use_limit = .Unlimited, duration = 30 * time.Second, local_only = true}
 	rule := proto.Sess_Rule{sessions = {targets = _TARGET[:]}, expiry = exp}
 	c.spawn = {rule = {max = {present = true, limit = 5}, expiry = exp}}
-	c.observe, c.act, c.kill, c.shape, c.message = {rule = rule}, {rule = rule}, {rule = rule}, {rule = rule}, {rule = rule}
+	c.observe, c.act, c.kill, c.shape = {rule = rule}, {rule = rule}, {rule = rule}, {rule = rule}
 	e := &c.spawn.rule.expiry
 	r := &c.observe.rule
 	switch cls {
@@ -33,7 +33,6 @@ _contract :: proc(cls: proto.Grant_Class, how: Widening, wide: bool) -> (c: prot
 	case .Act:     r = &c.act.rule
 	case .Kill:    r = &c.kill.rule
 	case .Shape:   r = &c.shape.rule
-	case .Message: r = &c.message.rule
 	}
 	if cls != .Spawn do e = &r.expiry
 	switch how {
@@ -61,7 +60,6 @@ _omit :: proc(c: ^proto.Contract, cls: proto.Grant_Class) {
 	case .Act:     c.act = {omitted = true}
 	case .Kill:    c.kill = {omitted = true}
 	case .Shape:   c.shape = {omitted = true}
-	case .Message: c.message = {omitted = true}
 	}
 }
 
@@ -117,7 +115,7 @@ test_narrow_contract_then_requests_outside_are_forbidden :: proc(t: ^testing.T) 
 	targets := [1]proto.Session_Target{{id = a}}
 	exp := proto.Expiry_Field{use_limit = .Unlimited, local_only = true}
 	c: proto.Contract
-	c.spawn, c.act, c.kill, c.shape, c.message = {omitted = true}, {omitted = true}, {omitted = true}, {omitted = true}, {omitted = true}
+	c.spawn, c.act, c.kill, c.shape = {omitted = true}, {omitted = true}, {omitted = true}, {omitted = true}
 	c.observe = {rule = {sessions = {targets = targets[:]}, expiry = exp}}
 	testing.expect_value(t, _send(&conn, c), proto.Fail_Code{})
 	body := [8]u8{0 = u8(b), 1 = u8(b >> 8), 2 = u8(b >> 16), 3 = u8(b >> 24)}

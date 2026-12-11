@@ -38,7 +38,6 @@ contract_format_json :: proc(c: proto.Contract, warnings: []string = nil, path :
 	_append_sess_json(&cj.allow, "act", c.act, allocator)
 	_append_sess_json(&cj.allow, "kill", c.kill, allocator)
 	_append_sess_json(&cj.allow, "shape", c.shape, allocator)
-	_append_sess_json(&cj.allow, "message", c.message, allocator)
 
 	data, _ := json.marshal(cj, allocator = allocator)
 	return string(data)
@@ -70,7 +69,6 @@ contract_format_summary :: proc(c: proto.Contract, warnings: []string = nil, pat
 	_append_sess_summary(&b, "act", c.act, allocator)
 	_append_sess_summary(&b, "kill", c.kill, allocator)
 	_append_sess_summary(&b, "shape", c.shape, allocator)
-	_append_sess_summary(&b, "message", c.message, allocator)
 
 	for w in warnings do fmt.sbprintfln(&b, "%s", w)
 	return strings.to_string(b)

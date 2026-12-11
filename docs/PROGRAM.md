@@ -108,31 +108,7 @@ program at the latest.
 | `p:lease_events(sess)` | a stream of `{kind = human|takeover|exited|removed, bytes, interrupt, held, exit_code}`; `:next()` (nil once it ends), `:iter()`, `:close()` |
 | `p:screen_load(path)` | a screen from a snapshot saved as JSON |
 
-### Queue
-
-Each session has an internal task queue (`termctl tell` / `queue` from a shell,
-`p:tell` / `p:queue_*` from a program). Tasks carry hierarchical IDs:
-session `54`, task `54#7`, message in thread `54#7.3`. Tasks are claimed by
-workers, prioritized by urgency, and never enter the PTY.
-
-| Method | |
-|---|---|
-| `p:tell(sess, text, {urgency, timeout})` | enqueue task in session queue, returns `{id, session, seq, state, urgency}` |
-| `p:tell(req, text)` | reply in task thread, returns `{id, msg_id, msg_seq, …}` |
-| `p:tell(req, [text,] {done = "ok"\|"fail"})` | mark task done with result (idempotent) |
-| `p:tell(req, {cancel = true})` | cancel task |
-| `p:queue_claim(sess, {max, timeout, no_wait})` | claim highest-urgency pending task(s) for worker |
-| `p:queue_show(req, {since})` | view task summary and message thread |
-| `p:queue_wait(req, {["for"] = "reply"\|"done", timeout, since})` | wait for thread reply or terminal state |
-| `p:queue_release(req)` | release claim back to pending |
-| `p:queue_set(sess, {max_claim, cap})` | configure queue limits |
-| `p:tasks(sess, opts)` | iterator yielding claimed tasks |
-
-`term.flow.serve(p, sess, fn, {workers = 1})` drives task processing:
-it claims tasks from `sess`, running `fn(p, req)` concurrently up to `workers`
-at a time. If `fn` returns a text, it finishes the task as `done=ok`; if `fn`
-raises an error, it finishes with `done=fail`. Ready-made programs for apps
-(agy, fzf, …) live in `term-contrib`.
+Ready-made programs for apps (agy, fzf, …) live in `term-contrib`.
 
 ### Transports
 
@@ -239,7 +215,7 @@ once, with its terminal put back.
     wait), `gone`, `choose`, `within(p, s, fn)`, `retry(n, fn)`,
     `with_lease(p, sess, fn)` (a person's Esc or ^C, or a takeover, ends it as
     refused), `handoff(p, sess, {reason, until_})`, `ask(p, {text,
-    choices})`, `serve(p, sess, fn, {workers})`; a target that does not come fails as `timeout` with the
+    choices})`; a target that does not come fails as `timeout` with the
     screen's last lines in the message
   - `term.transport`: `serve(p, {run, principal, grant, backoff})` (see
     Transports)

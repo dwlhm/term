@@ -20,7 +20,6 @@ core_row_get :: proc(c: ^Core, s: ^Core_Session, title_buf: []u8) -> proto.Sessi
 	cmd := core_block_command(s)
 	if sess != nil do session.session_set_command(sess, cmd)
 	p := &sess.term.parser if sess != nil else nil
-	n := core_requests_counts(c, s.id)
 	osc7 := session.session_get_cwd_path(sess)
 	return {
 		id              = s.id,
@@ -52,8 +51,6 @@ core_row_get :: proc(c: ^Core, s: ^Core_Session, title_buf: []u8) -> proto.Sessi
 		kind            = extension.program_status_kind(&s.sm.report),
 		controller      = core_lease_owner(s),
 		controller_pass = s.lease.used && s.lease.pass,
-		queue_pending   = n.pending,
-		queue_claimed   = n.claimed,
 	}
 }
 

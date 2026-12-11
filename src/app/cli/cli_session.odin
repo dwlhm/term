@@ -11,7 +11,7 @@ import proto "../../features/session_proto"
 import plat_ipc "../../../packages/ipc"
 
 @(private = "package")
-CLI_COLUMNS :: 12
+CLI_COLUMNS :: 11
 
 @(private = "file")
 CLI_MSG_MAX :: 48
@@ -19,7 +19,7 @@ CLI_MSG_MAX :: 48
 // New columns go at the end: a script that reads an older column position
 // keeps working (SIZE stays the 6th cell).
 @(private = "file")
-LS_HEADER :: [CLI_COLUMNS]string{"ID", "STATE", "PID", "PROCESS", "CWD", "SIZE", "HELD-BY", "QUEUE", "TITLE", "NAME", "APP", "MSG"}
+LS_HEADER :: [CLI_COLUMNS]string{"ID", "STATE", "PID", "PROCESS", "CWD", "SIZE", "HELD-BY", "TITLE", "NAME", "APP", "MSG"}
 
 Finish_Json :: struct {
 	seq:       u32,
@@ -42,13 +42,11 @@ Ls_Json_Row :: struct {
 	cols:      u16,
 	rows:      u16,
 	attached:  bool,
-	held_by:       string,
-	queue_pending: u32,
-	queue_claimed: u32,
-	title:         string,
-	app:           string,
-	kind:          string,
-	msg:           string,
+	held_by:   string,
+	title:     string,
+	app:       string,
+	kind:      string,
+	msg:       string,
 }
 
 cli_finish_json :: proc(seq: u32, status: proto.Finish_Status, has_code: bool, code: i32) -> Maybe(Finish_Json) {
@@ -141,13 +139,11 @@ _cli_print_json :: proc(rows: []proto.Session_Row) {
 			cols      = row.cols,
 			rows      = row.rows,
 			attached  = row.attached,
-			held_by       = row.controller,
-			queue_pending = row.queue_pending,
-			queue_claimed = row.queue_claimed,
-			title         = row.title,
-			app           = row.app,
-			kind          = row.kind,
-			msg           = row.status,
+			held_by   = row.controller,
+			title     = row.title,
+			app       = row.app,
+			kind      = row.kind,
+			msg       = row.status,
 		})
 	}
 	bytes, err := json.marshal(json_rows[:], {pretty = false}, context.temp_allocator)
@@ -196,23 +192,11 @@ _cli_cells :: proc(r: proto.Session_Row) -> [CLI_COLUMNS]string {
 		_cli_home_relative(_cli_clean(r.cwd)),
 		size_str,
 		_cli_clean(held_str),
-		_requests_cell(r),
 		_cli_clean(r.title),
 		_cli_clean(r.name) if len(r.name) > 0 else "-",
 		_cli_clean(r.app) if len(r.app) > 0 else "-",
 		_cli_short_msg(r.status),
 	}
-}
-
-// _requests_cell: "2 pending, 1 claimed", "-" when empty.
-@(private = "file")
-_requests_cell :: proc(r: proto.Session_Row) -> string {
-	switch {
-	case r.queue_pending > 0 && r.queue_claimed > 0: return fmt.tprintf("%d pending, %d claimed", r.queue_pending, r.queue_claimed)
-	case r.queue_pending > 0:                        return fmt.tprintf("%d pending", r.queue_pending)
-	case r.queue_claimed > 0:                        return fmt.tprintf("%d claimed", r.queue_claimed)
-	}
-	return "-"
 }
 
 @(private = "file")

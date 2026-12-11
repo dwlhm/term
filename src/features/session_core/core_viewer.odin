@@ -97,7 +97,6 @@ _viewer_drop :: proc(c: ^Core, peer: ipc.Peer) {
 	core_watchers_cancel_viewer(c, peer)
 	core_settles_cancel_viewer(c, peer)
 	core_leases_viewer_gone(c, peer)
-	core_requests_viewer_gone(c, peer)
 	if c.owned && was_viewer && !_any_viewer(c) do for &s in c.sessions do if s.used do core_session_kill(c, &s)
 }
 

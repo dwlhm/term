@@ -20,8 +20,6 @@ test_dispatch_termctl :: proc(t: ^testing.T) {
 		{"termctl", "program", "--help"},
 		{"termctl", "skill", "--help"},
 		{"termctl", "studio", "--help"},
-		{"termctl", "tell", "--help"},
-		{"termctl", "queue", "--help"},
 		{"termctl", "--version"},
 	}
 	for argv in ok_cases do testing.expectf(t, app_cli_termctl(argv[1:]) == 0, "%v: want 0", argv)
@@ -39,6 +37,8 @@ test_dispatch_termctl :: proc(t: ^testing.T) {
 		{"termctl", "quit"},
 		{"termctl", "next"},
 		{"termctl", "answer"},
+		{"termctl", "tell", "1", "hi"},
+		{"termctl", "queue"},
 		{"termctl", "progress"},
 		{"termctl", "result"},
 		{"termctl", "bogus"},

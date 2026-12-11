@@ -169,7 +169,6 @@ test_guest_inside_a_guest_cannot_name_more_targets_than_a_core_keeps :: proc(t: 
 		act     = {omitted = true},
 		kill    = {omitted = true},
 		shape   = {omitted = true},
-		message = {omitted = true},
 	}
 	buf: [4096]u8
 	testing.expect_value(t, probe_raw(&a, proto.MSG_GUEST_START, guest_start_body(buf[:], pid, "agent-a", asked)), proto.Fail_Code.Bad_Request)

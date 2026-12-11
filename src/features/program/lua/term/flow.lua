@@ -18,10 +18,6 @@
 --       a person types in the session (under a lease) until until_(screen)
 --       holds or they press Enter where the program runs
 --   ask(p, {text, choices}) a person's answer, typed where the program runs
---   serve(p, sess, fn, {workers = 1})
---       claims tasks from sess's queue, workers at a time: fn(p, req) returns
---       the completion text (an error finishes with done=fail; nil: fn finished
---       it itself via p:tell(req, …)). Runs until the program stops or fails.
 local screen = require "term.screen"
 
 local flow = {}
@@ -194,25 +190,6 @@ function flow.ask(p, opts)
     for _, c in ipairs(choices) do if c == line then return line end end
     p:log(("%q is not one of: %s"):format(line, table.concat(choices, ", ")))
   end
-end
-
-function flow.serve(p, sess, fn, opts)
-  local function worker()
-    for req in p:tasks(sess) do
-      local ok, out = pcall(fn, p, req)
-      if ok then
-        if out ~= nil then p:tell(req, tostring(out), { done = "ok" }) end
-      elseif term.error_code(out) == "cancelled" then
-        pcall(p.queue_release, p, req)
-        error(out, 0)
-      else
-        p:tell(req, tostring(out), { done = "fail" })
-      end
-    end
-  end
-  local workers = {}
-  for i = 1, (opts and opts.workers) or 1 do workers[i] = p:spawn(worker) end
-  for _, w in ipairs(workers) do w:join() end
 end
 
 return flow

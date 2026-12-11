@@ -244,7 +244,7 @@ test_ls_cells_show_app_kind_and_msg :: proc(t: ^testing.T) {
 	testing.expect_value(t, cells[0], "7")
 	testing.expect_value(t, cells[1], "blocked (permission)")
 	testing.expect_value(t, cells[5], "80x24") // older columns keep their position
-	testing.expect_value(t, cells[10], "opencode")
-	testing.expect_value(t, cells[9], "rev")
+	testing.expect_value(t, cells[9], "opencode")
+	testing.expect_value(t, cells[8], "rev")
 	testing.expect_value(t, cells[CLI_COLUMNS - 1], "needs approval")
 }

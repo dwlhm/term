@@ -18,7 +18,7 @@ starts it when nothing runs.
 
 ## Framing and encoding
 
-Wire version **0.16.0** (the session link; the core ↔ holder link stays 0.0.2).
+Wire version **0.17.0** (the session link; the core ↔ holder link stays 0.0.2).
 A frame is `[kind u8][channel u32][length u32][payload]`, 9-byte header, at
 most 1 MiB of payload. Requests and answers use channel 0. Every integer is
 little-endian. `bool` is one byte (0 or 1). `str` is a `u32` byte length
@@ -45,7 +45,7 @@ no `req`:
 
 | field | type | value |
 |---|---|---|
-| version | u32 | `0x001000` (major<<16 · minor<<8 · patch = 0.16.0) |
+| version | u32 | `0x001100` (major<<16 · minor<<8 · patch = 0.17.0) |
 | role | u8 | 4 (a client: `Cli`); 5 `Derived` is a tier the core started (history), which does not keep an idle core alive |
 | caps | u64 | 0 |
 | build | str | anything (informational) |
@@ -70,8 +70,8 @@ empty `CREDIT` (1) on channel 0 (four zero bytes), which means nothing else.
 | `BLOCK` (120), `req` 0 | u32 session_id · u32 block_id · u8 kind (1 complete, 2 partial, 3 clear, 4 gap) · u8 source (0 none, 1 osc133, 2 pgrp, 3 unstructured) · str command · bool has_exit_code · i32 exit_code · u8 status (1 ok, 2 error) · str cwd · i64 started_ns · i64 ended_ns · bool alt · bool cont_head · bool cont_tail · u32 n_lines · n_lines * str lines. Delivered only to clients that subscribed with `BLOCK_SUB`. A logical line longer than the block budget (<= 64 KiB) is split: a partial with `cont_tail` ends in an open line, and the next event of that block starts with `cont_head` and continues it (an event with no lines closes it; a clear drops it). When a subscriber's queue is full, skipped blocks are reported via a gap event carrying the missing block_id once space is available |
 | `REMOVED` (86), `req` 0 | u32 id: that session is gone |
 
-Each request gets exactly one final answer: its answer kind or `FAIL`. Some
-get progress answers before it (`TELL`, `RESULT`). The core answers by itself
+Each request gets exactly one final answer: its answer kind or `FAIL`. The
+core answers by itself
 a request with `req` 0, a `req` still open, an unknown kind or a body that does
 not decode (`FAIL` 3), and the 33rd request open at once (`FAIL` 5).
 
@@ -85,8 +85,8 @@ with the name of a live session). 6 is the handshake's alone.
 `NARROW` (116: a contract · str principal (may be empty) · bool remote) answers `OK` and
 leaves the connection only that, for good. The contract is u8 n · n × str
 guest · bool spawn omitted, and if not omitted: bool max present · u32 max ·
-expiry; then five session entries in the order observe, act, kill, shape,
-message, each bool omitted, and if not omitted: sessions as bool any · bool
+expiry; then four session entries in the order observe, act, kill, shape,
+each bool omitted, and if not omitted: sessions as bool any · bool
 own · u32 n targets (≤ 64) · n × (u32 id · str name) · u32 n owned targets
 (≤ 64) · n × (u32 id · str name) · expiry. A session is allowed when any, or
 own and the target is owned, or it is in targets, or it is in owned targets
@@ -108,17 +108,15 @@ bridge: it turns a Local connection Remote for good (one way only — a later
 registered a guest still alive, which would stay Local), and an expiry with
 local only never grants anything to that connection. Every request is then checked: CREATE needs
 create; reading a session (ATTACH, READ, OBSERVE, WATCH, SNAPSHOT, SETTLE,
-ELEMENTS) needs it in scope; SEND, SIGNAL, ACT, SESSION_SIZE, LEASE, TELL,
-NEXT, UNLISTEN, ANSWER and PROGRESS need control as well; KILL needs a session of the
-client's own principal; SHUTDOWN needs the local transport. CANCEL needs the
-request's sender (its principal) or control of its session; RESULT needs its
-sender. An observe client's attach only
+ELEMENTS) needs it in scope; SEND, SIGNAL, ACT, SESSION_SIZE and LEASE need
+control as well; KILL needs a session of the client's own principal; SHUTDOWN
+needs the local transport. An observe client's attach only
 watches, `LIST` and row events show only sessions in scope. A grant is
 checked again on every use, not once: an attach whose grant no longer covers
 its session (after a NARROW, a revoke, or once it expired) is closed with the
 reason `the grant no longer covers this session` (CREATE's own attach is
-checked as the create it was), and a WATCH, SETTLE, queue claim or queue wait
-answered after that fails 9.
+checked as the create it was), and a WATCH or SETTLE answered after that fails
+9.
 
 **Guests of a process tree.** `GUEST_START` (124: u32 pid · i64 start ns ·
 str name · a contract as in NARROW · u8 auth) answers `GUEST_STARTED` (81: u32 guest
@@ -163,7 +161,7 @@ All answer `OK` or 1 Not_Found.
 ## Sessions
 
 `LIST` (60) answers `SESSIONS` (80): u32 count, then one row per session. A row is:
-`u32 id · u8 state (1 Prompt, 2 Running, 3 Blocked, 4 Exit, 5 Idle) · u8 source (1 Pgrp, 2 Osc133, 3 Osc7501, 4 Exit) · bool suspect · bool active · bool attached · u32 pid · u32 elapsed_s · u32 quiet_s · i32 exit_code · u16 cols · u16 rows · u32 cmd_seq · i32 last_cmd_exit · bool has_cmd_exit · u32 finish_seq · u8 finish_status (0 none, 1 ok, 2 error) · bool has_finish_code · i32 finish_code · str name · str process · str command · str cwd · str title · str status (OSC 7501 msg) · str controller (the lease owner) · bool controller_pass · u32 queue_pending · u32 queue_claimed · str app (OSC 7501) · str kind (OSC 7501)`
+`u32 id · u8 state (1 Prompt, 2 Running, 3 Blocked, 4 Exit, 5 Idle) · u8 source (1 Pgrp, 2 Osc133, 3 Osc7501, 4 Exit) · bool suspect · bool active · bool attached · u32 pid · u32 elapsed_s · u32 quiet_s · i32 exit_code · u16 cols · u16 rows · u32 cmd_seq · i32 last_cmd_exit · bool has_cmd_exit · u32 finish_seq · u8 finish_status (0 none, 1 ok, 2 error) · bool has_finish_code · i32 finish_code · str name · str process · str command · str cwd · str title · str status (OSC 7501 msg) · str controller (the lease owner) · bool controller_pass · str app (OSC 7501) · str kind (OSC 7501)`
 
 ### Session verbs
 
@@ -341,24 +339,6 @@ sent). `V_EVENT` has no answer: an input the program did not ask for (mouse
 while it does not track the mouse, focus without ?1004), a malformed one, or
 any input from an observing attach, is dropped.
 
-## Queue: internal broker per session
-
-Each session has an internal task queue (IDs are hierarchical: session `54`, task `54#7`, thread message `54#7.3`). `TELL` enqueues a task and never writes to the PTY (Q-I3). Claims belong to the worker's session ID (`$TERM_SESSION_ID` / principal), surviving reconnects (Q-I5). Claim lease is extended by messages from the claimer. When a worker session ends or its claim lease expires, claimed tasks return to `pending` (Q-L1). Tasks are ordered by urgency (`critical > high > normal > low`, Q-I6). When queue capacity is full, `TELL` is rejected with `FAIL` 5 (`Busy`, Q-I2). Completed tasks (`--done ok|fail`) are idempotent (absorbing terminal state, Q-I4).
-
-- `TELL` (74): u32 session · u32 seq (0 for new task; >0 for reply/done/cancel in thread) · u32 from ($TERM_SESSION_ID, 0 = outside term) · u8 action (1 Create, 2 Reply, 3 Done_Ok, 4 Done_Fail, 5 Cancel) · u8 urgency (1 Low, 2 Normal, 3 High, 4 Critical) · u32 timeout ms (0 = core default 30m) · str text (≤ 16 KiB). Cancel is the task's sender's (its principal) or a client's with control of the session (else `FAIL` 9). A `from` (and a claim's worker session) names a session the sender's process runs inside, or one it has control of (else `FAIL` 9).
-  Answers `TELL_RESULT` (91): u32 session · u32 seq · u32 msg_seq (0 if no new message, >0 for created message index) · u8 state (1 Pending, 2 Claimed, 3 Done, 4 Cancelled, 5 Timeout) · u8 urgency · u8 done_result (0 None, 1 Ok, 2 Fail); or `FAIL` 5 (`Busy`) if queue cap is full.
-- `QUEUE_LIST` (75): u32 session · u8 filter_state (0 = all, else 1..5) · u8 filter_urgency (0 = all, else 1..4).
-  Answers `QUEUE_LIST_RESULT` (96): u32 session · u32 cap · u32 max_claim · array of `Queue_Task_Summary` (session, seq, from, state, urgency, done_result, claimer_session, claimer_principal, msg_count, text).
-- `QUEUE_SHOW` (76): u32 session · u32 seq · u32 since_msg (0 = all messages, else seq > since_msg).
-  Answers `QUEUE_SHOW_RESULT` (98): `Queue_Task_Summary` task · array of `Queue_Message_View` (seq, from, text).
-- `QUEUE_CLAIM` (79): u32 session · u32 seq (0 = highest-urgency pending; >0 = specific task) · u32 worker_session ($TERM_SESSION_ID of worker) · u32 max_count (1..64) · u32 timeout ms · bool no_wait.
-  Answers `QUEUE_CLAIM_RESULT` (100): array of claimed `Queue_Task_Summary`; or `FAIL` 7 (`Timeout`) if no pending task and no_wait, or `FAIL` 5 (`Busy`) if worker's active claims >= max_claim. It claims only the tasks its answer carries (fewer than max_count when their texts would not fit one answer). A waiting claim is served whenever its worker may claim again: a new task, one that ended (done, cancel, timeout) or was released, an expired lease, or a raised max_claim. When a worker session ends, its own waits end before its claimed tasks return to pending.
-- `QUEUE_RELEASE` (101): u32 session · u32 seq · u32 worker_session → `OK` (85); returns claimed task to `pending`.
-- `QUEUE_WAIT` (102): u32 session · u32 seq · u32 since_msg · u32 timeout ms · u8 wait_for (1 Done, 2 Reply).
-  Answers `QUEUE_WAIT_RESULT` (120): `Queue_Task_Summary` task · u32 last_msg_seq · u32 last_msg_from · str last_msg_text.
-- `QUEUE_SET` (121): u32 session · u32 max_claim (0 = unchanged) · u32 cap (0 = unchanged) → `OK` (85).
-- `QUEUE_UNCLAIM_WAIT` (122): u32 session · u32 req (ticket of waiting `QUEUE_CLAIM`) → `OK` (85).
-
 ## Automation: snapshot, settle, act and lease
 
 The primitives a term program drives sessions with ([PROGRAM.md](PROGRAM.md)
@@ -402,8 +382,7 @@ in `codec_auto.odin`.
 - **Lease.** One connection may hold a session's input. While it does, input
   from anyone else (`ACT`, `SEND`, `SIGNAL`, `SESSION_SIZE`, a history `READ`
   of a full-screen program) gets `FAIL` 5, and what people type in windows is
-  held (≤ 64 KiB) unless pass mode is on. Tasks in the session queue are not input: a `TELL` (74)
-  still reaches workers and never enters the PTY. The owner gets `LEASE_EVENT` (95) frames at any time: u32
+  held (≤ 64 KiB) unless pass mode is on. The owner gets `LEASE_EVENT` (95) frames at any time: u32
   session · u8 kind (1 Human, 2 Takeover, 3 Exited, 4 Removed) · bool
   interrupt (^C or Esc) · u32 bytes held · i32 exit code · str bytes typed.
   The lease ends on `LEASE_RELEASE`, when the owner's connection closes (held
@@ -467,7 +446,7 @@ to stdout, then carries bytes between its stdin/stdout and that connection
 until either side ends:
 
 ```
-term-stdio 1 <session link version, e.g. 0.16.0> <observe|control>\n
+term-stdio 1 <session link version, e.g. 0.17.0> <observe|control>\n
 ```
 
 After the line, the pipe *is* the session link past HELLO: send frames with
@@ -534,7 +513,7 @@ def call(sock, kind, payload):
 path = os.path.join(os.environ.get("TERM_SESSION_DIR") or
                     f"{os.environ.get('TMPDIR', '/tmp').rstrip('/')}/term-{os.getuid()}", "core.sock")
 sock = socket.socket(socket.AF_UNIX); sock.connect(path)
-sock.sendall(frame(10, struct.pack("<IBQ", 0x001000, 4, 0) + s("example")))
+sock.sendall(frame(10, struct.pack("<IBQ", 0x001100, 4, 0) + s("example")))
 assert read_frame(sock)[0] == 10                        # the core's HELLO
 
 kind, payload = call(sock, 60, b"")  # LIST (60) → SESSIONS (80)

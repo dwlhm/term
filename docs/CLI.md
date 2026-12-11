@@ -23,9 +23,6 @@ Interacting with another session uses non-invasive reading and atomic sending:
 - `termctl send [id|name] "command" --key Enter` sends input directly to the PTY.
 - `termctl mouse [id|name] click|scroll <col> <row> [--button left|middle|right] [--up|--down]` sends mouse input as a real mouse would. A click needs mouse reporting (exits 5 otherwise). A scroll goes where the GUI's wheel goes (one table, `input_encode.wheel_route`): a wheel report when the program reports the mouse; else, on the alternate screen under `?1007` (on by default), cursor up/down (`CSI A`/`B`, `SS3 A`/`B` under DECCKM). It exits 5 with the reason when `?1007 l` leaves the wheel nothing to send, or on the main screen without mouse reporting, where the wheel scrolls a viewer's view into history: the view belongs to the viewer, so `termctl` never moves it.
 - `termctl lease [id|name] [--pass] [--json]` holds an exclusive input lease in the foreground, streaming lease events until SIGINT/SIGTERM or stdin EOF (releases with flush).
-- `termctl tell [id|name] "task"` asks a session and waits for its answer; a
-  worker there takes it with `termctl next` and ends it with
-  `termctl answer <request> "result"` (no worker waiting: rejected, exit 5).
 - `term view|group|tab|pane …` control the window layout of the running Term.app over its local `ctl.sock` (`term --help`).
 - `termctl run <program>` runs a term program (a Lua file returning `term.program{…}`); `termctl program ls` lists them.
 - `termd status`, `termd grant ls`, `termd kick <client>`, and `termd stop --all` manage the local daemon and clients.
@@ -88,8 +85,7 @@ An agent can spawn other agents as background sessions and let them report back:
    ```
 
    `send` types the message into the parent's PTY like ordinary input, so a busy
-   agent reads it as its next message. This is **not** `termctl tell`: `tell` never
-   writes to a PTY and is for workers taking tasks with `queue claim`.
+   agent reads it as its next message.
 
 3. Check children without waiting:
 

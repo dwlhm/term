@@ -5,9 +5,23 @@ import ipc "../../../packages/ipc"
 
 CONTRACT_GUESTS_MAX :: 8
 
+// Sess_Slot: a session-scoped class, in wire order; Target_List: which of
+// its two session lists. Contract_Scratch holds one list per pair.
+Sess_Slot :: enum u8 {
+	Observe,
+	Act,
+	Kill,
+	Shape,
+}
+
+Target_List :: enum u8 {
+	Targets,
+	Owned,
+}
+
 Contract_Scratch :: struct {
 	guests:  [CONTRACT_GUESTS_MAX]string,
-	targets: [5][2][NARROW_MAX_SESSIONS]Session_Target,
+	targets: [Sess_Slot][Target_List][NARROW_MAX_SESSIONS]Session_Target,
 }
 
 enc_expiry :: proc(w: ^ipc.Wire_Writer, e: Expiry_Field) {
@@ -104,7 +118,6 @@ enc_contract :: proc(w: ^ipc.Wire_Writer, c: Contract) {
 	enc_sess_entry(w, c.act)
 	enc_sess_entry(w, c.kill)
 	enc_sess_entry(w, c.shape)
-	enc_sess_entry(w, c.message)
 }
 
 dec_contract :: proc(r: ^ipc.Wire_Reader, scratch: ^Contract_Scratch) -> (c: Contract) {
@@ -121,10 +134,14 @@ dec_contract :: proc(r: ^ipc.Wire_Reader, scratch: ^Contract_Scratch) -> (c: Con
 		c.spawn.rule.max.limit = ipc.wr_u32(r)
 		c.spawn.rule.expiry = dec_expiry(r)
 	}
-	c.observe = dec_sess_entry(r, scratch.targets[0][0][:], scratch.targets[0][1][:])
-	c.act = dec_sess_entry(r, scratch.targets[1][0][:], scratch.targets[1][1][:])
-	c.kill = dec_sess_entry(r, scratch.targets[2][0][:], scratch.targets[2][1][:])
-	c.shape = dec_sess_entry(r, scratch.targets[3][0][:], scratch.targets[3][1][:])
-	c.message = dec_sess_entry(r, scratch.targets[4][0][:], scratch.targets[4][1][:])
+	c.observe = _dec_slot(r, scratch, .Observe)
+	c.act = _dec_slot(r, scratch, .Act)
+	c.kill = _dec_slot(r, scratch, .Kill)
+	c.shape = _dec_slot(r, scratch, .Shape)
 	return
+}
+
+@(private = "file")
+_dec_slot :: proc(r: ^ipc.Wire_Reader, scratch: ^Contract_Scratch, slot: Sess_Slot) -> Entry(Sess_Rule) {
+	return dec_sess_entry(r, scratch.targets[slot][.Targets][:], scratch.targets[slot][.Owned][:])
 }

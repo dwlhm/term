@@ -1,9 +1,8 @@
 package cli
 
 // Client CLI commands (`termctl`, no GUI needed):
-//   termctl new, kill, ls, resize, whoami, read, send, snapshot,
-//   tell, queue, signal, cancel,
-//   run, program, skill, studio.
+//   termctl new, kill, ls, resize, whoami, read, send, mouse, lease,
+//   snapshot, signal, cancel, run, check, program, skill, studio.
 // Exit codes: 0 ok · 1 error · 2 bad usage / no session core · 3 timed out.
 
 import "core:fmt"
@@ -73,8 +72,6 @@ _termctl_session_verb :: proc(args: []string) -> (bool, int) {
 	case "mouse":    return true, app_cli_session_mouse(args[1:])
 	case "lease":    return true, app_cli_session_lease(args[1:])
 	case "snapshot": return true, app_cli_session_snapshot(args[1:])
-	case "tell":     return true, app_cli_session_tell(args[1:])
-	case "queue":    return true, app_cli_session_queue(args[1:])
 	case "cancel", "kill", "signal", "resize":
 		return _agent_dispatch_target(args)
 	}

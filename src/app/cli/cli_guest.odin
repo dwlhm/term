@@ -103,18 +103,20 @@ Guest_Contract :: struct {
 }
 
 _guest_class_summary :: proc(c: proto.Contract) -> string {
-	classes := [6]struct { name: string, omitted: bool }{
-		{"spawn", c.spawn.omitted}, {"observe", c.observe.omitted},
-		{"act", c.act.omitted}, {"kill", c.kill.omitted},
-		{"shape", c.shape.omitted}, {"message", c.message.omitted},
+	omitted := [proto.Grant_Class]bool{
+		.Spawn   = c.spawn.omitted,
+		.Observe = c.observe.omitted,
+		.Act     = c.act.omitted,
+		.Kill    = c.kill.omitted,
+		.Shape   = c.shape.omitted,
 	}
 	b: strings.Builder
 	strings.builder_init(&b)
 	count := 0
-	for e in classes {
-		if e.omitted do continue
+	for skip, cls in omitted {
+		if skip do continue
 		if count > 0 do strings.write_string(&b, "+")
-		strings.write_string(&b, e.name)
+		strings.write_string(&b, proto.GRANT_CLASSES[cls])
 		count += 1
 	}
 	if count == 0 do return "no rights"

@@ -95,7 +95,6 @@ Core_Session :: struct {
 	output_ns:         i64, // when its program last printed (or the session began)
 	last_sigint_ns:    i64, // last SIGINT sent (cancel throttle C7)
 	lease:             Core_Lease, // an automation holding its input (core_auto_lease.odin)
-	queue:             Session_Queue, // internal per-session task queue (core_queue_sm.odin)
 	pair:              Core_Pairing, // one in-flight E2E pairing (core_pair.odin)
 	gen:               u64, // screen gen: +1 per output/resize
 	input_gen:         u64, // screen gen when input last received
@@ -148,7 +147,6 @@ Core :: struct {
 	lists:       [CORE_MAX_LISTS]Core_List,
 	watchers:    [CORE_MAX_WATCHERS]Core_Watcher,
 	settles:     [CORE_MAX_SETTLES]Core_Settle,
-	requests:    Core_Requests, // core_request.odin
 	replies:     [dynamic]u8,
 	paint:       [dynamic]u8,
 	text:        [dynamic]u8, // MSG_READ answer, MSG_SNAPSHOT row text
@@ -179,7 +177,6 @@ core_new :: proc() -> ^Core {
 	owned_buf: [64]u8 // lookup_env also stores the key here
 	c.owned = os.get_env(owned_buf[:], proto.SESSION_OWNED_ENV) == "1"
 	c.msg = make([]u8, CORE_ANSWER_MAX)
-	core_requests_init(&c.requests)
 	reserve(&c.replies, 4096)
 	reserve(&c.paint, 1 << 20)
 	return c
@@ -221,7 +218,6 @@ core_destroy :: proc(c: ^Core) {
 	ipc.server_close(&c.srv)
 	for &h in c.holders do if h.used do ipc.link_close(&h.link)
 	for &s in c.sessions do if s.used do core_session_free(c, &s)
-	core_requests_destroy(&c.requests)
 	delete(c.replies)
 	delete(c.state_buf)
 	delete(c.paint)

@@ -60,7 +60,6 @@ test_G_L1_omitted_denied :: proc(t: ^testing.T) {
 	c.act = {omitted = true}
 	c.kill = {omitted = true}
 	c.shape = {omitted = true}
-	c.message = {omitted = true}
 
 	req_spawn := proto.Guest_Req{cls = .Spawn, used = 0, now = 0}
 	testing.expect(t, !proto.contract_allows(c, req_spawn, .Local), "omitted spawn denied")

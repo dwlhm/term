@@ -342,7 +342,8 @@ term-driver:
 	@mkdir -p $(OUT_DIR)
 	$(ODIN) build src/cmd/term_driver -out:$(OUT_DIR)/term_driver $(DEBUG_FLAGS) $(COMMON_FLAGS)
 
-test-e2e: term-driver
+# term_driver starts its tiers from the helpers beside it: build them too.
+test-e2e: term-driver termd
 	python3 tests/e2e/runner.py $(SPEC)
 
 test-e2e-legacy:

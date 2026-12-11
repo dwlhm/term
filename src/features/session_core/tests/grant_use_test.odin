@@ -216,7 +216,7 @@ test_grant_uses_are_counted_per_guest_not_per_connection :: proc(t: ^testing.T) 
 	_, start_ns, _ := pi.proc_info(self)
 	k := proto.Contract{
 		spawn   = {rule = {max = {present = true, limit = 1}, expiry = {use_limit = .Unlimited}}},
-		observe = {omitted = true}, act = {omitted = true}, kill = {omitted = true}, shape = {omitted = true}, message = {omitted = true},
+		observe = {omitted = true}, act = {omitted = true}, kill = {omitted = true}, shape = {omitted = true},
 	}
 	owner := core.Core_Viewer{guest_kind = .Local, local = true}
 	_, err := core.core_guest_add(&r.c.guests, {self, start_ns}, "agent", &owner, k, 0)

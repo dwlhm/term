@@ -112,7 +112,6 @@ contract_within :: proc(inner, outer: Contract, gk: Guest_Kind = .Local) -> bool
 	if !sess_entry_within(inner.act, outer.act, gk) do return false
 	if !sess_entry_within(inner.kill, outer.kill, gk) do return false
 	if !sess_entry_within(inner.shape, outer.shape, gk) do return false
-	if !sess_entry_within(inner.message, outer.message, gk) do return false
 	return true
 }
 
@@ -126,7 +125,6 @@ contract_remaining :: proc(c: Contract, elapsed: time.Duration) -> (r: Contract)
 	r.act.rule.expiry = _exp_remaining(c.act.rule.expiry, elapsed)
 	r.kill.rule.expiry = _exp_remaining(c.kill.rule.expiry, elapsed)
 	r.shape.rule.expiry = _exp_remaining(c.shape.rule.expiry, elapsed)
-	r.message.rule.expiry = _exp_remaining(c.message.rule.expiry, elapsed)
 	return
 }
 

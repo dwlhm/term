@@ -5,6 +5,6 @@ return term.contract {
     spawn = { max = 8, expiry = "8h" },
     act = { sessions = "own", expiry = "8h" },
     observe = { sessions = "any", expiry = "8h" },
-    message = { sessions = "own", expiry = "8h" },
+    shape = { sessions = "own", expiry = "8h" },
   }, -- kill nggak disebut: ditolak
 }

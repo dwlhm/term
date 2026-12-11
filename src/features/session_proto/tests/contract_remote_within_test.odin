@@ -91,7 +91,7 @@ _proto_exp :: proc(e: Oracle_Exp) -> proto.Expiry_Field {
 @(private = "file")
 _all_omitted :: proc() -> (c: proto.Contract) {
 	c.spawn.omitted, c.observe.omitted, c.act.omitted = true, true, true
-	c.kill.omitted, c.shape.omitted, c.message.omitted = true, true, true
+	c.kill.omitted, c.shape.omitted = true, true
 	return
 }
 

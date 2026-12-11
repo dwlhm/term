@@ -39,7 +39,7 @@ SESSION_VERBS := [?]Verb_Help{
 	{
 		"ls",
 		"[--json | --output text|json]",
-		"List sessions (state, app, msg, pid, cwd, size, held-by, queue, title)",
+		"List sessions (state, app, msg, pid, cwd, size, held-by, title)",
 		"",
 	},
 	{
@@ -106,30 +106,6 @@ SESSION_VERBS := [?]Verb_Help{
 			"toggles, inputs, list items, bars) with 1-based [row,col width x height].\n" +
 			"-n adds scrollback lines; --save writes the JSON snapshot to a file\n" +
 			"(p:screen_load reads it).",
-	},
-	{
-		"tell",
-		"[id|name] <text|-> [--urgency low|normal|high|critical] [--timeout d] [--json]\n" +
-			"       termctl tell <req> <text|-> [--json]\n" +
-			"       termctl tell <req> --done ok|fail [text|-] [--json] | --cancel [--json]",
-		"Enqueue a task in a session queue, reply in its thread, or finish/cancel it",
-		"A session may be named; task ids stay numeric: 54, 54#7, 54#7.3.\n" +
-			"tell never writes to the session's PTY. When the queue cap is full, tell\n" +
-			"is rejected with exit 5. A message from the claimer extends its claim lease;\n" +
-			"--done ok|fail is idempotent.",
-	},
-	{
-		"queue",
-		"[id|name] [--state pending|claimed|done] [--urgency u] [--json]\n" +
-			"       termctl queue show <req> [--since <msg>] [--json]\n" +
-			"       termctl queue claim [id|name] [--max n] [--no-wait] [-t d] [--json] | queue claim <req>\n" +
-			"       termctl queue release <req> [--json]\n" +
-			"       termctl queue wait <req> [--for reply|done] [--timeout d] [--json]\n" +
-			"       termctl queue set [id|name] --max-claim n --cap n [--json]",
-		"Inspect, claim, release, wait on, or configure a session's internal queue",
-		"Claims belong to the worker's origin session ($TERM_SESSION_ID), not the\n" +
-			"connection: reconnecting keeps claims; worker session exit or lease expiry\n" +
-			"returns tasks to pending. Claiming follows urgency: critical > high > normal > low.",
 	},
 	{
 		"signal",

@@ -19,7 +19,6 @@ _observe_only :: proc(targets, owned: []proto.Session_Target) -> proto.Contract 
 		act     = {omitted = true},
 		kill    = {omitted = true},
 		shape   = {omitted = true},
-		message = {omitted = true},
 	}
 }
 
@@ -134,16 +133,4 @@ test_watch_request_refuses_unknown_events :: proc(t: ^testing.T) {
 	r := ipc.wire_reader(ipc.wire_bytes_written(&w))
 	m := proto.dec_watch_req(&r)
 	testing.expect(t, r.ok && m.events == {.Prompt, .Exit}, "known events decode")
-}
-
-// A task id is two decimal numbers, nothing else: an overflowing one does not
-// wrap round to another task, and _ or + are not digits.
-@(test)
-test_task_id_parses_decimal_only :: proc(t: ^testing.T) {
-	for s in ([]string{"18446744073709551617#1", "1#18446744073709551617", "4294967296#1", "1_0#5", "+1#2", "_1#2", "1#+2"}) {
-		_, ok := proto.queue_parse_task_id(s)
-		testing.expectf(t, !ok, "%q is refused", s)
-	}
-	id, ok := proto.queue_parse_task_id("4294967295#7")
-	testing.expect(t, ok && id.session == max(u32) && id.seq == 7, "the largest session id parses")
 }

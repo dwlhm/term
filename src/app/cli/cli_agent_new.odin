@@ -115,12 +115,6 @@ app_cli_parse_size :: proc(s: string) -> (size: proto.Size_Msg, ok: bool) {
 }
 
 app_cli_agent_new :: proc(args: []string) -> int {
-	if len(args) > 0 && args[0] == "--endpoint" {
-		fmt.eprintln(
-			"--endpoint was removed: use termctl tell/next on a session",
-		)
-		return EXIT_ERROR
-	}
 	spec: proto.Spawn_Msg
 	notify_ref: string
 	if !app_cli_parse_new(args, &spec, &notify_ref) {

@@ -28,7 +28,6 @@ CORE_CONTRACT_LOCAL :: proto.Contract{
 	act     = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited}}},
 	kill    = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited}}},
 	shape   = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited}}},
-	message = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited}}},
 }
 
 CORE_CONTRACT_NONE :: proto.Contract{
@@ -37,7 +36,6 @@ CORE_CONTRACT_NONE :: proto.Contract{
 	act     = {omitted = true},
 	kill    = {omitted = true},
 	shape   = {omitted = true},
-	message = {omitted = true},
 }
 
 principal_of :: proc(name: string) -> (p: Principal) {
@@ -251,12 +249,10 @@ _action_of :: proc(kind: u8) -> (cls: proto.Grant_Class, scoped, gated, ok: bool
 		return .Kill, true, true, true
 	case proto.MSG_SESSION_SIZE:
 		return .Shape, true, true, true
-	case proto.MSG_ATTACH, proto.MSG_OBSERVE, proto.MSG_READ, proto.MSG_WATCH, proto.MSG_SNAPSHOT, proto.MSG_SETTLE, proto.MSG_ELEMENTS, proto.MSG_QUEUE_LIST, proto.MSG_QUEUE_SHOW, proto.MSG_QUEUE_WAIT, proto.MSG_BLOCK_SUB:
+	case proto.MSG_ATTACH, proto.MSG_OBSERVE, proto.MSG_READ, proto.MSG_WATCH, proto.MSG_SNAPSHOT, proto.MSG_SETTLE, proto.MSG_ELEMENTS, proto.MSG_BLOCK_SUB:
 		return .Observe, true, true, true
 	case proto.MSG_SEND, proto.MSG_SESSION_SIGNAL, proto.MSG_ACT, proto.MSG_LEASE, proto.MSG_LEASE_RELEASE, proto.MSG_LEASE_MODE:
 		return .Act, true, true, true
-	case proto.MSG_TELL, proto.MSG_QUEUE_CLAIM, proto.MSG_QUEUE_RELEASE, proto.MSG_QUEUE_SET, proto.MSG_QUEUE_UNCLAIM_WAIT:
-		return .Message, true, true, true
 	}
 	return .Spawn, false, true, false
 }

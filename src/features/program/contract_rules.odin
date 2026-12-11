@@ -30,7 +30,6 @@ contract_push_table :: proc(L: ^lua.State, c: proto.Contract) {
 	_push_sess_entry(L, "act", c.act)
 	_push_sess_entry(L, "kill", c.kill)
 	_push_sess_entry(L, "shape", c.shape)
-	_push_sess_entry(L, "message", c.message)
 	lua.setfield(L, -2, "allow")
 }
 

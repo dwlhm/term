@@ -133,7 +133,7 @@ end }`, dir = dir)
 @(test)
 test_handle_fields_keep_methods :: proc(t: ^testing.T) {
 	r := rig_run(`return term.program { name = "t", main = function(p)
-  p:print(p.session_id, type(p.session), type(p.tell), type(p.queue_claim), p.name, p.term)
+  p:print(p.session_id, type(p.session), type(p.lease), type(p.snapshot), p.name, p.term)
 end }`)
 	testing.expectf(t, r.code == 0 && r.out == "nil\tfunction\tfunction\tfunction\tt\ttermctl\n", "%s", rig_describe(r))
 }

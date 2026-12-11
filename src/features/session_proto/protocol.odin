@@ -5,14 +5,14 @@ package feature_session_proto
 //
 // Both links keep term's HELLO = 10 and FAIL = 84. The holder link stays
 // 0.0.2 byte for byte, since a holder lives through upgrades. The session
-// link is 0.16.0: every channel 0 frame starts with u32 req; an attach takes
+// link is 0.17.0: every channel 0 frame starts with u32 req; an attach takes
 // state-sync frames or a read-only raw stream (no PTY bytes to parse, no
 // typing as bytes); detaching is a CLOSE on the attach channel.
 
 import ipc "../../../packages/ipc"
 
 HOLDER_VERSION  :: ipc.Version{0, 0, 2}
-SESSION_VERSION :: ipc.Version{0, 16, 0}
+SESSION_VERSION :: ipc.Version{0, 17, 0}
 HISTORY_VERSION :: ipc.Version{0, 1, 0}
 
 // A client that sends nothing for SESSION_IDLE_MS is dropped (D16, Q6);
@@ -52,14 +52,6 @@ session_catalog := [?]ipc.Msg_Spec{
 	{request = MSG_PAIR_START, answer = MSG_PAIR_RESULT},
 	{request = MSG_PAIR_CODE, notice = true},
 	{request = MSG_PAIR_CONFIRM, answer = MSG_PAIR_RESULT},
-	{request = MSG_TELL, answer = MSG_TELL_RESULT},
-	{request = MSG_QUEUE_LIST, answer = MSG_QUEUE_LIST_RESULT},
-	{request = MSG_QUEUE_SHOW, answer = MSG_QUEUE_SHOW_RESULT},
-	{request = MSG_QUEUE_CLAIM, answer = MSG_QUEUE_CLAIM_RESULT},
-	{request = MSG_QUEUE_RELEASE, answer = MSG_OK},
-	{request = MSG_QUEUE_WAIT, answer = MSG_QUEUE_WAIT_RESULT},
-	{request = MSG_QUEUE_SET, answer = MSG_OK},
-	{request = MSG_QUEUE_UNCLAIM_WAIT, answer = MSG_OK},
 	{request = MSG_EVENT, notice = true},
 	{request = MSG_FINISH, notice = true},
 	{request = MSG_BLOCK, notice = true},

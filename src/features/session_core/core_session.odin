@@ -21,7 +21,6 @@ _session_new :: proc(c: ^Core, id: u32, holder: int, size: proto.Size_Msg) -> ^C
 		if s.used do continue
 		s = {used = true, id = id, holder = holder, started_unix = _now_unix(), output_ns = _now(), size = size, sm = sm_init()}
 		pixel_cache_init(&s.px_cache)
-		qsm_init(&s.queue, id)
 		core_block_init(&s.block, context.allocator)
 		s.link = {core = c, id = id}
 		s.sess = session.session_create(size, id, {
@@ -202,7 +201,6 @@ core_session_exited :: proc(c: ^Core, s: ^Core_Session, exit: proto.Exit_Msg, re
 	}
 	core_watch_trigger(c, s, .Exit)
 	core_lease_session_ended(c, s, false)
-	core_requests_session_gone(c, s.id)
 	core_broadcast_row(c, s)
 }
 
@@ -225,7 +223,6 @@ core_session_kill :: proc(c: ^Core, s: ^Core_Session) {
 	id := s.id
 	core_watch_target_gone(c, s)
 	core_lease_session_ended(c, s, true)
-	core_requests_session_gone(c, id)
 	// Told while s still names its owner and name, which a grant may match by.
 	b := _i32_bytes(i32(id))
 	core_notify_session(c, s, proto.MSG_REMOVED, b[:])
@@ -238,7 +235,6 @@ core_session_free :: proc(c: ^Core, s: ^Core_Session) {
 	pixel_cache_clear(&s.px_cache)
 	core_stitch_free(s)
 	delete(s.lease.held) // a lease still open when the session goes
-	qsm_destroy(&s.queue)
 	for r in s.ref_table do delete(r.text)
 	delete(s.ref_table)
 	core_block_destroy(&s.block)

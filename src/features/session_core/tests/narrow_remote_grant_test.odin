@@ -13,7 +13,7 @@ import ipc "../../../../packages/ipc"
 
 @(private = "file")
 _grant :: proc(targets: []proto.Session_Target, exp: proto.Expiry_Field, inert_kill := false) -> (c: proto.Contract) {
-	c.spawn.omitted, c.shape.omitted, c.message.omitted, c.kill.omitted = true, true, true, true
+	c.spawn.omitted, c.shape.omitted, c.kill.omitted = true, true, true
 	c.observe = {rule = {sessions = {targets = targets}, expiry = exp}}
 	c.act = {rule = {sessions = {targets = targets}, expiry = exp}}
 	if inert_kill do c.kill = {} // a class without rights: a Remote holds it inside any grant

@@ -46,12 +46,6 @@ TERM_SKILL_CONTENT: string : (
 	"  - `termctl read <id|name> --until exit`: wait until process exits.\n" +
 	"- Interrupt cleanly with `termctl cancel <id|name>` (SIGINT and wait for " +
 	"prompt).\n" +
-	"- Each session has an internal task queue (IDs: session `54`, task `54#7`, message `54#7.3`):\n" +
-	"  - `termctl tell [session] <text> [--urgency low|normal|high|critical] [--timeout d]`: enqueue a task (prints `54#7`; never writes to PTY; cap full exits 5).\n" +
-	"  - `termctl tell <req> <text>`: reply in the task thread (prints `54#7.N`; extends claim lease if you hold the claim).\n" +
-	"  - `termctl tell <req> --done ok|fail [text]` | `--cancel`: complete (idempotent) or cancel.\n" +
-	"  - `termctl queue claim [session] [--max n] [--no-wait]` | `queue claim <req>`: claim highest-urgency pending task(s). Claims belong to your session (`$TERM_SESSION_ID`), surviving reconnects.\n" +
-	"  - `termctl queue [session]`, `queue show <req> [--since <msg>]`, `queue release <req>`, `queue wait <req> [--for reply|done] [--timeout d]`, `queue set [session] --max-claim n --cap n`.\n" +
 	"- Exit codes: 0 ok · 1 error or failed request · 2 bad args or no core · " +
 	"3 timeout · 4 early exit · 5 rejected (also: your grant does not allow it).\n" +
 	"- Parties on another machine (term installed there) come in through a " +
@@ -82,8 +76,6 @@ TERM_SKILL_CONTENT: string : (
 	"| Interrupt | `termctl cancel <id|name> [-t sec]` |\n" +
 	"| Send signal | `termctl signal <id|name> <name|number>` |\n" +
 	"| Terminate | `termctl kill <id|name>` |\n" +
-	"| Enqueue / reply | `termctl tell [id|name] <text> [--urgency u] [--timeout d]` · `termctl tell <req> <text> \\| --done ok\\|fail [text] \\| --cancel` |\n" +
-	"| Queue ops | `termctl queue [id|name]` · `queue show <req>` · `queue claim [id|name] [--max n] [--no-wait]` · `queue release <req>` · `queue wait <req> [--for reply\\|done]` · `queue set [id|name] --max-claim n --cap n` |\n" +
 	"| Run a term program | `termctl run <program> [args…]` (`termctl program ls` lists them) |\n" +
 	"| Run as a narrowed guest | `termctl guest [--as n] [--contract c.lua] [--allow observe:sessions=any;expiry=never,...] -- <cmd…>` (the program starts only after the core registers its pid; a nested guest can only narrow) |\n" +
 	"| Daemon & clients | `termd status` · `termd grant ls [--json]` · `termd kick <client>` · `termd stop --all` |\n" +
@@ -97,16 +89,8 @@ TERM_SKILL_CONTENT: string : (
 	"termctl read worker --until prompt\n" +
 	"termctl read worker --last\n" +
 	"\n" +
-	"# Enqueue a task on lead session L, claim from worker W, reply, finish, and wait:\n" +
-	"REQ=$(termctl tell \"$L\" \"build\" --urgency high)   # e.g. 54#1\n" +
-	"termctl queue claim \"$L\"                          # in worker session W\n" +
-	"termctl tell \"$REQ\" \"40%\"                         # reply 54#1.2 (extends lease)\n" +
-	"termctl queue show \"$REQ\"\n" +
-	"termctl tell \"$REQ\" --done ok \"passed\"\n" +
-	"termctl queue wait \"$REQ\" --for done\n" +
-	"\n" +
 	"# Split pane and view in running window:\n" +
-	"term split right \"$SH\"\n" +
+	"term pane split --dir right --session \"$SH\"\n" +
 	"\n" +
 	"# Programs: ready-made tools in Lua (termctl run <program> --help shows how):\n" +
 	"termctl program ls\n" +
@@ -122,7 +106,6 @@ TERM_SKILL_CONTENT: string : (
 	"termctl read reviewer --until finish -t 2m  # wait only when you need the result\n" +
 	"# In the child, report back (types into the parent's PTY as ordinary input):\n" +
 	"termctl send \"$TERM_PARENT\" \"DONE review 3 findings in auth\" --key enter\n" +
-	"# termctl tell is different: never reaches a PTY; workers take it via queue claim.\n" +
 	"# --notify types `[term] session <id> <name> exited <code>` / `is blocked` / `is idle` once per change;\n" +
 	"# results still come from the child via termctl send. Check termctl ls for state.\n" +
 	"```\n" +

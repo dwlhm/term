@@ -161,7 +161,6 @@ _grant_sess_entry :: proc(c: proto.Contract, cls: proto.Grant_Class) -> proto.En
 	case .Act:     return c.act
 	case .Kill:    return c.kill
 	case .Shape:   return c.shape
-	case .Message: return c.message
 	case .Spawn:
 	}
 	return {omitted = true}

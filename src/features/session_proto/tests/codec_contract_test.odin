@@ -29,7 +29,6 @@ _full_contract :: proc() -> (c: proto.Contract) {
 	}
 	c.kill.rule = {sessions = {own = true}, expiry = {use_limit = .Unlimited, local_only = true}}
 	c.shape.rule = {sessions = {any = true}, expiry = {use_limit = .Once, duration = 5 * time.Second}}
-	c.message.rule = {sessions = {own = true}, expiry = {use_limit = .Unlimited}}
 	return
 }
 
@@ -40,7 +39,6 @@ _all_omitted :: proc() -> (c: proto.Contract) {
 	c.act.omitted = true
 	c.kill.omitted = true
 	c.shape.omitted = true
-	c.message.omitted = true
 	return
 }
 
@@ -73,7 +71,7 @@ test_codec_contract_roundtrip_empty_and_omitted :: proc(t: ^testing.T) {
 
 	d = _roundtrip(t, _all_omitted(), &scratch)
 	testing.expect(t, d.spawn.omitted && d.observe.omitted && d.act.omitted, "omitted spawn/observe/act")
-	testing.expect(t, d.kill.omitted && d.shape.omitted && d.message.omitted, "omitted kill/shape/message")
+	testing.expect(t, d.kill.omitted && d.shape.omitted, "omitted kill/shape")
 }
 
 @(test)
@@ -92,7 +90,6 @@ test_codec_contract_roundtrip_full :: proc(t: ^testing.T) {
 	testing.expect(t, d.act.rule.expiry.duration == 30 * time.Minute, "act duration")
 	testing.expect(t, d.kill.rule.sessions.own, "kill")
 	testing.expect(t, d.shape.rule.sessions.any, "shape")
-	testing.expect(t, d.message.rule.sessions.own, "message")
 }
 
 @(private = "file")

@@ -192,7 +192,6 @@ contract_intersect :: proc(parent, child: Contract, guest_kind: Guest_Kind = .Lo
 	res.act = sess_entry_inter(guest_kind, parent.act, child.act, allocator)
 	res.kill = sess_entry_inter(guest_kind, parent.kill, child.kill, allocator)
 	res.shape = sess_entry_inter(guest_kind, parent.shape, child.shape, allocator)
-	res.message = sess_entry_inter(guest_kind, parent.message, child.message, allocator)
 	res.guests = _intersect_guests(parent.guests, child.guests, allocator)
 	return res
 }
@@ -239,9 +238,6 @@ contract_allows :: proc(c: Contract, req: Guest_Req, gk: Guest_Kind = .Local) ->
 	case .Shape:
 		if c.shape.omitted do return false
 		return sess_allows(c.shape.rule.sessions, req) && exp_allows(c.shape.rule.expiry, gk, req.now, req.use)
-	case .Message:
-		if c.message.omitted do return false
-		return sess_allows(c.message.rule.sessions, req) && exp_allows(c.message.rule.expiry, gk, req.now, req.use)
 	}
 	return false
 }

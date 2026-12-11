@@ -16,7 +16,6 @@ Grant_Class :: enum u8 {
 	Act,
 	Kill,
 	Shape,
-	Message,
 }
 
 GRANT_CLASSES := [Grant_Class]string{
@@ -25,7 +24,6 @@ GRANT_CLASSES := [Grant_Class]string{
 	.Act     = "act",
 	.Kill    = "kill",
 	.Shape   = "shape",
-	.Message = "message",
 }
 
 grant_class_from_string :: proc(s: string) -> (Grant_Class, bool) {
@@ -96,7 +94,6 @@ Contract :: struct {
 	act:     Entry(Sess_Rule),
 	kill:    Entry(Sess_Rule),
 	shape:   Entry(Sess_Rule),
-	message: Entry(Sess_Rule),
 }
 
 Guest_Req :: struct {
@@ -203,6 +200,5 @@ contract_clone :: proc(c: Contract, allocator := context.allocator) -> Contract 
 	res.act.rule.sessions = contract_clone_sessions(c.act.rule.sessions, allocator)
 	res.kill.rule.sessions = contract_clone_sessions(c.kill.rule.sessions, allocator)
 	res.shape.rule.sessions = contract_clone_sessions(c.shape.rule.sessions, allocator)
-	res.message.rule.sessions = contract_clone_sessions(c.message.rule.sessions, allocator)
 	return res
 }
