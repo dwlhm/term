@@ -8,7 +8,6 @@ package headless_tests
 
 import "core:math/rand"
 import "core:testing"
-import terminal "../../vt"
 import proto "../../session_wire"
 import hl ".."
 
@@ -29,14 +28,11 @@ WAIT_TIMEOUT_MS :: 40
 
 @(test)
 test_every_request_is_answered_once :: proc(t: ^testing.T) {
-	s := new(hl.Session)
-	defer free(s)
-	hl.session_init(s, {cols = 20, rows = 4}, ANSWER_SESSION, {}, {}, context.allocator)
-	defer hl.session_destroy(s)
 	e := new(hl.Engine)
 	defer free(e)
 	testing.expect(t, hl.engine_init(e, {answer_max = TEST_ANSWER_MAX}) == .None)
 	defer hl.engine_destroy(e)
+	testing.expect(t, hl.engine_add(e, ANSWER_SESSION, {cols = 20, rows = 4}, {}, {}, 0) != nil)
 	defer free_all(context.temp_allocator)
 
 	asked := make(map[hl.Ticket]hl.Client_Id, context.temp_allocator)
@@ -46,19 +42,15 @@ test_every_request_is_answered_once :: proc(t: ^testing.T) {
 	now := i64(0)
 	for _ in 0 ..< ANSWER_STEPS {
 		now += STEP_NS
-		hl.engine_due(e, s, now)
-		if rand.int_max(4) == 0 {
-			terminal.terminal_feed_string(&s.term, "x")
-			hl.engine_printed(e, s, now)
-		}
+		_ = hl.engine_tick(e, now)
+		if rand.int_max(4) == 0 do _ = hl.engine_pty_data(e, ANSWER_SESSION, transmute([]u8)string("x"), now)
 		from := hl.Client_Id(1 + rand.int_max(2))
-		ticket := hl.engine_request(e, s, from, _random_request(), now)
+		ticket := hl.engine_request(e, from, _random_request(), now)
 		testing.expect(t, ticket not_in asked, "a ticket is never handed out twice")
 		asked[ticket] = from
 		_tally(t, e, &d, asked, &answered)
 	}
-	s.exit = proto.Exit_Msg{}
-	_ = hl.engine_exited(e, s)
+	_ = hl.engine_pty_exit(e, ANSWER_SESSION, {}, now)
 	_tally(t, e, &d, asked, &answered)
 	for tk in asked do testing.expectf(t, answered[tk] == 1, "ticket %d answered %d times", tk, answered[tk])
 }

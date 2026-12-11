@@ -1,7 +1,7 @@
 package feature_session_core_tests
 
 // Law H4 at the core: the core judges the waits that are due before it
-// applies a session's output (core_waits_before_input). Applying the output
+// applies a session's output (hl.engine_pty_data). Applying the output
 // first let a shell edge that came after a WATCH's deadline answer it, and
 // let new output hide that a SETTLE had settled before its deadline.
 

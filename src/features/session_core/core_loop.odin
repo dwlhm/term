@@ -37,8 +37,8 @@ _due_ns :: proc(c: ^Core) -> i64 {
 		if s.settle_due_ns != 0 do due = _earliest(due, s.settle_due_ns)
 		if s.state_settle_due_ns != 0 do due = _earliest(due, s.state_settle_due_ns)
 		if s.pair.used do due = _earliest(due, s.pair.due_ns)
-		if next := hl.engine_next_due(&c.engine, s.sess); next >= 0 do due = _earliest(due, next)
 	}
+	if next := hl.engine_next_due(&c.engine); next >= 0 do due = _earliest(due, next)
 	if c.empty_since > 0 do due = _earliest(due, c.empty_since + c.grace_ns)
 	return due
 }

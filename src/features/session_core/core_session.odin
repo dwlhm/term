@@ -25,14 +25,16 @@ _session_new :: proc(c: ^Core, id: u32, holder: int, size: proto.Size_Msg) -> ^C
 		pixel_cache_init(&s.px_cache)
 		core_block_init(&s.block, context.allocator)
 		s.link = {core = c, id = id}
-		s.sess = new(hl.Session)
-		hl.session_init(s.sess, {cols = int(size.cols), rows = int(size.rows), xpixel = int(size.xpixel), ypixel = int(size.ypixel)}, id, {
+		s.sess = hl.engine_add(&c.engine, id, {cols = int(size.cols), rows = int(size.rows), xpixel = int(size.xpixel), ypixel = int(size.ypixel)}, {
 			on_osc_133 = core_state_on_osc133, on_osc_7501 = core_state_on_osc7501,
 			on_e2e_pair = core_pair_on_key,
 			on_clear = core_link_on_clear, on_alt_screen = core_link_on_alt_screen,
 			on_retire_row = core_link_on_retire_row, write = _link_write, user = &s.link,
-		}, vt_media.loader(), context.allocator)
-		s.sess.output_ns = c.clock.mono_ns
+		}, vt_media.loader(), c.clock.mono_ns)
+		if s.sess == nil {
+			core_session_free(c, &s)
+			return nil
+		}
 		c.next_id = max(c.next_id, id + 1)
 		return &s
 	}
@@ -148,16 +150,13 @@ core_session_adopt_tail :: proc(c: ^Core, s: ^Core_Session, tail: []u8) {
 }
 
 core_session_output :: proc(c: ^Core, s: ^Core_Session, bytes: []u8) {
-	core_waits_before_input(c, s)
-	clear(&c.replies)
-	_feed(c, s, bytes)
+	core_feed_clock(c, s)
+	_ = hl.engine_pty_data(&c.engine, s.id, bytes, c.clock.mono_ns)
 	_ = terminal.terminal_consume_damage(&s.sess.term)
 	core_sync_take_events(s)
-	if len(c.replies) > 0 do core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, c.replies[:])
+	core_engine_flush(c) // the model's answers to the program first
 	for &a in s.attaches do if a.used do core_attach_push(c, s, &a, bytes)
 	// A command starting or ending prints something: look at the foreground once it settles.
-	hl.engine_printed(&c.engine, s.sess, c.clock.mono_ns)
-	core_engine_flush(c)
 	s.settle_due_ns = s.sess.output_ns + CORE_SETTLE_MS * 1_000_000
 	core_state_schedule_settle(s, s.sess.output_ns)
 	core_row_changed(c, s)
@@ -183,8 +182,7 @@ core_session_spawned :: proc(c: ^Core, s: ^Core_Session, pid: i32, started_unix:
 
 core_session_exited :: proc(c: ^Core, s: ^Core_Session, exit: proto.Exit_Msg, reason: string) {
 	if hl.session_exited(s.sess) do return
-	core_waits_before_input(c, s)
-	s.sess.exit = exit
+	_ = hl.engine_pty_exit(&c.engine, s.id, exit, c.clock.mono_ns) // the row below shows a lease that ended
 	core_pair_cancel(c, s)
 	core_state_on_exit(c, s)
 	core_holder_send(c, s.holder, proto.MSG_RELEASE, s.id)
@@ -194,7 +192,6 @@ core_session_exited :: proc(c: ^Core, s: ^Core_Session, exit: proto.Exit_Msg, re
 		else do ipc.server_stream_finish(&c.srv, a.peer, a.channel)
 		a = {}
 	}
-	_ = hl.engine_exited(&c.engine, s.sess) // the row below shows a lease that ended
 	core_engine_flush(c)
 	core_broadcast_row(c, s)
 }
@@ -215,8 +212,7 @@ core_session_kill :: proc(c: ^Core, s: ^Core_Session) {
 	core_pair_cancel(c, s)
 	for &a in s.attaches do if a.used do ipc.server_stream_close(&c.srv, a.peer, a.channel, "killed")
 	id := s.id
-	core_waits_before_input(c, s)
-	lease_ended := hl.engine_removed(&c.engine, s.sess)
+	lease_ended := hl.engine_removed(&c.engine, id, c.clock.mono_ns)
 	core_engine_flush(c)
 	if lease_ended do core_broadcast_row(c, s)
 	// Told while s still names its owner and name, which a grant may match by.
@@ -230,10 +226,7 @@ core_session_free :: proc(c: ^Core, s: ^Core_Session) {
 	for &a in s.attaches do core_sync_release(&a)
 	pixel_cache_clear(&s.px_cache)
 	core_block_destroy(&s.block)
-	if s.sess != nil {
-		hl.session_destroy(s.sess)
-		free(s.sess)
-	}
+	if s.sess != nil do hl.engine_free(&c.engine, s.id)
 	s^ = {}
 }
 

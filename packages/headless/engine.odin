@@ -6,8 +6,9 @@ package headless
 // lease notices. The engine opens no socket and reads no clock: each call
 // carries the time it happens at (now, monotonic ns).
 //
-// The embedder still keeps the sessions and passes the one a call is about;
-// the engine keeps the waits and the outputs.
+// The engine keeps the sessions (their terminal models, leases and waits);
+// the embedder keeps what it needs beside them (connections, PTY holders)
+// under the same session id.
 //
 // Output memory (bytes, text, rows, reasons) belongs to the engine: it stays
 // valid until the next engine call other than engine_take, so drain the
@@ -15,6 +16,8 @@ package headless
 
 import "base:runtime"
 import "core:mem/virtual"
+import terminal "../vt"
+import vt_ext "../vt/extension"
 import proto "../session_wire"
 
 Engine_Config :: struct {
@@ -27,11 +30,16 @@ Engine_Config :: struct {
 // ENGINE_OUT_RESERVE: the outputs one step usually makes, reserved at init.
 ENGINE_OUT_RESERVE :: 64
 
+// ENGINE_SESSIONS_MAX: the sessions one engine keeps at once.
+ENGINE_SESSIONS_MAX :: 256
+
 // LEASE_EVENT_FIELDS_MAX: a lease event's fields besides its typed bytes.
 LEASE_EVENT_FIELDS_MAX :: 64
 
 Engine :: struct {
-	cfg:     Engine_Config,
+	cfg:       Engine_Config,
+	allocator: runtime.Allocator,
+	sessions:  [ENGINE_SESSIONS_MAX]^Session, // nil = a free slot
 	waits:   Waits,
 	last:    Ticket, // the last ticket handed out
 	out:     [dynamic]Output,
@@ -61,7 +69,7 @@ Engine_Error :: enum u8 { None, Out_Of_Memory }
 
 engine_init :: proc(e: ^Engine, cfg: Engine_Config, allocator := context.allocator) -> Engine_Error {
 	assert(cfg.answer_max > LEASE_EVENT_FIELDS_MAX)
-	e.cfg = cfg
+	e.cfg, e.allocator = cfg, allocator
 	if virtual.arena_init_growing(&e.arena) != nil do return .Out_Of_Memory
 	e.out = make([dynamic]Output, 0, ENGINE_OUT_RESERVE, allocator)
 	e.answers = make([dynamic]Answer, 0, WAITS_MAX, allocator)
@@ -71,6 +79,7 @@ engine_init :: proc(e: ^Engine, cfg: Engine_Config, allocator := context.allocat
 }
 
 engine_destroy :: proc(e: ^Engine) {
+	for s in e.sessions do if s != nil do engine_free(e, s.term.session_id)
 	delete(e.measure, e.out.allocator)
 	delete(e.input)
 	delete(e.answers)
@@ -147,62 +156,140 @@ _clone :: proc(e: ^Engine, s: string) -> string {
 	return string(b)
 }
 
-// What happens to a session reaches the engine in the order law H4 asks
-// for: engine_due before that instant's input, then engine_printed,
-// engine_exited or engine_removed.
+// A session's life reaches the engine in the order law H4 asks for: each
+// call first judges the waits due at its time, with the state before its
+// input, then applies the input.
 
-// engine_due judges s's waits at now.
-engine_due :: proc(e: ^Engine, s: ^Session, now: i64) {
+// engine_add starts keeping session id (never 0) with a model of size; nil
+// = id is kept already, or ENGINE_SESSIONS_MAX are.
+engine_add :: proc(e: ^Engine, id: u32, size: Model_Size, hooks: Model_Hooks, media: vt_ext.Media_Loader, now: i64) -> ^Session {
+	assert(id != 0, "session 0 names no session")
+	if engine_session(e, id) != nil do return nil
+	for &slot in e.sessions {
+		if slot != nil do continue
+		slot = new(Session, e.allocator)
+		session_init(slot, size, id, hooks, media, e.allocator)
+		slot.output_ns = now
+		return slot
+	}
+	return nil
+}
+
+// engine_session: session id (nil = not kept).
+engine_session :: proc(e: ^Engine, id: u32) -> ^Session {
+	if id == 0 do return nil
+	for s in e.sessions do if s != nil && s.term.session_id == id do return s
+	return nil
+}
+
+// engine_free forgets session id and its memory, telling no one (after
+// engine_removed, or when the embedder shuts down).
+engine_free :: proc(e: ^Engine, id: u32) {
+	for &slot in e.sessions do if slot != nil && slot.term.session_id == id {
+		session_destroy(slot)
+		free(slot, e.allocator)
+		slot = nil
+		return
+	}
+}
+
+// engine_tick judges every session's waits at now and returns the next
+// time it has something to judge (-1 = none until an input).
+engine_tick :: proc(e: ^Engine, now: i64) -> (next_due_ns: i64) {
 	_begin(e)
-	waits_due(&e.waits, s, now, &e.answers)
+	for s in e.sessions do if s != nil do waits_due(&e.waits, s, now, &e.answers)
 	_queue_answers(e)
+	return engine_next_due(e)
 }
 
-// engine_next_due: the next time engine_due has something to judge on s
-// (-1 = none until an input).
-engine_next_due :: proc(e: ^Engine, s: ^Session) -> i64 {
-	return waits_next_due(&e.waits, s)
+// engine_next_due: the next time engine_tick has something to judge (-1 =
+// none until an input).
+engine_next_due :: proc(e: ^Engine) -> (due: i64) {
+	due = -1
+	for s in e.sessions do if s != nil {
+		if next := waits_next_due(&e.waits, s); next >= 0 && (due < 0 || next < due) do due = next
+	}
+	return
 }
 
-// engine_printed: s's program printed at now (its bytes already fed).
-engine_printed :: proc(e: ^Engine, s: ^Session, now: i64) {
-	_begin(e)
+// engine_pty_data feeds what session id's program printed at now; the
+// model's answers to its queries (DA, DSR, ...) go back as To_Pty. false =
+// no such session.
+engine_pty_data :: proc(e: ^Engine, id: u32, bytes: []u8, now: i64) -> bool {
+	s := engine_session(e, id)
+	if s == nil do return false
+	_due(e, s, now)
+	terminal.terminal_feed_bytes(&s.term, bytes)
+	buf: [REPLY_CHUNK]u8
+	for {
+		n := terminal.terminal_drain_response(&s.term, buf[:])
+		if n <= 0 do break
+		if !session_exited(s) do _to_pty(e, id, buf[:n])
+	}
 	waits_output(&e.waits, s, session_printed(s, now), now, &e.answers)
 	_queue_answers(e)
+	return true
 }
 
-// engine_exited: s's program ended (s.exit is set); true = its lease ended.
-engine_exited :: proc(e: ^Engine, s: ^Session) -> bool {
-	_begin(e)
+// REPLY_CHUNK: model answers drained at a time.
+REPLY_CHUNK :: 4096
+
+// engine_pty_exit: session id's program ended at now with exit; true = its
+// lease ended.
+engine_pty_exit :: proc(e: ^Engine, id: u32, exit: proto.Exit_Msg, now: i64) -> bool {
+	s := engine_session(e, id)
+	if s == nil || session_exited(s) do return false
+	_due(e, s, now)
+	s.exit = exit
 	waits_exited(&e.waits, s, &e.answers)
 	_queue_answers(e)
 	return _notice(e, lease_session_ended(s, false))
 }
 
-// engine_removed: s is being removed; true = its lease ended.
-engine_removed :: proc(e: ^Engine, s: ^Session) -> bool {
-	_begin(e)
-	waits_session_gone(&e.waits, s.term.session_id, &e.answers)
+// engine_removed: session id is being removed at now: its waits fail, its
+// lease holder is told; true = its lease ended. engine_free forgets it.
+engine_removed :: proc(e: ^Engine, id: u32, now: i64) -> bool {
+	s := engine_session(e, id)
+	if s == nil do return false
+	_due(e, s, now)
+	waits_session_gone(&e.waits, id, &e.answers)
 	_queue_answers(e)
 	return _notice(e, lease_session_ended(s, true))
 }
 
-// engine_client_gone drops c's waits unanswered: nobody is left to tell.
-engine_client_gone :: proc(e: ^Engine, c: Client_Id) {
+// engine_client_gone drops c's waits unanswered (nobody is left to tell)
+// and ends its leases; true = a lease ended (session rows change).
+engine_client_gone :: proc(e: ^Engine, c: Client_Id) -> (lease_ended: bool) {
 	waits_client_gone(&e.waits, c)
+	for s in e.sessions do if s != nil && lease_client_gone(s, c) do lease_ended = true
+	return
 }
 
-// engine_human_input: a person typed into s. true = held for the lease
-// holder (the embedder must not deliver it).
-engine_human_input :: proc(e: ^Engine, s: ^Session, typed: []u8) -> bool {
+// engine_human_input: a person typed into session id. true = held for the
+// lease holder (the embedder must not deliver it).
+engine_human_input :: proc(e: ^Engine, id: u32, typed: []u8) -> bool {
+	s := engine_session(e, id)
+	if s == nil do return false
 	_begin(e)
 	held, notice := lease_human_input(s, typed)
 	_notice(e, notice)
 	return held
 }
 
-// engine_takeover: a person took s back in a window; true = a lease ended.
-engine_takeover :: proc(e: ^Engine, s: ^Session) -> bool {
+// engine_takeover: a person took session id back in a window; true = a
+// lease ended.
+engine_takeover :: proc(e: ^Engine, id: u32) -> bool {
+	s := engine_session(e, id)
+	if s == nil do return false
 	_begin(e)
 	return _notice(e, lease_takeover(s))
+}
+
+// _due starts a call about s at now: the waits due by then are judged
+// first (law H4).
+@(private)
+_due :: proc(e: ^Engine, s: ^Session, now: i64) {
+	_begin(e)
+	waits_due(&e.waits, s, now, &e.answers)
+	_queue_answers(e)
 }

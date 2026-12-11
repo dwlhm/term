@@ -2,8 +2,8 @@ package feature_session_core
 
 // The requests headless answers (packages/headless/request.odin): READ,
 // SNAPSHOT, ELEMENTS, SEND, ACT, SETTLE, WATCH and the LEASE verbs. The core
-// decodes each, checks that its session exists (the client's grant was
-// checked on arrival), hands it to its hl.Engine under the request's ticket,
+// decodes each (the client's grant was checked on arrival), hands it to its
+// hl.Engine, which keeps the sessions, under the request's ticket,
 // and carries the engine's outputs: bytes to the holder, answers and lease
 // events to clients.
 
@@ -30,47 +30,41 @@ CORE_TAKE_BATCH :: 16
 // not a kind the engine answers.
 core_engine_request :: proc(c: ^Core, req: ^ipc.Request) -> bool {
 	r: hl.Request
-	id: u32
 	ok: bool
 	switch req.kind {
-	case proto.MSG_READ:     id, ok = _decode(req, &r, proto.Read_Request, proto.dec_read_req)
-	case proto.MSG_SNAPSHOT: id, ok = _decode(req, &r, proto.Snapshot_Request, proto.dec_snapshot_req)
-	case proto.MSG_SEND:     id, ok = _decode(req, &r, proto.Send_Request, proto.dec_send_req)
-	case proto.MSG_ACT:      id, ok = _decode(req, &r, proto.Act_Request, proto.dec_act)
-	case proto.MSG_SETTLE:   id, ok = _decode(req, &r, proto.Settle_Request, proto.dec_settle_req)
-	case proto.MSG_WATCH:    id, ok = _decode(req, &r, proto.Watch_Request, proto.dec_watch_req)
-	case proto.MSG_LEASE:    id, ok = _decode(req, &r, proto.Lease_Request, proto.dec_lease_req)
+	case proto.MSG_READ:     ok = _decode(req, &r, proto.Read_Request, proto.dec_read_req)
+	case proto.MSG_SNAPSHOT: ok = _decode(req, &r, proto.Snapshot_Request, proto.dec_snapshot_req)
+	case proto.MSG_SEND:     ok = _decode(req, &r, proto.Send_Request, proto.dec_send_req)
+	case proto.MSG_ACT:      ok = _decode(req, &r, proto.Act_Request, proto.dec_act)
+	case proto.MSG_SETTLE:   ok = _decode(req, &r, proto.Settle_Request, proto.dec_settle_req)
+	case proto.MSG_WATCH:    ok = _decode(req, &r, proto.Watch_Request, proto.dec_watch_req)
+	case proto.MSG_LEASE:    ok = _decode(req, &r, proto.Lease_Request, proto.dec_lease_req)
 	case proto.MSG_LEASE_RELEASE, proto.MSG_LEASE_MODE:
 		m: proto.Lease_Flag_Request
 		ok = ipc.request_decode(req, &m, proto.dec_lease_flag)
-		id = m.id
 		r = hl.Lease_Release_Request(m) if req.kind == proto.MSG_LEASE_RELEASE else hl.Request(hl.Lease_Mode_Request(m))
 	case proto.MSG_ELEMENTS:
+		id: u32
 		ok = ipc.request_decode(req, &id, proto.dec_id)
 		r = hl.Elements_Request{id}
 	case:
 		return false
 	}
 	if !ok do return true // answered Bad_Request by ipc.request_decode
-	s := core_session_find(c, id)
-	if s == nil {
-		core_viewer_fail(c, req, .Not_Found, "no such session")
-		return true
-	}
-	t := hl.engine_request(&c.engine, s.sess, core_client_of(c, req.peer), r, c.clock.mono_ns)
+	t := hl.engine_request(&c.engine, core_client_of(c, req.peer), r, c.clock.mono_ns)
 	_keep(c, t, req^)
 	core_engine_flush(c)
 	return true
 }
 
-// _decode reads req's body as a T into r and returns its session (false: the
-// body did not decode, and req was answered Bad_Request).
+// _decode reads req's body as a T into r (false: it did not decode, and req
+// was answered Bad_Request).
 @(private = "file")
-_decode :: proc(req: ^ipc.Request, r: ^hl.Request, $T: typeid, dec: proc(rd: ^codec.Wire_Reader) -> T) -> (id: u32, ok: bool) {
+_decode :: proc(req: ^ipc.Request, r: ^hl.Request, $T: typeid, dec: proc(rd: ^codec.Wire_Reader) -> T) -> bool {
 	m: T
-	if !ipc.request_decode(req, &m, dec) do return 0, false
+	if !ipc.request_decode(req, &m, dec) do return false
 	r^ = m
-	return m.id, true
+	return true
 }
 
 // core_engine_flush carries every output the engine made, in order.
@@ -177,38 +171,31 @@ core_lease_fail :: proc(c: ^Core, s: ^Core_Session, req: ^ipc.Request) -> bool {
 
 // core_waits_due judges every session's waits at the round's time.
 core_waits_due :: proc(c: ^Core, now: i64) {
-	for &s in c.sessions do if s.used do hl.engine_due(&c.engine, s.sess, now)
-	core_engine_flush(c)
-}
-
-// core_waits_before_input judges s's waits that are due before output or an
-// exit of the same instant changes it (law H4).
-core_waits_before_input :: proc(c: ^Core, s: ^Core_Session) {
-	hl.engine_due(&c.engine, s.sess, c.clock.mono_ns)
+	_ = hl.engine_tick(&c.engine, now)
 	core_engine_flush(c)
 }
 
 // core_engine_client_gone drops a client's waits and the requests they
 // answer, and ends its leases.
 core_engine_client_gone :: proc(c: ^Core, peer: ipc.Peer, client: hl.Client_Id) {
-	hl.engine_client_gone(&c.engine, client)
+	leased: [CORE_MAX_SESSIONS]bool // the sessions client holds: their rows change
+	for &s, i in c.sessions do leased[i] = s.used && hl.lease_held(s.sess) && !hl.lease_blocks(s.sess, client)
+	_ = hl.engine_client_gone(&c.engine, client)
 	for &p in c.pending do if p.ticket != hl.NO_TICKET && p.req.peer == peer do p = {}
-	for &s in c.sessions {
-		if s.used && hl.lease_client_gone(s.sess, client) do core_broadcast_row(c, &s)
-	}
+	for &s, i in c.sessions do if leased[i] do core_broadcast_row(c, &s)
 }
 
 // core_lease_human_input takes what a person typed into a leased session.
 // true = held (the caller must not deliver it).
 core_lease_human_input :: proc(c: ^Core, s: ^Core_Session, typed: []u8) -> bool {
-	held := hl.engine_human_input(&c.engine, s.sess, typed)
+	held := hl.engine_human_input(&c.engine, s.id, typed)
 	core_engine_flush(c)
 	return held
 }
 
 // core_lease_takeover: a person confirmed taking the session back in a window.
 core_lease_takeover :: proc(c: ^Core, s: ^Core_Session) {
-	ended := hl.engine_takeover(&c.engine, s.sess)
+	ended := hl.engine_takeover(&c.engine, s.id)
 	core_engine_flush(c)
 	if ended do core_broadcast_row(c, s)
 }

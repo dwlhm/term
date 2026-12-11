@@ -65,14 +65,11 @@ Checker :: struct {
 
 @(test)
 test_H3_lease_holds_input_until_its_holder_goes :: proc(t: ^testing.T) {
-	s := new(hl.Session)
-	defer free(s)
-	hl.session_init(s, {cols = 40, rows = 6}, 1, {}, {}, context.allocator)
-	defer hl.session_destroy(s)
 	e := new(hl.Engine)
 	defer free(e)
 	testing.expect(t, hl.engine_init(e, {answer_max = TEST_ANSWER_MAX}) == .None)
 	defer hl.engine_destroy(e)
+	s := hl.engine_add(e, ID, {cols = 40, rows = 6}, {}, {}, 0)
 	k := Checker{t = t, e = e, s = s, to_pty = make([dynamic]u8)}
 	defer delete(k.to_pty)
 	defer free_all(context.temp_allocator)
@@ -128,17 +125,17 @@ _step :: proc(k: ^Checker, ref: Ref, op: Op) -> (next: Ref, ok: bool) {
 		case ref.exited: want = .Exited
 		case leased:     want = .Busy
 		}
-		if _code_of(ask(e, s, op.who, proto.Lease_Request{id = ID, owner = LEASE_NAME}, &k.to_pty)) != want do return
+		if _code_of(ask(e, op.who, proto.Lease_Request{id = ID, owner = LEASE_NAME}, &k.to_pty)) != want do return
 		if want == nil do next.owner, next.pass, next.held = op.who, false, 0
 	case .Release, .Release_Flush:
 		flush := op.kind == .Release_Flush
 		want := _not_owner(mine)
-		if _code_of(ask(e, s, op.who, hl.Lease_Release_Request{id = ID, on = flush}, &k.to_pty)) != want do return
+		if _code_of(ask(e, op.who, hl.Lease_Release_Request{id = ID, on = flush}, &k.to_pty)) != want do return
 		flushed := ref.held if mine && flush && !ref.exited else 0
 		if len(k.to_pty) != flushed do return
 		if mine do next.owner, next.pass, next.held = hl.NO_CLIENT, false, 0
 	case .Pass:
-		if _code_of(ask(e, s, op.who, hl.Lease_Mode_Request{id = ID, on = true}, &k.to_pty)) != _not_owner(mine) do return
+		if _code_of(ask(e, op.who, hl.Lease_Mode_Request{id = ID, on = true}, &k.to_pty)) != _not_owner(mine) do return
 		if mine do next.pass = true
 	case .Send:
 		// H3: while another client holds the lease, a send is Busy.
@@ -147,7 +144,7 @@ _step :: proc(k: ^Checker, ref: Ref, op: Op) -> (next: Ref, ok: bool) {
 		case ref.exited:          want = .Exited
 		case leased && !mine:     want = .Busy
 		}
-		if _code_of(ask(e, s, op.who, proto.Send_Request{id = ID, bytes = transmute([]u8)string(SENT)}, &k.to_pty)) != want do return
+		if _code_of(ask(e, op.who, proto.Send_Request{id = ID, bytes = transmute([]u8)string(SENT)}, &k.to_pty)) != want do return
 		if len(k.to_pty) != (len(SENT) if want == nil else 0) do return
 	case .Gone:
 		// H3: the lease ends when its holder goes, and only then.
@@ -157,17 +154,16 @@ _step :: proc(k: ^Checker, ref: Ref, op: Op) -> (next: Ref, ok: bool) {
 		if ended do next.owner, next.pass, next.held = hl.NO_CLIENT, false, 0
 		next.gone += {int(op.who)}
 	case .Human:
-		held := hl.engine_human_input(e, s, transmute([]u8)string(TYPED))
+		held := hl.engine_human_input(e, ID, transmute([]u8)string(TYPED))
 		if held != (leased && !ref.pass) do return
 		if !_noticed(k, ref, .Human) do return
 		if held do next.held = min(ref.held + len(TYPED), proto.LEASE_HELD_MAX)
 	case .Takeover:
-		if hl.engine_takeover(e, s) != leased || !_noticed(k, ref, .Takeover) do return
+		if hl.engine_takeover(e, ID) != leased || !_noticed(k, ref, .Takeover) do return
 		next.owner, next.pass, next.held = hl.NO_CLIENT, false, 0
 	case .Exit:
 		if ref.exited do return next, true
-		s.exit = proto.Exit_Msg{}
-		if hl.engine_exited(e, s) != leased || !_noticed(k, ref, .Exited) do return
+		if hl.engine_pty_exit(e, ID, {}, 0) != leased || !_noticed(k, ref, .Exited) do return
 		next.owner, next.pass, next.held, next.exited = hl.NO_CLIENT, false, 0, true
 	}
 	return next, _agrees(s, next)

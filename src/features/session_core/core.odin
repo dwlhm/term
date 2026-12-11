@@ -13,7 +13,7 @@ import ss "../../../packages/state_sync"
 import pal "../../../packages/vt/palette"
 import hl "../../../packages/headless"
 
-CORE_MAX_SESSIONS :: 256
+CORE_MAX_SESSIONS :: hl.ENGINE_SESSIONS_MAX
 CORE_MAX_HOLDERS  :: 4
 CORE_MAX_VIEWERS  :: 16
 CORE_MAX_ATTACH   :: 8

@@ -45,14 +45,11 @@ _payload :: proc(from: hl.Client_Id, seq, n: int) -> []u8 {
 
 @(test)
 test_H2_send_runs_never_interleave :: proc(t: ^testing.T) {
-	s := new(hl.Session)
-	defer free(s)
-	hl.session_init(s, {cols = 40, rows = 6}, SEND_SESSION, {}, {}, context.allocator)
-	defer hl.session_destroy(s)
 	e := new(hl.Engine)
 	defer free(e)
 	testing.expect(t, hl.engine_init(e, {answer_max = TEST_ANSWER_MAX}) == .None)
 	defer hl.engine_destroy(e)
+	s := hl.engine_add(e, SEND_SESSION, {cols = 40, rows = 6}, {}, {}, 0)
 	defer free_all(context.temp_allocator)
 
 	to_pty := make([dynamic]u8, context.temp_allocator) // what the program gets, in order
@@ -66,7 +63,7 @@ test_H2_send_runs_never_interleave :: proc(t: ^testing.T) {
 			from := clients[rand.int_max(len(clients))]
 			bytes := _payload(from, step, 1 + rand.int_max(SEND_PAYLOAD_MAX))
 			blocked := hl.lease_blocks(s, from)
-			ticket := hl.engine_request(e, s, from, proto.Send_Request{id = SEND_SESSION, bytes = bytes}, 0)
+			ticket := hl.engine_request(e, from, proto.Send_Request{id = SEND_SESSION, bytes = bytes}, 0)
 			d := Drained{answers = make([dynamic]hl.Answer, context.temp_allocator)}
 			drain(e, &to_pty, &d)
 			if !testing.expect_value(t, len(d.answers), 1) || !testing.expect_value(t, d.answers[0].ticket, ticket) do return
@@ -76,10 +73,10 @@ test_H2_send_runs_never_interleave :: proc(t: ^testing.T) {
 			if refused do testing.expect_value(t, f.code, proto.Fail_Code.Busy)
 			else do append(&want, Run{from, bytes})
 		case 2: // the lessee takes the lease (Busy while it holds it)
-			_ = ask(e, s, lessee, proto.Lease_Request{id = SEND_SESSION, owner = LESSEE_NAME}, &to_pty)
+			_ = ask(e, lessee, proto.Lease_Request{id = SEND_SESSION, owner = LESSEE_NAME}, &to_pty)
 		case 3: // a person types; held while the lease holds it
 			typed := _payload(hl.NO_CLIENT, step, 1 + rand.int_max(proto.LEASE_HELD_MAX / 8))
-			if !hl.engine_human_input(e, s, typed) {
+			if !hl.engine_human_input(e, SEND_SESSION, typed) {
 				append(&want, Run{hl.NO_CLIENT, typed})
 				append(&to_pty, ..typed) // delivered by the embedder
 			}
@@ -88,7 +85,7 @@ test_H2_send_runs_never_interleave :: proc(t: ^testing.T) {
 			flushed := len(s.lease.held)
 			held := make([]u8, flushed, context.temp_allocator)
 			copy(held, s.lease.held[:])
-			if failed(ask(e, s, lessee, hl.Lease_Release_Request{id = SEND_SESSION, on = true}, &to_pty)) == nil && flushed > 0 {
+			if failed(ask(e, lessee, hl.Lease_Release_Request{id = SEND_SESSION, on = true}, &to_pty)) == nil && flushed > 0 {
 				append(&want, Run{hl.NO_CLIENT, held})
 			}
 		}

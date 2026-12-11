@@ -3,7 +3,8 @@ package headless
 // Requests: what a client asks of one session, and the answer each gets.
 // engine_request answers every request exactly once, at once or (a wait)
 // later, under the ticket it returns; the embedder checks first that the
-// session exists and that the client may ask it.
+// client may ask it; the engine answers a request for a session it does not
+// keep with Not_Found.
 
 import "core:fmt"
 import "core:strings"
@@ -67,30 +68,52 @@ Answer :: struct {
 	result:  Result,
 }
 
-// engine_request takes from's request about s at now and returns the ticket
-// its answer will carry.
-engine_request :: proc(e: ^Engine, s: ^Session, from: Client_Id, req: Request, now: i64) -> Ticket {
-	assert(s != nil, "the embedder answers a request for no session")
+// engine_request takes from's request at now and returns the ticket its
+// answer will carry.
+engine_request :: proc(e: ^Engine, from: Client_Id, req: Request, now: i64) -> Ticket {
 	_begin(e)
 	t := _ticket(e)
+	id := request_session(req)
+	s := engine_session(e, id)
 	r: Maybe(Result)
-	switch m in req {
-	case proto.Read_Request:     r = _read(e, s, m)
-	case proto.Snapshot_Request: r = _snapshot(e, s, m)
-	case Elements_Request:       r = _elements(e, s)
-	case proto.Send_Request:     r = _send(e, s, from, m.bytes)
-	case proto.Act_Request:      r = _act(e, s, from, m)
-	case proto.Settle_Request:   r = _settle(e, s, from, t, m, now)
-	case proto.Watch_Request:    r = _watch(e, s, from, t, m, now)
-	case proto.Lease_Request:    r = _lease(e, s, from, m)
-	case Lease_Release_Request:  r = _lease_release(e, s, from, m.on)
-	case Lease_Mode_Request:     r = _lease_error(e, lease_set_pass(s, from, m.on))
+	if s == nil {
+		r = Fail{.Not_Found, "no such session"}
+	} else {
+		switch m in req {
+		case proto.Read_Request:     r = _read(e, s, m)
+		case proto.Snapshot_Request: r = _snapshot(e, s, m)
+		case Elements_Request:       r = _elements(e, s)
+		case proto.Send_Request:     r = _send(e, s, from, m.bytes)
+		case proto.Act_Request:      r = _act(e, s, from, m)
+		case proto.Settle_Request:   r = _settle(e, s, from, t, m, now)
+		case proto.Watch_Request:    r = _watch(e, s, from, t, m, now)
+		case proto.Lease_Request:    r = _lease(e, s, from, m)
+		case Lease_Release_Request:  r = _lease_release(e, s, from, m.on)
+		case Lease_Mode_Request:     r = _lease_error(e, lease_set_pass(s, from, m.on))
+		}
 	}
 	if result, now_answered := r.?; now_answered {
-		append(&e.out, Answer{ticket = t, from = from, session = s.term.session_id, result = result})
+		append(&e.out, Answer{ticket = t, from = from, session = id, result = result})
 	}
 	_queue_answers(e)
 	return t
+}
+
+// request_session: the session req is about.
+request_session :: proc(req: Request) -> u32 {
+	switch m in req {
+	case proto.Read_Request:     return m.id
+	case proto.Snapshot_Request: return m.id
+	case Elements_Request:       return m.id
+	case proto.Send_Request:     return m.id
+	case proto.Act_Request:      return m.id
+	case proto.Settle_Request:   return m.id
+	case proto.Watch_Request:    return m.id
+	case proto.Lease_Request:    return m.id
+	case Lease_Release_Request:  return m.id
+	case Lease_Mode_Request:     return m.id
+	}
+	return 0
 }
 
 @(private = "file")
