@@ -4,6 +4,7 @@ package feature_session_core
 
 import "core:os"
 import "core:strconv"
+import "core:sys/posix"
 import "core:time"
 import proto "../../../packages/session_wire"
 import rt "../session_runtime"
@@ -68,7 +69,6 @@ Core_Session :: struct {
 	sess:              ^hl.Session, // its terminal, process and command (packages/headless)
 	link:              Core_Link,
 	attaches:          [CORE_MAX_ATTACH]Core_Attach,
-	last_sigint_ns:    i64, // last SIGINT sent (cancel throttle C7)
 	pair:              Core_Pairing, // one in-flight E2E pairing (core_pair.odin)
 	block_sub_mask:    bit_set[0..<CORE_MAX_VIEWERS; u16],
 	block_gap_mask:    bit_set[0..<CORE_MAX_VIEWERS; u16],
@@ -151,7 +151,7 @@ core_new :: proc() -> ^Core {
 	owned_buf: [64]u8 // lookup_env also stores the key here
 	c.owned = os.get_env(owned_buf[:], rt.SESSION_OWNED_ENV) == "1"
 	c.msg = make([]u8, CORE_ANSWER_MAX)
-	if hl.engine_init(&c.engine, {answer_max = CORE_ANSWER_MAX}) != .None do panic("session core: no memory for its engine")
+	if hl.engine_init(&c.engine, {answer_max = CORE_ANSWER_MAX, interrupt_signal = i32(posix.Signal.SIGINT)}) != .None do panic("session core: no memory for its engine")
 	reserve(&c.paint, 1 << 20)
 	return c
 }

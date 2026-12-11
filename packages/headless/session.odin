@@ -69,6 +69,7 @@ Session :: struct {
 	name_buf:          [SESSION_NAME_MAX]u8, // its name (row.odin): empty names may repeat
 	name_len:          int,
 	started_unix:      i64, // when its program started (wall clock, s); 0 = not known
+	last_sigint_ns:    i64, // the last interrupt a client sent (signal.odin)
 	settle_due_ns:     i64,  // FM-2 SettleToPrompt deadline (S-L1); 0 = none
 }
 

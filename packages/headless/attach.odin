@@ -177,13 +177,11 @@ engine_repaint :: proc(e: ^Engine, id: u32) {
 	for &a in s.attaches do if a.id != NO_ATTACH && a.sync != nil do _ = ss.sync_new_epoch(a.sync)
 }
 
-// engine_resize sizes session id (a client asked, or its size leader moved):
-// the holder is told, then the program gets any in-band report.
-engine_resize :: proc(e: ^Engine, id: u32, size: proto.Size_Msg) {
-	s := engine_session(e, id)
-	if s == nil do return
-	_begin(e)
-	if !_resize(e, s, size) do s.gen += 1 // a client's resize always shows: the cells' pixels may have changed
+// _client_resize: a resize a client asked for always shows (the cells'
+// pixels may have changed even when their count did not).
+@(private)
+_client_resize :: proc(e: ^Engine, s: ^Session, size: proto.Size_Msg) {
+	if !_resize(e, s, size) do s.gen += 1
 }
 
 // engine_drop_events forgets what the program sent besides screen state:

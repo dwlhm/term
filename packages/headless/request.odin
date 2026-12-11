@@ -29,6 +29,8 @@ Request :: union #no_nil {
 	proto.Lease_Request,
 	Lease_Release_Request,
 	Lease_Mode_Request,
+	proto.Signal_Request,
+	proto.Size_Request,
 }
 
 Fail :: struct {
@@ -91,6 +93,8 @@ engine_request :: proc(e: ^Engine, from: Client_Id, req: Request, now: i64) -> T
 		case proto.Lease_Request:    r = _lease(e, s, from, m)
 		case Lease_Release_Request:  r = _lease_release(e, s, from, m.on)
 		case Lease_Mode_Request:     r = _lease_error(e, lease_set_pass(s, from, m.on))
+		case proto.Signal_Request:   r = _signal(e, s, from, m, now)
+		case proto.Size_Request:     r = _size(e, s, from, m)
 		}
 	}
 	if result, now_answered := r.?; now_answered {
@@ -113,6 +117,8 @@ request_session :: proc(req: Request) -> u32 {
 	case proto.Lease_Request:    return m.id
 	case Lease_Release_Request:  return m.id
 	case Lease_Mode_Request:     return m.id
+	case proto.Signal_Request:   return m.id
+	case proto.Size_Request:     return m.id
 	}
 	return 0
 }

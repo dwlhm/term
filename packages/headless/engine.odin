@@ -25,6 +25,8 @@ Engine_Config :: struct {
 	// session_wire: a text read keeps its tail, a snapshot less history, a
 	// lease event fewer typed bytes.
 	answer_max: int,
+	// interrupt_signal: the platform's SIGINT number (signal.odin throttles it).
+	interrupt_signal: i32,
 }
 
 // ENGINE_OUT_RESERVE: the outputs one step usually makes, reserved at init.
@@ -65,7 +67,7 @@ Notice :: struct {
 	event: proto.Lease_Event,
 }
 
-Output :: union #no_nil { To_Pty, Answer, Notice, Finish, Session_Changed, Block, Frame, Raw, Resize_Req }
+Output :: union #no_nil { To_Pty, Answer, Notice, Finish, Session_Changed, Block, Frame, Raw, Resize_Req, Signal_Req }
 
 Engine_Error :: enum u8 { None, Out_Of_Memory }
 

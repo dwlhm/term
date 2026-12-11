@@ -30,8 +30,6 @@ core_viewer_request :: proc(c: ^Core, req: ^ipc.Request) {
 	case proto.MSG_CLIENT_REVOKE:  core_viewer_client_revoke(c, req)
 	case proto.MSG_PAIR_START:     core_pair_start(c, req)
 	case proto.MSG_PAIR_CONFIRM:   core_pair_confirm(c, req)
-	case proto.MSG_SESSION_SIGNAL: core_viewer_signal(c, req)
-	case proto.MSG_SESSION_SIZE:   core_viewer_resize(c, req)
 	case: // the package lets only catalog kinds through
 	}
 }

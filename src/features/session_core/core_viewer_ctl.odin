@@ -1,22 +1,15 @@
 package feature_session_core
 
 // Channel-0 requests that act on one session by id without attaching
-// (agents: `term session kill|send|signal|resize|observe`). Each answers OK, FAIL or a result.
+// (agents: `term session kill|observe`; send, signal and resize are the
+// engine's: core_engine.odin). Each answers OK, FAIL or a result.
 
-import "core:fmt"
 import "core:strings"
-import "core:sys/posix"
-import "core:time"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import terminal "../../../packages/vt"
 import codec "../../../packages/ipc/codec"
 import hl "../../../packages/headless"
-
-// SIGINT: its number (POSIX); a second one within SIGINT_THROTTLE of the
-// last is answered OK and not sent (cancel throttle C7).
-SIGINT          :: i32(posix.Signal.SIGINT)
-SIGINT_THROTTLE :: 400 * time.Millisecond
 
 core_viewer_kill :: proc(c: ^Core, req: ^ipc.Request) {
 	id: u32
@@ -34,51 +27,6 @@ core_viewer_shutdown :: proc(c: ^Core, req: ^ipc.Request) {
 	}
 	_ok(c, req)
 	core_request_shutdown()
-}
-
-// core_viewer_signal: the holder delivers it like ^C, to the foreground group.
-core_viewer_signal :: proc(c: ^Core, req: ^ipc.Request) {
-	m: proto.Signal_Request
-	if !ipc.request_decode(req, &m, proto.dec_signal_req) do return
-	s := _target(c, req, m.id, true)
-	if s == nil || core_lease_fail(c, s, req) do return
-	if m.signal < 1 || m.signal > 64 {
-		core_viewer_fail(c, req, .Bad_Request, "bad signal number")
-		return
-	}
-	now := c.clock.mono_ns
-	if m.signal == SIGINT {
-		if s.last_sigint_ns != 0 && now - s.last_sigint_ns < i64(SIGINT_THROTTLE) {
-			_ok(c, req)
-			return
-		}
-		s.last_sigint_ns = now
-	}
-	b := _i32_bytes(m.signal)
-	core_holder_send(c, s.holder, proto.MSG_SIGNAL, s.id, b[:])
-	_ok(c, req)
-}
-
-// core_viewer_resize sizes a session nobody shows: a window that shows it
-// leads its size (hl.attach_leader), so that request fails as Busy.
-core_viewer_resize :: proc(c: ^Core, req: ^ipc.Request) {
-	m: proto.Size_Request
-	if !ipc.request_decode(req, &m, proto.dec_size_req) do return
-	s := _target(c, req, m.id, true)
-	if s == nil || core_lease_fail(c, s, req) do return
-	size := m.size
-	switch {
-	case size.cols == 0 || size.rows == 0:
-		core_viewer_fail(c, req, .Bad_Request, "bad size")
-		return
-	}
-	if hl.attach_shown(s.sess) {
-		core_viewer_fail(c, req, .Busy, fmt.tprintf("a window shows session %d: resize the pane", s.id))
-		return
-	}
-	hl.engine_resize(&c.engine, s.id, size)
-	core_engine_flush(c) // the holder hears the size before any in-band report
-	_ok(c, req)
 }
 
 @(private = "file")

@@ -34,7 +34,7 @@ drain :: proc(e: ^hl.Engine, to_pty: ^[dynamic]u8, d: ^Drained) {
 				if d != nil do d.runs += 1
 			case hl.Answer: if d != nil do append(&d.answers, x)
 			case hl.Notice: if d != nil do append(&d.notices, x)
-			case hl.Finish, hl.Session_Changed, hl.Block, hl.Frame, hl.Raw, hl.Resize_Req:
+			case hl.Finish, hl.Session_Changed, hl.Block, hl.Frame, hl.Raw, hl.Resize_Req, hl.Signal_Req:
 				if d != nil do append(&d.states, o)
 			}
 		}

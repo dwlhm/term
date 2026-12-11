@@ -1,13 +1,13 @@
 package feature_session_core
 
 // The requests headless answers (packages/headless/request.odin): READ,
-// SNAPSHOT, ELEMENTS, SEND, ACT, SETTLE, WATCH and the LEASE verbs. The core
+// SNAPSHOT, ELEMENTS, SEND, ACT, SETTLE, WATCH, the LEASE verbs, SESSION_SIGNAL
+// and SESSION_SIZE. The core
 // decodes each (the client's grant was checked on arrival), hands it to its
 // hl.Engine, which keeps the sessions, under the request's ticket,
 // and carries the engine's outputs: bytes to the holder, answers and lease
 // events to clients.
 
-import "core:fmt"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import codec "../../../packages/ipc/codec"
@@ -39,6 +39,8 @@ core_engine_request :: proc(c: ^Core, req: ^ipc.Request) -> bool {
 	case proto.MSG_SETTLE:   ok = _decode(req, &r, proto.Settle_Request, proto.dec_settle_req)
 	case proto.MSG_WATCH:    ok = _decode(req, &r, proto.Watch_Request, proto.dec_watch_req)
 	case proto.MSG_LEASE:    ok = _decode(req, &r, proto.Lease_Request, proto.dec_lease_req)
+	case proto.MSG_SESSION_SIGNAL: ok = _decode(req, &r, proto.Signal_Request, proto.dec_signal_req)
+	case proto.MSG_SESSION_SIZE:   ok = _decode(req, &r, proto.Size_Request, proto.dec_size_req)
 	case proto.MSG_LEASE_RELEASE, proto.MSG_LEASE_MODE:
 		m: proto.Lease_Flag_Request
 		ok = ipc.request_decode(req, &m, proto.dec_lease_flag)
@@ -91,6 +93,11 @@ core_engine_flush :: proc(c: ^Core) {
 				core_attach_raw(c, x)
 			case hl.Resize_Req:
 				if s := core_session_find(c, x.session); s != nil do core_holder_resize(c, s, x.size)
+			case hl.Signal_Req:
+				if s := core_session_find(c, x.session); s != nil {
+					b := _i32_bytes(x.signal)
+					core_holder_send(c, s.holder, proto.MSG_SIGNAL, s.id, b[:])
+				}
 			case hl.Session_Changed:
 				if s := core_session_find(c, x.session); s != nil do core_row_changed(c, s)
 			}
@@ -171,14 +178,6 @@ _take :: proc(c: ^Core, t: hl.Ticket) -> ^Core_Pending {
 core_client_of :: proc(c: ^Core, peer: ipc.Peer) -> hl.Client_Id {
 	v := core_viewer_of(c, peer)
 	return v.client if v != nil else hl.NO_CLIENT
-}
-
-// core_lease_fail answers FAIL Busy, naming the holder, when s is leased by
-// another client than req's (SIGNAL, SIZE).
-core_lease_fail :: proc(c: ^Core, s: ^Core_Session, req: ^ipc.Request) -> bool {
-	if !hl.lease_blocks(s.sess, core_client_of(c, req.peer)) do return false
-	core_viewer_fail(c, req, .Busy, fmt.tprintf("held by %s", hl.lease_owner_name(s.sess)))
-	return true
 }
 
 // core_engine_tick steps the engine at the round's time: due waits, then

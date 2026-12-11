@@ -277,6 +277,8 @@ _record :: proc(sim: ^Sim, o: hl.Output) {
 		sim.trace = hash.fnv64a(x.bytes, sim.trace)
 	case hl.Resize_Req:
 		_fold(sim, fmt.tprintf("Z%d:%dx%d", x.session, x.size.cols, x.size.rows))
+	case hl.Signal_Req:
+		_fold(sim, fmt.tprintf("S%d:%d", x.session, x.signal))
 	}
 }
 
@@ -307,7 +309,7 @@ _timeout_ms :: proc(req: hl.Request) -> u32 {
 @(private = "file")
 _request :: proc(id: u32) -> hl.Request {
 	wait_ms := u32(rand.int_max(SIM_WAIT_MS_MAX))
-	switch rand.int_max(11) {
+	switch rand.int_max(13) {
 	case 0: return proto.Read_Request{id = id, last = rand.int_max(2) == 0, history = u32(rand.int_max(50))}
 	case 1: return proto.Snapshot_Request{id = id, since = -1, history = u32(rand.int_max(50))}
 	case 2: return hl.Elements_Request{id}
@@ -318,6 +320,8 @@ _request :: proc(id: u32) -> hl.Request {
 	case 7: return proto.Lease_Request{id = id, owner = "sim"}
 	case 8: return hl.Lease_Release_Request{id = id, on = rand.int_max(2) == 0}
 	case 9: return hl.Lease_Mode_Request{id = id, on = rand.int_max(2) == 0}
+	case 10: return proto.Signal_Request{id = id, signal = i32(1 + rand.int_max(int(hl.SIGNAL_MAX) + 1))}
+	case 11: return proto.Size_Request{id = id, size = {cols = u16(rand.int_max(90)), rows = u16(rand.int_max(30))}}
 	}
 	act := proto.Act_Request{id = id, kind = .Batch, n_items = 1}
 	act.items[0] = {kind = .Click, target = {kind = .Text, text = fmt.tprintf("Btn%d", rand.int_max(1000))}}
