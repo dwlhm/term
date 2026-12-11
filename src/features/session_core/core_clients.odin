@@ -34,7 +34,8 @@ _row :: proc(c: ^Core, v: ^Core_Viewer) -> proto.Client_Row {
 	attaches := make([dynamic]proto.Client_Attach, 0, 4, context.temp_allocator)
 	for &s in c.sessions do if s.used {
 		for &a in s.attaches do if a.used && a.peer == v.peer {
-			append(&attaches, proto.Client_Attach{session = s.id, observe = a.observe, frames = a.sync != nil})
+			ea := core_attach_engine(c, &a)
+			append(&attaches, proto.Client_Attach{session = s.id, observe = ea == nil || ea.observe, frames = ea != nil && ea.sync != nil})
 		}
 	}
 	return {

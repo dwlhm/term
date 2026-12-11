@@ -60,7 +60,7 @@ core_viewer_signal :: proc(c: ^Core, req: ^ipc.Request) {
 }
 
 // core_viewer_resize sizes a session nobody shows: a window that shows it
-// leads its size (core_apply_leader), so that request fails as Busy.
+// leads its size (hl.attach_leader), so that request fails as Busy.
 core_viewer_resize :: proc(c: ^Core, req: ^ipc.Request) {
 	m: proto.Size_Request
 	if !ipc.request_decode(req, &m, proto.dec_size_req) do return
@@ -72,15 +72,12 @@ core_viewer_resize :: proc(c: ^Core, req: ^ipc.Request) {
 		core_viewer_fail(c, req, .Bad_Request, "bad size")
 		return
 	}
-	for &a in s.attaches do if a.used && !a.observe {
-		msg := fmt.tprintf("a window shows session %d: resize the pane", s.id)
-		core_viewer_fail(c, req, .Busy, msg)
+	if hl.attach_shown(s.sess) {
+		core_viewer_fail(c, req, .Busy, fmt.tprintf("a window shows session %d: resize the pane", s.id))
 		return
 	}
-	core_session_resize(c, s, size)
-	core_send_replies(c, s) // an in-band resize report (?2048), after MSG_RESIZE
-	s.sess.gen += 1 // the screen reflowed
-	_ = terminal.terminal_consume_damage(&s.sess.term)
+	hl.engine_resize(&c.engine, s.id, size)
+	core_engine_flush(c) // the holder hears the size before any in-band report
 	_ok(c, req)
 }
 

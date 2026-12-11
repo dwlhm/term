@@ -64,6 +64,8 @@ Session :: struct {
 	command_len:       int,
 	replaying:         bool, // output already answered (an adopted tail): its finishes are not told again
 	block:             Command_Block, // the open command block (block.odin; an Engine's sessions only)
+	attaches:          [ATTACH_MAX]Attach, // the clients that show it (attach.odin)
+	size:              proto.Size_Msg, // what its size leader asked for last, applied
 	settle_due_ns:     i64,  // FM-2 SettleToPrompt deadline (S-L1); 0 = none
 }
 

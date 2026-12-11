@@ -2,12 +2,12 @@ package feature_session_core
 
 // Viewer attachments: state-sync attaches get frames (core_sync.odin); a
 // raw-stream attach (Q4) is read-only and gets the program's bytes as they
-// came, until it falls behind and is closed. The size owner is the most
-// recently active attachment that is not observing.
+// came, until it falls behind and is closed. The engine (hl.Attach) keeps
+// what an attach means for the session, size leadership included; the
+// core keeps its connection and checks its grant on every use.
 
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
-import terminal "../../../packages/vt"
 import ss "../../../packages/state_sync"
 import pal "../../../packages/vt/palette"
 import codec "../../../packages/ipc/codec"
@@ -32,18 +32,36 @@ core_attach :: proc(c: ^Core, s: ^Core_Session, req: ^ipc.Request, m: proto.Atta
 	codec.ww_u32(&w, s.id); codec.ww_u32(&w, channel); codec.ww_u64(&w, transmute(u64)granted)
 	codec.ww_u32(&w, ss.model_pack(ss.MODEL_VERSION))
 	ipc.reply(&c.srv, req^, codec.wire_bytes_written(&w))
-	a := &s.attaches[slot]
-	raw := .State_Sync not_in granted
 	observing := v == nil || !core_viewer_allows(v, .Act, s, c.clock.mono_ns)
-	a^ = {used = true, observe = m.observe || raw || observing, peer = req.peer, channel = channel, size = m.size, active_ns = c.clock.mono_ns}
+	id := hl.engine_attach(&c.engine, s.id, {
+		from    = v.client if v != nil else hl.NO_CLIENT,
+		observe = m.observe || .State_Sync not_in granted || observing,
+		caps    = granted,
+		budget  = {m.budget_min, m.budget_max},
+		size    = m.size,
+	}, c.clock.mono_ns)
+	assert(id != hl.NO_ATTACH, "CORE_MAX_ATTACH is the engine's ATTACH_MAX")
+	a := &s.attaches[slot]
+	a^ = {used = true, id = id, peer = req.peer, channel = channel}
 	if v != nil {
 		// req counted one use of admit (core_viewer_allowed): the attach is that use.
 		a.admit, a.used_classes = admit, {admit}
 		a.used_counts[admit] = max(core_viewer_uses(v)[admit], 1) - 1
 	}
-	core_apply_leader(c, s)
-	if !raw do core_sync_open(a, granted, m) // its first frame goes out with the next flush
+	core_engine_flush(c) // a new leader's size and theme
 	return true
+}
+
+// core_attach_engine: what the engine keeps of a (its sync state, size, theme).
+core_attach_engine :: proc(c: ^Core, a: ^Core_Attach) -> ^hl.Attach {
+	_, ea := hl.engine_attach_of(&c.engine, a.id)
+	return ea
+}
+
+// core_attach_observes: a reads only (never leads, never types).
+core_attach_observes :: proc(c: ^Core, a: ^Core_Attach) -> bool {
+	ea := core_attach_engine(c, a)
+	return ea == nil || ea.observe
 }
 
 core_attach_find :: proc(c: ^Core, peer: ipc.Peer, channel: u32) -> (^Core_Session, ^Core_Attach) {
@@ -54,22 +72,41 @@ core_attach_find :: proc(c: ^Core, peer: ipc.Peer, channel: u32) -> (^Core_Sessi
 	return nil, nil
 }
 
+// core_attach_by_id: the attach an engine output is for.
+core_attach_by_id :: proc(c: ^Core, id: hl.Attach_Id) -> (^Core_Session, ^Core_Attach) {
+	for &s in c.sessions {
+		if !s.used do continue
+		for &a in s.attaches do if a.used && a.id == id do return &s, &a
+	}
+	return nil, nil
+}
+
 core_detach :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, notify: bool) {
 	if notify do ipc.server_stream_close(&c.srv, a.peer, a.channel)
-	core_sync_release(a)
+	hl.engine_detach(&c.engine, a.id)
+	delete(a.px_wait)
 	a^ = {}
-	core_apply_leader(c, s)
+	core_engine_flush(c) // the next leader's size and theme
 	core_broadcast_row(c, s)
 }
 
-// core_attach_push gives a raw-stream attach the program's bytes; one that
+// core_attach_raw gives a raw-stream attach the program's bytes; one that
 // fell too far behind is closed (no repaint: its reader parses on its own).
-core_attach_push :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, bytes: []u8) {
-	if a.sync != nil || len(bytes) == 0 do return // frames show the screen (core_sync_flush)
-	if !core_attach_recheck(c, s, a) do return
-	if ipc.server_stream_data(&c.srv, a.peer, a.channel, bytes) do return
+core_attach_raw :: proc(c: ^Core, r: hl.Raw) {
+	s, a := core_attach_by_id(c, r.attach)
+	if a == nil || !core_attach_recheck(c, s, a) do return
+	if ipc.server_stream_data(&c.srv, a.peer, a.channel, r.bytes) do return
 	ipc.server_stream_close(&c.srv, a.peer, a.channel, "the reader fell behind the raw stream")
 	core_detach(c, s, a, false)
+}
+
+// core_attach_frame sends a state-sync frame; one that does not fit behind
+// the backlog has the backlog dropped, so the viewer misses frames: the next
+// one starts a new epoch.
+core_attach_frame :: proc(c: ^Core, f: hl.Frame) {
+	_, a := core_attach_by_id(c, f.attach)
+	if a == nil do return
+	if !ipc.server_stream_data(&c.srv, a.peer, a.channel, f.bytes) do hl.engine_frame_lost(&c.engine, a.id)
 }
 
 // core_attach_recheck: a's grant still covers s, checked as the use that
@@ -91,99 +128,33 @@ core_viewer_recheck_attaches :: proc(c: ^Core, peer: ipc.Peer) {
 	}
 }
 
-// core_attach_touch: typing, resizing or focusing makes an attachment the size owner.
-core_attach_touch :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach) {
-	if a.observe do return
-	a.active_ns = c.clock.mono_ns
-	core_apply_leader(c, s)
-}
-
-core_size_leader :: proc(s: ^Core_Session) -> ^Core_Attach {
-	leader: ^Core_Attach
-	for &a in s.attaches {
-		if a.used && !a.observe && (leader == nil || a.active_ns > leader.active_ns) do leader = &a
-	}
-	return leader
-}
-
-core_apply_leader :: proc(c: ^Core, s: ^Core_Session) {
-	leader := core_size_leader(s)
-	core_apply_theme(c, s, leader)
-	if leader == nil || leader.size.cols == 0 || leader.size.rows == 0 || leader.size == s.size do return
-	// Pixels alone change too (a font size, another display): the core's
-	// Terminal answers size and kitty queries with them.
-	t := &s.sess.term
-	reflow := int(leader.size.cols) != t.cols || int(leader.size.rows) != t.rows
-	s.size = leader.size
-	core_session_resize(c, s, leader.size)
-	core_send_replies(c, s) // an in-band resize report (?2048), after MSG_RESIZE
-	if !reflow do return
-	s.sess.gen += 1 // the screen reflowed
-	_ = terminal.terminal_consume_damage(t)
-}
-
-// core_apply_theme gives the session's Terminal the theme its program sees:
-// the one the size leader sent (V_THEME), else pal.PALETTE_DEFAULT (no
-// controlling attach, or one that sent none). A changed theme can answer a
-// program that subscribed to mode 2031: that report goes to the program.
-core_apply_theme :: proc(c: ^Core, s: ^Core_Session, leader: ^Core_Attach) {
-	theme := pal.PALETTE_DEFAULT
-	if leader != nil do theme = leader.theme.? or_else theme
-	t := &s.sess.term
-	if !terminal.terminal_set_theme(t, theme) do return
-	core_send_replies(c, s)
-}
-
-// core_send_replies sends the answers the session's Terminal queued outside a
-// feed (a theme report, an in-band resize report) to its program.
-core_send_replies :: proc(c: ^Core, s: ^Core_Session) {
-	buf: [64]u8
-	for {
-		n := terminal.terminal_drain_response(&s.sess.term, buf[:])
-		if n <= 0 do break
-		if !hl.session_exited(s.sess) && !s.sess.replaying do core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, buf[:n])
-	}
-}
-
-// core_attach_repaint starts a new epoch for every state-sync viewer of a
-// session whose screen changed without frames (a tail was adopted).
-core_attach_repaint :: proc(c: ^Core, s: ^Core_Session) {
-	for &a in s.attaches do if a.used && a.sync != nil do _ = ss.sync_new_epoch(a.sync)
-}
-
-// core_attach_input handles a viewer frame on an attach channel (CLOSE = detach).
+// core_attach_input handles a viewer frame on an attach channel (CLOSE =
+// detach): the grant is checked here, what it means for the session is the
+// engine's.
 core_attach_input :: proc(c: ^Core, f: ipc.Stream_Input) {
 	s, a := core_attach_find(c, f.peer, f.channel)
 	if s == nil || core_sync_input(c, s, a, f) do return
 	r := codec.wire_reader(f.body)
+	input: hl.Attach_Input
 	switch f.kind {
 	case proto.MSG_V_TAKEOVER:
-		if a.observe || !core_attach_allows(c, s, a, .Act) do return
-		core_lease_takeover(c, s)
+		if !core_attach_allows(c, s, a, .Act) do return
+		input = hl.Viewer_Takeover{}
 	case proto.MSG_V_RESIZE:
 		if !core_attach_allows(c, s, a, .Shape) do return
 		size := proto.dec_size(&r)
-		if !codec.wr_done(&r) || size.cols == 0 || size.rows == 0 do return
-		a.size = size
-		core_attach_touch(c, s, a)
+		if !codec.wr_done(&r) do return
+		input = hl.Viewer_Size(size)
 	case proto.MSG_V_THEME:
-		// Any attach may say what it draws; only the leader's reaches the
-		// program, and telling it is not activity (it does not lead).
 		theme, ok := proto.dec_theme(&r)
 		if !ok do return
-		a.theme = pal.Palette{foreground = theme.foreground, background = theme.background, cursor = theme.cursor, palette = theme.palette}
-		core_apply_theme(c, s, core_size_leader(s))
+		input = hl.Viewer_Theme(pal.Palette{foreground = theme.foreground, background = theme.background, cursor = theme.cursor, palette = theme.palette})
 	case ipc.STREAM_CLOSE:
 		core_detach(c, s, a, false)
+		return
+	case:
+		return
 	}
-}
-
-// core_attach_type delivers what a viewer typed: the typist owns the size
-// first (its input is read at its size), an automation lease may hold it
-// back.
-core_attach_type :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, bytes: []u8) {
-	core_attach_touch(c, s, a)
-	s.sess.input_gen = s.sess.gen
-	if core_lease_human_input(c, s, bytes) do return // held for the automation
-	if !hl.session_exited(s.sess) do core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, bytes)
+	hl.engine_attach_input(&c.engine, a.id, input, c.clock.mono_ns)
+	core_engine_flush(c)
 }

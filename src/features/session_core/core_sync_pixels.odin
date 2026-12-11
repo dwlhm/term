@@ -42,18 +42,18 @@ _pixels_want :: proc(a: ^Core_Attach, body: []u8) {
 // takes no more fds. Hashes the core no longer has are dropped: a newer
 // define (or an undefine) reaches the viewer instead.
 @(private)
-_pixels_send :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach) {
+_pixels_send :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, sync: ^ss.Attach_Sync) {
 	if len(a.px_wait) == 0 do return
-	if .Image_Shm in a.sync.caps do _pixels_fds(c, s, a)
-	else do _pixels_stream(c, s, a)
+	if .Image_Shm in sync.caps do _pixels_fds(c, s, a, sync)
+	else do _pixels_stream(c, s, a, sync)
 }
 
 @(private = "file")
-_pixels_fds :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach) {
+_pixels_fds :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, sync: ^ss.Attach_Sync) {
 	done := 0
 	defer remove_range(&a.px_wait, 0, done)
 	for h in a.px_wait {
-		px := ssb.frame_pixels(&s.sess.term, a.sync, h)
+		px := ssb.frame_pixels(&s.sess.term, sync, h)
 		if px == nil {
 			pixel_cache_drop(&s.px_cache, h)
 			done += 1
@@ -80,10 +80,10 @@ _pixels_fds :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach) {
 // while the attach stream has room. A hash whose image changed meanwhile is
 // dropped mid-way; the viewer forgets what it got of it.
 @(private = "file")
-_pixels_stream :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach) {
+_pixels_stream :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, sync: ^ss.Attach_Sync) {
 	for len(a.px_wait) > 0 && ipc.server_stream_pending(&c.srv, a.peer, a.channel) < _PX_STREAM_ROOM {
 		h := a.px_wait[0]
-		px := ssb.frame_pixels(&s.sess.term, a.sync, h)
+		px := ssb.frame_pixels(&s.sess.term, sync, h)
 		if px == nil || a.px_off >= len(px) {
 			ordered_remove(&a.px_wait, 0)
 			a.px_off = 0
@@ -95,7 +95,7 @@ _pixels_stream :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach) {
 		wire.encode_pixels({hash = h, total = u32(len(px)), offset = u32(a.px_off), bytes = px[a.px_off:][:n]}, &c.frame_out)
 		wire.end_message(&c.frame_out, at)
 		if !ipc.server_stream_data(&c.srv, a.peer, a.channel, c.frame_out[:]) {
-			_ = ss.sync_lost(a.sync) // the backlog went: as for a frame (core_sync.odin)
+			_ = ss.sync_lost(sync) // the backlog went: as for a frame (core_attach_frame)
 			a.px_off = 0                  // and with it the chunks sent so far
 			return
 		}

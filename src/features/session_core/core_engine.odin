@@ -85,6 +85,12 @@ core_engine_flush :: proc(c: ^Core) {
 				core_state_finish(c, x)
 			case hl.Block:
 				core_block_send(c, x)
+			case hl.Frame:
+				core_attach_frame(c, x)
+			case hl.Raw:
+				core_attach_raw(c, x)
+			case hl.Resize_Req:
+				if s := core_session_find(c, x.session); s != nil do core_holder_resize(c, s, x.size)
 			case hl.Session_Changed:
 				if s := core_session_find(c, x.session); s != nil do core_row_changed(c, s)
 			}
@@ -198,11 +204,4 @@ core_lease_human_input :: proc(c: ^Core, s: ^Core_Session, typed: []u8) -> bool 
 	held := hl.engine_human_input(&c.engine, s.id, typed)
 	core_engine_flush(c)
 	return held
-}
-
-// core_lease_takeover: a person confirmed taking the session back in a window.
-core_lease_takeover :: proc(c: ^Core, s: ^Core_Session) {
-	ended := hl.engine_takeover(&c.engine, s.id)
-	core_engine_flush(c)
-	if ended do core_broadcast_row(c, s)
 }

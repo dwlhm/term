@@ -81,7 +81,7 @@ test_attach_contract_permissions :: proc(t: ^testing.T) {
 	// Prove that a.observe == true automatically from contract without setting it manually
 	a := &s.attaches[0]
 	testing.expect(t, a.used, "attach used")
-	testing.expect(t, a.observe, "a.observe must be true for observe-only contract")
+	testing.expect(t, core.core_attach_observes(r.c, a), "a.observe must be true for observe-only contract")
 
 	// Takeover and direct MSG_V_RESIZE ignored under observer contract
 	lessee := r.c.next_client // an id no viewer gets
@@ -91,14 +91,15 @@ test_attach_contract_permissions :: proc(t: ^testing.T) {
 	core.core_attach_input(r.c, f_takeover)
 	testing.expect(t, hl.lease_held(s.sess), "observer cannot takeover lease")
 
-	s.size = {cols = 80, rows = 24}
-	a.size = {cols = 80, rows = 24}
+	ea := core.core_attach_engine(r.c, a)
+	s.sess.size = {cols = 80, rows = 24}
+	ea.size = {cols = 80, rows = 24}
 	b_resize: [8]u8
 	w_resize := codec.wire_writer(b_resize[:])
 	proto.enc_size(&w_resize, {cols = 120, rows = 40})
 	f_resize := ipc.Stream_Input{peer = a.peer, channel = a.channel, kind = proto.MSG_V_RESIZE, body = codec.wire_bytes_written(&w_resize)}
 	core.core_attach_input(r.c, f_resize)
-	testing.expect(t, a.size.cols == 80 && a.size.rows == 24, "observer resize ignored")
+	testing.expect(t, ea.size.cols == 80 && ea.size.rows == 24, "observer resize ignored")
 
 	// (2) test MSG_V_EVENT input ketik lewat core_sync_input ditolak untuk observe-only dan diterima untuk act.
 	// We test with a.observe = false to verify that contract gating alone in core_sync_input gates typing!
@@ -106,7 +107,7 @@ test_attach_contract_permissions :: proc(t: ^testing.T) {
 	wire.encode_input(ss.Raw_Input{bytes = transmute([]u8)string("OBSERVE_KEY\r")}, 0, &msg_raw)
 	f_event := ipc.Stream_Input{peer = a.peer, channel = a.channel, kind = proto.MSG_V_EVENT, body = msg_raw[:]}
 
-	a.observe = false
+	ea.observe = false
 	// Contract currently only has observe rule, act is omitted
 	testing.expect(t, !core.core_attach_allows(r.c, s, a, .Act), "act not allowed in contract")
 	core.core_sync_input(r.c, s, a, f_event)
@@ -131,7 +132,7 @@ test_attach_contract_permissions :: proc(t: ^testing.T) {
 	f_resize_event := ipc.Stream_Input{peer = a.peer, channel = a.channel, kind = proto.MSG_V_EVENT, body = msg_resize[:]}
 
 	core.core_sync_input(r.c, s, a, f_resize_event)
-	testing.expect(t, a.size.cols == 80 && a.size.rows == 24, "Resize_Input rejected without shape")
+	testing.expect(t, ea.size.cols == 80 && ea.size.rows == 24, "Resize_Input rejected without shape")
 
 	// Grant shape contract
 	v.contract.shape = {
@@ -139,5 +140,5 @@ test_attach_contract_permissions :: proc(t: ^testing.T) {
 		rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, local_only = true}},
 	}
 	core.core_sync_input(r.c, s, a, f_resize_event)
-	testing.expect(t, a.size.cols == 120 && a.size.rows == 40, "Resize_Input accepted with shape")
+	testing.expect(t, ea.size.cols == 120 && ea.size.rows == 40, "Resize_Input accepted with shape")
 }

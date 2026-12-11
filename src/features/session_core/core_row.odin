@@ -16,7 +16,7 @@ import codec "../../../packages/ipc/codec"
 core_row_get :: proc(c: ^Core, s: ^Core_Session, title_buf: []u8) -> proto.Session_Row {
 	sess := s.sess
 	attached := false
-	for &a in s.attaches do attached ||= a.used && !a.observe
+	attached ||= hl.attach_shown(s.sess)
 	process := hl.session_process_name(sess)
 	if len(process) == 0 && sess.program_status.app_len > 0 do process = extension.program_status_app(&sess.program_status)
 	cmd := hl.block_command(s.sess)

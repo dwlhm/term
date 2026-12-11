@@ -2,21 +2,18 @@ package feature_session_core
 
 // Headless core tier (`libexec/term/core`): one Terminal per session.
 
-import "core:mem/virtual"
 import "core:os"
 import "core:strconv"
 import "core:time"
 import proto "../../../packages/session_wire"
 import rt "../session_runtime"
 import ipc "../../../packages/ipc"
-import ss "../../../packages/state_sync"
-import pal "../../../packages/vt/palette"
 import hl "../../../packages/headless"
 
 CORE_MAX_SESSIONS :: hl.ENGINE_SESSIONS_MAX
 CORE_MAX_HOLDERS  :: 4
 CORE_MAX_VIEWERS  :: 16
-CORE_MAX_ATTACH   :: 8
+CORE_MAX_ATTACH   :: hl.ATTACH_MAX
 CORE_GRACE_MS     :: 3000
 CORE_PROC_WAIT_MS :: 300 // LIST waits this long for fresh foreground info
 CORE_TEXT_HISTORY_MAX :: hl.READ_HISTORY_MAX // scrollback lines a read returns at most
@@ -41,22 +38,19 @@ Core_Holder :: struct {
 	path_len: int, // its socket: removed when the holder dies without unlinking it
 }
 
+// Core_Attach: the connection an engine attach (hl.Attach: sync state,
+// size, theme) lives on, the grant that admitted it, and the pixels its
+// viewer waits for.
 Core_Attach :: struct {
-	used:       bool,
-	observe:    bool,
-	peer:       ipc.Peer,
-	channel:    u32,
-	size:       proto.Size_Msg,
-	active_ns:  i64,
-	sync:       ^ss.Attach_Sync, // nil = a raw-stream attach (read-only bytes, Q4)
-	frame_gen:  u64, // the session gen the last frame showed
-	events:     [dynamic]ss.Event, // for its next frame; strings owned here
-	px_wait:    [dynamic]u64,      // pixel hashes the viewer asked for, not sent yet (core_sync_pixels.odin)
-	px_off:     int,               // bytes of px_wait[0] already streamed (a viewer without fds)
+	used:         bool,
+	id:           hl.Attach_Id,
+	peer:         ipc.Peer,
+	channel:      u32,
+	px_wait:      [dynamic]u64, // pixel hashes the viewer asked for, not sent yet (core_sync_pixels.odin)
+	px_off:       int,          // bytes of px_wait[0] already streamed (a viewer without fds)
 	admit:        proto.Grant_Class, // the class that admitted it: checked again on every use, as that use
 	used_classes: bit_set[proto.Grant_Class],
 	used_counts:  [proto.Grant_Class]u32,
-	theme:        Maybe(pal.Palette), // the colours this viewer draws (V_THEME); nil = none sent
 }
 Core_Link :: struct {
 	core: ^Core,
@@ -68,7 +62,6 @@ Core_Session :: struct {
 	owner:             Principal, // the principal of the client that created it
 	proc_pending:        bool,
 	settle_due_ns:       i64, // output settles then: foreground process query (0 = nothing due)
-	size:              proto.Size_Msg, // what the size owner asked for last (cells and pixels), applied
 	id:                u32,
 	holder:            int,
 	started_unix:      i64,
@@ -132,8 +125,7 @@ Core :: struct {
 	paint:       [dynamic]u8,
 	text:        [dynamic]u8, // MSG_OBSERVE's text
 	act:         [dynamic]u8, // one viewer input event, encoded
-	frame_out:   [dynamic]u8, // one encoded state-sync frame
-	frame_arena: virtual.Arena, // one frame being built; freed after it is encoded
+	frame_out:   [dynamic]u8, // one encoded pixel chunk (core_sync_pixels.odin)
 	msg:         []u8, // one encoded payload
 }
 
@@ -214,7 +206,6 @@ core_destroy :: proc(c: ^Core) {
 	delete(c.act)
 	hl.engine_destroy(&c.engine)
 	delete(c.frame_out)
-	virtual.arena_destroy(&c.frame_arena)
 	delete(c.msg)
 	ipc.poll_set_destroy(&c.set)
 	free(c)

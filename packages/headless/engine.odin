@@ -41,6 +41,7 @@ Engine :: struct {
 	allocator: runtime.Allocator,
 	sessions:  [ENGINE_SESSIONS_MAX]^Session, // nil = a free slot
 	now:       i64, // the time of the call being served (what model hooks happen at)
+	last_attach: Attach_Id, // the last attach id handed out
 	waits:   Waits,
 	last:    Ticket, // the last ticket handed out
 	out:     [dynamic]Output,
@@ -64,7 +65,7 @@ Notice :: struct {
 	event: proto.Lease_Event,
 }
 
-Output :: union #no_nil { To_Pty, Answer, Notice, Finish, Session_Changed, Block }
+Output :: union #no_nil { To_Pty, Answer, Notice, Finish, Session_Changed, Block, Frame, Raw, Resize_Req }
 
 Engine_Error :: enum u8 { None, Out_Of_Memory }
 
@@ -189,6 +190,7 @@ engine_session :: proc(e: ^Engine, id: u32) -> ^Session {
 // engine_removed, or when the embedder shuts down).
 engine_free :: proc(e: ^Engine, id: u32) {
 	for &slot in e.sessions do if slot != nil && slot.term.session_id == id {
+		for &a in slot.attaches do if a.id != NO_ATTACH do _attach_free(e, &a)
 		session_destroy(slot)
 		free(slot, e.allocator)
 		slot = nil
@@ -238,6 +240,8 @@ engine_pty_data :: proc(e: ^Engine, id: u32, bytes: []u8, now: i64) -> bool {
 	waits_output(&e.waits, s, session_printed(s, now), now, &e.answers)
 	_queue_answers(e)
 	_state_printed(s, now)
+	_attach_events(e, s)
+	_attach_raw(e, s, bytes)
 	return true
 }
 

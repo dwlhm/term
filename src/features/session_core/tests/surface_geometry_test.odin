@@ -7,6 +7,7 @@ package feature_session_core_tests
 import "core:strings"
 import "core:testing"
 import core ".."
+import hl "../../../../packages/headless"
 import proto "../../../../packages/session_wire"
 import ss "../../../../packages/state_sync"
 import wire "../../../../packages/state_sync/wire"
@@ -25,17 +26,14 @@ _test_link_write :: proc(user: rawptr, data: []u8) {
 @(private = "file")
 _attach_viewer :: proc(r: ^Rig, i: int, active_ns: i64) {
 	r.c.viewers[i] = {used = true, peer = {slot = u16(i), gen = 1}, guest_kind = .Local, contract = core.CORE_CONTRACT_LOCAL}
-	r.s.attaches[i] = {used = true, observe = false, peer = {slot = u16(i), gen = 1}, active_ns = active_ns, size = {cols = 80, rows = 24}}
-	r.s.attaches[i].sync = new(ss.Attach_Sync)
-	_ = ss.sync_init(r.s.attaches[i].sync, ss.Caps{.State_Sync, .Semantic_Input}, {1, 10})
+	id := hl.engine_attach(&r.c.engine, r.s.id, {caps = ss.Caps{.State_Sync, .Semantic_Input}, budget = {1, 10}, size = {cols = 80, rows = 24}}, active_ns)
+	r.s.attaches[i] = {used = true, id = id, peer = {slot = u16(i), gen = 1}}
 }
 
 @(private = "file")
 _free_attach :: proc(r: ^Rig, i: int) {
-	if r.s.attaches[i].sync == nil do return
-	ss.sync_destroy(r.s.attaches[i].sync)
-	free(r.s.attaches[i].sync)
-	r.s.attaches[i].sync = nil
+	hl.engine_detach(&r.c.engine, r.s.attaches[i].id)
+	r.s.attaches[i] = {}
 }
 
 @(private = "file")

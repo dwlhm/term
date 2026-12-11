@@ -21,7 +21,7 @@ core_session_find :: proc(c: ^Core, id: u32) -> ^Core_Session {
 _session_new :: proc(c: ^Core, id: u32, holder: int, size: proto.Size_Msg) -> ^Core_Session {
 	for &s in c.sessions {
 		if s.used do continue
-		s = {used = true, id = id, holder = holder, started_unix = (c.clock.unix_ns / i64(time.Second)), size = size}
+		s = {used = true, id = id, holder = holder, started_unix = (c.clock.unix_ns / i64(time.Second))}
 		pixel_cache_init(&s.px_cache)
 		s.link = {core = c, id = id}
 		s.sess = hl.engine_add(&c.engine, id, {cols = int(size.cols), rows = int(size.rows), xpixel = int(size.xpixel), ypixel = int(size.ypixel)}, {
@@ -31,6 +31,7 @@ _session_new :: proc(c: ^Core, id: u32, holder: int, size: proto.Size_Msg) -> ^C
 			core_session_free(c, &s)
 			return nil
 		}
+		s.sess.size = size // what its creator asked for: a leader of that size changes nothing
 		c.next_id = max(c.next_id, id + 1)
 		return &s
 	}
@@ -45,16 +46,8 @@ _link_write :: proc(user: rawptr, data: []u8) {
 	}
 }
 
-// core_session_resize sizes s's terminal and its PTY; an in-band resize
-// report (?2048) is queued only after the holder was told (model_resize).
-core_session_resize :: proc(c: ^Core, s: ^Core_Session, size: proto.Size_Msg) {
-	report := hl.model_resize(s.sess, int(size.cols), int(size.rows), int(size.xpixel), int(size.ypixel))
-	_holder_resize(c, s, size)
-	if report do hl.model_report_resize(s.sess)
-}
-
-@(private = "file")
-_holder_resize :: proc(c: ^Core, s: ^Core_Session, size: proto.Size_Msg) {
+// core_holder_resize tells s's holder its PTY's size (hl.Resize_Req).
+core_holder_resize :: proc(c: ^Core, s: ^Core_Session, size: proto.Size_Msg) {
 	if hl.session_exited(s.sess) do return
 	b: [8]u8
 	w := codec.wire_writer(b[:])
@@ -130,10 +123,10 @@ core_session_adopt_tail :: proc(c: ^Core, s: ^Core_Session, tail: []u8) {
 	clear(&c.replies)
 	_feed(c, s, tail)
 	s.sess.replaying = false
-	core_sync_drop_events(s) // a replayed tail's notifications were shown already
+	hl.engine_drop_events(&c.engine, s.id) // a replayed tail's notifications were shown already
 	_ = terminal.terminal_consume_damage(&s.sess.term)
 	// A viewer can attach between WELCOME (empty screen) and this tail.
-	core_attach_repaint(c, s)
+	hl.engine_repaint(&c.engine, s.id)
 	if exact && h != nil && h.handover && len(c.replies) > 0 && !hl.session_exited(s.sess) {
 		core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, c.replies[:])
 	}
@@ -141,17 +134,15 @@ core_session_adopt_tail :: proc(c: ^Core, s: ^Core_Session, tail: []u8) {
 	size := proto.Size_Msg{cols = u16(s.sess.term.cols), rows = u16(s.sess.term.rows)}
 	nudge := size
 	nudge.rows = max(1, size.rows - 1)
-	_holder_resize(c, s, nudge)
-	_holder_resize(c, s, size)
+	core_holder_resize(c, s, nudge)
+	core_holder_resize(c, s, size)
 }
 
 core_session_output :: proc(c: ^Core, s: ^Core_Session, bytes: []u8) {
 	core_feed_clock(c, s)
 	_ = hl.engine_pty_data(&c.engine, s.id, bytes, c.clock.mono_ns)
 	_ = terminal.terminal_consume_damage(&s.sess.term)
-	core_sync_take_events(s)
-	core_engine_flush(c) // the model's answers to the program first
-	for &a in s.attaches do if a.used do core_attach_push(c, s, &a, bytes)
+	core_engine_flush(c) // the model's answers to the program, then the raw-stream attaches
 	// A command starting or ending prints something: look at the foreground once it settles.
 	s.settle_due_ns = s.sess.output_ns + CORE_SETTLE_MS * 1_000_000
 	core_row_changed(c, s)
@@ -184,6 +175,8 @@ core_session_exited :: proc(c: ^Core, s: ^Core_Session, exit: proto.Exit_Msg, re
 		if !a.used do continue
 		if len(reason) > 0 do ipc.server_stream_close(&c.srv, a.peer, a.channel, reason)
 		else do ipc.server_stream_finish(&c.srv, a.peer, a.channel)
+		hl.engine_detach(&c.engine, a.id)
+		delete(a.px_wait)
 		a = {}
 	}
 	core_engine_flush(c)
@@ -217,7 +210,7 @@ core_session_kill :: proc(c: ^Core, s: ^Core_Session) {
 }
 
 core_session_free :: proc(c: ^Core, s: ^Core_Session) {
-	for &a in s.attaches do core_sync_release(&a)
+	for &a in s.attaches do delete(a.px_wait)
 	pixel_cache_clear(&s.px_cache)
 	if s.sess != nil do hl.engine_free(&c.engine, s.id)
 	s^ = {}

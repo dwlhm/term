@@ -25,6 +25,7 @@ import "core:math/rand"
 import "core:mem"
 import "core:testing"
 import proto "../../session_wire"
+import ss "../../state_sync"
 import hl ".."
 
 @(private = "file")
@@ -163,6 +164,7 @@ _step :: proc(sim: ^Sim) {
 	sim.now += i64(rand.int_max(int(SIM_STEP_NS)))
 	slot := rand.int_max(SIM_SESSIONS)
 	id := sim.ids[slot]
+	hl.engine_frames(e)
 	switch rand.int_max(100) {
 	case 0 ..< 45:
 		_ = hl.engine_pty_data(e, id, _hostile_bytes(), sim.now)
@@ -181,7 +183,7 @@ _step :: proc(sim: ^Sim) {
 		typed := transmute([]u8)string("x\x03")
 		_ = hl.engine_human_input(e, id, typed[:1 + rand.int_max(2)])
 	case 88 ..< 90:
-		_ = hl.engine_takeover(e, id)
+		_viewer(sim, id)
 	case 90 ..< 93: // a client goes; a new one comes (ids are never reused)
 		i := rand.int_max(len(sim.clients))
 		sim.gone[sim.clients[i]] = true
@@ -195,6 +197,34 @@ _step :: proc(sim: ^Sim) {
 		hl.engine_free(e, id)
 		sim.ids[slot] = _add(sim)
 	}
+}
+
+// _viewer: a viewer comes (state sync or a raw stream), acts (types,
+// resizes, tells its theme, asks for history, takes over) or goes.
+@(private = "file")
+_viewer :: proc(sim: ^Sim, id: u32) {
+	e := sim.e
+	s := hl.engine_session(e, id)
+	if s == nil do return
+	slot := rand.int_max(hl.ATTACH_MAX)
+	a := s.attaches[slot]
+	if a.id == hl.NO_ATTACH {
+		caps := ss.Caps{.State_Sync, .Semantic_Input, .History} if rand.int_max(4) > 0 else ss.Caps{.Raw_Stream}
+		size := proto.Size_Msg{cols = u16(20 + rand.int_max(60)), rows = u16(4 + rand.int_max(20))}
+		_ = hl.engine_attach(e, id, {from = sim.clients[0], observe = rand.int_max(4) == 0, caps = caps, size = size}, sim.now)
+		return
+	}
+	input: hl.Attach_Input
+	switch rand.int_max(7) {
+	case 0: hl.engine_detach(e, a.id); return
+	case 1: input = hl.Viewer_Size{cols = u16(20 + rand.int_max(60)), rows = u16(4 + rand.int_max(20))}
+	case 2: input = hl.Viewer_Theme{}
+	case 3: input = hl.History_Want{from = -200, to = 0}
+	case 4: input = hl.Viewer_Takeover{}
+	case 5: input = hl.Frame_Ack{seq = ss.Seq(rand.int_max(8))}
+	case:   input = hl.Viewer_Input{input = ss.Raw_Input{bytes = transmute([]u8)string("ab")}}
+	}
+	hl.engine_attach_input(e, a.id, input, sim.now)
 }
 
 // _check_deadlines: no wait is still open past its deadline after a tick.
@@ -239,6 +269,14 @@ _record :: proc(sim: ^Sim, o: hl.Output) {
 	case hl.Block:
 		_fold(sim, fmt.tprintf("B%d:%d:%v:%d", x.event.session_id, x.event.block_id, x.event.kind, len(x.event.lines)))
 		for l in x.event.lines do _fold(sim, l)
+	case hl.Frame:
+		_fold(sim, fmt.tprintf("V%d:%d:", x.attach, x.session))
+		sim.trace = hash.fnv64a(x.bytes, sim.trace)
+	case hl.Raw:
+		_fold(sim, fmt.tprintf("R%d:", x.attach))
+		sim.trace = hash.fnv64a(x.bytes, sim.trace)
+	case hl.Resize_Req:
+		_fold(sim, fmt.tprintf("Z%d:%dx%d", x.session, x.size.cols, x.size.rows))
 	}
 }
 

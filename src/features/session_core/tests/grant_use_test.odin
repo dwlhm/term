@@ -120,7 +120,7 @@ test_attach_channel_grant_use :: proc(t: ^testing.T) {
 	}
 
 	a0 := &s.attaches[0]
-	testing.expect(t, a0.used && !a0.observe, "attach 0 ready")
+	testing.expect(t, a0.used && !core.core_attach_observes(r.c, a0), "attach 0 ready")
 	testing.expect(t, v0.used_counts[.Act] == 0, "act used count 0 before first input")
 
 	// First typing on channel 0 -> consumes Act once
@@ -133,7 +133,7 @@ test_attach_channel_grant_use :: proc(t: ^testing.T) {
 
 	// Second attach channel for same viewer rejected for Act under once (contract still intact)
 	a1 := &s.attaches[1]
-	a1^ = {used = true, peer = v0.peer, channel = 99, size = {cols = 80, rows = 24}}
+	a1^ = {used = true, peer = v0.peer, channel = 99}
 	testing.expect(t, !core.core_attach_allows(r.c, s, a1, .Act), "second attach channel rejected for Act under once")
 	testing.expect(t, v0.used_counts[.Act] == 1, "used_counts stays 1 after reject")
 
@@ -165,7 +165,7 @@ test_attach_channel_duration_expiry :: proc(t: ^testing.T) {
 	}
 
 	a0 := &s.attaches[0]
-	testing.expect(t, a0.used && !a0.observe, "attach 0 ready")
+	testing.expect(t, a0.used && !core.core_attach_observes(r.c, a0), "attach 0 ready")
 	testing.expect(t, core.core_attach_allows(r.c, s, a0, .Act), "first typing allowed within duration")
 
 	r.c.clock.mono_ns += i64(150 * time.Millisecond) // past the 100 ms grant
