@@ -1,4 +1,4 @@
-package feature_history
+package history
 
 history_last :: proc(store: ^History_Store, session_id: u32) -> (^History_Block, bool) {
 	if store == nil do return nil, false
@@ -37,32 +37,37 @@ history_by_id :: proc(store: ^History_Store, session_id: u32, block_id: u32) -> 
 	return nil, false
 }
 
-history_list :: proc(store: ^History_Store, session_id: u32, allocator := context.temp_allocator) -> []Block_Meta {
-	if store == nil do return nil
+// history_list fills out with the session's blocks, oldest first, and returns
+// how many it wrote (at most len(out)); it allocates nothing. The strings
+// are the store's: valid until the next ingest.
+history_list :: proc(store: ^History_Store, session_id: u32, out: []Block_Meta) -> int {
+	if store == nil do return 0
 	sh, ok := store.sessions[session_id]
-	if !ok || sh.block_count == 0 do return nil
-	result := make([]Block_Meta, sh.block_count, allocator)
+	if !ok do return 0
 	curr := sh.blocks_head
 	idx := 0
-	for curr != nil && idx < len(result) {
-		b := &curr.block
-		result[idx] = Block_Meta{
-			id            = b.id,
-			source        = b.source,
-			command       = b.command,
-			has_exit_code = b.has_exit_code,
-			exit_code     = b.exit_code,
-			status        = b.status,
-			cwd           = b.cwd,
-			started_ns    = b.started_ns,
-			ended_ns      = b.ended_ns,
-			num_lines     = len(b.lines),
-			gap           = b.gap,
-			alt           = b.alt,
-			truncated     = b.truncated,
-		}
+	for curr != nil && idx < len(out) {
+		out[idx] = history_block_meta(&curr.block)
 		curr = curr.next_sess
 		idx += 1
 	}
-	return result
+	return idx
+}
+
+// history_block_meta: what a listing shows of block b.
+history_block_meta :: proc(b: ^History_Block) -> Block_Meta {
+	return {
+		id         = b.id,
+		source     = b.source,
+		command    = b.command,
+		exit_code  = b.exit_code,
+		status     = b.status,
+		cwd        = b.cwd,
+		started_ns = b.started_ns,
+		ended_ns   = b.ended_ns,
+		num_lines  = len(b.lines),
+		gap        = b.gap,
+		alt        = b.alt,
+		truncated  = b.truncated,
+	}
 }

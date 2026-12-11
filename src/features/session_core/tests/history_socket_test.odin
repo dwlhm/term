@@ -5,7 +5,8 @@ import "core:sync"
 import "core:testing"
 import "core:thread"
 import "core:time"
-import hist "../../history"
+import hist "../../../../packages/history"
+import history_tier "../../history_tier"
 import core ".."
 import client "../../session_client"
 import proto "../../../../packages/session_wire"
@@ -96,7 +97,7 @@ _start_history_runner :: proc(runner: ^History_Runner) -> ^thread.Thread {
 		max_blocks_per_session = 500,
 	})
 	return thread.create_and_start_with_poly_data(runner, proc(rn: ^History_Runner) {
-		rn.code = hist.history_run_with_store(rn.store)
+		rn.code = history_tier.history_run_with_store(rn.store)
 		sync.atomic_store(&rn.done, true)
 	})
 }

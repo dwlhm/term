@@ -305,7 +305,7 @@ test-session-runtime:
 	$(ODIN) test src/features/session_runtime/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
 test-history:
-	$(ODIN) test src/features/history/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+	$(ODIN) test packages/history/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
 test-decimal:
 	$(ODIN) test packages/decimal/tests $(CHECK_FLAGS) $(TEST_FLAGS)
@@ -466,6 +466,8 @@ check: $(LUA_LIB)
 	$(ODIN) check src/features/session_core $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/session_wire $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/session_runtime $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/history $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check src/features/history_tier $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/session_core/tests $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/pty $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/pty/tests $(CHECK_FLAGS) -no-entry-point

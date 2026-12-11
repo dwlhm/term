@@ -1,9 +1,8 @@
-package feature_history_tests
+package history_tests
 
 import "core:mem"
 import "core:testing"
 import hist ".."
-import proto "../../../../packages/session_wire"
 @(test)
 test_limits_drop_oldest :: proc(t: ^testing.T) {
 	store: hist.History_Store
@@ -11,17 +10,15 @@ test_limits_drop_oldest :: proc(t: ^testing.T) {
 	defer hist.history_destroy(&store)
 
 	for i in 1..=5 {
-		hist.history_ingest(&store, proto.Block_Event{
-			session_id = 1,
-			block_id   = u32(i),
-			kind       = .Complete,
-			command    = "cmd",
-			lines      = []string{"line"},
+		hist.history_ingest(&store, 1, hist.Complete{
+			block_id = u32(i),
+			command = "cmd",
+			lines = []string{"line"},
 		})
 	}
 
 	testing.expect_value(t, store.dropped_session_cap, 2)
-	meta := hist.history_list(&store, 1)
+	meta := _list(&store, 1)
 	defer delete(meta, context.temp_allocator)
 	testing.expect_value(t, len(meta), 3)
 	testing.expect_value(t, meta[0].id, u32(3))
@@ -36,12 +33,10 @@ test_bytes_limit_drop_oldest :: proc(t: ^testing.T) {
 	defer hist.history_destroy(&store)
 
 	for i in 1..=4 {
-		hist.history_ingest(&store, proto.Block_Event{
-			session_id = 1,
-			block_id   = u32(i),
-			kind       = .Complete,
-			command    = "some longer command string to consume bytes",
-			lines      = []string{"line 1 with lots of data", "line 2 with even more data"},
+		hist.history_ingest(&store, 1, hist.Complete{
+			block_id = u32(i),
+			command = "some longer command string to consume bytes",
+			lines = []string{"line 1 with lots of data", "line 2 with even more data"},
 		})
 	}
 
@@ -55,9 +50,9 @@ test_duplicate_or_older_id_ignored :: proc(t: ^testing.T) {
 	hist.history_init(&store)
 	defer hist.history_destroy(&store)
 
-	hist.history_ingest(&store, proto.Block_Event{session_id = 1, block_id = 5, kind = .Complete, command = "first"})
-	hist.history_ingest(&store, proto.Block_Event{session_id = 1, block_id = 5, kind = .Complete, command = "dup"})
-	hist.history_ingest(&store, proto.Block_Event{session_id = 1, block_id = 3, kind = .Complete, command = "older"})
+	hist.history_ingest(&store, 1, hist.Complete{block_id = 5, command = "first"})
+	hist.history_ingest(&store, 1, hist.Complete{block_id = 5, command = "dup"})
+	hist.history_ingest(&store, 1, hist.Complete{block_id = 3, command = "older"})
 
 	testing.expect_value(t, store.ignored_duplicate_id, 2)
 	b, ok := hist.history_last(&store, 1)
@@ -72,9 +67,9 @@ test_query_nth_by_id_list :: proc(t: ^testing.T) {
 	hist.history_init(&store)
 	defer hist.history_destroy(&store)
 
-	hist.history_ingest(&store, proto.Block_Event{session_id = 1, block_id = 10, kind = .Complete, command = "c10"})
-	hist.history_ingest(&store, proto.Block_Event{session_id = 1, block_id = 20, kind = .Complete, command = "c20"})
-	hist.history_ingest(&store, proto.Block_Event{session_id = 1, block_id = 30, kind = .Complete, command = "c30"})
+	hist.history_ingest(&store, 1, hist.Complete{block_id = 10, command = "c10"})
+	hist.history_ingest(&store, 1, hist.Complete{block_id = 20, command = "c20"})
+	hist.history_ingest(&store, 1, hist.Complete{block_id = 30, command = "c30"})
 
 	b1, ok1 := hist.history_nth(&store, 1, 1)
 	testing.expect(t, ok1 && b1.id == 30, "nth 1 is last (30)")
@@ -91,7 +86,7 @@ test_query_nth_by_id_list :: proc(t: ^testing.T) {
 	bid, ok_id := hist.history_by_id(&store, 1, 20)
 	testing.expect(t, ok_id && bid.command == "c20", "by_id found")
 
-	list := hist.history_list(&store, 1)
+	list := _list(&store, 1)
 	defer delete(list, context.temp_allocator)
 	testing.expect_value(t, len(list), 3)
 	testing.expect_value(t, list[0].id, u32(10))
@@ -109,8 +104,8 @@ test_forget_and_leak_free :: proc(t: ^testing.T) {
 		store: hist.History_Store
 		hist.history_init(&store, {}, mem.tracking_allocator(&track))
 
-		hist.history_ingest(&store, proto.Block_Event{session_id = 1, block_id = 1, kind = .Complete, command = "s1"})
-		hist.history_ingest(&store, proto.Block_Event{session_id = 2, block_id = 1, kind = .Complete, command = "s2"})
+		hist.history_ingest(&store, 1, hist.Complete{block_id = 1, command = "s1"})
+		hist.history_ingest(&store, 2, hist.Complete{block_id = 1, command = "s2"})
 
 		hist.history_forget(&store, 1)
 		_, ok1 := hist.history_last(&store, 1)
@@ -126,4 +121,11 @@ test_forget_and_leak_free :: proc(t: ^testing.T) {
 	for _, entry in track.allocation_map {
 		testing.expectf(t, false, "leaked %d bytes at %v", entry.size, entry.location)
 	}
+}
+
+// _list: a session's listing, in temp memory sized to the store's cap.
+@(private = "file")
+_list :: proc(store: ^hist.History_Store, session: u32) -> []hist.Block_Meta {
+	out := make([]hist.Block_Meta, store.opts.max_blocks_per_session, context.temp_allocator)
+	return out[:hist.history_list(store, session, out)]
 }

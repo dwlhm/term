@@ -1,16 +1,14 @@
-package feature_history
+package history
 
 import "core:strings"
-import proto "../../../packages/session_wire"
 @(private)
-_init_open_block :: proc(store: ^History_Store, sh: ^Session_History, ev: proto.Block_Event) {
+_init_open_block :: proc(store: ^History_Store, sh: ^Session_History, ev: Block_Update) {
 	sh.has_open_block = true
 	o := &sh.open
 	o^ = {}
 	o.id = ev.block_id
 	o.source = ev.source
 	o.command = strings.clone(ev.command, store.allocator)
-	o.has_exit_code = ev.has_exit_code
 	o.exit_code = ev.exit_code
 	o.status = ev.status
 	o.cwd = strings.clone(ev.cwd, store.allocator)
@@ -20,13 +18,13 @@ _init_open_block :: proc(store: ^History_Store, sh: ^Session_History, ev: proto.
 	o.cont_tail = ev.cont_tail
 	o.text = make([dynamic]u8, store.allocator)
 	o.ends = make([dynamic]int, store.allocator)
-	o.open_bytes = len(o.command) + len(o.cwd)
+	o.open_bytes = BLOCK_OVERHEAD_BYTES + len(o.command) + len(o.cwd)
 	store.total_bytes += o.open_bytes
 	_enforce_total_bytes_limit(store)
 }
 
 @(private)
-_update_open_meta :: proc(store: ^History_Store, o: ^Open_Block, ev: proto.Block_Event) {
+_update_open_meta :: proc(store: ^History_Store, o: ^Open_Block, ev: Block_Update) {
 	if len(o.command) == 0 && len(ev.command) > 0 {
 		diff := len(ev.command)
 		o.command = strings.clone(ev.command, store.allocator)
@@ -39,7 +37,6 @@ _update_open_meta :: proc(store: ^History_Store, o: ^Open_Block, ev: proto.Block
 		o.open_bytes += diff
 		store.total_bytes += diff
 	}
-	o.has_exit_code = ev.has_exit_code
 	o.exit_code = ev.exit_code
 	o.status = ev.status
 	o.ended_ns = ev.ended_ns
@@ -49,7 +46,7 @@ _update_open_meta :: proc(store: ^History_Store, o: ^Open_Block, ev: proto.Block
 }
 
 @(private)
-_append_event_lines :: proc(store: ^History_Store, sh: ^Session_History, ev: proto.Block_Event) {
+_append_event_lines :: proc(store: ^History_Store, sh: ^Session_History, ev: Block_Update) {
 	o := &sh.open
 	if o.alt || len(ev.lines) == 0 do return
 	for line, i in ev.lines {
@@ -61,6 +58,10 @@ _append_event_lines :: proc(store: ^History_Store, sh: ^Session_History, ev: pro
 		append(&o.text, ..transmute([]u8)line)
 		o.open_bytes += len(line)
 		store.total_bytes += len(line)
+		// Bound the line while it is still open: a line too long for the
+		// block keeps its head (older lines go first).
+		line_room := store.opts.max_block_bytes - LINE_HEADER_BYTES // its commit adds the header
+		if o.open_bytes > line_room do _shrink_open_block(store, o, line_room)
 		if !is_last || !ev.cont_tail {
 			_commit_curr_line(store, o)
 		}
@@ -74,7 +75,7 @@ _append_event_lines :: proc(store: ^History_Store, sh: ^Session_History, ev: pro
 @(private)
 _commit_curr_line :: proc(store: ^History_Store, o: ^Open_Block) {
 	append(&o.ends, len(o.text))
-	added := size_of(string)
+	added := LINE_HEADER_BYTES
 	o.open_bytes += added
 	store.total_bytes += added
 }

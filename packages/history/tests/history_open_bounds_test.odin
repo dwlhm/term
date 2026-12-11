@@ -1,23 +1,20 @@
-package feature_history_tests
+package history_tests
 
 import "core:fmt"
 import "core:mem"
 import "core:testing"
 import "core:time"
 import hist ".."
-import proto "../../../../packages/session_wire"
 @(private = "file")
 _stream_partials :: proc(t: ^testing.T, store: ^hist.History_Store) {
 	for i in 1..=10000 {
 		line := fmt.tprintf("line %d with some content to consume bytes", i)
-		ev := proto.Block_Event{
-			session_id = 1,
-			block_id   = 1,
-			kind       = .Partial,
-			command    = "long-stream",
-			lines      = []string{line},
+		ev := hist.Partial{
+			block_id = 1,
+			command = "long-stream",
+			lines = []string{line},
 		}
-		hist.history_ingest(store, ev)
+		hist.history_ingest(store, 1, ev)
 
 		sh := store.sessions[1]
 		testing.expect(t, sh != nil && sh.has_open_block, "session has open block")
@@ -58,8 +55,8 @@ test_open_block_bounded_ten_thousand_partials :: proc(t: ^testing.T) {
 		last_start := sh.open.ends[last_idx - 1] if last_idx > 0 else 0
 		testing.expect_value(t, string(sh.open.text[last_start:sh.open.ends[last_idx]]), expected_last)
 
-		ev_comp := proto.Block_Event{session_id = 1, block_id = 1, kind = .Complete, has_exit_code = true, exit_code = 0, status = .Ok}
-		hist.history_ingest(&store, ev_comp)
+		ev_comp := hist.Complete{block_id = 1, exit_code = 0, status = .Ok}
+		hist.history_ingest(&store, 1, ev_comp)
 
 		b, ok := hist.history_last(&store, 1)
 		testing.expect(t, ok, "block completed")
@@ -94,17 +91,15 @@ test_clear_in_middle_of_open_block :: proc(t: ^testing.T) {
 		store: hist.History_Store
 		hist.history_init(&store, {}, mem.tracking_allocator(&track))
 
-		ev := proto.Block_Event{
-			session_id = 1,
-			block_id   = 1,
-			kind       = .Partial,
-			command    = "yes",
-			lines      = []string{"y", "y", "y"},
+		ev := hist.Partial{
+			block_id = 1,
+			command = "yes",
+			lines = []string{"y", "y", "y"},
 		}
-		hist.history_ingest(&store, ev)
+		hist.history_ingest(&store, 1, ev)
 		testing.expect(t, store.total_bytes > 0, "open block contributes to total_bytes")
 
-		hist.history_ingest(&store, proto.Block_Event{session_id = 1, kind = .Clear})
+		hist.history_ingest(&store, 1, hist.Clear{})
 		testing.expect_value(t, store.total_bytes, 0)
 
 		hist.history_destroy(&store)
@@ -127,13 +122,11 @@ test_multi_session_open_block_pruning_on_total_cap :: proc(t: ^testing.T) {
 	// Stream to 10 sessions without Complete
 	for _ in 1..=30 {
 		for s in 1..=10 {
-			ev := proto.Block_Event{
-				session_id = u32(s),
-				block_id   = 1,
-				kind       = .Partial,
-				lines      = chunk,
+			ev := hist.Partial{
+				block_id = 1,
+				lines = chunk,
 			}
-			hist.history_ingest(&store, ev)
+			hist.history_ingest(&store, u32(s), ev)
 			testing.expect(
 				t,
 				store.total_bytes <= store.opts.max_total_bytes,
@@ -155,13 +148,11 @@ test_perf_regression_forty_partials_sixty_four_k_lines :: proc(t: ^testing.T) {
 
 	start := time.now()
 	for _ in 1..=40 {
-		ev := proto.Block_Event{
-			session_id = 1,
-			block_id   = 1,
-			kind       = .Partial,
-			lines      = lines,
+		ev := hist.Partial{
+			block_id = 1,
+			lines = lines,
 		}
-		hist.history_ingest(&store, ev)
+		hist.history_ingest(&store, 1, ev)
 	}
 	elapsed := time.since(start)
 	elapsed_sec := time.duration_seconds(elapsed)

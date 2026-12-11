@@ -1,5 +1,6 @@
-package feature_history
+package feature_history_tier
 
+import hist "../../../packages/history"
 import proto "../../../packages/session_wire"
 import rt "../session_runtime"
 import ipc "../../../packages/ipc"
@@ -14,7 +15,7 @@ history_server_open :: proc(srv: ^ipc.Server, set: ^ipc.Poll_Set) -> ipc.Error {
 	return ipc.server_open(srv, at, proto.history(), set)
 }
 
-history_server_drain :: proc(srv: ^ipc.Server, store: ^History_Store) {
+history_server_drain :: proc(srv: ^ipc.Server, store: ^hist.History_Store) {
 	for ev in ipc.server_next(srv) {
 		#partial switch e in ev {
 		case ipc.Request:
@@ -24,7 +25,7 @@ history_server_drain :: proc(srv: ^ipc.Server, store: ^History_Store) {
 }
 
 @(private = "file")
-_handle_history_request :: proc(srv: ^ipc.Server, store: ^History_Store, req: ipc.Request) {
+_handle_history_request :: proc(srv: ^ipc.Server, store: ^hist.History_Store, req: ipc.Request) {
 	req_var := req
 	switch req.kind {
 	case proto.MSG_HISTORY_LIST:
@@ -44,46 +45,33 @@ _handle_history_request :: proc(srv: ^ipc.Server, store: ^History_Store, req: ip
 	}
 }
 
+// _wire_meta: a listing entry as HISTORY results carry it.
 @(private = "file")
-_block_to_meta :: proc(b: ^History_Block) -> proto.History_Meta {
-	return proto.History_Meta{
-		id            = b.id,
-		source        = b.source,
-		command       = b.command,
-		has_exit_code = b.has_exit_code,
-		exit_code     = b.exit_code,
-		status        = b.status,
-		cwd           = b.cwd,
-		started_ns    = b.started_ns,
-		ended_ns      = b.ended_ns,
-		lines         = u32(len(b.lines)),
-		gap           = b.gap,
-		alt           = b.alt,
-		truncated     = b.truncated,
+_wire_meta :: proc(m: hist.Block_Meta) -> proto.History_Meta {
+	exit, has_exit := m.exit_code.?
+	return {
+		id            = m.id,
+		source        = proto.Block_Source(m.source),
+		command       = m.command,
+		has_exit_code = has_exit,
+		exit_code     = exit,
+		status        = proto.Finish_Status(m.status),
+		cwd           = m.cwd,
+		started_ns    = m.started_ns,
+		ended_ns      = m.ended_ns,
+		lines         = u32(m.num_lines),
+		gap           = m.gap,
+		alt           = m.alt,
+		truncated     = m.truncated,
 	}
 }
 
 @(private = "file")
-_reply_history_list :: proc(srv: ^ipc.Server, store: ^History_Store, req: ipc.Request, session: u32) {
-	items := history_list(store, session, context.temp_allocator)
+_reply_history_list :: proc(srv: ^ipc.Server, store: ^hist.History_Store, req: ipc.Request, session: u32) {
+	items := make([]hist.Block_Meta, store.opts.max_blocks_per_session, context.temp_allocator)
+	items = items[:hist.history_list(store, session, items)]
 	meta_items := make([]proto.History_Meta, len(items), context.temp_allocator)
-	for it, i in items {
-		meta_items[i] = proto.History_Meta{
-			id            = it.id,
-			source        = it.source,
-			command       = it.command,
-			has_exit_code = it.has_exit_code,
-			exit_code     = it.exit_code,
-			status        = it.status,
-			cwd           = it.cwd,
-			started_ns    = it.started_ns,
-			ended_ns      = it.ended_ns,
-			lines         = u32(it.num_lines),
-			gap           = it.gap,
-			alt           = it.alt,
-			truncated     = it.truncated,
-		}
-	}
+	for it, i in items do meta_items[i] = _wire_meta(it)
 	buf := make([]u8, MAX_HISTORY_PAYLOAD, context.temp_allocator)
 	w := ipc.wire_writer(buf)
 	proto.enc_history_list_result(&w, {items = meta_items})
@@ -95,16 +83,16 @@ _reply_history_list :: proc(srv: ^ipc.Server, store: ^History_Store, req: ipc.Re
 }
 
 @(private = "file")
-_reply_history_read :: proc(srv: ^ipc.Server, store: ^History_Store, req: ipc.Request, m: proto.History_Read_Req) {
-	b: ^History_Block
+_reply_history_read :: proc(srv: ^ipc.Server, store: ^hist.History_Store, req: ipc.Request, m: proto.History_Read_Req) {
+	b: ^hist.History_Block
 	ok: bool
 	switch m.sel {
 	case .Last:
-		b, ok = history_last(store, m.session)
+		b, ok = hist.history_last(store, m.session)
 	case .Nth:
-		b, ok = history_nth(store, m.session, int(m.arg))
+		b, ok = hist.history_nth(store, m.session, int(m.arg))
 	case .Id:
-		b, ok = history_by_id(store, m.session, m.arg)
+		b, ok = hist.history_by_id(store, m.session, m.arg)
 	case:
 		ipc.fail(srv, req, u8(proto.Fail_Code.Bad_Request), "unknown history selector")
 		return
@@ -117,7 +105,7 @@ _reply_history_read :: proc(srv: ^ipc.Server, store: ^History_Store, req: ipc.Re
 }
 
 @(private = "file")
-_encode_and_reply_block :: proc(srv: ^ipc.Server, req: ipc.Request, b: ^History_Block, from_line, max_lines: u32) {
+_encode_and_reply_block :: proc(srv: ^ipc.Server, req: ipc.Request, b: ^hist.History_Block, from_line, max_lines: u32) {
 	total_lines := u32(len(b.lines))
 	start := min(from_line, total_lines)
 	avail := total_lines - start
@@ -125,7 +113,7 @@ _encode_and_reply_block :: proc(srv: ^ipc.Server, req: ipc.Request, b: ^History_
 	slice := b.lines[start:][:take]
 	buf := make([]u8, MAX_HISTORY_PAYLOAD, context.temp_allocator)
 	res := proto.History_Block_Result{
-		meta        = _block_to_meta(b),
+		meta        = _wire_meta(hist.history_block_meta(b)),
 		total_lines = total_lines,
 		from_line   = start,
 		lines       = slice,

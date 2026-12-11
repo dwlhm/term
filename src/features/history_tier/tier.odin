@@ -1,9 +1,10 @@
-package feature_history
+package feature_history_tier
 
 import "core:fmt"
 import "core:sync"
 import "core:sys/posix"
 import ipc "../../../packages/ipc"
+import hist "../../../packages/history"
 import proto "../../../packages/session_wire"
 import rt "../session_runtime"
 @(private = "file")
@@ -12,17 +13,13 @@ _history_stop: bool
 _history_poll_set: ^ipc.Poll_Set
 
 history_run :: proc() -> int {
-	store: History_Store
-	history_init(&store, {
-		max_total_bytes        = DEFAULT_MAX_BYTES,
-		max_block_bytes        = DEFAULT_MAX_BLOCK_BYTES,
-		max_blocks_per_session = DEFAULT_MAX_BLOCKS_PER_SESSION,
-	})
-	defer history_destroy(&store)
+	store: hist.History_Store
+	hist.history_init(&store) // the default budget
+	defer hist.history_destroy(&store)
 	return history_run_with_store(&store)
 }
 
-history_run_with_store :: proc(store: ^History_Store) -> int {
+history_run_with_store :: proc(store: ^hist.History_Store) -> int {
 	sync.atomic_store(&_history_stop, false)
 	set: ipc.Poll_Set
 	if err := ipc.poll_set_init(&set, 32); err.kind != .None {
@@ -52,7 +49,7 @@ history_run_with_store :: proc(store: ^History_Store) -> int {
 }
 
 @(private = "file")
-_history_run_services :: proc(store: ^History_Store, c: ^ipc.Client, srv: ^ipc.Server, set: ^ipc.Poll_Set) -> int {
+_history_run_services :: proc(store: ^hist.History_Store, c: ^ipc.Client, srv: ^ipc.Server, set: ^ipc.Poll_Set) -> int {
 	pfd, _, ok := ipc.client_pollfd(c)
 	if !ok {
 		fmt.eprintfln("history: failed to get client pollfd")
@@ -74,7 +71,7 @@ _history_run_services :: proc(store: ^History_Store, c: ^ipc.Client, srv: ^ipc.S
 
 @(private = "file")
 _history_main_loop :: proc(
-	store: ^History_Store,
+	store: ^hist.History_Store,
 	c: ^ipc.Client,
 	srv: ^ipc.Server,
 	set: ^ipc.Poll_Set,
@@ -119,7 +116,7 @@ _fd_want_from_pollfd :: proc(pfd: posix.pollfd) -> ipc.Fd_Want {
 
 @(private = "file")
 _dispatch_event :: proc(
-	store: ^History_Store,
+	store: ^hist.History_Store,
 	c: ^ipc.Client,
 	subscribed: ^map[u32]bool,
 	list_tk: ipc.Ticket,
@@ -160,7 +157,7 @@ _handle_sessions_reply :: proc(c: ^ipc.Client, subscribed: ^map[u32]bool, body: 
 }
 
 @(private = "file")
-_handle_notice :: proc(store: ^History_Store, c: ^ipc.Client, subscribed: ^map[u32]bool, n: ipc.Notice) {
+_handle_notice :: proc(store: ^hist.History_Store, c: ^ipc.Client, subscribed: ^map[u32]bool, n: ipc.Notice) {
 	r := ipc.wire_reader(n.body)
 	switch n.kind {
 	case proto.MSG_EVENT:
@@ -169,7 +166,7 @@ _handle_notice :: proc(store: ^History_Store, c: ^ipc.Client, subscribed: ^map[u
 	case proto.MSG_BLOCK:
 		block := proto.dec_block_event(&r)
 		if r.ok {
-			history_ingest(store, block)
+			hist.history_ingest(store, block.session_id, _history_event(block))
 			if block.kind == .Complete || block.kind == .Partial {
 				fmt.printf("history: block sess=%d id=%d kind=%v lines=%d\n", block.session_id, block.block_id, block.kind, len(block.lines))
 			}
@@ -177,7 +174,7 @@ _handle_notice :: proc(store: ^History_Store, c: ^ipc.Client, subscribed: ^map[u
 	case proto.MSG_REMOVED:
 		id := ipc.wr_u32(&r)
 		if r.ok {
-			history_forget(store, id)
+			hist.history_forget(store, id)
 			delete_key(subscribed, id)
 			fmt.printf("history: forget sess=%d\n", id)
 		}
@@ -197,4 +194,30 @@ _install_history_signals :: proc() {
 	posix.signal(.SIGTERM, _sig_handler)
 	posix.signal(.SIGINT, _sig_handler)
 	posix.signal(.SIGPIPE, auto_cast posix.SIG_IGN)
+}
+
+// _history_event: a BLOCK notice as the store's event.
+@(private = "file")
+_history_event :: proc(b: proto.Block_Event) -> hist.Event {
+	switch b.kind {
+	case .Clear: return hist.Clear{}
+	case .Gap:   return hist.Gap{}
+	case .Partial, .Complete:
+		u := hist.Block_Update{
+			block_id   = b.block_id,
+			source     = hist.Source(b.source),
+			command    = b.command,
+			status     = hist.Status(b.status),
+			cwd        = b.cwd,
+			started_ns = b.started_ns,
+			ended_ns   = b.ended_ns,
+			alt        = b.alt,
+			cont_head  = b.cont_head,
+			cont_tail  = b.cont_tail,
+			lines      = b.lines,
+		}
+		if b.has_exit_code do u.exit_code = b.exit_code
+		return hist.Complete(u) if b.kind == .Complete else hist.Partial(u)
+	}
+	return nil
 }

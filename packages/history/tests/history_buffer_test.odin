@@ -1,4 +1,4 @@
-package feature_history_tests
+package history_tests
 
 // An open block keeps its lines in one buffer: a partial of many lines costs a
 // few allocations, not one per line, and trimming the oldest lines keeps the
@@ -8,7 +8,6 @@ import "core:fmt"
 import "core:mem"
 import "core:testing"
 import hist ".."
-import proto "../../../../packages/session_wire"
 @(test)
 test_partial_allocations_do_not_grow_with_its_lines :: proc(t: ^testing.T) {
 	track: mem.Tracking_Allocator
@@ -20,10 +19,10 @@ test_partial_allocations_do_not_grow_with_its_lines :: proc(t: ^testing.T) {
 
 	lines := make([]string, 65536, context.temp_allocator)
 	for &l in lines do l = "y"
-	ev := proto.Block_Event{session_id = 1, block_id = 1, kind = .Partial, lines = lines}
-	hist.history_ingest(&store, ev) // first: the session and the buffers
+	ev := hist.Partial{block_id = 1, lines = lines}
+	hist.history_ingest(&store, 1, ev) // first: the session and the buffers
 	before := track.total_allocation_count
-	for _ in 1..=8 do hist.history_ingest(&store, ev) // trims once the block is over its bound
+	for _ in 1..=8 do hist.history_ingest(&store, 1, ev) // trims once the block is over its bound
 	per_event := (track.total_allocation_count - before) / 8
 	testing.expectf(t, per_event < 64, "a partial of 65536 lines made %d allocations", per_event)
 }
@@ -46,7 +45,7 @@ test_trimmed_open_block_keeps_the_newest_lines_whole_and_in_order :: proc(t: ^te
 		return out
 	}
 	for _ in 0 ..< 30 {
-		hist.history_ingest(&store, {session_id = 1, block_id = 7, kind = .Partial, lines = batch(&next, 17)})
+		hist.history_ingest(&store, 1, hist.Partial{block_id = 7, lines = batch(&next, 17)})
 		// every line still open, compacted or not, is whole and in order
 		o := &store.sessions[1].open
 		for k in o.first ..< len(o.ends) {
@@ -56,8 +55,8 @@ test_trimmed_open_block_keeps_the_newest_lines_whole_and_in_order :: proc(t: ^te
 		}
 	}
 	// a line split across two events: "line-" ends one, "XXXXXX" starts the next
-	hist.history_ingest(&store, {session_id = 1, block_id = 7, kind = .Partial, lines = {"line-"}, cont_tail = true})
-	hist.history_ingest(&store, {session_id = 1, block_id = 7, kind = .Complete, lines = {fmt.tprintf("%06d", next)}, cont_head = true})
+	hist.history_ingest(&store, 1, hist.Partial{block_id = 7, lines = {"line-"}, cont_tail = true})
+	hist.history_ingest(&store, 1, hist.Complete{block_id = 7, lines = {fmt.tprintf("%06d", next)}, cont_head = true})
 	next += 1
 
 	b, ok := hist.history_last(&store, 1)

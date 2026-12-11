@@ -8,7 +8,7 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:sys/posix"
-import history_feat "../history"
+import history_tier "../history_tier"
 import holder_feat "../holder"
 import core_feat "../session_core"
 import rt "../session_runtime"
@@ -42,7 +42,7 @@ client_tier_dispatch :: proc(args: []string) -> (handled: bool, code: int) {
 			fmt.eprintln("usage: libexec/term/history")
 			return true, 2
 		}
-		return true, history_feat.history_run()
+		return true, history_tier.history_run()
 	}
 	return false, 0
 }

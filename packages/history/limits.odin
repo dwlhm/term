@@ -1,4 +1,4 @@
-package feature_history
+package history
 
 
 @(private)
@@ -41,7 +41,7 @@ _find_largest_open_session :: proc(store: ^History_Store) -> ^Session_History {
 	largest_sh: ^Session_History = nil
 	max_bytes := 0
 	for _, sh in store.sessions {
-		if sh.has_open_block && _open_line_count(&sh.open) > 0 {
+		if sh.has_open_block && (_open_line_count(&sh.open) > 0 || _open_curr_len(&sh.open) > 0) {
 			if sh.open.open_bytes > max_bytes {
 				max_bytes = sh.open.open_bytes
 				largest_sh = sh
@@ -69,8 +69,8 @@ _enforce_total_bytes_limit :: proc(store: ^History_Store) {
 		sh := _find_largest_open_session(store)
 		if sh == nil do break
 		excess := store.total_bytes - store.opts.max_total_bytes
-		target := sh.open.open_bytes - excess
-		if target < 0 do target = 0
-		_trim_open_lines_batch(store, &sh.open, target)
+		before := sh.open.open_bytes
+		_shrink_open_block(store, &sh.open, max(before - excess, 0))
+		if sh.open.open_bytes == before do break // only its overhead is left
 	}
 }

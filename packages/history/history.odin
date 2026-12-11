@@ -1,4 +1,4 @@
-package feature_history
+package history
 
 import "base:runtime"
 

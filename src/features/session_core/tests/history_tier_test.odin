@@ -4,7 +4,8 @@ import "core:sync"
 import "core:testing"
 import "core:thread"
 import "core:time"
-import hist "../../history"
+import hist "../../../../packages/history"
+import history_tier "../../history_tier"
 import core ".."
 import rt "../../session_runtime"
 import ipc "../../../../packages/ipc"
@@ -38,7 +39,7 @@ test_history_tier_in_process :: proc(t: ^testing.T) {
 	defer hist.history_destroy(&store)
 	runner := History_Runner{store = &store}
 	th := thread.create_and_start_with_poly_data(&runner, proc(rn: ^History_Runner) {
-		rn.code = hist.history_run_with_store(rn.store)
+		rn.code = history_tier.history_run_with_store(rn.store)
 		sync.atomic_store(&rn.done, true)
 	})
 	subscribed := _pump_until(&r, nil, proc(r: ^Rig, _: rawptr) -> bool { return r.s.block_sub_mask != {} })
@@ -66,8 +67,7 @@ _record_seq :: proc(t: ^testing.T, r: ^Rig, store: ^hist.History_Store) {
 	if testing.expect_value(t, len(b.lines), 5) {
 		for line, i in b.lines do testing.expect_value(t, line, WANT_SEQ[i])
 	}
-	testing.expect_value(t, b.has_exit_code, true)
-	testing.expect_value(t, b.exit_code, 0)
+	testing.expect_value(t, b.exit_code, Maybe(i32)(0))
 }
 
 @(private = "file")

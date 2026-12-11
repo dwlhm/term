@@ -1,18 +1,15 @@
-package feature_history
+package history
 
-import proto "../../../packages/session_wire"
-history_ingest :: proc(store: ^History_Store, ev: proto.Block_Event) {
+// history_ingest applies one event of session's blocks; any order of events
+// keeps the budget.
+history_ingest :: proc(store: ^History_Store, session_id: u32, ev: Event) {
 	if store == nil do return
-	sh := _get_or_create_session(store, ev.session_id)
-	switch ev.kind {
-	case .Clear:
-		_handle_clear(store, sh)
-	case .Gap:
-		_handle_gap(store, sh, ev)
-	case .Partial:
-		_handle_partial(store, sh, ev)
-	case .Complete:
-		_handle_complete(store, sh, ev)
+	sh := _get_or_create_session(store, session_id)
+	switch e in ev {
+	case Clear:    _handle_clear(store, sh)
+	case Gap:      _handle_gap(store, sh)
+	case Partial:  _handle_partial(store, sh, Block_Update(e))
+	case Complete: _handle_complete(store, sh, Block_Update(e))
 	}
 }
 
@@ -49,14 +46,14 @@ _handle_clear :: proc(store: ^History_Store, sh: ^Session_History) {
 }
 
 @(private)
-_handle_gap :: proc(store: ^History_Store, sh: ^Session_History, ev: proto.Block_Event) {
+_handle_gap :: proc(store: ^History_Store, sh: ^Session_History) {
 	if !sh.has_open_block do return
 	sh.open.gap = true
 	_close_open_block(store, sh)
 }
 
 @(private)
-_handle_partial :: proc(store: ^History_Store, sh: ^Session_History, ev: proto.Block_Event) {
+_handle_partial :: proc(store: ^History_Store, sh: ^Session_History, ev: Block_Update) {
 	if ev.block_id != 0 && ev.block_id <= sh.last_block_id {
 		store.ignored_duplicate_id += 1
 		return
@@ -72,7 +69,7 @@ _handle_partial :: proc(store: ^History_Store, sh: ^Session_History, ev: proto.B
 }
 
 @(private)
-_handle_complete :: proc(store: ^History_Store, sh: ^Session_History, ev: proto.Block_Event) {
+_handle_complete :: proc(store: ^History_Store, sh: ^Session_History, ev: Block_Update) {
 	if ev.block_id != 0 && ev.block_id <= sh.last_block_id {
 		store.ignored_duplicate_id += 1
 		return

@@ -1,6 +1,7 @@
-package feature_history
+package history
 
 import "base:runtime"
+import "core:unicode/utf8"
 
 @(private)
 _trim_open_lines_batch :: proc(store: ^History_Store, o: ^Open_Block, target_bytes: int) {
@@ -8,7 +9,7 @@ _trim_open_lines_batch :: proc(store: ^History_Store, o: ^Open_Block, target_byt
 	k := o.first
 	freed := 0
 	for k < len(o.ends) {
-		freed += o.ends[k] - _open_line_start(o, k) + size_of(string)
+		freed += o.ends[k] - _open_line_start(o, k) + LINE_HEADER_BYTES
 		k += 1
 		if o.open_bytes - freed <= target_bytes do break
 	}
@@ -35,11 +36,31 @@ _compact_open_lines :: proc(o: ^Open_Block) {
 	o.first = 0
 }
 
+// _shrink_open_block brings o down to target bytes: its oldest committed lines
+// go first; then, a line still open past the room left keeps its head and
+// loses its tail (at a rune boundary), as does whatever later continues it.
+// The block's own overhead, command and cwd are never cut.
+@(private)
+_shrink_open_block :: proc(store: ^History_Store, o: ^Open_Block, target_bytes: int) {
+	_trim_open_lines_batch(store, o, target_bytes)
+	excess := o.open_bytes - target_bytes
+	curr := _open_curr_len(o)
+	if excess <= 0 || curr == 0 do return
+	start := _open_line_start(o, len(o.ends))
+	keep := max(curr - excess, 0)
+	for keep > 0 && !utf8.rune_start(o.text[start + keep]) do keep -= 1
+	dropped := curr - keep
+	resize(&o.text, start + keep)
+	o.open_bytes -= dropped
+	store.total_bytes -= dropped
+	o.truncated = true
+}
+
 @(private)
 _enforce_open_block_bounds :: proc(store: ^History_Store, sh: ^Session_History) {
 	o := &sh.open
 	if o.open_bytes > store.opts.max_block_bytes {
-		_trim_open_lines_batch(store, o, store.opts.max_block_bytes)
+		_shrink_open_block(store, o, store.opts.max_block_bytes)
 	}
 	_enforce_total_bytes_limit(store)
 }
@@ -58,7 +79,6 @@ _close_open_block :: proc(store: ^History_Store, sh: ^Session_History) {
 		id            = o.id,
 		source        = o.source,
 		command       = o.command,
-		has_exit_code = o.has_exit_code,
 		exit_code     = o.exit_code,
 		status        = o.status,
 		cwd           = o.cwd,
@@ -102,9 +122,9 @@ _open_lines_take :: proc(o: ^Open_Block, allocator: runtime.Allocator) -> (text:
 
 @(private)
 _compute_block_bytes :: proc(b: History_Block) -> int {
-	total := size_of(History_Node) + size_of(History_Block)
+	total := BLOCK_OVERHEAD_BYTES
 	total += len(b.command) + len(b.cwd)
-	total += len(b.lines) * size_of(string)
+	total += len(b.lines) * LINE_HEADER_BYTES
 	for line in b.lines {
 		total += len(line)
 	}

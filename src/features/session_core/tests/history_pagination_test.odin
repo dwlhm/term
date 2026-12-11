@@ -5,9 +5,9 @@ import "core:sync"
 import "core:testing"
 import "core:thread"
 import "core:time"
-import hist "../../history"
+import hist "../../../../packages/history"
+import history_tier "../../history_tier"
 import client "../../session_client"
-import proto "../../../../packages/session_wire"
 import rt "../../session_runtime"
 import ipc "../../../../packages/ipc"
 
@@ -50,16 +50,13 @@ _ingest_30k_lines :: proc(store: ^hist.History_Store, session_id: u32, lines_buf
 	for i in 0..<len(lines_buf) {
 		lines_buf[i] = fmt.tprintf("line-%05d-abcdefghijklmnopqrstuvwxyz0123456789", i)
 	}
-	hist.history_ingest(store, proto.Block_Event{
-		session_id    = session_id,
-		block_id      = 100,
-		kind          = .Complete,
-		source        = .Osc133,
-		command       = "generate-30k",
-		has_exit_code = true,
-		exit_code     = 0,
-		status        = .Ok,
-		lines         = lines_buf,
+	hist.history_ingest(store, session_id, hist.Complete{
+		block_id  = 100,
+		source    = .Osc133,
+		command   = "generate-30k",
+		exit_code = 0,
+		status    = .Ok,
+		lines     = lines_buf,
 	})
 }
 
@@ -84,7 +81,7 @@ _start_pagin_history :: proc(runner: ^History_Pagin_Runner) -> ^thread.Thread {
 		max_blocks_per_session = 500,
 	})
 	return thread.create_and_start_with_poly_data(runner, proc(rn: ^History_Pagin_Runner) {
-		rn.code = hist.history_run_with_store(rn.store)
+		rn.code = history_tier.history_run_with_store(rn.store)
 		sync.atomic_store(&rn.done, true)
 	})
 }
