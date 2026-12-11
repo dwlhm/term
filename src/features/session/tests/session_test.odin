@@ -149,9 +149,9 @@ test_session_title_resolution :: proc(t: ^testing.T) {
 	defer session.session_destroy(sess)
 	buf: [256]u8
 	testing.expect_value(t, hl.session_resolve_title(sess, buf[:], "", "Fallback"), "Fallback")
-	hl.session_set_info(sess, 42, 42, true, 0, "nvim", "/tmp")
+	hl.session_set_info(sess, 42, 42, "nvim", "/tmp")
 	testing.expect_value(t, hl.session_resolve_title(sess, buf[:], "", "Fallback"), "nvim")
-	hl.session_set_info(sess, 42, 42, true, 0, "zsh", "/tmp")
+	hl.session_set_info(sess, 42, 42, "zsh", "/tmp")
 	testing.expect_value(t, hl.session_resolve_title(sess, buf[:], "", "Fallback"), "tmp")
 	feed(sess, "\x1b]0;Custom OSC\x07")
 	testing.expect_value(t, hl.session_resolve_title(sess, buf[:], "", "Fallback"), "Custom OSC")

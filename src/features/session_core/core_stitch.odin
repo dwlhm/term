@@ -161,7 +161,7 @@ core_stitch_abort :: proc(c: ^Core, s: ^Core_Session) {
 @(private)
 _stitch_step :: proc(c: ^Core, s: ^Core_Session, now: i64) {
 	st := s.stitch
-	if s.exited {
+	if hl.session_exited(s.sess) {
 		_stitch_finish(c, s) // the program is gone: its last screen is the answer
 		return
 	}
@@ -213,7 +213,7 @@ _stitch_finish :: proc(c: ^Core, s: ^Core_Session) {
 	if !st.active do return
 	st.active, st.phase = false, .Idle
 	_stitch_reply(c, s)
-	if len(st.hold) > 0 && !s.exited do _stitch_input(c, s, st.hold[:])
+	if len(st.hold) > 0 && !hl.session_exited(s.sess) do _stitch_input(c, s, st.hold[:])
 	clear(&st.hold)
 	core_attach_repaint(c, s)
 }

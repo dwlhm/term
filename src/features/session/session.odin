@@ -102,14 +102,13 @@ session_create :: proc(size: proto.Size_Msg, id: u32, link: Session_Link, hooks:
 	sess := new(Terminal_Session, allocator)
 	sess.link = link
 	sess.inbox.ring.buf = make([]u8, SESSION_INBOX_BYTES, allocator)
-	sess.info.alive = true
 	sess.allocator = allocator
 	sess.scroll_offset = 0
 
 	// What the model writes to its program goes over the link, unless the caller routes it.
 	model_hooks := hooks
 	if model_hooks.write == nil && model_hooks.user == nil do model_hooks.write, model_hooks.user = link.write, link.user
-	hl.model_init(&sess.model, {cols = cols, rows = rows, xpixel = xp, ypixel = yp}, id, model_hooks, vt_media.loader(), allocator)
+	hl.session_init(sess, {cols = cols, rows = rows, xpixel = xp, ypixel = yp}, id, model_hooks, vt_media.loader(), allocator)
 
 	return sess
 }
@@ -119,7 +118,7 @@ session_destroy :: proc(sess: ^Terminal_Session) {
 	_sync_destroy(sess)
 	fds: [SESSION_INBOX_FDS]Inbox_Fd
 	for in_fd in fds[:_inbox_take_fds(sess, &fds)] do posix.close(in_fd.fd)
-	hl.model_destroy(sess)
+	hl.session_destroy(sess)
 	delete(sess.inbox.ring.buf, sess.allocator)
 	free(sess, sess.allocator)
 }
@@ -181,7 +180,7 @@ session_resize :: proc(sess: ^Terminal_Session, cols, rows: u16, xpixel: u16 = 0
 
 session_is_alive :: proc(sess: ^Terminal_Session) -> (bool, int) {
 	if sess == nil do return false, -1
-	return sess.info.alive, sess.info.exit_code
+	return !hl.session_exited(sess), hl.session_exit_code(sess)
 }
 
 session_get_cell :: proc(sess: ^Terminal_Session, row, col: int) -> cell.Semantic_Cell {

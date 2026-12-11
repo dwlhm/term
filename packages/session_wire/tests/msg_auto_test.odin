@@ -74,3 +74,16 @@ test_settle_roundtrip :: proc(t: ^testing.T) {
 	res := proto.dec_settle_result(&r)
 	testing.expect(t, codec.wr_done(&r) && res == {id = 3, gen = 11, exited = true, exit_code = -1})
 }
+
+// A whole snapshot encodes to the bytes of the stream it was decoded from.
+@(test)
+test_snapshot_encodes_as_streamed :: proc(t: ^testing.T) {
+	buf, out: [1024]u8
+	streamed := _write_snapshot(buf[:])
+	r := codec.wire_reader(streamed)
+	m := proto.dec_snapshot(&r, context.temp_allocator)
+	w := codec.wire_writer(out[:])
+	proto.enc_snapshot(&w, m)
+	testing.expect(t, w.ok)
+	testing.expect_value(t, string(codec.wire_bytes_written(&w)), string(streamed))
+}

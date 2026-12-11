@@ -13,7 +13,6 @@ import hl "../../../packages/headless"
 @test
 test_app_pane_facts_uses_core_view :: proc(t: ^testing.T) {
 	sess: sess_feat.Terminal_Session
-	sess.info.alive = true
 
 	// Running row -> running
 	sess_feat.session_set_core_view(&sess, proto.Session_Row{
@@ -80,8 +79,7 @@ test_app_pane_facts_uses_core_view :: proc(t: ^testing.T) {
 	testing.expect_value(t, tabs_feat.group_status_of(app_pane_facts(&sess)), tabs_feat.Group_Status.Done)
 
 	// Exit with non-zero exit_code -> failed
-	sess.info.alive = false
-	sess.info.exit_code = 1
+	sess.exit = proto.Exit_Msg{code = 1}
 	sess_feat.session_set_core_view(&sess, proto.Session_Row{
 		state     = .Exit,
 		exit_code = 1,
@@ -92,7 +90,6 @@ test_app_pane_facts_uses_core_view :: proc(t: ^testing.T) {
 @test
 test_app_pane_facts_falls_back_when_core_absent :: proc(t: ^testing.T) {
 	sess: sess_feat.Terminal_Session
-	sess.info.alive = true
 	testing.expect(t, !sess.core.has, "core.has starts false")
 
 	sess.command_running = true
@@ -136,7 +133,6 @@ test_app_mark_tab_seen_clears_done :: proc(t: ^testing.T) {
 	defer tabs_feat.tabs_manager_destroy(&tm)
 
 	sess: sess_feat.Terminal_Session
-	sess.info.alive = true
 	sess_feat.session_set_core_view(&sess, proto.Session_Row{state = .Running, finish_seq = 3, finish_status = .Ok})
 	sess_feat.session_set_core_view(&sess, proto.Session_Row{
 		state         = .Prompt,
@@ -180,11 +176,9 @@ test_notification_unread_count_and_mark_tab_seen :: proc(t: ^testing.T) {
 	defer tabs_feat.tabs_manager_destroy(&tm)
 
 	active_sess: sess_feat.Terminal_Session
-	active_sess.info.alive = true
 	sess_feat.session_set_core_view(&active_sess, proto.Session_Row{state = .Prompt})
 
 	bg_sess: sess_feat.Terminal_Session
-	bg_sess.info.alive = true
 	// Fallback path (core.has == false) to verify both paths clear unread.
 
 	p0 := mux_feat.multiplexer_add_terminal_pane(&mux, &active_sess)
@@ -248,8 +242,7 @@ test_app_tab_facts_three_panes :: proc(t: ^testing.T) {
 	defer tabs_feat.tabs_manager_destroy(&tm)
 
 	s0, s1, s2: sess_feat.Terminal_Session
-	s0.info.alive, s1.info.alive, s2.info.alive = true, true, true
-	p0 := mux_feat.multiplexer_add_terminal_pane(&mux, &s0)
+		p0 := mux_feat.multiplexer_add_terminal_pane(&mux, &s0)
 	p1 := mux_feat.multiplexer_add_terminal_pane(&mux, &s1)
 	p2 := mux_feat.multiplexer_add_terminal_pane(&mux, &s2)
 	defer {
@@ -329,7 +322,6 @@ test_tab_bar_view_props_zero_heap_alloc_per_frame :: proc(t: ^testing.T) {
 	N :: 6
 	sessions: [N + 2]sess_feat.Terminal_Session
 	for i in 0..<len(sessions) {
-		sessions[i].info.alive = true
 		sessions[i].notify_unread = u32(i % 3)
 		sessions[i].term.progress = {state = .Normal if i % 2 == 0 else .None, value = u8(i * 10)}
 		sess_feat.session_set_core_view(&sessions[i], proto.Session_Row{

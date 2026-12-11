@@ -1,12 +1,17 @@
 package headless
 
 // Session: one session as headless keeps it: its terminal model, the
-// process facts its holder reports, and the command it was started with.
-// A viewer's mirror holds one too, filled from the core's rows.
+// process facts its holder reports, how its program ended, its state
+// (FM-2), the screen generations a reader waits on, the element refs it
+// handed out, and the command it was started with. A viewer's mirror holds
+// one too, filled from the core's rows.
 
-// COMMAND_MAX: the command a session runs, as a row carries it (the session
-// link's ROW_COMMAND_MAX; a parity test keeps them equal).
-COMMAND_MAX :: 256
+import "base:runtime"
+import proto "../session_wire"
+import vt_ext "../vt/extension"
+
+// COMMAND_MAX: the command a session runs, as a row carries it.
+COMMAND_MAX :: proto.ROW_COMMAND_MAX
 
 // PROCESS_NAME_MAX: the foreground process name as the holder reports it.
 PROCESS_NAME_MAX :: 64
@@ -17,24 +22,62 @@ LOGIN_PROCESS :: "login"
 Process_Info :: struct {
 	pid:       i32,
 	pgid:      i32,
-	alive:     bool,
-	exit_code: int,
 	name_buf:  [PROCESS_NAME_MAX]u8,
 	name_len:  int,
 	cwd_buf:   [CWD_MAX]u8,
 	cwd_len:   int,
 }
 
+// Element_Ref: an @eN handed out for an element, kept by role and label so
+// the same element keeps its number across reads (spec 4.6).
+Element_Ref :: struct {
+	id:   u32,
+	role: u8,
+	text: string, // owned (the session's allocator)
+}
+
 Session :: struct {
 	using model: Terminal_Model,
 	info:        Process_Info,
+	exit:        Maybe(proto.Exit_Msg), // set once, when its program ended
+	sm:          Session_SM,
+	gen:         u64, // screen generation: +1 per output or resize
+	input_gen:   u64, // gen when input last went in
+	prompt_gen:  u64, // gen when an OSC 133 prompt last appeared
+	status_gen:  u64, // gen when the OSC 7501 status last changed
+	refs:        [dynamic]Element_Ref,
+	next_ref:    u32, // the next @eN (0 = none handed out yet: starts at 1)
 	command_buf: [COMMAND_MAX]u8,
 	command_len: int,
 }
 
-session_set_info :: proc(s: ^Session, pid, pgid: i32, alive: bool, exit_code: int, name, cwd: string) {
+// session_init: a session with a model of size, in its first state (FM-2
+// Init); its refs live in allocator.
+session_init :: proc(s: ^Session, size: Model_Size, id: u32, hooks: Model_Hooks, media: vt_ext.Media_Loader, allocator: runtime.Allocator) {
+	model_init(&s.model, size, id, hooks, media, allocator)
+	s.sm = sm_init()
+	s.refs = make([dynamic]Element_Ref, allocator)
+}
+
+session_destroy :: proc(s: ^Session) {
+	for r in s.refs do delete(r.text, s.refs.allocator)
+	delete(s.refs)
+	model_destroy(&s.model)
+}
+
+session_exited :: proc(s: ^Session) -> bool {
+	return s != nil && s.exit != nil
+}
+
+// session_exit_code: its program's exit code (0 while it runs).
+session_exit_code :: proc(s: ^Session) -> int {
+	if e, ok := s.exit.?; ok do return int(e.code)
+	return 0
+}
+
+session_set_info :: proc(s: ^Session, pid, pgid: i32, name, cwd: string) {
 	if s == nil do return
-	s.info.pid, s.info.pgid, s.info.alive, s.info.exit_code = pid, pgid, alive, exit_code
+	s.info.pid, s.info.pgid = pid, pgid
 	s.info.name_len = copy(s.info.name_buf[:], name)
 	s.info.cwd_len = copy(s.info.cwd_buf[:], cwd)
 }

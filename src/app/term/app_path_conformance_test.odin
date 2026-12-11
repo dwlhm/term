@@ -25,6 +25,7 @@ import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"
 import mux_feat "../../features/multiplexer"
 import codec "../../../packages/ipc/codec"
+import hl "../../../packages/headless"
 
 @(private = "file")
 Core_Mock :: struct {
@@ -116,7 +117,6 @@ test_A_I2_closing_pane_and_tab_does_not_kill_session :: proc(t: ^testing.T) {
 
 	sess := new(sess_feat.Terminal_Session)
 	defer free(sess)
-	sess.info.alive = true
 
 	append(&app.mux.panes, mux_feat.Pane_Entry{id = 1, kind = .Terminal, session = sess})
 	defer delete(app.mux.panes)
@@ -124,7 +124,7 @@ test_A_I2_closing_pane_and_tab_does_not_kill_session :: proc(t: ^testing.T) {
 
 	control_detach_pane(app, 1)
 	testing.expect_value(t, len(app.mux.panes), 0)
-	testing.expect(t, sess.info.alive, "session must remain alive (A-I2)")
+	testing.expect(t, !hl.session_exited(sess), "session must remain alive (A-I2)")
 }
 
 @(private = "file")

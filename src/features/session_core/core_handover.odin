@@ -16,7 +16,7 @@ CORE_SNAPSHOT_HISTORY :: 10_000 // scrollback lines kept across a planned restar
 
 core_handover :: proc(c: ^Core) {
 	for &s in c.sessions {
-		if !s.used || s.exited do continue
+		if !s.used || hl.session_exited(s.sess) do continue
 		terminal.terminal_paint(&s.sess.term, &c.paint, CORE_SNAPSHOT_HISTORY)
 		extension.osc_7501_encode(&s.sess.program_status, &c.paint)
 		path_buf: [256]u8

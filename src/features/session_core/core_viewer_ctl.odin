@@ -11,6 +11,7 @@ import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import terminal "../../../packages/vt"
 import codec "../../../packages/ipc/codec"
+import hl "../../../packages/headless"
 
 // SIGINT: its number (POSIX); a second one within SIGINT_THROTTLE of the
 // last is answered OK and not sent (cancel throttle C7).
@@ -37,7 +38,7 @@ core_viewer_shutdown :: proc(c: ^Core, req: ^ipc.Request) {
 
 // core_send_input is the one path from the core to a session's input PTY.
 core_send_input :: proc(c: ^Core, s: ^Core_Session, bytes: []u8) {
-	s.input_gen = s.gen
+	s.sess.input_gen = s.sess.gen
 	core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, bytes)
 }
 
@@ -97,7 +98,7 @@ core_viewer_resize :: proc(c: ^Core, req: ^ipc.Request) {
 	}
 	core_session_resize(c, s, size)
 	core_send_replies(c, s) // an in-band resize report (?2048), after MSG_RESIZE
-	s.gen += 1 // the screen reflowed
+	s.sess.gen += 1 // the screen reflowed
 	_ = terminal.terminal_consume_damage(&s.sess.term)
 	_ok(c, req)
 }
@@ -156,7 +157,7 @@ _target :: proc(c: ^Core, req: ^ipc.Request, id: u32, live: bool) -> ^Core_Sessi
 	s := core_session_find(c, id)
 	switch {
 	case s == nil:            core_viewer_fail(c, req, .Not_Found, "no such session")
-	case live && s.exited:    core_viewer_fail(c, req, .Exited, "session has exited")
+	case live && hl.session_exited(s.sess):    core_viewer_fail(c, req, .Exited, "session has exited")
 	case:                     return s
 	}
 	return nil

@@ -96,7 +96,7 @@ client_reconnect :: proc(c: ^Client) -> bool {
 			size := proto.Size_Msg{cols = u16(l.sess.term.cols), rows = u16(l.sess.term.rows)}
 			_send_attach(c, &l, {id = l.id, size = size, observe = l.observe})
 		case l.state == .Pending:
-			l.sess.info.alive = false // its CREATE died with the old core
+			l.sess.exit = proto.Exit_Msg{} // its CREATE died with the old core
 		}
 	}
 	return true

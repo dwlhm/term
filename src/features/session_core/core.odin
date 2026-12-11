@@ -10,7 +10,6 @@ import proto "../../../packages/session_wire"
 import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 import ss "../../../packages/state_sync"
-import ssb "../../../packages/state_sync/build"
 import pal "../../../packages/vt/palette"
 import hl "../../../packages/headless"
 
@@ -64,28 +63,19 @@ Core_Link :: struct {
 	id:   u32,
 }
 
-Ref_Entry :: struct {
-	id:   u32,
-	role: u8,
-	text: string,
-}
-
 Core_Session :: struct {
 	used:              bool,
 	owner:             Principal, // the principal of the client that created it
-	exited:              bool,
 	replaying:           bool,
 	proc_pending:        bool,
 	settle_due_ns:       i64, // output settles then: foreground process query (0 = nothing due)
 	state_settle_due_ns: i64, // quiet with pgrp=shell: SettleToPrompt deadline (0 = none)
-	sm:                  hl.Session_SM,
 	size:              proto.Size_Msg, // what the size owner asked for last (cells and pixels), applied
 	id:                u32,
 	holder:            int,
 	notify:            u32, // session that gets the exit/blocked report line (0 = none)
 	started_unix:      i64,
 	row_hash:          u64,
-	exit:              proto.Exit_Msg,
 	sess:              ^hl.Session, // its terminal, process and command (packages/headless)
 	link:              Core_Link,
 	stitch:            ^Stitch_State, // nil until a read asks for alt-screen history
@@ -97,14 +87,8 @@ Core_Session :: struct {
 	last_sigint_ns:    i64, // last SIGINT sent (cancel throttle C7)
 	lease:             Core_Lease, // an automation holding its input (core_auto_lease.odin)
 	pair:              Core_Pairing, // one in-flight E2E pairing (core_pair.odin)
-	gen:               u64, // screen gen: +1 per output/resize
-	input_gen:         u64, // screen gen when input last received
-	prompt_gen:        u64,
-	status_gen:        u64,
 	name_buf:          [CORE_SESSION_NAME_MAX]u8,
 	name_len:          int,
-	ref_table:         [dynamic]Ref_Entry,
-	next_ref_id:       u32,
 	block:             Core_Block,
 	next_block_id:     u32,
 	block_sub_mask:    bit_set[0..<CORE_MAX_VIEWERS; u16],
@@ -157,9 +141,6 @@ Core :: struct {
 	replies:     [dynamic]u8,
 	paint:       [dynamic]u8,
 	text:        [dynamic]u8, // MSG_READ answer, MSG_SNAPSHOT row text
-	snap_runs:   [dynamic]proto.Snap_Run, // one snapshot row
-	snap_cells:  [dynamic]ssb.Cell_Run, // one snapshot row as extracted; its text in c.text
-	snap_links:  [dynamic]u16, // OSC 8 ids one snapshot refers to
 	act:         [dynamic]u8, // one MSG_ACT's encoded input
 	frame_out:   [dynamic]u8, // one encoded state-sync frame
 	frame_arena: virtual.Arena, // one frame being built; freed after it is encoded
@@ -238,9 +219,6 @@ core_destroy :: proc(c: ^Core) {
 	delete(c.state_buf)
 	delete(c.paint)
 	delete(c.text)
-	delete(c.snap_runs)
-	delete(c.snap_cells)
-	delete(c.snap_links)
 	delete(c.act)
 	delete(c.frame_out)
 	virtual.arena_destroy(&c.frame_arena)

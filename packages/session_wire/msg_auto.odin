@@ -28,6 +28,11 @@ MSG_ELEMENTS_RESULT :: u8(97)  // u32 n + n Element_Report
 
 SNAPSHOT_HISTORY_MAX :: 10_000 // history lines one snapshot may carry
 
+// Element_Report.state bits.
+ELEMENT_FOCUSED  :: u8(1)
+ELEMENT_SELECTED :: u8(2)
+ELEMENT_CHECKED  :: u8(4)
+
 Element_Report :: struct {
 	ref:     u32,
 	role:    u8,
@@ -35,7 +40,7 @@ Element_Report :: struct {
 	col:     u16,
 	width:   u16,
 	height:  u16,
-	state:   u8, // bitfield: 1 focused, 2 selected, 4 checked
+	state:   u8, // ELEMENT_FOCUSED | ELEMENT_SELECTED | ELEMENT_CHECKED
 	name:    string,
 	text:    string,
 }
@@ -50,11 +55,14 @@ Snapshot_Request :: struct {
 	since:   i64, // < 0: no lower bound
 }
 
-// Snap_Style: one cell's attributes. fg/bg are palette indices (7/0 are also
-// the defaults: a snapshot does not tell them apart, though the grid does);
-// rgb wins when has_*_rgb.
+// Snap_Style: one cell's attributes. fg/bg are palette indices
+// (SNAP_DEFAULT_FG/BG are also the defaults: a snapshot does not tell them
+// apart, though the grid does); rgb wins when has_*_rgb.
 // style is the cell.Style_Flag bit set: 0 bold, 1 dim, 2 italic, 3 underline,
 // 4 inverse, 5 strike, 6 blink, 7 hidden.
+SNAP_DEFAULT_FG :: u8(7)
+SNAP_DEFAULT_BG :: u8(0)
+
 Snap_Style :: struct {
 	fg, bg:             u8,
 	has_fg_rgb:         bool,

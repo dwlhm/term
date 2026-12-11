@@ -11,6 +11,7 @@ import terminal "../../../packages/vt"
 import ss "../../../packages/state_sync"
 import pal "../../../packages/vt/palette"
 import codec "../../../packages/ipc/codec"
+import hl "../../../packages/headless"
 
 CORE_GRANT_LOST :: "the grant no longer covers this session"
 
@@ -117,7 +118,7 @@ core_apply_leader :: proc(c: ^Core, s: ^Core_Session) {
 	core_session_resize(c, s, leader.size)
 	core_send_replies(c, s) // an in-band resize report (?2048), after MSG_RESIZE
 	if !reflow do return
-	s.gen += 1 // the screen reflowed
+	s.sess.gen += 1 // the screen reflowed
 	_ = terminal.terminal_consume_damage(t)
 }
 
@@ -140,7 +141,7 @@ core_send_replies :: proc(c: ^Core, s: ^Core_Session) {
 	for {
 		n := terminal.terminal_drain_response(&s.sess.term, buf[:])
 		if n <= 0 do break
-		if !s.exited && !s.replaying do core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, buf[:n])
+		if !hl.session_exited(s.sess) && !s.replaying do core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, buf[:n])
 	}
 }
 
@@ -183,8 +184,8 @@ core_attach_input :: proc(c: ^Core, f: ipc.Stream_Input) {
 // hold it back.
 core_attach_type :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, bytes: []u8) {
 	core_attach_touch(c, s, a)
-	s.input_gen = s.gen
+	s.sess.input_gen = s.sess.gen
 	if core_lease_human_input(c, s, bytes) do return // held for the automation
 	if core_stitch_hold(s, bytes) do return // delivered when the stitch ends
-	if !s.exited do core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, bytes)
+	if !hl.session_exited(s.sess) do core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, bytes)
 }

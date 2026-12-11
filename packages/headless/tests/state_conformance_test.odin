@@ -6,11 +6,12 @@ package headless_tests
 import "core:testing"
 import hl ".."
 import extension "../../vt/extension"
+import proto "../../session_wire"
 @(private = "file")
 _status :: proc(s: extension.Program_State) -> extension.Program_Status { return {state = s} }
 
 @(private = "file")
-_valid_state :: proc(s: hl.Session_State) -> bool { return s == .Prompt || s == .Running || s == .Blocked || s == .Idle || s == .Exit }
+_valid_state :: proc(s: proto.Session_State) -> bool { return s == .Prompt || s == .Running || s == .Blocked || s == .Idle || s == .Exit }
 
 @(test)
 test_S_I1_state_domain_and_finish_is_event :: proc(t: ^testing.T) {
@@ -24,7 +25,7 @@ test_S_I1_state_domain_and_finish_is_event :: proc(t: ^testing.T) {
 	sm := hl.sm_init()
 	_ = hl.sm_apply_osc133(&sm, .C, false, 0)
 	step := hl.sm_apply_osc133(&sm, .D, true, 0)
-	testing.expect_value(t, step.state, hl.Session_State.Prompt)
+	testing.expect_value(t, step.state, proto.Session_State.Prompt)
 	testing.expect_value(t, step.finish_delta, u8(1))
 	testing.expect(t, _valid_state(sm.state), "finish is an event, never a state")
 }
@@ -56,21 +57,21 @@ test_S_I2_exit_is_absorbing :: proc(t: ^testing.T) {
 test_S_I3_prompt_requires_shell_and_spoof_is_suspect :: proc(t: ^testing.T) {
 	sm := hl.sm_init()
 	_ = hl.sm_apply_pgrp(&sm, .Child)
-	testing.expect_value(t, sm.state, hl.Session_State.Running)
+	testing.expect_value(t, sm.state, proto.Session_State.Running)
 
 	// Hostile cat output injects 133 A/B/D while child owns foreground pgrp.
 	for m in ([?]hl.Osc133_Mark{.A, .B, .D}) {
 		step := hl.sm_apply_osc133(&sm, m, m == .D, 0)
 		testing.expect(t, step.suspect && sm.suspect, "spoof marked suspect")
-		testing.expect_value(t, step.state, hl.Session_State.Running)
+		testing.expect_value(t, step.state, proto.Session_State.Running)
 		testing.expect_value(t, step.finish_delta, u8(0))
-		testing.expect_value(t, sm.state, hl.Session_State.Running)
+		testing.expect_value(t, sm.state, proto.Session_State.Running)
 	}
 	// The foreground program's own 7501 idle/done/error is trusted: idle, never prompt.
 	for s7 in ([?]extension.Program_State{.Idle, .Done, .Error}) {
 		step := hl.sm_apply_osc7501(&sm, _status(s7))
-		testing.expect_value(t, step.state, hl.Session_State.Idle)
-		testing.expect_value(t, sm.state, hl.Session_State.Idle)
+		testing.expect_value(t, step.state, proto.Session_State.Idle)
+		testing.expect_value(t, sm.state, proto.Session_State.Idle)
 		testing.expect_value(t, step.finish_delta, u8(s7 == .Idle))
 	}
 	// Legitimate 133 C -> pgrp shell -> 133 D (with no leftover 7501 prompt) transitions to prompt.
@@ -87,8 +88,8 @@ test_S_I4_priority_7501_over_133_over_pgrp :: proc(t: ^testing.T) {
 		pg:    hl.Pgrp_Kind,
 		o133:  hl.Osc133_Mark,
 		o7501: hl.Osc7501_Mark,
-		want:  hl.Session_State,
-		src:   hl.State_Source,
+		want:  proto.Session_State,
+		src:   proto.State_Source,
 	}
 	cases := [?]Case{
 		{.Child, .C, .Blocked, .Blocked, .Osc7501},
@@ -178,7 +179,7 @@ test_S_I7_kq7501_error_done_idle_clear :: proc(t: ^testing.T) {
 
 	// clear drops 7501 and falls back to 133/pgrp
 	_ = hl.sm_apply_osc7501(&sm, _status(.Blocked))
-	testing.expect_value(t, sm.state, hl.Session_State.Blocked)
+	testing.expect_value(t, sm.state, proto.Session_State.Blocked)
 	clr := hl.sm_apply_osc7501(&sm, _status(.Clear))
 	testing.expect(t, clr.state == .Running && clr.source == .Pgrp && sm.osc7501 == .None)
 

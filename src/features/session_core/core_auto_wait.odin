@@ -7,6 +7,7 @@ package feature_session_core
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import codec "../../../packages/ipc/codec"
+import hl "../../../packages/headless"
 
 CORE_MAX_SETTLES :: 32
 
@@ -52,7 +53,7 @@ core_settles_next_ns :: proc(c: ^Core) -> (due: i64) {
 		if w.due_ns > 0 do due = _earliest_ns(due, w.due_ns)
 		// A stitch wakes the loop on its own; the wait is checked when it ends.
 		s := core_session_find(c, w.sess_id)
-		if s != nil && s.gen > w.since && (s.stitch == nil || !s.stitch.active) {
+		if s != nil && s.sess.gen > w.since && (s.stitch == nil || !s.stitch.active) {
 			due = _earliest_ns(due, s.output_ns + w.quiet_ns)
 		}
 	}
@@ -71,9 +72,9 @@ _settle_try :: proc(c: ^Core, w: ^Core_Settle, now: i64) -> bool {
 	switch {
 	case s == nil:
 		_settle_fail(c, w, .Not_Found, "session was removed")
-	case s.exited:
+	case hl.session_exited(s.sess):
 		_settle_answer(c, w, s)
-	case s.gen > w.since && now - s.output_ns >= w.quiet_ns && (s.stitch == nil || !s.stitch.active):
+	case s.sess.gen > w.since && now - s.output_ns >= w.quiet_ns && (s.stitch == nil || !s.stitch.active):
 		_settle_answer(c, w, s)
 	case w.due_ns > 0 && now >= w.due_ns:
 		_settle_fail(c, w, .Timeout, "the screen did not settle in time")
@@ -87,7 +88,7 @@ _settle_try :: proc(c: ^Core, w: ^Core_Settle, now: i64) -> bool {
 _settle_answer :: proc(c: ^Core, w: ^Core_Settle, s: ^Core_Session) {
 	if !core_wait_allowed(c, &w.req, .Observe, s) do return
 	msg := codec.wire_writer(c.msg)
-	proto.enc_settle_result(&msg, {id = s.id, gen = s.gen, exited = s.exited, exit_code = s.exit.code})
+	proto.enc_settle_result(&msg, {id = s.id, gen = s.sess.gen, exited = hl.session_exited(s.sess), exit_code = i32(hl.session_exit_code(s.sess))})
 	ipc.reply(&c.srv, w.req, codec.wire_bytes_written(&msg))
 }
 

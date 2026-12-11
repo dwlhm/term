@@ -12,6 +12,7 @@ import proto "../../../packages/session_wire"
 import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 import codec "../../../packages/ipc/codec"
+import hl "../../../packages/headless"
 
 // How long the runner waits on a holder, in real time: its WELCOME after a
 // link, a new holder to start and link, and its last frames on a goodbye.
@@ -204,7 +205,7 @@ _holder_drop :: proc(c: ^Core, hi: int) {
 	for &s in c.sessions {
 		if s.used && s.holder == hi {
 			s.holder = -1
-			if !s.exited do core_session_exited(c, &s, {code = -1}, "holder lost")
+			if !hl.session_exited(s.sess) do core_session_exited(c, &s, {code = -1}, "holder lost")
 		}
 	}
 	h := &c.holders[hi]

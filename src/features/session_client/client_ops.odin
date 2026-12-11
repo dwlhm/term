@@ -121,7 +121,7 @@ client_poll :: proc(c: ^Client, ev: ^Client_Event) -> bool {
 	if !got do return false
 	_decode_event(ev, Client_Event_Kind(kind), body)
 	if (ev.kind == .Failed || ev.kind == .Closed) && ev.link != nil && ev.link.sess != nil {
-		ev.link.sess.info.alive = false
+		ev.link.sess.exit = proto.Exit_Msg{} // the core lost it: ended, code unknown
 	}
 	return true
 }

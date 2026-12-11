@@ -57,7 +57,7 @@ core_block_finish :: proc(c: ^Core, s: ^Core_Session, step: hl.State_Step) {
 		command       = string(b.cmd_buf[:b.cmd_len]),
 		has_exit_code = step.has_code,
 		exit_code     = step.finish_code,
-		status        = wire_finish(step.finish_status),
+		status        = step.finish_status,
 		cwd           = string(b.cwd_buf[:b.cwd_len]),
 		started_ns    = b.started_ns,
 		ended_ns      = c.clock.mono_ns,

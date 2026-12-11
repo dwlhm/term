@@ -115,20 +115,12 @@ _resolve_target :: proc(
 }
 
 @(private = "file")
-_find_ref_entry :: proc(s: ^Core_Session, ref_id: u32) -> ^Ref_Entry {
-	for &entry in s.ref_table {
-		if entry.id == ref_id do return &entry
-	}
-	return nil
-}
-
-@(private = "file")
 _resolve_ref_target :: proc(
 	c: ^Core,
 	s: ^Core_Session,
 	ref_id: u32,
 ) -> (row, col: int, code: proto.Fail_Code, reason: string) {
-	matched_entry := _find_ref_entry(s, ref_id)
+	matched_entry := hl.element_ref(s.sess, ref_id)
 	if matched_entry == nil {
 		return 0, 0, .Bad_Request, fmt.tprintf(
 			"no @e%d in session %d: read --elements first",
@@ -136,7 +128,7 @@ _resolve_ref_target :: proc(
 		)
 	}
 
-	elements, _ := _elements_snapshot(c, s)
+	elements := hl.elements(s.sess, context.temp_allocator)
 	matches := make([dynamic]model.Box, context.temp_allocator)
 	for &e in elements {
 		label := e.name if len(e.name) > 0 else e.text
@@ -169,7 +161,7 @@ _resolve_text_target :: proc(
 	s: ^Core_Session,
 	text: string,
 ) -> (row, col: int, code: proto.Fail_Code, reason: string) {
-	elements, _ := _elements_snapshot(c, s)
+	elements := hl.elements(s.sess, context.temp_allocator)
 	matches := make([dynamic]model.Box, context.temp_allocator)
 	for &e in elements {
 		label := e.name if len(e.name) > 0 else e.text

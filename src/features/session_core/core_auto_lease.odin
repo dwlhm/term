@@ -12,6 +12,7 @@ import "core:strings"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import codec "../../../packages/ipc/codec"
+import hl "../../../packages/headless"
 
 Core_Lease :: struct {
 	used:       bool,
@@ -124,7 +125,7 @@ core_lease_takeover :: proc(c: ^Core, s: ^Core_Session) {
 // core_lease_session_ended: the program exited or the session was removed.
 core_lease_session_ended :: proc(c: ^Core, s: ^Core_Session, removed: bool) {
 	if !s.lease.used do return
-	_lease_event(c, s, {kind = .Removed if removed else .Exited, exit_code = s.exit.code})
+	_lease_event(c, s, {kind = .Removed if removed else .Exited, exit_code = i32(hl.session_exit_code(s.sess))})
 	_lease_end(c, s, false)
 }
 
@@ -138,7 +139,7 @@ core_leases_viewer_gone :: proc(c: ^Core, peer: ipc.Peer) {
 @(private = "file")
 _lease_end :: proc(c: ^Core, s: ^Core_Session, flush: bool) {
 	l := &s.lease
-	if flush && len(l.held) > 0 && !s.exited do core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, l.held[:])
+	if flush && len(l.held) > 0 && !hl.session_exited(s.sess) do core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, l.held[:])
 	delete(l.held)
 	l^ = {}
 	core_broadcast_row(c, s)

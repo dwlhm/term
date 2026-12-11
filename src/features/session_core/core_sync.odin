@@ -74,7 +74,7 @@ core_sync_flush :: proc(c: ^Core) {
 		for &a in s.attaches {
 			if !a.used || a.sync == nil || !core_attach_recheck(c, &s, &a) do continue
 			_pixels_send(c, &s, &a)
-			if a.frame_gen == s.gen && !a.sync.full && !ss.sync_history_due(a.sync) do continue
+			if a.frame_gen == s.sess.gen && !a.sync.full && !ss.sync_history_due(a.sync) do continue
 			if may, _ := ss.sync_may_send(a.sync); may do _sync_send(c, &s, &a)
 		}
 	}
@@ -91,7 +91,7 @@ _sync_send :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach) {
 	at := wire.begin_message(&c.frame_out)
 	wire.encode_frame(&f, &c.frame_out)
 	wire.end_message(&c.frame_out, at)
-	a.frame_gen = s.gen
+	a.frame_gen = s.sess.gen
 	// A frame that does not fit behind the backlog has the backlog dropped, so
 	// the viewer misses frames: the next one starts a new epoch.
 	if !ipc.server_stream_data(&c.srv, a.peer, a.channel, c.frame_out[:]) do _ = ss.sync_lost(a.sync)
@@ -134,7 +134,7 @@ _sync_event :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, input: ss.Input
 	case ss.Focus_Input:
 		core_attach_touch(c, s, a)
 		clear(&c.act)
-		if hl.input_for(&s.sess.term, grid, input, &c.act) == .None && !s.exited {
+		if hl.input_for(&s.sess.term, grid, input, &c.act) == .None && !hl.session_exited(s.sess) {
 			core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, c.act[:])
 		}
 		return
@@ -197,5 +197,5 @@ _sync_surface :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, e: ss.Surface
 	case .Close:  hl.model_close_surface(s.sess, u16(e.id))
 	case .Focus:  hl.model_focus_surface(s.sess, u16(e.id))
 	}
-	s.gen += 1 // the surfaces changed: the next flush tells every viewer
+	s.sess.gen += 1 // the surfaces changed: the next flush tells every viewer
 }

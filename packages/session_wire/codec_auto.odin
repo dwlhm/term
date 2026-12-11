@@ -88,6 +88,17 @@ enc_snap_link :: proc(w: ^codec.Wire_Writer, l: Snap_Link) {
 	codec.ww_u16(w, l.id); codec.ww_str(w, l.uri)
 }
 
+// enc_snapshot: a whole snapshot, as dec_snapshot reads it.
+enc_snapshot :: proc(w: ^codec.Wire_Writer, m: Snapshot) {
+	enc_snapshot_head(w, m)
+	for rows in ([2][]Snap_Row{m.history, m.screen}) {
+		codec.ww_u32(w, u32(len(rows)))
+		for row in rows do enc_snap_row(w, row.line, row.wrap, row.prompt, row.runs)
+	}
+	codec.ww_u32(w, u32(len(m.links)))
+	for l in m.links do enc_snap_link(w, l)
+}
+
 // dec_snapshot allocates the row, run and link slices from allocator; the
 // strings are views into the payload.
 dec_snapshot :: proc(r: ^codec.Wire_Reader, allocator: runtime.Allocator) -> (m: Snapshot) {

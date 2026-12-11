@@ -33,7 +33,7 @@ test_session_resolve_title_uses_command_with_process_fallback :: proc(t: ^testin
 	buf: [256]u8
 
 	// Initially idle in /tmp -> shows folder "tmp"
-	hl.session_set_info(sess, 100, 100, true, 0, "zsh", "/tmp")
+	hl.session_set_info(sess, 100, 100, "zsh", "/tmp")
 	testing.expect_value(t, hl.session_resolve_title(sess, buf[:], "", "Fallback"), "tmp")
 
 	// Job starts with command set -> shows typed command
@@ -43,16 +43,16 @@ test_session_resolve_title_uses_command_with_process_fallback :: proc(t: ^testin
 
 	// Fallback to cleaned process name when command is empty
 	hl.session_set_command(sess, "")
-	hl.session_set_info(sess, 100, 100, true, 0, "cargo", "/tmp")
+	hl.session_set_info(sess, 100, 100, "cargo", "/tmp")
 	testing.expect_value(t, hl.session_resolve_title(sess, buf[:], "", "Fallback"), "cargo")
 
 	// Fallback when command is empty and process is a wrapper (.cargo-wrapped -> cargo)
-	hl.session_set_info(sess, 100, 100, true, 0, ".cargo-wrapped", "/tmp")
+	hl.session_set_info(sess, 100, 100, ".cargo-wrapped", "/tmp")
 	testing.expect_value(t, hl.session_resolve_title(sess, buf[:], "", "Fallback"), "cargo")
 
 	// Job finishes (command_running = false, command cleared) -> back to folder
 	sess.command_running = false
 	hl.session_set_command(sess, "")
-	hl.session_set_info(sess, 100, 100, true, 0, "zsh", "/tmp")
+	hl.session_set_info(sess, 100, 100, "zsh", "/tmp")
 	testing.expect_value(t, hl.session_resolve_title(sess, buf[:], "", "Fallback"), "tmp")
 }

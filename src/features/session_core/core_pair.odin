@@ -11,6 +11,7 @@ import e2e "../../features/e2e"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import codec "../../../packages/ipc/codec"
+import hl "../../../packages/headless"
 
 PAIR_TIMEOUT_NS :: i64(120) * i64(time.Second)
 
@@ -51,7 +52,7 @@ core_pair_start :: proc(c: ^Core, req: ^ipc.Request) {
 	case s == nil:
 		core_viewer_fail(c, req, .Not_Found, "no such session")
 		return
-	case s.exited:
+	case hl.session_exited(s.sess):
 		core_viewer_fail(c, req, .Exited, "the session has exited")
 		return
 	case s.pair.used:

@@ -6,6 +6,7 @@ package feature_session_core
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import codec "../../../packages/ipc/codec"
+import hl "../../../packages/headless"
 
 CORE_MAX_WATCHERS :: 32
 
@@ -36,7 +37,7 @@ core_viewer_watch :: proc(c: ^Core, req: ^ipc.Request) {
 		due_ns         = (c.clock.mono_ns + i64(m.timeout_ms) * 1_000_000) if m.timeout_ms > 0 else 0,
 	}
 	// An exited target never changes again: every watch ends now.
-	if s.exited {
+	if hl.session_exited(s.sess) {
 		_watch_fire(c, &w, s, .Exit)
 		return
 	}
@@ -122,7 +123,7 @@ _watch_fire :: proc(c: ^Core, w: ^Core_Watcher, s: ^Core_Session, event: proto.W
 	res := proto.Watch_Result{
 		id           = s.id,
 		event        = event,
-		exit_code    = s.exit.code if event == .Exit else (p.last_cmd_exit if p.has_cmd_exit else 0),
+		exit_code    = i32(hl.session_exit_code(s.sess)) if event == .Exit else (p.last_cmd_exit if p.has_cmd_exit else 0),
 		prompt_state = proto.Prompt_State(p.prompt_state),
 		cmd_seq      = p.cmd_seq,
 	}

@@ -100,7 +100,7 @@ core_link_on_retire_row :: proc(user: rawptr, row: ^grid.Row, line: i64) {
 }
 
 core_block_on_osc133_b :: proc(s: ^Core_Session) {
-	if s.sm.pgrp == .Child do return
+	if s.sess.sm.pgrp == .Child do return
 	p := &s.sess.term.parser
 	g := &s.sess.term.grid
 	s.block.has_prompt_pos = true

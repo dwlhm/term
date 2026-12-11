@@ -6,11 +6,11 @@ package feature_session_core
 
 import "core:fmt"
 import "core:strings"
-import terminal "../../../packages/vt"
 import proto "../../../packages/session_wire"
 import ss "../../../packages/state_sync"
 import ipc "../../../packages/ipc"
 import codec "../../../packages/ipc/codec"
+import hl "../../../packages/headless"
 
 core_viewer_request :: proc(c: ^Core, req: ^ipc.Request) {
 	if !core_viewer_allowed(c, req) do return
@@ -54,7 +54,7 @@ _create_notify_fail :: proc(c: ^Core, req: ^ipc.Request, id: u32) -> proto.Fail_
 	v := core_viewer_of(c, req.peer)
 	if v == nil do return .Forbidden
 	t := core_session_find(c, id)
-	if t == nil || t.exited do return .Not_Found
+	if t == nil || hl.session_exited(t.sess) do return .Not_Found
 	if !core_viewer_allows(v, .Act, t, c.clock.mono_ns) do return .Forbidden
 	return {}
 }
@@ -67,7 +67,7 @@ _named_session :: proc(c: ^Core, name: string) -> ^Core_Session {
 	if len(name) == 0 do return nil
 	key := name[:min(len(name), CORE_SESSION_NAME_MAX)]
 	for &s in c.sessions {
-		if s.used && !s.exited && core_session_name(&s) == key do return &s
+		if s.used && !hl.session_exited(s.sess) && core_session_name(&s) == key do return &s
 	}
 	return nil
 }
@@ -122,7 +122,7 @@ _attach :: proc(c: ^Core, req: ^ipc.Request) {
 	s := core_session_find(c, m.id)
 	switch {
 	case s == nil:                   core_viewer_fail(c, req, .Not_Found, "no such session")
-	case s.exited:                   core_viewer_fail(c, req, .Exited, "session has exited")
+	case hl.session_exited(s.sess):                   core_viewer_fail(c, req, .Exited, "session has exited")
 	case core_sync_grant(m.caps, false) == {}: core_viewer_fail(c, req, .Unsupported, "a viewer asks for state sync or a raw stream")
 	case core_sync_model_problem(m.caps, m.model) != "": core_viewer_fail(c, req, .Unsupported, core_sync_model_problem(m.caps, m.model))
 	case !core_attach(c, s, req, m, .Observe): core_viewer_fail(c, req, .Busy, "too many viewers on this session")
@@ -143,71 +143,21 @@ _read :: proc(c: ^Core, req: ^ipc.Request) {
 	}
 	defer free_all(context.temp_allocator)
 
-	if m.last {
-		_read_last(c, s, req)
-	} else {
-		_read_screen(c, s, req, m.history)
-	}
-}
-
-@(private = "file")
-_read_last :: proc(c: ^Core, s: ^Core_Session, req: ^ipc.Request) {
-	p := &s.sess.term.parser
-	if !p.saw_osc133 {
-		msg := fmt.tprintf("session %d does not mark commands (OSC 133)", s.id)
-		core_viewer_fail(c, req, .Bad_Request, msg)
-		return
-	}
-	if !p.cmd_out.started {
-		core_viewer_fail(c, req, .Bad_Request, "no command has run yet")
-		return
-	}
-
 	clear(&c.text)
 	b := strings.Builder{buf = c.text}
-	to_cursor := !p.cmd_out.ended
-	_, head_lost := terminal.terminal_cmd_output(&s.sess.term, &b, to_cursor)
-	if head_lost {
-		g := &s.sess.term.grid
-		from := int(p.cmd_out.start - g.scrolled)
-		truncated := -g.history_count - from
-		if truncated > 0 {
-			prefix := fmt.tprintf("[truncated %d lines]\n", truncated)
-			temp := strings.clone(string(b.buf[:]), context.temp_allocator)
-			clear(&b.buf)
-			strings.write_string(&b, prefix)
-			strings.write_string(&b, temp)
-		}
-	}
-	if len(b.buf) > 0 && b.buf[len(b.buf) - 1] != '\n' {
-		strings.write_byte(&b, '\n')
-	}
-	if to_cursor {
-		strings.write_string(&b, "[running]\n")
+	defer c.text = b.buf
+	if !m.last {
+		hl.read_screen(s.sess, &b, int(min(m.history, CORE_TEXT_HISTORY_MAX)))
 	} else {
-		exit_code := p.last_cmd_exit if p.has_cmd_exit else 0
-		fmt.sbprintf(&b, "[exit %d]\n", exit_code)
-	}
-	c.text = b.buf
-	core_reply_text(c, req)
-}
-
-@(private = "file")
-_read_screen :: proc(
-	c: ^Core,
-	s: ^Core_Session,
-	req: ^ipc.Request,
-	history: u32,
-) {
-	clear(&c.text)
-	b := strings.Builder{buf = c.text}
-	n := int(min(history, CORE_TEXT_HISTORY_MAX))
-	terminal.terminal_text(&s.sess.term, &b, n)
-	if s.exited {
-		if len(b.buf) > 0 && b.buf[len(b.buf) - 1] != '\n' {
-			strings.write_byte(&b, '\n')
+		switch hl.read_last(s.sess, &b) {
+		case .None:
+		case .No_Marks:
+			core_viewer_fail(c, req, .Bad_Request, fmt.tprintf("session %d does not mark commands (OSC 133)", s.id))
+			return
+		case .No_Command:
+			core_viewer_fail(c, req, .Bad_Request, "no command has run yet")
+			return
 		}
-		fmt.sbprintf(&b, "[exited %d]\n", s.exit.code)
 	}
 	c.text = b.buf
 	core_reply_text(c, req)

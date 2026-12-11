@@ -18,7 +18,7 @@ test_tabs_palette_rows_secondary_subtitle :: proc(t: ^testing.T) {
 
 	sess := sess_feat.session_create({cols = 80, rows = 24}, 0, {})
 	defer sess_feat.session_destroy(sess)
-	hl.session_set_info(sess, 10, 10, true, 0, "claude", "/Users/dwlhm/project/term")
+	hl.session_set_info(sess, 10, 10, "claude", "/Users/dwlhm/project/term")
 
 	append(&app.mux.panes, mux_feat.Pane_Entry{id = 1, kind = .Terminal, session = sess})
 	defer delete(app.mux.panes)

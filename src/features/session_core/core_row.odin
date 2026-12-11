@@ -25,32 +25,32 @@ core_row_get :: proc(c: ^Core, s: ^Core_Session, title_buf: []u8) -> proto.Sessi
 	osc7 := hl.model_cwd_path(sess)
 	return {
 		id              = s.id,
-		state           = wire_state(s.sm.state),
-		source          = wire_source(s.sm.source),
-		suspect         = s.sm.suspect,
-		active          = s.sm.state == .Running || s.sm.state == .Blocked,
+		state           = s.sess.sm.state,
+		source          = s.sess.sm.source,
+		suspect         = s.sess.sm.suspect,
+		active          = s.sess.sm.state == .Running || s.sess.sm.state == .Blocked,
 		attached        = attached,
 		pid             = u32(max(sess.info.pid, 0)),
 		elapsed_s       = u32(max(i64(0), (c.clock.unix_ns / i64(time.Second)) - s.started_unix)) if s.started_unix > 0 else 0,
 		quiet_s         = u32(max(i64(0), c.clock.mono_ns - s.output_ns) / 1_000_000_000),
-		exit_code       = s.exit.code,
+		exit_code       = i32(hl.session_exit_code(s.sess)),
 		cols            = u16(sess.term.grid.col_count) if sess != nil else 0,
 		rows            = u16(sess.term.grid.row_count) if sess != nil else 0,
 		cmd_seq         = p.cmd_seq if p != nil else 0,
 		last_cmd_exit   = p.last_cmd_exit if p != nil else 0,
 		has_cmd_exit    = p.has_cmd_exit if p != nil else false,
-		finish_seq      = s.sm.finish_seq,
-		finish_status   = wire_finish(s.sm.last_finish_status),
-		has_finish_code = s.sm.has_finish_code,
-		finish_code     = s.sm.last_finish_code,
+		finish_seq      = s.sess.sm.finish_seq,
+		finish_status   = s.sess.sm.last_finish_status,
+		has_finish_code = s.sess.sm.has_finish_code,
+		finish_code     = s.sess.sm.last_finish_code,
 		name            = core_session_name(s),
 		process         = process,
 		command         = cmd,
 		cwd             = osc7 if len(osc7) > 0 else hl.session_process_cwd(sess),
 		title           = hl.session_resolve_title(sess, title_buf, c.home),
 		status          = extension.program_status_msg(&sess.program_status),
-		app             = extension.program_status_app(&s.sm.report),
-		kind            = extension.program_status_kind(&s.sm.report),
+		app             = extension.program_status_app(&s.sess.sm.report),
+		kind            = extension.program_status_kind(&s.sess.sm.report),
 		controller      = core_lease_owner(s),
 		controller_pass = s.lease.used && s.lease.pass,
 	}
@@ -93,7 +93,7 @@ core_list_request :: proc(c: ^Core, req: ^ipc.Request) {
 		return
 	}
 	for &s in c.sessions {
-		if !s.used || s.exited || s.proc_pending do continue
+		if !s.used || hl.session_exited(s.sess) || s.proc_pending do continue
 		s.proc_pending = true
 		core_holder_send(c, s.holder, proto.MSG_PROC_QUERY, s.id)
 	}

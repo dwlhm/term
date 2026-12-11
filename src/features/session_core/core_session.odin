@@ -21,12 +21,12 @@ core_session_find :: proc(c: ^Core, id: u32) -> ^Core_Session {
 _session_new :: proc(c: ^Core, id: u32, holder: int, size: proto.Size_Msg) -> ^Core_Session {
 	for &s in c.sessions {
 		if s.used do continue
-		s = {used = true, id = id, holder = holder, started_unix = (c.clock.unix_ns / i64(time.Second)), output_ns = c.clock.mono_ns, size = size, sm = hl.sm_init()}
+		s = {used = true, id = id, holder = holder, started_unix = (c.clock.unix_ns / i64(time.Second)), output_ns = c.clock.mono_ns, size = size}
 		pixel_cache_init(&s.px_cache)
 		core_block_init(&s.block, context.allocator)
 		s.link = {core = c, id = id}
 		s.sess = new(hl.Session)
-		hl.model_init(&s.sess.model, {cols = int(size.cols), rows = int(size.rows), xpixel = int(size.xpixel), ypixel = int(size.ypixel)}, id, {
+		hl.session_init(s.sess, {cols = int(size.cols), rows = int(size.rows), xpixel = int(size.xpixel), ypixel = int(size.ypixel)}, id, {
 			on_osc_133 = core_state_on_osc133, on_osc_7501 = core_state_on_osc7501,
 			on_e2e_pair = core_pair_on_key,
 			on_clear = core_link_on_clear, on_alt_screen = core_link_on_alt_screen,
@@ -41,7 +41,7 @@ _session_new :: proc(c: ^Core, id: u32, holder: int, size: proto.Size_Msg) -> ^C
 @(private = "file")
 _link_write :: proc(user: rawptr, data: []u8) {
 	l := (^Core_Link)(user)
-	if s := core_session_find(l.core, l.id); s != nil && !s.exited {
+	if s := core_session_find(l.core, l.id); s != nil && !hl.session_exited(s.sess) {
 		core_holder_send(l.core, s.holder, proto.MSG_INPUT, s.id, data)
 	}
 }
@@ -56,7 +56,7 @@ core_session_resize :: proc(c: ^Core, s: ^Core_Session, size: proto.Size_Msg) {
 
 @(private = "file")
 _holder_resize :: proc(c: ^Core, s: ^Core_Session, size: proto.Size_Msg) {
-	if s.exited do return
+	if hl.session_exited(s.sess) do return
 	b: [8]u8
 	w := codec.wire_writer(b[:])
 	proto.enc_size(&w, size)
@@ -135,10 +135,10 @@ core_session_adopt_tail :: proc(c: ^Core, s: ^Core_Session, tail: []u8) {
 	_ = terminal.terminal_consume_damage(&s.sess.term)
 	// A viewer can attach between WELCOME (empty screen) and this tail.
 	core_attach_repaint(c, s)
-	if exact && h != nil && h.handover && len(c.replies) > 0 && !s.exited {
+	if exact && h != nil && h.handover && len(c.replies) > 0 && !hl.session_exited(s.sess) {
 		core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, c.replies[:])
 	}
-	if s.exited || exact do return
+	if hl.session_exited(s.sess) || exact do return
 	size := proto.Size_Msg{cols = u16(s.sess.term.cols), rows = u16(s.sess.term.rows)}
 	nudge := size
 	nudge.rows = max(1, size.rows - 1)
@@ -161,16 +161,16 @@ core_session_output :: proc(c: ^Core, s: ^Core_Session, bytes: []u8) {
 	}
 	// A command starting or ending prints something: look at the foreground once it settles.
 	s.output_ns = c.clock.mono_ns
-	s.gen += 1
+	s.sess.gen += 1
 	s.settle_due_ns = s.output_ns + CORE_SETTLE_MS * 1_000_000
 	core_state_schedule_settle(s, s.output_ns)
 	edges := core_shell_edges(s)
 	if edges.prompted || s.sess.term.parser.prompt_state == .Prompt {
-		s.prompt_gen = s.gen
+		s.sess.prompt_gen = s.sess.gen
 	}
 	if u8(s.sess.program_status.state) != s.last_status_state {
 		s.last_status_state = u8(s.sess.program_status.state)
-		s.status_gen = s.gen
+		s.sess.status_gen = s.sess.gen
 	}
 	core_watch_output(c, s, edges)
 	core_row_changed(c, s)
@@ -182,7 +182,7 @@ core_settle_due :: proc(c: ^Core, now: i64) {
 	for &s in c.sessions {
 		if !s.used || s.settle_due_ns == 0 || now < s.settle_due_ns do continue
 		s.settle_due_ns = 0
-		if s.exited || s.proc_pending do continue
+		if hl.session_exited(s.sess) || s.proc_pending do continue
 		s.proc_pending = true
 		core_holder_send(c, s.holder, proto.MSG_PROC_QUERY, s.id)
 	}
@@ -195,9 +195,8 @@ core_session_spawned :: proc(c: ^Core, s: ^Core_Session, pid: i32, started_unix:
 }
 
 core_session_exited :: proc(c: ^Core, s: ^Core_Session, exit: proto.Exit_Msg, reason: string) {
-	if s.exited do return
-	s.exited, s.exit = true, exit
-	s.sess.info.alive, s.sess.info.exit_code = false, int(exit.code)
+	if hl.session_exited(s.sess) do return
+	s.sess.exit = exit
 	core_pair_cancel(c, s)
 	core_state_on_exit(c, s)
 	core_holder_send(c, s.holder, proto.MSG_RELEASE, s.id)
@@ -214,7 +213,7 @@ core_session_exited :: proc(c: ^Core, s: ^Core_Session, exit: proto.Exit_Msg, re
 
 core_session_proc_info :: proc(c: ^Core, s: ^Core_Session, info: proto.Proc_Info_Msg) {
 	s.proc_pending = false
-	hl.session_set_info(s.sess, s.sess.info.pid, info.pgid, s.sess.info.alive, s.sess.info.exit_code, info.name, info.cwd)
+	hl.session_set_info(s.sess, s.sess.info.pid, info.pgid, info.name, info.cwd)
 	core_state_on_proc_info(c, s, info)
 	core_row_changed(c, s)
 }
@@ -223,7 +222,7 @@ core_session_proc_info :: proc(c: ^Core, s: ^Core_Session, info: proto.Proc_Info
 // and forgets the session.
 core_session_kill :: proc(c: ^Core, s: ^Core_Session) {
 	hup := _i32_bytes(i32(posix.Signal.SIGHUP))
-	if !s.exited do core_holder_send(c, s.holder, proto.MSG_SIGNAL, s.id, hup[:])
+	if !hl.session_exited(s.sess) do core_holder_send(c, s.holder, proto.MSG_SIGNAL, s.id, hup[:])
 	core_holder_send(c, s.holder, proto.MSG_RELEASE, s.id)
 	core_pair_cancel(c, s)
 	core_stitch_abort(c, s)
@@ -243,11 +242,9 @@ core_session_free :: proc(c: ^Core, s: ^Core_Session) {
 	pixel_cache_clear(&s.px_cache)
 	core_stitch_free(s)
 	delete(s.lease.held) // a lease still open when the session goes
-	for r in s.ref_table do delete(r.text)
-	delete(s.ref_table)
 	core_block_destroy(&s.block)
 	if s.sess != nil {
-		hl.model_destroy(s.sess)
+		hl.session_destroy(s.sess)
 		free(s.sess)
 	}
 	s^ = {}

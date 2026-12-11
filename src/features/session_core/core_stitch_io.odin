@@ -66,7 +66,7 @@ _stitch_write_page :: proc(b: ^strings.Builder, page: ^Stitch_Page) {
 
 @(private)
 _stitch_input :: proc(c: ^Core, s: ^Core_Session, bytes: []u8) {
-	if len(bytes) == 0 || s.exited do return
+	if len(bytes) == 0 || hl.session_exited(s.sess) do return
 	core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, bytes)
 }
 

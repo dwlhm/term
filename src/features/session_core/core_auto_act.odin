@@ -34,8 +34,8 @@ core_viewer_act :: proc(c: ^Core, req: ^ipc.Request) {
 		return
 	}
 
-	gen := s.gen
-	s.input_gen = gen
+	gen := s.sess.gen
+	s.sess.input_gen = gen
 	core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, c.act[:])
 	w := codec.wire_writer(c.msg)
 	codec.ww_u32(&w, s.id)
@@ -53,7 +53,7 @@ _act_validate :: proc(
 		core_viewer_fail(c, req, .Not_Found, "no such session")
 		return false
 	}
-	if s.exited {
+	if hl.session_exited(s.sess) {
 		core_viewer_fail(c, req, .Exited, "session has exited")
 		return false
 	}
