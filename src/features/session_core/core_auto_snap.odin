@@ -15,7 +15,7 @@ core_viewer_snapshot :: proc(c: ^Core, req: ^ipc.Request) {
 	s := _target(c, req, m.id, false)
 	if s == nil do return
 	if s.stitch != nil && s.stitch.active {
-		core_viewer_fail(c, req, .Busy, "a read is scrolling this session")
+		core_viewer_fail(c, req, .Busy, CORE_STITCH_BUSY)
 		return
 	}
 	defer free_all(context.temp_allocator)

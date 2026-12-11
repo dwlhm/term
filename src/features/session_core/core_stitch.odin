@@ -139,6 +139,9 @@ core_stitch_due_ns :: proc(s: ^Core_Session) -> i64 {
 	return (due if due < st.deadline_ns else st.deadline_ns)
 }
 
+// CORE_STITCH_BUSY: why input and snapshots wait while a stitch runs.
+CORE_STITCH_BUSY :: "a read is scrolling this session"
+
 // core_stitch_hold takes viewer input while a stitch runs. false = not
 // stitching (the caller forwards the bytes).
 core_stitch_hold :: proc(s: ^Core_Session, bytes: []u8) -> bool {

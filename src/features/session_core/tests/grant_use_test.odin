@@ -1,53 +1,21 @@
 package feature_session_core_tests
 
-import "core:sync"
 import "core:sys/posix"
 import "core:testing"
-import "core:thread"
 import "core:time"
 import core ".."
 import proto "../../../../packages/session_wire"
-import rt "../../session_runtime"
 import ss "../../../../packages/state_sync"
 import ipc "../../../../packages/ipc"
 import pi "../../../platform/procinfo"
 import codec "../../../../packages/ipc/codec"
-
-@(private = "file")
-_open_viewer :: proc(r: ^Rig) -> (int, ^core.Core_Viewer) {
-	i := r.n
-	r.n += 1
-	Open :: struct { c: ^ipc.Client, err: ipc.Error, done: bool }
-	o := Open{c = &r.peers[i]}
-	th := thread.create_and_start_with_poly_data(&o, proc(o: ^Open) {
-		o.err = rt.session_open(o.c, .Viewer, false)
-		sync.atomic_store(&o.done, true)
-	})
-	for !sync.atomic_load(&o.done) do rig_pump(r)
-	thread.join(th); thread.destroy(th)
-	return i, &r.c.viewers[i]
-}
-
-@(private = "file")
-_send_req :: proc(r: ^Rig, cli: ^ipc.Client, kind: u8, payload: []u8) -> (bool, u8) {
-	tk, err := ipc.client_start(cli, kind, payload)
-	if err.kind != .None do return false, 0
-	for {
-		rig_pump(r)
-		ev, perr := ipc.client_poll(cli, 50 * time.Millisecond)
-		if la, ok := ev.(ipc.Late_Answer); ok && la.ticket == tk {
-			return la.err.kind == .None, la.err.code
-		}
-		if perr.kind != .None && perr.kind != .Timeout do return false, 0
-	}
-}
 
 @(test)
 test_grant_use_spawn_max :: proc(t: ^testing.T) {
 	r: Rig
 	testing.expect(t, rig_make(&r), "rig make")
 	defer rig_destroy(&r)
-	i, v := _open_viewer(&r)
+	i, v := rig_open(&r)
 	v.contract = {}
 	v.contract.spawn = {
 		omitted = false,
@@ -60,11 +28,11 @@ test_grant_use_spawn_max :: proc(t: ^testing.T) {
 	proto.enc_spawn(&w_sp, &spec)
 	payload := codec.wire_bytes_written(&w_sp)
 
-	ok1, code1 := _send_req(&r, &r.peers[i], proto.MSG_CREATE, payload)
+	ok1, code1 := rig_request(&r, &r.peers[i], proto.MSG_CREATE, payload)
 	testing.expect(t, !ok1 && code1 == u8(proto.Fail_Code.Spawn_Failed), "first spawn passed grant check (failed later at spawn runner)")
 	testing.expect(t, v.used_counts[.Spawn] == 1, "used_counts[.Spawn] is 1")
 
-	ok2, code2 := _send_req(&r, &r.peers[i], proto.MSG_CREATE, payload)
+	ok2, code2 := rig_request(&r, &r.peers[i], proto.MSG_CREATE, payload)
 	testing.expect(t, !ok2 && code2 == u8(proto.Fail_Code.Forbidden), "second spawn Forbidden under max=1")
 	testing.expect(t, v.used_counts[.Spawn] == 1, "rejected request does not consume grant use")
 }
@@ -74,7 +42,7 @@ test_grant_use_expiry_once :: proc(t: ^testing.T) {
 	r: Rig
 	testing.expect(t, rig_make(&r), "rig make")
 	defer rig_destroy(&r)
-	i, v := _open_viewer(&r)
+	i, v := rig_open(&r)
 	v.contract = {}
 	v.contract.act = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Once, local_only = true}}}
 	v.contract.observe = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, local_only = true}}}
@@ -84,18 +52,18 @@ test_grant_use_expiry_once :: proc(t: ^testing.T) {
 	codec.ww_u32(&w_send, 1)
 	send_payload := codec.wire_bytes_written(&w_send)
 
-	ok1, _ := _send_req(&r, &r.peers[i], proto.MSG_SEND, send_payload)
+	ok1, _ := rig_request(&r, &r.peers[i], proto.MSG_SEND, send_payload)
 	testing.expect(t, ok1, "first MSG_SEND allowed under once")
 	testing.expect(t, v.used_counts[.Act] == 1, "used_counts[.Act] is 1")
 
-	ok2, code2 := _send_req(&r, &r.peers[i], proto.MSG_SEND, send_payload)
+	ok2, code2 := rig_request(&r, &r.peers[i], proto.MSG_SEND, send_payload)
 	testing.expect(t, !ok2 && code2 == u8(proto.Fail_Code.Forbidden), "second MSG_SEND Forbidden under once")
 	testing.expect(t, v.used_counts[.Act] == 1, "used_counts[.Act] stays 1 after rejection")
 
 	b_read: [16]u8
 	w_read := codec.wire_writer(b_read[:])
 	proto.enc_read_req(&w_read, {id = 1})
-	ok_obs, _ := _send_req(&r, &r.peers[i], proto.MSG_READ, codec.wire_bytes_written(&w_read))
+	ok_obs, _ := rig_request(&r, &r.peers[i], proto.MSG_READ, codec.wire_bytes_written(&w_read))
 	testing.expect(t, ok_obs, "observe class unaffected by act once expiry")
 	testing.expect(t, v.used_counts[.Observe] == 1, "used_counts[.Observe] is 1")
 }
@@ -105,7 +73,7 @@ test_grant_use_instance_and_reset :: proc(t: ^testing.T) {
 	r: Rig
 	testing.expect(t, rig_make(&r), "rig make")
 	defer rig_destroy(&r)
-	i, v := _open_viewer(&r)
+	i, v := rig_open(&r)
 	v.contract = {}
 	v.contract.act = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Instance, local_only = true}}}
 
@@ -114,8 +82,8 @@ test_grant_use_instance_and_reset :: proc(t: ^testing.T) {
 	codec.ww_u32(&w_send, 1)
 	send_payload := codec.wire_bytes_written(&w_send)
 
-	ok1, _ := _send_req(&r, &r.peers[i], proto.MSG_SEND, send_payload)
-	ok2, _ := _send_req(&r, &r.peers[i], proto.MSG_SEND, send_payload)
+	ok1, _ := rig_request(&r, &r.peers[i], proto.MSG_SEND, send_payload)
+	ok2, _ := rig_request(&r, &r.peers[i], proto.MSG_SEND, send_payload)
 	testing.expect(t, ok1 && ok2, "instance allows repeated uses")
 	testing.expect(t, v.used_counts[.Act] == 2, "used_counts[.Act] is 2")
 
@@ -124,7 +92,7 @@ test_grant_use_instance_and_reset :: proc(t: ^testing.T) {
 	for v.used do rig_pump(&r)
 	testing.expect(t, !v.used, "viewer dropped")
 	r.n -= 1
-	i_new, v_new := _open_viewer(&r)
+	i_new, v_new := rig_open(&r)
 	testing.expect(t, i_new == 0 && v_new.used, "slot reused")
 	for cls in proto.Grant_Class do testing.expectf(t, v_new.used_counts[cls] == 0, "count for %v is 0", cls)
 }
@@ -134,7 +102,7 @@ test_attach_channel_grant_use :: proc(t: ^testing.T) {
 	r: Rig
 	testing.expect(t, rig_make(&r), "rig make")
 	defer rig_destroy(&r)
-	i0, v0 := _open_viewer(&r)
+	i0, v0 := rig_open(&r)
 	s := r.s
 	v0.contract = {}
 	v0.contract.act = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Once, local_only = true}}}
@@ -179,7 +147,7 @@ test_attach_channel_duration_expiry :: proc(t: ^testing.T) {
 	r: Rig
 	testing.expect(t, rig_make(&r), "rig make")
 	defer rig_destroy(&r)
-	i0, v0 := _open_viewer(&r)
+	i0, v0 := rig_open(&r)
 	s := r.s
 	v0.contract = {}
 	v0.contract.act = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, duration = 100 * time.Millisecond, local_only = true}}}
@@ -212,8 +180,8 @@ test_grant_uses_are_counted_per_guest_not_per_connection :: proc(t: ^testing.T) 
 	r: Rig
 	testing.expect(t, rig_make(&r), "rig make")
 	defer rig_destroy(&r)
-	i, v1 := _open_viewer(&r)
-	j, v2 := _open_viewer(&r)
+	i, v1 := rig_open(&r)
+	j, v2 := rig_open(&r)
 	self := i32(posix.getpid())
 	_, start_ns, _ := pi.proc_info(self)
 	k := proto.Contract{
@@ -234,8 +202,8 @@ test_grant_uses_are_counted_per_guest_not_per_connection :: proc(t: ^testing.T) 
 	w := codec.wire_writer(b[:])
 	proto.enc_spawn(&w, &spec)
 	payload := codec.wire_bytes_written(&w)
-	_, code1 := _send_req(&r, &r.peers[i], proto.MSG_CREATE, payload)
+	_, code1 := rig_request(&r, &r.peers[i], proto.MSG_CREATE, payload)
 	testing.expect(t, code1 != u8(proto.Fail_Code.Forbidden), "the first link spends the guest's one spawn")
-	_, code2 := _send_req(&r, &r.peers[j], proto.MSG_CREATE, payload)
+	_, code2 := rig_request(&r, &r.peers[j], proto.MSG_CREATE, payload)
 	testing.expect_value(t, proto.Fail_Code(code2), proto.Fail_Code.Forbidden)
 }

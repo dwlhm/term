@@ -68,21 +68,9 @@ rig_pump :: proc(r: ^Rig) {
 }
 
 // rig_attach links one more raw-stream reader to session 1; its index.
-// The client opens on a thread of its own: its HELLO needs the core's rounds.
 rig_attach :: proc(r: ^Rig) -> int {
-	if r.n == RIG_VIEWERS do return -1
-	i := r.n
-	r.n += 1
-	Open :: struct { c: ^ipc.Client, err: ipc.Error, done: bool }
-	o := Open{c = &r.peers[i]}
-	th := thread.create_and_start_with_poly_data(&o, proc(o: ^Open) {
-		o.err = rt.session_open(o.c, .Viewer, false)
-		sync.atomic_store(&o.done, true)
-	})
-	for !sync.atomic_load(&o.done) do rig_pump(r)
-	thread.join(th)
-	thread.destroy(th)
-	if o.err.kind != .None do return -1
+	i, v := rig_open(r)
+	if v == nil do return -1
 	b: [64]u8
 	w := codec.wire_writer(b[:])
 	proto.enc_attach(&w, {id = 1, size = {cols = 80, rows = 24}, caps = transmute(u64)ss.Caps{.Raw_Stream}})
@@ -94,6 +82,41 @@ rig_attach :: proc(r: ^Rig) -> int {
 		if perr.kind != .None && perr.kind != .Timeout do return -1
 	}
 	return -1
+}
+
+// rig_open connects one more viewer (no attach): its peer index and its
+// Core_Viewer (nil = none: every peer is used, or it could not connect).
+// The client opens on a thread of its own: its HELLO needs the core's rounds.
+rig_open :: proc(r: ^Rig) -> (int, ^core.Core_Viewer) {
+	if r.n == RIG_VIEWERS do return -1, nil
+	i := r.n
+	r.n += 1
+	Open :: struct { c: ^ipc.Client, err: ipc.Error, done: bool }
+	o := Open{c = &r.peers[i]}
+	th := thread.create_and_start_with_poly_data(&o, proc(o: ^Open) {
+		o.err = rt.session_open(o.c, .Viewer, false)
+		sync.atomic_store(&o.done, true)
+	})
+	for !sync.atomic_load(&o.done) do rig_pump(r)
+	thread.join(th)
+	thread.destroy(th)
+	if o.err.kind != .None do return -1, nil
+	return i, &r.c.viewers[i]
+}
+
+// rig_request sends one request on cli and runs core rounds until its
+// answer: true = OK, else the FAIL code.
+rig_request :: proc(r: ^Rig, cli: ^ipc.Client, kind: u8, payload: []u8) -> (bool, u8) {
+	tk, err := ipc.client_start(cli, kind, payload)
+	if err.kind != .None do return false, 0
+	for {
+		rig_pump(r)
+		ev, perr := ipc.client_poll(cli, 50 * time.Millisecond)
+		if la, ok := ev.(ipc.Late_Answer); ok && la.ticket == tk {
+			return la.err.kind == .None, la.err.code
+		}
+		if perr.kind != .None && perr.kind != .Timeout do return false, 0
+	}
 }
 
 rig_destroy :: proc(r: ^Rig) {

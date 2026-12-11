@@ -51,8 +51,8 @@ core_row_get :: proc(c: ^Core, s: ^Core_Session, title_buf: []u8) -> proto.Sessi
 		status          = extension.program_status_msg(&sess.program_status),
 		app             = extension.program_status_app(&s.sess.sm.report),
 		kind            = extension.program_status_kind(&s.sess.sm.report),
-		controller      = core_lease_owner(s),
-		controller_pass = s.lease.used && s.lease.pass,
+		controller      = hl.lease_owner_name(s.sess),
+		controller_pass = hl.lease_passes(s.sess),
 	}
 }
 

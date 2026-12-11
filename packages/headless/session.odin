@@ -3,7 +3,8 @@ package headless
 // Session: one session as headless keeps it: its terminal model, the
 // process facts its holder reports, how its program ended, its state
 // (FM-2), the screen generations a reader waits on, the element refs it
-// handed out, and the command it was started with. A viewer's mirror holds
+// handed out, the client that leases its input, and the command it was
+// started with. A viewer's mirror holds
 // one too, filled from the core's rows.
 
 import "base:runtime"
@@ -46,6 +47,7 @@ Session :: struct {
 	prompt_gen:  u64, // gen when an OSC 133 prompt last appeared
 	status_gen:  u64, // gen when the OSC 7501 status last changed
 	refs:        [dynamic]Element_Ref,
+	lease:       Lease, // a client holding its input (lease.odin)
 	next_ref:    u32, // the next @eN (0 = none handed out yet: starts at 1)
 	command_buf: [COMMAND_MAX]u8,
 	command_len: int,
@@ -57,11 +59,13 @@ session_init :: proc(s: ^Session, size: Model_Size, id: u32, hooks: Model_Hooks,
 	model_init(&s.model, size, id, hooks, media, allocator)
 	s.sm = sm_init()
 	s.refs = make([dynamic]Element_Ref, allocator)
+	s.lease.held = make([dynamic]u8, allocator)
 }
 
 session_destroy :: proc(s: ^Session) {
 	for r in s.refs do delete(r.text, s.refs.allocator)
 	delete(s.refs)
+	delete(s.lease.held)
 	model_destroy(&s.model)
 }
 

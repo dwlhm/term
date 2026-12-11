@@ -10,6 +10,7 @@ import rt "../../session_runtime"
 import ss "../../../../packages/state_sync"
 import wire "../../../../packages/state_sync/wire"
 import ipc "../../../../packages/ipc"
+import hl "../../../../packages/headless"
 import codec "../../../../packages/ipc/codec"
 
 @(test)
@@ -83,10 +84,12 @@ test_attach_contract_permissions :: proc(t: ^testing.T) {
 	testing.expect(t, a.observe, "a.observe must be true for observe-only contract")
 
 	// Takeover and direct MSG_V_RESIZE ignored under observer contract
-	s.lease = {used = true, owner_len = copy(s.lease.owner_buf[:], "test_lease")}
+	lessee := r.c.next_client // an id no viewer gets
+	r.c.next_client += 1
+	testing.expect(t, hl.lease_acquire(s.sess, lessee, "test_lease") == .None, "leased")
 	f_takeover := ipc.Stream_Input{peer = a.peer, channel = a.channel, kind = proto.MSG_V_TAKEOVER}
 	core.core_attach_input(r.c, f_takeover)
-	testing.expect(t, s.lease.used, "observer cannot takeover lease")
+	testing.expect(t, hl.lease_held(s.sess), "observer cannot takeover lease")
 
 	s.size = {cols = 80, rows = 24}
 	a.size = {cols = 80, rows = 24}
@@ -107,7 +110,7 @@ test_attach_contract_permissions :: proc(t: ^testing.T) {
 	// Contract currently only has observe rule, act is omitted
 	testing.expect(t, !core.core_attach_allows(r.c, s, a, .Act), "act not allowed in contract")
 	core.core_sync_input(r.c, s, a, f_event)
-	testing.expectf(t, len(s.lease.held) == 0, "observe-only contract cannot type even if a.observe=false (held: %d)", len(s.lease.held))
+	testing.expectf(t, len(s.sess.lease.held) == 0, "observe-only contract cannot type even if a.observe=false (held: %d)", len(s.sess.lease.held))
 
 	// Now grant act contract
 	v.contract.act = {
@@ -116,11 +119,11 @@ test_attach_contract_permissions :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, core.core_attach_allows(r.c, s, a, .Act), "act now allowed in contract")
 	core.core_sync_input(r.c, s, a, f_event)
-	testing.expectf(t, len(s.lease.held) > 0, "act contract can type (held: %d)", len(s.lease.held))
+	testing.expectf(t, len(s.sess.lease.held) > 0, "act contract can type (held: %d)", len(s.sess.lease.held))
 
 	// Takeover should succeed now under act
 	core.core_attach_input(r.c, f_takeover)
-	testing.expect(t, !s.lease.used, "act contract can takeover lease")
+	testing.expect(t, !hl.lease_held(s.sess), "act contract can takeover lease")
 
 	// (3) test ss.Resize_Input lewat V_EVENT ditolak tanpa shape
 	msg_resize := make([dynamic]u8, context.temp_allocator)

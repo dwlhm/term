@@ -6,12 +6,14 @@ package feature_session_core
 
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
+import hl "../../../packages/headless"
 
 // Core_Viewer: one peer of the session Server (a window or a CLI), from
 // Peer_Joined to Peer_Left. Requests it left open answer nobody.
 Core_Viewer :: struct {
 	used:       bool,
 	peer:       ipc.Peer,
+	client:     hl.Client_Id, // who it is to packages/headless (leases)
 	role:       proto.Stream_Role,
 	contract:   proto.Contract,
 	guest_kind: proto.Guest_Kind,
@@ -67,7 +69,9 @@ _viewer_join :: proc(c: ^Core, peer: ipc.Peer, role: proto.Stream_Role, pid: i32
 			granted_at = c.clock.mono_ns,
 			active_ns  = c.clock.mono_ns,
 			pid        = pid,
+			client     = c.next_client,
 		}
+		c.next_client += 1
 		guests := core_guest_count(&c.guests)
 		defer if core_guest_count(&c.guests) != guests do c.state_dirty = true // the join swept some
 		if core_guest_join(&c.guests, &v) == .Untraceable {
@@ -87,6 +91,7 @@ _viewer_drop :: proc(c: ^Core, peer: ipc.Peer) {
 	v := core_viewer_of(c, peer)
 	if v == nil do return
 	was_viewer := v.role == .Viewer
+	client := v.client
 	v^ = {}
 	if v_idx >= 0 do core_block_sub_viewer_drop(c, v_idx)
 	for &s in c.sessions {
@@ -96,7 +101,7 @@ _viewer_drop :: proc(c: ^Core, peer: ipc.Peer) {
 	for &l in c.lists do if l.used && l.req.peer == peer do l = {}
 	core_watchers_cancel_viewer(c, peer)
 	core_settles_cancel_viewer(c, peer)
-	core_leases_viewer_gone(c, peer)
+	core_leases_client_gone(c, client)
 	if c.owned && was_viewer && !_any_viewer(c) do for &s in c.sessions do if s.used do core_session_kill(c, &s)
 }
 

@@ -36,7 +36,8 @@ core_viewer_shutdown :: proc(c: ^Core, req: ^ipc.Request) {
 	core_request_shutdown()
 }
 
-// core_send_input is the one path from the core to a session's input PTY.
+// core_send_input types what the core itself writes (a notify line) into a
+// session's program: no client sends it, so no lease holds it back.
 core_send_input :: proc(c: ^Core, s: ^Core_Session, bytes: []u8) {
 	s.sess.input_gen = s.sess.gen
 	core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, bytes)
@@ -46,10 +47,37 @@ core_send_input :: proc(c: ^Core, s: ^Core_Session, bytes: []u8) {
 core_viewer_send :: proc(c: ^Core, req: ^ipc.Request) {
 	m: proto.Send_Request
 	if !ipc.request_decode(req, &m, proto.dec_send_req) do return
-	s := _target(c, req, m.id, true)
-	if s == nil || core_lease_fail(c, s, req) do return
-	core_send_input(c, s, m.bytes)
+	s := core_session_find(c, m.id)
+	if !core_input_allowed(c, req, s) do return
+	clear(&c.to_pty)
+	err := hl.send(s.sess, core_client_of(c, req.peer), m.bytes, &c.to_pty)
+	assert(err == .None, "core_input_allowed checked it")
+	core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, c.to_pty[:])
 	_ok(c, req)
+}
+
+// core_input_allowed answers FAIL when req may not type into s now: no such
+// session, its program ended, another client leases it (hl.send_check), or a
+// read is scrolling it (its keys would land between the read's).
+core_input_allowed :: proc(c: ^Core, req: ^ipc.Request, s: ^Core_Session) -> bool {
+	if s == nil {
+		core_viewer_fail(c, req, .Not_Found, "no such session")
+		return false
+	}
+	switch hl.send_check(s.sess, core_client_of(c, req.peer)) {
+	case .None:
+	case .Exited:
+		core_viewer_fail(c, req, .Exited, "session has exited")
+		return false
+	case .Busy:
+		_ = core_lease_fail(c, s, req)
+		return false
+	}
+	if s.stitch != nil && s.stitch.active {
+		core_viewer_fail(c, req, .Busy, CORE_STITCH_BUSY)
+		return false
+	}
+	return true
 }
 
 // core_viewer_signal: the holder delivers it like ^C, to the foreground group.

@@ -29,3 +29,23 @@ SMT-LIB script.
 What it does not cover: list lengths past 3 entries, and the bound a kept
 contract must stay within (`contract_keep` refuses lists longer than
 `NARROW_MAX_SESSIONS`; `session_proto/tests/bound_test.odin` checks that).
+
+## `headless/`: the lease law H3 (explicit-state)
+
+`make formal-headless` (Python only) enumerates every state reachable in 8
+steps from connections opening, leasing, releasing, sending, closing, the
+engine handling their `client_gone`, and the program ending, over a
+transliteration of `packages/headless/lease.odin` and of how term-core hands
+out `Client_Id`s (`Core.next_client`).
+
+| Check | Property | Mutant that must break it |
+|---|---|---|
+| H3a | a send is accepted only from the connection that took the lease | `no_busy` (`lease_blocks` never blocks), `reuse_id` (an id given again once its connection closes) |
+| H3b | once `client_gone` for the holder is handled, the lease is free | `no_gone` (`lease_client_gone` keeps it) |
+
+`packages/headless/tests/lease_test.odin` checks the same law against the
+code itself, every sequence of 5 steps by two clients.
+
+What it does not cover: more than 3 connections, ids past 2^32 joins
+(`next_client` wraps), and the holder side (what reaches the PTY: law H2,
+`packages/headless/tests/send_test.odin`).

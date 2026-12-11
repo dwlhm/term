@@ -241,7 +241,6 @@ core_session_free :: proc(c: ^Core, s: ^Core_Session) {
 	for &a in s.attaches do core_sync_release(&a)
 	pixel_cache_clear(&s.px_cache)
 	core_stitch_free(s)
-	delete(s.lease.held) // a lease still open when the session goes
 	core_block_destroy(&s.block)
 	if s.sess != nil {
 		hl.session_destroy(s.sess)

@@ -85,7 +85,6 @@ Core_Session :: struct {
 	last_cmd_seq:      u32,
 	output_ns:         i64, // when its program last printed (or the session began)
 	last_sigint_ns:    i64, // last SIGINT sent (cancel throttle C7)
-	lease:             Core_Lease, // an automation holding its input (core_auto_lease.odin)
 	pair:              Core_Pairing, // one in-flight E2E pairing (core_pair.odin)
 	name_buf:          [CORE_SESSION_NAME_MAX]u8,
 	name_len:          int,
@@ -123,6 +122,7 @@ Core :: struct {
 	build:       string,
 	srv:         ipc.Server, // the session link: core.sock
 	next_id:     u32,
+	next_client: hl.Client_Id, // the next viewer's Client_Id: never handed out twice (2^32 joins before one could repeat)
 	empty_since: i64,
 	grace_ns:    i64, // in effect: the start grace until anything was served, then idle_ns
 	idle_ns:     i64, // TERM_CORE_GRACE_MS: how long the core stays once it is empty again
@@ -142,6 +142,7 @@ Core :: struct {
 	paint:       [dynamic]u8,
 	text:        [dynamic]u8, // MSG_READ answer, MSG_SNAPSHOT row text
 	act:         [dynamic]u8, // one MSG_ACT's encoded input
+	to_pty:      [dynamic]u8, // one request's input for a session's program (hl.send)
 	frame_out:   [dynamic]u8, // one encoded state-sync frame
 	frame_arena: virtual.Arena, // one frame being built; freed after it is encoded
 	msg:         []u8, // one encoded payload
@@ -165,6 +166,7 @@ core_new :: proc() -> ^Core {
 	c := new(Core)
 	c.build = rt.build_id(c.build_buf[:])
 	c.next_id = 1
+	c.next_client = hl.NO_CLIENT + 1
 	// The override shortens only the idle exit: the first viewer always gets the
 	// full start grace, however slowly a loaded machine schedules it.
 	c.idle_ns = _grace_ms() * 1_000_000
@@ -220,6 +222,7 @@ core_destroy :: proc(c: ^Core) {
 	delete(c.paint)
 	delete(c.text)
 	delete(c.act)
+	delete(c.to_pty)
 	delete(c.frame_out)
 	virtual.arena_destroy(&c.frame_arena)
 	delete(c.msg)

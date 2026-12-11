@@ -17,7 +17,7 @@ core_viewer_act :: proc(c: ^Core, req: ^ipc.Request) {
 	m: proto.Act_Request
 	if !ipc.request_decode(req, &m, proto.dec_act) do return
 	s := core_session_find(c, m.id)
-	if !_act_validate(c, req, s) do return
+	if !core_input_allowed(c, req, s) do return
 
 	clear(&c.act)
 	code: proto.Fail_Code
@@ -34,35 +34,14 @@ core_viewer_act :: proc(c: ^Core, req: ^ipc.Request) {
 		return
 	}
 
-	gen := s.sess.gen
-	s.sess.input_gen = gen
-	core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, c.act[:])
+	clear(&c.to_pty)
+	err := hl.send(s.sess, core_client_of(c, req.peer), c.act[:], &c.to_pty)
+	assert(err == .None, "core_input_allowed checked it")
+	core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, c.to_pty[:])
 	w := codec.wire_writer(c.msg)
 	codec.ww_u32(&w, s.id)
-	codec.ww_u64(&w, gen)
+	codec.ww_u64(&w, s.sess.input_gen)
 	ipc.reply(&c.srv, req^, codec.wire_bytes_written(&w))
-}
-
-@(private = "file")
-_act_validate :: proc(
-	c: ^Core,
-	req: ^ipc.Request,
-	s: ^Core_Session,
-) -> bool {
-	if s == nil {
-		core_viewer_fail(c, req, .Not_Found, "no such session")
-		return false
-	}
-	if hl.session_exited(s.sess) {
-		core_viewer_fail(c, req, .Exited, "session has exited")
-		return false
-	}
-	if core_lease_fail(c, s, req) do return false
-	if s.stitch != nil && s.stitch.active {
-		core_viewer_fail(c, req, .Busy, "a read is scrolling this session")
-		return false
-	}
-	return true
 }
 
 @(private = "file")
