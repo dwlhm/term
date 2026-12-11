@@ -50,7 +50,7 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all headless termd termctl test-cli lua test-version test-conformance conformance-esctest test-contrib test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-e2e-crypto test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless laws check-headless-symbols test-decimal
+.PHONY: all headless termd termctl test-cli lua test-version test-conformance conformance-esctest test-contrib test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-e2e-crypto test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless laws check-headless-symbols check-termd-status check-termctl-exit-codes test-decimal
 
 all: term harness-features harness-render-terminal harness-composer
 
@@ -435,6 +435,14 @@ formal:
 # W5: the headless binaries carry no GUI library symbol (nm).
 check-headless-symbols: headless
 	sh scripts/check_headless_symbols.sh $(OUT_DIR)/termd $(OUT_DIR)/termctl
+
+# D4: termd status starts no core (the real binary, with its helpers).
+check-termd-status: termd
+	sh scripts/check_termd_status.sh $(OUT_DIR)/termd
+
+# C4: each termctl exit code from its condition (the real binary, a sandbox session dir).
+check-termctl-exit-codes: headless
+	sh scripts/check_termctl_exit_codes.sh $(OUT_DIR)/termctl
 
 # Spec laws done/total per tab (docs/laws.tsv: test + the commit that saw it red).
 laws:

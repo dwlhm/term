@@ -38,15 +38,15 @@ history	B2 Eviction	packages/history/tests::test_limits_drop_oldest	this
 history	B3 Stable id	packages/history/tests::test_query_nth_by_id_list	this
 history	B4 Total ingest	packages/history/tests::test_b1_b4_random_events_keep_the_budget	ab0fe6c
 history	B5 Pure	packages/history/tests::test_b5_package_is_pure	this
-termd	D1 Owner-only	-	-
-termd	D2 Auth asymmetry	-	-
+termd	D1 Owner-only	-	-	a held test needs a second uid (run as root, setuid nobody); a test-only owner knob on the uid check was refused
+termd	D2 Auth asymmetry	src/app/cli::test_grant_allow_writes_contract_after_auth	this	remove, revoke and kick take no auth at all (test_grant_remove_without_auth)
 termd	D3 Recheck on use	src/features/session_core/tests::test_narrowing_away_a_session_closes_its_attach	this
-termd	D4 Status spawns nothing	src/app/cli::test_termd_status_no_server_never_spawns	-	vacuous: the test binary has no core helper, so a status that starts the core still creates no socket
+termd	D4 Status spawns nothing	make::check-termd-status	this	the real termd with its helpers
 termd	D5 Closed grant classes	src/features/program/tests::test_message_class_is_refused	this
 termctl	C1 Location transparency	-	-
 termctl	C2 Non-destructive read	-	-	held below the socket by headless H1
 termctl	C3 Atomic send	-	-	held below the socket by headless H2
-termctl	C4 Exit codes	-	-
+termctl	C4 Exit codes	make::check-termctl-exit-codes	this	the real termctl in a sandbox session dir
 termctl	C5 Headless	make::check-headless-symbols	913d831	red: the same check on bin/term
 term	T1 Optional	src/tests::test_headless_binaries_reach_no_gui	-
 term	T2 Local ctl.sock	-	-
