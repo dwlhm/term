@@ -7,7 +7,7 @@ import "core:strings"
 import "core:testing"
 import "core:time"
 import proto "../../../../packages/session_wire"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 @(test)
 test_RD1_plain_read_trimmed :: proc(t: ^testing.T) {
@@ -27,9 +27,9 @@ test_RD1_plain_read_trimmed :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	b: [16]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_read_req(&w, {id = id, history = 0})
-	cli_send(&conn, proto.MSG_READ, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_READ, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_TEXT, 3000)
 	testing.expect(t, got, "MSG_READ returns MSG_TEXT")
 	text := string(f.payload)
@@ -55,9 +55,9 @@ test_RD4_read_n_history :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	b: [16]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_read_req(&w, {id = id, history = 20})
-	cli_send(&conn, proto.MSG_READ, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_READ, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_TEXT, 3000)
 	testing.expect(t, got)
 	text := string(f.payload)
@@ -82,9 +82,9 @@ test_RD5_read_n_more_than_history :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	b: [16]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_read_req(&w, {id = id, history = 5000})
-	cli_send(&conn, proto.MSG_READ, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_READ, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_TEXT, 3000)
 	testing.expect(t, got, "returns without error even when history requested > available")
 	text := string(f.payload)
@@ -109,9 +109,9 @@ test_RD7_read_n_alt_screen_does_not_scroll :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	b: [16]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_read_req(&w, {id = id, history = 50})
-	cli_send(&conn, proto.MSG_READ, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_READ, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_TEXT, 3000)
 	testing.expect(t, got)
 	_ = f
@@ -137,9 +137,9 @@ test_RD8_read_does_not_mutate_session :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	b: [16]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_read_req(&w, {id = id, history = 0})
-	cli_send(&conn, proto.MSG_READ, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_READ, codec.wire_bytes_written(&w))
 	_, got := cli_answer(&conn, proto.MSG_TEXT, 3000)
 	testing.expect(t, got)
 
@@ -167,9 +167,9 @@ test_RD9_read_unicode_cjk_emoji :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	b: [16]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_read_req(&w, {id = id, history = 0})
-	cli_send(&conn, proto.MSG_READ, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_READ, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_TEXT, 3000)
 	testing.expect(t, got)
 	text := string(f.payload)
@@ -196,16 +196,16 @@ test_RD10_read_allowed_during_lease :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	buf: [128]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_lease_req(&w, {id = id, owner = "agent-runner"})
-	cli_send(&conn, proto.MSG_LEASE, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_LEASE, codec.wire_bytes_written(&w))
 	_, got_lease := cli_answer(&conn, proto.MSG_OK, 3000)
 	testing.expect(t, got_lease, "lease acquired")
 
 	// Read must still be allowed!
-	w = ipc.wire_writer(buf[:])
+	w = codec.wire_writer(buf[:])
 	proto.enc_read_req(&w, {id = id, history = 0})
-	cli_send(&conn, proto.MSG_READ, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_READ, codec.wire_bytes_written(&w))
 	f, got_read := cli_answer(&conn, proto.MSG_TEXT, 3000)
 	testing.expect(t, got_read, "read allowed during lease")
 	testing.expect(t, strings.contains(string(f.payload), "LEASE_READ"))
@@ -226,9 +226,9 @@ test_RD11_read_exited_session :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	b: [16]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_read_req(&w, {id = id, history = 0})
-	cli_send(&conn, proto.MSG_READ, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_READ, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_TEXT, 3000)
 	testing.expect(t, got, "reading exited session returns its last screen")
 	testing.expect(t, strings.contains(string(f.payload), "GOODBYE"))
@@ -250,9 +250,9 @@ test_RD12_read_last_exit_code :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	b: [16]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_read_req(&w, {id = id, history = 0, last = true})
-	cli_send(&conn, proto.MSG_READ, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_READ, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_TEXT, 3000)
 	testing.expect(t, got, "read --last returns MSG_TEXT")
 	text := string(f.payload)
@@ -275,9 +275,9 @@ test_RD14_read_last_running :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	b: [16]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_read_req(&w, {id = id, history = 0, last = true})
-	cli_send(&conn, proto.MSG_READ, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_READ, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_TEXT, 3000)
 	testing.expect(t, got)
 	text := string(f.payload)
@@ -300,9 +300,9 @@ test_RD15_read_last_no_osc133 :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	b: [16]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_read_req(&w, {id = id, history = 0, last = true})
-	cli_send(&conn, proto.MSG_READ, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_READ, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_FAIL, 3000)
 	testing.expect(t, got, "read --last without OSC 133 fails")
 	testing.expect_value(t, cli_fail_code(f.payload), proto.Fail_Code.Bad_Request)
@@ -323,9 +323,9 @@ test_RD16_read_last_no_command_yet :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	b: [16]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_read_req(&w, {id = id, history = 0, last = true})
-	cli_send(&conn, proto.MSG_READ, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_READ, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_FAIL, 3000)
 	testing.expect(t, got, "read --last before any command fails")
 	testing.expect_value(t, cli_fail_code(f.payload), proto.Fail_Code.Bad_Request)
@@ -346,9 +346,9 @@ test_RD17_read_last_no_trailing_newline :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	b: [16]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_read_req(&w, {id = id, history = 0, last = true})
-	cli_send(&conn, proto.MSG_READ, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_READ, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_TEXT, 3000)
 	testing.expect(t, got)
 	text := string(f.payload)
@@ -372,13 +372,13 @@ test_RD21_elements_dialog :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	buf: [64]u8
-	w := ipc.wire_writer(buf[:])
-	ipc.ww_u32(&w, id)
-	cli_send(&conn, proto.MSG_ELEMENTS, ipc.wire_bytes_written(&w))
+	w := codec.wire_writer(buf[:])
+	codec.ww_u32(&w, id)
+	cli_send(&conn, proto.MSG_ELEMENTS, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_ELEMENTS_RESULT, 3000)
 	testing.expect(t, got, "MSG_ELEMENTS answered")
-	r := ipc.wire_reader(f.payload)
-	count := ipc.wr_u32(&r)
+	r := codec.wire_reader(f.payload)
+	count := codec.wr_u32(&r)
 	testing.expect(t, count >= 2, "found at least Yes and No buttons")
 	found_yes, found_no := false, false
 	for _ in 0 ..< count {
@@ -408,22 +408,22 @@ test_S18e_ref_numbers_stable_and_monotonic :: proc(t: ^testing.T) {
 
 	// First query
 	buf: [64]u8
-	w := ipc.wire_writer(buf[:])
-	ipc.ww_u32(&w, id)
-	cli_send(&conn, proto.MSG_ELEMENTS, ipc.wire_bytes_written(&w))
+	w := codec.wire_writer(buf[:])
+	codec.ww_u32(&w, id)
+	cli_send(&conn, proto.MSG_ELEMENTS, codec.wire_bytes_written(&w))
 	f1, got1 := cli_answer(&conn, proto.MSG_ELEMENTS_RESULT, 3000)
 	testing.expect(t, got1)
-	r1 := ipc.wire_reader(f1.payload)
-	c1 := ipc.wr_u32(&r1)
+	r1 := codec.wire_reader(f1.payload)
+	c1 := codec.wr_u32(&r1)
 
 	// Second query
-	w = ipc.wire_writer(buf[:])
-	ipc.ww_u32(&w, id)
-	cli_send(&conn, proto.MSG_ELEMENTS, ipc.wire_bytes_written(&w))
+	w = codec.wire_writer(buf[:])
+	codec.ww_u32(&w, id)
+	cli_send(&conn, proto.MSG_ELEMENTS, codec.wire_bytes_written(&w))
 	f2, got2 := cli_answer(&conn, proto.MSG_ELEMENTS_RESULT, 3000)
 	testing.expect(t, got2)
-	r2 := ipc.wire_reader(f2.payload)
-	c2 := ipc.wr_u32(&r2)
+	r2 := codec.wire_reader(f2.payload)
+	c2 := codec.wr_u32(&r2)
 
 	testing.expect_value(t, c1, c2)
 }
@@ -444,9 +444,9 @@ test_S18f_ref_table_cleared_on_session_kill :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	buf: [64]u8
-	w := ipc.wire_writer(buf[:])
-	ipc.ww_u32(&w, id)
-	cli_send(&conn, proto.MSG_ELEMENTS, ipc.wire_bytes_written(&w))
+	w := codec.wire_writer(buf[:])
+	codec.ww_u32(&w, id)
+	cli_send(&conn, proto.MSG_ELEMENTS, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_FAIL, 3000)
 	testing.expect(t, got, "killed session elements query fails with Not_Found")
 	testing.expect_value(t, cli_fail_code(f.payload), proto.Fail_Code.Not_Found)

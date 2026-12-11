@@ -8,6 +8,7 @@ package ipc
 import "core:sync"
 import "core:sys/posix"
 import "core:time"
+import codec "codec"
 
 Client :: struct {
 	_impl: rawptr,
@@ -99,12 +100,12 @@ Client_Event :: union {
 	Stream_Fd,
 }
 
-client_open :: proc(c: ^Client, at: Endpoint, proto: Protocol, opts := Client_Opts{}) -> Error {
+client_open :: proc(c: ^Client, at: Endpoint, proto: codec.Protocol, opts := Client_Opts{}) -> Error {
 	if c._impl != nil do return {kind = .Bad_Opts, reason = "the client is already open"}
 	path_buf: [_SUN_PATH]u8
 	path, err := _endpoint_path(at, path_buf[:])
 	if err.kind != .None do return err
-	p: Protocol
+	p: codec.Protocol
 	if p, err = _protocol_resolve(proto, false); err.kind != .None do return err
 	o := opts
 	if o.start_ms == 0 do o.start_ms = 3000

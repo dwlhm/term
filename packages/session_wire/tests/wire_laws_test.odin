@@ -7,14 +7,14 @@ package session_wire_tests
 import "core:encoding/hex"
 import "core:fmt"
 import "core:testing"
-import ipc "../../ipc"
 import proto ".."
+import codec "../../ipc/codec"
 
 // W3: every channel 0 kind is a request with exactly one final answer, or a
 // notice; no kind is listed twice (the server answers any other kind FAIL).
 @(test)
 test_w3_catalog_is_closed :: proc(t: ^testing.T) {
-	for catalog, name in ([?][]ipc.Msg_Spec{proto.session_catalog[:], proto.history_catalog[:]}) {
+	for catalog, name in ([?][]codec.Msg_Spec{proto.session_catalog[:], proto.history_catalog[:]}) {
 		seen: [256]bool
 		for spec in catalog {
 			testing.expectf(t, !seen[spec.request], "catalog %d lists kind %d twice", name, spec.request)
@@ -38,7 +38,7 @@ test_w6_retired_kinds_stay_retired :: proc(t: ^testing.T) {
 // to them without a SESSION_VERSION bump fails here; after a bump, record the
 // new bytes (the failure prints them) with the new version.
 @(private = "file")
-FIXTURE_VERSION :: ipc.Version{0, 17, 0}
+FIXTURE_VERSION :: codec.Version{0, 17, 0}
 
 @(private = "file")
 Fixture :: struct {
@@ -58,7 +58,7 @@ FIXTURES := [?]Fixture{
 }
 
 @(private = "file")
-_encode :: proc(name: string, w: ^ipc.Wire_Writer) {
+_encode :: proc(name: string, w: ^codec.Wire_Writer) {
 	switch name {
 	case "row":
 		proto.enc_row(w, {id = 7, state = .Blocked, pid = 4242, cols = 80, rows = 24, exit_code = -1, name = "rev", process = "sh", command = "make", cwd = "/tmp", title = "t", status = "msg", app = "opencode", kind = "permission", controller = "bot", controller_pass = true})
@@ -87,9 +87,9 @@ test_w4_bytes_are_fixed_per_version :: proc(t: ^testing.T) {
 	if !testing.expectf(t, proto.SESSION_VERSION == FIXTURE_VERSION, "SESSION_VERSION is %v, the fixtures are %v: record them anew", proto.SESSION_VERSION, FIXTURE_VERSION) do return
 	for f in FIXTURES {
 		buf: [4096]u8
-		w := ipc.wire_writer(buf[:])
+		w := codec.wire_writer(buf[:])
 		_encode(f.name, &w)
-		got := string(hex.encode(ipc.wire_bytes_written(&w), context.temp_allocator))
+		got := string(hex.encode(codec.wire_bytes_written(&w), context.temp_allocator))
 		testing.expectf(t, got == f.hex, "%s changed without a version bump:\n%s", f.name, fmt.tprintf("{{%q, %q}},", f.name, got))
 	}
 }

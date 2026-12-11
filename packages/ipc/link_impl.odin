@@ -9,6 +9,7 @@ package ipc
 import "base:runtime"
 import "core:sys/posix"
 import "core:time"
+import codec "codec"
 
 @(private = "file")
 _LINK_EVENTS :: 16
@@ -16,7 +17,7 @@ _LINK_EVENTS :: 16
 @(private)
 _Link :: struct {
 	set:       ^_Poll,
-	proto:     Protocol,
+	proto:     codec.Protocol,
 	opts:      Link_Opts,
 	listener:  _Listener,
 	pending:   []_Pending,
@@ -146,10 +147,10 @@ _link_hello_due :: proc(k: ^_Link) -> i64 {
 // _link_new validates everything link_listen and link_dial share and
 // reserves the conn buffers; path is laid out in buf.
 @(private)
-_link_new :: proc(l: ^Link, at: Endpoint, proto: Protocol, set: ^Poll_Set, opts: Link_Opts, buf: []u8) -> (k: ^_Link, path: string, err: Error) {
+_link_new :: proc(l: ^Link, at: Endpoint, proto: codec.Protocol, set: ^Poll_Set, opts: Link_Opts, buf: []u8) -> (k: ^_Link, path: string, err: Error) {
 	if l._impl != nil do return nil, "", {kind = .Bad_Opts, reason = "the link is already open"}
 	if path, err = _endpoint_path(at, buf); err.kind != .None do return
-	p: Protocol
+	p: codec.Protocol
 	if p, err = _protocol_resolve(proto, true); err.kind != .None do return
 	o: Link_Opts
 	if o, err = _link_opts(opts); err.kind != .None do return

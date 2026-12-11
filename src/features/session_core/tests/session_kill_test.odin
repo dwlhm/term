@@ -5,7 +5,7 @@ package feature_session_core_tests
 import "core:testing"
 import "core:time"
 import proto "../../../../packages/session_wire"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 @(private = "file")
 _send_kill :: proc(
@@ -17,9 +17,9 @@ _send_kill :: proc(
 	reason: string,
 ) {
 	buf: [32]u8
-	w := ipc.wire_writer(buf[:])
-	ipc.ww_u32(&w, id)
-	cli_send(conn, proto.MSG_KILL, ipc.wire_bytes_written(&w))
+	w := codec.wire_writer(buf[:])
+	codec.ww_u32(&w, id)
+	cli_send(conn, proto.MSG_KILL, codec.wire_bytes_written(&w))
 	f, got := cli_answer(conn, proto.MSG_OK, 3000)
 	if !got do return false, .Timeout, "timeout"
 	if f.kind == proto.MSG_OK do return true, .Bad_Request, ""
@@ -43,9 +43,9 @@ test_K1_kill_live_session :: proc(t: ^testing.T) {
 
 	// Snapshot fails with Not_Found
 	buf: [32]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_snapshot_req(&w, {id = id, history = 0, since = -1})
-	cli_send(&conn, proto.MSG_SNAPSHOT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_SNAPSHOT, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_FAIL, 3000)
 	testing.expect(t, got)
 	testing.expect_value(t, cli_fail_code(f.payload), proto.Fail_Code.Not_Found)
@@ -113,9 +113,9 @@ test_K5_kill_during_lease_sends_removed :: proc(t: ^testing.T) {
 
 	// conn1 holds lease
 	lbuf: [64]u8
-	lw := ipc.wire_writer(lbuf[:])
+	lw := codec.wire_writer(lbuf[:])
 	proto.enc_lease_req(&lw, {id = id, owner = "flow:test"})
-	cli_send(&conn1, proto.MSG_LEASE, ipc.wire_bytes_written(&lw))
+	cli_send(&conn1, proto.MSG_LEASE, codec.wire_bytes_written(&lw))
 	_, leased := cli_answer(&conn1, proto.MSG_OK, 3000)
 	testing.expect(t, leased, "leased")
 
@@ -126,7 +126,7 @@ test_K5_kill_during_lease_sends_removed :: proc(t: ^testing.T) {
 	// conn1 receives LEASE_EVENT with kind = Removed (4)
 	f, got := cli_answer(&conn1, proto.MSG_LEASE_EVENT, 3000)
 	testing.expect(t, got, "lease event received")
-	r := ipc.wire_reader(f.payload)
+	r := codec.wire_reader(f.payload)
 	ev := proto.dec_lease_event(&r)
 	testing.expect_value(t, ev.kind, proto.Lease_Event_Kind.Removed)
 }

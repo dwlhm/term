@@ -5,6 +5,7 @@ package ipc
 // replaces the old one (Link_Down, then Link_Up). State: link_impl.odin.
 
 import "core:sys/posix"
+import codec "codec"
 
 Link :: struct {
 	_impl: rawptr,
@@ -39,7 +40,7 @@ Link_Event :: union {
 	Link_Frame,
 }
 
-link_listen :: proc(l: ^Link, at: Endpoint, proto: Protocol, set: ^Poll_Set, opts := Link_Opts{}) -> Error {
+link_listen :: proc(l: ^Link, at: Endpoint, proto: codec.Protocol, set: ^Poll_Set, opts := Link_Opts{}) -> Error {
 	path_buf: [_SUN_PATH]u8
 	k, path, err := _link_new(l, at, proto, set, opts, path_buf[:])
 	if err.kind != .None do return err
@@ -55,7 +56,7 @@ link_listen :: proc(l: ^Link, at: Endpoint, proto: Protocol, set: ^Poll_Set, opt
 
 // link_dial connects and says HELLO as role; Link_Up follows once the
 // listener answers with a matching HELLO.
-link_dial :: proc(l: ^Link, at: Endpoint, proto: Protocol, role: u8, set: ^Poll_Set, opts := Link_Opts{}) -> Error {
+link_dial :: proc(l: ^Link, at: Endpoint, proto: codec.Protocol, role: u8, set: ^Poll_Set, opts := Link_Opts{}) -> Error {
 	path_buf: [_SUN_PATH]u8
 	k, path, err := _link_new(l, at, proto, set, opts, path_buf[:])
 	if err.kind != .None do return err

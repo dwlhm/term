@@ -7,7 +7,7 @@ import "core:strings"
 import "core:testing"
 import "core:time"
 import proto "../../../../packages/session_wire"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 @(private = "file")
 key_item :: proc(key: proto.Key, mods: proto.Mods = {}) -> proto.Act_Batch_Item {
@@ -32,13 +32,13 @@ test_S1_send_text_and_key :: proc(t: ^testing.T) {
 
 	// Send "hello world" + Enter
 	buf: [256]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	items := []proto.Act_Batch_Item{
 		{kind = .Text, text = "hello world"},
 		key_item(.Enter),
 	}
 	proto.enc_act_batch(&w, id, items)
-	cli_send(&conn, proto.MSG_ACT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_ACT, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_ACT_RESULT, 3000)
 	testing.expect(t, got, "MSG_ACT returns MSG_ACT_RESULT")
 	_ = f
@@ -64,12 +64,12 @@ test_S7_send_paste_with_2004 :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	buf: [256]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	items := []proto.Act_Batch_Item{
 		{kind = .Text, paste = true, text = "bracketed paste"},
 	}
 	proto.enc_act_batch(&w, id, items)
-	cli_send(&conn, proto.MSG_ACT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_ACT, codec.wire_bytes_written(&w))
 	_, got := cli_answer(&conn, proto.MSG_ACT_RESULT, 3000)
 	testing.expect(t, got)
 
@@ -93,12 +93,12 @@ test_S9_send_paste_strips_embedded_escape :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	buf: [256]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	items := []proto.Act_Batch_Item{
 		{kind = .Text, paste = true, text = "safe\x1b[201~paste"},
 	}
 	proto.enc_act_batch(&w, id, items)
-	cli_send(&conn, proto.MSG_ACT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_ACT, codec.wire_bytes_written(&w))
 	_, got := cli_answer(&conn, proto.MSG_ACT_RESULT, 3000)
 	testing.expect(t, got)
 
@@ -120,12 +120,12 @@ test_S11_send_unicode_cjk_emoji :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	buf: [256]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	items := []proto.Act_Batch_Item{
 		{kind = .Text, text = "日本語 🚀 שלום\n"},
 	}
 	proto.enc_act_batch(&w, id, items)
-	cli_send(&conn, proto.MSG_ACT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_ACT, codec.wire_bytes_written(&w))
 	_, got := cli_answer(&conn, proto.MSG_ACT_RESULT, 3000)
 	testing.expect(t, got)
 
@@ -148,12 +148,12 @@ test_S14_send_click_without_mouse_fails :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	buf: [128]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	items := []proto.Act_Batch_Item{
 		{kind = .Click, target = {kind = .Pos, row = 1, col = 1}},
 	}
 	proto.enc_act_batch(&w, id, items)
-	cli_send(&conn, proto.MSG_ACT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_ACT, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_FAIL, 3000)
 	testing.expect(t, got, "click without mouse mode fails")
 	testing.expect_value(t, cli_fail_code(f.payload), proto.Fail_Code.Unsupported)
@@ -176,12 +176,12 @@ test_S15_send_click_outside_screen_fails :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	buf: [128]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	items := []proto.Act_Batch_Item{
 		{kind = .Click, target = {kind = .Pos, row = 999, col = 1}},
 	}
 	proto.enc_act_batch(&w, id, items)
-	cli_send(&conn, proto.MSG_ACT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_ACT, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_FAIL, 3000)
 	testing.expect(t, got, "out of bounds click fails")
 	testing.expect_value(t, cli_fail_code(f.payload), proto.Fail_Code.Bad_Request)
@@ -203,12 +203,12 @@ test_S16_send_click_text_target :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	buf: [128]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	items := []proto.Act_Batch_Item{
 		{kind = .Click, target = {kind = .Text, text = "Yes"}},
 	}
 	proto.enc_act_batch(&w, id, items)
-	cli_send(&conn, proto.MSG_ACT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_ACT, codec.wire_bytes_written(&w))
 	_, got := cli_answer(&conn, proto.MSG_ACT_RESULT, 3000)
 	testing.expect(t, got, "click by unique text succeeds")
 }
@@ -228,12 +228,12 @@ test_S17_send_click_missing_text_fails :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	buf: [128]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	items := []proto.Act_Batch_Item{
 		{kind = .Click, target = {kind = .Text, text = "Yes"}},
 	}
 	proto.enc_act_batch(&w, id, items)
-	cli_send(&conn, proto.MSG_ACT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_ACT, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_FAIL, 3000)
 	testing.expect(t, got)
 	testing.expect_value(t, cli_fail_code(f.payload), proto.Fail_Code.Unsupported)
@@ -258,12 +258,12 @@ test_S18_send_click_ambiguous_text_fails :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	buf: [128]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	items := []proto.Act_Batch_Item{
 		{kind = .Click, target = {kind = .Text, text = "OK"}},
 	}
 	proto.enc_act_batch(&w, id, items)
-	cli_send(&conn, proto.MSG_ACT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_ACT, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_FAIL, 3000)
 	testing.expect(t, got)
 	testing.expect_value(t, cli_fail_code(f.payload), proto.Fail_Code.Unsupported)
@@ -289,23 +289,23 @@ test_S18a_send_click_ref_shifts :: proc(t: ^testing.T) {
 
 	// Inquire elements to register @e1 for "Yes"
 	buf: [128]u8
-	w := ipc.wire_writer(buf[:])
-	ipc.ww_u32(&w, id)
-	cli_send(&conn, proto.MSG_ELEMENTS, ipc.wire_bytes_written(&w))
+	w := codec.wire_writer(buf[:])
+	codec.ww_u32(&w, id)
+	cli_send(&conn, proto.MSG_ELEMENTS, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_ELEMENTS_RESULT, 3000)
 	testing.expect(t, got)
-	r := ipc.wire_reader(f.payload)
-	_ = ipc.wr_u32(&r)
+	r := codec.wire_reader(f.payload)
+	_ = codec.wr_u32(&r)
 	rep := proto.dec_element_report(&r)
 	ref := rep.ref
 
 	// Click @eN
-	w = ipc.wire_writer(buf[:])
+	w = codec.wire_writer(buf[:])
 	items := []proto.Act_Batch_Item{
 		{kind = .Click, target = {kind = .Ref, ref = ref}},
 	}
 	proto.enc_act_batch(&w, id, items)
-	cli_send(&conn, proto.MSG_ACT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_ACT, codec.wire_bytes_written(&w))
 	_, got_act := cli_answer(&conn, proto.MSG_ACT_RESULT, 3000)
 	testing.expect(t, got_act, "click by ref succeeds")
 }
@@ -325,12 +325,12 @@ test_S18d_send_unregistered_ref_fails :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	buf: [128]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	items := []proto.Act_Batch_Item{
 		{kind = .Click, target = {kind = .Ref, ref = 99}},
 	}
 	proto.enc_act_batch(&w, id, items)
-	cli_send(&conn, proto.MSG_ACT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_ACT, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_FAIL, 3000)
 	testing.expect(t, got)
 	testing.expect_value(t, cli_fail_code(f.payload), proto.Fail_Code.Bad_Request)
@@ -356,7 +356,7 @@ test_S24_send_drag_without_motion_fails :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	buf: [128]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	items := []proto.Act_Batch_Item{
 		{
 			kind = .Drag,
@@ -365,7 +365,7 @@ test_S24_send_drag_without_motion_fails :: proc(t: ^testing.T) {
 		},
 	}
 	proto.enc_act_batch(&w, id, items)
-	cli_send(&conn, proto.MSG_ACT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_ACT, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_FAIL, 3000)
 	testing.expect(t, got)
 	testing.expect_value(t, cli_fail_code(f.payload), proto.Fail_Code.Unsupported)
@@ -388,12 +388,12 @@ test_S25_send_raw_escapes :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	buf: [128]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	items := []proto.Act_Batch_Item{
 		{kind = .Raw, text = "rawdata\r"},
 	}
 	proto.enc_act_batch(&w, id, items)
-	cli_send(&conn, proto.MSG_ACT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_ACT, codec.wire_bytes_written(&w))
 	_, got := cli_answer(&conn, proto.MSG_ACT_RESULT, 3000)
 	testing.expect(t, got)
 
@@ -416,12 +416,12 @@ test_S27_send_exited_session_fails :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	buf: [128]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	items := []proto.Act_Batch_Item{
 		{kind = .Text, text = "after exit"},
 	}
 	proto.enc_act_batch(&w, id, items)
-	cli_send(&conn, proto.MSG_ACT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_ACT, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_FAIL, 3000)
 	testing.expect(t, got)
 	testing.expect_value(t, cli_fail_code(f.payload), proto.Fail_Code.Exited)
@@ -443,9 +443,9 @@ test_S28_send_during_lease_fails :: proc(t: ^testing.T) {
 
 	// Acquire lease
 	buf: [128]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_lease_req(&w, {id = id, owner = "flow.lua:test"})
-	cli_send(&conn, proto.MSG_LEASE, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_LEASE, codec.wire_bytes_written(&w))
 	_, got_lease := cli_answer(&conn, proto.MSG_OK, 3000)
 	testing.expect(t, got_lease)
 
@@ -454,12 +454,12 @@ test_S28_send_during_lease_fails :: proc(t: ^testing.T) {
 	testing.expect(t, cli_conn(&conn2))
 	defer cli_close(&conn2)
 
-	w = ipc.wire_writer(buf[:])
+	w = codec.wire_writer(buf[:])
 	items := []proto.Act_Batch_Item{
 		{kind = .Text, text = "blocked"},
 	}
 	proto.enc_act_batch(&w, id, items)
-	cli_send(&conn2, proto.MSG_ACT, ipc.wire_bytes_written(&w))
+	cli_send(&conn2, proto.MSG_ACT, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn2, proto.MSG_FAIL, 3000)
 	testing.expect(t, got)
 	testing.expect_value(t, cli_fail_code(f.payload), proto.Fail_Code.Busy)
@@ -484,17 +484,17 @@ test_S30_send_returns_gen :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	buf: [128]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	items := []proto.Act_Batch_Item{
 		{kind = .Text, text = "g"},
 	}
 	proto.enc_act_batch(&w, id, items)
-	cli_send(&conn, proto.MSG_ACT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_ACT, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_ACT_RESULT, 3000)
 	testing.expect(t, got)
-	r := ipc.wire_reader(f.payload)
-	ret_id := ipc.wr_u32(&r)
-	ret_gen := ipc.wr_u64(&r)
+	r := codec.wire_reader(f.payload)
+	ret_id := codec.wr_u32(&r)
+	ret_gen := codec.wr_u64(&r)
 	testing.expect_value(t, ret_id, id)
 	testing.expect(t, ret_gen > 0, "gen is returned")
 }

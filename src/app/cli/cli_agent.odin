@@ -14,6 +14,7 @@ import api "../../features/session_api"
 import proto "../../../packages/session_wire"
 import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
+import codec "../../../packages/ipc/codec"
 
 
 is_help :: proc(s: string) -> bool {
@@ -130,11 +131,11 @@ _agent_verify_session :: proc(id: u32) -> int {
 	defer plat_ipc.client_close(&c)
 
 	buf: [32]u8
-	w := plat_ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_snapshot_req(&w, {id = id, history = 0, since = -1})
 	_, err := plat_ipc.client_call(
 		&c, proto.MSG_SNAPSHOT,
-		plat_ipc.wire_bytes_written(&w), {timeout = 2 * time.Second},
+		codec.wire_bytes_written(&w), {timeout = 2 * time.Second},
 	)
 	if err.kind == .Failed && proto.Fail_Code(err.code) == .Not_Found {
 		fmt.eprintfln("no session %d", id)

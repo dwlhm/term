@@ -6,7 +6,7 @@ package feature_session_core_tests
 import "core:testing"
 import "core:time"
 import proto "../../../../packages/session_wire"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 // _ask sends one request and says how it was answered: 0 = want, else the FAIL code.
 @(private = "file")
@@ -21,9 +21,9 @@ _ask :: proc(conn: ^Cli, kind, want: u8, body: []u8 = nil) -> proto.Fail_Code {
 narrow_body :: proc(buf: []u8, control, create, all_sessions: bool, sessions: []u32 = nil, expires: time.Duration = 0, principal := "") -> []u8 {
 	scratch: proto.Contract_Scratch
 	c := proto.narrow_contract(control, create, all_sessions, sessions, expires, principal != "", &scratch)
-	w := ipc.wire_writer(buf)
+	w := codec.wire_writer(buf)
 	proto.enc_narrow(&w, {contract = c, principal = principal})
-	return ipc.wire_bytes_written(&w)
+	return codec.wire_bytes_written(&w)
 }
 
 @(private = "file")
@@ -62,18 +62,18 @@ test_ss31_a_narrowed_client_does_only_what_is_left :: proc(t: ^testing.T) {
 	testing.expect_value(t, _ask(&conn, proto.MSG_SEND, proto.MSG_OK, _id_body(a)), proto.Fail_Code.Forbidden)
 	testing.expect_value(t, _ask(&conn, proto.MSG_READ, proto.MSG_TEXT, _id_body(b, 0)), proto.Fail_Code.Forbidden)
 	spawn: [256]u8
-	w := ipc.wire_writer(spawn[:])
+	w := codec.wire_writer(spawn[:])
 	spec: proto.Spawn_Msg
 	spec.argv[0], spec.argc, spec.cols, spec.rows = "/bin/true", 1, 80, 24
 	proto.enc_spawn(&w, &spec)
-	testing.expect_value(t, _ask(&conn, proto.MSG_CREATE, proto.MSG_ATTACHED, ipc.wire_bytes_written(&w)), proto.Fail_Code.Forbidden)
+	testing.expect_value(t, _ask(&conn, proto.MSG_CREATE, proto.MSG_ATTACHED, codec.wire_bytes_written(&w)), proto.Fail_Code.Forbidden)
 	// and what it may
 	testing.expect_value(t, _ask(&conn, proto.MSG_READ, proto.MSG_TEXT, _id_body(a, 0)), proto.Fail_Code{})
 	cli_send(&conn, proto.MSG_LIST)
 	f, ok := cli_answer(&conn, proto.MSG_SESSIONS, 3000)
 	if testing.expect(t, ok && f.kind == proto.MSG_SESSIONS, "LIST answered") {
-		r := ipc.wire_reader(f.payload)
-		n := ipc.wr_u32(&r)
+		r := codec.wire_reader(f.payload)
+		n := codec.wr_u32(&r)
 		row := proto.dec_row(&r)
 		testing.expectf(t, n == 1 && row.id == a, "LIST shows only session A: %d rows, first %d", n, row.id)
 	}
@@ -110,15 +110,15 @@ test_ss31_a_narrowed_client_acts_as_its_principal :: proc(t: ^testing.T) {
 	testing.expect_value(t, _narrow(&conn, true, true, true, principal = "test:bob"), proto.Fail_Code.Forbidden)
 	testing.expect_value(t, _ask(&conn, proto.MSG_KILL, proto.MSG_OK, _id_body(a)), proto.Fail_Code.Forbidden)
 	spawn: [256]u8
-	w := ipc.wire_writer(spawn[:])
+	w := codec.wire_writer(spawn[:])
 	spec: proto.Spawn_Msg
 	spec.argv[0], spec.argv[1], spec.argc, spec.cols, spec.rows = "/bin/sleep", "100", 2, 80, 24
 	proto.enc_spawn(&w, &spec)
-	cli_send(&conn, proto.MSG_CREATE, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_CREATE, codec.wire_bytes_written(&w))
 	f, ok := cli_answer(&conn, proto.MSG_ATTACHED, 3000)
 	if !testing.expect(t, ok && f.kind == proto.MSG_ATTACHED, "created") do return
-	r := ipc.wire_reader(f.payload)
-	own := ipc.wr_u32(&r)
+	r := codec.wire_reader(f.payload)
+	own := codec.wr_u32(&r)
 	admin: Cli
 	if !testing.expect(t, cli_conn(&admin), "local client") do return
 	defer cli_close(&admin)
@@ -126,8 +126,8 @@ test_ss31_a_narrowed_client_acts_as_its_principal :: proc(t: ^testing.T) {
 	g, listed := cli_answer(&admin, proto.MSG_CLIENTS_RESULT, 3000)
 	seen := false
 	if testing.expect(t, listed && g.kind == proto.MSG_CLIENTS_RESULT, "clients listed") {
-		cr := ipc.wire_reader(g.payload)
-		n := ipc.wr_u32(&cr) // a range's end is read again on every turn
+		cr := codec.wire_reader(g.payload)
+		n := codec.wr_u32(&cr) // a range's end is read again on every turn
 		for _ in 0 ..< n {
 			row := proto.dec_client_row(&cr)
 			if row.principal == "test:alice" do seen = !row.local && row.control

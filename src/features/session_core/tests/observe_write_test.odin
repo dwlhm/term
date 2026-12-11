@@ -9,6 +9,7 @@ import session "../../session"
 import proto "../../../../packages/session_wire"
 import ss "../../../../packages/state_sync"
 import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 @(private = "file")
 _observe_write_attach :: proc(conn: ^Cli, id: u32, observe: bool, caps := CLI_SYNC_CAPS) -> (u32, bool) {
@@ -28,9 +29,9 @@ _observe_write_flush :: proc(conn: ^Cli) -> bool {
 @(private = "file")
 _observe_send_cells :: proc(conn: ^Cli, channel: u32, cell_w, cell_h: u16) {
 	b: [8]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_size(&w, {cols = 80, rows = 24, xpixel = 80 * cell_w, ypixel = 24 * cell_h})
-	cli_stream(conn, channel, proto.MSG_V_RESIZE, ipc.wire_bytes_written(&w))
+	cli_stream(conn, channel, proto.MSG_V_RESIZE, codec.wire_bytes_written(&w))
 }
 
 @(private = "file")
@@ -45,7 +46,7 @@ _observe_no_takeover :: proc(conn: ^Cli) -> bool {
 	for _ in 0..<5 {
 		f, ok := cli_frame(conn, 50)
 		if !ok || f.kind != proto.MSG_LEASE_EVENT do continue
-		r := ipc.wire_reader(f.payload)
+		r := codec.wire_reader(f.payload)
 		if proto.dec_lease_event(&r).kind == .Takeover do return false
 	}
 	return true
@@ -114,9 +115,9 @@ test_observe_takeover_preserves_lease :: proc(t: ^testing.T) {
 	testing.expect(t, attached, "observer attached")
 
 	b: [128]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_lease_req(&w, {id = id, owner = "flow:observe"})
-	cli_send(&owner, proto.MSG_LEASE, ipc.wire_bytes_written(&w))
+	cli_send(&owner, proto.MSG_LEASE, codec.wire_bytes_written(&w))
 	f, answered := cli_answer(&owner, proto.MSG_OK, 3000)
 	testing.expect(t, answered && f.kind == proto.MSG_OK, "lease acquired")
 	testing.expect_value(t, _observe_controller(id), "flow:observe")

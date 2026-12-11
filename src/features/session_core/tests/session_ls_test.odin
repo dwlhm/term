@@ -5,7 +5,7 @@ package feature_session_core_tests
 import "core:testing"
 import "core:time"
 import proto "../../../../packages/session_wire"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 @(test)
 test_L1_ls_empty_sessions :: proc(t: ^testing.T) {
@@ -19,8 +19,8 @@ test_L1_ls_empty_sessions :: proc(t: ^testing.T) {
 	cli_send(&conn, proto.MSG_LIST, nil)
 	f, got := cli_answer(&conn, proto.MSG_SESSIONS, 3000)
 	testing.expect(t, got)
-	r := ipc.wire_reader(f.payload)
-	count := ipc.wr_u32(&r)
+	r := codec.wire_reader(f.payload)
+	count := codec.wr_u32(&r)
 	testing.expect_value(t, count, 0)
 }
 
@@ -43,9 +43,9 @@ test_L4_ls_held_by_controller :: proc(t: ^testing.T) {
 
 	// conn1 holds lease
 	lbuf: [64]u8
-	lw := ipc.wire_writer(lbuf[:])
+	lw := codec.wire_writer(lbuf[:])
 	proto.enc_lease_req(&lw, {id = id, owner = "agent:auto"})
-	cli_send(&conn1, proto.MSG_LEASE, ipc.wire_bytes_written(&lw))
+	cli_send(&conn1, proto.MSG_LEASE, codec.wire_bytes_written(&lw))
 	_, leased := cli_answer(&conn1, proto.MSG_OK, 3000)
 	testing.expect(t, leased, "leased")
 
@@ -53,8 +53,8 @@ test_L4_ls_held_by_controller :: proc(t: ^testing.T) {
 	cli_send(&conn2, proto.MSG_LIST, nil)
 	f, got := cli_answer(&conn2, proto.MSG_SESSIONS, 3000)
 	testing.expect(t, got)
-	r := ipc.wire_reader(f.payload)
-	count := ipc.wr_u32(&r)
+	r := codec.wire_reader(f.payload)
+	count := codec.wr_u32(&r)
 	testing.expect(t, count >= 1)
 	row := proto.dec_row(&r)
 	testing.expect_value(t, row.controller, "agent:auto")
@@ -63,12 +63,12 @@ test_L4_ls_held_by_controller :: proc(t: ^testing.T) {
 @(private = "file")
 _get_snap_gen :: proc(conn: ^Cli, id: u32) -> (u64, bool) {
 	buf: [32]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_snapshot_req(&w, {id = id, history = 0, since = -1})
-	cli_send(conn, proto.MSG_SNAPSHOT, ipc.wire_bytes_written(&w))
+	cli_send(conn, proto.MSG_SNAPSHOT, codec.wire_bytes_written(&w))
 	f, got := cli_answer(conn, proto.MSG_SNAPSHOT_RESULT, 3000)
 	if !got do return 0, false
-	r := ipc.wire_reader(f.payload)
+	r := codec.wire_reader(f.payload)
 	snap := proto.dec_snapshot(&r, context.temp_allocator)
 	return snap.gen, true
 }

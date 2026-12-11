@@ -15,6 +15,7 @@ import proto "../../../packages/session_wire"
 import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 import lua "../../platform/lua"
+import codec "../../../packages/ipc/codec"
 
 ADAPTERS_MAX :: 8 // running at once in one program
 
@@ -38,9 +39,9 @@ op_start_adapter :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) {
 	ipc.stream_conn_reserve(&a.conn, 64 * 1024, context.allocator, proto.TRANSPORT_FRAME_MAX)
 	ipc.stream_conn_attach(&a.conn, fd)
 	b: [8]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_transport_hello(&w, {version = proto.TRANSPORT_VERSION, link = ipc.version_u32(proto.SESSION_VERSION)})
-	ipc.stream_send(&a.conn, proto.TRANSPORT_HELLO, 0, ipc.wire_bytes_written(&w))
+	ipc.stream_send(&a.conn, proto.TRANSPORT_HELLO, 0, codec.wire_bytes_written(&w))
 	return Op{kind = .Adapter, adapter = a}, ""
 }
 
@@ -58,9 +59,9 @@ op_admit :: proc(pg: ^Program, L: ^lua.State) -> (c.int, string) {
 	if oerr != "" do return 0, oerr
 	defer posix.close(fd)
 	b: [16]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_transport_channel(&w, {id = a.pending[at], control = !m.contract.act.omitted, create = !m.contract.spawn.omitted})
-	if !ipc.stream_send_fd(&a.conn, proto.TRANSPORT_CHANNEL, 0, fd, ipc.wire_bytes_written(&w)) do return 0, "admit: the adapter is not reading its control channel"
+	if !ipc.stream_send_fd(&a.conn, proto.TRANSPORT_CHANNEL, 0, fd, codec.wire_bytes_written(&w)) do return 0, "admit: the adapter is not reading its control channel"
 	_settle(a, at)
 	return 0, ""
 }
@@ -75,9 +76,9 @@ op_refuse :: proc(pg: ^Program, L: ^lua.State) -> (c.int, string) {
 }
 
 push_adapter_open :: proc(L: ^lua.State, payload: []u8) -> bool {
-	r := ipc.wire_reader(payload)
+	r := codec.wire_reader(payload)
 	m := proto.dec_transport_open(&r)
-	if !ipc.wr_done(&r) do return false
+	if !codec.wr_done(&r) do return false
 	lua.createtable(L, 0, 2)
 	set_int(L, "id", int(m.id))
 	set_str(L, "claim", m.claim)
@@ -90,9 +91,9 @@ _narrowed_link :: proc(m: proto.Narrow_Request) -> (posix.FD, string) {
 	c: ipc.Client
 	if err := rt.session_open(&c, .Cli, true); err.kind != .None do return -1, fmt.tprintf("admit: %s", rt.error_text(err))
 	b: [4096]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_narrow(&w, m)
-	if _, err := ipc.client_call(&c, proto.MSG_NARROW, ipc.wire_bytes_written(&w), {timeout = 3 * time.Second}); err.kind != .None {
+	if _, err := ipc.client_call(&c, proto.MSG_NARROW, codec.wire_bytes_written(&w), {timeout = 3 * time.Second}); err.kind != .None {
 		ipc.client_close(&c)
 		return -1, fmt.tprintf("admit: the core refused the grant: %s", rt.error_text(err))
 	}

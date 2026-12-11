@@ -8,9 +8,10 @@ package ipc_contract
 
 import "core:testing"
 import ipc "../"
+import codec "../codec"
 
 TEST_ROLE_CLIENT :: u8(1)
-TEST_VERSION :: ipc.Version{0, 1, 0}
+TEST_VERSION :: codec.Version{0, 1, 0}
 
 // A small catalog: one plain request, one with progress, one notice. Every
 // request body is one u32; PONG echoes it, JOB_DONE carries the step count.
@@ -21,13 +22,13 @@ TEST_JOB_DONE :: u8(23)
 TEST_JOB_STEP :: u8(24)
 TEST_CHANGED  :: u8(25) // notice
 
-test_catalog := [?]ipc.Msg_Spec{
+test_catalog := [?]codec.Msg_Spec{
 	{request = TEST_PING, answer = TEST_PONG},
 	{request = TEST_JOB, answer = TEST_JOB_DONE, progress = TEST_JOB_STEP},
 	{request = TEST_CHANGED, notice = true},
 }
 
-test_protocol :: proc() -> ipc.Protocol {
+test_protocol :: proc() -> codec.Protocol {
 	return {name = "ipc contract", version = TEST_VERSION, roles = {int(TEST_ROLE_CLIENT)}, catalog = test_catalog[:]}
 }
 
@@ -35,16 +36,16 @@ test_protocol :: proc() -> ipc.Protocol {
 ASSERT_RESERVED_FAIL :: "ipc: FAIL_VERSION is the handshake's"
 ASSERT_SECOND_REPLY  :: "ipc: request already answered"
 
-dec_u32 :: proc(r: ^ipc.Wire_Reader) -> u32 { return ipc.wr_u32(r) }
+dec_u32 :: proc(r: ^codec.Wire_Reader) -> u32 { return codec.wr_u32(r) }
 
 answer_u32 :: proc(a: ipc.Answer) -> (v: u32, ok: bool) {
-	r := ipc.wire_reader(a.body)
-	v = ipc.wr_u32(&r)
-	return v, ipc.wr_done(&r)
+	r := codec.wire_reader(a.body)
+	v = codec.wr_u32(&r)
+	return v, codec.wr_done(&r)
 }
 
 // open_client opens c on at as TEST_ROLE_CLIENT.
-open_client :: proc(t: ^testing.T, c: ^ipc.Client, at: ipc.Endpoint, proto: Maybe(ipc.Protocol) = nil, loc := #caller_location) -> bool {
+open_client :: proc(t: ^testing.T, c: ^ipc.Client, at: ipc.Endpoint, proto: Maybe(codec.Protocol) = nil, loc := #caller_location) -> bool {
 	return expect_ok(t, ipc.client_open(c, at, proto.? or_else test_protocol(), {role = TEST_ROLE_CLIENT}), "client_open", loc)
 }
 

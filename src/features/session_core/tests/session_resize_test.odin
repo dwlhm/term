@@ -5,7 +5,7 @@ package feature_session_core_tests
 import "core:strings"
 import "core:testing"
 import proto "../../../../packages/session_wire"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 @(private = "file")
 _send_size :: proc(
@@ -14,9 +14,9 @@ _send_size :: proc(
 	cols, rows: u16,
 ) -> (ok: bool, fail_code: proto.Fail_Code, fail_msg: string) {
 	buf: [32]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_size_req(&w, {id = id, size = {cols = cols, rows = rows}})
-	cli_send(conn, proto.MSG_SESSION_SIZE, ipc.wire_bytes_written(&w))
+	cli_send(conn, proto.MSG_SESSION_SIZE, codec.wire_bytes_written(&w))
 	f, got := cli_answer(conn, proto.MSG_OK, 3000)
 	if !got do return false, .Timeout, "timeout"
 	if f.kind == proto.MSG_OK do return true, .Bad_Request, ""
@@ -42,12 +42,12 @@ test_R1_resize_background_session :: proc(t: ^testing.T) {
 
 	// Snapshot reflects new size
 	buf: [32]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_snapshot_req(&w, {id = id, history = 0, since = -1})
-	cli_send(&conn, proto.MSG_SNAPSHOT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_SNAPSHOT, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_SNAPSHOT_RESULT, 3000)
 	testing.expect(t, got)
-	r := ipc.wire_reader(f.payload)
+	r := codec.wire_reader(f.payload)
 	snap := proto.dec_snapshot(&r, context.temp_allocator)
 	testing.expect_value(t, snap.cols, 100)
 	testing.expect_value(t, snap.rows, 30)
@@ -89,9 +89,9 @@ test_R4_resize_during_lease_rejected :: proc(t: ^testing.T) {
 
 	// conn1 leases session
 	lbuf: [64]u8
-	lw := ipc.wire_writer(lbuf[:])
+	lw := codec.wire_writer(lbuf[:])
 	proto.enc_lease_req(&lw, {id = id, owner = "flow:test"})
-	cli_send(&conn1, proto.MSG_LEASE, ipc.wire_bytes_written(&lw))
+	cli_send(&conn1, proto.MSG_LEASE, codec.wire_bytes_written(&lw))
 	_, leased := cli_answer(&conn1, proto.MSG_OK, 3000)
 	testing.expect(t, leased, "leased")
 
@@ -125,12 +125,12 @@ test_R5_resize_rapid_succession :: proc(t: ^testing.T) {
 
 	// Final size corresponds to 20th resize (cols = 100, rows = 24)
 	buf: [32]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_snapshot_req(&w, {id = id, history = 0, since = -1})
-	cli_send(&conn, proto.MSG_SNAPSHOT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_SNAPSHOT, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_SNAPSHOT_RESULT, 3000)
 	testing.expect(t, got)
-	r := ipc.wire_reader(f.payload)
+	r := codec.wire_reader(f.payload)
 	snap := proto.dec_snapshot(&r, context.temp_allocator)
 	testing.expect_value(t, snap.cols, 100)
 	testing.expect_value(t, snap.rows, 24)

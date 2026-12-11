@@ -10,6 +10,7 @@ import proto "../../../packages/session_wire"
 import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 import pty "../../../packages/pty"
+import codec "../../../packages/ipc/codec"
 
 _session_find :: proc(h: ^Holder, id: u32) -> ^Session {
 	for slot in h.live[:h.count] do if h.sessions[slot].id == id do return &h.sessions[slot]
@@ -185,9 +186,9 @@ _session_check_exit :: proc(h: ^Holder, s: ^Session, now: i64) {
 
 _session_report_exit :: proc(h: ^Holder, s: ^Session) {
 	if !s.exit_final || s.exit_sent || !s.tailed || h.core_state != .Linked do return
-	w := ipc.wire_writer(h.msg_buf[:])
+	w := codec.wire_writer(h.msg_buf[:])
 	proto.enc_exit(&w, s.exit)
-	if _core_send(h, proto.MSG_EXITED, s.id, ipc.wire_bytes_written(&w)) do s.exit_sent = true
+	if _core_send(h, proto.MSG_EXITED, s.id, codec.wire_bytes_written(&w)) do s.exit_sent = true
 }
 
 // _reap_all collects every exited child (sessions and orphans).

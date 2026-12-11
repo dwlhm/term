@@ -9,6 +9,7 @@ import "core:os"
 import byte_ring "../../core/byte_ring"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
+import codec "../../../packages/ipc/codec"
 
 // _core_events handles what the link reports after a wait.
 _core_events :: proc(h: ^Holder, now: i64) {
@@ -50,7 +51,7 @@ _core_down :: proc(h: ^Holder, e: ipc.Link_Down, now: i64) {
 
 @(private = "file")
 _send_welcome :: proc(h: ^Holder) {
-	w := ipc.wire_writer(h.msg_buf[:])
+	w := codec.wire_writer(h.msg_buf[:])
 	proto.enc_welcome(&w, {
 		version  = proto.STREAM_PROTO_VERSION,
 		instance = h.instance,
@@ -65,7 +66,7 @@ _send_welcome :: proc(h: ^Holder) {
 		proto.enc_held(&w, {id = s.id, pid = u32(s.pid), started_unix = s.started_unix, size = s.size, exited = s.exit_final, exit = s.exit})
 		s.tailed, s.exit_sent, s.last_pgid = false, s.exit_final, 0
 	}
-	_core_send(h, proto.MSG_WELCOME, 0, ipc.wire_bytes_written(&w))
+	_core_send(h, proto.MSG_WELCOME, 0, codec.wire_bytes_written(&w))
 }
 
 // _send_tails offers each untailed session its TAIL while the backlog has

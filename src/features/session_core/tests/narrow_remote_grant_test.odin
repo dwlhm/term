@@ -9,7 +9,7 @@ package feature_session_core_tests
 import "core:testing"
 import "core:time"
 import proto "../../../../packages/session_wire"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 @(private = "file")
 _grant :: proc(targets: []proto.Session_Target, exp: proto.Expiry_Field, inert_kill := false) -> (c: proto.Contract) {
@@ -26,9 +26,9 @@ _UNLIMITED :: proto.Expiry_Field{use_limit = .Unlimited}
 @(private = "file")
 _send :: proc(conn: ^Cli, id: u32, text: string) -> proto.Fail_Code {
 	b: [128]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_send_req(&w, {id = id, bytes = transmute([]u8)text})
-	cli_send(conn, proto.MSG_SEND, ipc.wire_bytes_written(&w))
+	cli_send(conn, proto.MSG_SEND, codec.wire_bytes_written(&w))
 	f, ok := cli_answer(conn, proto.MSG_OK, 3000)
 	if !ok do return .Timeout
 	if f.kind == proto.MSG_OK do return {}

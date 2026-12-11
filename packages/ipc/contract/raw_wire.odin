@@ -9,6 +9,7 @@ package ipc_contract
 
 import "core:sys/posix"
 import ipc "../"
+import codec "../codec"
 
 HELLO_KIND :: u8(3) // Protocol.hello_kind default
 FAIL_KIND  :: u8(4) // Protocol.fail_kind default
@@ -38,11 +39,11 @@ raw_send :: proc(fd: posix.FD, kind: u8, channel: u32, parts: ..[]u8) -> bool {
 
 // frame_head lays out a frame header for a payload of n bytes.
 frame_head :: proc(buf: []u8, kind: u8, channel: u32, n: int) -> []u8 {
-	w := ipc.wire_writer(buf)
-	ipc.ww_u8(&w, kind)
-	ipc.ww_u32(&w, channel)
-	ipc.ww_u32(&w, u32(n))
-	return ipc.wire_bytes_written(&w)
+	w := codec.wire_writer(buf)
+	codec.ww_u8(&w, kind)
+	codec.ww_u32(&w, channel)
+	codec.ww_u32(&w, u32(n))
+	return codec.wire_bytes_written(&w)
 }
 
 // frame_bytes lays out one whole frame in buf.
@@ -64,10 +65,10 @@ raw_request :: proc(fd: posix.FD, req: u32, kind: u8, body: ..[]u8) -> bool {
 raw_frame :: proc(fd: posix.FD, buf: []u8, timeout_ms: int) -> (f: Raw_Frame, ok: bool) {
 	head: [FRAME_HEAD]u8
 	if !raw_read(fd, head[:], timeout_ms) do return
-	r := ipc.wire_reader(head[:])
-	f.kind = ipc.wr_u8(&r)
-	f.channel = ipc.wr_u32(&r)
-	n := int(ipc.wr_u32(&r))
+	r := codec.wire_reader(head[:])
+	f.kind = codec.wr_u8(&r)
+	f.channel = codec.wr_u32(&r)
+	n := int(codec.wr_u32(&r))
 	if n > len(buf) || !raw_read(fd, buf[:n], timeout_ms) do return
 	f.body = buf[:n]
 	return f, true
@@ -75,26 +76,26 @@ raw_frame :: proc(fd: posix.FD, buf: []u8, timeout_ms: int) -> (f: Raw_Frame, ok
 
 // raw_req: the u32 req that starts a channel 0 frame body.
 raw_req :: proc(f: Raw_Frame) -> u32 {
-	r := ipc.wire_reader(f.body)
-	return ipc.wr_u32(&r)
+	r := codec.wire_reader(f.body)
+	return codec.wr_u32(&r)
 }
 
 raw_fail :: proc(f: Raw_Frame) -> (m: Raw_Fail, ok: bool) {
 	if f.kind != FAIL_KIND || f.channel != 0 do return
-	r := ipc.wire_reader(f.body)
-	m.req = ipc.wr_u32(&r)
-	m.code = ipc.wr_u8(&r)
-	m.reason = ipc.wr_str(&r)
-	return m, ipc.wr_done(&r)
+	r := codec.wire_reader(f.body)
+	m.req = codec.wr_u32(&r)
+	m.code = codec.wr_u8(&r)
+	m.reason = codec.wr_str(&r)
+	return m, codec.wr_done(&r)
 }
 
-hello_body :: proc(buf: []u8, v: ipc.Version, role: u8) -> []u8 {
-	w := ipc.wire_writer(buf)
-	ipc.ww_u32(&w, ipc.version_u32(v))
-	ipc.ww_u8(&w, role)
-	ipc.ww_u64(&w, 0)
-	ipc.ww_str(&w, "contract")
-	return ipc.wire_bytes_written(&w)
+hello_body :: proc(buf: []u8, v: codec.Version, role: u8) -> []u8 {
+	w := codec.wire_writer(buf)
+	codec.ww_u32(&w, ipc.version_u32(v))
+	codec.ww_u8(&w, role)
+	codec.ww_u64(&w, 0)
+	codec.ww_str(&w, "contract")
+	return codec.wire_bytes_written(&w)
 }
 
 // raw_hello sends our HELLO and takes the server's; false when it refused
@@ -117,7 +118,7 @@ _no_fail_follows :: proc(fd: posix.FD) -> bool {
 }
 
 u32le_bytes :: proc(v: u32) -> (b: [4]u8) {
-	w := ipc.wire_writer(b[:])
-	ipc.ww_u32(&w, v)
+	w := codec.wire_writer(b[:])
+	codec.ww_u32(&w, v)
 	return
 }

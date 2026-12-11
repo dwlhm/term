@@ -14,6 +14,7 @@ import proto "../../../packages/session_wire"
 import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
 import api "../../features/session_api"
+import codec "../../../packages/ipc/codec"
 
 app_cli_session_snapshot :: proc(args: []string) -> int {
 	id, history, ref, as_json, save, ok := _parse_snapshot_args(args)
@@ -30,13 +31,13 @@ app_cli_session_snapshot :: proc(args: []string) -> int {
 		id = resolved
 	}
 	b: [16]u8
-	w := plat_ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_snapshot_req(&w, {id = id, history = history, since = -1})
-	answer, code := app_agent_call_on(&c, proto.MSG_SNAPSHOT, plat_ipc.wire_bytes_written(&w))
+	answer, code := app_agent_call_on(&c, proto.MSG_SNAPSHOT, codec.wire_bytes_written(&w))
 	if code != EXIT_OK do return code
-	r := plat_ipc.wire_reader(answer)
+	r := codec.wire_reader(answer)
 	snap := proto.dec_snapshot(&r, context.temp_allocator)
-	if !plat_ipc.wr_done(&r) {
+	if !codec.wr_done(&r) {
 		fmt.eprintln("term: malformed snapshot from core")
 		return EXIT_ERROR
 	}

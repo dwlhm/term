@@ -5,7 +5,7 @@ import "core:testing"
 import "core:time"
 import holder ".."
 import proto "../../../../packages/session_wire"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 // A core that never reads: the holder's queue stays bounded and the program
 // is throttled (it blocks on its full PTY instead of filling memory).
@@ -38,7 +38,7 @@ test_oversize_frame_closes_conn :: proc(t: ^testing.T) {
 	f := fixture_start()
 	fd := client_connect_raw(f.path)
 	hb: [9 + 64]u8
-	w := ipc.wire_writer(hb[9:])
+	w := codec.wire_writer(hb[9:])
 	proto.enc_hello(&w, {version = proto.STREAM_PROTO_VERSION, role = .Core, build = "test"})
 	_raw_header(hb[:], proto.MSG_HELLO, 0, u32(w.n))
 	posix.send(fd, &hb[0], uint(9 + w.n), {})

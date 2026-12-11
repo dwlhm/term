@@ -5,6 +5,7 @@ package feature_session_core
 
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
+import codec "../../../packages/ipc/codec"
 
 CORE_MAX_WATCHERS :: 32
 
@@ -125,7 +126,7 @@ _watch_fire :: proc(c: ^Core, w: ^Core_Watcher, s: ^Core_Session, event: proto.W
 		prompt_state = proto.Prompt_State(p.prompt_state),
 		cmd_seq      = p.cmd_seq,
 	}
-	msg := ipc.wire_writer(c.msg)
+	msg := codec.wire_writer(c.msg)
 	proto.enc_watch_result(&msg, res)
-	ipc.reply(&c.srv, w.req, ipc.wire_bytes_written(&msg))
+	ipc.reply(&c.srv, w.req, codec.wire_bytes_written(&msg))
 }

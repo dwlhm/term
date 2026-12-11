@@ -4,6 +4,7 @@ package ipc
 // CREDIT frames are applied here and never reach the caller.
 
 import "core:sys/posix"
+import codec "codec"
 
 // stream_fill reads what the socket has. .Closed on EOF; the frames already
 // buffered can still be taken with stream_next.
@@ -54,7 +55,7 @@ stream_next :: proc(s: ^Stream_Conn) -> (frame: Stream_Frame, ok: bool) {
 // stream_ack tells the peer this many DATA bytes of channel were consumed.
 stream_ack :: proc(s: ^Stream_Conn, channel: u32, n: int) -> bool {
 	b: [4]u8
-	_put_u32(b[:], u32(n))
+	codec.put_u32(b[:], u32(n))
 	return stream_send(s, STREAM_CREDIT, channel, b[:])
 }
 
@@ -63,7 +64,7 @@ _apply_credit :: proc(s: ^Stream_Conn, channel: u32, payload: []u8) -> bool {
 	if len(payload) != 4 do return false
 	ch := stream_channel(s, channel)
 	if ch == nil do return true // a channel we closed meanwhile: harmless
-	ch.credit = min(ch.credit + int(_get_u32(payload)), STREAM_MAX_PENDING + STREAM_WINDOW)
+	ch.credit = min(ch.credit + int(codec.get_u32(payload)), STREAM_MAX_PENDING + STREAM_WINDOW)
 	return true
 }
 

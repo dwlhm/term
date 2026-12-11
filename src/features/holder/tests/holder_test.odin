@@ -5,7 +5,7 @@ import "core:sys/posix"
 import "core:testing"
 import "core:time"
 import proto "../../../../packages/session_wire"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 @(test)
 test_output_before_exit :: proc(t: ^testing.T) {
@@ -17,7 +17,7 @@ test_output_before_exit :: proc(t: ^testing.T) {
 	testing.expect(t, i >= 0, "EXITED")
 	if i >= 0 {
 		testing.expect_value(t, client_output(c, 1, i), "hi")
-		r := ipc.wire_reader(c.log[i].data)
+		r := codec.wire_reader(c.log[i].data)
 		e := proto.dec_exit(&r)
 		testing.expect_value(t, e.code, 3)
 		testing.expect(t, !e.signaled, "exited normally")
@@ -41,12 +41,12 @@ test_reconnect_gets_welcome_and_tail :: proc(t: ^testing.T) {
 	wi := client_wait_kind(b, proto.MSG_WELCOME, 0, 3000)
 	testing.expect(t, wi >= 0, "WELCOME")
 	if wi >= 0 {
-		r := ipc.wire_reader(b.log[wi].data)
+		r := codec.wire_reader(b.log[wi].data)
 		w := proto.dec_welcome(&r)
 		testing.expect_value(t, w.previous, u8(2))
 		testing.expect_value(t, w.count, u32(1))
 		held := proto.dec_held(&r)
-		testing.expect(t, ipc.wr_done(&r), "WELCOME decodes")
+		testing.expect(t, codec.wr_done(&r), "WELCOME decodes")
 		testing.expect_value(t, held.id, u32(7))
 		testing.expect(t, held.pid > 0 && !held.exited, "held session alive")
 	}
@@ -63,9 +63,9 @@ test_resize_seen_by_stty :: proc(t: ^testing.T) {
 	client_spawn(c, 2, {"/bin/sh", "-c", "read line; stty size"})
 	testing.expect(t, client_wait_kind(c, proto.MSG_SPAWNED, 2, 3000) >= 0, "SPAWNED")
 	buf: [16]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_size(&w, {cols = 100, rows = 40, xpixel = 800, ypixel = 640})
-	client_send(c, proto.MSG_RESIZE, 2, ipc.wire_bytes_written(&w))
+	client_send(c, proto.MSG_RESIZE, 2, codec.wire_bytes_written(&w))
 	client_send(c, proto.MSG_INPUT, 2, transmute([]u8)string("go\n"))
 	i := client_wait_kind(c, proto.MSG_EXITED, 2, 3000)
 	testing.expect(t, i >= 0, "EXITED")
@@ -105,7 +105,7 @@ test_signal_term :: proc(t: ^testing.T) {
 	i := client_wait_kind(c, proto.MSG_EXITED, 3, 3000)
 	testing.expect(t, i >= 0, "EXITED after SIGTERM")
 	if i >= 0 {
-		r := ipc.wire_reader(c.log[i].data)
+		r := codec.wire_reader(c.log[i].data)
 		e := proto.dec_exit(&r)
 		testing.expect(t, e.signaled && e.signal == i32(posix.Signal.SIGTERM), "killed by SIGTERM")
 	}
@@ -190,7 +190,7 @@ test_handover_clears_tails :: proc(t: ^testing.T) {
 	b := client_connect(f.path)
 	wi := client_wait_kind(b, proto.MSG_WELCOME, 0, 3000)
 	if wi >= 0 {
-		r := ipc.wire_reader(b.log[wi].data)
+		r := codec.wire_reader(b.log[wi].data)
 		testing.expect_value(t, proto.dec_welcome(&r).previous, u8(1))
 	}
 	ti := client_wait_kind(b, proto.MSG_TAIL, 6, 3000)
@@ -207,10 +207,10 @@ test_welcome_carries_original_started_unix :: proc(t: ^testing.T) {
 	client_spawn(a, 9, {"/bin/sh", "-c", "sleep 30"})
 	si := client_wait_kind(a, proto.MSG_SPAWNED, 9, 3000)
 	testing.expect(t, si >= 0, "SPAWNED")
-	r_sp := ipc.wire_reader(a.log[si].data)
-	pid := ipc.wr_u32(&r_sp)
-	spawn_started := i64(ipc.wr_u64(&r_sp))
-	testing.expect(t, ipc.wr_done(&r_sp), "SPAWNED decoded")
+	r_sp := codec.wire_reader(a.log[si].data)
+	pid := codec.wr_u32(&r_sp)
+	spawn_started := i64(codec.wr_u64(&r_sp))
+	testing.expect(t, codec.wr_done(&r_sp), "SPAWNED decoded")
 	testing.expect(t, spawn_started >= t0, "spawn_started >= t0")
 
 	time.sleep(1200 * time.Millisecond)
@@ -220,10 +220,10 @@ test_welcome_carries_original_started_unix :: proc(t: ^testing.T) {
 	wi := client_wait_kind(b, proto.MSG_WELCOME, 0, 3000)
 	testing.expect(t, wi >= 0, "WELCOME")
 	if wi >= 0 {
-		r_wel := ipc.wire_reader(b.log[wi].data)
+		r_wel := codec.wire_reader(b.log[wi].data)
 		_ = proto.dec_welcome(&r_wel)
 		held := proto.dec_held(&r_wel)
-		testing.expect(t, ipc.wr_done(&r_wel), "WELCOME decodes")
+		testing.expect(t, codec.wr_done(&r_wel), "WELCOME decodes")
 		testing.expect_value(t, held.id, u32(9))
 		testing.expect_value(t, held.pid, pid)
 		testing.expect_value(t, held.started_unix, spawn_started)

@@ -10,6 +10,7 @@ import "core:time"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import terminal "../../../packages/vt"
+import codec "../../../packages/ipc/codec"
 
 // SIGINT: its number (POSIX); a second one within SIGINT_THROTTLE of the
 // last is answered OK and not sent (cancel throttle C7).
@@ -143,9 +144,9 @@ core_viewer_observe :: proc(c: ^Core, req: ^ipc.Request) {
 
 	title_buf: [256]u8
 	res := _observe_pack_result(c, s, title_buf[:])
-	w := ipc.wire_writer(c.msg)
+	w := codec.wire_writer(c.msg)
 	proto.enc_observe_result(&w, res)
-	ipc.reply(&c.srv, req^, ipc.wire_bytes_written(&w))
+	ipc.reply(&c.srv, req^, codec.wire_bytes_written(&w))
 }
 
 // _target finds session id and answers FAIL when it is unknown, or (live)

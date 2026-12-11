@@ -10,10 +10,11 @@ import "core:testing"
 import "core:thread"
 import "core:time"
 import ipc "../"
+import codec "../codec"
 
 @(private = "file")
 _Pair :: struct {
-	client, server: ipc.Version,
+	client, server: codec.Version,
 	ok:             bool,
 }
 

@@ -5,14 +5,14 @@ package feature_session_core_tests
 import "core:testing"
 import "core:time"
 import proto "../../../../packages/session_wire"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 @(private = "file")
 _send_sig :: proc(conn: ^Cli, id: u32, sig: i32) -> bool {
 	buf: [32]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_signal_req(&w, {id = id, signal = sig})
-	cli_send(conn, proto.MSG_SESSION_SIGNAL, ipc.wire_bytes_written(&w))
+	cli_send(conn, proto.MSG_SESSION_SIGNAL, codec.wire_bytes_written(&w))
 	_, got := cli_answer(conn, proto.MSG_OK, 3000)
 	return got
 }
@@ -75,12 +75,12 @@ test_C3_cancel_deaf_int_no_auto_escalation :: proc(t: ^testing.T) {
 
 	// Session is STILL running, no SIGKILL was escalated
 	buf: [32]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_snapshot_req(&w, {id = id, history = 0, since = -1})
-	cli_send(&conn, proto.MSG_SNAPSHOT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_SNAPSHOT, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_SNAPSHOT_RESULT, 3000)
 	testing.expect(t, got)
-	r := ipc.wire_reader(f.payload)
+	r := codec.wire_reader(f.payload)
 	snap := proto.dec_snapshot(&r, context.temp_allocator)
 	testing.expect(t, !snap.exited, "process not killed by cancel")
 }
@@ -104,12 +104,12 @@ test_C6_cancel_process_exited_during_cancel :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	buf: [32]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_snapshot_req(&w, {id = id, history = 0, since = -1})
-	cli_send(&conn, proto.MSG_SNAPSHOT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_SNAPSHOT, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_SNAPSHOT_RESULT, 3000)
 	testing.expect(t, got)
-	r := ipc.wire_reader(f.payload)
+	r := codec.wire_reader(f.payload)
 	snap := proto.dec_snapshot(&r, context.temp_allocator)
 
 	testing.expect(t, snap.exited, "session exited detected")
@@ -140,12 +140,12 @@ test_C9_cancel_interactive_repl_does_not_return_prompt :: proc(t: ^testing.T) {
 
 	// Verify prompt state has not returned to Prompt
 	buf: [32]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_snapshot_req(&w, {id = id, history = 0, since = -1})
-	cli_send(&conn, proto.MSG_SNAPSHOT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_SNAPSHOT, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_SNAPSHOT_RESULT, 3000)
 	testing.expect(t, got)
-	r := ipc.wire_reader(f.payload)
+	r := codec.wire_reader(f.payload)
 	snap := proto.dec_snapshot(&r, context.temp_allocator)
 
 	testing.expect(

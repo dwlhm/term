@@ -20,6 +20,7 @@ import session "../../../src/features/session"
 import grid "../../vt/grid"
 import core_terminal "../../vt"
 import hl "../../headless"
+import codec "../../ipc/codec"
 
 @(private = "file")
 _Sync_Client :: struct {
@@ -35,17 +36,17 @@ _Sync_Client :: struct {
 _sync_attach :: proc(t: ^testing.T, sc: ^_Sync_Client, id: u32, observe := false, budget_min: u64 = 0) -> bool {
 	if !testing.expect(t, rig.cli_conn(&sc.cli), "connected") do return false
 	b: [64]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	caps := ss.Caps{.State_Sync, .Semantic_Input}
 	m := proto.Attach_Msg{id = id, size = {cols = 40, rows = 8}, observe = observe, caps = transmute(u64)caps, model = ss.model_pack(ss.MODEL_VERSION)}
 	if budget_min != 0 do m.budget_min, m.budget_max = budget_min, ss.DEFAULT_HISTORY_MAX
 	proto.enc_attach(&w, m)
-	rig.cli_send(&sc.cli, proto.MSG_ATTACH, ipc.wire_bytes_written(&w))
+	rig.cli_send(&sc.cli, proto.MSG_ATTACH, codec.wire_bytes_written(&w))
 	f, ok := rig.cli_answer(&sc.cli, proto.MSG_ATTACHED, 3000)
 	if !testing.expect(t, ok && f.kind == proto.MSG_ATTACHED, "attached") do return false
-	r := ipc.wire_reader(f.payload)
-	_, sc.channel = ipc.wr_u32(&r), ipc.wr_u32(&r)
-	sc.granted = transmute(ss.Caps)ipc.wr_u64(&r)
+	r := codec.wire_reader(f.payload)
+	_, sc.channel = codec.wr_u32(&r), codec.wr_u32(&r)
+	sc.granted = transmute(ss.Caps)codec.wr_u64(&r)
 	_ = ss.mirror_init(&sc.mirror, {0, ss.DEFAULT_HISTORY_MAX})
 	return testing.expect(t, .State_Sync in sc.granted, "STATE_SYNC granted")
 }
@@ -215,9 +216,9 @@ test_sync_history_request :: proc(t: ^testing.T) {
 	_, held := ss.mirror_line(&sc.mirror, 0, 5)
 	if !testing.expect(t, !held, "a small budget leaves old lines at the core") do return
 	b: [16]u8
-	w := ipc.wire_writer(b[:])
-	ipc.ww_i64(&w, 0); ipc.ww_i64(&w, 50)
-	rig.cli_stream(&sc.cli, sc.channel, proto.MSG_V_HISTORY_REQ, ipc.wire_bytes_written(&w))
+	w := codec.wire_writer(b[:])
+	codec.ww_i64(&w, 0); codec.ww_i64(&w, 50)
+	rig.cli_stream(&sc.cli, sc.channel, proto.MSG_V_HISTORY_REQ, codec.wire_bytes_written(&w))
 	deadline := time.tick_now()._nsec + 3_000_000_000
 	for !held && time.tick_now()._nsec < deadline {
 		_ = _sync_pump(t, &sc, "never", 50)
@@ -291,10 +292,10 @@ test_ss33_model_versions :: proc(t: ^testing.T) {
 		if !rig.cli_conn(&conn) do return
 		defer rig.cli_close(&conn)
 		b: [64]u8
-		w := ipc.wire_writer(b[:])
+		w := codec.wire_writer(b[:])
 		caps := ss.Caps{.State_Sync, .Semantic_Input}
 		proto.enc_attach(&w, {id = id, size = {cols = 40, rows = 8}, caps = transmute(u64)caps, model = ss.model_pack(model)})
-		rig.cli_send(&conn, proto.MSG_ATTACH, ipc.wire_bytes_written(&w))
+		rig.cli_send(&conn, proto.MSG_ATTACH, codec.wire_bytes_written(&w))
 		f, ok = rig.cli_answer(&conn, proto.MSG_ATTACHED, 3000)
 		f.payload = slice.clone(f.payload, context.temp_allocator)
 		return

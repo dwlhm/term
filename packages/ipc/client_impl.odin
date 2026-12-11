@@ -11,6 +11,7 @@ import "core:fmt"
 import "core:strings"
 import "core:sys/posix"
 import "core:time"
+import codec "codec"
 
 @(private)
 _CLIENT_TICKETS :: 64
@@ -28,7 +29,7 @@ _Ticket_Slot :: struct {
 @(private)
 _Client :: struct {
 	conn:        Stream_Conn,
-	proto:       Protocol,
+	proto:       codec.Protocol,
 	next_req:    u32,
 	tickets:     [_CLIENT_TICKETS]_Ticket_Slot,
 	wake:        [2]posix.FD,
@@ -127,9 +128,9 @@ _client_hello :: proc(k: ^_Client, f: Stream_Frame) -> Error {
 // _fail_decode reads FAIL: u32 req · u8 code · str reason (reason in temp_allocator).
 @(private)
 _fail_decode :: proc(payload: []u8) -> (req: u32, code: u8, reason: string) {
-	r := wire_reader(payload)
-	req, code = wr_u32(&r), wr_u8(&r)
-	return req, code, strings.clone(wr_str(&r), context.temp_allocator)
+	r := codec.wire_reader(payload)
+	req, code = codec.wr_u32(&r), codec.wr_u8(&r)
+	return req, code, strings.clone(codec.wr_str(&r), context.temp_allocator)
 }
 
 // _start_server spawns opts.start, then dials until start_ms.

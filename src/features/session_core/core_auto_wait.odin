@@ -6,6 +6,7 @@ package feature_session_core
 
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
+import codec "../../../packages/ipc/codec"
 
 CORE_MAX_SETTLES :: 32
 
@@ -85,9 +86,9 @@ _settle_try :: proc(c: ^Core, w: ^Core_Settle, now: i64) -> bool {
 @(private = "file")
 _settle_answer :: proc(c: ^Core, w: ^Core_Settle, s: ^Core_Session) {
 	if !core_wait_allowed(c, &w.req, .Observe, s) do return
-	msg := ipc.wire_writer(c.msg)
+	msg := codec.wire_writer(c.msg)
 	proto.enc_settle_result(&msg, {id = s.id, gen = s.gen, exited = s.exited, exit_code = s.exit.code})
-	ipc.reply(&c.srv, w.req, ipc.wire_bytes_written(&msg))
+	ipc.reply(&c.srv, w.req, codec.wire_bytes_written(&msg))
 }
 
 @(private = "file")

@@ -14,8 +14,8 @@ package feature_program
 import "core:c"
 import "core:fmt"
 import proto "../../../packages/session_wire"
-import ipc "../../../packages/ipc"
 import lua "../../platform/lua"
+import codec "../../../packages/ipc/codec"
 
 // op_start_act: stack index 2 = {id, inputs = {input…}}.
 op_start_act :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) {
@@ -35,9 +35,9 @@ op_start_act :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) {
 		if len(err) > 0 do return {}, fmt.tprintf("send: input %d: %s", i + 1, err)
 		size += len(items[i].text) + proto.ACT_KEYS_MAX * 6 + 32
 	}
-	w := ipc.wire_writer(make([]u8, size, context.temp_allocator))
+	w := codec.wire_writer(make([]u8, size, context.temp_allocator))
 	proto.enc_act_batch(&w, id, items)
-	return core_start(pg, proto.MSG_ACT, ipc.wire_bytes_written(&w), push_act_gen)
+	return core_start(pg, proto.MSG_ACT, codec.wire_bytes_written(&w), push_act_gen)
 }
 
 @(private = "file")

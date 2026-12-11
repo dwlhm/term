@@ -6,6 +6,7 @@ package feature_session_core
 import "core:time"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
+import codec "../../../packages/ipc/codec"
 
 // core_client_id: a client's id while it stays connected (its slot and generation).
 core_client_id :: proc(p: ipc.Peer) -> u32 { return u32(p.slot) << 16 | u32(p.gen) }
@@ -19,12 +20,12 @@ _client_by_id :: proc(c: ^Core, id: u32) -> ^Core_Viewer {
 core_viewer_clients :: proc(c: ^Core, req: ^ipc.Request) {
 	m: proto.Empty_Request
 	if !ipc.request_decode(req, &m, proto.dec_empty) do return
-	w := ipc.wire_writer(c.msg)
+	w := codec.wire_writer(c.msg)
 	n := 0
 	for &v in c.viewers do if v.used do n += 1
-	ipc.ww_u32(&w, u32(n))
+	codec.ww_u32(&w, u32(n))
 	for &v in c.viewers do if v.used do proto.enc_client_row(&w, _row(c, &v))
-	if w.ok do ipc.reply(&c.srv, req^, ipc.wire_bytes_written(&w))
+	if w.ok do ipc.reply(&c.srv, req^, codec.wire_bytes_written(&w))
 	else do core_viewer_fail(c, req, .Busy, "the client rows do not fit in one answer")
 }
 

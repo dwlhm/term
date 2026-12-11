@@ -10,6 +10,7 @@ import ipc "../../../packages/ipc"
 import terminal "../../../packages/vt"
 import ss "../../../packages/state_sync"
 import pal "../../../packages/vt/palette"
+import codec "../../../packages/ipc/codec"
 
 CORE_GRANT_LOST :: "the grant no longer covers this session"
 
@@ -26,10 +27,10 @@ core_attach :: proc(c: ^Core, s: ^Core_Session, req: ^ipc.Request, m: proto.Atta
 	v := core_viewer_of(c, req.peer)
 	granted := core_sync_grant(m.caps, v != nil && v.role == .Viewer)
 	b: [20]u8
-	w := ipc.wire_writer(b[:])
-	ipc.ww_u32(&w, s.id); ipc.ww_u32(&w, channel); ipc.ww_u64(&w, transmute(u64)granted)
-	ipc.ww_u32(&w, ss.model_pack(ss.MODEL_VERSION))
-	ipc.reply(&c.srv, req^, ipc.wire_bytes_written(&w))
+	w := codec.wire_writer(b[:])
+	codec.ww_u32(&w, s.id); codec.ww_u32(&w, channel); codec.ww_u64(&w, transmute(u64)granted)
+	codec.ww_u32(&w, ss.model_pack(ss.MODEL_VERSION))
+	ipc.reply(&c.srv, req^, codec.wire_bytes_written(&w))
 	a := &s.attaches[slot]
 	raw := .State_Sync not_in granted
 	observing := v == nil || !core_viewer_allows(v, .Act, s, c.clock.mono_ns)
@@ -154,7 +155,7 @@ core_attach_repaint :: proc(c: ^Core, s: ^Core_Session) {
 core_attach_input :: proc(c: ^Core, f: ipc.Stream_Input) {
 	s, a := core_attach_find(c, f.peer, f.channel)
 	if s == nil || core_sync_input(c, s, a, f) do return
-	r := ipc.wire_reader(f.body)
+	r := codec.wire_reader(f.body)
 	switch f.kind {
 	case proto.MSG_V_TAKEOVER:
 		if a.observe || !core_attach_allows(c, s, a, .Act) do return
@@ -162,7 +163,7 @@ core_attach_input :: proc(c: ^Core, f: ipc.Stream_Input) {
 	case proto.MSG_V_RESIZE:
 		if !core_attach_allows(c, s, a, .Shape) do return
 		size := proto.dec_size(&r)
-		if !ipc.wr_done(&r) || size.cols == 0 || size.rows == 0 do return
+		if !codec.wr_done(&r) || size.cols == 0 || size.rows == 0 do return
 		a.size = size
 		core_attach_touch(c, s, a)
 	case proto.MSG_V_THEME:

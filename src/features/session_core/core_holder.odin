@@ -11,6 +11,7 @@ import "core:time"
 import proto "../../../packages/session_wire"
 import rt "../session_runtime"
 import ipc "../../../packages/ipc"
+import codec "../../../packages/ipc/codec"
 
 // How long the runner waits on a holder, in real time: its WELCOME after a
 // link, a new holder to start and link, and its last frames on a goodbye.
@@ -150,7 +151,7 @@ core_holder_events :: proc(c: ^Core, i: int) {
 // _holder_frame applies one holder frame; false = the holder broke protocol.
 @(private = "file")
 _holder_frame :: proc(c: ^Core, hi: int, f: ipc.Link_Frame) -> bool {
-	r := ipc.wire_reader(f.body)
+	r := codec.wire_reader(f.body)
 	switch f.kind {
 	case proto.MSG_WELCOME:
 		return _holder_welcome(c, hi, &r)
@@ -159,8 +160,8 @@ _holder_frame :: proc(c: ^Core, hi: int, f: ipc.Link_Frame) -> bool {
 	case proto.MSG_OUTPUT:
 		if s := core_session_find(c, f.channel); s != nil do core_session_output(c, s, f.body)
 	case proto.MSG_SPAWNED:
-		pid := i32(ipc.wr_u32(&r))
-		started_unix := i64(ipc.wr_u64(&r))
+		pid := i32(codec.wr_u32(&r))
+		started_unix := i64(codec.wr_u64(&r))
 		if s := core_session_find(c, f.channel); s != nil && r.ok {
 			core_session_spawned(c, s, pid, started_unix)
 		}
@@ -179,7 +180,7 @@ _holder_frame :: proc(c: ^Core, hi: int, f: ipc.Link_Frame) -> bool {
 }
 
 @(private = "file")
-_holder_welcome :: proc(c: ^Core, hi: int, r: ^ipc.Wire_Reader) -> bool {
+_holder_welcome :: proc(c: ^Core, hi: int, r: ^codec.Wire_Reader) -> bool {
 	h := &c.holders[hi]
 	wel := proto.dec_welcome(r)
 	if !r.ok || wel.version != proto.STREAM_PROTO_VERSION do return false

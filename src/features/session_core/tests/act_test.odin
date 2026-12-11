@@ -9,7 +9,7 @@ import "core:strings"
 import "core:testing"
 import "core:time"
 import proto "../../../../packages/session_wire"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 // ECHO_FIXTURE: raw mode, prints argv[1] (escapes decoded: the modes to ask
 // for), then one "IN:<hex>" line per read.
@@ -56,24 +56,24 @@ echo_received :: proc(id: u32, want: string) -> bool {
 	return _snap_until_text(id, strings.concatenate({"IN:", string(hex.encode(transmute([]u8)want, context.temp_allocator)), "\n"}, context.temp_allocator))
 }
 
-cli_act :: proc(payload: proc(w: ^ipc.Wire_Writer, id: u32, data: rawptr), id: u32, data: rawptr) -> (gen: u64, code: proto.Fail_Code, ok: bool) {
+cli_act :: proc(payload: proc(w: ^codec.Wire_Writer, id: u32, data: rawptr), id: u32, data: rawptr) -> (gen: u64, code: proto.Fail_Code, ok: bool) {
 	conn: Cli
 	if !cli_conn(&conn) do return
 	defer cli_close(&conn)
 	buf: [4096]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	payload(&w, id, data)
-	cli_send(&conn, proto.MSG_ACT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_ACT, codec.wire_bytes_written(&w))
 	for {
 		f := cli_frame(&conn, 4000) or_return
-		r := ipc.wire_reader(f.payload)
+		r := codec.wire_reader(f.payload)
 		switch f.kind {
 		case proto.MSG_ACT_RESULT:
-			_ = ipc.wr_u32(&r)
-			return ipc.wr_u64(&r), {}, true
+			_ = codec.wr_u32(&r)
+			return codec.wr_u64(&r), {}, true
 		case proto.MSG_FAIL:
-			_ = ipc.wr_u32(&r)
-			return 0, proto.Fail_Code(ipc.wr_u8(&r)), false
+			_ = codec.wr_u32(&r)
+			return 0, proto.Fail_Code(codec.wr_u8(&r)), false
 		}
 	}
 }
@@ -81,7 +81,7 @@ cli_act :: proc(payload: proc(w: ^ipc.Wire_Writer, id: u32, data: rawptr), id: u
 @(private = "file")
 _keys :: proc(id: u32, keys: ..proto.Act_Key) -> (proto.Fail_Code, bool) {
 	k := keys
-	_, code, ok := cli_act(proc(w: ^ipc.Wire_Writer, id: u32, data: rawptr) {
+	_, code, ok := cli_act(proc(w: ^codec.Wire_Writer, id: u32, data: rawptr) {
 		proto.enc_act_keys(w, id, (^[]proto.Act_Key)(data)^)
 	}, id, &k)
 	return code, ok
@@ -91,7 +91,7 @@ _keys :: proc(id: u32, keys: ..proto.Act_Key) -> (proto.Fail_Code, bool) {
 _text :: proc(id: u32, text: string, paste := false) -> (proto.Fail_Code, bool) {
 	T :: struct { text: string, paste: bool }
 	t := T{text, paste}
-	_, code, ok := cli_act(proc(w: ^ipc.Wire_Writer, id: u32, data: rawptr) {
+	_, code, ok := cli_act(proc(w: ^codec.Wire_Writer, id: u32, data: rawptr) {
 		t := (^T)(data)
 		proto.enc_act_text(w, id, t.text, t.paste)
 	}, id, &t)
@@ -101,7 +101,7 @@ _text :: proc(id: u32, text: string, paste := false) -> (proto.Fail_Code, bool) 
 @(private = "file")
 _mouse :: proc(id: u32, m: proto.Act_Mouse) -> (proto.Fail_Code, bool) {
 	mm := m
-	_, code, ok := cli_act(proc(w: ^ipc.Wire_Writer, id: u32, data: rawptr) {
+	_, code, ok := cli_act(proc(w: ^codec.Wire_Writer, id: u32, data: rawptr) {
 		proto.enc_act_mouse(w, id, (^proto.Act_Mouse)(data)^)
 	}, id, &mm)
 	return code, ok
@@ -213,7 +213,7 @@ test_act_wheel_routes_like_the_gui :: proc(t: ^testing.T) {
 
 	// send --scroll takes the same route.
 	item := []proto.Act_Batch_Item{{kind = .Scroll, target = {kind = .Pos, row = 1, col = 1}, dir = 0, count = 2}}
-	_, _, ok = cli_act(proc(w: ^ipc.Wire_Writer, id: u32, data: rawptr) {
+	_, _, ok = cli_act(proc(w: ^codec.Wire_Writer, id: u32, data: rawptr) {
 		proto.enc_act_batch(w, id, (^[]proto.Act_Batch_Item)(data)^)
 	}, alt, &item)
 	testing.expect(t, ok && echo_received(alt, "\x1b[A\x1b[A"), "send --scroll on the alternate screen: cursor keys")
@@ -229,7 +229,7 @@ test_act_reports_the_generation_and_refuses_ended_targets :: proc(t: ^testing.T)
 
 	before, _, _ := cli_snapshot(id)
 	k := []proto.Act_Key{{key = .Enter}}
-	gen, _, ok := cli_act(proc(w: ^ipc.Wire_Writer, id: u32, data: rawptr) {
+	gen, _, ok := cli_act(proc(w: ^codec.Wire_Writer, id: u32, data: rawptr) {
 		proto.enc_act_keys(w, id, (^[]proto.Act_Key)(data)^)
 	}, id, &k)
 	testing.expect(t, ok && gen == before.gen, "the generation the input went in at")

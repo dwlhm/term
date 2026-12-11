@@ -2,7 +2,7 @@ package session_wire_tests
 
 import "core:testing"
 import proto ".."
-import ipc "../../ipc"
+import codec "../../ipc/codec"
 
 @(test)
 test_history_meta_roundtrip :: proc(t: ^testing.T) {
@@ -22,11 +22,11 @@ test_history_meta_roundtrip :: proc(t: ^testing.T) {
 		truncated     = false,
 	}
 	buf: [512]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_history_meta(&w, meta)
 	testing.expect(t, w.ok, "enc_history_meta ok")
 
-	r := ipc.wire_reader(ipc.wire_bytes_written(&w))
+	r := codec.wire_reader(codec.wire_bytes_written(&w))
 	dec := proto.dec_history_meta(&r)
 	testing.expect(t, r.ok, "dec_history_meta ok")
 	testing.expect_value(t, dec.id, meta.id)
@@ -45,10 +45,10 @@ test_history_meta_roundtrip :: proc(t: ^testing.T) {
 test_history_list_roundtrip :: proc(t: ^testing.T) {
 	req := proto.History_List_Req{session = 7}
 	buf: [64]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_history_list_req(&w, req)
 	testing.expect(t, w.ok, "enc_history_list_req ok")
-	r := ipc.wire_reader(ipc.wire_bytes_written(&w))
+	r := codec.wire_reader(codec.wire_bytes_written(&w))
 	dec_req := proto.dec_history_list_req(&r)
 	testing.expect(t, r.ok, "dec_history_list_req ok")
 	testing.expect_value(t, dec_req.session, req.session)
@@ -59,10 +59,10 @@ test_history_list_roundtrip :: proc(t: ^testing.T) {
 	}
 	res := proto.History_List_Result{items = items[:]}
 	res_buf: [512]u8
-	rw := ipc.wire_writer(res_buf[:])
+	rw := codec.wire_writer(res_buf[:])
 	proto.enc_history_list_result(&rw, res)
 	testing.expect(t, rw.ok, "enc_history_list_result ok")
-	rr := ipc.wire_reader(ipc.wire_bytes_written(&rw))
+	rr := codec.wire_reader(codec.wire_bytes_written(&rw))
 	dec_res := proto.dec_history_list_result(&rr)
 	testing.expect(t, rr.ok, "dec_history_list_result ok")
 	testing.expect_value(t, len(dec_res.items), 2)
@@ -80,10 +80,10 @@ _verify_block_res_roundtrip :: proc(t: ^testing.T) {
 		lines       = lines[:],
 	}
 	res_buf: [512]u8
-	rw := ipc.wire_writer(res_buf[:])
+	rw := codec.wire_writer(res_buf[:])
 	proto.enc_history_block_result(&rw, block_res)
 	testing.expect(t, rw.ok, "enc_history_block_result ok")
-	rr := ipc.wire_reader(ipc.wire_bytes_written(&rw))
+	rr := codec.wire_reader(codec.wire_bytes_written(&rw))
 	dec_res := proto.dec_history_block_result(&rr)
 	testing.expect(t, rr.ok, "dec_history_block_result ok")
 	testing.expect_value(t, dec_res.meta.id, u32(10))
@@ -103,10 +103,10 @@ test_history_read_roundtrip :: proc(t: ^testing.T) {
 		max_lines = 50,
 	}
 	buf: [64]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_history_read_req(&w, req)
 	testing.expect(t, w.ok, "enc_history_read_req ok")
-	r := ipc.wire_reader(ipc.wire_bytes_written(&w))
+	r := codec.wire_reader(codec.wire_bytes_written(&w))
 	dec_req := proto.dec_history_read_req(&r)
 	testing.expect(t, r.ok, "dec_history_read_req ok")
 	testing.expect_value(t, dec_req.session, req.session)

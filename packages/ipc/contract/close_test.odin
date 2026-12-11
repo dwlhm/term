@@ -5,6 +5,7 @@ package ipc_contract
 
 import "core:testing"
 import ipc "../"
+import codec "../codec"
 
 @(test)
 test_P5_poll_set_closes_twice :: proc(t: ^testing.T) {
@@ -80,6 +81,6 @@ test_P5_link_closes_twice :: proc(t: ^testing.T) {
 }
 
 // link_protocol: a Link has no catalog; 0.0.2 like term's holder link.
-link_protocol :: proc() -> ipc.Protocol {
+link_protocol :: proc() -> codec.Protocol {
 	return {name = "ipc contract link", version = {0, 0, 2}, roles = {int(TEST_ROLE_CLIENT)}}
 }

@@ -6,7 +6,7 @@ import "core:testing"
 import "core:time"
 import client "../../session_client"
 import proto "../../../../packages/session_wire"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 // cli_ctl sends one channel-0 request: id + extra bytes; OK → ok, FAIL → its code.
 cli_ctl :: proc(kind: u8, id: u32, extra: []u8 = nil) -> (ok: bool, code: proto.Fail_Code) {
@@ -14,8 +14,8 @@ cli_ctl :: proc(kind: u8, id: u32, extra: []u8 = nil) -> (ok: bool, code: proto.
 	if !cli_conn(&conn) do return
 	defer cli_close(&conn)
 	b: [64]u8
-	w := ipc.wire_writer(b[:])
-	ipc.ww_u32(&w, id)
+	w := codec.wire_writer(b[:])
+	codec.ww_u32(&w, id)
 	n := w.n + copy(b[w.n:], extra) // raw, no length prefix
 	cli_send(&conn, kind, b[:n])
 	for {
@@ -23,9 +23,9 @@ cli_ctl :: proc(kind: u8, id: u32, extra: []u8 = nil) -> (ok: bool, code: proto.
 		if !got do return
 		if f.kind == proto.MSG_OK do return true, {}
 		if f.kind == proto.MSG_FAIL {
-			r := ipc.wire_reader(f.payload)
-			_ = ipc.wr_u32(&r)
-			return false, proto.Fail_Code(ipc.wr_u8(&r))
+			r := codec.wire_reader(f.payload)
+			_ = codec.wr_u32(&r)
+			return false, proto.Fail_Code(codec.wr_u8(&r))
 		}
 	}
 }
@@ -33,15 +33,15 @@ cli_ctl :: proc(kind: u8, id: u32, extra: []u8 = nil) -> (ok: bool, code: proto.
 @(private = "file")
 sig_bytes :: proc(sig: i32) -> [4]u8 {
 	b: [4]u8
-	w := ipc.wire_writer(b[:])
-	ipc.ww_i32(&w, sig)
+	w := codec.wire_writer(b[:])
+	codec.ww_i32(&w, sig)
 	return b
 }
 
 @(private = "file")
 size_bytes :: proc(cols, rows: u16) -> [8]u8 {
 	b: [8]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_size(&w, {cols = cols, rows = rows})
 	return b
 }
@@ -52,9 +52,9 @@ cli_screen :: proc(id: u32) -> string {
 	if !cli_conn(&conn) do return ""
 	defer cli_close(&conn)
 	b: [8]u8
-	w := ipc.wire_writer(b[:])
-	ipc.ww_u32(&w, id)
-	ipc.ww_u32(&w, 0)
+	w := codec.wire_writer(b[:])
+	codec.ww_u32(&w, id)
+	codec.ww_u32(&w, 0)
 	cli_send(&conn, proto.MSG_READ, b[:])
 	for {
 		f, got := cli_frame(&conn, 3000)

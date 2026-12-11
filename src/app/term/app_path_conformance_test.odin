@@ -24,6 +24,7 @@ import plat_ipc "../../../packages/ipc"
 import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"
 import mux_feat "../../features/multiplexer"
+import codec "../../../packages/ipc/codec"
 
 @(private = "file")
 Core_Mock :: struct {
@@ -41,12 +42,12 @@ _core_mock_handle_request :: proc(cm: ^Core_Mock, req: plat_ipc.Request) {
 	if req.kind == u8(proto.MSG_CREATE) {
 		cm.created_id = 77
 		buf: [8]u8
-		w := plat_ipc.wire_writer(buf[:])
-		plat_ipc.ww_u32(&w, 77)
-		plat_ipc.reply(&cm.srv, req, plat_ipc.wire_bytes_written(&w))
+		w := codec.wire_writer(buf[:])
+		codec.ww_u32(&w, 77)
+		plat_ipc.reply(&cm.srv, req, codec.wire_bytes_written(&w))
 	} else if req.kind == u8(proto.MSG_KILL) {
 		r := plat_ipc.request_peek(&req)
-		cm.killed_id = plat_ipc.wr_u32(&r)
+		cm.killed_id = codec.wr_u32(&r)
 		plat_ipc.reply(&cm.srv, req, nil)
 	} else {
 		plat_ipc.reply(&cm.srv, req, nil)

@@ -8,6 +8,7 @@ import byte_ring "../../core/byte_ring"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import pty "../../../packages/pty"
+import codec "../../../packages/ipc/codec"
 
 // _core_message returns false for a malformed or unknown request.
 _core_message :: proc(h: ^Holder, f: ipc.Link_Frame, now: i64) -> bool {
@@ -29,9 +30,9 @@ _core_message :: proc(h: ^Holder, f: ipc.Link_Frame, now: i64) -> bool {
 @(private = "file")
 _on_spawn :: proc(h: ^Holder, f: ipc.Link_Frame) -> bool {
 	m: proto.Spawn_Msg
-	r := ipc.wire_reader(f.body)
+	r := codec.wire_reader(f.body)
 	proto.dec_spawn(&r, &m)
-	if !ipc.wr_done(&r) {
+	if !codec.wr_done(&r) {
 		_send_text(h, proto.MSG_SPAWN_FAILED, f.channel, "bad spawn request")
 		return true
 	}
@@ -48,18 +49,18 @@ _on_spawn :: proc(h: ^Holder, f: ipc.Link_Frame) -> bool {
 		return true
 	}
 	buf: [12]u8
-	w := ipc.wire_writer(buf[:])
-	ipc.ww_u32(&w, u32(s.pid))
-	ipc.ww_u64(&w, u64(s.started_unix))
-	_core_send(h, proto.MSG_SPAWNED, f.channel, ipc.wire_bytes_written(&w))
+	w := codec.wire_writer(buf[:])
+	codec.ww_u32(&w, u32(s.pid))
+	codec.ww_u64(&w, u64(s.started_unix))
+	_core_send(h, proto.MSG_SPAWNED, f.channel, codec.wire_bytes_written(&w))
 	return true
 }
 
 @(private = "file")
 _on_resize :: proc(h: ^Holder, f: ipc.Link_Frame) -> bool {
-	r := ipc.wire_reader(f.body)
+	r := codec.wire_reader(f.body)
 	size := proto.dec_size(&r)
-	if !ipc.wr_done(&r) || size.cols == 0 || size.rows == 0 do return false
+	if !codec.wr_done(&r) || size.cols == 0 || size.rows == 0 do return false
 	if s := _session_find(h, f.channel); s != nil && !s.eof {
 		s.size = size
 		pty.pty_set_size(s.master, size.cols, size.rows, size.xpixel, size.ypixel)
@@ -70,9 +71,9 @@ _on_resize :: proc(h: ^Holder, f: ipc.Link_Frame) -> bool {
 // _on_signal never signals a reaped pid (it may belong to someone else now).
 @(private = "file")
 _on_signal :: proc(h: ^Holder, f: ipc.Link_Frame) -> bool {
-	r := ipc.wire_reader(f.body)
-	sig := ipc.wr_i32(&r)
-	if !ipc.wr_done(&r) || sig < 1 || sig > 64 do return false
+	r := codec.wire_reader(f.body)
+	sig := codec.wr_i32(&r)
+	if !codec.wr_done(&r) || sig < 1 || sig > 64 do return false
 	if s := _session_find(h, f.channel); s != nil && !s.reaped do pty.pty_signal(-1 if s.eof else s.master, s.pid, posix.Signal(sig))
 	return true
 }
@@ -98,9 +99,9 @@ _send_proc_info :: proc(h: ^Holder, s: ^Session) {
 	info: proto.Proc_Info_Msg
 	if !s.eof do info.pgid, info.name, info.cwd = pty.pty_foreground_info(s.master, name_buf[:], cwd_buf[:])
 	s.last_pgid = info.pgid
-	w := ipc.wire_writer(h.msg_buf[:])
+	w := codec.wire_writer(h.msg_buf[:])
 	proto.enc_proc_info(&w, info)
-	_core_send(h, proto.MSG_PROC_INFO, s.id, ipc.wire_bytes_written(&w))
+	_core_send(h, proto.MSG_PROC_INFO, s.id, codec.wire_bytes_written(&w))
 }
 
 // _on_goodbye: Handover keeps the sessions (tails cleared: the core saved an

@@ -10,6 +10,7 @@ import "core:time"
 import e2e "../../features/e2e"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
+import codec "../../../packages/ipc/codec"
 
 PAIR_TIMEOUT_NS :: i64(120) * i64(time.Second)
 
@@ -109,9 +110,9 @@ core_pair_on_key :: proc(user: rawptr, public: [32]u8) {
 	p.remote = public
 	p.code = e2e.e2e_pair_code(p.local.public, public)
 	buf: [128]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_pair_code(&w, {session = s.id, name = core_pair_name(s), code = p.code})
-	ipc.notify(&l.core.srv, p.peer, proto.MSG_PAIR_CODE, ipc.wire_bytes_written(&w))
+	ipc.notify(&l.core.srv, p.peer, proto.MSG_PAIR_CODE, codec.wire_bytes_written(&w))
 }
 
 @(private)
@@ -133,9 +134,9 @@ _pair_finish :: proc(c: ^Core, s: ^Core_Session, req: ^ipc.Request, ok: bool) {
 		res.local_private = s.pair.local.private
 	}
 	buf: [256]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_pair_result(&w, res)
-	body := ipc.wire_bytes_written(&w)
+	body := codec.wire_bytes_written(&w)
 	peer, start := s.pair.peer, s.pair.start
 	core_audit(c, {event = "pair", client = core_client_id(peer), principal = _pair_principal(c, peer), kind = req.kind, session = s.id, name = name, ok = ok})
 	_pair_clear(s)

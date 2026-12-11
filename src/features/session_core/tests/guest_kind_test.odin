@@ -11,7 +11,7 @@ import "core:strings"
 import "core:testing"
 import proto "../../../../packages/session_wire"
 import rt "../../session_runtime"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 @(private = "file")
 _pid_of :: proc(answer: string) -> i32 {
@@ -21,9 +21,9 @@ _pid_of :: proc(answer: string) -> i32 {
 
 @(private = "file")
 _narrow_body :: proc(buf: []u8, c: proto.Contract, principal: string, remote: bool) -> []u8 {
-	w := ipc.wire_writer(buf)
+	w := codec.wire_writer(buf)
 	proto.enc_narrow(&w, {contract = c, principal = principal, remote = remote})
-	return ipc.wire_bytes_written(&w)
+	return codec.wire_bytes_written(&w)
 }
 
 // _remote_child: whether CLIENTS shows principal's observe-only client (the
@@ -34,8 +34,8 @@ _remote_child :: proc(owner: ^Cli, principal: string) -> (remote, found: bool) {
 	cli_send(owner, proto.MSG_CLIENTS)
 	f, ok := cli_answer(owner, proto.MSG_CLIENTS_RESULT, 3000)
 	if !ok || f.kind != proto.MSG_CLIENTS_RESULT do return
-	r := ipc.wire_reader(f.payload)
-	n := ipc.wr_u32(&r)
+	r := codec.wire_reader(f.payload)
+	n := codec.wr_u32(&r)
 	for _ in 0 ..< n {
 		row := proto.dec_client_row(&r)
 		if row.principal == principal && !row.control do return row.remote, true

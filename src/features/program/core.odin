@@ -11,6 +11,7 @@ import "core:sys/posix"
 import proto "../../../packages/session_wire"
 import rt "../session_runtime"
 import ipc "../../../packages/ipc"
+import codec "../../../packages/ipc/codec"
 
 core_start :: proc(pg: ^Program, kind: u8, body: []u8, push: Push_Value, start := false) -> (Op, string) {
 	if e := core_link(pg, start); len(e) > 0 do return {}, e
@@ -89,7 +90,7 @@ _answer :: proc(pg: ^Program, a: ipc.Late_Answer) {
 @(private = "file")
 _notice :: proc(pg: ^Program, e: ipc.Notice) {
 	if e.kind != proto.MSG_LEASE_EVENT do return
-	r := ipc.wire_reader(e.body)
+	r := codec.wire_reader(e.body)
 	ev := proto.dec_lease_event(&r)
 	if !r.ok do return
 	for op, i in pg.ops do if op.kind == .Lease_Events && op.session == ev.id do ops_emit(pg, i, e.body, push_lease_event)

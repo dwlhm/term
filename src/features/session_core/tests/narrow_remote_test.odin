@@ -10,13 +10,13 @@ import "core:strings"
 import "core:testing"
 import proto "../../../../packages/session_wire"
 import rt "../../session_runtime"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 _narrow_remote :: proc(conn: ^Cli, c: proto.Contract, principal: string, remote: bool) -> (code: proto.Fail_Code, reason: string) {
 	b: [4096]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_narrow(&w, {contract = c, principal = principal, remote = remote})
-	cli_send(conn, proto.MSG_NARROW, ipc.wire_bytes_written(&w))
+	cli_send(conn, proto.MSG_NARROW, codec.wire_bytes_written(&w))
 	f, ok := cli_answer(conn, proto.MSG_OK, 3000)
 	if !ok do return .Timeout, ""
 	if f.kind == proto.MSG_OK do return {}, ""
@@ -32,8 +32,8 @@ _client_rows :: proc(conn: ^Cli) -> []proto.Client_Row {
 	cli_send(conn, proto.MSG_CLIENTS)
 	f, ok := cli_answer(conn, proto.MSG_CLIENTS_RESULT, 3000)
 	if !ok || f.kind != proto.MSG_CLIENTS_RESULT do return nil
-	r := ipc.wire_reader(f.payload)
-	rows := make([]proto.Client_Row, int(ipc.wr_u32(&r)), context.temp_allocator)
+	r := codec.wire_reader(f.payload)
+	rows := make([]proto.Client_Row, int(codec.wr_u32(&r)), context.temp_allocator)
 	for &row in rows do row = proto.dec_client_row(&r)
 	return rows
 }

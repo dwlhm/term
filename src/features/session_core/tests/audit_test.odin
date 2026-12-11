@@ -9,7 +9,7 @@ import "core:time"
 import core ".."
 import proto "../../../../packages/session_wire"
 import rt "../../session_runtime"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 @(private = "file")
 _read_audit_lines :: proc(allocator := context.temp_allocator) -> []string {
@@ -33,8 +33,8 @@ _clients_query :: proc(conn: ^Cli) -> (rows: []proto.Client_Row, code: proto.Fai
 	f, ok := cli_answer(conn, proto.MSG_CLIENTS_RESULT, 3000)
 	if !ok do return nil, .Timeout
 	if f.kind == proto.MSG_FAIL do return nil, cli_fail_code(f.payload)
-	r := ipc.wire_reader(f.payload)
-	rows = make([]proto.Client_Row, int(ipc.wr_u32(&r)), context.temp_allocator)
+	r := codec.wire_reader(f.payload)
+	rows = make([]proto.Client_Row, int(codec.wr_u32(&r)), context.temp_allocator)
 	for &row in rows do row = proto.dec_client_row(&r)
 	return
 }
@@ -62,9 +62,9 @@ test_G_L9_audit_deny_narrow_and_client_actions :: proc(t: ^testing.T) {
 
 	// 1. Guest send -> Denied (G-L9)
 	sb: [128]u8
-	sw := ipc.wire_writer(sb[:])
+	sw := codec.wire_writer(sb[:])
 	proto.enc_send_req(&sw, {id = id, bytes = transmute([]u8)string("hi")})
-	cli_send(&guest, proto.MSG_SEND, ipc.wire_bytes_written(&sw))
+	cli_send(&guest, proto.MSG_SEND, codec.wire_bytes_written(&sw))
 	fs, oks := cli_answer(&guest, proto.MSG_FAIL, 3000)
 	testing.expect(t, oks && fs.kind == proto.MSG_FAIL && cli_fail_code(fs.payload) == .Forbidden, "guest send is Forbidden")
 
@@ -88,9 +88,9 @@ test_G_L9_audit_deny_narrow_and_client_actions :: proc(t: ^testing.T) {
 
 	// 4. Detach guest
 	db: [32]u8
-	dw := ipc.wire_writer(db[:])
+	dw := codec.wire_writer(db[:])
 	proto.enc_client_detach(&dw, {client = guest_id, session = id})
-	cli_send(&admin, proto.MSG_CLIENT_DETACH, ipc.wire_bytes_written(&dw))
+	cli_send(&admin, proto.MSG_CLIENT_DETACH, codec.wire_bytes_written(&dw))
 	fd, okd := cli_answer(&admin, proto.MSG_OK, 3000)
 	testing.expect(t, okd && fd.kind == proto.MSG_OK, "admin detach ok")
 

@@ -8,6 +8,7 @@ import "core:time"
 import api "../../features/session_api"
 import proto "../../../packages/session_wire"
 import plat_ipc "../../../packages/ipc"
+import codec "../../../packages/ipc/codec"
 
 OSC133_STARTUP_GRACE_SEC :: 5.0
 
@@ -64,18 +65,18 @@ _on_tail_event :: proc(data: rawptr, ev: plat_ipc.Client_Event) -> plat_ipc.Even
 	if !ok do return .Continue
 	switch notice.kind {
 	case proto.MSG_FINISH:
-		r := plat_ipc.wire_reader(notice.body)
+		r := codec.wire_reader(notice.body)
 		fe := proto.dec_finish_event(&r)
-		if !plat_ipc.wr_done(&r) || fe.id != w.id || fe.seq <= w.init_finish_seq do return .Continue
+		if !codec.wr_done(&r) || fe.id != w.id || fe.seq <= w.init_finish_seq do return .Continue
 		if !w.has_finish {
 			w.has_finish = true
 			w.finish_ev = fe
 		}
 		if _read_has_cond(w.opts, .Finish) do return .Stop
 	case proto.MSG_EVENT:
-		r := plat_ipc.wire_reader(notice.body)
+		r := codec.wire_reader(notice.body)
 		row := proto.dec_row(&r)
-		if !plat_ipc.wr_done(&r) || row.id != w.id do return .Continue
+		if !codec.wr_done(&r) || row.id != w.id do return .Continue
 		if _row_matches_state_cond(w.opts, row, w.init_finish_seq) {
 			w.state_changed = true
 			return .Stop
@@ -181,16 +182,16 @@ _settle_poll :: proc(
 ) -> (proto.Settle_Result, plat_ipc.Error) {
 	to_ms := _next_poll_ms(opts, start, last_activity)
 	buf: [24]u8
-	w := plat_ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_settle_req(&w, {id = opts.id, since = last_gen, quiet_ms = 50, timeout_ms = to_ms})
 	call_opts := plat_ipc.Call_Opts{
 		timeout  = time.Duration(to_ms + 2000) * time.Millisecond,
 		on_event = _on_tail_event,
 		data     = watch,
 	}
-	a, err := plat_ipc.client_call(c, proto.MSG_SETTLE, plat_ipc.wire_bytes_written(&w), call_opts)
+	a, err := plat_ipc.client_call(c, proto.MSG_SETTLE, codec.wire_bytes_written(&w), call_opts)
 	if err.kind != .None do return {}, err
-	r := plat_ipc.wire_reader(a.body)
+	r := codec.wire_reader(a.body)
 	return proto.dec_settle_result(&r), {}
 }
 

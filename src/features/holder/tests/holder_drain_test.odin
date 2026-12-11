@@ -6,7 +6,7 @@ import "core:testing"
 import "core:time"
 import holder ".."
 import proto "../../../../packages/session_wire"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 // A burst far larger than one drain arrives complete and in order, every
 // frame within the drain budget, before EXITED.
@@ -60,12 +60,12 @@ test_live_set_after_releases :: proc(t: ^testing.T) {
 	wi := client_wait_kind(b, proto.MSG_WELCOME, 0, 3000)
 	testing.expect(t, wi >= 0, "WELCOME")
 	if wi >= 0 {
-		r := ipc.wire_reader(b.log[wi].data)
+		r := codec.wire_reader(b.log[wi].data)
 		w := proto.dec_welcome(&r)
 		testing.expect_value(t, w.count, u32(4))
 		seen: bit_set[0..<16]
 		for _ in 0..<w.count do seen += {int(proto.dec_held(&r).id)}
-		testing.expect(t, ipc.wr_done(&r), "WELCOME decodes")
+		testing.expect(t, codec.wr_done(&r), "WELCOME decodes")
 		testing.expect_value(t, seen, bit_set[0..<16]{3, 4, 5, 9})
 	}
 	ti := client_wait_kind(b, proto.MSG_TAIL, 9, 3000)

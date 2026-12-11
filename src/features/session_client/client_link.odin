@@ -12,6 +12,7 @@ import session "../session"
 import ss "../../../packages/state_sync"
 import wire "../../../packages/state_sync/wire"
 import pal "../../../packages/vt/palette"
+import codec "../../../packages/ipc/codec"
 
 // _link_write types bytes into the session: a Raw_Input the core sanitizes (D7).
 @(private)
@@ -44,28 +45,28 @@ _link_send :: proc(user: rawptr, kind: u8, data: []u8) {
 @(private)
 _link_frame_ack :: proc(user: rawptr, seq: u64) {
 	b: [8]u8
-	w := ipc.wire_writer(b[:])
-	ipc.ww_u64(&w, seq)
-	_link_send(user, proto.MSG_V_FRAME_ACK, ipc.wire_bytes_written(&w))
+	w := codec.wire_writer(b[:])
+	codec.ww_u64(&w, seq)
+	_link_send(user, proto.MSG_V_FRAME_ACK, codec.wire_bytes_written(&w))
 }
 
 // _link_history_req asks the core for state-sync history lines [from, to).
 @(private)
 _link_history_req :: proc(user: rawptr, from, to: i64) {
 	b: [16]u8
-	w := ipc.wire_writer(b[:])
-	ipc.ww_i64(&w, from)
-	ipc.ww_i64(&w, to)
-	_link_send(user, proto.MSG_V_HISTORY_REQ, ipc.wire_bytes_written(&w))
+	w := codec.wire_writer(b[:])
+	codec.ww_i64(&w, from)
+	codec.ww_i64(&w, to)
+	_link_send(user, proto.MSG_V_HISTORY_REQ, codec.wire_bytes_written(&w))
 }
 
 // _link_image_req asks the core for state-sync image pixels by hash.
 @(private)
 _link_image_req :: proc(user: rawptr, hashes: []u64) {
 	b: [8 * proto.IMAGE_REQ_MAX]u8
-	w := ipc.wire_writer(b[:])
-	for h in hashes[:min(len(hashes), proto.IMAGE_REQ_MAX)] do ipc.ww_u64(&w, h)
-	_link_send(user, proto.MSG_V_IMAGE_REQ, ipc.wire_bytes_written(&w))
+	w := codec.wire_writer(b[:])
+	for h in hashes[:min(len(hashes), proto.IMAGE_REQ_MAX)] do codec.ww_u64(&w, h)
+	_link_send(user, proto.MSG_V_IMAGE_REQ, codec.wire_bytes_written(&w))
 }
 
 // _link_event sends one encoded state-sync input.
@@ -79,12 +80,12 @@ _link_resize :: proc(user: rawptr, size: proto.Size_Msg) {
 	l := (^Client_Link)(user)
 	c := l.client
 	b: [8]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_size(&w, size)
 	sync.mutex_lock(&c.mutex)
 	switch l.state {
 	case .Pending:  l.pending_size = size
-	case .Attached: _queue_stream(c, l, proto.MSG_V_RESIZE, ipc.wire_bytes_written(&w))
+	case .Attached: _queue_stream(c, l, proto.MSG_V_RESIZE, codec.wire_bytes_written(&w))
 	case .Free, .Closed:
 	}
 	sync.mutex_unlock(&c.mutex)
@@ -116,13 +117,13 @@ client_takeover :: proc(c: ^Client, sess: ^session.Terminal_Session) {
 client_set_theme :: proc(c: ^Client, p: pal.Palette) {
 	theme := proto.Theme{foreground = p.foreground, background = p.background, cursor = p.cursor, palette = p.palette}
 	b: [proto.THEME_BYTES]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_theme(&w, theme)
 	sync.mutex_lock(&c.mutex)
 	changed := !c.has_theme || c.theme != theme
 	c.theme, c.has_theme = theme, true
 	if changed {
-		for &l in c.links do if l.state == .Attached do _queue_stream(c, &l, proto.MSG_V_THEME, ipc.wire_bytes_written(&w))
+		for &l in c.links do if l.state == .Attached do _queue_stream(c, &l, proto.MSG_V_THEME, codec.wire_bytes_written(&w))
 	}
 	sync.mutex_unlock(&c.mutex)
 	if changed && c.io != nil do ipc.client_interrupt(&c.link)

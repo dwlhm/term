@@ -4,20 +4,21 @@ import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import grid "../../../packages/vt/grid"
 import hl "../../../packages/headless"
+import codec "../../../packages/ipc/codec"
 
 core_block_emit :: proc(c: ^Core, s: ^Core_Session, ev: proto.Block_Event, b: ^Core_Block = nil) {
-	w := ipc.wire_writer(c.msg)
+	w := codec.wire_writer(c.msg)
 	if b != nil {
 		proto.enc_block_event_header(&w, ev, len(b.spans))
 		for span in b.spans {
 			line := string(b.text[span.start : span.start + span.len])
-			ipc.ww_str(&w, line)
+			codec.ww_str(&w, line)
 		}
 	} else {
 		proto.enc_block_event(&w, ev)
 	}
 	ensure(w.ok, "a block event fits CORE_ANSWER_MAX: the BLOCK_CAP_* bounds guarantee it")
-	payload := ipc.wire_bytes_written(&w)
+	payload := codec.wire_bytes_written(&w)
 	_emit_to_subscribers(c, s, ev.block_id, payload)
 }
 
@@ -78,9 +79,9 @@ core_block_finish :: proc(c: ^Core, s: ^Core_Session, step: hl.State_Step) {
 @(private = "file")
 _emit_to_subscribers :: proc(c: ^Core, s: ^Core_Session, block_id: u32, payload: []u8) {
 	gap_buf: [64]u8
-	w_gap := ipc.wire_writer(gap_buf[:])
+	w_gap := codec.wire_writer(gap_buf[:])
 	proto.enc_block_event(&w_gap, proto.Block_Event{session_id = s.id, block_id = 0, kind = .Gap})
-	gap_payload_len := len(ipc.wire_bytes_written(&w_gap))
+	gap_payload_len := len(codec.wire_bytes_written(&w_gap))
 
 	for &v, i in c.viewers {
 		if !v.used || i not_in s.block_sub_mask || !core_viewer_may_read(&v, s, c.clock.mono_ns) do continue
@@ -91,9 +92,9 @@ _emit_to_subscribers :: proc(c: ^Core, s: ^Core_Session, block_id: u32, payload:
 				s.block_gap_id[i] = block_id
 				continue
 			}
-			gw := ipc.wire_writer(gap_buf[:])
+			gw := codec.wire_writer(gap_buf[:])
 			proto.enc_block_event(&gw, proto.Block_Event{session_id = s.id, block_id = s.block_gap_id[i], kind = .Gap})
-			ipc.notify(&c.srv, v.peer, proto.MSG_BLOCK, ipc.wire_bytes_written(&gw))
+			ipc.notify(&c.srv, v.peer, proto.MSG_BLOCK, codec.wire_bytes_written(&gw))
 			s.block_gap_mask -= {i}
 			s.block_gap_id[i] = 0
 		}

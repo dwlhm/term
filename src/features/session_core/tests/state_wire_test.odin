@@ -11,6 +11,7 @@ import extension "../../../../packages/vt/extension"
 import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
 import hl "../../../../packages/headless"
+import codec "../../../../packages/ipc/codec"
 
 @(private = "file")
 _drain_finishes :: proc(r: ^Rig, peer_idx: int, out: ^[dynamic]proto.Finish_Event) {
@@ -19,8 +20,8 @@ _drain_finishes :: proc(r: ^Rig, peer_idx: int, out: ^[dynamic]proto.Finish_Even
 		ev, err := ipc.client_poll(&r.peers[peer_idx], 20 * time.Millisecond, r.ready[0])
 		if err.kind != .None || ev == nil do break
 		if notice, ok := ev.(ipc.Notice); ok && notice.kind == proto.MSG_FINISH {
-			rd := ipc.wire_reader(notice.body)
-			if fe := proto.dec_finish_event(&rd); ipc.wr_done(&rd) do append(out, fe)
+			rd := codec.wire_reader(notice.body)
+			if fe := proto.dec_finish_event(&rd); codec.wr_done(&rd) do append(out, fe)
 		}
 	}
 }

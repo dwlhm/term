@@ -9,6 +9,7 @@ import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import extension "../../../packages/vt/extension"
 import hl "../../../packages/headless"
+import codec "../../../packages/ipc/codec"
 
 // core_row_get: the row's title may be written into title_buf, which must
 // outlive the row.
@@ -55,7 +56,7 @@ core_row_get :: proc(c: ^Core, s: ^Core_Session, title_buf: []u8) -> proto.Sessi
 	}
 }
 
-core_row_write :: proc(w: ^ipc.Wire_Writer, c: ^Core, s: ^Core_Session) {
+core_row_write :: proc(w: ^codec.Wire_Writer, c: ^Core, s: ^Core_Session) {
 	title_buf: [256]u8
 	proto.enc_row(w, core_row_get(c, s, title_buf[:]))
 }
@@ -63,9 +64,9 @@ core_row_write :: proc(w: ^ipc.Wire_Writer, c: ^Core, s: ^Core_Session) {
 // core_row_changed broadcasts an EVENT when what a row shows changed
 // (elapsed time is not part of it).
 core_row_changed :: proc(c: ^Core, s: ^Core_Session) {
-	w := ipc.wire_writer(c.msg)
+	w := codec.wire_writer(c.msg)
 	core_row_write(&w, c, s)
-	row := ipc.wire_bytes_written(&w)
+	row := codec.wire_bytes_written(&w)
 	// Skip elapsed_s and quiet_s (clocks, not facts that changed).
 	h := hash.fnv64a(row[:proto.ROW_CLOCK_OFF]) ~ hash.fnv64a(row[proto.ROW_CLOCK_END:])
 	if h == s.row_hash do return
@@ -116,10 +117,10 @@ _send_sessions :: proc(c: ^Core, req: ^ipc.Request) {
 	if v == nil do return
 	shown := 0
 	for &s in c.sessions do if s.used && core_viewer_may_read(v, &s, c.clock.mono_ns) do shown += 1
-	w := ipc.wire_writer(c.msg)
-	ipc.ww_u32(&w, u32(shown))
+	w := codec.wire_writer(c.msg)
+	codec.ww_u32(&w, u32(shown))
 	for &s in c.sessions do if s.used && core_viewer_may_read(v, &s, c.clock.mono_ns) do core_row_write(&w, c, &s)
-	if w.ok do ipc.reply(&c.srv, req^, ipc.wire_bytes_written(&w))
+	if w.ok do ipc.reply(&c.srv, req^, codec.wire_bytes_written(&w))
 	else do core_viewer_fail(c, req, .Busy, "the session rows do not fit in one answer")
 }
 

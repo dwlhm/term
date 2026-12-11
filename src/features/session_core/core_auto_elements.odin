@@ -8,6 +8,7 @@ import "core:strings"
 import model "../screen_model"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
+import codec "../../../packages/ipc/codec"
 
 core_viewer_elements :: proc(c: ^Core, req: ^ipc.Request) {
 	id: u32
@@ -33,10 +34,10 @@ _elements_snapshot :: proc(
 	s: ^Core_Session,
 ) -> (elements: []model.Element, ok: bool) {
 	snap_buf := make([]u8, 256 * 1024, context.temp_allocator)
-	w := ipc.wire_writer(snap_buf)
+	w := codec.wire_writer(snap_buf)
 	_snap_write(c, s, &w, -1, 0)
 	if !w.ok do return nil, false
-	sr := ipc.wire_reader(ipc.wire_bytes_written(&w))
+	sr := codec.wire_reader(codec.wire_bytes_written(&w))
 	snap := proto.dec_snapshot(&sr, context.temp_allocator)
 	screen := model.screen_build(snap, context.temp_allocator)
 	return model.screen_elements(&screen, context.temp_allocator), true
@@ -80,8 +81,8 @@ _elements_encode_reply :: proc(
 	elements: []model.Element,
 	ref_ids: []u32,
 ) {
-	rw := ipc.wire_writer(c.msg)
-	ipc.ww_u32(&rw, u32(len(elements)))
+	rw := codec.wire_writer(c.msg)
+	codec.ww_u32(&rw, u32(len(elements)))
 	for &e, i in elements {
 		state: u8 = 0
 		if e.focused do state |= 1
@@ -99,5 +100,5 @@ _elements_encode_reply :: proc(
 			text   = e.text,
 		})
 	}
-	ipc.reply(&c.srv, req^, ipc.wire_bytes_written(&rw))
+	ipc.reply(&c.srv, req^, codec.wire_bytes_written(&rw))
 }

@@ -11,6 +11,7 @@ import proto "../../../packages/session_wire"
 import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
 import vt "../../../packages/vt"
+import codec "../../../packages/ipc/codec"
 
 TERMD_USAGE :: "usage: termd <status|stop|grant|kick> … (termd --help lists the verbs)"
 TERMD_GRANT_USAGE :: "usage: termd grant <ls [--json] | allow <nama> [--class k:field=nilai,...] [--for d | --always] [--replace] [--session <id>... | --unlink-session <id>...] | pair <nama> --code [--session <id>] [--replace] | unpair <nama> | check [--json] [file.lua...] | remove <nama> | revoke <client> | log [--json] [-n N]>"
@@ -125,8 +126,8 @@ _count_sessions :: proc(c: ^plat_ipc.Client) -> (int, plat_ipc.Error) {
 _count_clients :: proc(c: ^plat_ipc.Client) -> (int, plat_ipc.Error) {
 	a, err := plat_ipc.client_call(c, proto.MSG_CLIENTS, nil, {timeout = STATUS_TIMEOUT})
 	if err.kind != .None do return 0, err
-	r := plat_ipc.wire_reader(a.body)
-	count := int(plat_ipc.wr_u32(&r))
+	r := codec.wire_reader(a.body)
+	count := int(codec.wr_u32(&r))
 	if !r.ok do return 0, {kind = .Bad_Reply, reason = "malformed clients reply"}
 	return count, {}
 }

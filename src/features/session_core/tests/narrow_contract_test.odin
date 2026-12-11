@@ -11,7 +11,7 @@ import "core:testing"
 import "core:time"
 import proto "../../../../packages/session_wire"
 import rt "../../session_runtime"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 Widening :: enum { Omitted_To_Present, List_To_Any, Once_To_Unlimited, Longer_Duration }
 
@@ -67,9 +67,9 @@ _omit :: proc(c: ^proto.Contract, cls: proto.Grant_Class) {
 @(private = "file")
 _send :: proc(conn: ^Cli, c: proto.Contract) -> proto.Fail_Code {
 	b: [4096]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_narrow(&w, {contract = c})
-	cli_send(conn, proto.MSG_NARROW, ipc.wire_bytes_written(&w))
+	cli_send(conn, proto.MSG_NARROW, codec.wire_bytes_written(&w))
 	f, ok := cli_answer(conn, proto.MSG_OK, 3000)
 	if !ok do return .Timeout
 	return {} if f.kind == proto.MSG_OK else cli_fail_code(f.payload)

@@ -16,6 +16,7 @@ import "core:testing"
 import "core:time"
 import ipc "../../ipc"
 import proto ".."
+import codec "../../ipc/codec"
 
 // Edge: which values a generator draws. Zero draws 0, false and the shortest
 // strings and lists; Min and Max the ends of every range; Random any value,
@@ -60,21 +61,21 @@ Visit :: struct {
 }
 
 Decoder :: struct($T: typeid) {
-	plain: proc(r: ^ipc.Wire_Reader) -> T,
-	alloc: proc(r: ^ipc.Wire_Reader, allocator: runtime.Allocator) -> T,
+	plain: proc(r: ^codec.Wire_Reader) -> T,
+	alloc: proc(r: ^codec.Wire_Reader, allocator: runtime.Allocator) -> T,
 }
 
-kind_decode :: proc(d: Decoder($T), r: ^ipc.Wire_Reader, allocator: runtime.Allocator) -> T {
+kind_decode :: proc(d: Decoder($T), r: ^codec.Wire_Reader, allocator: runtime.Allocator) -> T {
 	return d.alloc(r, allocator) if d.alloc != nil else d.plain(r)
 }
 
 @(private = "file")
-_visit_plain :: proc(v: ^Visit, name: string, gen: proc(g: ^Gen) -> $T, enc: proc(w: ^ipc.Wire_Writer, m: T), dec: proc(r: ^ipc.Wire_Reader) -> T) {
+_visit_plain :: proc(v: ^Visit, name: string, gen: proc(g: ^Gen) -> $T, enc: proc(w: ^codec.Wire_Writer, m: T), dec: proc(r: ^codec.Wire_Reader) -> T) {
 	_visit_kind(v, name, gen, enc, Decoder(T){plain = dec})
 }
 
 @(private = "file")
-_visit_alloc :: proc(v: ^Visit, name: string, gen: proc(g: ^Gen) -> $T, enc: proc(w: ^ipc.Wire_Writer, m: T), dec: proc(r: ^ipc.Wire_Reader, allocator: runtime.Allocator) -> T) {
+_visit_alloc :: proc(v: ^Visit, name: string, gen: proc(g: ^Gen) -> $T, enc: proc(w: ^codec.Wire_Writer, m: T), dec: proc(r: ^codec.Wire_Reader, allocator: runtime.Allocator) -> T) {
 	_visit_kind(v, name, gen, enc, Decoder(T){alloc = dec})
 }
 
@@ -83,14 +84,14 @@ _visit :: proc{_visit_plain, _visit_alloc}
 
 // _visit_kind draws one message of a kind, encodes it and hands the frame to v.law.
 @(private = "file")
-_visit_kind :: proc(v: ^Visit, name: string, gen: proc(g: ^Gen) -> $T, enc: proc(w: ^ipc.Wire_Writer, m: T), dec: Decoder(T)) {
+_visit_kind :: proc(v: ^Visit, name: string, gen: proc(g: ^Gen) -> $T, enc: proc(w: ^codec.Wire_Writer, m: T), dec: Decoder(T)) {
 	defer free_all(context.temp_allocator)
 	seed := v.gen.state
 	m := gen(&v.gen)
-	w := ipc.wire_writer(v.buf)
+	w := codec.wire_writer(v.buf)
 	enc(&w, m)
 	if !testing.expectf(v.t, w.ok, "%s (edge %v, seed %#x): the message does not fit %d bytes", name, v.gen.edge, seed, len(v.buf)) do return
-	frame := ipc.wire_bytes_written(&w)
+	frame := codec.wire_bytes_written(&w)
 	switch v.law {
 	case .Round_Trip:
 		law_round_trip(v, name, seed, m, frame, dec)
@@ -116,7 +117,7 @@ visit_kinds :: proc(v: ^Visit) {
 	_visit(v, "watch_req", _watch_req, proto.enc_watch_req, proto.dec_watch_req)
 	_visit(v, "watch_result", _watch_result, proto.enc_watch_result, proto.dec_watch_result)
 
-	_visit(v, "kill", _u32, ipc.ww_u32, proto.dec_id)
+	_visit(v, "kill", _u32, codec.ww_u32, proto.dec_id)
 	_visit(v, "create", _create, _enc_create, proto.dec_create)
 	_visit(v, "observe_req", _observe_req, proto.enc_observe_req, proto.dec_observe_req)
 	_visit(v, "read_req", _read_req, proto.enc_read_req, proto.dec_read_req)
@@ -304,13 +305,13 @@ _spawn :: proc(g: ^Gen) -> (m: proto.Spawn_Msg) {
 }
 
 @(private = "file")
-_enc_spawn :: proc(w: ^ipc.Wire_Writer, m: proto.Spawn_Msg) {
+_enc_spawn :: proc(w: ^codec.Wire_Writer, m: proto.Spawn_Msg) {
 	m := m
 	proto.enc_spawn(w, &m)
 }
 
 @(private = "file")
-_dec_spawn :: proc(r: ^ipc.Wire_Reader) -> (m: proto.Spawn_Msg) {
+_dec_spawn :: proc(r: ^codec.Wire_Reader) -> (m: proto.Spawn_Msg) {
 	proto.dec_spawn(r, &m)
 	return
 }
@@ -345,7 +346,7 @@ _theme :: proc(g: ^Gen) -> (m: proto.Theme) {
 }
 
 @(private = "file")
-_dec_theme :: proc(r: ^ipc.Wire_Reader) -> proto.Theme {
+_dec_theme :: proc(r: ^codec.Wire_Reader) -> proto.Theme {
 	m, _ := proto.dec_theme(r)
 	return m
 }
@@ -404,14 +405,14 @@ _create :: proc(g: ^Gen) -> (m: proto.Create_Request) {
 	m.caps, m.budget_min, m.budget_max = _int(g, u64), _int(g, u64), _int(g, u64)
 	m.model, m.notify = _int(g, u32), _int(g, u32)
 	raw := make([]u8, ENCODE_BUF_BYTES, context.temp_allocator)
-	w := ipc.wire_writer(raw)
+	w := codec.wire_writer(raw)
 	proto.enc_spawn(&w, &m.spec)
-	m.raw = ipc.wire_bytes_written(&w)
+	m.raw = codec.wire_bytes_written(&w)
 	return
 }
 
 @(private = "file")
-_enc_create :: proc(w: ^ipc.Wire_Writer, m: proto.Create_Request) {
+_enc_create :: proc(w: ^codec.Wire_Writer, m: proto.Create_Request) {
 	spec := m.spec
 	proto.enc_spawn(w, &spec)
 	proto.enc_create_tail(w, m)
@@ -459,7 +460,7 @@ _act :: proc(g: ^Gen) -> (m: proto.Act_Request) {
 }
 
 @(private = "file")
-_enc_act :: proc(w: ^ipc.Wire_Writer, m: proto.Act_Request) {
+_enc_act :: proc(w: ^codec.Wire_Writer, m: proto.Act_Request) {
 	switch m.kind {
 	case .Keys:
 		keys := m.keys
@@ -635,13 +636,13 @@ _snap_rows :: proc(g: ^Gen, hi: int) -> []proto.Snap_Row {
 // _enc_snapshot writes a SNAPSHOT_RESULT as the core streams it:
 // head · u32 n + n history rows · u32 n + n screen rows · u32 n + n links.
 @(private = "file")
-_enc_snapshot :: proc(w: ^ipc.Wire_Writer, m: proto.Snapshot) {
+_enc_snapshot :: proc(w: ^codec.Wire_Writer, m: proto.Snapshot) {
 	proto.enc_snapshot_head(w, m)
 	for rows in ([2][]proto.Snap_Row{m.history, m.screen}) {
-		ipc.ww_u32(w, u32(len(rows)))
+		codec.ww_u32(w, u32(len(rows)))
 		for row in rows do proto.enc_snap_row(w, row.line, row.wrap, row.prompt, row.runs)
 	}
-	ipc.ww_u32(w, u32(len(m.links)))
+	codec.ww_u32(w, u32(len(m.links)))
 	for l in m.links do proto.enc_snap_link(w, l)
 }
 
@@ -707,19 +708,19 @@ _contract :: proc(g: ^Gen) -> (c: proto.Contract) {
 // The contract decoders read into a caller's scratch; these keep one per
 // thread, as dec_narrow does.
 @(private = "file")
-_dec_sess_rule :: proc(r: ^ipc.Wire_Reader) -> proto.Sess_Rule {
+_dec_sess_rule :: proc(r: ^codec.Wire_Reader) -> proto.Sess_Rule {
 	@(thread_local) targets, owned: [proto.NARROW_MAX_SESSIONS]proto.Session_Target
 	return proto.dec_sess_rule(r, targets[:], owned[:])
 }
 
 @(private = "file")
-_dec_sess_entry :: proc(r: ^ipc.Wire_Reader) -> proto.Entry(proto.Sess_Rule) {
+_dec_sess_entry :: proc(r: ^codec.Wire_Reader) -> proto.Entry(proto.Sess_Rule) {
 	@(thread_local) targets, owned: [proto.NARROW_MAX_SESSIONS]proto.Session_Target
 	return proto.dec_sess_entry(r, targets[:], owned[:])
 }
 
 @(private = "file")
-_dec_contract :: proc(r: ^ipc.Wire_Reader) -> proto.Contract {
+_dec_contract :: proc(r: ^codec.Wire_Reader) -> proto.Contract {
 	@(thread_local) scratch: proto.Contract_Scratch
 	return proto.dec_contract(r, &scratch)
 }

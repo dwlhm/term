@@ -1,6 +1,7 @@
 package ipc
 
 import "core:sys/posix"
+import codec "codec"
 
 // Framed duplex stream: the one wire shared by holder ↔ core and core ↔ viewer.
 //
@@ -113,24 +114,15 @@ ring_pop :: proc(r: ^Byte_Ring, out: []u8) -> int {
 @(private)
 stream_put_header :: proc(dst: []u8, kind: u8, channel: u32, length: int) {
 	dst[0] = kind
-	_put_u32(dst[1:], channel)
-	_put_u32(dst[5:], u32(length))
+	codec.put_u32(dst[1:], channel)
+	codec.put_u32(dst[5:], u32(length))
 }
 
 @(private)
 stream_parse_header :: proc(src: []u8, max_payload := STREAM_MAX_PAYLOAD) -> (kind: u8, channel: u32, length: int, ok: bool) {
 	if len(src) < STREAM_HEADER do return
-	length = int(_get_u32(src[5:]))
+	length = int(codec.get_u32(src[5:]))
 	if length > max_payload do return
-	return src[0], _get_u32(src[1:]), length, true
+	return src[0], codec.get_u32(src[1:]), length, true
 }
 
-@(private)
-_put_u32 :: proc(dst: []u8, v: u32) {
-	dst[0], dst[1], dst[2], dst[3] = u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)
-}
-
-@(private)
-_get_u32 :: proc(src: []u8) -> u32 {
-	return u32(src[0]) | u32(src[1]) << 8 | u32(src[2]) << 16 | u32(src[3]) << 24
-}

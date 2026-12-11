@@ -14,6 +14,7 @@ import "core:time"
 import api "../../features/session_api"
 import proto "../../../packages/session_wire"
 import plat_ipc "../../../packages/ipc"
+import codec "../../../packages/ipc/codec"
 
 Cli_Lease_Options :: struct {
 	id:      u32,
@@ -195,7 +196,7 @@ _lease_drain :: proc(c: ^plat_ipc.Client, opts: Cli_Lease_Options) -> (done, end
 		}
 		notice, is_notice := ev.(plat_ipc.Notice)
 		if !is_notice || notice.kind != proto.MSG_LEASE_EVENT do continue
-		r := plat_ipc.wire_reader(notice.body)
+		r := codec.wire_reader(notice.body)
 		lev := proto.dec_lease_event(&r)
 		if !r.ok || lev.id != opts.id do continue
 		_lease_print_event(lev, opts.as_json)

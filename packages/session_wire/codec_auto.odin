@@ -5,289 +5,289 @@ package session_wire
 //   head · u32 n + n history rows · u32 n + n screen rows · u32 n + n links
 
 import "base:runtime"
-import ipc "../ipc"
+import codec "../ipc/codec"
 
-enc_snapshot_req :: proc(w: ^ipc.Wire_Writer, m: Snapshot_Request) {
-	ipc.ww_u32(w, m.id); ipc.ww_u32(w, m.history); ipc.ww_i64(w, m.since)
+enc_snapshot_req :: proc(w: ^codec.Wire_Writer, m: Snapshot_Request) {
+	codec.ww_u32(w, m.id); codec.ww_u32(w, m.history); codec.ww_i64(w, m.since)
 }
 
-dec_snapshot_req :: proc(r: ^ipc.Wire_Reader) -> (m: Snapshot_Request) {
-	m.id, m.history, m.since = ipc.wr_u32(r), ipc.wr_u32(r), ipc.wr_i64(r)
+dec_snapshot_req :: proc(r: ^codec.Wire_Reader) -> (m: Snapshot_Request) {
+	m.id, m.history, m.since = codec.wr_u32(r), codec.wr_u32(r), codec.wr_i64(r)
 	return
 }
 
-enc_snapshot_head :: proc(w: ^ipc.Wire_Writer, m: Snapshot) {
-	ipc.ww_u32(w, m.id); ipc.ww_u64(w, m.gen)
-	ipc.ww_u16(w, m.cols); ipc.ww_u16(w, m.rows); ipc.ww_i64(w, m.top_line)
-	ipc.ww_u16(w, m.cursor_row); ipc.ww_u16(w, m.cursor_col); ipc.ww_u8(w, m.cursor_shape)
-	ipc.ww_bool(w, m.cursor_visible); ipc.ww_bool(w, m.cursor_blinking)
-	ipc.ww_bool(w, m.alt_screen); ipc.ww_bool(w, m.app_cursor); ipc.ww_bool(w, m.bracketed_paste)
-	ipc.ww_bool(w, m.report_focus); ipc.ww_bool(w, m.sync_output)
-	ipc.ww_u8(w, m.kitty_flags); ipc.ww_u8(w, m.mouse_mode); ipc.ww_u8(w, m.mouse_format)
-	ipc.ww_u8(w, u8(m.prompt_state)); ipc.ww_bool(w, m.has_cmd_exit); ipc.ww_i32(w, m.cmd_exit_code); ipc.ww_u32(w, m.cmd_seq)
-	ipc.ww_i64(w, m.output_start); ipc.ww_i64(w, m.output_end)
-	ipc.ww_bool(w, m.exited); ipc.ww_i32(w, m.exit_code)
-	ipc.ww_u8(w, m.status_state); ipc.ww_str(w, m.status_app); ipc.ww_str(w, m.status_kind); ipc.ww_str(w, m.status_msg)
-	ipc.ww_str(w, m.title); ipc.ww_str(w, m.process)
-	ipc.ww_bool(w, m.history_truncated)
-	ipc.ww_u64(w, m.input_gen); ipc.ww_u64(w, m.prompt_gen); ipc.ww_u64(w, m.status_gen)
-	ipc.ww_u8(w, u8(m.state)); ipc.ww_u8(w, u8(m.source)); ipc.ww_bool(w, m.suspect)
-	ipc.ww_u32(w, m.finish_seq); ipc.ww_u8(w, u8(m.finish_status))
-	ipc.ww_bool(w, m.has_finish_code); ipc.ww_i32(w, m.finish_code)
+enc_snapshot_head :: proc(w: ^codec.Wire_Writer, m: Snapshot) {
+	codec.ww_u32(w, m.id); codec.ww_u64(w, m.gen)
+	codec.ww_u16(w, m.cols); codec.ww_u16(w, m.rows); codec.ww_i64(w, m.top_line)
+	codec.ww_u16(w, m.cursor_row); codec.ww_u16(w, m.cursor_col); codec.ww_u8(w, m.cursor_shape)
+	codec.ww_bool(w, m.cursor_visible); codec.ww_bool(w, m.cursor_blinking)
+	codec.ww_bool(w, m.alt_screen); codec.ww_bool(w, m.app_cursor); codec.ww_bool(w, m.bracketed_paste)
+	codec.ww_bool(w, m.report_focus); codec.ww_bool(w, m.sync_output)
+	codec.ww_u8(w, m.kitty_flags); codec.ww_u8(w, m.mouse_mode); codec.ww_u8(w, m.mouse_format)
+	codec.ww_u8(w, u8(m.prompt_state)); codec.ww_bool(w, m.has_cmd_exit); codec.ww_i32(w, m.cmd_exit_code); codec.ww_u32(w, m.cmd_seq)
+	codec.ww_i64(w, m.output_start); codec.ww_i64(w, m.output_end)
+	codec.ww_bool(w, m.exited); codec.ww_i32(w, m.exit_code)
+	codec.ww_u8(w, m.status_state); codec.ww_str(w, m.status_app); codec.ww_str(w, m.status_kind); codec.ww_str(w, m.status_msg)
+	codec.ww_str(w, m.title); codec.ww_str(w, m.process)
+	codec.ww_bool(w, m.history_truncated)
+	codec.ww_u64(w, m.input_gen); codec.ww_u64(w, m.prompt_gen); codec.ww_u64(w, m.status_gen)
+	codec.ww_u8(w, u8(m.state)); codec.ww_u8(w, u8(m.source)); codec.ww_bool(w, m.suspect)
+	codec.ww_u32(w, m.finish_seq); codec.ww_u8(w, u8(m.finish_status))
+	codec.ww_bool(w, m.has_finish_code); codec.ww_i32(w, m.finish_code)
 }
 
 @(private = "file")
-_dec_snapshot_head :: proc(r: ^ipc.Wire_Reader, m: ^Snapshot) {
-	m.id, m.gen = ipc.wr_u32(r), ipc.wr_u64(r)
-	m.cols, m.rows, m.top_line = ipc.wr_u16(r), ipc.wr_u16(r), ipc.wr_i64(r)
-	m.cursor_row, m.cursor_col, m.cursor_shape = ipc.wr_u16(r), ipc.wr_u16(r), ipc.wr_u8(r)
-	m.cursor_visible, m.cursor_blinking = ipc.wr_bool(r), ipc.wr_bool(r)
-	m.alt_screen, m.app_cursor, m.bracketed_paste = ipc.wr_bool(r), ipc.wr_bool(r), ipc.wr_bool(r)
-	m.report_focus, m.sync_output = ipc.wr_bool(r), ipc.wr_bool(r)
-	m.kitty_flags, m.mouse_mode, m.mouse_format = ipc.wr_u8(r), ipc.wr_u8(r), ipc.wr_u8(r)
-	ps := ipc.wr_u8(r)
+_dec_snapshot_head :: proc(r: ^codec.Wire_Reader, m: ^Snapshot) {
+	m.id, m.gen = codec.wr_u32(r), codec.wr_u64(r)
+	m.cols, m.rows, m.top_line = codec.wr_u16(r), codec.wr_u16(r), codec.wr_i64(r)
+	m.cursor_row, m.cursor_col, m.cursor_shape = codec.wr_u16(r), codec.wr_u16(r), codec.wr_u8(r)
+	m.cursor_visible, m.cursor_blinking = codec.wr_bool(r), codec.wr_bool(r)
+	m.alt_screen, m.app_cursor, m.bracketed_paste = codec.wr_bool(r), codec.wr_bool(r), codec.wr_bool(r)
+	m.report_focus, m.sync_output = codec.wr_bool(r), codec.wr_bool(r)
+	m.kitty_flags, m.mouse_mode, m.mouse_format = codec.wr_u8(r), codec.wr_u8(r), codec.wr_u8(r)
+	ps := codec.wr_u8(r)
 	if ps > u8(Prompt_State.Executing) do r.ok = false
 	m.prompt_state = Prompt_State(ps)
-	m.has_cmd_exit, m.cmd_exit_code, m.cmd_seq = ipc.wr_bool(r), ipc.wr_i32(r), ipc.wr_u32(r)
-	m.output_start, m.output_end = ipc.wr_i64(r), ipc.wr_i64(r)
-	m.exited, m.exit_code = ipc.wr_bool(r), ipc.wr_i32(r)
-	m.status_state, m.status_app, m.status_kind, m.status_msg = ipc.wr_u8(r), ipc.wr_str(r), ipc.wr_str(r), ipc.wr_str(r)
-	m.title, m.process = ipc.wr_str(r), ipc.wr_str(r)
-	m.history_truncated = ipc.wr_bool(r)
-	m.input_gen, m.prompt_gen, m.status_gen = ipc.wr_u64(r), ipc.wr_u64(r), ipc.wr_u64(r)
-	st := ipc.wr_u8(r)
+	m.has_cmd_exit, m.cmd_exit_code, m.cmd_seq = codec.wr_bool(r), codec.wr_i32(r), codec.wr_u32(r)
+	m.output_start, m.output_end = codec.wr_i64(r), codec.wr_i64(r)
+	m.exited, m.exit_code = codec.wr_bool(r), codec.wr_i32(r)
+	m.status_state, m.status_app, m.status_kind, m.status_msg = codec.wr_u8(r), codec.wr_str(r), codec.wr_str(r), codec.wr_str(r)
+	m.title, m.process = codec.wr_str(r), codec.wr_str(r)
+	m.history_truncated = codec.wr_bool(r)
+	m.input_gen, m.prompt_gen, m.status_gen = codec.wr_u64(r), codec.wr_u64(r), codec.wr_u64(r)
+	st := codec.wr_u8(r)
 	if st < u8(Session_State.Prompt) || st > u8(Session_State.Idle) do r.ok = false
 	m.state = Session_State(st)
-	src := ipc.wr_u8(r)
+	src := codec.wr_u8(r)
 	if src < u8(State_Source.Pgrp) || src > u8(State_Source.Exit) do r.ok = false
 	m.source = State_Source(src)
-	m.suspect = ipc.wr_bool(r)
-	m.finish_seq = ipc.wr_u32(r)
-	fst := ipc.wr_u8(r)
+	m.suspect = codec.wr_bool(r)
+	m.finish_seq = codec.wr_u32(r)
+	fst := codec.wr_u8(r)
 	if fst > u8(Finish_Status.Error) do r.ok = false
 	m.finish_status = Finish_Status(fst)
-	m.has_finish_code, m.finish_code = ipc.wr_bool(r), ipc.wr_i32(r)
+	m.has_finish_code, m.finish_code = codec.wr_bool(r), codec.wr_i32(r)
 }
 
-enc_snap_row :: proc(w: ^ipc.Wire_Writer, line: i64, wrap, prompt: bool, runs: []Snap_Run) {
-	ipc.ww_i64(w, line); ipc.ww_bool(w, wrap); ipc.ww_bool(w, prompt)
-	ipc.ww_u32(w, u32(len(runs)))
+enc_snap_row :: proc(w: ^codec.Wire_Writer, line: i64, wrap, prompt: bool, runs: []Snap_Run) {
+	codec.ww_i64(w, line); codec.ww_bool(w, wrap); codec.ww_bool(w, prompt)
+	codec.ww_u32(w, u32(len(runs)))
 	for run in runs {
-		ipc.ww_u16(w, run.cells)
+		codec.ww_u16(w, run.cells)
 		s := run.style
-		ipc.ww_u8(w, s.fg); ipc.ww_u8(w, s.bg)
-		ipc.ww_bool(w, s.has_fg_rgb); ipc.ww_bool(w, s.has_bg_rgb)
-		for b in s.fg_rgb do ipc.ww_u8(w, b)
-		for b in s.bg_rgb do ipc.ww_u8(w, b)
-		ipc.ww_u8(w, s.style); ipc.ww_u8(w, s.underline); ipc.ww_u16(w, s.link)
-		ipc.ww_str(w, run.text)
+		codec.ww_u8(w, s.fg); codec.ww_u8(w, s.bg)
+		codec.ww_bool(w, s.has_fg_rgb); codec.ww_bool(w, s.has_bg_rgb)
+		for b in s.fg_rgb do codec.ww_u8(w, b)
+		for b in s.bg_rgb do codec.ww_u8(w, b)
+		codec.ww_u8(w, s.style); codec.ww_u8(w, s.underline); codec.ww_u16(w, s.link)
+		codec.ww_str(w, run.text)
 	}
 }
 
-enc_snap_link :: proc(w: ^ipc.Wire_Writer, l: Snap_Link) {
-	ipc.ww_u16(w, l.id); ipc.ww_str(w, l.uri)
+enc_snap_link :: proc(w: ^codec.Wire_Writer, l: Snap_Link) {
+	codec.ww_u16(w, l.id); codec.ww_str(w, l.uri)
 }
 
 // dec_snapshot allocates the row, run and link slices from allocator; the
 // strings are views into the payload.
-dec_snapshot :: proc(r: ^ipc.Wire_Reader, allocator: runtime.Allocator) -> (m: Snapshot) {
+dec_snapshot :: proc(r: ^codec.Wire_Reader, allocator: runtime.Allocator) -> (m: Snapshot) {
 	_dec_snapshot_head(r, &m)
 	m.history = _dec_rows(r, allocator)
 	m.screen = _dec_rows(r, allocator)
 	n := dec_count(r, 2 + 4)
 	m.links = make([]Snap_Link, n, allocator)
-	for &l in m.links do l = {ipc.wr_u16(r), ipc.wr_str(r)}
+	for &l in m.links do l = {codec.wr_u16(r), codec.wr_str(r)}
 	return
 }
 
 @(private = "file")
-_dec_rows :: proc(r: ^ipc.Wire_Reader, allocator: runtime.Allocator) -> []Snap_Row {
+_dec_rows :: proc(r: ^codec.Wire_Reader, allocator: runtime.Allocator) -> []Snap_Row {
 	rows := make([]Snap_Row, dec_count(r, 8 + 2 + 4), allocator)
 	for &row in rows {
-		row.line, row.wrap, row.prompt = ipc.wr_i64(r), ipc.wr_bool(r), ipc.wr_bool(r)
+		row.line, row.wrap, row.prompt = codec.wr_i64(r), codec.wr_bool(r), codec.wr_bool(r)
 		row.runs = make([]Snap_Run, dec_count(r, 2 + 14 + 4), allocator)
 		for &run in row.runs {
-			run.cells = ipc.wr_u16(r)
+			run.cells = codec.wr_u16(r)
 			s := &run.style
-			s.fg, s.bg = ipc.wr_u8(r), ipc.wr_u8(r)
-			s.has_fg_rgb, s.has_bg_rgb = ipc.wr_bool(r), ipc.wr_bool(r)
-			for &b in s.fg_rgb do b = ipc.wr_u8(r)
-			for &b in s.bg_rgb do b = ipc.wr_u8(r)
-			s.style, s.underline, s.link = ipc.wr_u8(r), ipc.wr_u8(r), ipc.wr_u16(r)
-			run.text = ipc.wr_str(r)
+			s.fg, s.bg = codec.wr_u8(r), codec.wr_u8(r)
+			s.has_fg_rgb, s.has_bg_rgb = codec.wr_bool(r), codec.wr_bool(r)
+			for &b in s.fg_rgb do b = codec.wr_u8(r)
+			for &b in s.bg_rgb do b = codec.wr_u8(r)
+			s.style, s.underline, s.link = codec.wr_u8(r), codec.wr_u8(r), codec.wr_u16(r)
+			run.text = codec.wr_str(r)
 		}
 	}
 	return rows
 }
 
-enc_settle_req :: proc(w: ^ipc.Wire_Writer, m: Settle_Request) {
-	ipc.ww_u32(w, m.id); ipc.ww_u64(w, m.since); ipc.ww_u32(w, m.quiet_ms); ipc.ww_u32(w, m.timeout_ms)
+enc_settle_req :: proc(w: ^codec.Wire_Writer, m: Settle_Request) {
+	codec.ww_u32(w, m.id); codec.ww_u64(w, m.since); codec.ww_u32(w, m.quiet_ms); codec.ww_u32(w, m.timeout_ms)
 }
 
-dec_settle_req :: proc(r: ^ipc.Wire_Reader) -> (m: Settle_Request) {
-	m.id, m.since, m.quiet_ms, m.timeout_ms = ipc.wr_u32(r), ipc.wr_u64(r), ipc.wr_u32(r), ipc.wr_u32(r)
+dec_settle_req :: proc(r: ^codec.Wire_Reader) -> (m: Settle_Request) {
+	m.id, m.since, m.quiet_ms, m.timeout_ms = codec.wr_u32(r), codec.wr_u64(r), codec.wr_u32(r), codec.wr_u32(r)
 	return
 }
 
-enc_settle_result :: proc(w: ^ipc.Wire_Writer, m: Settle_Result) {
-	ipc.ww_u32(w, m.id); ipc.ww_u64(w, m.gen); ipc.ww_bool(w, m.exited); ipc.ww_i32(w, m.exit_code)
+enc_settle_result :: proc(w: ^codec.Wire_Writer, m: Settle_Result) {
+	codec.ww_u32(w, m.id); codec.ww_u64(w, m.gen); codec.ww_bool(w, m.exited); codec.ww_i32(w, m.exit_code)
 }
 
-dec_settle_result :: proc(r: ^ipc.Wire_Reader) -> (m: Settle_Result) {
-	m.id, m.gen, m.exited, m.exit_code = ipc.wr_u32(r), ipc.wr_u64(r), ipc.wr_bool(r), ipc.wr_i32(r)
+dec_settle_result :: proc(r: ^codec.Wire_Reader) -> (m: Settle_Result) {
+	m.id, m.gen, m.exited, m.exit_code = codec.wr_u32(r), codec.wr_u64(r), codec.wr_bool(r), codec.wr_i32(r)
 	return
 }
 
-enc_act_keys :: proc(w: ^ipc.Wire_Writer, id: u32, keys: []Act_Key) {
-	ipc.ww_u32(w, id); ipc.ww_u8(w, u8(Act_Kind.Keys)); ipc.ww_u32(w, u32(len(keys)))
+enc_act_keys :: proc(w: ^codec.Wire_Writer, id: u32, keys: []Act_Key) {
+	codec.ww_u32(w, id); codec.ww_u8(w, u8(Act_Kind.Keys)); codec.ww_u32(w, u32(len(keys)))
 	for k in keys {
 		enc_act_key(w, k)
 	}
 }
 
-enc_act_text :: proc(w: ^ipc.Wire_Writer, id: u32, text: string, paste: bool) {
-	ipc.ww_u32(w, id); ipc.ww_u8(w, u8(Act_Kind.Text)); ipc.ww_bool(w, paste); ipc.ww_str(w, text)
+enc_act_text :: proc(w: ^codec.Wire_Writer, id: u32, text: string, paste: bool) {
+	codec.ww_u32(w, id); codec.ww_u8(w, u8(Act_Kind.Text)); codec.ww_bool(w, paste); codec.ww_str(w, text)
 }
 
-enc_act_mouse :: proc(w: ^ipc.Wire_Writer, id: u32, m: Act_Mouse) {
-	ipc.ww_u32(w, id); ipc.ww_u8(w, u8(Act_Kind.Mouse))
-	ipc.ww_u8(w, m.kind); ipc.ww_u8(w, m.button); ipc.ww_u8(w, m.mods); ipc.ww_u16(w, m.col); ipc.ww_u16(w, m.row)
+enc_act_mouse :: proc(w: ^codec.Wire_Writer, id: u32, m: Act_Mouse) {
+	codec.ww_u32(w, id); codec.ww_u8(w, u8(Act_Kind.Mouse))
+	codec.ww_u8(w, m.kind); codec.ww_u8(w, m.button); codec.ww_u8(w, m.mods); codec.ww_u16(w, m.col); codec.ww_u16(w, m.row)
 }
 
 // An Act_Key on the wire: u8 key · u32 char · u8 mods. A key past the last
 // Key decodes as is: the core refuses it.
-enc_act_key :: proc(w: ^ipc.Wire_Writer, k: Act_Key) {
-	ipc.ww_u8(w, u8(k.key)); ipc.ww_u32(w, k.char); ipc.ww_u8(w, transmute(u8)k.mods)
+enc_act_key :: proc(w: ^codec.Wire_Writer, k: Act_Key) {
+	codec.ww_u8(w, u8(k.key)); codec.ww_u32(w, k.char); codec.ww_u8(w, transmute(u8)k.mods)
 }
 
-dec_act_key :: proc(r: ^ipc.Wire_Reader) -> Act_Key {
-	return {key = Key(ipc.wr_u8(r)), char = ipc.wr_u32(r), mods = transmute(Mods)ipc.wr_u8(r)}
+dec_act_key :: proc(r: ^codec.Wire_Reader) -> Act_Key {
+	return {key = Key(codec.wr_u8(r)), char = codec.wr_u32(r), mods = transmute(Mods)codec.wr_u8(r)}
 }
 
-dec_act_mouse :: proc(r: ^ipc.Wire_Reader) -> Act_Mouse {
-	return {kind = ipc.wr_u8(r), button = ipc.wr_u8(r), mods = ipc.wr_u8(r), col = ipc.wr_u16(r), row = ipc.wr_u16(r)}
+dec_act_mouse :: proc(r: ^codec.Wire_Reader) -> Act_Mouse {
+	return {kind = codec.wr_u8(r), button = codec.wr_u8(r), mods = codec.wr_u8(r), col = codec.wr_u16(r), row = codec.wr_u16(r)}
 }
 
-enc_lease_event :: proc(w: ^ipc.Wire_Writer, m: Lease_Event) {
-	ipc.ww_u32(w, m.id); ipc.ww_u8(w, u8(m.kind)); ipc.ww_bool(w, m.interrupt); ipc.ww_u32(w, m.held); ipc.ww_i32(w, m.exit_code); ipc.ww_str(w, m.bytes)
+enc_lease_event :: proc(w: ^codec.Wire_Writer, m: Lease_Event) {
+	codec.ww_u32(w, m.id); codec.ww_u8(w, u8(m.kind)); codec.ww_bool(w, m.interrupt); codec.ww_u32(w, m.held); codec.ww_i32(w, m.exit_code); codec.ww_str(w, m.bytes)
 }
 
-dec_lease_event :: proc(r: ^ipc.Wire_Reader) -> (m: Lease_Event) {
-	m.id = ipc.wr_u32(r)
-	k := ipc.wr_u8(r)
+dec_lease_event :: proc(r: ^codec.Wire_Reader) -> (m: Lease_Event) {
+	m.id = codec.wr_u32(r)
+	k := codec.wr_u8(r)
 	if k < u8(Lease_Event_Kind.Human) || k > u8(Lease_Event_Kind.Removed) do r.ok = false
 	m.kind = Lease_Event_Kind(k) if r.ok else .Human
-	m.interrupt, m.held, m.exit_code, m.bytes = ipc.wr_bool(r), ipc.wr_u32(r), ipc.wr_i32(r), ipc.wr_str(r)
+	m.interrupt, m.held, m.exit_code, m.bytes = codec.wr_bool(r), codec.wr_u32(r), codec.wr_i32(r), codec.wr_str(r)
 	return
 }
 
-enc_element_report :: proc(w: ^ipc.Wire_Writer, m: Element_Report) {
-	ipc.ww_u32(w, m.ref)
-	ipc.ww_u8(w, m.role)
-	ipc.ww_u16(w, m.row); ipc.ww_u16(w, m.col); ipc.ww_u16(w, m.width); ipc.ww_u16(w, m.height)
-	ipc.ww_u8(w, m.state)
-	ipc.ww_str(w, m.name)
-	ipc.ww_str(w, m.text)
+enc_element_report :: proc(w: ^codec.Wire_Writer, m: Element_Report) {
+	codec.ww_u32(w, m.ref)
+	codec.ww_u8(w, m.role)
+	codec.ww_u16(w, m.row); codec.ww_u16(w, m.col); codec.ww_u16(w, m.width); codec.ww_u16(w, m.height)
+	codec.ww_u8(w, m.state)
+	codec.ww_str(w, m.name)
+	codec.ww_str(w, m.text)
 }
 
-dec_element_report :: proc(r: ^ipc.Wire_Reader) -> (m: Element_Report) {
-	m.ref = ipc.wr_u32(r)
-	m.role = ipc.wr_u8(r)
-	m.row, m.col, m.width, m.height = ipc.wr_u16(r), ipc.wr_u16(r), ipc.wr_u16(r), ipc.wr_u16(r)
-	m.state = ipc.wr_u8(r)
-	m.name = ipc.wr_str(r)
-	m.text = ipc.wr_str(r)
+dec_element_report :: proc(r: ^codec.Wire_Reader) -> (m: Element_Report) {
+	m.ref = codec.wr_u32(r)
+	m.role = codec.wr_u8(r)
+	m.row, m.col, m.width, m.height = codec.wr_u16(r), codec.wr_u16(r), codec.wr_u16(r), codec.wr_u16(r)
+	m.state = codec.wr_u8(r)
+	m.name = codec.wr_str(r)
+	m.text = codec.wr_str(r)
 	return
 }
 
 enc_act_batch :: proc(
-	w: ^ipc.Wire_Writer,
+	w: ^codec.Wire_Writer,
 	id: u32,
 	items: []Act_Batch_Item,
 ) {
-	ipc.ww_u32(w, id)
-	ipc.ww_u8(w, u8(Act_Kind.Batch))
-	ipc.ww_u32(w, u32(len(items)))
+	codec.ww_u32(w, id)
+	codec.ww_u8(w, u8(Act_Kind.Batch))
+	codec.ww_u32(w, u32(len(items)))
 	for &item in items {
 		enc_act_batch_item(w, item)
 	}
 }
 
-enc_act_target :: proc(w: ^ipc.Wire_Writer, t: Act_Target) {
-	ipc.ww_u8(w, u8(t.kind))
+enc_act_target :: proc(w: ^codec.Wire_Writer, t: Act_Target) {
+	codec.ww_u8(w, u8(t.kind))
 	switch t.kind {
 	case .Pos:
-		ipc.ww_u16(w, t.row)
-		ipc.ww_u16(w, t.col)
+		codec.ww_u16(w, t.row)
+		codec.ww_u16(w, t.col)
 	case .Ref:
-		ipc.ww_u32(w, t.ref)
+		codec.ww_u32(w, t.ref)
 	case .Text:
-		ipc.ww_str(w, t.text)
+		codec.ww_str(w, t.text)
 	}
 }
 
-dec_act_target :: proc(r: ^ipc.Wire_Reader) -> (t: Act_Target) {
-	t.kind = Target_Kind(ipc.wr_u8(r))
+dec_act_target :: proc(r: ^codec.Wire_Reader) -> (t: Act_Target) {
+	t.kind = Target_Kind(codec.wr_u8(r))
 	switch t.kind {
 	case .Pos:
-		t.row = ipc.wr_u16(r)
-		t.col = ipc.wr_u16(r)
+		t.row = codec.wr_u16(r)
+		t.col = codec.wr_u16(r)
 	case .Ref:
-		t.ref = ipc.wr_u32(r)
+		t.ref = codec.wr_u32(r)
 	case .Text:
-		t.text = ipc.wr_str(r)
+		t.text = codec.wr_str(r)
 	}
 	return
 }
 
-enc_act_batch_item :: proc(w: ^ipc.Wire_Writer, item: Act_Batch_Item) {
-	ipc.ww_u8(w, u8(item.kind))
+enc_act_batch_item :: proc(w: ^codec.Wire_Writer, item: Act_Batch_Item) {
+	codec.ww_u8(w, u8(item.kind))
 	switch item.kind {
 	case .Keys:
 		n := min(item.n_keys, ACT_KEYS_MAX)
-		ipc.ww_u32(w, u32(n))
+		codec.ww_u32(w, u32(n))
 		for i in 0 ..< n do enc_act_key(w, item.keys[i])
 	case .Text:
-		ipc.ww_bool(w, item.paste)
-		ipc.ww_str(w, item.text)
+		codec.ww_bool(w, item.paste)
+		codec.ww_str(w, item.text)
 	case .Raw:
-		ipc.ww_str(w, item.text)
+		codec.ww_str(w, item.text)
 	case .Click:
 		enc_act_target(w, item.target)
-		ipc.ww_u8(w, item.button)
-		ipc.ww_bool(w, item.double)
+		codec.ww_u8(w, item.button)
+		codec.ww_bool(w, item.double)
 	case .Scroll:
 		enc_act_target(w, item.target)
-		ipc.ww_u8(w, item.dir)
-		ipc.ww_u16(w, item.count)
+		codec.ww_u8(w, item.dir)
+		codec.ww_u16(w, item.count)
 	case .Drag:
 		enc_act_target(w, item.target)
 		enc_act_target(w, item.to_target)
 	}
 }
 
-dec_act_batch_item :: proc(r: ^ipc.Wire_Reader) -> (item: Act_Batch_Item) {
-	item.kind = Act_Item_Kind(ipc.wr_u8(r))
+dec_act_batch_item :: proc(r: ^codec.Wire_Reader) -> (item: Act_Batch_Item) {
+	item.kind = Act_Item_Kind(codec.wr_u8(r))
 	switch item.kind {
 	case .Keys:
-		n := int(ipc.wr_u32(r))
+		n := int(codec.wr_u32(r))
 		item.n_keys = min(n, ACT_KEYS_MAX)
 		for i in 0 ..< item.n_keys {
 			item.keys[i] = dec_act_key(r)
 		}
 	case .Text:
-		item.paste = ipc.wr_bool(r)
-		item.text = ipc.wr_str(r)
+		item.paste = codec.wr_bool(r)
+		item.text = codec.wr_str(r)
 	case .Raw:
-		item.text = ipc.wr_str(r)
+		item.text = codec.wr_str(r)
 	case .Click:
 		item.target = dec_act_target(r)
-		item.button = ipc.wr_u8(r)
-		item.double = ipc.wr_bool(r)
+		item.button = codec.wr_u8(r)
+		item.double = codec.wr_bool(r)
 	case .Scroll:
 		item.target = dec_act_target(r)
-		item.dir = ipc.wr_u8(r)
-		item.count = ipc.wr_u16(r)
+		item.dir = codec.wr_u8(r)
+		item.count = codec.wr_u16(r)
 	case .Drag:
 		item.target = dec_act_target(r)
 		item.to_target = dec_act_target(r)

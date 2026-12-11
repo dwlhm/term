@@ -2,7 +2,7 @@ package session_wire_tests
 
 import "core:testing"
 import proto "../"
-import ipc "../../ipc"
+import codec "../../ipc/codec"
 
 @(test)
 test_block_complete_roundtrip :: proc(t: ^testing.T) {
@@ -23,13 +23,13 @@ test_block_complete_roundtrip :: proc(t: ^testing.T) {
 		lines         = {"1", "2", "3", "4", "5"},
 	}
 	buf: [1024]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_block_event(&w, orig)
 	testing.expect(t, w.ok, "wire write ok")
 
-	r := ipc.wire_reader(ipc.wire_bytes_written(&w))
+	r := codec.wire_reader(codec.wire_bytes_written(&w))
 	got := proto.dec_block_event(&r)
-	testing.expect(t, ipc.wr_done(&r), "wire reader done")
+	testing.expect(t, codec.wr_done(&r), "wire reader done")
 	testing.expect_value(t, got.session_id, orig.session_id)
 	testing.expect_value(t, got.block_id, orig.block_id)
 	testing.expect_value(t, got.kind, orig.kind)
@@ -62,11 +62,11 @@ test_block_partial_and_clear_and_gap_roundtrip :: proc(t: ^testing.T) {
 		lines      = {"chunk1", "chunk2"},
 	}
 	buf: [512]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_block_event(&w, part)
-	r := ipc.wire_reader(ipc.wire_bytes_written(&w))
+	r := codec.wire_reader(codec.wire_bytes_written(&w))
 	got_part := proto.dec_block_event(&r)
-	testing.expect(t, ipc.wr_done(&r))
+	testing.expect(t, codec.wr_done(&r))
 	testing.expect_value(t, got_part.kind, proto.Block_Kind.Partial)
 	testing.expect_value(t, got_part.cont_tail, true)
 	testing.expect_value(t, got_part.cont_head, false)
@@ -76,11 +76,11 @@ test_block_partial_and_clear_and_gap_roundtrip :: proc(t: ^testing.T) {
 		session_id = 1,
 		kind       = .Clear,
 	}
-	w_clr := ipc.wire_writer(buf[:])
+	w_clr := codec.wire_writer(buf[:])
 	proto.enc_block_event(&w_clr, clr)
-	r_clr := ipc.wire_reader(ipc.wire_bytes_written(&w_clr))
+	r_clr := codec.wire_reader(codec.wire_bytes_written(&w_clr))
 	got_clr := proto.dec_block_event(&r_clr)
-	testing.expect(t, ipc.wr_done(&r_clr))
+	testing.expect(t, codec.wr_done(&r_clr))
 	testing.expect_value(t, got_clr.kind, proto.Block_Kind.Clear)
 	testing.expect_value(t, len(got_clr.lines), 0)
 
@@ -89,11 +89,11 @@ test_block_partial_and_clear_and_gap_roundtrip :: proc(t: ^testing.T) {
 		block_id   = 99,
 		kind       = .Gap,
 	}
-	w_gap := ipc.wire_writer(buf[:])
+	w_gap := codec.wire_writer(buf[:])
 	proto.enc_block_event(&w_gap, gap)
-	r_gap := ipc.wire_reader(ipc.wire_bytes_written(&w_gap))
+	r_gap := codec.wire_reader(codec.wire_bytes_written(&w_gap))
 	got_gap := proto.dec_block_event(&r_gap)
-	testing.expect(t, ipc.wr_done(&r_gap))
+	testing.expect(t, codec.wr_done(&r_gap))
 	testing.expect_value(t, got_gap.kind, proto.Block_Kind.Gap)
 	testing.expect_value(t, got_gap.block_id, 99)
 	testing.expect_value(t, len(got_gap.lines), 0)
@@ -106,13 +106,13 @@ test_block_sub_roundtrip :: proc(t: ^testing.T) {
 		enable = true,
 	}
 	buf: [16]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_block_sub_req(&w, req)
 	testing.expect(t, w.ok)
 
-	r := ipc.wire_reader(ipc.wire_bytes_written(&w))
+	r := codec.wire_reader(codec.wire_bytes_written(&w))
 	got := proto.dec_block_sub_req(&r)
-	testing.expect(t, ipc.wr_done(&r))
+	testing.expect(t, codec.wr_done(&r))
 	testing.expect_value(t, got.id, 42)
 	testing.expect_value(t, got.enable, true)
 }
@@ -127,12 +127,12 @@ test_block_reject_truncated :: proc(t: ^testing.T) {
 		lines      = {"line1"},
 	}
 	buf: [512]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_block_event(&w, ev)
-	bytes := ipc.wire_bytes_written(&w)
+	bytes := codec.wire_bytes_written(&w)
 	for cut in 1..<len(bytes) {
-		r := ipc.wire_reader(bytes[:cut])
+		r := codec.wire_reader(bytes[:cut])
 		_ = proto.dec_block_event(&r)
-		testing.expect(t, !ipc.wr_done(&r), "truncated wire reader must not be done")
+		testing.expect(t, !codec.wr_done(&r), "truncated wire reader must not be done")
 	}
 }

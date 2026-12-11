@@ -9,6 +9,7 @@ import "core:sync"
 import "core:testing"
 import "core:thread"
 import ipc "../"
+import codec "../codec"
 
 Owner :: struct {
 	set:      ipc.Poll_Set,
@@ -23,7 +24,7 @@ Owner :: struct {
 
 // owner_open opens the set and the Server on the test thread (so an open
 // error fails fast), then starts the loop.
-owner_open :: proc(t: ^testing.T, o: ^Owner, at: ipc.Endpoint, proto: Maybe(ipc.Protocol) = nil, opts := ipc.Server_Opts{}, loc := #caller_location) -> bool {
+owner_open :: proc(t: ^testing.T, o: ^Owner, at: ipc.Endpoint, proto: Maybe(codec.Protocol) = nil, opts := ipc.Server_Opts{}, loc := #caller_location) -> bool {
 	if o.handle == nil do o.handle = echo
 	o.due_ns = -1
 	if !expect_ok(t, ipc.poll_set_init(&o.set, 64), "poll_set_init", loc) do return false

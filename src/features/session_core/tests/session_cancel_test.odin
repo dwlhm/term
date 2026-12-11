@@ -6,14 +6,14 @@ import "core:strings"
 import "core:testing"
 import "core:time"
 import proto "../../../../packages/session_wire"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 @(private = "file")
 _send_sig :: proc(conn: ^Cli, id: u32, sig: i32) -> (ok: bool, msg: string) {
 	buf: [32]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_signal_req(&w, {id = id, signal = sig})
-	cli_send(conn, proto.MSG_SESSION_SIGNAL, ipc.wire_bytes_written(&w))
+	cli_send(conn, proto.MSG_SESSION_SIGNAL, codec.wire_bytes_written(&w))
 	f, got := cli_answer(conn, proto.MSG_OK, 3000)
 	if !got do return false, "timeout"
 	if f.kind == proto.MSG_OK do return true, ""
@@ -23,12 +23,12 @@ _send_sig :: proc(conn: ^Cli, id: u32, sig: i32) -> (ok: bool, msg: string) {
 @(private = "file")
 _get_snap :: proc(conn: ^Cli, id: u32) -> (proto.Snapshot, bool) {
 	buf: [32]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_snapshot_req(&w, {id = id, history = 0, since = -1})
-	cli_send(conn, proto.MSG_SNAPSHOT, ipc.wire_bytes_written(&w))
+	cli_send(conn, proto.MSG_SNAPSHOT, codec.wire_bytes_written(&w))
 	f, got := cli_answer(conn, proto.MSG_SNAPSHOT_RESULT, 3000)
 	if !got do return {}, false
-	r := ipc.wire_reader(f.payload)
+	r := codec.wire_reader(f.payload)
 	return proto.dec_snapshot(&r, context.temp_allocator), true
 }
 
@@ -143,9 +143,9 @@ test_C8_cancel_during_lease_rejected :: proc(t: ^testing.T) {
 
 	// Acquire lease
 	lbuf: [64]u8
-	lw := ipc.wire_writer(lbuf[:])
+	lw := codec.wire_writer(lbuf[:])
 	proto.enc_lease_req(&lw, {id = id, owner = "auto-bot"})
-	cli_send(&conn1, proto.MSG_LEASE, ipc.wire_bytes_written(&lw))
+	cli_send(&conn1, proto.MSG_LEASE, codec.wire_bytes_written(&lw))
 	_, leased := cli_answer(&conn1, proto.MSG_OK, 3000)
 	testing.expect(t, leased, "leased")
 

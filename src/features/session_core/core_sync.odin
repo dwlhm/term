@@ -14,6 +14,7 @@ import proto "../../../packages/session_wire"
 import terminal "../../../packages/vt"
 import ipc "../../../packages/ipc"
 import hl "../../../packages/headless"
+import codec "../../../packages/ipc/codec"
 
 // CORE_SYNC_CAPS: what this core can serve on a state-sync attach today
 // (surfaces and history go to every state-sync attach; granting them says so).
@@ -105,9 +106,9 @@ core_sync_input :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, f: ipc.Stre
 		if seq, ok := wire.decode_ack(f.body); ok do _ = ss.sync_ack(a.sync, seq)
 	case proto.MSG_V_HISTORY_REQ:
 		if a.sync == nil do return true
-		r := ipc.wire_reader(f.body)
-		from, to := ipc.wr_i64(&r), ipc.wr_i64(&r)
-		if ipc.wr_done(&r) do _ = ss.sync_request_history(a.sync, from, to)
+		r := codec.wire_reader(f.body)
+		from, to := codec.wr_i64(&r), codec.wr_i64(&r)
+		if codec.wr_done(&r) do _ = ss.sync_request_history(a.sync, from, to)
 	case proto.MSG_V_IMAGE_REQ:
 		if a.sync != nil do _pixels_want(a, f.body)
 	case proto.MSG_V_EVENT:

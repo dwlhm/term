@@ -11,8 +11,8 @@ import "core:strconv"
 import "core:strings"
 import proto "../../../../packages/session_wire"
 import rt "../../session_runtime"
-import ipc "../../../../packages/ipc"
 import pi "../../../platform/procinfo"
+import codec "../../../../packages/ipc/codec"
 
 Probe :: struct {
 	handle: os.Process,
@@ -70,15 +70,15 @@ probe_raw :: proc(p: ^Probe, kind: u8, body: []u8, via := "") -> proto.Fail_Code
 }
 
 probe_send_body :: proc(buf: []u8, id: u32) -> []u8 {
-	w := ipc.wire_writer(buf)
+	w := codec.wire_writer(buf)
 	proto.enc_send_req(&w, {id = id, bytes = transmute([]u8)string("x")})
-	return ipc.wire_bytes_written(&w)
+	return codec.wire_bytes_written(&w)
 }
 
 probe_read_body :: proc(buf: []u8, id: u32) -> []u8 {
-	w := ipc.wire_writer(buf)
+	w := codec.wire_writer(buf)
 	proto.enc_read_req(&w, {id = id})
-	return ipc.wire_bytes_written(&w)
+	return codec.wire_bytes_written(&w)
 }
 
 // guest_start asks, as conn, for a guest of the process (its real start time
@@ -86,22 +86,22 @@ probe_read_body :: proc(buf: []u8, id: u32) -> []u8 {
 guest_start :: proc(conn: ^Cli, pid: i32, name: string, c: proto.Contract, start_ns: Maybe(i64) = nil, auth: u8 = 0) -> (id: u32, code: proto.Fail_Code) {
 	_, real, _ := pi.proc_info(pid)
 	b: [4096]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_guest_start(&w, {pid = u32(pid), start_ns = start_ns.? or_else real, name = name, contract = c, auth = auth})
-	cli_send(conn, proto.MSG_GUEST_START, ipc.wire_bytes_written(&w))
+	cli_send(conn, proto.MSG_GUEST_START, codec.wire_bytes_written(&w))
 	f, ok := cli_answer(conn, proto.MSG_GUEST_STARTED, 3000)
 	if !ok do return 0, .Timeout
 	if f.kind == proto.MSG_FAIL do return 0, cli_fail_code(f.payload)
-	r := ipc.wire_reader(f.payload)
-	return ipc.wr_u32(&r), {}
+	r := codec.wire_reader(f.payload)
+	return codec.wr_u32(&r), {}
 }
 
 // guest_start_body: the request body for a probe to send (hex-encoded by probe_raw).
 guest_start_body :: proc(buf: []u8, pid: i32, name: string, c: proto.Contract) -> []u8 {
 	_, real, _ := pi.proc_info(pid)
-	w := ipc.wire_writer(buf)
+	w := codec.wire_writer(buf)
 	proto.enc_guest_start(&w, {pid = u32(pid), start_ns = real, name = name, contract = c})
-	return ipc.wire_bytes_written(&w)
+	return codec.wire_bytes_written(&w)
 }
 
 // audit_count: lines of the audit log holding every one of parts.

@@ -9,6 +9,7 @@ import "core:time"
 import proto "../../../packages/session_wire"
 import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
+import codec "../../../packages/ipc/codec"
 
 Pair_Ipc :: struct {
 	c:       plat_ipc.Client,
@@ -34,9 +35,9 @@ _pair_ipc_start :: proc(data: rawptr, session: u32, name: string) -> ([6]u8, Pai
 	if err := rt.session_open(&p.c, .Cli, false); err.kind != .None do return {}, _pair_ipc_error(err)
 	p.open = true
 	buf: [proto.PAIR_NAME_MAX + 16]u8
-	w := plat_ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_pair_start_req(&w, {session = session, name = name})
-	ticket, err := plat_ipc.client_start(&p.c, proto.MSG_PAIR_START, plat_ipc.wire_bytes_written(&w))
+	ticket, err := plat_ipc.client_start(&p.c, proto.MSG_PAIR_START, codec.wire_bytes_written(&w))
 	if err.kind != .None do return {}, _pair_ipc_error(err)
 	p.ticket, p.started = ticket, true
 
@@ -52,9 +53,9 @@ _pair_ipc_start :: proc(data: rawptr, session: u32, name: string) -> ([6]u8, Pai
 			return {}, _pair_ipc_error(late.err)
 		}
 		if notice, ok := ev.(plat_ipc.Notice); ok && notice.kind == proto.MSG_PAIR_CODE {
-			r := plat_ipc.wire_reader(notice.body)
+			r := codec.wire_reader(notice.body)
 			m := proto.dec_pair_code(&r)
-			if !plat_ipc.wr_done(&r) || m.session != session || m.name != name do return {}, .Protocol
+			if !codec.wr_done(&r) || m.session != session || m.name != name do return {}, .Protocol
 			return m.code, .None
 		}
 	}
@@ -65,17 +66,17 @@ _pair_ipc_confirm :: proc(data: rawptr, session: u32, ok: bool, code: [6]u8) -> 
 	p := (^Pair_Ipc)(data)
 	if !p.open do return {}, .No_Core
 	buf: [32]u8
-	w := plat_ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_pair_confirm_req(&w, {session = session, ok = ok, code = code})
-	a, err := plat_ipc.client_call(&p.c, proto.MSG_PAIR_CONFIRM, plat_ipc.wire_bytes_written(&w), {
+	a, err := plat_ipc.client_call(&p.c, proto.MSG_PAIR_CONFIRM, codec.wire_bytes_written(&w), {
 		timeout = time.Duration(PAIR_TIMEOUT_MS) * time.Millisecond,
 	})
 	if err.kind != .None do return {}, _pair_ipc_error(err)
 	if a.kind == proto.MSG_FAIL do return {}, _pair_ipc_fail(a.body)
 	if a.kind != proto.MSG_PAIR_RESULT do return {}, .Protocol
-	r := plat_ipc.wire_reader(a.body)
+	r := codec.wire_reader(a.body)
 	res := proto.dec_pair_result(&r)
-	if !plat_ipc.wr_done(&r) || res.session != session do return {}, .Protocol
+	if !codec.wr_done(&r) || res.session != session do return {}, .Protocol
 	_pair_ipc_drain(p)
 	return res, .None
 }
@@ -128,8 +129,8 @@ _pair_ipc_error :: proc(err: plat_ipc.Error) -> Pair_Error {
 
 @(private = "file")
 _pair_ipc_fail :: proc(body: []u8) -> Pair_Error {
-	r := plat_ipc.wire_reader(body)
-	return _pair_ipc_fail_code(plat_ipc.wr_u8(&r))
+	r := codec.wire_reader(body)
+	return _pair_ipc_fail_code(codec.wr_u8(&r))
 }
 
 @(private = "file")

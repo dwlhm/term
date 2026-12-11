@@ -4,6 +4,7 @@ import "core:time"
 import proto "../../../packages/session_wire"
 import rt "../session_runtime"
 import ipc "../../../packages/ipc"
+import codec "../../../packages/ipc/codec"
 
 History_Client :: struct {
 	conn: ipc.Client,
@@ -28,12 +29,12 @@ history_client_list :: proc(
 	timeout := 5 * time.Second,
 ) -> (items: []proto.History_Meta, err: ipc.Error) {
 	buf: [16]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_history_list_req(&w, {session = session})
 	ans: ipc.Answer
-	ans, err = ipc.client_call(&c.conn, proto.MSG_HISTORY_LIST, ipc.wire_bytes_written(&w), {timeout = timeout})
+	ans, err = ipc.client_call(&c.conn, proto.MSG_HISTORY_LIST, codec.wire_bytes_written(&w), {timeout = timeout})
 	if err.kind != .None do return
-	r := ipc.wire_reader(ans.body)
+	r := codec.wire_reader(ans.body)
 	res := proto.dec_history_list_result(&r, allocator)
 	if !r.ok {
 		err = {kind = .Bad_Reply, reason = "failed to decode history list result"}
@@ -53,7 +54,7 @@ history_client_read_page :: proc(
 	timeout := 5 * time.Second,
 ) -> (res: proto.History_Block_Result, err: ipc.Error) {
 	buf: [32]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_history_read_req(&w, {
 		session   = session,
 		sel       = sel,
@@ -62,9 +63,9 @@ history_client_read_page :: proc(
 		max_lines = max_lines,
 	})
 	ans: ipc.Answer
-	ans, err = ipc.client_call(&c.conn, proto.MSG_HISTORY_READ, ipc.wire_bytes_written(&w), {timeout = timeout})
+	ans, err = ipc.client_call(&c.conn, proto.MSG_HISTORY_READ, codec.wire_bytes_written(&w), {timeout = timeout})
 	if err.kind != .None do return
-	r := ipc.wire_reader(ans.body)
+	r := codec.wire_reader(ans.body)
 	res = proto.dec_history_block_result(&r, allocator)
 	if !r.ok {
 		err = {kind = .Bad_Reply, reason = "failed to decode history block result"}

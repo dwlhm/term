@@ -9,11 +9,11 @@ package session_wire
 // state-sync frames or a read-only raw stream (no PTY bytes to parse, no
 // typing as bytes); detaching is a CLOSE on the attach channel.
 
-import ipc "../ipc"
+import codec "../ipc/codec"
 
-HOLDER_VERSION  :: ipc.Version{0, 0, 2}
-SESSION_VERSION :: ipc.Version{0, 17, 0}
-HISTORY_VERSION :: ipc.Version{0, 1, 0}
+HOLDER_VERSION  :: codec.Version{0, 0, 2}
+SESSION_VERSION :: codec.Version{0, 17, 0}
+HISTORY_VERSION :: codec.Version{0, 1, 0}
 
 // A client that sends nothing for SESSION_IDLE_MS is dropped (D16, Q6);
 // every client says something at least every SESSION_KEEPALIVE_MS while it
@@ -33,7 +33,7 @@ STREAM_PROTO_VERSION :: 2 // WELCOME's version on the holder link (HOLDER_VERSIO
 RETIRED_KINDS :: [?]u8{74, 75, 76, 79, 91, 96, 98, 100, 101, 102, 121, 122}
 
 @(rodata)
-session_catalog := [?]ipc.Msg_Spec{
+session_catalog := [?]codec.Msg_Spec{
 	{request = MSG_LIST, answer = MSG_SESSIONS},
 	{request = MSG_CREATE, answer = MSG_ATTACHED},
 	{request = MSG_KILL, answer = MSG_OK},
@@ -70,7 +70,7 @@ session_catalog := [?]ipc.Msg_Spec{
 }
 
 // holder: core ↔ holder, a Link (no catalog, no req).
-holder :: proc() -> ipc.Protocol {
+holder :: proc() -> codec.Protocol {
 	return {
 		name = "term holder",
 		version = HOLDER_VERSION,
@@ -81,7 +81,7 @@ holder :: proc() -> ipc.Protocol {
 }
 
 // session: viewers and CLIs ↔ core, a Server/Client.
-session :: proc() -> ipc.Protocol {
+session :: proc() -> codec.Protocol {
 	return {
 		name = "term session",
 		version = SESSION_VERSION,
@@ -93,13 +93,13 @@ session :: proc() -> ipc.Protocol {
 }
 
 @(rodata)
-history_catalog := [?]ipc.Msg_Spec{
+history_catalog := [?]codec.Msg_Spec{
 	{request = MSG_HISTORY_LIST, answer = MSG_HISTORY_LIST_RESULT},
 	{request = MSG_HISTORY_READ, answer = MSG_HISTORY_BLOCK},
 }
 
 // history: clients ↔ history tier, a Server/Client.
-history :: proc() -> ipc.Protocol {
+history :: proc() -> codec.Protocol {
 	return {
 		name = "term history",
 		version = HISTORY_VERSION,

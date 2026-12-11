@@ -10,6 +10,7 @@ import api "../../session_api"
 import session "../../session"
 import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 @(private = "file")
 _new_parent :: proc(t: ^testing.T) -> (tiers: ^Tiers, v: ^View, s: ^session.Terminal_Session, id: u32, ok: bool) {
@@ -151,9 +152,9 @@ test_notify_needs_act_permission :: proc(t: ^testing.T) {
 	scratch: proto.Contract_Scratch
 	c := proto.narrow_contract(false, true, true, nil, 0, false, &scratch)
 	b: [4096]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_narrow(&w, {contract = c})
-	cli_send(&conn, proto.MSG_NARROW, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_NARROW, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_OK, 3000)
 	if !testing.expect(t, got && f.kind == proto.MSG_OK, "narrowed to observe only") do return
 

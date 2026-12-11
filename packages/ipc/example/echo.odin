@@ -10,14 +10,15 @@ import "core:os"
 import "core:sync"
 import "core:thread"
 import ipc "../"
+import codec "../codec"
 
 ROLE_CLIENT :: u8(1)
 ECHO        :: u8(20) // str text → ECHO_BACK
 ECHO_BACK   :: u8(21) // str text
 
-catalog := [?]ipc.Msg_Spec{{request = ECHO, answer = ECHO_BACK}}
+catalog := [?]codec.Msg_Spec{{request = ECHO, answer = ECHO_BACK}}
 
-protocol :: proc() -> ipc.Protocol {
+protocol :: proc() -> codec.Protocol {
 	return {name = "ipc echo", version = {0, 1, 0}, roles = {int(ROLE_CLIENT)}, catalog = catalog[:]}
 }
 
@@ -27,7 +28,7 @@ Echo_Server :: struct {
 	stopping: bool, // atomic
 }
 
-decode_text :: proc(r: ^ipc.Wire_Reader) -> string { return ipc.wr_str(r) }
+decode_text :: proc(r: ^codec.Wire_Reader) -> string { return codec.wr_str(r) }
 
 serve :: proc(s: ^Echo_Server) {
 	for !sync.atomic_load(&s.stopping) {
@@ -38,9 +39,9 @@ serve :: proc(s: ^Echo_Server) {
 			text: string
 			if !ipc.request_decode(&req, &text, decode_text) do continue // FAIL Bad_Request is sent
 			buf: [512]u8
-			w := ipc.wire_writer(buf[:])
-			ipc.ww_str(&w, text)
-			ipc.reply(&s.srv, req, ipc.wire_bytes_written(&w))
+			w := codec.wire_writer(buf[:])
+			codec.ww_str(&w, text)
+			ipc.reply(&s.srv, req, codec.wire_bytes_written(&w))
 		}
 	}
 }
@@ -50,13 +51,13 @@ call :: proc(at: ipc.Endpoint, text: string) -> (got: string, err: ipc.Error) {
 	if err = ipc.client_open(&c, at, protocol(), {role = ROLE_CLIENT}); err.kind != .None do return
 	defer ipc.client_close(&c)
 	buf: [512]u8
-	w := ipc.wire_writer(buf[:])
-	ipc.ww_str(&w, text)
+	w := codec.wire_writer(buf[:])
+	codec.ww_str(&w, text)
 	a: ipc.Answer
-	if a, err = ipc.client_call(&c, ECHO, ipc.wire_bytes_written(&w)); err.kind != .None do return
-	r := ipc.wire_reader(a.body)
-	got = ipc.wr_str(&r)
-	if !ipc.wr_done(&r) do err = {kind = .Bad_Reply}
+	if a, err = ipc.client_call(&c, ECHO, codec.wire_bytes_written(&w)); err.kind != .None do return
+	r := codec.wire_reader(a.body)
+	got = codec.wr_str(&r)
+	if !codec.wr_done(&r) do err = {kind = .Bad_Reply}
 	return
 }
 

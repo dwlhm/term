@@ -12,6 +12,7 @@ import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 import session "../session"
 import ss "../../../packages/state_sync"
+import codec "../../../packages/ipc/codec"
 
 @(private)
 _io_main :: proc(data: rawptr) {
@@ -58,7 +59,7 @@ _io_ops :: proc(c: ^Client) {
 // _io_op sends one op (c.mutex held).
 @(private = "file")
 _io_op :: proc(c: ^Client, op: _Op, l: ^Client_Link, body: []u8) {
-	r := ipc.wire_reader(body)
+	r := codec.wire_reader(body)
 	switch op {
 	case .Create, .Attach:
 		if l == nil do return // released before the IO thread got to it
@@ -67,7 +68,7 @@ _io_op :: proc(c: ^Client, op: _Op, l: ^Client_Link, body: []u8) {
 		if err.kind == .None do l.ticket = tk
 		else do _link_failed(c, l, .Busy, rt.error_text(err))
 	case .Release:
-		kill, id, channel := ipc.wr_bool(&r), ipc.wr_u32(&r), ipc.wr_u32(&r)
+		kill, id, channel := codec.wr_bool(&r), codec.wr_u32(&r), codec.wr_u32(&r)
 		_undo(c, kill, id, channel)
 	case .Kill:
 		_, _ = ipc.client_start(&c.link, proto.MSG_KILL, body)
@@ -76,7 +77,7 @@ _io_op :: proc(c: ^Client, op: _Op, l: ^Client_Link, body: []u8) {
 	case .Stream:
 		if l != nil && l.state == .Attached do _ = ipc.client_stream_send(&c.link, l.channel, body[0], body[1:])
 	case .Ack:
-		if l != nil && l.state == .Attached do ipc.client_stream_ack(&c.link, l.channel, int(ipc.wr_u32(&r)))
+		if l != nil && l.state == .Attached do ipc.client_stream_ack(&c.link, l.channel, int(codec.wr_u32(&r)))
 	}
 }
 
@@ -121,14 +122,14 @@ _io_event :: proc(c: ^Client, ev: ipc.Client_Event) -> bool {
 @(private = "file")
 _late_answer :: proc(c: ^Client, e: ipc.Late_Answer) {
 	l := _link_by_ticket(c, e.ticket)
-	r := ipc.wire_reader(e.answer.body)
+	r := codec.wire_reader(e.answer.body)
 	switch {
 	case l != nil && e.err.kind != .None:
 		code := proto.Fail_Code(e.err.code) if e.err.kind == .Failed else .Busy
 		_link_failed(c, l, code, rt.error_text(e.err))
 	case l != nil:
-		id, channel := ipc.wr_u32(&r), ipc.wr_u32(&r)
-		granted := ipc.wr_u64(&r) if r.ok && r.off < len(r.buf) else 0
+		id, channel := codec.wr_u32(&r), codec.wr_u32(&r)
+		granted := codec.wr_u64(&r) if r.ok && r.off < len(r.buf) else 0
 		if .State_Sync not_in transmute(ss.Caps)granted {
 			_link_failed(c, l, .Unsupported, "the session core does not serve state sync")
 			return
@@ -161,9 +162,9 @@ _bind :: proc(c: ^Client, l: ^Client_Link, id, channel: u32) {
 	// The theme next: the program's colour queries are answered with it.
 	if c.has_theme {
 		b: [proto.THEME_BYTES]u8
-		w := ipc.wire_writer(b[:])
+		w := codec.wire_writer(b[:])
 		proto.enc_theme(&w, c.theme)
-		_ = ipc.client_stream_send(&c.link, l.channel, proto.MSG_V_THEME, ipc.wire_bytes_written(&w))
+		_ = ipc.client_stream_send(&c.link, l.channel, proto.MSG_V_THEME, codec.wire_bytes_written(&w))
 	}
 	_link_release_held(c, l)
 	_emit(c, .Attached, _link_key(c, l))
@@ -183,9 +184,9 @@ _link_failed :: proc(c: ^Client, l: ^Client_Link, code: proto.Fail_Code, reason:
 @(private = "file")
 _send_size :: proc(c: ^Client, l: ^Client_Link, size: proto.Size_Msg) {
 	b: [8]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_size(&w, size)
-	_ = ipc.client_stream_send(&c.link, l.channel, proto.MSG_V_RESIZE, ipc.wire_bytes_written(&w))
+	_ = ipc.client_stream_send(&c.link, l.channel, proto.MSG_V_RESIZE, codec.wire_bytes_written(&w))
 }
 
 @(private)
@@ -204,8 +205,8 @@ _link_by_ticket :: proc(c: ^Client, tk: ipc.Ticket) -> ^Client_Link {
 @(private)
 _u32 :: proc(v: u32) -> [4]u8 {
 	b: [4]u8
-	w := ipc.wire_writer(b[:])
-	ipc.ww_u32(&w, v)
+	w := codec.wire_writer(b[:])
+	codec.ww_u32(&w, v)
 	return b
 }
 
@@ -214,9 +215,9 @@ _u32 :: proc(v: u32) -> [4]u8 {
 @(private = "file")
 _link_fd :: proc(c: ^Client, e: ipc.Stream_Fd) {
 	l := _link_by_channel(c, e.channel)
-	r := ipc.wire_reader(e.body)
-	hash, size := ipc.wr_u64(&r), ipc.wr_u32(&r)
-	if l == nil || e.kind != proto.MSG_V_IMAGE_FD || !ipc.wr_done(&r) {
+	r := codec.wire_reader(e.body)
+	hash, size := codec.wr_u64(&r), codec.wr_u32(&r)
+	if l == nil || e.kind != proto.MSG_V_IMAGE_FD || !codec.wr_done(&r) {
 		posix.close(e.fd)
 		return
 	}

@@ -4,7 +4,7 @@ package feature_session_core_tests
 
 import "core:testing"
 import proto "../../../../packages/session_wire"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 @(test)
 test_W1_whoami_valid_session_verified :: proc(t: ^testing.T) {
@@ -20,9 +20,9 @@ test_W1_whoami_valid_session_verified :: proc(t: ^testing.T) {
 
 	// Verify session id exists via snapshot
 	buf: [32]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_snapshot_req(&w, {id = id, history = 0, since = -1})
-	cli_send(&conn, proto.MSG_SNAPSHOT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_SNAPSHOT, codec.wire_bytes_written(&w))
 	_, got := cli_answer(&conn, proto.MSG_SNAPSHOT_RESULT, 3000)
 	testing.expect(t, got, "valid session found by core")
 }
@@ -41,9 +41,9 @@ test_W3_whoami_fake_session_returns_not_found :: proc(t: ^testing.T) {
 
 	// Bogus session 9999
 	buf: [32]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_snapshot_req(&w, {id = id + 9999, history = 0, since = -1})
-	cli_send(&conn, proto.MSG_SNAPSHOT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_SNAPSHOT, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_FAIL, 3000)
 	testing.expect(t, got, "core returns fail")
 	testing.expect_value(t, cli_fail_code(f.payload), proto.Fail_Code.Not_Found)

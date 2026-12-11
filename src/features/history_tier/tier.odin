@@ -7,6 +7,7 @@ import ipc "../../../packages/ipc"
 import hist "../../../packages/history"
 import proto "../../../packages/session_wire"
 import rt "../session_runtime"
+import codec "../../../packages/ipc/codec"
 @(private = "file")
 _history_stop: bool
 @(private = "file")
@@ -140,15 +141,15 @@ _subscribe_session :: proc(c: ^ipc.Client, subscribed: ^map[u32]bool, id: u32) {
 	if id == 0 || subscribed[id] do return
 	subscribed[id] = true
 	buf: [16]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_block_sub_req(&w, {id = id, enable = true})
-	_, _ = ipc.client_start(c, proto.MSG_BLOCK_SUB, ipc.wire_bytes_written(&w))
+	_, _ = ipc.client_start(c, proto.MSG_BLOCK_SUB, codec.wire_bytes_written(&w))
 }
 
 @(private = "file")
 _handle_sessions_reply :: proc(c: ^ipc.Client, subscribed: ^map[u32]bool, body: []u8) {
-	r := ipc.wire_reader(body)
-	count := ipc.wr_u32(&r)
+	r := codec.wire_reader(body)
+	count := codec.wr_u32(&r)
 	for _ in 0 ..< count {
 		if !r.ok do break
 		row := proto.dec_row(&r)
@@ -158,7 +159,7 @@ _handle_sessions_reply :: proc(c: ^ipc.Client, subscribed: ^map[u32]bool, body: 
 
 @(private = "file")
 _handle_notice :: proc(store: ^hist.History_Store, c: ^ipc.Client, subscribed: ^map[u32]bool, n: ipc.Notice) {
-	r := ipc.wire_reader(n.body)
+	r := codec.wire_reader(n.body)
 	switch n.kind {
 	case proto.MSG_EVENT:
 		row := proto.dec_row(&r)
@@ -172,7 +173,7 @@ _handle_notice :: proc(store: ^hist.History_Store, c: ^ipc.Client, subscribed: ^
 			}
 		}
 	case proto.MSG_REMOVED:
-		id := ipc.wr_u32(&r)
+		id := codec.wr_u32(&r)
 		if r.ok {
 			hist.history_forget(store, id)
 			delete_key(subscribed, id)

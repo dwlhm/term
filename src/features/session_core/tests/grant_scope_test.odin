@@ -7,7 +7,7 @@ package feature_session_core_tests
 
 import "core:testing"
 import proto "../../../../packages/session_wire"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 @(private = "file")
 EXP_U :: proto.Expiry_Field{use_limit = .Unlimited}
@@ -26,23 +26,23 @@ _ask :: proc(conn: ^Cli, kind, want: u8, body: []u8 = nil) -> proto.Fail_Code {
 @(private = "file")
 _narrow :: proc(conn: ^Cli, k: proto.Contract, principal := "") -> proto.Fail_Code {
 	b: [4096]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_narrow(&w, {contract = k, principal = principal})
-	return _ask(conn, proto.MSG_NARROW, proto.MSG_OK, ipc.wire_bytes_written(&w))
+	return _ask(conn, proto.MSG_NARROW, proto.MSG_OK, codec.wire_bytes_written(&w))
 }
 
 @(private = "file")
 _create :: proc(conn: ^Cli, name := "") -> (id: u32, ok: bool) {
 	b: [256]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	spec: proto.Spawn_Msg
 	spec.argv[0], spec.argv[1], spec.argc, spec.cols, spec.rows, spec.name = "/bin/sleep", "100", 2, 80, 24, name
 	proto.enc_spawn(&w, &spec)
-	cli_send(conn, proto.MSG_CREATE, ipc.wire_bytes_written(&w))
+	cli_send(conn, proto.MSG_CREATE, codec.wire_bytes_written(&w))
 	f := cli_answer(conn, proto.MSG_ATTACHED, 3000) or_return
 	if f.kind != proto.MSG_ATTACHED do return 0, false
-	r := ipc.wire_reader(f.payload)
-	return ipc.wr_u32(&r), true
+	r := codec.wire_reader(f.payload)
+	return codec.wr_u32(&r), true
 }
 
 @(private = "file")
@@ -59,8 +59,8 @@ _listed :: proc(conn: ^Cli) -> (ids: [dynamic]u32, ok: bool) {
 	cli_send(conn, proto.MSG_LIST)
 	f := cli_answer(conn, proto.MSG_SESSIONS, 3000) or_return
 	if f.kind != proto.MSG_SESSIONS do return ids, false
-	r := ipc.wire_reader(f.payload)
-	n := ipc.wr_u32(&r)
+	r := codec.wire_reader(f.payload)
+	n := codec.wr_u32(&r)
 	for _ in 0 ..< n do append(&ids, proto.dec_row(&r).id)
 	return ids, true
 }

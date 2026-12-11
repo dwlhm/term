@@ -7,13 +7,14 @@ package feature_session_runtime
 // validates the dir: $TERM_CTL_SOCK is no longer used unchecked (gap G6).
 
 import ipc "../../../packages/ipc"
+import codec "../../../packages/ipc/codec"
 
 // CONTROL_MAX_REPLY is a line client's reply buffer; a longer answer comes
 // back from the package as "err too_large\n".
 CONTROL_MAX_REPLY :: 4096
 
 // control: the control socket's protocol; its name is all a .Line server uses.
-control :: proc() -> ipc.Protocol {
+control :: proc() -> codec.Protocol {
 	return {name = "term control"}
 }
 

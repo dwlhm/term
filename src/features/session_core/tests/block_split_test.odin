@@ -10,6 +10,7 @@ import "core:time"
 import core ".."
 import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 // drain_blocks reads what the core queued for peer_idx until DRAIN_IDLE_ROUNDS
 // rounds in a row bring nothing: a frame of 768 KiB arrives in several reads.
@@ -27,9 +28,9 @@ drain_blocks :: proc(r: ^Rig, peer_idx: int, out: ^[dynamic]proto.Block_Event) {
 			ipc.client_stream_ack(&r.peers[peer_idx], d.channel, len(d.bytes))
 		}
 		if notice, ok := ev.(ipc.Notice); ok && notice.kind == proto.MSG_BLOCK {
-			rd := ipc.wire_reader(notice.body)
+			rd := codec.wire_reader(notice.body)
 			be := proto.dec_block_event(&rd, context.temp_allocator)
-			if ipc.wr_done(&rd) do append(out, owned_event(be))
+			if codec.wr_done(&rd) do append(out, owned_event(be))
 		}
 	}
 }

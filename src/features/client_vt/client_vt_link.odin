@@ -12,6 +12,7 @@ import proto "../../../packages/session_wire"
 import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 import pty "../../../packages/pty"
+import codec "../../../packages/ipc/codec"
 
 // _open links and attaches; cl.end = .Not_Served when the core serves no state sync.
 @(private)
@@ -23,14 +24,14 @@ _open :: proc(cl: ^Client, id: u32) -> (err: ipc.Error) {
 	_ = ss.mirror_init(&cl.mirror, CLIENT_VT_HISTORY)
 	_ = virtual.arena_init_growing(&cl.arena)
 	b: [64]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	caps := ss.Caps{.State_Sync, .Semantic_Input}
 	proto.enc_attach(&w, {id = id, size = cl.size, caps = transmute(u64)caps, budget_min = CLIENT_VT_HISTORY.min, budget_max = CLIENT_VT_HISTORY.max, model = ss.model_pack(ss.MODEL_VERSION)})
 	a: ipc.Answer
-	if a, err = ipc.client_call(&cl.link, proto.MSG_ATTACH, ipc.wire_bytes_written(&w)); err.kind != .None do return
-	r := ipc.wire_reader(a.body)
-	_, cl.channel = ipc.wr_u32(&r), ipc.wr_u32(&r)
-	if .State_Sync not_in transmute(ss.Caps)ipc.wr_u64(&r) do cl.end = .Not_Served
+	if a, err = ipc.client_call(&cl.link, proto.MSG_ATTACH, codec.wire_bytes_written(&w)); err.kind != .None do return
+	r := codec.wire_reader(a.body)
+	_, cl.channel = codec.wr_u32(&r), codec.wr_u32(&r)
+	if .State_Sync not_in transmute(ss.Caps)codec.wr_u64(&r) do cl.end = .Not_Served
 	return
 }
 
@@ -70,8 +71,8 @@ _follow_size :: proc(cl: ^Client) {
 	if !ok || (cols == cl.size.cols && rows == cl.size.rows) do return
 	cl.size = {cols = cols, rows = rows, xpixel = xp, ypixel = yp}
 	b: [8]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_size(&w, cl.size)
-	_ = ipc.client_stream_send(&cl.link, cl.channel, proto.MSG_V_RESIZE, ipc.wire_bytes_written(&w))
+	_ = ipc.client_stream_send(&cl.link, cl.channel, proto.MSG_V_RESIZE, codec.wire_bytes_written(&w))
 	vt.vt_resize(&cl.v, int(rows), int(cols)) // the next frame (a new epoch at the new size) redraws all
 }

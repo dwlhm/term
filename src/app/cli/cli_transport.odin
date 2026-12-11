@@ -16,6 +16,7 @@ import decimal "../../../packages/decimal"
 import proto "../../../packages/session_wire"
 import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
+import codec "../../../packages/ipc/codec"
 
 TRANSPORT_USAGE :: "usage: term transport stdio --principal <name> [--mode observe|control] [--create] [--session <id>]… [--expires <seconds>]"
 STDIO_PREAMBLE_VERSION :: 1
@@ -58,9 +59,9 @@ transport_narrow :: proc(m: proto.Narrow_Request, start: bool) -> (fd: posix.FD,
 	err = rt.session_open(&conn, .Cli, start)
 	if err.kind != .None do return -1, err
 	b: [4096]u8
-	w := plat_ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_narrow(&w, m)
-	if _, err = plat_ipc.client_call(&conn, proto.MSG_NARROW, plat_ipc.wire_bytes_written(&w)); err.kind != .None {
+	if _, err = plat_ipc.client_call(&conn, proto.MSG_NARROW, codec.wire_bytes_written(&w)); err.kind != .None {
 		plat_ipc.client_close(&conn)
 		return -1, err
 	}

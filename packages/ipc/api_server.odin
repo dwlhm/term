@@ -1,5 +1,7 @@
 package ipc
 
+import codec "codec"
+
 // Server: accepts peers that pass HELLO for its Protocol, hands requests to
 // the owner as Request values and takes exactly one final answer per request.
 // .Frames: binary, many requests per connection, correlated by req.
@@ -91,7 +93,7 @@ Notify_To :: union {
 	Notify_All,
 }
 
-server_open :: proc(s: ^Server, at: Endpoint, proto: Protocol, set: ^Poll_Set, opts := Server_Opts{}) -> Error {
+server_open :: proc(s: ^Server, at: Endpoint, proto: codec.Protocol, set: ^Poll_Set, opts := Server_Opts{}) -> Error {
 	path_buf: [_SUN_PATH]u8
 	k, path, err := _server_new(s, at, proto, opts, path_buf[:])
 	if err.kind != .None do return err
@@ -113,7 +115,7 @@ server_open :: proc(s: ^Server, at: Endpoint, proto: Protocol, set: ^Poll_Set, o
 // main loop is not a Poll_Set (a GUI window): on_wake wakes that loop (from
 // the IO thread), which then calls server_next. The owner's thread never
 // blocks. Only .Line is served this way.
-server_open_thread :: proc(s: ^Server, at: Endpoint, proto: Protocol, on_wake: proc "contextless" (data: rawptr), data: rawptr, opts := Server_Opts{}) -> Error {
+server_open_thread :: proc(s: ^Server, at: Endpoint, proto: codec.Protocol, on_wake: proc "contextless" (data: rawptr), data: rawptr, opts := Server_Opts{}) -> Error {
 	path_buf: [_SUN_PATH]u8
 	k, path, err := _server_new(s, at, proto, opts, path_buf[:])
 	if err.kind != .None do return err
@@ -157,10 +159,10 @@ server_next :: proc(s: ^Server) -> (Server_Event, bool) {
 
 // request_decode is the only way to read a request body. false = the body did
 // not decode to its end, and FAIL Bad_Request has been sent.
-request_decode :: proc(req: ^Request, out: ^$T, decode: proc(r: ^Wire_Reader) -> T) -> bool {
-	r := wire_reader(req._body)
+request_decode :: proc(req: ^Request, out: ^$T, decode: proc(r: ^codec.Wire_Reader) -> T) -> bool {
+	r := codec.wire_reader(req._body)
 	v := decode(&r)
-	if wr_done(&r) {
+	if codec.wr_done(&r) {
 		out^ = v
 		return true
 	}
@@ -174,8 +176,8 @@ request_decode :: proc(req: ^Request, out: ^$T, decode: proc(r: ^Wire_Reader) ->
 // request_peek reads the start of a request's body without answering it (a
 // gate deciding by the body's first field); handling it still decodes it
 // with request_decode.
-request_peek :: proc(req: ^Request) -> Wire_Reader {
-	return wire_reader(req._body)
+request_peek :: proc(req: ^Request) -> codec.Wire_Reader {
+	return codec.wire_reader(req._body)
 }
 
 // request_ticket: the number the client gave the request (its Ticket), so a

@@ -9,6 +9,7 @@ import "core:strings"
 import proto "../../../packages/session_wire"
 import plat_ipc "../../../packages/ipc"
 import api "../../features/session_api"
+import codec "../../../packages/ipc/codec"
 
 Client_Json_Attach :: struct {
 	session: u32,
@@ -60,8 +61,8 @@ _client_ls :: proc(args: []string) -> int {
 		if err.kind != .None {
 			code = app_fail(err)
 		} else {
-			r := plat_ipc.wire_reader(a.body)
-			rows = make([]proto.Client_Row, int(plat_ipc.wr_u32(&r)), context.temp_allocator)
+			r := codec.wire_reader(a.body)
+			rows = make([]proto.Client_Row, int(codec.wr_u32(&r)), context.temp_allocator)
 			for &row in rows do row = proto.dec_client_row(&r)
 		}
 	}

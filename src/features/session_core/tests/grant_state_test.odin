@@ -11,8 +11,8 @@ import "core:testing"
 import core ".."
 import proto "../../../../packages/session_wire"
 import rt "../../session_runtime"
-import ipc "../../../../packages/ipc"
 import pi "../../../platform/procinfo"
+import codec "../../../../packages/ipc/codec"
 
 @(private = "file")
 EXP_U :: proto.Expiry_Field{use_limit = .Unlimited}
@@ -31,9 +31,9 @@ _ask :: proc(conn: ^Cli, kind, want: u8, body: []u8 = nil) -> proto.Fail_Code {
 @(private = "file")
 _narrow :: proc(conn: ^Cli, k: proto.Contract, principal: string) -> proto.Fail_Code {
 	b: [4096]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_narrow(&w, {contract = k, principal = principal})
-	return _ask(conn, proto.MSG_NARROW, proto.MSG_OK, ipc.wire_bytes_written(&w))
+	return _ask(conn, proto.MSG_NARROW, proto.MSG_OK, codec.wire_bytes_written(&w))
 }
 
 @(private = "file")
@@ -67,15 +67,15 @@ test_guests_owners_and_names_outlive_a_core_restart :: proc(t: ^testing.T) {
 	if !testing.expect(t, cli_conn(&bob), "bob's link") do return
 	testing.expect_value(t, _narrow(&bob, _own(), "test:bob"), proto.Fail_Code{})
 	sb: [256]u8
-	w := ipc.wire_writer(sb[:])
+	w := codec.wire_writer(sb[:])
 	spec: proto.Spawn_Msg
 	spec.argv[0], spec.argv[1], spec.argc, spec.cols, spec.rows, spec.name = "/bin/sleep", "100", 2, 80, 24, "build"
 	proto.enc_spawn(&w, &spec)
-	cli_send(&bob, proto.MSG_CREATE, ipc.wire_bytes_written(&w))
+	cli_send(&bob, proto.MSG_CREATE, codec.wire_bytes_written(&w))
 	f, created := cli_answer(&bob, proto.MSG_ATTACHED, 3000)
 	if !testing.expect(t, created && f.kind == proto.MSG_ATTACHED, "bob creates 'build'") do return
-	r := ipc.wire_reader(f.payload)
-	build := ipc.wr_u32(&r)
+	r := codec.wire_reader(f.payload)
+	build := codec.wr_u32(&r)
 	cli_close(&bob)
 
 	tiers_core_restart_stop(tiers)

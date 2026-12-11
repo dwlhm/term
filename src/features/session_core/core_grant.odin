@@ -12,6 +12,7 @@ import "core:time"
 import "core:unicode/utf8"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
+import codec "../../../packages/ipc/codec"
 
 // Principal: who a client is, as a transport named it (opaque to the core);
 // a session belongs to the principal of the client that created it.
@@ -215,7 +216,7 @@ _narrow_deny :: proc(c: ^Core, req: ^ipc.Request, v: ^Core_Viewer, reason: strin
 _resolve_target :: proc(c: ^Core, v: ^Core_Viewer, req: ^ipc.Request, scoped: bool) -> (id: u32, owned: bool, name: string) {
 	if !scoped do return 0, false, ""
 	r := ipc.request_peek(req)
-	id = ipc.wr_u32(&r)
+	id = codec.wr_u32(&r)
 	if s := core_session_find(c, id); s != nil {
 		owned, name = core_viewer_owns(v, s), core_session_name(s)
 	}

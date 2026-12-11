@@ -10,6 +10,7 @@ import rt "../../session_runtime"
 import ss "../../../../packages/state_sync"
 import wire "../../../../packages/state_sync/wire"
 import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 @(test)
 test_attach_contract_permissions :: proc(t: ^testing.T) {
@@ -54,14 +55,14 @@ test_attach_contract_permissions :: proc(t: ^testing.T) {
 
 	// Now attach through real attach request path with State_Sync caps and valid model
 	b_att: [64]u8
-	w_att := ipc.wire_writer(b_att[:])
+	w_att := codec.wire_writer(b_att[:])
 	proto.enc_attach(&w_att, {
 		id = s.id,
 		size = {cols = 80, rows = 24},
 		caps = transmute(u64)ss.Caps{.State_Sync, .Semantic_Input},
 		model = ss.model_pack(ss.MODEL_VERSION),
 	})
-	tk, err := ipc.client_start(&r.peers[i], proto.MSG_ATTACH, ipc.wire_bytes_written(&w_att))
+	tk, err := ipc.client_start(&r.peers[i], proto.MSG_ATTACH, codec.wire_bytes_written(&w_att))
 	testing.expect(t, err.kind == .None, "attach started")
 
 	attached := false
@@ -90,9 +91,9 @@ test_attach_contract_permissions :: proc(t: ^testing.T) {
 	s.size = {cols = 80, rows = 24}
 	a.size = {cols = 80, rows = 24}
 	b_resize: [8]u8
-	w_resize := ipc.wire_writer(b_resize[:])
+	w_resize := codec.wire_writer(b_resize[:])
 	proto.enc_size(&w_resize, {cols = 120, rows = 40})
-	f_resize := ipc.Stream_Input{peer = a.peer, channel = a.channel, kind = proto.MSG_V_RESIZE, body = ipc.wire_bytes_written(&w_resize)}
+	f_resize := ipc.Stream_Input{peer = a.peer, channel = a.channel, kind = proto.MSG_V_RESIZE, body = codec.wire_bytes_written(&w_resize)}
 	core.core_attach_input(r.c, f_resize)
 	testing.expect(t, a.size.cols == 80 && a.size.rows == 24, "observer resize ignored")
 

@@ -8,6 +8,7 @@ import "core:testing"
 import ss "../../../../packages/state_sync"
 import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 @(private = "file")
 _clients :: proc(conn: ^Cli) -> (rows: []proto.Client_Row, code: proto.Fail_Code) {
@@ -15,8 +16,8 @@ _clients :: proc(conn: ^Cli) -> (rows: []proto.Client_Row, code: proto.Fail_Code
 	f, ok := cli_answer(conn, proto.MSG_CLIENTS_RESULT, 3000)
 	if !ok do return nil, .Timeout
 	if f.kind == proto.MSG_FAIL do return nil, cli_fail_code(f.payload)
-	r := ipc.wire_reader(f.payload)
-	rows = make([]proto.Client_Row, int(ipc.wr_u32(&r)), context.temp_allocator)
+	r := codec.wire_reader(f.payload)
+	rows = make([]proto.Client_Row, int(codec.wr_u32(&r)), context.temp_allocator)
 	for &row in rows do row = proto.dec_client_row(&r)
 	return
 }
@@ -46,9 +47,9 @@ test_client_ls_detach_and_kick :: proc(t: ^testing.T) {
 	testing.expectf(t, window && raw_seen && len(rows) == 3, "ls shows the window with frames and the raw reader: %v", rows)
 	// detach ends its attach, the client stays
 	b: [8]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_client_detach(&w, {client = raw_id})
-	cli_send(&admin, proto.MSG_CLIENT_DETACH, ipc.wire_bytes_written(&w))
+	cli_send(&admin, proto.MSG_CLIENT_DETACH, codec.wire_bytes_written(&w))
 	f, ok := cli_answer(&admin, proto.MSG_OK, 3000)
 	testing.expect(t, ok && f.kind == proto.MSG_OK, "detached")
 	closed := false
@@ -99,9 +100,9 @@ test_client_revoke :: proc(t: ^testing.T) {
 	if !testing.expect(t, attached, "guest stream attached") do return
 
 	sb: [128]u8
-	sw := ipc.wire_writer(sb[:])
+	sw := codec.wire_writer(sb[:])
 	proto.enc_send_req(&sw, {id = id, bytes = transmute([]u8)string("hi")})
-	cli_send(&guest, proto.MSG_SEND, ipc.wire_bytes_written(&sw))
+	cli_send(&guest, proto.MSG_SEND, codec.wire_bytes_written(&sw))
 	fs, oks := cli_answer(&guest, proto.MSG_OK, 3000)
 	if !testing.expect(t, oks && fs.kind == proto.MSG_OK, "guest send ok") do return
 
@@ -153,14 +154,14 @@ _test_revoked_client_state :: proc(t: ^testing.T, guest, admin: ^Cli, guest_id, 
 	cli_send(guest, proto.MSG_LIST)
 	fl, okl := cli_answer(guest, proto.MSG_SESSIONS, 3000)
 	if testing.expect(t, okl && fl.kind == proto.MSG_SESSIONS, "guest still connected, LIST answers") {
-		r := ipc.wire_reader(fl.payload)
-		testing.expect_value(t, ipc.wr_u32(&r), 0)
+		r := codec.wire_reader(fl.payload)
+		testing.expect_value(t, codec.wr_u32(&r), 0)
 	}
 
 	sb: [128]u8
-	sw := ipc.wire_writer(sb[:])
+	sw := codec.wire_writer(sb[:])
 	proto.enc_send_req(&sw, {id = id, bytes = transmute([]u8)string("hi2")})
-	cli_send(guest, proto.MSG_SEND, ipc.wire_bytes_written(&sw))
+	cli_send(guest, proto.MSG_SEND, codec.wire_bytes_written(&sw))
 	fs2, oks2 := cli_answer(guest, proto.MSG_FAIL, 3000)
 	testing.expect(t, oks2 && fs2.kind == proto.MSG_FAIL && cli_fail_code(fs2.payload) == .Forbidden, "guest send after revoke is Forbidden")
 

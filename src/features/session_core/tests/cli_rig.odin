@@ -13,6 +13,7 @@ import rt "../../session_runtime"
 import ss "../../../../packages/state_sync"
 import wire "../../../../packages/state_sync/wire"
 import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 Cli :: struct {
 	c:    ipc.Client,
@@ -62,9 +63,9 @@ cli_frame :: proc(conn: ^Cli, ms: int) -> (f: Cli_Frame, ok: bool) {
 	switch e in ev {
 	case ipc.Late_Answer:
 		if e.err.kind == .None do return {kind = e.answer.kind, ticket = e.ticket, payload = e.answer.body}, true
-		w := ipc.wire_writer(conn.fail[:])
-		ipc.ww_u32(&w, u32(e.ticket)); ipc.ww_u8(&w, e.err.code); ipc.ww_str(&w, e.err.reason[:min(len(e.err.reason), 900)])
-		return {kind = proto.MSG_FAIL, ticket = e.ticket, payload = ipc.wire_bytes_written(&w)}, true
+		w := codec.wire_writer(conn.fail[:])
+		codec.ww_u32(&w, u32(e.ticket)); codec.ww_u8(&w, e.err.code); codec.ww_str(&w, e.err.reason[:min(len(e.err.reason), 900)])
+		return {kind = proto.MSG_FAIL, ticket = e.ticket, payload = codec.wire_bytes_written(&w)}, true
 	case ipc.Progress:    return {kind = e.kind, ticket = e.ticket, payload = e.body}, true
 	case ipc.Notice:      return {kind = e.kind, payload = e.body}, true
 	case ipc.Stream_Data: return {kind = ipc.STREAM_DATA, channel = e.channel, payload = e.bytes}, true
@@ -83,28 +84,28 @@ cli_answer :: proc(conn: ^Cli, want: u8, ms: int) -> (f: Cli_Frame, ok: bool) {
 
 // cli_fail_code reads a FAIL frame's code.
 cli_fail_code :: proc(payload: []u8) -> proto.Fail_Code {
-	r := ipc.wire_reader(payload)
-	_ = ipc.wr_u32(&r)
-	return proto.Fail_Code(ipc.wr_u8(&r))
+	r := codec.wire_reader(payload)
+	_ = codec.wr_u32(&r)
+	return proto.Fail_Code(codec.wr_u8(&r))
 }
 
 // cli_fail_reason reads a FAIL frame's reason text.
 cli_fail_reason :: proc(payload: []u8) -> string {
-	r := ipc.wire_reader(payload)
-	_ = ipc.wr_u32(&r)
-	_ = ipc.wr_u8(&r)
-	return ipc.wr_str(&r)
+	r := codec.wire_reader(payload)
+	_ = codec.wr_u32(&r)
+	_ = codec.wr_u8(&r)
+	return codec.wr_str(&r)
 }
 
 // cli_list returns the SESSIONS payload reader (positioned after the count).
-cli_list :: proc(conn: ^Cli) -> (r: ipc.Wire_Reader, count: int, ok: bool) {
+cli_list :: proc(conn: ^Cli) -> (r: codec.Wire_Reader, count: int, ok: bool) {
 	cli_send(conn, proto.MSG_LIST)
 	for {
 		f, got := cli_frame(conn, 3000)
 		if !got do return
 		if f.kind != proto.MSG_SESSIONS do continue
-		r = ipc.wire_reader(f.payload)
-		count = int(ipc.wr_u32(&r))
+		r = codec.wire_reader(f.payload)
+		count = int(codec.wr_u32(&r))
 		return r, count, r.ok
 	}
 }
@@ -150,8 +151,8 @@ cli_wait_rows :: proc(out: []proto.Session_Row, ms := 3000) -> []proto.Session_R
 // cli_kill: true = the core answered OK.
 cli_kill :: proc(id: u32) -> bool {
 	b: [4]u8
-	w := ipc.wire_writer(b[:])
-	ipc.ww_u32(&w, id)
+	w := codec.wire_writer(b[:])
+	codec.ww_u32(&w, id)
 	c: ipc.Client
 	if rt.session_open(&c, .Cli, false).kind != .None do return false
 	defer ipc.client_close(&c)
@@ -164,15 +165,15 @@ CLI_SYNC_CAPS :: ss.Caps{.State_Sync, .Semantic_Input}
 
 cli_attach_channel :: proc(conn: ^Cli, id: u32, caps := CLI_SYNC_CAPS, observe := false) -> (u32, bool) {
 	b: [64]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_attach(&w, {id = id, size = {cols = 80, rows = 24}, observe = observe, caps = transmute(u64)caps, model = ss.model_pack(ss.MODEL_VERSION)})
-	cli_send(conn, proto.MSG_ATTACH, ipc.wire_bytes_written(&w))
+	cli_send(conn, proto.MSG_ATTACH, codec.wire_bytes_written(&w))
 	for {
 		f, got := cli_frame(conn, 3000)
 		if !got do return 0, false
 		if f.kind != proto.MSG_ATTACHED do continue
-		r := ipc.wire_reader(f.payload)
-		got_id, ch := ipc.wr_u32(&r), ipc.wr_u32(&r)
+		r := codec.wire_reader(f.payload)
+		got_id, ch := codec.wr_u32(&r), codec.wr_u32(&r)
 		return ch, got_id == id
 	}
 }

@@ -7,11 +7,12 @@ package ipc
 
 import "core:sys/posix"
 import "core:testing"
+import codec "codec"
 
 @(private = "file")
 _message :: proc(tag: u8, n: int) -> []u8 {
 	m := make([]u8, 4 + n, context.temp_allocator)
-	_put_u32(m, u32(n))
+	codec.put_u32(m, u32(n))
 	for &b in m[4:] do b = tag
 	return m
 }
@@ -48,7 +49,7 @@ test_a_dropped_backlog_never_cuts_a_message :: proc(t: ^testing.T) {
 	defer delete(tags)
 	off, whole := 0, true
 	for off + 4 <= len(stream) {
-		n := int(_get_u32(stream[off:]))
+		n := int(codec.get_u32(stream[off:]))
 		if off + 4 + n > len(stream) {
 			whole = false
 			break

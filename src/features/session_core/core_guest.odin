@@ -13,6 +13,7 @@ import "core:time"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import pi "../../platform/procinfo"
+import codec "../../../packages/ipc/codec"
 
 CORE_MAX_GUESTS   :: 32
 CORE_GUEST_DEPTH  :: 64 // ancestors looked at: a deeper tree is not followed
@@ -154,9 +155,9 @@ core_viewer_guest_start :: proc(c: ^Core, req: ^ipc.Request) {
 	case .None:
 		core_audit(c, {event = "guest", client = core_client_id(v.peer), principal = principal_text(&g.name), kind = req.kind, target = g.id, pid = g.proc_id.pid, auth = proto.auth_name(m.auth)})
 		b: [4]u8
-		w := ipc.wire_writer(b[:])
-		ipc.ww_u32(&w, g.id)
-		ipc.reply(&c.srv, req^, ipc.wire_bytes_written(&w))
+		w := codec.wire_writer(b[:])
+		codec.ww_u32(&w, g.id)
+		ipc.reply(&c.srv, req^, codec.wire_bytes_written(&w))
 	}
 }
 

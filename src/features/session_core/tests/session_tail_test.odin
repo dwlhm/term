@@ -7,7 +7,7 @@ import "core:strings"
 import "core:testing"
 import "core:time"
 import proto "../../../../packages/session_wire"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 @(test)
 test_T6_tail_until_immediate_if_already_on_screen :: proc(t: ^testing.T) {
@@ -27,13 +27,13 @@ test_T6_tail_until_immediate_if_already_on_screen :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	b: [32]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_snapshot_req(&w, {id = id, history = 100, since = -1})
-	cli_send(&conn, proto.MSG_SNAPSHOT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_SNAPSHOT, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_SNAPSHOT_RESULT, 3000)
 	testing.expect(t, got, "snapshot returned")
 
-	r := ipc.wire_reader(f.payload)
+	r := codec.wire_reader(f.payload)
 	core_snap := proto.dec_snapshot(&r, context.temp_allocator)
 	found := false
 	for row in core_snap.screen {
@@ -47,13 +47,13 @@ test_T6_tail_until_immediate_if_already_on_screen :: proc(t: ^testing.T) {
 @(private = "file")
 _send_enter_line :: proc(conn: ^Cli, id: u32, text: string) {
 	buf: [256]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	items := []proto.Act_Batch_Item{
 		{kind = .Text, text = text},
 		{kind = .Keys, n_keys = 1, keys = {0 = {key = .Enter}}},
 	}
 	proto.enc_act_batch(&w, id, items)
-	cli_send(conn, proto.MSG_ACT, ipc.wire_bytes_written(&w))
+	cli_send(conn, proto.MSG_ACT, codec.wire_bytes_written(&w))
 	cli_answer(conn, proto.MSG_ACT_RESULT, 3000)
 }
 
@@ -80,13 +80,13 @@ test_T10_tail_prompt_counts_only_after_last_input :: proc(t: ^testing.T) {
 
 	time.sleep(100 * time.Millisecond)
 	buf: [64]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_snapshot_req(&w, {id = id, history = 0, since = -1})
-	cli_send(&conn, proto.MSG_SNAPSHOT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_SNAPSHOT, codec.wire_bytes_written(&w))
 	f, got_snap := cli_answer(&conn, proto.MSG_SNAPSHOT_RESULT, 3000)
 	testing.expect(t, got_snap)
 
-	r := ipc.wire_reader(f.payload)
+	r := codec.wire_reader(f.payload)
 	after_snap := proto.dec_snapshot(&r, context.temp_allocator)
 	testing.expect(
 		t,
@@ -109,13 +109,13 @@ test_T13_tail_exit_waits_for_exit :: proc(t: ^testing.T) {
 
 	// Settle until exited
 	buf: [64]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_settle_req(&w, {id = id, since = 0, timeout_ms = 4000})
-	cli_send(&conn, proto.MSG_SETTLE, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_SETTLE, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_SETTLE_RESULT, 5000)
 	testing.expect(t, got, "settle answered")
 
-	r := ipc.wire_reader(f.payload)
+	r := codec.wire_reader(f.payload)
 	res := proto.dec_settle_result(&r)
 	testing.expect(t, res.exited, "program exited")
 	testing.expect_value(t, res.exit_code, 7)
@@ -136,13 +136,13 @@ test_T14_tail_exit_immediate_if_already_exited :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	buf: [64]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_settle_req(&w, {id = id, since = 0, timeout_ms = 1000})
-	cli_send(&conn, proto.MSG_SETTLE, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_SETTLE, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_SETTLE_RESULT, 2000)
 	testing.expect(t, got)
 
-	r := ipc.wire_reader(f.payload)
+	r := codec.wire_reader(f.payload)
 	res := proto.dec_settle_result(&r)
 	testing.expect(t, res.exited, "already exited")
 	testing.expect_value(t, res.exit_code, 0)
@@ -161,25 +161,25 @@ test_T27_tail_does_not_mutate_session :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	buf: [64]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_snapshot_req(&w, {id = id, history = 0, since = -1})
-	cli_send(&conn, proto.MSG_SNAPSHOT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_SNAPSHOT, codec.wire_bytes_written(&w))
 	f1, _ := cli_answer(&conn, proto.MSG_SNAPSHOT_RESULT, 3000)
-	r1 := ipc.wire_reader(f1.payload)
+	r1 := codec.wire_reader(f1.payload)
 	snap1 := proto.dec_snapshot(&r1, context.temp_allocator)
 
 	// Settle wait with short timeout
-	w = ipc.wire_writer(buf[:])
+	w = codec.wire_writer(buf[:])
 	proto.enc_settle_req(&w, {id = id, since = snap1.gen, timeout_ms = 100})
-	cli_send(&conn, proto.MSG_SETTLE, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_SETTLE, codec.wire_bytes_written(&w))
 	cli_answer(&conn, proto.MSG_SETTLE_RESULT, 1000)
 
 	// Snapshot again: gen should be unchanged
-	w = ipc.wire_writer(buf[:])
+	w = codec.wire_writer(buf[:])
 	proto.enc_snapshot_req(&w, {id = id, history = 0, since = -1})
-	cli_send(&conn, proto.MSG_SNAPSHOT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_SNAPSHOT, codec.wire_bytes_written(&w))
 	f2, _ := cli_answer(&conn, proto.MSG_SNAPSHOT_RESULT, 3000)
-	r2 := ipc.wire_reader(f2.payload)
+	r2 := codec.wire_reader(f2.payload)
 	snap2 := proto.dec_snapshot(&r2, context.temp_allocator)
 
 	testing.expect_value(t, snap2.gen, snap1.gen)

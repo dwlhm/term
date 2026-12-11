@@ -8,7 +8,7 @@ package session_wire_tests
 import "core:mem"
 import "core:testing"
 import proto ".."
-import ipc "../../ipc"
+import codec "../../ipc/codec"
 
 @(private = "file")
 _observe_only :: proc(targets, owned: []proto.Session_Target) -> proto.Contract {
@@ -50,10 +50,10 @@ test_keep_refuses_an_intersection_longer_than_it_holds :: proc(t: ^testing.T) {
 // _hostile_count: a payload of `prefix` then a count with nothing behind it.
 @(private = "file")
 _hostile_count :: proc(buf: []u8, prefix: []u8, n: u32) -> []u8 {
-	w := ipc.wire_writer(buf)
-	for b in prefix do ipc.ww_u8(&w, b)
-	ipc.ww_u32(&w, n)
-	return ipc.wire_bytes_written(&w)
+	w := codec.wire_writer(buf)
+	for b in prefix do codec.ww_u8(&w, b)
+	codec.ww_u32(&w, n)
+	return codec.wire_bytes_written(&w)
 }
 
 @(private = "file")
@@ -68,7 +68,7 @@ test_history_list_result_refuses_a_count_its_payload_cannot_carry :: proc(t: ^te
 	defer mem.tracking_allocator_destroy(&track)
 
 	buf: [16]u8
-	r := ipc.wire_reader(_hostile_count(buf[:], nil, 1 << 20))
+	r := codec.wire_reader(_hostile_count(buf[:], nil, 1 << 20))
 	m := proto.dec_history_list_result(&r, mem.tracking_allocator(&track))
 	testing.expect(t, !r.ok, "a count of 2^20 metas in 4 bytes is malformed")
 	testing.expect_value(t, len(m.items), 0)
@@ -82,12 +82,12 @@ test_history_block_result_refuses_a_count_its_payload_cannot_carry :: proc(t: ^t
 	defer mem.tracking_allocator_destroy(&track)
 
 	buf: [256]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_history_meta(&w, {id = 1, command = "ls"})
-	ipc.ww_u32(&w, 10) // total_lines
-	ipc.ww_u32(&w, 0)  // from_line
-	ipc.ww_u32(&w, 1 << 20)
-	r := ipc.wire_reader(ipc.wire_bytes_written(&w))
+	codec.ww_u32(&w, 10) // total_lines
+	codec.ww_u32(&w, 0)  // from_line
+	codec.ww_u32(&w, 1 << 20)
+	r := codec.wire_reader(codec.wire_bytes_written(&w))
 	m := proto.dec_history_block_result(&r, mem.tracking_allocator(&track))
 	testing.expect(t, !r.ok, "a count of 2^20 lines with no bytes behind it is malformed")
 	testing.expect_value(t, len(m.lines), 0)
@@ -101,9 +101,9 @@ test_block_event_refuses_a_count_its_payload_cannot_carry :: proc(t: ^testing.T)
 	defer mem.tracking_allocator_destroy(&track)
 
 	buf: [256]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_block_event_header(&w, {session_id = 1, block_id = 2, kind = .Complete, command = "ls"}, 1 << 20)
-	r := ipc.wire_reader(ipc.wire_bytes_written(&w))
+	r := codec.wire_reader(codec.wire_bytes_written(&w))
 	m := proto.dec_block_event(&r, mem.tracking_allocator(&track))
 	testing.expect(t, !r.ok, "a count of 2^20 lines with no bytes behind it is malformed")
 	testing.expect_value(t, len(m.lines), 0)
@@ -119,12 +119,12 @@ test_client_row_refuses_a_count_its_payload_cannot_carry :: proc(t: ^testing.T) 
 	defer mem.tracking_allocator_destroy(&track)
 
 	buf: [64]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_client_row(&w, {id = 1, role = .Cli, principal = "p"})
-	row := ipc.wire_bytes_written(&w)
+	row := codec.wire_bytes_written(&w)
 	// the u32 count of attaches (none), before the remote flag
 	row[len(row) - size_of(bool) - size_of(u32)] = proto.CLIENT_MAX_ATTACHES
-	r := ipc.wire_reader(row)
+	r := codec.wire_reader(row)
 	m := proto.dec_client_row(&r, mem.tracking_allocator(&track))
 	testing.expect(t, !r.ok, "a count of CLIENT_MAX_ATTACHES with no attaches behind it is malformed")
 	testing.expect_value(t, len(m.attaches), 0)
@@ -138,20 +138,20 @@ test_client_row_refuses_a_count_its_payload_cannot_carry :: proc(t: ^testing.T) 
 test_watch_request_refuses_unknown_events :: proc(t: ^testing.T) {
 	for bits, i in ([]u8{0x80, 0x08, 0x09}) {
 		buf: [32]u8
-		w := ipc.wire_writer(buf[:])
-		ipc.ww_u32(&w, 7)
-		ipc.ww_u8(&w, bits)
-		ipc.ww_u32(&w, 1000)
-		ipc.ww_bool(&w, false)
-		ipc.ww_u32(&w, 0)
-		r := ipc.wire_reader(ipc.wire_bytes_written(&w))
+		w := codec.wire_writer(buf[:])
+		codec.ww_u32(&w, 7)
+		codec.ww_u8(&w, bits)
+		codec.ww_u32(&w, 1000)
+		codec.ww_bool(&w, false)
+		codec.ww_u32(&w, 0)
+		r := codec.wire_reader(codec.wire_bytes_written(&w))
 		_ = proto.dec_watch_req(&r)
 		testing.expectf(t, !r.ok, "events byte %d (0x%02x) is refused", i, bits)
 	}
 	buf: [32]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_watch_req(&w, {id = 7, events = {.Prompt, .Exit}, timeout_ms = 1000})
-	r := ipc.wire_reader(ipc.wire_bytes_written(&w))
+	r := codec.wire_reader(codec.wire_bytes_written(&w))
 	m := proto.dec_watch_req(&r)
 	testing.expect(t, r.ok && m.events == {.Prompt, .Exit}, "known events decode")
 }

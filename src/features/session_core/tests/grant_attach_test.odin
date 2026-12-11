@@ -9,6 +9,7 @@ import "core:testing"
 import "core:time"
 import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 @(private = "file")
 TICKER :: "echo READY; while :; do echo TICK; sleep 0.05; done"
@@ -81,16 +82,16 @@ test_a_created_session_stays_attached_without_observe :: proc(t: ^testing.T) {
 	f, ok := cli_answer(&conn, proto.MSG_OK, 3000)
 	if !testing.expect(t, ok && f.kind == proto.MSG_OK, "narrowed like `transport stdio --create`") do return
 	s: [256]u8
-	w := ipc.wire_writer(s[:])
+	w := codec.wire_writer(s[:])
 	spec: proto.Spawn_Msg
 	spec.argv[0], spec.argv[1], spec.argv[2], spec.argc, spec.cols, spec.rows = "/bin/sh", "-c", TICKER, 3, 80, 24
 	proto.enc_spawn(&w, &spec)
-	cli_send(&conn, proto.MSG_CREATE, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_CREATE, codec.wire_bytes_written(&w))
 	g, created := cli_answer(&conn, proto.MSG_ATTACHED, 3000)
 	if !testing.expect(t, created && g.kind == proto.MSG_ATTACHED, "created and attached") do return
-	r := ipc.wire_reader(g.payload)
-	_ = ipc.wr_u32(&r)
-	ch := ipc.wr_u32(&r)
+	r := codec.wire_reader(g.payload)
+	_ = codec.wr_u32(&r)
+	ch := codec.wr_u32(&r)
 	closed, reason := _closed_within(&conn, ch, 1000)
 	testing.expectf(t, !closed, "CREATE's own attach stays open: %q", reason)
 }
@@ -111,9 +112,9 @@ test_a_watch_outliving_its_grant_is_refused :: proc(t: ^testing.T) {
 	cli_send(&conn, proto.MSG_NARROW, narrow_body(b[:], false, false, true, nil, 300 * time.Millisecond))
 	f, ok := cli_answer(&conn, proto.MSG_OK, 3000)
 	if !testing.expect(t, ok && f.kind == proto.MSG_OK, "narrowed to 300 ms") do return
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_watch_req(&w, {id = id, events = {.Exit}, timeout_ms = 5000})
-	cli_send(&conn, proto.MSG_WATCH, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_WATCH, codec.wire_bytes_written(&w))
 	g, answered := cli_answer(&conn, proto.MSG_WATCH_RESULT, 5000)
 	if !testing.expect(t, answered, "the watch is answered") do return
 	testing.expectf(t, g.kind == proto.MSG_FAIL && cli_fail_code(g.payload) == .Forbidden, "with Forbidden once the grant expired: kind %d", g.kind)

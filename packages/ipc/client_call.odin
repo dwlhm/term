@@ -10,13 +10,14 @@ package ipc
 import "core:sync"
 import "core:sys/posix"
 import "core:time"
+import codec "codec"
 
 @(private)
 _client_send :: proc(k: ^_Client, kind: u8, body: []u8) -> (req: u32, err: Error) {
 	if k.conn.err != .None do return 0, {kind = .Closed, reason = "the connection is closed"}
 	k.next_req = max(k.next_req + 1, 1)
 	rb: [4]u8
-	_put_u32(rb[:], k.next_req)
+	codec.put_u32(rb[:], k.next_req)
 	if !stream_send(&k.conn, kind, 0, rb[:], body) {
 		k.conn.err = .None // a full queue is backpressure here, not a dead link
 		return 0, {kind = .Busy, reason = "the send queue is full"}
@@ -47,8 +48,8 @@ _classify :: proc(k: ^_Client, f: Stream_Frame, own: u32, own_kind: u8) -> (o: _
 		return
 	}
 	if len(f.payload) < 4 do return
-	r := wire_reader(f.payload)
-	req := wr_u32(&r)
+	r := codec.wire_reader(f.payload)
+	req := codec.wr_u32(&r)
 	if req == 0 {
 		if _is_notice(k.proto, f.kind) do o.ev = Notice{f.kind, f.payload[4:]}
 		return

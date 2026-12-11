@@ -11,6 +11,7 @@ import "core:time"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import lua "../../platform/lua"
+import codec "../../../packages/ipc/codec"
 
 // adapters_pollfds adds the adapters' control sockets to fds from n on.
 adapters_pollfds :: proc(pg: ^Program, fds: []posix.pollfd, n: int) -> int {
@@ -61,9 +62,9 @@ _frame :: proc(pg: ^Program, i: int, f: ipc.Stream_Frame) -> string {
 	if f.channel != 0 do return "a frame on a channel other than 0"
 	if f.kind != proto.TRANSPORT_OPEN do return "" // a kind of a later version
 	a := pg.ops[i].adapter
-	r := ipc.wire_reader(f.payload)
+	r := codec.wire_reader(f.payload)
 	m := proto.dec_transport_open(&r)
-	if !ipc.wr_done(&r) do return fmt.tprintf("a malformed OPEN (claims are ≤ %d bytes)", proto.TRANSPORT_CLAIM_MAX)
+	if !codec.wr_done(&r) do return fmt.tprintf("a malformed OPEN (claims are ≤ %d bytes)", proto.TRANSPORT_CLAIM_MAX)
 	for id in a.pending[:a.n] do if id == m.id do return fmt.tprintf("OPEN %d while %d still waits", m.id, m.id)
 	if a.n == len(a.pending) {
 		_send_refuse(a, m.id, fmt.tprintf("%d parties already wait for an answer", len(a.pending)))
@@ -113,9 +114,9 @@ _settle :: proc(a: ^Adapter, at: int) {
 @(private)
 _send_refuse :: proc(a: ^Adapter, id: u32, reason: string) {
 	b: [600]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_transport_refuse(&w, {id = id, reason = reason[:min(len(reason), 512)]})
-	_ = ipc.stream_send(&a.conn, proto.TRANSPORT_REFUSE, 0, ipc.wire_bytes_written(&w))
+	_ = ipc.stream_send(&a.conn, proto.TRANSPORT_REFUSE, 0, codec.wire_bytes_written(&w))
 }
 
 // _grant_arg: the grant {control, create, sessions, expires} of the table at

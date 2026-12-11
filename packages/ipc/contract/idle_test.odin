@@ -7,12 +7,13 @@ package ipc_contract
 import "core:testing"
 import "core:time"
 import ipc "../"
+import codec "../codec"
 
 @(private = "file")
 _ROLE_RESERVED :: u8(2)
 
 @(private = "file")
-_two_roles :: proc() -> ipc.Protocol {
+_two_roles :: proc() -> codec.Protocol {
 	p := test_protocol()
 	p.roles = {int(TEST_ROLE_CLIENT), int(_ROLE_RESERVED)}
 	return p

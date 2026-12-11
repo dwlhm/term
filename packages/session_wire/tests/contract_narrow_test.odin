@@ -7,7 +7,7 @@ package session_wire_tests
 import "core:testing"
 import "core:time"
 import proto "../"
-import ipc "../../ipc"
+import codec "../../ipc/codec"
 
 @(test)
 test_narrow_contract_classes_and_kill_scope :: proc(t: ^testing.T) {
@@ -66,9 +66,9 @@ test_contract_remaining_and_negative_duration :: proc(t: ^testing.T) {
 
 	neg := proto.narrow_contract(false, false, true, nil, -time.Second, false, &sc)
 	b: [256]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_narrow(&w, {contract = neg})
-	rd := ipc.wire_reader(ipc.wire_bytes_written(&w))
+	rd := codec.wire_reader(codec.wire_bytes_written(&w))
 	_ = proto.dec_narrow(&rd)
 	testing.expect(t, !rd.ok, "a duration already spent never decodes")
 }

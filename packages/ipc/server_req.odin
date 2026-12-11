@@ -1,5 +1,7 @@
 package ipc
 
+import codec "codec"
+
 // Requests on a Server: every channel 0 frame starts with u32 req. The
 // package answers by itself what the owner must never see: req 0 or a req
 // already open → FAIL_BAD_REQUEST, an unknown kind → FAIL_BAD_REQUEST, the
@@ -20,13 +22,13 @@ _ASSERT_NO_PROGRESS :: "ipc: request has no progress kind"
 _MAX_PARTS :: 15 // body parts per reply/notify, besides the req
 
 @(private)
-_row :: proc(p: Protocol, request: u8) -> (Msg_Spec, bool) {
+_row :: proc(p: codec.Protocol, request: u8) -> (codec.Msg_Spec, bool) {
 	for row in p.catalog do if row.request == request && !row.notice do return row, true
 	return {}, false
 }
 
 @(private)
-_is_notice :: proc(p: Protocol, kind: u8) -> bool {
+_is_notice :: proc(p: codec.Protocol, kind: u8) -> bool {
 	for row in p.catalog do if row.notice && row.request == kind do return true
 	return false
 }
@@ -41,8 +43,8 @@ _peer_frame :: proc(k: ^_Server, slot: ^_Peer_Slot, f: Stream_Frame) -> (ev: Ser
 		_send_fail(slot, 0, FAIL_BAD_REQUEST, "a request starts with u32 req")
 		return
 	}
-	r := wire_reader(f.payload)
-	req := wr_u32(&r)
+	r := codec.wire_reader(f.payload)
+	req := codec.wr_u32(&r)
 	free_slot := -1
 	for o, i in slot.open {
 		if o.used && o.req == req {
@@ -75,7 +77,7 @@ _send_fail :: proc(slot: ^_Peer_Slot, req: u32, code: u8, reason: string) {
 _send :: proc(slot: ^_Peer_Slot, kind: u8, req: u32, parts: ..[]u8) {
 	if len(parts) > _MAX_PARTS do return
 	rb: [4]u8
-	_put_u32(rb[:], req)
+	codec.put_u32(rb[:], req)
 	all: [_MAX_PARTS + 1][]u8
 	all[0] = rb[:]
 	copy(all[1:], parts)

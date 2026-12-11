@@ -9,8 +9,8 @@ import "core:fmt"
 import "core:time"
 import proto "../../../packages/session_wire"
 import rt "../session_runtime"
-import ipc "../../../packages/ipc"
 import lua "../../platform/lua"
+import codec "../../../packages/ipc/codec"
 
 SESSION_SIZE_DEFAULT :: proto.Size_Msg{cols = 120, rows = 36}
 
@@ -45,19 +45,19 @@ op_start_session_open :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) {
 	if cols < 2 || cols > 1000 || rows < 1 || rows > 500 do return {}, "session_open: cols 2–1000, rows 1–500"
 	spec.size = {cols = u16(cols), rows = u16(rows)}
 	buf := make([]u8, 64 * 1024, context.temp_allocator)
-	w := ipc.wire_writer(buf)
+	w := codec.wire_writer(buf)
 	proto.enc_spawn(&w, &spec)
 	if !w.ok do return {}, "session_open: the command and environment are too large"
-	return core_start(pg, proto.MSG_CREATE, ipc.wire_bytes_written(&w), push_u32, start = true)
+	return core_start(pg, proto.MSG_CREATE, codec.wire_bytes_written(&w), push_u32, start = true)
 }
 
 op_start_session_kill :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) {
 	id := session_arg(L) or_else 0
 	if id == 0 do return {}, "session_close takes a session"
 	b: [4]u8
-	w := ipc.wire_writer(b[:])
-	ipc.ww_u32(&w, id)
-	return core_start(pg, proto.MSG_KILL, ipc.wire_bytes_written(&w), push_true)
+	w := codec.wire_writer(b[:])
+	codec.ww_u32(&w, id)
+	return core_start(pg, proto.MSG_KILL, codec.wire_bytes_written(&w), push_true)
 }
 
 // op_start_snapshot: {id, history = lines of scrollback}.
@@ -66,9 +66,9 @@ op_start_snapshot :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) {
 	if id == 0 do return {}, "snapshot takes a session"
 	history := field_num(L, 2, "history") if lua.type(L, 2) == .Table else 0
 	b: [16]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_snapshot_req(&w, {id = id, history = u32(clamp(history, 0, 100_000)), since = -1})
-	return core_start(pg, proto.MSG_SNAPSHOT, ipc.wire_bytes_written(&w), push_snapshot)
+	return core_start(pg, proto.MSG_SNAPSHOT, codec.wire_bytes_written(&w), push_snapshot)
 }
 
 // op_start_settle: {id, since = gen, quiet = s, timeout = s}: the screen
@@ -81,9 +81,9 @@ op_start_settle :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) {
 	quiet, timeout := field_num(L, 2, "quiet", 0.05), field_num(L, 2, "timeout", 10)
 	if quiet < 0 || timeout < 0 || since < 0 do return {}, "wait: since, quiet and timeout are ≥ 0"
 	b: [24]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_settle_req(&w, {id = id, since = u64(since), quiet_ms = _ms(quiet), timeout_ms = max(_ms(timeout), 1)})
-	op, err := core_start(pg, proto.MSG_SETTLE, ipc.wire_bytes_written(&w), push_settle)
+	op, err := core_start(pg, proto.MSG_SETTLE, codec.wire_bytes_written(&w), push_settle)
 	op.timed_out = push_unsettled // a screen that did not move or go quiet in time is an answer
 	return op, err
 }
@@ -95,9 +95,9 @@ op_start_lease :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) {
 	if id == 0 do return {}, "lease takes a session"
 	owner := field_str(L, 2, "owner")
 	b: [128]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_lease_req(&w, {id, owner[:min(len(owner), proto.LEASE_OWNER_MAX)]})
-	return core_start(pg, proto.MSG_LEASE, ipc.wire_bytes_written(&w), push_true)
+	return core_start(pg, proto.MSG_LEASE, codec.wire_bytes_written(&w), push_true)
 }
 
 // op_start_release: {id, flush}: flush = the input a person typed meanwhile
@@ -124,9 +124,9 @@ _lease_flag :: proc(pg: ^Program, L: ^lua.State, kind: u8, flag: cstring) -> (Op
 	id := session_arg(L) or_else 0
 	if id == 0 do return {}, "a lease op takes a session"
 	b: [8]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_lease_flag(&w, {id, field_bool(L, 2, flag)})
-	return core_start(pg, kind, ipc.wire_bytes_written(&w), push_true)
+	return core_start(pg, kind, codec.wire_bytes_written(&w), push_true)
 }
 
 // _ms: seconds as milliseconds on the wire.

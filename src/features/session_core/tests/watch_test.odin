@@ -6,7 +6,7 @@ import "core:testing"
 import "core:thread"
 import "core:time"
 import proto "../../../../packages/session_wire"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 @(private = "file")
 cli_watch :: proc(id: u32, events: proto.Watch_Event_Flags, timeout_ms: u32) -> (res: proto.Watch_Result, ok, timed_out: bool) {
@@ -22,19 +22,19 @@ cli_watch_req :: proc(req: proto.Watch_Request) -> (res: proto.Watch_Result, fai
 	if !cli_conn(&conn) do return {}, .Bad_Request
 	defer cli_close(&conn)
 	buf: [64]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_watch_req(&w, req)
-	cli_send(&conn, proto.MSG_WATCH, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_WATCH, codec.wire_bytes_written(&w))
 	for {
 		f, got := cli_frame(&conn, int(req.timeout_ms + 2000))
 		if !got do return {}, .Busy
 		switch f.kind {
 		case proto.MSG_FAIL:
-			r := ipc.wire_reader(f.payload)
-			_ = ipc.wr_u32(&r)
-			return {}, proto.Fail_Code(ipc.wr_u8(&r))
+			r := codec.wire_reader(f.payload)
+			_ = codec.wr_u32(&r)
+			return {}, proto.Fail_Code(codec.wr_u8(&r))
 		case proto.MSG_WATCH_RESULT:
-			r := ipc.wire_reader(f.payload)
+			r := codec.wire_reader(f.payload)
 			res = proto.dec_watch_result(&r)
 			return res, {} if r.ok else .Bad_Request
 		}

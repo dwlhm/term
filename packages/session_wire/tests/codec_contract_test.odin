@@ -2,8 +2,8 @@ package session_wire_tests
 
 import "core:testing"
 import "core:time"
-import ipc "../../ipc"
 import proto ".."
+import codec "../../ipc/codec"
 
 @(private = "file")
 _guests := [2]string{"guest1", "guest2"}
@@ -44,9 +44,9 @@ _all_omitted :: proc() -> (c: proto.Contract) {
 
 @(private = "file")
 _enc :: proc(buf: []u8, c: proto.Contract) -> (payload: []u8, ok: bool) {
-	w := ipc.wire_writer(buf)
+	w := codec.wire_writer(buf)
 	proto.enc_contract(&w, c)
-	return ipc.wire_bytes_written(&w), w.ok
+	return codec.wire_bytes_written(&w), w.ok
 }
 
 @(private = "file")
@@ -54,9 +54,9 @@ _roundtrip :: proc(t: ^testing.T, c: proto.Contract, scratch: ^proto.Contract_Sc
 	buf: [2048]u8
 	payload, ok := _enc(buf[:], c)
 	testing.expect(t, ok, "enc ok")
-	r := ipc.wire_reader(payload)
+	r := codec.wire_reader(payload)
 	dec := proto.dec_contract(&r, scratch)
-	testing.expect(t, ipc.wr_done(&r), "dec consumed the whole body")
+	testing.expect(t, codec.wr_done(&r), "dec consumed the whole body")
 	buf2: [2048]u8
 	payload2, _ := _enc(buf2[:], dec)
 	testing.expect(t, string(payload) == string(payload2), "re-encoding the decoded contract is byte-identical")
@@ -93,9 +93,9 @@ test_codec_contract_roundtrip_full :: proc(t: ^testing.T) {
 }
 
 @(private = "file")
-_dec_fails :: proc(w: ^ipc.Wire_Writer) -> bool {
+_dec_fails :: proc(w: ^codec.Wire_Writer) -> bool {
 	scratch: proto.Contract_Scratch
-	r := ipc.wire_reader(ipc.wire_bytes_written(w))
+	r := codec.wire_reader(codec.wire_bytes_written(w))
 	_ = proto.dec_contract(&r, &scratch)
 	return !r.ok
 }
@@ -104,35 +104,35 @@ _dec_fails :: proc(w: ^ipc.Wire_Writer) -> bool {
 test_codec_contract_rejects_invalid :: proc(t: ^testing.T) {
 	buf: [128]u8
 
-	w := ipc.wire_writer(buf[:])
-	ipc.ww_u8(&w, 9)
+	w := codec.wire_writer(buf[:])
+	codec.ww_u8(&w, 9)
 	testing.expect(t, _dec_fails(&w), "reject 9 guests")
 
-	w = ipc.wire_writer(buf[:])
-	ipc.ww_u8(&w, 0)
-	ipc.ww_bool(&w, true)
-	ipc.ww_bool(&w, false)
-	ipc.ww_bool(&w, false)
-	ipc.ww_bool(&w, false)
-	ipc.ww_u32(&w, 65)
+	w = codec.wire_writer(buf[:])
+	codec.ww_u8(&w, 0)
+	codec.ww_bool(&w, true)
+	codec.ww_bool(&w, false)
+	codec.ww_bool(&w, false)
+	codec.ww_bool(&w, false)
+	codec.ww_u32(&w, 65)
 	testing.expect(t, _dec_fails(&w), "reject n_targets 65")
 
-	w = ipc.wire_writer(buf[:])
-	ipc.ww_u8(&w, 0)
-	ipc.ww_bool(&w, false)
-	ipc.ww_bool(&w, false)
-	ipc.ww_u32(&w, 0)
-	ipc.ww_u8(&w, 9)
+	w = codec.wire_writer(buf[:])
+	codec.ww_u8(&w, 0)
+	codec.ww_bool(&w, false)
+	codec.ww_bool(&w, false)
+	codec.ww_u32(&w, 0)
+	codec.ww_u8(&w, 9)
 	testing.expect(t, _dec_fails(&w), "reject use_limit 9")
 
-	w = ipc.wire_writer(buf[:])
-	ipc.ww_u8(&w, 0)
-	ipc.ww_bool(&w, true)
-	ipc.ww_bool(&w, false)
-	ipc.ww_bool(&w, false)
-	ipc.ww_bool(&w, false)
-	ipc.ww_u32(&w, 0)
-	ipc.ww_u32(&w, 65)
+	w = codec.wire_writer(buf[:])
+	codec.ww_u8(&w, 0)
+	codec.ww_bool(&w, true)
+	codec.ww_bool(&w, false)
+	codec.ww_bool(&w, false)
+	codec.ww_bool(&w, false)
+	codec.ww_u32(&w, 0)
+	codec.ww_u32(&w, 65)
 	testing.expect(t, _dec_fails(&w), "reject n_owned_targets 65")
 }
 
@@ -143,7 +143,7 @@ test_codec_contract_truncated_at_every_length :: proc(t: ^testing.T) {
 	testing.expect(t, ok, "enc ok")
 	scratch: proto.Contract_Scratch
 	for i in 0 ..< len(payload) {
-		r := ipc.wire_reader(payload[:i])
+		r := codec.wire_reader(payload[:i])
 		_ = proto.dec_contract(&r, &scratch)
 		testing.expectf(t, !r.ok, "truncated at %d must set r.ok = false", i)
 	}
@@ -189,9 +189,9 @@ _codec_roundtrip_sessions :: proc(t: ^testing.T, sf: proto.Sessions_Field, scrat
 	c := proto.Contract{observe = {rule = {sessions = sf, expiry = {use_limit = .Unlimited}}}}
 	payload, ok := _enc(buf[:], c)
 	testing.expect(t, ok, "enc ok")
-	r := ipc.wire_reader(payload)
+	r := codec.wire_reader(payload)
 	dec := proto.dec_contract(&r, scratch)
-	testing.expect(t, ipc.wr_done(&r), "dec consumed the whole body")
+	testing.expect(t, codec.wr_done(&r), "dec consumed the whole body")
 	got := dec.observe.rule.sessions
 	testing.expect(t, got.any == sf.any && got.own == sf.own, "flags survive the wire")
 	testing.expect(t, len(got.targets) == len(sf.targets) && len(got.owned_targets) == len(sf.owned_targets), "list lengths survive the wire")

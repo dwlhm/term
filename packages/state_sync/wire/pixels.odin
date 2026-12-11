@@ -4,7 +4,7 @@ package state_sync_wire
 // takes no fds: a message whose first record is REC_PIXELS carries one
 // chunk, never a frame. Chunks of a hash come in order, offset 0 first.
 
-import ipc "../../ipc"
+import codec "../../ipc/codec"
 
 REC_PIXELS :: u8(13)
 
@@ -27,11 +27,11 @@ encode_pixels :: proc(c: Pixel_Chunk, out: ^[dynamic]u8) {
 // decode_pixels reads a pixel message; ok = false for any other message
 // (a frame) or a chunk that does not fit its total.
 decode_pixels :: proc(msg: []u8) -> (c: Pixel_Chunk, ok: bool) {
-	r := ipc.wire_reader(msg)
+	r := codec.wire_reader(msg)
 	rec := next_record(&r) or_return
 	if rec.kind != REC_PIXELS do return
-	b := ipc.wire_reader(rec.body)
-	c.hash, c.total, c.offset, c.bytes = ipc.wr_u64(&b), ipc.wr_u32(&b), ipc.wr_u32(&b), ipc.wr_bytes(&b)
+	b := codec.wire_reader(rec.body)
+	c.hash, c.total, c.offset, c.bytes = codec.wr_u64(&b), codec.wr_u32(&b), codec.wr_u32(&b), codec.wr_bytes(&b)
 	if !b.ok || u64(c.offset) + u64(len(c.bytes)) > u64(c.total) || len(c.bytes) == 0 do return
 	return c, true
 }

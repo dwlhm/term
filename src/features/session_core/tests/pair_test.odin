@@ -13,6 +13,7 @@ import e2e "../../e2e"
 import terminal "../../../../packages/vt"
 import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 _Pair_Capture :: struct { buf: [128]u8, n: int }
 _capture: _Pair_Capture
@@ -45,7 +46,7 @@ test_pair_start_key_code_and_confirm :: proc(t: ^testing.T) {
 	_feed_pair(&r, remote)
 	notice, got := _pair_frame(&r, i, proto.MSG_PAIR_CODE, 0, 1000)
 	if !testing.expect(t, got, "code notice reached the requester") do return
-	nr := ipc.wire_reader(notice.payload)
+	nr := codec.wire_reader(notice.payload)
 	n := proto.dec_pair_code(&nr)
 	want := e2e.e2e_pair_code(r.s.pair.local.public, remote)
 	testing.expect(t, n.session == 1 && n.name == "laptop-b" && n.code == want, "six digits derive from both keys")
@@ -54,7 +55,7 @@ test_pair_start_key_code_and_confirm :: proc(t: ^testing.T) {
 	confirm_tk := _pair_confirm(&r, i, true, want)
 	f, answered := _pair_frame(&r, i, proto.MSG_PAIR_RESULT, confirm_tk, 1000)
 	if !testing.expect(t, answered, "CONFIRM answered") do return
-	rr := ipc.wire_reader(f.payload)
+	rr := codec.wire_reader(f.payload)
 	res := proto.dec_pair_result(&rr)
 	testing.expect(t, res.ok && res.name == "laptop-b" && res.session == 1, "result names the grant")
 	testing.expect(t, res.remote_public == remote && res.local_public == local_public, "result carries both keys")
@@ -83,7 +84,7 @@ test_pair_confirm_false_and_timeout :: proc(t: ^testing.T) {
 	ctk := _pair_confirm(&r, i, false, r.s.pair.code)
 	f, answered := _pair_frame(&r, i, proto.MSG_PAIR_RESULT, ctk, 1000)
 	if !testing.expect(t, answered, "CONFIRM false answered") do return
-	rr := ipc.wire_reader(f.payload)
+	rr := codec.wire_reader(f.payload)
 	res := proto.dec_pair_result(&rr)
 	testing.expect(t, !res.ok && crypto.is_zero_constant_time(res.remote_public[:]) == 1 && crypto.is_zero_constant_time(res.local_private[:]) == 1, "no keys on refusal")
 	testing.expect(t, !r.s.pair.used, "refusal clears the state")
@@ -145,17 +146,17 @@ test_pair_osc_without_start_has_no_effect :: proc(t: ^testing.T) {
 
 _pair_start :: proc(r: ^Rig, i: int, name: string) -> ipc.Ticket {
 	b: [128]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_pair_start_req(&w, {session = r.s.id, name = name})
-	tk, _ := ipc.client_start(&r.peers[i], proto.MSG_PAIR_START, ipc.wire_bytes_written(&w))
+	tk, _ := ipc.client_start(&r.peers[i], proto.MSG_PAIR_START, codec.wire_bytes_written(&w))
 	return tk
 }
 
 _pair_confirm :: proc(r: ^Rig, i: int, ok: bool, code: [6]u8) -> ipc.Ticket {
 	b: [32]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_pair_confirm_req(&w, {session = r.s.id, ok = ok, code = code})
-	tk, _ := ipc.client_start(&r.peers[i], proto.MSG_PAIR_CONFIRM, ipc.wire_bytes_written(&w))
+	tk, _ := ipc.client_start(&r.peers[i], proto.MSG_PAIR_CONFIRM, codec.wire_bytes_written(&w))
 	return tk
 }
 
@@ -182,9 +183,9 @@ _pair_frame_any :: proc(r: ^Rig, i: int, ms: int) -> (f: Cli_Frame, ok: bool) {
 	case ipc.Late_Answer:
 		if e.err.kind == .None do return {kind = e.answer.kind, ticket = e.ticket, payload = e.answer.body}, true
 		buf: [256]u8
-		w := ipc.wire_writer(buf[:])
-		ipc.ww_u32(&w, u32(e.ticket)); ipc.ww_u8(&w, e.err.code); ipc.ww_str(&w, e.err.reason[:min(len(e.err.reason), 200)])
-		return {kind = proto.MSG_FAIL, ticket = e.ticket, payload = ipc.wire_bytes_written(&w)}, true
+		w := codec.wire_writer(buf[:])
+		codec.ww_u32(&w, u32(e.ticket)); codec.ww_u8(&w, e.err.code); codec.ww_str(&w, e.err.reason[:min(len(e.err.reason), 200)])
+		return {kind = proto.MSG_FAIL, ticket = e.ticket, payload = codec.wire_bytes_written(&w)}, true
 	case ipc.Notice:
 		return {kind = e.kind, payload = e.body}, true
 	}

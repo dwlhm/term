@@ -12,9 +12,9 @@ import "core:mem/virtual"
 import "core:os"
 import "core:strings"
 import lua "../../platform/lua"
-import ipc "../../../packages/ipc"
 import proto "../../../packages/session_wire"
 import model "../screen_model"
+import codec "../../../packages/ipc/codec"
 
 @(private = "file")
 SCREEN_MT_KEY :: "term.screen"
@@ -53,9 +53,9 @@ push_screen :: proc(L: ^lua.State, payload: []u8, json := false) -> bool {
 			return false
 		}
 	} else {
-		r := ipc.wire_reader(data)
+		r := codec.wire_reader(data)
 		snap = proto.dec_snapshot(&r, a)
-		if !ipc.wr_done(&r) {
+		if !codec.wr_done(&r) {
 			lua.pop(L, 1)
 			return false
 		}

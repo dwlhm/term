@@ -6,8 +6,8 @@ package feature_program
 import "core:fmt"
 import "core:strings"
 import proto "../../../packages/session_wire"
-import ipc "../../../packages/ipc"
 import lua "../../platform/lua"
+import codec "../../../packages/ipc/codec"
 
 push_true :: proc(L: ^lua.State, payload: []u8) -> bool {
 	lua.pushboolean(L, 1)
@@ -15,8 +15,8 @@ push_true :: proc(L: ^lua.State, payload: []u8) -> bool {
 }
 
 push_u32 :: proc(L: ^lua.State, payload: []u8) -> bool {
-	r := ipc.wire_reader(payload)
-	v := ipc.wr_u32(&r)
+	r := codec.wire_reader(payload)
+	v := codec.wr_u32(&r)
 	if !r.ok do return false
 	lua.pushinteger(L, lua.Integer(v))
 	return true
@@ -25,8 +25,8 @@ push_u32 :: proc(L: ^lua.State, payload: []u8) -> bool {
 // push_rows: the LIST answer as {{id, name, state, process, cwd, title,
 // listening, serving, …}}.
 push_rows :: proc(L: ^lua.State, payload: []u8) -> bool {
-	r := ipc.wire_reader(payload)
-	n := int(ipc.wr_u32(&r))
+	r := codec.wire_reader(payload)
+	n := int(codec.wr_u32(&r))
 	if !r.ok || n > len(payload) do return false
 	rows := make([]proto.Session_Row, n, context.temp_allocator)
 	for i in 0 ..< n do rows[i] = proto.dec_row(&r)
@@ -71,7 +71,7 @@ _push_row :: proc(L: ^lua.State, row: proto.Session_Row) {
 
 // push_settle: {settled = true, gen, exited, exit_code}.
 push_settle :: proc(L: ^lua.State, payload: []u8) -> bool {
-	r := ipc.wire_reader(payload)
+	r := codec.wire_reader(payload)
 	res := proto.dec_settle_result(&r)
 	if !r.ok do return false
 	lua.createtable(L, 0, 4)
@@ -84,9 +84,9 @@ push_settle :: proc(L: ^lua.State, payload: []u8) -> bool {
 
 // push_act_gen: the screen generation the input went in at.
 push_act_gen :: proc(L: ^lua.State, payload: []u8) -> bool {
-	r := ipc.wire_reader(payload)
-	_ = ipc.wr_u32(&r)
-	gen := ipc.wr_u64(&r)
+	r := codec.wire_reader(payload)
+	_ = codec.wr_u32(&r)
+	gen := codec.wr_u64(&r)
 	if !r.ok do return false
 	lua.pushinteger(L, lua.Integer(gen))
 	return true
@@ -95,7 +95,7 @@ push_act_gen :: proc(L: ^lua.State, payload: []u8) -> bool {
 // push_lease_event: {kind = human|takeover|exited|removed, interrupt (^C or
 // Esc), held (bytes held so far), bytes (what was typed), exit_code}.
 push_lease_event :: proc(L: ^lua.State, payload: []u8) -> bool {
-	r := ipc.wire_reader(payload)
+	r := codec.wire_reader(payload)
 	ev := proto.dec_lease_event(&r)
 	if !r.ok do return false
 	lua.createtable(L, 0, 5)

@@ -10,8 +10,8 @@ import "core:fmt"
 import "core:reflect"
 import "core:testing"
 import "core:thread"
-import ipc "../../ipc"
 import proto ".."
+import codec "../../ipc/codec"
 
 ROUND_TRIP_RUNS :: 256
 ROUND_TRIP_SEED :: u64(0x5eed_0001)
@@ -39,14 +39,14 @@ test_w1_contract_scratch_is_per_thread :: proc(t: ^testing.T) {
 	_encode_guest_start(ours[1][:], 1)
 	_encode_guest_start(theirs[1][:], 2)
 
-	rn := ipc.wire_reader(ours[0][:])
+	rn := codec.wire_reader(ours[0][:])
 	narrow := proto.dec_narrow(&rn)
-	rg := ipc.wire_reader(ours[1][:])
+	rg := codec.wire_reader(ours[1][:])
 	guest := proto.dec_guest_start(&rg)
 	th := thread.create_and_start_with_poly_data(&theirs, proc(frames: ^[2][64]u8) {
-		rn := ipc.wire_reader(frames[0][:])
+		rn := codec.wire_reader(frames[0][:])
 		_ = proto.dec_narrow(&rn)
-		rg := ipc.wire_reader(frames[1][:])
+		rg := codec.wire_reader(frames[1][:])
 		_ = proto.dec_guest_start(&rg)
 	})
 	thread.join(th)
@@ -61,7 +61,7 @@ test_w1_contract_scratch_is_per_thread :: proc(t: ^testing.T) {
 _encode_narrow :: proc(buf: []u8, id: u32) {
 	scratch: proto.Contract_Scratch
 	ids := [?]u32{id}
-	w := ipc.wire_writer(buf)
+	w := codec.wire_writer(buf)
 	proto.enc_narrow(&w, {contract = proto.narrow_contract(false, false, false, ids[:], 0, false, &scratch)})
 }
 
@@ -69,14 +69,14 @@ _encode_narrow :: proc(buf: []u8, id: u32) {
 _encode_guest_start :: proc(buf: []u8, id: u32) {
 	scratch: proto.Contract_Scratch
 	ids := [?]u32{id}
-	w := ipc.wire_writer(buf)
+	w := codec.wire_writer(buf)
 	proto.enc_guest_start(&w, {name = "g", contract = proto.narrow_contract(false, false, false, ids[:], 0, false, &scratch)})
 }
 
 law_round_trip :: proc(v: ^Visit, name: string, seed: u64, want: $T, frame: []u8, dec: Decoder(T)) {
-	r := ipc.wire_reader(frame)
+	r := codec.wire_reader(frame)
 	got := kind_decode(dec, &r, context.temp_allocator)
-	testing.expectf(v.t, ipc.wr_done(&r), "W1 %s (edge %v, seed %#x): the decoder stops at byte %d of %d (ok %v)", name, v.gen.edge, seed, r.off, len(frame), r.ok)
+	testing.expectf(v.t, codec.wr_done(&r), "W1 %s (edge %v, seed %#x): the decoder stops at byte %d of %d (ok %v)", name, v.gen.edge, seed, r.off, len(frame), r.ok)
 	if d := _first_difference(want, got, name); d != "" {
 		testing.expectf(v.t, false, "W1 %s (edge %v, seed %#x): decode(encode(m)) != m at %s", name, v.gen.edge, seed, d)
 	}

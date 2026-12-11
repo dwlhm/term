@@ -6,8 +6,8 @@ package feature_session_client
 import "core:sync"
 import proto "../../../packages/session_wire"
 import ss "../../../packages/state_sync"
-import ipc "../../../packages/ipc"
 import session "../session"
+import codec "../../../packages/ipc/codec"
 
 Client_Event_Kind :: enum u8 { None, Attached, Failed, Closed, Row, Removed, Sessions, Ok, Core_Lost }
 
@@ -20,7 +20,7 @@ Client_Event :: struct {
 	reason:   string,
 	row:      proto.Session_Row,
 	id:       u32,
-	sessions: ipc.Wire_Reader, // .Sessions: positioned after the count; decode `count` rows
+	sessions: codec.Wire_Reader, // .Sessions: positioned after the count; decode `count` rows
 	count:    int,
 }
 
@@ -28,12 +28,12 @@ Client_Event :: struct {
 // it once the core attaches (input typed before that is held, then sent).
 client_create :: proc(c: ^Client, spec: ^proto.Spawn_Msg) -> ^session.Terminal_Session {
 	msg: [16 * 1024]u8
-	w := ipc.wire_writer(msg[:])
+	w := codec.wire_writer(msg[:])
 	proto.enc_spawn(&w, spec)
 	proto.enc_create_tail(&w, {caps = c.sync_caps, model = ss.model_pack(ss.MODEL_VERSION)})
 	l := _new_link(c, spec.size) if w.ok else nil
 	if l == nil do return nil
-	if !_enqueue(c, .Create, _link_key(c, l), ipc.wire_bytes_written(&w)) {
+	if !_enqueue(c, .Create, _link_key(c, l), codec.wire_bytes_written(&w)) {
 		_free_link(l)
 		return nil
 	}
@@ -55,11 +55,11 @@ client_attach :: proc(c: ^Client, req: proto.Attach_Msg) -> ^session.Terminal_Se
 @(private)
 _send_attach :: proc(c: ^Client, l: ^Client_Link, req: proto.Attach_Msg) -> bool {
 	msg: [64]u8
-	w := ipc.wire_writer(msg[:])
+	w := codec.wire_writer(msg[:])
 	m := req
 	m.caps, m.model = c.sync_caps, ss.model_pack(ss.MODEL_VERSION)
 	proto.enc_attach(&w, m)
-	return _enqueue(c, .Attach, _link_key(c, l), ipc.wire_bytes_written(&w))
+	return _enqueue(c, .Attach, _link_key(c, l), codec.wire_bytes_written(&w))
 }
 
 // client_release stops showing sess. kill = end its program too; otherwise it
@@ -80,8 +80,8 @@ client_release :: proc(c: ^Client, sess: ^session.Terminal_Session, kill: bool) 
 	sync.mutex_unlock(&c.mutex)
 	if state == .Attached {
 		b: [9]u8
-		w := ipc.wire_writer(b[:])
-		ipc.ww_bool(&w, kill); ipc.ww_u32(&w, id); ipc.ww_u32(&w, channel)
+		w := codec.wire_writer(b[:])
+		codec.ww_bool(&w, kill); codec.ww_u32(&w, id); codec.ww_u32(&w, channel)
 		_enqueue(c, .Release, _NO_LINK, b[:])
 	}
 	_free_link(l)
@@ -169,16 +169,16 @@ client_provider :: proc(c: ^Client) -> session.Session_Provider {
 @(private = "file")
 _decode_event :: proc(ev: ^Client_Event, kind: Client_Event_Kind, p: []u8) {
 	ev.kind = kind
-	r := ipc.wire_reader(p)
+	r := codec.wire_reader(p)
 	#partial switch kind {
 	case .Failed:
-		ev.code = proto.Fail_Code(ipc.wr_u8(&r))
+		ev.code = proto.Fail_Code(codec.wr_u8(&r))
 		ev.reason = string(p[1:]) if len(p) > 0 else ""
 	case .Closed:   ev.reason = string(p)
 	case .Row:      ev.row = proto.dec_row(&r)
-	case .Removed:  ev.id = ipc.wr_u32(&r)
+	case .Removed:  ev.id = codec.wr_u32(&r)
 	case .Sessions:
-		ev.count = int(ipc.wr_u32(&r))
+		ev.count = int(codec.wr_u32(&r))
 		ev.sessions = r
 	}
 }

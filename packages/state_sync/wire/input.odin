@@ -5,7 +5,7 @@ package state_sync_wire
 
 import ss ".."
 import ie "../../vt/input_encode"
-import ipc "../../ipc"
+import codec "../../ipc/codec"
 
 IN_KEY    :: u8(1)
 IN_MOUSE  :: u8(2)
@@ -62,59 +62,59 @@ encode_input :: proc(input: ss.Input, grid: ss.Grid_Id, out: ^[dynamic]u8) {
 }
 
 // decode_surface_input reads a Surface_Input body; ok = false for an unknown op.
-decode_surface_input :: proc(b: ^ipc.Wire_Reader) -> (in_: ss.Surface_Input, ok: bool) {
-	op := ipc.wr_u8(b)
+decode_surface_input :: proc(b: ^codec.Wire_Reader) -> (in_: ss.Surface_Input, ok: bool) {
+	op := codec.wr_u8(b)
 	if op > u8(max(ss.Surface_Op)) do return {}, false
 	return ss.Surface_Input{
 		op = ss.Surface_Op(op),
-		id = ss.Grid_Id(ipc.wr_u16(b)),
-		cols = ipc.wr_u16(b),
-		rows = ipc.wr_u16(b),
-		width_px = ipc.wr_u32(b),
-		height_px = ipc.wr_u32(b),
-		scale_pct = ipc.wr_u16(b),
+		id = ss.Grid_Id(codec.wr_u16(b)),
+		cols = codec.wr_u16(b),
+		rows = codec.wr_u16(b),
+		width_px = codec.wr_u32(b),
+		height_px = codec.wr_u32(b),
+		scale_pct = codec.wr_u16(b),
 	}, true
 }
 
 // decode_input reads one input record; ok = false for a malformed or unknown
 // one (a client of a newer version may send kinds this core does not know).
 decode_input :: proc(msg: []u8) -> (input: ss.Input, grid: ss.Grid_Id, ok: bool) {
-	r := ipc.wire_reader(msg)
+	r := codec.wire_reader(msg)
 	rec := next_record(&r) or_return
 	if rec.kind == IN_GRID {
-		g := ipc.wire_reader(rec.body)
-		grid = ss.Grid_Id(ipc.wr_u16(&g))
+		g := codec.wire_reader(rec.body)
+		grid = ss.Grid_Id(codec.wr_u16(&g))
 		if !g.ok || grid == 0 do return
 		rec = next_record(&r) or_return
 	}
-	b := ipc.wire_reader(rec.body)
+	b := codec.wire_reader(rec.body)
 	switch rec.kind {
 	case IN_KEY:
-		k, ch, mods, kind := ipc.wr_u8(&b), ipc.wr_u32(&b), ipc.wr_u8(&b), ipc.wr_u8(&b)
+		k, ch, mods, kind := codec.wr_u8(&b), codec.wr_u32(&b), codec.wr_u8(&b), codec.wr_u8(&b)
 		if k > u8(max(ie.Key)) || kind < 1 || kind > 3 || mods > 0xF do return nil, 0, false
-		if b.off < len(b.buf) do mods |= (ipc.wr_u8(&b) & 0xF) << 4 // tail field: the high modifier bits
+		if b.off < len(b.buf) do mods |= (codec.wr_u8(&b) & 0xF) << 4 // tail field: the high modifier bits
 		ev := ie.Key_Event{key = ie.Key(k), char = rune(ch), mods = transmute(ie.Mods)mods, kind = ie.Key_Event_Kind(kind)}
 		if b.off < len(b.buf) { // tail fields: shifted key, base layout key, text (0 = not said)
-			ev.shifted, ev.base, ev.text = _rune(ipc.wr_u32(&b)), _rune(ipc.wr_u32(&b)), _rune(ipc.wr_u32(&b))
+			ev.shifted, ev.base, ev.text = _rune(codec.wr_u32(&b)), _rune(codec.wr_u32(&b)), _rune(codec.wr_u32(&b))
 		}
 		if b.off < len(b.buf) { // tail field: key flags (bit 0: kitty_super_keys; absent: 0)
-			ev.kitty_super_keys = (ipc.wr_u8(&b) & KEY_FLAG_KITTY_SUPER) != 0
+			ev.kitty_super_keys = (codec.wr_u8(&b) & KEY_FLAG_KITTY_SUPER) != 0
 		}
 		input = ev
 	case IN_MOUSE:
-		kind, button, mods := ipc.wr_u8(&b), ipc.wr_u8(&b), ipc.wr_u8(&b)
+		kind, button, mods := codec.wr_u8(&b), codec.wr_u8(&b), codec.wr_u8(&b)
 		if kind > u8(max(ie.Mouse_Kind)) || button > u8(max(ie.Mouse_Button)) || mods > 0xF do return nil, 0, false
 		ev := ie.Mouse_Event{kind = ie.Mouse_Kind(kind), button = ie.Mouse_Button(button), mods = transmute(ie.Mods)mods}
-		ev.col, ev.row, ev.px, ev.py = int(ipc.wr_u32(&b)), int(ipc.wr_u32(&b)), int(ipc.wr_u32(&b)), int(ipc.wr_u32(&b))
+		ev.col, ev.row, ev.px, ev.py = int(codec.wr_u32(&b)), int(codec.wr_u32(&b)), int(codec.wr_u32(&b)), int(codec.wr_u32(&b))
 		input = ev
 	case IN_WHEEL:
-		wh := ss.Wheel_Input{steps = i16(ipc.wr_u16(&b)), mods = transmute(ie.Mods)(ipc.wr_u8(&b) & 0xF)}
-		wh.col, wh.row, wh.px, wh.py = int(ipc.wr_u32(&b)), int(ipc.wr_u32(&b)), int(ipc.wr_u32(&b)), int(ipc.wr_u32(&b))
+		wh := ss.Wheel_Input{steps = i16(codec.wr_u16(&b)), mods = transmute(ie.Mods)(codec.wr_u8(&b) & 0xF)}
+		wh.col, wh.row, wh.px, wh.py = int(codec.wr_u32(&b)), int(codec.wr_u32(&b)), int(codec.wr_u32(&b)), int(codec.wr_u32(&b))
 		input = wh
-	case IN_PASTE:  input = ss.Paste_Input{text = ipc.wr_str(&b)}
-	case IN_FOCUS:  input = ss.Focus_Input{focused = ipc.wr_bool(&b)}
-	case IN_RESIZE: input = ss.Resize_Input{cols = ipc.wr_u16(&b), rows = ipc.wr_u16(&b), xpixel = ipc.wr_u16(&b), ypixel = ipc.wr_u16(&b)}
-	case IN_RAW:    input = ss.Raw_Input{bytes = ipc.wr_bytes(&b)}
+	case IN_PASTE:  input = ss.Paste_Input{text = codec.wr_str(&b)}
+	case IN_FOCUS:  input = ss.Focus_Input{focused = codec.wr_bool(&b)}
+	case IN_RESIZE: input = ss.Resize_Input{cols = codec.wr_u16(&b), rows = codec.wr_u16(&b), xpixel = codec.wr_u16(&b), ypixel = codec.wr_u16(&b)}
+	case IN_RAW:    input = ss.Raw_Input{bytes = codec.wr_bytes(&b)}
 	case IN_SURFACE:
 		surface := decode_surface_input(&b) or_return
 		input = surface
@@ -133,7 +133,7 @@ _rune :: proc(v: u32) -> rune {
 encode_ack :: proc(seq: ss.Seq, out: ^[dynamic]u8) { put_u64(Writer{out}, seq) }
 
 decode_ack :: proc(msg: []u8) -> (ss.Seq, bool) {
-	r := ipc.wire_reader(msg)
-	seq := ipc.wr_u64(&r)
-	return seq, ipc.wr_done(&r)
+	r := codec.wire_reader(msg)
+	seq := codec.wr_u64(&r)
+	return seq, codec.wr_done(&r)
 }

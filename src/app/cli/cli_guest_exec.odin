@@ -13,6 +13,7 @@ import proto "../../../packages/session_wire"
 import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
 import auth "../../platform/osauth"
+import codec "../../../packages/ipc/codec"
 
 Guest_Auth :: proc(reason: string, tty: posix.FD, data: rawptr) -> (auth.Auth_Method, auth.Auth_Error)
 Guest_Register :: proc(pid: i32, start_ns: i64, name: string, c: proto.Contract, method: u8, data: rawptr) -> (code: int, err: string)
@@ -138,9 +139,9 @@ _guest_core_register :: proc(pid: i32, start_ns: i64, name: string, c: proto.Con
 	if code := app_agent_open(&conn, true); code != EXIT_OK do return code, "cannot open the session core"
 	defer plat_ipc.client_close(&conn)
 	buf: [8192]u8
-	w := plat_ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_guest_start(&w, {pid = u32(pid), start_ns = start_ns, name = name, contract = c, auth = method})
-	_, err := plat_ipc.client_call(&conn, proto.MSG_GUEST_START, plat_ipc.wire_bytes_written(&w))
+	_, err := plat_ipc.client_call(&conn, proto.MSG_GUEST_START, codec.wire_bytes_written(&w))
 	if err.kind != .None do return _guest_error_code(err), rt.error_text(err)
 	return 0, ""
 }

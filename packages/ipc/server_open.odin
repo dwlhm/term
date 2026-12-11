@@ -5,6 +5,7 @@ package ipc
 // per-peer frame pump behind server_next.
 
 import "core:fmt"
+import codec "codec"
 
 @(private = "file")
 _BUSY_DEFAULT :: "all connections are in use"
@@ -12,7 +13,7 @@ _BUSY_DEFAULT :: "all connections are in use"
 // _server_new validates what server_open and server_open_thread share and
 // allocates the Server; the framing's own state comes after.
 @(private)
-_server_new :: proc(s: ^Server, at: Endpoint, proto: Protocol, opts: Server_Opts, buf: []u8) -> (k: ^_Server, path: string, err: Error) {
+_server_new :: proc(s: ^Server, at: Endpoint, proto: codec.Protocol, opts: Server_Opts, buf: []u8) -> (k: ^_Server, path: string, err: Error) {
 	if s._impl != nil do return nil, "", {kind = .Bad_Opts, reason = "the server is already open"}
 	if path, err = _endpoint_path(at, buf); err.kind != .None do return
 	p := proto

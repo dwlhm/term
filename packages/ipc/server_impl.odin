@@ -11,6 +11,7 @@ import "base:runtime"
 import "core:c"
 import "core:sys/posix"
 import "core:time"
+import codec "codec"
 
 @(private)
 _Peer_State :: enum u8 {
@@ -43,7 +44,7 @@ _Peer_Slot :: struct {
 @(private)
 _Server :: struct {
 	set:       ^_Poll,
-	proto:     Protocol,
+	proto:     codec.Protocol,
 	opts:      Server_Opts,
 	listener:  _Listener,
 	peers:     []_Peer_Slot,
@@ -111,11 +112,11 @@ _refusal :: proc(k: ^_Server, buf: []u8, code: u8, reason: string) -> int {
 
 @(private)
 _fail_body :: proc(buf: []u8, req: u32, code: u8, reason: string) -> []u8 {
-	w := wire_writer(buf)
-	ww_u32(&w, req)
-	ww_u8(&w, code)
-	ww_str(&w, reason[:min(len(reason), len(buf) - 9)])
-	return wire_bytes_written(&w)
+	w := codec.wire_writer(buf)
+	codec.ww_u32(&w, req)
+	codec.ww_u8(&w, code)
+	codec.ww_str(&w, reason[:min(len(reason), len(buf) - 9)])
+	return codec.wire_bytes_written(&w)
 }
 
 @(private = "file")

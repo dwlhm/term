@@ -11,6 +11,7 @@ import "core:fmt"
 import "core:strings"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
+import codec "../../../packages/ipc/codec"
 
 Core_Lease :: struct {
 	used:       bool,
@@ -148,7 +149,7 @@ _lease_event :: proc(c: ^Core, s: ^Core_Session, ev: proto.Lease_Event) {
 	e := ev
 	e.id = s.id
 	e.bytes = e.bytes[:min(len(e.bytes), CORE_ANSWER_MAX - 64)]
-	w := ipc.wire_writer(c.msg)
+	w := codec.wire_writer(c.msg)
 	proto.enc_lease_event(&w, e)
-	ipc.notify(&c.srv, s.lease.owner, proto.MSG_LEASE_EVENT, ipc.wire_bytes_written(&w))
+	ipc.notify(&c.srv, s.lease.owner, proto.MSG_LEASE_EVENT, codec.wire_bytes_written(&w))
 }

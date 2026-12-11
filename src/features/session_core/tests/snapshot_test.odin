@@ -10,24 +10,24 @@ import "core:testing"
 import "core:thread"
 import "core:time"
 import proto "../../../../packages/session_wire"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 cli_snapshot :: proc(id: u32, history: u32 = 0, since: i64 = -1) -> (snap: proto.Snapshot, code: proto.Fail_Code, ok: bool) {
 	conn: Cli
 	if !cli_conn(&conn) do return
 	defer cli_close(&conn)
 	b: [16]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_snapshot_req(&w, {id = id, history = history, since = since})
-	cli_send(&conn, proto.MSG_SNAPSHOT, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_SNAPSHOT, codec.wire_bytes_written(&w))
 	f, got := _answer(&conn, proto.MSG_SNAPSHOT_RESULT, 4000)
 	if !got do return
-	r := ipc.wire_reader(f.payload)
+	r := codec.wire_reader(f.payload)
 	if f.kind == proto.MSG_FAIL do return {}, _fail_code(&r), false
 	// The payload belongs to the connection, which closes here.
-	r = ipc.wire_reader(slice.clone(f.payload, context.temp_allocator))
+	r = codec.wire_reader(slice.clone(f.payload, context.temp_allocator))
 	snap = proto.dec_snapshot(&r, context.temp_allocator)
-	return snap, {}, ipc.wr_done(&r)
+	return snap, {}, codec.wr_done(&r)
 }
 
 cli_settle :: proc(req: proto.Settle_Request) -> (res: proto.Settle_Result, code: proto.Fail_Code, ok: bool) {
@@ -35,15 +35,15 @@ cli_settle :: proc(req: proto.Settle_Request) -> (res: proto.Settle_Result, code
 	if !cli_conn(&conn) do return
 	defer cli_close(&conn)
 	b: [24]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_settle_req(&w, req)
-	cli_send(&conn, proto.MSG_SETTLE, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_SETTLE, codec.wire_bytes_written(&w))
 	f, got := _answer(&conn, proto.MSG_SETTLE_RESULT, int(req.timeout_ms) + 4000)
 	if !got do return
-	r := ipc.wire_reader(f.payload)
+	r := codec.wire_reader(f.payload)
 	if f.kind == proto.MSG_FAIL do return {}, _fail_code(&r), false
 	res = proto.dec_settle_result(&r)
-	return res, {}, ipc.wr_done(&r)
+	return res, {}, codec.wr_done(&r)
 }
 
 @(private = "file")
@@ -55,9 +55,9 @@ _answer :: proc(conn: ^Cli, want: u8, ms: int) -> (f: Cli_Frame, ok: bool) {
 }
 
 @(private = "file")
-_fail_code :: proc(r: ^ipc.Wire_Reader) -> proto.Fail_Code {
-	_ = ipc.wr_u32(r)
-	return proto.Fail_Code(ipc.wr_u8(r))
+_fail_code :: proc(r: ^codec.Wire_Reader) -> proto.Fail_Code {
+	_ = codec.wr_u32(r)
+	return proto.Fail_Code(codec.wr_u8(r))
 }
 
 // snap_until polls snapshots until one shows want (tests only: callers use SETTLE).
@@ -218,7 +218,7 @@ test_snapshot_rejects_malformed_requests :: proc(t: ^testing.T) {
 	cli_send(&conn, proto.MSG_SNAPSHOT, []u8{1, 2, 3})
 	f, got := _answer(&conn, proto.MSG_SNAPSHOT_RESULT, 3000)
 	testing.expect(t, got && f.kind == proto.MSG_FAIL)
-	r := ipc.wire_reader(f.payload)
+	r := codec.wire_reader(f.payload)
 	testing.expect_value(t, _fail_code(&r), proto.Fail_Code.Bad_Request)
 	_, code, ok := cli_snapshot(424_242)
 	testing.expect(t, !ok && code == .Not_Found)
@@ -244,9 +244,9 @@ test_snapshot_generational_tracking :: proc(t: ^testing.T) {
 	testing.expect(t, cli_conn(&conn))
 	defer cli_close(&conn)
 	buf: [128]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_send_req(&w, {id = id, bytes = transmute([]u8)string("hi")})
-	cli_send(&conn, proto.MSG_SEND, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_SEND, codec.wire_bytes_written(&w))
 	_, got := _answer(&conn, proto.MSG_OK, 3000)
 	testing.expect(t, got, "send accepted")
 

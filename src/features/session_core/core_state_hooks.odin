@@ -5,9 +5,9 @@ package feature_session_core
 
 import "core:fmt"
 import extension "../../../packages/vt/extension"
-import ipc "../../../packages/ipc"
 import proto "../../../packages/session_wire"
 import hl "../../../packages/headless"
+import codec "../../../packages/ipc/codec"
 CORE_STATE_SETTLE_MS :: 1500 // quiet time with pgrp=shell before SettleToPrompt (S-L1)
 
 classify_pgrp :: proc(session_pid, fg_pgid: i32, fg_name: string) -> hl.Pgrp_Kind {
@@ -20,9 +20,9 @@ core_state_emit_finish :: proc(c: ^Core, s: ^Core_Session, step: hl.State_Step) 
 	if s.replaying || step.finish_delta != 1 do return
 	core_block_finish(c, s, step)
 	buf: [16]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_finish_event(&w, {id = s.id, seq = s.sm.finish_seq, has_code = step.has_code, exit_code = step.finish_code, status = wire_finish(step.finish_status)})
-	core_notify_session(c, s, proto.MSG_FINISH, ipc.wire_bytes_written(&w))
+	core_notify_session(c, s, proto.MSG_FINISH, codec.wire_bytes_written(&w))
 }
 
 // core_notify_report types one safety-net line into the parent's PTY through

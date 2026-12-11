@@ -10,6 +10,7 @@ import terminal "../../../packages/vt"
 import proto "../../../packages/session_wire"
 import ss "../../../packages/state_sync"
 import ipc "../../../packages/ipc"
+import codec "../../../packages/ipc/codec"
 
 core_viewer_request :: proc(c: ^Core, req: ^ipc.Request) {
 	if !core_viewer_allowed(c, req) do return
@@ -106,9 +107,9 @@ _create :: proc(c: ^Core, req: ^ipc.Request) {
 	if m.caps == 0 {
 		// Created for someone else to attach (`term session new`): no channel.
 		b: [20]u8
-		w := ipc.wire_writer(b[:])
-		ipc.ww_u32(&w, s.id); ipc.ww_u32(&w, 0); ipc.ww_u64(&w, 0); ipc.ww_u32(&w, ss.model_pack(ss.MODEL_VERSION))
-		ipc.reply(&c.srv, req^, ipc.wire_bytes_written(&w))
+		w := codec.wire_writer(b[:])
+		codec.ww_u32(&w, s.id); codec.ww_u32(&w, 0); codec.ww_u64(&w, 0); codec.ww_u32(&w, ss.model_pack(ss.MODEL_VERSION))
+		ipc.reply(&c.srv, req^, codec.wire_bytes_written(&w))
 		return
 	}
 	if !core_attach(c, s, req, {id = s.id, size = m.spec.size, caps = m.caps, budget_min = m.budget_min, budget_max = m.budget_max, model = m.model}, .Spawn) do core_viewer_fail(c, req, .Busy, "no free attach slot")

@@ -4,6 +4,7 @@ import hist "../../../packages/history"
 import proto "../../../packages/session_wire"
 import rt "../session_runtime"
 import ipc "../../../packages/ipc"
+import codec "../../../packages/ipc/codec"
 
 MAX_HISTORY_PAYLOAD :: 1 << 20 // 1 MiB ipc server max payload limit
 
@@ -73,13 +74,13 @@ _reply_history_list :: proc(srv: ^ipc.Server, store: ^hist.History_Store, req: i
 	meta_items := make([]proto.History_Meta, len(items), context.temp_allocator)
 	for it, i in items do meta_items[i] = _wire_meta(it)
 	buf := make([]u8, MAX_HISTORY_PAYLOAD, context.temp_allocator)
-	w := ipc.wire_writer(buf)
+	w := codec.wire_writer(buf)
 	proto.enc_history_list_result(&w, {items = meta_items})
 	if !w.ok {
 		ipc.fail(srv, req, u8(proto.Fail_Code.Busy), "history list response exceeded payload limit")
 		return
 	}
-	ipc.reply(srv, req, ipc.wire_bytes_written(&w))
+	ipc.reply(srv, req, codec.wire_bytes_written(&w))
 }
 
 @(private = "file")
@@ -119,10 +120,10 @@ _encode_and_reply_block :: proc(srv: ^ipc.Server, req: ipc.Request, b: ^hist.His
 		lines       = slice,
 	}
 	for {
-		w := ipc.wire_writer(buf)
+		w := codec.wire_writer(buf)
 		proto.enc_history_block_result(&w, res)
 		if w.ok {
-			ipc.reply(srv, req, ipc.wire_bytes_written(&w))
+			ipc.reply(srv, req, codec.wire_bytes_written(&w))
 			return
 		}
 		if len(res.lines) <= 1 {

@@ -17,6 +17,7 @@ import proto "../../../../packages/session_wire"
 import rt "../../session_runtime"
 import ss "../../../../packages/state_sync"
 import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 RIG_VIEWERS :: 2
 
@@ -83,9 +84,9 @@ rig_attach :: proc(r: ^Rig) -> int {
 	thread.destroy(th)
 	if o.err.kind != .None do return -1
 	b: [64]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_attach(&w, {id = 1, size = {cols = 80, rows = 24}, caps = transmute(u64)ss.Caps{.Raw_Stream}})
-	tk, err := ipc.client_start(&r.peers[i], proto.MSG_ATTACH, ipc.wire_bytes_written(&w))
+	tk, err := ipc.client_start(&r.peers[i], proto.MSG_ATTACH, codec.wire_bytes_written(&w))
 	for err.kind == .None {
 		rig_pump(r)
 		ev, perr := ipc.client_poll(&r.peers[i], 50 * time.Millisecond)
@@ -135,9 +136,9 @@ rig_deliver :: proc(r: ^Rig, i: int, into: ^terminal.Terminal = nil) -> int {
 // rig_block_sub subscribes or unsubscribes peer i to blocks of session sid.
 rig_block_sub :: proc(r: ^Rig, i: int, sid: u32, enable: bool) -> bool {
 	b: [16]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_block_sub_req(&w, {id = sid, enable = enable})
-	tk, err := ipc.client_start(&r.peers[i], proto.MSG_BLOCK_SUB, ipc.wire_bytes_written(&w))
+	tk, err := ipc.client_start(&r.peers[i], proto.MSG_BLOCK_SUB, codec.wire_bytes_written(&w))
 	for err.kind == .None {
 		rig_pump(r)
 		ev, perr := ipc.client_poll(&r.peers[i], 50 * time.Millisecond)

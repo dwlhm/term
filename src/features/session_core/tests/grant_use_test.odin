@@ -11,6 +11,7 @@ import rt "../../session_runtime"
 import ss "../../../../packages/state_sync"
 import ipc "../../../../packages/ipc"
 import pi "../../../platform/procinfo"
+import codec "../../../../packages/ipc/codec"
 
 @(private = "file")
 _open_viewer :: proc(r: ^Rig) -> (int, ^core.Core_Viewer) {
@@ -55,9 +56,9 @@ test_grant_use_spawn_max :: proc(t: ^testing.T) {
 	spec: proto.Spawn_Msg
 	spec.argv[0], spec.argc, spec.cols, spec.rows = "/bin/true", 1, 80, 24
 	b_sp: [256]u8
-	w_sp := ipc.wire_writer(b_sp[:])
+	w_sp := codec.wire_writer(b_sp[:])
 	proto.enc_spawn(&w_sp, &spec)
-	payload := ipc.wire_bytes_written(&w_sp)
+	payload := codec.wire_bytes_written(&w_sp)
 
 	ok1, code1 := _send_req(&r, &r.peers[i], proto.MSG_CREATE, payload)
 	testing.expect(t, !ok1 && code1 == u8(proto.Fail_Code.Spawn_Failed), "first spawn passed grant check (failed later at spawn runner)")
@@ -79,9 +80,9 @@ test_grant_use_expiry_once :: proc(t: ^testing.T) {
 	v.contract.observe = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, local_only = true}}}
 
 	b_send: [16]u8
-	w_send := ipc.wire_writer(b_send[:])
-	ipc.ww_u32(&w_send, 1)
-	send_payload := ipc.wire_bytes_written(&w_send)
+	w_send := codec.wire_writer(b_send[:])
+	codec.ww_u32(&w_send, 1)
+	send_payload := codec.wire_bytes_written(&w_send)
 
 	ok1, _ := _send_req(&r, &r.peers[i], proto.MSG_SEND, send_payload)
 	testing.expect(t, ok1, "first MSG_SEND allowed under once")
@@ -92,9 +93,9 @@ test_grant_use_expiry_once :: proc(t: ^testing.T) {
 	testing.expect(t, v.used_counts[.Act] == 1, "used_counts[.Act] stays 1 after rejection")
 
 	b_read: [16]u8
-	w_read := ipc.wire_writer(b_read[:])
+	w_read := codec.wire_writer(b_read[:])
 	proto.enc_read_req(&w_read, {id = 1})
-	ok_obs, _ := _send_req(&r, &r.peers[i], proto.MSG_READ, ipc.wire_bytes_written(&w_read))
+	ok_obs, _ := _send_req(&r, &r.peers[i], proto.MSG_READ, codec.wire_bytes_written(&w_read))
 	testing.expect(t, ok_obs, "observe class unaffected by act once expiry")
 	testing.expect(t, v.used_counts[.Observe] == 1, "used_counts[.Observe] is 1")
 }
@@ -109,9 +110,9 @@ test_grant_use_instance_and_reset :: proc(t: ^testing.T) {
 	v.contract.act = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Instance, local_only = true}}}
 
 	b_send: [16]u8
-	w_send := ipc.wire_writer(b_send[:])
-	ipc.ww_u32(&w_send, 1)
-	send_payload := ipc.wire_bytes_written(&w_send)
+	w_send := codec.wire_writer(b_send[:])
+	codec.ww_u32(&w_send, 1)
+	send_payload := codec.wire_bytes_written(&w_send)
 
 	ok1, _ := _send_req(&r, &r.peers[i], proto.MSG_SEND, send_payload)
 	ok2, _ := _send_req(&r, &r.peers[i], proto.MSG_SEND, send_payload)
@@ -140,9 +141,9 @@ test_attach_channel_grant_use :: proc(t: ^testing.T) {
 	v0.contract.observe = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, local_only = true}}}
 
 	b_att: [64]u8
-	w_att := ipc.wire_writer(b_att[:])
+	w_att := codec.wire_writer(b_att[:])
 	proto.enc_attach(&w_att, {id = s.id, size = {cols = 80, rows = 24}, caps = transmute(u64)ss.Caps{.State_Sync, .Semantic_Input}, model = ss.model_pack(ss.MODEL_VERSION)})
-	tk, err := ipc.client_start(&r.peers[i0], proto.MSG_ATTACH, ipc.wire_bytes_written(&w_att))
+	tk, err := ipc.client_start(&r.peers[i0], proto.MSG_ATTACH, codec.wire_bytes_written(&w_att))
 	for err.kind == .None {
 		rig_pump(&r)
 		ev, perr := ipc.client_poll(&r.peers[i0], 50 * time.Millisecond)
@@ -185,9 +186,9 @@ test_attach_channel_duration_expiry :: proc(t: ^testing.T) {
 	v0.contract.observe = {omitted = false, rule = {sessions = {any = true}, expiry = {use_limit = .Unlimited, local_only = true}}}
 
 	b_att: [64]u8
-	w_att := ipc.wire_writer(b_att[:])
+	w_att := codec.wire_writer(b_att[:])
 	proto.enc_attach(&w_att, {id = s.id, size = {cols = 80, rows = 24}, caps = transmute(u64)ss.Caps{.State_Sync, .Semantic_Input}, model = ss.model_pack(ss.MODEL_VERSION)})
-	tk, err := ipc.client_start(&r.peers[i0], proto.MSG_ATTACH, ipc.wire_bytes_written(&w_att))
+	tk, err := ipc.client_start(&r.peers[i0], proto.MSG_ATTACH, codec.wire_bytes_written(&w_att))
 	for err.kind == .None {
 		rig_pump(&r)
 		ev, perr := ipc.client_poll(&r.peers[i0], 50 * time.Millisecond)
@@ -230,9 +231,9 @@ test_grant_uses_are_counted_per_guest_not_per_connection :: proc(t: ^testing.T) 
 	spec: proto.Spawn_Msg
 	spec.argv[0], spec.argc, spec.cols, spec.rows = "/bin/true", 1, 80, 24
 	b: [256]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_spawn(&w, &spec)
-	payload := ipc.wire_bytes_written(&w)
+	payload := codec.wire_bytes_written(&w)
 	_, code1 := _send_req(&r, &r.peers[i], proto.MSG_CREATE, payload)
 	testing.expect(t, code1 != u8(proto.Fail_Code.Forbidden), "the first link spends the guest's one spawn")
 	_, code2 := _send_req(&r, &r.peers[j], proto.MSG_CREATE, payload)

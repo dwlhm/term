@@ -13,6 +13,7 @@ import "core:time"
 import proto "../../../../packages/session_wire"
 import rt "../../session_runtime"
 import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 // A fake holder socket next to the real one: a starting core dials every
 // h.*.sock, so it says HELLO here too. The first frame is kept, then the
@@ -56,8 +57,8 @@ _listen_unix :: proc(path: string) -> posix.FD {
 @(private = "file")
 _whole_frame :: proc(b: []u8) -> bool {
 	if len(b) < 9 do return false
-	r := ipc.wire_reader(b[5:9])
-	return len(b) >= 9 + int(ipc.wr_u32(&r))
+	r := codec.wire_reader(b[5:9])
+	return len(b) >= 9 + int(codec.wr_u32(&r))
 }
 
 // _hello_0_0_2: the core's HELLO to a holder as term sends it today: kind 10,
@@ -66,15 +67,15 @@ _whole_frame :: proc(b: []u8) -> bool {
 _hello_0_0_2 :: proc(buf: []u8) -> []u8 {
 	bb: [64]u8
 	build := rt.build_id(bb[:])
-	w := ipc.wire_writer(buf)
-	ipc.ww_u8(&w, 10)
-	ipc.ww_u32(&w, 0)
-	ipc.ww_u32(&w, u32(4 + 1 + 8 + 4 + len(build)))
-	ipc.ww_u32(&w, 2)
-	ipc.ww_u8(&w, 1)
-	ipc.ww_u64(&w, 0)
-	ipc.ww_str(&w, build)
-	return ipc.wire_bytes_written(&w)
+	w := codec.wire_writer(buf)
+	codec.ww_u8(&w, 10)
+	codec.ww_u32(&w, 0)
+	codec.ww_u32(&w, u32(4 + 1 + 8 + 4 + len(build)))
+	codec.ww_u32(&w, 2)
+	codec.ww_u8(&w, 1)
+	codec.ww_u64(&w, 0)
+	codec.ww_str(&w, build)
+	return codec.wire_bytes_written(&w)
 }
 
 @(private = "file")

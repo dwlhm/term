@@ -5,7 +5,7 @@ package feature_session_core_tests
 import "core:testing"
 import "core:time"
 import proto "../../../../packages/session_wire"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 @(test)
 test_N2_new_cwd :: proc(t: ^testing.T) {
@@ -104,8 +104,8 @@ test_N12_new_immediate_exit :: proc(t: ^testing.T) {
 	cli_send(&conn, proto.MSG_LIST, nil)
 	f, got := cli_answer(&conn, proto.MSG_SESSIONS, 3000)
 	testing.expect(t, got)
-	r := ipc.wire_reader(f.payload)
-	count := ipc.wr_u32(&r)
+	r := codec.wire_reader(f.payload)
+	count := codec.wr_u32(&r)
 	testing.expect(t, count >= 1)
 	row := proto.dec_row(&r)
 	testing.expect_value(t, row.id, id)

@@ -6,7 +6,7 @@ import "core:strings"
 import "core:testing"
 import "core:time"
 import proto "../../../../packages/session_wire"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 @(test)
 test_G1_signal_int_terminates_foreground_job :: proc(t: ^testing.T) {
@@ -29,9 +29,9 @@ test_G1_signal_int_terminates_foreground_job :: proc(t: ^testing.T) {
 
 	// Send SIGINT (2) to foreground job
 	buf: [32]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_signal_req(&w, {id = id, signal = 2})
-	cli_send(&conn, proto.MSG_SESSION_SIGNAL, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_SESSION_SIGNAL, codec.wire_bytes_written(&w))
 	_, got := cli_answer(&conn, proto.MSG_OK, 3000)
 	testing.expect(t, got, "signal accepted")
 
@@ -62,9 +62,9 @@ test_G4_signal_sent_to_entire_foreground_pgrp :: proc(t: ^testing.T) {
 
 	// Send SIGINT to pipeline
 	buf: [32]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_signal_req(&w, {id = id, signal = 2})
-	cli_send(&conn, proto.MSG_SESSION_SIGNAL, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_SESSION_SIGNAL, codec.wire_bytes_written(&w))
 	_, got := cli_answer(&conn, proto.MSG_OK, 3000)
 	testing.expect(t, got)
 
@@ -87,9 +87,9 @@ test_G5_signal_to_exited_session_fails :: proc(t: ^testing.T) {
 	defer cli_close(&conn)
 
 	buf: [32]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_signal_req(&w, {id = id, signal = 15})
-	cli_send(&conn, proto.MSG_SESSION_SIGNAL, ipc.wire_bytes_written(&w))
+	cli_send(&conn, proto.MSG_SESSION_SIGNAL, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn, proto.MSG_FAIL, 3000)
 	testing.expect(t, got)
 	testing.expect_value(t, cli_fail_code(f.payload), proto.Fail_Code.Exited)
@@ -110,9 +110,9 @@ test_G6_signal_during_lease_fails :: proc(t: ^testing.T) {
 
 	// Acquire lease
 	buf: [64]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_lease_req(&w, {id = id, owner = "flow.lua:test"})
-	cli_send(&conn1, proto.MSG_LEASE, ipc.wire_bytes_written(&w))
+	cli_send(&conn1, proto.MSG_LEASE, codec.wire_bytes_written(&w))
 	_, got_lease := cli_answer(&conn1, proto.MSG_OK, 3000)
 	testing.expect(t, got_lease)
 
@@ -121,9 +121,9 @@ test_G6_signal_during_lease_fails :: proc(t: ^testing.T) {
 	testing.expect(t, cli_conn(&conn2))
 	defer cli_close(&conn2)
 
-	w = ipc.wire_writer(buf[:])
+	w = codec.wire_writer(buf[:])
 	proto.enc_signal_req(&w, {id = id, signal = 2})
-	cli_send(&conn2, proto.MSG_SESSION_SIGNAL, ipc.wire_bytes_written(&w))
+	cli_send(&conn2, proto.MSG_SESSION_SIGNAL, codec.wire_bytes_written(&w))
 	f, got := cli_answer(&conn2, proto.MSG_FAIL, 3000)
 	testing.expect(t, got)
 	testing.expect_value(t, cli_fail_code(f.payload), proto.Fail_Code.Busy)

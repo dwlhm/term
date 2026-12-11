@@ -11,6 +11,7 @@ import ss "../../../packages/state_sync"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import hl "../../../packages/headless"
+import codec "../../../packages/ipc/codec"
 
 core_viewer_act :: proc(c: ^Core, req: ^ipc.Request) {
 	m: proto.Act_Request
@@ -36,10 +37,10 @@ core_viewer_act :: proc(c: ^Core, req: ^ipc.Request) {
 	gen := s.gen
 	s.input_gen = gen
 	core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, c.act[:])
-	w := ipc.wire_writer(c.msg)
-	ipc.ww_u32(&w, s.id)
-	ipc.ww_u64(&w, gen)
-	ipc.reply(&c.srv, req^, ipc.wire_bytes_written(&w))
+	w := codec.wire_writer(c.msg)
+	codec.ww_u32(&w, s.id)
+	codec.ww_u64(&w, gen)
+	ipc.reply(&c.srv, req^, codec.wire_bytes_written(&w))
 }
 
 @(private = "file")

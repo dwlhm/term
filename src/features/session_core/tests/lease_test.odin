@@ -9,7 +9,7 @@ import "core:strings"
 import "core:testing"
 import client "../../session_client"
 import proto "../../../../packages/session_wire"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 // Driver: one connection that keeps its lease and collects lease events.
 @(private = "file")
@@ -35,13 +35,13 @@ _call :: proc(d: ^Driver, kind: u8, payload: []u8) -> (answer: u8, code: proto.F
 	for {
 		f, got := cli_frame(&d.conn, 4000)
 		if !got do return
-		r := ipc.wire_reader(f.payload)
+		r := codec.wire_reader(f.payload)
 		switch f.kind {
 		case proto.MSG_LEASE_EVENT: append(&d.events, proto.dec_lease_event(&r))
 		case proto.MSG_OK, proto.MSG_ACT_RESULT: return f.kind, {}
 		case proto.MSG_FAIL:
-			_ = ipc.wr_u32(&r)
-			return f.kind, proto.Fail_Code(ipc.wr_u8(&r))
+			_ = codec.wr_u32(&r)
+			return f.kind, proto.Fail_Code(codec.wr_u8(&r))
 		}
 	}
 }
@@ -56,7 +56,7 @@ _event :: proc(d: ^Driver, kind: proto.Lease_Event_Kind) -> (ev: proto.Lease_Eve
 			return e, true
 		}
 		f := cli_frame(&d.conn, 4000) or_return
-		r := ipc.wire_reader(f.payload)
+		r := codec.wire_reader(f.payload)
 		if f.kind == proto.MSG_LEASE_EVENT do append(&d.events, proto.dec_lease_event(&r))
 	}
 }
@@ -64,36 +64,36 @@ _event :: proc(d: ^Driver, kind: proto.Lease_Event_Kind) -> (ev: proto.Lease_Eve
 @(private = "file")
 _lease :: proc(d: ^Driver, id: u32, owner := "flow.lua:test") -> (u8, proto.Fail_Code) {
 	b: [128]u8
-	w := ipc.wire_writer(b[:])
-	ipc.ww_u32(&w, id); ipc.ww_str(&w, owner)
-	a, code := _call(d, proto.MSG_LEASE, ipc.wire_bytes_written(&w))
+	w := codec.wire_writer(b[:])
+	codec.ww_u32(&w, id); codec.ww_str(&w, owner)
+	a, code := _call(d, proto.MSG_LEASE, codec.wire_bytes_written(&w))
 	return a, code
 }
 
 @(private = "file")
 _release :: proc(d: ^Driver, id: u32, flush: bool) -> u8 {
 	b: [8]u8
-	w := ipc.wire_writer(b[:])
-	ipc.ww_u32(&w, id); ipc.ww_bool(&w, flush)
-	a, _ := _call(d, proto.MSG_LEASE_RELEASE, ipc.wire_bytes_written(&w))
+	w := codec.wire_writer(b[:])
+	codec.ww_u32(&w, id); codec.ww_bool(&w, flush)
+	a, _ := _call(d, proto.MSG_LEASE_RELEASE, codec.wire_bytes_written(&w))
 	return a
 }
 
 @(private = "file")
 _pass :: proc(d: ^Driver, id: u32, pass: bool) -> u8 {
 	b: [8]u8
-	w := ipc.wire_writer(b[:])
-	ipc.ww_u32(&w, id); ipc.ww_bool(&w, pass)
-	a, _ := _call(d, proto.MSG_LEASE_MODE, ipc.wire_bytes_written(&w))
+	w := codec.wire_writer(b[:])
+	codec.ww_u32(&w, id); codec.ww_bool(&w, pass)
+	a, _ := _call(d, proto.MSG_LEASE_MODE, codec.wire_bytes_written(&w))
 	return a
 }
 
 @(private = "file")
 _text :: proc(d: ^Driver, id: u32, text: string) -> (u8, proto.Fail_Code) {
 	b: [256]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_act_text(&w, id, text, false)
-	a, code := _call(d, proto.MSG_ACT, ipc.wire_bytes_written(&w))
+	a, code := _call(d, proto.MSG_ACT, codec.wire_bytes_written(&w))
 	return a, code
 }
 
@@ -156,8 +156,8 @@ test_lease_owner_drives_and_others_are_refused :: proc(t: ^testing.T) {
 @(private = "file")
 _id_and :: proc(id: u32, rest: string) -> []u8 {
 	out := make([]u8, 4 + len(rest), context.temp_allocator)
-	w := ipc.wire_writer(out)
-	ipc.ww_u32(&w, id)
+	w := codec.wire_writer(out)
+	codec.ww_u32(&w, id)
 	copy(out[4:], rest)
 	return out
 }

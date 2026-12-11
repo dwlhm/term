@@ -9,7 +9,7 @@ import "core:testing"
 import "core:time"
 import session "../../session"
 import proto "../../../../packages/session_wire"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 FLOOD_BYTES :: 16 << 20
 FLOOD_CHUNK :: 64 << 10
@@ -36,8 +36,8 @@ _rows_running :: proc(want: int) -> bool {
 	cli_send(&conn, proto.MSG_LIST, nil)
 	f, got := cli_answer(&conn, proto.MSG_SESSIONS, 3000)
 	if !got do return false
-	r := ipc.wire_reader(f.payload)
-	n := int(ipc.wr_u32(&r))
+	r := codec.wire_reader(f.payload)
+	n := int(codec.wr_u32(&r))
 	if n != want do return false
 	for _ in 0..<n {
 		row := proto.dec_row(&r)

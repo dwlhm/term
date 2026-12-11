@@ -13,6 +13,7 @@ import "core:time"
 import holder ".."
 import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 Fixture :: struct {
 	dir:      string,
@@ -190,15 +191,15 @@ client_spawn :: proc(c: ^Client, id: u32, argv: []string, cols: u16 = 80, rows: 
 	m.envc = len(env)
 	m.cols, m.rows = cols, rows
 	buf: [4096]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_spawn(&w, &m)
-	client_send(c, proto.MSG_SPAWN, id, ipc.wire_bytes_written(&w))
+	client_send(c, proto.MSG_SPAWN, id, codec.wire_bytes_written(&w))
 }
 
 client_signal :: proc(c: ^Client, id: u32, sig: posix.Signal) {
 	b: [4]u8
-	w := ipc.wire_writer(b[:])
-	ipc.ww_i32(&w, i32(sig))
+	w := codec.wire_writer(b[:])
+	codec.ww_i32(&w, i32(sig))
 	client_send(c, proto.MSG_SIGNAL, id, b[:])
 }
 
@@ -208,6 +209,6 @@ client_goodbye :: proc(c: ^Client, g: proto.Goodbye) {
 }
 
 rec_u32 :: proc(r: Rec) -> u32 {
-	rd := ipc.wire_reader(r.data)
-	return ipc.wr_u32(&rd)
+	rd := codec.wire_reader(r.data)
+	return codec.wr_u32(&rd)
 }

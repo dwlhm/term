@@ -7,7 +7,7 @@ package state_sync_wire
 // only add kinds and tail fields. Decoding reuses packages/ipc's Wire_Reader;
 // the writer grows its buffer because a frame's size is not known up front.
 
-import ipc "../../ipc"
+import codec "../../ipc/codec"
 
 Writer :: struct {
 	buf: ^[dynamic]u8,
@@ -51,10 +51,10 @@ Record :: struct {
 
 // next_record takes the next record off r; ok = false at the end or when the
 // message is cut short (then r.ok is false too).
-next_record :: proc(r: ^ipc.Wire_Reader) -> (rec: Record, ok: bool) {
+next_record :: proc(r: ^codec.Wire_Reader) -> (rec: Record, ok: bool) {
 	if r.off >= len(r.buf) do return {}, false
-	rec.kind = ipc.wr_u8(r)
-	n := int(ipc.wr_u32(r))
+	rec.kind = codec.wr_u8(r)
+	n := int(codec.wr_u32(r))
 	if !r.ok || n > len(r.buf) - r.off {
 		r.ok = false
 		return {}, false

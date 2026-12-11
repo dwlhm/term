@@ -6,15 +6,15 @@ package feature_holder_tests
 
 import "core:testing"
 import proto "../../../../packages/session_wire"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 @(private = "file")
 _proc_info_count :: proc(c: ^Client, id: u32) -> (n: int, last: proto.Proc_Info_Msg) {
 	for r in c.log {
 		if r.kind != proto.MSG_PROC_INFO || r.channel != id do continue
-		rd := ipc.wire_reader(r.data)
+		rd := codec.wire_reader(r.data)
 		info := proto.dec_proc_info(&rd)
-		if ipc.wr_done(&rd) {
+		if codec.wr_done(&rd) {
 			n += 1
 			last = info
 		}

@@ -5,29 +5,29 @@ package session_wire_tests
 
 import "core:testing"
 import proto "../"
-import ipc "../../ipc"
+import codec "../../ipc/codec"
 
 @(private = "file")
 _write_snapshot :: proc(buf: []u8) -> []u8 {
-	w := ipc.wire_writer(buf)
+	w := codec.wire_writer(buf)
 	proto.enc_snapshot_head(&w, {id = 7, gen = 42, cols = 80, rows = 2, top_line = 100, title = "T", process = "sh", prompt_state = .Input, status_state = 2, status_msg = "busy", input_gen = 11, prompt_gen = 22, status_gen = 33, state = .Running, source = .Osc7501, suspect = false, finish_seq = 1, finish_status = .Error})
-	ipc.ww_u32(&w, 1)
+	codec.ww_u32(&w, 1)
 	proto.enc_snap_row(&w, 99, true, false, {{cells = 3, text = "old"}})
-	ipc.ww_u32(&w, 2)
+	codec.ww_u32(&w, 2)
 	style := proto.Snap_Style{fg = 1, has_bg_rgb = true, bg_rgb = {1, 2, 3}, style = 1, underline = 3, link = 5}
 	proto.enc_snap_row(&w, 100, false, true, {{cells = 2, text = "ab"}, {cells = 4, style = style, text = "漢字"}})
 	proto.enc_snap_row(&w, 101, false, false, nil)
-	ipc.ww_u32(&w, 1)
+	codec.ww_u32(&w, 1)
 	proto.enc_snap_link(&w, {5, "https://x.test"})
-	return ipc.wire_bytes_written(&w)
+	return codec.wire_bytes_written(&w)
 }
 
 @(test)
 test_snapshot_roundtrip :: proc(t: ^testing.T) {
 	buf: [1024]u8
-	r := ipc.wire_reader(_write_snapshot(buf[:]))
+	r := codec.wire_reader(_write_snapshot(buf[:]))
 	m := proto.dec_snapshot(&r, context.temp_allocator)
-	testing.expect(t, ipc.wr_done(&r))
+	testing.expect(t, codec.wr_done(&r))
 	testing.expect(t, m.id == 7 && m.gen == 42 && m.top_line == 100 && m.prompt_state == .Input)
 	testing.expect(t, m.input_gen == 11 && m.prompt_gen == 22 && m.status_gen == 33, "generational tracking fields match")
 	testing.expect(t, m.state == .Running && m.source == .Osc7501 && !m.suspect && m.finish_seq == 1 && m.finish_status == .Error && !m.has_finish_code)
@@ -47,15 +47,15 @@ test_snapshot_rejects_hostile_counts :: proc(t: ^testing.T) {
 	payload := _write_snapshot(buf[:])
 	// Every truncation fails cleanly.
 	for n in 0 ..< len(payload) {
-		r := ipc.wire_reader(payload[:n])
+		r := codec.wire_reader(payload[:n])
 		_ = proto.dec_snapshot(&r, context.temp_allocator)
-		testing.expect(t, !ipc.wr_done(&r))
+		testing.expect(t, !codec.wr_done(&r))
 	}
 	// A history count of 2^32-1 rows in a short payload never allocates them.
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_snapshot_head(&w, {state = .Prompt, source = .Pgrp})
-	ipc.ww_u32(&w, max(u32))
-	r := ipc.wire_reader(ipc.wire_bytes_written(&w))
+	codec.ww_u32(&w, max(u32))
+	r := codec.wire_reader(codec.wire_bytes_written(&w))
 	m := proto.dec_snapshot(&r, context.temp_allocator)
 	testing.expect(t, !r.ok && len(m.history) == 0)
 }
@@ -63,14 +63,14 @@ test_snapshot_rejects_hostile_counts :: proc(t: ^testing.T) {
 @(test)
 test_settle_roundtrip :: proc(t: ^testing.T) {
 	buf: [64]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 	proto.enc_settle_req(&w, {id = 3, since = 9, quiet_ms = 50, timeout_ms = 1000})
-	r := ipc.wire_reader(ipc.wire_bytes_written(&w))
+	r := codec.wire_reader(codec.wire_bytes_written(&w))
 	req := proto.dec_settle_req(&r)
-	testing.expect(t, ipc.wr_done(&r) && req == {id = 3, since = 9, quiet_ms = 50, timeout_ms = 1000})
-	w = ipc.wire_writer(buf[:])
+	testing.expect(t, codec.wr_done(&r) && req == {id = 3, since = 9, quiet_ms = 50, timeout_ms = 1000})
+	w = codec.wire_writer(buf[:])
 	proto.enc_settle_result(&w, {id = 3, gen = 11, exited = true, exit_code = -1})
-	r = ipc.wire_reader(ipc.wire_bytes_written(&w))
+	r = codec.wire_reader(codec.wire_bytes_written(&w))
 	res := proto.dec_settle_result(&r)
-	testing.expect(t, ipc.wr_done(&r) && res == {id = 3, gen = 11, exited = true, exit_code = -1})
+	testing.expect(t, codec.wr_done(&r) && res == {id = 3, gen = 11, exited = true, exit_code = -1})
 }

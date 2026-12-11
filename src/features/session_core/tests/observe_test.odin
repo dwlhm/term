@@ -6,29 +6,29 @@ import "core:strings"
 import "core:testing"
 import "core:time"
 import proto "../../../../packages/session_wire"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 cli_observe :: proc(id: u32, lines: u32 = 0) -> (res: proto.Observe_Result, ok: bool, code: proto.Fail_Code) {
 	conn: Cli
 	if !cli_conn(&conn) do return
 	defer cli_close(&conn)
 	b: [8]u8
-	w := ipc.wire_writer(b[:])
-	ipc.ww_u32(&w, id)
-	ipc.ww_u32(&w, lines)
+	w := codec.wire_writer(b[:])
+	codec.ww_u32(&w, id)
+	codec.ww_u32(&w, lines)
 	cli_send(&conn, proto.MSG_OBSERVE, b[:])
 	for {
 		f, got := cli_frame(&conn, 4000)
 		if !got do return
 		if f.kind == proto.MSG_OBSERVE_RESULT {
-			r := ipc.wire_reader(f.payload)
+			r := codec.wire_reader(f.payload)
 			res = proto.dec_observe_result(&r)
 			return res, r.ok, {}
 		}
 		if f.kind == proto.MSG_FAIL {
-			r := ipc.wire_reader(f.payload)
-			_ = ipc.wr_u32(&r)
-			return {}, false, proto.Fail_Code(ipc.wr_u8(&r))
+			r := codec.wire_reader(f.payload)
+			_ = codec.wr_u32(&r)
+			return {}, false, proto.Fail_Code(codec.wr_u8(&r))
 		}
 	}
 }

@@ -2,13 +2,13 @@ package session_wire_tests
 
 import "core:strings"
 import "core:testing"
-import ipc "../../ipc"
 import proto ".."
+import codec "../../ipc/codec"
 
 @test
 test_session_row_codec_command_roundtrip :: proc(t: ^testing.T) {
 	buf: [1024]u8
-	w := ipc.wire_writer(buf[:])
+	w := codec.wire_writer(buf[:])
 
 	orig := proto.Session_Row{
 		id       = 42,
@@ -22,9 +22,9 @@ test_session_row_codec_command_roundtrip :: proc(t: ^testing.T) {
 	proto.enc_row(&w, orig)
 	testing.expect(t, w.ok, "enc_row succeeds")
 
-	r := ipc.wire_reader(ipc.wire_bytes_written(&w))
+	r := codec.wire_reader(codec.wire_bytes_written(&w))
 	got := proto.dec_row(&r)
-	testing.expect(t, ipc.wr_done(&r), "dec_row completes")
+	testing.expect(t, codec.wr_done(&r), "dec_row completes")
 	testing.expect_value(t, got.id, orig.id)
 	testing.expect_value(t, got.state, orig.state)
 	testing.expect_value(t, got.process, orig.process)
@@ -33,13 +33,13 @@ test_session_row_codec_command_roundtrip :: proc(t: ^testing.T) {
 	testing.expect_value(t, got.title, orig.title)
 
 	// Empty command roundtrip
-	w_empty := ipc.wire_writer(buf[:])
+	w_empty := codec.wire_writer(buf[:])
 	empty_row := orig
 	empty_row.command = ""
 	proto.enc_row(&w_empty, empty_row)
-	r_empty := ipc.wire_reader(ipc.wire_bytes_written(&w_empty))
+	r_empty := codec.wire_reader(codec.wire_bytes_written(&w_empty))
 	got_empty := proto.dec_row(&r_empty)
-	testing.expect(t, ipc.wr_done(&r_empty))
+	testing.expect(t, codec.wr_done(&r_empty))
 	testing.expect_value(t, got_empty.command, "")
 }
 

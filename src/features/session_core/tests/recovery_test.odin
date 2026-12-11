@@ -9,7 +9,7 @@ import client "../../session_client"
 import session "../../session"
 import proto "../../../../packages/session_wire"
 import rt "../../session_runtime"
-import ipc "../../../../packages/ipc"
+import codec "../../../../packages/ipc/codec"
 
 @(test)
 test_core_restart_restores_screen :: proc(t: ^testing.T) {
@@ -73,7 +73,7 @@ hostile_link :: proc(hello: bool, ver: u32 = 0) -> (fd: posix.FD, ok: bool) {
 	if fd = _raw_connect(sock); fd < 0 do return -1, false
 	if !hello do return fd, true
 	hb: [9 + 64]u8
-	w := ipc.wire_writer(hb[9:])
+	w := codec.wire_writer(hb[9:])
 	v := proto.SESSION_VERSION
 	v_u32 := ver if ver != 0 else (u32(v.major) << 16 | u32(v.minor) << 8 | u32(v.patch))
 	proto.enc_hello(&w, {version = v_u32, role = .Viewer, build = "hostile"})
@@ -157,8 +157,8 @@ hostile_refused :: proc() -> bool {
 	for off := 0; off + 9 <= n; {
 		kind, _, length, valid := _raw_parse_header(in_buf[off:n])
 		if !valid || off + 9 + length > n do break
-		r := ipc.wire_reader(in_buf[off + 9:][:length])
-		if kind == proto.MSG_FAIL do return !closed && ipc.wr_u32(&r) == 9 && proto.Fail_Code(ipc.wr_u8(&r)) == .Bad_Request
+		r := codec.wire_reader(in_buf[off + 9:][:length])
+		if kind == proto.MSG_FAIL do return !closed && codec.wr_u32(&r) == 9 && proto.Fail_Code(codec.wr_u8(&r)) == .Bad_Request
 		off += 9 + length
 	}
 	return false

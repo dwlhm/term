@@ -12,6 +12,7 @@ import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import ssb "../../../packages/state_sync/build"
 import hl "../../../packages/headless"
+import codec "../../../packages/ipc/codec"
 
 core_viewer_snapshot :: proc(c: ^Core, req: ^ipc.Request) {
 	m: proto.Snapshot_Request
@@ -25,10 +26,10 @@ core_viewer_snapshot :: proc(c: ^Core, req: ^ipc.Request) {
 	// A screen that does not fit with its history is sent with less of it.
 	history := min(int(m.history), proto.SNAPSHOT_HISTORY_MAX)
 	for {
-		w := ipc.wire_writer(c.msg)
+		w := codec.wire_writer(c.msg)
 		_snap_write(c, s, &w, m.since, history)
 		if w.ok {
-			ipc.reply(&c.srv, req^, ipc.wire_bytes_written(&w))
+			ipc.reply(&c.srv, req^, codec.wire_bytes_written(&w))
 			return
 		}
 		if history == 0 {
@@ -40,7 +41,7 @@ core_viewer_snapshot :: proc(c: ^Core, req: ^ipc.Request) {
 }
 
 @(private)
-_snap_write :: proc(c: ^Core, s: ^Core_Session, w: ^ipc.Wire_Writer, since: i64, history: int) {
+_snap_write :: proc(c: ^Core, s: ^Core_Session, w: ^codec.Wire_Writer, since: i64, history: int) {
 	t := &s.sess.term
 	g := &t.grid
 	first := -g.history_count
@@ -51,11 +52,11 @@ _snap_write :: proc(c: ^Core, s: ^Core_Session, w: ^ipc.Wire_Writer, since: i64,
 	head.history_truncated = from > first
 	proto.enc_snapshot_head(w, head)
 	clear(&c.snap_links)
-	ipc.ww_u32(w, u32(max(0, -from)))
+	codec.ww_u32(w, u32(max(0, -from)))
 	for row in from ..< 0 do _snap_row(c, t, w, row)
-	ipc.ww_u32(w, u32(g.row_count))
+	codec.ww_u32(w, u32(g.row_count))
 	for row in 0 ..< g.row_count do _snap_row(c, t, w, row)
-	ipc.ww_u32(w, u32(len(c.snap_links)))
+	codec.ww_u32(w, u32(len(c.snap_links)))
 	for id in c.snap_links {
 		proto.enc_snap_link(w, {id, extension.hyperlinks_uri(&t.hyperlinks, id)})
 	}
@@ -104,7 +105,7 @@ _snap_head :: proc(s: ^Core_Session) -> proto.Snapshot {
 // _snap_row encodes one row as style runs, from the same extraction frames use
 // (state_sync/build, SS39).
 @(private = "file")
-_snap_row :: proc(c: ^Core, t: ^terminal.Terminal, w: ^ipc.Wire_Writer, row: int) {
+_snap_row :: proc(c: ^Core, t: ^terminal.Terminal, w: ^codec.Wire_Writer, row: int) {
 	g := &t.grid
 	gr := grid.grid_get_row(g, row)
 	if gr == nil do return

@@ -8,6 +8,7 @@ import "core:sys/posix"
 import "core:testing"
 import "core:time"
 import ipc "../"
+import codec "../codec"
 
 // _echo_and_tell answers PING, then sends a notice the client never takes.
 @(private = "file")
@@ -55,8 +56,8 @@ test_P50_a_released_client_is_spoken_on_by_its_new_owner :: proc(t: ^testing.T) 
 		f, ok := raw_frame(fd, buf[:], 2000)
 		if !testing.expect(t, ok, "a frame came") do return
 		if f.kind == TEST_CHANGED do continue // a notice that came after the release
-		r := ipc.wire_reader(f.body)
-		req, v := ipc.wr_u32(&r), ipc.wr_u32(&r)
+		r := codec.wire_reader(f.body)
+		req, v := codec.wr_u32(&r), codec.wr_u32(&r)
 		testing.expectf(t, f.kind == TEST_PONG && req == 100 && v == 42, "PONG to the new owner: kind %d req %d v %d", f.kind, req, v)
 		break
 	}

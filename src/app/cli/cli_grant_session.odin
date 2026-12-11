@@ -10,7 +10,7 @@ import "core:strings"
 import "core:sys/posix"
 import program "../../features/program"
 import proto "../../../packages/session_wire"
-import plat_ipc "../../../packages/ipc"
+import codec "../../../packages/ipc/codec"
 
 Grant_Session_List :: proc(data: rawptr) -> (ids: []u32, code: int)
 
@@ -232,8 +232,8 @@ _grant_core_sessions :: proc(data: rawptr) -> (ids: []u32, code: int) {
 	_ = data
 	body, call_code := app_agent_call(proto.MSG_LIST, nil)
 	if call_code != 0 do return nil, EXIT_ERROR
-	r := plat_ipc.wire_reader(body)
-	n := int(plat_ipc.wr_u32(&r))
+	r := codec.wire_reader(body)
+	n := int(codec.wr_u32(&r))
 	if !r.ok || n < 0 || n > 4096 do return nil, EXIT_ERROR
 	ids = make([]u32, n, context.temp_allocator)
 	for i in 0 ..< n {

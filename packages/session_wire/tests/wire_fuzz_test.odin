@@ -12,6 +12,7 @@ import "core:mem"
 import "core:mem/virtual"
 import "core:testing"
 import ipc "../../ipc"
+import codec "../../ipc/codec"
 
 FUZZ_SEED          :: u64(0x5eed_0002)
 FUZZ_SAMPLES       :: 32
@@ -63,8 +64,8 @@ law_total :: proc(v: ^Visit, name: string, seed: u64, frame: []u8, dec: Decoder(
 	for off in 0 ..< len(frame) - size_of(u32) + 1 {
 		for big in OVERSIZE {
 			copy(mutant, frame)
-			w := ipc.wire_writer(mutant[off:])
-			ipc.ww_u32(&w, big)
+			w := codec.wire_writer(mutant[off:])
+			codec.ww_u32(&w, big)
 			_decode_once(v, name, seed, mutant, dec)
 		}
 	}
@@ -83,7 +84,7 @@ _decode_once :: proc(v: ^Visit, name: string, seed: u64, frame: []u8, dec: Decod
 	before := v.track.total_memory_allocated
 	{
 		context.allocator, context.temp_allocator = tracked, tracked
-		r := ipc.wire_reader(frame)
+		r := codec.wire_reader(frame)
 		_ = kind_decode(dec, &r, tracked)
 	}
 	used := v.track.total_memory_allocated - before

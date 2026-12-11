@@ -9,6 +9,7 @@ import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import hl "../../../packages/headless"
 import vt_media "../../../packages/vt_media"
+import codec "../../../packages/ipc/codec"
 
 core_session_find :: proc(c: ^Core, id: u32) -> ^Core_Session {
 	for &s in c.sessions do if s.used && s.id == id do return &s
@@ -57,9 +58,9 @@ core_session_resize :: proc(c: ^Core, s: ^Core_Session, size: proto.Size_Msg) {
 _holder_resize :: proc(c: ^Core, s: ^Core_Session, size: proto.Size_Msg) {
 	if s.exited do return
 	b: [8]u8
-	w := ipc.wire_writer(b[:])
+	w := codec.wire_writer(b[:])
 	proto.enc_size(&w, size)
-	core_holder_send(c, s.holder, proto.MSG_RESIZE, s.id, ipc.wire_bytes_written(&w))
+	core_holder_send(c, s.holder, proto.MSG_RESIZE, s.id, codec.wire_bytes_written(&w))
 }
 
 // core_session_create asks the current holder to start spec as a new session.
@@ -71,7 +72,7 @@ core_session_create :: proc(c: ^Core, spec_payload: []u8, size: proto.Size_Msg) 
 	if s == nil do return nil
 	core_state_forget(c, s.id) // a session no holder handed back left its id free
 	c.state_dirty = true
-	r := ipc.wire_reader(spec_payload)
+	r := codec.wire_reader(spec_payload)
 	spec: proto.Spawn_Msg
 	proto.dec_spawn(&r, &spec)
 	if r.ok {
@@ -255,8 +256,8 @@ core_session_free :: proc(c: ^Core, s: ^Core_Session) {
 @(private)
 _i32_bytes :: proc(v: i32) -> [4]u8 {
 	b: [4]u8
-	w := ipc.wire_writer(b[:])
-	ipc.ww_i32(&w, v)
+	w := codec.wire_writer(b[:])
+	codec.ww_i32(&w, v)
 	return b
 }
 
