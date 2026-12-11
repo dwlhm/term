@@ -7,7 +7,7 @@ import "core:sys/posix"
 import byte_ring "../../core/byte_ring"
 import proto "../session_proto"
 import ipc "../../../packages/ipc"
-import pty "../../platform/pty"
+import pty "../../../packages/pty"
 
 // _core_message returns false for a malformed or unknown request.
 _core_message :: proc(h: ^Holder, f: ipc.Link_Frame, now: i64) -> bool {

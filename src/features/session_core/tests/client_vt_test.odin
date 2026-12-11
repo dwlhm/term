@@ -15,7 +15,7 @@ import client_vt "../../client_vt"
 import proto "../../session_proto"
 import api "../../session_api"
 import terminal "../../../../packages/vt"
-import pty "../../../platform/pty"
+import pty "../../../../packages/pty"
 import ipc "../../../../packages/ipc"
 
 @(private = "file")

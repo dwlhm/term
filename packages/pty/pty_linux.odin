@@ -1,5 +1,6 @@
 #+build linux
-package platform_pty
+#+private
+package pty
 
 import "core:c"
 import "core:sync"

@@ -11,7 +11,7 @@ package conformance
 //   UAX #11 East Asian Width — https://www.unicode.org/reports/tr11/
 //
 // The spawn environment (TERM, COLORTERM, TERM_PROGRAM) is not reachable from
-// a Ctx: src/platform/pty/tests/pty_raw_test.odin checks it where it is built.
+// a Ctx: src/features/holder/tests/holder_env_test.odin checks it where it is built.
 
 import "core:fmt"
 import "core:strings"

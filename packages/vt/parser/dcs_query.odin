@@ -9,7 +9,7 @@ package terminal_parser
 import "core:strconv"
 import cell "../cell"
 
-// TERMCAP_TERM_NAME is the TERM Term advertises (src/platform/pty/pty_env.odin
+// TERMCAP_TERM_NAME is the TERM Term advertises (src/features/holder/holder_env.odin
 // TERM_ENV); XTGETTCAP TN/name answers it, as xterm answers its term_name.
 TERMCAP_TERM_NAME :: "xterm-256color"
 

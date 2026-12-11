@@ -8,7 +8,7 @@ import "core:encoding/json"
 import "core:fmt"
 import "core:os"
 import "core:strings"
-import pty "../../platform/pty"
+import pty "../../../packages/pty"
 
 Shell_Kind :: enum u8 {
 	None,

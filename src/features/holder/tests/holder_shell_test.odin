@@ -7,7 +7,7 @@ import "core:sys/posix"
 import "core:testing"
 import holder "../"
 import proto "../../session_proto"
-import pty "../../../platform/pty"
+import pty "../../../../packages/pty"
 
 @(private = "file")
 _env_last :: proc(env: []string, key: string) -> (string, bool) {

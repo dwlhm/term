@@ -78,7 +78,7 @@ rqss :: proc(c: ^Ctx, setting, want: string) -> bool {
 	return expect_reply(c, q, strings.concatenate({"\x1bP1$r", want, setting, "\x1b\\"}, context.temp_allocator))
 }
 
-// TERM Term advertises (src/platform/pty/pty_env.odin TERM_ENV): the name
+// TERM Term advertises (src/features/holder/holder_env.odin TERM_ENV): the name
 // XTGETTCAP TN answers and whose terminfo the other answers extend.
 @(private = "file")
 TERM_NAME :: "xterm-256color"

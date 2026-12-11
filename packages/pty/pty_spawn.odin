@@ -1,13 +1,40 @@
-package platform_pty
+package pty
 
-// fd-level PTY primitives for the holder process (the only owner of PTYs):
-// spawn a program on a fresh PTY, resize it, describe its foreground process,
-// hang it up. No thread, no ring: the holder polls the master itself.
+// fd-level PTY primitives: spawn a program on a fresh PTY, resize it, signal
+// and describe its foreground job, hang it up.
 
 import "core:c"
-import "core:os"
 import "core:strings"
 import posix "core:sys/posix"
+
+// The program when Pty_Config.shell is empty and env has no SHELL.
+FALLBACK_SHELL :: "/bin/sh"
+
+// What a bare program name is searched on when env has no PATH.
+FALLBACK_PATH :: "/usr/bin:/bin"
+
+// What the child exits with when execve fails (no such program, not runnable).
+EXEC_FAILED_STATUS :: 127
+
+// The argument that makes the default shell a login shell.
+LOGIN_SHELL_ARG :: "-l"
+
+// The size a PTY reports for a cell when the caller gives no pixel size.
+@(private = "file")
+DEFAULT_CELL_WIDTH_PX :: 10
+@(private = "file")
+DEFAULT_CELL_HEIGHT_PX :: 20
+
+// The child resets signals 1..<CLASSIC_SIGNAL_END to their default action.
+@(private = "file")
+CLASSIC_SIGNAL_END :: 32
+
+// The child closes every fd from FIRST_PRIVATE_FD up to INHERITED_FD_END:
+// fds 0-2 are the PTY.
+@(private = "file")
+FIRST_PRIVATE_FD :: posix.STDERR_FILENO + 1
+@(private = "file")
+INHERITED_FD_END :: 1024
 
 // fd flag helpers go through core:sys/posix on purpose: a second foreign
 // `fcntl` declaration with a different signature makes -o:speed builds panic
@@ -22,33 +49,41 @@ _fd_set_nonblocking :: proc(fd: posix.FD) {
 	if flags := posix.fcntl(fd, .GETFL); flags >= 0 do posix.fcntl(fd, .SETFL, flags | c.int(posix.O_NONBLOCK))
 }
 
+// The longest slave device path _pty_open keeps (with its NUL).
+@(private)
+SLAVE_PATH_MAX :: 128
+
+@(private)
 _Pty_Pair :: struct {
 	master:     posix.FD,
 	slave:      posix.FD,
-	slave_path: [128]u8,
+	slave_path: [SLAVE_PATH_MAX]u8,
 }
 
+@(private = "file")
 _winsize :: proc(cols, rows, xpixel, ypixel: int) -> Winsize {
 	return Winsize{
 		ws_row    = c.ushort(rows),
 		ws_col    = c.ushort(cols),
-		ws_xpixel = c.ushort(xpixel if xpixel > 0 else cols * 10),
-		ws_ypixel = c.ushort(ypixel if ypixel > 0 else rows * 20),
+		ws_xpixel = c.ushort(xpixel if xpixel > 0 else cols * DEFAULT_CELL_WIDTH_PX),
+		ws_ypixel = c.ushort(ypixel if ypixel > 0 else rows * DEFAULT_CELL_HEIGHT_PX),
 	}
 }
 
-// pty_spawn_raw forks cfg's program on a new PTY. The master is
+// pty_spawn_raw forks cfg's program on a new PTY with cfg.env as its whole
+// environment (.Invalid_Env when an entry is not KEY=value). The master is
 // O_NONBLOCK|FD_CLOEXEC and owned by the caller (release with pty_hangup).
 // Every allocation happens in the parent before fork: the child only execs.
 // It returns once the child leads its own session on the PTY with default
 // signal dispositions, so a signal sent right away (pty_signal) reaches it.
 // Before, kill(-pid) found no such group yet and the signal was lost.
-pty_spawn_raw :: proc(cfg: Pty_Config, extra_env: []string) -> (master_fd: i32, pid: i32, err: Pty_Error) {
+pty_spawn_raw :: proc(cfg: Pty_Config) -> (master_fd: i32, pid: i32, err: Pty_Error) {
+	for entry in cfg.env do if strings.index_byte(entry, '=') <= 0 do return -1, -1, .Invalid_Env
+	envp := _exec_env(cfg.env)
+	defer _free_cstrings(envp)
 	argv := _exec_argv(cfg)
 	defer _free_cstrings(argv)
-	envp := _exec_env(extra_env, cfg.clean_env)
-	defer _free_cstrings(envp)
-	exe := _exec_path(string(argv[0]), envp, cfg.cwd)
+	exe := _exec_path(string(argv[0]), cfg.env, cfg.cwd)
 	defer delete(exe)
 	cwd := strings.clone_to_cstring(cfg.cwd) if len(cfg.cwd) > 0 else nil
 	defer delete(cwd)
@@ -67,8 +102,8 @@ pty_spawn_raw :: proc(cfg: Pty_Config, extra_env: []string) -> (master_fd: i32, 
 		posix.close(pair.slave)
 		return -1, -1, .Fork_Failed
 	}
-	if exec_pipe[1] < 3 { // the child's dup2 onto 0-2 must not take it
-		high := posix.FD(posix.fcntl(exec_pipe[1], .DUPFD, c.int(3)))
+	if exec_pipe[1] < FIRST_PRIVATE_FD { // the child's dup2 onto 0-2 must not take it
+		high := posix.FD(posix.fcntl(exec_pipe[1], .DUPFD, c.int(FIRST_PRIVATE_FD)))
 		posix.close(exec_pipe[1])
 		exec_pipe[1] = high
 	}
@@ -100,8 +135,8 @@ _child_exec :: proc(pair: ^_Pty_Pair, ws: ^Winsize, cwd, exe: cstring, argv, env
 	empty: posix.sigset_t
 	posix.sigemptyset(&empty)
 	posix.sigprocmask(.SETMASK, &empty, nil)
-	// Ignored dispositions survive exec (the holder ignores SIGPIPE).
-	for sig in 1..<32 {
+	// Ignored dispositions survive exec (the caller may ignore SIGPIPE).
+	for sig in 1..<CLASSIC_SIGNAL_END {
 		s := posix.Signal(sig)
 		if s != .SIGKILL && s != .SIGSTOP do posix.signal(s, auto_cast posix.SIG_DFL)
 	}
@@ -109,37 +144,37 @@ _child_exec :: proc(pair: ^_Pty_Pair, ws: ^Winsize, cwd, exe: cstring, argv, env
 	_child_attach_tty(pair, ws)
 	b: u8 = 1
 	for posix.write(ready, &b, 1) < 0 && posix.errno() == .EINTR {}
-	for fd in 3..<1024 do posix.close(posix.FD(fd))
+	for fd in FIRST_PRIVATE_FD..<INHERITED_FD_END do posix.close(posix.FD(fd))
 	if cwd != nil do posix.chdir(cwd)
 	posix.execve(exe, raw_data(argv), raw_data(envp))
-	posix._exit(127)
+	posix._exit(EXEC_FAILED_STATUS)
 }
 
-// argv = [program, args...] exactly as given; no program → $SHELL (else
-// /bin/sh) as a login shell ("-l"). A caller that wants a named shell to be a
-// login shell passes "-l" itself.
+// argv = [program, args...] exactly as given; no program → env's SHELL (else
+// FALLBACK_SHELL) as a login shell (LOGIN_SHELL_ARG). A caller that wants a
+// named shell to be a login shell passes LOGIN_SHELL_ARG itself.
 @(private = "file")
 _exec_argv :: proc(cfg: Pty_Config) -> []cstring {
 	prog, login := cfg.shell, len(cfg.shell) == 0
-	if login do prog = os.get_env("SHELL", context.temp_allocator)
-	if len(prog) == 0 do prog = "/bin/sh"
+	if login do prog = _env_value(cfg.env, "SHELL")
+	if len(prog) == 0 do prog = FALLBACK_SHELL
 	args := len(cfg.argv) + (1 if login else 0)
 	out := make([]cstring, args + 2) // program, args, nil
 	out[0] = strings.clone_to_cstring(prog)
-	if login do out[1] = strings.clone_to_cstring("-l")
+	if login do out[1] = strings.clone_to_cstring(LOGIN_SHELL_ARG)
 	for arg, i in cfg.argv do out[i + 1 + (1 if login else 0)] = strings.clone_to_cstring(arg)
 	return out
 }
 
 // _exec_path resolves a bare program name against the PATH the child runs with
-// (envp), as execvp would: execve takes only a path. Relative PATH entries
-// count from the child's cwd. A name that is found nowhere stays as given, so
-// execve fails and the child exits 127.
+// (env's, else FALLBACK_PATH), as execvp would: execve takes only a path.
+// Relative PATH entries count from the child's cwd. A name that is found
+// nowhere stays as given, so execve fails (EXEC_FAILED_STATUS).
 @(private = "file")
-_exec_path :: proc(prog: string, envp: []cstring, cwd: string) -> cstring {
+_exec_path :: proc(prog: string, env: []string, cwd: string) -> cstring {
 	if len(prog) == 0 || strings.index_byte(prog, '/') >= 0 do return strings.clone_to_cstring(prog)
-	search := "/usr/bin:/bin"
-	for e in envp do if e != nil && strings.has_prefix(string(e), "PATH=") do search = string(e)[5:]
+	search := _env_value(env, "PATH")
+	if len(search) == 0 do search = FALLBACK_PATH
 	for dir in strings.split_iterator(&search, ":") {
 		base := dir if len(dir) > 0 else "."
 		if base[0] != '/' && len(cwd) > 0 do base = strings.concatenate({cwd, "/", base}, context.temp_allocator)
@@ -149,6 +184,23 @@ _exec_path :: proc(prog: string, envp: []cstring, cwd: string) -> cstring {
 		delete(full)
 	}
 	return strings.clone_to_cstring(prog)
+}
+
+// _env_value: the value of key's last entry in env ("" when there is none).
+@(private = "file")
+_env_value :: proc(env: []string, key: string) -> string {
+	#reverse for entry in env {
+		if len(entry) > len(key) && entry[len(key)] == '=' && entry[:len(key)] == key do return entry[len(key) + 1:]
+	}
+	return ""
+}
+
+// _exec_env: env as execve's nil-terminated envp.
+@(private = "file")
+_exec_env :: proc(env: []string) -> []cstring {
+	out := make([]cstring, len(env) + 1)
+	for entry, i in env do out[i] = strings.clone_to_cstring(entry)
+	return out
 }
 
 @(private = "file")

@@ -8,7 +8,7 @@ import "core:path/filepath"
 import "core:strings"
 import "core:sys/posix"
 import "core:time"
-import pty "../../platform/pty"
+import pty "../../../packages/pty"
 import lua "../../platform/lua"
 
 READ_FILE_MAX :: 16 * 1024 * 1024

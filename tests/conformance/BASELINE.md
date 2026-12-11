@@ -111,7 +111,7 @@ are not mistaken for baseline gaps.
 | 76 | UTF-8 mode | pass | `core.utf8.*` (ill-formed input becomes U+FFFD, WHATWG Encoding) |
 | 77 | G0/G1 switching | pass | `core.charset.so-si`, `core.charset.g1-ascii-g0-graphics` |
 | 78 | DEC line drawing | pass | `core.charset.line-drawing` |
-| 79 | TERM env variable | pass | `src/platform/pty/tests` `test_spawn_raw_sets_terms_identity` (spawn environment, not reachable from a conformance Ctx); TERM=xterm-256color |
+| 79 | TERM env variable | pass | `src/features/holder/tests` `test_program_gets_terms_identity_not_another_terminals` (spawn environment, not reachable from a conformance Ctx); TERM=xterm-256color |
 | 80 | Icon name (OSC 1) | pass | `core.osc1.icon-name`, `core.osc1.keeps-title`, `core.osc2.keeps-icon` |
 
 Note on 24: DECRCTests and SCORCTests each fail `_Protection` (DECSCA, outside
@@ -185,8 +185,8 @@ Core 60, outside the baseline.
 | 54 | DA2 | pass | `da2.form` (esctest DA2Tests expect xterm's id) |
 | 55 | DECRPM | pass | `decrqm.*`, `2026.decrqm`, `1048.decrqm`; esctest DECRQMTests 24/52 fail on modes Term lacks |
 | 56 | CSI 18 t | pass | `xtwinops.18` (esctest has no text-area test in this revision) |
-| 57 | COLORTERM env | pass | `src/platform/pty/tests` `test_spawn_raw_sets_terms_identity` (spawn environment, not reachable from a conformance Ctx) |
-| 58 | TERM_PROGRAM env | pass | `src/platform/pty/tests` `test_spawn_raw_sets_terms_identity` (spawn environment, not reachable from a conformance Ctx) |
+| 57 | COLORTERM env | pass | `src/features/holder/tests` `test_program_gets_terms_identity_not_another_terminals` (spawn environment, not reachable from a conformance Ctx) |
+| 58 | TERM_PROGRAM env | pass | `src/features/holder/tests` `test_program_gets_terms_identity_not_another_terminals` (spawn environment, not reachable from a conformance Ctx) |
 | 59 | VTE_VERSION env | n/a | only VTE terminals set it; Term setting it would claim to be VTE |
 | 60 | NO_COLOR env | n/a | a user preference; a terminal must not set it |
 | 61 | Mode 2031 colour scheme | pass | `2031.*` (colours suite: CSI ? 996 n from the theme background, DECRQM, reports on a theme change only while subscribed, RIS unsubscribes) |

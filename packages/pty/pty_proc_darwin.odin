@@ -1,5 +1,6 @@
 #+build darwin
-package platform_pty
+#+private
+package pty
 
 import "core:c"
 
@@ -16,9 +17,12 @@ PROC_PIDVNODEPATHINFO      :: 9
 PROC_PIDVNODEPATHINFO_SIZE :: 2352
 CWD_PATH_OFFSET            :: 152
 
+// The buffer proc_name fills before _proc_name copies it out.
+PROC_NAME_BUF :: 256
+
 _proc_name :: proc(pid: c.int, out_buf: []u8) -> string {
 	if pid <= 0 || len(out_buf) == 0 do return ""
-	name_buf: [256]u8
+	name_buf: [PROC_NAME_BUF]u8
 	ret := proc_name(pid, &name_buf[0], c.uint32_t(len(name_buf)))
 	if ret <= 0 do return ""
 	return _copy_cstr(name_buf[:ret], out_buf)

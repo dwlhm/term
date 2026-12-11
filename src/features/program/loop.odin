@@ -12,7 +12,7 @@ import "core:strings"
 import "core:sys/posix"
 import "core:time"
 import ipc "../../../packages/ipc"
-import pty "../../platform/pty"
+import pty "../../../packages/pty"
 import lua "../../platform/lua"
 
 PROGRAM_GRACE :: 5 * time.Second

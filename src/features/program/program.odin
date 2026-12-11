@@ -10,7 +10,7 @@ import "core:path/filepath"
 import "core:strings"
 import "core:sys/posix"
 import ipc "../../../packages/ipc"
-import pty "../../platform/pty"
+import pty "../../../packages/pty"
 import lua "../../platform/lua"
 import proto "../session_proto"
 

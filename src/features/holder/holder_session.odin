@@ -8,7 +8,7 @@ import "core:sys/posix"
 import byte_ring "../../core/byte_ring"
 import proto "../session_proto"
 import ipc "../../../packages/ipc"
-import pty "../../platform/pty"
+import pty "../../../packages/pty"
 
 _session_find :: proc(h: ^Holder, id: u32) -> ^Session {
 	for slot in h.live[:h.count] do if h.sessions[slot].id == id do return &h.sessions[slot]
@@ -31,16 +31,18 @@ _session_spawn :: proc(h: ^Holder, id: u32, m: ^proto.Spawn_Msg) -> (s: ^Session
 		ypixel = int(m.ypixel),
 	}
 	env := make([dynamic]string, 0, m.envc + 1, context.temp_allocator)
+	clean := false
 	for e in m.env[:m.envc] {
 		if e == proto.SESSION_ENV_CLEAN {
-			cfg.clean_env = true
+			clean = true
 		} else {
 			append(&env, e)
 		}
 	}
 	append(&env, fmt.tprintf("%s=%d", proto.SESSION_ID_ENV, id))
-	shell_maybe_inject(&cfg, &env, cfg.clean_env)
-	master, pid, err := pty.pty_spawn_raw(cfg, env[:])
+	shell_maybe_inject(&cfg, &env, clean)
+	cfg.env = _child_env(env[:], clean)
+	master, pid, err := pty.pty_spawn_raw(cfg)
 	free_all(context.temp_allocator)
 	if err != .None do return nil, fmt.bprintf(h.msg_buf[:], "spawn failed: %v", err)
 	s = &h.sessions[index]

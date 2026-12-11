@@ -6,7 +6,7 @@ import "core:fmt"
 import "core:math"
 import "core:os"
 import posix "core:sys/posix"
-import pty "../../platform/pty"
+import pty "../../../packages/pty"
 import "core:time"
 
 @(private = "file")

@@ -14,7 +14,7 @@ import vt "../../../packages/state_sync/vt"
 import wire "../../../packages/state_sync/wire"
 import proto "../session_proto"
 import ipc "../../../packages/ipc"
-import pty "../../platform/pty"
+import pty "../../../packages/pty"
 
 // CLIENT_VT_HISTORY: history the core keeps sending this client (none: the
 // host terminal's scrollback is the host's own business).

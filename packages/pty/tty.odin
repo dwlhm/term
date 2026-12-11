@@ -1,4 +1,4 @@
-package platform_pty
+package pty
 
 // The terminal this process runs in: raw mode for a program that reads keys
 // itself (a script, a client showing a session), and its size.
