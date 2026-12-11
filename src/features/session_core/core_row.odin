@@ -1,59 +1,19 @@
 package feature_session_core
 
-// Session rows for viewers and the CLI: LIST (with fresh foreground info from
-// the holders) and EVENT whenever a row's visible facts change.
+// Session rows for viewers and the CLI (hl.session_row makes them): LIST
+// (with fresh foreground info from the holders) and EVENT whenever a row's
+// visible facts change.
 
 import "core:hash"
-import "core:time"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
-import extension "../../../packages/vt/extension"
 import hl "../../../packages/headless"
 import codec "../../../packages/ipc/codec"
 
-// core_row_get: the row's title may be written into title_buf, which must
-// outlive the row.
+// core_row_get: s's row (hl.session_row); its title may be written into
+// title_buf, which must outlive the row.
 core_row_get :: proc(c: ^Core, s: ^Core_Session, title_buf: []u8) -> proto.Session_Row {
-	sess := s.sess
-	attached := false
-	attached ||= hl.attach_shown(s.sess)
-	process := hl.session_process_name(sess)
-	if len(process) == 0 && sess.program_status.app_len > 0 do process = extension.program_status_app(&sess.program_status)
-	cmd := hl.block_command(s.sess)
-	if sess != nil do hl.session_set_command(sess, cmd)
-	p := &sess.term.parser if sess != nil else nil
-	osc7 := hl.model_cwd_path(sess)
-	return {
-		id              = s.id,
-		state           = s.sess.sm.state,
-		source          = s.sess.sm.source,
-		suspect         = s.sess.sm.suspect,
-		active          = s.sess.sm.state == .Running || s.sess.sm.state == .Blocked,
-		attached        = attached,
-		pid             = u32(max(sess.info.pid, 0)),
-		elapsed_s       = u32(max(i64(0), (c.clock.unix_ns / i64(time.Second)) - s.started_unix)) if s.started_unix > 0 else 0,
-		quiet_s         = u32(max(i64(0), c.clock.mono_ns - s.sess.output_ns) / 1_000_000_000),
-		exit_code       = i32(hl.session_exit_code(s.sess)),
-		cols            = u16(sess.term.grid.col_count) if sess != nil else 0,
-		rows            = u16(sess.term.grid.row_count) if sess != nil else 0,
-		cmd_seq         = p.cmd_seq if p != nil else 0,
-		last_cmd_exit   = p.last_cmd_exit if p != nil else 0,
-		has_cmd_exit    = p.has_cmd_exit if p != nil else false,
-		finish_seq      = s.sess.sm.finish_seq,
-		finish_status   = s.sess.sm.last_finish_status,
-		has_finish_code = s.sess.sm.has_finish_code,
-		finish_code     = s.sess.sm.last_finish_code,
-		name            = core_session_name(s),
-		process         = process,
-		command         = cmd,
-		cwd             = osc7 if len(osc7) > 0 else hl.session_process_cwd(sess),
-		title           = hl.session_resolve_title(sess, title_buf, c.home),
-		status          = extension.program_status_msg(&sess.program_status),
-		app             = extension.program_status_app(&s.sess.sm.report),
-		kind            = extension.program_status_kind(&s.sess.sm.report),
-		controller      = hl.lease_owner_name(s.sess),
-		controller_pass = hl.lease_passes(s.sess),
-	}
+	return hl.session_row(s.sess, c.clock.mono_ns, c.clock.unix_ns, c.home, title_buf)
 }
 
 core_row_write :: proc(w: ^codec.Wire_Writer, c: ^Core, s: ^Core_Session) {
@@ -78,8 +38,6 @@ core_broadcast_row :: proc(c: ^Core, s: ^Core_Session) {
 	s.row_hash = 0
 	core_row_changed(c, s)
 }
-
-
 
 // core_list_request asks every live session's holder for its foreground
 // process; the SESSIONS reply goes out when all answered or CORE_PROC_WAIT_MS passed.

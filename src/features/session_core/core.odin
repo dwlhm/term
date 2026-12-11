@@ -64,25 +64,22 @@ Core_Session :: struct {
 	settle_due_ns:       i64, // output settles then: foreground process query (0 = nothing due)
 	id:                u32,
 	holder:            int,
-	started_unix:      i64,
 	row_hash:          u64,
 	sess:              ^hl.Session, // its terminal, process and command (packages/headless)
 	link:              Core_Link,
 	attaches:          [CORE_MAX_ATTACH]Core_Attach,
 	last_sigint_ns:    i64, // last SIGINT sent (cancel throttle C7)
 	pair:              Core_Pairing, // one in-flight E2E pairing (core_pair.odin)
-	name_buf:          [CORE_SESSION_NAME_MAX]u8,
-	name_len:          int,
 	block_sub_mask:    bit_set[0..<CORE_MAX_VIEWERS; u16],
 	block_gap_mask:    bit_set[0..<CORE_MAX_VIEWERS; u16],
 	block_gap_id:      [CORE_MAX_VIEWERS]u32,
 	px_cache:          Pixel_Cache,
 }
 
-CORE_SESSION_NAME_MAX :: 64
+CORE_SESSION_NAME_MAX :: hl.SESSION_NAME_MAX
 
 core_session_name :: proc(s: ^Core_Session) -> string {
-	return string(s.name_buf[:s.name_len])
+	return hl.session_name(s.sess)
 }
 
 // Core_List: a LIST waiting (≤ CORE_PROC_WAIT_MS) for fresh foreground info.

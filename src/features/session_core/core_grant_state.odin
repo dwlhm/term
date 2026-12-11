@@ -15,6 +15,7 @@ import "core:os"
 import proto "../../../packages/session_wire"
 import rt "../session_runtime"
 import codec "../../../packages/ipc/codec"
+import hl "../../../packages/headless"
 
 CORE_STATE_FILE  :: "grants.state"
 CORE_STATE_MAGIC :: u32(0x31534754) // "TGS1"
@@ -152,7 +153,7 @@ core_state_remove :: proc(c: ^Core) {
 core_state_apply :: proc(c: ^Core, s: ^Core_Session) {
 	for &k in c.kept do if k.used && k.id == s.id {
 		s.owner = k.owner
-		s.name_len = copy(s.name_buf[:], k.name_buf[:k.name_len])
+		hl.session_set_name(s.sess, string(k.name_buf[:k.name_len]))
 		k = {}
 		c.state_dirty = true
 		return

@@ -66,6 +66,9 @@ Session :: struct {
 	block:             Command_Block, // the open command block (block.odin; an Engine's sessions only)
 	attaches:          [ATTACH_MAX]Attach, // the clients that show it (attach.odin)
 	size:              proto.Size_Msg, // what its size leader asked for last, applied
+	name_buf:          [SESSION_NAME_MAX]u8, // its name (row.odin): empty names may repeat
+	name_len:          int,
+	started_unix:      i64, // when its program started (wall clock, s); 0 = not known
 	settle_due_ns:     i64,  // FM-2 SettleToPrompt deadline (S-L1); 0 = none
 }
 

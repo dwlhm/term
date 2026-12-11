@@ -21,7 +21,7 @@ core_session_find :: proc(c: ^Core, id: u32) -> ^Core_Session {
 _session_new :: proc(c: ^Core, id: u32, holder: int, size: proto.Size_Msg) -> ^Core_Session {
 	for &s in c.sessions {
 		if s.used do continue
-		s = {used = true, id = id, holder = holder, started_unix = (c.clock.unix_ns / i64(time.Second))}
+		s = {used = true, id = id, holder = holder}
 		pixel_cache_init(&s.px_cache)
 		s.link = {core = c, id = id}
 		s.sess = hl.engine_add(&c.engine, id, {cols = int(size.cols), rows = int(size.rows), xpixel = int(size.xpixel), ypixel = int(size.ypixel)}, {
@@ -32,6 +32,7 @@ _session_new :: proc(c: ^Core, id: u32, holder: int, size: proto.Size_Msg) -> ^C
 			return nil
 		}
 		s.sess.size = size // what its creator asked for: a leader of that size changes nothing
+		s.sess.started_unix = c.clock.unix_ns / i64(time.Second)
 		c.next_id = max(c.next_id, id + 1)
 		return &s
 	}
@@ -69,7 +70,7 @@ core_session_create :: proc(c: ^Core, spec_payload: []u8, size: proto.Size_Msg) 
 	proto.dec_spawn(&r, &spec)
 	if r.ok {
 		if len(spec.name) > 0 {
-			s.name_len = copy(s.name_buf[:], spec.name)
+			hl.session_set_name(s.sess, spec.name)
 		}
 		if len(spec.cwd) > 0 {
 			s.sess.info.cwd_len = copy(s.sess.info.cwd_buf[:], spec.cwd)
@@ -105,7 +106,7 @@ core_session_adopt :: proc(c: ^Core, hi: int, held: proto.Held_Session) {
 	s := _session_new(c, held.id, hi, held.size)
 	if s == nil do return
 	core_state_apply(c, s)
-	s.started_unix = held.started_unix
+	s.sess.started_unix = held.started_unix
 	s.sess.info.pid = i32(held.pid)
 	if held.exited do core_session_exited(c, s, held.exit, "")
 }
@@ -162,7 +163,7 @@ core_settle_due :: proc(c: ^Core, now: i64) {
 
 core_session_spawned :: proc(c: ^Core, s: ^Core_Session, pid: i32, started_unix: i64) {
 	s.sess.info.pid = pid
-	if started_unix > 0 do s.started_unix = started_unix
+	if started_unix > 0 do s.sess.started_unix = started_unix
 	core_broadcast_row(c, s)
 }
 
