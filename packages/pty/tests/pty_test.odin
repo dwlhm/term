@@ -8,7 +8,6 @@ import "core:time"
 import pty "../"
 
 // read_until reads master_fd until want appears, EOF or the timeout.
-@(private = "file")
 read_until :: proc(fd: i32, want: string, timeout_ms: int) -> string {
 	out := make([dynamic]u8, context.temp_allocator)
 	buf: [4096]u8
