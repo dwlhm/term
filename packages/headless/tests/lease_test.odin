@@ -5,8 +5,9 @@ package headless_tests
 // its holder goes. A small model check: every sequence of up to LEASE_DEPTH
 // steps (lease, release with and without flush, pass mode, send, gone, a
 // person typing, a takeover, the program ending) by two clients is run
-// against hl and checked step by step against a reference model. A client
-// that went never acts again (the embedder never reuses an id).
+// through an hl.Engine, as an embedder drives it, and checked step by step
+// against a reference model. A client that went never acts again (the
+// embedder never reuses an id).
 
 import "core:testing"
 import proto "../../session_wire"
@@ -54,6 +55,7 @@ Ref :: struct {
 @(private = "file")
 Checker :: struct {
 	t:      ^testing.T,
+	e:      ^hl.Engine,
 	s:      ^hl.Session,
 	path:   [LEASE_DEPTH]Op,
 	to_pty: [dynamic]u8,
@@ -67,8 +69,13 @@ test_H3_lease_holds_input_until_its_holder_goes :: proc(t: ^testing.T) {
 	defer free(s)
 	hl.session_init(s, {cols = 40, rows = 6}, 1, {}, {}, context.allocator)
 	defer hl.session_destroy(s)
-	k := Checker{t = t, s = s, to_pty = make([dynamic]u8)}
+	e := new(hl.Engine)
+	defer free(e)
+	testing.expect(t, hl.engine_init(e, {answer_max = TEST_ANSWER_MAX}) == .None)
+	defer hl.engine_destroy(e)
+	k := Checker{t = t, e = e, s = s, to_pty = make([dynamic]u8)}
 	defer delete(k.to_pty)
+	defer free_all(context.temp_allocator)
 	_explore(&k, {}, 0)
 	testing.expectf(t, k.runs > 0, "explored %d sequences", k.runs)
 }
@@ -109,60 +116,89 @@ _branch :: proc(k: ^Checker, ref: Ref, depth: int, op: Op) {
 // _step applies op to the session and the model; false = they disagree.
 @(private = "file")
 _step :: proc(k: ^Checker, ref: Ref, op: Op) -> (next: Ref, ok: bool) {
-	s := k.s
+	s, e := k.s, k.e
 	next = ref
 	leased := ref.owner != hl.NO_CLIENT
+	mine := leased && ref.owner == op.who
 	clear(&k.to_pty)
 	switch op.kind {
 	case .Acquire:
-		want := hl.Lease_Error.Busy if leased else .None
-		if hl.lease_acquire(s, op.who, LEASE_NAME) != want do return
-		if !leased do next.owner, next.pass, next.held = op.who, false, 0
+		want: Maybe(proto.Fail_Code)
+		switch {
+		case ref.exited: want = .Exited
+		case leased:     want = .Busy
+		}
+		if _code_of(ask(e, s, op.who, proto.Lease_Request{id = ID, owner = LEASE_NAME}, &k.to_pty)) != want do return
+		if want == nil do next.owner, next.pass, next.held = op.who, false, 0
 	case .Release, .Release_Flush:
 		flush := op.kind == .Release_Flush
-		mine := leased && ref.owner == op.who
-		want := hl.Lease_Error.None if mine else .Not_Owner
-		if hl.lease_release(s, op.who, flush, &k.to_pty) != want do return
+		want := _not_owner(mine)
+		if _code_of(ask(e, s, op.who, hl.Lease_Release_Request{id = ID, on = flush}, &k.to_pty)) != want do return
 		flushed := ref.held if mine && flush && !ref.exited else 0
 		if len(k.to_pty) != flushed do return
 		if mine do next.owner, next.pass, next.held = hl.NO_CLIENT, false, 0
 	case .Pass:
-		mine := leased && ref.owner == op.who
-		if hl.lease_set_pass(s, op.who, true) != (hl.Lease_Error.None if mine else .Not_Owner) do return
+		if _code_of(ask(e, s, op.who, hl.Lease_Mode_Request{id = ID, on = true}, &k.to_pty)) != _not_owner(mine) do return
 		if mine do next.pass = true
 	case .Send:
 		// H3: while another client holds the lease, a send is Busy.
-		want := hl.Send_Error.None
+		want: Maybe(proto.Fail_Code)
 		switch {
-		case ref.exited:                    want = .Exited
-		case leased && ref.owner != op.who: want = .Busy
+		case ref.exited:          want = .Exited
+		case leased && !mine:     want = .Busy
 		}
-		if hl.send(s, op.who, transmute([]u8)string(SENT), &k.to_pty) != want do return
-		if len(k.to_pty) != (len(SENT) if want == .None else 0) do return
+		if _code_of(ask(e, s, op.who, proto.Send_Request{id = ID, bytes = transmute([]u8)string(SENT)}, &k.to_pty)) != want do return
+		if len(k.to_pty) != (len(SENT) if want == nil else 0) do return
 	case .Gone:
 		// H3: the lease ends when its holder goes, and only then.
 		ended := hl.lease_client_gone(s, op.who)
-		if ended != (leased && ref.owner == op.who) do return
+		hl.engine_client_gone(e, op.who)
+		if ended != mine do return
 		if ended do next.owner, next.pass, next.held = hl.NO_CLIENT, false, 0
 		next.gone += {int(op.who)}
 	case .Human:
-		held, notice := hl.lease_human_input(s, transmute([]u8)string(TYPED))
+		held := hl.engine_human_input(e, s, transmute([]u8)string(TYPED))
 		if held != (leased && !ref.pass) do return
-		n, has := notice.?
-		if has != leased || (has && (n.to != ref.owner || n.event.kind != .Human)) do return
+		if !_noticed(k, ref, .Human) do return
 		if held do next.held = min(ref.held + len(TYPED), proto.LEASE_HELD_MAX)
 	case .Takeover:
-		n, has := hl.lease_takeover(s).?
-		if has != leased || (has && (n.to != ref.owner || n.event.kind != .Takeover)) do return
+		if hl.engine_takeover(e, s) != leased || !_noticed(k, ref, .Takeover) do return
 		next.owner, next.pass, next.held = hl.NO_CLIENT, false, 0
 	case .Exit:
 		if ref.exited do return next, true
 		s.exit = proto.Exit_Msg{}
-		n, has := hl.lease_session_ended(s, false).?
-		if has != leased || (has && (n.to != ref.owner || n.event.kind != .Exited)) do return
+		if hl.engine_exited(e, s) != leased || !_noticed(k, ref, .Exited) do return
 		next.owner, next.pass, next.held, next.exited = hl.NO_CLIENT, false, 0, true
 	}
 	return next, _agrees(s, next)
+}
+
+@(private = "file")
+ID :: 1
+
+// _not_owner: what a lease request by a client that does not hold it gets.
+@(private = "file")
+_not_owner :: proc(mine: bool) -> Maybe(proto.Fail_Code) {
+	if mine do return nil
+	return .Not_Found
+}
+
+// _code_of: the fail code of an answer, nil when it succeeded.
+@(private = "file")
+_code_of :: proc(r: Maybe(hl.Result)) -> Maybe(proto.Fail_Code) {
+	f, refused := failed(r).?
+	if !refused do return nil
+	return f.code
+}
+
+// _noticed: the step told the lease holder exactly one kind event (none
+// when nothing was leased).
+@(private = "file")
+_noticed :: proc(k: ^Checker, ref: Ref, kind: proto.Lease_Event_Kind) -> bool {
+	d := Drained{notices = make([dynamic]hl.Notice, context.temp_allocator), answers = make([dynamic]hl.Answer, context.temp_allocator)}
+	drain(k.e, nil, &d)
+	if ref.owner == hl.NO_CLIENT do return len(d.notices) == 0
+	return len(d.notices) == 1 && d.notices[0].to == ref.owner && d.notices[0].event.kind == kind
 }
 
 // _agrees: the session's lease is the model's.

@@ -140,7 +140,7 @@ core_stitch_due_ns :: proc(s: ^Core_Session) -> i64 {
 }
 
 // CORE_STITCH_BUSY: why input and snapshots wait while a stitch runs.
-CORE_STITCH_BUSY :: "a read is scrolling this session"
+CORE_STITCH_BUSY :: hl.READING_BUSY
 
 // core_stitch_hold takes viewer input while a stitch runs. false = not
 // stitching (the caller forwards the bytes).

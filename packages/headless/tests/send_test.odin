@@ -1,11 +1,12 @@
 package headless_tests
 
-// H2 (Term core Spec v0, tab headless): the bytes of one SEND reach the
-// program side by side; nothing from another send, a person's held input or
+// H2 (Term core Spec v0, tab headless): one SEND is one To_Pty, its bytes
+// whole, and they reach the program side by side; nothing from another send, a person's held input or
 // a lease flush lands in between. Two clients send payloads up to 64 KiB in a
 // seeded random order while one of them takes and releases the lease and a
-// person types; what reaches to_pty must be exactly the accepted runs in the
-// order they were accepted.
+// person types; what reaches the program (the engine's To_Pty outputs, and
+// what the embedder delivers of a person's input) must be exactly the
+// accepted runs in the order they were accepted.
 
 import "core:math/rand"
 import "core:testing"
@@ -46,8 +47,12 @@ _payload :: proc(from: hl.Client_Id, seq, n: int) -> []u8 {
 test_H2_send_runs_never_interleave :: proc(t: ^testing.T) {
 	s := new(hl.Session)
 	defer free(s)
-	hl.session_init(s, {cols = 40, rows = 6}, 1, {}, {}, context.allocator)
+	hl.session_init(s, {cols = 40, rows = 6}, SEND_SESSION, {}, {}, context.allocator)
 	defer hl.session_destroy(s)
+	e := new(hl.Engine)
+	defer free(e)
+	testing.expect(t, hl.engine_init(e, {answer_max = TEST_ANSWER_MAX}) == .None)
+	defer hl.engine_destroy(e)
 	defer free_all(context.temp_allocator)
 
 	to_pty := make([dynamic]u8, context.temp_allocator) // what the program gets, in order
@@ -61,20 +66,29 @@ test_H2_send_runs_never_interleave :: proc(t: ^testing.T) {
 			from := clients[rand.int_max(len(clients))]
 			bytes := _payload(from, step, 1 + rand.int_max(SEND_PAYLOAD_MAX))
 			blocked := hl.lease_blocks(s, from)
-			err := hl.send(s, from, bytes, &to_pty)
-			testing.expect_value(t, err, hl.Send_Error.Busy if blocked else .None)
-			if err == .None do append(&want, Run{from, bytes})
+			ticket := hl.engine_request(e, s, from, proto.Send_Request{id = SEND_SESSION, bytes = bytes}, 0, false)
+			d := Drained{answers = make([dynamic]hl.Answer, context.temp_allocator)}
+			drain(e, &to_pty, &d)
+			if !testing.expect_value(t, len(d.answers), 1) || !testing.expect_value(t, d.answers[0].ticket, ticket) do return
+			f, refused := d.answers[0].result.(hl.Fail)
+			testing.expect_value(t, refused, blocked)
+			testing.expect_value(t, d.runs, 0 if refused else 1) // one To_Pty per accepted send
+			if refused do testing.expect_value(t, f.code, proto.Fail_Code.Busy)
+			else do append(&want, Run{from, bytes})
 		case 2: // the lessee takes the lease (Busy while it holds it)
-			_ = hl.lease_acquire(s, lessee, LESSEE_NAME)
+			_ = ask(e, s, lessee, proto.Lease_Request{id = SEND_SESSION, owner = LESSEE_NAME}, &to_pty)
 		case 3: // a person types; held while the lease holds it
 			typed := _payload(hl.NO_CLIENT, step, 1 + rand.int_max(proto.LEASE_HELD_MAX / 8))
-			if held, _ := hl.lease_human_input(s, typed); !held do append(&want, Run{hl.NO_CLIENT, typed})
-			if !hl.lease_held(s) do append(&to_pty, ..typed) // delivered by the embedder
+			if !hl.engine_human_input(e, s, typed) {
+				append(&want, Run{hl.NO_CLIENT, typed})
+				append(&to_pty, ..typed) // delivered by the embedder
+			}
+			drain(e, &to_pty, nil)
 		case 4: // the lessee releases, flushing what was held
 			flushed := len(s.lease.held)
 			held := make([]u8, flushed, context.temp_allocator)
 			copy(held, s.lease.held[:])
-			if hl.lease_release(s, lessee, true, &to_pty) == .None && flushed > 0 {
+			if failed(ask(e, s, lessee, hl.Lease_Release_Request{id = SEND_SESSION, on = true}, &to_pty)) == nil && flushed > 0 {
 				append(&want, Run{hl.NO_CLIENT, held})
 			}
 		}
@@ -89,3 +103,6 @@ test_H2_send_runs_never_interleave :: proc(t: ^testing.T) {
 	}
 	testing.expect_value(t, off, len(to_pty))
 }
+
+@(private = "file")
+SEND_SESSION :: 1

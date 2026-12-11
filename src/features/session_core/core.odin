@@ -19,7 +19,7 @@ CORE_MAX_VIEWERS  :: 16
 CORE_MAX_ATTACH   :: 8
 CORE_GRACE_MS     :: 3000
 CORE_PROC_WAIT_MS :: 300 // LIST waits this long for fresh foreground info
-CORE_TEXT_HISTORY_MAX :: 10_000 // scrollback lines a read or a stitch returns at most
+CORE_TEXT_HISTORY_MAX :: hl.READ_HISTORY_MAX // scrollback lines a read or a stitch returns at most
 CORE_SETTLE_MS :: 250 // output quiet this long → refresh the foreground process (titles, active)
 CORE_HOLDER_CTL   :: 2 << 20
 CORE_ANSWER_MAX   :: ipc.STREAM_MAX_PAYLOAD - 4 // a channel 0 answer also carries its u32 req
@@ -132,14 +132,12 @@ Core :: struct {
 	state_dirty: bool, // grants.state is behind: written at the end of the round
 	state_buf:   []u8, // grants.state as encoded (core_grant_state.odin)
 	lists:       [CORE_MAX_LISTS]Core_List,
-	waits:       hl.Waits, // SETTLE and WATCH (core_auto_wait.odin)
-	wait_reqs:   [hl.WAITS_MAX]Core_Wait_Req, // the request each open wait answers
-	wait_out:    [dynamic]hl.Wait_Answer, // answers of one step, sent at its end
+	engine:      hl.Engine, // the requests headless answers (core_engine.odin)
+	pending:     [CORE_PENDING_MAX]Core_Pending, // the request each engine ticket answers
 	replies:     [dynamic]u8,
 	paint:       [dynamic]u8,
-	text:        [dynamic]u8, // MSG_READ answer, MSG_SNAPSHOT row text
-	act:         [dynamic]u8, // one MSG_ACT's encoded input
-	to_pty:      [dynamic]u8, // one request's input for a session's program (hl.send)
+	text:        [dynamic]u8, // a stitched MSG_READ's or MSG_OBSERVE's text
+	act:         [dynamic]u8, // one viewer input event, encoded
 	frame_out:   [dynamic]u8, // one encoded state-sync frame
 	frame_arena: virtual.Arena, // one frame being built; freed after it is encoded
 	msg:         []u8, // one encoded payload
@@ -171,6 +169,7 @@ core_new :: proc() -> ^Core {
 	owned_buf: [64]u8 // lookup_env also stores the key here
 	c.owned = os.get_env(owned_buf[:], rt.SESSION_OWNED_ENV) == "1"
 	c.msg = make([]u8, CORE_ANSWER_MAX)
+	if hl.engine_init(&c.engine, {answer_max = CORE_ANSWER_MAX}) != .None do panic("session core: no memory for its engine")
 	reserve(&c.replies, 4096)
 	reserve(&c.paint, 1 << 20)
 	return c
@@ -219,8 +218,7 @@ core_destroy :: proc(c: ^Core) {
 	delete(c.paint)
 	delete(c.text)
 	delete(c.act)
-	delete(c.to_pty)
-	delete(c.wait_out)
+	hl.engine_destroy(&c.engine)
 	delete(c.frame_out)
 	virtual.arena_destroy(&c.frame_arena)
 	delete(c.msg)

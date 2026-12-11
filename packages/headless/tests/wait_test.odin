@@ -53,7 +53,7 @@ Timeline :: struct {
 
 @(private = "file")
 Outcome :: struct {
-	result: hl.Wait_Result,
+	result: hl.Result,
 	at:     i64, // the step it was answered at
 }
 
@@ -133,11 +133,14 @@ _reference :: proc(tl: Timeline) -> Outcome {
 			return {proto.Watch_Result{id = SESSION_ID, event = .Exit}, tl.exit}
 		}
 	}
-	return {hl.Wait_Fail{code = .Timeout}, tl.due}
+	return {hl.Fail{code = .Timeout}, tl.due}
 }
 
 @(private = "file")
 SESSION_ID :: 1
+
+@(private = "file")
+TICKET :: hl.Ticket(1)
 
 // _run steps a fresh session and wait through tl: at each step the waits
 // that are due first, then that instant's output or exit (the embedder's
@@ -150,12 +153,12 @@ _run :: proc(tl: Timeline, ticks: [EXTRA_TICKS_MAX]i64, own: bool) -> Outcome {
 	defer hl.session_destroy(s)
 	w := new(hl.Waits)
 	defer free(w)
-	out := make([dynamic]hl.Wait_Answer, context.temp_allocator)
+	out := make([dynamic]hl.Answer, context.temp_allocator)
 	defer free_all(context.temp_allocator)
 
 	switch tl.kind {
-	case .Settle: _, _ = hl.wait_settle(w, s, 1, {since = 0, quiet_ns = tl.quiet}, tl.due, 0, false, &out)
-	case .Watch:  _, _ = hl.wait_watch(w, s, 1, {events = {.Executing}}, false, 0, tl.due, 0, &out)
+	case .Settle: _ = hl.wait_settle(w, s, TICKET, 1, {since = 0, quiet_ns = tl.quiet}, tl.due, 0, false, &out)
+	case .Watch:  _ = hl.wait_watch(w, s, TICKET, 1, {events = {.Executing}}, false, 0, tl.due, 0, &out)
 	}
 	now := i64(0)
 	for len(out) == 0 {
@@ -179,7 +182,7 @@ _run :: proc(tl: Timeline, ticks: [EXTRA_TICKS_MAX]i64, own: bool) -> Outcome {
 			hl.waits_exited(w, s, &out)
 		}
 	}
-	if len(out) == 0 do return {hl.Wait_Fail{}, NO_TIME}
+	if len(out) == 0 do return {hl.Fail{}, NO_TIME}
 	return {out[0].result, now}
 }
 
@@ -211,16 +214,16 @@ _same :: proc(got, want: Outcome, tl: Timeline, ticks: [EXTRA_TICKS_MAX]i64, exa
 }
 
 @(private = "file")
-_same_result :: proc(a, b: hl.Wait_Result) -> bool {
-	switch x in a {
+_same_result :: proc(a, b: hl.Result) -> bool {
+	#partial switch x in a {
 	case proto.Settle_Result:
 		y, ok := b.(proto.Settle_Result)
 		return ok && x.gen == y.gen && x.exited == y.exited
 	case proto.Watch_Result:
 		y, ok := b.(proto.Watch_Result)
 		return ok && x.event == y.event
-	case hl.Wait_Fail:
-		y, ok := b.(hl.Wait_Fail)
+	case hl.Fail:
+		y, ok := b.(hl.Fail)
 		return ok && x.code == y.code
 	}
 	return false

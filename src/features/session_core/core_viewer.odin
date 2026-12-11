@@ -99,8 +99,7 @@ _viewer_drop :: proc(c: ^Core, peer: ipc.Peer) {
 		for &a in s.attaches do if a.used && a.peer == peer do core_detach(c, &s, &a, false)
 	}
 	for &l in c.lists do if l.used && l.req.peer == peer do l = {}
-	core_waits_cancel_viewer(c, peer, client)
-	core_leases_client_gone(c, client)
+	core_engine_client_gone(c, peer, client)
 	if c.owned && was_viewer && !_any_viewer(c) do for &s in c.sessions do if s.used do core_session_kill(c, &s)
 }
 

@@ -5,7 +5,6 @@ package feature_session_core
 // answers exactly once, now or later from a record that keeps the Request.
 
 import "core:fmt"
-import "core:strings"
 import proto "../../../packages/session_wire"
 import ss "../../../packages/state_sync"
 import ipc "../../../packages/ipc"
@@ -14,6 +13,7 @@ import hl "../../../packages/headless"
 
 core_viewer_request :: proc(c: ^Core, req: ^ipc.Request) {
 	if !core_viewer_allowed(c, req) do return
+	if core_engine_request(c, req) do return
 	switch req.kind {
 	case proto.MSG_LIST:           core_list_request(c, req)
 	case proto.MSG_CREATE:         _create(c, req)
@@ -21,17 +21,7 @@ core_viewer_request :: proc(c: ^Core, req: ^ipc.Request) {
 	case proto.MSG_KILL:           core_viewer_kill(c, req)
 	case proto.MSG_SHUTDOWN:       core_viewer_shutdown(c, req)
 	case proto.MSG_OBSERVE:        core_viewer_observe(c, req)
-	case proto.MSG_READ:           _read(c, req)
-	case proto.MSG_SEND:           core_viewer_send(c, req)
-	case proto.MSG_WATCH:          core_viewer_watch(c, req)
 	case proto.MSG_BLOCK_SUB:      core_viewer_block_sub(c, req)
-	case proto.MSG_SNAPSHOT:       core_viewer_snapshot(c, req)
-	case proto.MSG_SETTLE:         core_viewer_settle(c, req)
-	case proto.MSG_ACT:            core_viewer_act(c, req)
-	case proto.MSG_LEASE:          core_viewer_lease(c, req)
-	case proto.MSG_LEASE_RELEASE:  core_viewer_lease_release(c, req)
-	case proto.MSG_LEASE_MODE:     core_viewer_lease_mode(c, req)
-	case proto.MSG_ELEMENTS:       core_viewer_elements(c, req)
 	case proto.MSG_NARROW:         core_viewer_narrow(c, req)
 	case proto.MSG_GUEST_START:    core_viewer_guest_start(c, req)
 	case proto.MSG_CLIENTS:        core_viewer_clients(c, req)
@@ -130,40 +120,7 @@ _attach :: proc(c: ^Core, req: ^ipc.Request) {
 	}
 }
 
-// _read answers the plain text of a session's screen (agents: `term session
-// read`). Invariant S1: read never alters session, size, scroll or focus.
-@(private = "file")
-_read :: proc(c: ^Core, req: ^ipc.Request) {
-	m: proto.Read_Request
-	if !ipc.request_decode(req, &m, proto.dec_read_req) do return
-	s := core_session_find(c, m.id)
-	if s == nil {
-		core_viewer_fail(c, req, .Not_Found, "no such session")
-		return
-	}
-	defer free_all(context.temp_allocator)
-
-	clear(&c.text)
-	b := strings.Builder{buf = c.text}
-	defer c.text = b.buf
-	if !m.last {
-		hl.read_screen(s.sess, &b, int(min(m.history, CORE_TEXT_HISTORY_MAX)))
-	} else {
-		switch hl.read_last(s.sess, &b) {
-		case .None:
-		case .No_Marks:
-			core_viewer_fail(c, req, .Bad_Request, fmt.tprintf("session %d does not mark commands (OSC 133)", s.id))
-			return
-		case .No_Command:
-			core_viewer_fail(c, req, .Bad_Request, "no command has run yet")
-			return
-		}
-	}
-	c.text = b.buf
-	core_reply_text(c, req)
-}
-
-// core_reply_text answers MSG_READ with c.text (its tail when too long).
+// core_reply_text answers a stitched MSG_READ with c.text (its tail when too long).
 core_reply_text :: proc(c: ^Core, req: ^ipc.Request) {
 	n := min(len(c.text), CORE_ANSWER_MAX)
 	ipc.reply(&c.srv, req^, c.text[len(c.text) - n:])

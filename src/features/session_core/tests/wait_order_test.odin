@@ -89,7 +89,7 @@ _open_wait :: proc(t: ^testing.T, r: ^Rig, kind: u8, body: []u8) -> (i: int, tk:
 	if !testing.expect(t, err.kind == .None, "wait sent") do return
 	for _ in 0 ..< PUMP_MAX {
 		rig_pump(r)
-		for &slot in r.c.waits.slots do if slot.ticket != hl.NO_TICKET do return i, tk, slot.due_ns, true
+		for &slot in r.c.engine.waits.slots do if slot.ticket != hl.NO_TICKET do return i, tk, slot.due_ns, true
 	}
 	testing.expect(t, false, "the core holds the wait open")
 	return

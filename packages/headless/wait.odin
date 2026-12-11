@@ -25,8 +25,8 @@ WAITS_MAX        :: WAITS_SETTLE_MAX + WAITS_WATCH_MAX
 // NO_DEADLINE: a wait that only its condition ends.
 NO_DEADLINE :: i64(0)
 
-// Ticket: a wait, from the moment it is made until it is answered or its
-// client goes; never NO_TICKET, never given twice by one Waits.
+// Ticket: a request, from the moment it is made until it is answered or its
+// client goes; never NO_TICKET, never given twice by one Engine.
 Ticket :: distinct u64
 
 NO_TICKET :: Ticket(0)
@@ -55,23 +55,7 @@ Wait_Cond :: union #no_nil { Settle_Cond, Watch_Cond }
 
 Waits :: struct {
 	slots: [WAITS_MAX]Wait,
-	last:  Ticket, // the last ticket handed out
 }
-
-Wait_Fail :: struct {
-	code:   proto.Fail_Code,
-	reason: string,
-}
-
-// Wait_Answer: how one wait ended, for the embedder to send to its client.
-Wait_Answer :: struct {
-	ticket:  Ticket,
-	from:    Client_Id,
-	session: u32,
-	result:  Wait_Result,
-}
-
-Wait_Result :: union #no_nil { proto.Settle_Result, proto.Watch_Result, Wait_Fail }
 
 Wait_Error :: enum u8 {
 	None,
@@ -124,59 +108,57 @@ _shell_edges :: proc(s: ^Session) -> (e: Shell_Edges) {
 
 // wait_settle makes a SETTLE wait on s (timeout_ns 0 = no deadline); one that
 // already holds is answered into out at once.
-wait_settle :: proc(w: ^Waits, s: ^Session, from: Client_Id, cond: Settle_Cond, timeout_ns, now: i64, reading: bool, out: ^[dynamic]Wait_Answer) -> (Ticket, Wait_Error) {
-	i, err := _wait_slot(w, Settle_Cond, WAITS_SETTLE_MAX)
-	if err != .None do return NO_TICKET, err
-	t := _wait_open(w, i, s, from, cond, timeout_ns, now)
+wait_settle :: proc(w: ^Waits, s: ^Session, t: Ticket, from: Client_Id, cond: Settle_Cond, timeout_ns, now: i64, reading: bool, out: ^[dynamic]Answer) -> Wait_Error {
+	i := _wait_slot(w, Settle_Cond, WAITS_SETTLE_MAX) or_return
+	_wait_open(w, i, s, t, from, cond, timeout_ns, now)
 	if session_exited(s) {
 		_answer(w, i, out, _settle_result(s))
 	} else {
 		_settle_due(w, i, s, now, reading, out)
 	}
-	return t, .None
+	return .None
 }
 
 // wait_watch makes a WATCH wait on s; an exited session, or with has_since a
 // command that finished after since, answers into out at once.
-wait_watch :: proc(w: ^Waits, s: ^Session, from: Client_Id, cond: Watch_Cond, has_since: bool, since: u32, timeout_ns, now: i64, out: ^[dynamic]Wait_Answer) -> (Ticket, Wait_Error) {
-	if cond.events == {} do return NO_TICKET, .No_Event
-	i, err := _wait_slot(w, Watch_Cond, WAITS_WATCH_MAX)
-	if err != .None do return NO_TICKET, err
-	t := _wait_open(w, i, s, from, cond, timeout_ns, now)
+wait_watch :: proc(w: ^Waits, s: ^Session, t: Ticket, from: Client_Id, cond: Watch_Cond, has_since: bool, since: u32, timeout_ns, now: i64, out: ^[dynamic]Answer) -> Wait_Error {
+	if cond.events == {} do return .No_Event
+	i := _wait_slot(w, Watch_Cond, WAITS_WATCH_MAX) or_return
+	_wait_open(w, i, s, t, from, cond, timeout_ns, now)
 	switch {
 	case session_exited(s):
 		_answer(w, i, out, _watch_result(s, .Exit))
 	case .Prompt in cond.events && has_since && s.term.parser.cmd_seq > since:
 		_answer(w, i, out, _watch_result(s, .Prompt))
 	}
-	return t, .None
+	return .None
 }
 
 // waits_due judges s's waits at now, before any input of that instant:
 // a screen that settled before its deadline settles, a deadline reached
 // times out. reading: a read scrolls s (its screen is not the program's).
-waits_due :: proc(w: ^Waits, s: ^Session, now: i64, reading: bool, out: ^[dynamic]Wait_Answer) {
+waits_due :: proc(w: ^Waits, s: ^Session, now: i64, reading: bool, out: ^[dynamic]Answer) {
 	for &wt, i in w.slots {
 		if wt.ticket == NO_TICKET || wt.session != s.term.session_id do continue
 		switch _ in wt.cond {
 		case Settle_Cond:
 			_settle_due(w, i, s, now, reading, out)
 		case Watch_Cond:
-			if _deadline_reached(&wt, now) do _answer(w, i, out, Wait_Fail{.Timeout, WAIT_WATCH_TIMED_OUT})
+			if _deadline_reached(&wt, now) do _answer(w, i, out, Fail{.Timeout, WAIT_WATCH_TIMED_OUT})
 		}
 	}
 }
 
 // waits_output answers s's waits after output at now: the watches its edges
 // match, and the settles a quiet of 0 lets go at once.
-waits_output :: proc(w: ^Waits, s: ^Session, edges: Shell_Edges, now: i64, reading: bool, out: ^[dynamic]Wait_Answer) {
+waits_output :: proc(w: ^Waits, s: ^Session, edges: Shell_Edges, now: i64, reading: bool, out: ^[dynamic]Answer) {
 	if edges.started do _watch_fire(w, s, .Executing, out)
 	if edges.finished || edges.prompted do _watch_fire(w, s, .Prompt, out)
 	waits_due(w, s, now, reading, out)
 }
 
 // waits_exited answers every wait on s: its program ended.
-waits_exited :: proc(w: ^Waits, s: ^Session, out: ^[dynamic]Wait_Answer) {
+waits_exited :: proc(w: ^Waits, s: ^Session, out: ^[dynamic]Answer) {
 	for &wt, i in w.slots {
 		if wt.ticket == NO_TICKET || wt.session != s.term.session_id do continue
 		switch _ in wt.cond {
@@ -188,9 +170,9 @@ waits_exited :: proc(w: ^Waits, s: ^Session, out: ^[dynamic]Wait_Answer) {
 
 // waits_session_gone fails every wait on session id: it was removed (killed:
 // there is no exit code to report).
-waits_session_gone :: proc(w: ^Waits, id: u32, out: ^[dynamic]Wait_Answer) {
+waits_session_gone :: proc(w: ^Waits, id: u32, out: ^[dynamic]Answer) {
 	for &wt, i in w.slots {
-		if wt.ticket != NO_TICKET && wt.session == id do _answer(w, i, out, Wait_Fail{.Not_Found, WAIT_REMOVED})
+		if wt.ticket != NO_TICKET && wt.session == id do _answer(w, i, out, Fail{.Not_Found, WAIT_REMOVED})
 	}
 }
 
@@ -224,17 +206,17 @@ _settle_point :: proc(s: ^Session, c: Settle_Cond, reading: bool) -> (at: i64, o
 // _settle_due: the screen settled before the deadline (and by now), or the
 // deadline is reached.
 @(private = "file")
-_settle_due :: proc(w: ^Waits, i: int, s: ^Session, now: i64, reading: bool, out: ^[dynamic]Wait_Answer) {
+_settle_due :: proc(w: ^Waits, i: int, s: ^Session, now: i64, reading: bool, out: ^[dynamic]Answer) {
 	wt := &w.slots[i]
 	if at, ok := _settle_point(s, wt.cond.(Settle_Cond), reading); ok && at <= now && (wt.due_ns == NO_DEADLINE || at < wt.due_ns) {
 		_answer(w, i, out, _settle_result(s))
 	} else if _deadline_reached(wt, now) {
-		_answer(w, i, out, Wait_Fail{.Timeout, WAIT_SETTLE_TIMED_OUT})
+		_answer(w, i, out, Fail{.Timeout, WAIT_SETTLE_TIMED_OUT})
 	}
 }
 
 @(private = "file")
-_watch_fire :: proc(w: ^Waits, s: ^Session, event: proto.Watch_Event, out: ^[dynamic]Wait_Answer) {
+_watch_fire :: proc(w: ^Waits, s: ^Session, event: proto.Watch_Event, out: ^[dynamic]Answer) {
 	for &wt, i in w.slots {
 		if wt.ticket == NO_TICKET || wt.session != s.term.session_id do continue
 		if c, is_watch := wt.cond.(Watch_Cond); is_watch && event in c.events {
@@ -264,22 +246,21 @@ _wait_slot :: proc(w: ^Waits, $T: typeid, limit: int) -> (free: int, err: Wait_E
 }
 
 @(private = "file")
-_wait_open :: proc(w: ^Waits, i: int, s: ^Session, from: Client_Id, cond: Wait_Cond, timeout_ns, now: i64) -> Ticket {
-	w.last += 1
+_wait_open :: proc(w: ^Waits, i: int, s: ^Session, t: Ticket, from: Client_Id, cond: Wait_Cond, timeout_ns, now: i64) {
+	assert(t != NO_TICKET)
 	w.slots[i] = {
-		ticket  = w.last,
+		ticket  = t,
 		from    = from,
 		session = s.term.session_id,
 		due_ns  = now + timeout_ns if timeout_ns > 0 else NO_DEADLINE,
 		cond    = cond,
 	}
-	return w.last
 }
 
 @(private = "file")
-_answer :: proc(w: ^Waits, i: int, out: ^[dynamic]Wait_Answer, result: Wait_Result) {
+_answer :: proc(w: ^Waits, i: int, out: ^[dynamic]Answer, result: Result) {
 	wt := &w.slots[i]
-	append(out, Wait_Answer{ticket = wt.ticket, from = wt.from, session = wt.session, result = result})
+	append(out, Answer{ticket = wt.ticket, from = wt.from, session = wt.session, result = result})
 	wt^ = {}
 }
 

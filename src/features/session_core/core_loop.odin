@@ -39,7 +39,7 @@ _due_ns :: proc(c: ^Core) -> i64 {
 		if s.state_settle_due_ns != 0 do due = _earliest(due, s.state_settle_due_ns)
 		if s.stitch != nil && s.stitch.active do due = _earliest(due, core_stitch_due_ns(&s))
 		if s.pair.used do due = _earliest(due, s.pair.due_ns)
-		if next := hl.waits_next_due(&c.waits, s.sess, core_reading(&s)); next >= 0 do due = _earliest(due, next)
+		if next := hl.engine_next_due(&c.engine, s.sess, core_reading(&s)); next >= 0 do due = _earliest(due, next)
 	}
 	if c.empty_since > 0 do due = _earliest(due, c.empty_since + c.grace_ns)
 	return due

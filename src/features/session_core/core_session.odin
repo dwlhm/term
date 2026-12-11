@@ -162,11 +162,10 @@ core_session_output :: proc(c: ^Core, s: ^Core_Session, bytes: []u8) {
 		for &a in s.attaches do if a.used do core_attach_push(c, s, &a, bytes)
 	}
 	// A command starting or ending prints something: look at the foreground once it settles.
-	edges := hl.session_printed(s.sess, c.clock.mono_ns)
+	hl.engine_printed(&c.engine, s.sess, c.clock.mono_ns, core_reading(s))
+	core_engine_flush(c)
 	s.settle_due_ns = s.sess.output_ns + CORE_SETTLE_MS * 1_000_000
 	core_state_schedule_settle(s, s.sess.output_ns)
-	hl.waits_output(&c.waits, s.sess, edges, c.clock.mono_ns, core_reading(s), &c.wait_out)
-	core_waits_answer(c)
 	core_row_changed(c, s)
 }
 
@@ -201,9 +200,8 @@ core_session_exited :: proc(c: ^Core, s: ^Core_Session, exit: proto.Exit_Msg, re
 		else do ipc.server_stream_finish(&c.srv, a.peer, a.channel)
 		a = {}
 	}
-	hl.waits_exited(&c.waits, s.sess, &c.wait_out)
-	core_waits_answer(c)
-	core_lease_session_ended(c, s, false)
+	_ = hl.engine_exited(&c.engine, s.sess) // the row below shows a lease that ended
+	core_engine_flush(c)
 	core_broadcast_row(c, s)
 }
 
@@ -225,9 +223,9 @@ core_session_kill :: proc(c: ^Core, s: ^Core_Session) {
 	for &a in s.attaches do if a.used do ipc.server_stream_close(&c.srv, a.peer, a.channel, "killed")
 	id := s.id
 	core_waits_before_input(c, s)
-	hl.waits_session_gone(&c.waits, id, &c.wait_out)
-	core_waits_answer(c)
-	core_lease_session_ended(c, s, true)
+	lease_ended := hl.engine_removed(&c.engine, s.sess)
+	core_engine_flush(c)
+	if lease_ended do core_broadcast_row(c, s)
 	// Told while s still names its owner and name, which a grant may match by.
 	b := _i32_bytes(i32(id))
 	core_notify_session(c, s, proto.MSG_REMOVED, b[:])
