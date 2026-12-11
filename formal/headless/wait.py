@@ -4,8 +4,9 @@ deadline is reached, whatever times the embedder steps at.
 
 A hand transliteration of packages/headless/wait.odin (waits_due with
 _settle_due, waits_output, waits_exited, waits_next_due) and of the order
-term-core steps them in (core_waits_before_input ahead of output and exit,
-core_waits_due each round). Change it together with those files.
+hl.Engine steps them in (packages/headless/engine.odin: engine_pty_data and
+engine_pty_exit judge the due waits before their input, engine_tick each
+round). Change it together with those files.
 
 Every timeline of up to two outputs (and an exit, for WATCH), quiet 0..2 and
 deadline 1..6 is run under every schedule of up to two extra ticks and under
@@ -94,9 +95,9 @@ class Wait:
 
 
 def step(w, now, outputs, exit_at):
-    """One step at now, in term-core's order."""
+    """One step at now, in hl.Engine's order."""
     if w.mutant != "input_first":
-        w.due_pass(now)  # core_waits_before_input
+        w.due_pass(now)  # _due, ahead of engine_pty_data / engine_pty_exit
     if now in outputs:
         w.output(now)
     if exit_at == now:

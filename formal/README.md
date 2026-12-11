@@ -55,9 +55,9 @@ What it does not cover: more than 3 connections, ids past 2^32 joins
 Every timeline of up to two outputs (and an exit, for WATCH), quiet 0..2 and
 deadline 1..6, run under every schedule of up to two extra ticks and under
 the schedule `waits_next_due` asks for, over a transliteration of
-`packages/headless/wait.odin` and of the order term-core steps it in
-(`core_waits_before_input` ahead of output and exit, `core_waits_due` each
-round).
+`packages/headless/wait.odin` and of the order `hl.Engine` steps it in
+(`engine_pty_data` and `engine_pty_exit` judge the due waits before their
+input, `engine_tick` each round).
 
 | Check | Property | Mutant that must break it |
 |---|---|---|

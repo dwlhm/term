@@ -2,7 +2,7 @@ package state_sync_tests
 
 // Contract tests for the State Sync v1 model (SS13–SS16, SS18, SS19): restart
 // epochs, event decoding, text/style/link fidelity, OSC 8400 grids,
-// notifications and the post-stitch epoch. The model is stubbed, so these are
+// notifications and the epoch after a repaint. The model is stubbed, so these are
 // red (Not_Implemented) today.
 
 import "core:strings"
@@ -187,16 +187,15 @@ test_ss18_osc9_osc777_notify_events :: proc(t: ^testing.T) {
 	testing.expect_value(t, n2.body, "B")
 }
 
-// SS19: during stitch no frames; afterwards one new-epoch frame. The "no
-// frames while stitching" half is enforced by the core loop (S2); at model
-// level: after sync_new_epoch the next frame has a greater epoch and its
-// changed rows cover every visible row.
+// SS19: after a repaint (the core calls sync_new_epoch when a screen changed
+// without frames, e.g. an adopted tail) the next frame has a greater epoch
+// and its changed rows cover every visible row.
 @(test)
-test_ss19_new_epoch_after_stitch :: proc(t: ^testing.T) {
+test_ss19_new_epoch_after_repaint :: proc(t: ^testing.T) {
 	r := rig_open(t, 6, 40)
 	defer rig_close(r)
 	if _, ok := rig_pump(t, r); !ok do return
-	rig_feed(r, "before stitch\r\n")
+	rig_feed(r, "before repaint\r\n")
 	f, ok := rig_pump(t, r)
 	if !ok do return
 	if !testing.expect_value(t, ss.sync_new_epoch(&r.sync), ss.Error.None) do return
