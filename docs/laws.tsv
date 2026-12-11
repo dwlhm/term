@@ -38,7 +38,22 @@ history	B2 Eviction	packages/history/tests::test_limits_drop_oldest	this
 history	B3 Stable id	packages/history/tests::test_query_nth_by_id_list	this
 history	B4 Total ingest	packages/history/tests::test_b1_b4_random_events_keep_the_budget	ab0fe6c
 history	B5 Pure	packages/history/tests::test_b5_package_is_pure	this
-termd	-	-	-	tab has no law table yet
-termctl	-	-	-	tab has no law table yet
-term	-	-	-	tab has no law table yet
-termbridge	-	-	-	tab has no law table yet
+termd	D1 Owner-only	-	-
+termd	D2 Auth asymmetry	-	-
+termd	D3 Recheck on use	src/features/session_core/tests::test_narrowing_away_a_session_closes_its_attach	this
+termd	D4 Status spawns nothing	src/app/cli::test_termd_status_no_server_never_spawns	-	vacuous: the test binary has no core helper, so a status that starts the core still creates no socket
+termd	D5 Closed grant classes	src/features/program/tests::test_message_class_is_refused	this
+termctl	C1 Location transparency	-	-
+termctl	C2 Non-destructive read	-	-	held below the socket by headless H1
+termctl	C3 Atomic send	-	-	held below the socket by headless H2
+termctl	C4 Exit codes	-	-
+termctl	C5 Headless	make::check-headless-symbols	913d831	red: the same check on bin/term
+term	T1 Optional	src/tests::test_headless_binaries_reach_no_gui	-
+term	T2 Local ctl.sock	-	-
+term	T3 UI boundaries	src/app/term::test_no_direct_draw_list_imports_in_app_widgets	this
+termbridge	R1 Key mismatch	-	-	termbridge not built
+termbridge	R2 Default deny	-	-	termbridge not built
+termbridge	R3 Narrow per peer	-	-	termbridge not built
+termbridge	R4 Mux frame	-	-	termbridge not built
+termbridge	R5 Clean on loss	-	-	termbridge not built
+termbridge	R6 Adapter test	-	-	termbridge not built
