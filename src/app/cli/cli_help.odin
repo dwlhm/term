@@ -16,8 +16,8 @@ Verb_Help :: struct {
 SESSION_VERBS := [?]Verb_Help{
 	{
 		"new",
-		"[-d dir] [-s COLSxROWS] [-e K=V]… [--name name] [--notify id|name|self] [--clean-env] [-- prog args…]",
-		"Start a background session; prints its id",
+		"[-it] [-d dir] [-s COLSxROWS] [-e K=V]… [--name name] [--notify id|name|self] [--clean-env] [-- prog args…]",
+		"Start a background session; prints its id (-it: attach this terminal)",
 		"The program keeps running after the CLI exits. " +
 			"Its environment has\nTERM_SESSION_ID=<id> " +
 			"(and TERM_PROGRAM=term). Markers of the agent session that started\n" +
@@ -28,7 +28,17 @@ SESSION_VERBS := [?]Verb_Help{
 			"that session's PTY (`self` = $TERM_SESSION_ID).\n" +
 			"Normal results still come from the child via `termctl send`.\n" +
 			"--clean-env passes only HOME, USER, SHELL, PATH, locale, XDG_*,\n" +
-			"SSH_AUTH_SOCK and Term's own variables (then -e).",
+			"SSH_AUTH_SOCK and Term's own variables (then -e).\n" +
+			"-it shows the new session on this terminal, as `termctl attach` does,\n" +
+			"instead of printing its id.",
+	},
+	{
+		"attach",
+		"<id|name>",
+		"Show a session on this terminal; Enter then ~. detaches",
+		"Needs a terminal on stdin; the session follows its size. `~.` typed at the\n" +
+			"start of a line detaches (`~~` types one `~`); the session keeps running.\n" +
+			"Exits 0 detached · 4 the session ended · 2 no terminal or no core.",
 	},
 	{
 		"kill",
@@ -121,7 +131,7 @@ SESSION_VERBS := [?]Verb_Help{
 	},
 }
 
-APP_CLI_USAGE :: "usage: termctl <verb> … (termctl --help lists the verbs)"
+APP_CLI_USAGE :: "usage: termctl [--peer <name>] [--session-dir <dir>] <verb> … (termctl --help lists the verbs)"
 
 // app_session_usage prints a verb's usage line from SESSION_VERBS; exit 1.
 app_session_usage :: proc(verb: string) -> int {
@@ -145,6 +155,11 @@ app_session_verb_names :: proc() -> string {
 app_cli_termctl_help :: proc(args: []string) -> int {
 	if len(args) == 0 {
 		fmt.println("termctl — client CLI for term sessions and programs\n")
+		fmt.println("usage: termctl [--peer <name>] [--session-dir <dir>] <verb> …\n")
+		fmt.println("GLOBAL OPTIONS (before the verb):")
+		fmt.println("  --peer <name>        reach a linked peer at $TERM_SESSION_DIR/peers/<name>.sock")
+		fmt.println("                       instead of core.sock (default: $TERM_PEER); never starts a core")
+		fmt.println("  --session-dir <dir>  use <dir> instead of $TERM_SESSION_DIR for this run\n")
 		fmt.println("SESSION VERBS:")
 		for v in SESSION_VERBS do fmt.printfln("  %-8s %s", v.name, v.summary)
 		fmt.println("\nPROGRAMS & UI:")

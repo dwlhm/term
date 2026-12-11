@@ -1,0 +1,118 @@
+package feature_session_runtime_tests
+
+// termctl --peer <name> reaches $TERM_SESSION_DIR/peers/<name>.sock instead
+// of core.sock (docs/SPEC.md §3.1, §3.4); a missing link is "no core", and
+// no core is ever started for a peer.
+
+import "core:fmt"
+import "core:os"
+import "core:strings"
+import "core:testing"
+import ipc "../../../../packages/ipc"
+import rt "../"
+
+// _peer_scratch: a fresh session dir in TERM_SESSION_DIR; the caller removes it.
+@(private = "file")
+_peer_scratch :: proc(t: ^testing.T, name: string) -> string {
+	dir := fmt.tprintf("/tmp/tqp-%d-%s", os.get_pid(), name)
+	os.remove_all(dir)
+	os.set_env(rt.SESSION_DIR_ENV, dir)
+	return dir
+}
+
+@(private = "file")
+_env_put :: proc(key, v: string, had: bool) {
+	if had do os.set_env(key, v)
+	else do os.unset_env(key)
+}
+
+@test
+test_peer_endpoint_is_the_peers_socket :: proc(t: ^testing.T) {
+	old, had := os.lookup_env(rt.SESSION_DIR_ENV, context.temp_allocator)
+	defer _env_put(rt.SESSION_DIR_ENV, old, had)
+	defer rt.session_link_peer("")
+	dir := _peer_scratch(t, "ep")
+	defer os.remove_all(dir)
+
+	buf: [256]u8
+	at, err := rt.session_endpoint(buf[:])
+	testing.expect_value(t, err.kind, ipc.Error_Kind.None)
+	testing.expect_value(t, at, ipc.Endpoint{dir, "core.sock"})
+
+	testing.expect_value(t, rt.session_link_peer("server").kind, ipc.Error_Kind.None)
+	testing.expect_value(t, rt.session_peer(), "server")
+	testing.expect(t, os.make_directory(fmt.tprintf("%s/peers", dir), {.Read_User, .Write_User, .Execute_User}) == nil, "peers dir")
+	at, err = rt.session_endpoint(buf[:])
+	testing.expect_value(t, err.kind, ipc.Error_Kind.None)
+	testing.expect_value(t, at, ipc.Endpoint{fmt.tprintf("%s/peers", dir), "server.sock"})
+
+	testing.expect_value(t, rt.session_link_peer("").kind, ipc.Error_Kind.None)
+	testing.expect_value(t, rt.session_peer(), "")
+	at, err = rt.session_endpoint(buf[:])
+	testing.expect_value(t, at, ipc.Endpoint{dir, "core.sock"})
+}
+
+// No peers dir, or no socket in it: no core (exit 2 in termctl), and none
+// is started, whatever start asks.
+@test
+test_peer_without_link_is_no_core :: proc(t: ^testing.T) {
+	old, had := os.lookup_env(rt.SESSION_DIR_ENV, context.temp_allocator)
+	defer _env_put(rt.SESSION_DIR_ENV, old, had)
+	defer rt.session_link_peer("")
+	dir := _peer_scratch(t, "nolink")
+	defer os.remove_all(dir)
+	testing.expect_value(t, rt.session_link_peer("server").kind, ipc.Error_Kind.None)
+
+	c: ipc.Client
+	err := rt.session_open(&c, .Cli, start = true)
+	testing.expect_value(t, err.kind, ipc.Error_Kind.No_Server)
+	testing.expect_value(t, rt.error_text(err), "no link to peer server")
+
+	testing.expect(t, os.make_directory(fmt.tprintf("%s/peers", dir), {.Read_User, .Write_User, .Execute_User}) == nil, "peers dir")
+	err = rt.session_open(&c, .Cli, start = true)
+	testing.expect_value(t, err.kind, ipc.Error_Kind.No_Server)
+	testing.expect(t, !os.exists(fmt.tprintf("%s/core.sock", dir)), "no local core for a peer")
+	testing.expect(t, !os.exists(fmt.tprintf("%s/peers/server.sock", dir)), "nothing listens for the peer")
+}
+
+// The history tier has a socket of its own: a peer link never reaches the
+// local one in its place.
+@test
+test_peer_has_no_local_history :: proc(t: ^testing.T) {
+	old, had := os.lookup_env(rt.SESSION_DIR_ENV, context.temp_allocator)
+	defer _env_put(rt.SESSION_DIR_ENV, old, had)
+	defer rt.session_link_peer("")
+	dir := _peer_scratch(t, "hist")
+	defer os.remove_all(dir)
+
+	buf: [256]u8
+	at, err := rt.history_endpoint(buf[:])
+	testing.expect_value(t, err.kind, ipc.Error_Kind.None)
+	testing.expect_value(t, at, ipc.Endpoint{dir, "history.sock"})
+	testing.expect_value(t, rt.session_link_peer("server").kind, ipc.Error_Kind.None)
+	_, err = rt.history_endpoint(buf[:])
+	testing.expect_value(t, err.kind, ipc.Error_Kind.No_Server)
+}
+
+// A peer name is one plain path element; a bad one changes nothing.
+@test
+test_peer_name_is_one_path_element :: proc(t: ^testing.T) {
+	defer rt.session_link_peer("")
+	testing.expect_value(t, rt.session_link_peer("laptop").kind, ipc.Error_Kind.None)
+	bad := [?]string{".", "..", "a/b", "/abs", "../up", "nul\x00x", strings.repeat("n", 200, context.temp_allocator)}
+	for name in bad {
+		testing.expectf(t, rt.session_link_peer(name).kind == .Unsafe_Path, "%q: want Unsafe_Path", name)
+		testing.expectf(t, rt.session_peer() == "laptop", "%q changed the peer to %q", name, rt.session_peer())
+	}
+}
+
+// A link aimed at a peer never starts a local core, whatever file could run
+// one; without a peer it starts one only from such a file.
+@(test)
+test_peer_link_never_starts_a_core :: proc(t: ^testing.T) {
+	defer rt.session_link_peer("")
+	testing.expect(t, rt.session_starts_core("/bin/termd"), "no peer, a core file: starts")
+	testing.expect(t, !rt.session_starts_core(""), "no peer, no core file: does not start")
+	testing.expect(t, rt.session_link_peer("laptop").kind == .None, "aim at a peer")
+	testing.expect(t, !rt.session_starts_core("/bin/termd"), "a peer's link never starts a local core")
+}

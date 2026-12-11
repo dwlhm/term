@@ -10,6 +10,17 @@ import program "../../features/program"
 
 RUN_USAGE :: "usage: termctl run <program | file.lua> [args…]"
 
+// TERMCTL_BIN: termctl's file, beside term and termd (bin/, Contents/MacOS).
+TERMCTL_BIN :: "termctl"
+
+// termctl_exe: the termctl beside the running binary; "" when there is none.
+termctl_exe :: proc() -> string {
+	exe, _ := os.get_executable_path(context.temp_allocator)
+	if exe == "" do return ""
+	sibling, err := filepath.join({filepath.dir(exe), TERMCTL_BIN}, context.temp_allocator)
+	return sibling if err == nil && os.exists(sibling) else ""
+}
+
 app_cli_run :: proc(args: []string) -> int {
 	if len(args) == 0 {
 		fmt.eprintln(RUN_USAGE)
@@ -34,13 +45,8 @@ program_run_opts :: proc() -> program.Run_Opts {
 	cwd, _ := os.get_working_directory(context.temp_allocator)
 	shell := os.get_env("SHELL", context.temp_allocator)
 	session, _ := app_agent_self_id()
-	exe, _ := os.get_executable_path(context.temp_allocator)
-	ctl := exe
-	if len(exe) > 0 {
-		if sibling, jerr := filepath.join({filepath.dir(exe), "termctl"}, context.temp_allocator); jerr == nil && os.exists(sibling) {
-			ctl = sibling
-		}
-	}
+	ctl := termctl_exe()
+	if ctl == "" do ctl, _ = os.get_executable_path(context.temp_allocator)
 	return {
 		stdin = posix.STDIN_FILENO, stdout = posix.STDOUT_FILENO, stderr = posix.STDERR_FILENO,
 		cwd = cwd, home = os.get_env("HOME", context.temp_allocator),

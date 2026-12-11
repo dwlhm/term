@@ -11,9 +11,8 @@ History_Client :: struct {
 
 history_client_open :: proc(c: ^History_Client, timeout := 2 * time.Second) -> ipc.Error {
 	dir_buf: [256]u8
-	dir, err := rt.session_dir(dir_buf[:])
+	at, err := rt.history_endpoint(dir_buf[:])
 	if err.kind != .None do return err
-	at: ipc.Endpoint = {dir, rt.HISTORY_SOCKET}
 	opts := ipc.Client_Opts{role = u8(proto.Stream_Role.Cli)}
 	return ipc.client_open(&c.conn, at, proto.history(), opts)
 }

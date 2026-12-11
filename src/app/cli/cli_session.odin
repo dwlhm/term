@@ -8,6 +8,7 @@ import "core:os"
 import "core:strings"
 import api "../../features/session_api"
 import proto "../../../packages/session_wire"
+import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
 
 @(private = "package")
@@ -63,7 +64,8 @@ app_cli_session_ls :: proc(args: []string) -> int {
 	if !ok do return EXIT_ERROR
 
 	c: plat_ipc.Client
-	if err := api.api_open(&c, false); err.kind == .No_Server {
+	// No local core is no session; no link to a peer says nothing of its sessions.
+	if err := api.api_open(&c, false); err.kind == .No_Server && rt.session_peer() == "" {
 		if as_json do fmt.println("[]")
 		else do _print_empty_header()
 		return EXIT_OK

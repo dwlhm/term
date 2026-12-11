@@ -60,25 +60,25 @@ test_cli_parse_new :: proc(t: ^testing.T) {
 @(test)
 test_cli_parse_new_notify :: proc(t: ^testing.T) {
 	spec: proto.Spawn_Msg
-	n: string
-	testing.expect(t, app_cli_parse_new({"--notify", "42", "--", "/bin/true"}, &spec, &n))
-	testing.expect_value(t, n, "42")
+	o: New_Only
+	testing.expect(t, app_cli_parse_new({"--notify", "42", "--", "/bin/true"}, &spec, &o))
+	testing.expect_value(t, o.notify, "42")
 	testing.expect_value(t, spec.argv[0], "/bin/true")
-	testing.expect(t, app_cli_parse_new({"--notify", "lead"}, &spec, &n), "a name is resolved later")
-	testing.expect_value(t, n, "lead")
+	testing.expect(t, app_cli_parse_new({"--notify", "lead"}, &spec, &o), "a name is resolved later")
+	testing.expect_value(t, o.notify, "lead")
 
 	old := os.get_env("TERM_SESSION_ID", context.temp_allocator)
 	defer os.set_env("TERM_SESSION_ID", old)
 	os.set_env("TERM_SESSION_ID", "7")
-	testing.expect(t, app_cli_parse_new({"--notify", "self"}, &spec, &n))
-	testing.expect_value(t, n, "7")
+	testing.expect(t, app_cli_parse_new({"--notify", "self"}, &spec, &o))
+	testing.expect_value(t, o.notify, "7")
 
-	testing.expect(t, !app_cli_parse_new({"--notify", ""}, &spec, &n), "rejects an empty ref")
+	testing.expect(t, !app_cli_parse_new({"--notify", ""}, &spec, &o), "rejects an empty ref")
 	os.set_env("TERM_SESSION_ID", "")
-	testing.expect(t, !app_cli_parse_new({"--notify", "self"}, &spec, &n), "self needs TERM_SESSION_ID")
-	n = "9"
-	testing.expect(t, app_cli_parse_new({}, &spec, &n), "no --notify is unchanged")
-	testing.expect_value(t, n, "9")
+	testing.expect(t, !app_cli_parse_new({"--notify", "self"}, &spec, &o), "self needs TERM_SESSION_ID")
+	o.notify = "9"
+	testing.expect(t, app_cli_parse_new({}, &spec, &o), "no --notify is unchanged")
+	testing.expect_value(t, o.notify, "9")
 }
 
 @(test)

@@ -64,7 +64,9 @@ TERM_SKILL_CONTENT: string : (
 	"| Goal | Command |\n" +
 	"|---|---|\n" +
 	"| Who am I · list | `termctl whoami` · `termctl ls [--json]` |\n" +
-	"| Start session | `termctl new [-d dir] [-s CxR] [-e K=V]… [--name name] [--notify <id-name-or-self>] [--clean-env] [-- prog args…]` |\n" +
+	"| Start session | `termctl new [-it] [-d dir] [-s CxR] [-e K=V]… [--name name] [--notify <id-name-or-self>] [--clean-env] [-- prog args…]` (`-it`: a person's terminal attached, not for agents) |\n" +
+	"| Attach a terminal (people) | `termctl attach <id|name>` (Enter then `~.` detaches; needs a TTY: agents use read/send) · `term attach <id|name>` opens a tab of Term.app |\n" +
+	"| Another session dir or peer | `termctl [--session-dir <dir>] [--peer <name>] <verb> …` (`$TERM_PEER`; a peer's socket is `$TERM_SESSION_DIR/peers/<name>.sock`, no core is started for it) |\n" +
 	"| Window layout | `term tab new [--view v] [--group g] [--session id|name | -- cmd…]` · `term tab move <tab> --group g | --ungroup` · `term pane split [--dir h|v] [--session id|name | -- cmd…]` · `term view ls [--tree]` |\n" +
 	"| Tab groups | `term group new [--name n]` · `term group ls [--json]` · `term group rename <g> <nama>` · `term group close <g>` (tabs close, sessions keep running) |\n" +
 	"| Resize session | `termctl resize <id|name> <COLSxROWS>` |\n" +

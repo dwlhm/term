@@ -484,7 +484,8 @@ The helper:
 `TERM_SESSION_DIR=<dir>` and no `TERM_SESSION_ID`, so every term command in
 it reaches the other machine, and exits with its code; when the helper ends
 first, the command gets SIGHUP and connect exits 1. `attach <scheme>:<target>
-<id>` is connect running `term client attach <id> --tty`. Either way the
+<id> --tty` is connect running `termctl attach <id>` (the termctl beside
+term); without `--tty`, `term --attach-window <id>`. Either way the
 helper is stopped and `<dir>` removed at the end.
 
 ## Example: list sessions in Python

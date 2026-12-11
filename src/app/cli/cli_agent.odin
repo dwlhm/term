@@ -1,13 +1,14 @@
 package cli
 
 // Client CLI commands (`termctl`, no GUI needed):
-//   termctl new, kill, ls, resize, whoami, read, send, mouse, lease,
+//   termctl new, attach, kill, ls, resize, whoami, read, send, mouse, lease,
 //   snapshot, signal, cancel, run, check, program, skill, studio.
 // Exit codes: 0 ok · 1 error · 2 bad usage / no session core · 3 timed out.
 
 import "core:fmt"
 import "core:os"
 import "core:slice"
+import "core:sys/posix"
 import "core:time"
 import api "../../features/session_api"
 import proto "../../../packages/session_wire"
@@ -33,8 +34,11 @@ _deprecated_message :: proc(verb: string) -> (string, bool) {
 	return "", false
 }
 
-// app_cli_termctl dispatches every `termctl` verb.
-app_cli_termctl :: proc(args: []string) -> int {
+// app_cli_termctl dispatches every `termctl` verb, after the global options.
+app_cli_termctl :: proc(argv: []string) -> int {
+	g, args, ok := termctl_parse_globals(argv)
+	if !ok do return EXIT_USAGE
+	if code := termctl_apply_globals(g); code != EXIT_OK do return code
 	if len(args) == 0 {
 		fmt.eprintln(APP_CLI_USAGE)
 		return EXIT_USAGE
@@ -66,7 +70,8 @@ app_cli_termctl :: proc(args: []string) -> int {
 _termctl_session_verb :: proc(args: []string) -> (bool, int) {
 	switch args[0] {
 	case "ls":       return true, app_cli_session_ls(args[1:])
-	case "new":      return true, app_cli_agent_new(args[1:])
+	case "new":      return true, app_cli_agent_new(args[1:], posix.STDIN_FILENO, posix.STDOUT_FILENO)
+	case "attach":   return true, app_cli_attach(args[1:], posix.STDIN_FILENO, posix.STDOUT_FILENO)
 	case "whoami":   return true, _agent_whoami(args[1:])
 	case "read":     return true, app_cli_session_read(args[1:])
 	case "send":     return true, app_cli_session_send(args[1:])

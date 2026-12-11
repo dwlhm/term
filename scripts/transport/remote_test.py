@@ -60,7 +60,7 @@ def main(term):
         attach(term, local, env, target, sid)
         for bad in (["attach", target], ["attach", target, "x"], ["connect", target, "extra"]):
             r = subprocess.run([term, "client", *bad], env=env, capture_output=True, text=True, timeout=10)
-            check("usage: client %s → exit 1" % " ".join(bad[0:1] + bad[2:]), r.returncode == 1 and "usage" in r.stderr, r.stderr)
+            check("usage: client %s → exit 2" % " ".join(bad[0:1] + bad[2:]), r.returncode == 2 and "usage" in r.stderr, r.stderr)
     finally:
         remote.close()
         local.close()

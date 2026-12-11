@@ -95,7 +95,7 @@ _unsafe :: proc(path, why: string) -> ipc.Error {
 	return {kind = .Unsafe_Path, reason = fmt.tprintf("%s %s", path, why)}
 }
 
-@(private = "file")
+@(private)
 _too_long :: proc(path: string) -> ipc.Error { return _unsafe(path, "is too long for a unix socket") }
 
 // log_path is where a detached tier appends its stdout/stderr: the shared
@@ -109,7 +109,7 @@ log_path :: proc(buf: []u8, name: string) -> string {
 	return "/dev/null"
 }
 
-@(private = "file")
+@(private)
 _SUN_PATH :: len(posix.sockaddr_un{}.sun_path)
 
 // _cstr: path as a C string in buf; false when it does not fit.

@@ -3,7 +3,6 @@ package feature_client_vt
 // The client's side of the link: attach with frames and semantic input,
 // typing, the host's size, detaching.
 
-import "core:fmt"
 import "core:mem/virtual"
 import "core:sys/posix"
 import ss "../../../packages/state_sync"
@@ -14,33 +13,25 @@ import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 import pty "../../../packages/pty"
 
+// _open links and attaches; cl.end = .Not_Served when the core serves no state sync.
 @(private)
-_open :: proc(cl: ^Client, id: u32) -> bool {
+_open :: proc(cl: ^Client, id: u32) -> (err: ipc.Error) {
 	cols, rows, xp, yp, sized := pty.tty_size(cl.out_fd)
 	if !sized do cols, rows = 80, 24
 	cl.size = {cols = cols, rows = rows, xpixel = xp, ypixel = yp}
-	if err := rt.session_open(&cl.link, .Cli, false); err.kind != .None {
-		cl.reason = rt.error_text(err)
-		return false
-	}
+	if err = rt.session_open(&cl.link, .Cli, false); err.kind != .None do return
 	_ = ss.mirror_init(&cl.mirror, CLIENT_VT_HISTORY)
 	_ = virtual.arena_init_growing(&cl.arena)
 	b: [64]u8
 	w := ipc.wire_writer(b[:])
 	caps := ss.Caps{.State_Sync, .Semantic_Input}
 	proto.enc_attach(&w, {id = id, size = cl.size, caps = transmute(u64)caps, budget_min = CLIENT_VT_HISTORY.min, budget_max = CLIENT_VT_HISTORY.max, model = ss.model_pack(ss.MODEL_VERSION)})
-	a, err := ipc.client_call(&cl.link, proto.MSG_ATTACH, ipc.wire_bytes_written(&w))
-	if err.kind != .None {
-		cl.reason = rt.error_text(err)
-		return false
-	}
+	a: ipc.Answer
+	if a, err = ipc.client_call(&cl.link, proto.MSG_ATTACH, ipc.wire_bytes_written(&w)); err.kind != .None do return
 	r := ipc.wire_reader(a.body)
 	_, cl.channel = ipc.wr_u32(&r), ipc.wr_u32(&r)
-	if .State_Sync not_in transmute(ss.Caps)ipc.wr_u64(&r) {
-		cl.reason = "the session core does not serve state sync"
-		return false
-	}
-	return true
+	if .State_Sync not_in transmute(ss.Caps)ipc.wr_u64(&r) do cl.end = .Not_Served
+	return
 }
 
 @(private)
@@ -54,14 +45,6 @@ _close :: proc(cl: ^Client) {
 	delete(cl.events)
 }
 
-// _finish closes the dup'ed terminal and says why it ended; code is the exit code.
-@(private)
-_finish :: proc(cl: ^Client, code: int) -> int {
-	if cl.in_fd > 0 do posix.close(cl.in_fd)
-	if cl.reason != "" do fmt.eprintfln("term: %s", cl.reason)
-	return code
-}
-
 // _on_keys reads what was typed and sends it on, but for a detach.
 @(private)
 _on_keys :: proc(data: rawptr) {
@@ -69,13 +52,11 @@ _on_keys :: proc(data: rawptr) {
 	buf: [4096]u8
 	n := posix.read(cl.in_fd, raw_data(buf[:]), len(buf))
 	if n <= 0 {
-		if n == 0 do cl.done = true // the terminal went away
+		if n == 0 do cl.end = .Terminal_Gone
 		return
 	}
 	keep := make([dynamic]u8, 0, n + 1, context.temp_allocator)
-	if detach_filter(&cl.detach, buf[:n], &keep) {
-		cl.done, cl.reason = true, "detached"
-	}
+	if detach_filter(&cl.detach, buf[:n], &keep) do cl.end = .Detached
 	if len(keep) == 0 do return
 	msg := make([dynamic]u8, context.temp_allocator)
 	wire.encode_input(ss.Raw_Input{bytes = keep[:]}, 0, &msg)

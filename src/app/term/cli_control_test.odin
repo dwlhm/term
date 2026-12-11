@@ -49,6 +49,7 @@ test_dispatch_term_gui_and_deferred_help :: proc(t: ^testing.T) {
 		{"term", "client", "--help"},
 		{"term", "transport", "--help"},
 		{"term", "help", "tab"},
+		{"term", "help", "attach"},
 		{"term", "view", "--help"},
 		{"term", "group", "--help"},
 		{"term", "tab", "--help"},

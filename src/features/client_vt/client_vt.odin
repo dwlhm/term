@@ -1,6 +1,6 @@
 package feature_client_vt
 
-// `term client attach <id> --tty`: a session of Term shown in the terminal
+// `termctl attach <id>`: a session of Term shown in the terminal
 // this runs in (SSH, a tmux pane, any terminal) through the VT encoding of
 // the model (state_sync/vt). Thin on purpose (spec 2, S8): no parser, no
 // history; what is typed goes to the core as raw input, which the core
@@ -35,29 +35,54 @@ Client :: struct {
 	events:   [dynamic]ss.Event,
 	arena:    virtual.Arena, // one decoded frame
 	detach:   Detach,
-	done:     bool,
-	reason:   string, // why it ended, for the person
+	end:      Maybe(End), // set once: the run is over
 }
 
-// client_vt_run shows session id until it ends or the person detaches;
-// the exit code of `term client attach --tty`.
-client_vt_run :: proc(id: u32, in_fd, out_fd: posix.FD) -> int {
+// End: why client_vt_run returned.
+End :: enum u8 {
+	Detached,      // Enter, then `~.`
+	Terminal_Gone, // the terminal closed
+	Session_Ended,
+	Core_Gone,     // the session link broke
+	Stream_Broken, // the state-sync stream could not be read
+	No_Terminal,   // in_fd is not a terminal: nothing was opened
+	Not_Served,    // the core serves no state sync
+	Open_Failed,   // the link or the attach failed (err says why)
+}
+
+// client_vt_run shows session id until it ends or the person detaches; the
+// terminal is given back before it returns. err is set for .Open_Failed.
+client_vt_run :: proc(id: u32, in_fd, out_fd: posix.FD) -> (end: End, err: ipc.Error) {
+	if !posix.isatty(in_fd) do return .No_Terminal, {}
 	cl := new(Client)
 	defer free(cl)
 	cl.out_fd, cl.in_fd = out_fd, posix.dup(in_fd)
-	if !_open(cl, id) do return _finish(cl, 1)
+	defer posix.close(cl.in_fd)
 	defer _close(cl)
-	if !pty.tty_raw_enter(in_fd, &cl.tty) {
-		cl.reason = "this is not a terminal"
-		return _finish(cl, 1)
-	}
+	if err = _open(cl, id); err.kind != .None || cl.end != nil do return cl.end.? or_else .Open_Failed, err
+	if !pty.tty_raw_enter(in_fd, &cl.tty) do return .No_Terminal, {}
 	defer pty.tty_raw_exit(in_fd, &cl.tty)
 	vt.vt_begin(&cl.v, int(cl.size.rows), int(cl.size.cols), &cl.out)
 	_flush(cl)
-	for !cl.done do _step(cl)
+	for cl.end == nil do _step(cl)
 	vt.vt_end(&cl.v, &cl.out)
 	_flush(cl)
-	return _finish(cl, 0)
+	return cl.end.(End), {}
+}
+
+// end_text: what a person reads when a run ends (not for .Open_Failed).
+end_text :: proc(end: End) -> string {
+	switch end {
+	case .Detached:      return "detached"
+	case .Terminal_Gone: return "the terminal closed"
+	case .Session_Ended: return "the session ended"
+	case .Core_Gone:     return "the session core is gone"
+	case .Stream_Broken: return "the state-sync stream broke"
+	case .No_Terminal:   return "this is not a terminal"
+	case .Not_Served:    return "the session core does not serve state sync"
+	case .Open_Failed:   return "cannot attach"
+	}
+	return ""
 }
 
 // _step waits for the core or the keyboard, at most a moment: the terminal
@@ -68,7 +93,7 @@ _step :: proc(cl: ^Client) {
 	switch {
 	case err.kind == .Timeout:
 	case err.kind != .None:
-		cl.done, cl.reason = true, "the session core is gone"
+		cl.end = .Core_Gone
 		return
 	case:
 		_event(cl, ev)
@@ -87,7 +112,7 @@ _event :: proc(cl: ^Client, ev: ipc.Client_Event) {
 		_frames(cl)
 	case ipc.Stream_End:
 		if e.channel != cl.channel do return
-		cl.done, cl.reason = true, "the session ended"
+		cl.end = .Session_Ended
 	}
 }
 
@@ -98,7 +123,7 @@ _frames :: proc(cl: ^Client) {
 		switch wire.take_message(&cl.stream, &cl.msg) {
 		case .Need_More: return
 		case .Broken:
-			cl.done, cl.reason = true, "the state-sync stream broke"
+			cl.end = .Stream_Broken
 			return
 		case .Message:
 			_frame(cl)

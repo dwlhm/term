@@ -15,6 +15,23 @@ The CLI documents itself, so this file only says where to look:
 | Guide for AI agents | `termctl skill show` (installed by `termctl skill setup`) |
 | The socket protocol (any program can use it) | [`docs/PROTOCOL.md`](PROTOCOL.md) |
 
+Global options come before the verb: `termctl [--peer <name>] [--session-dir <dir>] <verb> …`.
+`--session-dir` uses `<dir>` instead of `$TERM_SESSION_DIR` for this run (and for a core it
+starts). `--peer <name>` (or `$TERM_PEER`) makes every link go to
+`$TERM_SESSION_DIR/peers/<name>.sock`, the socket a peer link of termbridge exposes, instead of
+`core.sock`; termctl speaks the same session link to it and never starts a core for a peer. A
+missing peer socket is "no core" (exit 2, also for `ls`); `read --block` exits 2 under a peer,
+since the history tier is not linked.
+
+A person's terminal shows a session the way `docker attach` does, without Term.app:
+- `termctl attach <id|name>` shows the session in this terminal (SSH, tmux, any terminal); Enter
+  then `~.` detaches and the session keeps running (`~~` types one `~`). It needs a terminal on
+  stdin (exit 2 otherwise, before any core is reached). Exits 0 detached · 4 the session ended ·
+  2 no terminal or no core · 1 the link broke.
+- `termctl new -it [-- prog…]` makes the session and attaches this terminal to it instead of
+  printing the id; without a terminal it exits 2 and makes no session.
+- `term attach <id|name>` opens the session in a new tab of Term.app (starting it when none runs).
+
 Interacting with another session uses non-invasive reading and atomic sending:
 - A session ref is its numeric id or the exact name given to `termctl new --name`. Names must be unique among live sessions; an unknown name exits 1, an ambiguous one exits 2.
 - `termctl read [id|name] --until finish` waits reactively for the next command finish (repeatable `--until`: `prompt`, `running`, `blocked`, `idle` (agent reported idle), `finish`, `exit`, `idle:<dur>` (quiet time), `text:<regex>`).
@@ -40,7 +57,8 @@ Interacting with another session uses non-invasive reading and atomic sending:
   client; term-contrib `clients/sync_tty.py` renders such a link when the client has handed it a
   socket. Exits 0 pipe/core ended · 1 grant or core missing · 2 bad argument or broken grant ·
   5 forbidden or expired. All decisions appear in `termd grant log`.
-- `term client attach ssh:server <id>` shows a session of another machine (term installed there,
+- `term client attach ssh:server <id> [--tty]` shows a session of another machine in a window of
+  its own, or with `--tty` in this terminal through `termctl attach` (term installed there,
   a `term transport stdio` forced command in its `authorized_keys`); `term client connect ssh:server`
   gives a shell where every `termctl` command reaches it. The ssh helper is `term-adapter-ssh` from
   [term-contrib](https://github.com/dwlhm/term-contrib); see `docs/PROTOCOL.md` ("Stdio transport",

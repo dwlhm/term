@@ -31,7 +31,6 @@ test_dispatch_termctl :: proc(t: ^testing.T) {
 		{"termctl", "group", "ls"},
 		{"termctl", "tab", "new"},
 		{"termctl", "pane", "split"},
-		{"termctl", "attach", "1"},
 		{"termctl", "show"},
 		{"termctl", "split", "right"},
 		{"termctl", "quit"},

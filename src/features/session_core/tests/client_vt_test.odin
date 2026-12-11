@@ -1,6 +1,6 @@
 package feature_session_core_tests
 
-// SS25(a): `term client attach <id> --tty` in a plain terminal. The client
+// SS25(a): `termctl attach <id>` in a plain terminal. The client
 // runs on a PTY; what it writes there goes into a Terminal of Term's own
 // playing the host terminal, which must show what the core shows, follow
 // typing and a resize, and be given back when Enter `~.` detaches.
@@ -25,7 +25,7 @@ _Host :: struct {
 	term:          terminal.Terminal,
 	all:           [dynamic]u8, // every byte the client wrote
 	id:            u32,
-	code:          int,
+	end:           client_vt.End,
 	done:          bool,
 }
 
@@ -99,7 +99,7 @@ test_ss25_client_vt_shows_a_session_in_a_plain_terminal :: proc(t: ^testing.T) {
 	defer { terminal.terminal_destroy(&h.term); delete(h.all); posix.close(h.master); posix.close(h.slave) }
 	h.id = id
 	th := thread.create_and_start_with_poly_data(h, proc(h: ^_Host) {
-		h.code = client_vt.client_vt_run(h.id, h.slave, h.slave)
+		h.end, _ = client_vt.client_vt_run(h.id, h.slave, h.slave)
 		sync.atomic_store(&h.done, true)
 	})
 	defer { thread.join(th); thread.destroy(th) }
@@ -125,7 +125,7 @@ test_ss25_client_vt_shows_a_session_in_a_plain_terminal :: proc(t: ^testing.T) {
 	// Enter then ~. detaches and gives the host back
 	posix.write(h.master, raw_data(string("\r~.")), 3)
 	for i := 0; i < 400 && !sync.atomic_load(&h.done); i += 1 do _pump(h, "", 10)
-	testing.expect(t, sync.atomic_load(&h.done) && h.code == 0, "Enter ~. detaches")
+	testing.expect(t, sync.atomic_load(&h.done) && h.end == .Detached, "Enter ~. detaches")
 	testing.expect(t, strings.has_suffix(string(h.all[:]), "\x1b[?1049l"), "the host gets its main screen back")
 	testing.expect(t, wait_cli_screen(id, "after"), "the session lives on after the detach")
 }

@@ -1,14 +1,17 @@
 package cli
 
-// `termctl new [-d dir] [-s COLSxROWS] [-e KEY=VAL]… [--notify id|name|self] [--clean-env] [-- prog args…]`:
-// the core creates the session and the CLI prints its id. Without a program
-// the session runs $SHELL; -e entries win over the inherited environment, and
-// --clean-env inherits only the user, locale, paths and Term's own variables.
+// `termctl new [-it] [-d dir] [-s COLSxROWS] [-e KEY=VAL]… [--notify id|name|self] [--clean-env] [-- prog args…]`:
+// the core creates the session and the CLI prints its id, or with -it shows
+// it on this terminal (termctl attach). Without a program the session runs
+// $SHELL; -e entries win over the inherited environment, and --clean-env
+// inherits only the user, locale, paths and Term's own variables.
 
 import "core:fmt"
 import "core:os"
 import "core:strings"
+import "core:sys/posix"
 import decimal "../../../packages/decimal"
+import client_vt "../../features/client_vt"
 import api "../../features/session_api"
 import proto "../../../packages/session_wire"
 import rt "../../features/session_runtime"
@@ -19,6 +22,16 @@ NEW_DEFAULT_SIZE :: proto.Size_Msg{cols = 120, rows = 36}
 
 @(private = "file")
 NEW_MSG_BYTES :: 64 * 1024
+
+// NEW_INTERACTIVE: `new -it`, as `docker run -it`.
+NEW_INTERACTIVE :: "-it"
+
+// New_Only: what `termctl new` takes beyond the spawn; other builders of a
+// spawn (term tab new, term pane split) take none of it.
+New_Only :: struct {
+	notify:      string, // --notify ref, resolved once the core client is open
+	interactive: bool,   // -it
+}
 
 @(private = "file")
 _parse_new_dir :: proc(raw: string) -> (dir: string, ok: bool) {
@@ -58,8 +71,8 @@ _parse_notify :: proc(raw: string) -> (ref: string, ok: bool) {
 }
 
 // app_cli_parse_new fills spec from the `new` arguments; false on bad usage.
-// notify is set only by `termctl new`; other builders leave it nil.
-app_cli_parse_new :: proc(args: []string, spec: ^proto.Spawn_Msg, notify: ^string = nil) -> bool {
+// only is given by `termctl new` alone; other builders leave it nil.
+app_cli_parse_new :: proc(args: []string, spec: ^proto.Spawn_Msg, only: ^New_Only = nil) -> bool {
 	spec^ = {
 		cwd = os.get_env("PWD", context.temp_allocator),
 		size = NEW_DEFAULT_SIZE,
@@ -68,6 +81,12 @@ app_cli_parse_new :: proc(args: []string, spec: ^proto.Spawn_Msg, notify: ^strin
 	for len(rest) > 0 && rest[0] != "--" {
 		if rest[0] == "--clean-env" {
 			_add_env(spec, rt.SESSION_ENV_CLEAN) or_return
+			rest = rest[1:]
+			continue
+		}
+		if rest[0] == NEW_INTERACTIVE {
+			if only == nil do return false
+			only.interactive = true
 			rest = rest[1:]
 			continue
 		}
@@ -86,8 +105,8 @@ app_cli_parse_new :: proc(args: []string, spec: ^proto.Spawn_Msg, notify: ^strin
 		case "--name":
 			spec.name = rest[1]
 		case "--notify":
-			if notify == nil do return false
-			notify^ = _parse_notify(rest[1]) or_return
+			if only == nil do return false
+			only.notify = _parse_notify(rest[1]) or_return
 		case: return false
 		}
 		rest = rest[2:]
@@ -115,13 +134,16 @@ app_cli_parse_size :: proc(s: string) -> (size: proto.Size_Msg, ok: bool) {
 	return {cols = u16(cols), rows = u16(rows)}, true
 }
 
-app_cli_agent_new :: proc(args: []string) -> int {
+// app_cli_agent_new: `termctl new`; -it shows the session on the terminal
+// in_fd/out_fd, which is checked before the session is made.
+app_cli_agent_new :: proc(args: []string, in_fd, out_fd: posix.FD) -> int {
 	spec: proto.Spawn_Msg
-	notify_ref: string
-	if !app_cli_parse_new(args, &spec, &notify_ref) {
+	only: New_Only
+	if !app_cli_parse_new(args, &spec, &only) {
 		fmt.eprintln(APP_CLI_USAGE)
 		return EXIT_ERROR
 	}
+	if only.interactive && !posix.isatty(in_fd) do return attach_exit(.No_Terminal, {}, 0)
 	c: plat_ipc.Client
 	if err := api.api_open(&c, start = true); err.kind != .None {
 		return app_fail(err)
@@ -129,13 +151,18 @@ app_cli_agent_new :: proc(args: []string) -> int {
 	defer plat_ipc.client_close(&c)
 
 	notify: u32
-	if len(notify_ref) > 0 {
+	if len(only.notify) > 0 {
 		ref_err: Session_Ref_Error
-		notify, ref_err = app_session_ref(&c, notify_ref)
+		notify, ref_err = app_session_ref(&c, only.notify)
 		if ref_err.code != EXIT_OK do return app_session_ref_fail(ref_err)
 	}
 	id, err := api.api_new(&c, &spec, notify = notify)
 	if err.kind != .None do return app_fail(err)
-	fmt.println(id)
-	return EXIT_OK
+	if !only.interactive {
+		fmt.println(id)
+		return EXIT_OK
+	}
+	plat_ipc.client_close(&c)
+	end, aerr := client_vt.client_vt_run(id, in_fd, out_fd)
+	return attach_exit(end, aerr, id)
 }

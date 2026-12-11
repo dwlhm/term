@@ -55,29 +55,39 @@ remote_target :: proc(s: string) -> (scheme, target: string, ok: bool) {
 
 // _client_attach_remote: attach <scheme>:<target> <id> [--tty]: a window of
 // its own (term --attach-window, a secondary window on that machine's core),
-// or this terminal with --tty (the default where there is no window: SSH).
+// or this terminal with --tty (termctl attach; the default where there is
+// no window: SSH).
 @(private)
-_client_attach_remote :: proc(scheme, target: string, args: []string) -> int {
+_client_attach_remote :: proc(args: []string) -> int {
+	scheme, target: string
+	ok := len(args) > 0
+	if ok do scheme, target, ok = remote_target(args[0])
 	id := ""
 	tty := false
-	for a in args {
+	if ok do for a in args[1:] {
 		if a == "--tty" {
 			tty = true
 		} else if _, is_id := api.api_parse_id(a); is_id && id == "" {
 			id = a
 		} else {
-			fmt.eprintln(APP_CLIENT_USAGE)
-			return cli.EXIT_ERROR
+			ok = false
 		}
 	}
-	if id == "" {
+	if !ok || id == "" {
 		fmt.eprintln(APP_CLIENT_USAGE)
+		return cli.EXIT_USAGE
+	}
+	if os.get_env("SSH_TTY", context.temp_allocator) != "" && posix.isatty(posix.STDIN_FILENO) do tty = true
+	if !tty {
+		exe, _ := os.get_executable_path(context.temp_allocator)
+		return remote_run(scheme, target, {exe, "--attach-window", id})
+	}
+	termctl := cli.termctl_exe()
+	if termctl == "" {
+		fmt.eprintfln("term: no %s beside this term", cli.TERMCTL_BIN)
 		return cli.EXIT_ERROR
 	}
-	if os.get_env("SSH_TTY", context.temp_allocator) != "" && posix.isatty(0) do tty = true
-	exe, _ := os.get_executable_path(context.temp_allocator)
-	if tty do return remote_run(scheme, target, {exe, "client", "attach", id, "--tty"})
-	return remote_run(scheme, target, {exe, "--attach-window", id})
+	return remote_run(scheme, target, {termctl, "attach", id})
 }
 
 // _client_connect: connect <scheme>:<target> [-- command…] (default $SHELL).
@@ -98,7 +108,7 @@ _client_connect :: proc(args: []string) -> int {
 @(private = "file")
 _connect_usage :: proc() -> int {
 	fmt.eprintln("usage: term client connect <scheme>:<target> [-- <command…>]   (e.g. ssh:server; default: $SHELL)")
-	return cli.EXIT_ERROR
+	return cli.EXIT_USAGE
 }
 
 // remote_run runs cmd against the other machine; its exit code (1: the

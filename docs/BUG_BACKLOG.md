@@ -135,7 +135,7 @@ memblokir baseline.
    eksplisit tidak bisa dibedakan dari warna default, dan overline tidak ikut
    terkirim. Byte style tiap run sudah penuh, jadi perbaikannya menunggu format
    snapshot naik versi (lihat `Snap_Style`, `docs/PROTOCOL.md`).
-3. **`termctl attach --tty` (`client_vt`) tidak mengirim `V_THEME`.** Session yang
+3. **`termctl attach` (`client_vt`) tidak mengirim `V_THEME`.** Session yang
    dipimpinnya menjawab OSC 10/11/12 dengan tema default.
 4. **DECSCNM (`?5`) belum membalik warna kursor (OSC 12) maupun sampling latar
    alt screen** (`terminal_sample_bg`).
