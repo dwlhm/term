@@ -1,6 +1,7 @@
 # Laws of the Term core Spec v0 (Claude Docs, tab per package/product), the
 # test that holds each, and the commit that shows the test failing on code
-# that broke the law ("-" = not seen red yet: the law does not count).
+# that broke the law ("-" = not seen red yet: the law does not count; "this" =
+# the commit that wrote the row, see `git blame docs/laws.tsv`).
 # `make laws` checks every test still exists and prints done/total per tab.
 # One row per law; test = <package dir>::<test proc>, or - when none.
 #tab	law	test	red	note
@@ -17,14 +18,14 @@ pty	P2 No zombie	packages/pty/tests::test_spawn_raw_env_is_the_whole_environment
 pty	P3 Bounded hangup	-	-
 pty	P4 Size	-	-
 pty	P5 Pure env	-	-	env_build is in the holder now
-pty	P6 No policy	packages/pty/tests::test_package_imports_only_base_and_core	-	imports, not variable names
+pty	P6 No policy	packages/pty/tests::test_P6_package_names_no_term_or_agent_variable	this
 pty	P7 Exec failed	-	-
-session_wire	W1 Round-trip	packages/session_wire/tests::test_w1_every_kind_round_trips	-
+session_wire	W1 Round-trip	packages/session_wire/tests::test_w1_every_kind_round_trips	this
 session_wire	W2 Total decoder	packages/session_wire/tests::test_w2_every_decoder_is_total	0cc199b	found dec_client_row over-alloc
-session_wire	W3 Closed catalog	packages/session_wire/tests::test_w3_catalog_is_closed	-
+session_wire	W3 Closed catalog	packages/session_wire/tests::test_w3_catalog_is_closed	this
 session_wire	W4 Version	packages/session_wire/tests::test_w4_bytes_are_fixed_per_version	aec762e
 session_wire	W5 Headless	src/tests::test_headless_binaries_reach_no_gui	-	import graph, not nm
-session_wire	W6 Retired kinds	packages/session_wire/tests::test_w6_retired_kinds_stay_retired	-
+session_wire	W6 Retired kinds	packages/session_wire/tests::test_w6_retired_kinds_stay_retired	this
 headless	H1 Pure read	packages/headless/tests::test_H1_reads_change_nothing_but_refs	3ae8baa
 headless	H2 Atomic send	packages/headless/tests::test_H2_send_runs_never_interleave	f067eb6
 headless	H3 Lease	packages/headless/tests::test_H3_lease_holds_input_until_its_holder_goes	a9d59e0
@@ -33,10 +34,10 @@ headless	H5 Bounded	packages/headless/tests::test_H5_session_memory_stays_bounde
 headless	H6 Full simulation	packages/headless/tests::test_H6_the_engine_runs_on_inputs_alone	22f5cc7
 headless	H7 State	packages/headless/tests::test_S_I2_exit_is_absorbing	eddffd4	FM-2 S-I1..S-I8, S-L1 conformance
 history	B1 Budget	packages/history/tests::test_b1_b4_random_events_keep_the_budget	ab0fe6c	found two budget bugs
-history	B2 Eviction	packages/history/tests::test_limits_drop_oldest	-
-history	B3 Stable id	packages/history/tests::test_query_nth_by_id_list	-
+history	B2 Eviction	packages/history/tests::test_limits_drop_oldest	this
+history	B3 Stable id	packages/history/tests::test_query_nth_by_id_list	this
 history	B4 Total ingest	packages/history/tests::test_b1_b4_random_events_keep_the_budget	ab0fe6c
-history	B5 Pure	packages/history/tests::test_b5_package_is_pure	-
+history	B5 Pure	packages/history/tests::test_b5_package_is_pure	this
 termd	-	-	-	tab has no law table yet
 termctl	-	-	-	tab has no law table yet
 term	-	-	-	tab has no law table yet
