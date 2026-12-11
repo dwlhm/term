@@ -1,4 +1,4 @@
-package feature_screen_model
+package headless_elements
 
 // Screen: a snapshot laid out as cells (what inference reads) and row text
 // with a byte offset per cell (what element names are cut from). Built once
@@ -6,8 +6,8 @@ package feature_screen_model
 
 import "core:strings"
 import "core:unicode/utf8"
-import uw "../../../packages/vt/unicode_width"
-import proto "../../../packages/session_wire"
+import uw "../../vt/unicode_width"
+import proto "../../session_wire"
 Screen_Cell :: struct {
 	ch:    rune, // first rune of the cell's cluster; ' ' for an empty cell
 	cont:  bool, // the right half of a wide character

@@ -50,7 +50,7 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all headless termd termctl test-cli lua test-version test-conformance conformance-esctest test-contrib test-program test-screen-model ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-e2e-crypto test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal test-decimal
+.PHONY: all headless termd termctl test-cli lua test-version test-conformance conformance-esctest test-contrib test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-e2e-crypto test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal test-decimal
 
 all: term harness-features harness-render-terminal harness-composer
 
@@ -200,7 +200,7 @@ bench-session:
 bench-throughput: term
 	python3 -I scripts/stress/throughput.py -t $(OUT_DIR)/term $(ARGS)
 
-test: test-version test-conformance test-decimal test-layers test-app test-cli test-screen-model test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-e2e-crypto test-osauth test-tabs test-multiplexer test-interaction test-ui test-gui test-text test-composer test-render-contract test-gpu test-features test-e2e test-contrib
+test: test-version test-conformance test-decimal test-layers test-app test-cli test-headless-elements test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-e2e-crypto test-osauth test-tabs test-multiplexer test-interaction test-ui test-gui test-text test-composer test-render-contract test-gpu test-features test-e2e test-contrib
 
 # term-contrib (programs and clients built only on Term's public surface,
 # https://github.com/dwlhm/term-contrib) runs its tests against this build, so
@@ -241,8 +241,8 @@ test-app: $(LUA_LIB)
 test-cli: $(LUA_LIB)
 	$(ODIN) test src/app/cli $(TEST_FLAGS)
 
-test-screen-model:
-	$(ODIN) test src/features/screen_model/tests $(TEST_FLAGS)
+test-headless-elements:
+	$(ODIN) test packages/headless/elements/tests $(TEST_FLAGS)
 
 test-program: $(LUA_LIB)
 	$(ODIN) test src/features/program/tests $(TEST_FLAGS)
@@ -464,7 +464,7 @@ check: $(LUA_LIB)
 	$(ODIN) test packages/ipc/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 	$(ODIN) check src/features/control $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/e2e $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check src/features/screen_model $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/headless/elements $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/holder $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/session_core $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/session_wire $(CHECK_FLAGS) -no-entry-point

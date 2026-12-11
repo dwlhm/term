@@ -5,7 +5,7 @@ package feature_program_tests
 
 import "core:testing"
 
-SCREEN_DATA :: #directory + "../../screen_model/tests/testdata/"
+SCREEN_DATA :: #directory + "../../../../packages/headless/elements/tests/testdata/"
 
 @(test)
 test_a_saved_screen_and_the_packages_that_read_it :: proc(t: ^testing.T) {

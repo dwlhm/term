@@ -1,4 +1,4 @@
-package feature_screen_model_tests
+package headless_elements_tests
 
 // Inference on snapshots of real programs (recorded with `term session snapshot
 // --save` from the apps pinned in flake.nix): every element must match the
@@ -25,7 +25,9 @@ describe_snapshot :: proc(path: string, allocator := context.allocator) -> (text
 	if virtual.arena_init_growing(&arena) != nil do return
 	defer virtual.arena_destroy(&arena)
 	a := virtual.arena_allocator(&arena)
-	snap := auto.snapshot_load(path, a) or_return
+	data, err := os.read_entire_file(path, a)
+	if err != nil do return
+	snap := auto.snapshot_parse(data, a) or_return
 	s := auto.screen_build(snap, a)
 	es := auto.screen_elements(&s, a)
 	b := strings.builder_make(allocator)

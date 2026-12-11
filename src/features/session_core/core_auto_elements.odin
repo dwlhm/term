@@ -5,7 +5,7 @@ package feature_session_core
 // text, keeping its number across queries.
 
 import "core:strings"
-import model "../screen_model"
+import model "../../../packages/headless/elements"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import codec "../../../packages/ipc/codec"

@@ -4,7 +4,7 @@ package feature_session_core
 
 import "core:fmt"
 import ie "../../../packages/vt/input_encode"
-import model "../screen_model"
+import model "../../../packages/headless/elements"
 import proto "../../../packages/session_wire"
 import ss "../../../packages/state_sync"
 import hl "../../../packages/headless"

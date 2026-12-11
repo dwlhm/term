@@ -1,11 +1,11 @@
-package feature_screen_model_tests
+package headless_elements_tests
 
 // Marked elements come from what the program said: OSC 133 prompt rows, the
 // line being typed and the last command's output; OSC 8 links.
 
 import "core:testing"
 import auto ".."
-import proto "../../../../packages/session_wire"
+import proto "../../../session_wire"
 @(private = "file")
 _row :: proc(text: string, prompt := false, link: u16 = 0) -> proto.Snap_Row {
 	runs := make([]proto.Snap_Run, 1, context.temp_allocator)

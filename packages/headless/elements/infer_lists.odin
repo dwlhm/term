@@ -1,4 +1,4 @@
-package feature_screen_model
+package headless_elements
 
 // Lists: a highlighted row (its background differs from its container's over
 // at least half the width) is the selected item; the rows aligned with it are

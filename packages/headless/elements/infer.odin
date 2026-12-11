@@ -1,10 +1,10 @@
-package feature_screen_model
+package headless_elements
 
 // Generic inference: what a screen shows, from how terminal UIs draw it —
 // boxes, brackets, highlights, bars. Nothing here knows a program by name;
 // adapters refine it for one. Everything found is source .Inferred.
 
-import proto "../../../packages/session_wire"
+import proto "../../session_wire"
 // infer finds panels first: controls and lists are placed in them.
 infer :: proc(s: ^Screen, out: ^[dynamic]Element) {
 	infer_panels(s, out)
