@@ -64,8 +64,8 @@ _viewer_join :: proc(c: ^Core, peer: ipc.Peer, role: proto.Stream_Role, pid: i32
 			guest_kind = .Local,
 			local      = true,
 			principal  = principal_of(CORE_PRINCIPAL_LOCAL),
-			granted_at = _now(),
-			active_ns  = _now(),
+			granted_at = c.clock.mono_ns,
+			active_ns  = c.clock.mono_ns,
 			pid        = pid,
 		}
 		guests := core_guest_count(&c.guests)
@@ -113,5 +113,5 @@ core_viewer_fail :: proc(c: ^Core, req: ^ipc.Request, code: proto.Fail_Code, rea
 
 @(private = "file")
 _viewer_active :: proc(c: ^Core, peer: ipc.Peer) {
-	if v := core_viewer_of(c, peer); v != nil do v.active_ns = _now()
+	if v := core_viewer_of(c, peer); v != nil do v.active_ns = c.clock.mono_ns
 }

@@ -13,15 +13,16 @@ CORE_MAX_POLL :: 8 + CORE_MAX_HOLDERS * 2 + CORE_MAX_VIEWERS
 _core_step :: proc(c: ^Core) {
 	ipc.poll_set_wait(&c.set, _due_ns(c))
 	_ = ipc.poll_set_woken(&c.set) // a stop request: the run loop reads the flag
+	c.clock = core_clock_read()
 	core_viewer_events(c)
 	for &h, i in c.holders do if h.used do core_holder_events(c, i)
 	core_lists_due(c)
-	core_settle_due(c, _now())
-	core_state_settle_due(c, _now())
+	core_settle_due(c, c.clock.mono_ns)
+	core_state_settle_due(c, c.clock.mono_ns)
 	core_stitch_tick(c)
-	core_watchers_due(c, _now())
-	core_settles_due(c, _now())
-	core_pairing_tick(c, _now())
+	core_watchers_due(c, c.clock.mono_ns)
+	core_settles_due(c, c.clock.mono_ns)
+	core_pairing_tick(c, c.clock.mono_ns)
 	core_sync_flush(c)
 	core_state_save(c)
 }

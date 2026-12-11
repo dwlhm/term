@@ -5,6 +5,7 @@ import "core:os"
 import "core:strings"
 import "core:sys/posix"
 import "core:testing"
+import "core:time"
 import core ".."
 import proto "../../../../packages/session_wire"
 import rt "../../session_runtime"
@@ -153,6 +154,10 @@ _verify_audit_entries :: proc(t: ^testing.T, lines: []string, session_id, guest_
 	testing.expect(t, saw_kick, "saw kick event")
 }
 
+// AUDIT_TEST_UNIX_MS: the wall clock the audit test runs at.
+@(private = "file")
+AUDIT_TEST_UNIX_MS :: 1_765_000_000_000
+
 @test
 test_G_L9_audit_json_escaping_and_rotation :: proc(t: ^testing.T) {
 	tiers := tiers_start()
@@ -163,9 +168,14 @@ test_G_L9_audit_json_escaping_and_rotation :: proc(t: ^testing.T) {
 	buf1: [512]u8
 	path1 := rt.log_path(buf1[:], rt.AUDIT_LOG_OLD)
 
+	// The audit stamps an entry with the core's clock, which this test sets.
+	c := core.core_new()
+	defer core.core_destroy(c)
+	c.clock = {unix_ns = AUDIT_TEST_UNIX_MS * i64(time.Millisecond)}
+
 	// Test special chars in principal
 	special_princ := "weird\"user\\with\ttabs\nand\x1b[31m"
-	core.core_audit(nil, {
+	core.core_audit(c, {
 		event = "deny",
 		client = 42,
 		principal = special_princ,
@@ -182,6 +192,7 @@ test_G_L9_audit_json_escaping_and_rotation :: proc(t: ^testing.T) {
 		testing.expect(t, err == nil, "unmarshalled json with special chars successfully")
 		testing.expect_value(t, entry.principal, special_princ)
 		testing.expect_value(t, entry.reason, "some \"reason\" with \\ backslash")
+		testing.expect_value(t, entry.ts, AUDIT_TEST_UNIX_MS)
 	}
 
 	// Test rotation
@@ -196,7 +207,7 @@ test_G_L9_audit_json_escaping_and_rotation :: proc(t: ^testing.T) {
 	}
 
 	// Next audit write triggers rotation
-	core.core_audit(nil, {event = "deny", client = 99, principal = "after-rotation", kind = 1})
+	core.core_audit(c, {event = "deny", client = 99, principal = "after-rotation", kind = 1})
 
 	cpath1 := strings.clone_to_cstring(path1, context.temp_allocator)
 	testing.expect(t, posix.access(cpath1, {}) == .OK, "audit.jsonl.1 exists after rotation")

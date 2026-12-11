@@ -5,11 +5,17 @@ package feature_session_core
 
 import "core:fmt"
 import "core:strings"
+import "core:sys/posix"
 import "core:time"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import session "../session"
 import terminal "../../../packages/vt"
+
+// SIGINT: its number (POSIX); a second one within SIGINT_THROTTLE of the
+// last is answered OK and not sent (cancel throttle C7).
+SIGINT          :: i32(posix.Signal.SIGINT)
+SIGINT_THROTTLE :: 400 * time.Millisecond
 
 core_viewer_kill :: proc(c: ^Core, req: ^ipc.Request) {
 	id: u32
@@ -55,9 +61,9 @@ core_viewer_signal :: proc(c: ^Core, req: ^ipc.Request) {
 		core_viewer_fail(c, req, .Bad_Request, "bad signal number")
 		return
 	}
-	now := time.now()._nsec
-	if m.signal == 2 {
-		if s.last_sigint_ns != 0 && (now - s.last_sigint_ns) < 400 * 1_000_000 {
+	now := c.clock.mono_ns
+	if m.signal == SIGINT {
+		if s.last_sigint_ns != 0 && now - s.last_sigint_ns < i64(SIGINT_THROTTLE) {
 			_ok(c, req)
 			return
 		}

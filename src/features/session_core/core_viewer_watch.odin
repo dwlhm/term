@@ -32,7 +32,7 @@ core_viewer_watch :: proc(c: ^Core, req: ^ipc.Request) {
 		target_sess_id = m.id,
 		req            = req^,
 		events         = m.events,
-		due_ns         = (_now() + i64(m.timeout_ms) * 1_000_000) if m.timeout_ms > 0 else 0,
+		due_ns         = (c.clock.mono_ns + i64(m.timeout_ms) * 1_000_000) if m.timeout_ms > 0 else 0,
 	}
 	// An exited target never changes again: every watch ends now.
 	if s.exited {

@@ -130,7 +130,7 @@ core_block_start :: proc(c: ^Core, s: ^Core_Session, source: proto.Block_Source)
 	b.active = true
 	b.id = s.next_block_id
 	b.source = source
-	b.started_ns = _now()
+	b.started_ns = c.clock.mono_ns
 	b.alt = s.sess.term.parser.in_alt_screen
 	core_block_reset_buffers(b)
 	b.cmd_start_line = s.sess.term.grid.scrolled + i64(s.sess.term.parser.cursor.row)

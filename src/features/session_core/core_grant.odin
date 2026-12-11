@@ -59,11 +59,11 @@ core_viewer_spend :: proc(v: ^Core_Viewer, cls: proto.Grant_Class) {
 	v.used_counts[cls] += 1
 }
 
-// core_viewer_guest_req builds a Guest_Req populated with viewer's used counts and use state.
-core_viewer_guest_req :: proc(v: ^Core_Viewer, cls: proto.Grant_Class, id: u32, owned := false, name := "", override_used: Maybe(u32) = nil, override_use: Maybe(proto.Use_Req) = nil) -> proto.Guest_Req {
+// core_viewer_guest_req builds a Guest_Req populated with viewer's used counts and use state, at now_ns.
+core_viewer_guest_req :: proc(v: ^Core_Viewer, now_ns: i64, cls: proto.Grant_Class, id: u32, owned := false, name := "", override_used: Maybe(u32) = nil, override_use: Maybe(proto.Use_Req) = nil) -> proto.Guest_Req {
 	used := override_used.? or_else core_viewer_uses(v)[cls]
 	use := override_use.? or_else (.First if used == 0 else .Subsequent)
-	now := time.Duration(_now() - v.granted_at)
+	now := time.Duration(now_ns - v.granted_at)
 	return {cls = cls, target_own = owned, session_id = id, session_name = name, used = used, now = now, use = use}
 }
 
@@ -84,7 +84,7 @@ core_viewer_allowed :: proc(c: ^Core, req: ^ipc.Request) -> bool {
 		return false
 	}
 	id, owned, name := _resolve_target(c, v, req, scoped)
-	greq := core_viewer_guest_req(v, cls, id, owned, name)
+	greq := core_viewer_guest_req(v, c.clock.mono_ns, cls, id, owned, name)
 	if proto.contract_allows(v.contract, greq, v.guest_kind) {
 		core_viewer_spend(v, cls)
 		if v.guest != 0 do c.state_dirty = true // the guest's uses are kept
@@ -103,15 +103,16 @@ core_viewer_owns :: proc(v: ^Core_Viewer, s: ^Core_Session) -> bool {
 	return principal_text(&s.owner) == principal_text(&v.principal)
 }
 
-// core_viewer_may_read: v's grant covers session s (its rows, its events).
-core_viewer_may_read :: proc(v: ^Core_Viewer, s: ^Core_Session) -> bool {
-	return core_viewer_allows(v, .Observe, s)
+// core_viewer_may_read: v's grant covers session s (its rows, its events) at now_ns.
+core_viewer_may_read :: proc(v: ^Core_Viewer, s: ^Core_Session, now_ns: i64) -> bool {
+	return core_viewer_allows(v, .Observe, s, now_ns)
 }
 
 // core_viewer_allows checks whether v's contract allows class cls on session
-// s, matched as a grant names it: by id, by name, or as v's principal's own.
-core_viewer_allows :: proc(v: ^Core_Viewer, cls: proto.Grant_Class, s: ^Core_Session) -> bool {
-	greq := core_viewer_guest_req(v, cls, s.id, core_viewer_owns(v, s), core_session_name(s))
+// s at now_ns, matched as a grant names it: by id, by name, or as v's
+// principal's own.
+core_viewer_allows :: proc(v: ^Core_Viewer, cls: proto.Grant_Class, s: ^Core_Session, now_ns: i64) -> bool {
+	greq := core_viewer_guest_req(v, now_ns, cls, s.id, core_viewer_owns(v, s), core_session_name(s))
 	return proto.contract_allows(v.contract, greq, v.guest_kind)
 }
 
@@ -122,9 +123,9 @@ core_attach_allows :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, cls: pro
 	owned := core_viewer_owns(v, s)
 	req: proto.Guest_Req
 	if cls in a.used_classes {
-		req = core_viewer_guest_req(v, cls, s.id, owned, core_session_name(s), a.used_counts[cls], .First)
+		req = core_viewer_guest_req(v, c.clock.mono_ns, cls, s.id, owned, core_session_name(s), a.used_counts[cls], .First)
 	} else {
-		req = core_viewer_guest_req(v, cls, s.id, owned, core_session_name(s))
+		req = core_viewer_guest_req(v, c.clock.mono_ns, cls, s.id, owned, core_session_name(s))
 	}
 	if !proto.contract_allows(v.contract, req, v.guest_kind) do return false
 	if cls not_in a.used_classes {
@@ -141,7 +142,7 @@ core_attach_allows :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, cls: pro
 // (a narrow, a revoke or an expiry while it waited ends it).
 core_wait_allowed :: proc(c: ^Core, req: ^ipc.Request, cls: proto.Grant_Class, s: ^Core_Session) -> bool {
 	if v := core_viewer_of(c, req.peer); v != nil {
-		greq := core_viewer_guest_req(v, cls, s.id, core_viewer_owns(v, s), core_session_name(s), max(core_viewer_uses(v)[cls], 1) - 1, .First)
+		greq := core_viewer_guest_req(v, c.clock.mono_ns, cls, s.id, core_viewer_owns(v, s), core_session_name(s), max(core_viewer_uses(v)[cls], 1) - 1, .First)
 		if proto.contract_allows(v.contract, greq, v.guest_kind) do return true
 	}
 	core_viewer_fail(c, req, .Forbidden, CORE_GRANT_LOST)
@@ -151,7 +152,7 @@ core_wait_allowed :: proc(c: ^Core, req: ^ipc.Request, cls: proto.Grant_Class, s
 // core_notify_session sends a notice about session s to every client whose
 // grant covers it.
 core_notify_session :: proc(c: ^Core, s: ^Core_Session, kind: u8, payload: []u8) {
-	for &v in c.viewers do if v.used && core_viewer_may_read(&v, s) do ipc.notify(&c.srv, v.peer, kind, payload)
+	for &v in c.viewers do if v.used && core_viewer_may_read(&v, s, c.clock.mono_ns) do ipc.notify(&c.srv, v.peer, kind, payload)
 }
 
 // core_viewer_narrow answers MSG_NARROW: the client keeps only what it asks
@@ -176,7 +177,7 @@ core_viewer_narrow :: proc(c: ^Core, req: ^ipc.Request) {
 		_narrow_deny(c, req, v, "a connection with live guests cannot become remote")
 		return
 	}
-	left := proto.contract_remaining(v.contract, time.Duration(_now() - v.granted_at))
+	left := proto.contract_remaining(v.contract, time.Duration(c.clock.mono_ns - v.granted_at))
 	if !proto.contract_within(m.contract, left, kind_after) {
 		_narrow_deny(c, req, v, "a client may only narrow its grant")
 		return
@@ -197,7 +198,7 @@ core_viewer_narrow :: proc(c: ^Core, req: ^ipc.Request) {
 		return
 	}
 	if len(m.principal) > 0 do v.principal = principal_of(m.principal)
-	v.contract, v.granted_at, v.local = kept, _now(), false
+	v.contract, v.granted_at, v.local = kept, c.clock.mono_ns, false
 	v.guest_kind = kind_after
 	core_audit(c, {event = "narrow", client = cid, principal = principal_text(&v.principal), kind = req.kind, remote = m.remote})
 	ipc.reply(&c.srv, req^)

@@ -25,9 +25,9 @@ core_viewer_settle :: proc(c: ^Core, req: ^ipc.Request) {
 	w := Core_Settle{
 		used = true, sess_id = m.id, req = req^,
 		since = m.since, quiet_ns = i64(m.quiet_ms) * 1_000_000,
-		due_ns = (_now() + i64(m.timeout_ms) * 1_000_000) if m.timeout_ms > 0 else 0,
+		due_ns = (c.clock.mono_ns + i64(m.timeout_ms) * 1_000_000) if m.timeout_ms > 0 else 0,
 	}
-	if _settle_try(c, &w, _now()) do return
+	if _settle_try(c, &w, c.clock.mono_ns) do return
 	for &slot in c.settles {
 		if slot.used do continue
 		slot = w

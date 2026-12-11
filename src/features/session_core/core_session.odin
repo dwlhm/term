@@ -20,7 +20,7 @@ core_session_find :: proc(c: ^Core, id: u32) -> ^Core_Session {
 _session_new :: proc(c: ^Core, id: u32, holder: int, size: proto.Size_Msg) -> ^Core_Session {
 	for &s in c.sessions {
 		if s.used do continue
-		s = {used = true, id = id, holder = holder, started_unix = _now_unix(), output_ns = _now(), size = size, sm = hl.sm_init()}
+		s = {used = true, id = id, holder = holder, started_unix = (c.clock.unix_ns / i64(time.Second)), output_ns = c.clock.mono_ns, size = size, sm = hl.sm_init()}
 		pixel_cache_init(&s.px_cache)
 		core_block_init(&s.block, context.allocator)
 		s.link = {core = c, id = id}
@@ -122,7 +122,7 @@ core_session_adopt_tail :: proc(c: ^Core, s: ^Core_Session, tail: []u8) {
 	s.replaying = true
 	exact := core_restore_snapshot(c, s)
 	clear(&c.replies)
-	_feed(s, tail, &c.replies)
+	_feed(c, s, tail)
 	s.replaying = false
 	core_sync_drop_events(s) // a replayed tail's notifications were shown already
 	_ = terminal.terminal_consume_damage(&s.sess.term)
@@ -141,19 +141,19 @@ core_session_adopt_tail :: proc(c: ^Core, s: ^Core_Session, tail: []u8) {
 
 core_session_output :: proc(c: ^Core, s: ^Core_Session, bytes: []u8) {
 	clear(&c.replies)
-	_feed(s, bytes, &c.replies)
+	_feed(c, s, bytes)
 	_ = terminal.terminal_consume_damage(&s.sess.term)
 	core_sync_take_events(s)
 	if len(c.replies) > 0 do core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, c.replies[:])
 	if s.stitch != nil && s.stitch.active {
 		// A stitch is scrolling this screen: the viewers get one repaint at the
 		// end instead of every intermediate page.
-		s.stitch.last_out_ns = _now()
+		s.stitch.last_out_ns = c.clock.mono_ns
 	} else {
 		for &a in s.attaches do if a.used do core_attach_push(c, s, &a, bytes)
 	}
 	// A command starting or ending prints something: look at the foreground once it settles.
-	s.output_ns = _now()
+	s.output_ns = c.clock.mono_ns
 	s.gen += 1
 	s.settle_due_ns = s.output_ns + CORE_SETTLE_MS * 1_000_000
 	core_state_schedule_settle(s, s.output_ns)
@@ -254,8 +254,9 @@ _i32_bytes :: proc(v: i32) -> [4]u8 {
 // _feed gives the program's bytes to the session's Terminal, the only parser
 // (D1), and appends its answers to queries (DA, DSR, kitty…) to replies.
 @(private = "file")
-_feed :: proc(s: ^Core_Session, bytes: []u8, replies: ^[dynamic]u8) {
-	core_feed_clock(s)
+_feed :: proc(c: ^Core, s: ^Core_Session, bytes: []u8) {
+	replies := &c.replies
+	core_feed_clock(c, s)
 	terminal.terminal_feed_bytes(&s.sess.term, bytes)
 	buf: [4096]u8
 	for {
@@ -267,6 +268,6 @@ _feed :: proc(s: ^Core_Session, bytes: []u8, replies: ^[dynamic]u8) {
 
 // core_feed_clock tells the session's Terminal the time of the bytes about to
 // be fed: the engine reads no clock (core spec V2), the core is its clock.
-core_feed_clock :: proc(s: ^Core_Session) {
-	terminal.terminal_set_clock(&s.sess.term, time.to_unix_nanoseconds(time.now()) / 1_000_000)
+core_feed_clock :: proc(c: ^Core, s: ^Core_Session) {
+	terminal.terminal_set_clock(&s.sess.term, c.clock.unix_ns / i64(time.Millisecond))
 }

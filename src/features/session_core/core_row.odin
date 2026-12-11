@@ -4,6 +4,7 @@ package feature_session_core
 // the holders) and EVENT whenever a row's visible facts change.
 
 import "core:hash"
+import "core:time"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import session "../session"
@@ -29,8 +30,8 @@ core_row_get :: proc(c: ^Core, s: ^Core_Session, title_buf: []u8) -> proto.Sessi
 		active          = s.sm.state == .Running || s.sm.state == .Blocked,
 		attached        = attached,
 		pid             = u32(max(sess.info.pid, 0)),
-		elapsed_s       = u32(max(i64(0), _now_unix() - s.started_unix)) if s.started_unix > 0 else 0,
-		quiet_s         = u32(max(i64(0), _now() - s.output_ns) / 1_000_000_000),
+		elapsed_s       = u32(max(i64(0), (c.clock.unix_ns / i64(time.Second)) - s.started_unix)) if s.started_unix > 0 else 0,
+		quiet_s         = u32(max(i64(0), c.clock.mono_ns - s.output_ns) / 1_000_000_000),
 		exit_code       = s.exit.code,
 		cols            = u16(sess.term.grid.col_count) if sess != nil else 0,
 		rows            = u16(sess.term.grid.row_count) if sess != nil else 0,
@@ -95,7 +96,7 @@ core_list_request :: proc(c: ^Core, req: ^ipc.Request) {
 		s.proc_pending = true
 		core_holder_send(c, s.holder, proto.MSG_PROC_QUERY, s.id)
 	}
-	slot^ = {used = true, req = req^, due_ns = _now() + CORE_PROC_WAIT_MS * 1_000_000}
+	slot^ = {used = true, req = req^, due_ns = c.clock.mono_ns + CORE_PROC_WAIT_MS * 1_000_000}
 	core_lists_due(c)
 }
 
@@ -103,7 +104,7 @@ core_lists_due :: proc(c: ^Core) {
 	pending := false
 	for &s in c.sessions do pending ||= s.used && s.proc_pending && s.holder >= 0
 	for &l in c.lists {
-		if !l.used || (pending && _now() < l.due_ns) do continue
+		if !l.used || (pending && c.clock.mono_ns < l.due_ns) do continue
 		_send_sessions(c, &l.req)
 		l = {}
 	}
@@ -114,10 +115,10 @@ _send_sessions :: proc(c: ^Core, req: ^ipc.Request) {
 	v := core_viewer_of(c, req.peer)
 	if v == nil do return
 	shown := 0
-	for &s in c.sessions do if s.used && core_viewer_may_read(v, &s) do shown += 1
+	for &s in c.sessions do if s.used && core_viewer_may_read(v, &s, c.clock.mono_ns) do shown += 1
 	w := ipc.wire_writer(c.msg)
 	ipc.ww_u32(&w, u32(shown))
-	for &s in c.sessions do if s.used && core_viewer_may_read(v, &s) do core_row_write(&w, c, &s)
+	for &s in c.sessions do if s.used && core_viewer_may_read(v, &s, c.clock.mono_ns) do core_row_write(&w, c, &s)
 	if w.ok do ipc.reply(&c.srv, req^, ipc.wire_bytes_written(&w))
 	else do core_viewer_fail(c, req, .Busy, "the session rows do not fit in one answer")
 }

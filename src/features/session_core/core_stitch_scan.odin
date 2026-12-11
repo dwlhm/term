@@ -79,7 +79,7 @@ _stitch_notch :: proc(c: ^Core, s: ^Core_Session, down: bool, st: ^Stitch_State)
 		_stitch_finish(c, s) // the program stopped reporting the mouse
 		return
 	}
-	now := _now()
+	now := c.clock.mono_ns
 	if st.sent_ns != 0 {
 		response := max(st.last_out_ns - st.sent_ns, 0)
 		pace := response * 2 + STITCH_MIN_PACE_MS * 1_000_000

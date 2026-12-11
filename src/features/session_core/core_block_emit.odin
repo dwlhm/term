@@ -31,7 +31,7 @@ core_block_emit_partial :: proc(c: ^Core, s: ^Core_Session, open_tail: bool) {
 		command    = string(b.cmd_buf[:b.cmd_len]),
 		cwd        = string(b.cwd_buf[:b.cwd_len]),
 		started_ns = b.started_ns,
-		ended_ns   = _now(),
+		ended_ns   = c.clock.mono_ns,
 		cont_head  = b.cont_head,
 		cont_tail  = open_tail,
 	}
@@ -59,7 +59,7 @@ core_block_finish :: proc(c: ^Core, s: ^Core_Session, step: hl.State_Step) {
 		status        = wire_finish(step.finish_status),
 		cwd           = string(b.cwd_buf[:b.cwd_len]),
 		started_ns    = b.started_ns,
-		ended_ns      = _now(),
+		ended_ns      = c.clock.mono_ns,
 		alt           = b.alt,
 		cont_head     = b.cont_head,
 	}
@@ -83,7 +83,7 @@ _emit_to_subscribers :: proc(c: ^Core, s: ^Core_Session, block_id: u32, payload:
 	gap_payload_len := len(ipc.wire_bytes_written(&w_gap))
 
 	for &v, i in c.viewers {
-		if !v.used || i not_in s.block_sub_mask || !core_viewer_may_read(&v, s) do continue
+		if !v.used || i not_in s.block_sub_mask || !core_viewer_may_read(&v, s, c.clock.mono_ns) do continue
 		if i in s.block_gap_mask {
 			if s.block_gap_id[i] == block_id do continue
 			total_need := gap_payload_len + len(payload)

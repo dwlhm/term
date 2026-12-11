@@ -38,7 +38,7 @@ _row :: proc(c: ^Core, v: ^Core_Viewer) -> proto.Client_Row {
 	}
 	return {
 		id = core_client_id(v.peer), role = v.role, control = !v.contract.act.omitted, local = v.local,
-		principal = principal_text(&v.principal), idle_s = u32(max(_now() - v.active_ns, 0) / i64(time.Second)),
+		principal = principal_text(&v.principal), idle_s = u32(max(c.clock.mono_ns - v.active_ns, 0) / i64(time.Second)),
 		attaches = attaches[:], remote = v.guest_kind == .Remote,
 	}
 }

@@ -58,9 +58,11 @@ rig_make :: proc(r: ^Rig) -> bool {
 	return ok
 }
 
-// rig_pump runs one core round without waiting.
+// rig_pump runs one core round without waiting, stamping the clock as the
+// core's runner does.
 rig_pump :: proc(r: ^Rig) {
 	ipc.poll_set_wait(&r.c.set, time.tick_now()._nsec)
+	r.c.clock = core.core_clock_read()
 	core.core_viewer_events(r.c)
 }
 

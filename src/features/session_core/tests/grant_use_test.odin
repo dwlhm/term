@@ -199,7 +199,7 @@ test_attach_channel_duration_expiry :: proc(t: ^testing.T) {
 	testing.expect(t, a0.used && !a0.observe, "attach 0 ready")
 	testing.expect(t, core.core_attach_allows(r.c, s, a0, .Act), "first typing allowed within duration")
 
-	time.sleep(150 * time.Millisecond)
+	r.c.clock.mono_ns += i64(150 * time.Millisecond) // past the 100 ms grant
 	testing.expect(t, !core.core_attach_allows(r.c, s, a0, .Act), "typing on same channel rejected after duration expired")
 }
 

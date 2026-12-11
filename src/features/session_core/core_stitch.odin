@@ -98,7 +98,7 @@ core_stitch_begin :: proc(c: ^Core, s: ^Core_Session, req: ^ipc.Request, history
 	st.quiet_steps, st.sent_ns, st.restore_tries, st.restore_failed = 0, 0, 0, false
 	st.req = req^
 	st.want = min(history, CORE_TEXT_HISTORY_MAX)
-	st.last_out_ns, st.begin_ns = _now(), _now()
+	st.last_out_ns, st.begin_ns = c.clock.mono_ns, c.clock.mono_ns
 	st.deadline_ns = st.last_out_ns + STITCH_DEADLINE_MS * 1_000_000
 	st.pace_ns = STITCH_MIN_PACE_MS * 1_000_000
 	if !_stitch_read(s, &st.pages[2]) do return _stitch_abort(st)
@@ -126,7 +126,7 @@ _stitch_abort :: proc(st: ^Stitch_State) -> Stitch_Start {
 
 // core_stitch_tick advances every running stitch whose deadline is due.
 core_stitch_tick :: proc(c: ^Core) {
-	now := _now()
+	now := c.clock.mono_ns
 	for &s in c.sessions do if s.used && s.stitch != nil && s.stitch.active do _stitch_step(c, &s, now)
 }
 

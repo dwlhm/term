@@ -12,6 +12,12 @@ import proto "../../../packages/session_wire"
 import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 
+// How long the runner waits on a holder, in real time: its WELCOME after a
+// link, a new holder to start and link, and its last frames on a goodbye.
+HOLDER_WELCOME_WAIT :: 2 * time.Second
+HOLDER_START_WAIT   :: 3 * time.Second
+HOLDER_GOODBYE_WAIT :: 1 * time.Second
+
 HOLDER_PREFIX :: "h."
 
 // core_adopt_holders connects to every holder socket in the session dir.
@@ -30,8 +36,8 @@ core_adopt_holders :: proc(c: ^Core) {
 	}
 	free_all(context.temp_allocator)
 	// Settle the handshakes so adopted sessions exist before viewers arrive.
-	deadline := _now() + 2 * 1_000_000_000
-	for _core_unwelcomed(c) && _now() < deadline do _core_step(c)
+	deadline := c.clock.mono_ns + i64(HOLDER_WELCOME_WAIT)
+	for _core_unwelcomed(c) && c.clock.mono_ns < deadline do _core_step(c)
 	core_sweep_snapshots(c)
 	core_state_sweep_kept(c)
 }
@@ -44,16 +50,16 @@ core_current_holder :: proc(c: ^Core) -> int {
 // core_start_holder starts `libexec/term/holder <dir>/h.<id>.sock` detached and links to it.
 core_start_holder :: proc(c: ^Core) -> bool {
 	name_buf, path_buf, log_buf: [256]u8
-	name := fmt.bprintf(name_buf[:], "%s%08x.sock", HOLDER_PREFIX, u32(_now()) ~ u32(posix.getpid()))
+	name := fmt.bprintf(name_buf[:], "%s%08x.sock", HOLDER_PREFIX, u32(core_clock_read().mono_ns) ~ u32(posix.getpid()))
 	path, ok := rt.session_path(path_buf[:], c.dir, name)
 	log_path := rt.log_path(log_buf[:], "holder.log")
 	if !ok || !rt.spawn_self_as(rt.TIER_HOLDER_ARGV0, {path}, log_path) do return false
-	deadline := _now() + 3 * 1_000_000_000
-	for _now() < deadline {
+	deadline := core_clock_read().mono_ns + i64(HOLDER_START_WAIT)
+	for core_clock_read().mono_ns < deadline {
 		if _holder_connect(c, path) do break
 		time.sleep(20 * time.Millisecond)
 	}
-	for core_current_holder(c) < 0 && _core_unwelcomed(c) && _now() < deadline do _core_step(c)
+	for core_current_holder(c) < 0 && _core_unwelcomed(c) && c.clock.mono_ns < deadline do _core_step(c)
 	return core_current_holder(c) >= 0
 }
 
@@ -217,8 +223,8 @@ core_shutdown_holders :: proc(c: ^Core) { core_holders_goodbye(c, .Shutdown) }
 core_holders_goodbye :: proc(c: ^Core, mode: proto.Goodbye) {
 	b := [1]u8{u8(mode)}
 	for &h, i in c.holders do if h.used do core_holder_send(c, i, proto.MSG_GOODBYE, 0, b[:])
-	deadline := _now() + 1_000_000_000
-	for _now() < deadline {
+	deadline := core_clock_read().mono_ns + i64(HOLDER_GOODBYE_WAIT)
+	for core_clock_read().mono_ns < deadline {
 		queued := 0
 		for &h in c.holders do if h.used do queued += ipc.link_backlog(&h.link)
 		if queued == 0 do return

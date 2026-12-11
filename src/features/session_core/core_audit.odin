@@ -18,7 +18,7 @@ core_audit :: proc(c: ^Core, entry: rt.Audit_Entry) {
 
 	e := entry
 	if e.ts == 0 {
-		e.ts = time.to_unix_nanoseconds(time.now()) / 1_000_000
+		e.ts = c.clock.unix_ns / i64(time.Millisecond)
 	}
 
 	line := _format_audit_line(e, context.temp_allocator)

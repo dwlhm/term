@@ -20,7 +20,7 @@ STITCH_RESTORE_BURST :: 512 // notches in one burst (the holder queues them, not
 @(private)
 _stitch_restore_begin :: proc(c: ^Core, s: ^Core_Session) {
 	st := s.stitch
-	now := _now()
+	now := c.clock.mono_ns
 	st.phase = .Restore
 	st.per_notch, st.restore_tries, st.restore_failed = _stitch_per_notch(st), 0, false
 	limit := st.begin_ns + STITCH_TOTAL_MS * 1_000_000
@@ -82,7 +82,7 @@ _stitch_restore_burst :: proc(c: ^Core, s: ^Core_Session) {
 		_stitch_restore_give_up(c, s) // the program stopped reporting the mouse
 		return
 	}
-	st.due_ns = _now() + st.pace_ns
+	st.due_ns = c.clock.mono_ns + st.pace_ns
 }
 
 // _stitch_send_notches queues `count` notches in one write: they stay ordered
@@ -96,7 +96,7 @@ _stitch_send_notches :: proc(c: ^Core, s: ^Core_Session, down: bool, count: int,
 		if k == 0 do return false
 		n += k
 	}
-	now := _now()
+	now := c.clock.mono_ns
 	if st.sent_ns != 0 {
 		response := max(st.last_out_ns - st.sent_ns, 0)
 		pace := response * 2 + STITCH_MIN_PACE_MS * 1_000_000

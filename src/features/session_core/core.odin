@@ -128,6 +128,7 @@ Core_List :: struct {
 }
 
 Core :: struct {
+	clock:       Core_Clock, // stamped by the runner each step (core_clock_read)
 	dir_buf:     [256]u8,
 	dir:         string,
 	build_buf:   [64]u8,
@@ -161,11 +162,18 @@ Core :: struct {
 	msg:         []u8, // one encoded payload
 }
 
-@(private)
-_now :: proc() -> i64 { return time.tick_now()._nsec }
+// Core_Clock: the time the core acts at. Its runner stamps it once per step
+// (core_clock_read); the session logic reads no clock of its own, so a test
+// can drive it with any time.
+Core_Clock :: struct {
+	mono_ns: i64, // monotonic: deadlines and durations
+	unix_ns: i64, // wall clock: what people and programs are told
+}
 
-@(private)
-_now_unix :: proc() -> i64 { return time.to_unix_seconds(time.now()) }
+// core_clock_read: the clock now. Only the runner calls it.
+core_clock_read :: proc() -> Core_Clock {
+	return {mono_ns = time.tick_now()._nsec, unix_ns = time.to_unix_nanoseconds(time.now())}
+}
 
 // core_new allocates a core and every buffer its loop uses (no sockets yet).
 core_new :: proc() -> ^Core {
@@ -193,11 +201,12 @@ core_run :: proc() -> int {
 	if err := core_listen(c); err.kind != .None do return 0 if err.kind == .Already_Running else 1
 	_stop_open(c)
 	_install_stop_signals()
+	c.clock = core_clock_read()
 	core_start_history()
 	core_state_load(c) // before anyone is served: the adoption below already serves viewers
 	core_adopt_holders(c)
 	if core_current_holder(c) < 0 && !core_start_holder(c) do return 1
-	c.empty_since = _now()
+	c.empty_since = c.clock.mono_ns
 	for !_stop_is_requested() && !_shutdown_is_requested() && !_core_done(c) do _core_step(c)
 	if _stop_is_requested() {
 		core_handover(c)
@@ -243,8 +252,8 @@ _core_done :: proc(c: ^Core) -> bool {
 		c.grace_ns = c.idle_ns
 		return false
 	}
-	if c.empty_since == 0 do c.empty_since = _now()
-	return _now() - c.empty_since >= c.grace_ns
+	if c.empty_since == 0 do c.empty_since = c.clock.mono_ns
+	return c.clock.mono_ns - c.empty_since >= c.grace_ns
 }
 
 @(private = "file")

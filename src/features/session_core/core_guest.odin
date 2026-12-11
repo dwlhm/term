@@ -146,7 +146,7 @@ core_viewer_guest_start :: proc(c: ^Core, req: ^ipc.Request) {
 		core_viewer_fail(c, req, .Forbidden, reason)
 		return
 	}
-	now := _now()
+	now := c.clock.mono_ns
 	g, err := core_guest_add(&c.guests, {i32(m.pid), m.start_ns}, m.name, v, core_guest_effective(v, m.contract, now), now)
 	switch err {
 	case .Full: core_viewer_fail(c, req, .Busy, "no free guest slot")

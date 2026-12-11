@@ -61,7 +61,7 @@ core_pair_start :: proc(c: ^Core, req: ^ipc.Request) {
 	p^ = {
 		used = true, peer = req.peer, start = req^,
 		local = e2e.e2e_keypair_new(),
-		due_ns = time.tick_now()._nsec + PAIR_TIMEOUT_NS,
+		due_ns = c.clock.mono_ns + PAIR_TIMEOUT_NS,
 	}
 	p.name_len = copy(p.name_buf[:], m.name)
 	buf: [128]u8

@@ -92,7 +92,7 @@ core_state_on_proc_info :: proc(c: ^Core, s: ^Core_Session, info: proto.Proc_Inf
 	}
 	core_state_emit_finish(c, s, step)
 	if s.sm.alive && s.sm.pgrp == .Shell && s.sm.state != .Prompt {
-		if s.state_settle_due_ns == 0 do core_state_schedule_settle(s, _now())
+		if s.state_settle_due_ns == 0 do core_state_schedule_settle(s, c.clock.mono_ns)
 	} else {
 		s.state_settle_due_ns = 0
 	}

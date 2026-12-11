@@ -33,8 +33,8 @@ core_attach :: proc(c: ^Core, s: ^Core_Session, req: ^ipc.Request, m: proto.Atta
 	ipc.reply(&c.srv, req^, ipc.wire_bytes_written(&w))
 	a := &s.attaches[slot]
 	raw := .State_Sync not_in granted
-	observing := v == nil || !core_viewer_allows(v, .Act, s)
-	a^ = {used = true, observe = m.observe || raw || observing, peer = req.peer, channel = channel, size = m.size, active_ns = _now()}
+	observing := v == nil || !core_viewer_allows(v, .Act, s, c.clock.mono_ns)
+	a^ = {used = true, observe = m.observe || raw || observing, peer = req.peer, channel = channel, size = m.size, active_ns = c.clock.mono_ns}
 	if v != nil {
 		// req counted one use of admit (core_viewer_allowed): the attach is that use.
 		a.admit, a.used_classes = admit, {admit}
@@ -93,7 +93,7 @@ core_viewer_recheck_attaches :: proc(c: ^Core, peer: ipc.Peer) {
 // core_attach_touch: typing, resizing or focusing makes an attachment the size owner.
 core_attach_touch :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach) {
 	if a.observe do return
-	a.active_ns = _now()
+	a.active_ns = c.clock.mono_ns
 	core_apply_leader(c, s)
 }
 
