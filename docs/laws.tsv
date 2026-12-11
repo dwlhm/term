@@ -5,11 +5,11 @@
 # `make laws` checks every test still exists and prints done/total per tab.
 # One row per law; test = <package dir>::<test proc>, or - when none.
 #tab	law	test	red	note
-vt	V1 Chunk	-	-	no split-anywhere property test yet
+vt	V1 Chunk	packages/vt/tests::test_V1_a_cut_anywhere_changes_nothing	this
 vt	V2 Deterministic	packages/vt/tests::test_V2_V3_engine_reads_no_clock_thread_or_files	c0402a5
 vt	V3 Pure	packages/vt/tests::test_V2_V3_engine_reads_no_clock_thread_or_files	c0402a5
 vt	V4 Zero alloc	packages/vt/tests::test_V4_warm_feed_allocates_nothing	this
-vt	V5 Bounded	-	-	fuzz_stream.odin is a generator, no law test uses it
+vt	V5 Bounded	packages/vt/tests::test_V5_hostile_bytes_stay_bounded	this	no Limits type: bounded = held memory plateaus
 vt	V6 Reply order	packages/vt/tests::test_V6_replies_in_query_order_whole	this	clipboard read is refused (OSC 52 ?), so no async reply exists
 vt	V7 No silent drop	-	-	replies past the cap are counted (responses_dropped); the effect queue and its Dropped event are not built
 vt	V8 Conformance	make::test-conformance	7dd1246
