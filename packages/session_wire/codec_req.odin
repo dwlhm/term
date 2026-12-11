@@ -119,11 +119,12 @@ enc_narrow :: proc(w: ^ipc.Wire_Writer, m: Narrow_Request) {
 	ipc.ww_bool(w, m.remote)
 }
 
-// dec_narrow: the contract's guests and targets are read into static scratch;
-// a receiver keeps them with contract_keep before it reads the next. A body
-// without the 0.11.0 tails names no principal and stays Local.
+// dec_narrow: the contract's guests and targets are read into this thread's
+// scratch (a decode on another thread leaves them be); a receiver keeps them
+// with contract_keep before it reads the next. A body without the 0.11.0
+// tails names no principal and stays Local.
 dec_narrow :: proc(r: ^ipc.Wire_Reader) -> (m: Narrow_Request) {
-	@(static) scratch: Contract_Scratch
+	@(thread_local) scratch: Contract_Scratch
 	m.contract = dec_contract(r, &scratch)
 	if !ipc.wr_done(r) do m.principal = ipc.wr_str(r)
 	if !ipc.wr_done(r) do m.remote = ipc.wr_bool(r)
@@ -136,10 +137,10 @@ enc_guest_start :: proc(w: ^ipc.Wire_Writer, m: Guest_Start_Request) {
 	ipc.ww_u8(w, m.auth)
 }
 
-// dec_guest_start: like dec_narrow, the contract lives in static scratch until
-// the receiver keeps it.
+// dec_guest_start: like dec_narrow, the contract lives in its thread's
+// scratch until the receiver keeps it.
 dec_guest_start :: proc(r: ^ipc.Wire_Reader) -> (m: Guest_Start_Request) {
-	@(static) scratch: Contract_Scratch
+	@(thread_local) scratch: Contract_Scratch
 	m.pid, m.start_ns, m.name = ipc.wr_u32(r), ipc.wr_i64(r), ipc.wr_str(r)
 	m.contract = dec_contract(r, &scratch)
 	if !ipc.wr_done(r) do m.auth = ipc.wr_u8(r)
@@ -157,12 +158,15 @@ enc_client_row :: proc(w: ^ipc.Wire_Writer, m: Client_Row) {
 	ipc.ww_bool(w, m.remote)
 }
 
+// CLIENT_ATTACH_BYTES: a Client_Attach on the wire, u32 session · bool observe · bool frames.
+CLIENT_ATTACH_BYTES :: 4 + 1 + 1
+
 // dec_client_row: attaches go to allocator.
 dec_client_row :: proc(r: ^ipc.Wire_Reader, allocator := context.temp_allocator) -> (m: Client_Row) {
 	m.id, m.role, m.control, m.local = ipc.wr_u32(r), Stream_Role(ipc.wr_u8(r)), ipc.wr_bool(r), ipc.wr_bool(r)
 	m.principal, m.idle_s = ipc.wr_str(r), ipc.wr_u32(r)
-	n := int(ipc.wr_u32(r))
-	if n > CLIENT_MAX_ATTACHES {
+	n := dec_count(r, CLIENT_ATTACH_BYTES)
+	if !r.ok || n > CLIENT_MAX_ATTACHES {
 		r.ok = false
 		return
 	}

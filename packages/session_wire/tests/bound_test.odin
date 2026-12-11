@@ -110,6 +110,27 @@ test_block_event_refuses_a_count_its_payload_cannot_carry :: proc(t: ^testing.T)
 	_expect_no_allocation(t, &track, "dec_block_event")
 }
 
+// W2 found it: a count under CLIENT_MAX_ATTACHES with no attaches behind it
+// allocated them all.
+@(test)
+test_client_row_refuses_a_count_its_payload_cannot_carry :: proc(t: ^testing.T) {
+	track: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&track, context.allocator)
+	defer mem.tracking_allocator_destroy(&track)
+
+	buf: [64]u8
+	w := ipc.wire_writer(buf[:])
+	proto.enc_client_row(&w, {id = 1, role = .Cli, principal = "p"})
+	row := ipc.wire_bytes_written(&w)
+	// the u32 count of attaches (none), before the remote flag
+	row[len(row) - size_of(bool) - size_of(u32)] = proto.CLIENT_MAX_ATTACHES
+	r := ipc.wire_reader(row)
+	m := proto.dec_client_row(&r, mem.tracking_allocator(&track))
+	testing.expect(t, !r.ok, "a count of CLIENT_MAX_ATTACHES with no attaches behind it is malformed")
+	testing.expect_value(t, len(m.attaches), 0)
+	testing.expect_value(t, track.total_memory_allocated, 0)
+}
+
 // A watch names only events there are: a byte with other bits set asks for an
 // answer that never comes. (No event at all is the core's to refuse, with
 // its own reason: core_viewer_watch.)
