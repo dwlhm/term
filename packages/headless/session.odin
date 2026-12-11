@@ -63,6 +63,7 @@ Session :: struct {
 	command_buf:       [COMMAND_MAX]u8,
 	command_len:       int,
 	replaying:         bool, // output already answered (an adopted tail): its finishes are not told again
+	block:             Command_Block, // the open command block (block.odin; an Engine's sessions only)
 	settle_due_ns:     i64,  // FM-2 SettleToPrompt deadline (S-L1); 0 = none
 }
 
@@ -79,6 +80,7 @@ session_destroy :: proc(s: ^Session) {
 	for r in s.refs do delete(r.text, s.refs.allocator)
 	delete(s.refs)
 	delete(s.lease.held)
+	block_destroy(&s.block)
 	model_destroy(&s.model)
 }
 

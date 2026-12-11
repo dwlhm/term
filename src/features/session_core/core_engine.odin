@@ -83,6 +83,8 @@ core_engine_flush :: proc(c: ^Core) {
 				_answer(c, x)
 			case hl.Finish:
 				core_state_finish(c, x)
+			case hl.Block:
+				core_block_send(c, x)
 			case hl.Session_Changed:
 				if s := core_session_find(c, x.session); s != nil do core_row_changed(c, s)
 			}

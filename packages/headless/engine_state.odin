@@ -9,6 +9,7 @@ package headless
 // (replaying) changes state but tells no one.
 
 import vt_ext "../vt/extension"
+import grid "../vt/grid"
 
 // STATE_SETTLE_NS: quiet time with the shell in the foreground before
 // SettleToPrompt (S-L1).
@@ -46,6 +47,7 @@ engine_proc_info :: proc(e: ^Engine, id: u32, pgid: i32, name, cwd: string, now:
 	had_report := s.sm.report_from_child
 	step = sm_apply_pgrp(&s.sm, classify_pgrp(s.info.pid, pgid, name))
 	if had_report && s.sm.pgrp == .Shell do s.program_status = {}
+	if step.prev_state != .Running && step.state == .Running do _block_start(e, s, .Pgrp)
 	_finish(e, s, step)
 	_queue_answers(e)
 	if !_settles(s) do s.settle_due_ns = 0
@@ -57,7 +59,29 @@ engine_proc_info :: proc(e: ^Engine, id: u32, pgid: i32, name, cwd: string, now:
 // status (installed by engine_add).
 @(private)
 _state_sink :: proc(e: ^Engine) -> State_Sink {
-	return {on_osc_133 = _on_osc_133, on_osc_7501 = _on_osc_7501, user = e}
+	return {
+		on_osc_133 = _on_osc_133, on_osc_7501 = _on_osc_7501,
+		on_clear = _on_clear, on_alt_screen = _on_alt_screen, on_retire_row = _on_retire_row,
+		user = e,
+	}
+}
+
+@(private = "file")
+_on_clear :: proc(user: rawptr, m: ^Terminal_Model, mode: int) {
+	e := (^Engine)(user)
+	if s := engine_session(e, m.term.session_id); s != nil do _block_on_clear(e, s, mode)
+}
+
+@(private = "file")
+_on_alt_screen :: proc(user: rawptr, m: ^Terminal_Model, enter: bool) {
+	e := (^Engine)(user)
+	if s := engine_session(e, m.term.session_id); s != nil do _block_on_alt(e, s, enter)
+}
+
+@(private = "file")
+_on_retire_row :: proc(user: rawptr, m: ^Terminal_Model, row: ^grid.Row, line: i64) {
+	e := (^Engine)(user)
+	if s := engine_session(e, m.term.session_id); s != nil do _block_on_retire(e, s, row, line)
 }
 
 @(private = "file")
@@ -66,6 +90,10 @@ _on_osc_133 :: proc(user: rawptr, m: ^Terminal_Model, payload: string) {
 	s := engine_session(e, m.term.session_id)
 	if s == nil do return
 	mark, has_code, code := parse_osc133_payload(payload)
+	#partial switch mark {
+	case .B: _block_on_osc133_b(s)
+	case .C: _block_on_osc133_c(e, s)
+	}
 	_finish(e, s, sm_apply_osc133(&s.sm, mark, has_code, code))
 }
 
@@ -115,5 +143,6 @@ _finish :: proc(e: ^Engine, s: ^Session, step: State_Step) {
 	if s.replaying do return
 	if event, ok := state_event(step.state); ok && step.state != step.prev_state do waits_state(&e.waits, s, event, &e.answers)
 	if step.finish_delta != 1 do return
+	_block_finish(e, s, step)
 	append(&e.out, Finish{session = s.term.session_id, seq = s.sm.finish_seq, step = step})
 }

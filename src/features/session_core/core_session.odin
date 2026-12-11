@@ -23,13 +23,9 @@ _session_new :: proc(c: ^Core, id: u32, holder: int, size: proto.Size_Msg) -> ^C
 		if s.used do continue
 		s = {used = true, id = id, holder = holder, started_unix = (c.clock.unix_ns / i64(time.Second)), size = size}
 		pixel_cache_init(&s.px_cache)
-		core_block_init(&s.block, context.allocator)
 		s.link = {core = c, id = id}
 		s.sess = hl.engine_add(&c.engine, id, {cols = int(size.cols), rows = int(size.rows), xpixel = int(size.xpixel), ypixel = int(size.ypixel)}, {
-			on_osc_133 = core_link_on_osc133,
-			on_e2e_pair = core_pair_on_key,
-			on_clear = core_link_on_clear, on_alt_screen = core_link_on_alt_screen,
-			on_retire_row = core_link_on_retire_row, write = _link_write, user = &s.link,
+			on_e2e_pair = core_pair_on_key, write = _link_write, user = &s.link,
 		}, vt_media.loader(), c.clock.mono_ns)
 		if s.sess == nil {
 			core_session_free(c, &s)
@@ -181,9 +177,8 @@ core_session_spawned :: proc(c: ^Core, s: ^Core_Session, pid: i32, started_unix:
 
 core_session_exited :: proc(c: ^Core, s: ^Core_Session, exit: proto.Exit_Msg, reason: string) {
 	if hl.session_exited(s.sess) do return
-	step, _, _ := hl.engine_pty_exit(&c.engine, s.id, exit, c.clock.mono_ns) // the row below shows a lease that ended
+	_, _, _ = hl.engine_pty_exit(&c.engine, s.id, exit, c.clock.mono_ns) // the row below shows a lease that ended
 	core_pair_cancel(c, s)
-	if s.block.active do core_block_finish(c, s, step)
 	core_holder_send(c, s.holder, proto.MSG_RELEASE, s.id)
 	for &a in s.attaches {
 		if !a.used do continue
@@ -197,8 +192,7 @@ core_session_exited :: proc(c: ^Core, s: ^Core_Session, exit: proto.Exit_Msg, re
 
 core_session_proc_info :: proc(c: ^Core, s: ^Core_Session, info: proto.Proc_Info_Msg) {
 	s.proc_pending = false
-	step, _ := hl.engine_proc_info(&c.engine, s.id, info.pgid, info.name, info.cwd, c.clock.mono_ns)
-	if step.prev_state != .Running && step.state == .Running && !s.block.active do core_block_start(c, s, .Pgrp)
+	_, _ = hl.engine_proc_info(&c.engine, s.id, info.pgid, info.name, info.cwd, c.clock.mono_ns)
 	core_engine_flush(c)
 	core_row_changed(c, s)
 }
@@ -225,7 +219,6 @@ core_session_kill :: proc(c: ^Core, s: ^Core_Session) {
 core_session_free :: proc(c: ^Core, s: ^Core_Session) {
 	for &a in s.attaches do core_sync_release(&a)
 	pixel_cache_clear(&s.px_cache)
-	core_block_destroy(&s.block)
 	if s.sess != nil do hl.engine_free(&c.engine, s.id)
 	s^ = {}
 }

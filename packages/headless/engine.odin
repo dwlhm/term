@@ -40,6 +40,7 @@ Engine :: struct {
 	cfg:       Engine_Config,
 	allocator: runtime.Allocator,
 	sessions:  [ENGINE_SESSIONS_MAX]^Session, // nil = a free slot
+	now:       i64, // the time of the call being served (what model hooks happen at)
 	waits:   Waits,
 	last:    Ticket, // the last ticket handed out
 	out:     [dynamic]Output,
@@ -63,7 +64,7 @@ Notice :: struct {
 	event: proto.Lease_Event,
 }
 
-Output :: union #no_nil { To_Pty, Answer, Notice, Finish, Session_Changed }
+Output :: union #no_nil { To_Pty, Answer, Notice, Finish, Session_Changed, Block }
 
 Engine_Error :: enum u8 { None, Out_Of_Memory }
 
@@ -170,6 +171,7 @@ engine_add :: proc(e: ^Engine, id: u32, size: Model_Size, hooks: Model_Hooks, me
 		slot = new(Session, e.allocator)
 		session_init(slot, size, id, hooks, media, e.allocator)
 		slot.state_sink = _state_sink(e)
+		block_init(&slot.block, e.allocator)
 		slot.output_ns = now
 		return slot
 	}
@@ -199,6 +201,7 @@ engine_free :: proc(e: ^Engine, id: u32) {
 // to do (-1 = none until an input).
 engine_tick :: proc(e: ^Engine, now: i64) -> (next_due_ns: i64) {
 	_begin(e)
+	e.now = now
 	for s in e.sessions do if s != nil {
 		waits_due(&e.waits, s, now, &e.answers)
 		_queue_answers(e)
@@ -250,6 +253,7 @@ engine_pty_exit :: proc(e: ^Engine, id: u32, exit: proto.Exit_Msg, now: i64) -> 
 	_due(e, s, now)
 	s.exit = exit
 	step = _state_exited(e, s)
+	_block_finish(e, s, step)
 	waits_exited(&e.waits, s, &e.answers)
 	_queue_answers(e)
 	return step, _notice(e, lease_session_ended(s, false)), true
@@ -299,6 +303,7 @@ engine_takeover :: proc(e: ^Engine, id: u32) -> bool {
 @(private)
 _due :: proc(e: ^Engine, s: ^Session, now: i64) {
 	_begin(e)
+	e.now = now
 	waits_due(&e.waits, s, now, &e.answers)
 	_queue_answers(e)
 }

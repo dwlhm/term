@@ -72,6 +72,7 @@ Answer :: struct {
 // answer will carry.
 engine_request :: proc(e: ^Engine, from: Client_Id, req: Request, now: i64) -> Ticket {
 	_begin(e)
+	e.now = now
 	t := _ticket(e)
 	id := request_session(req)
 	s := engine_session(e, id)

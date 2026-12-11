@@ -19,7 +19,7 @@ core_row_get :: proc(c: ^Core, s: ^Core_Session, title_buf: []u8) -> proto.Sessi
 	for &a in s.attaches do attached ||= a.used && !a.observe
 	process := hl.session_process_name(sess)
 	if len(process) == 0 && sess.program_status.app_len > 0 do process = extension.program_status_app(&sess.program_status)
-	cmd := core_block_command(s)
+	cmd := hl.block_command(s.sess)
 	if sess != nil do hl.session_set_command(sess, cmd)
 	p := &sess.term.parser if sess != nil else nil
 	osc7 := hl.model_cwd_path(sess)

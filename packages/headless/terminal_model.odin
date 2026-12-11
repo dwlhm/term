@@ -30,12 +30,16 @@ Model_Hooks :: struct {
 	user:          rawptr,
 }
 
-// State_Sink: the session's state machine (FM-2), told of each shell mark
-// and program status after the embedder's hooks (an Engine sets it).
+// State_Sink: the session's state machine (FM-2) and command blocks, told
+// of each shell mark, program status, cleared scrollback, alternate screen
+// and row that scrolls off, after the embedder's hooks (an Engine sets it).
 State_Sink :: struct {
-	on_osc_133:  proc(user: rawptr, m: ^Terminal_Model, payload: string),
-	on_osc_7501: proc(user: rawptr, m: ^Terminal_Model, status: extension.Program_Status),
-	user:        rawptr,
+	on_osc_133:    proc(user: rawptr, m: ^Terminal_Model, payload: string),
+	on_osc_7501:   proc(user: rawptr, m: ^Terminal_Model, status: extension.Program_Status),
+	on_clear:      proc(user: rawptr, m: ^Terminal_Model, mode: int),
+	on_alt_screen: proc(user: rawptr, m: ^Terminal_Model, enter: bool),
+	on_retire_row: proc(user: rawptr, m: ^Terminal_Model, row: ^grid.Row, line: i64),
+	user:          rawptr,
 }
 
 Terminal_Model :: struct {
@@ -250,19 +254,25 @@ _emit_responder :: proc(term: rawptr, response: []u8) -> bool {
 @(private = "file")
 _on_retire_row :: proc(user_data: rawptr, row: ^grid.Row, line: i64) {
 	m := (^Terminal_Model)(user_data)
-	if m != nil && m.hooks.on_retire_row != nil do m.hooks.on_retire_row(m.hooks.user, row, line)
+	if m == nil do return
+	if m.hooks.on_retire_row != nil do m.hooks.on_retire_row(m.hooks.user, row, line)
+	if m.state_sink.on_retire_row != nil do m.state_sink.on_retire_row(m.state_sink.user, m, row, line)
 }
 
 @(private = "file")
 _on_clear :: proc(user_data: rawptr, mode: int) {
 	m := (^Terminal_Model)(user_data)
-	if m != nil && m.hooks.on_clear != nil do m.hooks.on_clear(m.hooks.user, mode)
+	if m == nil do return
+	if m.hooks.on_clear != nil do m.hooks.on_clear(m.hooks.user, mode)
+	if m.state_sink.on_clear != nil do m.state_sink.on_clear(m.state_sink.user, m, mode)
 }
 
 @(private = "file")
 _on_alt_screen :: proc(user_data: rawptr, enter: bool) {
 	m := (^Terminal_Model)(user_data)
-	if m != nil && m.hooks.on_alt_screen != nil do m.hooks.on_alt_screen(m.hooks.user, enter)
+	if m == nil do return
+	if m.hooks.on_alt_screen != nil do m.hooks.on_alt_screen(m.hooks.user, enter)
+	if m.state_sink.on_alt_screen != nil do m.state_sink.on_alt_screen(m.state_sink.user, m, enter)
 }
 
 @(private = "file")

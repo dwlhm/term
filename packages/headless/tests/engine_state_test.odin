@@ -55,9 +55,11 @@ test_engine_tells_a_finished_command :: proc(t: ^testing.T) {
 	_feed(e, "\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n\x1b]133;C\x07", 1)
 	testing.expect_value(t, len(_states(e)), 0)
 	_feed(e, "out\r\n\x1b]133;D;3\x07", 2)
-	got := _states(e)
-	if !testing.expect_value(t, len(got), 1) do return
-	f, is_finish := got[0].(hl.Finish)
+	got := _states(e) // the command's block completes first, then the Finish
+	if !testing.expect_value(t, len(got), 2) do return
+	b, is_block := got[0].(hl.Block)
+	testing.expect(t, is_block && b.event.kind == .Complete && b.event.exit_code == 3, "the block completes")
+	f, is_finish := got[1].(hl.Finish)
 	testing.expect(t, is_finish && f.session == SID && f.seq == 1 && f.step.has_code && f.step.finish_code == 3, "a Finish with the command's exit code")
 }
 

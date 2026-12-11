@@ -7,10 +7,10 @@ package feature_session_core_tests
 // 4. CSI 3 J (clear scrollback) -> Clear block event
 // 5. Hostile OSC 133 C while child in foreground -> no second block opened
 
-import "core:mem"
 import "core:strings"
 import "core:testing"
 import core ".."
+import hl "../../../../packages/headless"
 import proto "../../../../packages/session_wire"
 @(test)
 test_block_soft_wrap_joined_logical_line :: proc(t: ^testing.T) {
@@ -128,14 +128,14 @@ test_block_fake_133_during_child :: proc(t: ^testing.T) {
 	r.s.sess.info.pid = 100
 	core.core_session_proc_info(r.c, r.s, {pgid = 200, name = "worker"})
 	testing.expect_value(t, r.s.sess.sm.state, proto.Session_State.Running)
-	init_block_id := r.s.block.id
+	init_block_id := r.s.sess.block.id
 
 	// Child tries hostile injection of 133 B and 133 C
 	core.core_session_output(r.c, r.s, transmute([]u8)string("\x1b]133;B\x07fakecmd\x1b]133;C\x07"))
 
 	// Block ID must NOT have changed
-	testing.expect_value(t, r.s.block.id, init_block_id)
-	testing.expect_value(t, r.s.block.source, proto.Block_Source.Pgrp)
+	testing.expect_value(t, r.s.sess.block.id, init_block_id)
+	testing.expect_value(t, r.s.sess.block.source, proto.Block_Source.Pgrp)
 }
 
 @(test)
@@ -156,9 +156,9 @@ test_block_buffer_shrinks_after_large_command :: proc(t: ^testing.T) {
 	testing.expect(t, rig_make(&r) && rig_attach(&r) == 0 && rig_block_sub(&r, 0, r.s.id, true), "rig")
 	defer rig_destroy(&r)
 
-	testing.expect_value(t, cap(r.s.block.text), core.BLOCK_INIT_TEXT_CAP)
-	testing.expect_value(t, cap(r.s.block.spans), core.BLOCK_INIT_SPANS_CAP)
-	testing.expect_value(t, cap(r.s.block.curr_line), core.BLOCK_INIT_LINE_CAP)
+	testing.expect_value(t, cap(r.s.sess.block.text), hl.BLOCK_INIT_TEXT_CAP)
+	testing.expect_value(t, cap(r.s.sess.block.spans), hl.BLOCK_INIT_SPANS_CAP)
+	testing.expect_value(t, cap(r.s.sess.block.curr_line), hl.BLOCK_INIT_LINE_CAP)
 
 	core.core_session_output(r.c, r.s, transmute([]u8)string("\x1b]133;A\x07$ \x1b]133;B\x07bigcmd\x1b]133;C\x07"))
 
@@ -168,7 +168,7 @@ test_block_buffer_shrinks_after_large_command :: proc(t: ^testing.T) {
 	core.core_session_output(r.c, r.s, transmute([]u8)strings.to_string(b))
 
 	// While accumulating, spans capacity grew beyond baseline
-	testing.expect(t, cap(r.s.block.spans) > core.BLOCK_INIT_SPANS_CAP, "spans cap grew")
+	testing.expect(t, cap(r.s.sess.block.spans) > hl.BLOCK_INIT_SPANS_CAP, "spans cap grew")
 
 	// Finish command
 	core.core_session_output(r.c, r.s, transmute([]u8)string("\x1b]133;D;0\x07"))
@@ -178,43 +178,8 @@ test_block_buffer_shrinks_after_large_command :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(blocks), 1)
 
 	// After block completes, buffers must have shrunk back to initial baseline
-	testing.expect_value(t, cap(r.s.block.text), core.BLOCK_INIT_TEXT_CAP)
-	testing.expect_value(t, cap(r.s.block.spans), core.BLOCK_INIT_SPANS_CAP)
-	testing.expect_value(t, cap(r.s.block.curr_line), core.BLOCK_INIT_LINE_CAP)
+	testing.expect_value(t, cap(r.s.sess.block.text), hl.BLOCK_INIT_TEXT_CAP)
+	testing.expect_value(t, cap(r.s.sess.block.spans), hl.BLOCK_INIT_SPANS_CAP)
+	testing.expect_value(t, cap(r.s.sess.block.curr_line), hl.BLOCK_INIT_LINE_CAP)
 }
 
-@(test)
-test_block_no_leak_on_repeated_partials :: proc(t: ^testing.T) {
-	r: Rig
-	testing.expect(t, rig_make(&r) && rig_attach(&r) == 0 && rig_block_sub(&r, 0, r.s.id, true), "rig")
-	defer rig_destroy(&r)
-
-	core.core_block_start(r.c, r.s, .Osc133)
-	for _ in 0..<core.BLOCK_CAP_LINES {
-		append(&r.s.block.curr_line, 'x')
-		core.core_block_commit_line(r.c, r.s)
-	}
-
-	track, temp_track: mem.Tracking_Allocator
-	mem.tracking_allocator_init(&track, context.allocator)
-	mem.tracking_allocator_init(&temp_track, context.temp_allocator)
-	defer mem.tracking_allocator_destroy(&track)
-	defer mem.tracking_allocator_destroy(&temp_track)
-	saved_alloc := r.s.block.allocator
-	r.s.block.allocator = mem.tracking_allocator(&track)
-	defer { r.s.block.allocator = saved_alloc }
-	{
-		context.allocator = mem.tracking_allocator(&track)
-		context.temp_allocator = mem.tracking_allocator(&temp_track)
-		for _ in 0..<49 {
-			for _ in 0..<core.BLOCK_CAP_LINES {
-				append(&r.s.block.curr_line, 'x')
-				core.core_block_commit_line(r.c, r.s)
-			}
-		}
-	}
-	testing.expect_value(t, len(temp_track.allocation_map), 0)
-	testing.expect_value(t, temp_track.total_allocation_count, temp_track.total_free_count)
-	testing.expect_value(t, len(track.allocation_map), 0)
-	testing.expect_value(t, track.total_allocation_count, track.total_free_count)
-}

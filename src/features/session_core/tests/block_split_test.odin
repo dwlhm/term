@@ -8,6 +8,7 @@ import "core:strings"
 import "core:testing"
 import "core:time"
 import core ".."
+import hl "../../../../packages/headless"
 import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
 import codec "../../../../packages/ipc/codec"
@@ -96,9 +97,9 @@ test_block_line_exactly_cap_intact :: proc(t: ^testing.T) {
 	testing.expect(t, rig_make(&r) && rig_attach(&r) == 0, "rig")
 	defer rig_destroy(&r)
 
-	blocks := feed_long_line(&r, core.BLOCK_CAP_BYTES, 'b')
+	blocks := feed_long_line(&r, hl.BLOCK_CAP_BYTES, 'b')
 	testing.expect_value(t, len(blocks), 2)
-	expect_line_intact(t, blocks[:], core.BLOCK_CAP_BYTES, 'b')
+	expect_line_intact(t, blocks[:], hl.BLOCK_CAP_BYTES, 'b')
 	expect_split_flags(t, blocks[:])
 }
 
@@ -108,14 +109,14 @@ test_block_line_cap_plus_one_intact :: proc(t: ^testing.T) {
 	testing.expect(t, rig_make(&r) && rig_attach(&r) == 0, "rig")
 	defer rig_destroy(&r)
 
-	blocks := feed_long_line(&r, core.BLOCK_CAP_BYTES + 1, 'c')
+	blocks := feed_long_line(&r, hl.BLOCK_CAP_BYTES + 1, 'c')
 	testing.expect_value(t, len(blocks), 2)
 	if len(blocks) == 2 {
 		testing.expect_value(t, blocks[0].kind, proto.Block_Kind.Partial)
 		testing.expect_value(t, blocks[1].kind, proto.Block_Kind.Complete)
 		testing.expect_value(t, blocks[0].cont_tail, true)
 	}
-	expect_line_intact(t, blocks[:], core.BLOCK_CAP_BYTES + 1, 'c')
+	expect_line_intact(t, blocks[:], hl.BLOCK_CAP_BYTES + 1, 'c')
 	expect_split_flags(t, blocks[:])
 }
 
@@ -129,12 +130,12 @@ test_block_worst_partial_fits_answer :: proc(t: ^testing.T) {
 	// A 1024-byte command adds the largest header the partial carries.
 	cmd := strings.repeat("x", 1024, context.temp_allocator)
 	row := strings.concatenate({strings.repeat("y", 15, context.temp_allocator), "\r\n"}, context.temp_allocator)
-	body := strings.repeat(row, core.BLOCK_CAP_LINES, context.temp_allocator)
+	body := strings.repeat(row, hl.BLOCK_CAP_LINES, context.temp_allocator)
 	blocks := feed_command(&r, cmd, body[:len(body) - 2])
 	testing.expect_value(t, len(blocks), 2)
 	if len(blocks) == 2 {
 		testing.expect_value(t, blocks[0].kind, proto.Block_Kind.Partial)
-		testing.expect_value(t, len(blocks[0].lines), core.BLOCK_CAP_LINES)
+		testing.expect_value(t, len(blocks[0].lines), hl.BLOCK_CAP_LINES)
 		testing.expect_value(t, len(blocks[0].command), 1024)
 	}
 	expect_split_flags(t, blocks[:])

@@ -236,6 +236,9 @@ _record :: proc(sim: ^Sim, o: hl.Output) {
 		_fold(sim, fmt.tprintf("F%d:%d", x.session, x.seq))
 	case hl.Session_Changed:
 		_fold(sim, fmt.tprintf("C%d", x.session))
+	case hl.Block:
+		_fold(sim, fmt.tprintf("B%d:%d:%v:%d", x.event.session_id, x.event.block_id, x.event.kind, len(x.event.lines)))
+		for l in x.event.lines do _fold(sim, l)
 	}
 }
 

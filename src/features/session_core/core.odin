@@ -80,8 +80,6 @@ Core_Session :: struct {
 	pair:              Core_Pairing, // one in-flight E2E pairing (core_pair.odin)
 	name_buf:          [CORE_SESSION_NAME_MAX]u8,
 	name_len:          int,
-	block:             Core_Block,
-	next_block_id:     u32,
 	block_sub_mask:    bit_set[0..<CORE_MAX_VIEWERS; u16],
 	block_gap_mask:    bit_set[0..<CORE_MAX_VIEWERS; u16],
 	block_gap_id:      [CORE_MAX_VIEWERS]u32,
