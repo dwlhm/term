@@ -66,11 +66,10 @@ core_sync_release :: proc(a: ^Core_Attach) {
 }
 
 // core_sync_flush sends a frame to every state-sync attach whose screen moved
-// on and that may take one. A session a stitch is scrolling sends nothing; its
-// end starts a new epoch (core_attach_repaint).
+// on and that may take one.
 core_sync_flush :: proc(c: ^Core) {
 	for &s in c.sessions {
-		if !s.used || (s.stitch != nil && s.stitch.active) do continue
+		if !s.used do continue
 		for &a in s.attaches {
 			if !a.used || a.sync == nil || !core_attach_recheck(c, &s, &a) do continue
 			_pixels_send(c, &s, &a)

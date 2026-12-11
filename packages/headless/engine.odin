@@ -151,23 +151,23 @@ _clone :: proc(e: ^Engine, s: string) -> string {
 // for: engine_due before that instant's input, then engine_printed,
 // engine_exited or engine_removed.
 
-// engine_due judges s's waits at now (reading: a read scrolls s).
-engine_due :: proc(e: ^Engine, s: ^Session, now: i64, reading: bool) {
+// engine_due judges s's waits at now.
+engine_due :: proc(e: ^Engine, s: ^Session, now: i64) {
 	_begin(e)
-	waits_due(&e.waits, s, now, reading, &e.answers)
+	waits_due(&e.waits, s, now, &e.answers)
 	_queue_answers(e)
 }
 
 // engine_next_due: the next time engine_due has something to judge on s
 // (-1 = none until an input).
-engine_next_due :: proc(e: ^Engine, s: ^Session, reading: bool) -> i64 {
-	return waits_next_due(&e.waits, s, reading)
+engine_next_due :: proc(e: ^Engine, s: ^Session) -> i64 {
+	return waits_next_due(&e.waits, s)
 }
 
 // engine_printed: s's program printed at now (its bytes already fed).
-engine_printed :: proc(e: ^Engine, s: ^Session, now: i64, reading: bool) {
+engine_printed :: proc(e: ^Engine, s: ^Session, now: i64) {
 	_begin(e)
-	waits_output(&e.waits, s, session_printed(s, now), now, reading, &e.answers)
+	waits_output(&e.waits, s, session_printed(s, now), now, &e.answers)
 	_queue_answers(e)
 }
 

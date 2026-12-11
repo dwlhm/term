@@ -20,15 +20,14 @@ _core_step :: proc(c: ^Core) {
 	core_lists_due(c)
 	core_settle_due(c, c.clock.mono_ns)
 	core_state_settle_due(c, c.clock.mono_ns)
-	core_stitch_tick(c)
 	core_waits_due(c, c.clock.mono_ns)
 	core_pairing_tick(c, c.clock.mono_ns)
 	core_sync_flush(c)
 	core_state_save(c)
 }
 
-// _due_ns: the nearest deadline (a waiting LIST, a stitch step, the empty
-// grace), else -1.
+// _due_ns: the nearest deadline (a waiting LIST, a wait, the empty grace),
+// else -1.
 @(private = "file")
 _due_ns :: proc(c: ^Core) -> i64 {
 	due := i64(-1)
@@ -37,9 +36,8 @@ _due_ns :: proc(c: ^Core) -> i64 {
 		if !s.used do continue
 		if s.settle_due_ns != 0 do due = _earliest(due, s.settle_due_ns)
 		if s.state_settle_due_ns != 0 do due = _earliest(due, s.state_settle_due_ns)
-		if s.stitch != nil && s.stitch.active do due = _earliest(due, core_stitch_due_ns(&s))
 		if s.pair.used do due = _earliest(due, s.pair.due_ns)
-		if next := hl.engine_next_due(&c.engine, s.sess, core_reading(&s)); next >= 0 do due = _earliest(due, next)
+		if next := hl.engine_next_due(&c.engine, s.sess); next >= 0 do due = _earliest(due, next)
 	}
 	if c.empty_since > 0 do due = _earliest(due, c.empty_since + c.grace_ns)
 	return due

@@ -78,9 +78,6 @@ core_viewer_resize :: proc(c: ^Core, req: ^ipc.Request) {
 	case size.cols == 0 || size.rows == 0:
 		core_viewer_fail(c, req, .Bad_Request, "bad size")
 		return
-	case s.stitch != nil && s.stitch.active:
-		core_viewer_fail(c, req, .Busy, "this session's history is being read")
-		return
 	}
 	for &a in s.attaches do if a.used && !a.observe {
 		msg := fmt.tprintf("a window shows session %d: resize the pane", s.id)

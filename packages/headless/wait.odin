@@ -11,10 +11,6 @@ package headless
 //
 //	waits_due(now)                  a step with no input (and before any input)
 //	feed output / exit / removal    then waits_output, waits_exited, waits_session_gone
-//
-// and calls waits_due again at the instant a read stops scrolling the
-// session (reading becomes false): a screen that settled under the read
-// settles when the read ends.
 
 import proto "../session_wire"
 
@@ -108,13 +104,13 @@ _shell_edges :: proc(s: ^Session) -> (e: Shell_Edges) {
 
 // wait_settle makes a SETTLE wait on s (timeout_ns 0 = no deadline); one that
 // already holds is answered into out at once.
-wait_settle :: proc(w: ^Waits, s: ^Session, t: Ticket, from: Client_Id, cond: Settle_Cond, timeout_ns, now: i64, reading: bool, out: ^[dynamic]Answer) -> Wait_Error {
+wait_settle :: proc(w: ^Waits, s: ^Session, t: Ticket, from: Client_Id, cond: Settle_Cond, timeout_ns, now: i64, out: ^[dynamic]Answer) -> Wait_Error {
 	i := _wait_slot(w, Settle_Cond, WAITS_SETTLE_MAX) or_return
 	_wait_open(w, i, s, t, from, cond, timeout_ns, now)
 	if session_exited(s) {
 		_answer(w, i, out, _settle_result(s))
 	} else {
-		_settle_due(w, i, s, now, reading, out)
+		_settle_due(w, i, s, now, out)
 	}
 	return .None
 }
@@ -136,13 +132,13 @@ wait_watch :: proc(w: ^Waits, s: ^Session, t: Ticket, from: Client_Id, cond: Wat
 
 // waits_due judges s's waits at now, before any input of that instant:
 // a screen that settled before its deadline settles, a deadline reached
-// times out. reading: a read scrolls s (its screen is not the program's).
-waits_due :: proc(w: ^Waits, s: ^Session, now: i64, reading: bool, out: ^[dynamic]Answer) {
+// times out.
+waits_due :: proc(w: ^Waits, s: ^Session, now: i64, out: ^[dynamic]Answer) {
 	for &wt, i in w.slots {
 		if wt.ticket == NO_TICKET || wt.session != s.term.session_id do continue
 		switch _ in wt.cond {
 		case Settle_Cond:
-			_settle_due(w, i, s, now, reading, out)
+			_settle_due(w, i, s, now, out)
 		case Watch_Cond:
 			if _deadline_reached(&wt, now) do _answer(w, i, out, Fail{.Timeout, WAIT_WATCH_TIMED_OUT})
 		}
@@ -151,10 +147,10 @@ waits_due :: proc(w: ^Waits, s: ^Session, now: i64, reading: bool, out: ^[dynami
 
 // waits_output answers s's waits after output at now: the watches its edges
 // match, and the settles a quiet of 0 lets go at once.
-waits_output :: proc(w: ^Waits, s: ^Session, edges: Shell_Edges, now: i64, reading: bool, out: ^[dynamic]Answer) {
+waits_output :: proc(w: ^Waits, s: ^Session, edges: Shell_Edges, now: i64, out: ^[dynamic]Answer) {
 	if edges.started do _watch_fire(w, s, .Executing, out)
 	if edges.finished || edges.prompted do _watch_fire(w, s, .Prompt, out)
-	waits_due(w, s, now, reading, out)
+	waits_due(w, s, now, out)
 }
 
 // waits_exited answers every wait on s: its program ended.
@@ -183,32 +179,31 @@ waits_client_gone :: proc(w: ^Waits, from: Client_Id) {
 
 // waits_next_due: the next time waits_due has something to judge on s
 // (-1 = none until an input).
-waits_next_due :: proc(w: ^Waits, s: ^Session, reading: bool) -> (due: i64) {
+waits_next_due :: proc(w: ^Waits, s: ^Session) -> (due: i64) {
 	due = -1
 	for &wt in w.slots {
 		if wt.ticket == NO_TICKET || wt.session != s.term.session_id do continue
 		if wt.due_ns != NO_DEADLINE do due = _earliest(due, wt.due_ns)
 		if c, is_settle := wt.cond.(Settle_Cond); is_settle {
-			if quiet, ok := _settle_point(s, c, reading); ok do due = _earliest(due, quiet)
+			if quiet, ok := _settle_point(s, c); ok do due = _earliest(due, quiet)
 		}
 	}
 	return
 }
 
-// _settle_point: when s's screen settled for c (true = it moved past since
-// and no read scrolls it).
+// _settle_point: when s's screen settled for c (true = it moved past since).
 @(private = "file")
-_settle_point :: proc(s: ^Session, c: Settle_Cond, reading: bool) -> (at: i64, ok: bool) {
-	if reading || s.gen <= c.since do return 0, false
+_settle_point :: proc(s: ^Session, c: Settle_Cond) -> (at: i64, ok: bool) {
+	if s.gen <= c.since do return 0, false
 	return s.output_ns + c.quiet_ns, true
 }
 
 // _settle_due: the screen settled before the deadline (and by now), or the
 // deadline is reached.
 @(private = "file")
-_settle_due :: proc(w: ^Waits, i: int, s: ^Session, now: i64, reading: bool, out: ^[dynamic]Answer) {
+_settle_due :: proc(w: ^Waits, i: int, s: ^Session, now: i64, out: ^[dynamic]Answer) {
 	wt := &w.slots[i]
-	if at, ok := _settle_point(s, wt.cond.(Settle_Cond), reading); ok && at <= now && (wt.due_ns == NO_DEADLINE || at < wt.due_ns) {
+	if at, ok := _settle_point(s, wt.cond.(Settle_Cond)); ok && at <= now && (wt.due_ns == NO_DEADLINE || at < wt.due_ns) {
 		_answer(w, i, out, _settle_result(s))
 	} else if _deadline_reached(wt, now) {
 		_answer(w, i, out, Fail{.Timeout, WAIT_SETTLE_TIMED_OUT})

@@ -13,9 +13,6 @@ import codec "../ipc/codec"
 // READ_HISTORY_MAX: scrollback lines a text read returns at most.
 READ_HISTORY_MAX :: 10_000
 
-// READING_BUSY: why a session a read is scrolling takes no input or snapshot.
-READING_BUSY :: "a read is scrolling this session"
-
 Elements_Request      :: struct { id: u32 }
 Lease_Release_Request :: distinct proto.Lease_Flag_Request // on = flush the held input
 Lease_Mode_Request    :: distinct proto.Lease_Flag_Request // on = pass a person's input through
@@ -70,21 +67,20 @@ Answer :: struct {
 	result:  Result,
 }
 
-// engine_request takes from's request about s at now (reading: a read
-// scrolls s, so its screen is not the program's) and returns the ticket its
-// answer will carry.
-engine_request :: proc(e: ^Engine, s: ^Session, from: Client_Id, req: Request, now: i64, reading: bool) -> Ticket {
+// engine_request takes from's request about s at now and returns the ticket
+// its answer will carry.
+engine_request :: proc(e: ^Engine, s: ^Session, from: Client_Id, req: Request, now: i64) -> Ticket {
 	assert(s != nil, "the embedder answers a request for no session")
 	_begin(e)
 	t := _ticket(e)
 	r: Maybe(Result)
 	switch m in req {
 	case proto.Read_Request:     r = _read(e, s, m)
-	case proto.Snapshot_Request: r = _snapshot(e, s, m, reading)
+	case proto.Snapshot_Request: r = _snapshot(e, s, m)
 	case Elements_Request:       r = _elements(e, s)
-	case proto.Send_Request:     r = _send(e, s, from, m.bytes, reading)
-	case proto.Act_Request:      r = _act(e, s, from, m, reading)
-	case proto.Settle_Request:   r = _settle(e, s, from, t, m, now, reading)
+	case proto.Send_Request:     r = _send(e, s, from, m.bytes)
+	case proto.Act_Request:      r = _act(e, s, from, m)
+	case proto.Settle_Request:   r = _settle(e, s, from, t, m, now)
 	case proto.Watch_Request:    r = _watch(e, s, from, t, m, now)
 	case proto.Lease_Request:    r = _lease(e, s, from, m)
 	case Lease_Release_Request:  r = _lease_release(e, s, from, m.on)
@@ -116,8 +112,7 @@ _read :: proc(e: ^Engine, s: ^Session, m: proto.Read_Request) -> Result {
 // _snapshot: a screen that does not fit in one answer with its history is
 // sent with less of it.
 @(private = "file")
-_snapshot :: proc(e: ^Engine, s: ^Session, m: proto.Snapshot_Request, reading: bool) -> Result {
-	if reading do return Fail{.Busy, READING_BUSY}
+_snapshot :: proc(e: ^Engine, s: ^Session, m: proto.Snapshot_Request) -> Result {
 	history := min(int(m.history), proto.SNAPSHOT_HISTORY_MAX)
 	for {
 		snap := snapshot(s, m.since, history, _out_allocator(e))
@@ -162,16 +157,14 @@ _element_state :: proc(focused, selected, checked: bool) -> (state: u8) {
 	return
 }
 
-// _input_fail: why from may not type into s now (send_check, or a read
-// scrolling it: its keys would land between the read's), or nil.
+// _input_fail: why from may not type into s now (send_check), or nil.
 @(private)
-_input_fail :: proc(e: ^Engine, s: ^Session, from: Client_Id, reading: bool) -> Maybe(Result) {
+_input_fail :: proc(e: ^Engine, s: ^Session, from: Client_Id) -> Maybe(Result) {
 	switch send_check(s, from) {
 	case .None:
 	case .Exited: return Result(Fail{.Exited, SESSION_EXITED})
 	case .Busy:   return Result(_fail(e, .Busy, "held by %s", lease_owner_name(s)))
 	}
-	if reading do return Result(Fail{.Busy, READING_BUSY})
 	return nil
 }
 
@@ -179,8 +172,8 @@ _input_fail :: proc(e: ^Engine, s: ^Session, from: Client_Id, reading: bool) -> 
 SESSION_EXITED :: "session has exited"
 
 @(private = "file")
-_send :: proc(e: ^Engine, s: ^Session, from: Client_Id, bytes: []u8, reading: bool) -> Result {
-	if f, refused := _input_fail(e, s, from, reading).?; refused do return f
+_send :: proc(e: ^Engine, s: ^Session, from: Client_Id, bytes: []u8) -> Result {
+	if f, refused := _input_fail(e, s, from).?; refused do return f
 	_type(e, s, bytes)
 	return Done{}
 }
@@ -193,9 +186,9 @@ _type :: proc(e: ^Engine, s: ^Session, bytes: []u8) {
 }
 
 @(private = "file")
-_settle :: proc(e: ^Engine, s: ^Session, from: Client_Id, t: Ticket, m: proto.Settle_Request, now: i64, reading: bool) -> Maybe(Result) {
+_settle :: proc(e: ^Engine, s: ^Session, from: Client_Id, t: Ticket, m: proto.Settle_Request, now: i64) -> Maybe(Result) {
 	cond := Settle_Cond{since = m.since, quiet_ns = _ms_ns(m.quiet_ms)}
-	return _wait_error(wait_settle(&e.waits, s, t, from, cond, _ms_ns(m.timeout_ms), now, reading, &e.answers), "too many settle waits")
+	return _wait_error(wait_settle(&e.waits, s, t, from, cond, _ms_ns(m.timeout_ms), now, &e.answers), "too many settle waits")
 }
 
 @(private = "file")

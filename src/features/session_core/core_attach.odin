@@ -146,8 +146,7 @@ core_send_replies :: proc(c: ^Core, s: ^Core_Session) {
 }
 
 // core_attach_repaint starts a new epoch for every state-sync viewer of a
-// session whose screen changed without frames (a stitch held them back, a
-// tail was adopted).
+// session whose screen changed without frames (a tail was adopted).
 core_attach_repaint :: proc(c: ^Core, s: ^Core_Session) {
 	for &a in s.attaches do if a.used && a.sync != nil do _ = ss.sync_new_epoch(a.sync)
 }
@@ -180,12 +179,11 @@ core_attach_input :: proc(c: ^Core, f: ipc.Stream_Input) {
 }
 
 // core_attach_type delivers what a viewer typed: the typist owns the size
-// first (its input is read at its size), an automation lease or a stitch may
-// hold it back.
+// first (its input is read at its size), an automation lease may hold it
+// back.
 core_attach_type :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, bytes: []u8) {
 	core_attach_touch(c, s, a)
 	s.sess.input_gen = s.sess.gen
 	if core_lease_human_input(c, s, bytes) do return // held for the automation
-	if core_stitch_hold(s, bytes) do return // delivered when the stitch ends
 	if !hl.session_exited(s.sess) do core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, bytes)
 }

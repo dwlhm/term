@@ -154,15 +154,9 @@ core_session_output :: proc(c: ^Core, s: ^Core_Session, bytes: []u8) {
 	_ = terminal.terminal_consume_damage(&s.sess.term)
 	core_sync_take_events(s)
 	if len(c.replies) > 0 do core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, c.replies[:])
-	if s.stitch != nil && s.stitch.active {
-		// A stitch is scrolling this screen: the viewers get one repaint at the
-		// end instead of every intermediate page.
-		s.stitch.last_out_ns = c.clock.mono_ns
-	} else {
-		for &a in s.attaches do if a.used do core_attach_push(c, s, &a, bytes)
-	}
+	for &a in s.attaches do if a.used do core_attach_push(c, s, &a, bytes)
 	// A command starting or ending prints something: look at the foreground once it settles.
-	hl.engine_printed(&c.engine, s.sess, c.clock.mono_ns, core_reading(s))
+	hl.engine_printed(&c.engine, s.sess, c.clock.mono_ns)
 	core_engine_flush(c)
 	s.settle_due_ns = s.sess.output_ns + CORE_SETTLE_MS * 1_000_000
 	core_state_schedule_settle(s, s.sess.output_ns)
@@ -219,7 +213,6 @@ core_session_kill :: proc(c: ^Core, s: ^Core_Session) {
 	if !hl.session_exited(s.sess) do core_holder_send(c, s.holder, proto.MSG_SIGNAL, s.id, hup[:])
 	core_holder_send(c, s.holder, proto.MSG_RELEASE, s.id)
 	core_pair_cancel(c, s)
-	core_stitch_abort(c, s)
 	for &a in s.attaches do if a.used do ipc.server_stream_close(&c.srv, a.peer, a.channel, "killed")
 	id := s.id
 	core_waits_before_input(c, s)
@@ -236,7 +229,6 @@ core_session_kill :: proc(c: ^Core, s: ^Core_Session) {
 core_session_free :: proc(c: ^Core, s: ^Core_Session) {
 	for &a in s.attaches do core_sync_release(&a)
 	pixel_cache_clear(&s.px_cache)
-	core_stitch_free(s)
 	core_block_destroy(&s.block)
 	if s.sess != nil {
 		hl.session_destroy(s.sess)

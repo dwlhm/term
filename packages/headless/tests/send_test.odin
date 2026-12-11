@@ -66,7 +66,7 @@ test_H2_send_runs_never_interleave :: proc(t: ^testing.T) {
 			from := clients[rand.int_max(len(clients))]
 			bytes := _payload(from, step, 1 + rand.int_max(SEND_PAYLOAD_MAX))
 			blocked := hl.lease_blocks(s, from)
-			ticket := hl.engine_request(e, s, from, proto.Send_Request{id = SEND_SESSION, bytes = bytes}, 0, false)
+			ticket := hl.engine_request(e, s, from, proto.Send_Request{id = SEND_SESSION, bytes = bytes}, 0)
 			d := Drained{answers = make([dynamic]hl.Answer, context.temp_allocator)}
 			drain(e, &to_pty, &d)
 			if !testing.expect_value(t, len(d.answers), 1) || !testing.expect_value(t, d.answers[0].ticket, ticket) do return

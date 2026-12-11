@@ -46,13 +46,13 @@ test_every_request_is_answered_once :: proc(t: ^testing.T) {
 	now := i64(0)
 	for _ in 0 ..< ANSWER_STEPS {
 		now += STEP_NS
-		hl.engine_due(e, s, now, false)
+		hl.engine_due(e, s, now)
 		if rand.int_max(4) == 0 {
 			terminal.terminal_feed_string(&s.term, "x")
-			hl.engine_printed(e, s, now, false)
+			hl.engine_printed(e, s, now)
 		}
 		from := hl.Client_Id(1 + rand.int_max(2))
-		ticket := hl.engine_request(e, s, from, _random_request(), now, false)
+		ticket := hl.engine_request(e, s, from, _random_request(), now)
 		testing.expect(t, ticket not_in asked, "a ticket is never handed out twice")
 		asked[ticket] = from
 		_tally(t, e, &d, asked, &answered)

@@ -157,25 +157,25 @@ _run :: proc(tl: Timeline, ticks: [EXTRA_TICKS_MAX]i64, own: bool) -> Outcome {
 	defer free_all(context.temp_allocator)
 
 	switch tl.kind {
-	case .Settle: _ = hl.wait_settle(w, s, TICKET, 1, {since = 0, quiet_ns = tl.quiet}, tl.due, 0, false, &out)
+	case .Settle: _ = hl.wait_settle(w, s, TICKET, 1, {since = 0, quiet_ns = tl.quiet}, tl.due, 0, &out)
 	case .Watch:  _ = hl.wait_watch(w, s, TICKET, 1, {events = {.Executing}}, false, 0, tl.due, 0, &out)
 	}
 	now := i64(0)
 	for len(out) == 0 {
 		next := _next_input(tl, now)
 		if own {
-			if due := hl.waits_next_due(w, s, false); due >= 0 && (next == NO_TIME || due < next) do next = due
+			if due := hl.waits_next_due(w, s); due >= 0 && (next == NO_TIME || due < next) do next = due
 		} else {
 			for tk in ticks do if tk > now && (next == NO_TIME || tk < next) do next = tk
 			if next == NO_TIME do next = LATE // one late tick
 		}
 		if next == NO_TIME || next <= now do break
 		now = next
-		hl.waits_due(w, s, now, false, &out)
+		hl.waits_due(w, s, now, &out)
 		if len(out) > 0 do break
 		if _output_at(tl, now) {
 			terminal.terminal_feed_string(&s.term, COMMAND_STARTS if tl.kind == .Watch else PRINTED)
-			hl.waits_output(w, s, hl.session_printed(s, now), now, false, &out)
+			hl.waits_output(w, s, hl.session_printed(s, now), now, &out)
 		}
 		if len(out) == 0 && tl.exit == now {
 			s.exit = proto.Exit_Msg{}

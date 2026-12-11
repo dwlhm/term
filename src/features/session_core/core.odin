@@ -19,7 +19,7 @@ CORE_MAX_VIEWERS  :: 16
 CORE_MAX_ATTACH   :: 8
 CORE_GRACE_MS     :: 3000
 CORE_PROC_WAIT_MS :: 300 // LIST waits this long for fresh foreground info
-CORE_TEXT_HISTORY_MAX :: hl.READ_HISTORY_MAX // scrollback lines a read or a stitch returns at most
+CORE_TEXT_HISTORY_MAX :: hl.READ_HISTORY_MAX // scrollback lines a read returns at most
 CORE_SETTLE_MS :: 250 // output quiet this long → refresh the foreground process (titles, active)
 CORE_HOLDER_CTL   :: 2 << 20
 CORE_ANSWER_MAX   :: ipc.STREAM_MAX_PAYLOAD - 4 // a channel 0 answer also carries its u32 req
@@ -78,7 +78,6 @@ Core_Session :: struct {
 	row_hash:          u64,
 	sess:              ^hl.Session, // its terminal, process and command (packages/headless)
 	link:              Core_Link,
-	stitch:            ^Stitch_State, // nil until a read asks for alt-screen history
 	attaches:          [CORE_MAX_ATTACH]Core_Attach,
 	last_sigint_ns:    i64, // last SIGINT sent (cancel throttle C7)
 	pair:              Core_Pairing, // one in-flight E2E pairing (core_pair.odin)
@@ -136,7 +135,7 @@ Core :: struct {
 	pending:     [CORE_PENDING_MAX]Core_Pending, // the request each engine ticket answers
 	replies:     [dynamic]u8,
 	paint:       [dynamic]u8,
-	text:        [dynamic]u8, // a stitched MSG_READ's or MSG_OBSERVE's text
+	text:        [dynamic]u8, // MSG_OBSERVE's text
 	act:         [dynamic]u8, // one viewer input event, encoded
 	frame_out:   [dynamic]u8, // one encoded state-sync frame
 	frame_arena: virtual.Arena, // one frame being built; freed after it is encoded

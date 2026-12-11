@@ -41,7 +41,7 @@ drain :: proc(e: ^hl.Engine, to_pty: ^[dynamic]u8, d: ^Drained) {
 // ask sends from's request about s and returns its answer, which must come
 // at once (nil = none came).
 ask :: proc(e: ^hl.Engine, s: ^hl.Session, from: hl.Client_Id, req: hl.Request, to_pty: ^[dynamic]u8, now: i64 = 0) -> Maybe(hl.Result) {
-	t := hl.engine_request(e, s, from, req, now, false)
+	t := hl.engine_request(e, s, from, req, now)
 	d := Drained{answers = make([dynamic]hl.Answer, context.temp_allocator), notices = make([dynamic]hl.Notice, context.temp_allocator)}
 	drain(e, to_pty, &d)
 	for a in d.answers do if a.ticket == t do return a.result

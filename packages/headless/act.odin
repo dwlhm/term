@@ -20,8 +20,8 @@ ACT_MODS_MAX :: 0xF
 Act_Fail :: Maybe(Fail)
 
 @(private)
-_act :: proc(e: ^Engine, s: ^Session, from: Client_Id, m: proto.Act_Request, reading: bool) -> Result {
-	if f, refused := _input_fail(e, s, from, reading).?; refused do return f
+_act :: proc(e: ^Engine, s: ^Session, from: Client_Id, m: proto.Act_Request) -> Result {
+	if f, refused := _input_fail(e, s, from).?; refused do return f
 	clear(&e.input)
 	m := m
 	fail: Act_Fail

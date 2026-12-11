@@ -120,12 +120,6 @@ _attach :: proc(c: ^Core, req: ^ipc.Request) {
 	}
 }
 
-// core_reply_text answers a stitched MSG_READ with c.text (its tail when too long).
-core_reply_text :: proc(c: ^Core, req: ^ipc.Request) {
-	n := min(len(c.text), CORE_ANSWER_MAX)
-	ipc.reply(&c.srv, req^, c.text[len(c.text) - n:])
-}
-
 @(private)
 _ok :: proc(c: ^Core, req: ^ipc.Request) {
 	ipc.reply(&c.srv, req^)

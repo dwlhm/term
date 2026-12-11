@@ -57,7 +57,7 @@ core_engine_request :: proc(c: ^Core, req: ^ipc.Request) -> bool {
 		core_viewer_fail(c, req, .Not_Found, "no such session")
 		return true
 	}
-	t := hl.engine_request(&c.engine, s.sess, core_client_of(c, req.peer), r, c.clock.mono_ns, core_reading(s))
+	t := hl.engine_request(&c.engine, s.sess, core_client_of(c, req.peer), r, c.clock.mono_ns)
 	_keep(c, t, req^)
 	core_engine_flush(c)
 	return true
@@ -167,11 +167,6 @@ core_client_of :: proc(c: ^Core, peer: ipc.Peer) -> hl.Client_Id {
 	return v.client if v != nil else hl.NO_CLIENT
 }
 
-// core_reading: a read scrolls s, so its screen is not the program's.
-core_reading :: proc(s: ^Core_Session) -> bool {
-	return s.stitch != nil && s.stitch.active
-}
-
 // core_lease_fail answers FAIL Busy, naming the holder, when s is leased by
 // another client than req's (SIGNAL, SIZE).
 core_lease_fail :: proc(c: ^Core, s: ^Core_Session, req: ^ipc.Request) -> bool {
@@ -182,14 +177,14 @@ core_lease_fail :: proc(c: ^Core, s: ^Core_Session, req: ^ipc.Request) -> bool {
 
 // core_waits_due judges every session's waits at the round's time.
 core_waits_due :: proc(c: ^Core, now: i64) {
-	for &s in c.sessions do if s.used do hl.engine_due(&c.engine, s.sess, now, core_reading(&s))
+	for &s in c.sessions do if s.used do hl.engine_due(&c.engine, s.sess, now)
 	core_engine_flush(c)
 }
 
 // core_waits_before_input judges s's waits that are due before output or an
 // exit of the same instant changes it (law H4).
 core_waits_before_input :: proc(c: ^Core, s: ^Core_Session) {
-	hl.engine_due(&c.engine, s.sess, c.clock.mono_ns, core_reading(s))
+	hl.engine_due(&c.engine, s.sess, c.clock.mono_ns)
 	core_engine_flush(c)
 }
 
