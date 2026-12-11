@@ -74,15 +74,15 @@ cancelled) · 2 no session core · 3 timed out · 4 the session ended first ·
 
 An agent can spawn other agents as background sessions and let them report back:
 
-1. Start the child with a route to its parent, plus a safety net:
+1. Start the child:
 
    ```bash
-   termctl new --name reviewer --notify self -d ~/project/repo -e TERM_PARENT=$TERM_SESSION_ID -- claude "review the diff"
+   termctl new --name reviewer -d ~/project/repo -- claude "review the diff"
    ```
 
-   The child learns where to report from `$TERM_PARENT`; a nonempty `--name` is
-   a unique, reusable handle for the same session, so `termctl read reviewer`
-   works wherever `termctl read <id>` did. A second live `reviewer` is refused.
+   A nonempty `--name` is a unique, reusable handle for the same session, so
+   `termctl read reviewer` works wherever `termctl read <id>` did. A second live
+   `reviewer` is refused.
 
    Run agents in interactive mode with an initial prompt (`claude "…"`,
    `opencode --auto --prompt "…"`). Interactive agents report their own status
@@ -90,33 +90,22 @@ An agent can spawn other agents as background sessions and let them report back:
    and the APP column names the agent. Headless modes (`claude -p`,
    `opencode run`) report nothing, so they only show `running` until they exit.
    Claude Code's first trust-this-folder and permission screens are not reported either.
-   `--notify self` (or a session id or name) asks the core to type one line into the
-   parent's PTY when the child exits, becomes blocked, or (an agent that reports
-   status) goes idle after working, so a child that dies, hangs or finishes without
-   reporting is not silently missed. The target must exist and the caller must be
-   allowed to `Act` on it, or `new` fails.
 
-2. The child reports by itself:
+2. Wait for the child, then read it. The parent pulls; the child never types
+   into the parent, and term types nothing into any session on its own, so all
+   input a session gets is from a person or from a client that chose to send it:
 
    ```bash
-   termctl send "$TERM_PARENT" "DONE review 3 findings in auth" --key enter
+   termctl read reviewer --until idle --until blocked --until exit -t 10m  # one call, no polling
+   termctl read reviewer --last      # clean output of the last command
+   termctl read reviewer -n 40       # same, plus 40 lines of history
    ```
 
-   `send` types the message into the parent's PTY like ordinary input, so a busy
-   agent reads it as its next message.
+   The core watches `idle`, `blocked` and `exit` itself, so a state that lasts
+   only a moment is still seen.
 
 3. Check children without waiting:
 
    ```bash
    termctl ls                        # state per session: running | blocked | idle | prompt | exit
-   termctl read reviewer --last      # clean output of the last command
-   termctl read reviewer -n 40       # same, plus 40 lines of history
-   termctl read reviewer --until finish -t 2m  # wait only when needed
    ```
-
-   `--until blocked` and `--until exit` work the same way.
-
-4. `--notify` is a safety net, not the result channel: it reports exit, blocked
-   and idle-after-working, once per transition, with the line `[term] session <id>
-   <name> exited <code>`, `… is blocked` or `… is idle`. Keep sending normal results
-   with `termctl send`; use `termctl ls` for the full state.

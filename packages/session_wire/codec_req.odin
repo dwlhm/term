@@ -18,7 +18,6 @@ dec_create :: proc(r: ^codec.Wire_Reader) -> (m: Create_Request) {
 	if r.ok && r.off < len(r.buf) do m.caps = codec.wr_u64(r)
 	if r.ok && r.off < len(r.buf) do m.budget_min, m.budget_max = codec.wr_u64(r), codec.wr_u64(r)
 	if r.ok && r.off < len(r.buf) do m.model = codec.wr_u32(r)
-	if r.ok && r.off < len(r.buf) do m.notify = codec.wr_u32(r)
 	return
 }
 
@@ -29,7 +28,6 @@ enc_create_tail :: proc(w: ^codec.Wire_Writer, m: Create_Request) {
 	codec.ww_u64(w, m.budget_min)
 	codec.ww_u64(w, m.budget_max)
 	codec.ww_u32(w, m.model)
-	codec.ww_u32(w, m.notify)
 }
 
 enc_observe_req :: proc(w: ^codec.Wire_Writer, m: Observe_Request) { codec.ww_u32(w, m.id); codec.ww_u32(w, m.lines) }

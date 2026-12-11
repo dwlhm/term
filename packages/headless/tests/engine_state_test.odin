@@ -1,10 +1,10 @@
 package headless_tests
 
 // The engine drives FM-2 and tells what a transition means: a finished
-// command is a Finish, a program that becomes Blocked (or an agent that
-// goes Idle) and an exit are State_Reports, a quiet shell settles to its
-// prompt at its deadline (S-L1) as a Session_Changed, and output replayed
-// after a restart changes the state but tells no one.
+// command is a Finish, a quiet shell settles to its prompt at its deadline
+// (S-L1) as a Session_Changed, a watch on Blocked or Idle answers when the
+// state becomes that, and output replayed after a restart changes the state
+// but tells no one.
 
 import "core:testing"
 import proto "../../session_wire"
@@ -59,24 +59,6 @@ test_engine_tells_a_finished_command :: proc(t: ^testing.T) {
 	if !testing.expect_value(t, len(got), 1) do return
 	f, is_finish := got[0].(hl.Finish)
 	testing.expect(t, is_finish && f.session == SID && f.seq == 1 && f.step.has_code && f.step.finish_code == 3, "a Finish with the command's exit code")
-}
-
-@(test)
-test_engine_reports_blocked_and_exit :: proc(t: ^testing.T) {
-	e := _kit(t)
-	defer _done(e)
-	_feed(e, "\x1b]7501;state=blocked\x07", 1)
-	got := _states(e)
-	if !testing.expect_value(t, len(got), 1) do return
-	r, is_report := got[0].(hl.State_Report)
-	testing.expect(t, is_report && r.state == .Blocked, "Blocked is reported")
-
-	_, _, ok := hl.engine_pty_exit(e, SID, {code = 2}, 2)
-	testing.expect(t, ok)
-	got = _states(e)
-	has_exit := false
-	for o in got do if x, is := o.(hl.State_Report); is && x.state == .Exit do has_exit = true
-	testing.expect(t, has_exit, "the exit is reported")
 }
 
 @(test)

@@ -63,7 +63,7 @@ Notice :: struct {
 	event: proto.Lease_Event,
 }
 
-Output :: union #no_nil { To_Pty, Answer, Notice, Finish, State_Report, Session_Changed }
+Output :: union #no_nil { To_Pty, Answer, Notice, Finish, Session_Changed }
 
 Engine_Error :: enum u8 { None, Out_Of_Memory }
 

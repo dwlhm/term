@@ -38,7 +38,7 @@ test_w6_retired_kinds_stay_retired :: proc(t: ^testing.T) {
 // to them without a SESSION_VERSION bump fails here; after a bump, record the
 // new bytes (the failure prints them) with the new version.
 @(private = "file")
-FIXTURE_VERSION :: codec.Version{0, 18, 0}
+FIXTURE_VERSION :: codec.Version{0, 19, 0}
 
 @(private = "file")
 Fixture :: struct {

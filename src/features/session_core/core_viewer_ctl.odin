@@ -36,13 +36,6 @@ core_viewer_shutdown :: proc(c: ^Core, req: ^ipc.Request) {
 	core_request_shutdown()
 }
 
-// core_send_input types what the core itself writes (a notify line) into a
-// session's program: no client sends it, so no lease holds it back.
-core_send_input :: proc(c: ^Core, s: ^Core_Session, bytes: []u8) {
-	s.sess.input_gen = s.sess.gen
-	core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, bytes)
-}
-
 // core_viewer_signal: the holder delivers it like ^C, to the foreground group.
 core_viewer_signal :: proc(c: ^Core, req: ^ipc.Request) {
 	m: proto.Signal_Request

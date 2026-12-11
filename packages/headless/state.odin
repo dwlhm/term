@@ -224,16 +224,6 @@ sm_settle_to_prompt :: proc(sm: ^Session_SM) -> State_Step {
 	return {prev, .Prompt, .Pgrp, false, fd, false, 0, f_st}
 }
 
-// sm_notify_state is the --notify line a 7501 step earns, or .Prompt for none:
-// blocked on entry, idle only after the program itself reported (a freshly
-// started agent's first idle is silent).
-sm_notify_state :: proc(prev_source: proto.State_Source, step: State_Step) -> proto.Session_State {
-	if step.prev_state == step.state do return .Prompt
-	if step.state == .Blocked do return .Blocked
-	if step.state == .Idle && prev_source == .Osc7501 do return .Idle
-	return .Prompt
-}
-
 // parse_osc133_payload maps a semantic-prompt mark (OSC 133, or 633 A-D) read
 // as the parser reads it (parser.osc133_parse) onto the state machine's marks:
 // a secondary prompt (k=s, k=c) is no new prompt (.P), I ends the prompt as B

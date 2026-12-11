@@ -4,12 +4,11 @@ package headless
 // marks (OSC 133) and program status (OSC 7501) as the model parses them,
 // the foreground process group the embedder reports, the program's exit,
 // and SettleToPrompt (S-L1) once a shell stays quiet. What a transition
-// means for others comes out as Outputs: Finish, State_Report and
-// Session_Changed. A session that is replaying output already answered
+// means for others comes out as Outputs (Finish, Session_Changed) and as
+// answers to the watches on Blocked and Idle. A session that is replaying output already answered
 // (replaying) changes state but tells no one.
 
 import vt_ext "../vt/extension"
-import proto "../session_wire"
 
 // STATE_SETTLE_NS: quiet time with the shell in the foreground before
 // SettleToPrompt (S-L1).
@@ -20,13 +19,6 @@ Finish :: struct {
 	session: u32,
 	seq:     u32, // the session's finish_seq after it
 	step:    State_Step,
-}
-
-// State_Report: the session became Blocked, Idle (an agent finished a turn)
-// or ended, for whoever the embedder tells such things.
-State_Report :: struct {
-	session: u32,
-	state:   proto.Session_State,
 }
 
 // Session_Changed: what a list of sessions shows of it changed without
@@ -82,10 +74,7 @@ _on_osc_7501 :: proc(user: rawptr, m: ^Terminal_Model, status: vt_ext.Program_St
 	e := (^Engine)(user)
 	s := engine_session(e, m.term.session_id)
 	if s == nil do return
-	prev_source := s.sm.source
-	step := sm_apply_osc7501(&s.sm, status)
-	_finish(e, s, step)
-	if told := sm_notify_state(prev_source, step); told != .Prompt do _report(e, s, told)
+	_finish(e, s, sm_apply_osc7501(&s.sm, status))
 }
 
 // _state_printed: s printed at now; a shell in the foreground settles to
@@ -100,7 +89,6 @@ _state_printed :: proc(s: ^Session, now: i64) {
 _state_exited :: proc(e: ^Engine, s: ^Session) -> State_Step {
 	step := sm_apply_exit(&s.sm)
 	s.settle_due_ns = 0
-	_report(e, s, .Exit)
 	return step
 }
 
@@ -128,10 +116,4 @@ _finish :: proc(e: ^Engine, s: ^Session, step: State_Step) {
 	if event, ok := state_event(step.state); ok && step.state != step.prev_state do waits_state(&e.waits, s, event, &e.answers)
 	if step.finish_delta != 1 do return
 	append(&e.out, Finish{session = s.term.session_id, seq = s.sm.finish_seq, step = step})
-}
-
-@(private = "file")
-_report :: proc(e: ^Engine, s: ^Session, state: proto.Session_State) {
-	if s.replaying do return
-	append(&e.out, State_Report{session = s.term.session_id, state = state})
 }

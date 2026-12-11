@@ -9,7 +9,6 @@ import decimal "../../../packages/decimal"
 import ipc "../../../packages/ipc"
 import proto "../../../packages/session_wire"
 import rt "../session_runtime"
-import ss "../../../packages/state_sync"
 import codec "../../../packages/ipc/codec"
 
 DEFAULT_TIMEOUT :: 3 * time.Second
@@ -40,16 +39,12 @@ api_ls :: proc(c: ^ipc.Client, allocator := context.allocator, timeout := DEFAUL
 	return out, {}
 }
 
-// api_new requests the core to spawn a new session. Returns the new session ID.
-// A non-zero notify asks the core to report this child's exit/blocked into
-// that session's input PTY once; 0 keeps the old body for plain `session new`.
-api_new :: proc(c: ^ipc.Client, spec: ^proto.Spawn_Msg, timeout := 5 * time.Second, notify := u32(0)) -> (id: u32, err: ipc.Error) {
+// api_new requests the core to spawn a new session nobody attaches yet.
+// Returns the new session ID.
+api_new :: proc(c: ^ipc.Client, spec: ^proto.Spawn_Msg, timeout := 5 * time.Second) -> (id: u32, err: ipc.Error) {
 	buf: [64 * 1024]u8
 	w := codec.wire_writer(buf[:])
 	proto.enc_spawn(&w, spec)
-	if notify != 0 {
-		proto.enc_create_tail(&w, {model = ss.model_pack(ss.MODEL_VERSION), notify = notify})
-	}
 	if !w.ok do return 0, {kind = .Failed, code = u8(proto.Fail_Code.Bad_Request), reason = "spawn message too large"}
 
 	a, call_err := ipc.client_call(c, proto.MSG_CREATE, codec.wire_bytes_written(&w), {timeout = timeout})

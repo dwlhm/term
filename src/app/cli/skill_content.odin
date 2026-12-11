@@ -64,7 +64,7 @@ TERM_SKILL_CONTENT: string : (
 	"| Goal | Command |\n" +
 	"|---|---|\n" +
 	"| Who am I · list | `termctl whoami` · `termctl ls [--json]` |\n" +
-	"| Start session | `termctl new [-it] [-d dir] [-s CxR] [-e K=V]… [--name name] [--notify <id-name-or-self>] [--clean-env] [-- prog args…]` (`-it`: a person's terminal attached, not for agents) |\n" +
+	"| Start session | `termctl new [-it] [-d dir] [-s CxR] [-e K=V]… [--name name] [--clean-env] [-- prog args…]` (`-it`: a person's terminal attached, not for agents) |\n" +
 	"| Attach a terminal (people) | `termctl attach <id|name>` (Enter then `~.` detaches; needs a TTY: agents use read/send) · `term attach <id|name>` opens a tab of Term.app |\n" +
 	"| Another session dir or peer | `termctl [--session-dir <dir>] [--peer <name>] <verb> …` (`$TERM_PEER`; a peer's socket is `$TERM_SESSION_DIR/peers/<name>.sock`, no core is started for it) |\n" +
 	"| Window layout | `term tab new [--view v] [--group g] [--session id|name | -- cmd…]` · `term tab move <tab> --group g | --ungroup` · `term pane split [--dir h|v] [--session id|name | -- cmd…]` · `term view ls [--tree]` |\n" +
@@ -97,19 +97,16 @@ TERM_SKILL_CONTENT: string : (
 	"# Programs: ready-made tools in Lua (termctl run <program> --help shows how):\n" +
 	"termctl program ls\n" +
 	"\n" +
-	"# Orchestrate child agents: give each a unique --name and a route back,\n" +
-	"# plus a core safety net when the child exits or blocks:\n" +
-	"termctl new --name reviewer --notify self -d ~/project/repo -e TERM_PARENT=$TERM_SESSION_ID -- claude \"review the diff\"\n" +
+	"# Orchestrate child agents: give each a unique --name; you read them, they never type into you:\n" +
+	"termctl new --name reviewer -d ~/project/repo -- claude \"review the diff\"\n" +
 	"# Run agents interactive with an initial prompt (claude \"...\", opencode --auto --prompt \"...\"): they report\n" +
 	"# status (ls shows idle | blocked (permission) + APP). Headless (claude -p, opencode run) reports nothing;\n" +
 	"# Claude Code's first trust-folder screen is not reported either.\n" +
 	"termctl ls                              # running | blocked | idle | prompt | exit per session\n" +
 	"termctl read reviewer --last             # check without waiting (-n 40 adds history)\n" +
-	"termctl read reviewer --until finish -t 2m  # wait only when you need the result\n" +
-	"# In the child, report back (types into the parent's PTY as ordinary input):\n" +
-	"termctl send \"$TERM_PARENT\" \"DONE review 3 findings in auth\" --key enter\n" +
-	"# --notify types `[term] session <id> <name> exited <code>` / `is blocked` / `is idle` once per change;\n" +
-	"# results still come from the child via termctl send. Check termctl ls for state.\n" +
+	"termctl read reviewer --until idle --until blocked --until exit -t 10m  # one call; the core waits, no polling\n" +
+	"termctl read reviewer --last             # then read what it said\n" +
+	"# Input you get comes from a person: term never types reports into your session.\n" +
 	"```\n" +
 	"\n" +
 	"## Driving TUIs: term programs\n" +

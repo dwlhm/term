@@ -1,6 +1,5 @@
 package cli
 
-import "core:os"
 import "core:testing"
 import proto "../../../packages/session_wire"
 import rt "../../features/session_runtime"
@@ -57,28 +56,13 @@ test_cli_parse_new :: proc(t: ^testing.T) {
 	testing.expect(t, !app_cli_parse_new(many, &spec), "too many args is an error, not a silent cut")
 }
 
+// --notify is gone (link 0.19.0): term types nothing into another session's
+// input; a parent waits with `termctl read <child> --until blocked|idle|exit`.
 @(test)
-test_cli_parse_new_notify :: proc(t: ^testing.T) {
+test_cli_parse_new_has_no_notify :: proc(t: ^testing.T) {
 	spec: proto.Spawn_Msg
 	o: New_Only
-	testing.expect(t, app_cli_parse_new({"--notify", "42", "--", "/bin/true"}, &spec, &o))
-	testing.expect_value(t, o.notify, "42")
-	testing.expect_value(t, spec.argv[0], "/bin/true")
-	testing.expect(t, app_cli_parse_new({"--notify", "lead"}, &spec, &o), "a name is resolved later")
-	testing.expect_value(t, o.notify, "lead")
-
-	old := os.get_env("TERM_SESSION_ID", context.temp_allocator)
-	defer os.set_env("TERM_SESSION_ID", old)
-	os.set_env("TERM_SESSION_ID", "7")
-	testing.expect(t, app_cli_parse_new({"--notify", "self"}, &spec, &o))
-	testing.expect_value(t, o.notify, "7")
-
-	testing.expect(t, !app_cli_parse_new({"--notify", ""}, &spec, &o), "rejects an empty ref")
-	os.set_env("TERM_SESSION_ID", "")
-	testing.expect(t, !app_cli_parse_new({"--notify", "self"}, &spec, &o), "self needs TERM_SESSION_ID")
-	o.notify = "9"
-	testing.expect(t, app_cli_parse_new({}, &spec, &o), "no --notify is unchanged")
-	testing.expect_value(t, o.notify, "9")
+	testing.expect(t, !app_cli_parse_new({"--notify", "42", "--", "/bin/true"}, &spec, &o), "--notify is an unknown option")
 }
 
 @(test)

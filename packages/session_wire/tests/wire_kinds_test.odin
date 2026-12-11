@@ -403,7 +403,7 @@ _watch_result :: proc(g: ^Gen) -> proto.Watch_Result {
 _create :: proc(g: ^Gen) -> (m: proto.Create_Request) {
 	m.spec = _spawn(g)
 	m.caps, m.budget_min, m.budget_max = _int(g, u64), _int(g, u64), _int(g, u64)
-	m.model, m.notify = _int(g, u32), _int(g, u32)
+	m.model = _int(g, u32)
 	raw := make([]u8, ENCODE_BUF_BYTES, context.temp_allocator)
 	w := codec.wire_writer(raw)
 	proto.enc_spawn(&w, &m.spec)

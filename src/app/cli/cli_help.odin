@@ -16,17 +16,13 @@ Verb_Help :: struct {
 SESSION_VERBS := [?]Verb_Help{
 	{
 		"new",
-		"[-it] [-d dir] [-s COLSxROWS] [-e K=V]… [--name name] [--notify id|name|self] [--clean-env] [-- prog args…]",
+		"[-it] [-d dir] [-s COLSxROWS] [-e K=V]… [--name name] [--clean-env] [-- prog args…]",
 		"Start a background session; prints its id (-it: attach this terminal)",
 		"The program keeps running after the CLI exits. " +
 			"Its environment has\nTERM_SESSION_ID=<id> " +
 			"(and TERM_PROGRAM=term). Markers of the agent session that started\n" +
 			"term (CLAUDECODE, CODEX_THREAD_ID, …) are never passed on.\n" +
 			"--name must be unique among live sessions (empty names may repeat).\n" +
-			"--notify <id|name|self> asks the core to type `[term] session <id> <name> exited <code>`,\n" +
-			"`… is blocked` or `… is idle` (an agent finished a turn) once per change into\n" +
-			"that session's PTY (`self` = $TERM_SESSION_ID).\n" +
-			"Normal results still come from the child via `termctl send`.\n" +
 			"--clean-env passes only HOME, USER, SHELL, PATH, locale, XDG_*,\n" +
 			"SSH_AUTH_SOCK and Term's own variables (then -e).\n" +
 			"-it shows the new session on this terminal, as `termctl attach` does,\n" +

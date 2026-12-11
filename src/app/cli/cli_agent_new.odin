@@ -1,6 +1,6 @@
 package cli
 
-// `termctl new [-it] [-d dir] [-s COLSxROWS] [-e KEY=VAL]… [--notify id|name|self] [--clean-env] [-- prog args…]`:
+// `termctl new [-it] [-d dir] [-s COLSxROWS] [-e KEY=VAL]… [--clean-env] [-- prog args…]`:
 // the core creates the session and the CLI prints its id, or with -it shows
 // it on this terminal (termctl attach). Without a program the session runs
 // $SHELL; -e entries win over the inherited environment, and --clean-env
@@ -29,7 +29,6 @@ NEW_INTERACTIVE :: "-it"
 // New_Only: what `termctl new` takes beyond the spawn; other builders of a
 // spawn (term tab new, term pane split) take none of it.
 New_Only :: struct {
-	notify:      string, // --notify ref, resolved once the core client is open
 	interactive: bool,   // -it
 }
 
@@ -55,19 +54,6 @@ _add_env :: proc(spec: ^proto.Spawn_Msg, entry: string) -> bool {
 	spec.env[spec.envc] = entry
 	spec.envc += 1
 	return true
-}
-
-// _parse_notify reads --notify <id|name|self>. `self` is the calling
-// session's own id; the ref is resolved once the core client is open.
-@(private = "file")
-_parse_notify :: proc(raw: string) -> (ref: string, ok: bool) {
-	if raw != "self" do return raw, len(raw) > 0
-	ref = os.get_env("TERM_SESSION_ID", context.temp_allocator)
-	if len(ref) == 0 {
-		fmt.eprintln("--notify self needs TERM_SESSION_ID")
-		return "", false
-	}
-	return ref, true
 }
 
 // app_cli_parse_new fills spec from the `new` arguments; false on bad usage.
@@ -104,9 +90,6 @@ app_cli_parse_new :: proc(args: []string, spec: ^proto.Spawn_Msg, only: ^New_Onl
 			_add_env(spec, rest[1]) or_return
 		case "--name":
 			spec.name = rest[1]
-		case "--notify":
-			if only == nil do return false
-			only.notify = _parse_notify(rest[1]) or_return
 		case: return false
 		}
 		rest = rest[2:]
@@ -150,13 +133,7 @@ app_cli_agent_new :: proc(args: []string, in_fd, out_fd: posix.FD) -> int {
 	}
 	defer plat_ipc.client_close(&c)
 
-	notify: u32
-	if len(only.notify) > 0 {
-		ref_err: Session_Ref_Error
-		notify, ref_err = app_session_ref(&c, only.notify)
-		if ref_err.code != EXIT_OK do return app_session_ref_fail(ref_err)
-	}
-	id, err := api.api_new(&c, &spec, notify = notify)
+	id, err := api.api_new(&c, &spec)
 	if err.kind != .None do return app_fail(err)
 	if !only.interactive {
 		fmt.println(id)
