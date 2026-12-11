@@ -6,7 +6,8 @@ import "core:fmt"
 import "core:time"
 import decimal "../../../packages/decimal"
 import api "../../features/session_api"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
+import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
 
 // CANCEL_EXIT_STILL_RUNNING: the command outlived SIGINT and the wait.
@@ -17,7 +18,7 @@ app_cli_session_cancel :: proc(id: u32, args: []string) -> int {
 	if !ok do return EXIT_ERROR
 
 	c: plat_ipc.Client
-	if err := proto.session_open(&c, .Cli, false); err.kind != .None {
+	if err := rt.session_open(&c, .Cli, false); err.kind != .None {
 		return _cancel_fail_exit(err, id)
 	}
 	defer plat_ipc.client_close(&c)
@@ -102,7 +103,7 @@ _cancel_fail_exit :: proc(err: plat_ipc.Error, id: u32) -> int {
 			fmt.eprintfln("session %d has exited", id)
 			return EXIT_EXITED
 		case .Busy:
-			fmt.eprintfln("held by %s", proto.error_text(err))
+			fmt.eprintfln("held by %s", rt.error_text(err))
 			return EXIT_REJECTED
 		case .Bad_Request, .Spawn_Failed: return EXIT_ERROR
 		case .Unsupported, .Forbidden: return EXIT_REJECTED
@@ -110,7 +111,7 @@ _cancel_fail_exit :: proc(err: plat_ipc.Error, id: u32) -> int {
 		case .Name_Taken: return EXIT_USAGE
 		}
 	}
-	fmt.eprintfln("term: %s", proto.error_text(err))
+	fmt.eprintfln("term: %s", rt.error_text(err))
 	return EXIT_ERROR
 }
 

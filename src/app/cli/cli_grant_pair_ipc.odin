@@ -6,7 +6,8 @@ package cli
 
 import "core:sys/posix"
 import "core:time"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
+import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
 
 Pair_Ipc :: struct {
@@ -30,7 +31,7 @@ pair_ipc_io :: proc() -> Pair_Io {
 @(private = "file")
 _pair_ipc_start :: proc(data: rawptr, session: u32, name: string) -> ([6]u8, Pair_Error) {
 	p := (^Pair_Ipc)(data)
-	if err := proto.session_open(&p.c, .Cli, false); err.kind != .None do return {}, _pair_ipc_error(err)
+	if err := rt.session_open(&p.c, .Cli, false); err.kind != .None do return {}, _pair_ipc_error(err)
 	p.open = true
 	buf: [proto.PAIR_NAME_MAX + 16]u8
 	w := plat_ipc.wire_writer(buf[:])

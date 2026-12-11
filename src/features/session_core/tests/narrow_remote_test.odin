@@ -8,7 +8,8 @@ import "core:encoding/json"
 import "core:os"
 import "core:strings"
 import "core:testing"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
+import rt "../../session_runtime"
 import ipc "../../../../packages/ipc"
 
 _narrow_remote :: proc(conn: ^Cli, c: proto.Contract, principal: string, remote: bool) -> (code: proto.Fail_Code, reason: string) {
@@ -38,23 +39,23 @@ _client_rows :: proc(conn: ^Cli) -> []proto.Client_Row {
 }
 
 @(private = "file")
-_audit_entries :: proc() -> []proto.Audit_Entry {
+_audit_entries :: proc() -> []rt.Audit_Entry {
 	buf: [512]u8
-	path := proto.log_path(buf[:], proto.AUDIT_LOG)
+	path := rt.log_path(buf[:], rt.AUDIT_LOG)
 	data, err := os.read_entire_file(path, context.temp_allocator)
 	if err != nil do return nil
-	out := make([dynamic]proto.Audit_Entry, context.temp_allocator)
+	out := make([dynamic]rt.Audit_Entry, context.temp_allocator)
 	for line in strings.split_lines(string(data), context.temp_allocator) {
 		trimmed := strings.trim_space(line)
 		if len(trimmed) == 0 do continue
-		e: proto.Audit_Entry
+		e: rt.Audit_Entry
 		if json.unmarshal(transmute([]u8)trimmed, &e, .JSON, context.temp_allocator) == nil do append(&out, e)
 	}
 	return out[:]
 }
 
 @(private = "file")
-_find_audit :: proc(event, principal: string) -> (entry: proto.Audit_Entry, ok: bool) {
+_find_audit :: proc(event, principal: string) -> (entry: rt.Audit_Entry, ok: bool) {
 	for e in _audit_entries() {
 		if e.event == event && e.principal == principal do return e, true
 	}

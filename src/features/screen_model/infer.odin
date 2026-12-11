@@ -4,8 +4,7 @@ package feature_screen_model
 // boxes, brackets, highlights, bars. Nothing here knows a program by name;
 // adapters refine it for one. Everything found is source .Inferred.
 
-import proto "../session_proto"
-
+import proto "../../../packages/session_wire"
 // infer finds panels first: controls and lists are placed in them.
 infer :: proc(s: ^Screen, out: ^[dynamic]Element) {
 	infer_panels(s, out)

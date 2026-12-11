@@ -9,7 +9,7 @@ import "core:sys/posix"
 import "core:testing"
 import "core:time"
 import core ".."
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
 import pi "../../../platform/procinfo"
 
 @(private = "file")

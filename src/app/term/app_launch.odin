@@ -8,7 +8,7 @@ import "core:strings"
 import "core:sys/posix"
 import "core:time"
 
-import proto "../../features/session_proto"
+import rt "../../features/session_runtime"
 import ctrl_feat "../../features/control"
 
 when ODIN_OS == .Darwin {
@@ -111,7 +111,7 @@ _detached_exec :: proc(plan: Launch_Plan) -> bool {
 @(private)
 app_default_launcher :: proc(session_dir: string) -> bool {
 	raw_buf: [1024]u8
-	raw_exe := proto.self_exe(raw_buf[:])
+	raw_exe := rt.self_exe(raw_buf[:])
 	if len(raw_exe) == 0 do return false
 
 	craw_buf: [1024]u8
@@ -131,9 +131,9 @@ app_launcher: App_Launcher = app_default_launcher
 
 app_probe_socket :: proc() -> bool {
 	at_buf: [256]u8
-	at, aerr := proto.control_endpoint(at_buf[:])
+	at, aerr := rt.control_endpoint(at_buf[:])
 	if aerr.kind != .None do return false
-	reply_buf: [proto.CONTROL_MAX_REPLY]u8
+	reply_buf: [rt.CONTROL_MAX_REPLY]u8
 	reply, err := ctrl_feat.control_request(at, "ping", reply_buf[:])
 	return err.kind == .None && strings.has_prefix(reply, "ok")
 }
@@ -141,7 +141,7 @@ app_probe_socket :: proc() -> bool {
 app_ensure_running :: proc(timeout: time.Duration = 5 * time.Second) -> (ready: bool, launched: bool) {
 	if app_probe_socket() do return true, false
 	dir_buf: [256]u8
-	dir, derr := proto.session_dir(dir_buf[:])
+	dir, derr := rt.session_dir(dir_buf[:])
 	if derr.kind != .None do return false, false
 
 	fd, got_lock := _app_lock_acquire(dir)

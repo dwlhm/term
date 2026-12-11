@@ -11,8 +11,7 @@ import "core:os"
 import terminal "../../../packages/vt"
 import extension "../../../packages/vt/extension"
 import session "../session"
-import proto "../session_proto"
-
+import rt "../session_runtime"
 CORE_SNAPSHOT_HISTORY :: 10_000 // scrollback lines kept across a planned restart
 
 core_handover :: proc(c: ^Core) {
@@ -87,7 +86,7 @@ _parse_snapshot_name :: proc(name: string, id: ^u32) -> bool {
 @(private = "file")
 _snapshot_path :: proc(c: ^Core, buf: []u8, id: u32) -> (string, bool) {
 	name_buf: [32]u8
-	return proto.session_path(buf, c.dir, fmt.bprintf(name_buf[:], "snap.%d.vt", id))
+	return rt.session_path(buf, c.dir, fmt.bprintf(name_buf[:], "snap.%d.vt", id))
 }
 
 // _write_atomic writes temp + rename, mode 0600: a restart interrupted

@@ -6,8 +6,7 @@ package feature_session_core_tests
 import "core:testing"
 import core ".."
 import extension "../../../../packages/vt/extension"
-import proto "../../session_proto"
-
+import proto "../../../../packages/session_wire"
 @(private = "file")
 _status :: proc(s: extension.Program_State) -> extension.Program_Status { return {state = s} }
 

@@ -1,11 +1,11 @@
 package feature_holder
 
-// Messages from the core (catalog: features/session_proto/msg.odin). A request
+// Messages from the core (catalog: packages/session_wire/msg.odin). A request
 // that does not decode is hostile: the link is dropped.
 
 import "core:sys/posix"
 import byte_ring "../../core/byte_ring"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import pty "../../../packages/pty"
 

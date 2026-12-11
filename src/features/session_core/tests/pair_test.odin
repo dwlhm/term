@@ -11,7 +11,7 @@ import "core:time"
 import core ".."
 import e2e "../../e2e"
 import terminal "../../../../packages/vt"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
 
 _Pair_Capture :: struct { buf: [128]u8, n: int }

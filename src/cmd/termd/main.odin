@@ -1,7 +1,7 @@
 package termd
 
 // termd: the owner's binary (docs/SPEC.md §2). Run as term-core, term-holder
-// or term-history (hard links to it, see session_proto/spawn.odin) it is that
+// or term-history (hard links to it, see session_runtime/spawn.odin) it is that
 // tier; otherwise it runs the owner verbs.
 
 import "core:os"

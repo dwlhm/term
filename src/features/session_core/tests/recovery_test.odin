@@ -7,7 +7,8 @@ import "core:testing"
 import "core:time"
 import client "../../session_client"
 import session "../../session"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
+import rt "../../session_runtime"
 import ipc "../../../../packages/ipc"
 
 @(test)
@@ -67,8 +68,8 @@ test_core_restart_preserves_elapsed :: proc(t: ^testing.T) {
 @(private = "file")
 hostile_link :: proc(hello: bool, ver: u32 = 0) -> (fd: posix.FD, ok: bool) {
 	buf, sbuf: [128]u8
-	dir, _ := proto.session_dir(buf[:])
-	sock, _ := proto.session_path(sbuf[:], dir, proto.CORE_SOCKET)
+	dir, _ := rt.session_dir(buf[:])
+	sock, _ := rt.session_path(sbuf[:], dir, rt.CORE_SOCKET)
 	if fd = _raw_connect(sock); fd < 0 do return -1, false
 	if !hello do return fd, true
 	hb: [9 + 64]u8

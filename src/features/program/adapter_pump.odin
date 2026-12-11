@@ -8,7 +8,7 @@ package feature_program
 import "core:fmt"
 import "core:sys/posix"
 import "core:time"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import lua "../../platform/lua"
 

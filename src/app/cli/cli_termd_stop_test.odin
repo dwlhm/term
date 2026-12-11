@@ -5,7 +5,7 @@ import "core:os"
 import "core:strings"
 import "core:testing"
 
-import proto "../../features/session_proto"
+import rt "../../features/session_runtime"
 import "../testenv"
 
 @(test)
@@ -22,12 +22,12 @@ test_cli_stop_all_bad_session_dir_fails :: proc(t: ^testing.T) {
 	e := testenv.isolate(t, "bad")
 	defer testenv.restore(&e)
 
-	os.set_env(proto.SESSION_DIR_ENV, fmt.tprintf("%s/%s", e.base, strings.repeat("d", 100, context.temp_allocator)))
+	os.set_env(rt.SESSION_DIR_ENV, fmt.tprintf("%s/%s", e.base, strings.repeat("d", 100, context.temp_allocator)))
 	testing.expect_value(t, app_cli_termd({"stop", "--all"}), 1)
-	os.set_env(proto.SESSION_DIR_ENV, strings.repeat("/x", 200, context.temp_allocator))
+	os.set_env(rt.SESSION_DIR_ENV, strings.repeat("/x", 200, context.temp_allocator))
 	testing.expect_value(t, app_cli_termd({"stop", "--all"}), 1)
 	open_dir := fmt.tprintf("%s/open", e.base)
 	testing.expect(t, os.make_directory(open_dir, {.Read_User, .Write_User, .Execute_User, .Read_Other, .Execute_Other}) == nil, "open dir")
-	os.set_env(proto.SESSION_DIR_ENV, open_dir)
+	os.set_env(rt.SESSION_DIR_ENV, open_dir)
 	testing.expect_value(t, app_cli_termd({"stop", "--all"}), 1)
 }

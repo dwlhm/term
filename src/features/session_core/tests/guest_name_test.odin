@@ -9,8 +9,8 @@ import "core:fmt"
 import "core:strconv"
 import "core:strings"
 import "core:testing"
-import proto "../../session_proto"
-
+import proto "../../../../packages/session_wire"
+import rt "../../session_runtime"
 @(private = "file")
 _pid_of :: proc(answer: string) -> i32 {
 	n, _ := strconv.parse_int(strings.trim_prefix(answer, "pid "))
@@ -34,7 +34,7 @@ test_a_nested_guest_is_named_as_its_parent_allows :: proc(t: ^testing.T) {
 	owner: Cli
 	if !testing.expect(t, cli_conn(&owner), "owner link") do return
 	defer cli_close(&owner)
-	a, ok := probe_start(fmt.tprintf("%s/%s", tiers.dir, proto.CORE_SOCKET))
+	a, ok := probe_start(fmt.tprintf("%s/%s", tiers.dir, rt.CORE_SOCKET))
 	if !testing.expect(t, ok, "probe A started") do return
 	defer probe_stop(&a)
 	scratch, asked: proto.Contract_Scratch
@@ -58,7 +58,7 @@ test_a_nested_guest_may_take_a_name_its_parents_grant_lists :: proc(t: ^testing.
 	owner: Cli
 	if !testing.expect(t, cli_conn(&owner), "owner link") do return
 	defer cli_close(&owner)
-	a, ok := probe_start(fmt.tprintf("%s/%s", tiers.dir, proto.CORE_SOCKET))
+	a, ok := probe_start(fmt.tprintf("%s/%s", tiers.dir, rt.CORE_SOCKET))
 	if !testing.expect(t, ok, "probe A started") do return
 	defer probe_stop(&a)
 	scratch, asked: proto.Contract_Scratch

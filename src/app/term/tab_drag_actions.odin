@@ -11,7 +11,7 @@ import chrome_splits "../../../packages/ui/splits"
 import chrome_render "../../../packages/composer/chrome_gpu"
 import mux_feat "../../features/multiplexer"
 import tabs_feat "../../features/tabs"
-import proto "../../features/session_proto"
+import rt "../../features/session_runtime"
 import plat_win "../../platform/window"
 
 app_tab_commit_rename :: proc(app: ^Term_App) {
@@ -196,9 +196,9 @@ app_tear_off_tab_to_new_window :: proc(app: ^Term_App, source_tab_idx: int, mx, 
 	if sess_id > 0 {
 		id_buf: [32]u8
 		id_str := fmt.bprintf(id_buf[:], "%d", sess_id)
-		proto.spawn_self({"--attach-window", id_str, "--pos", pos_str}, "")
+		rt.spawn_self({"--attach-window", id_str, "--pos", pos_str}, "")
 	} else {
-		proto.spawn_self({"--pos", pos_str}, "")
+		rt.spawn_self({"--pos", pos_str}, "")
 	}
 
 	if len(app.tabs_mgr.entries) > 1 do app_request_close_tabs(app, source_tab_idx)

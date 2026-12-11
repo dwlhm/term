@@ -7,7 +7,7 @@ import "core:testing"
 import "core:thread"
 import "core:time"
 
-import proto "../../features/session_proto"
+import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
 import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"
@@ -31,7 +31,7 @@ ctl_socket_open :: proc(s: ^Ctl_Socket, t: ^testing.T) -> bool {
 		testing.expectf(t, false, "private control dir: %s", plat_ipc.error_message(derr))
 		return false
 	}
-	path, ok := proto.session_path(s.path_buf[:], dir, "ctl.sock")
+	path, ok := rt.session_path(s.path_buf[:], dir, "ctl.sock")
 	if !ok {
 		testing.expect(t, false, "control socket path is too long")
 		return false
@@ -60,7 +60,7 @@ _ctl_test_app :: proc(t: ^testing.T, s: ^Ctl_Socket) -> (app: ^Term_App, at: pla
 		return nil, {}, false
 	}
 	aerr: plat_ipc.Error
-	at, aerr = proto.control_endpoint(s.path_buf[:])
+	at, aerr = rt.control_endpoint(s.path_buf[:])
 	if aerr.kind != .None {
 		testing.expectf(t, false, "control_endpoint: %s", plat_ipc.error_message(aerr))
 		app_control_stop(app)
@@ -129,7 +129,7 @@ test_control_ping :: proc(t: ^testing.T) {
 	if !ok do return
 	defer _ctl_test_app_close(app)
 
-	reply_buf: [proto.CONTROL_MAX_REPLY]u8
+	reply_buf: [rt.CONTROL_MAX_REPLY]u8
 	reply, cerr := run_client(app, at, "ping", reply_buf[:])
 	testing.expect_value(t, cerr.kind, plat_ipc.Error_Kind.None)
 	testing.expect(t, strings.has_prefix(reply, "ok\nterm "), "reply prefix")
@@ -146,7 +146,7 @@ test_control_unknown_verbs :: proc(t: ^testing.T) {
 	defer _ctl_test_app_close(app)
 
 	for line in ([]string{"ls", "kill 77", "quit", "show", "attach 1", "bogus"}) {
-		reply_buf: [proto.CONTROL_MAX_REPLY]u8
+		reply_buf: [rt.CONTROL_MAX_REPLY]u8
 		reply, cerr := run_client(app, at, line, reply_buf[:])
 		testing.expect_value(t, cerr.kind, plat_ipc.Error_Kind.None)
 		testing.expect(t, strings.has_prefix(reply, "err bad_request"), "unknown or removed command")
@@ -163,7 +163,7 @@ test_control_view_ls :: proc(t: ^testing.T) {
 	if !ok do return
 	defer _ctl_test_app_close(app)
 
-	reply_buf: [proto.CONTROL_MAX_REPLY]u8
+	reply_buf: [rt.CONTROL_MAX_REPLY]u8
 	reply, cerr := run_client(app, at, "view ls", reply_buf[:])
 	testing.expect_value(t, cerr.kind, plat_ipc.Error_Kind.None)
 	testing.expect(t, strings.has_prefix(reply, "ok\nVIEW\tTABS\tPANES\tACTIVE\n"), "view ls table")
@@ -186,7 +186,7 @@ test_control_tab_rename_and_move :: proc(t: ^testing.T) {
 	tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, "First", 1)
 	tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, "Second", 2)
 
-	reply_buf: [proto.CONTROL_MAX_REPLY]u8
+	reply_buf: [rt.CONTROL_MAX_REPLY]u8
 	reply, err := run_client(app, at, "tab rename Renamed", reply_buf[:])
 	testing.expect_value(t, err.kind, plat_ipc.Error_Kind.None)
 	testing.expect_value(t, reply, "ok\n")

@@ -2,8 +2,7 @@ package feature_history_tests
 
 import "core:testing"
 import hist ".."
-import proto "../../session_proto"
-
+import proto "../../../../packages/session_wire"
 @(test)
 test_complete_single :: proc(t: ^testing.T) {
 	store: hist.History_Store

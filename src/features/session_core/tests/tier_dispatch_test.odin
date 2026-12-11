@@ -4,8 +4,7 @@ import "core:os"
 import "core:testing"
 import "core:time"
 import client "../../session_client"
-import proto "../../session_proto"
-
+import rt "../../session_runtime"
 @(test)
 test_client_tier_dispatch_by_argv0 :: proc(t: ^testing.T) {
 	testing.set_fail_timeout(t, 10 * time.Second)
@@ -37,11 +36,11 @@ test_client_tier_dispatch_by_argv0 :: proc(t: ^testing.T) {
 	testing.expect(t, handled && code == 2, "history with extra arg must exit 2")
 
 	// Prefixed libexec/term/core dispatches into core_run (unusable dir exits 1 immediately, never spawns).
-	saved_dir := os.get_env(proto.SESSION_DIR_ENV, context.temp_allocator)
-	os.set_env(proto.SESSION_DIR_ENV, "/dev/null/tier-dispatch-test")
+	saved_dir := os.get_env(rt.SESSION_DIR_ENV, context.temp_allocator)
+	os.set_env(rt.SESSION_DIR_ENV, "/dev/null/tier-dispatch-test")
 	defer {
-		if saved_dir != "" do os.set_env(proto.SESSION_DIR_ENV, saved_dir)
-		else do os.unset_env(proto.SESSION_DIR_ENV)
+		if saved_dir != "" do os.set_env(rt.SESSION_DIR_ENV, saved_dir)
+		else do os.unset_env(rt.SESSION_DIR_ENV)
 	}
 
 	handled, code = client.client_tier_dispatch({"/usr/local/libexec/term/core"})

@@ -7,7 +7,7 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import api "../../features/session_api"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
 import plat_ipc "../../../packages/ipc"
 
 @(private = "package")

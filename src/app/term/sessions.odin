@@ -12,9 +12,7 @@ import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import client_feat "../../features/session_client"
 import tabs_feat "../../features/tabs"
-import proto "../../features/session_proto"
-
-
+import proto "../../../packages/session_wire"
 // app_sessions_poll applies what the core reported; true when the UI changed.
 app_sessions_poll :: proc(app: ^Term_App) -> (dirty: bool) {
 	ev: client_feat.Client_Event

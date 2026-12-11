@@ -6,7 +6,7 @@ package feature_session_core_tests
 // also see listed and hear about.
 
 import "core:testing"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
 
 @(private = "file")

@@ -6,11 +6,11 @@ package feature_session_core_tests
 import "core:strings"
 import "core:testing"
 import "core:time"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
 
 @(private = "file")
-key_item :: proc(key: u8, mods: u8 = 0) -> proto.Act_Batch_Item {
+key_item :: proc(key: proto.Key, mods: proto.Mods = {}) -> proto.Act_Batch_Item {
 	item: proto.Act_Batch_Item
 	item.kind = .Keys
 	item.n_keys = 1
@@ -35,7 +35,7 @@ test_S1_send_text_and_key :: proc(t: ^testing.T) {
 	w := ipc.wire_writer(buf[:])
 	items := []proto.Act_Batch_Item{
 		{kind = .Text, text = "hello world"},
-		key_item(2), // Enter (Key.Enter = 2)
+		key_item(.Enter),
 	}
 	proto.enc_act_batch(&w, id, items)
 	cli_send(&conn, proto.MSG_ACT, ipc.wire_bytes_written(&w))

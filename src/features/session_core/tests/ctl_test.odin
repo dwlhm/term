@@ -5,7 +5,7 @@ package feature_session_core_tests
 import "core:testing"
 import "core:time"
 import client "../../session_client"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
 
 // cli_ctl sends one channel-0 request: id + extra bytes; OK → ok, FAIL → its code.

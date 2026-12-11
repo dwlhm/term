@@ -7,8 +7,7 @@ import "core:fmt"
 import "core:strings"
 import "core:text/regex"
 import "core:time"
-import proto "../../features/session_proto"
-
+import proto "../../../packages/session_wire"
 @(private = "package")
 _read_rows_match_regex :: proc(rows: []proto.Snap_Row, re: regex.Regular_Expression) -> bool {
 	for row in rows {

@@ -8,7 +8,7 @@ import "core:fmt"
 import "core:testing"
 import "core:time"
 import session "../../session"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
 
 FLOOD_BYTES :: 16 << 20

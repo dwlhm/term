@@ -5,8 +5,7 @@ import "core:mem"
 import "core:testing"
 import "core:time"
 import hist ".."
-import proto "../../session_proto"
-
+import proto "../../../../packages/session_wire"
 @(private = "file")
 _stream_partials :: proc(t: ^testing.T, store: ^hist.History_Store) {
 	for i in 1..=10000 {

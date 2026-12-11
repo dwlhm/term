@@ -4,7 +4,7 @@ package feature_session_core
 // package checks version, role, uid and slots), send requests on channel 0
 // and attach-channel input, and leave. Requests: core_viewer_req.odin.
 
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 
 // Core_Viewer: one peer of the session Server (a window or a CLI), from

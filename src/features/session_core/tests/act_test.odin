@@ -8,7 +8,7 @@ import "core:encoding/hex"
 import "core:strings"
 import "core:testing"
 import "core:time"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
 
 // ECHO_FIXTURE: raw mode, prints argv[1] (escapes decoded: the modes to ask
@@ -107,15 +107,6 @@ _mouse :: proc(id: u32, m: proto.Act_Mouse) -> (proto.Fail_Code, bool) {
 	return code, ok
 }
 
-// Key values of core/terminal/input_encode.Key.
-K_CHAR  :: u8(1)
-K_ENTER :: u8(2)
-K_UP    :: u8(12)
-K_F5    :: u8(20)
-CTRL    :: u8(4)
-SHIFT   :: u8(1)
-SUPER   :: u8(8)
-
 @(test)
 test_act_keys_follow_the_program_modes :: proc(t: ^testing.T) {
 	tiers := tiers_start()
@@ -125,21 +116,22 @@ test_act_keys_follow_the_program_modes :: proc(t: ^testing.T) {
 	kitty := echo_open(v, "\\x1b[>10u") // all keys as escape codes + event types
 	defer { view_close(v); tiers_stop(tiers) }
 
-	_, ok := _keys(plain, {key = K_UP}, {key = K_CHAR, char = 'c', mods = CTRL})
+	_, ok := _keys(plain, {key = .Up}, {key = .Char, char = 'c', mods = {.Ctrl}})
 	testing.expect(t, ok)
 	testing.expect(t, echo_received(plain, "\x1b[A\x03"), "legacy arrow and ^C in one write")
-	_, ok = _keys(plain, {key = K_CHAR, char = 'q', mods = SHIFT}, {key = K_F5}, {key = K_ENTER})
+	_, ok = _keys(plain, {key = .Char, char = 'q', mods = {.Shift}}, {key = .F5}, {key = .Enter})
 	testing.expect(t, ok && echo_received(plain, "Q\x1b[15~\r"), "a plain character goes in as text")
-	_, ok = _keys(app, {key = K_UP})
+	_, ok = _keys(app, {key = .Up})
 	testing.expect(t, ok && echo_received(app, "\x1bOA"), "DECCKM arrows")
-	_, ok = _keys(kitty, {key = K_CHAR, char = 'a'})
+	_, ok = _keys(kitty, {key = .Char, char = 'a'})
 	testing.expect(t, ok && echo_received(kitty, "\x1b[97;1:1u\x1b[97;1:3u"), "a tap is press + release under Kitty event types")
 
-	code, refused := _keys(plain, {key = K_CHAR, char = 'c', mods = SUPER})
+	code, refused := _keys(plain, {key = .Char, char = 'c', mods = {.Super}})
 	testing.expect(t, !refused && code == .Unsupported, "Super+c has no encoding")
-	code, refused = _keys(plain, {key = 200})
+	past_last := proto.Key(u8(max(proto.Key)) + 1) // a key a newer client may send
+	code, refused = _keys(plain, {key = past_last})
 	testing.expect(t, !refused && code == .Bad_Request, "unknown key")
-	code, refused = _keys(plain, {key = K_CHAR, char = 0x1b})
+	code, refused = _keys(plain, {key = .Char, char = 0x1b})
 	testing.expect(t, !refused && code == .Bad_Request, "a control character is not a key")
 	code, refused = _keys(plain)
 	testing.expect(t, !refused && code == .Bad_Request, "no keys")
@@ -236,7 +228,7 @@ test_act_reports_the_generation_and_refuses_ended_targets :: proc(t: ^testing.T)
 	defer { view_close(v); tiers_stop(tiers) }
 
 	before, _, _ := cli_snapshot(id)
-	k := []proto.Act_Key{{key = K_ENTER}}
+	k := []proto.Act_Key{{key = .Enter}}
 	gen, _, ok := cli_act(proc(w: ^ipc.Wire_Writer, id: u32, data: rawptr) {
 		proto.enc_act_keys(w, id, (^[]proto.Act_Key)(data)^)
 	}, id, &k)
@@ -245,8 +237,8 @@ test_act_reports_the_generation_and_refuses_ended_targets :: proc(t: ^testing.T)
 	testing.expect(t, settled && res.gen > gen, "the program's answer moves it")
 
 	cli_settle({id = gone, since = max(u64), quiet_ms = 1, timeout_ms = 3000})
-	code, refused := _keys(gone, {key = K_ENTER})
+	code, refused := _keys(gone, {key = .Enter})
 	testing.expect(t, !refused && code == .Exited, "an exited session takes no input")
-	code, refused = _keys(999_999, {key = K_ENTER})
+	code, refused = _keys(999_999, {key = .Enter})
 	testing.expect(t, !refused && code == .Not_Found)
 }

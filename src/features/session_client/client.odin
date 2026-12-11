@@ -10,11 +10,11 @@ import "core:sync"
 import "core:thread"
 import "core:time"
 import byte_ring "../../core/byte_ring"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
+import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 import session "../session"
 import ss "../../../packages/state_sync"
-import pal "../../../packages/vt/palette"
 
 CLIENT_MAX_LINKS   :: 128 // ≤ 256: a link key keeps the index in 8 bits
 CLIENT_EVENTS      :: 4 << 20 // events waiting for client_poll
@@ -55,9 +55,10 @@ Client :: struct {
 	ops:       byte_ring.Byte_Ring,
 	events:    byte_ring.Byte_Ring,
 	sync_caps: u64, // state_sync.Caps asked for on every CREATE/ATTACH (_SYNC_CAPS)
-	// theme: the colours this viewer draws, told to the core on every attach
-	// (V_THEME) once has_theme (client_set_theme); c.mutex guards both.
-	theme:     pal.Palette,
+	// theme: the colours this viewer draws, in its wire form, told to the core
+	// on every attach (V_THEME) once has_theme (client_set_theme); c.mutex
+	// guards both.
+	theme:     proto.Theme,
 	has_theme: bool,
 	scratch:   []u8, // UI thread: one event, see client_poll
 	io_buf:    []u8, // IO thread: one op
@@ -103,7 +104,7 @@ client_reconnect :: proc(c: ^Client) -> bool {
 
 @(private = "file")
 _link_up :: proc(c: ^Client) -> bool {
-	if proto.session_open(&c.link, .Viewer).kind != .None do return false
+	if rt.session_open(&c.link, .Viewer).kind != .None do return false
 	sync.atomic_store(&c.stopping, false)
 	sync.atomic_store(&c.broken, false)
 	c.io = thread.create_and_start_with_data(c, _io_main)

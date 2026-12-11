@@ -347,7 +347,7 @@ describes `p`, screens, elements and `term.flow`).
 What a program shows, parsed once by the core (never raw PTY bytes), a wait
 for the screen to change, and input for it. None of them resizes, scrolls or
 focuses the session.
-Field-by-field types are in `src/features/session_proto/msg_auto.odin`, the order
+Field-by-field types are in `packages/session_wire/msg_auto.odin`, the order
 in `codec_auto.odin`.
 
 | kind | payload | answer |

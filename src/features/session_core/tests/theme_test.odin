@@ -8,7 +8,7 @@ import "core:fmt"
 import "core:testing"
 import client "../../session_client"
 import session "../../session"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
 import pal "../../../../packages/vt/palette"
 
@@ -38,7 +38,7 @@ _theme_ask :: proc(v: ^View, s: ^session.Terminal_Session, n: int, bg: [3]u8) ->
 _theme_send :: proc(conn: ^Cli, channel: u32, theme: pal.Palette) {
 	b: [proto.THEME_BYTES]u8
 	w := ipc.wire_writer(b[:])
-	proto.enc_theme(&w, theme)
+	proto.enc_theme(&w, {foreground = theme.foreground, background = theme.background, cursor = theme.cursor, palette = theme.palette})
 	cli_stream(conn, channel, proto.MSG_V_THEME, ipc.wire_bytes_written(&w))
 	cli_send(conn, proto.MSG_LIST) // answered after the theme: it was handled
 	_, _ = cli_answer(conn, proto.MSG_SESSIONS, 3000)

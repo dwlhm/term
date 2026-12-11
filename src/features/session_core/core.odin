@@ -6,7 +6,8 @@ import "core:mem/virtual"
 import "core:os"
 import "core:strconv"
 import "core:time"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
+import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 import session "../session"
 import ss "../../../packages/state_sync"
@@ -168,14 +169,14 @@ _now_unix :: proc() -> i64 { return time.to_unix_seconds(time.now()) }
 // core_new allocates a core and every buffer its loop uses (no sockets yet).
 core_new :: proc() -> ^Core {
 	c := new(Core)
-	c.build = proto.build_id(c.build_buf[:])
+	c.build = rt.build_id(c.build_buf[:])
 	c.next_id = 1
 	// The override shortens only the idle exit: the first viewer always gets the
 	// full start grace, however slowly a loaded machine schedules it.
 	c.idle_ns = _grace_ms() * 1_000_000
 	c.grace_ns = max(c.idle_ns, CORE_GRACE_MS * 1_000_000)
 	owned_buf: [64]u8 // lookup_env also stores the key here
-	c.owned = os.get_env(owned_buf[:], proto.SESSION_OWNED_ENV) == "1"
+	c.owned = os.get_env(owned_buf[:], rt.SESSION_OWNED_ENV) == "1"
 	c.msg = make([]u8, CORE_ANSWER_MAX)
 	reserve(&c.replies, 4096)
 	reserve(&c.paint, 1 << 20)

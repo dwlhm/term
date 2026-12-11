@@ -6,7 +6,8 @@ import "core:testing"
 import "core:thread"
 import "core:time"
 import core ".."
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
+import rt "../../session_runtime"
 import ss "../../../../packages/state_sync"
 import ipc "../../../../packages/ipc"
 import pi "../../../platform/procinfo"
@@ -18,7 +19,7 @@ _open_viewer :: proc(r: ^Rig) -> (int, ^core.Core_Viewer) {
 	Open :: struct { c: ^ipc.Client, err: ipc.Error, done: bool }
 	o := Open{c = &r.peers[i]}
 	th := thread.create_and_start_with_poly_data(&o, proc(o: ^Open) {
-		o.err = proto.session_open(o.c, .Viewer, false)
+		o.err = rt.session_open(o.c, .Viewer, false)
 		sync.atomic_store(&o.done, true)
 	})
 	for !sync.atomic_load(&o.done) do rig_pump(r)

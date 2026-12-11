@@ -1,8 +1,7 @@
 package feature_history
 
 import "core:strings"
-import proto "../session_proto"
-
+import proto "../../../packages/session_wire"
 @(private)
 _init_open_block :: proc(store: ^History_Store, sh: ^Session_History, ev: proto.Block_Event) {
 	sh.has_open_block = true

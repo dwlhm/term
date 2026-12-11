@@ -11,8 +11,7 @@ package term
 import "core:time"
 import sess_feat "../../features/session"
 import client_feat "../../features/session_client"
-import proto "../../features/session_proto"
-
+import proto "../../../packages/session_wire"
 APP_QUIT_MAX     :: 64
 APP_QUIT_WAIT_MS :: 500 // how long quit waits for the core's fresh foreground info
 

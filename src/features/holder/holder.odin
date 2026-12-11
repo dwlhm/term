@@ -25,7 +25,8 @@ package feature_holder
 import "core:fmt"
 import "core:strings"
 import byte_ring "../../core/byte_ring"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
+import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 
 HOLDER_MAX_SESSIONS :: 256
@@ -77,7 +78,7 @@ Holder :: struct {
 	set:           ipc.Poll_Set,
 	link:          ipc.Link,
 	build_buf:     [64]u8,
-	build:         string, // proto.build_id: holders of another build get drained
+	build:         string, // rt.build_id: holders of another build get drained
 	sessions:      [HOLDER_MAX_SESSIONS]Session,
 	count:         int,
 	live:          [HOLDER_MAX_SESSIONS]u16, // slots in use: live[:count], unordered
@@ -143,7 +144,7 @@ _holder_open :: proc(h: ^Holder, socket_path: string) -> bool {
 		return false
 	}
 	h.instance = _random_u64()
-	h.build = proto.build_id(h.build_buf[:])
+	h.build = rt.build_id(h.build_buf[:])
 	now := _now()
 	_supervisor_init(&h.sup, now)
 	return true

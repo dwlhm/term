@@ -5,8 +5,7 @@ package feature_program_tests
 import "core:os"
 import "core:strings"
 import "core:testing"
-import proto "../../session_proto"
-
+import rt "../../session_runtime"
 @(test)
 test_ui_builds_surfaces_and_reads_events :: proc(t: ^testing.T) {
 	r := rig_run(`local ui = require "term.ui"
@@ -63,8 +62,8 @@ end }`)
 test_window_says_why_it_cannot :: proc(t: ^testing.T) {
 	dir := rig_dir()
 	// a control socket nobody listens on: no GUI window is touched
-	os.set_env(proto.CTL_SOCK_ENV, strings.concatenate({dir, "/ctl.sock"}, context.temp_allocator))
-	defer os.unset_env(proto.CTL_SOCK_ENV)
+	os.set_env(rt.CTL_SOCK_ENV, strings.concatenate({dir, "/ctl.sock"}, context.temp_allocator))
+	defer os.unset_env(rt.CTL_SOCK_ENV)
 	r := rig_run(`return term.program { name = "t", main = function(p)
   for _, spec in ipairs({ { "show" }, { "split", direction = "down", session = 3 }, { "tab" },
       { "attach" }, { "split", direction = "sideways" }, { "fly" } }) do

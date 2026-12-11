@@ -4,7 +4,7 @@ package feature_session_core
 // managed from the local transport only.
 
 import "core:time"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 
 // core_client_id: a client's id while it stays connected (its slot and generation).

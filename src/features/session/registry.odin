@@ -6,8 +6,7 @@ package feature_session
 // dropped when the core removes the session or this viewer attaches it.
 
 import "base:runtime"
-import proto "../session_proto"
-
+import proto "../../../packages/session_wire"
 Detached_Session_Entry :: struct {
 	id:        u32,
 	state:     proto.Session_State,

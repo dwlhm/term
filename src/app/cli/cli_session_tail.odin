@@ -6,7 +6,7 @@ package cli
 import "core:fmt"
 import "core:time"
 import api "../../features/session_api"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
 import plat_ipc "../../../packages/ipc"
 
 OSC133_STARTUP_GRACE_SEC :: 5.0

@@ -18,7 +18,8 @@ import "core:testing"
 import "core:thread"
 import "core:time"
 
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
+import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
 import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"
@@ -84,7 +85,7 @@ test_A_I1_session_created_first_and_retained_on_unreachable_app :: proc(t: ^test
 	testing.expect_value(t, plat_ipc.poll_set_init(&cm.set, 8).kind, plat_ipc.Error_Kind.None)
 	defer plat_ipc.poll_set_destroy(&cm.set)
 
-	at: plat_ipc.Endpoint = {dir, proto.CORE_SOCKET}
+	at: plat_ipc.Endpoint = {dir, rt.CORE_SOCKET}
 	testing.expect_value(t, plat_ipc.server_open(&cm.srv, at, proto.session(), &cm.set).kind, plat_ipc.Error_Kind.None)
 	defer plat_ipc.server_close(&cm.srv)
 

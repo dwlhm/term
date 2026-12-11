@@ -5,7 +5,7 @@ import "core:strings"
 import "core:testing"
 import "core:time"
 import holder ".."
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
 
 // A burst far larger than one drain arrives complete and in order, every

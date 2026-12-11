@@ -9,8 +9,7 @@ import "core:strings"
 import "core:sys/posix"
 import "core:testing"
 import "core:time"
-import proto "../../features/session_proto"
-
+import proto "../../../packages/session_wire"
 Bridge_Capture :: struct {
 	name:  string,
 	m:     proto.Narrow_Request,

@@ -9,7 +9,8 @@ import "core:os"
 import "core:strings"
 import api "../../features/session_api"
 import model "../../features/screen_model"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
+import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
 
 _parse_read_target :: proc(
@@ -35,7 +36,7 @@ app_cli_session_read :: proc(args: []string) -> int {
 	}
 
 	c: plat_ipc.Client
-	if err := proto.session_open(&c, .Cli, false); err.kind != .None do return app_fail(err)
+	if err := rt.session_open(&c, .Cli, false); err.kind != .None do return app_fail(err)
 	defer plat_ipc.client_close(&c)
 
 	if len(opts.ref) > 0 {

@@ -8,8 +8,7 @@ import "core:strings"
 import "core:testing"
 import "core:thread"
 import "core:time"
-import proto "../../session_proto"
-
+import proto "../../../../packages/session_wire"
 PROGRAM_DRIVES :: `local input, screen = require "term.input", require "term.screen"
 local function until_shows(p, sess, pattern)
   for _ = 1, 100 do

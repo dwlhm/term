@@ -4,7 +4,7 @@ package cli
 
 import "core:os"
 import decimal "../../../packages/decimal"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
 import plat_ipc "../../../packages/ipc"
 
 Studio_Palette_Action :: struct {

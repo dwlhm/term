@@ -6,7 +6,7 @@ import "core:strings"
 import "core:sys/posix"
 import "core:testing"
 import holder "../"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
 import pty "../../../../packages/pty"
 
 @(private = "file")

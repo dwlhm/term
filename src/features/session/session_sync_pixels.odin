@@ -10,7 +10,7 @@ import "core:fmt"
 import "core:sys/posix"
 import cells "../../../packages/state_sync/cells"
 import wire "../../../packages/state_sync/wire"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
 import shm "../../platform/shm"
 
 // _sync_pixels takes the mailbox's fds, then asks for what is still missing;

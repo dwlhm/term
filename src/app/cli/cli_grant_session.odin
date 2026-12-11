@@ -9,7 +9,7 @@ import "core:slice"
 import "core:strings"
 import "core:sys/posix"
 import program "../../features/program"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
 import plat_ipc "../../../packages/ipc"
 
 Grant_Session_List :: proc(data: rawptr) -> (ids: []u32, code: int)

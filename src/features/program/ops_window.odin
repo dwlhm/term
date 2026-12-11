@@ -7,7 +7,7 @@ import "core:c"
 import "core:fmt"
 import "core:strings"
 import ctrl_feat "../control"
-import proto "../session_proto"
+import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 import lua "../../platform/lua"
 
@@ -91,9 +91,9 @@ _window_session :: proc(L: ^lua.State) -> (u32, bool) {
 @(private = "file")
 _window_send :: proc(cmd: string) -> string {
 	at_buf: [256]u8
-	at, aerr := proto.control_endpoint(at_buf[:])
+	at, aerr := rt.control_endpoint(at_buf[:])
 	if aerr.kind != .None do return "window: the GUI is not available"
-	reply_buf: [proto.CONTROL_MAX_REPLY]u8
+	reply_buf: [rt.CONTROL_MAX_REPLY]u8
 	reply, err := ctrl_feat.control_request(at, cmd, reply_buf[:])
 	if err.kind == .No_Server do return "window: the GUI is not running"
 	if err.kind != .None do return fmt.tprintf("window: %s", err.reason if len(err.reason) > 0 else ipc.error_message(err))

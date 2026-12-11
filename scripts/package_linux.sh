@@ -117,7 +117,7 @@ mkdir -p "$STAGING_DIR/assets"
 mkdir -p "$OUT_DIR"
 
 # Copy the binaries (termd and termctl are built beside term) and the tier
-# helpers: hard links to termd (src/features/session_proto/spawn.odin)
+# helpers: hard links to termd (src/features/session_runtime/spawn.odin)
 BIN_DIR="$(dirname "$TARGET")"
 cp "$TARGET" "$STAGING_DIR/bin/term"
 for bin in termd termctl; do

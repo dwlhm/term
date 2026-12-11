@@ -3,8 +3,8 @@ package feature_holder_tests
 import "core:strings"
 import "core:sys/posix"
 import "core:testing"
-import proto "../../session_proto"
-
+import proto "../../../../packages/session_wire"
+import rt "../../session_runtime"
 @(test)
 test_clean_env_request_is_honoured_and_not_passed_on :: proc(t: ^testing.T) {
 	posix.setenv("HOLDER_TEST_SECRET", "x", true)
@@ -12,7 +12,7 @@ test_clean_env_request_is_honoured_and_not_passed_on :: proc(t: ^testing.T) {
 	f := fixture_start()
 	c := client_connect(f.path)
 	script := `printf "%s|%s|%s" "${TERM_SESSION_ENV-none}" "${HOLDER_TEST_SECRET-none}" "${MINE-none}"`
-	client_spawn(c, 1, {"/bin/sh", "-c", script}, env = {proto.SESSION_ENV_CLEAN, "MINE=1"})
+	client_spawn(c, 1, {"/bin/sh", "-c", script}, env = {rt.SESSION_ENV_CLEAN, "MINE=1"})
 	i := client_wait_kind(c, proto.MSG_EXITED, 1, 3000)
 	testing.expect(t, i >= 0, "EXITED")
 	if i >= 0 do testing.expect_value(t, client_output(c, 1, i), "none|none|1")
@@ -130,7 +130,7 @@ test_clean_env_keeps_only_the_allowlist :: proc(t: ^testing.T) {
 	defer posix.unsetenv("SECRET_TOKEN_FOR_TEST")
 	defer posix.unsetenv("TERM_SESSION_DIR")
 	defer posix.unsetenv("LC_CTYPE")
-	out := _spawned_env(t, {proto.SESSION_ENV_CLEAN, "MINE=1"})
+	out := _spawned_env(t, {rt.SESSION_ENV_CLEAN, "MINE=1"})
 	testing.expectf(t, len(_env_values(out, "SECRET_TOKEN_FOR_TEST")) == 0, "token dropped: %q", out)
 	testing.expectf(t, _slice_eq(_env_values(out, "TERM_SESSION_DIR"), {"/tmp/term-test-dir"}), "Term's own dir kept: %q", out)
 	testing.expectf(t, _slice_eq(_env_values(out, "LC_CTYPE"), {"UTF-8"}), "locale kept: %q", out)

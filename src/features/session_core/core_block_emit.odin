@@ -1,6 +1,6 @@
 package feature_session_core
 
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import grid "../../../packages/vt/grid"
 

@@ -4,8 +4,8 @@ import "core:fmt"
 import "core:sync"
 import "core:sys/posix"
 import ipc "../../../packages/ipc"
-import proto "../session_proto"
-
+import proto "../../../packages/session_wire"
+import rt "../session_runtime"
 @(private = "file")
 _history_stop: bool
 @(private = "file")
@@ -35,8 +35,8 @@ history_run_with_store :: proc(store: ^History_Store) -> int {
 	_install_history_signals()
 
 	c: ipc.Client
-	if err := proto.session_open(&c, .Derived, false); err.kind != .None {
-		fmt.eprintfln("history: failed to connect to core: %s", proto.error_text(err))
+	if err := rt.session_open(&c, .Derived, false); err.kind != .None {
+		fmt.eprintfln("history: failed to connect to core: %s", rt.error_text(err))
 		return 1
 	}
 	defer ipc.client_close(&c)

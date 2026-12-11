@@ -9,7 +9,8 @@ import "core:fmt"
 import "core:strconv"
 import "core:strings"
 import "core:testing"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
+import rt "../../session_runtime"
 import ipc "../../../../packages/ipc"
 
 @(private = "file")
@@ -49,7 +50,7 @@ test_guest_of_a_remote_connection_joins_remote :: proc(t: ^testing.T) {
 	owner: Cli
 	if !testing.expect(t, cli_conn(&owner), "owner link") do return
 	defer cli_close(&owner)
-	a, ok := probe_start(fmt.tprintf("%s/%s", tiers.dir, proto.CORE_SOCKET))
+	a, ok := probe_start(fmt.tprintf("%s/%s", tiers.dir, rt.CORE_SOCKET))
 	if !testing.expect(t, ok, "probe A started") do return
 	defer probe_stop(&a)
 	testing.expect_value(t, probe_ask(&a, "connect"), "connected")
@@ -73,7 +74,7 @@ test_a_connection_with_live_guests_cannot_turn_remote :: proc(t: ^testing.T) {
 	owner: Cli
 	if !testing.expect(t, cli_conn(&owner), "owner link") do return
 	defer cli_close(&owner)
-	a, ok := probe_start(fmt.tprintf("%s/%s", tiers.dir, proto.CORE_SOCKET))
+	a, ok := probe_start(fmt.tprintf("%s/%s", tiers.dir, rt.CORE_SOCKET))
 	if !testing.expect(t, ok, "probe A started") do return
 	defer probe_stop(&a)
 	testing.expect_value(t, probe_ask(&a, "connect"), "connected")

@@ -7,8 +7,7 @@ import "core:strings"
 import "core:time"
 import client "../../session_client"
 import session "../../session"
-import proto "../../session_proto"
-
+import proto "../../../../packages/session_wire"
 Logged :: struct {
 	kind:      client.Client_Event_Kind,
 	id:        u32,

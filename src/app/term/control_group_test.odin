@@ -10,7 +10,7 @@ import "core:testing"
 import ui "../../../packages/ui"
 import comp "../../../packages/ui/components"
 import mux_feat "../../features/multiplexer"
-import proto "../../features/session_proto"
+import rt "../../features/session_runtime"
 import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"
 import plat_ipc "../../../packages/ipc"
@@ -223,7 +223,7 @@ test_group_verbs_error_codes :: proc(t: ^testing.T) {
 		{"tab move 1 --group", "err bad_request"}, {"tab new --group 99", "err not_found"},
 	}
 	for c in cases {
-		reply_buf: [proto.CONTROL_MAX_REPLY]u8
+		reply_buf: [rt.CONTROL_MAX_REPLY]u8
 		reply, err := run_client(app, at, c.line, reply_buf[:])
 		testing.expect_value(t, err.kind, plat_ipc.Error_Kind.None)
 		testing.expectf(t, strings.has_prefix(reply, c.want), "%q: got %q, want prefix %q", c.line, reply, c.want)
@@ -240,7 +240,7 @@ test_group_verbs_happy_path_over_socket :: proc(t: ^testing.T) {
 	if !ok do return
 	defer _ctl_test_app_close(app)
 
-	reply_buf: [proto.CONTROL_MAX_REPLY]u8
+	reply_buf: [rt.CONTROL_MAX_REPLY]u8
 	reply, err := run_client(app, at, "group new --name proj", reply_buf[:])
 	testing.expect_value(t, err.kind, plat_ipc.Error_Kind.None)
 	testing.expect_value(t, reply, "ok\n1\n")

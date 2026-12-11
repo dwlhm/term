@@ -4,8 +4,7 @@ package cli
 // (spec 4.1–4.8, U1–U7, N3, N7, N9).
 
 import "core:testing"
-import proto "../../features/session_proto"
-
+import proto "../../../packages/session_wire"
 @(test)
 test_U1_unknown_verb_lists_verbs :: proc(t: ^testing.T) {
 	code := app_cli_termctl([]string{"bogus_verb"})

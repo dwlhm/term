@@ -6,7 +6,7 @@ package feature_session_core_tests
 import "core:strings"
 import "core:testing"
 import "core:time"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
 
 @(test)
@@ -50,7 +50,7 @@ _send_enter_line :: proc(conn: ^Cli, id: u32, text: string) {
 	w := ipc.wire_writer(buf[:])
 	items := []proto.Act_Batch_Item{
 		{kind = .Text, text = text},
-		{kind = .Keys, n_keys = 1, keys = {0 = {key = 2}}},
+		{kind = .Keys, n_keys = 1, keys = {0 = {key = .Enter}}},
 	}
 	proto.enc_act_batch(&w, id, items)
 	cli_send(conn, proto.MSG_ACT, ipc.wire_bytes_written(&w))

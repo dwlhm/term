@@ -7,7 +7,7 @@ package feature_session_core_tests
 import "core:strings"
 import "core:testing"
 import core ".."
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
 import ss "../../../../packages/state_sync"
 import wire "../../../../packages/state_sync/wire"
 import terminal "../../../../packages/vt"

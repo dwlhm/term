@@ -10,7 +10,7 @@ package feature_session_core
 import "core:fmt"
 import "core:time"
 import "core:unicode/utf8"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 
 // Principal: who a client is, as a transport named it (opaque to the core);

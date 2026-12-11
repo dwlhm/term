@@ -27,7 +27,7 @@ STREAM_WINDOW        :: 256 * 1024 // credit a stream starts with
 STREAM_MAX_PENDING   :: 4 << 20    // queued for a slow viewer before it gets a repaint instead
 STREAM_MAX_CHANNELS  :: 64
 
-// Kinds shared by every link. Term's messages live in features/session_proto.
+// Kinds shared by every link. Term's messages live in packages/session_wire.
 STREAM_DATA   :: u8(0) // stream payload bytes
 STREAM_CREDIT :: u8(1) // u32 LE: the receiver consumed this many bytes
 STREAM_CLOSE  :: u8(2) // the channel is over (payload: reason text, may be empty)

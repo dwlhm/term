@@ -12,7 +12,8 @@ import "core:testing"
 import "core:thread"
 import "core:time"
 import client_vt "../../client_vt"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
+import rt "../../session_runtime"
 import api "../../session_api"
 import terminal "../../../../packages/vt"
 import pty "../../../../packages/pty"
@@ -85,7 +86,7 @@ test_ss25_client_vt_shows_a_session_in_a_plain_terminal :: proc(t: ^testing.T) {
 	tiers := tiers_start()
 	defer testing.expect(t, tiers_stop(tiers), "tiers end")
 	c: ipc.Client
-	if !testing.expect(t, proto.session_open(&c, .Cli, false).kind == .None, "cli") do return
+	if !testing.expect(t, rt.session_open(&c, .Cli, false).kind == .None, "cli") do return
 	spec: proto.Spawn_Msg
 	argv := [?]string{"/bin/sh", "-c", "printf '\\033[1;32mREADY\\033[0m\\n'; exec /bin/cat"}
 	for a, i in argv do spec.argv[i] = a

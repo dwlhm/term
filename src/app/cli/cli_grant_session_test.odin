@@ -7,8 +7,7 @@ import "core:os"
 import "core:strings"
 import "core:sys/posix"
 import "core:testing"
-import proto "../../features/session_proto"
-
+import proto "../../../packages/session_wire"
 Session_List_Cap :: struct {
 	ids:   []u32,
 	code:  int,

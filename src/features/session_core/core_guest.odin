@@ -10,7 +10,7 @@ package feature_session_core
 // connection whose pid the transport could not tell (0) keeps the local grant.
 
 import "core:time"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import pi "../../platform/procinfo"
 

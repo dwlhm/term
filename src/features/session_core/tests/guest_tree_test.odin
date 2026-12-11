@@ -9,8 +9,8 @@ import "core:strconv"
 import "core:strings"
 import "core:sys/posix"
 import "core:testing"
-import proto "../../session_proto"
-
+import proto "../../../../packages/session_wire"
+import rt "../../session_runtime"
 @(private = "file")
 Fixture :: struct {
 	tiers:  ^Tiers,
@@ -25,7 +25,7 @@ _fixture :: proc(t: ^testing.T, f: ^Fixture) -> bool {
 	f.tiers = tiers_start()
 	f.view = view_open()
 	f.session = view_attached(f.view, view_sh(f.view, "echo GUEST_TARGET; /bin/sleep 100"))
-	f.sock = fmt.tprintf("%s/%s", f.tiers.dir, proto.CORE_SOCKET)
+	f.sock = fmt.tprintf("%s/%s", f.tiers.dir, rt.CORE_SOCKET)
 	return testing.expect(t, wait_cli_screen(f.session, "GUEST_TARGET") && cli_conn(&f.owner), "a session and an owner link")
 }
 

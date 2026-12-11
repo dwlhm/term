@@ -12,7 +12,7 @@ import "core:time"
 import ss "../../../packages/state_sync"
 import vt "../../../packages/state_sync/vt"
 import wire "../../../packages/state_sync/wire"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import pty "../../../packages/pty"
 

@@ -8,7 +8,8 @@ import "core:os"
 import "core:strings"
 import "core:sys/posix"
 import "core:time"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
+import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 
 HOLDER_PREFIX :: "h."
@@ -23,7 +24,7 @@ core_adopt_holders :: proc(c: ^Core) {
 	for e in entries {
 		if !strings.has_prefix(e.name, HOLDER_PREFIX) || !strings.has_suffix(e.name, ".sock") do continue
 		buf: [256]u8
-		path, ok := proto.session_path(buf[:], c.dir, e.name)
+		path, ok := rt.session_path(buf[:], c.dir, e.name)
 		if !ok do continue
 		if !_holder_connect(c, path) && !ipc.endpoint_alive(_endpoint(path)) do _unlink_socket(path)
 	}
@@ -44,9 +45,9 @@ core_current_holder :: proc(c: ^Core) -> int {
 core_start_holder :: proc(c: ^Core) -> bool {
 	name_buf, path_buf, log_buf: [256]u8
 	name := fmt.bprintf(name_buf[:], "%s%08x.sock", HOLDER_PREFIX, u32(_now()) ~ u32(posix.getpid()))
-	path, ok := proto.session_path(path_buf[:], c.dir, name)
-	log_path := proto.log_path(log_buf[:], "holder.log")
-	if !ok || !proto.spawn_self_as(proto.TIER_HOLDER_ARGV0, {path}, log_path) do return false
+	path, ok := rt.session_path(path_buf[:], c.dir, name)
+	log_path := rt.log_path(log_buf[:], "holder.log")
+	if !ok || !rt.spawn_self_as(rt.TIER_HOLDER_ARGV0, {path}, log_path) do return false
 	deadline := _now() + 3 * 1_000_000_000
 	for _now() < deadline {
 		if _holder_connect(c, path) do break

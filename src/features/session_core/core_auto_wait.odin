@@ -4,7 +4,7 @@ package feature_session_core
 // program went quiet, or it exited. Event-driven: output only moves the next
 // wake-up, the loop checks waits once per round.
 
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 
 CORE_MAX_SETTLES :: 32

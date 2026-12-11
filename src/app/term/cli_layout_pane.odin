@@ -9,7 +9,8 @@ import decimal "../../../packages/decimal"
 
 import api "../../features/session_api"
 import ctrl_feat "../../features/control"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
+import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
 import cli "../cli"
 
@@ -37,11 +38,11 @@ app_send_ctl :: proc(cmd: string) -> (body: string, ok: bool, code: ctrl_feat.Co
 		return "", false, .GUI_Unavailable, "Term.app is unreachable"
 	}
 	at_buf: [256]u8
-	at, aerr := proto.control_endpoint(at_buf[:])
+	at, aerr := rt.control_endpoint(at_buf[:])
 	if aerr.kind != .None {
 		return "", false, .GUI_Unavailable, "control endpoint error"
 	}
-	reply_buf: [proto.CONTROL_MAX_REPLY]u8
+	reply_buf: [rt.CONTROL_MAX_REPLY]u8
 	reply, err := ctrl_feat.control_request(at, cmd, reply_buf[:])
 	if err.kind != .None {
 		return "", false, .Internal, "control request failed"

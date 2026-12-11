@@ -9,7 +9,8 @@ import "core:fmt"
 import "core:os"
 import "core:strconv"
 import "core:strings"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
+import rt "../../session_runtime"
 import ipc "../../../../packages/ipc"
 import pi "../../../platform/procinfo"
 
@@ -106,7 +107,7 @@ guest_start_body :: proc(buf: []u8, pid: i32, name: string, c: proto.Contract) -
 // audit_count: lines of the audit log holding every one of parts.
 audit_count :: proc(parts: ..string) -> (n: int) {
 	buf: [512]u8
-	data, err := os.read_entire_file(proto.log_path(buf[:], proto.AUDIT_LOG), context.temp_allocator)
+	data, err := os.read_entire_file(rt.log_path(buf[:], rt.AUDIT_LOG), context.temp_allocator)
 	if err != nil do return 0
 	lines: for line in strings.split_lines(string(data), context.temp_allocator) {
 		for p in parts do if !strings.contains(line, p) do continue lines

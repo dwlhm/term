@@ -6,13 +6,14 @@ import "core:strings"
 import "core:sys/posix"
 import "core:testing"
 import core ".."
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
+import rt "../../session_runtime"
 import ipc "../../../../packages/ipc"
 
 @(private = "file")
 _read_audit_lines :: proc(allocator := context.temp_allocator) -> []string {
 	buf: [512]u8
-	path := proto.log_path(buf[:], proto.AUDIT_LOG)
+	path := rt.log_path(buf[:], rt.AUDIT_LOG)
 	data, err := os.read_entire_file(path, allocator)
 	if err != nil do return nil
 	raw := string(data)
@@ -116,7 +117,7 @@ _verify_audit_entries :: proc(t: ^testing.T, lines: []string, session_id, guest_
 	saw_detach, saw_revoke, saw_kick := false, false, false
 
 	for line in lines {
-		entry: proto.Audit_Entry
+		entry: rt.Audit_Entry
 		err := json.unmarshal(transmute([]u8)line, &entry, .JSON, context.temp_allocator)
 		if !testing.expect(t, err == nil, "audit line is valid JSON") do continue
 
@@ -158,9 +159,9 @@ test_G_L9_audit_json_escaping_and_rotation :: proc(t: ^testing.T) {
 	defer testing.expect(t, tiers_stop(tiers), "tiers end")
 
 	buf: [512]u8
-	path := proto.log_path(buf[:], proto.AUDIT_LOG)
+	path := rt.log_path(buf[:], rt.AUDIT_LOG)
 	buf1: [512]u8
-	path1 := proto.log_path(buf1[:], proto.AUDIT_LOG_OLD)
+	path1 := rt.log_path(buf1[:], rt.AUDIT_LOG_OLD)
 
 	// Test special chars in principal
 	special_princ := "weird\"user\\with\ttabs\nand\x1b[31m"
@@ -176,7 +177,7 @@ test_G_L9_audit_json_escaping_and_rotation :: proc(t: ^testing.T) {
 	testing.expect(t, len(lines) > 0, "audit line written")
 	if len(lines) > 0 {
 		last := lines[len(lines) - 1]
-		entry: proto.Audit_Entry
+		entry: rt.Audit_Entry
 		err := json.unmarshal(transmute([]u8)last, &entry, .JSON, context.temp_allocator)
 		testing.expect(t, err == nil, "unmarshalled json with special chars successfully")
 		testing.expect_value(t, entry.principal, special_princ)

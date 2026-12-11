@@ -8,7 +8,8 @@ import "core:time"
 import hist "../../history"
 import core ".."
 import client "../../session_client"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
+import rt "../../session_runtime"
 import ipc "../../../../packages/ipc"
 
 @(private = "file")
@@ -142,8 +143,8 @@ test_history_socket_serve_and_query :: proc(t: ^testing.T) {
 	_emit_sample_blocks(&r, &store)
 
 	dir_buf: [256]u8
-	dir, _ := proto.session_dir(dir_buf[:])
-	ep := ipc.Endpoint{dir, proto.HISTORY_SOCKET}
+	dir, _ := rt.session_dir(dir_buf[:])
+	ep := ipc.Endpoint{dir, rt.HISTORY_SOCKET}
 	_wait_socket_alive(ep)
 
 	_check_viewer_rejected(t, ep)

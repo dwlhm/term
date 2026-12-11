@@ -4,7 +4,7 @@ package feature_session_client
 // and draining the events it queued.
 
 import "core:sync"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
 import ss "../../../packages/state_sync"
 import ipc "../../../packages/ipc"
 import session "../session"

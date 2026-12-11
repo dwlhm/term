@@ -10,7 +10,8 @@ import "core:sys/posix"
 import "core:testing"
 import "core:thread"
 import "core:time"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
+import rt "../../session_runtime"
 import ipc "../../../../packages/ipc"
 
 // A fake holder socket next to the real one: a starting core dials every
@@ -64,7 +65,7 @@ _whole_frame :: proc(b: []u8) -> bool {
 @(private = "file")
 _hello_0_0_2 :: proc(buf: []u8) -> []u8 {
 	bb: [64]u8
-	build := proto.build_id(bb[:])
+	build := rt.build_id(bb[:])
 	w := ipc.wire_writer(buf)
 	ipc.ww_u8(&w, 10)
 	ipc.ww_u32(&w, 0)

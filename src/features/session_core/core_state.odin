@@ -4,8 +4,7 @@ package feature_session_core
 // (SessionState.tla: ResolveState, ResolveSource, FinishDelta, S-I1..S-I8, S-L1).
 
 import extension "../../../packages/vt/extension"
-import proto "../session_proto"
-
+import proto "../../../packages/session_wire"
 Pgrp_Kind :: enum u8 {
 	Shell = 0,
 	Child = 1,

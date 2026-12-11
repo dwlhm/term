@@ -3,8 +3,7 @@ package cli
 // Session refs are ids or exact live names (MSG_LIST rows).
 
 import "core:testing"
-import proto "../../features/session_proto"
-
+import proto "../../../packages/session_wire"
 @(test)
 test_ref_numeric_id_needs_no_rows :: proc(t: ^testing.T) {
 	id, err := session_ref_from_rows(nil, "12")

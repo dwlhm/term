@@ -5,7 +5,7 @@ package feature_session_core_tests
 
 import "core:testing"
 import e2e "../../e2e"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
 
 // _pair_until_code runs START and the guest's first key up to the code notice.

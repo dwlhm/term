@@ -13,7 +13,7 @@ import "core:os"
 import "core:strings"
 import lua "../../platform/lua"
 import ipc "../../../packages/ipc"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
 import model "../screen_model"
 
 @(private = "file")

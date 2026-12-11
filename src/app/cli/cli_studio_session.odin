@@ -5,7 +5,7 @@ package cli
 import "core:fmt"
 import "core:time"
 import api "../../features/session_api"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
 import plat_ipc "../../../packages/ipc"
 
 studio_session_connect :: proc(s: ^Studio_State) -> bool {

@@ -1,7 +1,6 @@
 package feature_history
 
-import proto "../session_proto"
-
+import proto "../../../packages/session_wire"
 history_ingest :: proc(store: ^History_Store, ev: proto.Block_Event) {
 	if store == nil do return
 	sh := _get_or_create_session(store, ev.session_id)

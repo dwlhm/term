@@ -11,7 +11,7 @@ import "core:strings"
 import "core:sys/posix"
 import "core:time"
 import decimal "../../../packages/decimal"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
 import osauth "../../platform/osauth"
 
 PAIR_USAGE :: "usage: termd grant pair <nama> --code [--session <id>] [--replace]"

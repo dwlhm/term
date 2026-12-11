@@ -6,7 +6,7 @@ package cli
 import "core:encoding/json"
 import "core:fmt"
 import "core:strings"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
 import plat_ipc "../../../packages/ipc"
 import api "../../features/session_api"
 

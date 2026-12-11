@@ -12,7 +12,7 @@ import "core:strings"
 import "core:sys/posix"
 import "core:time"
 import api "../../features/session_api"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
 import plat_ipc "../../../packages/ipc"
 
 Cli_Lease_Options :: struct {

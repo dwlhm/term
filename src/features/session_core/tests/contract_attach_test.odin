@@ -5,7 +5,8 @@ import "core:testing"
 import "core:thread"
 import "core:time"
 import core ".."
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
+import rt "../../session_runtime"
 import ss "../../../../packages/state_sync"
 import wire "../../../../packages/state_sync/wire"
 import ipc "../../../../packages/ipc"
@@ -16,13 +17,13 @@ test_attach_contract_permissions :: proc(t: ^testing.T) {
 	testing.expect(t, rig_make(&r), "rig make")
 	defer rig_destroy(&r)
 
-	// Step 1: Client opens via proto.session_open so it is accepted as a Viewer on the core Server.
+	// Step 1: Client opens via rt.session_open so it is accepted as a Viewer on the core Server.
 	i := r.n
 	r.n += 1
 	Open :: struct { c: ^ipc.Client, err: ipc.Error, done: bool }
 	o := Open{c = &r.peers[i]}
 	th := thread.create_and_start_with_poly_data(&o, proc(o: ^Open) {
-		o.err = proto.session_open(o.c, .Viewer, false)
+		o.err = rt.session_open(o.c, .Viewer, false)
 		sync.atomic_store(&o.done, true)
 	})
 	for !sync.atomic_load(&o.done) do rig_pump(&r)

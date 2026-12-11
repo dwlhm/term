@@ -11,7 +11,7 @@ import "core:sys/posix"
 import "core:thread"
 import "core:time"
 import holder ".."
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
 
 Fixture :: struct {

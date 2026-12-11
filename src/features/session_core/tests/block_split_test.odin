@@ -8,7 +8,7 @@ import "core:strings"
 import "core:testing"
 import "core:time"
 import core ".."
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
 
 // drain_blocks reads what the core queued for peer_idx until DRAIN_IDLE_ROUNDS

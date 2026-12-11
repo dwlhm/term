@@ -11,8 +11,7 @@ import "core:mem"
 import "core:strings"
 import "core:testing"
 import core ".."
-import proto "../../session_proto"
-
+import proto "../../../../packages/session_wire"
 @(test)
 test_block_soft_wrap_joined_logical_line :: proc(t: ^testing.T) {
 	r: Rig

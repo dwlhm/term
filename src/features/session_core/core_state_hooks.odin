@@ -8,8 +8,7 @@ import parser "../../../packages/vt/parser"
 import extension "../../../packages/vt/extension"
 import ipc "../../../packages/ipc"
 import session "../session"
-import proto "../session_proto"
-
+import proto "../../../packages/session_wire"
 CORE_STATE_SETTLE_MS :: 1500 // quiet time with pgrp=shell before SettleToPrompt (S-L1)
 
 // parse_osc133_payload maps a semantic-prompt mark (OSC 133, or 633 A-D) read

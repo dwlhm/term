@@ -6,7 +6,7 @@ package feature_session_core_tests
 
 import "core:testing"
 import session "../../session"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
 import ss "../../../../packages/state_sync"
 import ipc "../../../../packages/ipc"
 

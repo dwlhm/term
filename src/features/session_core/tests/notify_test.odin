@@ -8,7 +8,7 @@ import "core:fmt"
 import "core:testing"
 import api "../../session_api"
 import session "../../session"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
 
 @(private = "file")

@@ -5,7 +5,7 @@ package feature_session_core
 import "core:sys/posix"
 import "core:time"
 import terminal "../../../packages/vt"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import session "../session"
 

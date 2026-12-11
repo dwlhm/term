@@ -10,7 +10,7 @@ import "core:sys/posix"
 import "core:time"
 import decimal "../../../packages/decimal"
 import program "../../features/program"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
 import osauth "../../platform/osauth"
 
 Grant_Auth :: proc(reason: string, tty: posix.FD, data: rawptr) -> (osauth.Auth_Method, osauth.Auth_Error)

@@ -11,8 +11,7 @@ import mux_feat "../../features/multiplexer"
 import tabs_feat "../../features/tabs"
 import client_feat "../../features/session_client"
 import sess_feat "../../features/session"
-import proto "../../features/session_proto"
-
+import rt "../../features/session_runtime"
 // app_close_other_tabs closes all tabs except keep_idx (one question for all).
 app_close_other_tabs :: proc(app: ^Term_App, keep_idx: int) {
 	if app == nil || keep_idx < 0 || keep_idx >= len(app.tabs_mgr.entries) do return
@@ -70,9 +69,9 @@ _app_tab_move_to_new_window :: proc(app: ^Term_App, tab_idx: int) {
 	if sess_id > 0 {
 		id_buf: [32]u8
 		id_str := fmt.bprintf(id_buf[:], "%d", sess_id)
-		proto.spawn_self({"--attach-window", id_str}, "")
+		rt.spawn_self({"--attach-window", id_str}, "")
 	} else {
-		proto.spawn_self({}, "")
+		rt.spawn_self({}, "")
 	}
 	if len(app.tabs_mgr.entries) > 1 do app_request_close_tabs(app, tab_idx)
 }

@@ -3,7 +3,7 @@ package feature_session_core
 // Event watches (`term session watch`): a viewer is answered once on the next
 // shell-integration edge (OSC 133) or exit.
 
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 
 CORE_MAX_WATCHERS :: 32

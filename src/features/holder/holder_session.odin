@@ -6,7 +6,8 @@ import "core:c"
 import "core:fmt"
 import "core:sys/posix"
 import byte_ring "../../core/byte_ring"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
+import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 import pty "../../../packages/pty"
 
@@ -33,13 +34,13 @@ _session_spawn :: proc(h: ^Holder, id: u32, m: ^proto.Spawn_Msg) -> (s: ^Session
 	env := make([dynamic]string, 0, m.envc + 1, context.temp_allocator)
 	clean := false
 	for e in m.env[:m.envc] {
-		if e == proto.SESSION_ENV_CLEAN {
+		if e == rt.SESSION_ENV_CLEAN {
 			clean = true
 		} else {
 			append(&env, e)
 		}
 	}
-	append(&env, fmt.tprintf("%s=%d", proto.SESSION_ID_ENV, id))
+	append(&env, fmt.tprintf("%s=%d", rt.SESSION_ID_ENV, id))
 	shell_maybe_inject(&cfg, &env, clean)
 	cfg.env = _child_env(env[:], clean)
 	master, pid, err := pty.pty_spawn_raw(cfg)

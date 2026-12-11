@@ -7,8 +7,8 @@ import "core:os"
 import "core:testing"
 import "core:time"
 import client "../../session_client"
-import proto "../../session_proto"
-
+import proto "../../../../packages/session_wire"
+import rt "../../session_runtime"
 // leave_a_background_session: a viewer starts a program, detaches it (nobody
 // shows it) and disconnects without killing anything, as a crashed owner would.
 @(private = "file")
@@ -32,8 +32,8 @@ leave_a_background_session :: proc(t: ^testing.T) -> (pid: u32) {
 
 @(test)
 test_owned_dir_ends_sessions_with_its_owner :: proc(t: ^testing.T) {
-	os.set_env(proto.SESSION_OWNED_ENV, "1")
-	defer os.unset_env(proto.SESSION_OWNED_ENV)
+	os.set_env(rt.SESSION_OWNED_ENV, "1")
+	defer os.unset_env(rt.SESSION_OWNED_ENV)
 	tiers := tiers_start()
 	pid := leave_a_background_session(t)
 	testing.expect(t, pid > 0, "program pid")

@@ -8,7 +8,8 @@ package feature_session_core_tests
 
 import "core:sys/posix"
 import "core:time"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
+import rt "../../session_runtime"
 import ss "../../../../packages/state_sync"
 import wire "../../../../packages/state_sync/wire"
 import ipc "../../../../packages/ipc"
@@ -26,7 +27,7 @@ Cli_Frame :: struct {
 }
 
 cli_conn :: proc(conn: ^Cli) -> bool {
-	return proto.session_open(&conn.c, .Cli, false).kind == .None
+	return rt.session_open(&conn.c, .Cli, false).kind == .None
 }
 
 cli_close :: proc(conn: ^Cli) { ipc.client_close(&conn.c) }
@@ -152,7 +153,7 @@ cli_kill :: proc(id: u32) -> bool {
 	w := ipc.wire_writer(b[:])
 	ipc.ww_u32(&w, id)
 	c: ipc.Client
-	if proto.session_open(&c, .Cli, false).kind != .None do return false
+	if rt.session_open(&c, .Cli, false).kind != .None do return false
 	defer ipc.client_close(&c)
 	_, err := ipc.client_call(&c, proto.MSG_KILL, b[:], {timeout = 3 * time.Second})
 	return err.kind == .None

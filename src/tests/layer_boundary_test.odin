@@ -46,13 +46,11 @@ ALLOWED_IMPORTS := [?]Allowed_Import{
 	{"packages/composer/types.odin", "src/core/render/contract"},
 	{"packages/state_sync/tests/input_golden.odin", "src/features/session_core"},
 	{"packages/state_sync/tests/input_keys.odin", "src/features/session_core"},
-	{"packages/state_sync/tests/input_snapshot.odin", "src/features/session_proto"},
 	{"packages/state_sync/tests/input_test.odin", "src/features/session_core"},
 	{"packages/state_sync/tests/input_test.odin", "src/features/session_core/tests"},
 	{"packages/state_sync/tests/sanitize_test.odin", "src/features/session_core"},
 	{"packages/state_sync/tests/sync_attach_test.odin", "src/features/session"},
 	{"packages/state_sync/tests/sync_attach_test.odin", "src/features/session_core/tests"},
-	{"packages/state_sync/tests/sync_attach_test.odin", "src/features/session_proto"},
 }
 
 @(private = "file")

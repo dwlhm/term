@@ -9,7 +9,8 @@ import "core:sys/posix"
 import ss "../../../packages/state_sync"
 import vt "../../../packages/state_sync/vt"
 import wire "../../../packages/state_sync/wire"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
+import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 import pty "../../../packages/pty"
 
@@ -18,8 +19,8 @@ _open :: proc(cl: ^Client, id: u32) -> bool {
 	cols, rows, xp, yp, sized := pty.tty_size(cl.out_fd)
 	if !sized do cols, rows = 80, 24
 	cl.size = {cols = cols, rows = rows, xpixel = xp, ypixel = yp}
-	if err := proto.session_open(&cl.link, .Cli, false); err.kind != .None {
-		cl.reason = proto.error_text(err)
+	if err := rt.session_open(&cl.link, .Cli, false); err.kind != .None {
+		cl.reason = rt.error_text(err)
 		return false
 	}
 	_ = ss.mirror_init(&cl.mirror, CLIENT_VT_HISTORY)
@@ -30,7 +31,7 @@ _open :: proc(cl: ^Client, id: u32) -> bool {
 	proto.enc_attach(&w, {id = id, size = cl.size, caps = transmute(u64)caps, budget_min = CLIENT_VT_HISTORY.min, budget_max = CLIENT_VT_HISTORY.max, model = ss.model_pack(ss.MODEL_VERSION)})
 	a, err := ipc.client_call(&cl.link, proto.MSG_ATTACH, ipc.wire_bytes_written(&w))
 	if err.kind != .None {
-		cl.reason = proto.error_text(err)
+		cl.reason = rt.error_text(err)
 		return false
 	}
 	r := ipc.wire_reader(a.body)

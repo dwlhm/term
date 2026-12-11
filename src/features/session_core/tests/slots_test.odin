@@ -6,7 +6,7 @@ package feature_session_core_tests
 // package's contract: P47.)
 
 import "core:testing"
-import proto "../../session_proto"
+import rt "../../session_runtime"
 import ipc "../../../../packages/ipc"
 
 @(test)
@@ -17,7 +17,7 @@ test_ss28_a_window_can_join_when_commands_filled_the_rest :: proc(t: ^testing.T)
 	opened := 0
 	defer for i in 0 ..< opened do ipc.client_close(&clis[i])
 	for opened < len(clis) {
-		if proto.session_open(&clis[opened], .Cli, false).kind != .None do break
+		if rt.session_open(&clis[opened], .Cli, false).kind != .None do break
 		opened += 1
 	}
 	testing.expectf(t, opened == 15, "%d commands joined, want all but the window's place (15)", opened)

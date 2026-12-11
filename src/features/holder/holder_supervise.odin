@@ -7,7 +7,7 @@ import "core:fmt"
 import "core:os"
 import "core:strconv"
 import "core:sys/posix"
-import proto "../session_proto"
+import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 
 HOLDER_BACKOFF_MAX_N   :: 6
@@ -126,12 +126,12 @@ _signals_restore :: proc(st: ^Signal_State) {
 }
 
 // _start_core launches `libexec/term/core` detached (new session,
-// reparented to init) with stdout/stderr appended to core.log (proto.log_path).
+// reparented to init) with stdout/stderr appended to core.log (rt.log_path).
 @(private = "file")
 _start_core :: proc() {
 	log_buf: [256]u8
-	log_path := proto.log_path(log_buf[:], proto.CORE_LOG)
-	if !proto.spawn_self_as(proto.TIER_CORE_ARGV0, {}, log_path) {
+	log_path := rt.log_path(log_buf[:], rt.CORE_LOG)
+	if !rt.spawn_self_as(rt.TIER_CORE_ARGV0, {}, log_path) {
 		fmt.eprintfln("holder: cannot start a core: %v", posix.errno())
 	}
 }

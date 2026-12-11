@@ -6,7 +6,7 @@ package feature_session_core_tests
 import "core:strings"
 import "core:testing"
 import "core:time"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
 
 @(test)

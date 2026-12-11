@@ -7,7 +7,7 @@ package cli
 import "core:fmt"
 import "core:strings"
 import decimal "../../../packages/decimal"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
 import api "../../features/session_api"
 
 Cli_Send_Options :: struct {

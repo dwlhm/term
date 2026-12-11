@@ -8,7 +8,7 @@ import "core:testing"
 import "core:time"
 import core ".."
 import extension "../../../../packages/vt/extension"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
 
 @(private = "file")

@@ -5,7 +5,7 @@ package feature_holder_tests
 // or while the foreground group is unchanged (G6).
 
 import "core:testing"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
 
 @(private = "file")

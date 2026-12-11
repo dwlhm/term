@@ -1,6 +1,6 @@
 package feature_program
 
-// Native ops of a transport (session_proto/msg_transport.odin): adapter, a
+// Native ops of a transport (packages/session_wire/msg_transport.odin): adapter, a
 // stream that runs an adapter process and gives each OPEN it sends ({id,
 // claim}), ending when the process does (closing it ends the process and
 // its group, and with them every channel they hold); admit, which opens a
@@ -11,7 +11,8 @@ import "core:c"
 import "core:fmt"
 import "core:sys/posix"
 import "core:time"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
+import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 import lua "../../platform/lua"
 
@@ -87,13 +88,13 @@ push_adapter_open :: proc(L: ^lua.State, payload: []u8) -> bool {
 @(private = "file")
 _narrowed_link :: proc(m: proto.Narrow_Request) -> (posix.FD, string) {
 	c: ipc.Client
-	if err := proto.session_open(&c, .Cli, true); err.kind != .None do return -1, fmt.tprintf("admit: %s", proto.error_text(err))
+	if err := rt.session_open(&c, .Cli, true); err.kind != .None do return -1, fmt.tprintf("admit: %s", rt.error_text(err))
 	b: [4096]u8
 	w := ipc.wire_writer(b[:])
 	proto.enc_narrow(&w, m)
 	if _, err := ipc.client_call(&c, proto.MSG_NARROW, ipc.wire_bytes_written(&w), {timeout = 3 * time.Second}); err.kind != .None {
 		ipc.client_close(&c)
-		return -1, fmt.tprintf("admit: the core refused the grant: %s", proto.error_text(err))
+		return -1, fmt.tprintf("admit: the core refused the grant: %s", rt.error_text(err))
 	}
 	fd, err := ipc.client_release(&c)
 	if err.kind != .None {

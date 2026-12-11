@@ -14,7 +14,8 @@ import "vendor:sdl3"
 import plat_win "../../platform/window"
 import plat_clip "../../platform/clipboard"
 import plat_font "../../platform/font"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
+import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
 import contract "../../core/render/contract"
 import core_terminal "../../../packages/vt"
@@ -509,12 +510,12 @@ _main_start_control :: proc(app: ^Term_App) {
 	case .None:
 	case .Already_Running:
 		buf: [256]u8
-		at, aerr := proto.control_endpoint(buf[:])
+		at, aerr := rt.control_endpoint(buf[:])
 		if aerr.kind != .None {
 			fmt.eprintf("term: control socket unavailable (%s)\n", plat_ipc.error_message(aerr))
 			os.exit(1)
 		}
-		reply_buf: [proto.CONTROL_MAX_REPLY]u8
+		reply_buf: [rt.CONTROL_MAX_REPLY]u8
 		_, cerr := ctrl_feat.control_request(at, "tab new", reply_buf[:])
 		os.exit(0 if cerr.kind == .None else 1)
 	case .Unsafe_Path: // $TERM_SESSION_DIR (or the shared dir) is unusable: no other dir to fall back to

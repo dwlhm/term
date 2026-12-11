@@ -6,7 +6,7 @@ import comp "../../../packages/ui/components"
 import chrome_splits "../../../packages/ui/splits"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
 import tabs_feat "../../features/tabs"
 
 @test

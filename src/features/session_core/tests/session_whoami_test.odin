@@ -3,7 +3,7 @@ package feature_session_core_tests
 // Tests W1, W3: term session whoami with core verification (spec 4.8).
 
 import "core:testing"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
 
 @(test)

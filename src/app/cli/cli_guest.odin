@@ -8,7 +8,7 @@ import "core:path/filepath"
 import "core:strings"
 import "core:sys/posix"
 import program "../../features/program"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
 import osauth "../../platform/osauth"
 
 GUEST_USAGE :: "usage: termctl guest [--as nama] [--contract c.lua] [--allow kelas:field=nilai,...] -- <cmd...>"

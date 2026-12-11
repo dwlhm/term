@@ -4,7 +4,7 @@ import "core:sys/posix"
 import "core:testing"
 import "core:time"
 import holder ".."
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
 
 // A core that never reads: the holder's queue stays bounded and the program

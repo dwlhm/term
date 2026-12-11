@@ -1,8 +1,7 @@
 package feature_history
 
 import "base:runtime"
-import proto "../session_proto"
-
+import proto "../../../packages/session_wire"
 DEFAULT_MAX_BYTES :: 32 * 1024 * 1024 // 32 MiB
 DEFAULT_MAX_BLOCK_BYTES :: 4 * 1024 * 1024 // 4 MiB
 DEFAULT_MAX_BLOCKS_PER_SESSION :: 500

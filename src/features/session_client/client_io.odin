@@ -7,7 +7,8 @@ package feature_session_client
 import "core:sync"
 import "core:sys/posix"
 import "core:time"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
+import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 import session "../session"
 import ss "../../../packages/state_sync"
@@ -64,7 +65,7 @@ _io_op :: proc(c: ^Client, op: _Op, l: ^Client_Link, body: []u8) {
 		kind := proto.MSG_CREATE if op == .Create else proto.MSG_ATTACH
 		tk, err := ipc.client_start(&c.link, kind, body)
 		if err.kind == .None do l.ticket = tk
-		else do _link_failed(c, l, .Busy, proto.error_text(err))
+		else do _link_failed(c, l, .Busy, rt.error_text(err))
 	case .Release:
 		kill, id, channel := ipc.wr_bool(&r), ipc.wr_u32(&r), ipc.wr_u32(&r)
 		_undo(c, kill, id, channel)
@@ -124,7 +125,7 @@ _late_answer :: proc(c: ^Client, e: ipc.Late_Answer) {
 	switch {
 	case l != nil && e.err.kind != .None:
 		code := proto.Fail_Code(e.err.code) if e.err.kind == .Failed else .Busy
-		_link_failed(c, l, code, proto.error_text(e.err))
+		_link_failed(c, l, code, rt.error_text(e.err))
 	case l != nil:
 		id, channel := ipc.wr_u32(&r), ipc.wr_u32(&r)
 		granted := ipc.wr_u64(&r) if r.ok && r.off < len(r.buf) else 0
@@ -135,7 +136,7 @@ _late_answer :: proc(c: ^Client, e: ipc.Late_Answer) {
 		_bind(c, l, id, channel)
 	case e.err.kind != .None:
 		code := proto.Fail_Code(e.err.code) if e.err.kind == .Failed else .Busy
-		_emit(c, .Failed, _NO_LINK, []u8{u8(code)}, transmute([]u8)proto.error_text(e.err))
+		_emit(c, .Failed, _NO_LINK, []u8{u8(code)}, transmute([]u8)rt.error_text(e.err))
 	case e.answer.kind == proto.MSG_SESSIONS:
 		_emit(c, .Sessions, _NO_LINK, e.answer.body)
 	case:

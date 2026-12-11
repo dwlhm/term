@@ -7,7 +7,8 @@ import "core:fmt"
 import "core:slice"
 import "core:strings"
 import api "../../features/session_api"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
+import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
 
 Session_Ref_Error :: struct {
@@ -20,7 +21,7 @@ app_session_ref :: proc(c: ^plat_ipc.Client, ref: string) -> (id: u32, err: Sess
 	if _is_numeric(ref) do return 0, {msg = "not a session id", code = EXIT_ERROR}
 	rows, call_err := api.api_ls(c, context.temp_allocator)
 	if call_err.kind != .None {
-		return 0, {msg = proto.error_text(call_err), code = EXIT_USAGE}
+		return 0, {msg = rt.error_text(call_err), code = EXIT_USAGE}
 	}
 	return session_ref_from_rows(rows, ref)
 }

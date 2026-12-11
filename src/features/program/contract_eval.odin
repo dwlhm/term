@@ -7,8 +7,7 @@ import "core:os"
 import "core:strings"
 import "core:time"
 import lua "../../platform/lua"
-import proto "../session_proto"
-
+import proto "../../../packages/session_wire"
 Contract_Validation_Result :: struct {
 	contract: proto.Contract,
 	warnings: [dynamic]string,

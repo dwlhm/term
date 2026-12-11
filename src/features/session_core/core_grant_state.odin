@@ -12,7 +12,8 @@ package feature_session_core
 
 import "core:fmt"
 import "core:os"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
+import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 
 CORE_STATE_FILE  :: "grants.state"
@@ -116,7 +117,7 @@ _state_decode :: proc(c: ^Core, data: []u8) -> bool {
 // none is a first start.
 core_state_load :: proc(c: ^Core) {
 	path_buf: [256]u8
-	path, ok := proto.session_path(path_buf[:], c.dir, CORE_STATE_FILE)
+	path, ok := rt.session_path(path_buf[:], c.dir, CORE_STATE_FILE)
 	if !ok do return
 	data, err := os.read_entire_file_from_path(path, context.allocator)
 	if err != nil do return
@@ -135,7 +136,7 @@ core_state_save :: proc(c: ^Core) {
 	if !c.state_dirty do return
 	c.state_dirty = false
 	path_buf: [256]u8
-	path, ok := proto.session_path(path_buf[:], c.dir, CORE_STATE_FILE)
+	path, ok := rt.session_path(path_buf[:], c.dir, CORE_STATE_FILE)
 	if !ok do return
 	if c.state_buf == nil do c.state_buf = make([]u8, CORE_STATE_MAX) // once: the loop never frees its temp allocator
 	if data, fits := core_state_encode(c, c.state_buf); fits do _write_atomic(path, data)
@@ -144,7 +145,7 @@ core_state_save :: proc(c: ^Core) {
 // core_state_remove deletes grants.state (a private session dir being removed).
 core_state_remove :: proc(c: ^Core) {
 	path_buf: [256]u8
-	if path, ok := proto.session_path(path_buf[:], c.dir, CORE_STATE_FILE); ok do _ = os.remove(path)
+	if path, ok := rt.session_path(path_buf[:], c.dir, CORE_STATE_FILE); ok do _ = os.remove(path)
 }
 
 // core_state_apply gives an adopted session the owner and name it had.

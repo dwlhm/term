@@ -10,16 +10,16 @@ package term
 import "core:fmt"
 import "core:strings"
 
-import proto "../../features/session_proto"
+import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
 import ctrl_feat "../../features/control"
 
 app_control_start :: proc(app: ^Term_App) -> plat_ipc.Error {
 	if app == nil do return {kind = .Bad_Opts, reason = "no application"}
 	buf: [256]u8
-	at, perr := proto.control_endpoint(buf[:])
+	at, perr := rt.control_endpoint(buf[:])
 	if perr.kind != .None do return perr
-	return plat_ipc.server_open_thread(&app.control, at, proto.control(), app_wakeup_callback, app, {framing = .Line})
+	return plat_ipc.server_open_thread(&app.control, at, rt.control(), app_wakeup_callback, app, {framing = .Line})
 }
 
 app_control_poll :: proc(app: ^Term_App) -> (dirty: bool) {

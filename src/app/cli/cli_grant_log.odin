@@ -10,8 +10,7 @@ import "core:strings"
 import "core:sys/posix"
 import "core:time"
 import decimal "../../../packages/decimal"
-import proto "../../features/session_proto"
-
+import rt "../../features/session_runtime"
 GRANT_LOG_USAGE :: "usage: termd grant log [--json] [-n N]"
 GRANT_LOG_HEAD  :: "TIME (UTC)          EVENT   CLIENT     PRINCIPAL    CLASS/SESS REASON"
 
@@ -69,7 +68,7 @@ _grant_log_opts :: proc(args: []string) -> (o: Grant_Log_Opts, ok: bool) {
 @(private)
 _audit_lines :: proc(limit: int) -> (lines: []string, code: int) {
 	buf: [512]u8
-	path := proto.log_path(buf[:], proto.AUDIT_LOG)
+	path := rt.log_path(buf[:], rt.AUDIT_LOG)
 	if posix.access(strings.clone_to_cstring(path, context.temp_allocator), {}) != .OK do return nil, EXIT_OK
 	data, err := os.read_entire_file(path, context.temp_allocator)
 	if err != nil {
@@ -92,7 +91,7 @@ _audit_tail :: proc(text: string, limit: int) -> []string {
 // Audit_Entry is shown as it is.
 @(private)
 _audit_row :: proc(line: string) -> string {
-	e: proto.Audit_Entry
+	e: rt.Audit_Entry
 	if json.unmarshal(transmute([]u8)line, &e, .JSON, context.temp_allocator) != nil do return line
 	t := time.unix(e.ts / 1000, (e.ts % 1000) * 1_000_000)
 	y, m, d := time.date(t)
@@ -102,7 +101,7 @@ _audit_row :: proc(line: string) -> string {
 }
 
 @(private = "file")
-_audit_scope :: proc(e: proto.Audit_Entry) -> string {
+_audit_scope :: proc(e: rt.Audit_Entry) -> string {
 	switch {
 	case e.class != "" && e.session > 0: return fmt.tprintf("%s/%d", e.class, e.session)
 	case e.class != "":                  return e.class

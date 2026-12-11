@@ -6,7 +6,7 @@ package feature_session_core
 
 import "core:strings"
 import model "../screen_model"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 
 core_viewer_elements :: proc(c: ^Core, req: ^ipc.Request) {

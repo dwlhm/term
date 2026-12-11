@@ -5,8 +5,7 @@ package cli
 
 import "core:fmt"
 import "core:strings"
-import proto "../../features/session_proto"
-
+import proto "../../../packages/session_wire"
 // _guest_allow_source transcribes flags into Lua; contract_eval is the only
 // evaluator. Bad syntax becomes a Lua error(), so check's wording stays shared.
 guest_allow_source :: proc(specs: []string) -> string {

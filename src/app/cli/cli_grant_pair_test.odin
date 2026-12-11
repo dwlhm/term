@@ -8,8 +8,7 @@ import "core:strings"
 import "core:sys/posix"
 import "core:testing"
 import auth "../../platform/osauth"
-import proto "../../features/session_proto"
-
+import proto "../../../packages/session_wire"
 Pair_Test_Io :: struct {
 	auth:        ^Grant_Test_Auth,
 	code:        [6]u8,

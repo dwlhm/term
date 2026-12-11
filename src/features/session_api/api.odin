@@ -7,7 +7,8 @@ package feature_session_api
 import "core:time"
 import decimal "../../../packages/decimal"
 import ipc "../../../packages/ipc"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
+import rt "../session_runtime"
 import ss "../../../packages/state_sync"
 
 DEFAULT_TIMEOUT :: 3 * time.Second
@@ -21,7 +22,7 @@ api_parse_id :: proc(s: string) -> (id: u32, ok: bool) {
 // api_open connects an ipc.Client to the session core.
 // If start is true, starts the core if none is running.
 api_open :: proc(c: ^ipc.Client, start := false) -> ipc.Error {
-	return proto.session_open(c, .Cli, start)
+	return rt.session_open(c, .Cli, start)
 }
 
 // api_ls retrieves all active session rows from the core.

@@ -8,7 +8,7 @@ import "core:strings"
 import decimal "../../../packages/decimal"
 
 import api "../../features/session_api"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
 import plat_ipc "../../../packages/ipc"
 import cli "../cli"
 

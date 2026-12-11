@@ -5,7 +5,8 @@ package feature_session_core_tests
 
 import "core:testing"
 import "core:time"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
+import rt "../../session_runtime"
 import api "../../session_api"
 import ipc "../../../../packages/ipc"
 
@@ -13,7 +14,7 @@ import ipc "../../../../packages/ipc"
 test_create_without_caps_only_creates :: proc(t: ^testing.T) {
 	tiers := tiers_start()
 	c: ipc.Client
-	if !testing.expect(t, proto.session_open(&c, .Cli, false).kind == .None, "cli connected") {
+	if !testing.expect(t, rt.session_open(&c, .Cli, false).kind == .None, "cli connected") {
 		_ = tiers_stop(tiers)
 		return
 	}
@@ -33,7 +34,7 @@ test_create_without_caps_only_creates :: proc(t: ^testing.T) {
 test_create_rejects_live_duplicate_name :: proc(t: ^testing.T) {
 	tiers := tiers_start()
 	c: ipc.Client
-	if !testing.expect(t, proto.session_open(&c, .Cli, false).kind == .None, "cli connected") {
+	if !testing.expect(t, rt.session_open(&c, .Cli, false).kind == .None, "cli connected") {
 		_ = tiers_stop(tiers)
 		return
 	}

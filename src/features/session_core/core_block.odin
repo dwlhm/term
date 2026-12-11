@@ -5,7 +5,7 @@ import "core:unicode/utf8"
 import terminal "../../../packages/vt"
 import grid "../../../packages/vt/grid"
 import parser "../../../packages/vt/parser"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
 import session "../session"
 
 BLOCK_CAP_BYTES      :: 64 * 1024

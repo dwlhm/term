@@ -1,15 +1,16 @@
 package feature_history
 
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
+import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 
 MAX_HISTORY_PAYLOAD :: 1 << 20 // 1 MiB ipc server max payload limit
 
 history_server_open :: proc(srv: ^ipc.Server, set: ^ipc.Poll_Set) -> ipc.Error {
 	dir_buf: [256]u8
-	dir, err := proto.session_dir(dir_buf[:])
+	dir, err := rt.session_dir(dir_buf[:])
 	if err.kind != .None do return err
-	at: ipc.Endpoint = {dir, proto.HISTORY_SOCKET}
+	at: ipc.Endpoint = {dir, rt.HISTORY_SOCKET}
 	return ipc.server_open(srv, at, proto.history(), set)
 }
 

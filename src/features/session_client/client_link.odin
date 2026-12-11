@@ -6,7 +6,7 @@ package feature_session_client
 // the latest size are held on the link and sent when it binds.
 
 import "core:sync"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import session "../session"
 import ss "../../../packages/state_sync"
@@ -113,7 +113,8 @@ client_takeover :: proc(c: ^Client, sess: ^session.Terminal_Session) {
 // none and tells the core on every attached session (V_THEME); a session
 // attached later gets it when its attach binds. The core answers OSC 4/10/
 // 11/12 queries with the theme of the attach that leads the session.
-client_set_theme :: proc(c: ^Client, theme: pal.Palette) {
+client_set_theme :: proc(c: ^Client, p: pal.Palette) {
+	theme := proto.Theme{foreground = p.foreground, background = p.background, cursor = p.cursor, palette = p.palette}
 	b: [proto.THEME_BYTES]u8
 	w := ipc.wire_writer(b[:])
 	proto.enc_theme(&w, theme)

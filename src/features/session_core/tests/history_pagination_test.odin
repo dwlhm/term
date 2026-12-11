@@ -7,7 +7,8 @@ import "core:thread"
 import "core:time"
 import hist "../../history"
 import client "../../session_client"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
+import rt "../../session_runtime"
 import ipc "../../../../packages/ipc"
 
 @(private = "file")
@@ -113,8 +114,8 @@ test_history_large_block_pagination :: proc(t: ^testing.T) {
 	_ingest_30k_lines(&store, r.s.id, test_lines)
 
 	dir_buf: [256]u8
-	dir, _ := proto.session_dir(dir_buf[:])
-	_wait_pagin_socket(ipc.Endpoint{dir, proto.HISTORY_SOCKET})
+	dir, _ := rt.session_dir(dir_buf[:])
+	_wait_pagin_socket(ipc.Endpoint{dir, rt.HISTORY_SOCKET})
 
 	hc: client.History_Client
 	h_err := client.history_client_open(&hc)

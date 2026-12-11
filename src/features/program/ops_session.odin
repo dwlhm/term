@@ -7,7 +7,8 @@ package feature_program
 
 import "core:fmt"
 import "core:time"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
+import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 import lua "../../platform/lua"
 
@@ -34,7 +35,7 @@ op_start_session_open :: proc(pg: ^Program, L: ^lua.State) -> (Op, string) {
 	for e, i in env do spec.env[i] = e
 	spec.envc = len(env)
 	if clean {
-		spec.env[spec.envc] = proto.SESSION_ENV_CLEAN
+		spec.env[spec.envc] = rt.SESSION_ENV_CLEAN
 		spec.envc += 1
 	}
 	spec.name = field_str(L, 2, "name")

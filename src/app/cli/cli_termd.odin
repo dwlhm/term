@@ -7,7 +7,8 @@ import "core:encoding/json"
 import "core:fmt"
 import "core:time"
 import api "../../features/session_api"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
+import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
 import vt "../../../packages/vt"
 
@@ -87,17 +88,17 @@ _termd_status :: proc(args: []string) -> int {
 	if len(args) > 0 && is_help(args[0]) do return _termd_help({"status"})
 
 	dir_buf, sock_buf: [256]u8
-	ep, eerr := proto.session_endpoint(dir_buf[:])
+	ep, eerr := rt.session_endpoint(dir_buf[:])
 	if eerr.kind != .None {
 		fmt.eprintfln("termd: cannot use this session dir: %s", plat_ipc.error_message(eerr) if eerr.reason == "" else eerr.reason)
 		return EXIT_ERROR
 	}
-	sock, _ := proto.session_path(sock_buf[:], ep.dir, ep.name)
+	sock, _ := rt.session_path(sock_buf[:], ep.dir, ep.name)
 	v := proto.SESSION_VERSION
 	link_ver := fmt.tprintf("%d.%d.%d", v.major, v.minor, v.patch)
 
 	c: plat_ipc.Client
-	err := proto.session_open(&c, .Cli, false)
+	err := rt.session_open(&c, .Cli, false)
 	if err.kind == .No_Server {
 		if !_print_status({false, vt.VERSION, link_ver, sock, 0, 0}, as_json) do return EXIT_ERROR
 		return EXIT_USAGE
@@ -176,13 +177,13 @@ _termd_stop :: proc(args: []string) -> int {
 @(private = "file")
 _stop_session_dir :: proc() -> int {
 	dir_buf: [256]u8
-	_, derr := proto.session_dir(dir_buf[:])
+	_, derr := rt.session_dir(dir_buf[:])
 	if derr.kind != .None {
 		fmt.eprintfln("termd: cannot use this session dir: %s", plat_ipc.error_message(derr) if derr.reason == "" else derr.reason)
 		return EXIT_ERROR
 	}
 	core_client: plat_ipc.Client
-	if proto.session_open(&core_client, .Cli, false).kind != .None {
+	if rt.session_open(&core_client, .Cli, false).kind != .None {
 		fmt.println("termd: not running")
 		return EXIT_OK
 	}

@@ -10,7 +10,7 @@ import "core:sys/posix"
 import byte_ring "../../core/byte_ring"
 import extension "../../../packages/vt/extension"
 import grid "../../../packages/vt/grid"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 
 // One credit window plus one chunk: the sender never has more in flight.

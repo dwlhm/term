@@ -10,7 +10,7 @@ import "core:strings"
 import "core:time"
 import decimal "../../../packages/decimal"
 import client "../../features/session_client"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
 import plat_ipc "../../../packages/ipc"
 
 READ_BLOCK_GRACE :: 5 * time.Second

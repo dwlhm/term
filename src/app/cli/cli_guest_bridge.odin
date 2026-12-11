@@ -9,8 +9,7 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:sys/posix"
-import proto "../../features/session_proto"
-
+import proto "../../../packages/session_wire"
 GUEST_BRIDGE_USAGE :: "usage: termctl guest <g>   (ssh forced command; <g> is a named grant)"
 
 Guest_Bridge_Connect :: proc(name: string, m: proto.Narrow_Request, data: rawptr) -> (posix.FD, int)

@@ -4,8 +4,7 @@ package feature_session_core_tests
 
 import "core:testing"
 import core ".."
-import proto "../../session_proto"
-
+import proto "../../../../packages/session_wire"
 @(test)
 test_notify_state_idle_only_after_a_report :: proc(t: ^testing.T) {
 	to_idle := core.State_Step{prev_state = .Running, state = .Idle}

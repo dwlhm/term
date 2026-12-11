@@ -50,7 +50,7 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all headless termd termctl test-cli lua test-version test-conformance conformance-esctest test-contrib test-program test-screen-model ipc-example test-session-proto test-history test-byte-ring test-procinfo test-e2e-crypto test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal test-decimal
+.PHONY: all headless termd termctl test-cli lua test-version test-conformance conformance-esctest test-contrib test-program test-screen-model ipc-example test-session-wire test-session-runtime test-history test-byte-ring test-procinfo test-e2e-crypto test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal test-decimal
 
 all: term harness-features harness-render-terminal harness-composer
 
@@ -58,7 +58,7 @@ all: term harness-features harness-render-terminal harness-composer
 BUILD_MODE_FLAGS ?= $(RELEASE_FLAGS)
 
 # Tier helpers: hard links to termd, so each tier runs under a name of its own
-# (ps, Activity Monitor); see src/features/session_proto/spawn.odin.
+# (ps, Activity Monitor); see src/features/session_runtime/spawn.odin.
 TIER_HELPERS := term-core term-holder term-history
 
 # Three binaries (docs/SPEC.md): termd and termctl are headless, term is the GUI.
@@ -200,7 +200,7 @@ bench-session:
 bench-throughput: term
 	python3 -I scripts/stress/throughput.py -t $(OUT_DIR)/term $(ARGS)
 
-test: test-version test-conformance test-decimal test-layers test-app test-cli test-screen-model test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-proto test-history test-byte-ring test-procinfo test-e2e-crypto test-osauth test-tabs test-multiplexer test-interaction test-ui test-gui test-text test-composer test-render-contract test-gpu test-features test-e2e test-contrib
+test: test-version test-conformance test-decimal test-layers test-app test-cli test-screen-model test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-wire test-session-runtime test-history test-byte-ring test-procinfo test-e2e-crypto test-osauth test-tabs test-multiplexer test-interaction test-ui test-gui test-text test-composer test-render-contract test-gpu test-features test-e2e test-contrib
 
 # term-contrib (programs and clients built only on Term's public surface,
 # https://github.com/dwlhm/term-contrib) runs its tests against this build, so
@@ -298,8 +298,11 @@ test-ipc: ipc-example
 	$(ODIN) test packages/ipc/contract $(CHECK_FLAGS) $(TEST_FLAGS) -out:build/ipc-contract
 	./$(IPC_EXAMPLE)
 
-test-session-proto:
-	$(ODIN) test src/features/session_proto/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+test-session-wire:
+	$(ODIN) test packages/session_wire/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+
+test-session-runtime:
+	$(ODIN) test src/features/session_runtime/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
 test-history:
 	$(ODIN) test src/features/history/tests $(CHECK_FLAGS) $(TEST_FLAGS)
@@ -461,7 +464,8 @@ check: $(LUA_LIB)
 	$(ODIN) check src/features/screen_model $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/holder $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/session_core $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check src/features/session_proto $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/session_wire $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check src/features/session_runtime $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/session_core/tests $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/pty $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/pty/tests $(CHECK_FLAGS) -no-entry-point

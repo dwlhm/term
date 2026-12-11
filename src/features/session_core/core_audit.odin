@@ -8,13 +8,12 @@ import "core:fmt"
 import "core:strings"
 import "core:sys/posix"
 import "core:time"
-import proto "../session_proto"
-
+import rt "../session_runtime"
 AUDIT_MAX_BYTES :: 1024 * 1024
 
-core_audit :: proc(c: ^Core, entry: proto.Audit_Entry) {
+core_audit :: proc(c: ^Core, entry: rt.Audit_Entry) {
 	buf: [512]u8
-	path := proto.log_path(buf[:], proto.AUDIT_LOG)
+	path := rt.log_path(buf[:], rt.AUDIT_LOG)
 	if path == "/dev/null" || len(path) == 0 do return
 
 	e := entry
@@ -27,7 +26,7 @@ core_audit :: proc(c: ^Core, entry: proto.Audit_Entry) {
 }
 
 @(private = "file")
-_format_audit_line :: proc(e: proto.Audit_Entry, allocator := context.temp_allocator) -> string {
+_format_audit_line :: proc(e: rt.Audit_Entry, allocator := context.temp_allocator) -> string {
 	b := strings.builder_make(allocator)
 	strings.write_string(&b, "{\"ts\":")
 	strings.write_i64(&b, e.ts)
@@ -45,7 +44,7 @@ _format_audit_line :: proc(e: proto.Audit_Entry, allocator := context.temp_alloc
 }
 
 @(private = "file")
-_write_audit_extras :: proc(b: ^strings.Builder, e: proto.Audit_Entry) {
+_write_audit_extras :: proc(b: ^strings.Builder, e: rt.Audit_Entry) {
 	if len(e.class) > 0 {
 		strings.write_string(b, ",\"class\":")
 		_write_json_str(b, e.class)
@@ -153,7 +152,7 @@ _write_audit_line :: proc(path: string, line: string) {
 @(private = "file")
 _rotate_audit :: proc(path: string) {
 	buf: [512]u8
-	p1 := proto.log_path(buf[:], proto.AUDIT_LOG_OLD)
+	p1 := rt.log_path(buf[:], rt.AUDIT_LOG_OLD)
 	if p1 == "/dev/null" || len(p1) == 0 do return
 	c0 := strings.clone_to_cstring(path, context.temp_allocator)
 	c1 := strings.clone_to_cstring(p1, context.temp_allocator)

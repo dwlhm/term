@@ -8,7 +8,7 @@ import "core:unicode/utf8"
 import terminal "../../../packages/vt"
 import ie "../../../packages/vt/input_encode"
 import ss "../../../packages/state_sync"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 
 core_viewer_act :: proc(c: ^Core, req: ^ipc.Request) {
@@ -119,8 +119,9 @@ _act_keys :: proc(
 
 @(private = "file")
 _act_key_event :: proc(k: proto.Act_Key) -> (ev: ie.Key_Event, ok: bool) {
-	if k.key == 0 || k.key > u8(max(ie.Key)) do return {}, false // every mods bit is an ie.Mod
-	ev = {key = ie.Key(k.key), mods = transmute(ie.Mods)k.mods, kind = .Press}
+	// The wire's Key and Mod are input_encode's, value for value (key_parity_test).
+	if k.key == .None || u8(k.key) > u8(max(ie.Key)) do return {}, false
+	ev = {key = ie.Key(u8(k.key)), mods = transmute(ie.Mods)k.mods, kind = .Press}
 	if ev.key == .Char {
 		if k.char < 0x20 || k.char > 0x7E do return {}, false
 		ev.char = rune(k.char)

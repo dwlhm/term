@@ -5,7 +5,7 @@ package feature_session_core
 import "core:fmt"
 import ie "../../../packages/vt/input_encode"
 import model "../screen_model"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
 import ss "../../../packages/state_sync"
 
 _act_batch_click :: proc(

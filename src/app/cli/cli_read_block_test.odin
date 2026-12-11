@@ -2,8 +2,7 @@ package cli
 
 import "core:strings"
 import "core:testing"
-import proto "../../features/session_proto"
-
+import proto "../../../packages/session_wire"
 @(test)
 test_block_parse_valid_forms :: proc(t: ^testing.T) {
 	cases := []struct{ args: []string, want: Read_Block_Sel }{

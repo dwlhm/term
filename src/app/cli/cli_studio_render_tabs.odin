@@ -4,8 +4,7 @@ package cli
 
 import "core:fmt"
 import "core:strings"
-import proto "../../features/session_proto"
-
+import proto "../../../packages/session_wire"
 @(private = "file")
 _studio_state_pill :: proc(st: proto.Session_State) -> string {
 	switch st {

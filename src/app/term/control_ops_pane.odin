@@ -6,7 +6,7 @@ package term
 import "core:fmt"
 import "core:strings"
 
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
 import ctrl_feat "../../features/control"
 import sess_feat "../../features/session"
 import client_feat "../../features/session_client"

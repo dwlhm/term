@@ -13,7 +13,7 @@ import "core:thread"
 import "core:time"
 import holder "../../holder"
 import core ".."
-import proto "../../session_proto"
+import rt "../../session_runtime"
 import ipc "../../../../packages/ipc"
 
 Tiers :: struct {
@@ -34,12 +34,12 @@ tiers_start :: proc() -> ^Tiers {
 	t := new(Tiers)
 	_seq += 1
 	t.dir = fmt.bprintf(t.dir_buf[:], "/tmp/tsc-%d-%d", posix.getpid(), _seq)
-	os.set_env(proto.SESSION_DIR_ENV, t.dir)
+	os.set_env(rt.SESSION_DIR_ENV, t.dir)
 	os.set_env("TERM_HOLDER_NO_CORE", "1")
 	os.set_env("TERM_HOLDER_GRACE_MS", "100")
 	os.set_env("TERM_CORE_GRACE_MS", "100")
 	buf: [64]u8
-	_, _ = proto.session_dir(buf[:]) // creates the dir 0700
+	_, _ = rt.session_dir(buf[:]) // creates the dir 0700
 	t.hsock = fmt.bprintf(t.hsock_buf[:], "%s/h.%08x.sock", t.dir, u32(posix.getpid()) * 31 + u32(_seq))
 	t.holder_th = thread.create_and_start_with_poly_data(t, proc(t: ^Tiers) {
 		holder.holder_run(t.hsock)
@@ -56,7 +56,7 @@ tiers_core_start :: proc(t: ^Tiers) {
 		core.core_run()
 		sync.atomic_store(&t.core_done, true)
 	})
-	_wait_socket({t.dir, proto.CORE_SOCKET})
+	_wait_socket({t.dir, rt.CORE_SOCKET})
 }
 
 // tiers_core_restart_stop stops the core as SIGTERM does (a planned restart:
@@ -71,7 +71,7 @@ tiers_core_restart_stop :: proc(t: ^Tiers) {
 // down and remove the dir. false = a tier did not end on its own.
 tiers_stop :: proc(t: ^Tiers) -> bool {
 	// A core that already ended has nothing to kill, and a CLI link would
-	// create the session dir again (proto.session_dir).
+	// create the session dir again (rt.session_dir).
 	if t.core_th != nil && !sync.atomic_load(&t.core_done) {
 		ids: [64]u32
 		for id in cli_list_ids(ids[:]) do cli_kill(id)

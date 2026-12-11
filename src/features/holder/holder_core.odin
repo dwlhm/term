@@ -7,7 +7,7 @@ package feature_holder
 import "core:fmt"
 import "core:os"
 import byte_ring "../../core/byte_ring"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 
 // _core_events handles what the link reports after a wait.

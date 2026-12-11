@@ -6,7 +6,7 @@ import "core:thread"
 import "core:time"
 import hist "../../history"
 import core ".."
-import proto "../../session_proto"
+import rt "../../session_runtime"
 import ipc "../../../../packages/ipc"
 
 @(private = "file")
@@ -97,11 +97,11 @@ _wait_done :: proc(flag: ^bool, ms: int) -> bool {
 @(test)
 test_core_in_tests_bin_does_not_spawn_history :: proc(t: ^testing.T) {
 	// tests.bin has not registered as tier dispatcher.
-	// proto.spawn_self_as must return false without fork/exec.
-	testing.expect(t, !proto.tier_dispatcher_registered(), "tests.bin must not be registered as tier dispatcher")
+	// rt.spawn_self_as must return false without fork/exec.
+	testing.expect(t, !rt.tier_dispatcher_registered(), "tests.bin must not be registered as tier dispatcher")
 	log_buf: [256]u8
-	log_path := proto.log_path(log_buf[:], proto.HISTORY_LOG)
-	spawned := proto.spawn_self_as(proto.TIER_HISTORY_ARGV0, {}, log_path)
+	log_path := rt.log_path(log_buf[:], rt.HISTORY_LOG)
+	spawned := rt.spawn_self_as(rt.TIER_HISTORY_ARGV0, {}, log_path)
 	testing.expect(t, !spawned, "spawn_self_as must return false when tier dispatcher is not registered")
 }
 
@@ -110,7 +110,7 @@ test_core_idle_exit_ignores_derived_client :: proc(t: ^testing.T) {
 	testing.set_fail_timeout(t, 15 * time.Second)
 	tiers := tiers_start()
 	c: ipc.Client
-	connected := proto.session_open(&c, .Derived, false).kind == .None
+	connected := rt.session_open(&c, .Derived, false).kind == .None
 	testing.expect(t, connected, "derived client connected")
 	testing.expect(t, tiers_stop(tiers), "core ends with only a derived client left")
 	if connected do ipc.client_close(&c)

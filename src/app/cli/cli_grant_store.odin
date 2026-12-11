@@ -13,8 +13,7 @@ import "core:time"
 import "core:unicode/utf8"
 import decimal "../../../packages/decimal"
 import program "../../features/program"
-import proto "../../features/session_proto"
-
+import proto "../../../packages/session_wire"
 EXPIRES_AT_FIELD :: "expires_at = "
 GRANT_USAGE :: "usage: termd grant allow <nama> [--class k:field=nilai,...] [--for d | --always] [--replace] [--session <id>... | --unlink-session <id>...]"
 

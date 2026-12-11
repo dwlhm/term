@@ -4,7 +4,7 @@ package feature_session_core
 // the holders) and EVENT whenever a row's visible facts change.
 
 import "core:hash"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import session "../session"
 import extension "../../../packages/vt/extension"

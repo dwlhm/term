@@ -9,7 +9,8 @@ import "core:fmt"
 import "core:strings"
 import decimal "../../../packages/decimal"
 import api "../../features/session_api"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
+import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
 
 Cli_Mouse_Options :: struct {
@@ -239,7 +240,7 @@ _act_cli_fail_exit :: proc(err: plat_ipc.Error, unsupported_msg: string) -> int 
 		fmt.eprintfln("termctl: %s", unsupported_msg)
 		return EXIT_REJECTED
 	}
-	fmt.eprintfln("termctl: %s", proto.error_text(err))
+	fmt.eprintfln("termctl: %s", rt.error_text(err))
 	if err.kind == .Failed {
 		switch proto.Fail_Code(err.code) {
 		case .Not_Found, .Bad_Request, .Spawn_Failed: return EXIT_ERROR

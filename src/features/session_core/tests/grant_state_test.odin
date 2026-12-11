@@ -9,7 +9,8 @@ import "core:os"
 import "core:sys/posix"
 import "core:testing"
 import core ".."
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
+import rt "../../session_runtime"
 import ipc "../../../../packages/ipc"
 import pi "../../../platform/procinfo"
 
@@ -54,7 +55,7 @@ test_guests_owners_and_names_outlive_a_core_restart :: proc(t: ^testing.T) {
 	defer testing.expect(t, tiers_stop(tiers), "tiers end")
 	owner: Cli
 	if !testing.expect(t, cli_conn(&owner), "owner link") do return
-	a, ok := probe_start(fmt.tprintf("%s/%s", tiers.dir, proto.CORE_SOCKET))
+	a, ok := probe_start(fmt.tprintf("%s/%s", tiers.dir, rt.CORE_SOCKET))
 	if !testing.expect(t, ok, "probe A started") do return
 	defer probe_stop(&a)
 	scratch: proto.Contract_Scratch

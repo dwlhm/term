@@ -5,8 +5,7 @@ import "core:c"
 import "core:fmt"
 import "core:strings"
 import lua "../../platform/lua"
-import proto "../session_proto"
-
+import proto "../../../packages/session_wire"
 contract_push_table :: proc(L: ^lua.State, c: proto.Contract) {
 	lua.createtable(L, 0, 2)
 	if len(c.guests) > 0 {

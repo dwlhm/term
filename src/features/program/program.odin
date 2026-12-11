@@ -12,8 +12,7 @@ import "core:sys/posix"
 import ipc "../../../packages/ipc"
 import pty "../../../packages/pty"
 import lua "../../platform/lua"
-import proto "../session_proto"
-
+import proto "../../../packages/session_wire"
 PROGRAM_KEY :: "term.program.native"
 MODULE_KEY :: "term.program.module" // program.lua's table (run, help, describe)
 

@@ -13,7 +13,8 @@ import "core:fmt"
 import "core:sys/posix"
 import "core:time"
 import decimal "../../../packages/decimal"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
+import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
 
 TRANSPORT_USAGE :: "usage: term transport stdio --principal <name> [--mode observe|control] [--create] [--session <id>]… [--expires <seconds>]"
@@ -54,7 +55,7 @@ _transport_stdio :: proc(args: []string) -> int {
 // the outbound bridge. The released fd blocks, the core's end keeps its flags.
 transport_narrow :: proc(m: proto.Narrow_Request, start: bool) -> (fd: posix.FD, err: plat_ipc.Error) {
 	conn: plat_ipc.Client
-	err = proto.session_open(&conn, .Cli, start)
+	err = rt.session_open(&conn, .Cli, start)
 	if err.kind != .None do return -1, err
 	b: [4096]u8
 	w := plat_ipc.wire_writer(b[:])

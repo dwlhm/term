@@ -104,7 +104,7 @@ if ! otool -l "$EXEC" | grep -A 2 LC_RPATH | grep -q "@executable_path/../Framew
 fi
 relocate_deps "$EXEC"
 
-# Tier helpers (src/features/session_proto/spawn.odin): one copy of termd,
+# Tier helpers (src/features/session_runtime/spawn.odin): one copy of termd,
 # signed on its own, and hard links to it, so each tier runs under a name of its
 # own. Not hard links to MacOS/termd: that file is signed as itself.
 HELPERS_DIR="$APP_BUNDLE/Contents/Helpers"

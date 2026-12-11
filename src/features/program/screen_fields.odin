@@ -9,8 +9,7 @@ import "core:unicode/utf8"
 import "core:strings"
 import lua "../../platform/lua"
 import model "../screen_model"
-import proto "../session_proto"
-
+import proto "../../../packages/session_wire"
 push_screen_field :: proc(L: ^lua.State, s: ^model.Screen, key: string) -> bool {
 	snap := &s.snap
 	switch key {

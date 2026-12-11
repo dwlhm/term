@@ -8,8 +8,7 @@ import "core:strings"
 import "core:testing"
 import "core:thread"
 import "core:time"
-import proto "../../session_proto"
-
+import proto "../../../../packages/session_wire"
 PROGRAM_FLOWS :: `local flow, input = require "term.flow", require "term.input"
 return term.program { name = "flows", main = function(p)
   local sess = p:session_open { argv = { "/bin/sh", "-c",

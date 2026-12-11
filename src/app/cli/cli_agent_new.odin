@@ -10,7 +10,8 @@ import "core:os"
 import "core:strings"
 import decimal "../../../packages/decimal"
 import api "../../features/session_api"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
+import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
 
 @(private = "file")
@@ -66,7 +67,7 @@ app_cli_parse_new :: proc(args: []string, spec: ^proto.Spawn_Msg, notify: ^strin
 	rest := args
 	for len(rest) > 0 && rest[0] != "--" {
 		if rest[0] == "--clean-env" {
-			_add_env(spec, proto.SESSION_ENV_CLEAN) or_return
+			_add_env(spec, rt.SESSION_ENV_CLEAN) or_return
 			rest = rest[1:]
 			continue
 		}

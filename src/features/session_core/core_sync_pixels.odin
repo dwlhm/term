@@ -12,7 +12,7 @@ import "core:sys/posix"
 import ss "../../../packages/state_sync"
 import wire "../../../packages/state_sync/wire"
 import ssb "../../../packages/state_sync/build"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 
 @(private = "file")

@@ -129,7 +129,7 @@ fi
 echo "Installing Term to ${DESTDIR}${PREFIX}..."
 
 # 1. Binaries (termd and termctl sit beside term) and the tier helpers: hard
-#    links to termd (src/features/session_proto/spawn.odin)
+#    links to termd (src/features/session_runtime/spawn.odin)
 BIN_DIR="$(dirname "$BIN_SRC")"
 install -d "${DESTDIR}${PREFIX}/bin"
 install -m 755 "$BIN_SRC" "${DESTDIR}${PREFIX}/bin/term"

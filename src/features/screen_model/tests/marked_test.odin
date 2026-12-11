@@ -5,8 +5,7 @@ package feature_screen_model_tests
 
 import "core:testing"
 import auto ".."
-import proto "../../session_proto"
-
+import proto "../../../../packages/session_wire"
 @(private = "file")
 _row :: proc(text: string, prompt := false, link: u16 = 0) -> proto.Snap_Row {
 	runs := make([]proto.Snap_Run, 1, context.temp_allocator)

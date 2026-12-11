@@ -10,7 +10,8 @@ import "core:os"
 import "core:strings"
 import decimal "../../../packages/decimal"
 import model "../../features/screen_model"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
+import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
 import api "../../features/session_api"
 
@@ -21,7 +22,7 @@ app_cli_session_snapshot :: proc(args: []string) -> int {
 		return EXIT_ERROR
 	}
 	c: plat_ipc.Client
-	if err := proto.session_open(&c, .Cli, false); err.kind != .None do return app_fail(err)
+	if err := rt.session_open(&c, .Cli, false); err.kind != .None do return app_fail(err)
 	defer plat_ipc.client_close(&c)
 	if len(ref) > 0 {
 		resolved, rerr := app_session_ref(&c, ref)

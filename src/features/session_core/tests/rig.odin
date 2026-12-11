@@ -13,7 +13,8 @@ import "core:thread"
 import "core:time"
 import core ".."
 import terminal "../../../../packages/vt"
-import proto "../../session_proto"
+import proto "../../../../packages/session_wire"
+import rt "../../session_runtime"
 import ss "../../../../packages/state_sync"
 import ipc "../../../../packages/ipc"
 
@@ -43,7 +44,7 @@ rig_make :: proc(r: ^Rig) -> bool {
 	defer if !ok do sync.mutex_unlock(&_rig_env_mutex)
 	n := sync.atomic_add(&_rig_seq, 1)
 	r.dir = fmt.bprintf(r.dir_buf[:], "/tmp/trig-%d-%d", posix.getpid(), n)
-	os.set_env(proto.SESSION_DIR_ENV, r.dir)
+	os.set_env(rt.SESSION_DIR_ENV, r.dir)
 	if posix.pipe(&r.ready) != .OK do return false
 	b := u8(1)
 	posix.write(r.ready[1], &b, 1)
@@ -72,7 +73,7 @@ rig_attach :: proc(r: ^Rig) -> int {
 	Open :: struct { c: ^ipc.Client, err: ipc.Error, done: bool }
 	o := Open{c = &r.peers[i]}
 	th := thread.create_and_start_with_poly_data(&o, proc(o: ^Open) {
-		o.err = proto.session_open(o.c, .Viewer, false)
+		o.err = rt.session_open(o.c, .Viewer, false)
 		sync.atomic_store(&o.done, true)
 	})
 	for !sync.atomic_load(&o.done) do rig_pump(r)

@@ -2,8 +2,8 @@ package cli
 
 import "core:os"
 import "core:testing"
-import proto "../../features/session_proto"
-
+import proto "../../../packages/session_wire"
+import rt "../../features/session_runtime"
 @(test)
 test_cli_unescape :: proc(t: ^testing.T) {
 	s1, _, ok1 := app_cli_unescape_raw(`ls -l\r\e[A\x41\\`)
@@ -26,10 +26,10 @@ test_cli_parse_new_clean_env :: proc(t: ^testing.T) {
 	spec: proto.Spawn_Msg
 	testing.expect(t, app_cli_parse_new({"--clean-env", "-e", "A=1", "--", "env"}, &spec))
 	testing.expect_value(t, spec.envc, 2)
-	testing.expect_value(t, spec.env[0], proto.SESSION_ENV_CLEAN)
+	testing.expect_value(t, spec.env[0], rt.SESSION_ENV_CLEAN)
 	testing.expect_value(t, spec.argv[0], "env")
 	testing.expect(t, app_cli_parse_new({"-d", "/tmp", "--clean-env"}, &spec), "last flag, then the default shell")
-	testing.expect_value(t, spec.env[0], proto.SESSION_ENV_CLEAN)
+	testing.expect_value(t, spec.env[0], rt.SESSION_ENV_CLEAN)
 	testing.expect_value(t, spec.argv[1], "-l")
 }
 

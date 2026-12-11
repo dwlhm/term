@@ -8,7 +8,8 @@ import "core:strings"
 import "core:time"
 import decimal "../../../packages/decimal"
 import api "../../features/session_api"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
+import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
 
 app_cli_session_send :: proc(args: []string) -> int {
@@ -54,7 +55,7 @@ _fail_exit :: proc(err: plat_ipc.Error) -> int {
 		fmt.eprintln("termctl: the session core went away")
 		return EXIT_USAGE
 	}
-	fmt.eprintfln("term: %s", proto.error_text(err))
+	fmt.eprintfln("term: %s", rt.error_text(err))
 	#partial switch err.kind {
 	case .Failed:
 		switch proto.Fail_Code(err.code) {

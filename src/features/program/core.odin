@@ -8,7 +8,8 @@ package feature_program
 import "core:fmt"
 import "core:strings"
 import "core:sys/posix"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
+import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 
 core_start :: proc(pg: ^Program, kind: u8, body: []u8, push: Push_Value, start := false) -> (Op, string) {
@@ -20,7 +21,7 @@ core_start :: proc(pg: ^Program, kind: u8, body: []u8, push: Push_Value, start :
 
 core_link :: proc(pg: ^Program, start := false) -> string {
 	if pg.core_open do return ""
-	if err := proto.session_open(&pg.core, .Cli, start); err.kind != .None {
+	if err := rt.session_open(&pg.core, .Cli, start); err.kind != .None {
 		if err.kind == .No_Server do return "no session core is running (termctl new starts one)"
 		return fmt.tprintf("cannot reach the session core: %s", ipc.error_message(err))
 	}

@@ -5,7 +5,7 @@ package feature_session_core
 // came, until it falls behind and is closed. The size owner is the most
 // recently active attachment that is not observing.
 
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import session "../session"
 import terminal "../../../packages/vt"
@@ -171,7 +171,7 @@ core_attach_input :: proc(c: ^Core, f: ipc.Stream_Input) {
 		// program, and telling it is not activity (it does not lead).
 		theme, ok := proto.dec_theme(&r)
 		if !ok do return
-		a.theme = theme
+		a.theme = pal.Palette{foreground = theme.foreground, background = theme.background, cursor = theme.cursor, palette = theme.palette}
 		core_apply_theme(c, s, core_size_leader(s))
 	case ipc.STREAM_CLOSE:
 		core_detach(c, s, a, false)

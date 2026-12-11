@@ -7,8 +7,7 @@ import "core:strings"
 import terminal "../../../packages/vt"
 import grid "../../../packages/vt/grid"
 import ie "../../../packages/vt/input_encode"
-import proto "../session_proto"
-
+import proto "../../../packages/session_wire"
 // _stitch_reply answers the read with the stitched history and the screen the
 // read started on (the view has scrolled away and comes back to it).
 @(private)

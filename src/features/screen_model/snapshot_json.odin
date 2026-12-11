@@ -5,8 +5,7 @@ package feature_screen_model
 
 import "core:encoding/json"
 import "core:os"
-import proto "../session_proto"
-
+import proto "../../../packages/session_wire"
 snapshot_load :: proc(path: string, allocator := context.allocator) -> (snap: proto.Snapshot, ok: bool) {
 	data, err := os.read_entire_file(path, allocator)
 	if err != nil do return

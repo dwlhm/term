@@ -6,7 +6,7 @@ package state_sync_tests
 
 import "core:strings"
 import "core:testing"
-import proto "../../../src/features/session_proto"
+import proto "../../session_wire"
 import ss ".."
 
 // Norm_Style: one cell's attributes, the way both views can say them.

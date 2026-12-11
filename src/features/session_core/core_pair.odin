@@ -8,7 +8,7 @@ package feature_session_core
 import "core:crypto"
 import "core:time"
 import e2e "../../features/e2e"
-import proto "../session_proto"
+import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 
 PAIR_TIMEOUT_NS :: i64(120) * i64(time.Second)

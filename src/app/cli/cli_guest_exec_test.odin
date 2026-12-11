@@ -8,7 +8,7 @@ import "core:strings"
 import "core:sys/posix"
 import "core:testing"
 import "core:time"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
 import auth "../../platform/osauth"
 
 Guest_Capture :: struct {

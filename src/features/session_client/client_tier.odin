@@ -11,12 +11,11 @@ import "core:sys/posix"
 import history_feat "../history"
 import holder_feat "../holder"
 import core_feat "../session_core"
-import proto "../session_proto"
-
+import rt "../session_runtime"
 // client_tier_main is the tier entry of a real binary's main: it registers the
 // binary as a tier dispatcher (so it may self-exec tiers) and dispatches.
 client_tier_main :: proc(args: []string) -> (handled: bool, code: int) {
-	proto.register_tier_dispatcher()
+	rt.register_tier_dispatcher()
 	return client_tier_dispatch(args)
 }
 
@@ -24,21 +23,21 @@ client_tier_main :: proc(args: []string) -> (handled: bool, code: int) {
 // or `libexec/term/history` based on args[0] (no window, no SDL). handled = false for every other call.
 client_tier_dispatch :: proc(args: []string) -> (handled: bool, code: int) {
 	if len(args) == 0 do return false, 0
-	if _argv0_is(args[0], proto.TIER_HOLDER_ARGV0) {
+	if _argv0_is(args[0], rt.TIER_HOLDER_ARGV0) {
 		if len(args) != 2 {
 			fmt.eprintln("usage: libexec/term/holder <socket>")
 			return true, 2
 		}
 		return true, holder_feat.holder_run(args[1])
 	}
-	if _argv0_is(args[0], proto.TIER_CORE_ARGV0) {
+	if _argv0_is(args[0], rt.TIER_CORE_ARGV0) {
 		if len(args) != 1 {
 			fmt.eprintln("usage: libexec/term/core")
 			return true, 2
 		}
 		return true, core_feat.core_run()
 	}
-	if _argv0_is(args[0], proto.TIER_HISTORY_ARGV0) {
+	if _argv0_is(args[0], rt.TIER_HISTORY_ARGV0) {
 		if len(args) != 1 {
 			fmt.eprintln("usage: libexec/term/history")
 			return true, 2
@@ -60,8 +59,8 @@ _argv0_is :: proc(argv0, suffix: string) -> bool {
 // sessions, and its tiers end with it, however it ends (SESSION_OWNED_ENV).
 client_use_private_session :: proc() -> bool {
 	buf, name_buf, path_buf: [256]u8
-	dir, err := proto.session_dir(buf[:])
+	dir, err := rt.session_dir(buf[:])
 	if err.kind != .None do return false
-	path, ok := proto.session_path(path_buf[:], dir, fmt.bprintf(name_buf[:], "s%d", int(posix.getpid())))
-	return ok && os.set_env(proto.SESSION_DIR_ENV, path) == nil && os.set_env(proto.SESSION_OWNED_ENV, "1") == nil
+	path, ok := rt.session_path(path_buf[:], dir, fmt.bprintf(name_buf[:], "s%d", int(posix.getpid())))
+	return ok && os.set_env(rt.SESSION_DIR_ENV, path) == nil && os.set_env(rt.SESSION_OWNED_ENV, "1") == nil
 }

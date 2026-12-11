@@ -4,8 +4,7 @@ import "base:runtime"
 import "core:encoding/json"
 import "core:fmt"
 import "core:strings"
-import proto "../session_proto"
-
+import proto "../../../packages/session_wire"
 Contract_Json_Allow :: struct {
 	sessions: string     `json:"sessions,omitempty"`,
 	max:      Maybe(u32) `json:"max,omitempty"`,

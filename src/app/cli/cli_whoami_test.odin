@@ -4,18 +4,17 @@ package cli
 
 import "core:os"
 import "core:testing"
-import proto "../../features/session_proto"
-
+import rt "../../features/session_runtime"
 @(test)
 test_W2_whoami_outside_term_fails :: proc(t: ^testing.T) {
 	// Unset TERM_SESSION_ID
-	orig := os.get_env(proto.SESSION_ID_ENV, context.temp_allocator)
+	orig := os.get_env(rt.SESSION_ID_ENV, context.temp_allocator)
 	defer {
 		if len(orig) > 0 {
-			os.set_env(proto.SESSION_ID_ENV, orig)
+			os.set_env(rt.SESSION_ID_ENV, orig)
 		}
 	}
-	os.unset_env(proto.SESSION_ID_ENV)
+	os.unset_env(rt.SESSION_ID_ENV)
 
 	code := _agent_whoami(nil)
 	testing.expect_value(t, code, 1)
@@ -23,22 +22,22 @@ test_W2_whoami_outside_term_fails :: proc(t: ^testing.T) {
 
 @(test)
 test_W3_whoami_bogus_env_rejected :: proc(t: ^testing.T) {
-	orig := os.get_env(proto.SESSION_ID_ENV, context.temp_allocator)
+	orig := os.get_env(rt.SESSION_ID_ENV, context.temp_allocator)
 	defer {
 		if len(orig) > 0 {
-			os.set_env(proto.SESSION_ID_ENV, orig)
+			os.set_env(rt.SESSION_ID_ENV, orig)
 		} else {
-			os.unset_env(proto.SESSION_ID_ENV)
+			os.unset_env(rt.SESSION_ID_ENV)
 		}
 	}
 
 	// Non-numeric id
-	os.set_env(proto.SESSION_ID_ENV, "bogus")
+	os.set_env(rt.SESSION_ID_ENV, "bogus")
 	code := _agent_whoami(nil)
 	testing.expect_value(t, code, 1)
 
 	// Negative id
-	os.set_env(proto.SESSION_ID_ENV, "-1")
+	os.set_env(rt.SESSION_ID_ENV, "-1")
 	code = _agent_whoami(nil)
 	testing.expect_value(t, code, 1)
 }

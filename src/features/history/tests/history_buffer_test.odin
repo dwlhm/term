@@ -8,8 +8,7 @@ import "core:fmt"
 import "core:mem"
 import "core:testing"
 import hist ".."
-import proto "../../session_proto"
-
+import proto "../../../../packages/session_wire"
 @(test)
 test_partial_allocations_do_not_grow_with_its_lines :: proc(t: ^testing.T) {
 	track: mem.Tracking_Allocator

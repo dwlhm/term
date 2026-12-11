@@ -10,7 +10,8 @@ import "core:os"
 import "core:slice"
 import "core:time"
 import api "../../features/session_api"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
+import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
 
 
@@ -108,13 +109,13 @@ _agent_target :: proc(args: []string) -> (ref: string, rest: []string, ok: bool)
 
 // app_agent_self_id is the session this process runs in ($TERM_SESSION_ID).
 app_agent_self_id :: proc() -> (u32, bool) {
-	return api.api_parse_id(os.get_env(proto.SESSION_ID_ENV, context.temp_allocator))
+	return api.api_parse_id(os.get_env(rt.SESSION_ID_ENV, context.temp_allocator))
 }
 
 @(private = "file")
 _agent_verify_session :: proc(id: u32) -> int {
 	c: plat_ipc.Client
-	if err := proto.session_open(&c, .Cli, false); err.kind != .None {
+	if err := rt.session_open(&c, .Cli, false); err.kind != .None {
 		if err.kind == .No_Server {
 			fmt.eprintln("no term session is running")
 			return EXIT_USAGE
@@ -171,7 +172,7 @@ _agent_kill :: proc(id: u32, args: []string) -> int {
 // app_agent_open connects c to the session core (start: a new session may
 // start one). 0, or the exit code with the reason printed.
 app_agent_open :: proc(c: ^plat_ipc.Client, start: bool) -> int {
-	return app_fail(proto.session_open(c, .Cli, start))
+	return app_fail(rt.session_open(c, .Cli, start))
 }
 
 // app_agent_call opens a connection, sends one request and closes; the
@@ -213,7 +214,7 @@ app_fail :: proc(err: plat_ipc.Error) -> int {
 	case .None:        return EXIT_OK
 	case .Interrupted: return EXIT_INTERRUPTED
 	}
-	fmt.eprintfln("term: %s", proto.error_text(err))
+	fmt.eprintfln("term: %s", rt.error_text(err))
 	#partial switch err.kind {
 	case .No_Server:
 		return EXIT_USAGE

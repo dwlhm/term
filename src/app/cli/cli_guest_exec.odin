@@ -9,7 +9,8 @@ import "core:fmt"
 import "core:strings"
 import "core:sys/posix"
 import pi "../../platform/procinfo"
-import proto "../../features/session_proto"
+import proto "../../../packages/session_wire"
+import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
 import auth "../../platform/osauth"
 
@@ -140,7 +141,7 @@ _guest_core_register :: proc(pid: i32, start_ns: i64, name: string, c: proto.Con
 	w := plat_ipc.wire_writer(buf[:])
 	proto.enc_guest_start(&w, {pid = u32(pid), start_ns = start_ns, name = name, contract = c, auth = method})
 	_, err := plat_ipc.client_call(&conn, proto.MSG_GUEST_START, plat_ipc.wire_bytes_written(&w))
-	if err.kind != .None do return _guest_error_code(err), proto.error_text(err)
+	if err.kind != .None do return _guest_error_code(err), rt.error_text(err)
 	return 0, ""
 }
 

@@ -1,7 +1,6 @@
 package feature_session_core
 
-import proto "../session_proto"
-
+import proto "../../../packages/session_wire"
 // core_block_command extracts the command of the active running block, if any.
 // Returns empty string if idle, in alt screen, or not an OSC 133 block.
 // The result is sanitized up to 256 bytes UTF-8 without control characters.

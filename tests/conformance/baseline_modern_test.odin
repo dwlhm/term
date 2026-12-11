@@ -23,7 +23,7 @@ import cell "../../packages/vt/cell"
 import extension "../../packages/vt/extension"
 import ie "../../packages/vt/input_encode"
 import parser "../../packages/vt/parser"
-import proto "../../src/features/session_proto"
+import proto "../../packages/session_wire"
 import core "../../src/features/session_core"
 import session "../../src/features/session"
 import wire "../../packages/state_sync/wire"
@@ -100,7 +100,7 @@ push_frame :: proc(c: ^Ctx, seq: u64, top: i64) {
 	_, _ = session.session_drain(c.sess)
 }
 
-// named_key types the key termctl names `name` (session_proto.parse_key, as
+// named_key types the key termctl names `name` (session_wire.parse_key, as
 // `termctl send --key` does) through the core's encoder, for the modes of p
 // (nil: c's session); "" when the program did not ask for it.
 named_key :: proc(c: ^Ctx, name: string, p: ^parser.Parser = nil, kind: ie.Key_Event_Kind = .Press) -> string {

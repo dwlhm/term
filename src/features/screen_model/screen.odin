@@ -7,8 +7,7 @@ package feature_screen_model
 import "core:strings"
 import "core:unicode/utf8"
 import uw "../../../packages/vt/unicode_width"
-import proto "../session_proto"
-
+import proto "../../../packages/session_wire"
 Screen_Cell :: struct {
 	ch:    rune, // first rune of the cell's cluster; ' ' for an empty cell
 	cont:  bool, // the right half of a wide character

@@ -3,8 +3,7 @@ package feature_history_tests
 import "core:mem"
 import "core:testing"
 import hist ".."
-import proto "../../session_proto"
-
+import proto "../../../../packages/session_wire"
 @(test)
 test_limits_drop_oldest :: proc(t: ^testing.T) {
 	store: hist.History_Store
