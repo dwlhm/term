@@ -91,22 +91,33 @@ elements :: proc(s: ^Session, allocator: runtime.Allocator) -> []el.Element {
 }
 
 // element_refs numbers each element (@eN): one already handed out for its
-// role and label keeps its number, a new one takes the next and is kept.
+// role and label keeps its number, a new one takes the next and is kept;
+// past ELEMENT_REFS_MAX the ref seen longest ago is forgotten (law H5).
 element_refs :: proc(s: ^Session, elements: []el.Element, allocator: runtime.Allocator) -> []u32 {
 	if s.next_ref == 0 do s.next_ref = 1
 	ids := make([]u32, len(elements), allocator)
 	for e, i in elements {
 		label := e.name if len(e.name) > 0 else e.text
-		for r in s.refs do if r.role == u8(e.role) && r.text == label {
-			ids[i] = r.id
+		for &r in s.refs do if r.role == u8(e.role) && r.text == label {
+			ids[i], r.seen = r.id, s.gen
 			break
 		}
 		if ids[i] != 0 do continue
+		if len(s.refs) >= ELEMENT_REFS_MAX do _forget_stalest_ref(s)
 		ids[i] = s.next_ref
 		s.next_ref += 1
-		append(&s.refs, Element_Ref{id = ids[i], role = u8(e.role), text = strings.clone(label, s.refs.allocator)})
+		append(&s.refs, Element_Ref{id = ids[i], role = u8(e.role), text = strings.clone(label, s.refs.allocator), seen = s.gen})
 	}
 	return ids
+}
+
+// _forget_stalest_ref drops the ref seen on a screen longest ago.
+@(private = "file")
+_forget_stalest_ref :: proc(s: ^Session) {
+	stalest := 0
+	for r, i in s.refs do if r.seen < s.refs[stalest].seen do stalest = i
+	delete(s.refs[stalest].text, s.refs.allocator)
+	unordered_remove(&s.refs, stalest)
 }
 
 element_ref :: proc(s: ^Session, id: u32) -> ^Element_Ref {

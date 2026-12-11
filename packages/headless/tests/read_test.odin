@@ -69,7 +69,7 @@ test_H1_reads_change_nothing_but_refs :: proc(t: ^testing.T) {
 	}
 	testing.expect_value(t, _fingerprint(s), before)
 	refs_after := len(s.refs)
-	testing.expect(t, refs_after >= refs_before, "refs are only added")
+	testing.expect(t, refs_after >= refs_before && refs_after <= hl.ELEMENT_REFS_MAX, "refs are only added, up to ELEMENT_REFS_MAX")
 	// The same screen numbers its elements the same way again.
 	els := hl.elements(s, context.temp_allocator)
 	_ = hl.element_refs(s, els, context.temp_allocator)

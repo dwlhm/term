@@ -30,12 +30,19 @@ Process_Info :: struct {
 }
 
 // Element_Ref: an @eN handed out for an element, kept by role and label so
-// the same element keeps its number across reads (spec 4.6).
+// the same element keeps its number across reads (spec 4.6). A session keeps
+// at most ELEMENT_REFS_MAX: past that, the one not seen on a screen for the
+// longest is forgotten (its number is never handed out again).
 Element_Ref :: struct {
 	id:   u32,
 	role: u8,
 	text: string, // owned (the session's allocator)
+	seen: u64,    // the screen generation it was last on
 }
+
+// ELEMENT_REFS_MAX: the refs one session keeps (law H5); more than the
+// elements one screen shows in practice.
+ELEMENT_REFS_MAX :: 1024
 
 Session :: struct {
 	using model:       Terminal_Model,
