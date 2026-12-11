@@ -21,7 +21,7 @@ core_session_find :: proc(c: ^Core, id: u32) -> ^Core_Session {
 _session_new :: proc(c: ^Core, id: u32, holder: int, size: proto.Size_Msg) -> ^Core_Session {
 	for &s in c.sessions {
 		if s.used do continue
-		s = {used = true, id = id, holder = holder, started_unix = (c.clock.unix_ns / i64(time.Second)), output_ns = c.clock.mono_ns, size = size}
+		s = {used = true, id = id, holder = holder, started_unix = (c.clock.unix_ns / i64(time.Second)), size = size}
 		pixel_cache_init(&s.px_cache)
 		core_block_init(&s.block, context.allocator)
 		s.link = {core = c, id = id}
@@ -32,6 +32,7 @@ _session_new :: proc(c: ^Core, id: u32, holder: int, size: proto.Size_Msg) -> ^C
 			on_clear = core_link_on_clear, on_alt_screen = core_link_on_alt_screen,
 			on_retire_row = core_link_on_retire_row, write = _link_write, user = &s.link,
 		}, vt_media.loader(), context.allocator)
+		s.sess.output_ns = c.clock.mono_ns
 		c.next_id = max(c.next_id, id + 1)
 		return &s
 	}
@@ -147,6 +148,7 @@ core_session_adopt_tail :: proc(c: ^Core, s: ^Core_Session, tail: []u8) {
 }
 
 core_session_output :: proc(c: ^Core, s: ^Core_Session, bytes: []u8) {
+	core_waits_before_input(c, s)
 	clear(&c.replies)
 	_feed(c, s, bytes)
 	_ = terminal.terminal_consume_damage(&s.sess.term)
@@ -160,19 +162,11 @@ core_session_output :: proc(c: ^Core, s: ^Core_Session, bytes: []u8) {
 		for &a in s.attaches do if a.used do core_attach_push(c, s, &a, bytes)
 	}
 	// A command starting or ending prints something: look at the foreground once it settles.
-	s.output_ns = c.clock.mono_ns
-	s.sess.gen += 1
-	s.settle_due_ns = s.output_ns + CORE_SETTLE_MS * 1_000_000
-	core_state_schedule_settle(s, s.output_ns)
-	edges := core_shell_edges(s)
-	if edges.prompted || s.sess.term.parser.prompt_state == .Prompt {
-		s.sess.prompt_gen = s.sess.gen
-	}
-	if u8(s.sess.program_status.state) != s.last_status_state {
-		s.last_status_state = u8(s.sess.program_status.state)
-		s.sess.status_gen = s.sess.gen
-	}
-	core_watch_output(c, s, edges)
+	edges := hl.session_printed(s.sess, c.clock.mono_ns)
+	s.settle_due_ns = s.sess.output_ns + CORE_SETTLE_MS * 1_000_000
+	core_state_schedule_settle(s, s.sess.output_ns)
+	hl.waits_output(&c.waits, s.sess, edges, c.clock.mono_ns, core_reading(s), &c.wait_out)
+	core_waits_answer(c)
 	core_row_changed(c, s)
 }
 
@@ -196,6 +190,7 @@ core_session_spawned :: proc(c: ^Core, s: ^Core_Session, pid: i32, started_unix:
 
 core_session_exited :: proc(c: ^Core, s: ^Core_Session, exit: proto.Exit_Msg, reason: string) {
 	if hl.session_exited(s.sess) do return
+	core_waits_before_input(c, s)
 	s.sess.exit = exit
 	core_pair_cancel(c, s)
 	core_state_on_exit(c, s)
@@ -206,7 +201,8 @@ core_session_exited :: proc(c: ^Core, s: ^Core_Session, exit: proto.Exit_Msg, re
 		else do ipc.server_stream_finish(&c.srv, a.peer, a.channel)
 		a = {}
 	}
-	core_watch_trigger(c, s, .Exit)
+	hl.waits_exited(&c.waits, s.sess, &c.wait_out)
+	core_waits_answer(c)
 	core_lease_session_ended(c, s, false)
 	core_broadcast_row(c, s)
 }
@@ -228,7 +224,9 @@ core_session_kill :: proc(c: ^Core, s: ^Core_Session) {
 	core_stitch_abort(c, s)
 	for &a in s.attaches do if a.used do ipc.server_stream_close(&c.srv, a.peer, a.channel, "killed")
 	id := s.id
-	core_watch_target_gone(c, s)
+	core_waits_before_input(c, s)
+	hl.waits_session_gone(&c.waits, id, &c.wait_out)
+	core_waits_answer(c)
 	core_lease_session_ended(c, s, true)
 	// Told while s still names its owner and name, which a grant may match by.
 	b := _i32_bytes(i32(id))

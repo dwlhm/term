@@ -1,101 +1,122 @@
 package feature_session_core
 
-// MSG_SETTLE: wait until a session's screen moved past a generation and its
-// program went quiet, or it exited. Event-driven: output only moves the next
-// wake-up, the loop checks waits once per round.
+// MSG_SETTLE and MSG_WATCH (packages/headless/wait.odin keeps the waits):
+// the core opens them, steps them at the times law H4 asks for (core_waits_due
+// each round, core_waits_before_input ahead of a session's output or exit),
+// and answers each one's request.
 
+import "core:time"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import codec "../../../packages/ipc/codec"
 import hl "../../../packages/headless"
 
-CORE_MAX_SETTLES :: 32
-
-Core_Settle :: struct {
-	used:       bool,
-	sess_id:    u32,
-	req:        ipc.Request,
-	since:      u64,
-	quiet_ns:   i64,
-	due_ns:     i64, // 0 = no deadline
+// Core_Wait_Req: the request an open wait answers.
+Core_Wait_Req :: struct {
+	ticket: hl.Ticket, // hl.NO_TICKET = a free slot
+	req:    ipc.Request,
 }
 
 core_viewer_settle :: proc(c: ^Core, req: ^ipc.Request) {
 	m: proto.Settle_Request
 	if !ipc.request_decode(req, &m, proto.dec_settle_req) do return
-	if _target(c, req, m.id, false) == nil do return
-	w := Core_Settle{
-		used = true, sess_id = m.id, req = req^,
-		since = m.since, quiet_ns = i64(m.quiet_ms) * 1_000_000,
-		due_ns = (c.clock.mono_ns + i64(m.timeout_ms) * 1_000_000) if m.timeout_ms > 0 else 0,
-	}
-	if _settle_try(c, &w, c.clock.mono_ns) do return
-	for &slot in c.settles {
-		if slot.used do continue
-		slot = w
-		return
-	}
-	core_viewer_fail(c, req, .Busy, "too many settle waits")
+	s := _target(c, req, m.id, false)
+	if s == nil do return
+	now := c.clock.mono_ns
+	cond := hl.Settle_Cond{since = m.since, quiet_ns = _ms_ns(m.quiet_ms)}
+	t, err := hl.wait_settle(&c.waits, s.sess, core_client_of(c, req.peer), cond, _ms_ns(m.timeout_ms), now, core_reading(s), &c.wait_out)
+	_wait_opened(c, req, t, err, "too many settle waits")
 }
 
-// core_settles_due answers the waits that settled, ended or timed out.
-core_settles_due :: proc(c: ^Core, now: i64) {
-	for &w in c.settles {
-		if w.used && _settle_try(c, &w, now) do w = {}
-	}
+// core_viewer_watch answers on the next shell-integration edge (OSC 133) or
+// exit: at once when it already happened (exit, or a command finished after
+// since).
+core_viewer_watch :: proc(c: ^Core, req: ^ipc.Request) {
+	m: proto.Watch_Request
+	if !ipc.request_decode(req, &m, proto.dec_watch_req) do return
+	s := _target(c, req, m.id, false)
+	if s == nil do return
+	t, err := hl.wait_watch(&c.waits, s.sess, core_client_of(c, req.peer), {events = m.events}, m.has_since, m.since, _ms_ns(m.timeout_ms), c.clock.mono_ns, &c.wait_out)
+	_wait_opened(c, req, t, err, "too many active watchers")
 }
 
-// core_settles_next_ns: when the loop must look again (-1 = only on output).
-core_settles_next_ns :: proc(c: ^Core) -> (due: i64) {
-	due = -1
-	for &w in c.settles {
-		if !w.used do continue
-		if w.due_ns > 0 do due = _earliest_ns(due, w.due_ns)
-		// A stitch wakes the loop on its own; the wait is checked when it ends.
-		s := core_session_find(c, w.sess_id)
-		if s != nil && s.sess.gen > w.since && (s.stitch == nil || !s.stitch.active) {
-			due = _earliest_ns(due, s.output_ns + w.quiet_ns)
+// core_reading: a read scrolls s, so its screen is not the program's.
+core_reading :: proc(s: ^Core_Session) -> bool {
+	return s.stitch != nil && s.stitch.active
+}
+
+// core_waits_due judges every session's waits at the round's time.
+core_waits_due :: proc(c: ^Core, now: i64) {
+	for &s in c.sessions do if s.used do hl.waits_due(&c.waits, s.sess, now, core_reading(&s), &c.wait_out)
+	core_waits_answer(c)
+}
+
+// core_waits_before_input judges s's waits that are due before output or an
+// exit of the same instant changes it (law H4).
+core_waits_before_input :: proc(c: ^Core, s: ^Core_Session) {
+	hl.waits_due(&c.waits, s.sess, c.clock.mono_ns, core_reading(s), &c.wait_out)
+	core_waits_answer(c)
+}
+
+// core_waits_cancel_viewer drops a disconnected viewer's waits.
+core_waits_cancel_viewer :: proc(c: ^Core, peer: ipc.Peer, client: hl.Client_Id) {
+	hl.waits_client_gone(&c.waits, client)
+	for &r in c.wait_reqs do if r.ticket != hl.NO_TICKET && r.req.peer == peer do r = {}
+}
+
+// core_waits_answer sends every answer the waits produced: a result only
+// while the client may still observe the session (core_wait_allowed).
+core_waits_answer :: proc(c: ^Core) {
+	defer clear(&c.wait_out)
+	for a in c.wait_out {
+		r := _wait_req(c, a.ticket)
+		if r == nil do continue
+		req := r.req
+		r^ = {}
+		switch res in a.result {
+		case hl.Wait_Fail:
+			core_viewer_fail(c, &req, res.code, res.reason)
+		case proto.Settle_Result:
+			if s := core_session_find(c, a.session); s != nil && core_wait_allowed(c, &req, .Observe, s) {
+				w := codec.wire_writer(c.msg)
+				proto.enc_settle_result(&w, res)
+				ipc.reply(&c.srv, req, codec.wire_bytes_written(&w))
+			}
+		case proto.Watch_Result:
+			if s := core_session_find(c, a.session); s != nil && core_wait_allowed(c, &req, .Observe, s) {
+				w := codec.wire_writer(c.msg)
+				proto.enc_watch_result(&w, res)
+				ipc.reply(&c.srv, req, codec.wire_bytes_written(&w))
+			}
 		}
 	}
-	return
 }
 
-// core_settles_cancel_viewer drops a disconnected viewer's waits.
-core_settles_cancel_viewer :: proc(c: ^Core, peer: ipc.Peer) {
-	for &w in c.settles do if w.used && w.req.peer == peer do w = {}
-}
-
-// _settle_try answers w when it is done; false = keep waiting.
+// _wait_opened keeps req for the wait hl opened (answering it when the wait
+// was answered at once), or answers why none was (full: when that kind of
+// wait is at its limit).
 @(private = "file")
-_settle_try :: proc(c: ^Core, w: ^Core_Settle, now: i64) -> bool {
-	s := core_session_find(c, w.sess_id)
-	switch {
-	case s == nil:
-		_settle_fail(c, w, .Not_Found, "session was removed")
-	case hl.session_exited(s.sess):
-		_settle_answer(c, w, s)
-	case s.sess.gen > w.since && now - s.output_ns >= w.quiet_ns && (s.stitch == nil || !s.stitch.active):
-		_settle_answer(c, w, s)
-	case w.due_ns > 0 && now >= w.due_ns:
-		_settle_fail(c, w, .Timeout, "the screen did not settle in time")
-	case:
-		return false
+_wait_opened :: proc(c: ^Core, req: ^ipc.Request, t: hl.Ticket, err: hl.Wait_Error, full: string) {
+	switch err {
+	case .None:
+		for &r in c.wait_reqs {
+			if r.ticket != hl.NO_TICKET do continue
+			r = {ticket = t, req = req^}
+			break
+		}
+		core_waits_answer(c)
+	case .No_Event:
+		core_viewer_fail(c, req, .Bad_Request, "a watch needs an event")
+	case .Full:
+		core_viewer_fail(c, req, .Busy, full)
 	}
-	return true
 }
 
 @(private = "file")
-_settle_answer :: proc(c: ^Core, w: ^Core_Settle, s: ^Core_Session) {
-	if !core_wait_allowed(c, &w.req, .Observe, s) do return
-	msg := codec.wire_writer(c.msg)
-	proto.enc_settle_result(&msg, {id = s.id, gen = s.sess.gen, exited = hl.session_exited(s.sess), exit_code = i32(hl.session_exit_code(s.sess))})
-	ipc.reply(&c.srv, w.req, codec.wire_bytes_written(&msg))
+_wait_req :: proc(c: ^Core, t: hl.Ticket) -> ^Core_Wait_Req {
+	for &r in c.wait_reqs do if r.ticket == t do return &r
+	return nil
 }
 
 @(private = "file")
-_settle_fail :: proc(c: ^Core, w: ^Core_Settle, code: proto.Fail_Code, reason: string) {
-	core_viewer_fail(c, &w.req, code, reason)
-}
-
-@(private = "file")
-_earliest_ns :: proc(a, b: i64) -> i64 { return b if a < 0 || b < a else a }
+_ms_ns :: proc(ms: u32) -> i64 { return i64(ms) * i64(time.Millisecond) }

@@ -38,19 +38,23 @@ Element_Ref :: struct {
 }
 
 Session :: struct {
-	using model: Terminal_Model,
-	info:        Process_Info,
-	exit:        Maybe(proto.Exit_Msg), // set once, when its program ended
-	sm:          Session_SM,
-	gen:         u64, // screen generation: +1 per output or resize
-	input_gen:   u64, // gen when input last went in
-	prompt_gen:  u64, // gen when an OSC 133 prompt last appeared
-	status_gen:  u64, // gen when the OSC 7501 status last changed
-	refs:        [dynamic]Element_Ref,
-	lease:       Lease, // a client holding its input (lease.odin)
-	next_ref:    u32, // the next @eN (0 = none handed out yet: starts at 1)
-	command_buf: [COMMAND_MAX]u8,
-	command_len: int,
+	using model:       Terminal_Model,
+	info:              Process_Info,
+	exit:              Maybe(proto.Exit_Msg), // set once, when its program ended
+	sm:                Session_SM,
+	gen:               u64, // screen generation: +1 per output or resize
+	input_gen:         u64, // gen when input last went in
+	prompt_gen:        u64, // gen when an OSC 133 prompt last appeared
+	status_gen:        u64, // gen when the OSC 7501 status last changed
+	output_ns:         i64, // when its program last printed (or the session began): a settle's clock
+	last_prompt_state: proto.Prompt_State, // the OSC 133 state the last edges were read at
+	last_cmd_seq:      u32,
+	last_status:       vt_ext.Program_State, // the OSC 7501 state status_gen was stamped at
+	refs:              [dynamic]Element_Ref,
+	lease:             Lease, // a client holding its input (lease.odin)
+	next_ref:          u32, // the next @eN (0 = none handed out yet: starts at 1)
+	command_buf:       [COMMAND_MAX]u8,
+	command_len:       int,
 }
 
 // session_init: a session with a model of size, in its first state (FM-2

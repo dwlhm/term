@@ -30,7 +30,7 @@ What it does not cover: list lengths past 3 entries, and the bound a kept
 contract must stay within (`contract_keep` refuses lists longer than
 `NARROW_MAX_SESSIONS`; `session_proto/tests/bound_test.odin` checks that).
 
-## `headless/`: the lease law H3 (explicit-state)
+## `headless/`: the lease law H3 and the wait law H4 (explicit-state)
 
 `make formal-headless` (Python only) enumerates every state reachable in 8
 steps from connections opening, leasing, releasing, sending, closing, the
@@ -49,3 +49,24 @@ code itself, every sequence of 5 steps by two clients.
 What it does not cover: more than 3 connections, ids past 2^32 joins
 (`next_client` wraps), and the holder side (what reaches the PTY: law H2,
 `packages/headless/tests/send_test.odin`).
+
+### `headless/wait.py`: H4
+
+Every timeline of up to two outputs (and an exit, for WATCH), quiet 0..2 and
+deadline 1..6, run under every schedule of up to two extra ticks and under
+the schedule `waits_next_due` asks for, over a transliteration of
+`packages/headless/wait.odin` and of the order term-core steps it in
+(`core_waits_before_input` ahead of output and exit, `core_waits_due` each
+round).
+
+| Check | Property | Mutant that must break it |
+|---|---|---|
+| H4a | every schedule gives the same answer | `settle_from_now` (a settle judged at the tick, not at its quiet instant) |
+| H4b | the waits' own schedule answers at the instant the answer is due | `deadline_late` (`now > due`), `next_no_settle` (`waits_next_due` ignores the quiet instant) |
+| H4c | the answer is the reference one | `input_first` (output applied before due waits are judged) |
+
+`packages/headless/tests/wait_test.odin` runs the same enumeration against
+the code; `src/features/session_core/tests/wait_order_test.odin` checks the
+core's order. What it does not cover: more than two outputs, a read that
+scrolls the session (`reading`; the core runs `waits_due` in the round a
+read ends), and more than one wait at a time.

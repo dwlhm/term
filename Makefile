@@ -432,9 +432,10 @@ formal:
 	@command -v z3 >/dev/null || { echo "make formal: z3 not found on PATH (add z3 to the devshell)"; exit 1; }
 	python3 -I formal/contract/contract.py
 
-# Law H3 (lease) by enumerating every reachable state (formal/README.md).
+# Laws H3 (lease) and H4 (wait) by enumeration (formal/README.md).
 formal-headless:
 	python3 -I formal/headless/lease.py
+	python3 -I formal/headless/wait.py
 
 check: $(LUA_LIB)
 	$(ODIN) check src/cmd/termd $(CHECK_FLAGS)

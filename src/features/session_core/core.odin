@@ -80,10 +80,6 @@ Core_Session :: struct {
 	link:              Core_Link,
 	stitch:            ^Stitch_State, // nil until a read asks for alt-screen history
 	attaches:          [CORE_MAX_ATTACH]Core_Attach,
-	last_prompt_state: proto.Prompt_State,
-	last_status_state: u8,
-	last_cmd_seq:      u32,
-	output_ns:         i64, // when its program last printed (or the session began)
 	last_sigint_ns:    i64, // last SIGINT sent (cancel throttle C7)
 	pair:              Core_Pairing, // one in-flight E2E pairing (core_pair.odin)
 	name_buf:          [CORE_SESSION_NAME_MAX]u8,
@@ -136,8 +132,9 @@ Core :: struct {
 	state_dirty: bool, // grants.state is behind: written at the end of the round
 	state_buf:   []u8, // grants.state as encoded (core_grant_state.odin)
 	lists:       [CORE_MAX_LISTS]Core_List,
-	watchers:    [CORE_MAX_WATCHERS]Core_Watcher,
-	settles:     [CORE_MAX_SETTLES]Core_Settle,
+	waits:       hl.Waits, // SETTLE and WATCH (core_auto_wait.odin)
+	wait_reqs:   [hl.WAITS_MAX]Core_Wait_Req, // the request each open wait answers
+	wait_out:    [dynamic]hl.Wait_Answer, // answers of one step, sent at its end
 	replies:     [dynamic]u8,
 	paint:       [dynamic]u8,
 	text:        [dynamic]u8, // MSG_READ answer, MSG_SNAPSHOT row text
@@ -223,6 +220,7 @@ core_destroy :: proc(c: ^Core) {
 	delete(c.text)
 	delete(c.act)
 	delete(c.to_pty)
+	delete(c.wait_out)
 	delete(c.frame_out)
 	virtual.arena_destroy(&c.frame_arena)
 	delete(c.msg)

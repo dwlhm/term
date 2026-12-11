@@ -4,6 +4,7 @@ package feature_session_core
 // ipc.Links) until the nearest deadline, then serve.
 
 import ipc "../../../packages/ipc"
+import hl "../../../packages/headless"
 
 // CORE_MAX_POLL: the wake pipe, the Server's listener and its peer slots
 // (HELLO spares included), and two sources per holder Link.
@@ -20,8 +21,7 @@ _core_step :: proc(c: ^Core) {
 	core_settle_due(c, c.clock.mono_ns)
 	core_state_settle_due(c, c.clock.mono_ns)
 	core_stitch_tick(c)
-	core_watchers_due(c, c.clock.mono_ns)
-	core_settles_due(c, c.clock.mono_ns)
+	core_waits_due(c, c.clock.mono_ns)
 	core_pairing_tick(c, c.clock.mono_ns)
 	core_sync_flush(c)
 	core_state_save(c)
@@ -33,17 +33,14 @@ _core_step :: proc(c: ^Core) {
 _due_ns :: proc(c: ^Core) -> i64 {
 	due := i64(-1)
 	for &l in c.lists do if l.used do due = _earliest(due, l.due_ns)
-	for &w in c.watchers {
-		if w.used && w.due_ns > 0 do due = _earliest(due, w.due_ns)
-	}
 	for &s in c.sessions {
 		if !s.used do continue
 		if s.settle_due_ns != 0 do due = _earliest(due, s.settle_due_ns)
 		if s.state_settle_due_ns != 0 do due = _earliest(due, s.state_settle_due_ns)
 		if s.stitch != nil && s.stitch.active do due = _earliest(due, core_stitch_due_ns(&s))
 		if s.pair.used do due = _earliest(due, s.pair.due_ns)
+		if next := hl.waits_next_due(&c.waits, s.sess, core_reading(&s)); next >= 0 do due = _earliest(due, next)
 	}
-	if settle := core_settles_next_ns(c); settle >= 0 do due = _earliest(due, settle)
 	if c.empty_since > 0 do due = _earliest(due, c.empty_since + c.grace_ns)
 	return due
 }

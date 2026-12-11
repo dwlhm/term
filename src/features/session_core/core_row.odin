@@ -32,7 +32,7 @@ core_row_get :: proc(c: ^Core, s: ^Core_Session, title_buf: []u8) -> proto.Sessi
 		attached        = attached,
 		pid             = u32(max(sess.info.pid, 0)),
 		elapsed_s       = u32(max(i64(0), (c.clock.unix_ns / i64(time.Second)) - s.started_unix)) if s.started_unix > 0 else 0,
-		quiet_s         = u32(max(i64(0), c.clock.mono_ns - s.output_ns) / 1_000_000_000),
+		quiet_s         = u32(max(i64(0), c.clock.mono_ns - s.sess.output_ns) / 1_000_000_000),
 		exit_code       = i32(hl.session_exit_code(s.sess)),
 		cols            = u16(sess.term.grid.col_count) if sess != nil else 0,
 		rows            = u16(sess.term.grid.row_count) if sess != nil else 0,
