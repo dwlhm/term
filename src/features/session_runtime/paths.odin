@@ -25,6 +25,9 @@ SESSION_ENV_CLEAN :: "TERM_SESSION_ENV=clean"
 
 CTL_SOCK_ENV :: "TERM_CTL_SOCK" // the control socket, used as is
 
+// HOME_ENV: the user's home, which a title shows as "~".
+HOME_ENV :: "HOME"
+
 // ctl_socket_path writes the control socket path into buf: $TERM_CTL_SOCK as
 // is (the IPC package validates its dir wherever it is used), otherwise
 // "<session_dir>/ctl.sock". The GUI a verb reaches is the one of its own

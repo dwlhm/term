@@ -36,10 +36,7 @@ Terminal_Session :: struct {
 	inbox:           Session_Inbox,
 	sync:            ^Session_Sync, // nil = the link delivers PTY bytes for term to parse
 	pixel_requests_paused: bool, // hidden viewer: drain frames, do not ask the core for pixels
-	info:            Session_Info,
-	using model:     hl.Terminal_Model, // the terminal and what the program says (packages/headless)
-	command_buf:     [proto.ROW_COMMAND_MAX]u8,
-	command_len:     int,
+	using session:   hl.Session, // the terminal, what the program says, the process (packages/headless)
 	scroll_offset:   int,
 	scroll_accum:    f32,
 	controller:          Session_Controller, // a program holding its lease
@@ -112,23 +109,6 @@ session_create :: proc(size: proto.Size_Msg, id: u32, link: Session_Link, hooks:
 	hl.model_init(&sess.model, {cols = cols, rows = rows, xpixel = xp, ypixel = yp}, id, hooks, vt_media.loader(), allocator)
 
 	return sess
-}
-
-session_is_running_job :: proc(sess: ^Terminal_Session) -> bool {
-	if sess == nil do return false
-
-	if sess.program_status.state == .Working || sess.program_status.state == .Blocked {
-		return true
-	}
-	if sess.program_status.state == .Done || sess.program_status.state == .Error {
-		return false
-	}
-
-	if sess.command_running do return true
-	if sess.in_prompt do return false
-
-	fg_name := session_process_name(sess)
-	return len(fg_name) > 0 && fg_name != "login" && !session_is_shell_process(fg_name)
 }
 
 session_destroy :: proc(sess: ^Terminal_Session) {

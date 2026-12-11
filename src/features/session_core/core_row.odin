@@ -7,7 +7,6 @@ import "core:hash"
 import "core:time"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
-import session "../session"
 import extension "../../../packages/vt/extension"
 import hl "../../../packages/headless"
 
@@ -17,10 +16,10 @@ core_row_get :: proc(c: ^Core, s: ^Core_Session, title_buf: []u8) -> proto.Sessi
 	sess := s.sess
 	attached := false
 	for &a in s.attaches do attached ||= a.used && !a.observe
-	process := session.session_process_name(sess)
+	process := hl.session_process_name(sess)
 	if len(process) == 0 && sess.program_status.app_len > 0 do process = extension.program_status_app(&sess.program_status)
 	cmd := core_block_command(s)
-	if sess != nil do session.session_set_command(sess, cmd)
+	if sess != nil do hl.session_set_command(sess, cmd)
 	p := &sess.term.parser if sess != nil else nil
 	osc7 := hl.model_cwd_path(sess)
 	return {
@@ -46,8 +45,8 @@ core_row_get :: proc(c: ^Core, s: ^Core_Session, title_buf: []u8) -> proto.Sessi
 		name            = core_session_name(s),
 		process         = process,
 		command         = cmd,
-		cwd             = osc7 if len(osc7) > 0 else session.session_process_cwd(sess),
-		title           = session.session_resolve_title(sess, title_buf, "Shell"),
+		cwd             = osc7 if len(osc7) > 0 else hl.session_process_cwd(sess),
+		title           = hl.session_resolve_title(sess, title_buf, c.home),
 		status          = extension.program_status_msg(&sess.program_status),
 		app             = extension.program_status_app(&s.sm.report),
 		kind            = extension.program_status_kind(&s.sm.report),

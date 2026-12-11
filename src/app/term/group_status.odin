@@ -9,6 +9,7 @@ import extension "../../../packages/vt/extension"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"
+import hl "../../../packages/headless"
 
 Tab_Facts :: struct {
 	status:        tabs_feat.Group_Status,
@@ -134,7 +135,7 @@ app_pane_facts :: proc(sess: ^sess_feat.Terminal_Session) -> tabs_feat.Pane_Fact
 		program_error = sess.program_status.state == .Error,
 		blocked       = sess.program_status.state == .Blocked,
 		notified      = sess.notify_unread > 0,
-		running       = sess_feat.session_is_running_job(sess),
+		running       = hl.session_is_running_job(sess),
 	}
 }
 

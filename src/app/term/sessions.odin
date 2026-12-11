@@ -60,8 +60,8 @@ _apply_row :: proc(app: ^Term_App, row: proto.Session_Row) -> bool {
 		if len(effective_cwd) == 0 && shown.info.cwd_len > 0 {
 			effective_cwd = string(shown.info.cwd_buf[:shown.info.cwd_len])
 		}
-		sess_feat.session_set_info(shown, i32(row.pid), 0, row.state != .Exit, int(row.exit_code), row.process, effective_cwd)
-		sess_feat.session_set_command(shown, row.command)
+		hl.session_set_info(shown, i32(row.pid), 0, row.state != .Exit, int(row.exit_code), row.process, effective_cwd)
+		hl.session_set_command(shown, row.command)
 		core_changed = sess_feat.session_set_core_view(shown, row)
 		if _session_in_active_tab(app, shown) {
 			shown.core_seen_seq = shown.core.finish_seq

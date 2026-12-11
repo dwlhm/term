@@ -11,8 +11,8 @@ import "core:strings"
 import ctrl_feat "../../features/control"
 import tabs_feat "../../features/tabs"
 import mux_feat "../../features/multiplexer"
-import sess_feat "../../features/session"
 import chrome_render "../../../packages/composer/chrome_gpu"
+import hl "../../../packages/headless"
 
 @(private = "file")
 _Tab_Project :: struct {
@@ -66,7 +66,7 @@ _resolve_tab_project :: proc(app: ^Term_App, tab: ^tabs_feat.Tab_Entry) -> (key:
 	if p == nil || p.session == nil do return "", "", false
 
 	scratch: [1024]u8
-	cwd := sess_feat.session_get_current_cwd(p.session, scratch[:])
+	cwd := hl.session_current_cwd(p.session, scratch[:])
 	if len(cwd) == 0 {
 		tab.cwd_checked, tab.has_space, tab.cached_cwd_over_limit = false, false, false
 		tab.cached_cwd_len, tab.cached_key_len, tab.cached_name_len = 0, 0, 0

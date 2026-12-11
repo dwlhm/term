@@ -20,6 +20,8 @@ import sess_feat "../../features/session"
 import telemetry "../../features/telemetry"
 import core_terminal "../../../packages/vt"
 import terminal_grid "../../../packages/vt/grid"
+import hl "../../../packages/headless"
+import rt "../../features/session_runtime"
 
 // tab_title_mask_path replaces $HOME or /Users/<user> / /home/<user> with ~
 tab_title_mask_path :: proc(title: string, allocator := context.temp_allocator) -> string {
@@ -63,7 +65,7 @@ app_pane_title :: proc(app: ^Term_App, pane_id: u32, default_fallback: string = 
 	if p == nil do return default_fallback
 	if p.kind == .Terminal && p.session != nil {
 		scratch_title: [512]u8
-		raw := sess_feat.session_resolve_title(p.session, scratch_title[:], default_fallback)
+		raw := hl.session_resolve_title(p.session, scratch_title[:], os.get_env(rt.HOME_ENV, context.temp_allocator), default_fallback)
 		return tab_title_mask_path(raw, context.temp_allocator)
 	}
 	return default_fallback

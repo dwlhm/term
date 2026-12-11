@@ -206,7 +206,7 @@ core_session_exited :: proc(c: ^Core, s: ^Core_Session, exit: proto.Exit_Msg, re
 
 core_session_proc_info :: proc(c: ^Core, s: ^Core_Session, info: proto.Proc_Info_Msg) {
 	s.proc_pending = false
-	session.session_set_info(s.sess, s.sess.info.pid, info.pgid, s.sess.info.alive, s.sess.info.exit_code, info.name, info.cwd)
+	hl.session_set_info(s.sess, s.sess.info.pid, info.pgid, s.sess.info.alive, s.sess.info.exit_code, info.name, info.cwd)
 	core_state_on_proc_info(c, s, info)
 	core_row_changed(c, s)
 }

@@ -6,14 +6,13 @@ package feature_session_core
 import "core:fmt"
 import extension "../../../packages/vt/extension"
 import ipc "../../../packages/ipc"
-import session "../session"
 import proto "../../../packages/session_wire"
 import hl "../../../packages/headless"
 CORE_STATE_SETTLE_MS :: 1500 // quiet time with pgrp=shell before SettleToPrompt (S-L1)
 
 classify_pgrp :: proc(session_pid, fg_pgid: i32, fg_name: string) -> hl.Pgrp_Kind {
 	if fg_pgid > 0 && session_pid > 0 && fg_pgid != session_pid do return .Child
-	if len(fg_name) > 0 && fg_name != "login" && !session.session_is_shell_process(fg_name) do return .Child
+	if len(fg_name) > 0 && fg_name != "login" && !hl.is_shell_process(fg_name) do return .Child
 	return .Shell
 }
 

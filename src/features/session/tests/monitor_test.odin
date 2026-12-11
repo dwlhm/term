@@ -6,6 +6,7 @@ import "core:testing"
 import "core:unicode/utf8"
 import term "../../../../packages/vt"
 import session "../"
+import hl "../../../../packages/headless"
 
 @test
 test_session_is_running_job_osc7501 :: proc(t: ^testing.T) {
@@ -13,19 +14,19 @@ test_session_is_running_job_osc7501 :: proc(t: ^testing.T) {
 	term.terminal_init(&sess.term, 24, 80)
 	defer term.terminal_destroy(&sess.term)
 
-	testing.expect(t, !session.session_is_running_job(&sess), "initially not running job")
+	testing.expect(t, !hl.session_is_running_job(&sess), "initially not running job")
 
 	// Set OSC 7501 state = working
 	sess.program_status.state = .Working
-	testing.expect(t, session.session_is_running_job(&sess), "state=working must be recognized as active job")
+	testing.expect(t, hl.session_is_running_job(&sess), "state=working must be recognized as active job")
 
 	// Set OSC 7501 state = blocked
 	sess.program_status.state = .Blocked
-	testing.expect(t, session.session_is_running_job(&sess), "state=blocked must be recognized as active job")
+	testing.expect(t, hl.session_is_running_job(&sess), "state=blocked must be recognized as active job")
 
 	// Set OSC 7501 state = done
 	sess.program_status.state = .Done
-	testing.expect(t, !session.session_is_running_job(&sess), "state=done is not an active job")
+	testing.expect(t, !hl.session_is_running_job(&sess), "state=done is not an active job")
 }
 
 @test
@@ -37,12 +38,12 @@ test_session_is_running_job_osc133 :: proc(t: ^testing.T) {
 	// Shell integration OSC 133;C (command running)
 	sess.command_running = true
 	sess.in_prompt = false
-	testing.expect(t, session.session_is_running_job(&sess), "OSC 133 command_running must be recognized")
+	testing.expect(t, hl.session_is_running_job(&sess), "OSC 133 command_running must be recognized")
 
 	// Prompt idle (133;A)
 	sess.command_running = false
 	sess.in_prompt = true
-	testing.expect(t, !session.session_is_running_job(&sess), "idle prompt must not be an active job")
+	testing.expect(t, !hl.session_is_running_job(&sess), "idle prompt must not be an active job")
 }
 
 @test

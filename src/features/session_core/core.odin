@@ -127,8 +127,13 @@ Core_List :: struct {
 	due_ns: i64,
 }
 
+// HOME_MAX: the longest $HOME the core keeps (a longer one is cut).
+HOME_MAX :: 1024
+
 Core :: struct {
 	clock:       Core_Clock, // stamped by the runner each step (core_clock_read)
+	home_buf:    [HOME_MAX]u8,
+	home:        string, // $HOME in home_buf, read by the runner (core_run); titles show it as "~"
 	dir_buf:     [256]u8,
 	dir:         string,
 	build_buf:   [64]u8,
@@ -202,6 +207,7 @@ core_run :: proc() -> int {
 	_stop_open(c)
 	_install_stop_signals()
 	c.clock = core_clock_read()
+	c.home = string(c.home_buf[:copy(c.home_buf[:], os.get_env(rt.HOME_ENV, context.temp_allocator))])
 	core_start_history()
 	core_state_load(c) // before anyone is served: the adoption below already serves viewers
 	core_adopt_holders(c)

@@ -7,6 +7,7 @@ import chrome_splits "../../../packages/ui/splits"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"
+import hl "../../../packages/headless"
 
 // Bug A-16: OSC 0/2 titles arriving via State Sync (frames from core) must reach
 // the tab title in the GUI viewer.
@@ -60,11 +61,11 @@ test_tab_title_uses_first_pane_and_custom_title_sticks :: proc(t: ^testing.T) {
 
 	sess1 := sess_feat.session_create({cols = 80, rows = 24}, 0, {})
 	defer sess_feat.session_destroy(sess1)
-	sess_feat.session_set_info(sess1, 10, 10, true, 0, "nvim", "/tmp")
+	hl.session_set_info(sess1, 10, 10, true, 0, "nvim", "/tmp")
 
 	sess2 := sess_feat.session_create({cols = 80, rows = 24}, 0, {})
 	defer sess_feat.session_destroy(sess2)
-	sess_feat.session_set_info(sess2, 20, 20, true, 0, "top", "/tmp")
+	hl.session_set_info(sess2, 20, 20, true, 0, "top", "/tmp")
 
 	append(&app.mux.panes, mux_feat.Pane_Entry{id = 1, kind = .Terminal, session = sess1})
 	append(&app.mux.panes, mux_feat.Pane_Entry{id = 2, kind = .Terminal, session = sess2})

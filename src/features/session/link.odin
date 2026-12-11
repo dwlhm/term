@@ -25,17 +25,6 @@ Session_Link :: struct {
 	user:        rawptr,
 }
 
-Session_Info :: struct {
-	pid:       i32,
-	pgid:      i32,
-	alive:     bool,
-	exit_code: int,
-	name_buf:  [64]u8,
-	name_len:  int,
-	cwd_buf:   [512]u8,
-	cwd_len:   int,
-}
-
 Session_Inbox :: struct {
 	ring:  byte_ring.Byte_Ring,
 	mutex: sync.Mutex,
@@ -95,21 +84,6 @@ _inbox_pop :: proc(sess: ^Terminal_Session, out: []u8) -> int {
 	sync.mutex_lock(&sess.inbox.mutex)
 	defer sync.mutex_unlock(&sess.inbox.mutex)
 	return byte_ring.ring_pop(&sess.inbox.ring, out)
-}
-
-session_set_info :: proc(sess: ^Terminal_Session, pid, pgid: i32, alive: bool, exit_code: int, name, cwd: string) {
-	if sess == nil do return
-	sess.info.pid, sess.info.pgid, sess.info.alive, sess.info.exit_code = pid, pgid, alive, exit_code
-	sess.info.name_len = copy(sess.info.name_buf[:], name)
-	sess.info.cwd_len = copy(sess.info.cwd_buf[:], cwd)
-}
-
-session_process_name :: proc(sess: ^Terminal_Session) -> string {
-	return string(sess.info.name_buf[:sess.info.name_len]) if sess != nil else ""
-}
-
-session_process_cwd :: proc(sess: ^Terminal_Session) -> string {
-	return string(sess.info.cwd_buf[:sess.info.cwd_len]) if sess != nil else ""
 }
 
 // Session_Provider starts and ends the programs behind panes. The viewer's

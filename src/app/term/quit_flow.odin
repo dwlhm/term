@@ -12,6 +12,9 @@ import "core:time"
 import sess_feat "../../features/session"
 import client_feat "../../features/session_client"
 import proto "../../../packages/session_wire"
+import hl "../../../packages/headless"
+import "core:os"
+import rt "../../features/session_runtime"
 APP_QUIT_MAX     :: 64
 APP_QUIT_WAIT_MS :: 500 // how long quit waits for the core's fresh foreground info
 
@@ -144,7 +147,7 @@ _note_every_shown :: proc(app: ^Term_App) {
 		if id == 0 do continue
 		title_buf: [256]u8
 		app_quit_note_row(app, {id = id, state = .Running, active = true, status = "no answer from the session core",
-			title = sess_feat.session_resolve_title(p.session, title_buf[:])})
+			title = hl.session_resolve_title(p.session, title_buf[:], os.get_env(rt.HOME_ENV, context.temp_allocator))})
 	}
 }
 

@@ -11,7 +11,7 @@ import parser "../../../packages/vt/parser"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
 import ssb "../../../packages/state_sync/build"
-import session "../session"
+import hl "../../../packages/headless"
 
 core_viewer_snapshot :: proc(c: ^Core, req: ^ipc.Request) {
 	m: proto.Snapshot_Request
@@ -68,7 +68,7 @@ _snap_head :: proc(s: ^Core_Session) -> proto.Snapshot {
 	p := &t.parser
 	st := &sess.program_status
 	shape, blinking, visible := terminal.terminal_cursor_style(t)
-	process := session.session_process_name(sess)
+	process := hl.session_process_name(sess)
 	if len(process) == 0 do process = extension.program_status_app(st)
 	out_start, out_end := _snap_output(p)
 	return {

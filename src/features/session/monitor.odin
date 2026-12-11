@@ -12,6 +12,8 @@ import "core:unicode/utf8"
 import extension "../../../packages/vt/extension"
 import terminal "../../../packages/vt"
 import hl "../../../packages/headless"
+import "core:os"
+import rt "../session_runtime"
 
 Session_Snapshot :: struct {
 	session_id:      u32,
@@ -86,12 +88,12 @@ session_snapshot_make :: proc(
 		session_id    = pane_id,
 		tab_index     = tab_idx,
 		pane_id       = pane_id,
-		is_active_job = session_is_running_job(sess),
+		is_active_job = hl.session_is_running_job(sess),
 		program_state = sess.program_status.state,
 	}
 
 	// 1. Process name & PID
-	proc_str := session_process_name(sess)
+	proc_str := hl.session_process_name(sess)
 	if len(proc_str) > 0 {
 		snap.process_name = strings.clone(proc_str, allocator)
 	} else if sess.program_status.app_len > 0 {
@@ -103,12 +105,12 @@ session_snapshot_make :: proc(
 
 	// 2. Working directory
 	cwd_str := hl.model_cwd_path(sess)
-	if len(cwd_str) == 0 do cwd_str = session_process_cwd(sess)
+	if len(cwd_str) == 0 do cwd_str = hl.session_process_cwd(sess)
 	if len(cwd_str) > 0 do snap.cwd = strings.clone(cwd_str, allocator)
 
 	// 3. Title
 	scratch_title: [256]u8
-	title_str := session_resolve_title(sess, scratch_title[:], snap.process_name)
+	title_str := hl.session_resolve_title(sess, scratch_title[:], os.get_env(rt.HOME_ENV, context.temp_allocator), snap.process_name)
 	if len(title_str) > 0 do snap.title = strings.clone(title_str, allocator)
 
 	// 4. Elapsed runtime

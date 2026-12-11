@@ -10,6 +10,7 @@ import comp "../../../packages/ui/components"
 import tabs_feat "../../features/tabs"
 import sess_feat "../../features/session"
 import mux_feat "../../features/multiplexer"
+import hl "../../../packages/headless"
 
 @(private = "file", rodata)
 _TAB_KEYCAPS := [9]string{"1", "2", "3", "4", "5", "6", "7", "8", "9"}
@@ -58,14 +59,14 @@ _tab_item_meta :: proc(entry: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer, 
 		if p := mux_feat.multiplexer_get_pane(mux, pane_id); p != nil && p.session != nil {
 			icon = sess_feat.session_get_tab_icon(p.session)
 			scratch_cwd: [1024]u8
-			raw_cwd := sess_feat.session_get_current_cwd(p.session, scratch_cwd[:])
+			raw_cwd := hl.session_current_cwd(p.session, scratch_cwd[:])
 			if len(raw_cwd) > 0 {
 				cwd_full = raw_cwd
 				where_dir = tab_where_abbreviate(raw_cwd, _home_dir())
 			}
 			scratch_proc: [128]u8
-			raw_proc := sess_feat.session_get_foreground_process(p.session, scratch_proc[:])
-			if len(raw_proc) > 0 do proc_name = sess_feat.session_clean_process_name(raw_proc)
+			raw_proc := hl.session_foreground_process(p.session, scratch_proc[:])
+			if len(raw_proc) > 0 do proc_name = hl.clean_process_name(raw_proc)
 		}
 	}
 	tooltip = fmt.tprintf("%s · %s · local · %s", cwd_full, proc_name, pane_str)

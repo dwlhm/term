@@ -148,19 +148,19 @@ test_session_title_resolution :: proc(t: ^testing.T) {
 	sess := loopback_session(&l)
 	defer session.session_destroy(sess)
 	buf: [256]u8
-	testing.expect_value(t, session.session_resolve_title(sess, buf[:], "Fallback"), "Fallback")
-	session.session_set_info(sess, 42, 42, true, 0, "nvim", "/tmp")
-	testing.expect_value(t, session.session_resolve_title(sess, buf[:], "Fallback"), "nvim")
-	session.session_set_info(sess, 42, 42, true, 0, "zsh", "/tmp")
-	testing.expect_value(t, session.session_resolve_title(sess, buf[:], "Fallback"), "tmp")
+	testing.expect_value(t, hl.session_resolve_title(sess, buf[:], "", "Fallback"), "Fallback")
+	hl.session_set_info(sess, 42, 42, true, 0, "nvim", "/tmp")
+	testing.expect_value(t, hl.session_resolve_title(sess, buf[:], "", "Fallback"), "nvim")
+	hl.session_set_info(sess, 42, 42, true, 0, "zsh", "/tmp")
+	testing.expect_value(t, hl.session_resolve_title(sess, buf[:], "", "Fallback"), "tmp")
 	feed(sess, "\x1b]0;Custom OSC\x07")
-	testing.expect_value(t, session.session_resolve_title(sess, buf[:], "Fallback"), "Custom OSC")
+	testing.expect_value(t, hl.session_resolve_title(sess, buf[:], "", "Fallback"), "Custom OSC")
 }
 
 @test
 test_pure_tab_title_selection :: proc(t: ^testing.T) {
 	// 1. Rename user menempel (wins over everything)
-	t1 := session.session_select_tab_title({
+	t1 := hl.select_tab_title({
 		custom_title  = "Custom Tab",
 		program_title = "Claude Task",
 		running_cmd   = "make test",
@@ -170,7 +170,7 @@ test_pure_tab_title_selection :: proc(t: ^testing.T) {
 	testing.expect_value(t, t1, "Custom Tab")
 
 	// 2. Program title > perintah jalan
-	t2 := session.session_select_tab_title({
+	t2 := hl.select_tab_title({
 		program_title = "Claude Task",
 		running_cmd   = "make test",
 		is_running    = true,
@@ -179,7 +179,7 @@ test_pure_tab_title_selection :: proc(t: ^testing.T) {
 	testing.expect_value(t, t2, "Claude Task")
 
 	// 3. Perintah jalan > folder
-	t3 := session.session_select_tab_title({
+	t3 := hl.select_tab_title({
 		running_cmd = "make test",
 		is_running  = true,
 		cwd         = "/Users/dwlhm/project/term",
@@ -187,14 +187,14 @@ test_pure_tab_title_selection :: proc(t: ^testing.T) {
 	testing.expect_value(t, t3, "make test")
 
 	// 4. Di prompt = nama folder
-	t4 := session.session_select_tab_title({
+	t4 := hl.select_tab_title({
 		is_running = false,
 		cwd        = "/Users/dwlhm/project/term",
 	})
 	testing.expect_value(t, t4, "term")
 
 	// 5. Wrapper tidak pernah muncul (.claude-wrapped -> claude)
-	t5 := session.session_select_tab_title({
+	t5 := hl.select_tab_title({
 		running_cmd = ".claude-wrapped",
 		is_running  = true,
 		cwd         = "/Users/dwlhm/project/term",
@@ -202,7 +202,7 @@ test_pure_tab_title_selection :: proc(t: ^testing.T) {
 	testing.expect_value(t, t5, "claude")
 
 	// 6. Non-unwrappable wrapper falls back to folder, never shows wrapper
-	t6 := session.session_select_tab_title({
+	t6 := hl.select_tab_title({
 		running_cmd = "generic-wrapped",
 		is_running  = true,
 		cwd         = "/Users/dwlhm/project/term",

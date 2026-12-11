@@ -44,7 +44,7 @@ app_spawn_terminal_pane :: proc(app: ^Term_App, rows: int = 24, cols: int = 80) 
 	scratch_cwd: [1024]u8
 	cwd := ""
 	if focused := mux_feat.multiplexer_get_focused_pane(&app.mux); focused != nil && focused.session != nil {
-		cwd = sess_feat.session_get_current_cwd(focused.session, scratch_cwd[:])
+		cwd = hl.session_current_cwd(focused.session, scratch_cwd[:])
 	}
 	if len(cwd) == 0 && app != nil {
 		cwd = app.default_cwd
@@ -302,7 +302,7 @@ app_open_in_finder :: proc(app: ^Term_App) {
 	scratch_cwd: [1024]u8
 	cwd := ""
 	if p != nil && p.session != nil {
-		cwd = sess_feat.session_get_current_cwd(p.session, scratch_cwd[:])
+		cwd = hl.session_current_cwd(p.session, scratch_cwd[:])
 	}
 	if len(cwd) == 0 && app != nil {
 		cwd = app.default_cwd
