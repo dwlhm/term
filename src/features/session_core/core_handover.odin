@@ -10,8 +10,8 @@ import "core:fmt"
 import "core:os"
 import terminal "../../../packages/vt"
 import extension "../../../packages/vt/extension"
-import session "../session"
 import rt "../session_runtime"
+import hl "../../../packages/headless"
 CORE_SNAPSHOT_HISTORY :: 10_000 // scrollback lines kept across a planned restart
 
 core_handover :: proc(c: ^Core) {
@@ -50,7 +50,7 @@ _core_restore_request_skipped_surfaces :: proc(s: ^Core_Session) {
 		surf := &s.sess.term.surfaces[i]
 		if surf.image_id == 0 do continue
 		if extension.kitty_graphics_get_image(ks, surf.image_id) == nil {
-			session.session_notify_surface_resize(s.sess, surf.id, surf.grid.col_count, surf.grid.row_count)
+			hl.model_notify_surface_resize(s.sess, surf.id, surf.grid.col_count, surf.grid.row_count)
 		}
 	}
 }

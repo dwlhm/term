@@ -11,7 +11,6 @@ import ss "../../../packages/state_sync"
 import ssb "../../../packages/state_sync/build"
 import wire "../../../packages/state_sync/wire"
 import proto "../../../packages/session_wire"
-import session "../session"
 import terminal "../../../packages/vt"
 import ipc "../../../packages/ipc"
 import hl "../../../packages/headless"
@@ -129,7 +128,7 @@ _sync_event :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, input: ss.Input
 		core_attach_touch(c, s, a)
 		return
 	case ss.Surface_Input:
-		_sync_surface(s, a, e)
+		_sync_surface(c, s, a, e)
 		return
 	case ss.Focus_Input:
 		core_attach_touch(c, s, a)
@@ -181,16 +180,21 @@ _free_events :: proc(a: ^Core_Attach) {
 // tells the program (OSC 8400;9 resize, ;6 closed, ;8 focus), as a viewer
 // that parses the stream itself does on its own copy.
 @(private = "file")
-_sync_surface :: proc(s: ^Core_Session, a: ^Core_Attach, e: ss.Surface_Input) {
+_sync_surface :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, e: ss.Surface_Input) {
 	if a.observe do return
 	switch e.op {
 	case .Resize:
 		// EC-10: Only the controlling size leader can trigger surface resizing / OSC 8400;9
 		leader := core_size_leader(s)
 		if leader != nil && leader != a do return
-		_ = session.session_resize_pane(s.sess, u16(e.id), e.cols, e.rows, 0, 0, e.width_px, e.height_px, e.scale_pct)
-	case .Close:  session.session_close_pane(s.sess, u16(e.id))
-	case .Focus:  session.session_focus_pane(s.sess, u16(e.id))
+		cols, rows := max(1, int(e.cols)), max(1, int(e.rows))
+		if e.id == ss.ROOT_GRID {
+			if hl.model_root_differs(s.sess, cols, rows, 0, 0) do core_session_resize(c, s, {cols = u16(cols), rows = u16(rows)})
+		} else {
+			_ = hl.model_resize_surface(s.sess, u16(e.id), cols, rows, e.width_px, e.height_px, e.scale_pct)
+		}
+	case .Close:  hl.model_close_surface(s.sess, u16(e.id))
+	case .Focus:  hl.model_focus_surface(s.sess, u16(e.id))
 	}
 	s.gen += 1 // the surfaces changed: the next flush tells every viewer
 }

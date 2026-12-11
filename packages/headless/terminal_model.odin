@@ -26,6 +26,7 @@ Model_Hooks :: struct {
 	on_clear:      proc(user: rawptr, mode: int), // CSI 3 J / clear
 	on_alt_screen: proc(user: rawptr, enter: bool),
 	on_retire_row: proc(user: rawptr, row: ^grid.Row, line: i64), // a row retired to scrollback
+	write:         proc(user: rawptr, data: []u8), // bytes the model sends the program (surface notices)
 	user:          rawptr,
 }
 

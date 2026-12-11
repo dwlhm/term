@@ -30,7 +30,7 @@ test_pair_start_key_code_and_confirm :: proc(t: ^testing.T) {
 	_ = os.make_directory(r.dir, {.Read_User, .Write_User, .Execute_User})
 	i := rig_attach(&r)
 	if !testing.expect(t, i >= 0, "owner connected") do return
-	r.s.sess.link.write = _capture_write
+	r.s.sess.hooks.write = _capture_write
 	_capture = {}
 
 	remote := e2e.e2e_keypair_new().public
@@ -72,7 +72,7 @@ test_pair_confirm_false_and_timeout :: proc(t: ^testing.T) {
 	defer rig_destroy(&r)
 	i := rig_attach(&r)
 	if !testing.expect(t, i >= 0, "owner connected") do return
-	r.s.sess.link.write = _capture_write
+	r.s.sess.hooks.write = _capture_write
 	_capture = {}
 
 	tk := _pair_start(&r, i, "no-accept")
@@ -108,7 +108,7 @@ test_pair_busy_and_guest_forbidden :: proc(t: ^testing.T) {
 	defer rig_destroy(&r)
 	i := rig_attach(&r)
 	if !testing.expect(t, i >= 0, "owner connected") do return
-	r.s.sess.link.write = _capture_write
+	r.s.sess.hooks.write = _capture_write
 	a, b := _pair_start(&r, i, "first"), _pair_start(&r, i, "second")
 	fa, oka := _pair_frame(&r, i, proto.MSG_FAIL, a, 1000)
 	fb, okb := _pair_frame(&r, i, proto.MSG_FAIL, b, 1000)

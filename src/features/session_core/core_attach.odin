@@ -7,7 +7,6 @@ package feature_session_core
 
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
-import session "../session"
 import terminal "../../../packages/vt"
 import ss "../../../packages/state_sync"
 import pal "../../../packages/vt/palette"
@@ -114,7 +113,7 @@ core_apply_leader :: proc(c: ^Core, s: ^Core_Session) {
 	t := &s.sess.term
 	reflow := int(leader.size.cols) != t.cols || int(leader.size.rows) != t.rows
 	s.size = leader.size
-	session.session_resize(s.sess, leader.size.cols, leader.size.rows, leader.size.xpixel, leader.size.ypixel)
+	core_session_resize(c, s, leader.size)
 	core_send_replies(c, s) // an in-band resize report (?2048), after MSG_RESIZE
 	if !reflow do return
 	s.gen += 1 // the screen reflowed

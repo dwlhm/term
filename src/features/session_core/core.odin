@@ -9,7 +9,6 @@ import "core:time"
 import proto "../../../packages/session_wire"
 import rt "../session_runtime"
 import ipc "../../../packages/ipc"
-import session "../session"
 import ss "../../../packages/state_sync"
 import ssb "../../../packages/state_sync/build"
 import pal "../../../packages/vt/palette"
@@ -87,7 +86,7 @@ Core_Session :: struct {
 	started_unix:      i64,
 	row_hash:          u64,
 	exit:              proto.Exit_Msg,
-	sess:              ^session.Terminal_Session,
+	sess:              ^hl.Session, // its terminal, process and command (packages/headless)
 	link:              Core_Link,
 	stitch:            ^Stitch_State, // nil until a read asks for alt-screen history
 	attaches:          [CORE_MAX_ATTACH]Core_Attach,

@@ -66,7 +66,7 @@ core_pair_start :: proc(c: ^Core, req: ^ipc.Request) {
 	p.name_len = copy(p.name_buf[:], m.name)
 	buf: [128]u8
 	osc := e2e.e2e_pair_osc_encode(p.local.public, buf[:])
-	s.sess.link.write(s.sess.link.user, transmute([]u8)osc)
+	s.sess.hooks.write(s.sess.hooks.user, transmute([]u8)osc) // to the program, as the model writes
 }
 
 @(private)

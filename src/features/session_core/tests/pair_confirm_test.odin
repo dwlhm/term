@@ -10,7 +10,7 @@ import ipc "../../../../packages/ipc"
 
 // _pair_until_code runs START and the guest's first key up to the code notice.
 _pair_until_code :: proc(t: ^testing.T, r: ^Rig, i: int, name: string) -> (start: ipc.Ticket, ok: bool) {
-	r.s.sess.link.write = _capture_write
+	r.s.sess.hooks.write = _capture_write
 	_capture = {}
 	start = _pair_start(r, i, name)
 	for tries := 0; tries < 100 && _capture.n == 0; tries += 1 do rig_pump(r)

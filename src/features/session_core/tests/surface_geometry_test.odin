@@ -54,8 +54,8 @@ test_surface_input_geometry_and_resend :: proc(t: ^testing.T) {
 	defer rig_destroy(&r)
 
 	tl: Test_Link
-	r.s.sess.link.write = _test_link_write
-	r.s.sess.link.user = &tl
+	r.s.sess.hooks.write = _test_link_write
+	r.s.sess.hooks.user = &tl
 	defer delete(tl.written)
 
 	terminal.terminal_feed_string(&r.s.sess.term, "\x1b]8400;3;5;12;4;0;0;0;5;1;0\x1b\\")
@@ -89,8 +89,8 @@ test_dual_viewer_surface_leader_ec10 :: proc(t: ^testing.T) {
 	defer rig_destroy(&r)
 
 	tl: Test_Link
-	r.s.sess.link.write = _test_link_write
-	r.s.sess.link.user = &tl
+	r.s.sess.hooks.write = _test_link_write
+	r.s.sess.hooks.user = &tl
 	defer delete(tl.written)
 
 	terminal.terminal_feed_string(&r.s.sess.term, "\x1b]8400;3;7;10;5;0;0;0;5;1;0\x1b\\")

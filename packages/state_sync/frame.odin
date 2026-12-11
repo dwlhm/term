@@ -11,6 +11,9 @@ import cell "../vt/cell"
 import parser "../vt/parser"
 
 Grid_Id :: distinct u16 // 0 = the session's main screen; each OSC 8400 surface has its own
+
+// ROOT_GRID: the session's main screen.
+ROOT_GRID :: Grid_Id(0)
 Line    :: i64          // stable row address (scrolled + row); history is above top_line
 Seq     :: u64
 Epoch   :: u32

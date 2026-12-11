@@ -11,6 +11,7 @@ Layer_Rule :: struct {
 	source_dir:       string,
 	forbidden_prefix: string,
 	label:            string,
+	skip_tests:       bool, // its tests/ may cross (integration tests play the other side)
 }
 
 @(private = "file")
@@ -21,10 +22,14 @@ Allowed_Import :: struct {
 
 @(private = "file")
 LAYER_RULES := [?]Layer_Rule{
-	{"src/platform", "src/features", "src/platform/** must not import src/features/**"},
-	{"packages/vt", "packages/ui", "packages/vt/** must not import packages/ui/** (core spec V3)"},
-	{"packages", "src", "packages/** must not import src/**"},
+	{"src/platform", "src/features", "src/platform/** must not import src/features/**", false},
+	{"packages/vt", "packages/ui", "packages/vt/** must not import packages/ui/** (core spec V3)", false},
+	{"packages", "src", "packages/** must not import src/**", false},
+	{"src/features/session_core", "src/features/session", "the session core keeps its sessions in packages/headless, not the viewer's src/features/session", true},
 }
+
+@(private = "file")
+TESTS_DIR :: "tests"
 
 @(private = "file")
 ALLOWED_IMPORTS := [?]Allowed_Import{
@@ -127,6 +132,7 @@ _walk_dir :: proc(
 	}
 	for e in entries {
 		if e.type == .Directory {
+			if rule.skip_tests && e.name == TESTS_DIR do continue
 			_walk_dir(t, repo_root, e.fullpath, rule, seen)
 			continue
 		}

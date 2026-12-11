@@ -106,7 +106,10 @@ session_create :: proc(size: proto.Size_Msg, id: u32, link: Session_Link, hooks:
 	sess.allocator = allocator
 	sess.scroll_offset = 0
 
-	hl.model_init(&sess.model, {cols = cols, rows = rows, xpixel = xp, ypixel = yp}, id, hooks, vt_media.loader(), allocator)
+	// What the model writes to its program goes over the link, unless the caller routes it.
+	model_hooks := hooks
+	if model_hooks.write == nil && model_hooks.user == nil do model_hooks.write, model_hooks.user = link.write, link.user
+	hl.model_init(&sess.model, {cols = cols, rows = rows, xpixel = xp, ypixel = yp}, id, model_hooks, vt_media.loader(), allocator)
 
 	return sess
 }
@@ -167,23 +170,13 @@ session_write_string :: proc(sess: ^Terminal_Session, s: string) {
 
 session_resize :: proc(sess: ^Terminal_Session, cols, rows: u16, xpixel: u16 = 0, ypixel: u16 = 0) {
 	if sess == nil do return
-	p := &sess.term.parser
-	before := [4]int{sess.term.rows, sess.term.cols, p.cell_h, p.cell_w}
-	terminal.terminal_resize(&sess.term, int(rows), int(cols))
-	if cols > 0 && xpixel > 0 && rows > 0 && ypixel > 0 {
-		terminal.terminal_set_cell_size(&sess.term, int(xpixel / cols), int(ypixel / rows))
-	}
+	report := hl.model_resize(sess, int(cols), int(rows), int(xpixel), int(ypixel))
 	if sess.link.resize != nil {
 		sess.link.resize(sess.link.user, {cols = cols, rows = rows, xpixel = xpixel, ypixel = ypixel})
 	}
 	sess.scroll_offset = clamp(sess.scroll_offset, 0, sess.term.grid.history_count)
-	// In-band resize (?2048): the report is queued only now, after the link
-	// resized the PTY, so the program reads it at the new size ("The terminal
-	// MUST NOT send notifications until the internal resize is complete").
-	after := [4]int{sess.term.rows, sess.term.cols, p.cell_h, p.cell_w}
-	if p.in_band_resize && after != before {
-		terminal.terminal_report_text_area(&sess.term)
-	}
+	// The in-band report goes only after the link resized the PTY (model_resize).
+	if report do hl.model_report_resize(sess)
 }
 
 session_is_alive :: proc(sess: ^Terminal_Session) -> (bool, int) {

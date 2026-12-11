@@ -7,8 +7,8 @@ import "core:time"
 import terminal "../../../packages/vt"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
-import session "../session"
 import hl "../../../packages/headless"
+import vt_media "../../../packages/vt_media"
 
 core_session_find :: proc(c: ^Core, id: u32) -> ^Core_Session {
 	for &s in c.sessions do if s.used && s.id == id do return &s
@@ -24,12 +24,13 @@ _session_new :: proc(c: ^Core, id: u32, holder: int, size: proto.Size_Msg) -> ^C
 		pixel_cache_init(&s.px_cache)
 		core_block_init(&s.block, context.allocator)
 		s.link = {core = c, id = id}
-		s.sess = session.session_create(size, id, {write = _link_write, resize = _link_resize, user = &s.link}, {
+		s.sess = new(hl.Session)
+		hl.model_init(&s.sess.model, {cols = int(size.cols), rows = int(size.rows), xpixel = int(size.xpixel), ypixel = int(size.ypixel)}, id, {
 			on_osc_133 = core_state_on_osc133, on_osc_7501 = core_state_on_osc7501,
 			on_e2e_pair = core_pair_on_key,
 			on_clear = core_link_on_clear, on_alt_screen = core_link_on_alt_screen,
-			on_retire_row = core_link_on_retire_row, user = &s.link,
-		})
+			on_retire_row = core_link_on_retire_row, write = _link_write, user = &s.link,
+		}, vt_media.loader(), context.allocator)
 		c.next_id = max(c.next_id, id + 1)
 		return &s
 	}
@@ -44,15 +45,21 @@ _link_write :: proc(user: rawptr, data: []u8) {
 	}
 }
 
+// core_session_resize sizes s's terminal and its PTY; an in-band resize
+// report (?2048) is queued only after the holder was told (model_resize).
+core_session_resize :: proc(c: ^Core, s: ^Core_Session, size: proto.Size_Msg) {
+	report := hl.model_resize(s.sess, int(size.cols), int(size.rows), int(size.xpixel), int(size.ypixel))
+	_holder_resize(c, s, size)
+	if report do hl.model_report_resize(s.sess)
+}
+
 @(private = "file")
-_link_resize :: proc(user: rawptr, size: proto.Size_Msg) {
-	l := (^Core_Link)(user)
-	s := core_session_find(l.core, l.id)
-	if s == nil || s.exited do return
+_holder_resize :: proc(c: ^Core, s: ^Core_Session, size: proto.Size_Msg) {
+	if s.exited do return
 	b: [8]u8
 	w := ipc.wire_writer(b[:])
 	proto.enc_size(&w, size)
-	core_holder_send(l.core, s.holder, proto.MSG_RESIZE, s.id, ipc.wire_bytes_written(&w))
+	core_holder_send(c, s.holder, proto.MSG_RESIZE, s.id, ipc.wire_bytes_written(&w))
 }
 
 // core_session_create asks the current holder to start spec as a new session.
@@ -134,8 +141,8 @@ core_session_adopt_tail :: proc(c: ^Core, s: ^Core_Session, tail: []u8) {
 	size := proto.Size_Msg{cols = u16(s.sess.term.cols), rows = u16(s.sess.term.rows)}
 	nudge := size
 	nudge.rows = max(1, size.rows - 1)
-	_link_resize(&s.link, nudge)
-	_link_resize(&s.link, size)
+	_holder_resize(c, s, nudge)
+	_holder_resize(c, s, size)
 }
 
 core_session_output :: proc(c: ^Core, s: ^Core_Session, bytes: []u8) {
@@ -238,7 +245,10 @@ core_session_free :: proc(c: ^Core, s: ^Core_Session) {
 	for r in s.ref_table do delete(r.text)
 	delete(s.ref_table)
 	core_block_destroy(&s.block)
-	if s.sess != nil do session.session_destroy(s.sess)
+	if s.sess != nil {
+		hl.model_destroy(s.sess)
+		free(s.sess)
+	}
 	s^ = {}
 }
 

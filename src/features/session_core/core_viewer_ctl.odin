@@ -9,7 +9,6 @@ import "core:sys/posix"
 import "core:time"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
-import session "../session"
 import terminal "../../../packages/vt"
 
 // SIGINT: its number (POSIX); a second one within SIGINT_THROTTLE of the
@@ -95,7 +94,7 @@ core_viewer_resize :: proc(c: ^Core, req: ^ipc.Request) {
 		core_viewer_fail(c, req, .Busy, msg)
 		return
 	}
-	session.session_resize(s.sess, size.cols, size.rows, size.xpixel, size.ypixel)
+	core_session_resize(c, s, size)
 	core_send_replies(c, s) // an in-band resize report (?2048), after MSG_RESIZE
 	s.gen += 1 // the screen reflowed
 	_ = terminal.terminal_consume_damage(&s.sess.term)
