@@ -55,5 +55,5 @@ test_paint_kitty_animation_round_trip :: proc(t: ^testing.T) {
 		testing.expectf(t, got.width == frame.width && got.height == frame.height, "frame %d size", i)
 		testing.expectf(t, slice.equal(got.pixels, frame.pixels), "frame %d pixels", i)
 	}
-	testing.expect_value(t, dst.parser.response_len, 0)
+	testing.expect_value(t, len(dst.parser.response_buf) - dst.parser.response_off, 0)
 }

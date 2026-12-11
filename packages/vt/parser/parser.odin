@@ -6,25 +6,33 @@ import cell "../cell"
 import damage "../damage"
 import grid "../grid"
 
+// parser_emit_response queues one whole reply after the ones before it; one
+// that would take the queue past RESPONSE_MAX_BYTES is dropped whole and
+// counted (false).
 parser_emit_response :: proc(p: ^Parser, data: []u8) -> bool {
 	if p == nil || len(data) == 0 do return false
-	space := len(p.response_buf) - p.response_len
-	to_copy := min(len(data), space)
-	if to_copy <= 0 do return false
-	copy(p.response_buf[p.response_len : p.response_len + to_copy], data[:to_copy])
-	p.response_len += to_copy
+	if !parser_response_fits(p, len(data)) {
+		p.responses_dropped += 1
+		return false
+	}
+	if p.response_buf == nil do p.response_buf = make([dynamic]u8, 0, RESPONSE_INIT_CAP)
+	append(&p.response_buf, ..data)
 	return true
 }
 
+// parser_response_fits: n more bytes of replies stay within RESPONSE_MAX_BYTES.
+parser_response_fits :: proc(p: ^Parser, n: int) -> bool {
+	return len(p.response_buf) - p.response_off + n <= RESPONSE_MAX_BYTES
+}
+
+// parser_drain_response moves queued replies, oldest first, into out.
 parser_drain_response :: proc(p: ^Parser, out: []u8) -> int {
-	if p == nil || p.response_len == 0 do return 0
-	n := min(len(out), p.response_len)
-	copy(out[:n], p.response_buf[:n])
-	if n < p.response_len {
-		copy(p.response_buf[:p.response_len - n], p.response_buf[n:p.response_len])
-		p.response_len -= n
-	} else {
-		p.response_len = 0
+	if p == nil || p.response_off >= len(p.response_buf) do return 0
+	n := copy(out, p.response_buf[p.response_off:])
+	p.response_off += n
+	if p.response_off == len(p.response_buf) {
+		clear(&p.response_buf) // keeps its capacity: a warm parser does not allocate
+		p.response_off = 0
 	}
 	return n
 }
@@ -101,7 +109,8 @@ parser_init :: proc(p: ^Parser, rows, cols: int) {
 	} else {
 		clear(&p.dcs_buf)
 	}
-	p.response_len = 0
+	clear(&p.response_buf)
+	p.response_off = 0
 	p.utf8_state = 0
 	p.utf8_len = 0
 	p.prompt_state = .None
@@ -122,6 +131,9 @@ parser_destroy :: proc(p: ^Parser) {
 	p.apc_buf = nil
 	delete(p.dcs_buf)
 	p.dcs_buf = nil
+	delete(p.response_buf)
+	p.response_buf = nil
+	p.response_off = 0
 }
 
 parser_reset :: proc(p: ^Parser, rows, cols: int) {

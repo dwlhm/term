@@ -199,7 +199,7 @@ test_paint_kitty_images_reemitted :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, found, "placement must be re-created")
 	testing.expect_value(t, dst.parser.cursor.row, src.parser.cursor.row)
-	testing.expect_value(t, dst.parser.response_len, 0)
+	testing.expect_value(t, len(dst.parser.response_buf) - dst.parser.response_off, 0)
 }
 
 // Both screens' DECSC slots (position, last-column flag, DECOM, SGR, charsets)

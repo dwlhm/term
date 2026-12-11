@@ -141,7 +141,11 @@ MAX_OSC_BUFFER      :: 1 * 1024 * 1024
 TERM_VERSION :: #config(TERM_VERSION, "0.0.0-dev")
 MAX_APC_BUFFER      :: 16777216
 MAX_DCS_BUFFER      :: 16777216
-MAX_RESPONSE_BUFFER :: 1024
+// RESPONSE_INIT_CAP: the reply buffer's first capacity; it grows (and keeps
+// what it grew to) up to RESPONSE_MAX_BYTES. Past that a reply is dropped
+// whole and counted (responses_dropped), never cut.
+RESPONSE_INIT_CAP  :: 1024
+RESPONSE_MAX_BYTES :: 1 << 20
 
 // Osc_Terminator is how an OSC string ended. xterm answers a query with the
 // terminator the query used (ctlseqs: "when returning information, uses the
@@ -263,8 +267,9 @@ Parser :: struct {
 	dcs_overflow:     bool,
 	dcs_discard:      bool, // the string is a PM or SOS: read to its end, never dispatched
 
-	response_buf:     [MAX_RESPONSE_BUFFER]u8,
-	response_len:     int,
+	response_buf:     [dynamic]u8, // replies the embedder has not drained, in query order
+	response_off:     int,         // bytes of response_buf already drained
+	responses_dropped: u64,        // whole replies past RESPONSE_MAX_BYTES
 
 	utf8_state:       u8,
 	utf8_len:         u8,

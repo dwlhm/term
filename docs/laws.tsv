@@ -8,10 +8,10 @@
 vt	V1 Chunk	-	-	no split-anywhere property test yet
 vt	V2 Deterministic	packages/vt/tests::test_V2_V3_engine_reads_no_clock_thread_or_files	c0402a5
 vt	V3 Pure	packages/vt/tests::test_V2_V3_engine_reads_no_clock_thread_or_files	c0402a5
-vt	V4 Zero alloc	packages/vt/tests::test_paint_underline_steady_state_zero_alloc	-	covers paint only, not vt_write
+vt	V4 Zero alloc	packages/vt/tests::test_V4_warm_feed_allocates_nothing	this
 vt	V5 Bounded	-	-	fuzz_stream.odin is a generator, no law test uses it
-vt	V6 Reply order	packages/vt/tests::test_surface_frame_fence_answers_in_order	-	surfaces only, not DA+clipboard+DSR
-vt	V7 No silent drop	-	-	Dropped event not built
+vt	V6 Reply order	packages/vt/tests::test_V6_replies_in_query_order_whole	this	clipboard read is refused (OSC 52 ?), so no async reply exists
+vt	V7 No silent drop	-	-	replies past the cap are counted (responses_dropped); the effect queue and its Dropped event are not built
 vt	V8 Conformance	make::test-conformance	7dd1246
 pty	P1 Descriptor	-	-
 pty	P2 No zombie	packages/pty/tests::test_spawn_raw_env_is_the_whole_environment_and_hangup	-	hangup, no ECHILD check

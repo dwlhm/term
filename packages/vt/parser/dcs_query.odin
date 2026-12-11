@@ -86,7 +86,7 @@ _reply_hex :: proc(r: ^Dcs_Reply, s: string) {
 // _reply_emit queues the reply only if all of it fits in the response buffer.
 @(private)
 _reply_emit :: proc(p: ^Parser, r: ^Dcs_Reply) -> bool {
-	if r.overflow || r.n > len(p.response_buf) - p.response_len do return false
+	if r.overflow || !parser_response_fits(p, r.n) do return false
 	return parser_emit_response(p, r.buf[:r.n])
 }
 
