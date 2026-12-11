@@ -81,6 +81,12 @@ core_engine_flush :: proc(c: ^Core) {
 				_notify(c, x)
 			case hl.Answer:
 				_answer(c, x)
+			case hl.Finish:
+				core_state_finish(c, x)
+			case hl.State_Report:
+				core_notify_report(c, x)
+			case hl.Session_Changed:
+				if s := core_session_find(c, x.session); s != nil do core_row_changed(c, s)
 			}
 		}
 	}
@@ -169,8 +175,9 @@ core_lease_fail :: proc(c: ^Core, s: ^Core_Session, req: ^ipc.Request) -> bool {
 	return true
 }
 
-// core_waits_due judges every session's waits at the round's time.
-core_waits_due :: proc(c: ^Core, now: i64) {
+// core_engine_tick steps the engine at the round's time: due waits, then
+// quiet shells settling to their prompt.
+core_engine_tick :: proc(c: ^Core, now: i64) {
 	_ = hl.engine_tick(&c.engine, now)
 	core_engine_flush(c)
 }

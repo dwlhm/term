@@ -52,7 +52,7 @@ test_engine_returns_model_answers_while_the_program_runs :: proc(t: ^testing.T) 
 
 	clear(&to_pty)
 	testing.expect(t, !hl.engine_pty_data(e, KEPT + 1, transmute([]u8)string(DA1), 2), "no such session")
-	_ = hl.engine_pty_exit(e, KEPT, {}, 3)
+	_, _, _ = hl.engine_pty_exit(e, KEPT, {}, 3)
 	testing.expect(t, hl.engine_pty_data(e, KEPT, transmute([]u8)string(DA1), 4))
 	drain(e, &to_pty, nil)
 	testing.expect_value(t, len(to_pty), 0) // nobody reads them after the program ended

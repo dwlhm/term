@@ -98,6 +98,7 @@ _session_on_mark :: proc(sess: ^Terminal_Model, m: parser.Osc133, payload: strin
 		sess.in_prompt, sess.command_running = false, false
 	}
 	if sess.hooks.on_osc_133 != nil do sess.hooks.on_osc_133(sess.hooks.user, payload)
+	if sess.state_sink.on_osc_133 != nil do sess.state_sink.on_osc_133(sess.state_sink.user, sess, payload)
 	if m.cmd == 'D' do sess.shell_cmd_len = 0
 }
 

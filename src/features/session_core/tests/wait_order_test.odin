@@ -40,7 +40,7 @@ test_an_edge_past_the_deadline_does_not_answer_a_watch :: proc(t: ^testing.T) {
 	// own pass over the waits.
 	r.c.clock.mono_ns = due + 1
 	core.core_session_output(r.c, r.s, transmute([]u8)string(COMMAND_STARTS))
-	core.core_waits_due(r.c, r.c.clock.mono_ns)
+	core.core_engine_tick(r.c, r.c.clock.mono_ns)
 
 	la, answered := _answer(&r, i, tk)
 	if !testing.expect(t, answered, "the watch was answered") do return
@@ -67,7 +67,7 @@ test_output_past_the_deadline_does_not_hide_a_settle :: proc(t: ^testing.T) {
 	settled_gen := r.s.sess.gen
 	r.c.clock.mono_ns = due + 1
 	core.core_session_output(r.c, r.s, transmute([]u8)string("b"))
-	core.core_waits_due(r.c, r.c.clock.mono_ns)
+	core.core_engine_tick(r.c, r.c.clock.mono_ns)
 
 	la, answered := _answer(&r, i, tk)
 	if !testing.expect(t, answered, "the settle was answered") do return

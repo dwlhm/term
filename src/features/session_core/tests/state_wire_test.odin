@@ -98,10 +98,10 @@ test_S_I7_S_I8_S_L1_wire_7501_and_133p_and_settle :: proc(t: ^testing.T) {
 	// Stuck 133 C (after 7501 clear) with pgrp=shell settles to prompt once deadline expires (S-L1).
 	clear(&finishes)
 	core.core_session_output(r.c, r.s, transmute([]u8)string("\x1b]7501;state=clear\x07\x1b]133;C\x07"))
-	testing.expect(t, r.s.sess.sm.state == .Running && r.s.state_settle_due_ns > 0)
-	core.core_state_settle_due(r.c, r.s.state_settle_due_ns)
+	testing.expect(t, r.s.sess.sm.state == .Running && r.s.sess.settle_due_ns > 0)
+	core.core_engine_tick(r.c, r.s.sess.settle_due_ns)
 	_drain_finishes(&r, 0, &finishes)
-	testing.expect(t, r.s.sess.sm.state == .Prompt && r.s.sess.sm.source == .Pgrp && r.s.state_settle_due_ns == 0)
+	testing.expect(t, r.s.sess.sm.state == .Prompt && r.s.sess.sm.source == .Pgrp && r.s.sess.settle_due_ns == 0)
 	testing.expect_value(t, len(finishes), 1)
 	if len(finishes) == 1 {
 		testing.expect(t, finishes[0].status == .Ok && !finishes[0].has_code)

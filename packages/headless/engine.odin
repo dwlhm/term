@@ -63,7 +63,7 @@ Notice :: struct {
 	event: proto.Lease_Event,
 }
 
-Output :: union #no_nil { To_Pty, Answer, Notice }
+Output :: union #no_nil { To_Pty, Answer, Notice, Finish, State_Report, Session_Changed }
 
 Engine_Error :: enum u8 { None, Out_Of_Memory }
 
@@ -169,6 +169,7 @@ engine_add :: proc(e: ^Engine, id: u32, size: Model_Size, hooks: Model_Hooks, me
 		if slot != nil do continue
 		slot = new(Session, e.allocator)
 		session_init(slot, size, id, hooks, media, e.allocator)
+		slot.state_sink = _state_sink(e)
 		slot.output_ns = now
 		return slot
 	}
@@ -193,12 +194,16 @@ engine_free :: proc(e: ^Engine, id: u32) {
 	}
 }
 
-// engine_tick judges every session's waits at now and returns the next
-// time it has something to judge (-1 = none until an input).
+// engine_tick judges every session's waits at now, then settles the quiet
+// shells to their prompt (S-L1), and returns the next time it has something
+// to do (-1 = none until an input).
 engine_tick :: proc(e: ^Engine, now: i64) -> (next_due_ns: i64) {
 	_begin(e)
-	for s in e.sessions do if s != nil do waits_due(&e.waits, s, now, &e.answers)
-	_queue_answers(e)
+	for s in e.sessions do if s != nil {
+		waits_due(&e.waits, s, now, &e.answers)
+		_queue_answers(e)
+		_state_due(e, s, now)
+	}
 	return engine_next_due(e)
 }
 
@@ -208,6 +213,7 @@ engine_next_due :: proc(e: ^Engine) -> (due: i64) {
 	due = -1
 	for s in e.sessions do if s != nil {
 		if next := waits_next_due(&e.waits, s); next >= 0 && (due < 0 || next < due) do due = next
+		if s.settle_due_ns != 0 && (due < 0 || s.settle_due_ns < due) do due = s.settle_due_ns
 	}
 	return
 }
@@ -228,22 +234,25 @@ engine_pty_data :: proc(e: ^Engine, id: u32, bytes: []u8, now: i64) -> bool {
 	}
 	waits_output(&e.waits, s, session_printed(s, now), now, &e.answers)
 	_queue_answers(e)
+	_state_printed(s, now)
 	return true
 }
 
 // REPLY_CHUNK: model answers drained at a time.
 REPLY_CHUNK :: 4096
 
-// engine_pty_exit: session id's program ended at now with exit; true = its
-// lease ended.
-engine_pty_exit :: proc(e: ^Engine, id: u32, exit: proto.Exit_Msg, now: i64) -> bool {
+// engine_pty_exit: session id's program ended at now with exit. Returns
+// its state step and whether its lease ended (ok = false: no such running
+// session).
+engine_pty_exit :: proc(e: ^Engine, id: u32, exit: proto.Exit_Msg, now: i64) -> (step: State_Step, lease_ended, ok: bool) {
 	s := engine_session(e, id)
-	if s == nil || session_exited(s) do return false
+	if s == nil || session_exited(s) do return
 	_due(e, s, now)
 	s.exit = exit
+	step = _state_exited(e, s)
 	waits_exited(&e.waits, s, &e.answers)
 	_queue_answers(e)
-	return _notice(e, lease_session_ended(s, false))
+	return step, _notice(e, lease_session_ended(s, false)), true
 }
 
 // engine_removed: session id is being removed at now: its waits fail, its

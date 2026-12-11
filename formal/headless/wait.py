@@ -102,7 +102,7 @@ def step(w, now, outputs, exit_at):
         w.output(now)
     if exit_at == now:
         w.exit()
-    w.due_pass(now)  # core_waits_due, the round's own pass
+    w.due_pass(now)  # engine_tick, the round's own pass
 
 
 def run(kind, quiet, due, outputs, exit_at, ticks, own, mutant):

@@ -55,6 +55,8 @@ Session :: struct {
 	next_ref:          u32, // the next @eN (0 = none handed out yet: starts at 1)
 	command_buf:       [COMMAND_MAX]u8,
 	command_len:       int,
+	replaying:         bool, // output already answered (an adopted tail): its finishes are not told again
+	settle_due_ns:     i64,  // FM-2 SettleToPrompt deadline (S-L1); 0 = none
 }
 
 // session_init: a session with a model of size, in its first state (FM-2

@@ -1,42 +1,52 @@
 package feature_session_core
 
-// Core wiring for hl.Session_SM: OSC 133 / OSC 7501 hooks, pgrp classification,
-// zero-allocation MSG_FINISH notices, and SettleToPrompt deadline handling.
+// What the session state machine (FM-2, driven by hl.Engine) means for the
+// core's clients: a command block starts or finishes, MSG_FINISH goes to
+// every client that may see the session, and the session a creator named
+// as its notify target gets a one-line report.
 
 import "core:fmt"
-import extension "../../../packages/vt/extension"
 import proto "../../../packages/session_wire"
 import hl "../../../packages/headless"
 import codec "../../../packages/ipc/codec"
-CORE_STATE_SETTLE_MS :: 1500 // quiet time with pgrp=shell before SettleToPrompt (S-L1)
 
-classify_pgrp :: proc(session_pid, fg_pgid: i32, fg_name: string) -> hl.Pgrp_Kind {
-	if fg_pgid > 0 && session_pid > 0 && fg_pgid != session_pid do return .Child
-	if len(fg_name) > 0 && fg_name != "login" && !hl.is_shell_process(fg_name) do return .Child
-	return .Shell
+// core_link_on_osc133: a shell mark opens or fills a command block (the state
+// machine itself hears it through the engine).
+core_link_on_osc133 :: proc(user: rawptr, payload: string) {
+	l := (^Core_Link)(user)
+	s := core_session_find(l.core, l.id)
+	if s == nil do return
+	mark, _, _ := hl.parse_osc133_payload(payload)
+	#partial switch mark {
+	case .B: core_block_on_osc133_b(s)
+	case .C: core_block_on_osc133_c(l.core, s)
+	}
 }
 
-core_state_emit_finish :: proc(c: ^Core, s: ^Core_Session, step: hl.State_Step) {
-	if s.replaying || step.finish_delta != 1 do return
-	core_block_finish(c, s, step)
+// core_state_finish: a command or a program's turn ended.
+core_state_finish :: proc(c: ^Core, f: hl.Finish) {
+	s := core_session_find(c, f.session)
+	if s == nil do return
+	core_block_finish(c, s, f.step)
 	buf: [16]u8
 	w := codec.wire_writer(buf[:])
-	proto.enc_finish_event(&w, {id = s.id, seq = s.sess.sm.finish_seq, has_code = step.has_code, exit_code = step.finish_code, status = step.finish_status})
+	proto.enc_finish_event(&w, {id = s.id, seq = f.seq, has_code = f.step.has_code, exit_code = f.step.finish_code, status = f.step.finish_status})
 	core_notify_session(c, s, proto.MSG_FINISH, codec.wire_bytes_written(&w))
 }
 
-// core_notify_report types one safety-net line into the parent's PTY through
-// the same input path as `termctl send`. A replay or a stale target is dropped.
+// core_notify_report types one safety-net line into the notify target's PTY
+// through the same input path as `termctl send`. A stale target is dropped.
 // state is .Blocked, .Idle (the agent finished a turn) or .Exit.
-core_notify_report :: proc(c: ^Core, s: ^Core_Session, state: proto.Session_State) {
-	if s.replaying || s.notify == 0 || s.notify == s.id do return
+core_notify_report :: proc(c: ^Core, r: hl.State_Report) {
+	s := core_session_find(c, r.session)
+	if s == nil || s.notify == 0 || s.notify == s.id do return
 	t := core_session_find(c, s.notify)
 	if t == nil || hl.session_exited(t.sess) do return
 	name_buf: [64]u8
 	name := _notify_safe_name(core_session_name(s), name_buf[:])
 	buf: [256]u8
 	n := 0
-	#partial switch state {
+	#partial switch r.state {
 	case .Blocked:
 		n = len(fmt.bprintf(buf[:], "[term] session %d %s is blocked\r", s.id, name))
 	case .Idle:
@@ -45,73 +55,6 @@ core_notify_report :: proc(c: ^Core, s: ^Core_Session, state: proto.Session_Stat
 		n = len(fmt.bprintf(buf[:], "[term] session %d %s exited %d\r", s.id, name, i32(hl.session_exit_code(s.sess))))
 	}
 	if n > 0 do core_send_input(c, t, buf[:n])
-}
-
-core_state_schedule_settle :: proc(s: ^Core_Session, now: i64) {
-	if s.sess.sm.alive && s.sess.sm.pgrp == .Shell && s.sess.sm.state != .Prompt {
-		s.state_settle_due_ns = now + CORE_STATE_SETTLE_MS * 1_000_000
-	} else {
-		s.state_settle_due_ns = 0
-	}
-}
-
-core_state_on_osc133 :: proc(user: rawptr, payload: string) {
-	l := (^Core_Link)(user)
-	s := core_session_find(l.core, l.id)
-	if s == nil do return
-	mark, has_code, code := hl.parse_osc133_payload(payload)
-	#partial switch mark {
-	case .B:
-		core_block_on_osc133_b(s)
-	case .C:
-		core_block_on_osc133_c(l.core, s)
-	}
-	step := hl.sm_apply_osc133(&s.sess.sm, mark, has_code, code)
-	core_state_emit_finish(l.core, s, step)
-}
-
-core_state_on_osc7501 :: proc(user: rawptr, status: extension.Program_Status) {
-	l := (^Core_Link)(user)
-	s := core_session_find(l.core, l.id)
-	if s == nil do return
-	prev_source := s.sess.sm.source
-	step := hl.sm_apply_osc7501(&s.sess.sm, status)
-	core_state_emit_finish(l.core, s, step)
-	if n := hl.sm_notify_state(prev_source, step); n != .Prompt do core_notify_report(l.core, s, n)
-}
-
-core_state_on_proc_info :: proc(c: ^Core, s: ^Core_Session, info: proto.Proc_Info_Msg) {
-	pg := classify_pgrp(s.sess.info.pid, info.pgid, info.name)
-	had_report := s.sess.sm.report_from_child
-	step := hl.sm_apply_pgrp(&s.sess.sm, pg)
-	if had_report && s.sess.sm.pgrp == .Shell do s.sess.program_status = {}
-	core_row_changed(c, s)
-	if step.prev_state != .Running && step.state == .Running && !s.block.active {
-		core_block_start(c, s, .Pgrp)
-	}
-	core_state_emit_finish(c, s, step)
-	if s.sess.sm.alive && s.sess.sm.pgrp == .Shell && s.sess.sm.state != .Prompt {
-		if s.state_settle_due_ns == 0 do core_state_schedule_settle(s, c.clock.mono_ns)
-	} else {
-		s.state_settle_due_ns = 0
-	}
-}
-
-core_state_on_exit :: proc(c: ^Core, s: ^Core_Session) {
-	step := hl.sm_apply_exit(&s.sess.sm)
-	s.state_settle_due_ns = 0
-	if s.block.active do core_block_finish(c, s, step)
-	core_notify_report(c, s, .Exit)
-}
-
-core_state_settle_due :: proc(c: ^Core, now: i64) {
-	for &s in c.sessions {
-		if !s.used || s.state_settle_due_ns == 0 || now < s.state_settle_due_ns do continue
-		s.state_settle_due_ns = 0
-		step := hl.sm_settle_to_prompt(&s.sess.sm)
-		core_state_emit_finish(c, &s, step)
-		core_row_changed(c, &s)
-	}
 }
 
 // _notify_safe_name keeps the line inert when the parent is a shell: the name

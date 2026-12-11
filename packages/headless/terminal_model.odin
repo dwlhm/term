@@ -30,9 +30,18 @@ Model_Hooks :: struct {
 	user:          rawptr,
 }
 
+// State_Sink: the session's state machine (FM-2), told of each shell mark
+// and program status after the embedder's hooks (an Engine sets it).
+State_Sink :: struct {
+	on_osc_133:  proc(user: rawptr, m: ^Terminal_Model, payload: string),
+	on_osc_7501: proc(user: rawptr, m: ^Terminal_Model, status: extension.Program_Status),
+	user:        rawptr,
+}
+
 Terminal_Model :: struct {
 	term:                terminal.Terminal,
 	hooks:               Model_Hooks,
+	state_sink:          State_Sink,
 	in_prompt:           bool,
 	command_running:     bool,
 	command_start_ms:    i64, // the clock (unix ms) at the last 133;C; 0 = none
@@ -314,6 +323,7 @@ _osc_7501_sink :: proc(user_data: rawptr, status: extension.Program_Status) -> b
 	if m == nil do return false
 	m.program_status = status
 	if m.hooks.on_osc_7501 != nil do m.hooks.on_osc_7501(m.hooks.user, status)
+	if m.state_sink.on_osc_7501 != nil do m.state_sink.on_osc_7501(m.state_sink.user, m, status)
 	return true
 }
 

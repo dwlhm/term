@@ -141,7 +141,7 @@ core_send_replies :: proc(c: ^Core, s: ^Core_Session) {
 	for {
 		n := terminal.terminal_drain_response(&s.sess.term, buf[:])
 		if n <= 0 do break
-		if !hl.session_exited(s.sess) && !s.replaying do core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, buf[:n])
+		if !hl.session_exited(s.sess) && !s.sess.replaying do core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, buf[:n])
 	}
 }
 

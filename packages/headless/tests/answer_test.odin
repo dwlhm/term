@@ -50,7 +50,7 @@ test_every_request_is_answered_once :: proc(t: ^testing.T) {
 		asked[ticket] = from
 		_tally(t, e, &d, asked, &answered)
 	}
-	_ = hl.engine_pty_exit(e, ANSWER_SESSION, {}, now)
+	_, _, _ = hl.engine_pty_exit(e, ANSWER_SESSION, {}, now)
 	_tally(t, e, &d, asked, &answered)
 	for tk in asked do testing.expectf(t, answered[tk] == 1, "ticket %d answered %d times", tk, answered[tk])
 }

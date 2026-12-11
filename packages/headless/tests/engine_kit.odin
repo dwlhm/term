@@ -17,6 +17,7 @@ Drained :: struct {
 	answers: [dynamic]hl.Answer,
 	notices: [dynamic]hl.Notice,
 	runs:    int, // To_Pty outputs
+	states:  [dynamic]hl.Output, // Finish, State_Report and Session_Changed, in order
 }
 
 // drain takes every output of e: To_Pty bytes appended to to_pty (when not
@@ -33,6 +34,8 @@ drain :: proc(e: ^hl.Engine, to_pty: ^[dynamic]u8, d: ^Drained) {
 				if d != nil do d.runs += 1
 			case hl.Answer: if d != nil do append(&d.answers, x)
 			case hl.Notice: if d != nil do append(&d.notices, x)
+			case hl.Finish, hl.State_Report, hl.Session_Changed:
+				if d != nil do append(&d.states, o)
 			}
 		}
 	}

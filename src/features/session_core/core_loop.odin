@@ -19,8 +19,7 @@ _core_step :: proc(c: ^Core) {
 	for &h, i in c.holders do if h.used do core_holder_events(c, i)
 	core_lists_due(c)
 	core_settle_due(c, c.clock.mono_ns)
-	core_state_settle_due(c, c.clock.mono_ns)
-	core_waits_due(c, c.clock.mono_ns)
+	core_engine_tick(c, c.clock.mono_ns)
 	core_pairing_tick(c, c.clock.mono_ns)
 	core_sync_flush(c)
 	core_state_save(c)
@@ -35,7 +34,6 @@ _due_ns :: proc(c: ^Core) -> i64 {
 	for &s in c.sessions {
 		if !s.used do continue
 		if s.settle_due_ns != 0 do due = _earliest(due, s.settle_due_ns)
-		if s.state_settle_due_ns != 0 do due = _earliest(due, s.state_settle_due_ns)
 		if s.pair.used do due = _earliest(due, s.pair.due_ns)
 	}
 	if next := hl.engine_next_due(&c.engine); next >= 0 do due = _earliest(due, next)

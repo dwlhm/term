@@ -163,7 +163,8 @@ _step :: proc(k: ^Checker, ref: Ref, op: Op) -> (next: Ref, ok: bool) {
 		next.owner, next.pass, next.held = hl.NO_CLIENT, false, 0
 	case .Exit:
 		if ref.exited do return next, true
-		if hl.engine_pty_exit(e, ID, {}, 0) != leased || !_noticed(k, ref, .Exited) do return
+		_, lease_ended, _ := hl.engine_pty_exit(e, ID, {}, 0)
+		if lease_ended != leased || !_noticed(k, ref, .Exited) do return
 		next.owner, next.pass, next.held, next.exited = hl.NO_CLIENT, false, 0, true
 	}
 	return next, _agrees(s, next)

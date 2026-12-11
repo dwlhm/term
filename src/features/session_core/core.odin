@@ -66,10 +66,8 @@ Core_Link :: struct {
 Core_Session :: struct {
 	used:              bool,
 	owner:             Principal, // the principal of the client that created it
-	replaying:           bool,
 	proc_pending:        bool,
 	settle_due_ns:       i64, // output settles then: foreground process query (0 = nothing due)
-	state_settle_due_ns: i64, // quiet with pgrp=shell: SettleToPrompt deadline (0 = none)
 	size:              proto.Size_Msg, // what the size owner asked for last (cells and pixels), applied
 	id:                u32,
 	holder:            int,
