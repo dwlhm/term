@@ -4,55 +4,36 @@ package feature_session_core
 // as a paint (terminal_paint + OSC 7501) and the holders are told GOODBYE
 // Handover, so they drop their tails. The next core restores each screen from
 // its snapshot, replays only what the program printed since and answers it
-// (nobody did), with no resize nudge. Without a snapshot it takes the crash path.
+// (nobody did), with no resize nudge (hl.engine_snapshot / engine_replay
+// make and read the snapshots; this file keeps them on disk). Without a
+// snapshot it takes the crash path.
 
 import "core:fmt"
 import "core:os"
-import terminal "../../../packages/vt"
-import extension "../../../packages/vt/extension"
 import rt "../session_runtime"
 import hl "../../../packages/headless"
-CORE_SNAPSHOT_HISTORY :: 10_000 // scrollback lines kept across a planned restart
 
 core_handover :: proc(c: ^Core) {
 	for &s in c.sessions {
-		if !s.used || hl.session_exited(s.sess) do continue
-		terminal.terminal_paint(&s.sess.term, &c.paint, CORE_SNAPSHOT_HISTORY)
-		extension.osc_7501_encode(&s.sess.program_status, &c.paint)
+		if !s.used do continue
+		clear(&c.paint)
+		if !hl.engine_snapshot(&c.engine, s.id, &c.paint) do continue
 		path_buf: [256]u8
 		if path, ok := _snapshot_path(c, path_buf[:], s.id); ok do _write_atomic(path, c.paint[:])
 	}
 	core_holders_goodbye(c, .Handover)
 }
 
-// core_restore_snapshot feeds a saved screen into a fresh Terminal (its
-// replies were answered before the restart) and removes the file. false = none.
-core_restore_snapshot :: proc(c: ^Core, s: ^Core_Session) -> bool {
+// core_take_snapshot reads and removes the snapshot a planned restart saved
+// for session id (nil = none: a crash, or its program ended meanwhile).
+core_take_snapshot :: proc(c: ^Core, id: u32) -> []u8 {
 	path_buf: [256]u8
-	path, ok := _snapshot_path(c, path_buf[:], s.id)
-	if !ok do return false
+	path, ok := _snapshot_path(c, path_buf[:], id)
+	if !ok do return nil
 	data, err := os.read_entire_file_from_path(path, context.allocator)
-	if err != nil do return false
-	defer delete(data)
+	if err != nil do return nil
 	os.remove(path)
-	core_feed_clock(c, s)
-	terminal.terminal_feed_bytes(&s.sess.term, data)
-	for terminal.terminal_drain_response(&s.sess.term, c.msg[:4096]) > 0 {}
-	_ = terminal.terminal_consume_damage(&s.sess.term)
-	_core_restore_request_skipped_surfaces(s)
-	return true
-}
-
-@(private = "file")
-_core_restore_request_skipped_surfaces :: proc(s: ^Core_Session) {
-	ks := terminal.terminal_kitty_state(&s.sess.term)
-	for i in 0 ..< len(s.sess.term.surfaces) {
-		surf := &s.sess.term.surfaces[i]
-		if surf.image_id == 0 do continue
-		if extension.kitty_graphics_get_image(ks, surf.image_id) == nil {
-			hl.model_notify_surface_resize(s.sess, surf.id, surf.grid.col_count, surf.grid.row_count)
-		}
-	}
+	return data
 }
 
 // core_sweep_snapshots removes snapshots no adopted session will claim

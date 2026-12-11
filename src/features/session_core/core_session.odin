@@ -119,18 +119,12 @@ core_session_adopt_tail :: proc(c: ^Core, s: ^Core_Session, tail: []u8) {
 	h := &c.holders[s.holder] if s.holder >= 0 else nil
 	// A tail that keeps crashing cores is skipped: programs keep running, their screens start empty.
 	if h != nil && h.poisoned do return
-	s.sess.replaying = true
-	exact := core_restore_snapshot(c, s)
-	clear(&c.replies)
-	_feed(c, s, tail)
-	s.sess.replaying = false
-	hl.engine_drop_events(&c.engine, s.id) // a replayed tail's notifications were shown already
-	_ = terminal.terminal_consume_damage(&s.sess.term)
-	// A viewer can attach between WELCOME (empty screen) and this tail.
-	hl.engine_repaint(&c.engine, s.id)
-	if exact && h != nil && h.handover && len(c.replies) > 0 && !hl.session_exited(s.sess) {
-		core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, c.replies[:])
-	}
+	snapshot := core_take_snapshot(c, s.id)
+	defer delete(snapshot)
+	exact := snapshot != nil
+	core_feed_clock(c, s)
+	hl.engine_replay(&c.engine, s.id, snapshot, tail, h != nil && h.handover)
+	core_engine_flush(c)
 	if hl.session_exited(s.sess) || exact do return
 	size := proto.Size_Msg{cols = u16(s.sess.term.cols), rows = u16(s.sess.term.rows)}
 	nudge := size
@@ -223,21 +217,6 @@ _i32_bytes :: proc(v: i32) -> [4]u8 {
 	w := codec.wire_writer(b[:])
 	codec.ww_i32(&w, v)
 	return b
-}
-
-// _feed gives the program's bytes to the session's Terminal, the only parser
-// (D1), and appends its answers to queries (DA, DSR, kitty…) to replies.
-@(private = "file")
-_feed :: proc(c: ^Core, s: ^Core_Session, bytes: []u8) {
-	replies := &c.replies
-	core_feed_clock(c, s)
-	terminal.terminal_feed_bytes(&s.sess.term, bytes)
-	buf: [4096]u8
-	for {
-		n := terminal.terminal_drain_response(&s.sess.term, buf[:])
-		if n <= 0 do break
-		append(replies, ..buf[:n])
-	}
 }
 
 // core_feed_clock tells the session's Terminal the time of the bytes about to
