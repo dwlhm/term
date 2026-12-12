@@ -226,8 +226,12 @@ _reap_all :: proc(h: ^Holder, now: i64) {
 
 @(private = "file")
 _exit_from_status :: proc(status: c.int) -> (e: proto.Exit_Msg) {
-	if posix.WIFEXITED(status) do e.code = i32(posix.WEXITSTATUS(status))
-	if posix.WIFSIGNALED(status) {
+	// WIFEXITED first: on Linux core:sys/posix's WIFSIGNALED is true for exit
+	// status 0 (its musl port does `(x & 0xffff) - 1 < 0xff` signed; glibc's
+	// bits/waitstatus.h gives false), so exit 0 would read as signal 0.
+	if posix.WIFEXITED(status) {
+		e.code = i32(posix.WEXITSTATUS(status))
+	} else if posix.WIFSIGNALED(status) {
 		e.signaled = true
 		e.signal = i32(posix.WTERMSIG(status))
 		e.code = 128 + e.signal

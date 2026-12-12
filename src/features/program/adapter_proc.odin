@@ -64,7 +64,10 @@ _adapter_status :: proc(pid: posix.pid_t, block: bool) -> (ended: bool, code: in
 		if got != pid do return got == -1, 0, 0 // -1: already reaped elsewhere
 		break
 	}
-	if posix.WIFSIGNALED(status) do return true, 0, int(posix.WTERMSIG(status))
+	// WIFEXITED first: on Linux core:sys/posix's WIFSIGNALED is true for exit
+	// status 0 (its musl port does `(x & 0xffff) - 1 < 0xff` signed; glibc's
+	// bits/waitstatus.h gives false), so exit 0 would read as signal 0.
+	if !posix.WIFEXITED(status) && posix.WIFSIGNALED(status) do return true, 0, int(posix.WTERMSIG(status))
 	return true, int(posix.WEXITSTATUS(status)), 0
 }
 
