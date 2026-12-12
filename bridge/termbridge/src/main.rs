@@ -5,19 +5,28 @@
 //! adapter (ssh, docker exec, ...). Each inbound stream is served by
 //! `termd bridge-stream <name>`, which keeps the policy.
 //!
-//! Built so far: the node's identity and its peers' pins (slice R5). The
-//! link, pairing and adapter verbs come in the slices after.
+//! Built so far: the node's identity and its peers' pins (slice R5), and
+//! links: `link` runs the adapter, `accept` is what the adapter reaches
+//! (slice R6). Pairing and `adapter test` come in the slices after.
 
 use std::io::Write;
 use std::process::ExitCode;
 
 use termbridge_auth::{fingerprint, key_text, parse_key_text, public_key};
 
+mod adapter;
 mod exit;
+mod link;
 mod name;
+mod session;
 mod store;
 
+use std::fs::File;
+use std::os::fd::OwnedFd;
+use std::path::PathBuf;
+
 use store::Store;
+use termbridge_auth::{Pin, Role, Trust};
 
 /// The version every Term binary prints (`Term <version>`), from make's
 /// TERM_VERSION (scripts/resolve_version.py); a build outside make says so.
@@ -26,7 +35,7 @@ const VERSION: &str = match option_env!("TERM_VERSION") {
     None => "0.0.0-dev",
 };
 
-const USAGE: &str = "usage: termbridge <id|peer> … (termbridge --help)";
+const USAGE: &str = "usage: termbridge <id|peer|link|accept> … (termbridge --help)";
 const PEER_USAGE: &str = "usage: termbridge peer add <name> <x25519:key> [--replace] | peer ls [--json] | peer rm <name>";
 const HELP: &str = "termbridge — Term's peer link (identity, pairing, one pipe for many streams)
 
@@ -34,10 +43,14 @@ const HELP: &str = "termbridge — Term's peer link (identity, pairing, one pipe
   termbridge peer add <name> <x25519:key> [--replace]  pin a peer's key (from its termbridge id)
   termbridge peer ls [--json]                          pinned peers
   termbridge peer rm <name>                            forget a peer's pin
+  termbridge link <name> -- <adapter cmd...>           link to a pinned peer through an adapter
+  termbridge accept [--peer <name>]                    the other end, on stdin/stdout (what the adapter runs)
   termbridge --version                                 print the version
 
 Keys live in $XDG_CONFIG_HOME/term/bridge (0600; a file others may read or change is refused).
-link, accept, pair and adapter test come with the next slices of the termbridge plan.
+A link shows the peer as $TERM_SESSION_DIR/peers/<name>.sock (termctl --peer <name>); each stream
+the peer opens is served by termd bridge-stream <name> under grants/<name>.lua.
+pair and adapter test come with the next slices of the termbridge plan.
 Exit codes: 0 ok · 1 error · 2 bad arguments";
 
 fn main() -> ExitCode {
@@ -67,6 +80,8 @@ fn run(
         }
         Some("id") => with_store(store, err, |s, err| id(s, rest, out, err)),
         Some("peer") => with_store(store, err, |s, err| peer(s, rest, out, err)),
+        Some("link") => with_store(store, err, |s, err| link_verb(s, rest, err)),
+        Some("accept") => with_store(store, err, |s, err| accept_verb(s, rest, err)),
         Some(verb) => {
             let _ = writeln!(err, "termbridge: unknown verb {verb:?}\n{USAGE}");
             exit::USAGE
@@ -262,6 +277,164 @@ fn peer_rm(s: &Store, args: &[String], out: &mut dyn Write, err: &mut dyn Write)
             exit::ERROR
         }
     }
+}
+
+/// The termd beside this binary (a bundle, bin/), else the one on PATH.
+fn termd_path() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|d| d.join("termd")))
+        .filter(|p| p.is_file())
+        .unwrap_or_else(|| PathBuf::from("termd"))
+}
+
+/// The end of a link as an exit code, said on err when it is no orderly one.
+fn link_exit(end: link::End) -> u8 {
+    match end {
+        link::End::Goaway => exit::OK,
+        link::End::Lost(_) | link::End::Refused(_) => exit::ERROR,
+    }
+}
+
+/// `termbridge link <name> -- <adapter cmd...>`.
+fn link_verb(s: &Store, args: &[String], err: &mut dyn Write) -> u8 {
+    let (name, cmd) = match args {
+        [n, dash, cmd @ ..] if dash == "--" && !cmd.is_empty() => (n, cmd),
+        _ => {
+            let _ = writeln!(err, "usage: termbridge link <name> -- <adapter cmd...>");
+            return exit::USAGE;
+        }
+    };
+    let Some(name) = checked_name(name, err) else {
+        return exit::USAGE;
+    };
+    let fail = |err: &mut dyn Write, why: String| {
+        let _ = writeln!(err, "termbridge link {name}: {why}");
+        exit::ERROR
+    };
+    let (identity, _) = match s.identity() {
+        Ok(x) => x,
+        Err(e) => return fail(err, e.to_string()),
+    };
+    let key = match s.pin(name) {
+        Ok(Some(k)) => k,
+        Ok(None) => {
+            return fail(
+                err,
+                "not pinned (termbridge peer add, or termbridge pair)".into(),
+            );
+        }
+        Err(e) => return fail(err, e.to_string()),
+    };
+    let session = match session::session_dir() {
+        Ok(d) => d,
+        Err(e) => return fail(err, e),
+    };
+    let lock = match session::lock(&session, name) {
+        Ok(l) => l,
+        Err(e) => return fail(err, e.to_string()),
+    };
+    let (adapter, to_peer, from_peer) = match adapter::spawn(cmd) {
+        Ok(x) => x,
+        Err(e) => return fail(err, format!("cannot run the adapter {:?}: {e}", cmd[0])),
+    };
+    let setup = link::Setup {
+        role: Role::Dialer,
+        identity,
+        trust: Trust::Pin(Pin {
+            name: name.to_owned(),
+            key,
+        }),
+        session,
+        termd: termd_path(),
+        lock: Some(lock),
+    };
+    let end = link::run(
+        setup,
+        File::from(OwnedFd::from(from_peer)),
+        File::from(OwnedFd::from(to_peer)),
+        err,
+    );
+    adapter.stop();
+    link_exit(end)
+}
+
+/// `termbridge accept [--peer <name>]`: the link on this process's stdin
+/// and stdout; nothing else is ever written to stdout.
+fn accept_verb(s: &Store, args: &[String], err: &mut dyn Write) -> u8 {
+    let only = match args {
+        [] => None,
+        [f, n] if f == "--peer" => match checked_name(n, err) {
+            Some(n) => Some(n),
+            None => return exit::USAGE,
+        },
+        _ => {
+            let _ = writeln!(err, "usage: termbridge accept [--peer <name>]");
+            return exit::USAGE;
+        }
+    };
+    let fail = |err: &mut dyn Write, why: String| {
+        let _ = writeln!(err, "termbridge accept: {why}");
+        exit::ERROR
+    };
+    let (identity, _) = match s.identity() {
+        Ok(x) => x,
+        Err(e) => return fail(err, e.to_string()),
+    };
+    let session = match session::session_dir() {
+        Ok(d) => d,
+        Err(e) => return fail(err, e),
+    };
+    let (trust, lock) = match only {
+        Some(name) => {
+            let key = match s.pin(name) {
+                Ok(Some(k)) => k,
+                Ok(None) => return fail(err, format!("{name} is not pinned")),
+                Err(e) => return fail(err, e.to_string()),
+            };
+            let lock = match session::lock(&session, name) {
+                Ok(l) => l,
+                Err(e) => return fail(err, format!("{name}: {e}")),
+            };
+            (
+                Trust::Pin(Pin {
+                    name: name.to_owned(),
+                    key,
+                }),
+                Some(lock),
+            )
+        }
+        None => {
+            let pins: Vec<Pin> = match s.pins() {
+                Ok(p) => p
+                    .into_iter()
+                    .filter_map(|e| e.key.ok().map(|key| Pin { name: e.name, key }))
+                    .collect(),
+                Err(e) => return fail(err, e.to_string()),
+            };
+            if pins.is_empty() {
+                return fail(err, "no peer is pinned".into());
+            }
+            (Trust::AnyPin(pins), None)
+        }
+    };
+    let dup = |fd: std::io::Result<OwnedFd>| fd.map(File::from);
+    let (pipe_in, pipe_out) = match (
+        dup(rustix::io::dup(std::io::stdin()).map_err(std::io::Error::from)),
+        dup(rustix::io::dup(std::io::stdout()).map_err(std::io::Error::from)),
+    ) {
+        (Ok(i), Ok(o)) => (i, o),
+        (Err(e), _) | (_, Err(e)) => return fail(err, format!("stdin/stdout: {e}")),
+    };
+    let setup = link::Setup {
+        role: Role::Acceptor,
+        identity,
+        trust,
+        session,
+        termd: termd_path(),
+        lock,
+    };
+    link_exit(link::run(setup, pipe_in, pipe_out, err))
 }
 
 #[cfg(test)]

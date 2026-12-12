@@ -65,6 +65,7 @@ step "check-termd-status" sh scripts/check_termd_status.sh bin/termd
 step "check-termctl-exit-codes" sh scripts/check_termctl_exit_codes.sh bin/termctl
 step "check-termctl-laws" sh scripts/check_termctl_laws.sh bin/termctl
 step "check-bridge-stream" python3 -I scripts/transport/bridge_stream_test.py bin/termd
+step "check-termbridge-link" python3 -I scripts/transport/termbridge_test.py bin
 step "check-termd-owner-only" sh scripts/check_termd_owner_only.sh bin/termctl # root here: D1
 
 echo "==== linux ($(uname -m))$results"
