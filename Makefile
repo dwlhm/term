@@ -50,7 +50,7 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all headless termd termctl test-cli lua test-version test-conformance conformance-esctest test-contrib test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-e2e-crypto test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-laws linux-check test-decimal
+.PHONY: all headless termd termctl test-cli lua test-version test-conformance conformance-esctest test-contrib test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-e2e-crypto test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-laws check-termd-owner-only linux-check test-decimal
 
 all: term harness-features harness-render-terminal harness-composer
 
@@ -447,6 +447,11 @@ check-termctl-exit-codes: headless
 # C1, C2: location transparency through a byte proxy, reads that change nothing.
 check-termctl-laws: headless
 	sh scripts/check_termctl_laws.sh $(OUT_DIR)/termctl
+
+# D1: a core serves only its own uid. Needs root (a second uid to connect
+# from): make linux-check runs it in its container.
+check-termd-owner-only: headless
+	sh scripts/check_termd_owner_only.sh $(OUT_DIR)/termctl
 
 # The headless stack (build, suites, binary checks) on Linux arm64, in a
 # container (DOCKER=~/.kiri/bin/docker for Kiri); scripts/linux_check.sh.

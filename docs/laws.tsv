@@ -38,7 +38,7 @@ history	B2 Eviction	packages/history/tests::test_limits_drop_oldest	this
 history	B3 Stable id	packages/history/tests::test_query_nth_by_id_list	this
 history	B4 Total ingest	packages/history/tests::test_b1_b4_random_events_keep_the_budget	ab0fe6c
 history	B5 Pure	packages/history/tests::test_b5_package_is_pure	this
-termd	D1 Owner-only	-	-	a held test needs a second uid (run as root, setuid nobody); a test-only owner knob on the uid check was refused
+termd	D1 Owner-only	make::check-termd-owner-only	this	root in the make linux-check container; nobody is cut off by the listener, the filesystem opened to all
 termd	D2 Auth asymmetry	src/app/cli::test_grant_allow_writes_contract_after_auth	this	remove, revoke and kick take no auth at all (test_grant_remove_without_auth)
 termd	D3 Recheck on use	src/features/session_core/tests::test_narrowing_away_a_session_closes_its_attach	this
 termd	D4 Status spawns nothing	make::check-termd-status	this	the real termd with its helpers
@@ -49,7 +49,7 @@ termctl	C3 Atomic send	make::check-termctl-laws	this	input credit (WELCOME 3); a
 termctl	C4 Exit codes	make::check-termctl-exit-codes	this	the real termctl in a sandbox session dir
 termctl	C5 Headless	make::check-headless-symbols	913d831	red: the same check on bin/term
 term	T1 Optional	src/tests::test_headless_binaries_reach_no_gui	this	with make check-headless-symbols (nm)
-term	T2 Local ctl.sock	src/features/session_runtime/tests::test_T2_a_peer_never_redirects_the_control_socket	-	the no-bridge half is held (red: ctl.sock following the peer); the same-uid half is the ipc listener check that waits on D1
+term	T2 Local ctl.sock	src/features/session_runtime/tests::test_T2_a_peer_never_redirects_the_control_socket	b06b4c9	the same-uid half: ctl.sock's line server takes connections through the listener D1 holds (ipc line_impl.odin → _listener_take)
 term	T3 UI boundaries	src/app/term::test_no_direct_draw_list_imports_in_app_widgets	this
 termbridge	R1 Key mismatch	-	-	termbridge not built
 termbridge	R2 Default deny	-	-	termbridge not built
