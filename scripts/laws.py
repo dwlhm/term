@@ -16,6 +16,9 @@ def test_exists(test):
     where, _, name = test.partition("::")
     if where == "make":
         return re.search(rf"^{re.escape(name)}:", (ROOT / "Makefile").read_text(), re.M) is not None
+    if (ROOT / where / "Cargo.toml").exists():  # a Rust crate: a test fn in any of its files
+        pat = re.compile(rf"\bfn {re.escape(name)}\(")
+        return any(pat.search(f.read_text()) for f in (ROOT / where).rglob("*.rs"))
     pat = re.compile(rf"^{re.escape(name)} :: proc", re.M)
     return any(pat.search(f.read_text()) for f in (ROOT / where).glob("*.odin"))
 

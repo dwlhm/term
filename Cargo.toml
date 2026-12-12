@@ -3,7 +3,7 @@
 # under bridge/; the rest of Term is Odin.
 [workspace]
 resolver = "3"
-members = ["bridge/auth", "bridge/termbridge"]
+members = ["bridge/auth", "bridge/mux", "bridge/termbridge"]
 
 [workspace.package]
 edition = "2024"
@@ -20,3 +20,8 @@ all = { level = "deny", priority = -1 }
 
 [profile.release]
 panic = "abort"
+
+# The mux's fuzz and two-peer property tests walk hundreds of thousands of
+# frames: optimized, they take seconds instead of half a minute.
+[profile.test]
+opt-level = 2

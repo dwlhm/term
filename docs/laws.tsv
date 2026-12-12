@@ -3,7 +3,8 @@
 # that broke the law ("-" = not seen red yet: the law does not count; "this" =
 # the commit that wrote the row, see `git blame docs/laws.tsv`).
 # `make laws` checks every test still exists and prints done/total per tab.
-# One row per law; test = <package dir>::<test proc>, or - when none.
+# One row per law; test = <package dir>::<test proc>, <Rust crate dir>::<test fn>,
+# make::<target>, or - when none.
 #tab	law	test	red	note
 vt	V1 Chunk	packages/vt/tests::test_V1_a_cut_anywhere_changes_nothing	this
 vt	V2 Deterministic	packages/vt/tests::test_V2_V3_engine_reads_no_clock_thread_or_files	c0402a5
@@ -55,6 +56,6 @@ term	T3 UI boundaries	src/app/term::test_no_direct_draw_list_imports_in_app_widg
 termbridge	R1 Key mismatch	-	-	termbridge not built
 termbridge	R2 Default deny	make::check-bridge-stream	this	at termd bridge-stream (the policy helper); through termbridge at slice R6
 termbridge	R3 Narrow per peer	make::check-bridge-stream	this	at termd bridge-stream (the policy helper); through termbridge at slice R6
-termbridge	R4 Mux frame	-	-	termbridge not built
+termbridge	R4 Mux frame	bridge/mux::r4_a_payload_over_max_fails_the_link	this	payload at most 65510 (one Noise message; decision 4, not 1 MiB); also r4_unexpected_stream_ids_fail_the_link, r4_broken_frames_fail_the_link, r4_fuzz_never_panics_and_failure_sticks (make test-termbridge)
 termbridge	R5 Clean on loss	-	-	termbridge not built
 termbridge	R6 Adapter test	-	-	termbridge not built

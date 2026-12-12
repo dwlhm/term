@@ -1,0 +1,11 @@
+[package]
+name = "termbridge-mux"
+version = "0.0.0"
+description = "termbridge's stream multiplexer over one link: frames, stream ids, credit, keepalive (sans-I/O)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
