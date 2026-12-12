@@ -4,6 +4,7 @@ package session_wire
 // the shape ipc.request_decode takes: it reads the whole body, and leaves
 // structural failures in r.ok (request_decode then answers Bad_Request).
 
+import "core:strings"
 import codec "../ipc/codec"
 
 dec_empty :: proc(r: ^codec.Wire_Reader) -> Empty_Request { return {} }
@@ -159,15 +160,19 @@ enc_client_row :: proc(w: ^codec.Wire_Writer, m: Client_Row) {
 // CLIENT_ATTACH_BYTES: a Client_Attach on the wire, u32 session · bool observe · bool frames.
 CLIENT_ATTACH_BYTES :: 4 + 1 + 1
 
-// dec_client_row: attaches go to allocator.
+// dec_client_row: the principal and the attaches go to allocator, so a row
+// outlives the reader's buffer (an ipc Answer body ends with the client's
+// next call; termd grant ls prints the rows after closing).
 dec_client_row :: proc(r: ^codec.Wire_Reader, allocator := context.temp_allocator) -> (m: Client_Row) {
 	m.id, m.role, m.control, m.local = codec.wr_u32(r), Stream_Role(codec.wr_u8(r)), codec.wr_bool(r), codec.wr_bool(r)
-	m.principal, m.idle_s = codec.wr_str(r), codec.wr_u32(r)
+	principal := codec.wr_str(r) // a view: copied once the row checks out
+	m.idle_s = codec.wr_u32(r)
 	n := dec_count(r, CLIENT_ATTACH_BYTES)
 	if !r.ok || n > CLIENT_MAX_ATTACHES {
 		r.ok = false
 		return
 	}
+	m.principal = strings.clone(principal, allocator)
 	m.attaches = make([]Client_Attach, n, allocator)
 	for &a in m.attaches do a = {session = codec.wr_u32(r), observe = codec.wr_bool(r), frames = codec.wr_bool(r)}
 	m.remote = codec.wr_bool(r)

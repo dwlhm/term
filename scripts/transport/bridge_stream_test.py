@@ -128,7 +128,9 @@ def r3(core, s1, s2):
     check("R3: the granted session reads", ask(link, sw.READ, struct.pack("<II", s1, 0))[0] == sw.TEXT)
     check("R3: another session is Forbidden", ask(link, sw.READ, struct.pack("<II", s2, 0)) == ("fail", FORBIDDEN))
     check("R3: observe gives no SEND", ask(link, sw.SEND, struct.pack("<I", s1) + b"x") == ("fail", FORBIDDEN))
-    check("R3: termd grant ls shows a Remote client acting as peer", len(remote_clients(core, "peer")) == 1, core.daemon("grant", "ls", "--json").stdout)
+    ls = core.daemon("grant", "ls", "--json")
+    check("R3: termd grant ls shows a Remote client acting as peer", len(remote_clients(core, "peer")) == 1,
+          (ls.returncode, ls.stdout[-400:], ls.stderr[-400:]))
     rows = audit(core)
     check("R3: the narrow is audited as peer, Remote", any(r.get("event") == "narrow" and r.get("principal") == "peer" and r.get("remote") for r in rows), rows[-3:])
     check("R3: the denials name the principal", any(r.get("event") == "deny" and r.get("principal") == "peer" for r in rows), rows[-3:])
