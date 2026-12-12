@@ -138,15 +138,25 @@ _placement :: proc(t: ^terminal.Terminal, p: ^extension.Kitty_Placement) -> ss.P
 }
 
 // frame_pixels: the pixels of hash, as sent in a define this epoch; nil once
-// the image changed or went (a newer define, or an undefine, is on its way).
+// the image's pixels changed or it went (a newer define, or an undefine, is
+// on its way). A hash names pixels, not a version: an image defined again
+// with the same pixels still answers it, since its newer define names the
+// same hash and the viewer that asked does not ask again.
 frame_pixels :: proc(t: ^terminal.Terminal, s: ^ss.Attach_Sync, hash: u64) -> []u8 {
 	src, known := s.pixel_src[hash]
 	ks := terminal.terminal_kitty_state(t)
 	if !known || ks == nil do return nil
 	for &img in ks.images {
-		if img.id != src.image || img.version != src.version do continue
-		if src.frame < 0 do return img.pixels
-		if src.frame < len(img.animation.frames) do return img.animation.frames[src.frame].pixels
+		if img.id != src.image do continue
+		px: []u8
+		if src.frame < 0 do px = img.pixels
+		else if src.frame < len(img.animation.frames) do px = img.animation.frames[src.frame].pixels
+		if px == nil do continue
+		if img.version == src.version do return px
+		if xxhash.XXH3_64_default(px) == hash { // only when a define came after the one sent
+			s.pixel_src[hash] = {src.image, src.frame, img.version}
+			return px
+		}
 	}
 	delete_key(&s.pixel_src, hash)
 	return nil

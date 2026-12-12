@@ -8,6 +8,7 @@ import "core:fmt"
 import "core:strings"
 import "core:testing"
 import ss ".."
+import build "../build"
 import terminal "../../vt"
 import extension "../../vt/extension"
 
@@ -191,4 +192,27 @@ test_ss17_large_placeholder_image :: proc(t: ^testing.T) {
 	if !ok do return
 	if !testing.expectf(t, len(f.places) == R, "want %d placements, got %d", R, len(f.places)) do return
 	for p in f.places do testing.expectf(t, p.image == 6 && p.col == 0 && p.cols == C && p.src == {0, u32(p.line), C, 1}, "placement %v", p)
+}
+
+// A viewer asks for a hash its last define named; the program defined the
+// image again, with the same pixels, before the core built the next frame.
+// That define names the same hash, so the viewer does not ask again: the
+// core must answer by the pixels' hash, not drop the ask because the
+// image's version moved on (it then never reached the viewer).
+@(test)
+test_pixels_of_a_hash_survive_a_same_content_redefine :: proc(t: ^testing.T) {
+	r := rig_open(t, 24, 80)
+	defer rig_close(r)
+	terminal.terminal_register_extension(&r.term, extension.kitty_graphics_extension_make())
+	img := "\x1b_Ga=T,i=1,f=32,s=2,v=1,c=2,r=1,q=2;/wAA/wD/AP8=\x1b\\"
+	rig_feed(r, img)
+	f, ok := rig_pump(t, r)
+	if !ok || !testing.expect(t, len(f.images) == 1 && len(f.images[0].frames) == 1, "one define") do return
+	h := f.images[0].frames[0].hash
+	rig_feed(r, img) // a newer version, the same pixels, no frame yet
+	px := build.frame_pixels(&r.term, &r.sync, h)
+	testing.expectf(t, len(px) == 8, "the pixels of %x are still there: got %d bytes", h, len(px))
+	// different pixels under the same id: the old hash is gone for good
+	rig_feed(r, "\x1b_Ga=T,i=1,f=32,s=2,v=1,c=2,r=1,q=2;AP8A/wD/AP8=\x1b\\")
+	testing.expect(t, build.frame_pixels(&r.term, &r.sync, h) == nil, "changed pixels answer nothing")
 }
