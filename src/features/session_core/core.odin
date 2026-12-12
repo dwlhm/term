@@ -19,6 +19,7 @@ CORE_GRACE_MS     :: 3000
 CORE_PROC_WAIT_MS :: 300 // LIST waits this long for fresh foreground info
 CORE_TEXT_HISTORY_MAX :: hl.READ_HISTORY_MAX // scrollback lines a read returns at most
 CORE_SETTLE_MS :: 250 // output quiet this long → refresh the foreground process (titles, active)
+CORE_EXIT_FRAME_MS :: 2000 // after an exit, a state-sync attach waits this long at most for its last frame
 CORE_HOLDER_CTL   :: 2 << 20
 CORE_ANSWER_MAX   :: ipc.STREAM_MAX_PAYLOAD - 4 // a channel 0 answer also carries its u32 req
 CORE_MAX_LISTS    :: 32  // LISTs waiting for foreground info at once
@@ -64,6 +65,7 @@ Core_Session :: struct {
 	owner:             Principal, // the principal of the client that created it
 	proc_pending:        bool,
 	settle_due_ns:       i64, // output settles then: foreground process query (0 = nothing due)
+	exit_close_ns:       i64, // the program exited: state-sync attaches end by then at the latest (0 = none open)
 	id:                u32,
 	holder:            int,
 	row_hash:          u64,

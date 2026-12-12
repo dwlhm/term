@@ -179,16 +179,56 @@ core_session_exited :: proc(c: ^Core, s: ^Core_Session, exit: proto.Exit_Msg, re
 	_, _, _ = hl.engine_pty_exit(&c.engine, s.id, exit, c.clock.mono_ns) // the row below shows a lease that ended
 	core_pair_cancel(c, s)
 	core_holder_send(c, s.holder, proto.MSG_RELEASE, s.id)
+	// A raw stream already carries the last bytes; a state-sync attach ends
+	// once its last frame went out (core_exit_attaches_due), since frames
+	// are made once a round and keep to the ack window (PROTOCOL.md: at most
+	// one frame unacknowledged).
 	for &a in s.attaches {
 		if !a.used do continue
-		if len(reason) > 0 do ipc.server_stream_close(&c.srv, a.peer, a.channel, reason)
-		else do ipc.server_stream_finish(&c.srv, a.peer, a.channel)
-		hl.engine_detach(&c.engine, a.id)
-		delete(a.px_wait)
-		a = {}
+		if ea := core_attach_engine(c, &a); len(reason) == 0 && ea != nil && ea.sync != nil {
+			s.exit_close_ns = c.clock.mono_ns + CORE_EXIT_FRAME_MS * 1_000_000
+			continue
+		}
+		_attach_end(c, &a, reason)
 	}
 	core_engine_flush(c)
 	core_broadcast_row(c, s)
+}
+
+// core_exit_attaches_due ends the state-sync attaches of exited sessions
+// whose last frame was sent (after core_sync_flush made this round's
+// frames), or that waited CORE_EXIT_FRAME_MS for it (a viewer that does
+// not ack).
+core_exit_attaches_due :: proc(c: ^Core, now: i64) {
+	for &s in c.sessions {
+		if !s.used || s.exit_close_ns == 0 do continue
+		open, ended := false, false
+		for &a in s.attaches {
+			if !a.used do continue
+			ea := core_attach_engine(c, &a)
+			if ea != nil && ea.sync != nil && (ea.frame_gen != s.sess.gen || ea.sync.full) && now < s.exit_close_ns {
+				open = true
+				continue
+			}
+			_attach_end(c, &a, "")
+			ended = true
+		}
+		if !open do s.exit_close_ns = 0
+		if ended {
+			core_engine_flush(c)
+			core_broadcast_row(c, &s)
+		}
+	}
+}
+
+// _attach_end closes a's stream (reason "" = the program ended) and forgets a.
+@(private = "file")
+_attach_end :: proc(c: ^Core, a: ^Core_Attach, reason: string) {
+	if len(reason) > 0 do ipc.server_stream_close(&c.srv, a.peer, a.channel, reason)
+	else do ipc.server_stream_finish(&c.srv, a.peer, a.channel)
+	hl.engine_detach(&c.engine, a.id)
+	delete(a.px_wait)
+	a^ = {}
 }
 
 core_session_proc_info :: proc(c: ^Core, s: ^Core_Session, info: proto.Proc_Info_Msg) {
