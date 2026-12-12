@@ -1,7 +1,7 @@
 //! termbridge's handshake (spec doc "Term core Spec v0", tab "termbridge
 //! riset"): the plain preamble, the length-framed records, Noise XX between
-//! two nodes and the pin check of the peer's static key. Matrix m.sas.v1
-//! pairing inside the Noise channel follows in slice R4b. It does no I/O: the
+//! two nodes, the pin check of the peer's static key, and Matrix m.sas.v1
+//! pairing inside the Noise channel ([`sas`]). It does no I/O: the
 //! binary feeds it bytes and sends what it returns.
 //!
 //! The Noise implementation is snow (audited by Trail of Bits, tracking Noise
@@ -29,7 +29,8 @@
 //! third, so an unknown acceptor never learns the dialer's identity; the
 //! acceptor after the third. A mismatch is [`AuthError::KeyMismatch`] and no
 //! [`Linked`] exists. Pairing has no pin yet: its handshake ends in
-//! [`Unverified`], which no link may use until the SAS check (slice R4b).
+//! [`Unverified`], which no link may use; the SAS check ([`sas`]) decides
+//! whether its key becomes a pin.
 //!
 //! snow does not refuse low-order X25519 points (its default resolver
 //! multiplies any 32 bytes). A peer cannot use one to pass as a pinned key:
@@ -37,6 +38,8 @@
 //! fresh ephemeral one.
 
 use std::fmt;
+
+pub mod sas;
 
 /// The one Noise protocol termbridge speaks, for links and pairing alike
 /// (decision 1): the XX pattern (both static keys sent, encrypted), X25519,

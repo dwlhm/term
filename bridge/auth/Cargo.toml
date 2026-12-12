@@ -10,11 +10,21 @@ publish = false
 [dependencies]
 # Only the primitives NOISE_PROTOCOL names (and the OS entropy source).
 snow = { version = "0.10.3", default-features = false, features = ["std", "use-chacha20poly1305", "use-sha2", "use-curve25519", "use-getrandom"] }
+# Matrix m.sas.v1 (decision 3, 21): the primitives, not vodozemac, whose tree
+# carries Olm, Megolm and serde the SAS does not use. vodozemac checks this
+# code from the dev-dependencies.
+x25519-dalek = { version = "3.0.0", default-features = false, features = ["static_secrets", "zeroize"] }
+hkdf = "0.13.0"
+hmac = "0.13.0"
+sha2 = "0.11.3"
+base64 = "0.23.1"
 
 [dev-dependencies]
 # The X25519 public key of a vector's private key, to check the peer identity
 # snow reports (already in snow's tree).
 curve25519-dalek = "5.1.0"
+# The audited m.sas.v1 implementation this crate's SAS must agree with.
+vodozemac = "0.12.0"
 
 [lints]
 workspace = true
