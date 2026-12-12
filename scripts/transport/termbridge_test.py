@@ -19,6 +19,10 @@ Checks:
       SIGTERM or SIGINT ends the link in order on both sides (exit 0, both
       sockets gone), a signal before the link is up ends it at once, and an
       adapter group that ignores SIGTERM is killed after STOP_GRACE.
+  control (slice R9)  ls/status show the link on both sides through
+      peers/<name>.ctl; unlink ends it in order; peer rm, or a pin
+      replaced, ends a live link to that name, also one whose handshake
+      ran while the pin went; a killed link's control socket lists nothing.
 Exit 0 when every check passes.
 """
 import json
@@ -247,6 +251,91 @@ def signals(a, b, work):
     check("and the group is killed", bool(kids) and gone(int(kids[0])), kids)
 
 
+def ctl(node, peer):
+    return os.path.join(node.env["TERM_SESSION_DIR"], "peers", peer + ".ctl")
+
+
+def control(a, b, stranger, work):
+    ka, kb = a.key(), b.key()
+    p, ok = up(a, b)
+    if not check("control: the link comes up", ok, p.poll()):
+        p.kill()
+        return
+    try:
+        la = json.loads(a.run("termbridge", "ls", "--json").stdout or "null")
+        lb = json.loads(b.run("termbridge", "ls", "--json").stdout or "null")
+    except ValueError as e:
+        la = lb = str(e)
+    check("ls on A shows the link to b, dialer, with b's key",
+          isinstance(la, list) and len(la) == 1 and la[0]["peer"] == "b" and la[0]["role"] == "dialer"
+          and la[0]["key"] == kb and la[0]["pid"] == p.pid, la)
+    check("ls on B shows the link to a, acceptor",
+          isinstance(lb, list) and len(lb) == 1 and lb[0]["peer"] == "a" and lb[0]["role"] == "acceptor"
+          and lb[0]["key"] == ka, lb)
+    waiter = subprocess.Popen([os.path.join(a.bin, "termctl"), "--peer", "b", "ls"], env=a.env,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    st = a.run("termbridge", "status", "b")
+    check("status b says dialer, in text", st.returncode == 0 and st.stdout.startswith("b\tdialer"), st.stdout + st.stderr)
+    waiter.wait(10)
+    r = a.run("termbridge", "status", "--json")
+    check("status without a name lists every link", r.returncode == 0 and json.loads(r.stdout or "[]") == la,
+          (r.stdout, la))
+    r = a.run("termbridge", "status", "nobody")
+    check("status of a name with no link fails", r.returncode == 1 and "no live link" in r.stderr, (r.returncode, r.stderr))
+    r = a.run("termbridge", "unlink", "b")
+    check("unlink b says so", r.returncode == 0 and "unlinked b" in r.stdout, (r.returncode, r.stdout, r.stderr))
+    code, err = ended(p, 10)
+    check("unlink ends the link in order (exit 0)", code == 0, (code, err))
+    check("unlink: both sockets and both control sockets are gone",
+          not any(os.path.exists(x) for x in (a.sock("b"), b.sock("a"), ctl(a, "b"))) and
+          wait_for(lambda: not os.path.exists(ctl(b, "a")), 5))
+    r = a.run("termbridge", "unlink", "b")
+    check("unlink with no link fails", r.returncode == 1 and "no live link" in r.stderr, (r.returncode, r.stderr))
+
+    p, ok = up(a, b)
+    check("peer rm: the link comes up", ok)
+    r = b.run("termbridge", "peer", "rm", "a")
+    check("peer rm on B ends the live link to a", r.returncode == 0 and "ended the live link to a" in r.stdout,
+          (r.returncode, r.stdout, r.stderr))
+    code, err = ended(p, 10)
+    check("and A's link ends in order (exit 0)", code == 0, (code, err))
+    check("peer rm: no socket on either side", not os.path.exists(a.sock("b")) and not os.path.exists(b.sock("a")))
+    b.run("termbridge", "peer", "add", "a", ka)
+
+    p, ok = up(a, b)
+    check("replace: the link comes up", ok)
+    r = a.run("termbridge", "peer", "add", "b", stranger.key(), "--replace")
+    check("a pin replaced on A ends the live link to b", r.returncode == 0 and "ended the live link to b" in r.stdout,
+          (r.returncode, r.stdout, r.stderr))
+    code, err = ended(p, 10)
+    check("replace: the link ended", code == 0, (code, err))
+    a.run("termbridge", "peer", "add", "b", kb, "--replace")
+
+    slow = ["/bin/sh", "-c", 'sleep 1; exec "$@"', "adapter", *b.accept_argv("a")]
+    p = link(a, b, adapter=slow)
+    time.sleep(0.2)
+    r = a.run("termbridge", "unpair", "b")
+    check("unpair (peer rm) while the link is still coming up: no live link yet", r.returncode == 0 and "ended" not in r.stdout,
+          (r.returncode, r.stdout, r.stderr))
+    code, err = ended(p, 10)
+    check("that link is refused once up (no longer pinned)", code == 1 and "no longer pinned" in err, (code, err))
+    check("and leaves no socket", not os.path.exists(a.sock("b")) and not os.path.exists(ctl(a, "b")))
+    a.run("termbridge", "peer", "add", "b", kb)
+
+    p, ok = up(a, b)
+    check("killed: the link comes up", ok)
+    os.killpg(p.pid, signal.SIGKILL)
+    p.wait()
+    check("killed: its control socket stayed behind", os.path.exists(ctl(a, "b")))
+    r = a.run("termbridge", "ls")
+    check("ls lists no link for it", r.returncode == 0 and r.stdout.strip() == "no live links", (r.returncode, r.stdout))
+    r = a.run("termbridge", "status", "b")
+    check("status says no live link", r.returncode == 1, (r.returncode, r.stderr))
+    time.sleep(GRACE_S + 0.5)
+    for pid in [l.split()[0] for l in leftovers(work)]:
+        os.kill(int(pid), signal.SIGKILL)
+
+
 def main(bin_dir):
     work = tempfile.mkdtemp(prefix="tqtb", dir="/tmp")  # short: socket paths
     a, b, stranger = Node(bin_dir, work, "a"), Node(bin_dir, work, "b"), Node(bin_dir, work, "x")
@@ -254,6 +343,7 @@ def main(bin_dir):
         r1(a, b, stranger, work)
         r2_r3(a, b, work)
         signals(a, b, work)
+        control(a, b, stranger, work)
     finally:
         for n in (a, b):
             n.stop()

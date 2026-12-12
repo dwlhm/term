@@ -13,7 +13,8 @@
 //! One link per name per session dir: `peers/<name>.lock` is flock-ed while
 //! the link lives (the core.sock.lock pattern). The holder of the lock may
 //! remove a socket a dead link left behind; the socket goes when the link
-//! ends.
+//! ends. Beside it, `peers/<name>.ctl` (0600) answers `termbridge ls`,
+//! `status` and `unlink` (src/ctl.rs); it lives and goes with the link.
 
 use std::fs::{self, File, OpenOptions};
 use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -25,6 +26,7 @@ const PRIVATE_DIR_APP: &str = "term";
 const PEERS_DIR: &str = "peers";
 const SOCKET_SUFFIX: &str = ".sock";
 const LOCK_SUFFIX: &str = ".lock";
+pub const CTL_SUFFIX: &str = ".ctl";
 const DIR_MODE: u32 = 0o700;
 const SOCKET_MODE: u32 = 0o600;
 /// sockaddr_un's sun_path, its NUL included.
@@ -38,9 +40,8 @@ fn uid() -> u32 {
     rustix::process::getuid().as_raw()
 }
 
-/// The session dir, made if absent and checked.
-pub fn session_dir() -> Result<PathBuf, String> {
-    let dir = match std::env::var_os(SESSION_DIR_ENV).filter(|v| !v.is_empty()) {
+fn session_dir_path() -> PathBuf {
+    match std::env::var_os(SESSION_DIR_ENV).filter(|v| !v.is_empty()) {
         Some(d) => PathBuf::from(d),
         None => {
             let tmp = std::env::var("TMPDIR").unwrap_or_default();
@@ -48,9 +49,26 @@ pub fn session_dir() -> Result<PathBuf, String> {
             let tmp = if tmp.is_empty() { "/tmp" } else { tmp };
             PathBuf::from(format!("{tmp}/{PRIVATE_DIR_APP}-{}", uid()))
         }
-    };
+    }
+}
+
+/// The session dir, made if absent and checked.
+pub fn session_dir() -> Result<PathBuf, String> {
+    let dir = session_dir_path();
     ensure_private_dir(&dir)?;
     Ok(dir)
+}
+
+/// The peers dir of the session dir when there is one (checked as
+/// session_dir does), None when absent: looking for links makes nothing.
+pub fn existing_peers_dir() -> Result<Option<PathBuf>, String> {
+    let peers = session_dir_path().join(PEERS_DIR);
+    if !peers.exists() {
+        return Ok(None);
+    }
+    ensure_private_dir(&session_dir_path())?;
+    ensure_private_dir(&peers)?;
+    Ok(Some(peers))
 }
 
 /// Makes dir (one level, 0700) when absent; refuses one that is not a
@@ -114,6 +132,48 @@ impl std::fmt::Display for ClaimError {
     }
 }
 
+/// A link's control socket: removed when this is dropped.
+pub struct CtlSocket {
+    pub listener: UnixListener,
+    path: PathBuf,
+}
+
+impl Drop for CtlSocket {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+/// Binds path as a private (0600), non-blocking socket, removing a socket a
+/// dead holder left there; the caller holds the lock that makes it its own.
+fn bind_private(path: &Path) -> Result<UnixListener, ClaimError> {
+    let other = |e: std::io::Error| ClaimError::Other(format!("{}: {e}", path.display()));
+    match fs::symlink_metadata(path) {
+        Ok(m) if m.file_type().is_socket() => fs::remove_file(path).map_err(other)?,
+        Ok(_) => {
+            return Err(ClaimError::Other(format!(
+                "{} is there and is not a socket",
+                path.display()
+            )));
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(other(e)),
+    }
+    let listener = UnixListener::bind(path).map_err(other)?;
+    fs::set_permissions(path, fs::Permissions::from_mode(SOCKET_MODE)).map_err(other)?;
+    listener.set_nonblocking(true).map_err(other)?;
+    Ok(listener)
+}
+
+impl PeerSocket {
+    /// The link's control socket, beside its socket (`<stem>.ctl`).
+    pub fn bind_ctl(&self) -> Result<CtlSocket, ClaimError> {
+        let path = self.socket.with_extension(&CTL_SUFFIX[1..]);
+        let listener = bind_private(&path)?;
+        Ok(CtlSocket { listener, path })
+    }
+}
+
 /// Takes the lock on name in session; the socket comes later ([`PeerLock::bind`]).
 pub fn lock(session: &Path, name: &str) -> Result<PeerLock, ClaimError> {
     let peers = session.join(PEERS_DIR);
@@ -154,27 +214,7 @@ pub fn lock_at(dir: &Path, stem: &str) -> Result<PeerLock, ClaimError> {
 impl PeerLock {
     /// Binds the socket (0600, non-blocking), removing one a dead link left.
     pub fn bind(self) -> Result<PeerSocket, ClaimError> {
-        match fs::symlink_metadata(&self.socket) {
-            Ok(m) if m.file_type().is_socket() => {
-                fs::remove_file(&self.socket)
-                    .map_err(|e| ClaimError::Other(format!("{}: {e}", self.socket.display())))?;
-            }
-            Ok(_) => {
-                return Err(ClaimError::Other(format!(
-                    "{} is there and is not a socket",
-                    self.socket.display()
-                )));
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(ClaimError::Other(format!("{}: {e}", self.socket.display()))),
-        }
-        let listener = UnixListener::bind(&self.socket)
-            .map_err(|e| ClaimError::Other(format!("{}: {e}", self.socket.display())))?;
-        fs::set_permissions(&self.socket, fs::Permissions::from_mode(SOCKET_MODE))
-            .map_err(|e| ClaimError::Other(format!("{}: {e}", self.socket.display())))?;
-        listener
-            .set_nonblocking(true)
-            .map_err(|e| ClaimError::Other(e.to_string()))?;
+        let listener = bind_private(&self.socket)?;
         Ok(PeerSocket {
             listener,
             socket: self.socket,

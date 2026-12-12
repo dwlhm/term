@@ -202,6 +202,12 @@ def checks(mac, linux):
         check("linux's audit names principal mac, Remote",
               any(e.get("event") == "narrow" and e.get("principal") == "mac" and e.get("remote") for e in log), log[-3:])
 
+        st = mac.run("termbridge", "status", "linux")
+        check("status on mac shows the link to linux, dialer", st.returncode == 0 and st.stdout.startswith("linux\tdialer"),
+              st.stdout + st.stderr)
+        ls = linux.run("termbridge", "ls")
+        check("ls on linux shows the link to mac, acceptor", ls.returncode == 0 and ls.stdout.startswith("mac\tacceptor"),
+              ls.stdout + ls.stderr)
         os.killpg(p.pid, signal.SIGTERM)
         try:
             _, err = p.communicate(timeout=20)

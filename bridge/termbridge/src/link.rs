@@ -8,14 +8,17 @@
 //! 3. Linked: `peers/<name>.sock` in this side's session dir carries this
 //!    side's clients to the peer, each connection one stream; each stream
 //!    the peer opens is served by `termd bridge-stream <name>`, which keeps
-//!    the policy (laws R2, R3).
+//!    the policy (laws R2, R3). `peers/<name>.ctl` answers `status` and
+//!    `unlink` (src/ctl.rs). Once both are bound the pin is read again: a
+//!    `peer rm` that ran while the handshake did either finds the control
+//!    socket (and unlinks) or is seen here (and the link is refused).
 //! 4. The link ends on an orderly GOAWAY both ways, or is lost: the pipe's
 //!    end, a frame or record that breaks a rule, a failed decrypt, silence
 //!    past the mux's timeout. Either way every stream's local end is closed,
 //!    each `termd bridge-stream` gets the end of its input (and SIGKILL past
 //!    [`CHILD_GRACE`]), and the socket is removed (law R5); the caller ends
 //!    the adapter.
-//! 5. SIGTERM, SIGINT or SIGHUP asks for the orderly end: every stream is
+//! 5. SIGTERM, SIGINT, SIGHUP or an `unlink` asks for the orderly end: every stream is
 //!    closed (CLOSE GoingAway), a GOAWAY goes out, and the link ends once
 //!    the peer has answered, or after [`STOP_DRAIN`]. Before the link is up,
 //!    or on a second signal, it ends at once.
@@ -42,7 +45,8 @@ use termbridge_auth::{
 };
 use termbridge_mux::{CloseReason, Event, GoawayReason, Mux};
 
-use crate::session::{self, PeerLock, PeerSocket};
+use crate::ctl;
+use crate::session::{self, CtlSocket, PeerLock, PeerSocket};
 
 /// A handshake not done by then fails the link.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -58,6 +62,9 @@ const STOP_SIGNALS: [i32; 3] = [SIGTERM, SIGINT, SIGHUP];
 /// The longest poll wait: the mux's clock advances at least this often.
 const TICK: Duration = Duration::from_millis(500);
 
+/// Whether a name is still pinned to a key (reads the store).
+pub type PinCheck = Box<dyn Fn(&str, &[u8; termbridge_auth::KEY_LEN]) -> bool>;
+
 /// What a link needs.
 pub struct Setup {
     pub role: Role,
@@ -72,6 +79,9 @@ pub struct Setup {
     /// The acceptor's: the dialer's preamble, read already (the acceptor
     /// answers in the mode the dialer asked for).
     pub peer_preamble: Option<PeerPreamble>,
+    /// Whether the peer's name is still pinned to its key (read from the
+    /// store once the link's sockets are bound).
+    pub still_pinned: PinCheck,
 }
 
 /// How a link ended.
@@ -95,9 +105,15 @@ struct Open {
     transport: Transport,
     mux: Mux,
     records: RecordReader,
+    // Dropped in this order: the control socket, then the socket and its lock.
+    ctl: CtlSocket,
     socket: PeerSocket,
     peer: String,
+    key: [u8; termbridge_auth::KEY_LEN],
+    since: Instant,
     streams: BTreeMap<u32, Stream>,
+    ctl_conns: BTreeMap<u32, ctl::Conn>,
+    next_ctl: u32,
 }
 
 struct Stream {
@@ -129,6 +145,8 @@ enum Key {
     PipeIn,
     PipeOut,
     Listener,
+    CtlListener,
+    Ctl(u32),
     Client(u32),
     Stdout(u32),
     Stdin(u32),
@@ -163,6 +181,7 @@ pub fn run(setup: Setup, pipe_in: File, pipe_out: File, err: &mut dyn Write) -> 
         session: setup.session,
         termd: setup.termd,
         lock: setup.lock,
+        still_pinned: setup.still_pinned,
         pipe_in,
         pipe_out,
         out_buf: Vec::new(),
@@ -207,6 +226,7 @@ struct Link {
     session: PathBuf,
     termd: PathBuf,
     lock: Option<PeerLock>,
+    still_pinned: PinCheck,
     pipe_in: File,
     pipe_out: File,
     out_buf: Vec<u8>,
@@ -261,6 +281,8 @@ impl Link {
                 if let Err(e) = o.mux.tick(now) {
                     return End::Lost(format!("the link went silent ({e:?})"));
                 }
+                let now = Instant::now();
+                o.ctl_conns.retain(|_, c| !c.expired(now));
             }
             self.reap(false);
         }
@@ -338,6 +360,14 @@ impl Link {
         if let Phase::Open(o) = &self.phase {
             keys.push(Key::Listener);
             fds.push(PollFd::new(&o.socket.listener, readable));
+            if o.ctl_conns.len() < ctl::CONN_MAX {
+                keys.push(Key::CtlListener);
+                fds.push(PollFd::new(&o.ctl.listener, readable));
+            }
+            for (&id, c) in &o.ctl_conns {
+                keys.push(Key::Ctl(id));
+                fds.push(PollFd::new(&c.stream, readable));
+            }
             for (&id, s) in &o.streams {
                 let want_read = !s.read_done && s.from_local.is_empty();
                 let want_write = !s.to_local.is_empty();
@@ -392,6 +422,11 @@ impl Link {
                 self.accept_clients();
                 Ok(())
             }
+            Key::CtlListener => {
+                self.accept_ctl();
+                Ok(())
+            }
+            Key::Ctl(id) => self.serve_ctl(id),
             Key::Client(id) => {
                 if ready_out {
                     self.write_local(id);
@@ -431,17 +466,87 @@ impl Link {
         if self.stop_by.is_some() {
             return Err(End::Lost("stopped at once by a second signal".into()));
         }
-        let Phase::Open(o) = &mut self.phase else {
+        if !matches!(self.phase, Phase::Open(_)) {
             return Err(End::Lost(
                 "stopped by a signal before the link was up".into(),
             ));
+        }
+        self.begin_stop();
+        Ok(())
+    }
+
+    /// The orderly end: every stream closes, a GOAWAY goes out, and the
+    /// peer has STOP_DRAIN to answer. Once.
+    fn begin_stop(&mut self) {
+        let Phase::Open(o) = &mut self.phase else {
+            return;
         };
+        if self.stop_by.is_some() {
+            return;
+        }
         let ids: Vec<u32> = o.streams.keys().copied().collect();
         for id in ids {
             let _ = o.mux.close(id, CloseReason::GoingAway);
         }
         o.mux.goaway(GoawayReason::Normal);
         self.stop_by = Some(Instant::now() + STOP_DRAIN);
+    }
+
+    fn accept_ctl(&mut self) {
+        let Phase::Open(o) = &mut self.phase else {
+            return;
+        };
+        while o.ctl_conns.len() < ctl::CONN_MAX {
+            match o.ctl.listener.accept() {
+                Ok((c, _)) => {
+                    if c.set_nonblocking(true).is_ok() {
+                        o.next_ctl = o.next_ctl.wrapping_add(1);
+                        o.ctl_conns.insert(o.next_ctl, ctl::Conn::new(c));
+                    }
+                }
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(_) => return, // WouldBlock, or nothing to take
+            }
+        }
+    }
+
+    /// A control connection is readable: answer its request once it is in.
+    fn serve_ctl(&mut self, id: u32) -> Result<(), End> {
+        let Phase::Open(o) = &mut self.phase else {
+            return Ok(());
+        };
+        let Some(conn) = o.ctl_conns.get_mut(&id) else {
+            return Ok(());
+        };
+        let Some(request) = conn.read() else {
+            return Ok(());
+        };
+        let Some(conn) = o.ctl_conns.remove(&id) else {
+            return Ok(());
+        };
+        match request {
+            ctl::Request::Status => {
+                let status = ctl::Status {
+                    peer: o.peer.clone(),
+                    role: match self.role {
+                        Role::Dialer => "dialer",
+                        Role::Acceptor => "acceptor",
+                    },
+                    key: termbridge_auth::key_text(&o.key),
+                    fingerprint: termbridge_auth::fingerprint(&o.key),
+                    pid: std::process::id(),
+                    up_s: o.since.elapsed().as_secs(),
+                    streams: o.streams.len(),
+                    stopping: self.stop_by.is_some(),
+                };
+                conn.answer(&status.json());
+            }
+            ctl::Request::Unlink => {
+                conn.answer("{\"unlinking\":true}");
+                self.begin_stop();
+            }
+            ctl::Request::Bad(why) => conn.answer(&ctl::error_json(&why)),
+        }
         Ok(())
     }
 
@@ -567,6 +672,13 @@ impl Link {
                 .map_err(|e| End::Refused(format!("{}: {e}", l.peer)))?,
         };
         let socket = lock.bind().map_err(|e| End::Refused(e.to_string()))?;
+        let ctl = socket.bind_ctl().map_err(|e| End::Refused(e.to_string()))?;
+        if !(self.still_pinned)(&l.peer, &l.key) {
+            return Err(End::Refused(format!(
+                "{} is no longer pinned to this key (peer rm or a new pin while the link came up)",
+                l.peer
+            )));
+        }
         let role = match self.role {
             Role::Dialer => termbridge_mux::Role::Dialer,
             Role::Acceptor => termbridge_mux::Role::Acceptor,
@@ -575,9 +687,14 @@ impl Link {
             transport: l.transport,
             mux: Mux::new(role, self.now_ns()),
             records: rest,
+            ctl,
             socket,
             peer: l.peer,
+            key: l.key,
+            since: Instant::now(),
             streams: BTreeMap::new(),
+            ctl_conns: BTreeMap::new(),
+            next_ctl: 0,
         }));
         Ok(())
     }

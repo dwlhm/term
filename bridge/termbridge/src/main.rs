@@ -9,8 +9,9 @@
 //! links: `link` runs the adapter, `accept` is what the adapter reaches
 //! (slice R6), and pairing: `pair` runs the adapter, `pair-wait` waits in
 //! the target's own terminal, `pair-accept` (what the adapter runs) joins
-//! the two (slice R7), and `adapter test`, which checks a command can carry
-//! a link (slice R8).
+//! the two (slice R7), `adapter test`, which checks a command can carry a
+//! link (slice R8), and `ls`, `status`, `unlink` through each link's control
+//! socket; a pin removed or replaced ends the live link to it (slice R9).
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -18,6 +19,7 @@ use std::process::ExitCode;
 use termbridge_auth::{fingerprint, key_text, parse_key_text, public_key};
 
 mod adapter;
+mod ctl;
 mod exit;
 mod link;
 mod name;
@@ -41,21 +43,25 @@ const VERSION: &str = match option_env!("TERM_VERSION") {
     None => "0.0.0-dev",
 };
 
-const USAGE: &str = "usage: termbridge <id|peer|link|accept|pair|pair-wait|pair-accept|adapter> … (termbridge --help)";
+const USAGE: &str = "usage: termbridge <id|peer|link|accept|ls|status|unlink|pair|unpair|pair-wait|pair-accept|adapter> … (termbridge --help)";
 const PEER_USAGE: &str = "usage: termbridge peer add <name> <x25519:key> [--replace] | peer ls [--json] | peer rm <name>";
 const HELP: &str = "termbridge — Term's peer link (identity, pairing, one pipe for many streams)
 
   termbridge id [--json]                               this node's public key and fingerprint
   termbridge peer add <name> <x25519:key> [--replace]  pin a peer's key (from its termbridge id)
   termbridge peer ls [--json]                          pinned peers
-  termbridge peer rm <name>                            forget a peer's pin
+  termbridge peer rm <name>                            forget a peer's pin (and end a live link to it)
   termbridge link <name> -- <adapter cmd...>           link to a pinned peer through an adapter
   termbridge accept [--peer <name>]                    the other end, on stdin/stdout (what the adapter runs)
+  termbridge ls [--json]                               the live links in this session dir
+  termbridge status [<name>] [--json]                  one live link (every one without a name)
+  termbridge unlink <name>                             end a live link in order (as SIGTERM to it does)
   termbridge pair <name> [--replace] [--timeout <s>] -- <adapter cmd...>
                                                        pin a peer after both humans compare a code
   termbridge pair-wait <name> [--replace] [--timeout <s>]
                                                        on the peer, in its own terminal: wait for that pairing
   termbridge pair-accept <name>                        what the adapter runs on the peer for pair
+  termbridge unpair <name>                             forget a paired peer (peer rm)
   termbridge adapter test [--timeout <s>] -- <adapter cmd...>
                                                        whether a command can carry a link (no keys, no core)
   termbridge --version                                 print the version
@@ -100,7 +106,11 @@ fn run(
         Some("pair") => with_store(store, err, |s, err| pair_verb(s, rest, out, err)),
         Some("pair-wait") => with_store(store, err, |s, err| pair_wait_verb(s, rest, out, err)),
         Some("pair-accept") => with_store(store, err, |s, err| pair_accept_verb(s, rest, err)),
+        Some("unpair") => with_store(store, err, |s, err| peer_rm(s, rest, out, err)),
         Some("adapter") => adapter_verb(rest, out, err),
+        Some("ls") => ls_verb(rest, out, err),
+        Some("status") => status_verb(rest, out, err),
+        Some("unlink") => unlink_verb(rest, out, err),
         Some(verb) => {
             let _ = writeln!(err, "termbridge: unknown verb {verb:?}\n{USAGE}");
             exit::USAGE
@@ -209,7 +219,7 @@ fn peer_add(s: &Store, args: &[String], out: &mut dyn Write, err: &mut dyn Write
     match s.add_pin(n, key, replace) {
         Ok(true) => {
             let _ = writeln!(out, "pinned {n} {}", fingerprint(&key));
-            exit::OK
+            end_live_link(n, out, err)
         }
         Ok(false) => {
             let _ = writeln!(out, "{n} is pinned to this key already");
@@ -285,7 +295,7 @@ fn peer_rm(s: &Store, args: &[String], out: &mut dyn Write, err: &mut dyn Write)
     match s.remove_pin(n) {
         Ok(true) => {
             let _ = writeln!(out, "forgot {n}");
-            exit::OK
+            end_live_link(n, out, err)
         }
         Ok(false) => {
             let _ = writeln!(err, "termbridge peer rm: no pin named {n:?}");
@@ -368,6 +378,7 @@ fn link_verb(s: &Store, args: &[String], err: &mut dyn Write) -> u8 {
         termd: termd_path(),
         lock: Some(lock),
         peer_preamble: None,
+        still_pinned: pinned_check(s),
     };
     let end = link::run(
         setup,
@@ -476,6 +487,7 @@ fn accept_verb(s: &Store, args: &[String], err: &mut dyn Write) -> u8 {
         termd: termd_path(),
         lock,
         peer_preamble: Some(peer),
+        still_pinned: pinned_check(s),
     };
     link_exit(link::run(setup, pipe_in, pipe_out, err))
 }
@@ -540,9 +552,13 @@ fn pin_paired(
     err: &mut dyn Write,
 ) -> u8 {
     match s.add_pin(name, key, replace) {
-        Ok(_) => {
+        Ok(changed) => {
             let _ = writeln!(out, "pinned {name} {}", termbridge_auth::fingerprint(&key));
-            exit::OK
+            if changed {
+                end_live_link(name, out, err)
+            } else {
+                exit::OK
+            }
         }
         Err(e) => {
             let _ = writeln!(
@@ -767,6 +783,224 @@ fn relay(
                 sock.write_all(&buf[..n])
                     .map_err(|e| format!("pair-wait: {e}"))?;
             }
+        }
+    }
+}
+
+/// Reads the store again: whether name is still pinned to key.
+fn pinned_check(s: &Store) -> link::PinCheck {
+    let s = s.clone();
+    Box::new(move |name, key| matches!(s.pin(name), Ok(Some(k)) if k == *key))
+}
+
+/// How long `unlink` waits for a link to be gone: its drain, its
+/// children's grace, and a margin.
+const UNLINK_WAIT: std::time::Duration = std::time::Duration::from_secs(6);
+
+/// The control socket of the link to name, when the session dir has one.
+fn ctl_path(name: &str) -> Result<Option<PathBuf>, String> {
+    Ok(session::existing_peers_dir()?.map(|d| d.join(format!("{name}{}", session::CTL_SUFFIX))))
+}
+
+/// Asks the link to name to end, and waits until it is gone. Ok(false)
+/// when there is no live link.
+fn unlink(name: &str) -> Result<bool, String> {
+    let Some(path) = ctl_path(name)? else {
+        return Ok(false);
+    };
+    match ctl::call(&path, ctl::UNLINK) {
+        Ok(_) => {}
+        Err(ctl::CallError::NoLink) => return Ok(false),
+        Err(ctl::CallError::Other(e)) => return Err(e),
+    }
+    let deadline = std::time::Instant::now() + UNLINK_WAIT;
+    while path.exists() {
+        if std::time::Instant::now() >= deadline {
+            return Err(format!(
+                "the link to {name} did not end within {} s",
+                UNLINK_WAIT.as_secs()
+            ));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    Ok(true)
+}
+
+/// After a pin of name was removed or changed: the live link to it, made
+/// with the old key, ends.
+fn end_live_link(name: &str, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+    match unlink(name) {
+        Ok(true) => {
+            let _ = writeln!(out, "ended the live link to {name}");
+            exit::OK
+        }
+        Ok(false) => exit::OK,
+        Err(e) => {
+            let _ = writeln!(
+                err,
+                "termbridge: the pin changed, but the live link to {name} was not ended: {e}"
+            );
+            exit::ERROR
+        }
+    }
+}
+
+/// The JSON flag and nothing else, or a usage error.
+fn json_flag(args: &[String]) -> Option<bool> {
+    match args {
+        [] => Some(false),
+        [f] if f == "--json" => Some(true),
+        _ => None,
+    }
+}
+
+/// The status of each live link in the session dir, by name.
+fn live_links() -> Result<Vec<(String, String)>, String> {
+    let Some(dir) = session::existing_peers_dir()? else {
+        return Ok(Vec::new());
+    };
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .filter_map(|e| e.ok())
+        .filter_map(|e| {
+            e.file_name()
+                .to_str()?
+                .strip_suffix(session::CTL_SUFFIX)
+                .map(str::to_owned)
+        })
+        .collect();
+    names.sort();
+    let mut rows = Vec::new();
+    for n in names {
+        match ctl::call(
+            &dir.join(format!("{n}{}", session::CTL_SUFFIX)),
+            ctl::STATUS,
+        ) {
+            Ok(json) => rows.push((n, json)),
+            Err(ctl::CallError::NoLink) => {} // a socket a killed link left
+            Err(ctl::CallError::Other(e)) => return Err(e),
+        }
+    }
+    Ok(rows)
+}
+
+/// One field of a status line (the link's own JSON: flat, no nesting).
+fn field<'a>(json: &'a str, key: &str) -> &'a str {
+    let pat = format!("\"{key}\":");
+    let Some(i) = json.find(&pat) else { return "" };
+    let v = &json[i + pat.len()..];
+    if let Some(v) = v.strip_prefix('"') {
+        v.split('"').next().unwrap_or("")
+    } else {
+        v.split([',', '}']).next().unwrap_or("")
+    }
+}
+
+fn status_line(name: &str, json: &str) -> String {
+    let stopping = if field(json, "stopping") == "true" {
+        " (ending)"
+    } else {
+        ""
+    };
+    format!(
+        "{name}\t{}\t{} streams\tup {}s\tpid {}\t{}{stopping}",
+        field(json, "role"),
+        field(json, "streams"),
+        field(json, "up_s"),
+        field(json, "pid"),
+        field(json, "fingerprint"),
+    )
+}
+
+/// `termbridge ls [--json]`.
+fn ls_verb(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+    let Some(json) = json_flag(args) else {
+        let _ = writeln!(err, "usage: termbridge ls [--json]");
+        return exit::USAGE;
+    };
+    list_links(json, out, err)
+}
+
+/// Every live link, as `ls` and `status` without a name show them.
+fn list_links(json: bool, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+    let rows = match live_links() {
+        Ok(r) => r,
+        Err(e) => {
+            let _ = writeln!(err, "termbridge: {e}");
+            return exit::ERROR;
+        }
+    };
+    if json {
+        let all: Vec<&str> = rows.iter().map(|(_, j)| j.as_str()).collect();
+        let _ = writeln!(out, "[{}]", all.join(","));
+    } else if rows.is_empty() {
+        let _ = writeln!(out, "no live links");
+    } else {
+        for (n, j) in &rows {
+            let _ = writeln!(out, "{}", status_line(n, j));
+        }
+    }
+    exit::OK
+}
+
+/// `termbridge status [<name>] [--json]`.
+fn status_verb(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+    if let Some(json) = json_flag(args) {
+        return list_links(json, out, err);
+    }
+    let Some((name, Some(json))) = args.split_first().map(|(n, rest)| (n, json_flag(rest))) else {
+        let _ = writeln!(err, "usage: termbridge status [<name>] [--json]");
+        return exit::USAGE;
+    };
+    let Some(name) = checked_name(name, err) else {
+        return exit::USAGE;
+    };
+    let answer = match ctl_path(name) {
+        Ok(Some(p)) => ctl::call(&p, ctl::STATUS),
+        Ok(None) => Err(ctl::CallError::NoLink),
+        Err(e) => Err(ctl::CallError::Other(e)),
+    };
+    match answer {
+        Ok(j) if json => {
+            let _ = writeln!(out, "{j}");
+            exit::OK
+        }
+        Ok(j) => {
+            let _ = writeln!(out, "{}", status_line(name, &j));
+            exit::OK
+        }
+        Err(ctl::CallError::NoLink) => {
+            let _ = writeln!(err, "termbridge status: no live link to {name}");
+            exit::ERROR
+        }
+        Err(ctl::CallError::Other(e)) => {
+            let _ = writeln!(err, "termbridge status: {e}");
+            exit::ERROR
+        }
+    }
+}
+
+/// `termbridge unlink <name>`.
+fn unlink_verb(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+    let [name] = args else {
+        let _ = writeln!(err, "usage: termbridge unlink <name>");
+        return exit::USAGE;
+    };
+    let Some(name) = checked_name(name, err) else {
+        return exit::USAGE;
+    };
+    match unlink(name) {
+        Ok(true) => {
+            let _ = writeln!(out, "unlinked {name}");
+            exit::OK
+        }
+        Ok(false) => {
+            let _ = writeln!(err, "termbridge unlink: no live link to {name}");
+            exit::ERROR
+        }
+        Err(e) => {
+            let _ = writeln!(err, "termbridge unlink: {e}");
+            exit::ERROR
         }
     }
 }
