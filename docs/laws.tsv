@@ -48,8 +48,8 @@ termctl	C2 Non-destructive read	make::check-termctl-laws	this
 termctl	C3 Atomic send	make::check-termctl-laws	this	input credit (WELCOME 3); a canonical-mode tty still discards past its line limit, as for a person typing
 termctl	C4 Exit codes	make::check-termctl-exit-codes	this	the real termctl in a sandbox session dir
 termctl	C5 Headless	make::check-headless-symbols	913d831	red: the same check on bin/term
-term	T1 Optional	src/tests::test_headless_binaries_reach_no_gui	-
-term	T2 Local ctl.sock	-	-
+term	T1 Optional	src/tests::test_headless_binaries_reach_no_gui	this	with make check-headless-symbols (nm)
+term	T2 Local ctl.sock	src/features/session_runtime/tests::test_T2_a_peer_never_redirects_the_control_socket	-	the no-bridge half is held (red: ctl.sock following the peer); the same-uid half is the ipc listener check that waits on D1
 term	T3 UI boundaries	src/app/term::test_no_direct_draw_list_imports_in_app_widgets	this
 termbridge	R1 Key mismatch	-	-	termbridge not built
 termbridge	R2 Default deny	-	-	termbridge not built

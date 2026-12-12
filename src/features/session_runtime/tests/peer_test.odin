@@ -116,3 +116,42 @@ test_peer_link_never_starts_a_core :: proc(t: ^testing.T) {
 	testing.expect(t, rt.session_link_peer("laptop").kind == .None, "aim at a peer")
 	testing.expect(t, !rt.session_starts_core("/bin/termd"), "a peer's link never starts a local core")
 }
+
+// T2 (Term core Spec v0, tab term): ctl.sock is never reached through a
+// peer. With a peer chosen, the session link goes to peers/<name>.sock, and
+// the control socket stays the local ctl.sock. (That only the same uid
+// connects is the ipc listener's check, held with D1.)
+@(test)
+test_T2_a_peer_never_redirects_the_control_socket :: proc(t: ^testing.T) {
+	dir := fmt.tprintf("/tmp/t2-%d", os.get_pid())
+	defer os.remove_all(dir)
+	old_dir, had_dir := os.lookup_env(rt.SESSION_DIR_ENV, context.temp_allocator)
+	old_ctl, had_ctl := os.lookup_env(rt.CTL_SOCK_ENV, context.temp_allocator)
+	defer {
+		if had_dir {
+			os.set_env(rt.SESSION_DIR_ENV, old_dir)
+		} else {
+			os.unset_env(rt.SESSION_DIR_ENV)
+		}
+		if had_ctl {
+			os.set_env(rt.CTL_SOCK_ENV, old_ctl)
+		} else {
+			os.unset_env(rt.CTL_SOCK_ENV)
+		}
+		_ = rt.session_link_peer("")
+	}
+	os.set_env(rt.SESSION_DIR_ENV, dir)
+	os.unset_env(rt.CTL_SOCK_ENV)
+	testing.expect(t, os.make_directory(dir, perms_0700()) == os.ERROR_NONE)
+	testing.expect(t, os.make_directory(fmt.tprintf("%s/%s", dir, rt.PEERS_DIR), perms_0700()) == os.ERROR_NONE)
+	testing.expect(t, rt.session_link_peer("laptop").kind == .None)
+
+	buf: [256]u8
+	ctl, err := rt.control_endpoint(buf[:])
+	testing.expect_value(t, err.kind, ipc.Error_Kind.None)
+	testing.expect_value(t, ctl.dir, dir)
+	testing.expect_value(t, ctl.name, "ctl.sock")
+	sbuf: [256]u8
+	sess, _ := rt.session_endpoint(sbuf[:])
+	testing.expectf(t, strings.contains(sess.dir, rt.PEERS_DIR), "the session link does go to the peer (%v)", sess)
+}

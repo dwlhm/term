@@ -33,7 +33,7 @@ env_restore :: proc(key: string, snap: Env_Snapshot) {
 	}
 }
 
-@(private = "file")
+// perms_0700: a private dir's mode (shared by the session_runtime tests).
 perms_0700 :: proc() -> os.Permissions {
 	return os.Permissions{.Read_User, .Write_User, .Execute_User}
 }
