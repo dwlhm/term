@@ -43,9 +43,9 @@ termd	D2 Auth asymmetry	src/app/cli::test_grant_allow_writes_contract_after_auth
 termd	D3 Recheck on use	src/features/session_core/tests::test_narrowing_away_a_session_closes_its_attach	this
 termd	D4 Status spawns nothing	make::check-termd-status	this	the real termd with its helpers
 termd	D5 Closed grant classes	src/features/program/tests::test_message_class_is_refused	this
-termctl	C1 Location transparency	-	-
-termctl	C2 Non-destructive read	-	-	held below the socket by headless H1
-termctl	C3 Atomic send	-	-	held below the socket by headless H2
+termctl	C1 Location transparency	make::check-termctl-laws	this	scripts/unix_proxy.py stands in for termbridge
+termctl	C2 Non-destructive read	make::check-termctl-laws	this
+termctl	C3 Atomic send	-	-	open: the core (CORE_INPUT_BACKLOG_MAX) and the holder (1 MiB ring) drop a whole send silently after the client got OK
 termctl	C4 Exit codes	make::check-termctl-exit-codes	this	the real termctl in a sandbox session dir
 termctl	C5 Headless	make::check-headless-symbols	913d831	red: the same check on bin/term
 term	T1 Optional	src/tests::test_headless_binaries_reach_no_gui	-
