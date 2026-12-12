@@ -15,7 +15,10 @@ Checks:
   R3  with a grant, A gets exactly it on B, acting as principal a, Remote;
   R5  when the adapter dies, A's link ends, its socket is gone, a client
       waiting on the link sees the end, no termbridge or bridge-stream is
-      left; a socket a dead link left is taken over by the next link.
+      left; a socket a dead link left is taken over by the next link;
+      SIGTERM or SIGINT ends the link in order on both sides (exit 0, both
+      sockets gone), a signal before the link is up ends it at once, and an
+      adapter group that ignores SIGTERM is killed after STOP_GRACE.
 Exit 0 when every check passes.
 """
 import json
@@ -87,10 +90,19 @@ class Node:
         self.run("termd", "stop", "--all")
 
 
-def link(a, b):
-    """A's `termbridge link b` with B's accept as the adapter."""
-    return subprocess.Popen([os.path.join(a.bin, "termbridge"), "link", "b", "--", *b.accept_argv("a")], env=a.env,
+def link(a, b, adapter=None):
+    """A's `termbridge link b`; the adapter is B's accept unless given."""
+    argv = adapter if adapter is not None else b.accept_argv("a")
+    return subprocess.Popen([os.path.join(a.bin, "termbridge"), "link", "b", "--", *argv], env=a.env,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+
+
+def gone(pgid):
+    try:
+        os.killpg(pgid, 0)
+        return False
+    except ProcessLookupError:
+        return True
 
 
 def up(a, b):
@@ -110,8 +122,13 @@ def ended(p, timeout=20):
         _, err = p.communicate(timeout=timeout)
         return p.returncode, err
     except subprocess.TimeoutExpired:
-        os.killpg(p.pid, signal.SIGKILL)
-        p.communicate()
+        if p.poll() is not None:  # it exited, but something it started holds its stderr
+            return p.returncode, "its stderr stayed open: something the link started outlived it"
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except OSError:
+            p.kill()
+        p.wait()
         return None, "the link stayed up"
 
 
@@ -185,12 +202,58 @@ def r2_r3(a, b, work):
     p.wait(10)
 
 
+def signals(a, b, work):
+    s1 = int(b.run("termctl", "new", "--", "/bin/sh", "-c", "read x; sleep 300").stdout.strip())
+    b.grant("a", GRANT % s1)
+    for sig, name in ((signal.SIGTERM, "SIGTERM"), (signal.SIGINT, "SIGINT")):
+        p, ok = up(a, b)
+        if not check("%s: the link comes up" % name, ok):
+            p.kill()
+            continue
+        waiter = subprocess.Popen([os.path.join(a.bin, "termctl"), "--peer", "b", "read", str(s1), "--until",
+                                   "text:never", "-t", "60"], env=a.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        time.sleep(0.5)
+        p.send_signal(sig)
+        code, err = ended(p, 10)
+        check("%s ends A's link in order (exit 0)" % name, code == 0, (code, err))
+        check("%s: A's socket is gone" % name, not os.path.exists(a.sock("b")))
+        check("%s: B's accept ended in order too (its socket is gone)" % name,
+              wait_for(lambda: not os.path.exists(b.sock("a")), 5))
+        check("%s: the waiting client sees the end" % name, wait_for(lambda w=waiter: w.poll() is not None, 5))
+        time.sleep(GRACE_S + 0.5)
+        check("%s: nothing is left" % name, not leftovers(work), leftovers(work))
+
+    p = link(a, b, adapter=["sleep", "30"])
+    time.sleep(0.5)
+    kids = subprocess.run(["pgrep", "-P", str(p.pid)], capture_output=True, text=True).stdout.split()
+    p.send_signal(signal.SIGTERM)
+    code, err = ended(p, 10)
+    check("a signal before the link is up ends it at once (exit 1)", code == 1 and "before the link was up" in err,
+          (code, err))
+    check("and its adapter group is gone", bool(kids) and wait_for(lambda: gone(int(kids[0])), 3), kids)
+
+    stubborn = ["/bin/sh", "-c", 'trap "" TERM; "$@"; sleep 30', "adapter", *b.accept_argv("a")]
+    p = link(a, b, adapter=stubborn)
+    if not check("an adapter that ignores SIGTERM links", wait_for(lambda: os.path.exists(a.sock("b")), 10)):
+        p.kill()
+        return
+    kids = subprocess.run(["pgrep", "-P", str(p.pid)], capture_output=True, text=True).stdout.split()
+    start = time.time()
+    p.send_signal(signal.SIGTERM)
+    code, err = ended(p, 15)
+    took = time.time() - start
+    check("its link ends in order", code == 0, (code, err))
+    check("after the group's grace (%.2f s)" % took, took >= GRACE_S - 0.1, took)
+    check("and the group is killed", bool(kids) and gone(int(kids[0])), kids)
+
+
 def main(bin_dir):
     work = tempfile.mkdtemp(prefix="tqtb", dir="/tmp")  # short: socket paths
     a, b, stranger = Node(bin_dir, work, "a"), Node(bin_dir, work, "b"), Node(bin_dir, work, "x")
     try:
         r1(a, b, stranger, work)
         r2_r3(a, b, work)
+        signals(a, b, work)
     finally:
         for n in (a, b):
             n.stop()

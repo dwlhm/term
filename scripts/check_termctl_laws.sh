@@ -1,9 +1,12 @@
 #!/bin/sh
 # check_termctl_laws.sh <termctl>: laws C1, C2 and C3 (Term core Spec v0,
 # tab termctl) with the real binary in a sandbox session dir (AGENTS.md).
-#   C1 location transparency: the same verbs through a byte-for-byte peer
-#      socket (scripts/unix_proxy.py standing in for termbridge) give the
-#      same output and exit codes as through core.sock.
+#   C1 location transparency: the same verbs through a termbridge link
+#      (termctl --peer) give the same output and exit codes as through
+#      core.sock. Both ends of the link are on this machine, in this one
+#      session dir, so the peer's core is this core; each end has its own
+#      config dir (identity, pins), and the far end grants the near one
+#      every class on every session.
 #   C2 non-destructive read: reads leave the screen generation and the text
 #      as they were.
 #   C3 atomic send: a send reaches the program whole or is refused (5): to a
@@ -11,16 +14,16 @@
 #      an OK whose bytes are dropped; to one that reads, every accepted byte
 #      arrives; two sends at once arrive one after the other.
 ctl=$1
-here=$(cd "$(dirname "$0")" && pwd)
 dir=$(mktemp -d /tmp/tcl.XXXXXX) || exit 1
 export TERM_SESSION_DIR="$dir"
 fail=0
 ids=""
-proxy_pid=""
+link_pid=""
+cfg=$(mktemp -d /tmp/tclc.XXXXXX) || exit 1
 cleanup() {
 	for id in $ids; do "$ctl" kill "$id" >/dev/null 2>&1; done
-	[ -n "$proxy_pid" ] && kill "$proxy_pid" 2>/dev/null
-	rm -rf "$dir" # the mktemp dir above
+	[ -n "$link_pid" ] && kill "$link_pid" 2>/dev/null && wait "$link_pid" 2>/dev/null
+	rm -rf "$dir" "$cfg" # the mktemp dirs above
 }
 trap cleanup EXIT
 ok() { echo "$1 ok   $2"; }
@@ -36,15 +39,33 @@ g1=$(gen); r1=$("$ctl" read "$id"); r2=$("$ctl" read "$id"); g2=$(gen)
 if [ -n "$g1" ] && [ "$g1" = "$g2" ]; then ok C2 "screen generation unchanged by reads ($g1)"; else bad C2 "generation $g1 -> $g2"; fi
 if [ "$r1" = "$r2" ]; then ok C2 "the same text twice"; else bad C2 "the text changed between reads"; fi
 
-# C1: the same verbs, direct and through the peer socket.
-mkdir -m 700 "$dir/peers" # termctl refuses a peers dir open to others
-python3 -I "$here/unix_proxy.py" "$dir/peers/proxy.sock" "$dir/core.sock" &
-proxy_pid=$!
-i=0; while [ ! -S "$dir/peers/proxy.sock" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+# C1: the same verbs, direct and through a termbridge link.
+tb="$(dirname "$ctl")/termbridge"
+near="env XDG_CONFIG_HOME=$cfg/near"
+far="env XDG_CONFIG_HOME=$cfg/far"
+$far "$tb" peer add near "$($near "$tb" id 2>/dev/null | head -1)" >/dev/null
+$near "$tb" peer add far "$($far "$tb" id 2>/dev/null | head -1)" >/dev/null
+mkdir -p "$cfg/far/term/grants"
+cat > "$cfg/far/term/grants/near.lua" <<'LUA'
+return term.contract {
+  allow = {
+    spawn = { max = 8, expiry = "1h" },
+    observe = { sessions = "any", expiry = "1h" },
+    act = { sessions = "any", expiry = "1h" },
+    kill = { sessions = "any", expiry = "1h" },
+    shape = { sessions = "any", expiry = "1h" },
+  },
+}
+LUA
+chmod 600 "$cfg/far/term/grants/near.lua"
+$near "$tb" link far -- $far "$tb" accept --peer near 2>"$cfg/link.err" &
+link_pid=$!
+i=0; while [ ! -S "$dir/peers/far.sock" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+[ -S "$dir/peers/far.sock" ] || bad C1 "the termbridge link did not come up: $(cat "$cfg/link.err")"
 same() {
 	what=$1; shift
 	a=$("$ctl" "$@" 2>&1); ac=$?
-	b=$("$ctl" --peer proxy "$@" 2>&1); bc=$?
+	b=$("$ctl" --peer far "$@" 2>&1); bc=$?
 	if [ "$a" = "$b" ] && [ $ac -eq $bc ]; then ok C1 "$what (exit $ac)"; else bad C1 "$what: direct exit $ac, peer exit $bc"; fi
 }
 same "read" read "$id"

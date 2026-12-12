@@ -45,7 +45,7 @@ termd	D3 Recheck on use	src/features/session_core/tests::test_narrowing_away_a_s
 termd	D4 Status spawns nothing	make::check-termd-status	this	the real termd with its helpers
 termd	D5 Closed grant classes	src/features/program/tests::test_message_class_is_refused	this
 termd	D6 Local room	src/features/session_core/tests::test_D6_remote_connections_leave_room_for_local	this	at most core.CORE_MAX_REMOTE (8) connections are Remote, whatever their principals; termd bridge-stream passes Busy on (make check-bridge-stream)
-termctl	C1 Location transparency	make::check-termctl-laws	this	scripts/unix_proxy.py stands in for termbridge
+termctl	C1 Location transparency	make::check-termctl-laws	this	through a real termbridge link (both ends in one session dir, a full grant)
 termctl	C2 Non-destructive read	make::check-termctl-laws	this
 termctl	C3 Atomic send	make::check-termctl-laws	this	input credit (WELCOME 3); a canonical-mode tty still discards past its line limit, as for a person typing
 termctl	C4 Exit codes	make::check-termctl-exit-codes	this	the real termctl in a sandbox session dir

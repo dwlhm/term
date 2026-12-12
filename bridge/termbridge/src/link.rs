@@ -8,13 +8,16 @@
 //!    side's clients to the peer, each connection one stream; each stream
 //!    the peer opens is served by `termd bridge-stream <name>`, which keeps
 //!    the policy (laws R2, R3).
-//! 4. The link ends on an orderly GOAWAY both ways (the peer's, for now:
-//!    this side sends one on a signal from slice R6b), or is lost: the pipe's
+//! 4. The link ends on an orderly GOAWAY both ways, or is lost: the pipe's
 //!    end, a frame or record that breaks a rule, a failed decrypt, silence
 //!    past the mux's timeout. Either way every stream's local end is closed,
 //!    each `termd bridge-stream` gets the end of its input (and SIGKILL past
 //!    [`CHILD_GRACE`]), and the socket is removed (law R5); the caller ends
 //!    the adapter.
+//! 5. SIGTERM, SIGINT or SIGHUP asks for the orderly end: every stream is
+//!    closed (CLOSE GoingAway), a GOAWAY goes out, and the link ends once
+//!    the peer has answered, or after [`STOP_DRAIN`]. Before the link is up,
+//!    or on a second signal, it ends at once.
 //!
 //! One thread, one poll. Flow control is end to end: a frame is taken from
 //! the mux only while the pipe has room ([`PIPE_HIGH_WATER`]), a local
@@ -31,11 +34,12 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use termbridge_auth::{
     Handshake, Mode, Outcome, PreambleReader, RecordReader, Role, Step, Transport, Trust, preamble,
     prologue,
 };
-use termbridge_mux::{CloseReason, Event, Mux};
+use termbridge_mux::{CloseReason, Event, GoawayReason, Mux};
 
 use crate::session::{self, PeerLock, PeerSocket};
 
@@ -46,6 +50,10 @@ pub const CHILD_GRACE: Duration = Duration::from_secs(1);
 /// Encrypted bytes that may wait for the pipe before the mux is asked for more.
 pub const PIPE_HIGH_WATER: usize = 256 * 1024;
 const READ_CHUNK: usize = 64 * 1024;
+/// After a stop signal, how long the peer has to answer the GOAWAY.
+pub const STOP_DRAIN: Duration = Duration::from_secs(2);
+/// The signals that ask for the orderly end.
+const STOP_SIGNALS: [i32; 3] = [SIGTERM, SIGINT, SIGHUP];
 /// The longest poll wait: the mux's clock advances at least this often.
 const TICK: Duration = Duration::from_millis(500);
 
@@ -113,6 +121,7 @@ enum Local {
 
 #[derive(Clone, Copy)]
 enum Key {
+    Signal,
     PipeIn,
     PipeOut,
     Listener,
@@ -127,8 +136,23 @@ struct Ending(Child, Instant);
 /// Runs a link over pipe_in and pipe_out (the adapter's stdout and stdin,
 /// or this process's stdin and stdout); diagnostics go to err.
 pub fn run(setup: Setup, pipe_in: File, pipe_out: File, err: &mut dyn Write) -> End {
+    let (signals, signal_writer) = match UnixStream::pair() {
+        Ok(p) => p,
+        Err(e) => return End::Refused(format!("no socket pair for signals: {e}")),
+    };
+    for sig in STOP_SIGNALS {
+        let w = match signal_writer.try_clone() {
+            Ok(w) => w,
+            Err(e) => return End::Refused(format!("signals: {e}")),
+        };
+        if let Err(e) = signal_hook::low_level::pipe::register(sig, w) {
+            return End::Refused(format!("signal {sig}: {e}"));
+        }
+    }
     let mut link = Link {
         start: Instant::now(),
+        signals,
+        stop_by: None,
         role: setup.role,
         identity: setup.identity,
         trust: Some(setup.trust),
@@ -141,6 +165,9 @@ pub fn run(setup: Setup, pipe_in: File, pipe_out: File, err: &mut dyn Write) -> 
         phase: Phase::Preamble(PreambleReader::default()),
         ending: Vec::new(),
     };
+    if let Err(e) = link.signals.set_nonblocking(true) {
+        return End::Refused(format!("signals: {e}"));
+    }
     for f in [&link.pipe_in, &link.pipe_out] {
         if let Err(e) = rustix::io::ioctl_fionbio(f, true) {
             return End::Refused(format!("the pipe cannot be made non-blocking: {e}"));
@@ -156,6 +183,10 @@ pub fn run(setup: Setup, pipe_in: File, pipe_out: File, err: &mut dyn Write) -> 
 
 struct Link {
     start: Instant,
+    /// Readable once per stop signal.
+    signals: UnixStream,
+    /// A stop signal came: the link ends by then at the latest.
+    stop_by: Option<Instant>,
     role: Role,
     identity: [u8; termbridge_auth::KEY_LEN],
     trust: Option<Trust>,
@@ -191,6 +222,9 @@ impl Link {
                 && self.out_buf.is_empty()
             {
                 return End::Goaway;
+            }
+            if self.stop_by.is_some_and(|t| Instant::now() >= t) {
+                return End::Goaway; // asked to stop; the peer did not finish in time
             }
             let timeout = match &self.phase {
                 Phase::Open(_) => TICK,
@@ -279,6 +313,8 @@ impl Link {
         let writable = PollFlags::OUT;
         let mut keys = Vec::new();
         let mut fds = Vec::new();
+        keys.push(Key::Signal);
+        fds.push(PollFd::new(&self.signals, readable));
         keys.push(Key::PipeIn);
         fds.push(PollFd::new(&self.pipe_in, readable));
         if !self.out_buf.is_empty() {
@@ -318,7 +354,12 @@ impl Link {
                 }
             }
         }
-        poll(&mut fds, Some(&timespec(timeout))).map_err(std::io::Error::from)?;
+        match poll(&mut fds, Some(&timespec(timeout))) {
+            Ok(_) => {}
+            // A signal woke the poll: its byte is on the signal socket next time round.
+            Err(rustix::io::Errno::INTR) => return Ok(Vec::new()),
+            Err(e) => return Err(e.into()),
+        }
         Ok(keys
             .into_iter()
             .zip(fds.iter().map(PollFd::revents))
@@ -330,6 +371,7 @@ impl Link {
         let ready_in = flags.intersects(PollFlags::IN | PollFlags::HUP | PollFlags::ERR);
         let ready_out = flags.intersects(PollFlags::OUT | PollFlags::HUP | PollFlags::ERR);
         match key {
+            Key::Signal => self.on_signal(),
             Key::PipeOut => self.write_pipe(),
             Key::PipeIn => self.read_pipe(),
             Key::Listener => {
@@ -354,6 +396,39 @@ impl Link {
                 Ok(())
             }
         }
+    }
+
+    /// A stop signal: the orderly end once, at once the second time or
+    /// before the link is up.
+    fn on_signal(&mut self) -> Result<(), End> {
+        let mut buf = [0u8; 16];
+        loop {
+            match self.signals.read(&mut buf) {
+                Ok(0) => break,
+                Ok(_) => {}
+                Err(e)
+                    if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::Interrupted =>
+                {
+                    break;
+                }
+                Err(_) => break,
+            }
+        }
+        if self.stop_by.is_some() {
+            return Err(End::Lost("stopped at once by a second signal".into()));
+        }
+        let Phase::Open(o) = &mut self.phase else {
+            return Err(End::Lost(
+                "stopped by a signal before the link was up".into(),
+            ));
+        };
+        let ids: Vec<u32> = o.streams.keys().copied().collect();
+        for id in ids {
+            let _ = o.mux.close(id, CloseReason::GoingAway);
+        }
+        o.mux.goaway(GoawayReason::Normal);
+        self.stop_by = Some(Instant::now() + STOP_DRAIN);
+        Ok(())
     }
 
     fn write_pipe(&mut self) -> Result<(), End> {
