@@ -91,3 +91,65 @@ test_full_scroll_resets_exposed_row :: proc(t: ^testing.T) {
 	testing.expect_value(t, grid.grid_get_cell(&g, -1, 0).char, 'A')
 	testing.expect(t, damage.damage_consume(&d).full_damage, "a full scroll is whole-screen damage")
 }
+
+// Every region scroll, up and down, by every count, with the ring origin at
+// every row of a grid that keeps history (so a region may cross the ring's
+// end), moves rows exactly as a rotation of the region would.
+@test
+test_region_scroll_matches_a_rotation_everywhere :: proc(t: ^testing.T) {
+	ROWS :: 6
+	HISTORY :: 3
+	g: grid.Grid
+	grid.grid_init(&g, ROWS, 1, history = HISTORY)
+	defer grid.grid_destroy(&g)
+	for shift in 0 ..< ROWS + HISTORY {
+		for top in 0 ..< ROWS - 1 {
+			for bottom in top + 1 ..< ROWS {
+				if top == 0 && bottom == ROWS - 1 do continue // the full-screen path moves the origin instead
+				length := bottom - top + 1
+				for n in 1 ..= length + 1 {
+					for up in ([]bool{true, false}) {
+						for r in 0 ..< ROWS do _ = grid.grid_set_cell(&g, nil, r, 0, cell.cell_make(rune('A' + r), 1, 0, {}, {}))
+						before: [ROWS]rune
+						for r in 0 ..< ROWS do before[r] = grid.grid_get_cell(&g, r, 0).char
+						want := before
+						moved := min(n, length)
+						for k in 0 ..< length {
+							src := k + moved if up else k - moved
+							want[top + k] = before[top + src] if src >= 0 && src < length else ' '
+						}
+						if up do _ = grid.grid_scroll_up(&g, nil, top, bottom, n)
+						else do _ = grid.grid_scroll_down(&g, nil, top, bottom, n)
+						got: [ROWS]rune
+						for r in 0 ..< ROWS do got[r] = grid.grid_get_cell(&g, r, 0).char
+						if got != want {
+							testing.expectf(t, false, "origin shift %d, rows %d..%d, n %d, up %v: got %v, want %v", shift, top, bottom, n, up, got, want)
+							return
+						}
+					}
+				}
+			}
+		}
+		_ = grid.grid_scroll_up(&g, nil, 0, ROWS - 1, 1) // the next origin
+	}
+}
+
+// grid_physical_row equals the modular index (origin + row) mod capacity, in
+// [0, capacity), for every origin and for rows far outside the grid too.
+@test
+test_physical_row_is_the_modular_index :: proc(t: ^testing.T) {
+	g: grid.Grid
+	grid.grid_init(&g, 3, 1, history = 2)
+	defer grid.grid_destroy(&g)
+	for origin in 0 ..< g.capacity {
+		g.origin = origin
+		for row in -3 * g.capacity ..= 3 * g.capacity {
+			want := (origin + row) %% g.capacity
+			got := grid.grid_physical_row(&g, row)
+			if got != want {
+				testing.expectf(t, false, "origin %d, row %d: got %d, want %d", origin, row, got, want)
+				return
+			}
+		}
+	}
+}

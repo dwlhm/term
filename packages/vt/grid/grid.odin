@@ -43,8 +43,17 @@ Grid :: struct {
 
 grid_physical_row :: proc(g: ^Grid, logical_row: int) -> int {
 	if g == nil || g.capacity == 0 do return 0
-	idx := (g.origin + logical_row) % g.capacity
-	if idx < 0 do idx += g.capacity
+	// origin is in [0, capacity) and a row in range is within capacity of it
+	// (history rows are negative), so one compare does what a division would;
+	// anything further out still takes the division.
+	idx := g.origin + logical_row
+	if idx >= g.capacity {
+		idx -= g.capacity
+		if idx >= g.capacity do idx %= g.capacity
+	} else if idx < 0 {
+		idx += g.capacity
+		if idx < 0 do idx %%= g.capacity
+	}
 	return idx
 }
 
@@ -127,7 +136,7 @@ grid_get_row :: proc(g: ^Grid, row: int) -> ^Row {
 	if row < 0 && g.source.fetch != nil do return _history_row(g, row)
 	phys := grid_physical_row(g, row)
 	if phys < 0 || phys >= len(g.rows) do return nil
-	return &g.rows[phys]
+	#no_bounds_check return &g.rows[phys] // checked on the line above
 }
 
 grid_get_cell :: proc(g: ^Grid, row, col: int) -> cell.Semantic_Cell {
@@ -307,12 +316,10 @@ grid_scroll_up :: proc(
 	// Sub-region scroll (DECSTBM margins): rotate the Row headers (slices into
 	// the pools) inside [t, b]; no cell data moves. The vacated rows end up at
 	// the bottom of the region and are reset.
-	for i in t..<(b - actual + 1) {
-		_swap_rows(g, i, i + actual)
-	}
-	for i in (b - actual + 1)..=b {
-		_row_reset(&g.rows[grid_physical_row(g, i)], fill, dc)
-	}
+	length := b - t + 1
+	base := grid_physical_row(g, t)
+	_rotate_rows(g, base, length, actual)
+	_reset_rows(g, base, length - actual, actual, fill, dc)
 	_mark_region(g, d, t, b)
 
 	return actual
@@ -352,12 +359,10 @@ grid_scroll_down :: proc(
 	}
 
 	// Sub-region scroll: rotate Row headers downward; vacated rows end up on top.
-	for i := b; i >= t + actual; i -= 1 {
-		_swap_rows(g, i, i - actual)
-	}
-	for i in t..<(t + actual) {
-		_row_reset(&g.rows[grid_physical_row(g, i)], fill, dc)
-	}
+	length := b - t + 1
+	base := grid_physical_row(g, t)
+	_rotate_rows(g, base, length, (length - actual) % length)
+	_reset_rows(g, base, 0, actual, fill, dc)
 	_mark_region(g, d, t, b)
 
 	return actual
@@ -376,10 +381,45 @@ grid_resize :: proc(
 	g.layout_gen += 1
 }
 
+// _ring_step: the physical index k rows after physical index p, for
+// 0 <= k < capacity: one compare instead of a division per row.
 @(private = "file")
-_swap_rows :: #force_inline proc(g: ^Grid, a, b: int) {
-	pa, pb := grid_physical_row(g, a), grid_physical_row(g, b)
-	g.rows[pa], g.rows[pb] = g.rows[pb], g.rows[pa]
+_ring_step :: #force_inline proc(g: ^Grid, p, k: int) -> int {
+	q := p + k
+	return q - g.capacity if q >= g.capacity else q
+}
+
+// _rotate_rows rotates the length Row headers that start at physical row
+// base up by shift (the header shift rows down lands first), moving each
+// header once: one cycle per gcd(length, shift). shift 0 or length moves
+// nothing.
+@(private = "file")
+_rotate_rows :: proc(g: ^Grid, base, length, shift: int) #no_bounds_check {
+	if shift <= 0 || shift >= length do return
+	// _ring_step stays in [0, capacity): the one check that covers every index.
+	if g.capacity != len(g.rows) || base < 0 || base >= g.capacity || length > g.capacity do return
+	cycles := length
+	for r := shift; r != 0; cycles, r = r, cycles % r {}
+	for c in 0 ..< cycles {
+		held := g.rows[_ring_step(g, base, c)]
+		i := c
+		for {
+			j := i + shift
+			if j >= length do j -= length
+			if j == c do break
+			g.rows[_ring_step(g, base, i)] = g.rows[_ring_step(g, base, j)]
+			i = j
+		}
+		g.rows[_ring_step(g, base, i)] = held
+	}
+}
+
+// _reset_rows resets count rows from offset first of the run that starts at
+// physical row base.
+@(private = "file")
+_reset_rows :: proc(g: ^Grid, base, first, count: int, fill: cell.Semantic_Cell, dc: cell.Direct_Color) #no_bounds_check {
+	if g.capacity != len(g.rows) || base < 0 || base >= g.capacity || first < 0 || first + count > g.capacity do return
+	for k in first ..< first + count do _row_reset(&g.rows[_ring_step(g, base, k)], fill, dc)
 }
 
 // _row_reset clears a whole row to `fill`, including its line flags. A blank
@@ -416,10 +456,13 @@ _fill_cells :: #force_inline proc(cells: []cell.Semantic_Cell, colors: []cell.Di
 
 // _mark_region bumps the generation of every row in [t, b] and marks it dirty.
 @(private = "file")
-_mark_region :: proc(g: ^Grid, d: ^damage.Damage_Tracker, t, b: int) {
+_mark_region :: proc(g: ^Grid, d: ^damage.Damage_Tracker, t, b: int) #no_bounds_check {
+	if g.capacity != len(g.rows) || b - t >= g.capacity do return // _ring_step keeps p in [0, capacity)
+	p := grid_physical_row(g, t)
 	for i in t..=b {
-		r := &g.rows[grid_physical_row(g, i)]
+		r := &g.rows[p]
 		r.generation += 1
 		if d != nil do damage.damage_mark_row(d, i, r.generation)
+		p = _ring_step(g, p, 1)
 	}
 }

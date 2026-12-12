@@ -56,6 +56,10 @@ all: term harness-features harness-render-terminal harness-composer
 
 # BUILD_MODE_FLAGS: release by default; term-debug builds every binary with DEBUG_FLAGS.
 BUILD_MODE_FLAGS ?= $(RELEASE_FLAGS)
+# HEADLESS_MODE_FLAGS: the headless binaries keep bounds checks in release:
+# term-core reads bytes a linked peer sent, the holder reads a program's
+# output (spec doc tab "termbridge riset", decision 19).
+HEADLESS_MODE_FLAGS ?= $(filter-out -no-bounds-check,$(BUILD_MODE_FLAGS))
 
 # Tier helpers: hard links to termd, so each tier runs under a name of its own
 # (ps, Activity Monitor); see src/features/session_runtime/spawn.odin.
@@ -69,13 +73,13 @@ headless: termd termctl
 termd: $(LUA_LIB)
 	@mkdir -p $(OUT_DIR)
 	@if [ -L $(OUT_DIR)/termd ]; then rm $(OUT_DIR)/termd; fi
-	$(ODIN) build src/cmd/termd -out:$(OUT_DIR)/termd $(BUILD_MODE_FLAGS) $(HEADLESS_FLAGS)
+	$(ODIN) build src/cmd/termd -out:$(OUT_DIR)/termd $(HEADLESS_MODE_FLAGS) $(HEADLESS_FLAGS)
 	@for h in $(TIER_HELPERS); do ln -f $(OUT_DIR)/termd $(OUT_DIR)/$$h; done
 
 termctl: $(LUA_LIB)
 	@mkdir -p $(OUT_DIR)
 	@if [ -L $(OUT_DIR)/termctl ]; then rm $(OUT_DIR)/termctl; fi
-	$(ODIN) build src/cmd/termctl -out:$(OUT_DIR)/termctl $(BUILD_MODE_FLAGS) $(HEADLESS_FLAGS)
+	$(ODIN) build src/cmd/termctl -out:$(OUT_DIR)/termctl $(HEADLESS_MODE_FLAGS) $(HEADLESS_FLAGS)
 
 term: headless
 	$(ODIN) build src/app/term -out:$(OUT_DIR)/term $(BUILD_MODE_FLAGS) $(COMMON_FLAGS)
