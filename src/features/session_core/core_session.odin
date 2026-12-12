@@ -26,7 +26,7 @@ _session_new :: proc(c: ^Core, id: u32, holder: int, size: proto.Size_Msg) -> ^C
 		pixel_cache_init(&s.px_cache)
 		s.link = {core = c, id = id}
 		s.sess = hl.engine_add(&c.engine, id, {cols = int(size.cols), rows = int(size.rows), xpixel = int(size.xpixel), ypixel = int(size.ypixel)}, {
-			on_e2e_pair = core_pair_on_key, write = _link_write, user = &s.link,
+			write = _link_write, user = &s.link,
 		}, vt_media.loader(), c.clock.mono_ns)
 		if s.sess == nil {
 			core_session_free(c, &s)
@@ -177,7 +177,6 @@ core_session_spawned :: proc(c: ^Core, s: ^Core_Session, pid: i32, started_unix:
 core_session_exited :: proc(c: ^Core, s: ^Core_Session, exit: proto.Exit_Msg, reason: string) {
 	if hl.session_exited(s.sess) do return
 	_, _, _ = hl.engine_pty_exit(&c.engine, s.id, exit, c.clock.mono_ns) // the row below shows a lease that ended
-	core_pair_cancel(c, s)
 	core_holder_send(c, s.holder, proto.MSG_RELEASE, s.id)
 	// A raw stream already carries the last bytes; a state-sync attach ends
 	// once its last frame went out (core_exit_attaches_due), since frames
@@ -244,7 +243,6 @@ core_session_kill :: proc(c: ^Core, s: ^Core_Session) {
 	hup := _i32_bytes(i32(posix.Signal.SIGHUP))
 	if !hl.session_exited(s.sess) do core_holder_send(c, s.holder, proto.MSG_SIGNAL, s.id, hup[:])
 	core_holder_send(c, s.holder, proto.MSG_RELEASE, s.id)
-	core_pair_cancel(c, s)
 	for &a in s.attaches do if a.used do ipc.server_stream_close(&c.srv, a.peer, a.channel, "killed")
 	id := s.id
 	lease_ended := hl.engine_removed(&c.engine, id, c.clock.mono_ns)

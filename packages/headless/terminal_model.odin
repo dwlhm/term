@@ -22,7 +22,6 @@ import damage "../vt/damage"
 Model_Hooks :: struct {
 	on_osc_133:    proc(user: rawptr, payload: string), // a shell mark (OSC 133, or 633 A-D)
 	on_osc_7501:   proc(user: rawptr, status: extension.Program_Status),
-	on_e2e_pair:   proc(user: rawptr, public: [extension.E2E_PUBLIC_SIZE]u8), // OSC 8401 pair key, safe signal only
 	on_clear:      proc(user: rawptr, mode: int), // CSI 3 J / clear
 	on_alt_screen: proc(user: rawptr, enter: bool),
 	on_retire_row: proc(user: rawptr, row: ^grid.Row, line: i64), // a row retired to scrollback
@@ -59,7 +58,6 @@ Terminal_Model :: struct {
 	custom_scroll_speed: f32, // OSC 1337 ScrollSpeed; 0 = none
 	program_status:      extension.Program_Status,
 	osc_7501_ctx:        extension.Osc_7501_Context,
-	osc_8401_ctx:        extension.E2E_Pair_Context,
 	osc_52_ctx:          extension.Osc_52_Context,
 	last_notification:   extension.Terminal_Notification,
 	notify_unread:       u32,
@@ -105,8 +103,6 @@ model_init :: proc(m: ^Terminal_Model, size: Model_Size, id: u32, hooks: Model_H
 
 	m.osc_7501_ctx = {sink = _osc_7501_sink, user_data = rawptr(m)}
 	terminal.terminal_register_osc(&m.term, extension.OSC_PROGRAM_STATUS, extension.osc_7501_handler, rawptr(&m.osc_7501_ctx))
-	m.osc_8401_ctx = {sink = _osc_8401_sink, user_data = rawptr(m)}
-	terminal.terminal_register_osc(&m.term, extension.OSC_TERM_E2E, extension.osc_8401_handler, rawptr(&m.osc_8401_ctx))
 
 	terminal.terminal_register_extension(&m.term, extension.kitty_graphics_extension_make(allocator))
 	terminal.terminal_set_media_loader(&m.term, media)
@@ -335,13 +331,6 @@ _osc_7501_sink :: proc(user_data: rawptr, status: extension.Program_Status) -> b
 	if m.hooks.on_osc_7501 != nil do m.hooks.on_osc_7501(m.hooks.user, status)
 	if m.state_sink.on_osc_7501 != nil do m.state_sink.on_osc_7501(m.state_sink.user, m, status)
 	return true
-}
-
-@(private = "file")
-_osc_8401_sink :: proc(user_data: rawptr, public: [extension.E2E_PUBLIC_SIZE]u8) {
-	m := (^Terminal_Model)(user_data)
-	if m == nil || m.hooks.on_e2e_pair == nil do return
-	m.hooks.on_e2e_pair(m.hooks.user, public)
 }
 
 @(private = "file")

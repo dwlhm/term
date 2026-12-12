@@ -31,7 +31,7 @@ CATALOG_TABLE := [?]Catalog_Entry{
 	{proto.MSG_LEASE_MODE, .Act, true},
 }
 
-OWNER_TABLE := [?]u8{proto.MSG_SHUTDOWN, proto.MSG_CLIENTS, proto.MSG_CLIENT_KICK, proto.MSG_CLIENT_DETACH, proto.MSG_CLIENT_REVOKE, proto.MSG_PAIR_START, proto.MSG_PAIR_CONFIRM}
+OWNER_TABLE := [?]u8{proto.MSG_SHUTDOWN, proto.MSG_CLIENTS, proto.MSG_CLIENT_KICK, proto.MSG_CLIENT_DETACH, proto.MSG_CLIENT_REVOKE}
 
 // DISPATCHED_VIEWER_REQUESTS enumerates every kind handled by core_viewer_request
 // (src/features/session_core/core_viewer_req.odin:17-43).
@@ -61,8 +61,6 @@ DISPATCHED_VIEWER_REQUESTS := [?]u8{
 	proto.MSG_CLIENT_KICK,
 	proto.MSG_CLIENT_DETACH,
 	proto.MSG_CLIENT_REVOKE,
-	proto.MSG_PAIR_START,
-	proto.MSG_PAIR_CONFIRM,
 	proto.MSG_SESSION_SIGNAL,
 	proto.MSG_SESSION_SIZE,
 }

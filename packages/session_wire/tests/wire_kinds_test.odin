@@ -136,10 +136,6 @@ visit_kinds :: proc(v: ^Visit) {
 	_visit(v, "client_detach", _client_detach, proto.enc_client_detach, proto.dec_client_detach)
 
 
-	_visit(v, "pair_start_req", _pair_start_req, proto.enc_pair_start_req, proto.dec_pair_start_req)
-	_visit(v, "pair_code", _pair_code, proto.enc_pair_code, proto.dec_pair_code)
-	_visit(v, "pair_confirm_req", _pair_confirm_req, proto.enc_pair_confirm_req, proto.dec_pair_confirm_req)
-	_visit(v, "pair_result", _pair_result, proto.enc_pair_result, proto.dec_pair_result)
 
 	_visit(v, "snapshot_req", _snapshot_req, proto.enc_snapshot_req, proto.dec_snapshot_req)
 	_visit(v, "snapshot", _snapshot, _enc_snapshot, proto.dec_snapshot)
@@ -543,32 +539,6 @@ _client_row :: proc(g: ^Gen) -> (m: proto.Client_Row) {
 
 @(private = "file")
 _client_detach :: proc(g: ^Gen) -> proto.Client_Detach_Request { return {client = _int(g, u32), session = _int(g, u32)} }
-
-@(private = "file")
-_pair_start_req :: proc(g: ^Gen) -> proto.Pair_Start_Request { return {session = _int(g, u32), name = _str(g, proto.PAIR_NAME_MAX)} }
-
-@(private = "file")
-_pair_code :: proc(g: ^Gen) -> (m: proto.Pair_Code_Notice) {
-	m.session, m.name = _int(g, u32), _str(g, proto.PAIR_NAME_MAX)
-	_fill(g, m.code[:])
-	return
-}
-
-@(private = "file")
-_pair_confirm_req :: proc(g: ^Gen) -> (m: proto.Pair_Confirm_Request) {
-	m.session, m.ok = _int(g, u32), _bool(g)
-	_fill(g, m.code[:])
-	return
-}
-
-@(private = "file")
-_pair_result :: proc(g: ^Gen) -> (m: proto.Pair_Result) {
-	m.session, m.name, m.ok = _int(g, u32), _str(g, proto.PAIR_NAME_MAX), _bool(g)
-	_fill(g, m.remote_public[:])
-	_fill(g, m.local_public[:])
-	_fill(g, m.local_private[:])
-	return
-}
 
 @(private = "file")
 _snapshot_req :: proc(g: ^Gen) -> proto.Snapshot_Request { return {id = _int(g, u32), history = _int(g, u32), since = _int(g, i64)} }

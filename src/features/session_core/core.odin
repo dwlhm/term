@@ -77,7 +77,6 @@ Core_Session :: struct {
 	sess:              ^hl.Session, // its terminal, process and command (packages/headless)
 	link:              Core_Link,
 	attaches:          [CORE_MAX_ATTACH]Core_Attach,
-	pair:              Core_Pairing, // one in-flight E2E pairing (core_pair.odin)
 	block_sub_mask:    bit_set[0..<CORE_MAX_VIEWERS; u16],
 	block_gap_mask:    bit_set[0..<CORE_MAX_VIEWERS; u16],
 	block_gap_id:      [CORE_MAX_VIEWERS]u32,

@@ -312,6 +312,6 @@ Tabel berikut memetakan posisi kode saat ini terhadap kontrak target di atas:
 | `term client connect <scheme>:<target>` | `src/app/term/cli_client_remote.odin` | **Digantikan oleh `termbridge link` + `termctl --peer`** |
 | `term client attach <id> --tty` | `src/app/term/cli_client.odin` | **Pindah ke `termctl attach <id>`** (+ `termctl new -it`); selesai di `c4375c1` |
 | `term client attach <id>` (GUI) | `src/app/term/cli_client.odin` | **Menjadi `term attach <id> [--peer <nama>]`**; selesai di `c4375c1` |
-| `termd grant pair` / `unpair` | `src/app/term/cli_grant_pair*.odin` | **Pindah ke `termbridge pair` / `unpair`** |
+| `termd grant pair` / `unpair`, PAIR_* 125–128, OSC 8401 (`src/features/e2e`) | `src/app/cli/cli_grant_pair*.odin`, `src/features/session_core/core_pair.odin` | **Pindah ke `termbridge pair` / `unpair`**; dihapus di R10c, wire 0.20.0 (kind 125–128 masuk `RETIRED_KINDS`) |
 | `termctl tell`, `queue`, `next`, `answer` | `src/features/session_core/`, `docs/PROTOCOL.md` (Queue) | **Dihapus dari core** (diganti atomic `send` + `lease` + `read`); selesai di `017d21a` |
 | Build target tunggal (`Makefile`) link SDL3/wgpu | `Makefile` (`term`, `termd`, `termctl` symlink ke 1 binary) | **Pecah target build**: `headless` (`termd`, `termctl`, `termbridge`, `term-core`, `term-holder`, `term-history` tanpa SDL3/wgpu) + `gui` (`term` / `Term.app`); selesai di `1b52d51`; `termbridge` (Rust, workspace Cargo `bridge/`) ikut `make headless` sejak slice R1 |

@@ -2,8 +2,8 @@ package cli
 
 // Ids, counts and deadlines on the command line and in grant files are
 // decimal numbers. core:strconv wraps one that overflows round with ok = true,
-// so 18446744073709551623 (2^64 + 7) named session 7: a grant or a pairing
-// for the wrong session, or SIGHUP for a signal number of 2^64 + 1.
+// so 18446744073709551623 (2^64 + 7) named session 7: a grant for the
+// wrong session, or SIGHUP for a signal number of 2^64 + 1.
 
 import "core:fmt"
 import "core:os"
@@ -33,14 +33,6 @@ test_grant_session_ids_parse_decimal_only :: proc(t: ^testing.T) {
 		testing.expectf(t, string(after) == string(before), "grant allow g --session %s links nothing", id)
 	}
 	testing.expect_value(t, app_cli_grant_allow_with_io({"g", "--session", "7"}, _grant_fake_auth, &auth, _live_7, nil), 0)
-	auth.calls = 0
-
-	_pair_grant(t, "laptop-b", &auth)
-	for id in ([]string{"18446744073709551623", "4294967303", "+7"}) {
-		p := Pair_Test_Io{code = {'4', '8', '2', '9', '1', '7'}, result = _pair_result(0xA5)}
-		code, _, _ := _pair_run({"laptop-b", "--code", "--session", id}, "y\n", &p, &auth)
-		testing.expectf(t, code == 2 && p.starts == 0, "grant pair --session %s is refused, got %d", id, code)
-	}
 }
 
 @(test)

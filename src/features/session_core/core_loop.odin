@@ -20,7 +20,6 @@ _core_step :: proc(c: ^Core) {
 	core_lists_due(c)
 	core_settle_due(c, c.clock.mono_ns)
 	core_engine_tick(c, c.clock.mono_ns)
-	core_pairing_tick(c, c.clock.mono_ns)
 	core_sync_flush(c)
 	core_exit_attaches_due(c, c.clock.mono_ns)
 	core_state_save(c)
@@ -36,7 +35,6 @@ _due_ns :: proc(c: ^Core) -> i64 {
 		if !s.used do continue
 		if s.settle_due_ns != 0 do due = _earliest(due, s.settle_due_ns)
 		if s.exit_close_ns != 0 do due = _earliest(due, s.exit_close_ns)
-		if s.pair.used do due = _earliest(due, s.pair.due_ns)
 	}
 	if next := hl.engine_next_due(&c.engine); next >= 0 do due = _earliest(due, next)
 	if c.empty_since > 0 do due = _earliest(due, c.empty_since + c.grace_ns)
