@@ -2,6 +2,7 @@ package feature_session_core
 
 // Session lifecycle in the core: create/adopt, program output, exit, kill.
 
+import "core:strings"
 import "core:sys/posix"
 import "core:time"
 import terminal "../../../packages/vt"
@@ -74,6 +75,15 @@ core_session_create :: proc(c: ^Core, spec_payload: []u8, size: proto.Size_Msg) 
 		}
 		if len(spec.cwd) > 0 {
 			s.sess.info.cwd_len = copy(s.sess.info.cwd_buf[:], spec.cwd)
+		}
+		// What will run stands for the foreground until the holder reports
+		// one: a program that is no shell is Running from the start. It may
+		// never print, and only output (or a LIST) asks for the foreground.
+		if spec.argc > 0 {
+			prog := spec.argv[0]
+			if slash := strings.last_index_byte(prog, '/'); slash >= 0 do prog = prog[slash + 1:]
+			_, _ = hl.engine_proc_info(&c.engine, s.id, 0, prog, spec.cwd, c.clock.mono_ns)
+			core_engine_flush(c)
 		}
 	}
 	core_holder_send(c, hi, proto.MSG_SPAWN, s.id, spec_payload)
@@ -158,6 +168,9 @@ core_settle_due :: proc(c: ^Core, now: i64) {
 core_session_spawned :: proc(c: ^Core, s: ^Core_Session, pid: i32, started_unix: i64) {
 	s.sess.info.pid = pid
 	if started_unix > 0 do s.sess.started_unix = started_unix
+	// The foreground once the program's exec settled: its own name and cwd
+	// (before the exec the PTY's process group is the holder's child).
+	s.settle_due_ns = c.clock.mono_ns + CORE_SETTLE_MS * 1_000_000
 	core_broadcast_row(c, s)
 }
 

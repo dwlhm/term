@@ -3,6 +3,7 @@ package feature_session_core_tests
 // Create, paint, input, detach/re-attach, kill and program exit through all
 // three tiers.
 
+import "core:strings"
 import "core:testing"
 import "core:time"
 import client "../../session_client"
@@ -106,6 +107,34 @@ test_program_exit_closes :: proc(t: ^testing.T) {
 	i := view_wait_row(v, id, .Exit)
 	testing.expect(t, i >= 0 && v.log[i].exit_code == 3, "row Exit with the code")
 	testing.expect(t, contains(screen_text(s), "bye"), "last output arrived before CLOSE")
+	view_close(v)
+	testing.expect(t, tiers_stop(tiers), "tiers end")
+}
+
+// A program that never prints is Running from its first row, and its row
+// names it once its exec settled, with no LIST to ask (C4: before, the
+// first proc info came only from output or a LIST, so `read --until prompt`
+// on such a program matched at once on Linux).
+@(test)
+test_silent_program_is_running_without_a_list :: proc(t: ^testing.T) {
+	tiers := tiers_start()
+	v := view_open()
+	s := view_spawn(v, {"/bin/sleep", "30"})
+	id := view_attached(v, s)
+	testing.expect(t, id != 0, "attached")
+	named := false
+	seen := 0
+	deadline := time.tick_now()._nsec + 3_000_000_000
+	for !named && time.tick_now()._nsec < deadline {
+		view_pump(v, 20)
+		for &e in v.log[seen:] {
+			if e.kind != .Row || e.id != id do continue
+			testing.expectf(t, e.state == .Running, "every row of the silent program is running, got %v", e.state)
+			if strings.trim_right_null(string(e.process[:])) == "sleep" do named = true
+		}
+		seen = len(v.log)
+	}
+	testing.expect(t, named, "the row names the program, no LIST asked")
 	view_close(v)
 	testing.expect(t, tiers_stop(tiers), "tiers end")
 }

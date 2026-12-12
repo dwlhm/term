@@ -17,6 +17,7 @@ Logged :: struct {
 	active:    bool,
 	pid:       u32,
 	exit_code: i32,
+	process:   [32]u8, // a Row's foreground program (NUL-padded)
 }
 
 View :: struct {
@@ -73,6 +74,7 @@ _pump_once :: proc(v: ^View) {
 		if ev.kind == .Row {
 			e.id, e.state, e.attached, e.active = ev.row.id, ev.row.state, ev.row.attached, ev.row.active
 			e.pid, e.exit_code = ev.row.pid, ev.row.exit_code
+			copy(e.process[:len(e.process) - 1], ev.row.process)
 		}
 		if ev.kind == .Core_Lost do v.lost = true
 		append(&v.log, e)
