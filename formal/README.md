@@ -111,10 +111,15 @@ from it, or a shell it typed into) is one the guest's own contract allows.
 | `guest_today_nospawn` | the same, the grant without spawn | violated: the same route |
 | `guest_today_noexit` | the same, no process ends | violated: a session the guest spawns has a shell under init, which joins as local |
 | `sess_tree` | the nearest session shell among the ancestors, a created session inherits | violated: the orphan route |
-| `sess_sid` | the session whose shell leads the process's POSIX session (`getsid`), a created session inherits | holds |
+| `sess_sid` | the session whose shell leads the process's POSIX session (`getsid`), a created session inherits, a shell may end while its POSIX session has processes: the code (`core_guest_join`, `core_confine_ask`, `core_guest_alive`) | holds |
 | `sess_sid_nv` | non-vacuity: the guest spawns a session and types into it | `NoTypingIntoSpawned` violated |
 | `sess_sid_no_inherit` | mutant: a created session gets the local grant | violated |
+| `sess_sid_ends_with_session` | mutant: a confinement ends with its session's shell | violated: an orphan outlives it |
 | `sess_sid_hostile` | a process calls `setsid` on purpose | violated: the documented limit, a guard against accidents and not a boundary against a hostile process of the same uid (`docs/PROTOCOL.md`) |
+
+`src/features/session_core/tests/confine_test.odin` checks the same routes
+against the code with real processes (a confined session's program, its
+orphan after the session ended, a session it starts).
 
 What it does not cover: more than 10 pids or 4 sessions (TLC explores the
 whole bounded space, not every size), a process whose connection outlives

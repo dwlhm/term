@@ -59,3 +59,39 @@ test_procinfo_fork_child_and_ancestors :: proc(t: ^testing.T) {
 	_, _, ok_after := procinfo.proc_info(i32(child_pid))
 	testing.expect(t, !ok_after, "proc_info on reaped process should return ok = false")
 }
+
+// A child that calls setsid leads a POSIX session of its own; once it is
+// gone, nothing belongs to that session.
+@(test)
+test_procinfo_sid_of_a_session_leader :: proc(t: ^testing.T) {
+	testing.set_fail_timeout(t, 10 * time.Second)
+	ready, hold: [2]posix.FD
+	if !testing.expect(t, posix.pipe(&ready) == .OK && posix.pipe(&hold) == .OK, "pipes") do return
+	self_sid, self_ok := procinfo.proc_sid(i32(posix.getpid()))
+	testing.expect(t, self_ok && self_sid > 0, "proc_sid(self)")
+	child := posix.fork()
+	if !testing.expect(t, child >= 0, "fork") do return
+	if child == 0 {
+		posix.close(ready[0]); posix.close(hold[1])
+		posix.setsid()
+		b := [1]u8{'r'}
+		posix.write(ready[1], raw_data(b[:]), 1)
+		posix.read(hold[0], raw_data(b[:]), 1)
+		posix._exit(0)
+	}
+	posix.close(ready[1]); posix.close(hold[0])
+	b: [1]u8
+	posix.read(ready[0], raw_data(b[:]), 1)
+	sid, ok := procinfo.proc_sid(i32(child))
+	testing.expectf(t, ok && sid == i32(child), "the leader's sid is its pid: got %d %v", sid, ok)
+	testing.expect(t, sid != self_sid, "a session apart from the test's")
+	testing.expect(t, procinfo.sid_has_members(i32(child)), "the leader belongs to its session")
+	testing.expect(t, procinfo.sid_has_members(self_sid), "the test belongs to its own session")
+	posix.close(hold[1])
+	status: c.int
+	for posix.waitpid(child, &status, {}) == -1 && posix.errno() == .EINTR {}
+	posix.close(ready[0])
+	testing.expect(t, !procinfo.sid_has_members(i32(child)), "nothing belongs to a session whose only process is gone")
+	_, gone := procinfo.proc_sid(i32(child))
+	testing.expect(t, !gone, "proc_sid of a reaped process")
+}

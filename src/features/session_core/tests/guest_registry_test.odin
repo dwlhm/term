@@ -4,6 +4,7 @@ package feature_session_core_tests
 // instance (pid and start time); only a live instance owns a tree; what a
 // guest registers is within what it has.
 
+import "core:c"
 import "core:os"
 import "core:sys/posix"
 import "core:testing"
@@ -159,4 +160,102 @@ test_guest_join_fails_closed_for_a_process_that_is_gone :: proc(t: ^testing.T) {
 	core.core_guest_join(gs, v)
 	testing.expect(t, !v.local, "a guest is registered: not the local owner")
 	testing.expect(t, !proto.contract_allows(v.contract, {cls = .Observe, target_other = true, session_id = 1}, .Local), "and allowed nothing")
+}
+
+// A process a holder spawned for a confined session can connect before the
+// holder's SPAWNED names its pid: it gets nothing (Pending) until the pid is
+// known, then that session's grant; a process of another POSIX session stays
+// the owner's.
+@(test)
+test_a_confined_sessions_process_before_its_spawned_is_pending :: proc(t: ^testing.T) {
+	testing.set_fail_timeout(t, 10 * time.Second)
+	ready, hold: [2]posix.FD
+	if !testing.expect(t, posix.pipe(&ready) == .OK && posix.pipe(&hold) == .OK, "pipes") do return
+	leader := posix.fork() // as a holder's child: it leads a POSIX session of its own
+	if !testing.expect(t, leader >= 0, "fork") do return
+	if leader == 0 {
+		posix.close(ready[0]); posix.close(hold[1])
+		posix.setsid()
+		b := [1]u8{'r'}
+		posix.write(ready[1], raw_data(b[:]), 1)
+		posix.read(hold[0], raw_data(b[:]), 1)
+		posix._exit(0)
+	}
+	posix.close(ready[1]); posix.close(hold[0])
+	defer {
+		posix.close(hold[1])
+		status: c.int
+		for posix.waitpid(leader, &status, {}) == -1 && posix.errno() == .EINTR {}
+		posix.close(ready[0])
+	}
+	b: [1]u8
+	posix.read(ready[0], raw_data(b[:]), 1)
+	gs := new(core.Core_Guests)
+	defer free(gs)
+	scratch: proto.Contract_Scratch
+	g, err := core.core_guest_add(gs, {}, "agent", &_owner, proto.narrow_contract(false, false, true, nil, 0, false, &scratch), 0)
+	if !testing.expect_value(t, err, core.Guest_Add_Error.None) do return
+	g.session, g.session_live, g.holder_pid = 3, true, i32(posix.getpid())
+
+	early := _viewer_at(i32(leader))
+	defer free(early)
+	testing.expect_value(t, core.core_guest_join(gs, early), core.Guest_Join.Pending)
+	testing.expect(t, !early.local && early.pending_sid == i32(leader) && early.contract.observe.omitted, "nothing until the spawn is known")
+	self := _viewer_at(i32(posix.getpid()))
+	defer free(self)
+	testing.expect_value(t, core.core_guest_join(gs, self), core.Guest_Join.Local)
+
+	g.sid = i32(leader) // SPAWNED
+	late := _viewer_at(i32(leader))
+	defer free(late)
+	testing.expect_value(t, core.core_guest_join(gs, late), core.Guest_Join.Guest)
+	testing.expect(t, !late.local && core.principal_text(&late.principal) == "agent" && !late.contract.observe.omitted && late.contract.act.omitted, "then the session's grant")
+}
+
+// A confined session killed before its holder's SPAWNED keeps its
+// confinement awaiting the spawn: the program may run on. SPAWNED then names
+// its POSIX session, which keeps it while it has processes. A spawn awaited
+// from a holder that is gone never comes.
+@(test)
+test_a_confinement_killed_before_its_spawn_awaits_it :: proc(t: ^testing.T) {
+	testing.set_fail_timeout(t, 10 * time.Second)
+	ready, hold: [2]posix.FD
+	if !testing.expect(t, posix.pipe(&ready) == .OK && posix.pipe(&hold) == .OK, "pipes") do return
+	leader := posix.fork()
+	if !testing.expect(t, leader >= 0, "fork") do return
+	if leader == 0 {
+		posix.close(ready[0]); posix.close(hold[1])
+		posix.setsid()
+		b := [1]u8{'r'}
+		posix.write(ready[1], raw_data(b[:]), 1)
+		posix.read(hold[0], raw_data(b[:]), 1)
+		posix._exit(0)
+	}
+	posix.close(ready[1]); posix.close(hold[0])
+	b: [1]u8
+	posix.read(ready[0], raw_data(b[:]), 1)
+	cr := core.core_new()
+	defer core.core_destroy(cr)
+	scratch: proto.Contract_Scratch
+	narrow := proto.narrow_contract(false, false, true, nil, 0, false, &scratch)
+	g, err := core.core_guest_add(&cr.guests, {}, "agent", &_owner, narrow, 0)
+	if !testing.expect_value(t, err, core.Guest_Add_Error.None) do return
+	g.session, g.session_live, g.holder_pid = 9, true, i32(posix.getpid()) // session 9: no longer in the core
+	testing.expect(t, core.core_guest_alive(g), "awaiting the spawn of a killed session")
+	core.core_guest_spawned(cr, 9, i32(leader))
+	testing.expect(t, g.sid == i32(leader) && !g.session_live && core.core_guest_alive(g), "then kept by its POSIX session")
+	posix.close(hold[1])
+	status: c.int
+	for posix.waitpid(leader, &status, {}) == -1 && posix.errno() == .EINTR {}
+	posix.close(ready[0])
+	testing.expect(t, !core.core_guest_alive(g), "until nothing of it lives")
+
+	h, _ := core.core_guest_add(&cr.guests, {}, "agent", &_owner, narrow, 0)
+	h.session, h.session_live, h.holder_pid = 10, true, i32(leader) // reaped: no such holder
+	testing.expect(t, !core.core_guest_alive(h), "a holder that is gone spawns nothing")
+	core.core_guest_spawned(cr, 11, 0)
+	f, _ := core.core_guest_add(&cr.guests, {}, "agent", &_owner, narrow, 0)
+	f.session, f.session_live, f.holder_pid = 12, true, i32(posix.getpid())
+	core.core_guest_spawned(cr, 12, 0)
+	testing.expect(t, !core.core_guest_alive(f), "a failed spawn leaves nothing to confine")
 }

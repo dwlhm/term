@@ -7,7 +7,6 @@ import "core:fmt"
 import "core:path/filepath"
 import "core:strings"
 import "core:sys/posix"
-import program "../../features/program"
 import proto "../../../packages/session_wire"
 import osauth "../../platform/osauth"
 
@@ -124,29 +123,6 @@ _guest_class_summary :: proc(c: proto.Contract) -> string {
 }
 
 guest_resolve_contract :: proc(opts: Guest_Options) -> (res: Guest_Contract) {
-	if len(opts.contract) == 0 && len(opts.allow) == 0 {
-		fmt.eprintln("termctl guest: a guest needs --contract or --allow")
-		res.code = EXIT_USAGE
-		return
-	}
-	if len(opts.contract) > 0 {
-		loaded := program.contract_load(opts.contract)
-		if !loaded.ok {
-			app_cli_check_error(opts.contract, loaded.err)
-			res.code = EXIT_USAGE
-			return
-		}
-		res.contract = loaded.contract
-	}
-	if len(opts.allow) > 0 {
-		allowed := program.contract_eval(guest_allow_source(opts.allow[:]), "@--allow")
-		if !allowed.ok {
-			app_cli_check_error("--allow", allowed.err)
-			res.code = EXIT_USAGE
-			return
-		}
-		if len(opts.contract) == 0 do res.contract = allowed.contract
-		else do res.contract = proto.contract_intersect(res.contract, allowed.contract, .Local)
-	}
+	res.contract, res.code = confine_resolve("guest", opts.contract, opts.allow[:])
 	return
 }

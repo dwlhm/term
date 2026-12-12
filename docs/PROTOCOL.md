@@ -18,7 +18,7 @@ starts it when nothing runs.
 
 ## Framing and encoding
 
-Wire version **0.20.0** (the session link; the core ↔ holder link's HELLO stays 0.0.2, and its WELCOME version 3 adds input credit: the holder reports MSG_INPUT_TAKEN and a core never has more input in flight than the holder's queue holds, so a SEND that does not fit is FAIL Busy, never an OK whose bytes are dropped; a core still takes a WELCOME 2 holder). 0.18.0 added the WATCH events blocked and idle; 0.19.0 removed CREATE's notify (term types nothing into a session on its own); 0.20.0 removed the core's E2E pairing (`PAIR_START` 125, `PAIR_CODE` 126, `PAIR_CONFIRM` 127, `PAIR_RESULT` 128 and its `OSC 8401` key exchange): nodes pair with termbridge (docs/SPEC.md §4), and a retired kind gets `FAIL`, never another answer.
+Wire version **0.21.0** (the session link; the core ↔ holder link's HELLO stays 0.0.2, and its WELCOME version 3 adds input credit: the holder reports MSG_INPUT_TAKEN and a core never has more input in flight than the holder's queue holds, so a SEND that does not fit is FAIL Busy, never an OK whose bytes are dropped; a core still takes a WELCOME 2 holder). 0.18.0 added the WATCH events blocked and idle; 0.19.0 removed CREATE's notify (term types nothing into a session on its own); 0.20.0 removed the core's E2E pairing (`PAIR_START` 125, `PAIR_CODE` 126, `PAIR_CONFIRM` 127, `PAIR_RESULT` 128 and its `OSC 8401` key exchange): nodes pair with termbridge (docs/SPEC.md §4), and a retired kind gets `FAIL`, never another answer. 0.21.0 added CREATE's confinement (below, "Confined sessions").
 A frame is `[kind u8][channel u32][length u32][payload]`, 9-byte header, at
 most 1 MiB of payload. Requests and answers use channel 0. Every integer is
 little-endian. `bool` is one byte (0 or 1). `str` is a `u32` byte length
@@ -45,7 +45,7 @@ no `req`:
 
 | field | type | value |
 |---|---|---|
-| version | u32 | `0x001400` (major<<16 · minor<<8 · patch = 0.20.0) |
+| version | u32 | `0x001500` (major<<16 · minor<<8 · patch = 0.21.0) |
 | role | u8 | 4 (a client: `Cli`); 5 `Derived` is a tier the core started (history), which does not keep an idle core alive |
 | caps | u64 | 0 |
 | build | str | anything (informational) |
@@ -119,6 +119,26 @@ its session (after a NARROW, a revoke, or once it expired) is closed with the
 reason `the grant no longer covers this session` (CREATE's own attach is
 checked as the create it was), and a WATCH or SETTLE answered after that fails
 9.
+
+**Confined sessions.** A CREATE whose body goes on after the model confines
+the new session: every process of the POSIX session its program leads (the
+holder's child calls `setsid`; `getsid` of a connecting process names it)
+joins with that contract, as `principal` (NARROW's rules for a name; "" = the
+creator's), cut by what the creator has left. A creator without the local
+grant confines every session it creates, asked or not, to what it has left,
+under its own name or one its grant lists in `guests` (else 9); a session it
+started would otherwise run as the local owner. The session's owner is the
+confinement's principal, so a grant whose sessions are `own` reaches it and
+the sessions its processes start. A confinement lasts while the session runs
+or any process of its POSIX session lives, so a process init adopted after its
+parent ended (`cmd &`, then the shell exits) stays confined; only a process
+that calls `setsid` itself leaves it, which, as for guests, makes this a guard
+against accidents and not a boundary against a hostile process of the same
+uid. A process that connects before the holder reported the spawn (its POSIX
+session's leader is a child of a holder still spawning a confined session)
+gets nothing until that report places it. The `confine` audit line names the
+principal, the session and the confinement's id; confinements are kept in
+`grants.state` with the guests (formal/session/Confine.tla, C1).
 
 **Guests of a process tree.** `GUEST_START` (124: u32 pid · i64 start ns ·
 str name · a contract as in NARROW · u8 auth) answers `GUEST_STARTED` (81: u32 guest
@@ -201,7 +221,8 @@ command line is only shown, never run, and the cwd is trusted as OSC 7's is.
 
 `CREATE` (61: str name · u32 argc · argc × str · u32 envc · envc × str
 "K=V" · str cwd · size, then u64 caps · u64 budget min · u64 budget max ·
-u32 model; nothing follows it since 0.19.0) and `ATTACH` (63: u32 session · size · bool observe · u64 caps ·
+u32 model, then since 0.21.0 a contract as in NARROW · str principal, which
+confine the session: "Confined sessions"; any other bytes after the model fail) and `ATTACH` (63: u32 session · size · bool observe · u64 caps ·
 u64 budget min · u64 budget max · u32 model) answer `ATTACHED` (82): u32
 session · u32 channel · u64 granted caps · u32 core model. `model` is the
 state_sync model version (major<<16 · minor<<8 · patch; this core serves
@@ -392,7 +413,7 @@ above), writes one line to stdout, then carries bytes between its
 stdin/stdout and that connection until either side ends:
 
 ```
-term-stdio 1 <session link version, e.g. 0.20.0> <observe|control>\n
+term-stdio 1 <session link version, e.g. 0.21.0> <observe|control>\n
 ```
 
 After the line, the pipe *is* the session link past HELLO: send frames with

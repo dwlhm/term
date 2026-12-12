@@ -19,16 +19,28 @@ dec_create :: proc(r: ^codec.Wire_Reader) -> (m: Create_Request) {
 	if r.ok && r.off < len(r.buf) do m.caps = codec.wr_u64(r)
 	if r.ok && r.off < len(r.buf) do m.budget_min, m.budget_max = codec.wr_u64(r), codec.wr_u64(r)
 	if r.ok && r.off < len(r.buf) do m.model = codec.wr_u32(r)
+	if r.ok && r.off < len(r.buf) {
+		@(thread_local) scratch: Contract_Scratch
+		m.confine = true
+		m.contract = dec_contract(r, &scratch)
+		m.principal = codec.wr_str(r)
+	}
 	return
 }
 
 // enc_create_tail writes what follows the Spawn_Msg of a CREATE that attaches
-// its creator (caps, history budget, model version).
+// its creator (caps, history budget, model version) or confines the session
+// (all of them, then contract and principal); caps 0 attaches nobody. Like
+// dec_narrow, a decoded contract lives in its thread's scratch until the
+// receiver keeps it.
 enc_create_tail :: proc(w: ^codec.Wire_Writer, m: Create_Request) {
 	codec.ww_u64(w, m.caps)
 	codec.ww_u64(w, m.budget_min)
 	codec.ww_u64(w, m.budget_max)
 	codec.ww_u32(w, m.model)
+	if !m.confine do return
+	enc_contract(w, m.contract)
+	codec.ww_str(w, m.principal)
 }
 
 enc_observe_req :: proc(w: ^codec.Wire_Writer, m: Observe_Request) { codec.ww_u32(w, m.id); codec.ww_u32(w, m.lines) }

@@ -12,7 +12,14 @@ Create_Request :: struct {
 	raw:  []u8,  // the Spawn_Msg bytes, forwarded to the holder as they came
 	caps: u64,   // tail: state_sync.Caps for the creator's attach (Attach_Msg.caps)
 	budget_min, budget_max: u64, // tail after caps (Attach_Msg)
-	model:  u32, // tail after the budget (Attach_Msg); nothing follows it (0.19.0)
+	model:  u32, // tail after the budget (Attach_Msg)
+	// tail after model (0.21.0): the session's processes act under contract,
+	// as principal (NARROW's rules; "" = the creator's), cut by what the
+	// creator has. A creator without the local grant confines its sessions
+	// to its own grant whether it asks or not.
+	confine:   bool,
+	contract:  Contract,
+	principal: string, // a view into the body
 }
 
 Observe_Request :: struct {

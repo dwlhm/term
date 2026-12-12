@@ -396,6 +396,8 @@ _create :: proc(g: ^Gen) -> (m: proto.Create_Request) {
 	m.spec = _spawn(g)
 	m.caps, m.budget_min, m.budget_max = _int(g, u64), _int(g, u64), _int(g, u64)
 	m.model = _int(g, u32)
+	m.confine = _bool(g)
+	if m.confine do m.contract, m.principal = _contract(g), _str(g, proto.NARROW_PRINCIPAL_MAX)
 	raw := make([]u8, ENCODE_BUF_BYTES, context.temp_allocator)
 	w := codec.wire_writer(raw)
 	proto.enc_spawn(&w, &m.spec)

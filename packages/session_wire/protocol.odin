@@ -7,14 +7,14 @@ package session_wire
 // stays 0.0.2 byte for byte (P33), since a holder lives through upgrades and
 // one from an older build must still take a new core. What it can do is
 // told by WELCOME's version instead (STREAM_PROTO_VERSION). The session
-// link is 0.20.0: every channel 0 frame starts with u32 req; an attach takes
+// link is 0.21.0: every channel 0 frame starts with u32 req; an attach takes
 // state-sync frames or a read-only raw stream (no PTY bytes to parse, no
 // typing as bytes); detaching is a CLOSE on the attach channel.
 
 import codec "../ipc/codec"
 
 HOLDER_VERSION  :: codec.Version{0, 0, 2}
-SESSION_VERSION :: codec.Version{0, 20, 0}
+SESSION_VERSION :: codec.Version{0, 21, 0}
 HISTORY_VERSION :: codec.Version{0, 1, 0}
 
 // A client that sends nothing for SESSION_IDLE_MS is dropped (D16, Q6);

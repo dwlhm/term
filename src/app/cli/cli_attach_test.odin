@@ -155,3 +155,22 @@ test_attach_exit_codes :: proc(t: ^testing.T) {
 	testing.expect_value(t, attach_exit(.Open_Failed, {kind = .No_Server}, 1), EXIT_USAGE)
 	testing.expect_value(t, attach_exit(.Open_Failed, {kind = .Failed, code = u8(proto.Fail_Code.Not_Found)}, 1), EXIT_ERROR)
 }
+
+// --contract, --allow and --as belong to `termctl new` alone; --as without
+// a contract, or a contract that does not load, is a usage error before any
+// core is reached.
+@(test)
+test_new_confine_parse :: proc(t: ^testing.T) {
+	spec: proto.Spawn_Msg
+	o: New_Only
+	testing.expect(t, app_cli_parse_new({"--allow", "observe:sessions=any", "--allow", "act:sessions=own", "--as", "claude", "--contract", "c.lua", "--", "claude"}, &spec, &o))
+	testing.expect(t, len(o.allow) == 2 && o.allow[1] == "act:sessions=own" && o.as_name == "claude" && o.contract == "c.lua", "every flag kept")
+	testing.expect(t, !app_cli_parse_new({"--allow", "observe:sessions=any"}, &spec), "term tab new / pane split take no contract")
+	e := testenv.isolate(t, "new-confine")
+	defer testenv.restore(&e)
+	dir := fmt.tprintf("%s/sd", e.base)
+	os.set_env(rt.SESSION_DIR_ENV, dir)
+	testing.expect_value(t, app_cli_agent_new({"--as", "claude", "--", "/bin/true"}, posix.STDIN_FILENO, posix.STDOUT_FILENO), EXIT_USAGE)
+	testing.expect_value(t, app_cli_agent_new({"--contract", fmt.tprintf("%s/none.lua", e.base), "--", "/bin/true"}, posix.STDIN_FILENO, posix.STDOUT_FILENO), EXIT_USAGE)
+	testing.expect(t, !os.exists(dir), "no core was started")
+}

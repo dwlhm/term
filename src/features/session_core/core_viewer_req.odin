@@ -62,12 +62,27 @@ _create :: proc(c: ^Core, req: ^ipc.Request) {
 		core_viewer_fail(c, req, .Name_Taken, reason)
 		return
 	}
+	v := core_viewer_of(c, req.peer)
+	confine := core_confine_ask(c, v, m, req.kind)
+	if confine.code != {} {
+		core_viewer_fail(c, req, confine.code, confine.reason)
+		return
+	}
 	s := core_session_create(c, m.raw, m.spec.size)
 	if s == nil {
 		core_viewer_fail(c, req, .Spawn_Failed, "no holder or no free session slot")
 		return
 	}
-	if v := core_viewer_of(c, req.peer); v != nil do s.owner = v.principal
+	// Registered before any other event is handled: the program cannot have connected yet.
+	if confine.confine {
+		if code, reason := core_confine(c, v, s, confine); code != {} {
+			core_session_kill(c, s)
+			core_viewer_fail(c, req, code, reason)
+			return
+		}
+	} else if v != nil {
+		s.owner = v.principal
+	}
 	c.state_dirty = true
 	if m.caps == 0 {
 		// Created for someone else to attach (`term session new`): no channel.

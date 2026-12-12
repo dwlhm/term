@@ -237,3 +237,21 @@ test_P32_link_send_immediately_after_dial :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, got_frame, "the early frame was never delivered to the listener")
 }
+
+@(test)
+test_link_peer_pid_names_the_listening_process :: proc(t: ^testing.T) {
+	testing.set_fail_timeout(t, 10 * time.Second)
+	dir := test_dir()
+	defer test_dir_remove(dir)
+	ls: _Listen
+	if !_listen_open(t, &ls, {dir, "l"}, {}) do return
+	defer _listen_close(t, &ls)
+	d: _Dial
+	if !expect_ok(t, ipc.poll_set_init(&d.set, 8), "poll_set_init") do return
+	defer ipc.poll_set_destroy(&d.set)
+	defer ipc.link_close(&d.a)
+	testing.expect_value(t, ipc.link_peer_pid(&d.a), i32(0))
+	if !expect_ok(t, ipc.link_dial(&d.a, {dir, "l"}, link_protocol(), TEST_ROLE_CLIENT, &d.set), "dial a") do return
+	_pump(&ls, 100, &d)
+	testing.expect_value(t, ipc.link_peer_pid(&d.a), i32(posix.getpid()))
+}

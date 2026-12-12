@@ -161,11 +161,11 @@ test_watch_request_refuses_unknown_events :: proc(t: ^testing.T) {
 	testing.expect(t, r.ok && m.events == proto.WATCH_EVENTS, "every event there is decodes (0.18.0: blocked, idle)")
 }
 
-// CREATE ends at the model version (0.19.0 removed the notify id that
-// followed it): a body with more bytes is refused, never read as something
-// else.
+// After the model version a CREATE holds a contract and a principal or
+// nothing (0.19.0 removed the notify id that followed it; 0.21.0 added the
+// confinement): other bytes there are refused, never read as something else.
 @(test)
-test_create_ends_at_the_model :: proc(t: ^testing.T) {
+test_create_after_the_model_is_a_confinement_or_nothing :: proc(t: ^testing.T) {
 	buf: [256]u8
 	w := codec.wire_writer(buf[:])
 	spec := proto.Spawn_Msg{argc = 1, size = {cols = 80, rows = 24}} // a spawn has a size (dec_spawn)
@@ -181,8 +181,8 @@ test_create_ends_at_the_model :: proc(t: ^testing.T) {
 	_ = proto.dec_create(&r)
 	testing.expect(t, codec.wr_done(&r), "a CREATE up to its model decodes")
 
-	codec.ww_u32(&w, 42) // what 0.18.0 sent as notify
+	codec.ww_u32(&w, 42) // what 0.18.0 sent as notify: no contract (0.21.0)
 	r = codec.wire_reader(codec.wire_bytes_written(&w))
 	_ = proto.dec_create(&r)
-	testing.expect(t, !codec.wr_done(&r), "a CREATE with bytes after its model is refused")
+	testing.expect(t, !codec.wr_done(&r), "a CREATE whose bytes after its model are no contract is refused")
 }

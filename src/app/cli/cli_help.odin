@@ -16,7 +16,7 @@ Verb_Help :: struct {
 SESSION_VERBS := [?]Verb_Help{
 	{
 		"new",
-		"[-it] [-d dir] [-s COLSxROWS] [-e K=V]… [--name name] [--clean-env] [-- prog args…]",
+		"[-it] [-d dir] [-s COLSxROWS] [-e K=V]… [--name name] [--clean-env] [--contract c.lua] [--allow spec]… [--as name] [-- prog args…]",
 		"Start a background session; prints its id (-it: attach this terminal)",
 		"The program keeps running after the CLI exits. " +
 			"Its environment has\nTERM_SESSION_ID=<id> " +
@@ -26,7 +26,12 @@ SESSION_VERBS := [?]Verb_Help{
 			"--clean-env passes only HOME, USER, SHELL, PATH, locale, XDG_*,\n" +
 			"SSH_AUTH_SOCK and Term's own variables (then -e).\n" +
 			"-it shows the new session on this terminal, as `termctl attach` does,\n" +
-			"instead of printing its id.",
+			"instead of printing its id.\n" +
+			"--contract (a term.contract file) and --allow (as termctl guest takes it)\n" +
+			"confine the session: every process of its POSIX session, and every session\n" +
+			"those start, acts under that contract as --as (default: the program's name),\n" +
+			"cut by what you have. A client without the local grant always confines\n" +
+			"the sessions it starts to its own grant.",
 	},
 	{
 		"attach",

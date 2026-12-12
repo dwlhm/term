@@ -125,7 +125,7 @@ termctl [--peer <nama>] [--session-dir <dir>] <verb> ...
 Verbs:
 ```text
 # Lifecycle & Interactive TTY
-termctl new [-it] [--name <nama>] [-d <cwd>] [-e K=V]... -- <cmd...>
+termctl new [-it] [--name <nama>] [-d <cwd>] [-e K=V]... [--contract c.lua] [--allow spec]... [--as <nama>] -- <cmd...>
 termctl attach <id|name>              # masuk TTY langsung (detach: Enter lalu ~.)
 termctl ls [--json]
 termctl kill <id|name>

@@ -14,6 +14,10 @@
          double-forked after setsid, so its parent is init
      packages/pty/pty_darwin.odin (login_tty), pty_linux.odin (setsid): the
          shell leads its own POSIX session
+     core_guest_of_sid, core_confine_ask, core_guest_alive (sess_sid): a
+         process is placed by its POSIX session; a session a confined
+         client starts is confined to its grant; a confinement lasts while
+         its POSIX session has processes
      contracts/agent.lua                         spawn yes, act own, kill omitted
    Change it together with those files.
 
@@ -101,15 +105,20 @@ Fork(p) ==
   /\ req' = NoReq
   /\ UNCHANGED <<sess, guests>>
 
-\* Its children reparent to init; a guest whose process ended is swept.
+\* Its children reparent to init; a guest whose process ended is swept. A
+\* confined session's shell may end too: its confinement lasts while its
+\* POSIX session has processes (core_guest_alive), which the mutant
+\* "ends_with_session" drops with the shell.
 Exit(p) ==
-  /\ Exits /\ p \notin Shells
+  /\ Exits
+  /\ p \notin Shells \/ Model # "guest"
   /\ alive' = alive \ {p}
   /\ parent' = [q \in Pids |-> IF parent[q] = p THEN 1 ELSE parent[q]]
   /\ ctl' = ctl \ {p}
   /\ guests' = guests \ {p}
+  /\ sess' = IF Mutant = "ends_with_session" THEN SelectSeq(sess, LAMBDA s : s.shell # p) ELSE sess
   /\ req' = NoReq
-  /\ UNCHANGED <<sid, sess, next>>
+  /\ UNCHANGED <<sid, next>>
 
 Setsid(p) ==
   /\ Hostile /\ sid[p] # p

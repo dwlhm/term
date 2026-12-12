@@ -26,6 +26,7 @@ Core_Viewer :: struct {
 	pid:        i32, // the process that connected; 0 = unknown
 	guest:      u32, // the Core_Guest it joined through; 0 = none
 	guest_ref:  ^Core_Guest, // that guest's slot: it is still that guest while used with id == guest
+	pending_sid: i32, // joined Pending: placed again once no confined session waits for its spawn
 }
 
 // core_viewer_events serves what the Server has after a wait.
@@ -58,27 +59,31 @@ core_viewer_of :: proc(c: ^Core, peer: ipc.Peer) -> ^Core_Viewer {
 _viewer_join :: proc(c: ^Core, peer: ipc.Peer, role: proto.Stream_Role, pid: i32) {
 	for &v in c.viewers {
 		if v.used do continue
-		v = {
-			used       = true,
-			peer       = peer,
-			role       = role,
-			contract   = CORE_CONTRACT_LOCAL,
-			guest_kind = .Local,
-			local      = true,
-			principal  = principal_of(CORE_PRINCIPAL_LOCAL),
-			granted_at = c.clock.mono_ns,
-			active_ns  = c.clock.mono_ns,
-			pid        = pid,
-			client     = c.next_client,
-		}
+		v = {used = true, peer = peer, role = role, active_ns = c.clock.mono_ns, pid = pid, client = c.next_client}
 		c.next_client += 1
-		guests := core_guest_count(&c.guests)
-		defer if core_guest_count(&c.guests) != guests do c.state_dirty = true // the join swept some
-		if core_guest_join(&c.guests, &v) == .Untraceable {
-			core_audit(c, {event = "deny", client = core_client_id(peer), principal = principal_text(&v.principal), pid = pid, reason = "the connecting process is gone: its tree cannot be told while guests are registered"})
-		}
+		_viewer_place(c, &v)
 		return
 	}
+}
+
+// _viewer_place gives v the local grant, then the one of the confined
+// session or guest its process belongs to.
+@(private = "file")
+_viewer_place :: proc(c: ^Core, v: ^Core_Viewer) {
+	v.contract, v.guest_kind, v.local = CORE_CONTRACT_LOCAL, .Local, true
+	v.principal, v.granted_at = principal_of(CORE_PRINCIPAL_LOCAL), c.clock.mono_ns
+	v.guest, v.guest_ref, v.pending_sid = 0, nil, 0
+	guests := core_guest_count(&c.guests)
+	defer if core_guest_count(&c.guests) != guests do c.state_dirty = true // the join swept some
+	if core_guest_join(&c.guests, v) == .Untraceable {
+		core_audit(c, {event = "deny", client = core_client_id(v.peer), principal = principal_text(&v.principal), pid = v.pid, reason = "the connecting process is gone: its tree cannot be told while guests are registered"})
+	}
+}
+
+// core_viewers_place_pending places again every client that joined while a
+// confined session's spawn was pending (its SPAWNED came, or it ended).
+core_viewers_place_pending :: proc(c: ^Core) {
+	for &v in c.viewers do if v.used && v.pending_sid != 0 do _viewer_place(c, &v)
 }
 
 // _viewer_drop: its attachments and waits end; its sessions keep running

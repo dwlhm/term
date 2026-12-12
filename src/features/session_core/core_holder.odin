@@ -195,9 +195,12 @@ _holder_frame :: proc(c: ^Core, hi: int, f: ipc.Link_Frame) -> bool {
 		started_unix := i64(codec.wr_u64(&r))
 		if s := core_session_find(c, f.channel); s != nil && r.ok {
 			core_session_spawned(c, s, pid, started_unix)
+		} else if r.ok {
+			core_guest_spawned(c, f.channel, pid) // killed before: its confinement still holds the program
 		}
 	case proto.MSG_SPAWN_FAILED:
 		if s := core_session_find(c, f.channel); s != nil do core_session_exited(c, s, {code = 127}, string(f.body))
+		else do core_guest_spawned(c, f.channel, 0)
 	case proto.MSG_EXITED:
 		exit := proto.dec_exit(&r)
 		if s := core_session_find(c, f.channel); s != nil && r.ok do core_session_exited(c, s, exit, "")

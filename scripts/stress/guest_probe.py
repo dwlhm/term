@@ -8,14 +8,22 @@ request.
   raw <kind> <hex body>   one channel 0 request; answers "ok <kind> <hex>" or "fail <code>"
   spawn                   starts a probe of its own below this one; answers "pid <n>"
   child <line>            hands <line> to that probe; relays its answer
+  orphan                  forks; the parent exits, the child carries on on the
+                          same stdin/stdout once init has adopted it; answers
+                          "pid <n>" (its connection, if any, stays the parent's).
+                          The child is a shell's background job: a process
+                          group of its own, SIGHUP ignored (nohup); it stays
+                          in its POSIX session
   quit                    (or EOF) ends this probe and the one below it
 
 It prints "ready <pid>" at start. The core sees this process as the
 connection's pid, and a child probe as a process below it.
 """
 import os
+import signal
 import subprocess
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import session_wire as sw  # noqa: E402
@@ -45,6 +53,22 @@ class Probe:
         self.child.stdout.readline()  # its "ready" line
         return "pid %d" % self.child.pid
 
+    def orphan(self):
+        ready_r, ready_w = os.pipe()
+        if os.fork() != 0:
+            os.close(ready_w)
+            os.read(ready_r, 1)  # the child left the group a hangup reaches
+            os._exit(0)
+        os.close(ready_r)
+        os.setpgid(0, 0)
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        os.write(ready_w, b"r")
+        os.close(ready_w)
+        self.link, self.child = None, None  # the parent's: it closes them as it ends
+        while os.getppid() != 1:
+            time.sleep(0.01)
+        return "pid %d" % os.getpid()
+
     def ask_child(self, line):
         if self.child is None:
             return "err no child"
@@ -63,6 +87,8 @@ class Probe:
             return self.raw(int(words[1]), bytes.fromhex(words[2] if len(words) > 2 else ""))
         if words[0] == "spawn":
             return self.spawn()
+        if words[0] == "orphan":
+            return self.orphan()
         if words[0] == "child":
             return self.ask_child(line[len("child "):])
         return "err unknown command"

@@ -38,7 +38,7 @@ test_w6_retired_kinds_stay_retired :: proc(t: ^testing.T) {
 // to them without a SESSION_VERSION bump fails here; after a bump, record the
 // new bytes (the failure prints them) with the new version.
 @(private = "file")
-FIXTURE_VERSION :: codec.Version{0, 20, 0}
+FIXTURE_VERSION :: codec.Version{0, 21, 0}
 
 @(private = "file")
 Fixture :: struct {
@@ -56,6 +56,7 @@ FIXTURES := [?]Fixture{
 	{"send", "070000006c730d"},
 	{"snapshot", "0700000064000000ffffffffffffffff"},
 	{"watch", "070000001cf40100000000000000"},
+	{"create_confined", "000000000100000006000000636c617564650000000000000000500018000000000000000000000000000000000000000000000000000000000000000000000001ffffffff0300000000000000000100010000000000000000000300000000000000000100010000000000000000000300000000000000000100010000000000000000000300000000000000000100010000000000000000000300000000000000000106000000636c61756465"},
 }
 
 @(private = "file")
@@ -82,6 +83,12 @@ _encode :: proc(name: string, w: ^codec.Wire_Writer) {
 		proto.enc_watch_req(w, {id = 7, events = {.Exit, .Blocked, .Idle}, timeout_ms = 500})
 	case "snapshot":
 		proto.enc_snapshot_req(w, {id = 7, history = 100, since = -1})
+	case "create_confined":
+		spec := proto.Spawn_Msg{argc = 1, size = {cols = 80, rows = 24}}
+		spec.argv[0] = "claude"
+		proto.enc_spawn(w, &spec)
+		scratch: proto.Contract_Scratch
+		proto.enc_create_tail(w, {confine = true, contract = proto.narrow_contract(true, true, true, nil, 0, false, &scratch), principal = "claude"})
 	}
 }
 

@@ -11,7 +11,14 @@ foreign import libc "system:System.framework"
 @(default_calling_convention="c")
 foreign libc {
 	proc_pidinfo :: proc(pid: c.int, flavor: c.int, arg: c.uint64_t, buffer: rawptr, buffersize: c.int) -> c.int ---
+	proc_listallpids :: proc(buffer: rawptr, buffersize: c.int) -> c.int ---
+	getsid :: proc(pid: posix.pid_t) -> posix.pid_t ---
 }
+
+// PIDS_MAX: the pids sid_has_members lists at most (kern.maxproc is below it
+// on a Mac); a fuller listing answers true.
+@(private = "file")
+PIDS_MAX :: 16384
 
 @(private = "file")
 PROC_PIDTBSDINFO :: 3
@@ -50,4 +57,22 @@ _proc_info_os :: proc(pid: i32) -> (ppid: i32, start_ns: i64, ok: bool) {
 	if ret < size_of(info) do return 0, 0, false
 	ns := i64(info.pbi_start_tvsec) * 1_000_000_000 + i64(info.pbi_start_tvusec) * 1_000
 	return i32(info.pbi_ppid), ns, true
+}
+
+@(private)
+_proc_sid_os :: proc(pid: i32) -> (sid: i32, ok: bool) {
+	got := getsid(posix.pid_t(pid))
+	if got < 0 do return 0, false
+	return i32(got), true
+}
+
+@(private)
+_sid_has_members_os :: proc(sid: i32) -> bool {
+	pids := make([]i32, PIDS_MAX, context.temp_allocator)
+	n := int(proc_listallpids(raw_data(pids), c.int(len(pids) * size_of(i32))))
+	if n <= 0 || n >= len(pids) do return true
+	for pid in pids[:n] {
+		if got, ok := _proc_sid_os(pid); ok && got == sid do return true
+	}
+	return false
 }

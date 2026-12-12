@@ -18,7 +18,8 @@ import codec "../../../packages/ipc/codec"
 import hl "../../../packages/headless"
 
 CORE_STATE_FILE  :: "grants.state"
-CORE_STATE_MAGIC :: u32(0x31534754) // "TGS1"
+CORE_STATE_MAGIC :: u32(0x32534754) // "TGS2": a guest also holds its confined session
+CORE_STATE_MAGIC_1 :: u32(0x31534754) // "TGS1": read back as guests of process instances
 CORE_STATE_MAX   :: 1 << 20
 
 // Core_Kept_Session: the owner and name of a session a holder has not
@@ -48,6 +49,10 @@ core_state_encode :: proc(c: ^Core, buf: []u8) -> (data: []u8, ok: bool) {
 		codec.ww_i64(&w, g.granted_at)
 		for n in g.used_counts do codec.ww_u32(&w, n)
 		proto.enc_contract(&w, g.contract)
+		codec.ww_u32(&w, g.session)
+		codec.ww_i32(&w, g.sid)
+		codec.ww_i32(&w, g.holder_pid)
+		codec.ww_bool(&w, g.session_live)
 	}
 	n := 0
 	for &s in c.sessions do if s.used do n += 1
@@ -80,7 +85,8 @@ core_state_decode :: proc(c: ^Core, data: []u8) -> bool {
 @(private = "file")
 _state_decode :: proc(c: ^Core, data: []u8) -> bool {
 	r := codec.wire_reader(data)
-	if codec.wr_u32(&r) != CORE_STATE_MAGIC do return false
+	magic := codec.wr_u32(&r)
+	if magic != CORE_STATE_MAGIC && magic != CORE_STATE_MAGIC_1 do return false
 	c.guests.next_id = codec.wr_u32(&r)
 	ng := codec.wr_u32(&r)
 	if !r.ok || ng > CORE_MAX_GUESTS do return false
@@ -95,6 +101,9 @@ _state_decode :: proc(c: ^Core, data: []u8) -> bool {
 		for &n in g.used_counts do n = codec.wr_u32(&r)
 		scratch: proto.Contract_Scratch
 		contract := proto.dec_contract(&r, &scratch)
+		if magic == CORE_STATE_MAGIC {
+			g.session, g.sid, g.holder_pid, g.session_live = codec.wr_u32(&r), codec.wr_i32(&r), codec.wr_i32(&r), codec.wr_bool(&r)
+		}
 		if !r.ok || g.id == 0 || len(name) == 0 || len(name) > proto.NARROW_PRINCIPAL_MAX || kind > u8(max(proto.Guest_Kind)) do return false
 		g.name, g.kind = principal_of(name), proto.Guest_Kind(kind)
 		kept, fits := proto.contract_keep(&g.keep, contract)

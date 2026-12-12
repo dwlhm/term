@@ -117,6 +117,15 @@ link_send :: proc(l: ^Link, kind: u8, channel: u32, body: ..[]u8) -> bool {
 	return true
 }
 
+// link_peer_pid: the process at the other end of a connected link; 0 when
+// not connected or not known (the peer ended before it was asked).
+link_peer_pid :: proc(l: ^Link) -> i32 {
+	k := _link(l)
+	if k == nil || !k.conn.open do return 0
+	pid, _ := _peer_pid(k.conn.fd)
+	return pid
+}
+
 link_backlog :: proc(l: ^Link) -> int {
 	k := _link(l)
 	return stream_queued(&k.conn) if k != nil && k.conn.open else 0

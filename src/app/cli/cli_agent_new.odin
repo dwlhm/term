@@ -1,13 +1,17 @@
 package cli
 
-// `termctl new [-it] [-d dir] [-s COLSxROWS] [-e KEY=VAL]… [--clean-env] [-- prog args…]`:
-// the core creates the session and the CLI prints its id, or with -it shows
-// it on this terminal (termctl attach). Without a program the session runs
-// $SHELL; -e entries win over the inherited environment, and --clean-env
-// inherits only the user, locale, paths and Term's own variables.
+// `termctl new [-it] [-d dir] [-s COLSxROWS] [-e KEY=VAL]… [--clean-env]
+// [--contract c.lua] [--allow spec]… [--as name] [-- prog args…]`: the core
+// creates the session and the CLI prints its id, or with -it shows it on
+// this terminal (termctl attach). Without a program the session runs $SHELL;
+// -e entries win over the inherited environment, and --clean-env inherits
+// only the user, locale, paths and Term's own variables. --contract and
+// --allow confine the session: every process of it acts under that contract
+// as --as (default: the program's basename).
 
 import "core:fmt"
 import "core:os"
+import "core:path/filepath"
 import "core:strings"
 import "core:sys/posix"
 import decimal "../../../packages/decimal"
@@ -30,6 +34,9 @@ NEW_INTERACTIVE :: "-it"
 // spawn (term tab new, term pane split) take none of it.
 New_Only :: struct {
 	interactive: bool,   // -it
+	contract:    string, // --contract: a term.contract file confining the session
+	allow:       [dynamic]string, // --allow, repeatable: confines it too
+	as_name:     string, // --as: the confined session's principal
 }
 
 @(private = "file")
@@ -90,6 +97,13 @@ app_cli_parse_new :: proc(args: []string, spec: ^proto.Spawn_Msg, only: ^New_Onl
 			_add_env(spec, rest[1]) or_return
 		case "--name":
 			spec.name = rest[1]
+		case "--contract", "--allow", "--as":
+			if only == nil do return false
+			switch rest[0] {
+			case "--contract": only.contract = rest[1]
+			case "--allow":    append(&only.allow, rest[1])
+			case "--as":       only.as_name = rest[1]
+			}
 		case: return false
 		}
 		rest = rest[2:]
@@ -126,6 +140,17 @@ app_cli_agent_new :: proc(args: []string, in_fd, out_fd: posix.FD) -> int {
 		fmt.eprintln(APP_CLI_USAGE)
 		return EXIT_ERROR
 	}
+	confine: proto.Create_Request
+	if len(only.contract) > 0 || len(only.allow) > 0 {
+		code: int
+		confine.contract, code = confine_resolve("new", only.contract, only.allow[:])
+		if code != EXIT_OK do return code
+		confine.confine = true
+		confine.principal = only.as_name if len(only.as_name) > 0 else filepath.base(spec.argv[0])
+	} else if len(only.as_name) > 0 {
+		fmt.eprintln("termctl new: --as names a confined session (--contract or --allow)")
+		return EXIT_USAGE
+	}
 	if only.interactive && !posix.isatty(in_fd) do return attach_exit(.No_Terminal, {}, 0)
 	c: plat_ipc.Client
 	if err := api.api_open(&c, start = true); err.kind != .None {
@@ -133,7 +158,7 @@ app_cli_agent_new :: proc(args: []string, in_fd, out_fd: posix.FD) -> int {
 	}
 	defer plat_ipc.client_close(&c)
 
-	id, err := api.api_new(&c, &spec)
+	id, err := api.api_new(&c, &spec, confine)
 	if err.kind != .None do return app_fail(err)
 	if !only.interactive {
 		fmt.println(id)

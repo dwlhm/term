@@ -39,12 +39,14 @@ api_ls :: proc(c: ^ipc.Client, allocator := context.allocator, timeout := DEFAUL
 	return out, {}
 }
 
-// api_new requests the core to spawn a new session nobody attaches yet.
-// Returns the new session ID.
-api_new :: proc(c: ^ipc.Client, spec: ^proto.Spawn_Msg, timeout := 5 * time.Second) -> (id: u32, err: ipc.Error) {
+// api_new requests the core to spawn a new session nobody attaches yet,
+// confined when confine.confine (its contract and principal; the rest of
+// confine is unused). Returns the new session ID.
+api_new :: proc(c: ^ipc.Client, spec: ^proto.Spawn_Msg, confine := proto.Create_Request{}, timeout := 5 * time.Second) -> (id: u32, err: ipc.Error) {
 	buf: [64 * 1024]u8
 	w := codec.wire_writer(buf[:])
 	proto.enc_spawn(&w, spec)
+	if confine.confine do proto.enc_create_tail(&w, {confine = true, contract = confine.contract, principal = confine.principal})
 	if !w.ok do return 0, {kind = .Failed, code = u8(proto.Fail_Code.Bad_Request), reason = "spawn message too large"}
 
 	a, call_err := ipc.client_call(c, proto.MSG_CREATE, codec.wire_bytes_written(&w), {timeout = timeout})

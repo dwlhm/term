@@ -31,3 +31,18 @@ proc_ancestors :: proc(pid: i32, out: []Proc_Id) -> int {
 	}
 	return n
 }
+
+// proc_sid returns the POSIX session pid belongs to: the pid of its leader.
+// A process gone or not visible returns ok = false.
+proc_sid :: proc(pid: i32) -> (sid: i32, ok: bool) {
+	if pid <= 0 do return 0, false
+	return _proc_sid_os(pid)
+}
+
+// sid_has_members: a live process belongs to POSIX session sid. A listing
+// that cannot be read or does not fit answers true: a caller keeping a
+// confinement while its session has members keeps it then.
+sid_has_members :: proc(sid: i32) -> bool {
+	if sid <= 0 do return false
+	return _sid_has_members_os(sid)
+}

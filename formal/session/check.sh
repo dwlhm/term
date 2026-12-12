@@ -43,5 +43,6 @@ run sess_tree           sess_tree none       TRUE  TRUE  FALSE C1 violated
 run sess_sid            sess_sid  none       TRUE  TRUE  FALSE C1 holds
 run sess_sid_nv         sess_sid  none       TRUE  TRUE  FALSE NoTypingIntoSpawned violated
 run sess_sid_no_inherit sess_sid  no_inherit TRUE  TRUE  FALSE C1 violated
+run sess_sid_ends_with_session sess_sid ends_with_session TRUE TRUE FALSE C1 violated
 run sess_sid_hostile    sess_sid  none       TRUE  TRUE  TRUE  C1 violated
 exit $fail

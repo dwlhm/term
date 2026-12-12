@@ -30,6 +30,12 @@ A person's terminal shows a session the way `docker attach` does, without Term.a
   2 no terminal or no core · 1 the link broke.
 - `termctl new -it [-- prog…]` makes the session and attaches this terminal to it instead of
   printing the id; without a terminal it exits 2 and makes no session.
+- `termctl new --contract c.lua [--allow class:field=value,…]… [--as name] -- prog…` makes a
+  confined session (PROTOCOL.md "Confined sessions"): every process of it, and every session those
+  start, acts under that contract as `--as` (default: the program's basename), cut by what the
+  caller has. `--allow` takes `termctl guest`'s specs; both together intersect. A client without
+  the local grant always confines the sessions it starts to its own grant. `--as` alone, or a
+  contract that does not load, exits 2 before any core is reached.
 - `term attach <id|name>` opens the session in a new tab of Term.app (starting it when none runs).
 
 Interacting with another session uses non-invasive reading and atomic sending:

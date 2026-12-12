@@ -167,6 +167,7 @@ core_settle_due :: proc(c: ^Core, now: i64) {
 
 core_session_spawned :: proc(c: ^Core, s: ^Core_Session, pid: i32, started_unix: i64) {
 	s.sess.info.pid = pid
+	core_guest_spawned(c, s.id, pid)
 	if started_unix > 0 do s.sess.started_unix = started_unix
 	// The foreground once the program's exec settled: its own name and cwd
 	// (before the exec the PTY's process group is the holder's child).
@@ -176,6 +177,7 @@ core_session_spawned :: proc(c: ^Core, s: ^Core_Session, pid: i32, started_unix:
 
 core_session_exited :: proc(c: ^Core, s: ^Core_Session, exit: proto.Exit_Msg, reason: string) {
 	if hl.session_exited(s.sess) do return
+	_confinement_ended(c, s, true)
 	_, _, _ = hl.engine_pty_exit(&c.engine, s.id, exit, c.clock.mono_ns) // the row below shows a lease that ended
 	core_holder_send(c, s.holder, proto.MSG_RELEASE, s.id)
 	// A raw stream already carries the last bytes; a state-sync attach ends
@@ -251,8 +253,21 @@ core_session_kill :: proc(c: ^Core, s: ^Core_Session) {
 	// Told while s still names its owner and name, which a grant may match by.
 	b := _i32_bytes(i32(id))
 	core_notify_session(c, s, proto.MSG_REMOVED, b[:])
+	_confinement_ended(c, s, false)
 	core_session_free(c, s)
 	c.state_dirty = true
+}
+
+// _confinement_ended: s no longer runs; its confinement lasts while its
+// POSIX session has processes (core_guest_alive). A kill before SPAWNED
+// (exited false, no pid yet) leaves it awaiting the spawn, which the holder
+// still reports (core_guest_spawned); an exit before it is a failed spawn.
+@(private = "file")
+_confinement_ended :: proc(c: ^Core, s: ^Core_Session, exited: bool) {
+	g := core_guest_of_session(&c.guests, s.id)
+	if g == nil || !g.session_live || (g.sid == 0 && !exited) do return
+	g.session_live, c.state_dirty = false, true
+	core_viewers_place_pending(c)
 }
 
 core_session_free :: proc(c: ^Core, s: ^Core_Session) {

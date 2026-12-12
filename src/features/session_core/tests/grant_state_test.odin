@@ -113,6 +113,9 @@ test_grant_state_round_trips_and_a_bad_file_is_set_aside :: proc(t: ^testing.T) 
 	g, err := core.core_guest_add(&c.guests, {self, start_ns}, "agent", &owner, k, 42)
 	if !testing.expect_value(t, err, core.Guest_Add_Error.None) do return
 	g.used_counts[.Spawn] = 3
+	cs, cerr := core.core_guest_add(&c.guests, {}, "confined", &owner, k, 43)
+	if !testing.expect_value(t, cerr, core.Guest_Add_Error.None) do return
+	cs.session, cs.sid, cs.holder_pid, cs.session_live = 5, 4242, 77, true
 	c.kept[0].used, c.kept[0].id, c.kept[0].owner = true, 7, core.principal_of("test:bob")
 	c.kept[0].name_len = copy(c.kept[0].name_buf[:], "build")
 
@@ -129,6 +132,8 @@ test_grant_state_round_trips_and_a_bad_file_is_set_aside :: proc(t: ^testing.T) 
 	testing.expect_value(t, h.used_counts[.Spawn], 3)
 	testing.expect(t, proto.contract_within(h.contract, g.contract, .Remote) && proto.contract_within(g.contract, h.contract, .Remote), "and its contract")
 	testing.expect(t, len(h.contract.guests) == 1 && h.contract.guests[0] == "helper", "guest list included")
+	hs := core.core_guest_of_session(&d.guests, 5)
+	testing.expect(t, hs != nil && hs.sid == 4242 && hs.holder_pid == 77 && hs.session_live && core.principal_text(&hs.name) == "confined", "a confined session's POSIX session, holder and state are kept")
 	testing.expect(t, d.kept[0].used && d.kept[0].id == 7 && core.principal_text(&d.kept[0].owner) == "test:bob" && string(d.kept[0].name_buf[:d.kept[0].name_len]) == "build", "the session's owner and name are kept")
 
 	data[0] ~= 0xff
