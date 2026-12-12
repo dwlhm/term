@@ -14,7 +14,7 @@ implemented or fixed, its suite exists; the fix then turns cases green.
 | `colors_test.odin` | the theme OSC 10/11/12 start from, OSC 4/104 palette (xterm ctlseqs, 256colres.h), mode 2031 (https://contour-terminal.org/vt-extensions/color-palette-update-notifications/) |
 | `baseline_core_test.odin` | Core baseline rows (BASELINE.md): SGR 0/4/30-49, DECTCEM, BCE, ED in a region, scrollback, alt-screen history, CJK width, DEC Special Graphics/G0-G1, UTF-8 (WHATWG decoder), OSC 0/1, ED 3, RIS, DECSTR, DECSCNM, CPL |
 | `baseline_modern_test.odin` | Modern/Unicode baseline rows (BASELINE.md): CNL, SGR 4:4/4:5/48;5, modifyOtherKeys, ?9, ?1004, ?47, ?1007, the scrolled-back view, DSR 5, CSI 18 t, OSC 10/12 set and OSC 110/112 undo, dynamic colours reaching a viewer, overline reaching a viewer, IRM, DECKPAM/DECKPNM keypad, DECALN and ESC intermediates, grapheme widths |
-| `noise/noise_vectors_test.odin` | Noise_XX_25519_ChaChaPoly_SHA256 (https://noiseprotocol.org/noise.html rev 34) on `core:crypto/noise`, vectors from cacophony and snow (termbridge) |
+| `bridge/auth/tests/noise_vectors.rs` (Rust, `make test-termbridge`) | Noise_XX_25519_ChaChaPoly_SHA256 (https://noiseprotocol.org/noise.html rev 34) on snow, termbridge's Noise implementation; vectors from cacophony and snow |
 | `esctest-expected-failures.txt` | esctest2 (VT100–VT520/xterm), run by `scripts/conformance/esctest.sh` |
 
 The target these suites serve, the Core, Modern and Unicode tiers of a modern

@@ -239,7 +239,6 @@ test-termbridge:
 
 test-conformance: $(LUA_LIB)
 	$(ODIN) test tests/conformance $(TEST_FLAGS) -define:CONFORMANCE_VERBOSE=$(CONFORMANCE_VERBOSE)
-	$(ODIN) test tests/conformance/noise $(CHECK_FLAGS) $(TEST_FLAGS) -out:$(OUT_DIR)/conformance-noise.bin
 
 # esctest2 run headless in a sandboxed session, checked against
 # tests/conformance/esctest-expected-failures.txt (ARGS=--update rewrites it).

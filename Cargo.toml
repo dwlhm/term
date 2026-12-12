@@ -3,7 +3,7 @@
 # under bridge/; the rest of Term is Odin.
 [workspace]
 resolver = "3"
-members = ["bridge/termbridge"]
+members = ["bridge/auth", "bridge/termbridge"]
 
 [workspace.package]
 edition = "2024"
