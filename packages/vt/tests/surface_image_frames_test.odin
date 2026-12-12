@@ -3,7 +3,6 @@ package terminal_tests
 // Frames for an image bound to an OSC 8400 surface: kept against LRU and the
 // pixel budget, replaced only by a whole frame.
 
-import "core:c"
 import "core:encoding/base64"
 import "core:fmt"
 import "core:strings"
@@ -100,7 +99,13 @@ test_headless_session_commit_coalesce :: proc(t: ^testing.T) {
 
 _surface_shm_make :: proc(name: string, data: []u8) -> bool {
 	c_name := strings.clone_to_cstring(name, context.temp_allocator)
-	fd := posix.shm_open(c_name, {.CREAT, .EXCL, .RDWR}, c.uint(0o600)) // a C vararg: an int-sized mode
+	// shm_open's mode is a C vararg (an int) on Darwin, a mode_t elsewhere
+	// (core:sys/posix sys_mman.odin).
+	when ODIN_OS == .Darwin {
+		fd := posix.shm_open(c_name, {.CREAT, .EXCL, .RDWR}, u32(0o600)) // a C int
+	} else {
+		fd := posix.shm_open(c_name, {.CREAT, .EXCL, .RDWR}, posix.mode_t{.IRUSR, .IWUSR})
+	}
 	if fd < 0 do return false
 	defer posix.close(fd)
 	if posix.ftruncate(fd, posix.off_t(len(data))) != .OK do return false

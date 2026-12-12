@@ -3,6 +3,7 @@ package cli
 // W4-3c: named grants are owner contract files. Auth and both config dirs
 // are replaced with scratch values so no real grant or core is touched.
 
+import "base:intrinsics"
 import "core:fmt"
 import "core:os"
 import "core:strings"
@@ -106,7 +107,8 @@ _grant_expect_mode :: proc(t: ^testing.T, path: string, want: int) {
 	st: posix.stat_t
 	cpath := strings.clone_to_cstring(path, context.temp_allocator)
 	if testing.expect(t, posix.stat(cpath, &st) == .OK, fmt.tprintf("stat %s", path)) {
-		testing.expect(t, int(transmute(u16)st.st_mode) & 0o777 == want, fmt.tprintf("%s mode", path))
+		mode := int(transmute(intrinsics.type_bit_set_underlying_type(posix.mode_t))st.st_mode) // u16 on Darwin, u32 on Linux
+		testing.expect(t, mode & 0o777 == want, fmt.tprintf("%s mode", path))
 	}
 }
 

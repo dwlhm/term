@@ -5,7 +5,7 @@ package platform_shm
 // before shm_create returns, so only fd holders can reach it; the creator's
 // mapping and writable fd are gone too, so nobody can write it.
 
-import "core:c"
+import "base:intrinsics"
 import "core:crypto"
 import "core:fmt"
 import "core:sys/posix"
@@ -30,7 +30,7 @@ shm_create :: proc(data: []u8) -> (fd: posix.FD, ok: bool) {
 	if ptr == posix.MAP_FAILED do return -1, false
 	copy(([^]u8)(ptr)[:len(data)], data)
 	posix.munmap(ptr, uint(len(data)))
-	fd = posix.shm_open(name, {}, 0)
+	fd = _shm_open(name, {}, {})
 	return fd, fd >= 0
 }
 
@@ -57,11 +57,23 @@ _open_anonymous :: proc() -> (name: cstring, fd: posix.FD) {
 		r: [2]u64
 		crypto.rand_bytes(([^]u8)(&r)[:size_of(r)])
 		name = fmt.ctprintf("/tpx%016x%08x", r[0], u32(r[1])) // 96 bits: 28 characters
-		fd = posix.shm_open(name, {.RDWR, .CREAT, .EXCL}, c.uint(0o600)) // a C vararg: an int-sized mode
+		fd = _shm_open(name, {.RDWR, .CREAT, .EXCL}, {.IRUSR, .IWUSR})
 		if fd >= 0 do return
 		if posix.errno() != .EEXIST do return
 	}
 	return name, -1
+}
+
+// _shm_open: shm_open with mode as the platform takes it. On Darwin it is a
+// C vararg, so the mode goes as an int; elsewhere it is a mode_t
+// (core:sys/posix sys_mman.odin declares both).
+@(private = "file")
+_shm_open :: proc(name: cstring, flags: posix.O_Flags, mode: posix.mode_t) -> posix.FD {
+	when ODIN_OS == .Darwin {
+		return posix.shm_open(name, flags, u32(transmute(intrinsics.type_bit_set_underlying_type(posix.mode_t))mode)) // a C int
+	} else {
+		return posix.shm_open(name, flags, mode)
+	}
 }
 
 // _is_shm: Darwin reports a shm object as neither a regular file nor a
