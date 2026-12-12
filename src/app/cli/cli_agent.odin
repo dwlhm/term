@@ -225,8 +225,11 @@ app_fail :: proc(err: plat_ipc.Error) -> int {
 	case .No_Server:
 		return EXIT_USAGE
 	case .Failed:
-		if err.code == plat_ipc.FAIL_TIMEOUT do return EXIT_TIMEOUT
-		if proto.Fail_Code(err.code) == .Name_Taken do return EXIT_USAGE
+		#partial switch proto.Fail_Code(err.code) {
+		case .Timeout:                       return EXIT_TIMEOUT
+		case .Name_Taken:                    return EXIT_USAGE
+		case .Forbidden, .Busy, .Unsupported: return EXIT_REJECTED // docs/SPEC.md §3.4: refused
+		}
 	}
 	return EXIT_ERROR
 }
