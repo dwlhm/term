@@ -19,7 +19,7 @@ HANGUP_BOUND_MS :: 50
 
 @(private = "file")
 _spawn :: proc(t: ^testing.T, script: string) -> (master, pid: i32, ok: bool) {
-	cfg := pty.Pty_Config{shell = "/bin/sh", argv = {"-c", script}, cols = 80, rows = 24, env = {"PATH=/bin:/usr/bin"}}
+	cfg := pty.Pty_Config{shell = "/bin/sh", argv = {"-c", script}, cols = 80, rows = 24, env = {"PATH=/bin:/usr/bin:/usr/sbin"}} // lsof is in /usr/sbin on macOS
 	err: pty.Pty_Error
 	master, pid, err = pty.pty_spawn_raw(cfg)
 	return master, pid, testing.expect_value(t, err, pty.Pty_Error.None)
@@ -40,7 +40,7 @@ _reap :: proc(pid: i32, bound_ms: int) -> bool {
 @(test)
 test_P1_master_flags_and_child_fds :: proc(t: ^testing.T) {
 	// lsof lists the shell's own descriptors (it opens none in the shell).
-	master, pid, ok := _spawn(t, "/usr/sbin/lsof -a -p $$ -d 0-255 -F f | sed -n 's/^f//p' | tr '\\n' ' '; echo END")
+	master, pid, ok := _spawn(t, "lsof -a -p $$ -d 0-255 -F f | sed -n 's/^f//p' | tr '\\n' ' '; echo END")
 	if !ok do return
 	defer pty.pty_hangup(master, pid)
 	flags := posix.fcntl(posix.FD(master), .GETFL)

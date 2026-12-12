@@ -56,10 +56,10 @@ test_spawn_raw_env_is_the_whole_environment_and_hangup :: proc(t: ^testing.T) {
 	// Nothing of this process's environment reaches the program: env is all.
 	posix.setenv("PTY_TEST_OWN", "leak", true)
 	defer posix.unsetenv("PTY_TEST_OWN")
-	cfg := pty.Pty_Config{shell = "/bin/sh", argv = {"-c", "/usr/bin/env; /bin/sleep 30"}, cols = 80, rows = 24, env = {"A=1", "B=x=y", "END=1"}}
+	cfg := pty.Pty_Config{shell = "/bin/sh", argv = {"-c", "/usr/bin/env | /bin/cat; echo ENV_DONE; /bin/sleep 30"}, cols = 80, rows = 24, env = {"A=1", "B=x=y", "END=1"}}
 	master, pid, err := pty.pty_spawn_raw(cfg)
 	testing.expect_value(t, err, pty.Pty_Error.None)
-	out := read_until(master, "END=1", 3000)
+	out := read_until(master, "ENV_DONE", 3000) // env's order is its own (END=1 comes first on Linux); through cat, as Nix's env quotes values on a tty
 	testing.expectf(t, slice_eq(env_values(out, "A"), {"1"}), "A=1: %q", out)
 	testing.expectf(t, slice_eq(env_values(out, "B"), {"x=y"}), "B=x=y: %q", out)
 	testing.expectf(t, len(env_values(out, "PTY_TEST_OWN")) == 0, "own environment not inherited: %q", out)

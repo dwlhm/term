@@ -48,16 +48,22 @@ _host_open :: proc(h: ^_Host, rows, cols: u16) -> bool {
 _pump :: proc(h: ^_Host, want: string, ms: int) -> bool {
 	deadline := time.tick_now()._nsec + i64(ms) * 1_000_000
 	for {
-		buf: [16384]u8
-		n := posix.read(h.master, raw_data(buf[:]), len(buf))
-		if n > 0 {
-			terminal.terminal_feed_bytes(&h.term, buf[:n])
-			append(&h.all, ..buf[:n])
-		}
+		n := _pump_read(h)
 		if want != "" && strings.contains(_screen(&h.term), want) do return true
 		if time.tick_now()._nsec >= deadline do return want == ""
 		if n <= 0 do time.sleep(5 * time.Millisecond)
 	}
+}
+
+// _pump_read takes what the host's PTY holds now into the host (0: nothing).
+@(private = "file")
+_pump_read :: proc(h: ^_Host) -> int {
+	buf: [16384]u8
+	n := posix.read(h.master, raw_data(buf[:]), len(buf))
+	if n <= 0 do return 0
+	terminal.terminal_feed_bytes(&h.term, buf[:n])
+	append(&h.all, ..buf[:n])
+	return n
 }
 
 @(private = "file")
@@ -126,6 +132,9 @@ test_ss25_client_vt_shows_a_session_in_a_plain_terminal :: proc(t: ^testing.T) {
 	posix.write(h.master, raw_data(string("\r~.")), 3)
 	for i := 0; i < 400 && !sync.atomic_load(&h.done); i += 1 do _pump(h, "", 10)
 	testing.expect(t, sync.atomic_load(&h.done) && h.end == .Detached, "Enter ~. detaches")
+	// client_vt wrote its last bytes before done was set: they are in the
+	// PTY, though the loop above may have stopped before reading them.
+	for _pump_read(h) > 0 {}
 	testing.expect(t, strings.has_suffix(string(h.all[:]), "\x1b[?1049l"), "the host gets its main screen back")
 	testing.expect(t, wait_cli_screen(id, "after"), "the session lives on after the detach")
 }
