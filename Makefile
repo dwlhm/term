@@ -50,7 +50,7 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all headless termd termctl test-cli lua test-version test-conformance conformance-esctest test-contrib test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-e2e-crypto test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-laws check-termd-owner-only linux-check test-decimal
+.PHONY: all headless termd termctl test-cli lua test-version test-conformance conformance-esctest test-contrib test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-e2e-crypto test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-laws check-termd-owner-only linux-check test-decimal
 
 all: term harness-features harness-render-terminal harness-composer
 
@@ -220,6 +220,7 @@ test-version:
 CONFORMANCE_VERBOSE ?= false
 test-conformance: $(LUA_LIB)
 	$(ODIN) test tests/conformance $(TEST_FLAGS) -define:CONFORMANCE_VERBOSE=$(CONFORMANCE_VERBOSE)
+	$(ODIN) test tests/conformance/noise $(CHECK_FLAGS) $(TEST_FLAGS) -out:$(OUT_DIR)/conformance-noise.bin
 
 # esctest2 run headless in a sandboxed session, checked against
 # tests/conformance/esctest-expected-failures.txt (ARGS=--update rewrites it).
@@ -466,6 +467,10 @@ laws:
 formal-headless:
 	python3 -I formal/headless/lease.py
 	python3 -I formal/headless/wait.py
+
+# termbridge pairing SAS: commit-reveal leaves a man in the middle one guess (formal/README.md).
+formal-termbridge:
+	python3 -I formal/termbridge/sas.py
 
 check: $(LUA_LIB)
 	$(ODIN) check src/cmd/termd $(CHECK_FLAGS)

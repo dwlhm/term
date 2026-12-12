@@ -70,3 +70,24 @@ the code; `src/features/session_core/tests/wait_order_test.odin` checks the
 core's order. What it does not cover: more than two outputs, a read that
 scrolls the session (`reading`; the core runs `waits_due` in the round a
 read ends), and more than one wait at a time.
+
+## `termbridge/`: the pairing SAS (exact expectimax)
+
+`make formal-termbridge` (Python only) computes the best probability with
+which a man in the middle makes the two six-digit codes match, over every
+order in which it can deliver the messages of its two channels and every
+value it can pick from what it has seen. The protocol is decision 3 of the
+spec doc's "termbridge riset" tab: after Noise XX, the initiator commits to a
+fresh nonce, the responder answers with its own, the initiator opens; the SAS
+is derived from the handshake hash and both nonces.
+
+| Check | Property | Mutant that must break it (attacker wins with 1) |
+|---|---|---|
+| S1 | the best attacker wins with 2^-k, one guess per run | `no_commit` (SAS from the handshake hash alone, Noise XX as is), `reveal_early` (the initiator opens before it has the responder's nonce), `nonce_first` (the responder sends its nonce before the commitment) |
+
+What it does not cover: it is a model of the protocol, not of code (none
+exists yet). The commitment is ideal (hiding and binding), the KDF on a fresh
+input is modelled as `N_I xor N_R xor g(h)`, and `make` runs k = 2 bits; k = 3
+gives 1/8 and the same mutants too, but takes about 4 CPU minutes. A review by a cryptographer, or a symbolic proof
+(Tamarin, ProVerif), is still open.
+
