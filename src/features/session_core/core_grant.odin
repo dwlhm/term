@@ -178,6 +178,11 @@ core_viewer_narrow :: proc(c: ^Core, req: ^ipc.Request) {
 		_narrow_deny(c, req, v, "a connection with live guests cannot become remote")
 		return
 	}
+	if m.remote && v.guest_kind != .Remote && core_remote_count(c) >= CORE_MAX_REMOTE {
+		core_audit(c, {event = "deny", client = cid, principal = principal_text(&v.principal), kind = req.kind, reason = CORE_REMOTE_BUSY_REASON})
+		core_viewer_fail(c, req, .Busy, CORE_REMOTE_BUSY_REASON)
+		return
+	}
 	left := proto.contract_remaining(v.contract, time.Duration(c.clock.mono_ns - v.granted_at))
 	if !proto.contract_within(m.contract, left, kind_after) {
 		_narrow_deny(c, req, v, "a client may only narrow its grant")
@@ -204,6 +209,13 @@ core_viewer_narrow :: proc(c: ^Core, req: ^ipc.Request) {
 	core_audit(c, {event = "narrow", client = cid, principal = principal_text(&v.principal), kind = req.kind, remote = m.remote})
 	ipc.reply(&c.srv, req^)
 	core_viewer_recheck_attaches(c, v.peer) // what it no longer covers closes now, not at its next frame
+}
+
+// core_remote_count: the connections that are Remote now (a NARROW with
+// remote=true, or a guest a Remote connection registered).
+core_remote_count :: proc(c: ^Core) -> (n: int) {
+	for &v in c.viewers do if v.used && v.guest_kind == .Remote do n += 1
+	return
 }
 
 @(private = "file")

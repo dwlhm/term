@@ -98,6 +98,11 @@ app_cli_bridge_stream :: proc(args: []string) -> int {
 	case .None:
 	case .Busy:    return _bridge_refuse(plat_ipc.FAIL_BUSY, err.reason)
 	case .Version: return _bridge_refuse(plat_ipc.FAIL_VERSION, err.reason)
+	case .Failed:
+		// The core's remote connections are all taken: the client hears Busy.
+		if err.code == plat_ipc.FAIL_BUSY do return _bridge_refuse(plat_ipc.FAIL_BUSY, err.reason)
+		app_fail(err)
+		return EXIT_ERROR
 	case:
 		app_fail(err)
 		return EXIT_ERROR

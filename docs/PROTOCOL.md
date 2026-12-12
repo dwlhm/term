@@ -106,7 +106,9 @@ connection to an adapter (see Transports). `remote=true` marks an inbound
 bridge: it turns a Local connection Remote for good (one way only — a later
 `remote=false` fails 9; so does `remote=true` from a connection that has
 registered a guest still alive, which would stay Local), and an expiry with
-local only never grants anything to that connection. Every request is then checked: CREATE needs
+local only never grants anything to that connection. At most 8 connections are Remote at once,
+whatever their principals, so linked peers never take the room local clients need: the NARROW that
+would make one more Remote fails 5 (Busy) and leaves the connection as it was. Every request is then checked: CREATE needs
 create; reading a session (ATTACH, READ, OBSERVE, WATCH, SNAPSHOT, SETTLE,
 ELEMENTS) needs it in scope; SEND, SIGNAL, ACT, SESSION_SIZE and LEASE need
 control as well; KILL needs a session of the client's own principal; SHUTDOWN
@@ -459,7 +461,8 @@ the grant was refused.
 from peer `<nama>`, on its stdin and stdout. Unlike the stdio transport, the
 peer's client speaks the whole session link, HELLO first, and termd answers
 that HELLO the way the core does: a version the core would refuse gets HELLO
-then `FAIL` 6, a role it would refuse `FAIL` 3, a full core `FAIL` 5, a first
+then `FAIL` 6, a role it would refuse `FAIL` 3, a full core, or one that already serves its 8 Remote
+connections, `FAIL` 5, a first
 frame that is not a HELLO, or none within 2 s, ends the stream. Our HELLO
 carries termd's own link version; the core behind it matched it.
 

@@ -12,7 +12,8 @@ first. Checks:
       and the audit trail names that principal on its narrow and its denials;
   the HELLO answers the core would give (version, role, not a HELLO, none
   in time), a core started when none runs, and the end of the stream
-  ending the command and its client.
+  ending the command and its client;
+  D6  past core.CORE_MAX_REMOTE Remote streams the next one hears Busy.
 Exit 0 when every check passes.
 """
 import json
@@ -28,7 +29,8 @@ import harness  # noqa: E402
 from harness import FORBIDDEN, Core, ask, check, spawn_body, sw, verdict, wait_for  # noqa: E402
 
 ROLE_CORE, ROLE_CLI = 1, 4
-FAIL_BAD_REQUEST, FAIL_VERSION = 3, 6
+FAIL_BAD_REQUEST, FAIL_BUSY, FAIL_VERSION = 3, 5, 6
+REMOTE_MAX = 8  # core.CORE_MAX_REMOTE
 EXIT_ERROR, EXIT_REJECTED = 1, 5
 HELLO_WAIT_S = 2  # ipc.SERVER_HELLO_MS
 GRANT = 'return term.contract {\n  allow = {\n    observe = {sessions = {%d}, expiry = "1h"},\n  },\n}\n'
@@ -169,6 +171,27 @@ def handshake(core):
         end(proc, link)
 
 
+def remote_cap(core):
+    """D6 through the helper: past REMOTE_MAX Remote streams the next hears Busy."""
+    held = [linked(core, "peer") for _ in range(REMOTE_MAX)]
+    check("D6: %d streams are let in" % REMOTE_MAX, all(link is not None for _, link in held))
+    proc, sock = stream(core, "peer")
+    first, second = hello(sock), frame(sock)
+    check("D6: the next stream gets HELLO", first is not None and first[0] == sw.HELLO, first)
+    check("D6: then FAIL Busy", second is not None and second[0] == sw.FAIL and second[1][4] == FAIL_BUSY, second)
+    check("D6: and exit 5", wait_for(lambda: proc.poll() is not None, 3) and proc.returncode == EXIT_REJECTED, proc.poll())
+    sock.close()
+    check("D6: a local client still lists", core.ctl("ls").returncode == 0)
+    p0, l0 = held.pop()
+    end(p0, l0)
+    proc, link = linked(core, "peer")
+    check("D6: a freed slot is taken again", link is not None)
+    if link is not None:
+        end(proc, link)
+    for p, link in held:
+        end(p, link)
+
+
 def fresh_core(term):
     core = Core(term, "brs0-")
     for key, sub in (("XDG_CONFIG_HOME", "cfg"), ("TMPDIR", "tmp")):
@@ -189,6 +212,7 @@ def main(termd):
         r2(core, s1)
         r3(core, s1, s2)
         handshake(core)
+        remote_cap(core)
     finally:
         core.close()
     verdict()

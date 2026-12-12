@@ -24,6 +24,10 @@ CORE_HOLDER_CTL   :: 2 << 20
 CORE_ANSWER_MAX   :: ipc.STREAM_MAX_PAYLOAD - 4 // a channel 0 answer also carries its u32 req
 CORE_MAX_LISTS    :: 32  // LISTs waiting for foreground info at once
 CORE_BUSY_REASON  :: "the session core already serves its maximum of windows and commands"
+// CORE_MAX_REMOTE: connections that may be Remote at once, whatever their
+// principals, so linked peers never take the slots local clients need.
+CORE_MAX_REMOTE         :: CORE_MAX_VIEWERS / 2
+CORE_REMOTE_BUSY_REASON :: "the session core already serves its maximum of remote connections"
 CORE_POISON_CRASHES :: 3
 
 Core_Holder :: struct {
