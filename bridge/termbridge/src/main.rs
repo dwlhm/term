@@ -618,7 +618,11 @@ fn pair_verb(s: &Store, args: &[String], out: &mut dyn Write, err: &mut dyn Writ
         to_peer: File::from(OwnedFd::from(to_peer)),
     };
     let r = pairing::run(Role::Dialer, &identity, a.name, &mut wire, deadline);
-    drop(wire);
+    if r.is_ok() {
+        pairing::finish(wire, deadline);
+    } else {
+        drop(wire);
+    }
     adapter.stop();
     match r {
         Ok(key) => pin_paired(s, a.name, key, a.replace, out, err),

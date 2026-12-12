@@ -24,6 +24,9 @@ use crate::tty;
 
 /// How long a pairing may take, all of it (docs/SPEC.md §4.4).
 pub const PAIR_TIMEOUT: Duration = Duration::from_secs(120);
+/// After a verified pairing, how long this side's last messages have to
+/// reach the peer before the adapter is stopped.
+pub const FINISH_GRACE: Duration = Duration::from_secs(5);
 const READ_CHUNK: usize = 64 * 1024;
 
 /// The two ends of the pipe.
@@ -32,37 +35,41 @@ pub struct Wire {
     pub to_peer: File,
 }
 
-impl Wire {
-    /// Some bytes from the peer by deadline.
-    fn read_some(&mut self, deadline: Instant) -> Result<Vec<u8>, String> {
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Err("the pairing did not finish in time".into());
-            }
-            let ts = Timespec {
-                tv_sec: left.as_secs() as _,
-                tv_nsec: left.subsec_nanos() as _,
-            };
-            let mut fds = [PollFd::new(&self.from_peer, PollFlags::IN)];
-            match poll(&mut fds, Some(&ts)) {
-                Ok(0) | Err(rustix::io::Errno::INTR) => continue,
-                Ok(_) => {}
-                Err(e) => return Err(format!("poll: {e}")),
-            }
-            let mut buf = vec![0u8; READ_CHUNK];
-            match self.from_peer.read(&mut buf) {
-                Ok(0) => return Err("the peer closed the pipe".into()),
-                Ok(n) => {
-                    buf.truncate(n);
-                    return Ok(buf);
-                }
-                Err(e)
-                    if e.kind() == std::io::ErrorKind::Interrupted
-                        || e.kind() == std::io::ErrorKind::WouldBlock => {}
-                Err(e) => return Err(format!("the pipe from the peer broke: {e}")),
-            }
+/// Some bytes from the peer by deadline.
+fn read_from(from_peer: &mut File, deadline: Instant) -> Result<Vec<u8>, String> {
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err("the pairing did not finish in time".into());
         }
+        let ts = Timespec {
+            tv_sec: left.as_secs() as _,
+            tv_nsec: left.subsec_nanos() as _,
+        };
+        let mut fds = [PollFd::new(&*from_peer, PollFlags::IN)];
+        match poll(&mut fds, Some(&ts)) {
+            Ok(0) | Err(rustix::io::Errno::INTR) => continue,
+            Ok(_) => {}
+            Err(e) => return Err(format!("poll: {e}")),
+        }
+        let mut buf = vec![0u8; READ_CHUNK];
+        match from_peer.read(&mut buf) {
+            Ok(0) => return Err("the peer closed the pipe".into()),
+            Ok(n) => {
+                buf.truncate(n);
+                return Ok(buf);
+            }
+            Err(e)
+                if e.kind() == std::io::ErrorKind::Interrupted
+                    || e.kind() == std::io::ErrorKind::WouldBlock => {}
+            Err(e) => return Err(format!("the pipe from the peer broke: {e}")),
+        }
+    }
+}
+
+impl Wire {
+    fn read_some(&mut self, deadline: Instant) -> Result<Vec<u8>, String> {
+        read_from(&mut self.from_peer, deadline)
     }
 
     fn send(&mut self, bytes: &[u8]) -> Result<(), String> {
@@ -176,6 +183,20 @@ pub fn run(
         }
     }
     Ok(peer_key)
+}
+
+/// After a verified pairing: this side's last message (its DONE) may still
+/// be on its way through the adapter, and the peer is verified only once it
+/// arrives. The pipe to the peer ends here; the adapter ends once the peer
+/// has finished (it closes its end), by FINISH_GRACE at the latest.
+pub fn finish(wire: Wire, deadline: Instant) {
+    let Wire {
+        mut from_peer,
+        to_peer,
+    } = wire;
+    drop(to_peer);
+    let by = deadline.min(Instant::now() + FINISH_GRACE);
+    while read_from(&mut from_peer, by).is_ok() {}
 }
 
 fn send_all(transport: &mut Transport, wire: &mut Wire, msgs: Vec<Vec<u8>>) -> Result<(), String> {

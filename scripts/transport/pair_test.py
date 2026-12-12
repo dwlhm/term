@@ -103,11 +103,28 @@ class Tty:
         return None
 
 
-def pairing(a, b, a_name, b_name, a_answer, b_answer):
+# An adapter whose A-to-B direction is slow (each chunk waits): A's last
+# message is still on its way when A is done, as over a slow network.
+SLOW = ("import sys, time\n"
+        "while True:\n"
+        "    b = sys.stdin.buffer.read1(65536)\n"
+        "    if not b:\n"
+        "        break\n"
+        "    time.sleep(0.4)\n"
+        "    sys.stdout.buffer.write(b)\n"
+        "    sys.stdout.buffer.flush()\n")
+
+
+def slow(argv):
+    return ["/bin/sh", "-c", 'python3 -I -c "$0" | "$@"', SLOW, *argv]
+
+
+def pairing(a, b, a_name, b_name, a_answer, b_answer, adapter=None):
     """A pairs with B; returns (A's exit, B's exit, A's code, B's code, A's tty text, B's)."""
     wait = Tty(b.argv("pair-wait", b_name, "--timeout", "60"), b.env)
     wait.read_until(rb"waiting", 10)
-    pair = Tty(a.argv("pair", a_name, "--timeout", "60", "--", *b.argv("pair-accept", b_name)), a.env)
+    argv = (adapter or (lambda x: x))(b.argv("pair-accept", b_name))
+    pair = Tty(a.argv("pair", a_name, "--timeout", "60", "--", *argv), a.env)
     ca, cb = pair.read_until(CODE), wait.read_until(CODE)
     if ca:
         pair.say(a_answer + "\n")
@@ -137,6 +154,13 @@ def main(bin_dir):
         check("the pins make a link", os.path.exists(sock), link.poll())
         link.terminate()
         link.wait(10)
+
+        ea, eb, ca, cb, out_a, out_b = pairing(c, d, "d", "c", "y", "y", adapter=slow)
+        check("over a slow adapter both sides still end 0 (A lets its last message through)",
+              ca is not None and ea == 0 and eb == 0, (ea, eb, out_a[-300:], out_b[-300:]))
+        check("and both pin", "d" in c.pins() and "c" in d.pins(), (c.pins(), d.pins()))
+        c.tb("peer", "rm", "d")
+        d.tb("peer", "rm", "c")
 
         ec, ed, cc, cd, out_c, out_d = pairing(c, d, "d", "c", "n", "y")
         check("the codes were shown and the same", cc is not None and cc == cd, (cc, cd))
