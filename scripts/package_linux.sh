@@ -116,18 +116,18 @@ mkdir -p "$STAGING_DIR/bin"
 mkdir -p "$STAGING_DIR/assets"
 mkdir -p "$OUT_DIR"
 
-# Copy the binaries (termd and termctl are built beside term) and the tier
+# Copy the binaries (termd, termctl and termbridge are built beside term) and the tier
 # helpers: hard links to termd (src/features/session_runtime/spawn.odin)
 BIN_DIR="$(dirname "$TARGET")"
 cp "$TARGET" "$STAGING_DIR/bin/term"
-for bin in termd termctl; do
+for bin in termd termctl termbridge; do
     if [ ! -f "$BIN_DIR/$bin" ]; then
         echo "Error: binary '$BIN_DIR/$bin' not found (make term builds it)" >&2
         exit 1
     fi
     cp "$BIN_DIR/$bin" "$STAGING_DIR/bin/$bin"
 done
-chmod 755 "$STAGING_DIR/bin/term" "$STAGING_DIR/bin/termd" "$STAGING_DIR/bin/termctl"
+chmod 755 "$STAGING_DIR/bin/term" "$STAGING_DIR/bin/termd" "$STAGING_DIR/bin/termctl" "$STAGING_DIR/bin/termbridge"
 for helper in term-core term-holder term-history; do
     ln -f "$STAGING_DIR/bin/termd" "$STAGING_DIR/bin/$helper"
 done

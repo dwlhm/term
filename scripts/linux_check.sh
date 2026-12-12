@@ -1,6 +1,6 @@
 #!/bin/sh
 # linux_check.sh: build and test the headless stack (termd, termctl, the
-# holder) on Linux, in a container, with the toolchain of this repo's
+# holder, termbridge) on Linux, in a container, with the toolchain of this repo's
 # flake.lock (nix shell --inputs-from .: the same Odin as the devshell).
 #
 #   DOCKER=docker        the docker CLI to use (e.g. ~/.kiri/bin/docker)
@@ -28,4 +28,5 @@ git ls-files -z --cached --others --exclude-standard |
 		nix shell --inputs-from . \
 			nixpkgs#odin nixpkgs#clang nixpkgs#gnumake nixpkgs#python3 \
 			nixpkgs#coreutils nixpkgs#lsof nixpkgs#procps nixpkgs#gnused nixpkgs#gnugrep \
+			nixpkgs#rustc nixpkgs#cargo nixpkgs#clippy nixpkgs#rustfmt \
 			-c sh scripts/linux_inner.sh'

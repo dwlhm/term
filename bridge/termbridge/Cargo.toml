@@ -1,0 +1,11 @@
+[package]
+name = "termbridge"
+version = "0.0.0"
+description = "Term's peer link: node identity, anti-MITM pairing, and a stream mux over one adapter pipe"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true

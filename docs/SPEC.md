@@ -166,6 +166,8 @@ termctl skill show | setup
 
 ## 4. Kontrak `termbridge` — Identity, Anti-MITM Verifier & Symmetric Peer Link
 
+> **Status (2026-12-12):** keputusan di spec doc "Term core Spec v0", tab *termbridge riset*, menggantikan bagian di bawah: termbridge ditulis dalam Rust; identitas node X25519 (bukan Ed25519, §4.1); handshake Noise `XX_25519_ChaChaPoly_SHA256` lewat snow dan pairing Matrix `m.sas.v1` dengan kode `decimal` (bukan handshake custom dan SAS 6 digit, §4.4–4.5); payload frame mux paling besar 65.510 byte (bukan 1 MiB, §4.6); policy tiap stream masuk di `termd bridge-stream <nama>`. Teks §4 ditulis ulang di slice R10.
+
 ### 4.1 Tanggung Jawab (Owns)
 `termbridge` adalah **satu-satunya binary yang menangani komunikasi lintas mesin**, dengan 3 peran inti:
 1. **Pemberi Identitas Node**: mengelola keypair statis Ed25519 milik mesin lokal (`$XDG_CONFIG_HOME/term/bridge/identity.key`, chmod `0600`) dan daftar public key peer yang di-pin (`$XDG_CONFIG_HOME/term/bridge/peers/<nama>.pub`, chmod `0600`).
@@ -312,4 +314,4 @@ Tabel berikut memetakan posisi kode saat ini terhadap kontrak target di atas:
 | `term client attach <id>` (GUI) | `src/app/term/cli_client.odin` | **Menjadi `term attach <id> [--peer <nama>]`**; selesai di `c4375c1` |
 | `termd grant pair` / `unpair` | `src/app/term/cli_grant_pair*.odin` | **Pindah ke `termbridge pair` / `unpair`** |
 | `termctl tell`, `queue`, `next`, `answer` | `src/features/session_core/`, `docs/PROTOCOL.md` (Queue) | **Dihapus dari core** (diganti atomic `send` + `lease` + `read`); selesai di `017d21a` |
-| Build target tunggal (`Makefile`) link SDL3/wgpu | `Makefile` (`term`, `termd`, `termctl` symlink ke 1 binary) | **Pecah target build**: `headless` (`termd`, `termctl`, `termbridge`, `term-core`, `term-holder`, `term-history` tanpa SDL3/wgpu) + `gui` (`term` / `Term.app`); selesai di `1b52d51` (`termbridge` belum ada) |
+| Build target tunggal (`Makefile`) link SDL3/wgpu | `Makefile` (`term`, `termd`, `termctl` symlink ke 1 binary) | **Pecah target build**: `headless` (`termd`, `termctl`, `termbridge`, `term-core`, `term-holder`, `term-history` tanpa SDL3/wgpu) + `gui` (`term` / `Term.app`); selesai di `1b52d51`; `termbridge` (Rust, workspace Cargo `bridge/`) ikut `make headless` sejak slice R1 |

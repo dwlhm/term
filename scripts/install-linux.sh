@@ -55,7 +55,7 @@ done
 
 if [ "$UNINSTALL" = true ]; then
     echo "Uninstalling Term from ${DESTDIR}${PREFIX}..."
-    rm -f "${DESTDIR}${PREFIX}/bin/term" "${DESTDIR}${PREFIX}/bin/termd" "${DESTDIR}${PREFIX}/bin/termctl"
+    rm -f "${DESTDIR}${PREFIX}/bin/term" "${DESTDIR}${PREFIX}/bin/termd" "${DESTDIR}${PREFIX}/bin/termctl" "${DESTDIR}${PREFIX}/bin/termbridge"
     rm -f "${DESTDIR}${PREFIX}/bin/term-core" "${DESTDIR}${PREFIX}/bin/term-holder" "${DESTDIR}${PREFIX}/bin/term-history"
     rm -f "${DESTDIR}${PREFIX}/share/applications/term.desktop"
     rm -f "${DESTDIR}${PREFIX}/share/icons/hicolor/512x512/apps/term.png"
@@ -128,12 +128,12 @@ fi
 
 echo "Installing Term to ${DESTDIR}${PREFIX}..."
 
-# 1. Binaries (termd and termctl sit beside term) and the tier helpers: hard
+# 1. Binaries (termd, termctl and termbridge sit beside term) and the tier helpers: hard
 #    links to termd (src/features/session_runtime/spawn.odin)
 BIN_DIR="$(dirname "$BIN_SRC")"
 install -d "${DESTDIR}${PREFIX}/bin"
 install -m 755 "$BIN_SRC" "${DESTDIR}${PREFIX}/bin/term"
-for bin in termd termctl; do
+for bin in termd termctl termbridge; do
     if [ ! -f "$BIN_DIR/$bin" ]; then
         echo "Error: $bin binary not found in $BIN_DIR" >&2
         exit 1

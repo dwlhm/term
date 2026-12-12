@@ -9,7 +9,7 @@ The CLI documents itself, so this file only says where to look:
 
 | What | Where |
 |---|---|
-| Commands (`termctl`, `termd`, `term`) | `termctl --help` · `termd --help` · `term --help` |
+| Commands (`termctl`, `termd`, `term`, `termbridge`) | `termctl --help` · `termd --help` · `term --help` · `termbridge --help` |
 | One client verb | `termctl <verb> --help` |
 | Programs (`termctl run`, `termctl program`) | [`docs/PROGRAM.md`](PROGRAM.md) |
 | Guide for AI agents | `termctl skill show` (installed by `termctl skill setup`) |

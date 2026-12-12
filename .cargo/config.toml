@@ -1,0 +1,4 @@
+# Cargo's output goes under build/ (git-ignored) like the rest of Term's, for
+# make and for the qa hook's cargo clippy alike.
+[build]
+target-dir = "build/cargo"

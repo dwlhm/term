@@ -50,7 +50,7 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all headless termd termctl test-cli lua test-version test-conformance conformance-esctest test-contrib test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-e2e-crypto test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-laws check-bridge-stream check-termd-owner-only linux-check test-decimal
+.PHONY: all headless termd termctl termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-contrib test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-e2e-crypto test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-laws check-bridge-stream check-termd-owner-only linux-check test-decimal
 
 all: term harness-features harness-render-terminal harness-composer
 
@@ -65,8 +65,8 @@ HEADLESS_MODE_FLAGS ?= $(filter-out -no-bounds-check,$(BUILD_MODE_FLAGS))
 # (ps, Activity Monitor); see src/features/session_runtime/spawn.odin.
 TIER_HELPERS := term-core term-holder term-history
 
-# Three binaries (docs/SPEC.md): termd and termctl are headless, term is the GUI.
-headless: termd termctl
+# Four binaries (docs/SPEC.md): termd, termctl and termbridge are headless, term is the GUI.
+headless: termd termctl termbridge
 
 # A multi-call build left termd and termctl as symlinks to term: an -out:
 # through one would overwrite term.
@@ -80,6 +80,15 @@ termctl: $(LUA_LIB)
 	@mkdir -p $(OUT_DIR)
 	@if [ -L $(OUT_DIR)/termctl ]; then rm $(OUT_DIR)/termctl; fi
 	$(ODIN) build src/cmd/termctl -out:$(OUT_DIR)/termctl $(HEADLESS_MODE_FLAGS) $(HEADLESS_FLAGS)
+
+# termbridge is Rust (bridge/, a Cargo workspace); cargo builds under build/cargo
+# (.cargo/config.toml). TERM_VERSION gives it the version every Term binary prints.
+CARGO ?= cargo
+CARGO_TARGET_DIR := build/cargo
+termbridge:
+	@mkdir -p $(OUT_DIR)
+	TERM_VERSION=$(TERM_VERSION) MACOSX_DEPLOYMENT_TARGET=$(MIN_OS_VERSION) $(CARGO) build --locked --release -p termbridge
+	cp $(CARGO_TARGET_DIR)/release/termbridge $(OUT_DIR)/termbridge
 
 term: headless
 	$(ODIN) build src/app/term -out:$(OUT_DIR)/term $(BUILD_MODE_FLAGS) $(COMMON_FLAGS)
@@ -105,7 +114,7 @@ ifeq ($(UNAME_S),Darwin)
 bundle: term
 	@mkdir -p $(OUT_DIR)/Term.app/Contents/MacOS
 	@mkdir -p $(OUT_DIR)/Term.app/Contents/Resources
-	cp $(OUT_DIR)/term $(OUT_DIR)/termd $(OUT_DIR)/termctl $(OUT_DIR)/Term.app/Contents/MacOS/
+	cp $(OUT_DIR)/term $(OUT_DIR)/termd $(OUT_DIR)/termctl $(OUT_DIR)/termbridge $(OUT_DIR)/Term.app/Contents/MacOS/
 	python3 -I scripts/resolve_version.py --print --plist $(OUT_DIR)/Term.app/Contents/Info.plist
 	cp assets/term.icns $(OUT_DIR)/Term.app/Contents/Resources/
 	rm -rf $(OUT_DIR)/Term.app/Contents/Resources/fonts
@@ -123,6 +132,7 @@ install: bundle
 	@ln -sf /Applications/Term.app/Contents/MacOS/term $(HOME)/.local/bin/term
 	@ln -sf /Applications/Term.app/Contents/MacOS/termd $(HOME)/.local/bin/termd
 	@ln -sf /Applications/Term.app/Contents/MacOS/termctl $(HOME)/.local/bin/termctl
+	@ln -sf /Applications/Term.app/Contents/MacOS/termbridge $(HOME)/.local/bin/termbridge
 	@echo "Configuring Term agent skills..."
 	@/Applications/Term.app/Contents/MacOS/termctl skill setup || true
 
@@ -131,7 +141,8 @@ link: term
 	@ln -sf $(CURDIR)/$(OUT_DIR)/term $(HOME)/.local/bin/term
 	@ln -sf $(CURDIR)/$(OUT_DIR)/termd $(HOME)/.local/bin/termd
 	@ln -sf $(CURDIR)/$(OUT_DIR)/termctl $(HOME)/.local/bin/termctl
-	@echo "Linked $(CURDIR)/$(OUT_DIR)/{term,termd,termctl} -> $(HOME)/.local/bin/"
+	@ln -sf $(CURDIR)/$(OUT_DIR)/termbridge $(HOME)/.local/bin/termbridge
+	@echo "Linked $(CURDIR)/$(OUT_DIR)/{term,termd,termctl,termbridge} -> $(HOME)/.local/bin/"
 	@$(CURDIR)/$(OUT_DIR)/termctl skill setup || true
 
 uninstall:
@@ -204,7 +215,7 @@ bench-session:
 bench-throughput: term
 	python3 -I scripts/stress/throughput.py -t $(OUT_DIR)/term $(ARGS)
 
-test: test-version test-conformance test-decimal test-layers test-app test-cli test-headless-elements test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-e2e-crypto test-osauth test-tabs test-multiplexer test-interaction test-ui test-gui test-text test-composer test-render-contract test-gpu test-features test-e2e test-contrib
+test: test-version test-conformance test-termbridge test-decimal test-layers test-app test-cli test-headless-elements test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-e2e-crypto test-osauth test-tabs test-multiplexer test-interaction test-ui test-gui test-text test-composer test-render-contract test-gpu test-features test-e2e test-contrib
 
 # term-contrib (programs and clients built only on Term's public surface,
 # https://github.com/dwlhm/term-contrib) runs its tests against this build, so
@@ -222,6 +233,10 @@ test-version:
 # case tables, and a gap that starts passing fails the run until it is removed.
 # CONFORMANCE_VERBOSE=true also prints every gap and why it fails.
 CONFORMANCE_VERBOSE ?= false
+# termbridge's Rust tests (the qa hook runs only cargo clippy, not these).
+test-termbridge:
+	$(CARGO) test --locked --workspace
+
 test-conformance: $(LUA_LIB)
 	$(ODIN) test tests/conformance $(TEST_FLAGS) -define:CONFORMANCE_VERBOSE=$(CONFORMANCE_VERBOSE)
 	$(ODIN) test tests/conformance/noise $(CHECK_FLAGS) $(TEST_FLAGS) -out:$(OUT_DIR)/conformance-noise.bin
@@ -439,7 +454,7 @@ formal:
 
 # W5: the headless binaries carry no GUI library symbol (nm).
 check-headless-symbols: headless
-	sh scripts/check_headless_symbols.sh $(OUT_DIR)/termd $(OUT_DIR)/termctl
+	sh scripts/check_headless_symbols.sh $(OUT_DIR)/termd $(OUT_DIR)/termctl $(OUT_DIR)/termbridge
 
 # D4: termd status starts no core (the real binary, with its helpers).
 check-termd-status: termd
@@ -481,6 +496,8 @@ formal-termbridge:
 	python3 -I formal/termbridge/sas.py
 
 check: $(LUA_LIB)
+	$(CARGO) clippy --locked --workspace --all-targets -- -D warnings
+	$(CARGO) fmt --all --check
 	$(ODIN) check src/cmd/termd $(CHECK_FLAGS)
 	$(ODIN) check src/cmd/termctl $(CHECK_FLAGS)
 	$(ODIN) check src/cmd/harness_helper $(CHECK_FLAGS) -no-entry-point
@@ -569,8 +586,8 @@ help:
 	@echo ""
 	@echo "Targets:"
 	@echo "  all                         Build both active GUI harnesses (default)"
-	@echo "  term                        Build release binaries to bin/: term (GUI), termd, termctl"
-	@echo "  headless                    Build only termd and termctl (no GUI libraries)"
+	@echo "  term                        Build release binaries to bin/: term (GUI), termd, termctl, termbridge"
+	@echo "  headless                    Build only termd, termctl and termbridge (no GUI libraries)"
 	@echo "  release                     Alias for term (build release binary)"
 	@echo "  bundle                      Create macOS self-contained application bundle (Term.app)"
 	@echo "  dmg                         Create macOS disk image installer (Term.dmg)"

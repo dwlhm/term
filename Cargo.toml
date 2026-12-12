@@ -1,0 +1,22 @@
+# termbridge, the one binary that talks across machines, is written in Rust
+# (spec doc "Term core Spec v0", tab "termbridge riset"). Its crates live
+# under bridge/; the rest of Term is Odin.
+[workspace]
+resolver = "3"
+members = ["bridge/termbridge"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+
+# The network-facing code stays in safe Rust: system calls go through safe
+# wrappers, never an unsafe block of ours.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+
+[profile.release]
+panic = "abort"
