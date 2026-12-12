@@ -4,6 +4,8 @@
 
 /// The operation succeeded.
 pub const OK: u8 = 0;
+/// The operation failed.
+pub const ERROR: u8 = 1;
 /// Bad arguments.
 pub const USAGE: u8 = 2;
 
@@ -29,6 +31,7 @@ mod tests {
     #[test]
     fn codes_match_the_odin_binaries() {
         assert_eq!(super::OK, odin_value("EXIT_OK"));
+        assert_eq!(super::ERROR, odin_value("EXIT_ERROR"));
         assert_eq!(super::USAGE, odin_value("EXIT_USAGE"));
     }
 }

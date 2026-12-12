@@ -497,6 +497,7 @@ formal-termbridge:
 check: $(LUA_LIB)
 	$(CARGO) clippy --locked --workspace --all-targets -- -D warnings
 	$(CARGO) fmt --all --check
+	python3 -I scripts/rust_notices.py --check
 	$(ODIN) check src/cmd/termd $(CHECK_FLAGS)
 	$(ODIN) check src/cmd/termctl $(CHECK_FLAGS)
 	$(ODIN) check src/cmd/harness_helper $(CHECK_FLAGS) -no-entry-point

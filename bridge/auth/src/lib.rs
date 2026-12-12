@@ -277,6 +277,38 @@ fn hex(k: &[u8]) -> String {
     k.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// How a static public key is written for humans and in pin files:
+/// `x25519:` and its unpadded base64 (the key ID m.sas.v1 uses too).
+pub const KEY_TEXT_PREFIX: &str = "x25519:";
+
+/// The public key of a static private key (RFC 7748 X25519).
+pub fn public_key(private: &[u8; KEY_LEN]) -> [u8; KEY_LEN] {
+    x25519_dalek::PublicKey::from(&x25519_dalek::StaticSecret::from(*private)).to_bytes()
+}
+
+/// A public key as text: `x25519:<unpadded base64>`.
+pub fn key_text(key: &[u8; KEY_LEN]) -> String {
+    format!("{KEY_TEXT_PREFIX}{}", sas::b64(key))
+}
+
+/// The key a `x25519:<unpadded base64>` text names, if it names one.
+pub fn parse_key_text(text: &str) -> Option<[u8; KEY_LEN]> {
+    use base64::Engine;
+    let b = text.strip_prefix(KEY_TEXT_PREFIX)?;
+    base64::engine::general_purpose::STANDARD_NO_PAD
+        .decode(b)
+        .ok()?
+        .try_into()
+        .ok()
+}
+
+/// A key's fingerprint for humans, as ssh shows one: `SHA256:` and the
+/// unpadded base64 of the key's SHA-256.
+pub fn fingerprint(key: &[u8; KEY_LEN]) -> String {
+    use sha2::Digest;
+    format!("SHA256:{}", sas::b64(&sha2::Sha256::digest(key)))
+}
+
 /// Which end of the pipe this is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
