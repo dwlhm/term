@@ -26,7 +26,7 @@ Server_Opts :: struct {
 	framing:     Framing,
 	max_peers:   int,    // 0 = 16; at most 256
 	max_open:    int,    // open requests per peer; 0 = 32; at most 1024
-	hello_ms:    int,    // 0 = 2000; .Line: the time to read the line
+	hello_ms:    int,    // 0 = SERVER_HELLO_MS; .Line: the time to read the line
 	max_payload: int,    // 0 = 1 MiB (.Line: 4096); at most 16 MiB
 	busy_reason: string, // FAIL Busy text; "" = "all connections are in use"
 	// idle_ms: a joined peer that sends nothing (not even a keepalive, see

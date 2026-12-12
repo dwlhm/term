@@ -91,8 +91,8 @@ _client_connect :: proc(k: ^_Client, path: string, opts: Client_Opts) -> Error {
 	stream_conn_reserve(&k.conn, 0, k.allocator)
 	_socket_buffers(fd)
 	if !stream_conn_attach(&k.conn, fd) do return {kind = .Closed, reason = "cannot set up the connection"}
-	hb: [_HELLO_MAX]u8
-	stream_send(&k.conn, k.proto.hello_kind, 0, _hello_body(hb[:], k.proto.version, opts.role))
+	hb: [HELLO_MAX]u8
+	stream_send(&k.conn, k.proto.hello_kind, 0, hello_encode(hb[:], k.proto.version, opts.role))
 	stream_flush(&k.conn)
 	return _client_handshake(k, time.tick_now()._nsec + _HANDSHAKE_MS * 1_000_000)
 }
@@ -109,10 +109,10 @@ _client_handshake :: proc(k: ^_Client, due: i64) -> Error {
 // _client_hello checks the server's HELLO and whether a FAIL came with it.
 @(private = "file")
 _client_hello :: proc(k: ^_Client, f: Stream_Frame) -> Error {
-	h, ok := _hello_decode(f.payload)
+	h, ok := hello_decode(f.payload)
 	if f.kind != k.proto.hello_kind || f.channel != 0 || !ok do return {kind = .Handshake, reason = "the server did not answer with HELLO"}
-	if !_version_match(k.proto.version, h.version) {
-		return {kind = .Version, reason = _version_reason(k.proto.name, k.proto.version, h.version)}
+	if !version_match(k.proto.version, h.version) {
+		return {kind = .Version, reason = version_reason(k.proto.name, k.proto.version, h.version)}
 	}
 	stream_fill(&k.conn) // a refusal is written together with its HELLO
 	next, more := stream_next(&k.conn)

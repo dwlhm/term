@@ -16,7 +16,7 @@ _Pending :: struct {
 	src:  u32, // 0 = slot free
 	seq:  u64,
 	n:    int,
-	buf:  [STREAM_HEADER + _HELLO_MAX]u8,
+	buf:  [STREAM_HEADER + HELLO_MAX]u8,
 }
 
 @(private)
@@ -91,14 +91,14 @@ _pending_check :: proc(pd: ^_Pending) {
 	k := pd.link
 	if pd.n < STREAM_HEADER do return
 	kind, channel, length, valid := stream_parse_header(pd.buf[:pd.n])
-	if !valid || kind != k.proto.hello_kind || channel != 0 || length > _HELLO_MAX {
+	if !valid || kind != k.proto.hello_kind || channel != 0 || length > HELLO_MAX {
 		_pending_drop(pd)
 		return
 	}
 	end := STREAM_HEADER + length
 	if pd.n < end do return
-	h, ok := _hello_decode(pd.buf[STREAM_HEADER:end])
-	if !ok || int(h.role) >= 64 || int(h.role) not_in k.proto.roles || !_version_match(h.version, k.proto.version) {
+	h, ok := hello_decode(pd.buf[STREAM_HEADER:end])
+	if !ok || int(h.role) >= 64 || int(h.role) not_in k.proto.roles || !version_match(h.version, k.proto.version) {
 		_pending_drop(pd)
 		return
 	}

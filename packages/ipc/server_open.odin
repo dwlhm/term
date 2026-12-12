@@ -46,7 +46,7 @@ _server_opts :: proc(opts: Server_Opts) -> (o: Server_Opts, err: Error) {
 	o = opts
 	if o.max_peers == 0 do o.max_peers = 16
 	if o.max_open == 0 do o.max_open = 32
-	if o.hello_ms == 0 do o.hello_ms = 2000
+	if o.hello_ms == 0 do o.hello_ms = SERVER_HELLO_MS
 	if o.max_payload == 0 do o.max_payload = 4096 if o.framing == .Line else 1 << 20
 	if o.busy_reason == "" do o.busy_reason = _BUSY_DEFAULT
 	bad := ""

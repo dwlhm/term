@@ -91,7 +91,7 @@ _server_accept :: proc(data: rawptr, fd: posix.FD) {
 // a few bytes into an empty socket buffer, so one non-blocking send.
 @(private = "file")
 _refuse_fd :: proc(k: ^_Server, fd: posix.FD, code: u8, reason: string) {
-	buf: [STREAM_HEADER * 2 + _HELLO_MAX + 512]u8
+	buf: [STREAM_HEADER * 2 + HELLO_MAX + 512]u8
 	n := _refusal(k, buf[:], code, reason)
 	posix.send(fd, raw_data(buf[:]), c.size_t(n), {.NOSIGNAL})
 	posix.close(fd)
@@ -100,8 +100,8 @@ _refuse_fd :: proc(k: ^_Server, fd: posix.FD, code: u8, reason: string) {
 // _refusal lays out HELLO + FAIL(req 0, code, reason) in buf.
 @(private)
 _refusal :: proc(k: ^_Server, buf: []u8, code: u8, reason: string) -> int {
-	hb: [_HELLO_MAX]u8
-	hello := _hello_body(hb[:], k.proto.version, 0)
+	hb: [HELLO_MAX]u8
+	hello := hello_encode(hb[:], k.proto.version, 0)
 	stream_put_header(buf, k.proto.hello_kind, 0, len(hello))
 	n := STREAM_HEADER + copy(buf[STREAM_HEADER:], hello)
 	fb: [512]u8
@@ -162,12 +162,12 @@ _peer_hello :: proc(slot: ^_Peer_Slot) {
 		if slot.conn.err == .Bad_Frame do _peer_drop(slot)
 		return
 	}
-	h, good := _hello_decode(f.payload)
+	h, good := hello_decode(f.payload)
 	switch {
 	case f.kind != k.proto.hello_kind || f.channel != 0 || !good:
 		_peer_drop(slot)
-	case !_version_match(h.version, k.proto.version):
-		_peer_refuse(slot, FAIL_VERSION, _version_reason(k.proto.name, h.version, k.proto.version))
+	case !version_match(h.version, k.proto.version):
+		_peer_refuse(slot, FAIL_VERSION, version_reason(k.proto.name, h.version, k.proto.version))
 	case int(h.role) >= 64 || int(h.role) not_in k.proto.roles:
 		_peer_refuse(slot, FAIL_BAD_REQUEST, "this role may not connect")
 	case _joined(k) >= k.opts.max_peers:
@@ -175,8 +175,8 @@ _peer_hello :: proc(slot: ^_Peer_Slot) {
 	case h.role != k.opts.reserve_role && _joined_other(k) >= k.opts.max_peers - k.opts.reserve:
 		_peer_refuse(slot, FAIL_BUSY, k.opts.busy_reason) // the rest is kept for reserve_role
 	case:
-		hb: [_HELLO_MAX]u8
-		stream_send(&slot.conn, k.proto.hello_kind, 0, _hello_body(hb[:], k.proto.version, 0))
+		hb: [HELLO_MAX]u8
+		stream_send(&slot.conn, k.proto.hello_kind, 0, hello_encode(hb[:], k.proto.version, 0))
 		slot.state, slot.role = .Joined, h.role
 		if s := _poll_source(k.set, slot.src); s != nil do s.due = 0
 		_peer_idle_from_now(slot)
@@ -199,7 +199,7 @@ _joined_other :: proc(k: ^_Server) -> (n: int) {
 
 @(private = "file")
 _peer_refuse :: proc(slot: ^_Peer_Slot, code: u8, reason: string) {
-	buf: [STREAM_HEADER * 2 + _HELLO_MAX + 512]u8
+	buf: [STREAM_HEADER * 2 + HELLO_MAX + 512]u8
 	n := _refusal(slot.srv, buf[:], code, reason)
 	posix.send(slot.conn.fd, raw_data(buf[:]), c.size_t(n), {.NOSIGNAL})
 	_peer_drop(slot)

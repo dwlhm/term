@@ -111,14 +111,14 @@ ring_pop :: proc(r: ^Byte_Ring, out: []u8) -> int {
 	return n
 }
 
-@(private)
+// stream_put_header writes a frame header [kind u8][channel u32][length u32] into dst.
 stream_put_header :: proc(dst: []u8, kind: u8, channel: u32, length: int) {
 	dst[0] = kind
 	codec.put_u32(dst[1:], channel)
 	codec.put_u32(dst[5:], u32(length))
 }
 
-@(private)
+// stream_parse_header reads a frame header; ok = whole and length ≤ max_payload.
 stream_parse_header :: proc(src: []u8, max_payload := STREAM_MAX_PAYLOAD) -> (kind: u8, channel: u32, length: int, ok: bool) {
 	if len(src) < STREAM_HEADER do return
 	length = int(codec.get_u32(src[5:]))

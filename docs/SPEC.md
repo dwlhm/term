@@ -84,6 +84,7 @@ termd grant check [--json] [file.lua...]
 termd grant remove <nama>
 termd grant revoke <client-id>
 termd grant log [--json] [-n <N>]
+termd bridge-stream <nama>            # dijalankan termbridge: satu stream masuk peer <nama> di stdin/stdout
 ```
 
 ### 2.4 Invarian Keamanan & Lifecycle

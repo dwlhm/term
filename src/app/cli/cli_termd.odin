@@ -13,7 +13,7 @@ import plat_ipc "../../../packages/ipc"
 import vt "../../../packages/vt"
 import codec "../../../packages/ipc/codec"
 
-TERMD_USAGE :: "usage: termd <status|stop|grant|kick> … (termd --help lists the verbs)"
+TERMD_USAGE :: "usage: termd <status|stop|grant|kick|bridge-stream> … (termd --help lists the verbs)"
 TERMD_GRANT_USAGE :: "usage: termd grant <ls [--json] | allow <nama> [--class k:field=nilai,...] [--for d | --always] [--replace] [--session <id>... | --unlink-session <id>...] | pair <nama> --code [--session <id>] [--replace] | unpair <nama> | check [--json] [file.lua...] | remove <nama> | revoke <client> | log [--json] [-n N]>"
 
 // How long termd waits for the core: a status query, then MSG_SHUTDOWN.
@@ -41,6 +41,7 @@ app_cli_termd :: proc(args: []string) -> int {
 	case "stop":   return _termd_stop(args[1:])
 	case "grant":  return _termd_grant(args[1:])
 	case "kick":   return _termd_kick(args[1:])
+	case "bridge-stream": return app_cli_bridge_stream(args[1:])
 	}
 	fmt.eprintfln("termd: unknown verb %q\n%s", args[0], TERMD_USAGE)
 	return EXIT_USAGE
@@ -69,6 +70,8 @@ _termd_help :: proc(args: []string) -> int {
 		case "kick":
 			fmt.println("usage: termd kick <client>\n\nDisconnect a client (ID from termd grant ls).")
 			return EXIT_OK
+		case "bridge-stream":
+			return app_cli_bridge_stream({"--help"})
 		}
 		fmt.eprintfln("termd: unknown verb %q\n%s", args[0], TERMD_USAGE)
 		return EXIT_USAGE
@@ -78,6 +81,7 @@ _termd_help :: proc(args: []string) -> int {
 	fmt.println("  termd stop --all           stop window, core, and all sessions")
 	fmt.println("  termd grant <ls|allow|pair|unpair|check|remove|revoke|log> manage owner grants")
 	fmt.println("  termd kick <client>        disconnect a client")
+	fmt.println("  termd bridge-stream <nama> one inbound stream of a linked peer (run by termbridge)")
 	fmt.println("\nExit codes: 0 ok · 1 error · 2 bad arguments or no core · 5 forbidden/auth failed")
 	return EXIT_OK
 }

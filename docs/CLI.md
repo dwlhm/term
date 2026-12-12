@@ -57,6 +57,7 @@ Interacting with another session uses non-invasive reading and atomic sending:
   client; term-contrib `clients/sync_tty.py` renders such a link when the client has handed it a
   socket. Exits 0 pipe/core ended · 1 grant or core missing · 2 bad argument or broken grant ·
   5 forbidden or expired. All decisions appear in `termd grant log`.
+- `termd bridge-stream <nama>` is what termbridge runs for each inbound stream of peer `<nama>`: stdin/stdout carry that stream, a whole session link starting with HELLO. The stream acts as principal `<nama>`, Remote, under `grants/<nama>.lua`; with no usable grant (none, broken or expired) every request is Forbidden. See [PROTOCOL.md](PROTOCOL.md#bridge-stream-one-inbound-stream-of-a-linked-peer). Exit codes: 0 the stream or the core ended, 1 no HELLO in time or no core, 2 bad name, 5 HELLO refused.
 - `term client attach ssh:server <id> [--tty]` shows a session of another machine in a window of
   its own, or with `--tty` in this terminal through `termctl attach` (term installed there,
   a `term transport stdio` forced command in its `authorized_keys`); `term client connect ssh:server`

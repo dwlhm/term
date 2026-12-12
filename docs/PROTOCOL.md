@@ -453,6 +453,25 @@ Use `ssh -T` (no pty: a pty would rewrite the bytes). Exit codes: 0 the pipe
 or the core ended, 1 bad flags or principal (or no core could be started), 5
 the grant was refused.
 
+## Bridge stream: one inbound stream of a linked peer
+
+`termd bridge-stream <nama>` serves one stream that termbridge carries in
+from peer `<nama>`, on its stdin and stdout. Unlike the stdio transport, the
+peer's client speaks the whole session link, HELLO first, and termd answers
+that HELLO the way the core does: a version the core would refuse gets HELLO
+then `FAIL` 6, a role it would refuse `FAIL` 3, a full core `FAIL` 5, a first
+frame that is not a HELLO, or none within 2 s, ends the stream. Our HELLO
+carries termd's own link version; the core behind it matched it.
+
+Before the first frame of the client reaches the core, termd connects as a
+client (role 4, whatever role the client named: no fd crosses a pipe, so
+pixels come in frames) and sends `NARROW` with principal `<nama>`,
+`remote=true` and the contract of `grants/<nama>.lua`. When that grant is
+missing, does not evaluate or has expired, the contract allows nothing:
+every request is `FAIL` 9 and `LIST` shows no session, while local clients
+keep everything. A core is started when none runs. From then on the bytes
+are carried both ways as they are, until either side ends.
+
 ## Remote helpers: `term client connect | attach <scheme>:<target>`
 
 Term knows no network protocol. For `<scheme>:<target>` (scheme: a letter,

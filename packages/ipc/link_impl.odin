@@ -88,8 +88,8 @@ _link_detach :: proc(k: ^_Link) {
 
 @(private)
 _link_send_hello :: proc(k: ^_Link, role: u8) {
-	hb: [_HELLO_MAX]u8
-	stream_send(&k.conn, k.proto.hello_kind, 0, _hello_body(hb[:], k.proto.version, role))
+	hb: [HELLO_MAX]u8
+	stream_send(&k.conn, k.proto.hello_kind, 0, hello_encode(hb[:], k.proto.version, role))
 	_link_flush(k)
 }
 
@@ -120,12 +120,12 @@ _link_take_hello :: proc(k: ^_Link) {
 		if k.closing || k.conn.err == .Bad_Frame do _link_lost(k, {kind = .Handshake, reason = "the peer closed before HELLO"})
 		return
 	}
-	h, good := _hello_decode(f.payload)
+	h, good := hello_decode(f.payload)
 	switch {
 	case f.kind != k.proto.hello_kind || f.channel != 0 || !good:
 		_link_lost(k, {kind = .Handshake, reason = "the peer did not answer with HELLO"})
-	case !_version_match(k.proto.version, h.version):
-		_link_lost(k, {kind = .Version, reason = _version_reason(k.proto.name, k.proto.version, h.version)})
+	case !version_match(k.proto.version, h.version):
+		_link_lost(k, {kind = .Version, reason = version_reason(k.proto.name, k.proto.version, h.version)})
 	case:
 		k.up = true
 		if s := _poll_source(k.set, k.conn_src); s != nil do s.due = 0

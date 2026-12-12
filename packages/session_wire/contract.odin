@@ -96,6 +96,12 @@ Contract :: struct {
 	shape:   Entry(Sess_Rule),
 }
 
+// contract_nothing: a contract that allows nothing (every class omitted, no
+// guests): what an inbound bridge stream gets when its peer has no usable grant.
+contract_nothing :: proc() -> Contract {
+	return {spawn = {omitted = true}, observe = {omitted = true}, act = {omitted = true}, kill = {omitted = true}, shape = {omitted = true}}
+}
+
 Guest_Req :: struct {
 	cls:          Grant_Class,
 	target_own:   bool,
