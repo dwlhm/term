@@ -18,7 +18,7 @@ starts it when nothing runs.
 
 ## Framing and encoding
 
-Wire version **0.19.0** (the session link; the core ↔ holder link stays 0.0.2). 0.18.0 added the WATCH events blocked and idle; 0.19.0 removed CREATE's notify (term types nothing into a session on its own).
+Wire version **0.19.0** (the session link; the core ↔ holder link's HELLO stays 0.0.2, and its WELCOME version 3 adds input credit: the holder reports MSG_INPUT_TAKEN and a core never has more input in flight than the holder's queue holds, so a SEND that does not fit is FAIL Busy, never an OK whose bytes are dropped; a core still takes a WELCOME 2 holder). 0.18.0 added the WATCH events blocked and idle; 0.19.0 removed CREATE's notify (term types nothing into a session on its own).
 A frame is `[kind u8][channel u32][length u32][payload]`, 9-byte header, at
 most 1 MiB of payload. Requests and answers use channel 0. Every integer is
 little-endian. `bool` is one byte (0 or 1). `str` is a `u32` byte length

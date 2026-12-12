@@ -298,7 +298,9 @@ _viewer_input :: proc(e: ^Engine, s: ^Session, a: ^Attach, v: Viewer_Input) {
 // ended).
 @(private = "file")
 _program_input :: proc(e: ^Engine, s: ^Session, bytes: []u8) {
-	if !session_exited(s) do _to_pty(e, s.term.session_id, bytes)
+	// A person's keys that do not fit are not sent: their viewer gets no
+	// answer to carry a refusal, and a stuck program shows on its screen.
+	if !session_exited(s) && input_fits(s, len(bytes)) do _to_pty(e, s.term.session_id, bytes)
 }
 
 // _surface applies a viewer's surface action to the model and tells the

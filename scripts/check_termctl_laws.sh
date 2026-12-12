@@ -1,11 +1,15 @@
 #!/bin/sh
-# check_termctl_laws.sh <termctl>: laws C1 and C2 (Term core Spec v0, tab
-# termctl) with the real binary in a sandbox session dir (AGENTS.md).
+# check_termctl_laws.sh <termctl>: laws C1, C2 and C3 (Term core Spec v0,
+# tab termctl) with the real binary in a sandbox session dir (AGENTS.md).
 #   C1 location transparency: the same verbs through a byte-for-byte peer
 #      socket (scripts/unix_proxy.py standing in for termbridge) give the
 #      same output and exit codes as through core.sock.
 #   C2 non-destructive read: reads leave the screen generation and the text
 #      as they were.
+#   C3 atomic send: a send reaches the program whole or is refused (5): to a
+#      program that does not read, the send that would not fit is Busy, not
+#      an OK whose bytes are dropped; to one that reads, every accepted byte
+#      arrives; two sends at once arrive one after the other.
 ctl=$1
 here=$(cd "$(dirname "$0")" && pwd)
 dir=$(mktemp -d /tmp/tcl.XXXXXX) || exit 1
@@ -47,4 +51,49 @@ same "read" read "$id"
 same "read of no session" read 999999
 same "kill of no session" kill 999999
 same "bad flag" read "$id" --no-such-flag
+# C3: a whole send, or a refusal; never an OK whose bytes are lost.
+CHUNK=65536 # ACT_TEXT_MAX: the most one text send carries
+QUEUE=1048576 # HOLDER_INPUT_BYTES
+chunk=$(head -c $CHUNK /dev/zero | tr '\0' x)
+# Raw mode: in canonical mode the tty itself discards what passes its line
+# limit (MAX_INPUT), as for a person typing at a program that does not
+# read; that is the terminal's rule, not a queue of ours.
+idle=$("$ctl" new -- /bin/sh -c 'stty raw -echo; /bin/sleep 30') && ids="$ids $idle"
+sleep 0.3
+taken=0; code=0; n=0
+while [ $n -lt 24 ]; do # 24 x 64 KiB = 1.5 MiB: more than the queue
+	"$ctl" send "$idle" "$chunk" >/dev/null 2>&1; code=$?
+	[ $code -ne 0 ] && break
+	taken=$((taken + CHUNK)); n=$((n + 1))
+done
+# The tty itself buffers some before the queue (a few KiB): allow one chunk.
+if [ $code -eq 5 ] && [ $taken -le $((QUEUE + CHUNK)) ]; then ok C3 "a program that does not read: refused (5) once $taken bytes wait, never an OK past the queue"; else bad C3 "a program that does not read: last exit $code after $taken bytes"; fi
+
+out="$dir/c3.out"
+want=$((30 * CHUNK))
+reader=$("$ctl" new -- /bin/sh -c "stty raw -echo; head -c $want > '$out'; /bin/sleep 30") && ids="$ids $reader"
+sleep 0.5
+sent=0; n=0
+while [ $n -lt 30 ]; do
+	tries=0
+	until "$ctl" send "$reader" "$chunk" >/dev/null 2>&1; do # Busy: the program has not read enough yet
+		tries=$((tries + 1)); [ $tries -gt 100 ] && break; sleep 0.05
+	done
+	[ $tries -le 100 ] && sent=$((sent + CHUNK))
+	n=$((n + 1))
+done
+i=0; while [ "$(wc -c < "$out" 2>/dev/null | tr -d ' ')" != "$want" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+got=$(wc -c < "$out" | tr -d ' ')
+if [ $sent -eq $want ] && [ "$got" = "$want" ]; then ok C3 "a program that reads: all $want accepted bytes arrive"; else bad C3 "a program that reads: $sent bytes accepted, $got arrived"; fi
+
+out2="$dir/c3b.out"
+half=61440
+pair=$("$ctl" new -- /bin/sh -c "stty raw -echo; head -c $((2 * half)) > '$out2'; /bin/sleep 30") && ids="$ids $pair"
+sleep 0.5
+a=$(head -c $half /dev/zero | tr '\0' a); b=$(head -c $half /dev/zero | tr '\0' b)
+"$ctl" send "$pair" "$a" >/dev/null 2>&1 & pa=$!
+"$ctl" send "$pair" "$b" >/dev/null 2>&1 & pb=$!
+wait $pa; wait $pb
+i=0; while [ "$(wc -c < "$out2" 2>/dev/null | tr -d ' ')" != "$((2 * half))" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+if python3 -I -c 'import re,sys; n=int(sys.argv[2]); d=open(sys.argv[1]).read(); sys.exit(0 if re.fullmatch("a{%d}b{%d}|b{%d}a{%d}" % (n, n, n, n), d) else 1)' "$out2" $half; then ok C3 "two sends at once arrive one after the other"; else bad C3 "two sends at once interleaved or lost bytes"; fi
 exit $fail

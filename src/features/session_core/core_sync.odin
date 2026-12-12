@@ -81,6 +81,7 @@ core_sync_input :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, f: ipc.Stre
 	case:
 		return false
 	}
+	core_engine_input_room(c, s.id)
 	hl.engine_attach_input(&c.engine, a.id, input, c.clock.mono_ns)
 	core_engine_flush(c)
 	return true

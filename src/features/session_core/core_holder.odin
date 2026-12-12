@@ -114,7 +114,37 @@ core_holder_send :: proc(c: ^Core, holder: int, kind: u8, id: u32, parts: ..[]u8
 	h := &c.holders[holder]
 	if h.broken do return
 	if kind == proto.MSG_INPUT && !_holder_input_fits(h, id, parts) do return
-	if !ipc.link_send(&h.link, kind, id, ..parts) do h.broken = true
+	if !ipc.link_send(&h.link, kind, id, ..parts) {
+		h.broken = true
+		return
+	}
+	if kind == proto.MSG_INPUT && h.credits {
+		if s := core_session_find(c, id); s != nil do for p in parts do s.in_flight += len(p)
+	}
+}
+
+// core_welcome_version: whether a holder whose WELCOME has version is taken,
+// and whether it reports input credit. A holder lives through core upgrades,
+// so one from an older build (STREAM_PROTO_LEGACY) keeps its sessions.
+core_welcome_version :: proc(version: u32) -> (taken, credits: bool) {
+	switch version {
+	case proto.STREAM_PROTO_VERSION: return true, true
+	case proto.STREAM_PROTO_LEGACY:  return true, false
+	}
+	return false, false
+}
+
+// core_input_room: the bytes of input s's program can be given now without
+// any being dropped on the way: what the link to its holder takes, and, from
+// a crediting holder, what its input queue has free. A holder from an older
+// build reports no credit: only the link bounds it (its own queue may still
+// drop, as before).
+core_input_room :: proc(c: ^Core, s: ^Core_Session) -> int {
+	if s.holder < 0 || !c.holders[s.holder].used do return 0
+	h := &c.holders[s.holder]
+	room := max(0, CORE_INPUT_BACKLOG_MAX - ipc.link_backlog(&h.link))
+	if h.credits do room = min(room, max(0, proto.HOLDER_INPUT_BYTES - s.in_flight))
+	return room
 }
 
 @(private = "file")
@@ -174,6 +204,9 @@ _holder_frame :: proc(c: ^Core, hi: int, f: ipc.Link_Frame) -> bool {
 	case proto.MSG_PROC_INFO:
 		info := proto.dec_proc_info(&r)
 		if s := core_session_find(c, f.channel); s != nil && r.ok do core_session_proc_info(c, s, info)
+	case proto.MSG_INPUT_TAKEN:
+		n := int(codec.wr_u32(&r))
+		if s := core_session_find(c, f.channel); s != nil && r.ok do s.in_flight = max(0, s.in_flight - n)
 	case proto.MSG_BYE:
 		return false
 	}
@@ -184,8 +217,10 @@ _holder_frame :: proc(c: ^Core, hi: int, f: ipc.Link_Frame) -> bool {
 _holder_welcome :: proc(c: ^Core, hi: int, r: ^codec.Wire_Reader) -> bool {
 	h := &c.holders[hi]
 	wel := proto.dec_welcome(r)
-	if !r.ok || wel.version != proto.STREAM_PROTO_VERSION do return false
+	taken, credits := core_welcome_version(wel.version)
+	if !r.ok || !taken do return false
 	h.welcomed, h.instance, h.current = true, wel.instance, wel.build == c.build
+	h.credits = credits
 	h.poisoned = wel.previous == 2 && wel.crashes >= CORE_POISON_CRASHES
 	h.handover = wel.previous == 1
 	if h.poisoned do fmt.eprintfln("core: %d core crashes in 5 min: screens start empty (tails not replayed)", wel.crashes)

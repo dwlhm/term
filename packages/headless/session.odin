@@ -70,6 +70,7 @@ Session :: struct {
 	name_len:          int,
 	started_unix:      i64, // when its program started (wall clock, s); 0 = not known
 	last_sigint_ns:    i64, // the last interrupt a client sent (signal.odin)
+	input_room:        Maybe(int), // bytes the program's input path takes now (nil = no bound); the embedder sets it
 	settle_due_ns:     i64,  // FM-2 SettleToPrompt deadline (S-L1); 0 = none
 }
 

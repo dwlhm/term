@@ -10,6 +10,7 @@ import "core:sys/posix"
 import "core:testing"
 import "core:thread"
 import "core:time"
+import core ".."
 import proto "../../../../packages/session_wire"
 import rt "../../session_runtime"
 import ipc "../../../../packages/ipc"
@@ -148,4 +149,16 @@ _dial_holder :: proc(t: ^testing.T, tiers: ^Tiers) -> (up: bool) {
 		for ev in ipc.link_next(&l) do if _, is_up := ev.(ipc.Link_Up); is_up do up = true
 	}
 	return
+}
+
+// Input credit: a holder from an older build (WELCOME 2) is still taken, so
+// its sessions live through the core upgrade; it reports no credit.
+@(test)
+test_a_legacy_holder_is_taken_without_credit :: proc(t: ^testing.T) {
+	taken, credits := core.core_welcome_version(proto.STREAM_PROTO_VERSION)
+	testing.expect(t, taken && credits, "the current WELCOME takes credit")
+	taken, credits = core.core_welcome_version(proto.STREAM_PROTO_LEGACY)
+	testing.expect(t, taken && !credits, "a legacy holder is taken, without credit")
+	taken, _ = core.core_welcome_version(proto.STREAM_PROTO_VERSION + 1)
+	testing.expect(t, !taken, "an unknown WELCOME is not")
 }

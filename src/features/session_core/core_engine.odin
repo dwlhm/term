@@ -53,10 +53,17 @@ core_engine_request :: proc(c: ^Core, req: ^ipc.Request) -> bool {
 		return false
 	}
 	if !ok do return true // answered Bad_Request by ipc.request_decode
+	core_engine_input_room(c, hl.request_session(r))
 	t := hl.engine_request(&c.engine, core_client_of(c, req.peer), r, c.clock.mono_ns)
 	_keep(c, t, req^)
 	core_engine_flush(c)
 	return true
+}
+
+// core_engine_input_room tells the engine how much input session id's
+// program can be given now (core_input_room), just before it decides.
+core_engine_input_room :: proc(c: ^Core, id: u32) {
+	if s := core_session_find(c, id); s != nil do hl.engine_set_input_room(&c.engine, id, core_input_room(c, s))
 }
 
 // _decode reads req's body as a T into r (false: it did not decode, and req

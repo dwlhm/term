@@ -33,6 +33,9 @@ _core_up :: proc(h: ^Holder, now: i64) {
 		return
 	}
 	h.core_state = .Linked
+	// What left the input queues was the last core's to count; this one
+	// starts from what it sends.
+	for &sess in h.sessions do sess.taken = 0
 	_supervisor_linked(&h.sup)
 	_send_welcome(h)
 	h.previous = PREVIOUS_CRASH // until the core says GOODBYE

@@ -26,6 +26,11 @@ MSG_SPAWN_FAILED :: u8(44) // reason text
 MSG_EXITED       :: u8(45) // Exit_Msg
 MSG_BYE          :: u8(46) // channel 0: last frame before the holder lets go
 MSG_PROC_INFO    :: u8(47) // Proc_Info_Msg
+MSG_INPUT_TAKEN  :: u8(48) // u32 bytes that left the input queue (written, or dropped once nobody reads the tty) since the last report; a holder whose WELCOME is 3 or later sends it
+
+// HOLDER_INPUT_BYTES: what a holder's input queue holds per session; a
+// core that hears MSG_INPUT_TAKEN never has more than this in flight.
+HOLDER_INPUT_BYTES :: 1 << 20
 
 // viewer/cli → core, channel 0. On the wire every channel 0 frame starts
 // with u32 req (packages/ipc adds and strips it); the layouts below follow it.

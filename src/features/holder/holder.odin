@@ -31,7 +31,6 @@ import ipc "../../../packages/ipc"
 
 HOLDER_MAX_SESSIONS :: 256
 HOLDER_TAIL_BYTES   :: 1 << 20
-HOLDER_INPUT_BYTES  :: 1 << 20
 HOLDER_BACKLOG      :: 8 << 20 // queued for the core before PTY reads pause
 HOLDER_CTL_CAP      :: HOLDER_BACKLOG + (1 << 20)
 HOLDER_EXIT_FLOW_MS :: 200
@@ -54,6 +53,7 @@ Session :: struct {
 	size:          proto.Size_Msg,
 	tail:          byte_ring.Byte_Ring, // last HOLDER_TAIL_BYTES of output, overwrite-oldest
 	input:         byte_ring.Byte_Ring, // bytes for the program, written on POLLOUT
+	taken:         int, // bytes that left input since the core last heard (MSG_INPUT_TAKEN)
 	eof:           bool, // reader done (0/EIO): the master is no longer polled
 	reaped:        bool,
 	exit_final:    bool, // EXITED may be reported

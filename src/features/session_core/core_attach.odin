@@ -155,6 +155,7 @@ core_attach_input :: proc(c: ^Core, f: ipc.Stream_Input) {
 	case:
 		return
 	}
+	core_engine_input_room(c, s.id)
 	hl.engine_attach_input(&c.engine, a.id, input, c.clock.mono_ns)
 	core_engine_flush(c)
 }

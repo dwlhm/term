@@ -20,7 +20,7 @@ app_cli_session_send :: proc(args: []string) -> int {
 	opts, ok := app_cli_parse_send(args)
 	if !ok {
 		fmt.eprintln(opts.err_msg)
-		return EXIT_ERROR
+		return EXIT_USAGE
 	}
 
 	c: plat_ipc.Client

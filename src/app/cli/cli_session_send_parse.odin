@@ -45,6 +45,12 @@ app_cli_parse_send :: proc(
 		opts.err_msg = "send what? text, --key, --paste, --click..."
 		return opts, false
 	}
+	for item in opts.items {
+		if (item.kind == .Text || item.kind == .Raw) && len(item.text) > proto.ACT_TEXT_MAX {
+			opts.err_msg = fmt.tprintf("one text or --raw item is at most %d KiB (%d bytes given): send it in parts", proto.ACT_TEXT_MAX / 1024, len(item.text))
+			return opts, false
+		}
+	}
 	return opts, true
 }
 

@@ -3,8 +3,10 @@ package session_wire
 // Term's two protocols on packages/ipc, as Protocol values (IPC spec 7.3,
 // 7.10), built from the message kinds of this package (msg*.odin).
 //
-// Both links keep term's HELLO = 10 and FAIL = 84. The holder link stays
-// 0.0.2 byte for byte, since a holder lives through upgrades. The session
+// Both links keep term's HELLO = 10 and FAIL = 84. The holder link's HELLO
+// stays 0.0.2 byte for byte (P33), since a holder lives through upgrades and
+// one from an older build must still take a new core. What it can do is
+// told by WELCOME's version instead (STREAM_PROTO_VERSION). The session
 // link is 0.19.0: every channel 0 frame starts with u32 req; an attach takes
 // state-sync frames or a read-only raw stream (no PTY bytes to parse, no
 // typing as bytes); detaching is a CLOSE on the attach channel.
@@ -21,7 +23,12 @@ HISTORY_VERSION :: codec.Version{0, 1, 0}
 SESSION_IDLE_MS      :: 60_000
 SESSION_KEEPALIVE_MS :: 20_000
 
-STREAM_PROTO_VERSION :: 2 // WELCOME's version on the holder link (HOLDER_VERSION packed)
+// STREAM_PROTO_VERSION: WELCOME's version on the holder link. 3 added
+// MSG_INPUT_TAKEN (input credit). A core also takes STREAM_PROTO_LEGACY: a
+// holder lives through core upgrades, so one from an older build keeps its
+// sessions; it reports no credit, and its input is bounded as before.
+STREAM_PROTO_VERSION :: 3
+STREAM_PROTO_LEGACY  :: 2
 
 // RETIRED_KINDS: channel 0 kinds of messages taken out of the session link,
 // never given to another message (an old client must get FAIL, not a

@@ -28,6 +28,7 @@ long=$("$ctl" new -- /bin/sleep 30) || { echo "C4: cannot start a session"; exit
 ids="$long"
 expect 0 "success: read a running session" "$ctl" read "$long"
 expect 2 "bad arguments" "$ctl" read "$long" --no-such-flag
+expect 2 "bad arguments: send of nothing" "$ctl" send "$long"
 expect 1 "the operation failed: kill a session that is not there" "$ctl" kill 999999
 expect 3 "timeout: --until prompt on a program that never prompts" "$ctl" read "$long" --until prompt -t 0.5
 short=$("$ctl" new -- /bin/sh -c '/bin/sleep 0.5') && ids="$ids $short"

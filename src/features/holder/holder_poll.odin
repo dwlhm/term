@@ -75,7 +75,7 @@ _session_ready :: proc(data: rawptr, ev: ipc.Fd_Event) {
 	if !s.used || s.eof do return
 	switch ev {
 	case .Readable: _session_drain(s.holder, s, _now())
-	case .Writable: _session_write(s)
+	case .Writable: _session_write(s.holder, s)
 	case .Ended:
 		// Hung up, maybe with output left: the Poll_Set forgot the master, so it
 		// is watched again until a read reaches EOF.

@@ -31,6 +31,7 @@ Core_Holder :: struct {
 	current:  bool, // our build: new sessions go here
 	poisoned: bool, // its tails keep crashing cores: rebuild screens without them
 	handover: bool, // the last core left on purpose: tails are unanswered output
+	credits:  bool, // it reports what left its input queues (WELCOME 3: MSG_INPUT_TAKEN)
 	instance: u64,
 	link:     ipc.Link,
 	broken:   bool, // a control frame did not fit: dropped after this round
@@ -66,6 +67,7 @@ Core_Session :: struct {
 	id:                u32,
 	holder:            int,
 	row_hash:          u64,
+	in_flight:         int, // input sent to a crediting holder and not yet reported taken
 	sess:              ^hl.Session, // its terminal, process and command (packages/headless)
 	link:              Core_Link,
 	attaches:          [CORE_MAX_ATTACH]Core_Attach,

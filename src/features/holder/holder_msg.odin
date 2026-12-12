@@ -14,7 +14,7 @@ import codec "../../../packages/ipc/codec"
 _core_message :: proc(h: ^Holder, f: ipc.Link_Frame, now: i64) -> bool {
 	switch f.kind {
 	case proto.MSG_SPAWN:      return _on_spawn(h, f)
-	case proto.MSG_INPUT:      if s := _session_find(h, f.channel); s != nil do _session_input(s, f.body)
+	case proto.MSG_INPUT:      if s := _session_find(h, f.channel); s != nil do _session_input(h, s, f.body)
 	case proto.MSG_RESIZE:     return _on_resize(h, f)
 	case proto.MSG_SIGNAL:     return _on_signal(h, f)
 	case proto.MSG_RELEASE:    if s := _session_find(h, f.channel); s != nil do _session_forget(h, s)

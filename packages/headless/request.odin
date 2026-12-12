@@ -198,12 +198,20 @@ _input_fail :: proc(e: ^Engine, s: ^Session, from: Client_Id) -> Maybe(Result) {
 	return nil
 }
 
+// _room_fail: why n bytes of input do not fit s now, or nil.
+@(private)
+_room_fail :: proc(e: ^Engine, s: ^Session, n: int) -> Maybe(Result) {
+	if input_fits(s, n) do return nil
+	return Result(_fail(e, .Busy, INPUT_NO_ROOM, n, s.input_room.? or_else 0))
+}
+
 // SESSION_EXITED: why a session whose program ended takes no input or lease.
 SESSION_EXITED :: "session has exited"
 
 @(private = "file")
 _send :: proc(e: ^Engine, s: ^Session, from: Client_Id, bytes: []u8) -> Result {
 	if f, refused := _input_fail(e, s, from).?; refused do return f
+	if f, full := _room_fail(e, s, len(bytes)).?; full do return f
 	_type(e, s, bytes)
 	return Done{}
 }
@@ -247,6 +255,9 @@ _lease :: proc(e: ^Engine, s: ^Session, from: Client_Id, m: proto.Lease_Request)
 
 @(private = "file")
 _lease_release :: proc(e: ^Engine, s: ^Session, from: Client_Id, flush: bool) -> Result {
+	if lease_held(s) && s.lease.owner == from && flush {
+		if f, full := _room_fail(e, s, len(s.lease.held)).?; full do return f // the lease stays: release again once it fits
+	}
 	clear(&e.input)
 	if err := lease_release(s, from, flush, &e.input); err != .None do return _lease_error(e, err)
 	_to_pty(e, s.term.session_id, e.input[:])

@@ -136,15 +136,19 @@ api_settle :: proc(c: ^ipc.Client, id: u32, since: u64, quiet_ms, timeout_ms: u3
 	return res, {}
 }
 
-// api_act_batch executes an atomic batch of input actions (keys, text, clicks). Returns the screen gen.
+// api_act_batch executes an atomic batch of input actions (keys, text,
+// clicks) and returns the screen generation the input went in at. A batch
+// that does not fit one request is refused here, never sent cut.
 api_act_batch :: proc(c: ^ipc.Client, id: u32, items: []proto.Act_Batch_Item, timeout := DEFAULT_TIMEOUT) -> (gen: u64, err: ipc.Error) {
-	buf: [16 * 1024]u8
-	w := codec.wire_writer(buf[:])
+	buf := make([]u8, ipc.STREAM_MAX_PAYLOAD, context.temp_allocator)
+	w := codec.wire_writer(buf)
 	proto.enc_act_batch(&w, id, items)
+	if !w.ok do return 0, {kind = .Failed, code = u8(proto.Fail_Code.Bad_Request), reason = "the input does not fit one request"}
 	a, call_err := ipc.client_call(c, proto.MSG_ACT, codec.wire_bytes_written(&w), {timeout = timeout})
 	if call_err.kind != .None do return 0, call_err
 
-	r := codec.wire_reader(a.body)
+	r := codec.wire_reader(a.body) // the core's answer: u32 session, u64 input gen
+	_ = codec.wr_u32(&r)
 	gen = codec.wr_u64(&r)
 	return gen, {}
 }

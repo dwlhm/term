@@ -58,7 +58,7 @@ _session_spawn :: proc(h: ^Holder, id: u32, m: ^proto.Spawn_Msg) -> (s: ^Session
 		tailed       = h.core_state == .Linked,
 	}
 	s.tail.buf = make([]u8, HOLDER_TAIL_BYTES)
-	s.input.buf = make([]u8, HOLDER_INPUT_BYTES)
+	s.input.buf = make([]u8, proto.HOLDER_INPUT_BYTES)
 	h.live[h.count] = u16(index)
 	h.count += 1
 	s.holder = h
@@ -150,29 +150,42 @@ _session_drain :: proc(h: ^Holder, s: ^Session, now: i64) {
 	_session_check_exit(h, s, now)
 }
 
-_session_write :: proc(s: ^Session) {
+_session_write :: proc(h: ^Holder, s: ^Session) {
+	defer _session_report_taken(h, s)
 	for s.input.len > 0 {
 		run := byte_ring.ring_front(&s.input)
 		n := posix.write(posix.FD(s.master), raw_data(run), uint(len(run)))
 		if n > 0 {
 			byte_ring.ring_consume(&s.input, int(n))
+			s.taken += int(n)
 			continue
 		}
 		if n < 0 && posix.errno() == .EINTR do continue
 		if n < 0 && posix.errno() == .EAGAIN do return
+		s.taken += s.input.len
 		byte_ring.ring_clear(&s.input) // EIO: nobody reads the tty any more
 		return
 	}
 }
 
+// _session_report_taken tells the core what left s's input queue, so it
+// may send that much more (MSG_INPUT_TAKEN).
+_session_report_taken :: proc(h: ^Holder, s: ^Session) {
+	if s.taken == 0 || h.core_state != .Linked do return
+	b: [4]u8
+	w := codec.wire_writer(b[:])
+	codec.ww_u32(&w, u32(s.taken))
+	if _core_send(h, proto.MSG_INPUT_TAKEN, s.id, codec.wire_bytes_written(&w)) do s.taken = 0
+}
+
 // _session_input queues bytes for the program; a full queue drops them.
-_session_input :: proc(s: ^Session, data: []u8) {
+_session_input :: proc(h: ^Holder, s: ^Session, data: []u8) {
 	if s.eof do return
 	if !byte_ring.ring_push(&s.input, data) {
 		fmt.eprintfln("holder: session %d input queue full, dropped %d bytes", s.id, len(data))
 		return
 	}
-	_session_write(s)
+	_session_write(h, s)
 }
 
 // _session_check_exit makes the exit reportable once output is drained, or
