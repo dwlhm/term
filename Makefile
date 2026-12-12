@@ -50,7 +50,7 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all headless termd termctl termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-contrib test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-laws check-bridge-stream check-termbridge-link check-termbridge-pair check-termbridge-docker check-termd-owner-only linux-check test-decimal
+.PHONY: all headless termd termctl termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-contrib test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge formal-session laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-laws check-bridge-stream check-termbridge-link check-termbridge-pair check-termbridge-docker check-termd-owner-only linux-check test-decimal
 
 all: term harness-features harness-render-terminal harness-composer
 
@@ -506,6 +506,12 @@ formal-headless:
 # termbridge pairing SAS: commit-reveal leaves a man in the middle one guess (formal/README.md).
 formal-termbridge:
 	python3 -I formal/termbridge/sas.py
+
+# Guest confinement C1 with TLC (formal/README.md). Needs tlc on PATH: the
+# ~/.dotfiles#policy devshell (nix develop ~/.dotfiles#policy --command make formal-session).
+formal-session:
+	@command -v tlc >/dev/null || { echo "make formal-session: tlc not found on PATH (nix develop ~/.dotfiles#policy)"; exit 1; }
+	sh formal/session/check.sh
 
 check: $(LUA_LIB)
 	$(CARGO) clippy --locked --workspace --all-targets -- -D warnings
