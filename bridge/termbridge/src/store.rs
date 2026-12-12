@@ -80,6 +80,14 @@ impl Store {
         Store { bridge }
     }
 
+    /// The bridge dir, made (0700) if absent and checked: where pairing's
+    /// rendezvous socket lives, beside the keys, so `pair-accept` under ssh
+    /// finds `pair-wait` in a terminal whatever their TMPDIRs.
+    pub fn dir(&self) -> Result<&Path, StoreError> {
+        ensure_dir(&self.bridge)?;
+        Ok(&self.bridge)
+    }
+
     fn peers(&self) -> PathBuf {
         self.bridge.join(PEERS_DIR)
     }

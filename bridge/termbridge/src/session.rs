@@ -106,9 +106,9 @@ pub enum ClaimError {
 impl std::fmt::Display for ClaimError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ClaimError::Busy => {
-                f.write_str("a link to this peer is up already in this session dir")
-            }
+            ClaimError::Busy => f.write_str(
+                "another termbridge holds this name here already (a link, or a pair-wait)",
+            ),
             ClaimError::Other(e) => f.write_str(e),
         }
     }
@@ -118,7 +118,13 @@ impl std::fmt::Display for ClaimError {
 pub fn lock(session: &Path, name: &str) -> Result<PeerLock, ClaimError> {
     let peers = session.join(PEERS_DIR);
     ensure_private_dir(&peers).map_err(ClaimError::Other)?;
-    let socket = peers.join(format!("{name}{SOCKET_SUFFIX}"));
+    lock_at(&peers, name)
+}
+
+/// Takes the lock `<dir>/<stem>.lock` for the socket `<dir>/<stem>.sock`;
+/// dir must already be a private directory of this user.
+pub fn lock_at(dir: &Path, stem: &str) -> Result<PeerLock, ClaimError> {
+    let socket = dir.join(format!("{stem}{SOCKET_SUFFIX}"));
     let len = socket.as_os_str().len();
     if len + 1 > SUN_PATH {
         return Err(ClaimError::Other(format!(
@@ -127,7 +133,7 @@ pub fn lock(session: &Path, name: &str) -> Result<PeerLock, ClaimError> {
             SUN_PATH - 1
         )));
     }
-    let lock_path = peers.join(format!("{name}{LOCK_SUFFIX}"));
+    let lock_path = dir.join(format!("{stem}{LOCK_SUFFIX}"));
     let lock = OpenOptions::new()
         .create(true)
         .truncate(false)
