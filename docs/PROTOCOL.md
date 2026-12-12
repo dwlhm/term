@@ -101,8 +101,8 @@ durations, guests and local-only each only shrink); a NARROW that would widen an
 who the connection acts as from then on (what it creates is that
 principal's): only a connection that still has the local grant may name one,
 so it is named once; it is ≤ 64 bytes of text without control characters
-and never `local` (else 3). A transport names it before handing the
-connection to an adapter (see Transports). `remote=true` marks an inbound
+and never `local` (else 3). `termd bridge-stream` names its peer before
+the first frame of that peer's client (see Bridge stream). `remote=true` marks an inbound
 bridge: it turns a Local connection Remote for good (one way only — a later
 `remote=false` fails 9; so does `remote=true` from a connection that has
 registered a guest still alive, which would stay Local), and an expiry with
@@ -398,67 +398,25 @@ in `codec_auto.odin`.
   attributes. fg 7 / bg 0 are also the defaults: the snapshot does not tell
   them apart (the grid and state sync do: a palette colour there). A snapshot that does not fit in one frame drops history first.
 
-## Transports: the adapter's control channel
+## SSH guest: a session link over a pipe
 
-A term program that runs `term.transport` (docs/PROGRAM.md) starts an
-adapter, a process of any language that bridges a protocol (iroh, ssh, a
-socket), with a control socket as its **fd 3** (stdin is /dev/null, stdout
-goes to the program's stderr). It is framed like the session link —
-`[kind u8][channel u32 = 0][len u32][payload]` — and the adapter never
-speaks the session link on it:
-
-| kind | way | payload |
-|---|---|---|
-| 16 `HELLO` | term → adapter, first | u32 control version (1) · u32 session link version (major<<16 \| minor<<8 \| patch) |
-| 17 `OPEN` | adapter → term | u32 id (the adapter's, for one party) · str claim (≤ 4096 bytes, opaque to term) |
-| 18 `CHANNEL` | term → adapter, with an fd | u32 id · bool control · bool create |
-| 19 `REFUSE` | term → adapter | u32 id · str reason |
-
-`CHANNEL` comes as kind 255 whose payload is `[18]` + body, with one fd
-(SCM_RIGHTS; the n-th such frame owns the n-th fd received). The fd is a
-session link **past HELLO**, non-blocking, narrowed to the party's grant
-and acting as its principal (`NARROW` above): the adapter carries the
-party's frames on it as they are, or speaks it itself. The core holds it to
-that grant whatever comes; `control` false means the adapter need not take
-input at all. The link idles out like any client (send something every
-20 s). Unknown kinds are ignored.
-
-Up to 32 `OPEN`s may wait for an answer; the next is refused at once. An
-`OPEN` with an id that still waits, a malformed frame, an fd from the
-adapter or a frame on another channel breaks the channel: the adapter is
-stopped. It is stopped with its whole process group (SIGTERM, then SIGKILL
-after 1 s) when the program lets it go, so every channel it was handed
-closes with it.
-
-## Stdio transport: a session link over any pipe
-
-`term transport stdio --principal <name> [--mode observe|control]
-[--create] [--session <id>]… [--expires <s>]` connects to the core, narrows
-its connection to that grant and principal (`NARROW` above), writes one line
-to stdout, then carries bytes between its stdin/stdout and that connection
-until either side ends:
+`termctl guest <g>` (docs/CLI.md), run as an ssh forced command, narrows its
+connection to the owner's grant `<g>.lua` as principal `<g>` (`NARROW`
+above), writes one line to stdout, then carries bytes between its
+stdin/stdout and that connection until either side ends:
 
 ```
 term-stdio 1 <session link version, e.g. 0.19.0> <observe|control>\n
 ```
 
 After the line, the pipe *is* the session link past HELLO: send frames with
-`u32 req` as usual, starting at any `req`. Whoever runs the command picks the
-grant, so the party at the other end cannot: over ssh, one forced command per
-key in `authorized_keys`:
-
-```
-command="term transport stdio --principal ssh:laptop --mode control --create",no-pty ssh-ed25519 AAAA… laptop
-```
-
-Use `ssh -T` (no pty: a pty would rewrite the bytes). Exit codes: 0 the pipe
-or the core ended, 1 bad flags or principal (or no core could be started), 5
-the grant was refused.
+`u32 req` as usual, starting at any `req`. Use `ssh -T` (no pty: a pty would
+rewrite the bytes).
 
 ## Bridge stream: one inbound stream of a linked peer
 
 `termd bridge-stream <nama>` serves one stream that termbridge carries in
-from peer `<nama>`, on its stdin and stdout. Unlike the stdio transport, the
+from peer `<nama>`, on its stdin and stdout. Unlike the SSH guest's pipe, the
 peer's client speaks the whole session link, HELLO first, and termd answers
 that HELLO the way the core does: a version the core would refuse gets HELLO
 then `FAIL` 6, a role it would refuse `FAIL` 3, a full core, or one that already serves its 8 Remote
@@ -484,7 +442,7 @@ The helper:
 
 - creates `<dir>/core.sock` once it reaches the other machine: a unix socket
   where each connection is a whole session link to it, HELLO included (so a
-  helper whose far end is past HELLO, like `term transport stdio`, answers
+  helper whose far end is past HELLO, like the SSH guest, answers
   HELLO itself with the version of the preamble);
 - gets the user's terminal as stdin (a password or host-key prompt) and
   stderr for stdout and stderr: it prints nothing else;

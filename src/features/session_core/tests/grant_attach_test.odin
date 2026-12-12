@@ -80,7 +80,7 @@ test_a_created_session_stays_attached_without_observe :: proc(t: ^testing.T) {
 	b: [4096]u8
 	cli_send(&conn, proto.MSG_NARROW, narrow_body(b[:], true, true, false, nil, principal = "ssh:laptop"))
 	f, ok := cli_answer(&conn, proto.MSG_OK, 3000)
-	if !testing.expect(t, ok && f.kind == proto.MSG_OK, "narrowed like `transport stdio --create`") do return
+	if !testing.expect(t, ok && f.kind == proto.MSG_OK, "narrowed with create allowed") do return
 	s: [256]u8
 	w := codec.wire_writer(s[:])
 	spec: proto.Spawn_Msg

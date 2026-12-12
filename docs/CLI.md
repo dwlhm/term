@@ -51,9 +51,9 @@ Interacting with another session uses non-invasive reading and atomic sending:
   It loads the owner's file `<g>.lua`, narrows its own core connection once as principal `<g>` and
   bridges stdin/stdout to the core — with no OS auth (the TTY is the guest's) and no new core. The
   name comes from argv, never from `SSH_ORIGINAL_COMMAND`. The far end speaks the same pipe protocol
-  as [`term transport stdio`](PROTOCOL.md#stdio-transport-a-session-link-over-any-pipe): a
+  in [PROTOCOL.md](PROTOCOL.md#ssh-guest-a-session-link-over-a-pipe): a
   `term-stdio 1 <link version> <observe|control>` preamble, then session-link frames. The guest runs
-  `ssh -T owner@host` (the forced command) and speaks frames on that pipe with a `term transport`-compatible
+  `ssh -T owner@host` (the forced command) and speaks frames on that pipe with a session-link
   client; term-contrib `clients/sync_tty.py` renders such a link when the client has handed it a
   socket. Exits 0 pipe/core ended · 1 grant or core missing · 2 bad argument or broken grant ·
   5 forbidden or expired. All decisions appear in `termd grant log`.
@@ -61,9 +61,9 @@ Interacting with another session uses non-invasive reading and atomic sending:
 - `termd bridge-stream <nama>` is what termbridge runs for each inbound stream of peer `<nama>`: stdin/stdout carry that stream, a whole session link starting with HELLO. The stream acts as principal `<nama>`, Remote, under `grants/<nama>.lua`; with no usable grant (none, broken or expired) every request is Forbidden. See [PROTOCOL.md](PROTOCOL.md#bridge-stream-one-inbound-stream-of-a-linked-peer). Exit codes: 0 the stream or the core ended, 1 no HELLO in time or no core, 2 bad name, 5 HELLO refused.
 - `term client attach ssh:server <id> [--tty]` shows a session of another machine in a window of
   its own, or with `--tty` in this terminal through `termctl attach` (term installed there,
-  a `term transport stdio` forced command in its `authorized_keys`); `term client connect ssh:server`
+  a `termctl guest` forced command in its `authorized_keys`); `term client connect ssh:server`
   gives a shell where every `termctl` command reaches it. The ssh helper is `term-adapter-ssh` from
-  [term-contrib](https://github.com/dwlhm/term-contrib); see `docs/PROTOCOL.md` ("Stdio transport",
+  [term-contrib](https://github.com/dwlhm/term-contrib); see `docs/PROTOCOL.md` ("SSH guest",
   "Remote helpers").
 
 Every program in a session gets `TERM_SESSION_ID=<id>`; `observe` and `read`

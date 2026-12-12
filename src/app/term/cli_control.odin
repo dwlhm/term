@@ -1,8 +1,8 @@
 package term
 
 // `term <verb>`: the commands of the GUI binary (docs/SPEC.md §5). Window
-// verbs talk to the running Term.app over ctl.sock; `client` and
-// `transport` stay here until termbridge takes them (docs/SPEC.md §6).
+// verbs talk to the running Term.app over ctl.sock; `client connect` stays
+// here until termbridge takes it (docs/SPEC.md §6).
 // Exit codes: 0 ok · 1 error · 2 bad usage or no core.
 
 import "core:fmt"
@@ -10,7 +10,7 @@ import "core:strings"
 
 import cli "../cli"
 
-TERM_USAGE :: "usage: term [options] | attach <id|name> | <view|group|tab|pane> … | client attach|connect … | transport stdio … (term --help)"
+TERM_USAGE :: "usage: term [options] | attach <id|name> | <view|group|tab|pane> … | client attach|connect … (term --help)"
 
 // WINDOW_VERBS: the verbs that drive the window of Term.app, for help and usage.
 WINDOW_VERBS := [?]cli.Verb_Help{
@@ -34,7 +34,6 @@ app_run_control_cli :: proc(args: []string) -> (handled: bool, exit_code: int) {
 	switch verb {
 	case "--help", "-h", "help": return true, app_cli_help(rest)
 	case "client":               return true, app_cli_client(rest)
-	case "transport":            return true, cli.app_cli_transport(rest)
 	case "attach", "view", "group", "tab", "pane":
 		if len(rest) > 0 && cli.is_help(rest[0]) do return true, app_cli_help({verb})
 	}
@@ -75,8 +74,7 @@ app_cli_help :: proc(args: []string) -> int {
 	fmt.println("term — GPU terminal emulator with persistent sessions\n")
 	fmt.println("  term [options]                     open a window (or focus the running one)")
 	for v in WINDOW_VERBS do fmt.printfln("  term %-29s %s", v.name, v.summary)
-	fmt.println("  term client attach|connect …       sessions of another machine, in a window or this terminal")
-	fmt.println("  term transport stdio …             session link on stdin/stdout (ssh forced command)\n")
+	fmt.println("  term client attach|connect …       sessions of another machine, in a window or this terminal\n")
 	fmt.println("Client & daemon CLIs:")
 	fmt.println("  termctl --help                     drive sessions, attach this terminal, run programs, studio, skill")
 	fmt.println("  termd --help                       owner daemon control (status, stop, grant, kick)")

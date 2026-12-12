@@ -135,10 +135,6 @@ visit_kinds :: proc(v: ^Visit) {
 	_visit(v, "client_row", _client_row, proto.enc_client_row, proto.dec_client_row)
 	_visit(v, "client_detach", _client_detach, proto.enc_client_detach, proto.dec_client_detach)
 
-	_visit(v, "transport_hello", _transport_hello, proto.enc_transport_hello, proto.dec_transport_hello)
-	_visit(v, "transport_open", _transport_open, proto.enc_transport_open, proto.dec_transport_open)
-	_visit(v, "transport_channel", _transport_channel, proto.enc_transport_channel, proto.dec_transport_channel)
-	_visit(v, "transport_refuse", _transport_refuse, proto.enc_transport_refuse, proto.dec_transport_refuse)
 
 	_visit(v, "pair_start_req", _pair_start_req, proto.enc_pair_start_req, proto.dec_pair_start_req)
 	_visit(v, "pair_code", _pair_code, proto.enc_pair_code, proto.dec_pair_code)
@@ -547,18 +543,6 @@ _client_row :: proc(g: ^Gen) -> (m: proto.Client_Row) {
 
 @(private = "file")
 _client_detach :: proc(g: ^Gen) -> proto.Client_Detach_Request { return {client = _int(g, u32), session = _int(g, u32)} }
-
-@(private = "file")
-_transport_hello :: proc(g: ^Gen) -> proto.Transport_Hello { return {version = _int(g, u32), link = _int(g, u32)} }
-
-@(private = "file")
-_transport_open :: proc(g: ^Gen) -> proto.Transport_Open { return {id = _int(g, u32), claim = _str(g, proto.TRANSPORT_CLAIM_MAX)} }
-
-@(private = "file")
-_transport_channel :: proc(g: ^Gen) -> proto.Transport_Channel { return {id = _int(g, u32), control = _bool(g), create = _bool(g)} }
-
-@(private = "file")
-_transport_refuse :: proc(g: ^Gen) -> proto.Transport_Refuse { return {id = _int(g, u32), reason = _str(g)} }
 
 @(private = "file")
 _pair_start_req :: proc(g: ^Gen) -> proto.Pair_Start_Request { return {session = _int(g, u32), name = _str(g, proto.PAIR_NAME_MAX)} }

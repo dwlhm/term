@@ -308,7 +308,7 @@ Tabel berikut memetakan posisi kode saat ini terhadap kontrak target di atas:
 | `termctl view`, `group`, `tab`, `pane` | `src/app/term/cli_agent.odin`, `cli_agent_view.odin`, `cli_agent_pane.odin` | **Pindah ke `term`** (`ctl.sock` lokal) |
 | `termctl guest <g>` | `src/app/term/cli_guest.odin`, `cli_guest_bridge.odin` | **Digantikan oleh `termbridge accept`** |
 | `termctl guest <g> --layout` & `control_ops_guest.odin` | `src/app/term/cli_guest_layout.odin`, `control_ops_guest.odin` | **Dihapus** (`ctl.sock` strictly local) |
-| `term transport stdio` | `src/app/term/cli_transport.odin` | **Digantikan oleh `termbridge accept` / `link`** |
+| `term transport stdio`, `term.transport` (Lua) dan ops `p:adapter`/`p:admit`/`p:refuse` | `src/app/cli/cli_transport.odin`, `src/features/program/` | **Digantikan oleh `termbridge accept` / `link`**; dihapus di R10a (`termd bridge-stream` dan SSH `termctl guest` berbagi `cli_link_bridge.odin`) |
 | `term client connect <scheme>:<target>` | `src/app/term/cli_client_remote.odin` | **Digantikan oleh `termbridge link` + `termctl --peer`** |
 | `term client attach <id> --tty` | `src/app/term/cli_client.odin` | **Pindah ke `termctl attach <id>`** (+ `termctl new -it`); selesai di `c4375c1` |
 | `term client attach <id>` (GUI) | `src/app/term/cli_client.odin` | **Menjadi `term attach <id> [--peer <nama>]`**; selesai di `c4375c1` |

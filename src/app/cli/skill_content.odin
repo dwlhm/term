@@ -49,9 +49,9 @@ TERM_SKILL_CONTENT: string : (
 	"- Exit codes: 0 ok · 1 error or failed request · 2 bad args or no core · " +
 	"3 timeout · 4 early exit · 5 rejected (also: your grant does not allow it).\n" +
 	"- Parties on another machine (term installed there) come in through a " +
-	"transport\n" +
-	"  program (`term.transport` in Lua) with a grant of their own; `termd " +
-	"grant ls`\n" +
+	"termbridge\n" +
+	"  link (`termctl --peer <name>`), each under its grant `grants/<name>.lua`; " +
+	"`termd grant ls`\n" +
 	"  shows who is connected (principal, mode) and `termd kick <client>` drops one.\n" +
 	"  Named grants are owner-owned `term.contract{}` Lua files in\n" +
 	"  `$XDG_CONFIG_HOME/term/grants` (default `~/.config/term/grants`):\n" +

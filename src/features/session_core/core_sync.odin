@@ -20,8 +20,8 @@ CORE_SYNC_CAPS :: ss.Caps{.State_Sync, .Semantic_Input, .Images, .Image_Shm, .Su
 // core_sync_grant: the caps an ATTACH asking for want gets: state sync, or
 // else a read-only raw stream of the program's bytes (Q4); empty = neither
 // was asked for, and the attach is refused. Image_Shm (pixels as fds) only
-// for a connection that takes fds: a Viewer's (session_open); one handed to
-// an adapter or carried over a pipe (term transport stdio) gets pixels in
+// for a connection that takes fds: a Viewer's (session_open); one carried
+// over a pipe (termd bridge-stream, termctl guest over SSH) gets pixels in
 // frames.
 core_sync_grant :: proc(want: u64, takes_fds: bool) -> ss.Caps {
 	asked := transmute(ss.Caps)want

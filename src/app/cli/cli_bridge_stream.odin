@@ -93,7 +93,7 @@ app_cli_bridge_stream :: proc(args: []string) -> int {
 	}
 	contract, why := bridge_stream_contract(name)
 	if why != "" do fmt.eprintfln("termd bridge-stream %s: %s: every request is Forbidden", name, why)
-	fd, err := transport_narrow({contract = contract, principal = name, remote = true}, true)
+	fd, err := link_narrow({contract = contract, principal = name, remote = true}, true)
 	#partial switch err.kind {
 	case .None:
 	case .Busy:    return _bridge_refuse(plat_ipc.FAIL_BUSY, err.reason)
@@ -109,8 +109,8 @@ app_cli_bridge_stream :: proc(args: []string) -> int {
 	}
 	defer posix.close(fd)
 	ob: [plat_ipc.STREAM_HEADER + plat_ipc.HELLO_MAX]u8
-	if !transport_write_all(posix.STDOUT_FILENO, _bridge_hello_frame(ob[:])) do return EXIT_ERROR
-	transport_bridge(fd)
+	if !link_write_all(posix.STDOUT_FILENO, _bridge_hello_frame(ob[:])) do return EXIT_ERROR
+	link_bridge(fd)
 	return EXIT_OK
 }
 
@@ -168,7 +168,7 @@ _bridge_refuse :: proc(code: u8, reason: string) -> int {
 	body := codec.wire_bytes_written(&w)
 	plat_ipc.stream_put_header(fb[:], proto.MSG_FAIL, 0, len(body))
 	fmt.eprintfln("termd bridge-stream: refused (%d): %s", code, reason)
-	ok := transport_write_all(posix.STDOUT_FILENO, _bridge_hello_frame(hb[:])) &&
-		transport_write_all(posix.STDOUT_FILENO, fb[:plat_ipc.STREAM_HEADER + len(body)])
+	ok := link_write_all(posix.STDOUT_FILENO, _bridge_hello_frame(hb[:])) &&
+		link_write_all(posix.STDOUT_FILENO, fb[:plat_ipc.STREAM_HEADER + len(body)])
 	return EXIT_REJECTED if ok else EXIT_ERROR
 }

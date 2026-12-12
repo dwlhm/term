@@ -22,7 +22,6 @@ Op :: struct {
 	push:      Push_Value, // how the answer becomes a Lua value
 	timed_out: Push_Value, // a FAIL Timeout is an answer too (nil: an error)
 	session:   u32,        // .Lease_Events: whose
-	adapter:   ^Adapter,   // .Adapter: its process and control socket (owned)
 }
 
 Op_Kind :: enum u8 {
@@ -30,7 +29,6 @@ Op_Kind :: enum u8 {
 	Input,        // the program's stdin is readable (or deadline: nil)
 	Core,         // a request to the session core
 	Lease_Events, // a stream: what happens to a lease the program holds
-	Adapter,      // a stream: the OPENs of an adapter process (ended with it when dropped)
 }
 
 // Push_Value pushes the Lua value payload stands for; false = malformed
@@ -64,7 +62,7 @@ _SYNC := [?]struct {
 	{"now", op_now}, {"print", op_print}, {"log", op_log}, {"out", op_out}, {"raw", op_raw},
 	{"size", op_size}, {"read_file", op_read_file}, {"window", op_window},
 	{"tab_new", op_tab_new}, {"pane_split", op_pane_split},
-	{"screen_load", op_screen_load}, {"admit", op_admit}, {"refuse", op_refuse},
+	{"screen_load", op_screen_load},
 }
 
 @(private = "file")
@@ -77,7 +75,6 @@ _START := [?]struct {
 	{"snapshot", op_start_snapshot}, {"settle", op_start_settle}, {"act", op_start_act},
 	{"lease", op_start_lease}, {"release", op_start_release}, {"lease_mode", op_start_lease_mode},
 	{"lease_events", op_start_lease_events},
-	{"adapter", op_start_adapter},
 }
 
 // ops_push_native pushes the native table the kernel is given.
@@ -134,11 +131,8 @@ _native_cancel :: proc "c" (L: ^lua.State) -> c.int {
 	return 0
 }
 
-// ops_cancel drops op i, which no fiber waits for any more; an adapter op
-// ends its process.
+// ops_cancel drops op i, which no fiber waits for any more.
 ops_cancel :: proc(pg: ^Program, i: int) {
-	op := &pg.ops[i]
-	if op.kind == .Adapter do adapter_drop(op.adapter)
 	ordered_remove(&pg.ops, i)
 }
 
@@ -232,7 +226,6 @@ _done_destroy :: proc(d: Op_Done) {
 
 // ops_destroy drops what is still pending (the program ended).
 ops_destroy :: proc(pg: ^Program) {
-	for op in pg.ops do if op.kind == .Adapter do adapter_drop(op.adapter)
 	for d in pg.done do _done_destroy(d)
 	delete(pg.done)
 	delete(pg.ops)

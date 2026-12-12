@@ -36,7 +36,7 @@ def _size(cols, rows):
 class Link:
     @classmethod
     def over(cls, fd):
-        """A link on a socket already past HELLO (one term.transport hands an adapter)."""
+        """A link on a socket already past HELLO (a NARROWed link handed on as an fd)."""
         link = cls.__new__(cls)
         link.s = __import__("socket").socket(fileno=fd)
         link.s.setblocking(True)

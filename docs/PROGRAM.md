@@ -110,36 +110,6 @@ program at the latest.
 
 Ready-made programs for apps (agy, fzf, …) live in `term-contrib`.
 
-### Transports
-
-Another machine, a plugin or any party outside this one reaches sessions
-through an **adapter**: a process of any language that bridges a protocol
-(iroh, ssh, a socket) and that a program runs. For each party the adapter
-brings, the program decides who it is and what it may do; the party then
-gets a session link of its own, which the core holds to that grant (the
-wire: docs/PROTOCOL.md, "Transports").
-
-| Method | |
-|---|---|
-| `p:adapter(argv, {cwd})` | runs the adapter (control channel on its fd 3); a stream of the parties it opens for, `{id, claim}`. It ends when the process does (an error unless it exited 0); closing it ends the process, its process group and every channel they hold |
-| `p:admit(ad, id, {principal, grant = {control, create, sessions, expires}})` | party `id` gets a session link acting as `principal`, allowed only `grant` (`sessions` nil = all; `expires` in seconds) |
-| `p:refuse(ad, id, reason)` | party `id` is turned away with `reason` |
-
-`term.transport.serve(p, {run = argv, principal = fn(claim), grant =
-fn(principal, claim), backoff = {min = 0.5, max = 30, healthy = 60}})` puts
-these together and keeps the adapter running. `principal` returns who the
-party is (nil and a reason: refused); `grant` returns `{mode = observe |
-control, create, sessions, expires}` (nil: refused); a hook that fails
-refuses the party. An adapter that fails is started again after
-`backoff.min` seconds, twice that after each failure in a row up to
-`backoff.max`; once it ran `backoff.healthy` seconds the count starts over.
-`serve` returns when the adapter exits 0 by itself. An adapter that
-crashes takes only its own channels with it: the core, its sessions and
-their programs, and every other client go on (`scripts/transport/ss37_test.py`).
-A reference adapter whose "network" is a unix socket is
-`scripts/transport/unix_adapter.py`; `transport_test.py` beside it runs it
-end to end.
-
 ### Screens and elements
 
 A screen is the session's screen as the core parsed it (never raw PTY
@@ -217,8 +187,6 @@ once, with its terminal put back.
     refused), `handoff(p, sess, {reason, until_})`, `ask(p, {text,
     choices})`; a target that does not come fails as `timeout` with the
     screen's last lines in the message
-  - `term.transport`: `serve(p, {run, principal, grant, backoff})` (see
-    Transports)
   - `term.status`: OSC 7501 as any program reports it — `state`, `idle`,
     `working`, `blocked`, `settled`, `is(s, app, process)`, `app`, `kind`,
     `message`, `gen(s)` and `since(s, gen)` (it reported something after

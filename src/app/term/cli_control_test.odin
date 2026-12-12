@@ -47,7 +47,6 @@ test_dispatch_term_gui_and_deferred_help :: proc(t: ^testing.T) {
 	helps := [][]string{
 		{"term", "--help"},
 		{"term", "client", "--help"},
-		{"term", "transport", "--help"},
 		{"term", "help", "tab"},
 		{"term", "help", "attach"},
 		{"term", "view", "--help"},
@@ -59,4 +58,7 @@ test_dispatch_term_gui_and_deferred_help :: proc(t: ^testing.T) {
 		handled, code := app_run_control_cli(argv)
 		testing.expectf(t, handled && code == 0, "%v: want handled=true code=0, got %v %d", argv, handled, code)
 	}
+	// term transport went with termbridge (R10a): an unknown command now.
+	handled, code := app_run_control_cli({"term", "transport", "stdio"})
+	testing.expectf(t, handled && code == 2, "term transport: want handled=true code=2, got %v %d", handled, code)
 }
