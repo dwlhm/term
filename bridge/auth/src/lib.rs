@@ -10,9 +10,11 @@
 //!
 //! # On the wire
 //!
-//! 1. Each side writes one line, `termbridge 1 <link|pair|probe>\n`, at once
-//!    ([`preamble`]). A peer's first bytes that are not that line mean its
-//!    stdout carries something else (a login banner): the link ends
+//! 1. Each side writes one line, `termbridge 1 <link|pair|probe>\n`
+//!    ([`preamble`]): the dialer at once, the acceptor once it has read the
+//!    dialer's, in the mode the dialer asked for ([`PreambleReader::feed_any`]).
+//!    A peer's first bytes that are not that line mean its stdout carries
+//!    something else (a login banner): the link ends
 //!    ([`PreambleError::NotClean`]). Version and mode must match.
 //! 2. Then records: `[length u16 big-endian][one Noise message]` (Noise §13:
 //!    "applications are recommended to add a 16-bit big-endian length field
@@ -70,7 +72,8 @@ pub enum Mode {
 }
 
 impl Mode {
-    fn word(self) -> &'static str {
+    /// The mode's word in a preamble.
+    pub fn word(self) -> &'static str {
         match self {
             Mode::Link => "link",
             Mode::Pair => "pair",
@@ -142,6 +145,19 @@ impl PreambleReader {
         bytes: &[u8],
         want: Mode,
     ) -> Result<Option<PeerPreamble>, PreambleError> {
+        match self.feed_any(bytes)? {
+            Some((mode, p)) if mode == want => Ok(Some(p)),
+            Some((mode, _)) => Err(PreambleError::Mode(mode.word().to_owned())),
+            None => Ok(None),
+        }
+    }
+
+    /// Like [`PreambleReader::feed`], for the acceptor, which answers in the
+    /// mode the dialer asked for: the peer's mode comes with its preamble.
+    pub fn feed_any(
+        &mut self,
+        bytes: &[u8],
+    ) -> Result<Option<(Mode, PeerPreamble)>, PreambleError> {
         self.buf.extend_from_slice(bytes);
         let prefix = PREAMBLE_WORD.as_bytes();
         let n = self.buf.len().min(prefix.len());
@@ -169,15 +185,18 @@ impl PreambleReader {
         if version != PREAMBLE_VERSION.to_string() {
             return Err(PreambleError::Version(version.to_owned()));
         }
-        let mode = words.next().unwrap_or("");
-        if mode != want.word() || words.next().is_some() {
+        let word = words.next().unwrap_or("");
+        let mode = [Mode::Link, Mode::Pair, Mode::Probe]
+            .into_iter()
+            .find(|m| m.word() == word);
+        let Some(mode) = mode.filter(|_| words.next().is_none()) else {
             return Err(PreambleError::Mode(
                 text[PREAMBLE_WORD.len()..].trim().to_owned(),
             ));
-        }
+        };
         let rest = self.buf[nl + 1..].to_vec();
         self.buf.clear();
-        Ok(Some(PeerPreamble { line, rest }))
+        Ok(Some((mode, PeerPreamble { line, rest })))
     }
 }
 

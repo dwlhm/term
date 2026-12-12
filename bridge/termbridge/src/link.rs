@@ -1,7 +1,8 @@
 //! One link: the adapter's pipe from preamble to end (docs/SPEC.md §4.5,
 //! §4.6; spec doc "Term core Spec v0", tab "termbridge riset").
 //!
-//! 1. Both sides write their preamble; the dialer starts Noise XX.
+//! 1. The dialer writes its preamble, the acceptor answers with its own (in
+//!    `accept`, which read the dialer's first); the dialer starts Noise XX.
 //! 2. The peer's key must be the pinned one (law R1): until then no stream
 //!    exists, no socket is made, no core is reached.
 //! 3. Linked: `peers/<name>.sock` in this side's session dir carries this
@@ -36,8 +37,8 @@ use std::time::{Duration, Instant};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use termbridge_auth::{
-    Handshake, Mode, Outcome, PreambleReader, RecordReader, Role, Step, Transport, Trust, preamble,
-    prologue,
+    Handshake, Mode, Outcome, PeerPreamble, PreambleReader, RecordReader, Role, Step, Transport,
+    Trust, preamble, prologue,
 };
 use termbridge_mux::{CloseReason, Event, GoawayReason, Mux};
 
@@ -68,6 +69,9 @@ pub struct Setup {
     pub termd: PathBuf,
     /// The peer name's lock, when the name is known before the handshake.
     pub lock: Option<PeerLock>,
+    /// The acceptor's: the dialer's preamble, read already (the acceptor
+    /// answers in the mode the dialer asked for).
+    pub peer_preamble: Option<PeerPreamble>,
 }
 
 /// How a link ended.
@@ -161,7 +165,7 @@ pub fn run(setup: Setup, pipe_in: File, pipe_out: File, err: &mut dyn Write) -> 
         lock: setup.lock,
         pipe_in,
         pipe_out,
-        out_buf: preamble(Mode::Link),
+        out_buf: Vec::new(),
         phase: Phase::Preamble(PreambleReader::default()),
         ending: Vec::new(),
     };
@@ -173,7 +177,17 @@ pub fn run(setup: Setup, pipe_in: File, pipe_out: File, err: &mut dyn Write) -> 
             return End::Refused(format!("the pipe cannot be made non-blocking: {e}"));
         }
     }
-    let end = link.serve();
+    let end = match setup.peer_preamble {
+        // The acceptor answers the preamble it read, then the handshake starts.
+        Some(peer) => match link.start_handshake(peer) {
+            Ok(()) => link.serve(),
+            Err(end) => end,
+        },
+        None => {
+            link.out_buf = preamble(Mode::Link);
+            link.serve()
+        }
+    };
     link.close_all();
     if let End::Lost(why) | End::Refused(why) = &end {
         let _ = writeln!(err, "termbridge: {why}");
@@ -465,23 +479,10 @@ impl Link {
                 let got = reader
                     .feed(bytes, Mode::Link)
                     .map_err(|e| End::Refused(e.to_string()))?;
-                let Some(peer) = got else { return Ok(()) };
-                let own = preamble(Mode::Link);
-                let p = match self.role {
-                    Role::Dialer => prologue(&own, &peer.line),
-                    Role::Acceptor => prologue(&peer.line, &own),
-                };
-                let trust = self
-                    .trust
-                    .take()
-                    .ok_or_else(|| End::Refused("no trust".into()))?;
-                let (hs, first) = Handshake::start(self.role, &self.identity, &p, trust)
-                    .map_err(|e| End::Refused(e.to_string()))?;
-                if let Some(rec) = first {
-                    self.out_buf.extend_from_slice(&rec);
+                match got {
+                    Some(peer) => self.start_handshake(peer),
+                    None => Ok(()),
                 }
-                self.phase = Phase::Handshake(Some(Box::new(hs)), RecordReader::default());
-                self.feed(&peer.rest)
             }
             Phase::Handshake(hs, records) => {
                 records.push(bytes);
@@ -527,6 +528,30 @@ impl Link {
                 Ok(())
             }
         }
+    }
+
+    /// The peer's preamble is in: this side's goes out if it has not yet
+    /// (the acceptor's), and Noise XX starts on the prologue of the two.
+    fn start_handshake(&mut self, peer: PeerPreamble) -> Result<(), End> {
+        let own = preamble(Mode::Link);
+        if self.role == Role::Acceptor {
+            self.out_buf.extend_from_slice(&own);
+        }
+        let p = match self.role {
+            Role::Dialer => prologue(&own, &peer.line),
+            Role::Acceptor => prologue(&peer.line, &own),
+        };
+        let trust = self
+            .trust
+            .take()
+            .ok_or_else(|| End::Refused("no trust".into()))?;
+        let (hs, first) = Handshake::start(self.role, &self.identity, &p, trust)
+            .map_err(|e| End::Refused(e.to_string()))?;
+        if let Some(rec) = first {
+            self.out_buf.extend_from_slice(&rec);
+        }
+        self.phase = Phase::Handshake(Some(Box::new(hs)), RecordReader::default());
+        self.feed(&peer.rest)
     }
 
     /// The handshake is over: the pinned peer gets its socket and its mux.

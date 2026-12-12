@@ -45,6 +45,11 @@ pub fn spawn(argv: &[String]) -> std::io::Result<(Adapter, ChildStdin, ChildStdo
 }
 
 impl Adapter {
+    /// The adapter's leader process (to see whether and how it exited).
+    pub fn child_mut(&mut self) -> &mut Child {
+        &mut self.child
+    }
+
     /// Ends the adapter's process group: SIGTERM, then SIGKILL to whatever of
     /// the group is left after STOP_GRACE; reaps the leader.
     pub fn stop(mut self) {

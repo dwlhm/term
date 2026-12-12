@@ -58,4 +58,4 @@ termbridge	R2 Default deny	make::check-bridge-stream	this	at termd bridge-stream
 termbridge	R3 Narrow per peer	make::check-bridge-stream	this	at termd bridge-stream (the policy helper); through termbridge in make check-termbridge-link
 termbridge	R4 Mux frame	bridge/mux::r4_a_payload_over_max_fails_the_link	this	payload at most 65510 (one Noise message; decision 4, not 1 MiB); also r4_unexpected_stream_ids_fail_the_link, r4_broken_frames_fail_the_link, r4_fuzz_never_panics_and_failure_sticks (make test-termbridge)
 termbridge	R5 Clean on loss	make::check-termbridge-link	this	the adapter killed: the link ends, its socket goes, a waiting client sees the end, nothing is left (seen red with the socket kept); signals and the 1 s group kill at slice R6b
-termbridge	R6 Adapter test	-	-	termbridge not built
+termbridge	R6 Adapter test	bridge/termbridge::r6_a_banner_on_stdout_fails	this	four fakes fail (banner on stdout, another preamble, no PONG, no clean shutdown: r6_* in bridge/termbridge/tests/adapter_test.rs), termbridge accept passes; seen red when a banner, any PONG or any shutdown passed
