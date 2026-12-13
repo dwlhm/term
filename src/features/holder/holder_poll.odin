@@ -30,7 +30,10 @@ _update_pause :: proc(h: ^Holder, now: i64) {
 	}
 	for slot in h.live[:h.count] {
 		s := &h.sessions[slot]
-		if s.reaped && !s.exit_final do s.exit_deadline += now - h.pause_start
+		if s.reaped && !s.exit_final {
+			s.exit_deadline += now - h.pause_start
+			s.exit_max_deadline += now - h.pause_start
+		}
 	}
 }
 

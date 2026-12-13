@@ -34,6 +34,7 @@ HOLDER_TAIL_BYTES   :: 1 << 20
 HOLDER_BACKLOG      :: 8 << 20 // queued for the core before PTY reads pause
 HOLDER_CTL_CAP      :: HOLDER_BACKLOG + (1 << 20)
 HOLDER_EXIT_FLOW_MS :: 200
+HOLDER_EXIT_MAX_MS  :: 5000 // hard cap for post-reap draining when output keeps flowing
 HOLDER_GRACE_MS     :: 3000
 HOLDER_LINGER_MS    :: 5000 // flush budget for BYE before a link is dropped
 HOLDER_HELLO_MS     :: 5000
@@ -60,7 +61,8 @@ Session :: struct {
 	exit_sent:     bool, // the current core knows the exit (EXITED or WELCOME)
 	tailed:        bool, // the current core has this session's TAIL: OUTPUT may flow
 	exit:          proto.Exit_Msg,
-	exit_deadline: i64, // reap + HOLDER_EXIT_FLOW_MS, shifted by paused time
+	exit_deadline:     i64, // idle deadline after reap (extended while bytes flow), shifted by paused time
+	exit_max_deadline: i64, // hard cap (reap + HOLDER_EXIT_MAX_MS), shifted by paused time
 	last_pgid:     i32, // last foreground pgid reported to the current core (0 = none yet)
 	holder:        ^Holder,
 	watch:         ipc.Fd_Watch, // the master in the Poll_Set; 0 once at EOF

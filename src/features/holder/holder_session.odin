@@ -137,6 +137,9 @@ _session_drain :: proc(h: ^Holder, s: ^Session, now: i64) {
 	}
 	if got > 0 {
 		_tail_push(&s.tail, h.read_buf[:got])
+		if s.reaped && !s.exit_final {
+			s.exit_deadline = min(now + _ms(HOLDER_EXIT_FLOW_MS), s.exit_max_deadline)
+		}
 		if send {
 			_session_sync_pgrp(h, s)
 			_core_send(h, proto.MSG_OUTPUT, s.id, h.read_buf[:got])
@@ -214,6 +217,7 @@ _reap_all :: proc(h: ^Holder, now: i64) {
 		s.reaped = true
 		s.exit = _exit_from_status(status)
 		s.exit_deadline = now + _ms(HOLDER_EXIT_FLOW_MS)
+		s.exit_max_deadline = now + _ms(HOLDER_EXIT_MAX_MS)
 		_session_check_exit(h, s, now)
 	}
 	for &pid in h.orphans {
