@@ -156,15 +156,36 @@ pub fn run(setup: Setup, pipe_in: File, pipe_out: File, err: &mut dyn Write) -> 
         Ok(p) => p,
         Err(e) => return End::Refused(format!("no socket pair for signals: {e}")),
     };
+    let mut sig_ids = Vec::with_capacity(STOP_SIGNALS.len());
     for sig in STOP_SIGNALS {
         let w = match signal_writer.try_clone() {
             Ok(w) => w,
-            Err(e) => return End::Refused(format!("signals: {e}")),
+            Err(e) => {
+                for id in sig_ids {
+                    signal_hook::low_level::unregister(id);
+                }
+                return End::Refused(format!("signals: {e}"));
+            }
         };
-        if let Err(e) = signal_hook::low_level::pipe::register(sig, w) {
-            return End::Refused(format!("signal {sig}: {e}"));
+        match signal_hook::low_level::pipe::register(sig, w) {
+            Ok(id) => sig_ids.push(id),
+            Err(e) => {
+                for id in sig_ids {
+                    signal_hook::low_level::unregister(id);
+                }
+                return End::Refused(format!("signal {sig}: {e}"));
+            }
         }
     }
+    struct Unreg(Vec<signal_hook::SigId>);
+    impl Drop for Unreg {
+        fn drop(&mut self) {
+            for id in self.0.drain(..) {
+                signal_hook::low_level::unregister(id);
+            }
+        }
+    }
+    let _unreg = Unreg(sig_ids);
     let (hs, first) = match Handshake::start(setup.role, &setup.identity, OSC_PROLOGUE, setup.trust)
     {
         Ok(x) => x,
@@ -299,7 +320,7 @@ impl Link {
                         o.streams.insert(id, Stream::new(local));
                     }
                     Err(e) => {
-                        eprintln!("termbridge: termd bridge-stream for {}: {e}", o.peer);
+                        eprintln!("term-bridge: termd bridge-stream for {}: {e}", o.peer);
                         let _ = o.mux.close(id, CloseReason::Unavailable);
                     }
                 },
@@ -677,7 +698,7 @@ impl Link {
                     return;
                 }
                 Err(e) => {
-                    eprintln!("termbridge: accepting a client: {e}");
+                    eprintln!("term-bridge: accepting a client: {e}");
                     return;
                 }
             };

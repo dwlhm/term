@@ -164,7 +164,7 @@ impl OscDecoder {
                         self.state = ScanState::OscEsc;
                     } else if !self.osc_overflow {
                         // Account for `ESC ]` (2) + `ESC \` (2) = 4 framing bytes.
-                        if self.osc_buf.len() + 4 < MAX_OSC_BYTES {
+                        if self.osc_buf.len() + 4 <= MAX_OSC_BYTES {
                             self.osc_buf.push(b);
                         } else {
                             self.osc_overflow = true;

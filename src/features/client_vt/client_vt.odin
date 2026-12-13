@@ -9,6 +9,7 @@ package feature_client_vt
 import "core:c"
 import "core:mem/virtual"
 import "core:sys/posix"
+import "core:time"
 import ss "../../../packages/state_sync"
 import vt "../../../packages/state_sync/vt"
 import wire "../../../packages/state_sync/wire"
@@ -35,12 +36,14 @@ Client :: struct {
 	out:      [dynamic]u8,
 	events:   [dynamic]ss.Event,
 	arena:    virtual.Arena, // one decoded frame
-	detach:        Detach,
-	osc:           rt.Osc_Scanner,
-	bridge:        rt.Bridge_Proc,
-	bridge_in_buf: [64 * 1024]u8,
-	bridge_in_len: int,
-	end:           Maybe(End), // set once: the run is over
+	detach:             Detach,
+	osc:                rt.Osc_Scanner,
+	esc_deadline_ns:    i64,
+	bridge:             rt.Bridge_Proc,
+	bridge_cooldown_ns: i64,
+	bridge_in_buf:      [64 * 1024]u8,
+	bridge_in_len:      int,
+	end:                Maybe(End), // set once: the run is over
 }
 
 // End: why client_vt_run returned.
@@ -62,6 +65,7 @@ client_vt_run :: proc(id: u32, in_fd, out_fd: posix.FD) -> (end: End, err: ipc.E
 	cl := new(Client)
 	defer free(cl)
 	cl.out_fd, cl.in_fd = out_fd, posix.dup(in_fd)
+	if cl.in_fd >= 0 do _ = posix.fcntl(cl.in_fd, .SETFD, c.int(posix.FD_CLOEXEC))
 	defer posix.close(cl.in_fd)
 	defer _close(cl)
 	if err = _open(cl, id); err.kind != .None || cl.end != nil do return cl.end.? or_else .Open_Failed, err
@@ -117,13 +121,22 @@ _step :: proc(cl: ^Client) {
 		fds[n_fds] = {fd = cl.bridge.in_fd, events = {.OUT}}
 		n_fds += 1
 	}
-	timeout_ms: c.int = 15 if cl.osc.esc_pending else 100
+	timeout_ms: c.int = 100
+	if cl.osc.esc_pending {
+		now_ns := time.tick_now()._nsec
+		if cl.esc_deadline_ns <= now_ns {
+			timeout_ms = 0
+		} else {
+			rem_ms := (cl.esc_deadline_ns - now_ns + 999_999) / 1_000_000
+			timeout_ms = c.int(min(rem_ms, 15))
+		}
+	}
 	rc := posix.poll(raw_data(fds[:]), n_fds, timeout_ms)
 	if rc < 0 && posix.errno() != .EINTR {
 		cl.end = .Core_Gone
 		return
 	}
-	if rc == 0 && cl.osc.esc_pending {
+	if cl.osc.esc_pending && time.tick_now()._nsec >= cl.esc_deadline_ns {
 		_flush_pending_esc(cl)
 	}
 	if rc > 0 && fds[1].revents & {.IN, .HUP, .ERR} != {} {

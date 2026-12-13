@@ -170,7 +170,7 @@ impl Store {
         let (own, _) = self.identity()?;
         if public_key(&own) == key {
             return Err(StoreError(
-                "that key is this node's own (termbridge id)".into(),
+                "that key is this node's own (term-bridge id)".into(),
             ));
         }
         for p in self.pins()? {
@@ -239,15 +239,31 @@ fn uid() -> u32 {
 }
 
 /// A key file's text, None when absent; refused when unsafe.
+/// Opens with O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC and validates via fstat on
+/// the opened FD to avoid check-then-open symlink/FIFO TOCTOU races.
 fn read_key_file(path: &Path) -> Result<Option<String>, StoreError> {
-    let meta = match fs::symlink_metadata(path) {
-        Ok(m) => m,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(io(path, e)),
+    use rustix::fs::{Mode, OFlags};
+    use std::io::Read as _;
+    let fd = match rustix::fs::open(
+        path,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+    ) {
+        Ok(fd) => fd,
+        Err(rustix::io::Errno::NOENT) => return Ok(None),
+        Err(rustix::io::Errno::LOOP) => {
+            return Err(StoreError(format!(
+                "{}: not a regular file (a symlink?)",
+                path.display()
+            )));
+        }
+        Err(e) => return Err(io(path, std::io::Error::from(e))),
     };
     if let Some(dir) = path.parent() {
         check_dir(dir)?;
     }
+    let mut file = File::from(fd);
+    let meta = file.metadata().map_err(|e| io(path, e))?;
     if !meta.file_type().is_file() {
         return Err(StoreError(format!(
             "{}: not a regular file (a symlink?)",
@@ -268,7 +284,9 @@ fn read_key_file(path: &Path) -> Result<Option<String>, StoreError> {
             path.display()
         )));
     }
-    fs::read_to_string(path).map(Some).map_err(|e| io(path, e))
+    let mut text = String::new();
+    file.read_to_string(&mut text).map_err(|e| io(path, e))?;
+    Ok(Some(text))
 }
 
 fn parse_identity(path: &Path, text: &str) -> Result<[u8; KEY_LEN], StoreError> {

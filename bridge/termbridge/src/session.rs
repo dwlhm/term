@@ -124,9 +124,7 @@ pub enum ClaimError {
 impl std::fmt::Display for ClaimError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ClaimError::Busy => f.write_str(
-                "another termbridge holds this name here already (a link, or a pair-wait)",
-            ),
+            ClaimError::Busy => f.write_str("another term-bridge holds this name here already"),
             ClaimError::Other(e) => f.write_str(e),
         }
     }

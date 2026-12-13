@@ -89,15 +89,32 @@ fn with_store(
     match store() {
         Ok(s) => f(&s, err),
         Err(e) => {
-            let _ = writeln!(err, "termbridge: {e}");
+            let _ = writeln!(err, "term-bridge: {e}");
             exit::ERROR
         }
     }
 }
 
-/// A JSON string (names hold no control characters).
+/// A JSON string with control characters escaped (RFC 8259 §7).
 fn json_str(s: &str) -> String {
-    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                use std::fmt::Write as _;
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 fn id(s: &Store, args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
@@ -105,19 +122,19 @@ fn id(s: &Store, args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u
         [] => false,
         [f] if f == "--json" => true,
         _ => {
-            let _ = writeln!(err, "usage: termbridge id [--json]");
+            let _ = writeln!(err, "usage: term-bridge id [--json]");
             return exit::USAGE;
         }
     };
     let (private, made) = match s.identity() {
         Ok(x) => x,
         Err(e) => {
-            let _ = writeln!(err, "termbridge id: {e}");
+            let _ = writeln!(err, "term-bridge id: {e}");
             return exit::ERROR;
         }
     };
     if made {
-        let _ = writeln!(err, "termbridge id: made this node's identity");
+        let _ = writeln!(err, "term-bridge id: made this node's identity");
     }
     let key = public_key(&private);
     if json {
@@ -137,7 +154,7 @@ fn id(s: &Store, args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u
 fn checked_name<'a>(n: &'a str, err: &mut dyn Write) -> Option<&'a str> {
     match name::problem(n) {
         Some(p) => {
-            let _ = writeln!(err, "termbridge peer: {p}");
+            let _ = writeln!(err, "term-bridge peer: {p}");
             None
         }
         None => Some(n),
@@ -171,7 +188,7 @@ fn peer_add(s: &Store, args: &[String], out: &mut dyn Write, err: &mut dyn Write
     let Some(key) = parse_key_text(k) else {
         let _ = writeln!(
             err,
-            "termbridge peer add: {k:?} is not a key (x25519:<base64>, as termbridge id prints it)"
+            "term-bridge peer add: {k:?} is not a key (x25519:<base64>, as term-bridge id prints it)"
         );
         return exit::USAGE;
     };
@@ -185,7 +202,7 @@ fn peer_add(s: &Store, args: &[String], out: &mut dyn Write, err: &mut dyn Write
             exit::OK
         }
         Err(e) => {
-            let _ = writeln!(err, "termbridge peer add: {e}");
+            let _ = writeln!(err, "term-bridge peer add: {e}");
             exit::ERROR
         }
     }
@@ -203,7 +220,7 @@ fn peer_ls(s: &Store, args: &[String], out: &mut dyn Write, err: &mut dyn Write)
     let pins = match s.pins() {
         Ok(p) => p,
         Err(e) => {
-            let _ = writeln!(err, "termbridge peer ls: {e}");
+            let _ = writeln!(err, "term-bridge peer ls: {e}");
             return exit::ERROR;
         }
     };
@@ -257,11 +274,11 @@ fn peer_rm(s: &Store, args: &[String], out: &mut dyn Write, err: &mut dyn Write)
             end_live_link(n, out, err)
         }
         Ok(false) => {
-            let _ = writeln!(err, "termbridge peer rm: no pin named {n:?}");
+            let _ = writeln!(err, "term-bridge peer rm: no pin named {n:?}");
             exit::ERROR
         }
         Err(e) => {
-            let _ = writeln!(err, "termbridge peer rm: {e}");
+            let _ = writeln!(err, "term-bridge peer rm: {e}");
             exit::ERROR
         }
     }
@@ -339,8 +356,8 @@ fn osc_verb(s: &Store, args: &[String], err: &mut dyn Write) -> u8 {
     };
     let dup = |fd: std::io::Result<OwnedFd>| fd.map(File::from);
     let (pipe_in, pipe_out) = match (
-        dup(rustix::io::dup(std::io::stdin()).map_err(std::io::Error::from)),
-        dup(rustix::io::dup(std::io::stdout()).map_err(std::io::Error::from)),
+        dup(rustix::io::fcntl_dupfd_cloexec(std::io::stdin(), 0).map_err(std::io::Error::from)),
+        dup(rustix::io::fcntl_dupfd_cloexec(std::io::stdout(), 0).map_err(std::io::Error::from)),
     ) {
         (Ok(i), Ok(o)) => (i, o),
         (Err(e), _) | (_, Err(e)) => return fail(err, format!("stdin/stdout: {e}")),
@@ -449,7 +466,7 @@ fn end_live_link(name: &str, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
         Err(e) => {
             let _ = writeln!(
                 err,
-                "termbridge: the pin changed, but the live link to {name} was not ended: {e}"
+                "term-bridge: the pin changed, but the live link to {name} was not ended: {e}"
             );
             exit::ERROR
         }

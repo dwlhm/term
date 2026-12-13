@@ -5,6 +5,7 @@ package feature_client_vt
 
 import "core:mem/virtual"
 import "core:sys/posix"
+import "core:time"
 import ss "../../../packages/state_sync"
 import vt "../../../packages/state_sync/vt"
 import wire "../../../packages/state_sync/wire"
@@ -71,18 +72,31 @@ _on_keys :: proc(data: rawptr) {
 	buf: [4096]u8
 	n := posix.read(cl.in_fd, raw_data(buf[:]), len(buf))
 	if n <= 0 {
-		if n == 0 do cl.end = .Terminal_Gone
+		if n == 0 {
+			cl.end = .Terminal_Gone
+		} else {
+			e := posix.errno()
+			if e != .EINTR && e != .EAGAIN && e != .EWOULDBLOCK {
+				cl.end = .Terminal_Gone
+			}
+		}
 		return
 	}
 	filtered := make([dynamic]u8, 0, n + 1, context.temp_allocator)
 	rt.osc_scanner_feed(&cl.osc, buf[:n], &filtered, _on_client_osc, cl)
+	if cl.osc.esc_pending {
+		cl.esc_deadline_ns = time.tick_now()._nsec + 15 * 1_000_000
+	} else {
+		cl.esc_deadline_ns = 0
+	}
 	if len(filtered) == 0 do return
 	_send_keys(cl, filtered[:])
 }
 
 @(private)
 _flush_pending_esc :: proc(cl: ^Client) {
-	esc := make([dynamic]u8, 0, 2, context.temp_allocator)
+	esc := make([dynamic]u8, 0, 16, context.temp_allocator)
+	cl.esc_deadline_ns = 0
 	if rt.osc_scanner_flush_esc(&cl.osc, &esc) && len(esc) > 0 {
 		_send_keys(cl, esc[:])
 	}
@@ -104,10 +118,18 @@ _on_client_osc :: proc(user: rawptr, payload: string) {
 	if !cl.bridge.active {
 		pubkey, ok := rt.bridge_parse_announce(payload)
 		if !ok do return
+		now_ns := time.tick_now()._nsec
+		if now_ns < cl.bridge_cooldown_ns do return
 		peer_buf: [64]u8
 		peer, found := rt.bridge_find_peer_by_key(pubkey, peer_buf[:])
-		if !found do return
-		_ = rt.bridge_proc_start(&cl.bridge, .Acceptor, peer)
+		if !found {
+			cl.bridge_cooldown_ns = now_ns + 200 * 1_000_000
+			return
+		}
+		if !rt.bridge_proc_start(&cl.bridge, .Acceptor, peer) {
+			cl.bridge_cooldown_ns = now_ns + 5 * 1_000_000_000
+			return
+		}
 		cl.bridge_in_len = 0
 		return
 	}
@@ -136,7 +158,12 @@ _bridge_write_in :: proc(cl: ^Client, data: []u8) {
 		}
 	}
 	if len(rest) == 0 do return
-	if cl.bridge_in_len + len(rest) > len(cl.bridge_in_buf) do return
+	if cl.bridge_in_len + len(rest) > len(cl.bridge_in_buf) {
+		rt.bridge_proc_stop(&cl.bridge)
+		cl.bridge_in_len = 0
+		cl.bridge_cooldown_ns = time.tick_now()._nsec + 5 * 1_000_000_000
+		return
+	}
 	copy(cl.bridge_in_buf[cl.bridge_in_len:], rest)
 	cl.bridge_in_len += len(rest)
 }

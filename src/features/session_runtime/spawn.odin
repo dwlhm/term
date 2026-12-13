@@ -87,15 +87,16 @@ helper_exe :: proc(buf: []u8, name: string) -> string {
 // it (bin/<name>), in Contents/Helpers/<name>, or in libexec/term/<name> /
 // libexec/<name>.
 helper_exe_of :: proc(buf: []u8, exe, name: string) -> string {
-	exe_c_buf, real_buf: [1024]u8
+	exe_c_buf, real_buf: [4096]u8
 	exe_c, ok := _cstr(exe_c_buf[:], exe)
 	if !ok || exe == "" || name == "" do return ""
 	real := exe
 	if r := posix.realpath(exe_c, raw_data(real_buf[:])); r != nil do real = string(r)
 	dir := real[:max(strings.last_index_byte(real, '/'), 0)]
 	for pattern in ([?]string{"%s/%s", "%s/../Helpers/%s", "%s/../libexec/term/%s", "%s/../libexec/%s"}) {
-		cand_buf: [1024]u8
+		cand_buf: [4096]u8
 		cand := fmt.bprintf(cand_buf[:], pattern, dir, name)
+		if len(cand) >= len(cand_buf) - 1 do continue
 		if cand_c, cok := _cstr(buf, cand); cok && posix.access(cand_c, {.X_OK}) == .OK do return string(cand_c)
 	}
 	return ""
@@ -111,7 +112,7 @@ tier_exe_of :: proc(buf: []u8, exe, argv0: string, self_dispatches: bool) -> str
 		if found := helper_exe_of(buf, exe, name); found != "" do return found
 	}
 	if !self_dispatches || exe == "" do return ""
-	exe_c_buf, real_buf: [1024]u8
+	exe_c_buf, real_buf: [4096]u8
 	exe_c, ok := _cstr(exe_c_buf[:], exe)
 	if !ok do return ""
 	real := exe
@@ -164,19 +165,25 @@ _spawn_self :: proc(argv0: string, args: []string, log: string) -> bool {
 	if pid == 0 do _detached_child(exe_c, raw_data(argv[:]), log_c)
 	status: c.int
 	for posix.waitpid(pid, &status, {}) == -1 && posix.errno() == .EINTR {}
-	return true
+	return posix.WIFEXITED(status) && posix.WEXITSTATUS(status) == 0
 }
 
 @(private = "file")
 _detached_child :: proc(exe: cstring, argv: [^]cstring, log_c: cstring) -> ! {
 	posix.setsid()
-	if posix.fork() != 0 do posix._exit(0)
-	null_fd := posix.open("/dev/null", {.RDWR})
+	grand := posix.fork()
+	if grand < 0 do posix._exit(127)
+	if grand != 0 do posix._exit(0)
+	null_fd := posix.open("/dev/null", {.RDWR, .CLOEXEC})
 	log_fd := posix.open(log_c, {.WRONLY, .CREAT, .APPEND, .CLOEXEC}, {.IRUSR, .IWUSR})
 	out_fd := log_fd if log_fd >= 0 else null_fd
-	posix.dup2(null_fd, 0)
-	posix.dup2(out_fd, 1)
-	posix.dup2(out_fd, 2)
+	if null_fd >= 0 do posix.dup2(null_fd, 0)
+	if out_fd >= 0 {
+		posix.dup2(out_fd, 1)
+		posix.dup2(out_fd, 2)
+	}
+	if null_fd > 2 do posix.close(null_fd)
+	if log_fd > 2 do posix.close(log_fd)
 	// Unblock what the GUI blocks for its sigwait thread: the new tier owns its signals.
 	empty: posix.sigset_t
 	posix.sigemptyset(&empty)

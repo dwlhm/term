@@ -135,19 +135,29 @@ bridge_find_peer_by_key :: proc(pubkey: string, name_buf: []u8) -> (name: string
 	d := posix.opendir(cdir)
 	if d == nil do return "", false
 	defer posix.closedir(d)
+	uid := posix.getuid()
 	for {
 		ent := posix.readdir(d)
 		if ent == nil do break
 		fname := string(cstring(&ent.d_name[0]))
-		if !strings.has_suffix(fname, ".pub") || len(fname) <= 4 do continue
+		if len(fname) <= 4 || fname[0] == '.' || !strings.has_suffix(fname, ".pub") do continue
 		peer := fname[:len(fname) - 4]
 		if len(peer) == 0 || len(peer) > len(name_buf) do continue
 		pbuf, cpath_buf: [1024]u8
 		fpath := fmt.bprintf(pbuf[:], "%s/%s", dir, fname)
 		cpath, pcok := _cstr(cpath_buf[:], fpath)
-		if !pcok || !_stat_strict_0600(cpath, false) do continue
-		fd := posix.open(cpath, {.NOFOLLOW, .CLOEXEC})
+		if !pcok do continue
+		fd := posix.open(cpath, {.NOFOLLOW, .NONBLOCK, .CLOEXEC})
 		if fd < 0 do continue
+		st: posix.stat_t
+		safe := posix.fstat(fd, &st) == .OK &&
+			posix.S_ISREG(st.st_mode) &&
+			st.st_uid == uid &&
+			(st.st_mode & {.IRGRP, .IWGRP, .IXGRP, .IROTH, .IWOTH, .IXOTH} == {})
+		if !safe {
+			posix.close(fd)
+			continue
+		}
 		fbuf: [128]u8
 		n := posix.read(fd, raw_data(fbuf[:]), len(fbuf))
 		posix.close(fd)
@@ -172,6 +182,8 @@ bridge_own_pubkey :: proc(buf: []u8) -> (key: string, ok: bool) {
 	if !exe_ok do return "", false
 	p: [2]posix.FD
 	if posix.pipe(&p) != .OK do return "", false
+	_ = posix.fcntl(p[0], .SETFD, c.int(posix.FD_CLOEXEC))
+	_ = posix.fcntl(p[1], .SETFD, c.int(posix.FD_CLOEXEC))
 	pid := posix.fork()
 	if pid < 0 {
 		posix.close(p[0])
@@ -238,6 +250,10 @@ bridge_proc_start :: proc(bp: ^Bridge_Proc, role: Bridge_Role, peer: string) -> 
 		posix.close(in_pipe[1])
 		return false
 	}
+	_ = posix.fcntl(in_pipe[0], .SETFD, c.int(posix.FD_CLOEXEC))
+	_ = posix.fcntl(in_pipe[1], .SETFD, c.int(posix.FD_CLOEXEC))
+	_ = posix.fcntl(out_pipe[0], .SETFD, c.int(posix.FD_CLOEXEC))
+	_ = posix.fcntl(out_pipe[1], .SETFD, c.int(posix.FD_CLOEXEC))
 
 	role_c: cstring = "dialer" if role == .Dialer else "acceptor"
 	pid := posix.fork()
@@ -280,10 +296,11 @@ bridge_proc_start :: proc(bp: ^Bridge_Proc, role: Bridge_Role, peer: string) -> 
 	return true
 }
 
-// bridge_proc_stop closes pipes and terminates `term-bridge` cleanly without
-// leaving zombie processes or open FDs.
-bridge_proc_stop :: proc(bp: ^Bridge_Proc) {
-	if bp == nil || !bp.active do return
+// bridge_proc_detach_for_reap closes pipes to signal EOF to `term-bridge` and
+// performs a non-blocking waitpid. Returns 0 if already reaped, else the live
+// pid for the caller's event loop to reap/escalate asynchronously.
+bridge_proc_detach_for_reap :: proc(bp: ^Bridge_Proc) -> posix.pid_t {
+	if bp == nil || !bp.active do return 0
 	if bp.in_fd >= 0 {
 		posix.close(bp.in_fd)
 		bp.in_fd = -1
@@ -292,48 +309,46 @@ bridge_proc_stop :: proc(bp: ^Bridge_Proc) {
 		posix.close(bp.out_fd)
 		bp.out_fd = -1
 	}
-	if bp.pid > 0 {
-		status: c.int
-		// Closing stdin/stdout pipes above triggers immediate EOF in term-bridge,
-		// which unlinks peers/<name>.sock & .ctl and exits cleanly. Wait briefly
-		// before escalating to SIGTERM / SIGKILL.
-		r := posix.waitpid(bp.pid, &status, {.NOHANG})
-		if r == 0 {
-			deadline := time.tick_now()._nsec + BRIDGE_STOP_MS * 1_000_000
-			for time.tick_now()._nsec < deadline {
-				r = posix.waitpid(bp.pid, &status, {.NOHANG})
-				if r != 0 do break
-				time.sleep(5 * time.Millisecond)
-			}
-			if r == 0 {
-				_ = posix.kill(bp.pid, .SIGTERM)
-				term_deadline := time.tick_now()._nsec + BRIDGE_STOP_MS * 1_000_000
-				for time.tick_now()._nsec < term_deadline {
-					r = posix.waitpid(bp.pid, &status, {.NOHANG})
-					if r != 0 do break
-					time.sleep(5 * time.Millisecond)
-				}
-			}
-			if r == 0 {
-				_ = posix.kill(bp.pid, .SIGKILL)
-				for posix.waitpid(bp.pid, &status, {}) == -1 && posix.errno() == .EINTR {}
-			}
-		}
-		bp.pid = 0
-	}
+	pid := bp.pid
+	bp.pid = 0
 	bp.active = false
 	bp.peer_len = 0
+	if pid <= 0 do return 0
+	status: c.int
+	if posix.waitpid(pid, &status, {.NOHANG}) != 0 do return 0
+	return pid
 }
 
-// bridge_proc_reap_if_exited returns true and cleans up when the child has exited.
-bridge_proc_reap_if_exited :: proc(bp: ^Bridge_Proc) -> bool {
-	if bp == nil || !bp.active || bp.pid <= 0 do return false
+// bridge_proc_stop closes pipes and terminates `term-bridge` cleanly without
+// leaving zombie processes or open FDs.
+bridge_proc_stop :: proc(bp: ^Bridge_Proc) {
+	pid := bridge_proc_detach_for_reap(bp)
+	if pid <= 0 do return
+	bridge_pid_stop_blocking(pid)
+}
+
+// bridge_pid_stop_blocking waits up to BRIDGE_STOP_MS for a detached bridge pid
+// to exit on EOF, then escalates to SIGTERM and finally SIGKILL.
+bridge_pid_stop_blocking :: proc(pid: posix.pid_t) {
+	if pid <= 0 do return
 	status: c.int
-	r := posix.waitpid(bp.pid, &status, {.NOHANG})
-	if r <= 0 do return false
-	bp.pid = 0
-	bridge_proc_stop(bp)
-	return true
+	r := posix.waitpid(pid, &status, {.NOHANG})
+	if r != 0 do return
+	deadline := time.tick_now()._nsec + BRIDGE_STOP_MS * 1_000_000
+	for time.tick_now()._nsec < deadline {
+		r = posix.waitpid(pid, &status, {.NOHANG})
+		if r != 0 do return
+		time.sleep(5 * time.Millisecond)
+	}
+	_ = posix.kill(pid, .SIGTERM)
+	term_deadline := time.tick_now()._nsec + BRIDGE_STOP_MS * 1_000_000
+	for time.tick_now()._nsec < term_deadline {
+		r = posix.waitpid(pid, &status, {.NOHANG})
+		if r != 0 do return
+		time.sleep(5 * time.Millisecond)
+	}
+	_ = posix.kill(pid, .SIGKILL)
+	for posix.waitpid(pid, &status, {}) == -1 && posix.errno() == .EINTR {}
 }
 
 // ---- Zero-alloc streaming OSC 8402 scanner for `client_vt` stdin ----
@@ -427,7 +442,7 @@ osc_scanner_feed :: proc(
 			} else if b == 0x1b {
 				sc.state = .Body_Esc
 			} else if !sc.overflow {
-				if sc.body_len + len(OSC_BRIDGE_PREFIX) + 2 < BRIDGE_OSC_MAX {
+				if sc.body_len + len(OSC_BRIDGE_PREFIX) + 2 <= BRIDGE_OSC_MAX {
 					sc.body_buf[sc.body_len] = b
 					sc.body_len += 1
 				} else {
@@ -442,6 +457,14 @@ osc_scanner_feed :: proc(
 				sc.body_len = 0
 				sc.overflow = false
 				sc.state = .Ground
+			} else if b == ']' {
+				// A new OSC interrupted an unterminated OSC 8402: start matching its prefix.
+				sc.body_len = 0
+				sc.overflow = false
+				sc.prefix_buf[0] = 0x1b
+				sc.prefix_buf[1] = ']'
+				sc.prefix_len = 2
+				sc.state = .Prefix
 			} else {
 				// Malformed escape inside OSC 8402: drop the incomplete OSC cleanly.
 				sc.body_len = 0
@@ -456,18 +479,20 @@ osc_scanner_feed :: proc(
 			}
 		}
 	}
-	if sc.state == .Esc {
+	if sc.state == .Esc || sc.state == .Prefix {
 		sc.esc_pending = true
 	}
 }
 
-// osc_scanner_flush_esc flushes a lone trailing ESC keystroke when no follow-up
-// byte arrived within the poll interval.
+// osc_scanner_flush_esc flushes a lone trailing ESC (or partial `ESC ]...`
+// such as Alt+]) when no follow-up byte arrived within the poll deadline.
 osc_scanner_flush_esc :: proc(sc: ^Osc_Scanner, keep: ^[dynamic]u8) -> bool {
-	if !sc.esc_pending || sc.state != .Esc do return false
+	if !sc.esc_pending || (sc.state != .Esc && sc.state != .Prefix) do return false
 	sc.esc_pending = false
+	if sc.prefix_len > 0 {
+		append(keep, ..sc.prefix_buf[:sc.prefix_len])
+	}
 	sc.prefix_len = 0
 	sc.state = .Ground
-	append(keep, 0x1b)
 	return true
 }

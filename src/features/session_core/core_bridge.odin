@@ -9,14 +9,25 @@ package feature_session_core
 // At most one `term-bridge` child lives per session, with a 5 s cooldown after
 // failed/aborted handshakes to resist spoofed ANNOUNCE floods.
 
+import libc "core:c"
 import "core:sys/posix"
 import ipc "../../../packages/ipc"
 import proto "../../../packages/session_wire"
 import vt_ext "../../../packages/vt/extension"
 import rt "../session_runtime"
 
-CORE_BRIDGE_COOLDOWN_NS :: 5 * 1_000_000_000 // 5 s after failed/ended bridge
-CORE_BRIDGE_WRITE_MAX   :: 64 * 1024         // bounded stdin queue to term-bridge
+CORE_BRIDGE_COOLDOWN_NS  :: 5 * 1_000_000_000 // 5 s after failed/ended bridge
+CORE_BRIDGE_MISS_NS      :: 200 * 1_000_000   // 200 ms throttle on unpinned ANNOUNCE
+CORE_BRIDGE_REAP_POLL_NS :: 20 * 1_000_000    // 20 ms non-blocking reap cadence
+CORE_BRIDGE_WRITE_MAX    :: 64 * 1024         // bounded stdin queue to term-bridge
+
+Core_Bridge_Reap :: struct {
+	used:         bool,
+	pid:          posix.pid_t,
+	sigterm_at:   i64,
+	sigkill_at:   i64,
+	sigterm_sent: bool,
+}
 
 Core_Bridge :: struct {
 	proc_:             rt.Bridge_Proc,
@@ -35,7 +46,8 @@ core_bridge_attach_vt :: proc(s: ^Core_Session) {
 	_ = vt_ext.registry_register_osc(&s.sess.term.extensions, vt_ext.OSC_BRIDGE, _on_osc_bridge, &s.link)
 }
 
-// core_bridge_stop unregisters watches, closes pipes, and reaps `term-bridge`.
+// core_bridge_stop unregisters watches, closes pipes (triggering EOF), and
+// schedules non-blocking reap/escalation so the core event loop never sleeps.
 core_bridge_stop :: proc(c: ^Core, s: ^Core_Session, apply_cooldown: bool) {
 	if c == nil || s == nil do return
 	b := &s.bridge
@@ -49,10 +61,70 @@ core_bridge_stop :: proc(c: ^Core, s: ^Core_Session, apply_cooldown: bool) {
 	}
 	b.in_len = 0
 	if b.proc_.active {
-		rt.bridge_proc_stop(&b.proc_)
+		if pid := rt.bridge_proc_detach_for_reap(&b.proc_); pid > 0 {
+			_core_bridge_enqueue_reap(c, pid)
+		}
 	}
 	if apply_cooldown {
 		b.cooldown_until_ns = c.clock.mono_ns + CORE_BRIDGE_COOLDOWN_NS
+	}
+}
+
+@(private = "file")
+_core_bridge_enqueue_reap :: proc(c: ^Core, pid: posix.pid_t) {
+	now := c.clock.mono_ns
+	stop_ns := i64(rt.BRIDGE_STOP_MS) * 1_000_000
+	for &slot in c.bridge_reap {
+		if !slot.used {
+			slot = {
+				used         = true,
+				pid          = pid,
+				sigterm_at   = now + stop_ns,
+				sigkill_at   = now + stop_ns * 2,
+				sigterm_sent = false,
+			}
+			return
+		}
+	}
+	// All reap slots busy (unreachable in normal operation): escalate cleanly.
+	rt.bridge_pid_stop_blocking(pid)
+}
+
+// core_bridge_reap_due polls detached `term-bridge` children without blocking,
+// escalating to SIGTERM and SIGKILL only once their deadlines expire.
+core_bridge_reap_due :: proc(c: ^Core, now_ns: i64) {
+	for &slot in c.bridge_reap {
+		if !slot.used do continue
+		status: libc.int
+		if posix.waitpid(slot.pid, &status, {.NOHANG}) != 0 {
+			slot.used = false
+			continue
+		}
+		if !slot.sigterm_sent && now_ns >= slot.sigterm_at {
+			_ = posix.kill(slot.pid, .SIGTERM)
+			slot.sigterm_sent = true
+		} else if now_ns >= slot.sigkill_at {
+			_ = posix.kill(slot.pid, .SIGKILL)
+			for posix.waitpid(slot.pid, &status, {}) == -1 && posix.errno() == .EINTR {}
+			slot.used = false
+		}
+	}
+}
+
+// core_bridge_next_due returns the next reap wake deadline, or -1 if idle.
+core_bridge_next_due :: proc(c: ^Core) -> i64 {
+	for &slot in c.bridge_reap {
+		if slot.used do return c.clock.mono_ns + CORE_BRIDGE_REAP_POLL_NS
+	}
+	return -1
+}
+
+// core_bridge_reap_all_blocking ensures no detached `term-bridge` survives core exit.
+core_bridge_reap_all_blocking :: proc(c: ^Core) {
+	for &slot in c.bridge_reap {
+		if !slot.used do continue
+		rt.bridge_pid_stop_blocking(slot.pid)
+		slot.used = false
 	}
 }
 
@@ -71,9 +143,15 @@ _on_osc_bridge :: proc(user_data: rawptr, osc_id: int, payload: string, _: rawpt
 		if c.clock.mono_ns < b.cooldown_until_ns do return true
 		peer_buf: [64]u8
 		peer, found := rt.bridge_find_peer_by_key(pubkey, peer_buf[:])
-		if !found do return true
+		if !found {
+			b.cooldown_until_ns = c.clock.mono_ns + CORE_BRIDGE_MISS_NS
+			return true
+		}
 		own_key, own_ok := _core_own_pubkey(c)
-		if !own_ok do return true
+		if !own_ok {
+			b.cooldown_until_ns = c.clock.mono_ns + CORE_BRIDGE_COOLDOWN_NS
+			return true
+		}
 		if !rt.bridge_proc_start(&b.proc_, .Dialer, peer) {
 			b.cooldown_until_ns = c.clock.mono_ns + CORE_BRIDGE_COOLDOWN_NS
 			return true
@@ -139,8 +217,11 @@ _bridge_write_stdin :: proc(c: ^Core, s: ^Core_Session, data: []u8) {
 		}
 	}
 	if len(rest) == 0 do return
-	// Bounded queue: drop overflow frame cleanly without disrupting PTY.
-	if b.in_len + len(rest) > len(b.in_buf) do return
+	// Overflow: never silently drop an encrypted OSC frame (would desync Noise AEAD nonce).
+	if b.in_len + len(rest) > len(b.in_buf) {
+		core_bridge_stop(c, s, true)
+		return
+	}
 	copy(b.in_buf[b.in_len:], rest)
 	b.in_len += len(rest)
 	if b.in_watched {
@@ -187,7 +268,10 @@ _on_bridge_out :: proc(user: rawptr, ev: ipc.Fd_Event) {
 	b := &s.bridge
 	buf: [16 * 1024]u8
 	for {
-		n := posix.read(b.proc_.out_fd, raw_data(buf[:]), len(buf))
+		room := core_input_room(c, s)
+		if room <= 0 do break
+		want := min(len(buf), room)
+		n := posix.read(b.proc_.out_fd, raw_data(buf[:]), uint(want))
 		if n > 0 {
 			core_holder_send(c, s.holder, proto.MSG_INPUT, s.id, buf[:n])
 			continue

@@ -378,8 +378,9 @@ impl Transport {
         Ok(record(&out[..n]))
     }
 
-    /// Decrypts one record's message. A failure ends the link (Noise §5:
-    /// the CipherState is deleted, the session terminated).
+    /// Decrypts one record's message. On AEAD failure `snow` leaves the
+    /// receive nonce unchanged; over in-band OSC 8402 the caller drops
+    /// spoofed/corrupt frames without tearing down the PTY or bridge.
     pub fn open(&mut self, message: &[u8]) -> Result<Vec<u8>, AuthError> {
         let mut out = vec![0u8; NOISE_MAX_MESSAGE];
         let n = self.t.read_message(message, &mut out).map_err(noise)?;

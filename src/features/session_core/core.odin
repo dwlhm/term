@@ -133,6 +133,7 @@ Core :: struct {
 	msg:         []u8, // one encoded payload
 	own_key_buf: [64]u8, // cached X25519 public key for OSC 8402 announce
 	own_key_len: int,
+	bridge_reap: [CORE_MAX_SESSIONS]Core_Bridge_Reap,
 }
 
 // Core_Clock: the time the core acts at. Its runner stamps it once per step
@@ -204,6 +205,7 @@ core_destroy :: proc(c: ^Core) {
 	ipc.server_close(&c.srv)
 	for &h in c.holders do if h.used do ipc.link_close(&h.link)
 	for &s in c.sessions do if s.used do core_session_free(c, &s)
+	core_bridge_reap_all_blocking(c)
 	delete(c.state_buf)
 	delete(c.paint)
 	delete(c.text)

@@ -115,11 +115,9 @@ impl Conn {
         }
     }
 
-    /// Writes the one-line answer (small: it fits the socket's buffer) and
-    /// ends the connection.
+    /// Writes the one-line answer (small: it fits the socket's buffer) without
+    /// blocking the bridge poll loop, then ends the connection.
     pub fn answer(self, json: &str) {
-        let _ = self.stream.set_nonblocking(false);
-        let _ = self.stream.set_write_timeout(Some(IO_TIMEOUT));
         let mut s = self.stream;
         let _ = s
             .write_all(json.as_bytes())

@@ -23,6 +23,7 @@ _core_step :: proc(c: ^Core) {
 	core_engine_tick(c, c.clock.mono_ns)
 	core_sync_flush(c)
 	core_exit_attaches_due(c, c.clock.mono_ns)
+	core_bridge_reap_due(c, c.clock.mono_ns)
 	core_state_save(c)
 }
 
@@ -38,6 +39,7 @@ _due_ns :: proc(c: ^Core) -> i64 {
 		if s.exit_close_ns != 0 do due = _earliest(due, s.exit_close_ns)
 	}
 	if next := hl.engine_next_due(&c.engine); next >= 0 do due = _earliest(due, next)
+	if next := core_bridge_next_due(c); next >= 0 do due = _earliest(due, next)
 	if c.empty_since > 0 do due = _earliest(due, c.empty_since + c.grace_ns)
 	return due
 }
