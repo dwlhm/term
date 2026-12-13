@@ -11,8 +11,8 @@ permissions:
 
 jobs:
   release-macos:
-    name: Build & Publish macOS Release
-    runs-on: macos-14
+    name: Build macOS Release
+    runs-on: macos-15
     env:
       TERM_RELEASE_TAG: ${{ github.ref_name }}
     steps:
@@ -49,28 +49,119 @@ jobs:
         run: |
           nix develop -c make dmg
           nix develop -c make portable
-          tar -czf term-macos-arm64.tar.gz -C bin Term.app
-          cp bin/Term.dmg .
-          cp bin/Term-portable.zip .
+          mkdir -p release-assets
+          tar -czf release-assets/term-macos-arm64.tar.gz -C bin Term.app
+          cp bin/Term.dmg release-assets/
+          cp bin/Term-portable.zip release-assets/
+
+      - name: Upload macOS release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-arm64
+          path: release-assets/*
+
+  release-linux-headless:
+    name: Build Linux Headless Release (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            arch: x86_64
+          - os: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.os }}
+    env:
+      TERM_RELEASE_TAG: ${{ github.ref_name }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Install host build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang make libpam0g-dev zlib1g-dev lsof procps python3
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Nix (for pinned Odin compiler)
+        uses: cachix/install-nix-action@v31
+
+      - name: Resolve pinned Odin compiler
+        run: |
+          ODIN_PKG="$(nix build --inputs-from . nixpkgs#odin --no-link --print-out-paths)"
+          ODIN_BIN="$ODIN_PKG/bin/.odin-wrapped"
+          if [ ! -x "$ODIN_BIN" ]; then
+            ODIN_BIN="$ODIN_PKG/bin/odin"
+          fi
+          echo "ODIN=$ODIN_BIN" >> "$GITHUB_ENV"
+          echo "ODIN_ROOT=$ODIN_PKG/share" >> "$GITHUB_ENV"
+          "$ODIN_BIN" version
+
+      - name: Build headless binaries
+        run: CC=clang make headless
+
+      - name: Verify portability & headless contract
+        run: |
+          for b in bin/termctl bin/termd bin/term-bridge; do
+            ldd "$b"
+            if ldd "$b" | grep -q '/nix/store'; then
+              echo "ERROR: $b references /nix/store" >&2
+              exit 1
+            fi
+          done
+          sh scripts/check_headless_symbols.sh bin/termd bin/termctl bin/term-bridge
+          export TMPDIR=/tmp/tq
+          mkdir -p "$TMPDIR"
+          sh scripts/check_termd_status.sh bin/termctl
+          sh scripts/check_termctl_exit_codes.sh bin/termctl
+
+      - name: Package Linux headless tarball
+        run: |
+          mkdir -p release-assets
+          TARBALL="$(./scripts/package_linux.sh --headless --arch "${{ matrix.arch }}" --out-dir release-assets)"
+          test -f "$TARBALL"
+
+      - name: Upload Linux headless artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-headless-${{ matrix.arch }}
+          path: release-assets/*.tar.gz
+
+  publish:
+    name: Publish GitHub Release
+    needs: [release-macos, release-linux-headless]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
 
       - name: Generate SHA256 Checksums
         run: |
-          shasum -a 256 Term.dmg Term-portable.zip term-macos-arm64.tar.gz > SHA256SUMS.txt
-          cat SHA256SUMS.txt
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
 
       - name: Generate Rich Release Body
         run: |
           chmod +x scripts/generate_release_body.sh
-          ./scripts/generate_release_body.sh "${{ github.ref_name }}" SHA256SUMS.txt RELEASE_BODY.md
+          ./scripts/generate_release_body.sh "${{ github.ref_name }}" dist/SHA256SUMS.txt RELEASE_BODY.md
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           body_path: RELEASE_BODY.md
-          files: |
-            Term.dmg
-            Term-portable.zip
-            term-macos-arm64.tar.gz
-            SHA256SUMS.txt
+          files: dist/*
           draft: false
           prerelease: false

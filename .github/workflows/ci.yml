@@ -13,7 +13,7 @@ concurrency:
 jobs:
   build-macos:
     name: Build & Verify macOS
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
@@ -37,12 +37,12 @@ jobs:
           echo "==> Verifying bundled fonts..."
           test -f bin/Term.app/Contents/Resources/fonts/MapleMono-NF-Regular.ttf
           test -f bin/Term.app/Contents/Resources/fonts/SymbolsNerdFontMono-Regular.ttf
-          
+
           echo "==> Verifying bundled dylibs in Frameworks/..."
           test -f bin/Term.app/Contents/Frameworks/libSDL3.0.dylib
           test -f bin/Term.app/Contents/Frameworks/libfreetype.6.dylib
           test -f bin/Term.app/Contents/Frameworks/libharfbuzz.0.dylib
-          
+
           echo "==> Verifying ad-hoc code signature..."
           if otool -L bin/Term.app/Contents/MacOS/term bin/Term.app/Contents/Frameworks/*.dylib | grep /nix/store; then
             echo "Term.app still references the Nix store"; exit 1
@@ -55,3 +55,89 @@ jobs:
           nix develop -c make portable
           test -f bin/Term.dmg
           test -f bin/Term-portable.zip
+
+  build-linux-headless:
+    name: Build & Verify Linux Headless (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            arch: x86_64
+          - os: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Install host build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang make libpam0g-dev zlib1g-dev lsof procps python3
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Nix (for pinned Odin compiler)
+        uses: cachix/install-nix-action@v31
+
+      - name: Resolve pinned Odin compiler
+        run: |
+          ODIN_PKG="$(nix build --inputs-from . nixpkgs#odin --no-link --print-out-paths)"
+          ODIN_BIN="$ODIN_PKG/bin/.odin-wrapped"
+          if [ ! -x "$ODIN_BIN" ]; then
+            ODIN_BIN="$ODIN_PKG/bin/odin"
+          fi
+          echo "ODIN=$ODIN_BIN" >> "$GITHUB_ENV"
+          echo "ODIN_ROOT=$ODIN_PKG/share" >> "$GITHUB_ENV"
+          "$ODIN_BIN" version
+
+      - name: Build headless binaries
+        run: CC=clang make headless
+
+      - name: Verify portability (no /nix/store or GUI library links)
+        run: |
+          for b in bin/termctl bin/termd bin/term-bridge; do
+            echo "==> ldd $b"
+            ldd "$b"
+            if ldd "$b" | grep -q '/nix/store'; then
+              echo "ERROR: $b references /nix/store" >&2
+              exit 1
+            fi
+          done
+          sh scripts/check_headless_symbols.sh bin/termd bin/termctl bin/term-bridge
+
+      - name: Run Linux headless test suites
+        run: |
+          export TMPDIR=/tmp/tq
+          mkdir -p "$TMPDIR"
+          make test-termbridge
+          for d in \
+            packages/vt/tests packages/pty/tests packages/session_wire/tests packages/headless/tests \
+            packages/history/tests packages/ipc/tests packages/state_sync/tests src/features/session_runtime/tests \
+            src/platform/procinfo/tests src/features/holder/tests src/features/session_core/tests src/app/cli src/tests; do
+            echo "==> odin test $d"
+            "$ODIN" test "$d" -vet -strict-style -define:ODIN_TEST_THREADS=1
+          done
+          sh scripts/check_termd_status.sh bin/termctl
+          sh scripts/check_termctl_exit_codes.sh bin/termctl
+          sh scripts/check_termctl_laws.sh bin/termctl
+          python3 -I scripts/transport/bridge_stream_test.py bin/termd
+          python3 -I scripts/transport/termbridge_test.py bin
+
+      - name: Package & smoke-test Linux headless tarball
+        run: |
+          TARBALL="$(./scripts/package_linux.sh --headless --arch "${{ matrix.arch }}")"
+          test -f "$TARBALL"
+          mkdir -p /tmp/term-pkg-test
+          tar -xzf "$TARBALL" -C /tmp/term-pkg-test
+          PKG_DIR="$(find /tmp/term-pkg-test -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+          "$PKG_DIR/install.sh" --headless --prefix /tmp/term-install-test
+          /tmp/term-install-test/bin/termctl --version
+          test -x /tmp/term-install-test/libexec/term/termd
+          test -x /tmp/term-install-test/libexec/term/term-bridge
+          test -x /tmp/term-install-test/libexec/term/term-core

@@ -66,12 +66,11 @@ cat <<EOF > "$OUTPUT_FILE"
 # ⚡ Term ${TAG}
 
 <div align="center">
-  <p><strong>A blazingly fast, GPU-accelerated terminal emulator built with Odin and Native Apple Metal.</strong></p>
+  <p><strong>Headless distributed session engine &amp; GPU-accelerated terminal emulator built in Odin and Rust.</strong></p>
 
   [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-  [![Platform: macOS](https://img.shields.io/badge/Platform-macOS%20(Apple%20Silicon)-brightgreen.svg)]()
-  [![Renderer: Metal](https://img.shields.io/badge/Renderer-Native%20Apple%20Metal-blue.svg)]()
-  [![Odin: dev-2026-08+](https://img.shields.io/badge/Odin-dev--2026--08%2B-purple.svg)](https://odin-lang.org)
+  [![Platform: macOS & Linux](https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20Headless-brightgreen.svg)]()
+  [![Odin: dev-2026-10](https://img.shields.io/badge/Odin-dev--2026--10-purple.svg)](https://odin-lang.org)
 </div>
 
 ---
@@ -104,13 +103,20 @@ cat <<EOF >> "$OUTPUT_FILE"
 
 ## 📦 Downloads & Installation
 
-### Option 1: macOS Disk Image (\`.dmg\`) — *Recommended*
-1. Download **\`Term.dmg\`** from the assets below.
-2. Double-click to open, then drag **\`Term.app\`** into your **\`/Applications\`** shortcut.
+### Linux Server / Headless (\`x86_64\` & \`aarch64\`)
+No GUI libraries or Nix required. Download the tarball matching \`uname -m\`:
+\`\`\`bash
+ARCH=\$(uname -m)
+VER="${TAG#v}"
+curl -fsSLO "https://github.com/dwlhm/term/releases/download/${TAG}/term-headless-\${VER}-linux-\${ARCH}.tar.gz"
+tar -xzf "term-headless-\${VER}-linux-\${ARCH}.tar.gz"
+cd "term-headless-\${VER}-linux-\${ARCH}"
+./install.sh --headless --prefix "\$HOME/.local"   # or: sudo ./install.sh --headless
+\`\`\`
 
-### Option 2: Portable Archive (\`.zip\` / \`.tar.gz\`)
-1. Download **\`Term-portable.zip\`** or **\`term-macos-arm64.tar.gz\`**.
-2. Uncompress and move \`Term.app\` directly to \`/Applications\` or your user applications folder.
+### macOS (Apple Silicon)
+- **Disk Image (\`.dmg\`) — Recommended**: Download **\`Term.dmg\`**, open it, and drag **\`Term.app\`** into **\`/Applications\`**.
+- **Portable Archive (\`.zip\` / \`.tar.gz\`)**: Download **\`Term-portable.zip\`** or **\`term-macos-arm64.tar.gz\`**, extract, and move \`Term.app\` into \`/Applications\`.
 
 > [!TIP]
 > **macOS Gatekeeper Note (Ad-Hoc Signing)**:
