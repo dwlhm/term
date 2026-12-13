@@ -26,7 +26,6 @@ Audit_Entry :: struct {
 	target:    u32,
 	pid:       i32,
 	reason:    string,
-	auth:      string, // guest start only: the CLI's claim ("touchid"|"password"|"none")
 	remote:    bool, // narrow only: the connection became an inbound bridge's
 }
 

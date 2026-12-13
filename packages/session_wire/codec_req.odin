@@ -142,22 +142,6 @@ dec_narrow :: proc(r: ^codec.Wire_Reader) -> (m: Narrow_Request) {
 	return
 }
 
-enc_guest_start :: proc(w: ^codec.Wire_Writer, m: Guest_Start_Request) {
-	codec.ww_u32(w, m.pid); codec.ww_i64(w, m.start_ns); codec.ww_str(w, m.name)
-	enc_contract(w, m.contract)
-	codec.ww_u8(w, m.auth)
-}
-
-// dec_guest_start: like dec_narrow, the contract lives in its thread's
-// scratch until the receiver keeps it.
-dec_guest_start :: proc(r: ^codec.Wire_Reader) -> (m: Guest_Start_Request) {
-	@(thread_local) scratch: Contract_Scratch
-	m.pid, m.start_ns, m.name = codec.wr_u32(r), codec.wr_i64(r), codec.wr_str(r)
-	m.contract = dec_contract(r, &scratch)
-	if !codec.wr_done(r) do m.auth = codec.wr_u8(r)
-	return
-}
-
 enc_client_row :: proc(w: ^codec.Wire_Writer, m: Client_Row) {
 	codec.ww_u32(w, m.id); codec.ww_u8(w, u8(m.role)); codec.ww_bool(w, m.control); codec.ww_bool(w, m.local)
 	codec.ww_str(w, m.principal); codec.ww_u32(w, m.idle_s)

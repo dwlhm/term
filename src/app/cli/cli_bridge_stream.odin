@@ -93,7 +93,7 @@ app_cli_bridge_stream :: proc(args: []string) -> int {
 	}
 	contract, why := bridge_stream_contract(name)
 	if why != "" do fmt.eprintfln("termd bridge-stream %s: %s: every request is Forbidden", name, why)
-	fd, err := link_narrow({contract = contract, principal = name, remote = true}, true)
+	fd, err := link_narrow({contract = contract, principal = name, remote = true})
 	#partial switch err.kind {
 	case .None:
 	case .Busy:    return _bridge_refuse(plat_ipc.FAIL_BUSY, err.reason)

@@ -1,8 +1,8 @@
 package feature_session_core_tests
 
 // Grants outlive a core: after a restart the holder hands its sessions to a
-// new core, and that core still knows the guests that confine process trees
-// and the owner and name each session's grants match it by.
+// new core, and that core still knows the confinements of sessions and the
+// owner and name each session's grants match it by.
 
 import "core:fmt"
 import "core:os"
@@ -11,7 +11,6 @@ import "core:testing"
 import core ".."
 import proto "../../../../packages/session_wire"
 import rt "../../session_runtime"
-import pi "../../../platform/procinfo"
 import codec "../../../../packages/ipc/codec"
 
 @(private = "file")
@@ -50,17 +49,20 @@ _own :: proc() -> proto.Contract {
 }
 
 @(test)
-test_guests_owners_and_names_outlive_a_core_restart :: proc(t: ^testing.T) {
+test_confinements_owners_and_names_outlive_a_core_restart :: proc(t: ^testing.T) {
 	tiers := tiers_start()
 	defer testing.expect(t, tiers_stop(tiers), "tiers end")
 	owner: Cli
 	if !testing.expect(t, cli_conn(&owner), "owner link") do return
-	a, ok := probe_start(fmt.tprintf("%s/%s", tiers.dir, rt.CORE_SOCKET))
-	if !testing.expect(t, ok, "probe A started") do return
-	defer probe_stop(&a)
 	scratch: proto.Contract_Scratch
-	_, code := guest_start(&owner, a.pid, "agent-a", proto.narrow_contract(false, false, true, nil, 0, false, &scratch))
-	testing.expect_value(t, code, proto.Fail_Code{})
+	body: [4096]u8
+	sock := fmt.tprintf("%s/%s", tiers.dir, rt.CORE_SOCKET)
+	cli_send(&owner, proto.MSG_CREATE, probe_session_spawn(body[:], sock, tiers.dir, "rs", {confine = true, contract = proto.narrow_contract(false, false, true, nil, 0, false, &scratch), principal = "agent-a"}))
+	confined, made := cli_answer(&owner, proto.MSG_ATTACHED, 3000)
+	if !testing.expect(t, made && confined.kind == proto.MSG_ATTACHED, "the owner creates a confined session") do return
+	a, ok := probe_session_open(tiers.dir, "rs")
+	if !testing.expect(t, ok, "its program is a probe") do return
+	defer probe_stop(&a)
 	cli_close(&owner)
 
 	bob: Cli
@@ -105,17 +107,14 @@ test_grant_state_round_trips_and_a_bad_file_is_set_aside :: proc(t: ^testing.T) 
 	c := core.core_new()
 	defer core.core_destroy(c)
 	self := i32(posix.getpid())
-	_, start_ns, _ := pi.proc_info(self)
 	scratch: proto.Contract_Scratch
 	k := proto.narrow_contract(true, true, false, {7, 9}, 0, true, &scratch)
 	k.guests = {"helper"}
 	owner := core.Core_Viewer{guest_kind = .Remote, local = true}
-	g, err := core.core_guest_add(&c.guests, {self, start_ns}, "agent", &owner, k, 42)
-	if !testing.expect_value(t, err, core.Guest_Add_Error.None) do return
+	g, err := core.core_confine_add(&c.confines, 5, "agent", &owner, k, 42)
+	if !testing.expect_value(t, err, core.Confine_Add_Error.None) do return
 	g.used_counts[.Spawn] = 3
-	cs, cerr := core.core_guest_add(&c.guests, {}, "confined", &owner, k, 43)
-	if !testing.expect_value(t, cerr, core.Guest_Add_Error.None) do return
-	cs.session, cs.sid, cs.holder_pid, cs.session_live = 5, 4242, 77, true
+	g.sid, g.holder_pid = 4242, 77
 	c.kept[0].used, c.kept[0].id, c.kept[0].owner = true, 7, core.principal_of("test:bob")
 	c.kept[0].name_len = copy(c.kept[0].name_buf[:], "build")
 
@@ -126,19 +125,18 @@ test_grant_state_round_trips_and_a_bad_file_is_set_aside :: proc(t: ^testing.T) 
 	d := core.core_new()
 	defer core.core_destroy(d)
 	if !testing.expect(t, core.core_state_decode(d, data), "and reads back") do return
-	h := core.core_guest_by_id(&d.guests, g.id)
-	if !testing.expect(t, h != nil, "the guest is back") do return
-	testing.expect(t, h.proc_id == g.proc_id && core.principal_text(&h.name) == "agent" && h.kind == .Remote && h.granted_at == 42, "with its instance, name, kind and grant time")
+	h := core.core_confine_by_id(&d.confines, g.id)
+	if !testing.expect(t, h != nil, "the confinement is back") do return
+	testing.expect(t, h.session == 5 && h.sid == 4242 && h.holder_pid == 77 && h.session_live, "with its session, POSIX session, holder and state")
+	testing.expect(t, core.principal_text(&h.name) == "agent" && h.kind == .Remote && h.granted_at == 42, "its name, kind and grant time")
 	testing.expect_value(t, h.used_counts[.Spawn], 3)
 	testing.expect(t, proto.contract_within(h.contract, g.contract, .Remote) && proto.contract_within(g.contract, h.contract, .Remote), "and its contract")
 	testing.expect(t, len(h.contract.guests) == 1 && h.contract.guests[0] == "helper", "guest list included")
-	hs := core.core_guest_of_session(&d.guests, 5)
-	testing.expect(t, hs != nil && hs.sid == 4242 && hs.holder_pid == 77 && hs.session_live && core.principal_text(&hs.name) == "confined", "a confined session's POSIX session, holder and state are kept")
 	testing.expect(t, d.kept[0].used && d.kept[0].id == 7 && core.principal_text(&d.kept[0].owner) == "test:bob" && string(d.kept[0].name_buf[:d.kept[0].name_len]) == "build", "the session's owner and name are kept")
 
 	data[0] ~= 0xff
 	testing.expect(t, !core.core_state_decode(d, data), "a foreign file is refused")
-	testing.expect(t, core.core_guest_count(&d.guests) == 0 && !d.kept[0].used, "and leaves nothing half-read")
+	testing.expect(t, core.core_confine_count(&d.confines) == 0 && !d.kept[0].used, "and leaves nothing half-read")
 	data[0] ~= 0xff
 	testing.expect(t, !core.core_state_decode(d, data[:len(data) - 1]), "a short file is refused")
 
@@ -153,5 +151,34 @@ test_grant_state_round_trips_and_a_bad_file_is_set_aside :: proc(t: ^testing.T) 
 	e.dir = dir
 	core.core_state_load(e)
 	testing.expect(t, !os.exists(path) && os.exists(fmt.tprintf("%s.bad", path)), "a file that cannot be read is moved aside")
-	testing.expect_value(t, core.core_guest_count(&e.guests), 0)
+	testing.expect_value(t, core.core_confine_count(&e.confines), 0)
+}
+
+// A TGS2 file (before guests of process instances were retired) reads back
+// its confinements of sessions and drops its guests.
+@(test)
+test_an_older_grant_state_keeps_its_confinements :: proc(t: ^testing.T) {
+	scratch: proto.Contract_Scratch
+	k := proto.narrow_contract(false, false, true, nil, 0, false, &scratch)
+	buf: [4096]u8
+	w := codec.wire_writer(buf[:])
+	codec.ww_u32(&w, core.CORE_STATE_MAGIC_2)
+	codec.ww_u32(&w, 2) // next id
+	codec.ww_u32(&w, 2) // entries
+	for e in ([]struct{id, session: u32, name: string}{{1, 0, "instance"}, {2, 6, "confined"}}) {
+		codec.ww_u32(&w, e.id)
+		codec.ww_i32(&w, 4141); codec.ww_i64(&w, 1) // pid, start time
+		codec.ww_str(&w, e.name)
+		codec.ww_u32(&w, 0); codec.ww_u8(&w, 0); codec.ww_i64(&w, 0) // parent, kind, granted at
+		for _ in proto.Grant_Class do codec.ww_u32(&w, 0)
+		proto.enc_contract(&w, k)
+		codec.ww_u32(&w, e.session); codec.ww_i32(&w, 4343); codec.ww_i32(&w, 77); codec.ww_bool(&w, true)
+	}
+	codec.ww_u32(&w, 0) // kept sessions
+	d := core.core_new()
+	defer core.core_destroy(d)
+	if !testing.expect(t, core.core_state_decode(d, codec.wire_bytes_written(&w)), "a TGS2 file reads") do return
+	testing.expect_value(t, core.core_confine_count(&d.confines), 1)
+	g := core.core_confine_of_session(&d.confines, 6)
+	testing.expect(t, g != nil && g.sid == 4343 && core.principal_text(&g.name) == "confined", "its confinement is kept, its guest dropped")
 }

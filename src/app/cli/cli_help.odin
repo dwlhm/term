@@ -27,7 +27,8 @@ SESSION_VERBS := [?]Verb_Help{
 			"SSH_AUTH_SOCK and Term's own variables (then -e).\n" +
 			"-it shows the new session on this terminal, as `termctl attach` does,\n" +
 			"instead of printing its id.\n" +
-			"--contract (a term.contract file) and --allow (as termctl guest takes it)\n" +
+			"--contract (a term.contract file) and --allow (class:field=value;…,\n" +
+			"next class; sessions own | any | id+name…, expiry never | once | 8h)\n" +
 			"confine the session: every process of its POSIX session, and every session\n" +
 			"those start, acts under that contract as --as (default: the program's name),\n" +
 			"cut by what you have. A client without the local grant always confines\n" +
@@ -165,7 +166,6 @@ app_cli_termctl_help :: proc(args: []string) -> int {
 		for v in SESSION_VERBS do fmt.printfln("  %-8s %s", v.name, v.summary)
 		fmt.println("\nPROGRAMS & UI:")
 		fmt.println("  run      Run a term program (termctl run <program> --help)")
-		fmt.println("  guest    Run a command as a narrowed guest (termctl guest --help)")
 		fmt.println("  check    Validate a contract or program (termctl check <file.lua> [--json])")
 		fmt.println("  program  List programs in library (termctl program ls [--json])")
 		fmt.println("  studio   Native multi-surface GPU compositor TUI cockpit")
@@ -178,7 +178,6 @@ app_cli_termctl_help :: proc(args: []string) -> int {
 	}
 	switch args[0] {
 	case "run":     return app_cli_run({"--help"})
-	case "guest":   return app_cli_guest({"--help"})
 	case "check":   return app_cli_check({"--help"})
 	case "program": return app_cli_program({"--help"})
 	case "skill":   return app_cli_skill({"--help"})

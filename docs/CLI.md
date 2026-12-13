@@ -33,7 +33,7 @@ A person's terminal shows a session the way `docker attach` does, without Term.a
 - `termctl new --contract c.lua [--allow class:field=value,…]… [--as name] -- prog…` makes a
   confined session (PROTOCOL.md "Confined sessions"): every process of it, and every session those
   start, acts under that contract as `--as` (default: the program's basename), cut by what the
-  caller has. `--allow` takes `termctl guest`'s specs; both together intersect. A client without
+  caller has. `--allow` takes `class:field=value;…` specs (as `termd grant allow --class`); both together intersect. A client without
   the local grant always confines the sessions it starts to its own grant. `--as` alone, or a
   contract that does not load, exits 2 before any core is reached.
 - `term attach <id|name>` opens the session in a new tab of Term.app (starting it when none runs).
@@ -50,27 +50,14 @@ Interacting with another session uses non-invasive reading and atomic sending:
 - `termctl run <program>` runs a term program (a Lua file returning `term.program{…}`); `termctl program ls` lists them.
 - `termd status`, `termd grant ls`, `termd kick <client>`, and `termd stop --all` manage the local daemon and clients.
 - Named grants live in the owner's config dir (`$XDG_CONFIG_HOME/term/grants`, default `~/.config/term/grants`) as Lua `term.contract{}` files (dir 0700, file 0600): `termd grant allow <nama> [--class k] [--for d | --always] [--replace] [--session id... | --unlink-session id...]` asks the OS to authenticate before writing, `termd grant check [--json] [file.lua]...` evaluates them, and `termd grant remove <nama>` deletes one without auth. `termd grant ls [--json]` shows both connected clients and these files. Without flags `allow` grants `observe:sessions=any` for 24h; `--always` omits the deadline.
-- `--session <id>` (repeatable) links an already-existing owner session to a named grant: every session class in the file gains that id, so the guest may use its own sessions **plus** the linked ones (G-L7). The id must exist in the current owner's `MSG_LIST`; the core must be reachable and OS auth must succeed before the file is rewritten atomically. `--unlink-session <id>` removes a linked id (a narrowing, so no OS auth); both flags reject an unknown grant with exit 1 and cannot be combined with creation flags. `termd grant ls --json` reports the linked ids per grant.
-- An SSH guest enters through a named grant: `termctl guest <g>` is meant for an `authorized_keys`
-  forced command, e.g.
-  `command="termctl guest laptop-b",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 … rekan`.
-  It loads the owner's file `<g>.lua`, narrows its own core connection once as principal `<g>` and
-  bridges stdin/stdout to the core — with no OS auth (the TTY is the guest's) and no new core. The
-  name comes from argv, never from `SSH_ORIGINAL_COMMAND`. The far end speaks the same pipe protocol
-  in [PROTOCOL.md](PROTOCOL.md#ssh-guest-a-session-link-over-a-pipe): a
-  `term-stdio 1 <link version> <observe|control>` preamble, then session-link frames. The guest runs
-  `ssh -T owner@host` (the forced command) and speaks frames on that pipe with a session-link
-  client; term-contrib `clients/sync_tty.py` renders such a link when the client has handed it a
-  socket. Exits 0 pipe/core ended · 1 grant or core missing · 2 bad argument or broken grant ·
-  5 forbidden or expired. All decisions appear in `termd grant log`.
+- `--session <id>` (repeatable) links an already-existing owner session to a named grant: every session class in the file gains that id, so the grant's peer may use its own sessions **plus** the linked ones (G-L7). The id must exist in the current owner's `MSG_LIST`; the core must be reachable and OS auth must succeed before the file is rewritten atomically. `--unlink-session <id>` removes a linked id (a narrowing, so no OS auth); both flags reject an unknown grant with exit 1 and cannot be combined with creation flags. `termd grant ls --json` reports the linked ids per grant.
 - `termbridge` links two machines (docs/SPEC.md §4). `termbridge id [--json]` prints this node's key (`x25519:…`) and fingerprint; `termbridge peer add <name> <key> [--replace]`, `peer ls [--json]`, `peer rm <name>` keep the pins in `$XDG_CONFIG_HOME/term/bridge` (0600; files others could read or change are refused). `termbridge link <name> -- <adapter cmd…>` runs the adapter (e.g. `ssh -T host termbridge accept --peer laptop`) and checks the peer's key against its pin; once linked, `$TERM_SESSION_DIR/peers/<name>.sock` reaches the peer (`termctl --peer <name> …`), on both sides. Pairing pins a peer without copying keys by hand: on the peer, its human runs `termbridge pair-wait <name>` in a terminal of their own; here, `termbridge pair <name> -- <adapter>` where the adapter runs `termbridge pair-accept <name>` on the peer (e.g. `ssh -T host termbridge pair-accept laptop`). Both terminals show a code (Matrix `m.sas.v1`, three numbers); each human says whether the two match, and only after both say yes does each side pin the other's key (120 s unless `--timeout`; a pinned name needs `--replace`). The code never goes through the adapter. `termbridge adapter test [--timeout <s>] -- <adapter cmd…>` checks a command before you rely on it: nothing on its stdout before termbridge's preamble (a login banner fails it), the preamble, a PING answered by the far `termbridge accept` (in probe mode: no keys, no core), and a clean end; it prints one `ok`/`FAIL` line per check and exits 0 only when all four pass. `termbridge ls [--json]` (or `status` without a name) lists the live links in the session dir and `termbridge status <name> [--json]` shows one (peer, role, key, pid, streams, uptime), each through the link's own `peers/<name>.ctl` (0600); `termbridge unlink <name>` ends one in order, as SIGTERM to it does. `termbridge peer rm <name>` (or `unpair <name>`), and a pin replaced by `peer add --replace` or `pair --replace`, also end a live link to that name: a link made with the old key does not outlive its pin, even one whose handshake ran while the pin went. Exit codes: 0 an orderly end or a pin written, 1 the link or pairing failed (`Key_Mismatch` names a key that is not the pin), 2 bad arguments.
 - `termd bridge-stream <nama>` is what termbridge runs for each inbound stream of peer `<nama>`: stdin/stdout carry that stream, a whole session link starting with HELLO. The stream acts as principal `<nama>`, Remote, under `grants/<nama>.lua`; with no usable grant (none, broken or expired) every request is Forbidden. See [PROTOCOL.md](PROTOCOL.md#bridge-stream-one-inbound-stream-of-a-linked-peer). Exit codes: 0 the stream or the core ended, 1 no HELLO in time or no core, 2 bad name, 5 HELLO refused.
-- `term client attach ssh:server <id> [--tty]` shows a session of another machine in a window of
-  its own, or with `--tty` in this terminal through `termctl attach` (term installed there,
-  a `termctl guest` forced command in its `authorized_keys`); `term client connect ssh:server`
-  gives a shell where every `termctl` command reaches it. The ssh helper is `term-adapter-ssh` from
-  [term-contrib](https://github.com/dwlhm/term-contrib); see `docs/PROTOCOL.md` ("SSH guest",
-  "Remote helpers").
+- `term client attach <scheme>:<target> <id> [--tty]` shows a session of another machine through
+  a `term-adapter-<scheme>` helper ([term-contrib](https://github.com/dwlhm/term-contrib); see
+  `docs/PROTOCOL.md`, "Remote helpers"). The ssh helper used the remote `termctl guest`, retired
+  in link 0.22.0, so `ssh:` targets no longer link: until `term attach --peer`, link machines with
+  `termbridge link` and use `termctl --peer <name>`.
 
 Every program in a session gets `TERM_SESSION_ID=<id>`; `observe` and `read`
 default to it; a request it sends comes from it, and `next`, `answer` and

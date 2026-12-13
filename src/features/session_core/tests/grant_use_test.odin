@@ -172,29 +172,29 @@ test_attach_channel_duration_expiry :: proc(t: ^testing.T) {
 	testing.expect(t, !core.core_attach_allows(r.c, s, a0, .Act), "typing on same channel rejected after duration expired")
 }
 
-// A guest's uses are its own, whichever connection spends them: two links
-// from one guest's tree (`termctl guest --layout` opens one per line) share
-// a spawn max of 1.
+// A confinement's uses are its own, whichever connection spends them: two
+// links from one confined session's processes share a spawn max of 1.
 @(test)
-test_grant_uses_are_counted_per_guest_not_per_connection :: proc(t: ^testing.T) {
+test_grant_uses_are_counted_per_confinement_not_per_connection :: proc(t: ^testing.T) {
 	r: Rig
 	testing.expect(t, rig_make(&r), "rig make")
 	defer rig_destroy(&r)
 	i, v1 := rig_open(&r)
 	j, v2 := rig_open(&r)
 	self := i32(posix.getpid())
-	_, start_ns, _ := pi.proc_info(self)
+	sid, _ := pi.proc_sid(self)
 	k := proto.Contract{
 		spawn   = {rule = {max = {present = true, limit = 1}, expiry = {use_limit = .Unlimited}}},
 		observe = {omitted = true}, act = {omitted = true}, kill = {omitted = true}, shape = {omitted = true},
 	}
 	owner := core.Core_Viewer{guest_kind = .Local, local = true}
-	_, err := core.core_guest_add(&r.c.guests, {self, start_ns}, "agent", &owner, k, 0)
-	if !testing.expect_value(t, err, core.Guest_Add_Error.None) do return
+	g, err := core.core_confine_add(&r.c.confines, 1, "agent", &owner, k, 0)
+	if !testing.expect_value(t, err, core.Confine_Add_Error.None) do return
+	g.sid = sid // the test's own POSIX session stands for the confined session's
 	v1.pid, v2.pid = self, self
-	core.core_guest_join(&r.c.guests, v1)
-	core.core_guest_join(&r.c.guests, v2)
-	if !testing.expect(t, v1.guest != 0 && v1.guest == v2.guest, "both links joined through the guest") do return
+	core.core_confine_join(&r.c.confines, v1)
+	core.core_confine_join(&r.c.confines, v2)
+	if !testing.expect(t, v1.confine != 0 && v1.confine == v2.confine, "both links joined through the confinement") do return
 
 	spec: proto.Spawn_Msg
 	spec.argv[0], spec.argc, spec.cols, spec.rows = "/bin/true", 1, 80, 24
@@ -203,7 +203,7 @@ test_grant_uses_are_counted_per_guest_not_per_connection :: proc(t: ^testing.T) 
 	proto.enc_spawn(&w, &spec)
 	payload := codec.wire_bytes_written(&w)
 	_, code1 := rig_request(&r, &r.peers[i], proto.MSG_CREATE, payload)
-	testing.expect(t, code1 != u8(proto.Fail_Code.Forbidden), "the first link spends the guest's one spawn")
+	testing.expect(t, code1 != u8(proto.Fail_Code.Forbidden), "the first link spends the confinement's one spawn")
 	_, code2 := rig_request(&r, &r.peers[j], proto.MSG_CREATE, payload)
 	testing.expect_value(t, proto.Fail_Code(code2), proto.Fail_Code.Forbidden)
 }

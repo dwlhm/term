@@ -118,7 +118,7 @@ Core :: struct {
 	holders:     [CORE_MAX_HOLDERS]Core_Holder,
 	sessions:    [CORE_MAX_SESSIONS]Core_Session,
 	viewers:     [CORE_MAX_VIEWERS]Core_Viewer,
-	guests:      Core_Guests, // core_guest.odin
+	confines:    Core_Confines, // core_confine.odin
 	kept:        [CORE_MAX_SESSIONS]Core_Kept_Session, // owners and names no holder handed over yet (core_grant_state.odin)
 	state_dirty: bool, // grants.state is behind: written at the end of the round
 	state_buf:   []u8, // grants.state as encoded (core_grant_state.odin)

@@ -18,7 +18,7 @@ starts it when nothing runs.
 
 ## Framing and encoding
 
-Wire version **0.21.0** (the session link; the core ↔ holder link's HELLO stays 0.0.2, and its WELCOME version 3 adds input credit: the holder reports MSG_INPUT_TAKEN and a core never has more input in flight than the holder's queue holds, so a SEND that does not fit is FAIL Busy, never an OK whose bytes are dropped; a core still takes a WELCOME 2 holder). 0.18.0 added the WATCH events blocked and idle; 0.19.0 removed CREATE's notify (term types nothing into a session on its own); 0.20.0 removed the core's E2E pairing (`PAIR_START` 125, `PAIR_CODE` 126, `PAIR_CONFIRM` 127, `PAIR_RESULT` 128 and its `OSC 8401` key exchange): nodes pair with termbridge (docs/SPEC.md §4), and a retired kind gets `FAIL`, never another answer. 0.21.0 added CREATE's confinement (below, "Confined sessions").
+Wire version **0.22.0** (the session link; the core ↔ holder link's HELLO stays 0.0.2, and its WELCOME version 3 adds input credit: the holder reports MSG_INPUT_TAKEN and a core never has more input in flight than the holder's queue holds, so a SEND that does not fit is FAIL Busy, never an OK whose bytes are dropped; a core still takes a WELCOME 2 holder). 0.18.0 added the WATCH events blocked and idle; 0.19.0 removed CREATE's notify (term types nothing into a session on its own); 0.20.0 removed the core's E2E pairing (`PAIR_START` 125, `PAIR_CODE` 126, `PAIR_CONFIRM` 127, `PAIR_RESULT` 128 and its `OSC 8401` key exchange): nodes pair with termbridge (docs/SPEC.md §4), and a retired kind gets `FAIL`, never another answer. 0.21.0 added CREATE's confinement (below, "Confined sessions"); 0.22.0 retired guests of a process tree (`GUEST_START` 124, `GUEST_STARTED` 81), which confined sessions replace, and with them `termctl guest` (local and over SSH).
 A frame is `[kind u8][channel u32][length u32][payload]`, 9-byte header, at
 most 1 MiB of payload. Requests and answers use channel 0. Every integer is
 little-endian. `bool` is one byte (0 or 1). `str` is a `u32` byte length
@@ -45,7 +45,7 @@ no `req`:
 
 | field | type | value |
 |---|---|---|
-| version | u32 | `0x001500` (major<<16 · minor<<8 · patch = 0.21.0) |
+| version | u32 | `0x001600` (major<<16 · minor<<8 · patch = 0.22.0) |
 | role | u8 | 4 (a client: `Cli`); 5 `Derived` is a tier the core started (history), which does not keep an idle core alive |
 | caps | u64 | 0 |
 | build | str | anything (informational) |
@@ -105,7 +105,7 @@ and never `local` (else 3). `termd bridge-stream` names its peer before
 the first frame of that peer's client (see Bridge stream). `remote=true` marks an inbound
 bridge: it turns a Local connection Remote for good (one way only — a later
 `remote=false` fails 9; so does `remote=true` from a connection that has
-registered a guest still alive, which would stay Local), and an expiry with
+confined a session still alive, whose processes would stay Local), and an expiry with
 local only never grants anything to that connection. At most 8 connections are Remote at once,
 whatever their principals, so linked peers never take the room local clients need: the NARROW that
 would make one more Remote fails 5 (Busy) and leaves the connection as it was. Every request is then checked: CREATE needs
@@ -132,44 +132,23 @@ confinement's principal, so a grant whose sessions are `own` reaches it and
 the sessions its processes start. A confinement lasts while the session runs
 or any process of its POSIX session lives, so a process init adopted after its
 parent ended (`cmd &`, then the shell exits) stays confined; only a process
-that calls `setsid` itself leaves it, which, as for guests, makes this a guard
-against accidents and not a boundary against a hostile process of the same
-uid. A process that connects before the holder reported the spawn (its POSIX
+that calls `setsid` itself leaves it, which makes this a guard against
+accidents and an audit trail, not a boundary against a hostile process of the
+same uid. A process that connects before the holder reported the spawn (its POSIX
 session's leader is a child of a holder still spawning a confined session)
-gets nothing until that report places it. The `confine` audit line names the
-principal, the session and the confinement's id; confinements are kept in
-`grants.state` with the guests (formal/session/Confine.tla, C1).
-
-**Guests of a process tree.** `GUEST_START` (124: u32 pid · i64 start ns ·
-str name · a contract as in NARROW · u8 auth) answers `GUEST_STARTED` (81: u32 guest
-id). `auth` is the CLI's claim (0 none · 1 Touch ID · 2 password), copied to
-the `guest` audit line as `"auth":"touchid"|"password"|"none"`; the core does
-not verify it. It registers one process instance, its pid and its start time (a reused
-pid is another instance), as a guest: a connection whose process is that
-instance or below it (a descendant, found by walking parent pids) joins with
-the guest's contract and acts as `name` (the rules of NARROW's principal,
-never empty), whatever else it asks for; it is Remote when the connection
-that registered the guest was. Uses are the guest's: every connection that
-joins through it spends from the same spawn max and use limit. Fails 3 when no live process has
-that pid and start time (or the name is unusable), 9 when the sender is
-neither that process nor an ancestor of it, 5 when the core keeps its 32
-guests already. Like NARROW it needs no class, since it can only narrow: a
-sender with the local grant gets the contract it asks for; any other sender
-(a guest inside a guest) gets the intersection of what it has left and what it
-asks for, so a nested guest is within its parent, and names it as itself or
-as a name its contract's guest list holds (else 9: another principal's name
-would let an own-scope grant reach that principal's sessions). A guest whose process ended
-is dropped when the core next meets it. The nearest registered ancestor
-decides. Limits: a process that leaves the tree (reparented to init) is
-outside it, and a connection whose peer pid the transport cannot tell keeps
-the local grant (one whose process is already gone when the core meets it,
-so its tree cannot be told, gets nothing while any guest is registered); this is a guard against accidents and an audit trail
-(`grant log` shows `guest` with the pid), not a boundary against a hostile
-process of the same uid. Guests, and each session's owner and name, outlive a
-core restart: the core keeps them in `grants.state` in the session dir
-(0600) and reads it back before it serves anyone; a guest whose process is
-gone is dropped then. A file it cannot read is moved to `grants.state.bad`,
-audited as `state_lost`, and the core starts with no guests.
+gets nothing until that report places it, and one whose process is already
+gone when the core meets it gets nothing while any confinement lives. A
+connection whose peer pid the transport cannot tell keeps the local grant.
+Uses are the confinement's: every connection that joins through it spends
+from the same spawn max and use limit. 5 when the core keeps its 32
+confinements already. The `confine` audit line names the principal, the
+session and the confinement's id. Confinements, and each session's owner and
+name, outlive a core restart: the core keeps them in `grants.state` in the
+session dir (0600) and reads it back before it serves anyone (a file written
+before 0.22.0 keeps its confinements and drops its guests); one nothing of
+which lives is dropped then. A file it cannot read is moved to
+`grants.state.bad`, audited as `state_lost`, and the core starts with none
+(formal/session/Confine.tla, C1).
 
 **Clients** (local transport only, else 9). `CLIENTS` (117) answers
 `CLIENTS_RESULT` (99): u32 n, then per client u32 id · u8 role · bool
@@ -405,25 +384,10 @@ in `codec_auto.odin`.
   attributes. fg 7 / bg 0 are also the defaults: the snapshot does not tell
   them apart (the grid and state sync do: a palette colour there). A snapshot that does not fit in one frame drops history first.
 
-## SSH guest: a session link over a pipe
-
-`termctl guest <g>` (docs/CLI.md), run as an ssh forced command, narrows its
-connection to the owner's grant `<g>.lua` as principal `<g>` (`NARROW`
-above), writes one line to stdout, then carries bytes between its
-stdin/stdout and that connection until either side ends:
-
-```
-term-stdio 1 <session link version, e.g. 0.21.0> <observe|control>\n
-```
-
-After the line, the pipe *is* the session link past HELLO: send frames with
-`u32 req` as usual, starting at any `req`. Use `ssh -T` (no pty: a pty would
-rewrite the bytes).
-
 ## Bridge stream: one inbound stream of a linked peer
 
 `termd bridge-stream <nama>` serves one stream that termbridge carries in
-from peer `<nama>`, on its stdin and stdout. Unlike the SSH guest's pipe, the
+from peer `<nama>`, on its stdin and stdout. The
 peer's client speaks the whole session link, HELLO first, and termd answers
 that HELLO the way the core does: a version the core would refuse gets HELLO
 then `FAIL` 6, a role it would refuse `FAIL` 3, a full core, or one that already serves its 8 Remote
@@ -448,9 +412,8 @@ then letters, digits, `+` or `-`) it runs `term-adapter-<scheme> connect
 The helper:
 
 - creates `<dir>/core.sock` once it reaches the other machine: a unix socket
-  where each connection is a whole session link to it, HELLO included (so a
-  helper whose far end is past HELLO, like the SSH guest, answers
-  HELLO itself with the version of the preamble);
+  where each connection is a whole session link to it, HELLO included (a
+  helper whose far end is past HELLO answers HELLO itself);
 - gets the user's terminal as stdin (a password or host-key prompt) and
   stderr for stdout and stderr: it prints nothing else;
 - exits non-zero, before making the socket, when it cannot connect; ends on
@@ -465,6 +428,11 @@ first, the command gets SIGHUP and connect exits 1. `attach <scheme>:<target>
 <id> --tty` is connect running `termctl attach <id>` (the termctl beside
 term); without `--tty`, `term --attach-window <id>`. Either way the
 helper is stopped and `<dir>` removed at the end.
+
+The ssh helper (`term-adapter-ssh`, term-contrib) reached the other machine
+through its `termctl guest <g>` forced command, retired in 0.22.0, so it no
+longer links: until `term attach --peer` (docs/SPEC.md §5.3), link machines
+with `termbridge link` and reach the peer with `termctl --peer <name>`.
 
 ## Example: list sessions in Python
 

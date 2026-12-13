@@ -29,34 +29,36 @@ test_w1_every_kind_round_trips :: proc(t: ^testing.T) {
 	for _ in 0 ..< ROUND_TRIP_RUNS do visit_kinds(&v)
 }
 
-// The contract of a NARROW or GUEST_START lives in its decoder's scratch
-// until the receiver keeps it; a decode on another thread must not change it.
+// The contract of a NARROW or of a confining CREATE lives in its decoder's
+// scratch until the receiver keeps it; a decode on another thread must not
+// change it.
 @(test)
 test_w1_contract_scratch_is_per_thread :: proc(t: ^testing.T) {
-	ours, theirs: [2][64]u8
+	ours, theirs: [2][256]u8
 	_encode_narrow(ours[0][:], 1)
 	_encode_narrow(theirs[0][:], 2)
-	_encode_guest_start(ours[1][:], 1)
-	_encode_guest_start(theirs[1][:], 2)
+	_encode_create(ours[1][:], 1)
+	_encode_create(theirs[1][:], 2)
 
 	rn := codec.wire_reader(ours[0][:])
 	narrow := proto.dec_narrow(&rn)
-	rg := codec.wire_reader(ours[1][:])
-	guest := proto.dec_guest_start(&rg)
-	th := thread.create_and_start_with_poly_data(&theirs, proc(frames: ^[2][64]u8) {
+	rc := codec.wire_reader(ours[1][:])
+	create := proto.dec_create(&rc)
+	th := thread.create_and_start_with_poly_data(&theirs, proc(frames: ^[2][256]u8) {
 		rn := codec.wire_reader(frames[0][:])
 		_ = proto.dec_narrow(&rn)
-		rg := codec.wire_reader(frames[1][:])
-		_ = proto.dec_guest_start(&rg)
+		rc := codec.wire_reader(frames[1][:])
+		_ = proto.dec_create(&rc)
 	})
 	thread.join(th)
 	thread.destroy(th)
 	testing.expect_value(t, narrow.contract.observe.rule.sessions.targets[0].id, 1)
-	testing.expect_value(t, guest.contract.observe.rule.sessions.targets[0].id, 1)
+	testing.expect(t, create.confine, "the CREATE confines")
+	testing.expect_value(t, create.contract.observe.rule.sessions.targets[0].id, 1)
 }
 
 // _encode_narrow writes a NARROW whose contract observes session id alone
-// (and _encode_guest_start a GUEST_START with that contract) into buf.
+// (and _encode_create a CREATE confined to that contract) into buf.
 @(private = "file")
 _encode_narrow :: proc(buf: []u8, id: u32) {
 	scratch: proto.Contract_Scratch
@@ -66,11 +68,14 @@ _encode_narrow :: proc(buf: []u8, id: u32) {
 }
 
 @(private = "file")
-_encode_guest_start :: proc(buf: []u8, id: u32) {
+_encode_create :: proc(buf: []u8, id: u32) {
 	scratch: proto.Contract_Scratch
 	ids := [?]u32{id}
 	w := codec.wire_writer(buf)
-	proto.enc_guest_start(&w, {name = "g", contract = proto.narrow_contract(false, false, false, ids[:], 0, false, &scratch)})
+	spec := proto.Spawn_Msg{argc = 1, size = {cols = 80, rows = 24}}
+	spec.argv[0] = "g"
+	proto.enc_spawn(&w, &spec)
+	proto.enc_create_tail(&w, {confine = true, contract = proto.narrow_contract(false, false, false, ids[:], 0, false, &scratch), principal = "g"})
 }
 
 law_round_trip :: proc(v: ^Visit, name: string, seed: u64, want: $T, frame: []u8, dec: Decoder(T)) {

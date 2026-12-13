@@ -65,10 +65,6 @@ _write_audit_extras :: proc(b: ^strings.Builder, e: rt.Audit_Entry) {
 		strings.write_string(b, ",\"reason\":")
 		_write_json_str(b, e.reason)
 	}
-	if len(e.auth) > 0 {
-		strings.write_string(b, ",\"auth\":")
-		_write_json_str(b, e.auth)
-	}
 	if e.event == "narrow" {
 		strings.write_string(b, ",\"remote\":")
 		strings.write_string(b, "true" if e.remote else "false")

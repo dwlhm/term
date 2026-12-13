@@ -1,7 +1,7 @@
 package cli
 
-// G-L7: an owner links its own sessions to a named guest by adding their ids
-// to every session class in the guest's contract file (Own ∪ target list).
+// G-L7: an owner links its own sessions to a named grant by adding their ids
+// to every session class in the grant's contract file (Own ∪ target list).
 
 import "core:fmt"
 import "core:os"
@@ -131,7 +131,7 @@ _grant_linked_source :: proc(c: proto.Contract, deadline: i64, ids: []u32, add: 
 		strings.write_string(&b, "  guests = {")
 		for g, i in c.guests {
 			if i > 0 do strings.write_string(&b, ", ")
-			strings.write_string(&b, _guest_lua_quote(g))
+			strings.write_string(&b, _lua_quote(g))
 		}
 		strings.write_string(&b, " },\n")
 	}
@@ -140,7 +140,7 @@ _grant_linked_source :: proc(c: proto.Contract, deadline: i64, ids: []u32, add: 
 		if cls == .Spawn {
 			if c.spawn.omitted do continue
 			exp := proto.format_expiry(c.spawn.rule.expiry, context.temp_allocator)
-			fmt.sbprintf(&b, "    spawn = {{ max = %d, expiry = %s, }},\n", c.spawn.rule.max.limit, _guest_lua_quote(exp))
+			fmt.sbprintf(&b, "    spawn = {{ max = %d, expiry = %s, }},\n", c.spawn.rule.max.limit, _lua_quote(exp))
 			continue
 		}
 		entry := _grant_sess_entry(c, cls)
@@ -148,7 +148,7 @@ _grant_linked_source :: proc(c: proto.Contract, deadline: i64, ids: []u32, add: 
 		fmt.sbprintf(&b, "    %s = {{ sessions = ", proto.GRANT_CLASSES[cls])
 		_sessions_expr(&b, entry.rule.sessions, ids, add)
 		exp := proto.format_expiry(entry.rule.expiry, context.temp_allocator)
-		fmt.sbprintf(&b, ", expiry = %s, }},\n", _guest_lua_quote(exp))
+		fmt.sbprintf(&b, ", expiry = %s, }},\n", _lua_quote(exp))
 	}
 	strings.write_string(&b, "  },\n}\n")
 	return strings.to_string(b)
@@ -203,7 +203,7 @@ _sessions_expr :: proc(b: ^strings.Builder, sf: proto.Sessions_Field, ids: []u32
 
 @(private = "file")
 _grant_target_text :: proc(t: proto.Session_Target) -> string {
-	return t.id > 0 ? fmt.tprintf("%d", t.id) : _guest_lua_quote(t.name)
+	return t.id > 0 ? fmt.tprintf("%d", t.id) : _lua_quote(t.name)
 }
 
 @(private = "file")

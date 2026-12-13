@@ -131,7 +131,6 @@ visit_kinds :: proc(v: ^Visit) {
 		_visit(v, "act", _act, _enc_act, proto.dec_act)
 	}
 	_visit(v, "narrow", _narrow, proto.enc_narrow, proto.dec_narrow)
-	_visit(v, "guest_start", _guest_start, proto.enc_guest_start, proto.dec_guest_start)
 	_visit(v, "client_row", _client_row, proto.enc_client_row, proto.dec_client_row)
 	_visit(v, "client_detach", _client_detach, proto.enc_client_detach, proto.dec_client_detach)
 
@@ -522,11 +521,6 @@ _batch_item :: proc(g: ^Gen, kind: proto.Act_Item_Kind, i: int) -> (item: proto.
 @(private = "file")
 _narrow :: proc(g: ^Gen) -> proto.Narrow_Request {
 	return {contract = _contract(g), principal = _str(g, proto.NARROW_PRINCIPAL_MAX), remote = _bool(g)}
-}
-
-@(private = "file")
-_guest_start :: proc(g: ^Gen) -> proto.Guest_Start_Request {
-	return {pid = _int(g, u32), start_ns = _int(g, i64), name = _str(g, proto.NARROW_PRINCIPAL_MAX), contract = _contract(g), auth = _int(g, u8)}
 }
 
 @(private = "file")

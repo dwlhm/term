@@ -36,9 +36,9 @@ EOF
 	[ "$got" = error ] && printf '%s\n' "$out" | tail -20
 }
 
-run guest_today         guest     none       TRUE  TRUE  FALSE C1 violated
-run guest_today_nospawn guest     none       FALSE TRUE  FALSE C1 violated
-run guest_today_noexit  guest     none       TRUE  FALSE FALSE C1 violated
+run guest_retired       guest     none       TRUE  TRUE  FALSE C1 violated
+run guest_retired_nospawn guest     none       FALSE TRUE  FALSE C1 violated
+run guest_retired_noexit  guest     none       TRUE  FALSE FALSE C1 violated
 run sess_tree           sess_tree none       TRUE  TRUE  FALSE C1 violated
 run sess_sid            sess_sid  none       TRUE  TRUE  FALSE C1 holds
 run sess_sid_nv         sess_sid  none       TRUE  TRUE  FALSE NoTypingIntoSpawned violated

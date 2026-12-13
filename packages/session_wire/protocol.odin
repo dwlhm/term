@@ -7,14 +7,14 @@ package session_wire
 // stays 0.0.2 byte for byte (P33), since a holder lives through upgrades and
 // one from an older build must still take a new core. What it can do is
 // told by WELCOME's version instead (STREAM_PROTO_VERSION). The session
-// link is 0.21.0: every channel 0 frame starts with u32 req; an attach takes
+// link is 0.22.0: every channel 0 frame starts with u32 req; an attach takes
 // state-sync frames or a read-only raw stream (no PTY bytes to parse, no
 // typing as bytes); detaching is a CLOSE on the attach channel.
 
 import codec "../ipc/codec"
 
 HOLDER_VERSION  :: codec.Version{0, 0, 2}
-SESSION_VERSION :: codec.Version{0, 21, 0}
+SESSION_VERSION :: codec.Version{0, 22, 0}
 HISTORY_VERSION :: codec.Version{0, 1, 0}
 
 // A client that sends nothing for SESSION_IDLE_MS is dropped (D16, Q6);
@@ -38,8 +38,10 @@ STREAM_PROTO_LEGACY  :: 2
 // QUEUE_WAIT 102, QUEUE_SET 121, QUEUE_UNCLAIM_WAIT 122. (QUEUE_WAIT_RESULT
 // shared 120 with BLOCK, which keeps it.) 0.20.0 retired the core's E2E
 // pairing (termbridge pairs nodes now): PAIR_START 125, PAIR_CODE 126,
-// PAIR_CONFIRM 127, PAIR_RESULT 128.
-RETIRED_KINDS :: [?]u8{74, 75, 76, 79, 91, 96, 98, 100, 101, 102, 121, 122, 125, 126, 127, 128}
+// PAIR_CONFIRM 127, PAIR_RESULT 128. 0.22.0 retired guests of a process
+// tree (a confined session took their place, CREATE 0.21.0): GUEST_START
+// 124, GUEST_STARTED 81.
+RETIRED_KINDS :: [?]u8{74, 75, 76, 79, 81, 91, 96, 98, 100, 101, 102, 121, 122, 124, 125, 126, 127, 128}
 
 @(rodata)
 session_catalog := [?]codec.Msg_Spec{
@@ -62,7 +64,6 @@ session_catalog := [?]codec.Msg_Spec{
 	{request = MSG_LEASE_MODE, answer = MSG_OK},
 	{request = MSG_ELEMENTS, answer = MSG_ELEMENTS_RESULT},
 	{request = MSG_NARROW, answer = MSG_OK},
-	{request = MSG_GUEST_START, answer = MSG_GUEST_STARTED},
 	{request = MSG_CLIENTS, answer = MSG_CLIENTS_RESULT},
 	{request = MSG_CLIENT_KICK, answer = MSG_OK},
 	{request = MSG_CLIENT_DETACH, answer = MSG_OK},

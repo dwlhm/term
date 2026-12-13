@@ -1,25 +1,21 @@
 package cli
 
 // A narrowed session link carried over this process's stdin and stdout:
-// what termd bridge-stream (termbridge's inbound streams) and the SSH form
-// of termctl guest share.
+// termd bridge-stream, termbridge's inbound streams.
 
 import "core:c"
-import "core:fmt"
 import "core:sys/posix"
 import proto "../../../packages/session_wire"
 import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
 import codec "../../../packages/ipc/codec"
 
-STDIO_PREAMBLE_VERSION :: 1
-
 // link_narrow: a session link past HELLO, narrowed by one NARROW, as a
-// blocking fd (termd bridge-stream, the SSH termctl guest); start: the core
-// may be started for it. The released fd blocks, the core's end keeps its flags.
-link_narrow :: proc(m: proto.Narrow_Request, start: bool) -> (fd: posix.FD, err: plat_ipc.Error) {
+// blocking fd; the core is started for it when none runs. The released fd
+// blocks, the core's end keeps its flags.
+link_narrow :: proc(m: proto.Narrow_Request) -> (fd: posix.FD, err: plat_ipc.Error) {
 	conn: plat_ipc.Client
-	err = rt.session_open(&conn, .Cli, start)
+	err = rt.session_open(&conn, .Cli, true)
 	if err.kind != .None do return -1, err
 	b: [4096]u8
 	w := codec.wire_writer(b[:])
@@ -35,12 +31,6 @@ link_narrow :: proc(m: proto.Narrow_Request, start: bool) -> (fd: posix.FD, err:
 	}
 	_ = posix.fcntl(out, .SETFL, posix.fcntl(out, .GETFL) & ~c.int(posix.O_NONBLOCK))
 	return out, {}
-}
-
-// stdio_preamble: the line the SSH termctl guest writes before the link.
-stdio_preamble :: proc(c: proto.Contract) -> string {
-	v := proto.SESSION_VERSION
-	return fmt.tprintf("term-stdio %d %d.%d.%d %s\n", STDIO_PREAMBLE_VERSION, v.major, v.minor, v.patch, "observe" if c.act.omitted else "control")
 }
 
 // link_bridge copies stdin to the link and the link to stdout until one ends.

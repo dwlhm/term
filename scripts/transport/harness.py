@@ -1,5 +1,6 @@
-"""What bridge_stream_test.py and guest_bridge_test.py share: a session
-core of their own, requests on a session link, and checks.
+"""What the transport checks (bridge_stream_test.py, kill_scope_test.py,
+remote_test.py) share: a session core of their own, requests on a session
+link, and checks.
 """
 import os
 import struct

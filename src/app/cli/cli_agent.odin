@@ -51,7 +51,6 @@ app_cli_termctl :: proc(argv: []string) -> int {
 	if args[0] == "-v" || args[0] == "--version" do return print_version()
 	switch args[0] {
 	case "run":     return app_cli_run(args[1:])
-	case "guest":   return app_cli_guest(args[1:])
 	case "check":   return app_cli_check(args[1:])
 	case "program": return app_cli_program(args[1:])
 	case "skill":   return app_cli_skill(args[1:])

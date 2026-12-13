@@ -1,35 +1,35 @@
 ------------------------------ MODULE Confine ------------------------------
-(* Guest confinement: can a process a guest controls get more than the
-   guest's contract?
+(* Confinement: can a process an agent controls get more than the agent's
+   contract?
 
-   A hand transliteration of:
-     src/features/session_core/core_guest.odin   core_guest_join, core_guest_find:
-         the nearest registered instance among the ancestors; none -> local
-     src/platform/procinfo/procinfo.odin         proc_ancestors: walks ppid to 1
+   A hand transliteration of the code (sess_sid):
+     src/features/session_core/core_confine.odin  core_confine_join (a process
+         is placed by getsid), core_confine_ask (a session a confined client
+         starts is confined to its grant), core_confine_alive (a confinement
+         lasts while its POSIX session has processes)
      src/features/session_core/core_viewer.odin  _viewer_join: CORE_CONTRACT_LOCAL first
-     src/features/session_core/core_viewer_req.odin:70  a created session's
-         owner is its creator's principal
+     src/features/session_core/core_viewer_req.odin  a created session's
+         owner is its confinement's principal, else its creator's
      src/features/session_core/core_grant.odin   core_viewer_owns, core_viewer_allowed
      src/features/session_runtime/spawn.odin     _detached_child: the holder is
          double-forked after setsid, so its parent is init
      packages/pty/pty_darwin.odin (login_tty), pty_linux.odin (setsid): the
          shell leads its own POSIX session
-     core_guest_of_sid, core_confine_ask, core_guest_alive (sess_sid): a
-         process is placed by its POSIX session; a session a confined
-         client starts is confined to its grant; a confinement lasts while
-         its POSIX session has processes
      contracts/agent.lua                         spawn yes, act own, kill omitted
+   and of the guests of a process tree it replaced (retired in link 0.22.0:
+   core_guest_join placed a process by the nearest registered instance among
+   its ancestors, proc_ancestors walking ppid to 1; none -> local).
    Change it together with those files.
 
    Model (how the core places a connection):
-     "guest"     today: the nearest registered guest among the ancestors
-     "sess_tree" proposal: the nearest session shell among the ancestors; a
-                 session created from a session gets its creator's contract
-     "sess_sid"  proposal: the session whose shell leads the process's POSIX
+     "guest"     retired: the nearest registered guest among the ancestors
+     "sess_tree" the nearest session shell among the ancestors; a session
+                 created from a session gets its creator's contract
+     "sess_sid"  the code: the session whose shell leads the process's POSIX
                  session (getsid); inheritance as sess_tree
 
-   C1: every request that succeeds from a guest-controlled process is one the
-   guest's own contract allows, as principal "claude". *)
+   C1: every request that succeeds from an agent-controlled process is one
+   the agent's own contract allows, as principal "claude". *)
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS Model, Mutant, Spawn, Exits, Hostile, MaxPid, MaxSess
@@ -107,7 +107,7 @@ Fork(p) ==
 
 \* Its children reparent to init; a guest whose process ended is swept. A
 \* confined session's shell may end too: its confinement lasts while its
-\* POSIX session has processes (core_guest_alive), which the mutant
+\* POSIX session has processes (core_confine_alive), which the mutant
 \* "ends_with_session" drops with the shell.
 Exit(p) ==
   /\ Exits

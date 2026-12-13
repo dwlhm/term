@@ -4,7 +4,7 @@ package feature_session_core_tests
 // every process of a confined session's POSIX session acts under its
 // contract, also once init adopted it after the session ended, and a session
 // a confined process starts is confined to that grant. Processes are real:
-// each probe here is a session's program (guest_rig.odin).
+// each probe here is a session's program (probe_rig.odin).
 
 import "core:fmt"
 import "core:strconv"
@@ -84,7 +84,7 @@ test_a_confined_sessions_program_has_its_contract :: proc(t: ^testing.T) {
 	testing.expect_value(t, probe_raw(&p, proto.MSG_CLIENTS, nil), proto.Fail_Code.Forbidden)
 }
 
-// Confine.tla's guest_today route: a fork whose parent ends is adopted by
+// Confine.tla's guest_retired route: a fork whose parent ends is adopted by
 // init. Here the parent is the session's program, so the session ends too.
 @(test)
 test_a_confined_sessions_orphan_keeps_the_contract_after_the_session_ended :: proc(t: ^testing.T) {
@@ -105,7 +105,7 @@ test_a_confined_sessions_orphan_keeps_the_contract_after_the_session_ended :: pr
 	testing.expect_value(t, probe_raw(&p, proto.MSG_CLIENTS, nil), proto.Fail_Code.Forbidden)
 }
 
-// Confine.tla's guest_today_noexit route: the shell of a session a confined
+// Confine.tla's guest_retired_noexit route: the shell of a session a confined
 // process starts is no process of its own POSIX session, yet confined too.
 @(test)
 test_a_session_a_confined_process_starts_is_confined :: proc(t: ^testing.T) {
@@ -148,6 +148,26 @@ test_a_confined_process_cannot_name_a_session_after_another_principal :: proc(t:
 	_, code := probe_create(&a, probe_session_spawn(buf[:], f.sock, f.tiers.dir, "nb", {confine = true, contract = _agent(&other), principal = "alice"}))
 	probe_session_unlink(f.tiers.dir, "nb")
 	testing.expect_value(t, code, proto.Fail_Code.Forbidden)
+}
+
+// A name its grant lists in guests is one it may hand out.
+@(test)
+test_a_confined_process_may_name_a_session_as_its_grant_lists :: proc(t: ^testing.T) {
+	f: Fixture
+	if !_fixture(t, &f) do return
+	defer _fixture_end(t, &f)
+	scratch, other: proto.Contract_Scratch
+	k := _agent(&scratch)
+	k.guests = {"helper"}
+	a, _, ok := _confined(t, &f, "ga", "agent-g", k)
+	if !ok do return
+	defer probe_stop(&a)
+	confined := audit_count(`"event":"confine"`, `"principal":"helper"`)
+	buf: [4096]u8
+	_, code := probe_create(&a, probe_session_spawn(buf[:], f.sock, f.tiers.dir, "gb", {confine = true, contract = _agent(&other), principal = "helper"}))
+	probe_session_unlink(f.tiers.dir, "gb")
+	testing.expect_value(t, code, proto.Fail_Code{})
+	testing.expect_value(t, audit_count(`"event":"confine"`, `"principal":"helper"`), confined + 1)
 }
 
 @(private = "file")

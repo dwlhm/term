@@ -167,7 +167,7 @@ core_settle_due :: proc(c: ^Core, now: i64) {
 
 core_session_spawned :: proc(c: ^Core, s: ^Core_Session, pid: i32, started_unix: i64) {
 	s.sess.info.pid = pid
-	core_guest_spawned(c, s.id, pid)
+	core_confine_spawned(c, s.id, pid)
 	if started_unix > 0 do s.sess.started_unix = started_unix
 	// The foreground once the program's exec settled: its own name and cwd
 	// (before the exec the PTY's process group is the holder's child).
@@ -259,12 +259,12 @@ core_session_kill :: proc(c: ^Core, s: ^Core_Session) {
 }
 
 // _confinement_ended: s no longer runs; its confinement lasts while its
-// POSIX session has processes (core_guest_alive). A kill before SPAWNED
+// POSIX session has processes (core_confine_alive). A kill before SPAWNED
 // (exited false, no pid yet) leaves it awaiting the spawn, which the holder
-// still reports (core_guest_spawned); an exit before it is a failed spawn.
+// still reports (core_confine_spawned); an exit before it is a failed spawn.
 @(private = "file")
 _confinement_ended :: proc(c: ^Core, s: ^Core_Session, exited: bool) {
-	g := core_guest_of_session(&c.guests, s.id)
+	g := core_confine_of_session(&c.confines, s.id)
 	if g == nil || !g.session_live || (g.sid == 0 && !exited) do return
 	g.session_live, c.state_dirty = false, true
 	core_viewers_place_pending(c)

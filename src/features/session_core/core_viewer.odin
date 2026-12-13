@@ -22,10 +22,10 @@ Core_Viewer :: struct {
 	principal:  Principal,
 	granted_at: i64,
 	active_ns:  i64, // it last sent anything
-	used_counts: [proto.Grant_Class]u32, // its own; while its guest lives, the guest's count (core_viewer_uses)
+	used_counts: [proto.Grant_Class]u32, // its own; while its confinement lives, that one's count (core_viewer_uses)
 	pid:        i32, // the process that connected; 0 = unknown
-	guest:      u32, // the Core_Guest it joined through; 0 = none
-	guest_ref:  ^Core_Guest, // that guest's slot: it is still that guest while used with id == guest
+	confine:     u32, // the Core_Confine it joined through; 0 = none
+	confine_ref: ^Core_Confine, // that confinement's slot: still it while used with id == confine
 	pending_sid: i32, // joined Pending: placed again once no confined session waits for its spawn
 }
 
@@ -52,9 +52,10 @@ core_viewer_of :: proc(c: ^Core, peer: ipc.Peer) -> ^Core_Viewer {
 	return nil
 }
 
-// _viewer_join: a process inside a registered guest's tree joins with that
-// guest's contract (core_guest.odin), any other with the local one. The Server admits at most CORE_MAX_VIEWERS peers, and Left
-// comes before the Joined that reuses a place.
+// _viewer_join: a process of a confined session's POSIX session joins with
+// that confinement's contract (core_confine.odin), any other with the local
+// one. The Server admits at most CORE_MAX_VIEWERS peers, and Left comes
+// before the Joined that reuses a place.
 @(private = "file")
 _viewer_join :: proc(c: ^Core, peer: ipc.Peer, role: proto.Stream_Role, pid: i32) {
 	for &v in c.viewers {
@@ -67,16 +68,16 @@ _viewer_join :: proc(c: ^Core, peer: ipc.Peer, role: proto.Stream_Role, pid: i32
 }
 
 // _viewer_place gives v the local grant, then the one of the confined
-// session or guest its process belongs to.
+// session its process belongs to.
 @(private = "file")
 _viewer_place :: proc(c: ^Core, v: ^Core_Viewer) {
 	v.contract, v.guest_kind, v.local = CORE_CONTRACT_LOCAL, .Local, true
 	v.principal, v.granted_at = principal_of(CORE_PRINCIPAL_LOCAL), c.clock.mono_ns
-	v.guest, v.guest_ref, v.pending_sid = 0, nil, 0
-	guests := core_guest_count(&c.guests)
-	defer if core_guest_count(&c.guests) != guests do c.state_dirty = true // the join swept some
-	if core_guest_join(&c.guests, v) == .Untraceable {
-		core_audit(c, {event = "deny", client = core_client_id(v.peer), principal = principal_text(&v.principal), pid = v.pid, reason = "the connecting process is gone: its tree cannot be told while guests are registered"})
+	v.confine, v.confine_ref, v.pending_sid = 0, nil, 0
+	confines := core_confine_count(&c.confines)
+	defer if core_confine_count(&c.confines) != confines do c.state_dirty = true // the join swept some
+	if core_confine_join(&c.confines, v) == .Untraceable {
+		core_audit(c, {event = "deny", client = core_client_id(v.peer), principal = principal_text(&v.principal), pid = v.pid, reason = "the connecting process is gone: its session cannot be told while confined sessions live"})
 	}
 }
 

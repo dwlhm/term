@@ -79,7 +79,7 @@ TERM_SKILL_CONTENT: string : (
 	"| Send signal | `termctl signal <id|name> <name|number>` |\n" +
 	"| Terminate | `termctl kill <id|name>` |\n" +
 	"| Run a term program | `termctl run <program> [args…]` (`termctl program ls` lists them) |\n" +
-	"| Run as a narrowed guest | `termctl guest [--as n] [--contract c.lua] [--allow observe:sessions=any;expiry=never,...] -- <cmd…>` (the program starts only after the core registers its pid; a nested guest can only narrow) |\n" +
+	"| Start a confined session | `termctl new [--as n] [--contract c.lua] [--allow observe:sessions=any;expiry=never,...] -- <cmd…>` (every process of it, and every session those start, acts under that contract; it can only narrow) |\n" +
 	"| Daemon & clients | `termd status` · `termd grant ls [--json]` · `termd kick <client>` · `termd stop --all` |\n" +
 	"| Named grants | `termd grant allow <nama> [--class k] [--for d \\| --always] [--replace]` · `termd grant check [--json] [file.lua]...` · `termd grant remove <nama>` |\n" +
 	"\n" +

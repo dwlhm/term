@@ -1,14 +1,14 @@
 package feature_session_core
 
 // Grants outlive a core (G5): a restart (a handover, a crash) keeps the
-// holders and their sessions, so the guests that confine process trees, and
-// the owner and name each session's grants match it by, outlive it too.
-// They live in grants.state in the session dir (0600, written whole, temp +
-// rename, after each loop round that changed them) and are read back before
-// the new core serves anyone: a guest whose process is gone is dropped then,
-// and a session's owner and name come back when its holder hands it over.
-// A file that cannot be read is moved aside (grants.state.bad), audited, and
-// the core starts with none.
+// holders and their sessions, so the confinements of sessions, and the owner
+// and name each session's grants match it by, outlive it too. They live in
+// grants.state in the session dir (0600, written whole, temp + rename, after
+// each loop round that changed them) and are read back before the new core
+// serves anyone: a confinement nothing of which lives is dropped then, and a
+// session's owner and name come back when its holder hands it over. A file
+// that cannot be read is moved aside (grants.state.bad), audited, and the
+// core starts with none.
 
 import "core:fmt"
 import "core:os"
@@ -17,10 +17,12 @@ import rt "../session_runtime"
 import codec "../../../packages/ipc/codec"
 import hl "../../../packages/headless"
 
-CORE_STATE_FILE  :: "grants.state"
-CORE_STATE_MAGIC :: u32(0x32534754) // "TGS2": a guest also holds its confined session
-CORE_STATE_MAGIC_1 :: u32(0x31534754) // "TGS1": read back as guests of process instances
-CORE_STATE_MAX   :: 1 << 20
+CORE_STATE_FILE    :: "grants.state"
+CORE_STATE_MAGIC   :: u32(0x33534754) // "TGS3": confinements of sessions
+CORE_STATE_MAGIC_2 :: u32(0x32534754) // "TGS2": guests of process instances too, dropped when read
+CORE_STATE_MAGIC_1 :: u32(0x31534754) // "TGS1": guests of process instances only, dropped when read
+CORE_STATE_MAX     :: 1 << 20
+CORE_STATE_ENTRIES_MAX :: 32 // entries an older file may hold (its CORE_MAX_GUESTS)
 
 // Core_Kept_Session: the owner and name of a session a holder has not
 // handed to this core yet.
@@ -37,22 +39,20 @@ Core_Kept_Session :: struct {
 core_state_encode :: proc(c: ^Core, buf: []u8) -> (data: []u8, ok: bool) {
 	w := codec.wire_writer(buf)
 	codec.ww_u32(&w, CORE_STATE_MAGIC)
-	codec.ww_u32(&w, c.guests.next_id)
-	codec.ww_u32(&w, u32(core_guest_count(&c.guests)))
-	for &g in c.guests.items do if g.used {
+	codec.ww_u32(&w, c.confines.next_id)
+	codec.ww_u32(&w, u32(core_confine_count(&c.confines)))
+	for &g in c.confines.items do if g.used {
 		codec.ww_u32(&w, g.id)
-		codec.ww_i32(&w, g.proc_id.pid)
-		codec.ww_i64(&w, g.proc_id.start_ns)
+		codec.ww_u32(&w, g.session)
+		codec.ww_i32(&w, g.sid)
+		codec.ww_i32(&w, g.holder_pid)
+		codec.ww_bool(&w, g.session_live)
 		codec.ww_str(&w, principal_text(&g.name))
 		codec.ww_u32(&w, g.parent)
 		codec.ww_u8(&w, u8(g.kind))
 		codec.ww_i64(&w, g.granted_at)
 		for n in g.used_counts do codec.ww_u32(&w, n)
 		proto.enc_contract(&w, g.contract)
-		codec.ww_u32(&w, g.session)
-		codec.ww_i32(&w, g.sid)
-		codec.ww_i32(&w, g.holder_pid)
-		codec.ww_bool(&w, g.session_live)
 	}
 	n := 0
 	for &s in c.sessions do if s.used do n += 1
@@ -71,12 +71,11 @@ core_state_encode :: proc(c: ^Core, buf: []u8) -> (data: []u8, ok: bool) {
 	return codec.wire_bytes_written(&w), w.ok
 }
 
-// core_state_decode fills c's guests and kept sessions from data; false =
-// it is not a state this core wrote (c's guests and kept sessions are then
-// cleared).
+// core_state_decode fills c's confinements and kept sessions from data;
+// false = it is not a state this core wrote (they are then cleared).
 core_state_decode :: proc(c: ^Core, data: []u8) -> bool {
 	if !_state_decode(c, data) {
-		c.guests, c.kept = {}, {}
+		c.confines, c.kept = {}, {}
 		return false
 	}
 	return true
@@ -86,14 +85,19 @@ core_state_decode :: proc(c: ^Core, data: []u8) -> bool {
 _state_decode :: proc(c: ^Core, data: []u8) -> bool {
 	r := codec.wire_reader(data)
 	magic := codec.wr_u32(&r)
-	if magic != CORE_STATE_MAGIC && magic != CORE_STATE_MAGIC_1 do return false
-	c.guests.next_id = codec.wr_u32(&r)
+	if magic != CORE_STATE_MAGIC && magic != CORE_STATE_MAGIC_2 && magic != CORE_STATE_MAGIC_1 do return false
+	c.confines.next_id = codec.wr_u32(&r)
 	ng := codec.wr_u32(&r)
-	if !r.ok || ng > CORE_MAX_GUESTS do return false
-	for i in 0 ..< int(ng) {
-		g := &c.guests.items[i]
-		g.used, g.id = true, codec.wr_u32(&r)
-		g.proc_id = {pid = codec.wr_i32(&r), start_ns = codec.wr_i64(&r)}
+	if !r.ok || ng > CORE_STATE_ENTRIES_MAX do return false
+	kept_n := 0
+	for _ in 0 ..< int(ng) {
+		g: Core_Confine
+		g.id = codec.wr_u32(&r)
+		if magic == CORE_STATE_MAGIC {
+			g.session, g.sid, g.holder_pid, g.session_live = codec.wr_u32(&r), codec.wr_i32(&r), codec.wr_i32(&r), codec.wr_bool(&r)
+		} else {
+			_, _ = codec.wr_i32(&r), codec.wr_i64(&r) // a process instance: pid, start time
+		}
 		name := codec.wr_str(&r)
 		g.parent = codec.wr_u32(&r)
 		kind := codec.wr_u8(&r)
@@ -101,14 +105,19 @@ _state_decode :: proc(c: ^Core, data: []u8) -> bool {
 		for &n in g.used_counts do n = codec.wr_u32(&r)
 		scratch: proto.Contract_Scratch
 		contract := proto.dec_contract(&r, &scratch)
-		if magic == CORE_STATE_MAGIC {
+		if magic == CORE_STATE_MAGIC_2 {
 			g.session, g.sid, g.holder_pid, g.session_live = codec.wr_u32(&r), codec.wr_i32(&r), codec.wr_i32(&r), codec.wr_bool(&r)
 		}
 		if !r.ok || g.id == 0 || len(name) == 0 || len(name) > proto.NARROW_PRINCIPAL_MAX || kind > u8(max(proto.Guest_Kind)) do return false
-		g.name, g.kind = principal_of(name), proto.Guest_Kind(kind)
-		kept, fits := proto.contract_keep(&g.keep, contract)
+		if g.session == 0 do continue // a guest of a process instance: retired
+		if kept_n == CORE_MAX_CONFINES do return false
+		slot := &c.confines.items[kept_n]
+		slot^ = g
+		slot.used, slot.name, slot.kind = true, principal_of(name), proto.Guest_Kind(kind)
+		kept, fits := proto.contract_keep(&slot.keep, contract)
 		if !fits do return false
-		g.contract = kept
+		slot.contract = kept
+		kept_n += 1
 	}
 	ns := codec.wr_u32(&r)
 	if !r.ok || ns > CORE_MAX_SESSIONS do return false
@@ -135,9 +144,9 @@ core_state_load :: proc(c: ^Core) {
 	if !core_state_decode(c, data) {
 		bad_buf: [256]u8
 		_ = os.rename(path, fmt.bprintf(bad_buf[:], "%s.bad", path))
-		core_audit(c, {event = "state_lost", reason = "grants.state could not be read: moved to grants.state.bad; no guests are known"})
+		core_audit(c, {event = "state_lost", reason = "grants.state could not be read: moved to grants.state.bad; no confinements are known"})
 	}
-	core_guest_sweep(&c.guests)
+	core_confine_sweep(&c.confines)
 	c.state_dirty = true
 }
 

@@ -18,7 +18,7 @@
    - **`term`** — Pure Local GUI Viewer (`Term.app` + `ctl.sock`, 100% lokal & opsional).
 3. **Headless-First**: `termd`, `termctl`, dan `termbridge` wajib dapat di-build dan dijalankan tanpa dependency GUI (`SDL3`, `wgpu`, `freetype`, `harfbuzz`, `Metal`, `Vulkan`).
 4. **Default-Deny & Monotonic Narrowing**: Koneksi peer yang tersambung tidak otomatis memiliki akses. Setiap arah koneksi tunduk pada kontrak grant milik masing-masing mesin, dan izin yang sudah dipersempit (`NARROW`) tidak pernah bisa diperluas lagi.
-5. **Local-Only GUI Control**: `ctl.sock` (kontrol window/tab/pane/group milik `Term.app`) bersifat *strictly local* dan tidak pernah diekspos ke jaringan atau remote guest.
+5. **Local-Only GUI Control**: `ctl.sock` (kontrol window/tab/pane/group milik `Term.app`) bersifat *strictly local* dan tidak pernah diekspos ke jaringan atau peer remote.
 
 ### Diagram Arsitektur Menyeluruh
 
@@ -64,7 +64,7 @@
 - **Session State & PTY Engine** (di proses `term-core` / `term-holder` / `term-history`):
   - Kepemilikan PTY dan child process agar sesi tetap hidup walau viewer ditutup.
   - VT state machine, ring grid, `state_sync` delta, `OSC 133` structured command blocks, `OSC 7501` semantic program status, input encoder (Kitty keyboard, mouse routing, bracketed paste), dan `lease` eksklusif.
-  - Penegakan `NARROW` grant per-koneksi dan `GUEST_START` per-process-tree (monotonic narrowing).
+  - Penegakan `NARROW` grant per-koneksi dan sesi terkurung per POSIX session (`CREATE` dengan kontrak; monotonic narrowing).
 
 ### 2.2 Eksplisit Di Luar Cakupan (Dilarang Tahu)
 - Jaringan, SSH, adapter transport, atau NAT traversal.
@@ -112,7 +112,7 @@ termd bridge-stream <nama>            # dijalankan termbridge: satu stream masuk
 
 ### 3.2 Eksplisit Di Luar Cakupan (Dilarang Tahu)
 - Kontrol GUI (`view`, `group`, `tab`, `pane` dipindah ke `term`).
-- Remote transport, SSH, `guest`, pairing, atau adapter (dipindah ke `termbridge`).
+- Remote transport, SSH, pairing, atau adapter (dipindah ke `termbridge`). `termctl guest` dihapus di link 0.22.0: sesi terkurung (`termctl new --contract`) menggantikan bentuk lokalnya, `termbridge accept` bentuk SSH-nya.
 - Task broker / internal message queue (`tell`, `queue`, `next`, `answer` dihapus). `cancel` bukan bagian antrean: ia mengirim SIGINT lalu menunggu prompt, dan tetap ada.
 - Tidak boleh mengimpor atau link ke library GUI (`SDL3`, `wgpu`, `freetype`, `harfbuzz`).
 
@@ -306,9 +306,10 @@ Tabel berikut memetakan posisi kode saat ini terhadap kontrak target di atas:
 | Komponen Saat Ini (Observed) | Lokasi Sekarang | Status di Kontrak Baru |
 |---|---|---|
 | `termctl view`, `group`, `tab`, `pane` | `src/app/term/cli_agent.odin`, `cli_agent_view.odin`, `cli_agent_pane.odin` | **Pindah ke `term`** (`ctl.sock` lokal) |
-| `termctl guest <g>` | `src/app/term/cli_guest.odin`, `cli_guest_bridge.odin` | **Digantikan oleh `termbridge accept`** |
+| `termctl guest <g>` (SSH) | `src/app/cli/cli_guest_bridge.odin` | **Digantikan oleh `termbridge accept`**; dihapus di link 0.22.0 (`term client attach/connect ssh:` tidak lagi tersambung sampai `term attach --peer`) |
+| `termctl guest -- <cmd>` (lokal) dan `GUEST_START` | `src/app/cli/cli_guest.odin`, `cli_guest_exec.odin`, `src/features/session_core/core_guest.odin` | **Digantikan oleh sesi terkurung** (`termctl new --contract/--allow/--as`, `CREATE` 0.21.0); dihapus di link 0.22.0 (formal/session/Confine.tla) |
 | `termctl guest <g> --layout` & `control_ops_guest.odin` | `src/app/term/cli_guest_layout.odin`, `control_ops_guest.odin` | **Dihapus** (`ctl.sock` strictly local) |
-| `term transport stdio`, `term.transport` (Lua) dan ops `p:adapter`/`p:admit`/`p:refuse` | `src/app/cli/cli_transport.odin`, `src/features/program/` | **Digantikan oleh `termbridge accept` / `link`**; dihapus di R10a (`termd bridge-stream` dan SSH `termctl guest` berbagi `cli_link_bridge.odin`) |
+| `term transport stdio`, `term.transport` (Lua) dan ops `p:adapter`/`p:admit`/`p:refuse` | `src/app/cli/cli_transport.odin`, `src/features/program/` | **Digantikan oleh `termbridge accept` / `link`**; dihapus di R10a (`termd bridge-stream` memakai `cli_link_bridge.odin`) |
 | `term client connect <scheme>:<target>` | `src/app/term/cli_client_remote.odin` | **Digantikan oleh `termbridge link` + `termctl --peer`** |
 | `term client attach <id> --tty` | `src/app/term/cli_client.odin` | **Pindah ke `termctl attach <id>`** (+ `termctl new -it`); selesai di `c4375c1` |
 | `term client attach <id>` (GUI) | `src/app/term/cli_client.odin` | **Menjadi `term attach <id> [--peer <nama>]`**; selesai di `c4375c1` |

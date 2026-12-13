@@ -93,25 +93,27 @@ bits; k = 3 gives 1/8 and the same mutants too, but takes about 4 CPU
 minutes. A review by a cryptographer, or a symbolic proof (Tamarin,
 ProVerif), is still open.
 
-## `session/`: guest confinement C1 (TLA+, TLC)
+## `session/`: confined sessions, law C1 (TLA+, TLC)
 
 `make formal-session` (needs `tlc` on `PATH`: `nix develop ~/.dotfiles#policy
 --command make formal-session`) model-checks `session/Confine.tla`, a
-transliteration of how the core places a connection (`core_guest_join`,
-`proc_ancestors`, a created session's owner, the holder's double fork, the
-shell's `setsid`) under the grant of `contracts/agent.lua`. `check.sh` runs
+transliteration of how the core places a connection (`core_confine_join`,
+`core_confine_ask`, `core_confine_alive`, a created session's owner, the
+holder's double fork, the shell's `setsid`) under the grant of
+`contracts/agent.lua`, beside the guests of a process tree it replaced
+(retired in link 0.22.0). `check.sh` runs
 TLC once per row and compares each outcome with the expected one.
 
-C1: every request that succeeds from a process the guest controls (forked
-from it, or a shell it typed into) is one the guest's own contract allows.
+C1: every request that succeeds from a process the agent controls (forked
+from it, or a shell it typed into) is one the agent's own contract allows.
 
 | Run | Model | Expected |
 |---|---|---|
-| `guest_today` | today: the nearest registered guest among the ancestors | violated: a fork whose parent ends is adopted by init and joins as local |
-| `guest_today_nospawn` | the same, the grant without spawn | violated: the same route |
-| `guest_today_noexit` | the same, no process ends | violated: a session the guest spawns has a shell under init, which joins as local |
+| `guest_retired` | retired guests: the nearest registered guest among the ancestors | violated: a fork whose parent ends is adopted by init and joins as local |
+| `guest_retired_nospawn` | the same, the grant without spawn | violated: the same route |
+| `guest_retired_noexit` | the same, no process ends | violated: a session the guest spawns has a shell under init, which joins as local |
 | `sess_tree` | the nearest session shell among the ancestors, a created session inherits | violated: the orphan route |
-| `sess_sid` | the session whose shell leads the process's POSIX session (`getsid`), a created session inherits, a shell may end while its POSIX session has processes: the code (`core_guest_join`, `core_confine_ask`, `core_guest_alive`) | holds |
+| `sess_sid` | the session whose shell leads the process's POSIX session (`getsid`), a created session inherits, a shell may end while its POSIX session has processes: the code (`core_confine_join`, `core_confine_ask`, `core_confine_alive`) | holds |
 | `sess_sid_nv` | non-vacuity: the guest spawns a session and types into it | `NoTypingIntoSpawned` violated |
 | `sess_sid_no_inherit` | mutant: a created session gets the local grant | violated |
 | `sess_sid_ends_with_session` | mutant: a confinement ends with its session's shell | violated: an orphan outlives it |

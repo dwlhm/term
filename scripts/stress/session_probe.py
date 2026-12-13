@@ -1,9 +1,9 @@
-"""A process for tests of the core's guests (G-L3): a connection to the core
-from a process of its own, driven by lines on stdin, answering on stdout.
-A guest is registered before its processes connect, so it connects on
-request.
+"""A process for tests of the core's grants: a connection to the core from a
+process of its own (a child of the test, or a session's program), driven by
+lines on stdin, answering on stdout. It connects on request, so a test can
+set up what it should join first.
 
-  python3 -I guest_probe.py <core.sock>
+  python3 -I session_probe.py <core.sock>
   connect                 opens the connection; answers "connected"
   raw <kind> <hex body>   one channel 0 request; answers "ok <kind> <hex>" or "fail <code>"
   spawn                   starts a probe of its own below this one; answers "pid <n>"

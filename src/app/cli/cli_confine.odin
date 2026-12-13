@@ -24,7 +24,7 @@ confine_resolve :: proc(verb, path: string, allow: []string) -> (c: proto.Contra
 		c = loaded.contract
 	}
 	if len(allow) > 0 {
-		allowed := program.contract_eval(guest_allow_source(allow), "@--allow")
+		allowed := program.contract_eval(allow_source(allow), "@--allow")
 		if !allowed.ok {
 			app_cli_check_error("--allow", allowed.err)
 			return {}, EXIT_USAGE

@@ -20,11 +20,6 @@ Session_Cmd :: struct {
 	list: ^Session_List_Cap,
 }
 
-Session_Bridge_Cap :: struct {
-	calls: int,
-	m:     proto.Narrow_Request,
-}
-
 @(private = "file")
 _session_list :: proc(data: rawptr) -> (ids: []u32, code: int) {
 	cap := cast(^Session_List_Cap)data
@@ -47,31 +42,6 @@ _session_create :: proc(ask: ^Grant_Test_Auth, list: ^Session_List_Cap) -> bool 
 _session_cmd_capture :: proc(data: rawptr) -> int {
 	ctx := cast(^Session_Cmd)data
 	return _session_run(ctx.args, ctx.ask, ctx.list)
-}
-
-@(private = "file")
-_session_bridge_connect :: proc(name: string, m: proto.Narrow_Request, data: rawptr) -> (posix.FD, int) {
-	cap := cast(^Session_Bridge_Cap)data
-	cap.calls += 1
-	cap.m = m
-	p: [2]posix.FD
-	if posix.pipe(&p) != .OK do return -1, 1
-	posix.close(p[1])
-	return p[0], 0
-}
-
-@(private = "file")
-_session_bridge_run :: proc(args: []string, cap: ^Session_Bridge_Cap) -> int {
-	p: [2]posix.FD
-	if posix.pipe(&p) != .OK do return -1
-	posix.close(p[1])
-	saved := posix.dup(0)
-	defer posix.close(saved)
-	posix.dup2(p[0], 0)
-	code := app_cli_guest_bridge_with(args, _session_bridge_connect, cap)
-	posix.dup2(saved, 0)
-	posix.close(p[0])
-	return code
 }
 
 @(private = "file")
@@ -173,23 +143,21 @@ test_grant_ls_shows_linked_sessions :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_guest_bridge_reads_a_linked_session :: proc(t: ^testing.T) {
+test_bridge_stream_reads_a_linked_session :: proc(t: ^testing.T) {
 	e := _grant_env_push()
 	defer _grant_env_pop(e)
 	asked := Grant_Test_Auth{}
 	list := Session_List_Cap{ids = []u32{3}}
 	if !testing.expect(t, _session_create(&asked, &list), "create grant") do return
-	before := Session_Bridge_Cap{}
-	testing.expect_value(t, _session_bridge_run({"g"}, &before), 0)
+	before, why := bridge_stream_contract("g")
+	testing.expect_value(t, why, "")
 	three := proto.Guest_Req{cls = .Observe, target_other = true, session_id = 3}
-	testing.expect(t, !proto.contract_allows(before.m.contract, three), "read refused before link")
+	testing.expect(t, !proto.contract_allows(before, three), "read refused before link")
 	testing.expect_value(t, _session_run({"g", "--session", "3"}, &asked, &list), 0)
-	after := Session_Bridge_Cap{}
-	testing.expect_value(t, _session_bridge_run({"g"}, &after), 0)
-	testing.expect_value(t, after.calls, 1)
-	testing.expect(t, proto.contract_allows(after.m.contract, three), "read allowed after link")
+	after, _ := bridge_stream_contract("g")
+	testing.expect(t, proto.contract_allows(after, three), "read allowed after link")
 	four := proto.Guest_Req{cls = .Observe, target_other = true, session_id = 4}
-	testing.expect(t, !proto.contract_allows(after.m.contract, four), "other session still refused")
+	testing.expect(t, !proto.contract_allows(after, four), "other session still refused")
 	own := proto.Guest_Req{cls = .Observe, target_own = true, session_id = 99}
-	testing.expect(t, proto.contract_allows(after.m.contract, own), "guest keeps its own sessions")
+	testing.expect(t, proto.contract_allows(after, own), "the peer keeps its own sessions")
 }

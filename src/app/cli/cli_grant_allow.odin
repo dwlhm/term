@@ -171,7 +171,7 @@ _grant_allow_help :: proc() -> int {
 	fmt.println("  --for d                     absolute deadline from now (10m, 2h, 7d); default 24h")
 	fmt.println("  --always                    no deadline (writes expiry = \"never\")")
 	fmt.println("  --replace                   overwrite an existing named grant")
-	fmt.println("  --session <id>              link an existing owner session to this guest (repeatable; OS auth)")
+	fmt.println("  --session <id>              link an existing owner session to this grant (repeatable; OS auth)")
 	fmt.println("  --unlink-session <id>       remove a linked session (narrowing, no OS auth)")
 	fmt.println("\n--session edits an existing grant; create one first with --class. The owner is asked for OS auth before a contract file is written.")
 	return EXIT_OK

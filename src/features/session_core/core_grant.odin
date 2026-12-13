@@ -47,14 +47,15 @@ principal_of :: proc(name: string) -> (p: Principal) {
 principal_text :: proc(p: ^Principal) -> string { return string(p.buf[:p.len]) }
 
 // core_viewer_uses: the use counts v's grant spends. Connections joined
-// through one guest share its uses (a max or once is the guest's, however
-// many links it opens); after the guest is gone, v's own count.
+// through one confinement share its uses (a max or once is the
+// confinement's, however many links its processes open); after it is gone,
+// v's own count.
 core_viewer_uses :: proc(v: ^Core_Viewer) -> ^[proto.Grant_Class]u32 {
-	if g := v.guest_ref; v.guest != 0 && g != nil && g.used && g.id == v.guest do return &g.used_counts
+	if g := v.confine_ref; v.confine != 0 && g != nil && g.used && g.id == v.confine do return &g.used_counts
 	return &v.used_counts
 }
 
-// core_viewer_spend counts one use of cls by v (and its guest).
+// core_viewer_spend counts one use of cls by v (and its confinement).
 core_viewer_spend :: proc(v: ^Core_Viewer, cls: proto.Grant_Class) {
 	if uses := core_viewer_uses(v); uses != &v.used_counts do uses[cls] += 1
 	v.used_counts[cls] += 1
@@ -88,7 +89,7 @@ core_viewer_allowed :: proc(c: ^Core, req: ^ipc.Request) -> bool {
 	greq := core_viewer_guest_req(v, c.clock.mono_ns, cls, id, owned, name)
 	if proto.contract_allows(v.contract, greq, v.guest_kind) {
 		core_viewer_spend(v, cls)
-		if v.guest != 0 do c.state_dirty = true // the guest's uses are kept
+		if v.confine != 0 do c.state_dirty = true // the confinement's uses are kept
 		return true
 	}
 	cls_str := proto.GRANT_CLASSES[cls]
@@ -133,7 +134,7 @@ core_attach_allows :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, cls: pro
 		a.used_classes += {cls}
 		a.used_counts[cls] = core_viewer_uses(v)[cls]
 		core_viewer_spend(v, cls)
-		if v.guest != 0 do c.state_dirty = true
+		if v.confine != 0 do c.state_dirty = true
 	}
 	return true
 }
@@ -172,10 +173,10 @@ core_viewer_narrow :: proc(c: ^Core, req: ^ipc.Request) {
 		_narrow_deny(c, req, v, "a remote connection cannot become local")
 		return
 	}
-	// Its guests joined as Local and would stay so: they never turn Remote with it.
-	c.state_dirty = true // core_guest_registered_by sweeps
-	if m.remote && v.guest_kind == .Local && core_guest_registered_by(&c.guests, v.peer) {
-		_narrow_deny(c, req, v, "a connection with live guests cannot become remote")
+	// Its confined sessions joined as Local and would stay so: they never turn Remote with it.
+	c.state_dirty = true // core_confine_created_by sweeps
+	if m.remote && v.guest_kind == .Local && core_confine_created_by(&c.confines, v.peer) {
+		_narrow_deny(c, req, v, "a connection with live confined sessions cannot become remote")
 		return
 	}
 	if m.remote && v.guest_kind != .Remote && core_remote_count(c) >= CORE_MAX_REMOTE {
@@ -212,7 +213,7 @@ core_viewer_narrow :: proc(c: ^Core, req: ^ipc.Request) {
 }
 
 // core_remote_count: the connections that are Remote now (a NARROW with
-// remote=true, or a guest a Remote connection registered).
+// remote=true, or a process of a session a Remote connection confined).
 core_remote_count :: proc(c: ^Core) -> (n: int) {
 	for &v in c.viewers do if v.used && v.guest_kind == .Remote do n += 1
 	return
@@ -244,7 +245,7 @@ _principal_problem :: proc(name: string) -> string {
 }
 
 @(rodata)
-CORE_UNGATED_REQUESTS := [?]u8{proto.MSG_LIST, proto.MSG_NARROW, proto.MSG_GUEST_START}
+CORE_UNGATED_REQUESTS := [?]u8{proto.MSG_LIST, proto.MSG_NARROW}
 
 // _action_of: what a request does (gated = false: anyone may send it;
 // scoped = its body starts with the session it acts on).

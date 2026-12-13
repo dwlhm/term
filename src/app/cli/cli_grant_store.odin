@@ -114,7 +114,7 @@ grant_list :: proc(allocator := context.temp_allocator) -> []Grant_Entry {
 grant_source :: proc(specs: []string, expiry: string, deadline_ns: i64, always: bool) -> string {
 	with_expiry := make([dynamic]string, context.temp_allocator)
 	for spec in specs do append(&with_expiry, _grant_spec_expiry(spec, expiry))
-	src := guest_allow_source(with_expiry[:])
+	src := allow_source(with_expiry[:])
 	if always || deadline_ns == 0 do return src
 	head := "return term.contract {\n"
 	if !strings.has_prefix(src, head) do return src

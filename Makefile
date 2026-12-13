@@ -507,7 +507,7 @@ formal-headless:
 formal-termbridge:
 	python3 -I formal/termbridge/sas.py
 
-# Guest confinement C1 with TLC (formal/README.md). Needs tlc on PATH: the
+# Confined sessions: law C1 with TLC (formal/README.md). Needs tlc on PATH: the
 # ~/.dotfiles#policy devshell (nix develop ~/.dotfiles#policy --command make formal-session).
 formal-session:
 	@command -v tlc >/dev/null || { echo "make formal-session: tlc not found on PATH (nix develop ~/.dotfiles#policy)"; exit 1; }
