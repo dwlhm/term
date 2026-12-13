@@ -98,8 +98,14 @@ jobs:
           if [ ! -x "$ODIN_BIN" ]; then
             ODIN_BIN="$ODIN_PKG/bin/odin"
           fi
+          if [ -d "$ODIN_PKG/share/base" ]; then
+            ODIN_ROOT_DIR="$ODIN_PKG/share"
+          else
+            ODIN_ROOT_DIR="$ODIN_PKG/share/odin"
+          fi
+          export ODIN_ROOT="$ODIN_ROOT_DIR"
           echo "ODIN=$ODIN_BIN" >> "$GITHUB_ENV"
-          echo "ODIN_ROOT=$ODIN_PKG/share" >> "$GITHUB_ENV"
+          echo "ODIN_ROOT=$ODIN_ROOT_DIR" >> "$GITHUB_ENV"
           "$ODIN_BIN" version
 
       - name: Build headless binaries
