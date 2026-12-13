@@ -525,7 +525,7 @@ peer_pin_read :: proc(path: string, allocator := context.temp_allocator) -> (key
 		return "", problem
 	}
 	cpath := strings.clone_to_cstring(path, context.temp_allocator)
-	fd := posix.open(cpath, {.NOFOLLOW, .NONBLOCK, .CLOEXEC})
+	fd := posix.open(cpath, {.NONBLOCK, .CLOEXEC} | plat_ipc.open_nofollow())
 	if fd < 0 {
 		if posix.errno() == .ELOOP {
 			return "", fmt.tprintf("%s: refuses symlink", path)
@@ -585,7 +585,7 @@ peer_pin_write :: proc(path, key: string) -> bool {
 	tmp := fmt.tprintf("%s/.tmp.%d", peers_dir, posix.getpid())
 	ctmp := _peer_cstr(tmp)
 	_ = posix.unlink(ctmp)
-	fd := posix.open(ctmp, {.WRONLY, .CREAT, .EXCL, .NOFOLLOW, .CLOEXEC}, posix.mode_t{.IRUSR, .IWUSR})
+	fd := posix.open(ctmp, {.WRONLY, .CREAT, .EXCL, .CLOEXEC} | plat_ipc.open_nofollow(), posix.mode_t{.IRUSR, .IWUSR})
 	if fd < 0 do return false
 	content := fmt.tprintf("%s\n", key)
 	wrote := _peer_write_all(fd, transmute([]u8)content)

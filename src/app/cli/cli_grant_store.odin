@@ -16,6 +16,7 @@ import "core:time"
 import "core:unicode/utf8"
 import program "../../features/program"
 import proto "../../../packages/session_wire"
+import plat_ipc "../../../packages/ipc"
 
 Grant_Entry :: struct {
 	name, path: string,
@@ -78,7 +79,7 @@ grant_write :: proc(path, source: string) -> bool {
 	tmp := fmt.tprintf("%s.tmp.%d", path, posix.getpid())
 	ctmp := _grant_cstr(tmp)
 	_ = posix.unlink(ctmp)
-	fd := posix.open(ctmp, {.WRONLY, .CREAT, .EXCL, .NOFOLLOW, .CLOEXEC}, posix.mode_t{.IRUSR, .IWUSR})
+	fd := posix.open(ctmp, {.WRONLY, .CREAT, .EXCL, .CLOEXEC} | plat_ipc.open_nofollow(), posix.mode_t{.IRUSR, .IWUSR})
 	if fd < 0 do return false
 	wrote := _grant_write_all(fd, transmute([]u8)source)
 	if wrote do _ = posix.fsync(fd)

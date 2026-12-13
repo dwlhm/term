@@ -14,6 +14,7 @@ import "core:os"
 import "core:strings"
 import "core:sys/posix"
 import "core:time"
+import ipc "../../../packages/ipc"
 
 OSC_BRIDGE_CODE   :: 8402
 BRIDGE_OSC_MAX    :: 4096
@@ -147,7 +148,7 @@ bridge_find_peer_by_key :: proc(pubkey: string, name_buf: []u8) -> (name: string
 		fpath := fmt.bprintf(pbuf[:], "%s/%s", dir, fname)
 		cpath, pcok := _cstr(cpath_buf[:], fpath)
 		if !pcok do continue
-		fd := posix.open(cpath, {.NOFOLLOW, .NONBLOCK, .CLOEXEC})
+		fd := posix.open(cpath, {.NONBLOCK, .CLOEXEC} | ipc.open_nofollow())
 		if fd < 0 do continue
 		st: posix.stat_t
 		safe := posix.fstat(fd, &st) == .OK &&

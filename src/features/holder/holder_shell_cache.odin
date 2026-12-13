@@ -77,7 +77,7 @@ _write_script_atomic :: proc(path, content: string) -> bool {
 	ctmp, ok2 := _cpath(tbuf[:], tmp)
 	if !ok2 do return false
 	posix.unlink(ctmp)
-	fd := posix.open(ctmp, {.WRONLY, .CREAT, .EXCL, .NOFOLLOW}, {.IRUSR, .IWUSR})
+	fd := posix.open(ctmp, {.WRONLY, .CREAT, .EXCL} | ipc.open_nofollow(), {.IRUSR, .IWUSR})
 	if fd < 0 do return false
 	wrote := _write_all(fd, transmute([]u8)content)
 	posix.close(fd)

@@ -8,6 +8,17 @@ import "core:c"
 import "core:fmt"
 import "core:sys/posix"
 
+// open_nofollow returns the architecture-accurate O_NOFOLLOW flag.
+// Odin's core:sys/posix/fcntl.odin hardcodes Linux x86_64 O_NOFOLLOW (0o400000),
+// which is O_LARGEFILE on Linux arm64 (arch/arm64/include/uapi/asm/fcntl.h: 0o100000).
+open_nofollow :: proc "contextless" () -> posix.O_Flags {
+	when ODIN_OS == .Linux && ODIN_ARCH == .arm64 {
+		return transmute(posix.O_Flags)c.int(0o100000)
+	} else {
+		return {.NOFOLLOW}
+	}
+}
+
 @(private = "file")
 _LOCK_EX :: c.int(2)
 @(private = "file")
@@ -53,7 +64,7 @@ _flock_nb :: proc(fd: posix.FD) -> bool {
 
 @(private = "file")
 _lock_open_one :: proc(lpath: cstring, path: string) -> (fd: posix.FD, st: posix.stat_t, retry: bool, err: Error) {
-	fd = posix.open(lpath, {.RDWR, .CREAT, .NOFOLLOW, .CLOEXEC}, {.IRUSR, .IWUSR})
+	fd = posix.open(lpath, {.RDWR, .CREAT, .CLOEXEC} | open_nofollow(), {.IRUSR, .IWUSR})
 	if fd < 0 {
 		e := posix.errno()
 		if e == .EINTR do return -1, {}, true, {}
