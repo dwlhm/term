@@ -13,23 +13,8 @@ import proto "../../../packages/session_wire"
 import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
 
-_parse_read_target :: proc(
-	a: string,
-	opts: ^Cli_Read_Options,
-	has_id: ^bool,
-) -> bool {
-	if has_id^ {
-		opts.err_msg = "too many arguments for read"
-		return false
-	}
-	opts.ref = a
-	if v, is_id := api.api_parse_id(a); is_id do opts.id = v
-	has_id^ = true
-	return true
-}
-
-app_cli_session_read :: proc(args: []string) -> int {
-	opts, ok := app_cli_parse_read(args)
+app_cli_session_read :: proc(ref: string, args: []string) -> int {
+	opts, ok := app_cli_parse_read(ref, args)
 	if !ok {
 		fmt.eprintln(opts.err_msg)
 		return EXIT_USAGE

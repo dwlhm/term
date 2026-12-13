@@ -73,7 +73,7 @@ _client_ls :: proc(args: []string) -> int {
 	return code
 }
 
-@(private = "file")
+@(private = "package")
 _client_table :: proc(rows: []proto.Client_Row) {
 	fmt.printfln("%-10s %-7s %-8s %-12s %6s  %s", "ID", "ROLE", "MODE", "PRINCIPAL", "IDLE", "ATTACHED")
 	for row in rows {
@@ -105,7 +105,7 @@ _grant_ls_json_text :: proc(rows: []proto.Client_Row, grants: []Grant_Entry) -> 
 	return string(data)
 }
 
-@(private = "file")
+@(private = "package")
 _grant_table :: proc(grants: []Grant_Entry) {
 	fmt.println()
 	fmt.printfln("%-16s %-24s %-12s %-20s %s", "GRANT", "CLASSES", "LINKED", "EXPIRY", "PATH")

@@ -32,8 +32,23 @@ _Mouse_Parse_State :: struct {
 	has_down:   bool,
 }
 
-app_cli_parse_mouse :: proc(args: []string) -> (opts: Cli_Mouse_Options, ok: bool) {
-	pos: [4]string
+app_cli_parse_mouse :: proc(ref: string, args: []string) -> (opts: Cli_Mouse_Options, ok: bool) {
+	if len(ref) == 0 {
+		opts.err_msg = "usage: termctl <id|name|.> mouse click|scroll <col> <row> [options]"
+		return opts, false
+	}
+	if ref == "." {
+		self_id, inside := app_agent_self_id()
+		if !inside {
+			opts.err_msg = "termctl: '.' requires $TERM_SESSION_ID (not inside a term session)"
+			return opts, false
+		}
+		opts.id = self_id
+	} else {
+		opts.ref = ref
+		if v, id_ok := api.api_parse_id(ref); id_ok do opts.id = v
+	}
+	pos: [3]string
 	npos := 0
 	st: _Mouse_Parse_State
 	for i := 0; i < len(args); i += 1 {
@@ -42,7 +57,7 @@ app_cli_parse_mouse :: proc(args: []string) -> (opts: Cli_Mouse_Options, ok: boo
 			if !_parse_mouse_flag(args, &i, &opts, &st) do return opts, false
 		} else {
 			if npos >= len(pos) {
-				opts.err_msg = "usage: termctl mouse [id|name] click|scroll <col> <row> [options]"
+				opts.err_msg = "usage: termctl <id|name|.> mouse click|scroll <col> <row> [options]"
 				return opts, false
 			}
 			pos[npos] = a
@@ -112,32 +127,19 @@ _parse_mouse_btn :: proc(val: string, opts: ^Cli_Mouse_Options, st: ^_Mouse_Pars
 
 @(private = "file")
 _parse_mouse_positionals :: proc(pos: []string, opts: ^Cli_Mouse_Options) -> bool {
-	action_idx := 0
-	switch len(pos) {
-	case 4:
-		opts.ref = pos[0]
-		if v, ok := api.api_parse_id(pos[0]); ok do opts.id = v
-		action_idx = 1
-	case 3:
-		self_id, inside := app_agent_self_id()
-		if !inside {
-			opts.err_msg = "which session? mouse <id|name> click|scroll <col> <row>"
-			return false
-		}
-		opts.id = self_id
-	case:
-		opts.err_msg = "usage: termctl mouse [id|name] click|scroll <col> <row> [options]"
+	if len(pos) != 3 {
+		opts.err_msg = "usage: termctl <id|name|.> mouse click|scroll <col> <row> [options]"
 		return false
 	}
-	switch pos[action_idx] {
+	switch pos[0] {
 	case "click":  opts.scroll = false
 	case "scroll": opts.scroll = true
 	case:
 		opts.err_msg = "mouse action must be click or scroll"
 		return false
 	}
-	col, col_ok := _parse_mouse_coord(pos[action_idx + 1])
-	row, row_ok := _parse_mouse_coord(pos[action_idx + 2])
+	col, col_ok := _parse_mouse_coord(pos[1])
+	row, row_ok := _parse_mouse_coord(pos[2])
 	if !col_ok || !row_ok {
 		opts.err_msg = "col and row must be positive integers"
 		return false
@@ -169,8 +171,8 @@ _validate_mouse_opts :: proc(opts: ^Cli_Mouse_Options, st: _Mouse_Parse_State) -
 	return true
 }
 
-app_cli_session_mouse :: proc(args: []string) -> int {
-	opts, ok := app_cli_parse_mouse(args)
+app_cli_session_mouse :: proc(ref: string, args: []string) -> int {
+	opts, ok := app_cli_parse_mouse(ref, args)
 	if !ok {
 		fmt.eprintln(opts.err_msg)
 		return EXIT_USAGE

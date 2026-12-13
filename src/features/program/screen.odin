@@ -135,7 +135,7 @@ screen_fail :: proc "c" (L: ^lua.State, msg: string) -> c.int {
 // op_screen_load: p:screen_load(path), a snapshot saved as JSON.
 op_screen_load :: proc(pg: ^Program, L: ^lua.State) -> (c.int, string) {
 	path := program_path(pg, lua.tostring(L, 2))
-	if !strings.has_suffix(path, ".json") do return 0, "screen_load reads a snapshot saved with termctl snapshot --save (.json)"
+	if !strings.has_suffix(path, ".json") do return 0, "screen_load reads a snapshot saved with termctl <target> snapshot --save (.json)"
 	data, err := os.read_entire_file(path, context.temp_allocator)
 	if err != nil do return 0, strings.concatenate({"screen_load: ", path, ": ", os.error_string(err)}, context.temp_allocator)
 	if !push_screen(L, data, json = true) do return 0, strings.concatenate({"screen_load: ", path, " is not a snapshot"}, context.temp_allocator)

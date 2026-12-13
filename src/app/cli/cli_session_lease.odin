@@ -51,29 +51,30 @@ _lease_install_signals :: proc() {
 	posix.sigaction(.SIGTERM, &act, nil)
 }
 
-app_cli_parse_lease :: proc(args: []string) -> (opts: Cli_Lease_Options, ok: bool) {
-	has_id := false
+app_cli_parse_lease :: proc(ref: string, args: []string) -> (opts: Cli_Lease_Options, ok: bool) {
+	if len(ref) == 0 {
+		opts.err_msg = "usage: termctl <id|name|.> lease [--pass] [--json]"
+		return opts, false
+	}
+	if ref == "." {
+		self_id, inside := app_agent_self_id()
+		if !inside {
+			opts.err_msg = "termctl: '.' requires $TERM_SESSION_ID (not inside a term session)"
+			return opts, false
+		}
+		opts.id = self_id
+	} else {
+		opts.ref = ref
+		if v, id_ok := api.api_parse_id(ref); id_ok do opts.id = v
+	}
 	for i := 0; i < len(args); i += 1 {
 		a := args[i]
 		if strings.has_prefix(a, "-") {
 			if !_parse_lease_flag(args, &i, &opts) do return opts, false
 		} else {
-			if has_id {
-				opts.err_msg = fmt.tprintf("unexpected argument: %s", a)
-				return opts, false
-			}
-			opts.ref = a
-			if v, id_ok := api.api_parse_id(a); id_ok do opts.id = v
-			has_id = true
-		}
-	}
-	if !has_id {
-		self_id, inside := app_agent_self_id()
-		if !inside {
-			opts.err_msg = "which session? lease <id|name>"
+			opts.err_msg = fmt.tprintf("unexpected argument: %s", a)
 			return opts, false
 		}
-		opts.id = self_id
 	}
 	return opts, true
 }
@@ -109,8 +110,8 @@ _parse_lease_flag :: proc(args: []string, i: ^int, opts: ^Cli_Lease_Options) -> 
 	return true
 }
 
-app_cli_session_lease :: proc(args: []string) -> int {
-	opts, ok := app_cli_parse_lease(args)
+app_cli_session_lease :: proc(ref: string, args: []string) -> int {
+	opts, ok := app_cli_parse_lease(ref, args)
 	if !ok {
 		fmt.eprintln(opts.err_msg)
 		return EXIT_USAGE

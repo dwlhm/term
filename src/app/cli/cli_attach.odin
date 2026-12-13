@@ -9,12 +9,12 @@ import "core:sys/posix"
 import client_vt "../../features/client_vt"
 import plat_ipc "../../../packages/ipc"
 
-// app_cli_attach: `termctl attach <id|name>` on the terminal in_fd/out_fd.
+// app_cli_attach: `termctl <id|name|.> attach` on the terminal in_fd/out_fd.
 // The terminal is checked first: without one no core is reached.
-app_cli_attach :: proc(args: []string, in_fd, out_fd: posix.FD) -> int {
-	if len(args) != 1 do return app_session_usage("attach")
+app_cli_attach :: proc(ref: string, args: []string, in_fd, out_fd: posix.FD) -> int {
+	if len(args) != 0 do return app_session_usage("attach")
 	if !posix.isatty(in_fd) do return attach_exit(.No_Terminal, {}, 0)
-	id, code := app_session_ref_cli(args[0])
+	id, code := app_session_ref_cli(ref)
 	if code != EXIT_OK do return code
 	end, err := client_vt.client_vt_run(id, in_fd, out_fd)
 	return attach_exit(end, err, id)

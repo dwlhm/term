@@ -16,17 +16,21 @@ import plat_ipc "../../../packages/ipc"
 import api "../../features/session_api"
 import codec "../../../packages/ipc/codec"
 
-app_cli_session_snapshot :: proc(args: []string) -> int {
-	id, history, ref, as_json, save, ok := _parse_snapshot_args(args)
+app_cli_session_snapshot :: proc(ref: string, args: []string) -> int {
+	id, history, resolved_ref, as_json, save, ok := _parse_snapshot_args(ref, args)
 	if !ok {
-		fmt.eprintln("usage: termctl snapshot <id|name> [-n lines] [--json] [--save file]")
-		return EXIT_ERROR
+		fmt.eprintln("usage: termctl <id|name|.> snapshot [--history <N>] [--json] [--save <file>]")
+		return EXIT_USAGE
+	}
+	if ref == "." && id == 0 {
+		fmt.eprintln("termctl: '.' requires $TERM_SESSION_ID (not inside a term session)")
+		return EXIT_USAGE
 	}
 	c: plat_ipc.Client
 	if err := rt.session_open(&c, .Cli, false); err.kind != .None do return app_fail(err)
 	defer plat_ipc.client_close(&c)
-	if len(ref) > 0 {
-		resolved, rerr := app_session_ref(&c, ref)
+	if len(resolved_ref) > 0 {
+		resolved, rerr := app_session_ref(&c, resolved_ref)
 		if rerr.code != EXIT_OK do return app_session_ref_fail(rerr)
 		id = resolved
 	}
@@ -57,28 +61,32 @@ app_cli_session_snapshot :: proc(args: []string) -> int {
 }
 
 @(private = "file")
-_parse_snapshot_args :: proc(args: []string) -> (id, history: u32, ref: string, as_json: bool, save: string, ok: bool) {
+_parse_snapshot_args :: proc(ref: string, args: []string) -> (id, history: u32, resolved_ref: string, as_json: bool, save: string, ok: bool) {
+	if len(ref) == 0 do return
+	if ref == "." {
+		if self_id, inside := app_agent_self_id(); inside do id = self_id
+	} else {
+		resolved_ref = ref
+		if v, is_id := api.api_parse_id(ref); is_id do id = v
+	}
 	rest := args
 	for len(rest) > 0 {
 		switch rest[0] {
 		case "--json":
 			as_json, rest = true, rest[1:]
-			continue
-		case "-n", "--save":
+		case "--history":
 			if len(rest) < 2 do return
-			switch rest[0] {
-			case "--save": save = rest[1]
-			case:          history = decimal.parse_u32(rest[1]) or_return
-			}
+			history = decimal.parse_u32(rest[1]) or_return
 			rest = rest[2:]
-			continue
+		case "--save":
+			if len(rest) < 2 do return
+			save = rest[1]
+			rest = rest[2:]
+		case:
+			return
 		}
-		if id != 0 do return
-		ref = rest[0]
-		if v, is_id := api.api_parse_id(ref); is_id do id = v
-		rest = rest[1:]
 	}
-	return id, history, ref, as_json, save, len(ref) > 0
+	return id, history, resolved_ref, as_json, save, true
 }
 
 @(private = "file")

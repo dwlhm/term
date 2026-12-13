@@ -167,7 +167,7 @@ def r2_r3(a, b, work):
     ls = a.run("termctl", "--peer", "b", "ls")
     check("R2 without a grant A lists nothing on B", ls.returncode == 0 and str(s1) not in ls.stdout.split("\n", 1)[-1],
           ls.stdout + ls.stderr)
-    r = a.run("termctl", "--peer", "b", "read", str(s1))
+    r = a.run("termctl", "--peer", "b", str(s1), "read")
     check("R2 and may not read", r.returncode == EXIT_FORBIDDEN, (r.returncode, r.stderr))
     r = a.run("termctl", "--peer", "b", "new", "--", "/bin/true")
     check("R2 or create", r.returncode == EXIT_FORBIDDEN, (r.returncode, r.stderr))
@@ -176,16 +176,16 @@ def r2_r3(a, b, work):
           ls.stdout + ls.stderr)
 
     b.grant("a", GRANT % s1)
-    r = a.run("termctl", "--peer", "b", "read", str(s1))
+    r = a.run("termctl", "--peer", "b", str(s1), "read")
     check("R3 with a grant A reads the granted session", r.returncode == 0, (r.returncode, r.stderr))
-    r = a.run("termctl", "--peer", "b", "read", str(s2))
+    r = a.run("termctl", "--peer", "b", str(s2), "read")
     check("R3 not another one", r.returncode == EXIT_FORBIDDEN, (r.returncode, r.stderr))
     log = [json.loads(l) for l in b.run("termd", "grant", "log", "--json").stdout.splitlines() if l.strip()]
     check("R3 B's audit names principal a, Remote",
           any(e.get("event") == "narrow" and e.get("principal") == "a" and e.get("remote") for e in log), log[-3:])
 
     # R5: a client waits on the link; the adapter dies
-    waiter = subprocess.Popen([os.path.join(a.bin, "termctl"), "--peer", "b", "read", str(s1), "--until", "text:never",
+    waiter = subprocess.Popen([os.path.join(a.bin, "termctl"), "--peer", "b", str(s1), "read", "--until", "text:never",
                                "-t", "60"], env=a.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     time.sleep(0.5)
     # the adapter is the link's child (env exec-ed into termbridge accept)
@@ -214,7 +214,7 @@ def signals(a, b, work):
         if not check("%s: the link comes up" % name, ok):
             p.kill()
             continue
-        waiter = subprocess.Popen([os.path.join(a.bin, "termctl"), "--peer", "b", "read", str(s1), "--until",
+        waiter = subprocess.Popen([os.path.join(a.bin, "termctl"), "--peer", "b", str(s1), "read", "--until",
                                    "text:never", "-t", "60"], env=a.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         time.sleep(0.5)
         p.send_signal(sig)

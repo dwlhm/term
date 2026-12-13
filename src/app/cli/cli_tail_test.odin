@@ -10,8 +10,8 @@ import plat_ipc "../../../packages/ipc"
 
 @(test)
 test_until_parse_valid_and_repeated :: proc(t: ^testing.T) {
-	opts, ok := app_cli_parse_read({
-		"1", "--until", "prompt", "--until", "running", "--until", "blocked",
+	opts, ok := app_cli_parse_read("1", {
+		"--until", "prompt", "--until", "running", "--until", "blocked",
 		"--until", "finish", "--until", "exit",
 		"--until", "idle:500ms", "--until=idle:2s", "--until", "idle:1m",
 		"--until", "text:^done [0-9]+", "--until", "idle", "-t", "5s",
@@ -35,13 +35,13 @@ test_until_parse_valid_and_repeated :: proc(t: ^testing.T) {
 
 @(test)
 test_until_running_and_blocked_immediate_on_initial_state :: proc(t: ^testing.T) {
-	run_opts, ok1 := app_cli_parse_read({"1", "--until", "running"})
+	run_opts, ok1 := app_cli_parse_read("1", {"--until", "running"})
 	testing.expect(t, ok1, run_opts.err_msg)
 	run_snap := proto.Snapshot{state = .Running, source = .Osc133}
 	code, done := _check_initial(run_opts, &run_snap, 0)
 	testing.expect(t, done && code == 0, "stops immediately when already running")
 
-	blk_opts, ok2 := app_cli_parse_read({"1", "--until", "blocked"})
+	blk_opts, ok2 := app_cli_parse_read("1", {"--until", "blocked"})
 	testing.expect(t, ok2, blk_opts.err_msg)
 	blk_snap := proto.Snapshot{state = .Blocked, source = .Osc7501}
 	bcode, bdone := _check_initial(blk_opts, &blk_snap, 0)
@@ -53,7 +53,7 @@ test_until_running_and_blocked_immediate_on_initial_state :: proc(t: ^testing.T)
 
 @(test)
 test_until_finish_ignores_old_seq_and_maps_exit_codes :: proc(t: ^testing.T) {
-	opts, ok := app_cli_parse_read({"1", "--until", "finish"})
+	opts, ok := app_cli_parse_read("1", {"--until", "finish"})
 	testing.expect(t, ok, opts.err_msg)
 
 	// Old finish already present at read start (seq=3) must not trigger.
@@ -83,20 +83,20 @@ test_until_finish_ignores_old_seq_and_maps_exit_codes :: proc(t: ^testing.T) {
 @(test)
 test_until_rejects_unknown_broken_regex_and_duration :: proc(t: ^testing.T) {
 	bad := [][]string{
-		{"1", "--until"},
-		{"1", "--until", "ready"},
-		{"1", "--until", "text"},
-		{"1", "--until", "idle:"},
-		{"1", "--until", "idle:0s"},
-		{"1", "--until", "idle:-1s"},
-		{"1", "--until", "idle:abc"},
-		{"1", "--until", "idle:5"},
-		{"1", "--until", "idle:5x"},
-		{"1", "--until", "text:"},
-		{"1", "--until", "text:[unclosed"},
+		{"--until"},
+		{"--until", "ready"},
+		{"--until", "text"},
+		{"--until", "idle:"},
+		{"--until", "idle:0s"},
+		{"--until", "idle:-1s"},
+		{"--until", "idle:abc"},
+		{"--until", "idle:5"},
+		{"--until", "idle:5x"},
+		{"--until", "text:"},
+		{"--until", "text:[unclosed"},
 	}
 	for args in bad {
-		opts, ok := app_cli_parse_read(args)
+		opts, ok := app_cli_parse_read("1", args)
 		testing.expect(t, !ok, "must reject invalid --until")
 		testing.expect(t, len(opts.err_msg) > 0, "must set clear error message")
 	}
@@ -105,15 +105,15 @@ test_until_rejects_unknown_broken_regex_and_duration :: proc(t: ^testing.T) {
 @(test)
 test_removed_old_flags_rejected :: proc(t: ^testing.T) {
 	old := [][]string{
-		{"1", "--prompt"},
-		{"1", "--exit"},
-		{"1", "--idle"},
-		{"1", "--quiet", "1"},
-		{"1", "--tail", "--prompt"},
-		{"1", "--tail", "--new"},
+		{"--prompt"},
+		{"--exit"},
+		{"--idle"},
+		{"--quiet", "1"},
+		{"--tail", "--prompt"},
+		{"--tail", "--new"},
 	}
 	for args in old {
-		opts, ok := app_cli_parse_read(args)
+		opts, ok := app_cli_parse_read("1", args)
 		testing.expect(t, !ok, "old flag must be rejected")
 		testing.expect(t, strings.has_prefix(opts.err_msg, "unknown option"), opts.err_msg)
 	}
@@ -122,13 +122,13 @@ test_removed_old_flags_rejected :: proc(t: ^testing.T) {
 @(test)
 test_tail_or_until_with_last_or_elements_rejected :: proc(t: ^testing.T) {
 	bad := [][]string{
-		{"1", "--tail", "--last"},
-		{"1", "--tail", "--elements"},
-		{"1", "--until", "prompt", "--last"},
-		{"1", "--until", "exit", "--elements"},
+		{"--tail", "--last"},
+		{"--tail", "--elements"},
+		{"--until", "prompt", "--last"},
+		{"--until", "exit", "--elements"},
 	}
 	for args in bad {
-		opts, ok := app_cli_parse_read(args)
+		opts, ok := app_cli_parse_read("1", args)
 		testing.expect(t, !ok, "rejects --tail/--until with --last/--elements")
 		testing.expect_value(
 			t,
@@ -140,7 +140,7 @@ test_tail_or_until_with_last_or_elements_rejected :: proc(t: ^testing.T) {
 
 @(test)
 test_tail_prompt_uses_core_state_and_source_grace :: proc(t: ^testing.T) {
-	opts, ok := app_cli_parse_read({"1", "--until", "prompt"})
+	opts, ok := app_cli_parse_read("1", {"--until", "prompt"})
 	testing.expect(t, ok, opts.err_msg)
 
 	run_pgrp := proto.Snapshot{state = .Running, source = .Pgrp}
@@ -159,7 +159,7 @@ test_tail_prompt_uses_core_state_and_source_grace :: proc(t: ^testing.T) {
 	c_133, m_133 := _check_missing_osc133(opts, &run_133, old)
 	testing.expect(t, !m_133 && c_133 == 0, "does not fail grace when source is osc133")
 
-	opts_timeout, ok_to := app_cli_parse_read({"1", "--until", "prompt", "-t", "10"})
+	opts_timeout, ok_to := app_cli_parse_read("1", {"--until", "prompt", "-t", "10"})
 	testing.expect(t, ok_to, opts_timeout.err_msg)
 	c_to, m_to := _check_missing_osc133(opts_timeout, &run_pgrp, old)
 	testing.expect(t, !m_to && c_to == 0, "explicit -t timeout governs instead of grace")
@@ -171,7 +171,7 @@ test_tail_prompt_uses_core_state_and_source_grace :: proc(t: ^testing.T) {
 
 @(test)
 test_until_regex_and_idle_matching :: proc(t: ^testing.T) {
-	opts, ok := app_cli_parse_read({"1", "--until", "text:^done [0-9]+$", "--until", "idle:1s"})
+	opts, ok := app_cli_parse_read("1", {"--until", "text:^done [0-9]+$", "--until", "idle:1s"})
 	testing.expect(t, ok, opts.err_msg)
 
 	runs := [1]proto.Snap_Run{{text = "done 42   "}}
@@ -193,7 +193,7 @@ test_until_regex_and_idle_matching :: proc(t: ^testing.T) {
 
 @(test)
 test_until_agent_idle_matches_idle_state :: proc(t: ^testing.T) {
-	opts, ok := app_cli_parse_read({"1", "--until", "idle"})
+	opts, ok := app_cli_parse_read("1", {"--until", "idle"})
 	testing.expect(t, ok, opts.err_msg)
 
 	running := proto.Snapshot{state = .Running, source = .Pgrp}

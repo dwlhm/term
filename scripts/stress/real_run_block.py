@@ -147,7 +147,7 @@ def main():
 
         # 1. seq 1 5
         print("\n--- Test 1: seq 1 5 ---")
-        subprocess.run([termctl, "send", sid, "seq 1 5\n"], env=env, check=True)
+        subprocess.run([termctl, sid, "send", "seq 1 5\n"], env=env, check=True)
         b1 = wait_for_block(link)
         print(f"Block 1: id={b1['block_id']}, cmd={b1['command']!r}, exit={b1['exit_code']}, status={b1['status']}, alt={b1['alt']}")
         print(f"Lines count: {len(b1['lines'])}")
@@ -160,7 +160,7 @@ def main():
 
         # 2. printf '%0300d\n' 0
         print("\n--- Test 2: printf '%0300d\\n' 0 ---")
-        subprocess.run([termctl, "send", sid, "printf '%0300d\\n' 0\n"], env=env, check=True)
+        subprocess.run([termctl, sid, "send", "printf '%0300d\\n' 0\n"], env=env, check=True)
         b2 = wait_for_block(link)
         print(f"Block 2: id={b2['block_id']}, cmd={b2['command']!r}, exit={b2['exit_code']}, status={b2['status']}, alt={b2['alt']}")
         print(f"Lines count: {len(b2['lines'])}")
@@ -172,7 +172,7 @@ def main():
 
         # 3. false
         print("\n--- Test 3: false ---")
-        subprocess.run([termctl, "send", sid, "false\n"], env=env, check=True)
+        subprocess.run([termctl, sid, "send", "false\n"], env=env, check=True)
         b3 = wait_for_block(link)
         print(f"Block 3: id={b3['block_id']}, cmd={b3['command']!r}, exit={b3['exit_code']}, status={b3['status']}, alt={b3['alt']}")
         print(f"Lines count: {len(b3['lines'])}")
@@ -182,9 +182,9 @@ def main():
 
         # 4. nvim -u NONE then :q
         print("\n--- Test 4: nvim -u NONE then :q ---")
-        subprocess.run([termctl, "send", sid, "nvim -u NONE\n"], env=env, check=True)
+        subprocess.run([termctl, sid, "send", "nvim -u NONE\n"], env=env, check=True)
         time.sleep(1.0)
-        subprocess.run([termctl, "send", sid, ":q\n"], env=env, check=True)
+        subprocess.run([termctl, sid, "send", ":q\n"], env=env, check=True)
         b4 = wait_for_block(link)
         print(f"Block 4: id={b4['block_id']}, cmd={b4['command']!r}, exit={b4['exit_code']}, status={b4['status']}, alt={b4['alt']}")
         print(f"Lines count: {len(b4['lines'])}")
@@ -194,7 +194,7 @@ def main():
 
         # 4b. One 1.5 MB soft-wrapped line: every byte arrives, split across partials (R19)
         print("\n--- Test 4b: head -c 1500000 /dev/zero | tr '\\0' a; echo ---")
-        subprocess.run([termctl, "send", sid, "head -c 1500000 /dev/zero | tr '\\0' a; echo\n"], env=env, check=True)
+        subprocess.run([termctl, sid, "send", "head -c 1500000 /dev/zero | tr '\\0' a; echo\n"], env=env, check=True)
         parts = wait_for_complete(link)
         reassembled = "".join("".join(ev["lines"]) for ev in parts)
         print(f"Events: {[(ev['kind'], len(ev['lines'])) for ev in parts]}, reassembled length: {len(reassembled)}")
@@ -214,7 +214,7 @@ def main():
 
         rss_runs = []
         for run_idx in range(1, 4):
-            subprocess.run([termctl, "send", sid, "seq 1 200000\n"], env=env, check=True)
+            subprocess.run([termctl, sid, "send", "seq 1 200000\n"], env=env, check=True)
             partial_count = 0
             final_block = None
             while True:
@@ -241,7 +241,7 @@ def main():
 
         print("\nALL REAL-RUN SANDBOX TESTS PASSED SUCCESSFULLY!")
 
-        subprocess.run([termctl, "kill", sid], env=env, check=True)
+        subprocess.run([termctl, sid, "kill"], env=env, check=True)
         link.close()
     finally:
         if not custom_sbx:

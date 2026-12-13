@@ -158,7 +158,7 @@ def session(node, line):
 
 
 def read_text(node, peer, sid):
-    r = node.run("termctl", "--peer", peer, "read", str(sid), "--until", "text:marker", "-t", "10")
+    r = node.run("termctl", "--peer", peer, str(sid), "read", "--until", "text:marker", "-t", "10")
     return r.returncode, r.stdout + r.stderr
 
 
@@ -191,7 +191,7 @@ def checks(mac, linux):
             return
         code, text = read_text(mac, "linux", on_linux)
         check("mac reads the session on linux", code == 0 and "Linux" in text, (code, text[-400:]))
-        r = mac.run("termctl", "--peer", "linux", "read", str(other))
+        r = mac.run("termctl", "--peer", "linux", str(other), "read")
         check("another session there is Forbidden", r.returncode == EXIT_FORBIDDEN, (r.returncode, r.stderr))
         r = mac.run("termctl", "--peer", "linux", "new", "--", "/bin/true")
         check("and so is creating one", r.returncode == EXIT_FORBIDDEN, (r.returncode, r.stderr))

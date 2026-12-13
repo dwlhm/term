@@ -100,7 +100,7 @@ local function name_of(prog, fallback)
 end
 
 local function usage(prog, fallback)
-  local parts = { "usage: termctl run " .. name_of(prog, fallback) }
+  local parts = { "usage: termctl program run " .. name_of(prog, fallback) }
   local opts = false
   for _, s in ipairs(prog.args or {}) do
     if s[1]:sub(1, 2) == "--" then opts = true

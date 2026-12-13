@@ -12,12 +12,8 @@ import proto "../../../packages/session_wire"
 import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
 
-app_cli_session_send :: proc(args: []string) -> int {
-	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {
-		fmt.println("usage: termctl send <id|name> [text] [options...]")
-		return EXIT_OK
-	}
-	opts, ok := app_cli_parse_send(args)
+app_cli_session_send :: proc(ref: string, args: []string) -> int {
+	opts, ok := app_cli_parse_send(ref, args)
 	if !ok {
 		fmt.eprintln(opts.err_msg)
 		return EXIT_USAGE

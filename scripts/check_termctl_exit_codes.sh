@@ -10,7 +10,7 @@ fail=0
 ids=""
 lease_pid=""
 cleanup() {
-	for id in $ids; do "$ctl" kill "$id" >/dev/null 2>&1; done
+	for id in $ids; do "$ctl" "$id" kill >/dev/null 2>&1; done
 	[ -n "$lease_pid" ] && kill "$lease_pid" 2>/dev/null
 	rm -rf "$dir" # the mktemp dir above
 }
@@ -26,15 +26,16 @@ expect() {
 
 long=$("$ctl" new -- /bin/sleep 30) || { echo "C4: cannot start a session"; exit 1; }
 ids="$long"
-expect 0 "success: read a running session" "$ctl" read "$long"
-expect 2 "bad arguments" "$ctl" read "$long" --no-such-flag
-expect 2 "bad arguments: send of nothing" "$ctl" send "$long"
-expect 1 "the operation failed: kill a session that is not there" "$ctl" kill 999999
-expect 3 "timeout: --until prompt on a program that never prompts" "$ctl" read "$long" --until prompt -t 0.5
+expect 0 "success: read a running session" "$ctl" "$long" read
+expect 2 "bad arguments" "$ctl" "$long" read --no-such-flag
+expect 2 "bad arguments: send of nothing" "$ctl" "$long" send
+expect 2 "bad arguments: reserved session name" "$ctl" new --name peer -- /bin/true
+expect 1 "the operation failed: kill a session that is not there" "$ctl" 999999 kill
+expect 3 "timeout: --until prompt on a program that never prompts" "$ctl" "$long" read --until prompt -t 0.5
 short=$("$ctl" new -- /bin/sh -c '/bin/sleep 0.5') && ids="$ids $short"
-expect 4 "the session ended first: --until text on a program that exits" "$ctl" read "$short" --until 'text:never-printed' -t 10
-"$ctl" lease "$long" >/dev/null 2>&1 </dev/null &
+expect 4 "the session ended first: --until text on a program that exits" "$ctl" "$short" read --until 'text:never-printed' -t 10
+"$ctl" "$long" lease >/dev/null 2>&1 </dev/null &
 lease_pid=$!
 sleep 0.5
-expect 5 "rejected: send while another client holds the lease" "$ctl" send "$long" x
+expect 5 "rejected: send while another client holds the lease" "$ctl" "$long" send x
 exit $fail

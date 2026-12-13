@@ -5,7 +5,7 @@ import "core:os"
 import "core:strings"
 import program "../../features/program"
 
-CHECK_USAGE :: "usage: termctl check <file.lua | program> [--json]"
+CHECK_USAGE :: "usage: termctl program check <file.lua | name> [--json]"
 
 app_cli_check :: proc(args: []string) -> int {
 	if len(args) == 0 {
@@ -24,7 +24,7 @@ app_cli_check :: proc(args: []string) -> int {
 			return EXIT_OK
 		}
 		if strings.has_prefix(a, "-") {
-			fmt.eprintfln("termctl check: unknown option '%s'\n%s", a, CHECK_USAGE)
+			fmt.eprintfln("termctl program check: unknown option '%s'\n%s", a, CHECK_USAGE)
 			return EXIT_USAGE
 		}
 		target = a
@@ -59,7 +59,7 @@ _check_file_or_program :: proc(target: string, as_json: bool) -> int {
 	if !os.exists(path) {
 		resolved, found := program.program_resolve(target, opts)
 		if !found || !os.exists(resolved) {
-			fmt.eprintfln("termctl check: no such file '%s'", target)
+			fmt.eprintfln("termctl program check: no such file '%s'", target)
 			return EXIT_USAGE
 		}
 		path = resolved

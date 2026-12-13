@@ -134,7 +134,7 @@ install: bundle
 	@ln -sf /Applications/Term.app/Contents/MacOS/termctl $(HOME)/.local/bin/termctl
 	@ln -sf /Applications/Term.app/Contents/MacOS/termbridge $(HOME)/.local/bin/termbridge
 	@echo "Configuring Term agent skills..."
-	@/Applications/Term.app/Contents/MacOS/termctl skill setup || true
+	@/Applications/Term.app/Contents/MacOS/termctl docs install || true
 
 link: term
 	@mkdir -p $(HOME)/.local/bin
@@ -143,7 +143,7 @@ link: term
 	@ln -sf $(CURDIR)/$(OUT_DIR)/termctl $(HOME)/.local/bin/termctl
 	@ln -sf $(CURDIR)/$(OUT_DIR)/termbridge $(HOME)/.local/bin/termbridge
 	@echo "Linked $(CURDIR)/$(OUT_DIR)/{term,termd,termctl,termbridge} -> $(HOME)/.local/bin/"
-	@$(CURDIR)/$(OUT_DIR)/termctl skill setup || true
+	@$(CURDIR)/$(OUT_DIR)/termctl docs install || true
 
 uninstall:
 	@echo "Uninstalling Term.app from /Applications..."

@@ -1,0 +1,176 @@
+package cli
+
+// Unit, edge-case, and security tests for Sprint 02:
+//   - 10 reserved global verbs & '.' rejected in `termctl new --name`
+//   - '.' target outside $TERM_SESSION_ID
+//   - `termctl ls` filters (--peer, --grant, --program, --all, --json)
+//   - `termctl docs` topics + install/status/uninstall/refresh
+//   - Path traversal / control-char rejection on --session-dir & --peer
+
+import "core:encoding/json"
+import "core:fmt"
+import "core:os"
+import "core:path/filepath"
+import "core:strings"
+import "core:testing"
+import proto "../../../packages/session_wire"
+import rt "../../features/session_runtime"
+import "../testenv"
+
+@(test)
+test_new_rejects_all_reserved_names_and_dot :: proc(t: ^testing.T) {
+	spec: proto.Spawn_Msg
+	o: New_Only
+	for verb in RESERVED_GLOBAL_VERBS {
+		testing.expectf(t, !app_cli_parse_new({"--name", verb}, &spec, &o), "reserved %q must be rejected", verb)
+		testing.expectf(t, app_cli_termctl({"new", "--name", verb}) == EXIT_USAGE, "termctl new --name %q must exit 2", verb)
+	}
+	testing.expect(t, !app_cli_parse_new({"--name", "."}, &spec, &o), "'.' must be rejected")
+	testing.expect_value(t, app_cli_termctl({"new", "--name", "."}), EXIT_USAGE)
+
+	// Non-reserved name is accepted
+	testing.expect(t, app_cli_parse_new({"--name", "worker-1"}, &spec, &o))
+	testing.expect_value(t, spec.name, "worker-1")
+}
+
+@(test)
+test_dot_target_outside_session_fails_usage :: proc(t: ^testing.T) {
+	old, had := os.lookup_env("TERM_SESSION_ID", context.allocator)
+	os.unset_env("TERM_SESSION_ID")
+	defer {
+		if had do os.set_env("TERM_SESSION_ID", old)
+		else do os.unset_env("TERM_SESSION_ID")
+		delete(old)
+	}
+
+	cases := [?][]string{
+		{".", "read"},
+		{".", "send", "hello"},
+		{".", "kill"},
+		{".", "snapshot"},
+		{".", "lease"},
+		{".", "mouse", "click", "1", "1"},
+		{".", "signal", "INT"},
+		{".", "resize", "80x24"},
+		{".", "cancel"},
+	}
+	for argv in cases {
+		testing.expectf(t, app_cli_termctl(argv) == EXIT_USAGE, "%v outside $TERM_SESSION_ID must exit 2", argv)
+	}
+}
+
+@(test)
+test_session_dir_and_peer_path_traversal_rejected :: proc(t: ^testing.T) {
+	bad_dirs := [?]string{
+		"..",
+		"../escape",
+		"/tmp/../etc",
+		"foo/../../bar",
+		"dir\x00evil",
+		"dir\nevil",
+		"a\\..\\b",
+	}
+	for d in bad_dirs {
+		testing.expectf(t, app_cli_termctl({"--session-dir", d, "ls"}) == EXIT_USAGE, "--session-dir %q must exit 2", d)
+	}
+
+	bad_peers := [?]string{
+		"..",
+		"../secret",
+		"a/b",
+		".",
+		"peer\x00x",
+	}
+	for p in bad_peers {
+		testing.expectf(t, app_cli_termctl({"--peer", p, "ls"}) == EXIT_USAGE, "--peer %q must exit 2", p)
+	}
+}
+
+@(test)
+test_ls_filters_empty_json_and_mutual_exclusion :: proc(t: ^testing.T) {
+	e := testenv.isolate(t, "ls-filters")
+	defer testenv.restore(&e)
+	dir := fmt.tprintf("%s/sd", e.base)
+	os.set_env(rt.SESSION_DIR_ENV, dir)
+	os.set_env("XDG_CONFIG_HOME", fmt.tprintf("%s/cfg", e.base))
+	os.unset_env(rt.PEER_ENV)
+
+	// Valid empty modes
+	ok_cases := [?][]string{
+		{"ls"},
+		{"ls", "--json"},
+		{"ls", "--peer"},
+		{"ls", "--peer", "--json"},
+		{"ls", "--grant"},
+		{"ls", "--grant", "--json"},
+		{"ls", "--program"},
+		{"ls", "--program", "--json"},
+		{"ls", "--all"},
+		{"ls", "--all", "--json"},
+	}
+	for argv in ok_cases {
+		testing.expectf(t, app_cli_termctl(argv) == EXIT_OK, "%v: want 0", argv)
+	}
+
+	// Mutually exclusive filters & unknown flags -> exit 2
+	bad_cases := [?][]string{
+		{"ls", "--peer", "--grant"},
+		{"ls", "--program", "--all"},
+		{"ls", "--peer", "--all"},
+		{"ls", "--bogus"},
+	}
+	for argv in bad_cases {
+		testing.expectf(t, app_cli_termctl(argv) == EXIT_USAGE, "%v: want 2", argv)
+	}
+
+	// Peer pin discovery + JSON validity
+	pins_dir := fmt.tprintf("%s/cfg/term/bridge/peers", e.base)
+	_ = os.make_directory_all(pins_dir)
+	_ = os.write_entire_file(fmt.tprintf("%s/alpha.pub", pins_dir), transmute([]u8)string("x25519:TestKey123\n"))
+	peers := _ls_collect_peers(nil)
+	testing.expect_value(t, len(peers), 1)
+	testing.expect_value(t, peers[0].name, "alpha")
+	testing.expect_value(t, peers[0].bridge, "inactive")
+	testing.expect_value(t, peers[0].grant, "deny-all")
+	json_txt := _peers_json_text(peers)
+	parsed: []Peer_Ls_Row
+	testing.expect(t, json.unmarshal_string(json_txt, &parsed, allocator = context.temp_allocator) == nil, "peers json parses")
+	testing.expect_value(t, len(parsed), 1)
+}
+
+@(test)
+test_docs_topics_and_install_lifecycle :: proc(t: ^testing.T) {
+	// All 7 spec topics resolve cleanly
+	for topic in DOCS_TOPICS {
+		content, ok := docs_topic_content(topic)
+		testing.expectf(t, ok && len(content) > 0, "topic %q has content", topic)
+		testing.expectf(t, app_cli_docs({topic}) == EXIT_OK, "termctl docs %q exits 0", topic)
+	}
+	testing.expect_value(t, app_cli_docs({}), EXIT_OK)
+	testing.expect_value(t, app_cli_docs({"--help"}), EXIT_OK)
+	testing.expect_value(t, app_cli_docs({"bogus"}), EXIT_USAGE)
+	testing.expect_value(t, app_cli_docs({"session", "extra"}), EXIT_USAGE)
+
+	// Install, refresh, status, uninstall in isolated HOME
+	e := testenv.isolate(t, "docs-install")
+	defer testenv.restore(&e)
+	fake_home := fmt.tprintf("%s/home", e.base)
+	_ = os.make_directory_all(fmt.tprintf("%s/.claude", fake_home))
+	os.set_env("HOME", fake_home)
+
+	testing.expect_value(t, app_cli_docs({"install"}), EXIT_OK)
+	skill_file, _ := filepath.join({fake_home, ".claude/skills/term/SKILL.md"}, context.temp_allocator)
+	testing.expect(t, os.exists(skill_file), "SKILL.md created for detected host")
+	data, rerr := os.read_entire_file(skill_file, context.temp_allocator)
+	testing.expect(t, rerr == nil && strings.contains(string(data), "termctl <id|name|.>"), "docs content uses new syntax")
+
+	// Simulate outdated file -> app_docs_refresh updates it
+	_ = os.write_entire_file(skill_file, transmute([]u8)string("old"))
+	app_docs_refresh(fake_home)
+	refreshed, _ := os.read_entire_file(skill_file, context.temp_allocator)
+	testing.expect_value(t, string(refreshed), TERM_DOCS_SKILL_CONTENT)
+
+	testing.expect_value(t, app_cli_docs({"status"}), EXIT_OK)
+	testing.expect_value(t, app_cli_docs({"uninstall"}), EXIT_OK)
+	testing.expect(t, !os.exists(skill_file), "SKILL.md removed by uninstall")
+}

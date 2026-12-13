@@ -14,7 +14,7 @@ dir=$(mktemp -d /tmp/td1.XXXXXX) || exit 1
 export TERM_SESSION_DIR="$dir"
 id=""
 cleanup() {
-	[ -n "$id" ] && "$ctl" kill "$id" >/dev/null 2>&1
+	[ -n "$id" ] && "$ctl" "$id" kill >/dev/null 2>&1
 	rm -rf "$dir" # the mktemp dir above
 }
 trap cleanup EXIT

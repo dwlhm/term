@@ -40,7 +40,7 @@ def screen_shows(sid, marker, seconds):
     """Waits until the core's screen of sid shows marker (`termctl read`)."""
     deadline = time.time() + seconds
     while time.time() < deadline:
-        out = subprocess.run([TERMCTL, "read", str(sid)], env=ENV, capture_output=True, text=True).stdout
+        out = subprocess.run([TERMCTL, str(sid), "read"], env=ENV, capture_output=True, text=True).stdout
         if marker in out:
             return True
         time.sleep(0.2)

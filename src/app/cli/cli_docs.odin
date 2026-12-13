@@ -1,12 +1,15 @@
 package cli
 
+// `termctl docs [topik | install | uninstall | status]`:
+// offline built-in reference docs and agent-host SKILL.md installation.
+
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
 import "core:sys/posix"
 
-// BIN_NAMES: the binaries `skill setup` links into ~/.local/bin.
+// BIN_NAMES: the binaries `docs install` links into ~/.local/bin (termd stays until Sprint 03).
 BIN_NAMES :: [?]string{"term", "termd", "termctl"}
 
 Agent_Host :: struct {
@@ -26,53 +29,63 @@ AGENT_HOSTS := []Agent_Host{
 	{"Agents Standard",  ".agents", ".agents/skills/term"},
 }
 
-app_cli_skill :: proc(args: []string) -> int {
-	if len(args) == 0 do return _skill_usage(2)
-	switch args[0] {
-	case "setup", "install", "enable": return app_cli_skill_setup()
-	case "status":                     return app_cli_skill_status()
-	case "show":                       return app_cli_skill_show()
-	case "remove", "disable":          return app_cli_skill_remove()
-	case "--help", "-h", "help":       return _skill_usage(0)
-	case:                              return _skill_usage(2)
+app_cli_docs :: proc(args: []string) -> int {
+	if len(args) == 0 {
+		fmt.println(TERM_DOCS_OVERVIEW)
+		return EXIT_OK
 	}
+	if len(args) > 1 {
+		return _docs_usage(EXIT_USAGE)
+	}
+	switch args[0] {
+	case "install":                return app_cli_docs_install()
+	case "uninstall":              return app_cli_docs_uninstall()
+	case "status":                 return app_cli_docs_status()
+	case "--help", "-h", "help":   return _docs_usage(EXIT_OK)
+	}
+	if content, ok := docs_topic_content(args[0]); ok {
+		fmt.println(content)
+		return EXIT_OK
+	}
+	fmt.eprintfln("termctl docs: unknown topic or subcommand %q", args[0])
+	return _docs_usage(EXIT_USAGE)
 }
 
-app_cli_skill_setup :: proc() -> int {
+app_cli_docs_install :: proc() -> int {
 	home := os.get_env("HOME", context.temp_allocator)
 	if len(home) == 0 do return EXIT_ERROR
-	fmt.println("Configuring skill for local AI agents...")
+	fmt.println("Installing term docs/skill for detected AI agent hosts...")
 	count := 0
 	for h in AGENT_HOSTS {
 		detect_full, _ := filepath.join({home, h.detect_dir}, context.temp_allocator)
 		if !os.exists(detect_full) do continue
 		skill_dir, _ := filepath.join({home, h.skills_path}, context.temp_allocator)
-		_ = os.make_directory(skill_dir)
+		_ = os.make_directory_all(skill_dir)
 		skill_file, _ := filepath.join({skill_dir, "SKILL.md"}, context.temp_allocator)
-		if os.write_entire_file(skill_file, TERM_SKILL_CONTENT) == nil {
+		if os.write_entire_file(skill_file, TERM_DOCS_SKILL_CONTENT) == nil {
 			fmt.printfln("  ✔ %-20s -> ~/%s/SKILL.md", h.name, h.skills_path)
 			count += 1
 		}
 	}
 	_ensure_local_bin_symlink(home)
-	fmt.printfln("Setup complete: %d agent host(s) updated.", count)
+	fmt.printfln("Install complete: %d agent host(s) updated.", count)
 	return EXIT_OK
 }
 
-app_cli_skill_status :: proc() -> int {
+app_cli_docs_status :: proc() -> int {
 	home := os.get_env("HOME", context.temp_allocator)
 	if len(home) == 0 do return EXIT_ERROR
-	fmt.println("Term Agent Skill Status:")
+	fmt.println("Term Docs / Agent Host Status:")
 	for h in AGENT_HOSTS {
 		detect_full, _ := filepath.join({home, h.detect_dir}, context.temp_allocator)
 		if !os.exists(detect_full) {
 			fmt.printfln("  - %-20s [host not detected]", h.name)
 			continue
 		}
-		switch _skill_state(home, h) {
+		switch _docs_state(home, h) {
 		case .Current:  fmt.printfln("  ✔ %-20s [installed: ~/%s/SKILL.md]", h.name, h.skills_path)
-		case .Outdated: fmt.printfln("  ! %-20s [outdated: run termctl skill setup]", h.name)
-		case .Missing:  fmt.printfln("  ! %-20s [host active, skill missing]", h.name)
+		case .Outdated: fmt.printfln("  ! %-20s [outdated: run termctl docs install]", h.name)
+		case .Missing:  fmt.printfln("  ! %-20s [host active, docs missing]", h.name)
 		}
 	}
 	for name in BIN_NAMES {
@@ -86,15 +99,10 @@ app_cli_skill_status :: proc() -> int {
 	return EXIT_OK
 }
 
-app_cli_skill_show :: proc() -> int {
-	fmt.println(TERM_SKILL_CONTENT)
-	return EXIT_OK
-}
-
-app_cli_skill_remove :: proc() -> int {
+app_cli_docs_uninstall :: proc() -> int {
 	home := os.get_env("HOME", context.temp_allocator)
 	if len(home) == 0 do return EXIT_ERROR
-	fmt.println("Removing skill from local AI agents...")
+	fmt.println("Uninstalling term docs/skill from detected AI agent hosts...")
 	for h in AGENT_HOSTS {
 		skill_file, _ := filepath.join({home, h.skills_path, "SKILL.md"}, context.temp_allocator)
 		if os.exists(skill_file) {
@@ -105,23 +113,23 @@ app_cli_skill_remove :: proc() -> int {
 	return EXIT_OK
 }
 
-Skill_State :: enum { Missing, Current, Outdated }
+Docs_State :: enum { Missing, Current, Outdated }
 
 @(private = "file")
-_skill_state :: proc(home: string, h: Agent_Host) -> Skill_State {
+_docs_state :: proc(home: string, h: Agent_Host) -> Docs_State {
 	skill_file, _ := filepath.join({home, h.skills_path, "SKILL.md"}, context.temp_allocator)
 	data, err := os.read_entire_file(skill_file, context.temp_allocator)
 	if err != nil do return .Missing
-	return .Current if string(data) == TERM_SKILL_CONTENT else .Outdated
+	return .Current if string(data) == TERM_DOCS_SKILL_CONTENT else .Outdated
 }
 
-// app_skill_refresh rewrites installed skills that an older build wrote
-// (a removed skill stays removed).
-app_skill_refresh :: proc(home: string) {
+// app_docs_refresh rewrites installed docs that an older build wrote
+// (an uninstalled host stays uninstalled).
+app_docs_refresh :: proc(home: string) {
 	for h in AGENT_HOSTS {
-		if _skill_state(home, h) != .Outdated do continue
+		if _docs_state(home, h) != .Outdated do continue
 		skill_file, _ := filepath.join({home, h.skills_path, "SKILL.md"}, context.temp_allocator)
-		_ = os.write_entire_file(skill_file, TERM_SKILL_CONTENT)
+		_ = os.write_entire_file(skill_file, TERM_DOCS_SKILL_CONTENT)
 	}
 }
 
@@ -160,13 +168,15 @@ _ensure_local_bin_symlink :: proc(home: string) {
 }
 
 @(private = "file")
-_skill_usage :: proc(code: int) -> int {
-	fmt.println("usage: termctl skill <setup | status | show | remove>")
+_docs_usage :: proc(code: int) -> int {
+	fmt.println("usage: termctl docs [session | peer | grant | daemon | program | define | osc]")
+	fmt.println("       termctl docs <install | uninstall | status>")
 	fmt.println()
-	fmt.println("Manage AI agent skill integration for term:")
-	fmt.println("  setup     Scan machine and install skill to all detected AI agents")
-	fmt.println("  status    Show active agent hosts and skill installation status")
-	fmt.println("  show      Print bundled SKILL.md specification to stdout")
-	fmt.println("  remove    Uninstall skill from all detected AI agents")
+	fmt.println("Built-in offline reference documentation & AI agent host integration:")
+	fmt.println("  (no arg)    Print overview documentation")
+	fmt.println("  <topic>     Print focused docs: session, peer, grant, daemon, program, define, osc")
+	fmt.println("  install     Install docs/SKILL.md to detected AI agent hosts")
+	fmt.println("  uninstall   Remove docs/SKILL.md from detected AI agent hosts")
+	fmt.println("  status      Show detected hosts and installation status")
 	return code
 }

@@ -1,0 +1,175 @@
+package cli
+
+// Built-in offline documentation for `termctl docs [topic]` and `termctl docs install`.
+
+DOCS_TOPICS :: [?]string{"session", "peer", "grant", "daemon", "program", "define", "osc"}
+
+docs_topic_content :: proc(topic: string) -> (string, bool) {
+	switch topic {
+	case "session": return TERM_DOCS_SESSION, true
+	case "peer":    return TERM_DOCS_PEER, true
+	case "grant":   return TERM_DOCS_GRANT, true
+	case "daemon":  return TERM_DOCS_DAEMON, true
+	case "program": return TERM_DOCS_PROGRAM, true
+	case "define":  return TERM_DOCS_DEFINE, true
+	case "osc":     return TERM_DOCS_OSC, true
+	}
+	return "", false
+}
+
+TERM_DOCS_OVERVIEW :: `# termctl — Unified Headless CLI Reference
+
+termctl is the single headless CLI for managing Term sessions, peers, grants,
+daemon lifecycle, and Lua Effect programs. It works from any terminal without Term.app.
+
+## Global Options (before any command or session target)
+  --peer <name>        Route operations to $TERM_SESSION_DIR/peers/<name>.sock (env: TERM_PEER)
+  --session-dir <dir>  Use <dir> instead of $TERM_SESSION_DIR
+
+## Global Commands (10 reserved verbs)
+  termctl new [-a|--attach] [--name <name>] [-d <dir>] [-s <COLSxROWS>]
+              [-e K=V]... [--clean-env] [--contract <file.lua>] [--as <name>] [-- <cmd...>]
+  termctl ls [--peer | --grant | --program | --all] [--json]
+  termctl status [--json]
+  termctl whoami
+  termctl peer <id|add|revoke|rm|ls> ...
+  termctl grant <ls|allow|revoke|check|log> ...
+  termctl daemon <stop --all | kick <client-id>>
+  termctl program <ls|run|check> ...
+  termctl docs [session|peer|grant|daemon|program|define|osc | install|uninstall|status]
+  termctl help [verb]
+
+## Per-Session Operations
+  termctl <id|name|.> <attach|read|send|mouse|snapshot|lease|cancel|signal|resize|kill>
+
+  Use '.' as the target inside a Term session to refer to $TERM_SESSION_ID.
+  Reserved global verbs and '.' cannot be used as --name in 'termctl new'.
+
+## Exit Codes
+  0  ok
+  1  general error / operation failed
+  2  bad arguments, reserved name, or core.sock / peer socket unavailable
+  3  timeout (--until, -t)
+  4  session exited before operation completed
+  5  rejected (Forbidden, Busy / leased, OS auth failed, or unsupported input mode)
+
+Run 'termctl docs <topic>' for focused documentation:
+  session · peer · grant · daemon · program · define · osc`
+
+TERM_DOCS_SESSION :: `# termctl docs session — Session Lifecycle & I/O
+
+## Creating & Listing Sessions
+  id=$(termctl new --name build -- make test)   # detached (default), prints numeric ID
+  termctl new -a -- zsh                         # create and attach interactive TTY
+  termctl new --contract worker.lua --as w -- cmd  # confine with term.define{allow=...}
+  termctl ls [--json]                           # list local sessions
+  termctl --peer prod ls                        # list sessions on peer 'prod'
+  termctl whoami                                # print $TERM_SESSION_ID
+
+## Per-Session Actions: termctl <id|name|.> <action>
+  termctl <t> attach                            # interactive TTY (detach: Enter then ~.)
+  termctl <t> read [--last] [-n <lines>] [--tail] [--output text|json]
+                   [--until prompt|running|blocked|idle|finish|exit|idle:<dur>|text:<regex>]
+                   [-t <timeout>]
+  termctl <t> send <text> [--key <key>...] [--paste]
+  termctl <t> mouse click|scroll <col> <row> [--button left|middle|right] [--up|--down]
+  termctl <t> snapshot [--history <N>] [--json] [--save <file>]
+  termctl <t> lease [--pass] [--json]
+  termctl <t> cancel [-t <sec>]
+  termctl <t> signal <SIG>
+  termctl <t> resize <COLSxROWS>
+  termctl <t> kill`
+
+TERM_DOCS_PEER :: `# termctl docs peer — Peer Identity & Auto-Bridge
+
+Peers authenticate via pinned X25519 public keys and Noise XX encryption.
+Every newly pinned peer starts default-deny unless an 'allow' contract is granted.
+
+## Commands
+  termctl peer id [--json]                        # print local x25519:... key & fingerprint
+  termctl peer add <file.lua> [--replace]         # pin key (+ grant if 'allow' present; OS auth required)
+  termctl peer add <name> <x25519:key> [--replace] # pin key only (default-deny, no OS auth)
+  termctl peer revoke <name>                      # drop grant + cut active streams (keeps pin, no OS auth)
+  termctl peer rm <name>                          # remove pin + grant + close bridge (no OS auth)
+  termctl peer ls [--json]                        # list pins, bridge state, and grant status
+
+## Reaching a Peer
+  termctl --peer <name> ls
+  termctl --peer <name> <id> read`
+
+TERM_DOCS_GRANT :: `# termctl docs grant — Authorization & Audit
+
+Grants are declarative Lua manifests ('term.define{ allow = { ... } }') stored
+atomically (0600) in $XDG_CONFIG_HOME/term/grants/<name>.lua.
+Widening access requires OS authentication; revoking is instant without OS auth.
+
+## Commands
+  termctl grant ls [--json]                       # list active grants and connected clients
+  termctl grant allow <file.lua> [--replace]      # validate & install grant (OS auth required)
+  termctl grant revoke <client-id>                # revoke connected client immediately (no OS auth)
+  termctl grant check [--json] [file.lua...]      # validate manifests; expired grant = failure
+  termctl grant log [--client <id|name>] [-n <N>] [--json]  # read audit log`
+
+TERM_DOCS_DAEMON :: `# termctl docs daemon — Owner-Only Daemon Control
+
+## Status & Lifecycle
+  termctl status [--json]              # daemon status, wire version, socket, counts (never auto-spawns)
+  termctl daemon stop --all            # stop term-core and all sessions in this session-dir
+  termctl daemon kick <client-id>      # force-disconnect one connected client`
+
+TERM_DOCS_PROGRAM :: `# termctl docs program — Lua Effect Programs
+
+Programs are pure Lua files returning 'term.define{ name, description, args, main }'.
+The native executor performs all IO, sandboxing, and grant enforcement.
+
+## Discovery Order
+  1. ./.term/programs/<name>.lua
+  2. $XDG_CONFIG_HOME/term/programs/<name>.lua
+
+## Commands
+  termctl program ls [--json]                    # list discovered programs
+  termctl program run <file.lua|name> [args...]  # execute program in native Effect runtime
+  termctl program check <file.lua|name> [--json] # validate syntax & contract without running main`
+
+TERM_DOCS_DEFINE :: `# termctl docs define — Unified Lua Manifest (term.define)
+
+All Term Lua files (peer, grant, contract, program) share one declarative format:
+
+  return term.define {
+    name        = "worker",
+    description = "Confined build worker",
+
+    peer = {
+      key = "x25519:AbCdEf...",
+    },
+
+    allow = {
+      spawn   = { max = 4,          expiry = "8h" },
+      observe = { sessions = "any", expiry = "8h" },
+      act     = { sessions = "own", expiry = "8h" },
+    },
+
+    args = {
+      { "target", "make target", default = "test" },
+    },
+    main = function(p, args)
+      -- executed only by 'termctl program run'
+    end,
+  }
+
+Subcommands read only the fields they need; 'main' is never called by peer/grant/new/check.`
+
+TERM_DOCS_OSC :: `# termctl docs osc — In-Band Terminal Sequences
+
+Term uses standard and private OSC sequences for non-destructive observation:
+  - OSC 133 (FinalTerm / shell integration): prompt, command start, output, and exit status
+    powering 'termctl <t> read --last', '--block', and '--until prompt|finish'.
+  - OSC 8 (Hyperlinks): detected as interactive elements in 'termctl <t> snapshot'.
+  - OSC 8400: optional viewer layout hints (handled by GUI viewers; ignored by headless core).`
+
+TERM_DOCS_SKILL_CONTENT :: `---
+name: term
+description: Drive sessions of the term terminal emulator with its termctl CLI. Use when the shell runs inside term or the user mentions "termctl": inspect sessions, run commands, send input, read screens, and drive TUIs. This is NOT Luvus: never use the luvus CLI/skill for term sessions.
+---
+
+` + TERM_DOCS_OVERVIEW + "\n\n" + TERM_DOCS_SESSION + "\n"

@@ -22,10 +22,10 @@ test_termctl_check_valid_contract :: proc(t: ^testing.T) {
 	_ = os.write_entire_file(tmp_path, transmute([]u8)src)
 	defer os.remove(tmp_path)
 
-	code := app_cli_termctl([]string{"check", tmp_path})
+	code := app_cli_termctl([]string{"program", "check", tmp_path})
 	testing.expect_value(t, code, 0)
 
-	code_json := app_cli_termctl([]string{"check", "--json", tmp_path})
+	code_json := app_cli_termctl([]string{"program", "check", "--json", tmp_path})
 	testing.expect_value(t, code_json, 0)
 }
 
@@ -44,13 +44,13 @@ test_G_L2_termctl_check_empty_field_fails :: proc(t: ^testing.T) {
 	_ = os.write_entire_file(tmp_path, transmute([]u8)src)
 	defer os.remove(tmp_path)
 
-	code := app_cli_termctl([]string{"check", tmp_path})
+	code := app_cli_termctl([]string{"program", "check", tmp_path})
 	testing.expect_value(t, code, 1)
 }
 
 @(test)
 test_termctl_check_missing_file :: proc(t: ^testing.T) {
-	code := app_cli_termctl([]string{"check", "does_not_exist_xyz.lua"})
+	code := app_cli_termctl([]string{"program", "check", "does_not_exist_xyz.lua"})
 	testing.expect_value(t, code, 2)
 }
 

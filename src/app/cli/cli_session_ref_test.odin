@@ -2,6 +2,7 @@ package cli
 
 // Session refs are ids or exact live names (MSG_LIST rows).
 
+import "core:os"
 import "core:testing"
 import proto "../../../packages/session_wire"
 @(test)
@@ -59,12 +60,20 @@ test_ref_live_name_wins_over_exited :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_target_keeps_raw_ref :: proc(t: ^testing.T) {
-	ref, rest, ok := _agent_target([]string{"kill", "inbox", "-s", "TERM"})
-	testing.expect(t, ok)
-	testing.expect_value(t, ref, "inbox")
-	testing.expect_value(t, len(rest), 2)
+test_ref_dot_resolves_self_session_id :: proc(t: ^testing.T) {
+	old, had := os.lookup_env("TERM_SESSION_ID", context.allocator)
+	defer {
+		if had do os.set_env("TERM_SESSION_ID", old)
+		else do os.unset_env("TERM_SESSION_ID")
+		delete(old)
+	}
 
-	_, _, missing := _agent_target([]string{"kill"})
-	testing.expect(t, !missing)
+	os.set_env("TERM_SESSION_ID", "77")
+	id, err := session_ref_from_rows(nil, ".")
+	testing.expect_value(t, err.code, EXIT_OK)
+	testing.expect_value(t, id, u32(77))
+
+	os.unset_env("TERM_SESSION_ID")
+	_, missing_err := session_ref_from_rows(nil, ".")
+	testing.expect_value(t, missing_err.code, EXIT_USAGE)
 }

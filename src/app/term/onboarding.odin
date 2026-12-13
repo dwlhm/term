@@ -13,6 +13,6 @@ app_onboarding_check :: proc(app: ^Term_App) {
 	if len(home) == 0 do return
 
 	bin_path, _ := filepath.join({home, ".local/bin/term"}, context.temp_allocator)
-	if !os.exists(bin_path) do _ = cli.app_cli_skill_setup()
-	else do cli.app_skill_refresh(home)
+	if !os.exists(bin_path) do _ = cli.app_cli_docs_install()
+	else do cli.app_docs_refresh(home)
 }

@@ -6,18 +6,18 @@ import proto "../../../packages/session_wire"
 @(test)
 test_block_parse_valid_forms :: proc(t: ^testing.T) {
 	cases := []struct{ args: []string, want: Read_Block_Sel }{
-		{{"1", "--block", "last"}, {.Last, 0}},
-		{{"1", "--block", "1"}, {.Nth, 1}},
-		{{"1", "--block=3"}, {.Nth, 3}},
-		{{"1", "--block", "id:999"}, {.Id, 999}},
-		{{"1", "--block=id:7", "--output", "json"}, {.Id, 7}},
+		{{"--block", "last"}, {.Last, 0}},
+		{{"--block", "1"}, {.Nth, 1}},
+		{{"--block=3"}, {.Nth, 3}},
+		{{"--block", "id:999"}, {.Id, 999}},
+		{{"--block=id:7", "--output", "json"}, {.Id, 7}},
 	}
 	for c in cases {
-		opts, ok := app_cli_parse_read(c.args)
+		opts, ok := app_cli_parse_read("1", c.args)
 		testing.expect(t, ok, "valid --block form parses")
 		testing.expect_value(t, opts.block, c.want)
 	}
-	opts, ok := app_cli_parse_read({"1", "--block", "last", "--until", "finish", "-t", "5"})
+	opts, ok := app_cli_parse_read("1", {"--block", "last", "--until", "finish", "-t", "5"})
 	testing.expect(t, ok, "--block last with --until finish parses")
 	testing.expect_value(t, opts.until_count, 1)
 }
@@ -25,23 +25,23 @@ test_block_parse_valid_forms :: proc(t: ^testing.T) {
 @(test)
 test_block_parse_forbidden :: proc(t: ^testing.T) {
 	bad := [][]string{
-		{"1", "--block"},
-		{"1", "--block", "0"},
-		{"1", "--block", "-1"},
-		{"1", "--block", "abc"},
-		{"1", "--block", "id:0"},
-		{"1", "--block", "id:"},
-		{"1", "--block", "last", "--elements"},
-		{"1", "--block", "last", "--last"},
-		{"1", "--block", "last", "-n", "5"},
-		{"1", "--block", "last", "--tail"},
-		{"1", "--block", "last", "--until", "prompt"},
-		{"1", "--block", "last", "--until", "finish", "--until", "exit"},
-		{"1", "--block", "2", "--until", "finish"},
-		{"1", "--block", "id:4", "--until", "finish"},
+		{"--block"},
+		{"--block", "0"},
+		{"--block", "-1"},
+		{"--block", "abc"},
+		{"--block", "id:0"},
+		{"--block", "id:"},
+		{"--block", "last", "--elements"},
+		{"--block", "last", "--last"},
+		{"--block", "last", "-n", "5"},
+		{"--block", "last", "--tail"},
+		{"--block", "last", "--until", "prompt"},
+		{"--block", "last", "--until", "finish", "--until", "exit"},
+		{"--block", "2", "--until", "finish"},
+		{"--block", "id:4", "--until", "finish"},
 	}
 	for a in bad {
-		opts, ok := app_cli_parse_read(a)
+		opts, ok := app_cli_parse_read("1", a)
 		testing.expectf(t, !ok, "%v rejected", a)
 		testing.expectf(t, len(opts.err_msg) > 0, "%v has a message", a)
 	}

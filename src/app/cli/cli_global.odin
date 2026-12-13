@@ -6,6 +6,7 @@ package cli
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
+import "core:strings"
 import rt "../../features/session_runtime"
 
 GLOBAL_PEER        :: "--peer"
@@ -32,10 +33,29 @@ termctl_parse_globals :: proc(args: []string) -> (g: Termctl_Globals, rest: []st
 	return g, rest, true
 }
 
+// _session_dir_valid rejects empty paths, path traversal segments (".."), and
+// control characters / NUL bytes in --session-dir.
+@(private = "file")
+_session_dir_valid :: proc(dir: string) -> bool {
+	if len(dir) == 0 do return false
+	for i := 0; i < len(dir); i += 1 {
+		b := dir[i]
+		if b < 0x20 || b == 0x7f do return false
+	}
+	for seg in strings.split_multi(dir, {"/", "\\"}, context.temp_allocator) {
+		if seg == ".." do return false
+	}
+	return true
+}
+
 // termctl_apply_globals aims this run, and the termctl processes it starts
 // (a program's p.term), at the session dir and the peer; the exit code.
 termctl_apply_globals :: proc(g: Termctl_Globals) -> int {
 	if g.session_dir != "" {
+		if !_session_dir_valid(g.session_dir) {
+			fmt.eprintln("termctl: invalid --session-dir: path traversal or control character")
+			return EXIT_USAGE
+		}
 		// Absolute, though it may not exist yet: a core started for this run,
 		// in another working dir, listens there too.
 		dir := g.session_dir

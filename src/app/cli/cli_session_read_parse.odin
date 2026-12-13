@@ -10,6 +10,7 @@ import "core:strconv"
 import "core:strings"
 import "core:time"
 import decimal "../../../packages/decimal"
+import api "../../features/session_api"
 
 Cli_Read_Options :: struct {
 	id:          u32,
@@ -28,27 +29,35 @@ Cli_Read_Options :: struct {
 }
 
 app_cli_parse_read :: proc(
+	ref: string,
 	args: []string,
 ) -> (opts: Cli_Read_Options, ok: bool) {
+	if len(ref) == 0 {
+		opts.err_msg = "usage: termctl <id|name|.> read [options]"
+		return opts, false
+	}
+	if ref == "." {
+		self_id, inside := app_agent_self_id()
+		if !inside {
+			opts.err_msg = "termctl: '.' requires $TERM_SESSION_ID (not inside a term session)"
+			return opts, false
+		}
+		opts.id = self_id
+	} else {
+		opts.ref = ref
+		if v, is_id := api.api_parse_id(ref); is_id do opts.id = v
+	}
+
 	i := 0
-	has_id := false
 	for i < len(args) {
 		a := args[i]
 		if strings.has_prefix(a, "-") {
 			if !_parse_read_flag(args, &i, &opts) do return opts, false
 		} else {
-			if !_parse_read_target(a, &opts, &has_id) do return opts, false
-		}
-		i += 1
-	}
-
-	if !has_id {
-		self_id, inside := app_agent_self_id()
-		if !inside {
-			opts.err_msg = "which session? read <id|name>"
+			opts.err_msg = "too many arguments for read"
 			return opts, false
 		}
-		opts.id = self_id
+		i += 1
 	}
 	return opts, _validate_read_opts(&opts) && _validate_block_opts(&opts)
 }

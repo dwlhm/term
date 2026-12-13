@@ -19,17 +19,27 @@ Cli_Send_Options :: struct {
 }
 
 app_cli_parse_send :: proc(
+	ref: string,
 	args: []string,
 ) -> (opts: Cli_Send_Options, ok: bool) {
-	if len(args) == 0 {
-		opts.err_msg = "send what? text, --key, --paste, --click..."
+	if len(ref) == 0 {
+		opts.err_msg = "usage: termctl <id|name|.> send <text> [options...]"
 		return opts, false
 	}
-	opts.ref = args[0]
-	if v, is_id := api.api_parse_id(args[0]); is_id do opts.id = v
+	if ref == "." {
+		self_id, inside := app_agent_self_id()
+		if !inside {
+			opts.err_msg = "termctl: '.' requires $TERM_SESSION_ID (not inside a term session)"
+			return opts, false
+		}
+		opts.id = self_id
+	} else {
+		opts.ref = ref
+		if v, is_id := api.api_parse_id(ref); is_id do opts.id = v
+	}
 	opts.items = make([dynamic]proto.Act_Batch_Item, context.temp_allocator)
 
-	i := 1
+	i := 0
 	for i < len(args) {
 		a := args[i]
 		if strings.has_prefix(a, "-") {

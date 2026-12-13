@@ -40,5 +40,5 @@ test_N9_new_env_without_equals_rejected :: proc(t: ^testing.T) {
 @(test)
 test_U5_ls_invalid_output_format_rejected :: proc(t: ^testing.T) {
 	code := app_cli_session_ls([]string{"--output", "xml"})
-	testing.expect_value(t, code, 1)
+	testing.expect_value(t, code, 2)
 }

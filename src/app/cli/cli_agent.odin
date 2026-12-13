@@ -1,13 +1,14 @@
 package cli
 
 // Client CLI commands (`termctl`, no GUI needed):
-//   termctl new, attach, kill, ls, resize, whoami, read, send, mouse, lease,
-//   snapshot, signal, cancel, run, check, program, skill, studio.
-// Exit codes: 0 ok · 1 error · 2 bad usage / no session core · 3 timed out.
+//   Global:  new, ls, status, whoami, peer, grant, daemon, program, docs, help
+//   Session: termctl <id|name|.> <attach|read|send|mouse|snapshot|lease|cancel|signal|resize|kill>
+// Exit codes: 0 ok · 1 error · 2 bad usage / no session core · 3 timed out · 4 exited · 5 rejected.
 
 import "core:fmt"
 import "core:os"
 import "core:slice"
+import "core:strings"
 import "core:sys/posix"
 import "core:time"
 import api "../../features/session_api"
@@ -16,26 +17,40 @@ import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
 import codec "../../../packages/ipc/codec"
 
+// 10 reserved global verbs (docs/TERMCTL_SPEC.md §2); forbidden as `new --name`.
+RESERVED_GLOBAL_VERBS :: [?]string{
+	"new", "ls", "status", "whoami", "peer",
+	"grant", "daemon", "program", "docs", "help",
+}
+
+// is_reserved_global_verb reports whether s is one of the 10 top-level verbs.
+is_reserved_global_verb :: proc(s: string) -> bool {
+	for v in RESERVED_GLOBAL_VERBS {
+		if s == v do return true
+	}
+	return false
+}
+
+// is_reserved_session_name reports whether name cannot be used for `new --name`.
+is_reserved_session_name :: proc(name: string) -> bool {
+	return name == "." || is_reserved_global_verb(name)
+}
 
 is_help :: proc(s: string) -> bool {
 	return s == "--help" || s == "-h" || s == "help"
 }
 
 @(private = "file")
-_deprecated_message :: proc(verb: string) -> (string, bool) {
-	switch verb {
-	case "observe":
-		return "observe was removed: use read (--output json)", true
-	case "watch", "wait":
-		return fmt.tprintf(
-			"%s was removed: use read [--tail] --until prompt|running|blocked|idle|finish|exit|idle:<dur>|text:<regex>",
-			verb,
-		), true
+_is_session_action :: proc(s: string) -> bool {
+	switch s {
+	case "attach", "read", "send", "mouse", "snapshot",
+	     "lease", "cancel", "signal", "resize", "kill":
+		return true
 	}
-	return "", false
+	return false
 }
 
-// app_cli_termctl dispatches every `termctl` verb, after the global options.
+// app_cli_termctl dispatches every `termctl` command, after global options.
 app_cli_termctl :: proc(argv: []string) -> int {
 	g, args, ok := termctl_parse_globals(argv)
 	if !ok do return EXIT_USAGE
@@ -45,71 +60,104 @@ app_cli_termctl :: proc(argv: []string) -> int {
 		return EXIT_USAGE
 	}
 	if is_help(args[0]) do return app_cli_termctl_help(args[1:])
-	if len(args) >= 2 && is_help(args[1]) {
+	if args[0] == "-v" || args[0] == "--version" do return print_version()
+
+	// 1. Reserved global verbs
+	if is_reserved_global_verb(args[0]) {
+		if len(args) >= 2 && is_help(args[1]) {
+			return app_cli_termctl_help([]string{args[0]})
+		}
+		switch args[0] {
+		case "new":     return app_cli_agent_new(args[1:], posix.STDIN_FILENO, posix.STDOUT_FILENO)
+		case "ls":      return app_cli_session_ls(args[1:])
+		case "whoami":  return _agent_whoami(args[1:])
+		case "program": return app_cli_program(args[1:])
+		case "docs":    return app_cli_docs(args[1:])
+		case "status", "grant", "daemon", "peer":
+			fmt.eprintfln("termctl: '%s' is not yet available on termctl (planned in upcoming sprint); see 'termctl help %s'", args[0], args[0])
+			return EXIT_USAGE
+		}
+	}
+
+	// 2. Reject unknown global flags (anything starting with '-')
+	if strings.has_prefix(args[0], "-") {
+		fmt.eprintfln("termctl: unknown option %q", args[0])
+		fmt.eprintln(APP_CLI_USAGE)
+		return EXIT_USAGE
+	}
+
+	// 3. Convenience: `termctl <action> --help` shows help for that session action
+	if len(args) >= 2 && is_help(args[1]) && _is_session_action(args[0]) {
 		return app_cli_termctl_help([]string{args[0]})
 	}
-	if args[0] == "-v" || args[0] == "--version" do return print_version()
-	switch args[0] {
-	case "run":     return app_cli_run(args[1:])
-	case "check":   return app_cli_check(args[1:])
-	case "program": return app_cli_program(args[1:])
-	case "skill":   return app_cli_skill(args[1:])
-	case "studio":  return app_cli_studio(args[1:])
+
+	// 4. Per-session dispatch: `termctl <id|name|.> <action> [args...]`
+	if len(args) < 2 {
+		fmt.eprintfln("termctl: missing action for session %q", args[0])
+		fmt.eprintfln("actions: %s", app_session_action_names())
+		return EXIT_USAGE
 	}
-	if msg, is_dep := _deprecated_message(args[0]); is_dep {
-		fmt.eprintln(msg)
-		return EXIT_ERROR
+	ref, action, rest := args[0], args[1], args[2:]
+	if len(rest) >= 1 && is_help(rest[0]) && _is_session_action(action) {
+		return app_cli_termctl_help([]string{action})
 	}
-	if handled, code := _termctl_session_verb(args); handled do return code
-	fmt.eprintfln("termctl: unknown verb %q", args[0])
-	fmt.eprintfln("verbs: %s", app_session_verb_names())
+	return _dispatch_session_action(ref, action, rest)
+}
+
+@(private = "file")
+_dispatch_session_action :: proc(ref, action: string, rest: []string) -> int {
+	switch action {
+	case "attach":   return app_cli_attach(ref, rest, posix.STDIN_FILENO, posix.STDOUT_FILENO)
+	case "read":     return app_cli_session_read(ref, rest)
+	case "send":     return app_cli_session_send(ref, rest)
+	case "mouse":    return app_cli_session_mouse(ref, rest)
+	case "snapshot": return app_cli_session_snapshot(ref, rest)
+	case "lease":    return app_cli_session_lease(ref, rest)
+	case "cancel", "kill", "signal", "resize":
+		return _agent_dispatch_target(ref, action, rest)
+	}
+	fmt.eprintfln("termctl: unknown session action %q", action)
+	fmt.eprintfln("actions: %s", app_session_action_names())
 	return EXIT_USAGE
 }
 
 @(private = "file")
-_termctl_session_verb :: proc(args: []string) -> (bool, int) {
-	switch args[0] {
-	case "ls":       return true, app_cli_session_ls(args[1:])
-	case "new":      return true, app_cli_agent_new(args[1:], posix.STDIN_FILENO, posix.STDOUT_FILENO)
-	case "attach":   return true, app_cli_attach(args[1:], posix.STDIN_FILENO, posix.STDOUT_FILENO)
-	case "whoami":   return true, _agent_whoami(args[1:])
-	case "read":     return true, app_cli_session_read(args[1:])
-	case "send":     return true, app_cli_session_send(args[1:])
-	case "mouse":    return true, app_cli_session_mouse(args[1:])
-	case "lease":    return true, app_cli_session_lease(args[1:])
-	case "snapshot": return true, app_cli_session_snapshot(args[1:])
-	case "cancel", "kill", "signal", "resize":
-		return _agent_dispatch_target(args)
+_agent_dispatch_target :: proc(ref, action: string, rest: []string) -> int {
+	// Validate argument syntax before contacting core when possible.
+	switch action {
+	case "kill":
+		if len(rest) != 0 do return app_session_usage("kill")
+	case "signal":
+		if _, ok := app_cli_parse_signal(rest[0] if len(rest) == 1 else ""); !ok {
+			fmt.eprintln("unknown signal")
+			return EXIT_USAGE
+		}
+	case "resize":
+		if _, ok := app_cli_parse_size(rest[0] if len(rest) == 1 else ""); !ok {
+			fmt.eprintln("size is COLSxROWS within 2x1..1000x500")
+			return EXIT_USAGE
+		}
+	case "cancel":
+		if _, ok := _cancel_parse_args(rest); !ok do return EXIT_USAGE
 	}
-	return false, EXIT_OK
-}
-
-@(private = "file")
-_agent_dispatch_target :: proc(args: []string) -> (bool, int) {
-	ref, rest, ok := _agent_target(args)
-	if !ok do return true, EXIT_ERROR
+	if ref == "." {
+		if _, inside := app_agent_self_id(); !inside {
+			fmt.eprintln("termctl: '.' requires $TERM_SESSION_ID (not inside a term session)")
+			return EXIT_USAGE
+		}
+	}
 	c: plat_ipc.Client
-	if code := app_agent_open(&c, false); code != EXIT_OK do return true, code
+	if code := app_agent_open(&c, false); code != EXIT_OK do return code
 	defer plat_ipc.client_close(&c)
 	id, err := app_session_ref(&c, ref)
-	if err.code != EXIT_OK do return true, app_session_ref_fail(err)
-	switch args[0] {
-	case "cancel": return true, app_cli_session_cancel(id, rest)
-	case "kill":   return true, _agent_kill(id, rest)
-	case "signal": return true, app_cli_agent_signal(id, rest)
-	case "resize": return true, app_cli_agent_resize(id, rest)
+	if err.code != EXIT_OK do return app_session_ref_fail(err)
+	switch action {
+	case "cancel": return app_cli_session_cancel(id, rest)
+	case "kill":   return _agent_kill(id, rest)
+	case "signal": return app_cli_agent_signal(id, rest)
+	case "resize": return app_cli_agent_resize(id, rest)
 	}
-	return false, EXIT_OK
-}
-
-// _agent_target: the session a verb acts on, as an id or a name. Mutating
-// verbs always need one; read has its own parser and defaults to this shell.
-_agent_target :: proc(args: []string) -> (ref: string, rest: []string, ok: bool) {
-	if len(args) >= 2 {
-		return args[1], args[2:], true
-	}
-	fmt.eprintfln("usage: termctl %s <id|name>", args[0])
-	return "", nil, false
+	return EXIT_USAGE
 }
 
 // app_agent_self_id is the session this process runs in ($TERM_SESSION_ID).

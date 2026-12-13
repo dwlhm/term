@@ -17,6 +17,11 @@ Session_Ref_Error :: struct {
 }
 
 app_session_ref :: proc(c: ^plat_ipc.Client, ref: string) -> (id: u32, err: Session_Ref_Error) {
+	if ref == "." {
+		self_id, inside := app_agent_self_id()
+		if !inside do return 0, {msg = "termctl: '.' requires $TERM_SESSION_ID (not inside a term session)", code = EXIT_USAGE}
+		return self_id, {}
+	}
 	if v, is_id := api.api_parse_id(ref); is_id do return v, {}
 	if _is_numeric(ref) do return 0, {msg = "not a session id", code = EXIT_ERROR}
 	rows, call_err := api.api_ls(c, context.temp_allocator)
@@ -27,6 +32,11 @@ app_session_ref :: proc(c: ^plat_ipc.Client, ref: string) -> (id: u32, err: Sess
 }
 
 session_ref_from_rows :: proc(rows: []proto.Session_Row, ref: string) -> (id: u32, err: Session_Ref_Error) {
+	if ref == "." {
+		self_id, inside := app_agent_self_id()
+		if !inside do return 0, {msg = "termctl: '.' requires $TERM_SESSION_ID (not inside a term session)", code = EXIT_USAGE}
+		return self_id, {}
+	}
 	if v, is_id := api.api_parse_id(ref); is_id do return v, {}
 	if _is_numeric(ref) do return 0, {msg = "not a session id", code = EXIT_ERROR}
 
@@ -54,6 +64,14 @@ app_session_ref_fail :: proc(err: Session_Ref_Error) -> int {
 
 // app_session_ref_cli is for verbs that have no core client open yet.
 app_session_ref_cli :: proc(ref: string) -> (id: u32, code: int) {
+	if ref == "." {
+		self_id, inside := app_agent_self_id()
+		if !inside {
+			fmt.eprintln("termctl: '.' requires $TERM_SESSION_ID (not inside a term session)")
+			return 0, EXIT_USAGE
+		}
+		return self_id, EXIT_OK
+	}
 	c: plat_ipc.Client
 	if code = app_agent_open(&c, false); code != EXIT_OK do return
 	defer plat_ipc.client_close(&c)

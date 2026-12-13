@@ -54,8 +54,8 @@ test_termctl_peer_without_link_is_no_core :: proc(t: ^testing.T) {
 		{"--session-dir", dir, "--peer", "server", "ls"},
 		{"--session-dir", dir, "--peer", "server", "ls", "--json"},
 		{"--session-dir", dir, "--peer", "server", "new", "--", "/bin/true"},
-		{"--session-dir", dir, "--peer", "server", "read", "1"},
-		{"--session-dir", dir, "--peer", "server", "attach", "server-shell"},
+		{"--session-dir", dir, "--peer", "server", "1", "read"},
+		{"--session-dir", dir, "--peer", "server", "server-shell", "attach"},
 	}
 	for argv in cases {
 		testing.expectf(t, app_cli_termctl(argv) == EXIT_USAGE, "%v: want %d", argv, EXIT_USAGE)
@@ -102,21 +102,21 @@ test_termctl_session_dir_is_absolute :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_new_interactive_parse :: proc(t: ^testing.T) {
+test_new_attach_parse :: proc(t: ^testing.T) {
 	spec: proto.Spawn_Msg
 	o: New_Only
-	testing.expect(t, app_cli_parse_new({"-it", "-d", "/tmp", "--", "/bin/sh"}, &spec, &o))
-	testing.expect(t, o.interactive, "-it")
+	testing.expect(t, app_cli_parse_new({"-a", "-d", "/tmp", "--", "/bin/sh"}, &spec, &o))
+	testing.expect(t, o.attach, "-a")
 	testing.expect_value(t, spec.argv[0], "/bin/sh")
 	o = {}
-	testing.expect(t, app_cli_parse_new({"--name", "w", "-it"}, &spec, &o), "-it last, then the shell")
-	testing.expect(t, o.interactive, "-it last")
-	testing.expect(t, !app_cli_parse_new({"-it"}, &spec), "term tab new / pane split take no -it")
-	testing.expect(t, !app_cli_parse_new({"-i", "-t"}, &spec, &o), "only -it")
+	testing.expect(t, app_cli_parse_new({"--name", "w", "--attach"}, &spec, &o), "--attach last, then the shell")
+	testing.expect(t, o.attach, "--attach last")
+	testing.expect(t, !app_cli_parse_new({"-a"}, &spec), "term tab new / pane split take no -a")
+	testing.expect(t, !app_cli_parse_new({"-it"}, &spec, &o), "-it was replaced by -a/--attach")
 }
 
-// No terminal: attach and new -it refuse before a core is reached, and new
-// -it makes no session.
+// No terminal: attach and new -a refuse before a core is reached, and new
+// -a makes no session.
 @(test)
 test_attach_needs_a_terminal :: proc(t: ^testing.T) {
 	e := testenv.isolate(t, "attach-notty")
@@ -127,17 +127,18 @@ test_attach_needs_a_terminal :: proc(t: ^testing.T) {
 	testing.expect(t, posix.pipe(&fds) == .OK, "pipe")
 	defer { posix.close(fds[0]); posix.close(fds[1]) }
 
-	testing.expect_value(t, app_cli_attach({"1"}, fds[0], fds[1]), EXIT_USAGE)
-	testing.expect_value(t, app_cli_attach({"worker"}, fds[0], fds[1]), EXIT_USAGE)
-	testing.expect_value(t, app_cli_agent_new({"-it", "--", "/bin/sh"}, fds[0], fds[1]), EXIT_USAGE)
+	testing.expect_value(t, app_cli_attach("1", nil, fds[0], fds[1]), EXIT_USAGE)
+	testing.expect_value(t, app_cli_attach("worker", nil, fds[0], fds[1]), EXIT_USAGE)
+	testing.expect_value(t, app_cli_agent_new({"-a", "--", "/bin/sh"}, fds[0], fds[1]), EXIT_USAGE)
+	testing.expect_value(t, app_cli_agent_new({"--attach", "--", "/bin/sh"}, fds[0], fds[1]), EXIT_USAGE)
 	testing.expect(t, !os.exists(fmt.tprintf("%s/core.sock", dir)), "no core was reached")
 
 	end, err := client_vt.client_vt_run(1, fds[0], fds[1])
 	testing.expect_value(t, end, client_vt.End.No_Terminal)
 	testing.expect_value(t, err.kind, plat_ipc.Error_Kind.None)
 
-	testing.expect_value(t, app_cli_termctl({"attach"}), EXIT_ERROR)
-	testing.expect_value(t, app_cli_termctl({"attach", "1", "2"}), EXIT_ERROR)
+	testing.expect_value(t, app_cli_termctl({"attach"}), EXIT_USAGE)
+	testing.expect_value(t, app_cli_termctl({"1", "attach", "extra"}), EXIT_USAGE)
 }
 
 @(test)
@@ -156,21 +157,35 @@ test_attach_exit_codes :: proc(t: ^testing.T) {
 	testing.expect_value(t, attach_exit(.Open_Failed, {kind = .Failed, code = u8(proto.Fail_Code.Not_Found)}, 1), EXIT_ERROR)
 }
 
-// --contract, --allow and --as belong to `termctl new` alone; --as without
-// a contract, or a contract that does not load, is a usage error before any
-// core is reached.
+// --contract and --as belong to `termctl new` alone (--allow was removed);
+// --as without --contract, or a contract that does not load / lacks allow, is a
+// usage error before any core is reached.
 @(test)
 test_new_confine_parse :: proc(t: ^testing.T) {
 	spec: proto.Spawn_Msg
 	o: New_Only
-	testing.expect(t, app_cli_parse_new({"--allow", "observe:sessions=any", "--allow", "act:sessions=own", "--as", "claude", "--contract", "c.lua", "--", "claude"}, &spec, &o))
-	testing.expect(t, len(o.allow) == 2 && o.allow[1] == "act:sessions=own" && o.as_name == "claude" && o.contract == "c.lua", "every flag kept")
-	testing.expect(t, !app_cli_parse_new({"--allow", "observe:sessions=any"}, &spec), "term tab new / pane split take no contract")
+	testing.expect(t, app_cli_parse_new({"--as", "claude", "--contract", "c.lua", "--", "claude"}, &spec, &o))
+	testing.expect(t, o.as_name == "claude" && o.contract == "c.lua", "contract & as kept")
+	testing.expect(t, !app_cli_parse_new({"--allow", "observe:sessions=any"}, &spec, &o), "--allow was removed")
+	testing.expect(t, !app_cli_parse_new({"--contract", "c.lua"}, &spec), "term tab new / pane split take no contract")
 	e := testenv.isolate(t, "new-confine")
 	defer testenv.restore(&e)
 	dir := fmt.tprintf("%s/sd", e.base)
 	os.set_env(rt.SESSION_DIR_ENV, dir)
 	testing.expect_value(t, app_cli_agent_new({"--as", "claude", "--", "/bin/true"}, posix.STDIN_FILENO, posix.STDOUT_FILENO), EXIT_USAGE)
 	testing.expect_value(t, app_cli_agent_new({"--contract", fmt.tprintf("%s/none.lua", e.base), "--", "/bin/true"}, posix.STDIN_FILENO, posix.STDOUT_FILENO), EXIT_USAGE)
+
+	// Contract file without allow block is rejected (exit 2)
+	no_allow := fmt.tprintf("%s/no_allow.lua", e.base)
+	_ = os.write_entire_file(no_allow, transmute([]u8)string(`return term.define { name = "only_name" }`))
+	testing.expect_value(t, app_cli_agent_new({"--contract", no_allow, "--", "/bin/true"}, posix.STDIN_FILENO, posix.STDOUT_FILENO), EXIT_USAGE)
+
+	// Valid contract returns its `name` for default `--as`
+	with_name := fmt.tprintf("%s/worker.lua", e.base)
+	_ = os.write_entire_file(with_name, transmute([]u8)string(`return term.define { name = "worker-bot", allow = { observe = { sessions = "any", expiry = "1h" } } }`))
+	_, cname, ccode := confine_resolve("new", with_name)
+	testing.expect_value(t, ccode, EXIT_OK)
+	testing.expect_value(t, cname, "worker-bot")
+
 	testing.expect(t, !os.exists(dir), "no core was started")
 }

@@ -15,7 +15,7 @@ CANCEL_EXIT_STILL_RUNNING :: 6
 
 app_cli_session_cancel :: proc(id: u32, args: []string) -> int {
 	timeout_sec, ok := _cancel_parse_args(args)
-	if !ok do return EXIT_ERROR
+	if !ok do return EXIT_USAGE
 
 	c: plat_ipc.Client
 	if err := rt.session_open(&c, .Cli, false); err.kind != .None {

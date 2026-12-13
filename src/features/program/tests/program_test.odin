@@ -42,7 +42,7 @@ test_args_are_parsed_or_refused :: proc(t: ^testing.T) {
 		testing.expectf(t, ok, "%v: %s", c.argv, rig_describe(r))
 	}
 	help := rig_run(ARGS_PROGRAM, {"--help"})
-	testing.expectf(t, help.code == 0 && strings.contains(help.out, "usage: termctl run greet [options] <who> [<rest>…]") &&
+	testing.expectf(t, help.code == 0 && strings.contains(help.out, "usage: termctl program run greet [options] <who> [<rest>…]") &&
 		strings.contains(help.out, "--times <times>  how often (default 1)"), "help: %s", rig_describe(help))
 }
 

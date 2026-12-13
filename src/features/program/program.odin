@@ -139,7 +139,7 @@ program_run :: proc(path: string, argv: []string, opts: Run_Opts) -> int {
 	pg, err, state := program_open(path, opts)
 	defer program_close(pg)
 	if state != .Ok {
-		_ = write_all(opts.stderr, transmute([]u8)strings.concatenate({"termctl run: ", err, "\n"}, context.temp_allocator))
+		_ = write_all(opts.stderr, transmute([]u8)strings.concatenate({"termctl program run: ", err, "\n"}, context.temp_allocator))
 		return 1
 	}
 	L := pg.vm.L
