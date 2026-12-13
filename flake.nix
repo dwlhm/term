@@ -44,9 +44,9 @@
 
       # Build, test and bundle Term on Apple silicon. NoCC: Odin links with Xcode's clang.
       buildShell = pkgs: pkgs.mkShellNoCC {
-        # fzf, tmux: term-contrib's tests (make test-contrib); z3: make formal;
+        # fzf, tmux: term-contrib's tests (make test-contrib); z3, tlaplus: make formal;
         # rustc, cargo, clippy, rustfmt: termbridge (bridge/, a Cargo workspace).
-        packages = with pkgs; [ (odinAsan pkgs) ols python3 z3 fzf tmux rustc cargo clippy rustfmt ];
+        packages = with pkgs; [ (odinAsan pkgs) ols python3 z3 tlaplus fzf tmux rustc cargo clippy rustfmt ];
         ODIN_ROOT = "${odinRoot pkgs}";
         LIBRARY_PATH = pkgs.lib.makeLibraryPath (with pkgs; [ sdl3 freetype harfbuzz ]);
         TERM_DEVSHELL = "1";
