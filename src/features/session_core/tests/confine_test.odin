@@ -192,3 +192,39 @@ _id_body :: proc(buf: []u8, id: u32) -> []u8 {
 	codec.ww_u32(&w, id)
 	return codec.wire_bytes_written(&w)
 }
+
+// The sessions a confined agent starts, and the ones those start, spend its
+// own spawn max (formal/session/Quota.tla Q1): with max 2, the agent's one
+// session and that session's one leave no third spawn anywhere in the tree.
+@(test)
+test_a_confined_tree_shares_its_spawn_max :: proc(t: ^testing.T) {
+	f: Fixture
+	if !_fixture(t, &f) do return
+	defer _fixture_end(t, &f)
+	scratch: proto.Contract_Scratch
+	k := _agent(&scratch)
+	k.spawn.rule.max = {present = true, limit = 2}
+	a, _, ok := _confined(t, &f, "qa", "agent-q", k)
+	if !ok do return
+	defer probe_stop(&a)
+	buf: [4096]u8
+	child, code := probe_create(&a, probe_session_spawn(buf[:], f.sock, f.tiers.dir, "qb"))
+	if !testing.expect(t, child > 0 && code == {}, "the agent's first spawn: a session whose program is a probe") do return
+	b, opened := probe_session_open(f.tiers.dir, "qb")
+	if !testing.expect(t, opened, "that session's probe") do return
+	defer probe_stop(&b)
+	testing.expect_value(t, probe_ask(&b, "connect"), "connected")
+	sleep_body :: proc(buf: []u8) -> []u8 {
+		w := codec.wire_writer(buf)
+		spec := proto.Spawn_Msg{argc = 2, size = {cols = 80, rows = 24}}
+		spec.argv[0], spec.argv[1] = "/bin/sleep", "100"
+		proto.enc_spawn(&w, &spec)
+		return codec.wire_bytes_written(&w)
+	}
+	_, code = probe_create(&b, sleep_body(buf[:]))
+	testing.expect_value(t, code, proto.Fail_Code{}) // the tree's second
+	_, code = probe_create(&b, sleep_body(buf[:]))
+	testing.expect_value(t, code, proto.Fail_Code.Forbidden) // B has room of its own, the agent has none
+	_, code = probe_create(&a, sleep_body(buf[:]))
+	testing.expect_value(t, code, proto.Fail_Code.Forbidden)
+}

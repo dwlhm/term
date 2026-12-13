@@ -140,7 +140,12 @@ gets nothing until that report places it, and one whose process is already
 gone when the core meets it gets nothing while any confinement lives. A
 connection whose peer pid the transport cannot tell keeps the local grant.
 Uses are the confinement's: every connection that joins through it spends
-from the same spawn max and use limit. 5 when the core keeps its 32
+from the same spawn max and use limit, and every use counts at each
+confinement above it too (the one whose client created it, and so on up): a
+request needs room at all of them, so the sessions an agent starts, and the
+ones those start, share its spawn max and its once, as cgroup v2's pids
+controller counts a cgroup with its descendants. A confinement stays, still
+counting, while one below it lives (formal/session/Quota.tla, Q1). 5 when the core keeps its 32
 confinements already. The `confine` audit line names the principal, the
 session and the confinement's id. Confinements, and each session's owner and
 name, outlive a core restart: the core keeps them in `grants.state` in the

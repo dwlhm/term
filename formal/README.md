@@ -119,6 +119,21 @@ from it, or a shell it typed into) is one the agent's own contract allows.
 | `sess_sid_ends_with_session` | mutant: a confinement ends with its session's shell | violated: an orphan outlives it |
 | `sess_sid_hostile` | a process calls `setsid` on purpose | violated: the documented limit, a guard against accidents and not a boundary against a hostile process of the same uid (`docs/PROTOCOL.md`) |
 
+`session/Quota.tla` (Q1): the spawns of a confined agent's whole tree (the
+sessions it starts, and the ones those start, each inheriting its max) never
+exceed its own spawn max. As cgroup v2's pids controller counts "the
+processes currently in the cgroup and its descendants" and "nothing can
+escape the resource restrictions imposed by the parent" (docs.kernel.org,
+admin-guide/cgroup-v2, "PID" and "Model of Delegation"), a use counts at
+every confinement up the chain and needs room at each (`core_viewer_allowed`,
+`core_viewer_spend`, `core_confine_chain_allows`).
+
+| Run | Mode | Expected |
+|---|---|---|
+| `quota_hier` | the code: counted and checked up the chain, a confinement kept while one below it lives (`core_confine_sweep`) | holds |
+| `quota_flat` | mutant: counted at the spender's own confinement only | violated: every child starts with a fresh max |
+| `quota_hier_sweep` | mutant: a confinement nothing of which lives is dropped while one below it lives | violated: the chain ends there and its count with it |
+
 `src/features/session_core/tests/confine_test.odin` checks the same routes
 against the code with real processes (a confined session's program, its
 orphan after the session ended, a session it starts).

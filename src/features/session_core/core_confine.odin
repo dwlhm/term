@@ -54,9 +54,58 @@ _holder_alive :: proc(pid: i32) -> bool {
 	return ok
 }
 
-// core_confine_sweep drops the confinements nothing of which lives any more.
+// core_confine_sweep drops the confinements nothing of which lives any
+// more, and none below which does: a confinement keeps counting the uses of
+// the sessions started under it (core_confine_chain_allows), so it goes only
+// with the last of them (formal/session/Quota.tla, hier_sweep).
 core_confine_sweep :: proc(cs: ^Core_Confines) {
-	for &g in cs.items do if g.used && !core_confine_alive(&g) do g = {}
+	keep: [CORE_MAX_CONFINES]bool
+	for &g, i in cs.items do keep[i] = g.used && core_confine_alive(&g)
+	for changed := true; changed; {
+		changed = false
+		for &g, i in cs.items do if keep[i] && g.parent != 0 {
+			for &p, j in cs.items do if !keep[j] && p.used && p.id == g.parent {
+				keep[j], changed = true, true
+			}
+		}
+	}
+	for &g, i in cs.items do if g.used && !keep[i] do g = {}
+}
+
+// core_confine_chain_allows: every confinement above g still has room for
+// one more use of cls (its max and use limit, counted with the uses of all
+// below it). What g itself allows its contract decides; the chain only
+// counts, as cgroup v2's pids controller counts a cgroup with its
+// descendants (formal/session/Quota.tla, Q1).
+core_confine_chain_allows :: proc(cs: ^Core_Confines, g: ^Core_Confine, cls: proto.Grant_Class) -> bool {
+	for a := core_confine_by_id(cs, g.parent); a != nil; a = core_confine_by_id(cs, a.parent) {
+		used := a.used_counts[cls]
+		use := proto.Use_Req.First if used == 0 else .Subsequent
+		switch cls {
+		case .Spawn:
+			e := a.contract.spawn
+			if e.omitted || !proto.max_allows(e.rule.max, used) || !proto.use_allows(e.rule.expiry.use_limit, use) do return false
+		case .Observe, .Act, .Kill, .Shape:
+			e := _sess_entry(&a.contract, cls)
+			if e.omitted || !proto.use_allows(e.rule.expiry.use_limit, use) do return false
+		}
+	}
+	return true
+}
+
+// core_confine_chain_spend counts one use of cls at every confinement above g.
+core_confine_chain_spend :: proc(cs: ^Core_Confines, g: ^Core_Confine, cls: proto.Grant_Class) {
+	for a := core_confine_by_id(cs, g.parent); a != nil; a = core_confine_by_id(cs, a.parent) do a.used_counts[cls] += 1
+}
+
+@(private = "file")
+_sess_entry :: proc(c: ^proto.Contract, cls: proto.Grant_Class) -> proto.Entry(proto.Sess_Rule) {
+	#partial switch cls {
+	case .Observe: return c.observe
+	case .Act:     return c.act
+	case .Kill:    return c.kill
+	}
+	return c.shape
 }
 
 core_confine_count :: proc(cs: ^Core_Confines) -> (n: int) {

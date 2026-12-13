@@ -55,10 +55,21 @@ core_viewer_uses :: proc(v: ^Core_Viewer) -> ^[proto.Grant_Class]u32 {
 	return &v.used_counts
 }
 
-// core_viewer_spend counts one use of cls by v (and its confinement).
-core_viewer_spend :: proc(v: ^Core_Viewer, cls: proto.Grant_Class) {
-	if uses := core_viewer_uses(v); uses != &v.used_counts do uses[cls] += 1
+// core_viewer_spend counts one use of cls by v, its confinement and every
+// confinement above that.
+core_viewer_spend :: proc(c: ^Core, v: ^Core_Viewer, cls: proto.Grant_Class) {
+	if uses := core_viewer_uses(v); uses != &v.used_counts {
+		uses[cls] += 1
+		core_confine_chain_spend(&c.confines, v.confine_ref, cls)
+	}
 	v.used_counts[cls] += 1
+}
+
+// _chain_allows: the confinements above v's have room for one more use of cls.
+@(private = "file")
+_chain_allows :: proc(c: ^Core, v: ^Core_Viewer, cls: proto.Grant_Class) -> bool {
+	if core_viewer_uses(v) == &v.used_counts do return true
+	return core_confine_chain_allows(&c.confines, v.confine_ref, cls)
 }
 
 // core_viewer_guest_req builds a Guest_Req populated with viewer's used counts and use state, at now_ns.
@@ -87,8 +98,8 @@ core_viewer_allowed :: proc(c: ^Core, req: ^ipc.Request) -> bool {
 	}
 	id, owned, name := _resolve_target(c, v, req, scoped)
 	greq := core_viewer_guest_req(v, c.clock.mono_ns, cls, id, owned, name)
-	if proto.contract_allows(v.contract, greq, v.guest_kind) {
-		core_viewer_spend(v, cls)
+	if proto.contract_allows(v.contract, greq, v.guest_kind) && _chain_allows(c, v, cls) {
+		core_viewer_spend(c, v, cls)
 		if v.confine != 0 do c.state_dirty = true // the confinement's uses are kept
 		return true
 	}
@@ -131,9 +142,10 @@ core_attach_allows :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, cls: pro
 	}
 	if !proto.contract_allows(v.contract, req, v.guest_kind) do return false
 	if cls not_in a.used_classes {
+		if !_chain_allows(c, v, cls) do return false
 		a.used_classes += {cls}
 		a.used_counts[cls] = core_viewer_uses(v)[cls]
-		core_viewer_spend(v, cls)
+		core_viewer_spend(c, v, cls)
 		if v.confine != 0 do c.state_dirty = true
 	}
 	return true

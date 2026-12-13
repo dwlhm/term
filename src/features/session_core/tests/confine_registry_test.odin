@@ -205,3 +205,56 @@ test_a_confinement_killed_before_its_spawn_awaits_it :: proc(t: ^testing.T) {
 	core.core_confine_spawned(cr, 12, 0)
 	testing.expect(t, !core.core_confine_alive(f), "a failed spawn leaves nothing to confine")
 }
+
+// Uses count up the chain (formal/session/Quota.tla Q1): A (spawn max 2)
+// confined B, B confined C, each inheriting max 2; the tree spends A's two,
+// whichever confinement spends them. A use limit "once" is the chain's too.
+@(test)
+test_uses_count_at_every_confinement_up_the_chain :: proc(t: ^testing.T) {
+	cs := new(core.Core_Confines)
+	defer free(cs)
+	once := proto.Expiry_Field{use_limit = .Once}
+	k := proto.Contract{
+		spawn   = {rule = {max = {present = true, limit = 2}, expiry = {use_limit = .Unlimited}}},
+		observe = {rule = {sessions = {any = true}, expiry = once}},
+		act = {omitted = true}, kill = {omitted = true}, shape = {omitted = true},
+	}
+	a, _ := core.core_confine_add(cs, 1, "agent", &_owner, k, 0)
+	by_a := core.Core_Viewer{guest_kind = .Local, confine = a.id}
+	b, _ := core.core_confine_add(cs, 2, "agent", &by_a, k, 0)
+	by_b := core.Core_Viewer{guest_kind = .Local, confine = b.id}
+	c, _ := core.core_confine_add(cs, 3, "agent", &by_b, k, 0)
+	testing.expect(t, b.parent == a.id && c.parent == b.id, "a chain A > B > C")
+
+	testing.expect(t, core.core_confine_chain_allows(cs, c, .Spawn), "room at B and A")
+	core.core_confine_chain_spend(cs, c, .Spawn)
+	testing.expect(t, b.used_counts[.Spawn] == 1 && a.used_counts[.Spawn] == 1 && c.used_counts[.Spawn] == 0, "C's use counts at B and A (its own count is the viewer's)")
+	a.used_counts[.Spawn] += 1 // A spends its second itself
+	testing.expect(t, !core.core_confine_chain_allows(cs, c, .Spawn), "A's max is spent: nothing below it spawns")
+	testing.expect(t, !core.core_confine_chain_allows(cs, b, .Spawn), "nor B")
+	testing.expect(t, core.core_confine_chain_allows(cs, a, .Spawn), "A's own room is its contract's to judge, not the chain's")
+
+	testing.expect(t, core.core_confine_chain_allows(cs, c, .Observe), "observe once: unused")
+	core.core_confine_chain_spend(cs, c, .Observe)
+	testing.expect(t, !core.core_confine_chain_allows(cs, b, .Observe), "once for the chain, not per confinement")
+}
+
+// A confinement nothing of which lives stays while one below it does: it
+// keeps counting their uses (formal/session/Quota.tla, hier_sweep).
+@(test)
+test_a_confinement_stays_while_one_below_it_lives :: proc(t: ^testing.T) {
+	cs := new(core.Core_Confines)
+	defer free(cs)
+	scratch: proto.Contract_Scratch
+	narrow := proto.narrow_contract(false, false, true, nil, 0, false, &scratch)
+	a, _ := core.core_confine_add(cs, 1, "agent", &_owner, narrow, 0)
+	a.sid, a.session_live = 999_999, false // its session ended, its POSIX session has no process
+	by_a := core.Core_Viewer{guest_kind = .Local, confine = a.id}
+	b, _ := core.core_confine_add(cs, 2, "agent", &by_a, narrow, 0) // awaiting its spawn: alive
+	b.holder_pid = i32(posix.getpid())
+	core.core_confine_sweep(cs)
+	testing.expect(t, core.core_confine_by_id(cs, a.id) != nil, "A stays while B lives")
+	b.session_live = false
+	core.core_confine_sweep(cs)
+	testing.expect_value(t, core.core_confine_count(cs), 0)
+}
