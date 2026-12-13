@@ -34,6 +34,7 @@ _session_new :: proc(c: ^Core, id: u32, holder: int, size: proto.Size_Msg) -> ^C
 		}
 		s.sess.size = size // what its creator asked for: a leader of that size changes nothing
 		s.sess.started_unix = c.clock.unix_ns / i64(time.Second)
+		core_bridge_attach_vt(&s)
 		c.next_id = max(c.next_id, id + 1)
 		return &s
 	}
@@ -177,6 +178,7 @@ core_session_spawned :: proc(c: ^Core, s: ^Core_Session, pid: i32, started_unix:
 
 core_session_exited :: proc(c: ^Core, s: ^Core_Session, exit: proto.Exit_Msg, reason: string) {
 	if hl.session_exited(s.sess) do return
+	core_bridge_stop(c, s, false)
 	_confinement_ended(c, s, true)
 	_, _, _ = hl.engine_pty_exit(&c.engine, s.id, exit, c.clock.mono_ns) // the row below shows a lease that ended
 	core_holder_send(c, s.holder, proto.MSG_RELEASE, s.id)
@@ -271,6 +273,7 @@ _confinement_ended :: proc(c: ^Core, s: ^Core_Session, exited: bool) {
 }
 
 core_session_free :: proc(c: ^Core, s: ^Core_Session) {
+	core_bridge_stop(c, s, false)
 	for &a in s.attaches do delete(a.px_wait)
 	pixel_cache_clear(&s.px_cache)
 	if s.sess != nil do hl.engine_free(&c.engine, s.id)

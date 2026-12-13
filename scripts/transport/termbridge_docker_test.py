@@ -94,11 +94,12 @@ class Linux:
         self.sh("mkdir -p %s/tmp && chmod 700 %s" % (LINUX_ROOT, LINUX_ROOT))
         return None
 
-    def exec_argv(self, *argv, stdin=False):
+    def exec_argv(self, *argv, stdin=False, tty=False):
         env = []
         for k, v in LINUX_ENV.items():
             env += ["-e", "%s=%s" % (k, v)]
-        return [DOCKER, "exec", *(["-i"] if stdin else []), *env, self.name, *argv]
+        flags = (["-i"] if stdin else []) + (["-t"] if tty else [])
+        return [DOCKER, "exec", *flags, *env, self.name, *argv]
 
     def run(self, prog, *args, timeout=30):
         return subprocess.run(self.exec_argv(os.path.join(LINUX_BIN, prog), *args), capture_output=True, text=True,
@@ -114,8 +115,8 @@ class Linux:
         d = LINUX_ENV["XDG_CONFIG_HOME"] + "/term/grants"
         self.sh("mkdir -p %s && chmod 0700 %s && printf %%s %s > %s/%s.lua && chmod 0600 %s/%s.lua" % (d, d, shlex.quote(text), d, peer, d, peer))
 
-    def accept_argv(self, peer):
-        return self.exec_argv(os.path.join(LINUX_BIN, "term-bridge"), "accept", "--peer", peer, stdin=True)
+    def attach_argv(self, sid):
+        return self.exec_argv(os.path.join(LINUX_BIN, "termctl"), str(sid), "attach", stdin=True, tty=True)
 
     def sock(self, peer):
         return LINUX_ENV["TERM_SESSION_DIR"] + "/peers/" + peer + ".sock"
@@ -166,13 +167,13 @@ def read_text(node, peer, sid):
 
 
 def checks(mac, linux):
-    key_mac = mac.run("term-bridge", "id").stdout.split("\n")[0]
-    key_linux = linux.run("term-bridge", "id").stdout.split("\n")[0]
+    key_mac = mac.run("termctl", "peer", "id").stdout.split("\n")[0]
+    key_linux = linux.run("termctl", "peer", "id").stdout.split("\n")[0]
     if not check("both nodes have an identity", key_mac.startswith("x25519:") and key_linux.startswith("x25519:"),
                  (key_mac, key_linux)):
         return
-    mac.run("term-bridge", "peer", "add", "linux", key_linux)
-    linux.run("term-bridge", "peer", "add", "mac", key_mac)
+    mac.run("termctl", "peer", "add", "linux", key_linux)
+    linux.run("termctl", "peer", "add", "mac", key_mac)
 
     on_linux = session(linux, "uname -s; echo marker")
     other = session(linux, "echo other")
@@ -182,11 +183,11 @@ def checks(mac, linux):
     linux.grant("mac", GRANT % on_linux)
     mac.grant("linux", GRANT % on_mac)
 
-    p = subprocess.Popen([os.path.join(mac.bin, "term-bridge"), "link", "linux", "--", *linux.accept_argv("mac")],
-                         env=mac.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+    r_host = mac.run("termctl", "new", "--", *linux.attach_argv(on_linux))
+    host_sid = int(r_host.stdout.strip()) if r_host.returncode == 0 and r_host.stdout.strip().isdigit() else None
     try:
-        up = wait_for(lambda: os.path.exists(mac.sock("linux")) and linux.exists(linux.sock("mac")), 60)
-        if not check("the link comes up (a socket on each node)", up, p.poll()):
+        up = host_sid is not None and wait_for(lambda: os.path.exists(mac.sock("linux")) and linux.exists(linux.sock("mac")), 60)
+        if not check("the auto-bridge OSC link comes up (a socket on each node)", up, r_host.stderr):
             return
         code, text = read_text(mac, "linux", on_linux)
         check("mac reads the session on linux", code == 0 and "Linux" in text, (code, text[-400:]))
@@ -201,24 +202,18 @@ def checks(mac, linux):
         check("linux's audit names principal mac, Remote",
               any(e.get("event") == "narrow" and e.get("principal") == "mac" and e.get("remote") for e in log), log[-3:])
 
-        st = mac.run("term-bridge", "status", "linux")
-        check("status on mac shows the link to linux, dialer", st.returncode == 0 and st.stdout.startswith("linux\tdialer"),
-              st.stdout + st.stderr)
-        ls = linux.run("term-bridge", "ls")
-        check("ls on linux shows the link to mac, acceptor", ls.returncode == 0 and ls.stdout.startswith("mac\tacceptor"),
-              ls.stdout + ls.stderr)
-        os.killpg(p.pid, signal.SIGTERM)
-        try:
-            _, err = p.communicate(timeout=20)
-        except subprocess.TimeoutExpired:
-            err = "the link stayed up"
-        check("SIGTERM ends the link with exit 0", p.returncode == 0, (p.returncode, err))
-        check("mac's socket is gone", not os.path.exists(mac.sock("linux")))
+        st = json.loads(mac.run("termctl", "peer", "ls", "--json").stdout or "[]")
+        check("peer ls on mac shows active bridge to linux", any(p.get("name") == "linux" and p.get("bridge") == "active" for p in st), st)
+        ls = json.loads(linux.run("termctl", "peer", "ls", "--json").stdout or "[]")
+        check("peer ls on linux shows active bridge to mac", any(p.get("name") == "mac" and p.get("bridge") == "active" for p in ls), ls)
+        rm = mac.run("termctl", "peer", "rm", "linux")
+        check("peer rm linux sends GOAWAY and exits 0", rm.returncode == 0, rm.stderr)
+        check("mac's socket is gone", wait_for(lambda: not os.path.exists(mac.sock("linux")), 10))
         check("linux's socket is gone", wait_for(lambda: not linux.exists(linux.sock("mac")), 10))
+        mac.run("termctl", str(host_sid), "kill")
     finally:
-        if p.poll() is None:
-            os.killpg(p.pid, signal.SIGKILL)
-            p.wait()
+        if host_sid is not None:
+            mac.run("termctl", str(host_sid), "kill")
 
 
 def main():

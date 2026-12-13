@@ -20,6 +20,7 @@ fail=0
 ids=""
 link_pid=""
 cfg=$(mktemp -d /tmp/tclc.XXXXXX) || exit 1
+export XDG_CONFIG_HOME="$cfg/near"
 cleanup() {
 	for id in $ids; do "$ctl" "$id" kill >/dev/null 2>&1; done
 	[ -n "$link_pid" ] && kill "$link_pid" 2>/dev/null && wait "$link_pid" 2>/dev/null
@@ -39,12 +40,14 @@ g1=$(gen); r1=$("$ctl" "$id" read); r2=$("$ctl" "$id" read); g2=$(gen)
 if [ -n "$g1" ] && [ "$g1" = "$g2" ]; then ok C2 "screen generation unchanged by reads ($g1)"; else bad C2 "generation $g1 -> $g2"; fi
 if [ "$r1" = "$r2" ]; then ok C2 "the same text twice"; else bad C2 "the text changed between reads"; fi
 
-# C1: the same verbs, direct and through a termbridge link.
-tb="$(dirname "$ctl")/termbridge"
-near="env XDG_CONFIG_HOME=$cfg/near"
-far="env XDG_CONFIG_HOME=$cfg/far"
-$far "$tb" peer add near "$($near "$tb" id 2>/dev/null | head -1)" >/dev/null
-$near "$tb" peer add far "$($far "$tb" id 2>/dev/null | head -1)" >/dev/null
+# C1: the same verbs, direct and through an auto-bridge OSC link.
+far_dir=$(mktemp -d /tmp/tclf.XXXXXX) || exit 1
+near="env XDG_CONFIG_HOME=$cfg/near TERM_SESSION_DIR=$dir"
+far="env XDG_CONFIG_HOME=$cfg/far TERM_SESSION_DIR=$far_dir"
+near_key=$($near "$ctl" peer id 2>/dev/null | head -1)
+far_key=$($far "$ctl" peer id 2>/dev/null | head -1)
+$far "$ctl" peer add near "$near_key" >/dev/null
+$near "$ctl" peer add far "$far_key" >/dev/null
 mkdir -p "$cfg/far/term/grants"
 chmod 700 "$cfg/far/term/grants"
 cat > "$cfg/far/term/grants/near.lua" <<'LUA'
@@ -59,20 +62,24 @@ return term.define {
 }
 LUA
 chmod 600 "$cfg/far/term/grants/near.lua"
-$near "$tb" link far -- $far "$tb" accept --peer near 2>"$cfg/link.err" &
-link_pid=$!
+far_id=$($far "$ctl" new -- /bin/sh -c 'printf "hello from c1\n"; /bin/sleep 30') || { echo "cannot start far session"; exit 1; }
+sleep 0.5
+bridge_id=$($near "$ctl" new -- /usr/bin/env -u TERM_SESSION_ID -u TERM_PEER XDG_CONFIG_HOME="$cfg/far" TERM_SESSION_DIR="$far_dir" "$ctl" "$far_id" attach) || { echo "cannot start bridge session"; exit 1; }
+ids="$ids $bridge_id"
 i=0; while [ ! -S "$dir/peers/far.sock" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
-[ -S "$dir/peers/far.sock" ] || bad C1 "the termbridge link did not come up: $(cat "$cfg/link.err")"
+[ -S "$dir/peers/far.sock" ] || bad C1 "the auto-bridge OSC link did not come up"
 same() {
 	what=$1; shift
-	a=$("$ctl" "$@" 2>&1); ac=$?
-	b=$("$ctl" --peer far "$@" 2>&1); bc=$?
+	a=$($far "$ctl" "$@" 2>&1); ac=$?
+	b=$($near "$ctl" --peer far "$@" 2>&1); bc=$?
 	if [ "$a" = "$b" ] && [ $ac -eq $bc ]; then ok C1 "$what (exit $ac)"; else bad C1 "$what: direct exit $ac, peer exit $bc"; fi
 }
-same "read" "$id" read
+same "read" "$far_id" read
 same "read of no session" 999999 read
 same "kill of no session" 999999 kill
-same "bad flag" "$id" read --no-such-flag
+same "bad flag" "$far_id" read --no-such-flag
+$far "$ctl" daemon stop --all >/dev/null 2>&1
+rm -rf "$far_dir"
 # C3: a whole send, or a refusal; never an OK whose bytes are lost.
 CHUNK=65536 # ACT_TEXT_MAX: the most one text send carries
 QUEUE=1048576 # HOLDER_INPUT_BYTES

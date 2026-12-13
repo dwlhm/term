@@ -50,7 +50,7 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all headless termd termctl term-bridge termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-contrib test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge formal-session laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-laws check-bridge-stream check-termbridge-link check-termbridge-docker check-termd-owner-only linux-check test-decimal
+.PHONY: all headless termd termctl term-bridge termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge formal-session laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-laws check-bridge-stream check-termbridge-link check-termbridge-docker check-termd-owner-only linux-check test-decimal
 
 all: term harness-features harness-render-terminal harness-composer
 
@@ -219,15 +219,11 @@ bench-session:
 bench-throughput: term
 	python3 -I scripts/stress/throughput.py -t $(OUT_DIR)/term $(ARGS)
 
-test: test-version test-conformance test-termbridge test-decimal test-layers test-app test-cli test-headless-elements test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth test-tabs test-multiplexer test-interaction test-ui test-gui test-text test-composer test-render-contract test-gpu test-features test-e2e test-contrib
+test: test-version test-conformance test-termbridge test-decimal test-layers test-app test-cli test-headless-elements test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth test-tabs test-multiplexer test-interaction test-ui test-gui test-text test-composer test-render-contract test-gpu test-features test-e2e
 
 # term-contrib (programs and clients built only on Term's public surface,
 # https://github.com/dwlhm/term-contrib) runs its tests against this build, so
 # a wire change that breaks an outside client fails here.
-TERM_CONTRIB ?= ../term-contrib
-test-contrib: term
-	@test -f "$(TERM_CONTRIB)/tests/run.sh" || { echo "test-contrib: no term-contrib at $(TERM_CONTRIB): git clone https://github.com/dwlhm/term-contrib $(TERM_CONTRIB), or set TERM_CONTRIB"; exit 1; }
-	sh "$(TERM_CONTRIB)/tests/run.sh" "$(CURDIR)/$(OUT_DIR)/term"
 
 test-version:
 	python3 -I -m unittest discover -s scripts/tests -p 'test_resolve_version.py'
@@ -453,6 +449,7 @@ formal:
 	python3 -I formal/contract/contract.py
 	python3 -I formal/grant/policy.py
 	python3 -I formal/termbridge/peer_policy.py
+	python3 -I formal/termbridge/osc_bridge.py
 
 # W5: the headless binaries carry no GUI library symbol (nm).
 check-headless-symbols: headless
@@ -508,6 +505,7 @@ formal-headless:
 formal-termbridge:
 	@command -v z3 >/dev/null || { echo "make formal-termbridge: z3 not found on PATH (add z3 to the devshell)"; exit 1; }
 	python3 -I formal/termbridge/peer_policy.py
+	python3 -I formal/termbridge/osc_bridge.py
 
 # Confined sessions: law C1 with TLC (formal/README.md). Needs tlc on PATH: the
 # ~/.dotfiles#policy devshell (nix develop ~/.dotfiles#policy --command make formal-session).

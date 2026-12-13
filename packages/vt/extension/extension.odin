@@ -54,6 +54,10 @@ Terminal_Extension :: struct {
 MAX_OSC_HANDLERS :: 16
 MAX_EXTENSIONS   :: 8
 
+// OSC_BRIDGE is Term's dedicated OSC number for authenticated in-band
+// auto-bridge framing (docs/PROTOCOL.md).
+OSC_BRIDGE :: 8402
+
 // Terminal_Extension_Registry is an allocation-free registry stored directly inside Terminal.
 Terminal_Extension_Registry :: struct {
 	handlers:       [MAX_OSC_HANDLERS]Osc_Handler_Registration,

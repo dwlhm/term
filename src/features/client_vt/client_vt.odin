@@ -6,13 +6,14 @@ package feature_client_vt
 // history; what is typed goes to the core as raw input, which the core
 // sanitizes for the program's modes (D7, SS26). Enter then `~.` detaches.
 
+import "core:c"
 import "core:mem/virtual"
 import "core:sys/posix"
-import "core:time"
 import ss "../../../packages/state_sync"
 import vt "../../../packages/state_sync/vt"
 import wire "../../../packages/state_sync/wire"
 import proto "../../../packages/session_wire"
+import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 import pty "../../../packages/pty"
 
@@ -34,8 +35,12 @@ Client :: struct {
 	out:      [dynamic]u8,
 	events:   [dynamic]ss.Event,
 	arena:    virtual.Arena, // one decoded frame
-	detach:   Detach,
-	end:      Maybe(End), // set once: the run is over
+	detach:        Detach,
+	osc:           rt.Osc_Scanner,
+	bridge:        rt.Bridge_Proc,
+	bridge_in_buf: [64 * 1024]u8,
+	bridge_in_len: int,
+	end:           Maybe(End), // set once: the run is over
 }
 
 // End: why client_vt_run returned.
@@ -64,7 +69,11 @@ client_vt_run :: proc(id: u32, in_fd, out_fd: posix.FD) -> (end: End, err: ipc.E
 	defer pty.tty_raw_exit(in_fd, &cl.tty)
 	vt.vt_begin(&cl.v, int(cl.size.rows), int(cl.size.cols), &cl.out)
 	_flush(cl)
+	_bridge_announce(cl)
 	for cl.end == nil do _step(cl)
+	// Synchronous bridge teardown before leaving raw mode so no in-flight OSC
+	// bytes leak into the outer shell's stdin.
+	rt.bridge_proc_stop(&cl.bridge)
 	vt.vt_end(&cl.v, &cl.out)
 	_flush(cl)
 	return cl.end.(End), {}
@@ -85,18 +94,60 @@ end_text :: proc(end: End) -> string {
 	return ""
 }
 
-// _step waits for the core or the keyboard, at most a moment: the terminal
-// may have been resized meanwhile (SIGWINCH has no fd).
+// _step waits for the core, keyboard/OSC stdin, or the local term-bridge helper.
 @(private = "file")
 _step :: proc(cl: ^Client) {
-	ev, err := ipc.client_poll(&cl.link, 100 * time.Millisecond, cl.in_fd, _on_keys, cl)
-	switch {
-	case err.kind == .Timeout:
-	case err.kind != .None:
+	pfd, _, ok := ipc.client_pollfd(&cl.link)
+	if !ok {
 		cl.end = .Core_Gone
 		return
-	case:
-		_event(cl, ev)
+	}
+	fds: [4]posix.pollfd
+	fds[0] = pfd
+	fds[1] = {fd = cl.in_fd, events = {.IN}}
+	n_fds := posix.nfds_t(2)
+	out_idx, in_idx := -1, -1
+	if cl.bridge.active && cl.bridge.out_fd >= 0 {
+		out_idx = int(n_fds)
+		fds[n_fds] = {fd = cl.bridge.out_fd, events = {.IN}}
+		n_fds += 1
+	}
+	if cl.bridge.active && cl.bridge.in_fd >= 0 && cl.bridge_in_len > 0 {
+		in_idx = int(n_fds)
+		fds[n_fds] = {fd = cl.bridge.in_fd, events = {.OUT}}
+		n_fds += 1
+	}
+	timeout_ms: c.int = 15 if cl.osc.esc_pending else 100
+	rc := posix.poll(raw_data(fds[:]), n_fds, timeout_ms)
+	if rc < 0 && posix.errno() != .EINTR {
+		cl.end = .Core_Gone
+		return
+	}
+	if rc == 0 && cl.osc.esc_pending {
+		_flush_pending_esc(cl)
+	}
+	if rc > 0 && fds[1].revents & {.IN, .HUP, .ERR} != {} {
+		_on_keys(cl)
+	}
+	if rc > 0 && out_idx >= 0 && fds[out_idx].revents & {.IN, .HUP, .ERR} != {} {
+		_bridge_read_out(cl)
+	}
+	if rc > 0 && in_idx >= 0 && fds[in_idx].revents & {.OUT, .HUP, .ERR} != {} {
+		_bridge_flush_in(cl)
+	}
+	// Drain any ready core frames (and drive keepalives on timeout).
+	for cl.end == nil {
+		ev, err := ipc.client_poll(&cl.link, ipc.NO_WAIT)
+		switch {
+		case err.kind == .Timeout:
+			break
+		case err.kind != .None:
+			cl.end = .Core_Gone
+			return
+		case:
+			_event(cl, ev)
+		}
+		if err.kind == .Timeout do break
 	}
 	_follow_size(cl)
 	free_all(context.temp_allocator)
@@ -147,7 +198,7 @@ _frame :: proc(cl: ^Client) {
 }
 
 // _flush writes what is due to the host terminal, all of it.
-@(private = "file")
+@(private)
 _flush :: proc(cl: ^Client) {
 	for at := 0; at < len(cl.out); {
 		rest := cl.out[at:]

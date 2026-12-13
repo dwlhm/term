@@ -285,6 +285,14 @@ pub fn b64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD_NO_PAD.encode(bytes)
 }
 
+/// Decodes standard unpadded base64.
+pub fn b64_decode(s: &str) -> Option<Vec<u8>> {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD_NO_PAD
+        .decode(s)
+        .ok()
+}
+
 /// How a static public key is written for humans and in pin files:
 /// `x25519:` and its unpadded base64.
 pub const KEY_TEXT_PREFIX: &str = "x25519:";

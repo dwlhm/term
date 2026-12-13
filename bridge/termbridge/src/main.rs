@@ -10,11 +10,11 @@ use std::process::ExitCode;
 
 use termbridge_auth::{Pin, Role, Trust, fingerprint, key_text, parse_key_text, public_key};
 
-mod adapter;
 mod ctl;
 mod exit;
 mod link;
 mod name;
+mod osc;
 mod session;
 mod store;
 
@@ -27,21 +27,18 @@ const VERSION: &str = match option_env!("TERM_VERSION") {
     None => "0.0.0-dev",
 };
 
-const USAGE: &str = "usage: term-bridge <id|peer|link|accept|ls|status|unlink> … (internal helper; use termctl peer)";
+const USAGE: &str = "usage: term-bridge <id|peer|osc> … (internal helper; use termctl peer)";
 const PEER_USAGE: &str = "usage: term-bridge peer add <name> <x25519:key> [--replace] | peer ls [--json] | peer rm <name>";
+const OSC_USAGE: &str = "usage: term-bridge osc --role <dialer|acceptor> [--peer <name>]";
 const HELP: &str =
     "term-bridge — Term's internal peer bridge helper (use `termctl peer` for CLI commands)
 
-  term-bridge id [--json]                               this node's public key and fingerprint
-  term-bridge peer add <name> <x25519:key> [--replace]  pin a peer's key
-  term-bridge peer ls [--json]                          pinned peers
-  term-bridge peer rm <name>                            forget a peer's pin (and end a live link)
-  term-bridge link <name> -- <adapter cmd...>           link to a pinned peer through an adapter
-  term-bridge accept [--peer <name>]                    the other end, on stdin/stdout
-  term-bridge ls [--json]                               live links in this session dir
-  term-bridge status [<name>] [--json]                  one live link (all without a name)
-  term-bridge unlink <name>                             end a live link cleanly
-  term-bridge --version                                 print the version
+  term-bridge id [--json]                                      this node's public key and fingerprint
+  term-bridge peer add <name> <x25519:key> [--replace]         pin a peer's key
+  term-bridge peer ls [--json]                                 pinned peers
+  term-bridge peer rm <name>                                   forget a peer's pin (and end a live link)
+  term-bridge osc --role <dialer|acceptor> [--peer <name>]     in-band OSC 8402 bridge on stdin/stdout
+  term-bridge --version                                        print the version
 
 Exit codes: 0 ok · 1 error · 2 bad arguments";
 
@@ -72,11 +69,7 @@ fn run(
         }
         Some("id") => with_store(store, err, |s, err| id(s, rest, out, err)),
         Some("peer") => with_store(store, err, |s, err| peer(s, rest, out, err)),
-        Some("link") => with_store(store, err, |s, err| link_verb(s, rest, err)),
-        Some("accept") => with_store(store, err, |s, err| accept_verb(s, rest, err)),
-        Some("ls") => ls_verb(rest, out, err),
-        Some("status") => status_verb(rest, out, err),
-        Some("unlink") => unlink_verb(rest, out, err),
+        Some("osc") => with_store(store, err, |s, err| osc_verb(s, rest, err)),
         Some(verb) => {
             let _ = writeln!(err, "term-bridge: unknown verb {verb:?}\n{USAGE}");
             exit::USAGE
@@ -304,86 +297,44 @@ fn link_exit(end: link::End) -> u8 {
     }
 }
 
-/// `termbridge link <name> -- <adapter cmd...>`.
-fn link_verb(s: &Store, args: &[String], err: &mut dyn Write) -> u8 {
-    let (name, cmd) = match args {
-        [n, dash, cmd @ ..] if dash == "--" && !cmd.is_empty() => (n, cmd),
-        _ => {
-            let _ = writeln!(err, "usage: termbridge link <name> -- <adapter cmd...>");
-            return exit::USAGE;
+/// `term-bridge osc --role <dialer|acceptor> [--peer <name>]`:
+/// runs an authenticated in-band OSC 8402 bridge over stdin/stdout pipes.
+fn osc_verb(s: &Store, args: &[String], err: &mut dyn Write) -> u8 {
+    let mut role: Option<Role> = None;
+    let mut peer_name: Option<&str> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--role" if i + 1 < args.len() => {
+                role = match args[i + 1].as_str() {
+                    "dialer" => Some(Role::Dialer),
+                    "acceptor" => Some(Role::Acceptor),
+                    _ => {
+                        let _ = writeln!(err, "{OSC_USAGE}");
+                        return exit::USAGE;
+                    }
+                };
+                i += 2;
+            }
+            "--peer" if i + 1 < args.len() => {
+                let Some(n) = checked_name(&args[i + 1], err) else {
+                    return exit::USAGE;
+                };
+                peer_name = Some(n);
+                i += 2;
+            }
+            _ => {
+                let _ = writeln!(err, "{OSC_USAGE}");
+                return exit::USAGE;
+            }
         }
-    };
-    let Some(name) = checked_name(name, err) else {
+    }
+    let Some(role) = role else {
+        let _ = writeln!(err, "{OSC_USAGE}");
         return exit::USAGE;
     };
     let fail = |err: &mut dyn Write, why: String| {
-        let _ = writeln!(err, "termbridge link {name}: {why}");
-        exit::ERROR
-    };
-    let (identity, _) = match s.identity() {
-        Ok(x) => x,
-        Err(e) => return fail(err, e.to_string()),
-    };
-    let key = match s.pin(name) {
-        Ok(Some(k)) => k,
-        Ok(None) => {
-            return fail(
-                err,
-                "not pinned (termbridge peer add, or termbridge pair)".into(),
-            );
-        }
-        Err(e) => return fail(err, e.to_string()),
-    };
-    let session = match session::session_dir() {
-        Ok(d) => d,
-        Err(e) => return fail(err, e),
-    };
-    let lock = match session::lock(&session, name) {
-        Ok(l) => l,
-        Err(e) => return fail(err, e.to_string()),
-    };
-    let (adapter, to_peer, from_peer) = match adapter::spawn(cmd) {
-        Ok(x) => x,
-        Err(e) => return fail(err, format!("cannot run the adapter {:?}: {e}", cmd[0])),
-    };
-    let setup = link::Setup {
-        role: Role::Dialer,
-        identity,
-        trust: Trust::Pin(Pin {
-            name: name.to_owned(),
-            key,
-        }),
-        session,
-        termd: termd_path(),
-        lock: Some(lock),
-        still_pinned: pinned_check(s),
-    };
-    let end = link::run(
-        setup,
-        File::from(OwnedFd::from(from_peer)),
-        File::from(OwnedFd::from(to_peer)),
-        err,
-    );
-    adapter.stop();
-    link_exit(end)
-}
-
-/// `termbridge accept [--peer <name>]`: the link on this process's stdin
-/// and stdout; nothing else is ever written to stdout.
-fn accept_verb(s: &Store, args: &[String], err: &mut dyn Write) -> u8 {
-    let only = match args {
-        [] => None,
-        [f, n] if f == "--peer" => match checked_name(n, err) {
-            Some(n) => Some(n),
-            None => return exit::USAGE,
-        },
-        _ => {
-            let _ = writeln!(err, "usage: termbridge accept [--peer <name>]");
-            return exit::USAGE;
-        }
-    };
-    let fail = |err: &mut dyn Write, why: String| {
-        let _ = writeln!(err, "termbridge accept: {why}");
+        let _ = writeln!(err, "term-bridge osc: {why}");
         exit::ERROR
     };
     let dup = |fd: std::io::Result<OwnedFd>| fd.map(File::from);
@@ -402,7 +353,7 @@ fn accept_verb(s: &Store, args: &[String], err: &mut dyn Write) -> u8 {
         Ok(d) => d,
         Err(e) => return fail(err, e),
     };
-    let (trust, lock) = match only {
+    let (trust, lock) = match peer_name {
         Some(name) => {
             let key = match s.pin(name) {
                 Ok(Some(k)) => k,
@@ -436,7 +387,7 @@ fn accept_verb(s: &Store, args: &[String], err: &mut dyn Write) -> u8 {
         }
     };
     let setup = link::Setup {
-        role: Role::Acceptor,
+        role,
         identity,
         trust,
         session,
@@ -505,166 +456,6 @@ fn end_live_link(name: &str, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
     }
 }
 
-/// The JSON flag and nothing else, or a usage error.
-fn json_flag(args: &[String]) -> Option<bool> {
-    match args {
-        [] => Some(false),
-        [f] if f == "--json" => Some(true),
-        _ => None,
-    }
-}
-
-/// The status of each live link in the session dir, by name.
-fn live_links() -> Result<Vec<(String, String)>, String> {
-    let Some(dir) = session::existing_peers_dir()? else {
-        return Ok(Vec::new());
-    };
-    let mut names: Vec<String> = std::fs::read_dir(&dir)
-        .map_err(|e| format!("{}: {e}", dir.display()))?
-        .filter_map(|e| e.ok())
-        .filter_map(|e| {
-            e.file_name()
-                .to_str()?
-                .strip_suffix(session::CTL_SUFFIX)
-                .map(str::to_owned)
-        })
-        .collect();
-    names.sort();
-    let mut rows = Vec::new();
-    for n in names {
-        match ctl::call(
-            &dir.join(format!("{n}{}", session::CTL_SUFFIX)),
-            ctl::STATUS,
-        ) {
-            Ok(json) => rows.push((n, json)),
-            Err(ctl::CallError::NoLink) => {} // a socket a killed link left
-            Err(ctl::CallError::Other(e)) => return Err(e),
-        }
-    }
-    Ok(rows)
-}
-
-/// One field of a status line (the link's own JSON: flat, no nesting).
-fn field<'a>(json: &'a str, key: &str) -> &'a str {
-    let pat = format!("\"{key}\":");
-    let Some(i) = json.find(&pat) else { return "" };
-    let v = &json[i + pat.len()..];
-    if let Some(v) = v.strip_prefix('"') {
-        v.split('"').next().unwrap_or("")
-    } else {
-        v.split([',', '}']).next().unwrap_or("")
-    }
-}
-
-fn status_line(name: &str, json: &str) -> String {
-    let stopping = if field(json, "stopping") == "true" {
-        " (ending)"
-    } else {
-        ""
-    };
-    format!(
-        "{name}\t{}\t{} streams\tup {}s\tpid {}\t{}{stopping}",
-        field(json, "role"),
-        field(json, "streams"),
-        field(json, "up_s"),
-        field(json, "pid"),
-        field(json, "fingerprint"),
-    )
-}
-
-/// `termbridge ls [--json]`.
-fn ls_verb(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
-    let Some(json) = json_flag(args) else {
-        let _ = writeln!(err, "usage: termbridge ls [--json]");
-        return exit::USAGE;
-    };
-    list_links(json, out, err)
-}
-
-/// Every live link, as `ls` and `status` without a name show them.
-fn list_links(json: bool, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
-    let rows = match live_links() {
-        Ok(r) => r,
-        Err(e) => {
-            let _ = writeln!(err, "termbridge: {e}");
-            return exit::ERROR;
-        }
-    };
-    if json {
-        let all: Vec<&str> = rows.iter().map(|(_, j)| j.as_str()).collect();
-        let _ = writeln!(out, "[{}]", all.join(","));
-    } else if rows.is_empty() {
-        let _ = writeln!(out, "no live links");
-    } else {
-        for (n, j) in &rows {
-            let _ = writeln!(out, "{}", status_line(n, j));
-        }
-    }
-    exit::OK
-}
-
-/// `termbridge status [<name>] [--json]`.
-fn status_verb(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
-    if let Some(json) = json_flag(args) {
-        return list_links(json, out, err);
-    }
-    let Some((name, Some(json))) = args.split_first().map(|(n, rest)| (n, json_flag(rest))) else {
-        let _ = writeln!(err, "usage: termbridge status [<name>] [--json]");
-        return exit::USAGE;
-    };
-    let Some(name) = checked_name(name, err) else {
-        return exit::USAGE;
-    };
-    let answer = match ctl_path(name) {
-        Ok(Some(p)) => ctl::call(&p, ctl::STATUS),
-        Ok(None) => Err(ctl::CallError::NoLink),
-        Err(e) => Err(ctl::CallError::Other(e)),
-    };
-    match answer {
-        Ok(j) if json => {
-            let _ = writeln!(out, "{j}");
-            exit::OK
-        }
-        Ok(j) => {
-            let _ = writeln!(out, "{}", status_line(name, &j));
-            exit::OK
-        }
-        Err(ctl::CallError::NoLink) => {
-            let _ = writeln!(err, "termbridge status: no live link to {name}");
-            exit::ERROR
-        }
-        Err(ctl::CallError::Other(e)) => {
-            let _ = writeln!(err, "termbridge status: {e}");
-            exit::ERROR
-        }
-    }
-}
-
-/// `termbridge unlink <name>`.
-fn unlink_verb(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
-    let [name] = args else {
-        let _ = writeln!(err, "usage: termbridge unlink <name>");
-        return exit::USAGE;
-    };
-    let Some(name) = checked_name(name, err) else {
-        return exit::USAGE;
-    };
-    match unlink(name) {
-        Ok(true) => {
-            let _ = writeln!(out, "unlinked {name}");
-            exit::OK
-        }
-        Ok(false) => {
-            let _ = writeln!(err, "termbridge unlink: no live link to {name}");
-            exit::ERROR
-        }
-        Err(e) => {
-            let _ = writeln!(err, "termbridge unlink: {e}");
-            exit::ERROR
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -692,17 +483,42 @@ mod tests {
     fn help_lists_the_verbs_built() {
         let (code, out, _) = call(&["--help"]);
         assert_eq!(code, exit::OK);
-        for v in ["term-bridge id", "peer add", "peer ls", "peer rm"] {
+        for v in [
+            "term-bridge id",
+            "peer add",
+            "peer ls",
+            "peer rm",
+            "term-bridge osc",
+        ] {
             assert!(out.contains(v), "{v}: {out}");
         }
-        for retired in ["pair-wait", "pair-accept", "unpair", "adapter test"] {
+        for retired in [
+            "pair-wait",
+            "pair-accept",
+            "unpair",
+            "adapter test",
+            "term-bridge link",
+            "term-bridge accept",
+            "term-bridge unlink",
+        ] {
             assert!(!out.contains(retired), "{retired} should be retired: {out}");
         }
     }
 
     #[test]
     fn retired_verbs_are_usage_errors() {
-        for v in ["pair", "pair-wait", "pair-accept", "unpair", "adapter"] {
+        for v in [
+            "pair",
+            "pair-wait",
+            "pair-accept",
+            "unpair",
+            "adapter",
+            "link",
+            "accept",
+            "unlink",
+            "ls",
+            "status",
+        ] {
             let (code, _, err) = call(&[v]);
             assert_eq!(code, exit::USAGE, "{v}: {err}");
             assert!(err.contains("unknown verb"), "{v}: {err}");

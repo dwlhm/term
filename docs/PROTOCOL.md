@@ -389,6 +389,45 @@ in `codec_auto.odin`.
   attributes. fg 7 / bg 0 are also the defaults: the snapshot does not tell
   them apart (the grid and state sync do: a palette colour there). A snapshot that does not fit in one frame drops history first.
 
+## Auto-Bridge: Authenticated In-Band OSC (`OSC 8402`)
+
+When two `term` endpoints meet across a PTY — a local `term-core` hosting the PTY and a remote `termctl <id> attach` (`client_vt`) attached to it — they establish an authenticated, multiplexed peer bridge in-band without manual `link`/`accept` steps.
+
+### OSC Code & Envelope
+
+- **OSC number:** `8402` (separate from `OSC 133` semantic prompts, `OSC 633`, `OSC 7501` status, `OSC 8400` layout surfaces, and retired `OSC 8401`).
+- **Terminator:** Emitters always terminate with ST (`ESC \`, `0x1b 0x5c`) so non-Term terminals never ring a bell; parsers accept both ST (`ESC \`) and BEL (`0x07`).
+- **Wire encoding:** Strictly printable ASCII (no control bytes, `\r`, or `\n`), bounded to **≤ 4096 bytes** total per OSC sequence so every chunk passes safely through PTY line disciplines and multiplexers.
+
+```text
+ESC ] 8402 ; <ver> ; <type> ; <fields...> ESC \
+```
+
+| `type` | Name | Format | Purpose |
+|---|---|---|---|
+| `A` | `ANNOUNCE` | `ESC ] 8402 ; 1 ; A ; x25519:<b64> ESC \` | Capability & static public-key announcement (unpadded standard base64, 32-byte X25519 key). |
+| `N` | `NOISE` | `ESC ] 8402 ; 1 ; N ; <seq> ; <idx> ; <total> ; <b64> ESC \` | One chunk of a Noise `XX_25519_ChaChaPoly_SHA256` handshake message. |
+| `M` | `MUX` | `ESC ] 8402 ; 1 ; M ; <seq> ; <idx> ; <total> ; <b64> ESC \` | One chunk of an AEAD-encrypted mux record (plaintext ≤ 65 510 bytes, ciphertext ≤ 65 535 bytes). |
+
+- `<ver>`: protocol version (`1`). Unknown versions are silently dropped.
+- `<seq>`: monotonic unsigned 32-bit message sequence number (decimal) binding all chunks of one logical record.
+- `<idx>` / `<total>`: 0-based chunk index (`0 <= idx < total <= 32`). Each `<b64>` chunk is standard unpadded base64 of at most 2970 raw bytes (≤ 3960 base64 chars), keeping the entire OSC envelope well under 4096 bytes.
+- **Bounded reassembly:** Each receiver maintains at most one in-flight reassembly buffer capped at 65 535 bytes (`NOISE_MAX_MESSAGE`). Malformed envelopes, invalid base64, out-of-order/duplicate indices, or oversized messages are discarded without terminating the user's PTY.
+
+### Capability Announce & Handshake Trigger (Non-Term & Shell Safety)
+
+To guarantee that plain shells and non-Term terminals are never polluted:
+
+1. **Guest-initiated announce:** Only `termctl attach` (`client_vt`) sends `ANNOUNCE` (`A;<own_pubkey>`) to its `stdout`, and only **after** entering raw mode (`tty_raw_enter`, which disables `ECHO`).
+   - If the outer terminal is not Term (e.g. Ghostty, iTerm2, xterm), it silently ignores `OSC 8402`: no binary garbage appears on screen and nothing is written back.
+   - `term-core` is **strictly passive**: it never writes `OSC 8402` to a session's PTY `stdin` unless it first observes a valid `ANNOUNCE` from PTY `stdout` whose public key matches a pinned peer in `$XDG_CONFIG_HOME/term/bridge/peers/<nama>.pub` (StrictModes `0600`). Plain shells running inside `term-core` (including `ssh host` without `termctl attach`) therefore never receive unsolicited OSC bytes on `stdin`.
+2. **Handshake & Anti-Spoofing:**
+   - Upon matching `A;<peer_pubkey>`, `term-core` spawns internal helper `term-bridge osc --role dialer --peer <nama>` (at most 1 bridge per session, with a 5 s cooldown after failed handshakes to resist spoofed `ANNOUNCE` floods), replies with `A;<own_pubkey>`, and forwards Noise `XX` (`N`) frames over the PTY.
+   - `client_vt` intercepts `OSC 8402` from `in_fd` before keyboard/detach processing; upon matching `A;<host_pubkey>` against its own pins, it spawns `term-bridge osc --role acceptor --peer <nama>` and pipes `N`/`M` frames bidirectionally.
+   - Once mutual Noise `XX` succeeds, both sides bind `$TERM_SESSION_DIR/peers/<nama>.sock` (`0600`) and serve inbound streams through `termd bridge-stream <nama>` (default-deny).
+   - **Post-handshake spoof resistance:** Once `Open`, any `OSC 8402` injected by untrusted PTY output (e.g. `cat`/`printf`) fails ChaCha20-Poly1305 AEAD verification and is silently dropped without advancing the Noise nonce or disrupting either the PTY or the live bridge.
+3. **Synchronous Cleanup:** On `termctl attach` detach (`~.`), PTY exit, session `kill`, `termctl peer rm`, or mux keepalive timeout, `term-bridge` closes all streams, removes `peers/<nama>.sock` and `peers/<nama>.ctl`, and exits cleanly before `client_vt` leaves raw mode.
+
 ## Bridge stream: one inbound stream of a linked peer
 
 `termd bridge-stream <nama>` serves one stream that termbridge carries in
@@ -436,8 +475,8 @@ helper is stopped and `<dir>` removed at the end.
 
 The ssh helper (`term-adapter-ssh`, term-contrib) reached the other machine
 through its `termctl guest <g>` forced command, retired in 0.22.0, so it no
-longer links: until `term attach --peer` (docs/SPEC.md §5.3), link machines
-with `termbridge link` and reach the peer with `termctl --peer <name>`.
+longer links: peers auto-bridge over `OSC 8402` whenever `termctl attach`
+runs inside a `term` session, and are reached with `termctl --peer <name>`.
 
 ## Example: list sessions in Python
 

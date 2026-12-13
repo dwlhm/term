@@ -39,13 +39,11 @@ use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
-use termbridge_auth::{
-    Handshake, Linked, Mode, PeerPreamble, PreambleReader, RecordReader, Role, Step, Transport,
-    Trust, preamble, prologue,
-};
+use termbridge_auth::{Handshake, Linked, RECORD_HEADER, Role, Step, Transport, Trust};
 use termbridge_mux::{CloseReason, Event, GoawayReason, Mux};
 
 use crate::ctl;
+use crate::osc::{OSC_PROLOGUE, OscDecoder, OscFrame, RecordKind, encode_record};
 use crate::session::{self, CtlSocket, PeerLock, PeerSocket};
 
 /// A handshake not done by then fails the link.
@@ -93,15 +91,14 @@ pub enum End {
 }
 
 enum Phase {
-    Preamble(PreambleReader),
-    Handshake(Option<Box<Handshake>>, RecordReader),
+    Handshake(Option<Box<Handshake>>),
     Open(Box<Open>),
+    Closed,
 }
 
 struct Open {
     transport: Transport,
     mux: Mux,
-    records: RecordReader,
     // Dropped in this order: the control socket, then the socket and its lock.
     ctl: CtlSocket,
     socket: PeerSocket,
@@ -168,21 +165,36 @@ pub fn run(setup: Setup, pipe_in: File, pipe_out: File, err: &mut dyn Write) -> 
             return End::Refused(format!("signal {sig}: {e}"));
         }
     }
+    let (hs, first) = match Handshake::start(setup.role, &setup.identity, OSC_PROLOGUE, setup.trust)
+    {
+        Ok(x) => x,
+        Err(e) => return End::Refused(e.to_string()),
+    };
+    let mut out_buf = Vec::new();
+    let mut out_seq = 0u32;
+    if let Some(rec) = first {
+        out_seq = out_seq.wrapping_add(1);
+        out_buf.extend_from_slice(&encode_record(
+            RecordKind::Noise,
+            out_seq,
+            &rec[RECORD_HEADER..],
+        ));
+    }
     let mut link = Link {
         start: Instant::now(),
         signals,
         stop_by: None,
         role: setup.role,
-        identity: setup.identity,
-        trust: Some(setup.trust),
         session: setup.session,
         termd: setup.termd,
         lock: setup.lock,
         still_pinned: setup.still_pinned,
         pipe_in,
         pipe_out,
-        out_buf: Vec::new(),
-        phase: Phase::Preamble(PreambleReader::default()),
+        out_buf,
+        out_seq,
+        decoder: OscDecoder::new(),
+        phase: Phase::Handshake(Some(Box::new(hs))),
         ending: Vec::new(),
     };
     if let Err(e) = link.signals.set_nonblocking(true) {
@@ -192,9 +204,6 @@ pub fn run(setup: Setup, pipe_in: File, pipe_out: File, err: &mut dyn Write) -> 
         if let Err(e) = rustix::io::ioctl_fionbio(f, true) {
             return End::Refused(format!("the pipe cannot be made non-blocking: {e}"));
         }
-    }
-    if setup.role == Role::Dialer {
-        link.out_buf = preamble(Mode::Link);
     }
     let end = link.serve();
     link.close_all();
@@ -211,8 +220,6 @@ struct Link {
     /// A stop signal came: the link ends by then at the latest.
     stop_by: Option<Instant>,
     role: Role,
-    identity: [u8; termbridge_auth::KEY_LEN],
-    trust: Option<Trust>,
     session: PathBuf,
     termd: PathBuf,
     lock: Option<PeerLock>,
@@ -220,6 +227,8 @@ struct Link {
     pipe_in: File,
     pipe_out: File,
     out_buf: Vec<u8>,
+    out_seq: u32,
+    decoder: OscDecoder,
     phase: Phase,
     ending: Vec<Ending>,
 }
@@ -329,7 +338,9 @@ impl Link {
                 .transport
                 .seal(&frame)
                 .map_err(|e| End::Lost(format!("cannot encrypt: {e}")))?;
-            self.out_buf.extend_from_slice(&rec);
+            self.out_seq = self.out_seq.wrapping_add(1);
+            let osc = encode_record(RecordKind::Mux, self.out_seq, &rec[RECORD_HEADER..]);
+            self.out_buf.extend_from_slice(&osc);
         }
         Ok(())
     }
@@ -566,91 +577,61 @@ impl Link {
         self.feed(&buf[..n])
     }
 
-    /// Bytes from the pipe, through the phases.
+    /// Bytes from the pipe, decoded as OSC 8402 frames across the phases.
     fn feed(&mut self, bytes: &[u8]) -> Result<(), End> {
         let now = self.now_ns();
-        match &mut self.phase {
-            Phase::Preamble(reader) => {
-                let got = reader
-                    .feed(bytes, Mode::Link)
-                    .map_err(|e| End::Refused(e.to_string()))?;
-                match got {
-                    Some(peer) => self.start_handshake(peer),
-                    None => Ok(()),
-                }
-            }
-            Phase::Handshake(hs, records) => {
-                records.push(bytes);
-                while let Some(m) = records
-                    .next_message()
-                    .map_err(|e| End::Refused(e.to_string()))?
-                {
+        let frames = self.decoder.feed(bytes);
+        for osc in frames {
+            match (&mut self.phase, osc) {
+                (_, OscFrame::Announce(_)) => {}
+                (Phase::Handshake(hs), OscFrame::Noise(m)) => {
                     let h = hs
                         .take()
                         .ok_or_else(|| End::Refused("a record after the handshake".into()))?;
                     let (next, step) = h.read(&m).map_err(|e| End::Refused(e.to_string()))?;
                     match step {
                         Step::Send(rec) => {
-                            self.out_buf.extend_from_slice(&rec);
+                            self.out_seq = self.out_seq.wrapping_add(1);
+                            self.out_buf.extend_from_slice(&encode_record(
+                                RecordKind::Noise,
+                                self.out_seq,
+                                &rec[RECORD_HEADER..],
+                            ));
                             *hs = next.map(Box::new);
                         }
                         Step::Done(rec, outcome) => {
                             if let Some(rec) = rec {
-                                self.out_buf.extend_from_slice(&rec);
+                                self.out_seq = self.out_seq.wrapping_add(1);
+                                self.out_buf.extend_from_slice(&encode_record(
+                                    RecordKind::Noise,
+                                    self.out_seq,
+                                    &rec[RECORD_HEADER..],
+                                ));
                             }
-                            let rest = std::mem::take(records);
-                            return self.linked(*outcome, rest);
+                            self.linked(*outcome)?;
                         }
                     }
                 }
-                Ok(())
-            }
-            Phase::Open(o) => {
-                o.records.push(bytes);
-                while let Some(m) = o
-                    .records
-                    .next_message()
-                    .map_err(|e| End::Lost(e.to_string()))?
-                {
-                    let frame = o
-                        .transport
-                        .open(&m)
-                        .map_err(|e| End::Lost(format!("a record failed to decrypt: {e}")))?;
+                (Phase::Open(o), OscFrame::Mux(m)) => {
+                    // Spoofed/corrupt OSC injected into the PTY fails AEAD:
+                    // drop silently without tearing down the PTY or bridge.
+                    let Ok(frame) = o.transport.open(&m) else {
+                        continue;
+                    };
                     o.mux.receive(&frame, now).map_err(|e| {
                         End::Lost(format!("the peer broke the stream protocol: {e:?}"))
                     })?;
                 }
-                Ok(())
+                (Phase::Handshake(_), OscFrame::Mux(_))
+                | (Phase::Open(_), OscFrame::Noise(_))
+                | (Phase::Closed, _) => {}
             }
         }
-    }
-
-    /// The peer's preamble is in: this side's goes out if it has not yet
-    /// (the acceptor's), and Noise XX starts on the prologue of the two.
-    fn start_handshake(&mut self, peer: PeerPreamble) -> Result<(), End> {
-        let own = preamble(Mode::Link);
-        if self.role == Role::Acceptor {
-            self.out_buf.extend_from_slice(&own);
-        }
-        let p = match self.role {
-            Role::Dialer => prologue(&own, &peer.line),
-            Role::Acceptor => prologue(&peer.line, &own),
-        };
-        let trust = self
-            .trust
-            .take()
-            .ok_or_else(|| End::Refused("no trust".into()))?;
-        let (hs, first) = Handshake::start(self.role, &self.identity, &p, trust)
-            .map_err(|e| End::Refused(e.to_string()))?;
-        if let Some(rec) = first {
-            self.out_buf.extend_from_slice(&rec);
-        }
-        self.phase = Phase::Handshake(Some(Box::new(hs)), RecordReader::default());
-        self.feed(&peer.rest)
+        Ok(())
     }
 
     /// The handshake is over: the pinned peer gets its socket and its mux.
-    fn linked(&mut self, l: Linked, rest: RecordReader) -> Result<(), End> {
+    fn linked(&mut self, l: Linked) -> Result<(), End> {
         let lock = match self.lock.take() {
             Some(lock) => lock,
             None => session::lock(&self.session, &l.peer)
@@ -671,7 +652,6 @@ impl Link {
         self.phase = Phase::Open(Box::new(Open {
             transport: l.transport,
             mux: Mux::new(role, self.now_ns()),
-            records: rest,
             ctl,
             socket,
             peer: l.peer,
@@ -792,7 +772,7 @@ impl Link {
             }
         }
         // Dropping the phase removes the socket (PeerSocket's drop).
-        self.phase = Phase::Preamble(PreambleReader::default());
+        self.phase = Phase::Closed;
         let deadline = Instant::now() + CHILD_GRACE;
         while !self.ending.is_empty() && Instant::now() < deadline {
             self.reap(false);

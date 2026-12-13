@@ -7,8 +7,9 @@ import ipc "../../../packages/ipc"
 import hl "../../../packages/headless"
 
 // CORE_MAX_POLL: the wake pipe, the Server's listener and its peer slots
-// (HELLO spares included), and two sources per holder Link.
-CORE_MAX_POLL :: 8 + CORE_MAX_HOLDERS * 2 + CORE_MAX_VIEWERS
+// (HELLO spares included), two sources per holder Link, and up to two pipe
+// watches per session for in-band OSC 8402 auto-bridge helpers.
+CORE_MAX_POLL :: 8 + CORE_MAX_HOLDERS * 2 + CORE_MAX_VIEWERS + CORE_MAX_SESSIONS * 2
 
 @(private)
 _core_step :: proc(c: ^Core) {

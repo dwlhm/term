@@ -81,6 +81,7 @@ Core_Session :: struct {
 	block_gap_mask:    bit_set[0..<CORE_MAX_VIEWERS; u16],
 	block_gap_id:      [CORE_MAX_VIEWERS]u32,
 	px_cache:          Pixel_Cache,
+	bridge:            Core_Bridge,
 }
 
 CORE_SESSION_NAME_MAX :: hl.SESSION_NAME_MAX
@@ -130,6 +131,8 @@ Core :: struct {
 	act:         [dynamic]u8, // one viewer input event, encoded
 	frame_out:   [dynamic]u8, // one encoded pixel chunk (core_sync_pixels.odin)
 	msg:         []u8, // one encoded payload
+	own_key_buf: [64]u8, // cached X25519 public key for OSC 8402 announce
+	own_key_len: int,
 }
 
 // Core_Clock: the time the core acts at. Its runner stamps it once per step
