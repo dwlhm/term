@@ -1,0 +1,72 @@
+site_name: Term
+site_description: Headless distributed session engine and GPU-accelerated terminal emulator, built in Odin and Rust.
+site_url: https://dwlhm.github.io/term/docs/
+repo_name: dwlhm/term
+repo_url: https://github.com/dwlhm/term
+edit_uri: edit/main/docs/
+
+docs_dir: docs
+exclude_docs: |
+  internal/
+  laws.tsv
+
+theme:
+  name: material
+  logo: assets/logo.svg
+  favicon: assets/logo.svg
+  features:
+    - navigation.instant
+    - navigation.tracking
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.action.edit
+  palette:
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: cyan
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: cyan
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.tabbed:
+      alternate_style: true
+  - tables
+  - toc:
+      permalink: true
+
+nav:
+  - Home: README.md
+  - Getting Started:
+      - Installation: getting-started/install.md
+      - Quickstart: getting-started/quickstart.md
+  - Guides:
+      - Linux Server Deployment: guides/server.md
+      - Remote Peers & SSH Auto-Bridge: guides/remote-peers.md
+      - Lua Programs: guides/lua-programs.md
+  - Reference:
+      - termctl CLI: reference/cli.md
+      - Grants & term.define: reference/grants.md
+      - Wire Protocol: PROTOCOL.md
+  - Architecture:
+      - Overview & Security: architecture/overview.md
+      - Comparative Benchmarks: benchmarks/comparative.md
+      - MCP Benchmarks: benchmarks/mcp.md
