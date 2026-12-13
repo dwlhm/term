@@ -325,7 +325,7 @@ any input from an observing attach, is dropped.
 
 ## Automation: snapshot, settle, act and lease
 
-The primitives a term program drives sessions with ([PROGRAM.md](PROGRAM.md)
+The primitives a term program drives sessions with ([guides/lua-programs.md](guides/lua-programs.md)
 describes `p`, screens, elements and `term.flow`).
 
 What a program shows, parsed once by the core (never raw PTY bytes), a wait

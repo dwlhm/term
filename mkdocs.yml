@@ -70,3 +70,4 @@ nav:
       - Overview & Security: architecture/overview.md
       - Comparative Benchmarks: benchmarks/comparative.md
       - MCP Benchmarks: benchmarks/mcp.md
+      - IPC Baseline: benchmarks/ipc-baseline.md

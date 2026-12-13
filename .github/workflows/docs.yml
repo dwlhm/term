@@ -44,6 +44,8 @@ jobs:
         run: pip install --no-cache-dir "mkdocs-material>=9.5,<10"
 
       - name: Assemble GitHub Pages artifact (_site/ + _site/docs/)
+        env:
+          NO_MKDOCS_2_WARNING: "1"
         run: |
           rm -rf _site
           mkdir -p _site
