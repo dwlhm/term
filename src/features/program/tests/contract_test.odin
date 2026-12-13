@@ -1,5 +1,6 @@
 package feature_program_tests
 
+import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:testing"
@@ -332,4 +333,44 @@ test_p_contract_readonly_and_self_confining :: proc(t: ^testing.T) {
   }`
 	r := rig_run(src)
 	testing.expectf(t, r.code == 0 && strings.contains(r.out, "self_confine_readonly_ok"), "self-confining readonly: %s", rig_describe(r))
+}
+
+
+@(test)
+test_contract_security_regressions :: proc(t: ^testing.T) {
+	// 1. Metatable / __index / __gc disabled in contract_eval sandbox
+	mt_cases := [?]string{
+		`return setmetatable({}, { __name = "term.define" })`,
+		`return term.define { allow = { spawn = setmetatable({ max = 1, expiry = "1h" }, { __index = function() while true do end end }) } }`,
+		`local x = setmetatable({}, { __gc = function() while true do end end }); return term.define { name = "x" }`,
+	}
+	for src in mt_cases {
+		res := program.contract_eval(src)
+		testing.expect(t, !res.ok, fmt.tprintf("expected metatable case rejected: %s", src))
+	}
+
+	// 2. Exponential DAG (Billion Laughs) stopped by node budget
+	dag := `local t = {1,2,3,4,5,6,7,8,9,10}
+for i = 1, 9 do t = {t,t,t,t,t,t,t,t,t,t} end
+return term.define { args = t }`
+	dag_res := program.contract_eval(dag)
+	testing.expect(t, !dag_res.ok, "DAG bomb must be rejected by node budget")
+
+	// 3. Integer truncation (i64 -> u32), bool type confusion, unknown keys, duration overflow
+	bad_rules := [?]string{
+		`return term.define { allow = { spawn = { max = 4294967296, expiry = "1h" } } }`,
+		`return term.define { allow = { observe = { sessions = { 4294967297 }, expiry = "1h" } } }`,
+		`return term.define { allow = { observe = { sessions = { own = "false", 1 }, expiry = "1h" } } }`,
+		`return term.define { allow = { spawn = { max = 1, expiry = "1h", extra = 1 } } }`,
+		`return term.define { allow = { observe = { sessions = { ownd = { 1 }, own = true }, expiry = "1h" } } }`,
+		`return term.define { allow = { observe = { sessions = "any", expiry = "9223372036.854775808s" } } }`,
+	}
+	for src in bad_rules {
+		res := program.contract_eval(src)
+		testing.expect(t, !res.ok, fmt.tprintf("expected invalid rule rejected: %s", src))
+	}
+
+	// 4. Special non-regular file (/dev/zero) rejected immediately without OOM
+	dev_zero := program.contract_load("/dev/zero")
+	testing.expect(t, !dev_zero.ok, "/dev/zero must be rejected as non-regular file")
 }

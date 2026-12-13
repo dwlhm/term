@@ -3,14 +3,16 @@ package feature_program
 import "base:runtime"
 import "core:c"
 import "core:fmt"
-import "core:os"
 import "core:strings"
+import "core:sys/posix"
 import "core:time"
 import lua "../../platform/lua"
 import proto "../../../packages/session_wire"
 
-X25519_PREFIX :: "x25519:"
-X25519_B64_LEN :: 43 // 32 bytes in unpadded standard base64 (bridge/auth/src/lib.rs)
+X25519_PREFIX          :: "x25519:"
+X25519_B64_LEN         :: 43 // 32 bytes in unpadded standard base64 (bridge/auth/src/lib.rs)
+CONTRACT_DEFINE_MT_KEY :: "term.define.mt"
+PURE_DATA_NODE_BUDGET  :: 4096
 
 Contract_Validation_Result :: struct {
 	name:           string,
@@ -26,19 +28,61 @@ Contract_Validation_Result :: struct {
 	ok:             bool,
 }
 
+// _read_bounded_file opens `path` once without blocking, verifies it is a
+// regular file, and reads at most READ_FILE_MAX bytes (prevents OOM/hang on
+// /dev/zero or FIFOs and avoids stat-then-read TOCTOU).
+@(private)
+_read_bounded_file :: proc(path: string, allocator := context.temp_allocator) -> (data: []u8, err: string, ok: bool) {
+	cpath := strings.clone_to_cstring(path, context.temp_allocator)
+	fd := posix.open(cpath, {.NONBLOCK, .CLOEXEC})
+	if fd < 0 {
+		return nil, fmt.tprintf("%s: cannot open file", path), false
+	}
+	defer posix.close(fd)
+	st: posix.stat_t
+	if posix.fstat(fd, &st) != .OK {
+		return nil, fmt.tprintf("%s: cannot stat file", path), false
+	}
+	if !posix.S_ISREG(st.st_mode) {
+		return nil, fmt.tprintf("%s: not a regular file", path), false
+	}
+	if st.st_size > READ_FILE_MAX {
+		return nil, fmt.tprintf("%s: file exceeds %d MiB limit", path, READ_FILE_MAX / (1024 * 1024)), false
+	}
+	buf := make([dynamic]u8, 0, max(int(st.st_size), 256), allocator)
+	chunk: [16 * 1024]u8
+	for {
+		n := posix.read(fd, raw_data(chunk[:]), len(chunk))
+		if n < 0 {
+			if posix.errno() == .EINTR do continue
+			delete(buf)
+			return nil, fmt.tprintf("%s: read error", path), false
+		}
+		if n == 0 do break
+		if len(buf) + int(n) > READ_FILE_MAX {
+			delete(buf)
+			return nil, fmt.tprintf("%s: file exceeds %d MiB limit", path, READ_FILE_MAX / (1024 * 1024)), false
+		}
+		append(&buf, ..chunk[:n])
+	}
+	return buf[:], "", true
+}
+
+// _rawgetfield looks up `key` on the table at `idx` without invoking `__index`.
+@(private)
+_rawgetfield :: proc(L: ^lua.State, idx: c.int, key: string) -> lua.Type {
+	abs := lua.absindex(L, idx)
+	lua.pushstring(L, key)
+	return lua.rawget(L, abs)
+}
+
 contract_load :: proc(path: string, allocator := context.temp_allocator) -> Contract_Validation_Result {
-	info, serr := os.stat(path, context.temp_allocator)
-	if serr != nil {
-		return {err = fmt.tprintf("%s: %s", path, os.error_string(serr))}
+	data, rerr, rok := _read_bounded_file(path, context.temp_allocator)
+	if !rok {
+		return {err = rerr}
 	}
-	if info.size > READ_FILE_MAX {
-		return {err = fmt.tprintf("%s: file exceeds %d MiB limit", path, READ_FILE_MAX / (1024 * 1024))}
-	}
-	data, rerr := os.read_entire_file(path, allocator)
-	if rerr != nil {
-		return {err = fmt.tprintf("%s: %s", path, os.error_string(rerr))}
-	}
-	return contract_eval(string(data), strings.concatenate({"@", path}, allocator), allocator)
+	chunk_name := strings.concatenate({"@", path}, context.temp_allocator)
+	return contract_eval(string(data), chunk_name, allocator)
 }
 
 contract_eval :: proc(source: string, name: string = "@define", allocator := context.temp_allocator) -> Contract_Validation_Result {
@@ -97,6 +141,19 @@ _define_name_valid :: proc(s: string) -> bool {
 
 @(private = "file")
 _contract_install_runtime :: proc(L: ^lua.State) {
+	// Declarative manifests must not attach metatables or __gc finalizers.
+	for name in ([?]cstring{"setmetatable", "getmetatable"}) {
+		lua.pushnil(L)
+		lua.setglobal(L, name)
+	}
+
+	lua.createtable(L, 0, 2)
+	lua.pushstring(L, "term.define")
+	lua.setfield(L, -2, "__name")
+	lua.pushboolean(L, 0)
+	lua.setfield(L, -2, "__metatable")
+	lua.setfield(L, lua.REGISTRYINDEX, CONTRACT_DEFINE_MT_KEY)
+
 	lua.createtable(L, 0, 1)
 	lua.pushcfunction(L, _define_constructor)
 	lua.setfield(L, -2, "define")
@@ -112,9 +169,7 @@ _define_constructor :: proc "c" (L: ^lua.State) -> c.int {
 		lua.pushstring(L, "term.define takes a table")
 		return lua.error(L)
 	}
-	lua.createtable(L, 0, 1)
-	lua.pushstring(L, "term.define")
-	lua.setfield(L, -2, "__name")
+	lua.getfield(L, lua.REGISTRYINDEX, CONTRACT_DEFINE_MT_KEY)
 	lua.setmetatable(L, 1)
 	lua.settop(L, 1)
 	return 1
@@ -125,8 +180,8 @@ _contract_require :: proc "c" (L: ^lua.State) -> c.int {
 	context = runtime.default_context()
 	mod := lua.tostring(L, 1)
 	if mod != "term" && !strings.has_prefix(mod, "term.") {
-		msg := strings.clone_to_cstring(fmt.tprintf("cannot require '%s' in contract: only term allowed", mod), context.temp_allocator)
-		lua.pushstring(L, string(msg))
+		msg := fmt.tprintf("cannot require '%s' in contract: only term allowed", mod)
+		lua.pushstring(L, msg)
 		return lua.error(L)
 	}
 	lua.createtable(L, 0, 0)
@@ -137,10 +192,10 @@ _contract_require :: proc "c" (L: ^lua.State) -> c.int {
 _contract_validate_stack :: proc(L: ^lua.State, allocator: runtime.Allocator) -> (res: Contract_Validation_Result) {
 	if lua.type(L, -1) != .Table do return {err = "does not return a table"}
 	if lua.getmetatable(L, -1) == 0 do return {err = "does not return term.define{…}"}
-	lua.getfield(L, -1, "__name")
-	mt_name := lua.tostring(L, -1)
+	lua.getfield(L, lua.REGISTRYINDEX, CONTRACT_DEFINE_MT_KEY)
+	same := lua.rawequal(L, -1, -2) != 0
 	lua.pop(L, 2)
-	if mt_name != "term.define" do return {err = "does not return term.define{…}"}
+	if !same do return {err = "does not return term.define{…}"}
 
 	return define_validate_table(L, -1, allocator)
 }
@@ -198,7 +253,8 @@ _validate_top_fields :: proc(L: ^lua.State, idx: c.int, res: ^Contract_Validatio
 				lua.pop(L, 2)
 				return "term.define: peer must be a table", false
 			}
-			if perr, pok := _check_pure_data(L, -1, 0); !pok {
+			budget := PURE_DATA_NODE_BUDGET
+			if perr, pok := _check_pure_data(L, -1, 0, &budget); !pok {
 				lua.pop(L, 2)
 				return perr, false
 			}
@@ -207,7 +263,8 @@ _validate_top_fields :: proc(L: ^lua.State, idx: c.int, res: ^Contract_Validatio
 				lua.pop(L, 2)
 				return "term.define: allow must be a table", false
 			}
-			if perr, pok := _check_pure_data(L, -1, 0); !pok {
+			budget := PURE_DATA_NODE_BUDGET
+			if perr, pok := _check_pure_data(L, -1, 0, &budget); !pok {
 				lua.pop(L, 2)
 				return perr, false
 			}
@@ -216,7 +273,8 @@ _validate_top_fields :: proc(L: ^lua.State, idx: c.int, res: ^Contract_Validatio
 				lua.pop(L, 2)
 				return "term.define: args must be a table", false
 			}
-			if perr, pok := _check_pure_data(L, -1, 0); !pok {
+			budget := PURE_DATA_NODE_BUDGET
+			if perr, pok := _check_pure_data(L, -1, 0, &budget); !pok {
 				lua.pop(L, 2)
 				return perr, false
 			}
@@ -249,11 +307,21 @@ _validate_top_fields :: proc(L: ^lua.State, idx: c.int, res: ^Contract_Validatio
 }
 
 @(private = "file")
-_check_pure_data :: proc(L: ^lua.State, idx: c.int, depth: int) -> (string, bool) {
+_check_pure_data :: proc(L: ^lua.State, idx: c.int, depth: int, budget: ^int) -> (string, bool) {
 	if depth > 10 do return "contract nesting too deep", false
+	if lua.checkstack(L, 4) == 0 do return "contract stack limit exceeded", false
 	actual_idx := lua.absindex(L, idx)
+	if lua.getmetatable(L, actual_idx) != 0 {
+		lua.pop(L, 1)
+		return "contract must be pure data: metatables are not allowed", false
+	}
 	lua.pushnil(L)
 	for lua.next(L, actual_idx) != 0 {
+		budget^ -= 1
+		if budget^ < 0 {
+			lua.pop(L, 2)
+			return "contract exceeds maximum data size", false
+		}
 		kt := lua.type(L, -2)
 		vt := lua.type(L, -1)
 		if kt != .String && kt != .Number {
@@ -269,7 +337,7 @@ _check_pure_data :: proc(L: ^lua.State, idx: c.int, depth: int) -> (string, bool
 			return "contract must be pure data: non-data values are not allowed", false
 		}
 		if vt == .Table {
-			if perr, pok := _check_pure_data(L, -1, depth + 1); !pok {
+			if perr, pok := _check_pure_data(L, -1, depth + 1, budget); !pok {
 				lua.pop(L, 2)
 				return perr, false
 			}
@@ -281,7 +349,7 @@ _check_pure_data :: proc(L: ^lua.State, idx: c.int, depth: int) -> (string, bool
 
 @(private = "file")
 _parse_peer :: proc(L: ^lua.State, idx: c.int, res: ^Contract_Validation_Result, allocator: runtime.Allocator) -> (string, bool) {
-	lua.getfield(L, idx, "peer")
+	_rawgetfield(L, idx, "peer")
 	defer lua.pop(L, 1)
 	if lua.type(L, -1) == .Nil do return "", true
 	p_idx := lua.gettop(L)
@@ -304,24 +372,26 @@ _parse_peer :: proc(L: ^lua.State, idx: c.int, res: ^Contract_Validation_Result,
 			lua.pop(L, 2)
 			return "term.define: peer.key must be a string", false
 		}
-		key = lua.tostring(L, -1)
+		raw_key := lua.tostring(L, -1)
+		if !x25519_key_valid(raw_key) {
+			lua.pop(L, 2)
+			return "term.define: peer.key must be a valid x25519:<base64> key", false
+		}
+		key = strings.clone(raw_key, allocator)
 		has_key = true
 		lua.pop(L, 1)
 	}
 	if !has_key {
 		return "term.define: peer.key is required", false
 	}
-	if !x25519_key_valid(key) {
-		return "term.define: peer.key must be a valid x25519:<base64> key", false
-	}
 	res.has_peer = true
-	res.peer_key = strings.clone(key, allocator)
+	res.peer_key = key
 	return "", true
 }
 
 @(private = "file")
 _parse_allow :: proc(L: ^lua.State, idx: c.int, res: ^Contract_Validation_Result, allocator: runtime.Allocator) -> (string, bool) {
-	lua.getfield(L, idx, "allow")
+	_rawgetfield(L, idx, "allow")
 	defer lua.pop(L, 1)
 	if lua.type(L, -1) == .Nil {
 		res.has_allow = false
@@ -332,6 +402,10 @@ _parse_allow :: proc(L: ^lua.State, idx: c.int, res: ^Contract_Validation_Result
 
 	lua.pushnil(L)
 	for lua.next(L, c_idx) != 0 {
+		if lua.type(L, -2) != .String {
+			lua.pop(L, 2)
+			return "term.define: allow keys must be strings", false
+		}
 		k := lua.tostring(L, -2)
 		if perr, pok := _parse_allow_entry(L, k, res, allocator); !pok {
 			lua.pop(L, 2)
@@ -345,7 +419,7 @@ _parse_allow :: proc(L: ^lua.State, idx: c.int, res: ^Contract_Validation_Result
 @(private = "file")
 _parse_allow_entry :: proc(L: ^lua.State, k: string, res: ^Contract_Validation_Result, allocator: runtime.Allocator) -> (string, bool) {
 	if k == "layout" || k == "render" {
-		append(&res.warnings, fmt.tprintf("warning: '%s' does not require a grant (ignored)", k))
+		append(&res.warnings, fmt.aprintf("warning: '%s' does not require a grant (ignored)", k, allocator = allocator))
 		return "", true
 	}
 	if lua.type(L, -1) != .Table {

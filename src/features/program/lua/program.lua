@@ -5,7 +5,8 @@
 local K, handle = ...
 local json = require "term.json"
 
-local DEFINE = { __name = "term.define" }
+local DEFINE = { __name = "term.define", __metatable = false }
+local DEFINES = setmetatable({}, { __mode = "k" })
 local FIELDS = {
   name        = "string",
   description = "string",
@@ -80,12 +81,12 @@ function term.define(t)
     local ok, err = pcall(check_args, t.args)
     if not ok then error("term.define: " .. err, 2) end
   end
+  DEFINES[t] = true
   return setmetatable(t, DEFINE)
 end
 
 local M = {}
-function M.is_define(v) return getmetatable(v) == DEFINE end
-function M.has_main(v) return getmetatable(v) == DEFINE and type(v.main) == "function" end
+function M.is_define(v) return type(v) == "table" and DEFINES[v] == true end
 
 -- usage ---------------------------------------------------------------------
 

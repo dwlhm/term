@@ -35,7 +35,7 @@ parse_duration :: proc(s: string) -> (dur: time.Duration, ok: bool) {
 		return 0, false
 	}
 	ns := val * unit_mult
-	if ns < 1.0 || ns > f64(max(i64)) do return 0, false
+	if ns < 1.0 || ns >= f64(max(i64)) do return 0, false
 	return time.Duration(i64(ns)), true
 }
 

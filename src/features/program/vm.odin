@@ -43,7 +43,10 @@ vm_open :: proc(budget := VM_SLICE_BUDGET, mem_cap := VM_MEMORY_MAX) -> (vm: ^Vm
 
 vm_close :: proc(vm: ^Vm) {
 	if vm == nil do return
-	if vm.L != nil do lua.close(vm.L)
+	if vm.L != nil {
+		vm_slice_begin(vm)
+		lua.close(vm.L)
+	}
 	free(vm)
 }
 

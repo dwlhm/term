@@ -7,10 +7,10 @@ package feature_program
 // core.sock with MSG_NARROW (self-confining program).
 
 import "core:c"
-import "core:os"
 import "core:path/filepath"
 import "core:strings"
 import "core:sys/posix"
+import "core:time"
 import ipc "../../../packages/ipc"
 import pty "../../../packages/pty"
 import lua "../../platform/lua"
@@ -33,7 +33,6 @@ Program :: struct {
 	opts:          Run_Opts,
 	name:          string, // owned: manifest name or basename without .lua
 	has_main:      bool,
-	has_allow:     bool,
 	contract_keep: proto.Contract_Keep, // keeps effective self-confining contract alive for the run
 	dirs:          [dynamic]string, // require looks here (owned)
 	ops:           [dynamic]Op,
@@ -85,11 +84,8 @@ program_open :: proc(path: string, opts: Run_Opts) -> (pg: ^Program, err: string
 	lua.setfield(L, lua.REGISTRYINDEX, PROGRAM_KEY)
 	modules_install(pg)
 	if err, ok = _kernel_load(pg); !ok do return
-	info, serr := os.stat(path, context.temp_allocator)
-	if serr != nil do return pg, strings.concatenate({path, ": ", os.error_string(serr)}, context.temp_allocator), .Failed
-	if info.size > READ_FILE_MAX do return pg, strings.concatenate({path, ": file exceeds 16 MiB limit"}, context.temp_allocator), .Failed
-	data, rerr := os.read_entire_file(path, context.temp_allocator)
-	if rerr != nil do return pg, strings.concatenate({path, ": ", os.error_string(rerr)}, context.temp_allocator), .Failed
+	data, rerr, rok := _read_bounded_file(path, context.temp_allocator)
+	if !rok do return pg, rerr, .Failed
 	if err, ok = vm_load(vm, string(data), strings.concatenate({"@", path}, context.temp_allocator)); !ok do return
 	if err, ok = vm_call(vm, 0, 1); !ok do return
 	if !_module_bool(L, "is_define", -1) {
@@ -103,14 +99,30 @@ program_open :: proc(path: string, opts: Run_Opts) -> (pg: ^Program, err: string
 		return pg, val.err, .Failed
 	}
 	pg.has_main = val.has_main
-	pg.has_allow = val.has_allow
 	fallback := strings.trim_suffix(filepath.base(path), ".lua")
 	pg.name = strings.clone(val.name if len(val.name) > 0 else fallback)
 
 	if val.has_allow {
 		eff := val.contract
+		if val.has_expires_at {
+			now := time.to_unix_nanoseconds(time.now())
+			if now >= val.expires_at {
+				lua.pop(L, 1)
+				return pg, "self-confining contract has expired", .Failed
+			}
+			left := time.Duration(val.expires_at - now)
+			_cap_expiry := proc(omitted: bool, e: ^proto.Expiry_Field, limit: time.Duration) {
+				if omitted do return
+				if e.duration == 0 || e.duration > limit do e.duration = limit
+			}
+			_cap_expiry(eff.spawn.omitted, &eff.spawn.rule.expiry, left)
+			_cap_expiry(eff.observe.omitted, &eff.observe.rule.expiry, left)
+			_cap_expiry(eff.act.omitted, &eff.act.rule.expiry, left)
+			_cap_expiry(eff.kill.omitted, &eff.kill.rule.expiry, left)
+			_cap_expiry(eff.shape.omitted, &eff.shape.rule.expiry, left)
+		}
 		if outer, has_outer := opts.contract.?; has_outer {
-			eff = proto.contract_intersect(outer, val.contract, .Local, context.temp_allocator)
+			eff = proto.contract_intersect(outer, eff, .Local, context.temp_allocator)
 		}
 		kept, fits := proto.contract_keep(&pg.contract_keep, eff)
 		if !fits {

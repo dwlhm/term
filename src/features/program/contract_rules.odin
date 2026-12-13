@@ -81,28 +81,48 @@ _table_count :: proc(L: ^lua.State, idx: c.int) -> int {
 
 @(private)
 _parse_spawn :: proc(L: ^lua.State, idx: c.int, entry: ^proto.Entry(proto.Spawn_Rule)) -> (string, bool) {
-	lua.getfield(L, idx, "max")
-	if lua.type(L, -1) != .Number && lua.type(L, -1) != .Nil {
+	abs := lua.absindex(L, idx)
+	lua.pushnil(L)
+	for lua.next(L, abs) != 0 {
+		if lua.type(L, -2) != .String {
+			lua.pop(L, 2)
+			return "class 'spawn': keys must be strings", false
+		}
+		k := lua.tostring(L, -2)
+		if k != "max" && k != "expiry" {
+			err := fmt.tprintf("class 'spawn': unknown field '%s'", k)
+			lua.pop(L, 2)
+			return err, false
+		}
 		lua.pop(L, 1)
-		return "class 'spawn': max must be integer >= 1", false
 	}
+
+	_rawgetfield(L, abs, "max")
 	if lua.type(L, -1) == .Nil {
 		lua.pop(L, 1)
 		return "class 'spawn': field 'max' is required (cannot be empty)", false
 	}
+	if lua.type(L, -1) != .Number || lua.isinteger(L, -1) == 0 {
+		lua.pop(L, 1)
+		return "class 'spawn': max must be integer >= 1", false
+	}
 	max_val := lua.tointegerx(L, -1, nil)
 	lua.pop(L, 1)
-	if max_val < 1 do return "class 'spawn': max must be integer >= 1", false
+	if max_val < 1 || max_val > i64(max(u32)) do return "class 'spawn': max must be integer >= 1", false
 
-	lua.getfield(L, idx, "expiry")
+	_rawgetfield(L, abs, "expiry")
 	if lua.type(L, -1) != .String {
 		lua.pop(L, 1)
 		return "class 'spawn': field 'expiry' is required (cannot be empty)", false
 	}
 	exp_str := lua.tostring(L, -1)
 	exp, eok := proto.parse_expiry(exp_str)
+	if !eok {
+		err := fmt.tprintf("class 'spawn': invalid expiry '%s'", exp_str)
+		lua.pop(L, 1)
+		return err, false
+	}
 	lua.pop(L, 1)
-	if !eok do return fmt.tprintf("class 'spawn': invalid expiry '%s'", exp_str), false
 
 	entry.omitted = false
 	entry.rule = {max = {present = true, limit = u32(max_val)}, expiry = exp}
@@ -111,24 +131,44 @@ _parse_spawn :: proc(L: ^lua.State, idx: c.int, entry: ^proto.Entry(proto.Spawn_
 
 @(private)
 _parse_sess_rule :: proc(L: ^lua.State, idx: c.int, cls_name: string, entry: ^proto.Entry(proto.Sess_Rule), allocator: runtime.Allocator) -> (string, bool) {
-	lua.getfield(L, idx, "sessions")
+	abs := lua.absindex(L, idx)
+	lua.pushnil(L)
+	for lua.next(L, abs) != 0 {
+		if lua.type(L, -2) != .String {
+			lua.pop(L, 2)
+			return fmt.tprintf("class '%s': keys must be strings", cls_name), false
+		}
+		k := lua.tostring(L, -2)
+		if k != "sessions" && k != "expiry" {
+			err := fmt.tprintf("class '%s': unknown field '%s'", cls_name, k)
+			lua.pop(L, 2)
+			return err, false
+		}
+		lua.pop(L, 1)
+	}
+
+	_rawgetfield(L, abs, "sessions")
 	if lua.type(L, -1) == .Nil {
 		lua.pop(L, 1)
 		return fmt.tprintf("class '%s': field 'sessions' is required (cannot be empty)", cls_name), false
 	}
-	sf, sok := _parse_sessions_field(L, -1, cls_name, allocator)
+	sf, sok := _parse_sessions_field(L, -1, allocator)
 	lua.pop(L, 1)
-	if !sok do return proto.sess_empty(sf) ? fmt.tprintf("class '%s': invalid sessions", cls_name) : "", false
+	if !sok do return fmt.tprintf("class '%s': invalid sessions", cls_name), false
 
-	lua.getfield(L, idx, "expiry")
+	_rawgetfield(L, abs, "expiry")
 	if lua.type(L, -1) != .String {
 		lua.pop(L, 1)
 		return fmt.tprintf("class '%s': field 'expiry' is required (cannot be empty)", cls_name), false
 	}
 	exp_str := lua.tostring(L, -1)
 	exp, eok := proto.parse_expiry(exp_str)
+	if !eok {
+		err := fmt.tprintf("class '%s': invalid expiry '%s'", cls_name, exp_str)
+		lua.pop(L, 1)
+		return err, false
+	}
 	lua.pop(L, 1)
-	if !eok do return fmt.tprintf("class '%s': invalid expiry '%s'", cls_name, exp_str), false
 
 	entry.omitted = false
 	entry.rule = {sessions = sf, expiry = exp}
@@ -136,22 +176,47 @@ _parse_sess_rule :: proc(L: ^lua.State, idx: c.int, cls_name: string, entry: ^pr
 }
 
 @(private = "file")
-_parse_sessions_field :: proc(L: ^lua.State, idx: c.int, cls_name: string, allocator: runtime.Allocator) -> (sf: proto.Sessions_Field, ok: bool) {
-	if lua.type(L, idx) == .String {
-		s := lua.tostring(L, idx)
+_parse_sessions_field :: proc(L: ^lua.State, idx: c.int, allocator: runtime.Allocator) -> (sf: proto.Sessions_Field, ok: bool) {
+	abs := lua.absindex(L, idx)
+	if lua.type(L, abs) == .String {
+		s := lua.tostring(L, abs)
 		if s == "own" do return {own = true}, true
 		if s == "any" do return {any = true}, true
 		return {}, false
 	}
-	if lua.type(L, idx) != .Table do return {}, false
-	sf.own = _lua_bool_field(L, idx, "own")
-	sf.owned_targets, ok = _lua_owned_targets(L, idx, allocator)
+	if lua.type(L, abs) != .Table do return {}, false
+	n := int(lua.rawlen(L, abs))
+	// Reject unknown string keys and sparse/out-of-range numeric indices.
+	lua.pushnil(L)
+	for lua.next(L, abs) != 0 {
+		kt := lua.type(L, -2)
+		if kt == .String {
+			k := lua.tostring(L, -2)
+			if k != "own" && k != "owned" {
+				lua.pop(L, 2)
+				return {}, false
+			}
+		} else if kt == .Number && lua.isinteger(L, -2) != 0 {
+			i := lua.tointegerx(L, -2, nil)
+			if i < 1 || i > i64(n) {
+				lua.pop(L, 2)
+				return {}, false
+			}
+		} else {
+			lua.pop(L, 2)
+			return {}, false
+		}
+		lua.pop(L, 1)
+	}
+	own_val, own_ok := _lua_bool_field(L, abs, "own")
+	if !own_ok do return {}, false
+	sf.own = own_val
+	sf.owned_targets, ok = _lua_owned_targets(L, abs, allocator)
 	if !ok do return {}, false
-	n := int(lua.rawlen(L, idx))
 	if n == 0 && !sf.own && len(sf.owned_targets) == 0 do return {}, false
 	targets := make([]proto.Session_Target, n, allocator)
 	for i in 1 ..= n {
-		lua.rawgeti(L, idx, lua.Integer(i))
+		lua.rawgeti(L, abs, lua.Integer(i))
 		t, good := _lua_target(L, allocator)
 		if !good do return {}, false
 		targets[i - 1] = t
@@ -161,24 +226,41 @@ _parse_sessions_field :: proc(L: ^lua.State, idx: c.int, cls_name: string, alloc
 }
 
 @(private = "file")
-_lua_bool_field :: proc(L: ^lua.State, idx: c.int, key: cstring) -> bool {
-	lua.getfield(L, idx, key)
-	v := lua.toboolean(L, -1) != 0
-	lua.pop(L, 1)
-	return v
+_lua_bool_field :: proc(L: ^lua.State, idx: c.int, key: string) -> (val: bool, ok: bool) {
+	_rawgetfield(L, idx, key)
+	defer lua.pop(L, 1)
+	t := lua.type(L, -1)
+	if t == .Nil do return false, true
+	if t != .Boolean do return false, false
+	return lua.toboolean(L, -1) != 0, true
 }
 
 @(private = "file")
 _lua_owned_targets :: proc(L: ^lua.State, idx: c.int, allocator: runtime.Allocator) -> (targets: []proto.Session_Target, ok: bool) {
-	lua.getfield(L, idx, "owned")
+	_rawgetfield(L, idx, "owned")
 	defer lua.pop(L, 1)
 	if lua.type(L, -1) == .Nil do return nil, true
 	if lua.type(L, -1) != .Table do return nil, false
-	n := int(lua.rawlen(L, -1))
+	arr_idx := lua.gettop(L)
+	n := int(lua.rawlen(L, arr_idx))
 	if n == 0 do return nil, false
+	// Reject non-contiguous or non-integer keys in `owned`.
+	lua.pushnil(L)
+	for lua.next(L, arr_idx) != 0 {
+		if lua.type(L, -2) != .Number || lua.isinteger(L, -2) == 0 {
+			lua.pop(L, 2)
+			return nil, false
+		}
+		i := lua.tointegerx(L, -2, nil)
+		if i < 1 || i > i64(n) {
+			lua.pop(L, 2)
+			return nil, false
+		}
+		lua.pop(L, 1)
+	}
 	targets = make([]proto.Session_Target, n, allocator)
 	for i in 1 ..= n {
-		lua.rawgeti(L, -1, lua.Integer(i))
+		lua.rawgeti(L, arr_idx, lua.Integer(i))
 		t, good := _lua_target(L, allocator)
 		if !good do return nil, false
 		targets[i - 1] = t
@@ -188,18 +270,17 @@ _lua_owned_targets :: proc(L: ^lua.State, idx: c.int, allocator: runtime.Allocat
 
 @(private = "file")
 _lua_target :: proc(L: ^lua.State, allocator: runtime.Allocator) -> (t: proto.Session_Target, ok: bool) {
+	defer lua.pop(L, 1)
 	#partial switch lua.type(L, -1) {
 	case .Number:
+		if lua.isinteger(L, -1) == 0 do return {}, false
 		id := lua.tointegerx(L, -1, nil)
-		if id <= 0 do break
-		defer lua.pop(L, 1)
+		if id < 1 || id > i64(max(u32)) do return {}, false
 		return {id = u32(id)}, true
 	case .String:
-		name := strings.clone(lua.tostring(L, -1), allocator)
-		if len(name) == 0 do break
-		defer lua.pop(L, 1)
-		return {name = name}, true
+		s := lua.tostring(L, -1)
+		if len(s) == 0 do return {}, false
+		return {name = strings.clone(s, allocator)}, true
 	}
-	lua.pop(L, 1)
 	return {}, false
 }

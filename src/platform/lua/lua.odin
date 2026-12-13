@@ -37,6 +37,7 @@ foreign lua {
 	close        :: proc(L: ^State) ---
 	gettop       :: proc(L: ^State) -> c.int ---
 	settop       :: proc(L: ^State, idx: c.int) ---
+	checkstack   :: proc(L: ^State, n: c.int) -> c.int ---
 	absindex     :: proc(L: ^State, idx: c.int) -> c.int ---
 	pushvalue    :: proc(L: ^State, idx: c.int) ---
 	rotate       :: proc(L: ^State, idx, n: c.int) ---

@@ -157,6 +157,7 @@ program_check_stop :: proc "contextless" (L: ^lua.State) {
 	if !_stop_due() do return
 	context = runtime.default_context()
 	pg := program_of(L)
+	if pg == nil do posix._exit(EXIT_STOPPED)
 	if pg.raw do pty.tty_raw_exit(pg.opts.stdin, &pg.tty)
 	_ = _fail(pg, STOPPED)
 	posix._exit(EXIT_STOPPED)
