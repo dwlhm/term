@@ -6,6 +6,7 @@ package cli
 import "core:encoding/json"
 import "core:fmt"
 import "core:os"
+import "core:slice"
 import "core:strings"
 import api "../../features/session_api"
 import proto "../../../packages/session_wire"
@@ -122,7 +123,8 @@ _ls_fetch_clients :: proc() -> []proto.Client_Row {
 	defer plat_ipc.client_close(&c)
 	a, err := plat_ipc.client_call(&c, proto.MSG_CLIENTS, nil)
 	if err.kind != .None do return nil
-	r := codec.wire_reader(a.body)
+	body := slice.clone(a.body, context.temp_allocator)
+	r := codec.wire_reader(body)
 	n := int(codec.wr_u32(&r))
 	if !r.ok || n < 0 || n > len(a.body) do return nil
 	rows := make([]proto.Client_Row, n, context.temp_allocator)

@@ -4,6 +4,7 @@ package feature_session_api
 // Single source of truth for both CLI commands and the Lua runtime.
 // Pure, synchronous, and non-blocking under the hood using packages/ipc.
 
+import "core:slice"
 import "core:time"
 import decimal "../../../packages/decimal"
 import ipc "../../../packages/ipc"
@@ -26,11 +27,13 @@ api_open :: proc(c: ^ipc.Client, start := false) -> ipc.Error {
 }
 
 // api_ls retrieves all active session rows from the core.
+// Clones the reply payload into allocator so decoded strings outlive c.
 api_ls :: proc(c: ^ipc.Client, allocator := context.allocator, timeout := DEFAULT_TIMEOUT) -> (rows: []proto.Session_Row, err: ipc.Error) {
 	a, call_err := ipc.client_call(c, proto.MSG_LIST, nil, {timeout = timeout})
 	if call_err.kind != .None do return nil, call_err
 
-	r := codec.wire_reader(a.body)
+	body := slice.clone(a.body, allocator)
+	r := codec.wire_reader(body)
 	count := int(codec.wr_u32(&r))
 	out := make([]proto.Session_Row, count, allocator)
 	for i in 0 ..< count {
