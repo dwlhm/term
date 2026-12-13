@@ -124,10 +124,11 @@ test_ls_filters_empty_json_and_mutual_exclusion :: proc(t: ^testing.T) {
 	}
 
 	// Peer pin discovery + JSON validity
-	pins_dir := fmt.tprintf("%s/cfg/term/bridge/peers", e.base)
-	_ = os.make_directory_all(pins_dir)
-	_ = os.write_entire_file(fmt.tprintf("%s/alpha.pub", pins_dir), transmute([]u8)string("x25519:TestKey123\n"))
-	peers := _ls_collect_peers(nil)
+	pin_path, pok := peer_pin_path("alpha")
+	testing.expect(t, pok, "peer_pin_path")
+	testing.expect(t, peer_pin_write(pin_path, "x25519:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE"), "peer_pin_write")
+	peers, has_err := peer_collect_list(nil)
+	testing.expect(t, !has_err, "valid 0600 pin has no error")
 	testing.expect_value(t, len(peers), 1)
 	testing.expect_value(t, peers[0].name, "alpha")
 	testing.expect_value(t, peers[0].bridge, "inactive")

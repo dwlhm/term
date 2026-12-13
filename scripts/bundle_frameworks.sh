@@ -17,7 +17,7 @@ fi
 
 EXEC="$APP_BUNDLE/Contents/MacOS/term"
 # The headless binaries (docs/SPEC.md §1.3) link no library outside the OS.
-HEADLESS=("$APP_BUNDLE/Contents/MacOS/termd" "$APP_BUNDLE/Contents/MacOS/termctl")
+HEADLESS=("$APP_BUNDLE/Contents/MacOS/termd" "$APP_BUNDLE/Contents/MacOS/termctl" "$APP_BUNDLE/Contents/Helpers/term-bridge")
 for bin in "$EXEC" "${HEADLESS[@]}"; do
     if [ ! -f "$bin" ]; then
         echo "Error: Executable not found at $bin"
@@ -109,8 +109,10 @@ relocate_deps "$EXEC"
 # own. Not hard links to MacOS/termd: that file is signed as itself.
 HELPERS_DIR="$APP_BUNDLE/Contents/Helpers"
 HELPERS=(term-core term-holder term-history)
-rm -rf "$HELPERS_DIR"
 mkdir -p "$HELPERS_DIR"
+for name in "${HELPERS[@]}"; do
+    rm -f "$HELPERS_DIR/$name"
+done
 cp "$APP_BUNDLE/Contents/MacOS/termd" "$HELPERS_DIR/${HELPERS[0]}"
 
 echo "==> Performing inside-out ad-hoc codesigning..."

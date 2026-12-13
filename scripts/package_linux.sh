@@ -117,23 +117,23 @@ mkdir -p "$STAGING_DIR/libexec/term"
 mkdir -p "$STAGING_DIR/assets"
 mkdir -p "$OUT_DIR"
 
-# Copy user-facing binaries to bin/ and internal helpers (termd + tier hard links)
-# to libexec/term/ so termd stays off $PATH (src/features/session_runtime/spawn.odin).
+# Copy user-facing binaries to bin/ and internal helpers (termd + tier hard links + term-bridge)
+# to libexec/term/ so internal helpers stay off $PATH (src/features/session_runtime/spawn.odin).
 BIN_DIR="$(dirname "$TARGET")"
 cp "$TARGET" "$STAGING_DIR/bin/term"
-for bin in termctl termbridge; do
-    if [ ! -f "$BIN_DIR/$bin" ]; then
-        echo "Error: binary '$BIN_DIR/$bin' not found (make term builds it)" >&2
-        exit 1
-    fi
-    cp "$BIN_DIR/$bin" "$STAGING_DIR/bin/$bin"
-done
-if [ ! -f "$BIN_DIR/termd" ]; then
-    echo "Error: binary '$BIN_DIR/termd' not found (make term builds it)" >&2
+if [ ! -f "$BIN_DIR/termctl" ]; then
+    echo "Error: binary '$BIN_DIR/termctl' not found (make term builds it)" >&2
     exit 1
 fi
-cp "$BIN_DIR/termd" "$STAGING_DIR/libexec/term/termd"
-chmod 755 "$STAGING_DIR/bin/term" "$STAGING_DIR/bin/termctl" "$STAGING_DIR/bin/termbridge" "$STAGING_DIR/libexec/term/termd"
+cp "$BIN_DIR/termctl" "$STAGING_DIR/bin/termctl"
+for helper_bin in termd term-bridge; do
+    if [ ! -f "$BIN_DIR/$helper_bin" ]; then
+        echo "Error: binary '$BIN_DIR/$helper_bin' not found (make term builds it)" >&2
+        exit 1
+    fi
+    cp "$BIN_DIR/$helper_bin" "$STAGING_DIR/libexec/term/$helper_bin"
+done
+chmod 755 "$STAGING_DIR/bin/term" "$STAGING_DIR/bin/termctl" "$STAGING_DIR/libexec/term/termd" "$STAGING_DIR/libexec/term/term-bridge"
 for helper in term-core term-holder term-history; do
     ln -f "$STAGING_DIR/libexec/term/termd" "$STAGING_DIR/libexec/term/$helper"
 done

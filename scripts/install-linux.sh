@@ -55,7 +55,7 @@ done
 
 if [ "$UNINSTALL" = true ]; then
     echo "Uninstalling Term from ${DESTDIR}${PREFIX}..."
-    rm -f "${DESTDIR}${PREFIX}/bin/term" "${DESTDIR}${PREFIX}/bin/termd" "${DESTDIR}${PREFIX}/bin/termctl" "${DESTDIR}${PREFIX}/bin/termbridge"
+    rm -f "${DESTDIR}${PREFIX}/bin/term" "${DESTDIR}${PREFIX}/bin/termd" "${DESTDIR}${PREFIX}/bin/termctl" "${DESTDIR}${PREFIX}/bin/termbridge" "${DESTDIR}${PREFIX}/bin/term-bridge"
     rm -f "${DESTDIR}${PREFIX}/bin/term-core" "${DESTDIR}${PREFIX}/bin/term-holder" "${DESTDIR}${PREFIX}/bin/term-history"
     rm -rf "${DESTDIR}${PREFIX}/libexec/term"
     rm -f "${DESTDIR}${PREFIX}/share/applications/term.desktop"
@@ -129,29 +129,29 @@ fi
 
 echo "Installing Term to ${DESTDIR}${PREFIX}..."
 
-# 1. User-facing binaries in bin/ and internal helpers (termd + tier hard links)
-#    in libexec/term/ so termd stays off $PATH (src/features/session_runtime/spawn.odin).
+# 1. User-facing binaries in bin/ and internal helpers (termd + tier hard links + term-bridge)
+#    in libexec/term/ so internal helpers stay off $PATH (src/features/session_runtime/spawn.odin).
 BIN_DIR="$(dirname "$BIN_SRC")"
 install -d "${DESTDIR}${PREFIX}/bin"
 install -d "${DESTDIR}${PREFIX}/libexec/term"
 install -m 755 "$BIN_SRC" "${DESTDIR}${PREFIX}/bin/term"
-for bin in termctl termbridge; do
-    if [ ! -f "$BIN_DIR/$bin" ]; then
-        echo "Error: $bin binary not found in $BIN_DIR" >&2
-        exit 1
-    fi
-    install -m 755 "$BIN_DIR/$bin" "${DESTDIR}${PREFIX}/bin/$bin"
-done
-TERMD_SRC=""
-if [ -f "$SRC_DIR/libexec/term/termd" ]; then
-    TERMD_SRC="$SRC_DIR/libexec/term/termd"
-elif [ -f "$BIN_DIR/termd" ]; then
-    TERMD_SRC="$BIN_DIR/termd"
-else
-    echo "Error: termd helper not found in $SRC_DIR/libexec/term or $BIN_DIR" >&2
+if [ ! -f "$BIN_DIR/termctl" ]; then
+    echo "Error: termctl binary not found in $BIN_DIR" >&2
     exit 1
 fi
-install -m 755 "$TERMD_SRC" "${DESTDIR}${PREFIX}/libexec/term/termd"
+install -m 755 "$BIN_DIR/termctl" "${DESTDIR}${PREFIX}/bin/termctl"
+for helper_bin in termd term-bridge; do
+    HELPER_SRC=""
+    if [ -f "$SRC_DIR/libexec/term/$helper_bin" ]; then
+        HELPER_SRC="$SRC_DIR/libexec/term/$helper_bin"
+    elif [ -f "$BIN_DIR/$helper_bin" ]; then
+        HELPER_SRC="$BIN_DIR/$helper_bin"
+    else
+        echo "Error: $helper_bin helper not found in $SRC_DIR/libexec/term or $BIN_DIR" >&2
+        exit 1
+    fi
+    install -m 755 "$HELPER_SRC" "${DESTDIR}${PREFIX}/libexec/term/$helper_bin"
+done
 for helper in term-core term-holder term-history; do
     ln -f "${DESTDIR}${PREFIX}/libexec/term/termd" "${DESTDIR}${PREFIX}/libexec/term/$helper"
 done

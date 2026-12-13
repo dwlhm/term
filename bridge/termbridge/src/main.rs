@@ -1,40 +1,24 @@
-//! termbridge: Term's one binary that talks across machines (docs/SPEC.md §4;
-//! spec doc "Term core Spec v0", tab "termbridge riset"). It gives this node
-//! an identity, pairs with peers so no one in the middle can stand in, and
-//! carries many session links both ways over the single byte pipe of an
-//! adapter (ssh, docker exec, ...). Each inbound stream is served by
-//! `termd bridge-stream <name>`, which keeps the policy.
-//!
-//! Built so far: the node's identity and its peers' pins (slice R5), and
-//! links: `link` runs the adapter, `accept` is what the adapter reaches
-//! (slice R6), and pairing: `pair` runs the adapter, `pair-wait` waits in
-//! the target's own terminal, `pair-accept` (what the adapter runs) joins
-//! the two (slice R7), `adapter test`, which checks a command can carry a
-//! link (slice R8), and `ls`, `status`, `unlink` through each link's control
-//! socket; a pin removed or replaced ends the live link to it (slice R9).
+//! term-bridge: Term's internal peer bridge helper (docs/PEER_SPEC.md).
+//! Not a user-facing CLI (off $PATH; lives in Helpers/ or libexec/term/).
+//! Users manage peers through `termctl peer`.
 
+use std::fs::File;
 use std::io::Write;
+use std::os::fd::OwnedFd;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
-use termbridge_auth::{fingerprint, key_text, parse_key_text, public_key};
+use termbridge_auth::{Pin, Role, Trust, fingerprint, key_text, parse_key_text, public_key};
 
 mod adapter;
 mod ctl;
 mod exit;
 mod link;
 mod name;
-mod pairing;
-mod probe;
 mod session;
 mod store;
-mod tty;
-
-use std::fs::File;
-use std::os::fd::OwnedFd;
-use std::path::PathBuf;
 
 use store::Store;
-use termbridge_auth::{Pin, Role, Trust};
 
 /// The version every Term binary prints (`Term <version>`), from make's
 /// TERM_VERSION (scripts/resolve_version.py); a build outside make says so.
@@ -43,35 +27,22 @@ const VERSION: &str = match option_env!("TERM_VERSION") {
     None => "0.0.0-dev",
 };
 
-const USAGE: &str = "usage: termbridge <id|peer|link|accept|ls|status|unlink|pair|unpair|pair-wait|pair-accept|adapter> … (termbridge --help)";
-const PEER_USAGE: &str = "usage: termbridge peer add <name> <x25519:key> [--replace] | peer ls [--json] | peer rm <name>";
-const HELP: &str = "termbridge — Term's peer link (identity, pairing, one pipe for many streams)
+const USAGE: &str = "usage: term-bridge <id|peer|link|accept|ls|status|unlink> … (internal helper; use termctl peer)";
+const PEER_USAGE: &str = "usage: term-bridge peer add <name> <x25519:key> [--replace] | peer ls [--json] | peer rm <name>";
+const HELP: &str =
+    "term-bridge — Term's internal peer bridge helper (use `termctl peer` for CLI commands)
 
-  termbridge id [--json]                               this node's public key and fingerprint
-  termbridge peer add <name> <x25519:key> [--replace]  pin a peer's key (from its termbridge id)
-  termbridge peer ls [--json]                          pinned peers
-  termbridge peer rm <name>                            forget a peer's pin (and end a live link to it)
-  termbridge link <name> -- <adapter cmd...>           link to a pinned peer through an adapter
-  termbridge accept [--peer <name>]                    the other end, on stdin/stdout (what the adapter runs)
-  termbridge ls [--json]                               the live links in this session dir
-  termbridge status [<name>] [--json]                  one live link (every one without a name)
-  termbridge unlink <name>                             end a live link in order (as SIGTERM to it does)
-  termbridge pair <name> [--replace] [--timeout <s>] -- <adapter cmd...>
-                                                       pin a peer after both humans compare a code
-  termbridge pair-wait <name> [--replace] [--timeout <s>]
-                                                       on the peer, in its own terminal: wait for that pairing
-  termbridge pair-accept <name>                        what the adapter runs on the peer for pair
-  termbridge unpair <name>                             forget a paired peer (peer rm)
-  termbridge adapter test [--timeout <s>] -- <adapter cmd...>
-                                                       whether a command can carry a link (no keys, no core)
-  termbridge --version                                 print the version
+  term-bridge id [--json]                               this node's public key and fingerprint
+  term-bridge peer add <name> <x25519:key> [--replace]  pin a peer's key
+  term-bridge peer ls [--json]                          pinned peers
+  term-bridge peer rm <name>                            forget a peer's pin (and end a live link)
+  term-bridge link <name> -- <adapter cmd...>           link to a pinned peer through an adapter
+  term-bridge accept [--peer <name>]                    the other end, on stdin/stdout
+  term-bridge ls [--json]                               live links in this session dir
+  term-bridge status [<name>] [--json]                  one live link (all without a name)
+  term-bridge unlink <name>                             end a live link cleanly
+  term-bridge --version                                 print the version
 
-Keys live in $XDG_CONFIG_HOME/term/bridge (0600; a file others may read or change is refused).
-A link shows the peer as $TERM_SESSION_DIR/peers/<name>.sock (termctl --peer <name>); each stream
-the peer opens is served by termd bridge-stream <name> under grants/<name>.lua.
-Pairing (Matrix m.sas.v1): both humans see a code on their own terminals and say whether the two match;
-only then is each side's key pinned (120 s unless --timeout). adapter test checks a command the way a
-link uses it: nothing on its stdout but termbridge's bytes, the preamble, a PING answered, a clean exit.
 Exit codes: 0 ok · 1 error · 2 bad arguments";
 
 fn main() -> ExitCode {
@@ -103,16 +74,11 @@ fn run(
         Some("peer") => with_store(store, err, |s, err| peer(s, rest, out, err)),
         Some("link") => with_store(store, err, |s, err| link_verb(s, rest, err)),
         Some("accept") => with_store(store, err, |s, err| accept_verb(s, rest, err)),
-        Some("pair") => with_store(store, err, |s, err| pair_verb(s, rest, out, err)),
-        Some("pair-wait") => with_store(store, err, |s, err| pair_wait_verb(s, rest, out, err)),
-        Some("pair-accept") => with_store(store, err, |s, err| pair_accept_verb(s, rest, err)),
-        Some("unpair") => with_store(store, err, |s, err| peer_rm(s, rest, out, err)),
-        Some("adapter") => adapter_verb(rest, out, err),
         Some("ls") => ls_verb(rest, out, err),
         Some("status") => status_verb(rest, out, err),
         Some("unlink") => unlink_verb(rest, out, err),
         Some(verb) => {
-            let _ = writeln!(err, "termbridge: unknown verb {verb:?}\n{USAGE}");
+            let _ = writeln!(err, "term-bridge: unknown verb {verb:?}\n{USAGE}");
             exit::USAGE
         }
         None => {
@@ -308,14 +274,16 @@ fn peer_rm(s: &Store, args: &[String], out: &mut dyn Write, err: &mut dyn Write)
     }
 }
 
-/// The termd helper beside this binary (bin/), in Contents/Helpers/, or in
-/// libexec/term/ / libexec/, else fallback to PATH.
+/// The termd helper beside this binary (bin/ or libexec/term/), in
+/// Contents/MacOS/ (from Contents/Helpers/term-bridge), in Contents/Helpers/,
+/// or in libexec/term/ / libexec/, else fallback to PATH.
 fn termd_path() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
         let real = std::fs::canonicalize(&exe).unwrap_or(exe);
         if let Some(dir) = real.parent() {
             let candidates = [
                 dir.join("termd"),
+                dir.join("../MacOS/termd"),
                 dir.join("../Helpers/termd"),
                 dir.join("../libexec/term/termd"),
                 dir.join("../libexec/termd"),
@@ -388,7 +356,6 @@ fn link_verb(s: &Store, args: &[String], err: &mut dyn Write) -> u8 {
         session,
         termd: termd_path(),
         lock: Some(lock),
-        peer_preamble: None,
         still_pinned: pinned_check(s),
     };
     let end = link::run(
@@ -427,28 +394,6 @@ fn accept_verb(s: &Store, args: &[String], err: &mut dyn Write) -> u8 {
         (Ok(i), Ok(o)) => (i, o),
         (Err(e), _) | (_, Err(e)) => return fail(err, format!("stdin/stdout: {e}")),
     };
-    // The dialer speaks first; this side answers in the mode it asked for.
-    let deadline = std::time::Instant::now() + link::HANDSHAKE_TIMEOUT;
-    let mut pipe_in = pipe_in;
-    let (mode, peer) = match probe::read_preamble(&mut pipe_in, deadline) {
-        Ok(x) => x,
-        Err(e) => return fail(err, e),
-    };
-    match mode {
-        termbridge_auth::Mode::Probe => {
-            return match probe::answer(peer.rest, pipe_in, pipe_out, deadline) {
-                Ok(()) => exit::OK,
-                Err(e) => fail(err, format!("probe: {e}")),
-            };
-        }
-        termbridge_auth::Mode::Pair => {
-            return fail(
-                err,
-                "a pairing goes to termbridge pair-accept <name>, not accept".into(),
-            );
-        }
-        termbridge_auth::Mode::Link => {}
-    }
     let (identity, _) = match s.identity() {
         Ok(x) => x,
         Err(e) => return fail(err, e.to_string()),
@@ -497,309 +442,9 @@ fn accept_verb(s: &Store, args: &[String], err: &mut dyn Write) -> u8 {
         session,
         termd: termd_path(),
         lock,
-        peer_preamble: Some(peer),
         still_pinned: pinned_check(s),
     };
     link_exit(link::run(setup, pipe_in, pipe_out, err))
-}
-
-/// A pairing's options: name, --replace, --timeout, and what follows `--`.
-struct PairArgs<'a> {
-    name: &'a str,
-    replace: bool,
-    timeout: std::time::Duration,
-    adapter: &'a [String],
-}
-
-fn pair_args<'a>(args: &'a [String], err: &mut dyn Write, usage: &str) -> Option<PairArgs<'a>> {
-    let bad = |err: &mut dyn Write| {
-        let _ = writeln!(err, "{usage}");
-        None
-    };
-    let (name, mut rest) = match args.split_first() {
-        Some((n, r)) => (n, r),
-        None => return bad(err),
-    };
-    let name = checked_name(name, err)?;
-    let mut a = PairArgs {
-        name,
-        replace: false,
-        timeout: pairing::PAIR_TIMEOUT,
-        adapter: &[],
-    };
-    while let Some((f, r)) = rest.split_first() {
-        match f.as_str() {
-            "--replace" => {
-                a.replace = true;
-                rest = r;
-            }
-            "--timeout" => match r
-                .split_first()
-                .and_then(|(v, r)| v.parse::<u64>().ok().filter(|s| *s > 0).map(|s| (s, r)))
-            {
-                Some((secs, r)) => {
-                    a.timeout = std::time::Duration::from_secs(secs);
-                    rest = r;
-                }
-                None => return bad(err),
-            },
-            "--" => {
-                a.adapter = r;
-                return Some(a);
-            }
-            _ => return bad(err),
-        }
-    }
-    Some(a)
-}
-
-/// Pins key as name after a verified pairing, and says so.
-fn pin_paired(
-    s: &Store,
-    name: &str,
-    key: [u8; termbridge_auth::KEY_LEN],
-    replace: bool,
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-) -> u8 {
-    match s.add_pin(name, key, replace) {
-        Ok(changed) => {
-            let _ = writeln!(out, "pinned {name} {}", termbridge_auth::fingerprint(&key));
-            if changed {
-                end_live_link(name, out, err)
-            } else {
-                exit::OK
-            }
-        }
-        Err(e) => {
-            let _ = writeln!(
-                err,
-                "termbridge: the pairing checked, but the pin was not written: {e}"
-            );
-            exit::ERROR
-        }
-    }
-}
-
-/// A name may be paired only when it is not pinned yet, or with --replace.
-fn may_pair(s: &Store, name: &str, replace: bool) -> Result<(), String> {
-    match s.pin(name) {
-        Ok(Some(_)) if !replace => Err(format!(
-            "{name} is pinned already (--replace pins the key this pairing checks)"
-        )),
-        Ok(_) => Ok(()),
-        Err(e) => Err(e.to_string()),
-    }
-}
-
-/// `termbridge pair <name> [--replace] [--timeout <s>] -- <adapter cmd...>`.
-fn pair_verb(s: &Store, args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
-    const USAGE: &str =
-        "usage: termbridge pair <name> [--replace] [--timeout <seconds>] -- <adapter cmd...>";
-    let Some(a) = pair_args(args, err, USAGE) else {
-        return exit::USAGE;
-    };
-    if a.adapter.is_empty() {
-        let _ = writeln!(err, "{USAGE}");
-        return exit::USAGE;
-    }
-    let deadline = std::time::Instant::now() + a.timeout;
-    let fail = |err: &mut dyn Write, why: String| {
-        let _ = writeln!(err, "termbridge pair {}: {why}", a.name);
-        exit::ERROR
-    };
-    if let Err(e) = may_pair(s, a.name, a.replace) {
-        return fail(err, e);
-    }
-    let (identity, _) = match s.identity() {
-        Ok(x) => x,
-        Err(e) => return fail(err, e.to_string()),
-    };
-    let (adapter, to_peer, from_peer) = match adapter::spawn(a.adapter) {
-        Ok(x) => x,
-        Err(e) => {
-            return fail(
-                err,
-                format!("cannot run the adapter {:?}: {e}", a.adapter[0]),
-            );
-        }
-    };
-    let mut wire = pairing::Wire {
-        from_peer: File::from(OwnedFd::from(from_peer)),
-        to_peer: File::from(OwnedFd::from(to_peer)),
-    };
-    let r = pairing::run(Role::Dialer, &identity, a.name, &mut wire, deadline);
-    if r.is_ok() {
-        pairing::finish(wire, deadline);
-    } else {
-        drop(wire);
-    }
-    adapter.stop();
-    match r {
-        Ok(key) => pin_paired(s, a.name, key, a.replace, out, err),
-        Err(e) => fail(err, e),
-    }
-}
-
-/// `termbridge pair-wait <name> [--replace] [--timeout <s>]`: waits for one
-/// `pair-accept <name>` to join, then pairs on this terminal.
-fn pair_wait_verb(s: &Store, args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
-    const USAGE: &str = "usage: termbridge pair-wait <name> [--replace] [--timeout <seconds>]";
-    let Some(a) = pair_args(args, err, USAGE) else {
-        return exit::USAGE;
-    };
-    if !a.adapter.is_empty() {
-        let _ = writeln!(err, "{USAGE}");
-        return exit::USAGE;
-    }
-    let deadline = std::time::Instant::now() + a.timeout;
-    let fail = |err: &mut dyn Write, why: String| {
-        let _ = writeln!(err, "termbridge pair-wait {}: {why}", a.name);
-        exit::ERROR
-    };
-    if let Err(e) = may_pair(s, a.name, a.replace) {
-        return fail(err, e);
-    }
-    let (identity, _) = match s.identity() {
-        Ok(x) => x,
-        Err(e) => return fail(err, e.to_string()),
-    };
-    let dir = match s.dir() {
-        Ok(d) => d.to_path_buf(),
-        Err(e) => return fail(err, e.to_string()),
-    };
-    let socket = match session::lock_at(&dir, &format!("pair-{}", a.name)).and_then(|l| l.bind()) {
-        Ok(sock) => sock,
-        Err(e) => return fail(err, e.to_string()),
-    };
-    let _ = tty::say(&format!(
-        "waiting {} s for {} to pair (there: termbridge pair <this node's name> -- <adapter running termbridge pair-accept {}>)\n",
-        a.timeout.as_secs(),
-        a.name,
-        a.name
-    ));
-    let conn = loop {
-        match socket.listener.accept() {
-            Ok((c, _)) => break c,
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                if std::time::Instant::now() >= deadline {
-                    return fail(err, "nobody came to pair in time".into());
-                }
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
-            Err(e) => return fail(err, e.to_string()),
-        }
-    };
-    if let Err(e) = conn.set_nonblocking(false) {
-        return fail(err, e.to_string());
-    }
-    let wire = conn.try_clone().map(|w| pairing::Wire {
-        from_peer: File::from(OwnedFd::from(conn)),
-        to_peer: File::from(OwnedFd::from(w)),
-    });
-    let mut wire = match wire {
-        Ok(w) => w,
-        Err(e) => return fail(err, e.to_string()),
-    };
-    let r = pairing::run(Role::Acceptor, &identity, a.name, &mut wire, deadline);
-    drop(wire);
-    drop(socket);
-    match r {
-        Ok(key) => pin_paired(s, a.name, key, a.replace, out, err),
-        Err(e) => fail(err, e),
-    }
-}
-
-/// `termbridge pair-accept <name>`: carries this process's stdin and stdout
-/// to the `pair-wait <name>` waiting on this machine, and nothing else.
-fn pair_accept_verb(s: &Store, args: &[String], err: &mut dyn Write) -> u8 {
-    let [name] = args else {
-        let _ = writeln!(err, "usage: termbridge pair-accept <name>");
-        return exit::USAGE;
-    };
-    let Some(name) = checked_name(name, err) else {
-        return exit::USAGE;
-    };
-    let fail = |err: &mut dyn Write, why: String| {
-        let _ = writeln!(err, "termbridge pair-accept {name}: {why}");
-        exit::ERROR
-    };
-    let dir = match s.dir() {
-        Ok(d) => d.to_path_buf(),
-        Err(e) => return fail(err, e.to_string()),
-    };
-    let path = dir.join(format!("pair-{name}.sock"));
-    let sock = match std::os::unix::net::UnixStream::connect(&path) {
-        Ok(c) => c,
-        Err(e) => {
-            return fail(
-                err,
-                format!(
-                    "no termbridge pair-wait {name} is waiting here ({e}): run it in a terminal on this machine, or pin with termbridge peer add"
-                ),
-            );
-        }
-    };
-    let stdin = match rustix::io::dup(std::io::stdin()) {
-        Ok(fd) => File::from(fd),
-        Err(e) => return fail(err, e.to_string()),
-    };
-    let stdout = match rustix::io::dup(std::io::stdout()) {
-        Ok(fd) => File::from(fd),
-        Err(e) => return fail(err, e.to_string()),
-    };
-    match relay(stdin, stdout, sock) {
-        Ok(()) => exit::OK,
-        Err(e) => fail(err, e),
-    }
-}
-
-/// Copies input to sock and sock to output until sock ends.
-fn relay(
-    mut input: File,
-    mut output: File,
-    mut sock: std::os::unix::net::UnixStream,
-) -> Result<(), String> {
-    use rustix::event::{PollFd, PollFlags, poll};
-    use std::io::Read;
-    let mut buf = vec![0u8; 64 * 1024];
-    let mut input_open = true;
-    loop {
-        let (in_ready, sock_ready) = {
-            let mut fds = vec![PollFd::new(&sock, PollFlags::IN)];
-            if input_open {
-                fds.push(PollFd::new(&input, PollFlags::IN));
-            }
-            match poll(&mut fds, None) {
-                Ok(_) => {}
-                Err(rustix::io::Errno::INTR) => continue,
-                Err(e) => return Err(format!("poll: {e}")),
-            }
-            let sock_ready = !fds[0].revents().is_empty();
-            let in_ready = input_open && !fds[1].revents().is_empty();
-            (in_ready, sock_ready)
-        };
-        if sock_ready {
-            let n = sock.read(&mut buf).map_err(|e| format!("pair-wait: {e}"))?;
-            if n == 0 {
-                return Ok(());
-            }
-            output
-                .write_all(&buf[..n])
-                .and_then(|()| output.flush())
-                .map_err(|e| format!("stdout: {e}"))?;
-        }
-        if in_ready {
-            let n = input.read(&mut buf).map_err(|e| format!("stdin: {e}"))?;
-            if n == 0 {
-                input_open = false;
-                let _ = sock.shutdown(std::net::Shutdown::Write);
-            } else {
-                sock.write_all(&buf[..n])
-                    .map_err(|e| format!("pair-wait: {e}"))?;
-            }
-        }
-    }
 }
 
 /// Reads the store again: whether name is still pinned to key.
@@ -1020,48 +665,6 @@ fn unlink_verb(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 
     }
 }
 
-/// `termbridge adapter test [--timeout <s>] -- <adapter cmd...>`.
-fn adapter_verb(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
-    const USAGE: &str = "usage: termbridge adapter test [--timeout <seconds>] -- <adapter cmd...>";
-    let usage = |err: &mut dyn Write| {
-        let _ = writeln!(err, "{USAGE}");
-        exit::USAGE
-    };
-    let Some((verb, mut rest)) = args.split_first() else {
-        return usage(err);
-    };
-    if verb != "test" {
-        return usage(err);
-    }
-    let mut step = probe::STEP_TIMEOUT;
-    if let Some((f, r)) = rest.split_first()
-        && f == "--timeout"
-    {
-        match r
-            .split_first()
-            .and_then(|(v, r)| v.parse::<u64>().ok().filter(|s| *s > 0).map(|s| (s, r)))
-        {
-            Some((secs, r)) => {
-                step = std::time::Duration::from_secs(secs);
-                rest = r;
-            }
-            None => return usage(err),
-        }
-    }
-    let cmd = match rest.split_first() {
-        Some((dash, cmd)) if dash == "--" && !cmd.is_empty() => cmd,
-        _ => return usage(err),
-    };
-    match probe::test(cmd, step, out) {
-        Ok(true) => exit::OK,
-        Ok(false) => exit::ERROR,
-        Err(e) => {
-            let _ = writeln!(err, "termbridge adapter test: {e}");
-            exit::ERROR
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1089,46 +692,20 @@ mod tests {
     fn help_lists_the_verbs_built() {
         let (code, out, _) = call(&["--help"]);
         assert_eq!(code, exit::OK);
-        for v in ["termbridge id", "peer add", "peer ls", "peer rm"] {
+        for v in ["term-bridge id", "peer add", "peer ls", "peer rm"] {
             assert!(out.contains(v), "{v}: {out}");
+        }
+        for retired in ["pair-wait", "pair-accept", "unpair", "adapter test"] {
+            assert!(!out.contains(retired), "{retired} should be retired: {out}");
         }
     }
 
     #[test]
-    fn pairing_options_parse_and_bad_ones_are_usage_errors() {
-        let args = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<String>>();
-        let mut err = Vec::new();
-        let a = args(&[
-            "laptop",
-            "--replace",
-            "--timeout",
-            "30",
-            "--",
-            "ssh",
-            "host",
-        ]);
-        let p = pair_args(&a, &mut err, "usage").unwrap();
-        assert_eq!(
-            (p.name, p.replace, p.timeout.as_secs()),
-            ("laptop", true, 30)
-        );
-        assert_eq!(p.adapter, ["ssh", "host"]);
-        let a = args(&["laptop"]);
-        let p = pair_args(&a, &mut err, "usage").unwrap();
-        assert_eq!(
-            (p.replace, p.timeout, p.adapter.len()),
-            (false, pairing::PAIR_TIMEOUT, 0)
-        );
-        for bad in [
-            &["laptop", "--timeout"][..],
-            &["laptop", "--timeout", "0"],
-            &["laptop", "--nope"],
-            &["a/b"],
-        ] {
-            assert!(
-                pair_args(&args(bad), &mut err, "usage").is_none(),
-                "{bad:?}"
-            );
+    fn retired_verbs_are_usage_errors() {
+        for v in ["pair", "pair-wait", "pair-accept", "unpair", "adapter"] {
+            let (code, _, err) = call(&[v]);
+            assert_eq!(code, exit::USAGE, "{v}: {err}");
+            assert!(err.contains("unknown verb"), "{v}: {err}");
         }
     }
 
@@ -1136,7 +713,7 @@ mod tests {
     fn no_verb_or_an_unknown_one_is_a_usage_error() {
         let (code, _, err) = call(&[]);
         assert_eq!(code, exit::USAGE);
-        assert!(err.starts_with("usage: termbridge"), "{err}");
+        assert!(err.starts_with("usage: term-bridge"), "{err}");
         let (code, _, err) = call(&["frobnicate"]);
         assert_eq!(code, exit::USAGE);
         assert!(err.contains("unknown verb \"frobnicate\""), "{err}");

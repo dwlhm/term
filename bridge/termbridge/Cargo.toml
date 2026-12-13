@@ -1,11 +1,15 @@
 [package]
 name = "termbridge"
 version = "0.0.0"
-description = "Term's peer link: node identity, anti-MITM pairing, and a stream mux over one adapter pipe"
+description = "Term's internal peer bridge helper: node identity, Noise XX auth, and bidirectional stream mux"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
+
+[[bin]]
+name = "term-bridge"
+path = "src/main.rs"
 
 [dependencies]
 termbridge-auth = { path = "../auth" }

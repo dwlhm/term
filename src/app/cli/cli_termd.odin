@@ -5,9 +5,6 @@ package cli
 
 import "core:encoding/json"
 import "core:fmt"
-import "core:os"
-import "core:path/filepath"
-import "core:strings"
 import "core:time"
 import api "../../features/session_api"
 import proto "../../../packages/session_wire"
@@ -123,17 +120,7 @@ app_cli_grant :: proc(args: []string) -> int {
 
 @(private = "package")
 _count_peer_bridges :: proc(session_dir: string) -> int {
-	peers_dir, jerr := filepath.join({session_dir, "peers"}, context.temp_allocator)
-	if jerr != nil || !os.exists(peers_dir) do return 0
-	entries, err := os.read_all_directory_by_path(peers_dir, context.temp_allocator)
-	if err != nil do return 0
-	count := 0
-	for e in entries {
-		if e.type != .Directory && strings.has_suffix(e.name, ".sock") {
-			count += 1
-		}
-	}
-	return count
+	return peer_count_live_bridges(session_dir)
 }
 
 @(private = "package")

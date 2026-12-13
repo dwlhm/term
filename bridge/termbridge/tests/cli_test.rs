@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-const BIN: &str = env!("CARGO_BIN_EXE_termbridge");
+const BIN: &str = env!("CARGO_BIN_EXE_term-bridge");
 const EXIT_ERROR: i32 = 1;
 const EXIT_USAGE: i32 = 2;
 

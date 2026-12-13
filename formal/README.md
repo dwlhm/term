@@ -71,27 +71,20 @@ core's order. What it does not cover: more than two outputs, a read that
 scrolls the session (`reading`; the core runs `waits_due` in the round a
 read ends), and more than one wait at a time.
 
-## `termbridge/`: the pairing SAS (exact expectimax)
+## `termbridge/`: `termctl peer` & `term-bridge` policy (z3)
 
-`make formal-termbridge` (Python only) computes the best probability with
-which a man in the middle makes the two SAS values match, over every order
-in which it can deliver the messages of its two channels and every value it
-can pick from what it has seen. The protocol is decision 3 of the spec doc's
-"termbridge riset" tab: Matrix `m.sas.v1` (spec v1.19, "Short Authentication
-String (SAS) verification") inside a Noise XX channel. Bob, the acceptor,
-commits to his key before Alice sends hers, and opens it after; the SAS is
-derived from both keys and the Noise handshake hash.
+`make formal-termbridge` (also run by `make formal`; needs `z3` on `PATH`)
+checks the security and lifecycle invariants of `src/app/cli/cli_peer.odin` and
+the internal `term-bridge` key store (`docs/PEER_SPEC.md`):
 
-| Check | Property | Mutant that must break it (attacker wins with 1) |
+| Check | Property | Mutants that must break it (`sat`) |
 |---|---|---|
-| S1 | the best attacker wins with 2^-k, one guess per run (the spec: "if we verify n bits, then an attacker has a 1 in 2^n chance") | `handshake_only` (SAS from the Noise handshake hash alone), `no_commit` (Bob sends his key without committing first), `early_key` (Bob sends his key before he has Alice's) |
-
-What it does not cover: it is a model of the protocol, not of code (the Rust
-code comes later). The commitment is ideal (hiding and binding), ECDH + HKDF
-on a fresh key is modelled as `K_A xor K_B xor g(h)`, and `make` runs k = 2
-bits; k = 3 gives 1/8 and the same mutants too, but takes about 4 CPU
-minutes. A review by a cryptographer, or a symbolic proof (Tamarin,
-ProVerif), is still open.
+| P1 | Owner-only local: peer mutations require `caller_uid == owner_uid` and `!via_peer` | `no-uid-check`, `allow-via-peer` |
+| P2a/P2b | Default-deny & OS auth asymmetry on `peer add` (`allow` requires OS auth + safe store; pin-only needs no auth and writes no grant) | `allow-without-auth`, `unsafe-store-write`, `pin-only-writes-grant` |
+| P3 | Atomicity / rollback on `peer add <file.lua>` when grant write fails after pin write | `no-rollback` |
+| P4a/P4b | Instant `peer revoke` (no auth, clears grant + active clients, keeps pin) vs `peer rm` (no auth, clears pin + grant + live bridge + active clients) | `revoke-needs-auth`, `revoke-deletes-pin`, `revoke-keeps-grant`, `revoke-keeps-clients`, `rm-needs-auth`, `rm-keeps-pin`, `rm-keeps-grant`, `rm-keeps-bridge` |
+| P5 | StrictModes `0600` fail-closed on pin files (regular file, no symlink, `0o077 == 0`, owner UID) | `accept-symlink`, `accept-loose-perm`, `accept-other-uid` |
+| P6 | Key uniqueness (`one key = one peer`) and anti-self-pin (`new_key != own_key`) | `allow-dup-key`, `allow-self-key` |
 
 ## `session/`: confined sessions, law C1 (TLA+, TLC)
 

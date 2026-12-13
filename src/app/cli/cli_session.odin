@@ -6,10 +6,7 @@ package cli
 import "core:encoding/json"
 import "core:fmt"
 import "core:os"
-import "core:path/filepath"
-import "core:slice"
 import "core:strings"
-import "core:time"
 import api "../../features/session_api"
 import proto "../../../packages/session_wire"
 import rt "../../features/session_runtime"
@@ -70,13 +67,6 @@ Ls_Filter :: enum {
 	Grant,
 	Program,
 	All,
-}
-
-Peer_Ls_Row :: struct {
-	name:   string,
-	key:    string,
-	bridge: string,
-	grant:  string,
 }
 
 app_cli_session_ls :: proc(args: []string) -> int {
@@ -149,70 +139,15 @@ _ls_grants :: proc(as_json: bool) -> int {
 }
 
 @(private = "file")
-_peer_pins_dir :: proc() -> string {
-	base := os.get_env("XDG_CONFIG_HOME", context.temp_allocator)
-	if len(base) == 0 {
-		home := os.get_env("HOME", context.temp_allocator)
-		if len(home) == 0 do return ""
-		base = filepath.join({home, ".config"}, context.temp_allocator) or_else ""
-	}
-	if len(base) == 0 do return ""
-	return filepath.join({base, "term", "bridge", "peers"}, context.temp_allocator) or_else ""
-}
-
-@(private = "package")
-_ls_collect_peers :: proc(grants: []Grant_Entry) -> []Peer_Ls_Row {
-	dir := _peer_pins_dir()
-	if len(dir) == 0 || !os.exists(dir) do return nil
-	entries, rerr := os.read_all_directory_by_path(dir, context.temp_allocator)
-	if rerr != nil do return nil
-
-	dir_buf: [256]u8
-	ep, ep_err := rt.session_endpoint(dir_buf[:])
-	now := time.to_unix_nanoseconds(time.now())
-
-	rows := make([dynamic]Peer_Ls_Row, context.temp_allocator)
-	for e in entries {
-		if !strings.has_suffix(e.name, ".pub") do continue
-		name := e.name[:len(e.name) - len(".pub")]
-		if len(name) == 0 do continue
-		raw, _ := os.read_entire_file(e.fullpath, context.temp_allocator)
-		key := strings.trim_space(string(raw))
-
-		bridge := "inactive"
-		if ep_err.kind == .None {
-			sock_path, jerr := filepath.join({ep.dir, "peers", fmt.tprintf("%s.sock", name)}, context.temp_allocator)
-			if jerr == nil && os.exists(sock_path) do bridge = "active"
-		}
-
-		gstatus := "deny-all"
-		for g in grants {
-			if g.name != name do continue
-			if len(g.err) > 0 {
-				gstatus = "error"
-			} else if g.expires_at > 0 && g.expires_at <= now {
-				gstatus = "expired"
-			} else {
-				gstatus = "active"
-			}
-			break
-		}
-		append(&rows, Peer_Ls_Row{name = name, key = key, bridge = bridge, grant = gstatus})
-	}
-	slice.sort_by(rows[:], proc(a, b: Peer_Ls_Row) -> bool { return a.name < b.name })
-	return rows[:]
-}
-
-@(private = "file")
 _ls_peers :: proc(as_json: bool) -> int {
 	grants := grant_list()
-	peers := _ls_collect_peers(grants)
+	peers, has_err := peer_collect_list(grants)
 	if as_json {
 		fmt.println(_peers_json_text(peers))
 	} else {
 		_print_peers_table(peers)
 	}
-	return EXIT_OK
+	return EXIT_ERROR if has_err else EXIT_OK
 }
 
 @(private = "package")
@@ -223,11 +158,15 @@ _peers_json_text :: proc(peers: []Peer_Ls_Row) -> string {
 	return string(bytes)
 }
 
-@(private = "file")
+@(private = "package")
 _print_peers_table :: proc(peers: []Peer_Ls_Row) {
 	fmt.printfln("%-16s %-10s %-10s %s", "PEER", "BRIDGE", "GRANT", "KEY")
 	for p in peers {
-		fmt.printfln("%-16s %-10s %-10s %s", p.name, p.bridge, p.grant, p.key)
+		if len(p.error) > 0 {
+			fmt.printfln("%-16s %-10s %-10s error: %s", p.name, p.bridge, p.grant, p.error)
+		} else {
+			fmt.printfln("%-16s %-10s %-10s %s", p.name, p.bridge, p.grant, p.key)
+		}
 	}
 }
 
@@ -237,7 +176,7 @@ _ls_all :: proc(as_json: bool) -> int {
 	if code != EXIT_OK do return code
 	grants := grant_list()
 	clients := _ls_fetch_clients()
-	peers := _ls_collect_peers(grants)
+	peers, _ := peer_collect_list(grants)
 	if as_json {
 		fmt.printfln(
 			"{{\"sessions\":%s,\"peers\":%s,\"grants\":%s,\"programs\":%s}}",

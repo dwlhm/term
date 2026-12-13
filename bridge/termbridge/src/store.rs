@@ -80,14 +80,6 @@ impl Store {
         Store { bridge }
     }
 
-    /// The bridge dir, made (0700) if absent and checked: where pairing's
-    /// rendezvous socket lives, beside the keys, so `pair-accept` under ssh
-    /// finds `pair-wait` in a terminal whatever their TMPDIRs.
-    pub fn dir(&self) -> Result<&Path, StoreError> {
-        ensure_dir(&self.bridge)?;
-        Ok(&self.bridge)
-    }
-
     fn peers(&self) -> PathBuf {
         self.bridge.join(PEERS_DIR)
     }
@@ -109,7 +101,7 @@ impl Store {
             .map_err(|e| StoreError(format!("the OS gave no random bytes: {e}")))?;
         let text = format!(
             "{IDENTITY_HEADER}{IDENTITY_PREFIX}{}\n",
-            termbridge_auth::sas::b64(&private)
+            termbridge_auth::b64(&private)
         );
         match write_new(&path, text.as_bytes()) {
             Ok(()) => Ok((private, true)),
@@ -280,7 +272,7 @@ fn read_key_file(path: &Path) -> Result<Option<String>, StoreError> {
 }
 
 fn parse_identity(path: &Path, text: &str) -> Result<[u8; KEY_LEN], StoreError> {
-    use termbridge_auth::sas::b64;
+    use termbridge_auth::b64;
     let mut keys = text
         .lines()
         .filter(|l| !l.starts_with('#') && !l.trim().is_empty());

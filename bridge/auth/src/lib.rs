@@ -1,8 +1,6 @@
-//! termbridge's handshake (spec doc "Term core Spec v0", tab "termbridge
-//! riset"): the plain preamble, the length-framed records, Noise XX between
-//! two nodes, the pin check of the peer's static key, and Matrix m.sas.v1
-//! pairing inside the Noise channel ([`sas`]). It does no I/O: the
-//! binary feeds it bytes and sends what it returns.
+//! term-bridge's handshake: the plain preamble, the length-framed records,
+//! Noise XX between two nodes, and the pin check of the peer's static key.
+//! It does no I/O: the binary feeds it bytes and sends what it returns.
 //!
 //! The Noise implementation is snow (audited by Trail of Bits, tracking Noise
 //! revision 34); tests/noise_vectors.rs pins it against two reference
@@ -10,12 +8,11 @@
 //!
 //! # On the wire
 //!
-//! 1. Each side writes one line, `termbridge 1 <link|pair|probe>\n`
-//!    ([`preamble`]): the dialer at once, the acceptor once it has read the
-//!    dialer's, in the mode the dialer asked for ([`PreambleReader::feed_any`]).
-//!    A peer's first bytes that are not that line mean its stdout carries
-//!    something else (a login banner): the link ends
-//!    ([`PreambleError::NotClean`]). Version and mode must match.
+//! 1. Each side writes one line, `termbridge 1 link\n` ([`preamble`]): the
+//!    dialer at once, the acceptor once it has read the dialer's. A peer's
+//!    first bytes that are not that line mean its stdout carries something
+//!    else (a login banner): the link ends ([`PreambleError::NotClean`]).
+//!    Version and mode must match.
 //! 2. Then records: `[length u16 big-endian][one Noise message]` (Noise §13:
 //!    "applications are recommended to add a 16-bit big-endian length field
 //!    prior to each message"; decision 16).
@@ -30,9 +27,7 @@
 //! known (law R1): the dialer after the second message, before it sends the
 //! third, so an unknown acceptor never learns the dialer's identity; the
 //! acceptor after the third. A mismatch is [`AuthError::KeyMismatch`] and no
-//! [`Linked`] exists. Pairing has no pin yet: its handshake ends in
-//! [`Unverified`], which no link may use; the SAS check ([`sas`]) decides
-//! whether its key becomes a pin.
+//! [`Linked`] exists.
 //!
 //! snow does not refuse low-order X25519 points (its default resolver
 //! multiplies any 32 bytes). A peer cannot use one to pass as a pinned key:
@@ -40,8 +35,6 @@
 //! fresh ephemeral one.
 
 use std::fmt;
-
-pub mod sas;
 
 /// The one Noise protocol termbridge speaks, for links and pairing alike
 /// (decision 1): the XX pattern (both static keys sent, encrypted), X25519,
@@ -65,10 +58,6 @@ const PREAMBLE_WORD: &str = "termbridge";
 pub enum Mode {
     /// Two pinned nodes carry streams.
     Link,
-    /// Two nodes pin each other after a SAS check.
-    Pair,
-    /// `termbridge adapter test`: preambles only, no cryptography.
-    Probe,
 }
 
 impl Mode {
@@ -76,8 +65,6 @@ impl Mode {
     pub fn word(self) -> &'static str {
         match self {
             Mode::Link => "link",
-            Mode::Pair => "pair",
-            Mode::Probe => "probe",
         }
     }
 }
@@ -186,9 +173,7 @@ impl PreambleReader {
             return Err(PreambleError::Version(version.to_owned()));
         }
         let word = words.next().unwrap_or("");
-        let mode = [Mode::Link, Mode::Pair, Mode::Probe]
-            .into_iter()
-            .find(|m| m.word() == word);
+        let mode = [Mode::Link].into_iter().find(|m| m.word() == word);
         let Some(mode) = mode.filter(|_| words.next().is_none()) else {
             return Err(PreambleError::Mode(
                 text[PREAMBLE_WORD.len()..].trim().to_owned(),
@@ -250,13 +235,11 @@ pub struct Pin {
 /// What the peer's static key must be.
 #[derive(Clone, Debug)]
 pub enum Trust {
-    /// `termbridge link <name>`, `accept --peer <name>`: exactly this pin.
+    /// `term-bridge link <name>`, `accept --peer <name>`: exactly this pin.
     Pin(Pin),
     /// `accept` without `--peer`: any of these, the key naming the peer. Two
     /// pins with one key are refused when the handshake starts.
     AnyPin(Vec<Pin>),
-    /// Pairing: no pin yet; the handshake ends [`Unverified`].
-    Pair,
 }
 
 /// Why a handshake failed.
@@ -296,8 +279,14 @@ fn hex(k: &[u8]) -> String {
     k.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Standard base64 without padding.
+pub fn b64(bytes: &[u8]) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD_NO_PAD.encode(bytes)
+}
+
 /// How a static public key is written for humans and in pin files:
-/// `x25519:` and its unpadded base64 (the key ID m.sas.v1 uses too).
+/// `x25519:` and its unpadded base64.
 pub const KEY_TEXT_PREFIX: &str = "x25519:";
 
 /// The public key of a static private key (RFC 7748 X25519).
@@ -307,7 +296,7 @@ pub fn public_key(private: &[u8; KEY_LEN]) -> [u8; KEY_LEN] {
 
 /// A public key as text: `x25519:<unpadded base64>`.
 pub fn key_text(key: &[u8; KEY_LEN]) -> String {
-    format!("{KEY_TEXT_PREFIX}{}", sas::b64(key))
+    format!("{KEY_TEXT_PREFIX}{}", b64(key))
 }
 
 /// The key a `x25519:<unpadded base64>` text names, if it names one.
@@ -325,7 +314,7 @@ pub fn parse_key_text(text: &str) -> Option<[u8; KEY_LEN]> {
 /// unpadded base64 of the key's SHA-256.
 pub fn fingerprint(key: &[u8; KEY_LEN]) -> String {
     use sha2::Digest;
-    format!("SHA256:{}", sas::b64(&sha2::Sha256::digest(key)))
+    format!("SHA256:{}", b64(&sha2::Sha256::digest(key)))
 }
 
 /// Which end of the pipe this is.
@@ -354,15 +343,7 @@ pub enum Step {
     /// Send this record; more comes.
     Send(Vec<u8>),
     /// The handshake is over (and, when Some, send this record first).
-    Done(Option<Vec<u8>>, Box<Outcome>),
-}
-
-/// How a handshake ended.
-pub enum Outcome {
-    /// The peer is the pinned one: streams may run.
-    Linked(Linked),
-    /// Pairing: the peer's key is known but not checked by a human yet.
-    Unverified(Unverified),
+    Done(Option<Vec<u8>>, Box<Linked>),
 }
 
 /// A link to a pinned peer: the only thing a stream mux may be built on.
@@ -372,13 +353,6 @@ pub struct Linked {
     /// The peer's static public key.
     pub key: [u8; KEY_LEN],
     /// Noise's handshake hash h (§11.2: the channel binding).
-    pub hash: Vec<u8>,
-    pub transport: Transport,
-}
-
-/// A pairing channel: encrypted, the peer's key not yet trusted.
-pub struct Unverified {
-    pub key: [u8; KEY_LEN],
     pub hash: Vec<u8>,
     pub transport: Transport,
 }
@@ -469,23 +443,24 @@ impl Handshake {
     }
 
     /// The peer's name when its key passes the trust, or the mismatch.
-    fn check(&self, key: &[u8]) -> Result<Option<String>, AuthError> {
+    fn check(&self, key: &[u8]) -> Result<String, AuthError> {
         let key: [u8; KEY_LEN] = key
             .try_into()
             .map_err(|_| AuthError::Noise("a static key not of 32 bytes".into()))?;
         match &self.trust {
-            Trust::Pin(p) if p.key == key => Ok(Some(p.name.clone())),
+            Trust::Pin(p) if p.key == key => Ok(p.name.clone()),
             Trust::AnyPin(pins) => pins
                 .iter()
                 .find(|p| p.key == key)
-                .map(|p| Some(p.name.clone()))
+                .map(|p| p.name.clone())
                 .ok_or(AuthError::KeyMismatch(key)),
-            Trust::Pair => Ok(None),
             Trust::Pin(_) => Err(AuthError::KeyMismatch(key)),
         }
     }
 
-    fn finish(self, checked: Option<Option<String>>) -> Result<Outcome, AuthError> {
+    fn finish(self, checked: Option<String>) -> Result<Linked, AuthError> {
+        let peer =
+            checked.ok_or_else(|| AuthError::Noise("peer was not checked against a pin".into()))?;
         let key: [u8; KEY_LEN] = self
             .hs
             .get_remote_static()
@@ -495,18 +470,11 @@ impl Handshake {
         let transport = Transport {
             t: self.hs.into_transport_mode().map_err(noise)?,
         };
-        Ok(match checked.flatten() {
-            Some(peer) => Outcome::Linked(Linked {
-                peer,
-                key,
-                hash,
-                transport,
-            }),
-            None => Outcome::Unverified(Unverified {
-                key,
-                hash,
-                transport,
-            }),
+        Ok(Linked {
+            peer,
+            key,
+            hash,
+            transport,
         })
     }
 }

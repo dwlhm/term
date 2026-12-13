@@ -76,26 +76,47 @@ tier_exe :: proc(buf: []u8, argv0: string) -> string {
 	return tier_exe_of(buf, self_exe(exe_buf[:]), argv0, tier_dispatcher_registered())
 }
 
+// helper_exe resolves a named internal helper (e.g. "term-bridge") beside this
+// binary, in Contents/Helpers/, or in libexec/term/ / libexec/; "" if absent.
+helper_exe :: proc(buf: []u8, name: string) -> string {
+	exe_buf: [1024]u8
+	return helper_exe_of(buf, self_exe(exe_buf[:]), name)
+}
+
+// helper_exe_of resolves exe's symlinks, then looks for helper `name` beside
+// it (bin/<name>), in Contents/Helpers/<name>, or in libexec/term/<name> /
+// libexec/<name>.
+helper_exe_of :: proc(buf: []u8, exe, name: string) -> string {
+	exe_c_buf, real_buf: [1024]u8
+	exe_c, ok := _cstr(exe_c_buf[:], exe)
+	if !ok || exe == "" || name == "" do return ""
+	real := exe
+	if r := posix.realpath(exe_c, raw_data(real_buf[:])); r != nil do real = string(r)
+	dir := real[:max(strings.last_index_byte(real, '/'), 0)]
+	for pattern in ([?]string{"%s/%s", "%s/../Helpers/%s", "%s/../libexec/term/%s", "%s/../libexec/%s"}) {
+		cand_buf: [1024]u8
+		cand := fmt.bprintf(cand_buf[:], pattern, dir, name)
+		if cand_c, cok := _cstr(buf, cand); cok && posix.access(cand_c, {.X_OK}) == .OK do return string(cand_c)
+	}
+	return ""
+}
+
 // tier_exe_of resolves exe's symlinks, then takes the tier's helper next to
 // it (bin/term-core), in the macOS bundle (Contents/MacOS/term ->
 // Contents/Helpers/term-core), or in libexec (bin/termctl ->
 // libexec/term/term-core or libexec/term-core); without one, the resolved exe
 // itself when it dispatches tiers (self_dispatches), else "".
 tier_exe_of :: proc(buf: []u8, exe, argv0: string, self_dispatches: bool) -> string {
+	if name := tier_helper_name(argv0); name != "" {
+		if found := helper_exe_of(buf, exe, name); found != "" do return found
+	}
+	if !self_dispatches || exe == "" do return ""
 	exe_c_buf, real_buf: [1024]u8
 	exe_c, ok := _cstr(exe_c_buf[:], exe)
-	if !ok || exe == "" do return ""
+	if !ok do return ""
 	real := exe
 	if r := posix.realpath(exe_c, raw_data(real_buf[:])); r != nil do real = string(r)
-	if name := tier_helper_name(argv0); name != "" {
-		dir := real[:max(strings.last_index_byte(real, '/'), 0)]
-		for pattern in ([?]string{"%s/%s", "%s/../Helpers/%s", "%s/../libexec/term/%s", "%s/../libexec/%s"}) {
-			cand_buf: [1024]u8
-			cand := fmt.bprintf(cand_buf[:], pattern, dir, name)
-			if cand_c, cok := _cstr(buf, cand); cok && posix.access(cand_c, {.X_OK}) == .OK do return string(cand_c)
-		}
-	}
-	if !self_dispatches || len(real) > len(buf) do return ""
+	if len(real) > len(buf) do return ""
 	return string(buf[:copy(buf, real)])
 }
 

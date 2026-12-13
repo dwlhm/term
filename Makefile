@@ -50,7 +50,7 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all headless termd termctl termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-contrib test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge formal-session laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-laws check-bridge-stream check-termbridge-link check-termbridge-pair check-termbridge-docker check-termd-owner-only linux-check test-decimal
+.PHONY: all headless termd termctl term-bridge termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-contrib test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge formal-session laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-laws check-bridge-stream check-termbridge-link check-termbridge-docker check-termd-owner-only linux-check test-decimal
 
 all: term harness-features harness-render-terminal harness-composer
 
@@ -65,8 +65,8 @@ HEADLESS_MODE_FLAGS ?= $(filter-out -no-bounds-check,$(BUILD_MODE_FLAGS))
 # (ps, Activity Monitor); see src/features/session_runtime/spawn.odin.
 TIER_HELPERS := term-core term-holder term-history
 
-# Four binaries (docs/SPEC.md): termd, termctl and termbridge are headless, term is the GUI.
-headless: termd termctl termbridge
+# Four binaries (docs/SPEC.md): termd, termctl and term-bridge are headless, term is the GUI.
+headless: termd termctl term-bridge
 
 # A multi-call build left termd and termctl as symlinks to term: an -out:
 # through one would overwrite term.
@@ -81,14 +81,17 @@ termctl: $(LUA_LIB)
 	@if [ -L $(OUT_DIR)/termctl ]; then rm $(OUT_DIR)/termctl; fi
 	$(ODIN) build src/cmd/termctl -out:$(OUT_DIR)/termctl $(HEADLESS_MODE_FLAGS) $(HEADLESS_FLAGS)
 
-# termbridge is Rust (bridge/, a Cargo workspace); cargo builds under build/cargo
+# term-bridge is Rust (bridge/, a Cargo workspace); cargo builds under build/cargo
 # (.cargo/config.toml). TERM_VERSION gives it the version every Term binary prints.
 CARGO ?= cargo
 CARGO_TARGET_DIR := build/cargo
-termbridge:
+term-bridge:
 	@mkdir -p $(OUT_DIR)
-	TERM_VERSION=$(TERM_VERSION) MACOSX_DEPLOYMENT_TARGET=$(MIN_OS_VERSION) $(CARGO) build --locked --release -p termbridge
-	cp $(CARGO_TARGET_DIR)/release/termbridge $(OUT_DIR)/termbridge
+	TERM_VERSION=$(TERM_VERSION) MACOSX_DEPLOYMENT_TARGET=$(MIN_OS_VERSION) $(CARGO) build --locked --release -p termbridge --bin term-bridge
+	cp $(CARGO_TARGET_DIR)/release/term-bridge $(OUT_DIR)/term-bridge
+	@rm -f $(OUT_DIR)/termbridge
+
+termbridge: term-bridge
 
 term: headless
 	$(ODIN) build src/app/term -out:$(OUT_DIR)/term $(BUILD_MODE_FLAGS) $(COMMON_FLAGS)
@@ -113,8 +116,11 @@ run: term
 ifeq ($(UNAME_S),Darwin)
 bundle: term
 	@mkdir -p $(OUT_DIR)/Term.app/Contents/MacOS
+	@mkdir -p $(OUT_DIR)/Term.app/Contents/Helpers
 	@mkdir -p $(OUT_DIR)/Term.app/Contents/Resources
-	cp $(OUT_DIR)/term $(OUT_DIR)/termd $(OUT_DIR)/termctl $(OUT_DIR)/termbridge $(OUT_DIR)/Term.app/Contents/MacOS/
+	cp $(OUT_DIR)/term $(OUT_DIR)/termd $(OUT_DIR)/termctl $(OUT_DIR)/Term.app/Contents/MacOS/
+	cp $(OUT_DIR)/term-bridge $(OUT_DIR)/Term.app/Contents/Helpers/term-bridge
+	@rm -f $(OUT_DIR)/Term.app/Contents/MacOS/termbridge $(OUT_DIR)/Term.app/Contents/MacOS/term-bridge
 	python3 -I scripts/resolve_version.py --print --plist $(OUT_DIR)/Term.app/Contents/Info.plist
 	cp assets/term.icns $(OUT_DIR)/Term.app/Contents/Resources/
 	rm -rf $(OUT_DIR)/Term.app/Contents/Resources/fonts
@@ -129,20 +135,18 @@ install: bundle
 	ditto $(OUT_DIR)/Term.app /Applications/Term.app
 	@echo "Installed Term.app to /Applications successfully."
 	@mkdir -p $(HOME)/.local/bin
-	@rm -f $(HOME)/.local/bin/termd
+	@rm -f $(HOME)/.local/bin/termd $(HOME)/.local/bin/termbridge $(HOME)/.local/bin/term-bridge
 	@ln -sf /Applications/Term.app/Contents/MacOS/term $(HOME)/.local/bin/term
 	@ln -sf /Applications/Term.app/Contents/MacOS/termctl $(HOME)/.local/bin/termctl
-	@ln -sf /Applications/Term.app/Contents/MacOS/termbridge $(HOME)/.local/bin/termbridge
 	@echo "Configuring Term agent skills..."
 	@/Applications/Term.app/Contents/MacOS/termctl docs install || true
 
 link: term
 	@mkdir -p $(HOME)/.local/bin
-	@rm -f $(HOME)/.local/bin/termd
+	@rm -f $(HOME)/.local/bin/termd $(HOME)/.local/bin/termbridge $(HOME)/.local/bin/term-bridge
 	@ln -sf $(CURDIR)/$(OUT_DIR)/term $(HOME)/.local/bin/term
 	@ln -sf $(CURDIR)/$(OUT_DIR)/termctl $(HOME)/.local/bin/termctl
-	@ln -sf $(CURDIR)/$(OUT_DIR)/termbridge $(HOME)/.local/bin/termbridge
-	@echo "Linked $(CURDIR)/$(OUT_DIR)/{term,termctl,termbridge} -> $(HOME)/.local/bin/"
+	@echo "Linked $(CURDIR)/$(OUT_DIR)/{term,termctl} -> $(HOME)/.local/bin/"
 	@$(CURDIR)/$(OUT_DIR)/termctl docs install || true
 
 uninstall:
@@ -443,33 +447,29 @@ test-gpu: harness-render-terminal
 test-render-contract:
 	$(ODIN) test src/core/render/contract/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
-# Proofs over the contract algebra & grant security invariants (formal/README.md). Needs z3 on PATH.
+# Proofs over the contract algebra, grant & peer security invariants (formal/README.md). Needs z3 on PATH.
 formal:
 	@command -v z3 >/dev/null || { echo "make formal: z3 not found on PATH (add z3 to the devshell)"; exit 1; }
 	python3 -I formal/contract/contract.py
 	python3 -I formal/grant/policy.py
+	python3 -I formal/termbridge/peer_policy.py
 
 # W5: the headless binaries carry no GUI library symbol (nm).
 check-headless-symbols: headless
-	sh scripts/check_headless_symbols.sh $(OUT_DIR)/termd $(OUT_DIR)/termctl $(OUT_DIR)/termbridge
+	sh scripts/check_headless_symbols.sh $(OUT_DIR)/termd $(OUT_DIR)/termctl $(OUT_DIR)/term-bridge
 
 # D4: termctl status starts no core (the real binary, with its helpers).
 check-termd-status: headless
 	sh scripts/check_termd_status.sh $(OUT_DIR)/termctl
 
-# termbridge R2/R3 at the policy helper: termd bridge-stream with a real core (scripts/transport/bridge_stream_test.py).
+# term-bridge R2/R3 at the policy helper: termd bridge-stream with a real core (scripts/transport/bridge_stream_test.py).
 check-bridge-stream: headless
 	python3 -I scripts/transport/bridge_stream_test.py $(OUT_DIR)/termd
 
-# termbridge R1, R2, R3, R5 end to end: two nodes, link and accept, real cores
+# term-bridge R1, R2, R3, R5 end to end: two nodes, link and accept, real cores
 # (scripts/transport/termbridge_test.py).
 check-termbridge-link: headless
 	python3 -I scripts/transport/termbridge_test.py $(OUT_DIR)
-
-# termbridge pairing end to end: pair, pair-wait, pair-accept under ptys
-# (scripts/transport/pair_test.py).
-check-termbridge-pair: termbridge
-	python3 -I scripts/transport/pair_test.py $(OUT_DIR)
 
 # C4: each termctl exit code from its condition (the real binary, a sandbox session dir).
 check-termctl-exit-codes: headless
@@ -504,9 +504,10 @@ formal-headless:
 	python3 -I formal/headless/lease.py
 	python3 -I formal/headless/wait.py
 
-# termbridge pairing SAS: commit-reveal leaves a man in the middle one guess (formal/README.md).
+# term-bridge & termctl peer security invariants (formal/README.md). Needs z3 on PATH.
 formal-termbridge:
-	python3 -I formal/termbridge/sas.py
+	@command -v z3 >/dev/null || { echo "make formal-termbridge: z3 not found on PATH (add z3 to the devshell)"; exit 1; }
+	python3 -I formal/termbridge/peer_policy.py
 
 # Confined sessions: law C1 with TLC (formal/README.md). Needs tlc on PATH: the
 # ~/.dotfiles#policy devshell (nix develop ~/.dotfiles#policy --command make formal-session).

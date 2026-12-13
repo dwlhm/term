@@ -115,7 +115,7 @@ class Linux:
         self.sh("mkdir -p %s && chmod 0700 %s && printf %%s %s > %s/%s.lua && chmod 0600 %s/%s.lua" % (d, d, shlex.quote(text), d, peer, d, peer))
 
     def accept_argv(self, peer):
-        return self.exec_argv(os.path.join(LINUX_BIN, "termbridge"), "accept", "--peer", peer, stdin=True)
+        return self.exec_argv(os.path.join(LINUX_BIN, "term-bridge"), "accept", "--peer", peer, stdin=True)
 
     def sock(self, peer):
         return LINUX_ENV["TERM_SESSION_DIR"] + "/peers/" + peer + ".sock"
@@ -166,17 +166,13 @@ def read_text(node, peer, sid):
 
 
 def checks(mac, linux):
-    key_mac = mac.run("termbridge", "id").stdout.split("\n")[0]
-    key_linux = linux.run("termbridge", "id").stdout.split("\n")[0]
+    key_mac = mac.run("term-bridge", "id").stdout.split("\n")[0]
+    key_linux = linux.run("term-bridge", "id").stdout.split("\n")[0]
     if not check("both nodes have an identity", key_mac.startswith("x25519:") and key_linux.startswith("x25519:"),
                  (key_mac, key_linux)):
         return
-    mac.run("termbridge", "peer", "add", "linux", key_linux)
-    linux.run("termbridge", "peer", "add", "mac", key_mac)
-
-    r = mac.run("termbridge", "adapter", "test", "--timeout", "30", "--",
-                *linux.exec_argv(os.path.join(LINUX_BIN, "termbridge"), "accept", stdin=True), timeout=150)
-    check("adapter test passes over docker exec", r.returncode == 0, r.stdout + r.stderr)
+    mac.run("term-bridge", "peer", "add", "linux", key_linux)
+    linux.run("term-bridge", "peer", "add", "mac", key_mac)
 
     on_linux = session(linux, "uname -s; echo marker")
     other = session(linux, "echo other")
@@ -186,7 +182,7 @@ def checks(mac, linux):
     linux.grant("mac", GRANT % on_linux)
     mac.grant("linux", GRANT % on_mac)
 
-    p = subprocess.Popen([os.path.join(mac.bin, "termbridge"), "link", "linux", "--", *linux.accept_argv("mac")],
+    p = subprocess.Popen([os.path.join(mac.bin, "term-bridge"), "link", "linux", "--", *linux.accept_argv("mac")],
                          env=mac.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
     try:
         up = wait_for(lambda: os.path.exists(mac.sock("linux")) and linux.exists(linux.sock("mac")), 60)
@@ -205,10 +201,10 @@ def checks(mac, linux):
         check("linux's audit names principal mac, Remote",
               any(e.get("event") == "narrow" and e.get("principal") == "mac" and e.get("remote") for e in log), log[-3:])
 
-        st = mac.run("termbridge", "status", "linux")
+        st = mac.run("term-bridge", "status", "linux")
         check("status on mac shows the link to linux, dialer", st.returncode == 0 and st.stdout.startswith("linux\tdialer"),
               st.stdout + st.stderr)
-        ls = linux.run("termbridge", "ls")
+        ls = linux.run("term-bridge", "ls")
         check("ls on linux shows the link to mac, acceptor", ls.returncode == 0 and ls.stdout.startswith("mac\tacceptor"),
               ls.stdout + ls.stderr)
         os.killpg(p.pid, signal.SIGTERM)

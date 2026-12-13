@@ -32,6 +32,12 @@ test_dispatch_termctl :: proc(t: ^testing.T) {
 		{"termctl", "daemon", "--help"},
 		{"termctl", "daemon", "stop", "--help"},
 		{"termctl", "daemon", "kick", "--help"},
+		{"termctl", "peer", "--help"},
+		{"termctl", "peer", "id", "--help"},
+		{"termctl", "peer", "add", "--help"},
+		{"termctl", "peer", "revoke", "--help"},
+		{"termctl", "peer", "rm", "--help"},
+		{"termctl", "peer", "ls", "--help"},
 		{"termctl", "program", "--help"},
 		{"termctl", "program", "run", "--help"},
 		{"termctl", "program", "check", "--help"},
@@ -85,6 +91,12 @@ test_dispatch_termctl :: proc(t: ^testing.T) {
 		{"termctl", "daemon", "kick"},
 		{"termctl", "daemon", "kick", "abc"},
 		{"termctl", "peer"},
+		{"termctl", "peer", "bogus"},
+		{"termctl", "peer", "add"},
+		{"termctl", "peer", "revoke"},
+		{"termctl", "peer", "rm"},
+		{"termctl", "peer", "ls", "--bogus"},
+		{"termctl", "peer", "id", "--bogus"},
 	}
 	for argv in bad_cases do testing.expectf(t, app_cli_termctl(argv[1:]) == 2, "%v: want 2", argv)
 }
@@ -102,6 +114,9 @@ test_owner_verbs_reject_peer_flag :: proc(t: ^testing.T) {
 		{"--peer", "box", "status"},
 		{"--peer", "box", "grant", "ls"},
 		{"--peer", "box", "daemon", "stop", "--all"},
+		{"--peer", "box", "peer", "ls"},
+		{"--peer", "box", "peer", "id"},
+		{"--peer", "box", "peer", "rm", "box"},
 	}
 	for argv in peer_cases {
 		testing.expectf(t, app_cli_termctl(argv) == 2, "%v: want 2", argv)
@@ -150,12 +165,12 @@ test_termctl_status_no_server_never_spawns :: proc(t: ^testing.T) {
 	sock, _ := filepath.join({dir, "core.sock"}, context.temp_allocator)
 	testing.expect(t, !os.exists(sock), "termctl status must not auto-spawn core")
 
-	// Peer bridge socket count is reported even without a running core.
+	// Stale peer socket files without a live .ctl listener are not counted as active bridges.
 	peers_dir, _ := filepath.join({dir, "peers"}, context.temp_allocator)
 	_ = os.make_directory_all(peers_dir)
 	p1, _ := filepath.join({peers_dir, "box.sock"}, context.temp_allocator)
 	_ = os.write_entire_file(p1, nil)
-	testing.expect_value(t, _count_peer_bridges(dir), 1)
+	testing.expect_value(t, _count_peer_bridges(dir), 0)
 }
 
 @(test)

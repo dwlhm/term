@@ -40,7 +40,7 @@ use std::time::{Duration, Instant};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use termbridge_auth::{
-    Handshake, Mode, Outcome, PeerPreamble, PreambleReader, RecordReader, Role, Step, Transport,
+    Handshake, Linked, Mode, PeerPreamble, PreambleReader, RecordReader, Role, Step, Transport,
     Trust, preamble, prologue,
 };
 use termbridge_mux::{CloseReason, Event, GoawayReason, Mux};
@@ -76,9 +76,6 @@ pub struct Setup {
     pub termd: PathBuf,
     /// The peer name's lock, when the name is known before the handshake.
     pub lock: Option<PeerLock>,
-    /// The acceptor's: the dialer's preamble, read already (the acceptor
-    /// answers in the mode the dialer asked for).
-    pub peer_preamble: Option<PeerPreamble>,
     /// Whether the peer's name is still pinned to its key (read from the
     /// store once the link's sockets are bound).
     pub still_pinned: PinCheck,
@@ -196,20 +193,13 @@ pub fn run(setup: Setup, pipe_in: File, pipe_out: File, err: &mut dyn Write) -> 
             return End::Refused(format!("the pipe cannot be made non-blocking: {e}"));
         }
     }
-    let end = match setup.peer_preamble {
-        // The acceptor answers the preamble it read, then the handshake starts.
-        Some(peer) => match link.start_handshake(peer) {
-            Ok(()) => link.serve(),
-            Err(end) => end,
-        },
-        None => {
-            link.out_buf = preamble(Mode::Link);
-            link.serve()
-        }
-    };
+    if setup.role == Role::Dialer {
+        link.out_buf = preamble(Mode::Link);
+    }
+    let end = link.serve();
     link.close_all();
     if let End::Lost(why) | End::Refused(why) = &end {
-        let _ = writeln!(err, "termbridge: {why}");
+        let _ = writeln!(err, "term-bridge: {why}");
     }
     end
 }
@@ -660,12 +650,7 @@ impl Link {
     }
 
     /// The handshake is over: the pinned peer gets its socket and its mux.
-    fn linked(&mut self, outcome: Outcome, rest: RecordReader) -> Result<(), End> {
-        let Outcome::Linked(l) = outcome else {
-            return Err(End::Refused(
-                "the peer was not checked against a pin".into(),
-            ));
-        };
+    fn linked(&mut self, l: Linked, rest: RecordReader) -> Result<(), End> {
         let lock = match self.lock.take() {
             Some(lock) => lock,
             None => session::lock(&self.session, &l.peer)

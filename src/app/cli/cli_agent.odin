@@ -92,8 +92,11 @@ app_cli_termctl :: proc(argv: []string) -> int {
 		case "program": return app_cli_program(args[1:])
 		case "docs":    return app_cli_docs(args[1:])
 		case "peer":
-			fmt.eprintfln("termctl: '%s' is not yet available on termctl (planned in upcoming sprint); see 'termctl help %s'", args[0], args[0])
-			return EXIT_USAGE
+			if rt.session_peer() != "" {
+				fmt.eprintln("termctl peer: cannot be used with --peer / TERM_PEER (local owner only)")
+				return EXIT_USAGE
+			}
+			return app_cli_peer(args[1:])
 		}
 	}
 

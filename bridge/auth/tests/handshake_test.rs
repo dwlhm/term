@@ -4,7 +4,7 @@
 //! handshake in Key_Mismatch, and no Linked comes out of it.
 
 use termbridge_auth::{
-    AuthError, Handshake, KEY_LEN, Mode, Outcome, PREAMBLE_MAX, PeerPreamble, Pin, PreambleError,
+    AuthError, Handshake, KEY_LEN, Linked, Mode, PREAMBLE_MAX, PeerPreamble, Pin, PreambleError,
     PreambleReader, RecordReader, Role, Step, Trust, preamble, prologue, record,
 };
 
@@ -36,8 +36,8 @@ fn unwrap(rec: &[u8]) -> Vec<u8> {
 
 /// What each side ended with, and the records the dialer sent.
 struct Run {
-    dialer: Result<Outcome, AuthError>,
-    acceptor: Result<Outcome, AuthError>,
+    dialer: Result<Linked, AuthError>,
+    acceptor: Result<Linked, AuthError>,
     dialer_records: usize,
 }
 
@@ -88,10 +88,9 @@ fn run(dk: &[u8; KEY_LEN], dt: Trust, ak: &[u8; KEY_LEN], at: Trust, dp: &[u8], 
     }
 }
 
-fn linked(o: Result<Outcome, AuthError>) -> termbridge_auth::Linked {
+fn linked(o: Result<Linked, AuthError>) -> Linked {
     match o {
-        Ok(Outcome::Linked(l)) => l,
-        Ok(Outcome::Unverified(_)) => panic!("unverified, wanted linked"),
+        Ok(l) => l,
         Err(e) => panic!("{e}"),
     }
 }
@@ -196,18 +195,6 @@ fn two_pins_with_one_key_are_refused() {
 }
 
 #[test]
-fn pairing_ends_unverified_on_both_sides() {
-    let p = prologue(&preamble(Mode::Pair), &preamble(Mode::Pair));
-    let r = run(&DIALER, Trust::Pair, &ACCEPTOR, Trust::Pair, &p, &p);
-    for (o, want) in [(r.dialer, public(&ACCEPTOR)), (r.acceptor, public(&DIALER))] {
-        match o {
-            Ok(Outcome::Unverified(u)) => assert_eq!(u.key, want),
-            _ => panic!("pairing must not link"),
-        }
-    }
-}
-
-#[test]
 fn different_prologues_fail_the_handshake() {
     let r = run(
         &DIALER,
@@ -215,7 +202,7 @@ fn different_prologues_fail_the_handshake() {
         &ACCEPTOR,
         Trust::Pin(pin("laptop", &DIALER)),
         &link_prologue(),
-        &prologue(&preamble(Mode::Link), &preamble(Mode::Pair)),
+        &prologue(&preamble(Mode::Link), b"termbridge 1 other\n"),
     );
     assert!(
         matches!(r.dialer, Err(AuthError::Noise(_))),
