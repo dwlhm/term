@@ -20,6 +20,10 @@ link_narrow :: proc(m: proto.Narrow_Request) -> (fd: posix.FD, err: plat_ipc.Err
 	b: [4096]u8
 	w := codec.wire_writer(b[:])
 	proto.enc_narrow(&w, m)
+	if !w.ok {
+		plat_ipc.client_close(&conn)
+		return -1, {kind = .Bad_Reply, reason = "narrow contract exceeds wire buffer"}
+	}
 	if _, err = plat_ipc.client_call(&conn, proto.MSG_NARROW, codec.wire_bytes_written(&w)); err.kind != .None {
 		plat_ipc.client_close(&conn)
 		return -1, err

@@ -141,7 +141,14 @@ _peer_add_shortcut :: proc(name, key: string, replace: bool, helper: string) -> 
 		fmt.eprintfln("termctl peer add: cannot write %s", pin_path)
 		return EXIT_ERROR
 	}
+	if replace {
+		if gpath, gok := grant_path(name); gok && os.exists(gpath) {
+			_ = _peer_unlink_regular(gpath)
+		}
+		_peer_revoke_active_clients(name)
+	}
 	if exists && old_key != key {
+		_peer_revoke_active_clients(name)
 		_ = _peer_unlink_live(name)
 	}
 	fmt.printfln("pinned %s (deny-all)", name)
@@ -198,6 +205,7 @@ _peer_add_file :: proc(file: string, replace: bool, ask: Grant_Auth, data: rawpt
 			_peer_revoke_active_clients(name)
 		}
 		if exists && old_key != res.peer_key {
+			_peer_revoke_active_clients(name)
 			_ = _peer_unlink_live(name)
 		}
 		fmt.printfln("pinned %s (deny-all)", name)
@@ -425,7 +433,7 @@ peer_collect_list :: proc(grants: []Grant_Entry, allocator := context.temp_alloc
 	if rerr != nil do return nil, true
 
 	dir_buf: [256]u8
-	ep, ep_err := rt.session_endpoint(dir_buf[:])
+	sdir, sdir_err := rt.session_dir(dir_buf[:])
 	now := time.to_unix_nanoseconds(time.now())
 
 	out := make([dynamic]Peer_Ls_Row, allocator)
@@ -438,8 +446,8 @@ peer_collect_list :: proc(grants: []Grant_Entry, allocator := context.temp_alloc
 		if perr != "" do has_err = true
 
 		bridge := "inactive"
-		if ep_err.kind == .None {
-			cpath, jerr := filepath.join({ep.dir, "peers", fmt.tprintf("%s%s", name, PEER_CTL_SUFFIX)}, context.temp_allocator)
+		if sdir_err.kind == .None {
+			cpath, jerr := filepath.join({sdir, "peers", fmt.tprintf("%s%s", name, PEER_CTL_SUFFIX)}, context.temp_allocator)
 			if jerr == nil {
 				if _, alive := peer_ctl_call(cpath, "status", PEER_CTL_TIMEOUT); alive {
 					bridge = "active"
@@ -510,16 +518,43 @@ peer_pin_path :: proc(name: string, allocator := context.temp_allocator) -> (pat
 }
 
 // peer_pin_read enforces StrictModes 0600 (regular file, no symlink, owned by
-// current UID, no group/other perms) and validates the x25519 key content.
+// current UID, no group/other perms) via open(O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC)
+// + fstat to avoid check-then-open TOCTOU races.
 peer_pin_read :: proc(path: string, allocator := context.temp_allocator) -> (key: string, err: string) {
-	if problem := _peer_check_file_safe(path); problem != "" {
+	if problem := _peer_check_dir_safe(filepath.dir(path)); problem != "" {
 		return "", problem
 	}
-	raw, rerr := os.read_entire_file(path, allocator)
-	if rerr != nil {
-		return "", fmt.tprintf("%s: cannot read pin file", path)
+	cpath := strings.clone_to_cstring(path, context.temp_allocator)
+	fd := posix.open(cpath, {.NOFOLLOW, .NONBLOCK, .CLOEXEC})
+	if fd < 0 {
+		if posix.errno() == .ELOOP {
+			return "", fmt.tprintf("%s: refuses symlink", path)
+		}
+		return "", fmt.tprintf("%s: cannot open pin file", path)
 	}
-	for line in strings.split_lines(string(raw), context.temp_allocator) {
+	defer posix.close(fd)
+	st: posix.stat_t
+	if posix.fstat(fd, &st) != .OK {
+		return "", fmt.tprintf("%s: cannot stat pin file", path)
+	}
+	if !posix.S_ISREG(st.st_mode) {
+		return "", fmt.tprintf("%s: not a regular file", path)
+	}
+	if st.st_uid != posix.geteuid() {
+		return "", fmt.tprintf("%s: not owned by current user", path)
+	}
+	if st.st_mode & {.IRGRP, .IWGRP, .IXGRP, .IROTH, .IWOTH, .IXOTH} != {} {
+		return "", fmt.tprintf("%s: permissions too loose (chmod 0600)", path)
+	}
+	buf: [1024]u8
+	total := 0
+	for total < len(buf) {
+		n := posix.read(fd, raw_data(buf[total:]), uint(len(buf) - total))
+		if n < 0 && posix.errno() == .EINTR do continue
+		if n <= 0 do break
+		total += int(n)
+	}
+	for line in strings.split_lines(string(buf[:total]), context.temp_allocator) {
 		trimmed := strings.trim_space(line)
 		if len(trimmed) == 0 || strings.has_prefix(trimmed, "#") do continue
 		if !program.x25519_key_valid(trimmed) {
@@ -706,9 +741,10 @@ _peer_revoke_active_clients :: proc(name: string) -> int {
 	if cerr.kind != .None do return 0
 	r := codec.wire_reader(a.body)
 	n := int(codec.wr_u32(&r))
-	if !r.ok do return 0
+	if !r.ok || n < 0 || n > len(a.body) do return 0
 	rows := make([]proto.Client_Row, n, context.temp_allocator)
 	for &row in rows do row = proto.dec_client_row(&r)
+	if !r.ok do return 0
 
 	kicked := 0
 	for row in rows {

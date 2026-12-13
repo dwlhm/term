@@ -33,7 +33,7 @@ is_reserved_global_verb :: proc(s: string) -> bool {
 
 // is_reserved_session_name reports whether name cannot be used for `new --name`.
 is_reserved_session_name :: proc(name: string) -> bool {
-	return name == "." || is_reserved_global_verb(name)
+	return len(name) == 0 || strings.has_prefix(name, "-") || name == "." || is_reserved_global_verb(name)
 }
 
 is_help :: proc(s: string) -> bool {
@@ -215,7 +215,7 @@ _agent_verify_session :: proc(id: u32) -> int {
 _agent_whoami :: proc(args: []string) -> int {
 	if len(args) != 0 {
 		fmt.eprintln(APP_CLI_USAGE)
-		return EXIT_ERROR
+		return EXIT_USAGE
 	}
 	id, inside := app_agent_self_id()
 	if !inside {
@@ -292,6 +292,8 @@ app_fail :: proc(err: plat_ipc.Error) -> int {
 	#partial switch err.kind {
 	case .No_Server:
 		return EXIT_USAGE
+	case .Busy:
+		return EXIT_REJECTED
 	case .Failed:
 		#partial switch proto.Fail_Code(err.code) {
 		case .Timeout:                       return EXIT_TIMEOUT

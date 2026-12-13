@@ -60,8 +60,15 @@ _client_ls :: proc(args: []string) -> int {
 			return app_fail(cerr)
 		}
 		r := codec.wire_reader(a.body)
-		rows = make([]proto.Client_Row, int(codec.wr_u32(&r)), context.temp_allocator)
+		n := int(codec.wr_u32(&r))
+		if !r.ok || n < 0 || n > len(a.body) {
+			return app_fail({kind = .Bad_Reply, reason = "malformed clients reply"})
+		}
+		rows = make([]proto.Client_Row, n, context.temp_allocator)
 		for &row in rows do row = proto.dec_client_row(&r)
+		if !r.ok {
+			return app_fail({kind = .Bad_Reply, reason = "malformed clients reply"})
+		}
 	} else if err.kind != .No_Server {
 		return app_fail(err)
 	}

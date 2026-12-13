@@ -9,8 +9,9 @@ import "core:path/filepath"
 import "core:strings"
 import "core:sys/posix"
 
-// BIN_NAMES: the binaries `docs install` links into ~/.local/bin (termd stays until Sprint 03).
-BIN_NAMES :: [?]string{"term", "termd", "termctl"}
+// BIN_NAMES: the user-facing binaries `docs install` links into ~/.local/bin
+// (`termd` and `term-bridge` are internal helpers kept off $PATH).
+BIN_NAMES :: [?]string{"term", "termctl"}
 
 Agent_Host :: struct {
 	name:        string,

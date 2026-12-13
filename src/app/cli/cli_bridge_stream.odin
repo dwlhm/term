@@ -18,7 +18,7 @@ import proto "../../../packages/session_wire"
 import plat_ipc "../../../packages/ipc"
 import codec "../../../packages/ipc/codec"
 
-BRIDGE_STREAM_USAGE :: "usage: termd bridge-stream <nama>   (run by termbridge: stdin/stdout carry one inbound stream)"
+BRIDGE_STREAM_USAGE :: "usage: termd bridge-stream <nama>   (run by term-bridge: stdin/stdout carry one inbound stream)"
 
 // A refusal's FAIL body: u32 req · u8 code · str reason, the reason cut to fit.
 BRIDGE_FAIL_MAX  :: 512

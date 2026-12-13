@@ -5,7 +5,6 @@ package cli
 // by what the caller has (monotonic NARROW).
 
 import "core:fmt"
-import program "../../features/program"
 import proto "../../../packages/session_wire"
 
 // confine_resolve loads path as a `term.define` contract and returns its
@@ -15,7 +14,7 @@ confine_resolve :: proc(verb, path: string) -> (c: proto.Contract, name: string,
 		fmt.eprintfln("termctl %s: --contract requires a Lua file", verb)
 		return {}, "", EXIT_USAGE
 	}
-	loaded := program.contract_load(path)
+	loaded, _ := grant_load_input(path)
 	if !loaded.ok {
 		app_cli_check_error(path, loaded.err)
 		return {}, "", EXIT_USAGE

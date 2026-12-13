@@ -35,7 +35,8 @@ app_cli_grant_check :: proc(args: []string) -> int {
 		if _grant_check_input(target, as_json) != 0 do bad += 1
 	}
 	if len(entries) == 0 && len(targets) == 0 {
-		fmt.println("no named grants (termctl grant allow <file.lua>)")
+		if as_json do fmt.println("[]")
+		else do fmt.println("no named grants (termctl grant allow <file.lua>)")
 	}
 	return EXIT_ERROR if bad > 0 else EXIT_OK
 }

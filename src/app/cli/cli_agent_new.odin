@@ -24,9 +24,6 @@ import plat_ipc "../../../packages/ipc"
 @(private = "file")
 NEW_DEFAULT_SIZE :: proto.Size_Msg{cols = 120, rows = 36}
 
-@(private = "file")
-NEW_MSG_BYTES :: 64 * 1024
-
 // New_Only: what `termctl new` takes beyond the spawn; other builders of a
 // spawn (term tab new, term pane split) take none of it.
 New_Only :: struct {

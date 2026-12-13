@@ -350,3 +350,28 @@ test_peer_id_helper_delegation :: proc(t: ^testing.T) {
 	// Failing helper propagates non-zero exit code
 	testing.expect_value(t, app_cli_peer_id_with_helper({}, fail_helper), EXIT_ERROR)
 }
+
+
+@(test)
+test_peer_add_shortcut_replace_clears_grant :: proc(t: ^testing.T) {
+	e := _peer_test_env_setup("shortcut_replace")
+	defer _peer_test_env_teardown(&e)
+
+	// Start with a file that has both peer key and allow grant
+	f := fmt.tprintf("%s/srv.lua", e.base)
+	src := fmt.tprintf(`return term.define {{
+	name = "srv",
+	peer = {{ key = "%s" }},
+	allow = {{ observe = {{ sessions = "any", expiry = "1h" }} }},
+}}`, TEST_KEY_A)
+	_ = os.write_entire_file(f, transmute([]u8)src)
+
+	ok_auth := proc(_: string, _: posix.FD, _: rawptr) -> (osauth.Auth_Method, osauth.Auth_Error) { return .Touch_Id, .None }
+	testing.expect_value(t, app_cli_peer_add_with_auth({f}, ok_auth, nil), EXIT_OK)
+	gpath, _ := grant_path("srv")
+	testing.expect(t, os.exists(gpath), "grant created initially")
+
+	// Replacing via 1-line shortcut must reset to deny-all (remove grant file)
+	testing.expect_value(t, app_cli_peer_add_with_auth({"srv", TEST_KEY_B, "--replace"}, ok_auth, nil), EXIT_OK)
+	testing.expect(t, !os.exists(gpath), "shortcut --replace must remove existing grant")
+}

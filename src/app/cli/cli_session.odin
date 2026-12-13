@@ -72,6 +72,10 @@ Ls_Filter :: enum {
 app_cli_session_ls :: proc(args: []string) -> int {
 	filter, as_json, ok := _ls_parse_args(args)
 	if !ok do return EXIT_USAGE
+	if rt.session_peer() != "" && (filter == .Peer || filter == .Grant || filter == .All) {
+		fmt.eprintln("termctl ls: --peer/--grant/--all cannot be used with global --peer / TERM_PEER")
+		return EXIT_USAGE
+	}
 
 	switch filter {
 	case .Sessions: return _ls_sessions(as_json)
@@ -120,8 +124,10 @@ _ls_fetch_clients :: proc() -> []proto.Client_Row {
 	if err.kind != .None do return nil
 	r := codec.wire_reader(a.body)
 	n := int(codec.wr_u32(&r))
+	if !r.ok || n < 0 || n > len(a.body) do return nil
 	rows := make([]proto.Client_Row, n, context.temp_allocator)
 	for &row in rows do row = proto.dec_client_row(&r)
+	if !r.ok do return nil
 	return rows
 }
 

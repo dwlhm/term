@@ -195,27 +195,36 @@ _stop_session_dir :: proc() -> int {
 		return EXIT_ERROR
 	}
 	core_client: plat_ipc.Client
-	if rt.session_open(&core_client, .Cli, false).kind != .None {
-		fmt.println("termctl daemon: not running")
-		return EXIT_OK
+	if oerr := rt.session_open(&core_client, .Cli, false); oerr.kind != .None {
+		if oerr.kind == .No_Server {
+			fmt.println("termctl daemon: not running")
+			return EXIT_OK
+		}
+		return app_fail(oerr)
 	}
-	_shutdown_core(&core_client)
-	fmt.println("termctl daemon stopped.")
-	return EXIT_OK
+	code := _shutdown_core(&core_client)
+	if code == EXIT_OK {
+		fmt.println("termctl daemon stopped.")
+	}
+	return code
 }
 
 // _shutdown_core ends the core and every session in it; a link that may end
-// only the sessions it started ends those.
+// only the sessions it started ends those and returns EXIT_REJECTED.
 @(private = "file")
-_shutdown_core :: proc(core_client: ^plat_ipc.Client) {
+_shutdown_core :: proc(core_client: ^plat_ipc.Client) -> int {
 	defer plat_ipc.client_close(core_client)
 	_, err := plat_ipc.client_call(core_client, proto.MSG_SHUTDOWN, nil, {timeout = SHUTDOWN_TIMEOUT})
-	if err.kind != .Failed || err.code != u8(proto.Fail_Code.Forbidden) do return
+	if err.kind == .None do return EXIT_OK
+	if err.kind != .Failed || err.code != u8(proto.Fail_Code.Forbidden) {
+		return app_fail(err)
+	}
 	rows, lerr := api.api_ls(core_client, context.temp_allocator)
-	if lerr.kind != .None do return
+	if lerr.kind != .None do return app_fail(lerr)
 	ended := 0
 	for row in rows do if api.api_kill(core_client, row.id).kind == .None do ended += 1
 	fmt.printfln("termctl daemon: this link may end only the sessions it started: ended %d of %d", ended, len(rows))
+	return EXIT_REJECTED
 }
 
 @(private = "file")

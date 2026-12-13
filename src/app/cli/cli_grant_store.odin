@@ -59,7 +59,9 @@ grant_path :: proc(name: string, allocator := context.temp_allocator) -> (path: 
 
 grant_write :: proc(path, source: string) -> bool {
 	dir := filepath.dir(path)
-	cparent := _grant_cstr(filepath.dir(dir))
+	term_dir := filepath.dir(dir)
+	_ = os.make_directory_all(filepath.dir(term_dir))
+	cparent := _grant_cstr(term_dir)
 	if posix.mkdir(cparent, posix.S_IRWXU) != .OK && posix.errno() != .EEXIST do return false
 	cdir := _grant_cstr(dir)
 	if posix.mkdir(cdir, posix.S_IRWXU) != .OK && posix.errno() != .EEXIST do return false
@@ -79,6 +81,7 @@ grant_write :: proc(path, source: string) -> bool {
 	fd := posix.open(ctmp, {.WRONLY, .CREAT, .EXCL, .NOFOLLOW, .CLOEXEC}, posix.mode_t{.IRUSR, .IWUSR})
 	if fd < 0 do return false
 	wrote := _grant_write_all(fd, transmute([]u8)source)
+	if wrote do _ = posix.fsync(fd)
 	posix.close(fd)
 	if !wrote || posix.rename(ctmp, cpath) != 0 {
 		_ = posix.unlink(ctmp)
