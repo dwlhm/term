@@ -20,7 +20,23 @@ test_drained_burst_is_complete :: proc(t: ^testing.T) {
 	testing.expect(t, i >= 0, "EXITED")
 	want := strings.builder_make(context.temp_allocator)
 	for n in 1..=LINES do fmt.sbprintf(&want, "%d\r\n", n)
-	if i >= 0 do testing.expect(t, client_output(c, 1, i) == strings.to_string(want), "output complete and ordered")
+	if i >= 0 {
+		got := client_output(c, 1, i)
+		want_str := strings.to_string(want)
+		if got != want_str {
+			client_pump(c, 200)
+			all := client_output(c, 1)
+			diff := 0
+			for diff < len(got) && diff < len(want_str) && got[diff] == want_str[diff] do diff += 1
+			g_end := min(len(got), diff + 32)
+			w_end := min(len(want_str), diff + 32)
+			testing.expectf(
+				t, false,
+				"output complete and ordered (got=%d want=%d all=%d diff@%d got=%q want=%q)",
+				len(got), len(want_str), len(all), diff, got[diff:g_end], want_str[diff:w_end],
+			)
+		}
+	}
 	testing.expectf(t, c.max_f <= holder.HOLDER_READ_CHUNK, "frame %d > budget", c.max_f)
 	client_close(c)
 	testing.expect_value(t, fixture_stop(f), 0)
