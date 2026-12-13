@@ -11,8 +11,12 @@ test_core_restart_surface_binding_requests_skipped_frame :: proc(t: ^testing.T) 
 	tiers := tiers_start()
 	v := view_open()
 	// Script creates popup surface 5 (req_w=40, req_h=12), binds to image 99 (canvas),
-	// and reads stdin in a loop echoing received bytes in hex
-	script := `stty raw -echo; printf '\033]8400;3;5;40;12;0;0;0;10;1;0\033\\\033]8400;10;5;99;1\033\\READY\n'; while IFS= read -r -n 1 ch; do printf '[%02X]' "'$ch"; done`
+	// and reads stdin byte-by-byte echoing received bytes in hex (POSIX-portable: Ubuntu /bin/sh is dash, which has no `read -n`).
+	script := `stty raw -echo; exec python3 -c "import sys; sys.stdout.write('\x1b]8400;3;5;40;12;0;0;0;10;1;0\x1b\\\\\x1b]8400;10;5;99;1\x1b\\\\READY\n'); sys.stdout.flush()
+while True:
+ b = sys.stdin.buffer.read(1)
+ if not b: break
+ sys.stdout.write(f'[{b[0]:02X}]'); sys.stdout.flush()"`
 	s := view_sh(v, script)
 	id := view_attached(v, s)
 	testing.expect(t, id > 0, "session attached")
