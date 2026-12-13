@@ -3,6 +3,8 @@ package cli
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
+import "core:strings"
+import "core:sys/posix"
 import "core:testing"
 
 @(test)
@@ -55,46 +57,47 @@ test_termctl_check_missing_file :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_termd_grant_check :: proc(t: ^testing.T) {
-	base_dir := os.get_env("TMPDIR", context.temp_allocator)
-	if len(base_dir) == 0 do base_dir = "/tmp"
-	file_name := fmt.tprintf("test_grant_check-%d.lua", os.get_pid())
-	tmp_path := filepath.join({base_dir, file_name}, context.temp_allocator) or_else fmt.tprintf("/tmp/%s", file_name)
+test_termctl_grant_check :: proc(t: ^testing.T) {
+	e := _grant_env_push()
+	defer _grant_env_pop(e)
+	tmp_path := fmt.tprintf("%s/extra_check.lua", e.base)
 	src := `return term.define {
   allow = {
     observe = { sessions = "any", expiry = "1h" },
   },
 }`
 	_ = os.write_entire_file(tmp_path, transmute([]u8)src)
-	defer os.remove(tmp_path)
 
-	code := app_cli_termd([]string{"grant", "check", tmp_path})
+	code := app_cli_termctl([]string{"grant", "check", tmp_path})
 	testing.expect_value(t, code, 0)
 }
 
 @(test)
-test_termd_grant_revoke_cli_parse :: proc(t: ^testing.T) {
-	code_no_args := app_cli_termd([]string{"grant", "revoke"})
-	testing.expect_value(t, code_no_args, 2)
+test_termctl_grant_revoke_cli_parse :: proc(t: ^testing.T) {
+	testing.expect_value(t, app_cli_termctl([]string{"grant", "revoke"}), 2)
+	testing.expect_value(t, app_cli_termctl([]string{"grant", "revoke", "1", "extra"}), 2)
+	testing.expect_value(t, app_cli_termctl([]string{"grant", "revoke", "abc"}), 2)
+}
 
-	code_extra := app_cli_termd([]string{"grant", "revoke", "1", "extra"})
-	testing.expect_value(t, code_extra, 2)
-
-	code_invalid := app_cli_termd([]string{"grant", "revoke", "abc"})
-	testing.expect_value(t, code_invalid, 2)
+@(private = "file")
+_grant_log_capture_proc :: proc(data: rawptr) -> int {
+	args := (cast(^[]string)data)^
+	return app_cli_termctl(args)
 }
 
 @(test)
-test_termd_grant_log_cli_parse_and_table :: proc(t: ^testing.T) {
+test_termctl_grant_log_cli_parse_and_client_filter :: proc(t: ^testing.T) {
 	// 1. Argument validation
-	testing.expect_value(t, app_cli_termd([]string{"grant", "log", "-n"}), 2)
-	testing.expect_value(t, app_cli_termd([]string{"grant", "log", "-n", "0"}), 2)
-	testing.expect_value(t, app_cli_termd([]string{"grant", "log", "-n", "-5"}), 2)
-	testing.expect_value(t, app_cli_termd([]string{"grant", "log", "-n", "abc"}), 2)
-	testing.expect_value(t, app_cli_termd([]string{"grant", "log", "--unknown"}), 2)
+	testing.expect_value(t, app_cli_termctl([]string{"grant", "log", "-n"}), 2)
+	testing.expect_value(t, app_cli_termctl([]string{"grant", "log", "-n", "0"}), 2)
+	testing.expect_value(t, app_cli_termctl([]string{"grant", "log", "-n", "-5"}), 2)
+	testing.expect_value(t, app_cli_termctl([]string{"grant", "log", "-n", "abc"}), 2)
+	testing.expect_value(t, app_cli_termctl([]string{"grant", "log", "--client"}), 2)
+	testing.expect_value(t, app_cli_termctl([]string{"grant", "log", "--client", ""}), 2)
+	testing.expect_value(t, app_cli_termctl([]string{"grant", "log", "--unknown"}), 2)
 
 	// 2. Help output
-	testing.expect_value(t, app_cli_termd([]string{"grant", "log", "--help"}), 0)
+	testing.expect_value(t, app_cli_termctl([]string{"grant", "log", "--help"}), 0)
 
 	// 3. No audit file -> exit 0
 	saved_tmp := os.get_env("TMPDIR", context.temp_allocator)
@@ -108,26 +111,51 @@ test_termd_grant_log_cli_parse_and_table :: proc(t: ^testing.T) {
 		else do os.unset_env("TMPDIR")
 	}
 
-	testing.expect_value(t, app_cli_termd([]string{"grant", "log"}), 0)
-	testing.expect_value(t, app_cli_termd([]string{"grant", "log", "--json"}), 0)
+	testing.expect_value(t, app_cli_termctl([]string{"grant", "log"}), 0)
+	testing.expect_value(t, app_cli_termctl([]string{"grant", "log", "--json"}), 0)
 
 	// 4. Fixture in shared dir
 	uid_dir := fmt.tprintf("%s/term-%d", fake_tmp, os.get_uid())
 	_ = os.make_directory(uid_dir)
 	fixture_path := fmt.tprintf("%s/audit.jsonl", uid_dir)
-	fixture_content := `{"ts":1732867200000,"event":"deny","client":65536,"principal":"local","kind":39,"class":"act","session":1,"reason":"this client may not act session 1"}
-{"ts":1732867201000,"event":"narrow","client":65536,"principal":"local","kind":19}
+	fixture_content := `{"ts":1732867200000,"event":"deny","client":65536,"principal":"worker","kind":39,"class":"act","session":1,"reason":"this client may not act session 1"}
+{"ts":1732867201000,"event":"narrow","client":65536,"principal":"worker","kind":19}
 {"ts":1732867202000,"event":"kick","client":1,"principal":"local","kind":118,"target":65536}
+{"ts":1732867203000,"event":"narrow","client":70000,"principal":"peer-b","kind":19}
 `
 	_ = os.write_entire_file(fixture_path, transmute([]u8)fixture_content)
 
-	testing.expect_value(t, app_cli_termd([]string{"grant", "log"}), 0)
-	testing.expect_value(t, app_cli_termd([]string{"grant", "log", "--json"}), 0)
-	testing.expect_value(t, app_cli_termd([]string{"grant", "log", "-n", "1"}), 0)
+	testing.expect_value(t, app_cli_termctl([]string{"grant", "log"}), 0)
+	testing.expect_value(t, app_cli_termctl([]string{"grant", "log", "--json"}), 0)
+	testing.expect_value(t, app_cli_termctl([]string{"grant", "log", "-n", "1"}), 0)
+
+	// 5. --client filter by principal name
+	args_worker := []string{"grant", "log", "--client", "worker", "--json"}
+	code, out := _grant_capture(posix.FD(1), _grant_log_capture_proc, &args_worker)
+	testing.expect_value(t, code, 0)
+	testing.expect(t, strings.contains(out, `"principal":"worker"`), "matches worker")
+	testing.expect(t, !strings.contains(out, `"principal":"peer-b"`), "excludes peer-b")
+
+	// 6. --client filter by numeric client ID (matches client & target) + -n limit
+	args_id := []string{"grant", "log", "--client", "65536", "-n", "1", "--json"}
+	code_id, out_id := _grant_capture(posix.FD(1), _grant_log_capture_proc, &args_id)
+	testing.expect_value(t, code_id, 0)
+	testing.expect(t, strings.contains(out_id, `"event":"kick"`), "tail 1 after filter is kick targeting 65536")
+
+	// 7. --client filter with no match (edge case)
+	args_none := []string{"grant", "log", "--client", "ghost", "--json"}
+	code_none, out_none := _grant_capture(posix.FD(1), _grant_log_capture_proc, &args_none)
+	testing.expect_value(t, code_none, 0)
+	testing.expect_value(t, strings.trim_space(out_none), "")
+
+	args_none_txt := []string{"grant", "log", "--client", "ghost"}
+	code_txt, out_txt := _grant_capture(posix.FD(1), _grant_log_capture_proc, &args_none_txt)
+	testing.expect_value(t, code_txt, 0)
+	testing.expect(t, strings.contains(out_txt, "no audit entries"), "no match text message")
 }
 
 @(test)
-test_termd_grant_log_rows :: proc(t: ^testing.T) {
+test_termctl_grant_log_rows :: proc(t: ^testing.T) {
 	text := "{\"ts\":1732867200000,\"event\":\"deny\",\"client\":65536,\"principal\":\"a \\\"b\\\"\",\"kind\":39,\"class\":\"act\",\"session\":1,\"reason\":\"no\"}\n\n{\"ts\":1732867202000,\"event\":\"kick\",\"client\":1,\"principal\":\"local\",\"kind\":118,\"target\":65536}\nnot json\n"
 	lines := _audit_tail(text, 50)
 	testing.expect_value(t, len(lines), 3)

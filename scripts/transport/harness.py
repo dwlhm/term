@@ -62,16 +62,13 @@ class Core:
     def ctl(self, *args):
         return subprocess.run([self.ctl_bin, *args], env=self.env, capture_output=True, text=True)
 
-    def daemon(self, *args):
-        return subprocess.run([self.termd_bin, *args], env=self.env, capture_output=True, text=True)
-
     def session(self, *argv):
         return int(self.ctl("new", "--", *argv).stdout.strip())
 
     def close(self):
         for row in self.ctl("ls").stdout.split("\n")[1:]:
             if row.split():
-                self.ctl("kill", row.split()[0])
+                self.ctl(row.split()[0], "kill")
         subprocess.run(["rm", "-rf", self.work])
 
 

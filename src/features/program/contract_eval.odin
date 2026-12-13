@@ -13,15 +13,17 @@ X25519_PREFIX :: "x25519:"
 X25519_B64_LEN :: 43 // 32 bytes in unpadded standard base64 (bridge/auth/src/lib.rs)
 
 Contract_Validation_Result :: struct {
-	name:      string,
-	peer_key:  string,
-	has_peer:  bool,
-	has_allow: bool,
-	has_main:  bool,
-	contract:  proto.Contract,
-	warnings:  [dynamic]string,
-	err:       string,
-	ok:        bool,
+	name:           string,
+	peer_key:       string,
+	has_peer:       bool,
+	has_allow:      bool,
+	has_main:       bool,
+	has_expires_at: bool,
+	expires_at:     i64,
+	contract:       proto.Contract,
+	warnings:       [dynamic]string,
+	err:            string,
+	ok:             bool,
 }
 
 contract_load :: proc(path: string, allocator := context.temp_allocator) -> Contract_Validation_Result {
@@ -229,10 +231,13 @@ _validate_top_fields :: proc(L: ^lua.State, idx: c.int, res: ^Contract_Validatio
 				lua.pop(L, 2)
 				return "term.define: expires_at must be a non-negative integer", false
 			}
-			if lua.tointegerx(L, -1, nil) < 0 {
+			v := i64(lua.tointegerx(L, -1, nil))
+			if v < 0 {
 				lua.pop(L, 2)
 				return "term.define: expires_at must be a non-negative integer", false
 			}
+			res.has_expires_at = true
+			res.expires_at = v
 		case:
 			err := fmt.tprintf("term.define: unknown field '%s'", k)
 			lua.pop(L, 2)

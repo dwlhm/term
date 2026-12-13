@@ -1,8 +1,9 @@
 package termd
 
-// termd: the owner's binary (docs/SPEC.md §2). Run as term-core, term-holder
-// or term-history (hard links to it, see session_runtime/spawn.odin) it is that
-// tier; otherwise it runs the owner verbs.
+// termd: internal headless helper (docs/TERMCTL_SPEC.md §1). Run as term-core,
+// term-holder or term-history (hard links to it, see session_runtime/spawn.odin)
+// it serves that tier; otherwise it serves internal helper subcommands
+// (`termd bridge-stream <name>`). User-facing commands live on `termctl`.
 
 import "core:os"
 

@@ -1,8 +1,11 @@
 package cli
 
-// Named grants are owner-written term.contract files. The core never reads
-// them: a CLI bridge evaluates the file and narrows its own connection later.
+// Named grants are owner-written term.define contract files stored in
+// $XDG_CONFIG_HOME/term/grants/<name>.lua (dir 0700, file 0600, atomic write).
+// The core never reads them: bridge-stream evaluates the file and narrows its
+// own connection.
 
+import "base:intrinsics"
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
@@ -11,19 +14,16 @@ import "core:strings"
 import "core:sys/posix"
 import "core:time"
 import "core:unicode/utf8"
-import decimal "../../../packages/decimal"
 import program "../../features/program"
 import proto "../../../packages/session_wire"
-EXPIRES_AT_FIELD :: "expires_at = "
-GRANT_USAGE :: "usage: termd grant allow <nama> [--class k:field=nilai,...] [--for d | --always] [--replace] [--session <id>... | --unlink-session <id>...]"
 
 Grant_Entry :: struct {
-	name, path:  string,
-	classes:     []string,
-	linked:      []string,
-	expiry:      string,
-	expires_at:  i64,
-	err:         string,
+	name, path: string,
+	classes:    []string,
+	linked:     []string,
+	expiry:     string,
+	expires_at: i64,
+	err:        string,
 }
 
 grant_dir :: proc(allocator := context.temp_allocator) -> string {
@@ -63,7 +63,15 @@ grant_write :: proc(path, source: string) -> bool {
 	if posix.mkdir(cparent, posix.S_IRWXU) != .OK && posix.errno() != .EEXIST do return false
 	cdir := _grant_cstr(dir)
 	if posix.mkdir(cdir, posix.S_IRWXU) != .OK && posix.errno() != .EEXIST do return false
-	if posix.chmod(cdir, posix.S_IRWXU) != .OK do return false
+	if _grant_check_dir_safe(dir) != "" do return false
+
+	// Refuse to overwrite a symlink at target path.
+	cpath := _grant_cstr(path)
+	st: posix.stat_t
+	if posix.lstat(cpath, &st) == .OK {
+		if posix.S_ISLNK(st.st_mode) || !posix.S_ISREG(st.st_mode) do return false
+		if st.st_uid != posix.geteuid() do return false
+	}
 
 	tmp := fmt.tprintf("%s.tmp.%d", path, posix.getpid())
 	ctmp := _grant_cstr(tmp)
@@ -72,33 +80,17 @@ grant_write :: proc(path, source: string) -> bool {
 	if fd < 0 do return false
 	wrote := _grant_write_all(fd, transmute([]u8)source)
 	posix.close(fd)
-	if !wrote || posix.rename(ctmp, _grant_cstr(path)) != 0 {
+	if !wrote || posix.rename(ctmp, cpath) != 0 {
 		_ = posix.unlink(ctmp)
 		return false
 	}
 	return true
 }
 
-grant_remove :: proc(name: string) -> int {
-	path, ok := grant_path(name)
-	if !ok {
-		fmt.eprintfln("termd grant remove: %s", grant_name_problem(name))
-		return EXIT_USAGE
-	}
-	if !os.exists(path) {
-		fmt.eprintfln("termd grant remove: %s: not found", name)
-		return EXIT_ERROR
-	}
-	if os.remove(path) != nil {
-		fmt.eprintfln("termd grant remove: cannot remove %s", path)
-		return EXIT_ERROR
-	}
-	return EXIT_OK
-}
-
 grant_list :: proc(allocator := context.temp_allocator) -> []Grant_Entry {
 	out := make([dynamic]Grant_Entry, allocator)
 	dir := grant_dir(allocator)
+	if len(dir) == 0 || !os.exists(dir) do return out[:]
 	entries, err := os.read_all_directory_by_path(dir, allocator)
 	if err != nil do return out[:]
 	for e in entries {
@@ -111,58 +103,172 @@ grant_list :: proc(allocator := context.temp_allocator) -> []Grant_Entry {
 	return out[:]
 }
 
-grant_source :: proc(specs: []string, expiry: string, deadline_ns: i64, always: bool) -> string {
-	with_expiry := make([dynamic]string, context.temp_allocator)
-	for spec in specs do append(&with_expiry, _grant_spec_expiry(spec, expiry))
-	src := allow_source(with_expiry[:])
-	if always || deadline_ns == 0 do return src
-	head := "return term.define {\n"
-	if !strings.has_prefix(src, head) do return src
-	return fmt.tprintf("%s  %s%d,\n%s", head, EXPIRES_AT_FIELD, deadline_ns, src[len(head):])
+// grant_load loads a stored grant file from $XDG_CONFIG_HOME/term/grants/ with
+// strict security checks (no symlinks, owner UID only, no group/other perms).
+grant_load :: proc(path: string, allocator := context.temp_allocator) -> (res: program.Contract_Validation_Result, expired: bool) {
+	if problem := _grant_check_file_safe(path); problem != "" {
+		return {err = problem}, false
+	}
+	return grant_load_input(path, allocator)
 }
 
-grant_load :: proc(path: string, allocator := context.temp_allocator) -> (res: program.Contract_Validation_Result, expired: bool) {
+// grant_load_input validates a term.define file and enforces its expires_at
+// deadline (if present), without requiring 0600 on user source files outside
+// the grants store.
+grant_load_input :: proc(path: string, allocator := context.temp_allocator) -> (res: program.Contract_Validation_Result, expired: bool) {
 	res = program.contract_load(path, allocator)
 	if !res.ok do return res, false
-	data, err := os.read_entire_file(path, allocator)
-	if err != nil do return {err = fmt.tprintf("%s: %s", path, os.error_string(err))}, false
-	deadline, found, valid := grant_deadline(string(data))
-	if found && !valid do return {err = fmt.tprintf("%s: invalid expires_at", path)}, false
-	if !found do return res, false
+	if !res.has_expires_at do return res, false
 	now := time.to_unix_nanoseconds(time.now())
-	if now >= deadline do return {err = fmt.tprintf("%s: contract expired", path)}, true
-	_grant_set_remaining(&res.contract, time.Duration(deadline - now))
+	if now >= res.expires_at do return {err = fmt.tprintf("%s: contract expired", path)}, true
+	_grant_set_remaining(&res.contract, time.Duration(res.expires_at - now))
 	return res, false
 }
 
-grant_deadline :: proc(source: string) -> (deadline: i64, found, valid: bool) {
-	at := strings.index(source, EXPIRES_AT_FIELD)
-	if at < 0 do return 0, false, true
-	start := at + len(EXPIRES_AT_FIELD)
-	end := start
-	for end < len(source) && source[end] >= '0' && source[end] <= '9' do end += 1
-	if end == start do return 0, true, false
-	value, parsed := decimal.parse_i64(source[start:end])
-	return value, true, parsed
+grant_contract_has_any :: proc(c: proto.Contract) -> bool {
+	return !c.spawn.omitted || !c.observe.omitted || !c.act.omitted || !c.kill.omitted || !c.shape.omitted
+}
+
+grant_contract_max_duration :: proc(c: proto.Contract) -> time.Duration {
+	best: time.Duration = 0
+	if !c.spawn.omitted && c.spawn.rule.expiry.duration > best do best = c.spawn.rule.expiry.duration
+	if !c.observe.omitted && c.observe.rule.expiry.duration > best do best = c.observe.rule.expiry.duration
+	if !c.act.omitted && c.act.rule.expiry.duration > best do best = c.act.rule.expiry.duration
+	if !c.kill.omitted && c.kill.rule.expiry.duration > best do best = c.kill.rule.expiry.duration
+	if !c.shape.omitted && c.shape.rule.expiry.duration > best do best = c.shape.rule.expiry.duration
+	return best
+}
+
+// grant_canonical_source serializes a validated grant contract into a clean,
+// pure-declarative term.define Lua file (name, optional expires_at, allow only).
+grant_canonical_source :: proc(name: string, c: proto.Contract, deadline_ns: i64, allocator := context.temp_allocator) -> string {
+	b := strings.builder_make(allocator)
+	strings.write_string(&b, "return term.define {\n")
+	if len(name) > 0 do fmt.sbprintf(&b, "  name = %s,\n", _lua_quote(name))
+	if deadline_ns > 0 do fmt.sbprintf(&b, "  expires_at = %d,\n", deadline_ns)
+	strings.write_string(&b, "  allow = {\n")
+	if !c.spawn.omitted {
+		exp := proto.format_expiry(c.spawn.rule.expiry, context.temp_allocator)
+		fmt.sbprintf(&b, "    spawn = {{ max = %d, expiry = %s }},\n", c.spawn.rule.max.limit, _lua_quote(exp))
+	}
+	_write_sess_class(&b, "observe", c.observe)
+	_write_sess_class(&b, "act", c.act)
+	_write_sess_class(&b, "kill", c.kill)
+	_write_sess_class(&b, "shape", c.shape)
+	strings.write_string(&b, "  },\n}\n")
+	return strings.to_string(b)
+}
+
+@(private = "file")
+_write_sess_class :: proc(b: ^strings.Builder, name: string, entry: proto.Entry(proto.Sess_Rule)) {
+	if entry.omitted do return
+	fmt.sbprintf(b, "    %s = {{ sessions = ", name)
+	_write_sessions_lua(b, entry.rule.sessions)
+	exp := proto.format_expiry(entry.rule.expiry, context.temp_allocator)
+	fmt.sbprintf(b, ", expiry = %s }},\n", _lua_quote(exp))
+}
+
+@(private = "file")
+_write_sessions_lua :: proc(b: ^strings.Builder, sf: proto.Sessions_Field) {
+	if sf.any {
+		strings.write_string(b, `"any"`)
+		return
+	}
+	if sf.own && len(sf.targets) == 0 && len(sf.owned_targets) == 0 {
+		strings.write_string(b, `"own"`)
+		return
+	}
+	parts := make([dynamic]string, context.temp_allocator)
+	if sf.own do append(&parts, "own = true")
+	for t in sf.targets {
+		append(&parts, fmt.tprintf("%d", t.id) if t.id > 0 else _lua_quote(t.name))
+	}
+	if len(sf.owned_targets) > 0 {
+		ob := strings.builder_make(context.temp_allocator)
+		strings.write_string(&ob, "owned = { ")
+		for t, i in sf.owned_targets {
+			if i > 0 do strings.write_string(&ob, ", ")
+			if t.id > 0 do fmt.sbprintf(&ob, "%d", t.id)
+			else do strings.write_string(&ob, _lua_quote(t.name))
+		}
+		strings.write_string(&ob, " }")
+		append(&parts, strings.to_string(ob))
+	}
+	strings.write_string(b, "{ ")
+	strings.write_string(b, strings.join(parts[:], ", ", context.temp_allocator))
+	strings.write_string(b, " }")
 }
 
 @(private = "file")
 _grant_entry :: proc(name, path: string, allocator := context.temp_allocator) -> Grant_Entry {
-	data, rerr := os.read_entire_file(path, allocator)
-	if rerr != nil do return {name = name, path = path, err = "unreadable"}
-	deadline, found, valid := grant_deadline(string(data))
-	if found && !valid do return {name = name, path = path, err = "invalid expires_at"}
-	res := program.contract_eval(string(data), path, allocator)
-	if !res.ok do return {name = name, path = path, err = res.err, expires_at = deadline}
-	e := Grant_Entry{name = name, path = path, classes = _grant_classes(res.contract, allocator), linked = grant_linked_sessions(res.contract, allocator), expires_at = deadline}
-	if !found {
+	if problem := _grant_check_file_safe(path); problem != "" {
+		return {name = name, path = path, err = problem}
+	}
+	res := program.contract_load(path, allocator)
+	if !res.ok do return {name = name, path = path, err = res.err}
+	e := Grant_Entry{
+		name       = name,
+		path       = path,
+		classes    = _grant_classes(res.contract, allocator),
+		linked     = _grant_linked_sessions(res.contract, allocator),
+		expires_at = res.expires_at if res.has_expires_at else 0,
+	}
+	if !res.has_expires_at {
 		e.expiry = "always"
-	} else if time.to_unix_nanoseconds(time.now()) >= deadline {
+	} else if time.to_unix_nanoseconds(time.now()) >= res.expires_at {
 		e.expiry = "expired"
 	} else {
-		e.expiry = fmt.tprintf("until %d", deadline / 1_000_000_000)
+		e.expiry = fmt.tprintf("until %d", res.expires_at / 1_000_000_000)
 	}
 	return e
+}
+
+@(private = "file")
+_grant_check_dir_safe :: proc(dir: string) -> string {
+	st: posix.stat_t
+	if posix.lstat(_grant_cstr(dir), &st) != .OK {
+		return fmt.tprintf("%s: cannot stat grant directory", dir)
+	}
+	if posix.S_ISLNK(st.st_mode) {
+		return fmt.tprintf("%s: grant directory must not be a symlink", dir)
+	}
+	if !posix.S_ISDIR(st.st_mode) {
+		return fmt.tprintf("%s: grant path is not a directory", dir)
+	}
+	if st.st_uid != posix.geteuid() {
+		return fmt.tprintf("%s: grant directory is not owned by current user", dir)
+	}
+	if _grant_mode_bits(st) & 0o077 != 0 {
+		return fmt.tprintf("%s: grant directory permissions are too open (expected 0700)", dir)
+	}
+	return ""
+}
+
+@(private = "file")
+_grant_check_file_safe :: proc(path: string) -> string {
+	if derr := _grant_check_dir_safe(filepath.dir(path)); derr != "" do return derr
+	st: posix.stat_t
+	if posix.lstat(_grant_cstr(path), &st) != .OK {
+		return fmt.tprintf("%s: cannot stat grant file", path)
+	}
+	if posix.S_ISLNK(st.st_mode) {
+		return fmt.tprintf("%s: grant file must not be a symlink", path)
+	}
+	if !posix.S_ISREG(st.st_mode) {
+		return fmt.tprintf("%s: grant file must be a regular file", path)
+	}
+	if st.st_uid != posix.geteuid() {
+		return fmt.tprintf("%s: grant file is not owned by current user", path)
+	}
+	if _grant_mode_bits(st) & 0o077 != 0 {
+		return fmt.tprintf("%s: grant file permissions are too open (expected 0600)", path)
+	}
+	return ""
+}
+
+@(private = "file")
+_grant_mode_bits :: proc(st: posix.stat_t) -> int {
+	return int(transmute(intrinsics.type_bit_set_underlying_type(posix.mode_t))st.st_mode) & 0o777
 }
 
 @(private = "file")
@@ -174,6 +280,25 @@ _grant_classes :: proc(c: proto.Contract, allocator := context.temp_allocator) -
 	if !c.kill.omitted do append(&out, proto.GRANT_CLASSES[.Kill])
 	if !c.shape.omitted do append(&out, proto.GRANT_CLASSES[.Shape])
 	return out[:]
+}
+
+@(private = "file")
+_grant_linked_sessions :: proc(c: proto.Contract, allocator := context.temp_allocator) -> []string {
+	ids := make([dynamic]u32, context.temp_allocator)
+	entries := [?]proto.Entry(proto.Sess_Rule){c.observe, c.act, c.kill, c.shape}
+	for entry in entries {
+		if entry.omitted do continue
+		for t in entry.rule.sessions.targets {
+			if t.id == 0 do continue
+			seen := false
+			for existing in ids do if existing == t.id { seen = true; break }
+			if !seen do append(&ids, t.id)
+		}
+	}
+	slice.sort(ids[:])
+	out := make([]string, len(ids), allocator)
+	for id, i in ids do out[i] = strings.clone(fmt.tprintf("%d", id), allocator)
+	return out
 }
 
 // The deadline of a loaded grant is absolute: no class outlives it, and a
@@ -194,24 +319,6 @@ _grant_cap :: proc(omitted: bool, e: ^proto.Expiry_Field, left: time.Duration) {
 }
 
 @(private = "file")
-_grant_spec_expiry :: proc(spec, expiry: string) -> string {
-	parts := strings.split(spec, ",", context.temp_allocator)
-	out := make([dynamic]string, len(parts), context.temp_allocator)
-	for p, i in parts {
-		b: strings.Builder
-		strings.builder_init(&b)
-		for field in strings.split(p, ";", context.temp_allocator) {
-			if strings.has_prefix(strings.trim_space(field), "expiry=") do continue
-			if len(strings.to_string(b)) > 0 do strings.write_byte(&b, ';')
-			strings.write_string(&b, strings.trim_space(field))
-		}
-		fmt.sbprintf(&b, ";expiry=%s", expiry)
-		out[i] = strings.to_string(b)
-	}
-	return strings.join(out[:], ",", context.temp_allocator)
-}
-
-@(private = "file")
 _grant_write_all :: proc(fd: posix.FD, data: []u8) -> bool {
 	off := 0
 	for off < len(data) {
@@ -228,3 +335,26 @@ _grant_write_all :: proc(fd: posix.FD, data: []u8) -> bool {
 
 @(private = "file")
 _grant_cstr :: proc(s: string) -> cstring { return fmt.ctprintf("%s", s) }
+
+// Lua string literals understand \ddd, but fmt's %q does not emit them.
+@(private)
+_lua_quote :: proc(s: string) -> string {
+	b: strings.Builder
+	strings.builder_init(&b, context.temp_allocator)
+	strings.write_byte(&b, '"')
+	for i := 0; i < len(s); i += 1 {
+		c := s[i]
+		switch c {
+		case '\\': strings.write_string(&b, "\\\\")
+		case '"':  strings.write_string(&b, "\\\"")
+		case '\n': strings.write_string(&b, "\\n")
+		case '\r': strings.write_string(&b, "\\r")
+		case '\t': strings.write_string(&b, "\\t")
+		case:
+			if c < 0x20 do fmt.sbprintf(&b, "\\%d", c)
+			else do strings.write_byte(&b, c)
+		}
+	}
+	strings.write_byte(&b, '"')
+	return strings.to_string(b)
+}

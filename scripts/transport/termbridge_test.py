@@ -79,19 +79,22 @@ class Node:
 
     def grant(self, peer, text):
         d = os.path.join(self.env["XDG_CONFIG_HOME"], "term", "grants")
-        os.makedirs(d, exist_ok=True)
-        with open(os.path.join(d, peer + ".lua"), "w") as f:
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        os.chmod(d, 0o700)
+        path = os.path.join(d, peer + ".lua")
+        with open(path, "w") as f:
             f.write(text)
+        os.chmod(path, 0o600)
 
     def core_running(self):
-        return json.loads(self.run("termd", "status", "--json").stdout).get("running") is True
+        return json.loads(self.run("termctl", "status", "--json").stdout).get("running") is True
 
     def accept_argv(self, peer):
         env = ["env"] + ["%s=%s" % (k, self.env[k]) for k in ("XDG_CONFIG_HOME", "TERM_SESSION_DIR", "TMPDIR")]
         return env + [os.path.join(self.bin, "termbridge"), "accept", "--peer", peer]
 
     def stop(self):
-        self.run("termd", "stop", "--all")
+        self.run("termctl", "daemon", "stop", "--all")
 
 
 def link(a, b, adapter=None):
@@ -180,7 +183,7 @@ def r2_r3(a, b, work):
     check("R3 with a grant A reads the granted session", r.returncode == 0, (r.returncode, r.stderr))
     r = a.run("termctl", "--peer", "b", str(s2), "read")
     check("R3 not another one", r.returncode == EXIT_FORBIDDEN, (r.returncode, r.stderr))
-    log = [json.loads(l) for l in b.run("termd", "grant", "log", "--json").stdout.splitlines() if l.strip()]
+    log = [json.loads(l) for l in b.run("termctl", "grant", "log", "--json").stdout.splitlines() if l.strip()]
     check("R3 B's audit names principal a, Remote",
           any(e.get("event") == "narrow" and e.get("principal") == "a" and e.get("remote") for e in log), log[-3:])
 

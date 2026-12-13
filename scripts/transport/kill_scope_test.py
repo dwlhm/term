@@ -1,4 +1,4 @@
-"""Real run of `termd stop --all` scoped to where it is run
+"""Real run of `termctl daemon stop --all` scoped to where it is run
 (quit-scope EC-22): through a link narrowed to a principal (`term client
 connect` to another machine) it ends only the sessions that principal
 started there, never the other machine's core or its other sessions:
@@ -29,7 +29,7 @@ def main(term):
         r = connect(remote.ctl_bin, "new", "--", "sleep", "300")
         ours = int(r.stdout.strip() or 0)
         check("a session started through the link", r.returncode == 0 and ours > 0, (r.returncode, r.stdout, r.stderr))
-        r = connect(remote.termd_bin, "stop", "--all")
+        r = connect(remote.ctl_bin, "daemon", "stop", "--all")
         check("stop --all through the link says what it could end", r.returncode == 0 and "ended 1 of 2" in r.stdout, (r.returncode, r.stdout, r.stderr))
         check("the session it started is gone", not alive(remote, ours), remote.ctl("ls").stdout)
         check("the other machine's own session still runs", alive(remote, theirs), remote.ctl("ls").stdout)

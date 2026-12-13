@@ -1,7 +1,7 @@
 package cli
 
-// `termd grant ls` and `termd kick <client>`: the clients connected to the
-// session core, seen and managed by the local owner.
+// `termctl grant ls`, `termctl grant revoke <client>`, and `termctl daemon kick <client>`:
+// the clients connected to the session core, seen and managed by the local owner.
 
 import "core:encoding/json"
 import "core:fmt"
@@ -44,33 +44,33 @@ Ls_Json :: struct {
 @(private)
 _client_ls :: proc(args: []string) -> int {
 	if len(args) > 0 && is_help(args[0]) {
-		fmt.println("usage: termd grant ls [--json]")
+		fmt.println("usage: termctl grant ls [--json]")
 		return EXIT_OK
 	}
-	as_json, ok := _parse_json_flag(args, "usage: termd grant ls [--json]")
+	as_json, ok := _parse_json_flag(args, "usage: termctl grant ls [--json]")
 	if !ok do return EXIT_USAGE
 
 	grants := grant_list()
 	rows := make([]proto.Client_Row, 0, context.temp_allocator)
-	code := EXIT_OK
 	c: plat_ipc.Client
-	if code = app_agent_open(&c, false); code == EXIT_OK {
+	if err := api.api_open(&c, false); err.kind == .None {
 		defer plat_ipc.client_close(&c)
-		a, err := plat_ipc.client_call(&c, proto.MSG_CLIENTS, nil)
-		if err.kind != .None {
-			code = app_fail(err)
-		} else {
-			r := codec.wire_reader(a.body)
-			rows = make([]proto.Client_Row, int(codec.wr_u32(&r)), context.temp_allocator)
-			for &row in rows do row = proto.dec_client_row(&r)
+		a, cerr := plat_ipc.client_call(&c, proto.MSG_CLIENTS, nil)
+		if cerr.kind != .None {
+			return app_fail(cerr)
 		}
+		r := codec.wire_reader(a.body)
+		rows = make([]proto.Client_Row, int(codec.wr_u32(&r)), context.temp_allocator)
+		for &row in rows do row = proto.dec_client_row(&r)
+	} else if err.kind != .No_Server {
+		return app_fail(err)
 	}
 	if as_json do _client_ls_json(rows, grants)
 	else {
 		_client_table(rows)
 		_grant_table(grants)
 	}
-	return code
+	return EXIT_OK
 }
 
 @(private = "package")
@@ -133,28 +133,28 @@ _mode_name :: proc(row: proto.Client_Row) -> string {
 	return "control" if row.control else "observe"
 }
 
-// _client_kick: termd kick <client>.
+// _client_kick: termctl daemon kick <client>.
 @(private)
 _client_kick :: proc(args: []string) -> int {
 	id: u32
 	ok := false
 	if len(args) == 1 do id, ok = api.api_parse_id(args[0])
 	if !ok {
-		fmt.eprintln("usage: termd kick <client> (an ID from termd grant ls)")
+		fmt.eprintln("usage: termctl daemon kick <client-id> (an ID from termctl grant ls)")
 		return EXIT_USAGE
 	}
 	b := [4]u8{u8(id), u8(id >> 8), u8(id >> 16), u8(id >> 24)}
 	return _client_call(proto.MSG_CLIENT_KICK, b[:])
 }
 
-// _client_revoke: termd grant revoke <client>.
+// _client_revoke: termctl grant revoke <client>.
 @(private)
 _client_revoke :: proc(args: []string) -> int {
 	id: u32
 	ok := false
 	if len(args) == 1 do id, ok = api.api_parse_id(args[0])
 	if !ok {
-		fmt.eprintln("usage: termd grant revoke <client> (an ID from termd grant ls)")
+		fmt.eprintln("usage: termctl grant revoke <client-id> (an ID from termctl grant ls)")
 		return EXIT_USAGE
 	}
 	b := [4]u8{u8(id), u8(id >> 8), u8(id >> 16), u8(id >> 24)}

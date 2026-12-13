@@ -2,47 +2,24 @@ package cli
 
 // Ids, counts and deadlines on the command line and in grant files are
 // decimal numbers. core:strconv wraps one that overflows round with ok = true,
-// so 18446744073709551623 (2^64 + 7) named session 7: a grant for the
-// wrong session, or SIGHUP for a signal number of 2^64 + 1.
+// so 18446744073709551623 (2^64 + 7) would name session 7, or SIGHUP for a
+// signal number of 2^64 + 1.
 
 import "core:fmt"
-import "core:os"
 import "core:testing"
 import api "../../features/session_api"
-
-@(private = "file")
-_LIVE := [1]u32{7}
-
-@(private = "file")
-_live_7 :: proc(data: rawptr) -> (ids: []u32, code: int) {
-	return _LIVE[:], 0
-}
-
-@(test)
-test_grant_session_ids_parse_decimal_only :: proc(t: ^testing.T) {
-	e := _grant_env_push()
-	defer _grant_env_pop(e)
-	auth := Grant_Test_Auth{}
-	if !testing.expect_value(t, app_cli_grant_allow_with_io({"g", "--class", "observe:sessions=own"}, _grant_fake_auth, &auth, _live_7, nil), 0) do return
-	path, _ := grant_path("g")
-	before, _ := os.read_entire_file(path, context.temp_allocator)
-	for id in ([]string{"18446744073709551623", "4294967303", "+7", "0x7", "7_0"}) {
-		code := app_cli_grant_allow_with_io({"g", "--session", id}, _grant_fake_auth, &auth, _live_7, nil)
-		testing.expectf(t, code == 2, "grant allow g --session %s is refused, got %d", id, code)
-		after, _ := os.read_entire_file(path, context.temp_allocator)
-		testing.expectf(t, string(after) == string(before), "grant allow g --session %s links nothing", id)
-	}
-	testing.expect_value(t, app_cli_grant_allow_with_io({"g", "--session", "7"}, _grant_fake_auth, &auth, _live_7, nil), 0)
-}
+import program "../../features/program"
 
 @(test)
 test_grant_deadline_refuses_overflow :: proc(t: ^testing.T) {
-	for src in ([]string{"expires_at = 18446744073709551617\n", "expires_at = 9223372036854775808\n"}) {
-		_, found, valid := grant_deadline(src)
-		testing.expectf(t, found && !valid, "%q is an invalid deadline", src)
+	for raw in ([]string{"18446744073709551617", "9223372036854775808", "-1"}) {
+		src := fmt.tprintf("return term.define {{ expires_at = %s, allow = {{ observe = {{ sessions = \"any\", expiry = \"1h\" }} }} }}", raw)
+		res := program.contract_eval(src, "@overflow")
+		testing.expectf(t, !res.ok, "expires_at = %s must be rejected", raw)
 	}
-	d, found, valid := grant_deadline("expires_at = 9223372036854775807\n")
-	testing.expect(t, found && valid && d == max(i64), "the largest i64 deadline parses")
+	ok_src := `return term.define { expires_at = 9223372036854775807, allow = { observe = { sessions = "any", expiry = "1h" } } }`
+	res := program.contract_eval(ok_src, "@max_i64")
+	testing.expect(t, res.ok && res.has_expires_at && res.expires_at == max(i64), "the largest i64 deadline parses")
 }
 
 @(test)

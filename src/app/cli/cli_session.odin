@@ -169,7 +169,7 @@ _ls_collect_peers :: proc(grants: []Grant_Entry) -> []Peer_Ls_Row {
 
 	dir_buf: [256]u8
 	ep, ep_err := rt.session_endpoint(dir_buf[:])
-	now := time.to_unix_seconds(time.now())
+	now := time.to_unix_nanoseconds(time.now())
 
 	rows := make([dynamic]Peer_Ls_Row, context.temp_allocator)
 	for e in entries {

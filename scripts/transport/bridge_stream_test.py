@@ -79,20 +79,23 @@ def linked(core, name, role=ROLE_CLI):
 
 def write_grant(core, name, text):
     d = os.path.join(core.env["XDG_CONFIG_HOME"], "term", "grants")
-    os.makedirs(d, exist_ok=True)
-    with open(os.path.join(d, name + ".lua"), "w") as f:
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    os.chmod(d, 0o700)
+    path = os.path.join(d, name + ".lua")
+    with open(path, "w") as f:
         f.write(text)
+    os.chmod(path, 0o600)
 
 
 def audit(core):
-    """The audit trail, read the way the owner reads it (termd grant log)."""
-    out = core.daemon("grant", "log", "--json").stdout
+    """The audit trail, read the way the owner reads it (termctl grant log)."""
+    out = core.ctl("grant", "log", "--json").stdout
     return [json.loads(line) for line in out.splitlines() if line.strip()]
 
 
 def remote_clients(core, principal):
-    """Connected clients acting as principal, Remote (termd grant ls)."""
-    out = core.daemon("grant", "ls", "--json").stdout
+    """Connected clients acting as principal, Remote (termctl grant ls)."""
+    out = core.ctl("grant", "ls", "--json").stdout
     rows = json.loads(out).get("clients") or [] if out.strip() else []
     return [r for r in rows if r.get("principal") == principal and r.get("remote")]
 
@@ -103,7 +106,7 @@ def end(proc, link):
 
 
 def r2(core, s1):
-    expired = GRANT % s1 + "-- expires_at = 1\n"
+    expired = 'return term.define {\n  expires_at = 1,\n  allow = {\n    observe = {sessions = {%d}, expiry = "1h"},\n  },\n}\n' % s1
     write_grant(core, "broken", "return term.define {")
     write_grant(core, "expired", expired)
     for name, why in (("nobody", "no grant"), ("broken", "broken grant"), ("expired", "expired grant")):
@@ -128,8 +131,8 @@ def r3(core, s1, s2):
     check("R3: the granted session reads", ask(link, sw.READ, struct.pack("<II", s1, 0))[0] == sw.TEXT)
     check("R3: another session is Forbidden", ask(link, sw.READ, struct.pack("<II", s2, 0)) == ("fail", FORBIDDEN))
     check("R3: observe gives no SEND", ask(link, sw.SEND, struct.pack("<I", s1) + b"x") == ("fail", FORBIDDEN))
-    ls = core.daemon("grant", "ls", "--json")
-    check("R3: termd grant ls shows a Remote client acting as peer", len(remote_clients(core, "peer")) == 1,
+    ls = core.ctl("grant", "ls", "--json")
+    check("R3: termctl grant ls shows a Remote client acting as peer", len(remote_clients(core, "peer")) == 1,
           (ls.returncode, ls.stdout[-400:], ls.stderr[-400:]))
     rows = audit(core)
     check("R3: the narrow is audited as peer, Remote", any(r.get("event") == "narrow" and r.get("principal") == "peer" and r.get("remote") for r in rows), rows[-3:])
@@ -206,7 +209,7 @@ def main(termd):
     core = fresh_core(termd)
     try:
         proc, link = linked(core, "nobody")
-        check("a stream starts the core when none runs", link is not None and "running" in core.daemon("status").stdout.lower(), core.daemon("status").stdout)
+        check("a stream starts the core when none runs", link is not None and "running" in core.ctl("status").stdout.lower(), core.ctl("status").stdout)
         if link is not None:
             end(proc, link)
         script = "read x; echo GOT_$x; sleep 300"

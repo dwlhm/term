@@ -46,6 +46,7 @@ far="env XDG_CONFIG_HOME=$cfg/far"
 $far "$tb" peer add near "$($near "$tb" id 2>/dev/null | head -1)" >/dev/null
 $near "$tb" peer add far "$($far "$tb" id 2>/dev/null | head -1)" >/dev/null
 mkdir -p "$cfg/far/term/grants"
+chmod 700 "$cfg/far/term/grants"
 cat > "$cfg/far/term/grants/near.lua" <<'LUA'
 return term.define {
   allow = {

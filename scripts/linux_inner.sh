@@ -36,7 +36,7 @@ for d in packages/vt/tests packages/pty/tests packages/session_wire/tests packag
 	step "test $d" odin test "$d" -vet -strict-style -define:ODIN_TEST_THREADS=1
 done
 step "check-headless-symbols" sh scripts/check_headless_symbols.sh bin/termd bin/termctl bin/termbridge
-step "check-termd-status" sh scripts/check_termd_status.sh bin/termd
+step "check-termd-status" sh scripts/check_termd_status.sh bin/termctl
 step "check-termctl-exit-codes" sh scripts/check_termctl_exit_codes.sh bin/termctl
 step "check-termctl-laws" sh scripts/check_termctl_laws.sh bin/termctl
 step "check-bridge-stream" python3 -I scripts/transport/bridge_stream_test.py bin/termd

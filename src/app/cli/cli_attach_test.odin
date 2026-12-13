@@ -47,7 +47,11 @@ test_termctl_parse_globals :: proc(t: ^testing.T) {
 @(test)
 test_termctl_peer_without_link_is_no_core :: proc(t: ^testing.T) {
 	e := testenv.isolate(t, "peer-nolink")
-	defer testenv.restore(&e)
+	defer {
+		os.unset_env(rt.PEER_ENV)
+		_ = rt.session_link_peer("")
+		testenv.restore(&e)
+	}
 	dir := fmt.tprintf("%s/sd", e.base)
 
 	cases := [?][]string{

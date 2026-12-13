@@ -121,3 +121,15 @@ test_tier_exe_non_dispatcher_takes_only_a_helper :: proc(t: ^testing.T) {
 	testing.expect_value(t, resolve(exe, proto.TIER_CORE_ARGV0, self_dispatches = false), fmt.tprintf("%s/bin/term-core", d))
 	testing.expect_value(t, resolve(exe, proto.TIER_HISTORY_ARGV0, self_dispatches = false), "")
 }
+
+@test
+test_tier_exe_takes_libexec_helper :: proc(t: ^testing.T) {
+	d := real_dir(t)
+	defer os.remove_all(d)
+	make_exe(t, fmt.tprintf("%s/bin/termctl", d))
+	make_exe(t, fmt.tprintf("%s/libexec/term/term-core", d))
+	make_exe(t, fmt.tprintf("%s/libexec/term-holder", d))
+	exe := fmt.tprintf("%s/bin/termctl", d)
+	testing.expect_value(t, resolve(exe, proto.TIER_CORE_ARGV0, self_dispatches = false), fmt.tprintf("%s/bin/../libexec/term/term-core", d))
+	testing.expect_value(t, resolve(exe, proto.TIER_HOLDER_ARGV0, self_dispatches = false), fmt.tprintf("%s/bin/../libexec/term-holder", d))
+}

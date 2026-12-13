@@ -129,8 +129,8 @@ install: bundle
 	ditto $(OUT_DIR)/Term.app /Applications/Term.app
 	@echo "Installed Term.app to /Applications successfully."
 	@mkdir -p $(HOME)/.local/bin
+	@rm -f $(HOME)/.local/bin/termd
 	@ln -sf /Applications/Term.app/Contents/MacOS/term $(HOME)/.local/bin/term
-	@ln -sf /Applications/Term.app/Contents/MacOS/termd $(HOME)/.local/bin/termd
 	@ln -sf /Applications/Term.app/Contents/MacOS/termctl $(HOME)/.local/bin/termctl
 	@ln -sf /Applications/Term.app/Contents/MacOS/termbridge $(HOME)/.local/bin/termbridge
 	@echo "Configuring Term agent skills..."
@@ -138,11 +138,11 @@ install: bundle
 
 link: term
 	@mkdir -p $(HOME)/.local/bin
+	@rm -f $(HOME)/.local/bin/termd
 	@ln -sf $(CURDIR)/$(OUT_DIR)/term $(HOME)/.local/bin/term
-	@ln -sf $(CURDIR)/$(OUT_DIR)/termd $(HOME)/.local/bin/termd
 	@ln -sf $(CURDIR)/$(OUT_DIR)/termctl $(HOME)/.local/bin/termctl
 	@ln -sf $(CURDIR)/$(OUT_DIR)/termbridge $(HOME)/.local/bin/termbridge
-	@echo "Linked $(CURDIR)/$(OUT_DIR)/{term,termd,termctl,termbridge} -> $(HOME)/.local/bin/"
+	@echo "Linked $(CURDIR)/$(OUT_DIR)/{term,termctl,termbridge} -> $(HOME)/.local/bin/"
 	@$(CURDIR)/$(OUT_DIR)/termctl docs install || true
 
 uninstall:
@@ -443,18 +443,19 @@ test-gpu: harness-render-terminal
 test-render-contract:
 	$(ODIN) test src/core/render/contract/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
-# Proofs over the contract algebra (formal/README.md). Needs z3 on PATH.
+# Proofs over the contract algebra & grant security invariants (formal/README.md). Needs z3 on PATH.
 formal:
 	@command -v z3 >/dev/null || { echo "make formal: z3 not found on PATH (add z3 to the devshell)"; exit 1; }
 	python3 -I formal/contract/contract.py
+	python3 -I formal/grant/policy.py
 
 # W5: the headless binaries carry no GUI library symbol (nm).
 check-headless-symbols: headless
 	sh scripts/check_headless_symbols.sh $(OUT_DIR)/termd $(OUT_DIR)/termctl $(OUT_DIR)/termbridge
 
-# D4: termd status starts no core (the real binary, with its helpers).
-check-termd-status: termd
-	sh scripts/check_termd_status.sh $(OUT_DIR)/termd
+# D4: termctl status starts no core (the real binary, with its helpers).
+check-termd-status: headless
+	sh scripts/check_termd_status.sh $(OUT_DIR)/termctl
 
 # termbridge R2/R3 at the policy helper: termd bridge-stream with a real core (scripts/transport/bridge_stream_test.py).
 check-bridge-stream: headless

@@ -112,7 +112,7 @@ class Linux:
 
     def grant(self, peer, text):
         d = LINUX_ENV["XDG_CONFIG_HOME"] + "/term/grants"
-        self.sh("mkdir -p %s && printf %%s %s > %s/%s.lua" % (d, shlex.quote(text), d, peer))
+        self.sh("mkdir -p %s && chmod 0700 %s && printf %%s %s > %s/%s.lua && chmod 0600 %s/%s.lua" % (d, d, shlex.quote(text), d, peer, d, peer))
 
     def accept_argv(self, peer):
         return self.exec_argv(os.path.join(LINUX_BIN, "termbridge"), "accept", "--peer", peer, stdin=True)
@@ -141,15 +141,18 @@ class Mac:
 
     def grant(self, peer, text):
         d = os.path.join(self.env["XDG_CONFIG_HOME"], "term", "grants")
-        os.makedirs(d, exist_ok=True)
-        with open(os.path.join(d, peer + ".lua"), "w") as f:
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        os.chmod(d, 0o700)
+        path = os.path.join(d, peer + ".lua")
+        with open(path, "w") as f:
             f.write(text)
+        os.chmod(path, 0o600)
 
     def sock(self, peer):
         return os.path.join(self.env["TERM_SESSION_DIR"], "peers", peer + ".sock")
 
     def stop(self):
-        self.run("termd", "stop", "--all")
+        self.run("termctl", "daemon", "stop", "--all")
 
 
 def session(node, line):
@@ -198,7 +201,7 @@ def checks(mac, linux):
         code, text = read_text(linux, "mac", on_mac)
         uname = subprocess.run(["uname", "-s"], capture_output=True, text=True).stdout.strip()
         check("linux reads the session on mac", code == 0 and uname in text, (code, text[-400:]))
-        log = [json.loads(l) for l in linux.run("termd", "grant", "log", "--json").stdout.splitlines() if l.strip()]
+        log = [json.loads(l) for l in linux.run("termctl", "grant", "log", "--json").stdout.splitlines() if l.strip()]
         check("linux's audit names principal mac, Remote",
               any(e.get("event") == "narrow" and e.get("principal") == "mac" and e.get("remote") for e in log), log[-3:])
 

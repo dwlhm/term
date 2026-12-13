@@ -70,10 +70,28 @@ app_cli_termctl :: proc(argv: []string) -> int {
 		switch args[0] {
 		case "new":     return app_cli_agent_new(args[1:], posix.STDIN_FILENO, posix.STDOUT_FILENO)
 		case "ls":      return app_cli_session_ls(args[1:])
+		case "status":
+			if rt.session_peer() != "" {
+				fmt.eprintln("termctl status: cannot be used with --peer / TERM_PEER (local daemon only)")
+				return EXIT_USAGE
+			}
+			return app_cli_status(args[1:])
 		case "whoami":  return _agent_whoami(args[1:])
+		case "grant":
+			if rt.session_peer() != "" {
+				fmt.eprintln("termctl grant: cannot be used with --peer / TERM_PEER (local daemon only)")
+				return EXIT_USAGE
+			}
+			return app_cli_grant(args[1:])
+		case "daemon":
+			if rt.session_peer() != "" {
+				fmt.eprintln("termctl daemon: cannot be used with --peer / TERM_PEER (local daemon only)")
+				return EXIT_USAGE
+			}
+			return app_cli_daemon(args[1:])
 		case "program": return app_cli_program(args[1:])
 		case "docs":    return app_cli_docs(args[1:])
-		case "status", "grant", "daemon", "peer":
+		case "peer":
 			fmt.eprintfln("termctl: '%s' is not yet available on termctl (planned in upcoming sprint); see 'termctl help %s'", args[0], args[0])
 			return EXIT_USAGE
 		}

@@ -77,9 +77,10 @@ tier_exe :: proc(buf: []u8, argv0: string) -> string {
 }
 
 // tier_exe_of resolves exe's symlinks, then takes the tier's helper next to
-// it (bin/term-core) or in the bundle (Contents/MacOS/term ->
-// Contents/Helpers/term-core); without one, the resolved exe itself when it
-// dispatches tiers (self_dispatches), else "".
+// it (bin/term-core), in the macOS bundle (Contents/MacOS/term ->
+// Contents/Helpers/term-core), or in libexec (bin/termctl ->
+// libexec/term/term-core or libexec/term-core); without one, the resolved exe
+// itself when it dispatches tiers (self_dispatches), else "".
 tier_exe_of :: proc(buf: []u8, exe, argv0: string, self_dispatches: bool) -> string {
 	exe_c_buf, real_buf: [1024]u8
 	exe_c, ok := _cstr(exe_c_buf[:], exe)
@@ -88,7 +89,7 @@ tier_exe_of :: proc(buf: []u8, exe, argv0: string, self_dispatches: bool) -> str
 	if r := posix.realpath(exe_c, raw_data(real_buf[:])); r != nil do real = string(r)
 	if name := tier_helper_name(argv0); name != "" {
 		dir := real[:max(strings.last_index_byte(real, '/'), 0)]
-		for pattern in ([?]string{"%s/%s", "%s/../Helpers/%s"}) {
+		for pattern in ([?]string{"%s/%s", "%s/../Helpers/%s", "%s/../libexec/term/%s", "%s/../libexec/%s"}) {
 			cand_buf: [1024]u8
 			cand := fmt.bprintf(cand_buf[:], pattern, dir, name)
 			if cand_c, cok := _cstr(buf, cand); cok && posix.access(cand_c, {.X_OK}) == .OK do return string(cand_c)

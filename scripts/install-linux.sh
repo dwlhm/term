@@ -57,6 +57,7 @@ if [ "$UNINSTALL" = true ]; then
     echo "Uninstalling Term from ${DESTDIR}${PREFIX}..."
     rm -f "${DESTDIR}${PREFIX}/bin/term" "${DESTDIR}${PREFIX}/bin/termd" "${DESTDIR}${PREFIX}/bin/termctl" "${DESTDIR}${PREFIX}/bin/termbridge"
     rm -f "${DESTDIR}${PREFIX}/bin/term-core" "${DESTDIR}${PREFIX}/bin/term-holder" "${DESTDIR}${PREFIX}/bin/term-history"
+    rm -rf "${DESTDIR}${PREFIX}/libexec/term"
     rm -f "${DESTDIR}${PREFIX}/share/applications/term.desktop"
     rm -f "${DESTDIR}${PREFIX}/share/icons/hicolor/512x512/apps/term.png"
     rm -f "${DESTDIR}${PREFIX}/share/icons/hicolor/scalable/apps/term.svg"
@@ -128,20 +129,31 @@ fi
 
 echo "Installing Term to ${DESTDIR}${PREFIX}..."
 
-# 1. Binaries (termd, termctl and termbridge sit beside term) and the tier helpers: hard
-#    links to termd (src/features/session_runtime/spawn.odin)
+# 1. User-facing binaries in bin/ and internal helpers (termd + tier hard links)
+#    in libexec/term/ so termd stays off $PATH (src/features/session_runtime/spawn.odin).
 BIN_DIR="$(dirname "$BIN_SRC")"
 install -d "${DESTDIR}${PREFIX}/bin"
+install -d "${DESTDIR}${PREFIX}/libexec/term"
 install -m 755 "$BIN_SRC" "${DESTDIR}${PREFIX}/bin/term"
-for bin in termd termctl termbridge; do
+for bin in termctl termbridge; do
     if [ ! -f "$BIN_DIR/$bin" ]; then
         echo "Error: $bin binary not found in $BIN_DIR" >&2
         exit 1
     fi
     install -m 755 "$BIN_DIR/$bin" "${DESTDIR}${PREFIX}/bin/$bin"
 done
+TERMD_SRC=""
+if [ -f "$SRC_DIR/libexec/term/termd" ]; then
+    TERMD_SRC="$SRC_DIR/libexec/term/termd"
+elif [ -f "$BIN_DIR/termd" ]; then
+    TERMD_SRC="$BIN_DIR/termd"
+else
+    echo "Error: termd helper not found in $SRC_DIR/libexec/term or $BIN_DIR" >&2
+    exit 1
+fi
+install -m 755 "$TERMD_SRC" "${DESTDIR}${PREFIX}/libexec/term/termd"
 for helper in term-core term-holder term-history; do
-    ln -f "${DESTDIR}${PREFIX}/bin/termd" "${DESTDIR}${PREFIX}/bin/$helper"
+    ln -f "${DESTDIR}${PREFIX}/libexec/term/termd" "${DESTDIR}${PREFIX}/libexec/term/$helper"
 done
 
 # 2. Desktop entry

@@ -308,13 +308,24 @@ fn peer_rm(s: &Store, args: &[String], out: &mut dyn Write, err: &mut dyn Write)
     }
 }
 
-/// The termd beside this binary (a bundle, bin/), else the one on PATH.
+/// The termd helper beside this binary (bin/), in Contents/Helpers/, or in
+/// libexec/term/ / libexec/, else fallback to PATH.
 fn termd_path() -> PathBuf {
-    std::env::current_exe()
-        .ok()
-        .and_then(|e| e.parent().map(|d| d.join("termd")))
-        .filter(|p| p.is_file())
-        .unwrap_or_else(|| PathBuf::from("termd"))
+    if let Ok(exe) = std::env::current_exe() {
+        let real = std::fs::canonicalize(&exe).unwrap_or(exe);
+        if let Some(dir) = real.parent() {
+            let candidates = [
+                dir.join("termd"),
+                dir.join("../Helpers/termd"),
+                dir.join("../libexec/term/termd"),
+                dir.join("../libexec/termd"),
+            ];
+            if let Some(found) = candidates.into_iter().find(|p| p.is_file()) {
+                return found;
+            }
+        }
+    }
+    PathBuf::from("termd")
 }
 
 /// The end of a link as an exit code, said on err when it is no orderly one.

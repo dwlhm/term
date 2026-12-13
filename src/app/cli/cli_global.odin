@@ -71,10 +71,10 @@ termctl_apply_globals :: proc(g: Termctl_Globals) -> int {
 	}
 	peer := g.peer
 	if peer == "" do peer = os.get_env(rt.PEER_ENV, context.temp_allocator)
-	else do os.set_env(rt.PEER_ENV, peer)
 	if err := rt.session_link_peer(peer); err.kind != .None {
 		fmt.eprintfln("termctl: %s", err.reason)
 		return EXIT_USAGE
 	}
+	if g.peer != "" do os.set_env(rt.PEER_ENV, g.peer)
 	return EXIT_OK
 }
