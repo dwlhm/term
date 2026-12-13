@@ -23,7 +23,7 @@ allow_source :: proc(specs: []string) -> string {
 	b: strings.Builder
 	strings.builder_init(&b)
 	strings.write_string(&b, strings.to_string(errs))
-	strings.write_string(&b, "return term.contract {\n  allow = {\n")
+	strings.write_string(&b, "return term.define {\n  allow = {\n")
 	for i := 0; i < len(fields); i += 1 {
 		body := strings.to_string(fields[i])
 		if len(body) == 0 do continue

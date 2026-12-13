@@ -47,7 +47,7 @@ $far "$tb" peer add near "$($near "$tb" id 2>/dev/null | head -1)" >/dev/null
 $near "$tb" peer add far "$($far "$tb" id 2>/dev/null | head -1)" >/dev/null
 mkdir -p "$cfg/far/term/grants"
 cat > "$cfg/far/term/grants/near.lua" <<'LUA'
-return term.contract {
+return term.define {
   allow = {
     spawn = { max = 8, expiry = "1h" },
     observe = { sessions = "any", expiry = "1h" },

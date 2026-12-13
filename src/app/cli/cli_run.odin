@@ -28,7 +28,7 @@ app_cli_run :: proc(args: []string) -> int {
 	}
 	if args[0] == "-h" || args[0] == "--help" {
 		fmt.println(RUN_USAGE)
-		fmt.println("\nRuns a Lua file that returns term.program{…}. A name is looked up as\n<name>.lua in ./.term/programs, then ~/.config/term/programs.\n`termctl run <program> --help` shows its arguments; `termctl program ls` lists them.")
+		fmt.println("\nRuns a Lua file that returns term.define{…}. A name is looked up as\n<name>.lua in ./.term/programs, then ~/.config/term/programs.\n`termctl run <program> --help` shows its arguments; `termctl program ls` lists them.")
 		return EXIT_OK
 	}
 	opts := program_run_opts()

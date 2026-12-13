@@ -53,7 +53,7 @@ TERM_SKILL_CONTENT: string : (
 	"  link (`termctl --peer <name>`), each under its grant `grants/<name>.lua`; " +
 	"`termd grant ls`\n" +
 	"  shows who is connected (principal, mode) and `termd kick <client>` drops one.\n" +
-	"  Named grants are owner-owned `term.contract{}` Lua files in\n" +
+	"  Named grants are owner-owned `term.define{}` Lua files in\n" +
 	"  `$XDG_CONFIG_HOME/term/grants` (default `~/.config/term/grants`):\n" +
 	"  `termd grant allow <nama> [--class k] [--for d | --always] [--replace]`\n" +
 	"  asks the OS once before writing, `termd grant check [--json] [file.lua]...`\n" +

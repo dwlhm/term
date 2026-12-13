@@ -27,7 +27,7 @@ SESSION_VERBS := [?]Verb_Help{
 			"SSH_AUTH_SOCK and Term's own variables (then -e).\n" +
 			"-it shows the new session on this terminal, as `termctl attach` does,\n" +
 			"instead of printing its id.\n" +
-			"--contract (a term.contract file) and --allow (class:field=value;…,\n" +
+			"--contract (a term.define file) and --allow (class:field=value;…,\n" +
 			"next class; sessions own | any | id+name…, expiry never | once | 8h)\n" +
 			"confine the session: every process of its POSIX session, and every session\n" +
 			"those start, acts under that contract as --as (default: the program's name),\n" +

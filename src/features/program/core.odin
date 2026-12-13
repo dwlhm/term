@@ -26,6 +26,19 @@ core_link :: proc(pg: ^Program, start := false) -> string {
 		if err.kind == .No_Server do return "no session core is running (termctl new starts one)"
 		return fmt.tprintf("cannot reach the session core: %s", ipc.error_message(err))
 	}
+	if c, has_c := pg.opts.contract.?; has_c {
+		buf: [8192]u8
+		w := codec.wire_writer(buf[:])
+		proto.enc_narrow(&w, {contract = c, remote = false})
+		if !w.ok {
+			ipc.client_close(&pg.core)
+			return "cannot encode self-confinement contract"
+		}
+		if _, nerr := ipc.client_call(&pg.core, proto.MSG_NARROW, codec.wire_bytes_written(&w)); nerr.kind != .None {
+			ipc.client_close(&pg.core)
+			return fmt.tprintf("cannot confine program connection: %s", ipc.error_message(nerr))
+		}
+	}
 	pg.core_open = true
 	return ""
 }

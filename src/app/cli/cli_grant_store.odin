@@ -116,7 +116,7 @@ grant_source :: proc(specs: []string, expiry: string, deadline_ns: i64, always: 
 	for spec in specs do append(&with_expiry, _grant_spec_expiry(spec, expiry))
 	src := allow_source(with_expiry[:])
 	if always || deadline_ns == 0 do return src
-	head := "return term.contract {\n"
+	head := "return term.define {\n"
 	if !strings.has_prefix(src, head) do return src
 	return fmt.tprintf("%s  %s%d,\n%s", head, EXPIRES_AT_FIELD, deadline_ns, src[len(head):])
 }

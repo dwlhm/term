@@ -125,16 +125,8 @@ _grant_id_in :: proc(ids: []u32, id: u32) -> bool {
 @(private = "file")
 _grant_linked_source :: proc(c: proto.Contract, deadline: i64, ids: []u32, add: bool) -> string {
 	b := strings.builder_make(context.temp_allocator)
-	strings.write_string(&b, "return term.contract {\n")
+	strings.write_string(&b, "return term.define {\n")
 	if deadline != 0 do fmt.sbprintf(&b, "  expires_at = %d,\n", deadline)
-	if len(c.guests) > 0 {
-		strings.write_string(&b, "  guests = {")
-		for g, i in c.guests {
-			if i > 0 do strings.write_string(&b, ", ")
-			strings.write_string(&b, _lua_quote(g))
-		}
-		strings.write_string(&b, " },\n")
-	}
 	strings.write_string(&b, "  allow = {\n")
 	for _, cls in proto.GRANT_CLASSES {
 		if cls == .Spawn {

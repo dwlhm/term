@@ -234,7 +234,7 @@ test_grant_check_reports_each_file :: proc(t: ^testing.T) {
 	cap := Grant_Test_Auth{}
 	testing.expect_value(t, app_cli_grant_allow_with_auth({"good"}, _grant_fake_auth, &cap), 0)
 	bad := _grant_test_path("broken")
-	src := `return term.contract { allow = { observe = {} } }`
+	src := `return term.define { allow = { observe = {} } }`
 	_ = os.write_entire_file(bad, transmute([]u8)src)
 	ctx := Grant_Check_Capture{[]string{bad}}
 	code, out := _grant_capture(posix.FD(1), _grant_check_capture, &ctx)

@@ -9,7 +9,7 @@ import "core:testing"
 @(test)
 test_flow_asks_and_checks_the_answer :: proc(t: ^testing.T) {
 	r := rig_run(`local flow = require "term.flow"
-return term.program { name = "t", main = function(p)
+return term.define { name = "t", main = function(p)
   p:print(flow.ask(p, { text = "colour?", choices = { "red", "blue" } }))
   p:print(flow.ask(p, { text = "name?" }))
   p:print(pcall(flow.ask, p, { text = "more?" }))
@@ -21,7 +21,7 @@ end }`, input = "green\r\nblue\n  ann  \n")
 @(test)
 test_flow_within_and_retry :: proc(t: ^testing.T) {
 	r := rig_run(`local flow = require "term.flow"
-return term.program { name = "t", main = function(p)
+return term.define { name = "t", main = function(p)
   p:print(flow.within(p, 5, function(a) p:sleep(0.01); return a * 2 end, 21))
   local ok, e = pcall(flow.within, p, 0.05, function() p:sleep(30) end)
   p:print(ok, term.error_code(e), tostring(e))
@@ -39,7 +39,7 @@ test_a_coded_error_picks_the_exit_code :: proc(t: ^testing.T) {
 		code: string,
 		exit: int,
 	}{{"timeout", 3}, {"refused", 4}, {"args", 2}, {"cancelled", 5}, {"other", 1}}) {
-		r := rig_run(strings.concatenate({`return term.program { name = "t", main = function(p) error(term.error("`, c.code, `", "why")) end }`}, context.temp_allocator))
+		r := rig_run(strings.concatenate({`return term.define { name = "t", main = function(p) error(term.error("`, c.code, `", "why")) end }`}, context.temp_allocator))
 		testing.expectf(t, r.code == c.exit && strings.contains(r.err, "t: why"), "%s: %s", c.code, rig_describe(r))
 	}
 }

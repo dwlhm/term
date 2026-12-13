@@ -13,17 +13,19 @@ Contract_Json_Allow :: struct {
 
 Contract_Json :: struct {
 	type:     string                          `json:"type"`,
+	name:     string                          `json:"name,omitempty"`,
+	peer_key: string                          `json:"peer_key,omitempty"`,
 	path:     string                          `json:"path,omitempty"`,
-	guests:   []string                        `json:"guests"`,
 	allow:    map[string]Contract_Json_Allow `json:"allow"`,
 	warnings: []string                        `json:"warnings"`,
 }
 
-contract_format_json :: proc(c: proto.Contract, warnings: []string = nil, path := "", allocator := context.temp_allocator) -> string {
+contract_format_json :: proc(c: proto.Contract, warnings: []string = nil, path := "", allocator := context.temp_allocator, name := "", peer_key := "") -> string {
 	cj: Contract_Json
-	cj.type = "contract"
+	cj.type = "define"
+	cj.name = name
+	cj.peer_key = peer_key
 	cj.path = path
-	cj.guests = c.guests
 	cj.warnings = warnings
 	cj.allow = make(map[string]Contract_Json_Allow, allocator)
 
@@ -51,14 +53,13 @@ _append_sess_json :: proc(m: ^map[string]Contract_Json_Allow, name: string, entr
 	}
 }
 
-contract_format_summary :: proc(c: proto.Contract, warnings: []string = nil, path := "", allocator := context.temp_allocator) -> string {
+contract_format_summary :: proc(c: proto.Contract, warnings: []string = nil, path := "", allocator := context.temp_allocator, name := "", peer_key := "") -> string {
 	b: strings.Builder
 	strings.builder_init(&b, allocator)
 
-	if len(path) > 0 do fmt.sbprintfln(&b, "Contract: %s", path)
-	if len(c.guests) > 0 {
-		fmt.sbprintfln(&b, "Guests: %s", strings.join(c.guests, ", ", allocator))
-	}
+	if len(path) > 0 do fmt.sbprintfln(&b, "Define: %s", path)
+	if len(name) > 0 do fmt.sbprintfln(&b, "Name: %s", name)
+	if len(peer_key) > 0 do fmt.sbprintfln(&b, "Peer: %s", peer_key)
 	strings.write_string(&b, "Permissions:\n")
 
 	if !c.spawn.omitted {

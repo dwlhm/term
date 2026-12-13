@@ -10,7 +10,7 @@ SCREEN_DATA :: #directory + "../../../../packages/headless/elements/tests/testda
 @(test)
 test_a_saved_screen_and_the_packages_that_read_it :: proc(t: ^testing.T) {
 	r := rig_run(`local screen, input, status = require "term.screen", require "term.input", require "term.status"
-return term.program { name = "t", main = function(p)
+return term.define { name = "t", main = function(p)
   local s = p:screen_load("` + SCREEN_DATA + `gum_choose.json")
   assert(s.cols == 100 and s.rows == 30, "size")
   assert(s:line(2) == "> apple" and #s:lines() == 30 and s:lines()[3] == "  banana", "lines")

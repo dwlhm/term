@@ -61,7 +61,7 @@ local function paint_popup()
 	})))
 end
 
-return term.program {
+return term.define {
 	name = "tui-surfaces",
 	description = "Single-PTY Multi-Surface & Popup TUI Showcase (OSC 8400)",
 	main = function(p, args)

@@ -19,7 +19,7 @@ local function until_shows(p, sess, pattern)
   end
   error("never showed " .. pattern)
 end
-return term.program { name = "drive", main = function(p)
+return term.define { name = "drive", main = function(p)
   local sess = p:session_open { argv = { "/bin/sh", "-c", "printf 'ready\\n'; read x; echo \"got:$x\"; sleep 30" }, name = "driven", cols = 60, rows = 10 }
   local hit = until_shows(p, sess, "^ready$")
   p:print("ready at", hit.row, hit.col)
@@ -52,7 +52,7 @@ test_a_program_drives_a_session :: proc(t: ^testing.T) {
 }
 
 PROGRAM_HEARS :: `local input, screen = require "term.input", require "term.screen"
-return term.program { name = "hear", main = function(p)
+return term.define { name = "hear", main = function(p)
   local sess = p:session_open { argv = { "/bin/sh", "-c", "sleep 30" }, name = "heard" }
   p:lease(sess, "hear-test")
   local events = p:lease_events(sess)
@@ -98,7 +98,7 @@ test_a_program_hears_a_person_type_under_its_lease :: proc(t: ^testing.T) {
 	testing.expectf(t, r.code == 0 && r.out == "leased\nhuman\tx\tfalse\nhuman\ttrue\n", "code %d\nstdout %q\nstderr %q", r.code, r.out, r.err)
 }
 
-PROGRAM_LOSES_CORE :: `return term.program { name = "lose", main = function(p)
+PROGRAM_LOSES_CORE :: `return term.define { name = "lose", main = function(p)
   local sess = p:session_open { argv = { "/bin/sh", "-c", "sleep 30" } }
   p:print("opened")
   p:wait(sess, { since = 1 << 40, timeout = 20 })
@@ -120,4 +120,32 @@ test_a_program_fails_cleanly_when_the_core_goes :: proc(t: ^testing.T) {
 	testing.expectf(t, r.code == 1 && r.out == "opened\n" && strings.contains(r.err, "the session core went away") && time.tick_since(start) < 5 * time.Second,
 		"code %d\nstdout %q\nstderr %q", r.code, r.out, r.err)
 	tiers_core_start(ti) // tiers_stop expects a core to shut down
+}
+
+PROGRAM_SELF_CONFINE :: `return term.define {
+  name = "observer_only",
+  allow = {
+    observe = { sessions = "any", expiry = "1h" },
+  },
+  main = function(p)
+    local list = p:sessions()
+    assert(type(list) == "table", "observe must succeed")
+    local ok, err = pcall(function()
+      p:session_open { argv = { "/bin/sh", "-c", "sleep 1" } }
+    end)
+    assert(not ok, "spawn outside allow must be refused by core")
+    assert(term.error_code(err) == "refused", "expected refused code, got " .. tostring(term.error_code(err)) .. ": " .. tostring(err))
+    p:print("confined_ok")
+  end,
+}`
+
+@(test)
+test_self_confining_define_narrows_core_link :: proc(t: ^testing.T) {
+	testing.set_fail_timeout(t, 60 * time.Second)
+	ti := tiers_start()
+	defer testing.expect(t, tiers_stop(ti), "tiers stop")
+	r := prog_make(ti, PROGRAM_SELF_CONFINE)
+	defer prog_free(r)
+	prog_run(r)
+	testing.expectf(t, r.code == 0 && r.out == "confined_ok\n", "code %d\nstdout %q\nstderr %q", r.code, r.out, r.err)
 }

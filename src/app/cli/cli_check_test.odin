@@ -7,10 +7,25 @@ import "core:testing"
 
 @(test)
 test_termctl_check_valid_contract :: proc(t: ^testing.T) {
-	code := app_cli_termctl([]string{"check", "contracts/agent.lua"})
+	base_dir := os.get_env("TMPDIR", context.temp_allocator)
+	if len(base_dir) == 0 do base_dir = "/tmp"
+	file_name := fmt.tprintf("test_valid_define-%d.lua", os.get_pid())
+	tmp_path := filepath.join({base_dir, file_name}, context.temp_allocator) or_else fmt.tprintf("/tmp/%s", file_name)
+	src := `return term.define {
+  name = "worker",
+  allow = {
+    spawn = { max = 4, expiry = "8h" },
+    observe = { sessions = "any", expiry = "8h" },
+    act = { sessions = "own", expiry = "8h" },
+  },
+}`
+	_ = os.write_entire_file(tmp_path, transmute([]u8)src)
+	defer os.remove(tmp_path)
+
+	code := app_cli_termctl([]string{"check", tmp_path})
 	testing.expect_value(t, code, 0)
 
-	code_json := app_cli_termctl([]string{"check", "--json", "contracts/agent.lua"})
+	code_json := app_cli_termctl([]string{"check", "--json", tmp_path})
 	testing.expect_value(t, code_json, 0)
 }
 
@@ -20,8 +35,7 @@ test_G_L2_termctl_check_empty_field_fails :: proc(t: ^testing.T) {
 	if len(base_dir) == 0 do base_dir = "/tmp"
 	file_name := fmt.tprintf("test_empty_kill-%d.lua", os.get_pid())
 	tmp_path := filepath.join({base_dir, file_name}, context.temp_allocator) or_else fmt.tprintf("/tmp/%s", file_name)
-	src := `return term.contract {
-    guests = { "claude" },
+	src := `return term.define {
     allow = {
       spawn = { max = 8, expiry = "8h" },
       kill = {},
@@ -42,7 +56,19 @@ test_termctl_check_missing_file :: proc(t: ^testing.T) {
 
 @(test)
 test_termd_grant_check :: proc(t: ^testing.T) {
-	code := app_cli_termd([]string{"grant", "check", "contracts/agent.lua"})
+	base_dir := os.get_env("TMPDIR", context.temp_allocator)
+	if len(base_dir) == 0 do base_dir = "/tmp"
+	file_name := fmt.tprintf("test_grant_check-%d.lua", os.get_pid())
+	tmp_path := filepath.join({base_dir, file_name}, context.temp_allocator) or_else fmt.tprintf("/tmp/%s", file_name)
+	src := `return term.define {
+  allow = {
+    observe = { sessions = "any", expiry = "1h" },
+  },
+}`
+	_ = os.write_entire_file(tmp_path, transmute([]u8)src)
+	defer os.remove(tmp_path)
+
+	code := app_cli_termd([]string{"grant", "check", tmp_path})
 	testing.expect_value(t, code, 0)
 }
 

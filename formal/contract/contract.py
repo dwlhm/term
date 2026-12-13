@@ -158,7 +158,8 @@ class Model:
         return self.bool_(p + "_om") + self.sess_vars(p + "s") + self.exp_vars(p + "e")
 
     def entry_allows(self, p, rid, rnm, rown, remote, now, use):
-        return conj(neg(p + "_om"), self.sess_allows(p + "s", rid, rnm, rown), self.exp_allows(p + "e", remote, now, use))
+        om_ok = "true" if self.mutant == "define-default-allow" else neg(p + "_om")
+        return conj(om_ok, self.sess_allows(p + "s", rid, rnm, rown), self.exp_allows(p + "e", remote, now, use))
 
     def entry_within(self, i, o, remote):
         return "(ite %s true (ite %s true (ite %s false %s)))" % (
@@ -178,7 +179,8 @@ class Model:
         return disj(neg(p + "_mp"), "(= %s_ml 0)" % p)
 
     def spawn_allows(self, p, used, remote, now, use):
-        return conj(neg(p + "_om"), self.max_allows(p, used), self.exp_allows(p + "e", remote, now, use))
+        om_ok = "true" if self.mutant == "define-default-allow" else neg(p + "_om")
+        return conj(om_ok, self.max_allows(p, used), self.exp_allows(p + "e", remote, now, use))
 
     def spawn_within(self, i, o, remote):
         mx = "(ite %s %s (not %s))" % (i + "_mp", conj(o + "_mp", "(<= %s_ml %s_ml)" % (i, o)), o + "_mp")
@@ -253,6 +255,43 @@ class Model:
         self.check("P6 exp_inter under Remote answers alike for Local and Remote", [], "(not (= %s %s))" % (
             self.exp_allows("x", "false", "now", "use"), self.exp_allows("x", "true", "now", "use")), "unsat")
 
+        # P7: term.define without allow (contract_nothing: all entries omitted)
+        # is the bottom element: never allows any request and is always within any outer.
+        self.check(
+            "P7 term.define default-deny bottom element (Local and Remote)",
+            ["ni_om", "si_om"],
+            disj(
+                self.entry_allows("ni", "rid", "rnm", "rown", "remote", "now", "use"),
+                self.spawn_allows("si", "used", "remote", "now", "use"),
+                neg(self.entry_within("ni", "no", "remote")),
+                neg(self.spawn_within("si", "so", "remote")),
+            ),
+            "unsat",
+        )
+
+        # P8: self-confining term.define (Local intersection of outer and self allow):
+        # exp_inter(ei, eo) under Local never widens either outer or self.
+        self.out.append("(declare-const xl_u Int)(declare-const xl_d Int)(declare-const xl_lo Bool)")
+        self.out.append(
+            "(assert (let ((miss (or (= ei_u 0) (= eo_u 0)))) (and "
+            "(= xl_u (ite miss 0 (ite (< ei_u eo_u) ei_u eo_u))) "
+            "(= xl_d (ite miss 0 (ite (and (> ei_d 0) (> eo_d 0)) (ite (< ei_d eo_d) ei_d eo_d) "
+            "(ite (> ei_d 0) ei_d (ite (> eo_d 0) eo_d 0))))) "
+            "(= xl_lo (ite miss false (or ei_lo eo_lo))))))"
+        )
+        self.check(
+            "P8 self-confining term.define Local intersection narrows both outer and self",
+            [],
+            conj(
+                self.exp_allows("xl", "false", "now", "use"),
+                disj(
+                    neg(self.exp_allows("ei", "false", "now", "use")),
+                    neg(self.exp_allows("eo", "false", "now", "use")),
+                ),
+            ),
+            "unsat",
+        )
+
         head = ["(set-logic ALL)"] + self.decls + ["(assert %s)" % c for c in base]
         return "\n".join(head + self.out) + "\n"
 
@@ -261,6 +300,7 @@ class Model:
 MUTANTS = {
     "sess-any": {"P2", "P3"},
     "exp-duration": {"P1", "P3", "P4"},  # entries and spawn check their expiry with exp_within
+    "define-default-allow": {"P3", "P4", "P7"},
 }
 
 
@@ -291,7 +331,7 @@ def main():
     bad = 0
     for mutant in [None, *MUTANTS]:
         answers, code, err = run(args.z3, mutant)
-        if code != 0 or len(answers) != 8:
+        if code != 0 or len(answers) != 10:
             print("z3 failed (exit %d, %d answers): %s" % (code, len(answers), err.strip()))
             return 1
         for label, expect, got in answers:

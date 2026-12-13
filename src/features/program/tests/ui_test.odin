@@ -9,7 +9,7 @@ import rt "../../session_runtime"
 @(test)
 test_ui_builds_surfaces_and_reads_events :: proc(t: ^testing.T) {
 	r := rig_run(`local ui = require "term.ui"
-return term.program { name = "t", main = function(p)
+return term.define { name = "t", main = function(p)
   assert(ui.probe() == "\27]8400;?\27\\")
   assert(ui.reset() == "\27]8400;0\27\\")
   assert(ui.target(0) == "\27]8400;1;0\7")
@@ -64,7 +64,7 @@ test_window_says_why_it_cannot :: proc(t: ^testing.T) {
 	// a control socket nobody listens on: no GUI window is touched
 	os.set_env(rt.CTL_SOCK_ENV, strings.concatenate({dir, "/ctl.sock"}, context.temp_allocator))
 	defer os.unset_env(rt.CTL_SOCK_ENV)
-	r := rig_run(`return term.program { name = "t", main = function(p)
+	r := rig_run(`return term.define { name = "t", main = function(p)
   for _, spec in ipairs({ { "show" }, { "split", direction = "down", session = 3 }, { "tab" },
       { "attach" }, { "split", direction = "sideways" }, { "fly" } }) do
     local ok, e = pcall(p.window, p, spec)

@@ -17,7 +17,7 @@ _expect :: proc(t: ^testing.T, r: Run, code: int, out := "", err_has := "", loc 
 
 @(test)
 test_fibers_queue_join_and_defers :: proc(t: ^testing.T) {
-	r := rig_run(`return term.program { name = "t", main = function(p)
+	r := rig_run(`return term.define { name = "t", main = function(p)
   local q = p:queue()
   local maker = p:spawn(function(n)
     for i = 1, n do p:sleep(0.001); q:push(i) end
@@ -34,13 +34,13 @@ end }`)
 
 @(test)
 test_a_childs_error_goes_to_its_joiner_else_its_parent :: proc(t: ^testing.T) {
-	joined := rig_run(`return term.program { name = "t", main = function(p)
+	joined := rig_run(`return term.define { name = "t", main = function(p)
   local c = p:spawn(function() p:sleep(0.001); error("boom", 0) end)
   local ok, e = pcall(c.join, c)
   p:print(ok, e)
 end }`)
 	_expect(t, joined, 0, "false\tboom\n")
-	unjoined := rig_run(`return term.program { name = "t", main = function(p)
+	unjoined := rig_run(`return term.define { name = "t", main = function(p)
   p:defer(function() p:print("parent's defer") end)
   p:spawn(function() error("lost child", 0) end)
   p:sleep(10)
@@ -52,7 +52,7 @@ end }`)
 @(test)
 test_cancel_runs_defers_and_children_never_outlive :: proc(t: ^testing.T) {
 	start := time.tick_now()
-	r := rig_run(`return term.program { name = "t", main = function(p)
+	r := rig_run(`return term.define { name = "t", main = function(p)
   local c = p:spawn(function()
     p:defer(function() p:print("child cleaned up") end)
     p:sleep(60)
@@ -70,19 +70,19 @@ end }`)
 
 @(test)
 test_how_main_ends_is_the_exit_code :: proc(t: ^testing.T) {
-	_expect(t, rig_run(`return term.program { name = "t", main = function(p) return 7 end }`), 7)
-	_expect(t, rig_run(`return term.program { name = "t", main = function(p) return false end }`), 1)
-	_expect(t, rig_run(`return term.program { name = "t", main = function(p) return "x" end }`), 1, "", "main returned x")
-	_expect(t, rig_run(`return term.program { name = "t", main = function(p) error("bad") end }`), 1, "", "main.lua:1: bad")
-	_expect(t, rig_run(`return term.program { name = "t", main = function(p) local q = p:queue(); q:pop() end }`), 1, "", "every fiber waits")
+	_expect(t, rig_run(`return term.define { name = "t", main = function(p) return 7 end }`), 7)
+	_expect(t, rig_run(`return term.define { name = "t", main = function(p) return false end }`), 1)
+	_expect(t, rig_run(`return term.define { name = "t", main = function(p) return "x" end }`), 1, "", "main returned x")
+	_expect(t, rig_run(`return term.define { name = "t", main = function(p) error("bad") end }`), 1, "", "main.lua:1: bad")
+	_expect(t, rig_run(`return term.define { name = "t", main = function(p) local q = p:queue(); q:pop() end }`), 1, "", "every fiber waits")
 }
 
 @(test)
 test_an_endless_loop_and_a_memory_hog_are_stopped :: proc(t: ^testing.T) {
 	start := time.tick_now()
-	_expect(t, rig_run(`return term.program { name = "t", main = function(p) while true do end end }`), 1, "", "CPU budget")
+	_expect(t, rig_run(`return term.define { name = "t", main = function(p) while true do end end }`), 1, "", "CPU budget")
 	testing.expect(t, time.tick_since(start) < 5 * time.Second, "the budget ends it")
-	_expect(t, rig_run(`return term.program { name = "t", main = function(p)
+	_expect(t, rig_run(`return term.define { name = "t", main = function(p)
   local t = {}
   for i = 1, 1e9 do t[i] = string.rep("x", 1024) .. i end
 end }`), 1, "", "not enough memory")
@@ -90,7 +90,7 @@ end }`), 1, "", "not enough memory")
 
 @(test)
 test_own_coroutines_may_wait_but_not_yield_a_fiber :: proc(t: ^testing.T) {
-	r := rig_run(`return term.program { name = "t", main = function(p)
+	r := rig_run(`return term.define { name = "t", main = function(p)
   local gen = coroutine.wrap(function()
     for i = 1, 2 do p:sleep(0.001); coroutine.yield(i * 10) end
   end)
@@ -103,21 +103,21 @@ end }`)
 
 @(test)
 test_input_comes_or_times_out :: proc(t: ^testing.T) {
-	r := rig_run(`return term.program { name = "t", main = function(p)
+	r := rig_run(`return term.define { name = "t", main = function(p)
   p:print(p:input())
   p:print(p:input { timeout = 0.01 })
 end }`, input = "typed")
 	_expect(t, r, 0, "typed\nnil\n")
-	none := rig_run(`return term.program { name = "t", main = function(p) p:print(p:input { timeout = 0.01 }) end }`)
+	none := rig_run(`return term.define { name = "t", main = function(p) p:print(p:input { timeout = 0.01 }) end }`)
 	_expect(t, none, 0, "nil\n")
 }
 
 @(test)
 test_p_checks_what_it_is_given :: proc(t: ^testing.T) {
-	_expect(t, rig_run(`return term.program { name = "t", main = function(p) p:sleep(-1) end }`), 1, "", "sleep takes seconds")
-	_expect(t, rig_run(`return term.program { name = "t", main = function(p) p:read_file("nope.txt") end }`), 1, "", "nope.txt")
-	_expect(t, rig_run(`return term.program { name = "t", main = function(p) p:raw(true) end }`), 1, "", "not a terminal")
-	_expect(t, rig_run(`return term.program { name = "t", main = function(p) local q = p:queue(); q:push(nil) end }`), 1, "", "cannot hold nil")
+	_expect(t, rig_run(`return term.define { name = "t", main = function(p) p:sleep(-1) end }`), 1, "", "sleep takes seconds")
+	_expect(t, rig_run(`return term.define { name = "t", main = function(p) p:read_file("nope.txt") end }`), 1, "", "nope.txt")
+	_expect(t, rig_run(`return term.define { name = "t", main = function(p) p:raw(true) end }`), 1, "", "not a terminal")
+	_expect(t, rig_run(`return term.define { name = "t", main = function(p) local q = p:queue(); q:push(nil) end }`), 1, "", "cannot hold nil")
 }
 
 // _signal_run runs source in a child process, sends it SIGINT `times` times
@@ -147,20 +147,20 @@ _signal_run :: proc(source: string, times: int) -> (code: int, out: string) {
 
 @(test)
 test_interrupt_cancels_then_stops :: proc(t: ^testing.T) {
-	code, out := _signal_run(`return term.program { name = "t", main = function(p)
+	code, out := _signal_run(`return term.define { name = "t", main = function(p)
   p:defer(function() p:print("cleaned up") end)
   p:sleep(60)
 end }`, 1)
 	testing.expectf(t, code == 5 && out == "cleaned up\n", "^C cancels: code %d, stdout %q", code, out)
 	// it swallows every cancel and never waits: the second ^C ends it anyway
-	code, out = _signal_run(`return term.program { name = "t", main = function(p)
+	code, out = _signal_run(`return term.define { name = "t", main = function(p)
   p:print("started")
   while true do pcall(p.sleep, p, 60) end
 end }`, 2)
 	testing.expectf(t, code == 5 && out == "started\n", "a second ^C stops: code %d, stdout %q", code, out)
 	// one ^C, and it waits on in a defer: the grace ends it
 	start := time.tick_now()
-	code, out = _signal_run(`return term.program { name = "t", main = function(p)
+	code, out = _signal_run(`return term.define { name = "t", main = function(p)
   p:defer(function() p:print("stuck"); p:sleep(60) end)
   p:sleep(60)
 end }`, 1)

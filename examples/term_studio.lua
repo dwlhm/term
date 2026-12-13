@@ -365,7 +365,7 @@ local function execute_palette_action(key)
 end
 
 -- Main Program Declaration
-return term.program {
+return term.define {
 	name = "term-studio",
 	description = "Production-Ready Multi-Surface & GPU Compositor TUI Cockpit (OSC 8400)",
 	main = function(p, args)

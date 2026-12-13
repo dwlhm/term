@@ -33,7 +33,7 @@ FAIL_BAD_REQUEST, FAIL_BUSY, FAIL_VERSION = 3, 5, 6
 REMOTE_MAX = 8  # core.CORE_MAX_REMOTE
 EXIT_ERROR, EXIT_REJECTED = 1, 5
 HELLO_WAIT_S = 2  # ipc.SERVER_HELLO_MS
-GRANT = 'return term.contract {\n  allow = {\n    observe = {sessions = {%d}, expiry = "1h"},\n  },\n}\n'
+GRANT = 'return term.define {\n  allow = {\n    observe = {sessions = {%d}, expiry = "1h"},\n  },\n}\n'
 
 
 def stream(core, name):
@@ -104,7 +104,7 @@ def end(proc, link):
 
 def r2(core, s1):
     expired = GRANT % s1 + "-- expires_at = 1\n"
-    write_grant(core, "broken", "return term.contract {")
+    write_grant(core, "broken", "return term.define {")
     write_grant(core, "expired", expired)
     for name, why in (("nobody", "no grant"), ("broken", "broken grant"), ("expired", "expired grant")):
         proc, link = linked(core, name)

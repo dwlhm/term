@@ -1,6 +1,6 @@
 # Term programs
 
-A term program is a Lua file that returns `term.program{…}`. It is the one
+A term manifest/program is a Lua file that returns `term.define{…}`. It is the one
 thing Term's native side knows about Lua. Lua only describes what should
 happen; every effect (time, output, input, windows, and later sessions,
 processes and connections) is asked of `p`, the running program, and Term
@@ -10,7 +10,7 @@ carries it out natively. Everything else is a plain Lua package.
 -- greet.lua
 local json = require "term.json"
 
-return term.program {
+return term.define {
   name = "greet",
   description = "Greet someone, a few times.",
   args = {
@@ -36,14 +36,16 @@ termctl program ls [--json]           # every program found, with its descriptio
 termctl check greet                   # load it and say what is wrong
 ```
 
-## `term.program{…}`
+## `term.define{…}`
 
 | Field | |
 |---|---|
-| `name` | required: `a-z`, `0-9`, `_`, `-` |
-| `description` | one line; shown by `--help` and `termctl program ls` |
-| `args` | the arguments `termctl run` parses (below); without it `main` gets the raw list |
-| `main` | required: `main(p, args)` |
+| `name` | optional: `a-z`, `0-9`, `_`, `-` (defaults to the filename without `.lua`) |
+| `description` | optional one line; shown by `--help` and `termctl program ls` |
+| `peer` | optional `{ key = "x25519:<base64>" }` static peer identity |
+| `allow` | optional permission contract (`spawn`, `observe`, `act`, `shape`, `kill`); when present on a runnable program, its connection to `core.sock` is automatically narrowed (`MSG_NARROW`) |
+| `args` | optional arguments parsed for `main(p, args)` (below); without it `main` gets the raw list |
+| `main` | optional `main(p, args)` (required only when running the file as a program; never executed during contract/peer evaluation or `check`) |
 
 Each entry of `args` is `{ name, help, … }`:
 

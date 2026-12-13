@@ -1,13 +1,20 @@
--- program.lua: term.program{name, description, args, main}, the one thing
--- Term's native side knows about Lua: what a program file returns. Its args
--- are parsed here, its help and description come from the same table, and
--- what main ends with becomes the exit code.
+-- program.lua: term.define{name, description, peer, allow, args, main},
+-- the single Lua manifest constructor Term's native side knows. Args are
+-- parsed here, help and description come from the same table, and what main
+-- ends with becomes the exit code.
 local K, handle = ...
 local json = require "term.json"
 
-local PROGRAM = { __name = "term.program" }
-local CONTRACT = { __name = "term.contract" }
-local FIELDS = { name = "string", description = "string", args = "table", main = "function" }
+local DEFINE = { __name = "term.define" }
+local FIELDS = {
+  name        = "string",
+  description = "string",
+  peer        = "table",
+  allow       = "table",
+  args        = "table",
+  main        = "function",
+  expires_at  = "number",
+}
 
 -- exit codes a program ends with (an error's code picks one)
 local EXIT = { ok = 0, failed = 1, args = 2, timeout = 3, refused = 4, cancelled = 5 }
@@ -48,29 +55,37 @@ term.error = K.error
 -- term.error_code(e): that code when e is such an error ("cancelled" too)
 function term.error_code(e) return K.is_error(e) and e.code or nil end
 
-function term.program(t)
-  if type(t) ~= "table" then error("term.program takes a table", 2) end
+function term.define(t)
+  if type(t) ~= "table" then error("term.define takes a table", 2) end
   for k, v in pairs(t) do
-    if not FIELDS[k] then error("term.program: unknown field '" .. tostring(k) .. "'", 2) end
-    if type(v) ~= FIELDS[k] then error("term.program: " .. k .. " must be a " .. FIELDS[k], 2) end
+    if not FIELDS[k] then error("term.define: unknown field '" .. tostring(k) .. "'", 2) end
+    if type(v) ~= FIELDS[k] then error("term.define: " .. k .. " must be a " .. FIELDS[k], 2) end
   end
-  if not t.name or not t.name:match("^[a-z][a-z0-9_-]*$") then error("term.program needs a name (a-z, 0-9, _ and -)", 2) end
-  if not t.main then error("term.program needs main(p, args)", 2) end
+  if t.name ~= nil and not t.name:match("^[a-z][a-z0-9_-]*$") then
+    error("term.define: name must match a-z, 0-9, _ and -", 2)
+  end
+  if t.expires_at ~= nil and (math.type(t.expires_at) ~= "integer" or t.expires_at < 0) then
+    error("term.define: expires_at must be a non-negative integer", 2)
+  end
+  if t.peer ~= nil then
+    for k, v in pairs(t.peer) do
+      if k ~= "key" then error("term.define: unknown peer field '" .. tostring(k) .. "'", 2) end
+      if type(v) ~= "string" then error("term.define: peer.key must be a string", 2) end
+    end
+    if type(t.peer.key) ~= "string" or t.peer.key:sub(1, 7) ~= "x25519:" then
+      error("term.define: peer.key must be a valid x25519:<base64> key", 2)
+    end
+  end
   if t.args then
     local ok, err = pcall(check_args, t.args)
-    if not ok then error("term.program: " .. err, 2) end
+    if not ok then error("term.define: " .. err, 2) end
   end
-  return setmetatable(t, PROGRAM)
-end
-
-function term.contract(t)
-  if type(t) ~= "table" then error("term.contract takes a table", 2) end
-  return setmetatable(t, CONTRACT)
+  return setmetatable(t, DEFINE)
 end
 
 local M = {}
-function M.is_program(v) return getmetatable(v) == PROGRAM end
-function M.is_contract(v) return getmetatable(v) == CONTRACT end
+function M.is_define(v) return getmetatable(v) == DEFINE end
+function M.has_main(v) return getmetatable(v) == DEFINE and type(v.main) == "function" end
 
 -- usage ---------------------------------------------------------------------
 
@@ -80,8 +95,12 @@ local function label(spec)
   return "<" .. n .. ">" .. (spec.many and "…" or "")
 end
 
-local function usage(prog)
-  local parts = { "usage: termctl run " .. prog.name }
+local function name_of(prog, fallback)
+  return prog.name or fallback or "define"
+end
+
+local function usage(prog, fallback)
+  local parts = { "usage: termctl run " .. name_of(prog, fallback) }
   local opts = false
   for _, s in ipairs(prog.args or {}) do
     if s[1]:sub(1, 2) == "--" then opts = true
@@ -91,8 +110,9 @@ local function usage(prog)
   return table.concat(parts, " ")
 end
 
-function M.help(prog)
-  local lines = { prog.name .. (prog.description and (": " .. prog.description) or ""), "", usage(prog) }
+function M.help(prog, fallback)
+  local name = name_of(prog, fallback)
+  local lines = { name .. (prog.description and (": " .. prog.description) or ""), "", usage(prog, name) }
   local width = 0 -- in characters: a label may hold "…"
   for _, s in ipairs(prog.args or {}) do width = math.max(width, utf8.len(label(s))) end
   if prog.args and #prog.args > 0 then lines[#lines + 1] = "" end
@@ -104,12 +124,13 @@ function M.help(prog)
   return table.concat(lines, "\n")
 end
 
-function M.describe(prog, path)
+function M.describe(prog, path, fallback)
+  local name = name_of(prog, fallback)
   local args = {}
   for i, s in ipairs(prog.args or {}) do
     args[i] = { name = s[1], help = s[2], required = s.required == true, flag = s.flag == true, many = s.many == true, default = s.default }
   end
-  return json.encode({ name = prog.name, description = prog.description or "", usage = usage(prog), args = args, path = path })
+  return json.encode({ name = name, description = prog.description or "", usage = usage(prog, name), args = args, path = path })
 end
 
 -- parsing ---------------------------------------------------------------------
@@ -175,16 +196,18 @@ end
 
 -- run: (exit code, text for stdout, text for stderr)
 function M.run(prog, argv, info)
-  if argv[1] == "--help" or argv[1] == "-h" then return 0, M.help(prog) end
+  local name = name_of(prog, info.name)
+  if argv[1] == "--help" or argv[1] == "-h" then return 0, M.help(prog, name) end
+  if not prog.main then return 1, nil, name .. ": term.define needs main(p, args)" end
   local args = argv
   if prog.args then
     local ok, parsed = pcall(parse, prog, argv)
-    if not ok then return EXIT.args, nil, tostring(parsed) .. "\n" .. usage(prog) end
+    if not ok then return EXIT.args, nil, tostring(parsed) .. "\n" .. usage(prog, name) end
     args = parsed
   end
-  info.name = prog.name
+  info.name = name
   local code, msg = exit_of(K.run(prog.main, handle(info), args))
-  return code, nil, msg and (prog.name .. ": " .. msg) or nil
+  return code, nil, msg and (name .. ": " .. msg) or nil
 end
 
 return M

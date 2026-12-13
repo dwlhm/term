@@ -7,16 +7,8 @@ import "core:strings"
 import lua "../../platform/lua"
 import proto "../../../packages/session_wire"
 contract_push_table :: proc(L: ^lua.State, c: proto.Contract) {
-	lua.createtable(L, 0, 2)
-	if len(c.guests) > 0 {
-		lua.createtable(L, i32(len(c.guests)), 0)
-		for g, i in c.guests {
-			lua.pushstring(L, g)
-			lua.rawseti(L, -2, lua.Integer(i + 1))
-		}
-		lua.setfield(L, -2, "guests")
-	}
-	lua.createtable(L, 0, 6)
+	lua.createtable(L, 0, 1)
+	lua.createtable(L, 0, 5)
 	if !c.spawn.omitted {
 		lua.createtable(L, 0, 2)
 		lua.pushinteger(L, lua.Integer(c.spawn.rule.max.limit))

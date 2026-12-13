@@ -10,7 +10,7 @@ import "core:thread"
 import "core:time"
 import proto "../../../../packages/session_wire"
 PROGRAM_FLOWS :: `local flow, input = require "term.flow", require "term.input"
-return term.program { name = "flows", main = function(p)
+return term.define { name = "flows", main = function(p)
   local sess = p:session_open { argv = { "/bin/sh", "-c",
     "printf 'Continue? [y/n] '; read a; echo answer:$a; echo 'menu: alpha beta'; read b; echo picked:$b; sleep 30" } }
   p:defer(function() p:session_close(sess) end)
@@ -43,14 +43,14 @@ test_flow_waits_chooses_and_says_why_it_gave_up :: proc(t: ^testing.T) {
 }
 
 PROGRAM_LEASED :: `local flow = require "term.flow"
-return term.program { name = "leased", main = function(p)
+return term.define { name = "leased", main = function(p)
   local sess = p:session_open { argv = { "/bin/sh", "-c", "sleep 30" }, name = "lease-me" }
   p:defer(function() p:session_close(sess) end)
   flow.with_lease(p, sess, function() p:print("working"); p:sleep(20) end, { owner = "leased-test" })
 end }`
 
 PROGRAM_HANDOFF :: `local flow, input = require "term.flow", require "term.input"
-return term.program { name = "handoff", main = function(p)
+return term.define { name = "handoff", main = function(p)
   local sess = p:session_open { argv = { "/bin/sh" }, name = "hand-me" }
   p:defer(function() p:session_close(sess) end)
   flow.with_lease(p, sess, function()

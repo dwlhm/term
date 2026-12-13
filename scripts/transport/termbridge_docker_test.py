@@ -33,7 +33,7 @@ import time
 DOCKER = os.path.expanduser(os.environ.get("DOCKER", "docker"))
 IMAGE = os.environ.get("LINUX_IMAGE", "nixos/nix")
 TOOLCHAIN = ("odin clang gnumake python3 coreutils lsof procps gnused gnugrep rustc cargo").split()
-GRANT = 'return term.contract {\n  allow = {\n    observe = {sessions = {%d}, expiry = "1h"},\n  },\n}\n'
+GRANT = 'return term.define {\n  allow = {\n    observe = {sessions = {%d}, expiry = "1h"},\n  },\n}\n'
 EXIT_FORBIDDEN = 5
 BUILD_TIMEOUT_S = 1800
 LINUX_ROOT = "/tb"  # node linux's dirs; short: socket paths must fit sun_path

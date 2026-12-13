@@ -35,7 +35,7 @@ import tempfile
 import time
 
 fails = []
-GRANT = 'return term.contract {\n  allow = {\n    observe = {sessions = {%d}, expiry = "1h"},\n  },\n}\n'
+GRANT = 'return term.define {\n  allow = {\n    observe = {sessions = {%d}, expiry = "1h"},\n  },\n}\n'
 EXIT_FORBIDDEN = 5
 GRACE_S = 1  # adapter.rs STOP_GRACE, link.rs CHILD_GRACE
 
