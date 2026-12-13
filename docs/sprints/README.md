@@ -9,10 +9,10 @@
 | Sprint | File | Fokus Utama | Status |
 |---|---|---|---|
 | **Sprint 01** | [SPRINT_01_LUA_DEFINE.md](SPRINT_01_LUA_DEFINE.md) | Skema Lua terpadu `term.define { ... }` (peer, allow, args, main) | Done |
-| **Sprint 02** | [SPRINT_02_TERMCTL_CLI.md](SPRINT_02_TERMCTL_CLI.md) | Restrukturisasi CLI `termctl` (`<target> <aksi>`, `ls` filter, `docs`, `program`, hapus `studio`) | Planned |
-| **Sprint 03** | [SPRINT_03_GRANT_DAEMON.md](SPRINT_03_GRANT_DAEMON.md) | Penyatuan `termctl grant`, `termctl status`, `termctl daemon`, & `termd` jadi internal helper | Planned |
-| **Sprint 04** | [SPRINT_04_PEER_HELPER.md](SPRINT_04_PEER_HELPER.md) | Rename `term-bridge` (internal helper) & implementasi 5 verb `termctl peer` | Planned |
-| **Sprint 05** | [SPRINT_05_AUTO_BRIDGE_OSC.md](SPRINT_05_AUTO_BRIDGE_OSC.md) | Auto-bridge lintas mesin via Authenticated In-Band OSC (Noise `XX` + mux) | Planned |
+| **Sprint 02** | [SPRINT_02_TERMCTL_CLI.md](SPRINT_02_TERMCTL_CLI.md) | Restrukturisasi CLI `termctl` (`<target> <aksi>`, `ls` filter, `docs`, `program`, hapus `studio`) | Done |
+| **Sprint 03** | [SPRINT_03_GRANT_DAEMON.md](SPRINT_03_GRANT_DAEMON.md) | Penyatuan `termctl grant`, `termctl status`, `termctl daemon`, & `termd` jadi internal helper | Done |
+| **Sprint 04** | [SPRINT_04_PEER_HELPER.md](SPRINT_04_PEER_HELPER.md) | Rename `term-bridge` (internal helper) & implementasi 5 verb `termctl peer` | Done |
+| **Sprint 05** | [SPRINT_05_AUTO_BRIDGE_OSC.md](SPRINT_05_AUTO_BRIDGE_OSC.md) | Auto-bridge lintas mesin via Authenticated In-Band OSC (Noise `XX` + mux) | Done |
 
 ## Aturan Pengerjaan & Standar Kualitas (Berlaku di Semua Sprint)
 - **Zero Glue Code**: dilarang membuat wrapper/shim sementara atau lapisan kompensasi untuk mempertahankan desain lama — ubah langsung pada kontrak dan seluruh call site-nya.

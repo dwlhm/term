@@ -407,7 +407,7 @@ ESC ] 8402 ; <ver> ; <type> ; <fields...> ESC \
 |---|---|---|---|
 | `A` | `ANNOUNCE` | `ESC ] 8402 ; 1 ; A ; x25519:<b64> ESC \` | Capability & static public-key announcement (unpadded standard base64, 32-byte X25519 key). |
 | `N` | `NOISE` | `ESC ] 8402 ; 1 ; N ; <seq> ; <idx> ; <total> ; <b64> ESC \` | One chunk of a Noise `XX_25519_ChaChaPoly_SHA256` handshake message. |
-| `M` | `MUX` | `ESC ] 8402 ; 1 ; M ; <seq> ; <idx> ; <total> ; <b64> ESC \` | One chunk of an AEAD-encrypted mux record (plaintext ≤ 65 510 bytes, ciphertext ≤ 65 535 bytes). |
+| `M` | `MUX` | `ESC ] 8402 ; 1 ; M ; <seq> ; <idx> ; <total> ; <b64> ESC \` | One chunk of an AEAD-encrypted mux record (mux payload ≤ 65 510 bytes, AEAD plaintext ≤ 65 519 bytes, ciphertext ≤ 65 535 bytes). |
 
 - `<ver>`: protocol version (`1`). Unknown versions are silently dropped.
 - `<seq>`: monotonic unsigned 32-bit message sequence number (decimal) binding all chunks of one logical record.
