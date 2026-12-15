@@ -40,8 +40,14 @@ test_password_read_has_no_echo_and_restores_termios :: proc(t: ^testing.T) {
 	posix.close(done[1])
 	defer _reap(pid)
 	if !testing.expect(t, _wait_no_echo(p.slave), "echo was off while reading") do return
+	shown: [256]u8
+	seen := _read_until(p.master, shown[:], PROMPT)
+	testing.expect(t, strings.contains(seen, PROMPT), "the prompt was shown before the read")
 	wrote := posix.write(p.master, raw_data(transmute([]u8)string("hunter2\n")), 8)
 	testing.expect_value(t, wrote, 8)
+	// Drain the closing newline: TCSAFLUSH in the reader waits for it.
+	after: [256]u8
+	rest := _read_until(p.master, after[:], "\n")
 	res: Read_Result
 	got := posix.read(done[0], raw_data(([^]u8)(&res)[:size_of(res)]), uint(size_of(res)))
 	testing.expect_value(t, int(got), size_of(res))
@@ -51,7 +57,8 @@ test_password_read_has_no_echo_and_restores_termios :: proc(t: ^testing.T) {
 	now: posix.termios
 	_ = posix.tcgetattr(p.slave, &now)
 	testing.expect_value(t, now.c_lflag, before.c_lflag)
-	testing.expect(t, _drain(p.master) == 0, "the typed password was not echoed to the master")
+	testing.expect(t, !strings.contains(rest, "hunter2"), "the typed password was not echoed to the master")
+	testing.expect(t, strings.contains(rest, "\n"), "the line was ended after Enter")
 }
 
 @(test)
@@ -64,6 +71,9 @@ test_signal_during_password_read_restores_termios :: proc(t: ^testing.T) {
 	if !testing.expect(t, pid >= 0, "fork") do return
 	if pid == 0 do _signal_child(p.slave)
 	if !_wait_no_echo(p.slave) do return
+	// Drain the prompt: TCSAFLUSH in the signal handler waits for it.
+	shown: [256]u8
+	testing.expect(t, strings.contains(_read_until(p.master, shown[:], PROMPT), PROMPT), "the prompt was shown")
 	_ = posix.kill(pid, .SIGTERM)
 	status: c.int
 	waited := posix.waitpid(pid, &status, {})
@@ -108,12 +118,14 @@ _call_pam_conv :: proc(msg: ^osauth.Pam_Message, password: ^[]u8) -> [^]osauth.P
 	return resp
 }
 
+PROMPT :: "termctl test: password for someone: "
+
 Read_Result :: struct { n: i32, problem: u8, text: [64]u8 }
 
 @(private = "file")
 _read_child :: proc(fd: posix.FD, out: posix.FD) {
 	res: Read_Result
-	n, err := osauth.read_password(fd, res.text[:])
+	n, err := osauth.read_password(fd, PROMPT, res.text[:])
 	res.n, res.problem = i32(n), u8(err)
 	_ = posix.write(out, raw_data(([^]u8)(&res)[:size_of(res)]), uint(size_of(res)))
 	posix._exit(0)
@@ -122,7 +134,7 @@ _read_child :: proc(fd: posix.FD, out: posix.FD) {
 @(private = "file")
 _signal_child :: proc(fd: posix.FD) {
 	buf: [64]u8
-	_, _ = osauth.read_password(fd, buf[:])
+	_, _ = osauth.read_password(fd, PROMPT, buf[:])
 	posix._exit(0)
 }
 
@@ -186,11 +198,22 @@ _wait_no_echo :: proc(fd: posix.FD) -> bool {
 }
 
 @(private = "file")
-_drain :: proc(fd: posix.FD) -> int {
+_drain :: proc(fd: posix.FD, buf: []u8) -> int {
 	flags := posix.fcntl(fd, .GETFL)
 	_ = posix.fcntl(fd, .SETFL, flags | c.int(posix.O_NONBLOCK))
 	defer _ = posix.fcntl(fd, .SETFL, flags)
-	buf: [256]u8
-	n := posix.read(fd, raw_data(buf[:]), uint(len(buf)))
+	n := posix.read(fd, raw_data(buf), uint(len(buf)))
 	return max(int(n), 0)
+}
+
+// _read_until collects what fd shows until it holds want or ~400 ms pass.
+@(private = "file")
+_read_until :: proc(fd: posix.FD, buf: []u8, want: string) -> string {
+	n := 0
+	for i := 0; i < 200 && n < len(buf); i += 1 {
+		n += _drain(fd, buf[n:])
+		if strings.contains(string(buf[:n]), want) do break
+		time.sleep(2 * time.Millisecond)
+	}
+	return string(buf[:n])
 }

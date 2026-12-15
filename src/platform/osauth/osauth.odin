@@ -25,13 +25,14 @@ osauth_ask :: proc(reason: string, tty: posix.FD, gui_allowed := true) -> (Auth_
 		if err != .Unavailable do return method, err
 	}
 	if tty < 0 || bool(posix.isatty(tty)) == false do return .None, .Unavailable
-	return _ask_password(tty)
+	return _ask_password(reason, tty)
 }
 
-// read_password reads one line from tty with echo off and always restores the
-// mode it found, including on a terminating signal. It is also the seam the
-// tests use: no PAM call happens here.
-read_password :: proc(tty: posix.FD, buf: []u8) -> (n: int, err: Auth_Error) {
+// read_password writes prompt to tty, then reads one line with echo off and
+// always restores the mode it found, including on a terminating signal. The
+// prompt is what tells the user that the silence is a password read. It is
+// also the seam the tests use: no PAM call happens here.
+read_password :: proc(tty: posix.FD, prompt: string, buf: []u8) -> (n: int, err: Auth_Error) {
 	if len(buf) == 0 do return 0, .Unavailable
 	saved: posix.termios
 	if posix.tcgetattr(tty, &saved) != .OK do return 0, .Unavailable
@@ -40,6 +41,9 @@ read_password :: proc(tty: posix.FD, buf: []u8) -> (n: int, err: Auth_Error) {
 	if posix.tcsetattr(tty, .TCSANOW, &quiet) != .OK do return 0, .Unavailable
 	_guard_enter(tty, saved)
 	defer _guard_leave(tty, saved)
+	if !_write_all(tty, prompt) do return 0, .Unavailable
+	// ECHONL is off: end the line the user's Enter did not.
+	defer _ = _write_all(tty, "\n")
 	for n < len(buf) {
 		got := posix.read(tty, raw_data(buf[n:n + 1]), 1)
 		if got > 0 {
@@ -53,14 +57,27 @@ read_password :: proc(tty: posix.FD, buf: []u8) -> (n: int, err: Auth_Error) {
 	return n, .None
 }
 
-_ask_password :: proc(tty: posix.FD) -> (Auth_Method, Auth_Error) {
-	buf: [PASSWORD_MAX]u8
-	n, err := read_password(tty, buf[:])
-	if err != .None do return .None, err
-	defer mem.zero(raw_data(buf[:n]), n)
+_ask_password :: proc(reason: string, tty: posix.FD) -> (Auth_Method, Auth_Error) {
 	user := _pam_user()
 	if len(user) == 0 do return .None, .Failed
+	buf: [PASSWORD_MAX]u8
+	prompt := strings.concatenate({reason, ": password for ", user, ": "}, context.temp_allocator)
+	n, err := read_password(tty, prompt, buf[:])
+	if err != .None do return .None, err
+	defer mem.zero(raw_data(buf[:n]), n)
 	return _pam_authenticate(user, buf[:n])
+}
+
+@(private = "file")
+_write_all :: proc(fd: posix.FD, text: string) -> bool {
+	rest := transmute([]u8)text
+	for len(rest) > 0 {
+		got := posix.write(fd, raw_data(rest), uint(len(rest)))
+		if got < 0 && posix.errno() == .EINTR do continue
+		if got <= 0 do return false
+		rest = rest[got:]
+	}
+	return true
 }
 
 // The termios guard is process-wide: only one password prompt runs at a time.

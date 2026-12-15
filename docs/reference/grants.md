@@ -68,7 +68,7 @@ Any class omitted from `allow` is denied (`Forbidden`).
 
 1. **Owner-Only Control**: Only the UID owning `core.sock` can manage grants.
 2. **OS Auth Asymmetry**:
-   - Expanding or installing permissions (`grant allow`, `peer add` with `allow`) **requires OS authentication** (PAM on Linux, Touch ID / password on macOS).
+   - Expanding or installing permissions (`grant allow`, `peer add` with `allow`) **requires OS authentication**: Touch ID in a macOS graphical session, otherwise your account password, asked on the terminal (`termctl peer add laptop: password for ubuntu: `) and checked by PAM.
    - Revoking permissions (`grant revoke`, `peer revoke`, `peer rm`) **never requires OS authentication**, ensuring instant cutoff.
 3. **Default-Deny & Monotonic Narrowing**: Unlisted capabilities are denied. A narrowed connection (`NARROW`) can never widen its own grant, and child sessions spawned under a grant inherit a subset of that grant.
 4. **Pure Evaluation**: `grant allow` and `grant check` evaluate `.lua` files in a pure sandbox without executing any `main` function.
