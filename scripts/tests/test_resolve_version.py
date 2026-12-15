@@ -1,3 +1,4 @@
+import os
 import plistlib
 import subprocess
 import sys
@@ -103,9 +104,11 @@ class PrintModeTests(unittest.TestCase):
             run("tag", "v0.5.0")
             script = Path(__file__).resolve().parents[1] / "resolve_version.py"
             source = root / "src/build_info/version.odin"
+            # The release job exports TERM_RELEASE_TAG; this repo has only v0.5.0.
+            env = {k: v for k, v in os.environ.items() if k != "TERM_RELEASE_TAG"}
             out = subprocess.run(
                 [sys.executable, "-I", str(script), "--root", temp, "--source", str(source), "--print"],
-                check=True, capture_output=True, text=True,
+                check=True, capture_output=True, text=True, env=env,
             ).stdout
             self.assertEqual(out, "0.5.0\n")
             self.assertFalse(source.exists())
