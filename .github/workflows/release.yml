@@ -160,6 +160,8 @@ jobs:
           cat dist/SHA256SUMS.txt
 
       - name: Generate Rich Release Body
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           chmod +x scripts/generate_release_body.sh
           ./scripts/generate_release_body.sh "${{ github.ref_name }}" dist/SHA256SUMS.txt RELEASE_BODY.md

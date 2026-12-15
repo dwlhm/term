@@ -4,16 +4,29 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-TAG="${1:-${TERM_RELEASE_TAG:-$(git describe --tags --always 2>/dev/null || echo "v2.1.0")}}"
+TAG="${1:-${TERM_RELEASE_TAG:-$(git describe --tags --always)}}"
 CHECKSUM_FILE="${2:-SHA256SUMS.txt}"
 OUTPUT_FILE="${3:-$REPO_ROOT/bin/RELEASE_BODY.md}"
 
 mkdir -p "$(dirname "$OUTPUT_FILE")"
 
-# 1. Determine previous tag for commit range
-PREV_TAG="$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || echo "")"
+# 1. Determine previous tag for commit range: the newest older tag that has a
+# published GitHub Release (a tag whose release run never finished, like v0.5.0,
+# must not hide its commits). TERM_PREV_TAG overrides; without gh, the previous tag.
+PREV_TAG="${TERM_PREV_TAG:-}"
+if [ -z "$PREV_TAG" ] && command -v gh >/dev/null 2>&1; then
+    PUBLISHED="$(gh release list --limit 200 --json tagName --jq '.[].tagName' 2>/dev/null || true)"
+    if [ -n "$PUBLISHED" ]; then
+        for t in $(git tag -l "v*" --merged "$TAG" | grep -vx "$TAG" | sort -rV); do
+            if printf '%s\n' "$PUBLISHED" | grep -qx "$t"; then
+                PREV_TAG="$t"
+                break
+            fi
+        done
+    fi
+fi
 if [ -z "$PREV_TAG" ]; then
-    PREV_TAG="$(git tag -l "v*" | grep -v "^${TAG}$" | sort -V | tail -n 1 || echo "")"
+    PREV_TAG="$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || echo "")"
 fi
 
 # 2. Extract tag notes from RELEASE_NOTES.md if present
@@ -89,18 +102,6 @@ EOF
 fi
 
 cat <<EOF >> "$OUTPUT_FILE"
-## 🚀 Key Highlights & Architectural Marvels
-
-- **⚡ Steady-State Zero Allocations**: After initialization, normal frame cycles perform zero heap allocations. Input rings, EGC grapheme clusters (\$256 \times 4$), shape cache, and GPU atlas slots are pre-allocated.
-- **🎨 Full Kitty Graphics Protocol**: Authoritative lifecycle implementation supporting direct inline (\`t=d\`), temp file (\`t=f\`), and POSIX Shared Memory (\`t=s\`) with high-fidelity HiDPI coordinate scaling, sub-rectangle clipping, and leak-free cache eviction.
-- **🎮 Adaptive 3-Strategy GPU Rendering**: Dynamically evaluates work complexity in ~36 ns per frame to route passes across **Instance Strategy** (sparse typing/cursor), **Compute Tile Strategy** (dense full-row output), and **Fullscreen Strategy** (mass refresh).
-- **🪟 Interactive Split Panes & Dragging**: Dynamic split divider dragging, live viewport resizing, and automatic working directory (CWD) inheritance.
-- **🪐 3D Canvas Viewport Component**: Integrated real-time 3D camera controls (orbit, pan, zoom, wireframe toggle) alongside active terminal panes.
-- **📑 Multi-Tab Workspace & OSC Tracking**: Native tab lifecycle management with dynamic OSC 0/2 window title capture and shortcut switching (\`Cmd+1\`..\`Cmd+9\`).
-- **🔤 Extended Typography & Emoji Atlas**: Unicode 15.1, multi-tier fallback (Maple Mono NF + Symbols Nerd Font Mono), Apple Color Emoji, and async glyph rasterization.
-
----
-
 ## 📦 Downloads & Installation
 
 ### Linux Server / Headless (\`x86_64\` & \`aarch64\`)

@@ -1,172 +1,67 @@
-# Release Notes - Term v2.1.1 (hardening)
+# Release Notes - Term v0.6.0
 
-Security and protocol-correctness pass over the terminal engine. Everything below
-is covered by regression tests and was re-verified by running the real binary
-(`bin/term --grid-dump`) against live sequences and a real ncurses application.
+First published release since v0.4.0 (the v0.5.0 tag never finished its release run),
+so these notes cover everything from v0.4.0 to v0.6.0.
 
-## 🔒 Security (reachable from any PTY stream)
+Term now ships two products: **Term.app** for macOS and a **headless stack** for Linux
+servers (`termctl` + `libexec/term/{termd,term-bridge}`, x86_64 and aarch64, no GUI
+libraries). Server setup: https://dwlhm.github.io/term/docs/guides/server/
 
-- **Arbitrary file deletion removed.** Kitty `t=t` used to `unlink()` whatever path
-  the guest program sent. Deletion is now restricted to direct children of the
-  temporary directory; all other transports only read regular, size-capped files.
-- **Unbounded memory paths removed.** Image geometry is validated (`≤ 8192 px`,
-  `≤ 16 MPx`), raw payloads must cover the declared geometry, files and shared
-  memory objects are `fstat`-capped, zlib inflates through a bounded allocator, and
-  every image (plus animation frames) shares a 128 MiB budget with `ENOSPC` replies.
-- **GPU objects can no longer be poisoned.** Dimensions and pixel lengths are
-  validated before `create_texture` / `write_texture`, so a hostile sequence cannot
-  create an invalid texture that fails every following render pass.
+## Sessions and the headless stack
 
-## 🧭 Protocol correctness
+- Every shell runs in a session owned by a core and a holder process, so sessions
+  outlive windows, SSH logouts (with `loginctl enable-linger`) and a planned core restart.
+- `termctl` drives sessions without a GUI: `new`, `ls`, `read --until …`, `send`,
+  `snapshot`, `mouse`, `lease`, `cancel`, `signal`, `resize`, `kill`, `attach`
+  (`new -a` / `-it` for an interactive TTY), and a session can be addressed by name.
+- One session state built from OSC 133, OSC 7501 and the foreground process group;
+  `read --until` waits for `prompt`, `running`, `blocked`, `idle`, `finish`, `exit` or a regex.
+- Finished command blocks are kept in a history tier and read back with `read --block`.
+- `--peer` and `--session-dir` work before any command.
 
-- **Real alternate screen buffer** (`47` / `1047` / `1049`) with xterm semantics:
-  primary content and cursor are restored, TUI output never enters scrollback, and
-  the hidden buffer survives resizes.
-- **DEC Special Graphics** (`ESC ( 0`, `SO`/`SI`, `SS2`/`SS3`, `ESC ( A`): box drawing
-  renders as ACS (`┌───┐`) instead of `lqqqk`.
-- **OSC payloads are no longer truncated at 512 bytes**: clipboard (OSC 52),
-  hyperlinks and shell integration keep their full payload up to 1 MiB, and an
-  oversized sequence is dropped whole instead of delivered half-decoded.
-- **SGR**: `:`-form truecolor (`38:2::R:G:B`, `38:2:cs:R:G:B`) resolves correctly,
-  256-colour indices are range-checked, `4:x` / `58` / `59` consume their
-  sub-parameters, and `5` / `8` / `21` / `25` / `28` map to style flags.
-- **EGC pool free-list** is a real LIFO stack: a live cluster slot can no longer be
-  handed out twice (which silently corrupted emoji/combining sequences).
-- **Tab stops** (`HTS`, `TBC`, `CHT`, `CBT`), **REP** (`CSI b`), **DECSTR**
-  (`CSI ! p`), **DECRQM** (`CSI ? Ps $ p`) and **IND/NEL** (`ESC D` / `ESC E`).
-- **Origin Mode (`DECOM`, `?6`) & Auto-wrap Mode (`DECAWM`, `?7`)**:
-  - `?6h` activates origin mode, clamping `CUP`/`VPA` relative to top/bottom margins.
-  - `?7l` disables auto-wrap, allowing full-width status lines to clip/overwrite instead of wrapping.
-  - Saved/restored properly by `DECSC` / `DECRC`.
-- **Kitty Graphics Per-Screen Isolation**:
-  - Placements and images are now tagged with their buffer (`Primary` vs `Alternate`).
-  - Switching to an alternate screen (`vim`, `less`, TUI apps) completely hides primary graphics without destroying them. Exiting the alternate screen restores primary graphics with zero visual loss.
-- **Synchronized output** (`CSI ? 2026`) holds presentation until the client closes
-  its frame, with a 150 ms safety valve.
+## Security and permissions
 
-## ⌨️ Terminal features completed
+- Grants: every connection gets a contract it can only narrow; named grants are owner
+  files, decisions are audited, and a grant can be revoked at once (`termctl grant`).
+- A session can be confined, together with the processes it starts.
+- Owner-only session directory checked by Unix peer credentials.
 
-- **Kitty Keyboard Protocol**: flag stack (`CSI > u`, `< u`, `= u`, `? u`), disambiguated
-  encoding for modified/ambiguous keys, functional-key codes, press/repeat/release
-  event types, plus suppression of duplicate text input for Option combos.
-  Release events are only emitted for keys that use the enhanced encoding — a legacy
-  key sequence has no event field, and replaying it on release made TUI list
-  navigation (arrows in `fzf`, vim pickers, menus) move **two** items per press.
-- **OSC 8 hyperlinks**: per-cell link ids (never recycled), automatic underline, and
-  `Cmd+Click` opening restricted to `http`/`https`/`mailto`.
-- **Text decorations**: underline, double-underline (`SGR 21`), strikethrough,
-  conceal (`SGR 8`) and synthetic italics, implemented consistently in the
-  instance, compute-tile and fullscreen render paths.
-- **Private-prefixed CSI is no longer mistaken for SGR**: `CSI > 4 ; 1 m`
-  (xterm XTMODKEYS, emitted by OpenCode on startup) used to set underline+bold
-  permanently, painting a rule through every row. `SGR` now requires an
-  unprefixed `CSI … m`, matching the specification.
-- **In-terminal search (`Cmd+F`)**: case-insensitive, UTF-8-aware search across the
-  visible grid and scrollback with wraparound, match highlight and scroll-into-view.
-- **Scrollback scrollbar**: proportional thumb, hover highlight, drag-to-scroll and
-  Retina-correct geometry (unit tested).
-- **Dynamic OS Font Discovery & Cascade Fallback**:
-  - Replaces fragile static paths with native OS font queries (`CoreText` on macOS, `Fontconfig` on Linux).
-  - Automatically loads the OS default fixed-pitch font (e.g. `Menlo`) if bundled fonts are absent, and dynamically inherits the OS's official cascading fallback chain (including **Geeza Pro**, **PingFang/Hiragino**, **Noto**, and system symbols).
-- **B8 Arabic Font Fallback & Contextual Shaping**:
-  - Integrated HarfBuzz `.Arabic` script and `.RTL` direction tagging for Arabic codepoints (`0x0600..0x06FF` / Presentation Forms), properly joining connected letters without tofu or disjointed glyphs.
-- **B10 Programming Ligatures**:
-  - Zero-allocation `Ligature_Cache` (128 slots, FNV-1a hash) backed by HarfBuzz `hb_shape` on the primary coding font (`MapleMono-NF-Regular.ttf`).
-  - Seamlessly renders multi-character symbol runs (`!=`, `==`, `->`, `=>`, `===`, `<=`, `>=`) while preserving the monospace cell grid layout, cell damage tracking, and selection boundaries.
-- **B9 Asynchronous Glyph Rasterization**:
-  - Dedicated background worker thread with pre-allocated inline completion buffers (zero heap allocations in steady-state loop).
-  - Eliminates cold-miss frame spikes on mass CJK, Arabic, or symbol output by serving temporary placeholders and popping in rasterized bitmaps on the next frame top.
-- **B7 Sixel Graphics Protocol**:
-  - Full DCS lifecycle: `DCS [p1] ; [p2] ; [p3] q`, raster attributes (`" [pan; pad; ph; pv]`), DEC 16-color palette, custom RGB (`#1;2;r;g;b`) and HLS (`#2;1;h;l;s`) color definitions.
-  - RLE compression (`! count char`), 6-pixel vertical bands, CR (`$`) and LF (`-`), cursor advancing, and unified GPU texture presentation.
-- **B13 / B16 Configuration File Loader & Dynamic Reload**:
-  - JSON5 declarative configuration support (`~/.config/term/config.json5`, comments, trailing commas) with discovery precedence across XDG, Home, Portable, and Bundle locations.
-  - Custom font family (`font.family`) and explicit font paths (`font.path`) resolved natively via CoreText without hardcoded system paths.
-  - Custom color themes: canvas background, foreground, and 16-color ANSI palette overrides (`theme.background`, `theme.palette`) with on-the-fly reload via `⇧⌘R`.
-- **B12 Session Persistence & Background Monitoring Lifecycle**:
-  - Detached session registry keeping background PTYs and shells alive when closing windows or detaching tabs (`^⌘D`).
-  - Interactive Session Safety Dialog triggered when closing a window with running jobs: presents active jobs scheduled for background execution vs. a collapsible list of sessions to be killed, with instant two-way state transfer buttons (`[ Kill ]` / `[ Keep in Background ]`).
-  - Native macOS Menu Bar status item (`NSStatusItem`) showing live background tasks with direct click-to-focus navigation handoff.
-- **OSC 7501 Program Status Protocol**:
-  - Full wire format support (`\x1b]7501;key=val[:key=val]...\x1b\\`) for semantic state reporting (`working`, `blocked`, `done`, `error`), application names, and base64/plain status messages.
-  - Sits at Tier 1 of the multi-tier telemetry provider, complemented by OSC 133 shell integration, OSC 0/2 window titles, and kernel process introspection.
+## Remote peers (`term-bridge`)
 
-## 🧪 Verification
+- `termctl peer`: pinned node identities, a Noise XX handshake with pinned keys,
+  SAS pairing, a stream multiplexer, and auto-bridge through OSC 8402.
+- A linked peer's sessions are reachable with `termctl --peer <name> …`.
 
-- `make check` + `make test` green (115 terminal-core tests, incl. 39 new
-  regression tests for the items above).
-- Real-run proof (driven through **peekaboo**: background key delivery pinned to the
-  Term window + window screenshots): ncurses TUI shows `alt=true` with an ACS border
-  mid-run and the restored primary screen afterwards; `t=t` on a `$HOME` file leaves
-  it intact; a 600-byte OSC 52 payload lands complete on the clipboard; `Cmd+A`
-  arrives as `CSI 97;5u` under the Kitty protocol; `Cmd+F` shows the search bar with
-  a highlighted match; underline/strike/conceal/italic render on screen.
+## Programs
 
----
+- Lua programs are declared with `term.define{…}` and listed, run or validated with
+  `termctl program`.
 
-# Release Notes - Term v2.1.0
+## Terminal conformance
 
-Term v2.1.0 is a monumental ground-up rewrite in Odin on Native Apple Metal (`CAMetalLayer`). Engineered with a strict measure-first philosophy, this release delivers a zero-heap allocation steady-state frame loop, complete Kitty Graphics Protocol support across direct, file, and shared memory mediums, adaptive 3-strategy GPU rendering, interactive split divider dragging, an embedded 3D canvas viewport, multi-tab workspace management, and rich native macOS integration.
+- Kitty keyboard protocol: flag 8 modifier reports, alternate keys and associated text,
+  Caps/Num Lock bits, F13–F35, media and keypad keys; xterm modifyOtherKeys.
+- Kitty graphics: frame composition and deletion, X/Y cell offsets, relative placements,
+  indexed formats, image numbers, file offsets.
+- Queries and modes: XTGETTCAP, DECRQSS, mode 2027, 2031 (colour scheme reports),
+  2048 (in-band resize), IRM, DECSCNM, DECALN, SGR 53 overline, full DECSC cursor state.
+- OSC 0/1, 4/104, 10/12, 110/112, 9 and 777 notifications, 9;4 progress, 133 options
+  and VS Code's 633.
 
----
+## Term.app (macOS)
 
-## 🌟 Highlights & Major Features
+- Tabs show each session's status as a glyph and a word, OSC 9;4 progress, and the
+  command that was typed; tab groups are drawn as tinted trays.
+- A State Sync model: the core sends frames, and the app is one viewer among others.
 
-### 1. Ground-Up Native Apple Metal Architecture (`CAMetalLayer`)
-- **Steady-State Zero Allocations**: After initialization, normal frame cycles perform zero heap allocations. Input ring buffers, Extended Grapheme Cluster (EGC) pools ($256 \times 4$), shape cache, and GPU atlas slots are fully pre-allocated.
-- **Hierarchical Damage Tracking**: Strict $\mathcal{O}(\text{changes})$ work complexity (`cell` $\to$ `span` $\to$ `row`). Dirty uploads transmit only mutated cells ($288\text{ B}$ for a single cell vs. $184,320\text{ B}$ for full screen — a $\sim 1/640$ bandwidth reduction).
-- **$\mathcal{O}(1)$ Circular Ring Scrollback**: Instantaneous scrolling without memory copies (`memmove`), maintaining flat $\sim 251\text{--}275\text{ ns}$ latency across variable row heights.
+## Breaking changes
 
-### 2. Full Authoritative Kitty Graphics Protocol Support (`src/core/terminal/extension/`)
-- **Complete Transport Mediums**: Authoritative support for direct inline payload (`t=d`), temporary disk files (`t=f`), and POSIX Shared Memory (`t=s`).
-- **Full Action Lifecycle**: Handles transmit (`a=t`), transmit and display (`a=T`), place existing image (`a=p`), delete by ID/placement (`a=d`), and query capabilities (`a=q`).
-- **High-Fidelity Geometry & Scaling**: Precise HiDPI Retina scale factor alignment, sub-rectangle source clipping (`s`, `v`, `x`, `y`), target cell dimensions (`c`, `r`), z-index layering, and zero-leak GPU texture eviction.
-
-### 3. Adaptive 3-Strategy GPU Rendering Engine
-- **Per-Frame Dynamic Crossover**: Work complexity evaluated in $\sim 36\text{ ns}$ per frame to intelligently route rendering between:
-  - **Instance Strategy**: Optimized 2-draw call pipeline for sparse text, single-cell edits, and interactive typing.
-  - **Compute Tile Strategy**: Workgroup compute shader pipeline excelling at dense, full-screen terminal output streams.
-  - **Fullscreen Triangle Pass**: High-throughput direct rasterization triggered on mass frame invalidations.
-
-### 4. Interactive Split Panes & Divider Resizing (`src/core/chrome/splits/`)
-- **Real-Time Divider Dragging**: Zero-flicker split divider hit testing and dragging with dynamic mouse cursor updates (`ResizeLeftRight` / `ResizeUpDown`).
-- **Dynamic Layout & CWD Inheritance**: Split panes dynamically adjust aspect ratios with automatic working directory propagation to child shells.
-
-### 5. Multi-Tab Workspace & OSC Window Synchronization (`src/core/chrome/tabs/`)
-- **Tab Lifecycle Management**: Seamless creation (`Cmd+T`), switching (`Cmd+1`..`Cmd+9`, `Cmd+Shift+[` / `]`), and closing (`Cmd+W`) with persistent split trees per tab.
-- **Dynamic Window Title Resolution**: Bidirectional synchronization with shells using OSC 0, OSC 1, and OSC 2 escape sequences.
-
-### 6. Interactive 3D Canvas Viewport Component (`src/core/render/three_d/`)
-- **Holographic 3D Viewport**: Embedded 3D mesh rendering alongside terminal panes with interactive mouse controls (orbit, pan, zoom, and wireframe toggle).
-
-### 7. Rich Typography, EGC & Native Emoji Atlas (`src/platform/font/`)
-- **Unicode 15.1 & Extended Grapheme Clusters**: Full support for zero-width joiners (ZWJ), combining marks, and complex grapheme clusters.
-- **Asynchronous Glyph Rasterization**: Eliminates cold-miss frame drops from $37.16\text{ ms}$ down to $0.692\text{ ms}$ ($53.7\times$ speedup) via dedicated background rasterization.
-- **Multi-Tier Font Cascading**: Seamless fallback across Maple Mono NF, Symbols Nerd Font Mono, and native Apple Color Emoji.
-
----
-
-# Release Notes - Term v0.4.1
-
-Term v0.4.1 introduces automated multi-platform CI/CD for Linux and macOS, attaches standalone Linux distribution tarballs with an FHS-compliant installer to GitHub Releases, and documents installation and source builds across major Linux distributions.
-
----
-
-## 🌟 Highlights & Major Features
-
-### 1. Automated Linux CI & Release Matrix in GitHub Actions (`.github/workflows/`)
-- **Continuous Integration Matrix (`ci.yml`)**: Added the `build-linux` workflow alongside `build-macos` on `ubuntu-latest`. Automated pipeline executes Odin type checks (`make check`), headless test suites under virtual framebuffer (`xvfb-run --auto-servernum make test`), optimized release compilation (`make release`), MCP server builds (`make release-mcp`), and packaging verification (`make dist-linux`).
-- **Concurrent Multi-Platform Release Builds (`release.yml`)**: Split release workflows into concurrent `build-macos` and `build-linux` runner jobs that compile, package, and upload platform-specific distribution archives.
-- **Unified Release Publishing**: Added `publish-release` coordination job that aggregates macOS and Linux artifacts into a unified staging area, generates `SHA256SUMS.txt`, and publishes all release assets in a single GitHub release.
-
-### 2. Standalone Linux Distribution Tarballs with FHS Installer
-- **Prebuilt Linux Distribution Archive**: Releases now provide `term-v0.4.1-linux-x86_64.tar.gz` containing the optimized `term` executable, bundled Nerd Fonts, FreeDesktop desktop entry (`term.desktop`), high-resolution application icons, and an FHS-compliant `install.sh`.
-- **Flexible Installation Script**: Standalone `install.sh` enables zero-effort global installation (`sudo ./install.sh` to `/usr/local`) or unprivileged user installations (`./install.sh --prefix ~/.local`).
-- **Linux Headless MCP Server**: Releases publish standalone `term-mcp-linux-x86_64.tar.gz` for headless terminal automation with AI coding agents on Linux systems.
-
-### 3. Expanded Setup & Distribution Documentation (`README.md`)
-- **Prebuilt Installation Instructions**: Documented installation workflows for macOS (DMG / tarball) and Linux (standalone release archive).
-- **Comprehensive Linux Prerequisites**: Added exact dependency installation commands for Ubuntu/Debian (`apt`), Arch Linux (`pacman`), and Fedora (`dnf`), as well as build and install commands (`make build`, `make release`, `make run`, `sudo make install`, `make dist-linux`).
+- The session verbs moved from `term …` to `termctl` and `termd`.
+- `read` stops on `--until` conditions.
+- The request broker and the tell/queue task broker are removed; apps talk by reading
+  sessions and waiting.
+- Wire: CREATE's notify is removed (wire 0.19.0); the read-stitch is removed.
+- The old grant model is replaced by contracts that can only narrow.
 
 ---
 
