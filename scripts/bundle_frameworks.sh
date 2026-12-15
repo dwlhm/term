@@ -91,6 +91,12 @@ $(deps_of "$target")
 EOF
 }
 
+# The GUI links SDL3, freetype and harfbuzz; none found means Contents/MacOS/term is not the GUI.
+if [ ${#BUNDLED[@]} -eq 0 ]; then
+    echo "Error: $EXEC links no library to bundle; is it the GUI binary?"
+    exit 1
+fi
+
 echo "==> Relocating install names and dependencies..."
 for name in "${BUNDLED[@]}"; do
     install_name_tool -id "@rpath/$name" "$FRAMEWORKS_DIR/$name"

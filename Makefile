@@ -118,6 +118,8 @@ bundle: term
 	@mkdir -p $(OUT_DIR)/Term.app/Contents/MacOS
 	@mkdir -p $(OUT_DIR)/Term.app/Contents/Helpers
 	@mkdir -p $(OUT_DIR)/Term.app/Contents/Resources
+	@# Bundles from before the termd/termctl split hold them as symlinks to term; cp would write through them.
+	@rm -f $(OUT_DIR)/Term.app/Contents/MacOS/term $(OUT_DIR)/Term.app/Contents/MacOS/termd $(OUT_DIR)/Term.app/Contents/MacOS/termctl
 	cp $(OUT_DIR)/term $(OUT_DIR)/termd $(OUT_DIR)/termctl $(OUT_DIR)/Term.app/Contents/MacOS/
 	cp $(OUT_DIR)/term-bridge $(OUT_DIR)/Term.app/Contents/Helpers/term-bridge
 	@rm -f $(OUT_DIR)/Term.app/Contents/MacOS/termbridge $(OUT_DIR)/Term.app/Contents/MacOS/term-bridge
