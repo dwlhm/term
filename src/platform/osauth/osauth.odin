@@ -100,7 +100,10 @@ _on_read_signal :: proc "c" (sig: posix.Signal) {
 
 Pam_Message :: struct { msg_style: c.int, msg: cstring }
 Pam_Response :: struct { resp: cstring, resp_retcode: c.int }
-Pam_Conv_Fn :: #type proc "c" (count: c.int, messages: [^]Pam_Message, responses: ^[^]Pam_Response, data: rawptr) -> c.int
+// `messages` points to an array of message pointers, as Linux-PAM and OpenPAM
+// pass it: `const struct pam_message **msg` (linux-pam v1.5.3
+// libpam/include/security/_pam_types.h:287; macOS security/pam_types.h:64).
+Pam_Conv_Fn :: #type proc "c" (count: c.int, messages: [^]^Pam_Message, responses: ^[^]Pam_Response, data: rawptr) -> c.int
 Pam_Conv :: struct { conv: Pam_Conv_Fn, appdata_ptr: rawptr }
 
 @(default_calling_convention = "c")
@@ -129,7 +132,7 @@ _pam_authenticate :: proc(user: string, password: []u8) -> (Auth_Method, Auth_Er
 	return .Password, .None
 }
 
-_pam_conv :: proc "c" (count: c.int, messages: [^]Pam_Message, responses: ^[^]Pam_Response, data: rawptr) -> c.int {
+_pam_conv :: proc "c" (count: c.int, messages: [^]^Pam_Message, responses: ^[^]Pam_Response, data: rawptr) -> c.int {
 	if count <= 0 || count > 16 || responses == nil || data == nil do return 6
 	pw := cast(^[]u8)data
 	out := ([^]Pam_Response)(malloc(uint(count) * size_of(Pam_Response)))
@@ -138,7 +141,7 @@ _pam_conv :: proc "c" (count: c.int, messages: [^]Pam_Message, responses: ^[^]Pa
 	for i in 0..<int(count) {
 		out[i] = {}
 		style := 0
-		if messages != nil do style = int(messages[i].msg_style)
+		if messages != nil && messages[i] != nil do style = int(messages[i].msg_style)
 		if style != 1 do continue // only PAM_PROMPT_ECHO_OFF gets the password
 		copy := ([^]u8)(malloc(uint(len(pw^) + 1)))
 		if copy == nil do return 6

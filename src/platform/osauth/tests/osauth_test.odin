@@ -1,7 +1,7 @@
 package platform_osauth_tests
 
-// No real Touch ID prompt and no real PAM call: only the TTY seam and the
-// "no GUI, no TTY" answer are exercised here.
+// No real Touch ID prompt and no real PAM call: the TTY seam, the PAM
+// conversation callback and the "no GUI, no TTY" answer are exercised here.
 
 import "core:c"
 import "core:strings"
@@ -73,6 +73,39 @@ test_signal_during_password_read_restores_termios :: proc(t: ^testing.T) {
 	_ = posix.tcgetattr(p.slave, &now)
 	testing.expect_value(t, now.c_lflag, before.c_lflag)
 	testing.expect(t, _echo_is_on(p.slave), "echo came back on the signal path")
+}
+
+// Linux-PAM and OpenPAM both pass a pointer to an array of message pointers:
+// `conv->conv (1, &pmsg, &pam_resp, ...)` (linux-pam v1.5.3
+// libpam/pam_vprompt.c:83) for `const struct pam_message **msg`
+// (_pam_types.h:287).
+@(test)
+test_pam_conv_answers_echo_off_prompt_from_pointer_array :: proc(t: ^testing.T) {
+	password := transmute([]u8)string("hunter2")
+	ask := osauth.Pam_Message{msg_style = 1, msg = "Password: "} // PAM_PROMPT_ECHO_OFF
+	resp := _call_pam_conv(&ask, &password)
+	if !testing.expect(t, resp != nil, "a response array") do return
+	defer osauth.free(resp)
+	if !testing.expect(t, resp[0].resp != nil, "the password answers the echo-off prompt") do return
+	defer osauth.free(rawptr(resp[0].resp))
+	testing.expect_value(t, string(resp[0].resp), "hunter2")
+
+	info := osauth.Pam_Message{msg_style = 4, msg = "info"} // PAM_TEXT_INFO
+	quiet := _call_pam_conv(&info, &password)
+	if !testing.expect(t, quiet != nil, "a response array") do return
+	defer osauth.free(quiet)
+	testing.expect(t, quiet[0].resp == nil, "no password for a text message")
+}
+
+// Calls the callback through the C shape PAM uses, not its Odin signature.
+@(private = "file")
+_call_pam_conv :: proc(msg: ^osauth.Pam_Message, password: ^[]u8) -> [^]osauth.Pam_Response {
+	C_Conv :: #type proc "c" (count: c.int, messages: rawptr, responses: ^[^]osauth.Pam_Response, data: rawptr) -> c.int
+	conv := cast(C_Conv)rawptr(osauth._pam_conv)
+	pmsg := msg
+	resp: [^]osauth.Pam_Response
+	if conv(1, rawptr(&pmsg), &resp, rawptr(password)) != 0 do return nil
+	return resp
 }
 
 Read_Result :: struct { n: i32, problem: u8, text: [64]u8 }

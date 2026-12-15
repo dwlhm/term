@@ -32,7 +32,7 @@ step "build termd, termctl and term-bridge" make headless
 step "test term-bridge" make test-termbridge
 for d in packages/vt/tests packages/pty/tests packages/session_wire/tests packages/headless/tests \
 	packages/history/tests packages/ipc/tests packages/state_sync/tests src/features/session_runtime/tests \
-	src/platform/procinfo/tests src/features/holder/tests src/features/session_core/tests src/app/cli src/tests; do
+	src/platform/procinfo/tests src/platform/osauth/tests src/features/holder/tests src/features/session_core/tests src/app/cli src/tests; do
 	step "test $d" odin test "$d" -vet -strict-style -define:ODIN_TEST_THREADS=1
 done
 step "check-headless-symbols" sh scripts/check_headless_symbols.sh bin/termd bin/termctl bin/term-bridge
