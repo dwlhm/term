@@ -323,3 +323,33 @@ test_grant_check_reports_each_file :: proc(t: ^testing.T) {
 	_, errs := _grant_capture(posix.FD(2), _grant_check_capture, &ctx)
 	testing.expect(t, strings.contains(errs, "broken.lua"), "bad file is reported per file")
 }
+
+// 1797492696 is 2026-12-17 07:31:36 UTC. TZ is POSIX syntax: "<+08>-8" is UTC+8.
+@(test)
+test_grant_expiry_text_is_local_time_with_offset :: proc(t: ^testing.T) {
+	old := os.get_env("TZ", context.temp_allocator)
+	had := len(old) > 0
+	defer {
+		if had do os.set_env("TZ", old); else do os.unset_env("TZ")
+		posix.tzset()
+	}
+	deadline := i64(1797492696) * 1_000_000_000
+	os.set_env("TZ", "UTC0")
+	posix.tzset()
+	testing.expect_value(t, _grant_expiry_text(deadline), "until 2026-12-17 07:31 +0000")
+	os.set_env("TZ", "<+08>-8")
+	posix.tzset()
+	testing.expect_value(t, _grant_expiry_text(deadline), "until 2026-12-17 15:31 +0800")
+	testing.expect_value(t, _grant_expiry_text(0), "always")
+}
+
+@(test)
+test_grant_ls_json_carries_expires_at_seconds :: proc(t: ^testing.T) {
+	grants := []Grant_Entry{
+		{name = "prod", path = "/g/prod.lua", expiry = "until x", expires_at = i64(1797492696) * 1_000_000_000},
+		{name = "dev", path = "/g/dev.lua", expiry = "always"},
+	}
+	text := _grant_ls_json_text(nil, grants)
+	testing.expectf(t, strings.contains(text, `"expires_at": 1797492696`), "seconds in JSON: %s", text)
+	testing.expectf(t, strings.contains(text, `"expires_at": 0`), "0 for no deadline: %s", text)
+}

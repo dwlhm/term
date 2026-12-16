@@ -137,9 +137,18 @@ _grant_allow_help :: proc() -> int {
 }
 
 @(private)
+// _grant_expiry_text names a deadline (Unix ns) in local time with its UTC
+// offset, so a grant read on another machine is not misread.
 _grant_expiry_text :: proc(deadline: i64) -> string {
 	if deadline == 0 do return "always"
-	return fmt.tprintf("until %d", deadline / 1_000_000_000)
+	secs := posix.time_t(deadline / 1_000_000_000)
+	parts: posix.tm
+	buf: [64]u8
+	if posix.localtime_r(&secs, &parts) != nil {
+		n := posix.strftime(raw_data(buf[:]), len(buf), "%Y-%m-%d %H:%M %z", &parts)
+		if n > 0 do return fmt.tprintf("until %s", string(buf[:n]))
+	}
+	return fmt.tprintf("until %d", i64(secs))
 }
 
 @(private)

@@ -28,12 +28,13 @@ Client_Json_Row :: struct {
 }
 
 Grant_Json_Row :: struct {
-	name:    string,
-	classes: []string,
-	linked:  []string,
-	expiry:  string,
-	path:    string,
-	error:   string,
+	name:       string,
+	classes:    []string,
+	linked:     []string,
+	expiry:     string,
+	expires_at: i64, // Unix seconds; 0 = no deadline
+	path:       string,
+	error:      string,
 }
 
 Ls_Json :: struct {
@@ -107,7 +108,7 @@ _grant_ls_json_text :: proc(rows: []proto.Client_Row, grants: []Grant_Entry) -> 
 		clients[i] = {id = row.id, role = _role_name(row.role), mode = _mode_name(row), principal = row.principal, idle_s = row.idle_s, attaches = att, remote = row.remote}
 	}
 	out := make([]Grant_Json_Row, len(grants), context.temp_allocator)
-	for g, i in grants do out[i] = {g.name, g.classes, g.linked, g.expiry, g.path, g.err}
+	for g, i in grants do out[i] = {g.name, g.classes, g.linked, g.expiry, g.expires_at / 1_000_000_000, g.path, g.err}
 	data, _ := json.marshal(Ls_Json{clients, out}, {pretty = true}, context.temp_allocator)
 	return string(data)
 }

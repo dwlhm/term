@@ -222,7 +222,7 @@ _grant_entry :: proc(name, path: string, allocator := context.temp_allocator) ->
 	} else if time.to_unix_nanoseconds(time.now()) >= res.expires_at {
 		e.expiry = "expired"
 	} else {
-		e.expiry = fmt.tprintf("until %d", res.expires_at / 1_000_000_000)
+		e.expiry = _grant_expiry_text(res.expires_at)
 	}
 	return e
 }
