@@ -1,3 +1,28 @@
+# Release Notes - Term v0.6.1
+
+A fix release for remote peers: installing a grant with OS authentication now works on Linux.
+
+## Fixes
+
+- **Password auth on Linux always failed.** `termctl peer add <file.lua>` and
+  `termctl grant allow` with an `allow` block answered `Auth_Failed (failed)` even with the
+  right password: the PAM conversation read Linux-PAM's message array with the wrong
+  layout and never passed the password on (`pam_unix: auth could not identify password`).
+  The same path is used on macOS when Touch ID is not available.
+- **The password prompt was silent.** The read now shows
+  `termctl peer add <name>: password for <user>: ` on the terminal instead of waiting
+  without a word.
+- **Readable grant deadlines.** `peer add`, `grant allow` and `grant ls` print
+  `until 2026-12-17 14:31 +0700` (local time with its UTC offset) instead of raw Unix seconds.
+- **`make bundle`** no longer breaks on a `bin/Term.app` left from before the termd/termctl split.
+
+## Changes
+
+- `termctl grant ls --json`: each grant gains `expires_at` (Unix seconds, `0` = no deadline);
+  `expiry` now holds the readable text above instead of `until <seconds>`.
+
+---
+
 # Release Notes - Term v0.6.0
 
 First published release since v0.4.0 (the v0.5.0 tag never finished its release run),
