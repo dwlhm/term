@@ -142,6 +142,13 @@ Every newly pinned peer starts default-deny unless an 'allow' contract is grante
   termctl peer rm <name>                          # remove pin + grant + close bridge (no OS auth)
   termctl peer ls [--json]                        # list pins, bridge state, and grant status
 
+## Connecting (over SSH, from a local Term session)
+  termctl new --name prod-link -- ssh user@server -t termctl new -a
+The server's attach client announces the bridge; it lasts while that attach
+runs (detach, session end or SSH drop closes it). Run it again to reconnect.
+A server session alone does not bridge: only an attach reads the SSH terminal.
+  termctl peer ls                                 # BRIDGE active once linked
+
 ## Reaching a Peer
   termctl --peer <name> ls
   termctl --peer <name> <id> read`

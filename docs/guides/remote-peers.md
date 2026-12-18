@@ -73,15 +73,17 @@ termctl peer add laptop.lua
 
 ## Step 3: Trigger Auto-Bridge Over SSH
 
-There is no manual `link` command. Start a session on the server, then attach to it through SSH inside a local Term session:
+There is no manual `link` command. The bridge runs while a `termctl attach` client on the server is shown inside a local Term session: the server's `termctl` announces itself over the SSH terminal and the local core answers. `termctl new -a` creates a server session and attaches to it in one step:
 
 ```bash
-# On the server: ensure at least one session exists
-termctl new --name shell -- bash
+# On your laptop: open a local Term session that runs SSH into a new server session
+termctl new --name prod-link -- ssh user@server -t termctl new -a
 
-# On your laptop: open a local Term session that runs SSH into the server session
+# Or attach to a server session that already exists (here one named "shell")
 termctl new --name prod-link -- ssh user@server -t termctl shell attach
 ```
+
+The bridge lasts as long as that attach: detaching (`~.`), the server session ending, or SSH dropping closes it. Run the same command again to bring it back. A Term session on the server is not enough by itself: only the attach client reads the SSH terminal and forwards to the server's core.
 
 Within a moment, both nodes complete the Noise `XX` handshake over `OSC 8402` and expose `$TERM_SESSION_DIR/peers/<name>.sock`. Verify on either side:
 
