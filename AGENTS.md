@@ -4,7 +4,7 @@ Shells in term are sessions you can drive with `termctl …`. The agent guide
 is the bundled skill — read it instead of guessing:
 
 ```bash
-termctl skill show       # how to run commands, send and take requests, wait, observe
+termctl docs agent       # how to run commands, send input, wait, observe
 termctl --help           # every verb; termctl <verb> --help for its flags
 termctl whoami           # your own session id ($TERM_SESSION_ID)
 ```

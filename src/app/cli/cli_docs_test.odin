@@ -9,6 +9,7 @@ package cli
 
 import "core:encoding/json"
 import "core:fmt"
+import "core:hash"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
@@ -174,4 +175,51 @@ test_docs_topics_and_install_lifecycle :: proc(t: ^testing.T) {
 	testing.expect_value(t, app_cli_docs({"status"}), EXIT_OK)
 	testing.expect_value(t, app_cli_docs({"uninstall"}), EXIT_OK)
 	testing.expect(t, !os.exists(skill_file), "SKILL.md removed by uninstall")
+}
+
+// A newer skill must survive a refresh by an older build: the GUI refreshes
+// on every launch, and an old Term.app must not undo a newer termctl install.
+@(test)
+test_docs_refresh_keeps_newer_skill :: proc(t: ^testing.T) {
+	e := testenv.isolate(t, "docs-newer")
+	defer testenv.restore(&e)
+	fake_home := fmt.tprintf("%s/home", e.base)
+	skill_dir := fmt.tprintf("%s/.claude/skills/term", fake_home)
+	_ = os.make_directory_all(skill_dir)
+	skill_file := fmt.tprintf("%s/SKILL.md", skill_dir)
+
+	newer := "newer skill\n<!-- term-docs-revision: 999999 -->\n"
+	_ = os.write_entire_file(skill_file, transmute([]u8)newer)
+	app_docs_refresh(fake_home)
+	kept, _ := os.read_entire_file(skill_file, context.temp_allocator)
+	testing.expect_value(t, string(kept), newer)
+
+	// Same revision with other bytes is a local edit: refresh leaves it.
+	edited := "edited\n" + TERM_DOCS_REVISION_MARK + "\n"
+	_ = os.write_entire_file(skill_file, transmute([]u8)edited)
+	app_docs_refresh(fake_home)
+	kept, _ = os.read_entire_file(skill_file, context.temp_allocator)
+	testing.expect_value(t, string(kept), edited)
+
+	// No mark, a bad mark, or a lower revision is older: refreshed.
+	for old in ([]string{"no mark", "<!-- term-docs-revision: x -->", "<!-- term-docs-revision: 0 -->"}) {
+		_ = os.write_entire_file(skill_file, transmute([]u8)old)
+		app_docs_refresh(fake_home)
+		got, _ := os.read_entire_file(skill_file, context.temp_allocator)
+		testing.expectf(t, string(got) == TERM_DOCS_SKILL_CONTENT, "%q was not refreshed", old)
+	}
+}
+
+// Changing the skill without bumping TERM_DOCS_REVISION would let two builds
+// with different skills both call theirs current. When this fails, bump
+// TERM_DOCS_REVISION and set the hash below to the one printed.
+@(test)
+test_docs_skill_content_matches_revision :: proc(t: ^testing.T) {
+	REVISION_HASHES :: [?]struct{rev: string, fnv: u64}{
+		{"1", 0x63a10f7f6bb7b885},
+	}
+	got := hash.fnv64a(transmute([]u8)string(TERM_DOCS_SKILL_CONTENT))
+	last := REVISION_HASHES[len(REVISION_HASHES) - 1]
+	testing.expectf(t, last.rev == TERM_DOCS_REVISION, "add a row for revision %s", TERM_DOCS_REVISION)
+	testing.expectf(t, last.fnv == got, "skill content changed (fnv64a 0x%x): bump TERM_DOCS_REVISION", got)
 }

@@ -8,6 +8,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:strings"
 import "core:sys/posix"
+import decimal "../../../packages/decimal"
 
 // BIN_NAMES: the user-facing binaries `docs install` links into ~/.local/bin
 // (`termd` and `term-bridge` are internal helpers kept off $PATH).
@@ -86,6 +87,8 @@ app_cli_docs_status :: proc() -> int {
 		switch _docs_state(home, h) {
 		case .Current:  fmt.printfln("  ✔ %-20s [installed: ~/%s/SKILL.md]", h.name, h.skills_path)
 		case .Outdated: fmt.printfln("  ! %-20s [outdated: run termctl docs install]", h.name)
+		case .Newer:    fmt.printfln("  ! %-20s [newer than this build: kept]", h.name)
+		case .Edited:   fmt.printfln("  ! %-20s [edited locally: termctl docs install resets it]", h.name)
 		case .Missing:  fmt.printfln("  ! %-20s [host active, docs missing]", h.name)
 		}
 	}
@@ -114,18 +117,40 @@ app_cli_docs_uninstall :: proc() -> int {
 	return EXIT_OK
 }
 
-Docs_State :: enum { Missing, Current, Outdated }
+// Docs_State compares an installed SKILL.md with this build's by
+// TERM_DOCS_REVISION; Edited = same revision, other bytes.
+Docs_State :: enum { Missing, Current, Outdated, Newer, Edited }
 
 @(private = "file")
 _docs_state :: proc(home: string, h: Agent_Host) -> Docs_State {
 	skill_file, _ := filepath.join({home, h.skills_path, "SKILL.md"}, context.temp_allocator)
 	data, err := os.read_entire_file(skill_file, context.temp_allocator)
 	if err != nil do return .Missing
-	return .Current if string(data) == TERM_DOCS_SKILL_CONTENT else .Outdated
+	if string(data) == TERM_DOCS_SKILL_CONTENT do return .Current
+	ours, _ := _docs_revision(TERM_DOCS_REVISION_MARK)
+	theirs, _ := _docs_revision(string(data))
+	if theirs < ours do return .Outdated
+	if theirs > ours do return .Newer
+	return .Edited
 }
 
-// app_docs_refresh rewrites installed docs that an older build wrote
-// (an uninstalled host stays uninstalled).
+// _docs_revision reads the last revision mark in s; a missing or malformed
+// mark is revision 0, older than any build that writes one.
+@(private = "file")
+_docs_revision :: proc(s: string) -> (rev: u32, ok: bool) {
+	MARK_PREFIX :: "<!-- term-docs-revision: "
+	at := strings.last_index(s, MARK_PREFIX)
+	if at < 0 do return 0, false
+	rest := s[at + len(MARK_PREFIX):]
+	end := strings.index(rest, " -->")
+	if end <= 0 do return 0, false
+	v, v_ok := decimal.parse_u32(rest[:end])
+	if !v_ok do return 0, false
+	return v, true
+}
+
+// app_docs_refresh rewrites installed docs that an older build wrote; a newer
+// or locally edited skill, and an uninstalled host, are left as they are.
 app_docs_refresh :: proc(home: string) {
 	for h in AGENT_HOSTS {
 		if _docs_state(home, h) != .Outdated do continue

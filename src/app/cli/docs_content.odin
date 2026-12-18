@@ -2,10 +2,11 @@ package cli
 
 // Built-in offline documentation for `termctl docs [topic]` and `termctl docs install`.
 
-DOCS_TOPICS :: [?]string{"session", "peer", "grant", "daemon", "program", "define", "osc"}
+DOCS_TOPICS :: [?]string{"agent", "session", "peer", "grant", "daemon", "program", "define", "osc"}
 
 docs_topic_content :: proc(topic: string) -> (string, bool) {
 	switch topic {
+	case "agent":   return TERM_DOCS_AGENT, true
 	case "session": return TERM_DOCS_SESSION, true
 	case "peer":    return TERM_DOCS_PEER, true
 	case "grant":   return TERM_DOCS_GRANT, true
@@ -36,7 +37,7 @@ daemon lifecycle, and Lua Effect programs. It works from any terminal without Te
   termctl grant <ls|allow|revoke|check|log> ...
   termctl daemon <stop --all | kick <client-id>>
   termctl program <ls|run|check> ...
-  termctl docs [session|peer|grant|daemon|program|define|osc | install|uninstall|status]
+  termctl docs [agent|session|peer|grant|daemon|program|define|osc | install|uninstall|status]
   termctl help [verb]
 
 ## Per-Session Operations
@@ -54,7 +55,55 @@ daemon lifecycle, and Lua Effect programs. It works from any terminal without Te
   5  rejected (Forbidden, Busy / leased, OS auth failed, or unsupported input mode)
 
 Run 'termctl docs <topic>' for focused documentation:
-  session · peer · grant · daemon · program · define · osc`
+  agent · session · peer · grant · daemon · program · define · osc`
+
+TERM_DOCS_AGENT :: `# termctl docs agent — Working From an Agent
+
+## First Look
+  termctl whoami                     # your own session id ($TERM_SESSION_ID)
+  termctl ls                         # ID, STATE, PROCESS, NAME, APP for every local session
+  termctl peer ls                    # peer names; a remote session is 'termctl --peer <name> <id> ...'
+  termctl ls --all                   # sessions, peers, grants and programs in one call
+
+## Run a Command in a Shell Session
+  termctl <t> send 'make test' --key Enter
+  termctl <t> read --until finish -t 10m    # wait for the command; exit 3 on timeout
+  termctl <t> read --last                   # output of the last command (shell integration)
+Wait with 'read --until', never with sleep.
+
+## send: Every Argument Is One Item, Sent in Order
+  plain argument     typed key by key; "\n" in it is an Enter key, "\t" a Tab key
+  --key <name>       one key; the next argument is its name
+  --paste <text>     takes the next argument as its text; bracketed paste only if
+                     the program turned it on (?2004), else typed like plain text
+  --raw <bytes>      bytes as given; escapes \n \r \t \e \\ \xHH
+An argument that starts with '-' is read as an option: send such text with --paste.
+'send --key Enter' alone is valid; text is optional.
+  WRONG  termctl <t> send "hi" --paste --key Enter   # pastes "--key", types "Enter"
+  RIGHT  termctl <t> send "hi" --key Enter
+
+## Key Names (case does not matter)
+  Enter Return Tab Backspace Escape Esc Delete Insert Home End PageUp PageDown
+  Up Down Left Right F1..F35 Space, or one printable character (a, /, ...)
+  Modifiers join with '+': ctrl+c  ctrl+d  alt+b  shift+Tab  ctrl+alt+Delete
+  Not valid: C-c, ^C.
+
+## Talking to Another Agent's TUI
+  termctl ls                                  # its STATE should be idle before you type
+  termctl <t> send "message" --key Enter
+  termctl <t> read --until 'text:<start of message>' -t 10s   # it arrived (ssh lags;
+                                              # a plain read right after send can show the old screen)
+  termctl <t> read --until idle:5s -t 15m     # its turn ended: no output for 5s
+prompt, running, idle and blocked test the state now, not a change: right after
+send the agent is often still 'idle', so '--until idle' returns at once, and an
+agent behind ssh may never show 'running'. finish waits for a new finish event.
+'blocked' (OSC 7501) means it waits for a permission answer.
+Only send input to a session the user asked you to drive.
+
+## When It Fails
+  exit 2  bad arguments, or no core / peer socket: check 'termctl status', 'peer ls'
+  exit 3  --until timed out: the session is still running, read it again
+  exit 5  rejected: no grant for that peer, or another client holds the lease`
 
 TERM_DOCS_SESSION :: `# termctl docs session — Session Lifecycle & I/O
 
@@ -71,7 +120,7 @@ TERM_DOCS_SESSION :: `# termctl docs session — Session Lifecycle & I/O
   termctl <t> read [--last] [-n <lines>] [--tail] [--output text|json]
                    [--until prompt|running|blocked|idle|finish|exit|idle:<dur>|text:<regex>]
                    [-t <timeout>]
-  termctl <t> send <text> [--key <key>...] [--paste]
+  termctl <t> send [<text>] [--key <key>] [--paste <text>] [--raw <bytes>]...
   termctl <t> mouse click|scroll <col> <row> [--button left|middle|right] [--up|--down]
   termctl <t> snapshot [--history <N>] [--json] [--save <file>]
   termctl <t> lease [--pass] [--json]
@@ -167,9 +216,15 @@ Term uses standard and private OSC sequences for non-destructive observation:
   - OSC 8 (Hyperlinks): detected as interactive elements in 'termctl <t> snapshot'.
   - OSC 8400: optional viewer layout hints (handled by GUI viewers; ignored by headless core).`
 
+// TERM_DOCS_REVISION orders skill contents across builds, so a refresh only
+// replaces an older one. Bump it whenever TERM_DOCS_SKILL_CONTENT changes
+// (test_docs_skill_content_matches_revision fails until you do).
+TERM_DOCS_REVISION :: "1"
+TERM_DOCS_REVISION_MARK :: "<!-- term-docs-revision: " + TERM_DOCS_REVISION + " -->"
+
 TERM_DOCS_SKILL_CONTENT :: `---
 name: term
 description: Drive sessions of the term terminal emulator with its termctl CLI. Use when the shell runs inside term or the user mentions "termctl": inspect sessions, run commands, send input, read screens, and drive TUIs. This is NOT Luvus: never use the luvus CLI/skill for term sessions.
 ---
 
-` + TERM_DOCS_OVERVIEW + "\n\n" + TERM_DOCS_SESSION + "\n"
+` + TERM_DOCS_AGENT + "\n\n" + TERM_DOCS_OVERVIEW + "\n\n" + TERM_DOCS_SESSION + "\n\n" + TERM_DOCS_REVISION_MARK + "\n"
