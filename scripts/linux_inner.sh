@@ -38,6 +38,7 @@ done
 step "check-headless-symbols" sh scripts/check_headless_symbols.sh bin/termd bin/termctl bin/term-bridge
 step "check-termd-status" sh scripts/check_termd_status.sh bin/termctl
 step "check-termctl-exit-codes" sh scripts/check_termctl_exit_codes.sh bin/termctl
+step "check-termctl-kill-exited" sh scripts/check_termctl_kill_exited.sh bin/termctl
 step "check-termctl-laws" sh scripts/check_termctl_laws.sh bin/termctl
 step "check-bridge-stream" python3 -I scripts/transport/bridge_stream_test.py bin/termd
 step "check-termbridge-link" python3 -I scripts/transport/termbridge_test.py bin

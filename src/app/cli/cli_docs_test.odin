@@ -1,7 +1,7 @@
 package cli
 
 // Unit, edge-case, and security tests for Sprint 02:
-//   - 10 reserved global verbs & '.' rejected in `termctl new --name`
+//   - 11 reserved global verbs & '.' rejected in `termctl new --name`
 //   - '.' target outside $TERM_SESSION_ID
 //   - `termctl ls` filters (--peer, --grant, --program, --all, --json)
 //   - `termctl docs` topics + install/status/uninstall/refresh
@@ -217,6 +217,7 @@ test_docs_refresh_keeps_newer_skill :: proc(t: ^testing.T) {
 test_docs_skill_content_matches_revision :: proc(t: ^testing.T) {
 	REVISION_HASHES :: [?]struct{rev: string, fnv: u64}{
 		{"1", 0x63a10f7f6bb7b885},
+		{"2", 0x86c0e4364c139a30},
 	}
 	got := hash.fnv64a(transmute([]u8)string(TERM_DOCS_SKILL_CONTENT))
 	last := REVISION_HASHES[len(REVISION_HASHES) - 1]

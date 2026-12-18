@@ -89,6 +89,12 @@ GLOBAL_VERBS := [?]Verb_Help{
 		"Show usage overview or details for a verb/action",
 		"",
 	},
+	{
+		"kill",
+		"--exited",
+		"Remove every exited session and print each removed id",
+		"Running sessions are left alone. One session: termctl <id|name|.> kill.",
+	},
 }
 
 SESSION_ACTIONS := [?]Verb_Help{
@@ -195,6 +201,8 @@ app_cli_termctl_help :: proc(args: []string) -> int {
 		fmt.println("Details: termctl help <verb|action> · Full reference: termctl docs")
 		return EXIT_OK
 	}
+	// A name can be both a global verb and a session action (kill): show both.
+	found := false
 	for v in GLOBAL_VERBS {
 		if v.name != args[0] do continue
 		if len(v.args) > 0 {
@@ -203,18 +211,20 @@ app_cli_termctl_help :: proc(args: []string) -> int {
 			fmt.printfln("usage: termctl %s\n\n%s", v.name, v.summary)
 		}
 		if len(v.detail) > 0 do fmt.printfln("\n%s", v.detail)
-		return EXIT_OK
+		found = true
 	}
 	for a in SESSION_ACTIONS {
 		if a.name != args[0] do continue
+		if found do fmt.println()
 		if len(a.args) > 0 {
 			fmt.printfln("usage: termctl <id|name|.> %s %s\n\n%s", a.name, a.args, a.summary)
 		} else {
 			fmt.printfln("usage: termctl <id|name|.> %s\n\n%s", a.name, a.summary)
 		}
 		if len(a.detail) > 0 do fmt.printfln("\n%s", a.detail)
-		return EXIT_OK
+		found = true
 	}
+	if found do return EXIT_OK
 	fmt.eprintfln("termctl: unknown verb or action %q (termctl help)", args[0])
 	return EXIT_USAGE
 }

@@ -21,7 +21,7 @@ Must appear **before** the command or session target:
 
 ## Global Commands
 
-These 10 verbs are reserved and cannot be used as `--name` for a session:
+These 11 verbs are reserved and cannot be used as `--name` for a session:
 
 | Command | Summary |
 |---|---|
@@ -35,6 +35,7 @@ These 10 verbs are reserved and cannot be used as `--name` for a session:
 | `program` | List, run, or validate `term.define{…}` Lua programs (`ls`, `run`, `check`) |
 | `docs` | Print offline docs (`session`, `peer`, `grant`, `daemon`, `program`, `define`, `osc`) or manage agent skill install |
 | `help` | Show usage overview or detailed help for any command/action |
+| `kill` | `kill --exited` removes every exited session and prints each removed ID (one session: `termctl <id> kill`) |
 
 ### `termctl new` Options
 

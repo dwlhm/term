@@ -27,7 +27,7 @@ daemon lifecycle, and Lua Effect programs. It works from any terminal without Te
   --peer <name>        Route operations to $TERM_SESSION_DIR/peers/<name>.sock (env: TERM_PEER)
   --session-dir <dir>  Use <dir> instead of $TERM_SESSION_DIR
 
-## Global Commands (10 reserved verbs)
+## Global Commands (11 reserved verbs)
   termctl new [-a|--attach] [--name <name>] [-d <dir>] [-s <COLSxROWS>]
               [-e K=V]... [--clean-env] [--contract <file.lua>] [--as <name>] [-- <cmd...>]
   termctl ls [--peer | --grant | --program | --all] [--json]
@@ -39,6 +39,7 @@ daemon lifecycle, and Lua Effect programs. It works from any terminal without Te
   termctl program <ls|run|check> ...
   termctl docs [agent|session|peer|grant|daemon|program|define|osc | install|uninstall|status]
   termctl help [verb]
+  termctl kill --exited                # remove every exited session
 
 ## Per-Session Operations
   termctl <id|name|.> <attach|read|send|mouse|snapshot|lease|cancel|signal|resize|kill>
@@ -226,7 +227,7 @@ Term uses standard and private OSC sequences for non-destructive observation:
 // TERM_DOCS_REVISION orders skill contents across builds, so a refresh only
 // replaces an older one. Bump it whenever TERM_DOCS_SKILL_CONTENT changes
 // (test_docs_skill_content_matches_revision fails until you do).
-TERM_DOCS_REVISION :: "1"
+TERM_DOCS_REVISION :: "2"
 TERM_DOCS_REVISION_MARK :: "<!-- term-docs-revision: " + TERM_DOCS_REVISION + " -->"
 
 TERM_DOCS_SKILL_CONTENT :: `---

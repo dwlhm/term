@@ -1,7 +1,7 @@
 package cli
 
 // Client CLI commands (`termctl`, no GUI needed):
-//   Global:  new, ls, status, whoami, peer, grant, daemon, program, docs, help
+//   Global:  new, ls, status, whoami, peer, grant, daemon, program, docs, help, kill
 //   Session: termctl <id|name|.> <attach|read|send|mouse|snapshot|lease|cancel|signal|resize|kill>
 // Exit codes: 0 ok · 1 error · 2 bad usage / no session core · 3 timed out · 4 exited · 5 rejected.
 
@@ -17,13 +17,13 @@ import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
 import codec "../../../packages/ipc/codec"
 
-// 10 reserved global verbs (docs/TERMCTL_SPEC.md §2); forbidden as `new --name`.
+// 11 reserved global verbs (docs/internal/TERMCTL_SPEC.md §2); forbidden as `new --name`.
 RESERVED_GLOBAL_VERBS :: [?]string{
 	"new", "ls", "status", "whoami", "peer",
-	"grant", "daemon", "program", "docs", "help",
+	"grant", "daemon", "program", "docs", "help", "kill",
 }
 
-// is_reserved_global_verb reports whether s is one of the 10 top-level verbs.
+// is_reserved_global_verb reports whether s is one of the 11 top-level verbs.
 is_reserved_global_verb :: proc(s: string) -> bool {
 	for v in RESERVED_GLOBAL_VERBS {
 		if s == v do return true
@@ -91,6 +91,7 @@ app_cli_termctl :: proc(argv: []string) -> int {
 			return app_cli_daemon(args[1:])
 		case "program": return app_cli_program(args[1:])
 		case "docs":    return app_cli_docs(args[1:])
+		case "kill":    return app_cli_kill_exited(args[1:])
 		case "peer":
 			if rt.session_peer() != "" {
 				fmt.eprintln("termctl peer: cannot be used with --peer / TERM_PEER (local owner only)")
@@ -243,6 +244,37 @@ _agent_kill :: proc(id: u32, args: []string) -> int {
 	return app_fail(api.api_kill(&c, id))
 }
 
+// app_cli_kill_exited: `termctl kill --exited` removes every exited session
+// and prints each removed id; one that fails is reported and the rest still
+// go (exit code: the first failure's).
+app_cli_kill_exited :: proc(args: []string) -> int {
+	if len(args) != 1 || args[0] != "--exited" {
+		fmt.eprintln("usage: termctl kill --exited   (one session: termctl <id|name|.> kill)")
+		return EXIT_USAGE
+	}
+	c: plat_ipc.Client
+	// No local core is no session to remove; no link to a peer is an error.
+	if err := api.api_open(&c, false); err.kind == .No_Server && rt.session_peer() == "" {
+		return EXIT_OK
+	} else if err.kind != .None {
+		return app_fail(err)
+	}
+	defer plat_ipc.client_close(&c)
+	rows, err := api.api_ls(&c, context.temp_allocator)
+	if err.kind != .None do return app_fail(err)
+	code := EXIT_OK
+	for row in rows {
+		if row.state != .Exit do continue
+		if kerr := api.api_kill(&c, row.id); kerr.kind != .None {
+			fmt.eprintfln("termctl kill: session %d: %s", row.id, rt.error_text(kerr))
+			if code == EXIT_OK do code = app_fail_code(kerr)
+			continue
+		}
+		fmt.println(row.id)
+	}
+	return code
+}
+
 // app_agent_open connects c to the session core (start: a new session may
 // start one). 0, or the exit code with the reason printed.
 app_agent_open :: proc(c: ^plat_ipc.Client, start: bool) -> int {
@@ -280,16 +312,20 @@ app_agent_request_ok :: proc(kind: u8, payload: []u8) -> int {
 	return code
 }
 
-// app_fail prints why a session link call failed and returns the CLI exit
-// code: 0 none, 2 no session core, 3 the core answered Timeout (a wait ran
-// out), 130 interrupted, 1 anything else.
+// app_fail prints why a session link call failed and returns its exit code
+// (app_fail_code).
 app_fail :: proc(err: plat_ipc.Error) -> int {
+	if err.kind != .None && err.kind != .Interrupted do fmt.eprintfln("term: %s", rt.error_text(err))
+	return app_fail_code(err)
+}
+
+// app_fail_code is the CLI exit code for a session link call's error: 0
+// none, 2 no session core, 3 the core answered Timeout (a wait ran out), 5
+// refused, 130 interrupted, 1 anything else.
+app_fail_code :: proc(err: plat_ipc.Error) -> int {
 	#partial switch err.kind {
 	case .None:        return EXIT_OK
 	case .Interrupted: return EXIT_INTERRUPTED
-	}
-	fmt.eprintfln("term: %s", rt.error_text(err))
-	#partial switch err.kind {
 	case .No_Server:
 		return EXIT_USAGE
 	case .Busy:

@@ -24,8 +24,8 @@ termctl [--peer <nama>] [--session-dir <dir>] <command ...>
 - `--peer <nama>` (atau env `TERM_PEER=<nama>`): mengarahkan seluruh operasi sesi ke `$TERM_SESSION_DIR/peers/<nama>.sock` (tidak pernah auto-spawn core lokal).
 - `--session-dir <dir>` (atau env `TERM_SESSION_DIR`): direktori socket core lokal.
 - **Pola Operasi Per Sesi (`termctl <id|name|.> <aksi>`)**:
-  - Jika argumen pertama bukan salah satu dari 10 *reserved global verbs* (`new`, `ls`, `status`, `whoami`, `peer`, `grant`, `daemon`, `program`, `docs`, `help`), maka argumen pertama adalah target sesi `<id|name>` (atau `.` untuk merujuk `$TERM_SESSION_ID` sesi saat ini).
-  - 10 *reserved global verbs* di atas dilarang dipakai sebagai `--name` pada `termctl new`.
+  - Jika argumen pertama bukan salah satu dari 11 *reserved global verbs* (`new`, `ls`, `status`, `whoami`, `peer`, `grant`, `daemon`, `program`, `docs`, `help`, `kill`), maka argumen pertama adalah target sesi `<id|name>` (atau `.` untuk merujuk `$TERM_SESSION_ID` sesi saat ini).
+  - 11 *reserved global verbs* di atas dilarang dipakai sebagai `--name` pada `termctl new`.
 
 ---
 
@@ -56,6 +56,14 @@ termctl ls [--peer | --grant | --program | --all] [--json]
   - `--program`: daftar program Lua `term.define` yang ditemukan (`./.term/programs/` dan `$XDG_CONFIG_HOME/term/programs/`).
   - `--all`: menampilkan ringkasan gabungan sessions, peers, grants, dan programs.
   - `--json`: format output JSON terstruktur (berlaku untuk semua mode filter).
+
+```text
+termctl kill --exited
+```
+- Menghapus semua sesi yang sudah exit dan mencetak ID tiap sesi yang dihapus (satu per baris). Sesi yang masih jalan tidak disentuh.
+- Bila satu sesi gagal dihapus, alasannya dicetak ke stderr, sesi lain tetap diproses, dan exit code mengikuti kegagalan pertama.
+- Tanpa core lokal: tidak ada yang dihapus, exit `0`. Dengan `--peer` tanpa link: exit `2`.
+- Satu sesi saja: `termctl <id|name|.> kill`.
 
 ```text
 termctl status [--json]
