@@ -69,7 +69,7 @@ shell_apply :: proc(cfg: ^pty.Pty_Config, env: ^[dynamic]string, cache_dir: stri
 	case .Zsh:
 		_apply_zsh(env, cache_dir, clean_env)
 	case .Bash:
-		_apply_bash(cfg, env, prog, cache_dir)
+		shell_apply_bash(cfg, env, prog, cache_dir, clean_env, BASH_START)
 	case .Fish:
 		_apply_fish(env, cache_dir)
 	}
@@ -85,12 +85,30 @@ _apply_zsh :: proc(env: ^[dynamic]string, cache_dir: string, clean_env: bool) {
 	append(env, fmt.tprintf("ZDOTDIR=%s/zsh", cache_dir))
 }
 
-@(private = "file")
-_apply_bash :: proc(cfg: ^pty.Pty_Config, env: ^[dynamic]string, prog, cache_dir: string) {
+// Bash_Start is how Term makes bash run init.bash.
+//   Init_File: --init-file. A bash built with SYS_BASHRC (Debian's
+//     /etc/bash.bashrc) still reads that file first, also when init.bash
+//     then plays a login shell, which never reads it (bash-5.2 shell.c
+//     run_startup_files).
+//   Posix_Env: --posix with ENV naming init.bash, the one interactive start
+//     that skips SYS_BASHRC; init.bash leaves posix mode and undoes what it
+//     changed (shell_finish_env, BASH_POSIX_DEFAULTS). macOS /bin/bash
+//     3.2.57 does not read ENV there (seen on macOS 27; Apple's source not
+//     read), and no macOS bash checked has SYS_BASHRC.
+Bash_Start :: enum u8 { Init_File, Posix_Env }
+
+BASH_START :: Bash_Start.Posix_Env when ODIN_OS == .Linux else Bash_Start.Init_File
+
+// shell_apply_bash injects bash integration for the given start.
+shell_apply_bash :: proc(cfg: ^pty.Pty_Config, env: ^[dynamic]string, prog, cache_dir: string, clean_env: bool, start: Bash_Start) {
 	is_login := len(cfg.shell) == 0
 	if is_login do cfg.shell = prog
+	init_path := fmt.tprintf("%s/bash/init.bash", cache_dir)
 	args := make([dynamic]string, 0, len(cfg.argv) + 2, context.temp_allocator)
-	append(&args, "--init-file", fmt.tprintf("%s/bash/init.bash", cache_dir))
+	switch start {
+	case .Init_File: append(&args, "--init-file", init_path)
+	case .Posix_Env: append(&args, "--posix")
+	}
 	for a in cfg.argv {
 		switch a {
 		case "-l", "--login":
@@ -104,6 +122,98 @@ _apply_bash :: proc(cfg: ^pty.Pty_Config, env: ^[dynamic]string, prog, cache_dir
 	}
 	cfg.argv = args[:]
 	if is_login do append(env, "TERM_SHELL_BASH_LOGIN=1")
+	if start != .Posix_Env do return
+
+	append(env, "TERM_BASH_POSIX_START=1")
+	if orig, ok := _lookup_env("ENV", env[:], !clean_env); ok {
+		append(env, fmt.tprintf("TERM_ORIG_ENV=%s", orig))
+		append(env, "TERM_ORIG_ENV_SET=1")
+	}
+	// bash expands ENV like a double-quoted word (shell.c execute_env_file).
+	append(env, fmt.tprintf("ENV=%s", _escape_dquoted(init_path)))
+	// Posix mode picks other defaults for these when the environment has
+	// none; init.bash puts back the normal ones.
+	reset := make([dynamic]string, 0, len(BASH_POSIX_DEFAULTS), context.temp_allocator)
+	for name in BASH_POSIX_DEFAULTS {
+		if _, ok := _lookup_env(name, env[:], !clean_env); !ok do append(&reset, name)
+	}
+	if len(reset) > 0 do append(env, fmt.tprintf("TERM_BASH_RESET=%s", strings.join(reset[:], " ", context.temp_allocator)))
+}
+
+// shell_finish_env adjusts the composed environment of a shell Term
+// integrates (after child_env), for what the start needs; the slice is in
+// context.temp_allocator.
+shell_finish_env :: proc(kind: Shell_Kind, env: []string, start := BASH_START) -> []string {
+	if kind != .Bash || start != .Posix_Env do return env
+	// Posix mode does not import an exported function whose name is not an
+	// identifier: bash reports an error and keeps it only for children
+	// (bash-5.2 variables.c). Hand it to init.bash under other names; it
+	// defines and exports it after leaving posix mode.
+	out := make([dynamic]string, 0, len(env) + 1, context.temp_allocator)
+	moved := 0
+	for entry in env {
+		name, body, is_fn := _bash_exported_function(entry)
+		if !is_fn || _bash_identifier(name) || strings.index_byte(name, '/') >= 0 {
+			append(&out, entry)
+			continue
+		}
+		append(&out, fmt.tprintf("TERM_BASH_FN_%d=%s", moved, name))
+		append(&out, fmt.tprintf("TERM_BASH_FB_%d=%s", moved, body))
+		moved += 1
+	}
+	if moved > 0 do append(&out, fmt.tprintf("TERM_BASH_FN_COUNT=%d", moved))
+	return out[:]
+}
+
+// _bash_exported_function splits BASH_FUNC_<name>%%=() {... the way bash
+// recognises an exported function (bash-5.2 variables.c).
+@(private = "file")
+_bash_exported_function :: proc(entry: string) -> (name, body: string, ok: bool) {
+	PREFIX :: "BASH_FUNC_"
+	SUFFIX :: "%%"
+	eq := strings.index_byte(entry, '=')
+	if eq < 0 do return "", "", false
+	key, value := entry[:eq], entry[eq + 1:]
+	if !strings.has_prefix(key, PREFIX) || !strings.has_suffix(key, SUFFIX) || len(key) <= len(PREFIX) + len(SUFFIX) do return "", "", false
+	if !strings.has_prefix(value, "() {") do return "", "", false
+	return key[len(PREFIX):len(key) - len(SUFFIX)], value, true
+}
+
+// _bash_identifier is bash's legal_identifier: a letter or '_', then
+// letters, digits or '_'.
+@(private = "file")
+_bash_identifier :: proc(name: string) -> bool {
+	if len(name) == 0 do return false
+	for i in 0 ..< len(name) {
+		c := name[i]
+		switch c {
+		case 'a' ..= 'z', 'A' ..= 'Z', '_':
+		case '0' ..= '9':
+			if i == 0 do return false
+		case:
+			return false
+		}
+	}
+	return true
+}
+
+// BASH_POSIX_DEFAULTS: variables bash gives a posix-mode default at startup
+// (bash-5.2 variables.c: HISTFILE ~/.sh_history, MAILCHECK 600).
+BASH_POSIX_DEFAULTS :: [?]string{"HISTFILE", "MAILCHECK"}
+
+// _escape_dquoted backslash-escapes the characters a double-quoted bash word
+// expands: $ ` " and \.
+@(private = "file")
+_escape_dquoted :: proc(s: string) -> string {
+	b := strings.builder_make(context.temp_allocator)
+	for ch in s {
+		switch ch {
+		case '$', '`', '"', '\\':
+			strings.write_byte(&b, '\\')
+		}
+		strings.write_rune(&b, ch)
+	}
+	return strings.to_string(b)
 }
 
 @(private = "file")
