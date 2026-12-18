@@ -324,6 +324,45 @@ test_bash_prompt_command_not_exported_to_children :: proc(t: ^testing.T) {
 	testing.expect_value(t, fixture_stop(f), 0)
 }
 
+// Ubuntu's /etc/bash.bashrc prepends to and exports PROMPT_COMMAND in every
+// interactive bash; a nested bash that runs it again must not stack Term's
+// wrapper or meet an empty command.
+@(test)
+test_bash_prompt_command_prepend_in_bashrc :: proc(t: ^testing.T) {
+	home := fmt.tprintf("/tmp/w35-bash-pcu-%d", posix.getpid())
+	_ = os.make_directory(home)
+	prof := fmt.tprintf("%s/.bash_profile", home)
+	rc := fmt.tprintf("%s/.bashrc", home)
+	_ = os.write_entire_file(prof, "PS1='BPROMPT> '\n. ~/.bashrc\n")
+	_ = os.write_entire_file(rc, "export PROMPT_COMMAND=\"history -a; $PROMPT_COMMAND\"\n")
+	defer {
+		os.remove(prof)
+		os.remove(rc)
+		os.remove(home)
+	}
+
+	f := fixture_start()
+	c := client_connect(f.path)
+	cfg_missing := fmt.tprintf("TERM_CONFIG=%s/no-cfg.json5", home)
+	client_spawn(c, 1, {"bash", "-l"}, env = {fmt.tprintf("HOME=%s", home), cfg_missing})
+	_ = client_wait_output(c, 1, "BPROMPT>", 3000)
+	_send_text(c, 1, "PS1='NEST''ED> ' bash -i\n")
+	testing.expect(t, client_wait_output(c, 1, "NESTED>", 3000), "nested bash showed no prompt")
+	_send_text(c, 1, "echo \"PC=[$PROMPT_COMMAND]\"; echo IN_$((3+1))\n")
+	testing.expect(t, client_wait_output(c, 1, "IN_4", 3000), "nested bash did not run the command")
+	_send_text(c, 1, "exit\n")
+	_send_text(c, 1, "echo BACK_$((2+1))\n")
+	testing.expect(t, client_wait_output(c, 1, "BACK_3", 3000), "outer bash did not resume")
+	_send_text(c, 1, "exit\n")
+	_ = client_wait_kind(c, proto.MSG_EXITED, 1, 3000)
+	out := client_output(c, 1)
+
+	testing.expectf(t, !strings.contains(out, "syntax error"), "PROMPT_COMMAND broke: %q", out)
+	testing.expectf(t, strings.contains(out, "PC=[history -a; ]"), "nested bash inherited a PROMPT_COMMAND: %q", out)
+	client_close(c)
+	testing.expect_value(t, fixture_stop(f), 0)
+}
+
 // However Term starts bash (holder_shell.odin Bash_Start), once init.bash ran
 // the shell must look like one bash started itself in the same mode: same
 // options, same defaults, and the user's ENV.

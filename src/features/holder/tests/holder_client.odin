@@ -45,9 +45,16 @@ Client :: struct {
 @(private = "file")
 _fixture_seq: int
 
+// SHELL_STATE_ENV: variables a spawned shell inherits from whatever shell
+// runs the tests and that change how bash starts or prompts (an exported
+// PROMPT_COMMAND from /etc/bash.bashrc, a user's ENV or BASH_ENV, exported
+// shell options). A test that needs one passes it in client_spawn's env.
+SHELL_STATE_ENV :: [?]string{"PROMPT_COMMAND", "ENV", "BASH_ENV", "SHELLOPTS", "BASHOPTS", "POSIXLY_CORRECT"}
+
 fixture_start :: proc() -> ^Fixture {
 	os.set_env("TERM_HOLDER_NO_CORE", "1")
 	os.set_env("TERM_HOLDER_GRACE_MS", "1500")
+	for name in SHELL_STATE_ENV do os.unset_env(name)
 	f := new(Fixture)
 	_fixture_seq += 1
 	// The socket's dir must be private to us (0700, not a symlink): /tmp is
