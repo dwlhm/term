@@ -389,8 +389,10 @@ Keymap_Impl :: struct {
 	allocator:       runtime.Allocator,
 	commands:        []Command_Entry,
 	command_count:   int,
+	cmd_index:       []u32, // open-addressed hash table by Command id: 0 = empty, else index + 1
 	scopes:          []Scope_Entry,
 	scope_count:     int,
+	scope_index:     []u32, // open-addressed hash table by Scope id: 0 = empty, else index + 1
 	reg_errors:      []Reg_Error,
 	reg_error_count: int,
 	bindings:        []Binding,

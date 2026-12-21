@@ -13,6 +13,8 @@ keymap_init :: proc(k: ^Keymap, cfg: Config = DEFAULT_CONFIG, allocator := conte
 	max_probs := cfg.max_problems
 	msg_bytes := cfg.message_buf_bytes
 	bucket_cap := next_pow2(max(max_binds * 2, 16))
+	cmd_index_cap := next_pow2(max(max_cmds * 2, 16))
+	scope_index_cap := next_pow2(max(max_scopes * 2, 16))
 
 	k^ = {}
 	impl := &k._impl
@@ -21,7 +23,11 @@ keymap_init :: proc(k: ^Keymap, cfg: Config = DEFAULT_CONFIG, allocator := conte
 	err: mem.Allocator_Error
 	impl.commands, err = make([]Command_Entry, max_cmds, allocator)
 	if err != nil { keymap_destroy(k); return err }
+	impl.cmd_index, err = make([]u32, cmd_index_cap, allocator)
+	if err != nil { keymap_destroy(k); return err }
 	impl.scopes, err = make([]Scope_Entry, max_scopes, allocator)
+	if err != nil { keymap_destroy(k); return err }
+	impl.scope_index, err = make([]u32, scope_index_cap, allocator)
 	if err != nil { keymap_destroy(k); return err }
 	impl.reg_errors, err = make([]Reg_Error, max_probs, allocator)
 	if err != nil { keymap_destroy(k); return err }
@@ -45,6 +51,7 @@ keymap_init :: proc(k: ^Keymap, cfg: Config = DEFAULT_CONFIG, allocator := conte
 	// ROOT is pre-registered as "root".
 	impl.scopes[0] = {id = ROOT, name = "root"}
 	impl.scope_count = 1
+	scope_index_insert(impl.scope_index, ROOT, 0)
 	return nil
 }
 
@@ -52,7 +59,9 @@ keymap_destroy :: proc(k: ^Keymap) {
 	impl := &k._impl
 	if impl.allocator.procedure == nil do return
 	delete(impl.commands, impl.allocator)
+	delete(impl.cmd_index, impl.allocator)
 	delete(impl.scopes, impl.allocator)
+	delete(impl.scope_index, impl.allocator)
 	delete(impl.reg_errors, impl.allocator)
 	delete(impl.bindings, impl.allocator)
 	delete(impl.staging, impl.allocator)
@@ -87,11 +96,9 @@ command_register :: proc(k: ^Keymap, id: Command, info: Command_Info) {
 		record_reg_error(k, {.Cmd_Zero_Id, u32(id), info.name})
 		return
 	}
-	for i in 0 ..< impl.command_count {
-		if impl.commands[i].id == id {
-			record_reg_error(k, {.Cmd_Duplicate_Id, u32(id), info.name})
-			return
-		}
+	if _, exists := command_find(k, id); exists {
+		record_reg_error(k, {.Cmd_Duplicate_Id, u32(id), info.name})
+		return
 	}
 	if !name_is_valid(info.name) {
 		record_reg_error(k, {.Cmd_Bad_Name, u32(id), info.name})
@@ -107,8 +114,10 @@ command_register :: proc(k: ^Keymap, id: Command, info: Command_Info) {
 		record_reg_error(k, {.Cmd_Capacity, u32(id), info.name})
 		return
 	}
-	impl.commands[impl.command_count] = {id = id, info = info}
-	impl.command_count += 1
+	idx := impl.command_count
+	impl.commands[idx] = {id = id, info = info}
+	impl.command_count = idx + 1
+	cmd_index_insert(impl.cmd_index, id, idx)
 }
 
 // scope_register registers a scope id with its stable name (e.g. "text_field").
@@ -117,11 +126,9 @@ command_register :: proc(k: ^Keymap, id: Command, info: Command_Info) {
 // keymap_build (zero allocations).
 scope_register :: proc(k: ^Keymap, id: Scope, name: string) {
 	impl := &k._impl
-	for i in 0 ..< impl.scope_count {
-		if impl.scopes[i].id == id {
-			record_reg_error(k, {.Scope_Duplicate_Id, u32(id), name})
-			return
-		}
+	if _, exists := scope_find(k, id); exists {
+		record_reg_error(k, {.Scope_Duplicate_Id, u32(id), name})
+		return
 	}
 	if !name_is_valid(name) {
 		record_reg_error(k, {.Scope_Bad_Name, u32(id), name})
@@ -137,8 +144,10 @@ scope_register :: proc(k: ^Keymap, id: Scope, name: string) {
 		record_reg_error(k, {.Scope_Capacity, u32(id), name})
 		return
 	}
-	impl.scopes[impl.scope_count] = {id = id, name = name}
-	impl.scope_count += 1
+	idx := impl.scope_count
+	impl.scopes[idx] = {id = id, name = name}
+	impl.scope_count = idx + 1
+	scope_index_insert(impl.scope_index, id, idx)
 }
 
 @(private = "file")
@@ -193,27 +202,65 @@ keymap_ready :: proc "contextless" (k: ^Keymap) -> bool {
 	return k._impl.ready
 }
 
+@(private = "file")
+u32_hash :: proc "contextless" (v: u32) -> u32 {
+	x := v
+	x = (x ~ (x >> 16)) * 0x45d9f3b
+	x = (x ~ (x >> 16)) * 0x45d9f3b
+	return x ~ (x >> 16)
+}
+
+@(private = "file")
+cmd_index_insert :: proc "contextless" (table: []u32, id: Command, idx: int) {
+	if len(table) == 0 do return
+	mask := u32(len(table) - 1)
+	slot := int(u32_hash(u32(id)) & mask)
+	for table[slot] != 0 {
+		slot = (slot + 1) & int(mask)
+	}
+	table[slot] = u32(idx + 1)
+}
+
+@(private = "file")
+scope_index_insert :: proc "contextless" (table: []u32, id: Scope, idx: int) {
+	if len(table) == 0 do return
+	mask := u32(len(table) - 1)
+	slot := int(u32_hash(u32(id)) & mask)
+	for table[slot] != 0 {
+		slot = (slot + 1) & int(mask)
+	}
+	table[slot] = u32(idx + 1)
+}
+
 @(private)
 command_find :: proc "contextless" (k: ^Keymap, id: Command) -> (Command_Info, bool) {
 	if id == COMMAND_NONE do return {}, false
 	impl := &k._impl
-	for i in 0 ..< impl.command_count {
-		if impl.commands[i].id == id {
-			return impl.commands[i].info, true
-		}
+	if len(impl.cmd_index) == 0 do return {}, false
+	mask := u32(len(impl.cmd_index) - 1)
+	slot := int(u32_hash(u32(id)) & mask)
+	for {
+		entry := impl.cmd_index[slot]
+		if entry == 0 do return {}, false
+		c := impl.commands[entry - 1]
+		if c.id == id do return c.info, true
+		slot = (slot + 1) & int(mask)
 	}
-	return {}, false
 }
 
 @(private)
 scope_find :: proc "contextless" (k: ^Keymap, id: Scope) -> (string, bool) {
 	impl := &k._impl
-	for i in 0 ..< impl.scope_count {
-		if impl.scopes[i].id == id {
-			return impl.scopes[i].name, true
-		}
+	if len(impl.scope_index) == 0 do return "", false
+	mask := u32(len(impl.scope_index) - 1)
+	slot := int(u32_hash(u32(id)) & mask)
+	for {
+		entry := impl.scope_index[slot]
+		if entry == 0 do return "", false
+		s := impl.scopes[entry - 1]
+		if s.id == id do return s.name, true
+		slot = (slot + 1) & int(mask)
 	}
-	return "", false
 }
 
 // keymap_build validates all layers and builds the indexed keymap into k's
