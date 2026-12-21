@@ -611,7 +611,7 @@ caret_blink_timing_and_next_wake :: proc(t: ^testing.T) {
 		testing.expect(t, !strings.contains(tf_dump(&h), "text_field_caret"), "no caret when unfocused")
 		_, wake_ok := gui.next_wake(&h.ui)
 		testing.expect(t, !wake_ok, "no wake when unfocused")
-		testing.expect(t, !gui.wants_frame(&h.ui), "no frame requested when unfocused")
+		testing.expect(t, !gui.wants_frame(&h.ui, 0), "no frame requested when unfocused")
 		testing.expect(t, !gui.wants_frame(&h.ui, 10 * time.Second), "still no frame as time advances when unfocused")
 
 		// Focus at t = 0: caret visible, deadline = 0 + 600ms, wants_frame false between toggles.
@@ -620,7 +620,7 @@ caret_blink_timing_and_next_wake :: proc(t: ^testing.T) {
 		deadline, ok := gui.next_wake(&h.ui)
 		testing.expect(t, ok, "wake scheduled while focused & blinking")
 		testing.expect_value(t, deadline, 600 * time.Millisecond)
-		testing.expect(t, !gui.wants_frame(&h.ui), "wants_frame false between toggles without now")
+		testing.expect(t, !gui.wants_frame(&h.ui, 0), "wants_frame false between toggles (now 0, deadline 600 ms)")
 		testing.expect(t, !gui.wants_frame(&h.ui, 300 * time.Millisecond), "wants_frame false before deadline")
 		testing.expect(t, gui.wants_frame(&h.ui, 600 * time.Millisecond), "wants_frame true at deadline")
 		testing.expect(t, gui.wants_frame(&h.ui, 750 * time.Millisecond), "wants_frame true after deadline")
@@ -658,7 +658,7 @@ caret_blink_timing_and_next_wake :: proc(t: ^testing.T) {
 		testing.expect(t, strings.contains(tf_dump(&h), "text_field_caret"), "caret stays visible when blink=0")
 		_, wake_ok := gui.next_wake(&h.ui)
 		testing.expect(t, !wake_ok, "no wake when blink=0")
-		testing.expect(t, !gui.wants_frame(&h.ui), "no frame requested when blink=0")
+		testing.expect(t, !gui.wants_frame(&h.ui, 0), "no frame requested when blink=0")
 		testing.expect(t, !gui.wants_frame(&h.ui, 10 * time.Second), "no frame even later when blink=0")
 	}
 

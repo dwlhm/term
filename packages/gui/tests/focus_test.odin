@@ -60,7 +60,7 @@ nav_frame :: proc(ui: ^gui.Ui, s: ^Nav) {
 @(private = "file")
 run :: proc(ui: ^gui.Ui, s: ^Nav) {
 	nav_frame(ui, s)
-	for i := 0; gui.wants_frame(ui) && i < 8; i += 1 do nav_frame(ui, s)
+	for i := 0; gui.wants_frame(ui, 0) && i < 8; i += 1 do nav_frame(ui, s)
 }
 
 @(private = "file")
@@ -157,7 +157,7 @@ keys_in_one_batch_keep_their_order :: proc(t: ^testing.T) {
 	testing.expect_value(t, s.clicked[0], 1)
 	testing.expect_value(t, s.clicked[1], 1)
 	testing.expect_value(t, name_of(focused(&ui)), "B")
-	testing.expect(t, !gui.wants_frame(&ui), "idle after the queue drained")
+	testing.expect(t, !gui.wants_frame(&ui, 0), "idle after the queue drained")
 }
 
 @(test)
@@ -265,7 +265,7 @@ focus_set_moves_focus_from_code :: proc(t: ^testing.T) {
 		gui.frame_end(ui)
 	}
 	frame(&ui, &want_focus)
-	testing.expect(t, gui.wants_frame(&ui), "a focus change during the build asks for a frame")
+	testing.expect(t, gui.wants_frame(&ui, 0), "a focus change during the build asks for a frame")
 	frame(&ui, &want_focus)
 	testing.expect_value(t, focused(&ui), "field [34,0 20x20] focused")
 }

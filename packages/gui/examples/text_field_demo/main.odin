@@ -504,8 +504,9 @@ run_interactive :: proc(font_path: string, blink_interval: time.Duration) -> int
 			// Follow-up frames when layout (Reads_Size), focus change, or a split
 			// key batch asked for one immediately.
 			for _ in 0 ..< 4 {
-				if !app.running || !gui.wants_frame(&app.ui) do break
-				app_step_frame(&app, time.tick_since(app.start_tick))
+				now = time.tick_since(app.start_tick)
+				if !app.running || !gui.wants_frame(&app.ui, now) do break
+				app_step_frame(&app, now)
 			}
 		}
 		free_all(context.temp_allocator)
@@ -621,8 +622,8 @@ run_smoke :: proc(font_path: string, blink_interval: time.Duration) -> int {
 	}
 	if blink_interval > 0 {
 		deadline, wake_ok := gui.next_wake(&app.ui)
-		if !wake_ok || deadline <= now || gui.wants_frame(&app.ui) {
-			fmt.eprintfln("smoke FAIL: expected next_wake > now and wants_frame=false (ok=%v, deadline=%v, now=%v, wants=%v)", wake_ok, deadline, now, gui.wants_frame(&app.ui))
+		if !wake_ok || deadline <= now || gui.wants_frame(&app.ui, now) {
+			fmt.eprintfln("smoke FAIL: expected next_wake > now and wants_frame=false (ok=%v, deadline=%v, now=%v, wants=%v)", wake_ok, deadline, now, gui.wants_frame(&app.ui, now))
 			return 1
 		}
 	}

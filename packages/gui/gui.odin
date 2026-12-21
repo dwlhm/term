@@ -460,13 +460,12 @@ destroy :: proc(ui: ^Ui) {
 	ui^ = {}
 }
 
-// wants_frame reports whether a frame is needed now: input arrived, state is
-// dirty, or (when now is given) a scheduled wake deadline has arrived.
-// When it is false the app can sleep until the next input event or next_wake.
-wants_frame :: proc "contextless" (ui: ^Ui, now: Maybe(time.Duration) = nil) -> bool {
-	if ui.dirty do return true
-	if t, ok := now.?; ok && ui.has_wake && t >= ui.wake_at do return true
-	return false
+// wants_frame reports whether a frame is needed at time now (the clock of
+// frame_begin): input arrived, state is dirty, or a scheduled wake deadline
+// has arrived. When it is false the app can sleep until the next input event
+// or next_wake.
+wants_frame :: proc "contextless" (ui: ^Ui, now: time.Duration) -> bool {
+	return ui.dirty || (ui.has_wake && now >= ui.wake_at)
 }
 
 // next_wake returns the nearest time gui needs a frame without input (e.g. next

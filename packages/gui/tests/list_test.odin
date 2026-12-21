@@ -123,15 +123,15 @@ list_asks_for_a_frame_after_it_resizes :: proc(t: ^testing.T) {
 	defer gui.destroy(&ui)
 	list_frame(&ui, 1000, height = 100)
 	list_frame(&ui, 1000, height = 100)
-	testing.expect(t, !gui.wants_frame(&ui), "a steady list needs no frame")
+	testing.expect(t, !gui.wants_frame(&ui, 0), "a steady list needs no frame")
 
 	// Built for 100 px, laid out at 300: the rows for 300 px come next frame.
 	l := list_frame(&ui, 1000, height = 300)
 	testing.expect_value(t, l.last, 12)
-	testing.expect(t, gui.wants_frame(&ui), "a resized list asks for one more frame")
+	testing.expect(t, gui.wants_frame(&ui, 0), "a resized list asks for one more frame")
 	l = list_frame(&ui, 1000, height = 300)
 	testing.expect_value(t, l.last, 32)
-	testing.expect(t, !gui.wants_frame(&ui), "the second frame settles")
+	testing.expect(t, !gui.wants_frame(&ui, 0), "the second frame settles")
 }
 
 @(test)
