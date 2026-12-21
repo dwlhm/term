@@ -12,6 +12,7 @@ import "base:runtime"
 import "core:fmt"
 import "core:mem"
 import "core:time"
+import keymap "../keymap"
 
 Id :: distinct u64
 
@@ -55,6 +56,17 @@ Visual :: struct {
 // Text_Measure_Proc returns the size of one line of text.
 Text_Measure_Proc :: #type proc(user: rawptr, text: string, font_size: f32) -> [2]f32
 
+// Keymap_Error reports a keymap build failure during gui.init.
+Keymap_Error :: enum u8 {
+	None,
+	Build_Failed,
+}
+
+Init_Error :: union #shared_nil {
+	mem.Allocator_Error,
+	Keymap_Error,
+}
+
 Config :: struct {
 	max_nodes:    int,
 	max_states:   int,
@@ -63,6 +75,9 @@ Config :: struct {
 	max_depth:    int,
 	measure_text: Text_Measure_Proc, // nil: an estimate until text/core lands
 	measure_user: rawptr,
+	// Optional app-owned keymap built with gui's layers included. When nil,
+	// gui.init builds its own keymap from gui's Default layers only.
+	keymap:       ^keymap.Keymap,
 }
 
 DEFAULT_CONFIG :: Config {
@@ -118,6 +133,8 @@ Frame :: struct {
 	slot:       []u32, // state slot of the node's id: its layout cache
 	name:       []string,
 	visual:     []Visual,
+	scope:      []keymap.Scope,
+	has_scopes: bool,
 	text:       []Text_Ref,
 	loc:        []runtime.Source_Code_Location,
 	same:       []bool, // style, visual and text equal the previous frame's
@@ -174,12 +191,30 @@ Ui :: struct {
 	cursor:         Cursor,
 	dirty:          bool,
 
-	// Keys, fed by input_key; the build sees keys[:key_batch].
-	keys:         [KEY_QUEUE]Key_Event,
-	key_count:    int,
-	key_batch:    int,
-	keys_dropped: int,
-	keys_held:    bit_set[Key],
+	// Keymap and resolver (one per Ui).
+	km:               ^keymap.Keymap,
+	owned_keymap:     keymap.Keymap,
+	owns_keymap:      bool,
+	resolver:         keymap.Resolver,
+	resolver_focus:   Id,
+	resolver_path:    [MAX_SCOPE_PATH]keymap.Scope,
+	resolver_owners:  [MAX_SCOPE_PATH]Id,
+	resolver_path_len: int,
+	last_key_status:  keymap.Result,
+	ime_preedit:      bool,
+
+	// Keys, fed by input_key; resolved into per-node event spans each frame.
+	keys:              [KEY_QUEUE]keymap.Key_Event,
+	key_count:         int,
+	key_batch:         int,
+	keys_dropped:      int,
+	keys_held:         [MAX_KEYS_HELD]keymap.Key,
+	keys_held_count:   int,
+	keys_held_dropped: int,
+	node_ev_buf:       [KEY_QUEUE]Node_Event,
+	node_ev_count:     int,
+	node_ev_spans:     [KEY_QUEUE]Node_Event_Span,
+	node_ev_span_count: int,
 
 	// Results of the last frame_end.
 	damage:     Layout_Rect,
@@ -194,7 +229,12 @@ Ui :: struct {
 
 // init takes all the memory the Ui will use. max_states is raised to
 // 2 * max_nodes when lower, since both frame buffers hold live ids.
-init :: proc(ui: ^Ui, cfg := DEFAULT_CONFIG, allocator := context.allocator) -> mem.Allocator_Error {
+// When cfg.keymap is nil, init builds a default keymap with gui's own layers
+// only; any Error-severity problem in either keymap makes init fail.
+init :: proc(ui: ^Ui, cfg := DEFAULT_CONFIG, allocator := context.allocator) -> Init_Error {
+	if cfg.keymap != nil && keymap_has_errors(cfg.keymap) {
+		return Keymap_Error.Build_Failed
+	}
 	ui^ = {cfg = cfg, allocator = allocator, dirty = true}
 	ui.cfg.max_states = max(cfg.max_states, 2 * cfg.max_nodes)
 	n := cfg.max_nodes
@@ -213,6 +253,7 @@ init :: proc(ui: ^Ui, cfg := DEFAULT_CONFIG, allocator := context.allocator) -> 
 		f.slot = make([]u32, n, allocator) or_return
 		f.name = make([]string, n, allocator) or_return
 		f.visual = make([]Visual, n, allocator) or_return
+		f.scope = make([]keymap.Scope, n, allocator) or_return
 		f.text = make([]Text_Ref, n, allocator) or_return
 		f.loc = make([]runtime.Source_Code_Location, n, allocator) or_return
 		f.same = make([]bool, n, allocator) or_return
@@ -225,11 +266,41 @@ init :: proc(ui: ^Ui, cfg := DEFAULT_CONFIG, allocator := context.allocator) -> 
 		f.tree.cache_ref = f.slot
 	}
 	ui.stack = make([]u32, cfg.max_depth, allocator) or_return
+	if cfg.keymap != nil {
+		ui.km = cfg.keymap
+	} else {
+		km_cfg := keymap.Config {
+			max_commands      = 16,
+			max_bindings      = 16,
+			max_problems      = 16,
+			message_buf_bytes = 2048,
+		}
+		if err := keymap.keymap_init(&ui.owned_keymap, km_cfg, allocator); err != nil {
+			destroy(ui)
+			return err
+		}
+		ui.owns_keymap = true
+		commands_register(&ui.owned_keymap)
+		layers := [?]keymap.Layer {
+			{source = .Default, name = "gui focus", bindings = FOCUS_KEYS},
+		}
+		problems := keymap.keymap_build(&ui.owned_keymap, PLATFORM, layers[:])
+		if problems_have_errors(problems) {
+			destroy(ui)
+			return Keymap_Error.Build_Failed
+		}
+		ui.km = &ui.owned_keymap
+	}
+	ui.resolver_path[0] = keymap.ROOT
+	ui.resolver_path_len = 1
 	return nil
 }
 
 destroy :: proc(ui: ^Ui) {
 	a := ui.allocator
+	if ui.owns_keymap {
+		keymap.keymap_destroy(&ui.owned_keymap)
+	}
 	for &f in ui.frames {
 		layout_tree_destroy(&f.tree, a, own_cache = false)
 		delete(f.id, a)
@@ -240,6 +311,7 @@ destroy :: proc(ui: ^Ui) {
 		delete(f.slot, a)
 		delete(f.name, a)
 		delete(f.visual, a)
+		delete(f.scope, a)
 		delete(f.text, a)
 		delete(f.loc, a)
 		delete(f.same, a)
@@ -281,12 +353,17 @@ frame_begin :: proc(ui: ^Ui, width, height: f32, loc := #caller_location) {
 		ui.keys_dropped = 0
 	}
 	key_batch_take(ui, prev)
+	if ui.keys_held_dropped > 0 {
+		report(ui, "gui: %d held keys dropped: over %d keys held at once", ui.keys_held_dropped, MAX_KEYS_HELD)
+		ui.keys_held_dropped = 0
+	}
 	ui.focus_built = ui.focus
 
 	f := &ui.frames[ui.cur]
 	f.tree.count = 0
 	f.text_len = 0
 	f.cmd_count = 0
+	f.has_scopes = false
 	ui.depth = 0
 	node_open(ui, "root", {width = px(width), height = px(height)}, {}, loc = loc)
 	ui.built_at = time.tick_now()
@@ -355,6 +432,7 @@ node_open :: proc(
 	visual: Visual,
 	text := "",
 	key: u64 = 0,
+	scope: keymap.Scope = keymap.ROOT,
 	loc := #caller_location,
 ) -> u32 {
 	f := &ui.frames[ui.cur]
@@ -414,6 +492,15 @@ node_open :: proc(
 	f.prev_index[n] = prev_index
 	f.name[n] = name
 	f.visual[n] = visual
+	if scope != keymap.ROOT {
+		if !f.has_scopes {
+			for j in 0 ..< n do f.scope[j] = keymap.ROOT
+			f.has_scopes = true
+		}
+		f.scope[n] = scope
+	} else if f.has_scopes {
+		f.scope[n] = keymap.ROOT
+	}
 	f.loc[n] = loc
 	f.text[n] = copy_text(ui, f, text)
 	if parent != NONE {

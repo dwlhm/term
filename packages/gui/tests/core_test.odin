@@ -7,6 +7,7 @@ import "core:strings"
 import "core:testing"
 import gui ".."
 import w "../widgets"
+import keymap "../../keymap"
 
 // Every byte is 10 px wide and 10 px tall, like the Ahem font.
 @(private = "file")
@@ -267,23 +268,29 @@ steady_frames_allocate_nothing :: proc(t: ^testing.T) {
 	context.temp_allocator = mem.tracking_allocator(&track)
 	for i in 0 ..< 20 {
 		gui.input_mouse_move(&ui, f32(i), 20)
-		gui.input_key(&ui, .Tab, true, {.Shift} if i % 3 == 0 else {})
-		gui.input_key(&ui, .Enter, i % 2 == 0, {})
+		gui.input_key(&ui, keymap.K_TAB, true, {.Shift} if i % 3 == 0 else {})
+		gui.input_key(&ui, keymap.K_ENTER, i % 2 == 0, {})
 		demo_frame(&ui, &d)
 		memo_frame(&ui, u64(i % 2), 200, &runs)
 	}
 	testing.expect_value(t, track.total_allocation_count, 0)
 }
 
-// The library may import only Odin's core and base packages and itself.
+// The library may import only Odin's core and base packages, itself, and ../keymap.
 @(test)
 imports_stay_inside_the_library :: proc(t: ^testing.T) {
 	root, _ := os.split_path(strings.trim_right(#directory, "/"))
+	root = strings.trim_right(root, "/")
+	pkgs_dir, _ := os.split_path(root)
+	pkgs_dir = strings.trim_right(pkgs_dir, "/")
+	keymap_dir := strings.concatenate({pkgs_dir, "/keymap"}, context.temp_allocator)
+
 	files: [dynamic]string
 	files.allocator = context.temp_allocator
 	collect_odin_files(root, &files)
 	testing.expect(t, len(files) > 4, "found no source files")
 	for path in files {
+		file_dir, _ := os.split_path(path)
 		data, err := os.read_entire_file(path, context.temp_allocator)
 		if err != nil do continue
 		src := string(data)
@@ -294,11 +301,41 @@ imports_stay_inside_the_library :: proc(t: ^testing.T) {
 			if q < 0 do continue
 			target := l[q + 1:]
 			target = target[:strings.index_byte(target, '"')]
-			ok := strings.has_prefix(target, "core:") || strings.has_prefix(target, "base:") || strings.has_prefix(target, "..")
-			if strings.contains(target, "src/") || strings.contains(target, "packages/") do ok = false
+			ok := strings.has_prefix(target, "core:") || strings.has_prefix(target, "base:")
+			if !ok && !strings.contains_rune(target, ':') {
+				resolved := resolve_rel_path(file_dir, target, context.temp_allocator)
+				in_gui := resolved == root || (strings.has_prefix(resolved, root) && len(resolved) > len(root) && resolved[len(root)] == '/')
+				is_keymap := resolved == keymap_dir
+				ok = in_gui || is_keymap
+			}
 			testing.expectf(t, ok, "%s imports %q", path, target)
 		}
 	}
+}
+
+@(private = "file")
+resolve_rel_path :: proc(base_dir, rel: string, allocator: mem.Allocator) -> string {
+	parts: [dynamic]string
+	parts.allocator = allocator
+	bd := base_dir
+	for seg in strings.split_iterator(&bd, "/") {
+		if len(seg) > 0 && seg != "." do append(&parts, seg)
+	}
+	r := rel
+	for seg in strings.split_iterator(&r, "/") {
+		if len(seg) == 0 || seg == "." do continue
+		if seg == ".." {
+			if len(parts) > 0 do pop(&parts)
+		} else {
+			append(&parts, seg)
+		}
+	}
+	b := strings.builder_make(allocator)
+	for seg in parts {
+		strings.write_byte(&b, '/')
+		strings.write_string(&b, seg)
+	}
+	return strings.to_string(b)
 }
 
 @(private = "file")

@@ -5,6 +5,7 @@ package gui_widgets
 
 import "base:runtime"
 import gui ".."
+import keymap "../../keymap"
 
 Theme :: struct {
 	text:         gui.Color,
@@ -28,12 +29,12 @@ THEME :: Theme {
 
 // box opens a container for the body that follows: `if box(ui, style) {...}`.
 @(deferred_in_out = box_end)
-box :: proc(ui: ^gui.Ui, style: gui.Style = {}, visual: gui.Visual = {}, key: u64 = 0, loc := #caller_location) -> bool {
-	return gui.node_open(ui, "box", style, visual, key = key, loc = loc) != gui.NONE
+box :: proc(ui: ^gui.Ui, style: gui.Style = {}, visual: gui.Visual = {}, key: u64 = 0, scope: keymap.Scope = keymap.ROOT, loc := #caller_location) -> bool {
+	return gui.node_open(ui, "box", style, visual, key = key, scope = scope, loc = loc) != gui.NONE
 }
 
 @(private)
-box_end :: proc(ui: ^gui.Ui, style: gui.Style, visual: gui.Visual, key: u64, loc: runtime.Source_Code_Location, ok: bool) {
+box_end :: proc(ui: ^gui.Ui, style: gui.Style, visual: gui.Visual, key: u64, scope: keymap.Scope, loc: runtime.Source_Code_Location, ok: bool) {
 	gui.node_close(ui)
 }
 
@@ -55,7 +56,7 @@ flow_end :: proc(ui: ^gui.Ui, gap: f32, key: u64, loc: runtime.Source_Code_Locat
 }
 
 text :: proc(ui: ^gui.Ui, s: string, key: u64 = 0, loc := #caller_location) {
-	gui.node_open(ui, "text", {}, {text_color = THEME.text, font_size = THEME.font_size}, s, key, loc)
+	gui.node_open(ui, "text", {}, {text_color = THEME.text, font_size = THEME.font_size}, s, key, loc = loc)
 	gui.node_close(ui)
 }
 
@@ -71,17 +72,17 @@ button :: proc(ui: ^gui.Ui, label: string, key: u64 = 0, loc := #caller_location
 	style := gui.Style {
 		padding = {left = gui.px(12), right = gui.px(12), top = gui.px(6), bottom = gui.px(6)},
 	}
-	n := gui.node_open(ui, "button", style, {}, label, key, loc)
+	n := gui.node_open(ui, "button", style, {}, label, key, loc = loc)
 	r := gui.response(ui, n)
 	if .Focused in r {
-		if gui.key_pressed(ui, n, .Enter) do r += {.Clicked}
+		if gui.key_pressed(ui, n, keymap.K_ENTER) do r += {.Clicked}
 		if st := gui.state(ui, n, Button_State); st != nil {
-			if gui.key_pressed(ui, n, .Space) do st.space = true
-			if st.space && gui.key_released(ui, n, .Space) {
+			if gui.key_pressed(ui, n, keymap.K_SPACE) do st.space = true
+			if st.space && gui.key_released(ui, n, keymap.K_SPACE) {
 				r += {.Clicked}
 				st.space = false
 			}
-			st.space &&= gui.key_down(ui, .Space)
+			st.space &&= gui.key_down(ui, keymap.K_SPACE)
 			if st.space do r += {.Pressed}
 		}
 	}

@@ -10,6 +10,7 @@ import "core:strings"
 import "core:testing"
 import gui ".."
 import w "../widgets"
+import keymap "../../keymap"
 
 @(private = "file")
 measure :: proc(user: rawptr, text: string, size: f32) -> [2]f32 {
@@ -63,7 +64,7 @@ run :: proc(ui: ^gui.Ui, s: ^Nav) {
 }
 
 @(private = "file")
-tap :: proc(ui: ^gui.Ui, key: gui.Key, mods: gui.Mods = {}) {
+tap :: proc(ui: ^gui.Ui, key: keymap.Key, mods: keymap.Mods = {}) {
 	gui.input_key(ui, key, true, mods)
 	gui.input_key(ui, key, false, mods)
 }
@@ -98,17 +99,17 @@ tab_moves_focus_in_tree_order_and_wraps :: proc(t: ^testing.T) {
 	testing.expect_value(t, focused(&ui), "")
 
 	for want in ([]string{"A", "B", "C", "A"}) {
-		tap(&ui, .Tab)
+		tap(&ui, keymap.K_TAB)
 		run(&ui, &s)
 		testing.expect_value(t, name_of(focused(&ui)), want)
 	}
 	for want in ([]string{"C", "B"}) {
-		tap(&ui, .Tab, {.Shift})
+		tap(&ui, keymap.K_TAB, {.Shift})
 		run(&ui, &s)
 		testing.expect_value(t, name_of(focused(&ui)), want)
 	}
 	// Ctrl+Tab is not navigation: it reaches the focused widget instead.
-	tap(&ui, .Tab, {.Ctrl})
+	tap(&ui, keymap.K_TAB, {.Ctrl})
 	run(&ui, &s)
 	testing.expect_value(t, name_of(focused(&ui)), "B")
 }
@@ -120,7 +121,7 @@ shift_tab_from_no_focus_goes_to_the_last :: proc(t: ^testing.T) {
 	defer gui.destroy(&ui)
 	s := Nav{labels = {"A", "B", "C"}}
 	run(&ui, &s)
-	tap(&ui, .Tab, {.Shift})
+	tap(&ui, keymap.K_TAB, {.Shift})
 	run(&ui, &s)
 	testing.expect_value(t, name_of(focused(&ui)), "C")
 }
@@ -133,7 +134,7 @@ tab_skips_hidden_and_clipped_out_nodes :: proc(t: ^testing.T) {
 	s := Nav{labels = {"A", "B"}, hidden = true, clipped = true}
 	run(&ui, &s)
 	for want in ([]string{"A", "B", "In", "A"}) {
-		tap(&ui, .Tab)
+		tap(&ui, keymap.K_TAB)
 		run(&ui, &s)
 		testing.expect_value(t, name_of(focused(&ui)), want)
 	}
@@ -146,12 +147,12 @@ keys_in_one_batch_keep_their_order :: proc(t: ^testing.T) {
 	defer gui.destroy(&ui)
 	s := Nav{labels = {"A", "B"}}
 	run(&ui, &s)
-	tap(&ui, .Tab)
+	tap(&ui, keymap.K_TAB)
 	run(&ui, &s)
 	// Enter for A, Tab, Enter for B, all before the next frame.
-	tap(&ui, .Enter)
-	tap(&ui, .Tab)
-	tap(&ui, .Enter)
+	tap(&ui, keymap.K_ENTER)
+	tap(&ui, keymap.K_TAB)
+	tap(&ui, keymap.K_ENTER)
 	run(&ui, &s)
 	testing.expect_value(t, s.clicked[0], 1)
 	testing.expect_value(t, s.clicked[1], 1)
@@ -166,19 +167,19 @@ enter_and_space_activate_the_focused_button :: proc(t: ^testing.T) {
 	defer gui.destroy(&ui)
 	s := Nav{labels = {"A", "B"}}
 	run(&ui, &s)
-	tap(&ui, .Tab)
+	tap(&ui, keymap.K_TAB)
 	run(&ui, &s)
 
-	tap(&ui, .Enter)
+	tap(&ui, keymap.K_ENTER)
 	run(&ui, &s)
 	testing.expect_value(t, s.clicked[0], 1)
 
 	// Space activates on release and shows the button pressed while held.
-	gui.input_key(&ui, .Space, true, {})
+	gui.input_key(&ui, keymap.K_SPACE, true, {})
 	run(&ui, &s)
 	testing.expect_value(t, s.clicked[0], 1)
 	testing.expect(t, .Pressed in s.resp[0], "pressed while Space is held")
-	gui.input_key(&ui, .Space, false, {})
+	gui.input_key(&ui, keymap.K_SPACE, false, {})
 	run(&ui, &s)
 	testing.expect_value(t, s.clicked[0], 2)
 	testing.expect(t, .Pressed not_in s.resp[0], "released")
@@ -194,8 +195,8 @@ focus_clears_when_its_node_vanishes :: proc(t: ^testing.T) {
 	defer gui.destroy(&ui)
 	s := Nav{labels = {"A", "B"}}
 	run(&ui, &s)
-	tap(&ui, .Tab)
-	tap(&ui, .Tab)
+	tap(&ui, keymap.K_TAB)
+	tap(&ui, keymap.K_TAB)
 	run(&ui, &s)
 	testing.expect_value(t, name_of(focused(&ui)), "B")
 
@@ -206,7 +207,7 @@ focus_clears_when_its_node_vanishes :: proc(t: ^testing.T) {
 	s.labels = {"A", "B"}
 	run(&ui, &s)
 	testing.expect_value(t, focused(&ui), "")
-	tap(&ui, .Tab)
+	tap(&ui, keymap.K_TAB)
 	run(&ui, &s)
 	testing.expect_value(t, name_of(focused(&ui)), "A")
 }
@@ -230,7 +231,7 @@ pointer_focus_is_not_visible_keyboard_focus_is :: proc(t: ^testing.T) {
 	testing.expect_value(t, name_of(line), "A")
 	testing.expect(t, !strings.contains(line, "focus-visible"), line)
 
-	tap(&ui, .Tab)
+	tap(&ui, keymap.K_TAB)
 	run(&ui, &s)
 	line = focused(&ui)
 	testing.expect_value(t, name_of(line), "B")
@@ -276,7 +277,7 @@ a_full_key_queue_reports :: proc(t: ^testing.T) {
 	defer gui.destroy(&ui)
 	s := Nav{labels = {"A"}}
 	run(&ui, &s)
-	for _ in 0 ..< gui.KEY_QUEUE + 3 do gui.input_key(&ui, .Enter, true, {}, repeat = true)
+	for _ in 0 ..< gui.KEY_QUEUE + 3 do gui.input_key(&ui, keymap.K_ENTER, true, {}, repeat = true)
 	gui.frame_begin(&ui, 300, 100)
 	errs := gui.errors(&ui)
 	gui.frame_end(&ui)

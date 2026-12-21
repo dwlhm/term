@@ -1,6 +1,7 @@
 package gui
 
 import "base:runtime"
+import keymap "../keymap"
 
 // memo opens a box whose children are rebuilt only when deps changes. With
 // the same deps as the previous frame it copies the children from that frame
@@ -74,6 +75,15 @@ copy_children :: proc(ui: ^Ui, f, prev: ^Frame, n, p: u32) -> bool {
 	block(f.size, prev.size, start, from, count)
 	block(f.name, prev.name, start, from, count)
 	block(f.visual, prev.visual, start, from, count)
+	if prev.has_scopes {
+		if !f.has_scopes {
+			for j in 0 ..< start do f.scope[j] = keymap.ROOT
+			f.has_scopes = true
+		}
+		block(f.scope, prev.scope, start, from, count)
+	} else if f.has_scopes {
+		for j in start ..< start + count do f.scope[j] = keymap.ROOT
+	}
 	block(f.loc, prev.loc, start, from, count)
 	block(f.text, prev.text, start, from, count)
 	copy(f.text_buf[f.text_len:], prev.text_buf[text_from:][:text_bytes])
