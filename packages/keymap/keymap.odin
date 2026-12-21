@@ -516,10 +516,7 @@ validate_and_install_staged :: proc(k: ^Keymap, platform: Platform, staging_coun
 		return impl.problems[:impl.problem_count]
 	}
 
-	copy(impl.bindings[:staging_count], impl.staging[:staging_count])
-	impl.binding_count = staging_count
-	sort_bindings_by_first_chord(impl.bindings[:staging_count])
-	build_first_chord_index(k)
+	install_bindings_indexed(k, staging_count)
 	impl.ready = true
 	return impl.problems[:impl.problem_count]
 }
@@ -838,60 +835,52 @@ chord_hash :: proc "contextless" (c: Chord) -> u64 {
 	return x ~ (x >> 31)
 }
 
-@(private = "file")
-binding_first_chord_less :: proc "contextless" (a, b: Binding) -> bool {
-	ca := a.seq.chords[0]
-	cb := b.seq.chords[0]
-	if ca.key != cb.key do return ca.key < cb.key
-	ma := transmute(u8)ca.mods
-	mb := transmute(u8)cb.mods
-	if ma != mb do return ma < mb
-	if a.source != b.source do return a.source < b.source
-	return a.order < b.order
-}
-
+// install_bindings_indexed groups staged bindings by their first chord into
+// impl.bindings and populates impl.buckets in O(n) via a two-pass counting
+// scatter (zero allocations).
 @(private)
-sort_bindings_by_first_chord :: proc "contextless" (bs: []Binding) {
-	// Shell sort with Ciura gaps: O(n log n), zero allocations.
-	gaps := [?]int{701, 301, 132, 57, 23, 10, 4, 1}
-	n := len(bs)
-	for gap in gaps {
-		if gap >= n do continue
-		for i in gap ..< n {
-			tmp := bs[i]
-			j := i
-			for j >= gap && binding_first_chord_less(tmp, bs[j - gap]) {
-				bs[j] = bs[j - gap]
-				j -= gap
-			}
-			bs[j] = tmp
-		}
-	}
-}
-
-@(private)
-build_first_chord_index :: proc "contextless" (k: ^Keymap) {
+install_bindings_indexed :: proc "contextless" (k: ^Keymap, staging_count: int) {
 	impl := &k._impl
 	clear_buckets(impl.buckets)
-	if impl.binding_count == 0 do return
+	impl.binding_count = staging_count
+	if staging_count == 0 do return
+
 	mask := u64(len(impl.buckets) - 1)
-	i := 0
-	for i < impl.binding_count {
-		ch := impl.bindings[i].seq.chords[0]
-		start := i
-		for i < impl.binding_count && impl.bindings[i].seq.chords[0] == ch {
-			i += 1
-		}
+
+	// Pass 1: count bindings per distinct first chord.
+	for i in 0 ..< staging_count {
+		ch := impl.staging[i].seq.chords[0]
 		slot := int(chord_hash(ch) & mask)
-		for impl.buckets[slot].used {
+		for impl.buckets[slot].used && impl.buckets[slot].chord != ch {
 			slot = (slot + 1) & int(mask)
 		}
-		impl.buckets[slot] = Index_Bucket {
-			chord = ch,
-			start = u32(start),
-			count = u32(i - start),
-			used  = true,
+		if !impl.buckets[slot].used {
+			impl.buckets[slot] = Index_Bucket{chord = ch, used = true}
 		}
+		impl.buckets[slot].count += 1
+	}
+
+	// Prefix sum: assign contiguous start offsets in impl.bindings.
+	cursor := u32(0)
+	for i in 0 ..< len(impl.buckets) {
+		if impl.buckets[i].used {
+			impl.buckets[i].start = cursor
+			cursor += impl.buckets[i].count
+			impl.buckets[i].count = 0
+		}
+	}
+
+	// Pass 2: scatter staged bindings directly into their bucket slices.
+	for i in 0 ..< staging_count {
+		b := impl.staging[i]
+		ch := b.seq.chords[0]
+		slot := int(chord_hash(ch) & mask)
+		for impl.buckets[slot].chord != ch {
+			slot = (slot + 1) & int(mask)
+		}
+		dst := impl.buckets[slot].start + impl.buckets[slot].count
+		impl.bindings[dst] = b
+		impl.buckets[slot].count += 1
 	}
 }
 

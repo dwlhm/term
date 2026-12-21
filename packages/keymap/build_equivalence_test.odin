@@ -182,10 +182,7 @@ ref_keymap_build_pairwise :: proc(k: ^Keymap, platform: Platform, layers: []Laye
 		return impl.problems[:impl.problem_count]
 	}
 
-	copy(impl.bindings[:staging_count], impl.staging[:staging_count])
-	impl.binding_count = staging_count
-	sort_bindings_by_first_chord(impl.bindings[:staging_count])
-	build_first_chord_index(k)
+	install_bindings_indexed(k, staging_count)
 	impl.ready = true
 	return impl.problems[:impl.problem_count]
 }
