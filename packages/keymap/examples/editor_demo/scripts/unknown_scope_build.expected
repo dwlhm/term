@@ -1,1 +1,1 @@
-build_error: keymap: scope SCOPE_NONE (source User, layer "user" #0) is not registered; call scope_register before keymap_build
+build_error: keymap: scope SCOPE_NONE (source User, layer "user" #0) came from a scope_lookup that found no scope; check the scope name and handle its ok result

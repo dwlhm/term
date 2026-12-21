@@ -1116,11 +1116,14 @@ fmt_unknown_command :: proc(k: ^Keymap, id: Command, source: Source, layer: stri
 fmt_unknown_scope :: proc(k: ^Keymap, id: Scope, source: Source, layer: string, entry_idx: int, loc: runtime.Source_Code_Location) -> string {
 	s := msg_begin(k)
 	if id == SCOPE_NONE {
+		// SCOPE_NONE is what scope_lookup returns for an unknown name.
 		msg_str(k, "keymap: scope SCOPE_NONE")
-	} else {
-		msg_str(k, "keymap: scope #")
-		msg_int(k, int(id))
+		msg_origin(k, source, layer, entry_idx, loc)
+		msg_str(k, " came from a scope_lookup that found no scope; check the scope name and handle its ok result")
+		return msg_end(k, s)
 	}
+	msg_str(k, "keymap: scope #")
+	msg_int(k, int(id))
 	msg_origin(k, source, layer, entry_idx, loc)
 	msg_str(k, " is not registered; call scope_register before keymap_build")
 	return msg_end(k, s)
