@@ -21,8 +21,6 @@ KEY_QUEUE :: 64
 MAX_KEYS_HELD :: 16
 MAX_SCOPE_PATH :: 64
 
-PLATFORM :: keymap.Platform.Mac when ODIN_OS == .Darwin else keymap.Platform.Windows when ODIN_OS == .Windows else keymap.Platform.Linux
-
 FOCUS_NEXT :: keymap.Command(0x0101)
 FOCUS_PREV :: keymap.Command(0x0102)
 

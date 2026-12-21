@@ -290,7 +290,7 @@ init :: proc(ui: ^Ui, cfg := DEFAULT_CONFIG, allocator := context.allocator) -> 
 		layers := [?]keymap.Layer {
 			{source = .Default, name = "gui focus", bindings = FOCUS_KEYS},
 		}
-		_ = keymap.keymap_build(&ui.owned_keymap, PLATFORM, layers[:])
+		_ = keymap.keymap_build(&ui.owned_keymap, keymap.platform_host(), layers[:])
 		if !keymap.keymap_ready(&ui.owned_keymap) {
 			destroy(ui)
 			return Keymap_Error.Build_Failed

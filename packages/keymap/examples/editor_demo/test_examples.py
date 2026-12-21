@@ -43,6 +43,17 @@ def main() -> int:
             ],
             "expected": os.path.join(scripts_dir, "unknown_command.expected"),
         },
+        {
+            "name": "unknown_scope_build (mac)",
+            "args": [
+                "--platform", "mac",
+                "--unchecked-user",
+                "--user", os.path.join(scripts_dir, "unknown_scope_build.user.json"),
+                "--script", os.path.join(scripts_dir, "unknown_scope_build.script"),
+            ],
+            "expected": os.path.join(scripts_dir, "unknown_scope_build.expected"),
+            "expect_exit": 1,
+        },
     ]
 
     failed = 0
@@ -52,8 +63,9 @@ def main() -> int:
             text=True,
             capture_output=True,
         )
-        if proc.returncode != 0:
-            print(f"FAIL {case['name']}: exit code {proc.returncode}")
+        expect_exit = case.get("expect_exit", 0)
+        if proc.returncode != expect_exit:
+            print(f"FAIL {case['name']}: exit code {proc.returncode} (expected {expect_exit})")
             if proc.stderr:
                 print(proc.stderr, end="")
             failed += 1

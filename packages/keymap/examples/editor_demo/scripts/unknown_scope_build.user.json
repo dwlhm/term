@@ -1,0 +1,8 @@
+[
+  {
+    "seq": "primary+r",
+    "kind": "run",
+    "command": "editor.undo",
+    "scope": "bogus_scope"
+  }
+]

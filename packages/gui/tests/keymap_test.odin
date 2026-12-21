@@ -46,7 +46,7 @@ build_test_keymap :: proc(t: ^testing.T, km: ^keymap.Keymap, layers: []keymap.La
 	keymap.command_register(km, CMD_NO_REPEAT, {name = "test.no_repeat", repeat = false})
 	keymap.scope_register(km, SCOPE_OUTER, "test.outer")
 	keymap.scope_register(km, SCOPE_INNER, "test.inner")
-	problems := keymap.keymap_build(km, gui.PLATFORM, layers)
+	problems := keymap.keymap_build(km, keymap.platform_host(), layers)
 	for p in problems {
 		testing.expectf(t, p.severity != .Error, "unexpected build error: %s", p.message)
 	}
@@ -478,7 +478,7 @@ init_default_keymap_and_app_keymap_error_handling :: proc(t: ^testing.T) {
 		layers := [?]keymap.Layer {
 			{source = .Default, name = "bad", bindings = bad[:]},
 		}
-		problems := keymap.keymap_build(&km, gui.PLATFORM, layers[:])
+		problems := keymap.keymap_build(&km, keymap.platform_host(), layers[:])
 		testing.expect(t, len(problems) > 0 && problems[0].severity == .Error, "expected Printable Error")
 
 		ui: gui.Ui
@@ -503,7 +503,7 @@ init_default_keymap_and_app_keymap_error_handling :: proc(t: ^testing.T) {
 			{source = .Default, name = "gui focus", bindings = gui.FOCUS_KEYS},
 			{source = .Default, name = "warn", bindings = warn[:]},
 		}
-		problems := keymap.keymap_build(&km, gui.PLATFORM, layers[:])
+		problems := keymap.keymap_build(&km, keymap.platform_host(), layers[:])
 		testing.expect(t, len(problems) > 0 && problems[0].severity == .Warning, "expected Warning")
 
 		ui: gui.Ui
@@ -547,7 +547,7 @@ init_default_keymap_and_app_keymap_error_handling :: proc(t: ^testing.T) {
 		layers := [?]keymap.Layer {
 			{source = .App, name = "app", bindings = app_only[:]},
 		}
-		problems := keymap.keymap_build(&km, gui.PLATFORM, layers[:])
+		problems := keymap.keymap_build(&km, keymap.platform_host(), layers[:])
 		testing.expect_value(t, len(problems), 0)
 
 		ui: gui.Ui

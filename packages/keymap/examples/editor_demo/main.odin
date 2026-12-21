@@ -17,17 +17,6 @@ CMD_EDITOR_CLOSE_TAB :: keymap.Command(4)
 CMD_MOVE_LEFT        :: keymap.Command(5)
 CMD_UNDO             :: keymap.Command(6)
 
-ALL_COMMANDS := [?]keymap.Command {
-	CMD_SAVE,
-	CMD_SAVE_ALL,
-	CMD_PANE_CLOSE,
-	CMD_EDITOR_CLOSE_TAB,
-	CMD_MOVE_LEFT,
-	CMD_UNDO,
-}
-
-HOST_PLATFORM :: keymap.Platform.Mac when ODIN_OS == .Darwin else keymap.Platform.Windows when ODIN_OS == .Windows else keymap.Platform.Linux
-
 User_Binding_JSON :: struct {
 	seq:     string `json:"seq"`,
 	kind:    string `json:"kind"`,
@@ -44,24 +33,13 @@ key_event_from_sdl :: proc(e: sdl3.KeyboardEvent) -> keymap.Key_Event {
 	return {key = keymap.Key(e.key), mods = m, down = e.down, repeat = e.repeat}
 }
 
-command_name :: proc(c: keymap.Command) -> string {
-	switch c {
-	case CMD_SAVE:             return "file.save"
-	case CMD_SAVE_ALL:         return "file.save_all"
-	case CMD_PANE_CLOSE:       return "pane.close"
-	case CMD_EDITOR_CLOSE_TAB: return "editor.close_tab"
-	case CMD_MOVE_LEFT:        return "editor.move_left"
-	case CMD_UNDO:             return "editor.undo"
-	}
+display_command_name :: proc(km: ^keymap.Keymap, c: keymap.Command) -> string {
+	if name, ok := keymap.command_name(km, c); ok do return name
 	return "unknown"
 }
 
-scope_name :: proc(s: keymap.Scope) -> string {
-	switch s {
-	case keymap.ROOT:  return "root"
-	case SCOPE_PANE:   return "pane"
-	case SCOPE_EDITOR: return "editor"
-	}
+display_scope_name :: proc(km: ^keymap.Keymap, s: keymap.Scope) -> string {
+	if name, ok := keymap.scope_name(km, s); ok do return name
 	return "unknown"
 }
 
@@ -91,6 +69,7 @@ load_user_json :: proc(
 	path: string,
 	out_specs: ^[dynamic]keymap.Binding_Spec,
 	out_errors: ^[dynamic]string,
+	unchecked_lookup := false,
 ) {
 	data, err := os.read_entire_file(path, context.allocator)
 	if err != nil {
@@ -132,7 +111,7 @@ load_user_json :: proc(
 
 		scope_str := entry.scope if len(entry.scope) > 0 else "root"
 		sc, sc_ok := keymap.scope_lookup(km, scope_str)
-		if !sc_ok {
+		if !sc_ok && !unchecked_lookup {
 			append(out_errors, fmt.aprintf("user entry #%d: unknown scope %q", idx, scope_str))
 			continue
 		}
@@ -140,7 +119,7 @@ load_user_json :: proc(
 		cmd := keymap.COMMAND_NONE
 		if kind == .Run || kind == .Unbind {
 			c, c_ok := keymap.command_lookup(km, entry.command)
-			if !c_ok {
+			if !c_ok && !unchecked_lookup {
 				append(out_errors, fmt.aprintf("user entry #%d: unknown command %q", idx, entry.command))
 				continue
 			}
@@ -191,19 +170,20 @@ build_demo_keymap :: proc(
 format_menu_line :: proc(km: ^keymap.Keymap, cmd: keymap.Command, path: []keymap.Scope, platform: keymap.Platform, buf: []u8) -> string {
 	live: [4]keymap.Sequence
 	n := keymap.bindings_of(km, cmd, path, live[:])
+	cname := display_command_name(km, cmd)
 	if n == 0 {
-		return fmt.bprintf(buf, "%s: (unbound)", command_name(cmd))
+		return fmt.bprintf(buf, "%s: (unbound)", cname)
 	}
 	lbl_buf: [64]u8
 	label := keymap.sequence_format(live[0], platform, lbl_buf[:])
-	return fmt.bprintf(buf, "%s: %s", command_name(cmd), label)
+	return fmt.bprintf(buf, "%s: %s", cname, label)
 }
 
-format_path :: proc(path: []keymap.Scope, buf: []u8) -> string {
+format_path :: proc(km: ^keymap.Keymap, path: []keymap.Scope, buf: []u8) -> string {
 	b := strings.builder_from_bytes(buf)
 	for sc, i in path {
 		if i > 0 do strings.write_byte(&b, '/')
-		strings.write_string(&b, scope_name(sc))
+		strings.write_string(&b, display_scope_name(km, sc))
 	}
 	return strings.to_string(b)
 }
@@ -310,13 +290,15 @@ run_headless :: proc(km: ^keymap.Keymap, platform: keymap.Platform, script_path:
 			}
 			focus_len = new_len
 			pbuf: [64]u8
-			fmt.printfln("focus %s (pending_cleared=%v)", format_path(focus_buf[:focus_len], pbuf[:]), was_pending)
+			fmt.printfln("focus %s (pending_cleared=%v)", format_path(km, focus_buf[:focus_len], pbuf[:]), was_pending)
 
 		case "menu":
 			pbuf: [64]u8
-			fmt.printfln("menu [%s]:", format_path(focus_buf[:focus_len], pbuf[:]))
+			fmt.printfln("menu [%s]:", format_path(km, focus_buf[:focus_len], pbuf[:]))
+			cmds: [64]keymap.Command
+			n_cmds := keymap.command_list(km, cmds[:])
 			mbuf: [128]u8
-			for cmd in ALL_COMMANDS {
+			for cmd in cmds[:n_cmds] {
 				fmt.printfln("  %s", format_menu_line(km, cmd, focus_buf[:focus_len], platform, mbuf[:]))
 			}
 
@@ -368,7 +350,7 @@ run_headless :: proc(km: ^keymap.Keymap, platform: keymap.Platform, script_path:
 
 			switch res.kind {
 			case .Command:
-				fmt.printfln("key %s mods=%s -> Command(%s, scope=%s)", fields[1], mods_label, command_name(res.command), scope_name(res.scope))
+				fmt.printfln("key %s mods=%s -> Command(%s, scope=%s)", fields[1], mods_label, display_command_name(km, res.command), display_scope_name(km, res.scope))
 			case .Pending:
 				sbuf: [64]u8
 				pstr := keymap.sequence_format(resolver.pending, platform, sbuf[:])
@@ -450,7 +432,7 @@ run_gui :: proc(km: ^keymap.Keymap, platform: keymap.Platform) -> int {
 		line_buf: [256]u8
 		y: f32 = 16
 
-		_ = sdl3.RenderDebugText(ren, 16, y, fmt.ctprintf("Focus: %s (F2 toggles editor/pane)", format_path(path, pbuf[:])))
+		_ = sdl3.RenderDebugText(ren, 16, y, fmt.ctprintf("Focus: %s (F2 toggles editor/pane)", format_path(km, path, pbuf[:])))
 		y += 20
 
 		if r.pending.len > 0 {
@@ -466,7 +448,9 @@ run_gui :: proc(km: ^keymap.Keymap, platform: keymap.Platform) -> int {
 
 		_ = sdl3.RenderDebugText(ren, 16, y, "Menu bindings (bindings_of + sequence_format):")
 		y += 16
-		for cmd in ALL_COMMANDS {
+		cmds: [64]keymap.Command
+		n_cmds := keymap.command_list(km, cmds[:])
+		for cmd in cmds[:n_cmds] {
 			_ = sdl3.RenderDebugText(ren, 24, y, fmt.ctprintf("%s", format_menu_line(km, cmd, path, platform, line_buf[:])))
 			y += 14
 		}
@@ -501,7 +485,7 @@ run_gui :: proc(km: ^keymap.Keymap, platform: keymap.Platform) -> int {
 			last_key_consumed = res.kind != .Unhandled
 			switch res.kind {
 			case .Command:
-				last_status = fmt.tprintf("Command(%s, scope=%s)", command_name(res.command), scope_name(res.scope))
+				last_status = fmt.tprintf("Command(%s, scope=%s)", display_command_name(km, res.command), display_scope_name(km, res.scope))
 			case .Pending:
 				sbuf: [64]u8
 				last_status = fmt.tprintf("Pending(%s)", keymap.sequence_format(resolver.pending, platform, sbuf[:]))
@@ -532,7 +516,8 @@ run_gui :: proc(km: ^keymap.Keymap, platform: keymap.Platform) -> int {
 run :: proc() -> int {
 	script_path := ""
 	user_path := ""
-	platform := HOST_PLATFORM
+	unchecked_user := false
+	platform := keymap.platform_host()
 
 	args := os.args[1:]
 	for i := 0; i < len(args); i += 1 {
@@ -551,6 +536,8 @@ run :: proc() -> int {
 			}
 			i += 1
 			user_path = args[i]
+		case "--unchecked-user":
+			unchecked_user = true
 		case "--platform":
 			if i + 1 >= len(args) {
 				fmt.eprintln("missing value for --platform")
@@ -590,7 +577,7 @@ run :: proc() -> int {
 	}
 
 	if len(user_path) > 0 {
-		load_user_json(&km, user_path, &user_specs, &user_errors)
+		load_user_json(&km, user_path, &user_specs, &user_errors, unchecked_user)
 		for e in user_errors {
 			fmt.printfln("user_json_error: %s", e)
 		}
