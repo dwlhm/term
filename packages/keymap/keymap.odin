@@ -4,10 +4,13 @@ import "base:runtime"
 import "core:mem"
 
 keymap_init :: proc(k: ^Keymap, cfg: Config = DEFAULT_CONFIG, allocator := context.allocator) -> mem.Allocator_Error {
-	max_cmds := cfg.max_commands if cfg.max_commands > 0 else DEFAULT_CONFIG.max_commands
-	max_binds := cfg.max_bindings if cfg.max_bindings > 0 else DEFAULT_CONFIG.max_bindings
-	max_probs := cfg.max_problems if cfg.max_problems > 0 else DEFAULT_CONFIG.max_problems
-	msg_bytes := cfg.message_buf_bytes if cfg.message_buf_bytes > 0 else DEFAULT_CONFIG.message_buf_bytes
+	if cfg.max_commands <= 0 || cfg.max_bindings <= 0 || cfg.max_problems <= 0 || cfg.message_buf_bytes <= 0 {
+		return .Invalid_Argument
+	}
+	max_cmds := cfg.max_commands
+	max_binds := cfg.max_bindings
+	max_probs := cfg.max_problems
+	msg_bytes := cfg.message_buf_bytes
 	bucket_cap := next_pow2(max(max_binds * 2, 16))
 
 	k^ = {}
@@ -97,23 +100,6 @@ keymap_build :: proc(k: ^Keymap, platform: Platform, layers: []Layer) -> []Probl
 	k.msg_len = 0
 	has_error := false
 
-	// Report any registration errors from command_register.
-	for i in 0 ..< k.reg_error_count {
-		re := k.reg_errors[i]
-		has_error = true
-		switch re.kind {
-		case .Zero_Id:
-			emit_problem(k, .Unknown_Command, .Error, .Default, "", -1, {},
-				"keymap: command id 0 is reserved (COMMAND_NONE); pick a non-zero Command id")
-		case .Duplicate_Id:
-			msg := fmt_dup_command(k, re.id, re.name)
-			emit_problem(k, .Duplicate, .Error, .Default, "", -1, {}, msg)
-		case .Capacity:
-			msg := fmt_cmd_capacity(k)
-			emit_problem(k, .Capacity, .Error, .Default, "", -1, {}, msg)
-		}
-	}
-
 	staging_count := 0
 	total_bindings := 0
 	capacity_reported := false
@@ -145,79 +131,6 @@ keymap_build :: proc(k: ^Keymap, platform: Platform, layers: []Layer) -> []Probl
 				continue
 			}
 
-			entry_err := false
-
-			// Check registered command for Run and Unbind.
-			if spec.kind == .Run || spec.kind == .Unbind {
-				if _, ok := command_find(k, spec.command); !ok {
-					has_error = true
-					entry_err = true
-					msg := fmt_unknown_command(k, spec.command, layer.source, layer.name, entry_idx, spec.loc)
-					emit_problem(k, .Unknown_Command, .Error, layer.source, layer.name, entry_idx, spec.loc, msg)
-				}
-			}
-
-			// L5: reject any printable chord in the sequence.
-			for ci in 0 ..< int(seq.len) {
-				ch := seq.chords[ci]
-				if chord_is_printable(ch, platform) {
-					has_error = true
-					entry_err = true
-					msg := fmt_printable(k, ch, platform, spec.scope, layer.source, layer.name, entry_idx, spec.loc)
-					emit_problem(k, .Printable, .Error, layer.source, layer.name, entry_idx, spec.loc, msg)
-					break
-				}
-			}
-
-			// Warnings apply only to Default and App layers; User is never warned.
-			if !entry_err && layer.source != .User {
-				for ci in 0 ..< int(seq.len) {
-					ch := seq.chords[ci]
-					if reserved, reason := chord_is_reserved(ch, platform); reserved {
-						msg := fmt_reserved(k, ch, platform, reason, layer.source, layer.name, entry_idx, spec.loc)
-						emit_problem(k, .Reserved, .Warning, layer.source, layer.name, entry_idx, spec.loc, msg)
-					}
-					if chord_is_layout_sensitive(ch) {
-						msg := fmt_layout_sensitive(k, ch, platform, layer.source, layer.name, entry_idx, spec.loc)
-						emit_problem(k, .Layout_Sensitive, .Warning, layer.source, layer.name, entry_idx, spec.loc, msg)
-					}
-					if chord_is_alt_letter(ch, platform) {
-						msg := fmt_alt_letter(k, ch, platform, layer.source, layer.name, entry_idx, spec.loc)
-						emit_problem(k, .Alt_Letter, .Warning, layer.source, layer.name, entry_idx, spec.loc, msg)
-					}
-				}
-			}
-
-			// Duplicate & Prefix checks within the same (scope, source).
-			for pi in 0 ..< staging_count {
-				prev := k.staging[pi]
-				if prev.scope != spec.scope || prev.source != layer.source do continue
-				prev_meta := k.staging_meta[pi]
-				if sequence_equal(prev.seq, seq) {
-					has_error = true
-					entry_err = true
-					msg := fmt_duplicate(k, seq, platform, spec.scope, layer.source,
-						prev_meta.layer, prev_meta.entry_index, prev_meta.loc,
-						layer.name, entry_idx, spec.loc)
-					emit_problem(k, .Duplicate, .Error, layer.source, layer.name, entry_idx, spec.loc, msg)
-				} else if sequence_is_proper_prefix(prev.seq, seq) {
-					has_error = true
-					entry_err = true
-					msg := fmt_prefix(k, prev.seq, seq, platform, spec.scope, layer.source,
-						prev_meta.layer, prev_meta.entry_index, prev_meta.loc,
-						layer.name, entry_idx, spec.loc)
-					emit_problem(k, .Prefix, .Error, layer.source, layer.name, entry_idx, spec.loc, msg)
-				} else if sequence_is_proper_prefix(seq, prev.seq) {
-					has_error = true
-					entry_err = true
-					msg := fmt_prefix(k, seq, prev.seq, platform, spec.scope, layer.source,
-						layer.name, entry_idx, spec.loc,
-						prev_meta.layer, prev_meta.entry_index, prev_meta.loc)
-					emit_problem(k, .Prefix, .Error, layer.source, layer.name, entry_idx, spec.loc, msg)
-				}
-			}
-
-			// Stage the binding so subsequent duplicate/prefix checks see it too.
 			ord := order_by_source[layer.source]
 			order_by_source[layer.source] = ord + 1
 			k.staging[staging_count] = Binding {
@@ -237,45 +150,15 @@ keymap_build :: proc(k: ^Keymap, platform: Platform, layers: []Layer) -> []Probl
 		}
 	}
 
-	if has_error {
-		// Never install rejected bindings.
-		k.binding_count = 0
-		clear_buckets(k.buckets)
-		return k.problems[:k.problem_count]
-	}
-
-	// Copy staged bindings to active table, sort by first chord, and build index.
-	copy(k.bindings[:staging_count], k.staging[:staging_count])
-	k.binding_count = staging_count
-	sort_bindings_by_first_chord(k.bindings[:staging_count])
-	build_first_chord_index(k)
-
-	return k.problems[:k.problem_count]
+	return validate_and_install_staged(k, platform, staging_count, has_error)
 }
 
-// build_from_bindings builds k directly from pre-parsed Binding slices (used by
-// tests and exhaustive verification without going through string parsing).
-// Still enforces L9 validation (Unknown_Command, Printable, Duplicate, Prefix,
-// Too_Long, Capacity) and never installs rejected bindings.
+// keymap_build_bindings stages pre-parsed Bindings and runs the exact same
+// validation and installation path as keymap_build (zero heap allocations).
 keymap_build_bindings :: proc(k: ^Keymap, platform: Platform, bindings: []Binding) -> []Problem {
 	k.problem_count = 0
 	k.msg_len = 0
 	has_error := false
-
-	for i in 0 ..< k.reg_error_count {
-		re := k.reg_errors[i]
-		has_error = true
-		switch re.kind {
-		case .Zero_Id:
-			emit_problem(k, .Unknown_Command, .Error, .Default, "", -1, {}, "keymap: command id 0 is reserved")
-		case .Duplicate_Id:
-			msg := fmt_dup_command(k, re.id, re.name)
-			emit_problem(k, .Duplicate, .Error, .Default, "", -1, {}, msg)
-		case .Capacity:
-			msg := fmt_cmd_capacity(k)
-			emit_problem(k, .Capacity, .Error, .Default, "", -1, {}, msg)
-		}
-	}
 
 	staging_count := 0
 	capacity_reported := false
@@ -297,46 +180,124 @@ keymap_build_bindings :: proc(k: ^Keymap, platform: Platform, bindings: []Bindin
 				msg := fmt_too_long(k, int(b.seq.len), b.source, "bindings", idx, {})
 				emit_problem(k, .Too_Long, .Error, b.source, "bindings", idx, {}, msg)
 			} else {
-				emit_problem(k, .Parse, .Error, b.source, "bindings", idx, {}, "keymap: empty sequence")
+				msg := fmt_parse_error(k, "", Parse_Error{kind = .Empty}, b.source, "bindings", idx, {})
+				emit_problem(k, .Parse, .Error, b.source, "bindings", idx, {}, msg)
 			}
 			continue
-		}
-		if b.kind == .Run || b.kind == .Unbind {
-			if _, ok := command_find(k, b.command); !ok {
-				has_error = true
-				msg := fmt_unknown_command(k, b.command, b.source, "bindings", idx, {})
-				emit_problem(k, .Unknown_Command, .Error, b.source, "bindings", idx, {}, msg)
-			}
-		}
-		for ci in 0 ..< int(b.seq.len) {
-			ch := b.seq.chords[ci]
-			if chord_is_printable(ch, platform) {
-				has_error = true
-				msg := fmt_printable(k, ch, platform, b.scope, b.source, "bindings", idx, {})
-				emit_problem(k, .Printable, .Error, b.source, "bindings", idx, {}, msg)
-				break
-			}
-		}
-		for pi in 0 ..< staging_count {
-			prev := k.staging[pi]
-			if prev.scope != b.scope || prev.source != b.source do continue
-			if sequence_equal(prev.seq, b.seq) {
-				has_error = true
-				emit_problem(k, .Duplicate, .Error, b.source, "bindings", idx, {}, "keymap: duplicate binding")
-			} else if sequence_is_proper_prefix(prev.seq, b.seq) || sequence_is_proper_prefix(b.seq, prev.seq) {
-				has_error = true
-				emit_problem(k, .Prefix, .Error, b.source, "bindings", idx, {}, "keymap: prefix conflict")
-			}
 		}
 
 		staged := b
 		staged.order = order_by_source[b.source]
 		order_by_source[b.source] += 1
 		k.staging[staging_count] = staged
+		k.staging_meta[staging_count] = Staged_Meta {
+			layer       = "bindings",
+			entry_index = idx,
+		}
 		staging_count += 1
 	}
 
+	return validate_and_install_staged(k, platform, staging_count, has_error)
+}
+
+// validate_and_install_staged is the single validation and installation path
+// shared by keymap_build and keymap_build_bindings.
+@(private = "file")
+validate_and_install_staged :: proc(k: ^Keymap, platform: Platform, staging_count: int, pre_error: bool) -> []Problem {
+	has_error := pre_error
+
+	// Report any registration errors from command_register.
+	for i in 0 ..< k.reg_error_count {
+		re := k.reg_errors[i]
+		has_error = true
+		switch re.kind {
+		case .Zero_Id:
+			emit_problem(k, .Unknown_Command, .Error, .Default, "", -1, {},
+				"keymap: command id 0 is reserved (COMMAND_NONE); pick a non-zero Command id")
+		case .Duplicate_Id:
+			msg := fmt_dup_command(k, re.id, re.name)
+			emit_problem(k, .Duplicate, .Error, .Default, "", -1, {}, msg)
+		case .Capacity:
+			msg := fmt_cmd_capacity(k)
+			emit_problem(k, .Capacity, .Error, .Default, "", -1, {}, msg)
+		}
+	}
+
+	for i in 0 ..< staging_count {
+		b := k.staging[i]
+		meta := k.staging_meta[i]
+		entry_err := false
+
+		// Check registered command for Run and Unbind.
+		if b.kind == .Run || b.kind == .Unbind {
+			if _, ok := command_find(k, b.command); !ok {
+				has_error = true
+				entry_err = true
+				msg := fmt_unknown_command(k, b.command, b.source, meta.layer, meta.entry_index, meta.loc)
+				emit_problem(k, .Unknown_Command, .Error, b.source, meta.layer, meta.entry_index, meta.loc, msg)
+			}
+		}
+
+		// L5: reject any printable chord in the sequence.
+		for ci in 0 ..< int(b.seq.len) {
+			ch := b.seq.chords[ci]
+			if chord_is_printable(ch, platform) {
+				has_error = true
+				entry_err = true
+				msg := fmt_printable(k, ch, platform, b.scope, b.source, meta.layer, meta.entry_index, meta.loc)
+				emit_problem(k, .Printable, .Error, b.source, meta.layer, meta.entry_index, meta.loc, msg)
+				break
+			}
+		}
+
+		// Warnings apply only to Default and App layers; User is never warned.
+		if !entry_err && b.source != .User {
+			for ci in 0 ..< int(b.seq.len) {
+				ch := b.seq.chords[ci]
+				if reserved, reason := chord_is_reserved(ch, platform); reserved {
+					msg := fmt_reserved(k, ch, platform, reason, b.source, meta.layer, meta.entry_index, meta.loc)
+					emit_problem(k, .Reserved, .Warning, b.source, meta.layer, meta.entry_index, meta.loc, msg)
+				}
+				if chord_is_layout_sensitive(ch) {
+					msg := fmt_layout_sensitive(k, ch, platform, b.source, meta.layer, meta.entry_index, meta.loc)
+					emit_problem(k, .Layout_Sensitive, .Warning, b.source, meta.layer, meta.entry_index, meta.loc, msg)
+				}
+				if chord_is_alt_letter(ch, platform) {
+					msg := fmt_alt_letter(k, ch, platform, b.source, meta.layer, meta.entry_index, meta.loc)
+					emit_problem(k, .Alt_Letter, .Warning, b.source, meta.layer, meta.entry_index, meta.loc, msg)
+				}
+			}
+		}
+
+		// Duplicate & Prefix checks within the same (scope, source).
+		for pi in 0 ..< i {
+			prev := k.staging[pi]
+			if prev.scope != b.scope || prev.source != b.source do continue
+			prev_meta := k.staging_meta[pi]
+			if sequence_equal(prev.seq, b.seq) {
+				has_error = true
+				msg := fmt_duplicate(k, b.seq, platform, b.scope, b.source,
+					prev_meta.layer, prev_meta.entry_index, prev_meta.loc,
+					meta.layer, meta.entry_index, meta.loc)
+				emit_problem(k, .Duplicate, .Error, b.source, meta.layer, meta.entry_index, meta.loc, msg)
+			} else if sequence_is_proper_prefix(prev.seq, b.seq) {
+				has_error = true
+				msg := fmt_prefix(k, prev.seq, b.seq, platform, b.scope, b.source,
+					prev_meta.layer, prev_meta.entry_index, prev_meta.loc,
+					meta.layer, meta.entry_index, meta.loc)
+				emit_problem(k, .Prefix, .Error, b.source, meta.layer, meta.entry_index, meta.loc, msg)
+			} else if sequence_is_proper_prefix(b.seq, prev.seq) {
+				has_error = true
+				msg := fmt_prefix(k, b.seq, prev.seq, platform, b.scope, b.source,
+					meta.layer, meta.entry_index, meta.loc,
+					prev_meta.layer, prev_meta.entry_index, prev_meta.loc)
+				emit_problem(k, .Prefix, .Error, b.source, meta.layer, meta.entry_index, meta.loc, msg)
+			}
+		}
+	}
+
 	if has_error {
+		// Never install rejected bindings.
 		k.binding_count = 0
 		clear_buckets(k.buckets)
 		return k.problems[:k.problem_count]

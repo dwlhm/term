@@ -3,9 +3,9 @@ package keymap
 import "core:unicode/utf8"
 
 // chord_parse parses a whitespace-separated sequence of up to MAX_SEQ chords
-// (e.g. "ctrl+k ctrl+s" or "primary+s"). Token "primary" resolves to Super on
-// Mac and Ctrl on Windows and Linux. Performs no heap allocations.
-chord_parse :: proc(text: string, platform: Platform = .Linux) -> (seq: Sequence, err: Parse_Error) {
+// (e.g. "ctrl+k ctrl+s" or "primary+s"). Platform is required because "primary"
+// resolves to Super on Mac and Ctrl on Windows and Linux. Performs no heap allocations.
+chord_parse :: proc(text: string, platform: Platform) -> (seq: Sequence, err: Parse_Error) {
 	i := 0
 	n := len(text)
 	count := 0
