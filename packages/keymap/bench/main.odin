@@ -23,6 +23,10 @@ RESOLVE_BATCH :: 10_000
 BINDINGS_OF_BATCH :: 1_000
 BUILD_BATCH :: 1
 
+RESOLVE_TARGET_NS :: 200.0
+BINDINGS_OF_TARGET_NS :: 50_000.0
+BUILD_TARGET_NS :: 1_000_000.0
+
 TARGET_BINDINGS :: 1000
 
 Bench_Result :: struct {
@@ -215,17 +219,23 @@ main :: proc() {
 		assert(found == 3, "bindings_of sanity failed")
 	}
 
+	// Regression bounds on the median, set by the owner on 2026-12-21 from
+	// interleaved runs on Apple M2 (min of medians: resolve 6-34 ns,
+	// keymap_build 100 µs, bindings_of 8.5 µs). keymap_build at 1 ms still
+	// fails the old O(n²) check (1.2 ms).
 	Op :: struct {
-		name:  string,
-		batch: int,
-		fn:    proc(user: rawptr) -> u64,
+		name:      string,
+		batch:     int,
+		target_ns: f64,
+		fn:        proc(user: rawptr) -> u64,
 	}
 
 	ops := [?]Op {
 		{
-			name  = "resolve (1k bindings, hit)",
-			batch = RESOLVE_BATCH,
-			fn    = proc(user: rawptr) -> u64 {
+			name      = "resolve (1k bindings, hit)",
+			target_ns = RESOLVE_TARGET_NS,
+			batch     = RESOLVE_BATCH,
+			fn        = proc(user: rawptr) -> u64 {
 				c := (^Bench_Ctx)(user)
 				r: km.Resolver
 				res := km.resolve(&c.k, &r, c.path_root[:], {key = km.K_F1, mods = {.Ctrl}, down = true})
@@ -233,9 +243,10 @@ main :: proc() {
 			},
 		},
 		{
-			name  = "resolve (1k bindings, miss)",
-			batch = RESOLVE_BATCH,
-			fn    = proc(user: rawptr) -> u64 {
+			name      = "resolve (1k bindings, miss)",
+			target_ns = RESOLVE_TARGET_NS,
+			batch     = RESOLVE_BATCH,
+			fn        = proc(user: rawptr) -> u64 {
 				c := (^Bench_Ctx)(user)
 				r: km.Resolver
 				res := km.resolve(&c.k, &r, c.path_root[:], {key = km.K_F12, mods = {.Ctrl, .Shift}, down = true})
@@ -243,9 +254,10 @@ main :: proc() {
 			},
 		},
 		{
-			name  = "resolve (1k bindings, two-chord)",
-			batch = RESOLVE_BATCH,
-			fn    = proc(user: rawptr) -> u64 {
+			name      = "resolve (1k bindings, two-chord)",
+			target_ns = RESOLVE_TARGET_NS,
+			batch     = RESOLVE_BATCH,
+			fn        = proc(user: rawptr) -> u64 {
 				c := (^Bench_Ctx)(user)
 				r: km.Resolver
 				r1 := km.resolve(&c.k, &r, c.path_deep[:], {key = km.K_F11, mods = {.Ctrl}, down = true})
@@ -254,9 +266,10 @@ main :: proc() {
 			},
 		},
 		{
-			name  = "resolve (1k bindings, path depth 8)",
-			batch = RESOLVE_BATCH,
-			fn    = proc(user: rawptr) -> u64 {
+			name      = "resolve (1k bindings, path depth 8)",
+			target_ns = RESOLVE_TARGET_NS,
+			batch     = RESOLVE_BATCH,
+			fn        = proc(user: rawptr) -> u64 {
 				c := (^Bench_Ctx)(user)
 				r: km.Resolver
 				res := km.resolve(&c.k, &r, c.path_deep[:], {key = km.K_F2, mods = {.Ctrl}, down = true})
@@ -264,18 +277,20 @@ main :: proc() {
 			},
 		},
 		{
-			name  = "keymap_build (1k bindings)",
-			batch = BUILD_BATCH,
-			fn    = proc(user: rawptr) -> u64 {
+			name      = "keymap_build (1k bindings)",
+			target_ns = BUILD_TARGET_NS,
+			batch     = BUILD_BATCH,
+			fn        = proc(user: rawptr) -> u64 {
 				c := (^Bench_Ctx)(user)
 				ps := km.keymap_build(&c.k, .Linux, c.layers[:])
 				return u64(len(ps)) + (1 if km.keymap_ready(&c.k) else 0)
 			},
 		},
 		{
-			name  = "bindings_of (1k bindings, 3 chords)",
-			batch = BINDINGS_OF_BATCH,
-			fn    = proc(user: rawptr) -> u64 {
+			name      = "bindings_of (1k bindings, 3 chords)",
+			target_ns = BINDINGS_OF_TARGET_NS,
+			batch     = BINDINGS_OF_BATCH,
+			fn        = proc(user: rawptr) -> u64 {
 				c := (^Bench_Ctx)(user)
 				out: [4]km.Sequence
 				cnt := km.bindings_of(&c.k, c.cmd_three, c.path_deep[:], out[:])
@@ -285,17 +300,22 @@ main :: proc() {
 	}
 
 	fmt.printfln("keymap benchmark: %d bindings, %d runs/op", TARGET_BINDINGS, RUNS)
-	fmt.println("op                                      median ns      max ns  allocs")
+	fmt.println("op                                      median ns      max ns  allocs   target ns")
 
 	total_sink: u64
 	alloc_failed := false
+	slow_failed := false
 	for op in ops {
 		r, s := measure(op.batch, op.fn, &ctx)
 		total_sink ~= s
-		fmt.printfln("%-38s %10.1f  %10.1f  %6d", op.name, r.median_ns, r.max_ns, r.allocs)
+		fmt.printfln("%-38s %10.1f  %10.1f  %6d  %10.0f", op.name, r.median_ns, r.max_ns, r.allocs, op.target_ns)
 		if r.allocs != 0 {
 			fmt.printfln("  FAIL %s: expected 0 allocations, got %d", op.name, r.allocs)
 			alloc_failed = true
+		}
+		if r.median_ns >= op.target_ns {
+			fmt.printfln("  FAIL %s: median %.1f ns, target < %.0f ns; make the code faster, do not raise the target", op.name, r.median_ns, op.target_ns)
+			slow_failed = true
 		}
 	}
 
@@ -303,5 +323,6 @@ main :: proc() {
 		fmt.println(total_sink)
 	}
 	fmt.printfln("zero allocations check: %s", "PASS" if !alloc_failed else "FAIL")
-	if alloc_failed do os.exit(1)
+	fmt.printfln("time targets: %s", "met" if !slow_failed else "MISSED")
+	if alloc_failed || slow_failed do os.exit(1)
 }
