@@ -16,8 +16,11 @@ package gui_widgets
 //     On focus loss, undo history is preserved (until the node's state slot is
 //     swept after `state_ttl`) while typing coalescing is broken so typing after
 //     re-focusing starts a new undo step.
+//   - Mouse interaction: single-click places the caret, click-drag selects a
+//     range, double-click selects the word under the pointer, and triple-click
+//     selects all text in the field.
 //   - Blink uses `Config.caret_blink_interval` as a half-period (0 = no blink);
-//     requests a next frame only while focused and blinking.
+//     schedules `gui.next_wake` at the next toggle while focused and blinking.
 
 import "base:runtime"
 import "core:time"
@@ -997,7 +1000,7 @@ text_field :: proc(
 
 	// Report caret rect in window pixels for SDL_SetTextInputArea.
 	if focused && has_rect {
-		gui.set_text_input_rect(ui, {
+		gui.set_text_input_rect(ui, n, {
 			x = content_origin_x + effective_caret_x - st.scroll_x,
 			y = box_rect.y + TF_PAD_Y,
 			w = caret_w,
@@ -1005,17 +1008,19 @@ text_field :: proc(
 		})
 	}
 
-	// Caret blink visibility: ask for next frame ONLY while focused and blinking.
+	// Caret blink visibility: schedule next_wake at the next toggle while focused and blinking.
 	blink_interval := gui.caret_blink_interval(ui)
 	caret_visible := false
 	if focused {
 		if blink_interval <= 0 {
 			caret_visible = true
 		} else {
+			if now < st.blink_start do st.blink_start = now
 			elapsed := now - st.blink_start
-			if elapsed < 0 do elapsed = 0
-			caret_visible = ((elapsed / blink_interval) % 2) == 0
-			gui.request_blink_frame(ui)
+			phase := elapsed / blink_interval
+			caret_visible = (phase % 2) == 0
+			next_toggle := st.blink_start + (phase + 1) * blink_interval
+			gui.request_wake(ui, next_toggle)
 		}
 	}
 
@@ -1026,7 +1031,7 @@ text_field :: proc(
 		border_width = 2 if focused else 1,
 		radius       = radius,
 		cursor       = .Text,
-		flags        = {.Hit, .Focusable, .Reads_Size},
+		flags        = {.Hit, .Focusable, .Text_Input, .Reads_Size},
 	}
 	gui.node_set_visual(ui, n, visual)
 

@@ -279,7 +279,7 @@ a_full_key_queue_reports :: proc(t: ^testing.T) {
 	run(&ui, &s)
 	for _ in 0 ..< gui.KEY_QUEUE + 3 do gui.input_key(&ui, keymap.K_ENTER, true, {}, repeat = true)
 	gui.frame_begin(&ui, 300, 100, 0)
-	errs := gui.errors(&ui)
+	errs := gui.errors_take(&ui)
 	gui.frame_end(&ui)
 	testing.expect(t, len(errs) > 0 && strings.contains(errs[0], "3 key events dropped"), "expected a dropped-keys report")
 }

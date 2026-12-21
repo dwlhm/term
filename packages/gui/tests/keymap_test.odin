@@ -593,7 +593,7 @@ deep_scope_path_over_capacity_reports_instead_of_dropping_silently :: proc(t: ^t
 	depth :: gui.MAX_SCOPE_PATH + 2
 	frame :: proc(ui: ^gui.Ui) -> []string {
 		gui.frame_begin(ui, 200, 100, 0)
-		errs := gui.errors(ui)
+		errs := gui.errors_take(ui)
 		for i in 0 ..< depth {
 			flags: gui.Node_Flags = {.Hit, .Focusable} if i == depth - 1 else {}
 			gui.node_open(ui, "s", {width = gui.px(40), height = gui.px(20)}, {flags = flags}, key = u64(i), scope = keymap.Scope(0x2000 + u32(i)))
@@ -628,7 +628,7 @@ held_keys_over_capacity_reports_instead_of_dropping_silently :: proc(t: ^testing
 		gui.input_key(&ui, keymap.Key(u32(keymap.K_A) + u32(i)), true, {})
 	}
 	gui.frame_begin(&ui, 200, 100, 0)
-	errs := gui.errors(&ui)
+	errs := gui.errors_take(&ui)
 	gui.frame_end(&ui)
 	testing.expect(t, len(errs) > 0 && strings.contains(errs[0], "2 held keys dropped"), "expected held-keys overflow report")
 
@@ -636,7 +636,7 @@ held_keys_over_capacity_reports_instead_of_dropping_silently :: proc(t: ^testing
 	gui.input_key(&ui, keymap.K_A, false, {})
 	gui.input_key(&ui, keymap.K_Z, true, {})
 	gui.frame_begin(&ui, 200, 100, 0)
-	testing.expect_value(t, len(gui.errors(&ui)), 0)
+	testing.expect_value(t, len(gui.errors_take(&ui)), 0)
 	testing.expect(t, gui.key_down(&ui, keymap.K_Z), "K_Z fits after releasing K_A")
 	testing.expect(t, !gui.key_down(&ui, keymap.K_A), "K_A released")
 	gui.frame_end(&ui)

@@ -112,7 +112,7 @@ duplicate_id_names_both_call_sites :: proc(t: ^testing.T) {
 	defer gui.destroy(&ui)
 	gui.frame_begin(&ui, 200, 100, 0)
 	for _ in 0 ..< 2 do w.text(&ui, "same site, no key")
-	errs := gui.errors(&ui)
+	errs := gui.errors_take(&ui)
 	gui.frame_end(&ui)
 	testing.expect_value(t, len(errs), 1)
 	if len(errs) == 1 {
@@ -130,14 +130,14 @@ duplicate_id_names_both_call_sites :: proc(t: ^testing.T) {
 		gui.node_open(&ui, "dup", {}, {}, loc = long)
 		gui.node_close(&ui)
 	}
-	errs = gui.errors(&ui)
+	errs = gui.errors_take(&ui)
 	gui.frame_end(&ui)
 	testing.expect(t, len(errs) == 1 && strings.count(errs[0], "/deep:7") == 2, "both long call sites in the report")
 
 	// A key per item fixes it.
 	gui.frame_begin(&ui, 200, 100, 0)
 	for i in 0 ..< 2 do w.text(&ui, "keyed", key = u64(i))
-	testing.expect_value(t, len(gui.errors(&ui)), 0)
+	testing.expect_value(t, len(gui.errors_take(&ui)), 0)
 	gui.frame_end(&ui)
 }
 
@@ -243,10 +243,98 @@ a_full_frame_reports_and_keeps_going :: proc(t: ^testing.T) {
 	if w.column(&ui) {
 		for i in 0 ..< 20 do w.text(&ui, "t", key = u64(i))
 	}
-	errs := gui.errors(&ui)
+	errs := gui.errors_take(&ui)
 	gui.frame_end(&ui)
 	testing.expect(t, len(errs) > 0 && strings.contains(errs[0], "node limit 8"), "expected a node limit report")
 	testing.expect_value(t, ui.depth, 0)
+}
+
+@(test)
+errors_take_accumulates_clears_and_reports_overflow :: proc(t: ^testing.T) {
+	// 1. Errors accumulate across multiple frames until errors_take drains them.
+	{
+		ui: gui.Ui
+		cfg := gui.DEFAULT_CONFIG
+		cfg.max_nodes = 64
+		cfg.max_errors = 4
+		cfg.measure_text = fixed_measure
+		testing.expect_value(t, gui.init(&ui, cfg), nil)
+		defer gui.destroy(&ui)
+
+		gui.frame_begin(&ui, 200, 100, 0)
+		gui.report_error(&ui, "err frame 1")
+		gui.frame_end(&ui)
+
+		gui.frame_begin(&ui, 200, 100, 0)
+		gui.report_error(&ui, "err frame 2a")
+		gui.report_error(&ui, "err frame 2b")
+		gui.frame_end(&ui)
+
+		// A clean frame does not erase previously accumulated errors.
+		gui.frame_begin(&ui, 200, 100, 0)
+		gui.frame_end(&ui)
+
+		errs := gui.errors_take(&ui)
+		testing.expect_value(t, len(errs), 3)
+		if len(errs) == 3 {
+			testing.expect_value(t, errs[0], "err frame 1")
+			testing.expect_value(t, errs[1], "err frame 2a")
+			testing.expect_value(t, errs[2], "err frame 2b")
+		}
+		// Taking clears the queue.
+		testing.expect_value(t, len(gui.errors_take(&ui)), 0)
+	}
+
+	// 2. Overflow beyond Config.max_errors is counted and reported as one final line.
+	{
+		ui: gui.Ui
+		cfg := gui.DEFAULT_CONFIG
+		cfg.max_nodes = 64
+		cfg.max_errors = 2
+		cfg.measure_text = fixed_measure
+		testing.expect_value(t, gui.init(&ui, cfg), nil)
+		defer gui.destroy(&ui)
+
+		gui.frame_begin(&ui, 200, 100, 0)
+		gui.report_error(&ui, "first")
+		gui.report_error(&ui, "second")
+		gui.frame_end(&ui)
+
+		gui.frame_begin(&ui, 200, 100, 0)
+		gui.report_error(&ui, "third")
+		gui.report_error(&ui, "fourth")
+		gui.report_error(&ui, "fifth")
+		gui.frame_end(&ui)
+
+		errs := gui.errors_take(&ui)
+		testing.expect_value(t, len(errs), 3)
+		if len(errs) == 3 {
+			testing.expect_value(t, errs[0], "first")
+			testing.expect_value(t, errs[1], "second")
+			testing.expect(t, strings.contains(errs[2], "3") && strings.contains(errs[2], "dropped"), errs[2])
+		}
+		testing.expect_value(t, len(gui.errors_take(&ui)), 0)
+	}
+
+	// 3. Even with max_errors = 0, errors are still counted and reported, never dropped silently.
+	{
+		ui: gui.Ui
+		cfg := gui.DEFAULT_CONFIG
+		cfg.max_nodes = 64
+		cfg.max_errors = 0
+		cfg.measure_text = fixed_measure
+		testing.expect_value(t, gui.init(&ui, cfg), nil)
+		defer gui.destroy(&ui)
+
+		gui.report_error(&ui, "one")
+		gui.report_error(&ui, "two")
+		errs := gui.errors_take(&ui)
+		testing.expect_value(t, len(errs), 1)
+		if len(errs) == 1 {
+			testing.expect(t, strings.contains(errs[0], "2") && strings.contains(errs[0], "dropped"), errs[0])
+		}
+		testing.expect_value(t, len(gui.errors_take(&ui)), 0)
+	}
 }
 
 @(test)

@@ -204,7 +204,7 @@ timed :: proc(ui: ^gui.Ui, s: ^Sample, run: int, frame: proc(ui: ^gui.Ui, data: 
 	s.nodes = ui.stats.nodes
 	s.allocs += track.total_allocation_count
 	mem.tracking_allocator_destroy(&track)
-	if errs := gui.errors(ui); len(errs) > 0 do fmt.println("  error:", errs[0])
+	if errs := gui.errors_take(ui); len(errs) > 0 do fmt.println("  error:", errs[0])
 }
 
 report :: proc(name: string, variant: string, s: ^Sample, limit: f64 = 0) -> (ok: bool) {

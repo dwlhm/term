@@ -49,8 +49,6 @@ Demo_App :: struct {
 
 	last_error_buf:    [512]u8,
 	last_error_len:    int,
-	field1_focused:    bool,
-	field2_focused:    bool,
 
 	cursors:           [gui.Cursor]^sdl3.Cursor,
 	active_cursor:     gui.Cursor,
@@ -278,31 +276,29 @@ app_handle_event :: proc(app: ^Demo_App, ev: ^sdl3.Event) {
 }
 
 app_sync_platform_state :: proc(app: ^Demo_App) {
-	any_field_focused := app.field1_focused || app.field2_focused
-	if any_field_focused && !app.text_input_active {
+	ime_r, want_text := gui.text_input_wanted(&app.ui)
+	if want_text && !app.text_input_active {
 		_ = sdl3.StartTextInput(app.win)
 		app.text_input_active = true
 		app.has_last_ime_rect = false
-	} else if !any_field_focused && app.text_input_active {
+	} else if !want_text && app.text_input_active {
 		_ = sdl3.StopTextInput(app.win)
 		gui.input_preedit(&app.ui, "", 0)
 		app.text_input_active = false
 		app.has_last_ime_rect = false
 	}
 
-	if any_field_focused {
-		if ime_r, ok := gui.text_input_rect(&app.ui); ok {
-			if !app.has_last_ime_rect || ime_r != app.last_ime_rect {
-				sdl_r := sdl3.Rect {
-					x = c.int(ime_r.x),
-					y = c.int(ime_r.y),
-					w = max(c.int(ime_r.w), 1),
-					h = max(c.int(ime_r.h), 1),
-				}
-				_ = sdl3.SetTextInputArea(app.win, &sdl_r, 0)
-				app.last_ime_rect = ime_r
-				app.has_last_ime_rect = true
+	if want_text {
+		if !app.has_last_ime_rect || ime_r != app.last_ime_rect {
+			sdl_r := sdl3.Rect {
+				x = c.int(ime_r.x),
+				y = c.int(ime_r.y),
+				w = max(c.int(ime_r.w), 1),
+				h = max(c.int(ime_r.h), 1),
 			}
+			_ = sdl3.SetTextInputArea(app.win, &sdl_r, 0)
+			app.last_ime_rect = ime_r
+			app.has_last_ime_rect = true
 		}
 	}
 
@@ -343,6 +339,7 @@ app_step_frame :: proc(app: ^Demo_App, now: time.Duration) {
 		gui.node_close(&app.ui)
 
 		// Field 1: placeholder, unlimited length
+		f1_focused := false
 		if w.column(&app.ui, gap = 4) {
 			gui.node_open(&app.ui, "f1_label", {}, {text_color = COLOR_MUTED, font_size = 13}, "Field 1 (placeholder, unlimited bytes):")
 			gui.node_close(&app.ui)
@@ -355,13 +352,14 @@ app_step_frame :: proc(app: ^Demo_App, now: time.Duration) {
 					font_size   = 16,
 				},
 			)
-			app.field1_focused = .Focused in r1
+			f1_focused = .Focused in r1
 			if .Changed in r1 {
 				app.last_error_len = 0
 			}
 		}
 
 		// Field 2: max_len = 10 bytes
+		f2_focused := false
 		if w.column(&app.ui, gap = 4) {
 			gui.node_open(&app.ui, "f2_label", {}, {text_color = COLOR_MUTED, font_size = 13}, "Field 2 (max_len = 10 UTF-8 bytes):")
 			gui.node_close(&app.ui)
@@ -375,7 +373,7 @@ app_step_frame :: proc(app: ^Demo_App, now: time.Duration) {
 					font_size   = 16,
 				},
 			)
-			app.field2_focused = .Focused in r2
+			f2_focused = .Focused in r2
 			if .Changed in r2 {
 				app.last_error_len = 0
 			}
@@ -402,11 +400,17 @@ app_step_frame :: proc(app: ^Demo_App, now: time.Duration) {
 			w.text(&app.ui, info_str)
 		}
 
-		// Capture any gui errors raised this frame so they stay visible across blink frames.
-		errs := gui.errors(&app.ui)
-		if len(errs) > 0 {
-			n := copy(app.last_error_buf[:], errs[0])
-			app.last_error_len = n
+		// Drain any accumulated gui errors into the status line.
+		if errs := gui.errors_take(&app.ui); len(errs) > 0 {
+			pos := 0
+			for e, idx in errs {
+				if idx > 0 && pos + 2 < len(app.last_error_buf) {
+					pos += copy(app.last_error_buf[pos:], "; ")
+				}
+				if pos >= len(app.last_error_buf) do break
+				pos += copy(app.last_error_buf[pos:], e)
+			}
+			app.last_error_len = pos
 		}
 
 		// Status bar
@@ -421,10 +425,10 @@ app_step_frame :: proc(app: ^Demo_App, now: time.Duration) {
 			ks := format_key_status(&app.km, app.platform, gui.key_status(&app.ui), ks_buf[:])
 			focus_name := "none"
 			active_bytes := 0
-			if app.field1_focused {
+			if f1_focused {
 				focus_name = "field1"
 				active_bytes = len(app.field1)
-			} else if app.field2_focused {
+			} else if f2_focused {
 				focus_name = "field2"
 				active_bytes = len(app.field2)
 			}
@@ -471,11 +475,16 @@ run_interactive :: proc(font_path: string, blink_interval: time.Duration) -> int
 	ev: sdl3.Event
 	for app.running {
 		got_event := false
-		if gui.wants_frame(&app.ui) {
-			// When a field is focused and blinking, gui.wants_frame() stays true every frame
-			// because gui does not expose a next-wakeup timestamp. Sleep up to 33 ms between
-			// blink ticks instead of busy-spinning.
-			got_event = sdl3.WaitEventTimeout(&ev, 33)
+		now := time.tick_since(app.start_tick)
+		if gui.wants_frame(&app.ui, now) {
+			got_event = sdl3.PollEvent(&ev)
+		} else if deadline, ok := gui.next_wake(&app.ui); ok {
+			rem := deadline - now
+			if rem > 0 {
+				wait_ms_64 := (rem + time.Millisecond - 1) / time.Millisecond
+				wait_ms := i32(min(wait_ms_64, time.Duration(max(i32))))
+				got_event = sdl3.WaitEventTimeout(&ev, wait_ms)
+			}
 		} else {
 			got_event = sdl3.WaitEvent(&ev)
 		}
@@ -489,13 +498,13 @@ run_interactive :: proc(font_path: string, blink_interval: time.Duration) -> int
 
 		if !app.running do break
 
-		if gui.wants_frame(&app.ui) {
-			now := time.tick_since(app.start_tick)
+		now = time.tick_since(app.start_tick)
+		if gui.wants_frame(&app.ui, now) {
 			app_step_frame(&app, now)
-			// When an input event arrived, run one immediate follow-up frame if layout,
-			// focus, or a split key batch requested it. On timeout-only wakeups (blink),
-			// avoid looping immediately.
-			if got_event && app.running && gui.wants_frame(&app.ui) {
+			// Follow-up frames when layout (Reads_Size), focus change, or a split
+			// key batch asked for one immediately.
+			for _ in 0 ..< 4 {
+				if !app.running || !gui.wants_frame(&app.ui) do break
 				app_step_frame(&app, time.tick_since(app.start_tick))
 			}
 		}
@@ -605,9 +614,17 @@ run_smoke :: proc(font_path: string, blink_interval: time.Duration) -> int {
 	app_step_frame(&app, now)
 	push_key(win_id, sdl3.K_TAB)
 	pump_and_step(&app, &now)
-	if !app.field1_focused || !app.text_input_active {
-		fmt.eprintfln("smoke FAIL: expected field1 focused & text_input active (focused=%v, active=%v)", app.field1_focused, app.text_input_active)
+	ime_r, want_text := gui.text_input_wanted(&app.ui)
+	if !want_text || !app.text_input_active || ime_r.w <= 0 || ime_r.h <= 0 {
+		fmt.eprintfln("smoke FAIL: expected field1 text_input_wanted & active (want=%v, active=%v, rect=%v)", want_text, app.text_input_active, ime_r)
 		return 1
+	}
+	if blink_interval > 0 {
+		deadline, wake_ok := gui.next_wake(&app.ui)
+		if !wake_ok || deadline <= now || gui.wants_frame(&app.ui) {
+			fmt.eprintfln("smoke FAIL: expected next_wake > now and wants_frame=false (ok=%v, deadline=%v, now=%v, wants=%v)", wake_ok, deadline, now, gui.wants_frame(&app.ui))
+			return 1
+		}
 	}
 
 	// 2. Text input: "Hello "
@@ -654,8 +671,8 @@ run_smoke :: proc(font_path: string, blink_interval: time.Duration) -> int {
 	// 5. Tab to Field 2 (max_len=10), paste 12-byte clipboard -> rejected, error reported.
 	push_key(win_id, sdl3.K_TAB)
 	pump_and_step(&app, &now)
-	if !app.field2_focused {
-		fmt.eprintln("smoke FAIL: Tab did not move focus to field2")
+	if _, want2 := gui.text_input_wanted(&app.ui); !want2 {
+		fmt.eprintln("smoke FAIL: Tab did not keep text_input_wanted on field2")
 		return 1
 	}
 	push_key(win_id, sdl3.K_V, primary_mod)
@@ -679,8 +696,8 @@ run_smoke :: proc(font_path: string, blink_interval: time.Duration) -> int {
 
 	push_key(win_id, sdl3.K_TAB, sdl3.KMOD_LSHIFT)
 	pump_and_step(&app, &now)
-	if !app.field1_focused {
-		fmt.eprintln("smoke FAIL: Shift+Tab did not return focus to field1")
+	if _, want1 := gui.text_input_wanted(&app.ui); !want1 {
+		fmt.eprintln("smoke FAIL: Shift+Tab did not keep text_input_wanted on field1")
 		return 1
 	}
 	if app.platform == .Mac {
@@ -704,17 +721,19 @@ run_smoke :: proc(font_path: string, blink_interval: time.Duration) -> int {
 		return 1
 	}
 
-	// 8. Tab past Field 2 onto Clear Fields button -> SDL_StopTextInput must fire.
+	// 8. Tab past Field 2 onto Clear Fields button -> SDL_StopTextInput must fire and next_wake clears.
 	push_key(win_id, sdl3.K_TAB)
 	pump_and_step(&app, &now)
 	push_key(win_id, sdl3.K_TAB)
 	pump_and_step(&app, &now)
-	if app.field1_focused || app.field2_focused || app.text_input_active {
+	_, want_btn := gui.text_input_wanted(&app.ui)
+	_, wake_btn := gui.next_wake(&app.ui)
+	if want_btn || app.text_input_active || wake_btn {
 		fmt.eprintfln(
-			"smoke FAIL: expected button focus to stop text input (f1=%v f2=%v active=%v)",
-			app.field1_focused,
-			app.field2_focused,
+			"smoke FAIL: expected button focus to stop text input and wake (want=%v active=%v wake=%v)",
+			want_btn,
 			app.text_input_active,
+			wake_btn,
 		)
 		return 1
 	}

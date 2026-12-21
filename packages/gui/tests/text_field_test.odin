@@ -366,16 +366,16 @@ selection_clipboard_and_missing_callbacks :: proc(t: ^testing.T) {
 
 		tf_key(&h, keymap.K_A, {.Ctrl})
 		tf_key(&h, keymap.K_C, {.Ctrl})
-		errs := gui.errors(&h.ui)
+		errs := gui.errors_take(&h.ui)
 		testing.expect(t, len(errs) > 0 && strings.contains(errs[0], "clipboard_set"), "copy without clipboard_set reports error")
 
 		tf_key(&h, keymap.K_X, {.Ctrl})
-		errs = gui.errors(&h.ui)
+		errs = gui.errors_take(&h.ui)
 		testing.expect(t, len(errs) > 0 && strings.contains(errs[0], "clipboard_set"), "cut without clipboard_set reports error")
 		testing.expect_value(t, tf_str(&h), "hello")
 
 		tf_key(&h, keymap.K_V, {.Ctrl})
-		errs = gui.errors(&h.ui)
+		errs = gui.errors_take(&h.ui)
 		testing.expect(t, len(errs) > 0 && strings.contains(errs[0], "clipboard_get"), "paste without clipboard_get reports error")
 	}
 
@@ -385,7 +385,7 @@ selection_clipboard_and_missing_callbacks :: proc(t: ^testing.T) {
 		tf_init(t, &h, .Mac, initial = "hi", with_carets = false)
 		defer tf_destroy(&h)
 		tf_frame(&h)
-		errs := gui.errors(&h.ui)
+		errs := gui.errors_take(&h.ui)
 		testing.expect(t, len(errs) > 0 && strings.contains(errs[0], "text_carets"), "missing text_carets reports error")
 	}
 
@@ -395,7 +395,7 @@ selection_clipboard_and_missing_callbacks :: proc(t: ^testing.T) {
 		tf_init(t, &h, .Mac, initial = "hi", with_text_cmds = false)
 		defer tf_destroy(&h)
 		tf_frame(&h)
-		errs := gui.errors(&h.ui)
+		errs := gui.errors_take(&h.ui)
 		testing.expect(t, len(errs) > 0 && strings.contains(errs[0], "text_commands_register"), "missing text commands names helper")
 	}
 
@@ -407,7 +407,7 @@ selection_clipboard_and_missing_callbacks :: proc(t: ^testing.T) {
 		tf_init(t, &h, .Mac, initial = "abcd", cfg_in = cfg)
 		defer tf_destroy(&h)
 		tf_frame(&h)
-		errs := gui.errors(&h.ui)
+		errs := gui.errors_take(&h.ui)
 		testing.expect(t, len(errs) > 0 && strings.contains(errs[0], "max_text_carets"), "caret buffer overflow reported")
 	}
 }
@@ -444,7 +444,7 @@ max_len_and_allocation_failure_reject_without_mutation :: proc(t: ^testing.T) {
 		tf_type(&h, "def") // 3 + 3 = 6 > 5 -> rejected!
 		testing.expect_value(t, tf_str(&h), "abc")
 		testing.expect(t, .Changed not_in h.last_r, "rejected edit does not set Changed")
-		errs := gui.errors(&h.ui)
+		errs := gui.errors_take(&h.ui)
 		testing.expect(t, len(errs) > 0 && strings.contains(errs[0], "max_len"), "max_len error reported")
 
 		tf_type(&h, "de") // 3 + 2 = 5 -> accepted!
@@ -464,7 +464,7 @@ max_len_and_allocation_failure_reject_without_mutation :: proc(t: ^testing.T) {
 		tf_type(&h, "hello")
 		testing.expect_value(t, tf_str(&h), "")
 		testing.expect(t, .Changed not_in h.last_r, "OOM edit does not set Changed")
-		errs := gui.errors(&h.ui)
+		errs := gui.errors_take(&h.ui)
 		testing.expect(t, len(errs) > 0 && strings.contains(errs[0], "allocation failed"), "OOM error reported")
 	}
 }
@@ -494,7 +494,7 @@ preedit_skips_resolve_draws_underlined_commits_and_cancels :: proc(t: ^testing.T
 	testing.expect(t, strings.contains(dump, "text_field_preedit_underline"), "preedit underline drawn")
 
 	// Caret rect reported for SDL_SetTextInputArea.
-	ime_r, has_ime := gui.text_input_rect(&h.ui)
+	ime_r, has_ime := gui.text_input_wanted(&h.ui)
 	testing.expect(t, has_ime && ime_r.w > 0 && ime_r.h > 0, "caret rect reported")
 
 	// Verify draw commands include Text("nihon") and underline Rect (height 1) inside Clip_Push/Clip_Pop.
@@ -582,7 +582,7 @@ undo_coalescing_redo_drop_overflow_and_focus_loss :: proc(t: ^testing.T) {
 		saw_overflow := false
 		for _ in 0 ..< 8 {
 			tf_type(&h, "ab")
-			for e in gui.errors(&h.ui) {
+			for e in gui.errors_take(&h.ui) {
 				if strings.contains(e, "undo history full") do saw_overflow = true
 			}
 			tf_key(&h, keymap.K_LEFT) // break coalescing
@@ -596,37 +596,55 @@ undo_coalescing_redo_drop_overflow_and_focus_loss :: proc(t: ^testing.T) {
 }
 
 @(test)
-caret_blink_timing_and_wants_frame :: proc(t: ^testing.T) {
-	// 1. Default blink (600 ms half-period): toggles visibility as time advances;
-	//    wants_frame is true while focused, false when unfocused.
+caret_blink_timing_and_next_wake :: proc(t: ^testing.T) {
+	// 1. Default blink (600 ms half-period): schedules next_wake instead of keeping
+	//    wants_frame true every frame; wants_frame is false between toggles with no
+	//    input and true at/after the deadline.
 	{
 		h: TF_Harness
 		tf_init(t, &h, .Mac, initial = "hi")
 		defer tf_destroy(&h)
 
-		// Unfocused: no caret drawn, wants_frame settles to false.
+		// Unfocused: no caret drawn, next_wake ok=false, wants_frame false.
 		tf_frame(&h)
 		tf_frame(&h)
 		testing.expect(t, !strings.contains(tf_dump(&h), "text_field_caret"), "no caret when unfocused")
+		_, wake_ok := gui.next_wake(&h.ui)
+		testing.expect(t, !wake_ok, "no wake when unfocused")
 		testing.expect(t, !gui.wants_frame(&h.ui), "no frame requested when unfocused")
+		testing.expect(t, !gui.wants_frame(&h.ui, 10 * time.Second), "still no frame as time advances when unfocused")
 
-		// Focus at t = 0: caret visible, wants_frame true.
+		// Focus at t = 0: caret visible, deadline = 0 + 600ms, wants_frame false between toggles.
 		tf_focus(&h)
 		testing.expect(t, strings.contains(tf_dump(&h), "text_field_caret"), "caret visible at t=0")
-		testing.expect(t, gui.wants_frame(&h.ui), "frame requested while focused & blinking")
+		deadline, ok := gui.next_wake(&h.ui)
+		testing.expect(t, ok, "wake scheduled while focused & blinking")
+		testing.expect_value(t, deadline, 600 * time.Millisecond)
+		testing.expect(t, !gui.wants_frame(&h.ui), "wants_frame false between toggles without now")
+		testing.expect(t, !gui.wants_frame(&h.ui, 300 * time.Millisecond), "wants_frame false before deadline")
+		testing.expect(t, gui.wants_frame(&h.ui, 600 * time.Millisecond), "wants_frame true at deadline")
+		testing.expect(t, gui.wants_frame(&h.ui, 750 * time.Millisecond), "wants_frame true after deadline")
 
-		// Advance to t = 600 ms: caret hidden.
+		// Advance to t = 600 ms: caret hidden, deadline = last toggle (600ms) + interval (600ms) = 1200ms.
 		h.now = 600 * time.Millisecond
 		tf_frame(&h)
 		testing.expect(t, !strings.contains(tf_dump(&h), "text_field_caret"), "caret hidden at t=600ms")
+		deadline, ok = gui.next_wake(&h.ui)
+		testing.expect(t, ok, "next wake scheduled after toggle")
+		testing.expect_value(t, deadline, 1200 * time.Millisecond)
+		testing.expect(t, !gui.wants_frame(&h.ui, 1199 * time.Millisecond), "wants_frame false just before next toggle")
+		testing.expect(t, gui.wants_frame(&h.ui, 1200 * time.Millisecond), "wants_frame true at next toggle")
 
-		// Advance to t = 1200 ms: caret visible again.
+		// Advance to t = 1200 ms: caret visible again, deadline = 1800ms.
 		h.now = 1200 * time.Millisecond
 		tf_frame(&h)
 		testing.expect(t, strings.contains(tf_dump(&h), "text_field_caret"), "caret visible at t=1200ms")
+		deadline, ok = gui.next_wake(&h.ui)
+		testing.expect(t, ok, "wake continues")
+		testing.expect_value(t, deadline, 1800 * time.Millisecond)
 	}
 
-	// 2. blink_interval == 0 disables blinking and does not request idle frames.
+	// 2. blink_interval == 0 disables blinking: next_wake ok=false and wants_frame false.
 	{
 		h: TF_Harness
 		cfg := gui.DEFAULT_CONFIG
@@ -638,8 +656,92 @@ caret_blink_timing_and_wants_frame :: proc(t: ^testing.T) {
 		h.now = 600 * time.Millisecond
 		tf_frame(&h)
 		testing.expect(t, strings.contains(tf_dump(&h), "text_field_caret"), "caret stays visible when blink=0")
+		_, wake_ok := gui.next_wake(&h.ui)
+		testing.expect(t, !wake_ok, "no wake when blink=0")
 		testing.expect(t, !gui.wants_frame(&h.ui), "no frame requested when blink=0")
+		testing.expect(t, !gui.wants_frame(&h.ui, 10 * time.Second), "no frame even later when blink=0")
 	}
+
+	// 3. Multiple request_wake calls in one frame keep the earliest deadline.
+	{
+		h: TF_Harness
+		tf_init(t, &h, .Mac)
+		defer tf_destroy(&h)
+		gui.frame_begin(&h.ui, h.width, h.height, 100 * time.Millisecond)
+		gui.request_wake(&h.ui, 900 * time.Millisecond)
+		gui.request_wake(&h.ui, 250 * time.Millisecond)
+		gui.request_wake(&h.ui, 500 * time.Millisecond)
+		gui.frame_end(&h.ui)
+		deadline, ok := gui.next_wake(&h.ui)
+		testing.expect(t, ok, "earliest wake reported")
+		testing.expect_value(t, deadline, 250 * time.Millisecond)
+	}
+}
+
+@(test)
+text_input_wanted_follows_focused_node_flag :: proc(t: ^testing.T) {
+	h: TF_Harness
+	tf_init(t, &h, .Mac, initial = "abc")
+	defer tf_destroy(&h)
+
+	field_rect: gui.Layout_Rect
+	custom_rect: gui.Layout_Rect
+	frame :: proc(h: ^TF_Harness, field_rect, custom_rect: ^gui.Layout_Rect) {
+		gui.frame_begin(&h.ui, 300, 120, h.now)
+		if w.column(&h.ui, gap = 8) {
+			_ = w.text_field(&h.ui, &h.buf, {style = {width = gui.px(200)}})
+			_ = w.button(&h.ui, "OK")
+			cn := gui.node_open(&h.ui, "custom_editor", {width = gui.px(120), height = gui.px(24)}, {flags = {.Hit, .Focusable, .Text_Input}})
+			if cr, ok := gui.node_rect(&h.ui, cn); ok do custom_rect^ = cr
+			gui.node_close(&h.ui)
+		}
+		gui.frame_end(&h.ui)
+		// Capture text_field's laid-out rect from the first Rect command of the field.
+		for cmd in gui.commands(&h.ui) {
+			if cmd.kind == .Rect && cmd.rect.w == 200 {
+				field_rect^ = cmd.rect
+				break
+			}
+		}
+	}
+
+	// No focus -> ok=false.
+	frame(&h, &field_rect, &custom_rect)
+	frame(&h, &field_rect, &custom_rect)
+	_, ok := gui.text_input_wanted(&h.ui)
+	testing.expect(t, !ok, "no focus -> text_input_wanted is false")
+
+	// Tab 1 -> text_field focused -> ok=true with caret rect inside the field.
+	gui.input_key(&h.ui, keymap.K_TAB, true, {})
+	gui.input_key(&h.ui, keymap.K_TAB, false, {})
+	frame(&h, &field_rect, &custom_rect)
+	frame(&h, &field_rect, &custom_rect)
+	ime_r, ok1 := gui.text_input_wanted(&h.ui)
+	testing.expect(t, ok1, "focused text_field -> text_input_wanted is true")
+	testing.expect(
+		t,
+		ime_r.w > 0 && ime_r.h > 0 &&
+		ime_r.x >= field_rect.x && ime_r.x + ime_r.w <= field_rect.x + field_rect.w &&
+		ime_r.y >= field_rect.y && ime_r.y + ime_r.h <= field_rect.y + field_rect.h,
+		"caret rect lies inside the focused text_field",
+	)
+
+	// Tab 2 -> button focused -> ok=false.
+	gui.input_key(&h.ui, keymap.K_TAB, true, {})
+	gui.input_key(&h.ui, keymap.K_TAB, false, {})
+	frame(&h, &field_rect, &custom_rect)
+	frame(&h, &field_rect, &custom_rect)
+	_, ok2 := gui.text_input_wanted(&h.ui)
+	testing.expect(t, !ok2, "focused button -> text_input_wanted is false")
+
+	// Tab 3 -> custom .Text_Input node (not a text_field) -> ok=true with its rect.
+	gui.input_key(&h.ui, keymap.K_TAB, true, {})
+	gui.input_key(&h.ui, keymap.K_TAB, false, {})
+	frame(&h, &field_rect, &custom_rect)
+	frame(&h, &field_rect, &custom_rect)
+	ime_r3, ok3 := gui.text_input_wanted(&h.ui)
+	testing.expect(t, ok3, "custom .Text_Input node -> text_input_wanted is true")
+	testing.expect_value(t, ime_r3, custom_rect)
 }
 
 // Variable-width fake text_carets: grapheme 0 = 10px, grapheme 1 = 30px, grapheme 2 = 20px, rest = 10px.
@@ -713,6 +815,15 @@ mouse_click_drag_and_double_click :: proc(t: ^testing.T) {
 	tf_frame(&h)
 	tf_type(&h, "Z")
 	testing.expect_value(t, tf_str(&h), "XY Z")
+
+	// Triple-click anywhere in the field selects all, typing "ALL" replaces the whole buffer.
+	gui.input_mouse_move(&h.ui, 20, 15)
+	gui.input_mouse_button(&h.ui, true, 3)
+	tf_frame(&h)
+	gui.input_mouse_button(&h.ui, false, 3)
+	tf_frame(&h)
+	tf_type(&h, "ALL")
+	testing.expect_value(t, tf_str(&h), "ALL")
 }
 
 @(test)
@@ -766,6 +877,9 @@ text_field_allocates_nothing_per_frame :: proc(t: ^testing.T) {
 		gui.input_key(&h.ui, keymap.K_Z, true, {.Super})
 		gui.input_key(&h.ui, keymap.K_Z, false, {.Super})
 		tf_frame(&h)
+		_ = gui.errors_take(&h.ui)
+		_, _ = gui.next_wake(&h.ui)
+		_, _ = gui.text_input_wanted(&h.ui)
 		_ = i
 	}
 	testing.expect_value(t, track.total_allocation_count, 0)

@@ -11,6 +11,7 @@ package gui
 import "base:runtime"
 import "core:fmt"
 import "core:mem"
+import "core:strings"
 import "core:time"
 import keymap "../keymap"
 import segment "../text/segment"
@@ -36,6 +37,7 @@ Cursor :: enum u8 {
 Node_Flag :: enum u8 {
 	Hit, // takes pointer input
 	Focusable,
+	Text_Input, // accepts text input (IME / SDL_StartTextInput)
 	Clip, // clips children to its rect
 	// The build read the node's size from the frame on screen (node_rect);
 	// when layout gives it another size, frame_end asks for one more frame.
@@ -155,6 +157,8 @@ Config :: struct {
 	// Fixed pool for widget state larger than STATE_BYTES (e.g. text undo history).
 	extra_state_slots:    int,
 	extra_state_bytes:    int,
+	// Fixed-capacity queue for accumulated diagnostic errors (drained via errors_take).
+	max_errors:           int,
 	// Optional app-owned keymap built with gui's layers included. When nil,
 	// gui.init builds its own keymap from gui's Default layers only.
 	keymap:               ^keymap.Keymap,
@@ -171,6 +175,7 @@ DEFAULT_CONFIG :: Config {
 	caret_blink_interval = DEFAULT_CARET_BLINK_INTERVAL,
 	extra_state_slots    = 16,
 	extra_state_bytes    = 8 * 1024,
+	max_errors           = 8,
 }
 
 Response_Flag :: enum u8 {
@@ -237,7 +242,6 @@ Frame_Stats :: struct {
 	nodes, clean:                 int,
 }
 
-ERROR_SLOTS :: 8
 // A report may name two call sites; room for two PATH_MAX (1024) paths.
 ERROR_BYTES :: 2 * 1024 + 256
 
@@ -276,11 +280,13 @@ Ui :: struct {
 	focus_visible:  bool,
 	focus_built:    Id, // focus as the build began, to see changes during it
 	cursor:         Cursor,
-	dirty:          bool,
-	now:            time.Duration,
-	blink_requested: bool,
-	ime_rect:       Layout_Rect,
-	has_ime_rect:   bool,
+	dirty:        bool,
+	now:          time.Duration,
+	wake_at:      time.Duration,
+	has_wake:     bool,
+	ime_rect:     Layout_Rect,
+	ime_owner:    Id,
+	has_ime_rect: bool,
 
 	// Pre-allocated scratch buffers and extra state pool.
 	text_carets_buf: []f32,
@@ -328,9 +334,10 @@ Ui :: struct {
 	stats:      Frame_Stats,
 	built_at:   time.Tick,
 
-	errors:      [ERROR_SLOTS]Error_Msg,
-	error_count: int,
-	allocator:   mem.Allocator,
+	errors:         []Error_Msg,
+	error_count:    int,
+	error_overflow: int,
+	allocator:      mem.Allocator,
 }
 
 // init takes all the memory the Ui will use. max_states is raised to
@@ -384,6 +391,9 @@ init :: proc(ui: ^Ui, cfg := DEFAULT_CONFIG, allocator := context.allocator) -> 
 	if cfg.extra_state_slots > 0 && cfg.extra_state_bytes > 0 {
 		ui.extra_pool = make([]u8, cfg.extra_state_slots * cfg.extra_state_bytes, allocator) or_return
 		ui.extra_used = make([]bool, cfg.extra_state_slots, allocator) or_return
+	}
+	if cfg.max_errors > 0 {
+		ui.errors = make([]Error_Msg, cfg.max_errors, allocator) or_return
 	}
 	if cfg.keymap != nil {
 		ui.km = cfg.keymap
@@ -444,14 +454,27 @@ destroy :: proc(ui: ^Ui) {
 	delete(ui.clipboard_buf, a)
 	delete(ui.extra_pool, a)
 	delete(ui.extra_used, a)
+	delete(ui.errors, a)
 	delete(ui.states, a)
 	delete(ui.layout_cache, a)
 	ui^ = {}
 }
 
-// wants_frame reports whether anything changed since the last frame_end.
-// When it is false the app can sleep until the next input event.
-wants_frame :: proc "contextless" (ui: ^Ui) -> bool {return ui.dirty}
+// wants_frame reports whether a frame is needed now: input arrived, state is
+// dirty, or (when now is given) a scheduled wake deadline has arrived.
+// When it is false the app can sleep until the next input event or next_wake.
+wants_frame :: proc "contextless" (ui: ^Ui, now: Maybe(time.Duration) = nil) -> bool {
+	if ui.dirty do return true
+	if t, ok := now.?; ok && ui.has_wake && t >= ui.wake_at do return true
+	return false
+}
+
+// next_wake returns the nearest time gui needs a frame without input (e.g. next
+// caret blink toggle or running animation/spring), in the same clock as
+// frame_begin's time argument. ok is false when no timed wake is scheduled.
+next_wake :: proc "contextless" (ui: ^Ui) -> (deadline: time.Duration, ok: bool) {
+	return ui.wake_at, ui.has_wake
+}
 
 // invalidate asks for a frame, e.g. after app state changed off-input.
 invalidate :: proc "contextless" (ui: ^Ui) {ui.dirty = true}
@@ -461,10 +484,11 @@ frame_begin :: proc(ui: ^Ui, width, height: f32, now: time.Duration, loc := #cal
 	ui.cur = int(ui.build & 1)
 	ui.width, ui.height = width, height
 	ui.now = now
-	ui.blink_requested = false
+	ui.has_wake = false
+	ui.wake_at = 0
 	ui.has_ime_rect = false
 	ui.ime_rect = {}
-	ui.error_count = 0
+	ui.ime_owner = 0
 
 	prev := &ui.frames[1 - ui.cur]
 	hot_index, scroll_index := hit_test(prev, ui.mouse)
@@ -554,8 +578,9 @@ frame_end :: proc(ui: ^Ui) {
 	focus_check(ui, f)
 	key_batch_drop(ui)
 	// A focus change during the build, keys left for the next batch, or a
-	// focused field blinking need one more frame.
-	ui.dirty = resized || ui.focus != ui.focus_built || ui.key_count > 0 || ui.blink_requested
+	// wake deadline already reached at ui.now need one more frame.
+	wake_due := ui.has_wake && ui.now >= ui.wake_at
+	ui.dirty = resized || ui.focus != ui.focus_built || ui.key_count > 0 || wake_due
 }
 
 // ---------------------------------------------------------------------------
@@ -726,10 +751,24 @@ commands :: proc "contextless" (ui: ^Ui) -> []Cmd {
 	return f.cmds[:f.cmd_count]
 }
 
-// errors returns the misuse reports of the current frame.
-errors :: proc(ui: ^Ui, allocator := context.temp_allocator) -> []string {
-	out := make([]string, min(ui.error_count, ERROR_SLOTS), allocator)
-	for &e, i in out do e = string(ui.errors[i].buf[:ui.errors[i].len])
+// errors_take drains all diagnostic messages accumulated since the last call
+// (across frames) and clears the queue. When more errors arrived than
+// Config.max_errors could hold, one final summary line reports how many were
+// dropped. Returns nil (zero allocations) when no errors are queued.
+errors_take :: proc(ui: ^Ui, allocator := context.temp_allocator) -> []string {
+	n := ui.error_count
+	overflow := ui.error_overflow
+	if n == 0 && overflow == 0 do return nil
+	total := n + (1 if overflow > 0 else 0)
+	out := make([]string, total, allocator)
+	for i in 0 ..< n {
+		out[i] = strings.clone(string(ui.errors[i].buf[:ui.errors[i].len]), allocator)
+	}
+	if overflow > 0 {
+		out[n] = fmt.aprintf("gui: %d more error(s) dropped; raise Config.max_errors", overflow, allocator = allocator)
+	}
+	ui.error_count = 0
+	ui.error_overflow = 0
 	return out
 }
 
@@ -760,21 +799,39 @@ frame_time :: proc "contextless" (ui: ^Ui) -> time.Duration {return ui.now}
 
 caret_blink_interval :: proc "contextless" (ui: ^Ui) -> time.Duration {return ui.cfg.caret_blink_interval}
 
-// request_blink_frame marks that a focused widget is actively blinking its
-// caret and needs frames as time advances.
-request_blink_frame :: proc "contextless" (ui: ^Ui) {ui.blink_requested = true}
+// request_wake schedules a wake at deadline (in the same clock as frame_begin's
+// now) for a caret blink toggle, animation, or spring. Multiple calls in one
+// frame keep the earliest deadline.
+request_wake :: proc "contextless" (ui: ^Ui, deadline: time.Duration) {
+	if !ui.has_wake || deadline < ui.wake_at {
+		ui.wake_at = deadline
+		ui.has_wake = true
+	}
+}
 
 // set_text_input_rect records the focused text widget's caret rect (in window
-// pixels) so the app can pass it to SDL_SetTextInputArea.
-set_text_input_rect :: proc "contextless" (ui: ^Ui, r: Layout_Rect) {
+// pixels) so text_input_wanted can return it for SDL_SetTextInputArea.
+set_text_input_rect :: proc "contextless" (ui: ^Ui, n: u32, r: Layout_Rect) {
+	if n == NONE do return
 	ui.ime_rect = r
+	ui.ime_owner = ui.frames[ui.cur].id[n]
 	ui.has_ime_rect = true
 }
 
-// text_input_rect returns the caret rect reported by the focused text widget
-// during the last frame, if any.
-text_input_rect :: proc "contextless" (ui: ^Ui) -> (Layout_Rect, bool) {
-	return ui.ime_rect, ui.has_ime_rect
+// text_input_wanted reports whether the currently focused node accepts text
+// input (.Text_Input flag) and returns its caret rect in window pixels for
+// SDL_SetTextInputArea (falling back to the node's own rect if no caret rect
+// was set during the build).
+text_input_wanted :: proc "contextless" (ui: ^Ui) -> (rect: Layout_Rect, ok: bool) {
+	if ui.focus == 0 do return {}, false
+	f := &ui.frames[ui.cur]
+	fi := find_in_frame(ui, f, ui.cur, ui.focus)
+	if fi == NONE do return {}, false
+	if .Text_Input not_in f.visual[fi].flags do return {}, false
+	if ui.has_ime_rect && ui.ime_owner == ui.focus {
+		return ui.ime_rect, true
+	}
+	return abs_rect(f, fi), true
 }
 
 mouse_pos :: proc "contextless" (ui: ^Ui) -> [2]f32 {return ui.mouse}
@@ -882,11 +939,12 @@ report_contract_error :: proc(ui: ^Ui, format: string, args: ..any) {
 	idx := ui.error_count
 	report(ui, format, ..args)
 	when ODIN_DEBUG && !ODIN_TEST {
-		if idx < ERROR_SLOTS {
+		if idx < len(ui.errors) {
 			e := &ui.errors[idx]
 			panic(string(e.buf[:e.len]))
 		}
-		panic("gui: contract error")
+		buf: [ERROR_BYTES]u8
+		panic(fmt.bprintf(buf[:], format, ..args))
 	}
 }
 
@@ -902,11 +960,13 @@ input_scroll :: proc "contextless" (ui: ^Ui, dx, dy: f32) {
 
 @(private)
 report :: proc(ui: ^Ui, format: string, args: ..any) {
-	if ui.error_count < ERROR_SLOTS {
+	if ui.error_count < len(ui.errors) {
 		e := &ui.errors[ui.error_count]
 		e.len = len(fmt.bprintf(e.buf[:], format, ..args))
+		ui.error_count += 1
+	} else {
+		ui.error_overflow += 1
 	}
-	ui.error_count += 1
 }
 
 @(private)
