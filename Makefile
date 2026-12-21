@@ -50,7 +50,7 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all headless termd termctl term-bridge termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-keymap test-keymap-mutants test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge formal-session laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-kill-exited check-termctl-laws check-bridge-stream check-termbridge-link check-termbridge-docker check-termd-owner-only linux-check test-decimal
+.PHONY: all headless termd termctl term-bridge termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-keymap test-keymap-mutants test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bench-gui bench-keymap bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge formal-session laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-kill-exited check-termctl-laws check-bridge-stream check-termbridge-link check-termbridge-docker check-termd-owner-only linux-check test-decimal
 
 all: term harness-features harness-render-terminal harness-composer
 
@@ -205,6 +205,11 @@ bench-quick: harness-composer
 bench-gui:
 	@mkdir -p $(OUT_DIR)
 	$(ODIN) run packages/gui/bench -o:speed $(CHECK_FLAGS) -out:$(OUT_DIR)/gui_bench
+
+# keymap resolve, build, and bindings_of cost at 1k bindings.
+bench-keymap:
+	@mkdir -p $(OUT_DIR)
+	$(ODIN) run packages/keymap/bench -o:speed $(CHECK_FLAGS) -out:$(OUT_DIR)/keymap_bench
 
 # Parser + grid throughput per workload (no PTY/IPC/GPU); ARGS="--rows 50 --cols 200".
 bench-parser:
@@ -591,6 +596,7 @@ check: $(LUA_LIB)
 	$(ODIN) check packages/gui/widgets $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/gui/bench $(CHECK_FLAGS)
 	$(ODIN) check packages/keymap $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/keymap/bench $(CHECK_FLAGS)
 	$(ODIN) check packages/text/segment $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/text/segment/gen $(CHECK_FLAGS)
 	$(ODIN) check packages/text/bidi $(CHECK_FLAGS) -no-entry-point
