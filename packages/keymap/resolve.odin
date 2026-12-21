@@ -3,6 +3,7 @@ package keymap
 // Compile-time mutant selector for contract verification.
 // Empty in production (zero overhead). Valid mutants:
 //   "no_depth", "no_source", "no_order", "no_disable", "no_unbind", "no_repeat", "no_prefix"
+@(private)
 MUTANT :: #config(KEYMAP_MUTANT, "")
 
 @(private)
@@ -49,14 +50,15 @@ binding_precedence :: proc "contextless" (b: Binding, path: []Scope) -> (Precede
 
 @(private)
 lookup_first_chord :: proc "contextless" (k: ^Keymap, ch: Chord) -> []Binding {
-	if k.binding_count == 0 || len(k.buckets) == 0 do return nil
-	mask := u64(len(k.buckets) - 1)
+	impl := &k._impl
+	if impl.binding_count == 0 || len(impl.buckets) == 0 do return nil
+	mask := u64(len(impl.buckets) - 1)
 	slot := int(chord_hash(ch) & mask)
-	for _ in 0 ..< len(k.buckets) {
-		b := k.buckets[slot]
+	for _ in 0 ..< len(impl.buckets) {
+		b := impl.buckets[slot]
 		if !b.used do return nil
 		if b.chord == ch {
-			return k.bindings[b.start : b.start + b.count]
+			return impl.bindings[b.start : b.start + b.count]
 		}
 		slot = (slot + 1) & int(mask)
 	}
@@ -230,7 +232,8 @@ resolve :: proc "contextless" (k: ^Keymap, r: ^Resolver, path: []Scope, e: Key_E
 // Sequence. Performs no heap allocations.
 bindings_of :: proc(k: ^Keymap, c: Command, path: []Scope, out: []Sequence) -> int {
 	assert(len(path) > 0 && path[0] == ROOT, "keymap.bindings_of: path must start with ROOT")
-	if len(out) == 0 || c == COMMAND_NONE || k.binding_count == 0 do return 0
+	impl := &k._impl
+	if len(out) == 0 || c == COMMAND_NONE || impl.binding_count == 0 do return 0
 
 	count := 0
 	for count < len(out) {
@@ -238,8 +241,8 @@ bindings_of :: proc(k: ^Keymap, c: Command, path: []Scope, out: []Sequence) -> i
 		best_seq: Sequence
 		best_prec: Precedence
 
-		for i in 0 ..< k.binding_count {
-			b := k.bindings[i]
+		for i in 0 ..< impl.binding_count {
+			b := impl.bindings[i]
 			if b.kind != .Run || b.command != c do continue
 			prec, in_path := binding_precedence(b, path)
 			if !in_path do continue

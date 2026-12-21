@@ -44,6 +44,8 @@ build_test_keymap :: proc(t: ^testing.T, km: ^keymap.Keymap, layers: []keymap.La
 	keymap.command_register(km, CMD_ROOT_USER, {name = "test.root_user", repeat = false})
 	keymap.command_register(km, CMD_CHORD, {name = "test.chord", repeat = false})
 	keymap.command_register(km, CMD_NO_REPEAT, {name = "test.no_repeat", repeat = false})
+	keymap.scope_register(km, SCOPE_OUTER, "test.outer")
+	keymap.scope_register(km, SCOPE_INNER, "test.inner")
 	problems := keymap.keymap_build(km, gui.PLATFORM, layers)
 	for p in problems {
 		testing.expectf(t, p.severity != .Error, "unexpected build error: %s", p.message)
@@ -512,14 +514,25 @@ init_default_keymap_and_app_keymap_error_handling :: proc(t: ^testing.T) {
 		gui.destroy(&ui)
 	}
 
-	// 4. An unbuilt or empty app keymap lacking gui's commands makes gui.init fail loudly.
+	// 4. An unbuilt or empty app keymap makes gui.init fail loudly with Build_Failed.
 	{
 		empty_km: keymap.Keymap
 		ui: gui.Ui
 		cfg := gui.DEFAULT_CONFIG
 		cfg.max_nodes = 64
 		cfg.keymap = &empty_km
-		testing.expect_value(t, gui.init(&ui, cfg), gui.Keymap_Error.Missing_Gui_Commands)
+		testing.expect_value(t, gui.init(&ui, cfg), gui.Keymap_Error.Build_Failed)
+	}
+	{
+		unbuilt_km: keymap.Keymap
+		testing.expect_value(t, keymap.keymap_init(&unbuilt_km), mem.Allocator_Error.None)
+		defer keymap.keymap_destroy(&unbuilt_km)
+		gui.commands_register(&unbuilt_km)
+		ui: gui.Ui
+		cfg := gui.DEFAULT_CONFIG
+		cfg.max_nodes = 64
+		cfg.keymap = &unbuilt_km
+		testing.expect_value(t, gui.init(&ui, cfg), gui.Keymap_Error.Build_Failed)
 	}
 
 	// 5. A built app keymap that forgot gui.commands_register makes gui.init fail loudly.

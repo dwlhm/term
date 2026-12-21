@@ -235,7 +235,7 @@ Ui :: struct {
 // only; any Error-severity problem in either keymap makes init fail.
 init :: proc(ui: ^Ui, cfg := DEFAULT_CONFIG, allocator := context.allocator) -> Init_Error {
 	if cfg.keymap != nil {
-		if keymap_has_errors(cfg.keymap) do return Keymap_Error.Build_Failed
+		if !keymap.keymap_ready(cfg.keymap) do return Keymap_Error.Build_Failed
 		if !keymap.command_registered(cfg.keymap, FOCUS_NEXT) || !keymap.command_registered(cfg.keymap, FOCUS_PREV) {
 			return Keymap_Error.Missing_Gui_Commands
 		}
@@ -276,6 +276,7 @@ init :: proc(ui: ^Ui, cfg := DEFAULT_CONFIG, allocator := context.allocator) -> 
 	} else {
 		km_cfg := keymap.Config {
 			max_commands      = 16,
+			max_scopes        = 8,
 			max_bindings      = 16,
 			max_problems      = 16,
 			message_buf_bytes = 2048,
@@ -289,8 +290,8 @@ init :: proc(ui: ^Ui, cfg := DEFAULT_CONFIG, allocator := context.allocator) -> 
 		layers := [?]keymap.Layer {
 			{source = .Default, name = "gui focus", bindings = FOCUS_KEYS},
 		}
-		problems := keymap.keymap_build(&ui.owned_keymap, PLATFORM, layers[:])
-		if problems_have_errors(problems) {
+		_ = keymap.keymap_build(&ui.owned_keymap, PLATFORM, layers[:])
+		if !keymap.keymap_ready(&ui.owned_keymap) {
 			destroy(ui)
 			return Keymap_Error.Build_Failed
 		}

@@ -131,6 +131,7 @@ bindings_of_matches_spec_section_6 :: proc(t: ^testing.T) {
 	testing.expect_value(t, km.keymap_init(&k), nil)
 	defer km.keymap_destroy(&k)
 	km.command_register(&k, CMD_REDO, {name = "text.redo", repeat = true})
+	km.scope_register(&k, SCOPE_TEXT, "text_field")
 
 	default_linux := []km.Binding_Spec {
 		{seq = "ctrl+shift+z", command = CMD_REDO, scope = SCOPE_TEXT},

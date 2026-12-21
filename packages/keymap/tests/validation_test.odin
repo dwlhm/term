@@ -186,14 +186,16 @@ init_rejects_non_positive_config :: proc(t: ^testing.T) {
 
 	bad_configs := [?]km.Config {
 		{}, // all zeros
-		{max_commands = 0, max_bindings = base.max_bindings, max_problems = base.max_problems, message_buf_bytes = base.message_buf_bytes},
-		{max_commands = -1, max_bindings = base.max_bindings, max_problems = base.max_problems, message_buf_bytes = base.message_buf_bytes},
-		{max_commands = base.max_commands, max_bindings = 0, max_problems = base.max_problems, message_buf_bytes = base.message_buf_bytes},
-		{max_commands = base.max_commands, max_bindings = -5, max_problems = base.max_problems, message_buf_bytes = base.message_buf_bytes},
-		{max_commands = base.max_commands, max_bindings = base.max_bindings, max_problems = 0, message_buf_bytes = base.message_buf_bytes},
-		{max_commands = base.max_commands, max_bindings = base.max_bindings, max_problems = -1, message_buf_bytes = base.message_buf_bytes},
-		{max_commands = base.max_commands, max_bindings = base.max_bindings, max_problems = base.max_problems, message_buf_bytes = 0},
-		{max_commands = base.max_commands, max_bindings = base.max_bindings, max_problems = base.max_problems, message_buf_bytes = -16},
+		{max_commands = 0, max_scopes = base.max_scopes, max_bindings = base.max_bindings, max_problems = base.max_problems, message_buf_bytes = base.message_buf_bytes},
+		{max_commands = -1, max_scopes = base.max_scopes, max_bindings = base.max_bindings, max_problems = base.max_problems, message_buf_bytes = base.message_buf_bytes},
+		{max_commands = base.max_commands, max_scopes = 0, max_bindings = base.max_bindings, max_problems = base.max_problems, message_buf_bytes = base.message_buf_bytes},
+		{max_commands = base.max_commands, max_scopes = -1, max_bindings = base.max_bindings, max_problems = base.max_problems, message_buf_bytes = base.message_buf_bytes},
+		{max_commands = base.max_commands, max_scopes = base.max_scopes, max_bindings = 0, max_problems = base.max_problems, message_buf_bytes = base.message_buf_bytes},
+		{max_commands = base.max_commands, max_scopes = base.max_scopes, max_bindings = -5, max_problems = base.max_problems, message_buf_bytes = base.message_buf_bytes},
+		{max_commands = base.max_commands, max_scopes = base.max_scopes, max_bindings = base.max_bindings, max_problems = 0, message_buf_bytes = base.message_buf_bytes},
+		{max_commands = base.max_commands, max_scopes = base.max_scopes, max_bindings = base.max_bindings, max_problems = -1, message_buf_bytes = base.message_buf_bytes},
+		{max_commands = base.max_commands, max_scopes = base.max_scopes, max_bindings = base.max_bindings, max_problems = base.max_problems, message_buf_bytes = 0},
+		{max_commands = base.max_commands, max_scopes = base.max_scopes, max_bindings = base.max_bindings, max_problems = base.max_problems, message_buf_bytes = -16},
 	}
 
 	for cfg in bad_configs {
@@ -205,7 +207,7 @@ init_rejects_non_positive_config :: proc(t: ^testing.T) {
 @(test)
 validation_capacity_and_duplicate_command_id :: proc(t: ^testing.T) {
 	k: km.Keymap
-	cfg := km.Config{max_commands = 2, max_bindings = 2, max_problems = 16, message_buf_bytes = 4096}
+	cfg := km.Config{max_commands = 2, max_scopes = 2, max_bindings = 2, max_problems = 16, message_buf_bytes = 4096}
 	testing.expect_value(t, km.keymap_init(&k, cfg), nil)
 	defer km.keymap_destroy(&k)
 
@@ -213,6 +215,9 @@ validation_capacity_and_duplicate_command_id :: proc(t: ^testing.T) {
 	km.command_register(&k, km.Command(1), {name = "c1_dup"}) // Duplicate command id
 	km.command_register(&k, km.Command(2), {name = "c2"})
 	km.command_register(&k, km.Command(3), {name = "c3_overflow"}) // Over max_commands
+
+	km.scope_register(&k, km.Scope(1), "s1")
+	km.scope_register(&k, km.Scope(2), "s2_overflow") // Over max_scopes (ROOT + s1 = 2)
 
 	specs := []km.Binding_Spec {
 		{seq = "ctrl+a", command = km.Command(1), scope = km.ROOT},
@@ -228,7 +233,7 @@ validation_capacity_and_duplicate_command_id :: proc(t: ^testing.T) {
 		if p.code == .Capacity do cap_count += 1
 	}
 	testing.expect(t, has_dup, "expected Duplicate problem for reused command id")
-	testing.expect_value(t, cap_count, 2) // 1 for commands, 1 for bindings
+	testing.expect_value(t, cap_count, 3) // 1 for commands, 1 for scopes, 1 for bindings
 }
 
 @(test)
@@ -308,17 +313,34 @@ spec_example_tables_zero_errors_zero_warnings_and_section_4 :: proc(t: ^testing.
 	testing.expect_value(t, km.keymap_init(&k), nil)
 	defer km.keymap_destroy(&k)
 
-	all_cmds := [?]km.Command {
-		FOCUS_NEXT, FOCUS_PREV,
-		TEXT_MOVE_WORD_START_LEFT, TEXT_MOVE_WORD_START_RIGHT, TEXT_MOVE_WORD_END_RIGHT,
-		TEXT_MOVE_LINE_START, TEXT_MOVE_LINE_END, TEXT_MOVE_UP, TEXT_MOVE_DOWN,
-		TEXT_SCROLL_TO_START, TEXT_DELETE_WORD_START_LEFT, TEXT_DELETE_WORD_START_RIGHT,
-		TEXT_DELETE_WORD_END_RIGHT, TEXT_DELETE_TO_LINE_START, TEXT_UNDO, TEXT_REDO,
-		APP_SAVE, APP_KEYMAP_EDIT,
+	Cmd_Spec :: struct {
+		id:   km.Command,
+		name: string,
+	}
+	all_cmds := [?]Cmd_Spec {
+		{FOCUS_NEXT, "focus.next"},
+		{FOCUS_PREV, "focus.prev"},
+		{TEXT_MOVE_WORD_START_LEFT, "text.move_word_start_left"},
+		{TEXT_MOVE_WORD_START_RIGHT, "text.move_word_start_right"},
+		{TEXT_MOVE_WORD_END_RIGHT, "text.move_word_end_right"},
+		{TEXT_MOVE_LINE_START, "text.move_line_start"},
+		{TEXT_MOVE_LINE_END, "text.move_line_end"},
+		{TEXT_MOVE_UP, "text.move_up"},
+		{TEXT_MOVE_DOWN, "text.move_down"},
+		{TEXT_SCROLL_TO_START, "text.scroll_to_start"},
+		{TEXT_DELETE_WORD_START_LEFT, "text.delete_word_start_left"},
+		{TEXT_DELETE_WORD_START_RIGHT, "text.delete_word_start_right"},
+		{TEXT_DELETE_WORD_END_RIGHT, "text.delete_word_end_right"},
+		{TEXT_DELETE_TO_LINE_START, "text.delete_to_line_start"},
+		{TEXT_UNDO, "text.undo"},
+		{TEXT_REDO, "text.redo"},
+		{APP_SAVE, "app.save"},
+		{APP_KEYMAP_EDIT, "app.keymap_edit"},
 	}
 	for c in all_cmds {
-		km.command_register(&k, c, {name = "cmd", repeat = true})
+		km.command_register(&k, c.id, {name = c.name, repeat = true})
 	}
+	km.scope_register(&k, SCOPE_TEXT_FIELD, "text_field")
 
 	path := [?]km.Scope{km.ROOT, SCOPE_TEXT_FIELD}
 
@@ -385,6 +407,7 @@ zero_allocations_after_init :: proc(t: ^testing.T) {
 
 	km.command_register(&k, CMD_SAVE, {name = "app.save", repeat = false})
 	km.command_register(&k, CMD_CHORD, {name = "app.chord", repeat = true})
+	km.scope_register(&k, SCOPE_ED, "editor")
 
 	layers := [?]km.Layer {
 		{
@@ -447,4 +470,137 @@ test_command_registered :: proc(t: ^testing.T) {
 	testing.expect(t, km.command_registered(&k, CMD_A), "CMD_A registered")
 	testing.expect(t, !km.command_registered(&k, CMD_B), "CMD_B not registered")
 	testing.expect(t, !km.command_registered(&k, km.COMMAND_NONE), "COMMAND_NONE still false")
+}
+
+@(test)
+names_scopes_lookup_and_ready_problems :: proc(t: ^testing.T) {
+	// Zero/uninitialized keymap: not ready, empty problems, lookups return false.
+	empty: km.Keymap
+	testing.expect(t, !km.keymap_ready(&empty), "zero keymap must not be ready")
+	testing.expect_value(t, len(km.keymap_problems(&empty)), 0)
+	_, ok_c := km.command_lookup(&empty, "a")
+	testing.expect(t, !ok_c, "command_lookup on zero keymap")
+	_, ok_s := km.scope_lookup(&empty, "root")
+	testing.expect(t, !ok_s, "scope_lookup on zero keymap")
+
+	// Initialized keymap: ROOT pre-registered as "root", not ready before first build.
+	k: km.Keymap
+	testing.expect_value(t, km.keymap_init(&k), mem.Allocator_Error.None)
+	defer km.keymap_destroy(&k)
+
+	testing.expect(t, !km.keymap_ready(&k), "initialized keymap not ready before build")
+	testing.expect_value(t, len(km.keymap_problems(&k)), 0)
+
+	root_sc, root_ok := km.scope_lookup(&k, "root")
+	testing.expect(t, root_ok, "ROOT pre-registered as 'root'")
+	testing.expect_value(t, root_sc, km.ROOT)
+
+	SCOPE_TEXT :: km.Scope(0x0201)
+	CMD_SAVE :: km.Command(0x1001)
+	CMD_SAME_NAME :: km.Command(0x1002)
+
+	km.scope_register(&k, SCOPE_TEXT, "text_field")
+	km.command_register(&k, CMD_SAVE, {name = "app.save_01"})
+	// Command and scope may share the same name ("unique per kind").
+	km.command_register(&k, CMD_SAME_NAME, {name = "text_field"})
+
+	sc, sc_ok := km.scope_lookup(&k, "text_field")
+	testing.expect(t, sc_ok, "scope_lookup finds registered scope")
+	testing.expect_value(t, sc, SCOPE_TEXT)
+
+	c_id, c_ok := km.command_lookup(&k, "app.save_01")
+	testing.expect(t, c_ok, "command_lookup finds registered command")
+	testing.expect_value(t, c_id, CMD_SAVE)
+
+	c_same, c_same_ok := km.command_lookup(&k, "text_field")
+	testing.expect(t, c_same_ok, "command and scope can share a name")
+	testing.expect_value(t, c_same, CMD_SAME_NAME)
+
+	// Valid build -> ready = true, problems = empty.
+	probs := km.keymap_build(&k, .Linux, {
+		{source = .Default, name = "d", bindings = {{seq = "ctrl+s", command = CMD_SAVE, scope = SCOPE_TEXT}}},
+	})
+	testing.expect_value(t, len(probs), 0)
+	testing.expect(t, km.keymap_ready(&k), "valid build sets ready")
+	testing.expect_value(t, len(km.keymap_problems(&k)), 0)
+
+	// Warning-only build -> ready = true, keymap_problems returns the warning.
+	probs = km.keymap_build(&k, .Linux, {
+		{source = .App, name = "a", bindings = {{seq = "ctrl+[", command = CMD_SAVE, scope = SCOPE_TEXT}}},
+	})
+	testing.expect_value(t, len(probs), 1)
+	testing.expect_value(t, probs[0].severity, km.Severity.Warning)
+	testing.expect(t, km.keymap_ready(&k), "warning-only build is ready")
+	testing.expect_value(t, len(km.keymap_problems(&k)), 1)
+
+	// Error build -> ready = false, messages print scope name ("text_field", "root"), not numbers.
+	probs = km.keymap_build(&k, .Linux, {
+		{
+			source = .Default,
+			name = "d",
+			bindings = {
+				{seq = "shift+a", command = CMD_SAVE, scope = SCOPE_TEXT},
+				{seq = "ctrl+k", command = CMD_SAVE, scope = km.ROOT},
+				{seq = "ctrl+k", command = CMD_SAME_NAME, scope = km.ROOT},
+				{seq = "ctrl+x", command = CMD_SAVE, scope = km.Scope(0x9999)}, // Unknown_Scope
+			},
+		},
+	})
+	testing.expect(t, !km.keymap_ready(&k), "failed build clears ready")
+	testing.expect_value(t, len(km.keymap_problems(&k)), len(probs))
+
+	has_printable_named := false
+	has_dup_named := false
+	has_unknown_scope := false
+	for p in probs {
+		if p.code == .Printable {
+			testing.expect(t, strings.contains(p.message, "in scope text_field"), p.message)
+			has_printable_named = true
+		}
+		if p.code == .Duplicate {
+			testing.expect(t, strings.contains(p.message, "in scope root"), p.message)
+			has_dup_named = true
+		}
+		if p.code == .Unknown_Scope {
+			testing.expect_value(t, p.severity, km.Severity.Error)
+			has_unknown_scope = true
+		}
+	}
+	testing.expect(t, has_printable_named, "expected Printable error with scope name")
+	testing.expect(t, has_dup_named, "expected Duplicate error with scope name 'root'")
+	testing.expect(t, has_unknown_scope, "expected Unknown_Scope error")
+
+	// Bad_Name and Duplicate_Name for commands and scopes, plus re-registering ROOT.
+	k2: km.Keymap
+	testing.expect_value(t, km.keymap_init(&k2), mem.Allocator_Error.None)
+	defer km.keymap_destroy(&k2)
+
+	km.command_register(&k2, km.Command(1), {name = ""})              // Bad_Name (empty)
+	km.command_register(&k2, km.Command(2), {name = "Bad.Upper"})     // Bad_Name (uppercase)
+	km.command_register(&k2, km.Command(3), {name = "has-dash"})      // Bad_Name (dash)
+	km.command_register(&k2, km.Command(4), {name = "good.name_1"})   // OK
+	km.command_register(&k2, km.Command(5), {name = "good.name_1"})   // Duplicate_Name
+	km.scope_register(&k2, km.ROOT, "other")                          // Duplicate (ROOT id)
+	km.scope_register(&k2, km.Scope(10), "")                          // Bad_Name (empty)
+	km.scope_register(&k2, km.Scope(11), "Bad Space")                 // Bad_Name (uppercase/space)
+	km.scope_register(&k2, km.Scope(12), "root")                      // Duplicate_Name ("root")
+	km.scope_register(&k2, km.Scope(13), "editor")                    // OK
+	km.scope_register(&k2, km.Scope(14), "editor")                    // Duplicate_Name
+
+	probs2 := km.keymap_build(&k2, .Linux, nil)
+	testing.expect(t, !km.keymap_ready(&k2), "registration errors fail build")
+	bad_name_count := 0
+	dup_name_count := 0
+	dup_id_count := 0
+	for p in probs2 {
+		testing.expect_value(t, p.severity, km.Severity.Error)
+		#partial switch p.code {
+		case .Bad_Name:       bad_name_count += 1
+		case .Duplicate_Name: dup_name_count += 1
+		case .Duplicate:      dup_id_count += 1
+		}
+	}
+	testing.expect_value(t, bad_name_count, 5)
+	testing.expect_value(t, dup_name_count, 3)
+	testing.expect_value(t, dup_id_count, 1)
 }

@@ -17,7 +17,7 @@ imports_stay_inside_the_library :: proc(t: ^testing.T) {
 	for path in files {
 		data, err := os.read_entire_file(path, context.temp_allocator)
 		if err != nil do continue
-		is_test_file := strings.contains(path, "/tests/")
+		is_test_or_bench := strings.contains(path, "/tests/") || strings.contains(path, "/bench/")
 		src := string(data)
 		for line in strings.split_lines_iterator(&src) {
 			l := strings.trim_space(line)
@@ -30,7 +30,7 @@ imports_stay_inside_the_library :: proc(t: ^testing.T) {
 			target = target[:end_q]
 
 			ok := strings.has_prefix(target, "core:") || strings.has_prefix(target, "base:")
-			if is_test_file && strings.has_prefix(target, "..") {
+			if is_test_or_bench && strings.has_prefix(target, "..") {
 				ok = true
 			}
 			if strings.contains(target, "src/") || strings.contains(target, "packages/") || strings.has_prefix(target, "vendor:") {

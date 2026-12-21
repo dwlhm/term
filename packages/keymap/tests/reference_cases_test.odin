@@ -25,7 +25,7 @@ vscode_kbs_having_common_prefix_later_defined_wins :: proc(t: ^testing.T) {
 	testing.expect_value(t, km.keymap_init(&k), nil)
 	defer km.keymap_destroy(&k)
 	km.command_register(&k, CMD_SHORT, {name = "shadowed"})
-	km.command_register(&k, CMD_LONG, {name = "long-multi-chord-2"})
+	km.command_register(&k, CMD_LONG, {name = "long_multi_chord_2"})
 
 	probs := km.keymap_build(&k, .Linux, {
 		{source = .Default, name = "default", bindings = {{seq = "ctrl+b ctrl+c", command = CMD_SHORT, scope = km.ROOT}}},
@@ -116,6 +116,8 @@ zed_test_depth_precedence :: proc(t: ^testing.T) {
 	defer km.keymap_destroy(&k)
 	km.command_register(&k, CMD_BETA, {name = "beta"})
 	km.command_register(&k, CMD_GAMMA, {name = "gamma"})
+	km.scope_register(&k, SCOPE_PANE, "pane")
+	km.scope_register(&k, SCOPE_EDITOR, "editor")
 
 	probs := km.keymap_build(&k, .Linux, {
 		{
@@ -153,6 +155,8 @@ zed_test_disable_weaker_sources_only :: proc(t: ^testing.T) {
 	defer km.keymap_destroy(&k)
 	km.command_register(&k, CMD_ALPHA, {name = "alpha"})
 	km.command_register(&k, CMD_BETA, {name = "beta"})
+	km.scope_register(&k, SCOPE_WORKSPACE, "workspace")
+	km.scope_register(&k, SCOPE_EDITOR, "editor")
 
 	r: km.Resolver
 	ed_path := [?]km.Scope{km.ROOT, SCOPE_EDITOR}
@@ -203,6 +207,8 @@ zed_test_fail_to_disable :: proc(t: ^testing.T) {
 	testing.expect_value(t, km.keymap_init(&k), nil)
 	defer km.keymap_destroy(&k)
 	km.command_register(&k, CMD_ALPHA, {name = "alpha"})
+	km.scope_register(&k, SCOPE_WORKSPACE, "workspace")
+	km.scope_register(&k, SCOPE_EDITOR, "editor")
 
 	testing.expect_value(t, len(km.keymap_build(&k, .Linux, {
 		{
@@ -239,6 +245,9 @@ zed_test_pending_match_and_overriding_prefix :: proc(t: ^testing.T) {
 	defer km.keymap_destroy(&k)
 	km.command_register(&k, CMD_ALPHA, {name = "alpha"})
 	km.command_register(&k, CMD_BETA, {name = "beta"})
+	km.scope_register(&k, SCOPE_WORKSPACE, "workspace")
+	km.scope_register(&k, SCOPE_PANE, "pane")
+	km.scope_register(&k, SCOPE_EDITOR, "editor")
 
 	path := [?]km.Scope{km.ROOT, SCOPE_WORKSPACE, SCOPE_PANE, SCOPE_EDITOR}
 
@@ -293,6 +302,9 @@ zed_test_targeted_unbind_l3 :: proc(t: ^testing.T) {
 	defer km.keymap_destroy(&k)
 	km.command_register(&k, CMD_ALPHA, {name = "alpha"})
 	km.command_register(&k, CMD_BETA, {name = "beta"})
+	km.scope_register(&k, SCOPE_EDITOR, "editor")
+	km.scope_register(&k, SCOPE_COMPLETIONS, "completions")
+	km.scope_register(&k, SCOPE_PREDICTION, "prediction")
 
 	testing.expect_value(t, len(km.keymap_build(&k, .Linux, {
 		{

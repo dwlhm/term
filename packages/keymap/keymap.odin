@@ -4,79 +4,143 @@ import "base:runtime"
 import "core:mem"
 
 keymap_init :: proc(k: ^Keymap, cfg: Config = DEFAULT_CONFIG, allocator := context.allocator) -> mem.Allocator_Error {
-	if cfg.max_commands <= 0 || cfg.max_bindings <= 0 || cfg.max_problems <= 0 || cfg.message_buf_bytes <= 0 {
+	if cfg.max_commands <= 0 || cfg.max_scopes <= 0 || cfg.max_bindings <= 0 || cfg.max_problems <= 0 || cfg.message_buf_bytes <= 0 {
 		return .Invalid_Argument
 	}
 	max_cmds := cfg.max_commands
+	max_scopes := cfg.max_scopes
 	max_binds := cfg.max_bindings
 	max_probs := cfg.max_problems
 	msg_bytes := cfg.message_buf_bytes
 	bucket_cap := next_pow2(max(max_binds * 2, 16))
 
 	k^ = {}
-	k.allocator = allocator
+	impl := &k._impl
+	impl.allocator = allocator
 
 	err: mem.Allocator_Error
-	k.commands, err = make([]Command_Entry, max_cmds, allocator)
+	impl.commands, err = make([]Command_Entry, max_cmds, allocator)
 	if err != nil { keymap_destroy(k); return err }
-	k.reg_errors, err = make([]Reg_Error, max_probs, allocator)
+	impl.scopes, err = make([]Scope_Entry, max_scopes, allocator)
 	if err != nil { keymap_destroy(k); return err }
-	k.bindings, err = make([]Binding, max_binds, allocator)
+	impl.reg_errors, err = make([]Reg_Error, max_probs, allocator)
 	if err != nil { keymap_destroy(k); return err }
-	k.staging, err = make([]Binding, max_binds, allocator)
+	impl.bindings, err = make([]Binding, max_binds, allocator)
 	if err != nil { keymap_destroy(k); return err }
-	k.staging_meta, err = make([]Staged_Meta, max_binds, allocator)
+	impl.staging, err = make([]Binding, max_binds, allocator)
 	if err != nil { keymap_destroy(k); return err }
-	k.buckets, err = make([]Index_Bucket, bucket_cap, allocator)
+	impl.staging_meta, err = make([]Staged_Meta, max_binds, allocator)
 	if err != nil { keymap_destroy(k); return err }
-	k.problems, err = make([]Problem, max_probs, allocator)
+	impl.buckets, err = make([]Index_Bucket, bucket_cap, allocator)
 	if err != nil { keymap_destroy(k); return err }
-	k.msg_buf, err = make([]u8, msg_bytes, allocator)
+	impl.problems, err = make([]Problem, max_probs, allocator)
+	if err != nil { keymap_destroy(k); return err }
+	impl.msg_buf, err = make([]u8, msg_bytes, allocator)
 	if err != nil { keymap_destroy(k); return err }
 
+	// ROOT is pre-registered as "root".
+	impl.scopes[0] = {id = ROOT, name = "root"}
+	impl.scope_count = 1
 	return nil
 }
 
 keymap_destroy :: proc(k: ^Keymap) {
-	if k.allocator.procedure == nil do return
-	delete(k.commands, k.allocator)
-	delete(k.reg_errors, k.allocator)
-	delete(k.bindings, k.allocator)
-	delete(k.staging, k.allocator)
-	delete(k.staging_meta, k.allocator)
-	delete(k.buckets, k.allocator)
-	delete(k.problems, k.allocator)
-	delete(k.msg_buf, k.allocator)
+	impl := &k._impl
+	if impl.allocator.procedure == nil do return
+	delete(impl.commands, impl.allocator)
+	delete(impl.scopes, impl.allocator)
+	delete(impl.reg_errors, impl.allocator)
+	delete(impl.bindings, impl.allocator)
+	delete(impl.staging, impl.allocator)
+	delete(impl.staging_meta, impl.allocator)
+	delete(impl.buckets, impl.allocator)
+	delete(impl.problems, impl.allocator)
+	delete(impl.msg_buf, impl.allocator)
 	k^ = {}
 }
 
-// command_register registers a command id with its metadata. Reused ids,
-// COMMAND_NONE, or exceeding Config.max_commands are recorded and reported as
-// Error problems by keymap_build (zero allocations).
+@(private = "file")
+name_is_valid :: proc "contextless" (name: string) -> bool {
+	if len(name) == 0 do return false
+	for i in 0 ..< len(name) {
+		b := name[i]
+		if (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_' || b == '.' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// command_register registers a command id with its metadata. Invalid names,
+// reused ids or names, COMMAND_NONE, or exceeding Config.max_commands are
+// recorded and reported as Error problems by keymap_build (zero allocations).
 command_register :: proc(k: ^Keymap, id: Command, info: Command_Info) {
+	impl := &k._impl
 	if id == COMMAND_NONE {
-		record_reg_error(k, {.Zero_Id, id, info.name})
+		record_reg_error(k, {.Cmd_Zero_Id, u32(id), info.name})
 		return
 	}
-	for i in 0 ..< k.command_count {
-		if k.commands[i].id == id {
-			record_reg_error(k, {.Duplicate_Id, id, info.name})
+	for i in 0 ..< impl.command_count {
+		if impl.commands[i].id == id {
+			record_reg_error(k, {.Cmd_Duplicate_Id, u32(id), info.name})
 			return
 		}
 	}
-	if k.command_count >= len(k.commands) {
-		record_reg_error(k, {.Capacity, id, info.name})
+	if !name_is_valid(info.name) {
+		record_reg_error(k, {.Cmd_Bad_Name, u32(id), info.name})
 		return
 	}
-	k.commands[k.command_count] = {id = id, info = info}
-	k.command_count += 1
+	for i in 0 ..< impl.command_count {
+		if impl.commands[i].info.name == info.name {
+			record_reg_error(k, {.Cmd_Duplicate_Name, u32(id), info.name})
+			return
+		}
+	}
+	if impl.command_count >= len(impl.commands) {
+		record_reg_error(k, {.Cmd_Capacity, u32(id), info.name})
+		return
+	}
+	impl.commands[impl.command_count] = {id = id, info = info}
+	impl.command_count += 1
+}
+
+// scope_register registers a scope id with its stable name (e.g. "text_field").
+// ROOT is pre-registered as "root". Invalid names, reused ids or names, or
+// exceeding Config.max_scopes are recorded and reported as Error problems by
+// keymap_build (zero allocations).
+scope_register :: proc(k: ^Keymap, id: Scope, name: string) {
+	impl := &k._impl
+	for i in 0 ..< impl.scope_count {
+		if impl.scopes[i].id == id {
+			record_reg_error(k, {.Scope_Duplicate_Id, u32(id), name})
+			return
+		}
+	}
+	if !name_is_valid(name) {
+		record_reg_error(k, {.Scope_Bad_Name, u32(id), name})
+		return
+	}
+	for i in 0 ..< impl.scope_count {
+		if impl.scopes[i].name == name {
+			record_reg_error(k, {.Scope_Duplicate_Name, u32(id), name})
+			return
+		}
+	}
+	if impl.scope_count >= len(impl.scopes) {
+		record_reg_error(k, {.Scope_Capacity, u32(id), name})
+		return
+	}
+	impl.scopes[impl.scope_count] = {id = id, name = name}
+	impl.scope_count += 1
 }
 
 @(private = "file")
 record_reg_error :: proc(k: ^Keymap, e: Reg_Error) {
-	if k.reg_error_count < len(k.reg_errors) {
-		k.reg_errors[k.reg_error_count] = e
-		k.reg_error_count += 1
+	impl := &k._impl
+	if impl.reg_error_count < len(impl.reg_errors) {
+		impl.reg_errors[impl.reg_error_count] = e
+		impl.reg_error_count += 1
 	}
 }
 
@@ -86,24 +150,74 @@ command_registered :: proc "contextless" (k: ^Keymap, id: Command) -> bool {
 	return ok
 }
 
+// command_lookup looks up a registered command by its name (for config files).
+command_lookup :: proc "contextless" (k: ^Keymap, name: string) -> (Command, bool) {
+	if len(name) == 0 do return COMMAND_NONE, false
+	impl := &k._impl
+	for i in 0 ..< impl.command_count {
+		if impl.commands[i].info.name == name {
+			return impl.commands[i].id, true
+		}
+	}
+	return COMMAND_NONE, false
+}
+
+// scope_lookup looks up a registered scope by its name (including "root").
+scope_lookup :: proc "contextless" (k: ^Keymap, name: string) -> (Scope, bool) {
+	if len(name) == 0 do return ROOT, false
+	impl := &k._impl
+	for i in 0 ..< impl.scope_count {
+		if impl.scopes[i].name == name {
+			return impl.scopes[i].id, true
+		}
+	}
+	return ROOT, false
+}
+
+// keymap_problems returns the problems from the last keymap_build, or an empty
+// slice before the first build.
+keymap_problems :: proc "contextless" (k: ^Keymap) -> []Problem {
+	impl := &k._impl
+	return impl.problems[:impl.problem_count]
+}
+
+// keymap_ready reports whether keymap_build has succeeded with no Error-severity
+// problem. False before the first build and after a failed build.
+keymap_ready :: proc "contextless" (k: ^Keymap) -> bool {
+	return k._impl.ready
+}
+
 @(private)
 command_find :: proc "contextless" (k: ^Keymap, id: Command) -> (Command_Info, bool) {
 	if id == COMMAND_NONE do return {}, false
-	for i in 0 ..< k.command_count {
-		if k.commands[i].id == id {
-			return k.commands[i].info, true
+	impl := &k._impl
+	for i in 0 ..< impl.command_count {
+		if impl.commands[i].id == id {
+			return impl.commands[i].info, true
 		}
 	}
 	return {}, false
 }
 
+@(private)
+scope_find :: proc "contextless" (k: ^Keymap, id: Scope) -> (string, bool) {
+	impl := &k._impl
+	for i in 0 ..< impl.scope_count {
+		if impl.scopes[i].id == id {
+			return impl.scopes[i].name, true
+		}
+	}
+	return "", false
+}
+
 // keymap_build validates all layers and builds the indexed keymap into k's
 // pre-allocated buffers (zero heap allocations). If any Error-severity problem
-// is found, no bindings are installed (k.binding_count = 0). Warnings do not
-// reject the build.
+// is found, no bindings are installed and keymap_ready returns false. Warnings
+// do not reject the build.
 keymap_build :: proc(k: ^Keymap, platform: Platform, layers: []Layer) -> []Problem {
-	k.problem_count = 0
-	k.msg_len = 0
+	impl := &k._impl
+	impl.problem_count = 0
+	impl.msg_len = 0
 	has_error := false
 
 	staging_count := 0
@@ -114,7 +228,7 @@ keymap_build :: proc(k: ^Keymap, platform: Platform, layers: []Layer) -> []Probl
 	for layer in layers {
 		for spec, entry_idx in layer.bindings {
 			total_bindings += 1
-			if staging_count >= len(k.staging) {
+			if staging_count >= len(impl.staging) {
 				has_error = true
 				if !capacity_reported {
 					capacity_reported = true
@@ -139,7 +253,7 @@ keymap_build :: proc(k: ^Keymap, platform: Platform, layers: []Layer) -> []Probl
 
 			ord := order_by_source[layer.source]
 			order_by_source[layer.source] = ord + 1
-			k.staging[staging_count] = Binding {
+			impl.staging[staging_count] = Binding {
 				seq     = seq,
 				kind    = spec.kind,
 				command = spec.command,
@@ -147,7 +261,7 @@ keymap_build :: proc(k: ^Keymap, platform: Platform, layers: []Layer) -> []Probl
 				source  = layer.source,
 				order   = ord,
 			}
-			k.staging_meta[staging_count] = Staged_Meta {
+			impl.staging_meta[staging_count] = Staged_Meta {
 				layer       = layer.name,
 				entry_index = entry_idx,
 				loc         = spec.loc,
@@ -161,9 +275,11 @@ keymap_build :: proc(k: ^Keymap, platform: Platform, layers: []Layer) -> []Probl
 
 // keymap_build_bindings stages pre-parsed Bindings and runs the exact same
 // validation and installation path as keymap_build (zero heap allocations).
+@(private)
 keymap_build_bindings :: proc(k: ^Keymap, platform: Platform, bindings: []Binding) -> []Problem {
-	k.problem_count = 0
-	k.msg_len = 0
+	impl := &k._impl
+	impl.problem_count = 0
+	impl.msg_len = 0
 	has_error := false
 
 	staging_count := 0
@@ -171,7 +287,7 @@ keymap_build_bindings :: proc(k: ^Keymap, platform: Platform, bindings: []Bindin
 	order_by_source: [Source]u32
 
 	for b, idx in bindings {
-		if staging_count >= len(k.staging) {
+		if staging_count >= len(impl.staging) {
 			has_error = true
 			if !capacity_reported {
 				capacity_reported = true
@@ -195,8 +311,8 @@ keymap_build_bindings :: proc(k: ^Keymap, platform: Platform, bindings: []Bindin
 		staged := b
 		staged.order = order_by_source[b.source]
 		order_by_source[b.source] += 1
-		k.staging[staging_count] = staged
-		k.staging_meta[staging_count] = Staged_Meta {
+		impl.staging[staging_count] = staged
+		impl.staging_meta[staging_count] = Staged_Meta {
 			layer       = "bindings",
 			entry_index = idx,
 		}
@@ -210,29 +326,56 @@ keymap_build_bindings :: proc(k: ^Keymap, platform: Platform, bindings: []Bindin
 // shared by keymap_build and keymap_build_bindings.
 @(private = "file")
 validate_and_install_staged :: proc(k: ^Keymap, platform: Platform, staging_count: int, pre_error: bool) -> []Problem {
+	impl := &k._impl
 	has_error := pre_error
 
-	// Report any registration errors from command_register.
-	for i in 0 ..< k.reg_error_count {
-		re := k.reg_errors[i]
+	// Report any registration errors from command_register / scope_register.
+	for i in 0 ..< impl.reg_error_count {
+		re := impl.reg_errors[i]
 		has_error = true
 		switch re.kind {
-		case .Zero_Id:
+		case .Cmd_Zero_Id:
 			emit_problem(k, .Unknown_Command, .Error, .Default, "", -1, {},
 				"keymap: command id 0 is reserved (COMMAND_NONE); pick a non-zero Command id")
-		case .Duplicate_Id:
-			msg := fmt_dup_command(k, re.id, re.name)
+		case .Cmd_Duplicate_Id:
+			msg := fmt_dup_id(k, "command", re.id, re.name, "Command")
 			emit_problem(k, .Duplicate, .Error, .Default, "", -1, {}, msg)
-		case .Capacity:
-			msg := fmt_cmd_capacity(k)
+		case .Cmd_Bad_Name:
+			msg := fmt_bad_name(k, "command", re.name)
+			emit_problem(k, .Bad_Name, .Error, .Default, "", -1, {}, msg)
+		case .Cmd_Duplicate_Name:
+			msg := fmt_dup_name(k, "command", re.name)
+			emit_problem(k, .Duplicate_Name, .Error, .Default, "", -1, {}, msg)
+		case .Cmd_Capacity:
+			msg := fmt_reg_capacity(k, "commands", len(impl.commands), "Config.max_commands")
+			emit_problem(k, .Capacity, .Error, .Default, "", -1, {}, msg)
+		case .Scope_Duplicate_Id:
+			msg := fmt_dup_id(k, "scope", re.id, re.name, "Scope")
+			emit_problem(k, .Duplicate, .Error, .Default, "", -1, {}, msg)
+		case .Scope_Bad_Name:
+			msg := fmt_bad_name(k, "scope", re.name)
+			emit_problem(k, .Bad_Name, .Error, .Default, "", -1, {}, msg)
+		case .Scope_Duplicate_Name:
+			msg := fmt_dup_name(k, "scope", re.name)
+			emit_problem(k, .Duplicate_Name, .Error, .Default, "", -1, {}, msg)
+		case .Scope_Capacity:
+			msg := fmt_reg_capacity(k, "scopes", len(impl.scopes), "Config.max_scopes")
 			emit_problem(k, .Capacity, .Error, .Default, "", -1, {}, msg)
 		}
 	}
 
 	for i in 0 ..< staging_count {
-		b := k.staging[i]
-		meta := k.staging_meta[i]
+		b := impl.staging[i]
+		meta := impl.staging_meta[i]
 		entry_err := false
+
+		// Check registered scope.
+		if _, ok := scope_find(k, b.scope); !ok {
+			has_error = true
+			entry_err = true
+			msg := fmt_unknown_scope(k, b.scope, b.source, meta.layer, meta.entry_index, meta.loc)
+			emit_problem(k, .Unknown_Scope, .Error, b.source, meta.layer, meta.entry_index, meta.loc, msg)
+		}
 
 		// Check registered command for Run and Unbind.
 		if b.kind == .Run || b.kind == .Unbind {
@@ -277,9 +420,9 @@ validate_and_install_staged :: proc(k: ^Keymap, platform: Platform, staging_coun
 
 		// Duplicate & Prefix checks within the same (scope, source).
 		for pi in 0 ..< i {
-			prev := k.staging[pi]
+			prev := impl.staging[pi]
 			if prev.scope != b.scope || prev.source != b.source do continue
-			prev_meta := k.staging_meta[pi]
+			prev_meta := impl.staging_meta[pi]
 			if sequence_equal(prev.seq, b.seq) {
 				has_error = true
 				msg := fmt_duplicate(k, b.seq, platform, b.scope, b.source,
@@ -304,16 +447,18 @@ validate_and_install_staged :: proc(k: ^Keymap, platform: Platform, staging_coun
 
 	if has_error {
 		// Never install rejected bindings.
-		k.binding_count = 0
-		clear_buckets(k.buckets)
-		return k.problems[:k.problem_count]
+		impl.binding_count = 0
+		impl.ready = false
+		clear_buckets(impl.buckets)
+		return impl.problems[:impl.problem_count]
 	}
 
-	copy(k.bindings[:staging_count], k.staging[:staging_count])
-	k.binding_count = staging_count
-	sort_bindings_by_first_chord(k.bindings[:staging_count])
+	copy(impl.bindings[:staging_count], impl.staging[:staging_count])
+	impl.binding_count = staging_count
+	sort_bindings_by_first_chord(impl.bindings[:staging_count])
 	build_first_chord_index(k)
-	return k.problems[:k.problem_count]
+	impl.ready = true
+	return impl.problems[:impl.problem_count]
 }
 
 @(private = "file")
@@ -327,8 +472,9 @@ emit_problem :: proc(
 	loc: runtime.Source_Code_Location,
 	msg: string,
 ) {
-	if k.problem_count >= len(k.problems) do return
-	k.problems[k.problem_count] = Problem {
+	impl := &k._impl
+	if impl.problem_count >= len(impl.problems) do return
+	impl.problems[impl.problem_count] = Problem {
 		code        = code,
 		severity    = severity,
 		source      = source,
@@ -337,7 +483,7 @@ emit_problem :: proc(
 		loc         = loc,
 		message     = msg,
 	}
-	k.problem_count += 1
+	impl.problem_count += 1
 }
 
 @(private = "file")
@@ -377,8 +523,7 @@ binding_first_chord_less :: proc "contextless" (a, b: Binding) -> bool {
 
 @(private = "file")
 sort_bindings_by_first_chord :: proc "contextless" (bs: []Binding) {
-	// Insertion sort: zero allocations, fast for keymap sizes (<= few thousand).
-	// For larger arrays, Shell sort with Ciura gaps keeps O(n log n) with zero allocs.
+	// Shell sort with Ciura gaps: O(n log n), zero allocations.
 	gaps := [?]int{701, 301, 132, 57, 23, 10, 4, 1}
 	n := len(bs)
 	for gap in gaps {
@@ -397,21 +542,22 @@ sort_bindings_by_first_chord :: proc "contextless" (bs: []Binding) {
 
 @(private = "file")
 build_first_chord_index :: proc "contextless" (k: ^Keymap) {
-	clear_buckets(k.buckets)
-	if k.binding_count == 0 do return
-	mask := u64(len(k.buckets) - 1)
+	impl := &k._impl
+	clear_buckets(impl.buckets)
+	if impl.binding_count == 0 do return
+	mask := u64(len(impl.buckets) - 1)
 	i := 0
-	for i < k.binding_count {
-		ch := k.bindings[i].seq.chords[0]
+	for i < impl.binding_count {
+		ch := impl.bindings[i].seq.chords[0]
 		start := i
-		for i < k.binding_count && k.bindings[i].seq.chords[0] == ch {
+		for i < impl.binding_count && impl.bindings[i].seq.chords[0] == ch {
 			i += 1
 		}
 		slot := int(chord_hash(ch) & mask)
-		for k.buckets[slot].used {
+		for impl.buckets[slot].used {
 			slot = (slot + 1) & int(mask)
 		}
-		k.buckets[slot] = Index_Bucket {
+		impl.buckets[slot] = Index_Bucket {
 			chord = ch,
 			start = u32(start),
 			count = u32(i - start),
@@ -420,26 +566,36 @@ build_first_chord_index :: proc "contextless" (k: ^Keymap) {
 	}
 }
 
-// --- Zero-allocation diagnostic message formatting into k.msg_buf ---
+// --- Zero-allocation diagnostic message formatting into k._impl.msg_buf ---
 
 @(private = "file")
 msg_begin :: proc(k: ^Keymap) -> int {
-	return k.msg_len
+	return k._impl.msg_len
 }
 
 @(private = "file")
 msg_str :: proc(k: ^Keymap, s: string) {
-	k.msg_len = buf_append(k.msg_buf, k.msg_len, s)
+	k._impl.msg_len = buf_append(k._impl.msg_buf, k._impl.msg_len, s)
 }
 
 @(private = "file")
 msg_int :: proc(k: ^Keymap, v: int) {
-	k.msg_len = buf_append_int(k.msg_buf, k.msg_len, v)
+	k._impl.msg_len = buf_append_int(k._impl.msg_buf, k._impl.msg_len, v)
 }
 
 @(private = "file")
 msg_end :: proc(k: ^Keymap, start: int) -> string {
-	return string(k.msg_buf[start:k.msg_len])
+	return string(k._impl.msg_buf[start:k._impl.msg_len])
+}
+
+@(private = "file")
+msg_scope :: proc(k: ^Keymap, scope: Scope) {
+	if name, ok := scope_find(k, scope); ok {
+		msg_str(k, name)
+	} else {
+		msg_str(k, "#")
+		msg_int(k, int(scope))
+	}
 }
 
 @(private = "file")
@@ -470,25 +626,56 @@ msg_origin :: proc(k: ^Keymap, source: Source, layer: string, entry_idx: int, lo
 }
 
 @(private = "file")
-fmt_dup_command :: proc(k: ^Keymap, id: Command, name: string) -> string {
+fmt_dup_id :: proc(k: ^Keymap, kind_label: string, id: u32, name: string, type_name: string) -> string {
 	s := msg_begin(k)
-	msg_str(k, "keymap: command id ")
+	msg_str(k, "keymap: ")
+	msg_str(k, kind_label)
+	msg_str(k, " id ")
 	msg_int(k, int(id))
 	if len(name) > 0 {
 		msg_str(k, " (\"")
 		msg_str(k, name)
 		msg_str(k, "\")")
 	}
-	msg_str(k, " registered twice; use unique Command ids")
+	msg_str(k, " registered twice; use unique ")
+	msg_str(k, type_name)
+	msg_str(k, " ids")
 	return msg_end(k, s)
 }
 
 @(private = "file")
-fmt_cmd_capacity :: proc(k: ^Keymap) -> string {
+fmt_bad_name :: proc(k: ^Keymap, kind_label: string, name: string) -> string {
+	s := msg_begin(k)
+	msg_str(k, "keymap: ")
+	msg_str(k, kind_label)
+	msg_str(k, " name \"")
+	msg_str(k, name)
+	msg_str(k, "\" is invalid; use non-empty [a-z0-9_.]")
+	return msg_end(k, s)
+}
+
+@(private = "file")
+fmt_dup_name :: proc(k: ^Keymap, kind_label: string, name: string) -> string {
+	s := msg_begin(k)
+	msg_str(k, "keymap: ")
+	msg_str(k, kind_label)
+	msg_str(k, " name \"")
+	msg_str(k, name)
+	msg_str(k, "\" registered twice; use unique ")
+	msg_str(k, kind_label)
+	msg_str(k, " names")
+	return msg_end(k, s)
+}
+
+@(private = "file")
+fmt_reg_capacity :: proc(k: ^Keymap, plural_label: string, cap_val: int, cfg_field: string) -> string {
 	s := msg_begin(k)
 	msg_str(k, "keymap: more than ")
-	msg_int(k, len(k.commands))
-	msg_str(k, " commands; raise Config.max_commands")
+	msg_int(k, cap_val)
+	msg_str(k, " ")
+	msg_str(k, plural_label)
+	msg_str(k, "; raise ")
+	msg_str(k, cfg_field)
 	return msg_end(k, s)
 }
 
@@ -562,6 +749,16 @@ fmt_unknown_command :: proc(k: ^Keymap, id: Command, source: Source, layer: stri
 }
 
 @(private = "file")
+fmt_unknown_scope :: proc(k: ^Keymap, id: Scope, source: Source, layer: string, entry_idx: int, loc: runtime.Source_Code_Location) -> string {
+	s := msg_begin(k)
+	msg_str(k, "keymap: scope #")
+	msg_int(k, int(id))
+	msg_origin(k, source, layer, entry_idx, loc)
+	msg_str(k, " is not registered; call scope_register before keymap_build")
+	return msg_end(k, s)
+}
+
+@(private = "file")
 fmt_printable :: proc(k: ^Keymap, ch: Chord, platform: Platform, scope: Scope, source: Source, layer: string, entry_idx: int, loc: runtime.Source_Code_Location) -> string {
 	tmp: [64]u8
 	label := chord_format(ch, platform, tmp[:])
@@ -569,7 +766,7 @@ fmt_printable :: proc(k: ^Keymap, ch: Chord, platform: Platform, scope: Scope, s
 	msg_str(k, "keymap: ")
 	msg_str(k, label)
 	msg_str(k, " in scope ")
-	msg_int(k, int(scope))
+	msg_scope(k, scope)
 	msg_origin(k, source, layer, entry_idx, loc)
 	msg_str(k, " types text; bind a chord with Ctrl, Alt or Super instead")
 	return msg_end(k, s)
@@ -633,7 +830,7 @@ fmt_duplicate :: proc(
 	msg_str(k, "keymap: ")
 	msg_str(k, label)
 	msg_str(k, " bound twice in scope ")
-	msg_int(k, int(scope))
+	msg_scope(k, scope)
 	msg_str(k, ", first")
 	msg_origin(k, source, prev_layer, prev_idx, prev_loc)
 	msg_str(k, ", again")
@@ -668,7 +865,7 @@ fmt_prefix :: proc(
 	msg_str(k, l2)
 	msg_origin(k, source, long_layer, long_idx, long_loc)
 	msg_str(k, " in scope ")
-	msg_int(k, int(scope))
+	msg_scope(k, scope)
 	msg_str(k, "; rebind one")
 	return msg_end(k, s)
 }

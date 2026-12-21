@@ -11,7 +11,9 @@ MAX_SEQ :: 4
 // import vendor:sdl3.
 Key :: distinct u32
 
+@(private)
 K_EXTENDED_MASK :: u32(1 << 29)
+@(private)
 K_SCANCODE_MASK :: u32(1 << 30)
 
 K_UNKNOWN       :: Key(0x00000000)
@@ -228,6 +230,7 @@ Layer :: struct {
 	bindings: []Binding_Spec,
 }
 
+@(private)
 Binding :: struct {
 	seq:     Sequence,
 	kind:    Target_Kind,
@@ -274,6 +277,9 @@ Problem_Code :: enum u8 {
 	Prefix,
 	Too_Long,
 	Unknown_Command,
+	Unknown_Scope,
+	Bad_Name,
+	Duplicate_Name,
 	Capacity,
 	Parse,
 	Reserved,
@@ -311,6 +317,7 @@ Parse_Error :: struct {
 
 Config :: struct {
 	max_commands:      int,
+	max_scopes:        int,
 	max_bindings:      int,
 	max_problems:      int,
 	message_buf_bytes: int,
@@ -318,6 +325,7 @@ Config :: struct {
 
 DEFAULT_CONFIG :: Config {
 	max_commands      = 256,
+	max_scopes        = 64,
 	max_bindings      = 1024,
 	max_problems      = 256,
 	message_buf_bytes = 32 * 1024,
@@ -330,16 +338,28 @@ Command_Entry :: struct {
 }
 
 @(private)
+Scope_Entry :: struct {
+	id:   Scope,
+	name: string,
+}
+
+@(private)
 Reg_Error_Kind :: enum u8 {
-	Zero_Id,
-	Duplicate_Id,
-	Capacity,
+	Cmd_Zero_Id,
+	Cmd_Duplicate_Id,
+	Cmd_Bad_Name,
+	Cmd_Duplicate_Name,
+	Cmd_Capacity,
+	Scope_Duplicate_Id,
+	Scope_Bad_Name,
+	Scope_Duplicate_Name,
+	Scope_Capacity,
 }
 
 @(private)
 Reg_Error :: struct {
 	kind: Reg_Error_Kind,
-	id:   Command,
+	id:   u32,
 	name: string,
 }
 
@@ -358,10 +378,13 @@ Staged_Meta :: struct {
 	loc:         runtime.Source_Code_Location,
 }
 
-Keymap :: struct {
+@(private)
+Keymap_Impl :: struct {
 	allocator:       runtime.Allocator,
 	commands:        []Command_Entry,
 	command_count:   int,
+	scopes:          []Scope_Entry,
+	scope_count:     int,
 	reg_errors:      []Reg_Error,
 	reg_error_count: int,
 	bindings:        []Binding,
@@ -373,6 +396,14 @@ Keymap :: struct {
 	problem_count:   int,
 	msg_buf:         []u8,
 	msg_len:         int,
+	ready:           bool,
+}
+
+// Keymap holds the compiled, indexed keymap and its pre-allocated buffers.
+// _impl is internal and not part of the public contract; interact with Keymap
+// only through the package's public procedures.
+Keymap :: struct {
+	_impl: Keymap_Impl,
 }
 
 key_is_modifier :: proc "contextless" (k: Key) -> bool {
@@ -396,6 +427,7 @@ key_is_graphic :: proc "contextless" (k: Key) -> bool {
 	return true
 }
 
+@(private)
 sequence_equal :: proc "contextless" (a, b: Sequence) -> bool {
 	if a.len != b.len do return false
 	for i in 0 ..< int(a.len) {
@@ -404,6 +436,7 @@ sequence_equal :: proc "contextless" (a, b: Sequence) -> bool {
 	return true
 }
 
+@(private)
 sequence_is_prefix :: proc "contextless" (prefix, full: Sequence) -> bool {
 	if prefix.len > full.len do return false
 	for i in 0 ..< int(prefix.len) {
@@ -412,6 +445,7 @@ sequence_is_prefix :: proc "contextless" (prefix, full: Sequence) -> bool {
 	return true
 }
 
+@(private)
 sequence_is_proper_prefix :: proc "contextless" (prefix, full: Sequence) -> bool {
 	return prefix.len < full.len && sequence_is_prefix(prefix, full)
 }

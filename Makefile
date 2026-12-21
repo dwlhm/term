@@ -399,6 +399,7 @@ test-gui:
 
 # packages/keymap: layered keymap validation, deterministic resolver, and law checks.
 test-keymap:
+	$(ODIN) test packages/keymap $(CHECK_FLAGS) $(TEST_FLAGS)
 	$(ODIN) test packages/keymap/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
 test-keymap-mutants:

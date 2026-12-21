@@ -33,13 +33,15 @@ COMPILE_ERROR_RE = re.compile(r"\.(odin)\(\d+:\d+\)\s+(Syntax |Type |)Error:")
 
 
 def run_odin_test(mutant: str, tmpdir: str) -> tuple[int, str]:
+    out_bin = os.path.join(tmpdir, f"keymap-{mutant}")
     cmd = [
         "odin",
         "test",
-        "packages/keymap/tests",
+        "packages/keymap",
         "-strict-style",
         "-define:ODIN_TEST_THREADS=1",
         f"-define:KEYMAP_MUTANT={mutant}",
+        f"-out:{out_bin}",
     ]
     env = os.environ.copy()
     env["TMPDIR"] = tmpdir

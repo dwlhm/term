@@ -139,20 +139,6 @@ focus_set :: proc "contextless" (ui: ^Ui, n: u32) {
 // Internals
 
 @(private)
-keymap_has_errors :: proc "contextless" (km: ^keymap.Keymap) -> bool {
-	if km.reg_error_count > 0 do return true
-	return problems_have_errors(km.problems[:km.problem_count])
-}
-
-@(private)
-problems_have_errors :: proc "contextless" (problems: []keymap.Problem) -> bool {
-	for p in problems {
-		if p.severity == .Error do return true
-	}
-	return false
-}
-
-@(private)
 keys_held_add :: proc "contextless" (ui: ^Ui, key: keymap.Key) {
 	if key == keymap.K_UNKNOWN do return
 	for i in 0 ..< ui.keys_held_count {

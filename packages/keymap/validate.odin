@@ -6,6 +6,7 @@ package keymap
 //   - Mac:           also mods subset of {Shift, Alt} (Option types characters)
 //   - Windows:       also {Ctrl, Alt} with optional Shift (AltGr)
 //   - Linux:         no extra rule (AltGr is SDL_KMOD_MODE, outside Mods)
+@(private)
 chord_is_printable :: proc "contextless" (c: Chord, platform: Platform) -> bool {
 	if !key_is_graphic(c.key) do return false
 	if c.mods <= {.Shift} do return true
@@ -22,6 +23,7 @@ chord_is_printable :: proc "contextless" (c: Chord, platform: Platform) -> bool 
 // chord_is_reserved reports whether c is an OS-reserved system shortcut on
 // platform (only warned on Default and App layers; User layers are never warned).
 // Every entry below is verified against its original platform specification.
+@(private)
 chord_is_reserved :: proc "contextless" (c: Chord, platform: Platform) -> (bool, string) {
 	switch platform {
 	case .Mac:
@@ -166,6 +168,7 @@ chord_is_reserved :: proc "contextless" (c: Chord, platform: Platform) -> (bool,
 
 // chord_is_layout_sensitive warns on punctuation characters whose positions
 // differ across keyboard layouts (Windows UX Guide: @ $ { } [ ] \ ~ | ^ ' < >).
+@(private)
 chord_is_layout_sensitive :: proc "contextless" (c: Chord) -> bool {
 	switch c.key {
 	case K_AT, K_DOLLAR, K_LEFTBRACE, K_RIGHTBRACE,
@@ -178,6 +181,7 @@ chord_is_layout_sensitive :: proc "contextless" (c: Chord) -> bool {
 
 // chord_is_alt_letter warns on Windows/Linux Alt+<letter> in Default/App layers
 // because Alt+<letter> collides with menu access keys.
+@(private)
 chord_is_alt_letter :: proc "contextless" (c: Chord, platform: Platform) -> bool {
 	if platform == .Mac do return false
 	if c.mods != {.Alt} do return false
