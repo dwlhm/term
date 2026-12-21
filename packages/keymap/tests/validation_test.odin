@@ -137,6 +137,35 @@ validation_all_problem_codes_and_diagnostics :: proc(t: ^testing.T) {
 		// Alt+F4 is NOT reserved on Mac.
 		p_mac := km.keymap_build(&k, .Mac, {{source = .App, name = "app", bindings = {{seq = "alt+f4", command = CMD_A, scope = km.ROOT}}}})
 		testing.expect_value(t, len(p_mac), 0)
+
+		// macOS app menu items (Cmd+H, Cmd+M, Cmd+Q) are NOT system-reserved;
+		// Spotlight (Cmd+Space) and App Switcher (Cmd+Tab) ARE system-reserved.
+		p_mac_app_menu := km.keymap_build(&k, .Mac, {
+			{
+				source = .App,
+				name = "app",
+				bindings = {
+					{seq = "cmd+h", command = CMD_A, scope = km.ROOT},
+					{seq = "cmd+m", command = CMD_B, scope = km.ROOT},
+					{seq = "cmd+q", command = CMD_A, scope = km.ROOT},
+				},
+			},
+		})
+		testing.expect_value(t, len(p_mac_app_menu), 0)
+
+		p_mac_sys := km.keymap_build(&k, .Mac, {
+			{
+				source = .App,
+				name = "app",
+				bindings = {
+					{seq = "cmd+space", command = CMD_A, scope = km.ROOT},
+					{seq = "cmd+tab", command = CMD_B, scope = km.ROOT},
+				},
+			},
+		})
+		testing.expect_value(t, len(p_mac_sys), 2)
+		testing.expect_value(t, p_mac_sys[0].code, km.Problem_Code.Reserved)
+		testing.expect_value(t, p_mac_sys[1].code, km.Problem_Code.Reserved)
 	}
 
 	// 5) Rejected build installs 0 bindings (clears any previous valid build).
@@ -147,6 +176,29 @@ validation_all_problem_codes_and_diagnostics :: proc(t: ^testing.T) {
 		path := [?]km.Scope{km.ROOT}
 		res := km.resolve(&k, &r, path[:], {key = km.K_F4, mods = {.Alt}, down = true})
 		testing.expect_value(t, res.kind, km.Result_Kind.Unhandled)
+	}
+}
+
+@(test)
+init_rejects_non_positive_config :: proc(t: ^testing.T) {
+	k: km.Keymap
+	base := km.DEFAULT_CONFIG
+
+	bad_configs := [?]km.Config {
+		{}, // all zeros
+		{max_commands = 0, max_bindings = base.max_bindings, max_problems = base.max_problems, message_buf_bytes = base.message_buf_bytes},
+		{max_commands = -1, max_bindings = base.max_bindings, max_problems = base.max_problems, message_buf_bytes = base.message_buf_bytes},
+		{max_commands = base.max_commands, max_bindings = 0, max_problems = base.max_problems, message_buf_bytes = base.message_buf_bytes},
+		{max_commands = base.max_commands, max_bindings = -5, max_problems = base.max_problems, message_buf_bytes = base.message_buf_bytes},
+		{max_commands = base.max_commands, max_bindings = base.max_bindings, max_problems = 0, message_buf_bytes = base.message_buf_bytes},
+		{max_commands = base.max_commands, max_bindings = base.max_bindings, max_problems = -1, message_buf_bytes = base.message_buf_bytes},
+		{max_commands = base.max_commands, max_bindings = base.max_bindings, max_problems = base.max_problems, message_buf_bytes = 0},
+		{max_commands = base.max_commands, max_bindings = base.max_bindings, max_problems = base.max_problems, message_buf_bytes = -16},
+	}
+
+	for cfg in bad_configs {
+		err := km.keymap_init(&k, cfg)
+		testing.expect_value(t, err, mem.Allocator_Error.Invalid_Argument)
 	}
 }
 

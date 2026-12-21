@@ -6,12 +6,12 @@ import "core:testing"
 @(test)
 parse_valid_chords_and_primary :: proc(t: ^testing.T) {
 	// Single named keys and modifiers.
-	seq, err := km.chord_parse("tab")
+	seq, err := km.chord_parse("tab", .Linux)
 	testing.expect_value(t, err.kind, km.Parse_Error_Kind.None)
 	testing.expect_value(t, seq.len, u8(1))
 	testing.expect_value(t, seq.chords[0], km.Chord{key = km.K_TAB, mods = {}})
 
-	seq, err = km.chord_parse("Shift+Ctrl+Z")
+	seq, err = km.chord_parse("Shift+Ctrl+Z", .Linux)
 	testing.expect_value(t, err.kind, km.Parse_Error_Kind.None)
 	testing.expect_value(t, seq.chords[0], km.Chord{key = km.K_Z, mods = {.Shift, .Ctrl}})
 
@@ -29,7 +29,7 @@ parse_valid_chords_and_primary :: proc(t: ^testing.T) {
 	testing.expect_value(t, seq_lin.chords[0], km.Chord{key = km.K_S, mods = {.Ctrl}})
 
 	// Multi-chord up to MAX_SEQ (4).
-	seq4, err4 := km.chord_parse("ctrl+k ctrl+s ctrl+a ctrl+b")
+	seq4, err4 := km.chord_parse("ctrl+k ctrl+s ctrl+a ctrl+b", .Linux)
 	testing.expect_value(t, err4.kind, km.Parse_Error_Kind.None)
 	testing.expect_value(t, seq4.len, u8(4))
 	testing.expect_value(t, seq4.chords[0].key, km.K_K)
@@ -38,36 +38,36 @@ parse_valid_chords_and_primary :: proc(t: ^testing.T) {
 	testing.expect_value(t, seq4.chords[3].key, km.K_B)
 
 	// Literal '+' key and function keys.
-	seq_plus, err_plus := km.chord_parse("ctrl++")
+	seq_plus, err_plus := km.chord_parse("ctrl++", .Linux)
 	testing.expect_value(t, err_plus.kind, km.Parse_Error_Kind.None)
 	testing.expect_value(t, seq_plus.chords[0], km.Chord{key = km.K_PLUS, mods = {.Ctrl}})
 
-	seq_f12, err_f12 := km.chord_parse("alt+f12")
+	seq_f12, err_f12 := km.chord_parse("alt+f12", .Linux)
 	testing.expect_value(t, err_f12.kind, km.Parse_Error_Kind.None)
 	testing.expect_value(t, seq_f12.chords[0], km.Chord{key = km.K_F12, mods = {.Alt}})
 
-	seq_f24, err_f24 := km.chord_parse("f24")
+	seq_f24, err_f24 := km.chord_parse("f24", .Linux)
 	testing.expect_value(t, err_f24.kind, km.Parse_Error_Kind.None)
 	testing.expect_value(t, seq_f24.chords[0], km.Chord{key = km.K_F24, mods = {}})
 }
 
 @(test)
 parse_error_cases :: proc(t: ^testing.T) {
-	_, err := km.chord_parse("")
+	_, err := km.chord_parse("", .Linux)
 	testing.expect_value(t, err.kind, km.Parse_Error_Kind.Empty)
 
-	_, err = km.chord_parse("   \t ")
+	_, err = km.chord_parse("   \t ", .Linux)
 	testing.expect_value(t, err.kind, km.Parse_Error_Kind.Empty)
 
-	_, err = km.chord_parse("ctrl+a ctrl+b ctrl+c ctrl+d ctrl+e")
+	_, err = km.chord_parse("ctrl+a ctrl+b ctrl+c ctrl+d ctrl+e", .Linux)
 	testing.expect_value(t, err.kind, km.Parse_Error_Kind.Too_Long)
 	testing.expect_value(t, err.chord_count, 5)
 
-	_, err = km.chord_parse("ctrl+shft+p")
+	_, err = km.chord_parse("ctrl+shft+p", .Linux)
 	testing.expect_value(t, err.kind, km.Parse_Error_Kind.Unknown_Modifier)
 	testing.expect_value(t, err.token, "shft")
 
-	_, err = km.chord_parse("ctrl+ctrl+p")
+	_, err = km.chord_parse("ctrl+ctrl+p", .Linux)
 	testing.expect_value(t, err.kind, km.Parse_Error_Kind.Duplicate_Modifier)
 
 	_, err = km.chord_parse("primary+ctrl+p", .Linux)
@@ -76,13 +76,13 @@ parse_error_cases :: proc(t: ^testing.T) {
 	_, err = km.chord_parse("primary+cmd+p", .Mac)
 	testing.expect_value(t, err.kind, km.Parse_Error_Kind.Duplicate_Modifier)
 
-	_, err = km.chord_parse("ctrl+")
+	_, err = km.chord_parse("ctrl+", .Linux)
 	testing.expect_value(t, err.kind, km.Parse_Error_Kind.Missing_Key)
 
-	_, err = km.chord_parse("ctrl")
+	_, err = km.chord_parse("ctrl", .Linux)
 	testing.expect_value(t, err.kind, km.Parse_Error_Kind.Modifier_As_Key)
 
-	_, err = km.chord_parse("ctrl+boguskey")
+	_, err = km.chord_parse("ctrl+boguskey", .Linux)
 	testing.expect_value(t, err.kind, km.Parse_Error_Kind.Unknown_Key)
 }
 
@@ -91,7 +91,7 @@ format_platform_modifier_order :: proc(t: ^testing.T) {
 	buf: [64]u8
 
 	// Mac: ⌃⌥⇧⌘ (HIG: Control, Option, Shift, Command)
-	seq_all, _ := km.chord_parse("super+shift+alt+ctrl+p")
+	seq_all, _ := km.chord_parse("super+shift+alt+ctrl+p", .Linux)
 	testing.expect_value(t, km.sequence_format(seq_all, .Mac, buf[:]), "⌃⌥⇧⌘P")
 	testing.expect_value(t, km.sequence_format(seq_all, .Windows, buf[:]), "Ctrl+Shift+Alt+Win+P")
 	testing.expect_value(t, km.sequence_format(seq_all, .Linux, buf[:]), "Shift+Ctrl+Alt+Super+P")

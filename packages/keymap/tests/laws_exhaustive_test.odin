@@ -565,24 +565,64 @@ law_l9_validation_brute_force :: proc(t: ^testing.T) {
 	// L9: build accepts K iff there are no Error-severity problems (printable,
 	// duplicate within scope+source, prefix within scope+source, unknown command,
 	// too long, capacity). Cross-source duplicates & prefixes are accepted.
+	// Tested directly through the real keymap_build path (Layer + Binding_Spec).
 	C1 :: km.Command(1)
 	C_UNREG :: km.Command(99)
 
 	k: km.Keymap
-	testing.expect_value(t, km.keymap_init(&k, {max_commands = 8, max_bindings = 16, max_problems = 32, message_buf_bytes = 4096}), nil)
+	testing.expect_value(t, km.keymap_init(&k, {max_commands = 8, max_bindings = 16, max_problems = 32, message_buf_bytes = 8192}), nil)
 	defer km.keymap_destroy(&k)
 	km.command_register(&k, C1, {name = "c1"})
 
-	chords := [?]km.Chord {
-		{key = km.K_A, mods = {.Ctrl}},      // non-printable
-		{key = km.K_B, mods = {.Ctrl}},      // non-printable
-		{key = km.K_A, mods = {.Shift}},     // printable everywhere
-		{key = km.K_A, mods = {.Alt}},       // printable on Mac only
-		{key = km.K_A, mods = {.Ctrl, .Alt}}, // printable on Windows only
+	Token :: struct {
+		text:  string,
+		chord: km.Chord,
+	}
+	tokens := [?]Token {
+		{"ctrl+a",     {key = km.K_A, mods = {.Ctrl}}},       // non-printable
+		{"ctrl+b",     {key = km.K_B, mods = {.Ctrl}}},       // non-printable
+		{"shift+a",    {key = km.K_A, mods = {.Shift}}},      // printable everywhere
+		{"alt+a",      {key = km.K_A, mods = {.Alt}}},        // printable on Mac only
+		{"ctrl+alt+a", {key = km.K_A, mods = {.Ctrl, .Alt}}}, // printable on Windows only
 	}
 	scopes := [2]km.Scope{km.ROOT, km.Scope(1)}
 	rng := Rng{state = 0x123456789abcdef0}
-	buf: [8]km.Binding
+
+	// Pre-baked 1-chord and 2-chord string table (zero allocations per iteration).
+	seq_strs: [len(tokens) + len(tokens) * len(tokens)]string
+	seq_vals: [len(tokens) + len(tokens) * len(tokens)]km.Sequence
+	seq_storage: [len(tokens) * len(tokens)][32]u8
+	s_count := 0
+	for tok in tokens {
+		seq_strs[s_count] = tok.text
+		seq_vals[s_count] = {chords = {0 = tok.chord}, len = 1}
+		s_count += 1
+	}
+	pair_idx := 0
+	for t1 in tokens {
+		for t2 in tokens {
+			p := 0
+			for b in transmute([]u8)t1.text { seq_storage[pair_idx][p] = b; p += 1 }
+			seq_storage[pair_idx][p] = ' '; p += 1
+			for b in transmute([]u8)t2.text { seq_storage[pair_idx][p] = b; p += 1 }
+			seq_strs[s_count] = string(seq_storage[pair_idx][:p])
+			seq_vals[s_count] = {chords = {0 = t1.chord, 1 = t2.chord}, len = 2}
+			s_count += 1
+			pair_idx += 1
+		}
+	}
+
+	Oracle_Entry :: struct {
+		seq:    km.Sequence,
+		kind:   km.Target_Kind,
+		cmd:    km.Command,
+		scope:  km.Scope,
+		source: km.Source,
+	}
+
+	oracle_buf: [8]Oracle_Entry
+	spec_buf: [8]km.Binding_Spec
+	layer_buf: [8]km.Layer
 
 	for case_idx in 0 ..< 2000 {
 		plat := km.Platform(case_idx % 3)
@@ -592,19 +632,17 @@ law_l9_validation_brute_force :: proc(t: ^testing.T) {
 			src := km.Source(rng_intn(&rng, 3))
 			kind := km.Target_Kind(rng_intn(&rng, 3))
 			cmd := C_UNREG if (kind != .Disable && rng_intn(&rng, 10) == 0) else (C1 if kind != .Disable else km.COMMAND_NONE)
-			seq: km.Sequence
-			seq.len = u8(1 + rng_intn(&rng, 2))
-			for ci in 0 ..< int(seq.len) {
-				seq.chords[ci] = chords[rng_intn(&rng, len(chords))]
-			}
-			buf[i] = {seq = seq, kind = kind, command = cmd, scope = sc, source = src}
+			si := rng_intn(&rng, s_count)
+			oracle_buf[i] = {seq = seq_vals[si], kind = kind, cmd = cmd, scope = sc, source = src}
+			spec_buf[i] = {seq = seq_strs[si], command = cmd, kind = kind, scope = sc}
+			layer_buf[i] = {source = src, name = "l9", bindings = spec_buf[i : i + 1]}
 		}
 
 		// Brute-force L9 oracle.
 		oracle_has_error := false
 		for i in 0 ..< n {
-			b := buf[i]
-			if (b.kind == .Run || b.kind == .Unbind) && b.command != C1 {
+			b := oracle_buf[i]
+			if (b.kind == .Run || b.kind == .Unbind) && b.cmd != C1 {
 				oracle_has_error = true
 			}
 			for ci in 0 ..< int(b.seq.len) {
@@ -613,7 +651,7 @@ law_l9_validation_brute_force :: proc(t: ^testing.T) {
 				}
 			}
 			for j in 0 ..< i {
-				a := buf[j]
+				a := oracle_buf[j]
 				if a.scope == b.scope && a.source == b.source {
 					if km.sequence_equal(a.seq, b.seq) || km.sequence_is_proper_prefix(a.seq, b.seq) || km.sequence_is_proper_prefix(b.seq, a.seq) {
 						oracle_has_error = true
@@ -622,7 +660,7 @@ law_l9_validation_brute_force :: proc(t: ^testing.T) {
 			}
 		}
 
-		probs := km.keymap_build_bindings(&k, plat, buf[:n])
+		probs := km.keymap_build(&k, plat, layer_buf[:n])
 		build_has_error := false
 		for p in probs {
 			if p.severity == .Error {
