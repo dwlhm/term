@@ -36,7 +36,7 @@ Nav :: struct {
 
 @(private = "file")
 nav_frame :: proc(ui: ^gui.Ui, s: ^Nav) {
-	gui.frame_begin(ui, 300, 100)
+	gui.frame_begin(ui, 300, 100, 0)
 	if w.row(ui, gap = 4) {
 		for label, i in s.labels {
 			s.resp[i] = w.button(ui, label, key = u64(i))
@@ -252,7 +252,7 @@ focus_set_moves_focus_from_code :: proc(t: ^testing.T) {
 	defer gui.destroy(&ui)
 	want_focus := true
 	frame :: proc(ui: ^gui.Ui, want_focus: ^bool) {
-		gui.frame_begin(ui, 300, 100)
+		gui.frame_begin(ui, 300, 100, 0)
 		if w.row(ui) {
 			w.button(ui, "A")
 			n := gui.node_open(ui, "field", {width = gui.px(20), height = gui.px(20)}, {flags = {.Hit, .Focusable}})
@@ -278,7 +278,7 @@ a_full_key_queue_reports :: proc(t: ^testing.T) {
 	s := Nav{labels = {"A"}}
 	run(&ui, &s)
 	for _ in 0 ..< gui.KEY_QUEUE + 3 do gui.input_key(&ui, keymap.K_ENTER, true, {}, repeat = true)
-	gui.frame_begin(&ui, 300, 100)
+	gui.frame_begin(&ui, 300, 100, 0)
 	errs := gui.errors(&ui)
 	gui.frame_end(&ui)
 	testing.expect(t, len(errs) > 0 && strings.contains(errs[0], "3 key events dropped"), "expected a dropped-keys report")

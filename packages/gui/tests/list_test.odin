@@ -24,7 +24,7 @@ list_ui :: proc(ui: ^gui.Ui) {
 // returns what the list built.
 @(private = "file")
 list_frame :: proc(ui: ^gui.Ui, count: int, width: f32 = 200, height: f32 = 100) -> (out: w.List) {
-	gui.frame_begin(ui, width, height)
+	gui.frame_begin(ui, width, height, 0)
 	if w.column(ui) {
 		if l, ok := w.list(ui, count, 10); ok {
 			out = l
@@ -154,7 +154,7 @@ nested_lists_scroll_the_innermost :: proc(t: ^testing.T) {
 	list_ui(&ui)
 	defer gui.destroy(&ui)
 	frame :: proc(ui: ^gui.Ui) -> (outer, inner: w.List) {
-		gui.frame_begin(ui, 200, 100)
+		gui.frame_begin(ui, 200, 100, 0)
 		if l, ok := w.list(ui, 100, 50); ok {
 			outer = l
 			for i in l.first ..< l.last {

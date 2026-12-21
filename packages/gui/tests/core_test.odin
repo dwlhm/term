@@ -38,7 +38,7 @@ Demo :: struct {
 
 @(private = "file")
 demo_frame :: proc(ui: ^gui.Ui, d: ^Demo) {
-	gui.frame_begin(ui, 200, 100)
+	gui.frame_begin(ui, 200, 100, 0)
 	if w.column(ui, gap = 4) {
 		w.text(ui, "Hello")
 		if .Clicked in w.button(ui, d.label) do d.clicked += 1
@@ -95,7 +95,7 @@ state_survives_a_label_change :: proc(t: ^testing.T) {
 	defer gui.destroy(&ui)
 	labels := [?]string{"Save", "Simpan", "Speichern"}
 	for label, i in labels {
-		gui.frame_begin(&ui, 200, 100)
+		gui.frame_begin(&ui, 200, 100, 0)
 		n := gui.node_open(&ui, "counter", {}, {}, label)
 		v := gui.state(&ui, n, int)
 		testing.expect_value(t, v^, i)
@@ -110,7 +110,7 @@ duplicate_id_names_both_call_sites :: proc(t: ^testing.T) {
 	ui: gui.Ui
 	test_ui(&ui)
 	defer gui.destroy(&ui)
-	gui.frame_begin(&ui, 200, 100)
+	gui.frame_begin(&ui, 200, 100, 0)
 	for _ in 0 ..< 2 do w.text(&ui, "same site, no key")
 	errs := gui.errors(&ui)
 	gui.frame_end(&ui)
@@ -125,7 +125,7 @@ duplicate_id_names_both_call_sites :: proc(t: ^testing.T) {
 		file_path = strings.repeat("/deep", 120, context.temp_allocator),
 		line      = 7,
 	}
-	gui.frame_begin(&ui, 200, 100)
+	gui.frame_begin(&ui, 200, 100, 0)
 	for _ in 0 ..< 2 {
 		gui.node_open(&ui, "dup", {}, {}, loc = long)
 		gui.node_close(&ui)
@@ -135,7 +135,7 @@ duplicate_id_names_both_call_sites :: proc(t: ^testing.T) {
 	testing.expect(t, len(errs) == 1 && strings.count(errs[0], "/deep:7") == 2, "both long call sites in the report")
 
 	// A key per item fixes it.
-	gui.frame_begin(&ui, 200, 100)
+	gui.frame_begin(&ui, 200, 100, 0)
 	for i in 0 ..< 2 do w.text(&ui, "keyed", key = u64(i))
 	testing.expect_value(t, len(gui.errors(&ui)), 0)
 	gui.frame_end(&ui)
@@ -143,7 +143,7 @@ duplicate_id_names_both_call_sites :: proc(t: ^testing.T) {
 
 @(private = "file")
 memo_frame :: proc(ui: ^gui.Ui, key: u64, width: f32, runs: ^int) {
-	gui.frame_begin(ui, width, 100)
+	gui.frame_begin(ui, width, 100, 0)
 	if w.column(ui) {
 		if gui.memo(ui, key) {
 			runs^ += 1
@@ -178,7 +178,7 @@ memo_copy_is_relaid_when_its_box_resizes :: proc(t: ^testing.T) {
 	defer gui.destroy(&ui)
 	runs := 0
 	frame :: proc(ui: ^gui.Ui, style: gui.Style, runs: ^int) {
-		gui.frame_begin(ui, 200, 100)
+		gui.frame_begin(ui, 200, 100, 0)
 		if gui.memo(ui, 7, style) {
 			runs^ += 1
 			w.text(ui, "x")
@@ -217,7 +217,7 @@ state_is_freed_after_ttl_builds_unseen :: proc(t: ^testing.T) {
 	test_ui(&ui)
 	defer gui.destroy(&ui)
 	build :: proc(ui: ^gui.Ui, show: bool) -> ^int {
-		gui.frame_begin(ui, 200, 100)
+		gui.frame_begin(ui, 200, 100, 0)
 		v: ^int
 		if show {
 			n := gui.node_open(ui, "keeper", {}, {})
@@ -239,7 +239,7 @@ a_full_frame_reports_and_keeps_going :: proc(t: ^testing.T) {
 	ui: gui.Ui
 	test_ui(&ui, max_nodes = 8)
 	defer gui.destroy(&ui)
-	gui.frame_begin(&ui, 200, 100)
+	gui.frame_begin(&ui, 200, 100, 0)
 	if w.column(&ui) {
 		for i in 0 ..< 20 do w.text(&ui, "t", key = u64(i))
 	}
@@ -276,7 +276,7 @@ steady_frames_allocate_nothing :: proc(t: ^testing.T) {
 	testing.expect_value(t, track.total_allocation_count, 0)
 }
 
-// The library may import only Odin's core and base packages, itself, and ../keymap.
+// The library may import only Odin's core and base packages, itself, ../keymap, and ../text/segment.
 @(test)
 imports_stay_inside_the_library :: proc(t: ^testing.T) {
 	root, _ := os.split_path(strings.trim_right(#directory, "/"))
@@ -284,6 +284,7 @@ imports_stay_inside_the_library :: proc(t: ^testing.T) {
 	pkgs_dir, _ := os.split_path(root)
 	pkgs_dir = strings.trim_right(pkgs_dir, "/")
 	keymap_dir := strings.concatenate({pkgs_dir, "/keymap"}, context.temp_allocator)
+	segment_dir := strings.concatenate({pkgs_dir, "/text/segment"}, context.temp_allocator)
 
 	files: [dynamic]string
 	files.allocator = context.temp_allocator
@@ -306,7 +307,8 @@ imports_stay_inside_the_library :: proc(t: ^testing.T) {
 				resolved := resolve_rel_path(file_dir, target, context.temp_allocator)
 				in_gui := resolved == root || (strings.has_prefix(resolved, root) && len(resolved) > len(root) && resolved[len(root)] == '/')
 				is_keymap := resolved == keymap_dir
-				ok = in_gui || is_keymap
+				is_segment := resolved == segment_dir
+				ok = in_gui || is_keymap || is_segment
 			}
 			testing.expectf(t, ok, "%s imports %q", path, target)
 		}

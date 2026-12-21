@@ -13,6 +13,7 @@ import "core:fmt"
 import "core:mem"
 import "core:time"
 import keymap "../keymap"
+import segment "../text/segment"
 
 Id :: distinct u64
 
@@ -56,6 +57,70 @@ Visual :: struct {
 // Text_Measure_Proc returns the size of one line of text.
 Text_Measure_Proc :: #type proc(user: rawptr, text: string, font_size: f32) -> [2]f32
 
+// Text_Carets_Proc fills out with the x position (in pixels from the start of
+// the line) of every UAX #29 grapheme cluster boundary of one line of text:
+// out[0] = 0, out[k] = x after the k-th grapheme, out[N] = total width.
+// Returns the number of boundaries written and ok = true; returns ok = false
+// when out is too small (overflow).
+Text_Carets_Proc :: #type proc(user: rawptr, text: string, font_size: f32, out: []f32) -> (count: int, ok: bool)
+
+// Text_Carets_Measure holds the Text_Measure_Proc and user pointer used by
+// text_carets_from_measure. Keep this struct alive for the lifetime of Ui.
+Text_Carets_Measure :: struct {
+	measure: Text_Measure_Proc,
+	user:    rawptr,
+}
+
+// text_carets_from_measure builds a Text_Carets_Proc and user pointer from an
+// app's Text_Measure_Proc using UAX #29 grapheme boundaries from
+// packages/text/segment. Because each grapheme is measured individually and
+// summed, this helper ignores kerning and ligatures across grapheme boundaries.
+text_carets_from_measure :: proc "contextless" (m: ^Text_Carets_Measure) -> (Text_Carets_Proc, rawptr) {
+	return text_carets_measure_proc, m
+}
+
+@(private)
+text_carets_measure_proc :: proc(user: rawptr, text: string, font_size: f32, out: []f32) -> (count: int, ok: bool) {
+	m := (^Text_Carets_Measure)(user)
+	if m == nil || m.measure == nil do return 0, false
+	if len(out) < 1 do return 0, false
+	out[0] = 0
+	count = 1
+	x: f32 = 0
+	pos := 0
+	for pos < len(text) {
+		next := segment.grapheme_next(text, pos)
+		if count >= len(out) do return count, false
+		x += m.measure(m.user, text[pos:next], font_size).x
+		out[count] = x
+		count += 1
+		pos = next
+	}
+	return count, true
+}
+
+// Clipboard_Get_Proc copies UTF-8 clipboard text into buf and returns the
+// number of bytes written and ok = true. Returns ok = false if clipboard text
+// is unavailable or does not fit in buf.
+Clipboard_Get_Proc :: #type proc(user: rawptr, buf: []u8) -> (n: int, ok: bool)
+
+// Clipboard_Set_Proc writes UTF-8 text to the system clipboard.
+Clipboard_Set_Proc :: #type proc(user: rawptr, text: string) -> bool
+
+// DEFAULT_CARET_BLINK_INTERVAL is the default half-period (time between caret
+// visibility toggles) used on all platforms when Config.caret_blink_interval
+// is not overridden: 600 ms, derived from GTK4 gtk/gtksettings.c (commit
+// 1e40065f6810, lines 362-364), where gtk-cursor-blink-time defaults to
+// 1200 ms per full blink cycle (600 ms on / 600 ms off).
+//
+// Applications should pass the OS preference when available:
+//   - Windows: GetCaretBlinkTime() returns the half-period in ms directly
+//     (INFINITE means no blink -> pass 0).
+//   - Linux/GTK: gtk-cursor-blink-time / 2 (or 0 when gtk-cursor-blink is false).
+//   - macOS: no public API; NSTextInsertionPointBlinkPeriod is an undocumented
+//     user default (unverified; gui does not read it).
+DEFAULT_CARET_BLINK_INTERVAL :: 600 * time.Millisecond
+
 // Keymap_Error reports a keymap build or registration failure during gui.init.
 Keymap_Error :: enum u8 {
 	None,
@@ -69,24 +134,43 @@ Init_Error :: union #shared_nil {
 }
 
 Config :: struct {
-	max_nodes:    int,
-	max_states:   int,
-	state_ttl:    int, // builds a state survives unseen
-	text_bytes:   int, // text copied per frame
-	max_depth:    int,
-	measure_text: Text_Measure_Proc, // nil: an estimate until text/core lands
-	measure_user: rawptr,
+	max_nodes:            int,
+	max_states:           int,
+	state_ttl:            int, // builds a state survives unseen
+	text_bytes:           int, // text copied per frame
+	max_depth:            int,
+	measure_text:         Text_Measure_Proc, // nil: an estimate until text/core lands
+	measure_user:         rawptr,
+	// Required by editable text widgets; fills x of every grapheme boundary on a line.
+	text_carets:          Text_Carets_Proc,
+	text_carets_user:     rawptr,
+	max_text_carets:      int, // capacity of the per-frame caret x buffer
+	// Required by widgets that perform cut/copy/paste.
+	clipboard_get:        Clipboard_Get_Proc,
+	clipboard_set:        Clipboard_Set_Proc,
+	clipboard_user:       rawptr,
+	clipboard_buf_bytes:  int, // scratch buffer for clipboard_get
+	// Half-period between caret blink toggles (0 = no blink). See DEFAULT_CARET_BLINK_INTERVAL.
+	caret_blink_interval: time.Duration,
+	// Fixed pool for widget state larger than STATE_BYTES (e.g. text undo history).
+	extra_state_slots:    int,
+	extra_state_bytes:    int,
 	// Optional app-owned keymap built with gui's layers included. When nil,
 	// gui.init builds its own keymap from gui's Default layers only.
-	keymap:       ^keymap.Keymap,
+	keymap:               ^keymap.Keymap,
 }
 
 DEFAULT_CONFIG :: Config {
-	max_nodes  = 4096,
-	max_states = 8192,
-	state_ttl  = 120,
-	text_bytes = 64 * 1024,
-	max_depth  = 128,
+	max_nodes            = 4096,
+	max_states           = 8192,
+	state_ttl            = 120,
+	text_bytes           = 64 * 1024,
+	max_depth            = 128,
+	max_text_carets      = 1024,
+	clipboard_buf_bytes  = 16 * 1024,
+	caret_blink_interval = DEFAULT_CARET_BLINK_INTERVAL,
+	extra_state_slots    = 16,
+	extra_state_bytes    = 8 * 1024,
 }
 
 Response_Flag :: enum u8 {
@@ -95,6 +179,7 @@ Response_Flag :: enum u8 {
 	Clicked,
 	Focused,
 	Focus_Visible, // focused, and focus came from the keyboard
+	Changed, // widget's app-owned value changed this frame
 }
 Response :: bit_set[Response_Flag;u8]
 
@@ -183,6 +268,7 @@ Ui :: struct {
 	mouse_down:     bool,
 	mouse_pressed:  bool,
 	mouse_released: bool,
+	mouse_clicks:   u8,
 	scroll:         [2]f32, // wheel delta since the last frame
 	scroll_target:  Id, // innermost scroll container under the pointer
 	hot, active:    Id,
@@ -191,6 +277,16 @@ Ui :: struct {
 	focus_built:    Id, // focus as the build began, to see changes during it
 	cursor:         Cursor,
 	dirty:          bool,
+	now:            time.Duration,
+	blink_requested: bool,
+	ime_rect:       Layout_Rect,
+	has_ime_rect:   bool,
+
+	// Pre-allocated scratch buffers and extra state pool.
+	text_carets_buf: []f32,
+	clipboard_buf:   []u8,
+	extra_pool:      []u8,
+	extra_used:      []bool,
 
 	// Keymap and resolver (one per Ui).
 	km:               ^keymap.Keymap,
@@ -203,19 +299,27 @@ Ui :: struct {
 	resolver_path_len: int,
 	scopes_dropped:   int,
 	last_key_status:  keymap.Result,
-	ime_preedit:      bool,
+	preedit_buf:      [PREEDIT_BYTES]u8,
+	preedit_len:      int,
+	preedit_caret:    int,
+	preedit_overflow: bool,
 
-	// Keys, fed by input_key; resolved into per-node event spans each frame.
-	keys:              [KEY_QUEUE]keymap.Key_Event,
-	key_count:         int,
-	key_batch:         int,
-	keys_dropped:      int,
-	keys_held:         [MAX_KEYS_HELD]keymap.Key,
-	keys_held_count:   int,
-	keys_held_dropped: int,
-	node_ev_buf:       [KEY_QUEUE]Node_Event,
-	node_ev_count:     int,
-	node_ev_spans:     [KEY_QUEUE]Node_Event_Span,
+	// Keys and text input, fed by input_key / input_text; resolved into per-node event spans each frame.
+	keys:               [KEY_QUEUE]Input_Item,
+	key_count:          int,
+	key_batch:          int,
+	keys_dropped:       int,
+	input_text_buf:     [INPUT_TEXT_BYTES]u8,
+	input_text_len:     int,
+	frame_text_buf:     [INPUT_TEXT_BYTES]u8,
+	frame_text_len:     int,
+	text_input_dropped: int,
+	keys_held:          [MAX_KEYS_HELD]keymap.Key,
+	keys_held_count:    int,
+	keys_held_dropped:  int,
+	node_ev_buf:        [KEY_QUEUE]Node_Event,
+	node_ev_count:      int,
+	node_ev_spans:      [KEY_QUEUE]Node_Event_Span,
 	node_ev_span_count: int,
 
 	// Results of the last frame_end.
@@ -271,6 +375,16 @@ init :: proc(ui: ^Ui, cfg := DEFAULT_CONFIG, allocator := context.allocator) -> 
 		f.tree.cache_ref = f.slot
 	}
 	ui.stack = make([]u32, cfg.max_depth, allocator) or_return
+	if cfg.max_text_carets > 0 {
+		ui.text_carets_buf = make([]f32, cfg.max_text_carets, allocator) or_return
+	}
+	if cfg.clipboard_buf_bytes > 0 {
+		ui.clipboard_buf = make([]u8, cfg.clipboard_buf_bytes, allocator) or_return
+	}
+	if cfg.extra_state_slots > 0 && cfg.extra_state_bytes > 0 {
+		ui.extra_pool = make([]u8, cfg.extra_state_slots * cfg.extra_state_bytes, allocator) or_return
+		ui.extra_used = make([]bool, cfg.extra_state_slots, allocator) or_return
+	}
 	if cfg.keymap != nil {
 		ui.km = cfg.keymap
 	} else {
@@ -326,6 +440,10 @@ destroy :: proc(ui: ^Ui) {
 		delete(f.cmds, a)
 	}
 	delete(ui.stack, a)
+	delete(ui.text_carets_buf, a)
+	delete(ui.clipboard_buf, a)
+	delete(ui.extra_pool, a)
+	delete(ui.extra_used, a)
 	delete(ui.states, a)
 	delete(ui.layout_cache, a)
 	ui^ = {}
@@ -338,10 +456,14 @@ wants_frame :: proc "contextless" (ui: ^Ui) -> bool {return ui.dirty}
 // invalidate asks for a frame, e.g. after app state changed off-input.
 invalidate :: proc "contextless" (ui: ^Ui) {ui.dirty = true}
 
-frame_begin :: proc(ui: ^Ui, width, height: f32, loc := #caller_location) {
+frame_begin :: proc(ui: ^Ui, width, height: f32, now: time.Duration, loc := #caller_location) {
 	ui.build += 1
 	ui.cur = int(ui.build & 1)
 	ui.width, ui.height = width, height
+	ui.now = now
+	ui.blink_requested = false
+	ui.has_ime_rect = false
+	ui.ime_rect = {}
 	ui.error_count = 0
 
 	prev := &ui.frames[1 - ui.cur]
@@ -357,6 +479,14 @@ frame_begin :: proc(ui: ^Ui, width, height: f32, loc := #caller_location) {
 	if ui.keys_dropped > 0 {
 		report(ui, "gui: %d key events dropped: over %d arrived between frames; build a frame whenever wants_frame is true", ui.keys_dropped, KEY_QUEUE)
 		ui.keys_dropped = 0
+	}
+	if ui.text_input_dropped > 0 {
+		report(ui, "gui: %d text input events dropped: queue or %d-byte text input buffer full", ui.text_input_dropped, INPUT_TEXT_BYTES)
+		ui.text_input_dropped = 0
+	}
+	if ui.preedit_overflow {
+		report(ui, "gui: IME preedit exceeded %d bytes and was truncated", PREEDIT_BYTES)
+		ui.preedit_overflow = false
 	}
 	key_batch_take(ui, prev)
 	if ui.keys_held_dropped > 0 {
@@ -418,13 +548,14 @@ frame_end :: proc(ui: ^Ui) {
 	if ui.mouse_released do ui.active = 0
 	ui.mouse_pressed = false
 	ui.mouse_released = false
+	ui.mouse_clicks = 0
 	ui.scroll = {}
 	state_sweep(ui)
 	focus_check(ui, f)
 	key_batch_drop(ui)
-	// A focus change during the build, or keys left for the next batch,
-	// need one more frame.
-	ui.dirty = resized || ui.focus != ui.focus_built || ui.key_count > 0
+	// A focus change during the build, keys left for the next batch, or a
+	// focused field blinking need one more frame.
+	ui.dirty = resized || ui.focus != ui.focus_built || ui.key_count > 0 || ui.blink_requested
 }
 
 // ---------------------------------------------------------------------------
@@ -610,11 +741,153 @@ input_mouse_move :: proc "contextless" (ui: ^Ui, x, y: f32) {
 	ui.dirty = true
 }
 
-input_mouse_button :: proc "contextless" (ui: ^Ui, down: bool) {
+input_mouse_button :: proc "contextless" (ui: ^Ui, down: bool, clicks: u8 = 1) {
 	if down == ui.mouse_down do return
 	ui.mouse_down = down
-	if down {ui.mouse_pressed = true} else {ui.mouse_released = true}
+	if down {
+		ui.mouse_pressed = true
+		ui.mouse_clicks = clicks
+	} else {
+		ui.mouse_released = true
+	}
 	ui.dirty = true
+}
+
+// ---------------------------------------------------------------------------
+// Widget helpers (public API for packages/gui/widgets and app widgets)
+
+frame_time :: proc "contextless" (ui: ^Ui) -> time.Duration {return ui.now}
+
+caret_blink_interval :: proc "contextless" (ui: ^Ui) -> time.Duration {return ui.cfg.caret_blink_interval}
+
+// request_blink_frame marks that a focused widget is actively blinking its
+// caret and needs frames as time advances.
+request_blink_frame :: proc "contextless" (ui: ^Ui) {ui.blink_requested = true}
+
+// set_text_input_rect records the focused text widget's caret rect (in window
+// pixels) so the app can pass it to SDL_SetTextInputArea.
+set_text_input_rect :: proc "contextless" (ui: ^Ui, r: Layout_Rect) {
+	ui.ime_rect = r
+	ui.has_ime_rect = true
+}
+
+// text_input_rect returns the caret rect reported by the focused text widget
+// during the last frame, if any.
+text_input_rect :: proc "contextless" (ui: ^Ui) -> (Layout_Rect, bool) {
+	return ui.ime_rect, ui.has_ime_rect
+}
+
+mouse_pos :: proc "contextless" (ui: ^Ui) -> [2]f32 {return ui.mouse}
+mouse_down :: proc "contextless" (ui: ^Ui) -> bool {return ui.mouse_down}
+mouse_pressed :: proc "contextless" (ui: ^Ui) -> bool {return ui.mouse_pressed}
+mouse_clicks :: proc "contextless" (ui: ^Ui) -> u8 {return ui.mouse_clicks}
+
+// node_active reports whether node n is the active pointer-capture target.
+node_active :: proc "contextless" (ui: ^Ui, n: u32) -> bool {
+	if n == NONE do return false
+	return ui.active == ui.frames[ui.cur].id[n] && ui.mouse_down
+}
+
+// node_keymap returns the active keymap for ui.
+node_keymap :: proc "contextless" (ui: ^Ui) -> ^keymap.Keymap {return ui.km}
+
+// text_carets invokes Config.text_carets into Ui's pre-allocated caret buffer.
+// A missing callback is a prescriptive contract error (stops in debug, reports
+// in release) with no fallback; buffer overflow is reported.
+text_carets :: proc(ui: ^Ui, text: string, font_size: f32, loc := #caller_location) -> (xs: []f32, ok: bool) {
+	if ui.cfg.text_carets == nil {
+		report_contract_error(
+			ui,
+			"gui: editable text at %s:%d requires Config.text_carets; set Config.text_carets (or use gui.text_carets_from_measure)",
+			loc.file_path,
+			loc.line,
+		)
+		return nil, false
+	}
+	if len(ui.text_carets_buf) == 0 {
+		report(ui, "gui: Config.max_text_carets is 0 at %s:%d; raise Config.max_text_carets", loc.file_path, loc.line)
+		return nil, false
+	}
+	count, fit := ui.cfg.text_carets(ui.cfg.text_carets_user, text, font_size, ui.text_carets_buf)
+	if !fit || count > len(ui.text_carets_buf) {
+		report(
+			ui,
+			"gui: text_carets overflow (%d boundaries > Config.max_text_carets %d) at %s:%d; raise Config.max_text_carets",
+			count,
+			len(ui.text_carets_buf),
+			loc.file_path,
+			loc.line,
+		)
+		return nil, false
+	}
+	return ui.text_carets_buf[:count], true
+}
+
+// clipboard_get reads UTF-8 text from Config.clipboard_get into Ui's
+// pre-allocated clipboard buffer. A missing callback is a prescriptive error.
+clipboard_get :: proc(ui: ^Ui, loc := #caller_location) -> (text: string, ok: bool) {
+	if ui.cfg.clipboard_get == nil {
+		report_contract_error(
+			ui,
+			"gui: paste at %s:%d requires Config.clipboard_get; set Config.clipboard_get in gui.init",
+			loc.file_path,
+			loc.line,
+		)
+		return "", false
+	}
+	if len(ui.clipboard_buf) == 0 {
+		report(ui, "gui: Config.clipboard_buf_bytes is 0 at %s:%d; raise Config.clipboard_buf_bytes", loc.file_path, loc.line)
+		return "", false
+	}
+	n, got := ui.cfg.clipboard_get(ui.cfg.clipboard_user, ui.clipboard_buf)
+	if !got || n < 0 || n > len(ui.clipboard_buf) {
+		if !got && n > len(ui.clipboard_buf) {
+			report(
+				ui,
+				"gui: clipboard text (%d bytes) exceeds Config.clipboard_buf_bytes (%d) at %s:%d; raise Config.clipboard_buf_bytes",
+				n,
+				len(ui.clipboard_buf),
+				loc.file_path,
+				loc.line,
+			)
+		}
+		return "", false
+	}
+	return string(ui.clipboard_buf[:n]), true
+}
+
+// clipboard_set writes UTF-8 text through Config.clipboard_set. A missing
+// callback is a prescriptive error.
+clipboard_set :: proc(ui: ^Ui, text: string, loc := #caller_location) -> bool {
+	if ui.cfg.clipboard_set == nil {
+		report_contract_error(
+			ui,
+			"gui: copy/cut at %s:%d requires Config.clipboard_set; set Config.clipboard_set in gui.init",
+			loc.file_path,
+			loc.line,
+		)
+		return false
+	}
+	return ui.cfg.clipboard_set(ui.cfg.clipboard_user, text)
+}
+
+// report_error records a non-fatal diagnostic message on ui for this frame.
+report_error :: proc(ui: ^Ui, format: string, args: ..any) {
+	report(ui, format, ..args)
+}
+
+// report_contract_error records a prescriptive misuse error and stops loudly
+// in debug builds (outside odin test).
+report_contract_error :: proc(ui: ^Ui, format: string, args: ..any) {
+	idx := ui.error_count
+	report(ui, format, ..args)
+	when ODIN_DEBUG && !ODIN_TEST {
+		if idx < ERROR_SLOTS {
+			e := &ui.errors[idx]
+			panic(string(e.buf[:e.len]))
+		}
+		panic("gui: contract error")
+	}
 }
 
 // input_scroll adds a wheel or touchpad movement in pixels; positive dy
@@ -809,7 +1082,7 @@ compute_damage :: proc(ui: ^Ui, f: ^Frame) {
 			s := slot_of(ui, prev, j)
 			if s != nil && s.seen == ui.build do continue
 			d = rect_union(d, abs_rect(prev, j))
-			if s != nil && s.data_type == nil do state_remove(ui, int(state_index(ui, s)))
+			if s != nil && s.data_type == nil && s.extra_slot == 0 do state_remove(ui, int(state_index(ui, s)))
 		}
 	}
 	ui.damage = d

@@ -20,6 +20,8 @@ import keymap "../keymap"
 KEY_QUEUE :: 64
 MAX_KEYS_HELD :: 16
 MAX_SCOPE_PATH :: 64
+INPUT_TEXT_BYTES :: 1024
+PREEDIT_BYTES :: 512
 
 FOCUS_NEXT :: keymap.Command(0x0101)
 FOCUS_PREV :: keymap.Command(0x0102)
@@ -36,13 +38,27 @@ commands_register :: proc(km: ^keymap.Keymap) {
 	keymap.command_register(km, FOCUS_PREV, {name = "focus.prev", repeat = true})
 }
 
-// Node_Event is one keyboard event delivered to a node this frame, in input
-// order: either a resolved keymap.Command (to the node owning the winning
-// scope) or a raw keymap.Key_Event (Unhandled or IME preedit, to the focused
-// node).
+// Text_Event is a UTF-8 text string delivered to the focused node from
+// input_text (SDL_EVENT_TEXT_INPUT).
+Text_Event :: struct {
+	text: string,
+}
+
+// Node_Event is one keyboard or text event delivered to a node this frame, in
+// input order: a resolved keymap.Command (to the node owning the winning
+// scope), a raw keymap.Key_Event (Unhandled or IME preedit, to the focused
+// node), or a Text_Event (to the focused node).
 Node_Event :: union {
 	keymap.Command,
 	keymap.Key_Event,
+	Text_Event,
+}
+
+@(private)
+Input_Item :: struct {
+	is_text: bool,
+	key:     keymap.Key_Event,
+	text:    Text_Ref,
 }
 
 @(private)
@@ -60,17 +76,58 @@ input_key :: proc "contextless" (ui: ^Ui, key: keymap.Key, down: bool, mods: key
 		ui.keys_dropped += 1
 		return
 	}
-	ui.keys[ui.key_count] = {key = key, mods = mods, down = down, repeat = repeat}
+	ui.keys[ui.key_count] = {key = {key = key, mods = mods, down = down, repeat = repeat}}
 	ui.key_count += 1
 }
 
-// input_ime_preedit records whether an IME composition preedit is non-empty.
-// While active is true, gui skips keymap.resolve and delivers key events raw
-// to the focused node (keymap spec L10).
-input_ime_preedit :: proc "contextless" (ui: ^Ui, active: bool) {
-	if active == ui.ime_preedit do return
-	ui.ime_preedit = active
+// input_text queues committed UTF-8 text (SDL_EVENT_TEXT_INPUT) in input order
+// with key events (keymap spec L7).
+input_text :: proc "contextless" (ui: ^Ui, s: string) {
+	if len(s) == 0 do return
 	ui.dirty = true
+	if ui.key_count >= KEY_QUEUE || ui.input_text_len + len(s) > INPUT_TEXT_BYTES {
+		ui.text_input_dropped += 1
+		return
+	}
+	off := ui.input_text_len
+	copy(ui.input_text_buf[off:], s)
+	ui.input_text_len += len(s)
+	ui.keys[ui.key_count] = {is_text = true, text = {u32(off), u32(len(s))}}
+	ui.key_count += 1
+}
+
+// input_preedit updates the active IME composition preedit text and caret byte
+// offset (SDL_EVENT_TEXT_EDITING). While text is non-empty, gui skips
+// keymap.resolve and delivers key events raw to the focused node (keymap spec
+// L10). Passing an empty string ends/cancels the composition.
+input_preedit :: proc "contextless" (ui: ^Ui, text: string, caret: int) {
+	n := len(text)
+	if n > PREEDIT_BYTES {
+		ui.preedit_overflow = true
+		n = PREEDIT_BYTES
+	}
+	c := clamp(caret, 0, n)
+	if n == ui.preedit_len && c == ui.preedit_caret {
+		same := true
+		for i in 0 ..< n {
+			if ui.preedit_buf[i] != text[i] {
+				same = false
+				break
+			}
+		}
+		if same do return
+	}
+	copy(ui.preedit_buf[:n], text[:n])
+	ui.preedit_len = n
+	ui.preedit_caret = c
+	ui.dirty = true
+}
+
+// preedit returns the active IME composition preedit text and caret byte
+// offset. Empty string means no active preedit.
+preedit :: proc "contextless" (ui: ^Ui) -> (text: string, caret: int) {
+	if ui.preedit_len == 0 do return "", 0
+	return string(ui.preedit_buf[:ui.preedit_len]), ui.preedit_caret
 }
 
 // node_events returns the commands and raw key events delivered to node n
@@ -268,6 +325,7 @@ scope_owner :: proc "contextless" (ui: ^Ui, scope: keymap.Scope) -> Id {
 key_batch_take :: proc "contextless" (ui: ^Ui, prev: ^Frame) {
 	ui.node_ev_count = 0
 	ui.node_ev_span_count = 0
+	ui.frame_text_len = 0
 	ui.key_batch = 0
 
 	scope_path_sync(ui, prev)
@@ -283,10 +341,27 @@ key_batch_take :: proc "contextless" (ui: ^Ui, prev: ^Frame) {
 
 	i := 0
 	batch: for ; i < ui.key_count; i += 1 {
-		e := ui.keys[i]
+		item := ui.keys[i]
+		if item.is_text {
+			if ui.focus != 0 {
+				t := item.text
+				off := ui.frame_text_len
+				copy(ui.frame_text_buf[off:], ui.input_text_buf[t.off:t.off + t.len])
+				ui.frame_text_len += int(t.len)
+				routed[routed_count] = {
+					target = ui.focus,
+					ev     = Text_Event{text = string(ui.frame_text_buf[off:off + int(t.len)])},
+				}
+				routed_count += 1
+				delivered = true
+			}
+			continue
+		}
+
+		e := item.key
 
 		// L10: while IME preedit is active, skip resolve and deliver raw to focused node.
-		if ui.ime_preedit {
+		if ui.preedit_len > 0 {
 			if e.down {keys_held_add(ui, e.key)} else {keys_held_remove(ui, e.key)}
 			if ui.focus != 0 {
 				routed[routed_count] = {target = ui.focus, ev = e}
@@ -361,13 +436,35 @@ key_batch_take :: proc "contextless" (ui: ^Ui, prev: ^Frame) {
 	}
 }
 
-// key_batch_drop removes the events the build has seen.
+// key_batch_drop removes the events the build has seen, compacting any
+// queued text bytes that belong to later batches.
 @(private)
 key_batch_drop :: proc "contextless" (ui: ^Ui) {
 	rest := ui.key_count - ui.key_batch
-	copy(ui.keys[:rest], ui.keys[ui.key_batch:ui.key_count])
+	if rest == 0 {
+		ui.key_count = 0
+		ui.key_batch = 0
+		ui.input_text_len = 0
+		return
+	}
+	// Compact remaining text bytes into the front of input_text_buf.
+	new_text_len := 0
+	for j in 0 ..< rest {
+		item := ui.keys[ui.key_batch + j]
+		if item.is_text {
+			off := int(item.text.off)
+			ln := int(item.text.len)
+			if new_text_len != off {
+				copy(ui.input_text_buf[new_text_len:], ui.input_text_buf[off:off + ln])
+			}
+			item.text.off = u32(new_text_len)
+			new_text_len += ln
+		}
+		ui.keys[j] = item
+	}
 	ui.key_count = rest
 	ui.key_batch = 0
+	ui.input_text_len = new_text_len
 }
 
 // focus_step moves focus to the next (or, back, the previous) Focusable node

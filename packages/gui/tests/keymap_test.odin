@@ -108,7 +108,7 @@ scope_precedence_and_root_user_override :: proc(t: ^testing.T) {
 		leaf_keys: int,
 	}
 	frame :: proc(ui: ^gui.Ui, c: ^Counts) {
-		gui.frame_begin(ui, 300, 100)
+		gui.frame_begin(ui, 300, 100, 0)
 		if gui.command_received(ui, 0, CMD_ROOT_USER) do c.root_user += 1
 		outer := gui.node_open(ui, "outer", {width = gui.px(200), height = gui.px(80)}, {}, scope = SCOPE_OUTER)
 		if gui.command_received(ui, outer, CMD_OUTER) do c.outer_cmd += 1
@@ -167,7 +167,7 @@ repeated_scope_lands_on_deepest_owner :: proc(t: ^testing.T) {
 
 	hits: [2]int
 	frame :: proc(ui: ^gui.Ui, hits: ^[2]int) {
-		gui.frame_begin(ui, 300, 100)
+		gui.frame_begin(ui, 300, 100, 0)
 		a := gui.node_open(ui, "outer_a", {width = gui.px(200), height = gui.px(80)}, {}, scope = SCOPE_OUTER)
 		if gui.command_received(ui, a, CMD_OUTER) do hits[0] += 1
 		b := gui.node_open(ui, "outer_b", {width = gui.px(100), height = gui.px(40)}, {flags = {.Hit, .Focusable}}, scope = SCOPE_OUTER)
@@ -208,7 +208,7 @@ unhandled_and_release_reach_focused_node_in_order :: proc(t: ^testing.T) {
 	recorded: [8]gui.Node_Event
 	rec_len := 0
 	frame :: proc(ui: ^gui.Ui, recorded: ^[8]gui.Node_Event, rec_len: ^int) {
-		gui.frame_begin(ui, 300, 100)
+		gui.frame_begin(ui, 300, 100, 0)
 		n := gui.node_open(ui, "editor", {width = gui.px(100), height = gui.px(40)}, {flags = {.Hit, .Focusable}}, scope = SCOPE_INNER)
 		for ev in gui.node_events(ui, n) {
 			if rec_len^ < len(recorded) {
@@ -265,7 +265,7 @@ two_chord_sequence_across_frames_and_focus_reset :: proc(t: ^testing.T) {
 	no_rep_hits := 0
 	show_b := true
 	frame :: proc(ui: ^gui.Ui, chord_hits, no_rep_hits: ^int, show_b: bool) {
-		gui.frame_begin(ui, 300, 100)
+		gui.frame_begin(ui, 300, 100, 0)
 		if gui.command_received(ui, 0, CMD_CHORD) do chord_hits^ += 1
 		if gui.command_received(ui, 0, CMD_NO_REPEAT) do no_rep_hits^ += 1
 		if w.row(ui, gap = 4) {
@@ -359,7 +359,7 @@ disable_swallows_key_and_reports_unbound_status :: proc(t: ^testing.T) {
 	root_cmds := 0
 	node_evs := 0
 	frame :: proc(ui: ^gui.Ui, root_cmds, node_evs: ^int) {
-		gui.frame_begin(ui, 300, 100)
+		gui.frame_begin(ui, 300, 100, 0)
 		if gui.command_received(ui, 0, CMD_OUTER) do root_cmds^ += 1
 		n := gui.node_open(ui, "box", {width = gui.px(40), height = gui.px(20)}, {flags = {.Hit, .Focusable}})
 		node_evs^ += len(gui.node_events(ui, n))
@@ -401,7 +401,7 @@ ime_preedit_skips_resolve_and_delivers_raw :: proc(t: ^testing.T) {
 	raw_ctrl_e := 0
 	a_focused := false
 	frame :: proc(ui: ^gui.Ui, root_cmds, raw_tabs, raw_ctrl_e: ^int, a_focused: ^bool) {
-		gui.frame_begin(ui, 300, 100)
+		gui.frame_begin(ui, 300, 100, 0)
 		if gui.command_received(ui, 0, CMD_OUTER) do root_cmds^ += 1
 		if w.row(ui) {
 			a := gui.node_open(ui, "a", {width = gui.px(40), height = gui.px(20)}, {flags = {.Hit, .Focusable}})
@@ -423,7 +423,7 @@ ime_preedit_skips_resolve_and_delivers_raw :: proc(t: ^testing.T) {
 	testing.expect(t, a_focused, "A is focused")
 
 	// Enable IME preedit: Tab and Ctrl+E must bypass resolve and reach A raw.
-	gui.input_ime_preedit(&ui, true)
+	gui.input_preedit(&ui, "ka", 2)
 	gui.input_key(&ui, keymap.K_TAB, true, {})
 	gui.input_key(&ui, keymap.K_E, true, {.Ctrl})
 	frame(&ui, &root_cmds, &raw_tabs, &raw_ctrl_e, &a_focused)
@@ -433,7 +433,7 @@ ime_preedit_skips_resolve_and_delivers_raw :: proc(t: ^testing.T) {
 	testing.expect_value(t, raw_ctrl_e, 1)
 
 	// End IME preedit: normal resolution resumes.
-	gui.input_ime_preedit(&ui, false)
+	gui.input_preedit(&ui, "", 0)
 	gui.input_key(&ui, keymap.K_E, true, {.Ctrl})
 	frame(&ui, &root_cmds, &raw_tabs, &raw_ctrl_e, &a_focused)
 	testing.expect_value(t, root_cmds, 1)
@@ -454,7 +454,7 @@ init_default_keymap_and_app_keymap_error_handling :: proc(t: ^testing.T) {
 		testing.expect_value(t, gui.init(&ui, cfg), nil)
 		defer gui.destroy(&ui)
 		frame :: proc(ui: ^gui.Ui) -> gui.Response {
-			gui.frame_begin(ui, 200, 100)
+			gui.frame_begin(ui, 200, 100, 0)
 			r := w.button(ui, "A")
 			gui.frame_end(ui)
 			return r
@@ -572,7 +572,7 @@ deep_scope_path_over_capacity_reports_instead_of_dropping_silently :: proc(t: ^t
 	// so 3 scopes must be reported as dropped.
 	depth :: gui.MAX_SCOPE_PATH + 2
 	frame :: proc(ui: ^gui.Ui) -> []string {
-		gui.frame_begin(ui, 200, 100)
+		gui.frame_begin(ui, 200, 100, 0)
 		errs := gui.errors(ui)
 		for i in 0 ..< depth {
 			flags: gui.Node_Flags = {.Hit, .Focusable} if i == depth - 1 else {}
@@ -599,7 +599,7 @@ held_keys_over_capacity_reports_instead_of_dropping_silently :: proc(t: ^testing
 	testing.expect_value(t, gui.init(&ui, cfg), nil)
 	defer gui.destroy(&ui)
 
-	gui.frame_begin(&ui, 200, 100)
+	gui.frame_begin(&ui, 200, 100, 0)
 	w.button(&ui, "A")
 	gui.frame_end(&ui)
 
@@ -607,7 +607,7 @@ held_keys_over_capacity_reports_instead_of_dropping_silently :: proc(t: ^testing
 	for i in 0 ..< gui.MAX_KEYS_HELD + 2 {
 		gui.input_key(&ui, keymap.Key(u32(keymap.K_A) + u32(i)), true, {})
 	}
-	gui.frame_begin(&ui, 200, 100)
+	gui.frame_begin(&ui, 200, 100, 0)
 	errs := gui.errors(&ui)
 	gui.frame_end(&ui)
 	testing.expect(t, len(errs) > 0 && strings.contains(errs[0], "2 held keys dropped"), "expected held-keys overflow report")
@@ -615,7 +615,7 @@ held_keys_over_capacity_reports_instead_of_dropping_silently :: proc(t: ^testing
 	// Release one held key; adding a new key now fits without error.
 	gui.input_key(&ui, keymap.K_A, false, {})
 	gui.input_key(&ui, keymap.K_Z, true, {})
-	gui.frame_begin(&ui, 200, 100)
+	gui.frame_begin(&ui, 200, 100, 0)
 	testing.expect_value(t, len(gui.errors(&ui)), 0)
 	testing.expect(t, gui.key_down(&ui, keymap.K_Z), "K_Z fits after releasing K_A")
 	testing.expect(t, !gui.key_down(&ui, keymap.K_A), "K_A released")
@@ -641,7 +641,7 @@ keymap_resolution_allocates_nothing_per_frame :: proc(t: ^testing.T) {
 	defer gui.destroy(&ui)
 
 	step :: proc(ui: ^gui.Ui) {
-		gui.frame_begin(ui, 300, 100)
+		gui.frame_begin(ui, 300, 100, 0)
 		_ = gui.command_received(ui, 0, CMD_CHORD)
 		n := gui.node_open(ui, "ed", {width = gui.px(80), height = gui.px(20)}, {flags = {.Hit, .Focusable}}, scope = SCOPE_INNER)
 		_ = gui.command_received(ui, n, CMD_INNER)

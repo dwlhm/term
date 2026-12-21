@@ -9,14 +9,15 @@ STATE_BYTES :: 64
 
 @(private)
 State_Slot :: struct {
-	id:        Id, // 0 = empty
-	seen:      u64, // last build that created a node with this id
-	prev_seen: u64, // the build before that
-	node:      [2]u32, // node index in frame buffer 0 / 1
-	memo_deps: u64,
-	has_memo:  bool,
-	data_type: typeid,
-	data:      [STATE_BYTES]u8 `align:"16"`,
+	id:         Id, // 0 = empty
+	seen:       u64, // last build that created a node with this id
+	prev_seen:  u64, // the build before that
+	node:       [2]u32, // node index in frame buffer 0 / 1
+	memo_deps:  u64,
+	has_memo:   bool,
+	extra_slot: u16, // 1-based index into ui.extra_pool, 0 = none
+	data_type:  typeid,
+	data:       [STATE_BYTES]u8 `align:"16"`,
 }
 
 @(private)
@@ -70,6 +71,9 @@ state_index :: #force_inline proc "contextless" (ui: ^Ui, s: ^State_Slot) -> u32
 state_remove :: proc "contextless" (ui: ^Ui, at: int) {
 	mask := len(ui.states) - 1
 	i := at
+	if es := ui.states[i].extra_slot; es != 0 && int(es) <= len(ui.extra_used) {
+		ui.extra_used[es - 1] = false
+	}
 	ui.states[i] = {}
 	ui.layout_cache[i].stamp = 0 // stale: no layout pass has stamp 0
 	ui.state_count -= 1
@@ -105,7 +109,8 @@ state_sweep :: proc "contextless" (ui: ^Ui) {
 }
 
 // state returns this frame's persistent T for the node n, zeroed the first
-// time or when T changes. T must fit STATE_BYTES; keep larger state yourself.
+// time or when T changes. T must fit STATE_BYTES; keep larger state in the
+// gui-owned fixed pool via state_extra.
 state :: proc(ui: ^Ui, n: u32, $T: typeid) -> ^T where size_of(T) <= STATE_BYTES {
 	if n == NONE do return nil
 	s := state_find(ui, ui.frames[ui.cur].id[n])
@@ -115,4 +120,34 @@ state :: proc(ui: ^Ui, n: u32, $T: typeid) -> ^T where size_of(T) <= STATE_BYTES
 		s.data_type = T
 	}
 	return (^T)(&s.data[0])
+}
+
+// state_extra returns a persistent fixed-size byte block from the gui-owned
+// pool for node n (zeroed on first acquisition, freed when n's state slot is
+// removed). Returns nil and reports an error if the pool is exhausted.
+state_extra :: proc(ui: ^Ui, n: u32, loc := #caller_location) -> []u8 {
+	if n == NONE do return nil
+	if ui.cfg.extra_state_bytes <= 0 || len(ui.extra_used) == 0 {
+		report(ui, "gui: extra state pool disabled at %s:%d; set Config.extra_state_slots and Config.extra_state_bytes", loc.file_path, loc.line)
+		return nil
+	}
+	s := state_find(ui, ui.frames[ui.cur].id[n])
+	if s == nil do return nil
+	if s.extra_slot != 0 {
+		idx := int(s.extra_slot - 1)
+		off := idx * ui.cfg.extra_state_bytes
+		return ui.extra_pool[off:off + ui.cfg.extra_state_bytes]
+	}
+	for used, idx in ui.extra_used {
+		if !used {
+			ui.extra_used[idx] = true
+			s.extra_slot = u16(idx + 1)
+			off := idx * ui.cfg.extra_state_bytes
+			blk := ui.extra_pool[off:off + ui.cfg.extra_state_bytes]
+			for &b in blk do b = 0
+			return blk
+		}
+	}
+	report(ui, "gui: extra state pool full (%d slots) at %s:%d; raise Config.extra_state_slots", len(ui.extra_used), loc.file_path, loc.line)
+	return nil
 }

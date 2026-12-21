@@ -56,7 +56,7 @@ row_deps :: proc(r: ^Row) -> u64 {
 }
 
 frame :: proc(ui: ^gui.Ui, app: ^App) {
-	gui.frame_begin(ui, 1200, 800)
+	gui.frame_begin(ui, 1200, 800, 0)
 	if w.column(ui) {
 		for &r in app.rows {
 			style := gui.Style{column_gap = gui.px(8)}
@@ -118,7 +118,7 @@ TABLE_H :: 1000
 ROW_H :: 20
 
 table_frame :: proc(ui: ^gui.Ui, tb: ^Table) {
-	gui.frame_begin(ui, TABLE_W, TABLE_H)
+	gui.frame_begin(ui, TABLE_W, TABLE_H, 0)
 	if w.column(ui) {
 		if l, ok := w.list(ui, len(tb.rows), ROW_H); ok {
 			for i in l.first ..< l.last {
