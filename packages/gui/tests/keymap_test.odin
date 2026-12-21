@@ -511,6 +511,70 @@ init_default_keymap_and_app_keymap_error_handling :: proc(t: ^testing.T) {
 		testing.expect_value(t, gui.init(&ui, cfg), nil)
 		gui.destroy(&ui)
 	}
+
+	// 4. An unbuilt or empty app keymap lacking gui's commands makes gui.init fail loudly.
+	{
+		empty_km: keymap.Keymap
+		ui: gui.Ui
+		cfg := gui.DEFAULT_CONFIG
+		cfg.max_nodes = 64
+		cfg.keymap = &empty_km
+		testing.expect_value(t, gui.init(&ui, cfg), gui.Keymap_Error.Missing_Gui_Commands)
+	}
+
+	// 5. A built app keymap that forgot gui.commands_register makes gui.init fail loudly.
+	{
+		km: keymap.Keymap
+		testing.expect_value(t, keymap.keymap_init(&km), mem.Allocator_Error.None)
+		defer keymap.keymap_destroy(&km)
+		keymap.command_register(&km, CMD_OUTER, {name = "test.outer"})
+		app_only := [?]keymap.Binding_Spec {
+			{seq = "ctrl+e", command = CMD_OUTER, scope = keymap.ROOT},
+		}
+		layers := [?]keymap.Layer {
+			{source = .App, name = "app", bindings = app_only[:]},
+		}
+		problems := keymap.keymap_build(&km, gui.PLATFORM, layers[:])
+		testing.expect_value(t, len(problems), 0)
+
+		ui: gui.Ui
+		cfg := gui.DEFAULT_CONFIG
+		cfg.max_nodes = 64
+		cfg.keymap = &km
+		testing.expect_value(t, gui.init(&ui, cfg), gui.Keymap_Error.Missing_Gui_Commands)
+	}
+}
+
+@(test)
+deep_scope_path_over_capacity_reports_instead_of_dropping_silently :: proc(t: ^testing.T) {
+	ui: gui.Ui
+	cfg := gui.DEFAULT_CONFIG
+	cfg.max_nodes = 256
+	cfg.max_depth = gui.MAX_SCOPE_PATH + 16
+	cfg.measure_text = km_measure
+	testing.expect_value(t, gui.init(&ui, cfg), nil)
+	defer gui.destroy(&ui)
+
+	// Nest MAX_SCOPE_PATH + 2 non-ROOT scopes; MAX_SCOPE_PATH - 1 fit alongside ROOT,
+	// so 3 scopes must be reported as dropped.
+	depth :: gui.MAX_SCOPE_PATH + 2
+	frame :: proc(ui: ^gui.Ui) -> []string {
+		gui.frame_begin(ui, 200, 100)
+		errs := gui.errors(ui)
+		for i in 0 ..< depth {
+			flags: gui.Node_Flags = {.Hit, .Focusable} if i == depth - 1 else {}
+			gui.node_open(ui, "s", {width = gui.px(40), height = gui.px(20)}, {flags = flags}, key = u64(i), scope = keymap.Scope(0x2000 + u32(i)))
+		}
+		for _ in 0 ..< depth do gui.node_close(ui)
+		gui.frame_end(ui)
+		return errs
+	}
+
+	_ = frame(&ui)
+	gui.input_key(&ui, keymap.K_TAB, true, {})
+	_ = frame(&ui) // Tab focuses the deepest node; next frame syncs its scope path
+	errs := frame(&ui)
+	testing.expect(t, len(errs) > 0 && strings.contains(errs[0], "3 scopes dropped"), "expected dropped-scopes report")
 }
 
 @(test)

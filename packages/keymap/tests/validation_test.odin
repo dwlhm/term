@@ -428,3 +428,23 @@ zero_allocations_after_init :: proc(t: ^testing.T) {
 
 	testing.expect_value(t, track.total_allocation_count, 0)
 }
+
+@(test)
+test_command_registered :: proc(t: ^testing.T) {
+	// Zero/uninitialized keymap safely reports false.
+	empty: km.Keymap
+	testing.expect(t, !km.command_registered(&empty, km.COMMAND_NONE), "COMMAND_NONE is never registered")
+	testing.expect(t, !km.command_registered(&empty, km.Command(1)), "uninitialized keymap has no commands")
+
+	k: km.Keymap
+	testing.expect_value(t, km.keymap_init(&k), mem.Allocator_Error.None)
+	defer km.keymap_destroy(&k)
+
+	CMD_A :: km.Command(10)
+	CMD_B :: km.Command(11)
+	testing.expect(t, !km.command_registered(&k, CMD_A), "not yet registered")
+	km.command_register(&k, CMD_A, {name = "a"})
+	testing.expect(t, km.command_registered(&k, CMD_A), "CMD_A registered")
+	testing.expect(t, !km.command_registered(&k, CMD_B), "CMD_B not registered")
+	testing.expect(t, !km.command_registered(&k, km.COMMAND_NONE), "COMMAND_NONE still false")
+}

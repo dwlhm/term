@@ -224,10 +224,13 @@ scope_path_sync :: proc "contextless" (ui: ^Ui, prev: ^Frame) {
 	if fi != NONE {
 		for cur := fi; cur != NONE; cur = prev.parent[cur] {
 			sc := prev.scope[cur]
-			if sc != keymap.ROOT && n < MAX_SCOPE_PATH {
+			if sc == keymap.ROOT do continue
+			if n < MAX_SCOPE_PATH {
 				scopes[n] = sc
 				owners[n] = prev.id[cur]
 				n += 1
+			} else {
+				ui.scopes_dropped += 1
 			}
 		}
 		// Reverse scopes[1:n] and owners[1:n] so P is top-down (outermost -> focused).

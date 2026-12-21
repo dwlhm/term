@@ -80,6 +80,12 @@ record_reg_error :: proc(k: ^Keymap, e: Reg_Error) {
 	}
 }
 
+// command_registered reports whether command id has been registered on k.
+command_registered :: proc "contextless" (k: ^Keymap, id: Command) -> bool {
+	_, ok := command_find(k, id)
+	return ok
+}
+
 @(private)
 command_find :: proc "contextless" (k: ^Keymap, id: Command) -> (Command_Info, bool) {
 	if id == COMMAND_NONE do return {}, false

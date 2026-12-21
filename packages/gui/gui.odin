@@ -56,10 +56,11 @@ Visual :: struct {
 // Text_Measure_Proc returns the size of one line of text.
 Text_Measure_Proc :: #type proc(user: rawptr, text: string, font_size: f32) -> [2]f32
 
-// Keymap_Error reports a keymap build failure during gui.init.
+// Keymap_Error reports a keymap build or registration failure during gui.init.
 Keymap_Error :: enum u8 {
 	None,
 	Build_Failed,
+	Missing_Gui_Commands,
 }
 
 Init_Error :: union #shared_nil {
@@ -200,6 +201,7 @@ Ui :: struct {
 	resolver_path:    [MAX_SCOPE_PATH]keymap.Scope,
 	resolver_owners:  [MAX_SCOPE_PATH]Id,
 	resolver_path_len: int,
+	scopes_dropped:   int,
 	last_key_status:  keymap.Result,
 	ime_preedit:      bool,
 
@@ -232,8 +234,11 @@ Ui :: struct {
 // When cfg.keymap is nil, init builds a default keymap with gui's own layers
 // only; any Error-severity problem in either keymap makes init fail.
 init :: proc(ui: ^Ui, cfg := DEFAULT_CONFIG, allocator := context.allocator) -> Init_Error {
-	if cfg.keymap != nil && keymap_has_errors(cfg.keymap) {
-		return Keymap_Error.Build_Failed
+	if cfg.keymap != nil {
+		if keymap_has_errors(cfg.keymap) do return Keymap_Error.Build_Failed
+		if !keymap.command_registered(cfg.keymap, FOCUS_NEXT) || !keymap.command_registered(cfg.keymap, FOCUS_PREV) {
+			return Keymap_Error.Missing_Gui_Commands
+		}
 	}
 	ui^ = {cfg = cfg, allocator = allocator, dirty = true}
 	ui.cfg.max_states = max(cfg.max_states, 2 * cfg.max_nodes)
@@ -356,6 +361,10 @@ frame_begin :: proc(ui: ^Ui, width, height: f32, loc := #caller_location) {
 	if ui.keys_held_dropped > 0 {
 		report(ui, "gui: %d held keys dropped: over %d keys held at once", ui.keys_held_dropped, MAX_KEYS_HELD)
 		ui.keys_held_dropped = 0
+	}
+	if ui.scopes_dropped > 0 {
+		report(ui, "gui: %d scopes dropped: focus path has over %d scopes", ui.scopes_dropped, MAX_SCOPE_PATH - 1)
+		ui.scopes_dropped = 0
 	}
 	ui.focus_built = ui.focus
 
