@@ -1,0 +1,19 @@
+[
+  {
+    "seq": "primary+k",
+    "kind": "disable",
+    "scope": "root"
+  },
+  {
+    "seq": "primary+w",
+    "kind": "unbind",
+    "command": "editor.close_tab",
+    "scope": "editor"
+  },
+  {
+    "seq": "primary+shift+s",
+    "kind": "run",
+    "command": "file.save",
+    "scope": "root"
+  }
+]

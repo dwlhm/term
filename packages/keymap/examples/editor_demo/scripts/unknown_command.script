@@ -1,0 +1,3 @@
+# Valid binding from user JSON still works after unknown command/scope entries are rejected
+key e mods=primary
+key j mods=primary

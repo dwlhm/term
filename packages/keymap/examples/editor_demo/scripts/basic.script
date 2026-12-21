@@ -1,0 +1,32 @@
+# Basic nested scopes, two-chord sequence, pending+focus reset, repeat, printable text, AltGr MODE drop
+menu
+
+# Nested scope precedence: editor beats pane on primary+w
+key w mods=primary
+
+# Two-chord sequence: primary+k primary+s
+key k mods=primary
+key s mods=primary
+
+# Pending then focus change resets resolver (L4)
+key k mods=primary
+focus root/pane
+key s mods=primary
+
+# In root/pane, primary+w triggers pane.close
+key w mods=primary
+
+# Back to editor: repeat on repeatable vs non-repeatable command (L8)
+focus root/pane/editor
+key left repeat=true
+key s mods=primary repeat=true
+
+# Key release never triggers a command (L8)
+key s mods=primary down=false
+
+# Printable keys go to text buffer (L5)
+key a text=a
+key a mods=shift text=A
+
+# AltGr-like MODE modifier is dropped by SDL3 mapping -> Unhandled, text '@' appended
+key q mods=MODE text=@

@@ -1,0 +1,21 @@
+menu [root/pane/editor]:
+  file.save: ⌘S
+  file.save_all: ⌘K ⌘S
+  pane.close: (unbound)
+  editor.close_tab: ⌘W
+  editor.move_left: ←
+  editor.undo: ⌘Z
+key w mods=primary -> Command(editor.close_tab, scope=editor)
+key k mods=primary -> Pending(⌘K)
+key s mods=primary -> Command(file.save_all, scope=root)
+key k mods=primary -> Pending(⌘K)
+focus root/pane (pending_cleared=true)
+key s mods=primary -> Unhandled
+key w mods=primary -> Command(pane.close, scope=pane)
+focus root/pane/editor (pending_cleared=false)
+key left mods=none -> Command(editor.move_left, scope=editor)
+key s mods=primary -> Ignored_Repeat
+key s mods=primary -> Unhandled
+key a mods=none -> Unhandled text="a" buf="a"
+key a mods=shift -> Unhandled text="A" buf="aA"
+key q mods=MODE -> Unhandled text="@" buf="aA@"

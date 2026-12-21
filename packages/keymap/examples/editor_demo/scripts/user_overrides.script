@@ -1,0 +1,12 @@
+# User JSON overrides: Disable of prefix, Unbind of one of two commands on same chord, Run rebind
+menu
+
+# Disable of prefix primary+k swallows it as Unbound (no Pending)
+key k mods=primary
+key s mods=primary
+
+# Unbind of editor.close_tab on primary+w lets pane.close survive in root/pane/editor
+key w mods=primary
+
+# User rebind of file.save on primary+shift+s in root
+key s mods=primary+shift

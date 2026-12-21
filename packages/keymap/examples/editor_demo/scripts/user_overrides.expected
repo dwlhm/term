@@ -1,0 +1,11 @@
+menu [root/pane/editor]:
+  file.save: Shift+Ctrl+S
+  file.save_all: (unbound)
+  pane.close: Ctrl+W
+  editor.close_tab: (unbound)
+  editor.move_left: Left
+  editor.undo: Ctrl+Z
+key k mods=primary -> Unbound
+key s mods=primary -> Command(file.save, scope=editor)
+key w mods=primary -> Command(pane.close, scope=pane)
+key s mods=primary+shift -> Command(file.save, scope=root)

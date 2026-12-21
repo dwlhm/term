@@ -1,0 +1,4 @@
+user_json_error: user entry #0: unknown command "editor.nonexistent"
+user_json_error: user entry #1: unknown scope "bogus_scope"
+key e mods=primary -> Unhandled
+key j mods=primary -> Command(editor.undo, scope=editor)

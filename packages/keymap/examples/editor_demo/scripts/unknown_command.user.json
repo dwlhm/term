@@ -1,0 +1,20 @@
+[
+  {
+    "seq": "primary+e",
+    "kind": "run",
+    "command": "editor.nonexistent",
+    "scope": "editor"
+  },
+  {
+    "seq": "primary+r",
+    "kind": "run",
+    "command": "editor.undo",
+    "scope": "bogus_scope"
+  },
+  {
+    "seq": "primary+j",
+    "kind": "run",
+    "command": "editor.undo",
+    "scope": "editor"
+  }
+]
