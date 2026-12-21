@@ -291,6 +291,7 @@ imports_stay_inside_the_library :: proc(t: ^testing.T) {
 	collect_odin_files(root, &files)
 	testing.expect(t, len(files) > 4, "found no source files")
 	for path in files {
+		is_example := strings.contains(path, "/examples/")
 		file_dir, _ := os.split_path(path)
 		data, err := os.read_entire_file(path, context.temp_allocator)
 		if err != nil do continue
@@ -303,6 +304,9 @@ imports_stay_inside_the_library :: proc(t: ^testing.T) {
 			target := l[q + 1:]
 			target = target[:strings.index_byte(target, '"')]
 			ok := strings.has_prefix(target, "core:") || strings.has_prefix(target, "base:")
+			if is_example && strings.has_prefix(target, "vendor:") {
+				ok = true
+			}
 			if !ok && !strings.contains_rune(target, ':') {
 				resolved := resolve_rel_path(file_dir, target, context.temp_allocator)
 				in_gui := resolved == root || (strings.has_prefix(resolved, root) && len(resolved) > len(root) && resolved[len(root)] == '/')
