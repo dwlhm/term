@@ -216,6 +216,11 @@ word_break_conformance_18_0_0 :: proc(t: ^testing.T) {
 }
 
 @(test)
+word_break_conformance_backward_18_0_0 :: proc(t: ^testing.T) {
+	run_break_test_file_backward(t, "WordBreakTest.txt", WORD_BREAK_TEST, seg.word_prev)
+}
+
+@(test)
 grapheme_and_word_allocate_nothing :: proc(t: ^testing.T) {
 	samples := [?]string{
 		"Hello, world! It's 2026-12-10: 3.14, 1,000, don't stop.",
@@ -244,6 +249,10 @@ grapheme_and_word_allocate_nothing :: proc(t: ^testing.T) {
 		pos = len(s)
 		for pos > 0 {
 			pos = seg.grapheme_prev(s, pos)
+		}
+		pos = len(s)
+		for pos > 0 {
+			pos = seg.word_prev(s, pos)
 		}
 	}
 
@@ -336,6 +345,46 @@ boundary_edge_cases :: proc(t: ^testing.T) {
 	testing.expect_value(t, seg.grapheme_prev(trunc, 3), 2)
 	testing.expect_value(t, seg.grapheme_prev(trunc, 2), 1)
 	testing.expect_value(t, seg.grapheme_prev(trunc, 1), 0)
+
+	// word_prev edge cases.
+	testing.expect_value(t, seg.word_prev("", 0), 0)
+	testing.expect_value(t, seg.word_prev("", -5), 0)
+	testing.expect_value(t, seg.word_prev("", 10), 0)
+	testing.expect_value(t, seg.word_prev(s, 0), 0)
+	testing.expect_value(t, seg.word_prev(s, -1), 0)
+	testing.expect_value(t, seg.word_prev(s, 2), 0)
+	testing.expect_value(t, seg.word_prev(s, 99), 0)
+
+	// Mid-UTF-8 start offsets for word_prev.
+	// "a é" = [0:'a', 1:' ', 2..4:'é'] -> boundaries {0, 1, 2, 4}.
+	a_sp_e := "a \u00e9"
+	testing.expect_value(t, seg.word_prev(a_sp_e, 4), 2)
+	testing.expect_value(t, seg.word_prev(a_sp_e, 3), 2) // mid-'é' -> boundary at 2
+	testing.expect_value(t, seg.word_prev(a_sp_e, 2), 1)
+	// "aé" = [0:'a', 1..3:'é'] -> single word {0, 3}.
+	testing.expect_value(t, seg.word_prev(ae, 3), 0)
+	testing.expect_value(t, seg.word_prev(ae, 2), 0) // mid-'é' -> not a word boundary -> 0
+	testing.expect_value(t, seg.word_prev(ae, 1), 0)
+	// "a😀" = [0:'a', 1..5:'😀'] -> boundaries {0, 1, 5}.
+	testing.expect_value(t, seg.word_prev(a_emoji, 5), 1)
+	testing.expect_value(t, seg.word_prev(a_emoji, 4), 1)
+	testing.expect_value(t, seg.word_prev(a_emoji, 2), 1)
+	testing.expect_value(t, seg.word_prev(a_emoji, 1), 0)
+
+	// Invalid UTF-8 backward always makes progress and terminates for word_prev.
+	pos = len(bad)
+	steps = 0
+	for pos > 0 {
+		prv := seg.word_prev(bad, pos)
+		testing.expect(t, prv >= 0 && prv < pos)
+		pos = prv
+		steps += 1
+	}
+	testing.expect_value(t, steps, 4)
+
+	testing.expect_value(t, seg.word_prev(trunc, 3), 2)
+	testing.expect_value(t, seg.word_prev(trunc, 2), 1)
+	testing.expect_value(t, seg.word_prev(trunc, 1), 0)
 }
 
 @(private = "file")
@@ -354,7 +403,7 @@ DIFF_ALPHABET := [?]rune{
 	0x093C,             // Devanagari Nukta (InCB=Extend)
 	0x0903,             // Devanagari Visarga (SpacingMark)
 	0x0600,             // Arabic Number Sign (Prepend)
-	0x1100, 0x1161, 0x11A8, // Hangul L, V, T
+	0x1100, 0x1161, 0x11A8, 0xAC00, 0xAC01, // Hangul L, V, T, LV, LVT
 	0x05D0,             // Hebrew Alef (Hebrew_Letter)
 	0x30A2,             // Katakana A
 	0x2000,             // En Quad (WSegSpace)
@@ -413,4 +462,9 @@ check_differential :: proc(t: ^testing.T, label: string, next_fn, prev_fn: Bound
 @(test)
 grapheme_prev_differential :: proc(t: ^testing.T) {
 	check_differential(t, "grapheme", seg.grapheme_next, seg.grapheme_prev, 0x5EED_6A0E_1800)
+}
+
+@(test)
+word_prev_differential :: proc(t: ^testing.T) {
+	check_differential(t, "word", seg.word_next, seg.word_prev, 0x5EED_00D0_1800)
 }

@@ -535,3 +535,194 @@ word_next :: proc(s: string, start: int) -> int {
 	// WB2: Any ÷ eot
 	return pos
 }
+
+// Skips WB4-ignorable characters (Extend | Format | ZWJ) strictly before pos
+// and returns the WB_Prop and start byte offset of the previous non-ignorable
+// rune (or .Other, 0 at sot).
+@(private = "file")
+wb_prev_eff :: proc(s: string, pos: int) -> (wb: WB_Prop, eff_pos: int) {
+	i := pos
+	for i > 0 {
+		r, sz := utf8.decode_last_rune_in_string(s[:i])
+		i -= sz
+		w, _ := wb_lookup(r)
+		if !is_wb_ignorable(w) {
+			return w, i
+		}
+	}
+	return .Other, 0
+}
+
+// Checks WB15/WB16 parity: counts contiguous Regional_Indicator runes (ignoring
+// WB4 Extend | Format | ZWJ per UAX #29 Section 6.2) ending at prev_eff_pos
+// (which is already known to be RI).
+@(private = "file")
+wb_ri_run_odd :: proc(s: string, prev_eff_pos: int) -> bool {
+	odd := true
+	i := prev_eff_pos
+	for i > 0 {
+		r, sz := utf8.decode_last_rune_in_string(s[:i])
+		i -= sz
+		w, _ := wb_lookup(r)
+		if is_wb_ignorable(w) {
+			continue
+		}
+		if w != .Regional_Indicator {
+			break
+		}
+		odd = !odd
+	}
+	return odd
+}
+
+// word_prev returns the byte offset of the previous word boundary in s strictly
+// before start, according to UAX #29 (Unicode 18.0.0, rev 49, Section 4.1.1).
+//
+// Edge cases:
+//   - start <= 0 or len(s) == 0: returns 0.
+//   - start > len(s): clamps start to len(s).
+//   - start strictly inside a valid multi-byte UTF-8 sequence: steps back to
+//     that code point's start first; if that offset is itself a boundary
+//     (strictly < start), returns it, otherwise continues backward. This
+//     always equals the largest forward boundary < start.
+//
+// Backward context depth per UAX #29 Section 4.1.1 & Section 6.2 rule (no rescan from 0):
+//   - WB1 (sot ÷ Any), WB2 (Any ÷ eot): 0 context.
+//   - WB3 (CR × LF), WB3a ((Newline|CR|LF) ÷), WB3b (÷ (Newline|CR|LF)),
+//     WB3c (ZWJ × \p{Extended_Pictographic}), WB3d (WSegSpace × WSegSpace):
+//     1 raw rune left + 1 raw rune right (applied before WB4 ignore).
+//   - WB4 (X (Extend | Format | ZWJ)* → X): right ignorable never breaks after
+//     non-newline; for WB5..WB16, left effective property skips only the
+//     contiguous (Extend | Format | ZWJ)* run immediately before the boundary.
+//   - WB5, WB7a, WB8, WB9, WB10, WB13, WB13a, WB13b: 1 effective rune left
+//     (skipping WB4 ignorables) + 1 rune right.
+//   - WB6, WB7b, WB12: 1 effective rune left + 1 rune right + 1 effective rune
+//     ahead (wb_peek_next, skipping WB4 ignorables forward).
+//   - WB7, WB7c, WB11: 2 effective runes left (skipping WB4 ignorables) + 1 rune right.
+//   - WB15/WB16 ((sot | [^RI]) (RI RI)* RI × RI): when both effective sides are
+//     RI, counts only the contiguous RI run (skipping WB4 ignorables) before the boundary.
+//   - WB999 (Any ÷ Any): 0 extra context.
+@(require_results)
+word_prev :: proc(s: string, start: int) -> int {
+	pos := start
+	if pos <= 0 || len(s) == 0 {
+		return 0
+	}
+	if pos > len(s) {
+		pos = len(s)
+	}
+
+	r_right: rune
+	right_sz: int
+	if cp_start, mid := utf8_codepoint_start(s, pos); mid {
+		pos = cp_start
+		r_right, right_sz = utf8.decode_rune_in_string(s[pos:])
+	} else {
+		r_right, right_sz = utf8.decode_last_rune_in_string(s[:pos])
+		pos -= right_sz
+	}
+
+	right_wb, right_ext_pict := wb_lookup(r_right)
+
+	for pos > 0 {
+		r_left, sz_left := utf8.decode_last_rune_in_string(s[:pos])
+		left_pos := pos - sz_left
+		left_wb, left_ext_pict := wb_lookup(r_left)
+
+		no_break := false
+		// WB3: CR × LF
+		if left_wb == .CR && right_wb == .LF {
+			no_break = true
+		// WB3a: (Newline | CR | LF) ÷
+		} else if is_wb_newline(left_wb) {
+			return pos
+		// WB3b: ÷ (Newline | CR | LF)
+		} else if is_wb_newline(right_wb) {
+			return pos
+		// WB3c: ZWJ × \p{Extended_Pictographic}
+		} else if left_wb == .ZWJ && right_ext_pict {
+			no_break = true
+		// WB3d: WSegSpace × WSegSpace
+		} else if left_wb == .WSegSpace && right_wb == .WSegSpace {
+			no_break = true
+		// WB4: X (Extend | Format | ZWJ)* → X
+		} else if is_wb_ignorable(right_wb) {
+			no_break = true
+		} else {
+			prev_eff := left_wb
+			prev_eff_pos := left_pos
+			if is_wb_ignorable(left_wb) {
+				prev_eff, prev_eff_pos = wb_prev_eff(s, left_pos)
+			}
+
+			// WB5: AHLetter × AHLetter
+			if is_ahletter(prev_eff) && is_ahletter(right_wb) {
+				no_break = true
+			// WB6: AHLetter × (MidLetter | MidNumLetQ) AHLetter
+			} else if is_ahletter(prev_eff) && (right_wb == .MidLetter || is_mid_num_let_q(right_wb)) && is_ahletter(wb_peek_next(s, pos + right_sz)) {
+				no_break = true
+			// WB7: AHLetter (MidLetter | MidNumLetQ) × AHLetter
+			} else if is_ahletter(right_wb) && (prev_eff == .MidLetter || is_mid_num_let_q(prev_eff)) {
+				prev2_eff, _ := wb_prev_eff(s, prev_eff_pos)
+				if is_ahletter(prev2_eff) {
+					no_break = true
+				}
+			// WB7a: Hebrew_Letter × Single_Quote
+			} else if prev_eff == .Hebrew_Letter && right_wb == .Single_Quote {
+				no_break = true
+			// WB7b: Hebrew_Letter × Double_Quote Hebrew_Letter
+			} else if prev_eff == .Hebrew_Letter && right_wb == .Double_Quote && wb_peek_next(s, pos + right_sz) == .Hebrew_Letter {
+				no_break = true
+			// WB7c: Hebrew_Letter Double_Quote × Hebrew_Letter
+			} else if right_wb == .Hebrew_Letter && prev_eff == .Double_Quote {
+				prev2_eff, _ := wb_prev_eff(s, prev_eff_pos)
+				if prev2_eff == .Hebrew_Letter {
+					no_break = true
+				}
+			// WB8: Numeric × Numeric
+			} else if prev_eff == .Numeric && right_wb == .Numeric {
+				no_break = true
+			// WB9: AHLetter × Numeric
+			} else if is_ahletter(prev_eff) && right_wb == .Numeric {
+				no_break = true
+			// WB10: Numeric × AHLetter
+			} else if prev_eff == .Numeric && is_ahletter(right_wb) {
+				no_break = true
+			// WB11: Numeric (MidNum | MidNumLetQ) × Numeric
+			} else if right_wb == .Numeric && (prev_eff == .MidNum || is_mid_num_let_q(prev_eff)) {
+				prev2_eff, _ := wb_prev_eff(s, prev_eff_pos)
+				if prev2_eff == .Numeric {
+					no_break = true
+				}
+			// WB12: Numeric × (MidNum | MidNumLetQ) Numeric
+			} else if prev_eff == .Numeric && (right_wb == .MidNum || is_mid_num_let_q(right_wb)) && wb_peek_next(s, pos + right_sz) == .Numeric {
+				no_break = true
+			// WB13: Katakana × Katakana
+			} else if prev_eff == .Katakana && right_wb == .Katakana {
+				no_break = true
+			// WB13a: (AHLetter | Numeric | Katakana | ExtendNumLet) × ExtendNumLet
+			} else if (is_ahletter(prev_eff) || prev_eff == .Numeric || prev_eff == .Katakana || prev_eff == .ExtendNumLet) && right_wb == .ExtendNumLet {
+				no_break = true
+			// WB13b: ExtendNumLet × (AHLetter | Numeric | Katakana)
+			} else if prev_eff == .ExtendNumLet && (is_ahletter(right_wb) || right_wb == .Numeric || right_wb == .Katakana) {
+				no_break = true
+			// WB15/WB16: (RI RI)* RI × RI
+			} else if prev_eff == .Regional_Indicator && right_wb == .Regional_Indicator && wb_ri_run_odd(s, prev_eff_pos) {
+				no_break = true
+			}
+		}
+
+		if !no_break {
+			// WB999: Any ÷ Any
+			return pos
+		}
+
+		pos = left_pos
+		right_sz = sz_left
+		right_wb = left_wb
+		right_ext_pict = left_ext_pict
+	}
+
+	// WB1: sot ÷ Any
+	return 0
+}
