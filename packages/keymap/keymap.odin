@@ -31,6 +31,10 @@ keymap_init :: proc(k: ^Keymap, cfg: Config = DEFAULT_CONFIG, allocator := conte
 	if err != nil { keymap_destroy(k); return err }
 	impl.staging_meta, err = make([]Staged_Meta, max_binds, allocator)
 	if err != nil { keymap_destroy(k); return err }
+	impl.sorted_idx, err = make([]u32, max_binds, allocator)
+	if err != nil { keymap_destroy(k); return err }
+	impl.conflict_heap, err = make([]Conflict_Pair, max_probs, allocator)
+	if err != nil { keymap_destroy(k); return err }
 	impl.buckets, err = make([]Index_Bucket, bucket_cap, allocator)
 	if err != nil { keymap_destroy(k); return err }
 	impl.problems, err = make([]Problem, max_probs, allocator)
@@ -53,6 +57,8 @@ keymap_destroy :: proc(k: ^Keymap) {
 	delete(impl.bindings, impl.allocator)
 	delete(impl.staging, impl.allocator)
 	delete(impl.staging_meta, impl.allocator)
+	delete(impl.sorted_idx, impl.allocator)
+	delete(impl.conflict_heap, impl.allocator)
 	delete(impl.buckets, impl.allocator)
 	delete(impl.problems, impl.allocator)
 	delete(impl.msg_buf, impl.allocator)
@@ -364,6 +370,18 @@ validate_and_install_staged :: proc(k: ^Keymap, platform: Platform, staging_coun
 		}
 	}
 
+	// Find all Duplicate & Prefix conflicts within the same (scope, source) in
+	// O(n log n) via sorted staged indices + open-prefix stack, keeping the
+	// earliest (cur, prev) pairs up to len(impl.conflict_heap) so emission order
+	// matches the per-entry (i, pi) loop exactly.
+	conflict_count := 0
+	if staging_count > 1 {
+		any_conflict: bool
+		conflict_count, any_conflict = find_staged_conflicts(k, staging_count)
+		if any_conflict do has_error = true
+	}
+
+	conflict_cursor := 0
 	for i in 0 ..< staging_count {
 		b := impl.staging[i]
 		meta := impl.staging_meta[i]
@@ -418,25 +436,23 @@ validate_and_install_staged :: proc(k: ^Keymap, platform: Platform, staging_coun
 			}
 		}
 
-		// Duplicate & Prefix checks within the same (scope, source).
-		for pi in 0 ..< i {
+		// Emit Duplicate & Prefix conflicts for entry i in ascending pi order.
+		for conflict_cursor < conflict_count && int(impl.conflict_heap[conflict_cursor].cur) == i {
+			pi := int(impl.conflict_heap[conflict_cursor].prev)
+			conflict_cursor += 1
 			prev := impl.staging[pi]
-			if prev.scope != b.scope || prev.source != b.source do continue
 			prev_meta := impl.staging_meta[pi]
-			if sequence_equal(prev.seq, b.seq) {
-				has_error = true
+			if prev.seq.len == b.seq.len {
 				msg := fmt_duplicate(k, b.seq, platform, b.scope, b.source,
 					prev_meta.layer, prev_meta.entry_index, prev_meta.loc,
 					meta.layer, meta.entry_index, meta.loc)
 				emit_problem(k, .Duplicate, .Error, b.source, meta.layer, meta.entry_index, meta.loc, msg)
-			} else if sequence_is_proper_prefix(prev.seq, b.seq) {
-				has_error = true
+			} else if prev.seq.len < b.seq.len {
 				msg := fmt_prefix(k, prev.seq, b.seq, platform, b.scope, b.source,
 					prev_meta.layer, prev_meta.entry_index, prev_meta.loc,
 					meta.layer, meta.entry_index, meta.loc)
 				emit_problem(k, .Prefix, .Error, b.source, meta.layer, meta.entry_index, meta.loc, msg)
-			} else if sequence_is_proper_prefix(b.seq, prev.seq) {
-				has_error = true
+			} else {
 				msg := fmt_prefix(k, b.seq, prev.seq, platform, b.scope, b.source,
 					meta.layer, meta.entry_index, meta.loc,
 					prev_meta.layer, prev_meta.entry_index, prev_meta.loc)
@@ -462,6 +478,272 @@ validate_and_install_staged :: proc(k: ^Keymap, platform: Platform, staging_coun
 }
 
 @(private = "file")
+staged_index_less :: proc "contextless" (staging: []Binding, ia, ib: u32) -> bool {
+	a := staging[ia]
+	b := staging[ib]
+	if a.scope != b.scope do return a.scope < b.scope
+	if a.source != b.source do return a.source < b.source
+	min_len := min(int(a.seq.len), int(b.seq.len))
+	for i in 0 ..< min_len {
+		ca := a.seq.chords[i]
+		cb := b.seq.chords[i]
+		if ca.key != cb.key do return ca.key < cb.key
+		ma := transmute(u8)ca.mods
+		mb := transmute(u8)cb.mods
+		if ma != mb do return ma < mb
+	}
+	if a.seq.len != b.seq.len do return a.seq.len < b.seq.len
+	return ia < ib
+}
+
+@(private = "file")
+staged_insertion_sort :: proc "contextless" (staging: []Binding, idx: []u32) {
+	for i in 1 ..< len(idx) {
+		key := idx[i]
+		j := i - 1
+		for j >= 0 && staged_index_less(staging, key, idx[j]) {
+			idx[j + 1] = idx[j]
+			j -= 1
+		}
+		idx[j + 1] = key
+	}
+}
+
+@(private = "file")
+staged_heap_sift_down :: proc "contextless" (staging: []Binding, idx: []u32, root, n: int) {
+	i := root
+	for {
+		left := i * 2 + 1
+		if left >= n do break
+		largest := left
+		right := left + 1
+		if right < n && staged_index_less(staging, idx[largest], idx[right]) {
+			largest = right
+		}
+		if !staged_index_less(staging, idx[i], idx[largest]) do break
+		idx[i], idx[largest] = idx[largest], idx[i]
+		i = largest
+	}
+}
+
+@(private = "file")
+staged_heapsort :: proc "contextless" (staging: []Binding, idx: []u32) {
+	n := len(idx)
+	for i := n / 2 - 1; i >= 0; i -= 1 {
+		staged_heap_sift_down(staging, idx, i, n)
+	}
+	for end := n - 1; end > 0; end -= 1 {
+		idx[0], idx[end] = idx[end], idx[0]
+		staged_heap_sift_down(staging, idx, 0, end)
+	}
+}
+
+@(private = "file")
+staged_introsort :: proc "contextless" (staging: []Binding, idx: []u32, depth_limit: int) {
+	s := idx
+	depth := depth_limit
+	for len(s) > 16 {
+		if depth == 0 {
+			staged_heapsort(staging, s)
+			return
+		}
+		depth -= 1
+
+		// Median-of-three pivot at 0, mid, len-1.
+		lo := 0
+		hi := len(s) - 1
+		mid := len(s) / 2
+		if staged_index_less(staging, s[mid], s[lo]) do s[lo], s[mid] = s[mid], s[lo]
+		if staged_index_less(staging, s[hi], s[lo]) do s[lo], s[hi] = s[hi], s[lo]
+		if staged_index_less(staging, s[hi], s[mid]) do s[mid], s[hi] = s[hi], s[mid]
+		pivot := s[mid]
+
+		// Hoare partition.
+		i := -1
+		j := len(s)
+		for {
+			for {
+				i += 1
+				if !staged_index_less(staging, s[i], pivot) do break
+			}
+			for {
+				j -= 1
+				if !staged_index_less(staging, pivot, s[j]) do break
+			}
+			if i >= j do break
+			s[i], s[j] = s[j], s[i]
+		}
+
+		// Recurse on smaller partition, loop on larger (O(log n) stack).
+		left_len := j + 1
+		right_len := len(s) - left_len
+		if left_len < right_len {
+			staged_introsort(staging, s[:left_len], depth)
+			s = s[left_len:]
+		} else {
+			staged_introsort(staging, s[left_len:], depth)
+			s = s[:left_len]
+		}
+	}
+	staged_insertion_sort(staging, s)
+}
+
+@(private = "file")
+sort_staged_indices :: proc "contextless" (staging: []Binding, idx: []u32) {
+	n := len(idx)
+	if n <= 1 do return
+	depth := 0
+	for m := n; m > 1; m >>= 1 {
+		depth += 2
+	}
+	staged_introsort(staging, idx, depth)
+}
+
+@(private = "file")
+conflict_pair_less :: proc "contextless" (a, b: Conflict_Pair) -> bool {
+	if a.cur != b.cur do return a.cur < b.cur
+	return a.prev < b.prev
+}
+
+@(private = "file")
+conflict_heap_sift_down :: proc "contextless" (heap: []Conflict_Pair, root: int) {
+	n := len(heap)
+	i := root
+	for {
+		left := i * 2 + 1
+		if left >= n do break
+		largest := left
+		right := left + 1
+		if right < n && conflict_pair_less(heap[largest], heap[right]) {
+			largest = right
+		}
+		if !conflict_pair_less(heap[i], heap[largest]) do break
+		heap[i], heap[largest] = heap[largest], heap[i]
+		i = largest
+	}
+}
+
+@(private = "file")
+conflict_heap_push :: proc "contextless" (heap: []Conflict_Pair, heap_len: ^int, pair: Conflict_Pair) {
+	if len(heap) == 0 do return
+	if heap_len^ < len(heap) {
+		pos := heap_len^
+		heap[pos] = pair
+		heap_len^ = pos + 1
+		for pos > 0 {
+			parent := (pos - 1) >> 1
+			if !conflict_pair_less(heap[parent], heap[pos]) do break
+			heap[parent], heap[pos] = heap[pos], heap[parent]
+			pos = parent
+		}
+		return
+	}
+	if conflict_pair_less(pair, heap[0]) {
+		heap[0] = pair
+		conflict_heap_sift_down(heap, 0)
+	}
+}
+
+@(private = "file")
+find_staged_conflicts :: proc "contextless" (k: ^Keymap, staging_count: int) -> (count: int, any_conflict: bool) {
+	impl := &k._impl
+	idx := impl.sorted_idx[:staging_count]
+	for i in 0 ..< staging_count {
+		idx[i] = u32(i)
+	}
+	sort_staged_indices(impl.staging[:staging_count], idx)
+
+	Prefix_Run :: struct {
+		start: int,
+		end:   int,
+		seq:   Sequence,
+	}
+	stack: [MAX_SEQ]Prefix_Run
+	stack_len := 0
+
+	heap := impl.conflict_heap
+	heap_len := 0
+
+	pos := 0
+	for pos < staging_count {
+		first_idx := idx[pos]
+		first_b := impl.staging[first_idx]
+		run_start := pos
+		pos += 1
+		for pos < staging_count {
+			next_b := impl.staging[idx[pos]]
+			if next_b.scope != first_b.scope || next_b.source != first_b.source || !sequence_equal(next_b.seq, first_b.seq) {
+				break
+			}
+			pos += 1
+		}
+		run_end := pos
+
+		if stack_len > 0 {
+			top_b := impl.staging[idx[stack[0].start]]
+			if top_b.scope != first_b.scope || top_b.source != first_b.source {
+				stack_len = 0
+			}
+		}
+
+		for stack_len > 0 && !sequence_is_proper_prefix(stack[stack_len - 1].seq, first_b.seq) {
+			stack_len -= 1
+		}
+
+		// Duplicates within this equal-seq run (already ordered by staged index ascending).
+		if run_end - run_start > 1 {
+			any_conflict = true
+			for b_pos in run_start + 1 ..< run_end {
+				cur := idx[b_pos]
+				if len(heap) > 0 && heap_len == len(heap) && cur > heap[0].cur {
+					break
+				}
+				for a_pos in run_start ..< b_pos {
+					prev := idx[a_pos]
+					pair := Conflict_Pair{cur = cur, prev = prev}
+					if len(heap) > 0 && heap_len == len(heap) && !conflict_pair_less(pair, heap[0]) {
+						break
+					}
+					conflict_heap_push(heap, &heap_len, pair)
+				}
+			}
+		}
+
+		// Prefixes from the open-prefix stack against this run.
+		for s in 0 ..< stack_len {
+			any_conflict = true
+			pr := stack[s]
+			for p_pos in pr.start ..< pr.end {
+				p_idx := idx[p_pos]
+				if len(heap) > 0 && heap_len == len(heap) && p_idx > heap[0].cur {
+					break
+				}
+				for c_pos in run_start ..< run_end {
+					c_idx := idx[c_pos]
+					if len(heap) > 0 && heap_len == len(heap) && c_idx > heap[0].cur {
+						break
+					}
+					pair := Conflict_Pair{cur = c_idx, prev = p_idx} if p_idx < c_idx else Conflict_Pair{cur = p_idx, prev = c_idx}
+					conflict_heap_push(heap, &heap_len, pair)
+				}
+			}
+		}
+
+		if int(first_b.seq.len) < MAX_SEQ {
+			stack[stack_len] = Prefix_Run{start = run_start, end = run_end, seq = first_b.seq}
+			stack_len += 1
+		}
+	}
+
+	// Sort the retained max-heap into ascending (cur, prev) order in place.
+	for end := heap_len - 1; end > 0; end -= 1 {
+		heap[0], heap[end] = heap[end], heap[0]
+		conflict_heap_sift_down(heap[:end], 0)
+	}
+	return heap_len, any_conflict
+}
+
+@(private)
 emit_problem :: proc(
 	k: ^Keymap,
 	code: Problem_Code,
@@ -493,7 +775,7 @@ next_pow2 :: proc "contextless" (v: int) -> int {
 	return p
 }
 
-@(private = "file")
+@(private)
 clear_buckets :: proc "contextless" (buckets: []Index_Bucket) {
 	for i in 0 ..< len(buckets) {
 		buckets[i] = {}
@@ -521,7 +803,7 @@ binding_first_chord_less :: proc "contextless" (a, b: Binding) -> bool {
 	return a.order < b.order
 }
 
-@(private = "file")
+@(private)
 sort_bindings_by_first_chord :: proc "contextless" (bs: []Binding) {
 	// Shell sort with Ciura gaps: O(n log n), zero allocations.
 	gaps := [?]int{701, 301, 132, 57, 23, 10, 4, 1}
@@ -540,7 +822,7 @@ sort_bindings_by_first_chord :: proc "contextless" (bs: []Binding) {
 	}
 }
 
-@(private = "file")
+@(private)
 build_first_chord_index :: proc "contextless" (k: ^Keymap) {
 	impl := &k._impl
 	clear_buckets(impl.buckets)
@@ -625,7 +907,7 @@ msg_origin :: proc(k: ^Keymap, source: Source, layer: string, entry_idx: int, lo
 	msg_str(k, ")")
 }
 
-@(private = "file")
+@(private)
 fmt_dup_id :: proc(k: ^Keymap, kind_label: string, id: u32, name: string, type_name: string) -> string {
 	s := msg_begin(k)
 	msg_str(k, "keymap: ")
@@ -643,7 +925,7 @@ fmt_dup_id :: proc(k: ^Keymap, kind_label: string, id: u32, name: string, type_n
 	return msg_end(k, s)
 }
 
-@(private = "file")
+@(private)
 fmt_bad_name :: proc(k: ^Keymap, kind_label: string, name: string) -> string {
 	s := msg_begin(k)
 	msg_str(k, "keymap: ")
@@ -654,7 +936,7 @@ fmt_bad_name :: proc(k: ^Keymap, kind_label: string, name: string) -> string {
 	return msg_end(k, s)
 }
 
-@(private = "file")
+@(private)
 fmt_dup_name :: proc(k: ^Keymap, kind_label: string, name: string) -> string {
 	s := msg_begin(k)
 	msg_str(k, "keymap: ")
@@ -667,7 +949,7 @@ fmt_dup_name :: proc(k: ^Keymap, kind_label: string, name: string) -> string {
 	return msg_end(k, s)
 }
 
-@(private = "file")
+@(private)
 fmt_reg_capacity :: proc(k: ^Keymap, plural_label: string, cap_val: int, cfg_field: string) -> string {
 	s := msg_begin(k)
 	msg_str(k, "keymap: more than ")
@@ -679,7 +961,7 @@ fmt_reg_capacity :: proc(k: ^Keymap, plural_label: string, cap_val: int, cfg_fie
 	return msg_end(k, s)
 }
 
-@(private = "file")
+@(private)
 fmt_bind_capacity :: proc(k: ^Keymap, count: int, source: Source, layer: string, entry_idx: int, loc: runtime.Source_Code_Location) -> string {
 	s := msg_begin(k)
 	msg_str(k, "keymap: ")
@@ -690,7 +972,7 @@ fmt_bind_capacity :: proc(k: ^Keymap, count: int, source: Source, layer: string,
 	return msg_end(k, s)
 }
 
-@(private = "file")
+@(private)
 fmt_too_long :: proc(k: ^Keymap, count: int, source: Source, layer: string, entry_idx: int, loc: runtime.Source_Code_Location) -> string {
 	s := msg_begin(k)
 	msg_str(k, "keymap: sequence of ")
@@ -702,7 +984,7 @@ fmt_too_long :: proc(k: ^Keymap, count: int, source: Source, layer: string, entr
 	return msg_end(k, s)
 }
 
-@(private = "file")
+@(private)
 fmt_parse_error :: proc(k: ^Keymap, raw: string, perr: Parse_Error, source: Source, layer: string, entry_idx: int, loc: runtime.Source_Code_Location) -> string {
 	s := msg_begin(k)
 	msg_str(k, "keymap: \"")
@@ -738,7 +1020,7 @@ fmt_parse_error :: proc(k: ^Keymap, raw: string, perr: Parse_Error, source: Sour
 	return msg_end(k, s)
 }
 
-@(private = "file")
+@(private)
 fmt_unknown_command :: proc(k: ^Keymap, id: Command, source: Source, layer: string, entry_idx: int, loc: runtime.Source_Code_Location) -> string {
 	s := msg_begin(k)
 	msg_str(k, "keymap: command ")
@@ -748,7 +1030,7 @@ fmt_unknown_command :: proc(k: ^Keymap, id: Command, source: Source, layer: stri
 	return msg_end(k, s)
 }
 
-@(private = "file")
+@(private)
 fmt_unknown_scope :: proc(k: ^Keymap, id: Scope, source: Source, layer: string, entry_idx: int, loc: runtime.Source_Code_Location) -> string {
 	s := msg_begin(k)
 	msg_str(k, "keymap: scope #")
@@ -758,7 +1040,7 @@ fmt_unknown_scope :: proc(k: ^Keymap, id: Scope, source: Source, layer: string, 
 	return msg_end(k, s)
 }
 
-@(private = "file")
+@(private)
 fmt_printable :: proc(k: ^Keymap, ch: Chord, platform: Platform, scope: Scope, source: Source, layer: string, entry_idx: int, loc: runtime.Source_Code_Location) -> string {
 	tmp: [64]u8
 	label := chord_format(ch, platform, tmp[:])
@@ -772,7 +1054,7 @@ fmt_printable :: proc(k: ^Keymap, ch: Chord, platform: Platform, scope: Scope, s
 	return msg_end(k, s)
 }
 
-@(private = "file")
+@(private)
 fmt_reserved :: proc(k: ^Keymap, ch: Chord, platform: Platform, reason: string, source: Source, layer: string, entry_idx: int, loc: runtime.Source_Code_Location) -> string {
 	tmp: [64]u8
 	label := chord_format(ch, platform, tmp[:])
@@ -786,7 +1068,7 @@ fmt_reserved :: proc(k: ^Keymap, ch: Chord, platform: Platform, reason: string, 
 	return msg_end(k, s)
 }
 
-@(private = "file")
+@(private)
 fmt_layout_sensitive :: proc(k: ^Keymap, ch: Chord, platform: Platform, source: Source, layer: string, entry_idx: int, loc: runtime.Source_Code_Location) -> string {
 	tmp: [64]u8
 	label := chord_format(ch, platform, tmp[:])
@@ -798,7 +1080,7 @@ fmt_layout_sensitive :: proc(k: ^Keymap, ch: Chord, platform: Platform, source: 
 	return msg_end(k, s)
 }
 
-@(private = "file")
+@(private)
 fmt_alt_letter :: proc(k: ^Keymap, ch: Chord, platform: Platform, source: Source, layer: string, entry_idx: int, loc: runtime.Source_Code_Location) -> string {
 	tmp: [64]u8
 	label := chord_format(ch, platform, tmp[:])
@@ -810,7 +1092,7 @@ fmt_alt_letter :: proc(k: ^Keymap, ch: Chord, platform: Platform, source: Source
 	return msg_end(k, s)
 }
 
-@(private = "file")
+@(private)
 fmt_duplicate :: proc(
 	k: ^Keymap,
 	seq: Sequence,
@@ -839,7 +1121,7 @@ fmt_duplicate :: proc(
 	return msg_end(k, s)
 }
 
-@(private = "file")
+@(private)
 fmt_prefix :: proc(
 	k: ^Keymap,
 	short_seq, long_seq: Sequence,

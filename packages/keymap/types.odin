@@ -379,6 +379,12 @@ Staged_Meta :: struct {
 }
 
 @(private)
+Conflict_Pair :: struct {
+	cur:  u32,
+	prev: u32,
+}
+
+@(private)
 Keymap_Impl :: struct {
 	allocator:       runtime.Allocator,
 	commands:        []Command_Entry,
@@ -391,6 +397,8 @@ Keymap_Impl :: struct {
 	binding_count:   int,
 	staging:         []Binding,
 	staging_meta:    []Staged_Meta,
+	sorted_idx:      []u32,
+	conflict_heap:   []Conflict_Pair,
 	buckets:         []Index_Bucket,
 	problems:        []Problem,
 	problem_count:   int,
