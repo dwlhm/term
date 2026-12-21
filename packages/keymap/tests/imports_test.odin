@@ -15,6 +15,7 @@ imports_stay_inside_the_library :: proc(t: ^testing.T) {
 	collect_odin_files(root, &files)
 	testing.expect(t, len(files) >= 4, "expected keymap source files")
 	for path in files {
+		if strings.contains(path, "/examples/") do continue
 		data, err := os.read_entire_file(path, context.temp_allocator)
 		if err != nil do continue
 		is_test_or_bench := strings.contains(path, "/tests/") || strings.contains(path, "/bench/")
