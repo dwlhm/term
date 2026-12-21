@@ -190,6 +190,202 @@ grapheme_next :: proc(s: string, start: int) -> int {
 	return pos
 }
 
+// If start points strictly inside a valid multi-byte UTF-8 sequence (a
+// continuation byte 0x80..0xBF whose preceding lead byte decodes across start),
+// returns (lead, true). Otherwise returns (start, false) — including for ASCII,
+// lead bytes, and lone/invalid continuation bytes (which utf8.decode_rune_in_string
+// treats as 1-byte U+FFFD code points starting at start).
+@(private = "file")
+utf8_codepoint_start :: proc(s: string, start: int) -> (cp_start: int, mid_cp: bool) {
+	if start <= 0 || start >= len(s) {
+		return start, false
+	}
+	if (s[start] & 0xC0) != 0x80 {
+		return start, false
+	}
+	// A valid UTF-8 sequence is at most 4 bytes, so a lead byte is at most 3 bytes back.
+	min_lead := max(0, start - 3)
+	for lead := start - 1; lead >= min_lead; lead -= 1 {
+		if (s[lead] & 0xC0) != 0x80 {
+			_, sz := utf8.decode_rune_in_string(s[lead:])
+			if lead + sz > start {
+				return lead, true
+			}
+			return start, false
+		}
+	}
+	return start, false
+}
+
+// Checks GB9c left context: \p{InCB=Linker} \p{InCB=Extend}* immediately before
+// the candidate boundary, where left_incb is the InCB property of the rune
+// ending at the boundary and left_pos is that rune's start offset.
+@(private = "file")
+gcb_has_incb_linker_before :: proc(s: string, left_pos: int, left_incb: InCB_Prop) -> bool {
+	if left_incb == .Linker {
+		return true
+	}
+	if left_incb != .Extend {
+		return false
+	}
+	i := left_pos
+	for i > 0 {
+		r, sz := utf8.decode_last_rune_in_string(s[:i])
+		i -= sz
+		_, incb, _ := gcb_lookup(r)
+		if incb == .Linker {
+			return true
+		}
+		if incb != .Extend {
+			return false
+		}
+	}
+	return false
+}
+
+// Checks GB11 left context: \p{Extended_Pictographic} Extend* immediately before
+// a ZWJ starting at left_pos.
+@(private = "file")
+gcb_has_ext_pict_before :: proc(s: string, left_pos: int) -> bool {
+	i := left_pos
+	for i > 0 {
+		r, sz := utf8.decode_last_rune_in_string(s[:i])
+		i -= sz
+		gcb, _, ext_pict := gcb_lookup(r)
+		if ext_pict {
+			return true
+		}
+		if gcb != .Extend {
+			return false
+		}
+	}
+	return false
+}
+
+// Checks GB12/GB13 parity: counts contiguous Regional_Indicator runes ending at
+// the candidate boundary (the rune at left_pos is already known to be RI).
+@(private = "file")
+gcb_ri_run_odd :: proc(s: string, left_pos: int) -> bool {
+	odd := true
+	i := left_pos
+	for i > 0 {
+		r, sz := utf8.decode_last_rune_in_string(s[:i])
+		gcb, _, _ := gcb_lookup(r)
+		if gcb != .Regional_Indicator {
+			break
+		}
+		odd = !odd
+		i -= sz
+	}
+	return odd
+}
+
+// grapheme_prev returns the byte offset of the previous extended grapheme
+// cluster boundary in s strictly before start, according to UAX #29
+// (Unicode 18.0.0, rev 49, Section 3.1.1).
+//
+// Edge cases:
+//   - start <= 0 or len(s) == 0: returns 0.
+//   - start > len(s): clamps start to len(s).
+//   - start strictly inside a valid multi-byte UTF-8 sequence: steps back to
+//     that code point's start first; if that offset is itself a boundary
+//     (strictly < start), returns it, otherwise continues backward. This
+//     always equals the largest forward boundary < start.
+//
+// Backward context depth per UAX #29 Section 3.1.1 rule (no rescan from 0):
+//   - GB1 (sot ÷ Any), GB2 (Any ÷ eot): 0 context.
+//   - GB3 (CR × LF), GB4 ((Control|CR|LF) ÷), GB5 (÷ (Control|CR|LF)),
+//     GB6..GB8 (Hangul), GB9 (× (Extend|ZWJ)), GB9a (× SpacingMark),
+//     GB9b (Prepend ×): 1 rune left + 1 rune right.
+//   - GB9c (\p{InCB=Linker} \p{InCB=Extend}* × \p{InCB=Consonant}): scans back
+//     only across the contiguous InCB=Extend run immediately before the boundary.
+//   - GB11 (\p{Extended_Pictographic} Extend* ZWJ × \p{Extended_Pictographic}):
+//     when right is Extended_Pictographic and left is ZWJ, scans back only
+//     across the contiguous GCB=Extend run before ZWJ.
+//   - GB12/GB13 ((sot | [^RI]) (RI RI)* RI × RI): when both sides are RI,
+//     counts only the contiguous RI run immediately before the boundary.
+//   - GB999 (Any ÷ Any): 0 extra context.
+@(require_results)
+grapheme_prev :: proc(s: string, start: int) -> int {
+	pos := start
+	if pos <= 0 || len(s) == 0 {
+		return 0
+	}
+	if pos > len(s) {
+		pos = len(s)
+	}
+
+	r_right: rune
+	if cp_start, mid := utf8_codepoint_start(s, pos); mid {
+		pos = cp_start
+		r_right, _ = utf8.decode_rune_in_string(s[pos:])
+	} else {
+		sz: int
+		r_right, sz = utf8.decode_last_rune_in_string(s[:pos])
+		pos -= sz
+	}
+
+	right_gcb, right_incb, right_ext_pict := gcb_lookup(r_right)
+
+	for pos > 0 {
+		r_left, sz_left := utf8.decode_last_rune_in_string(s[:pos])
+		left_pos := pos - sz_left
+		left_gcb, left_incb, left_ext_pict := gcb_lookup(r_left)
+
+		no_break := false
+		// GB3: CR × LF
+		if left_gcb == .CR && right_gcb == .LF {
+			no_break = true
+		// GB4: (Control | CR | LF) ÷
+		} else if left_gcb == .Control || left_gcb == .CR || left_gcb == .LF {
+			return pos
+		// GB5: ÷ (Control | CR | LF)
+		} else if right_gcb == .Control || right_gcb == .CR || right_gcb == .LF {
+			return pos
+		// GB6: L × (L | V | LV | LVT)
+		} else if left_gcb == .L && (right_gcb == .L || right_gcb == .V || right_gcb == .LV || right_gcb == .LVT) {
+			no_break = true
+		// GB7: (LV | V) × (V | T)
+		} else if (left_gcb == .LV || left_gcb == .V) && (right_gcb == .V || right_gcb == .T) {
+			no_break = true
+		// GB8: (LVT | T) × T
+		} else if (left_gcb == .LVT || left_gcb == .T) && right_gcb == .T {
+			no_break = true
+		// GB9: × (Extend | ZWJ)
+		} else if right_gcb == .Extend || right_gcb == .ZWJ {
+			no_break = true
+		// GB9a: × SpacingMark
+		} else if right_gcb == .SpacingMark {
+			no_break = true
+		// GB9b: Prepend ×
+		} else if left_gcb == .Prepend {
+			no_break = true
+		// GB9c: \p{InCB=Linker} \p{InCB=Extend}* × \p{InCB=Consonant}
+		} else if right_incb == .Consonant && gcb_has_incb_linker_before(s, left_pos, left_incb) {
+			no_break = true
+		// GB11: \p{Extended_Pictographic} Extend* ZWJ × \p{Extended_Pictographic}
+		} else if right_ext_pict && left_gcb == .ZWJ && gcb_has_ext_pict_before(s, left_pos) {
+			no_break = true
+		// GB12/GB13: (RI RI)* RI × RI
+		} else if left_gcb == .Regional_Indicator && right_gcb == .Regional_Indicator && gcb_ri_run_odd(s, left_pos) {
+			no_break = true
+		}
+
+		if !no_break {
+			// GB999: Any ÷ Any
+			return pos
+		}
+
+		pos = left_pos
+		right_gcb = left_gcb
+		right_incb = left_incb
+		right_ext_pict = left_ext_pict
+	}
+
+	// GB1: sot ÷ Any
+	return 0
+}
+
 @(private = "file")
 is_ahletter :: proc(wb: WB_Prop) -> bool {
 	return wb == .ALetter || wb == .Hebrew_Letter
