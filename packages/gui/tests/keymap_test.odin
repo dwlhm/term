@@ -77,6 +77,26 @@ focus_keys_build_cleanly_on_all_platforms :: proc(t: ^testing.T) {
 }
 
 @(test)
+text_keys_build_cleanly_on_all_platforms :: proc(t: ^testing.T) {
+	for plat in keymap.Platform {
+		km: keymap.Keymap
+		testing.expect_value(t, keymap.keymap_init(&km), mem.Allocator_Error.None)
+		defer keymap.keymap_destroy(&km)
+		gui.commands_register(&km)
+		w.text_commands_register(&km)
+		layers := [?]keymap.Layer {
+			{source = .Default, name = "gui focus", bindings = gui.FOCUS_KEYS},
+			{source = .Default, name = "gui text", bindings = w.text_keys(plat)},
+		}
+		problems := keymap.keymap_build(&km, plat, layers[:])
+		for p in problems {
+			testing.expectf(t, false, "platform %v problem (%v): %s", plat, p.severity, p.message)
+		}
+		testing.expectf(t, len(problems) == 0, "platform %v had %d problems", plat, len(problems))
+	}
+}
+
+@(test)
 scope_precedence_and_root_user_override :: proc(t: ^testing.T) {
 	// Default bindings: Ctrl+E at SCOPE_OUTER -> CMD_OUTER, Ctrl+E at SCOPE_INNER -> CMD_INNER.
 	// Ctrl+U at SCOPE_INNER (Default) -> CMD_INNER, overridden by Ctrl+U at ROOT (User) -> CMD_ROOT_USER.
