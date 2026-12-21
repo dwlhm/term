@@ -50,7 +50,7 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all headless termd termctl term-bridge termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-keymap test-keymap-mutants test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bench-gui bench-keymap bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge formal-session laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-kill-exited check-termctl-laws check-bridge-stream check-termbridge-link check-termbridge-docker check-termd-owner-only linux-check test-decimal
+.PHONY: all headless termd termctl term-bridge termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-keymap test-keymap-mutants test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bench-gui bench-keymap bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge formal-session laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-kill-exited check-termctl-laws check-bridge-stream check-termbridge-link check-termbridge-docker check-termd-owner-only linux-check e2e-keymap-linux test-decimal
 
 all: term harness-features harness-render-terminal harness-composer
 
@@ -509,6 +509,10 @@ check-termbridge-docker: headless
 # container (DOCKER=~/.kiri/bin/docker for Kiri); scripts/linux_check.sh.
 linux-check:
 	sh scripts/linux_check.sh
+
+# Linux SDL3 keymap e2e probe (X11 + Wayland) in a Kiri/Docker container.
+e2e-keymap-linux:
+	sh scripts/e2e/keymap_linux.sh
 
 # Spec laws done/total per tab (docs/laws.tsv: test + the commit that saw it red).
 laws:
