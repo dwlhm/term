@@ -192,6 +192,7 @@ COMMAND_NONE :: Command(0)
 
 Scope :: distinct u32
 ROOT :: Scope(0)
+SCOPE_NONE :: Scope(max(u32))
 
 Source :: enum u8 {
 	Default,
@@ -350,6 +351,7 @@ Reg_Error_Kind :: enum u8 {
 	Cmd_Bad_Name,
 	Cmd_Duplicate_Name,
 	Cmd_Capacity,
+	Scope_None_Id,
 	Scope_Duplicate_Id,
 	Scope_Bad_Name,
 	Scope_Duplicate_Name,

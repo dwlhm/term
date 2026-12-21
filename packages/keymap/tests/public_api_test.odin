@@ -7,7 +7,7 @@ import "core:testing"
 
 // public_api_is_exactly_the_contract scans every non-test .odin file in
 // packages/keymap and verifies that the set of exported top-level declarations
-// matches the fixed contract list from spec "API publik" (rev 92) + K_* key
+// matches the fixed contract list from spec "API publik" (rev 95) + K_* key
 // constants + key_is_graphic + key_is_modifier + the types and constants those
 // procedures require.
 //
@@ -29,6 +29,7 @@ PUBLIC_API_GOLDEN := [?]string {
 	"COMMAND_NONE",
 	"Scope",
 	"ROOT",
+	"SCOPE_NONE",
 	"Source",
 	"Target_Kind",
 	"Platform",
@@ -209,6 +210,10 @@ PUBLIC_API_GOLDEN := [?]string {
 	"scope_register",
 	"command_lookup",
 	"scope_lookup",
+	"command_name",
+	"scope_name",
+	"command_list",
+	"platform_host",
 	"keymap_problems",
 	"keymap_ready",
 	"keymap_build",

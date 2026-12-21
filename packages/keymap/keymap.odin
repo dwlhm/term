@@ -121,11 +121,15 @@ command_register :: proc(k: ^Keymap, id: Command, info: Command_Info) {
 }
 
 // scope_register registers a scope id with its stable name (e.g. "text_field").
-// ROOT is pre-registered as "root". Invalid names, reused ids or names, or
-// exceeding Config.max_scopes are recorded and reported as Error problems by
-// keymap_build (zero allocations).
+// ROOT is pre-registered as "root". SCOPE_NONE, invalid names, reused ids or
+// names, or exceeding Config.max_scopes are recorded and reported as Error
+// problems by keymap_build (zero allocations).
 scope_register :: proc(k: ^Keymap, id: Scope, name: string) {
 	impl := &k._impl
+	if id == SCOPE_NONE {
+		record_reg_error(k, {.Scope_None_Id, u32(id), name})
+		return
+	}
 	if _, exists := scope_find(k, id); exists {
 		record_reg_error(k, {.Scope_Duplicate_Id, u32(id), name})
 		return
@@ -178,15 +182,53 @@ command_lookup :: proc "contextless" (k: ^Keymap, name: string) -> (Command, boo
 }
 
 // scope_lookup looks up a registered scope by its name (including "root").
+// Returns (SCOPE_NONE, false) if not found (including empty name), never ROOT.
 scope_lookup :: proc "contextless" (k: ^Keymap, name: string) -> (Scope, bool) {
-	if len(name) == 0 do return ROOT, false
+	if len(name) == 0 do return SCOPE_NONE, false
 	impl := &k._impl
 	for i in 0 ..< impl.scope_count {
 		if impl.scopes[i].name == name {
 			return impl.scopes[i].id, true
 		}
 	}
-	return ROOT, false
+	return SCOPE_NONE, false
+}
+
+// command_name returns the registered name for command id c in O(1) via the
+// command id index, or ("", false) if c is COMMAND_NONE or not registered.
+command_name :: proc "contextless" (k: ^Keymap, c: Command) -> (string, bool) {
+	info, ok := command_find(k, c)
+	if !ok do return "", false
+	return info.name, true
+}
+
+// scope_name returns the registered name for scope id s in O(1) via the scope
+// id index (ROOT -> "root"), or ("", false) if s is SCOPE_NONE or not registered.
+scope_name :: proc "contextless" (k: ^Keymap, s: Scope) -> (string, bool) {
+	return scope_find(k, s)
+}
+
+// command_list writes registered command ids into out in registration order,
+// up to len(out), and returns the number written. Zero allocations.
+command_list :: proc "contextless" (k: ^Keymap, out: []Command) -> int {
+	impl := &k._impl
+	n := min(impl.command_count, len(out))
+	for i in 0 ..< n {
+		out[i] = impl.commands[i].id
+	}
+	return n
+}
+
+// platform_host returns the Platform for ODIN_OS: .Darwin -> .Mac,
+// .Windows -> .Windows, and all other targets -> .Linux.
+platform_host :: proc "contextless" () -> Platform {
+	when ODIN_OS == .Darwin {
+		return .Mac
+	} else when ODIN_OS == .Windows {
+		return .Windows
+	} else {
+		return .Linux
+	}
 }
 
 // keymap_problems returns the problems from the last keymap_build, or an empty
@@ -250,6 +292,7 @@ command_find :: proc "contextless" (k: ^Keymap, id: Command) -> (Command_Info, b
 
 @(private)
 scope_find :: proc "contextless" (k: ^Keymap, id: Scope) -> (string, bool) {
+	if id == SCOPE_NONE do return "", false
 	impl := &k._impl
 	if len(impl.scope_index) == 0 do return "", false
 	mask := u32(len(impl.scope_index) - 1)
@@ -402,6 +445,9 @@ validate_and_install_staged :: proc(k: ^Keymap, platform: Platform, staging_coun
 		case .Cmd_Capacity:
 			msg := fmt_reg_capacity(k, "commands", len(impl.commands), "Config.max_commands")
 			emit_problem(k, .Capacity, .Error, .Default, "", -1, {}, msg)
+		case .Scope_None_Id:
+			emit_problem(k, .Unknown_Scope, .Error, .Default, "", -1, {},
+				"keymap: scope id max(u32) is reserved (SCOPE_NONE); pick another Scope id")
 		case .Scope_Duplicate_Id:
 			msg := fmt_dup_id(k, "scope", re.id, re.name, "Scope")
 			emit_problem(k, .Duplicate, .Error, .Default, "", -1, {}, msg)
@@ -1069,8 +1115,12 @@ fmt_unknown_command :: proc(k: ^Keymap, id: Command, source: Source, layer: stri
 @(private)
 fmt_unknown_scope :: proc(k: ^Keymap, id: Scope, source: Source, layer: string, entry_idx: int, loc: runtime.Source_Code_Location) -> string {
 	s := msg_begin(k)
-	msg_str(k, "keymap: scope #")
-	msg_int(k, int(id))
+	if id == SCOPE_NONE {
+		msg_str(k, "keymap: scope SCOPE_NONE")
+	} else {
+		msg_str(k, "keymap: scope #")
+		msg_int(k, int(id))
+	}
 	msg_origin(k, source, layer, entry_idx, loc)
 	msg_str(k, " is not registered; call scope_register before keymap_build")
 	return msg_end(k, s)

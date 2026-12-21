@@ -84,6 +84,9 @@ ref_keymap_build_pairwise :: proc(k: ^Keymap, platform: Platform, layers: []Laye
 		case .Cmd_Capacity:
 			msg := fmt_reg_capacity(k, "commands", len(impl.commands), "Config.max_commands")
 			emit_problem(k, .Capacity, .Error, .Default, "", -1, {}, msg)
+		case .Scope_None_Id:
+			emit_problem(k, .Unknown_Scope, .Error, .Default, "", -1, {},
+				"keymap: scope id max(u32) is reserved (SCOPE_NONE); pick another Scope id")
 		case .Scope_Duplicate_Id:
 			msg := fmt_dup_id(k, "scope", re.id, re.name, "Scope")
 			emit_problem(k, .Duplicate, .Error, .Default, "", -1, {}, msg)

@@ -30,6 +30,14 @@ ROOT :: Scope(0)
 
 Root scope, pre-registered as `"root"` by `keymap_init`. Every scope path passed to `resolve` or `bindings_of` must start with `ROOT` at index 0.
 
+### `SCOPE_NONE`
+
+```odin
+SCOPE_NONE :: Scope(max(u32))
+```
+
+Sentinel scope value representing no scope, returned by `scope_lookup` on a miss. Registering `SCOPE_NONE` with `scope_register` is recorded and reported as an `Error` problem at build time, and any binding whose `scope` is `SCOPE_NONE` fails validation with `Problem_Code.Unknown_Scope`.
+
 ### `Config`
 
 ```odin
@@ -185,6 +193,14 @@ Platform :: enum u8 {
 
 Target operating system. Controls `"primary"` expansion (`Super` on Mac, `Ctrl` elsewhere), printable-chord checks (L5), platform warnings (`Reserved`, `Alt_Letter`), and `sequence_format` modifier ordering.
 
+### `platform_host`
+
+```odin
+platform_host :: proc "contextless" () -> Platform
+```
+
+Returns the `Platform` corresponding to the compile-time `ODIN_OS`: `.Darwin` returns `.Mac`, `.Windows` returns `.Windows`, and every other target (Linux, BSDs such as FreeBSD/OpenBSD/NetBSD, and other non-Darwin/non-Windows Unix-like or freestanding targets) returns `.Linux`.
+
 ### `Command_Info`
 
 ```odin
@@ -274,7 +290,7 @@ Reports whether `id` has been successfully registered on `k`.
 scope_register :: proc(k: ^Keymap, id: Scope, name: string)
 ```
 
-Registers scope `id` with stable `name` matching `[a-z0-9_.]+`. Duplicate IDs or names, invalid names, or exceeding `Config.max_scopes` are recorded and reported as `Error` problems by `keymap_build`.
+Registers scope `id` with stable `name` matching `[a-z0-9_.]+`. `SCOPE_NONE`, duplicate IDs or names, invalid names, or exceeding `Config.max_scopes` are recorded and reported as `Error` problems by `keymap_build`.
 
 ### `command_lookup`
 
@@ -290,7 +306,31 @@ Looks up a registered `Command` by its exact name (for loading user config files
 scope_lookup :: proc "contextless" (k: ^Keymap, name: string) -> (Scope, bool)
 ```
 
-Looks up a registered `Scope` by its exact name, including `"root"`. Returns `(ROOT, false)` if not found.
+Looks up a registered `Scope` by its exact name, including `"root"`. Returns `(SCOPE_NONE, false)` if not found (including for an empty name), never `ROOT`.
+
+### `command_name`
+
+```odin
+command_name :: proc "contextless" (k: ^Keymap, c: Command) -> (string, bool)
+```
+
+Returns the registered name for command `c` in O(1) via the command ID index, or `("", false)` if `c` is `COMMAND_NONE` or not registered.
+
+### `scope_name`
+
+```odin
+scope_name :: proc "contextless" (k: ^Keymap, s: Scope) -> (string, bool)
+```
+
+Returns the registered name for scope `s` in O(1) via the scope ID index (`ROOT` returns `("root", true)`), or `("", false)` if `s` is `SCOPE_NONE` or not registered.
+
+### `command_list`
+
+```odin
+command_list :: proc "contextless" (k: ^Keymap, out: []Command) -> int
+```
+
+Writes registered `Command` IDs into `out` in registration order, up to `len(out)`, and returns the number written. Performs no heap allocations.
 
 ---
 

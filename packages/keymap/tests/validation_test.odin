@@ -447,6 +447,13 @@ zero_allocations_after_init :: proc(t: ^testing.T) {
 
 		buf: [64]u8
 		_ = km.sequence_format(out[0], .Linux, buf[:])
+
+		_, _ = km.command_name(&k, CMD_SAVE)
+		_, _ = km.scope_name(&k, SCOPE_ED)
+		_, _ = km.scope_lookup(&k, "missing_scope")
+		cmd_buf: [8]km.Command
+		_ = km.command_list(&k, cmd_buf[:])
+		_ = km.platform_host()
 	}
 
 	testing.expect_value(t, track.total_allocation_count, 0)
@@ -603,4 +610,154 @@ names_scopes_lookup_and_ready_problems :: proc(t: ^testing.T) {
 	testing.expect_value(t, bad_name_count, 5)
 	testing.expect_value(t, dup_name_count, 3)
 	testing.expect_value(t, dup_id_count, 1)
+}
+
+@(test)
+scope_none_lookup_register_and_unchecked_loader :: proc(t: ^testing.T) {
+	// Zero/uninitialized keymap: scope_lookup miss returns (SCOPE_NONE, false).
+	empty: km.Keymap
+	s_empty, ok_empty := km.scope_lookup(&empty, "root")
+	testing.expect(t, !ok_empty, "uninitialized scope_lookup must fail")
+	testing.expect_value(t, s_empty, km.SCOPE_NONE)
+
+	k: km.Keymap
+	testing.expect_value(t, km.keymap_init(&k), mem.Allocator_Error.None)
+	defer km.keymap_destroy(&k)
+
+	CMD_SAVE :: km.Command(1)
+	SCOPE_ED :: km.Scope(10)
+	km.command_register(&k, CMD_SAVE, {name = "file.save"})
+	km.scope_register(&k, SCOPE_ED, "editor")
+
+	// Unknown name and empty name both return (SCOPE_NONE, false), never ROOT.
+	s_miss, ok_miss := km.scope_lookup(&k, "does_not_exist")
+	testing.expect(t, !ok_miss, "unknown scope must miss")
+	testing.expect_value(t, s_miss, km.SCOPE_NONE)
+
+	s_blank, ok_blank := km.scope_lookup(&k, "")
+	testing.expect(t, !ok_blank, "empty scope name must miss")
+	testing.expect_value(t, s_blank, km.SCOPE_NONE)
+
+	// Loader ignores `ok` (`s, _ := scope_lookup(...)`) and builds -> build fails
+	// with Unknown_Scope naming the entry (never silently binds to ROOT).
+	ignored_scope, _ := km.scope_lookup(&k, "typo_editor")
+	testing.expect_value(t, ignored_scope, km.SCOPE_NONE)
+
+	loc := #location()
+	probs := km.keymap_build(&k, .Linux, {
+		{
+			source = .User,
+			name = "user_cfg",
+			bindings = {
+				{seq = "ctrl+s", command = CMD_SAVE, scope = SCOPE_ED},
+				{seq = "ctrl+q", command = CMD_SAVE, scope = ignored_scope, loc = loc},
+			},
+		},
+	})
+	testing.expect(t, !km.keymap_ready(&k), "build with SCOPE_NONE binding must fail")
+	testing.expect_value(t, len(probs), 1)
+	testing.expect_value(t, probs[0].code, km.Problem_Code.Unknown_Scope)
+	testing.expect_value(t, probs[0].severity, km.Severity.Error)
+	testing.expect_value(t, probs[0].layer, "user_cfg")
+	testing.expect_value(t, probs[0].entry_index, 1)
+	testing.expect(t, strings.contains(probs[0].message, "user_cfg"), probs[0].message)
+	testing.expect(t, strings.contains(probs[0].message, "#1"), probs[0].message)
+	testing.expect(t, strings.contains(probs[0].message, "SCOPE_NONE"), probs[0].message)
+
+	// Registering SCOPE_NONE is recorded and reported at build as an Error.
+	k2: km.Keymap
+	testing.expect_value(t, km.keymap_init(&k2), mem.Allocator_Error.None)
+	defer km.keymap_destroy(&k2)
+
+	km.scope_register(&k2, km.SCOPE_NONE, "reserved_none")
+	// Must not have been registered.
+	_, found_none := km.scope_name(&k2, km.SCOPE_NONE)
+	testing.expect(t, !found_none, "SCOPE_NONE must not be registered")
+	_, found_by_name := km.scope_lookup(&k2, "reserved_none")
+	testing.expect(t, !found_by_name, "SCOPE_NONE registration must not add name")
+
+	probs2 := km.keymap_build(&k2, .Linux, nil)
+	testing.expect(t, !km.keymap_ready(&k2), "registering SCOPE_NONE must fail build")
+	testing.expect_value(t, len(probs2), 1)
+	testing.expect_value(t, probs2[0].severity, km.Severity.Error)
+	testing.expect_value(t, probs2[0].code, km.Problem_Code.Unknown_Scope)
+	testing.expect(t, strings.contains(probs2[0].message, "SCOPE_NONE"), probs2[0].message)
+}
+
+@(test)
+command_name_scope_name_command_list_and_platform_host :: proc(t: ^testing.T) {
+	// Zero/uninitialized keymap.
+	empty: km.Keymap
+	cn, c_ok := km.command_name(&empty, km.Command(1))
+	testing.expect(t, !c_ok && cn == "", "command_name on zero keymap")
+	sn, s_ok := km.scope_name(&empty, km.ROOT)
+	testing.expect(t, !s_ok && sn == "", "scope_name on zero keymap")
+	buf_empty: [4]km.Command
+	testing.expect_value(t, km.command_list(&empty, buf_empty[:]), 0)
+
+	k: km.Keymap
+	testing.expect_value(t, km.keymap_init(&k), mem.Allocator_Error.None)
+	defer km.keymap_destroy(&k)
+
+	// ROOT is pre-registered as "root"; SCOPE_NONE and unknown return ("", false).
+	root_name, root_ok := km.scope_name(&k, km.ROOT)
+	testing.expect(t, root_ok, "ROOT has name")
+	testing.expect_value(t, root_name, "root")
+
+	none_sname, none_sok := km.scope_name(&k, km.SCOPE_NONE)
+	testing.expect(t, !none_sok && none_sname == "", "SCOPE_NONE has no name")
+
+	unk_sname, unk_sok := km.scope_name(&k, km.Scope(999))
+	testing.expect(t, !unk_sok && unk_sname == "", "unknown scope has no name")
+
+	none_cname, none_cok := km.command_name(&k, km.COMMAND_NONE)
+	testing.expect(t, !none_cok && none_cname == "", "COMMAND_NONE has no name")
+
+	// Register scopes and commands in non-monotonic ID order to verify registration order.
+	SCOPE_PANE   :: km.Scope(42)
+	SCOPE_EDITOR :: km.Scope(7)
+	CMD_C        :: km.Command(30)
+	CMD_A        :: km.Command(10)
+	CMD_B        :: km.Command(20)
+
+	km.scope_register(&k, SCOPE_PANE, "pane")
+	km.scope_register(&k, SCOPE_EDITOR, "editor")
+
+	km.command_register(&k, CMD_C, {name = "cmd.c"})
+	km.command_register(&k, km.COMMAND_NONE, {name = "cmd.bad_zero"}) // rejected
+	km.command_register(&k, CMD_A, {name = "cmd.a"})
+	km.command_register(&k, km.Command(99), {name = "Bad Name!"})     // rejected
+	km.command_register(&k, CMD_B, {name = "cmd.b"})
+
+	n1, ok1 := km.scope_name(&k, SCOPE_PANE)
+	testing.expect(t, ok1 && n1 == "pane", "scope_name SCOPE_PANE")
+	n2, ok2 := km.scope_name(&k, SCOPE_EDITOR)
+	testing.expect(t, ok2 && n2 == "editor", "scope_name SCOPE_EDITOR")
+
+	cn_c, cok_c := km.command_name(&k, CMD_C)
+	testing.expect(t, cok_c && cn_c == "cmd.c", "command_name CMD_C")
+	cn_a, cok_a := km.command_name(&k, CMD_A)
+	testing.expect(t, cok_a && cn_a == "cmd.a", "command_name CMD_A")
+	cn_b, cok_b := km.command_name(&k, CMD_B)
+	testing.expect(t, cok_b && cn_b == "cmd.b", "command_name CMD_B")
+	cn_u, cok_u := km.command_name(&k, km.Command(99))
+	testing.expect(t, !cok_u && cn_u == "", "rejected command has no name")
+
+	// command_list: nil/empty out, truncated out, full out (in registration order).
+	testing.expect_value(t, km.command_list(&k, nil), 0)
+
+	small: [2]km.Command
+	testing.expect_value(t, km.command_list(&k, small[:]), 2)
+	testing.expect_value(t, small[0], CMD_C)
+	testing.expect_value(t, small[1], CMD_A)
+
+	full: [8]km.Command
+	testing.expect_value(t, km.command_list(&k, full[:]), 3)
+	testing.expect_value(t, full[0], CMD_C)
+	testing.expect_value(t, full[1], CMD_A)
+	testing.expect_value(t, full[2], CMD_B)
+
+	// platform_host matches ODIN_OS.
+	expected_plat: km.Platform = .Mac when ODIN_OS == .Darwin else .Windows when ODIN_OS == .Windows else .Linux
+	testing.expect_value(t, km.platform_host(), expected_plat)
 }

@@ -122,7 +122,7 @@ See [API.md](API.md) for every public symbol and [examples/editor_demo/](example
 | `Prefix` | Error | One sequence is a proper prefix of another in the same `(scope, source)` | Rebind one sequence or move override to a higher `Source` |
 | `Too_Long` | Error | Sequence has more than `MAX_SEQ` (4) chords | Shorten to at most 4 chords |
 | `Unknown_Command` | Error | `.Run` or `.Unbind` references an unregistered `Command` (or `COMMAND_NONE`) | Register with `command_register` before `keymap_build` |
-| `Unknown_Scope` | Error | Binding references an unregistered `Scope` | Register with `scope_register` before `keymap_build` |
+| `Unknown_Scope` | Error | Binding references an unregistered `Scope` (or `SCOPE_NONE`), or `scope_register` called with `SCOPE_NONE` | Register a valid `Scope` with `scope_register` before `keymap_build` |
 | `Bad_Name` | Error | Command or scope name is empty or outside `[a-z0-9_.]` | Rename using lowercase ASCII letters, digits, `_`, or `.` |
 | `Duplicate_Name` | Error | Two commands or two scopes share the same name | Give each command/scope a unique name |
 | `Capacity` | Error | Registrations or bindings exceed `Config` limits | Raise `max_commands`, `max_scopes`, or `max_bindings` in `Config` |
