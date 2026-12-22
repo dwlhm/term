@@ -246,7 +246,8 @@ test_grapheme_break_conformance_carets :: proc(t: ^testing.T) {
 		cases += 1
 	}
 
-	testing.expect(t, cases > 0, "expected GraphemeBreakTest.txt test cases")
+	// Unicode 18.0.0 GraphemeBreakTest.txt has 853 test lines; a different count means the file changed.
+	testing.expect_value(t, cases + failures, 853)
 	testing.expect_value(t, failures, 0)
 }
 
