@@ -9,6 +9,7 @@ import "core:path/filepath"
 import "core:strings"
 import "core:sync"
 import uw "../../../packages/vt/unicode_width"
+import ffi "../../../packages/text/core/ffi"
 
 FONT_DISCOVERY_PATHS := []string{
 	"assets/fonts/GeistMonoNerdFont-Regular.otf",
@@ -368,7 +369,7 @@ _rasterize_codepoint_locked :: proc(
 	if face == &fc.rasterizer {
 		slot := fc.rasterizer.face.glyph
 		gid := font_rasterizer_find_glyph_index(&fc.rasterizer, cp)
-		if FT_Load_Glyph(fc.rasterizer.face, gid, FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL) == 0 {
+		if ffi.FT_Load_Glyph(fc.rasterizer.face, gid, ffi.FT_LOAD_RENDER | ffi.FT_LOAD_TARGET_NORMAL) == 0 {
 			w := int(slot.bitmap.width)
 			h := int(slot.bitmap.rows)
 			max_fit_w := slot_w - 2 if fc.style_class == .Sans else target_w

@@ -1,4 +1,8 @@
-package platform_font
+package text_core_ffi
+
+// FreeType 2 and HarfBuzz C FFI bindings shared by packages/text/core and
+// src/platform/font. Signatures verified against freetype-2.14.3 and
+// harfbuzz-14.5.1 (src/hb-buffer.h, src/hb-font.h, src/hb-ot-layout.h).
 
 import "core:c"
 
@@ -234,6 +238,7 @@ hb_font_t     :: distinct rawptr
 hb_buffer_t   :: distinct rawptr
 hb_language_t :: distinct rawptr
 hb_script_t   :: distinct u32
+hb_bool_t     :: c.int
 
 hb_direction_t :: enum c.int {
 	INVALID = 0,
@@ -241,6 +246,14 @@ hb_direction_t :: enum c.int {
 	RTL     = 5,
 	TTB     = 6,
 	BTT     = 7,
+}
+
+// harfbuzz 14.5.1 src/hb-buffer.h:461-467
+hb_buffer_cluster_level_t :: enum c.int {
+	MONOTONE_GRAPHEMES  = 0,
+	MONOTONE_CHARACTERS = 1,
+	CHARACTERS          = 2,
+	GRAPHEMES           = 3,
 }
 
 hb_glyph_info_t :: struct {
@@ -275,11 +288,13 @@ foreign libharfbuzz {
 	hb_buffer_create                   :: proc() -> hb_buffer_t ---
 	hb_buffer_destroy                  :: proc(buffer: hb_buffer_t) ---
 	hb_buffer_reset                    :: proc(buffer: hb_buffer_t) ---
+	hb_buffer_pre_allocate             :: proc(buffer: hb_buffer_t, size: c.uint) -> hb_bool_t ---
 	hb_buffer_add_utf8                 :: proc(buffer: hb_buffer_t, text: [^]u8, text_length: c.int, item_offset: c.uint, item_length: c.int) ---
 	hb_buffer_add_codepoints           :: proc(buffer: hb_buffer_t, text: [^]u32, text_length: c.int, item_offset: c.uint, item_length: c.int) ---
 	hb_buffer_set_direction            :: proc(buffer: hb_buffer_t, direction: hb_direction_t) ---
 	hb_buffer_set_script               :: proc(buffer: hb_buffer_t, script: hb_script_t) ---
 	hb_buffer_set_language             :: proc(buffer: hb_buffer_t, language: hb_language_t) ---
+	hb_buffer_set_cluster_level        :: proc(buffer: hb_buffer_t, cluster_level: hb_buffer_cluster_level_t) ---
 	hb_buffer_guess_segment_properties :: proc(buffer: hb_buffer_t) ---
 	hb_buffer_get_length               :: proc(buffer: hb_buffer_t) -> c.uint ---
 	hb_buffer_get_glyph_infos          :: proc(buffer: hb_buffer_t, length: ^c.uint) -> [^]hb_glyph_info_t ---
@@ -289,5 +304,16 @@ foreign libharfbuzz {
 	hb_ft_font_create_referenced       :: proc(ft_face: FT_Face) -> hb_font_t ---
 	hb_ft_font_changed                 :: proc(font: hb_font_t) ---
 	hb_font_destroy                    :: proc(font: hb_font_t) ---
+	hb_font_get_glyph_h_advance        :: proc(font: hb_font_t, glyph: u32) -> i32 ---
 	hb_shape                           :: proc(font: hb_font_t, buffer: hb_buffer_t, features: [^]hb_feature_t, num_features: c.uint) ---
+
+	// harfbuzz 14.5.1 src/hb-ot-layout.h:176-181
+	hb_ot_layout_get_ligature_carets   :: proc(
+		font: hb_font_t,
+		direction: hb_direction_t,
+		glyph: u32,
+		start_offset: c.uint,
+		caret_count: ^c.uint,
+		caret_array: [^]i32,
+	) -> c.uint ---
 }

@@ -9,6 +9,7 @@ package platform_font
 // "===" is a ligature while "====" is four plain equals signs.
 
 import "core:c"
+import ffi "../../../packages/text/core/ffi"
 
 LIGATURE_CACHE_CAP    :: 256
 LIGATURE_RUN_MAX      :: 512
@@ -115,14 +116,14 @@ _shape_run :: proc(r: ^Font_Rasterizer, text: []u8, out: []u32) -> bool {
 	cps: [LIGATURE_RUN_MAX]u32
 	for b, i in text do cps[i] = u32(b)
 
-	buf := hb_buffer_create()
-	defer hb_buffer_destroy(buf)
-	hb_buffer_add_codepoints(buf, raw_data(cps[:]), c.int(len(text)), 0, c.int(len(text)))
-	hb_buffer_guess_segment_properties(buf)
-	hb_shape(r.hb_font, buf, nil, 0)
+	buf := ffi.hb_buffer_create()
+	defer ffi.hb_buffer_destroy(buf)
+	ffi.hb_buffer_add_codepoints(buf, raw_data(cps[:]), c.int(len(text)), 0, c.int(len(text)))
+	ffi.hb_buffer_guess_segment_properties(buf)
+	ffi.hb_shape(r.hb_font, buf, nil, 0)
 
 	glyph_count: c.uint
-	infos := hb_buffer_get_glyph_infos(buf, &glyph_count)
+	infos := ffi.hb_buffer_get_glyph_infos(buf, &glyph_count)
 	if int(glyph_count) != len(text) do return false
 	for i in 0..<len(text) {
 		if infos[i].cluster != u32(i) do return false

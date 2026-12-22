@@ -10,6 +10,7 @@ package platform_font
 // Callers must hold `fc.font_mutex` (the async rasterizer shares the chain).
 
 import "core:strings"
+import ffi "../../../packages/text/core/ffi"
 
 FONT_MISS_CACHE_SIZE :: 256
 // Slots left free after startup for codepoints discovered on demand.
@@ -53,7 +54,7 @@ _try_append_fallback :: proc(fc: ^Font_Context, path: string, pixel_size: f32) -
 	err: Font_Error
 	face := &fc.fallbacks[fc.fallback_count]
 	if !font_rasterizer_init(face, path, pixel_size, &err) do return false
-	if face.face.face_flags & FT_FACE_FLAG_COLOR != 0 {
+	if face.face.face_flags & ffi.FT_FACE_FLAG_COLOR != 0 {
 		font_rasterizer_destroy(face)
 		return false
 	}

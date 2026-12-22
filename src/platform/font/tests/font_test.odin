@@ -4,6 +4,7 @@ import "core:os"
 import "core:strings"
 import "core:testing"
 import font "../"
+import ffi "../../../../packages/text/core/ffi"
 
 @test
 test_resolve_font_path :: proc(t: ^testing.T) {
@@ -172,7 +173,7 @@ test_text_chain_excludes_color_faces :: proc(t: ^testing.T) {
 		testing.expectf(t, inked, "U+%04X must rasterize visible ink", cp)
 	}
 	for i in 0..<fc.fallback_count {
-		testing.expectf(t, fc.fallbacks[i].face.face_flags & font.FT_FACE_FLAG_COLOR == 0, "color face in text chain: %s", fc.fallback_paths[i])
+		testing.expectf(t, fc.fallbacks[i].face.face_flags & ffi.FT_FACE_FLAG_COLOR == 0, "color face in text chain: %s", fc.fallback_paths[i])
 	}
 }
 

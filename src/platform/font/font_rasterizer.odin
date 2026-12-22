@@ -28,6 +28,7 @@ import "core:c"
 import "core:math"
 import "core:os"
 import "core:strings"
+import ffi "../../../packages/text/core/ffi"
 
 // Font_Error represents font loading errors.
 Font_Error :: enum {
@@ -64,9 +65,9 @@ Glyph_Bitmap :: struct {
 
 // Font_Rasterizer holds the loaded font and rasterization state.
 Font_Rasterizer :: struct {
-	ft_lib:     FT_Library,
-	face:       FT_Face,
-	hb_font:    hb_font_t,
+	ft_lib:     ffi.FT_Library,
+	face:       ffi.FT_Face,
+	hb_font:    ffi.hb_font_t,
 	scale:      f32,           // pixels per em
 	metrics:    Font_Metrics,
 	allocator:  runtime.Allocator,
@@ -93,7 +94,7 @@ font_rasterizer_init :: proc(
 	}
 
 	// 1. Initialize FreeType library
-	ft_err := FT_Init_FreeType(&r.ft_lib)
+	ft_err := ffi.FT_Init_FreeType(&r.ft_lib)
 	if ft_err != 0 {
 		if out_error != nil {
 			out_error^ = Font_Error.Invalid_Font
@@ -103,7 +104,7 @@ font_rasterizer_init :: proc(
 
 	// 2. Create FreeType face from file path (OS kernel mmap)
 	c_path := strings.clone_to_cstring(actual_path, context.temp_allocator)
-	ft_err = FT_New_Face(r.ft_lib, c_path, 0, &r.face)
+	ft_err = ffi.FT_New_Face(r.ft_lib, c_path, 0, &r.face)
 	if ft_err != 0 || r.face == nil {
 		if out_error != nil {
 			if !os.exists(actual_path) {
@@ -112,7 +113,7 @@ font_rasterizer_init :: proc(
 				out_error^ = Font_Error.Invalid_Font
 			}
 		}
-		FT_Done_FreeType(r.ft_lib)
+		ffi.FT_Done_FreeType(r.ft_lib)
 		r.ft_lib = nil
 		return false
 	}
@@ -120,10 +121,10 @@ font_rasterizer_init :: proc(
 	r.allocator = allocator
 
 	// Set pixel sizes
-	FT_Set_Pixel_Sizes(r.face, 0, FT_UInt(pixel_size))
+	ffi.FT_Set_Pixel_Sizes(r.face, 0, ffi.FT_UInt(pixel_size))
 
 	// 3. Create HarfBuzz font referenced to FreeType face
-	r.hb_font = hb_ft_font_create_referenced(r.face)
+	r.hb_font = ffi.hb_ft_font_create_referenced(r.face)
 
 	// Extract metrics
 	r.metrics.pixel_size = pixel_size
@@ -155,9 +156,9 @@ font_rasterizer_init :: proc(
 	advance_px: f32 = 0
 	sample_runes := []rune{'M', 'W', 'm', '0', 'A', ' ', 0x2500}
 	for sr in sample_runes {
-		g_idx := FT_Get_Char_Index(r.face, FT_ULong(sr))
+		g_idx := ffi.FT_Get_Char_Index(r.face, ffi.FT_ULong(sr))
 		if g_idx != 0 {
-			if FT_Load_Glyph(r.face, g_idx, FT_LOAD_DEFAULT) == 0 {
+			if ffi.FT_Load_Glyph(r.face, g_idx, ffi.FT_LOAD_DEFAULT) == 0 {
 				adv := f32(r.face.glyph.advance.x) / 64.0
 				if adv > 0 {
 					advance_px = adv
@@ -179,9 +180,9 @@ font_rasterizer_init :: proc(
 font_rasterizer_set_pixel_size :: proc(r: ^Font_Rasterizer, pixel_size: f32) -> bool {
 	if r == nil || r.face == nil || pixel_size <= 0 do return false
 
-	FT_Set_Pixel_Sizes(r.face, 0, FT_UInt(pixel_size))
+	ffi.FT_Set_Pixel_Sizes(r.face, 0, ffi.FT_UInt(pixel_size))
 	if r.hb_font != nil {
-		hb_ft_font_changed(r.hb_font)
+		ffi.hb_ft_font_changed(r.hb_font)
 	}
 
 	r.metrics.pixel_size = pixel_size
@@ -212,9 +213,9 @@ font_rasterizer_set_pixel_size :: proc(r: ^Font_Rasterizer, pixel_size: f32) -> 
 	advance_px: f32 = 0
 	sample_runes := []rune{'M', 'W', 'm', '0', 'A', ' ', 0x2500}
 	for sr in sample_runes {
-		g_idx := FT_Get_Char_Index(r.face, FT_ULong(sr))
+		g_idx := ffi.FT_Get_Char_Index(r.face, ffi.FT_ULong(sr))
 		if g_idx != 0 {
-			if FT_Load_Glyph(r.face, g_idx, FT_LOAD_DEFAULT) == 0 {
+			if ffi.FT_Load_Glyph(r.face, g_idx, ffi.FT_LOAD_DEFAULT) == 0 {
 				adv := f32(r.face.glyph.advance.x) / 64.0
 				if adv > 0 {
 					advance_px = adv
@@ -239,15 +240,15 @@ font_rasterizer_destroy :: proc(r: ^Font_Rasterizer) {
 	}
 	// Teardown sequence: hb_font -> face -> ft_lib
 	if r.hb_font != nil {
-		hb_font_destroy(r.hb_font)
+		ffi.hb_font_destroy(r.hb_font)
 		r.hb_font = nil
 	}
 	if r.face != nil {
-		FT_Done_Face(r.face)
+		ffi.FT_Done_Face(r.face)
 		r.face = nil
 	}
 	if r.ft_lib != nil {
-		FT_Done_FreeType(r.ft_lib)
+		ffi.FT_Done_FreeType(r.ft_lib)
 		r.ft_lib = nil
 	}
 }
@@ -257,7 +258,7 @@ font_rasterizer_find_glyph_index :: proc(r: ^Font_Rasterizer, codepoint: u32) ->
 	if r == nil || r.face == nil {
 		return 0
 	}
-	return u32(FT_Get_Char_Index(r.face, FT_ULong(codepoint)))
+	return u32(ffi.FT_Get_Char_Index(r.face, ffi.FT_ULong(codepoint)))
 }
 
 // font_rasterizer_has_glyph checks if the font contains a glyph for the codepoint.
@@ -266,7 +267,7 @@ font_rasterizer_has_glyph :: proc(r: ^Font_Rasterizer, codepoint: u32) -> bool {
 }
 
 // HB_SCRIPT_ARABIC is the ISO 15924 "Arab" tag in HarfBuzz
-HB_SCRIPT_ARABIC :: hb_script_t(0x41726162)
+HB_SCRIPT_ARABIC :: ffi.hb_script_t(0x41726162)
 
 is_arabic_codepoint :: proc "contextless" (cp: rune) -> bool {
 	return (cp >= 0x0600 && cp <= 0x06FF) || // Arabic
@@ -291,26 +292,26 @@ font_shape_cluster :: proc(
 	if r == nil || r.hb_font == nil || len(runes) == 0 {
 		return {}, false
 	}
-	buf := hb_buffer_create()
-	defer hb_buffer_destroy(buf)
+	buf := ffi.hb_buffer_create()
+	defer ffi.hb_buffer_destroy(buf)
 
 	cps := make([]u32, len(runes), context.temp_allocator)
 	for r_val, i in runes {
 		cps[i] = u32(r_val)
 	}
 
-	hb_buffer_add_codepoints(buf, raw_data(cps), c.int(len(cps)), 0, c.int(len(cps)))
+	ffi.hb_buffer_add_codepoints(buf, raw_data(cps), c.int(len(cps)), 0, c.int(len(cps)))
 	if has_arabic_runes(runes) {
-		hb_buffer_set_script(buf, HB_SCRIPT_ARABIC)
-		hb_buffer_set_direction(buf, .RTL)
+		ffi.hb_buffer_set_script(buf, HB_SCRIPT_ARABIC)
+		ffi.hb_buffer_set_direction(buf, .RTL)
 	} else {
-		hb_buffer_guess_segment_properties(buf)
+		ffi.hb_buffer_guess_segment_properties(buf)
 	}
-	hb_shape(r.hb_font, buf, nil, 0)
+	ffi.hb_shape(r.hb_font, buf, nil, 0)
 
 	glyph_count: c.uint
-	infos := hb_buffer_get_glyph_infos(buf, &glyph_count)
-	positions := hb_buffer_get_glyph_positions(buf, &glyph_count)
+	infos := ffi.hb_buffer_get_glyph_infos(buf, &glyph_count)
+	positions := ffi.hb_buffer_get_glyph_positions(buf, &glyph_count)
 
 	if glyph_count == 0 {
 		return {}, false
@@ -354,12 +355,12 @@ font_rasterize_glyph_fitted :: proc(
 		return result
 	}
 
-	glyph_index := FT_Get_Char_Index(r.face, FT_ULong(codepoint))
+	glyph_index := ffi.FT_Get_Char_Index(r.face, ffi.FT_ULong(codepoint))
 	if glyph_index == 0 {
 		return result
 	}
 
-	if FT_Load_Glyph(r.face, glyph_index, FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL | FT_LOAD_COLOR) != 0 {
+	if ffi.FT_Load_Glyph(r.face, glyph_index, ffi.FT_LOAD_RENDER | ffi.FT_LOAD_TARGET_NORMAL | ffi.FT_LOAD_COLOR) != 0 {
 		return result
 	}
 
@@ -379,15 +380,15 @@ font_rasterize_glyph_fitted :: proc(
 	if max_w > 0 && max_h > 0 && (width > max_w || height > max_h) {
 		fit_factor := min(f32(max_w) / f32(width), f32(max_h) / f32(height))
 		scaled_size := max(1, current_size * fit_factor)
-		FT_Set_Pixel_Sizes(r.face, 0, FT_UInt(scaled_size))
-		if FT_Load_Glyph(r.face, glyph_index, FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL | FT_LOAD_COLOR) == 0 {
+		ffi.FT_Set_Pixel_Sizes(r.face, 0, ffi.FT_UInt(scaled_size))
+		if ffi.FT_Load_Glyph(r.face, glyph_index, ffi.FT_LOAD_RENDER | ffi.FT_LOAD_TARGET_NORMAL | ffi.FT_LOAD_COLOR) == 0 {
 			slot = r.face.glyph
 			width = int(slot.bitmap.width)
 			height = int(slot.bitmap.rows)
 			for (width > max_w || height > max_h) && scaled_size > 2 {
 				scaled_size *= 0.95
-				FT_Set_Pixel_Sizes(r.face, 0, FT_UInt(scaled_size))
-				if FT_Load_Glyph(r.face, glyph_index, FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL | FT_LOAD_COLOR) != 0 {
+				ffi.FT_Set_Pixel_Sizes(r.face, 0, ffi.FT_UInt(scaled_size))
+				if ffi.FT_Load_Glyph(r.face, glyph_index, ffi.FT_LOAD_RENDER | ffi.FT_LOAD_TARGET_NORMAL | ffi.FT_LOAD_COLOR) != 0 {
 					break
 				}
 				slot = r.face.glyph
@@ -395,9 +396,9 @@ font_rasterize_glyph_fitted :: proc(
 				height = int(slot.bitmap.rows)
 			}
 		}
-		FT_Set_Pixel_Sizes(r.face, 0, FT_UInt(current_size))
+		ffi.FT_Set_Pixel_Sizes(r.face, 0, ffi.FT_UInt(current_size))
 		if r.hb_font != nil {
-			hb_ft_font_changed(r.hb_font)
+			ffi.hb_ft_font_changed(r.hb_font)
 		}
 	}
 
@@ -414,7 +415,7 @@ font_rasterize_glyph_fitted :: proc(
 	src_buf := slot.bitmap.buffer
 	mode := slot.bitmap.pixel_mode
 
-	if mode == u8(FT_Pixel_Mode.GRAY) {
+	if mode == u8(ffi.FT_Pixel_Mode.GRAY) {
 		for y in 0..<height {
 			src_row := y * pitch
 			dst_row := y * width
@@ -422,7 +423,7 @@ font_rasterize_glyph_fitted :: proc(
 				result.pixels[dst_row + x] = src_buf[src_row + x]
 			}
 		}
-	} else if mode == u8(FT_Pixel_Mode.MONO) {
+	} else if mode == u8(ffi.FT_Pixel_Mode.MONO) {
 		for y in 0..<height {
 			src_row := y * pitch
 			dst_row := y * width
@@ -432,7 +433,7 @@ font_rasterize_glyph_fitted :: proc(
 				result.pixels[dst_row + x] = bit_val != 0 ? 255 : 0
 			}
 		}
-	} else if mode == u8(FT_Pixel_Mode.BGRA) {
+	} else if mode == u8(ffi.FT_Pixel_Mode.BGRA) {
 		for y in 0..<height {
 			src_row := y * pitch
 			dst_row := y * width
@@ -505,7 +506,7 @@ font_rasterize_color_glyph :: proc(
 	allocator: runtime.Allocator = context.allocator,
 ) -> Glyph_Color_Bitmap {
 	if r == nil || r.face == nil do return {}
-	return font_rasterize_color_glyph_index(r, u32(FT_Get_Char_Index(r.face, FT_ULong(codepoint))), allocator)
+	return font_rasterize_color_glyph_index(r, u32(ffi.FT_Get_Char_Index(r.face, ffi.FT_ULong(codepoint))), allocator)
 }
 
 // font_rasterize_color_glyph_index is the glyph-index variant of
@@ -519,8 +520,8 @@ font_rasterize_color_glyph_index :: proc(
 	result: Glyph_Color_Bitmap
 	if r == nil || r.face == nil || glyph_index == 0 do return result
 
-	if FT_Load_Glyph(r.face, glyph_index, FT_LOAD_RENDER | FT_LOAD_COLOR) != 0 {
-		if FT_Load_Glyph(r.face, glyph_index, FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL) != 0 {
+	if ffi.FT_Load_Glyph(r.face, glyph_index, ffi.FT_LOAD_RENDER | ffi.FT_LOAD_COLOR) != 0 {
+		if ffi.FT_Load_Glyph(r.face, glyph_index, ffi.FT_LOAD_RENDER | ffi.FT_LOAD_TARGET_NORMAL) != 0 {
 			return result
 		}
 	}
@@ -545,19 +546,19 @@ font_rasterize_color_glyph_index :: proc(
 	for y in 0..<height {
 		for x in 0..<width {
 			dst := (y * width + x) * 4
-			if mode == u8(FT_Pixel_Mode.BGRA) {
+			if mode == u8(ffi.FT_Pixel_Mode.BGRA) {
 				src := y * pitch + x * 4
 				result.pixels[dst + 0] = src_buf[src + 2] // B -> R
 				result.pixels[dst + 1] = src_buf[src + 1] // G
 				result.pixels[dst + 2] = src_buf[src + 0] // R -> B
 				result.pixels[dst + 3] = src_buf[src + 3] // A
-			} else if mode == u8(FT_Pixel_Mode.GRAY) {
+			} else if mode == u8(ffi.FT_Pixel_Mode.GRAY) {
 				v := src_buf[y * pitch + x]
 				result.pixels[dst + 0] = v
 				result.pixels[dst + 1] = v
 				result.pixels[dst + 2] = v
 				result.pixels[dst + 3] = v
-			} else if mode == u8(FT_Pixel_Mode.MONO) {
+			} else if mode == u8(ffi.FT_Pixel_Mode.MONO) {
 				b := src_buf[y * pitch + (x >> 3)]
 				val := (b >> uint(7 - (x & 7))) & 1
 				v := u8(val != 0 ? 255 : 0)
@@ -585,7 +586,7 @@ font_rasterize_color_glyph_index :: proc(
 // [x0, x0+clip_w) x [y0, y0+clip_h). Every direct-into rasterizer shares it
 // so the pixel-mode conversion lives in exactly one place.
 _font_blit_glyph_pixels :: proc(
-	glyph: FT_GlyphSlot,
+	glyph: ffi.FT_GlyphSlot,
 	dst: []u8,
 	dst_stride: int,
 	origin_x, origin_y: int,
@@ -608,13 +609,13 @@ _font_blit_glyph_pixels :: proc(
 			   dst_py >= y0 && dst_py < y0 + clip_h {
 				dst_idx := dst_py * dst_stride + dst_px
 				if dst_idx >= 0 && dst_idx < len(dst) {
-					if mode == u8(FT_Pixel_Mode.GRAY) {
+					if mode == u8(ffi.FT_Pixel_Mode.GRAY) {
 						dst[dst_idx] = src_buf[gy * pitch + gx]
-					} else if mode == u8(FT_Pixel_Mode.MONO) {
+					} else if mode == u8(ffi.FT_Pixel_Mode.MONO) {
 						b := src_buf[gy * pitch + (gx >> 3)]
 						val := (b >> uint(7 - (gx & 7))) & 1
 						dst[dst_idx] = val != 0 ? 255 : 0
-					} else if mode == u8(FT_Pixel_Mode.BGRA) {
+					} else if mode == u8(ffi.FT_Pixel_Mode.BGRA) {
 						dst[dst_idx] = src_buf[gy * pitch + gx * 4 + 3]
 					} else {
 						dst[dst_idx] = src_buf[gy * pitch + gx]
@@ -632,16 +633,16 @@ _font_resize_face :: proc(r: ^Font_Rasterizer, pixel_size: f32) -> bool {
 	if pixel_size <= 0 || math.abs(pixel_size - r.metrics.pixel_size) <= FONT_SIZE_EPSILON_PX {
 		return false
 	}
-	FT_Set_Pixel_Sizes(r.face, 0, FT_UInt(pixel_size))
+	ffi.FT_Set_Pixel_Sizes(r.face, 0, ffi.FT_UInt(pixel_size))
 	return true
 }
 
 // _font_restore_face_size restores the configured pixel size and re-syncs
 // HarfBuzz, which mirrors the FreeType face.
 _font_restore_face_size :: proc(r: ^Font_Rasterizer) {
-	FT_Set_Pixel_Sizes(r.face, 0, FT_UInt(r.metrics.pixel_size))
+	ffi.FT_Set_Pixel_Sizes(r.face, 0, ffi.FT_UInt(r.metrics.pixel_size))
 	if r.hb_font != nil {
-		hb_ft_font_changed(r.hb_font)
+		ffi.hb_ft_font_changed(r.hb_font)
 	}
 }
 
@@ -667,7 +668,7 @@ font_measure_glyph_ink_box :: proc(
 		return
 	}
 
-	glyph_index := FT_Get_Char_Index(r.face, FT_ULong(codepoint))
+	glyph_index := ffi.FT_Get_Char_Index(r.face, ffi.FT_ULong(codepoint))
 	if glyph_index == 0 {
 		return
 	}
@@ -677,7 +678,7 @@ font_measure_glyph_ink_box :: proc(
 		_font_restore_face_size(r)
 	}
 
-	if FT_Load_Glyph(r.face, glyph_index, FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL) != 0 {
+	if ffi.FT_Load_Glyph(r.face, glyph_index, ffi.FT_LOAD_RENDER | ffi.FT_LOAD_TARGET_NORMAL) != 0 {
 		return
 	}
 
@@ -721,10 +722,10 @@ font_rasterize_glyph_into :: proc(
 ) {
 	if r == nil || r.face == nil do return
 
-	glyph_index := FT_Get_Char_Index(r.face, FT_ULong(codepoint))
+	glyph_index := ffi.FT_Get_Char_Index(r.face, ffi.FT_ULong(codepoint))
 	if glyph_index == 0 do return
 
-	if FT_Load_Glyph(r.face, glyph_index, FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL | FT_LOAD_COLOR) != 0 do return
+	if ffi.FT_Load_Glyph(r.face, glyph_index, ffi.FT_LOAD_RENDER | ffi.FT_LOAD_TARGET_NORMAL | ffi.FT_LOAD_COLOR) != 0 do return
 
 	slot := r.face.glyph
 	if int(slot.bitmap.width) <= 0 || int(slot.bitmap.rows) <= 0 do return
@@ -763,7 +764,7 @@ font_rasterize_glyph_sized_into :: proc(
 ) {
 	if r == nil || r.face == nil do return
 
-	glyph_index := FT_Get_Char_Index(r.face, FT_ULong(codepoint))
+	glyph_index := ffi.FT_Get_Char_Index(r.face, ffi.FT_ULong(codepoint))
 	if glyph_index == 0 do return
 
 	resized := _font_resize_face(r, pixel_size)
@@ -771,7 +772,7 @@ font_rasterize_glyph_sized_into :: proc(
 		_font_restore_face_size(r)
 	}
 
-	if FT_Load_Glyph(r.face, glyph_index, FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL) != 0 do return
+	if ffi.FT_Load_Glyph(r.face, glyph_index, ffi.FT_LOAD_RENDER | ffi.FT_LOAD_TARGET_NORMAL) != 0 do return
 
 	slot := r.face.glyph
 	width := int(slot.bitmap.width)
@@ -802,7 +803,7 @@ font_rasterize_glyph_index_into :: proc(
 	if r == nil || r.face == nil do return
 	if glyph_index == 0 do return
 
-	if FT_Load_Glyph(r.face, FT_UInt(glyph_index), FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL) != 0 do return
+	if ffi.FT_Load_Glyph(r.face, ffi.FT_UInt(glyph_index), ffi.FT_LOAD_RENDER | ffi.FT_LOAD_TARGET_NORMAL) != 0 do return
 
 	slot := r.face.glyph
 	width := int(slot.bitmap.width)
@@ -826,13 +827,13 @@ font_rasterize_glyph_index_into :: proc(
 			   dst_py >= dest_y && dst_py < dest_y + dest_h {
 				dst_idx := dst_py * dest_stride + dst_px
 				if dst_idx >= 0 && dst_idx < len(dest_pixels) {
-					if mode == u8(FT_Pixel_Mode.GRAY) {
+					if mode == u8(ffi.FT_Pixel_Mode.GRAY) {
 						dest_pixels[dst_idx] = src_buf[gy * pitch + gx]
-					} else if mode == u8(FT_Pixel_Mode.MONO) {
+					} else if mode == u8(ffi.FT_Pixel_Mode.MONO) {
 						b := src_buf[gy * pitch + (gx >> 3)]
 						val := (b >> uint(7 - (gx & 7))) & 1
 						dest_pixels[dst_idx] = val != 0 ? 255 : 0
-					} else if mode == u8(FT_Pixel_Mode.BGRA) {
+					} else if mode == u8(ffi.FT_Pixel_Mode.BGRA) {
 						dest_pixels[dst_idx] = src_buf[gy * pitch + gx * 4 + 3]
 					} else {
 						dest_pixels[dst_idx] = src_buf[gy * pitch + gx]
@@ -856,7 +857,7 @@ font_rasterize_glyph_index_fitted :: proc(
 		return result
 	}
 
-	if FT_Load_Glyph(r.face, FT_UInt(glyph_index), FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL) != 0 {
+	if ffi.FT_Load_Glyph(r.face, ffi.FT_UInt(glyph_index), ffi.FT_LOAD_RENDER | ffi.FT_LOAD_TARGET_NORMAL) != 0 {
 		return result
 	}
 
@@ -876,15 +877,15 @@ font_rasterize_glyph_index_fitted :: proc(
 	if max_w > 0 && max_h > 0 && (width > max_w || height > max_h) {
 		fit_factor := min(f32(max_w) / f32(width), f32(max_h) / f32(height))
 		scaled_size := max(1, current_size * fit_factor)
-		FT_Set_Pixel_Sizes(r.face, 0, FT_UInt(scaled_size))
-		if FT_Load_Glyph(r.face, FT_UInt(glyph_index), FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL) == 0 {
+		ffi.FT_Set_Pixel_Sizes(r.face, 0, ffi.FT_UInt(scaled_size))
+		if ffi.FT_Load_Glyph(r.face, ffi.FT_UInt(glyph_index), ffi.FT_LOAD_RENDER | ffi.FT_LOAD_TARGET_NORMAL) == 0 {
 			slot = r.face.glyph
 			width = int(slot.bitmap.width)
 			height = int(slot.bitmap.rows)
 			for (width > max_w || height > max_h) && scaled_size > 2 {
 				scaled_size *= 0.95
-				FT_Set_Pixel_Sizes(r.face, 0, FT_UInt(scaled_size))
-				if FT_Load_Glyph(r.face, FT_UInt(glyph_index), FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL) != 0 {
+				ffi.FT_Set_Pixel_Sizes(r.face, 0, ffi.FT_UInt(scaled_size))
+				if ffi.FT_Load_Glyph(r.face, ffi.FT_UInt(glyph_index), ffi.FT_LOAD_RENDER | ffi.FT_LOAD_TARGET_NORMAL) != 0 {
 					break
 				}
 				slot = r.face.glyph
@@ -892,9 +893,9 @@ font_rasterize_glyph_index_fitted :: proc(
 				height = int(slot.bitmap.rows)
 			}
 		}
-		FT_Set_Pixel_Sizes(r.face, 0, FT_UInt(current_size))
+		ffi.FT_Set_Pixel_Sizes(r.face, 0, ffi.FT_UInt(current_size))
 		if r.hb_font != nil {
-			hb_ft_font_changed(r.hb_font)
+			ffi.hb_ft_font_changed(r.hb_font)
 		}
 	}
 
@@ -911,7 +912,7 @@ font_rasterize_glyph_index_fitted :: proc(
 	src_buf := slot.bitmap.buffer
 	mode := slot.bitmap.pixel_mode
 
-	if mode == u8(FT_Pixel_Mode.GRAY) {
+	if mode == u8(ffi.FT_Pixel_Mode.GRAY) {
 		for y in 0..<height {
 			src_row := y * pitch
 			dst_row := y * width
@@ -919,7 +920,7 @@ font_rasterize_glyph_index_fitted :: proc(
 				result.pixels[dst_row + x] = src_buf[src_row + x]
 			}
 		}
-	} else if mode == u8(FT_Pixel_Mode.MONO) {
+	} else if mode == u8(ffi.FT_Pixel_Mode.MONO) {
 		for y in 0..<height {
 			src_row := y * pitch
 			dst_row := y * width
@@ -929,7 +930,7 @@ font_rasterize_glyph_index_fitted :: proc(
 				result.pixels[dst_row + x] = bit_val != 0 ? 255 : 0
 			}
 		}
-	} else if mode == u8(FT_Pixel_Mode.BGRA) {
+	} else if mode == u8(ffi.FT_Pixel_Mode.BGRA) {
 		for y in 0..<height {
 			src_row := y * pitch
 			dst_row := y * width
