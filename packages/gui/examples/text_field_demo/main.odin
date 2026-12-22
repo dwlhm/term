@@ -6,6 +6,7 @@ package text_field_demo
 // packages/text/core (shaping, OS font fallback, color emoji; font.odin), and
 // F1 grapheme boundary tick overlay.
 
+import "base:runtime"
 import "core:c"
 import "core:fmt"
 import "core:hash"
@@ -17,6 +18,7 @@ import "vendor:sdl3"
 import gui "../.."
 import w "../../widgets"
 import keymap "../../../keymap"
+import linebreak "../../../text/linebreak"
 import segment "../../../text/segment"
 
 // The base face. macOS: the system UI font, San Francisco: CoreText's
@@ -30,7 +32,10 @@ when ODIN_OS == .Darwin {
 	DEFAULT_FONT :: ""
 }
 DEFAULT_WIN_W    :: 720
-DEFAULT_WIN_H    :: 340
+DEFAULT_WIN_H    :: 380
+ROOT_PAD_X       :: 20
+STATUS_PAD_X     :: 10
+MIN_STATUS_W     :: f32(120)
 
 CMD_TOGGLE_DEBUG :: keymap.Command(0x1001)
 CMD_QUIT         :: keymap.Command(0x1002)
@@ -363,6 +368,94 @@ app_sync_platform_state :: proc(app: ^Demo_App) {
 	}
 }
 
+@(private = "file")
+trim_line_end :: proc "contextless" (s: string) -> string {
+	end := len(s)
+	for end > 0 {
+		ch := s[end - 1]
+		if ch == ' ' || ch == '\r' || ch == '\n' {
+			end -= 1
+		} else {
+			break
+		}
+	}
+	return s[:end]
+}
+
+@(private = "file")
+emit_wrapped_line :: proc(app: ^Demo_App, id_prefix: string, line_idx: int, line: string, color: gui.Color, font_size: f32, loc: runtime.Source_Code_Location) {
+	id := fmt.tprintf("%s_%d", id_prefix, line_idx)
+	gui.node_open(&app.ui, id, {}, {text_color = color, font_size = font_size}, line, key = u64(line_idx), loc = loc)
+	gui.node_close(&app.ui)
+}
+
+// emit_wrapped_text splits text into lines fitting within max_w using UAX #14
+// line break opportunities and font_measure_text, falling back to UAX #29
+// grapheme boundaries when a single unbreakable segment exceeds max_w.
+@(private = "file")
+emit_wrapped_text :: proc(app: ^Demo_App, id_prefix: string, text: string, max_w: f32, color: gui.Color, font_size: f32, loc := #caller_location) {
+	if len(text) == 0 do return
+
+	line_start := 0
+	last_fit_end := 0
+	line_idx := 0
+
+	it := linebreak.iterator_make(text)
+	for pos, kind in linebreak.iterator_next(&it) {
+		cand := trim_line_end(text[line_start:pos])
+		if font_measure_text(&app.font, cand, font_size).x <= max_w {
+			last_fit_end = pos
+			if kind == .Mandatory {
+				emit_wrapped_line(app, id_prefix, line_idx, cand, color, font_size, loc)
+				line_idx += 1
+				line_start = pos
+				last_fit_end = pos
+			}
+			continue
+		}
+
+		// Candidate exceeded max_w. Flush up to the last fitting break if we have one.
+		if last_fit_end > line_start {
+			emit_wrapped_line(app, id_prefix, line_idx, trim_line_end(text[line_start:last_fit_end]), color, font_size, loc)
+			line_idx += 1
+			line_start = last_fit_end
+			last_fit_end = line_start
+		}
+
+		// If the remaining unbreakable segment text[line_start:pos] still exceeds
+		// max_w, split it at UAX #29 grapheme boundaries until the tail fits.
+		for line_start < pos {
+			rem := trim_line_end(text[line_start:pos])
+			if font_measure_text(&app.font, rem, font_size).x <= max_w {
+				break
+			}
+			// Always advance by at least one grapheme to guarantee progress.
+			g_end := min(segment.grapheme_next(text, line_start), pos)
+			for g_end < pos {
+				g_next := min(segment.grapheme_next(text, g_end), pos)
+				if font_measure_text(&app.font, trim_line_end(text[line_start:g_next]), font_size).x > max_w {
+					break
+				}
+				g_end = g_next
+			}
+			emit_wrapped_line(app, id_prefix, line_idx, trim_line_end(text[line_start:g_end]), color, font_size, loc)
+			line_idx += 1
+			line_start = g_end
+		}
+
+		last_fit_end = pos
+		if kind == .Mandatory && line_start < pos {
+			rem := trim_line_end(text[line_start:pos])
+			if len(rem) > 0 {
+				emit_wrapped_line(app, id_prefix, line_idx, rem, color, font_size, loc)
+				line_idx += 1
+			}
+			line_start = pos
+			last_fit_end = pos
+		}
+	}
+}
+
 app_step_frame :: proc(app: ^Demo_App, now: time.Duration) {
 	win_w, win_h: c.int
 	_ = sdl3.GetWindowSize(app.win, &win_w, &win_h)
@@ -385,7 +478,7 @@ app_step_frame :: proc(app: ^Demo_App, now: time.Duration) {
 		direction = .Column,
 		width     = gui.pct(100),
 		height    = gui.pct(100),
-		padding   = {left = gui.px(20), right = gui.px(20), top = gui.px(16), bottom = gui.px(16)},
+		padding   = {left = gui.px(ROOT_PAD_X), right = gui.px(ROOT_PAD_X), top = gui.px(16), bottom = gui.px(16)},
 		row_gap   = gui.px(12),
 	}
 	if w.box(&app.ui, root_style, {bg = COLOR_BG}) {
@@ -473,9 +566,10 @@ app_step_frame :: proc(app: ^Demo_App, now: time.Duration) {
 		status_style := gui.Style {
 			direction = .Column,
 			width     = gui.pct(100),
-			padding   = {left = gui.px(10), right = gui.px(10), top = gui.px(8), bottom = gui.px(8)},
+			padding   = {left = gui.px(STATUS_PAD_X), right = gui.px(STATUS_PAD_X), top = gui.px(8), bottom = gui.px(8)},
 			row_gap   = gui.px(4),
 		}
+		status_max_w := max(f32(win_w) - f32(2 * ROOT_PAD_X + 2 * STATUS_PAD_X), MIN_STATUS_W)
 		if w.box(&app.ui, status_style, {bg = COLOR_STATUS_BG, radius = 4}) {
 			ks_buf: [128]u8
 			ks := format_key_status(&app.km, app.platform, gui.key_status(&app.ui), ks_buf[:])
@@ -498,7 +592,7 @@ app_step_frame :: proc(app: ^Demo_App, now: time.Duration) {
 				len(app.field2),
 				fmt.tprintf("%q@%d", pre_str, pre_caret) if len(pre_str) > 0 else ("on" if app.text_input_active else "off"),
 			)
-			w.text(&app.ui, status_line)
+			emit_wrapped_text(app, "status_line", status_line, status_max_w, w.THEME.text, w.THEME.font_size)
 
 			// text/core reports from the previous frame (font_frame_end).
 			ts := app.font.shown
@@ -512,13 +606,11 @@ app_step_frame :: proc(app: ^Demo_App, now: time.Duration) {
 				ts.atlas_errors,
 			)
 			text_ok := ts.missing == 0 && ts.shape_errors == 0 && ts.atlas_errors == 0
-			gui.node_open(&app.ui, "text_status", {}, {text_color = COLOR_MUTED if text_ok else COLOR_ERROR, font_size = 13}, text_line)
-			gui.node_close(&app.ui)
+			emit_wrapped_text(app, "text_status", text_line, status_max_w, COLOR_MUTED if text_ok else COLOR_ERROR, 13)
 
 			if app.last_error_len > 0 {
 				err_line := fmt.tprintf("Error: %s", string(app.last_error_buf[:app.last_error_len]))
-				gui.node_open(&app.ui, "error_text", {}, {text_color = COLOR_ERROR, font_size = 13}, err_line)
-				gui.node_close(&app.ui)
+				emit_wrapped_text(app, "error_text", err_line, status_max_w, COLOR_ERROR, 13)
 			}
 		}
 	}
