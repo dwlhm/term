@@ -25,13 +25,15 @@ _spawn :: proc(t: ^testing.T, script: string) -> (master, pid: i32, ok: bool) {
 	return master, pid, testing.expect_value(t, err, pty.Pty_Error.None)
 }
 
-// _reap waits up to bound_ms for pid to be reapable; true = reaped.
+// _reap waits up to bound_ms for pid to be reaped (either here, or already
+// reaped by pty_hangup's own non-blocking waitpid -> -1 / ECHILD).
 @(private = "file")
 _reap :: proc(pid: i32, bound_ms: int) -> bool {
 	deadline := time.tick_now()._nsec + i64(bound_ms) * 1_000_000
 	for time.tick_now()._nsec <= deadline {
 		status: c.int
-		if posix.waitpid(posix.pid_t(pid), &status, {.NOHANG}) == posix.pid_t(pid) do return true
+		r := posix.waitpid(posix.pid_t(pid), &status, {.NOHANG})
+		if r == posix.pid_t(pid) || (r == -1 && posix.errno() == .ECHILD) do return true
 		time.sleep(time.Millisecond)
 	}
 	return false
