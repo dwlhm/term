@@ -428,8 +428,12 @@ test-keymap-examples:
 
 # packages/text: Unicode 18.0.0 algorithms for UI text. Each gen-text-* target
 # regenerates its tables.odin from UCD files fetched once into UCD_18_DIR.
-.PHONY: test-text test-text-segment test-text-bidi test-text-linebreak ucd-18 gen-text-segment gen-text-bidi gen-text-linebreak
-test-text: test-text-segment test-text-bidi test-text-linebreak
+.PHONY: test-text test-text-segment test-text-bidi test-text-linebreak test-text-core ucd-18 gen-text-segment gen-text-bidi gen-text-linebreak
+test-text: test-text-segment test-text-bidi test-text-linebreak test-text-core
+
+# FreeType/HarfBuzz line shaping and caret positioning.
+test-text-core:
+	$(ODIN) test packages/text/core/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
 # UAX #29 grapheme and word segmentation.
 test-text-segment:
@@ -628,6 +632,7 @@ check: $(LUA_LIB)
 	$(ODIN) check packages/text/linebreak $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/text/linebreak/gen $(CHECK_FLAGS)
 	$(ODIN) check packages/text/core/ffi $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/text/core $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/layer $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/blit $(CHECK_FLAGS) -no-entry-point
