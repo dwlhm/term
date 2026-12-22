@@ -8,12 +8,14 @@ package text_core_bench
 //     Linux) on the same mixed line: cold (the first call on a fresh Library,
 //     which asks the OS and loads its faces) and warm
 //   - glyph_raster cache hit and miss, Gray8 (Noto Sans) and BGRA (emoji)
+//   - shape_line and glyph_raster hit/miss with a variation that is not the
+//     default (Selawik-variable, wght 650; tests/fonts), warm
 //
 // Prints median/max nanoseconds per call and Odin heap allocations, counted on
 // the context allocators and on the allocator each Library was created with.
 // FreeType, HarfBuzz and CoreText/Fontconfig allocate with malloc, which these
-// counts do not see. Zero Odin allocations on warm operations is a hard check;
-// there are no time targets (the owner sets them after seeing the numbers).
+// counts do not see. Zero Odin allocations on warm operations is a hard check,
+// and each op's median must stay under its time target (below).
 //
 //	odin run packages/text/core/bench -o:speed
 
@@ -36,6 +38,8 @@ MISS_CACHE_BYTES :: 8 << 20
 
 FONT_PATH :: #directory + "/../tests/fonts/NotoSans-Regular.ttf"
 EMOJI_FONT_PATH :: #directory + "/../tests/fonts/NotoColorEmoji-subset.ttf"
+VAR_FONT_PATH :: #directory + "/../tests/fonts/Selawik-variable.ttf"
+VAR_WGHT :: 650 // Selawik wght 300..400..700: not the default, not a master
 
 LATIN_80 :: "The quick brown fox jumps over the lazy dog; pack my box with five dozen jugs ok"
 // The 13 TC2 emoji samples (tests/fallback_test.odin, emoji-test.txt 18.0).
@@ -210,6 +214,24 @@ main :: proc() {
 	sink ~= s
 	append(&rows, Row{"shape_line latin+13 emoji, chain, warm", r, true, ""})
 
+	// A variable face at a coordinate that is not its default.
+	var_face := load(&lib, VAR_FONT_PATH)
+	var_vars := []tc.Variation{{tc.Tag{'w', 'g', 'h', 't'}, VAR_WGHT}}
+	var_style := tc.Style{face = var_face, size_px = SIZE_PX, variations = var_vars}
+	{
+		plain_line, plain_err := tc.shape_line(&lib, LATIN_80, {face = var_face, size_px = SIZE_PX}, latin.glyphs[:], latin.carets[:])
+		plain_width := plain_line.width
+		var_line, var_err := tc.shape_line(&lib, LATIN_80, var_style, latin.glyphs[:], latin.carets[:])
+		if plain_err != .None || var_err != .None || !(var_line.width > plain_width) {
+			fatal("variation line: %v %v, width %v at wght %v, %v at the default", plain_err, var_err, var_line.width, VAR_WGHT, plain_width)
+		}
+	}
+	var_shape := new(Shape_Ctx)
+	var_shape^ = Shape_Ctx{lib = &lib, text = LATIN_80, style = var_style}
+	r, s = measure(SHAPE_BATCH, shape_op, var_shape)
+	sink ~= s
+	append(&rows, Row{"shape_line latin 80, wght 650, warm", r, true, ""})
+
 	// fallback_system: cold = the first shape_line on a fresh Library.
 	{
 		cold: [RUNS]f64
@@ -266,8 +288,9 @@ main :: proc() {
 	// glyph_raster.
 	gray := distinct_glyphs(&lib, LATIN_80, style, sans)
 	color := distinct_glyphs(&lib, EMOJI_13, style, emoji)
-	if len(gray) <= MISS_CACHE_ENTRIES || len(color) <= MISS_CACHE_ENTRIES {
-		fatal("miss benches need more than %d distinct glyphs: gray %d, color %d", MISS_CACHE_ENTRIES, len(gray), len(color))
+	var_gray := distinct_glyphs(&lib, LATIN_80, var_style, var_face)
+	if len(gray) <= MISS_CACHE_ENTRIES || len(color) <= MISS_CACHE_ENTRIES || len(var_gray) <= MISS_CACHE_ENTRIES {
+		fatal("miss benches need more than %d distinct glyphs: gray %d, color %d, variable %d", MISS_CACHE_ENTRIES, len(gray), len(color), len(var_gray))
 	}
 	raster_hits: {
 		hit_gray := Raster_Ctx{lib = &lib, glyphs = gray[:1], style = style}
@@ -284,6 +307,13 @@ main :: proc() {
 		r, s = measure(RASTER_BATCH, raster_op, &hit_color)
 		sink ~= s
 		append(&rows, Row{"glyph_raster hit, bgra", r, true, ""})
+
+		hit_var := Raster_Ctx{lib = &lib, glyphs = var_gray[:1], style = var_style}
+		_ = raster_op(&hit_var)
+		check_raster("hit gray wght 650", &hit_var, true, .Gray8)
+		r, s = measure(RASTER_BATCH, raster_op, &hit_var)
+		sink ~= s
+		append(&rows, Row{"glyph_raster hit, gray, wght 650", r, true, ""})
 	}
 	raster_misses: {
 		miss_lib: tc.Library
@@ -291,7 +321,8 @@ main :: proc() {
 		defer tc.library_destroy(&miss_lib)
 		m_sans := load(&miss_lib, FONT_PATH)
 		m_emoji := load(&miss_lib, EMOJI_FONT_PATH)
-		if m_sans != sans || m_emoji != emoji do fatal("miss library face handles differ")
+		m_var := load(&miss_lib, VAR_FONT_PATH)
+		if m_sans != sans || m_emoji != emoji || m_var != var_face do fatal("miss library face handles differ")
 
 		miss_gray := Raster_Ctx{lib = &miss_lib, glyphs = gray, style = style}
 		check_raster("miss gray", &miss_gray, false, .Gray8)
@@ -304,6 +335,12 @@ main :: proc() {
 		r, s = measure(RASTER_BATCH / 100, raster_op, &miss_color)
 		sink ~= s
 		append(&rows, Row{"glyph_raster miss, bgra", r, true, fmt.aprintf("%d glyphs cycled, cache of %d", len(color), MISS_CACHE_ENTRIES)})
+
+		miss_var := Raster_Ctx{lib = &miss_lib, glyphs = var_gray, style = var_style}
+		check_raster("miss gray wght 650", &miss_var, false, .Gray8)
+		r, s = measure(RASTER_BATCH / 10, raster_op, &miss_var)
+		sink ~= s
+		append(&rows, Row{"glyph_raster miss, gray, wght 650", r, true, fmt.aprintf("%d glyphs cycled, cache of %d", len(var_gray), MISS_CACHE_ENTRIES)})
 	}
 
 	// Median targets, set by the owner on 2026-12-22 as tight bounds: about 1.5x
@@ -325,6 +362,11 @@ main :: proc() {
 			{"glyph_raster hit, bgra", 20},
 			{"glyph_raster miss, gray", 3_500},
 			{"glyph_raster miss, bgra", 105_000},
+			// PROPOSED in TC6 (2026-12-22), pending the owner's approval: about
+			// 1.5x the slowest median of 6 runs (6756, 18.9, 2157 ns).
+			{"shape_line latin 80, wght 650, warm", 10_500},
+			{"glyph_raster hit, gray, wght 650", 30},
+			{"glyph_raster miss, gray, wght 650", 3_500},
 		}
 	}
 
