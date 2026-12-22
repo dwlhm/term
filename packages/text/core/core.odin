@@ -10,8 +10,9 @@ package text_core
 // (TC6, variations.odin).
 //
 // Invariant: shape_line performs zero Odin heap allocations after warm-up and
-// writes exclusively into caller-provided buffers, returning Error.Capacity
-// rather than silently truncating.
+// writes into caller-provided buffers (or Library's fixed internal buffers
+// when glyphs_buf / carets_buf is nil), returning Error.Capacity rather than
+// silently truncating.
 
 import "base:runtime"
 import "core:c"
@@ -38,6 +39,10 @@ MAX_PATH_BYTES :: 4096
 DEFAULT_MAX_VARIATIONS :: 16
 @(private = "file")
 DEFAULT_MAX_VAR_INSTANCES :: 64
+@(private = "file")
+DEFAULT_LINE_GLYPH_CAP :: 1024
+@(private = "file")
+DEFAULT_LINE_CARET_CAP :: 1025
 
 Error :: enum u8 {
 	None = 0,
@@ -76,6 +81,8 @@ Config :: struct {
 	glyph_cache_bytes:   int, // 0 uses default (glyph_cache_entries * 64 KiB)
 	max_variations:      int, // 0 uses default (16): the longest Style.variations
 	max_var_instances:   int, // 0 uses default (64): distinct (face, coordinates) kept; the least recently used is recycled
+	line_glyph_cap:      int, // 0 uses default (1024): internal glyph buffer capacity when shape_line glyphs_buf is nil
+	line_caret_cap:      int, // 0 uses default (1025): internal caret buffer capacity when shape_line carets_buf is nil
 }
 
 @(private)
@@ -117,6 +124,10 @@ Library :: struct {
 	var_coords:     []Var_Coord,
 	var_scratch:    []Var_Coord,
 	var_clock:      u64,
+	// Fixed internal output buffers used by shape_line when glyphs_buf /
+	// carets_buf is nil. Allocated once in library_init.
+	line_glyphs: []Glyph,
+	line_carets: []f32,
 	allocator:   runtime.Allocator,
 }
 
@@ -171,7 +182,7 @@ Line :: struct {
 library_init :: proc(lib: ^Library, cfg: Config = {}, allocator := context.allocator) -> Error {
 	if lib == nil do return .Invalid_Argument
 	if cfg.max_faces < 0 || cfg.hb_buffer_cap < 0 || cfg.glyph_cache_entries < 0 || cfg.glyph_cache_bytes < 0 ||
-	   cfg.max_variations < 0 || cfg.max_var_instances < 0 {
+	   cfg.max_variations < 0 || cfg.max_var_instances < 0 || cfg.line_glyph_cap < 0 || cfg.line_caret_cap < 0 {
 		return .Invalid_Argument
 	}
 
@@ -181,6 +192,8 @@ library_init :: proc(lib: ^Library, cfg: Config = {}, allocator := context.alloc
 	cache_bytes := cfg.glyph_cache_bytes if cfg.glyph_cache_bytes > 0 else cache_entries * DEFAULT_GLYPH_CACHE_BYTES_PER_ENTRY
 	max_variations := cfg.max_variations if cfg.max_variations > 0 else DEFAULT_MAX_VARIATIONS
 	max_var_instances := cfg.max_var_instances if cfg.max_var_instances > 0 else DEFAULT_MAX_VAR_INSTANCES
+	line_glyph_cap := cfg.line_glyph_cap if cfg.line_glyph_cap > 0 else DEFAULT_LINE_GLYPH_CAP
+	line_caret_cap := cfg.line_caret_cap if cfg.line_caret_cap > 0 else DEFAULT_LINE_CARET_CAP
 
 	lib^ = Library{allocator = allocator, max_variations = max_variations}
 
@@ -214,11 +227,13 @@ library_init :: proc(lib: ^Library, cfg: Config = {}, allocator := context.alloc
 		return cache_err
 	}
 
-	e1, e2, e3: runtime.Allocator_Error
+	e1, e2, e3, e4, e5: runtime.Allocator_Error
 	lib.var_instances, e1 = make([]Var_Instance, max_var_instances, allocator)
 	lib.var_coords, e2 = make([]Var_Coord, max_var_instances * max_variations, allocator)
 	lib.var_scratch, e3 = make([]Var_Coord, max_variations, allocator)
-	if e1 != nil || e2 != nil || e3 != nil {
+	lib.line_glyphs, e4 = make([]Glyph, line_glyph_cap, allocator)
+	lib.line_carets, e5 = make([]f32, line_caret_cap, allocator)
+	if e1 != nil || e2 != nil || e3 != nil || e4 != nil || e5 != nil {
 		library_destroy(lib)
 		lib^ = {}
 		return .Init_Failed
@@ -235,7 +250,10 @@ library_destroy :: proc(lib: ^Library) {
 	delete(lib.var_instances, lib.allocator)
 	delete(lib.var_coords, lib.allocator)
 	delete(lib.var_scratch, lib.allocator)
+	delete(lib.line_glyphs, lib.allocator)
+	delete(lib.line_carets, lib.allocator)
 	lib.var_instances, lib.var_coords, lib.var_scratch = nil, nil, nil
+	lib.line_glyphs, lib.line_carets = nil, nil
 	if lib.hb_buf != nil {
 		ffi.hb_buffer_destroy(lib.hb_buf)
 		lib.hb_buf = nil
@@ -453,7 +471,13 @@ face_metrics :: proc(lib: ^Library, style: Style) -> (Face_Metrics, Error) {
 	return entry.metrics, .None
 }
 
-// shape_line shapes an LTR line into caller-provided buffers.
+// shape_line shapes an LTR line into glyphs_buf and carets_buf.
+//
+// When glyphs_buf or carets_buf is nil (default), shape_line writes into lib's
+// fixed internal buffer (sized by Config.line_glyph_cap / Config.line_caret_cap).
+// Slices backed by lib's internal buffers remain valid until the next shape_line
+// call on lib or library_destroy(lib). A non-nil empty slice (e.g. buf[:0]) is
+// treated as a caller-provided zero-capacity buffer and returns Error.Capacity.
 //
 // Itemization (TC3): text is split into UAX #29 graphemes (packages/text/segment);
 // each grapheme takes the first face of style.face's fallback chain that has a
@@ -476,8 +500,8 @@ shape_line :: proc(
 	lib: ^Library,
 	text: string,
 	style: Style,
-	glyphs_buf: []Glyph,
-	carets_buf: []f32,
+	glyphs_buf: []Glyph = nil,
+	carets_buf: []f32 = nil,
 ) -> (line: Line, err: Error) {
 	if lib == nil || lib.ft_lib == nil || lib.hb_buf == nil {
 		return {}, .Invalid_Argument
@@ -493,19 +517,22 @@ shape_line :: proc(
 		return {}, var_err
 	}
 
+	gbuf := lib.line_glyphs if raw_data(glyphs_buf) == nil else glyphs_buf
+	cbuf := lib.line_carets if raw_data(carets_buf) == nil else carets_buf
+
 	entry := &lib.faces[face_idx]
 	if state_err := _ensure_face_state(lib, entry, style.size_px, _var_instance(lib, style.face, style.variations)); state_err != .None {
 		return {}, state_err
 	}
 
 	if len(text) == 0 {
-		if len(carets_buf) < 1 {
+		if len(cbuf) < 1 {
 			return {}, .Capacity
 		}
-		carets_buf[0] = 0
+		cbuf[0] = 0
 		return Line{
-			glyphs         = glyphs_buf[:0],
-			carets         = carets_buf[:1],
+			glyphs         = gbuf[:0],
+			carets         = cbuf[:1],
 			width          = 0,
 			ascent         = entry.metrics.ascent,
 			descent        = entry.metrics.descent,
@@ -523,7 +550,7 @@ shape_line :: proc(
 		grapheme_count += 1
 	}
 	caret_count := grapheme_count + 1
-	if len(carets_buf) < caret_count {
+	if len(cbuf) < caret_count {
 		return {}, .Capacity
 	}
 
@@ -554,7 +581,7 @@ shape_line :: proc(
 		if face != run_face {
 			if run_face != 0 {
 				glyph_count = _shape_run(lib, text, run_start, g_start, run_face, style,
-					glyphs_buf, glyph_count, &pen_x, &pen_y, &line) or_return
+					gbuf, glyph_count, &pen_x, &pen_y, &line) or_return
 			}
 			run_face = face
 			run_start = g_start
@@ -562,12 +589,12 @@ shape_line :: proc(
 		g_start = g_end
 	}
 	glyph_count = _shape_run(lib, text, run_start, len(text), run_face, style,
-		glyphs_buf, glyph_count, &pen_x, &pen_y, &line) or_return
+		gbuf, glyph_count, &pen_x, &pen_y, &line) or_return
 
-	_compute_carets(lib, text, glyphs_buf[:glyph_count], pen_x, carets_buf[:caret_count])
+	_compute_carets(lib, text, gbuf[:glyph_count], pen_x, cbuf[:caret_count])
 
-	line.glyphs = glyphs_buf[:glyph_count]
-	line.carets = carets_buf[:caret_count]
+	line.glyphs = gbuf[:glyph_count]
+	line.carets = cbuf[:caret_count]
 	line.width = pen_x
 	return line, .None
 }

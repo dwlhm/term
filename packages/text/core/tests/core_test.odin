@@ -776,3 +776,108 @@ test_glyph_cache_lru_zero_alloc_and_capacity :: proc(t: ^testing.T) {
 		testing.expect_value(t, track.total_allocation_count, 0)
 	}
 }
+
+@(test)
+test_shape_line_default_buffers :: proc(t: ^testing.T) {
+	// Invalid config values must fail loudly.
+	bad_lib: core.Library
+	testing.expect_value(t, core.library_init(&bad_lib, core.Config{line_glyph_cap = -1}), core.Error.Invalid_Argument)
+	testing.expect_value(t, core.library_init(&bad_lib, core.Config{line_caret_cap = -1}), core.Error.Invalid_Argument)
+
+	lib, face, ok := _init_test_lib(t)
+	if !ok do return
+	defer core.library_destroy(&lib)
+
+	style := core.Style{face = face, size_px = 16.0}
+
+	// Default nil buffers on empty text.
+	empty_line, empty_err := core.shape_line(&lib, "", style)
+	testing.expect_value(t, empty_err, core.Error.None)
+	testing.expect_value(t, len(empty_line.glyphs), 0)
+	testing.expect_value(t, len(empty_line.carets), 1)
+	testing.expect_value(t, empty_line.carets[0], f32(0))
+
+	// Default nil buffers produce identical output to caller-provided buffers.
+	caller_glyphs: [32]core.Glyph
+	caller_carets: [32]f32
+	ref, ref_err := core.shape_line(&lib, "Hello world", style, caller_glyphs[:], caller_carets[:])
+	testing.expect_value(t, ref_err, core.Error.None)
+
+	def, def_err := core.shape_line(&lib, "Hello world", style)
+	testing.expect_value(t, def_err, core.Error.None)
+	testing.expect_value(t, len(def.glyphs), len(ref.glyphs))
+	testing.expect_value(t, len(def.carets), len(ref.carets))
+	testing.expect_value(t, def.width, ref.width)
+	for i in 0 ..< min(len(def.glyphs), len(ref.glyphs)) {
+		testing.expect_value(t, def.glyphs[i], ref.glyphs[i])
+	}
+	for i in 0 ..< min(len(def.carets), len(ref.carets)) {
+		testing.expect_value(t, def.carets[i], ref.carets[i])
+	}
+
+	// Mixed caller + nil buffers: glyphs in caller, carets in internal (and vice versa).
+	mix1_glyphs: [32]core.Glyph
+	mix1, mix1_err := core.shape_line(&lib, "Hello", style, mix1_glyphs[:], nil)
+	testing.expect_value(t, mix1_err, core.Error.None)
+	testing.expect_value(t, len(mix1.glyphs), 5)
+	testing.expect_value(t, len(mix1.carets), 6)
+	testing.expect_value(t, raw_data(mix1.glyphs), raw_data(mix1_glyphs[:]))
+
+	mix2_carets: [32]f32
+	mix2, mix2_err := core.shape_line(&lib, "Hello", style, nil, mix2_carets[:])
+	testing.expect_value(t, mix2_err, core.Error.None)
+	testing.expect_value(t, len(mix2.glyphs), 5)
+	testing.expect_value(t, len(mix2.carets), 6)
+	testing.expect_value(t, raw_data(mix2.carets), raw_data(mix2_carets[:]))
+
+	// Non-nil zero-length slices must still fail with Capacity, not silently fall back.
+	_, zero_g_err := core.shape_line(&lib, "A", style, caller_glyphs[:0], nil)
+	testing.expect_value(t, zero_g_err, core.Error.Capacity)
+	_, zero_c_err := core.shape_line(&lib, "", style, nil, caller_carets[:0])
+	testing.expect_value(t, zero_c_err, core.Error.Capacity)
+
+	// Internal buffer capacity bounds: "Hello" needs 5 glyphs and 6 carets.
+	small_g_lib, small_g_face, sg_ok := _init_test_lib(t, core.Config{line_glyph_cap = 4})
+	if sg_ok {
+		defer core.library_destroy(&small_g_lib)
+		sg_style := core.Style{face = small_g_face, size_px = 16.0}
+		_, err := core.shape_line(&small_g_lib, "Hello", sg_style)
+		testing.expect_value(t, err, core.Error.Capacity)
+		fit, fit_err := core.shape_line(&small_g_lib, "Hell", sg_style)
+		testing.expect_value(t, fit_err, core.Error.None)
+		testing.expect_value(t, len(fit.glyphs), 4)
+	}
+
+	small_c_lib, small_c_face, sc_ok := _init_test_lib(t, core.Config{line_caret_cap = 5})
+	if sc_ok {
+		defer core.library_destroy(&small_c_lib)
+		sc_style := core.Style{face = small_c_face, size_px = 16.0}
+		_, err := core.shape_line(&small_c_lib, "Hello", sc_style)
+		testing.expect_value(t, err, core.Error.Capacity)
+		fit, fit_err := core.shape_line(&small_c_lib, "Hell", sc_style)
+		testing.expect_value(t, fit_err, core.Error.None)
+		testing.expect_value(t, len(fit.carets), 5)
+	}
+
+	// Zero Odin heap allocations on warm shape_line using internal buffers.
+	{
+		track: mem.Tracking_Allocator
+		mem.tracking_allocator_init(&track, context.allocator)
+		defer mem.tracking_allocator_destroy(&track)
+		prev_alloc := context.allocator
+		prev_temp := context.temp_allocator
+		context.allocator = mem.tracking_allocator(&track)
+		context.temp_allocator = mem.tracking_allocator(&track)
+		defer {
+			context.allocator = prev_alloc
+			context.temp_allocator = prev_temp
+		}
+
+		for _ in 0 ..< 16 {
+			l, l_err := core.shape_line(&lib, "Hello world", style)
+			testing.expect_value(t, l_err, core.Error.None)
+			testing.expect_value(t, len(l.glyphs), len(ref.glyphs))
+		}
+		testing.expect_value(t, track.total_allocation_count, 0)
+	}
+}
