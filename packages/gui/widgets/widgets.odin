@@ -6,6 +6,7 @@ package gui_widgets
 import "base:runtime"
 import gui ".."
 import keymap "../../keymap"
+import segment "../../text/segment"
 
 Theme :: struct {
 	text:         gui.Color,
@@ -191,4 +192,252 @@ list_end :: proc(
 ) {
 	gui.node_close(ui) // list_content
 	gui.node_close(ui) // list
+}
+
+// Scroll_Area is one frame of a vertical scroll container for variable-height
+// children:
+//
+//	if sa, ok := w.scroll_area(ui, {height = gui.px(200)}); ok {
+//		... // children of arbitrary height
+//	}
+//
+// Wheel events routed to the viewport adjust offset, clamped to
+// [0, max(content_h - view_h, 0)]. When content_h > view_h an overlay scrollbar
+// thumb is drawn along the right edge.
+Scroll_Area :: struct {
+	offset:     f32, // pixels scrolled from top
+	content_h:  f32, // measured content height (from previous frame)
+	view_h:     f32, // measured viewport height
+	max_offset: f32, // max(content_h - view_h, 0)
+	view_node:  u32,
+}
+
+@(private)
+Scroll_Area_State :: struct {
+	offset:    f32,
+	content_h: f32,
+}
+
+@(deferred_in_out = scroll_area_end)
+scroll_area :: proc(
+	ui: ^gui.Ui,
+	style: gui.Style = {grow = 1},
+	visual: gui.Visual = {},
+	gap: f32 = 0,
+	key: u64 = 0,
+	loc := #caller_location,
+) -> (
+	sa: Scroll_Area,
+	ok: bool,
+) {
+	view_style := style
+	view_style.direction = .Column
+	view_style.overflow = {.Hidden, .Hidden}
+	view_vis := visual
+	view_vis.flags += {.Clip, .Reads_Size}
+	n := gui.node_open(ui, "scroll_area", view_style, view_vis, key = key, loc = loc)
+	sa.view_node = n
+
+	r, seen := gui.node_rect(ui, n)
+	sa.view_h = r.h if seen else ui.height
+
+	// Open the content column first so we can read its previous-frame height.
+	content_style := gui.Style {
+		direction = .Column,
+		width     = gui.pct(100),
+		shrink    = 0,
+		row_gap   = gui.px(gap) if gap > 0 else {},
+	}
+	if st := gui.state(ui, n, Scroll_Area_State); st != nil {
+		sa.content_h = st.content_h
+		sa.max_offset = max(sa.content_h - sa.view_h, 0)
+		st.offset += gui.scroll_delta(ui, n).y
+		st.offset = clamp(st.offset, 0, sa.max_offset)
+		sa.offset = st.offset
+		content_style.inset = {top = gui.px(-sa.offset)}
+	}
+	cn := gui.node_open(ui, "scroll_content", content_style, {flags = {.Reads_Size}}, loc = loc)
+	if cr, cseen := gui.node_rect(ui, cn); cseen {
+		if st := gui.state(ui, n, Scroll_Area_State); st != nil {
+			st.content_h = cr.h
+			sa.content_h = cr.h
+			sa.max_offset = max(sa.content_h - sa.view_h, 0)
+		}
+	}
+	return sa, n != gui.NONE
+}
+
+@(private)
+scroll_area_end :: proc(
+	ui: ^gui.Ui,
+	style: gui.Style,
+	visual: gui.Visual,
+	gap: f32,
+	key: u64,
+	loc: runtime.Source_Code_Location,
+	sa: Scroll_Area,
+	ok: bool,
+) {
+	gui.node_close(ui) // scroll_content
+	// Overlay scrollbar thumb when content exceeds viewport height.
+	if sa.view_node != gui.NONE && sa.content_h > sa.view_h + 0.5 && sa.view_h > 8 {
+		thumb_w :: f32(6)
+		margin :: f32(2)
+		track_h := sa.view_h - 2 * margin
+		thumb_h := max(track_h * (sa.view_h / sa.content_h), 16)
+		thumb_h = min(thumb_h, track_h)
+		frac := sa.offset / sa.max_offset if sa.max_offset > 0 else 0
+		thumb_y := margin + (track_h - thumb_h) * clamp(frac, 0, 1)
+		thumb_style := gui.Style {
+			position = .Absolute,
+			width    = gui.px(thumb_w),
+			height   = gui.px(thumb_h),
+			inset    = {right = gui.px(margin), top = gui.px(thumb_y)},
+		}
+		thumb_vis := gui.Visual {
+			bg     = 0x6C7086AA,
+			radius = thumb_w * 0.5,
+		}
+		gui.node_open(ui, "scroll_thumb", thumb_style, thumb_vis, loc = loc)
+		gui.node_close(ui)
+	}
+	gui.node_close(ui) // scroll_area
+}
+
+Text_Wrapped_Options :: struct {
+	color:     gui.Color, // 0 uses THEME.text
+	font_size: f32,       // 0 uses THEME.font_size
+	line_gap:  f32,       // extra vertical gap between wrapped lines
+	max_width: f32,       // 0 uses the container's previous-frame width
+}
+
+// text_wrapped renders multi-line text wrapped to fit its container width
+// (or opts.max_width) with zero heap allocations. Splits on '\n', ASCII
+// spaces, and falls back to UAX #29 grapheme boundaries for over-long tokens.
+text_wrapped :: proc(
+	ui: ^gui.Ui,
+	s: string,
+	opts: Text_Wrapped_Options = {},
+	key: u64 = 0,
+	loc := #caller_location,
+) {
+	color := opts.color if opts.color != 0 else THEME.text
+	font_size := opts.font_size if opts.font_size > 0 else THEME.font_size
+
+	box_style := gui.Style {
+		direction = .Column,
+		width     = gui.px(opts.max_width) if opts.max_width > 0 else gui.pct(100),
+		row_gap   = gui.px(opts.line_gap) if opts.line_gap > 0 else {},
+	}
+	n := gui.node_open(ui, "text_wrapped", box_style, {flags = {.Reads_Size}}, key = key, loc = loc)
+	defer gui.node_close(ui)
+	if n == gui.NONE do return
+
+	max_w := opts.max_width
+	if max_w <= 0 {
+		if r, seen := gui.node_rect(ui, n); seen && r.w > 0 {
+			max_w = r.w
+		} else {
+			max_w = ui.width
+		}
+	}
+
+	vis := gui.Visual{text_color = color, font_size = font_size}
+	line_idx := u64(0)
+
+	if len(s) == 0 {
+		gui.node_open(ui, "wrap_line", {}, vis, "", key = line_idx, loc = loc)
+		gui.node_close(ui)
+		return
+	}
+
+	// Process each hard line separated by '\n'.
+	pos := 0
+	for pos <= len(s) {
+		nl := pos
+		for nl < len(s) && s[nl] != '\n' {
+			nl += 1
+		}
+		hard_end := nl
+		if hard_end > pos && s[hard_end - 1] == '\r' {
+			hard_end -= 1
+		}
+
+		if pos == hard_end {
+			gui.node_open(ui, "wrap_line", {}, vis, "", key = line_idx, loc = loc)
+			gui.node_close(ui)
+			line_idx += 1
+		} else {
+			_emit_wrapped_hard_line(ui, s[pos:hard_end], max_w, vis, &line_idx, loc)
+		}
+
+		if nl >= len(s) do break
+		pos = nl + 1
+	}
+}
+
+@(private = "file")
+_emit_wrapped_hard_line :: proc(
+	ui: ^gui.Ui,
+	line: string,
+	max_w: f32,
+	vis: gui.Visual,
+	line_idx: ^u64,
+	loc: runtime.Source_Code_Location,
+) {
+	start := 0
+	for start < len(line) {
+		// Fast path: whole remaining slice fits.
+		if max_w <= 0 || gui.measure_text(ui, line[start:], vis.font_size).x <= max_w {
+			gui.node_open(ui, "wrap_line", {}, vis, line[start:], key = line_idx^, loc = loc)
+			gui.node_close(ui)
+			line_idx^ += 1
+			return
+		}
+
+		// Scan word/space boundaries to find the longest prefix that fits.
+		last_fit := start
+		scan := start
+		for scan < len(line) {
+			// Advance past one non-space token, then any trailing spaces.
+			tok_end := scan
+			for tok_end < len(line) && line[tok_end] != ' ' {
+				tok_end = segment.grapheme_next(line, tok_end)
+			}
+			// Trim trailing spaces when measuring fit.
+			cand := line[start:tok_end]
+			if gui.measure_text(ui, cand, vis.font_size).x <= max_w {
+				last_fit = tok_end
+				scan = tok_end
+				for scan < len(line) && line[scan] == ' ' {
+					scan += 1
+				}
+			} else {
+				break
+			}
+		}
+
+		if last_fit > start {
+			gui.node_open(ui, "wrap_line", {}, vis, line[start:last_fit], key = line_idx^, loc = loc)
+			gui.node_close(ui)
+			line_idx^ += 1
+			start = last_fit
+			for start < len(line) && line[start] == ' ' {
+				start += 1
+			}
+			continue
+		}
+
+		// Single unbreakable token exceeds max_w: split at UAX #29 grapheme boundaries.
+		g_end := segment.grapheme_next(line, start)
+		for g_end < len(line) {
+			next_g := segment.grapheme_next(line, g_end)
+			if gui.measure_text(ui, line[start:next_g], vis.font_size).x > max_w do break
+			g_end = next_g
+		}
+		gui.node_open(ui, "wrap_line", {}, vis, line[start:g_end], key = line_idx^, loc = loc)
+		gui.node_close(ui)
+		line_idx^ += 1
+		start = g_end
+	}
 }

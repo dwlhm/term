@@ -1019,18 +1019,26 @@ node_equal :: proc(f: ^Frame, n: u32, prev: ^Frame, p: u32) -> bool {
 	return node_text(f, n) == node_text(prev, p)
 }
 
+// measure_text returns the size of one line of text using Config.measure_text,
+// or gui's built-in monospace estimate when measure_text is nil.
+measure_text :: proc(ui: ^Ui, text: string, font_size: f32) -> [2]f32 {
+	if len(text) == 0 do return {}
+	size := font_size if font_size > 0 else 14
+	if ui != nil && ui.cfg.measure_text != nil {
+		return ui.cfg.measure_text(ui.cfg.measure_user, text, size)
+	}
+	runes := 0
+	for _ in text do runes += 1
+	return {f32(runes) * size * 0.6, size * 1.25}
+}
+
 @(private)
 leaf_measure :: proc(user: rawptr, node: u32, known: [2]Maybe(f32), avail: [2]Avail) -> [2]f32 {
 	ui := (^Ui)(user)
 	f := &ui.frames[ui.cur]
 	text := node_text(f, node)
 	if len(text) == 0 do return {}
-	size := f.visual[node].font_size
-	if size <= 0 do size = 14
-	if ui.cfg.measure_text != nil do return ui.cfg.measure_text(ui.cfg.measure_user, text, size)
-	runes := 0
-	for _ in text do runes += 1
-	return {f32(runes) * size * 0.6, size * 1.25}
+	return measure_text(ui, text, f.visual[node].font_size)
 }
 
 // hit_test returns the topmost Hit node and the innermost scroll container
