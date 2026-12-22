@@ -681,6 +681,7 @@ check: $(LUA_LIB)
 	$(ODIN) check packages/text/core/fonttest $(CHECK_FLAGS)
 	$(ODIN) check packages/text/core/bench $(CHECK_FLAGS)
 	$(ODIN) check packages/text/layout $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/text/examples/paragraph_demo $(CHECK_FLAGS)
 	$(ODIN) check packages/composer $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/layer $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/blit $(CHECK_FLAGS) -no-entry-point
