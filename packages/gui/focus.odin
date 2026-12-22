@@ -71,6 +71,7 @@ Node_Event_Span :: struct {
 // input_key queues a key press (down) or release with the modifiers held.
 // Key repeats are presses with repeat set.
 input_key :: proc "contextless" (ui: ^Ui, key: keymap.Key, down: bool, mods: keymap.Mods, repeat := false) {
+	ui.input_seen = true
 	ui.dirty = true
 	if ui.key_count >= KEY_QUEUE {
 		ui.keys_dropped += 1
@@ -84,6 +85,7 @@ input_key :: proc "contextless" (ui: ^Ui, key: keymap.Key, down: bool, mods: key
 // with key events (keymap spec L7).
 input_text :: proc "contextless" (ui: ^Ui, s: string) {
 	if len(s) == 0 do return
+	ui.input_seen = true
 	ui.dirty = true
 	if ui.key_count >= KEY_QUEUE || ui.input_text_len + len(s) > INPUT_TEXT_BYTES {
 		ui.text_input_dropped += 1
@@ -120,6 +122,7 @@ input_preedit :: proc "contextless" (ui: ^Ui, text: string, caret: int) {
 	copy(ui.preedit_buf[:n], text[:n])
 	ui.preedit_len = n
 	ui.preedit_caret = c
+	ui.input_seen = true
 	ui.dirty = true
 }
 

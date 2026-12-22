@@ -88,6 +88,44 @@ click_is_reported_from_the_layout_on_screen :: proc(t: ^testing.T) {
 	testing.expect_value(t, d.clicked, 1)
 }
 
+@(private = "file")
+Counter :: struct {
+	count: int,
+}
+
+// counter_frame draws the count above the button that changes it, so the
+// click lands after the text was built, like a "Clear" button under a field.
+@(private = "file")
+counter_frame :: proc(ui: ^gui.Ui, c: ^Counter) {
+	gui.frame_begin(ui, 200, 100, 0)
+	if w.column(ui, gap = 4) {
+		w.text(ui, "one" if c.count == 1 else "zero")
+		if .Clicked in w.button(ui, "Add") do c.count += 1
+	}
+	gui.frame_end(ui)
+}
+
+@(test)
+a_click_asks_for_a_frame_that_shows_its_effect :: proc(t: ^testing.T) {
+	ui: gui.Ui
+	test_ui(&ui)
+	defer gui.destroy(&ui)
+	c: Counter
+	counter_frame(&ui, &c)
+	gui.input_mouse_move(&ui, 10, 20)
+	counter_frame(&ui, &c)
+	gui.input_mouse_button(&ui, true)
+	counter_frame(&ui, &c)
+	gui.input_mouse_button(&ui, false)
+	counter_frame(&ui, &c)
+	testing.expect_value(t, c.count, 1)
+	testing.expect(t, strings.contains(dump_string(&ui), `text "zero"`), "the click frame built the text before the click")
+	testing.expect(t, gui.wants_frame(&ui, 0), "a frame that handled a click asks for one more frame")
+	counter_frame(&ui, &c)
+	testing.expect(t, strings.contains(dump_string(&ui), `text "one"`), "the follow-up frame shows the click's effect")
+	testing.expect(t, !gui.wants_frame(&ui, 0), "the follow-up frame handled no input, so the Ui goes idle")
+}
+
 @(test)
 state_survives_a_label_change :: proc(t: ^testing.T) {
 	ui: gui.Ui

@@ -271,6 +271,12 @@ Ui :: struct {
 	mouse:          [2]f32,
 	mouse_down:     bool,
 	mouse_pressed:  bool,
+	// input_seen is set by every discrete input (button, scroll, key, text,
+	// preedit); frame_begin moves it to frame_had_input, and frame_end asks
+	// for one more frame when the build handled input, because widgets built
+	// before the one that reacted still show the old state.
+	input_seen:      bool,
+	frame_had_input: bool,
 	mouse_released: bool,
 	mouse_clicks:   u8,
 	scroll:         [2]f32, // wheel delta since the last frame
@@ -483,6 +489,8 @@ frame_begin :: proc(ui: ^Ui, width, height: f32, now: time.Duration, loc := #cal
 	ui.cur = int(ui.build & 1)
 	ui.width, ui.height = width, height
 	ui.now = now
+	ui.frame_had_input = ui.input_seen
+	ui.input_seen = false
 	ui.has_wake = false
 	ui.wake_at = 0
 	ui.has_ime_rect = false
@@ -576,10 +584,11 @@ frame_end :: proc(ui: ^Ui) {
 	state_sweep(ui)
 	focus_check(ui, f)
 	key_batch_drop(ui)
-	// A focus change during the build, keys left for the next batch, or a
-	// wake deadline already reached at ui.now need one more frame.
+	// A focus change during the build, keys left for the next batch, a wake
+	// deadline already reached at ui.now, or input this build handled need
+	// one more frame.
 	wake_due := ui.has_wake && ui.now >= ui.wake_at
-	ui.dirty = resized || ui.focus != ui.focus_built || ui.key_count > 0 || wake_due
+	ui.dirty = resized || ui.focus != ui.focus_built || ui.key_count > 0 || wake_due || ui.frame_had_input
 }
 
 // ---------------------------------------------------------------------------
@@ -788,6 +797,7 @@ input_mouse_button :: proc "contextless" (ui: ^Ui, down: bool, clicks: u8 = 1) {
 	} else {
 		ui.mouse_released = true
 	}
+	ui.input_seen = true
 	ui.dirty = true
 }
 
@@ -951,6 +961,7 @@ report_contract_error :: proc(ui: ^Ui, format: string, args: ..any) {
 // scrolls toward the end of the content.
 input_scroll :: proc "contextless" (ui: ^Ui, dx, dy: f32) {
 	ui.scroll += {dx, dy}
+	ui.input_seen = true
 	ui.dirty = true
 }
 
