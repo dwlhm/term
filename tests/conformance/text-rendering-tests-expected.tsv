@@ -2,32 +2,31 @@
 # judged by the suite's check.py (scripts/conformance/text_rendering_tests.py, make conformance-text-core).
 # @KEY<TAB>why | ID<TAB>pass | ID<TAB>fail<TAB>KEY[,KEY] | ID<TAB>excluded<TAB>KEY[,KEY]. ARGS=--update rewrites pass/fail, keeps reasons.
 @viewbox-convention	glyphs match, only the viewBox differs: with the root viewBox left out, svgutil.is_similar (maxDelta 1.0) finds the expected and observed symbols, paths and uses equal. The suite sets no viewBox rule (README.md:80-82: “matching” is implemented by iterating over SVG paths, allowing for maximally 1 font design unit of difference); each reference engine takes it from its own platform metrics: FreeStack the FreeType face ascender/descender (src/fonttest/freestack_line.cpp:54-59), CoreText CTLineGetTypographicBounds (src/fonttest/coretext_line.mm:108-110,182), Swash metrics.ascent/descent (src/fonttest-swash-harness/src/main.rs:329-333)
-@no-variation-api	the case sets --variation, and text/core has no font variation API (Style is face + size_px): packages/text/core/fonttest refuses the case (exit 2) instead of ignoring the axes
 @rtl	the render text has a code point of Bidi_Class R or AL (UCD 18.0.0 DerivedBidiClass.txt: U+05D0 U+05D1 R; U+0634 U+0641 U+0644 U+0646 U+0679 U+06CC AL): RTL/bidi is out of text/core v0 by owner decision
 @cff-seac-order	FreeType draws the endchar seac accent (achar) before the base (bchar) (freetype 2.14.3 src/psaux/psintrp.c:2531-2561), so the glyph's contours come in another order than expected; svgutil.is_similar compares path tokens in order
 @mac-cmap	.notdef: the font's only cmap is Mac Turkish (platform 1, encoding 0, language 18, format 0); FreeType selects only a Unicode charmap by default (freetype 2.14.3 src/base/ftobjs.c:1566-1570), FT_Get_Char_Index returns 0 without a charmap (ftobjs.c:3926-3929), and hb-ft maps code points with FT_Get_Char_Index (harfbuzz 14.5.1 src/hb-ft.cc:417)
-@typo-metrics	viewBox: FreeType takes the face ascender/descender from OS/2 sTypo* when fsSelection bit 7 USE_TYPO_METRICS is set (freetype 2.14.3 src/sfnt/sfobjs.c:1372-1386); TestShapeLana.ttf sets it, so viewBox y/height are -781/1541 (sTypo 1556/-1600 at 2048 units per em) where the expected has -914/2105 (hhea 2439/-1872)
+@typo-metrics	viewBox: text/core's face_metrics picks OS/2 sTypo* when fsSelection bit 7 USE_TYPO_METRICS is set (packages/text/core/metrics.odin, the order of freetype 2.14.3 src/sfnt/sfobjs.c:1370-1386, which FreeStack's FreeType face ascender follows too); TestShapeLana.ttf sets it, so viewBox y/height are -781/1541 (sTypo 1556/-1600 at 2048 units per em) where the expected has -914/2105 (hhea 2439/-1872)
 @dotted-circle	HarfBuzz 14.5.1 inserts U+25CC dotted circle glyph(s) (uni25CC) where the expected has none
 @lana-mark-x	HarfBuzz 14.5.1 places uni1A76 at x=1834 where the expected has x=1688
 @lana-no-1a78	HarfBuzz 14.5.1 leaves uni1A7B where the expected has uni1A78 (SHLANA-10/30: at (954, 0) where the expected has (592, 357))
 @freestack-hb-2.8.2	the published FreeStack output (HarfBuzz 2.8.2) has a dotted circle between uni1AAD and uni1A63 and HarfBuzz 14.5.1 does not; the HarfBuzz change was not traced
-AVAR-1/100	excluded	no-variation-api
-AVAR-1/150	excluded	no-variation-api
-AVAR-1/200	excluded	no-variation-api
-AVAR-1/250	excluded	no-variation-api
-AVAR-1/300	excluded	no-variation-api
-AVAR-1/350	excluded	no-variation-api
-AVAR-1/400	excluded	no-variation-api
-AVAR-1/450	excluded	no-variation-api
-AVAR-1/500	excluded	no-variation-api
-AVAR-1/550	excluded	no-variation-api
-AVAR-1/600	excluded	no-variation-api
-AVAR-1/650	excluded	no-variation-api
-AVAR-1/700	excluded	no-variation-api
-AVAR-1/750	excluded	no-variation-api
-AVAR-1/800	excluded	no-variation-api
-AVAR-1/850	excluded	no-variation-api
-AVAR-1/900	excluded	no-variation-api
+AVAR-1/100	pass
+AVAR-1/150	pass
+AVAR-1/200	pass
+AVAR-1/250	pass
+AVAR-1/300	pass
+AVAR-1/350	pass
+AVAR-1/400	pass
+AVAR-1/450	pass
+AVAR-1/500	pass
+AVAR-1/550	pass
+AVAR-1/600	pass
+AVAR-1/650	pass
+AVAR-1/700	pass
+AVAR-1/750	pass
+AVAR-1/800	pass
+AVAR-1/850	pass
+AVAR-1/900	pass
 CFF-1/1D4D0	pass
 CFF-1/1F4A7	pass
 CFF-1/1F33A	pass
@@ -56,15 +55,15 @@ CFF-2/10133	pass
 CFF-2/FF21	pass
 CFF-3/1	fail	cff-seac-order
 CFF-3/2	fail	cff-seac-order
-CFF2-1/100	excluded	no-variation-api
-CFF2-1/200	excluded	no-variation-api
-CFF2-1/300	excluded	no-variation-api
-CFF2-1/400	excluded	no-variation-api
-CFF2-1/500	excluded	no-variation-api
-CFF2-1/600	excluded	no-variation-api
-CFF2-1/700	excluded	no-variation-api
-CFF2-1/800	excluded	no-variation-api
-CFF2-1/900	excluded	no-variation-api
+CFF2-1/100	pass
+CFF2-1/200	pass
+CFF2-1/300	pass
+CFF2-1/400	pass
+CFF2-1/500	pass
+CFF2-1/600	pass
+CFF2-1/700	pass
+CFF2-1/800	pass
+CFF2-1/900	pass
 CMAP-1/1	pass
 CMAP-1/2	pass
 CMAP-1/3	pass
@@ -95,12 +94,12 @@ CMAP-4/1	pass
 CMAP-4/2	pass
 CMAP-4/3	pass
 CMAP-4/4	pass
-CVAR-1/28	excluded	no-variation-api
-CVAR-1/94	excluded	no-variation-api
-CVAR-1/194	excluded	no-variation-api
-CVAR-2/28	excluded	no-variation-api
-CVAR-2/94	excluded	no-variation-api
-CVAR-2/194	excluded	no-variation-api
+CVAR-1/28	pass
+CVAR-1/94	pass
+CVAR-1/194	pass
+CVAR-2/28	pass
+CVAR-2/94	pass
+CVAR-2/194	pass
 GLYF-1/1	pass
 GPOS-1/1	pass
 GPOS-1/2	pass
@@ -132,11 +131,11 @@ GPOS-4/1	pass
 GPOS-4/2	pass
 GPOS-4/3	pass
 GPOS-4/4	pass
-GPOS-5/100	excluded	no-variation-api,rtl
-GPOS-5/300	excluded	no-variation-api,rtl
-GPOS-5/500	excluded	no-variation-api,rtl
-GPOS-5/700	excluded	no-variation-api,rtl
-GPOS-5/900	excluded	no-variation-api,rtl
+GPOS-5/100	excluded	rtl
+GPOS-5/300	excluded	rtl
+GPOS-5/500	excluded	rtl
+GPOS-5/700	excluded	rtl
+GPOS-5/900	excluded	rtl
 GSUB-1/1	pass
 GSUB-2/1	pass
 GSUB-2/2	pass
@@ -150,101 +149,101 @@ GSUB-2/9	pass
 GSUB-2/10	pass
 GSUB-2/11	pass
 GSUB-3/1	pass
-GVAR-1/300	excluded	no-variation-api
-GVAR-1/350	excluded	no-variation-api
-GVAR-1/400	excluded	no-variation-api
-GVAR-1/450	excluded	no-variation-api
-GVAR-1/500	excluded	no-variation-api
-GVAR-1/550	excluded	no-variation-api
-GVAR-1/600	excluded	no-variation-api
-GVAR-1/650	excluded	no-variation-api
-GVAR-1/700	excluded	no-variation-api
-GVAR-2/300	excluded	no-variation-api
-GVAR-2/350	excluded	no-variation-api
-GVAR-2/400	excluded	no-variation-api
-GVAR-2/450	excluded	no-variation-api
-GVAR-2/500	excluded	no-variation-api
-GVAR-2/550	excluded	no-variation-api
-GVAR-2/600	excluded	no-variation-api
-GVAR-2/650	excluded	no-variation-api
-GVAR-2/700	excluded	no-variation-api
-GVAR-3/300	excluded	no-variation-api
-GVAR-3/350	excluded	no-variation-api
-GVAR-3/400	excluded	no-variation-api
-GVAR-3/450	excluded	no-variation-api
-GVAR-3/500	excluded	no-variation-api
-GVAR-3/550	excluded	no-variation-api
-GVAR-3/600	excluded	no-variation-api
-GVAR-3/650	excluded	no-variation-api
-GVAR-3/700	excluded	no-variation-api
-GVAR-4/1	excluded	no-variation-api
-GVAR-4/2	excluded	no-variation-api
-GVAR-4/3	excluded	no-variation-api
-GVAR-4/4	excluded	no-variation-api
-GVAR-4/5	excluded	no-variation-api
-GVAR-4/6	excluded	no-variation-api
-GVAR-4/7	excluded	no-variation-api
-GVAR-4/8	excluded	no-variation-api
-GVAR-4/9	excluded	no-variation-api
-GVAR-4/10	excluded	no-variation-api
-GVAR-4/11	excluded	no-variation-api
-GVAR-5/1	excluded	no-variation-api
-GVAR-5/2	excluded	no-variation-api
-GVAR-5/3	excluded	no-variation-api
-GVAR-5/4	excluded	no-variation-api
-GVAR-5/5	excluded	no-variation-api
-GVAR-5/6	excluded	no-variation-api
-GVAR-5/7	excluded	no-variation-api
-GVAR-5/8	excluded	no-variation-api
-GVAR-5/9	excluded	no-variation-api
-GVAR-5/10	excluded	no-variation-api
-GVAR-5/11	excluded	no-variation-api
-GVAR-6/1	excluded	no-variation-api
-GVAR-6/2	excluded	no-variation-api
-GVAR-6/3	excluded	no-variation-api
-GVAR-6/4	excluded	no-variation-api
-GVAR-6/5	excluded	no-variation-api
-GVAR-6/6	excluded	no-variation-api
-GVAR-6/7	excluded	no-variation-api
-GVAR-6/8	excluded	no-variation-api
-GVAR-6/9	excluded	no-variation-api
-GVAR-6/10	excluded	no-variation-api
-GVAR-6/11	excluded	no-variation-api
-GVAR-7/150	excluded	no-variation-api
-GVAR-7/200	excluded	no-variation-api
-GVAR-7/250	excluded	no-variation-api
-GVAR-7/300	excluded	no-variation-api
-GVAR-7/350	excluded	no-variation-api
-GVAR-7/400	excluded	no-variation-api
-GVAR-7/450	excluded	no-variation-api
-GVAR-8/1	excluded	no-variation-api
-GVAR-8/2	excluded	no-variation-api
-GVAR-8/3	excluded	no-variation-api
-GVAR-8/4	excluded	no-variation-api
-GVAR-8/5	excluded	no-variation-api
-GVAR-8/6	excluded	no-variation-api
-GVAR-9/1	excluded	no-variation-api
-GVAR-9/2	excluded	no-variation-api
-GVAR-9/3	excluded	no-variation-api
-GVAR-9/4	excluded	no-variation-api
-GVAR-9/5	excluded	no-variation-api
-GVAR-9/6	excluded	no-variation-api
-GVAR-9/7	excluded	no-variation-api
-GVAR-9/8	excluded	no-variation-api
-GVAR-9/9	excluded	no-variation-api
-GVAR-9/10	excluded	no-variation-api
-HVAR-1/0	excluded	no-variation-api
-HVAR-1/200	excluded	no-variation-api
-HVAR-1/400	excluded	no-variation-api
-HVAR-1/600	excluded	no-variation-api
-HVAR-1/800	excluded	no-variation-api
-HVAR-1/1000	excluded	no-variation-api
-HVAR-2/0	excluded	no-variation-api
-HVAR-2/200	excluded	no-variation-api
-HVAR-2/400	excluded	no-variation-api
-HVAR-2/600	excluded	no-variation-api
-HVAR-2/800	excluded	no-variation-api
-HVAR-2/1000	excluded	no-variation-api
+GVAR-1/300	pass
+GVAR-1/350	pass
+GVAR-1/400	pass
+GVAR-1/450	pass
+GVAR-1/500	pass
+GVAR-1/550	pass
+GVAR-1/600	pass
+GVAR-1/650	pass
+GVAR-1/700	pass
+GVAR-2/300	pass
+GVAR-2/350	pass
+GVAR-2/400	pass
+GVAR-2/450	pass
+GVAR-2/500	pass
+GVAR-2/550	pass
+GVAR-2/600	pass
+GVAR-2/650	pass
+GVAR-2/700	pass
+GVAR-3/300	pass
+GVAR-3/350	pass
+GVAR-3/400	pass
+GVAR-3/450	pass
+GVAR-3/500	pass
+GVAR-3/550	pass
+GVAR-3/600	pass
+GVAR-3/650	pass
+GVAR-3/700	pass
+GVAR-4/1	pass
+GVAR-4/2	pass
+GVAR-4/3	pass
+GVAR-4/4	pass
+GVAR-4/5	pass
+GVAR-4/6	pass
+GVAR-4/7	pass
+GVAR-4/8	pass
+GVAR-4/9	pass
+GVAR-4/10	pass
+GVAR-4/11	pass
+GVAR-5/1	pass
+GVAR-5/2	pass
+GVAR-5/3	pass
+GVAR-5/4	pass
+GVAR-5/5	pass
+GVAR-5/6	pass
+GVAR-5/7	pass
+GVAR-5/8	pass
+GVAR-5/9	pass
+GVAR-5/10	pass
+GVAR-5/11	pass
+GVAR-6/1	pass
+GVAR-6/2	pass
+GVAR-6/3	pass
+GVAR-6/4	pass
+GVAR-6/5	pass
+GVAR-6/6	pass
+GVAR-6/7	pass
+GVAR-6/8	pass
+GVAR-6/9	pass
+GVAR-6/10	pass
+GVAR-6/11	pass
+GVAR-7/150	pass
+GVAR-7/200	pass
+GVAR-7/250	pass
+GVAR-7/300	pass
+GVAR-7/350	pass
+GVAR-7/400	pass
+GVAR-7/450	pass
+GVAR-8/1	pass
+GVAR-8/2	pass
+GVAR-8/3	pass
+GVAR-8/4	pass
+GVAR-8/5	pass
+GVAR-8/6	pass
+GVAR-9/1	pass
+GVAR-9/2	pass
+GVAR-9/3	pass
+GVAR-9/4	pass
+GVAR-9/5	pass
+GVAR-9/6	pass
+GVAR-9/7	pass
+GVAR-9/8	pass
+GVAR-9/9	pass
+GVAR-9/10	pass
+HVAR-1/0	pass
+HVAR-1/200	pass
+HVAR-1/400	pass
+HVAR-1/600	pass
+HVAR-1/800	pass
+HVAR-1/1000	pass
+HVAR-2/0	pass
+HVAR-2/200	pass
+HVAR-2/400	pass
+HVAR-2/600	pass
+HVAR-2/800	pass
+HVAR-2/1000	pass
 KERN-1/1	pass
 KERN-2/1	pass
 MORT-1/1	pass

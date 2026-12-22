@@ -17,19 +17,25 @@ package text_core_fonttest
 //     freestack_path.cpp:36-112);
 //   - one <use> per glyph at lround(pen + offset) (freestack_line.cpp:105-119);
 //   - viewBox "0 lround(descender) lround(advance) lround(ascender - descender)"
-//     with the face's design ascender/descender scaled to the size
-//     (freestack_line.cpp:54-59, 127-131).
+//     with the ascender/descender scaled to the size (freestack_line.cpp:54-59,
+//     127-131); FreeStack takes them from FreeType's face, this engine from
+//     text/core's face_metrics (the set text/core's rule picks, with MVAR);
+//   - --variation=TAG:VALUE[;TAG:VALUE...], split at ';' then ':', each part
+//     trimmed, the value read as a number (test_harness.cpp:34-55), set on the
+//     outline face as design coordinates (freestack_font.cpp:58-90).
 //
 // The glyphs, their order and their positions are text/core's: shape_line on
-// one font with no fallback chain. text/core has no variation-axis or language
-// parameter, so --variation and --textLanguage are refused (exit 2) rather than
-// ignored.
+// one font with no fallback chain, with Style.variations from --variation (a
+// tag the font has no axis for is text/core's Invalid_Argument: exit 1).
+// text/core has no language parameter, so --textLanguage is refused (exit 2)
+// rather than ignored.
 
 import "base:runtime"
 import "core:c"
 import "core:fmt"
 import "core:math"
 import "core:os"
+import "core:strconv"
 import "core:strings"
 import tc ".."
 import "../ffi"
@@ -49,10 +55,6 @@ main :: proc() {
 		print_version()
 		return
 	}
-	if v, ok := option(args, "--variation="); ok && len(v) > 0 {
-		fmt.eprintfln("fonttest: text/core has no font variation API; cannot apply --variation=%s", v)
-		os.exit(EXIT_REFUSED)
-	}
 	if v, ok := option(args, "--textLanguage="); ok && len(v) > 0 {
 		fmt.eprintfln("fonttest: text/core has no language parameter; cannot apply --textLanguage=%s", v)
 		os.exit(EXIT_REFUSED)
@@ -61,8 +63,10 @@ main :: proc() {
 	if !has_font || len(font_path) == 0 do fail("fonttest: --font= is required")
 	testcase, _ := option(args, "--testcase=")
 	text, _ := option(args, "--render=")
+	spec, _ := option(args, "--variation=")
+	variations := parse_variations(spec)
 
-	svg := render_svg(font_path, testcase, text)
+	svg := render_svg(font_path, testcase, text, variations)
 	os.write_string(os.stdout, svg)
 }
 
@@ -73,6 +77,29 @@ option :: proc(args: []string, flag: string) -> (string, bool) {
 		if strings.has_prefix(a, flag) do return a[len(flag):], true
 	}
 	return "", false
+}
+
+// parse_variations reads the suite's --variation spec as its ParseVariationSpec
+// does (test_harness.cpp:34-55): items split at ';', each split at ':' into
+// exactly a key and a value, both trimmed. The key is an axis tag without its
+// trailing spaces, as FreeStack matches it (freestack_font.cpp:39-56
+// TagToString drops trailing 0x20 bytes), so "HV" is the tag "HV  ". A key of
+// no or more than 4 bytes, or a value that is not a number, fails (exit 1)
+// instead of being read as 0.
+parse_variations :: proc(spec: string) -> []tc.Variation {
+	if len(spec) == 0 do return nil
+	out := make([dynamic]tc.Variation)
+	for item in strings.split(spec, ";") {
+		kv := strings.split(item, ":")
+		if len(kv) != 2 do fail("malformed --variation=%s", spec)
+		key := strings.trim_space(kv[0])
+		value, ok := strconv.parse_f32(strings.trim_space(kv[1]))
+		if len(key) == 0 || len(key) > 4 || !ok do fail("malformed --variation=%s", spec)
+		tag := tc.Tag{' ', ' ', ' ', ' '}
+		copy(tag[:], key)
+		append(&out, tc.Variation{tag, value})
+	}
+	return out[:]
 }
 
 fail :: proc(format: string, args: ..any) -> ! {
@@ -89,28 +116,30 @@ print_version :: proc() {
 	fmt.printfln("HarfBuzz/%s FreeType/%d.%d.%d", ffi.hb_version_string(), major, minor, patch)
 }
 
-render_svg :: proc(font_path, testcase, text: string) -> string {
+render_svg :: proc(font_path, testcase, text: string, variations: []tc.Variation) -> string {
 	lib: tc.Library
 	if err := tc.library_init(&lib); err != .None do fail("fonttest: library_init: %v", err)
 	defer tc.library_destroy(&lib)
 	face, load_err := tc.face_load(&lib, font_path)
 	if load_err != .None do fail("fonttest: face_load %s: %v", font_path, load_err)
 
-	line := shape(&lib, text, tc.Style{face = face, size_px = FONT_SIZE})
+	style := tc.Style{face = face, size_px = FONT_SIZE, variations = variations}
+	line := shape(&lib, text, style)
 	for g in line.glyphs {
 		// No fallback chain: every glyph must come from the test font.
 		if g.face != face do fail("fonttest: glyph %d came from face %d, not the test font", g.glyph_id, g.face)
 	}
+	metrics, metrics_err := tc.face_metrics(&lib, style)
+	if metrics_err != .None do fail("fonttest: face_metrics: %v", metrics_err)
 
 	outlines := Outline_Face{}
 	outlines_open(&outlines, font_path)
 	defer outlines_close(&outlines)
+	outlines_set_variations(&outlines, &lib, face, variations)
 
 	ft := outlines.face
-	upem := f64(ft.units_per_EM)
-	if upem <= 0 do fail("fonttest: %s has units_per_EM 0", font_path)
-	ascender := FONT_SIZE * f64(ft.ascender) / upem
-	descender := FONT_SIZE * f64(ft.descender) / upem
+	ascender := f64(metrics.ascent)
+	descender := f64(metrics.descent)
 
 	symbols := strings.builder_make()
 	names := make(map[u32]string)
@@ -189,6 +218,31 @@ outlines_open :: proc(o: ^Outline_Face, path: string) {
 	size := ffi.FT_F26Dot6(FONT_SIZE * 64)
 	if err := ffi.FT_Set_Char_Size(o.face, size, size, 0, 0); err != 0 {
 		fail("fonttest: FT_Set_Char_Size failed: %d", err)
+	}
+}
+
+// outlines_set_variations sets the outline face to the same design
+// coordinates text/core uses: each axis at its variation's value clamped to
+// the axis range (OpenType otvaroverview: "Force the user-scale coordinate
+// value to be in range by clamping to the minimum and maximum values") or at
+// its default, converted to 16.16 by the spec's rounding (round half up).
+outlines_set_variations :: proc(o: ^Outline_Face, lib: ^tc.Library, face: tc.Face, variations: []tc.Variation) {
+	axes := make([]tc.Axis, 64)
+	n, err := tc.face_axes(lib, face, axes)
+	if err == .Capacity {
+		axes = make([]tc.Axis, n)
+		n, err = tc.face_axes(lib, face, axes)
+	}
+	if err != .None do fail("fonttest: face_axes: %v", err)
+	if n == 0 do return
+	coords := make([]ffi.FT_Fixed, n)
+	for a, i in axes[:n] {
+		value := a.default
+		for v in variations do if v.tag == a.tag do value = clamp(v.value, a.min, a.max)
+		coords[i] = ffi.FT_Fixed(math.floor(f64(value) * 65536 + 0.5))
+	}
+	if e := ffi.FT_Set_Var_Design_Coordinates(o.face, ffi.FT_UInt(n), raw_data(coords)); e != 0 {
+		fail("fonttest: FT_Set_Var_Design_Coordinates failed: %d", e)
 	}
 }
 
