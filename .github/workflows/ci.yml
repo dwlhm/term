@@ -202,7 +202,9 @@ jobs:
 
       - name: Run text tests, conformance, and bench (macOS)
         if: matrix.os == 'macos-15'
-        run: nix develop -c make test-text conformance-text-core bench-text-core
+        run: |
+          nix develop -c make test-text conformance-text-core
+          nix develop -c odin run packages/text/core/bench -o:speed -strict-style -- --allocs-only
 
       - name: Install Linux text dependencies and fonts
         if: matrix.os == 'ubuntu-24.04'

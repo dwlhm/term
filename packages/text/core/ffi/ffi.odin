@@ -13,8 +13,8 @@ when ODIN_OS == .Darwin {
 	foreign import libfreetype "system:freetype"
 	foreign import libharfbuzz "system:harfbuzz"
 } else when ODIN_OS == .Windows {
-	foreign import libfreetype "system:freetype"
-	foreign import libharfbuzz "system:harfbuzz"
+	foreign import libfreetype "system:freetype.lib"
+	foreign import libharfbuzz "system:harfbuzz.lib"
 }
 
 // -------------------------------------------------------------------------

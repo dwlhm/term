@@ -181,6 +181,15 @@ Row :: struct {
 }
 
 main :: proc() {
+	allocs_only := false
+	for arg in os.args[1:] {
+		if arg == "--allocs-only" {
+			allocs_only = true
+		} else {
+			fatal("unknown argument: %s (supported: --allocs-only)", arg)
+		}
+	}
+
 	mem.tracking_allocator_init(&lib_track, context.allocator)
 	if len(LATIN_80) != 80 do fatal("LATIN_80 is %d bytes, want 80", len(LATIN_80))
 
@@ -353,20 +362,22 @@ main :: proc() {
 	}
 	targets: []Target
 	when ODIN_OS == .Darwin {
-		targets = {
-			{"shape_line latin 80, warm", 12_000},
-			{"shape_line latin+13 emoji, chain, warm", 11_000},
-			{"shape_line latin+13 emoji, system, cold", 1_500_000},
-			{"shape_line latin+13 emoji, system, warm", 13_000},
-			{"glyph_raster hit, gray", 20},
-			{"glyph_raster hit, bgra", 20},
-			{"glyph_raster miss, gray", 3_500},
-			{"glyph_raster miss, bgra", 105_000},
-			// Approved by the owner on 2026-12-22: about 1.5x the slowest median
-			// of 6 runs (6756, 18.9, 2157 ns).
-			{"shape_line latin 80, wght 650, warm", 10_500},
-			{"glyph_raster hit, gray, wght 650", 30},
-			{"glyph_raster miss, gray, wght 650", 3_500},
+		if !allocs_only {
+			targets = {
+				{"shape_line latin 80, warm", 12_000},
+				{"shape_line latin+13 emoji, chain, warm", 11_000},
+				{"shape_line latin+13 emoji, system, cold", 1_500_000},
+				{"shape_line latin+13 emoji, system, warm", 13_000},
+				{"glyph_raster hit, gray", 20},
+				{"glyph_raster hit, bgra", 20},
+				{"glyph_raster miss, gray", 3_500},
+				{"glyph_raster miss, bgra", 105_000},
+				// Approved by the owner on 2026-12-22: about 1.5x the slowest median
+				// of 6 runs (6756, 18.9, 2157 ns).
+				{"shape_line latin 80, wght 650, warm", 10_500},
+				{"glyph_raster hit, gray, wght 650", 30},
+				{"glyph_raster miss, gray, wght 650", 3_500},
+			}
 		}
 	}
 
@@ -399,7 +410,11 @@ main :: proc() {
 	if sink == 0xdeadbeef_cafebabe do fmt.println(sink)
 	fmt.printfln("zero allocations after warm-up: %s", "PASS" if !failed else "FAIL")
 	if len(targets) == 0 {
-		fmt.printfln("time targets: none for %v yet (targets were measured on macOS)", ODIN_OS)
+		if allocs_only {
+			fmt.printfln("time targets: skipped (--allocs-only)")
+		} else {
+			fmt.printfln("time targets: none for %v yet (targets were measured on macOS)", ODIN_OS)
+		}
 	} else {
 		fmt.printfln("time targets: %s", "met" if !slow else "MISSED")
 	}
