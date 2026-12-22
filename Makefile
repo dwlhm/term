@@ -211,6 +211,11 @@ bench-keymap:
 	@mkdir -p $(OUT_DIR)
 	$(ODIN) run packages/keymap/bench -o:speed $(CHECK_FLAGS) -out:$(OUT_DIR)/keymap_bench
 
+# text/core shape_line and glyph_raster cost (no time targets yet).
+bench-text-core:
+	@mkdir -p $(OUT_DIR)
+	$(ODIN) run packages/text/core/bench -o:speed $(CHECK_FLAGS) -out:$(OUT_DIR)/text_core_bench
+
 # Parser + grid throughput per workload (no PTY/IPC/GPU); ARGS="--rows 50 --cols 200".
 bench-parser:
 	@mkdir -p $(OUT_DIR)
@@ -670,6 +675,7 @@ check: $(LUA_LIB)
 	$(ODIN) check packages/text/core/ffi $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/text/core $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/text/core/fonttest $(CHECK_FLAGS)
+	$(ODIN) check packages/text/core/bench $(CHECK_FLAGS)
 	$(ODIN) check packages/composer $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/layer $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/blit $(CHECK_FLAGS) -no-entry-point
