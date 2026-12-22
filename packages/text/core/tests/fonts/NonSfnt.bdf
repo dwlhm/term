@@ -1,0 +1,27 @@
+STARTFONT 2.1
+COMMENT Crafted test font of the term repository: a BDF face, which has no
+COMMENT OpenType hhea or OS/2 table (packages/text/core/tests/core_test.odin).
+FONT -term-NonSfnt-Medium-R-Normal--8-80-75-75-C-80-ISO10646-1
+SIZE 8 75 75
+FONTBOUNDINGBOX 8 8 0 -2
+STARTPROPERTIES 2
+FONT_ASCENT 6
+FONT_DESCENT 2
+ENDPROPERTIES
+CHARS 1
+STARTCHAR A
+ENCODING 65
+SWIDTH 1000 0
+DWIDTH 8 0
+BBX 8 8 0 -2
+BITMAP
+18
+24
+42
+7E
+42
+42
+00
+00
+ENDCHAR
+ENDFONT

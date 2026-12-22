@@ -11,6 +11,8 @@ Term incorporates, bundles, or dynamically links to open-source third-party soft
 3. [Symbols Nerd Font Mono (SIL Open Font License 1.1 / MIT)](#3-symbols-nerd-font-mono)
 4. [Noto Sans (SIL Open Font License 1.1)](#noto-sans)
 5. [Noto Color Emoji (SIL Open Font License 1.1)](#noto-color-emoji)
+5. [TestShapeLana (SIL Open Font License 1.1)](#testshapelana)
+5. [Selawik variable test font (SIL Open Font License 1.1)](#selawik-variable-test-font)
 6. [The FreeType Project (The FreeType License)](#4-the-freetype-project)
 5. [HarfBuzz (MIT License)](#5-harfbuzz)
 6. [Simple DirectMedia Layer - SDL3 (zlib License)](#6-simple-directmedia-layer---sdl3)
@@ -150,6 +152,22 @@ The Symbols Nerd Font glyph set includes glyphs derived from various open-source
 **Source**: https://github.com/googlefonts/noto-emoji (`2D/fonts/NotoColorEmoji.ttf`, tag `v2026-09-24-unicode18_0`, commit `e20cbc2bbec1926686be9f9bee7d1d2cfa1fea0e`, Version 2.057, Unicode 18.0; subset built by `packages/text/core/tests/fonts/build_emoji_subset.py`)  
 **Copyright**: Copyright 2022 Google Inc. (https://github.com/googlefonts/noto-emoji)  
 **License**: SIL Open Font License, Version 1.1 ("This Font Software is licensed under the SIL Open Font License, Version 1.1." — test fixture at `packages/text/core/tests/fonts/NotoColorEmoji-subset.ttf`, full license text copied from `2D/fonts/LICENSE` at `packages/text/core/tests/fonts/OFL-NotoColorEmoji.txt` and above under section 2)
+
+---
+
+## TestShapeLana
+
+**Source**: https://github.com/unicode-org/text-rendering-tests (`fonts/TestShapeLana.ttf`, commit `26cfb96d094befc3c8b08228577bf400b04b83a1`, unmodified, sha256 `cb224c42ed7e11984f34170d748994282f8af2b3129da4d4a19712b493ba9878`)  
+**Copyright**: Copyright (c) 2019 Unicode (name ID 0)  
+**License**: SIL Open Font License, Version 1.1 with Reserved Font Names ‘Da Lekh’ and ‘ᨯᩣᩃᩮ᩠ᨡ’ (name ID 13: "Licensed under the SIL Open Font License (OFL-1.1) with Reserved Font Names ‘Da Lekh’ and ‘ᨯᩣᩃᩮ᩠ᨡ’" — test fixture at `packages/text/core/tests/fonts/TestShapeLana.ttf`, full license text at `packages/text/core/tests/fonts/OFL-TestShapeLana.txt` and above under section 2)
+
+---
+
+## Selawik variable test font
+
+**Source**: https://github.com/unicode-org/text-rendering-tests (`fonts/Selawik-variable.ttf`, commit `26cfb96d094befc3c8b08228577bf400b04b83a1`, unmodified, sha256 `5aaa967ef8dda321f530ec593a5c2dc29f2baa7ef468959fe79c2002b2ac8761`; the suite's `fonts/Selawik-README.md` describes it as Microsoft's OpenType 1.8 variations test version of https://github.com/Microsoft/Selawik)  
+**Copyright**: © 2015 Microsoft Corporation (www.microsoft.com), with Reserved Font Name Selawik. Selawik is a trademark of Microsoft Corporation in the United States and/or other countries. (name ID 0)  
+**License**: SIL Open Font License, Version 1.1 (name ID 13: "This Font Software is licensed under the SIL Open Font License, Version 1.1." — test fixture at `packages/text/core/tests/fonts/Selawik-variable.ttf`, full license text at `packages/text/core/tests/fonts/OFL-Selawik.txt` and above under section 2)
 
 ---
 

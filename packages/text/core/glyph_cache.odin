@@ -33,6 +33,7 @@ Glyph_Cache_Key :: struct {
 	face:      Face,
 	glyph_id:  u32,
 	size_bits: u32,
+	instance:  Var_Id, // variation coordinates (variations.odin); 0 = the face's default
 }
 
 @(private = "package")
@@ -81,16 +82,16 @@ _next_pow2 :: proc "contextless" (v: int) -> int {
 }
 
 @(private = "file")
-_hash_key :: proc "contextless" (k: Glyph_Cache_Key) -> u64 {
-	// FNV-1a 64-bit over the three 32-bit key fields.
-	h: u64 = 14695981039346656037
-	fields := [3]u32{u32(k.face), k.glyph_id, k.size_bits}
-	for f in fields {
-		h = (h ~ u64(f & 0xFF)) * 1099511628211
-		h = (h ~ u64((f >> 8) & 0xFF)) * 1099511628211
-		h = (h ~ u64((f >> 16) & 0xFF)) * 1099511628211
-		h = (h ~ u64((f >> 24) & 0xFF)) * 1099511628211
-	}
+_hash_key :: #force_inline proc "contextless" (k: Glyph_Cache_Key) -> u64 {
+	// The four 32-bit fields packed into two words, mixed with the splitmix64
+	// finalizer (multiply, xor-shift), so the low bits the table masks with
+	// depend on every field: two dependent multiplies instead of one per byte.
+	a := u64(k.face) << 32 | u64(k.glyph_id)
+	b := u64(k.size_bits) << 32 | u64(k.instance)
+	h := (a ~ (b << 23 | b >> 41)) * 0x9E3779B97F4A7C15
+	h ~= h >> 31
+	h *= 0xBF58476D1CE4E5B9
+	h ~= h >> 32
 	return h
 }
 
@@ -254,7 +255,21 @@ _hash_rehash_in_place :: proc(c: ^Glyph_Cache) {
 @(private = "file")
 _glyph_cache_evict_lru :: proc(c: ^Glyph_Cache) {
 	if c.lru_tail < 0 do return
-	idx := c.lru_tail
+	_glyph_cache_evict(c, c.lru_tail)
+}
+
+// _glyph_cache_drop_instance evicts every entry of variation instance id.
+@(private = "package")
+_glyph_cache_drop_instance :: proc(c: ^Glyph_Cache, id: Var_Id) {
+	for i in 0 ..< len(c.entries) {
+		if c.entries[i].occupied && c.entries[i].key.instance == id {
+			_glyph_cache_evict(c, i32(i))
+		}
+	}
+}
+
+@(private = "file")
+_glyph_cache_evict :: proc(c: ^Glyph_Cache, idx: i32) {
 	e := &c.entries[idx]
 
 	if slot, _, found := _hash_find_slot(c, e.key); found {

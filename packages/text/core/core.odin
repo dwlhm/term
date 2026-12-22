@@ -5,7 +5,9 @@ package text_core
 // grapheme-boundary caret positioning (including GDEF ligature carets with
 // kerning fix-up and even-advance fallback), and per-grapheme font fallback
 // (TC3, fallback.odin): each grapheme is shaped with the first face of the
-// style face's chain that covers it.
+// style face's chain that covers it. Line metrics come from the font's tables
+// by an explicit rule (TC6, metrics.odin), and a Style can set variation axes
+// (TC6, variations.odin).
 //
 // Invariant: shape_line performs zero Odin heap allocations after warm-up and
 // writes exclusively into caller-provided buffers, returning Error.Capacity
@@ -32,13 +34,17 @@ DEFAULT_GLYPH_CACHE_BYTES_PER_ENTRY :: 64 * 1024
 MAX_GDEF_LIGATURE_CARETS :: 32
 @(private = "file")
 MAX_PATH_BYTES :: 4096
+@(private = "file")
+DEFAULT_MAX_VARIATIONS :: 16
+@(private = "file")
+DEFAULT_MAX_VAR_INSTANCES :: 64
 
 Error :: enum u8 {
 	None = 0,
 	Invalid_Argument,
 	Init_Failed,
 	File_Not_Found,
-	Invalid_Font,
+	Invalid_Font, // includes faces that are not SFNT (OpenType/TrueType) fonts
 	Capacity,
 	Unsupported, // fallback_system on an OS without a fallback backend
 }
@@ -68,6 +74,8 @@ Config :: struct {
 	hb_buffer_cap:       int, // 0 uses default (1024)
 	glyph_cache_entries: int, // 0 uses default (256)
 	glyph_cache_bytes:   int, // 0 uses default (glyph_cache_entries * 64 KiB)
+	max_variations:      int, // 0 uses default (16): the longest Style.variations
+	max_var_instances:   int, // 0 uses default (64): distinct (face, coordinates) kept; the least recently used is recycled
 }
 
 @(private)
@@ -78,9 +86,17 @@ Face_Entry :: struct {
 	face_index:   int,
 	last_size_px: f32,
 	strike_scale: f32, // 1.0 for scalable faces; size_px / strike_px for fixed-strike bitmap faces
-	ascent:       f32,
-	descent:      f32,
-	line_height:  f32,
+	units:        Unit_Metrics, // OS/2, hhea table values (metrics.odin)
+	metrics:      Face_Metrics, // px at last_size_px and the applied coordinates
+	applied:      Var_Id,       // variation instance set on ft_face and hb_font (VAR_ID_NONE: none yet)
+	// Variation data (variations.odin), owned (Library.allocator); nil for a
+	// face that is not variable.
+	axes:            []Axis,
+	base_coords:     []f32, // design coordinates at face_load: the axis defaults, or a named instance's (face_index bits 16-30)
+	hb_vars:         []ffi.hb_variation_t, // scratch: one per axis
+	ft_coords:       []ffi.FT_Fixed,       // scratch: one per axis
+	instance_names:  []string,
+	instance_coords: []f32, // len(instance_names) * len(axes)
 	chain:        []Face, // fallback faces after this one, in order; nil until the first fallback_* call
 	chain_len:    int,
 	system:       bool,   // fallback_system was called: ask the OS when the chain misses
@@ -94,12 +110,25 @@ Library :: struct {
 	face_count:  int,
 	glyph_cache: Glyph_Cache,
 	miss_cache:  [FALLBACK_MISS_CACHE_SIZE]Fallback_Miss,
+	// Variation instances (variations.odin): max_var_instances slots, each with
+	// max_variations coordinates in var_coords.
+	max_variations: int,
+	var_instances:  []Var_Instance,
+	var_coords:     []Var_Coord,
+	var_scratch:    []Var_Coord,
+	var_clock:      u64,
 	allocator:   runtime.Allocator,
 }
 
+// Style is the face, size and variation coordinates a line is shaped and its
+// glyphs drawn with. variations: empty = the default instance; otherwise every
+// tag must be an axis of face, at most once, with a finite value (values out
+// of the axis range are clamped). Fallback faces take only the variations of
+// axes they have (variations.odin).
 Style :: struct {
-	face:    Face,
-	size_px: f32,
+	face:       Face,
+	size_px:    f32,
+	variations: []Variation,
 }
 
 Glyph :: struct {
@@ -124,6 +153,10 @@ Line :: struct {
 	ascent:      f32, // the largest ascent of the faces the line uses
 	descent:     f32, // the lowest descent (most negative) of the faces the line uses
 	line_height: f32, // the largest line height of the faces the line uses
+	// The metric set the rule of metrics.odin picks for style.face. A fallback
+	// face merged into ascent, descent and line_height uses its own pick
+	// (face_metrics tells which).
+	metrics_source: Metric_Source,
 	// Graphemes no face in the chain covers: shaped with the style face (its
 	// .notdef glyph), never dropped.
 	missing_graphemes:       int,
@@ -137,7 +170,8 @@ Line :: struct {
 @(require_results)
 library_init :: proc(lib: ^Library, cfg: Config = {}, allocator := context.allocator) -> Error {
 	if lib == nil do return .Invalid_Argument
-	if cfg.max_faces < 0 || cfg.hb_buffer_cap < 0 || cfg.glyph_cache_entries < 0 || cfg.glyph_cache_bytes < 0 {
+	if cfg.max_faces < 0 || cfg.hb_buffer_cap < 0 || cfg.glyph_cache_entries < 0 || cfg.glyph_cache_bytes < 0 ||
+	   cfg.max_variations < 0 || cfg.max_var_instances < 0 {
 		return .Invalid_Argument
 	}
 
@@ -145,8 +179,10 @@ library_init :: proc(lib: ^Library, cfg: Config = {}, allocator := context.alloc
 	hb_cap := cfg.hb_buffer_cap if cfg.hb_buffer_cap > 0 else DEFAULT_HB_BUFFER_CAP
 	cache_entries := cfg.glyph_cache_entries if cfg.glyph_cache_entries > 0 else DEFAULT_GLYPH_CACHE_ENTRIES
 	cache_bytes := cfg.glyph_cache_bytes if cfg.glyph_cache_bytes > 0 else cache_entries * DEFAULT_GLYPH_CACHE_BYTES_PER_ENTRY
+	max_variations := cfg.max_variations if cfg.max_variations > 0 else DEFAULT_MAX_VARIATIONS
+	max_var_instances := cfg.max_var_instances if cfg.max_var_instances > 0 else DEFAULT_MAX_VAR_INSTANCES
 
-	lib^ = Library{allocator = allocator}
+	lib^ = Library{allocator = allocator, max_variations = max_variations}
 
 	if ffi.FT_Init_FreeType(&lib.ft_lib) != 0 || lib.ft_lib == nil {
 		lib.ft_lib = nil
@@ -177,6 +213,16 @@ library_init :: proc(lib: ^Library, cfg: Config = {}, allocator := context.alloc
 		lib^ = {}
 		return cache_err
 	}
+
+	e1, e2, e3: runtime.Allocator_Error
+	lib.var_instances, e1 = make([]Var_Instance, max_var_instances, allocator)
+	lib.var_coords, e2 = make([]Var_Coord, max_var_instances * max_variations, allocator)
+	lib.var_scratch, e3 = make([]Var_Coord, max_variations, allocator)
+	if e1 != nil || e2 != nil || e3 != nil {
+		library_destroy(lib)
+		lib^ = {}
+		return .Init_Failed
+	}
 	return .None
 }
 
@@ -186,6 +232,10 @@ library_destroy :: proc(lib: ^Library) {
 	if lib == nil do return
 
 	_glyph_cache_destroy(&lib.glyph_cache)
+	delete(lib.var_instances, lib.allocator)
+	delete(lib.var_coords, lib.allocator)
+	delete(lib.var_scratch, lib.allocator)
+	lib.var_instances, lib.var_coords, lib.var_scratch = nil, nil, nil
 	if lib.hb_buf != nil {
 		ffi.hb_buffer_destroy(lib.hb_buf)
 		lib.hb_buf = nil
@@ -193,6 +243,7 @@ library_destroy :: proc(lib: ^Library) {
 	for i in 0 ..< lib.face_count {
 		entry := &lib.faces[i]
 		_os_fallback_release(entry)
+		_free_variations(lib, entry)
 		if entry.chain != nil {
 			delete(entry.chain, lib.allocator)
 			entry.chain = nil
@@ -238,6 +289,10 @@ library_glyph_cache_stats :: proc(lib: ^Library) -> Glyph_Cache_Stats {
 }
 
 // face_load loads a font face from disk into lib's fixed-capacity face table.
+// The face must be an SFNT font (TrueType, OpenType, a collection member):
+// text/core reads its line metrics from the OS/2 and hhea tables
+// (metrics.odin), which other formats FreeType opens (Type 1, BDF, PCF, FNT)
+// do not have, so those are Error.Invalid_Font.
 @(require_results)
 face_load :: proc(lib: ^Library, path: string, face_index: int = 0) -> (Face, Error) {
 	if lib == nil || lib.ft_lib == nil || len(path) == 0 || face_index < 0 {
@@ -262,10 +317,22 @@ face_load :: proc(lib: ^Library, path: string, face_index: int = 0) -> (Face, Er
 		return 0, .Invalid_Font
 	}
 
+	if ft_face.face_flags & ffi.FT_FACE_FLAG_SFNT == 0 {
+		ffi.FT_Done_Face(ft_face)
+		return 0, .Invalid_Font
+	}
+
 	hb_font := ffi.hb_ft_font_create_referenced(ft_face)
 	if hb_font == nil {
 		ffi.FT_Done_Face(ft_face)
 		return 0, .Invalid_Font
+	}
+
+	units, units_err := _read_unit_metrics(hb_font)
+	if units_err != .None {
+		ffi.hb_font_destroy(hb_font)
+		ffi.FT_Done_Face(ft_face)
+		return 0, units_err
 	}
 
 	path_copy, alloc_err := strings.clone(path, lib.allocator)
@@ -275,22 +342,52 @@ face_load :: proc(lib: ^Library, path: string, face_index: int = 0) -> (Face, Er
 		return 0, .Init_Failed
 	}
 
-	lib.faces[lib.face_count] = Face_Entry{
+	entry := Face_Entry{
 		ft_face    = ft_face,
 		hb_font    = hb_font,
 		path       = path_copy,
 		face_index = face_index,
+		units      = units,
+		applied    = VAR_ID_NONE,
 	}
+	if var_err := _load_variations(lib, &entry); var_err != .None {
+		_free_variations(lib, &entry)
+		delete(path_copy, lib.allocator)
+		ffi.hb_font_destroy(hb_font)
+		ffi.FT_Done_Face(ft_face)
+		return 0, var_err
+	}
+	lib.faces[lib.face_count] = entry
 	lib.face_count += 1
 	return Face(lib.face_count), .None
 }
 
+// _ensure_face_state sets entry's FreeType face and HarfBuzz font to size_px
+// and variation instance id, and computes entry.metrics, when either changed.
 @(private = "file")
-_ensure_face_size :: proc(entry: ^Face_Entry, size_px: f32) -> Error {
-	if entry.last_size_px == size_px {
+_ensure_face_state :: proc(lib: ^Library, entry: ^Face_Entry, size_px: f32, id: Var_Id) -> Error {
+	if entry.last_size_px == size_px && entry.applied == id {
 		return .None
 	}
+	if entry.applied != id {
+		entry.applied = VAR_ID_NONE
+		entry.last_size_px = 0
+		if len(entry.axes) > 0 {
+			if err := _apply_coords(lib, entry, id); err != .None do return err
+		}
+	}
+	if err := _set_face_size(entry, size_px); err != .None do return err
+	if len(entry.axes) > 0 {
+		if err := _apply_hb_coords(entry); err != .None do return err
+	}
+	entry.metrics = _scale_metrics(&entry.units, entry.hb_font, size_px)
+	entry.applied = id
+	entry.last_size_px = size_px
+	return .None
+}
 
+@(private = "file")
+_set_face_size :: proc(entry: ^Face_Entry, size_px: f32) -> Error {
 	ft_face := entry.ft_face
 	is_bitmap_only :=
 		(ft_face.face_flags & ffi.FT_FACE_FLAG_SCALABLE) == 0 &&
@@ -327,19 +424,6 @@ _ensure_face_size :: proc(entry: ^Face_Entry, size_px: f32) -> Error {
 		}
 		entry.strike_scale = size_px / best_strike_px
 		ffi.hb_ft_font_changed(entry.hb_font)
-
-		if ft_face.size != nil {
-			sm := &ft_face.size.metrics
-			entry.ascent = (f32(sm.ascender) / 64.0) * entry.strike_scale
-			entry.descent = (f32(sm.descender) / 64.0) * entry.strike_scale
-			entry.line_height = (f32(sm.height) / 64.0) * entry.strike_scale
-		} else {
-			scale := size_px / f32(ft_face.units_per_EM) if ft_face.units_per_EM > 0 else entry.strike_scale
-			entry.ascent = f32(ft_face.ascender) * scale
-			entry.descent = f32(ft_face.descender) * scale
-			entry.line_height = f32(ft_face.height) * scale
-		}
-		entry.last_size_px = size_px
 		return .None
 	}
 
@@ -358,20 +442,21 @@ _ensure_face_size :: proc(entry: ^Face_Entry, size_px: f32) -> Error {
 	}
 	entry.strike_scale = 1.0
 	ffi.hb_ft_font_changed(entry.hb_font)
-
-	if ft_face.size != nil {
-		sm := &ft_face.size.metrics
-		entry.ascent = f32(sm.ascender) / 64.0
-		entry.descent = f32(sm.descender) / 64.0
-		entry.line_height = f32(sm.height) / 64.0
-	} else {
-		scale := size_px / f32(ft_face.units_per_EM) if ft_face.units_per_EM > 0 else 1.0
-		entry.ascent = f32(ft_face.ascender) * scale
-		entry.descent = f32(ft_face.descender) * scale
-		entry.line_height = f32(ft_face.height) * scale
-	}
-	entry.last_size_px = size_px
 	return .None
+}
+
+// face_metrics returns style.face's three line-metric sets (sTypo*, hhea,
+// usWin*) in px at style.size_px, with the MVAR deltas of style.variations,
+// and the set the rule of metrics.odin picks.
+@(require_results)
+face_metrics :: proc(lib: ^Library, style: Style) -> (Face_Metrics, Error) {
+	if lib == nil || lib.ft_lib == nil || !_face_valid(lib, style.face) do return {}, .Invalid_Argument
+	if !(style.size_px > 0) || math.is_inf(style.size_px) do return {}, .Invalid_Argument
+	if err := _check_variations(lib, style); err != .None do return {}, err
+	entry := &lib.faces[int(style.face) - 1]
+	id := _var_instance(lib, style.face, style.variations)
+	if err := _ensure_face_state(lib, entry, style.size_px, id); err != .None do return {}, err
+	return entry.metrics, .None
 }
 
 // shape_line shapes an LTR line into caller-provided buffers.
@@ -410,10 +495,13 @@ shape_line :: proc(
 	if !(style.size_px > 0) || math.is_inf(style.size_px) {
 		return {}, .Invalid_Argument
 	}
+	if var_err := _check_variations(lib, style); var_err != .None {
+		return {}, var_err
+	}
 
 	entry := &lib.faces[face_idx]
-	if size_err := _ensure_face_size(entry, style.size_px); size_err != .None {
-		return {}, size_err
+	if state_err := _ensure_face_state(lib, entry, style.size_px, _var_instance(lib, style.face, style.variations)); state_err != .None {
+		return {}, state_err
 	}
 
 	if len(text) == 0 {
@@ -422,12 +510,13 @@ shape_line :: proc(
 		}
 		carets_buf[0] = 0
 		return Line{
-			glyphs      = glyphs_buf[:0],
-			carets      = carets_buf[:1],
-			width       = 0,
-			ascent      = entry.ascent,
-			descent     = entry.descent,
-			line_height = entry.line_height,
+			glyphs         = glyphs_buf[:0],
+			carets         = carets_buf[:1],
+			width          = 0,
+			ascent         = entry.metrics.ascent,
+			descent        = entry.metrics.descent,
+			line_height    = entry.metrics.line_height,
+			metrics_source = entry.metrics.source,
 		}, .None
 	}
 
@@ -445,9 +534,10 @@ shape_line :: proc(
 	}
 
 	line = Line{
-		ascent      = entry.ascent,
-		descent     = entry.descent,
-		line_height = entry.line_height,
+		ascent         = entry.metrics.ascent,
+		descent        = entry.metrics.descent,
+		line_height    = entry.metrics.line_height,
+		metrics_source = entry.metrics.source,
 	}
 	glyph_count := 0
 	pen_x: f32 = 0
@@ -469,7 +559,7 @@ shape_line :: proc(
 		}
 		if face != run_face {
 			if run_face != 0 {
-				glyph_count = _shape_run(lib, text, run_start, g_start, run_face, style.size_px,
+				glyph_count = _shape_run(lib, text, run_start, g_start, run_face, style,
 					glyphs_buf, glyph_count, &pen_x, &pen_y, &line) or_return
 			}
 			run_face = face
@@ -477,7 +567,7 @@ shape_line :: proc(
 		}
 		g_start = g_end
 	}
-	glyph_count = _shape_run(lib, text, run_start, len(text), run_face, style.size_px,
+	glyph_count = _shape_run(lib, text, run_start, len(text), run_face, style,
 		glyphs_buf, glyph_count, &pen_x, &pen_y, &line) or_return
 
 	_compute_carets(lib, text, glyphs_buf[:glyph_count], pen_x, carets_buf[:caret_count])
@@ -491,26 +581,27 @@ shape_line :: proc(
 // _shape_run shapes text[run_start:run_end] with face (HarfBuzz sees the whole
 // text as context, so clusters stay byte offsets into text), appends the glyphs
 // at glyphs_buf[glyph_count:], advances the pen, and merges the face's metrics
-// into line. Returns the new glyph count, or .Capacity when glyphs_buf is full.
+// into line. face takes the style's variations of the axes it has. Returns the
+// new glyph count, or .Capacity when glyphs_buf is full.
 @(private = "file")
 _shape_run :: proc(
 	lib: ^Library,
 	text: string,
 	run_start, run_end: int,
 	face: Face,
-	size_px: f32,
+	style: Style,
 	glyphs_buf: []Glyph,
 	glyph_count: int,
 	pen_x, pen_y: ^f32,
 	line: ^Line,
 ) -> (int, Error) {
 	entry := &lib.faces[int(face) - 1]
-	if size_err := _ensure_face_size(entry, size_px); size_err != .None {
-		return glyph_count, size_err
+	if state_err := _ensure_face_state(lib, entry, style.size_px, _var_instance(lib, face, style.variations)); state_err != .None {
+		return glyph_count, state_err
 	}
-	line.ascent = max(line.ascent, entry.ascent)
-	line.descent = min(line.descent, entry.descent)
-	line.line_height = max(line.line_height, entry.line_height)
+	line.ascent = max(line.ascent, entry.metrics.ascent)
+	line.descent = min(line.descent, entry.metrics.descent)
+	line.line_height = max(line.line_height, entry.metrics.line_height)
 
 	// Setting direction before guess_segment_properties keeps LTR while still
 	// guessing script and language (harfbuzz 14.5.1 src/hb-buffer.cc:705-734).
@@ -693,8 +784,9 @@ _compute_carets :: proc(
 	}
 }
 
-// glyph_raster rasterizes glyph g (from g.face) at style.size_px, returning a
-// Bitmap backed by lib's fixed-capacity LRU glyph cache.
+// glyph_raster rasterizes glyph g (from g.face) at style.size_px and
+// style.variations (checked against style.face; g.face takes those of the axes
+// it has), returning a Bitmap backed by lib's fixed-capacity LRU glyph cache.
 //
 // Lifetime: Bitmap.pixels is valid until the next glyph_raster call on the
 // same Library (which may evict entries or compact the pixel arena).
@@ -722,24 +814,33 @@ glyph_raster :: proc(lib: ^Library, g: Glyph, style: Style) -> (bmp: Bitmap, err
 	if !(style.size_px > 0) || math.is_inf(style.size_px) {
 		return {}, .Invalid_Argument
 	}
+	if len(style.variations) > 0 {
+		if !_face_valid(lib, style.face) do return {}, .Invalid_Argument
+		if var_err := _check_variations(lib, style); var_err != .None do return {}, var_err
+	}
 
 	entry := &lib.faces[face_idx]
 	if i64(g.glyph_id) >= i64(entry.ft_face.num_glyphs) {
 		return {}, .Invalid_Argument
 	}
 
+	instance := Var_Id(0)
+	if len(style.variations) > 0 {
+		instance = _var_instance(lib, g.face, style.variations)
+	}
 	key := Glyph_Cache_Key{
 		face      = g.face,
 		glyph_id  = g.glyph_id,
 		size_bits = transmute(u32)style.size_px,
+		instance  = instance,
 	}
 	if cached, hit := _glyph_cache_get(&lib.glyph_cache, key); hit {
 		return cached, .None
 	}
 	lib.glyph_cache.misses += 1
 
-	if size_err := _ensure_face_size(entry, style.size_px); size_err != .None {
-		return {}, size_err
+	if state_err := _ensure_face_state(lib, entry, style.size_px, instance); state_err != .None {
+		return {}, state_err
 	}
 
 	load_flags := i32(ffi.FT_LOAD_RENDER | ffi.FT_LOAD_TARGET_NORMAL | ffi.FT_LOAD_COLOR)

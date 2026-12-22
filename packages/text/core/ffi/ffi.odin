@@ -193,6 +193,7 @@ FT_LOAD_BITMAP_METRICS_ONLY         :: 1 << 22
 // freetype VER-2-14-3 include/freetype/freetype.h:1413-1430
 FT_FACE_FLAG_SCALABLE               :: 1 << 0
 FT_FACE_FLAG_FIXED_SIZES            :: 1 << 1
+FT_FACE_FLAG_SFNT                   :: 1 << 3
 FT_FACE_FLAG_COLOR                  :: 1 << 14
 FT_FACE_FLAG_SBIX                   :: 1 << 17
 
@@ -252,6 +253,13 @@ foreign libfreetype {
 	FT_Library_Version     :: proc(library: FT_Library, amajor, aminor, apatch: ^FT_Int) ---
 	// freetype VER-2-14-3 include/freetype/ftoutln.h:125-127
 	FT_Outline_Decompose   :: proc(outline: ^FT_Outline, func_interface: ^FT_Outline_Funcs, user: rawptr) -> FT_Error ---
+	// freetype VER-2-14-3 include/freetype/ftmm.h:499-501, 478-479: "The design
+	// coordinates are 16.16 fractional values for TrueType GX and OpenType Font
+	// Variations."
+	FT_Set_Var_Design_Coordinates :: proc(face: FT_Face, num_coords: FT_UInt, coords: [^]FT_Fixed) -> FT_Error ---
+	// freetype VER-2-14-3 include/freetype/ftmm.h:507-541: "Get the design
+	// coordinates of the currently selected interpolated font."
+	FT_Get_Var_Design_Coordinates :: proc(face: FT_Face, num_coords: FT_UInt, coords: [^]FT_Fixed) -> FT_Error ---
 }
 
 // freetype VER-2-14-3 include/freetype/ftimage.h:522-524, 551-553, 585-588,
@@ -281,6 +289,27 @@ hb_buffer_t   :: distinct rawptr
 hb_language_t :: distinct rawptr
 hb_script_t   :: distinct u32
 hb_bool_t     :: c.int
+hb_tag_t      :: u32 // HB_TAG(c1,c2,c3,c4): c1 in the high byte (harfbuzz 14.5.1 src/hb-common.h)
+hb_ot_name_id_t :: c.uint
+
+// harfbuzz 14.5.1 src/hb-common.h:463-466
+hb_variation_t :: struct {
+	tag:   hb_tag_t,
+	value: f32,
+}
+
+// harfbuzz 14.5.1 src/hb-ot-var.h:100 (HB_OT_VAR_AXIS_FLAG_HIDDEN), 125-135
+HB_OT_VAR_AXIS_FLAG_HIDDEN :: 0x00000001
+hb_ot_var_axis_info_t :: struct {
+	axis_index:    c.uint,
+	tag:           hb_tag_t,
+	name_id:       hb_ot_name_id_t,
+	flags:         u32,
+	min_value:     f32,
+	default_value: f32,
+	max_value:     f32,
+	reserved:      c.uint,
+}
 
 hb_direction_t :: enum c.int {
 	INVALID = 0,
@@ -350,6 +379,30 @@ foreign libharfbuzz {
 	hb_shape                           :: proc(font: hb_font_t, buffer: hb_buffer_t, features: [^]hb_feature_t, num_features: c.uint) ---
 	// harfbuzz 14.5.1 src/hb-version.h:85
 	hb_version_string                  :: proc() -> cstring ---
+	// harfbuzz 14.5.1 src/hb-ft.h:141: refreshes the FT_Face from the hb_font
+	// (size and variation coordinates) now instead of on the next callback.
+	hb_ft_hb_font_changed              :: proc(font: hb_font_t) -> hb_bool_t ---
+
+	// harfbuzz 14.5.1 src/hb-font.h:1167, src/hb-face.h:138, src/hb-blob.h:127,153
+	hb_font_get_face                   :: proc(font: hb_font_t) -> hb_face_t ---
+	hb_face_reference_table            :: proc(face: hb_face_t, tag: hb_tag_t) -> hb_blob_t ---
+	hb_blob_get_data                   :: proc(blob: hb_blob_t, length: ^c.uint) -> [^]u8 ---
+	hb_blob_destroy                    :: proc(blob: hb_blob_t) ---
+
+	// harfbuzz 14.5.1 src/hb-font.h:1242
+	hb_font_set_variations             :: proc(font: hb_font_t, variations: [^]hb_variation_t, variations_length: c.uint) ---
+	// harfbuzz 14.5.1 src/hb-ot-var.h:89,138,154,157,165
+	hb_ot_var_get_axis_count           :: proc(face: hb_face_t) -> c.uint ---
+	hb_ot_var_get_axis_infos           :: proc(face: hb_face_t, start_offset: c.uint, axes_count: ^c.uint, axes_array: [^]hb_ot_var_axis_info_t) -> c.uint ---
+	hb_ot_var_get_named_instance_count :: proc(face: hb_face_t) -> c.uint ---
+	hb_ot_var_named_instance_get_subfamily_name_id :: proc(face: hb_face_t, instance_index: c.uint) -> hb_ot_name_id_t ---
+	hb_ot_var_named_instance_get_design_coords :: proc(face: hb_face_t, instance_index: c.uint, coords_length: ^c.uint, coords: [^]f32) -> c.uint ---
+	// harfbuzz 14.5.1 src/hb-ot-name.h:141-145; src/hb-ot-name.cc:112: "If
+	// @language is #HB_LANGUAGE_INVALID, English ("en") is assumed."
+	hb_ot_name_get_utf8                :: proc(face: hb_face_t, name_id: hb_ot_name_id_t, language: hb_language_t, text_size: ^c.uint, text: [^]u8) -> c.uint ---
+	// harfbuzz 14.5.1 src/hb-ot-metrics.h:119, src/hb-ot-metrics.cc:396-399: the
+	// MVAR delta of metrics_tag at the font's current coordinates, in font units.
+	hb_ot_metrics_get_variation        :: proc(font: hb_font_t, metrics_tag: hb_tag_t) -> f32 ---
 
 	// harfbuzz 14.5.1 src/hb-ot-layout.h:176-181
 	hb_ot_layout_get_ligature_carets   :: proc(
