@@ -40,7 +40,7 @@ The package exposes three primary communication models and an asynchronous poll 
 
 ### `Poll_Set` (High-Performance Event Loop)
 - Wraps OS event multiplexing (`kqueue` on macOS/Darwin, `epoll` on Linux).
-- Supports registered socket/fd interest (`.IN`, `.OUT`), timeouts (`due` deadlines), and signal-safe thread waking (`poll_set_wake`).
+- Supports registered socket/fd interest (`.IN`, `.OUT`), timeouts (`due` deadlines), and async-signal-safe waking (`poll_set_wake_fd` + `poll_set_poke_fd`; see `api_poll.odin` for the block/clear/restore/unblock teardown contract).
 
 ---
 

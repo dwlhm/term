@@ -5,8 +5,10 @@ package ipc_contract
 // nothing while paused); pokes from a signal handler never block and wake
 // exactly once.
 
+import "core:sync"
 import "core:sys/posix"
 import "core:testing"
+import "core:thread"
 import "core:time"
 import ipc "../"
 
@@ -97,10 +99,14 @@ test_P27_want_nothing_pauses_a_readable_fd :: proc(t: ^testing.T) {
 }
 
 @(private = "file")
-_poked: ^ipc.Poll_Set
+_poked_fd: posix.FD = -1
 
 @(private = "file")
-_poke :: proc "c" (sig: posix.Signal) { ipc.poll_set_poke(_poked) }
+_poke :: proc "c" (sig: posix.Signal) {
+	saved := posix.errno()
+	ipc.poll_set_poke_fd(sync.atomic_load(&_poked_fd))
+	posix.errno(saved)
+}
 
 @(test)
 test_P28_ten_thousand_pokes_from_a_signal_handler :: proc(t: ^testing.T) {
@@ -108,9 +114,20 @@ test_P28_ten_thousand_pokes_from_a_signal_handler :: proc(t: ^testing.T) {
 	set: ipc.Poll_Set
 	if !expect_ok(t, ipc.poll_set_init(&set, 8), "poll_set_init") do return
 	defer ipc.poll_set_destroy(&set)
-	_poked = &set
-	old := posix.signal(.SIGUSR1, _poke)
-	defer posix.signal(.SIGUSR1, old)
+	sync.atomic_store(&_poked_fd, ipc.poll_set_wake_fd(&set))
+	act := posix.sigaction_t{sa_handler = _poke, sa_flags = {.RESTART}}
+	posix.sigemptyset(&act.sa_mask)
+	old: posix.sigaction_t
+	if !testing.expect(t, posix.sigaction(.SIGUSR1, &act, &old) == .OK, "sigaction install") do return
+	defer {
+		mask, prev_mask: posix.sigset_t
+		posix.sigemptyset(&mask)
+		posix.sigaddset(&mask, .SIGUSR1)
+		posix.pthread_sigmask(.BLOCK, &mask, &prev_mask)
+		sync.atomic_store(&_poked_fd, posix.FD(-1))
+		posix.sigaction(.SIGUSR1, &old, nil)
+		posix.pthread_sigmask(.SETMASK, &prev_mask, nil)
+	}
 	for _ in 0 ..< 10_000 do posix.raise(.SIGUSR1)
 	start := time.tick_now()
 	ipc.poll_set_wait(&set, now_ns() + 1_000_000_000)
@@ -120,4 +137,150 @@ test_P28_ten_thousand_pokes_from_a_signal_handler :: proc(t: ^testing.T) {
 	start = time.tick_now()
 	ipc.poll_set_wait(&set, now_ns() + 200_000_000)
 	testing.expectf(t, ms_since(start) >= 180, "the wake was not drained: waited %.0f ms", ms_since(start))
+}
+
+@(test)
+test_P28_poke_fd_wakes_waiting_set :: proc(t: ^testing.T) {
+	testing.set_fail_timeout(t, 10 * time.Second)
+	set: ipc.Poll_Set
+	if !expect_ok(t, ipc.poll_set_init(&set, 8), "poll_set_init") do return
+	defer ipc.poll_set_destroy(&set)
+	fd := ipc.poll_set_wake_fd(&set)
+	testing.expect(t, fd >= 0, "poll_set_wake_fd returned invalid fd for open set")
+	ipc.poll_set_poke_fd(fd)
+	start := time.tick_now()
+	ipc.poll_set_wait(&set, now_ns() + 1_000_000_000)
+	testing.expectf(t, ms_since(start) < 100, "poll_set_poke_fd did not wake wait (waited %.0f ms)", ms_since(start))
+	testing.expect(t, ipc.poll_set_woken(&set), "poll_set_woken is false after poll_set_poke_fd")
+	testing.expect(t, !ipc.poll_set_woken(&set), "poll_set_woken is true twice")
+}
+
+@(test)
+test_P28_poke_fd_after_clear_is_noop :: proc(t: ^testing.T) {
+	testing.set_fail_timeout(t, 10 * time.Second)
+	testing.expect_value(t, ipc.poll_set_wake_fd(nil), posix.FD(-1))
+	empty: ipc.Poll_Set
+	testing.expect_value(t, ipc.poll_set_wake_fd(&empty), posix.FD(-1))
+
+	set: ipc.Poll_Set
+	if !expect_ok(t, ipc.poll_set_init(&set, 8), "poll_set_init") do return
+	defer ipc.poll_set_destroy(&set)
+
+	wake_fd: posix.FD = ipc.poll_set_wake_fd(&set)
+	testing.expect(t, wake_fd >= 0, "open set wake fd must be >= 0")
+	// Owner clears the atomic fd before teardown: subsequent pokes are no-ops.
+	sync.atomic_store(&wake_fd, posix.FD(-1))
+	ipc.poll_set_poke_fd(sync.atomic_load(&wake_fd))
+
+	start := time.tick_now()
+	ipc.poll_set_wait(&set, now_ns() + 150_000_000)
+	testing.expectf(t, ms_since(start) >= 130, "cleared fd woke the set after %.0f ms", ms_since(start))
+	testing.expect(t, !ipc.poll_set_woken(&set), "poll_set_woken is true after poking cleared fd")
+}
+
+@(private = "file")
+_stress_wake_fd: posix.FD = -1
+
+@(private = "file")
+_stress_stop: bool
+
+@(private = "file")
+_stress_pokes: i64
+
+@(private = "file")
+_on_stress_sigusr1 :: proc "c" (_: posix.Signal) {
+	saved := posix.errno()
+	fd := sync.atomic_load(&_stress_wake_fd)
+	if fd >= 0 {
+		ipc.poll_set_poke_fd(fd)
+		sync.atomic_add(&_stress_pokes, 1)
+	}
+	posix.errno(saved)
+}
+
+@(private = "file")
+_stress_spammer :: proc(owner: posix.pthread_t) {
+	// Target the owner thread directly via pthread_kill so signals are only
+	// delivered to the thread running the block/clear/restore/unblock teardown
+	// (and never to Odin's test-runner threads).
+	for !sync.atomic_load(&_stress_stop) {
+		posix.pthread_kill(owner, .SIGUSR1)
+	}
+}
+
+@(test)
+test_P28_signal_teardown_stress :: proc(t: ^testing.T) {
+	testing.set_fail_timeout(t, 10 * time.Second)
+	sync.atomic_store(&_stress_wake_fd, posix.FD(-1))
+	sync.atomic_store(&_stress_stop, false)
+	sync.atomic_store(&_stress_pokes, 0)
+
+	sig_mask, prev_mask: posix.sigset_t
+	posix.sigemptyset(&sig_mask)
+	posix.sigaddset(&sig_mask, .SIGUSR1)
+	posix.pthread_sigmask(.BLOCK, &sig_mask, &prev_mask)
+
+	// Keep SIGUSR1 ignored while no set is installed so teardown unblocking
+	// never terminates the test process with default SIGUSR1 disposition.
+	// Deferred restore runs AFTER the sender thread has been stopped and joined.
+	ign := posix.sigaction_t{sa_handler = auto_cast posix.SIG_IGN}
+	posix.sigemptyset(&ign.sa_mask)
+	saved_orig: posix.sigaction_t
+	if !testing.expect(t, posix.sigaction(.SIGUSR1, &ign, &saved_orig) == .OK, "sigaction SIG_IGN") {
+		posix.pthread_sigmask(.SETMASK, &prev_mask, nil)
+		return
+	}
+	defer {
+		posix.pthread_sigmask(.BLOCK, &sig_mask, nil)
+		posix.sigaction(.SIGUSR1, &saved_orig, nil)
+		posix.pthread_sigmask(.SETMASK, &prev_mask, nil)
+	}
+
+	th := thread.create_and_start_with_poly_data(posix.pthread_self(), _stress_spammer)
+	defer {
+		sync.atomic_store(&_stress_stop, true)
+		thread.join(th)
+		thread.destroy(th)
+	}
+	posix.pthread_sigmask(.SETMASK, &prev_mask, nil)
+
+	deadline := time.tick_add(time.tick_now(), 500 * time.Millisecond)
+	iters := 0
+	stray := 0
+	for time.tick_now()._nsec < deadline._nsec {
+		set: ipc.Poll_Set
+		if !expect_ok(t, ipc.poll_set_init(&set, 8), "poll_set_init") do return
+		sync.atomic_store(&_stress_wake_fd, ipc.poll_set_wake_fd(&set))
+
+		act := posix.sigaction_t{sa_handler = _on_stress_sigusr1, sa_flags = {.RESTART}}
+		posix.sigemptyset(&act.sa_mask)
+		old: posix.sigaction_t
+		if !testing.expect(t, posix.sigaction(.SIGUSR1, &act, &old) == .OK, "sigaction install") do return
+
+		// Brief window for signals to poke this set
+		for _ in 0 ..< 20 do sync.cpu_relax()
+
+		// Contract teardown: block -> clear atomic fd -> restore disposition -> unblock -> destroy
+		posix.pthread_sigmask(.BLOCK, &sig_mask, &prev_mask)
+		sync.atomic_store(&_stress_wake_fd, posix.FD(-1))
+		posix.sigaction(.SIGUSR1, &old, nil)
+		posix.pthread_sigmask(.SETMASK, &prev_mask, nil)
+		ipc.poll_set_destroy(&set)
+
+		// Immediately open a sentinel pipe reusing the closed fd numbers and
+		// verify no stray byte lands in it from an in-flight handler.
+		sentinel: [2]posix.FD
+		if posix.pipe(&sentinel) == .OK {
+			_ = posix.fcntl(sentinel[0], .SETFL, posix.fcntl(sentinel[0], .GETFL) | posix.O_NONBLOCK)
+			b: u8
+			if posix.read(sentinel[0], &b, 1) > 0 do stray += 1
+			posix.close(sentinel[0])
+			posix.close(sentinel[1])
+		}
+		iters += 1
+	}
+
+	testing.expect(t, iters > 0, "stress loop ran 0 iterations")
+	testing.expect(t, sync.atomic_load(&_stress_pokes) > 0, "stress loop received 0 signal pokes")
+	testing.expect_value(t, stray, 0)
 }

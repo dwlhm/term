@@ -57,7 +57,10 @@ poll_set_destroy :: proc(set: ^Poll_Set) {
 _poll_free :: proc(p: ^_Poll) {
 	context.allocator = p.allocator
 	_backend_destroy(&p.backend)
-	for fd in p.wake do if fd >= 0 do posix.close(fd)
+	// Close the write end before the read end so both ends are reclaimed
+	// (no fd leak across destroy) and no stale write sees a closed read end.
+	if p.wake[1] >= 0 do posix.close(p.wake[1])
+	if p.wake[0] >= 0 do posix.close(p.wake[0])
 	delete(p.sources)
 	delete(p.pfds)
 	delete(p.refs)
@@ -71,12 +74,55 @@ poll_set_wait :: proc(set: ^Poll_Set, due_ns: i64) {
 	if p := _poll(set); p != nil do _poll_round(p, due_ns)
 }
 
-// poll_set_poke wakes poll_set_wait; safe from a signal handler or another thread.
+// poll_set_poke wakes poll_set_wait from another thread synchronized with the
+// set's lifetime. Do NOT call from a signal handler that can race with
+// poll_set_destroy: dereferencing set._impl after destroy is a use-after-free.
+// Signal handlers must use poll_set_wake_fd + poll_set_poke_fd instead.
 poll_set_poke :: proc "contextless" (set: ^Poll_Set) {
+	poll_set_poke_fd(poll_set_wake_fd(set))
+}
+
+// poll_set_wake_fd returns the non-blocking write end of the set's wake pipe,
+// or -1 if the set is nil or closed.
+//
+// Signal-handler wake contract (POSIX.1-2024 / Issue 8, §2.4.3 "Signal Actions",
+// https://pubs.opengroup.org/onlinepubs/9799919799/functions/V2_chap02.html#tag_16_04_03):
+//   - write() is in the async-signal-safe table; lock-free atomic operations
+//     (<stdatomic.h>) are async-signal-safe; handlers must save and restore
+//     errno around poll_set_poke_fd.
+//   - Setup: store poll_set_wake_fd(&set) into a lock-free atomic posix.FD
+//     (initialized to -1) before installing the signal handler.
+//   - Handler: load the atomic fd and call poll_set_poke_fd(fd); never touch
+//     ^Poll_Set or any owning struct.
+//   - Teardown (strictly before poll_set_destroy(&set), which closes both
+//     wake[1] and wake[0] so no fds leak):
+//       1. Block the handled signal(s) on the owner thread (pthread_sigmask).
+//       2. Store posix.FD(-1) into the atomic wake fd.
+//       3. Restore the previous signal disposition (sigaction).
+//       4. Unblock the handled signal(s) (pthread_sigmask).
+//       5. Call poll_set_destroy(&set).
+//   - Guarantee:
+//       * Memory safety (no UAF) holds unconditionally, since the handler
+//         never dereferences ^Poll_Set or any heap/struct memory.
+//       * No write to a reused fd number holds whenever the signal is only
+//         delivered to the owner thread (every single-threaded process, and
+//         any multi-threaded process that blocks the handled signal on
+//         non-owner threads per POSIX multi-threaded signal discipline).
+//         Multi-threaded callers that leave the signal unblocked on other
+//         threads must coordinate in-flight handlers before poll_set_destroy.
+poll_set_wake_fd :: proc "contextless" (set: ^Poll_Set) -> posix.FD {
 	p := _poll(set)
-	if p == nil do return
+	if p == nil do return -1
+	return p.wake[1]
+}
+
+// poll_set_poke_fd wakes a Poll_Set via its wake pipe write fd. Async-signal-safe
+// (calls only write(2); no-op when fd < 0). Signal handlers must save and
+// restore errno around this call.
+poll_set_poke_fd :: proc "contextless" (fd: posix.FD) {
+	if fd < 0 do return
 	b := u8(1)
-	posix.write(p.wake[1], &b, 1) // a full pipe already wakes the set
+	posix.write(fd, &b, 1) // a full non-blocking pipe already wakes the set
 }
 
 // poll_set_woken is true once per poke (the wake is drained).
