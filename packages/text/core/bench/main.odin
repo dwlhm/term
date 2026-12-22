@@ -21,6 +21,7 @@ import "core:fmt"
 import "core:mem"
 import "core:os"
 import "core:slice"
+import "core:strings"
 import "core:time"
 import tc ".."
 
@@ -305,9 +306,32 @@ main :: proc() {
 		append(&rows, Row{"glyph_raster miss, bgra", r, true, fmt.aprintf("%d glyphs cycled, cache of %d", len(color), MISS_CACHE_ENTRIES)})
 	}
 
+	// Median targets, set by the owner on 2026-12-22 as tight bounds: about 1.5x
+	// the slowest median of 6 runs on this Apple machine (Darwin). Measured on
+	// macOS only, so other OSes have no target yet. A miss means: make the code
+	// faster, do not raise the target.
+	Target :: struct {
+		name: string,
+		ns:   f64,
+	}
+	targets: []Target
+	when ODIN_OS == .Darwin {
+		targets = {
+			{"shape_line latin 80, warm", 12_000},
+			{"shape_line latin+13 emoji, chain, warm", 11_000},
+			{"shape_line latin+13 emoji, system, cold", 1_500_000},
+			{"shape_line latin+13 emoji, system, warm", 13_000},
+			{"glyph_raster hit, gray", 20},
+			{"glyph_raster hit, bgra", 20},
+			{"glyph_raster miss, gray", 3_500},
+			{"glyph_raster miss, bgra", 105_000},
+		}
+	}
+
 	fmt.printfln("text/core benchmark: %d runs/op, size %.0f px, %s", RUNS, SIZE_PX, ODIN_OS)
 	fmt.println("op                                         median ns      max ns  allocs")
 	failed := false
+	slow := false
 	for row in rows {
 		// Odin's fmt pads numbers with zeros; pad their text with spaces.
 		fmt.printfln("%-42s %10s  %10s  %6s%s%s", row.name, fmt.tprintf("%.1f", row.res.median_ns),
@@ -316,8 +340,26 @@ main :: proc() {
 			fmt.printfln("  FAIL %s: expected 0 allocations after warm-up, got %d", row.name, row.res.allocs)
 			failed = true
 		}
+		found := false
+		for t in targets {
+			if t.name != row.name do continue
+			found = true
+			if row.res.median_ns >= t.ns {
+				fmt.printfln("  FAIL %s: median %.1f ns, target < %.0f ns; make the code faster, do not raise the target", row.name, row.res.median_ns, t.ns)
+				slow = true
+			}
+		}
+		if !found && len(targets) > 0 && !strings.has_prefix(row.name, "shape_line system fallback") {
+			fmt.printfln("  FAIL %s: no time target for this op", row.name)
+			slow = true
+		}
 	}
 	if sink == 0xdeadbeef_cafebabe do fmt.println(sink)
 	fmt.printfln("zero allocations after warm-up: %s", "PASS" if !failed else "FAIL")
-	if failed do os.exit(1)
+	if len(targets) == 0 {
+		fmt.printfln("time targets: none for %v yet (targets were measured on macOS)", ODIN_OS)
+	} else {
+		fmt.printfln("time targets: %s", "met" if !slow else "MISSED")
+	}
+	if failed || slow do os.exit(1)
 }
