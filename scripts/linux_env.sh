@@ -4,8 +4,11 @@
 # termbridge_docker_test.py), from /src: what the build links and the FHS
 # paths the tests and sessions run. Expects TMPDIR set.
 
-# What the build links: -lpam (OS auth on Linux), -lz (vt media).
-LIBRARY_PATH=$(nix build --inputs-from . nixpkgs#linux-pam.out nixpkgs#zlib.out --no-link --print-out-paths | sed 's|$|/lib|' | paste -sd: -)
+# What the build links: -lpam (OS auth on Linux), -lz (vt media), and
+# packages/text/core's -lfreetype, -lharfbuzz, -lfontconfig (font fallback).
+LIBRARY_PATH=$(nix build --inputs-from . nixpkgs#linux-pam.out nixpkgs#zlib.out \
+	nixpkgs#freetype.out nixpkgs#harfbuzz.out nixpkgs#fontconfig.lib \
+	--no-link --print-out-paths | sed 's|$|/lib|' | paste -sd: -)
 export LIBRARY_PATH
 busybox=$(nix build --inputs-from . nixpkgs#busybox --no-link --print-out-paths)
 

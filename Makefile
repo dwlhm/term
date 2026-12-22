@@ -50,7 +50,7 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all headless termd termctl term-bridge termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-gui-examples run-text-field-demo test-keymap test-keymap-mutants test-keymap-examples test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bench-gui bench-keymap bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge formal-session laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-kill-exited check-termctl-laws check-bridge-stream check-termbridge-link check-termbridge-docker check-termd-owner-only linux-check e2e-keymap-linux test-decimal
+.PHONY: all headless termd termctl term-bridge termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-gui-examples run-text-field-demo test-keymap test-keymap-mutants test-keymap-examples test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bench-gui bench-keymap bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge formal-session laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-kill-exited check-termctl-laws check-bridge-stream check-termbridge-link check-termbridge-docker check-termd-owner-only linux-check e2e-keymap-linux test-text-core-linux test-decimal
 
 all: term harness-features harness-render-terminal harness-composer
 
@@ -544,6 +544,11 @@ linux-check:
 # Linux SDL3 keymap e2e probe (X11 + Wayland) in a Kiri/Docker container.
 e2e-keymap-linux:
 	sh scripts/e2e/keymap_linux.sh
+
+# packages/text/core with Fontconfig fallback on Linux, in a Kiri/Docker
+# container (scripts/text_core_linux.sh).
+test-text-core-linux:
+	sh scripts/text_core_linux.sh
 
 # Spec laws done/total per tab (docs/laws.tsv: test + the commit that saw it red).
 laws:

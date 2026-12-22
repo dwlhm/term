@@ -1,9 +1,11 @@
 package text_core
 
-// Text shaping core (TC1): FreeType/HarfBuzz library & face management,
-// single-font LTR line shaping with HB_BUFFER_CLUSTER_LEVEL_MONOTONE_GRAPHEMES,
-// and UAX #29 grapheme-boundary caret positioning (including GDEF ligature
-// carets with kerning fix-up and even-advance fallback).
+// Text shaping core: FreeType/HarfBuzz library & face management (TC1),
+// LTR line shaping with HB_BUFFER_CLUSTER_LEVEL_MONOTONE_GRAPHEMES, UAX #29
+// grapheme-boundary caret positioning (including GDEF ligature carets with
+// kerning fix-up and even-advance fallback), and per-grapheme font fallback
+// (TC3, fallback.odin): each grapheme is shaped with the first face of the
+// style face's chain that covers it.
 //
 // Invariant: shape_line performs zero Odin heap allocations after warm-up and
 // writes exclusively into caller-provided buffers, returning Error.Capacity
@@ -14,6 +16,7 @@ import "core:c"
 import "core:math"
 import "core:mem"
 import "core:os"
+import "core:strings"
 import "ffi"
 import seg "../segment"
 
@@ -37,6 +40,7 @@ Error :: enum u8 {
 	File_Not_Found,
 	Invalid_Font,
 	Capacity,
+	Unsupported, // fallback_system on an OS without a fallback backend
 }
 
 // Face is an opaque handle to a loaded font face inside a Library.
@@ -66,15 +70,21 @@ Config :: struct {
 	glyph_cache_bytes:   int, // 0 uses default (glyph_cache_entries * 64 KiB)
 }
 
-@(private = "file")
+@(private)
 Face_Entry :: struct {
 	ft_face:      ffi.FT_Face,
 	hb_font:      ffi.hb_font_t,
+	path:         string, // owned copy (Library.allocator): finds a face the OS names again
+	face_index:   int,
 	last_size_px: f32,
 	strike_scale: f32, // 1.0 for scalable faces; size_px / strike_px for fixed-strike bitmap faces
 	ascent:       f32,
 	descent:      f32,
 	line_height:  f32,
+	chain:        []Face, // fallback faces after this one, in order; nil until the first fallback_* call
+	chain_len:    int,
+	system:       bool,   // fallback_system was called: ask the OS when the chain misses
+	os_font:      rawptr, // the OS's handle for this face (CTFontRef on macOS), owned; set by fallback_system
 }
 
 Library :: struct {
@@ -83,6 +93,7 @@ Library :: struct {
 	faces:       []Face_Entry,
 	face_count:  int,
 	glyph_cache: Glyph_Cache,
+	miss_cache:  [FALLBACK_MISS_CACHE_SIZE]Fallback_Miss,
 	allocator:   runtime.Allocator,
 }
 
@@ -107,9 +118,15 @@ Line :: struct {
 	glyphs:      []Glyph,
 	carets:      []f32, // one x per UAX #29 grapheme boundary (len = graphemes + 1)
 	width:       f32,
-	ascent:      f32,
-	descent:     f32,
-	line_height: f32,
+	ascent:      f32, // the largest ascent of the faces the line uses
+	descent:     f32, // the lowest descent (most negative) of the faces the line uses
+	line_height: f32, // the largest line height of the faces the line uses
+	// Graphemes no face in the chain covers: shaped with the style face (its
+	// .notdef glyph), never dropped.
+	missing_graphemes:       int,
+	// Of missing_graphemes, those an OS fallback font covers but that could not
+	// be loaded because the face table is full (Config.max_faces).
+	over_capacity_graphemes: int,
 }
 
 // library_init initializes FreeType, a reusable HarfBuzz buffer, the
@@ -172,6 +189,15 @@ library_destroy :: proc(lib: ^Library) {
 	}
 	for i in 0 ..< lib.face_count {
 		entry := &lib.faces[i]
+		_os_fallback_release(entry)
+		if entry.chain != nil {
+			delete(entry.chain, lib.allocator)
+			entry.chain = nil
+		}
+		if len(entry.path) > 0 {
+			delete(entry.path, lib.allocator)
+			entry.path = ""
+		}
 		if entry.hb_font != nil {
 			ffi.hb_font_destroy(entry.hb_font)
 			entry.hb_font = nil
@@ -239,9 +265,18 @@ face_load :: proc(lib: ^Library, path: string, face_index: int = 0) -> (Face, Er
 		return 0, .Invalid_Font
 	}
 
+	path_copy, alloc_err := strings.clone(path, lib.allocator)
+	if alloc_err != nil {
+		ffi.hb_font_destroy(hb_font)
+		ffi.FT_Done_Face(ft_face)
+		return 0, .Init_Failed
+	}
+
 	lib.faces[lib.face_count] = Face_Entry{
-		ft_face = ft_face,
-		hb_font = hb_font,
+		ft_face    = ft_face,
+		hb_font    = hb_font,
+		path       = path_copy,
+		face_index = face_index,
 	}
 	lib.face_count += 1
 	return Face(lib.face_count), .None
@@ -336,7 +371,14 @@ _ensure_face_size :: proc(entry: ^Face_Entry, size_px: f32) -> Error {
 	return .None
 }
 
-// shape_line shapes a single-font LTR line into caller-provided buffers.
+// shape_line shapes an LTR line into caller-provided buffers.
+//
+// Itemization (TC3): text is split into UAX #29 graphemes (packages/text/segment);
+// each grapheme takes the first face of style.face's fallback chain that has a
+// glyph for each of its code points (fallback.odin: _resolve_grapheme), and
+// consecutive graphemes on the same face are shaped as one HarfBuzz run with
+// the whole text as context. A grapheme no face covers is shaped with
+// style.face and counted in Line.missing_graphemes.
 //
 // Cluster level is HB_BUFFER_CLUSTER_LEVEL_MONOTONE_GRAPHEMES
 // (harfbuzz 14.5.1 src/hb-buffer.h:419-433).
@@ -399,12 +441,79 @@ shape_line :: proc(
 		return {}, .Capacity
 	}
 
-	// Shape with HarfBuzz using MONOTONE_GRAPHEMES and LTR direction.
+	line = Line{
+		ascent      = entry.ascent,
+		descent     = entry.descent,
+		line_height = entry.line_height,
+	}
+	glyph_count := 0
+	pen_x: f32 = 0
+	pen_y: f32 = 0
+
+	run_face := Face(0)
+	run_start := 0
+	g_start := 0
+	for g_start < len(text) {
+		g_end := seg.grapheme_next(text, g_start)
+		face, status := _resolve_grapheme(lib, style.face, text[g_start:g_end])
+		switch status {
+		case .Found:
+		case .Missing:
+			line.missing_graphemes += 1
+		case .Over_Capacity:
+			line.missing_graphemes += 1
+			line.over_capacity_graphemes += 1
+		}
+		if face != run_face {
+			if run_face != 0 {
+				glyph_count = _shape_run(lib, text, run_start, g_start, run_face, style.size_px,
+					glyphs_buf, glyph_count, &pen_x, &pen_y, &line) or_return
+			}
+			run_face = face
+			run_start = g_start
+		}
+		g_start = g_end
+	}
+	glyph_count = _shape_run(lib, text, run_start, len(text), run_face, style.size_px,
+		glyphs_buf, glyph_count, &pen_x, &pen_y, &line) or_return
+
+	_compute_carets(lib, text, glyphs_buf[:glyph_count], pen_x, carets_buf[:caret_count])
+
+	line.glyphs = glyphs_buf[:glyph_count]
+	line.carets = carets_buf[:caret_count]
+	line.width = pen_x
+	return line, .None
+}
+
+// _shape_run shapes text[run_start:run_end] with face (HarfBuzz sees the whole
+// text as context, so clusters stay byte offsets into text), appends the glyphs
+// at glyphs_buf[glyph_count:], advances the pen, and merges the face's metrics
+// into line. Returns the new glyph count, or .Capacity when glyphs_buf is full.
+@(private = "file")
+_shape_run :: proc(
+	lib: ^Library,
+	text: string,
+	run_start, run_end: int,
+	face: Face,
+	size_px: f32,
+	glyphs_buf: []Glyph,
+	glyph_count: int,
+	pen_x, pen_y: ^f32,
+	line: ^Line,
+) -> (int, Error) {
+	entry := &lib.faces[int(face) - 1]
+	if size_err := _ensure_face_size(entry, size_px); size_err != .None {
+		return glyph_count, size_err
+	}
+	line.ascent = max(line.ascent, entry.ascent)
+	line.descent = min(line.descent, entry.descent)
+	line.line_height = max(line.line_height, entry.line_height)
+
 	// Setting direction before guess_segment_properties keeps LTR while still
 	// guessing script and language (harfbuzz 14.5.1 src/hb-buffer.cc:705-734).
 	ffi.hb_buffer_reset(lib.hb_buf)
 	ffi.hb_buffer_set_cluster_level(lib.hb_buf, .MONOTONE_GRAPHEMES)
-	ffi.hb_buffer_add_utf8(lib.hb_buf, raw_data(text), c.int(len(text)), 0, c.int(len(text)))
+	ffi.hb_buffer_add_utf8(lib.hb_buf, raw_data(text), c.int(len(text)), c.uint(run_start), c.int(run_end - run_start))
 	ffi.hb_buffer_set_direction(lib.hb_buf, .LTR)
 	ffi.hb_buffer_guess_segment_properties(lib.hb_buf)
 	ffi.hb_shape(entry.hb_font, lib.hb_buf, nil, 0)
@@ -412,9 +521,9 @@ shape_line :: proc(
 	hb_count: c.uint
 	infos := ffi.hb_buffer_get_glyph_infos(lib.hb_buf, &hb_count)
 	positions := ffi.hb_buffer_get_glyph_positions(lib.hb_buf, &hb_count)
-	glyph_count := int(hb_count)
-	if len(glyphs_buf) < glyph_count {
-		return {}, .Capacity
+	n := int(hb_count)
+	if len(glyphs_buf) - glyph_count < n {
+		return glyph_count, .Capacity
 	}
 
 	// HarfBuzz derives font scale from ft_face->size->metrics via hb_ft_font_changed
@@ -422,45 +531,26 @@ shape_line :: proc(
 	// reflects the selected strike ppem; multiplying by strike_scale (= size_px / strike_px)
 	// brings advances and offsets into style.size_px coordinates (1.0 for scalable faces).
 	pos_scale := entry.strike_scale
-	pen_x: f32 = 0
-	pen_y: f32 = 0
-	for i in 0 ..< glyph_count {
+	for i in 0 ..< n {
 		x_adv := (f32(positions[i].x_advance) / 64.0) * pos_scale
 		y_adv := (f32(positions[i].y_advance) / 64.0) * pos_scale
 		x_off := (f32(positions[i].x_offset) / 64.0) * pos_scale
 		y_off := (f32(positions[i].y_offset) / 64.0) * pos_scale
-		glyphs_buf[i] = Glyph{
-			face      = style.face,
+		glyphs_buf[glyph_count + i] = Glyph{
+			face      = face,
 			glyph_id  = infos[i].codepoint,
 			cluster   = infos[i].cluster,
-			x         = pen_x + x_off,
-			y         = pen_y + y_off,
+			x         = pen_x^ + x_off,
+			y         = pen_y^ + y_off,
 			x_advance = x_adv,
 			y_advance = y_adv,
 			x_offset  = x_off,
 			y_offset  = y_off,
 		}
-		pen_x += x_adv
-		pen_y += y_adv
+		pen_x^ += x_adv
+		pen_y^ += y_adv
 	}
-
-	_compute_carets(
-		entry.hb_font,
-		text,
-		glyphs_buf[:glyph_count],
-		pen_x,
-		pos_scale,
-		carets_buf[:caret_count],
-	)
-
-	return Line{
-		glyphs      = glyphs_buf[:glyph_count],
-		carets      = carets_buf[:caret_count],
-		width       = pen_x,
-		ascent      = entry.ascent,
-		descent     = entry.descent,
-		line_height = entry.line_height,
-	}, .None
+	return glyph_count + n, .None
 }
 
 // _compute_carets maps each UAX #29 grapheme boundary in text to an x position
@@ -468,11 +558,10 @@ shape_line :: proc(
 // carets[0] == 0 to carets[len-1] == max(0, total_width).
 @(private = "file")
 _compute_carets :: proc(
-	hb_font: ffi.hb_font_t,
+	lib: ^Library,
 	text: string,
 	glyphs: []Glyph,
 	total_width: f32,
-	pos_scale: f32,
 	carets: []f32,
 ) {
 	carets[0] = 0
@@ -528,10 +617,13 @@ _compute_carets :: proc(
 
 			used_gdef := false
 			if g_idx - g_start == 1 && interior_count <= MAX_GDEF_LIGATURE_CARETS {
+				// A cluster never spans two faces: runs split at grapheme boundaries.
+				lig_entry := &lib.faces[int(glyphs[g_start].face) - 1]
+				pos_scale := lig_entry.strike_scale
 				lig_carets: [MAX_GDEF_LIGATURE_CARETS]i32
 				req_count := c.uint(MAX_GDEF_LIGATURE_CARETS)
 				total_gdef := ffi.hb_ot_layout_get_ligature_carets(
-					hb_font,
+					lig_entry.hb_font,
 					.LTR,
 					glyphs[g_start].glyph_id,
 					0,

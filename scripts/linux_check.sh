@@ -29,4 +29,5 @@ git ls-files -z --cached --others --exclude-standard |
 			nixpkgs#odin nixpkgs#clang nixpkgs#gnumake nixpkgs#python3 \
 			nixpkgs#coreutils nixpkgs#lsof nixpkgs#procps nixpkgs#gnused nixpkgs#gnugrep \
 			nixpkgs#rustc nixpkgs#cargo nixpkgs#clippy nixpkgs#rustfmt \
+			nixpkgs#fontconfig \
 			-c sh scripts/linux_inner.sh'

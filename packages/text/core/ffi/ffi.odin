@@ -239,6 +239,9 @@ foreign libfreetype {
 	FT_Render_Glyph    :: proc(slot: FT_GlyphSlot, render_mode: FT_Render_Mode) -> FT_Error ---
 	FT_Get_Char_Index  :: proc(face: FT_Face, charcode: FT_ULong) -> FT_UInt ---
 	FT_Select_Charmap  :: proc(face: FT_Face, encoding: u32) -> FT_Error ---
+	// freetype VER-2-14-3 include/freetype/freetype.h:4482-4515: "The returned
+	// pointer is owned by the face and is destroyed with it."
+	FT_Get_Postscript_Name :: proc(face: FT_Face) -> cstring ---
 }
 
 // -------------------------------------------------------------------------
