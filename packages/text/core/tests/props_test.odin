@@ -46,7 +46,15 @@ _ucd_property_set :: proc(t: ^testing.T, src: string, name: string, set: []bool)
 // from (tests/data holds unmodified copies; make gen-text-core regenerates).
 @(test)
 test_char_props_match_ucd_18 :: proc(t: ^testing.T) {
-	testing.expect(t, strings.contains(EMOJI_DATA, "\n# Version: 18.0.0\n"), "emoji-data.txt must be version 18.0.0")
+	has_ver := false
+	ver_rest := EMOJI_DATA
+	for line in strings.split_lines_iterator(&ver_rest) {
+		if strings.trim_right(line, "\r") == "# Version: 18.0.0" {
+			has_ver = true
+			break
+		}
+	}
+	testing.expect(t, has_ver, "emoji-data.txt must be version 18.0.0")
 	testing.expect(t, strings.has_prefix(DERIVED_CORE_PROPERTIES, "# DerivedCoreProperties-18.0.0.txt"),
 		"DerivedCoreProperties.txt must be version 18.0.0")
 
