@@ -9,7 +9,8 @@ Term incorporates, bundles, or dynamically links to open-source third-party soft
 1. [Geist & Geist Mono Nerd Font (SIL Open Font License 1.1)](#1-geist--geist-mono-nerd-font)
 2. [Maple Mono Font (SIL Open Font License 1.1)](#2-maple-mono-font)
 3. [Symbols Nerd Font Mono (SIL Open Font License 1.1 / MIT)](#3-symbols-nerd-font-mono)
-4. [The FreeType Project (The FreeType License)](#4-the-freetype-project)
+4. [Noto Sans (SIL Open Font License 1.1)](#noto-sans)
+5. [The FreeType Project (The FreeType License)](#4-the-freetype-project)
 5. [HarfBuzz (MIT License)](#5-harfbuzz)
 6. [Simple DirectMedia Layer - SDL3 (zlib License)](#6-simple-directmedia-layer---sdl3)
 7. [libpng (PNG Reference Library License version 2)](#7-libpng)
@@ -132,6 +133,14 @@ DEALINGS IN THE FONT SOFTWARE.
 **License**: SIL Open Font License, Version 1.1 / MIT License
 
 The Symbols Nerd Font glyph set includes glyphs derived from various open-source icon fonts under OFL and MIT licenses. The combined font asset is distributed under the SIL Open Font License 1.1 (see full text above under section 1) and MIT License.
+
+---
+
+## Noto Sans
+
+**Source**: https://github.com/notofonts/latin-greek-cyrillic (`fonts/NotoSans/unhinted/ttf/NotoSans-Regular.ttf`, Version 2.015, from https://github.com/notofonts/notofonts.github.io)  
+**Copyright**: Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)  
+**License**: SIL Open Font License, Version 1.1 (test fixture at `packages/text/core/tests/fonts/NotoSans-Regular.ttf`, full license text at `packages/text/core/tests/fonts/OFL-NotoSans.txt` and above under section 2)
 
 ---
 
