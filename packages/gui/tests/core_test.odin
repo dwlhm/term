@@ -403,6 +403,7 @@ steady_frames_allocate_nothing :: proc(t: ^testing.T) {
 }
 
 // The library may import only Odin's core and base packages, itself, ../keymap, and ../text/segment.
+// Examples may also import vendor: packages and ../text/core (C libraries the library must not need).
 @(test)
 imports_stay_inside_the_library :: proc(t: ^testing.T) {
 	root, _ := os.split_path(strings.trim_right(#directory, "/"))
@@ -411,6 +412,7 @@ imports_stay_inside_the_library :: proc(t: ^testing.T) {
 	pkgs_dir = strings.trim_right(pkgs_dir, "/")
 	keymap_dir := strings.concatenate({pkgs_dir, "/keymap"}, context.temp_allocator)
 	segment_dir := strings.concatenate({pkgs_dir, "/text/segment"}, context.temp_allocator)
+	text_core_dir := strings.concatenate({pkgs_dir, "/text/core"}, context.temp_allocator)
 
 	files: [dynamic]string
 	files.allocator = context.temp_allocator
@@ -438,7 +440,8 @@ imports_stay_inside_the_library :: proc(t: ^testing.T) {
 				in_gui := resolved == root || (strings.has_prefix(resolved, root) && len(resolved) > len(root) && resolved[len(root)] == '/')
 				is_keymap := resolved == keymap_dir
 				is_segment := resolved == segment_dir
-				ok = in_gui || is_keymap || is_segment
+				is_example_text_core := is_example && resolved == text_core_dir
+				ok = in_gui || is_keymap || is_segment || is_example_text_core
 			}
 			testing.expectf(t, ok, "%s imports %q", path, target)
 		}

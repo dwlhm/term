@@ -2,8 +2,9 @@ package text_field_demo
 
 // Real SDL3 window demo for packages/gui's K3 single-line text field:
 // real IME (SDL_StartTextInput/StopTextInput/SetTextInputArea, TEXT_EDITING,
-// TEXT_INPUT), real system clipboard, real caret blink, HiDPI rendering via
-// stb_truetype glyph atlas, and F1 grapheme boundary tick overlay.
+// TEXT_INPUT), real system clipboard, real caret blink, HiDPI text through
+// packages/text/core (shaping, OS font fallback, color emoji; font.odin), and
+// F1 grapheme boundary tick overlay.
 
 import "core:c"
 import "core:fmt"
@@ -15,8 +16,18 @@ import "vendor:sdl3"
 import gui "../.."
 import w "../../widgets"
 import keymap "../../../keymap"
+import segment "../../../text/segment"
 
-DEFAULT_FONT_MAC :: "/System/Library/Fonts/Hiragino Sans GB.ttc"
+// The base face. macOS: the system UI font, San Francisco: CoreText's
+// CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, ...) font has
+// kCTFontURLAttribute file:///System/Library/Fonts/SFNS.ttf on macOS 27.2.
+// It has no CJK, Arabic or emoji glyphs; fallback_system finds those.
+// Other OSes have no fixed path for a UI font: pass --font.
+when ODIN_OS == .Darwin {
+	DEFAULT_FONT :: "/System/Library/Fonts/SFNS.ttf"
+} else {
+	DEFAULT_FONT :: ""
+}
 DEFAULT_WIN_W    :: 720
 DEFAULT_WIN_H    :: 340
 
@@ -316,6 +327,7 @@ app_step_frame :: proc(app: ^Demo_App, now: time.Duration) {
 	if win_w <= 0 do win_w = DEFAULT_WIN_W
 	if win_h <= 0 do win_h = DEFAULT_WIN_H
 
+	font_frame_begin(&app.font)
 	gui.frame_begin(&app.ui, f32(win_w), f32(win_h), now)
 
 	// Root-scoped demo commands (F1 debug toggle, primary+Q quit).
@@ -444,6 +456,21 @@ app_step_frame :: proc(app: ^Demo_App, now: time.Duration) {
 			)
 			w.text(&app.ui, status_line)
 
+			// text/core reports from the previous frame (font_frame_end).
+			ts := app.font.shown
+			text_line := fmt.tprintf(
+				"Text: %d faces  |  missing graphemes: %d (over face capacity: %d)  |  shape errors: %d (last %v)  |  atlas errors: %d",
+				app.font.lib.face_count,
+				ts.missing,
+				ts.over_capacity,
+				ts.shape_errors,
+				ts.last_error,
+				ts.atlas_errors,
+			)
+			text_ok := ts.missing == 0 && ts.shape_errors == 0 && ts.atlas_errors == 0
+			gui.node_open(&app.ui, "text_status", {}, {text_color = COLOR_MUTED if text_ok else COLOR_ERROR, font_size = 13}, text_line)
+			gui.node_close(&app.ui)
+
 			if app.last_error_len > 0 {
 				err_line := fmt.tprintf("Error: %s", string(app.last_error_buf[:app.last_error_len]))
 				gui.node_open(&app.ui, "error_text", {}, {text_color = COLOR_ERROR, font_size = 13}, err_line)
@@ -459,6 +486,10 @@ app_step_frame :: proc(app: ^Demo_App, now: time.Duration) {
 	_ = sdl3.RenderClear(app.ren)
 	render_gui_commands(app.ren, &app.font, gui.commands(&app.ui), app.show_debug_ticks)
 	_ = sdl3.RenderPresent(app.ren)
+	if font_frame_end(&app.font) {
+		// The status line printed other totals: draw it again with these.
+		gui.invalidate(&app.ui)
+	}
 }
 
 run_interactive :: proc(font_path: string, blink_interval: time.Duration) -> int {
@@ -714,6 +745,9 @@ run_smoke :: proc(font_path: string, blink_interval: time.Duration) -> int {
 		return 1
 	}
 
+	// 6b. Mixed scripts and the TC2 emoji samples, typed as one text input.
+	if !smoke_mixed_text(&app, win_id, &now) do return 1
+
 	// 7. Toggle F1 debug overlay and render a frame.
 	push_key(win_id, sdl3.K_F1)
 	pump_and_step(&app, &now)
@@ -739,12 +773,112 @@ run_smoke :: proc(font_path: string, blink_interval: time.Duration) -> int {
 		return 1
 	}
 
-	fmt.printfln("smoke PASS: field1=%q field2=%q clipboard=%q", string(app.field1[:]), string(app.field2[:]), "ok")
+	fmt.printfln(
+		"smoke PASS: field1=%q field2=%q clipboard=%q faces=%d color_glyphs=%d",
+		string(app.field1[:]),
+		string(app.field2[:]),
+		"ok",
+		app.font.lib.face_count,
+		app.font.atlases[.Color].uploads,
+	)
 	return 0
 }
 
+// Latin, 日本語, Arabic letters and the 13 TC2 emoji samples (Unicode 18.0
+// emoji-test.txt, as pinned in packages/text/core/tests/core_test.odin). It
+// ends with the ZWJ family then the flag of Indonesia, which the Backspace
+// checks remove one grapheme at a time.
+SMOKE_ZWJ_FAMILY :: "\U0001F468\u200D\U0001F469\u200D\U0001F467\u200D\U0001F466"
+SMOKE_FLAG_ID    :: "\U0001F1EE\U0001F1E9"
+SMOKE_MIXED_HEAD :: " Latin 日本語 العربية " +
+	"\U0001F600\U0001F680\u2764\uFE0F\u2600\uFE0F1\uFE0F\u20E3#\uFE0F\u20E3" +
+	"\U0001F1EF\U0001F1F5\U0001F44D\U0001F3FD\U0001F44B\U0001F3FB" +
+	"\U0001F469\u200D\U0001F4BB\U0001F468\u200D\U0001F680"
+SMOKE_MIXED      :: SMOKE_MIXED_HEAD + SMOKE_ZWJ_FAMILY + SMOKE_FLAG_ID
+SMOKE_FIELD1     :: "Hello 日本ok"
+
+// smoke_mixed_text types SMOKE_MIXED at the end of field 1 (focused, caret at
+// the end), checks the shaped line and the carets, then Backspaces the flag
+// and the ZWJ family, one whole grapheme each.
+@(private = "file")
+smoke_mixed_text :: proc(app: ^Demo_App, win_id: sdl3.WindowID, now: ^time.Duration) -> bool {
+	push_text(win_id, SMOKE_MIXED)
+	pump_and_step(app, now)
+	want := SMOKE_FIELD1 + SMOKE_MIXED
+	got := string(app.field1[:])
+	if got != want {
+		fmt.eprintfln("smoke FAIL: after mixed text input got %q, want %q", got, want)
+		return false
+	}
+
+	graphemes := 0
+	for pos := 0; pos < len(got); graphemes += 1 do pos = segment.grapheme_next(got, pos)
+	carets: [MAX_LINE_CARETS]f32
+	n, ok := font_text_carets(&app.font, got, 16, carets[:])
+	if !ok || n != graphemes + 1 {
+		fmt.eprintfln("smoke FAIL: text_carets count %d (ok=%v), want graphemes + 1 = %d", n, ok, graphemes + 1)
+		return false
+	}
+	for i in 1 ..< n {
+		if carets[i] < carets[i - 1] {
+			fmt.eprintfln("smoke FAIL: caret %d at %v is left of caret %d at %v", i, carets[i], i - 1, carets[i - 1])
+			return false
+		}
+	}
+
+	line, err := text_shape(&app.font, got, 16, carets[:])
+	if err != .None {
+		fmt.eprintfln("smoke FAIL: shape_line on field 1: %v", err)
+		return false
+	}
+	if line.carets[len(line.carets) - 1] != line.width || line.width != carets[n - 1] {
+		fmt.eprintfln("smoke FAIL: last caret %v, line width %v differ", line.carets[len(line.carets) - 1], line.width)
+		return false
+	}
+	when ODIN_OS == .Darwin {
+		// macOS ships fonts for every grapheme of SMOKE_MIXED.
+		if line.missing_graphemes != 0 || line.over_capacity_graphemes != 0 {
+			fmt.eprintfln("smoke FAIL: missing_graphemes=%d over_capacity_graphemes=%d, want 0", line.missing_graphemes, line.over_capacity_graphemes)
+			return false
+		}
+		for g in line.glyphs {
+			if g.glyph_id == 0 {
+				fmt.eprintfln("smoke FAIL: .notdef glyph at byte %d", g.cluster)
+				return false
+			}
+		}
+		// The frames drawn so far: nothing missing, failed or dropped, and the
+		// emoji went through the color atlas.
+		ts := app.font.shown
+		if ts.missing != 0 || ts.shape_errors != 0 || ts.atlas_errors != 0 {
+			fmt.eprintfln("smoke FAIL: drawn text stats %v, want all 0", ts)
+			return false
+		}
+		if app.font.atlases[.Color].uploads == 0 {
+			fmt.eprintln("smoke FAIL: no color glyph reached the color atlas")
+			return false
+		}
+	}
+
+	push_key(win_id, sdl3.K_BACKSPACE)
+	pump_and_step(app, now)
+	want = SMOKE_FIELD1 + SMOKE_MIXED_HEAD + SMOKE_ZWJ_FAMILY
+	if string(app.field1[:]) != want {
+		fmt.eprintfln("smoke FAIL: Backspace over the flag got %q, want %q", string(app.field1[:]), want)
+		return false
+	}
+	push_key(win_id, sdl3.K_BACKSPACE)
+	pump_and_step(app, now)
+	want = SMOKE_FIELD1 + SMOKE_MIXED_HEAD
+	if string(app.field1[:]) != want {
+		fmt.eprintfln("smoke FAIL: Backspace over the ZWJ family got %q, want %q", string(app.field1[:]), want)
+		return false
+	}
+	return true
+}
+
 run :: proc() -> int {
-	font_path := DEFAULT_FONT_MAC
+	font_path := DEFAULT_FONT
 	blink_interval := gui.DEFAULT_CARET_BLINK_INTERVAL
 	smoke := false
 
