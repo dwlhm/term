@@ -107,6 +107,9 @@ Glyph :: struct {
 	glyph_id:  u32,
 	cluster:   u32, // UTF-8 byte offset in input text
 	x:         f32, // pen x + x_offset (px)
+	// y and y_offset grow UPWARD (font space, as HarfBuzz positions them): a
+	// mark stacked above gets a larger y, a mark stacked below a smaller one.
+	// To draw in a y-down screen space, use baseline - y.
 	y:         f32, // pen y + y_offset (px)
 	x_advance: f32, // horizontal advance (px)
 	y_advance: f32, // vertical advance (px)

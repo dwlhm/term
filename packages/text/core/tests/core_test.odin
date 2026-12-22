@@ -63,6 +63,35 @@ test_empty_string_and_basic_metrics :: proc(t: ^testing.T) {
 	testing.expect_value(t, cap_err, core.Error.Capacity)
 }
 
+// Glyph.y grows upward: in Noto Sans a second acute stacked above "é" is
+// raised (y > 0) and a second dot stacked below "ẹ" is lowered (y < 0).
+@(test)
+test_glyph_y_grows_upward :: proc(t: ^testing.T) {
+	lib, face, ok := _init_test_lib(t)
+	if !ok do return
+	defer core.library_destroy(&lib)
+
+	style := core.Style{face = face, size_px = 40.0}
+	glyphs: [8]core.Glyph
+	carets: [8]f32
+
+	above, err := core.shape_line(&lib, "é́", style, glyphs[:], carets[:])
+	testing.expect_value(t, err, core.Error.None)
+	testing.expect(t, len(above.glyphs) >= 2, "e + two acutes shapes to a base and at least one mark")
+	if len(above.glyphs) >= 2 {
+		top := above.glyphs[len(above.glyphs) - 1]
+		testing.expectf(t, top.y > 0 && top.y_offset > 0, "stacked mark above must have y > 0, got y=%v y_offset=%v", top.y, top.y_offset)
+	}
+
+	below, err2 := core.shape_line(&lib, "ẹ̣", style, glyphs[:], carets[:])
+	testing.expect_value(t, err2, core.Error.None)
+	testing.expect(t, len(below.glyphs) == 3, "e + two dots below shapes to three glyphs")
+	if len(below.glyphs) == 3 {
+		low := below.glyphs[2]
+		testing.expectf(t, low.y < 0 && low.y_offset < 0, "stacked mark below must have y < 0, got y=%v y_offset=%v", low.y, low.y_offset)
+	}
+}
+
 @(test)
 test_error_paths_and_capacity :: proc(t: ^testing.T) {
 	// Invalid library_init arguments.
