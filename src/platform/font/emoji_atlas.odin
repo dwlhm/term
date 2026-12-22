@@ -1,10 +1,14 @@
 package platform_font
 
-// Color Emoji Atlas (RGBA8) for the modern terminal shell.
+// Color Emoji Atlas (RGBA8) for the modern terminal shell, backed by
+// packages/text/core (HarfBuzz shaping + FreeType color bitmap rasterization
+// with zero heap allocations per glyph).
 // Platform Font Subsystem (src/platform/font/*).
 
 import "core:mem"
+import "core:unicode/utf8"
 import contract "../../core/render/contract"
+import tc "../../../packages/text/core"
 
 EMOJI_ATLAS_DIM :: 1024
 
@@ -24,8 +28,11 @@ Emoji_Glyph :: struct {
 }
 
 Emoji_Atlas_Manager :: struct {
-	face:        Font_Rasterizer,
+	lib:         tc.Library,
+	lib_ready:   bool,
+	face:        tc.Face,
 	has_font:    bool,
+	pixel_size:  f32,
 	pixels:      []u8, // RGBA8 (DIM * DIM * 4)
 	cursor_x:    int,
 	cursor_y:    int,
@@ -46,11 +53,19 @@ emoji_atlas_init :: proc(ea: ^Emoji_Atlas_Manager, pixel_size: f32) -> bool {
 	ea.cursor_y = 1
 	ea.row_height = 0
 	ea.has_font = false
+	ea.lib_ready = false
+	ea.face = 0
+	ea.pixel_size = pixel_size if pixel_size > 0 else 16.0
+
+	if tc.library_init(&ea.lib, tc.Config{max_faces = 4, glyph_cache_entries = 64}) != .None {
+		return true
+	}
+	ea.lib_ready = true
 
 	for p in EMOJI_FONT_CANDIDATES {
 		if path, ok := resolve_font_path(p, context.temp_allocator); ok {
-			err: Font_Error
-			if font_rasterizer_init(&ea.face, path, pixel_size, &err) {
+			if face, err := tc.face_load(&ea.lib, path); err == .None {
+				ea.face = face
 				ea.has_font = true
 				break
 			}
@@ -66,18 +81,8 @@ emoji_atlas_reset :: proc(ea: ^Emoji_Atlas_Manager, pixel_size: f32) -> bool {
 	ea.cursor_x = 1
 	ea.cursor_y = 1
 	ea.row_height = 0
-	if ea.has_font {
-		font_rasterizer_destroy(&ea.face)
-		ea.has_font = false
-	}
-	for p in EMOJI_FONT_CANDIDATES {
-		if path, ok := resolve_font_path(p, context.temp_allocator); ok {
-			err: Font_Error
-			if font_rasterizer_init(&ea.face, path, pixel_size, &err) {
-				ea.has_font = true
-				break
-			}
-		}
+	if pixel_size > 0 {
+		ea.pixel_size = pixel_size
 	}
 	ea.gpu_dirty = true
 	return ea.has_font
@@ -85,7 +90,11 @@ emoji_atlas_reset :: proc(ea: ^Emoji_Atlas_Manager, pixel_size: f32) -> bool {
 
 emoji_atlas_destroy :: proc(ea: ^Emoji_Atlas_Manager) {
 	if ea == nil do return
-	if ea.has_font do font_rasterizer_destroy(&ea.face)
+	if ea.lib_ready {
+		tc.library_destroy(&ea.lib)
+		ea.lib_ready = false
+	}
+	ea.face = 0
 	ea.has_font = false
 	delete(ea.glyphs)
 	if len(ea.pixels) > 0 {
@@ -103,8 +112,11 @@ emoji_atlas_destroy :: proc(ea: ^Emoji_Atlas_Manager) {
 }
 
 emoji_atlas_has_codepoint :: proc(ea: ^Emoji_Atlas_Manager, cp: rune) -> bool {
-	if ea == nil || !ea.has_font do return false
-	return font_rasterizer_find_glyph_index(&ea.face, u32(cp)) != 0
+	if ea == nil || !ea.has_font || !ea.lib_ready do return false
+	buf, n := utf8.encode_rune(cp)
+	if n <= 0 do return false
+	line, err := tc.shape_line(&ea.lib, string(buf[:n]), tc.Style{face = ea.face, size_px = ea.pixel_size})
+	return err == .None && line.missing_graphemes == 0 && len(line.glyphs) > 0 && line.glyphs[0].glyph_id != 0
 }
 
 // emoji_atlas_get rasterizes and packs a single color emoji codepoint.
@@ -114,24 +126,35 @@ emoji_atlas_get :: proc(ea: ^Emoji_Atlas_Manager, cp: rune) -> (Emoji_Glyph, boo
 }
 
 // emoji_atlas_get_runes shapes a grapheme cluster (ZWJ emoji, keycap, regional
-// indicator pair, VS16) with HarfBuzz and packs the resulting color ligature
-// into the atlas, keyed by an FNV1a hash of the cluster runes.
+// indicator pair, VS16) via packages/text/core and packs the resulting color
+// bitmap into the RGBA8 atlas, keyed by an FNV1a hash of the cluster runes.
 emoji_atlas_get_runes :: proc(ea: ^Emoji_Atlas_Manager, runes: []rune) -> (glyph: Emoji_Glyph, ok: bool) {
-	if ea == nil || !ea.has_font || len(runes) == 0 do return {}, false
+	if ea == nil || !ea.has_font || !ea.lib_ready || len(runes) == 0 do return {}, false
 	key := _cluster_hash(runes)
 	if g, found := ea.glyphs[key]; found do return g, true
 
-	glyph_id: u32 = 0
-	if shaped, shaped_ok := font_shape_cluster(&ea.face, runes); shaped_ok && shaped.glyph_count > 0 {
-		glyph_id = shaped.glyphs[0].glyph_id
-	} else {
-		glyph_id = font_rasterizer_find_glyph_index(&ea.face, u32(runes[0]))
+	utf8_buf: [256]u8
+	utf8_len := 0
+	for r in runes {
+		encoded, n := utf8.encode_rune(r)
+		if n <= 0 || utf8_len + n > len(utf8_buf) do return {}, false
+		copy(utf8_buf[utf8_len:], encoded[:n])
+		utf8_len += n
 	}
-	if glyph_id == 0 do return {}, false
 
-	bmp := font_rasterize_color_glyph_index(&ea.face, glyph_id)
-	defer if bmp.pixels != nil do delete(bmp.pixels)
-	if bmp.width <= 0 || bmp.height <= 0 || bmp.pixels == nil do return {}, false
+	style := tc.Style{face = ea.face, size_px = ea.pixel_size}
+	line, shape_err := tc.shape_line(&ea.lib, string(utf8_buf[:utf8_len]), style)
+	if shape_err != .None || len(line.glyphs) == 0 || line.glyphs[0].glyph_id == 0 {
+		return {}, false
+	}
+
+	bmp, raster_err := tc.glyph_raster(&ea.lib, line.glyphs[0], style)
+	if raster_err != .None || bmp.width <= 0 || bmp.height <= 0 || bmp.pixels == nil {
+		return {}, false
+	}
+	if bmp.width + 2 > EMOJI_ATLAS_DIM || bmp.height + 2 > EMOJI_ATLAS_DIM {
+		return {}, false
+	}
 
 	if ea.cursor_x + bmp.width + 1 > EMOJI_ATLAS_DIM {
 		ea.cursor_x = 1
@@ -148,14 +171,30 @@ emoji_atlas_get_runes :: proc(ea: ^Emoji_Atlas_Manager, runes: []rune) -> (glyph
 
 	dst_x := ea.cursor_x
 	dst_y := ea.cursor_y
-	for y in 0..<bmp.height {
-		for x in 0..<bmp.width {
-			src := (y * bmp.width + x) * 4
-			dst := ((dst_y + y) * EMOJI_ATLAS_DIM + (dst_x + x)) * 4
-			ea.pixels[dst + 0] = bmp.pixels[src + 0]
-			ea.pixels[dst + 1] = bmp.pixels[src + 1]
-			ea.pixels[dst + 2] = bmp.pixels[src + 2]
-			ea.pixels[dst + 3] = bmp.pixels[src + 3]
+	switch bmp.format {
+	case .BGRA8_Premultiplied:
+		for y in 0 ..< bmp.height {
+			src_row := y * bmp.pitch
+			for x in 0 ..< bmp.width {
+				src := src_row + x * 4
+				dst := ((dst_y + y) * EMOJI_ATLAS_DIM + (dst_x + x)) * 4
+				ea.pixels[dst + 0] = bmp.pixels[src + 2] // B -> R
+				ea.pixels[dst + 1] = bmp.pixels[src + 1] // G
+				ea.pixels[dst + 2] = bmp.pixels[src + 0] // R -> B
+				ea.pixels[dst + 3] = bmp.pixels[src + 3] // A
+			}
+		}
+	case .Gray8:
+		for y in 0 ..< bmp.height {
+			src_row := y * bmp.pitch
+			for x in 0 ..< bmp.width {
+				v := bmp.pixels[src_row + x]
+				dst := ((dst_y + y) * EMOJI_ATLAS_DIM + (dst_x + x)) * 4
+				ea.pixels[dst + 0] = v
+				ea.pixels[dst + 1] = v
+				ea.pixels[dst + 2] = v
+				ea.pixels[dst + 3] = v
+			}
 		}
 	}
 

@@ -263,3 +263,28 @@ test_darwin_cjk_fallback_freetype_loadable :: proc(t: ^testing.T) {
 	}
 }
 }
+
+@test
+test_emoji_atlas_backed_by_text_core :: proc(t: ^testing.T) {
+	ea: font.Emoji_Atlas_Manager
+	testing.expect(t, font.emoji_atlas_init(&ea, 24.0), "emoji_atlas_init must succeed")
+	defer font.emoji_atlas_destroy(&ea)
+	if !ea.has_font do return
+
+	testing.expect(t, font.emoji_atlas_has_codepoint(&ea, 0x1F600), "emoji font must cover U+1F600")
+	g, ok := font.emoji_atlas_get(&ea, 0x1F600)
+	testing.expect(t, ok, "emoji_atlas_get(U+1F600) must succeed")
+	testing.expect(t, g.width > 0 && g.height > 0, "emoji bitmap must have positive dimensions")
+	testing.expect(t, ea.gpu_dirty, "packing an emoji must mark atlas dirty")
+
+	// ZWJ sequence (man astronaut: 1F468 200D 1F680).
+	zwj := [?]rune{0x1F468, 0x200D, 0x1F680}
+	gz, okz := font.emoji_atlas_get_runes(&ea, zwj[:])
+	testing.expect(t, okz, "ZWJ emoji sequence must shape and rasterize via text/core")
+	testing.expect(t, gz.width > 0 && gz.height > 0, "ZWJ emoji must have positive dimensions")
+
+	// Reset at a new size reuses the loaded text/core face without reloading from disk.
+	testing.expect(t, font.emoji_atlas_reset(&ea, 32.0), "emoji_atlas_reset must succeed")
+	g2, ok2 := font.emoji_atlas_get(&ea, 0x1F600)
+	testing.expect(t, ok2 && g2.width > 0 && g2.height > 0, "emoji_atlas_get after reset must succeed")
+}
