@@ -761,3 +761,124 @@ command_name_scope_name_command_list_and_platform_host :: proc(t: ^testing.T) {
 	expected_plat: km.Platform = .Mac when ODIN_OS == .Darwin else .Windows when ODIN_OS == .Windows else .Linux
 	testing.expect_value(t, km.platform_host(), expected_plat)
 }
+
+@(test)
+linux_gnome_reserved_shortcuts :: proc(t: ^testing.T) {
+	CMD_A :: km.Command(1)
+
+	k: km.Keymap
+	testing.expect_value(t, km.keymap_init(&k), nil)
+	defer km.keymap_destroy(&k)
+	km.command_register(&k, CMD_A, {name = "cmd.a"})
+
+	// Every GNOME desktop shortcut added from gsettings-desktop-schemas 51.0,
+	// mutter 51.2, and gnome-shell 51.2 must warn Reserved on Linux for Default
+	// and App layers, and emit 0 problems on User.
+	new_gnome_chords := [?]string {
+		// org.gnome.desktop.wm.keybindings
+		"ctrl+alt+left",
+		"ctrl+alt+right",
+		"ctrl+alt+up",
+		"ctrl+alt+down",
+		"alt+grave",
+		"shift+alt+grave",
+		"alt+escape",
+		"shift+alt+escape",
+		"ctrl+alt+escape",
+		"shift+ctrl+alt+escape",
+		"alt+f2",
+		"alt+f10",
+		"shift+ctrl+alt+left",
+		"shift+ctrl+alt+right",
+		"shift+ctrl+alt+up",
+		"shift+ctrl+alt+down",
+		// org.gnome.mutter.wayland.keybindings
+		"ctrl+alt+f1",
+		"ctrl+alt+f2",
+		"ctrl+alt+f3",
+		"ctrl+alt+f4",
+		"ctrl+alt+f5",
+		"ctrl+alt+f6",
+		"ctrl+alt+f7",
+		"ctrl+alt+f8",
+		"ctrl+alt+f9",
+		"ctrl+alt+f10",
+		"ctrl+alt+f11",
+		"ctrl+alt+f12",
+		// org.gnome.shell.keybindings
+		"printscreen",
+		"shift+ctrl+alt+r",
+		"alt+printscreen",
+		"shift+printscreen",
+	}
+
+	for seq in new_gnome_chords {
+		spec := [?]km.Binding_Spec{{seq = seq, command = CMD_A, scope = km.ROOT}}
+
+		for src in ([?]km.Source{.Default, .App}) {
+			probs := km.keymap_build(&k, .Linux, {{source = src, name = "test", bindings = spec[:]}})
+			testing.expectf(t, km.keymap_ready(&k), "Linux %v %s should build", src, seq)
+			testing.expectf(t, len(probs) == 1, "Linux %v %s expected 1 problem, got %d", src, seq, len(probs))
+			if len(probs) > 0 {
+				testing.expectf(t, probs[0].code == .Reserved, "Linux %v %s expected Reserved, got %v", src, seq, probs[0].code)
+				testing.expectf(t, probs[0].severity == .Warning, "Linux %v %s expected Warning, got %v", src, seq, probs[0].severity)
+			}
+		}
+
+		// User layer never emits Reserved warnings.
+		p_user := km.keymap_build(&k, .Linux, {{source = .User, name = "user", bindings = spec[:]}})
+		testing.expectf(t, len(p_user) == 0, "Linux User %s expected 0 problems, got %d", seq, len(p_user))
+	}
+
+	// Mac and Windows tables are unchanged by the Linux GNOME additions:
+	// none of the Linux-only GNOME chords fire Reserved on Mac or Windows.
+	linux_only_chords := [?]string {
+		"ctrl+alt+left",
+		"ctrl+alt+right",
+		"ctrl+alt+up",
+		"ctrl+alt+down",
+		"shift+alt+escape",
+		"ctrl+alt+escape",
+		"shift+ctrl+alt+escape",
+		"alt+f2",
+		"alt+f10",
+		"shift+ctrl+alt+left",
+		"shift+ctrl+alt+right",
+		"shift+ctrl+alt+up",
+		"shift+ctrl+alt+down",
+		"ctrl+alt+f1",
+		"ctrl+alt+f12",
+		"shift+printscreen",
+	}
+	for seq in linux_only_chords {
+		spec := [?]km.Binding_Spec{{seq = seq, command = CMD_A, scope = km.ROOT}}
+		for plat in ([?]km.Platform{.Mac, .Windows}) {
+			probs := km.keymap_build(&k, plat, {{source = .App, name = "app", bindings = spec[:]}})
+			testing.expectf(t, len(probs) == 0, "%v App %s expected 0 problems, got %d", plat, seq, len(probs))
+		}
+	}
+
+	// Existing Mac behavior on Alt+Grave (Option types text -> Printable, not Reserved)
+	// and Windows behavior on Alt+Escape / PrintScreen / Alt+PrintScreen (already Windows Reserved)
+	// remain unchanged.
+	{
+		alt_grave := [?]km.Binding_Spec{{seq = "alt+grave", command = CMD_A, scope = km.ROOT}}
+		p_mac := km.keymap_build(&k, .Mac, {{source = .App, name = "app", bindings = alt_grave[:]}})
+		testing.expect_value(t, len(p_mac), 1)
+		testing.expect_value(t, p_mac[0].code, km.Problem_Code.Printable)
+
+		p_win := km.keymap_build(&k, .Windows, {{source = .App, name = "app", bindings = alt_grave[:]}})
+		testing.expect_value(t, len(p_win), 0)
+	}
+	{
+		win_already_reserved := [?]string{"alt+escape", "printscreen", "alt+printscreen"}
+		for seq in win_already_reserved {
+			spec := [?]km.Binding_Spec{{seq = seq, command = CMD_A, scope = km.ROOT}}
+			p_win := km.keymap_build(&k, .Windows, {{source = .App, name = "app", bindings = spec[:]}})
+			testing.expectf(t, len(p_win) == 1 && p_win[0].code == .Reserved, "Windows %s should remain Reserved", seq)
+
+			p_mac := km.keymap_build(&k, .Mac, {{source = .App, name = "app", bindings = spec[:]}})
+			testing.expectf(t, len(p_mac) == 0, "Mac %s should remain unreserved", seq)
+		}
+	}
+}
