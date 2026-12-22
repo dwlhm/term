@@ -10,7 +10,8 @@ Term incorporates, bundles, or dynamically links to open-source third-party soft
 2. [Maple Mono Font (SIL Open Font License 1.1)](#2-maple-mono-font)
 3. [Symbols Nerd Font Mono (SIL Open Font License 1.1 / MIT)](#3-symbols-nerd-font-mono)
 4. [Noto Sans (SIL Open Font License 1.1)](#noto-sans)
-5. [The FreeType Project (The FreeType License)](#4-the-freetype-project)
+5. [Noto Color Emoji (SIL Open Font License 1.1)](#noto-color-emoji)
+6. [The FreeType Project (The FreeType License)](#4-the-freetype-project)
 5. [HarfBuzz (MIT License)](#5-harfbuzz)
 6. [Simple DirectMedia Layer - SDL3 (zlib License)](#6-simple-directmedia-layer---sdl3)
 7. [libpng (PNG Reference Library License version 2)](#7-libpng)
@@ -141,6 +142,14 @@ The Symbols Nerd Font glyph set includes glyphs derived from various open-source
 **Source**: https://github.com/notofonts/latin-greek-cyrillic (`fonts/NotoSans/unhinted/ttf/NotoSans-Regular.ttf`, Version 2.015, from https://github.com/notofonts/notofonts.github.io)  
 **Copyright**: Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)  
 **License**: SIL Open Font License, Version 1.1 (test fixture at `packages/text/core/tests/fonts/NotoSans-Regular.ttf`, full license text at `packages/text/core/tests/fonts/OFL-NotoSans.txt` and above under section 2)
+
+---
+
+## Noto Color Emoji
+
+**Source**: https://github.com/googlefonts/noto-emoji (`2D/fonts/NotoColorEmoji.ttf`, tag `v2026-09-24-unicode18_0`, commit `e20cbc2bbec1926686be9f9bee7d1d2cfa1fea0e`, Version 2.057, Unicode 18.0; subset built by `packages/text/core/tests/fonts/build_emoji_subset.py`)  
+**Copyright**: Copyright 2022 Google Inc. (https://github.com/googlefonts/noto-emoji)  
+**License**: SIL Open Font License, Version 1.1 ("This Font Software is licensed under the SIL Open Font License, Version 1.1." — test fixture at `packages/text/core/tests/fonts/NotoColorEmoji-subset.ttf`, full license text copied from `2D/fonts/LICENSE` at `packages/text/core/tests/fonts/OFL-NotoColorEmoji.txt` and above under section 2)
 
 ---
 
