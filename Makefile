@@ -428,7 +428,7 @@ test-keymap-examples:
 
 # packages/text: Unicode 18.0.0 algorithms for UI text. Each gen-text-* target
 # regenerates its tables.odin from UCD files fetched once into UCD_18_DIR.
-.PHONY: test-text test-text-segment test-text-bidi test-text-linebreak test-text-core ucd-18 gen-text-segment gen-text-bidi gen-text-linebreak gen-text-core-emoji-subset check-text-core-emoji-subset
+.PHONY: test-text test-text-segment test-text-bidi test-text-linebreak test-text-core ucd-18 gen-text-segment gen-text-bidi gen-text-linebreak gen-text-core gen-text-core-emoji-subset check-text-core-emoji-subset
 test-text: test-text-segment test-text-bidi test-text-linebreak test-text-core
 
 # FreeType/HarfBuzz line shaping and caret positioning.
@@ -467,6 +467,10 @@ gen-text-bidi: ucd-18
 
 gen-text-linebreak: ucd-18
 	$(ODIN) run packages/text/linebreak/gen $(CHECK_FLAGS) -- $(UCD_18_DIR) packages/text/linebreak/tables.odin
+
+# Emoji presentation and Default_Ignorable_Code_Point for font fallback.
+gen-text-core: ucd-18
+	$(ODIN) run packages/text/core/gen $(CHECK_FLAGS) -- $(UCD_18_DIR) packages/text/core/tables.odin
 
 NOTO_EMOJI_CACHE ?= build/noto-emoji/NotoColorEmoji.ttf
 gen-text-core-emoji-subset:
