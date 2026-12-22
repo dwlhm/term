@@ -428,7 +428,7 @@ test-keymap-examples:
 
 # packages/text: Unicode 18.0.0 algorithms for UI text. Each gen-text-* target
 # regenerates its tables.odin from UCD files fetched once into UCD_18_DIR.
-.PHONY: test-text test-text-segment test-text-bidi test-text-linebreak test-text-core ucd-18 gen-text-segment gen-text-bidi gen-text-linebreak gen-text-core gen-text-core-emoji-subset check-text-core-emoji-subset
+.PHONY: test-text test-text-segment test-text-bidi test-text-linebreak test-text-core ucd-18 text-rendering-tests conformance-text-core bench-text-core gen-text-segment gen-text-bidi gen-text-linebreak gen-text-core gen-text-core-emoji-subset check-text-core-emoji-subset
 test-text: test-text-segment test-text-bidi test-text-linebreak test-text-core
 
 # FreeType/HarfBuzz line shaping and caret positioning.
@@ -467,6 +467,26 @@ gen-text-bidi: ucd-18
 
 gen-text-linebreak: ucd-18
 	$(ODIN) run packages/text/linebreak/gen $(CHECK_FLAGS) -- $(UCD_18_DIR) packages/text/linebreak/tables.odin
+
+# unicode-org/text-rendering-tests at a pinned commit (shallow fetch, ~8 MB).
+TRT_REV := 26cfb96d094befc3c8b08228577bf400b04b83a1
+TRT_DIR ?= build/text-rendering-tests
+text-rendering-tests:
+	@if [ "$$(git -C $(TRT_DIR) rev-parse HEAD 2>/dev/null)" != "$(TRT_REV)" ]; then \
+		rm -rf $(TRT_DIR) && mkdir -p $(TRT_DIR) && git -C $(TRT_DIR) init -q && \
+		git -C $(TRT_DIR) fetch -q --depth 1 https://github.com/unicode-org/text-rendering-tests.git $(TRT_REV) && \
+		git -C $(TRT_DIR) -c advice.detachedHead=false checkout -q FETCH_HEAD || exit 1; \
+	fi
+
+# text/core as an engine of text-rendering-tests, judged by the suite's own
+# check.py; tests/conformance/text-rendering-tests-expected.tsv locks the
+# outcome (ARGS=--update rewrites pass/fail). Needs network once; not in make test.
+conformance-text-core: text-rendering-tests
+	@mkdir -p $(OUT_DIR)
+	$(ODIN) build packages/text/core/fonttest $(CHECK_FLAGS) -out:$(OUT_DIR)/text_core_fonttest
+	python3 -I scripts/conformance/text_rendering_tests.py --suite $(TRT_DIR) --rev $(TRT_REV) \
+		--fonttest $(OUT_DIR)/text_core_fonttest --expected tests/conformance/text-rendering-tests-expected.tsv \
+		--out build/text-rendering-tests-report $(ARGS)
 
 # Emoji presentation and Default_Ignorable_Code_Point for font fallback.
 gen-text-core: ucd-18
@@ -649,6 +669,7 @@ check: $(LUA_LIB)
 	$(ODIN) check packages/text/linebreak/gen $(CHECK_FLAGS)
 	$(ODIN) check packages/text/core/ffi $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/text/core $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/text/core/fonttest $(CHECK_FLAGS)
 	$(ODIN) check packages/composer $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/layer $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/blit $(CHECK_FLAGS) -no-entry-point

@@ -16,6 +16,7 @@ implemented or fixed, its suite exists; the fix then turns cases green.
 | `baseline_modern_test.odin` | Modern/Unicode baseline rows (BASELINE.md): CNL, SGR 4:4/4:5/48;5, modifyOtherKeys, ?9, ?1004, ?47, ?1007, the scrolled-back view, DSR 5, CSI 18 t, OSC 10/12 set and OSC 110/112 undo, dynamic colours reaching a viewer, overline reaching a viewer, IRM, DECKPAM/DECKPNM keypad, DECALN and ESC intermediates, grapheme widths |
 | `bridge/auth/tests/noise_vectors.rs` (Rust, `make test-termbridge`) | Noise_XX_25519_ChaChaPoly_SHA256 (https://noiseprotocol.org/noise.html rev 34) on snow, termbridge's Noise implementation; vectors from cacophony and snow |
 | `esctest-expected-failures.txt` | esctest2 (VT100–VT520/xterm), run by `scripts/conformance/esctest.sh` |
+| `text-rendering-tests-expected.tsv` | unicode-org/text-rendering-tests (OpenType shaping and outlines) for `packages/text/core`, judged by the suite's own `check.py` via `scripts/conformance/text_rendering_tests.py`; each fail or exclusion names its cause |
 
 The target these suites serve, the Core, Modern and Unicode tiers of a modern
 terminal baseline, is mapped feature by feature in [BASELINE.md](BASELINE.md).
@@ -37,6 +38,8 @@ make test-conformance                          # part of make test
 make test-conformance CONFORMANCE_VERBOSE=true # also every gap and why
 make conformance-esctest                       # esctest2, headless, sandboxed core
 make conformance-esctest ARGS=--update         # rewrite the expected failures
+make conformance-text-core                     # text-rendering-tests on text/core (fetches the suite once)
+make conformance-text-core ARGS=--update       # rewrite pass/fail, keep reasons
 ```
 
 Each suite prints `passed/total` and its gap count.

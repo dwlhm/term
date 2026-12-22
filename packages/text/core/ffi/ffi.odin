@@ -78,12 +78,14 @@ FT_Bitmap :: struct {
 	palette:      rawptr,
 }
 
+// freetype VER-2-14-3 include/freetype/ftimage.h:351-362 (counts and contour
+// end points are unsigned short).
 FT_Outline :: struct {
-	n_contours: c.short,
-	n_points:   c.short,
+	n_contours: c.ushort,
+	n_points:   c.ushort,
 	points:     [^]FT_Vector,
 	tags:       [^]u8,
-	contours:   [^]c.short,
+	contours:   [^]c.ushort,
 	flags:      c.int,
 }
 
@@ -242,6 +244,30 @@ foreign libfreetype {
 	// freetype VER-2-14-3 include/freetype/freetype.h:4482-4515: "The returned
 	// pointer is owned by the face and is destroyed with it."
 	FT_Get_Postscript_Name :: proc(face: FT_Face) -> cstring ---
+	// freetype VER-2-14-3 include/freetype/freetype.h:4475-4478: "In all cases
+	// of failure, the first byte of `buffer` is set to~0"; the name "is always
+	// zero-terminated".
+	FT_Get_Glyph_Name      :: proc(face: FT_Face, glyph_index: FT_UInt, buffer: [^]u8, buffer_max: FT_UInt) -> FT_Error ---
+	// freetype VER-2-14-3 include/freetype/freetype.h:5208-5211
+	FT_Library_Version     :: proc(library: FT_Library, amajor, aminor, apatch: ^FT_Int) ---
+	// freetype VER-2-14-3 include/freetype/ftoutln.h:125-127
+	FT_Outline_Decompose   :: proc(outline: ^FT_Outline, func_interface: ^FT_Outline_Funcs, user: rawptr) -> FT_Error ---
+}
+
+// freetype VER-2-14-3 include/freetype/ftimage.h:522-524, 551-553, 585-588,
+// 621-625 (emitters return 0 to continue), 673-683 (FT_Outline_Funcs).
+FT_Outline_MoveToFunc  :: #type proc "c" (to: ^FT_Vector, user: rawptr) -> c.int
+FT_Outline_LineToFunc  :: #type proc "c" (to: ^FT_Vector, user: rawptr) -> c.int
+FT_Outline_ConicToFunc :: #type proc "c" (control: ^FT_Vector, to: ^FT_Vector, user: rawptr) -> c.int
+FT_Outline_CubicToFunc :: #type proc "c" (control1: ^FT_Vector, control2: ^FT_Vector, to: ^FT_Vector, user: rawptr) -> c.int
+
+FT_Outline_Funcs :: struct {
+	move_to:  FT_Outline_MoveToFunc,
+	line_to:  FT_Outline_LineToFunc,
+	conic_to: FT_Outline_ConicToFunc,
+	cubic_to: FT_Outline_CubicToFunc,
+	shift:    c.int,
+	delta:    FT_Pos,
 }
 
 // -------------------------------------------------------------------------
@@ -322,6 +348,8 @@ foreign libharfbuzz {
 	hb_font_destroy                    :: proc(font: hb_font_t) ---
 	hb_font_get_glyph_h_advance        :: proc(font: hb_font_t, glyph: u32) -> i32 ---
 	hb_shape                           :: proc(font: hb_font_t, buffer: hb_buffer_t, features: [^]hb_feature_t, num_features: c.uint) ---
+	// harfbuzz 14.5.1 src/hb-version.h:85
+	hb_version_string                  :: proc() -> cstring ---
 
 	// harfbuzz 14.5.1 src/hb-ot-layout.h:176-181
 	hb_ot_layout_get_ligature_carets   :: proc(
