@@ -10,6 +10,7 @@ import "core:os"
 import "core:strings"
 import "core:time"
 import "vendor:sdl3"
+import keymap "../../../packages/keymap"
 
 import plat_win "../../platform/window"
 import plat_clip "../../platform/clipboard"
@@ -58,6 +59,8 @@ Term_App :: struct {
 	clipboard:     Clipboard_Bridge,
 	search:        Search_State,
 	cmd_center:    Command_Center_State,
+	km:            keymap.Keymap,
+	key_resolver:  keymap.Resolver,
 
 	tabs_mgr:      tabs_feat.Tabs_Manager,
 	mux:           mux_feat.Multiplexer,
@@ -198,6 +201,9 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	if !plat_win.window_init(&app.window, "Term", win_w, win_h) {
 		return false
 	}
+	km_problems, km_ok := term_keymap_init(&app.km, keymap.platform_host())
+	term_keymap_report_problems(km_problems, km_ok)
+	if !km_ok do return false
 	if opts.window_pos_set && app.window.handle != nil {
 		sdl3.SetWindowPosition(app.window.handle, opts.window_pos_x, opts.window_pos_y)
 	}
@@ -321,6 +327,7 @@ app_destroy :: proc(app: ^Term_App) {
 	mux_feat.multiplexer_destroy(&app.mux, false) // sessions still shown keep running in the core
 	client_feat.client_disconnect(&app.client)
 	tabs_feat.tabs_manager_destroy(&app.tabs_mgr)
+	keymap.keymap_destroy(&app.km)
 	delete(app.default_cwd)
 
 	// Drain any in-flight GPU work before releasing textures, views, and surface.

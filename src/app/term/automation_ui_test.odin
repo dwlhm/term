@@ -5,6 +5,7 @@ package term
 
 import "core:testing"
 import "vendor:sdl3"
+import keymap "../../../packages/keymap"
 import ui "../../../packages/ui"
 import comp "../../../packages/ui/components"
 import chrome_dl "../../../packages/ui/draw_list"
@@ -21,11 +22,21 @@ _layout :: proc() -> (layout: Layout_State) {
 
 @(test)
 test_takeover_shortcut_and_catalog :: proc(t: ^testing.T) {
-	act, ok := keymap_evaluate(sdl3.K_PERIOD, sdl3.KMOD_GUI | sdl3.KMOD_SHIFT)
-	testing.expect(t, ok && act == .Automation_Takeover, "⇧⌘. takes over")
+	km: keymap.Keymap
+	_, ok_init := term_keymap_init(&km, .Mac)
+	testing.expect(t, ok_init, "Mac keymap must build")
+	defer keymap.keymap_destroy(&km)
+	r: keymap.Resolver
+	path_buf: [3]keymap.Scope
+	path := term_focus_path(false, &path_buf)
+
+	res := keymap.resolve(&km, &r, path, key_event_from_sdl({key = sdl3.K_PERIOD, mod = sdl3.KMOD_GUI | sdl3.KMOD_SHIFT, down = true}))
+	act, ok := command_to_action(res.command)
+	testing.expect(t, res.kind == .Command && ok && act == .Automation_Takeover, "⇧⌘. takes over")
 	// what macOS delivered in a real run (TERM_DEBUG_KEYS=1): key 0x2e, mod RGUI|RSHIFT
-	act, ok = keymap_evaluate(sdl3.Keycode(0x2e), transmute(sdl3.Keymod)u16(0x802))
-	testing.expect(t, ok && act == .Automation_Takeover, "right-hand ⇧⌘. too")
+	res = keymap.resolve(&km, &r, path, key_event_from_sdl({key = sdl3.Keycode(0x2e), mod = transmute(sdl3.Keymod)u16(0x802), down = true}))
+	act, ok = command_to_action(res.command)
+	testing.expect(t, res.kind == .Command && ok && act == .Automation_Takeover, "right-hand ⇧⌘. too")
 	m, listed := action_get_metadata(.Automation_Takeover)
 	testing.expect(t, listed && m.category == .Sessions, "the Command Center lists it")
 }

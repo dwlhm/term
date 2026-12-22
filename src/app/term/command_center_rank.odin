@@ -77,7 +77,7 @@ _build_command_groups :: proc(cc: ^Command_Center_State) {
 	for cat in Action_Category {
 		header_done := false
 		for m in ACTION_CATALOG {
-			if m.id == .Command_Center_Toggle || m.category != cat do continue
+			if m.id == .Command_Center_Toggle || len(m.title) == 0 || m.category != cat do continue
 			if !header_done do header_done = _push(cc, {kind = .Header, category = cat})
 			_ = _push(cc, {kind = .Action, category = cat, action = m.id, score = 1})
 		}
@@ -87,7 +87,7 @@ _build_command_groups :: proc(cc: ^Command_Center_State) {
 @(private = "file")
 _build_command_matches :: proc(cc: ^Command_Center_State, src: Command_Center_Sources, q: string) {
 	for m in ACTION_CATALOG {
-		if m.id == .Command_Center_Toggle do continue
+		if m.id == .Command_Center_Toggle || len(m.title) == 0 do continue
 		if sc := command_center_score(q, m.title, m.description); sc > 0 {
 			_ = _push(cc, {kind = .Action, category = m.category, action = m.id, score = sc})
 		}

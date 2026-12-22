@@ -7,6 +7,7 @@ import "base:intrinsics"
 import "base:runtime"
 import "core:time"
 import "vendor:sdl3"
+import keymap "../../../packages/keymap"
 
 import cursor "../../../packages/vt/cursor"
 import plat_win "../../platform/window"
@@ -223,6 +224,7 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 		if p := mux_feat.multiplexer_pane_at(&app.mux, mx, my); p != nil {
 			old_focus := app.mux.focused_pane_id
 			if old_focus != p.id {
+				keymap.resolver_reset(&app.key_resolver)
 				if old_p := mux_feat.multiplexer_get_pane(&app.mux, old_focus); old_p != nil && old_p.session != nil {
 					mouse_protocol_report_focus(old_p.session, false, old_p.surface_id)
 				}
@@ -273,6 +275,7 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 	if p := mux_feat.multiplexer_pane_at(&app.mux, mx, my); p != nil {
 		old_focus_id := app.mux.focused_pane_id
 		if old_focus_id != p.id {
+			keymap.resolver_reset(&app.key_resolver)
 			if old_p := mux_feat.multiplexer_get_pane(&app.mux, old_focus_id); old_p != nil && old_p.session != nil {
 				mouse_protocol_report_focus(old_p.session, false, old_p.surface_id)
 			}
@@ -479,18 +482,22 @@ app_handle_key_down :: proc(app: ^Term_App, ev: sdl3.KeyboardEvent) {
 		}
 	}
 
-	act, ok := keymap_evaluate(ev.key, ev.mod)
 	p := mux_feat.multiplexer_get_focused_pane(&app.mux)
 	_, _, parser_ptr := sess_feat.session_pane_parts(p.session if p != nil else nil, p.surface_id if p != nil else 0)
+	in_alt_screen := parser_ptr != nil && parser_ptr.in_alt_screen
 
-	// In alternate screen (e.g. vim), allow Shift+Arrow to stream to application instead of GUI selection
-	if ok && parser_ptr != nil && parser_ptr.in_alt_screen && is_selection_action(act) {
-		ok = false
-	}
+	path_buf: [3]keymap.Scope
+	path := term_focus_path(in_alt_screen, &path_buf)
+	res := keymap.resolve(&app.km, &app.key_resolver, path, key_event_from_sdl(ev))
 
-	if ok {
-		app_execute_action(app, act)
-	} else {
+	switch res.kind {
+	case .Command:
+		if act, ok := command_to_action(res.command); ok {
+			app_execute_action(app, act)
+		}
+	case .Pending, .Unbound, .Discarded, .Ignored_Repeat:
+		// Consumed by keymap; send nothing to the PTY.
+	case .Unhandled:
 		if p == nil || p.session == nil do return
 		kev, _, encoded := _encode_sdl_key(p.session, ev, .Repeat if ev.repeat else .Press, p.surface_id, config_resolve_kitty_super_keys(&app.config))
 		if !encoded do return
@@ -697,6 +704,7 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 			}
 		case .WINDOW_FOCUS_LOST:
 			app.window_focused = false
+			keymap.resolver_reset(&app.key_resolver)
 			pane := mux_feat.multiplexer_get_focused_pane(&app.mux)
 			if pane != nil && pane.session != nil {
 				mouse_protocol_report_focus(pane.session, false, pane.surface_id)
