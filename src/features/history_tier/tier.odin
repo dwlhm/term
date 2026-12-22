@@ -11,7 +11,15 @@ import codec "../../../packages/ipc/codec"
 @(private = "file")
 _history_stop: bool
 @(private = "file")
-_history_poll_set: ^ipc.Poll_Set
+_history_wake_fd: posix.FD = -1
+
+@(private = "file")
+_History_Signals :: struct {
+	old_term:  posix.sigaction_t,
+	old_int:   posix.sigaction_t,
+	old_pipe:  posix.sigaction_t,
+	installed: bool,
+}
 
 history_run :: proc() -> int {
 	store: hist.History_Store
@@ -28,9 +36,9 @@ history_run_with_store :: proc(store: ^hist.History_Store) -> int {
 		return 1
 	}
 	defer ipc.poll_set_destroy(&set)
-	_history_poll_set = &set
-	defer _history_poll_set = nil
-	_install_history_signals()
+	sig: _History_Signals
+	_install_history_signals(&sig, &set)
+	defer _restore_history_signals(&sig)
 
 	c: ipc.Client
 	if err := rt.session_open(&c, .Derived, false); err.kind != .None {
@@ -184,17 +192,40 @@ _handle_notice :: proc(store: ^hist.History_Store, c: ^ipc.Client, subscribed: ^
 
 @(private = "file")
 _sig_handler :: proc "c" (sig: posix.Signal) {
+	saved := posix.errno()
 	sync.atomic_store(&_history_stop, true)
-	if _history_poll_set != nil {
-		ipc.poll_set_poke(_history_poll_set)
-	}
+	ipc.poll_set_poke_fd(sync.atomic_load(&_history_wake_fd))
+	posix.errno(saved)
 }
 
 @(private = "file")
-_install_history_signals :: proc() {
-	posix.signal(.SIGTERM, _sig_handler)
-	posix.signal(.SIGINT, _sig_handler)
-	posix.signal(.SIGPIPE, auto_cast posix.SIG_IGN)
+_install_history_signals :: proc(st: ^_History_Signals, set: ^ipc.Poll_Set) {
+	sync.atomic_store(&_history_wake_fd, ipc.poll_set_wake_fd(set))
+	act := posix.sigaction_t{sa_handler = _sig_handler, sa_flags = {.RESTART}}
+	posix.sigemptyset(&act.sa_mask)
+	posix.sigaction(.SIGTERM, &act, &st.old_term)
+	posix.sigaction(.SIGINT, &act, &st.old_int)
+	ign := posix.sigaction_t{sa_handler = auto_cast posix.SIG_IGN}
+	posix.sigemptyset(&ign.sa_mask)
+	posix.sigaction(.SIGPIPE, &ign, &st.old_pipe)
+	st.installed = true
+}
+
+@(private = "file")
+_restore_history_signals :: proc(st: ^_History_Signals) {
+	mask, old_mask: posix.sigset_t
+	posix.sigemptyset(&mask)
+	posix.sigaddset(&mask, .SIGTERM)
+	posix.sigaddset(&mask, .SIGINT)
+	posix.pthread_sigmask(.BLOCK, &mask, &old_mask)
+	sync.atomic_store(&_history_wake_fd, posix.FD(-1))
+	if st.installed {
+		posix.sigaction(.SIGTERM, &st.old_term, nil)
+		posix.sigaction(.SIGINT, &st.old_int, nil)
+		posix.sigaction(.SIGPIPE, &st.old_pipe, nil)
+		st.installed = false
+	}
+	posix.pthread_sigmask(.SETMASK, &old_mask, nil)
 }
 
 // _history_event: a BLOCK notice as the store's event.

@@ -6,6 +6,7 @@ import "core:crypto"
 import "core:fmt"
 import "core:os"
 import "core:strconv"
+import "core:sync"
 import "core:sys/posix"
 import rt "../session_runtime"
 import ipc "../../../packages/ipc"
@@ -93,22 +94,25 @@ Signal_State :: struct {
 }
 
 @(private = "file")
-_sigchld_set: ^ipc.Poll_Set
+_sigchld_wake_fd: posix.FD = -1
 
 @(private = "file")
 _on_sigchld :: proc "c" (sig: posix.Signal) {
 	saved := posix.errno()
-	ipc.poll_set_poke(_sigchld_set) // the loop reaps once it wakes
+	ipc.poll_set_poke_fd(sync.atomic_load(&_sigchld_wake_fd)) // the loop reaps once it wakes
 	posix.errno(saved)
 }
 
 // _signals_install: SIGCHLD → a poke of set, SIGPIPE ignored (children get
 // default dispositions back at spawn).
 _signals_install :: proc(st: ^Signal_State, set: ^ipc.Poll_Set) -> bool {
-	_sigchld_set = set
+	sync.atomic_store(&_sigchld_wake_fd, ipc.poll_set_wake_fd(set))
 	act := posix.sigaction_t{sa_handler = _on_sigchld, sa_flags = {.RESTART, .NOCLDSTOP}}
 	posix.sigemptyset(&act.sa_mask)
-	if posix.sigaction(.SIGCHLD, &act, &st.old_chld) != .OK do return false
+	if posix.sigaction(.SIGCHLD, &act, &st.old_chld) != .OK {
+		sync.atomic_store(&_sigchld_wake_fd, posix.FD(-1))
+		return false
+	}
 	ign := posix.sigaction_t{sa_handler = auto_cast posix.SIG_IGN}
 	posix.sigemptyset(&ign.sa_mask)
 	posix.sigaction(.SIGPIPE, &ign, &st.old_pipe)
@@ -117,12 +121,17 @@ _signals_install :: proc(st: ^Signal_State, set: ^ipc.Poll_Set) -> bool {
 }
 
 _signals_restore :: proc(st: ^Signal_State) {
+	mask, old_mask: posix.sigset_t
+	posix.sigemptyset(&mask)
+	posix.sigaddset(&mask, .SIGCHLD)
+	posix.pthread_sigmask(.BLOCK, &mask, &old_mask)
+	sync.atomic_store(&_sigchld_wake_fd, posix.FD(-1))
 	if st.installed {
 		posix.sigaction(.SIGCHLD, &st.old_chld, nil)
 		posix.sigaction(.SIGPIPE, &st.old_pipe, nil)
 		st.installed = false
 	}
-	_sigchld_set = nil
+	posix.pthread_sigmask(.SETMASK, &old_mask, nil)
 }
 
 // _start_core launches `libexec/term/core` detached (new session,
