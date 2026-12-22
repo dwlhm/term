@@ -57,7 +57,16 @@ emoji_atlas_init :: proc(ea: ^Emoji_Atlas_Manager, pixel_size: f32) -> bool {
 	ea.face = 0
 	ea.pixel_size = pixel_size if pixel_size > 0 else 16.0
 
-	if tc.library_init(&ea.lib, tc.Config{max_faces = 4, glyph_cache_entries = 64}) != .None {
+	// Emoji_Atlas_Manager caches packed bitmaps in its own RGBA8 atlas + map,
+	// so keep text/core's internal cache compact (256 KiB fits a 160x160 BGRA strike).
+	emoji_cfg := tc.Config{
+		max_faces           = 4,
+		glyph_cache_entries = 4,
+		glyph_cache_bytes   = 256 * 1024,
+		line_glyph_cap      = 32,
+		line_caret_cap      = 33,
+	}
+	if tc.library_init(&ea.lib, emoji_cfg) != .None {
 		return true
 	}
 	ea.lib_ready = true
