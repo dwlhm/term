@@ -303,6 +303,12 @@ format_key_into :: proc(k: Key, platform: Platform, buf: []u8, pos: int) -> int 
 	case K_BACKSPACE:   return buf_append(buf, n, "⌫" if platform == .Mac else "Backspace")
 	case K_DELETE:      return buf_append(buf, n, "⌦" if platform == .Mac else "Delete")
 	case K_SPACE:       return buf_append(buf, n, "Space")
+	// Microsoft Style Guide (keys-keyboard-shortcuts, 2026-12-17):
+	// "plus sign (+): Spell out plus sign when referring to a key."
+	// On Windows and Linux, '+' is the modifier separator, so format K_PLUS as
+	// "Plus" to avoid ambiguous "Ctrl++" / "Shift+Alt++"; on Mac there is no
+	// '+' separator ("⌘+").
+	case K_PLUS:        return buf_append(buf, n, "+" if platform == .Mac else "Plus")
 	case K_LEFT:        return buf_append(buf, n, "←" if platform == .Mac else "Left")
 	case K_RIGHT:       return buf_append(buf, n, "→" if platform == .Mac else "Right")
 	case K_UP:          return buf_append(buf, n, "↑" if platform == .Mac else "Up")

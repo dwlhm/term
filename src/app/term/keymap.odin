@@ -362,8 +362,9 @@ TERM_KEYS_WINDOWS := []keymap.Binding_Spec{
 	{seq = "alt+8",             command = keymap.Command(Action_Id.Tab_Select_8),          scope = keymap.ROOT},
 	{seq = "alt+9",             command = keymap.Command(Action_Id.Tab_Select_9),          scope = keymap.ROOT},
 	// Windows Terminal defaults.json:760 (Terminal.DuplicatePaneRight: alt+shift+plus) + alt+shift+equals for US keyboards.
-	{seq = "alt+shift+equals",  command = keymap.Command(Action_Id.Pane_Split_Right),      scope = keymap.ROOT},
+	// Put equals last so it wins the display label ("Shift+Alt+=") over Shift+Alt+Plus.
 	{seq = "alt+shift+plus",    command = keymap.Command(Action_Id.Pane_Split_Right),      scope = keymap.ROOT},
+	{seq = "alt+shift+equals",  command = keymap.Command(Action_Id.Pane_Split_Right),      scope = keymap.ROOT},
 	// Windows Terminal defaults.json:759 (Terminal.DuplicatePaneDown: alt+shift+-).
 	{seq = "alt+shift+minus",   command = keymap.Command(Action_Id.Pane_Split_Down),       scope = keymap.ROOT},
 	// Windows Terminal defaults.json:758 (Terminal.ClosePane: ctrl+shift+w).

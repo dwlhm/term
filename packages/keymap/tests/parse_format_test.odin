@@ -112,6 +112,12 @@ format_platform_modifier_order :: proc(t: ^testing.T) {
 	seq_multi_win, _ := km.chord_parse("primary+k primary+s", .Windows)
 	testing.expect_value(t, km.sequence_format(seq_multi_win, .Windows, buf[:]), "Ctrl+K Ctrl+S")
 
+	// Plus key formatting: Mac uses "+" (no '+' modifier separator), Windows/Linux spell "Plus".
+	seq_plus_mod, _ := km.chord_parse("ctrl+plus", .Windows)
+	testing.expect_value(t, km.sequence_format(seq_plus_mod, .Mac, buf[:]), "⌃+")
+	testing.expect_value(t, km.sequence_format(seq_plus_mod, .Windows, buf[:]), "Ctrl+Plus")
+	testing.expect_value(t, km.sequence_format(seq_plus_mod, .Linux, buf[:]), "Ctrl+Plus")
+
 	// Small buffer truncation must not panic or go out of bounds.
 	small: [4]u8
 	s := km.sequence_format(seq_win_redo, .Windows, small[:])

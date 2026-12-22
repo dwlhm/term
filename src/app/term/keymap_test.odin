@@ -654,3 +654,21 @@ test_keymap_keys_equal_sdl3_keycodes :: proc(t: ^testing.T) {
 		testing.expectf(t, u32(p.km) == u32(p.sdl), "%s mismatch: keymap=0x%x sdl3=0x%x", p.name, u32(p.km), u32(p.sdl))
 	}
 }
+
+@test
+test_windows_split_right_and_zoom_labels :: proc(t: ^testing.T) {
+	km: keymap.Keymap
+	_, ok := term_keymap_init(&km, .Windows)
+	testing.expect(t, ok, "Windows keymap must initialize")
+	defer keymap.keymap_destroy(&km)
+
+	path := [?]keymap.Scope{keymap.ROOT}
+	buf: [64]u8
+	// alt+shift+equals wins the Split Pane Right label on Windows (no "Shift+Alt++").
+	split_lbl := term_action_label(&km, .Pane_Split_Right, path[:], .Windows, buf[:])
+	testing.expect_value(t, split_lbl, "Shift+Alt+=")
+
+	// ctrl+plus formats '+' as "Plus" on Windows (no "Ctrl++").
+	zoom_lbl := term_action_label(&km, .Font_Zoom_In, path[:], .Windows, buf[:])
+	testing.expect_value(t, zoom_lbl, "Ctrl+Plus")
+}
