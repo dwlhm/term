@@ -19,10 +19,22 @@ of the pinned suite:
 The run fails when a pass fails (regression), when a fail passes (remove the
 reason, or --update), when an id is missing from either side, when a fail or
 excluded line has no reason, or names an undefined one. Excluded cases still
-run and their outcome is listed, but it does not fail the run. --update
-rewrites pass/fail from this run, keeps every reason and every excluded line,
-and leaves a new fail without a reason, so the next run fails until someone
-writes one.
+run and their outcome is listed, but it does not fail the run.
+
+check.py's verdict is kept as it is. Next to it, the runner compares the
+expected and observed SVGs again without the root viewBox, with the same
+svgutil.is_similar (maxDelta=1.0) on the same elements: the suite defines the
+glyphs, their order and positions, but no viewBox rule, and each of its
+reference engines draws the viewBox from its own platform metrics. A fail
+whose glyphs match is a viewBox-only fail and carries the reason key
+viewbox-convention; the run fails when a case with that key has glyphs that
+no longer match (a glyph regression), and when a viewBox-only fail lacks the
+key. The key is only allowed on fail lines.
+
+--update rewrites pass/fail from this run, keeps every reason and every
+excluded line, sets or drops viewbox-convention from this run's glyph
+comparison, and leaves any other new fail without a reason, so the next run
+fails until someone writes one.
 """
 
 import argparse
@@ -36,6 +48,7 @@ ENGINE = "TextCore"
 FONTTEST_ID = "{https://github.com/OpenType/fonttest}id"
 XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
 STATUSES = ("pass", "fail", "excluded")
+VIEWBOX_KEY = "viewbox-convention"
 
 
 def load_expected(path):
@@ -66,6 +79,8 @@ def load_expected(path):
         for key in filter(None, reason.split(",")):
             if key not in reasons:
                 errors.append("%s:%d: %s names reason %r, which no @ line defines" % (path, n, tid, key))
+        if VIEWBOX_KEY in reason.split(",") and status != "fail":
+            errors.append("%s:%d: %s: %s is only allowed on a fail line" % (path, n, tid, VIEWBOX_KEY))
         if tid in rows:
             errors.append("%s:%d: %s listed twice" % (path, n, tid))
         rows[tid] = (status, reason)
@@ -78,6 +93,24 @@ def write_expected(path, header, rows):
             f.write(line + "\n")
         for tid, (status, reason) in rows:
             f.write("%s\t%s\t%s\n" % (tid, status, reason) if status != "pass" else "%s\tpass\n" % tid)
+
+
+def keys_of(reason):
+    return [k for k in reason.split(",") if k]
+
+
+def with_viewbox_key(reason, glyphs_match):
+    """reason with viewbox-convention set when glyphs_match, else dropped;
+    the other keys keep their order."""
+    keys = [k for k in keys_of(reason) if k != VIEWBOX_KEY]
+    return ",".join(([VIEWBOX_KEY] if glyphs_match else []) + keys)
+
+
+def without_viewbox(svg):
+    """A copy of svg without the root viewBox attribute."""
+    plain = copy.deepcopy(svg)
+    plain.attrib.pop("viewBox", None)
+    return plain
 
 
 def freestack_report(suite):
@@ -154,6 +187,21 @@ def main():
     for filename in checker.reports:
         for e in checker.reports[filename].findall(".//*[@class='expected']"):
             expected_svg[e.attrib[check.FONTTEST_ID]] = e.find("svg")
+    # The second comparison: glyphs only. check.py prefixed the observed ids
+    # with "OBSERVED/" after judging (add_prefix_to_svg_ids); undo that on a
+    # copy so the symbol ids and hrefs compare as check.py compared them.
+    glyphs_match = {}
+    for tid in ids:
+        observed = checker.observed[tid]
+        if tid not in expected_svg or observed.tag != "svg":
+            continue  # expected-no-crash case, or the engine did not render
+        plain = copy.deepcopy(observed)
+        for sym in plain.iter("symbol"):
+            sym.attrib["id"] = sym.attrib["id"].replace("OBSERVED/", "", 1)
+        for use in plain.iter("use"):
+            use.attrib[XLINK_HREF] = use.attrib[XLINK_HREF].replace("#OBSERVED/", "#", 1)
+        glyphs_match[tid] = svgutil.is_similar(without_viewbox(expected_svg[tid]), without_viewbox(plain), maxDelta=1.0)
+
     fs_rejudged, same_svg = {}, {}
     for tid, svg in fs_observed.items():
         checker.normalize_svg(svg)
@@ -180,12 +228,12 @@ def main():
             elif actual[tid]:
                 rows.append((tid, ("pass", "")))
             else:
-                rows.append((tid, ("fail", reason if status == "fail" else "")))
+                rows.append((tid, ("fail", with_viewbox_key(reason if status == "fail" else "", glyphs_match.get(tid, False)))))
         write_expected(expected_path, header, rows)
         print("text-rendering-tests: wrote %d ids to %s" % (len(rows), expected_path))
         return 0
 
-    regressions, fixed = [], []
+    regressions, fixed, glyph_regressions, viewbox_unmarked = [], [], [], []
     missing = sorted(set(ids) - set(expected), key=check.sortkey)
     stale = sorted(set(expected) - set(ids), key=check.sortkey)
     counts = {"pass": 0, "fail": 0, "excluded": 0}
@@ -204,6 +252,12 @@ def main():
             regressions.append(tid)
         if status == "fail" and ok:
             fixed.append(tid)
+        if status == "fail" and not ok:
+            marked = VIEWBOX_KEY in keys_of(reason)
+            if marked and not glyphs_match.get(tid, False):
+                glyph_regressions.append(tid)
+            if not marked and glyphs_match.get(tid, False):
+                viewbox_unmarked.append(tid)
         if tid in same_svg:
             compared += 1
             if not same_svg[tid]:
@@ -216,8 +270,11 @@ def main():
 
     lines = [
         "text-rendering-tests %s, engine %s (%s)" % (args.rev, ENGINE, checker.get_version().strip()),
-        "cases: %d; pass %d, fail %d (expected), excluded %d" % (
-            len(ids), counts["pass"], counts["fail"], counts["excluded"]),
+        "cases: %d; pass %d, fail %d (expected; %s: %d, glyph fails: %d), excluded %d" % (
+            len(ids), counts["pass"], counts["fail"], VIEWBOX_KEY,
+            sum(1 for st, r in expected.values() if st == "fail" and VIEWBOX_KEY in keys_of(r)),
+            sum(1 for st, r in expected.values() if st == "fail" and VIEWBOX_KEY not in keys_of(r)),
+            counts["excluded"]),
         "published FreeStack report: %s, %s" % (fs_version, fs_date),
         "  its verdict changes when this check.py judges its SVGs: %s" % (", ".join(
             "%s (%s -> %s)" % (t, "pass" if fs_published[t] else "fail", "pass" if fs_rejudged[t] else "fail")
@@ -230,7 +287,7 @@ def main():
         "excluded (outcome shown, not checked):",
     ] + excluded_lines + [
         "reasons (cases):",
-    ] + ["  %s (%d): %s" % (key, sum(1 for st, r in expected.values() if key in r.split(",")), text)
+    ] + ["  %s (%d): %s" % (key, sum(1 for st, r in expected.values() if key in keys_of(r)), text)
          for key, text in reasons.items()] + [
         "report: %s" % os.path.join(out, "report.html"),
     ]
@@ -244,6 +301,12 @@ def main():
         failed = True
     if fixed:
         lines.append("now passing, update %s: %s" % (expected_path, ", ".join(fixed)))
+        failed = True
+    if glyph_regressions:
+        lines.append("GLYPH REGRESSIONS (%s, glyphs no longer match): %s" % (VIEWBOX_KEY, ", ".join(glyph_regressions)))
+        failed = True
+    if viewbox_unmarked:
+        lines.append("glyphs match, only the viewBox differs; add %s (or --update): %s" % (VIEWBOX_KEY, ", ".join(viewbox_unmarked)))
         failed = True
     lines.append("text-rendering-tests: %s" % ("FAIL" if failed else "OK"))
     summary = "\n".join(lines) + "\n"
