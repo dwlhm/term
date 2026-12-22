@@ -8,6 +8,7 @@ package text_field_demo
 
 import "core:c"
 import "core:fmt"
+import "core:hash"
 import "core:os"
 import "core:strconv"
 import "core:strings"
@@ -241,7 +242,46 @@ app_destroy :: proc(app: ^Demo_App) {
 	app^ = {}
 }
 
+// log_events (--log-events) prints every key, text, preedit and focus event
+// to stderr with the SDL text input state, to see what a platform input
+// method (emoji picker, IME) actually delivers.
+log_events := false
+
+// log_fields prints a field's contents after a frame whenever they changed
+// (compared by length and FNV-1a hash, so any length works).
+log_fields :: proc(app: ^Demo_App) {
+	@(static) last: [2]struct {
+		n:    int,
+		hash: u64,
+		seen: bool,
+	}
+	fields := [2]string{string(app.field1[:]), string(app.field2[:])}
+	for f, i in fields {
+		h := hash.fnv64a(transmute([]u8)f)
+		if last[i].seen && last[i].n == len(f) && last[i].hash == h do continue
+		last[i] = {len(f), h, true}
+		fmt.eprintfln("frame field%d=%q (%d bytes)", i + 1, f, len(f))
+	}
+}
+
+log_event :: proc(app: ^Demo_App, ev: ^sdl3.Event) {
+	active := sdl3.TextInputActive(app.win)
+	#partial switch ev.type {
+	case .KEY_DOWN, .KEY_UP:
+		fmt.eprintfln("event %v key=0x%x mod=0x%x repeat=%v text_input_active=%v", ev.type, u32(ev.key.key), transmute(u16)ev.key.mod, ev.key.repeat, active)
+	case .TEXT_EDITING:
+		s := string(ev.edit.text) if ev.edit.text != nil else ""
+		fmt.eprintfln("event TEXT_EDITING text=%q bytes=%x start=%d length=%d text_input_active=%v", s, transmute([]u8)s, ev.edit.start, ev.edit.length, active)
+	case .TEXT_INPUT:
+		s := string(ev.text.text) if ev.text.text != nil else ""
+		fmt.eprintfln("event TEXT_INPUT text=%q bytes=%x text_input_active=%v", s, transmute([]u8)s, active)
+	case .WINDOW_FOCUS_GAINED, .WINDOW_FOCUS_LOST:
+		fmt.eprintfln("event %v text_input_active=%v", ev.type, active)
+	}
+}
+
 app_handle_event :: proc(app: ^Demo_App, ev: ^sdl3.Event) {
+	if log_events do log_event(app, ev)
 	#partial switch ev.type {
 	case .QUIT:
 		app.running = false
@@ -289,11 +329,13 @@ app_handle_event :: proc(app: ^Demo_App, ev: ^sdl3.Event) {
 app_sync_platform_state :: proc(app: ^Demo_App) {
 	ime_r, want_text := gui.text_input_wanted(&app.ui)
 	if want_text && !app.text_input_active {
-		_ = sdl3.StartTextInput(app.win)
+		ok := sdl3.StartTextInput(app.win)
+		if log_events do fmt.eprintfln("StartTextInput ok=%v", ok)
 		app.text_input_active = true
 		app.has_last_ime_rect = false
 	} else if !want_text && app.text_input_active {
-		_ = sdl3.StopTextInput(app.win)
+		ok := sdl3.StopTextInput(app.win)
+		if log_events do fmt.eprintfln("StopTextInput ok=%v", ok)
 		gui.input_preedit(&app.ui, "", 0)
 		app.text_input_active = false
 		app.has_last_ime_rect = false
@@ -329,6 +371,7 @@ app_step_frame :: proc(app: ^Demo_App, now: time.Duration) {
 
 	font_frame_begin(&app.font)
 	gui.frame_begin(&app.ui, f32(win_w), f32(win_h), now)
+	defer if log_events do log_fields(app)
 
 	// Root-scoped demo commands (F1 debug toggle, primary+Q quit).
 	if gui.command_received(&app.ui, 0, CMD_TOGGLE_DEBUG) {
@@ -414,6 +457,7 @@ app_step_frame :: proc(app: ^Demo_App, now: time.Duration) {
 
 		// Drain any accumulated gui errors into the status line.
 		if errs := gui.errors_take(&app.ui); len(errs) > 0 {
+			if log_events do for e in errs do fmt.eprintfln("gui error: %s", e)
 			pos := 0
 			for e, idx in errs {
 				if idx > 0 && pos + 2 < len(app.last_error_buf) {
@@ -906,8 +950,10 @@ run :: proc() -> int {
 			blink_interval = time.Duration(ms) * time.Millisecond
 		case "--smoke":
 			smoke = true
+		case "--log-events":
+			log_events = true
 		case "-h", "--help":
-			fmt.println("Usage: text_field_demo [--font <path>] [--blink <ms>] [--smoke]")
+			fmt.println("Usage: text_field_demo [--font <path>] [--blink <ms>] [--smoke] [--log-events]")
 			return 0
 		case:
 			fmt.eprintfln("unknown argument %q", args[i])

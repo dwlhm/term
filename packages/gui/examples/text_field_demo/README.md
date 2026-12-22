@@ -16,6 +16,7 @@ Options (when running `./bin/gui_text_field_demo` directly):
 
 - `--font <path>`: the base face (TrueType/OpenType/TTC face 0; default on macOS: `/System/Library/Fonts/SFNS.ttf`; required on other OSes). OS fallback still applies after it.
 - `--blink <ms>`: caret blink half-period in milliseconds (`0` disables blinking; default `600`).
+- `--log-events`: print every key, text input, preedit and window-focus event to stderr with the SDL text-input state, plus the field contents whenever they change and every gui error. Use it when an input method (emoji picker, IME) seems to drop text: the log shows where the text stops.
 - `--smoke`: hidden-window scripted SDL event test (`make test-gui-examples`). Verifies SDL event wiring, clipboard, `max_len`, `SDL_StartTextInput`/`StopTextInput`, and a typed line mixing Latin, 日本語, Arabic letters and 13 emoji sequences (caret count = graphemes + 1, no missing graphemes on macOS, color glyphs uploaded, Backspace removes a whole flag and a whole ZWJ family); does **not** prove real OS IME works or that the text looks right.
 
 ## Text: measure, carets, draw
