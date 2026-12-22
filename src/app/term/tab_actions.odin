@@ -4,6 +4,7 @@ package term
 // Part of Tier 3 Application Shell (src/app/term/*).
 
 import "core:fmt"
+import keymap "../../../packages/keymap"
 import plat_win "../../platform/window"
 import chrome_render "../../../packages/composer/chrome_gpu"
 import chrome_splits "../../../packages/ui/splits"
@@ -138,19 +139,26 @@ app_show_tab_context_menu :: proc(app: ^Term_App, tab_idx: int, mx, my: f32) {
 	entry := &app.tabs_mgr.entries[tab_idx]
 	can_move_pane := entry.split_tree != nil && entry.split_tree.kind != .Leaf
 
+	path_buf: [3]keymap.Scope
+	path := term_focus_path(term_focused_in_alt_screen(&app.mux), &path_buf)
+	bind := proc(app: ^Term_App, path: []keymap.Scope, act: Action_Id) -> keymap.Sequence {
+		seq, _ := term_action_first_binding(&app.km, act, path)
+		return seq
+	}
+
 	items := []plat_win.Platform_Menu_Item{
-		{title = "Rename Tab",              shortcut = "",  shift_mod = false, is_separator = false, enabled = true,          action_tag = 6},
-		{title = "Duplicate Tab",           shortcut = "",  shift_mod = false, is_separator = false, enabled = true,          action_tag = 7},
-		{title = "",                        shortcut = "",  shift_mod = false, is_separator = true,  enabled = false,         action_tag = 0},
-		{title = "Move Tab to New Window",  shortcut = "",  shift_mod = false, is_separator = false, enabled = true,          action_tag = 8},
-		{title = "Move Pane to New Tab",    shortcut = "",  shift_mod = false, is_separator = false, enabled = can_move_pane, action_tag = 9},
-		{title = "",                        shortcut = "",  shift_mod = false, is_separator = true,  enabled = false,         action_tag = 0},
-		{title = "Close Tab",               shortcut = "w", shift_mod = false, is_separator = false, enabled = true,          action_tag = 1},
-		{title = "Close Other Tabs",        shortcut = "",  shift_mod = false, is_separator = false, enabled = has_others,    action_tag = 2},
-		{title = "Close Tabs to the Right", shortcut = "",  shift_mod = false, is_separator = false, enabled = has_right,     action_tag = 3},
-		{title = "",                        shortcut = "",  shift_mod = false, is_separator = true,  enabled = false,         action_tag = 0},
-		{title = "Split Pane Right",        shortcut = "d", shift_mod = false, is_separator = false, enabled = true,          action_tag = 4},
-		{title = "New Tab",                 shortcut = "t", shift_mod = false, is_separator = false, enabled = true,          action_tag = 5},
+		{title = "Rename Tab",              is_separator = false, enabled = true,          action_tag = 6},
+		{title = "Duplicate Tab",           is_separator = false, enabled = true,          action_tag = 7},
+		{title = "",                        is_separator = true,  enabled = false,         action_tag = 0},
+		{title = "Move Tab to New Window",  is_separator = false, enabled = true,          action_tag = 8},
+		{title = "Move Pane to New Tab",    is_separator = false, enabled = can_move_pane, action_tag = 9},
+		{title = "",                        is_separator = true,  enabled = false,         action_tag = 0},
+		{title = "Close Tab",               binding = bind(app, path, .Tab_Close),        is_separator = false, enabled = true,          action_tag = 1},
+		{title = "Close Other Tabs",        is_separator = false, enabled = has_others,    action_tag = 2},
+		{title = "Close Tabs to the Right", is_separator = false, enabled = has_right,     action_tag = 3},
+		{title = "",                        is_separator = true,  enabled = false,         action_tag = 0},
+		{title = "Split Pane Right",        binding = bind(app, path, .Pane_Split_Right), is_separator = false, enabled = true,          action_tag = 4},
+		{title = "New Tab",                 binding = bind(app, path, .Tab_New),          is_separator = false, enabled = true,          action_tag = 5},
 	}
 
 	lx, ly := mx / app.window.pixel_ratio, my / app.window.pixel_ratio

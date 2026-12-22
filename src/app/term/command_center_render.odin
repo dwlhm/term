@@ -2,6 +2,7 @@ package term
 
 import "core:fmt"
 import "core:strings"
+import keymap "../../../packages/keymap"
 import ui "../../../packages/ui"
 import comp "../../../packages/ui/components"
 import chrome_splits "../../../packages/ui/splits"
@@ -63,7 +64,6 @@ _format_tab_palette_row :: proc(src: Command_Center_Sources, tab_index, idx: int
 
 @(private = "file") CC_LABELS := [Command_Center_Mode]string{.Commands = "Commands", .Tabs = "Tabs", .Sessions = "Sessions"}
 @(private = "file") CC_PLACEHOLDERS := [Command_Center_Mode]string{.Commands = "Search commands…", .Tabs = "Switch to tab…", .Sessions = "Filter background sessions…"}
-@(private = "file") CC_EMPTY := [Command_Center_Mode]string{.Commands = "No matching commands", .Tabs = "No matching tabs", .Sessions = "No background sessions. Keep Running in Background (⌥⌘B) moves the focused pane here."}
 
 command_center_props :: proc(
 	cc: ^Command_Center_State,
@@ -72,6 +72,9 @@ command_center_props :: proc(
 	chips_buf: ^[len(Command_Center_Mode)]comp.Command_Palette_Chip,
 	rows_buf: ^[comp.MAX_PALETTE_ROWS]comp.Command_Palette_Row,
 	hints_buf: ^[4][2]string,
+	km: ^keymap.Keymap = nil,
+	path: []keymap.Scope = nil,
+	platform: keymap.Platform = TERM_HOST_PLATFORM,
 ) -> (props: comp.Command_Palette_Props, ok: bool) {
 	if cc == nil || layout == nil || chips_buf == nil || rows_buf == nil || hints_buf == nil || (!cc.visible && !cc.closing) {
 		return {}, false
@@ -106,12 +109,15 @@ command_center_props :: proc(
 		case .Action:
 			meta, found := action_get_metadata(row.action)
 			if found {
+				lbl_buf: [64]u8
+				lbl := term_action_label(km, row.action, path, platform, lbl_buf[:])
+				shortcut := strings.clone(lbl, context.temp_allocator) if len(lbl) > 0 else ""
 				rows_buf[out_rows] = comp.Command_Palette_Row{
 					kind     = .Action,
 					index    = idx,
 					title    = meta.title,
 					subtitle = meta.description,
-					shortcut = meta.shortcut,
+					shortcut = shortcut,
 					selected = sel,
 					hovered  = hov,
 				}
@@ -158,9 +164,29 @@ command_center_props :: proc(
 		out_rows += 1
 	}
 
+	empty_text: string
+	switch cc.mode {
+	case .Commands: empty_text = "No matching commands"
+	case .Tabs:     empty_text = "No matching tabs"
+	case .Sessions:
+		detach_buf: [64]u8
+		detach_lbl := term_action_label(km, .Tab_Detach, path, platform, detach_buf[:])
+		if len(detach_lbl) > 0 {
+			empty_text = fmt.tprintf("No background sessions. Keep Running in Background (%s) moves the focused pane here.", detach_lbl)
+		} else {
+			empty_text = "No background sessions. Keep Running in Background moves the focused pane here."
+		}
+	}
+
 	hint_count := 3
 	if cc.mode == .Sessions {
-		hints_buf^ = {{"↵", "Open"}, {"⇥", "Mode"}, {"⌘⌫", "Kill"}, {"esc", "Close"}}
+		kill_seq := keymap.Sequence{
+			chords = {0 = {key = keymap.K_BACKSPACE, mods = {.Super} if platform == .Mac else {.Ctrl}}},
+			len    = 1,
+		}
+		kill_buf: [32]u8
+		kill_lbl := strings.clone(keymap.sequence_format(kill_seq, platform, kill_buf[:]), context.temp_allocator)
+		hints_buf^ = {{"↵", "Open"}, {"⇥", "Mode"}, {kill_lbl, "Kill"}, {"esc", "Close"}}
 		hint_count = 4
 	} else {
 		hints_buf[0] = {"↵", "Open"}
@@ -187,7 +213,7 @@ command_center_props :: proc(
 		total_rows    = cc.row_count,
 		visible_cap   = COMMAND_CENTER_VISIBLE_CAP,
 		scroll_offset = cc.scroll_offset,
-		empty_text    = CC_EMPTY[cc.mode],
+		empty_text    = empty_text,
 		hints         = hints_buf[:hint_count],
 		measure       = metrics_text_measure(&layout.metrics),
 	}, true

@@ -1,7 +1,138 @@
 package platform_window
 
 import "core:strings"
+import "core:unicode/utf8"
 import "vendor:sdl3"
+import keymap "../../../packages/keymap"
+
+// AppKit NSEventModifierFlags (AppKit/NSEvent.h, macOS SDK):
+//   NSEventModifierFlagShift   = 1 << 17
+//   NSEventModifierFlagControl = 1 << 18
+//   NSEventModifierFlagOption  = 1 << 19
+//   NSEventModifierFlagCommand = 1 << 20
+DARWIN_MOD_SHIFT   :: uint(1 << 17)
+DARWIN_MOD_CONTROL :: uint(1 << 18)
+DARWIN_MOD_OPTION  :: uint(1 << 19)
+DARWIN_MOD_COMMAND :: uint(1 << 20)
+
+// AppKit special character constants (AppKit/NSText.h and AppKit/NSEvent.h, macOS SDK):
+@(private = "file")
+NS_ENTER_CHAR            :: rune(0x0003) // NSEnterCharacter
+@(private = "file")
+NS_BACKSPACE_CHAR        :: rune(0x0008) // NSBackspaceCharacter
+@(private = "file")
+NS_TAB_CHAR              :: rune(0x0009) // NSTabCharacter
+@(private = "file")
+NS_CARRIAGE_RETURN_CHAR  :: rune(0x000d) // NSCarriageReturnCharacter
+@(private = "file")
+NS_ESCAPE_CHAR           :: rune(0x001b)
+@(private = "file")
+NS_DELETE_CHAR           :: rune(0x007f) // NSDeleteCharacter
+@(private = "file")
+NS_UP_ARROW_KEY          :: rune(0xF700) // NSUpArrowFunctionKey
+@(private = "file")
+NS_DOWN_ARROW_KEY        :: rune(0xF701) // NSDownArrowFunctionKey
+@(private = "file")
+NS_LEFT_ARROW_KEY        :: rune(0xF702) // NSLeftArrowFunctionKey
+@(private = "file")
+NS_RIGHT_ARROW_KEY       :: rune(0xF703) // NSRightArrowFunctionKey
+@(private = "file")
+NS_F1_KEY                :: rune(0xF704) // NSF1FunctionKey .. NSF24FunctionKey (0xF71B)
+@(private = "file")
+NS_INSERT_KEY            :: rune(0xF727) // NSInsertFunctionKey
+@(private = "file")
+NS_HOME_KEY              :: rune(0xF729) // NSHomeFunctionKey
+@(private = "file")
+NS_END_KEY               :: rune(0xF72B) // NSEndFunctionKey
+@(private = "file")
+NS_PAGE_UP_KEY           :: rune(0xF72C) // NSPageUpFunctionKey
+@(private = "file")
+NS_PAGE_DOWN_KEY         :: rune(0xF72D) // NSPageDownFunctionKey
+@(private = "file")
+NS_PRINT_SCREEN_KEY      :: rune(0xF72E) // NSPrintScreenFunctionKey
+@(private = "file")
+NS_PAUSE_KEY             :: rune(0xF730) // NSPauseFunctionKey
+
+// darwin_menu_key_equivalent converts a keymap.Sequence to an AppKit NSMenuItem
+// (keyEquivalent, keyEquivalentModifierMask) pair.
+//
+// Apple NSMenuItem.keyEquivalentModifierMask documentation
+// (developer.apple.com/documentation/appkit/nsmenuitem/keyequivalentmodifiermask):
+//   "NSShiftKeyMask is a valid modifier for any key equivalent in mask. This
+//   allows you to specify key-equivalents such as Command-Shift-1 that are
+//   consistent across all keyboards. However, with a few exceptions (such as
+//   the German 'ß' character), a lowercase character with NSShiftKeyMask is
+//   interpreted the same as the uppercase character without that mask. For
+//   example, Command-Shift-c and Command-C are considered to be identical key
+//   equivalents."
+// We therefore always emit lowercase key equivalents and set DARWIN_MOD_SHIFT
+// explicitly in mod_mask.
+//
+// Apple NSMenuItem.keyEquivalent documentation
+// (developer.apple.com/documentation/appkit/nsmenuitem/keyequivalent):
+//   "If you want to specify the Backspace key as the key equivalent for a menu
+//   item, use a single character string with NSBackspaceCharacter (defined in
+//   NSText.h as 0x08) and for the Forward Delete key, use NSDeleteCharacter
+//   (defined in NSText.h as 0x7F)."
+// Arrows, navigation keys, and F1..F24 use the NS*FunctionKey Unicode Private
+// Use Area code points (0xF700..0xF730) from AppKit/NSEvent.h.
+//
+// Multi-chord sequences (seq.len > 1) cannot be represented by NSMenuItem
+// (which accepts a single keyEquivalent + modifier mask), so they return
+// ok = false and the menu item shows no key equivalent.
+darwin_menu_key_equivalent :: proc(seq: keymap.Sequence, buf: ^[8]u8) -> (key_equiv: string, mod_mask: uint, ok: bool) {
+	if seq.len != 1 || buf == nil do return "", 0, false
+
+	c := seq.chords[0]
+	if c.key == keymap.K_UNKNOWN || keymap.key_is_modifier(c.key) do return "", 0, false
+
+	r: rune
+	switch c.key {
+	case keymap.K_BACKSPACE:   r = NS_BACKSPACE_CHAR
+	case keymap.K_TAB:         r = NS_TAB_CHAR
+	case keymap.K_RETURN:      r = NS_CARRIAGE_RETURN_CHAR
+	case keymap.K_KP_ENTER:    r = NS_ENTER_CHAR
+	case keymap.K_ESCAPE:      r = NS_ESCAPE_CHAR
+	case keymap.K_DELETE:      r = NS_DELETE_CHAR
+	case keymap.K_UP:          r = NS_UP_ARROW_KEY
+	case keymap.K_DOWN:        r = NS_DOWN_ARROW_KEY
+	case keymap.K_LEFT:        r = NS_LEFT_ARROW_KEY
+	case keymap.K_RIGHT:       r = NS_RIGHT_ARROW_KEY
+	case keymap.K_INSERT:      r = NS_INSERT_KEY
+	case keymap.K_HOME:        r = NS_HOME_KEY
+	case keymap.K_END:         r = NS_END_KEY
+	case keymap.K_PAGEUP:      r = NS_PAGE_UP_KEY
+	case keymap.K_PAGEDOWN:    r = NS_PAGE_DOWN_KEY
+	case keymap.K_PRINTSCREEN: r = NS_PRINT_SCREEN_KEY
+	case keymap.K_PAUSE:       r = NS_PAUSE_KEY
+	case:
+		kv := u32(c.key)
+		if kv >= u32(keymap.K_F1) && kv <= u32(keymap.K_F12) {
+			r = rune(u32(NS_F1_KEY) + (kv - u32(keymap.K_F1)))
+		} else if kv >= u32(keymap.K_F13) && kv <= u32(keymap.K_F24) {
+			r = rune(u32(NS_F1_KEY) + 12 + (kv - u32(keymap.K_F13)))
+		} else if keymap.key_is_graphic(c.key) {
+			r = rune(kv)
+			if r >= 'A' && r <= 'Z' {
+				r += 'a' - 'A'
+			}
+		} else {
+			return "", 0, false
+		}
+	}
+
+	enc, sz := utf8.encode_rune(r)
+	if sz <= 0 || sz > len(buf) do return "", 0, false
+	copy(buf[:sz], enc[:sz])
+
+	mask: uint = 0
+	if .Shift in c.mods do mask |= DARWIN_MOD_SHIFT
+	if .Ctrl  in c.mods do mask |= DARWIN_MOD_CONTROL
+	if .Alt   in c.mods do mask |= DARWIN_MOD_OPTION
+	if .Super in c.mods do mask |= DARWIN_MOD_COMMAND
+
+	return string(buf[:sz]), mask, true
+}
 
 when ODIN_OS == .Darwin {
 	foreign import libobjc "system:objc"
@@ -138,9 +269,6 @@ when ODIN_OS == .Darwin {
 		Set_Enabled_Proc :: #type proc "c" (target: id, sel: SEL, flag: BOOL)
 		Set_Mask_Proc :: #type proc "c" (target: id, sel: SEL, mask: uint)
 
-		NSEventModifierFlagCommand: uint : 1 << 20
-		NSEventModifierFlagShift:   uint : 1 << 17
-
 		for it in items {
 			if it.is_separator {
 				if imp_separator != nil && imp_addItem != nil {
@@ -156,7 +284,9 @@ when ODIN_OS == .Darwin {
 			cf_title := CFStringCreateWithCString(nil, cstr_title, kCFStringEncodingUTF8)
 			defer if cf_title != nil do CFRelease(cf_title)
 
-			cstr_key := strings.clone_to_cstring(it.shortcut, context.temp_allocator)
+			key_buf: [8]u8
+			key_equiv, mod_mask, has_key := darwin_menu_key_equivalent(it.binding, &key_buf)
+			cstr_key := strings.clone_to_cstring(key_equiv if has_key else "", context.temp_allocator)
 			cf_key := CFStringCreateWithCString(nil, cstr_key, kCFStringEncodingUTF8)
 			defer if cf_key != nil do CFRelease(cf_key)
 
@@ -173,10 +303,10 @@ when ODIN_OS == .Darwin {
 					if imp_tag != nil do (Set_Tag_Proc(imp_tag))(it_obj, sel_setTag, it.action_tag)
 					if imp_enabled != nil do (Set_Enabled_Proc(imp_enabled))(it_obj, sel_setEnabled, it.enabled)
 
-					mask := NSEventModifierFlagCommand
-					if it.shift_mod do mask |= NSEventModifierFlagShift
 					imp_mask := class_getMethodImplementation(cls_it_inst, sel_setModifierMask)
-					if imp_mask != nil do (Set_Mask_Proc(imp_mask))(it_obj, sel_setModifierMask, mask)
+					if imp_mask != nil {
+						(Set_Mask_Proc(imp_mask))(it_obj, sel_setModifierMask, mod_mask if has_key else 0)
+					}
 
 					if imp_addItem != nil do (AddItem_Proc(imp_addItem))(menu, sel_addItem, it_obj)
 					if imp_release != nil do (Release_Proc(imp_release))(it_obj, sel_release)

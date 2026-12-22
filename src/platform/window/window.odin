@@ -2,6 +2,7 @@ package platform_window
 
 import "core:c"
 import "vendor:sdl3"
+import keymap "../../../packages/keymap"
 
 // Window wraps an SDL3 window handle with dimension metadata.
 Window :: struct {
@@ -18,8 +19,7 @@ Window :: struct {
 
 Platform_Menu_Item :: struct {
 	title:        string,
-	shortcut:     string,
-	shift_mod:    bool,
+	binding:      keymap.Sequence, // len == 0: no shortcut; len > 1: multi-chord (omitted in native menu)
 	is_separator: bool,
 	enabled:      bool,
 	action_tag:   int,

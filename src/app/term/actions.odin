@@ -8,6 +8,7 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 
+import keymap "../../../packages/keymap"
 import plat_win "../../platform/window"
 import chrome_splits "../../../packages/ui/splits"
 import tabs_feat "../../features/tabs"
@@ -318,21 +319,38 @@ app_open_in_finder :: proc(app: ^Term_App) {
 	}
 }
 
+// term_focused_in_alt_screen reports whether the focused pane is currently in
+// the alternate screen buffer (used to build the active keymap scope path).
+term_focused_in_alt_screen :: proc(mux: ^mux_feat.Multiplexer) -> bool {
+	if mux == nil do return false
+	p := mux_feat.multiplexer_get_focused_pane(mux)
+	if p == nil || p.session == nil do return false
+	_, _, parser_ptr := sess_feat.session_pane_parts(p.session, p.surface_id)
+	return parser_ptr != nil && parser_ptr.in_alt_screen
+}
+
 // app_show_pane_context_menu triggers the authentic native macOS AppKit context menu.
 app_show_pane_context_menu :: proc(app: ^Term_App, mx, my: f32) {
 	if app == nil do return
 
+	path_buf: [3]keymap.Scope
+	path := term_focus_path(term_focused_in_alt_screen(&app.mux), &path_buf)
+	bind := proc(app: ^Term_App, path: []keymap.Scope, act: Action_Id) -> keymap.Sequence {
+		seq, _ := term_action_first_binding(&app.km, act, path)
+		return seq
+	}
+
 	has_selection := app.mouse.selection.active
 	items := []plat_win.Platform_Menu_Item{
-		{title = "Open in Finder",   shortcut = "",  shift_mod = false, is_separator = false, enabled = true,          action_tag = 1},
-		{title = "New Tab",          shortcut = "t", shift_mod = false, is_separator = false, enabled = true,          action_tag = 2},
-		{title = "Split Pane Right", shortcut = "d", shift_mod = false, is_separator = false, enabled = true,          action_tag = 3},
-		{title = "Split Pane Down",  shortcut = "d", shift_mod = true,  is_separator = false, enabled = true,          action_tag = 4},
-		{title = "",                 shortcut = "",  shift_mod = false, is_separator = true,  enabled = false,         action_tag = 0},
-		{title = "Copy",             shortcut = "c", shift_mod = false, is_separator = false, enabled = has_selection, action_tag = 5},
-		{title = "Paste",            shortcut = "v", shift_mod = false, is_separator = false, enabled = true,          action_tag = 6},
-		{title = "",                 shortcut = "",  shift_mod = false, is_separator = true,  enabled = false,         action_tag = 0},
-		{title = "Close Pane",       shortcut = "w", shift_mod = true,  is_separator = false, enabled = true,          action_tag = 7},
+		{title = "Open in Finder",   is_separator = false, enabled = true,          action_tag = 1},
+		{title = "New Tab",          binding = bind(app, path, .Tab_New),          is_separator = false, enabled = true,          action_tag = 2},
+		{title = "Split Pane Right", binding = bind(app, path, .Pane_Split_Right), is_separator = false, enabled = true,          action_tag = 3},
+		{title = "Split Pane Down",  binding = bind(app, path, .Pane_Split_Down),  is_separator = false, enabled = true,          action_tag = 4},
+		{title = "",                 is_separator = true,  enabled = false,         action_tag = 0},
+		{title = "Copy",             binding = bind(app, path, .Clipboard_Copy),   is_separator = false, enabled = has_selection, action_tag = 5},
+		{title = "Paste",            binding = bind(app, path, .Clipboard_Paste),  is_separator = false, enabled = true,          action_tag = 6},
+		{title = "",                 is_separator = true,  enabled = false,         action_tag = 0},
+		{title = "Close Pane",       binding = bind(app, path, .Pane_Close),       is_separator = false, enabled = true,          action_tag = 7},
 	}
 
 	logical_x := mx / app.window.pixel_ratio

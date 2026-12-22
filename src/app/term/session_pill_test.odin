@@ -3,6 +3,7 @@ package term
 import "core:testing"
 
 import atlas "../../core/render/atlas"
+import keymap "../../../packages/keymap"
 import ui "../../../packages/ui"
 import comp "../../../packages/ui/components"
 import chrome_dl "../../../packages/ui/draw_list"
@@ -164,14 +165,21 @@ test_tab_bar_hover_reveals_inactive_close :: proc(t: ^testing.T) {
 	chrome_dl.ui_draw_list_clear(&dl)
 	ui.ui_scene_reset(&scene, layout.screen_w, layout.screen_h)
 	layout.tab_bar_hover = {kind = .Tab_Close, tab_idx = 0}
-	if tp, tok := tab_bar_view_props(&layout, &tabs, nil, nil, &tab_items_buf, &tab_groups_buf, &pill_buf); tok {
+	km: keymap.Keymap
+	_, km_ok := term_keymap_init(&km, .Mac)
+	testing.expect(t, km_ok, "Mac keymap must build")
+	defer keymap.keymap_destroy(&km)
+	path_buf: [3]keymap.Scope
+	close_lbl_buf: [64]u8
+	close_lbl := term_action_label(&km, .Tab_Close, term_focus_path(false, &path_buf), .Mac, close_lbl_buf[:])
+	if tp, tok := tab_bar_view_props(&layout, &tabs, nil, nil, &tab_items_buf, &tab_groups_buf, &pill_buf, nil, close_lbl); tok {
 		res := comp.tab_bar_resolve(&scene, tp)
 		comp.tab_bar_emit(&dl, &res, tp)
 	}
 	has_tip_label, has_tip_keycap, has_shadow := false, false, false
 	for cmd in dl.commands {
 		if cmd.kind == .Text_Run && cmd.text == "Close Tab" do has_tip_label = true
-		if cmd.kind == .Text_Run && cmd.text == "⌘W" do has_tip_keycap = true
+		if cmd.kind == .Text_Run && cmd.text == close_lbl && len(close_lbl) > 0 do has_tip_keycap = true
 		if cmd.kind == .Shadow do has_shadow = true
 	}
 	testing.expect(t, has_tip_label && has_tip_keycap && !has_shadow, "close button hover must emit shadowless compact tooltip")

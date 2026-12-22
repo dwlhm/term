@@ -261,18 +261,21 @@ tab_bar_emit :: proc(draw_list: ^dl.Ui_Draw_List, resolved: ^Resolved_Tab_Bar, p
 
 	if resolved.close_tooltip_idx >= 0 && resolved.close_tooltip_idx < resolved.item_count {
 		close_r := ui.box_rect(resolved.items[resolved.close_tooltip_idx].close_box)
-		label, shortcut := "Close Tab", "⌘W"
+		label, shortcut := "Close Tab", props.close_shortcut
 		th, pad_x, gap := 13.0 * s, 8.0 * s, 6.0 * s
 		lw := measure_text(props.measure, label, th)
-		sw := measure_text(props.measure, shortcut, th)
-		tip_w, tip_h := pad_x * 2.0 + lw + gap + sw, 22.0 * s
+		sw := measure_text(props.measure, shortcut, th) if len(shortcut) > 0 else f32(0)
+		tip_w := pad_x * 2.0 + lw + ((gap + sw) if len(shortcut) > 0 else f32(0))
+		tip_h := 22.0 * s
 		margin := max(8.0 * s, props.window_margin)
 		tip_x := clamp(close_r[0] + close_r[2] * 0.5 - tip_w * 0.5, margin, max(margin, props.screen_w - margin - tip_w))
 		tip_y := resolved.tab_y + resolved.tab_h + 4.0 * s
 		dl.ui_draw_rounded_rect(draw_list, {tip_x, tip_y, tip_w, tip_h}, ui.color_with_alpha(ui.COLOR_CHROME_RAISED, alpha), ui.RADIUS_MD * s)
 		ty := tip_y + (tip_h - th) * 0.5
 		dl.ui_draw_text(draw_list, {tip_x + pad_x, ty, lw + 2.0 * s, th}, label, ui.color_with_alpha(ui.COLOR_CHROME_TEXT, alpha))
-		dl.ui_draw_text(draw_list, {tip_x + pad_x + lw + gap, ty, sw + 2.0 * s, th}, shortcut, ui.color_with_alpha(ui.COLOR_CHROME_TEXT_MUTED, alpha))
+		if len(shortcut) > 0 {
+			dl.ui_draw_text(draw_list, {tip_x + pad_x + lw + gap, ty, sw + 2.0 * s, th}, shortcut, ui.color_with_alpha(ui.COLOR_CHROME_TEXT_MUTED, alpha))
+		}
 	} else if resolved.hover_tooltip_idx >= 0 && resolved.hover_tooltip_idx < resolved.item_count {
 		h_idx := resolved.hover_tooltip_idx
 		tab := props.tabs[h_idx]

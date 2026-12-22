@@ -43,6 +43,7 @@ automation_banner_props :: proc(
 	layout: ^Layout_State,
 	pane: ^mux_feat.Pane_Entry,
 	notice: Maybe(Automation_Notice_Kind),
+	takeover_shortcut: string = "",
 ) -> (props: comp.Notice_Banner_Props, ok: bool) {
 	if layout == nil || pane == nil || pane.session == nil do return {}, false
 	owner, pass := sess_feat.session_controller(pane.session)
@@ -57,9 +58,18 @@ automation_banner_props :: proc(
 	case pass:
 		text, dot = fmt.tprintf("%s waits for you: type here", owner), ui.COLOR_CHROME_SUCCESS
 	case held:
-		text, dot = fmt.tprintf("%s holds this session: your input is held · ⇧⌘. take over", owner), ui.COLOR_CHROME_WARNING
+		dot = ui.COLOR_CHROME_WARNING
+		if len(takeover_shortcut) > 0 {
+			text = fmt.tprintf("%s holds this session: your input is held · %s take over", owner, takeover_shortcut)
+		} else {
+			text = fmt.tprintf("%s holds this session: your input is held", owner)
+		}
 	case:
-		text = fmt.tprintf("%s drives this session · ⇧⌘. take over", owner)
+		if len(takeover_shortcut) > 0 {
+			text = fmt.tprintf("%s drives this session · %s take over", owner, takeover_shortcut)
+		} else {
+			text = fmt.tprintf("%s drives this session", owner)
+		}
 	}
 	return comp.Notice_Banner_Props{
 		pane_box     = ui.box_from_rect(pane.rect),

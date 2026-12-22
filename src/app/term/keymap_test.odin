@@ -4,10 +4,12 @@ package term
 // platform tables, warnings pin, alt-screen unbinds, SDL3 K_* parity, and catalog sync.
 // Part of Tier 3 Application Shell (src/app/term/*).
 
+import "core:os"
 import "core:strings"
 import "core:testing"
 import "vendor:sdl3"
 import keymap "../../../packages/keymap"
+import comp "../../../packages/ui/components"
 
 @(private = "file")
 _resolve_sdl :: proc(km: ^keymap.Keymap, key: sdl3.Keycode, mod: sdl3.Keymod, in_alt_screen := false, repeat := false) -> (Action_Id, keymap.Result_Kind) {
@@ -32,49 +34,6 @@ _mods_to_sdl :: proc(m: keymap.Mods) -> sdl3.Keymod {
 	return mod
 }
 
-@(private = "file")
-_parse_key_token :: proc(tok: string) -> (sdl3.Keycode, bool) {
-	switch tok {
-	case "Tab":   return sdl3.K_TAB, true
-	case "Enter": return sdl3.K_RETURN, true
-	case "PgUp":  return sdl3.K_PAGEUP, true
-	case "PgDn":  return sdl3.K_PAGEDOWN, true
-	case "Home":  return sdl3.K_HOME, true
-	case "End":   return sdl3.K_END, true
-	case "←":     return sdl3.K_LEFT, true
-	case "→":     return sdl3.K_RIGHT, true
-	case "↑":     return sdl3.K_UP, true
-	case "↓":     return sdl3.K_DOWN, true
-	case "]":     return sdl3.K_RIGHTBRACKET, true
-	case "[":     return sdl3.K_LEFTBRACKET, true
-	case ".":     return sdl3.K_PERIOD, true
-	case "+":     return sdl3.K_PLUS, true
-	case "-":     return sdl3.K_MINUS, true
-	}
-	if len(tok) == 1 {
-		ch := tok[0]
-		if ch >= 'A' && ch <= 'Z' do return sdl3.Keycode(ch - 'A' + 'a'), true
-		if ch >= '0' && ch <= '9' do return sdl3.Keycode(ch), true
-	}
-	return 0, false
-}
-
-@(private = "file")
-_parse_shortcut_label :: proc(seg: string) -> (key: sdl3.Keycode, mod: sdl3.Keymod, ok: bool) {
-	s := strings.trim_space(seg)
-	m: keymap.Mods
-	for len(s) > 0 {
-		if strings.has_prefix(s, "⌘") { m += {.Super}; s = s[len("⌘"):] }
-		else if strings.has_prefix(s, "⇧") { m += {.Shift}; s = s[len("⇧"):] }
-		else if strings.has_prefix(s, "⌥") { m += {.Alt}; s = s[len("⌥"):] }
-		else if strings.has_prefix(s, "^") { m += {.Ctrl}; s = s[1:] }
-		else { break }
-	}
-	k, kok := _parse_key_token(s)
-	if !kok do return 0, sdl3.KMOD_NONE, false
-	return k, _mods_to_sdl(m), true
-}
-
 @test
 test_keymap_detach_attach_shortcuts :: proc(t: ^testing.T) {
 	km: keymap.Keymap
@@ -96,13 +55,17 @@ test_keymap_detach_attach_shortcuts :: proc(t: ^testing.T) {
 	testing.expect(t, kind_sel == .Command, "⌘A must be recognized")
 	testing.expect_value(t, act_select_all, Action_Id.Select_All)
 
-	meta_detach, found_d := action_get_metadata(.Tab_Detach)
+	path_buf: [3]keymap.Scope
+	path := term_focus_path(false, &path_buf)
+	lbl_buf: [64]u8
+
+	_, found_d := action_get_metadata(.Tab_Detach)
 	testing.expect(t, found_d, "Tab_Detach metadata must exist")
-	testing.expect_value(t, meta_detach.shortcut, "⌥⌘B")
+	testing.expect_value(t, term_action_label(&km, .Tab_Detach, path, .Mac, lbl_buf[:]), "⌥⌘B")
 
 	meta_attach, found_a := action_get_metadata(.Sessions_Toggle)
 	testing.expect(t, found_a, "Sessions_Toggle metadata must exist")
-	testing.expect_value(t, meta_attach.shortcut, "⌥⌘A")
+	testing.expect_value(t, term_action_label(&km, .Sessions_Toggle, path, .Mac, lbl_buf[:]), "⌥⌘A")
 	testing.expect_value(t, meta_attach.title, "Background Sessions")
 }
 
@@ -113,39 +76,20 @@ test_keymap_catalog_bidirectional_sync :: proc(t: ^testing.T) {
 	testing.expect(t, ok, "Mac keymap must build")
 	defer keymap.keymap_destroy(&km)
 
+	path_buf: [3]keymap.Scope
+	path := term_focus_path(false, &path_buf)
 	seen_actions: [Action_Id]bool
-	seen_shortcuts := make(map[string]Action_Id, context.temp_allocator)
 
-	// Direction 1: every catalog entry is registered; visible entries have valid, unique, working Mac shortcut(s).
+	// Direction 1: every catalog entry is registered; visible entries have a live Mac binding.
 	for meta in ACTION_CATALOG {
 		testing.expect(t, meta.id != .None, "catalog entry must have non-None Action_Id")
 		testing.expectf(t, !seen_actions[meta.id], "duplicate Action_Id in ACTION_CATALOG: %v", meta.id)
 		seen_actions[meta.id] = true
 		testing.expectf(t, keymap.command_registered(&km, action_to_command(meta.id)), "action %v not registered", meta.id)
 		if len(meta.title) == 0 do continue
-		testing.expectf(t, len(meta.shortcut) > 0, "catalog action %v has empty shortcut", meta.id)
 
-		rest := meta.shortcut
-		for len(rest) > 0 {
-			seg := rest
-			if idx := strings.index(rest, " / "); idx >= 0 {
-				seg = rest[:idx]
-				rest = rest[idx + 3:]
-			} else {
-				rest = ""
-			}
-			if prev, dup := seen_shortcuts[seg]; dup {
-				testing.expectf(t, false, "duplicate shortcut %q for %v and %v", seg, prev, meta.id)
-			}
-			seen_shortcuts[seg] = meta.id
-
-			key, mod, parsed := _parse_shortcut_label(seg)
-			testing.expectf(t, parsed, "unparseable shortcut %q for %v", seg, meta.id)
-			if parsed {
-				act, kind := _resolve_sdl(&km, key, mod)
-				testing.expectf(t, kind == .Command && act == meta.id, "shortcut %q evaluated to (%v, %v), want %v", seg, act, kind, meta.id)
-			}
-		}
+		seq, has_binding := term_action_first_binding(&km, meta.id, path)
+		testing.expectf(t, has_binding && seq.len > 0, "catalog action %v has no live Mac binding", meta.id)
 	}
 
 	// Every non-None Action_Id must appear in ACTION_CATALOG (single source of truth).
@@ -162,8 +106,8 @@ test_keymap_catalog_bidirectional_sync :: proc(t: ^testing.T) {
 		act, kind := _resolve_sdl(&km, sdl3.Keycode(c.key), _mods_to_sdl(c.mods))
 		want, want_ok := command_to_action(b.command)
 		testing.expectf(t, want_ok && kind == .Command && act == want, "binding %q shadowed or missing: got (%v, %v), want %v", b.seq, act, kind, want)
-		meta, found := action_get_metadata(want)
-		testing.expectf(t, found && len(meta.shortcut) > 0, "bound action %v missing from ACTION_CATALOG", want)
+		_, found := action_get_metadata(want)
+		testing.expectf(t, found, "bound action %v missing from ACTION_CATALOG", want)
 	}
 }
 
@@ -184,19 +128,183 @@ test_keymap_redesign_vocabulary :: proc(t: ^testing.T) {
 	act, kind = _resolve_sdl(&km, sdl3.K_P, sdl3.KMOD_GUI | sdl3.KMOD_SHIFT)
 	testing.expect(t, kind == .Command && act == .Command_Center_Toggle, "⇧⌘P opens Search")
 
+	path_buf: [3]keymap.Scope
+	path := term_focus_path(false, &path_buf)
+	lbl_buf: [64]u8
+
 	want := [?]struct{ id: Action_Id, title, shortcut: string }{
 		{.Command_Center_Toggle, "Search", "⇧⌘P"},
 		{.Scroll_Clear, "Clear", "⌘K"},
 		{.Tab_Detach, "Keep Running in Background", "⌥⌘B"},
 		{.Automation_Takeover, "Take Back Control", "⇧⌘."},
-		{.Pane_Toggle_Zoom, "Maximize or Restore Pane", "⇧⌘Enter"},
+		{.Pane_Toggle_Zoom, "Maximize or Restore Pane", "⇧⌘↩"},
 		{.App_Quit, "Quit Term", "⌘Q"},
 	}
 	for w in want {
 		m, found := action_get_metadata(w.id)
 		if !testing.expectf(t, found, "%v has metadata", w.id) do continue
 		testing.expect_value(t, m.title, w.title)
-		testing.expect_value(t, m.shortcut, w.shortcut)
+		testing.expect_value(t, term_action_label(&km, w.id, path, .Mac, lbl_buf[:]), w.shortcut)
+	}
+}
+
+// Every action with a binding on each platform gets the label sequence_format
+// produces for its first binding from bindings_of; Linux/Windows labels never
+// use Mac modifier glyphs; actions without a live binding show no label.
+@test
+test_keymap_labels_per_platform_from_bindings_of :: proc(t: ^testing.T) {
+	platforms := [3]keymap.Platform{.Mac, .Linux, .Windows}
+	mac_glyphs := [4]string{"⌘", "⇧", "⌃", "⌥"}
+	path_buf: [3]keymap.Scope
+	normal_path := term_focus_path(false, &path_buf)
+
+	for plat in platforms {
+		km: keymap.Keymap
+		_, ok := term_keymap_init(&km, plat)
+		testing.expectf(t, ok, "platform %v keymap must build", plat)
+		defer keymap.keymap_destroy(&km)
+
+		for m in ACTION_CATALOG {
+			seqs: [8]keymap.Sequence
+			n := keymap.bindings_of(&km, action_to_command(m.id), normal_path, seqs[:])
+			lbl_buf: [64]u8
+			got := term_action_label(&km, m.id, normal_path, plat, lbl_buf[:])
+
+			if n == 0 {
+				testing.expectf(t, got == "", "platform %v unbound action %v must have empty label, got %q", plat, m.id, got)
+				continue
+			}
+
+			want_buf: [64]u8
+			want := keymap.sequence_format(seqs[0], plat, want_buf[:])
+			testing.expectf(t, got == want, "platform %v action %v: label %q != sequence_format(first) %q", plat, m.id, got, want)
+			testing.expectf(t, len(got) > 0, "platform %v bound action %v must have non-empty label", plat, m.id)
+
+			if plat != .Mac {
+				for g in mac_glyphs {
+					testing.expectf(t, !strings.contains(got, g), "platform %v action %v label %q must not contain Mac glyph %s", plat, m.id, got, g)
+				}
+			}
+		}
+
+		// Action_Id.None always returns empty label (not a dash or placeholder).
+		none_buf: [64]u8
+		testing.expect_value(t, term_action_label(&km, .None, normal_path, plat, none_buf[:]), "")
+	}
+}
+
+// Under the alt-screen scope path, selection actions are Unbound and show no
+// label in both term_action_label and Command Center rows, while non-selection
+// actions keep their live labels.
+@test
+test_keymap_alt_screen_labels_empty_for_selection :: proc(t: ^testing.T) {
+	selection_actions := [8]Action_Id{
+		.Select_Left, .Select_Right, .Select_Up, .Select_Down,
+		.Select_Word_Left, .Select_Word_Right, .Select_Line_Start, .Select_Line_End,
+	}
+	platforms := [3]keymap.Platform{.Mac, .Linux, .Windows}
+
+	for plat in platforms {
+		km: keymap.Keymap
+		_, ok := term_keymap_init(&km, plat)
+		testing.expectf(t, ok, "platform %v keymap must build", plat)
+		defer keymap.keymap_destroy(&km)
+
+		norm_buf: [3]keymap.Scope
+		alt_buf: [3]keymap.Scope
+		norm_path := term_focus_path(false, &norm_buf)
+		alt_path := term_focus_path(true, &alt_buf)
+
+		for act in selection_actions {
+			nb, ab: [64]u8
+			norm_lbl := term_action_label(&km, act, norm_path, plat, nb[:])
+			alt_lbl := term_action_label(&km, act, alt_path, plat, ab[:])
+			testing.expectf(t, len(norm_lbl) > 0, "platform %v %v must have label in normal screen", plat, act)
+			testing.expectf(t, alt_lbl == "", "platform %v %v must have empty label in alt screen, got %q", plat, act, alt_lbl)
+		}
+
+		// Non-selection action keeps its label in alt screen.
+		sb: [64]u8
+		testing.expectf(t, len(term_action_label(&km, .Scroll_Page_Up, alt_path, plat, sb[:])) > 0, "platform %v Scroll_Page_Up keeps label in alt screen", plat)
+
+		// Command Center reflects alt-screen path for selection actions.
+		layout: Layout_State
+		layout_init(&layout, 1.0, 8, 8, 1.0)
+		layout.screen_w, layout.screen_h = 1280, 800
+
+		cc: Command_Center_State
+		command_center_init(&cc)
+		command_center_open(&cc, .Commands, {})
+		command_center_handle_text(&cc, "Select Character Left", {})
+		_ = command_center_update(&cc, 1.0)
+
+		chips_buf: [len(Command_Center_Mode)]comp.Command_Palette_Chip
+		rows_buf: [comp.MAX_PALETTE_ROWS]comp.Command_Palette_Row
+		hints_buf: [4][2]string
+		props, props_ok := command_center_props(&cc, {}, &layout, &chips_buf, &rows_buf, &hints_buf, &km, alt_path, plat)
+		testing.expect(t, props_ok, "command_center_props ok")
+		found_sel := false
+		for row in props.rows {
+			if row.kind == .Action && row.title == "Select Character Left" {
+				found_sel = true
+				testing.expectf(t, row.shortcut == "", "platform %v Command Center must show no shortcut for Select_Left in alt screen, got %q", plat, row.shortcut)
+			}
+		}
+		testing.expectf(t, found_sel, "platform %v Select Character Left row must appear in Command Center", plat)
+	}
+}
+
+// Guard against hand-written Mac shortcut glyphs sneaking back into non-test
+// source files in src/app/term (comments excluded).
+@test
+test_no_hardcoded_shortcut_labels_in_term :: proc(t: ^testing.T) {
+	dir := "src/app/term"
+	entries, err := os.read_all_directory_by_path(dir, context.temp_allocator)
+	if err != nil {
+		testing.fail_now(t, "failed to read src/app/term directory")
+	}
+	forbidden := [4]string{"⌘", "⇧", "⌃", "⌥"}
+
+	for entry in entries {
+		if entry.type != .Regular do continue
+		if !strings.has_suffix(entry.name, ".odin") do continue
+		if strings.has_suffix(entry.name, "_test.odin") do continue
+
+		data, read_err := os.read_entire_file(entry.fullpath, context.temp_allocator)
+		if read_err != nil do continue
+
+		line_no := 0
+		rest := string(data)
+		for len(rest) > 0 {
+			line_no += 1
+			line := rest
+			if nl := strings.index_byte(rest, '\n'); nl >= 0 {
+				line = rest[:nl]
+				rest = rest[nl + 1:]
+			} else {
+				rest = ""
+			}
+			// Strip // line comments (not inside strings).
+			code := line
+			in_str := false
+			for i := 0; i < len(line); i += 1 {
+				ch := line[i]
+				if ch == '"' && (i == 0 || line[i - 1] != '\\') {
+					in_str = !in_str
+				} else if !in_str && ch == '/' && i + 1 < len(line) && line[i + 1] == '/' {
+					code = line[:i]
+					break
+				}
+			}
+			for g in forbidden {
+				testing.expectf(
+					t,
+					!strings.contains(code, g),
+					"%s:%d contains hand-written shortcut glyph %s; derive labels from keymap.bindings_of + sequence_format",
+					entry.name, line_no, g,
+				)
+			}
+		}
 	}
 }
 

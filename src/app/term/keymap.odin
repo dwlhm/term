@@ -28,6 +28,8 @@ Action_Id :: enum {
 	Toggle_Fullscreen, App_Quit, App_Reload_Config, Automation_Takeover,
 }
 
+TERM_HOST_PLATFORM :: keymap.Platform.Mac when ODIN_OS == .Darwin else keymap.Platform.Windows when ODIN_OS == .Windows else keymap.Platform.Linux
+
 // Scopes for terminal keymap resolution.
 // Focus path: [ROOT, SCOPE_TERMINAL] normally, or
 // [ROOT, SCOPE_TERMINAL, SCOPE_TERMINAL_ALT_SCREEN] when the focused pane is
@@ -62,61 +64,60 @@ Action_Metadata :: struct {
 	name:        string,
 	repeat:      bool,
 	title:       string,
-	shortcut:    string,
 	description: string,
 	category:    Action_Category,
 }
 
 ACTION_CATALOG := []Action_Metadata{
-	{.Command_Center_Toggle, "app.command_center_toggle", false, "Search",                     "⇧⌘P",         "Search commands, tabs, and running programs", .App},
-	{.Search_Toggle,         "search.toggle",             false, "Find in Terminal",           "⌘F",          "Search the visible grid and scrollback", .Search},
-	{.Tab_New,               "tab.new",                   false, "New Tab",                    "⌘T",          "Open a new terminal tab", .Tabs},
-	{.Tab_Close,             "tab.close",                 false, "Close Tab",                  "⌘W",          "Close the active tab", .Tabs},
-	{.Tab_Detach,            "tab.detach",                false, "Keep Running in Background", "⌥⌘B",         "Close this pane; its program keeps running as a background session", .Sessions},
-	{.Sessions_Toggle,       "session.toggle",            false, "Background Sessions",        "⌥⌘A",         "Attach, inspect or kill background sessions", .Sessions},
-	{.Automation_Takeover,   "session.takeover",          false, "Take Back Control",          "⇧⌘.",         "Stop another program from typing in this pane", .Sessions},
-	{.Tab_Next,              "tab.next",                  true,  "Next Tab",                   "^Tab / ⇧⌘]",  "Switch to the next tab", .Tabs},
-	{.Tab_Prev,              "tab.prev",                  true,  "Previous Tab",               "⇧^Tab / ⇧⌘[", "Switch to previous tab", .Tabs},
-	{.Tab_Overview_Toggle,   "tab.overview_toggle",       false, "Show All Tabs",              "⇧⌘A / ⇧⌘O",   "Open tab overview and quick switcher", .Tabs},
-	{.Tab_Select_1,          "tab.select_1",              false, "Select Tab 1",               "⌘1",          "Switch to tab 1", .Tabs},
-	{.Tab_Select_2,          "tab.select_2",              false, "Select Tab 2",               "⌘2",          "Switch to tab 2", .Tabs},
-	{.Tab_Select_3,          "tab.select_3",              false, "Select Tab 3",               "⌘3",          "Switch to tab 3", .Tabs},
-	{.Tab_Select_4,          "tab.select_4",              false, "Select Tab 4",               "⌘4",          "Switch to tab 4", .Tabs},
-	{.Tab_Select_5,          "tab.select_5",              false, "Select Tab 5",               "⌘5",          "Switch to tab 5", .Tabs},
-	{.Tab_Select_6,          "tab.select_6",              false, "Select Tab 6",               "⌘6",          "Switch to tab 6", .Tabs},
-	{.Tab_Select_7,          "tab.select_7",              false, "Select Tab 7",               "⌘7",          "Switch to tab 7", .Tabs},
-	{.Tab_Select_8,          "tab.select_8",              false, "Select Tab 8",               "⌘8",          "Switch to tab 8", .Tabs},
-	{.Tab_Select_9,          "tab.select_9",              false, "Select Tab 9",               "⌘9",          "Switch to tab 9", .Tabs},
-	{.Pane_Split_Right,      "pane.split_right",          false, "Split Pane Right",           "⌘D",          "Split terminal horizontally", .Panes},
-	{.Pane_Split_Down,       "pane.split_down",           false, "Split Pane Down",            "⇧⌘D",         "Split terminal vertically", .Panes},
-	{.Pane_Close,            "pane.close",                false, "Close Pane",                 "⇧⌘W",         "Close active split pane", .Panes},
-	{.Pane_Focus_Next,       "pane.focus_next",           true,  "Focus Next Pane",            "⌘]",          "Move focus to next pane", .Panes},
-	{.Pane_Focus_Prev,       "pane.focus_prev",           true,  "Focus Previous Pane",        "⌘[",          "Move focus to previous pane", .Panes},
-	{.Pane_Toggle_Zoom,      "pane.toggle_zoom",          false, "Maximize or Restore Pane",   "⇧⌘Enter",     "Show only this pane, or all panes again", .Panes},
-	{.Scroll_Page_Up,        "scroll.page_up",            true,  "Scroll Page Up",             "⇧PgUp",       "Scroll history page up", .Scroll},
-	{.Scroll_Page_Down,      "scroll.page_down",          true,  "Scroll Page Down",           "⇧PgDn",       "Scroll history page down", .Scroll},
-	{.Scroll_Line_Up,        "scroll.line_up",            true,  "",                           "",            "", .Scroll},
-	{.Scroll_Line_Down,      "scroll.line_down",          true,  "",                           "",            "", .Scroll},
-	{.Scroll_To_Top,         "scroll.to_top",             false, "Scroll to Top",              "⇧Home",       "Scroll to top of history", .Scroll},
-	{.Scroll_To_Bottom,      "scroll.to_bottom",          false, "Scroll to Bottom",           "⇧End",        "Scroll to bottom of history", .Scroll},
-	{.Scroll_Clear,          "scroll.clear",              false, "Clear",                      "⌘K",          "Erase the screen and the scrollback", .Scroll},
-	{.Clipboard_Copy,        "clipboard.copy",            false, "Copy Text",                  "⌘C",          "Copy selected text", .Clipboard},
-	{.Clipboard_Paste,       "clipboard.paste",           false, "Paste Text",                 "⌘V",          "Paste text into terminal", .Clipboard},
-	{.Select_All,            "selection.all",             false, "Select All Text",            "⌘A",          "Select all terminal text", .Selection},
-	{.Select_Left,           "selection.left",            true,  "Select Character Left",      "⇧←",          "Expand selection left", .Selection},
-	{.Select_Right,          "selection.right",           true,  "Select Character Right",     "⇧→",          "Expand selection right", .Selection},
-	{.Select_Up,             "selection.up",              true,  "Select Line Up",             "⇧↑",          "Expand selection up", .Selection},
-	{.Select_Down,           "selection.down",            true,  "Select Line Down",           "⇧↓",          "Expand selection down", .Selection},
-	{.Select_Word_Left,      "selection.word_left",       true,  "Select Word Left",           "⇧⌥←",         "Expand selection word left", .Selection},
-	{.Select_Word_Right,     "selection.word_right",      true,  "Select Word Right",          "⇧⌥→",         "Expand selection word right", .Selection},
-	{.Select_Line_Start,     "selection.line_start",      false, "Select to Line Start",       "⇧⌘←",         "Expand selection to line start", .Selection},
-	{.Select_Line_End,       "selection.line_end",        false, "Select to Line End",         "⇧⌘→",         "Expand selection to line end", .Selection},
-	{.Font_Zoom_In,          "view.font_zoom_in",         true,  "Zoom In Font",               "⌘+",          "Increase terminal text size", .View},
-	{.Font_Zoom_Out,         "view.font_zoom_out",        true,  "Zoom Out Font",              "⌘-",          "Decrease terminal text size", .View},
-	{.Font_Zoom_Reset,       "view.font_zoom_reset",      false, "Reset Font Zoom",            "⌘0",          "Reset terminal text size", .View},
-	{.Toggle_Fullscreen,     "view.toggle_fullscreen",    false, "Toggle Fullscreen",          "^⌘F",         "Toggle fullscreen mode", .View},
-	{.App_Reload_Config,     "app.reload_config",         false, "Reload Configuration",       "⇧⌘R",         "Reload config.json5 from disk", .App},
-	{.App_Quit,              "app.quit",                  false, "Quit Term",                  "⌘Q",          "Quit the app; sessions you keep stay running", .App},
+	{.Command_Center_Toggle, "app.command_center_toggle", false, "Search",                     "Search commands, tabs, and running programs", .App},
+	{.Search_Toggle,         "search.toggle",             false, "Find in Terminal",           "Search the visible grid and scrollback", .Search},
+	{.Tab_New,               "tab.new",                   false, "New Tab",                    "Open a new terminal tab", .Tabs},
+	{.Tab_Close,             "tab.close",                 false, "Close Tab",                  "Close the active tab", .Tabs},
+	{.Tab_Detach,            "tab.detach",                false, "Keep Running in Background", "Close this pane; its program keeps running as a background session", .Sessions},
+	{.Sessions_Toggle,       "session.toggle",            false, "Background Sessions",        "Attach, inspect or kill background sessions", .Sessions},
+	{.Automation_Takeover,   "session.takeover",          false, "Take Back Control",          "Stop another program from typing in this pane", .Sessions},
+	{.Tab_Next,              "tab.next",                  true,  "Next Tab",                   "Switch to the next tab", .Tabs},
+	{.Tab_Prev,              "tab.prev",                  true,  "Previous Tab",               "Switch to previous tab", .Tabs},
+	{.Tab_Overview_Toggle,   "tab.overview_toggle",       false, "Show All Tabs",              "Open tab overview and quick switcher", .Tabs},
+	{.Tab_Select_1,          "tab.select_1",              false, "Select Tab 1",               "Switch to tab 1", .Tabs},
+	{.Tab_Select_2,          "tab.select_2",              false, "Select Tab 2",               "Switch to tab 2", .Tabs},
+	{.Tab_Select_3,          "tab.select_3",              false, "Select Tab 3",               "Switch to tab 3", .Tabs},
+	{.Tab_Select_4,          "tab.select_4",              false, "Select Tab 4",               "Switch to tab 4", .Tabs},
+	{.Tab_Select_5,          "tab.select_5",              false, "Select Tab 5",               "Switch to tab 5", .Tabs},
+	{.Tab_Select_6,          "tab.select_6",              false, "Select Tab 6",               "Switch to tab 6", .Tabs},
+	{.Tab_Select_7,          "tab.select_7",              false, "Select Tab 7",               "Switch to tab 7", .Tabs},
+	{.Tab_Select_8,          "tab.select_8",              false, "Select Tab 8",               "Switch to tab 8", .Tabs},
+	{.Tab_Select_9,          "tab.select_9",              false, "Select Tab 9",               "Switch to tab 9", .Tabs},
+	{.Pane_Split_Right,      "pane.split_right",          false, "Split Pane Right",           "Split terminal horizontally", .Panes},
+	{.Pane_Split_Down,       "pane.split_down",           false, "Split Pane Down",            "Split terminal vertically", .Panes},
+	{.Pane_Close,            "pane.close",                false, "Close Pane",                 "Close active split pane", .Panes},
+	{.Pane_Focus_Next,       "pane.focus_next",           true,  "Focus Next Pane",            "Move focus to next pane", .Panes},
+	{.Pane_Focus_Prev,       "pane.focus_prev",           true,  "Focus Previous Pane",        "Move focus to previous pane", .Panes},
+	{.Pane_Toggle_Zoom,      "pane.toggle_zoom",          false, "Maximize or Restore Pane",   "Show only this pane, or all panes again", .Panes},
+	{.Scroll_Page_Up,        "scroll.page_up",            true,  "Scroll Page Up",             "Scroll history page up", .Scroll},
+	{.Scroll_Page_Down,      "scroll.page_down",          true,  "Scroll Page Down",           "Scroll history page down", .Scroll},
+	{.Scroll_Line_Up,        "scroll.line_up",            true,  "",                           "", .Scroll},
+	{.Scroll_Line_Down,      "scroll.line_down",          true,  "",                           "", .Scroll},
+	{.Scroll_To_Top,         "scroll.to_top",             false, "Scroll to Top",              "Scroll to top of history", .Scroll},
+	{.Scroll_To_Bottom,      "scroll.to_bottom",          false, "Scroll to Bottom",           "Scroll to bottom of history", .Scroll},
+	{.Scroll_Clear,          "scroll.clear",              false, "Clear",                      "Erase the screen and the scrollback", .Scroll},
+	{.Clipboard_Copy,        "clipboard.copy",            false, "Copy Text",                  "Copy selected text", .Clipboard},
+	{.Clipboard_Paste,       "clipboard.paste",           false, "Paste Text",                 "Paste text into terminal", .Clipboard},
+	{.Select_All,            "selection.all",             false, "Select All Text",            "Select all terminal text", .Selection},
+	{.Select_Left,           "selection.left",            true,  "Select Character Left",      "Expand selection left", .Selection},
+	{.Select_Right,          "selection.right",           true,  "Select Character Right",     "Expand selection right", .Selection},
+	{.Select_Up,             "selection.up",              true,  "Select Line Up",             "Expand selection up", .Selection},
+	{.Select_Down,           "selection.down",            true,  "Select Line Down",           "Expand selection down", .Selection},
+	{.Select_Word_Left,      "selection.word_left",       true,  "Select Word Left",           "Expand selection word left", .Selection},
+	{.Select_Word_Right,     "selection.word_right",      true,  "Select Word Right",          "Expand selection word right", .Selection},
+	{.Select_Line_Start,     "selection.line_start",      false, "Select to Line Start",       "Expand selection to line start", .Selection},
+	{.Select_Line_End,       "selection.line_end",        false, "Select to Line End",         "Expand selection to line end", .Selection},
+	{.Font_Zoom_In,          "view.font_zoom_in",         true,  "Zoom In Font",               "Increase terminal text size", .View},
+	{.Font_Zoom_Out,         "view.font_zoom_out",        true,  "Zoom Out Font",              "Decrease terminal text size", .View},
+	{.Font_Zoom_Reset,       "view.font_zoom_reset",      false, "Reset Font Zoom",            "Reset terminal text size", .View},
+	{.Toggle_Fullscreen,     "view.toggle_fullscreen",    false, "Toggle Fullscreen",          "Toggle fullscreen mode", .View},
+	{.App_Reload_Config,     "app.reload_config",         false, "Reload Configuration",       "Reload config.json5 from disk", .App},
+	{.App_Quit,              "app.quit",                  false, "Quit Term",                  "Quit the app; sessions you keep stay running", .App},
 }
 
 action_to_command :: proc "contextless" (act: Action_Id) -> keymap.Command {
@@ -163,11 +164,11 @@ TERM_KEYS_MAC := []keymap.Binding_Spec{
 	{seq = "shift+primary+w",            command = keymap.Command(Action_Id.Pane_Close),            scope = keymap.ROOT},
 	{seq = "primary+rightbracket",       command = keymap.Command(Action_Id.Pane_Focus_Next),       scope = keymap.ROOT},
 	{seq = "primary+leftbracket",        command = keymap.Command(Action_Id.Pane_Focus_Prev),       scope = keymap.ROOT},
-	{seq = "shift+primary+return",       command = keymap.Command(Action_Id.Pane_Toggle_Zoom),      scope = keymap.ROOT},
 	{seq = "shift+primary+kp_enter",     command = keymap.Command(Action_Id.Pane_Toggle_Zoom),      scope = keymap.ROOT},
-	{seq = "primary+plus",               command = keymap.Command(Action_Id.Font_Zoom_In),          scope = keymap.ROOT},
-	{seq = "primary+equals",             command = keymap.Command(Action_Id.Font_Zoom_In),          scope = keymap.ROOT},
+	{seq = "shift+primary+return",       command = keymap.Command(Action_Id.Pane_Toggle_Zoom),      scope = keymap.ROOT},
 	{seq = "shift+primary+equals",       command = keymap.Command(Action_Id.Font_Zoom_In),          scope = keymap.ROOT},
+	{seq = "primary+equals",             command = keymap.Command(Action_Id.Font_Zoom_In),          scope = keymap.ROOT},
+	{seq = "primary+plus",               command = keymap.Command(Action_Id.Font_Zoom_In),          scope = keymap.ROOT},
 	{seq = "primary+minus",              command = keymap.Command(Action_Id.Font_Zoom_Out),         scope = keymap.ROOT},
 	{seq = "primary+0",                  command = keymap.Command(Action_Id.Font_Zoom_Reset),       scope = keymap.ROOT},
 	{seq = "ctrl+primary+f",             command = keymap.Command(Action_Id.Toggle_Fullscreen),     scope = keymap.ROOT},
@@ -261,16 +262,16 @@ TERM_KEYS_LINUX := []keymap.Binding_Spec{
 	// GNOME Terminal has no split panes; chose ctrl+shift+z (tmux zoom mnemonic, Term existing).
 	{seq = "ctrl+shift+z",      command = keymap.Command(Action_Id.Pane_Toggle_Zoom),      scope = keymap.ROOT},
 	// GNOME Terminal org.gnome.Terminal.gschema.xml:630 (<Control>plus), plus equals/shift+equals for US keyboards and keypad.
-	{seq = "ctrl+plus",         command = keymap.Command(Action_Id.Font_Zoom_In),          scope = keymap.ROOT},
-	{seq = "ctrl+equals",       command = keymap.Command(Action_Id.Font_Zoom_In),          scope = keymap.ROOT},
-	{seq = "ctrl+shift+equals", command = keymap.Command(Action_Id.Font_Zoom_In),          scope = keymap.ROOT},
 	{seq = "ctrl+kp_plus",      command = keymap.Command(Action_Id.Font_Zoom_In),          scope = keymap.ROOT},
+	{seq = "ctrl+shift+equals", command = keymap.Command(Action_Id.Font_Zoom_In),          scope = keymap.ROOT},
+	{seq = "ctrl+equals",       command = keymap.Command(Action_Id.Font_Zoom_In),          scope = keymap.ROOT},
+	{seq = "ctrl+plus",         command = keymap.Command(Action_Id.Font_Zoom_In),          scope = keymap.ROOT},
 	// GNOME Terminal org.gnome.Terminal.gschema.xml:634 (<Control>minus), plus keypad.
-	{seq = "ctrl+minus",        command = keymap.Command(Action_Id.Font_Zoom_Out),         scope = keymap.ROOT},
 	{seq = "ctrl+kp_minus",     command = keymap.Command(Action_Id.Font_Zoom_Out),         scope = keymap.ROOT},
+	{seq = "ctrl+minus",        command = keymap.Command(Action_Id.Font_Zoom_Out),         scope = keymap.ROOT},
 	// GNOME Terminal org.gnome.Terminal.gschema.xml:638 (<Control>0), plus keypad.
-	{seq = "ctrl+0",            command = keymap.Command(Action_Id.Font_Zoom_Reset),       scope = keymap.ROOT},
 	{seq = "ctrl+kp_0",         command = keymap.Command(Action_Id.Font_Zoom_Reset),       scope = keymap.ROOT},
+	{seq = "ctrl+0",            command = keymap.Command(Action_Id.Font_Zoom_Reset),       scope = keymap.ROOT},
 	// GNOME Terminal org.gnome.Terminal.gschema.xml:420 (F11).
 	{seq = "f11",               command = keymap.Command(Action_Id.Toggle_Fullscreen),     scope = keymap.ROOT},
 	// Term-specific; chose ctrl+shift+r (parallels Mac ⇧⌘R).
@@ -361,8 +362,8 @@ TERM_KEYS_WINDOWS := []keymap.Binding_Spec{
 	{seq = "alt+8",             command = keymap.Command(Action_Id.Tab_Select_8),          scope = keymap.ROOT},
 	{seq = "alt+9",             command = keymap.Command(Action_Id.Tab_Select_9),          scope = keymap.ROOT},
 	// Windows Terminal defaults.json:760 (Terminal.DuplicatePaneRight: alt+shift+plus) + alt+shift+equals for US keyboards.
-	{seq = "alt+shift+plus",    command = keymap.Command(Action_Id.Pane_Split_Right),      scope = keymap.ROOT},
 	{seq = "alt+shift+equals",  command = keymap.Command(Action_Id.Pane_Split_Right),      scope = keymap.ROOT},
+	{seq = "alt+shift+plus",    command = keymap.Command(Action_Id.Pane_Split_Right),      scope = keymap.ROOT},
 	// Windows Terminal defaults.json:759 (Terminal.DuplicatePaneDown: alt+shift+-).
 	{seq = "alt+shift+minus",   command = keymap.Command(Action_Id.Pane_Split_Down),       scope = keymap.ROOT},
 	// Windows Terminal defaults.json:758 (Terminal.ClosePane: ctrl+shift+w).
@@ -374,19 +375,19 @@ TERM_KEYS_WINDOWS := []keymap.Binding_Spec{
 	// Windows Terminal defaults.json:534 defines togglePaneZoom with no default key; chose ctrl+shift+z (matches Linux).
 	{seq = "ctrl+shift+z",      command = keymap.Command(Action_Id.Pane_Toggle_Zoom),      scope = keymap.ROOT},
 	// Windows Terminal defaults.json:793,795 (ctrl+plus, ctrl+numpad_plus), plus equals/shift+equals for US keyboards.
-	{seq = "ctrl+plus",         command = keymap.Command(Action_Id.Font_Zoom_In),          scope = keymap.ROOT},
-	{seq = "ctrl+equals",       command = keymap.Command(Action_Id.Font_Zoom_In),          scope = keymap.ROOT},
-	{seq = "ctrl+shift+equals", command = keymap.Command(Action_Id.Font_Zoom_In),          scope = keymap.ROOT},
 	{seq = "ctrl+kp_plus",      command = keymap.Command(Action_Id.Font_Zoom_In),          scope = keymap.ROOT},
+	{seq = "ctrl+shift+equals", command = keymap.Command(Action_Id.Font_Zoom_In),          scope = keymap.ROOT},
+	{seq = "ctrl+equals",       command = keymap.Command(Action_Id.Font_Zoom_In),          scope = keymap.ROOT},
+	{seq = "ctrl+plus",         command = keymap.Command(Action_Id.Font_Zoom_In),          scope = keymap.ROOT},
 	// Windows Terminal defaults.json:794,796 (ctrl+minus, ctrl+numpad_minus).
-	{seq = "ctrl+minus",        command = keymap.Command(Action_Id.Font_Zoom_Out),         scope = keymap.ROOT},
 	{seq = "ctrl+kp_minus",     command = keymap.Command(Action_Id.Font_Zoom_Out),         scope = keymap.ROOT},
+	{seq = "ctrl+minus",        command = keymap.Command(Action_Id.Font_Zoom_Out),         scope = keymap.ROOT},
 	// Windows Terminal defaults.json:797,798 (ctrl+0, ctrl+numpad_0).
-	{seq = "ctrl+0",            command = keymap.Command(Action_Id.Font_Zoom_Reset),       scope = keymap.ROOT},
 	{seq = "ctrl+kp_0",         command = keymap.Command(Action_Id.Font_Zoom_Reset),       scope = keymap.ROOT},
+	{seq = "ctrl+0",            command = keymap.Command(Action_Id.Font_Zoom_Reset),       scope = keymap.ROOT},
 	// Windows Terminal defaults.json:719,720 (alt+enter, f11).
-	{seq = "f11",               command = keymap.Command(Action_Id.Toggle_Fullscreen),     scope = keymap.ROOT},
 	{seq = "alt+return",        command = keymap.Command(Action_Id.Toggle_Fullscreen),     scope = keymap.ROOT},
+	{seq = "f11",               command = keymap.Command(Action_Id.Toggle_Fullscreen),     scope = keymap.ROOT},
 	// Term-specific; chose ctrl+shift+r (parallels Mac ⇧⌘R and Linux).
 	{seq = "ctrl+shift+r",      command = keymap.Command(Action_Id.App_Reload_Config),     scope = keymap.ROOT},
 	// Windows Terminal defaults.json:718 uses alt+f4, which is a Windows system accelerator (Reserved warning;
@@ -395,29 +396,29 @@ TERM_KEYS_WINDOWS := []keymap.Binding_Spec{
 
 	// Terminal pane (SCOPE_TERMINAL)
 	// Windows Terminal defaults.json:787 (ctrl+shift+pgup) + shift+pageup (Term existing).
-	{seq = "ctrl+shift+pageup",   command = keymap.Command(Action_Id.Scroll_Page_Up),      scope = SCOPE_TERMINAL},
 	{seq = "shift+pageup",        command = keymap.Command(Action_Id.Scroll_Page_Up),      scope = SCOPE_TERMINAL},
+	{seq = "ctrl+shift+pageup",   command = keymap.Command(Action_Id.Scroll_Page_Up),      scope = SCOPE_TERMINAL},
 	// Windows Terminal defaults.json:785 (ctrl+shift+pgdn) + shift+pagedown (Term existing).
-	{seq = "ctrl+shift+pagedown", command = keymap.Command(Action_Id.Scroll_Page_Down),    scope = SCOPE_TERMINAL},
 	{seq = "shift+pagedown",      command = keymap.Command(Action_Id.Scroll_Page_Down),    scope = SCOPE_TERMINAL},
+	{seq = "ctrl+shift+pagedown", command = keymap.Command(Action_Id.Scroll_Page_Down),    scope = SCOPE_TERMINAL},
 	// Windows Terminal defaults.json:786 (Terminal.ScrollUp: ctrl+shift+up).
 	{seq = "ctrl+shift+up",       command = keymap.Command(Action_Id.Scroll_Line_Up),      scope = SCOPE_TERMINAL},
 	// Windows Terminal defaults.json:784 (Terminal.ScrollDown: ctrl+shift+down).
 	{seq = "ctrl+shift+down",     command = keymap.Command(Action_Id.Scroll_Line_Down),    scope = SCOPE_TERMINAL},
 	// Windows Terminal defaults.json:788 (ctrl+shift+home) + shift+home (Term existing).
-	{seq = "ctrl+shift+home",     command = keymap.Command(Action_Id.Scroll_To_Top),       scope = SCOPE_TERMINAL},
 	{seq = "shift+home",          command = keymap.Command(Action_Id.Scroll_To_Top),       scope = SCOPE_TERMINAL},
+	{seq = "ctrl+shift+home",     command = keymap.Command(Action_Id.Scroll_To_Top),       scope = SCOPE_TERMINAL},
 	// Windows Terminal defaults.json:789 (ctrl+shift+end) + shift+end (Term existing).
-	{seq = "ctrl+shift+end",      command = keymap.Command(Action_Id.Scroll_To_Bottom),    scope = SCOPE_TERMINAL},
 	{seq = "shift+end",           command = keymap.Command(Action_Id.Scroll_To_Bottom),    scope = SCOPE_TERMINAL},
+	{seq = "ctrl+shift+end",      command = keymap.Command(Action_Id.Scroll_To_Bottom),    scope = SCOPE_TERMINAL},
 	// Windows Terminal defaults.json:790 (Terminal.ClearBuffer: ctrl+shift+k).
 	{seq = "ctrl+shift+k",        command = keymap.Command(Action_Id.Scroll_Clear),        scope = SCOPE_TERMINAL},
 	// Windows Terminal defaults.json:773-774 (ctrl+shift+c, ctrl+insert; plain enter at 775 omitted so Enter goes to PTY).
-	{seq = "ctrl+shift+c",        command = keymap.Command(Action_Id.Clipboard_Copy),      scope = SCOPE_TERMINAL},
 	{seq = "ctrl+insert",         command = keymap.Command(Action_Id.Clipboard_Copy),      scope = SCOPE_TERMINAL},
+	{seq = "ctrl+shift+c",        command = keymap.Command(Action_Id.Clipboard_Copy),      scope = SCOPE_TERMINAL},
 	// Windows Terminal defaults.json:776-777 (ctrl+shift+v, shift+insert).
-	{seq = "ctrl+shift+v",        command = keymap.Command(Action_Id.Clipboard_Paste),     scope = SCOPE_TERMINAL},
 	{seq = "shift+insert",        command = keymap.Command(Action_Id.Clipboard_Paste),     scope = SCOPE_TERMINAL},
+	{seq = "ctrl+shift+v",        command = keymap.Command(Action_Id.Clipboard_Paste),     scope = SCOPE_TERMINAL},
 	// Windows Terminal defaults.json:779 (Terminal.SelectAll: ctrl+shift+a).
 	{seq = "ctrl+shift+a",        command = keymap.Command(Action_Id.Select_All),          scope = SCOPE_TERMINAL},
 	// Standard Windows keyboard selection (unbound in terminal_alt_screen).
@@ -527,6 +528,23 @@ term_focus_path :: proc "contextless" (in_alt_screen: bool, buf: ^[3]keymap.Scop
 		return buf[:3]
 	}
 	return buf[:2]
+}
+
+// term_action_first_binding returns the highest-precedence live binding for act
+// on scope path, or ({}, false) if act has no live binding there.
+term_action_first_binding :: proc(km: ^keymap.Keymap, act: Action_Id, path: []keymap.Scope) -> (seq: keymap.Sequence, ok: bool) {
+	if km == nil || act == .None || !keymap.keymap_ready(km) || len(path) == 0 do return {}, false
+	seqs: [1]keymap.Sequence
+	if keymap.bindings_of(km, action_to_command(act), path, seqs[:]) == 0 do return {}, false
+	return seqs[0], true
+}
+
+// term_action_label formats the highest-precedence live binding for act on path
+// for platform into buf, returning "" when act has no live binding there.
+term_action_label :: proc(km: ^keymap.Keymap, act: Action_Id, path: []keymap.Scope, platform: keymap.Platform, buf: []u8) -> string {
+	seq, ok := term_action_first_binding(km, act, path)
+	if !ok do return ""
+	return keymap.sequence_format(seq, platform, buf)
 }
 
 action_get_metadata :: proc(id: Action_Id) -> (Action_Metadata, bool) {

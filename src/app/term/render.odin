@@ -464,6 +464,7 @@ app_render_frame :: proc(app: ^Term_App, term_dirty: bool = true, chrome_event_d
 			&app.takeover,
 			app.automation_notice,
 			&app.divider_anim,
+			&app.km,
 		) || chrome_dirty
 	}
 

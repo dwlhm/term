@@ -3,6 +3,7 @@ package term
 // Chrome Draw List & Two-Pass Ui_Scene Frame Builder
 // Part of Tier 3 Application Shell (src/app/term/*).
 
+import keymap "../../../packages/keymap"
 import ui "../../../packages/ui"
 import comp "../../../packages/ui/components"
 import chrome_dl "../../../packages/ui/draw_list"
@@ -31,6 +32,8 @@ chrome_view_build_draw_list :: proc(
 	takeover: ^Takeover_Dialog_State = nil,
 	notice: Automation_Notice = {},
 	divider_anim: ^Divider_Anim_State = nil,
+	km: ^keymap.Keymap = nil,
+	platform: keymap.Platform = TERM_HOST_PLATFORM,
 ) -> (dirty: bool) {
 	if cv == nil do return false
 
@@ -46,6 +49,11 @@ chrome_view_build_draw_list :: proc(
 	cv.resolved_quit = {}
 	cv.resolved_takeover = {}
 
+	path_buf: [3]keymap.Scope
+	key_path := term_focus_path(term_focused_in_alt_screen(mux), &path_buf)
+	takeover_lbl_buf: [64]u8
+	takeover_shortcut := term_action_label(km, .Automation_Takeover, key_path, platform, takeover_lbl_buf[:])
+
 	// 1. Draw Pane Components & Cursor
 	if mux != nil {
 		for &pane, pane_idx in mux.panes {
@@ -59,7 +67,7 @@ chrome_view_build_draw_list :: proc(
 			}
 
 			notice_kind: Maybe(Automation_Notice_Kind) = notice.kind if automation_notice_active(notice, pane.session) else nil
-			if bprops, bok := automation_banner_props(layout, &pane, notice_kind); bok {
+			if bprops, bok := automation_banner_props(layout, &pane, notice_kind, takeover_shortcut); bok {
 				_, _ = comp.notice_banner_resolve_emit(&cv.scene, &cv.draw_list, bprops)
 			}
 
@@ -139,7 +147,9 @@ chrome_view_build_draw_list :: proc(
 	tab_items_buf: [comp.MAX_RESOLVED_TABS]comp.Tab_Item_Props
 	tab_groups_buf: [comp.MAX_RESOLVED_TABS]comp.Group_Label_Props
 	pill_buf: [64]u8
-	if tprops, tok := tab_bar_view_props(layout, tabs, cmd_center, sessions, &tab_items_buf, &tab_groups_buf, &pill_buf, mux); tok {
+	close_lbl_buf: [64]u8
+	close_shortcut := term_action_label(km, .Tab_Close, key_path, platform, close_lbl_buf[:])
+	if tprops, tok := tab_bar_view_props(layout, tabs, cmd_center, sessions, &tab_items_buf, &tab_groups_buf, &pill_buf, mux, close_shortcut); tok {
 		cv.resolved_tabs = comp.tab_bar_resolve(&cv.scene, tprops)
 		comp.tab_bar_emit(&cv.draw_list, &cv.resolved_tabs, tprops)
 	}
@@ -171,7 +181,7 @@ chrome_view_build_draw_list :: proc(
 		chips_buf: [len(Command_Center_Mode)]comp.Command_Palette_Chip
 		rows_buf: [comp.MAX_PALETTE_ROWS]comp.Command_Palette_Row
 		hints_buf: [4][2]string
-		if cc_props, cc_ok := command_center_props(cmd_center, cc_src, layout, &chips_buf, &rows_buf, &hints_buf); cc_ok {
+		if cc_props, cc_ok := command_center_props(cmd_center, cc_src, layout, &chips_buf, &rows_buf, &hints_buf, km, key_path, platform); cc_ok {
 			cv.resolved_cc = comp.command_palette_resolve(&cv.scene, cc_props)
 			comp.command_palette_emit(&cv.draw_list, cv.resolved_cc, cc_props)
 		}

@@ -99,6 +99,7 @@ Tab_Bar_Props :: struct {
 	pill_busy:         bool,
 	pill_active:       bool,
 	pill_hovered:      bool,
+	close_shortcut:    string,
 	groups:            []Group_Label_Props,
 	measure:           Text_Measure,
 }

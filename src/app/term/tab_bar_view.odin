@@ -137,6 +137,7 @@ tab_bar_view_props :: proc(
 	groups_buf: ^[comp.MAX_RESOLVED_TABS]comp.Group_Label_Props,
 	pill_buf: ^[64]u8,
 	mux: ^mux_feat.Multiplexer = nil,
+	close_shortcut: string = "",
 ) -> (props: comp.Tab_Bar_Props, ok: bool) {
 	if layout == nil || tabs == nil || items_buf == nil || groups_buf == nil || layout.tab_bar_anim_t <= 0.001 do return {}, false
 
@@ -197,6 +198,7 @@ tab_bar_view_props :: proc(
 		pill_busy         = pill_busy,
 		pill_active       = is_sessions_open,
 		pill_hovered      = layout.tab_bar_hover.kind == .Session_Pill,
+		close_shortcut    = close_shortcut,
 		measure           = metrics_text_measure(&layout.metrics),
 	}, true
 }

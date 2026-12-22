@@ -483,8 +483,7 @@ app_handle_key_down :: proc(app: ^Term_App, ev: sdl3.KeyboardEvent) {
 	}
 
 	p := mux_feat.multiplexer_get_focused_pane(&app.mux)
-	_, _, parser_ptr := sess_feat.session_pane_parts(p.session if p != nil else nil, p.surface_id if p != nil else 0)
-	in_alt_screen := parser_ptr != nil && parser_ptr.in_alt_screen
+	in_alt_screen := term_focused_in_alt_screen(&app.mux)
 
 	path_buf: [3]keymap.Scope
 	path := term_focus_path(in_alt_screen, &path_buf)
