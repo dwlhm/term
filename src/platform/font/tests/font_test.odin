@@ -184,3 +184,30 @@ test_emoji_cluster_presentation :: proc(t: ^testing.T) {
 	testing.expect(t, !font.is_emoji_cluster([]rune{0x00A9, 0x0301}), "© with a combining mark stays text")
 	testing.expect(t, font.is_emoji_cluster([]rune{0x1F3F3, 0xFE0F, 0x200D, 0x1F308}), "ZWJ flag sequence is emoji")
 }
+
+// Per-code-point discovery: CoreText on macOS, Fontconfig on Linux (TC3; before
+// it, Linux always failed). On Linux the font must also load in FreeType at
+// face 0 (what Term's _try_append_fallback loads) and map the code point.
+@test
+test_query_font_for_codepoint_cjk :: proc(t: ^testing.T) {
+	path, ok := font.platform_query_font_for_codepoint(0x65E5, context.temp_allocator, .Mono)
+	testing.expect(t, ok, "a font for U+65E5 must be found")
+	testing.expect(t, os.is_file(path), "the font for U+65E5 must exist on disk")
+
+	when ODIN_OS == .Linux {
+		lib: ffi.FT_Library
+		testing.expect_value(t, ffi.FT_Init_FreeType(&lib), ffi.FT_Error(0))
+		defer ffi.FT_Done_FreeType(lib)
+		face: ffi.FT_Face
+		cpath := strings.clone_to_cstring(path, context.temp_allocator)
+		testing.expect_value(t, ffi.FT_New_Face(lib, cpath, 0, &face), ffi.FT_Error(0))
+		if face == nil do return
+		defer ffi.FT_Done_Face(face)
+		testing.expect(t, ffi.FT_Get_Char_Index(face, 0x65E5) != 0, "face 0 must map U+65E5")
+
+		_, bad_ok := font.platform_query_font_for_codepoint(0xD800, context.temp_allocator, .Mono)
+		testing.expect(t, !bad_ok, "a surrogate code point has no font")
+		_, none_ok := font.platform_query_font_for_codepoint(0x10FFFD, context.temp_allocator, .Mono)
+		testing.expect(t, !none_ok, "no installed font maps U+10FFFD (private use)")
+	}
+}

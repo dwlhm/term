@@ -4,9 +4,10 @@ package platform_font
 // Linux Font Discovery Fallbacks
 // Platform Font Subsystem (src/platform/font/*).
 
-import "base:runtime"
 import "core:os"
 import "core:strings"
+import "core:unicode/utf8"
+import text_core "../../../packages/text/core"
 
 @(private = "file")
 LINUX_FIXED_PITCH_PATHS := []string{
@@ -59,8 +60,18 @@ linux_query_font_by_name :: proc(name: string, allocator := context.temp_allocat
 	return "", false
 }
 
-// Per-codepoint discovery needs Fontconfig (FcFontSort + FcCharSet), which is
-// not bound yet; Linux relies on the static cascade above.
+// linux_query_font_for_codepoint asks Fontconfig (text/core's
+// fontconfig_font_for_text: FcFontSort with a charset) for the font that maps
+// cp, sorted by closeness to the generic family of style ("monospace" or
+// "sans-serif", fontconfig 2.18.3 doc/fontconfig-user.sgml:569-570
+// genericfamily constants). Only the path is returned, like the macOS query:
+// the caller loads face 0 of it and checks that cp maps to a glyph.
 linux_query_font_for_codepoint :: proc(cp: u32, allocator := context.temp_allocator, style: Font_Style_Class = .Mono) -> (path: string, ok: bool) {
-	return "", false
+	if cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) do return "", false
+	enc, n := utf8.encode_rune(rune(cp))
+	family := "sans-serif" if style == .Sans else "monospace"
+	buf: [4096]u8
+	found_path, _, found := text_core.fontconfig_font_for_text(string(enc[:n]), family, false, buf[:])
+	if !found do return "", false
+	return strings.clone(found_path, allocator), true
 }

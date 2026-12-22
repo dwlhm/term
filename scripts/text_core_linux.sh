@@ -1,7 +1,7 @@
 #!/bin/sh
-# text_core_linux.sh: packages/text/core on Linux, in a nixos/nix container:
-# Fontconfig fallback with Noto fonts installed from this repo's flake.lock
-# (scripts/text_core_linux_inner.sh).
+# text_core_linux.sh: packages/text/core (and Term's per-code-point font
+# discovery) on Linux, in a nixos/nix container: Fontconfig fallback with Noto
+# fonts installed from this repo's flake.lock (scripts/text_core_linux_inner.sh).
 #
 #   DOCKER=~/.kiri/bin/docker  docker CLI to use (auto-detects Kiri if unset)
 #   LINUX_IMAGE=nixos/nix      container image

@@ -545,8 +545,8 @@ linux-check:
 e2e-keymap-linux:
 	sh scripts/e2e/keymap_linux.sh
 
-# packages/text/core with Fontconfig fallback on Linux, in a Kiri/Docker
-# container (scripts/text_core_linux.sh).
+# packages/text/core with Fontconfig fallback and Term's per-code-point font
+# discovery on Linux, in a Kiri/Docker container (scripts/text_core_linux.sh).
 test-text-core-linux:
 	sh scripts/text_core_linux.sh
 
