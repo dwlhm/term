@@ -251,10 +251,13 @@ TERM_KEYS_LINUX := []keymap.Binding_Spec{
 	{seq = "ctrl+shift+e",      command = keymap.Command(Action_Id.Pane_Split_Down),       scope = keymap.ROOT},
 	// GNOME Terminal binds ctrl+shift+w to close-tab (gschema.xml:392); chose ctrl+shift+x for Pane_Close.
 	{seq = "ctrl+shift+x",      command = keymap.Command(Action_Id.Pane_Close),            scope = keymap.ROOT},
-	// GNOME Terminal has no split panes; chose ctrl+alt+right/left (parallels WT defaults.json:769 MoveFocusPrevious,
-	// avoids readline Alt+arrows and Layout_Sensitive brackets).
-	{seq = "ctrl+alt+right",    command = keymap.Command(Action_Id.Pane_Focus_Next),       scope = keymap.ROOT},
-	{seq = "ctrl+alt+left",     command = keymap.Command(Action_Id.Pane_Focus_Prev),       scope = keymap.ROOT},
+	// GNOME Terminal has no split panes. GNOME's default workspace switch takes
+	// Ctrl+Alt+Left/Right (gsettings-desktop-schemas schemas/org.gnome.desktop.wm.keybindings.gschema.xml.in:54-60:
+	// switch-to-workspace-left/right include '<Control><Alt>Left' / '<Control><Alt>Right'), and
+	// Ctrl+Alt+Shift+Left/Right move windows between workspaces in the same schema;
+	// use ctrl+shift+rightbracket/leftbracket (parallels Mac ⌘]/⌘[).
+	{seq = "ctrl+shift+rightbracket", command = keymap.Command(Action_Id.Pane_Focus_Next), scope = keymap.ROOT},
+	{seq = "ctrl+shift+leftbracket",  command = keymap.Command(Action_Id.Pane_Focus_Prev), scope = keymap.ROOT},
 	// GNOME Terminal has no split panes; chose ctrl+shift+z (tmux zoom mnemonic, Term existing).
 	{seq = "ctrl+shift+z",      command = keymap.Command(Action_Id.Pane_Toggle_Zoom),      scope = keymap.ROOT},
 	// GNOME Terminal org.gnome.Terminal.gschema.xml:630 (<Control>plus), plus equals/shift+equals for US keyboards and keypad.

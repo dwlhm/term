@@ -201,8 +201,9 @@ test_keymap_redesign_vocabulary :: proc(t: ^testing.T) {
 }
 
 // Every platform table must build on every host with 0 Errors and only the
-// pinned expected warnings (Layout_Sensitive on ⌘[ ⌘] ⇧⌘[ ⇧⌘] on Mac; 0 on
-// Linux and Windows). Any new warning fails this test.
+// pinned expected warnings (Layout_Sensitive on ⌘[ ⌘] ⇧⌘[ ⇧⌘] on Mac;
+// Layout_Sensitive on Shift+Ctrl+] Shift+Ctrl+[ on Linux; 0 on Windows).
+// Any new warning fails this test.
 @test
 test_keymap_all_platforms_build_and_pinned_warnings :: proc(t: ^testing.T) {
 	platforms := [3]keymap.Platform{.Mac, .Linux, .Windows}
@@ -216,7 +217,8 @@ test_keymap_all_platforms_build_and_pinned_warnings :: proc(t: ^testing.T) {
 			testing.expectf(t, p.severity != .Error, "platform %v build error: %s", plat, p.message)
 		}
 
-		if plat == .Mac {
+		switch plat {
+		case .Mac:
 			// Exact 4 expected Layout_Sensitive warnings: ⇧⌘], ⇧⌘[, ⌘], ⌘[.
 			testing.expectf(t, len(problems) == 4, "Mac expected exactly 4 warnings, got %d", len(problems))
 			want_chords := [4]string{"⇧⌘]", "⇧⌘[", "⌘]", "⌘["}
@@ -236,8 +238,28 @@ test_keymap_all_platforms_build_and_pinned_warnings :: proc(t: ^testing.T) {
 			for w, i in want_chords {
 				testing.expectf(t, seen[i], "expected Mac Layout_Sensitive warning for %s not emitted", w)
 			}
-		} else {
-			testing.expectf(t, len(problems) == 0, "platform %v expected 0 warnings, got %d", plat, len(problems))
+		case .Linux:
+			// Exact 2 expected Layout_Sensitive warnings: Shift+Ctrl+], Shift+Ctrl+[.
+			testing.expectf(t, len(problems) == 2, "Linux expected exactly 2 warnings, got %d", len(problems))
+			want_chords := [2]string{"Shift+Ctrl+]", "Shift+Ctrl+["}
+			seen: [2]bool
+			for p in problems {
+				testing.expectf(t, p.severity == .Warning && p.code == .Layout_Sensitive, "unexpected Linux problem: %v %v %s", p.severity, p.code, p.message)
+				matched := false
+				for w, i in want_chords {
+					if strings.contains(p.message, w) && !seen[i] {
+						seen[i] = true
+						matched = true
+						break
+					}
+				}
+				testing.expectf(t, matched, "unexpected Linux warning message: %s", p.message)
+			}
+			for w, i in want_chords {
+				testing.expectf(t, seen[i], "expected Linux Layout_Sensitive warning for %s not emitted", w)
+			}
+		case .Windows:
+			testing.expectf(t, len(problems) == 0, "Windows expected 0 warnings, got %d", len(problems))
 		}
 	}
 }
