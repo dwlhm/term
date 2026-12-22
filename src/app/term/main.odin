@@ -158,17 +158,12 @@ app_apply_custom_font :: proc(app: ^Term_App, font_path: string, size: f32) -> b
 	scale := app.window.pixel_ratio if app.window.pixel_ratio > 0 else 1.0
 	font_size := size * scale
 
-	err: plat_font.Font_Error
-	if !plat_font.font_rasterizer_init(&app.text_atlas.font_ctx.rasterizer, font_path, font_size, &err) {
+	if !plat_font.font_context_set_primary_font(&app.text_atlas.font_ctx, font_path, font_size) {
 		return false
 	}
-	if len(app.text_atlas.font_ctx.active_path) > 0 {
-		delete(app.text_atlas.font_ctx.active_path)
-	}
-	app.text_atlas.font_ctx.active_path = strings.clone(font_path)
-	if app.text_atlas.font_ctx.rasterizer.metrics.cell_width > 0 {
-		app.text_atlas.cell_w = app.text_atlas.font_ctx.rasterizer.metrics.cell_width
-		app.text_atlas.cell_h = app.text_atlas.font_ctx.rasterizer.metrics.cell_height
+	if app.text_atlas.font_ctx.metrics.cell_width > 0 {
+		app.text_atlas.cell_w = app.text_atlas.font_ctx.metrics.cell_width
+		app.text_atlas.cell_h = app.text_atlas.font_ctx.metrics.cell_height
 		app.layout.metrics.cell_w = app.text_atlas.cell_w
 		app.layout.metrics.cell_h = app.text_atlas.cell_h
 		app.mouse.cell_w = app.text_atlas.cell_w

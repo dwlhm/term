@@ -405,6 +405,30 @@ face_load_memory :: proc(lib: ^Library, data: []u8, face_index: int = 0) -> (Fac
 	return _register_face(lib, ft_face, "", data_copy, face_index)
 }
 
+// face_glyph_index returns the glyph index for codepoint r in face, or 0 if
+// lib/face is invalid or the face's cmap does not map r
+// (freetype VER-2-14-3 include/freetype/freetype.h:4166-4199).
+@(require_results)
+face_glyph_index :: proc(lib: ^Library, face: Face, r: rune) -> u32 {
+	if lib == nil || lib.ft_lib == nil || !_face_valid(lib, face) || r < 0 {
+		return 0
+	}
+	entry := &lib.faces[int(face) - 1]
+	return u32(ffi.FT_Get_Char_Index(entry.ft_face, ffi.FT_ULong(r)))
+}
+
+// face_is_color reports whether face carries color glyph tables (sbix, CBDT,
+// COLR, SVG: FT_FACE_FLAG_COLOR in freetype VER-2-14-3 freetype.h:1299).
+// Returns false if lib or face is invalid.
+@(require_results)
+face_is_color :: proc(lib: ^Library, face: Face) -> bool {
+	if lib == nil || lib.ft_lib == nil || !_face_valid(lib, face) {
+		return false
+	}
+	entry := &lib.faces[int(face) - 1]
+	return (entry.ft_face.face_flags & ffi.FT_FACE_FLAG_COLOR) != 0
+}
+
 // _register_face takes ownership of ft_face, path_copy, and data_copy (freeing
 // them on error) and appends the initialized Face_Entry to lib.faces.
 @(private = "file")

@@ -350,18 +350,22 @@ face_load_memory :: proc(lib: ^Library, data: []u8, face_index: int = 0) -> (Fac
 
 Loads a font face into `lib`'s fixed-capacity face table. `face_load_memory` clones `data` with `lib`'s allocator so the caller may free or reuse `data` immediately after return.
 
-#### `face_metrics` / `face_axes` / `face_instances`
+#### `face_metrics` / `face_axes` / `face_instances` / `face_glyph_index` / `face_is_color`
 
 ```odin
 @(require_results)
-face_metrics   :: proc(lib: ^Library, style: Style) -> (Face_Metrics, Error)
+face_metrics     :: proc(lib: ^Library, style: Style) -> (Face_Metrics, Error)
 @(require_results)
-face_axes      :: proc(lib: ^Library, face: Face, out: []Axis) -> (int, Error)
+face_axes        :: proc(lib: ^Library, face: Face, out: []Axis) -> (int, Error)
 @(require_results)
-face_instances :: proc(lib: ^Library, face: Face, out: []Instance, coord_buf: []f32) -> (int, Error)
+face_instances   :: proc(lib: ^Library, face: Face, out: []Instance, coord_buf: []f32) -> (int, Error)
+@(require_results)
+face_glyph_index :: proc(lib: ^Library, face: Face, r: rune) -> u32
+@(require_results)
+face_is_color    :: proc(lib: ^Library, face: Face) -> bool
 ```
 
-`face_metrics` returns all three OpenType metric sets (with MVAR deltas at `style.variations`) plus the selected set. `face_axes` and `face_instances` copy variation metadata into caller buffers, returning `(count, .Capacity)` without writing if the buffer is too short. `Instance.name` remains valid until `library_destroy(lib)`.
+`face_metrics` returns all three OpenType metric sets (with MVAR deltas at `style.variations`) plus the selected set. `face_axes` and `face_instances` copy variation metadata into caller buffers, returning `(count, .Capacity)` without writing if the buffer is too short. `Instance.name` remains valid until `library_destroy(lib)`. `face_glyph_index` returns the cmap glyph ID for `r` (or `0` if unmapped/invalid). `face_is_color` reports whether `face` has `FT_FACE_FLAG_COLOR`.
 
 ### Font Fallback
 

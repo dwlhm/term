@@ -75,7 +75,7 @@ _async_raster_execute_job :: proc(w: ^Async_Raster_Worker, req: ^Async_Raster_Re
 		if u >= CONTENT_LIGATURE_BASE {
 			g_idx := u - CONTENT_LIGATURE_BASE
 			font_rasterize_glyph_index_into(
-				&w.fc.rasterizer,
+				w.fc,
 				g_idx,
 				comp.pixels[:],
 				core_atlas.ATLAS_GLYPH_SIZE,
@@ -83,7 +83,7 @@ _async_raster_execute_job :: proc(w: ^Async_Raster_Worker, req: ^Async_Raster_Re
 				core_atlas.ATLAS_GLYPH_SIZE,
 				core_atlas.ATLAS_GLYPH_SIZE,
 			)
-			cell_w := f32(w.fc.rasterizer.metrics.cell_width) if w.fc.rasterizer.metrics.cell_width > 0 else 19.0
+			cell_w := f32(w.fc.metrics.cell_width) if w.fc.metrics.cell_width > 0 else 19.0
 			comp.draw_w = cell_w * 2.0 if req.is_wide else cell_w
 			comp.offset_x = 0.0
 			comp.rendered = true

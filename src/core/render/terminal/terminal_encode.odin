@@ -206,7 +206,7 @@ terminal_renderer_encode :: proc(
 
 		y_pos := pane_rect[1] + pad_y + f32(r_idx) * cell_h
 		if gam.fc != nil {
-			_apply_row_ligatures(&r.ligature_cache, &gam.fc.rasterizer, row, limit_c, row_chars[:min(limit_c, 512)])
+			_apply_row_ligatures(&r.ligature_cache, gam.fc, row, limit_c, row_chars[:min(limit_c, 512)])
 		} else {
 			for c in 0..<min(limit_c, 512) do row_chars[c] = u32(row.cells[c].char)
 		}

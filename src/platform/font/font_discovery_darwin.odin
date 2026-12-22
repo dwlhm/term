@@ -135,7 +135,7 @@ _darwin_is_last_resort :: proc(font: ffi.CTFontRef) -> bool {
 //   1. Maps `units` in CoreText (CTFont.h:842-846 CTFontGetGlyphsForCharacters).
 //   2. Is not the LastResort placeholder font.
 //   3. Resolves to an on-disk file that FreeType can open at face 0 (matching
-//      _try_append_fallback -> font_rasterizer_init), is non-color
+//      _try_append_fallback -> tc.face_load), is non-color
 //      (FT_FACE_FLAG_COLOR == 0), and maps `cp` via FT_Get_Char_Index.
 @(private = "file")
 _darwin_validate_candidate :: proc(

@@ -8,8 +8,8 @@ package platform_font
 // neighbours), so the cache key is the complete run, never a slice of it:
 // "===" is a ligature while "====" is four plain equals signs.
 
-import "core:c"
-import ffi "../../../packages/text/core/ffi"
+import "core:sync"
+import tc "../../../packages/text/core"
 
 LIGATURE_CACHE_CAP    :: 256
 LIGATURE_RUN_MAX      :: 512
@@ -49,13 +49,13 @@ is_ligature_candidate :: proc "contextless" (b: u8) -> bool {
 	return false
 }
 
-// ligature_cache_lookup shapes a complete symbol run and returns one glyph per
-// cell. A glyph of 0 means the cell keeps its plain character. Runs the font
-// does not map one glyph per character are reported as non-ligatures, since
-// their glyphs cannot be placed on the cell grid.
+// ligature_cache_lookup shapes a complete symbol run via packages/text/core
+// and returns one glyph per cell. A glyph of 0 means the cell keeps its plain
+// character. Runs the font does not map one glyph per character are reported
+// as non-ligatures, since their glyphs cannot be placed on the cell grid.
 ligature_cache_lookup :: proc(
 	cache: ^Ligature_Cache,
-	r: ^Font_Rasterizer,
+	fc: ^Font_Context,
 	text: []u8,
 ) -> (glyphs: []u32, is_ligature: bool) {
 	if cache == nil || len(text) < 2 || len(text) > LIGATURE_RUN_MAX {
@@ -74,7 +74,7 @@ ligature_cache_lookup :: proc(
 		idx = (idx + 1) % LIGATURE_CACHE_CAP
 	}
 
-	if r == nil || r.face == nil || r.hb_font == nil {
+	if fc == nil || !fc.lib_ready || !fc.has_font {
 		return nil, false
 	}
 
@@ -85,7 +85,9 @@ ligature_cache_lookup :: proc(
 
 	offset := cache.pool_used
 	out := cache.glyphs[offset:][:len(text)]
-	formed := _shape_run(r, text, out)
+	sync.mutex_lock(&fc.font_mutex)
+	formed := _shape_run_locked(fc, text, out)
+	sync.mutex_unlock(&fc.font_mutex)
 	copy(cache.bytes[offset:][:len(text)], text)
 	cache.pool_used += len(text)
 	cache.count += 1
@@ -109,30 +111,22 @@ _run_hash :: proc "contextless" (text: []u8) -> u64 {
 	return h
 }
 
-// _shape_run fills `out` with the shaped glyph of every changed cell (0 for
-// unchanged cells) and reports whether any cell changed.
+// _shape_run_locked fills `out` with the shaped glyph of every changed cell
+// (0 for unchanged cells) and reports whether any cell changed.
+// Caller must hold `fc.font_mutex`.
 @(private = "file")
-_shape_run :: proc(r: ^Font_Rasterizer, text: []u8, out: []u32) -> bool {
-	cps: [LIGATURE_RUN_MAX]u32
-	for b, i in text do cps[i] = u32(b)
-
-	buf := ffi.hb_buffer_create()
-	defer ffi.hb_buffer_destroy(buf)
-	ffi.hb_buffer_add_codepoints(buf, raw_data(cps[:]), c.int(len(text)), 0, c.int(len(text)))
-	ffi.hb_buffer_guess_segment_properties(buf)
-	ffi.hb_shape(r.hb_font, buf, nil, 0)
-
-	glyph_count: c.uint
-	infos := ffi.hb_buffer_get_glyph_infos(buf, &glyph_count)
-	if int(glyph_count) != len(text) do return false
-	for i in 0..<len(text) {
-		if infos[i].cluster != u32(i) do return false
+_shape_run_locked :: proc(fc: ^Font_Context, text: []u8, out: []u32) -> bool {
+	style := tc.Style{face = fc.primary_face, size_px = fc.pixel_size}
+	line, err := tc.shape_line(&fc.lib, string(text), style)
+	if err != .None || len(line.glyphs) != len(text) do return false
+	for i in 0 ..< len(text) {
+		if line.glyphs[i].cluster != u32(i) do return false
 	}
 
 	formed := false
-	for i in 0..<len(text) {
-		g := infos[i].codepoint
-		if g == font_rasterizer_find_glyph_index(r, cps[i]) {
+	for i in 0 ..< len(text) {
+		g := line.glyphs[i].glyph_id
+		if g == tc.face_glyph_index(&fc.lib, fc.primary_face, rune(text[i])) {
 			out[i] = 0
 		} else {
 			out[i] = g

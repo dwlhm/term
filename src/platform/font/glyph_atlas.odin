@@ -32,8 +32,8 @@ _cluster_hash :: proc(runes: []rune) -> u64 {
 _glyph_atlas_prewarm_pinned :: proc(gam: ^Glyph_Atlas_Manager) {
 	if gam == nil do return
 	fc := gam.fc
-	cell_w := f32(fc.rasterizer.metrics.cell_width) if fc != nil && fc.rasterizer.metrics.cell_width > 0 else 19.0
-	cell_h := f32(fc.rasterizer.metrics.cell_height) if fc != nil && fc.rasterizer.metrics.cell_height > 0 else 43.0
+	cell_w := f32(fc.metrics.cell_width) if fc != nil && fc.metrics.cell_width > 0 else 19.0
+	cell_h := f32(fc.metrics.cell_height) if fc != nil && fc.metrics.cell_height > 0 else 43.0
 
 	// 1. Prewarm ASCII (0x20 .. 0x7E)
 	for cp in u32(0x20)..=0x7E {
@@ -230,7 +230,7 @@ glyph_atlas_drain_async :: proc(gam: ^Glyph_Atlas_Manager) -> (drained: bool) {
 
 	if w.comp_count == 0 do return false
 
-	cell_h := f32(gam.fc.rasterizer.metrics.cell_height) if gam.fc != nil && gam.fc.rasterizer.metrics.cell_height > 0 else 43.0
+	cell_h := f32(gam.fc.metrics.cell_height) if gam.fc != nil && gam.fc.metrics.cell_height > 0 else 43.0
 
 	for w.comp_count > 0 {
 		comp := &w.comps[w.comp_head]
@@ -306,8 +306,8 @@ glyph_atlas_get_or_rasterize :: proc(gam: ^Glyph_Atlas_Manager, cp: rune, is_wid
 
 	u := u32(cp)
 	rendered := false
-	cell_w := f32(gam.fc.rasterizer.metrics.cell_width) if gam.fc != nil && gam.fc.rasterizer.metrics.cell_width > 0 else 19.0
-	cell_h := f32(gam.fc.rasterizer.metrics.cell_height) if gam.fc != nil && gam.fc.rasterizer.metrics.cell_height > 0 else 43.0
+	cell_w := f32(gam.fc.metrics.cell_width) if gam.fc != nil && gam.fc.metrics.cell_width > 0 else 19.0
+	cell_h := f32(gam.fc.metrics.cell_height) if gam.fc != nil && gam.fc.metrics.cell_height > 0 else 43.0
 	gw := cell_w * 2.0 if is_wide else cell_w
 	draw_w: f32 = gw
 	offset_x: f32 = 0.0
@@ -341,7 +341,7 @@ glyph_atlas_get_or_rasterize :: proc(gam: ^Glyph_Atlas_Manager, cp: rune, is_wid
 	if u >= CONTENT_LIGATURE_BASE && gam.fc != nil {
 		g_idx := u - CONTENT_LIGATURE_BASE
 		font_rasterize_glyph_index_into(
-			&gam.fc.rasterizer, g_idx, gam.atlas.pixels,
+			gam.fc, g_idx, gam.atlas.pixels,
 			core_atlas.ATLAS_WIDTH, int(px), int(py),
 			core_atlas.ATLAS_GLYPH_SIZE, core_atlas.ATLAS_GLYPH_SIZE,
 		)
@@ -411,8 +411,8 @@ glyph_atlas_get_or_rasterize_cluster :: proc(gam: ^Glyph_Atlas_Manager, runes: [
 	}
 
 	rendered := false
-	cell_w := f32(gam.fc.rasterizer.metrics.cell_width) if gam.fc != nil && gam.fc.rasterizer.metrics.cell_width > 0 else 19.0
-	cell_h := f32(gam.fc.rasterizer.metrics.cell_height) if gam.fc != nil && gam.fc.rasterizer.metrics.cell_height > 0 else 43.0
+	cell_w := f32(gam.fc.metrics.cell_width) if gam.fc != nil && gam.fc.metrics.cell_width > 0 else 19.0
+	cell_h := f32(gam.fc.metrics.cell_height) if gam.fc != nil && gam.fc.metrics.cell_height > 0 else 43.0
 	gw := cell_w * 2.0 if is_wide else cell_w
 	draw_w: f32 = gw
 	offset_x: f32 = 0.0

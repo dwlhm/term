@@ -29,9 +29,9 @@ text_atlas_init :: proc(ta: ^Text_Atlas, pixel_size: f32) -> bool {
 	if !font_context_init(&ta.font_ctx, pixel_size, .Mono) {
 		return false
 	}
-	if ta.font_ctx.has_font && ta.font_ctx.rasterizer.metrics.cell_width > 0 {
-		ta.cell_w = ta.font_ctx.rasterizer.metrics.cell_width
-		ta.cell_h = ta.font_ctx.rasterizer.metrics.cell_height
+	if ta.font_ctx.has_font && ta.font_ctx.metrics.cell_width > 0 {
+		ta.cell_w = ta.font_ctx.metrics.cell_width
+		ta.cell_h = ta.font_ctx.metrics.cell_height
 	} else {
 		ta.cell_w = 19
 		ta.cell_h = 43
@@ -48,9 +48,9 @@ text_atlas_init :: proc(ta: ^Text_Atlas, pixel_size: f32) -> bool {
 		font_context_destroy(&ta.font_ctx)
 		return false
 	}
-	if ta.ui_font_ctx.has_font && ta.ui_font_ctx.rasterizer.metrics.cell_width > 0 {
-		ta.ui_cell_w = ta.ui_font_ctx.rasterizer.metrics.cell_width
-		ta.ui_cell_h = ta.ui_font_ctx.rasterizer.metrics.cell_height
+	if ta.ui_font_ctx.has_font && ta.ui_font_ctx.metrics.cell_width > 0 {
+		ta.ui_cell_w = ta.ui_font_ctx.metrics.cell_width
+		ta.ui_cell_h = ta.ui_font_ctx.metrics.cell_height
 	} else {
 		ta.ui_cell_w = ta.cell_w
 		ta.ui_cell_h = ta.cell_h
@@ -130,15 +130,15 @@ text_atlas_set_pixel_size :: proc(ta: ^Text_Atlas, pixel_size: f32, device: cont
 	if !font_context_set_pixel_size(&ta.font_ctx, pixel_size) {
 		return false
 	}
-	if ta.font_ctx.has_font && ta.font_ctx.rasterizer.metrics.cell_width > 0 {
-		ta.cell_w = ta.font_ctx.rasterizer.metrics.cell_width
-		ta.cell_h = ta.font_ctx.rasterizer.metrics.cell_height
+	if ta.font_ctx.has_font && ta.font_ctx.metrics.cell_width > 0 {
+		ta.cell_w = ta.font_ctx.metrics.cell_width
+		ta.cell_h = ta.font_ctx.metrics.cell_height
 	}
 	ui_px := clamp(pixel_size * 1.15, pixel_size, 36.0)
 	if font_context_set_pixel_size(&ta.ui_font_ctx, ui_px) {
-		if ta.ui_font_ctx.has_font && ta.ui_font_ctx.rasterizer.metrics.cell_width > 0 {
-			ta.ui_cell_w = ta.ui_font_ctx.rasterizer.metrics.cell_width
-			ta.ui_cell_h = ta.ui_font_ctx.rasterizer.metrics.cell_height
+		if ta.ui_font_ctx.has_font && ta.ui_font_ctx.metrics.cell_width > 0 {
+			ta.ui_cell_w = ta.ui_font_ctx.metrics.cell_width
+			ta.ui_cell_h = ta.ui_font_ctx.metrics.cell_height
 		}
 		glyph_atlas_clear_and_prewarm(&ta.ui_glyph_atlas)
 	}

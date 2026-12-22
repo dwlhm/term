@@ -4,6 +4,7 @@ import "core:os"
 import "core:strings"
 import "core:testing"
 import font "../"
+import tc "../../../../packages/text/core"
 import ffi "../../../../packages/text/core/ffi"
 
 @test
@@ -96,20 +97,27 @@ test_arabic_harfbuzz_shaping :: proc(t: ^testing.T) {
 	testing.expect(t, ok, "font_context_init must succeed")
 	defer font.font_context_destroy(&fc)
 
-	// Find the font rasterizer covering Arabic BEH
-	r := font._font_face_for_codepoint(&fc, 0x0628)
-	testing.expect(t, r != nil, "must have a font face covering Arabic")
-	if r == nil do return
+	// Find the text/core face covering Arabic BEH
+	face := font._font_face_for_codepoint(&fc, 0x0628)
+	testing.expect(t, face != 0, "must have a font face covering Arabic")
+	if face == 0 do return
 
-	// Shape a 2-letter Arabic connected sequence: BEH (0x0628) + YEH (0x064A)
-	pair := []rune{0x0628, 0x064A}
-	cluster, shaped_ok := font.font_shape_cluster(r, pair)
-	testing.expect(t, shaped_ok, "HarfBuzz shaping must succeed for Arabic sequence")
-	testing.expect(t, cluster.glyph_count > 0, "shaped cluster must produce glyphs")
+	// Shape a 2-letter Arabic connected sequence: BEH (0x0628) + YEH (0x064A) via packages/text/core
+	style := tc.Style{face = face, size_px = fc.pixel_size, direction = .RTL}
+	line, serr := tc.shape_line(&fc.lib, "\u0628\u064a", style)
+	testing.expect_value(t, serr, tc.Error.None)
+	testing.expect(t, len(line.glyphs) > 0, "shaped Arabic sequence must produce glyphs")
 
-	// Verify contextual joining: the shaped glyph ID for initial BEH must differ from raw unshaped BEH
-	unshaped_beh := font.font_rasterizer_find_glyph_index(r, 0x0628)
-	testing.expect(t, cluster.glyphs[0].glyph_id != unshaped_beh || cluster.glyph_count != 2,
+	// Verify contextual joining: the shaped glyph IDs must differ from raw unshaped BEH
+	unshaped_beh := tc.face_glyph_index(&fc.lib, face, 0x0628)
+	beh_changed := false
+	for g in line.glyphs {
+		if g.cluster == 0 && g.glyph_id != unshaped_beh {
+			beh_changed = true
+			break
+		}
+	}
+	testing.expect(t, beh_changed || len(line.glyphs) != 2,
 		"HarfBuzz must shape connected Arabic contextual forms instead of isolated glyphs")
 }
 
@@ -173,7 +181,7 @@ test_text_chain_excludes_color_faces :: proc(t: ^testing.T) {
 		testing.expectf(t, inked, "U+%04X must rasterize visible ink", cp)
 	}
 	for i in 0..<fc.fallback_count {
-		testing.expectf(t, fc.fallbacks[i].face.face_flags & ffi.FT_FACE_FLAG_COLOR == 0, "color face in text chain: %s", fc.fallback_paths[i])
+		testing.expectf(t, !tc.face_is_color(&fc.lib, fc.fallbacks[i]), "color face in text chain: %s", fc.fallback_paths[i])
 	}
 }
 
@@ -287,4 +295,23 @@ test_emoji_atlas_backed_by_text_core :: proc(t: ^testing.T) {
 	testing.expect(t, font.emoji_atlas_reset(&ea, 32.0), "emoji_atlas_reset must succeed")
 	g2, ok2 := font.emoji_atlas_get(&ea, 0x1F600)
 	testing.expect(t, ok2 && g2.width > 0 && g2.height > 0, "emoji_atlas_get after reset must succeed")
+}
+
+@test
+test_font_context_set_primary_font :: proc(t: ^testing.T) {
+	fc: font.Font_Context
+	testing.expect(t, font.font_context_init(&fc, 24.0, .Mono), "font_context_init must succeed")
+	defer font.font_context_destroy(&fc)
+
+	maple, ok := font.resolve_font_path("assets/fonts/MapleMono-NF-Regular.ttf", context.temp_allocator)
+	testing.expect(t, ok, "MapleMono-NF-Regular.ttf must resolve")
+	if !ok do return
+
+	testing.expect(t, font.font_context_set_primary_font(&fc, maple, 28.0), "switching primary font must succeed")
+	testing.expect(t, strings.has_suffix(fc.active_path, "MapleMono-NF-Regular.ttf"), "active_path must update")
+	testing.expect_value(t, fc.pixel_size, f32(28.0))
+	testing.expect(t, fc.metrics.cell_width > 0 && fc.metrics.cell_height > 0, "metrics must be recomputed")
+	testing.expect(t, !font.font_context_set_primary_font(&fc, "assets/fonts/DoesNotExist.ttf", 28.0),
+		"missing font must fail without clobbering active_path")
+	testing.expect(t, strings.has_suffix(fc.active_path, "MapleMono-NF-Regular.ttf"), "active_path must stay intact on error")
 }

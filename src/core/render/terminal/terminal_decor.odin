@@ -141,7 +141,7 @@ _terminal_renderer_push_glyph :: #force_inline proc(
 
 _apply_row_ligatures :: proc(
 	cache: ^plat_font.Ligature_Cache,
-	r: ^plat_font.Font_Rasterizer,
+	fc: ^plat_font.Font_Context,
 	row: ^grid.Row,
 	cols: int,
 	out_chars: []u32,
@@ -150,7 +150,7 @@ _apply_row_ligatures :: proc(
 	for c in 0..<limit {
 		out_chars[c] = u32(row.cells[c].char)
 	}
-	if cache == nil || r == nil || r.hb_font == nil do return
+	if cache == nil || fc == nil || !fc.has_font do return
 
 	run_buf: [plat_font.LIGATURE_RUN_MAX]u8
 	col := 0
@@ -166,7 +166,7 @@ _apply_row_ligatures :: proc(
 			col += 1
 			continue
 		}
-		if glyphs, is_lig := plat_font.ligature_cache_lookup(cache, r, run_buf[:run_len]); is_lig {
+		if glyphs, is_lig := plat_font.ligature_cache_lookup(cache, fc, run_buf[:run_len]); is_lig {
 			for g_id, i in glyphs {
 				if g_id != 0 do out_chars[col + i] = plat_font.CONTENT_LIGATURE_BASE + g_id
 			}

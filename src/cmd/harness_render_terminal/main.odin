@@ -398,20 +398,19 @@ _init_atlas :: proc(h: ^Harness_State) -> bool {
 	if !atlas.atlas_init(&h.atlas) do return false
 
 	font_path := "assets/fonts/MapleMono-NF-Regular.ttf"
-	r: plat_font.Font_Rasterizer
-	has_font := false
-	if os.is_file(font_path) {
-		err: plat_font.Font_Error
-		has_font = plat_font.font_rasterizer_init(&r, font_path, 32.0, &err)
+	fc: plat_font.Font_Context
+	has_font := plat_font.font_context_init(&fc, 32.0, .Mono)
+	if has_font && os.is_file(font_path) {
+		_ = plat_font.font_context_set_primary_font(&fc, font_path, 32.0)
 	}
 
 	if has_font {
-		defer plat_font.font_rasterizer_destroy(&r)
+		defer plat_font.font_context_destroy(&fc)
 		for cp in u32(32)..=126 {
 			slot := cp - 32
 			px, py := atlas.atlas_slot_origin(slot)
-			plat_font.font_rasterize_glyph_into(
-				&r,
+			plat_font.font_rasterize_codepoint(
+				&fc,
 				cp,
 				h.atlas.pixels,
 				atlas.ATLAS_WIDTH,

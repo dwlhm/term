@@ -1105,3 +1105,34 @@ test_glyph_raster_subpixel_x :: proc(t: ^testing.T) {
 		testing.expect_value(t, core.library_glyph_cache_stats(&lib).hits, em_hits + 1)
 	}
 }
+
+@test
+test_face_glyph_index_and_is_color :: proc(t: ^testing.T) {
+	// Invalid/nil arguments return 0 / false cleanly.
+	testing.expect_value(t, core.face_glyph_index(nil, 0, 'A'), u32(0))
+	testing.expect(t, !core.face_is_color(nil, 0), "nil lib must not be color")
+
+	lib: core.Library
+	testing.expect_value(t, core.library_init(&lib), core.Error.None)
+	defer core.library_destroy(&lib)
+
+	testing.expect_value(t, core.face_glyph_index(&lib, 0, 'A'), u32(0))
+	testing.expect_value(t, core.face_glyph_index(&lib, core.Face(99), 'A'), u32(0))
+	testing.expect(t, !core.face_is_color(&lib, 0), "zero face must not be color")
+	testing.expect(t, !core.face_is_color(&lib, core.Face(99)), "out-of-range face must not be color")
+
+	face, err := core.face_load(&lib, TEST_FONT_PATH)
+	testing.expect_value(t, err, core.Error.None)
+	if err != .None do return
+
+	testing.expect(t, core.face_glyph_index(&lib, face, 'A') != 0, "NotoSans must map 'A'")
+	testing.expect_value(t, core.face_glyph_index(&lib, face, 0x0378), u32(0))
+	testing.expect_value(t, core.face_glyph_index(&lib, face, rune(-1)), u32(0))
+	testing.expect(t, !core.face_is_color(&lib, face), "NotoSans must not be a color face")
+
+	emoji_face, ef_err := core.face_load(&lib, TEST_EMOJI_FONT_PATH)
+	testing.expect_value(t, ef_err, core.Error.None)
+	if ef_err == .None {
+		testing.expect(t, core.face_is_color(&lib, emoji_face), "emoji fixture must be a color face")
+	}
+}
