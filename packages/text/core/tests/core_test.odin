@@ -10,6 +10,7 @@ import "core:c"
 import "core:fmt"
 import "core:math"
 import "core:mem"
+import "core:os"
 import "core:strconv"
 import "core:strings"
 import "core:testing"
@@ -879,5 +880,228 @@ test_shape_line_default_buffers :: proc(t: ^testing.T) {
 			testing.expect_value(t, len(l.glyphs), len(ref.glyphs))
 		}
 		testing.expect_value(t, track.total_allocation_count, 0)
+	}
+}
+
+@(test)
+test_face_load_memory :: proc(t: ^testing.T) {
+	lib: core.Library
+	testing.expect_value(t, core.library_init(&lib, core.Config{max_faces = 2}), core.Error.None)
+	defer core.library_destroy(&lib)
+
+	// Invalid arguments and invalid font bytes.
+	_, err := core.face_load_memory(nil, []u8{1, 2, 3})
+	testing.expect_value(t, err, core.Error.Invalid_Argument)
+	_, err = core.face_load_memory(&lib, nil)
+	testing.expect_value(t, err, core.Error.Invalid_Argument)
+	_, err = core.face_load_memory(&lib, []u8{1, 2, 3}, -1)
+	testing.expect_value(t, err, core.Error.Invalid_Argument)
+	_, err = core.face_load_memory(&lib, transmute([]u8)string("not a valid font file"))
+	testing.expect_value(t, err, core.Error.Invalid_Font)
+
+	raw, read_err := os.read_entire_file(TEST_FONT_PATH, context.allocator)
+	testing.expect_value(t, read_err, nil)
+	if read_err != nil do return
+
+	mem_face, mem_err := core.face_load_memory(&lib, raw)
+	testing.expect_value(t, mem_err, core.Error.None)
+	// Clobber and free caller buffer immediately to prove Library owns a copy.
+	for &b in raw do b = 0xAA
+	delete(raw)
+
+	disk_face, disk_err := core.face_load(&lib, TEST_FONT_PATH)
+	testing.expect_value(t, disk_err, core.Error.None)
+
+	// Capacity check: 3rd face exceeds max_faces = 2.
+	_, cap_err := core.face_load_memory(&lib, []u8{0, 1, 0, 0})
+	testing.expect_value(t, cap_err, core.Error.Capacity)
+
+	// Shaping and rasterization match disk-loaded face.
+	g_mem: [16]core.Glyph
+	c_mem: [16]f32
+	g_disk: [16]core.Glyph
+	c_disk: [16]f32
+	l_mem, e1 := core.shape_line(&lib, "Hello", {face = mem_face, size_px = 16}, g_mem[:], c_mem[:])
+	l_disk, e2 := core.shape_line(&lib, "Hello", {face = disk_face, size_px = 16}, g_disk[:], c_disk[:])
+	testing.expect_value(t, e1, core.Error.None)
+	testing.expect_value(t, e2, core.Error.None)
+	testing.expect_value(t, l_mem.width, l_disk.width)
+	testing.expect_value(t, l_mem.ascent, l_disk.ascent)
+	testing.expect_value(t, l_mem.descent, l_disk.descent)
+	testing.expect_value(t, len(l_mem.glyphs), len(l_disk.glyphs))
+
+	bmp, r_err := core.glyph_raster(&lib, l_mem.glyphs[0], {face = mem_face, size_px = 16})
+	testing.expect_value(t, r_err, core.Error.None)
+	testing.expect(t, bmp.width > 0 && bmp.height > 0, "memory-loaded face must rasterize")
+}
+
+@(test)
+test_opentype_features :: proc(t: ^testing.T) {
+	bad_lib: core.Library
+	testing.expect_value(t, core.library_init(&bad_lib, core.Config{max_features = -1}), core.Error.Invalid_Argument)
+
+	lib, face, ok := _init_test_lib(t, core.Config{max_features = 2})
+	if !ok do return
+	defer core.library_destroy(&lib)
+
+	LIGA :: core.Tag{'l', 'i', 'g', 'a'}
+
+	// Default Noto Sans ligates "fi" into 1 glyph.
+	l_on, e_on := core.shape_line(&lib, "fi", {face = face, size_px = 20})
+	testing.expect_value(t, e_on, core.Error.None)
+	testing.expect_value(t, len(l_on.glyphs), 1)
+
+	// Disabling 'liga' splits "fi" into 2 glyphs.
+	no_liga := [1]core.Feature{{tag = LIGA, value = 0}}
+	l_off, e_off := core.shape_line(&lib, "fi", {face = face, size_px = 20, features = no_liga[:]})
+	testing.expect_value(t, e_off, core.Error.None)
+	testing.expect_value(t, len(l_off.glyphs), 2)
+
+	// Ranged feature: disable 'liga' only on bytes [0, 2) of "fi fi" -> 2 + 1 + 1 = 4 glyphs.
+	ranged := [1]core.Feature{{tag = LIGA, value = 0, start = 0, end = 2}}
+	l_rng, e_rng := core.shape_line(&lib, "fi fi", {face = face, size_px = 20, features = ranged[:]})
+	testing.expect_value(t, e_rng, core.Error.None)
+	testing.expect_value(t, len(l_rng.glyphs), 4)
+
+	// Error paths: start > end -> Invalid_Argument; over max_features -> Capacity.
+	bad_range := [1]core.Feature{{tag = LIGA, value = 0, start = 5, end = 2}}
+	_, err := core.shape_line(&lib, "fi fi", {face = face, size_px = 20, features = bad_range[:]})
+	testing.expect_value(t, err, core.Error.Invalid_Argument)
+
+	too_many := [3]core.Feature{{tag = LIGA, value = 0}, {tag = LIGA, value = 1}, {tag = LIGA, value = 0}}
+	_, err = core.shape_line(&lib, "fi", {face = face, size_px = 20, features = too_many[:]})
+	testing.expect_value(t, err, core.Error.Capacity)
+
+	// Zero Odin heap allocations on warm shape_line with features.
+	{
+		track: mem.Tracking_Allocator
+		mem.tracking_allocator_init(&track, context.allocator)
+		defer mem.tracking_allocator_destroy(&track)
+		prev_alloc, prev_temp := context.allocator, context.temp_allocator
+		context.allocator = mem.tracking_allocator(&track)
+		context.temp_allocator = mem.tracking_allocator(&track)
+		defer {
+			context.allocator = prev_alloc
+			context.temp_allocator = prev_temp
+		}
+		for _ in 0 ..< 16 {
+			l, e := core.shape_line(&lib, "fi fi", {face = face, size_px = 20, features = no_liga[:]})
+			testing.expect_value(t, e, core.Error.None)
+			testing.expect_value(t, len(l.glyphs), 5)
+		}
+		testing.expect_value(t, track.total_allocation_count, 0)
+	}
+}
+
+@(test)
+test_letter_spacing :: proc(t: ^testing.T) {
+	lib, face, ok := _init_test_lib(t)
+	if !ok do return
+	defer core.library_destroy(&lib)
+
+	// Invalid letter_spacing values fail loudly.
+	_, err := core.shape_line(&lib, "Hello", {face = face, size_px = 16, letter_spacing = math.nan_f32()})
+	testing.expect_value(t, err, core.Error.Invalid_Argument)
+	_, err = core.shape_line(&lib, "Hello", {face = face, size_px = 16, letter_spacing = math.inf_f32(1)})
+	testing.expect_value(t, err, core.Error.Invalid_Argument)
+
+	g0: [16]core.Glyph
+	c0: [16]f32
+	base, e0 := core.shape_line(&lib, "Hello", {face = face, size_px = 16}, g0[:], c0[:])
+	testing.expect_value(t, e0, core.Error.None)
+
+	sp := f32(3.0)
+	g1: [16]core.Glyph
+	c1: [16]f32
+	spaced, e1 := core.shape_line(&lib, "Hello", {face = face, size_px = 16, letter_spacing = sp}, g1[:], c1[:])
+	testing.expect_value(t, e1, core.Error.None)
+	testing.expectf(t, math.abs(spaced.width - (base.width + 5 * sp)) < 0.01,
+		"width %v, want %v", spaced.width, base.width + 5 * sp)
+	for i in 0 ..< len(base.carets) {
+		want := base.carets[i] + f32(i) * sp
+		testing.expectf(t, math.abs(spaced.carets[i] - want) < 0.01,
+			"caret[%d] = %v, want %v", i, spaced.carets[i], want)
+	}
+
+	// Combining mark cluster ("e\u0301a" = 2 clusters): spacing added once per cluster, not per glyph.
+	mb, me0 := core.shape_line(&lib, "e\u0301a", {face = face, size_px = 16}, g0[:], c0[:])
+	testing.expect_value(t, me0, core.Error.None)
+	ms, me1 := core.shape_line(&lib, "e\u0301a", {face = face, size_px = 16, letter_spacing = 4.0}, g1[:], c1[:])
+	testing.expect_value(t, me1, core.Error.None)
+	testing.expectf(t, math.abs(ms.width - (mb.width + 2 * 4.0)) < 0.01,
+		"combining width %v, want %v", ms.width, mb.width + 8.0)
+}
+
+@(test)
+test_glyph_raster_subpixel_x :: proc(t: ^testing.T) {
+	lib, face, ok := _init_test_lib(t)
+	if !ok do return
+	defer core.library_destroy(&lib)
+
+	style := core.Style{face = face, size_px = 16}
+	line, l_err := core.shape_line(&lib, "H", style)
+	testing.expect_value(t, l_err, core.Error.None)
+	g := line.glyphs[0]
+
+	// Invalid subpixel_x values fail loudly.
+	_, err := core.glyph_raster(&lib, g, style, math.nan_f32())
+	testing.expect_value(t, err, core.Error.Invalid_Argument)
+	_, err = core.glyph_raster(&lib, g, style, math.inf_f32(-1))
+	testing.expect_value(t, err, core.Error.Invalid_Argument)
+
+	// Bin 0 (0.0) vs bin 2 (0.5): distinct cache entries and different pixel coverage.
+	b0, e0 := core.glyph_raster(&lib, g, style, 0.0)
+	testing.expect_value(t, e0, core.Error.None)
+	p0 := make([]u8, len(b0.pixels))
+	defer delete(p0)
+	copy(p0, b0.pixels)
+
+	b2, e2 := core.glyph_raster(&lib, g, style, 0.5)
+	testing.expect_value(t, e2, core.Error.None)
+	testing.expect_value(t, core.library_glyph_cache_stats(&lib).misses, u64(2))
+
+	diff := len(p0) != len(b2.pixels) || b0.width != b2.width
+	if !diff {
+		for i in 0 ..< len(p0) {
+			if p0[i] != b2.pixels[i] {
+				diff = true
+				break
+			}
+		}
+	}
+	testing.expect(t, diff, "subpixel_x=0.5 must produce different outline coverage than 0.0")
+
+	// Same fractional part (1.5 -> bin 2) must hit the cache with zero allocations.
+	hits_before := core.library_glyph_cache_stats(&lib).hits
+	{
+		track: mem.Tracking_Allocator
+		mem.tracking_allocator_init(&track, context.allocator)
+		defer mem.tracking_allocator_destroy(&track)
+		prev_alloc, prev_temp := context.allocator, context.temp_allocator
+		context.allocator = mem.tracking_allocator(&track)
+		context.temp_allocator = mem.tracking_allocator(&track)
+		defer {
+			context.allocator = prev_alloc
+			context.temp_allocator = prev_temp
+		}
+		b2_hit, e_hit := core.glyph_raster(&lib, g, style, 1.5)
+		testing.expect_value(t, e_hit, core.Error.None)
+		testing.expect_value(t, b2_hit.width, b2.width)
+		testing.expect_value(t, track.total_allocation_count, 0)
+	}
+	testing.expect_value(t, core.library_glyph_cache_stats(&lib).hits, hits_before + 1)
+
+	// Fixed-strike bitmap face ignores subpixel_x (always bin 0).
+	emoji_face, ef_err := core.face_load(&lib, TEST_EMOJI_FONT_PATH)
+	testing.expect_value(t, ef_err, core.Error.None)
+	if ef_err == .None {
+		em_style := core.Style{face = emoji_face, size_px = 24}
+		em_line, em_err := core.shape_line(&lib, "\U0001F600", em_style)
+		testing.expect_value(t, em_err, core.Error.None)
+		eg := em_line.glyphs[0]
+		_, _ = core.glyph_raster(&lib, eg, em_style, 0.0)
+		em_hits := core.library_glyph_cache_stats(&lib).hits
+		_, _ = core.glyph_raster(&lib, eg, em_style, 0.5)
+		testing.expect_value(t, core.library_glyph_cache_stats(&lib).hits, em_hits + 1)
 	}
 }

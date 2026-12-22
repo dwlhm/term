@@ -33,7 +33,7 @@ Glyph_Cache_Key :: struct {
 	face:      Face,
 	glyph_id:  u32,
 	size_bits: u32,
-	instance:  Var_Id, // variation coordinates (variations.odin); 0 = the face's default
+	instance:  Var_Id, // (var_instance_id << 2) | subpixel_x_bin (0..3)
 }
 
 @(private = "package")
@@ -258,11 +258,12 @@ _glyph_cache_evict_lru :: proc(c: ^Glyph_Cache) {
 	_glyph_cache_evict(c, c.lru_tail)
 }
 
-// _glyph_cache_drop_instance evicts every entry of variation instance id.
+// _glyph_cache_drop_instance evicts every entry of variation instance id
+// across all subpixel x bins.
 @(private = "package")
 _glyph_cache_drop_instance :: proc(c: ^Glyph_Cache, id: Var_Id) {
 	for i in 0 ..< len(c.entries) {
-		if c.entries[i].occupied && c.entries[i].key.instance == id {
+		if c.entries[i].occupied && (c.entries[i].key.instance >> 2) == id {
 			_glyph_cache_evict(c, i32(i))
 		}
 	}

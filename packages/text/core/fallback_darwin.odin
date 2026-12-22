@@ -48,10 +48,18 @@ MAX_PS_NAME_BYTES :: 256
 @(private = "file")
 LAST_RESORT_PS_PREFIX :: "LastResort"
 
-// _os_fallback_init creates entry's CTFont from its own file, so CoreText
+// _os_fallback_init creates entry's CTFont from its own file (or from the
+// system UI font for memory-loaded faces without a disk path), so CoreText
 // cascades from that face (it need not be an installed font).
 @(private)
 _os_fallback_init :: proc(lib: ^Library, entry: ^Face_Entry) -> Error {
+	if len(entry.path) == 0 {
+		// kCTFontUIFontUser = 0 (MacOSX27.2.sdk/.../CTFont.h:301)
+		font := ffi.CTFontCreateUIFontForLanguage(0, 12.0, nil)
+		if font == nil do return .Init_Failed
+		entry.os_font = rawptr(font)
+		return .None
+	}
 	path_len := len(entry.path)
 	url := ffi.CFURLCreateFromFileSystemRepresentation(nil, raw_data(entry.path), ffi.CFIndex(path_len), 0)
 	if url == nil do return .Invalid_Font

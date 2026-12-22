@@ -43,6 +43,12 @@ FT_Vector :: struct {
 	y: FT_Pos,
 }
 
+// freetype VER-2-14-3 include/freetype/fttypes.h:393-398
+FT_Matrix :: struct {
+	xx, xy: FT_Fixed,
+	yx, yy: FT_Fixed,
+}
+
 FT_BBox :: struct {
 	xMin, yMin: FT_Pos,
 	xMax, yMax: FT_Pos,
@@ -253,6 +259,8 @@ foreign libfreetype {
 	FT_Library_Version     :: proc(library: FT_Library, amajor, aminor, apatch: ^FT_Int) ---
 	// freetype VER-2-14-3 include/freetype/ftoutln.h:125-127
 	FT_Outline_Decompose   :: proc(outline: ^FT_Outline, func_interface: ^FT_Outline_Funcs, user: rawptr) -> FT_Error ---
+	// freetype VER-2-14-3 include/freetype/freetype.h:3675-3685
+	FT_Set_Transform       :: proc(face: FT_Face, mat: ^FT_Matrix, delta: ^FT_Vector) ---
 	// freetype VER-2-14-3 include/freetype/ftmm.h:499-501, 478-479: "The design
 	// coordinates are 16.16 fractional values for TrueType GX and OpenType Font
 	// Variations."

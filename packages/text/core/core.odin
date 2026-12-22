@@ -40,6 +40,8 @@ DEFAULT_MAX_VARIATIONS :: 16
 @(private = "file")
 DEFAULT_MAX_VAR_INSTANCES :: 64
 @(private = "file")
+DEFAULT_MAX_FEATURES :: 32
+@(private = "file")
 DEFAULT_LINE_GLYPH_CAP :: 1024
 @(private = "file")
 DEFAULT_LINE_CARET_CAP :: 1025
@@ -81,6 +83,7 @@ Config :: struct {
 	glyph_cache_bytes:   int, // 0 uses default (glyph_cache_entries * 64 KiB)
 	max_variations:      int, // 0 uses default (16): the longest Style.variations
 	max_var_instances:   int, // 0 uses default (64): distinct (face, coordinates) kept; the least recently used is recycled
+	max_features:        int, // 0 uses default (32): the longest Style.features
 	line_glyph_cap:      int, // 0 uses default (1024): internal glyph buffer capacity when shape_line glyphs_buf is nil
 	line_caret_cap:      int, // 0 uses default (1025): internal caret buffer capacity when shape_line carets_buf is nil
 }
@@ -89,7 +92,8 @@ Config :: struct {
 Face_Entry :: struct {
 	ft_face:      ffi.FT_Face,
 	hb_font:      ffi.hb_font_t,
-	path:         string, // owned copy (Library.allocator): finds a face the OS names again
+	path:         string, // owned copy (Library.allocator): finds a face the OS names again; empty for memory faces
+	font_data:    []u8,   // owned copy (Library.allocator) for face_load_memory; freed after FT_Done_Face
 	face_index:   int,
 	last_size_px: f32,
 	strike_scale: f32, // 1.0 for scalable faces; size_px / strike_px for fixed-strike bitmap faces
@@ -128,18 +132,41 @@ Library :: struct {
 	// carets_buf is nil. Allocated once in library_init.
 	line_glyphs: []Glyph,
 	line_carets: []f32,
+	// Pre-allocated scratch buffer for OpenType features passed to hb_shape.
+	hb_features: []ffi.hb_feature_t,
 	allocator:   runtime.Allocator,
 }
 
-// Style is the face, size and variation coordinates a line is shaped and its
-// glyphs drawn with. variations: empty = the default instance; otherwise every
-// tag must be an axis of face, at most once, with a finite value (values out
-// of the axis range are clamped). Fallback faces take only the variations of
-// axes they have (variations.odin).
+// Feature enables, disables, or selects an OpenType layout feature (e.g.
+// Tag{'l','i','g','a'}, Tag{'s','s','0','1'}) over a UTF-8 byte range of text.
+// When end == 0 (the zero value), the feature applies through the end of text
+// (HB_FEATURE_GLOBAL_END).
+Feature :: struct {
+	tag:   Tag,
+	value: u32, // 0 = off, 1 = on (or alternate index)
+	start: u32, // UTF-8 byte offset in text
+	end:   u32, // UTF-8 byte offset in text; 0 = end of text
+}
+
+// Direction is the shaping direction of a single run/line.
+Direction :: enum u8 {
+	LTR = 0,
+	RTL = 1,
+}
+
+// Style is the face, size, variation coordinates, OpenType features,
+// letter spacing, and shaping direction a line is shaped and its glyphs drawn
+// with. variations: empty = the default instance; otherwise every tag must be
+// an axis of face, at most once, with a finite value (values out of the axis
+// range are clamped). Fallback faces take only the variations of axes they
+// have (variations.odin).
 Style :: struct {
-	face:       Face,
-	size_px:    f32,
-	variations: []Variation,
+	face:           Face,
+	size_px:        f32,
+	variations:     []Variation,
+	features:       []Feature,
+	letter_spacing: f32,       // extra horizontal advance (px) added per grapheme cluster
+	direction:      Direction, // default .LTR; .RTL shapes with HB_DIRECTION_RTL
 }
 
 Glyph :: struct {
@@ -182,7 +209,7 @@ Line :: struct {
 library_init :: proc(lib: ^Library, cfg: Config = {}, allocator := context.allocator) -> Error {
 	if lib == nil do return .Invalid_Argument
 	if cfg.max_faces < 0 || cfg.hb_buffer_cap < 0 || cfg.glyph_cache_entries < 0 || cfg.glyph_cache_bytes < 0 ||
-	   cfg.max_variations < 0 || cfg.max_var_instances < 0 || cfg.line_glyph_cap < 0 || cfg.line_caret_cap < 0 {
+	   cfg.max_variations < 0 || cfg.max_var_instances < 0 || cfg.max_features < 0 || cfg.line_glyph_cap < 0 || cfg.line_caret_cap < 0 {
 		return .Invalid_Argument
 	}
 
@@ -192,6 +219,7 @@ library_init :: proc(lib: ^Library, cfg: Config = {}, allocator := context.alloc
 	cache_bytes := cfg.glyph_cache_bytes if cfg.glyph_cache_bytes > 0 else cache_entries * DEFAULT_GLYPH_CACHE_BYTES_PER_ENTRY
 	max_variations := cfg.max_variations if cfg.max_variations > 0 else DEFAULT_MAX_VARIATIONS
 	max_var_instances := cfg.max_var_instances if cfg.max_var_instances > 0 else DEFAULT_MAX_VAR_INSTANCES
+	max_features := cfg.max_features if cfg.max_features > 0 else DEFAULT_MAX_FEATURES
 	line_glyph_cap := cfg.line_glyph_cap if cfg.line_glyph_cap > 0 else DEFAULT_LINE_GLYPH_CAP
 	line_caret_cap := cfg.line_caret_cap if cfg.line_caret_cap > 0 else DEFAULT_LINE_CARET_CAP
 
@@ -227,13 +255,14 @@ library_init :: proc(lib: ^Library, cfg: Config = {}, allocator := context.alloc
 		return cache_err
 	}
 
-	e1, e2, e3, e4, e5: runtime.Allocator_Error
+	e1, e2, e3, e4, e5, e6: runtime.Allocator_Error
 	lib.var_instances, e1 = make([]Var_Instance, max_var_instances, allocator)
 	lib.var_coords, e2 = make([]Var_Coord, max_var_instances * max_variations, allocator)
 	lib.var_scratch, e3 = make([]Var_Coord, max_variations, allocator)
 	lib.line_glyphs, e4 = make([]Glyph, line_glyph_cap, allocator)
 	lib.line_carets, e5 = make([]f32, line_caret_cap, allocator)
-	if e1 != nil || e2 != nil || e3 != nil || e4 != nil || e5 != nil {
+	lib.hb_features, e6 = make([]ffi.hb_feature_t, max_features, allocator)
+	if e1 != nil || e2 != nil || e3 != nil || e4 != nil || e5 != nil || e6 != nil {
 		library_destroy(lib)
 		lib^ = {}
 		return .Init_Failed
@@ -252,8 +281,9 @@ library_destroy :: proc(lib: ^Library) {
 	delete(lib.var_scratch, lib.allocator)
 	delete(lib.line_glyphs, lib.allocator)
 	delete(lib.line_carets, lib.allocator)
+	delete(lib.hb_features, lib.allocator)
 	lib.var_instances, lib.var_coords, lib.var_scratch = nil, nil, nil
-	lib.line_glyphs, lib.line_carets = nil, nil
+	lib.line_glyphs, lib.line_carets, lib.hb_features = nil, nil, nil
 	if lib.hb_buf != nil {
 		ffi.hb_buffer_destroy(lib.hb_buf)
 		lib.hb_buf = nil
@@ -277,6 +307,11 @@ library_destroy :: proc(lib: ^Library) {
 		if entry.ft_face != nil {
 			ffi.FT_Done_Face(entry.ft_face)
 			entry.ft_face = nil
+		}
+		// Must be freed AFTER FT_Done_Face (freetype VER-2-14-3 freetype.h:2611).
+		if entry.font_data != nil {
+			delete(entry.font_data, lib.allocator)
+			entry.font_data = nil
 		}
 	}
 	lib.face_count = 0
@@ -334,9 +369,51 @@ face_load :: proc(lib: ^Library, path: string, face_index: int = 0) -> (Face, Er
 		return 0, .Invalid_Font
 	}
 
+	path_copy, alloc_err := strings.clone(path, lib.allocator)
+	if alloc_err != nil {
+		ffi.FT_Done_Face(ft_face)
+		return 0, .Init_Failed
+	}
+	return _register_face(lib, ft_face, path_copy, nil, face_index)
+}
+
+// face_load_memory loads a font face from an in-memory byte slice into lib's
+// fixed-capacity face table. The bytes are cloned with lib's allocator so the
+// caller may free or reuse data immediately after face_load_memory returns
+// (freetype VER-2-14-3 include/freetype/freetype.h:2610-2618).
+@(require_results)
+face_load_memory :: proc(lib: ^Library, data: []u8, face_index: int = 0) -> (Face, Error) {
+	if lib == nil || lib.ft_lib == nil || len(data) == 0 || face_index < 0 {
+		return 0, .Invalid_Argument
+	}
+	if lib.face_count >= len(lib.faces) {
+		return 0, .Capacity
+	}
+
+	data_copy, alloc_err := make([]u8, len(data), lib.allocator)
+	if alloc_err != nil {
+		return 0, .Init_Failed
+	}
+	copy(data_copy, data)
+
+	ft_face: ffi.FT_Face
+	if ffi.FT_New_Memory_Face(lib.ft_lib, raw_data(data_copy), ffi.FT_Long(len(data_copy)), ffi.FT_Long(face_index), &ft_face) != 0 || ft_face == nil {
+		delete(data_copy, lib.allocator)
+		return 0, .Invalid_Font
+	}
+
+	return _register_face(lib, ft_face, "", data_copy, face_index)
+}
+
+// _register_face takes ownership of ft_face, path_copy, and data_copy (freeing
+// them on error) and appends the initialized Face_Entry to lib.faces.
+@(private = "file")
+_register_face :: proc(lib: ^Library, ft_face: ffi.FT_Face, path_copy: string, data_copy: []u8, face_index: int) -> (Face, Error) {
 	hb_font := ffi.hb_ft_font_create_referenced(ft_face)
 	if hb_font == nil {
 		ffi.FT_Done_Face(ft_face)
+		if len(path_copy) > 0 do delete(path_copy, lib.allocator)
+		if data_copy != nil do delete(data_copy, lib.allocator)
 		return 0, .Invalid_Font
 	}
 
@@ -344,29 +421,26 @@ face_load :: proc(lib: ^Library, path: string, face_index: int = 0) -> (Face, Er
 	if units_err != .None {
 		ffi.hb_font_destroy(hb_font)
 		ffi.FT_Done_Face(ft_face)
+		if len(path_copy) > 0 do delete(path_copy, lib.allocator)
+		if data_copy != nil do delete(data_copy, lib.allocator)
 		return 0, units_err
-	}
-
-	path_copy, alloc_err := strings.clone(path, lib.allocator)
-	if alloc_err != nil {
-		ffi.hb_font_destroy(hb_font)
-		ffi.FT_Done_Face(ft_face)
-		return 0, .Init_Failed
 	}
 
 	entry := Face_Entry{
 		ft_face    = ft_face,
 		hb_font    = hb_font,
 		path       = path_copy,
+		font_data  = data_copy,
 		face_index = face_index,
 		units      = units,
 		applied    = VAR_ID_NONE,
 	}
 	if var_err := _load_variations(lib, &entry); var_err != .None {
 		_free_variations(lib, &entry)
-		delete(path_copy, lib.allocator)
 		ffi.hb_font_destroy(hb_font)
 		ffi.FT_Done_Face(ft_face)
+		if len(path_copy) > 0 do delete(path_copy, lib.allocator)
+		if data_copy != nil do delete(data_copy, lib.allocator)
 		return 0, var_err
 	}
 	lib.faces[lib.face_count] = entry
@@ -513,8 +587,26 @@ shape_line :: proc(
 	if !(style.size_px > 0) || math.is_inf(style.size_px) {
 		return {}, .Invalid_Argument
 	}
+	if math.is_nan(style.letter_spacing) || math.is_inf(style.letter_spacing) {
+		return {}, .Invalid_Argument
+	}
 	if var_err := _check_variations(lib, style); var_err != .None {
 		return {}, var_err
+	}
+	if len(style.features) > len(lib.hb_features) {
+		return {}, .Capacity
+	}
+	for f, i in style.features {
+		end := max(c.uint) if f.end == 0 else c.uint(f.end)
+		if c.uint(f.start) > end {
+			return {}, .Invalid_Argument
+		}
+		lib.hb_features[i] = ffi.hb_feature_t{
+			tag   = ffi.hb_tag_t(f.tag[0]) << 24 | ffi.hb_tag_t(f.tag[1]) << 16 | ffi.hb_tag_t(f.tag[2]) << 8 | ffi.hb_tag_t(f.tag[3]),
+			value = f.value,
+			start = c.uint(f.start),
+			end   = end,
+		}
 	}
 
 	gbuf := lib.line_glyphs if raw_data(glyphs_buf) == nil else glyphs_buf
@@ -567,31 +659,63 @@ shape_line :: proc(
 	run_face := Face(0)
 	run_start := 0
 	g_start := 0
-	for g_start < len(text) {
-		g_end := seg.grapheme_next(text, g_start)
-		face, status := _resolve_grapheme(lib, style.face, text[g_start:g_end])
-		switch status {
-		case .Found:
-		case .Missing:
-			line.missing_graphemes += 1
-		case .Over_Capacity:
-			line.missing_graphemes += 1
-			line.over_capacity_graphemes += 1
-		}
-		if face != run_face {
-			if run_face != 0 {
-				glyph_count = _shape_run(lib, text, run_start, g_start, run_face, style,
-					gbuf, glyph_count, &pen_x, &pen_y, &line) or_return
+	if style.direction == .RTL {
+		// In RTL, visual left-to-right order is the reverse of logical grapheme
+		// run order: shape from the last grapheme run back to the first so
+		// glyphs are emitted left-to-right with increasing x.
+		g_end := len(text)
+		for g_end > 0 {
+			g_prev := seg.grapheme_prev(text, g_end)
+			face, status := _resolve_grapheme(lib, style.face, text[g_prev:g_end])
+			switch status {
+			case .Found:
+			case .Missing:
+				line.missing_graphemes += 1
+			case .Over_Capacity:
+				line.missing_graphemes += 1
+				line.over_capacity_graphemes += 1
 			}
-			run_face = face
-			run_start = g_start
+			if face != run_face {
+				if run_face != 0 {
+					glyph_count = _shape_run(lib, text, g_end, run_start, run_face, style,
+						gbuf, glyph_count, &pen_x, &pen_y, &line) or_return
+				}
+				run_face = face
+				run_start = g_end
+			}
+			g_end = g_prev
 		}
-		g_start = g_end
-	}
-	glyph_count = _shape_run(lib, text, run_start, len(text), run_face, style,
-		gbuf, glyph_count, &pen_x, &pen_y, &line) or_return
+		glyph_count = _shape_run(lib, text, 0, run_start, run_face, style,
+			gbuf, glyph_count, &pen_x, &pen_y, &line) or_return
 
-	_compute_carets(lib, text, gbuf[:glyph_count], pen_x, cbuf[:caret_count])
+		_compute_carets_rtl(text, gbuf[:glyph_count], pen_x, cbuf[:caret_count])
+	} else {
+		for g_start < len(text) {
+			g_end := seg.grapheme_next(text, g_start)
+			face, status := _resolve_grapheme(lib, style.face, text[g_start:g_end])
+			switch status {
+			case .Found:
+			case .Missing:
+				line.missing_graphemes += 1
+			case .Over_Capacity:
+				line.missing_graphemes += 1
+				line.over_capacity_graphemes += 1
+			}
+			if face != run_face {
+				if run_face != 0 {
+					glyph_count = _shape_run(lib, text, run_start, g_start, run_face, style,
+						gbuf, glyph_count, &pen_x, &pen_y, &line) or_return
+				}
+				run_face = face
+				run_start = g_start
+			}
+			g_start = g_end
+		}
+		glyph_count = _shape_run(lib, text, run_start, len(text), run_face, style,
+			gbuf, glyph_count, &pen_x, &pen_y, &line) or_return
+
+		_compute_carets(lib, text, gbuf[:glyph_count], pen_x, cbuf[:caret_count])
+	}
 
 	line.glyphs = gbuf[:glyph_count]
 	line.carets = cbuf[:caret_count]
@@ -624,14 +748,17 @@ _shape_run :: proc(
 	line.descent = min(line.descent, entry.metrics.descent)
 	line.line_height = max(line.line_height, entry.metrics.line_height)
 
-	// Setting direction before guess_segment_properties keeps LTR while still
-	// guessing script and language (harfbuzz 14.5.1 src/hb-buffer.cc:705-734).
+	// Setting direction before guess_segment_properties keeps the requested
+	// direction while still guessing script and language
+	// (harfbuzz 14.5.1 src/hb-buffer.cc:705-734).
 	ffi.hb_buffer_reset(lib.hb_buf)
 	ffi.hb_buffer_set_cluster_level(lib.hb_buf, .MONOTONE_GRAPHEMES)
 	ffi.hb_buffer_add_utf8(lib.hb_buf, raw_data(text), c.int(len(text)), c.uint(run_start), c.int(run_end - run_start))
-	ffi.hb_buffer_set_direction(lib.hb_buf, .LTR)
+	hb_dir := ffi.hb_direction_t.RTL if style.direction == .RTL else ffi.hb_direction_t.LTR
+	ffi.hb_buffer_set_direction(lib.hb_buf, hb_dir)
 	ffi.hb_buffer_guess_segment_properties(lib.hb_buf)
-	ffi.hb_shape(entry.hb_font, lib.hb_buf, nil, 0)
+	feat_ptr := raw_data(lib.hb_features) if len(style.features) > 0 else nil
+	ffi.hb_shape(entry.hb_font, lib.hb_buf, feat_ptr, c.uint(len(style.features)))
 
 	hb_count: c.uint
 	infos := ffi.hb_buffer_get_glyph_infos(lib.hb_buf, &hb_count)
@@ -646,8 +773,12 @@ _shape_run :: proc(
 	// reflects the selected strike ppem; multiplying by strike_scale (= size_px / strike_px)
 	// brings advances and offsets into style.size_px coordinates (1.0 for scalable faces).
 	pos_scale := entry.strike_scale
+	spacing := style.letter_spacing
 	for i in 0 ..< n {
 		x_adv := (f32(positions[i].x_advance) / 64.0) * pos_scale
+		if spacing != 0 && (i == n - 1 || infos[i + 1].cluster != infos[i].cluster) {
+			x_adv += spacing
+		}
 		y_adv := (f32(positions[i].y_advance) / 64.0) * pos_scale
 		x_off := (f32(positions[i].x_offset) / 64.0) * pos_scale
 		y_off := (f32(positions[i].y_offset) / 64.0) * pos_scale
@@ -805,6 +936,86 @@ _compute_carets :: proc(
 	}
 }
 
+// _compute_carets_rtl maps each UAX #29 grapheme boundary of an RTL line to its
+// visual x coordinate: carets[0] is the logical start (right edge = total_width),
+// decreasing to carets[len-1] == 0 (logical end = left edge).
+@(private = "file")
+_compute_carets_rtl :: proc(
+	text: string,
+	glyphs: []Glyph,
+	total_width: f32,
+	carets: []f32,
+) {
+	if len(carets) == 0 do return
+	carets[0] = max(0, total_width)
+	if len(glyphs) == 0 {
+		for i in 1 ..< len(carets) {
+			carets[i] = 0
+		}
+		return
+	}
+
+	// Glyphs are in visual left-to-right order, so their clusters are
+	// non-increasing (from len(text) down to 0). Walk right-to-left (from the
+	// last glyph back to glyph 0) to visit clusters in logical ascending order.
+	caret_idx := 1
+	next_b := seg.grapheme_next(text, 0)
+	cur_x := max(0, total_width)
+
+	g_idx := len(glyphs) - 1
+	for g_idx >= 0 && caret_idx < len(carets) {
+		cluster_byte := int(glyphs[g_idx].cluster)
+		run_adv: f32 = 0
+		for g_idx >= 0 && int(glyphs[g_idx].cluster) == cluster_byte {
+			run_adv += glyphs[g_idx].x_advance
+			g_idx -= 1
+		}
+		run_x_left := max(0, cur_x - run_adv)
+		run_byte_end := int(glyphs[g_idx].cluster) if g_idx >= 0 else len(text)
+
+		for caret_idx < len(carets) && next_b <= cluster_byte {
+			carets[caret_idx] = cur_x
+			caret_idx += 1
+			if caret_idx < len(carets) {
+				next_b = seg.grapheme_next(text, next_b)
+			}
+		}
+
+		// Interior grapheme boundaries inside a multi-grapheme cluster split evenly right-to-left.
+		interior := 0
+		scan := next_b
+		for scan < run_byte_end {
+			interior += 1
+			scan = seg.grapheme_next(text, scan)
+		}
+		if interior > 0 {
+			n_parts := interior + 1
+			span := cur_x - run_x_left
+			for j in 0 ..< interior {
+				carets[caret_idx] = max(0, cur_x - span * f32(j + 1) / f32(n_parts))
+				caret_idx += 1
+				if caret_idx < len(carets) {
+					next_b = seg.grapheme_next(text, next_b)
+				}
+			}
+		}
+
+		if caret_idx < len(carets) && next_b == run_byte_end {
+			carets[caret_idx] = run_x_left
+			caret_idx += 1
+			if caret_idx < len(carets) {
+				next_b = seg.grapheme_next(text, next_b)
+			}
+		}
+		cur_x = run_x_left
+	}
+
+	for caret_idx < len(carets) {
+		carets[caret_idx] = 0
+		caret_idx += 1
+	}
+}
+
 // glyph_raster rasterizes glyph g (from g.face) at style.size_px and
 // style.variations (checked against style.face; g.face takes those of the axes
 // it has), returning a Bitmap backed by lib's fixed-capacity LRU glyph cache.
@@ -823,8 +1034,13 @@ _compute_carets :: proc(
 //     resampling and return scale = style.size_px / strike_px.
 //   - Empty glyphs (e.g. space) return an empty Bitmap (pixels = nil, width = 0,
 //     height = 0) with Error.None (include/freetype/ftimage.h:270-273).
+// subpixel_x shifts scalable outline rasterization horizontally by the
+// fractional part of subpixel_x quantized into 4 quarter-pixel bins
+// (0, 0.25, 0.5, 0.75 px via FT_Set_Transform, freetype VER-2-14-3
+// include/freetype/freetype.h:3675-3685). Fixed-strike bitmap faces ignore
+// subpixel_x (bin 0). Passing 0 (default) matches integer-aligned rendering.
 @(require_results)
-glyph_raster :: proc(lib: ^Library, g: Glyph, style: Style) -> (bmp: Bitmap, err: Error) {
+glyph_raster :: proc(lib: ^Library, g: Glyph, style: Style, subpixel_x: f32 = 0) -> (bmp: Bitmap, err: Error) {
 	if lib == nil || lib.ft_lib == nil {
 		return {}, .Invalid_Argument
 	}
@@ -833,6 +1049,9 @@ glyph_raster :: proc(lib: ^Library, g: Glyph, style: Style) -> (bmp: Bitmap, err
 		return {}, .Invalid_Argument
 	}
 	if !(style.size_px > 0) || math.is_inf(style.size_px) {
+		return {}, .Invalid_Argument
+	}
+	if math.is_nan(subpixel_x) || math.is_inf(subpixel_x) {
 		return {}, .Invalid_Argument
 	}
 	if len(style.variations) > 0 {
@@ -845,6 +1064,12 @@ glyph_raster :: proc(lib: ^Library, g: Glyph, style: Style) -> (bmp: Bitmap, err
 		return {}, .Invalid_Argument
 	}
 
+	subpx_bin := Var_Id(0)
+	if subpixel_x != 0 && (entry.ft_face.face_flags & ffi.FT_FACE_FLAG_SCALABLE) != 0 {
+		frac := subpixel_x - math.floor(subpixel_x)
+		subpx_bin = Var_Id(int(math.floor(frac * 4.0)) & 3)
+	}
+
 	instance := Var_Id(0)
 	if len(style.variations) > 0 {
 		instance = _var_instance(lib, g.face, style.variations)
@@ -853,7 +1078,7 @@ glyph_raster :: proc(lib: ^Library, g: Glyph, style: Style) -> (bmp: Bitmap, err
 		face      = g.face,
 		glyph_id  = g.glyph_id,
 		size_bits = transmute(u32)style.size_px,
-		instance  = instance,
+		instance  = (instance << 2) | subpx_bin,
 	}
 	if cached, hit := _glyph_cache_get(&lib.glyph_cache, key); hit {
 		return cached, .None
@@ -864,8 +1089,16 @@ glyph_raster :: proc(lib: ^Library, g: Glyph, style: Style) -> (bmp: Bitmap, err
 		return {}, state_err
 	}
 
+	if subpx_bin != 0 {
+		delta := ffi.FT_Vector{x = ffi.FT_Pos(subpx_bin) * 16, y = 0}
+		ffi.FT_Set_Transform(entry.ft_face, nil, &delta)
+	}
 	load_flags := i32(ffi.FT_LOAD_RENDER | ffi.FT_LOAD_TARGET_NORMAL | ffi.FT_LOAD_COLOR)
-	if ffi.FT_Load_Glyph(entry.ft_face, ffi.FT_UInt(g.glyph_id), load_flags) != 0 {
+	load_err := ffi.FT_Load_Glyph(entry.ft_face, ffi.FT_UInt(g.glyph_id), load_flags)
+	if subpx_bin != 0 {
+		ffi.FT_Set_Transform(entry.ft_face, nil, nil)
+	}
+	if load_err != 0 {
 		return {}, .Invalid_Font
 	}
 
