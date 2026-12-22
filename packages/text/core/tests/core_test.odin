@@ -20,6 +20,8 @@ import seg "../../segment"
 GRAPHEME_BREAK_TEST :: #load("../../segment/tests/data/GraphemeBreakTest.txt", string)
 TEST_FONT_PATH :: #directory + "/fonts/NotoSans-Regular.ttf"
 TEST_LICENSE_PATH :: #directory + "/fonts/OFL-NotoSans.txt"
+TEST_EMOJI_FONT_PATH :: #directory + "/fonts/NotoColorEmoji-subset.ttf"
+NOTO_EMOJI_STRIKE_PX :: f32(109.0)
 
 @(private = "file")
 _init_test_lib :: proc(t: ^testing.T, cfg: core.Config = {}) -> (lib: core.Library, face: core.Face, ok: bool) {
@@ -396,4 +398,352 @@ test_zero_allocations_after_warmup :: proc(t: ^testing.T) {
 	}
 
 	testing.expect_value(t, track.total_allocation_count, 0)
+}
+
+@(test)
+test_gray_raster_noto_sans :: proc(t: ^testing.T) {
+	lib, face, ok := _init_test_lib(t)
+	if !ok do return
+	defer core.library_destroy(&lib)
+
+	style := core.Style{face = face, size_px = 24.0}
+	glyphs: [16]core.Glyph
+	carets: [16]f32
+
+	line, err := core.shape_line(&lib, "Ag@ ", style, glyphs[:], carets[:])
+	testing.expect_value(t, err, core.Error.None)
+	testing.expect_value(t, len(line.glyphs), 4)
+
+	// Visible glyphs: 'A', 'g', '@' must produce non-empty Gray8 bitmaps with scale == 1.
+	for i in 0 ..< 3 {
+		bmp, r_err := core.glyph_raster(&lib, line.glyphs[i], style)
+		testing.expect_value(t, r_err, core.Error.None)
+		testing.expect_value(t, bmp.format, core.Pixel_Format.Gray8)
+		testing.expect_value(t, bmp.scale, f32(1.0))
+		testing.expect(t, bmp.width > 0 && bmp.height > 0, "visible glyph must have non-empty bitmap")
+		testing.expect_value(t, bmp.pitch, bmp.width)
+		testing.expect_value(t, len(bmp.pixels), bmp.pitch * bmp.height)
+		testing.expect(t, bmp.top > 0, "Latin glyph bitmap_top should be above baseline")
+
+		has_ink := false
+		for px in bmp.pixels {
+			if px > 0 {
+				has_ink = true
+				break
+			}
+		}
+		testing.expect(t, has_ink, "visible glyph bitmap must contain non-zero coverage")
+	}
+
+	// Space glyph: empty bitmap with Error.None (freetype ftimage.h:270-273).
+	space_bmp, sp_err := core.glyph_raster(&lib, line.glyphs[3], style)
+	testing.expect_value(t, sp_err, core.Error.None)
+	testing.expect_value(t, space_bmp.format, core.Pixel_Format.Gray8)
+	testing.expect_value(t, space_bmp.scale, f32(1.0))
+	testing.expect_value(t, space_bmp.width, 0)
+	testing.expect_value(t, space_bmp.height, 0)
+	testing.expect_value(t, len(space_bmp.pixels), 0)
+}
+
+@(test)
+test_emoji_shaping_carets_and_color_raster :: proc(t: ^testing.T) {
+	lib: core.Library
+	testing.expect_value(t, core.library_init(&lib), core.Error.None)
+	defer core.library_destroy(&lib)
+
+	emoji_face, load_err := core.face_load(&lib, TEST_EMOJI_FONT_PATH)
+	testing.expect_value(t, load_err, core.Error.None)
+	if load_err != .None do return
+
+	// Pinned sample of fully-qualified sequences from Unicode 18.0 emoji-test.txt
+	// (https://www.unicode.org/Public/18.0.0/emoji/emoji-test.txt, Date: 2026-04-30).
+	// Font: googlefonts/noto-emoji v2026-09-24-unicode18_0 (2D v2.057, CBDT 109 ppem strike).
+	// Excluded sequences: none (all 13 sample sequences are present in this font).
+	Emoji_Sample :: struct {
+		category: string,
+		name:     string,
+		text:     string,
+	}
+	samples := [?]Emoji_Sample{
+		{"single",     "1F600 grinning face",                                  "\U0001F600"},
+		{"single",     "1F680 rocket",                                         "\U0001F680"},
+		{"vs16",       "2764 FE0F red heart",                                  "\u2764\uFE0F"},
+		{"vs16",       "2600 FE0F sun",                                        "\u2600\uFE0F"},
+		{"keycap",     "0031 FE0F 20E3 keycap: 1",                             "1\uFE0F\u20E3"},
+		{"keycap",     "0023 FE0F 20E3 keycap: #",                             "#\uFE0F\u20E3"},
+		{"flag",       "1F1EE 1F1E9 flag: Indonesia",                          "\U0001F1EE\U0001F1E9"},
+		{"flag",       "1F1EF 1F1F5 flag: Japan",                              "\U0001F1EF\U0001F1F5"},
+		{"skin_tone",  "1F44D 1F3FD thumbs up: medium skin tone",              "\U0001F44D\U0001F3FD"},
+		{"skin_tone",  "1F44B 1F3FB waving hand: light skin tone",             "\U0001F44B\U0001F3FB"},
+		{"zwj_family", "1F468 200D 1F469 200D 1F467 200D 1F466 family MWGB",   "\U0001F468\u200D\U0001F469\u200D\U0001F467\u200D\U0001F466"},
+		{"zwj_prof",   "1F469 200D 1F4BB woman technologist",                  "\U0001F469\u200D\U0001F4BB"},
+		{"zwj_prof",   "1F468 200D 1F680 man astronaut",                       "\U0001F468\u200D\U0001F680"},
+	}
+
+	style := core.Style{face = emoji_face, size_px = 24.0}
+	want_scale := style.size_px / NOTO_EMOJI_STRIKE_PX
+	glyphs: [16]core.Glyph
+	carets: [16]f32
+
+	for s in samples {
+		line, err := core.shape_line(&lib, s.text, style, glyphs[:], carets[:])
+		testing.expectf(t, err == .None, "%s (%s): shape_line err=%v", s.category, s.name, err)
+		if err != .None do continue
+
+		testing.expectf(t, len(line.glyphs) == 1,
+			"%s (%s): expected 1 glyph, got %d", s.category, s.name, len(line.glyphs))
+		testing.expectf(t, len(line.carets) == 2,
+			"%s (%s): expected 2 carets (1 grapheme), got %d", s.category, s.name, len(line.carets))
+		if len(line.glyphs) != 1 || len(line.carets) != 2 do continue
+
+		g := line.glyphs[0]
+		testing.expect_value(t, g.face, emoji_face)
+		testing.expectf(t, g.glyph_id != 0, "%s (%s): glyph_id must be non-zero", s.category, s.name)
+		testing.expect_value(t, line.carets[0], f32(0))
+		testing.expect_value(t, line.carets[1], line.width)
+
+		// Advance must be scaled to style.size_px (24px), not raw 109ppem strike (~136px).
+		testing.expectf(t, g.x_advance > 18.0 && g.x_advance < 36.0,
+			"%s (%s): x_advance=%f should match 24px style, not raw strike", s.category, s.name, g.x_advance)
+
+		bmp, r_err := core.glyph_raster(&lib, g, style)
+		testing.expectf(t, r_err == .None, "%s (%s): glyph_raster err=%v", s.category, s.name, r_err)
+		if r_err != .None do continue
+
+		testing.expect_value(t, bmp.format, core.Pixel_Format.BGRA8_Premultiplied)
+		testing.expectf(t, bmp.width > 0 && bmp.height > 0, "%s (%s): bitmap must be non-empty", s.category, s.name)
+		testing.expect_value(t, bmp.pitch, bmp.width * 4)
+		testing.expect_value(t, len(bmp.pixels), bmp.pitch * bmp.height)
+		testing.expectf(t, math.abs(bmp.scale - want_scale) < 1e-5,
+			"%s (%s): scale=%f want=%f", s.category, s.name, bmp.scale, want_scale)
+
+		// Verify non-empty alpha and premultiplied BGRA invariant (B,G,R <= A).
+		non_zero_alpha := 0
+		premul_ok := true
+		for p := 0; p < len(bmp.pixels); p += 4 {
+			b := bmp.pixels[p + 0]
+			gr := bmp.pixels[p + 1]
+			r := bmp.pixels[p + 2]
+			a := bmp.pixels[p + 3]
+			if a > 0 do non_zero_alpha += 1
+			if b > a || gr > a || r > a {
+				premul_ok = false
+				break
+			}
+		}
+		testing.expectf(t, non_zero_alpha > 0, "%s (%s): bitmap has no opaque/translucent pixels", s.category, s.name)
+		testing.expectf(t, premul_ok, "%s (%s): BGRA channels must be premultiplied (channel <= alpha)", s.category, s.name)
+	}
+
+	// Verify fixed-strike advance and scale across sizes without CPU resampling.
+	s16 := core.Style{face = emoji_face, size_px = 16.0}
+	s32 := core.Style{face = emoji_face, size_px = 32.0}
+	l16, e16 := core.shape_line(&lib, "\U0001F600", s16, glyphs[:], carets[:])
+	testing.expect_value(t, e16, core.Error.None)
+	l32, e32 := core.shape_line(&lib, "\U0001F600", s32, glyphs[:], carets[:])
+	testing.expect_value(t, e32, core.Error.None)
+
+	testing.expectf(t, math.abs(l32.width - l16.width * 2.0) < 0.1,
+		"32px emoji advance (%f) must be 2x 16px advance (%f)", l32.width, l16.width)
+	testing.expectf(t, math.abs(l32.ascent - l16.ascent * 2.0) < 0.1,
+		"32px emoji ascent (%f) must be 2x 16px ascent (%f)", l32.ascent, l16.ascent)
+
+	b16, re16 := core.glyph_raster(&lib, l16.glyphs[0], s16)
+	testing.expect_value(t, re16, core.Error.None)
+	b32, re32 := core.glyph_raster(&lib, l32.glyphs[0], s32)
+	testing.expect_value(t, re32, core.Error.None)
+	testing.expect_value(t, b16.width, b32.width)
+	testing.expect_value(t, b16.height, b32.height)
+	testing.expect(t, math.abs(b16.scale - 16.0 / NOTO_EMOJI_STRIKE_PX) < 1e-5, "16px scale mismatch")
+	testing.expect(t, math.abs(b32.scale - 32.0 / NOTO_EMOJI_STRIKE_PX) < 1e-5, "32px scale mismatch")
+}
+
+@(test)
+test_glyph_cache_lru_zero_alloc_and_capacity :: proc(t: ^testing.T) {
+	// Invalid cache config values must fail loudly.
+	bad_lib: core.Library
+	testing.expect_value(t, core.library_init(&bad_lib, core.Config{glyph_cache_entries = -1}), core.Error.Invalid_Argument)
+	testing.expect_value(t, core.library_init(&bad_lib, core.Config{glyph_cache_bytes = -1}), core.Error.Invalid_Argument)
+
+	// 1. LRU eviction at exact entry capacity = 2.
+	lib, face, ok := _init_test_lib(t, core.Config{glyph_cache_entries = 2})
+	if !ok do return
+	defer core.library_destroy(&lib)
+
+	style := core.Style{face = face, size_px = 20.0}
+	glyphs: [8]core.Glyph
+	carets: [8]f32
+	line, err := core.shape_line(&lib, "ABC", style, glyphs[:], carets[:])
+	testing.expect_value(t, err, core.Error.None)
+	testing.expect_value(t, len(line.glyphs), 3)
+	gA, gB, gC := line.glyphs[0], line.glyphs[1], line.glyphs[2]
+
+	// Invalid glyph_raster arguments.
+	_, arg_err := core.glyph_raster(nil, gA, style)
+	testing.expect_value(t, arg_err, core.Error.Invalid_Argument)
+	_, arg_err = core.glyph_raster(&lib, core.Glyph{face = 0, glyph_id = gA.glyph_id}, style)
+	testing.expect_value(t, arg_err, core.Error.Invalid_Argument)
+	_, arg_err = core.glyph_raster(&lib, core.Glyph{face = 99, glyph_id = gA.glyph_id}, style)
+	testing.expect_value(t, arg_err, core.Error.Invalid_Argument)
+	_, arg_err = core.glyph_raster(&lib, gA, core.Style{face = face, size_px = 0})
+	testing.expect_value(t, arg_err, core.Error.Invalid_Argument)
+	_, arg_err = core.glyph_raster(&lib, gA, core.Style{face = face, size_px = math.nan_f32()})
+	testing.expect_value(t, arg_err, core.Error.Invalid_Argument)
+	_, arg_err = core.glyph_raster(&lib, core.Glyph{face = face, glyph_id = 0xFFFFFF}, style)
+	testing.expect_value(t, arg_err, core.Error.Invalid_Argument)
+
+	// Insert A and B -> 2 misses, 0 evictions.
+	_, err = core.glyph_raster(&lib, gA, style)
+	testing.expect_value(t, err, core.Error.None)
+	_, err = core.glyph_raster(&lib, gB, style)
+	testing.expect_value(t, err, core.Error.None)
+	st := core.library_glyph_cache_stats(&lib)
+	testing.expect_value(t, st.count, 2)
+	testing.expect_value(t, st.capacity, 2)
+	testing.expect_value(t, st.misses, u64(2))
+	testing.expect_value(t, st.hits, u64(0))
+	testing.expect_value(t, st.evictions, u64(0))
+
+	// Touch A -> cache hit; A becomes MRU, B is LRU.
+	_, err = core.glyph_raster(&lib, gA, style)
+	testing.expect_value(t, err, core.Error.None)
+	st = core.library_glyph_cache_stats(&lib)
+	testing.expect_value(t, st.hits, u64(1))
+	testing.expect_value(t, st.misses, u64(2))
+
+	// Insert C -> evicts LRU (B), keeps A and C.
+	_, err = core.glyph_raster(&lib, gC, style)
+	testing.expect_value(t, err, core.Error.None)
+	st = core.library_glyph_cache_stats(&lib)
+	testing.expect_value(t, st.count, 2)
+	testing.expect_value(t, st.misses, u64(3))
+	testing.expect_value(t, st.evictions, u64(1))
+
+	// A must still hit (proving B was evicted, not A).
+	_, err = core.glyph_raster(&lib, gA, style)
+	testing.expect_value(t, err, core.Error.None)
+	st = core.library_glyph_cache_stats(&lib)
+	testing.expect_value(t, st.hits, u64(2))
+	testing.expect_value(t, st.misses, u64(3))
+
+	// B must miss and evict C.
+	_, err = core.glyph_raster(&lib, gB, style)
+	testing.expect_value(t, err, core.Error.None)
+	st = core.library_glyph_cache_stats(&lib)
+	testing.expect_value(t, st.misses, u64(4))
+	testing.expect_value(t, st.evictions, u64(2))
+
+	// Same face + glyph_id at a different size_px must be a distinct cache key.
+	style_32 := core.Style{face = face, size_px = 32.0}
+	bmp_20, e20 := core.glyph_raster(&lib, gA, style)
+	testing.expect_value(t, e20, core.Error.None)
+	w20, h20 := bmp_20.width, bmp_20.height
+	bmp_32, e32 := core.glyph_raster(&lib, gA, style_32)
+	testing.expect_value(t, e32, core.Error.None)
+	testing.expect(t, bmp_32.width > w20 && bmp_32.height > h20,
+		"32px glyph must cache separately from 20px glyph and have larger dimensions")
+
+	// Re-warm gA and gB at 20px before measuring zero-alloc hits.
+	_, err = core.glyph_raster(&lib, gA, style)
+	testing.expect_value(t, err, core.Error.None)
+	_, err = core.glyph_raster(&lib, gB, style)
+	testing.expect_value(t, err, core.Error.None)
+
+	// 2. Zero allocations on cache hits after warm-up.
+	{
+		track: mem.Tracking_Allocator
+		mem.tracking_allocator_init(&track, context.allocator)
+		defer mem.tracking_allocator_destroy(&track)
+		prev_alloc := context.allocator
+		prev_temp := context.temp_allocator
+		context.allocator = mem.tracking_allocator(&track)
+		context.temp_allocator = mem.tracking_allocator(&track)
+		defer {
+			context.allocator = prev_alloc
+			context.temp_allocator = prev_temp
+		}
+
+		hits_before := core.library_glyph_cache_stats(&lib).hits
+		for _ in 0 ..< 50 {
+			bA, eA := core.glyph_raster(&lib, gA, style)
+			testing.expect_value(t, eA, core.Error.None)
+			testing.expect(t, bA.width > 0, "cached A must be non-empty")
+			bB, eB := core.glyph_raster(&lib, gB, style)
+			testing.expect_value(t, eB, core.Error.None)
+			testing.expect(t, bB.width > 0, "cached B must be non-empty")
+		}
+		testing.expect_value(t, core.library_glyph_cache_stats(&lib).hits, hits_before + 100)
+		testing.expect_value(t, track.total_allocation_count, 0)
+	}
+
+	// 3. Capacity error when pixel arena is smaller than a single glyph bitmap.
+	tiny_lib, tiny_face, tiny_ok := _init_test_lib(t, core.Config{
+		glyph_cache_entries = 4,
+		glyph_cache_bytes   = 16,
+	})
+	if !tiny_ok do return
+	defer core.library_destroy(&tiny_lib)
+
+	tiny_style := core.Style{face = tiny_face, size_px = 24.0}
+	tiny_line, tl_err := core.shape_line(&tiny_lib, "M", tiny_style, glyphs[:], carets[:])
+	testing.expect_value(t, tl_err, core.Error.None)
+	_, cap_err := core.glyph_raster(&tiny_lib, tiny_line.glyphs[0], tiny_style)
+	testing.expect_value(t, cap_err, core.Error.Capacity)
+	testing.expect_value(t, core.library_glyph_cache_stats(&tiny_lib).count, 0)
+
+	// 4. Pixel arena compaction under repeated evictions (zero allocations + byte integrity).
+	compact_lib, compact_face, c_ok := _init_test_lib(t, core.Config{
+		glyph_cache_entries = 16,
+		glyph_cache_bytes   = 1024,
+	})
+	if !c_ok do return
+	defer core.library_destroy(&compact_lib)
+
+	c_style := core.Style{face = compact_face, size_px = 20.0}
+	alpha_glyphs: [32]core.Glyph
+	alpha_carets: [32]f32
+	alpha_line, al_err := core.shape_line(&compact_lib, "ABCDEFGHIJKLMNOPQRST", c_style, alpha_glyphs[:], alpha_carets[:])
+	testing.expect_value(t, al_err, core.Error.None)
+
+	// Snapshot expected pixels for the last glyph before compaction pressure.
+	ref_bmp, ref_err := core.glyph_raster(&compact_lib, alpha_line.glyphs[19], c_style)
+	testing.expect_value(t, ref_err, core.Error.None)
+	ref_copy := make([]u8, len(ref_bmp.pixels))
+	defer delete(ref_copy)
+	copy(ref_copy, ref_bmp.pixels)
+
+	{
+		track: mem.Tracking_Allocator
+		mem.tracking_allocator_init(&track, context.allocator)
+		defer mem.tracking_allocator_destroy(&track)
+		prev_alloc := context.allocator
+		prev_temp := context.temp_allocator
+		context.allocator = mem.tracking_allocator(&track)
+		context.temp_allocator = mem.tracking_allocator(&track)
+		defer {
+			context.allocator = prev_alloc
+			context.temp_allocator = prev_temp
+		}
+
+		for g in alpha_line.glyphs {
+			bmp, r_err := core.glyph_raster(&compact_lib, g, c_style)
+			testing.expect_value(t, r_err, core.Error.None)
+			testing.expect(t, bmp.width > 0 && bmp.height > 0, "compacted glyph must be valid")
+		}
+		testing.expect(t, core.library_glyph_cache_stats(&compact_lib).evictions > 0,
+			"tight pixel arena must trigger LRU eviction + compaction")
+
+		// Last glyph ('T') is still resident after compaction; verify pixel bytes match.
+		got_last, gl_err := core.glyph_raster(&compact_lib, alpha_line.glyphs[19], c_style)
+		testing.expect_value(t, gl_err, core.Error.None)
+		testing.expect_value(t, len(got_last.pixels), len(ref_copy))
+		for i in 0 ..< len(ref_copy) {
+			if got_last.pixels[i] != ref_copy[i] {
+				testing.expectf(t, false, "compacted pixel mismatch at byte %d: got %d want %d",
+					i, got_last.pixels[i], ref_copy[i])
+				break
+			}
+		}
+		testing.expect_value(t, track.total_allocation_count, 0)
+	}
 }
