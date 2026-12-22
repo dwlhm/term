@@ -544,8 +544,13 @@ app_execute_action :: proc(app: ^Term_App, act: Action_Id) {
 		plat_win.platform_toggle_fullscreen(app.window.handle)
 
 	case .App_Reload_Config:
-		app.config = config_load()
-		app_apply_config(app)
+		new_cfg, cfg_err, cfg_msg := config_load()
+		if cfg_err != .None {
+			config_report_load_error(cfg_err, cfg_msg, app.window.handle)
+		} else {
+			app.config = new_cfg
+			app_apply_config(app)
+		}
 
 	case .Tab_Detach:
 		_ = app_detach_focused_pane(app)

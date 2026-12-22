@@ -4,9 +4,11 @@ package term
 // Part of Tier 3 Application Shell (src/app/term/*).
 
 import "core:encoding/json"
+import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import "vendor:sdl3"
 import ui "../../../packages/ui"
 import plat_font "../../platform/font"
 
@@ -377,27 +379,50 @@ config_resolve_path :: proc() -> (string, bool) {
 	return "", false
 }
 
+Config_Load_Error :: enum u8 {
+	None = 0,
+	Create_Failed,
+	Read_Failed,
+	Parse_Failed,
+}
+
 // config_load reads and decodes the user configuration file via config_parse_json5.
-// If absent, it automatically generates ~/.config/term/config.json5 from the default template.
-// Falls back silently to config_default() if unreadable or cannot write.
-config_load :: proc() -> App_Config {
+// If absent, it generates ~/.config/term/config.json5 from the default template.
+// On failure, returns config_default() alongside a non-.None error and a
+// human-readable diagnostic message (allocated with context.temp_allocator) so
+// callers report the failure instead of silently falling back.
+config_load :: proc() -> (cfg: App_Config, err: Config_Load_Error, message: string) {
 	path, found := config_resolve_path()
 	if !found {
 		if default_path, ok := config_ensure_default_file(); ok {
 			path = default_path
 			found = true
 		} else {
-			return config_default()
+			return config_default(), .Create_Failed, "could not create default config file; using built-in defaults"
 		}
 	}
 
-	data, err := os.read_entire_file(path, context.temp_allocator)
-	if err != nil do return config_default()
+	data, read_err := os.read_entire_file(path, context.temp_allocator)
+	if read_err != nil {
+		return config_default(), .Read_Failed, fmt.tprintf("could not read config %q (%v); using built-in defaults", path, read_err)
+	}
 
-	cfg, ok := config_parse_json5(data)
-	if !ok do return config_default()
+	parsed, ok := config_parse_json5(data)
+	if !ok {
+		return config_default(), .Parse_Failed, fmt.tprintf("invalid JSON5 in config %q; using built-in defaults", path)
+	}
 
-	return cfg
+	return parsed, .None, ""
+}
+
+// config_report_load_error logs a config_load failure to stderr and surfaces a
+// native warning dialog (matching term_keymap_report_problems).
+config_report_load_error :: proc(err: Config_Load_Error, message: string, win: ^sdl3.Window = nil) {
+	if err == .None do return
+	msg := message if len(message) > 0 else "failed to load configuration"
+	fmt.eprintfln("term: config error: %s", msg)
+	cmsg := strings.clone_to_cstring(msg, context.temp_allocator)
+	_ = sdl3.ShowSimpleMessageBox({.WARNING}, "Term: config error", cmsg, win)
 }
 
 // config_resolve_effective_font_size evaluates font size with fallback priority:

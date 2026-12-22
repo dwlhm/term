@@ -4,6 +4,7 @@ package term
 
 import "core:fmt"
 import "core:os"
+import "core:strings"
 import "core:testing"
 import ui "../../../packages/ui"
 
@@ -255,4 +256,37 @@ test_config_ensure_default_file :: proc(t: ^testing.T) {
 	// Clean up
 	_ = os.remove(test_file)
 	_ = os.remove(test_dir)
+}
+
+@test
+test_config_load_reports_parse_and_read_errors :: proc(t: ^testing.T) {
+	prev_env, had_env := os.lookup_env("TERM_CONFIG", context.temp_allocator)
+	defer {
+		if had_env {
+			_ = os.set_env("TERM_CONFIG", prev_env)
+		} else {
+			_ = os.unset_env("TERM_CONFIG")
+		}
+	}
+
+	// 1. Invalid JSON5 returns Parse_Failed with a diagnostic naming the file.
+	bad_path := fmt.tprintf("/tmp/test_term_bad_cfg-%d.json5", os.get_pid())
+	_ = os.write_entire_file(bad_path, "{ font: { size: [unterminated ")
+	defer _ = os.remove(bad_path)
+	_ = os.set_env("TERM_CONFIG", bad_path)
+
+	_, err, msg := config_load()
+	testing.expect_value(t, err, Config_Load_Error.Parse_Failed)
+	testing.expect(t, strings.contains(msg, bad_path), "parse error message must name the config path")
+
+	// 2. Valid JSON5 returns None and empty message.
+	ok_path := fmt.tprintf("/tmp/test_term_ok_cfg-%d.json5", os.get_pid())
+	_ = os.write_entire_file(ok_path, "{ font: { size: 18 } }\n")
+	defer _ = os.remove(ok_path)
+	_ = os.set_env("TERM_CONFIG", ok_path)
+
+	cfg, ok_err, ok_msg := config_load()
+	testing.expect_value(t, ok_err, Config_Load_Error.None)
+	testing.expect_value(t, ok_msg, "")
+	testing.expect_value(t, cfg.font.size, f32(18))
 }
