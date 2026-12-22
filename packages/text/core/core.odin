@@ -44,7 +44,7 @@ Error :: enum u8 {
 	Invalid_Argument,
 	Init_Failed,
 	File_Not_Found,
-	Invalid_Font, // includes faces that are not SFNT (OpenType/TrueType) fonts
+	Invalid_Font,
 	Capacity,
 	Unsupported, // fallback_system on an OS without a fallback backend
 }
@@ -289,10 +289,9 @@ library_glyph_cache_stats :: proc(lib: ^Library) -> Glyph_Cache_Stats {
 }
 
 // face_load loads a font face from disk into lib's fixed-capacity face table.
-// The face must be an SFNT font (TrueType, OpenType, a collection member):
-// text/core reads its line metrics from the OS/2 and hhea tables
-// (metrics.odin), which other formats FreeType opens (Type 1, BDF, PCF, FNT)
-// do not have, so those are Error.Invalid_Font.
+// Scalable SFNT and sbix faces use OpenType OS/2 and hhea metrics; bitmap-only
+// SFNT faces (CBDT/CBLC, EBDT/EBLC) use strike metrics; non-SFNT faces
+// (Type 1, BDF, PCF, FNT) use FreeType's native format metrics (metrics.odin).
 @(require_results)
 face_load :: proc(lib: ^Library, path: string, face_index: int = 0) -> (Face, Error) {
 	if lib == nil || lib.ft_lib == nil || len(path) == 0 || face_index < 0 {
@@ -317,18 +316,13 @@ face_load :: proc(lib: ^Library, path: string, face_index: int = 0) -> (Face, Er
 		return 0, .Invalid_Font
 	}
 
-	if ft_face.face_flags & ffi.FT_FACE_FLAG_SFNT == 0 {
-		ffi.FT_Done_Face(ft_face)
-		return 0, .Invalid_Font
-	}
-
 	hb_font := ffi.hb_ft_font_create_referenced(ft_face)
 	if hb_font == nil {
 		ffi.FT_Done_Face(ft_face)
 		return 0, .Invalid_Font
 	}
 
-	units, units_err := _read_unit_metrics(hb_font)
+	units, units_err := _read_unit_metrics(ft_face, hb_font)
 	if units_err != .None {
 		ffi.hb_font_destroy(hb_font)
 		ffi.FT_Done_Face(ft_face)
@@ -380,7 +374,7 @@ _ensure_face_state :: proc(lib: ^Library, entry: ^Face_Entry, size_px: f32, id: 
 	if len(entry.axes) > 0 {
 		if err := _apply_hb_coords(entry); err != .None do return err
 	}
-	entry.metrics = _scale_metrics(&entry.units, entry.hb_font, size_px)
+	entry.metrics = _scale_metrics(entry, size_px)
 	entry.applied = id
 	entry.last_size_px = size_px
 	return .None

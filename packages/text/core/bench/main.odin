@@ -362,8 +362,8 @@ main :: proc() {
 			{"glyph_raster hit, bgra", 20},
 			{"glyph_raster miss, gray", 3_500},
 			{"glyph_raster miss, bgra", 105_000},
-			// PROPOSED in TC6 (2026-12-22), pending the owner's approval: about
-			// 1.5x the slowest median of 6 runs (6756, 18.9, 2157 ns).
+			// Approved by the owner on 2026-12-22: about 1.5x the slowest median
+			// of 6 runs (6756, 18.9, 2157 ns).
 			{"shape_line latin 80, wght 650, warm", 10_500},
 			{"glyph_raster hit, gray, wght 650", 30},
 			{"glyph_raster miss, gray, wght 650", 3_500},

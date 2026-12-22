@@ -100,6 +100,7 @@ _tag_from_hb :: proc "contextless" (t: ffi.hb_tag_t) -> Tag {
 // allocated with lib.allocator (freed by _free_variations).
 @(private)
 _load_variations :: proc(lib: ^Library, entry: ^Face_Entry) -> Error {
+	if entry.ft_face.face_flags & ffi.FT_FACE_FLAG_SFNT == 0 do return .None
 	face := ffi.hb_font_get_face(entry.hb_font)
 	n := int(ffi.hb_ot_var_get_axis_count(face))
 	if n == 0 do return .None

@@ -33,10 +33,32 @@ package text_core
 // there are any errors"); so does an hhea table shorter than its 36 bytes
 // (src/sfnt/ttmtx.c:141), whose values then count as zero.
 //
-// The rule holds for every SFNT face, bitmap-only ones (CBDT) included, with
-// units per em from the 'head' table: FreeType applies its own version only to
-// scalable and sbix faces (sfobjs.c:1332-1341) and leaves CBDT faces to the
-// strike's metrics, which text/core no longer reads.
+// The OS/2 / hhea rule applies to scalable SFNT faces and sbix faces, matching
+// FreeType (freetype VER-2-14-3 src/sfnt/sfobjs.c:1332-1333:
+// `if ( FT_IS_SCALABLE( root ) || FT_HAS_SBIX( root ) )`).
+//
+// Bitmap-only SFNT faces without sbix (e.g. CBDT/CBLC color emoji, EBDT/EBLC):
+// the OpenType CBLC/EBLC tables define per-strike horizontal line metrics in
+// `BitmapSize.hori` (`SbitLineMetrics`: `int8 ascender`, `int8 descender`;
+// learn.microsoft.com/en-us/typography/opentype/spec/cblc and /eblc,
+// 2024-05-30). FreeType loads the selected strike's `SbitLineMetrics` into
+// `FT_Face.size.metrics` in `tt_size_select` -> `tt_face_load_strike_metrics`
+// (freetype VER-2-14-3 src/truetype/ttdriver.c:329-337,
+// src/sfnt/ttsbit.c:281-394, sanitizing positive descenders and zero metrics).
+// text/core scales those strike metrics by `strike_scale` (= size_px / strike_px)
+// and reports `Metric_Source.Strike` (while still populating `typo`/`hhea`/`win`
+// from the font's tables if present).
+//
+// Non-SFNT faces (Type 1, BDF, PCF, FNT): have no OpenType OS/2 or hhea tables.
+// text/core uses the format's native metrics as FreeType reads them:
+//   - Scalable non-SFNT (e.g. Type 1, src/type1/t1objs.c:485-490):
+//     `FT_Face.ascender`/`descender`/`height` scaled by `size_px / units_per_EM`.
+//   - Fixed-size bitmap non-SFNT (e.g. BDF `BDF_Size_Select`
+//     src/bdf/bdfdrivr.c:736-749, PCF `PCF_Size_Select`
+//     src/pcf/pcfdrivr.c:398-411, `FT_Select_Metrics`
+//     src/base/ftobjs.c:3205-3236): `FT_Face.size.metrics` scaled by
+//     `strike_scale`.
+// Reported as `Metric_Source.Native`.
 //
 // Variable fonts: the MVAR deltas at the style's coordinates are added as
 // HarfBuzz 14.5.1 adds them (src/hb-ot-metrics.cc:60-89,
@@ -50,9 +72,11 @@ import "core:c"
 import "ffi"
 
 Metric_Source :: enum u8 {
-	Typo, // OS/2 sTypoAscender, sTypoDescender, sTypoLineGap
-	Hhea, // hhea ascender, descender, lineGap
-	Win,  // OS/2 usWinAscent, -usWinDescent, no line gap
+	Typo,   // OS/2 sTypoAscender, sTypoDescender, sTypoLineGap
+	Hhea,   // hhea ascender, descender, lineGap
+	Win,    // OS/2 usWinAscent, -usWinDescent, no line gap
+	Strike, // SFNT bitmap-only strike metrics (CBLC/EBLC SbitLineMetrics)
+	Native, // Non-SFNT format's own metrics as FreeType reads them (Type 1, BDF, PCF, FNT)
 }
 
 // Line_Metrics are px at the style's size, y growing upward (ascent above the
@@ -108,20 +132,45 @@ _be_u16 :: proc "contextless" (b: [^]u8, off: int) -> u16 {
 	return u16(b[off]) << 8 | u16(b[off + 1])
 }
 
-// _read_unit_metrics reads OS/2, hhea and the presence of MVAR from the face's
-// own table data (hb_face_reference_table of an hb-ft face loads the table
-// from the font file, not FreeType's variation-adjusted copy).
+// _read_unit_metrics reads OS/2, hhea and the presence of MVAR from an SFNT
+// face's own table data (hb_face_reference_table of an hb-ft face loads the
+// table from the font file, not FreeType's variation-adjusted copy).
+// For non-SFNT faces it returns source = .Native without reading SFNT tables;
+// for bitmap-only SFNT faces without sbix (e.g. CBDT/CBLC) it still reads
+// OS/2 and hhea if present so Face_Metrics can report them, and sets
+// source = .Strike.
 @(private)
-_read_unit_metrics :: proc(hb_font: ffi.hb_font_t) -> (m: Unit_Metrics, err: Error) {
+_read_unit_metrics :: proc(ft_face: ffi.FT_Face, hb_font: ffi.hb_font_t) -> (m: Unit_Metrics, err: Error) {
+	if ft_face.face_flags & ffi.FT_FACE_FLAG_SFNT == 0 {
+		m.source = .Native
+		return m, .None
+	}
+
+	is_bitmap_strike_only :=
+		(ft_face.face_flags & ffi.FT_FACE_FLAG_SCALABLE) == 0 &&
+		(ft_face.face_flags & ffi.FT_FACE_FLAG_SBIX) == 0
+
 	face := ffi.hb_font_get_face(hb_font)
 
 	head := ffi.hb_face_reference_table(face, _tag("head"))
 	defer ffi.hb_blob_destroy(head)
 	head_len: c.uint
 	head_data := ffi.hb_blob_get_data(head, &head_len)
-	if head_data == nil || head_len < HEAD_BYTES do return {}, .Invalid_Font
+	if head_data == nil || head_len < HEAD_BYTES {
+		if is_bitmap_strike_only {
+			m.source = .Strike
+			return m, .None
+		}
+		return {}, .Invalid_Font
+	}
 	units_per_em := _be_u16(head_data, 18)
-	if units_per_em == 0 do return {}, .Invalid_Font
+	if units_per_em == 0 {
+		if is_bitmap_strike_only {
+			m.source = .Strike
+			return m, .None
+		}
+		return {}, .Invalid_Font
+	}
 	m.units_per_em = f32(units_per_em)
 
 	os2 := ffi.hb_face_reference_table(face, _tag("OS/2"))
@@ -153,6 +202,11 @@ _read_unit_metrics :: proc(hb_font: ffi.hb_font_t) -> (m: Unit_Metrics, err: Err
 		m.hhea_gap = i16(_be_u16(hhea_data, 8))
 	}
 
+	if is_bitmap_strike_only {
+		m.source = .Strike
+		return m, .None
+	}
+
 	if m.source == .Hhea && m.hhea_asc == 0 && m.hhea_desc == 0 && m.has_os2 {
 		m.source = .Typo if m.typo_asc != 0 || m.typo_desc != 0 else .Win
 	}
@@ -165,39 +219,75 @@ _read_unit_metrics :: proc(hb_font: ffi.hb_font_t) -> (m: Unit_Metrics, err: Err
 	return m, .None
 }
 
-// _scale_metrics computes Face_Metrics in px for size_px from u, adding the
-// MVAR deltas at hb_font's current variation coordinates.
+// _scale_metrics computes Face_Metrics in px for size_px from entry's tables
+// (with MVAR deltas at hb_font's current variation coordinates) or, for
+// .Strike and .Native faces, from FreeType's strike / native metrics after
+// _set_face_size has selected the size.
 @(private)
-_scale_metrics :: proc(u: ^Unit_Metrics, hb_font: ffi.hb_font_t, size_px: f32) -> Face_Metrics {
-	asc_d, desc_d, gap_d, win_asc_d, win_desc_d: f32
-	if u.has_mvar {
-		asc_d = ffi.hb_ot_metrics_get_variation(hb_font, _tag("hasc"))
-		desc_d = ffi.hb_ot_metrics_get_variation(hb_font, _tag("hdsc"))
-		gap_d = ffi.hb_ot_metrics_get_variation(hb_font, _tag("hlgp"))
-		win_asc_d = ffi.hb_ot_metrics_get_variation(hb_font, _tag("hcla"))
-		win_desc_d = ffi.hb_ot_metrics_get_variation(hb_font, _tag("hcld"))
-	}
-	s := size_px / u.units_per_em
+_scale_metrics :: proc(entry: ^Face_Entry, size_px: f32) -> Face_Metrics {
+	u := &entry.units
 	fm := Face_Metrics{
 		has_os2  = u.has_os2,
 		has_hhea = u.has_hhea,
 		source   = u.source,
 	}
-	if u.has_os2 {
-		fm.typo = {(f32(u.typo_asc) + asc_d) * s, (f32(u.typo_desc) + desc_d) * s, (f32(u.typo_gap) + gap_d) * s}
-		fm.win = {(f32(u.win_asc) + win_asc_d) * s, -(f32(u.win_desc) + win_desc_d) * s, 0}
+
+	if u.units_per_em > 0 {
+		asc_d, desc_d, gap_d, win_asc_d, win_desc_d: f32
+		if u.has_mvar {
+			asc_d = ffi.hb_ot_metrics_get_variation(entry.hb_font, _tag("hasc"))
+			desc_d = ffi.hb_ot_metrics_get_variation(entry.hb_font, _tag("hdsc"))
+			gap_d = ffi.hb_ot_metrics_get_variation(entry.hb_font, _tag("hlgp"))
+			win_asc_d = ffi.hb_ot_metrics_get_variation(entry.hb_font, _tag("hcla"))
+			win_desc_d = ffi.hb_ot_metrics_get_variation(entry.hb_font, _tag("hcld"))
+		}
+		s := size_px / u.units_per_em
+		if u.has_os2 {
+			fm.typo = {(f32(u.typo_asc) + asc_d) * s, (f32(u.typo_desc) + desc_d) * s, (f32(u.typo_gap) + gap_d) * s}
+			fm.win = {(f32(u.win_asc) + win_asc_d) * s, -(f32(u.win_desc) + win_desc_d) * s, 0}
+		}
+		if u.has_hhea {
+			fm.hhea = {(f32(u.hhea_asc) + asc_d) * s, (f32(u.hhea_desc) + desc_d) * s, (f32(u.hhea_gap) + gap_d) * s}
+		}
 	}
-	if u.has_hhea {
-		fm.hhea = {(f32(u.hhea_asc) + asc_d) * s, (f32(u.hhea_desc) + desc_d) * s, (f32(u.hhea_gap) + gap_d) * s}
-	}
-	picked: Line_Metrics
+
 	switch u.source {
-	case .Typo: picked = fm.typo
-	case .Hhea: picked = fm.hhea
-	case .Win:  picked = fm.win
+	case .Typo:
+		fm.ascent = fm.typo.ascent
+		fm.descent = fm.typo.descent
+		fm.line_height = fm.typo.ascent - fm.typo.descent + fm.typo.line_gap
+	case .Hhea:
+		fm.ascent = fm.hhea.ascent
+		fm.descent = fm.hhea.descent
+		fm.line_height = fm.hhea.ascent - fm.hhea.descent + fm.hhea.line_gap
+	case .Win:
+		fm.ascent = fm.win.ascent
+		fm.descent = fm.win.descent
+		fm.line_height = fm.win.ascent - fm.win.descent + fm.win.line_gap
+	case .Strike:
+		sm := entry.ft_face.size.metrics
+		fm.ascent = (f32(sm.ascender) / 64.0) * entry.strike_scale
+		fm.descent = (f32(sm.descender) / 64.0) * entry.strike_scale
+		fm.line_height = (f32(sm.height) / 64.0) * entry.strike_scale
+		if fm.line_height == 0 {
+			fm.line_height = fm.ascent - fm.descent
+		}
+	case .Native:
+		ft_face := entry.ft_face
+		if (ft_face.face_flags & ffi.FT_FACE_FLAG_SCALABLE) != 0 && ft_face.units_per_EM > 0 {
+			s := size_px / f32(ft_face.units_per_EM)
+			fm.ascent = f32(ft_face.ascender) * s
+			fm.descent = f32(ft_face.descender) * s
+			fm.line_height = f32(ft_face.height) * s if ft_face.height != 0 else fm.ascent - fm.descent
+		} else {
+			sm := ft_face.size.metrics
+			fm.ascent = (f32(sm.ascender) / 64.0) * entry.strike_scale
+			fm.descent = (f32(sm.descender) / 64.0) * entry.strike_scale
+			fm.line_height = (f32(sm.height) / 64.0) * entry.strike_scale
+			if fm.line_height == 0 {
+				fm.line_height = fm.ascent - fm.descent
+			}
+		}
 	}
-	fm.ascent = picked.ascent
-	fm.descent = picked.descent
-	fm.line_height = picked.ascent - picked.descent + picked.line_gap
 	return fm
 }

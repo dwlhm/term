@@ -13,7 +13,9 @@ package text_core_tests
 //     opsz 0..0..100 (flags 0); instances Light 300, Semilight 350, Regular
 //     400, Semibold 600, Bold 700, all at opsz 0; no 'Ж' (U+0416).
 //   NotoSans-Regular.ttf [1000]: bit 7 set; sTypo 1069/-293/0 = hhea.
-//   NotoColorEmoji-subset.ttf (CBDT) [2048]: bit 7 clear; hhea 1900/-500/0.
+//   NotoColorEmoji-subset.ttf (CBDT) [2048]: bit 7 clear; hhea 1900/-500/0;
+//     CBLC strike 0 (109 ppem): hori.ascender=101, hori.descender=-27 (height 128).
+//   NonSfnt.bdf (BDF, 8 ppem): FONT_ASCENT 6, FONT_DESCENT 2 (height 8).
 //   MetricsZeroHhea.ttf, MetricsZeroTypo.ttf, MetricsMVAR.ttf [1000]: crafted
 //     by tests/fonts/build_metrics_fonts.py (values in its header).
 // At size_px == units per em, px equal font units.
@@ -83,8 +85,15 @@ test_metrics_source_per_font :: proc(t: ^testing.T) {
 		{SELAWIK_FONT_PATH, 1024, .Hhea, true, {808, -216, 200}, {1012, -216, 0}, {988, -309, 0}, 1012, -216, 1228},
 		// Bit 7 set, sTypo* equal to hhea.
 		{NOTO_FONT_PATH, 1000, .Typo, true, {1069, -293, 0}, {1069, -293, 0}, {1124, -395, 0}, 1069, -293, 1362},
-		// Bitmap-only (CBDT), bit 7 clear: the table rule holds there too.
-		{EMOJI_FONT_PATH, 2048, .Hhea, true, {1900, -500, 0}, {1900, -500, 0}, {1900, -500, 0}, 1900, -500, 2400},
+		// Bitmap-only (CBDT): picks CBLC strike SbitLineMetrics (109 ppem: 101/-27, height 128),
+		// while still exposing the SFNT OS/2 & hhea table sets scaled to size_px.
+		{
+			EMOJI_FONT_PATH, 109, .Strike, true,
+			{1900 * 109.0 / 2048.0, -500 * 109.0 / 2048.0, 0},
+			{1900 * 109.0 / 2048.0, -500 * 109.0 / 2048.0, 0},
+			{1900 * 109.0 / 2048.0, -500 * 109.0 / 2048.0, 0},
+			101, -27, 128,
+		},
 		// hhea zero, sTypo* non-zero: freetype sfobjs.c:1376 "use the OS/2
 		// table's sTypo* metrics if they are non-zero".
 		{ZERO_HHEA_FONT_PATH, 1000, .Typo, true, {800, -200, 100}, {0, 0, 0}, {900, -300, 0}, 800, -200, 1100},
@@ -144,19 +153,53 @@ test_face_metrics_errors_and_non_sfnt :: proc(t: ^testing.T) {
 	_, err = core.face_metrics(&lib, core.Style{face = face, size_px = math.inf_f32(1)})
 	testing.expect_value(t, err, core.Error.Invalid_Argument)
 
-	// FreeType opens the BDF face (so the error below is not a parse failure),
-	// and it is not SFNT: no OS/2 or hhea table to read metrics from.
+	// Non-SFNT (BDF): accepted, no OS/2 or hhea tables, native format metrics.
+	// NonSfnt.bdf has `SIZE 8 75 75`, `FONT_ASCENT 6`, `FONT_DESCENT 2`: at 75 dpi
+	// FreeType sets y_ppem = (8 * 75 * 64 + 36) / 72 = 533 (8.328125 px), so at
+	// that strike size strike_scale == 1 and metrics equal 6 / -2 / 8.
 	ft_lib: ffi.FT_Library
 	testing.expect_value(t, ffi.FT_Init_FreeType(&ft_lib), ffi.FT_Error(0))
 	defer ffi.FT_Done_FreeType(ft_lib)
 	ft_face: ffi.FT_Face
 	testing.expect_value(t, ffi.FT_New_Face(ft_lib, NON_SFNT_FONT_PATH, 0, &ft_face), ffi.FT_Error(0))
+	bdf_strike_px: f32 = 8
 	if ft_face != nil {
 		testing.expect(t, ft_face.face_flags & ffi.FT_FACE_FLAG_SFNT == 0, "the BDF face must not be SFNT")
+		if ft_face.num_fixed_sizes > 0 && ft_face.available_sizes != nil && ft_face.available_sizes[0].y_ppem > 0 {
+			bdf_strike_px = f32(ft_face.available_sizes[0].y_ppem) / 64.0
+		}
 		ffi.FT_Done_Face(ft_face)
 	}
-	_, bdf_err := core.face_load(&lib, NON_SFNT_FONT_PATH)
-	testing.expect_value(t, bdf_err, core.Error.Invalid_Font)
+	bdf_face, bdf_err := core.face_load(&lib, NON_SFNT_FONT_PATH)
+	testing.expect_value(t, bdf_err, core.Error.None)
+	if bdf_err == .None {
+		fm, fm_err := core.face_metrics(&lib, core.Style{face = bdf_face, size_px = bdf_strike_px})
+		testing.expect_value(t, fm_err, core.Error.None)
+		testing.expect_value(t, fm.source, core.Metric_Source.Native)
+		testing.expect_value(t, fm.has_os2, false)
+		testing.expect_value(t, fm.has_hhea, false)
+		_expect_set(t, "bdf typo", fm.typo, 0, 0, 0)
+		_expect_set(t, "bdf hhea", fm.hhea, 0, 0, 0)
+		_expect_set(t, "bdf win", fm.win, 0, 0, 0)
+		testing.expectf(t, _near(fm.ascent, 6) && _near(fm.descent, -2) && _near(fm.line_height, 8),
+			"bdf strike_px: got %v/%v/%v, want 6/-2/8", fm.ascent, fm.descent, fm.line_height)
+
+		// Scales proportionally with size_px.
+		fm2x, fm2x_err := core.face_metrics(&lib, core.Style{face = bdf_face, size_px = bdf_strike_px * 2})
+		testing.expect_value(t, fm2x_err, core.Error.None)
+		testing.expectf(t, _near(fm2x.ascent, 12) && _near(fm2x.descent, -4) && _near(fm2x.line_height, 16),
+			"bdf 2x: got %v/%v/%v, want 12/-4/16", fm2x.ascent, fm2x.descent, fm2x.line_height)
+
+		// Shapes and reports Metric_Source.Native on Line.
+		glyphs: [8]core.Glyph
+		carets: [8]f32
+		line, line_err := core.shape_line(&lib, "A", core.Style{face = bdf_face, size_px = bdf_strike_px}, glyphs[:], carets[:])
+		testing.expect_value(t, line_err, core.Error.None)
+		testing.expect_value(t, line.metrics_source, core.Metric_Source.Native)
+		testing.expect_value(t, len(line.glyphs), 1)
+		testing.expectf(t, _near(line.ascent, 6) && _near(line.descent, -2) && _near(line.line_height, 8),
+			"bdf line: got %v/%v/%v, want 6/-2/8", line.ascent, line.descent, line.line_height)
+	}
 }
 
 @(test)
