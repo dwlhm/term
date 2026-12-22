@@ -133,6 +133,14 @@ FT_SizeRec :: struct {
 	internal: rawptr,
 }
 
+FT_Bitmap_Size :: struct {
+	height: FT_Short,
+	width:  FT_Short,
+	size:   FT_Pos,
+	x_ppem: FT_Pos,
+	y_ppem: FT_Pos,
+}
+
 FT_FaceRec :: struct {
 	num_faces:           FT_Long,
 	face_index:          FT_Long,
@@ -142,7 +150,7 @@ FT_FaceRec :: struct {
 	family_name:         cstring,
 	style_name:          cstring,
 	num_fixed_sizes:     FT_Int,
-	available_sizes:     rawptr,
+	available_sizes:     [^]FT_Bitmap_Size,
 	num_charmaps:        FT_Int,
 	charmaps:            rawptr,
 	generic:             FT_Generic,
@@ -180,7 +188,11 @@ FT_LOAD_COLOR                       :: 1 << 20
 FT_LOAD_COMPUTE_METRICS             :: 1 << 21
 FT_LOAD_BITMAP_METRICS_ONLY         :: 1 << 22
 
+// freetype VER-2-14-3 include/freetype/freetype.h:1413-1430
+FT_FACE_FLAG_SCALABLE               :: 1 << 0
+FT_FACE_FLAG_FIXED_SIZES            :: 1 << 1
 FT_FACE_FLAG_COLOR                  :: 1 << 14
+FT_FACE_FLAG_SBIX                   :: 1 << 17
 
 FT_LOAD_TARGET_NORMAL               :: 0 << 16
 FT_LOAD_TARGET_LIGHT                :: 1 << 16
@@ -221,6 +233,7 @@ foreign libfreetype {
 	FT_Done_Face       :: proc(face: FT_Face) -> FT_Error ---
 	FT_Set_Pixel_Sizes :: proc(face: FT_Face, pixel_width: FT_UInt, pixel_height: FT_UInt) -> FT_Error ---
 	FT_Set_Char_Size   :: proc(face: FT_Face, char_width: FT_F26Dot6, char_height: FT_F26Dot6, horz_resolution: FT_UInt, vert_resolution: FT_UInt) -> FT_Error ---
+	FT_Select_Size     :: proc(face: FT_Face, strike_index: FT_Int) -> FT_Error ---
 	FT_Load_Glyph      :: proc(face: FT_Face, glyph_index: FT_UInt, load_flags: i32) -> FT_Error ---
 	FT_Load_Char       :: proc(face: FT_Face, char_code: FT_ULong, load_flags: i32) -> FT_Error ---
 	FT_Render_Glyph    :: proc(slot: FT_GlyphSlot, render_mode: FT_Render_Mode) -> FT_Error ---
