@@ -433,8 +433,12 @@ test-keymap-examples:
 
 # packages/text: Unicode 18.0.0 algorithms for UI text. Each gen-text-* target
 # regenerates its tables.odin from UCD files fetched once into UCD_18_DIR.
-.PHONY: test-text test-text-segment test-text-bidi test-text-linebreak test-text-core ucd-18 text-rendering-tests conformance-text-core bench-text-core gen-text-segment gen-text-bidi gen-text-linebreak gen-text-core gen-text-core-emoji-subset check-text-core-emoji-subset
-test-text: test-text-segment test-text-bidi test-text-linebreak test-text-core
+.PHONY: test-text test-text-segment test-text-bidi test-text-linebreak test-text-core test-text-layout ucd-18 text-rendering-tests conformance-text-core bench-text-core gen-text-segment gen-text-bidi gen-text-linebreak gen-text-core gen-text-core-emoji-subset check-text-core-emoji-subset
+test-text: test-text-segment test-text-bidi test-text-linebreak test-text-core test-text-layout
+
+# Multi-line rich paragraph layout (bidi + linebreak + shaping + hit-testing).
+test-text-layout:
+	$(ODIN) test packages/text/layout/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
 # FreeType/HarfBuzz line shaping and caret positioning.
 test-text-core:
@@ -676,6 +680,7 @@ check: $(LUA_LIB)
 	$(ODIN) check packages/text/core $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/text/core/fonttest $(CHECK_FLAGS)
 	$(ODIN) check packages/text/core/bench $(CHECK_FLAGS)
+	$(ODIN) check packages/text/layout $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/layer $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/blit $(CHECK_FLAGS) -no-entry-point
