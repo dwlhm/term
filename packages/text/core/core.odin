@@ -12,6 +12,7 @@ package text_core
 import "base:runtime"
 import "core:c"
 import "core:math"
+import "core:mem"
 import "core:os"
 import "ffi"
 import seg "../segment"
@@ -20,6 +21,10 @@ import seg "../segment"
 DEFAULT_MAX_FACES :: 64
 @(private = "file")
 DEFAULT_HB_BUFFER_CAP :: 1024
+@(private = "file")
+DEFAULT_GLYPH_CACHE_ENTRIES :: 256
+@(private = "file")
+DEFAULT_GLYPH_CACHE_BYTES_PER_ENTRY :: 64 * 1024
 @(private = "file")
 MAX_GDEF_LIGATURE_CARETS :: 32
 @(private = "file")
@@ -38,9 +43,27 @@ Error :: enum u8 {
 // Zero is invalid; valid handles are 1-based indices into Library.faces.
 Face :: distinct u32
 
+Pixel_Format :: enum u8 {
+	Gray8,
+	BGRA8_Premultiplied,
+}
+
+Bitmap :: struct {
+	pixels: []u8,
+	width:  int,
+	height: int,
+	pitch:  int,
+	left:   int,
+	top:    int,
+	format: Pixel_Format,
+	scale:  f32,
+}
+
 Config :: struct {
-	max_faces:     int, // 0 uses default (64)
-	hb_buffer_cap: int, // 0 uses default (1024)
+	max_faces:           int, // 0 uses default (64)
+	hb_buffer_cap:       int, // 0 uses default (1024)
+	glyph_cache_entries: int, // 0 uses default (256)
+	glyph_cache_bytes:   int, // 0 uses default (glyph_cache_entries * 64 KiB)
 }
 
 @(private = "file")
@@ -48,17 +71,19 @@ Face_Entry :: struct {
 	ft_face:      ffi.FT_Face,
 	hb_font:      ffi.hb_font_t,
 	last_size_px: f32,
+	strike_scale: f32, // 1.0 for scalable faces; size_px / strike_px for fixed-strike bitmap faces
 	ascent:       f32,
 	descent:      f32,
 	line_height:  f32,
 }
 
 Library :: struct {
-	ft_lib:     ffi.FT_Library,
-	hb_buf:     ffi.hb_buffer_t,
-	faces:      []Face_Entry,
-	face_count: int,
-	allocator:  runtime.Allocator,
+	ft_lib:      ffi.FT_Library,
+	hb_buf:      ffi.hb_buffer_t,
+	faces:       []Face_Entry,
+	face_count:  int,
+	glyph_cache: Glyph_Cache,
+	allocator:   runtime.Allocator,
 }
 
 Style :: struct {
@@ -87,15 +112,19 @@ Line :: struct {
 	line_height: f32,
 }
 
-// library_init initializes FreeType, a reusable HarfBuzz buffer, and the
-// fixed-capacity face table from cfg.
+// library_init initializes FreeType, a reusable HarfBuzz buffer, the
+// fixed-capacity face table, and the fixed-capacity LRU glyph cache from cfg.
 @(require_results)
 library_init :: proc(lib: ^Library, cfg: Config = {}, allocator := context.allocator) -> Error {
 	if lib == nil do return .Invalid_Argument
-	if cfg.max_faces < 0 || cfg.hb_buffer_cap < 0 do return .Invalid_Argument
+	if cfg.max_faces < 0 || cfg.hb_buffer_cap < 0 || cfg.glyph_cache_entries < 0 || cfg.glyph_cache_bytes < 0 {
+		return .Invalid_Argument
+	}
 
 	max_faces := cfg.max_faces if cfg.max_faces > 0 else DEFAULT_MAX_FACES
 	hb_cap := cfg.hb_buffer_cap if cfg.hb_buffer_cap > 0 else DEFAULT_HB_BUFFER_CAP
+	cache_entries := cfg.glyph_cache_entries if cfg.glyph_cache_entries > 0 else DEFAULT_GLYPH_CACHE_ENTRIES
+	cache_bytes := cfg.glyph_cache_bytes if cfg.glyph_cache_bytes > 0 else cache_entries * DEFAULT_GLYPH_CACHE_BYTES_PER_ENTRY
 
 	lib^ = Library{allocator = allocator}
 
@@ -120,14 +149,23 @@ library_init :: proc(lib: ^Library, cfg: Config = {}, allocator := context.alloc
 		return .Init_Failed
 	}
 	lib.faces = faces
+
+	if cache_err := _glyph_cache_init(&lib.glyph_cache, cache_entries, cache_bytes, allocator); cache_err != .None {
+		delete(lib.faces, allocator)
+		ffi.hb_buffer_destroy(lib.hb_buf)
+		ffi.FT_Done_FreeType(lib.ft_lib)
+		lib^ = {}
+		return cache_err
+	}
 	return .None
 }
 
-// library_destroy releases all loaded faces, the reusable HarfBuzz buffer,
-// and the FreeType library handle.
+// library_destroy releases the glyph cache, all loaded faces, the reusable
+// HarfBuzz buffer, and the FreeType library handle.
 library_destroy :: proc(lib: ^Library) {
 	if lib == nil do return
 
+	_glyph_cache_destroy(&lib.glyph_cache)
 	if lib.hb_buf != nil {
 		ffi.hb_buffer_destroy(lib.hb_buf)
 		lib.hb_buf = nil
@@ -151,6 +189,22 @@ library_destroy :: proc(lib: ^Library) {
 	if lib.ft_lib != nil {
 		ffi.FT_Done_FreeType(lib.ft_lib)
 		lib.ft_lib = nil
+	}
+}
+
+// library_glyph_cache_stats returns a snapshot of lib's glyph cache counters
+// and occupancy.
+library_glyph_cache_stats :: proc(lib: ^Library) -> Glyph_Cache_Stats {
+	if lib == nil do return {}
+	c := &lib.glyph_cache
+	return Glyph_Cache_Stats{
+		hits           = c.hits,
+		misses         = c.misses,
+		evictions      = c.evictions,
+		count          = c.count,
+		capacity       = len(c.entries),
+		bytes_used     = c.live_bytes,
+		bytes_capacity = len(c.pixel_buf),
 	}
 }
 
@@ -199,31 +253,84 @@ _ensure_face_size :: proc(entry: ^Face_Entry, size_px: f32) -> Error {
 		return .None
 	}
 
+	ft_face := entry.ft_face
+	is_bitmap_only :=
+		(ft_face.face_flags & ffi.FT_FACE_FLAG_SCALABLE) == 0 &&
+		(ft_face.face_flags & ffi.FT_FACE_FLAG_FIXED_SIZES) != 0 &&
+		ft_face.num_fixed_sizes > 0 &&
+		ft_face.available_sizes != nil
+
+	if is_bitmap_only {
+		// Non-scalable bitmap-only face (e.g. CBDT/sbix color emoji): select the
+		// nearest fixed strike via FT_Select_Size instead of FT_Set_Char_Size
+		// (freetype VER-2-14-3 include/freetype/freetype.h:470-516, 1297-1305,
+		// 2892-2927, 3075). Do not resample bitmaps on the CPU; return
+		// strike_scale = size_px / strike_px so the renderer scales when drawing
+		// and shape_line scales advances/metrics to match style.size_px.
+		best_idx := 0
+		best_strike_px: f32 = 0
+		best_diff := math.inf_f32(1)
+		for i in 0 ..< int(ft_face.num_fixed_sizes) {
+			bs := ft_face.available_sizes[i]
+			strike_px := f32(bs.y_ppem) / 64.0 if bs.y_ppem > 0 else f32(bs.height)
+			if !(strike_px > 0) do continue
+			diff := math.abs(strike_px - size_px)
+			if diff < best_diff || (diff == best_diff && strike_px > best_strike_px) {
+				best_diff = diff
+				best_strike_px = strike_px
+				best_idx = i
+			}
+		}
+		if !(best_strike_px > 0) {
+			return .Invalid_Font
+		}
+		if ffi.FT_Select_Size(ft_face, ffi.FT_Int(best_idx)) != 0 {
+			return .Invalid_Font
+		}
+		entry.strike_scale = size_px / best_strike_px
+		ffi.hb_ft_font_changed(entry.hb_font)
+
+		if ft_face.size != nil {
+			sm := &ft_face.size.metrics
+			entry.ascent = (f32(sm.ascender) / 64.0) * entry.strike_scale
+			entry.descent = (f32(sm.descender) / 64.0) * entry.strike_scale
+			entry.line_height = (f32(sm.height) / 64.0) * entry.strike_scale
+		} else {
+			scale := size_px / f32(ft_face.units_per_EM) if ft_face.units_per_EM > 0 else entry.strike_scale
+			entry.ascent = f32(ft_face.ascender) * scale
+			entry.descent = f32(ft_face.descender) * scale
+			entry.line_height = f32(ft_face.height) * scale
+		}
+		entry.last_size_px = size_px
+		return .None
+	}
+
 	// At 72 DPI, 1 pt == 1 px in 26.6 fixed point, preserving fractional sizes.
 	size_26_6 := ffi.FT_F26Dot6(math.round(size_px * 64.0))
 	if size_26_6 <= 0 {
 		size_26_6 = 64
 	}
-	ft_err := ffi.FT_Set_Char_Size(entry.ft_face, 0, size_26_6, 72, 72)
+	ft_err := ffi.FT_Set_Char_Size(ft_face, 0, size_26_6, 72, 72)
 	if ft_err != 0 {
 		px_uint := ffi.FT_UInt(max(1, int(math.round(size_px))))
-		ft_err = ffi.FT_Set_Pixel_Sizes(entry.ft_face, 0, px_uint)
+		ft_err = ffi.FT_Set_Pixel_Sizes(ft_face, 0, px_uint)
 		if ft_err != 0 {
 			return .Invalid_Font
 		}
 	}
+	entry.strike_scale = 1.0
 	ffi.hb_ft_font_changed(entry.hb_font)
 
-	if entry.ft_face.size != nil {
-		sm := &entry.ft_face.size.metrics
+	if ft_face.size != nil {
+		sm := &ft_face.size.metrics
 		entry.ascent = f32(sm.ascender) / 64.0
 		entry.descent = f32(sm.descender) / 64.0
 		entry.line_height = f32(sm.height) / 64.0
 	} else {
-		scale := size_px / f32(entry.ft_face.units_per_EM) if entry.ft_face.units_per_EM > 0 else 1.0
-		entry.ascent = f32(entry.ft_face.ascender) * scale
-		entry.descent = f32(entry.ft_face.descender) * scale
-		entry.line_height = f32(entry.ft_face.height) * scale
+		scale := size_px / f32(ft_face.units_per_EM) if ft_face.units_per_EM > 0 else 1.0
+		entry.ascent = f32(ft_face.ascender) * scale
+		entry.descent = f32(ft_face.descender) * scale
+		entry.line_height = f32(ft_face.height) * scale
 	}
 	entry.last_size_px = size_px
 	return .None
@@ -310,13 +417,18 @@ shape_line :: proc(
 		return {}, .Capacity
 	}
 
+	// HarfBuzz derives font scale from ft_face->size->metrics via hb_ft_font_changed
+	// (harfbuzz 14.5.1 src/hb-ft.cc:1394-1406). For fixed-strike bitmap faces, that
+	// reflects the selected strike ppem; multiplying by strike_scale (= size_px / strike_px)
+	// brings advances and offsets into style.size_px coordinates (1.0 for scalable faces).
+	pos_scale := entry.strike_scale
 	pen_x: f32 = 0
 	pen_y: f32 = 0
 	for i in 0 ..< glyph_count {
-		x_adv := f32(positions[i].x_advance) / 64.0
-		y_adv := f32(positions[i].y_advance) / 64.0
-		x_off := f32(positions[i].x_offset) / 64.0
-		y_off := f32(positions[i].y_offset) / 64.0
+		x_adv := (f32(positions[i].x_advance) / 64.0) * pos_scale
+		y_adv := (f32(positions[i].y_advance) / 64.0) * pos_scale
+		x_off := (f32(positions[i].x_offset) / 64.0) * pos_scale
+		y_off := (f32(positions[i].y_offset) / 64.0) * pos_scale
 		glyphs_buf[i] = Glyph{
 			face      = style.face,
 			glyph_id  = infos[i].codepoint,
@@ -337,6 +449,7 @@ shape_line :: proc(
 		text,
 		glyphs_buf[:glyph_count],
 		pen_x,
+		pos_scale,
 		carets_buf[:caret_count],
 	)
 
@@ -359,6 +472,7 @@ _compute_carets :: proc(
 	text: string,
 	glyphs: []Glyph,
 	total_width: f32,
+	pos_scale: f32,
 	carets: []f32,
 ) {
 	carets[0] = 0
@@ -434,7 +548,7 @@ _compute_carets :: proc(
 					// clamp to [prev_x, clamped_end] to preserve monotonicity.
 					x_off := glyphs[g_start].x_offset
 					for j in 0 ..< interior_count {
-						raw_cx := run_x_start + x_off + f32(lig_carets[j]) / 64.0
+						raw_cx := run_x_start + x_off + (f32(lig_carets[j]) / 64.0) * pos_scale
 						cx := clamp(raw_cx, prev_x, clamped_end)
 						carets[caret_idx] = cx
 						prev_x = cx
@@ -482,4 +596,128 @@ _compute_carets :: proc(
 		carets[caret_idx] = final_x
 		caret_idx += 1
 	}
+}
+
+// glyph_raster rasterizes glyph g (from g.face) at style.size_px, returning a
+// Bitmap backed by lib's fixed-capacity LRU glyph cache.
+//
+// Lifetime: Bitmap.pixels is valid until the next glyph_raster call on the
+// same Library (which may evict entries or compact the pixel arena).
+//
+// Pixel formats & scaling (freetype VER-2-14-3):
+//   - Outline faces render as Pixel_Format.Gray8 with scale = 1.0.
+//   - Color glyphs loaded with FT_LOAD_COLOR return FT_PIXEL_MODE_BGRA "with
+//     pre-multiplied color channels" in sRGB
+//     (include/freetype/freetype.h:3419-3441, include/freetype/ftimage.h:171-178),
+//     mapped to Pixel_Format.BGRA8_Premultiplied.
+//   - Fixed-strike bitmap faces (CBDT/sbix) select the nearest strike via
+//     FT_Select_Size (include/freetype/freetype.h:2892-2927) without CPU
+//     resampling and return scale = style.size_px / strike_px.
+//   - Empty glyphs (e.g. space) return an empty Bitmap (pixels = nil, width = 0,
+//     height = 0) with Error.None (include/freetype/ftimage.h:270-273).
+@(require_results)
+glyph_raster :: proc(lib: ^Library, g: Glyph, style: Style) -> (bmp: Bitmap, err: Error) {
+	if lib == nil || lib.ft_lib == nil {
+		return {}, .Invalid_Argument
+	}
+	face_idx := int(g.face) - 1
+	if g.face == 0 || face_idx < 0 || face_idx >= lib.face_count {
+		return {}, .Invalid_Argument
+	}
+	if !(style.size_px > 0) || math.is_inf(style.size_px) {
+		return {}, .Invalid_Argument
+	}
+
+	entry := &lib.faces[face_idx]
+	if i64(g.glyph_id) >= i64(entry.ft_face.num_glyphs) {
+		return {}, .Invalid_Argument
+	}
+
+	key := Glyph_Cache_Key{
+		face      = g.face,
+		glyph_id  = g.glyph_id,
+		size_bits = transmute(u32)style.size_px,
+	}
+	if cached, hit := _glyph_cache_get(&lib.glyph_cache, key); hit {
+		return cached, .None
+	}
+	lib.glyph_cache.misses += 1
+
+	if size_err := _ensure_face_size(entry, style.size_px); size_err != .None {
+		return {}, size_err
+	}
+
+	load_flags := i32(ffi.FT_LOAD_RENDER | ffi.FT_LOAD_TARGET_NORMAL | ffi.FT_LOAD_COLOR)
+	if ffi.FT_Load_Glyph(entry.ft_face, ffi.FT_UInt(g.glyph_id), load_flags) != 0 {
+		return {}, .Invalid_Font
+	}
+
+	slot := entry.ft_face.glyph
+	if slot == nil {
+		return {}, .Invalid_Font
+	}
+	ft_bmp := &slot.bitmap
+	width := int(ft_bmp.width)
+	height := int(ft_bmp.rows)
+	left := int(slot.bitmap_left)
+	top := int(slot.bitmap_top)
+	scale := entry.strike_scale
+
+	// Empty bitmap (e.g. space or zero-area glyph): valid per ftimage.h:270-273.
+	if width <= 0 || height <= 0 || ft_bmp.buffer == nil {
+		empty_fmt := Pixel_Format.BGRA8_Premultiplied if (entry.ft_face.face_flags & ffi.FT_FACE_FLAG_COLOR) != 0 else Pixel_Format.Gray8
+		idx, off, _, res_err := _glyph_cache_reserve(&lib.glyph_cache, 0)
+		if res_err != .None {
+			return {}, res_err
+		}
+		return _glyph_cache_commit(&lib.glyph_cache, idx, key, off, 0, 0, 0, 0, left, top, empty_fmt, scale), .None
+	}
+
+	mode := ffi.FT_Pixel_Mode(ft_bmp.pixel_mode)
+	format: Pixel_Format
+	dst_pitch: int
+	#partial switch mode {
+	case .BGRA:
+		format = .BGRA8_Premultiplied
+		dst_pitch = width * 4
+	case .GRAY, .MONO:
+		format = .Gray8
+		dst_pitch = width
+	case:
+		return {}, .Invalid_Font
+	}
+
+	need_bytes := dst_pitch * height
+	idx, off, dst, res_err := _glyph_cache_reserve(&lib.glyph_cache, need_bytes)
+	if res_err != .None {
+		return {}, res_err
+	}
+
+	// Copy rows top-down. Per ftimage.h:227-232, pitch < 0 means bottom-up flow.
+	src_pitch := int(ft_bmp.pitch)
+	abs_pitch := abs(src_pitch)
+	src_buf := ft_bmp.buffer
+
+	#partial switch mode {
+	case .BGRA, .GRAY:
+		for y in 0 ..< height {
+			src_y := y if src_pitch >= 0 else (height - 1 - y)
+			src_row := src_y * abs_pitch
+			dst_row := y * dst_pitch
+			mem.copy(&dst[dst_row], &src_buf[src_row], dst_pitch)
+		}
+	case .MONO:
+		for y in 0 ..< height {
+			src_y := y if src_pitch >= 0 else (height - 1 - y)
+			src_row := src_y * abs_pitch
+			dst_row := y * dst_pitch
+			for x in 0 ..< width {
+				b := src_buf[src_row + (x >> 3)]
+				bit := (b >> uint(7 - (x & 7))) & 1
+				dst[dst_row + x] = 255 if bit != 0 else 0
+			}
+		}
+	}
+
+	return _glyph_cache_commit(&lib.glyph_cache, idx, key, off, need_bytes, width, height, dst_pitch, left, top, format, scale), .None
 }
