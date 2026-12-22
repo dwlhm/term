@@ -215,10 +215,10 @@ test_P28_signal_teardown_stress :: proc(t: ^testing.T) {
 	sync.atomic_store(&_stress_stop, false)
 	sync.atomic_store(&_stress_pokes, 0)
 
-	sig_mask, prev_mask: posix.sigset_t
+	sig_mask, orig_mask: posix.sigset_t
 	posix.sigemptyset(&sig_mask)
 	posix.sigaddset(&sig_mask, .SIGUSR1)
-	posix.pthread_sigmask(.BLOCK, &sig_mask, &prev_mask)
+	posix.pthread_sigmask(.BLOCK, &sig_mask, &orig_mask)
 
 	// Keep SIGUSR1 ignored while no set is installed so teardown unblocking
 	// never terminates the test process with default SIGUSR1 disposition.
@@ -227,13 +227,13 @@ test_P28_signal_teardown_stress :: proc(t: ^testing.T) {
 	posix.sigemptyset(&ign.sa_mask)
 	saved_orig: posix.sigaction_t
 	if !testing.expect(t, posix.sigaction(.SIGUSR1, &ign, &saved_orig) == .OK, "sigaction SIG_IGN") {
-		posix.pthread_sigmask(.SETMASK, &prev_mask, nil)
+		posix.pthread_sigmask(.SETMASK, &orig_mask, nil)
 		return
 	}
 	defer {
 		posix.pthread_sigmask(.BLOCK, &sig_mask, nil)
 		posix.sigaction(.SIGUSR1, &saved_orig, nil)
-		posix.pthread_sigmask(.SETMASK, &prev_mask, nil)
+		posix.pthread_sigmask(.SETMASK, &orig_mask, nil)
 	}
 
 	th := thread.create_and_start_with_poly_data(posix.pthread_self(), _stress_spammer)
@@ -242,7 +242,7 @@ test_P28_signal_teardown_stress :: proc(t: ^testing.T) {
 		thread.join(th)
 		thread.destroy(th)
 	}
-	posix.pthread_sigmask(.SETMASK, &prev_mask, nil)
+	posix.pthread_sigmask(.UNBLOCK, &sig_mask, nil)
 
 	deadline := time.tick_add(time.tick_now(), 500 * time.Millisecond)
 	iters := 0
@@ -257,14 +257,16 @@ test_P28_signal_teardown_stress :: proc(t: ^testing.T) {
 		old: posix.sigaction_t
 		if !testing.expect(t, posix.sigaction(.SIGUSR1, &act, &old) == .OK, "sigaction install") do return
 
-		// Brief window for signals to poke this set
-		for _ in 0 ..< 20 do sync.cpu_relax()
+		// Wait briefly for a live signal poke to wake this set before tearing
+		// it down under continued pthread_kill spam (a 20-cycle spin is too
+		// short on oversubscribed CI VMs).
+		ipc.poll_set_wait(&set, now_ns() + 2_000_000)
 
 		// Contract teardown: block -> clear atomic fd -> restore disposition -> unblock -> destroy
-		posix.pthread_sigmask(.BLOCK, &sig_mask, &prev_mask)
+		posix.pthread_sigmask(.BLOCK, &sig_mask, nil)
 		sync.atomic_store(&_stress_wake_fd, posix.FD(-1))
 		posix.sigaction(.SIGUSR1, &old, nil)
-		posix.pthread_sigmask(.SETMASK, &prev_mask, nil)
+		posix.pthread_sigmask(.UNBLOCK, &sig_mask, nil)
 		ipc.poll_set_destroy(&set)
 
 		// Immediately open a sentinel pipe reusing the closed fd numbers and

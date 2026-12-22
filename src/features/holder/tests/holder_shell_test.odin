@@ -334,7 +334,9 @@ test_bash_prompt_command_prepend_in_bashrc :: proc(t: ^testing.T) {
 	prof := fmt.tprintf("%s/.bash_profile", home)
 	rc := fmt.tprintf("%s/.bashrc", home)
 	_ = os.write_entire_file(prof, "PS1='BPROMPT> '\n. ~/.bashrc\n")
-	_ = os.write_entire_file(rc, "export PROMPT_COMMAND=\"history -a; $PROMPT_COMMAND\"\n")
+	// Ubuntu's /etc/bash.bashrc overwrites PS1 on every interactive bash; set
+	// PS1 from INNER_PS1 inside ~/.bashrc (which runs after /etc/bash.bashrc).
+	_ = os.write_entire_file(rc, "export PROMPT_COMMAND=\"history -a; $PROMPT_COMMAND\"\n[ -n \"$INNER_PS1\" ] && PS1=\"$INNER_PS1\"\n")
 	defer {
 		os.remove(prof)
 		os.remove(rc)
@@ -346,7 +348,7 @@ test_bash_prompt_command_prepend_in_bashrc :: proc(t: ^testing.T) {
 	cfg_missing := fmt.tprintf("TERM_CONFIG=%s/no-cfg.json5", home)
 	client_spawn(c, 1, {"bash", "-l"}, env = {fmt.tprintf("HOME=%s", home), cfg_missing})
 	_ = client_wait_output(c, 1, "BPROMPT>", 3000)
-	_send_text(c, 1, "PS1='NEST''ED> ' bash -i\n")
+	_send_text(c, 1, "INNER_PS1='NEST''ED> ' bash -i\n")
 	testing.expect(t, client_wait_output(c, 1, "NESTED>", 3000), "nested bash showed no prompt")
 	_send_text(c, 1, "echo \"PC=[$PROMPT_COMMAND]\"; echo IN_$((3+1))\n")
 	testing.expect(t, client_wait_output(c, 1, "IN_4", 3000), "nested bash did not run the command")
