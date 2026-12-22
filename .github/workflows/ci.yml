@@ -176,3 +176,109 @@ jobs:
       - name: Run Linux SDL3 keymap E2E (X11 + Wayland)
         if: matrix.os == 'ubuntu-24.04-arm'
         run: DOCKER=docker make e2e-keymap-linux
+
+  text:
+    name: Text (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            label: macOS
+          - os: ubuntu-24.04
+            label: Linux
+          - os: windows-latest
+            label: Windows
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Install Nix (macOS)
+        if: matrix.os == 'macos-15'
+        uses: cachix/install-nix-action@v31
+
+      - name: Run text tests, conformance, and bench (macOS)
+        if: matrix.os == 'macos-15'
+        run: nix develop -c make test-text conformance-text-core bench-text-core
+
+      - name: Install Linux text dependencies and fonts
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang make libfreetype-dev libharfbuzz-dev libfontconfig-dev \
+            fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji
+
+      - name: Install Nix (Linux, for pinned Odin compiler)
+        if: matrix.os == 'ubuntu-24.04'
+        uses: cachix/install-nix-action@v31
+
+      - name: Resolve pinned Odin compiler (Linux)
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          ODIN_PKG="$(nix build --inputs-from . nixpkgs#odin --no-link --print-out-paths)"
+          ODIN_BIN="$ODIN_PKG/bin/.odin-wrapped"
+          if [ ! -x "$ODIN_BIN" ]; then
+            ODIN_BIN="$ODIN_PKG/bin/odin"
+          fi
+          if [ -d "$ODIN_PKG/share/base" ]; then
+            ODIN_ROOT_DIR="$ODIN_PKG/share"
+          else
+            ODIN_ROOT_DIR="$ODIN_PKG/share/odin"
+          fi
+          export ODIN_ROOT="$ODIN_ROOT_DIR"
+          echo "ODIN=$ODIN_BIN" >> "$GITHUB_ENV"
+          echo "ODIN_ROOT=$ODIN_ROOT_DIR" >> "$GITHUB_ENV"
+          "$ODIN_BIN" version
+
+      - name: Run text tests and bench (Linux)
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          for pkg in segment bidi linebreak core layout; do
+            echo "==> packages/text/$pkg/tests"
+            "$ODIN" test "packages/text/$pkg/tests" -strict-style -define:ODIN_TEST_THREADS=1
+          done
+          echo "==> packages/text/core/bench"
+          "$ODIN" run packages/text/core/bench -o:speed -strict-style
+
+      - name: Install Odin and vcpkg dependencies (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $headers = @{ Authorization = "Bearer ${{ secrets.GITHUB_TOKEN }}" }
+          $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/odin-lang/Odin/releases/latest" -Headers $headers
+          $asset = $rel.assets | Where-Object { $_.name -like "odin-windows-amd64-*.zip" } | Select-Object -First 1
+          if (-not $asset) { throw "No odin-windows-amd64 zip asset found" }
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile odin.zip
+          Expand-Archive -Path odin.zip -DestinationPath C:\odin -Force
+          $odinDir = (Get-ChildItem -Path C:\odin -Filter odin.exe -Recurse | Select-Object -First 1).DirectoryName
+          Add-Content -Path $env:GITHUB_PATH -Value $odinDir
+          & "$odinDir\odin.exe" version
+
+          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install freetype:x64-windows harfbuzz:x64-windows
+          $vcpkgRoot = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows"
+          Add-Content -Path $env:GITHUB_PATH -Value "$vcpkgRoot\bin"
+          $lib = if ($env:LIB) { "$vcpkgRoot\lib;$env:LIB" } else { "$vcpkgRoot\lib" }
+          Add-Content -Path $env:GITHUB_ENV -Value "LIB=$lib"
+
+      - name: Run text checks, tests, and bench (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          foreach ($pkg in @("segment", "bidi", "linebreak", "core", "layout")) {
+            Write-Host "==> odin check packages/text/$pkg"
+            odin check "packages/text/$pkg" -strict-style -no-entry-point
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          foreach ($pkg in @("segment", "bidi", "linebreak", "core", "layout")) {
+            Write-Host "==> odin test packages/text/$pkg/tests"
+            odin test "packages/text/$pkg/tests" -strict-style -define:ODIN_TEST_THREADS=1
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          Write-Host "==> odin run packages/text/core/bench"
+          odin run packages/text/core/bench -o:speed -strict-style
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

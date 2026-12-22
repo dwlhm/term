@@ -323,13 +323,13 @@ layout_paragraph :: proc(
 						if gerr != .None do return gerr
 						if next_end < seg_end {
 							if opts.max_lines > 0 && l.line_count + 1 >= opts.max_lines {
-								err := _emit_visual_line(l, lib, text, spans, g_pos, next_end, next_end, lh_scale, opts, true)
-								if err != .None do return err
+								eerr := _emit_visual_line(l, lib, text, spans, g_pos, next_end, next_end, lh_scale, opts, true)
+								if eerr != .None do return eerr
 								truncated = true
 								break
 							}
-							err := _emit_visual_line(l, lib, text, spans, g_pos, next_end, next_end, lh_scale, opts, false)
-							if err != .None do return err
+							eerr := _emit_visual_line(l, lib, text, spans, g_pos, next_end, next_end, lh_scale, opts, false)
+							if eerr != .None do return eerr
 							g_pos = next_end
 							line_start = g_pos
 						} else {
@@ -374,13 +374,13 @@ layout_paragraph :: proc(
 						if gerr != .None do return gerr
 						if next_end < seg_end {
 							if opts.max_lines > 0 && l.line_count + 1 >= opts.max_lines {
-								err := _emit_visual_line(l, lib, text, spans, g_pos, next_end, next_end, lh_scale, opts, true)
-								if err != .None do return err
+								eerr := _emit_visual_line(l, lib, text, spans, g_pos, next_end, next_end, lh_scale, opts, true)
+								if eerr != .None do return eerr
 								truncated = true
 								break
 							}
-							err := _emit_visual_line(l, lib, text, spans, g_pos, next_end, next_end, lh_scale, opts, false)
-							if err != .None do return err
+							eerr := _emit_visual_line(l, lib, text, spans, g_pos, next_end, next_end, lh_scale, opts, false)
+							if eerr != .None do return eerr
 							g_pos = next_end
 							line_start = g_pos
 						} else {

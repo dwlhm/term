@@ -35,8 +35,12 @@ fi
 
 echo "==> fonts: $(fc-list : family | wc -l) families"
 fc-match -s 'monospace:charset=65e5' file | head -1
-echo "==> packages/text/core/tests"
-odin test packages/text/core/tests -strict-style -vet -define:ODIN_TEST_THREADS=1
+for pkg in segment bidi linebreak core layout; do
+	echo "==> packages/text/$pkg/tests"
+	odin test "packages/text/$pkg/tests" -strict-style -vet -define:ODIN_TEST_THREADS=1
+done
+echo "==> packages/text/core/bench"
+odin run packages/text/core/bench -o:speed -strict-style
 echo "==> src/platform/font/tests: Term's per-code-point discovery"
 odin test src/platform/font/tests -strict-style -define:ODIN_TEST_THREADS=1 \
 	-define:ODIN_TEST_NAMES=platform_font_tests.test_query_font_for_codepoint_cjk

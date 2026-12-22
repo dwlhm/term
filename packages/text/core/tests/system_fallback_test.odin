@@ -4,7 +4,9 @@ package text_core_tests
 // has no CJK, Arabic or emoji glyphs) must find OS fonts for all of them.
 // macOS: CoreText with the fonts macOS ships. Linux: Fontconfig with the fonts
 // `make test-text-core-linux` installs (Noto Sans, Noto Sans CJK, Noto Sans
-// Arabic in noto-fonts, Noto Color Emoji).
+// Arabic in noto-fonts, Noto Color Emoji). Windows: DirectWrite with the fonts
+// Windows ships (Segoe UI, Yu Gothic / Microsoft YaHei, Segoe UI Emoji with
+// COLR tables, which set FT_FACE_FLAG_COLOR in FreeType 2.14.3).
 
 import "core:mem"
 import "core:testing"
@@ -36,7 +38,7 @@ _index_of :: proc(s, sub: string) -> int {
 	return -1
 }
 
-when ODIN_OS == .Darwin || ODIN_OS == .Linux {
+when ODIN_OS == .Darwin || ODIN_OS == .Linux || ODIN_OS == .Windows {
 
 @(test)
 test_system_fallback_mixed_scripts_and_emoji :: proc(t: ^testing.T) {

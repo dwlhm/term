@@ -212,10 +212,9 @@ test_query_font_for_codepoint_cjk :: proc(t: ^testing.T) {
 	}
 }
 
+when ODIN_OS == .Darwin {
 @test
 test_darwin_cjk_fallback_freetype_loadable :: proc(t: ^testing.T) {
-	when ODIN_OS != .Darwin do return
-
 	lib: ffi.FT_Library
 	testing.expect_value(t, ffi.FT_Init_FreeType(&lib), ffi.FT_Error(0))
 	defer ffi.FT_Done_FreeType(lib)
@@ -262,4 +261,5 @@ test_darwin_cjk_fallback_freetype_loadable :: proc(t: ^testing.T) {
 		for p in pixels do if p > 0 { inked = true; break }
 		testing.expectf(t, inked, "U+%04X must rasterize visible ink", cp)
 	}
+}
 }
