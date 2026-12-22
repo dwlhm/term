@@ -110,9 +110,87 @@ darwin_query_os_cascade_fonts :: proc(max_count: int, allocator := context.temp_
 	return results[:]
 }
 
+@(private = "file")
+LAST_RESORT_PS_PREFIX :: "LastResort"
+
+@(private = "file")
+_darwin_is_last_resort :: proc(font: ffi.CTFontRef) -> bool {
+	// CTFont.h (macOS 27.2 SDK):687-697 CTFontCopyPostScriptName returns a
+	// retained CFStringRef. Last Resort maps every codepoint to a placeholder
+	// glyph with PostScript name "LastResort" / "LastResort-Regular" /
+	// "LastResortHE-Regular".
+	ps := ffi.CTFontCopyPostScriptName(font)
+	if ps == nil do return false
+	defer ffi.CFRelease(ffi.CFTypeRef(ps))
+	buf: [256]u8
+	if ffi.CFStringGetCString(ps, raw_data(buf[:]), ffi.CFIndex(len(buf)), ffi.kCFStringEncodingUTF8) == 0 {
+		return false
+	}
+	n := 0
+	for n < len(buf) && buf[n] != 0 do n += 1
+	return strings.has_prefix(string(buf[:n]), LAST_RESORT_PS_PREFIX)
+}
+
+// _darwin_validate_candidate verifies that a CoreText font candidate:
+//   1. Maps `units` in CoreText (CTFont.h:842-846 CTFontGetGlyphsForCharacters).
+//   2. Is not the LastResort placeholder font.
+//   3. Resolves to an on-disk file that FreeType can open at face 0 (matching
+//      _try_append_fallback -> font_rasterizer_init), is non-color
+//      (FT_FACE_FLAG_COLOR == 0), and maps `cp` via FT_Get_Char_Index.
+@(private = "file")
+_darwin_validate_candidate :: proc(
+	ft_lib: ffi.FT_Library,
+	font: ffi.CTFontRef,
+	cp: u32,
+	units: []u16,
+	allocator: runtime.Allocator,
+) -> (path: string, ok: bool) {
+	glyphs: [2]ffi.CGGlyph
+	if !ffi.CTFontGetGlyphsForCharacters(font, raw_data(units), raw_data(glyphs[:]), ffi.CFIndex(len(units))) {
+		return "", false
+	}
+	if _darwin_is_last_resort(font) do return "", false
+
+	url := ffi.CTFontCopyAttribute(font, ffi.kCTFontURLAttribute)
+	if url == nil do return "", false
+	defer ffi.CFRelease(url)
+
+	buf: [1024]u8
+	if ffi.CFURLGetFileSystemRepresentation(ffi.CFURLRef(url), 1, raw_data(buf[:]), len(buf)) == 0 {
+		return "", false
+	}
+	n := 0
+	for n < len(buf) && buf[n] != 0 do n += 1
+	p := string(buf[:n])
+	if len(p) == 0 || strings.has_suffix(p, "LastResort.otf") || !os.is_file(p) {
+		return "", false
+	}
+
+	ft_face: ffi.FT_Face
+	if ffi.FT_New_Face(ft_lib, cstring(raw_data(buf[:])), 0, &ft_face) != 0 || ft_face == nil {
+		return "", false
+	}
+	defer ffi.FT_Done_Face(ft_face)
+
+	if ft_face.face_flags & ffi.FT_FACE_FLAG_COLOR != 0 do return "", false
+	if ffi.FT_Get_Char_Index(ft_face, ffi.FT_ULong(cp)) == 0 do return "", false
+
+	return strings.clone(p, allocator), true
+}
+
 // darwin_query_font_for_codepoint asks CoreText's per-character fallback which
-// installed font covers `cp`, rejecting the LastResort placeholder font.
+// installed font covers `cp`, rejecting LastResort and any candidate FreeType
+// cannot open or map at face 0 (e.g. macOS 27.2's PingFangUI.ttc, which
+// CTFontCreateForString returns for CJK but FreeType 2.14.3 fails to open with
+// FT_New_Face error 2).
+//
+// CoreText sources (MacOSX27.2.sdk/System/Library/Frameworks/CoreText.framework/Headers/CTFont.h):
+//   - CTFontCreateForString (lines 536-539): best substitute font for a string range.
+//   - CTFontCopyDefaultCascadeListForLanguages (lines 668-681): ordered list of
+//     CTFontDescriptorRef fallbacks derived from the system default cascade.
 darwin_query_font_for_codepoint :: proc(cp: u32, allocator := context.temp_allocator, style: Font_Style_Class = .Mono) -> (path: string, ok: bool) {
+	if cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) do return "", false
+
 	units: [2]u16
 	n := 1
 	if cp >= 0x10000 {
@@ -130,17 +208,29 @@ darwin_query_font_for_codepoint :: proc(cp: u32, allocator := context.temp_alloc
 	if base == nil do return "", false
 	defer ffi.CFRelease(ffi.CFTypeRef(base))
 
-	font := ffi.CTFontCreateForString(base, str, ffi.CFRange{0, ffi.CFIndex(n)})
-	if font == nil do return "", false
-	defer ffi.CFRelease(ffi.CFTypeRef(font))
+	ft_lib: ffi.FT_Library
+	if ffi.FT_Init_FreeType(&ft_lib) != 0 do return "", false
+	defer ffi.FT_Done_FreeType(ft_lib)
 
-	url := ffi.CTFontCopyAttribute(font, ffi.kCTFontURLAttribute)
-	if url == nil do return "", false
-	defer ffi.CFRelease(url)
-	path, ok = _darwin_url_to_path(ffi.CFURLRef(url), allocator)
-	if ok && strings.has_suffix(path, "LastResort.otf") {
-		delete(path, allocator)
-		return "", false
+	if font := ffi.CTFontCreateForString(base, str, ffi.CFRange{0, ffi.CFIndex(n)}); font != nil {
+		defer ffi.CFRelease(ffi.CFTypeRef(font))
+		if p, valid := _darwin_validate_candidate(ft_lib, font, cp, units[:n], allocator); valid {
+			return p, true
+		}
 	}
-	return path, ok
+
+	cascade := ffi.CTFontCopyDefaultCascadeListForLanguages(base, nil)
+	if cascade == nil do return "", false
+	defer ffi.CFRelease(ffi.CFTypeRef(cascade))
+
+	total := int(ffi.CFArrayGetCount(cascade))
+	for i in 0 ..< total {
+		desc := ffi.CTFontDescriptorRef(ffi.CFArrayGetValueAtIndex(cascade, ffi.CFIndex(i)))
+		font := ffi.CTFontCreateWithFontDescriptor(desc, 14.0, nil)
+		if font == nil do continue
+		p, valid := _darwin_validate_candidate(ft_lib, font, cp, units[:n], allocator)
+		ffi.CFRelease(ffi.CFTypeRef(font))
+		if valid do return p, true
+	}
+	return "", false
 }

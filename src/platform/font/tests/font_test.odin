@@ -211,3 +211,55 @@ test_query_font_for_codepoint_cjk :: proc(t: ^testing.T) {
 		testing.expect(t, !none_ok, "no installed font maps U+10FFFD (private use)")
 	}
 }
+
+@test
+test_darwin_cjk_fallback_freetype_loadable :: proc(t: ^testing.T) {
+	when ODIN_OS != .Darwin do return
+
+	lib: ffi.FT_Library
+	testing.expect_value(t, ffi.FT_Init_FreeType(&lib), ffi.FT_Error(0))
+	defer ffi.FT_Done_FreeType(lib)
+
+	cjk_cps := []u32{0x65E5, 0x672C, 0x4E2D} // '日', '本', '中'
+	for style in ([]font.Font_Style_Class{.Mono, .Sans}) {
+		for cp in cjk_cps {
+			path, ok := font.darwin_query_font_for_codepoint(cp, context.temp_allocator, style)
+			testing.expectf(t, ok, "darwin_query_font_for_codepoint(U+%04X, %v) must succeed", cp, style)
+			if !ok do continue
+
+			cpath := strings.clone_to_cstring(path, context.temp_allocator)
+			face: ffi.FT_Face
+			ft_err := ffi.FT_New_Face(lib, cpath, 0, &face)
+			testing.expectf(t, ft_err == 0 && face != nil,
+				"U+%04X (%v) returned %q which FreeType failed to open (err=%v)", cp, style, path, ft_err)
+			if face != nil {
+				defer ffi.FT_Done_Face(face)
+				testing.expectf(t, ffi.FT_Get_Char_Index(face, ffi.FT_ULong(cp)) != 0,
+					"U+%04X (%v) returned %q face 0 which does not map the codepoint", cp, style, path)
+				testing.expectf(t, face.face_flags & ffi.FT_FACE_FLAG_COLOR == 0,
+					"U+%04X (%v) returned color face %q", cp, style, path)
+			}
+		}
+	}
+
+	// Reject surrogates and unmapped private-use / unassigned codepoints
+	_, bad_ok := font.darwin_query_font_for_codepoint(0xD800, context.temp_allocator, .Mono)
+	testing.expect(t, !bad_ok, "a surrogate codepoint must not resolve")
+	_, none_ok := font.darwin_query_font_for_codepoint(0x0378, context.temp_allocator, .Mono)
+	testing.expect(t, !none_ok, "unassigned U+0378 must not resolve")
+
+	// End-to-end Font_Context coverage and rasterization
+	fc: font.Font_Context
+	testing.expect(t, font.font_context_init(&fc, 24.0, .Mono), "font_context_init must succeed")
+	defer font.font_context_destroy(&fc)
+	pixels := make([]u8, 128 * 128)
+	defer delete(pixels)
+	for cp in cjk_cps {
+		testing.expectf(t, font.font_has_codepoint(&fc, cp), "Font_Context must cover U+%04X", cp)
+		for &p in pixels do p = 0
+		font.font_rasterize_codepoint(&fc, cp, pixels, 128, 0, 0, 128, 128, true)
+		inked := false
+		for p in pixels do if p > 0 { inked = true; break }
+		testing.expectf(t, inked, "U+%04X must rasterize visible ink", cp)
+	}
+}
