@@ -62,19 +62,35 @@ Client :: struct {
 	has_theme: bool,
 	scratch:   []u8, // UI thread: one event, see client_poll
 	io_buf:    []u8, // IO thread: one op
+	// peer: the linked machine whose core this client reaches through
+	// peers/<name>.sock ("" = this machine's core); set by client_connect.
+	peer_buf:  [CLIENT_PEER_MAX]u8,
+	peer_len:  int,
 }
 
+// CLIENT_PEER_MAX: room for a peer name (rt.peer_name_problem bounds it lower).
+CLIENT_PEER_MAX :: 128
+
 // client_connect links to the session dir's core, starting one if none runs,
-// and starts the IO thread. wake is called (from the IO thread) when there is
-// something for client_poll or a session inbox.
-client_connect :: proc(c: ^Client, wake: Client_Wake, wake_data: rawptr) -> bool {
+// or with peer to that linked machine's core (peers/<peer>.sock, never
+// started here), and starts the IO thread. wake is called (from the IO
+// thread) when there is something for client_poll or a session inbox.
+// false for a bad peer name or a core that cannot be reached.
+client_connect :: proc(c: ^Client, wake: Client_Wake, wake_data: rawptr, peer := "") -> bool {
+	if peer != "" && (rt.peer_name_problem(peer) != "" || len(peer) > CLIENT_PEER_MAX) do return false
 	theme, has_theme := c.theme, c.has_theme // set before connecting: kept
 	c^ = {wake = wake, wake_data = wake_data, sync_caps = transmute(u64)_SYNC_CAPS, theme = theme, has_theme = has_theme}
+	c.peer_len = copy(c.peer_buf[:], peer)
 	c.ops.buf = make([]u8, CLIENT_OPS)
 	c.events.buf = make([]u8, CLIENT_EVENTS)
 	c.scratch = make([]u8, ipc.STREAM_MAX_PAYLOAD)
 	c.io_buf = make([]u8, ipc.STREAM_MAX_PAYLOAD)
 	return _link_up(c)
+}
+
+// client_peer: the peer this client reaches ("" = this machine's core).
+client_peer :: proc(c: ^Client) -> string {
+	return string(c.peer_buf[:c.peer_len])
 }
 
 // client_reconnect re-links after Core_Lost (the holder restarts a crashed
@@ -104,7 +120,7 @@ client_reconnect :: proc(c: ^Client) -> bool {
 
 @(private = "file")
 _link_up :: proc(c: ^Client) -> bool {
-	if rt.session_open(&c.link, .Viewer).kind != .None do return false
+	if rt.session_open_peer(&c.link, .Viewer, client_peer(c)).kind != .None do return false
 	sync.atomic_store(&c.stopping, false)
 	sync.atomic_store(&c.broken, false)
 	c.io = thread.create_and_start_with_data(c, _io_main)
