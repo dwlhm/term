@@ -22,6 +22,9 @@ HOLDER_GOODBYE_WAIT :: 1 * time.Second
 
 HOLDER_PREFIX :: "h."
 
+// The holder socket, "h.<8 hex>.sock", is the longest name session_dir keeps room for.
+#assert(len(HOLDER_PREFIX) + 8 + len(".sock") <= rt.SESSION_SOCKET_NAME_MAX)
+
 // core_adopt_holders connects to every holder socket in the session dir.
 // A socket nobody answers on is stale and removed.
 core_adopt_holders :: proc(c: ^Core) {

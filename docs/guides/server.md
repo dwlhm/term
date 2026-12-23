@@ -76,7 +76,7 @@ termctl build read --until exit -t 10m
 termctl daemon stop --all
 ```
 
-> **Path length limit:** Unix domain socket paths (`sun_path`) must fit within **103 bytes**. Keep `TERM_SESSION_DIR` short (e.g. `/tmp/term-<tag>`).
+> **Path length limit:** the session dir must leave room for its longest socket name (`h.<8 hex>.sock`, 15 bytes) inside `sun_path` (104 bytes on macOS, NUL included), so on macOS the dir is at most **87 bytes**. A longer `TERM_SESSION_DIR` (or `$TMPDIR/term-<uid>`) is refused with "too long for a unix socket". Keep it short (e.g. `/tmp/term-<tag>`).
 
 ---
 

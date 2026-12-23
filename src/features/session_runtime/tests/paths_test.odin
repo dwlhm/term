@@ -306,3 +306,41 @@ test_log_path_takes_a_tmpdir_longer_than_a_socket_path :: proc(t: ^testing.T) {
 	testing.expect_value(t, err.kind, ipc.Error_Kind.Unsafe_Path)
 	testing.expect_value(t, got, "")
 }
+
+// A session dir must fit the longest socket a tier binds in it, the holder's
+// "h.<8 hex>.sock", plus sun_path's NUL. A dir one byte longer is refused up
+// front, whether it comes from TERM_SESSION_DIR or from TMPDIR: it used to
+// pass, then the core could not bind its holder socket and failed to start.
+@test
+test_session_dir_fits_the_holder_socket :: proc(t: ^testing.T) {
+	saved := env_save_all()
+	defer env_restore_all(saved)
+	base := scratch_env(t)
+	defer os.remove_all(base)
+
+	HOLDER_SOCKET_LEN :: len("h.") + 8 + len(".sock")
+	max_dir := len(posix.sockaddr_un{}.sun_path) - 1 - HOLDER_SOCKET_LEN - 1
+	pad :: proc(base: string, n: int) -> string {
+		return fmt.tprintf("%s/%s", base, strings.repeat("d", n - len(base) - 1, context.temp_allocator))
+	}
+	buf: [256]u8
+
+	os.set_env(proto.SESSION_DIR_ENV, pad(base, max_dir))
+	dir, err := proto.session_dir(buf[:])
+	testing.expect_value(t, err.kind, ipc.Error_Kind.None)
+	testing.expect_value(t, len(dir), max_dir)
+
+	os.set_env(proto.SESSION_DIR_ENV, pad(base, max_dir + 1))
+	dir, err = proto.session_dir(buf[:])
+	testing.expect_value(t, err.kind, ipc.Error_Kind.Unsafe_Path)
+	testing.expect_value(t, dir, "")
+
+	os.unset_env(proto.SESSION_DIR_ENV)
+	tail := fmt.tprintf("/term-%d", int(posix.getuid()))
+	tmp := pad(base, max_dir + 1 - len(tail))
+	testing.expect(t, os.make_directory(tmp, {.Read_User, .Write_User, .Execute_User}) == nil, "TMPDIR made")
+	os.set_env("TMPDIR", tmp)
+	dir, err = proto.session_dir(buf[:])
+	testing.expect_value(t, err.kind, ipc.Error_Kind.Unsafe_Path)
+	testing.expect_value(t, dir, "")
+}

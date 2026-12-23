@@ -45,19 +45,24 @@ ctl_socket_path :: proc(buf: []u8) -> (path: string, err: ipc.Error) {
 	dir_buf: [256]u8
 	dir: string
 	if dir, err = session_dir(dir_buf[:]); err.kind != .None do return
-	if p, ok := session_path(buf, dir, "ctl.sock"); ok && len(p) < len(buf) do return p, {}
+	if p, ok := session_path(buf, dir, CTL_SOCKET); ok && len(p) < len(buf) do return p, {}
 	return "", _too_long(dir)
 }
 
 // session_dir: $TERM_SESSION_DIR (created 0700) or $TMPDIR/term-<uid>. Both
 // are validated private to us; an override that cannot be read is an error,
 // never the shared dir.
+// .Unsafe_Path when the dir leaves no room for its sockets (SESSION_SOCKET_NAME_MAX).
 session_dir :: proc(buf: []u8) -> (dir: string, err: ipc.Error) {
 	env: [256]u8
 	override: string
 	if override, err = _env(env[:], SESSION_DIR_ENV); err.kind != .None do return
-	if len(override) == 0 do return ipc.private_dir(buf, "term")
-	if len(override) + 16 > _SUN_PATH || len(override) > len(buf) do return "", _too_long(override)
+	if len(override) == 0 {
+		if dir, err = ipc.private_dir(buf, "term"); err.kind != .None do return
+		if !_sockets_fit(dir) do return "", _too_long(dir)
+		return
+	}
+	if !_sockets_fit(override) || len(override) > len(buf) do return "", _too_long(override)
 	dir = string(buf[:copy(buf, override)])
 	return dir, _ensure_private_dir(dir)
 }
@@ -97,6 +102,19 @@ _ensure_private_dir :: proc(dir: string) -> ipc.Error {
 _unsafe :: proc(path, why: string) -> ipc.Error {
 	return {kind = .Unsafe_Path, reason = fmt.tprintf("%s %s", path, why)}
 }
+
+// SESSION_SOCKET_NAME_MAX: the longest socket name a tier binds in the
+// session dir, the holder's "h.<8 hex>.sock" (session_core asserts it fits).
+// session_dir refuses a dir these names and sun_path's NUL do not fit after.
+SESSION_SOCKET_NAME_MAX :: 15
+CTL_SOCKET              :: "ctl.sock"
+
+#assert(len(CORE_SOCKET) <= SESSION_SOCKET_NAME_MAX)
+#assert(len(HISTORY_SOCKET) <= SESSION_SOCKET_NAME_MAX)
+#assert(len(CTL_SOCKET) <= SESSION_SOCKET_NAME_MAX)
+
+@(private = "file")
+_sockets_fit :: proc(dir: string) -> bool { return len(dir) + 1 + SESSION_SOCKET_NAME_MAX < _SUN_PATH }
 
 @(private)
 _too_long :: proc(path: string) -> ipc.Error { return _unsafe(path, "is too long for a unix socket") }
