@@ -15,6 +15,7 @@
    - **`termctl`** adalah satu-satunya binary CLI yang masuk `$PATH` user.
    - **`termd`** (`term-core`, `term-holder`, `term-history`) dan **`term-bridge`** (Rust) adalah *internal helpers* di `Helpers/` (macOS bundle) atau `libexec/` (Linux/headless), di-spawn otomatis oleh `termctl`.
    - **`Term.app`** adalah aplikasi GUI viewer opsional. CLI `term` miliknya hanya helper jendela lewat `ctl.sock` (lihat §4 dan peta migrasi), bukan CLI kedua untuk session.
+   - Pembagian `termctl` (session) dan `term` (jendela), tata bahasanya, dan tes paritasnya: [`CLI_SURFACE.md`](CLI_SURFACE.md).
 2. **Simetri Node**: Setiap mesin menjalankan stack headless yang identik (`termctl` + internal helpers `termd` & `term-bridge`). Tidak ada "server edition" vs "client edition" dan tidak ada konsep IP/address di Term.
 3. **Headless-First**: `termctl`, `termd`, dan `term-bridge` wajib dapat di-build dan dijalankan tanpa dependency GUI (`SDL3`, `wgpu`, `freetype`, `harfbuzz`, `Metal`, `Vulkan`).
 4. **Default-Deny & Monotonic Narrowing**: Koneksi peer yang tersambung tidak otomatis memiliki akses. Setiap arah koneksi tunduk pada kontrak izin (`grants/<nama>.lua`), dan izin yang sudah dipersempit (`NARROW`) tidak pernah dapat diperluas lagi.
