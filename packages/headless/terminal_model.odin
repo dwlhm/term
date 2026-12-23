@@ -9,8 +9,6 @@ package headless
 // core's model hears the program.
 
 import "base:runtime"
-import "core:math"
-import "core:strconv"
 import "core:strings"
 import cursor "../vt/cursor"
 import terminal "../vt"
@@ -55,7 +53,6 @@ Terminal_Model :: struct {
 	cwd_path_buf:        [CWD_MAX]u8, // scratch for model_cwd_path's decoded path
 	pointer_shape_buf:   [POINTER_SHAPE_MAX]u8,
 	pointer_shape_len:   int,
-	custom_scroll_speed: f32, // OSC 1337 ScrollSpeed; 0 = none
 	program_status:      extension.Program_Status,
 	osc_7501_ctx:        extension.Osc_7501_Context,
 	osc_52_ctx:          extension.Osc_52_Context,
@@ -99,7 +96,6 @@ model_init :: proc(m: ^Terminal_Model, size: Model_Size, id: u32, hooks: Model_H
 	terminal.terminal_register_osc(&m.term, OSC_POINTER_SHAPE, _osc_22_handler, rawptr(m))
 	terminal.terminal_register_osc(&m.term, OSC_SHELL_MARK, _osc_133_handler, rawptr(m))
 	terminal.terminal_register_osc(&m.term, OSC_VSCODE_MARK, _osc_633_handler, rawptr(m))
-	terminal.terminal_register_osc(&m.term, OSC_ITERM, _osc_1337_handler, rawptr(m))
 
 	m.osc_7501_ctx = {sink = _osc_7501_sink, user_data = rawptr(m)}
 	terminal.terminal_register_osc(&m.term, extension.OSC_PROGRAM_STATUS, extension.osc_7501_handler, rawptr(&m.osc_7501_ctx))
@@ -126,7 +122,6 @@ OSC_CWD           :: 7    // OSC 7: the cwd as a file:// URL
 OSC_POINTER_SHAPE :: 22   // xterm: the pointer shape
 OSC_SHELL_MARK    :: 133  // semantic prompts (FinalTerm, kitty's options)
 OSC_VSCODE_MARK   :: 633  // VS Code shell integration
-OSC_ITERM         :: 1337 // iTerm2: ScrollSpeed
 
 model_destroy :: proc(m: ^Terminal_Model) {
 	terminal.terminal_destroy(&m.term)
@@ -339,19 +334,5 @@ _osc_22_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_pt
 	if m == nil do return false
 	m.pointer_shape_len = min(len(payload), len(m.pointer_shape_buf))
 	copy(m.pointer_shape_buf[:m.pointer_shape_len], payload[:m.pointer_shape_len])
-	return true
-}
-
-// SCROLL_SPEED_KEY: iTerm2's OSC 1337 key for the wheel speed of a pane.
-SCROLL_SPEED_KEY :: "ScrollSpeed="
-
-@(private = "file")
-_osc_1337_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term_ptr: rawptr, _: string) -> bool {
-	m := (^Terminal_Model)(user_data)
-	if m == nil || !strings.has_prefix(payload, SCROLL_SPEED_KEY) do return false
-	// The program in the pane names it: a NaN or infinite speed is ignored.
-	val, ok := strconv.parse_f32(payload[len(SCROLL_SPEED_KEY):])
-	if !ok || math.is_nan(val) || math.is_inf(val) do return false
-	m.custom_scroll_speed = val if val > 0.0 else 0.0
 	return true
 }

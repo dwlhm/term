@@ -111,9 +111,8 @@ test_session_osc_extensions :: proc(t: ^testing.T) {
 	testing.expect_value(t, copied_clipboard, "NeovimClip")
 	delete(copied_clipboard)
 
-	feed(sess, "\x1b]22;pointer\x07\x1b]1337;ScrollSpeed=0.75\x07")
+	feed(sess, "\x1b]22;pointer\x07")
 	testing.expect_value(t, hl.model_pointer_shape(sess), "pointer")
-	testing.expect_value(t, sess.custom_scroll_speed, 0.75)
 
 	// Notifications: OSC 9 and OSC 777
 	feed(sess, "\x1b]9;Build Finished\x07")

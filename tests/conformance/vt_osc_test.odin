@@ -620,7 +620,7 @@ OSC_CASES := [?]Case{
 		return strings.has_prefix(ask(c, "\x1b]12;?\x1b\\"), "\x1b]12;rgb:")
 	}},
 	// Other image and text protocols
-	{id = "osc1337.file", spec = "OSC 1337 ; File=inline=1:<base64> shows an image", gap = "only ScrollSpeed= is read", run = proc(c: ^Ctx) -> bool {
+	{id = "osc1337.file", spec = "OSC 1337 ; File=inline=1:<base64> shows an image", gap = "OSC 1337 is not handled", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]1337;File=inline=1:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPgEpH7DwABpAE8k4sOtwAAAABJRU5ErkJggg==\x07")
 		return placements(c, 0) > 0
 	}},

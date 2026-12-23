@@ -345,6 +345,12 @@ attributes through XTREPORTSGR (xterm only).
 
 ## Decisions
 
+- OSC 1337 `ScrollSpeed=` is not read (decided 2026-12-23): iTerm2's escape
+  code page (https://iterm2.com/documentation-escape-codes.html, read
+  2026-12-23) lists 39 OSC 1337 keys and none sets the wheel speed. Term had
+  made up the key, and with state sync the GUI never saw it. iTerm2's source
+  was not checked. The wheel speed comes from `scroll_speed` in the config or
+  `--scroll-speed`. Case `osc1337.file`.
 - OSC 9;4 where ConEmu (AnsiEscapeCodes.html) and Windows Terminal
   (progress-bar-sequences, 2025-08-21) say nothing (decided 2026-12-10): an
   unknown or missing st changes nothing; an omitted or non-numeric pr keeps
