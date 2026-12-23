@@ -106,17 +106,6 @@ test_peer_name_is_one_path_element :: proc(t: ^testing.T) {
 	}
 }
 
-// A link aimed at a peer never starts a local core, whatever file could run
-// one; without a peer it starts one only from such a file.
-@(test)
-test_peer_link_never_starts_a_core :: proc(t: ^testing.T) {
-	defer rt.session_link_peer("")
-	testing.expect(t, rt.session_starts_core("/bin/termd"), "no peer, a core file: starts")
-	testing.expect(t, !rt.session_starts_core(""), "no peer, no core file: does not start")
-	testing.expect(t, rt.session_link_peer("laptop").kind == .None, "aim at a peer")
-	testing.expect(t, !rt.session_starts_core("/bin/termd"), "a peer's link never starts a local core")
-}
-
 // T2 (Term core Spec v0, tab term): ctl.sock is never reached through a
 // peer. With a peer chosen, the session link goes to peers/<name>.sock, and
 // the control socket stays the local ctl.sock. (That only the same uid
@@ -154,4 +143,57 @@ test_T2_a_peer_never_redirects_the_control_socket :: proc(t: ^testing.T) {
 	sbuf: [256]u8
 	sess, _ := rt.session_endpoint(sbuf[:])
 	testing.expectf(t, strings.contains(sess.dir, rt.PEERS_DIR), "the session link does go to the peer (%v)", sess)
+}
+
+// A link aimed at a peer by argument (Term.app holds local and peer sessions
+// at once) reaches peers/<name>.sock without touching
+// the process-wide peer that termctl --peer sets, and never starts a core.
+@test
+test_peer_by_argument_leaves_the_process_peer_alone :: proc(t: ^testing.T) {
+	old, had := os.lookup_env(rt.SESSION_DIR_ENV, context.temp_allocator)
+	defer _env_put(rt.SESSION_DIR_ENV, old, had)
+	defer rt.session_link_peer("")
+	dir := _peer_scratch(t, "arg")
+	defer os.remove_all(dir)
+	buf: [256]u8
+	at, err := rt.session_endpoint_peer(buf[:], "") // makes the session dir
+	testing.expect_value(t, at, ipc.Endpoint{dir, "core.sock"})
+	testing.expect(t, os.make_directory(fmt.tprintf("%s/peers", dir), {.Read_User, .Write_User, .Execute_User}) == nil, "peers dir")
+
+	at, err = rt.session_endpoint_peer(buf[:], "box")
+	testing.expect_value(t, err.kind, ipc.Error_Kind.None)
+	testing.expect_value(t, at, ipc.Endpoint{fmt.tprintf("%s/peers", dir), "box.sock"})
+	testing.expect_value(t, rt.session_peer(), "")
+	at, err = rt.session_endpoint_peer(buf[:], "")
+	testing.expect_value(t, at, ipc.Endpoint{dir, "core.sock"})
+
+	// With termctl's peer set elsewhere, an explicit one still wins, and ""
+	// still means this machine's core.
+	testing.expect_value(t, rt.session_link_peer("other").kind, ipc.Error_Kind.None)
+	at, _ = rt.session_endpoint_peer(buf[:], "box")
+	testing.expect_value(t, at.name, "box.sock")
+	at, _ = rt.session_endpoint_peer(buf[:], "")
+	testing.expect_value(t, at, ipc.Endpoint{dir, "core.sock"})
+	testing.expect_value(t, rt.session_peer(), "other")
+
+	// No socket behind it: no core, and none is started for it.
+	c: ipc.Client
+	err = rt.session_open_peer(&c, .Viewer, "box", start = true)
+	testing.expect_value(t, err.kind, ipc.Error_Kind.No_Server)
+	testing.expect_value(t, rt.error_text_peer(err, "box"), "no link to peer box")
+	testing.expect_value(t, rt.error_text_peer(err, ""), "no session is running")
+	testing.expect(t, !os.exists(fmt.tprintf("%s/core.sock", dir)), "no local core for a peer")
+}
+
+// The same name rules as termctl --peer, for a name given by argument.
+@test
+test_peer_name_by_argument_is_one_path_element :: proc(t: ^testing.T) {
+	testing.expect_value(t, rt.peer_name_problem("laptop"), "")
+	bad := [?]string{".", "..", "a/b", "/abs", "../up", "nul\x00x", strings.repeat("n", 200, context.temp_allocator)}
+	buf: [256]u8
+	for name in bad {
+		testing.expectf(t, rt.peer_name_problem(name) != "", "%q: want a problem", name)
+		_, err := rt.session_endpoint_peer(buf[:], name)
+		testing.expectf(t, err.kind == .Unsafe_Path, "%q: want Unsafe_Path, got %v", name, err.kind)
+	}
 }

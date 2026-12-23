@@ -32,9 +32,18 @@ Audit_Entry :: struct {
 // session_endpoint: core.sock in the session dir, or the socket of the peer
 // this process links to (session_link_peer); the dir lives in buf.
 session_endpoint :: proc(buf: []u8) -> (ipc.Endpoint, ipc.Error) {
+	return session_endpoint_peer(buf, session_peer())
+}
+
+// session_endpoint_peer: core.sock in the session dir for peer "", else
+// peers/<peer>.sock, whatever session_link_peer chose; the paths live in buf.
+session_endpoint_peer :: proc(buf: []u8, peer: string) -> (ipc.Endpoint, ipc.Error) {
+	if peer != "" {
+		if problem := peer_name_problem(peer); problem != "" do return {}, {kind = .Unsafe_Path, reason = problem}
+	}
 	dir, err := session_dir(buf)
-	if err.kind != .None || session_peer() == "" do return {dir, CORE_SOCKET}, err
-	return _peer_endpoint(buf, dir)
+	if err.kind != .None || peer == "" do return {dir, CORE_SOCKET}, err
+	return _peer_endpoint(buf, dir, peer)
 }
 
 // history_endpoint: history.sock in the session dir; the dir lives in buf.
@@ -51,14 +60,22 @@ history_endpoint :: proc(buf: []u8) -> (ipc.Endpoint, ipc.Error) {
 // core when none runs and some file runs the core tier (tier_exe), otherwise
 // .No_Server. A peer's core is never started from here.
 session_open :: proc(c: ^ipc.Client, role: proto.Stream_Role, start := true) -> ipc.Error {
+	return session_open_peer(c, role, session_peer(), start)
+}
+
+// session_open_peer: session_open aimed at peer ("" = this machine's core),
+// whatever session_link_peer chose, so one process can hold links to several
+// cores (Term.app shows local and peer sessions side by side). A peer's
+// core is never started.
+session_open_peer :: proc(c: ^ipc.Client, role: proto.Stream_Role, peer: string, start := true) -> ipc.Error {
 	dir_buf, log_buf: [256]u8
 	exe_buf: [1024]u8
-	at, err := session_endpoint(dir_buf[:])
+	at, err := session_endpoint_peer(dir_buf[:], peer)
 	if err.kind != .None do return err
 	// A viewer takes image pixels as fds (state sync, Image_Shm); nobody else takes any.
 	opts := ipc.Client_Opts{role = u8(role), accept_fds = role == .Viewer, keepalive_ms = proto.SESSION_KEEPALIVE_MS}
-	if start {
-		if core_exe := tier_exe(exe_buf[:], TIER_CORE_ARGV0); session_starts_core(core_exe) {
+	if start && peer == "" {
+		if core_exe := tier_exe(exe_buf[:], TIER_CORE_ARGV0); core_exe != "" {
 			opts.start = {TIER_CORE_ARGV0}
 			opts.start_self = true
 			opts.start_exe = core_exe
@@ -70,18 +87,16 @@ session_open :: proc(c: ^ipc.Client, role: proto.Stream_Role, start := true) -> 
 	return ipc.client_open(c, at, proto.session(), opts)
 }
 
-// session_starts_core: whether a link that may start a core starts one from
-// core_exe (tier_exe; "" = no file runs the core tier). A peer's core is
-// another machine's: a link to it never starts one here (docs/SPEC.md §3.4).
-session_starts_core :: proc(core_exe: string) -> bool {
-	return core_exe != "" && session_peer() == ""
-}
-
 // error_text: what a person reads when the session link fails.
 error_text :: proc(err: ipc.Error) -> string {
+	return error_text_peer(err, session_peer())
+}
+
+// error_text_peer: error_text for a link aimed at peer ("" = the local core).
+error_text_peer :: proc(err: ipc.Error, peer: string) -> string {
 	#partial switch err.kind {
 	case .No_Server:
-		if peer := session_peer(); peer != "" do return fmt.tprintf("no link to peer %s", peer)
+		if peer != "" do return fmt.tprintf("no link to peer %s", peer)
 		return "no session is running"
 	case .Timeout:       return "the session core did not answer"
 	case .Closed:        return "the session core went away"
