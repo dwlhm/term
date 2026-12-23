@@ -1,6 +1,6 @@
-//! term-bridge's handshake: the plain preamble, the length-framed records,
-//! Noise XX between two nodes, and the pin check of the peer's static key.
-//! It does no I/O: the binary feeds it bytes and sends what it returns.
+//! term-bridge's handshake: Noise XX between two nodes and the pin check
+//! of the peer's static key. It does no I/O: the binary feeds it messages
+//! and sends what it returns.
 //!
 //! The Noise implementation is snow (audited by Trail of Bits, tracking Noise
 //! revision 34); tests/noise_vectors.rs pins it against two reference
@@ -8,18 +8,13 @@
 //!
 //! # On the wire
 //!
-//! 1. Each side writes one line, `termbridge 1 link\n` ([`preamble`]): the
-//!    dialer at once, the acceptor once it has read the dialer's. A peer's
-//!    first bytes that are not that line mean its stdout carries something
-//!    else (a login banner): the link ends ([`PreambleError::NotClean`]).
-//!    Version and mode must match.
-//! 2. Then records: `[length u16 big-endian][one Noise message]` (Noise §13:
-//!    "applications are recommended to add a 16-bit big-endian length field
-//!    prior to each message"; decision 16).
-//! 3. The dialer is the Noise initiator. The prologue is the dialer's
-//!    preamble line then the acceptor's (Noise §6: both must give identical
-//!    prologue data, so a changed preamble fails the handshake; §14
-//!    Rollback).
+//! Each message comes out as a record, `[length u16 big-endian][one Noise
+//! message]` (Noise §13: "applications are recommended to add a 16-bit
+//! big-endian length field prior to each message"; decision 16). The binary
+//! carries the message after [`RECORD_HEADER`] in OSC 8402 frames
+//! (docs/PROTOCOL.md). The dialer is the Noise initiator; the caller gives
+//! the prologue, which both sides must give alike (Noise §6), so the binary
+//! binds its framing version there.
 //!
 //! # Trust
 //!
@@ -36,154 +31,15 @@
 
 use std::fmt;
 
-/// The one Noise protocol termbridge speaks, for links and pairing alike
-/// (decision 1): the XX pattern (both static keys sent, encrypted), X25519,
+/// The one Noise protocol termbridge speaks (decision 1): the XX pattern (both static keys sent, encrypted), X25519,
 /// ChaCha20-Poly1305, SHA-256.
 pub const NOISE_PROTOCOL: &str = "Noise_XX_25519_ChaChaPoly_SHA256";
-/// The preamble's version: both sides must write the same.
-pub const PREAMBLE_VERSION: u32 = 1;
-/// The longest preamble line taken, newline included.
-pub const PREAMBLE_MAX: usize = 64;
 /// Noise §3: "All Noise messages are less than or equal to 65535 bytes".
 pub const NOISE_MAX_MESSAGE: usize = 65_535;
 /// An X25519 key's length.
 pub const KEY_LEN: usize = 32;
 /// The record length field: u16, big-endian.
 pub const RECORD_HEADER: usize = 2;
-
-const PREAMBLE_WORD: &str = "termbridge";
-
-/// What a link is for, named in the preamble.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
-    /// Two pinned nodes carry streams.
-    Link,
-}
-
-impl Mode {
-    /// The mode's word in a preamble.
-    pub fn word(self) -> &'static str {
-        match self {
-            Mode::Link => "link",
-        }
-    }
-}
-
-/// This side's preamble line.
-pub fn preamble(mode: Mode) -> Vec<u8> {
-    format!("{PREAMBLE_WORD} {PREAMBLE_VERSION} {}\n", mode.word()).into_bytes()
-}
-
-/// Why the peer's preamble was refused.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PreambleError {
-    /// The peer's first bytes are not a termbridge preamble: its stdout
-    /// carries something else. The bytes seen so far come with it.
-    NotClean(Vec<u8>),
-    /// No newline within [`PREAMBLE_MAX`] bytes.
-    TooLong,
-    /// Another preamble version.
-    Version(String),
-    /// Another mode (or none this side knows).
-    Mode(String),
-}
-
-impl fmt::Display for PreambleError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            PreambleError::NotClean(seen) => write!(
-                f,
-                "the adapter's stdout is not clean: it began with {:?}",
-                String::from_utf8_lossy(seen)
-            ),
-            PreambleError::TooLong => write!(
-                f,
-                "the peer's preamble has no newline within {PREAMBLE_MAX} bytes"
-            ),
-            PreambleError::Version(v) => write!(
-                f,
-                "the peer speaks preamble version {v:?}, this side {PREAMBLE_VERSION}"
-            ),
-            PreambleError::Mode(m) => write!(f, "the peer asked for mode {m:?}"),
-        }
-    }
-}
-
-/// Reads the peer's preamble from the first bytes of the pipe.
-#[derive(Debug, Default)]
-pub struct PreambleReader {
-    buf: Vec<u8>,
-}
-
-/// The peer's preamble, read whole.
-#[derive(Debug, PartialEq, Eq)]
-pub struct PeerPreamble {
-    /// The line as it came, newline included (it goes into the prologue).
-    pub line: Vec<u8>,
-    /// The bytes that came after it: the first records.
-    pub rest: Vec<u8>,
-}
-
-impl PreambleReader {
-    /// Takes bytes from the pipe: Ok(None) while the line is not whole.
-    /// `want` is this side's mode; the peer's must equal it.
-    pub fn feed(
-        &mut self,
-        bytes: &[u8],
-        want: Mode,
-    ) -> Result<Option<PeerPreamble>, PreambleError> {
-        match self.feed_any(bytes)? {
-            Some((mode, p)) if mode == want => Ok(Some(p)),
-            Some((mode, _)) => Err(PreambleError::Mode(mode.word().to_owned())),
-            None => Ok(None),
-        }
-    }
-
-    /// Like [`PreambleReader::feed`], for the acceptor, which answers in the
-    /// mode the dialer asked for: the peer's mode comes with its preamble.
-    pub fn feed_any(
-        &mut self,
-        bytes: &[u8],
-    ) -> Result<Option<(Mode, PeerPreamble)>, PreambleError> {
-        self.buf.extend_from_slice(bytes);
-        let prefix = PREAMBLE_WORD.as_bytes();
-        let n = self.buf.len().min(prefix.len());
-        if self.buf[..n] != prefix[..n] {
-            return Err(PreambleError::NotClean(
-                self.buf[..self.buf.len().min(PREAMBLE_MAX)].to_vec(),
-            ));
-        }
-        let Some(nl) = self.buf.iter().position(|&b| b == b'\n') else {
-            if self.buf.len() >= PREAMBLE_MAX {
-                return Err(PreambleError::TooLong);
-            }
-            return Ok(None);
-        };
-        if nl + 1 > PREAMBLE_MAX {
-            return Err(PreambleError::TooLong);
-        }
-        let line = self.buf[..=nl].to_vec();
-        let text = String::from_utf8_lossy(&line[..nl]).into_owned();
-        let mut words = text.split(' ');
-        if words.next() != Some(PREAMBLE_WORD) {
-            return Err(PreambleError::NotClean(line));
-        }
-        let version = words.next().unwrap_or("");
-        if version != PREAMBLE_VERSION.to_string() {
-            return Err(PreambleError::Version(version.to_owned()));
-        }
-        let word = words.next().unwrap_or("");
-        let mode = [Mode::Link].into_iter().find(|m| m.word() == word);
-        let Some(mode) = mode.filter(|_| words.next().is_none()) else {
-            return Err(PreambleError::Mode(
-                text[PREAMBLE_WORD.len()..].trim().to_owned(),
-            ));
-        };
-        let rest = self.buf[nl + 1..].to_vec();
-        self.buf.clear();
-        Ok(Some((mode, PeerPreamble { line, rest })))
-    }
-}
 
 /// One Noise message framed as a record.
 pub fn record(message: &[u8]) -> Vec<u8> {
@@ -192,37 +48,6 @@ pub fn record(message: &[u8]) -> Vec<u8> {
     r.extend_from_slice(&(message.len() as u16).to_be_bytes());
     r.extend_from_slice(message);
     r
-}
-
-/// Splits the pipe's bytes into records.
-#[derive(Debug, Default)]
-pub struct RecordReader {
-    buf: Vec<u8>,
-}
-
-impl RecordReader {
-    /// Takes bytes from the pipe.
-    pub fn push(&mut self, bytes: &[u8]) {
-        self.buf.extend_from_slice(bytes);
-    }
-
-    /// The next whole record's message, Ok(None) until one is whole; a
-    /// record of length 0 is refused (no Noise message is empty).
-    pub fn next_message(&mut self) -> Result<Option<Vec<u8>>, AuthError> {
-        if self.buf.len() < RECORD_HEADER {
-            return Ok(None);
-        }
-        let n = u16::from_be_bytes([self.buf[0], self.buf[1]]) as usize;
-        if n == 0 {
-            return Err(AuthError::EmptyRecord);
-        }
-        if self.buf.len() < RECORD_HEADER + n {
-            return Ok(None);
-        }
-        let m = self.buf[RECORD_HEADER..RECORD_HEADER + n].to_vec();
-        self.buf.drain(..RECORD_HEADER + n);
-        Ok(Some(m))
-    }
 }
 
 /// A pinned peer: the name it has here and its static public key.
@@ -250,8 +75,6 @@ pub enum AuthError {
     KeyMismatch([u8; KEY_LEN]),
     /// Two pins with one key: which peer it is would be a guess.
     AmbiguousPins,
-    /// A record of length 0.
-    EmptyRecord,
     /// Noise refused a message or a key; the text is snow's.
     Noise(String),
 }
@@ -265,7 +88,6 @@ impl fmt::Display for AuthError {
                 hex(k)
             ),
             AuthError::AmbiguousPins => write!(f, "two pinned peers have the same key"),
-            AuthError::EmptyRecord => write!(f, "a record of length 0"),
             AuthError::Noise(e) => write!(f, "noise: {e}"),
         }
     }
@@ -332,12 +154,6 @@ pub enum Role {
     Dialer,
     /// Was reached through it: the Noise responder.
     Acceptor,
-}
-
-/// The prologue both sides hash: the dialer's preamble line, then the
-/// acceptor's.
-pub fn prologue(dialer_line: &[u8], acceptor_line: &[u8]) -> Vec<u8> {
-    [dialer_line, acceptor_line].concat()
 }
 
 /// A Noise XX handshake under way.

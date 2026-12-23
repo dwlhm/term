@@ -1,8 +1,9 @@
-//! One link: the adapter's pipe from preamble to end (docs/SPEC.md §4.5,
-//! §4.6; spec doc "Term core Spec v0", tab "termbridge riset").
+//! One link: the pipe from the first Noise message to the end (docs/SPEC.md
+//! §4.5, §4.6; docs/PROTOCOL.md for OSC 8402; spec doc "Term core Spec v0",
+//! tab "termbridge riset").
 //!
-//! 1. The dialer writes its preamble, the acceptor answers with its own (in
-//!    `accept`, which read the dialer's first); the dialer starts Noise XX.
+//! 1. The dialer starts Noise XX under [`OSC_PROLOGUE`]; every Noise and mux
+//!    message travels as OSC 8402 frames (src/osc.rs).
 //! 2. The peer's key must be the pinned one (law R1): until then no stream
 //!    exists, no socket is made, no core is reached.
 //! 3. Linked: `peers/<name>.sock` in this side's session dir carries this

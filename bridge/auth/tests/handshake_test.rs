@@ -1,11 +1,9 @@
-//! termbridge-auth's preamble, records and Noise XX handshake against its
-//! rules (src/lib.rs) and law R1 (spec doc "Term core Spec v0", tab
+//! termbridge-auth's records and Noise XX handshake against its rules (src/lib.rs) and law R1 (spec doc "Term core Spec v0", tab
 //! termbridge): a peer whose static key is not the pinned one ends the
 //! handshake in Key_Mismatch, and no Linked comes out of it.
 
 use termbridge_auth::{
-    AuthError, Handshake, KEY_LEN, Linked, Mode, PREAMBLE_MAX, PeerPreamble, Pin, PreambleError,
-    PreambleReader, RecordReader, Role, Step, Trust, preamble, prologue, record,
+    AuthError, Handshake, KEY_LEN, Linked, Pin, RECORD_HEADER, Role, Step, Trust, record,
 };
 
 fn public(private: &[u8; KEY_LEN]) -> [u8; KEY_LEN] {
@@ -23,15 +21,14 @@ fn pin(name: &str, private: &[u8; KEY_LEN]) -> Pin {
     }
 }
 
+/// What both sides give as the prologue; the binary binds its framing here.
 fn link_prologue() -> Vec<u8> {
-    prologue(&preamble(Mode::Link), &preamble(Mode::Link))
+    b"termbridge-auth test prologue v1".to_vec()
 }
 
 /// The message inside one record.
 fn unwrap(rec: &[u8]) -> Vec<u8> {
-    let mut r = RecordReader::default();
-    r.push(rec);
-    r.next_message().unwrap().unwrap()
+    rec[RECORD_HEADER..].to_vec()
 }
 
 /// What each side ended with, and the records the dialer sent.
@@ -202,11 +199,11 @@ fn different_prologues_fail_the_handshake() {
         &ACCEPTOR,
         Trust::Pin(pin("laptop", &DIALER)),
         &link_prologue(),
-        &prologue(&preamble(Mode::Link), b"termbridge 1 other\n"),
+        b"termbridge-auth test prologue v2",
     );
     assert!(
         matches!(r.dialer, Err(AuthError::Noise(_))),
-        "a changed preamble is caught (Noise §6)"
+        "a changed prologue is caught (Noise §6)"
     );
 }
 
@@ -227,84 +224,12 @@ fn a_flipped_byte_in_transport_is_refused() {
     assert!(matches!(a.transport.open(&m), Err(AuthError::Noise(_))));
 }
 
-// ---- preamble ----
-
-fn feed_all(chunks: &[&[u8]], want: Mode) -> Result<Option<PeerPreamble>, PreambleError> {
-    let mut r = PreambleReader::default();
-    let mut last = Ok(None);
-    for c in chunks {
-        last = r.feed(c, want);
-        if !matches!(last, Ok(None)) {
-            break;
-        }
-    }
-    last
-}
-
-#[test]
-fn a_preamble_reads_across_chunks_and_keeps_what_follows() {
-    let got = feed_all(&[b"termbr", b"idge 1 li", b"nk\n\x00\x05hello"], Mode::Link)
-        .unwrap()
-        .unwrap();
-    assert_eq!(got.line, b"termbridge 1 link\n");
-    assert_eq!(got.rest, b"\x00\x05hello");
-}
-
-#[test]
-fn a_banner_before_the_preamble_means_a_dirty_stdout() {
-    let err = feed_all(&[b"Welcome to Ubuntu\n"], Mode::Link).unwrap_err();
-    assert!(matches!(err, PreambleError::NotClean(_)), "{err:?}");
-    assert!(err.to_string().contains("not clean"), "{err}");
-    assert!(matches!(
-        feed_all(&[b"t", b"x"], Mode::Link),
-        Err(PreambleError::NotClean(_))
-    ));
-}
-
-#[test]
-fn another_version_or_mode_is_refused() {
-    assert_eq!(
-        feed_all(&[b"termbridge 2 link\n"], Mode::Link),
-        Err(PreambleError::Version("2".into()))
-    );
-    assert!(matches!(
-        feed_all(&[b"termbridge 1 pair\n"], Mode::Link),
-        Err(PreambleError::Mode(_))
-    ));
-    assert!(matches!(
-        feed_all(&[b"termbridge 1 link extra\n"], Mode::Link),
-        Err(PreambleError::Mode(_))
-    ));
-}
-
-#[test]
-fn a_preamble_without_newline_in_bound_is_refused() {
-    let long = [b"termbridge ".as_slice(), &[b'x'; PREAMBLE_MAX]].concat();
-    assert_eq!(feed_all(&[&long], Mode::Link), Err(PreambleError::TooLong));
-}
-
 // ---- records ----
 
 #[test]
-fn records_split_and_join_across_reads() {
-    let (a, b) = (record(b"first"), record(&[7u8; 300]));
-    let all = [a, b].concat();
-    let mut r = RecordReader::default();
-    r.push(&all[..3]);
-    assert_eq!(r.next_message().unwrap(), None);
-    r.push(&all[3..]);
-    assert_eq!(
-        r.next_message().unwrap().as_deref(),
-        Some(b"first".as_slice())
-    );
-    assert_eq!(r.next_message().unwrap(), Some(vec![7u8; 300]));
-    assert_eq!(r.next_message().unwrap(), None);
-    assert_eq!(&record(b"x")[..2], &[0, 1], "the length is big-endian");
-}
-
-#[test]
-fn an_empty_record_is_refused() {
-    let mut r = RecordReader::default();
-    r.push(&[0, 0]);
-    assert_eq!(r.next_message(), Err(AuthError::EmptyRecord));
+fn a_record_is_its_length_big_endian_then_the_message() {
+    assert_eq!(record(b"x"), [0, 1, b'x']);
+    let big = record(&[7u8; 300]);
+    assert_eq!(&big[..RECORD_HEADER], &300u16.to_be_bytes());
+    assert_eq!(&big[RECORD_HEADER..], &[7u8; 300]);
 }
