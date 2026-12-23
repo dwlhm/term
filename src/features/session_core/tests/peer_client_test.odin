@@ -10,6 +10,8 @@ import "core:os"
 import "core:strings"
 import "core:sys/posix"
 import "core:testing"
+import "core:time"
+import session "../../session"
 import client "../../session_client"
 import rt "../../session_runtime"
 
@@ -47,4 +49,68 @@ test_a_peer_client_shows_the_peers_session :: proc(t: ^testing.T) {
 	view_close(local)
 	os.remove_all(peers) // the test's stand-in for termbridge's dir
 	testing.expect(t, tiers_stop(tiers), "tiers end and remove the dir")
+}
+
+// A Client_Set holds the local client and a peer's at once: the same core
+// session shown through both is two panes' worth, told apart by origin; the
+// set's provider never kills a peer's program, whatever the caller asks.
+@(test)
+test_a_client_set_tells_origins_apart_and_spares_peers :: proc(t: ^testing.T) {
+	tiers := tiers_start()
+	local := view_open()
+	sa := view_sh(local, "printf 'on-the-peer'; sleep 30")
+	id := view_attached(local, sa)
+	testing.expect(t, id != 0, "the session exists")
+	peers := fmt.tprintf("%s/peers", tiers.dir)
+	testing.expect(t, os.make_directory(peers, {.Read_User, .Write_User, .Execute_User}) == nil, "peers dir")
+	target := strings.clone_to_cstring(fmt.tprintf("%s/core.sock", tiers.dir), context.temp_allocator)
+	link := strings.clone_to_cstring(fmt.tprintf("%s/box.sock", peers), context.temp_allocator)
+	testing.expect(t, posix.symlink(target, link) == .OK, "peers/box.sock")
+
+	set := new(client.Client_Set)
+	defer free(set)
+	if !testing.expect(t, client.client_set_connect(set, nil, nil), "the set links its local client") do return
+	pc := client.client_set_open_peer(set, "box")
+	if testing.expect(t, pc != nil, "the set opens the peer's client") {
+		testing.expect(t, client.client_set_open_peer(set, "box") == pc, "one client per peer")
+		testing.expect(t, client.client_set_open_peer(set, "nobox") == nil, "a peer without a link")
+		sl := client.client_attach(&set.local, {id = id, size = {cols = 80, rows = 24}})
+		sp := client.client_attach(pc, {id = id, size = {cols = 80, rows = 24}})
+		_pump_set(set, 2000, proc(s: ^client.Client_Set, a, b: rawptr) -> bool {
+			return client.client_link_of(&s.local, (^session.Terminal_Session)(a)).state == .Attached &&
+			       client.client_link_of(client.client_set_owner(s, (^session.Terminal_Session)(b)), (^session.Terminal_Session)(b)).state == .Attached
+		}, sl, sp)
+		lid, lpeer := client.client_set_session(set, sl)
+		pid, ppeer := client.client_set_session(set, sp)
+		testing.expect(t, lid == id && lpeer == "", "the local pane: this machine's session")
+		testing.expect(t, pid == id && ppeer == "box", "the peer pane: the same id, on box")
+		testing.expect(t, client.client_set_owner(set, sp) == pc, "the peer client owns its pane")
+
+		prov := client.client_set_provider(set)
+		session.session_provider_release(&prov, sp, true) // closing a peer's tab
+		testing.expect(t, client.client_set_owner(set, sp) == nil, "released")
+		session.session_write_string(sa, "still-here")
+		testing.expect(t, view_wait_screen(local, sa, "still-here"), "the peer's program was not killed")
+		client.client_set_close_idle_peers(set)
+		testing.expect(t, client.client_set_peer(set, "box") == nil, "an idle peer client is closed")
+		session.session_provider_release(&prov, sl, false)
+	}
+	client.client_set_disconnect(set)
+	view_close(local)
+	os.remove_all(peers)
+	testing.expect(t, tiers_stop(tiers), "tiers end and remove the dir")
+}
+
+// _pump_set drains every client of s until done or ms pass.
+@(private = "file")
+_pump_set :: proc(s: ^client.Client_Set, ms: int, done: proc(s: ^client.Client_Set, a, b: rawptr) -> bool, a, b: rawptr) {
+	deadline := time.tick_now()._nsec + i64(ms) * 1_000_000
+	ev: client.Set_Event
+	for time.tick_now()._nsec < deadline {
+		for client.client_set_poll(s, &ev) {}
+		client.client_pump(&s.local)
+		for p in s.peers do if p != nil do client.client_pump(&p.c)
+		if done(s, a, b) do return
+		time.sleep(5 * time.Millisecond)
+	}
 }

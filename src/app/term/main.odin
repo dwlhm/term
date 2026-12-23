@@ -67,7 +67,7 @@ Term_App :: struct {
 	diag:          Diagnostics,
 	sync_output:   Sync_Output_State,
 	session_reg:   sess_feat.Session_Registry,
-	client:        client_feat.Client,
+	clients:       client_feat.Client_Set, // this machine's core and each linked peer's (term attach --peer)
 	quit:          App_Quit_State,
 	takeover:      Takeover_Dialog_State, // taking a session back from an automation
 	automation_notice: Automation_Notice,
@@ -135,7 +135,7 @@ app_apply_config :: proc(app: ^Term_App, opts: Cli_Options = {}) {
 
 	// The terminal theme: drawn here, and told to the core for its queries.
 	theme, _ := config_resolve_terminal_theme(&app.config)
-	theme_apply(theme, &app.client)
+	theme_apply(theme, &app.clients)
 	for &pane in app.mux.panes {
 		if pane.kind == .Terminal && pane.session != nil {
 			damage.damage_mark_all(&pane.session.term.damage)
@@ -260,13 +260,13 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	app_apply_config(app, opts)
 
 	tabs_feat.tabs_manager_init(&app.tabs_mgr, layout_compute_tab_bar_rect(&app.layout))
-	if !client_feat.client_connect(&app.client, app_wakeup_callback, app) {
+	if !client_feat.client_set_connect(&app.clients, app_wakeup_callback, app) {
 		fmt.eprintln("term: cannot reach or start the session core (see $TMPDIR/term-<uid>/core.log)")
 		return false
 	}
-	mux_feat.multiplexer_init(&app.mux, client_feat.client_provider(&app.client))
+	mux_feat.multiplexer_init(&app.mux, client_feat.client_set_provider(&app.clients))
 	sess_feat.session_registry_init(&app.session_reg)
-	_ = client_feat.client_list(&app.client) // background sessions for the pill
+	_ = client_feat.client_list(&app.clients.local) // background sessions for the pill
 
 	// Create initial terminal pane & tab strictly inside content_area (below top bar!)
 	content_area := layout_compute_content_area(&app.layout)
@@ -325,7 +325,7 @@ app_destroy :: proc(app: ^Term_App) {
 	sess_feat.session_registry_destroy(&app.session_reg)
 	diagnostics_shutdown(app)
 	mux_feat.multiplexer_destroy(&app.mux, false) // sessions still shown keep running in the core
-	client_feat.client_disconnect(&app.client)
+	client_feat.client_set_disconnect(&app.clients)
 	tabs_feat.tabs_manager_destroy(&app.tabs_mgr)
 	keymap.keymap_destroy(&app.km)
 	delete(app.default_cwd)
@@ -498,11 +498,11 @@ app_attach_session_pane :: proc(app: ^Term_App, id: u32, cols, rows: int) -> (u3
 		xpixel = u16(f32(cols) * app.layout.metrics.cell_w),
 		ypixel = u16(f32(rows) * app.layout.metrics.cell_h),
 	}
-	sess := client_feat.client_attach(&app.client, {id = id, size = size})
+	sess := client_feat.client_attach(&app.clients.local, {id = id, size = size})
 	if sess == nil do return 0, false
 	p_term := mux_feat.multiplexer_add_terminal_pane(&app.mux, sess)
 	if p_term == 0 {
-		client_feat.client_release(&app.client, sess, false)
+		client_feat.client_release(&app.clients.local, sess, false)
 		return 0, false
 	}
 	app_bind_session_extensions(app, p_term)

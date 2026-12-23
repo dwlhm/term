@@ -20,6 +20,8 @@ TAKEOVER_BUTTON_LABELS := [Takeover_Button]string{.Cancel = "Cancel", .Take_Over
 Takeover_Dialog_State :: struct {
 	anim:       Modal_Anim,
 	session_id: u32,
+	peer_buf:   [client_feat.CLIENT_PEER_MAX]u8, // the session's peer ("" = this machine's core)
+	peer_len:   int,
 	owner_buf:  [64]u8,
 	owner_len:  int,
 }
@@ -37,7 +39,9 @@ app_takeover_open :: proc(app: ^Term_App) {
 	}
 	owner, _ := sess_feat.session_controller(p.session)
 	d := &app.takeover
-	d^ = {session_id = client_feat.client_session_id(&app.client, p.session)}
+	id, peer := client_feat.client_set_session(&app.clients, p.session)
+	d^ = {session_id = id}
+	d.peer_len = copy(d.peer_buf[:], peer)
 	d.owner_len = copy(d.owner_buf[:], owner)
 	modal_anim_open(&d.anim)
 }
@@ -78,7 +82,10 @@ takeover_dialog_handle_click :: proc(app: ^Term_App, mx, my: f32) -> bool {
 
 @(private = "file")
 _take_over :: proc(app: ^Term_App) {
-	if sess := app_shown_session(app, app.takeover.session_id); sess != nil do client_feat.client_takeover(&app.client, sess)
+	t := &app.takeover
+	if sess := app_shown_session(app, t.session_id, string(t.peer_buf[:t.peer_len])); sess != nil {
+		if c := client_feat.client_set_owner(&app.clients, sess); c != nil do client_feat.client_takeover(c, sess)
+	}
 	modal_anim_close(&app.takeover.anim)
 }
 

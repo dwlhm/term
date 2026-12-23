@@ -16,25 +16,31 @@ import proto "../../../packages/session_wire"
 import hl "../../../packages/headless"
 // app_sessions_poll applies what the core reported; true when the UI changed.
 app_sessions_poll :: proc(app: ^Term_App) -> (dirty: bool) {
-	ev: client_feat.Client_Event
-	for client_feat.client_poll(&app.client, &ev) {
+	dirty = client_feat.client_set_retry(&app.clients) // a lost peer came back
+	ev: client_feat.Set_Event
+	for client_feat.client_set_poll(&app.clients, &ev) {
+		// A peer's sessions update their panes; the background pill, the quit
+		// dialog and the removed list are this machine's (peer ones: slice 2c).
+		local := ev.peer == ""
 		switch ev.kind {
 		case .None, .Attached, .Ok:
 		case .Failed, .Closed:
 			dirty = true // the program is gone: reaping closes its pane
 		case .Row:
-			dirty |= _apply_row(app, ev.row)
+			dirty |= _apply_row(app, ev.row, ev.peer)
 		case .Removed:
-			dirty |= sess_feat.session_registry_remove(&app.session_reg, ev.id)
+			if local do dirty |= sess_feat.session_registry_remove(&app.session_reg, ev.id)
 		case .Sessions:
 			for _ in 0..<ev.count {
 				row := proto.dec_row(&ev.sessions)
 				if !ev.sessions.ok do break
-				dirty |= _apply_row(app, row)
+				dirty |= _apply_row(app, row, ev.peer)
 			}
-			app_quit_rows_arrived(app)
+			if local do app_quit_rows_arrived(app)
 		case .Core_Lost:
-			if !client_feat.client_reconnect(&app.client) {
+			// A peer's client tried again in client_set_poll and is lost until
+			// client_set_retry links it; only this machine's core ends the app.
+			if local && !client_feat.client_reconnect(&app.clients.local) {
 				fmt.eprintln("term: lost the session core and could not reach a new one")
 				app_request_quit(app)
 			}
@@ -51,8 +57,8 @@ app_sessions_poll :: proc(app: ^Term_App) -> (dirty: bool) {
 // _apply_row keeps a shown session's process facts current and mirrors the
 // others (background sessions) into the registry.
 @(private = "file")
-_apply_row :: proc(app: ^Term_App, row: proto.Session_Row) -> bool {
-	shown := app_shown_session(app, row.id)
+_apply_row :: proc(app: ^Term_App, row: proto.Session_Row, peer: string) -> bool {
+	shown := app_shown_session(app, row.id, peer)
 	controlled := false // an automation took or left it: its banner changes
 	core_changed := false
 	if shown != nil {
@@ -67,12 +73,13 @@ _apply_row :: proc(app: ^Term_App, row: proto.Session_Row) -> bool {
 		if _session_in_active_tab(app, shown) {
 			shown.core_seen_seq = shown.core.finish_seq
 		}
-		app_quit_note_row(app, row)
+		if peer == "" do app_quit_note_row(app, row) // a peer's session is never ended from here
 		controlled = sess_feat.session_set_controller(shown, row.controller, row.controller_pass)
 		if app_sync_tab_titles(app) {
 			chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
 		}
 	}
+	if peer != "" do return shown != nil && (controlled || core_changed)
 	return sess_feat.session_registry_apply_row(&app.session_reg, row, shown != nil) || controlled || core_changed
 }
 
@@ -91,10 +98,13 @@ _session_in_active_tab :: proc(app: ^Term_App, sess: ^sess_feat.Terminal_Session
 	return false
 }
 
-// app_shown_session is the pane session of this viewer showing core session id.
-app_shown_session :: proc(app: ^Term_App, id: u32) -> ^sess_feat.Terminal_Session {
+// app_shown_session is the pane session of this viewer showing session id of
+// peer's core ("" = this machine's): ids are only unique per core.
+app_shown_session :: proc(app: ^Term_App, id: u32, peer := "") -> ^sess_feat.Terminal_Session {
 	for &p in app.mux.panes {
-		if p.session != nil && client_feat.client_session_id(&app.client, p.session) == id do return p.session
+		if p.session == nil do continue
+		sid, from := client_feat.client_set_session(&app.clients, p.session)
+		if sid == id && from == peer do return p.session
 	}
 	return nil
 }
@@ -154,7 +164,7 @@ app_attach_background_session :: proc(app: ^Term_App, id: u32) -> bool {
 		cols = u16(cols), rows = u16(rows),
 		xpixel = u16(f32(cols) * app.layout.metrics.cell_w), ypixel = u16(f32(rows) * app.layout.metrics.cell_h),
 	}
-	sess := client_feat.client_attach(&app.client, {id = id, size = size})
+	sess := client_feat.client_attach(&app.clients.local, {id = id, size = size})
 	if sess == nil do return false
 	hl.model_set_clipboard_sink(sess, _app_osc_52_sink, rawptr(&app.clipboard))
 	pane_id := mux_feat.multiplexer_add_terminal_pane(&app.mux, sess)

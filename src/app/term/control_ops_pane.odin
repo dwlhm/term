@@ -155,7 +155,7 @@ _control_attach_session :: proc(app: ^Term_App, id: u32, b: ^strings.Builder) ->
 		return 0, nil, false
 	}
 	size := proto.Size_Msg{cols = 80, rows = 24}
-	sess = client_feat.client_attach(&app.client, {id = id, size = size})
+	sess = client_feat.client_attach(&app.clients.local, {id = id, size = size})
 	if sess == nil {
 		ctrl_feat.control_write_err(b, .Internal, "failed to attach session")
 		return 0, nil, false

@@ -47,7 +47,9 @@ app_pane_in_end_scope :: proc(app: ^Term_App, pane_id: u32) -> bool {
 app_close_finish :: proc(app: ^Term_App) {
 	for &p in app.mux.panes {
 		if p.kind != .Terminal || p.session == nil || p.surface_id != 0 || !app_pane_in_end_scope(app, p.id) do continue
-		if !app_quit_kept(app, client_feat.client_session_id(&app.client, p.session)) do continue
+		// Kept ones go to the background here; a peer's is only ever released.
+		id, peer := client_feat.client_set_session(&app.clients, p.session)
+		if peer == "" && !app_quit_kept(app, id) do continue
 		sess_feat.session_provider_release(&app.mux.provider, p.session, false)
 		p.session = nil
 	}

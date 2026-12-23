@@ -83,7 +83,8 @@ _app_tab_move_to_new_window :: proc(app: ^Term_App, tab_idx: int) {
 app_hand_off_tab_session :: proc(app: ^Term_App, tab_idx: int) -> u32 {
 	p := mux_feat.multiplexer_get_pane(&app.mux, app.tabs_mgr.entries[tab_idx].active_pane_id)
 	if p == nil || p.session == nil do return 0
-	id := client_feat.client_session_id(&app.client, p.session)
+	id, peer := client_feat.client_set_session(&app.clients, p.session)
+	if peer != "" do return 0 // another window cannot reach a peer's session yet: it starts empty
 	if id > 0 && len(app.tabs_mgr.entries) > 1 {
 		sess_feat.session_provider_release(&app.mux.provider, p.session, false)
 		p.session = nil

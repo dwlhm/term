@@ -68,12 +68,12 @@ visual_metrics_make :: proc(scale: f32 = 1.0, pad_x: f32 = DEFAULT_PANE_PAD_X, p
 // theme_apply makes `theme` the terminal theme: the renderer draws it
 // (ui.terminal_theme, the base palette), and the session client tells the
 // core, which answers colour queries with it (docs/PROTOCOL.md V_THEME).
-theme_apply :: proc(theme: ui.Terminal_Theme, client: ^client_feat.Client = nil) {
+theme_apply :: proc(theme: ui.Terminal_Theme, clients: ^client_feat.Client_Set = nil) {
 	ui.terminal_theme = theme
 	palette: [16][4]f32
 	for c, i in theme.palette do palette[i] = ui.rgb_f32(c)
 	render_terminal.set_palette_colors(palette)
-	if client != nil do client_feat.client_set_theme(client, theme_palette(theme))
+	if clients != nil do client_feat.client_set_theme_all(clients, theme_palette(theme))
 }
 
 // theme_palette: the chrome's theme as the engine's palette, the one place the

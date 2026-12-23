@@ -61,7 +61,7 @@ app_end_flow_start :: proc(app: ^Term_App) {
 	app.quit.count = 0
 	app.quit.phase = .Waiting
 	app.quit.due_ns = time.tick_now()._nsec + APP_QUIT_WAIT_MS * 1_000_000
-	if !client_feat.client_list(&app.client) do _decide(app, false)
+	if !client_feat.client_list(&app.clients.local) do _decide(app, false)
 }
 
 // app_quit_note_row records a shown session's row while the flow waits for
@@ -120,8 +120,8 @@ app_quit_finish :: proc(app: ^Term_App) {
 	}
 	for &p in app.mux.panes {
 		if p.session == nil do continue
-		id := client_feat.client_session_id(&app.client, p.session)
-		sess_feat.session_provider_release(&app.mux.provider, p.session, !_kept(app, id))
+		id, peer := client_feat.client_set_session(&app.clients, p.session)
+		sess_feat.session_provider_release(&app.mux.provider, p.session, peer == "" && !_kept(app, id))
 		p.session = nil
 	}
 	app.quit.phase = .Idle
@@ -143,8 +143,8 @@ _kept :: proc(app: ^Term_App, id: u32) -> bool {
 _note_every_shown :: proc(app: ^Term_App) {
 	for &p in app.mux.panes {
 		if p.kind != .Terminal || p.session == nil || !app_pane_in_end_scope(app, p.id) do continue
-		id := client_feat.client_session_id(&app.client, p.session)
-		if id == 0 do continue
+		id, peer := client_feat.client_set_session(&app.clients, p.session)
+		if id == 0 || peer != "" do continue // a peer's session is not ended, so not asked about
 		title_buf: [256]u8
 		app_quit_note_row(app, {id = id, state = .Running, active = true, status = "no answer from the session core",
 			title = hl.session_resolve_title(p.session, title_buf[:], os.get_env(rt.HOME_ENV, context.temp_allocator))})
@@ -156,7 +156,8 @@ _note_every_shown :: proc(app: ^Term_App) {
 _session_in_scope :: proc(app: ^Term_App, id: u32) -> bool {
 	if app.quit.kind == .Quit do return true
 	for &p in app.mux.panes {
-		if p.session != nil && app_pane_in_end_scope(app, p.id) && client_feat.client_session_id(&app.client, p.session) == id do return true
+		if p.session == nil || !app_pane_in_end_scope(app, p.id) do continue
+		if sid, peer := client_feat.client_set_session(&app.clients, p.session); sid == id && peer == "" do return true
 	}
 	return false
 }

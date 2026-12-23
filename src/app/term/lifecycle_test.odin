@@ -122,8 +122,8 @@ test_quit_wait_timeout_asks_about_every_shown_session :: proc(t: ^testing.T) {
 	defer { delete(app.mux.panes); free(app) }
 	a, b := new(sess_feat.Terminal_Session), new(sess_feat.Terminal_Session)
 	defer { free(a); free(b) }
-	app.client.links[0] = {state = .Attached, id = 7, sess = a}
-	app.client.links[1] = {state = .Attached, id = 9, sess = b}
+	app.clients.local.links[0] = {state = .Attached, id = 7, sess = a}
+	app.clients.local.links[1] = {state = .Attached, id = 9, sess = b}
 	append(&app.mux.panes, mux_feat.Pane_Entry{id = 1, kind = .Terminal, session = a})
 	append(&app.mux.panes, mux_feat.Pane_Entry{id = 2, kind = .Terminal, session = b})
 	app.running, app.quit.phase, app.quit.due_ns = true, .Waiting, 0

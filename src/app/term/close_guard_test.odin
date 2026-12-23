@@ -24,7 +24,7 @@ _guard_app :: proc(n: int, rel: ^Guard_Release) -> ^Term_App {
 	}}
 	for i in 0..<n {
 		sess := new(sess_feat.Terminal_Session)
-		app.client.links[i] = {state = .Attached, id = u32(10 + i), sess = sess}
+		app.clients.local.links[i] = {state = .Attached, id = u32(10 + i), sess = sess}
 		append(&app.mux.panes, mux_feat.Pane_Entry{id = u32(i + 1), kind = .Terminal, session = sess})
 		tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, "t", u32(i + 1))
 	}
@@ -33,7 +33,7 @@ _guard_app :: proc(n: int, rel: ^Guard_Release) -> ^Term_App {
 
 @(private = "file")
 _guard_app_free :: proc(app: ^Term_App, rel: ^Guard_Release) {
-	for i in 0..<len(app.client.links) do if app.client.links[i].sess != nil do free(app.client.links[i].sess)
+	for i in 0..<len(app.clients.local.links) do if app.clients.local.links[i].sess != nil do free(app.clients.local.links[i].sess)
 	delete(rel.killed); delete(rel.kept)
 	tabs_feat.tabs_manager_destroy(&app.tabs_mgr)
 	delete(app.mux.panes)
@@ -58,7 +58,7 @@ test_close_tab_with_running_program_asks :: proc(t: ^testing.T) {
 	app := _guard_app(2, &rel)
 	defer _guard_app_free(app, &rel)
 	app.tabs_mgr.active_idx = 1
-	sess := app.client.links[1].sess
+	sess := app.clients.local.links[1].sess
 
 	app_execute_action(app, .Tab_Close)
 	testing.expect_value(t, len(app.tabs_mgr.entries), 2)
@@ -152,7 +152,7 @@ test_tear_off_keeps_the_moved_session :: proc(t: ^testing.T) {
 	rel: Guard_Release
 	app := _guard_app(2, &rel)
 	defer _guard_app_free(app, &rel)
-	moved := app.client.links[1].sess
+	moved := app.clients.local.links[1].sess
 
 	testing.expect_value(t, app_hand_off_tab_session(app, 1), u32(11))
 	testing.expect(t, len(rel.kept) == 1 && rel.kept[0] == moved, "handed over, still running")

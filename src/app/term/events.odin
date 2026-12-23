@@ -17,6 +17,7 @@ import ui "../../../packages/ui"
 import chrome_splits "../../../packages/ui/splits"
 import damage "../../../packages/vt/damage"
 import ie "../../../packages/vt/input_encode"
+import client_feat "../../features/session_client"
 import tabs_feat "../../features/tabs"
 import mux_feat "../../features/multiplexer"
 import ss "../../../packages/state_sync"
@@ -639,6 +640,10 @@ app_compute_wait_timeout_ms :: proc(app: ^Term_App, non_blocking: bool) -> i32 {
 	if len(app.diag.grid_dump_dir) > 0 do return 16
 
 	timeout_ms := app_quit_wait_ms(app)
+	// A lost peer's client tries to link again on time (client_set_retry).
+	if retry := client_feat.client_set_retry_wait_ms(&app.clients); retry >= 0 && (timeout_ms < 0 || retry < timeout_ms) {
+		timeout_ms = max(1, retry)
+	}
 	if app.layout.is_fullscreen && app.layout.tab_bar_reveal_timer > 0.0 {
 		reveal_ms := max(1, i32(app.layout.tab_bar_reveal_timer * 1000.0) + 1)
 		if timeout_ms < 0 || reveal_ms < timeout_ms do timeout_ms = reveal_ms

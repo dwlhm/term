@@ -33,9 +33,16 @@ control_op_view_ls :: proc(app: ^Term_App, tree: bool, b: ^strings.Builder) -> b
 		for pid in pane_ids {
 			p := mux_feat.multiplexer_get_pane(&app.mux, pid)
 			sid: u32 = 0
-			if p != nil && p.session != nil do sid = client_feat.client_session_id(&app.client, p.session)
+			peer := ""
+			lost := false
+			if p != nil && p.session != nil {
+				sid, peer = client_feat.client_set_session(&app.clients, p.session)
+				lost = client_feat.client_set_lost(&app.clients, p.session)
+			}
 			focused_str := " (focused)" if pid == app.mux.focused_pane_id else ""
-			fmt.sbprintf(b, "    pane %d session %d%s\n", pid, sid, focused_str)
+			fmt.sbprintf(b, "    pane %d session %d", pid, sid)
+			if peer != "" do fmt.sbprintf(b, " peer %s%s", peer, " (lost)" if lost else "")
+			fmt.sbprintf(b, "%s\n", focused_str)
 		}
 	}
 	return false
