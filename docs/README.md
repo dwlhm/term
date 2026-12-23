@@ -16,6 +16,7 @@ Task-oriented guides for real workflows.
 ## Reference
 Exact command syntax, contracts, and wire specifications.
 - [`termctl` CLI Reference](reference/cli.md) — Global flags, commands, per-session actions, exit codes, and environment variables.
+- [`term` CLI Reference](reference/term.md) — The window's helper: show, focus and arrange sessions, tabs and groups in Term.app.
 - [Grants & `term.define`](reference/grants.md) — Declarative authorization schema (`spawn`, `observe`, `act`, `shape`, `kill`), selectors, and expiry rules.
 - [Session Wire Protocol](PROTOCOL.md) — Binary IPC framing, OSC extensions (`8400`, `8402`, `7501`), and bridge stream protocol.
 

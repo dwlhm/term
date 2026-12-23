@@ -1,3 +1,57 @@
+# Release Notes - Unreleased
+
+Changes on `main` since 2026-12-23. The 84 commits between v0.6.1 and then
+(the `text` and `gui` libraries, Windows support, keymap fixes) are not listed
+here yet.
+
+## Breaking
+
+- **`term` follows `termctl`'s pattern: thing, target, action.** `term` is the
+  window's helper ([`docs/reference/term.md`](docs/reference/term.md)):
+  `term <session> attach | focus | zoom | detach | close | swap | split`,
+  `term tab new` / `term tab <t> select | close | detach | rename | move | ungroup`,
+  `term group new | ls` / `term group <g> rename | close`, `term view ls`,
+  `term app reload`. Gone: `term attach <s>` (now `term <s> attach`),
+  `term pane …` (now `term <session> …`), and target-last forms such as
+  `term tab close 3` (now `term tab 3 close`); they are refused with the new form.
+  `term tab <t> close` now closes as the window does; what the old one did
+  (keep the programs running) is `term tab <t> detach`.
+- **`termctl send "text"` refuses control characters** other than newline,
+  return and tab. Send keys with `--key`, or bytes as given with `--raw`.
+- **Session names** cannot be `term`'s first words (`app`, `view`, `group`,
+  `tab`, `help`, `client`, `attach`, `pane`).
+- **Lua programs:** `p:pane_split{tab = …}` is refused (it splits the focused
+  session); `p:window{…}` is unchanged. Lua programs are meant for remote
+  sessions for now.
+- **OSC 1337 `ScrollSpeed=` is no longer read.** It is no iTerm2 key, and the
+  window never used it; the wheel speed comes from `scroll_speed` in the config.
+
+## Fixes
+
+- **Logs and the audit log went to `/dev/null` with a long `TMPDIR`** (over
+  about 80 bytes); `termctl new` then failed with "/dev belongs to another user".
+- **A session dir one byte too long for the holder's socket** passed, then the
+  core failed to start; it is now refused up front ("too long for a unix
+  socket"). On macOS the dir is at most 87 bytes.
+- **Terminal replies hidden behind a leading ESC** (or `ESC O`, an Alt+Ctrl key,
+  a control inside a CSI, an X10 mouse report) reached the program through raw
+  input; the filter now reads input the way the program's parser does.
+- **The session core kept every temporary allocation:** memory grew with each
+  request and terminal event.
+- **A notification burst lost all but its last 32 silently**; dropped ones are
+  now counted and reach the window as one "dropped" event.
+- **`term view ls --json` printed the table**; it is JSON now.
+- `term` could print its answer or error as NUL bytes.
+- A failed connect of the window to a core kept 10 MiB.
+
+## Changes
+
+- Term.app holds one session client per origin, the base of showing a linked
+  peer's sessions in tabs (`term --peer`, coming).
+- Tab and group names with spaces work in `term` (quote them).
+
+---
+
 # Release Notes - Term v0.6.1
 
 A fix release for remote peers: installing a grant with OS authentication now works on Linux.

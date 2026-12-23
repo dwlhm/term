@@ -105,7 +105,16 @@ Only send input to a session the user asked you to drive.
 ## When It Fails
   exit 2  bad arguments, or no core / peer socket: check 'termctl status', 'peer ls'
   exit 3  --until timed out: the session is still running, read it again
-  exit 5  rejected: no grant for that peer, or another client holds the lease`
+  exit 5  rejected: no grant for that peer, or another client holds the lease
+
+## The Window: term (only when the user works in Term.app)
+termctl drives sessions; term arranges them in Term.app (starting it if
+needed). Same pattern: thing, target, action.
+  term <session> attach|focus|zoom|detach  show, focus, zoom, hide (keeps running)
+  term tab new -- <cmd>                      a tab running cmd; prints the session id
+  term tab <id|title|.> select | rename <n>
+  term view ls --json                        tabs and the sessions they show
+Do not rearrange the user's window unless asked.`
 
 TERM_DOCS_SESSION :: `# termctl docs session — Session Lifecycle & I/O
 
@@ -228,7 +237,7 @@ Term uses standard and private OSC sequences for non-destructive observation:
 // TERM_DOCS_REVISION orders skill contents across builds, so a refresh only
 // replaces an older one. Bump it whenever TERM_DOCS_SKILL_CONTENT changes
 // (test_docs_skill_content_matches_revision fails until you do).
-TERM_DOCS_REVISION :: "3"
+TERM_DOCS_REVISION :: "4"
 TERM_DOCS_REVISION_MARK :: "<!-- term-docs-revision: " + TERM_DOCS_REVISION + " -->"
 
 TERM_DOCS_SKILL_CONTENT :: `---

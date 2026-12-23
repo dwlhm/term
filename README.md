@@ -74,7 +74,7 @@ To connect your laptop to a Linux server over SSH and run `termctl --peer prod l
 |---|---|
 | **Getting Started** | [Installation](docs/getting-started/install.md) · [Quickstart](docs/getting-started/quickstart.md) |
 | **Guides** | [Linux Server Deployment](docs/guides/server.md) · [Remote Peers & SSH Auto-Bridge](docs/guides/remote-peers.md) · [Lua Programs](docs/guides/lua-programs.md) |
-| **Reference** | [`termctl` CLI Reference](docs/reference/cli.md) · [Grants & `term.define`](docs/reference/grants.md) · [Wire Protocol](docs/PROTOCOL.md) |
+| **Reference** | [`termctl` CLI Reference](docs/reference/cli.md) · [`term` (window) CLI](docs/reference/term.md) · [Grants & `term.define`](docs/reference/grants.md) · [Wire Protocol](docs/PROTOCOL.md) |
 | **Architecture** | [Architecture & Security Overview](docs/architecture/overview.md) · [Comparative Benchmarks](docs/benchmarks/comparative.md) |
 
 Browse the full [Documentation Hub](docs/README.md). Offline docs are also bundled in the CLI via `termctl docs`.
