@@ -54,7 +54,11 @@ core_start_holder :: proc(c: ^Core) -> bool {
 	name_buf, path_buf, log_buf: [256]u8
 	name := fmt.bprintf(name_buf[:], "%s%08x.sock", HOLDER_PREFIX, u32(core_clock_read().mono_ns) ~ u32(posix.getpid()))
 	path, ok := rt.session_path(path_buf[:], c.dir, name)
-	log_path := rt.log_path(log_buf[:], "holder.log")
+	log_path, log_err := rt.log_path(log_buf[:], "holder.log")
+	if log_err.kind != .None {
+		fmt.eprintfln("core: cannot start a holder: %s", log_err.reason)
+		return false
+	}
 	if !ok || !rt.spawn_self_as(rt.TIER_HOLDER_ARGV0, {path}, log_path) do return false
 	deadline := core_clock_read().mono_ns + i64(HOLDER_START_WAIT)
 	for core_clock_read().mono_ns < deadline {

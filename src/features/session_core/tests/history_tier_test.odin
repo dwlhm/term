@@ -100,7 +100,8 @@ test_core_in_tests_bin_does_not_spawn_history :: proc(t: ^testing.T) {
 	// rt.spawn_self_as must return false without fork/exec.
 	testing.expect(t, !rt.tier_dispatcher_registered(), "tests.bin must not be registered as tier dispatcher")
 	log_buf: [256]u8
-	log_path := rt.log_path(log_buf[:], rt.HISTORY_LOG)
+	log_path, log_err := rt.log_path(log_buf[:], rt.HISTORY_LOG)
+	testing.expect_value(t, log_err.kind, ipc.Error_Kind.None)
 	spawned := rt.spawn_self_as(rt.TIER_HISTORY_ARGV0, {}, log_path)
 	testing.expect(t, !spawned, "spawn_self_as must return false when tier dispatcher is not registered")
 }

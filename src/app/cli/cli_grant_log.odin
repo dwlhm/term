@@ -79,7 +79,11 @@ _grant_log_opts :: proc(args: []string) -> (o: Grant_Log_Opts, ok: bool) {
 @(private)
 _audit_lines :: proc(limit: int, client := "") -> (lines: []string, code: int) {
 	buf: [512]u8
-	path := rt.log_path(buf[:], rt.AUDIT_LOG)
+	path, perr := rt.log_path(buf[:], rt.AUDIT_LOG)
+	if perr.kind != .None {
+		fmt.eprintfln("termctl grant log: %s", perr.reason)
+		return nil, EXIT_ERROR
+	}
 	if posix.access(strings.clone_to_cstring(path, context.temp_allocator), {}) != .OK do return nil, EXIT_OK
 	data, err := os.read_entire_file(path, context.temp_allocator)
 	if err != nil {

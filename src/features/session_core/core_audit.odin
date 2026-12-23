@@ -13,8 +13,14 @@ AUDIT_MAX_BYTES :: 1024 * 1024
 
 core_audit :: proc(c: ^Core, entry: rt.Audit_Entry) {
 	buf: [512]u8
-	path := rt.log_path(buf[:], rt.AUDIT_LOG)
-	if path == "/dev/null" || len(path) == 0 do return
+	path, err := rt.log_path(buf[:], rt.AUDIT_LOG)
+	if err.kind != .None {
+		if !_last_audit_err {
+			_last_audit_err = true
+			fmt.eprintfln("core_audit: no audit log, entries are lost: %s", err.reason)
+		}
+		return
+	}
 
 	e := entry
 	if e.ts == 0 {
@@ -140,8 +146,11 @@ _write_audit_line :: proc(path: string, line: string) {
 @(private = "file")
 _rotate_audit :: proc(path: string) {
 	buf: [512]u8
-	p1 := rt.log_path(buf[:], rt.AUDIT_LOG_OLD)
-	if p1 == "/dev/null" || len(p1) == 0 do return
+	p1, err := rt.log_path(buf[:], rt.AUDIT_LOG_OLD)
+	if err.kind != .None {
+		fmt.eprintfln("core_audit: cannot rotate %s: %s", path, err.reason)
+		return
+	}
 	c0 := strings.clone_to_cstring(path, context.temp_allocator)
 	c1 := strings.clone_to_cstring(p1, context.temp_allocator)
 	posix.rename(c0, c1)

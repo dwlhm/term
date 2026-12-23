@@ -272,8 +272,37 @@ test_log_path_stays_shared :: proc(t: ^testing.T) {
 
 	want := fmt.tprintf("%s/term-%d/core.log", base, int(posix.getuid()))
 	buf: [512]u8
-	testing.expect_value(t, proto.log_path(buf[:], proto.CORE_LOG), want)
+	got, err := proto.log_path(buf[:], proto.CORE_LOG)
+	testing.expect_value(t, err.kind, ipc.Error_Kind.None)
+	testing.expect_value(t, got, want)
 	os.set_env(proto.SESSION_DIR_ENV, fmt.tprintf("%s/sess", base))
 	os.set_env(proto.CTL_SOCK_ENV, fmt.tprintf("%s/other/ctl.sock", base))
-	testing.expect_value(t, proto.log_path(buf[:], proto.CORE_LOG), want)
+	got, err = proto.log_path(buf[:], proto.CORE_LOG)
+	testing.expect_value(t, err.kind, ipc.Error_Kind.None)
+	testing.expect_value(t, got, want)
+}
+
+// A log is a plain file: a TMPDIR too long for a unix socket still logs.
+@test
+test_log_path_takes_a_tmpdir_longer_than_a_socket_path :: proc(t: ^testing.T) {
+	saved := env_save_all()
+	defer env_restore_all(saved)
+	base := scratch_env(t)
+	defer os.remove_all(base)
+	tmp := fmt.tprintf("%s/%s", base, strings.repeat("t", 120, context.temp_allocator))
+	testing.expect(t, os.make_directory(tmp, {.Read_User, .Write_User, .Execute_User}) == nil, "long TMPDIR made")
+	os.set_env("TMPDIR", tmp)
+
+	want := fmt.tprintf("%s/term-%d/audit.jsonl", tmp, int(posix.getuid()))
+	testing.expect(t, len(want) >= len(posix.sockaddr_un{}.sun_path), "longer than a socket path")
+	buf: [512]u8
+	got, err := proto.log_path(buf[:], proto.AUDIT_LOG)
+	testing.expect_value(t, err.kind, ipc.Error_Kind.None)
+	testing.expect_value(t, got, want)
+
+	// A path the caller's buffer cannot hold is an error, never a stand-in.
+	small: [32]u8
+	got, err = proto.log_path(small[:], proto.AUDIT_LOG)
+	testing.expect_value(t, err.kind, ipc.Error_Kind.Unsafe_Path)
+	testing.expect_value(t, got, "")
 }

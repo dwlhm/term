@@ -139,7 +139,11 @@ _signals_restore :: proc(st: ^Signal_State) {
 @(private = "file")
 _start_core :: proc() {
 	log_buf: [256]u8
-	log_path := rt.log_path(log_buf[:], rt.CORE_LOG)
+	log_path, log_err := rt.log_path(log_buf[:], rt.CORE_LOG)
+	if log_err.kind != .None {
+		fmt.eprintfln("holder: cannot start a core: %s", log_err.reason)
+		return
+	}
 	if !rt.spawn_self_as(rt.TIER_CORE_ARGV0, {}, log_path) {
 		fmt.eprintfln("holder: cannot start a core: %v", posix.errno())
 	}

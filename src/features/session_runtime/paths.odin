@@ -103,13 +103,15 @@ _too_long :: proc(path: string) -> ipc.Error { return _unsafe(path, "is too long
 
 // log_path is where a detached tier appends its stdout/stderr: the shared
 // $TMPDIR/term-<uid> dir whatever the overrides, so a private session dir
-// holds nothing but sockets and is removed when its last tier exits.
-log_path :: proc(buf: []u8, name: string) -> string {
+// holds nothing but sockets and is removed when its last tier exits. A log is
+// a plain file, so the unix socket length limit does not apply.
+log_path :: proc(buf: []u8, name: string) -> (string, ipc.Error) {
 	dir_buf: [256]u8
 	dir, err := ipc.private_dir(dir_buf[:], "term")
-	if err.kind != .None do return "/dev/null"
-	if p, ok := session_path(buf, dir, name); ok do return p
-	return "/dev/null"
+	if err.kind != .None do return "", err
+	path := fmt.bprintf(buf, "%s/%s", dir, name)
+	if len(path) != len(dir) + 1 + len(name) do return "", _unsafe(fmt.tprintf("%s/%s", dir, name), "does not fit its buffer")
+	return path, {}
 }
 
 @(private)

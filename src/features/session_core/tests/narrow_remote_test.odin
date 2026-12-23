@@ -41,7 +41,8 @@ _client_rows :: proc(conn: ^Cli) -> []proto.Client_Row {
 @(private = "file")
 _audit_entries :: proc() -> []rt.Audit_Entry {
 	buf: [512]u8
-	path := rt.log_path(buf[:], rt.AUDIT_LOG)
+	path, perr := rt.log_path(buf[:], rt.AUDIT_LOG)
+	if perr.kind != .None do return nil
 	data, err := os.read_entire_file(path, context.temp_allocator)
 	if err != nil do return nil
 	out := make([dynamic]rt.Audit_Entry, context.temp_allocator)

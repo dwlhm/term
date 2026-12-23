@@ -62,7 +62,9 @@ session_open :: proc(c: ^ipc.Client, role: proto.Stream_Role, start := true) -> 
 			opts.start = {TIER_CORE_ARGV0}
 			opts.start_self = true
 			opts.start_exe = core_exe
-			opts.log = log_path(log_buf[:], CORE_LOG)
+			log, log_err := log_path(log_buf[:], CORE_LOG)
+			if log_err.kind != .None do return log_err
+			opts.log = log
 		}
 	}
 	return ipc.client_open(c, at, proto.session(), opts)

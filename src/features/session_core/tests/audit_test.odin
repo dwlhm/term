@@ -14,7 +14,8 @@ import codec "../../../../packages/ipc/codec"
 @(private = "file")
 _read_audit_lines :: proc(allocator := context.temp_allocator) -> []string {
 	buf: [512]u8
-	path := rt.log_path(buf[:], rt.AUDIT_LOG)
+	path, perr := rt.log_path(buf[:], rt.AUDIT_LOG)
+	if perr.kind != .None do return nil
 	data, err := os.read_entire_file(path, allocator)
 	if err != nil do return nil
 	raw := string(data)
@@ -164,9 +165,10 @@ test_G_L9_audit_json_escaping_and_rotation :: proc(t: ^testing.T) {
 	defer testing.expect(t, tiers_stop(tiers), "tiers end")
 
 	buf: [512]u8
-	path := rt.log_path(buf[:], rt.AUDIT_LOG)
+	path, perr := rt.log_path(buf[:], rt.AUDIT_LOG)
 	buf1: [512]u8
-	path1 := rt.log_path(buf1[:], rt.AUDIT_LOG_OLD)
+	path1, perr1 := rt.log_path(buf1[:], rt.AUDIT_LOG_OLD)
+	if !testing.expect(t, perr.kind == .None && perr1.kind == .None, "audit log paths") do return
 
 	// The audit stamps an entry with the core's clock, which this test sets.
 	c := core.core_new()

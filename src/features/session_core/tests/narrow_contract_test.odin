@@ -78,7 +78,9 @@ _send :: proc(conn: ^Cli, c: proto.Contract) -> proto.Fail_Code {
 @(private = "file")
 _denied_narrows :: proc() -> (n: int) {
 	buf: [512]u8
-	data, err := os.read_entire_file(rt.log_path(buf[:], rt.AUDIT_LOG), context.temp_allocator)
+	path, perr := rt.log_path(buf[:], rt.AUDIT_LOG)
+	if perr.kind != .None do return 0
+	data, err := os.read_entire_file(path, context.temp_allocator)
 	if err != nil do return 0
 	for line in strings.split_lines(string(data), context.temp_allocator) {
 		if strings.contains(line, `"event":"deny"`) && strings.contains(line, `"kind":116`) do n += 1
