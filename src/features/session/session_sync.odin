@@ -129,6 +129,7 @@ _sync_apply :: proc(sess: ^Terminal_Session) {
 		#partial switch e in ev {
 		case ss.Notify_Event:    hl.model_notify(sess, _notification(e))
 		case ss.Clipboard_Event: hl.model_clipboard_write(sess, string(e.data))
+		case ss.Dropped_Event:   hl.model_effects_dropped(sess, int(e.count))
 		}
 	}
 	if sess.link.frame_ack != nil do sess.link.frame_ack(sess.link.user, f.seq)

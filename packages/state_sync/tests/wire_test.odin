@@ -29,7 +29,7 @@ _every_record :: proc() -> ss.Frame {
 		places = new_clone([1]ss.Placement{{id = 5, image = 1, line = 5, col = 2, cols = 2, rows = 1, cell_x_offset = 3, cell_y_offset = 4}}, context.temp_allocator)[:],
 		unplaces = new_clone([1]u32{3}, context.temp_allocator)[:],
 		undefines = new_clone([1]u32{8}, context.temp_allocator)[:],
-		events = new_clone([4]ss.Event{ss.Title_Event{text = "t"}, ss.Notify_Event{title = "T", body = "B"}, ss.Clipboard_Event{target = 'c', data = {1}}, ss.Bell_Event{}}, context.temp_allocator)[:],
+		events = new_clone([5]ss.Event{ss.Title_Event{text = "t"}, ss.Notify_Event{title = "T", body = "B"}, ss.Clipboard_Event{target = 'c', data = {1}}, ss.Bell_Event{}, ss.Dropped_Event{count = 968}}, context.temp_allocator)[:],
 	}
 }
 
@@ -62,7 +62,9 @@ test_ss23_frame_round_trip :: proc(t: ^testing.T) {
 	testing.expect(t, h.reverse_video, "reverse video survives")
 	testing.expect_value(t, h.palette, _two_entries())
 	testing.expect_value(t, h.progress, ss.Progress{state = 2, value = 30})
-	testing.expect_value(t, len(back.events), 4)
+	testing.expect_value(t, len(back.events), 5)
+	d, is_dropped := back.events[4].(ss.Dropped_Event)
+	testing.expect(t, is_dropped && d.count == 968, "a dropped count survives")
 	testing.expect(t, len(back.undefines) == 1 && back.images[0].frames[1].composition == 1 && back.images[0].loops == 2, "images survive")
 	testing.expect(t, len(back.places) == 1 && back.places[0].cell_x_offset == 3 && back.places[0].cell_y_offset == 4, "placement cell offsets survive")
 	testing.expect(t, len(back.grids) == 1 && back.grids[0].desc.image == 42 && back.grids[0].desc.fit == 1, "grid desc image and fit survive")

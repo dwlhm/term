@@ -45,7 +45,7 @@ _feed :: proc(stream: []u8, cuts: []int) -> (f: Fed) {
 		if n <= 0 do break
 		append(&f.replies, ..buf[:n])
 	}
-	f.events = len(tv.outbox)
+	f.events = len(tv.outbox) + tv.outbox_dropped
 	term.terminal_paint(&tv, &f.paint, V1_HISTORY)
 	return
 }

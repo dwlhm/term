@@ -240,7 +240,7 @@ _apply_event :: proc(m: ^Screen_Mirror, ev: Event, out: ^[dynamic]Event) {
 	case Title_Event:
 		_free_str(m, m.title)
 		m.title = _clone_str(m, e.text)
-	case Notify_Event, Clipboard_Event, Bell_Event:
+	case Notify_Event, Clipboard_Event, Bell_Event, Dropped_Event:
 	}
 	if out != nil do append(out, ev)
 }

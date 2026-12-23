@@ -97,6 +97,8 @@ event_of :: proc(ev: terminal.Terminal_Event, allocator: mem.Allocator) -> ss.Ev
 		return ss.Notify_Event{title = strings.clone(title, allocator), body = strings.clone(body, allocator)}
 	case terminal.Clipboard_Write:
 		return ss.Clipboard_Event{target = 'c', data = transmute([]u8)strings.clone(e.text, allocator)}
+	case terminal.Effects_Dropped:
+		return ss.Dropped_Event{count = u32(min(e.count, int(max(u32))))}
 	}
 	return nil
 }

@@ -7,16 +7,24 @@ package vt
 
 import extension "extension"
 
-TERMINAL_OUTBOX_MAX   :: 32       // older events are dropped past this
+TERMINAL_OUTBOX_MAX   :: 32       // effects past this are counted in Effects_Dropped (V7)
 TERMINAL_CLIPBOARD_MAX :: 1 << 20 // a larger OSC 52 write is refused (the clipboard guard's limit)
 
 Clipboard_Write :: struct {
 	text: string, // owned by the Terminal's allocator until terminal_event_free
 }
 
+// Effects_Dropped: how many effects the full outbox turned away since the
+// last take (V7: none is lost without a trace). It comes after the effects
+// that were kept, since the ones it counts came after them.
+Effects_Dropped :: struct {
+	count: int,
+}
+
 Terminal_Event :: union {
 	extension.Terminal_Notification,
 	Clipboard_Write,
+	Effects_Dropped,
 }
 
 @(private)
@@ -44,12 +52,22 @@ _terminal_events_destroy :: proc(t: ^Terminal) {
 	t.outbox = nil
 }
 
-// terminal_take_events moves the outbox into out, oldest first; free each
-// with terminal_event_free once handled.
+// terminal_take_events moves the outbox into out, oldest first, then an
+// Effects_Dropped when the full outbox turned any away; free each with
+// terminal_event_free once handled.
 terminal_take_events :: proc(t: ^Terminal, out: ^[dynamic]Terminal_Event) {
-	if t == nil || len(t.outbox) == 0 do return
+	if t == nil do return
 	append(out, ..t.outbox[:])
 	clear(&t.outbox)
+	if t.outbox_dropped > 0 {
+		append(out, Effects_Dropped{count = t.outbox_dropped})
+		t.outbox_dropped = 0
+	}
+}
+
+// terminal_has_events: whether terminal_take_events has anything to give.
+terminal_has_events :: proc(t: ^Terminal) -> bool {
+	return t != nil && (len(t.outbox) > 0 || t.outbox_dropped > 0)
 }
 
 terminal_event_free :: proc(t: ^Terminal, ev: Terminal_Event) {
@@ -60,8 +78,9 @@ terminal_event_free :: proc(t: ^Terminal, ev: Terminal_Event) {
 _outbox_push :: proc(t: ^Terminal, ev: Terminal_Event) {
 	if t.outbox == nil do t.outbox = make([dynamic]Terminal_Event, 0, 4, t.allocator)
 	if len(t.outbox) >= TERMINAL_OUTBOX_MAX {
-		terminal_event_free(t, t.outbox[0])
-		ordered_remove(&t.outbox, 0)
+		terminal_event_free(t, ev) // the new one goes; it is counted (V7)
+		t.outbox_dropped += 1
+		return
 	}
 	append(&t.outbox, ev)
 }

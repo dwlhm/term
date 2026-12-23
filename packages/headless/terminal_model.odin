@@ -57,6 +57,7 @@ Terminal_Model :: struct {
 	osc_7501_ctx:        extension.Osc_7501_Context,
 	osc_52_ctx:          extension.Osc_52_Context,
 	last_notification:   extension.Terminal_Notification,
+	dropped_effects:     int, // notifications and clipboard writes that never arrived (vt V7)
 	notify_unread:       u32,
 }
 
@@ -130,13 +131,14 @@ model_destroy :: proc(m: ^Terminal_Model) {
 // model_take_terminal_events hands what the program sent besides screen
 // state (notifications, OSC 52 clipboard writes) to the model's readers.
 model_take_terminal_events :: proc(m: ^Terminal_Model) {
-	if m == nil || len(m.term.outbox) == 0 do return
+	if m == nil || !terminal.terminal_has_events(&m.term) do return
 	events := make([dynamic]terminal.Terminal_Event, context.temp_allocator)
 	terminal.terminal_take_events(&m.term, &events)
 	for ev in events {
 		switch e in ev {
 		case extension.Terminal_Notification: model_notify(m, e)
 		case terminal.Clipboard_Write:        model_clipboard_write(m, e.text)
+		case terminal.Effects_Dropped:        model_effects_dropped(m, e.count)
 		}
 		terminal.terminal_event_free(&m.term, ev)
 	}
@@ -150,6 +152,16 @@ model_notify :: proc(m: ^Terminal_Model, notif: extension.Terminal_Notification)
 
 // model_clipboard_write: an OSC 52 write, for the clipboard sink (which
 // applies the clipboard guard).
+// model_effects_dropped counts notifications and clipboard writes the
+// program sent that never arrived (vt V7); model_dropped_effects reads it.
+model_effects_dropped :: proc(m: ^Terminal_Model, count: int) {
+	if m != nil && count > 0 do m.dropped_effects += count
+}
+
+model_dropped_effects :: proc(m: ^Terminal_Model) -> int {
+	return m.dropped_effects if m != nil else 0
+}
+
 model_clipboard_write :: proc(m: ^Terminal_Model, text: string) {
 	if m.osc_52_ctx.sink != nil do _ = m.osc_52_ctx.sink(m.osc_52_ctx.user_data, text)
 }

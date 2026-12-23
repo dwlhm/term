@@ -62,6 +62,7 @@ Terminal :: struct {
 	// the Kitty extension, or through terminal_set_session_id after.
 	session_id:         u32,
 	outbox:             [dynamic]Terminal_Event, // terminal_events.odin
+	outbox_dropped:     int,                     // effects the full outbox turned away since the last take
 	// now_ms: the embedder's clock (unix ms) at the bytes it feeds next
 	// (terminal_set_clock); the engine reads no clock of its own. 0 = unknown.
 	now_ms:             i64,

@@ -211,6 +211,7 @@ _event :: proc(b: ^codec.Wire_Reader) -> ss.Event {
 	case EVENT_NOTIFY:    return ss.Notify_Event{title = codec.wr_str(b), body = codec.wr_str(b)}
 	case EVENT_CLIPBOARD: return ss.Clipboard_Event{target = codec.wr_u8(b), data = codec.wr_bytes(b)}
 	case EVENT_BELL:      return ss.Bell_Event{}
+	case EVENT_DROPPED:   return ss.Dropped_Event{count = codec.wr_u32(b)}
 	}
 	return ss.Unknown_Event{kind = kind, body = b.buf[b.off:]}
 }

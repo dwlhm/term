@@ -277,7 +277,7 @@ not know (a newer core). In order:
 | 8 `IMAGE`* | u32 id · u32 width · u32 height · u64 hash · u8 anim · u32 loops · u32 current · u32 n · n × (u32 delay ms · u32 x · u32 y · u32 width · u32 height · u8 composition · u8 channels · u64 pixel hash · u32 size) (cap `IMAGES`; pixels by `V_IMAGE_REQ`) |
 | 9 `PLACE`* | u32 id · u32 image · u16 grid · i64 line · u16 col · u16 cols · u16 rows · i32 z · 4 × u32 source rect · u16 cell_x_offset · u16 cell_y_offset (kitty X/Y pixel offset inside the first cell). `cell_x_offset` and `cell_y_offset` are tail fields: an older core leaves them out (0), and you skip fields after the ones you know |
 | 10 `UNPLACE`*, 12 `UNDEFINE`* | u32 id: a placement, an image gone |
-| 11 `EVENT`* | u16 kind, then: 1 title (str) · 2 notify (str title · str body) · 3 clipboard (u8 target · bytes) · 4 bell; skip kinds you do not know |
+| 11 `EVENT`* | u16 kind, then: 1 title (str) · 2 notify (str title · str body) · 3 clipboard (u8 target · bytes) · 4 bell · 5 dropped (u32 count: notifications and clipboard writes the program sent that the core's effect queue turned away); skip kinds you do not know |
 
 A color is u8 kind (0 default, 1 palette, 2 rgb) · u8 index · 3 × u8 rgb. A
 row is i64 line · u64 gen · u8 flags (bit 0 wrapped into the next line, 1 a

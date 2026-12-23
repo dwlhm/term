@@ -23,6 +23,7 @@ EVENT_TITLE     :: u16(1)
 EVENT_NOTIFY    :: u16(2)
 EVENT_CLIPBOARD :: u16(3)
 EVENT_BELL      :: u16(4)
+EVENT_DROPPED   :: u16(5)
 
 // encode_frame appends f as one message to out.
 encode_frame :: proc(f: ^ss.Frame, out: ^[dynamic]u8) {
@@ -177,6 +178,7 @@ _put_event :: proc(w: Writer, ev: ss.Event) {
 	case ss.Notify_Event:    put_u16(w, EVENT_NOTIFY); put_str(w, e.title); put_str(w, e.body)
 	case ss.Clipboard_Event: put_u16(w, EVENT_CLIPBOARD); put_u8(w, e.target); put_bytes(w, e.data)
 	case ss.Bell_Event:      put_u16(w, EVENT_BELL)
+	case ss.Dropped_Event:   put_u16(w, EVENT_DROPPED); put_u32(w, e.count)
 	case ss.Unknown_Event:   put_u16(w, e.kind); append(w.buf, ..e.body)
 	}
 	end_record(w, at)

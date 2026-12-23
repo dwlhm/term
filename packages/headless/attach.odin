@@ -340,7 +340,7 @@ _frame :: proc(e: ^Engine, s: ^Session, a: ^Attach) {
 // program sent besides screen state (OSC 9/777 notifications, OSC 52).
 @(private)
 _attach_events :: proc(e: ^Engine, s: ^Session) {
-	if len(s.term.outbox) == 0 do return
+	if !terminal.terminal_has_events(&s.term) do return
 	events := make([dynamic]terminal.Terminal_Event, context.temp_allocator)
 	terminal.terminal_take_events(&s.term, &events)
 	for ev in events {

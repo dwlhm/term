@@ -66,6 +66,7 @@ _event :: proc(ev: ss.Event, out: ^[dynamic]u8) {
 	case ss.Notify_Event:    _put(out, "\x1b]9;%s%s%s\x1b\\", e.title, ": " if e.title != "" && e.body != "" else "", e.body)
 	case ss.Clipboard_Event: _put(out, "\x1b]52;c;%s\x1b\\", base64.encode(e.data, allocator = context.temp_allocator))
 	case ss.Bell_Event:      append(out, "\x07")
+	case ss.Dropped_Event:   // no VT form: the host terminal has nothing to show for it
 	case ss.Unknown_Event:
 	}
 }

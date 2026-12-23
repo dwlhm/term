@@ -117,6 +117,9 @@ Title_Event     :: struct { text: string }
 Notify_Event    :: struct { title, body: string }
 Clipboard_Event :: struct { target: u8, data: []u8 } // OSC 52, ≤ 1 MiB
 Bell_Event      :: struct {}
+// Dropped_Event: how many notifications and clipboard writes the program sent
+// that the terminal's full effect queue turned away (vt law V7).
+Dropped_Event   :: struct { count: u32 }
 // Unknown_Event: a kind this client does not know; it must be ignored (D12).
 Unknown_Event   :: struct { kind: u16, body: []u8 }
 
@@ -125,5 +128,6 @@ Event :: union {
 	Notify_Event,
 	Clipboard_Event,
 	Bell_Event,
+	Dropped_Event,
 	Unknown_Event,
 }
