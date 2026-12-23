@@ -58,6 +58,26 @@ scroll_area_scrolls_clamps_and_clips :: proc(t: ^testing.T) {
 	sa = build(&ui, 10)
 	testing.expect_value(t, sa.offset, f32(0))
 
+	// Drag scrollbar thumb down: thumb is at right edge (x in [192, 198], y in [2, 34]).
+	gui.input_mouse_move(&ui, 195, 10)
+	gui.input_mouse_button(&ui, true)
+	sa = build(&ui, 10)
+	// Move mouse down 32px (half of travel = 96 - 32 = 64px) -> offset ~100px.
+	gui.input_mouse_move(&ui, 195, 42)
+	sa = build(&ui, 10)
+	testing.expect(t, sa.offset > 90 && sa.offset < 110, "dragging scrollbar thumb must advance offset proportionally")
+	// Release mouse button -> further moves must not change offset.
+	dragged_off := sa.offset
+	gui.input_mouse_button(&ui, false)
+	_ = build(&ui, 10)
+	gui.input_mouse_move(&ui, 195, 90)
+	sa = build(&ui, 10)
+	testing.expect_value(t, sa.offset, dragged_off)
+	// Reset to top for alloc test.
+	gui.input_mouse_move(&ui, 50, 50)
+	gui.input_scroll(&ui, 0, -500)
+	_ = build(&ui, 10)
+
 	// Zero heap allocations on warm frames.
 	{
 		track: mem.Tracking_Allocator
@@ -85,7 +105,8 @@ text_wrapped_splits_lines_newlines_and_long_tokens :: proc(t: ^testing.T) {
 	defer gui.destroy(&ui)
 
 	// Built-in estimate at font_size=10 is 6px/rune -> max_width=60 fits ~10 chars/line.
-	text :: "alpha beta gamma delta\nSupercalifragilistic"
+	// Includes UAX #14 hyphen break, CJK break, mandatory newline, and unbreakable token.
+	text :: "alpha-beta gamma\n日本語テスト文字列\nSupercalifragilistic"
 	gui.frame_begin(&ui, 200, 200, 0)
 	w.text_wrapped(&ui, text, {font_size = 10, max_width = 60})
 	gui.frame_end(&ui)
@@ -97,7 +118,17 @@ text_wrapped_splits_lines_newlines_and_long_tokens :: proc(t: ^testing.T) {
 			testing.expect(t, cmd.rect.w <= 60.5, "wrapped text line must fit within max_width")
 		}
 	}
-	testing.expect(t, text_cmds >= 4, "expected wrapped lines for both words and unbreakable token")
+	testing.expect(t, text_cmds >= 5, "expected wrapped lines for hyphen, CJK, newline, and unbreakable token")
+
+	// Empty string emits no draw commands and does not panic.
+	gui.frame_begin(&ui, 200, 200, 0)
+	w.text_wrapped(&ui, "", {font_size = 10, max_width = 60})
+	gui.frame_end(&ui)
+	empty_cmds := 0
+	for cmd in gui.commands(&ui) {
+		if cmd.kind == .Text do empty_cmds += 1
+	}
+	testing.expect_value(t, empty_cmds, 0)
 
 	// Zero heap allocations on warm frames.
 	{

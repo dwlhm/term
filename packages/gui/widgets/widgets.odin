@@ -6,6 +6,7 @@ package gui_widgets
 import "base:runtime"
 import gui ".."
 import keymap "../../keymap"
+import linebreak "../../text/linebreak"
 import segment "../../text/segment"
 
 Theme :: struct {
@@ -214,8 +215,26 @@ Scroll_Area :: struct {
 
 @(private)
 Scroll_Area_State :: struct {
-	offset:    f32,
-	content_h: f32,
+	offset:         f32,
+	content_h:      f32,
+	dragging:       bool,
+	drag_start_y:   f32,
+	drag_start_off: f32,
+}
+
+@(private = "file")
+SCROLL_THUMB_W :: f32(6)
+@(private = "file")
+SCROLL_THUMB_MARGIN :: f32(2)
+@(private = "file")
+SCROLL_THUMB_MIN_H :: f32(16)
+
+@(private = "file")
+_scroll_thumb_metrics :: proc "contextless" (view_h, content_h: f32) -> (track_h, thumb_h, travel: f32) {
+	track_h = max(view_h - 2 * SCROLL_THUMB_MARGIN, 0)
+	thumb_h = min(max(track_h * (view_h / max(content_h, 1)), SCROLL_THUMB_MIN_H), track_h)
+	travel = max(track_h - thumb_h, 1)
+	return
 }
 
 @(deferred_in_out = scroll_area_end)
@@ -251,6 +270,15 @@ scroll_area :: proc(
 	if st := gui.state(ui, n, Scroll_Area_State); st != nil {
 		sa.content_h = st.content_h
 		sa.max_offset = max(sa.content_h - sa.view_h, 0)
+		if st.dragging {
+			if !gui.mouse_down(ui) {
+				st.dragging = false
+			} else if sa.max_offset > 0 && sa.view_h > 8 {
+				_, _, travel := _scroll_thumb_metrics(sa.view_h, sa.content_h)
+				dy := gui.mouse_pos(ui).y - st.drag_start_y
+				st.offset = st.drag_start_off + dy * (sa.max_offset / travel)
+			}
+		}
 		st.offset += gui.scroll_delta(ui, n).y
 		st.offset = clamp(st.offset, 0, sa.max_offset)
 		sa.offset = st.offset
@@ -281,24 +309,35 @@ scroll_area_end :: proc(
 	gui.node_close(ui) // scroll_content
 	// Overlay scrollbar thumb when content exceeds viewport height.
 	if sa.view_node != gui.NONE && sa.content_h > sa.view_h + 0.5 && sa.view_h > 8 {
-		thumb_w :: f32(6)
-		margin :: f32(2)
-		track_h := sa.view_h - 2 * margin
-		thumb_h := max(track_h * (sa.view_h / sa.content_h), 16)
-		thumb_h = min(thumb_h, track_h)
+		track_h, thumb_h, _ := _scroll_thumb_metrics(sa.view_h, sa.content_h)
 		frac := sa.offset / sa.max_offset if sa.max_offset > 0 else 0
-		thumb_y := margin + (track_h - thumb_h) * clamp(frac, 0, 1)
+		thumb_y := SCROLL_THUMB_MARGIN + (track_h - thumb_h) * clamp(frac, 0, 1)
 		thumb_style := gui.Style {
 			position = .Absolute,
-			width    = gui.px(thumb_w),
+			width    = gui.px(SCROLL_THUMB_W),
 			height   = gui.px(thumb_h),
-			inset    = {right = gui.px(margin), top = gui.px(thumb_y)},
+			inset    = {right = gui.px(SCROLL_THUMB_MARGIN), top = gui.px(thumb_y)},
 		}
 		thumb_vis := gui.Visual {
 			bg     = 0x6C7086AA,
-			radius = thumb_w * 0.5,
+			radius = SCROLL_THUMB_W * 0.5,
+			cursor = .Pointer,
+			flags  = {.Hit},
 		}
-		gui.node_open(ui, "scroll_thumb", thumb_style, thumb_vis, loc = loc)
+		tn := gui.node_open(ui, "scroll_thumb", thumb_style, thumb_vis, loc = loc)
+		tr := gui.response(ui, tn)
+		st := gui.state(ui, sa.view_node, Scroll_Area_State)
+		if st != nil {
+			if .Pressed in tr && gui.mouse_pressed(ui) {
+				st.dragging = true
+				st.drag_start_y = gui.mouse_pos(ui).y
+				st.drag_start_off = st.offset
+			}
+			if st.dragging || .Hovered in tr {
+				thumb_vis.bg = 0x9399B2CC
+				gui.node_set_visual(ui, tn, thumb_vis)
+			}
+		}
 		gui.node_close(ui)
 	}
 	gui.node_close(ui) // scroll_area
@@ -311,9 +350,24 @@ Text_Wrapped_Options :: struct {
 	max_width: f32,       // 0 uses the container's previous-frame width
 }
 
+@(private = "file")
+_trim_line_end :: proc "contextless" (s: string) -> string {
+	end := len(s)
+	for end > 0 {
+		ch := s[end - 1]
+		if ch == ' ' || ch == '\r' || ch == '\n' {
+			end -= 1
+		} else {
+			break
+		}
+	}
+	return s[:end]
+}
+
 // text_wrapped renders multi-line text wrapped to fit its container width
-// (or opts.max_width) with zero heap allocations. Splits on '\n', ASCII
-// spaces, and falls back to UAX #29 grapheme boundaries for over-long tokens.
+// (or opts.max_width) with zero heap allocations. Uses UAX #14 line break
+// opportunities via packages/text/linebreak and falls back to UAX #29 grapheme
+// boundaries for over-long unbreakable tokens.
 text_wrapped :: proc(
 	ui: ^gui.Ui,
 	s: string,
@@ -351,93 +405,64 @@ text_wrapped :: proc(
 		return
 	}
 
-	// Process each hard line separated by '\n'.
-	pos := 0
-	for pos <= len(s) {
-		nl := pos
-		for nl < len(s) && s[nl] != '\n' {
-			nl += 1
-		}
-		hard_end := nl
-		if hard_end > pos && s[hard_end - 1] == '\r' {
-			hard_end -= 1
-		}
+	line_start := 0
+	last_fit_end := 0
 
-		if pos == hard_end {
-			gui.node_open(ui, "wrap_line", {}, vis, "", key = line_idx, loc = loc)
-			gui.node_close(ui)
-			line_idx += 1
-		} else {
-			_emit_wrapped_hard_line(ui, s[pos:hard_end], max_w, vis, &line_idx, loc)
-		}
-
-		if nl >= len(s) do break
-		pos = nl + 1
-	}
-}
-
-@(private = "file")
-_emit_wrapped_hard_line :: proc(
-	ui: ^gui.Ui,
-	line: string,
-	max_w: f32,
-	vis: gui.Visual,
-	line_idx: ^u64,
-	loc: runtime.Source_Code_Location,
-) {
-	start := 0
-	for start < len(line) {
-		// Fast path: whole remaining slice fits.
-		if max_w <= 0 || gui.measure_text(ui, line[start:], vis.font_size).x <= max_w {
-			gui.node_open(ui, "wrap_line", {}, vis, line[start:], key = line_idx^, loc = loc)
-			gui.node_close(ui)
-			line_idx^ += 1
-			return
-		}
-
-		// Scan word/space boundaries to find the longest prefix that fits.
-		last_fit := start
-		scan := start
-		for scan < len(line) {
-			// Advance past one non-space token, then any trailing spaces.
-			tok_end := scan
-			for tok_end < len(line) && line[tok_end] != ' ' {
-				tok_end = segment.grapheme_next(line, tok_end)
-			}
-			// Trim trailing spaces when measuring fit.
-			cand := line[start:tok_end]
-			if gui.measure_text(ui, cand, vis.font_size).x <= max_w {
-				last_fit = tok_end
-				scan = tok_end
-				for scan < len(line) && line[scan] == ' ' {
-					scan += 1
-				}
-			} else {
-				break
-			}
-		}
-
-		if last_fit > start {
-			gui.node_open(ui, "wrap_line", {}, vis, line[start:last_fit], key = line_idx^, loc = loc)
-			gui.node_close(ui)
-			line_idx^ += 1
-			start = last_fit
-			for start < len(line) && line[start] == ' ' {
-				start += 1
+	it := linebreak.iterator_make(s)
+	for pos, kind in linebreak.iterator_next(&it) {
+		cand := _trim_line_end(s[line_start:pos])
+		if max_w <= 0 || gui.measure_text(ui, cand, font_size).x <= max_w {
+			last_fit_end = pos
+			if kind == .Mandatory {
+				gui.node_open(ui, "wrap_line", {}, vis, cand, key = line_idx, loc = loc)
+				gui.node_close(ui)
+				line_idx += 1
+				line_start = pos
+				last_fit_end = pos
 			}
 			continue
 		}
 
-		// Single unbreakable token exceeds max_w: split at UAX #29 grapheme boundaries.
-		g_end := segment.grapheme_next(line, start)
-		for g_end < len(line) {
-			next_g := segment.grapheme_next(line, g_end)
-			if gui.measure_text(ui, line[start:next_g], vis.font_size).x > max_w do break
-			g_end = next_g
+		// Candidate exceeded max_w: flush up to the last fitting break if we have one.
+		if last_fit_end > line_start {
+			gui.node_open(ui, "wrap_line", {}, vis, _trim_line_end(s[line_start:last_fit_end]), key = line_idx, loc = loc)
+			gui.node_close(ui)
+			line_idx += 1
+			line_start = last_fit_end
+			last_fit_end = line_start
 		}
-		gui.node_open(ui, "wrap_line", {}, vis, line[start:g_end], key = line_idx^, loc = loc)
-		gui.node_close(ui)
-		line_idx^ += 1
-		start = g_end
+
+		// If the remaining unbreakable segment s[line_start:pos] still exceeds
+		// max_w, split at UAX #29 grapheme boundaries until the tail fits.
+		for line_start < pos {
+			rem := _trim_line_end(s[line_start:pos])
+			if gui.measure_text(ui, rem, font_size).x <= max_w {
+				break
+			}
+			g_end := min(segment.grapheme_next(s, line_start), pos)
+			for g_end < pos {
+				g_next := min(segment.grapheme_next(s, g_end), pos)
+				if gui.measure_text(ui, _trim_line_end(s[line_start:g_next]), font_size).x > max_w {
+					break
+				}
+				g_end = g_next
+			}
+			gui.node_open(ui, "wrap_line", {}, vis, _trim_line_end(s[line_start:g_end]), key = line_idx, loc = loc)
+			gui.node_close(ui)
+			line_idx += 1
+			line_start = g_end
+		}
+
+		last_fit_end = pos
+		if kind == .Mandatory && line_start < pos {
+			rem := _trim_line_end(s[line_start:pos])
+			if len(rem) > 0 {
+				gui.node_open(ui, "wrap_line", {}, vis, rem, key = line_idx, loc = loc)
+				gui.node_close(ui)
+				line_idx += 1
+			}
+			line_start = pos
+			last_fit_end = pos
+		}
 	}
 }
