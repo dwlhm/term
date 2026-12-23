@@ -157,7 +157,7 @@ core_state_save :: proc(c: ^Core) {
 	path_buf: [256]u8
 	path, ok := rt.session_path(path_buf[:], c.dir, CORE_STATE_FILE)
 	if !ok do return
-	if c.state_buf == nil do c.state_buf = make([]u8, CORE_STATE_MAX) // once: the loop never frees its temp allocator
+	if c.state_buf == nil do c.state_buf = make([]u8, CORE_STATE_MAX) // once, reused by every save
 	if data, fits := core_state_encode(c, c.state_buf); fits do _write_atomic(path, data)
 }
 

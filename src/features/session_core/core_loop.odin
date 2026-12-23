@@ -15,6 +15,13 @@ CORE_MAX_POLL :: 8 + CORE_MAX_HOLDERS * 2 + CORE_MAX_VIEWERS + CORE_MAX_SESSIONS
 _core_step :: proc(c: ^Core) {
 	ipc.poll_set_wait(&c.set, _due_ns(c))
 	_ = ipc.poll_set_woken(&c.set) // a stop request: the run loop reads the flag
+	core_round(c)
+}
+
+// core_round serves what the wait found and what fell due. It ends with the
+// temp allocator empty: nothing put there in a round outlives it.
+core_round :: proc(c: ^Core) {
+	defer free_all(context.temp_allocator)
 	c.clock = core_clock_read()
 	core_viewer_events(c)
 	for &h, i in c.holders do if h.used do core_holder_events(c, i)
