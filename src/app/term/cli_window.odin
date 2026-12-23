@@ -26,32 +26,35 @@ import ctrl_feat "../../features/control"
 import rt "../../features/session_runtime"
 import cli "../cli"
 
-// app_cli_window runs `term <thing> …` (thing = app, view, group or tab).
-app_cli_window :: proc(thing: string, args: []string) -> int {
-	if thing == "tab" && len(args) > 0 && args[0] == "new" do return _show_session(thing, args)
+// app_cli_window runs `term <thing> …` (thing = app, view, group or tab);
+// peer is where `tab new`'s session lives ("" = this machine).
+app_cli_window :: proc(thing: string, args: []string, peer := "") -> int {
+	if thing == "tab" && len(args) > 0 && args[0] == "new" do return _show_session(thing, args, peer)
 	line := ctrl_feat.control_args_line(_prefixed(thing, args))
 	return _run(thing, line, print_body = true)
 }
 
-// app_cli_session runs `term <session> <verb> …`.
-app_cli_session :: proc(ref: string, args: []string) -> int {
+// app_cli_session runs `term <session> <verb> …`; peer is the linked
+// machine the session lives on ("" = this one).
+app_cli_session :: proc(ref: string, args: []string, peer := "") -> int {
 	if len(args) == 0 {
 		fmt.eprintfln("term: what should %s do? attach, focus, zoom, detach, close, swap or split (term --help)", ref)
 		return cli.EXIT_USAGE
 	}
 	if cli.is_help(args[0]) do return app_cli_help({"<session>"})
-	id, code := _session_ref(ref)
+	id, code := _session_ref(ref, peer)
 	if code != cli.EXIT_OK do return code
 	target := fmt.tprintf("%d", id) if id > 0 else "."
-	if args[0] == "split" do return _show_session("session", _prefixed(target, args))
+	if args[0] == "split" do return _show_session("session", _prefixed(target, args), peer)
 	words := args
 	if args[0] == "swap" && len(args) == 2 {
-		other, ocode := _session_ref(args[1])
+		other, ocode := _session_ref(args[1], peer)
 		if ocode != cli.EXIT_OK do return ocode
 		words = []string{"swap", fmt.tprintf("%d", other)}
 	}
 	print := args[0] == "attach"
-	rc := _run("session", ctrl_feat.control_args_line(_prefixed("session", _prefixed(target, words))), print_body = false)
+	head := []string{"session", target} if peer == "" else []string{"session", target, "--peer", peer}
+	rc := _run("session", ctrl_feat.control_args_line(_joined(head, words)), print_body = false)
 	if rc == cli.EXIT_OK && print && id > 0 do fmt.println(id)
 	return rc
 }
@@ -60,7 +63,7 @@ app_cli_session :: proc(ref: string, args: []string) -> int {
 // shows is --session's (resolved), else `-- cmd…` (or a shell) started now;
 // its id is printed.
 @(private = "file")
-_show_session :: proc(thing: string, args: []string) -> int {
+_show_session :: proc(thing: string, args: []string, peer: string) -> int {
 	cmd_at := -1
 	for a, i in args do if a == "--" { cmd_at = i; break }
 	opts := args[:cmd_at] if cmd_at >= 0 else args
@@ -72,9 +75,10 @@ _show_session :: proc(thing: string, args: []string) -> int {
 			continue
 		}
 		code: int
-		if sid, code = _session_ref(opts[i + 1]); code != cli.EXIT_OK do return code
+		if sid, code = _session_ref(opts[i + 1], peer); code != cli.EXIT_OK do return code
 		if sid == 0 {
-			fmt.eprintfln("term %s: --session . needs to run inside a term session", thing)
+			why := "names no session of a peer (it is this machine's)" if peer != "" else "needs to run inside a term session"
+			fmt.eprintfln("term %s: --session . %s", thing, why)
 			return cli.EXIT_USAGE
 		}
 		i += 1
@@ -104,22 +108,35 @@ _show_session :: proc(thing: string, args: []string) -> int {
 		sid = id
 	}
 	append(&words, "--session", fmt.tprintf("%d", sid))
+	if peer != "" {
+		if thing == "session" do inject_at(&words, 1, "--peer", peer) // session <s> --peer p split …
+		else do append(&words, "--peer", peer)
+	}
 	rc := _run(thing, ctrl_feat.control_args_line(_prefixed(thing, words[:])), print_body = false)
 	if rc == cli.EXIT_OK do fmt.println(sid)
 	else if cmd_at >= 0 || len(words) == len(opts) do fmt.eprintfln("term %s: session %d was started and keeps running (termctl %d kill ends it)", thing, sid, sid)
 	return rc
 }
 
-// _session_ref: a session's id from its id or name through the core; "." is
-// this shell's session ($TERM_SESSION_ID), or 0 (the focused pane's) outside
-// one.
+// _session_ref: a session's id from its id or name through the core (the
+// peer's, which app_cli_peer aimed this process at); "." is this shell's
+// session ($TERM_SESSION_ID), or 0 (the focused pane's) outside one or with a
+// peer (the shell's id is this machine's).
 @(private = "file")
-_session_ref :: proc(ref: string) -> (id: u32, code: int) {
+_session_ref :: proc(ref, peer: string) -> (id: u32, code: int) {
 	if ref == "." {
 		self_id, inside := cli.app_agent_self_id()
-		return self_id if inside else 0, cli.EXIT_OK
+		return self_id if inside && peer == "" else 0, cli.EXIT_OK
 	}
 	return cli.app_session_ref_cli(ref)
+}
+
+@(private = "file")
+_joined :: proc(a, b: []string) -> []string {
+	out := make([]string, len(a) + len(b), context.temp_allocator)
+	copy(out, a)
+	copy(out[len(a):], b)
+	return out
 }
 
 // _run checks line with the protocol's parser, sends it, prints the answer's

@@ -8,6 +8,7 @@ import "core:strings"
 
 import proto "../../../packages/session_wire"
 import ctrl_feat "../../features/control"
+import rt "../../features/session_runtime"
 import sess_feat "../../features/session"
 import client_feat "../../features/session_client"
 import mux_feat "../../features/multiplexer"
@@ -18,8 +19,8 @@ import chrome_render "../../../packages/composer/chrome_gpu"
 import hl "../../../packages/headless"
 
 @(private = "file")
-_control_prepare_pane :: proc(app: ^Term_App, session_id: u32, b: ^strings.Builder) -> (pane_id: u32, sess: ^sess_feat.Terminal_Session, ok: bool) {
-	if session_id > 0 do return _control_attach_session(app, session_id, b)
+_control_prepare_pane :: proc(app: ^Term_App, session_id: u32, peer: string, b: ^strings.Builder) -> (pane_id: u32, sess: ^sess_feat.Terminal_Session, ok: bool) {
+	if session_id > 0 do return _control_attach_session(app, session_id, peer, b)
 	new_p, spawn_ok := app_spawn_terminal_pane(app, 24, 80)
 	if !spawn_ok {
 		ctrl_feat.control_write_err(b, .Internal, "failed to spawn terminal pane")
@@ -30,9 +31,9 @@ _control_prepare_pane :: proc(app: ^Term_App, session_id: u32, b: ^strings.Build
 
 // control_op_pane_split splits target_pane (in tab tab_idx) and shows
 // session_id there, or a new shell (0); the answer is the tab's id.
-control_op_pane_split :: proc(app: ^Term_App, tab_idx: int, target_pane: u32, dir: ctrl_feat.Split_Dir, ratio: f32, session_id: u32, b: ^strings.Builder) -> bool {
+control_op_pane_split :: proc(app: ^Term_App, tab_idx: int, target_pane: u32, dir: ctrl_feat.Split_Dir, ratio: f32, session_id: u32, peer: string, b: ^strings.Builder) -> bool {
 	tab := &app.tabs_mgr.entries[tab_idx]
-	pane_id, sess, ok := _control_prepare_pane(app, session_id, b)
+	pane_id, sess, ok := _control_prepare_pane(app, session_id, peer, b)
 	if !ok do return false
 	target_leaf := chrome_splits.split_tree_find_leaf(tab.split_tree, target_pane)
 	if target_leaf == nil do target_leaf = tab.split_tree
@@ -129,20 +130,32 @@ control_detach_pane :: proc(app: ^Term_App, pane_id: u32) {
 	app_sync_layout_and_winsize(app, true)
 }
 
-_control_attach_session :: proc(app: ^Term_App, id: u32, b: ^strings.Builder) -> (pane_id: u32, sess: ^sess_feat.Terminal_Session, ok: bool) {
-	entry := sess_feat.session_registry_find(&app.session_reg, id)
-	if entry != nil && entry.state == .Exit {
+// _control_attach_session shows session id of peer ("" = this machine) in a
+// new pane; a peer's client is opened when none is.
+_control_attach_session :: proc(app: ^Term_App, id: u32, peer: string, b: ^strings.Builder) -> (pane_id: u32, sess: ^sess_feat.Terminal_Session, ok: bool) {
+	c := &app.clients.local
+	if peer != "" {
+		if problem := rt.peer_name_problem(peer); problem != "" {
+			ctrl_feat.control_write_err(b, .Bad_Request, problem)
+			return 0, nil, false
+		}
+		c = client_feat.client_set_open_peer(&app.clients, peer)
+		if c == nil {
+			ctrl_feat.control_write_err(b, .Not_Found, fmt.tprintf("no link to peer %s", peer))
+			return 0, nil, false
+		}
+	} else if entry := sess_feat.session_registry_find(&app.session_reg, id); entry != nil && entry.state == .Exit {
 		ctrl_feat.control_write_err(b, .Exited, "session has exited")
 		return 0, nil, false
 	}
 	size := proto.Size_Msg{cols = 80, rows = 24}
-	sess = client_feat.client_attach(&app.clients.local, {id = id, size = size})
+	sess = client_feat.client_attach(c, {id = id, size = size})
 	if sess == nil {
 		ctrl_feat.control_write_err(b, .Internal, "failed to attach session")
 		return 0, nil, false
 	}
 	hl.model_set_clipboard_sink(sess, _app_osc_52_sink, rawptr(&app.clipboard))
 	pane_id = mux_feat.multiplexer_add_terminal_pane(&app.mux, sess)
-	_ = sess_feat.session_registry_remove(&app.session_reg, id)
+	if peer == "" do _ = sess_feat.session_registry_remove(&app.session_reg, id) // the pill is this machine's
 	return pane_id, sess, true
 }

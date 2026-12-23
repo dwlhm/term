@@ -20,6 +20,7 @@ Cli_Options :: struct {
 	working_dir_override:  string, // -d, --working-directory: initial working directory
 	attach_window:         bool,
 	attach_session_id:     u32,
+	attach_peer:           string, // --attach-peer: the linked machine attach_session_id lives on
 	window_pos_set:        bool,
 	window_pos_x:          i32,
 	window_pos_y:          i32,
@@ -39,6 +40,7 @@ _print_help :: proc() {
 	fmt.println("  -d, --working-directory <dir> Initial working directory")
 	fmt.println("  -e <cmd>             Execute command in initial shell")
 	fmt.println("  --attach-window <id> Attach window to session")
+	fmt.println("  --attach-peer <name> ... of that linked machine (with --attach-window)")
 	fmt.println("  -p, --pos <x>,<y>    Window position")
 	fmt.println("  --blur               Enable macOS native background blur (frosted glass)")
 	fmt.println("  --no-blur            Disable background blur (opaque window)")
@@ -64,6 +66,8 @@ _parse_opt :: proc(opts: ^Cli_Options, args: []string, i: ^int) {
 		if val, ok := decimal.parse_u32(args[i^]); ok {
 			opts.attach_session_id = val
 		}
+	case arg == "--attach-peer" && has_value:
+		i^ += 1; opts.attach_peer = args[i^]
 	case (arg == "-p" || arg == "--pos") && has_value:
 		i^ += 1
 		if x, y, ok := _parse_pos(args[i^]); ok {

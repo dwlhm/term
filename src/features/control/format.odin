@@ -32,6 +32,7 @@ control_format_request :: proc(req: Control_Request, allocator := context.temp_a
 		if req.view_id > 0 do fmt.sbprintf(&b, " --view %d", req.view_id)
 		if len(req.group) > 0 { strings.write_string(&b, " --group "); _quoted(&b, req.group) }
 		if req.session_id > 0 do fmt.sbprintf(&b, " --session %d", req.session_id)
+		if len(req.peer) > 0 { strings.write_string(&b, " --peer "); _quoted(&b, req.peer) }
 	case .Tab_Close, .Tab_Detach, .Tab_Select, .Tab_Ungroup, .Tab_Rename, .Tab_Move:
 		strings.write_string(&b, "tab ")
 		_quoted(&b, req.tab)
@@ -39,6 +40,7 @@ control_format_request :: proc(req: Control_Request, allocator := context.temp_a
 	case .Session_Attach, .Session_Focus, .Session_Zoom, .Session_Detach, .Session_Close, .Session_Swap, .Session_Split:
 		if req.session_id > 0 do fmt.sbprintf(&b, "session %d", req.session_id)
 		else do strings.write_string(&b, "session .")
+		if len(req.peer) > 0 { strings.write_string(&b, " --peer "); _quoted(&b, req.peer) }
 		_session_action(&b, req)
 	}
 	return strings.to_string(b)

@@ -47,6 +47,7 @@ app_sessions_poll :: proc(app: ^Term_App) -> (dirty: bool) {
 			dirty = true
 		}
 	}
+	client_feat.client_set_close_idle_peers(&app.clients) // a peer's last pane closed: its link goes
 	if dirty {
 		app.layout.tab_bar_reveal_timer = 2.0
 		chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)

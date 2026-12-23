@@ -154,14 +154,16 @@ test_tear_off_keeps_the_moved_session :: proc(t: ^testing.T) {
 	defer _guard_app_free(app, &rel)
 	moved := app.clients.local.links[1].sess
 
-	testing.expect_value(t, app_hand_off_tab_session(app, 1), u32(11))
+	h1, _ := app_hand_off_tab_session(app, 1)
+	testing.expect_value(t, h1, u32(11))
 	testing.expect(t, len(rel.kept) == 1 && rel.kept[0] == moved, "handed over, still running")
 	testing.expect(t, app.mux.panes[1].session == nil, "no pointer to the released session")
 	app_request_close_tabs(app, 1)
 	testing.expect_value(t, len(app.tabs_mgr.entries), 1)
 	testing.expect_value(t, len(rel.killed), 0)
 
-	testing.expect_value(t, app_hand_off_tab_session(app, 0), u32(10))
+	h0, _ := app_hand_off_tab_session(app, 0)
+	testing.expect_value(t, h0, u32(10))
 	testing.expect(t, app.mux.panes[0].session != nil, "the last tab keeps showing it")
 	testing.expect_value(t, len(rel.kept), 1)
 }

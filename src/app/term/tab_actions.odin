@@ -4,6 +4,7 @@ package term
 // Part of Tier 3 Application Shell (src/app/term/*).
 
 import "core:fmt"
+import "core:strings"
 import keymap "../../../packages/keymap"
 import plat_win "../../platform/window"
 import chrome_render "../../../packages/composer/chrome_gpu"
@@ -66,39 +67,36 @@ _app_tab_duplicate :: proc(app: ^Term_App, tab_idx: int) {
 @(private = "file")
 _app_tab_move_to_new_window :: proc(app: ^Term_App, tab_idx: int) {
 	if app == nil || tab_idx < 0 || tab_idx >= len(app.tabs_mgr.entries) do return
-	if app_tab_shows_peer(app, tab_idx) do return // another window cannot reach it yet: the tab stays
-	sess_id := app_hand_off_tab_session(app, tab_idx)
-	if sess_id > 0 {
-		id_buf: [32]u8
-		id_str := fmt.bprintf(id_buf[:], "%d", sess_id)
-		rt.spawn_self({"--attach-window", id_str}, "")
-	} else {
-		rt.spawn_self({}, "")
-	}
+	sess_id, peer := app_hand_off_tab_session(app, tab_idx)
+	rt.spawn_self(app_attach_window_args(sess_id, peer), "")
 	if len(app.tabs_mgr.entries) > 1 do app_request_close_tabs(app, tab_idx)
 }
 
-// app_tab_shows_peer: the tab's active pane shows a peer's session.
-app_tab_shows_peer :: proc(app: ^Term_App, tab_idx: int) -> bool {
+// app_hand_off_tab_session: the id of the tab's active session and the peer
+// it lives on ("" = this machine), which a new window is about to show. With
+// other tabs left, this window lets go of it (it keeps running, never
+// killed); the last tab keeps showing it too. peer is a copy (temp).
+app_hand_off_tab_session :: proc(app: ^Term_App, tab_idx: int) -> (id: u32, peer: string) {
 	p := mux_feat.multiplexer_get_pane(&app.mux, app.tabs_mgr.entries[tab_idx].active_pane_id)
-	if p == nil || p.session == nil do return false
-	_, peer := client_feat.client_set_session(&app.clients, p.session)
-	return peer != ""
-}
-
-// app_hand_off_tab_session: the id of the tab's active session, which a new
-// window is about to show. With other tabs left, this window lets go of it
-// (it keeps running, never killed); the last tab keeps showing it too.
-app_hand_off_tab_session :: proc(app: ^Term_App, tab_idx: int) -> u32 {
-	p := mux_feat.multiplexer_get_pane(&app.mux, app.tabs_mgr.entries[tab_idx].active_pane_id)
-	if p == nil || p.session == nil do return 0
-	id, peer := client_feat.client_set_session(&app.clients, p.session)
-	if peer != "" do return 0 // callers keep a peer tab (app_tab_shows_peer)
+	if p == nil || p.session == nil do return 0, ""
+	from: string
+	id, from = client_feat.client_set_session(&app.clients, p.session)
+	peer = strings.clone(from, context.temp_allocator) // the peer's client may close once released
 	if id > 0 && len(app.tabs_mgr.entries) > 1 {
 		sess_feat.session_provider_release(&app.mux.provider, p.session, false)
 		p.session = nil
 	}
-	return id
+	return id, peer
+}
+
+// app_attach_window_args: the arguments of a new window showing session id of
+// peer (0 = a window with a new shell), plus extra ones.
+app_attach_window_args :: proc(id: u32, peer: string, extra: ..string) -> []string {
+	args := make([dynamic]string, context.temp_allocator)
+	if id > 0 do append(&args, "--attach-window", fmt.tprintf("%d", id))
+	if id > 0 && peer != "" do append(&args, "--attach-peer", peer)
+	append(&args, ..extra)
+	return args[:]
 }
 
 @(private = "file")

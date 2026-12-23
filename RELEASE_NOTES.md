@@ -46,8 +46,11 @@ here yet.
 
 ## Changes
 
-- Term.app holds one session client per origin, the base of showing a linked
-  peer's sessions in tabs (`term --peer`, coming).
+- **A linked machine's sessions in Term.app tabs:** `term --peer <name>
+  <session> attach` (also `tab new`, `split`; `$TERM_PEER`). The pane works like
+  a local one; a lost link marks it lost and it comes back by itself; closing
+  never ends the peer's program. Moving such a tab to a new window keeps it
+  (`--attach-window <id> --attach-peer <name>`).
 - Tab and group names with spaces work in `term` (quote them).
 
 ---

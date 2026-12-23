@@ -184,8 +184,7 @@ app_dock_tab_into_pane :: proc(app: ^Term_App, source_tab_idx: int, target_pane_
 
 app_tear_off_tab_to_new_window :: proc(app: ^Term_App, source_tab_idx: int, mx, my: f32) {
 	if app == nil || source_tab_idx < 0 || source_tab_idx >= len(app.tabs_mgr.entries) do return
-	if app_tab_shows_peer(app, source_tab_idx) do return // another window cannot reach it yet: the tab stays
-	sess_id := app_hand_off_tab_session(app, source_tab_idx)
+	sess_id, peer := app_hand_off_tab_session(app, source_tab_idx)
 
 	win_x, win_y: i32 = 0, 0
 	_ = sdl3.GetWindowPosition(app.window.handle, &win_x, &win_y)
@@ -194,13 +193,7 @@ app_tear_off_tab_to_new_window :: proc(app: ^Term_App, source_tab_idx: int, mx, 
 
 	pos_buf: [32]u8
 	pos_str := fmt.bprintf(pos_buf[:], "%d,%d", global_x, global_y)
-	if sess_id > 0 {
-		id_buf: [32]u8
-		id_str := fmt.bprintf(id_buf[:], "%d", sess_id)
-		rt.spawn_self({"--attach-window", id_str, "--pos", pos_str}, "")
-	} else {
-		rt.spawn_self({"--pos", pos_str}, "")
-	}
+	rt.spawn_self(app_attach_window_args(sess_id, peer, "--pos", pos_str), "")
 
 	if len(app.tabs_mgr.entries) > 1 do app_request_close_tabs(app, source_tab_idx)
 }

@@ -85,20 +85,20 @@ control_group_ref :: proc(app: ^Term_App, ref: string, b: ^strings.Builder) -> (
 	return g, true
 }
 
-// control_shown_pane: the pane showing local session id in this window (its
-// main screen), nil when none.
-control_shown_pane :: proc(app: ^Term_App, id: u32) -> ^mux_feat.Pane_Entry {
+// control_shown_pane: the pane showing session id of peer ("" = this
+// machine) in this window (its main screen), nil when none.
+control_shown_pane :: proc(app: ^Term_App, id: u32, peer := "") -> ^mux_feat.Pane_Entry {
 	for &p in app.mux.panes {
 		if p.session == nil || p.surface_id != 0 do continue
-		if sid, peer := client_feat.client_set_session(&app.clients, p.session); sid == id && peer == "" do return &p
+		if sid, from := client_feat.client_set_session(&app.clients, p.session); sid == id && from == peer do return &p
 	}
 	return nil
 }
 
 // control_session_pane: the pane of session id (0 = the focused pane) and its
 // tab; false (error written) when it is not shown in this window.
-control_session_pane :: proc(app: ^Term_App, id: u32, b: ^strings.Builder) -> (p: ^mux_feat.Pane_Entry, tab_idx: int, ok: bool) {
-	p = mux_feat.multiplexer_get_focused_pane(&app.mux) if id == 0 else control_shown_pane(app, id)
+control_session_pane :: proc(app: ^Term_App, id: u32, b: ^strings.Builder, peer := "") -> (p: ^mux_feat.Pane_Entry, tab_idx: int, ok: bool) {
+	p = mux_feat.multiplexer_get_focused_pane(&app.mux) if id == 0 else control_shown_pane(app, id, peer)
 	if p != nil && p.surface_id != 0 {
 		// A focused surface (OSC 8400) belongs to its session: act on the
 		// session's own pane, never on the program's surface.
@@ -107,7 +107,7 @@ control_session_pane :: proc(app: ^Term_App, id: u32, b: ^strings.Builder) -> (p
 		p = root
 	}
 	if p == nil {
-		msg := "no pane is focused" if id == 0 else fmt.tprintf("session %d is not shown in this window", id)
+		msg := "no pane is focused" if id == 0 else fmt.tprintf("session %d%s is not shown in this window", id, fmt.tprintf(" of peer %s", peer) if peer != "" else "")
 		ctrl_feat.control_write_err(b, .Not_Found, msg)
 		return nil, -1, false
 	}
@@ -137,9 +137,9 @@ control_op_session :: proc(app: ^Term_App, req: ctrl_feat.Control_Request, b: ^s
 			ctrl_feat.control_write_err(b, .Bad_Request, "attach needs a session id")
 			return false
 		}
-		if control_shown_pane(app, req.session_id) == nil do return control_op_tab_new(app, 0, req.session_id, "", b)
+		if control_shown_pane(app, req.session_id, req.peer) == nil do return control_op_tab_new(app, 0, req.session_id, "", b, req.peer)
 	}
-	p, tab_idx, ok := control_session_pane(app, req.session_id, b)
+	p, tab_idx, ok := control_session_pane(app, req.session_id, b, req.peer)
 	if !ok do return false
 	#partial switch req.verb {
 	case .Session_Attach, .Session_Focus:
@@ -157,18 +157,18 @@ control_op_session :: proc(app: ^Term_App, req: ctrl_feat.Control_Request, b: ^s
 		ctrl_feat.control_write_ok(b)
 		return true
 	case .Session_Swap:
-		other := control_shown_pane(app, req.other_id)
+		other := control_shown_pane(app, req.other_id, req.peer)
 		if other == nil {
-			ctrl_feat.control_write_err(b, .Not_Found, fmt.tprintf("session %d is not shown in this window", req.other_id))
+			ctrl_feat.control_write_err(b, .Not_Found, fmt.tprintf("session %d%s is not shown in this window", req.other_id, fmt.tprintf(" of peer %s", req.peer) if req.peer != "" else ""))
 			return false
 		}
 		return control_op_pane_swap(app, p.id, other.id, b)
 	case .Session_Split:
-		if req.other_id > 0 && control_shown_pane(app, req.other_id) != nil {
+		if req.other_id > 0 && control_shown_pane(app, req.other_id, req.peer) != nil {
 			ctrl_feat.control_write_err(b, .Bad_Request, fmt.tprintf("session %d is already shown: focus it instead", req.other_id))
 			return false
 		}
-		return control_op_pane_split(app, tab_idx, p.id, req.split_dir, req.ratio, req.other_id, b)
+		return control_op_pane_split(app, tab_idx, p.id, req.split_dir, req.ratio, req.other_id, req.peer, b)
 	}
 	ctrl_feat.control_write_ok(b)
 	fmt.sbprintf(b, "%d\n", app.tabs_mgr.entries[tab_idx].id)

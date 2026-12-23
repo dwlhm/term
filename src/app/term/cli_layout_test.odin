@@ -75,3 +75,22 @@ test_term_verbs_are_reserved_session_names :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, !cli.is_reserved_session_name("build"), "a plain name is free")
 }
+
+// --peer names where sessions live: for the window's own things it is
+// refused, never ignored.
+@(test)
+test_peer_is_refused_where_no_session_is_named :: proc(t: ^testing.T) {
+	cases := [?][]string{
+		{"term", "--peer", "box", "view", "ls"},
+		{"term", "--peer", "box", "group", "ls"},
+		{"term", "--peer", "box", "app", "reload"},
+		{"term", "--peer", "box", "tab", "1", "select"},
+		{"term", "--peer", "box", "client", "attach", "ssh:h", "1"},
+		{"term", "--peer", "box"},
+		{"term", "--peer", "box", "3"},
+	}
+	for argv in cases {
+		handled, code := app_run_control_cli(argv)
+		testing.expectf(t, handled && code == cli.EXIT_USAGE, "%v: want refused (2), got %v %d", argv, handled, code)
+	}
+}

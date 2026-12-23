@@ -85,7 +85,7 @@ _control_dispatch :: proc(app: ^Term_App, req: ctrl_feat.Control_Request, b: ^st
 		if req.verb == .Group_Close do return control_op_group_close(app, g.id, "", b)
 		return control_op_group_rename(app, g.id, "", req.name, b)
 	case .Tab_New:
-		return control_op_tab_new(app, req.view_id, req.session_id, req.group, b)
+		return control_op_tab_new(app, req.view_id, req.session_id, req.group, b, req.peer)
 	case .Tab_Close, .Tab_Detach, .Tab_Select, .Tab_Rename, .Tab_Move, .Tab_Ungroup:
 		return control_op_tab(app, req, b)
 	case .Session_Attach, .Session_Focus, .Session_Zoom, .Session_Detach, .Session_Close, .Session_Swap, .Session_Split:

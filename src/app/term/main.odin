@@ -275,7 +275,7 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	p_term: u32
 	ok: bool
 	if app.role == .Secondary && opts.attach_session_id > 0 {
-		p_term, ok = app_attach_session_pane(app, opts.attach_session_id, term_cols, term_rows)
+		p_term, ok = app_attach_session_pane(app, opts.attach_session_id, term_cols, term_rows, opts.attach_peer)
 	}
 	if !ok {
 		p_term, ok = app_spawn_terminal_pane(app, term_rows, term_cols)
@@ -490,23 +490,32 @@ app_run :: proc(app: ^Term_App) {
 	}
 }
 
-app_attach_session_pane :: proc(app: ^Term_App, id: u32, cols, rows: int) -> (u32, bool) {
+// app_attach_session_pane shows session id of peer ("" = this machine) in a
+// new pane.
+app_attach_session_pane :: proc(app: ^Term_App, id: u32, cols, rows: int, peer := "") -> (u32, bool) {
 	if app == nil || id == 0 do return 0, false
+	c := &app.clients.local
+	if peer != "" {
+		if c = client_feat.client_set_open_peer(&app.clients, peer); c == nil {
+			fmt.eprintfln("term: no link to peer %s", peer)
+			return 0, false
+		}
+	}
 	size := proto.Size_Msg{
 		cols   = u16(cols),
 		rows   = u16(rows),
 		xpixel = u16(f32(cols) * app.layout.metrics.cell_w),
 		ypixel = u16(f32(rows) * app.layout.metrics.cell_h),
 	}
-	sess := client_feat.client_attach(&app.clients.local, {id = id, size = size})
+	sess := client_feat.client_attach(c, {id = id, size = size})
 	if sess == nil do return 0, false
 	p_term := mux_feat.multiplexer_add_terminal_pane(&app.mux, sess)
 	if p_term == 0 {
-		client_feat.client_release(&app.clients.local, sess, false)
+		client_feat.client_release(c, sess, false)
 		return 0, false
 	}
 	app_bind_session_extensions(app, p_term)
-	_ = sess_feat.session_registry_remove(&app.session_reg, id)
+	if peer == "" do _ = sess_feat.session_registry_remove(&app.session_reg, id) // the pill is this machine's
 	damage.damage_mark_all(&sess.term.damage)
 	return p_term, true
 }

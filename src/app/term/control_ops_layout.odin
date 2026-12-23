@@ -104,7 +104,7 @@ control_op_view_ls :: proc(app: ^Term_App, tree, as_json: bool, b: ^strings.Buil
 // control_op_tab_new opens a tab with session_id, or a new shell (0); a
 // session already shown here is focused instead (one pane per session). The
 // answer is the tab's id.
-control_op_tab_new :: proc(app: ^Term_App, view_id, session_id: u32, group_ref: string, b: ^strings.Builder) -> bool {
+control_op_tab_new :: proc(app: ^Term_App, view_id, session_id: u32, group_ref: string, b: ^strings.Builder, peer := "") -> bool {
 	if !control_check_view(view_id, b) do return false
 	target_group: ^tabs_feat.Tab_Group
 	if len(group_ref) > 0 {
@@ -113,7 +113,7 @@ control_op_tab_new :: proc(app: ^Term_App, view_id, session_id: u32, group_ref: 
 		target_group = g
 	}
 	if session_id > 0 {
-		if shown := control_shown_pane(app, session_id); shown != nil {
+		if shown := control_shown_pane(app, session_id, peer); shown != nil {
 			if target_group != nil {
 				ctrl_feat.control_write_err(b, .Bad_Request, fmt.tprintf("session %d is already shown: move its tab with tab <t> move --group", session_id))
 				return false
@@ -129,7 +129,7 @@ control_op_tab_new :: proc(app: ^Term_App, view_id, session_id: u32, group_ref: 
 	}
 	pane_id: u32
 	if session_id > 0 {
-		p, _, attached := _control_attach_session(app, session_id, b)
+		p, _, attached := _control_attach_session(app, session_id, peer, b)
 		if !attached do return false
 		pane_id = p
 	} else {

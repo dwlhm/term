@@ -5,12 +5,14 @@ package feature_control
 //
 //   ping · app reload · view ls [--tree] [--json] · group ls [--json]
 //   group new [--name <q>]          group <ref> rename <q> | close
-//   tab new [--view <id>] [--group <ref>] [--session <id>]
+//   tab new [--view <id>] [--group <ref>] [--session <id>] [--peer <name>]
 //   tab <ref> close | detach | select | rename <q> | rename --auto
 //           | move --group <ref> | move <n> | ungroup
-//   session <id|.> attach | focus | zoom | detach | close | swap <id>
+//   session <id|.> [--peer <name>] attach | focus | zoom | detach | close | swap <id>
 //           | split [--dir h|v] [--ratio r] [--session <id>]
 //
+// --peer names the linked machine the request's sessions live on; tabs and
+// groups are always this window's.
 // A ref is an id, a title or name, or "."; a <q> or ref with spaces, quotes
 // or a leading '-', or one that reads as a keyword (new, ls), is written
 // quoted (control_format_request does it).
@@ -103,9 +105,11 @@ _tab :: proc(p: ^_Lexer, req: ^Control_Request) -> Control_Parse_Error {
 			case "--view":    req.view_id = _parse_id(_arg(p) or_return) or_return
 			case "--group":   req.group = _arg(p) or_return
 			case "--session": req.session_id = _parse_id(_arg(p) or_return) or_return
+			case "--peer":    req.peer = _arg(p) or_return
 			case:             return .Extra_Args
 			}
 		}
+		if len(req.peer) > 0 && req.session_id == 0 do return .Missing_Arg // a peer names where --session lives
 		return .None
 	}
 	req.tab = ref
@@ -142,6 +146,10 @@ _tab :: proc(p: ^_Lexer, req: ^Control_Request) -> Control_Parse_Error {
 _session :: proc(p: ^_Lexer, req: ^Control_Request) -> Control_Parse_Error {
 	ref := _arg(p) or_return
 	if ref != "." do req.session_id = _parse_id(ref) or_return
+	if _flag_next(p) {
+		if (_keyword(p) or_return) != "--peer" do return .Extra_Args
+		req.peer = _arg(p) or_return
+	}
 	switch _keyword(p) or_return {
 	case "attach": req.verb = .Session_Attach
 	case "focus":  req.verb = .Session_Focus

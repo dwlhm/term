@@ -9,7 +9,7 @@ contract is in [`docs/internal/CLI_SURFACE.md`](../internal/CLI_SURFACE.md).
 
 ```text
 term [options]                                    open a window (or focus the running one)
-term <session> <action> …                         a session's pane
+term [--peer <name>] <session> <action> …         a session's pane
 term tab | group | view | app …                   tabs, groups, the window
 ```
 
@@ -32,6 +32,33 @@ The pattern is the same as `termctl`'s: **thing, target, action**.
 - A tab titled `new`, a group named `new` or `ls`, and a session named like a
   command below (`tab`, `group`, `view`, `app`, `help`, …) are reached by
   their id. New sessions cannot take those names (`termctl new --name`).
+
+---
+
+## A linked machine's sessions: `--peer`
+
+`--peer <name>` (or `$TERM_PEER`), before the session, works as in `termctl`:
+the session is looked up, and `-- cmd…` runs, on that linked machine
+([remote peers](../guides/remote-peers.md)). Its pane is a tab of this
+window like any other; `term view ls` names its peer.
+
+```bash
+term --peer box 3 attach                  # session 3 of box, in a tab here
+term --peer box tab new -- htop           # runs on box, shown here
+term --peer box 3 split --session 4       # beside it, another of box's
+```
+
+- It only names where sessions live: `term --peer box view ls` (or `tab <t>
+  select`, `group …`, `app …`) is refused, since tabs and groups are this
+  window's. `.` with `--peer` is the focused pane.
+- Closing or quitting never ends a peer's program: its pane is only let go.
+- When the link ends (detach, SSH drops), the pane stays and `term view ls`
+  marks it lost (`"lost": true`); it comes back by itself when the link
+  returns. The window does not mark it yet, and what is typed into it while
+  lost is dropped.
+- No link to that peer: exit 2, as in `termctl`; exit 1 ("no link to peer")
+  while the window's own link to it is still lost.
+- `swap` and `split --session` take both sessions from one machine.
 
 ---
 

@@ -47,6 +47,7 @@ Control_Request :: struct {
 	group:       string, // group <ref>, or --group <ref>
 	session_id:  u32,    // session <id> (0 = ".", the focused pane's), or tab new --session
 	other_id:    u32,    // swap's second session, split's --session (0 = a new shell)
+	peer:        string, // the linked machine those sessions live on ("" = this one)
 	split_dir:   Split_Dir,
 	ratio:       f32,    // split (0 = even)
 	name:        string, // rename's new name, group new --name
