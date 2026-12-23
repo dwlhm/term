@@ -47,6 +47,13 @@ _control_answer :: proc(app: ^Term_App, req: plat_ipc.Request) -> (dirty: bool) 
 		ctrl_feat.control_write_err(&b, .Bad_Request, ctrl_feat.control_parse_error_message(perr))
 	} else {
 		dirty = _control_dispatch(app, parsed, &b)
+		// The CLI is the window's helper: what changes the window brings it
+		// to the front; reading it (and reloading the config) does not.
+		#partial switch parsed.verb {
+		case .Ping, .View_Ls, .Group_Ls, .App_Reload:
+		case:
+			if strings.has_prefix(strings.to_string(b), "ok") do app_show_window(app)
+		}
 	}
 	text := strings.to_string(b)
 	plat_ipc.reply(&app.control, req, transmute([]u8)text)
@@ -55,59 +62,36 @@ _control_answer :: proc(app: ^Term_App, req: plat_ipc.Request) -> (dirty: bool) 
 
 @(private = "file")
 _control_dispatch :: proc(app: ^Term_App, req: ctrl_feat.Control_Request, b: ^strings.Builder) -> (dirty: bool) {
-	#partial switch req.verb {
+	switch req.verb {
 	case .Ping:
 		ctrl_feat.control_write_ok(b)
 		fmt.sbprintf(b, "term %s\n", VERSION)
+	case .App_Reload:
+		if !app_reload_config(app) {
+			ctrl_feat.control_write_err(b, .Bad_Request, "config.json5 did not load; the old config stays")
+			return false
+		}
+		ctrl_feat.control_write_ok(b)
+		return true
 	case .View_Ls:
-		dirty = control_op_view_ls(app, req.tree, b)
-	case .Group_New, .Group_Ls, .Group_Rename, .Group_Close:
-		return _control_dispatch_group(app, req, b)
-	case .Tab_New, .Tab_Close, .Tab_Rename, .Tab_Move:
-		return _control_dispatch_tab(app, req, b)
-	case .Pane_Split, .Pane_Close, .Pane_Swap:
-		return _control_dispatch_pane(app, req, b)
+		return control_op_view_ls(app, req.tree, req.json, b)
+	case .Group_New:
+		return control_op_group_new(app, req.name, req.view_id, b)
+	case .Group_Ls:
+		return control_op_group_ls(app, req.json, b)
+	case .Group_Rename, .Group_Close:
+		g, found := control_group_ref(app, req.group, b)
+		if !found do return false
+		if req.verb == .Group_Close do return control_op_group_close(app, g.id, "", b)
+		return control_op_group_rename(app, g.id, "", req.name, b)
+	case .Tab_New:
+		return control_op_tab_new(app, req.view_id, req.session_id, req.group, b)
+	case .Tab_Close, .Tab_Detach, .Tab_Select, .Tab_Rename, .Tab_Move, .Tab_Ungroup:
+		return control_op_tab(app, req, b)
+	case .Session_Attach, .Session_Focus, .Session_Zoom, .Session_Detach, .Session_Close, .Session_Swap, .Session_Split:
+		return control_op_session(app, req, b)
 	}
 	return dirty
-}
-
-@(private = "file")
-_control_dispatch_group :: proc(app: ^Term_App, req: ctrl_feat.Control_Request, b: ^strings.Builder) -> bool {
-	#partial switch req.verb {
-	case .Group_New:    return control_op_group_new(app, req.name, req.view_id, b)
-	case .Group_Ls:     return control_op_group_ls(app, req.json, b)
-	case .Group_Rename: return control_op_group_rename(app, req.group_id, req.group_name, req.name, b)
-	case .Group_Close:  return control_op_group_close(app, req.group_id, req.group_name, b)
-	}
-	return false
-}
-
-@(private = "file")
-_control_dispatch_tab :: proc(app: ^Term_App, req: ctrl_feat.Control_Request, b: ^strings.Builder) -> bool {
-	#partial switch req.verb {
-	case .Tab_New:
-		return control_op_tab_new(app, req.view_id, req.session_id, req.group_id, req.group_name, b)
-	case .Tab_Close:  return control_op_tab_close(app, req.tab_id, b)
-	case .Tab_Rename: return control_op_tab_rename(app, req.tab_id, req.name, req.auto_rename, b)
-	case .Tab_Move:
-		if req.ungroup {
-			return control_op_tab_ungroup(app, req.tab_id, b)
-		} else if req.group_id > 0 || len(req.group_name) > 0 {
-			return control_op_tab_move_group(app, req.tab_id, req.group_id, req.group_name, b)
-		}
-		return control_op_tab_move(app, req.tab_id, req.index, b)
-	}
-	return false
-}
-
-@(private = "file")
-_control_dispatch_pane :: proc(app: ^Term_App, req: ctrl_feat.Control_Request, b: ^strings.Builder) -> bool {
-	#partial switch req.verb {
-	case .Pane_Split: return control_op_pane_split(app, req.tab_id, req.split_dir, req.ratio, req.session_id, b)
-	case .Pane_Close: return control_op_pane_close(app, req.pane_id, b)
-	case .Pane_Swap:  return control_op_pane_swap(app, req.pane_id, req.target_pane, b)
-	}
-	return false
 }
 
 app_control_stop :: proc(app: ^Term_App) {

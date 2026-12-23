@@ -102,7 +102,7 @@ test_A_I1_session_created_first_and_retained_on_unreachable_app :: proc(t: ^test
 	defer app_launcher = old_launcher
 	app_launcher = proc(_: string) -> bool { return false }
 
-	code := app_cli_tab([]string{"new", "--", "sleep", "10"})
+	code := app_cli_window("tab", []string{"new", "--", "sleep", "10"})
 	testing.expect_value(t, code, 2)
 	testing.expect_value(t, cm.created_id, 77)
 	testing.expect_value(t, cm.killed_id, 0)

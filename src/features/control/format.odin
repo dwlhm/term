@@ -1,97 +1,125 @@
 package feature_control
 
 // Text formatter for Control_Request: the line control_parse_request reads.
+// The term CLI and the program kernel build their lines here, never by hand.
 
 import "core:fmt"
 import "core:strings"
 
-control_format_request :: proc(req: Control_Request, buf: []u8) -> string {
-	#partial switch req.verb {
-	case .Ping: return fmt.bprintf(buf, "ping")
+control_format_request :: proc(req: Control_Request, allocator := context.temp_allocator) -> string {
+	b := strings.builder_make(allocator)
+	switch req.verb {
+	case .Ping:       strings.write_string(&b, "ping")
+	case .App_Reload: strings.write_string(&b, "app reload")
 	case .View_Ls:
-		if req.tree do return fmt.bprintf(buf, "view ls --tree")
-		return fmt.bprintf(buf, "view ls")
-	case .Group_New:    return _fmt_group_new(req, buf)
+		strings.write_string(&b, "view ls")
+		if req.tree do strings.write_string(&b, " --tree")
+		if req.json do strings.write_string(&b, " --json")
+	case .Group_New:
+		strings.write_string(&b, "group new")
+		if len(req.name) > 0 { strings.write_string(&b, " --name "); _quoted(&b, req.name) }
+		if req.view_id > 0 do fmt.sbprintf(&b, " --view %d", req.view_id)
 	case .Group_Ls:
-		if req.json do return fmt.bprintf(buf, "group ls --json")
-		return fmt.bprintf(buf, "group ls")
-	case .Group_Rename: return _fmt_group_rename(req, buf)
-	case .Group_Close:  return _fmt_group_close(req, buf)
-	case .Tab_New:      return _fmt_tab_new(req, buf)
-	case .Tab_Close:
-		if req.tab_id > 0 do return fmt.bprintf(buf, "tab close %d", req.tab_id)
-		return fmt.bprintf(buf, "tab close")
-	case .Tab_Rename:   return _fmt_tab_rename(req, buf)
+		strings.write_string(&b, "group ls")
+		if req.json do strings.write_string(&b, " --json")
+	case .Group_Rename, .Group_Close:
+		strings.write_string(&b, "group ")
+		_quoted(&b, req.group)
+		if req.verb == .Group_Close do strings.write_string(&b, " close")
+		else { strings.write_string(&b, " rename "); _quoted(&b, req.name) }
+	case .Tab_New:
+		strings.write_string(&b, "tab new")
+		if req.view_id > 0 do fmt.sbprintf(&b, " --view %d", req.view_id)
+		if len(req.group) > 0 { strings.write_string(&b, " --group "); _quoted(&b, req.group) }
+		if req.session_id > 0 do fmt.sbprintf(&b, " --session %d", req.session_id)
+	case .Tab_Close, .Tab_Detach, .Tab_Select, .Tab_Ungroup, .Tab_Rename, .Tab_Move:
+		strings.write_string(&b, "tab ")
+		_quoted(&b, req.tab)
+		_tab_action(&b, req)
+	case .Session_Attach, .Session_Focus, .Session_Zoom, .Session_Detach, .Session_Close, .Session_Swap, .Session_Split:
+		if req.session_id > 0 do fmt.sbprintf(&b, "session %d", req.session_id)
+		else do strings.write_string(&b, "session .")
+		_session_action(&b, req)
+	}
+	return strings.to_string(b)
+}
+
+@(private = "file")
+_tab_action :: proc(b: ^strings.Builder, req: Control_Request) {
+	#partial switch req.verb {
+	case .Tab_Close:   strings.write_string(b, " close")
+	case .Tab_Detach:  strings.write_string(b, " detach")
+	case .Tab_Select:  strings.write_string(b, " select")
+	case .Tab_Ungroup: strings.write_string(b, " ungroup")
+	case .Tab_Rename:
+		if req.auto_rename do strings.write_string(b, " rename --auto")
+		else { strings.write_string(b, " rename "); _quoted(b, req.name) }
 	case .Tab_Move:
-		if req.ungroup do return fmt.bprintf(buf, "tab move %d --ungroup", req.tab_id)
-		if req.group_id > 0 do return fmt.bprintf(buf, "tab move %d --group %d", req.tab_id, req.group_id)
-		if len(req.group_name) > 0 do return fmt.bprintf(buf, "tab move %d --group %s", req.tab_id, req.group_name)
-		return fmt.bprintf(buf, "tab move %d %d", req.tab_id, req.index)
-	case .Pane_Split:   return _fmt_pane_split(req, buf)
-	case .Pane_Close:
-		if req.pane_id > 0 do return fmt.bprintf(buf, "pane close %d", req.pane_id)
-		return fmt.bprintf(buf, "pane close")
-	case .Pane_Swap:    return fmt.bprintf(buf, "pane swap %d %d", req.pane_id, req.target_pane)
+		if len(req.group) > 0 { strings.write_string(b, " move --group "); _quoted(b, req.group) }
+		else do fmt.sbprintf(b, " move %d", req.index)
 	}
-	return ""
 }
 
 @(private = "file")
-_fmt_group_new :: proc(req: Control_Request, buf: []u8) -> string {
-	b := strings.builder_make(context.temp_allocator)
-	strings.write_string(&b, "group new")
-	if len(req.name) > 0 do fmt.sbprintf(&b, " --name %s", req.name)
-	if req.view_id > 0 do fmt.sbprintf(&b, " --view %d", req.view_id)
-	s := strings.to_string(b)
-	copy(buf, s)
-	return string(buf[:len(s)])
-}
-
-@(private = "file")
-_fmt_group_rename :: proc(req: Control_Request, buf: []u8) -> string {
-	target := req.group_name if len(req.group_name) > 0 else fmt.tprintf("%d", req.group_id)
-	return fmt.bprintf(buf, "group rename %s %s", target, req.name)
-}
-
-@(private = "file")
-_fmt_group_close :: proc(req: Control_Request, buf: []u8) -> string {
-	target := req.group_name if len(req.group_name) > 0 else fmt.tprintf("%d", req.group_id)
-	return fmt.bprintf(buf, "group close %s", target)
-}
-
-@(private = "file")
-_fmt_tab_new :: proc(req: Control_Request, buf: []u8) -> string {
-	b := strings.builder_make(context.temp_allocator)
-	strings.write_string(&b, "tab new")
-	if req.view_id > 0 do fmt.sbprintf(&b, " --view %d", req.view_id)
-	if req.group_id > 0 do fmt.sbprintf(&b, " --group %d", req.group_id)
-	else if len(req.group_name) > 0 do fmt.sbprintf(&b, " --group %s", req.group_name)
-	if req.session_id > 0 do fmt.sbprintf(&b, " --session %d", req.session_id)
-	s := strings.to_string(b)
-	copy(buf, s)
-	return string(buf[:len(s)])
-}
-
-@(private = "file")
-_fmt_tab_rename :: proc(req: Control_Request, buf: []u8) -> string {
-	if req.tab_id > 0 {
-		if req.auto_rename do return fmt.bprintf(buf, "tab rename %d --auto", req.tab_id)
-		return fmt.bprintf(buf, "tab rename %d %s", req.tab_id, req.name)
+_session_action :: proc(b: ^strings.Builder, req: Control_Request) {
+	#partial switch req.verb {
+	case .Session_Attach: strings.write_string(b, " attach")
+	case .Session_Focus:  strings.write_string(b, " focus")
+	case .Session_Zoom:   strings.write_string(b, " zoom")
+	case .Session_Detach: strings.write_string(b, " detach")
+	case .Session_Close:  strings.write_string(b, " close")
+	case .Session_Swap:   fmt.sbprintf(b, " swap %d", req.other_id)
+	case .Session_Split:
+		strings.write_string(b, " split --dir ")
+		strings.write_string(b, "h" if req.split_dir == .Horizontal else "v")
+		if req.ratio > 0 do fmt.sbprintf(b, " --ratio %v", req.ratio)
+		if req.other_id > 0 do fmt.sbprintf(b, " --session %d", req.other_id)
 	}
-	if req.auto_rename do return fmt.bprintf(buf, "tab rename --auto")
-	return fmt.bprintf(buf, "tab rename %s", req.name)
 }
 
+// _quoted writes s as one token: as is when it is a plain word, else in
+// quotes with \" and \\ (spaces, quotes, a leading '-', empty, or a keyword
+// that a ref position reads: new, ls). A control character becomes a space:
+// the line is the request's frame.
 @(private = "file")
-_fmt_pane_split :: proc(req: Control_Request, buf: []u8) -> string {
-	b := strings.builder_make(context.temp_allocator)
-	strings.write_string(&b, "pane split")
-	if req.tab_id > 0 do fmt.sbprintf(&b, " --tab %d", req.tab_id)
-	dir := "h" if req.split_dir == .Horizontal else "v"
-	fmt.sbprintf(&b, " --dir %s", dir)
-	if req.ratio > 0.0 && req.ratio != 0.5 do fmt.sbprintf(&b, " --ratio %.2f", req.ratio)
-	if req.session_id > 0 do fmt.sbprintf(&b, " --session %d", req.session_id)
-	s := strings.to_string(b)
-	copy(buf, s)
-	return string(buf[:len(s)])
+_quoted :: proc(b: ^strings.Builder, s: string) {
+	plain := len(s) > 0 && s[0] != '-' && s[0] != '"' && s != "new" && s != "ls"
+	for c in transmute([]u8)s do if c == ' ' || c == '"' || c == '\\' || c < 0x20 do plain = false
+	if plain {
+		strings.write_string(b, s)
+		return
+	}
+	strings.write_byte(b, '"')
+	for c in transmute([]u8)s {
+		if c < 0x20 { strings.write_byte(b, ' '); continue } // a line is one request: no newline inside
+		if c == '"' || c == '\\' do strings.write_byte(b, '\\')
+		strings.write_byte(b, c)
+	}
+	strings.write_byte(b, '"')
+}
+
+// control_args_line joins CLI arguments into one protocol line: each is
+// written as is, quoted only when the lexer needs it (spaces, quotes,
+// backslashes, empty, controls), so `term tab "my tab" rename x` reads as
+// the CLI typed it. Unlike control_format_request it leaves keywords and
+// options bare: they are the CLI's own words.
+control_args_line :: proc(args: []string, allocator := context.temp_allocator) -> string {
+	b := strings.builder_make(allocator)
+	for a, i in args {
+		if i > 0 do strings.write_byte(&b, ' ')
+		needs := len(a) == 0 || a[0] == '"'
+		for c in transmute([]u8)a do if c == ' ' || c == '"' || c == '\\' || c < 0x20 do needs = true
+		if !needs {
+			strings.write_string(&b, a)
+			continue
+		}
+		strings.write_byte(&b, '"')
+		for c in transmute([]u8)a {
+			if c < 0x20 { strings.write_byte(&b, ' '); continue }
+			if c == '"' || c == '\\' do strings.write_byte(&b, '\\')
+			strings.write_byte(&b, c)
+		}
+		strings.write_byte(&b, '"')
+	}
+	return strings.to_string(b)
 }

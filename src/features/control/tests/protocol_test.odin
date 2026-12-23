@@ -11,39 +11,33 @@ test_parse_valid :: proc(t: ^testing.T) {
 		verb: control.Control_Verb,
 	}{
 		{"ping", .Ping},
+		{"app reload", .App_Reload},
 		{"view ls", .View_Ls},
-		{"view ls --tree", .View_Ls},
+		{"view ls --tree --json", .View_Ls},
 		{"group new", .Group_New},
-		{"group new --name project", .Group_New},
 		{"group new --name project --view 2", .Group_New},
-		{"group ls", .Group_Ls},
 		{"group ls --json", .Group_Ls},
-		{"group rename 1 newname", .Group_Rename},
-		{"group rename old newname", .Group_Rename},
-		{"group close 1", .Group_Close},
-		{"group close mygroup", .Group_Close},
+		{"group 1 rename newname", .Group_Rename},
+		{"group old rename newname", .Group_Rename},
+		{"group . close", .Group_Close},
 		{"tab new", .Tab_New},
-		{"tab new --view 2", .Tab_New},
-		{"tab new --session 42", .Tab_New},
-		{"tab new --group 3", .Tab_New},
-		{"tab new --group proj --session 42", .Tab_New},
-		{"tab new --view 1 --session 42", .Tab_New},
-		{"tab close", .Tab_Close},
-		{"tab close 5", .Tab_Close},
-		{"tab rename MyTab", .Tab_Rename},
-		{"tab rename 3 MyTab", .Tab_Rename},
-		{"tab rename --auto", .Tab_Rename},
-		{"tab rename 3 --auto", .Tab_Rename},
-		{"tab move 3 1", .Tab_Move},
-		{"tab move 3 --group 2", .Tab_Move},
-		{"tab move 3 --group mygroup", .Tab_Move},
-		{"tab move 3 --ungroup", .Tab_Move},
-		{"pane split", .Pane_Split},
-		{"pane split --dir v", .Pane_Split},
-		{"pane split --dir h --tab 2 --ratio 0.3 --session 99", .Pane_Split},
-		{"pane close", .Pane_Close},
-		{"pane close 8", .Pane_Close},
-		{"pane swap 1 2", .Pane_Swap},
+		{"tab new --view 1 --group proj --session 42", .Tab_New},
+		{"tab 5 close", .Tab_Close},
+		{"tab . detach", .Tab_Detach},
+		{"tab \"my tab\" select", .Tab_Select},
+		{"tab 3 rename MyTab", .Tab_Rename},
+		{"tab . rename --auto", .Tab_Rename},
+		{"tab 3 move 1", .Tab_Move},
+		{"tab 3 move --group mygroup", .Tab_Move},
+		{"tab 3 ungroup", .Tab_Ungroup},
+		{"session 7 attach", .Session_Attach},
+		{"session . focus", .Session_Focus},
+		{"session 7 zoom", .Session_Zoom},
+		{"session 7 detach", .Session_Detach},
+		{"session 7 close", .Session_Close},
+		{"session 7 swap 9", .Session_Swap},
+		{"session . split", .Session_Split},
+		{"session 7 split --dir v --ratio 0.3 --session 99", .Session_Split},
 	}
 	for c in cases {
 		req, err := control.control_parse_request(c.line)
@@ -63,31 +57,46 @@ test_parse_errors :: proc(t: ^testing.T) {
 		{"foo", .Unknown_Verb},
 		{"ls", .Unknown_Verb},
 		{"kill 1", .Unknown_Verb},
-		{"show", .Unknown_Verb},
 		{"quit", .Unknown_Verb},
 		{"attach 1", .Unknown_Verb},
-		{"group bogus", .Unknown_Verb},
+		{"\"tab\" 1 close", .Unknown_Verb},
+		{"app", .Missing_Arg},
+		{"app quit", .Unknown_Verb},
+		{"view ls --bogus", .Extra_Args},
+		{"group", .Missing_Arg},
 		{"group new --name", .Missing_Arg},
 		{"group new --view x", .Bad_Id},
 		{"group ls extra", .Extra_Args},
-		{"group rename", .Missing_Arg},
-		{"group rename 1", .Missing_Arg},
-		{"group close", .Missing_Arg},
-		{"view ls --bogus", .Extra_Args},
-		{"tab new --view", .Missing_Arg},
-		{"tab new --view x", .Bad_Id},
+		{"group 1", .Missing_Arg},
+		{"group 1 rename", .Missing_Arg},
+		{"group 1 bogus", .Unknown_Verb},
 		{"tab new --session 0", .Bad_Id},
-		{"tab close 1 extra", .Extra_Args},
-		{"tab rename", .Missing_Arg},
-		{"tab move", .Missing_Arg},
-		{"tab move 1", .Missing_Arg},
-		{"tab move 1 x", .Bad_Arg},
-		{"pane split --dir", .Missing_Direction},
-		{"pane split --dir bogus", .Bad_Direction},
-		{"pane split --ratio 1.5", .Bad_Arg},
-		{"pane close x", .Bad_Id},
-		{"pane swap 1", .Missing_Arg},
-		{"pane swap 1 0", .Bad_Id},
+		{"tab new --view", .Missing_Arg},
+		{"tab 1 close extra", .Extra_Args},
+		{"tab 1 rename", .Missing_Arg},
+		{"tab 1 move", .Missing_Arg},
+		{"tab 1 move x", .Bad_Arg},
+		{"tab 1 move \"2\"", .Bad_Arg},
+		{"tab 1 \"close\"", .Unknown_Verb},
+		{"session", .Missing_Arg},
+		{"session x focus", .Bad_Id},
+		{"session 0 focus", .Bad_Id},
+		{"session 7", .Missing_Arg},
+		{"session 7 kill", .Unknown_Verb},
+		{"session 7 swap", .Missing_Arg},
+		{"session 7 swap 0", .Bad_Id},
+		{"session 7 split --dir", .Missing_Arg},
+		{"session 7 split --dir bogus", .Bad_Direction},
+		{"session 7 split --ratio 1.5", .Bad_Arg},
+		{"tab \"open", .Bad_Quote},
+		{"tab \"a\"b close", .Bad_Quote},
+		{"tab \"a\\x\" close", .Bad_Quote},
+		{"pane split", .Unknown_Verb},
+		{"tab close", .Missing_Arg},
+		{"tab 1 rename --aut", .Bad_Arg},
+		{"tab 1 rename -x", .Bad_Arg},
+		{"group 1 rename --x", .Bad_Arg},
+		{"group new --name --x", .Bad_Arg},
 	}
 	for c in cases {
 		_, err := control.control_parse_request(c.line)
@@ -95,47 +104,52 @@ test_parse_errors :: proc(t: ^testing.T) {
 	}
 }
 
+// What the formatter writes reads back as the same request, names with
+// spaces, quotes, a leading '-' or a keyword's spelling included.
 @test
 test_format_roundtrip :: proc(t: ^testing.T) {
 	reqs := []control.Control_Request{
 		{verb = .Ping},
-		{verb = .View_Ls, tree = false},
-		{verb = .View_Ls, tree = true},
-		{verb = .Group_New, name = "myproj", view_id = 1},
-		{verb = .Group_Ls, json = false},
+		{verb = .App_Reload},
+		{verb = .View_Ls, tree = true, json = true},
+		{verb = .Group_New, name = "my proj", view_id = 1},
 		{verb = .Group_Ls, json = true},
-		{verb = .Group_Rename, group_id = 3, name = "newname"},
-		{verb = .Group_Close, group_id = 3},
-		{verb = .Tab_New, view_id = 1, session_id = 42},
-		{verb = .Tab_New, group_id = 2, session_id = 10},
-		{verb = .Tab_Close, tab_id = 5},
-		{verb = .Tab_Close, tab_id = 0},
-		{verb = .Tab_Rename, tab_id = 3, name = "Custom"},
-		{verb = .Tab_Rename, tab_id = 3, auto_rename = true},
-		{verb = .Tab_Rename, name = "Active"},
-		{verb = .Tab_Rename, auto_rename = true},
-		{verb = .Tab_Move, tab_id = 2, index = 1},
-		{verb = .Tab_Move, tab_id = 2, group_id = 5},
-		{verb = .Tab_Move, tab_id = 2, ungroup = true},
-		{verb = .Pane_Split, tab_id = 1, split_dir = .Vertical, ratio = 0.3, session_id = 10},
-		{verb = .Pane_Close, pane_id = 4},
-		{verb = .Pane_Close, pane_id = 0},
-		{verb = .Pane_Swap, pane_id = 2, target_pane = 5},
+		{verb = .Group_Rename, group = "3", name = "new name"},
+		{verb = .Group_Close, group = "ls"},
+		{verb = .Tab_New, view_id = 1, group = "a \"b\"", session_id = 42},
+		{verb = .Tab_Close, tab = "."},
+		{verb = .Tab_Detach, tab = "5"},
+		{verb = .Tab_Select, tab = "new"},
+		{verb = .Tab_Rename, tab = "3", name = "--auto"},
+		{verb = .Tab_Rename, tab = "3", auto_rename = true},
+		{verb = .Tab_Rename, tab = "c:\\x", name = "-dash"},
+		{verb = .Tab_Move, tab = "2", index = 1},
+		{verb = .Tab_Move, tab = "2", group = "proj"},
+		{verb = .Tab_Ungroup, tab = "2"},
+		{verb = .Session_Attach, session_id = 7},
+		{verb = .Session_Focus},
+		{verb = .Session_Swap, session_id = 7, other_id = 9},
+		{verb = .Session_Split, session_id = 7, split_dir = .Vertical, ratio = 0.25, other_id = 10},
+		{verb = .Session_Split, split_dir = .Horizontal},
 	}
-	buf: [128]u8
 	for r in reqs {
-		line := control.control_format_request(r, buf[:])
-		parsed, err := control.control_parse_request(line)
+		line := control.control_format_request(r)
+		back, err := control.control_parse_request(line)
 		testing.expectf(t, err == .None, "roundtrip parse failed for %q: %v", line, err)
-		testing.expectf(t, parsed.verb == r.verb, "%q: verb mismatch %v vs %v", line, parsed.verb, r.verb)
+		testing.expectf(t, back == r, "%q: read back %v, wrote %v", line, back, r)
 	}
+	// A control character in a name becomes a space: the line stays one request.
+	line := control.control_format_request({verb = .Tab_Rename, tab = "1", name = "a\nb"})
+	testing.expect(t, !strings.contains(line, "\n"), "no newline inside a request")
+	back, err := control.control_parse_request(line)
+	testing.expect(t, err == .None && back.name == "a b", "the newline became a space")
 }
 
 // ctl.sock is strictly local and owner-only (docs/SPEC.md §1.5): no line may
 // assert another principal, so an as= prefix is no verb.
 @test
 test_principal_prefix_is_refused :: proc(t: ^testing.T) {
-	for line in ([]string{"as=g ping", "as=laptop-b group ls", "as=g tab close 1"}) {
+	for line in ([]string{"as=g ping", "as=laptop-b group ls", "as=g tab 1 close"}) {
 		_, err := control.control_parse_request(line)
 		testing.expectf(t, err == .Unknown_Verb, "%q: expected unknown verb, got %v", line, err)
 	}
@@ -167,4 +181,19 @@ test_err_code_roundtrip :: proc(t: ^testing.T) {
 	}
 	_, known := control.control_err_code_parse("forbidden")
 	testing.expect(t, !known, "forbidden is no longer a control error code")
+}
+
+// CLI arguments become one line that parses as the CLI meant: a title with
+// spaces stays one ref, keywords and options stay words.
+@test
+test_args_line_keeps_each_argument :: proc(t: ^testing.T) {
+	line := control.control_args_line({"tab", "my tab", "rename", "new \"name\""})
+	req, err := control.control_parse_request(line)
+	testing.expect(t, err == .None && req.verb == .Tab_Rename && req.tab == "my tab" && req.name == "new \"name\"", "spaces and quotes survive")
+	req, err = control.control_parse_request(control.control_args_line({"tab", "3", "rename", "--auto"}))
+	testing.expect(t, err == .None && req.auto_rename, "an option stays an option")
+	req, err = control.control_parse_request(control.control_args_line({"tab", "new", "--group", "a b"}))
+	testing.expect(t, err == .None && req.verb == .Tab_New && req.group == "a b", "a keyword stays a keyword")
+	_, err = control.control_parse_request(control.control_args_line({"tab", ""}))
+	testing.expect(t, err == .Missing_Arg, "an empty ref is no verb")
 }

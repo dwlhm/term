@@ -31,9 +31,17 @@ is_reserved_global_verb :: proc(s: string) -> bool {
 	return false
 }
 
-// is_reserved_session_name reports whether name cannot be used for `new --name`.
+// TERM_WINDOW_VERBS: the first words of `term` (the GUI's CLI) that are no
+// session; `term <session> …` reads every other first word as one. "attach"
+// and "pane" are its old forms, refused with the new ones.
+TERM_WINDOW_VERBS :: [?]string{"app", "view", "group", "tab", "help", "client", "attach", "pane"}
+
+// is_reserved_session_name reports whether name cannot be used for `new
+// --name`: a verb of termctl or of term would hide the session behind it.
 is_reserved_session_name :: proc(name: string) -> bool {
-	return len(name) == 0 || strings.has_prefix(name, "-") || name == "." || is_reserved_global_verb(name)
+	if len(name) == 0 || strings.has_prefix(name, "-") || name == "." || is_reserved_global_verb(name) do return true
+	for v in TERM_WINDOW_VERBS do if name == v do return true
+	return false
 }
 
 is_help :: proc(s: string) -> bool {

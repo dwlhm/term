@@ -76,6 +76,19 @@ app_spawn_terminal_pane :: proc(app: ^Term_App, rows: int = 24, cols: int = 80) 
 // app_select_tab activates the requested tab, synchronizes multiplexer focus to the
 // tab's active pane, updates geometry & PTY winsize, marks damage on newly visible panes,
 // and ensures chrome renderer redraws.
+// app_reload_config reads config.json5 again and applies it; on a bad file
+// the error is reported (in the window too) and the old config stays.
+app_reload_config :: proc(app: ^Term_App) -> bool {
+	new_cfg, cfg_err, cfg_msg := config_load()
+	if cfg_err != .None {
+		config_report_load_error(cfg_err, cfg_msg, app.window.handle)
+		return false
+	}
+	app.config = new_cfg
+	app_apply_config(app)
+	return true
+}
+
 app_select_tab :: proc(app: ^Term_App, idx: int) {
 	if app == nil || idx < 0 || idx >= len(app.tabs_mgr.entries) do return
 
@@ -544,13 +557,7 @@ app_execute_action :: proc(app: ^Term_App, act: Action_Id) {
 		plat_win.platform_toggle_fullscreen(app.window.handle)
 
 	case .App_Reload_Config:
-		new_cfg, cfg_err, cfg_msg := config_load()
-		if cfg_err != .None {
-			config_report_load_error(cfg_err, cfg_msg, app.window.handle)
-		} else {
-			app.config = new_cfg
-			app_apply_config(app)
-		}
+		_ = app_reload_config(app)
 
 	case .Tab_Detach:
 		_ = app_detach_focused_pane(app)

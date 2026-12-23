@@ -10,7 +10,7 @@
 - **Satu-satunya CLI di `$PATH`**: seluruh interaksi manusia, skrip, dan otomasi melalui `termctl`.
 - **100% Headless & Viewer-Agnostic**: tidak pernah link ke library GUI (`SDL3`, `wgpu`, `freetype`, `harfbuzz`, `Metal`, `Vulkan`). Berfungsi penuh dari terminal mana pun (Ghostty, WezTerm, iTerm2, SSH, Linux, container, CI) tanpa `Term.app`.
 - **Internal Helpers**: `termd` (`term-core`, `term-holder`, `term-history`) dan `term-bridge` (Rust) berada di `Helpers/` atau `libexec/`, di-spawn otomatis oleh `termctl` dan tidak masuk `$PATH`.
-- **Tanpa Kontrol GUI (`ctl.sock` dipensiunkan)**: `termctl` tidak mengelola window, tab, pane, atau group. Layout dari dalam shell dilakukan via OSC (seperti `OSC 8400`) yang dipetakan secara opsional oleh `Term.app` (di luar cakupan fase stabilisasi core/CLI ini).
+- **Tanpa Kontrol GUI di `termctl`**: `termctl` tidak mengelola window, tab, atau group; itu tugas CLI `term`, helper Term.app lewat `ctl.sock` (keputusan 2026-12-24). Layout dari dalam shell dilakukan via OSC (seperti `OSC 8400`) yang dipetakan secara opsional oleh `Term.app`.
 - **Bersih dari Eksperimen/Harness Khusus**: `studio` dihapus dari permukaan `termctl`; `skill` digabung ke `termctl docs` agar tetap netral sebagai general-purpose terminal.
 
 ---

@@ -41,6 +41,7 @@ test_attach_verbs :: proc(t: ^testing.T) {
 		handled, code := app_run_control_cli(argv)
 		testing.expectf(t, handled && code == cli.EXIT_USAGE, "%v: want handled, %d; got %v %d", argv, cli.EXIT_USAGE, handled, code)
 	}
+	// term attach is the old form: refused, pointing to `term <session> attach`.
 	handled, code := app_run_control_cli({"term", "attach", "--help"})
-	testing.expect(t, handled && code == cli.EXIT_OK, "term attach --help")
+	testing.expect(t, handled && code == cli.EXIT_USAGE, "term attach --help")
 }

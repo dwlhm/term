@@ -48,11 +48,13 @@ test_dispatch_term_gui_and_deferred_help :: proc(t: ^testing.T) {
 		{"term", "--help"},
 		{"term", "client", "--help"},
 		{"term", "help", "tab"},
-		{"term", "help", "attach"},
+		{"term", "help", "app"},
+		{"term", "help", "<session>"},
+		{"term", "3", "--help"},
 		{"term", "view", "--help"},
 		{"term", "group", "--help"},
 		{"term", "tab", "--help"},
-		{"term", "pane", "-h"},
+		{"term", "app", "-h"},
 	}
 	for argv in helps {
 		handled, code := app_run_control_cli(argv)

@@ -25,7 +25,7 @@ import plat_ipc "../../../packages/ipc"
 NEW_DEFAULT_SIZE :: proto.Size_Msg{cols = 120, rows = 36}
 
 // New_Only: what `termctl new` takes beyond the spawn; other builders of a
-// spawn (term tab new, term pane split) take none of it.
+// spawn (term tab new, term <session> split) take none of it.
 New_Only :: struct {
 	attach:   bool,   // -a / --attach
 	contract: string, // --contract: a term.define file confining the session

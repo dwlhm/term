@@ -5,25 +5,22 @@ package feature_program
 
 import "core:c"
 import "core:fmt"
-import "core:strings"
 import ctrl_feat "../control"
 import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 import lua "../../platform/lua"
 
 op_tab_new :: proc(pg: ^Program, L: ^lua.State) -> (c.int, string) {
-	sid, has_sid := _opt_u32(L, 2, "session")
-	vid, has_vid := _opt_u32(L, 2, "view")
-	b := strings.builder_make(context.temp_allocator)
-	strings.write_string(&b, "tab new")
-	if has_vid do fmt.sbprintf(&b, " --view %d", vid)
-	if has_sid do fmt.sbprintf(&b, " --session %d", sid)
-	return 0, _window_send(strings.to_string(b))
+	sid, _ := _opt_u32(L, 2, "session")
+	vid, _ := _opt_u32(L, 2, "view")
+	return 0, _window_send({verb = .Tab_New, view_id = vid, session_id = sid})
 }
 
+// op_pane_split splits the focused session's pane, showing session (or a new
+// shell) beside it.
 op_pane_split :: proc(pg: ^Program, L: ^lua.State) -> (c.int, string) {
-	sid, has_sid := _opt_u32(L, 2, "session")
-	tid, has_tid := _opt_u32(L, 2, "tab")
+	if _, has_tab := _opt_u32(L, 2, "tab"); has_tab do return 0, "pane split: tab is no option; it splits the focused session"
+	sid, _ := _opt_u32(L, 2, "session")
 	lua.getfield(L, 2, "dir")
 	dir := lua.tostring(L, -1) if lua.type(L, -1) == .String else ""
 	lua.pop(L, 1)
@@ -32,17 +29,13 @@ op_pane_split :: proc(pg: ^Program, L: ^lua.State) -> (c.int, string) {
 		dir = lua.tostring(L, -1) if lua.type(L, -1) == .String else "h"
 		lua.pop(L, 1)
 	}
+	req := ctrl_feat.Control_Request{verb = .Session_Split, other_id = sid}
 	switch dir {
-	case "h", "horizontal", "right": dir = "h"
-	case "v", "vertical", "down":     dir = "v"
+	case "h", "horizontal", "right": req.split_dir = .Horizontal
+	case "v", "vertical", "down":     req.split_dir = .Vertical
 	case: return 0, fmt.tprintf("pane split: invalid direction %q", dir)
 	}
-	b := strings.builder_make(context.temp_allocator)
-	strings.write_string(&b, "pane split")
-	if has_tid do fmt.sbprintf(&b, " --tab %d", tid)
-	fmt.sbprintf(&b, " --dir %s", dir)
-	if has_sid do fmt.sbprintf(&b, " --session %d", sid)
-	return 0, _window_send(strings.to_string(b))
+	return 0, _window_send(req)
 }
 
 op_window :: proc(pg: ^Program, L: ^lua.State) -> (c.int, string) {
@@ -50,27 +43,26 @@ op_window :: proc(pg: ^Program, L: ^lua.State) -> (c.int, string) {
 	verb := lua.tostring(L, -1)
 	lua.pop(L, 1)
 	sid, has_sid := _window_session(L)
-	cmd: string
+	req: ctrl_feat.Control_Request
 	switch verb {
 	case "split":
 		lua.getfield(L, 2, "direction")
 		dir := lua.tostring(L, -1) if lua.type(L, -1) == .String else "h"
 		lua.pop(L, 1)
+		req = {verb = .Session_Split, other_id = sid}
 		switch dir {
-		case "right", "horizontal", "h": dir = "h"
-		case "down", "vertical", "v":     dir = "v"
-		case "left", "up":               dir = "h" if dir == "left" else "v"
+		case "right", "horizontal", "h", "left": req.split_dir = .Horizontal
+		case "down", "vertical", "v", "up":      req.split_dir = .Vertical
 		case: return 0, fmt.tprintf("window split: direction %q is not right, down, left or up", dir)
 		}
-		cmd = fmt.tprintf("pane split --dir %s --session %d", dir, sid) if has_sid else fmt.tprintf("pane split --dir %s", dir)
-	case "tab":    cmd = fmt.tprintf("tab new --session %d", sid) if has_sid else "tab new"
-	case "show":   cmd = "ping"
+	case "tab":    req = {verb = .Tab_New, session_id = sid}
+	case "show":   req = {verb = .Ping}
 	case "attach":
 		if !has_sid do return 0, "window attach needs a session"
-		cmd = fmt.tprintf("tab new --session %d", sid)
+		req = {verb = .Session_Attach, session_id = sid}
 	case: return 0, fmt.tprintf("window: %q is not split, tab, show or attach", verb)
 	}
-	return 0, _window_send(cmd)
+	return 0, _window_send(req)
 }
 
 @(private = "file")
@@ -89,7 +81,8 @@ _window_session :: proc(L: ^lua.State) -> (u32, bool) {
 }
 
 @(private = "file")
-_window_send :: proc(cmd: string) -> string {
+_window_send :: proc(req: ctrl_feat.Control_Request) -> string {
+	cmd := ctrl_feat.control_format_request(req)
 	at_buf: [256]u8
 	at, aerr := rt.control_endpoint(at_buf[:])
 	if aerr.kind != .None do return "window: the GUI is not available"

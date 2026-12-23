@@ -3,6 +3,7 @@ package term
 // Layout tab and view operations served over Term.app's control socket (app path).
 // Part of Tier 3 Application Shell (src/app/term/*).
 
+import "core:encoding/json"
 import "core:fmt"
 import "core:strings"
 
@@ -13,49 +14,117 @@ import tabs_feat "../../features/tabs"
 import chrome_splits "../../../packages/ui/splits"
 import chrome_render "../../../packages/composer/chrome_gpu"
 
-control_op_view_ls :: proc(app: ^Term_App, tree: bool, b: ^strings.Builder) -> bool {
+// View_Json: what `view ls --json` answers. A pane is listed as the session
+// it shows; surfaces (OSC 8400) the program made sit under their session.
+View_Json :: struct {
+	view: u32,
+	tabs: []View_Tab_Json,
+}
+View_Tab_Json :: struct {
+	id:       u32,
+	title:    string,
+	active:   bool,
+	group:    u32, // 0 = none
+	sessions: []View_Session_Json,
+}
+View_Session_Json :: struct {
+	session:  u32,
+	peer:     string, // "" = this machine's core
+	lost:     bool,   // its peer's bridge is down
+	focused:  bool,
+	zoomed:   bool,
+	surfaces: []View_Surface_Json,
+}
+View_Surface_Json :: struct {
+	id:    u16,
+	title: string,
+}
+
+// control_view_tabs: the window's tabs as View_Json rows (temp allocator).
+control_view_tabs :: proc(app: ^Term_App) -> []View_Tab_Json {
+	act_idx, _ := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
+	tabs := make([]View_Tab_Json, len(app.tabs_mgr.entries), context.temp_allocator)
+	for &tab, i in app.tabs_mgr.entries {
+		pane_ids := make([dynamic]u32, context.temp_allocator)
+		chrome_splits.split_tree_collect_pane_ids(tab.split_tree, &pane_ids)
+		sessions := make([dynamic]View_Session_Json, context.temp_allocator)
+		for pid in pane_ids {
+			p := mux_feat.multiplexer_get_pane(&app.mux, pid)
+			if p == nil || p.session == nil || p.surface_id != 0 do continue
+			sid, peer := client_feat.client_set_session(&app.clients, p.session)
+			surfaces := make([dynamic]View_Surface_Json, context.temp_allocator)
+			for &sp in app.mux.panes do if sp.session == p.session && sp.surface_id != 0 {
+				append(&surfaces, View_Surface_Json{id = sp.surface_id, title = app_pane_title(app, sp.id, "")})
+			}
+			append(&sessions, View_Session_Json{
+				session = sid, peer = peer, lost = client_feat.client_set_lost(&app.clients, p.session),
+				focused = pid == app.mux.focused_pane_id, zoomed = pid == app.mux.zoomed_pane_id, surfaces = surfaces[:],
+			})
+		}
+		tabs[i] = {id = tab.id, title = string(tab.title_buf[:tab.title_len]), active = i == act_idx, group = tab.group_id, sessions = sessions[:]}
+	}
+	return tabs
+}
+
+control_op_view_ls :: proc(app: ^Term_App, tree, as_json: bool, b: ^strings.Builder) -> bool {
+	tabs := control_view_tabs(app)
+	if as_json {
+		data, err := json.marshal(View_Json{view = 1, tabs = tabs}, allocator = context.temp_allocator)
+		if err != nil {
+			ctrl_feat.control_write_err(b, .Internal, "cannot write the view as JSON")
+			return false
+		}
+		ctrl_feat.control_write_ok(b)
+		strings.write_string(b, string(data))
+		strings.write_byte(b, '\n')
+		return false
+	}
 	ctrl_feat.control_write_ok(b)
-	tab_count := len(app.tabs_mgr.entries)
-	pane_count := len(app.mux.panes)
 	if !tree {
-		fmt.sbprintf(b, "VIEW\tTABS\tPANES\tACTIVE\n1\t%d\t%d\tyes\n", tab_count, pane_count)
+		pane_count := 0
+		for tab in tabs do pane_count += len(tab.sessions)
+		fmt.sbprintf(b, "VIEW\tTABS\tSESSIONS\tACTIVE\n1\t%d\t%d\tyes\n", len(tabs), pane_count)
 		return false
 	}
 	fmt.sbprintf(b, "view 1 (active)\n")
-	act_idx, _ := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
-	for &tab, i in app.tabs_mgr.entries {
-		tab_title := string(tab.title_buf[:tab.title_len])
-		active_str := " (active)" if i == act_idx else ""
-		fmt.sbprintf(b, "  tab %d [id=%d] %q%s\n", i + 1, tab.id, tab_title, active_str)
-		pane_ids: [dynamic]u32
-		defer delete(pane_ids)
-		chrome_splits.split_tree_collect_pane_ids(tab.split_tree, &pane_ids)
-		for pid in pane_ids {
-			p := mux_feat.multiplexer_get_pane(&app.mux, pid)
-			sid: u32 = 0
-			peer := ""
-			lost := false
-			if p != nil && p.session != nil {
-				sid, peer = client_feat.client_set_session(&app.clients, p.session)
-				lost = client_feat.client_set_lost(&app.clients, p.session)
-			}
-			focused_str := " (focused)" if pid == app.mux.focused_pane_id else ""
-			fmt.sbprintf(b, "    pane %d session %d", pid, sid)
-			if peer != "" do fmt.sbprintf(b, " peer %s%s", peer, " (lost)" if lost else "")
-			fmt.sbprintf(b, "%s\n", focused_str)
+	for tab, i in tabs {
+		fmt.sbprintf(b, "  tab %d [id=%d] %q%s\n", i + 1, tab.id, tab.title, " (active)" if tab.active else "")
+		for s in tab.sessions {
+			fmt.sbprintf(b, "    session %d", s.session)
+			if s.peer != "" do fmt.sbprintf(b, " peer %s%s", s.peer, " (lost)" if s.lost else "")
+			if s.zoomed do fmt.sbprintf(b, " (zoomed)")
+			if s.focused do fmt.sbprintf(b, " (focused)")
+			fmt.sbprintf(b, "\n")
+			for sf in s.surfaces do fmt.sbprintf(b, "      surface %d %q\n", sf.id, sf.title)
 		}
 	}
 	return false
 }
 
-control_op_tab_new :: proc(app: ^Term_App, view_id, session_id, gid: u32, gname: string, b: ^strings.Builder) -> bool {
+// control_op_tab_new opens a tab with session_id, or a new shell (0); a
+// session already shown here is focused instead (one pane per session). The
+// answer is the tab's id.
+control_op_tab_new :: proc(app: ^Term_App, view_id, session_id: u32, group_ref: string, b: ^strings.Builder) -> bool {
 	if !control_check_view(view_id, b) do return false
 	target_group: ^tabs_feat.Tab_Group
-	if gid > 0 || len(gname) > 0 {
-		target_group = control_find_group(app, gid, gname)
-		if target_group == nil {
-			ctrl_feat.control_write_err(b, .Not_Found, "no such group")
-			return false
+	if len(group_ref) > 0 {
+		g, found := control_group_ref(app, group_ref, b)
+		if !found do return false
+		target_group = g
+	}
+	if session_id > 0 {
+		if shown := control_shown_pane(app, session_id); shown != nil {
+			if target_group != nil {
+				ctrl_feat.control_write_err(b, .Bad_Request, fmt.tprintf("session %d is already shown: move its tab with tab <t> move --group", session_id))
+				return false
+			}
+			tab_idx := app_tab_of_pane(app, shown.id)
+			if tab_idx >= 0 {
+				control_focus_pane(app, tab_idx, shown.id)
+				ctrl_feat.control_write_ok(b)
+				fmt.sbprintf(b, "%d\n", app.tabs_mgr.entries[tab_idx].id)
+				return true
+			}
 		}
 	}
 	pane_id: u32
@@ -79,31 +148,6 @@ control_op_tab_new :: proc(app: ^Term_App, view_id, session_id, gid: u32, gname:
 	app_show_window(app)
 	ctrl_feat.control_write_ok(b)
 	fmt.sbprintf(b, "%d\n", tab_id)
-	return true
-}
-
-control_op_tab_close :: proc(app: ^Term_App, tab_id: u32, b: ^strings.Builder) -> bool {
-	target_idx := -1
-	if tab_id > 0 {
-		for &tab, i in app.tabs_mgr.entries {
-			if tab.id == tab_id {
-				target_idx = i
-				break
-			}
-		}
-		if target_idx < 0 {
-			ctrl_feat.control_write_err(b, .Not_Found, "no such tab")
-			return false
-		}
-	} else {
-		target_idx, _ = tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
-	}
-	if target_idx < 0 || target_idx >= len(app.tabs_mgr.entries) {
-		ctrl_feat.control_write_err(b, .Not_Found, "no active tab")
-		return false
-	}
-	control_detach_tab(app, target_idx)
-	ctrl_feat.control_write_ok(b)
 	return true
 }
 

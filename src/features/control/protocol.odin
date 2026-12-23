@@ -13,6 +13,7 @@ Split_Dir :: enum u8 {
 
 Control_Verb :: enum u8 {
 	Ping,
+	App_Reload,
 	View_Ls,
 	Group_New,
 	Group_Ls,
@@ -20,30 +21,39 @@ Control_Verb :: enum u8 {
 	Group_Close,
 	Tab_New,
 	Tab_Close,
+	Tab_Detach,
+	Tab_Select,
 	Tab_Rename,
 	Tab_Move,
-	Pane_Split,
-	Pane_Close,
-	Pane_Swap,
+	Tab_Ungroup,
+	Session_Attach,
+	Session_Focus,
+	Session_Zoom,
+	Session_Detach,
+	Session_Close,
+	Session_Swap,
+	Session_Split,
 }
 
+// Control_Request: one line of the protocol (control_parse_request reads it,
+// control_format_request writes it). A ref is what the line names a tab or
+// group by: its id, its title or name, or "." for the active one; Term.app
+// resolves it when it runs the request. Strings point into the line, or into
+// the temp allocator for a quoted one.
 Control_Request :: struct {
 	verb:        Control_Verb,
-	view_id:     u32,
-	group_id:    u32,
-	group_name:  string,
-	tab_id:      u32,
-	pane_id:     u32,
-	session_id:  u32,
-	target_pane: u32,
+	view_id:     u32,    // --view (0 = the only view)
+	tab:         string, // tab <ref>
+	group:       string, // group <ref>, or --group <ref>
+	session_id:  u32,    // session <id> (0 = ".", the focused pane's), or tab new --session
+	other_id:    u32,    // swap's second session, split's --session (0 = a new shell)
 	split_dir:   Split_Dir,
-	ratio:       f32,
-	name:        string,
-	index:       int,
-	auto_rename: bool,
-	tree:        bool,
-	ungroup:     bool,
-	json:        bool,
+	ratio:       f32,    // split (0 = even)
+	name:        string, // rename's new name, group new --name
+	index:       int,    // tab move <n>
+	auto_rename: bool,   // tab rename --auto
+	tree:        bool,   // view ls --tree
+	json:        bool,   // view ls / group ls --json
 }
 
 Control_Parse_Error :: enum u8 {
@@ -57,6 +67,7 @@ Control_Parse_Error :: enum u8 {
 	Missing_Direction,
 	Bad_Direction,
 	Extra_Args,
+	Bad_Quote,
 }
 
 Control_Err_Code :: enum u8 {
@@ -90,6 +101,7 @@ _PARSE_MESSAGES := [Control_Parse_Error]string{
 	.Missing_Direction = "missing split direction (h|v)",
 	.Bad_Direction     = "invalid split direction (expected h|v|right|down)",
 	.Extra_Args        = "too many arguments",
+	.Bad_Quote         = "unterminated or malformed quoted string",
 }
 
 control_write_ok :: proc(b: ^strings.Builder) { fmt.sbprintf(b, "ok\n") }

@@ -216,11 +216,11 @@ test_group_verbs_error_codes :: proc(t: ^testing.T) {
 
 	long := "0123456789012345678901234567890123456789012345678901234567890123"
 	cases := [?]struct { line, want: string }{
-		{"group close 99", "err not_found"}, {"group rename 99 x", "err not_found"},
-		{"group rename 1", "err bad_request"}, {"group new --view 2", "err not_found"},
+		{"group 99 close", "err not_found"}, {"group 99 rename x", "err not_found"},
+		{"group 1 rename", "err bad_request"}, {"group new --view 2", "err not_found"},
 		{fmt.tprintf("group new --name %s", long), "err bad_request"},
-		{"tab move 99 --group 1", "err not_found"}, {"tab move 1 --group 99", "err not_found"},
-		{"tab move 1 --group", "err bad_request"}, {"tab new --group 99", "err not_found"},
+		{"tab 99 move --group 1", "err not_found"}, {"tab 1 move --group 99", "err not_found"},
+		{"tab 1 move --group", "err bad_request"}, {"tab new --group 99", "err not_found"},
 	}
 	for c in cases {
 		reply_buf: [rt.CONTROL_MAX_REPLY]u8
@@ -249,7 +249,7 @@ test_group_verbs_happy_path_over_socket :: proc(t: ^testing.T) {
 	testing.expect_value(t, jerr.kind, plat_ipc.Error_Kind.None)
 	testing.expect_value(t, json, "ok\n[{\"id\":1,\"name\":\"proj\",\"origin\":\"named\",\"tabs\":0,\"status\":\"idle\"}]\n")
 
-	rn, rerr := run_client(app, at, "group rename 1 renamed", reply_buf[:])
+	rn, rerr := run_client(app, at, "group 1 rename renamed", reply_buf[:])
 	testing.expect_value(t, rerr.kind, plat_ipc.Error_Kind.None)
 	testing.expect_value(t, rn, "ok\n")
 }

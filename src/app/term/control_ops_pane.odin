@@ -28,21 +28,13 @@ _control_prepare_pane :: proc(app: ^Term_App, session_id: u32, b: ^strings.Build
 	return new_p, nil, true
 }
 
-control_op_pane_split :: proc(app: ^Term_App, tab_id: u32, dir: ctrl_feat.Split_Dir, ratio: f32, session_id: u32, b: ^strings.Builder) -> bool {
-	target_idx := -1
-	if tab_id > 0 {
-		for &tab, i in app.tabs_mgr.entries do if tab.id == tab_id { target_idx = i; break }
-	} else {
-		target_idx, _ = tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
-	}
-	if target_idx < 0 || target_idx >= len(app.tabs_mgr.entries) {
-		ctrl_feat.control_write_err(b, .Not_Found, "no such tab")
-		return false
-	}
-	tab := &app.tabs_mgr.entries[target_idx]
+// control_op_pane_split splits target_pane (in tab tab_idx) and shows
+// session_id there, or a new shell (0); the answer is the tab's id.
+control_op_pane_split :: proc(app: ^Term_App, tab_idx: int, target_pane: u32, dir: ctrl_feat.Split_Dir, ratio: f32, session_id: u32, b: ^strings.Builder) -> bool {
+	tab := &app.tabs_mgr.entries[tab_idx]
 	pane_id, sess, ok := _control_prepare_pane(app, session_id, b)
 	if !ok do return false
-	target_leaf := chrome_splits.split_tree_find_leaf(tab.split_tree, app.mux.focused_pane_id)
+	target_leaf := chrome_splits.split_tree_find_leaf(tab.split_tree, target_pane)
 	if target_leaf == nil do target_leaf = tab.split_tree
 	kind: chrome_splits.Split_Kind = .Horizontal if dir == .Horizontal else .Vertical
 	r := ratio if (ratio > 0.0 && ratio < 1.0) else 0.5
@@ -55,18 +47,7 @@ control_op_pane_split :: proc(app: ^Term_App, tab_id: u32, dir: ctrl_feat.Split_
 	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
 	app_show_window(app)
 	ctrl_feat.control_write_ok(b)
-	fmt.sbprintf(b, "%d\n", pane_id)
-	return true
-}
-
-control_op_pane_close :: proc(app: ^Term_App, pane_id: u32, b: ^strings.Builder) -> bool {
-	target_pid := pane_id if pane_id > 0 else app.mux.focused_pane_id
-	if target_pid == 0 || mux_feat.multiplexer_get_pane(&app.mux, target_pid) == nil {
-		ctrl_feat.control_write_err(b, .Not_Found, "no such pane")
-		return false
-	}
-	control_detach_pane(app, target_pid)
-	ctrl_feat.control_write_ok(b)
+	fmt.sbprintf(b, "%d\n", tab.id)
 	return true
 }
 

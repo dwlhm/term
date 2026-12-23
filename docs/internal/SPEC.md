@@ -14,12 +14,12 @@
 1. **Satu CLI User-Facing (`termctl`)**:
    - **`termctl`** adalah satu-satunya binary CLI yang masuk `$PATH` user.
    - **`termd`** (`term-core`, `term-holder`, `term-history`) dan **`term-bridge`** (Rust) adalah *internal helpers* di `Helpers/` (macOS bundle) atau `libexec/` (Linux/headless), di-spawn otomatis oleh `termctl`.
-   - **`Term.app`** adalah aplikasi GUI viewer opsional murni (tanpa subcommand CLI dan tanpa `ctl.sock`).
+   - **`Term.app`** adalah aplikasi GUI viewer opsional. CLI `term` miliknya hanya helper jendela lewat `ctl.sock` (lihat §4 dan peta migrasi), bukan CLI kedua untuk session.
 2. **Simetri Node**: Setiap mesin menjalankan stack headless yang identik (`termctl` + internal helpers `termd` & `term-bridge`). Tidak ada "server edition" vs "client edition" dan tidak ada konsep IP/address di Term.
 3. **Headless-First**: `termctl`, `termd`, dan `term-bridge` wajib dapat di-build dan dijalankan tanpa dependency GUI (`SDL3`, `wgpu`, `freetype`, `harfbuzz`, `Metal`, `Vulkan`).
 4. **Default-Deny & Monotonic Narrowing**: Koneksi peer yang tersambung tidak otomatis memiliki akses. Setiap arah koneksi tunduk pada kontrak izin (`grants/<nama>.lua`), dan izin yang sudah dipersempit (`NARROW`) tidak pernah dapat diperluas lagi.
 5. **Satu Format Lua Terpadu (`term.define`)**: Seluruh definisi `peer`, `grant`, `contract`, dan `program` memakai satu skema deklaratif + Effect runtime (`term.define { ... }`).
-6. **Layout Shell Lewat OSC (Tanpa `ctl.sock`)**: Kontrol layout dari dalam shell dilakukan via OSC in-band (`OSC 8400`, `OSC 0/2`, dll.) dan dipetakan secara opsional oleh `Term.app`; terminal non-Term mengabaikannya secara aman.
+6. **Layout Shell Lewat OSC**: Kontrol layout dari dalam shell dilakukan via OSC in-band (`OSC 8400`, `OSC 0/2`, dll.) dan dipetakan secara opsional oleh `Term.app`; terminal non-Term mengabaikannya secara aman. Jendela Term.app sendiri dikendalikan lewat CLI `term` di `ctl.sock`.
 
 ### Diagram Arsitektur Menyeluruh
 
@@ -81,7 +81,7 @@ Spesifikasi lengkap permukaan CLI, filter, operasi per-sesi (`termctl <id|name|.
 > **Catatan Fase:** Bagian ini adalah target desain untuk fase berikutnya setelah `core` dan CLI (`termctl`, `termd`, `term-bridge`) stabil. Kode UI tidak disentuh pada fase stabilisasi core/CLI.
 
 - **Peran**: Aplikasi GUI viewer opsional murni (Metal/wgpu, `packages/composer`, `packages/ui`) yang subscribe ke `core.sock` lokal maupun `$TERM_SESSION_DIR/peers/<nama>.sock`.
-- **Tanpa `ctl.sock` dan tanpa CLI layout**: Seluruh verb lama `term view|group|tab|pane|attach` dan `ctl.sock` dipensiunkan; layout yang berasal dari dalam shell dipetakan dari OSC in-band (`OSC 8400`, `OSC 0/2`), sedangkan manajemen window/workspace global dilakukan langsung lewat UI/shortcut `Term.app`.
+- **CLI `term` = helper GUI** (keputusan pemilik 2026-12-24, menggantikan rencana pensiun `ctl.sock`): `term` menjalankan Term.app bila belum jalan, mengubah jendelanya lewat `ctl.sock`, dan membawanya ke depan (membaca keadaan, `view ls`/`group ls`, tidak). Polanya benda → target → aksi seperti `termctl`: `term <session> attach|focus|zoom|detach|close|swap|split`, `term tab …`, `term group …`, `term view ls`, `term app reload`; pane bukan benda (satu session satu pane per jendela). Kegunaan utamanya pengujian UI dan agent. Layout yang berasal dari dalam shell tetap dari OSC in-band (`OSC 8400`, `OSC 0/2`).
 - **Sepenuhnya Opsional**: Seluruh stack `termctl` + `termd` + `term-bridge` tetap berfungsi 100% tanpa `Term.app` terpasang.
 
 ---
@@ -96,4 +96,4 @@ Spesifikasi lengkap permukaan CLI, filter, operasi per-sesi (`termctl <id|name|.
 | `termctl run/check/program`, `termctl skill`, `termctl studio` | `termctl program ls\|run\|check`, `termctl docs [topik\|install\|uninstall\|status]`, `studio` dihapus | **Core/CLI** |
 | `term.program` & `term.contract` terpisah | Disatukan ke 1 manifest Lua `term.define { name, description, peer, allow, args, main }` | **Core/CLI** |
 | `termbridge` manual `pair*`/`link`/`unlink`/`accept`/`adapter test` | `term-bridge` auto-bridge via authenticated in-band OSC; `termctl peer` cukup 5 verb (`id`, `add`, `revoke`, `rm`, `ls`) | **Core/CLI** |
-| `Term.app` + `ctl.sock` + `term view\|group\|tab\|pane\|attach` | Pensiunkan `ctl.sock` & CLI layout; `Term.app` murni GUI viewer + mapper OSC | **Fase UI (berikutnya)** |
+| `Term.app` + `ctl.sock` + `term view\|group\|tab\|pane\|attach` | `ctl.sock` tetap; CLI `term` jadi helper GUI dengan pola `termctl` (`term <session> <aksi>`, `term tab\|group\|view\|app …`; `term attach`/`term pane` dihapus) | **Fase UI** (dikerjakan 2026-12-24) |

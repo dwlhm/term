@@ -7,10 +7,10 @@ import control ".."
 // both bounds, so a check written as "out of range" let it through.
 @(test)
 test_pane_split_ratio_refuses_nan_and_inf :: proc(t: ^testing.T) {
-	for line in ([]string{"pane split --ratio nan", "pane split --ratio -nan", "pane split --ratio inf", "pane split --ratio 0", "pane split --ratio 1"}) {
+	for line in ([]string{"session . split --ratio nan", "session . split --ratio -nan", "session . split --ratio inf", "session . split --ratio 0", "session . split --ratio 1"}) {
 		_, err := control.control_parse_request(line)
 		testing.expectf(t, err == .Bad_Arg, "%q is refused, got %v", line, err)
 	}
-	req, err := control.control_parse_request("pane split --ratio 0.25")
+	req, err := control.control_parse_request("session . split --ratio 0.25")
 	testing.expect(t, err == .None && req.ratio == 0.25, "a ratio inside (0, 1) parses")
 }

@@ -1,116 +1,178 @@
 package feature_control
 
 // Term Control Protocol line parser (src/features/control/*). Pure: no I/O.
+// The grammar follows the term CLI: thing, target, action.
+//
+//   ping · app reload · view ls [--tree] [--json] · group ls [--json]
+//   group new [--name <q>]          group <ref> rename <q> | close
+//   tab new [--view <id>] [--group <ref>] [--session <id>]
+//   tab <ref> close | detach | select | rename <q> | rename --auto
+//           | move --group <ref> | move <n> | ungroup
+//   session <id|.> attach | focus | zoom | detach | close | swap <id>
+//           | split [--dir h|v] [--ratio r] [--session <id>]
+//
+// A ref is an id, a title or name, or "."; a <q> or ref with spaces, quotes
+// or a leading '-', or one that reads as a keyword (new, ls), is written
+// quoted (control_format_request does it).
 
+import "core:strconv"
 import "core:strings"
+import decimal "../../../packages/decimal"
 
 control_parse_request :: proc(line: string) -> (req: Control_Request, err: Control_Parse_Error) {
-	s := strings.trim_space(line)
-	if len(s) == 0 do return {}, .Empty
-	pos := 0
-	v0, _ := _next_token(s, &pos)
-	if v0 == "ping" {
-		if _, extra := _next_token(s, &pos); extra do return {}, .Extra_Args
-		return {verb = .Ping}, .None
+	p := _Lexer{s = strings.trim_space(line)}
+	if len(p.s) == 0 do return {}, .Empty
+	head, quoted := _take(&p) or_return
+	if quoted do return {}, .Unknown_Verb
+	switch head {
+	case "ping":    req.verb = .Ping
+	case "app":     _app(&p, &req) or_return
+	case "view":    _view(&p, &req) or_return
+	case "group":   _group(&p, &req) or_return
+	case "tab":     _tab(&p, &req) or_return
+	case "session": _session(&p, &req) or_return
+	case:           return {}, .Unknown_Verb
 	}
-	v1, has_v1 := _next_token(s, &pos)
-	if !has_v1 do return {}, .Unknown_Verb
-	switch v0 {
-	case "view":
-		if v1 != "ls" do return {}, .Unknown_Verb
-		return _parse_view_ls(s, &pos)
-	case "group":
-		switch v1 {
-		case "new":    return _parse_group_new(s, &pos)
-		case "ls":     return _parse_group_ls(s, &pos)
-		case "rename": return _parse_group_rename(s, &pos)
-		case "close":  return _parse_group_close(s, &pos)
-		case: return {}, .Unknown_Verb
-		}
-	case "tab":
-		switch v1 {
-		case "new":    return _parse_tab_new(s, &pos)
-		case "close":  return _parse_tab_close(s, &pos)
-		case "rename": return _parse_tab_rename(s, &pos)
-		case "move":   return _parse_tab_move(s, &pos)
-		case: return {}, .Unknown_Verb
-		}
-	case "pane":
-		switch v1 {
-		case "split": return _parse_pane_split(s, &pos)
-		case "close": return _parse_pane_close(s, &pos)
-		case "swap":  return _parse_pane_swap(s, &pos)
-		case: return {}, .Unknown_Verb
-		}
-	}
-	return {}, .Unknown_Verb
+	if _, more := _peek(&p); more do return {}, .Extra_Args
+	return req, .None
 }
 
 @(private = "file")
-_parse_view_ls :: proc(s: string, pos: ^int) -> (req: Control_Request, err: Control_Parse_Error) {
+_app :: proc(p: ^_Lexer, req: ^Control_Request) -> Control_Parse_Error {
+	if (_keyword(p) or_return) != "reload" do return .Unknown_Verb
+	req.verb = .App_Reload
+	return .None
+}
+
+@(private = "file")
+_view :: proc(p: ^_Lexer, req: ^Control_Request) -> Control_Parse_Error {
+	if (_keyword(p) or_return) != "ls" do return .Unknown_Verb
 	req.verb = .View_Ls
-	for {
-		tok, ok := _next_token(s, pos)
-		if !ok do break
-		if tok == "--tree" do req.tree = true
-		else do return {}, .Extra_Args
-	}
-	return req, .None
-}
-
-@(private = "file")
-_parse_tab_new :: proc(s: string, pos: ^int) -> (req: Control_Request, err: Control_Parse_Error) {
-	req.verb = .Tab_New
-	for {
-		tok, ok := _next_token(s, pos)
-		if !ok do break
-		switch tok {
-		case "--view":
-			v_tok, has_v := _next_token(s, pos)
-			if !has_v do return {}, .Missing_Arg
-			req.view_id = _parse_id(v_tok) or_return
-		case "--group":
-			g_tok, has_g := _next_token(s, pos)
-			if !has_g do return {}, .Missing_Arg
-			if gid, id_err := _parse_id(g_tok); id_err == .None {
-				req.group_id = gid
-			} else {
-				req.group_name = g_tok
-			}
-		case "--session":
-			s_tok, has_s := _next_token(s, pos)
-			if !has_s do return {}, .Missing_Arg
-			req.session_id = _parse_id(s_tok) or_return
-		case: return {}, .Extra_Args
+	for _flag_next(p) {
+		switch _keyword(p) or_return {
+		case "--tree": req.tree = true
+		case "--json": req.json = true
+		case:          return .Extra_Args
 		}
 	}
-	return req, .None
+	return .None
 }
 
 @(private = "file")
-_parse_tab_close :: proc(s: string, pos: ^int) -> (req: Control_Request, err: Control_Parse_Error) {
-	req.verb = .Tab_Close
-	if tok, ok := _next_token(s, pos); ok {
-		req.tab_id = _parse_id(tok) or_return
-		if _, extra := _next_token(s, pos); extra do return {}, .Extra_Args
+_group :: proc(p: ^_Lexer, req: ^Control_Request) -> Control_Parse_Error {
+	ref, quoted := _take(p) or_return
+	if !quoted && ref == "new" {
+		req.verb = .Group_New
+		for _flag_next(p) {
+			switch _keyword(p) or_return {
+			case "--name": req.name = _name(p) or_return
+			case "--view": req.view_id = _parse_id(_arg(p) or_return) or_return
+			case:          return .Extra_Args
+			}
+		}
+		return .None
 	}
-	return req, .None
+	if !quoted && ref == "ls" {
+		req.verb = .Group_Ls
+		for _flag_next(p) {
+			if (_keyword(p) or_return) != "--json" do return .Extra_Args
+			req.json = true
+		}
+		return .None
+	}
+	req.group = ref
+	switch _keyword(p) or_return {
+	case "rename":
+		req.verb = .Group_Rename
+		req.name = _name(p) or_return
+	case "close":
+		req.verb = .Group_Close
+	case:
+		return .Unknown_Verb
+	}
+	return .None
 }
 
 @(private = "file")
-_parse_tab_rename :: proc(s: string, pos: ^int) -> (req: Control_Request, err: Control_Parse_Error) {
-	req.verb = .Tab_Rename
-	tok1, ok1 := _next_token(s, pos)
-	if !ok1 do return {}, .Missing_Arg
-	tok2, ok2 := _next_token(s, pos)
-	if ok2 {
-		req.tab_id = _parse_id(tok1) or_return
-		if tok2 == "--auto" do req.auto_rename = true
-		else do req.name = tok2
-		if _, extra := _next_token(s, pos); extra do return {}, .Extra_Args
-		return req, .None
+_tab :: proc(p: ^_Lexer, req: ^Control_Request) -> Control_Parse_Error {
+	ref, quoted := _take(p) or_return
+	if !quoted && ref == "new" {
+		req.verb = .Tab_New
+		for _flag_next(p) {
+			switch _keyword(p) or_return {
+			case "--view":    req.view_id = _parse_id(_arg(p) or_return) or_return
+			case "--group":   req.group = _arg(p) or_return
+			case "--session": req.session_id = _parse_id(_arg(p) or_return) or_return
+			case:             return .Extra_Args
+			}
+		}
+		return .None
 	}
-	if tok1 == "--auto" do req.auto_rename = true
-	else do req.name = tok1
-	return req, .None
+	req.tab = ref
+	switch _keyword(p) or_return {
+	case "close":   req.verb = .Tab_Close
+	case "detach":  req.verb = .Tab_Detach
+	case "select":  req.verb = .Tab_Select
+	case "ungroup": req.verb = .Tab_Ungroup
+	case "rename":
+		req.verb = .Tab_Rename
+		if _flag_next(p) {
+			if (_keyword(p) or_return) != "--auto" do return .Bad_Arg
+			req.auto_rename = true
+		} else {
+			req.name = _name(p) or_return
+		}
+	case "move":
+		req.verb = .Tab_Move
+		to, to_quoted := _take(p) or_return
+		if !to_quoted && to == "--group" {
+			req.group = _arg(p) or_return
+		} else {
+			idx, is_num := decimal.parse_int(to)
+			if to_quoted || !is_num || idx < 0 do return .Bad_Arg
+			req.index = idx
+		}
+	case:
+		return .Unknown_Verb
+	}
+	return .None
+}
+
+@(private = "file")
+_session :: proc(p: ^_Lexer, req: ^Control_Request) -> Control_Parse_Error {
+	ref := _arg(p) or_return
+	if ref != "." do req.session_id = _parse_id(ref) or_return
+	switch _keyword(p) or_return {
+	case "attach": req.verb = .Session_Attach
+	case "focus":  req.verb = .Session_Focus
+	case "zoom":   req.verb = .Session_Zoom
+	case "detach": req.verb = .Session_Detach
+	case "close":  req.verb = .Session_Close
+	case "swap":
+		req.verb = .Session_Swap
+		req.other_id = _parse_id(_arg(p) or_return) or_return
+	case "split":
+		req.verb = .Session_Split
+		for _flag_next(p) {
+			switch _keyword(p) or_return {
+			case "--dir":
+				switch _arg(p) or_return {
+				case "h", "horizontal", "right": req.split_dir = .Horizontal
+				case "v", "vertical", "down":    req.split_dir = .Vertical
+				case:                            return .Bad_Direction
+				}
+			case "--ratio":
+				r, ok := strconv.parse_f32(_arg(p) or_return)
+				if !ok || !(r > 0.0 && r < 1.0) do return .Bad_Arg // NaN fails both
+				req.ratio = r
+			case "--session":
+				req.other_id = _parse_id(_arg(p) or_return) or_return
+			case:
+				return .Extra_Args
+			}
+		}
+	case:
+		return .Unknown_Verb
+	}
+	return .None
 }
