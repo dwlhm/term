@@ -156,8 +156,16 @@ test_act_text_pastes_or_types :: proc(t: ^testing.T) {
 	testing.expect(t, ok && echo_received(pasted, ":wq\r"), "typed text is keys even where pastes are bracketed")
 	_, ok = _text(kitty, "aB")
 	testing.expect(t, ok && echo_received(kitty, "\x1b[97;1:1u\x1b[97;1:3u\x1b[98;2:1u\x1b[98;2:3u"), "typed under Kitty: key events, uppercase = Shift")
+	_, ok = _text(typed, "x\ry\tz")
+	testing.expect(t, ok && echo_received(typed, "x\ry\tz"), "CR is Enter, TAB is Tab")
 	code, refused := _text(typed, "")
 	testing.expect(t, !refused && code == .Bad_Request)
+	// Typed text is what a person types as text: a control is a key (Keys),
+	// so ESC cannot carry a terminal reply in (audit Q9).
+	for bad in ([]string{"a\x1b]52;c;aGk=\x07", "\x1b[?62c", "a\x07b", "a\x7fb"}) {
+		code, refused = _text(typed, bad)
+		testing.expectf(t, !refused && code == .Bad_Request, "%q is refused, got %v", bad, code)
+	}
 }
 
 @(test)

@@ -91,6 +91,17 @@ _tap :: proc(e: ^Engine, p: ^parser.Parser, key: ie.Key_Event) -> bool {
 	return true
 }
 
+// ACT_TEXT_CONTROL: why typed text with a control character is refused.
+ACT_TEXT_CONTROL :: "text holds a control character; send it as a key"
+
+// _act_control: a C0 or C1 control or DEL other than the newline, return and
+// tab that typed text turns into keys.
+@(private = "file")
+_act_control :: proc(ch: rune) -> bool {
+	if ch == '\n' || ch == '\r' || ch == '\t' do return false
+	return ch < 0x20 || (ch >= 0x7f && ch < 0xa0)
+}
+
 @(private = "file")
 _act_text :: proc(e: ^Engine, s: ^Session, text: string, want_paste: bool) -> Act_Fail {
 	if len(text) == 0 || len(text) > proto.ACT_TEXT_MAX do return Fail{.Bad_Request, "text must be 1 byte to 64 KiB"}
@@ -100,9 +111,12 @@ _act_text :: proc(e: ^Engine, s: ^Session, text: string, want_paste: bool) -> Ac
 		return nil
 	}
 	typed, _ := strings.replace_all(text, "\r\n", "\n", _out_allocator(e))
+	// Typed text is characters: a control is a key (Keys), and an ESC here
+	// could carry a terminal reply to the program (input_raw.odin).
+	for ch in typed do if _act_control(ch) do return Fail{.Bad_Request, ACT_TEXT_CONTROL}
 	for ch in typed {
 		switch ch {
-		case '\n':          _tap(e, p, {key = .Enter})
+		case '\n', '\r':    _tap(e, p, {key = .Enter})
 		case '\t':          _tap(e, p, {key = .Tab})
 		case 0x20 ..= 0x7E: _tap(e, p, {key = .Char, char = ch})
 		case:

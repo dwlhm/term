@@ -74,6 +74,7 @@ Wait with 'read --until', never with sleep.
 
 ## send: Every Argument Is One Item, Sent in Order
   plain argument     typed key by key; "\n" in it is an Enter key, "\t" a Tab key
+                     (and "\r" an Enter key); any other control is refused: --key or --raw
   --key <name>       one key; the next argument is its name
   --paste <text>     takes the next argument as its text; bracketed paste only if
                      the program turned it on (?2004), else typed like plain text
@@ -227,7 +228,7 @@ Term uses standard and private OSC sequences for non-destructive observation:
 // TERM_DOCS_REVISION orders skill contents across builds, so a refresh only
 // replaces an older one. Bump it whenever TERM_DOCS_SKILL_CONTENT changes
 // (test_docs_skill_content_matches_revision fails until you do).
-TERM_DOCS_REVISION :: "2"
+TERM_DOCS_REVISION :: "3"
 TERM_DOCS_REVISION_MARK :: "<!-- term-docs-revision: " + TERM_DOCS_REVISION + " -->"
 
 TERM_DOCS_SKILL_CONTENT :: `---

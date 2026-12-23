@@ -218,6 +218,7 @@ test_docs_skill_content_matches_revision :: proc(t: ^testing.T) {
 	REVISION_HASHES :: [?]struct{rev: string, fnv: u64}{
 		{"1", 0x63a10f7f6bb7b885},
 		{"2", 0x86c0e4364c139a30},
+		{"3", 0x531d98133b0ee843},
 	}
 	got := hash.fnv64a(transmute([]u8)string(TERM_DOCS_SKILL_CONTENT))
 	last := REVISION_HASHES[len(REVISION_HASHES) - 1]
