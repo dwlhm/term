@@ -40,7 +40,7 @@ history	B3 Stable id	packages/history/tests::test_query_nth_by_id_list	this
 history	B4 Total ingest	packages/history/tests::test_b1_b4_random_events_keep_the_budget	ab0fe6c
 history	B5 Pure	packages/history/tests::test_b5_package_is_pure	this
 termd	D1 Owner-only	make::check-termd-owner-only	this	root in the make linux-check container; nobody is cut off by the listener, the filesystem opened to all
-termd	D2 Auth asymmetry	src/app/cli::test_grant_allow_writes_contract_after_auth	this	remove, revoke and kick take no auth at all (test_grant_remove_without_auth)
+termd	D2 Auth asymmetry	src/app/cli::test_grant_allow_writes_canonical_contract_after_auth	this	seen red when allow skips the OS auth (0 asks); revoke and kick have no auth path (osauth is called only by grant allow and peer add); grant remove is gone
 termd	D3 Recheck on use	src/features/session_core/tests::test_narrowing_away_a_session_closes_its_attach	this
 termd	D4 Status spawns nothing	make::check-termd-status	this	the real termd with its helpers
 termd	D5 Closed grant classes	src/features/program/tests::test_message_class_is_refused	this
@@ -59,4 +59,3 @@ termbridge	R2 Default deny	make::check-bridge-stream	this	at termd bridge-stream
 termbridge	R3 Narrow per peer	make::check-bridge-stream	this	at termd bridge-stream (the policy helper); through termbridge in make check-termbridge-link
 termbridge	R4 Mux frame	bridge/mux::r4_a_payload_over_max_fails_the_link	this	payload at most 65510 (one Noise message; decision 4, not 1 MiB); also r4_unexpected_stream_ids_fail_the_link, r4_broken_frames_fail_the_link, r4_fuzz_never_panics_and_failure_sticks (make test-termbridge)
 termbridge	R5 Clean on loss	make::check-termbridge-link	this	the adapter killed: the link ends, its socket goes, a waiting client sees the end, nothing is left (seen red with the socket kept); signals and the 1 s group kill at slice R6b
-termbridge	R6 Adapter test	bridge/termbridge::r6_a_banner_on_stdout_fails	this	four fakes fail (banner on stdout, another preamble, no PONG, no clean shutdown: r6_* in bridge/termbridge/tests/adapter_test.rs), termbridge accept passes; seen red when a banner, any PONG or any shutdown passed

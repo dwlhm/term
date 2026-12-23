@@ -1,30 +1,30 @@
-"""termbridge between two real machines: this host (node "mac", any OS) and a
-Linux container on a docker host (node "linux"), the link carried by
-`docker exec -i` (spec doc "Term core Spec v0", tab termbridge):
+"""term-bridge between two real machines: this host (node "mac", any OS) and a
+Linux container on a docker host (node "linux"), the OSC 8402 auto-bridge
+carried by a `termctl attach` to the container over `docker exec -it`
+(docs/PROTOCOL.md; verbs: docs/internal/PEER_SPEC.md):
 
     DOCKER=~/.kiri/bin/docker python3 -I scripts/transport/termbridge_docker_test.py [bin]
 
 The container (LINUX_IMAGE, nixos/nix by default; the nix store in the
 docker volume term-nix, as make linux-check) gets the working tree as a
-tar and builds termd, termctl and termbridge for Linux with this repo's
-flake.lock toolchain (scripts/linux_env.sh). Keys are pinned the way
-docs/CLI.md's "peer add" path does it (pairing needs two people at two
-terminals: scripts/transport/pair_test.py covers it). Checks:
-  - termbridge adapter test passes over docker exec;
+tar and runs `make headless` (termd, termctl, term-bridge) for Linux with
+this repo's flake.lock toolchain (scripts/linux_env.sh). Keys are pinned
+with `termctl peer add <name> <x25519:key>`. Checks:
   - the link comes up, a socket on each node;
   - this host reads a session running on Linux (its output says Linux),
-    under the container's grant for mac; another session there is
-    Forbidden, and so is creating one;
+    under the container's grant for mac, and the container's audit names
+    principal mac, remote; another session there is Forbidden, and so is
+    creating one;
   - the container reads a session on this host under this host's grant
     for linux;
-  - SIGTERM ends the link in order: exit 0, both sockets gone.
+  - `peer ls` on each node shows the bridge active;
+  - `peer rm linux` ends the link: exit 0, both sockets gone.
 The container is removed at the end, pass or fail. Exit 0 when every
 check passes.
 """
 import json
 import os
 import shlex
-import signal
 import subprocess
 import sys
 import tempfile
