@@ -80,10 +80,11 @@ client_set_peer :: proc(s: ^Client_Set, name: string) -> ^Peer_Client {
 
 // client_set_open_peer: peer name's client, linking it first when none is
 // open; it draws with the local client's theme. nil = a bad name, no link to
-// that peer, or CLIENT_SET_PEERS_MAX peers open.
+// that peer (also while its client is lost: an attach there could not reach
+// it), or CLIENT_SET_PEERS_MAX peers open.
 client_set_open_peer :: proc(s: ^Client_Set, name: string) -> ^Client {
 	if name == "" do return nil
-	if p := client_set_peer(s, name); p != nil do return &p.c
+	if p := client_set_peer(s, name); p != nil do return nil if p.lost else &p.c
 	slot := -1
 	for p, i in s.peers do if p == nil { slot = i; break }
 	if slot < 0 do return nil
@@ -126,11 +127,16 @@ client_set_poll :: proc(s: ^Client_Set, ev: ^Set_Event) -> bool {
 }
 
 // client_set_retry tries to link each lost peer again once its time came;
-// true when one came back (its sessions are attached again).
+// true when one came back (its sessions are attached again). A lost peer that
+// shows no session any more is closed instead.
 client_set_retry :: proc(s: ^Client_Set) -> (back: bool) {
 	now := time.tick_now()._nsec
-	for p in s.peers {
+	for &p in s.peers {
 		if p == nil || !p.lost || now < p.retry_ns do continue
+		if !_shows_any(&p.c) {
+			_close_peer(&p)
+			continue
+		}
 		if client_reconnect(&p.c) {
 			p.lost = false
 			back = true

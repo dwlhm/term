@@ -6,6 +6,7 @@ package feature_session_core_tests
 // peers/box.sock to this test's own core.sock, so the link is a real one.
 
 import "core:fmt"
+import "core:mem"
 import "core:os"
 import "core:strings"
 import "core:sys/posix"
@@ -44,7 +45,15 @@ test_a_peer_client_shows_the_peers_session :: proc(t: ^testing.T) {
 
 	bad: client.Client
 	testing.expect(t, !client.client_connect(&bad, nil, nil, "../x"), "a bad peer name is refused")
-	testing.expect(t, !client.client_connect(&bad, nil, nil, "nobox"), "a peer without a link is no core")
+	// A peer without a link is no core, and the failed connect keeps nothing.
+	track: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&track, context.allocator)
+	defer mem.tracking_allocator_destroy(&track)
+	{
+		context.allocator = mem.tracking_allocator(&track)
+		testing.expect(t, !client.client_connect(&bad, nil, nil, "nobox"), "a peer without a link is no core")
+	}
+	testing.expectf(t, track.current_memory_allocated == 0, "a failed connect keeps %d bytes", track.current_memory_allocated)
 	testing.expect(t, !os.exists(fmt.tprintf("%s/nobox.sock", peers)), "nothing is started for it")
 	view_close(local)
 	os.remove_all(peers) // the test's stand-in for termbridge's dir
@@ -85,6 +94,24 @@ test_a_client_set_tells_origins_apart_and_spares_peers :: proc(t: ^testing.T) {
 		testing.expect(t, lid == id && lpeer == "", "the local pane: this machine's session")
 		testing.expect(t, pid == id && ppeer == "box", "the peer pane: the same id, on box")
 		testing.expect(t, client.client_set_owner(set, sp) == pc, "the peer client owns its pane")
+
+		// A lost peer: no new attach through it, a wake within the retry
+		// time, then it links again and its pane comes back attached.
+		peer := client.client_set_peer(set, "box")
+		peer.lost, peer.retry_ns = true, time.tick_now()._nsec + 1500 * 1_000_000
+		testing.expect(t, client.client_set_lost(set, sp), "its pane is lost")
+		testing.expect(t, client.client_set_open_peer(set, "box") == nil, "no attach through a lost peer")
+		wait := client.client_set_retry_wait_ms(set)
+		testing.expectf(t, wait >= 1 && wait <= 1500, "wake within the retry time, got %d ms", wait)
+		testing.expect(t, !client.client_set_retry(set), "not before its time")
+		peer.retry_ns = time.tick_now()._nsec
+		testing.expect(t, client.client_set_retry(set), "it links again")
+		testing.expect(t, !client.client_set_lost(set, sp) && client.client_set_retry_wait_ms(set) == -1, "nothing is lost now")
+		_pump_set(set, 3000, proc(s: ^client.Client_Set, a, b: rawptr) -> bool {
+			sess := (^session.Terminal_Session)(b)
+			return client.client_link_of(client.client_set_owner(s, sess), sess).state == .Attached
+		}, sl, sp)
+		testing.expect(t, client.client_link_of(pc, sp).state == .Attached, "its pane is attached again")
 
 		prov := client.client_set_provider(set)
 		session.session_provider_release(&prov, sp, true) // closing a peer's tab

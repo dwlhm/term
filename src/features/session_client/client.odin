@@ -85,7 +85,15 @@ client_connect :: proc(c: ^Client, wake: Client_Wake, wake_data: rawptr, peer :=
 	c.events.buf = make([]u8, CLIENT_EVENTS)
 	c.scratch = make([]u8, ipc.STREAM_MAX_PAYLOAD)
 	c.io_buf = make([]u8, ipc.STREAM_MAX_PAYLOAD)
-	return _link_up(c)
+	if _link_up(c) do return true
+	// Nothing linked: give back what was made, as before connecting.
+	ipc.client_close(&c.link)
+	delete(c.ops.buf)
+	delete(c.events.buf)
+	delete(c.scratch)
+	delete(c.io_buf)
+	c^ = {theme = theme, has_theme = has_theme}
+	return false
 }
 
 // client_peer: the peer this client reaches ("" = this machine's core).

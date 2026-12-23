@@ -66,6 +66,7 @@ _app_tab_duplicate :: proc(app: ^Term_App, tab_idx: int) {
 @(private = "file")
 _app_tab_move_to_new_window :: proc(app: ^Term_App, tab_idx: int) {
 	if app == nil || tab_idx < 0 || tab_idx >= len(app.tabs_mgr.entries) do return
+	if app_tab_shows_peer(app, tab_idx) do return // another window cannot reach it yet: the tab stays
 	sess_id := app_hand_off_tab_session(app, tab_idx)
 	if sess_id > 0 {
 		id_buf: [32]u8
@@ -77,6 +78,14 @@ _app_tab_move_to_new_window :: proc(app: ^Term_App, tab_idx: int) {
 	if len(app.tabs_mgr.entries) > 1 do app_request_close_tabs(app, tab_idx)
 }
 
+// app_tab_shows_peer: the tab's active pane shows a peer's session.
+app_tab_shows_peer :: proc(app: ^Term_App, tab_idx: int) -> bool {
+	p := mux_feat.multiplexer_get_pane(&app.mux, app.tabs_mgr.entries[tab_idx].active_pane_id)
+	if p == nil || p.session == nil do return false
+	_, peer := client_feat.client_set_session(&app.clients, p.session)
+	return peer != ""
+}
+
 // app_hand_off_tab_session: the id of the tab's active session, which a new
 // window is about to show. With other tabs left, this window lets go of it
 // (it keeps running, never killed); the last tab keeps showing it too.
@@ -84,7 +93,7 @@ app_hand_off_tab_session :: proc(app: ^Term_App, tab_idx: int) -> u32 {
 	p := mux_feat.multiplexer_get_pane(&app.mux, app.tabs_mgr.entries[tab_idx].active_pane_id)
 	if p == nil || p.session == nil do return 0
 	id, peer := client_feat.client_set_session(&app.clients, p.session)
-	if peer != "" do return 0 // another window cannot reach a peer's session yet: it starts empty
+	if peer != "" do return 0 // callers keep a peer tab (app_tab_shows_peer)
 	if id > 0 && len(app.tabs_mgr.entries) > 1 {
 		sess_feat.session_provider_release(&app.mux.provider, p.session, false)
 		p.session = nil
