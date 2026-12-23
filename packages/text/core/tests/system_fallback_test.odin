@@ -9,6 +9,7 @@ package text_core_tests
 // COLR tables, which set FT_FACE_FLAG_COLOR in FreeType 2.14.3).
 
 import "core:mem"
+import "core:os"
 import "core:testing"
 import core ".."
 import seg "../../segment"
@@ -127,6 +128,77 @@ test_system_fallback_over_capacity_reported :: proc(t: ^testing.T) {
 		testing.expect_value(t, line.over_capacity_graphemes, 2)
 	}
 	testing.expect_value(t, lib.face_count, 1)
+}
+
+@(test)
+test_system_font_discovery :: proc(t: ^testing.T) {
+	lib: core.Library
+	testing.expect_value(t, core.library_init(&lib), core.Error.None)
+	defer core.library_destroy(&lib)
+
+	buf: [4096]u8
+
+	// Boundary / invalid inputs must fail cleanly on every OS.
+	_, empty_def_ok := core.system_font_default(.Mono, nil)
+	testing.expect(t, !empty_def_ok, "empty path_buf must fail system_font_default")
+	_, empty_name_ok := core.system_font_by_name("", buf[:])
+	testing.expect(t, !empty_name_ok, "empty font name must fail system_font_by_name")
+	_, missing_name_ok := core.system_font_by_name("NonExistentFontFamilyXYZ_12345", buf[:])
+	testing.expect(t, !missing_name_ok, "missing font name must fail system_font_by_name")
+	testing.expect(t, core.system_font_cascade(.Mono, 0, context.temp_allocator) == nil, "max_count=0 must return nil")
+
+	_, neg_cp_ok := core.system_font_for_codepoint(&lib, rune(-1), .Mono, false, buf[:])
+	testing.expect(t, !neg_cp_ok, "negative codepoint must fail")
+	_, surr_cp_ok := core.system_font_for_codepoint(&lib, rune(0xD800), .Mono, false, buf[:])
+	testing.expect(t, !surr_cp_ok, "surrogate codepoint must fail")
+	_, oob_cp_ok := core.system_font_for_codepoint(&lib, rune(0x110000), .Mono, false, buf[:])
+	testing.expect(t, !oob_cp_ok, "out-of-range codepoint must fail")
+	_, empty_buf_ok := core.system_font_for_codepoint(&lib, 'A', .Mono, false, nil)
+	testing.expect(t, !empty_buf_ok, "empty path_buf must fail system_font_for_codepoint")
+	_, unassigned_ok := core.system_font_for_codepoint(&lib, 0x0378, .Mono, false, buf[:])
+	testing.expect(t, !unassigned_ok, "unassigned U+0378 must not resolve")
+	_, pua_ok := core.system_font_for_codepoint(&lib, 0x10FFFD, .Mono, false, buf[:])
+	testing.expect(t, !pua_ok, "private use U+10FFFD must not resolve")
+
+	when ODIN_OS == .Darwin || ODIN_OS == .Linux {
+		for class in ([]core.System_Font_Class{.Mono, .Sans}) {
+			m, ok := core.system_font_default(class, buf[:])
+			testing.expectf(t, ok, "system_font_default(%v) must resolve", class)
+			if ok {
+				testing.expectf(t, os.is_file(m.path), "system_font_default(%v) path %q must exist", class, m.path)
+			}
+			cascade := core.system_font_cascade(class, 8, context.temp_allocator)
+			testing.expectf(t, len(cascade) > 0, "system_font_cascade(%v) must return at least 1 font", class)
+			for cm in cascade {
+				testing.expectf(t, os.is_file(cm.path), "cascade font %q must exist", cm.path)
+			}
+		}
+	}
+
+	when ODIN_OS == .Darwin {
+		menlo, menlo_ok := core.system_font_by_name("Menlo", buf[:])
+		testing.expect(t, menlo_ok && os.is_file(menlo.path), "system_font_by_name(Menlo) must resolve on macOS")
+	}
+
+	// Per-codepoint discovery for CJK must return a non-color face loadable by text/core.
+	for class in ([]core.System_Font_Class{.Mono, .Sans}) {
+		for cp in ([]rune{0x65E5, 0x672C, 0x4E2D}) {
+			m, ok := core.system_font_for_codepoint(&lib, cp, class, false, buf[:])
+			testing.expectf(t, ok, "system_font_for_codepoint(U+%04X, %v) must succeed", u32(cp), class)
+			if !ok do continue
+			testing.expectf(t, os.is_file(m.path), "discovered path %q must exist", m.path)
+			face, ferr := core.face_load(&lib, m.path, m.face_index)
+			testing.expectf(t, ferr == .None, "face_load(%q, %d) failed: %v", m.path, m.face_index, ferr)
+			if ferr != .None do continue
+			testing.expectf(t, !core.face_is_color(&lib, face), "want_color=false must not return color face %q", m.path)
+			testing.expectf(t, core.face_glyph_index(&lib, face, cp) != 0,
+				"face (%q, %d) must map U+%04X", m.path, m.face_index, u32(cp))
+		}
+	}
+
+	// Passing nil lib must also work.
+	m_nil, ok_nil := core.system_font_for_codepoint(nil, 0x65E5, .Mono, false, buf[:])
+	testing.expect(t, ok_nil && os.is_file(m_nil.path), "system_font_for_codepoint(nil, U+65E5) must succeed")
 }
 
 }

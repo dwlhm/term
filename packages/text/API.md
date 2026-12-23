@@ -394,6 +394,37 @@ fallback_system :: proc(lib: ^Library, base: Face) -> Error
 
 `fallback_append` appends `face` to `base`'s explicit fallback chain (idempotent). `fallback_system` enables on-demand OS fallback (CoreText on macOS, Fontconfig on Linux, DirectWrite on Windows; returns `.Unsupported` on other OSes) within `Config.max_faces`.
 
+#### System Font Discovery
+
+```odin
+System_Font_Class :: enum u8 {
+	Mono,
+	Sans,
+}
+
+Font_Match :: struct {
+	path:       string,
+	face_index: int,
+}
+
+@(require_results)
+system_font_default :: proc(class: System_Font_Class, path_buf: []u8) -> (match: Font_Match, ok: bool)
+@(require_results)
+system_font_by_name :: proc(name: string, path_buf: []u8) -> (match: Font_Match, ok: bool)
+@(require_results)
+system_font_cascade :: proc(class: System_Font_Class, max_count: int, allocator := context.allocator) -> []Font_Match
+@(require_results)
+system_font_for_codepoint :: proc(
+	lib:        ^Library,
+	cp:         rune,
+	class:      System_Font_Class,
+	want_color: bool,
+	path_buf:   []u8,
+) -> (match: Font_Match, ok: bool)
+```
+
+Cross-platform OS font discovery backed by CoreText (macOS), Fontconfig (Linux), and DirectWrite (Windows, `system_font_for_codepoint`). `system_font_for_codepoint` reuses `lib`'s FreeType handle when non-nil and validates color/non-color and glyph coverage.
+
 #### Character Property Helpers
 
 ```odin

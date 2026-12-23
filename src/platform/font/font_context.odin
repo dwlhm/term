@@ -69,6 +69,7 @@ Font_Context :: struct {
 	style_class:         Font_Style_Class,
 	fallbacks:           [MAX_FALLBACKS]tc.Face,
 	fallback_paths:      [MAX_FALLBACKS]string,
+	fallback_indices:    [MAX_FALLBACKS]int,
 	fallback_count:      int,
 	pixel_size:          f32,
 	active_path:         string,
@@ -224,11 +225,12 @@ font_context_init :: proc(fc: ^Font_Context, pixel_size: f32 = 32.0, style_class
 
 	// Priority B: OS default font (.Mono fixed-pitch or .Sans system UI)
 	if !fc.has_font {
-		if os_font, ok := platform_query_os_default_font(style_class, context.temp_allocator); ok {
-			if face, err := tc.face_load(&fc.lib, os_font); err == .None {
+		os_buf: [4096]u8
+		if m, ok := tc.system_font_default(_to_core_class(style_class), os_buf[:]); ok {
+			if face, err := tc.face_load(&fc.lib, m.path, m.face_index); err == .None {
 				fc.primary_face = face
 				fc.has_font = true
-				fc.active_path = strings.clone(os_font)
+				fc.active_path = strings.clone(m.path)
 			}
 		}
 	}
@@ -249,16 +251,17 @@ font_context_init :: proc(fc: ^Font_Context, pixel_size: f32 = 32.0, style_class
 			_try_append_fallback(fc, path)
 		}
 	}
-	if os_fallback, ok := platform_query_os_default_font(style_class, context.temp_allocator); ok {
-		_try_append_fallback(fc, os_fallback)
+	os_fb_buf: [4096]u8
+	if m, ok := tc.system_font_default(_to_core_class(style_class), os_fb_buf[:]); ok {
+		_try_append_fallback(fc, m.path, m.face_index)
 	}
 
 	// Priority B: Dynamic Operating System cascade list (Arabic, CJK, etc.)
 	needed := FALLBACK_INIT_LIMIT - fc.fallback_count
 	if needed > 0 {
-		cascades := platform_query_os_cascade_fonts(needed, context.temp_allocator, style_class)
-		for path in cascades {
-			_try_append_fallback(fc, path)
+		cascades := tc.system_font_cascade(_to_core_class(style_class), needed, context.temp_allocator)
+		for m in cascades {
+			_try_append_fallback(fc, m.path, m.face_index)
 		}
 	}
 

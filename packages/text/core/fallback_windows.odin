@@ -236,7 +236,12 @@ _utf16_to_utf8 :: proc(src: []win32.WCHAR, dst: []u8) -> (string, bool) {
 _os_query :: proc(lib: ^Library, entry: ^Face_Entry, grapheme: string, want_color: bool, path_buf: []u8) -> (path: string, index: int, found: bool) {
 	if entry.os_font == nil || len(grapheme) == 0 do return "", 0, false
 	state := (^DWrite_State)(entry.os_font)
-	if state.fallback == nil do return "", 0, false
+	return _dwrite_map_grapheme(state.fallback, grapheme, path_buf)
+}
+
+@(private)
+_dwrite_map_grapheme :: proc(fallback: ^ffi.IDWriteFontFallback, grapheme: string, path_buf: []u8) -> (path: string, index: int, found: bool) {
+	if fallback == nil || len(grapheme) == 0 do return "", 0, false
 
 	units: [MAX_QUERY_UNITS]win32.WCHAR
 	n_units := 0
@@ -257,7 +262,7 @@ _os_query :: proc(lib: ^Library, entry: ^Face_Entry, grapheme: string, want_colo
 	mapped_len: u32
 	mapped_font: ^ffi.IDWriteFont
 	scale: f32
-	hr := state.fallback->MapCharacters(
+	hr := fallback->MapCharacters(
 		&src.base,
 		0,
 		u32(n_units),

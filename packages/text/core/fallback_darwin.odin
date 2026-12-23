@@ -163,7 +163,7 @@ _os_query :: proc(lib: ^Library, entry: ^Face_Entry, grapheme: string, want_colo
 	defer ffi.CFRelease(ffi.CFTypeRef(str))
 
 	if font := ffi.CTFontCreateForString(base, str, ffi.CFRange{0, ffi.CFIndex(n_units)}); font != nil {
-		path, index, found = _ct_candidate(lib, font, grapheme, needed[:n_needed], path_buf)
+		path, index, found = _darwin_ct_candidate(lib.ft_lib, font, grapheme, needed[:n_needed], .Any, path_buf)
 		ffi.CFRelease(ffi.CFTypeRef(font))
 		if found do return
 	}
@@ -175,20 +175,27 @@ _os_query :: proc(lib: ^Library, entry: ^Face_Entry, grapheme: string, want_colo
 		desc := ffi.CTFontDescriptorRef(ffi.CFArrayGetValueAtIndex(cascade, ffi.CFIndex(i)))
 		font := ffi.CTFontCreateWithFontDescriptor(desc, 12.0, nil)
 		if font == nil do continue
-		path, index, found = _ct_candidate(lib, font, grapheme, needed[:n_needed], path_buf)
+		path, index, found = _darwin_ct_candidate(lib.ft_lib, font, grapheme, needed[:n_needed], .Any, path_buf)
 		ffi.CFRelease(ffi.CFTypeRef(font))
 		if found do return
 	}
 	return "", 0, false
 }
 
-// _ct_candidate checks one CoreText font: it must not be the Last Resort font,
-// must map needed, have a file URL, and FreeType must
-// load a face of that file that covers grapheme: the face with CoreText's
+// _darwin_ct_candidate checks one CoreText font: it must not be the Last Resort
+// font, must map needed, have a file URL, and FreeType must load a face of that
+// file that covers grapheme and satisfies want: the face with CoreText's
 // PostScript name, else the first covering face (CoreText may name a font by a
 // PostScript name its file does not hold).
-@(private = "file")
-_ct_candidate :: proc(lib: ^Library, font: ffi.CTFontRef, grapheme: string, needed: []u16, path_buf: []u8) -> (path: string, index: int, found: bool) {
+@(private)
+_darwin_ct_candidate :: proc(
+	ft_lib:   ffi.FT_Library,
+	font:     ffi.CTFontRef,
+	grapheme: string,
+	needed:   []u16,
+	want:     Color_Want,
+	path_buf: []u8,
+) -> (path: string, index: int, found: bool) {
 	if len(needed) > 0 {
 		glyphs: [MAX_QUERY_UNITS]ffi.CGGlyph
 		if !ffi.CTFontGetGlyphsForCharacters(font, raw_data(needed), raw_data(glyphs[:]), ffi.CFIndex(len(needed))) {
@@ -211,11 +218,11 @@ _ct_candidate :: proc(lib: ^Library, font: ffi.CTFontRef, grapheme: string, need
 	path = string(path_buf[:n])
 
 	if ps_ok {
-		if idx, ok := _ft_face_index_for_ps(lib, path, ps); ok && _ft_face_covers(lib, path, idx, grapheme) {
+		if idx, ok := _ft_face_index_for_ps(ft_lib, path, ps); ok && _ft_face_covers(ft_lib, path, idx, grapheme, want) {
 			return path, idx, true
 		}
 	}
-	index, found = _ft_first_covering_face(lib, path, grapheme)
+	index, found = _ft_first_covering_face(ft_lib, path, grapheme, want)
 	return path, index, found
 }
 
@@ -232,35 +239,41 @@ _c_path :: proc(path: string, buf: []u8) -> (cstring, bool) {
 // negative value of face_index, face->num_faces gives the number of faces
 // within the font file.").
 @(private = "file")
-_ft_num_faces :: proc(lib: ^Library, path: cstring) -> int {
+_ft_num_faces :: proc(ft_lib: ffi.FT_Library, path: cstring) -> int {
 	probe: ffi.FT_Face
-	if ffi.FT_New_Face(lib.ft_lib, path, -1, &probe) != 0 || probe == nil do return 0
+	if ffi.FT_New_Face(ft_lib, path, -1, &probe) != 0 || probe == nil do return 0
 	n := int(probe.num_faces)
 	ffi.FT_Done_Face(probe)
 	return min(n, 0x10000)
 }
 
 // _ft_face_covers opens face face_index of path with FreeType and checks that
-// it maps every code point of grapheme that needs a glyph.
+// it maps every code point of grapheme that needs a glyph and matches want.
 @(private = "file")
-_ft_face_covers :: proc(lib: ^Library, path: string, face_index: int, grapheme: string) -> bool {
+_ft_face_covers :: proc(ft_lib: ffi.FT_Library, path: string, face_index: int, grapheme: string, want: Color_Want) -> bool {
 	cpath: [MAX_OS_PATH_BYTES + 1]u8
 	cp, ok := _c_path(path, cpath[:])
 	if !ok do return false
 	f: ffi.FT_Face
-	if ffi.FT_New_Face(lib.ft_lib, cp, ffi.FT_Long(face_index), &f) != 0 || f == nil do return false
+	if ffi.FT_New_Face(ft_lib, cp, ffi.FT_Long(face_index), &f) != 0 || f == nil do return false
 	defer ffi.FT_Done_Face(f)
+	is_color := f.face_flags & ffi.FT_FACE_FLAG_COLOR != 0
+	switch want {
+	case .Any:
+	case .Color:    if !is_color do return false
+	case .No_Color: if is_color do return false
+	}
 	probe_entry := Face_Entry{ft_face = f}
 	return _face_covers(&probe_entry, grapheme)
 }
 
 @(private = "file")
-_ft_first_covering_face :: proc(lib: ^Library, path: string, grapheme: string) -> (int, bool) {
+_ft_first_covering_face :: proc(ft_lib: ffi.FT_Library, path: string, grapheme: string, want: Color_Want) -> (int, bool) {
 	cpath: [MAX_OS_PATH_BYTES + 1]u8
 	cp, ok := _c_path(path, cpath[:])
 	if !ok do return 0, false
-	for i in 0 ..< _ft_num_faces(lib, cp) {
-		if _ft_face_covers(lib, path, i, grapheme) do return i, true
+	for i in 0 ..< _ft_num_faces(ft_lib, cp) {
+		if _ft_face_covers(ft_lib, path, i, grapheme, want) do return i, true
 	}
 	return 0, false
 }
@@ -281,29 +294,29 @@ _ft_first_covering_face :: proc(lib: ^Library, path: string, grapheme: string) -
 //     instances are only returned if the named instance is set with
 //     FT_Set_Named_Instance".
 @(private = "file")
-_ft_face_index_for_ps :: proc(lib: ^Library, path: string, ps: string) -> (int, bool) {
+_ft_face_index_for_ps :: proc(ft_lib: ffi.FT_Library, path: string, ps: string) -> (int, bool) {
 	cpath: [MAX_OS_PATH_BYTES + 1]u8
 	cp, path_ok := _c_path(path, cpath[:])
 	if !path_ok do return 0, false
 
-	for i in 0 ..< _ft_num_faces(lib, cp) {
-		if _ft_ps_name_is(lib, cp, i, ps) do return i, true
+	for i in 0 ..< _ft_num_faces(ft_lib, cp) {
+		if _ft_ps_name_is(ft_lib, cp, i, ps) do return i, true
 		probe: ffi.FT_Face
-		if ffi.FT_New_Face(lib.ft_lib, cp, ffi.FT_Long(-(i + 1)), &probe) != 0 || probe == nil do continue
+		if ffi.FT_New_Face(ft_lib, cp, ffi.FT_Long(-(i + 1)), &probe) != 0 || probe == nil do continue
 		instances := int((probe.style_flags >> 16) & 0x7FFF)
 		ffi.FT_Done_Face(probe)
 		for j in 1 ..= instances {
 			idx := i | (j << 16)
-			if _ft_ps_name_is(lib, cp, idx, ps) do return idx, true
+			if _ft_ps_name_is(ft_lib, cp, idx, ps) do return idx, true
 		}
 	}
 	return 0, false
 }
 
 @(private = "file")
-_ft_ps_name_is :: proc(lib: ^Library, path: cstring, face_index: int, ps: string) -> bool {
+_ft_ps_name_is :: proc(ft_lib: ffi.FT_Library, path: cstring, face_index: int, ps: string) -> bool {
 	f: ffi.FT_Face
-	if ffi.FT_New_Face(lib.ft_lib, path, ffi.FT_Long(face_index), &f) != 0 || f == nil do return false
+	if ffi.FT_New_Face(ft_lib, path, ffi.FT_Long(face_index), &f) != 0 || f == nil do return false
 	defer ffi.FT_Done_Face(f)
 	name := ffi.FT_Get_Postscript_Name(f)
 	return name != nil && string(name) == ps

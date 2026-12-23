@@ -41,6 +41,11 @@ _os_query :: proc(lib: ^Library, entry: ^Face_Entry, grapheme: string, want_colo
 // no font covers text, text is invalid UTF-8, or path_buf is too small.
 // Shared with src/platform/font (Term's per-code-point discovery).
 fontconfig_font_for_text :: proc(text: string, family: string, want_color: bool, path_buf: []u8) -> (path: string, index: int, found: bool) {
+	return _fontconfig_query_text(text, family, .Color if want_color else .Any, path_buf)
+}
+
+@(private)
+_fontconfig_query_text :: proc(text: string, family: string, want: Color_Want, path_buf: []u8) -> (path: string, index: int, found: bool) {
 	if len(text) == 0 do return "", 0, false
 	if ffi.FcInit() == ffi.FcFalse do return "", 0, false
 
@@ -78,7 +83,7 @@ fontconfig_font_for_text :: proc(text: string, family: string, want_color: bool,
 	ffi.FcCharSetDestroy(cs)
 	if added == ffi.FcFalse do return "", 0, false
 
-	if want_color && ffi.FcPatternAddBool(pat, ffi.FC_COLOR, ffi.FcTrue) == ffi.FcFalse do return "", 0, false
+	if want == .Color && ffi.FcPatternAddBool(pat, ffi.FC_COLOR, ffi.FcTrue) == ffi.FcFalse do return "", 0, false
 	if ffi.FcConfigSubstitute(nil, pat, .Pattern) == ffi.FcFalse do return "", 0, false
 	ffi.FcDefaultSubstitute(pat)
 
@@ -91,6 +96,10 @@ fontconfig_font_for_text :: proc(text: string, family: string, want_color: bool,
 
 	for i in 0 ..< int(set.nfont) {
 		font := set.fonts[i]
+		if want == .No_Color {
+			is_col: ffi.FcBool
+			if ffi.FcPatternGetBool(font, ffi.FC_COLOR, 0, &is_col) == .Match && is_col == ffi.FcTrue do continue
+		}
 		if needed > 0 {
 			fcs: ^ffi.FcCharSet
 			if ffi.FcPatternGetCharSet(font, ffi.FC_CHARSET, 0, &fcs) != .Match || fcs == nil do continue
