@@ -50,7 +50,7 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all headless termd termctl term-bridge termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-gui-examples run-text-field-demo test-keymap test-keymap-mutants test-keymap-examples test-composer test-render-contract test-gpu check esctest clean help bench bench-quick bench-gui bench-keymap bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge formal-session laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-kill-exited check-termctl-laws check-bridge-stream check-termbridge-link check-termbridge-docker check-term-window check-termd-owner-only linux-check e2e-keymap-linux test-text-core-linux test-decimal
+.PHONY: all headless termd termctl term-bridge termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-gui-examples run-text-field-demo test-keymap test-keymap-mutants test-keymap-examples test-composer test-render-contract test-render-snapshot test-gpu check esctest clean help bench bench-quick bench-gui bench-keymap bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge formal-session laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-kill-exited check-termctl-laws check-bridge-stream check-termbridge-link check-termbridge-docker check-term-window check-termd-owner-only linux-check e2e-keymap-linux test-text-core-linux test-decimal
 
 all: term harness-features harness-render-terminal harness-composer
 
@@ -231,7 +231,7 @@ bench-session:
 bench-throughput: term
 	python3 -I scripts/stress/throughput.py -t $(OUT_DIR)/term $(ARGS)
 
-test: test-version test-conformance test-termbridge test-decimal test-layers test-app test-cli test-headless-elements test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth test-tabs test-multiplexer test-interaction test-ui test-gui test-keymap test-text test-composer test-render-contract test-gpu test-features test-e2e
+test: test-version test-conformance test-termbridge test-decimal test-layers test-app test-cli test-headless-elements test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth test-tabs test-multiplexer test-interaction test-ui test-gui test-keymap test-text test-composer test-render-contract test-render-snapshot test-gpu test-features test-e2e
 
 # term-contrib (programs and clients built only on Term's public surface,
 # https://github.com/dwlhm/term-contrib) runs its tests against this build, so
@@ -518,6 +518,9 @@ test-gpu: harness-render-terminal
 test-render-contract:
 	$(ODIN) test src/core/render/contract/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
+test-render-snapshot:
+	$(ODIN) test src/core/render/snapshot/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+
 # Proofs over the contract algebra, grant & peer security invariants (formal/README.md). Needs z3 on PATH.
 formal:
 	@command -v z3 >/dev/null || { echo "make formal: z3 not found on PATH (add z3 to the devshell)"; exit 1; }
@@ -652,6 +655,7 @@ check: $(LUA_LIB)
 	$(ODIN) check packages/pty/tests $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/font $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/core/render/atlas $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check src/core/render/snapshot $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/core/render/terminal $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/core/render/terminal/instance $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/vt/extension $(CHECK_FLAGS) -no-entry-point
@@ -722,6 +726,7 @@ help:
 	@echo "  test                        Run all active core unit tests"
 	@echo "  test-composer               Run composer pipeline unit tests"
 	@echo "  test-render-contract        Run render contract & damage unit tests"
+	@echo "  test-render-snapshot        Run tab snapshot store unit tests"
 	@echo "  check                       Type check all active core modules and harnesses"
 	@echo "  esctest                     Run the esctest2 VT conformance suite inside Term"
 	@echo "  clean                       Remove build artifacts and binaries"

@@ -167,6 +167,14 @@ tabs_manager_get_active :: proc(tm: ^Tabs_Manager) -> (tab_idx: int, entry: ^Tab
 	return tm.active_idx, &tm.entries[tm.active_idx]
 }
 
+// tabs_manager_tab_index: where the tab with this id is now (-1: gone). Ids are stable across
+// reorders, indexes are not.
+tabs_manager_tab_index :: proc(tm: ^Tabs_Manager, tab_id: u32) -> int {
+	if tm == nil || tab_id == 0 do return -1
+	for &tab, i in tm.entries do if tab.id == tab_id do return i
+	return -1
+}
+
 // tab_entry_title: the tab's own title, or TAB_TITLE_FALLBACK while it has none.
 tab_entry_title :: proc(entry: ^Tab_Entry) -> string {
 	if entry == nil || entry.title_len <= 0 do return TAB_TITLE_FALLBACK

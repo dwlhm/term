@@ -137,13 +137,13 @@ _encode_instance_target :: proc(
 	}
 }
 
-_encode_readback :: proc(enc: contract.Gpu_CommandEncoder, tex: contract.Gpu_Texture, buf: contract.Gpu_Buffer, bytes_per_row: u32) {
+_encode_readback :: proc(enc: contract.Gpu_CommandEncoder, tex: contract.Gpu_Texture, buf: contract.Gpu_Buffer, bytes_per_row: u32, w := COLOR_TEST_W, h := COLOR_TEST_H) {
 	enc_wgpu := wgpu.CommandEncoder(rawptr(enc))
 	src := wgpu.TexelCopyTextureInfo{texture = wgpu.Texture(rawptr(tex)), mipLevel = 0, origin = {0, 0, 0}, aspect = .All}
 	dst := wgpu.TexelCopyBufferInfo{
-		layout = {offset = 0, bytesPerRow = bytes_per_row, rowsPerImage = COLOR_TEST_H},
+		layout = {offset = 0, bytesPerRow = bytes_per_row, rowsPerImage = h},
 		buffer = wgpu.Buffer(rawptr(buf)),
 	}
-	size := wgpu.Extent3D{width = COLOR_TEST_W, height = COLOR_TEST_H, depthOrArrayLayers = 1}
+	size := wgpu.Extent3D{width = w, height = h, depthOrArrayLayers = 1}
 	wgpu.CommandEncoderCopyTextureToBuffer(enc_wgpu, &src, &dst, &size)
 }

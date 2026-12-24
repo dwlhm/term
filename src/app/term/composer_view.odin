@@ -4,6 +4,7 @@ package term
 // Part of Tier 3 Application Shell (src/app/term/*).
 
 import contract "../../core/render/contract"
+import snapshot "../../core/render/snapshot"
 import composer "../../../packages/composer"
 import pipeline "../../../packages/composer/pipeline"
 import scheduler "../../../packages/composer/scheduler"
@@ -32,6 +33,8 @@ Composer_View :: struct {
 	screen_h: f32,
 	app_keys:  [composer.COMPOSER_APP_LAYERS]App_Layer_Key,
 	app_pixels: [composer.COMPOSER_APP_LAYERS]App_Pixel_Slot,
+	snapshots: snapshot.Snapshot_Store, // keyed by Tab_Entry.id
+	drawn_tab: Drawn_Tab,
 }
 
 @(private)
@@ -59,7 +62,10 @@ composer_view_init :: proc(
 	cv.app_keys = {}
 	cv.app_pixels = {}
 
+	cv.drawn_tab = {}
+
 	if !pipeline.composer_pipeline_init(&cv.pipe, device, queue, format, screen_w, screen_h) do return false
+	if !snapshot.snapshot_store_init(&cv.snapshots, device, queue, format) do return false
 	scheduler.scheduler_init(&cv.sched)
 
 	w := _quantize_layer_cap(0, u32(screen_w))
@@ -83,9 +89,11 @@ composer_view_init :: proc(
 
 composer_view_destroy :: proc(cv: ^Composer_View) {
 	if cv == nil do return
+	snapshot.snapshot_store_destroy(&cv.snapshots)
 	pipeline.composer_pipeline_destroy(&cv.pipe)
 	cv.app_keys = {}
 	cv.app_pixels = {}
+	cv.drawn_tab = {}
 }
 
 // composer_view_set_clear_color takes a straight-alpha color. The window's surface holds

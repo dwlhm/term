@@ -394,8 +394,13 @@ _app_frame_raster :: proc(user: rawptr, enc: contract.Gpu_CommandEncoder, l: ^co
 	app := ctx.app
 
 	switch l.id {
-	case TERMINAL_LAYER_ID, POPUP_LAYER_ID:
-		return _app_raster_terminal_layer(app, enc, l, l.id == POPUP_LAYER_ID)
+	case TERMINAL_LAYER_ID:
+		area := layout_compute_content_area(&app.layout)
+		composer_view_snapshot_tabs(&app.composer, enc, l, &app.tabs_mgr, composer.rect_make(area[0], area[1], area[2], area[3]))
+		return _app_raster_terminal_layer(app, enc, l, false)
+
+	case POPUP_LAYER_ID:
+		return _app_raster_terminal_layer(app, enc, l, true)
 
 	case CURSOR_LAYER_ID:
 		return _app_raster_cursor(app, enc, l)

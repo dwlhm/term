@@ -1239,6 +1239,7 @@ _run_truth_fuzzer_and_negative_tests :: proc(h: ^Harness_State) -> bool {
 	fmt.println("================================================================================")
 
 	if !_run_color_layout_regression(h) do return false
+	if !_run_snapshot_pixels(h) do return false
 
 	// Neg-1: ±1 column dilation disabled
 	fmt.println("  [Negative 1] ±1 column dilation disabled:")
