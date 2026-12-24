@@ -50,7 +50,10 @@ here yet.
   <session> attach` (also `tab new`, `split`; `$TERM_PEER`). The pane works like
   a local one; a lost link marks it lost and it comes back by itself; closing
   never ends the peer's program. Moving such a tab to a new window keeps it
-  (`--attach-window <id> --attach-peer <name>`).
+  (`--attach-window <id> --attach-peer <name>`). Its tab is titled `box: …`
+  (`box (lost): …` with a banner on the pane while the link is down), and the
+  peer's other sessions join the background pill once one of them is shown.
+- A tab with a title you set no longer redraws the window chrome every 200 ms.
 - Tab and group names with spaces work in `term` (quote them).
 
 ---

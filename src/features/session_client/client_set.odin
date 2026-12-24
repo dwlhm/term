@@ -2,9 +2,12 @@ package feature_session_client
 
 // A viewer's clients, one per origin: this machine's core and each linked
 // peer's (term attach --peer). A session belongs to the client that attached
-// it. A peer's client can be lost (its bridge ended) while the local one keeps
-// going: it tries to link again every CLIENT_PEER_RETRY_MS, and its sessions
-// come back attached when it does (client_reconnect).
+// it. A peer's client is opened by the first attach there (the viewer never
+// looks for peers) and stays while its link does, so the peer's background
+// sessions keep coming (a LIST on each link, then its rows). It can be lost
+// (its bridge ended) while the local one keeps going: it tries to link again
+// every CLIENT_PEER_RETRY_MS, and its sessions come back attached when it
+// does (client_reconnect). A lost peer that shows no session is closed.
 //
 // Closing or quitting never ends a peer's program: the set's provider
 // releases a peer's session without killing it, whatever the caller asks.
@@ -97,18 +100,15 @@ client_set_open_peer :: proc(s: ^Client_Set, name: string) -> ^Client {
 		return nil
 	}
 	s.peers[slot] = p
+	_ = client_list(&p.c) // its background sessions
 	return &p.c
 }
 
-// client_set_close_idle_peers closes each peer client that shows no session.
-client_set_close_idle_peers :: proc(s: ^Client_Set) {
-	for &p in s.peers do if p != nil && !_shows_any(&p.c) do _close_peer(&p)
-}
-
 // client_set_poll takes the next event of any client, the local one first.
-// A peer's Core_Lost is answered here: one try to link again, and if that
-// fails the peer is lost (client_set_retry tries again later). The event is
-// still given, so the caller can redraw.
+// A peer's Core_Lost is answered here: one try to link again (its sessions
+// are listed again), and if that fails the peer is lost (client_set_retry
+// tries again later). The event is still given: the caller drops what it
+// knew of that peer's sessions and redraws.
 client_set_poll :: proc(s: ^Client_Set, ev: ^Set_Event) -> bool {
 	if client_poll(&s.local, &ev.ev) {
 		ev.peer = ""
@@ -117,9 +117,13 @@ client_set_poll :: proc(s: ^Client_Set, ev: ^Set_Event) -> bool {
 	for p in s.peers {
 		if p == nil || p.lost || !client_poll(&p.c, &ev.ev) do continue
 		ev.peer = client_peer(&p.c)
-		if ev.kind == .Core_Lost && !client_reconnect(&p.c) {
-			p.lost = true
-			p.retry_ns = time.tick_now()._nsec + CLIENT_PEER_RETRY_MS * 1_000_000
+		if ev.kind == .Core_Lost {
+			if client_reconnect(&p.c) {
+				_ = client_list(&p.c)
+			} else {
+				p.lost = true
+				p.retry_ns = time.tick_now()._nsec + CLIENT_PEER_RETRY_MS * 1_000_000
+			}
 		}
 		return true
 	}
@@ -127,8 +131,8 @@ client_set_poll :: proc(s: ^Client_Set, ev: ^Set_Event) -> bool {
 }
 
 // client_set_retry tries to link each lost peer again once its time came;
-// true when one came back (its sessions are attached again). A lost peer that
-// shows no session any more is closed instead.
+// true when one came back (its sessions are attached and listed again). A
+// lost peer that shows no session any more is closed instead.
 client_set_retry :: proc(s: ^Client_Set) -> (back: bool) {
 	now := time.tick_now()._nsec
 	for &p in s.peers {
@@ -138,6 +142,7 @@ client_set_retry :: proc(s: ^Client_Set) -> (back: bool) {
 			continue
 		}
 		if client_reconnect(&p.c) {
+			_ = client_list(&p.c)
 			p.lost = false
 			back = true
 		} else {

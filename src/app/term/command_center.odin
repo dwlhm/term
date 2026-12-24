@@ -22,17 +22,21 @@ Command_Center_Row :: struct {
 	action:     Action_Id,
 	tab_index:  int,
 	session_id: u32,
+	// session_peer: the peer whose core runs session_id ("" = this machine);
+	// a copy, as registry entries move.
+	session_peer: sess_feat.Registry_Text,
 	score:      int,
 }
 
 Command_Center_Outcome :: enum u8 { None, Run_Action, Select_Tab, Attach_Session, Kill_Session }
 
 Command_Center_Result :: struct {
-	outcome:    Command_Center_Outcome,
-	action:     Action_Id,
-	tab_index:  int,
-	session_id: u32,
-	handled:    bool,
+	outcome:      Command_Center_Outcome,
+	action:       Action_Id,
+	tab_index:    int,
+	session_id:   u32,
+	session_peer: sess_feat.Registry_Text,
+	handled:      bool,
 }
 
 Command_Center_Sources :: struct {
@@ -95,20 +99,22 @@ _rebuild :: proc(cc: ^Command_Center_State, src: Command_Center_Sources) {
 
 @(private = "file")
 _same_row :: proc(a, b: Command_Center_Row) -> bool {
-	return a.kind == b.kind && a.action == b.action && a.tab_index == b.tab_index && a.session_id == b.session_id
+	a_peer, b_peer := a.session_peer, b.session_peer
+	return a.kind == b.kind && a.action == b.action && a.tab_index == b.tab_index && a.session_id == b.session_id &&
+	       sess_feat.registry_text(&a_peer) == sess_feat.registry_text(&b_peer)
 }
 
 @(private = "file")
 _activate_row :: proc(cc: ^Command_Center_State, src: Command_Center_Sources, idx: int) -> Command_Center_Result {
 	if idx < 0 || idx >= cc.row_count do return {handled = true}
-	row := cc.rows[idx]
-	res := Command_Center_Result{handled = true, action = row.action, tab_index = row.tab_index, session_id = row.session_id}
+	row := &cc.rows[idx]
+	res := Command_Center_Result{handled = true, action = row.action, tab_index = row.tab_index, session_id = row.session_id, session_peer = row.session_peer}
 	switch row.kind {
 	case .Header:  return res
 	case .Action:  res.outcome = .Run_Action
 	case .Tab:     res.outcome = .Select_Tab
 	case .Session:
-		entry := sess_feat.session_registry_find(src.sessions, row.session_id)
+		entry := sess_feat.session_registry_find(src.sessions, row.session_id, sess_feat.registry_text(&row.session_peer))
 		if entry == nil || entry.state == .Exit do return res
 		res.outcome = .Attach_Session
 	}
@@ -213,8 +219,12 @@ command_center_handle_key :: proc(cc: ^Command_Center_State, key: sdl3.Keycode, 
 		return _activate_row(cc, src, cc.selected_idx)
 	}
 	if cc.mode == .Sessions && key == sdl3.K_BACKSPACE && (mod & sdl3.KMOD_GUI) != sdl3.KMOD_NONE {
-		if cc.selected_idx < cc.row_count && cc.rows[cc.selected_idx].kind == .Session {
-			return {outcome = .Kill_Session, session_id = cc.rows[cc.selected_idx].session_id, handled = true}
+		// A peer's session is never ended from here (it runs on another
+		// machine, maybe someone else's): only this machine's are killed.
+		if cc.selected_idx >= 0 && cc.selected_idx < cc.row_count {
+			if row := &cc.rows[cc.selected_idx]; row.kind == .Session && row.session_peer.len == 0 {
+				return {outcome = .Kill_Session, session_id = row.session_id, handled = true}
+			}
 		}
 		return {handled = true}
 	}

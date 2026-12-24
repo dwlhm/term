@@ -61,14 +61,18 @@ _state_rank :: proc(e: ^sess_feat.Detached_Session_Entry) -> int {
 	return 5
 }
 
-// _by_session orders attention first, then Blocked, Running, Idle, Prompt, Exit, then id.
+// _by_session orders attention first, then Blocked, Running, Idle, Prompt,
+// Exit, then this machine's before peers' (by name), then id.
 @(private = "file")
 _by_session :: proc(src: Command_Center_Sources, a, b: Command_Center_Row) -> bool {
-	ea := sess_feat.session_registry_find(src.sessions, a.session_id)
-	eb := sess_feat.session_registry_find(src.sessions, b.session_id)
+	a_peer, b_peer := a.session_peer, b.session_peer
+	pa, pb := sess_feat.registry_text(&a_peer), sess_feat.registry_text(&b_peer)
+	ea := sess_feat.session_registry_find(src.sessions, a.session_id, pa)
+	eb := sess_feat.session_registry_find(src.sessions, b.session_id, pb)
 	att_a, att_b := ea != nil && ea.attention, eb != nil && eb.attention
 	if att_a != att_b do return att_a
 	if _state_rank(ea) != _state_rank(eb) do return _state_rank(ea) < _state_rank(eb)
+	if pa != pb do return pa < pb
 	return a.session_id < b.session_id
 }
 
@@ -116,8 +120,9 @@ command_center_session_label :: proc(e: ^sess_feat.Detached_Session_Entry) -> st
 _build_sessions :: proc(cc: ^Command_Center_State, src: Command_Center_Sources, q: string) {
 	if src.sessions == nil do return
 	for &e in src.sessions.entries {
-		if sc := command_center_score(q, command_center_session_label(&e), ""); sc > 0 {
-			_ = _push(cc, {kind = .Session, session_id = e.id, score = sc})
+		// A peer's name finds its sessions too.
+		if sc := command_center_score(q, command_center_session_label(&e), sess_feat.registry_text(&e.peer)); sc > 0 {
+			_ = _push(cc, {kind = .Session, session_id = e.id, session_peer = e.peer, score = sc})
 		}
 	}
 	_sort_rows(cc, src, _by_session)

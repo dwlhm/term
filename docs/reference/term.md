@@ -52,10 +52,17 @@ term --peer box 3 split --session 4       # beside it, another of box's
   select`, `group …`, `app …`) is refused, since tabs and groups are this
   window's. `.` with `--peer` is the focused pane.
 - Closing or quitting never ends a peer's program: its pane is only let go.
-- When the link ends (detach, SSH drops), the pane stays and `term view ls`
-  marks it lost (`"lost": true`); it comes back by itself when the link
-  returns. The window does not mark it yet, and what is typed into it while
-  lost is dropped.
+- A peer's tab is titled `box: …` (a title you set stays as you set it).
+- Once a session of a peer is shown, the window keeps its link to that peer
+  while the link lasts, also after its last tab closes: the peer's other
+  sessions are in the background pill and the Sessions list ("peer box"),
+  where they can be opened but not killed. The window never looks for peers
+  by itself.
+- When the link ends (detach, SSH drops), the pane stays, its tab reads
+  `box (lost): …`, a banner on the pane says so, and `term view ls` marks it
+  lost (`"lost": true`); the peer leaves the pill. It comes back by itself
+  when the link returns. What is typed into a lost pane is dropped, and its
+  tab cannot be moved to a new window until then.
 - No link to that peer: exit 2, as in `termctl`; exit 1 ("no link to peer")
   while the window's own link to it is still lost.
 - `swap` and `split --session` take both sessions from one machine.

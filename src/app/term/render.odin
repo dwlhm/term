@@ -55,7 +55,8 @@ tab_title_mask_path :: proc(title: string, allocator := context.temp_allocator) 
 		}
 	}
 
-	return title
+	// Always allocator's: callers pass titles read into their own stack buffers.
+	return strings.clone(title, allocator)
 }
 
 // app_pane_title resolves the user-facing title for a pane (e.g. masked cwd or foreground process).
@@ -87,10 +88,10 @@ app_sync_tab_titles :: proc(app: ^Term_App) -> (dirty: bool) {
 			pane_id = entry.active_pane_id
 		}
 
-		target_title := app_pane_title(app, pane_id, "Shell")
+		target_title := app_peer_title(app, pane_id, app_pane_title(app, pane_id, "Shell"))
 		current := string(entry.title_buf[:entry.title_len])
-		if current != target_title {
-			tabs_feat.tabs_manager_set_title(&app.tabs_mgr, i, target_title)
+		// A title the user set stays (set_title refuses it): nothing changed then.
+		if current != target_title && tabs_feat.tabs_manager_set_title(&app.tabs_mgr, i, target_title) {
 			chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
 			dirty = true
 		}
@@ -465,6 +466,7 @@ app_render_frame :: proc(app: ^Term_App, term_dirty: bool = true, chrome_event_d
 			app.automation_notice,
 			&app.divider_anim,
 			&app.km,
+			lost_peers = app_peer_lost_panes(app),
 		) || chrome_dirty
 	}
 

@@ -144,7 +144,8 @@ _control_attach_session :: proc(app: ^Term_App, id: u32, peer: string, b: ^strin
 			ctrl_feat.control_write_err(b, .Not_Found, fmt.tprintf("no link to peer %s", peer))
 			return 0, nil, false
 		}
-	} else if entry := sess_feat.session_registry_find(&app.session_reg, id); entry != nil && entry.state == .Exit {
+	}
+	if entry := sess_feat.session_registry_find(&app.session_reg, id, peer); entry != nil && entry.state == .Exit {
 		ctrl_feat.control_write_err(b, .Exited, "session has exited")
 		return 0, nil, false
 	}
@@ -156,6 +157,6 @@ _control_attach_session :: proc(app: ^Term_App, id: u32, peer: string, b: ^strin
 	}
 	hl.model_set_clipboard_sink(sess, _app_osc_52_sink, rawptr(&app.clipboard))
 	pane_id = mux_feat.multiplexer_add_terminal_pane(&app.mux, sess)
-	if peer == "" do _ = sess_feat.session_registry_remove(&app.session_reg, id) // the pill is this machine's
+	_ = sess_feat.session_registry_remove(&app.session_reg, id, peer)
 	return pane_id, sess, true
 }

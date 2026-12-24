@@ -34,6 +34,7 @@ chrome_view_build_draw_list :: proc(
 	divider_anim: ^Divider_Anim_State = nil,
 	km: ^keymap.Keymap = nil,
 	platform: keymap.Platform = TERM_HOST_PLATFORM,
+	lost_peers: []Peer_Lost_Pane = nil,
 ) -> (dirty: bool) {
 	if cv == nil do return false
 
@@ -66,8 +67,11 @@ chrome_view_build_draw_list :: proc(
 				}
 			}
 
+			// A pane whose peer is unreachable says so first: nothing typed there arrives.
 			notice_kind: Maybe(Automation_Notice_Kind) = notice.kind if automation_notice_active(notice, pane.session) else nil
-			if bprops, bok := automation_banner_props(layout, &pane, notice_kind, takeover_shortcut); bok {
+			if lprops, lok := peer_lost_banner_props(layout, &pane, lost_peers); lok {
+				_, _ = comp.notice_banner_resolve_emit(&cv.scene, &cv.draw_list, lprops)
+			} else if bprops, bok := automation_banner_props(layout, &pane, notice_kind, takeover_shortcut); bok {
 				_, _ = comp.notice_banner_resolve_emit(&cv.scene, &cv.draw_list, bprops)
 			}
 

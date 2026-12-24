@@ -515,7 +515,7 @@ app_attach_session_pane :: proc(app: ^Term_App, id: u32, cols, rows: int, peer :
 		return 0, false
 	}
 	app_bind_session_extensions(app, p_term)
-	if peer == "" do _ = sess_feat.session_registry_remove(&app.session_reg, id) // the pill is this machine's
+	_ = sess_feat.session_registry_remove(&app.session_reg, id, peer)
 	damage.damage_mark_all(&sess.term.damage)
 	return p_term, true
 }

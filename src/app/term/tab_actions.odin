@@ -66,7 +66,7 @@ _app_tab_duplicate :: proc(app: ^Term_App, tab_idx: int) {
 
 @(private = "file")
 _app_tab_move_to_new_window :: proc(app: ^Term_App, tab_idx: int) {
-	if app == nil || tab_idx < 0 || tab_idx >= len(app.tabs_mgr.entries) do return
+	if app == nil || tab_idx < 0 || tab_idx >= len(app.tabs_mgr.entries) || app_tab_hand_off_blocked(app, tab_idx) do return
 	sess_id, peer := app_hand_off_tab_session(app, tab_idx)
 	rt.spawn_self(app_attach_window_args(sess_id, peer), "")
 	if len(app.tabs_mgr.entries) > 1 do app_request_close_tabs(app, tab_idx)
@@ -146,6 +146,7 @@ app_show_tab_context_menu :: proc(app: ^Term_App, tab_idx: int, mx, my: f32) {
 	has_others, has_right := tab_count > 1, tab_idx < tab_count - 1
 	entry := &app.tabs_mgr.entries[tab_idx]
 	can_move_pane := entry.split_tree != nil && entry.split_tree.kind != .Leaf
+	can_move_tab := !app_tab_hand_off_blocked(app, tab_idx)
 
 	path_buf: [3]keymap.Scope
 	path := term_focus_path(term_focused_in_alt_screen(&app.mux), &path_buf)
@@ -158,7 +159,7 @@ app_show_tab_context_menu :: proc(app: ^Term_App, tab_idx: int, mx, my: f32) {
 		{title = "Rename Tab",              is_separator = false, enabled = true,          action_tag = 6},
 		{title = "Duplicate Tab",           is_separator = false, enabled = true,          action_tag = 7},
 		{title = "",                        is_separator = true,  enabled = false,         action_tag = 0},
-		{title = "Move Tab to New Window",  is_separator = false, enabled = true,          action_tag = 8},
+		{title = "Move Tab to New Window",  is_separator = false, enabled = can_move_tab,  action_tag = 8},
 		{title = "Move Pane to New Tab",    is_separator = false, enabled = can_move_pane, action_tag = 9},
 		{title = "",                        is_separator = true,  enabled = false,         action_tag = 0},
 		{title = "Close Tab",               binding = bind(app, path, .Tab_Close),        is_separator = false, enabled = true,          action_tag = 1},

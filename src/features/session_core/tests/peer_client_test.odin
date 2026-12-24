@@ -12,6 +12,7 @@ import "core:strings"
 import "core:sys/posix"
 import "core:testing"
 import "core:time"
+import proto "../../../../packages/session_wire"
 import session "../../session"
 import client "../../session_client"
 import rt "../../session_runtime"
@@ -83,7 +84,8 @@ test_a_client_set_tells_origins_apart_and_spares_peers :: proc(t: ^testing.T) {
 	if testing.expect(t, pc != nil, "the set opens the peer's client") {
 		testing.expect(t, client.client_set_open_peer(set, "box") == pc, "one client per peer")
 		testing.expect(t, client.client_set_open_peer(set, "nobox") == nil, "a peer without a link")
-		sl := client.client_attach(&set.local, {id = id, size = {cols = 80, rows = 24}})
+		testing.expect(t, _peer_lists(set, "box", id, 2000), "opening a peer's client lists its sessions, tagged with the peer")
+		sl :=client.client_attach(&set.local, {id = id, size = {cols = 80, rows = 24}})
 		sp := client.client_attach(pc, {id = id, size = {cols = 80, rows = 24}})
 		_pump_set(set, 2000, proc(s: ^client.Client_Set, a, b: rawptr) -> bool {
 			return client.client_link_of(&s.local, (^session.Terminal_Session)(a)).state == .Attached &&
@@ -118,14 +120,34 @@ test_a_client_set_tells_origins_apart_and_spares_peers :: proc(t: ^testing.T) {
 		testing.expect(t, client.client_set_owner(set, sp) == nil, "released")
 		session.session_write_string(sa, "still-here")
 		testing.expect(t, view_wait_screen(local, sa, "still-here"), "the peer's program was not killed")
-		client.client_set_close_idle_peers(set)
-		testing.expect(t, client.client_set_peer(set, "box") == nil, "an idle peer client is closed")
+		testing.expect(t, client.client_set_peer(set, "box") == peer, "a linked peer's client stays with no pane: its background sessions keep coming")
+		peer.lost, peer.retry_ns = true, time.tick_now()._nsec
+		testing.expect(t, !client.client_set_retry(set), "a lost peer showing nothing does not come back")
+		testing.expect(t, client.client_set_peer(set, "box") == nil, "it is closed")
 		session.session_provider_release(&prov, sl, false)
 	}
 	client.client_set_disconnect(set)
 	view_close(local)
 	os.remove_all(peers)
 	testing.expect(t, tiers_stop(tiers), "tiers end and remove the dir")
+}
+
+// _peer_lists: within ms, s gives a session list from peer that has id.
+@(private = "file")
+_peer_lists :: proc(s: ^client.Client_Set, peer: string, id: u32, ms: int) -> bool {
+	deadline := time.tick_now()._nsec + i64(ms) * 1_000_000
+	ev: client.Set_Event
+	for time.tick_now()._nsec < deadline {
+		for client.client_set_poll(s, &ev) {
+			if ev.kind != .Sessions || ev.peer != peer do continue
+			for _ in 0..<ev.count {
+				row := proto.dec_row(&ev.sessions)
+				if ev.sessions.ok && row.id == id do return true
+			}
+		}
+		time.sleep(5 * time.Millisecond)
+	}
+	return false
 }
 
 // _pump_set drains every client of s until done or ms pass.

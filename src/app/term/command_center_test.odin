@@ -110,10 +110,10 @@ test_sessions_rows_and_outcomes :: proc(t: ^testing.T) {
 	sess_feat.session_registry_init(&reg)
 	defer sess_feat.session_registry_destroy(&reg)
 
-	sess_feat.session_registry_apply_row(&reg, {id = 5, state = .Prompt, title = "five"}, false)
-	sess_feat.session_registry_apply_row(&reg, {id = 9, state = .Prompt, title = "nine"}, false)
+	sess_feat.session_registry_apply_row(&reg, {id = 5, state = .Prompt, title = "five"}, "", false)
+	sess_feat.session_registry_apply_row(&reg, {id = 9, state = .Prompt, title = "nine"}, "", false)
 
-	if e := sess_feat.session_registry_find(&reg, 9); e != nil {
+	if e := sess_feat.session_registry_find(&reg, 9, ""); e != nil {
 		e.attention = true
 	}
 
@@ -144,7 +144,7 @@ test_sessions_rows_and_outcomes :: proc(t: ^testing.T) {
 	testing.expect_value(t, res2.session_id, u32(5))
 	testing.expect(t, cc.visible, "still visible")
 
-	if e := sess_feat.session_registry_find(&reg, 9); e != nil {
+	if e := sess_feat.session_registry_find(&reg, 9, ""); e != nil {
 		e.state = .Exit
 	}
 	command_center_open(&cc, .Sessions, src)
@@ -156,6 +156,39 @@ test_sessions_rows_and_outcomes :: proc(t: ^testing.T) {
 	}
 	res3 := command_center_handle_key(&cc, sdl3.K_RETURN, sdl3.KMOD_NONE, src)
 	testing.expect_value(t, res3.outcome, Command_Center_Outcome.None)
+}
+
+// A linked peer's background sessions are listed with this machine's: the
+// same id on both is two rows, attach names the peer, the peer's name finds
+// its sessions, and a peer's session is never offered for kill.
+@test
+test_sessions_rows_of_a_peer :: proc(t: ^testing.T) {
+	reg: sess_feat.Session_Registry
+	sess_feat.session_registry_init(&reg)
+	defer sess_feat.session_registry_destroy(&reg)
+	sess_feat.session_registry_apply_row(&reg, {id = 5, state = .Prompt, title = "here"}, "", false)
+	sess_feat.session_registry_apply_row(&reg, {id = 5, state = .Prompt, title = "there"}, "box", false)
+	src := Command_Center_Sources{sessions = &reg}
+
+	cc: Command_Center_State
+	command_center_init(&cc)
+	command_center_open(&cc, .Sessions, src)
+	testing.expect_value(t, cc.row_count, 2)
+	testing.expect_value(t, sess_feat.registry_text(&cc.rows[0].session_peer), "")
+	testing.expect_value(t, sess_feat.registry_text(&cc.rows[1].session_peer), "box")
+
+	cc.selected_idx = 1
+	kill := command_center_handle_key(&cc, sdl3.K_BACKSPACE, sdl3.KMOD_GUI, src)
+	testing.expect(t, kill.handled && kill.outcome == .None, "a peer's session is not killed from here")
+	res := command_center_handle_key(&cc, sdl3.K_RETURN, sdl3.KMOD_NONE, src)
+	testing.expect_value(t, res.outcome, Command_Center_Outcome.Attach_Session)
+	testing.expect_value(t, res.session_id, u32(5))
+	testing.expect_value(t, sess_feat.registry_text(&res.session_peer), "box")
+
+	command_center_open(&cc, .Sessions, src)
+	command_center_handle_text(&cc, "box", src)
+	testing.expect_value(t, cc.row_count, 1)
+	testing.expect_value(t, sess_feat.registry_text(&cc.rows[0].session_peer), "box")
 }
 
 @test

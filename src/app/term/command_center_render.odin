@@ -95,7 +95,7 @@ command_center_props :: proc(
 	for r in 0..<row_n {
 		idx := cc.scroll_offset + r
 		if idx >= cc.row_count do break
-		row := cc.rows[idx]
+		row := &cc.rows[idx]
 		sel := (idx == cc.selected_idx)
 		hov := (idx == cc.hover_idx)
 
@@ -125,7 +125,8 @@ command_center_props :: proc(
 		case .Tab:
 			rows_buf[out_rows] = _format_tab_palette_row(src, row.tab_index, idx, sel, hov)
 		case .Session:
-			entry := sess_feat.session_registry_find(src.sessions, row.session_id)
+			peer := sess_feat.registry_text(&row.session_peer)
+			entry := sess_feat.session_registry_find(src.sessions, row.session_id, peer)
 			title, state_str, dot_col := "shell", "prompt", ui.COLOR_CHROME_TEXT_FAINT
 			sub := ""
 			if entry != nil {
@@ -140,6 +141,7 @@ command_center_props :: proc(
 				if entry.attention do dot_col = ui.COLOR_CHROME_WARNING
 
 				parts := make([dynamic]string, context.temp_allocator)
+				if peer != "" do append(&parts, fmt.tprintf("peer %s", peer)) // it runs on that machine
 				append(&parts, fmt.tprintf("#%d", row.session_id))
 				if entry.pid > 0 do append(&parts, fmt.tprintf("pid %d", entry.pid))
 				if b := sess_feat.registry_text(&entry.cwd); len(b) > 0 {

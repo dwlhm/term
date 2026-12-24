@@ -76,6 +76,15 @@ mkdir -p "$TERM_SESSION_DIR/peers" && chmod 700 "$TERM_SESSION_DIR/peers"
 ln -s "$PEER_DIR/core.sock" "$TERM_SESSION_DIR/peers/box.sock"
 "$BIN/term" --peer box "$pb" attach >/dev/null; check "term --peer box <s> attach" $?
 view | jq -e "[.tabs[].sessions[] | select(.session == $pb and .peer == \"box\")] | length == 1" >/dev/null; check "view ls names the pane's peer" $?
+# title_has <prefix>: within 10 s a tab showing $pb has a title starting so.
+title_has() {
+	for _ in $(seq 1 40); do
+		view | jq -e --arg p "$1" "[.tabs[] | select(any(.sessions[]; .session == $pb and .peer == \"box\")) | select(.title | startswith(\$p))] | length > 0" >/dev/null && return 0
+		sleep 0.25
+	done
+	return 1
+}
+title_has "box: "; check "a peer's tab is titled with the peer" $?
 lid=$(view | jq "[.tabs[].sessions[] | select(.peer == \"\")][0].session")
 if [ "$lid" = "$pb" ]; then
 	view | jq -e "[.tabs[].sessions[] | select(.session == $pb)] | length == 2" >/dev/null; check "the same id on two machines is two panes" $?
@@ -92,6 +101,7 @@ core_b=$(lsof -t "$PEER_DIR/core.sock.lock" 2>/dev/null | head -1)
 [ -n "$core_b" ] && kill -9 "$core_b"
 lost=1; for _ in $(seq 1 40); do view | jq -e '[.tabs[].sessions[] | select(.peer == "box" and .lost)] | length > 0' >/dev/null && { lost=0; break; }; sleep 0.25; done
 check "a peer whose core went away is marked lost" $lost
+title_has "box (lost): "; check "a lost peer's tab says so" $?
 kill -0 "$gui" 2>/dev/null; check "the window stays up when a peer is lost" $?
 ln -s "$PEER_DIR/core.sock" "$TERM_SESSION_DIR/peers/box.sock" # the bridge is back
 for _ in $(seq 1 40); do [ -S "$PEER_DIR/core.sock" ] && break; sleep 0.25; done
@@ -99,6 +109,7 @@ back=1; for _ in $(seq 1 40); do view | jq -e '[.tabs[].sessions[] | select(.los
 check "the lost peer links again" $back
 view | jq -e "[.tabs[].sessions[] | select(.session == $pb and .peer == \"box\")] | length == 1" >/dev/null
 check "its pane shows the peer's session again" $?
+title_has "box: "; check "its tab drops the lost mark" $?
 
 [ "$fails" = 0 ] && echo "all passed" || echo "$fails failed"
 [ "$fails" = 0 ]

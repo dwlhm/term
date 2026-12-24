@@ -24,14 +24,14 @@ test_pill_label_and_width :: proc(t: ^testing.T) {
 	layout_init(&layout, 2.0, 8, 8, 1.0)
 	testing.expect_value(t, session_pill_width(&layout, &reg), f32(0))
 
-	ok := sess_feat.session_registry_apply_row(&reg, {id = 1, state = .Running, title = "make"}, false)
+	ok := sess_feat.session_registry_apply_row(&reg, {id = 1, state = .Running, title = "make"}, "", false)
 	testing.expect(t, ok, "a background row must be mirrored")
 
 	label = session_pill_label(&reg, buf[:])
 	testing.expect_value(t, label, "1 background")
 	testing.expect(t, session_pill_width(&layout, &reg) > 0, "width must be > 0")
 
-	entry := sess_feat.session_registry_find(&reg, 1)
+	entry := sess_feat.session_registry_find(&reg, 1, "")
 	testing.expect(t, entry != nil, "entry must exist")
 	if entry != nil {
 		entry.attention = true
@@ -39,6 +39,11 @@ test_pill_label_and_width :: proc(t: ^testing.T) {
 
 	label = session_pill_label(&reg, buf[:])
 	testing.expect_value(t, label, "1 background · 1 new")
+
+	// A held peer's background sessions count too (the same id is another session).
+	sess_feat.session_registry_apply_row(&reg, {id = 1, state = .Running, title = "there"}, "box", false)
+	label = session_pill_label(&reg, buf[:])
+	testing.expect_value(t, label, "2 background · 1 new")
 }
 
 @test

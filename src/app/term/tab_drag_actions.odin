@@ -183,7 +183,7 @@ app_dock_tab_into_pane :: proc(app: ^Term_App, source_tab_idx: int, target_pane_
 }
 
 app_tear_off_tab_to_new_window :: proc(app: ^Term_App, source_tab_idx: int, mx, my: f32) {
-	if app == nil || source_tab_idx < 0 || source_tab_idx >= len(app.tabs_mgr.entries) do return
+	if app == nil || source_tab_idx < 0 || source_tab_idx >= len(app.tabs_mgr.entries) || app_tab_hand_off_blocked(app, source_tab_idx) do return
 	sess_id, peer := app_hand_off_tab_session(app, source_tab_idx)
 
 	win_x, win_y: i32 = 0, 0
@@ -224,7 +224,7 @@ app_tab_drag_release :: proc(app: ^Term_App, mx, my, ratio: f32) -> (dirty: bool
 	if phase == .Dock_Split && zone != .None && target_p > 0 {
 		d.phase = .Idle
 		app_dock_tab_into_pane(app, tab_idx, target_p, zone)
-	} else if phase == .Detach_Window {
+	} else if phase == .Detach_Window && !app_tab_hand_off_blocked(app, tab_idx) { // blocked: it flies back
 		d.phase = .Idle
 		app_tear_off_tab_to_new_window(app, tab_idx, mx, my)
 	} else {

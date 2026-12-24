@@ -4,11 +4,14 @@ package feature_session
 // no pane of this viewer shows. The core owns them (they keep running with no
 // viewer at all); entries are refreshed from its rows (EVENT / SESSIONS) and
 // dropped when the core removes the session or this viewer attaches it.
+// A session is (id, peer): ids are only unique per core, and a viewer mirrors
+// this machine's core ("" peer) and each linked peer's it holds a client for.
 
 import "base:runtime"
 import proto "../../../packages/session_wire"
 Detached_Session_Entry :: struct {
 	id:        u32,
+	peer:      Registry_Text, // the linked machine whose core runs it ("" = this machine)
 	state:     proto.Session_State,
 	attention: bool, // set on Running|Blocked→Prompt, any→Blocked, or any→Exit; cleared by clear_attention
 	pid:       u32,
@@ -46,16 +49,18 @@ session_registry_destroy :: proc(reg: ^Session_Registry) {
 	reg.entries = nil
 }
 
-// session_registry_apply_row mirrors one core row. shown_here = a pane of this
-// viewer shows it (not a background session). Returns true if anything changed.
-session_registry_apply_row :: proc(reg: ^Session_Registry, row: proto.Session_Row, shown_here: bool) -> bool {
+// session_registry_apply_row mirrors one row of peer's core ("" = this
+// machine's). shown_here = a pane of this viewer shows it (not a background
+// session). Returns true if anything changed.
+session_registry_apply_row :: proc(reg: ^Session_Registry, row: proto.Session_Row, peer: string, shown_here: bool) -> bool {
 	if reg == nil do return false
-	if shown_here do return session_registry_remove(reg, row.id)
+	if shown_here do return session_registry_remove(reg, row.id, peer)
 	state := row.state
-	e := session_registry_find(reg, row.id)
+	e := session_registry_find(reg, row.id, peer)
 	if e == nil {
 		append(&reg.entries, Detached_Session_Entry{id = row.id, state = state})
 		e = &reg.entries[len(reg.entries) - 1]
+		_set_text(&e.peer, peer)
 	} else if e.state != state && (state == .Exit || state == .Blocked || ((e.state == .Running || e.state == .Blocked) && (state == .Prompt || state == .Idle))) {
 		e.attention = true
 	}
@@ -67,11 +72,12 @@ session_registry_apply_row :: proc(reg: ^Session_Registry, row: proto.Session_Ro
 	return true
 }
 
-// session_registry_remove drops id's entry; true if it existed.
-session_registry_remove :: proc(reg: ^Session_Registry, id: u32) -> bool {
+// session_registry_remove drops the entry of session id of peer; true if it
+// existed.
+session_registry_remove :: proc(reg: ^Session_Registry, id: u32, peer: string) -> bool {
 	if reg == nil do return false
-	for i in 0..<len(reg.entries) {
-		if reg.entries[i].id == id {
+	for &e, i in reg.entries {
+		if e.id == id && registry_text(&e.peer) == peer {
 			ordered_remove(&reg.entries, i)
 			return true
 		}
@@ -79,11 +85,24 @@ session_registry_remove :: proc(reg: ^Session_Registry, id: u32) -> bool {
 	return false
 }
 
-// session_registry_find returns a pointer into entries (invalidated by any
-// apply/remove) or nil.
-session_registry_find :: proc(reg: ^Session_Registry, id: u32) -> ^Detached_Session_Entry {
+// session_registry_remove_peer drops every entry of peer (its link ended);
+// true if any existed.
+session_registry_remove_peer :: proc(reg: ^Session_Registry, peer: string) -> (removed: bool) {
+	if reg == nil do return false
+	for i := len(reg.entries) - 1; i >= 0; i -= 1 {
+		if registry_text(&reg.entries[i].peer) == peer {
+			ordered_remove(&reg.entries, i)
+			removed = true
+		}
+	}
+	return
+}
+
+// session_registry_find returns the entry of session id of peer, a pointer
+// into entries (invalidated by any apply/remove), or nil.
+session_registry_find :: proc(reg: ^Session_Registry, id: u32, peer: string) -> ^Detached_Session_Entry {
 	if reg == nil do return nil
-	for &e in reg.entries do if e.id == id do return &e
+	for &e in reg.entries do if e.id == id && registry_text(&e.peer) == peer do return &e
 	return nil
 }
 
