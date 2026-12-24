@@ -25,6 +25,24 @@ test_app_wants_popup_layer_requires_live_floating_terminal :: proc(t: ^testing.T
 	testing.expect(t, !_app_wants_popup_layer(&mux), "Floating pane without a session must not need a popup layer")
 }
 
+// A see-through window whose clear color kept its full rgb lit up wherever a faint shadow
+// was drawn over it: the shadow's outer edge showed as a light ring.
+@test
+test_composer_view_clear_color_is_premultiplied :: proc(t: ^testing.T) {
+	Case :: struct { color, want: [4]f64 }
+	cases := [?]Case{
+		{{0.5, 0.25, 0.125, 0.0}, {0, 0, 0, 0}},
+		{{0.5, 0.25, 0.125, 0.5}, {0.25, 0.125, 0.0625, 0.5}},
+		{{0.5, 0.25, 0.125, 1.0}, {0.5, 0.25, 0.125, 1.0}},
+	}
+	cv: Composer_View
+	for c in cases {
+		composer_view_set_clear_color(&cv, c.color)
+		testing.expect_value(t, cv.pipe.clear_color, c.want)
+	}
+	composer_view_set_clear_color(nil, {1, 1, 1, 1})
+}
+
 @test
 test_composer_view_sync_popup_absent_release_is_noop :: proc(t: ^testing.T) {
 	cv: Composer_View

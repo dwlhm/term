@@ -88,9 +88,12 @@ composer_view_destroy :: proc(cv: ^Composer_View) {
 	cv.app_pixels = {}
 }
 
+// composer_view_set_clear_color takes a straight-alpha color. The window's surface holds
+// premultiplied pixels (the blend state writes src.rgb * src.a), so the clear must match.
 composer_view_set_clear_color :: proc(cv: ^Composer_View, color: [4]f64) {
 	if cv == nil do return
-	pipeline.composer_pipeline_set_clear_color(&cv.pipe, color)
+	a := color[3]
+	pipeline.composer_pipeline_set_clear_color(&cv.pipe, {color[0] * a, color[1] * a, color[2] * a, a})
 }
 
 composer_view_resize :: proc(cv: ^Composer_View, screen_w, screen_h: f32) {
