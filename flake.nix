@@ -34,15 +34,25 @@
       # `odin ... -sanitize:address` binary hangs. Odin links through the clang first on its PATH:
       # put clang 22 (compiler-rt 22, which starts) ahead of the 21 that nixpkgs' wrapper adds.
       # Codegen stays on Odin's LLVM 21; the 22 runtime takes its instrumentation.
+      #
+      # AppKit draws a window in the style of the SDK its binary was linked with: macOS 26 and
+      # later give the Liquid Glass traffic lights only from SDK 26 on, and the wrapper's default
+      # is 14.4. The wrapper reads only the DEVELOPER_DIR that carries its target suffix, and
+      # derives SDKROOT from it. The oldest macOS stays -minimum-os-version.
+      linkClang = pkgs: pkgs.runCommand "clang-22-sdk-${pkgs.apple-sdk_26.version}" { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
+        mkdir -p $out/bin
+        makeWrapper ${pkgs.llvmPackages_22.clang}/bin/clang $out/bin/clang \
+          --set DEVELOPER_DIR_${pkgs.llvmPackages_22.clang.suffixSalt} ${pkgs.apple-sdk_26}
+      '';
       odinAsan = pkgs: pkgs.runCommand "odin-${pkgs.odin.version}-asan-clang22" { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
         mkdir -p $out/bin
         makeWrapper ${pkgs.odin}/bin/.odin-wrapped $out/bin/odin --argv0 odin \
           --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.llvmPackages_21.bintools pkgs.llvmPackages_21.llvm pkgs.llvmPackages_21.lld ]} \
-          --prefix PATH : ${pkgs.llvmPackages_22.clang}/bin \
+          --prefix PATH : ${linkClang pkgs}/bin \
           --set-default ODIN_ROOT ${pkgs.odin}/share
       '';
 
-      # Build, test and bundle Term on Apple silicon. NoCC: Odin links with Xcode's clang.
+      # Build, test and bundle Term on Apple silicon. NoCC: Odin links with linkClang.
       buildShell = pkgs: pkgs.mkShellNoCC {
         # fzf, tmux: term-contrib's tests (make test-contrib); z3, tlaplus: make formal;
         # rustc, cargo, clippy, rustfmt: termbridge (bridge/, a Cargo workspace).
