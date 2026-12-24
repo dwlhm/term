@@ -117,7 +117,7 @@ test_wait_timeout_parked_when_idle_and_wakes_on_pty :: proc(t: ^testing.T) {
 	app := new(Term_App)
 	defer free(app)
 	app.start_time = time.now()
-	app.layout.tab_bar_anim_t = 1.0
+	app.layout.top_bar_anim_t = 1.0
 
 	// Completely idle & parked (next_deadline == 0) -> -1 (WaitEvent indefinite sleep)
 	testing.expect_value(t, app_compute_wait_timeout_ms(app, false), i32(-1))
@@ -127,10 +127,10 @@ test_wait_timeout_parked_when_idle_and_wakes_on_pty :: proc(t: ^testing.T) {
 	testing.expect_value(t, app_compute_wait_timeout_ms(app, false), i32(0))
 	app.wakeup_pending = false
 
-	// Active tab-bar slide animation -> FRAME_TICK_MS (8ms)
-	app.layout.tab_bar_anim_t = 0.5
+	// Active top-bar slide animation -> FRAME_TICK_MS (8ms)
+	app.layout.top_bar_anim_t = 0.5
 	testing.expect_value(t, app_compute_wait_timeout_ms(app, false), i32(FRAME_TICK_MS))
-	app.layout.tab_bar_anim_t = 1.0
+	app.layout.top_bar_anim_t = 1.0
 }
 
 @test

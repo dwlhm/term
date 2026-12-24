@@ -148,10 +148,10 @@ app_sync_layout_and_winsize :: proc(app: ^Term_App, sync_titles: bool = true) ->
 }
 
 // app_needs_animation reports whether a continuous multi-frame transition is active
-// (in-flight tab-bar slide or 3D water drop ripple). Cursor blink is deadline-driven
+// (in-flight top-bar slide or 3D water drop ripple). Cursor blink is deadline-driven
 // via Frame_Scheduler.next_deadline on CURSOR_LAYER_ID, never a continuous 120Hz loop.
 app_needs_animation :: proc(app: ^Term_App) -> bool {
-	if app.layout.tab_bar_anim_t > 0.0 && app.layout.tab_bar_anim_t < 1.0 do return true
+	if app.layout.top_bar_anim_t > 0.0 && app.layout.top_bar_anim_t < 1.0 do return true
 	if drop_effect_is_active(&app.drop_effect) do return true
 	if (app.cmd_center.visible && app.cmd_center.anim_t < 1.0) || app.cmd_center.closing do return true
 	if (app.quit.dialog.anim.visible && app.quit.dialog.anim.t < 1.0) || app.quit.dialog.anim.closing do return true

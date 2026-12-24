@@ -159,7 +159,7 @@ chrome_view_build_draw_list :: proc(
 		sprops := comp.Search_Bar_Props{
 			active      = true,
 			screen_w    = layout.screen_w,
-			top_y       = layout.metrics.tab_bar_height,
+			top_y       = layout.metrics.top_bar_height,
 			scale       = layout.metrics.scale,
 			query       = text_input_as_string(&search.input),
 			cursor      = search.input.cursor,

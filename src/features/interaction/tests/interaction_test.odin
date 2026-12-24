@@ -25,8 +25,7 @@ test_interaction_lifecycle :: proc(t: ^testing.T) {
 	mux: multiplexer.Multiplexer
 	inter: feature.Interaction_State
 
-	bar_rect: [4]f32 = {0.0, 0.0, 800.0, 36.0}
-	tabs.tabs_manager_init(&tm, bar_rect)
+	tabs.tabs_manager_init(&tm)
 	multiplexer.multiplexer_init(&mux, test_provider())
 	feature.interaction_init(&inter)
 
@@ -161,8 +160,7 @@ test_double_triple_click_and_select_all :: proc(t: ^testing.T) {
 	mux: multiplexer.Multiplexer
 	inter: feature.Interaction_State
 
-	bar_rect: [4]f32 = {0.0, 0.0, 800.0, 36.0}
-	tabs.tabs_manager_init(&tm, bar_rect)
+	tabs.tabs_manager_init(&tm)
 	multiplexer.multiplexer_init(&mux, test_provider())
 	feature.interaction_init(&inter)
 
@@ -251,8 +249,7 @@ test_selection_canceled_on_user_input :: proc(t: ^testing.T) {
 	mux: multiplexer.Multiplexer
 	inter: feature.Interaction_State
 
-	bar_rect: [4]f32 = {0.0, 0.0, 800.0, 36.0}
-	tabs.tabs_manager_init(&tm, bar_rect)
+	tabs.tabs_manager_init(&tm)
 	multiplexer.multiplexer_init(&mux, test_provider())
 	feature.interaction_init(&inter)
 
@@ -290,8 +287,7 @@ test_interaction_tab_and_divider_scene_hits :: proc(t: ^testing.T) {
 	mux: multiplexer.Multiplexer
 	inter: feature.Interaction_State
 
-	bar_rect: [4]f32 = {0.0, 0.0, 800.0, 36.0}
-	tabs.tabs_manager_init(&tm, bar_rect)
+	tabs.tabs_manager_init(&tm)
 	multiplexer.multiplexer_init(&mux, test_provider())
 	feature.interaction_init(&inter)
 	defer {

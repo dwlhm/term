@@ -53,10 +53,10 @@ test_chrome_view_scene_verified_across_all_ui_states :: proc(t: ^testing.T) {
 	layout_init(&layout, 1.0, 8, 8, 1.0)
 	layout.screen_w = 1280
 	layout.screen_h = 800
-	layout.tab_bar_anim_t = 1.0
+	layout.top_bar_anim_t = 1.0
 
 	tabs: tabs_feat.Tabs_Manager
-	tabs_feat.tabs_manager_init(&tabs, layout_compute_tab_bar_rect(&layout))
+	tabs_feat.tabs_manager_init(&tabs)
 	defer tabs_feat.tabs_manager_destroy(&tabs)
 	tabs_feat.tabs_manager_create_tab(&tabs, "zsh", 1)
 	tabs_feat.tabs_manager_create_tab(&tabs, "vim", 2)
@@ -84,20 +84,20 @@ test_chrome_view_scene_verified_across_all_ui_states :: proc(t: ^testing.T) {
 	testing.expect(t, gok, "group create")
 	_ = tabs_feat.tabs_manager_assign_tab_group(&tabs, tabs.entries[0].id, gid, true)
 	for part in comp.Identity_Pill_Part {
-		layout.top_bar_hover = part
+		layout.pill_hover = part
 		_ = chrome_view_build_draw_list(cv, &layout, &tabs, &mux, nil, nil, nil, 0.0)
 		rep = ui.ui_verify_scene(&cv.scene)
 		testing.expectf(t, rep.ok, "Identity pill hover %v verify failed: %s", part, string(rep.first_error[:rep.first_error_len]))
 		testing.expect(t, cv.resolved_pill.has_badge, "a grouped active tab shows its badge")
 	}
-	layout.top_bar_hover = .None
+	layout.pill_hover = .None
 	layout.is_fullscreen = true
-	layout.tab_bar_anim_t = 0.6
+	layout.top_bar_anim_t = 0.6
 	_ = chrome_view_build_draw_list(cv, &layout, &tabs, &mux, nil, nil, nil, 0.0)
 	rep = ui.ui_verify_scene(&cv.scene)
 	testing.expectf(t, rep.ok, "Fullscreen pill verify failed: %s", string(rep.first_error[:rep.first_error_len]))
 	layout.is_fullscreen = false
-	layout.tab_bar_anim_t = 1.0
+	layout.top_bar_anim_t = 1.0
 
 	// 3. Search Bar
 	search: Search_State

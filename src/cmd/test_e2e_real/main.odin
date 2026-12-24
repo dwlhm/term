@@ -54,7 +54,7 @@ main :: proc() {
 	mux: mux_feat.Multiplexer
 	inter: inter_feat.Interaction_State
 
-	tabs_feat.tabs_manager_init(&tm, {0, 0, SCREEN_W, CHROME_H})
+	tabs_feat.tabs_manager_init(&tm)
 	mux_feat.multiplexer_init(&mux, client_feat.client_provider(client))
 	inter_feat.interaction_init(&inter, cell_w = 9.0, cell_h = 18.0)
 

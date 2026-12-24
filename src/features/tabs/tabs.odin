@@ -30,7 +30,6 @@ Tabs_Manager :: struct {
 	entries:              [dynamic]Tab_Entry,
 	groups:               [dynamic]Tab_Group,
 	active_idx:           int,
-	bar_rect:             [4]f32,
 	next_tab_id:          u32,
 	next_group_id:        u32,
 	allocator:            runtime.Allocator,
@@ -58,10 +57,9 @@ _adjust_active_after_remove :: proc(tm: ^Tabs_Manager, removed_idx: int) {
 	}
 }
 
-tabs_manager_init :: proc(tm: ^Tabs_Manager, bar_rect: [4]f32, allocator := context.allocator) {
+tabs_manager_init :: proc(tm: ^Tabs_Manager, allocator := context.allocator) {
 	if tm == nil do return
 	tm.allocator = allocator
-	tm.bar_rect = bar_rect
 	tm.active_idx = -1
 	tm.next_tab_id = 1
 	tm.next_group_id = 1

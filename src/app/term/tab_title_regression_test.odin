@@ -15,7 +15,7 @@ import hl "../../../packages/headless"
 test_a16_osc2_title_via_state_sync_reaches_tab :: proc(t: ^testing.T) {
 	app := new(Term_App)
 	defer free(app)
-	tabs_feat.tabs_manager_init(&app.tabs_mgr, {0, 0, 800, 30})
+	tabs_feat.tabs_manager_init(&app.tabs_mgr)
 	defer tabs_feat.tabs_manager_destroy(&app.tabs_mgr)
 
 	sess := sess_feat.session_create({cols = 80, rows = 24}, 0, {})
@@ -56,7 +56,7 @@ test_a16_osc2_title_via_state_sync_reaches_tab :: proc(t: ^testing.T) {
 test_tab_title_uses_first_pane_and_custom_title_sticks :: proc(t: ^testing.T) {
 	app := new(Term_App)
 	defer free(app)
-	tabs_feat.tabs_manager_init(&app.tabs_mgr, {0, 0, 800, 30})
+	tabs_feat.tabs_manager_init(&app.tabs_mgr)
 	defer tabs_feat.tabs_manager_destroy(&app.tabs_mgr)
 
 	sess1 := sess_feat.session_create({cols = 80, rows = 24}, 0, {})

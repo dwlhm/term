@@ -56,7 +56,7 @@ app_sessions_poll :: proc(app: ^Term_App) -> (dirty: bool) {
 	}
 	if peer_link_changed do _ = app_sync_tab_titles(app) // "box (lost):" marks follow at once
 	if dirty {
-		app.layout.tab_bar_reveal_timer = 2.0
+		app.layout.top_bar_reveal_timer = 2.0
 		chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
 	}
 	return

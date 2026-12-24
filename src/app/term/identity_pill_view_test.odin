@@ -18,7 +18,7 @@ _pill_layout :: proc() -> Layout_State {
 test_identity_pill_view_props_follow_active_tab :: proc(t: ^testing.T) {
 	layout := _pill_layout()
 	tm: tabs_feat.Tabs_Manager
-	tabs_feat.tabs_manager_init(&tm, layout_compute_tab_bar_rect(&layout))
+	tabs_feat.tabs_manager_init(&tm)
 	defer tabs_feat.tabs_manager_destroy(&tm)
 
 	_, ok := identity_pill_view_props(&layout, &tm)
@@ -44,23 +44,23 @@ test_identity_pill_view_props_follow_active_tab :: proc(t: ^testing.T) {
 test_identity_pill_view_props_fullscreen_reveal :: proc(t: ^testing.T) {
 	layout := _pill_layout()
 	tm: tabs_feat.Tabs_Manager
-	tabs_feat.tabs_manager_init(&tm, layout_compute_tab_bar_rect(&layout))
+	tabs_feat.tabs_manager_init(&tm)
 	defer tabs_feat.tabs_manager_destroy(&tm)
 	_, _ = tabs_feat.tabs_manager_create_tab(&tm, "zsh", 1)
 
 	layout.is_fullscreen = true
-	layout.tab_bar_anim_t = 0
+	layout.top_bar_anim_t = 0
 	_, ok := identity_pill_view_props(&layout, &tm)
 	testing.expect(t, !ok, "hidden fullscreen bar: no pill")
 
 	// Mid slide-in: drawn above its rest position, not yet clickable.
-	layout.tab_bar_anim_t = 0.4
+	layout.top_bar_anim_t = 0.4
 	p, pok := identity_pill_view_props(&layout, &tm)
 	testing.expect(t, pok, "sliding bar: a pill")
 	testing.expect(t, p.offset_y < 0, "a sliding pill starts above the window")
 	testing.expect(t, !p.interactive, "a pill under half shown takes no clicks")
 
-	layout.tab_bar_anim_t = 1
+	layout.top_bar_anim_t = 1
 	p, _ = identity_pill_view_props(&layout, &tm)
 	testing.expect_value(t, p.offset_y, f32(0))
 	testing.expect(t, p.interactive && p.is_fullscreen, "fully shown fullscreen pill is interactive")

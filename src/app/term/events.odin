@@ -26,7 +26,7 @@ import sess_feat "../../features/session"
 import hl "../../../packages/headless"
 
 // FRAME_TICK_MS is the WaitEventTimeout wake interval: it paces cursor blink and
-// tab-bar animation, and bounds PTY output latency when no SDL event arrives.
+// top-bar animation, and bounds PTY output latency when no SDL event arrives.
 FRAME_TICK_MS :: 8
 
 // _scene_top_bar_hit: the identity pill part under (mx, my); in_bar is false outside the top bar.
@@ -287,9 +287,9 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 // app_handle_mouse_leave clears the top bar hover when the pointer leaves the
 // window: no motion event follows, so the pill would stay highlighted.
 app_handle_mouse_leave :: proc(app: ^Term_App) -> (changed: bool) {
-	changed = app.layout.top_bar_hover != .None || app.layout.tab_bar_hovered
-	app.layout.top_bar_hover = .None
-	app.layout.tab_bar_hovered = false
+	changed = app.layout.pill_hover != .None || app.layout.top_bar_hovered
+	app.layout.pill_hover = .None
+	app.layout.top_bar_hovered = false
 	return
 }
 
@@ -302,12 +302,12 @@ app_handle_mouse_wheel :: proc(app: ^Term_App, ev: sdl3.MouseWheelEvent) {
 	// If Command Center / Tab Switcher modal is visible, route wheel scrolling to it
 	if app.cmd_center.visible {
 		command_center_handle_wheel(&app.cmd_center, ev.y)
-		app.layout.tab_bar_force = true
+		app.layout.top_bar_force = true
 		return
 	}
 
 	// The top bar has nothing to scroll; a wheel over it must not scroll a pane either.
-	if (!app.layout.is_fullscreen || app.layout.tab_bar_anim_t > 0.5) && my <= app.layout.metrics.tab_bar_height {
+	if (!app.layout.is_fullscreen || app.layout.top_bar_anim_t > 0.5) && my <= app.layout.metrics.top_bar_height {
 		return
 	}
 
@@ -584,8 +584,8 @@ app_compute_wait_timeout_ms :: proc(app: ^Term_App, non_blocking: bool) -> i32 {
 	if retry := client_feat.client_set_retry_wait_ms(&app.clients); retry >= 0 && (timeout_ms < 0 || retry < timeout_ms) {
 		timeout_ms = max(1, retry)
 	}
-	if app.layout.is_fullscreen && app.layout.tab_bar_reveal_timer > 0.0 {
-		reveal_ms := max(1, i32(app.layout.tab_bar_reveal_timer * 1000.0) + 1)
+	if app.layout.is_fullscreen && app.layout.top_bar_reveal_timer > 0.0 {
+		reveal_ms := max(1, i32(app.layout.top_bar_reveal_timer * 1000.0) + 1)
 		if timeout_ms < 0 || reveal_ms < timeout_ms do timeout_ms = reveal_ms
 	}
 
@@ -656,7 +656,7 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 			if app.mouse.hover_link.active {
 				dirty.term = true
 			}
-			if _clear_top_bar_hover(app) do dirty.chrome = true
+			if _clear_pill_hover(app) do dirty.chrome = true
 			app.mouse.hover_link = {}
 			divider_anim_on_mouse_leave(&app.divider_anim)
 			app_set_mouse_cursor(.Default)
@@ -680,7 +680,7 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 			}
 
 			if app.quit.dialog.anim.visible {
-				if _clear_top_bar_hover(app) do dirty.chrome = true
+				if _clear_pill_hover(app) do dirty.chrome = true
 				if quit_dialog_handle_motion(app, mx, my) {
 					chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
 					dirty.chrome = true
@@ -689,7 +689,7 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 				continue
 			}
 			if app.cmd_center.visible {
-				if _clear_top_bar_hover(app) do dirty.chrome = true
+				if _clear_pill_hover(app) do dirty.chrome = true
 				if command_center_handle_motion(&app.cmd_center, &app.chrome_view.scene, mx, my) {
 					chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
 					dirty.chrome = true
@@ -699,9 +699,9 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 			}
 
 			part, in_bar := _scene_top_bar_hit(&app.chrome_view, mx, my)
-			app.layout.tab_bar_hovered = in_bar
-			if part != app.layout.top_bar_hover {
-				app.layout.top_bar_hover = part
+			app.layout.top_bar_hovered = in_bar
+			if part != app.layout.pill_hover {
+				app.layout.pill_hover = part
 				chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
 				dirty.chrome = true
 			}
@@ -947,11 +947,11 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 	return dirty
 }
 
-// _clear_top_bar_hover drops the pill highlight; true when something changed.
+// _clear_pill_hover drops the pill highlight; true when something changed.
 @(private = "file")
-_clear_top_bar_hover :: proc(app: ^Term_App) -> bool {
-	if app.layout.top_bar_hover == .None do return false
-	app.layout.top_bar_hover = .None
+_clear_pill_hover :: proc(app: ^Term_App) -> bool {
+	if app.layout.pill_hover == .None do return false
+	app.layout.pill_hover = .None
 	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
 	return true
 }

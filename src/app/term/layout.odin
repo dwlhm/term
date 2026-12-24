@@ -12,11 +12,11 @@ Layout_State :: struct {
 	screen_h:             f32,
 	mouse_y:              f32,
 	is_fullscreen:        bool,
-	tab_bar_hovered:      bool,
-	top_bar_hover:        comp.Identity_Pill_Part, // the identity pill part under the mouse
-	tab_bar_force:        bool,
-	tab_bar_reveal_timer: f32, // Seconds to keep tab bar visible after an action in fullscreen
-	tab_bar_anim_t:       f32, // 0.0 (hidden) .. 1.0 (fully visible)
+	top_bar_hovered:      bool,
+	pill_hover:           comp.Identity_Pill_Part, // the identity pill part under the mouse
+	top_bar_force:        bool,
+	top_bar_reveal_timer: f32, // Seconds to keep the top bar visible after an action in fullscreen
+	top_bar_anim_t:       f32, // 0.0 (hidden) .. 1.0 (fully visible)
 	metrics:              Visual_Metrics,
 }
 
@@ -27,11 +27,11 @@ layout_init :: proc(l: ^Layout_State, scale: f32 = 1.0, pad_x: f32 = DEFAULT_PAN
 	l.screen_h = f32(DEFAULT_WINDOW_HEIGHT) * l.metrics.scale
 	l.mouse_y = 100.0 * l.metrics.scale
 	l.is_fullscreen = false
-	l.tab_bar_hovered = false
-	l.top_bar_hover = .None
-	l.tab_bar_force = false
-	l.tab_bar_reveal_timer = 0.0
-	l.tab_bar_anim_t = 1.0
+	l.top_bar_hovered = false
+	l.pill_hover = .None
+	l.top_bar_force = false
+	l.top_bar_reveal_timer = 0.0
+	l.top_bar_anim_t = 1.0
 }
 
 layout_set_scale :: proc(l: ^Layout_State, scale: f32) {
@@ -55,24 +55,24 @@ layout_set_scale :: proc(l: ^Layout_State, scale: f32) {
 layout_update :: proc(l: ^Layout_State, dt: f32) {
 	if l == nil do return
 
-	if l.tab_bar_reveal_timer > 0.0 {
-		l.tab_bar_reveal_timer = max(0.0, l.tab_bar_reveal_timer - dt)
+	if l.top_bar_reveal_timer > 0.0 {
+		l.top_bar_reveal_timer = max(0.0, l.top_bar_reveal_timer - dt)
 	}
 
-	should_show := !l.is_fullscreen || (l.mouse_y <= l.metrics.auto_hide_trigger_y) || l.tab_bar_force || l.tab_bar_hovered || (l.tab_bar_reveal_timer > 0.0)
+	should_show := !l.is_fullscreen || (l.mouse_y <= l.metrics.auto_hide_trigger_y) || l.top_bar_force || l.top_bar_hovered || (l.top_bar_reveal_timer > 0.0)
 	target_t: f32 = 1.0 if should_show else 0.0
 
 	// Smooth animation interpolation
 	speed: f32 = 12.0
-	if l.tab_bar_anim_t < target_t {
-		l.tab_bar_anim_t = min(target_t, l.tab_bar_anim_t + speed * dt)
-	} else if l.tab_bar_anim_t > target_t {
-		l.tab_bar_anim_t = max(target_t, l.tab_bar_anim_t - speed * dt)
+	if l.top_bar_anim_t < target_t {
+		l.top_bar_anim_t = min(target_t, l.top_bar_anim_t + speed * dt)
+	} else if l.top_bar_anim_t > target_t {
+		l.top_bar_anim_t = max(target_t, l.top_bar_anim_t - speed * dt)
 	}
 }
 
 // layout_compute_content_area returns the outer bounding rect for terminal panes
-// Invariant: In windowed mode, content area strictly lives below the top tab bar.
+// Invariant: In windowed mode, content area strictly lives below the top bar.
 // In fullscreen mode, content area fills the entire screen so terminal panes have full height.
 layout_compute_content_area :: proc(l: ^Layout_State) -> [4]f32 {
 	if l == nil do return {0, 0, 0, 0}
@@ -85,19 +85,13 @@ layout_compute_content_area :: proc(l: ^Layout_State) -> [4]f32 {
 			max(1.0, l.screen_h - 2.0 * m),
 		}
 	}
-	y := l.metrics.tab_bar_height
+	y := l.metrics.top_bar_height
 	return {
 		m,
 		y,
 		max(1.0, l.screen_w - 2.0 * m),
 		max(1.0, l.screen_h - y - m),
 	}
-}
-
-// layout_compute_tab_bar_rect returns the top bar bounds across the window header
-layout_compute_tab_bar_rect :: proc(l: ^Layout_State) -> [4]f32 {
-	if l == nil do return {0, 0, 0, 0}
-	return {0, 0, l.screen_w, l.metrics.tab_bar_height}
 }
 
 // layout_split_tree_with_uniform_gaps distributes target_rect recursively ensuring

@@ -150,7 +150,7 @@ app_apply_config :: proc(app: ^Term_App, opts: Cli_Options = {}) {
 	}
 
 	app_sync_layout_and_winsize(app)
-	app.layout.tab_bar_reveal_timer = 2.0
+	app.layout.top_bar_reveal_timer = 2.0
 }
 
 app_apply_custom_font :: proc(app: ^Term_App, font_path: string, size: f32) -> bool {
@@ -259,7 +259,7 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 
 	app_apply_config(app, opts)
 
-	tabs_feat.tabs_manager_init(&app.tabs_mgr, layout_compute_tab_bar_rect(&app.layout))
+	tabs_feat.tabs_manager_init(&app.tabs_mgr)
 	if !client_feat.client_set_connect(&app.clients, app_wakeup_callback, app) {
 		fmt.eprintln("term: cannot reach or start the session core (see $TMPDIR/term-<uid>/core.log)")
 		return false
@@ -387,7 +387,7 @@ app_apply_font_size :: proc(app: ^Term_App, new_size: f32) {
 		}
 	}
 	app_sync_resize_increments(app)
-	app.layout.tab_bar_reveal_timer = 2.0
+	app.layout.top_bar_reveal_timer = 2.0
 }
 
 app_adjust_font_size :: proc(app: ^Term_App, delta: f32) {

@@ -402,7 +402,7 @@ when ODIN_OS == .Darwin {
 		}
 
 		// 4. An empty unified toolbar puts the traffic lights 26 pt below the window's top,
-		// the middle of the app's 52 pt top bar (TAB_BAR_HEIGHT in src/app/term/theme.odin)
+		// the middle of the app's 52 pt top bar (TOP_BAR_HEIGHT in src/app/term/theme.odin)
 		cls_toolbar := objc_getClass("NSToolbar")
 		if cls_toolbar != nil {
 			sel_alloc := sel_registerName("alloc")

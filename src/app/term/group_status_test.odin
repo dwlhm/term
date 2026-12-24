@@ -130,7 +130,7 @@ test_app_mark_tab_seen_clears_done :: proc(t: ^testing.T) {
 	defer mux_feat.multiplexer_destroy(&mux, false)
 
 	tm: tabs_feat.Tabs_Manager
-	tabs_feat.tabs_manager_init(&tm, {0, 0, 800, 40})
+	tabs_feat.tabs_manager_init(&tm)
 	defer tabs_feat.tabs_manager_destroy(&tm)
 
 	sess: sess_feat.Terminal_Session
@@ -172,7 +172,7 @@ test_notification_unread_count_and_mark_tab_seen :: proc(t: ^testing.T) {
 	defer mux_feat.multiplexer_destroy(&mux, false)
 
 	tm: tabs_feat.Tabs_Manager
-	tabs_feat.tabs_manager_init(&tm, {0, 0, 800, 40})
+	tabs_feat.tabs_manager_init(&tm)
 	defer tabs_feat.tabs_manager_destroy(&tm)
 
 	active_sess: sess_feat.Terminal_Session
@@ -238,7 +238,7 @@ test_app_tab_facts_three_panes :: proc(t: ^testing.T) {
 	defer mux_feat.multiplexer_destroy(&mux, false)
 
 	tm: tabs_feat.Tabs_Manager
-	tabs_feat.tabs_manager_init(&tm, {0, 0, 800, 40})
+	tabs_feat.tabs_manager_init(&tm)
 	defer tabs_feat.tabs_manager_destroy(&tm)
 
 	s0, s1, s2: sess_feat.Terminal_Session
@@ -316,7 +316,7 @@ test_top_bar_and_tab_facts_zero_heap_alloc_per_frame :: proc(t: ^testing.T) {
 	defer mux_feat.multiplexer_destroy(&mux, false)
 
 	tm: tabs_feat.Tabs_Manager
-	tabs_feat.tabs_manager_init(&tm, {0, 0, 1200, 40})
+	tabs_feat.tabs_manager_init(&tm)
 	defer tabs_feat.tabs_manager_destroy(&tm)
 
 	N :: 6
@@ -358,9 +358,9 @@ test_top_bar_and_tab_facts_zero_heap_alloc_per_frame :: proc(t: ^testing.T) {
 	layout.screen_w = 1400
 	layout.screen_h = 900
 	layout.metrics.scale = 1.0
-	layout.tab_bar_anim_t = 1.0
+	layout.top_bar_anim_t = 1.0
 
-	layout.metrics.tab_bar_height = 40
+	layout.metrics.top_bar_height = 40
 
 	track: mem.Tracking_Allocator
 	mem.tracking_allocator_init(&track, context.allocator)

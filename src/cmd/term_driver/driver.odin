@@ -43,7 +43,7 @@ driver_init :: proc(d: ^Driver, cols, rows: int, shell: string) -> bool {
 	d.rows = rows if rows > 0 else 24
 
 	if !client_feat.client_connect(&d.client, nil, nil) do return false
-	tabs_feat.tabs_manager_init(&d.tm, {0, 0, d.screen_w, d.chrome_h})
+	tabs_feat.tabs_manager_init(&d.tm)
 	mux_feat.multiplexer_init(&d.mux, client_feat.client_provider(&d.client))
 	inter_feat.interaction_init(&d.inter, cell_w = 9.0, cell_h = 18.0)
 	chrome_dl.ui_draw_list_init(&d.dl)

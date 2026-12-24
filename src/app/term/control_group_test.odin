@@ -25,7 +25,7 @@ Group_Rel :: struct {
 _group_test_app :: proc(rel: ^Group_Rel) -> ^Term_App {
 	app := new(Term_App)
 	app.running, app.role = true, .Primary
-	tabs_feat.tabs_manager_init(&app.tabs_mgr, {0, 0, 800, 30})
+	tabs_feat.tabs_manager_init(&app.tabs_mgr)
 	app.mux.provider = {user = rel, release = proc(user: rawptr, sess: ^sess_feat.Terminal_Session, kill: bool) {
 		r := (^Group_Rel)(user)
 		if kill { r.killed += 1 } else { append(&r.kept, sess) }
@@ -261,7 +261,7 @@ test_identity_pill_follows_the_active_tabs_group :: proc(t: ^testing.T) {
 	defer _group_test_app_free(app, &rel)
 	app.layout.screen_w = 1280
 	app.layout.screen_h = 800
-	app.layout.tab_bar_anim_t = 1.0
+	app.layout.top_bar_anim_t = 1.0
 	app.layout.metrics = visual_metrics_make(1.0)
 	_ = _group_add_tab(app, 1, "")
 	_ = _group_add_tab(app, 2, "")

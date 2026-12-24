@@ -11,7 +11,7 @@ import tabs_feat "../../features/tabs"
 test_close_focused_layer_restores_root_test :: proc(t: ^testing.T) {
 	app := new(Term_App)
 	defer free(app)
-	tabs_feat.tabs_manager_init(&app.tabs_mgr, {0, 0, 800, 40})
+	tabs_feat.tabs_manager_init(&app.tabs_mgr)
 	defer tabs_feat.tabs_manager_destroy(&app.tabs_mgr)
 	tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, "zsh", 1)
 	_, active_tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)

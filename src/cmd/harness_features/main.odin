@@ -62,8 +62,7 @@ run_headless_verification :: proc() -> bool {
 	// 1. Feature Tabs Verification
 	{
 		tm: tabs_feat.Tabs_Manager
-		bar: [4]f32 = {0, 0, 1024, 36}
-		tabs_feat.tabs_manager_init(&tm, bar)
+		tabs_feat.tabs_manager_init(&tm)
 		defer tabs_feat.tabs_manager_destroy(&tm)
 
 		t1, _ := tabs_feat.tabs_manager_create_tab(&tm, "Shell Tab", 1)
@@ -119,7 +118,7 @@ run_headless_verification :: proc() -> bool {
 		m: mux_feat.Multiplexer
 		inter: inter_feat.Interaction_State
 
-		tabs_feat.tabs_manager_init(&tm, {0, 0, 1024, 36})
+		tabs_feat.tabs_manager_init(&tm)
 		mux_feat.multiplexer_init(&m, client_feat.client_provider(_client))
 		inter_feat.interaction_init(&inter)
 
@@ -205,8 +204,7 @@ main :: proc() {
 	contract.configure_surface(state.surface, state.device, state.format, u32(screen_w), u32(screen_h))
 
 	// 3. Initialize Feature Slices
-	tabs_bar: [4]f32 = {0.0, 0.0, state.screen_w, CHROME_BAR_HEIGHT}
-	tabs_feat.tabs_manager_init(&state.tabs_mgr, tabs_bar)
+	tabs_feat.tabs_manager_init(&state.tabs_mgr)
 	defer tabs_feat.tabs_manager_destroy(&state.tabs_mgr)
 
 	mux_feat.multiplexer_init(&state.mux, client_feat.client_provider(_client))

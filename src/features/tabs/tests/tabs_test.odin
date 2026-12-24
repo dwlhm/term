@@ -7,8 +7,7 @@ import chrome_splits "../../../../packages/ui/splits"
 @test
 test_tabs_lifecycle :: proc(t: ^testing.T) {
 	tm: feature.Tabs_Manager
-	bar_rect: [4]f32 = {0.0, 0.0, 800.0, 36.0}
-	feature.tabs_manager_init(&tm, bar_rect)
+	feature.tabs_manager_init(&tm)
 	defer feature.tabs_manager_destroy(&tm)
 
 	testing.expect_value(t, feature.tabs_manager_tab_count(&tm), 0)
@@ -60,8 +59,7 @@ test_tabs_lifecycle :: proc(t: ^testing.T) {
 @test
 test_tabs_many_tabs_and_title_update :: proc(t: ^testing.T) {
 	tm: feature.Tabs_Manager
-	bar_rect: [4]f32 = {0.0, 0.0, 1000.0, 30.0}
-	feature.tabs_manager_init(&tm, bar_rect)
+	feature.tabs_manager_init(&tm)
 	defer feature.tabs_manager_destroy(&tm)
 
 	// Create 20 tabs
@@ -83,8 +81,7 @@ test_tabs_many_tabs_and_title_update :: proc(t: ^testing.T) {
 @test
 test_tabs_move_reordering :: proc(t: ^testing.T) {
 	tm: feature.Tabs_Manager
-	bar_rect: [4]f32 = {0.0, 0.0, 1000.0, 30.0}
-	feature.tabs_manager_init(&tm, bar_rect)
+	feature.tabs_manager_init(&tm)
 	defer feature.tabs_manager_destroy(&tm)
 
 	feature.tabs_manager_create_tab(&tm, "Tab 0", 100)
@@ -121,8 +118,7 @@ test_tabs_move_reordering :: proc(t: ^testing.T) {
 @test
 test_tabs_custom_title_locking :: proc(t: ^testing.T) {
 	tm: feature.Tabs_Manager
-	bar_rect: [4]f32 = {0.0, 0.0, 800.0, 36.0}
-	feature.tabs_manager_init(&tm, bar_rect)
+	feature.tabs_manager_init(&tm)
 	defer feature.tabs_manager_destroy(&tm)
 
 	feature.tabs_manager_create_tab(&tm, "Default", 100)
@@ -166,7 +162,7 @@ test_tabs_custom_title_locking :: proc(t: ^testing.T) {
 @test
 test_tabs_display_title_numbers_shared_titles :: proc(t: ^testing.T) {
 	tm: feature.Tabs_Manager
-	feature.tabs_manager_init(&tm, {0.0, 0.0, 800.0, 36.0})
+	feature.tabs_manager_init(&tm)
 	defer feature.tabs_manager_destroy(&tm)
 
 	testing.expect_value(t, feature.tabs_manager_display_title(nil, 0), "Shell")
@@ -190,8 +186,7 @@ test_tabs_display_title_numbers_shared_titles :: proc(t: ^testing.T) {
 @test
 test_tabs_detach_tab_tree :: proc(t: ^testing.T) {
 	tm: feature.Tabs_Manager
-	bar_rect: [4]f32 = {0.0, 0.0, 800.0, 36.0}
-	feature.tabs_manager_init(&tm, bar_rect)
+	feature.tabs_manager_init(&tm)
 	defer feature.tabs_manager_destroy(&tm)
 
 	feature.tabs_manager_create_tab(&tm, "Tab 0", 101)

@@ -112,7 +112,7 @@ test_A_I1_session_created_first_and_retained_on_unreachable_app :: proc(t: ^test
 test_A_I2_closing_pane_and_tab_does_not_kill_session :: proc(t: ^testing.T) {
 	app := new(Term_App)
 	defer free(app)
-	tabs_feat.tabs_manager_init(&app.tabs_mgr, {0, 0, 800, 36})
+	tabs_feat.tabs_manager_init(&app.tabs_mgr)
 	defer tabs_feat.tabs_manager_destroy(&app.tabs_mgr)
 
 	sess := new(sess_feat.Terminal_Session)

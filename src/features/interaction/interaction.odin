@@ -75,7 +75,7 @@ interaction_on_mouse_down :: proc(
 	split_root: ^chrome_splits.Split_Node = active_tab.split_tree if active_tab != nil else nil
 
 	scene: ui.Ui_Scene
-	dividers := _build_hit_scene(&scene, tm, split_root)
+	dividers := _build_hit_scene(&scene, split_root)
 	hit, ok := ui.ui_scene_hit_test(&scene, pos.x, pos.y)
 	if !ok do return {kind = .None}
 

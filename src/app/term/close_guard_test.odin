@@ -17,7 +17,7 @@ Guard_Release :: struct { killed, kept: [dynamic]^sess_feat.Terminal_Session }
 _guard_app :: proc(n: int, rel: ^Guard_Release) -> ^Term_App {
 	app := new(Term_App)
 	app.running, app.role = true, .Primary
-	tabs_feat.tabs_manager_init(&app.tabs_mgr, {0, 0, 800, 30})
+	tabs_feat.tabs_manager_init(&app.tabs_mgr)
 	app.mux.provider = {user = rel, release = proc(user: rawptr, sess: ^sess_feat.Terminal_Session, kill: bool) {
 		r := (^Guard_Release)(user)
 		append(&r.killed if kill else &r.kept, sess)

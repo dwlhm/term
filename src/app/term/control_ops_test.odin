@@ -52,7 +52,7 @@ _ctl_test_app :: proc(t: ^testing.T, s: ^Ctl_Socket) -> (app: ^Term_App, at: pla
 	app = new(Term_App)
 	app.role = .Primary
 	sess_feat.session_registry_init(&app.session_reg)
-	tabs_feat.tabs_manager_init(&app.tabs_mgr, {0, 0, 800, 36})
+	tabs_feat.tabs_manager_init(&app.tabs_mgr)
 	err := app_control_start(app)
 	if err.kind != .None {
 		testing.expectf(t, false, "app_control_start: %s", plat_ipc.error_message(err))

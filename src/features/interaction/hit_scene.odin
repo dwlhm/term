@@ -5,7 +5,6 @@ import comp "../../../packages/ui/components"
 import chrome_splits "../../../packages/ui/splits"
 import terminal_grid "../../../packages/vt/grid"
 import multiplexer "../multiplexer"
-import tabs "../tabs"
 
 @(private)
 _push_pane_hits :: proc(scene: ^ui.Ui_Scene, node: ^chrome_splits.Split_Node) {
@@ -26,14 +25,12 @@ _push_pane_hits :: proc(scene: ^ui.Ui_Scene, node: ^chrome_splits.Split_Node) {
 @(private)
 _build_hit_scene :: proc(
 	scene: ^ui.Ui_Scene,
-	tm: ^tabs.Tabs_Manager,
 	split_root: ^chrome_splits.Split_Node,
 ) -> comp.Resolved_Dividers {
-	screen_w := tm.bar_rect[2]
-	screen_h := tm.bar_rect[1] + tm.bar_rect[3]
+	screen_w, screen_h: f32
 	if split_root != nil {
-		screen_w = max(screen_w, split_root.rect[0] + split_root.rect[2])
-		screen_h = max(screen_h, split_root.rect[1] + split_root.rect[3])
+		screen_w = split_root.rect[0] + split_root.rect[2]
+		screen_h = split_root.rect[1] + split_root.rect[3]
 	}
 	ui.ui_scene_reset(scene, screen_w, screen_h)
 	_push_pane_hits(scene, split_root)

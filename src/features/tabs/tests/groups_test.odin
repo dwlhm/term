@@ -102,7 +102,7 @@ test_group_status_join_takes_the_worst :: proc(t: ^testing.T) {
 @(test)
 test_group_name_limits_are_refused_not_cut :: proc(t: ^testing.T) {
 	tm: tabs.Tabs_Manager
-	tabs.tabs_manager_init(&tm, {0, 0, 800, 40})
+	tabs.tabs_manager_init(&tm)
 	defer tabs.tabs_manager_destroy(&tm)
 
 	long := "0123456789012345678901234567890123456789012345678901234567890123"
@@ -120,7 +120,7 @@ test_group_name_limits_are_refused_not_cut :: proc(t: ^testing.T) {
 @(test)
 test_group_invariants_one_group_per_tab :: proc(t: ^testing.T) {
 	tm: tabs.Tabs_Manager
-	tabs.tabs_manager_init(&tm, {0, 0, 800, 40})
+	tabs.tabs_manager_init(&tm)
 	defer tabs.tabs_manager_destroy(&tm)
 
 	t1, idx1 := tabs.tabs_manager_create_tab(&tm, "Tab 1", 101)
@@ -145,7 +145,7 @@ test_group_invariants_one_group_per_tab :: proc(t: ^testing.T) {
 @(test)
 test_group_cleanup_keeps_named_drops_empty_auto :: proc(t: ^testing.T) {
 	tm: tabs.Tabs_Manager
-	tabs.tabs_manager_init(&tm, {0, 0, 800, 40})
+	tabs.tabs_manager_init(&tm)
 	defer tabs.tabs_manager_destroy(&tm)
 
 	g_auto, _ := tabs.tabs_manager_create_group(&tm, "proj", .Auto, "/path/proj")
@@ -158,7 +158,7 @@ test_group_cleanup_keeps_named_drops_empty_auto :: proc(t: ^testing.T) {
 @(test)
 test_reorder_lists_each_tab_once_and_groups_adjacent :: proc(t: ^testing.T) {
 	tm: tabs.Tabs_Manager
-	tabs.tabs_manager_init(&tm, {0, 0, 800, 40})
+	tabs.tabs_manager_init(&tm)
 	defer tabs.tabs_manager_destroy(&tm)
 
 	ta, _ := tabs.tabs_manager_create_tab(&tm, "a", 1)
@@ -181,7 +181,7 @@ test_reorder_lists_each_tab_once_and_groups_adjacent :: proc(t: ^testing.T) {
 @(test)
 test_reorder_keeps_tab_whose_group_vanished :: proc(t: ^testing.T) {
 	tm: tabs.Tabs_Manager
-	tabs.tabs_manager_init(&tm, {0, 0, 800, 40})
+	tabs.tabs_manager_init(&tm)
 	defer tabs.tabs_manager_destroy(&tm)
 
 	ta, _ := tabs.tabs_manager_create_tab(&tm, "a", 1)

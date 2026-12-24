@@ -14,7 +14,7 @@ test_kitty_anim_wake_deadline_and_damage :: proc(t: ^testing.T) {
 	app := new(Term_App)
 	defer free(app)
 	app.start_time = time.now()
-	app.layout.tab_bar_anim_t = 1.0
+	app.layout.top_bar_anim_t = 1.0
 	mux_feat.multiplexer_init(&app.mux, {})
 	defer mux_feat.multiplexer_destroy(&app.mux, false)
 

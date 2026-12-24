@@ -120,7 +120,7 @@ app_select_tab :: proc(app: ^Term_App, idx: int) {
 	}
 
 	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
-	app.layout.tab_bar_reveal_timer = 2.0
+	app.layout.top_bar_reveal_timer = 2.0
 }
 
 // app_close_tab releases every pane referenced by the tab's split tree before
@@ -171,7 +171,7 @@ app_close_tab :: proc(app: ^Term_App, tab_idx: int) {
 	}
 
 	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
-	app.layout.tab_bar_reveal_timer = 2.0
+	app.layout.top_bar_reveal_timer = 2.0
 }
 
 // app_close_pane releases an individual pane, collapses the split tree,
