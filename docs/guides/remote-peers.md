@@ -106,6 +106,15 @@ termctl --peer prod new --name deploy -- ./deploy.sh
 termctl --peer prod deploy read --until finish -t 5m
 ```
 
+To show a server session in a tab of Term.app, the same way, use `term --peer` ([`term` reference](../reference/term.md)):
+
+```bash
+term --peer prod shell attach              # session "shell" of prod, in a tab here
+term --peer prod tab new -- htop           # runs on prod, shown here
+```
+
+The tab is titled `prod: …`. Once a session of prod is shown, prod's other sessions also show in the background pill while the bridge lasts. When the bridge drops, the tab reads `prod (lost): …` and comes back by itself when the bridge returns. Closing the tab never ends the program on prod.
+
 ---
 
 ## Step 5: Audit & Instant Revocation

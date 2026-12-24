@@ -448,36 +448,6 @@ every request is `FAIL` 9 and `LIST` shows no session, while local clients
 keep everything. A core is started when none runs. From then on the bytes
 are carried both ways as they are, until either side ends.
 
-## Remote helpers: `term client connect | attach <scheme>:<target>`
-
-Term knows no network protocol. For `<scheme>:<target>` (scheme: a letter,
-then letters, digits, `+` or `-`) it runs `term-adapter-<scheme> connect
-<target> <dir>` from PATH, where `<dir>` is a fresh private (0700) directory.
-The helper:
-
-- creates `<dir>/core.sock` once it reaches the other machine: a unix socket
-  where each connection is a whole session link to it, HELLO included (a
-  helper whose far end is past HELLO answers HELLO itself);
-- gets the user's terminal as stdin (a password or host-key prompt) and
-  stderr for stdout and stderr: it prints nothing else;
-- exits non-zero, before making the socket, when it cannot connect; ends on
-  SIGTERM (SIGKILL a second later), and by itself when its parent is gone
-  (connect killed -9: a session kill does that); leaves nothing outside
-  `<dir>` (a connect removes the dirs of dead connects, `<dir>` names the pid).
-
-`connect … [-- <command…>]` then runs the command (default `$SHELL`) with
-`TERM_SESSION_DIR=<dir>` and no `TERM_SESSION_ID`, so every term command in
-it reaches the other machine, and exits with its code; when the helper ends
-first, the command gets SIGHUP and connect exits 1. `attach <scheme>:<target>
-<id> --tty` is connect running `termctl attach <id>` (the termctl beside
-term); without `--tty`, `term --attach-window <id>`. Either way the
-helper is stopped and `<dir>` removed at the end.
-
-The ssh helper (`term-adapter-ssh`, term-contrib) reached the other machine
-through its `termctl guest <g>` forced command, retired in 0.22.0, so it no
-longer links: peers auto-bridge over `OSC 8402` whenever `termctl attach`
-runs inside a `term` session, and are reached with `termctl --peer <name>`.
-
 ## Example: list sessions in Python
 
 ```python

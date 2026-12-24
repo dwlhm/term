@@ -5,9 +5,38 @@ package term
 
 import "core:testing"
 
+import cli "../cli"
+import "../testenv"
+
+// A2 runs in a scratch session dir with a launcher that starts nothing: the
+// old form must not open a tab in the developer's own Term, nor launch Term.app.
+@(test)
+test_A2_attach_no_window_fails :: proc(t: ^testing.T) {
+	e := testenv.isolate(t, "a2")
+	defer testenv.restore(&e)
+	old_launcher := app_launcher
+	defer app_launcher = old_launcher
+	app_launcher = proc(_: string) -> bool { return false }
+
+	handled, code := app_run_control_cli({"term", "attach", "1"})
+	testing.expect(t, handled)
+	testing.expect_value(t, code, cli.EXIT_USAGE)
+}
+
 @(test)
 test_dispatch_term_rejects_moved_verbs :: proc(t: ^testing.T) {
 	moved := [][]string{
+		{"term", "attach"},
+		{"term", "attach", "1", "2"},
+		{"term", "attach", "--help"},
+		// term client attach|connect went with R10b: termbridge links the
+		// machines and term --peer shows the other's sessions.
+		{"term", "client"},
+		{"term", "client", "--help"},
+		{"term", "client", "attach", "ssh:host", "1"},
+		{"term", "client", "attach", "ssh:host", "1", "--tty"},
+		{"term", "client", "connect", "ssh:host"},
+		{"term", "client", "connect", "ssh:host", "--", "sh"},
 		{"term", "session"},
 		{"term", "session", "ls"},
 		{"term", "session", "new"},
@@ -46,7 +75,6 @@ test_dispatch_term_gui_and_deferred_help :: proc(t: ^testing.T) {
 
 	helps := [][]string{
 		{"term", "--help"},
-		{"term", "client", "--help"},
 		{"term", "help", "tab"},
 		{"term", "help", "app"},
 		{"term", "help", "<session>"},

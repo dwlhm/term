@@ -1,8 +1,9 @@
 package term
 
-// `term <verb>`: the commands of the GUI binary (docs/SPEC.md §5). Window
-// verbs talk to the running Term.app over ctl.sock; `client connect` stays
-// here until termbridge takes it (docs/SPEC.md §6).
+// `term <verb>`: the commands of the GUI binary (docs/internal/SPEC.md §4).
+// Window verbs talk to the running Term.app over ctl.sock; another machine's
+// sessions come through termbridge (term --peer <name> …,
+// docs/guides/remote-peers.md).
 // Exit codes: 0 ok · 1 error · 2 bad usage or no core.
 
 import "core:fmt"
@@ -12,7 +13,7 @@ import rt "../../features/session_runtime"
 
 import cli "../cli"
 
-TERM_USAGE :: "usage: term [options] | [--peer <name>] <session> <verb> … | <app|view|group|tab> … | client attach|connect … (term --help)"
+TERM_USAGE :: "usage: term [options] | [--peer <name>] <session> <verb> … | <app|view|group|tab> … (term --help)"
 
 // WINDOW_VERBS: the commands that drive the window of Term.app, for help and
 // usage. A session is <id|name|.>; "." is this shell's session, or the
@@ -29,6 +30,7 @@ WINDOW_VERBS := [?]cli.Verb_Help{
 OLD_VERBS := [?][2]string{
 	{"attach", "term attach <s> is now: term <s> attach"},
 	{"pane", "term pane … is now: term <session> focus|zoom|detach|close|swap|split …"},
+	{"client", "term client is gone: run `termctl <s> attach` over SSH in a pane here (it links the machines), then term --peer <name> <s> attach (docs/guides/remote-peers.md)"},
 }
 
 // app_run_control_cli runs a `term <verb>`; handled = false for `term` with
@@ -49,12 +51,6 @@ app_run_control_cli :: proc(args: []string) -> (handled: bool, exit_code: int) {
 	verb, rest := args[1], args[2:]
 	switch verb {
 	case "--help", "-h", "help": return true, app_cli_help(rest)
-	case "client":
-		if explicit {
-			fmt.eprintln("term: --peer names where sessions live; term client has its own target")
-			return true, cli.EXIT_USAGE
-		}
-		return true, app_cli_client(rest)
 	case "app", "view", "group", "tab":
 		if len(rest) > 0 && cli.is_help(rest[0]) do return true, app_cli_help({verb})
 		tab_new := verb == "tab" && len(rest) > 0 && rest[0] == "new"
@@ -102,8 +98,8 @@ app_cli_help :: proc(args: []string) -> int {
 	fmt.println("term — GPU terminal emulator with persistent sessions\n")
 	fmt.println("  term [options]                     open a window (or focus the running one)")
 	for v in WINDOW_VERBS do fmt.printfln("  term %-29s %s", v.name, v.summary)
-	fmt.println("  term client attach|connect …       sessions of another machine, in a window or this terminal\n")
-	fmt.println("  term <command> --help              one command's usage")
+	fmt.println()
+	fmt.println("  term <command> --help             one command's usage")
 	fmt.println("  (a session named like a command above, e.g. \"tab\", is reached by its id)\n")
 	fmt.println("Session CLI:")
 	fmt.println("  termctl --help                     drive sessions, attach this terminal, run programs, grants, peers")

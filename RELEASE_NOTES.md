@@ -16,6 +16,12 @@ here yet.
   `term tab close 3` (now `term tab 3 close`); they are refused with the new form.
   `term tab <t> close` now closes as the window does; what the old one did
   (keep the programs running) is `term tab <t> detach`.
+- **`term client attach | connect` is gone**, with its `term-adapter-<scheme>`
+  helpers. Another machine's sessions come through termbridge: run
+  `termctl <s> attach` over SSH in a Term pane (it links the machines), then
+  `term --peer <name> <s> attach` shows one in a tab, and `termctl --peer
+  <name> …` drives them ([remote peers](docs/guides/remote-peers.md)).
+  `term client …` is refused with that hint.
 - **`termctl send "text"` refuses control characters** other than newline,
   return and tab. Send keys with `--key`, or bytes as given with `--raw`.
 - **Session names** cannot be `term`'s first words (`app`, `view`, `group`,

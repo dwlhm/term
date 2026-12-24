@@ -1,6 +1,6 @@
 package feature_session_core_tests
 
-// `term client ls / detach / kick` (D21): the local transport sees every
+// The clients of a core (D21; termctl grant ls, daemon kick): the local transport sees every
 // client with its attaches, ends a client's attaches or drops the client;
 // a narrowed client may not.
 

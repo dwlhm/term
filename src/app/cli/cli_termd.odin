@@ -209,22 +209,15 @@ _stop_session_dir :: proc() -> int {
 	return code
 }
 
-// _shutdown_core ends the core and every session in it; a link that may end
-// only the sessions it started ends those and returns EXIT_REJECTED.
+// _shutdown_core ends the core and every session in it. The core is this
+// session dir's own (daemon refuses --peer), reached with a local link's
+// full rights; a narrowed link could only come through termbridge.
 @(private = "file")
 _shutdown_core :: proc(core_client: ^plat_ipc.Client) -> int {
 	defer plat_ipc.client_close(core_client)
 	_, err := plat_ipc.client_call(core_client, proto.MSG_SHUTDOWN, nil, {timeout = SHUTDOWN_TIMEOUT})
-	if err.kind == .None do return EXIT_OK
-	if err.kind != .Failed || err.code != u8(proto.Fail_Code.Forbidden) {
-		return app_fail(err)
-	}
-	rows, lerr := api.api_ls(core_client, context.temp_allocator)
-	if lerr.kind != .None do return app_fail(lerr)
-	ended := 0
-	for row in rows do if api.api_kill(core_client, row.id).kind == .None do ended += 1
-	fmt.printfln("termctl daemon: this link may end only the sessions it started: ended %d of %d", ended, len(rows))
-	return EXIT_REJECTED
+	if err.kind != .None do return app_fail(err)
+	return EXIT_OK
 }
 
 @(private = "file")

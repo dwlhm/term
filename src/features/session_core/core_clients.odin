@@ -1,7 +1,7 @@
 package feature_session_core
 
-// `term client ls / kick / detach` (D21): the clients of this core, seen and
-// managed from the local transport only.
+// `termctl grant ls / grant revoke / daemon kick` (D21): the clients of this
+// core, seen and managed from the local transport only.
 
 import "core:time"
 import proto "../../../packages/session_wire"

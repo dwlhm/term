@@ -1,6 +1,5 @@
-"""What the transport checks (bridge_stream_test.py, kill_scope_test.py,
-remote_test.py) share: a session core of their own, requests on a session
-link, and checks.
+"""What the transport checks (bridge_stream_test.py) share: a session core of
+their own, requests on a session link, and checks.
 """
 import os
 import struct
@@ -50,14 +49,11 @@ class Core:
     """A session core in a temp dir."""
 
     def __init__(self, term, prefix):
-        self.term, self.work = term, tempfile.mkdtemp(prefix=prefix, dir="/tmp")
+        self.work = tempfile.mkdtemp(prefix=prefix, dir="/tmp")
         self.ctl_bin = os.path.join(os.path.dirname(term), "termctl")
         self.termd_bin = os.path.join(os.path.dirname(term), "termd")
         self.env = dict(os.environ, TERM_SESSION_DIR=self.work + "/s", TERM_CORE_GRACE_MS="300")
         self.env.pop("TERM_SESSION_ID", None)
-
-    def run(self, *args):
-        return subprocess.run([self.term, *args], env=self.env, capture_output=True, text=True)
 
     def ctl(self, *args):
         return subprocess.run([self.ctl_bin, *args], env=self.env, capture_output=True, text=True)

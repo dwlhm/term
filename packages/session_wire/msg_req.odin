@@ -86,7 +86,7 @@ NARROW_PRINCIPAL_MAX :: 64
 
 NARROW_MAX_SESSIONS :: 64
 
-// Client_Row: one connected client, as `term client ls` shows it.
+// Client_Row: one connected client, as `termctl grant ls` shows it.
 Client_Row :: struct {
 	id:        u32, // stable while it stays connected
 	role:      Stream_Role,

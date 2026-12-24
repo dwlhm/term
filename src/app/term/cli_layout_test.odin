@@ -57,7 +57,7 @@ test_window_usage_errors_exit_2 :: proc(t: ^testing.T) {
 // The old forms are refused with the new one, never read as a session name.
 @(test)
 test_old_window_verbs_point_to_the_new_ones :: proc(t: ^testing.T) {
-	for verb in ([]string{"attach", "pane"}) {
+	for verb in ([]string{"attach", "pane", "client"}) {
 		handled, code := app_run_control_cli({"term", verb, "3"})
 		testing.expectf(t, handled && code == 2, "term %s is refused", verb)
 	}
