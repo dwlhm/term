@@ -3,7 +3,6 @@ package term
 // Status a tab group shows: the highest status among the panes of its tabs.
 // Part of Tier 3 Application Shell (src/app/term/*).
 
-import comp "../../../packages/ui/components"
 import chrome_splits "../../../packages/ui/splits"
 import extension "../../../packages/vt/extension"
 import mux_feat "../../features/multiplexer"
@@ -11,9 +10,23 @@ import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"
 import hl "../../../packages/headless"
 
+Tab_Progress_State :: enum u8 {
+	None,
+	Normal,
+	Error,
+	Indeterminate,
+	Paused,
+}
+
+// Tab_Progress is the OSC 9;4 progress a tab reports: its active pane's, else the first pane's.
+Tab_Progress :: struct {
+	state: Tab_Progress_State,
+	value: u8,
+}
+
 Tab_Facts :: struct {
 	status:        tabs_feat.Group_Status,
-	progress:      comp.Tab_Progress,
+	progress:      Tab_Progress,
 	unread:        u32,
 	blocked:       bool,
 	first_pane_id: u32,
@@ -28,7 +41,7 @@ _Tab_Facts_Acc :: struct {
 	facts:               Tab_Facts,
 }
 
-app_tab_progress_state :: proc(s: extension.Progress_State) -> comp.Tab_Progress_State {
+app_tab_progress_state :: proc(s: extension.Progress_State) -> Tab_Progress_State {
 	switch s {
 	case .None:          return .None
 	case .Normal:        return .Normal
@@ -61,13 +74,13 @@ _tab_facts_visit_pane :: proc(acc: ^_Tab_Facts_Acc, pid: u32) {
 	pr := p.session.term.progress
 	if pr.state != .None {
 		if pid == acc.active_pane_id {
-			acc.facts.progress = comp.Tab_Progress{
+			acc.facts.progress = Tab_Progress{
 				state = app_tab_progress_state(pr.state),
 				value = pr.value,
 			}
 			acc.active_has_progress = true
 		} else if !acc.active_has_progress && acc.facts.progress.state == .None {
-			acc.facts.progress = comp.Tab_Progress{
+			acc.facts.progress = Tab_Progress{
 				state = app_tab_progress_state(pr.state),
 				value = pr.value,
 			}

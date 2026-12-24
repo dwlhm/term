@@ -4,10 +4,12 @@ import "core:fmt"
 
 // Geometric & structural invariant verifier for Ui_Scene.
 
+// SINGLE_INSTANCE_KINDS may appear at most once per scene: there is one identity pill.
+SINGLE_INSTANCE_KINDS :: bit_set[Ui_Target_Kind]{.Identity_Title, .Identity_Group}
+
 Verify_Report :: struct {
 	ok:                 bool,
 	containment_errors: int,
-	overlap_errors:     int,
 	duplicate_errors:   int,
 	bounds_errors:      int,
 	first_error:        [256]u8,
@@ -30,7 +32,7 @@ ui_verify_scene :: proc(s: ^Ui_Scene) -> Verify_Report {
 
 	screen_box := box_root(s.screen_w, s.screen_h)
 
-	// (a) Check child containment within parent_box and (b) duplicate Tab_Item (kind, index)
+	// (a) Check child containment within parent_box and (b) a single-instance kind appears once
 	for i in 0..<s.visual_count {
 		v := s.visuals[i]
 		if v.has_parent && !box_contains(v.parent_box, v.box) {
@@ -38,12 +40,11 @@ ui_verify_scene :: proc(s: ^Ui_Scene) -> Verify_Report {
 			_record_error(&rep, "visual[%d] kind=%v index=%d outside parent_box", i, v.kind, v.index)
 		}
 
-		if v.kind == .Tab_Item {
+		if v.kind in SINGLE_INSTANCE_KINDS {
 			for j in (i + 1)..<s.visual_count {
-				other := s.visuals[j]
-				if other.kind == v.kind && other.index == v.index {
+				if s.visuals[j].kind == v.kind {
 					rep.duplicate_errors += 1
-					_record_error(&rep, "duplicate Tab_Item index=%d at visual[%d] and [%d]", v.index, i, j)
+					_record_error(&rep, "duplicate %v at visual[%d] and [%d]", v.kind, i, j)
 					break
 				}
 			}
@@ -59,28 +60,8 @@ ui_verify_scene :: proc(s: ^Ui_Scene) -> Verify_Report {
 		}
 	}
 
-	_check_label_overlaps(s, &rep)
-
 	rep.ok = rep.containment_errors == 0 &&
-		rep.overlap_errors == 0 &&
 		rep.duplicate_errors == 0 &&
 		rep.bounds_errors == 0
 	return rep
-}
-
-// _check_label_overlaps: a group label never overlaps a tab card or another label.
-@(private = "file")
-_check_label_overlaps :: proc(s: ^Ui_Scene, rep: ^Verify_Report) {
-	for i in 0..<s.visual_count {
-		v := s.visuals[i]
-		if v.kind != .Group_Label do continue
-		for j in 0..<s.visual_count {
-			o := s.visuals[j]
-			if j == i || (o.kind != .Tab_Item && o.kind != .Group_Label) do continue
-			if box_overlaps(v.box, o.box, 0.5) {
-				rep.overlap_errors += 1
-				_record_error(rep, "group label visual[%d] overlaps %v visual[%d]", i, o.kind, j)
-			}
-		}
-	}
 }

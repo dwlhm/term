@@ -14,6 +14,7 @@ import plat_win "../../platform/window"
 import contract "../../core/render/contract"
 import chrome_render "../../../packages/composer/chrome_gpu"
 import ui "../../../packages/ui"
+import comp "../../../packages/ui/components"
 import chrome_splits "../../../packages/ui/splits"
 import damage "../../../packages/vt/damage"
 import ie "../../../packages/vt/input_encode"
@@ -28,22 +29,18 @@ import hl "../../../packages/headless"
 // tab-bar animation, and bounds PTY output latency when no SDL event arrives.
 FRAME_TICK_MS :: 8
 
+// _scene_top_bar_hit: the identity pill part under (mx, my); in_bar is false outside the top bar.
 @(private = "file")
-_scene_tab_bar_hit :: proc(cv: ^Chrome_View, mx, my: f32) -> (hover: Tab_Bar_Hover, in_bar: bool) {
-	hover = {kind = .None, tab_idx = -1}
-	if cv == nil do return hover, false
+_scene_top_bar_hit :: proc(cv: ^Chrome_View, mx, my: f32) -> (part: comp.Identity_Pill_Part, in_bar: bool) {
+	if cv == nil do return .None, false
 	hit, ok := ui.ui_scene_hit_test(&cv.scene, mx, my)
-	if !ok do return hover, false
+	if !ok do return .None, false
 	#partial switch hit.kind {
-	case .Tab_Overview:       return {kind = .Overview, tab_idx = -1}, true
-	case .Tab_New:            return {kind = .New_Tab, tab_idx = -1}, true
-	case .Session_Pill:       return {kind = .Session_Pill, tab_idx = -1}, true
-	case .Tab_Close:          return {kind = .Tab_Close, tab_idx = hit.index}, true
-	case .Tab_Item:           return {kind = .Tab, tab_idx = hit.index}, true
-	case .Group_Label:        return {kind = .Group, tab_idx = -1, group_id = hit.id}, true
-	case .Tab_Bar_Background: return hover, true
+	case .Identity_Group:     return .Group, true
+	case .Identity_Title:     return .Title, true
+	case .Top_Bar_Background: return .None, true
 	}
-	return hover, false
+	return .None, false
 }
 
 @(private = "file")
@@ -175,42 +172,17 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 		}
 	}
 
-	// Click on tab pills, buttons, or free space in tab bar
-	if hover, in_bar := _scene_tab_bar_hit(&app.chrome_view, mx, my); in_bar {
-		if ev.button == sdl3.BUTTON_MIDDLE {
-			if hover.kind == .Tab || hover.kind == .Tab_Close {
-				app_request_close_tabs(app, hover.tab_idx)
-				app.layout.tab_bar_hover = {kind = .None, tab_idx = -1}
-			}
-			return
-		}
+	// Click on the identity pill or free space in the top bar
+	if part, in_bar := _scene_top_bar_hit(&app.chrome_view, mx, my); in_bar {
 		if ev.button == sdl3.BUTTON_RIGHT {
-			if hover.kind == .Tab || hover.kind == .Tab_Close {
-				app_show_tab_context_menu(app, hover.tab_idx, mx, my)
-			}
+			if part != .None do app_show_tab_context_menu(app, app.tabs_mgr.active_idx, mx, my)
 			return
 		}
-		switch hover.kind {
-		case .Overview:
+		if ev.button != sdl3.BUTTON_LEFT do return
+		switch part {
+		case .Group, .Title:
+			// Interim until the Group List (chrome-on-demand 9e): the tab list.
 			app_execute_action(app, .Tab_Overview_Toggle)
-		case .New_Tab:
-			app_execute_action(app, .Tab_New)
-		case .Session_Pill:
-			app_execute_action(app, .Sessions_Toggle)
-		case .Group:
-			app_group_focus(app, hover.group_id)
-		case .Tab_Close:
-			app_request_close_tabs(app, hover.tab_idx)
-			app.layout.tab_bar_hover = {kind = .None, tab_idx = -1}
-		case .Tab:
-			if ev.clicks == 2 {
-				app_tab_start_rename(app, hover.tab_idx)
-			} else {
-				if app.layout.tab_rename.active && app.layout.tab_rename.tab_idx != hover.tab_idx {
-					app_tab_commit_rename(app)
-				}
-				app_tab_drag_start(app, hover.tab_idx, mx, my)
-			}
 		case .None:
 			plat_win.platform_set_window_movable(app.window.handle, true)
 			if ev.clicks == 2 {
@@ -312,11 +284,11 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 	}
 }
 
-// app_handle_mouse_leave clears the tab bar hover when the pointer leaves the
-// window: no motion event follows, so a tab's tooltip would stay on screen.
+// app_handle_mouse_leave clears the top bar hover when the pointer leaves the
+// window: no motion event follows, so the pill would stay highlighted.
 app_handle_mouse_leave :: proc(app: ^Term_App) -> (changed: bool) {
-	changed = app.layout.tab_bar_hover.kind != .None || app.layout.tab_bar_hovered
-	app.layout.tab_bar_hover = {kind = .None, tab_idx = -1}
+	changed = app.layout.top_bar_hover != .None || app.layout.tab_bar_hovered
+	app.layout.top_bar_hover = .None
 	app.layout.tab_bar_hovered = false
 	return
 }
@@ -334,16 +306,8 @@ app_handle_mouse_wheel :: proc(app: ^Term_App, ev: sdl3.MouseWheelEvent) {
 		return
 	}
 
-	// If scrolling over tab bar, scroll tabs horizontally smoothly
+	// The top bar has nothing to scroll; a wheel over it must not scroll a pane either.
 	if (!app.layout.is_fullscreen || app.layout.tab_bar_anim_t > 0.5) && my <= app.layout.metrics.tab_bar_height {
-		scale := app.layout.metrics.scale
-		wheel_delta := (ev.x != 0.0 ? ev.x : -ev.y) * 16.0 * scale
-		app.layout.tab_scroll_offset += wheel_delta
-		pill_w := session_pill_width(&app.layout, &app.session_reg)
-		layout_tab_bar_clamp_scroll(&app.layout, len(app.tabs_mgr.entries), pill_w)
-		app.layout.tab_bar_hover = {kind = .None, tab_idx = -1}
-		chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
-		app.layout.tab_bar_reveal_timer = 2.0
 		return
 	}
 
@@ -399,9 +363,6 @@ app_handle_text_input :: proc(app: ^Term_App, text: string) {
 	}
 	if app.search.active {
 		app_search_append(app, text)
-	} else if app.layout.tab_rename.active {
-		text_input_insert(&app.layout.tab_rename.input, text)
-		chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
 	} else if app.cmd_center.visible {
 		command_center_handle_text(&app.cmd_center, text, app_command_center_sources(app))
 	} else {
@@ -436,27 +397,6 @@ app_handle_key_down :: proc(app: ^Term_App, ev: sdl3.KeyboardEvent) {
 		if app_search_handle_key(app, ev.key, ev.mod) {
 			return
 		}
-	}
-
-	if app.layout.tab_rename.active {
-		switch ev.key {
-		case sdl3.K_RETURN, sdl3.K_KP_ENTER:
-			app_tab_commit_rename(app)
-			return
-		case sdl3.K_ESCAPE:
-			app_tab_cancel_rename(app)
-			return
-		}
-		changed, handled := text_input_handle_key(&app.layout.tab_rename.input, ev.key, ev.mod)
-		if changed {
-			chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
-		}
-		if handled do return
-	}
-
-	if tab_drag_is_active(&app.layout) && ev.key == sdl3.K_ESCAPE { // gitleaks:allow (sdl3 key code)
-		app_tab_cancel_drag(app)
-		return
 	}
 
 	if app.cmd_center.visible {
@@ -716,17 +656,7 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 			if app.mouse.hover_link.active {
 				dirty.term = true
 			}
-			if app.layout.tab_bar_hover.kind != .None {
-				app.layout.tab_bar_hover = {kind = .None, tab_idx = -1}
-				chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
-				dirty.chrome = true
-			}
-			if tab_drag_is_active(&app.layout) {
-				app_tab_cancel_drag(app)
-			}
-			if app.layout.tab_rename.active {
-				app_tab_commit_rename(app)
-			}
+			if _clear_top_bar_hover(app) do dirty.chrome = true
 			app.mouse.hover_link = {}
 			divider_anim_on_mouse_leave(&app.divider_anim)
 			app_set_mouse_cursor(.Default)
@@ -750,11 +680,7 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 			}
 
 			if app.quit.dialog.anim.visible {
-				if app.layout.tab_bar_hover.kind != .None {
-					app.layout.tab_bar_hover = {kind = .None, tab_idx = -1}
-					chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
-					dirty.chrome = true
-				}
+				if _clear_top_bar_hover(app) do dirty.chrome = true
 				if quit_dialog_handle_motion(app, mx, my) {
 					chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
 					dirty.chrome = true
@@ -763,11 +689,7 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 				continue
 			}
 			if app.cmd_center.visible {
-				if app.layout.tab_bar_hover.kind != .None {
-					app.layout.tab_bar_hover = {kind = .None, tab_idx = -1}
-					chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
-					dirty.chrome = true
-				}
+				if _clear_top_bar_hover(app) do dirty.chrome = true
 				if command_center_handle_motion(&app.cmd_center, &app.chrome_view.scene, mx, my) {
 					chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
 					dirty.chrome = true
@@ -776,24 +698,16 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 				continue
 			}
 
-			new_tb_hover, in_tb := _scene_tab_bar_hit(&app.chrome_view, mx, my)
-			app.layout.tab_bar_hovered = in_tb
-			if new_tb_hover != app.layout.tab_bar_hover {
-				app.layout.tab_bar_hover = new_tb_hover
+			part, in_bar := _scene_top_bar_hit(&app.chrome_view, mx, my)
+			app.layout.tab_bar_hovered = in_bar
+			if part != app.layout.top_bar_hover {
+				app.layout.top_bar_hover = part
 				chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
 				dirty.chrome = true
 			}
 
-			// If mouse is over interactive tab elements or active drag, disable window dragging so tab dragging works
-			is_interactive := (in_tb && new_tb_hover.kind != .None) || tab_drag_is_active(&app.layout)
-			plat_win.platform_set_window_movable(app.window.handle, !is_interactive)
-
-			// Tab dragging and spatial reordering / dock split / detach
-			if app.layout.tab_drag.phase != .Idle && app.layout.tab_drag.phase != .Fly_Back {
-				if app_tab_drag_motion(app, mx, my, ratio) {
-					dirty.chrome = true
-				}
-			}
+			// Over the pill a click opens the tab list, so the window must not start a drag there.
+			plat_win.platform_set_window_movable(app.window.handle, !(in_bar && part != .None))
 
 			// A0. Dragging the scrollback thumb
 			if scrollbar_drag_active(app) {
@@ -938,14 +852,6 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 		case .MOUSE_BUTTON_UP:
 			dirty.chrome = true
 			dirty.term = true
-			if app.layout.tab_drag.phase != .Idle && app.layout.tab_drag.phase != .Fly_Back {
-				ratio := app.window.pixel_ratio
-				mx := f32(ev.button.x) * ratio
-				my := f32(ev.button.y) * ratio
-				if app_tab_drag_release(app, mx, my, ratio) {
-					dirty.chrome = true
-				}
-			}
 			plat_win.platform_set_window_movable(app.window.handle, true)
 			if scrollbar_drag_active(app) {
 				scrollbar_end_drag(app)
@@ -1038,12 +944,14 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 		if !sdl3.PollEvent(&ev) do break
 	}
 
-	cmd_held := (sdl3.GetModState() & sdl3.KMOD_GUI) != sdl3.KMOD_NONE
-	if app.layout.cmd_held != cmd_held {
-		app.layout.cmd_held = cmd_held
-		dirty.chrome = true
-		chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
-	}
-
 	return dirty
+}
+
+// _clear_top_bar_hover drops the pill highlight; true when something changed.
+@(private = "file")
+_clear_top_bar_hover :: proc(app: ^Term_App) -> bool {
+	if app.layout.top_bar_hover == .None do return false
+	app.layout.top_bar_hover = .None
+	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+	return true
 }

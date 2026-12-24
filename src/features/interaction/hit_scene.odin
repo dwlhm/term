@@ -37,12 +37,7 @@ _build_hit_scene :: proc(
 	}
 	ui.ui_scene_reset(scene, screen_w, screen_h)
 	_push_pane_hits(scene, split_root)
-	dividers := comp.divider_resolve_tree(scene, split_root)
-	items_buf: [comp.MAX_RESOLVED_TABS]comp.Tab_Item_Props
-	if props, ok := tabs.tabs_manager_tab_bar_props(tm, &items_buf); ok {
-		_ = comp.tab_bar_resolve(scene, props)
-	}
-	return dividers
+	return comp.divider_resolve_tree(scene, split_root)
 }
 
 @(private)

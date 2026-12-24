@@ -213,6 +213,35 @@ ui_draw_shadow :: proc(
 	append(&dl.commands, cmd)
 }
 
+// CSS blurs a shadow edge with a Gaussian of standard deviation blur/2, centred on the edge
+// (https://www.w3.org/TR/css-backgrounds-3/#shadow-blur, 5% tolerance per pixel). The shadow
+// shader fades with a smoothstep from 0.45 B inside its edge to B outside it. These two
+// factors, from the slope and the midpoint of both curves, turn a CSS blur into B and an inset.
+BOX_SHADOW_BLUR_SCALE :: f32(1.297)
+BOX_SHADOW_INSET      :: f32(0.357)
+
+// ui_draw_box_shadow draws an outer CSS box-shadow of `rect`: `0 offset_y blur spread color`.
+ui_draw_box_shadow :: proc(
+	dl: ^Ui_Draw_List,
+	rect: [4]f32,
+	color: [4]f32,
+	radius: f32,
+	offset_y: f32 = 0,
+	blur: f32 = 0,
+	spread: f32 = 0,
+) {
+	if dl == nil do return
+	grow := spread - max(blur, 0) * BOX_SHADOW_INSET
+	grow = max(grow, -0.5 * min(rect[2], rect[3]))
+	r := [4]f32{rect[0] - grow, rect[1] - grow + offset_y, rect[2] + 2 * grow, rect[3] + 2 * grow}
+	corner := max(radius + grow, 0)
+	if blur <= 0 {
+		ui_draw_rounded_rect(dl, r, color, corner)
+		return
+	}
+	ui_draw_shadow(dl, r, color, corner, {}, blur * BOX_SHADOW_BLUR_SCALE)
+}
+
 @(private = "file")
 _fnv1a_bytes :: #force_inline proc "contextless" (h: u64, data: []byte) -> u64 {
 	hash := h

@@ -152,7 +152,6 @@ app_sync_layout_and_winsize :: proc(app: ^Term_App, sync_titles: bool = true) ->
 // via Frame_Scheduler.next_deadline on CURSOR_LAYER_ID, never a continuous 120Hz loop.
 app_needs_animation :: proc(app: ^Term_App) -> bool {
 	if app.layout.tab_bar_anim_t > 0.0 && app.layout.tab_bar_anim_t < 1.0 do return true
-	if app.layout.tab_drag.drop_animating || tab_drag_is_animating(&app.layout) do return true
 	if drop_effect_is_active(&app.drop_effect) do return true
 	if (app.cmd_center.visible && app.cmd_center.anim_t < 1.0) || app.cmd_center.closing do return true
 	if (app.quit.dialog.anim.visible && app.quit.dialog.anim.t < 1.0) || app.quit.dialog.anim.closing do return true
@@ -176,8 +175,7 @@ app_sync_cursor_layer :: proc(app: ^Term_App, now_ns: u64) -> (damaged: bool) {
 	can_show := p != nil && p.kind == .Terminal && p.session != nil && foc_p != nil &&
 	            p.rect[2] > 0 && p.rect[3] > 0 &&
 	            foc_p.cursor.visible &&
-	            !app.cmd_center.visible && !app.quit.dialog.anim.visible && !app.takeover.anim.visible &&
-	            !tab_drag_is_active(&app.layout) && !app.layout.tab_rename.active
+	            !app.cmd_center.visible && !app.quit.dialog.anim.visible && !app.takeover.anim.visible
 
 	can_blink := can_show && app.window_focused && foc_p.cursor.blinking
 	toggled := cursor_update_blink(&app.cursor, now_ns, can_blink)

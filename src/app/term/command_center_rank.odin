@@ -5,6 +5,7 @@ package term
 import "core:fmt"
 import "core:strings"
 import sess_feat "../../features/session"
+import tabs_feat "../../features/tabs"
 
 // command_center_score ranks title/description against an already lowercased query.
 command_center_score :: proc(query_lower, title, description: string) -> int {
@@ -103,8 +104,7 @@ _build_command_matches :: proc(cc: ^Command_Center_State, src: Command_Center_So
 _build_tabs :: proc(cc: ^Command_Center_State, src: Command_Center_Sources, q: string) {
 	if src.tabs == nil do return
 	for &entry, i in src.tabs.entries {
-		title := string(entry.title_buf[:entry.title_len]) if entry.title_len > 0 else "Shell"
-		sc := command_center_score(q, title, "")
+		sc := command_center_score(q, tabs_feat.tab_entry_title(&entry), "")
 		if sc == 0 && fmt.tprintf("%d", i + 1) == q do sc = 1
 		if sc > 0 do _ = _push(cc, {kind = .Tab, tab_index = i, score = sc})
 	}

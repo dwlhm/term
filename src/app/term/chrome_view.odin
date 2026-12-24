@@ -1,6 +1,6 @@
 package term
 
-// Auto-Hide Floating Tab Bar, Detached Rounded Pills & Pane Card Overlays
+// Chrome view: identity pill, pane card overlays and modals
 // Part of Tier 3 Application Shell (src/app/term/*).
 
 import ui "../../../packages/ui"
@@ -18,7 +18,7 @@ Chrome_View :: struct {
 	rend:              chrome_render.Chrome_Renderer,
 	draw_list:         chrome_dl.Ui_Draw_List,
 	scene:             ui.Ui_Scene,
-	resolved_tabs:     comp.Resolved_Tab_Bar,
+	resolved_pill:     comp.Resolved_Identity_Pill,
 	resolved_dividers: comp.Resolved_Dividers,
 	resolved_search:   comp.Resolved_Search_Bar,
 	resolved_cc:       comp.Resolved_Command_Palette,

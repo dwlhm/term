@@ -19,10 +19,7 @@ import mux_feat "../../features/multiplexer"
 import inter_feat "../../features/interaction"
 import sess_feat "../../features/session"
 import client_feat "../../features/session_client"
-import ui "../../../packages/ui"
-import comp "../../../packages/ui/components"
 import chrome_splits "../../../packages/ui/splits"
-import chrome_dl "../../../packages/ui/draw_list"
 
 SCREEN_W: f32 : 1280.0
 SCREEN_H: f32 : 800.0
@@ -56,15 +53,12 @@ main :: proc() {
 	tm: tabs_feat.Tabs_Manager
 	mux: mux_feat.Multiplexer
 	inter: inter_feat.Interaction_State
-	dl: chrome_dl.Ui_Draw_List
 
 	tabs_feat.tabs_manager_init(&tm, {0, 0, SCREEN_W, CHROME_H})
 	mux_feat.multiplexer_init(&mux, client_feat.client_provider(client))
 	inter_feat.interaction_init(&inter, cell_w = 9.0, cell_h = 18.0)
-	chrome_dl.ui_draw_list_init(&dl)
 
 	defer {
-		chrome_dl.ui_draw_list_destroy(&dl)
 		tabs_feat.tabs_manager_destroy(&tm)
 		mux_feat.multiplexer_destroy(&mux, true)
 		client_feat.client_disconnect(client)
@@ -218,22 +212,14 @@ main :: proc() {
 		os.exit(1)
 	}
 
-	// Layout tabs via packages/ui/components/tab_bar
-	chrome_dl.ui_draw_list_clear(&dl)
-	scene: ui.Ui_Scene
-	ui.ui_scene_reset(&scene, SCREEN_W, SCREEN_H)
-	tab_items: [comp.MAX_RESOLVED_TABS]comp.Tab_Item_Props
-	props, _ := tabs_feat.tabs_manager_tab_bar_props(&tm, &tab_items)
-	resolved_tabs := comp.tab_bar_resolve(&scene, props)
-	comp.tab_bar_emit(&dl, &resolved_tabs, props)
-
-	// 2. User clicks on Tab 1 header to switch back
-	fmt.println("  2. User clicks Tab 1 header to switch active tab")
-	tab1_rect := ui.box_rect(resolved_tabs.items[0].card_box)
-	click_tab1_pos: [2]f32 = {tab1_rect[0] + 20.0, tab1_rect[1] + 10.0}
-	act_tab_sw := inter_feat.interaction_on_mouse_down(&inter, &tm, &mux, click_tab1_pos, 1, {})
-	if act_tab_sw.kind != .Tab_Selected || act_tab_sw.index != 0 {
-		fmt.eprintln("  [FAIL] Clicking Tab 1 failed to select it")
+	// 2. Switch to Tab 2 and back to Tab 1 (the top bar has no tab cards; tabs switch by key or tab list)
+	fmt.println("  2. Switch to Tab 2 and back to Tab 1")
+	if !tabs_feat.tabs_manager_select_tab(&tm, tab2_idx) || !tabs_feat.tabs_manager_select_tab(&tm, 0) || tm.active_idx != 0 {
+		fmt.eprintln("  [FAIL] Switching back to Tab 1 failed")
+		os.exit(1)
+	}
+	if tm.entries[0].split_tree == nil || tm.entries[tab2_idx].split_tree == nil {
+		fmt.eprintln("  [FAIL] A tab lost its split tree while switching")
 		os.exit(1)
 	}
 	fmt.println("  [PASS] Active tab switched back to Tab 1 (all split trees retained).")

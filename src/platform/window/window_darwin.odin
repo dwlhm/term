@@ -401,7 +401,8 @@ when ODIN_OS == .Darwin {
 			(Set_Transparent_Proc(imp_set_transparent))(nswindow, sel_set_transparent, true)
 		}
 
-		// 4. Attach unified compact toolbar to lower traffic lights into balanced vertical center
+		// 4. An empty unified toolbar puts the traffic lights 26 pt below the window's top,
+		// the middle of the app's 52 pt top bar (TAB_BAR_HEIGHT in src/app/term/theme.odin)
 		cls_toolbar := objc_getClass("NSToolbar")
 		if cls_toolbar != nil {
 			sel_alloc := sel_registerName("alloc")
@@ -439,7 +440,7 @@ when ODIN_OS == .Darwin {
 							imp_set_style := class_getMethodImplementation(cls_win, sel_set_style)
 							if imp_set_style != nil {
 								Set_Style_Proc :: #type proc "c" (target: id, sel: SEL, style: int)
-								(Set_Style_Proc(imp_set_style))(nswindow, sel_set_style, 4) // NSWindowToolbarStyleUnifiedCompact
+								(Set_Style_Proc(imp_set_style))(nswindow, sel_set_style, 3) // NSWindowToolbarStyleUnified
 							}
 						}
 					}

@@ -23,7 +23,6 @@ Interaction_Mode :: enum {
 
 Action_Kind :: enum {
 	None,
-	Tab_Selected,
 	Tab_Closed,
 	Tab_New_Requested,
 	Pane_Focused,
@@ -81,12 +80,6 @@ interaction_on_mouse_down :: proc(
 	if !ok do return {kind = .None}
 
 	#partial switch hit.kind {
-	case .Tab_Item:
-		tabs.tabs_manager_select_tab(tm, hit.index)
-		return {kind = .Tab_Selected, index = hit.index}
-	case .Tab_Close:
-		tabs.tabs_manager_close_tab(tm, hit.index)
-		return {kind = .Tab_Closed, index = hit.index}
 	case .Split_Divider:
 		if hit.index >= 0 && hit.index < dividers.count {
 			s.mode = .Dragging_Divider

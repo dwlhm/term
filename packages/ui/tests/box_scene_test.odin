@@ -42,24 +42,24 @@ test_scene_hit_test_and_modal_backdrop :: proc(t: ^testing.T) {
 	scene: ui.Ui_Scene
 	ui.ui_scene_reset(&scene, 800, 600)
 
-	tab_box := ui.box_from_rect({10, 4, 120, 32})
-	close_box := ui.box_from_rect({104, 10, 16, 16})
+	pill_box := ui.box_from_rect({10, 4, 120, 32})
+	badge_box := ui.box_from_rect({104, 10, 16, 16})
 	backdrop_box := ui.box_root(800, 600)
 	modal_btn := ui.box_from_rect({300, 300, 120, 36})
 
-	testing.expect(t, ui.ui_scene_push_hit(&scene, {kind = .Tab_Item, index = 0, box = tab_box, cursor = .Pointer}))
-	testing.expect(t, ui.ui_scene_push_hit(&scene, {kind = .Tab_Close, index = 0, box = close_box, cursor = .Pointer}))
+	testing.expect(t, ui.ui_scene_push_hit(&scene, {kind = .Identity_Title, box = pill_box, cursor = .Pointer}))
+	testing.expect(t, ui.ui_scene_push_hit(&scene, {kind = .Identity_Group, box = badge_box, cursor = .Pointer}))
 
-	// Without backdrop, close button wins over tab item in reverse Z-order.
+	// Without backdrop, the badge wins over the pill in reverse Z-order.
 	hit, ok := ui.ui_scene_hit_test(&scene, 110, 16)
 	testing.expect(t, ok)
-	testing.expect_value(t, hit.kind, ui.Ui_Target_Kind.Tab_Close)
+	testing.expect_value(t, hit.kind, ui.Ui_Target_Kind.Identity_Group)
 
 	// Push Modal_Backdrop + Modal_Button on top.
 	testing.expect(t, ui.ui_scene_push_hit(&scene, {kind = .Modal_Backdrop, box = backdrop_box, cursor = .Default, is_backdrop = true}))
 	testing.expect(t, ui.ui_scene_push_hit(&scene, {kind = .Modal_Button, index = 1, box = modal_btn, cursor = .Pointer}))
 
-	// Clicking over the underlying tab close button now hits Modal_Backdrop.
+	// Clicking over the underlying badge now hits Modal_Backdrop.
 	hit2, ok2 := ui.ui_scene_hit_test(&scene, 110, 16)
 	testing.expect(t, ok2)
 	testing.expect_value(t, hit2.kind, ui.Ui_Target_Kind.Modal_Backdrop)
@@ -78,9 +78,9 @@ test_verify_scene_positive_and_negative :: proc(t: ^testing.T) {
 
 	parent := ui.box_from_rect({0, 0, 400, 40})
 	child := ui.box_from_rect({8, 4, 120, 32})
-	testing.expect(t, ui.ui_scene_push_visual(&scene, {kind = .Tab_Bar_Background, box = parent}))
-	testing.expect(t, ui.ui_scene_push_visual(&scene, {kind = .Tab_Item, index = 0, box = child, parent_box = parent, has_parent = true}))
-	testing.expect(t, ui.ui_scene_push_hit(&scene, {kind = .Tab_Item, index = 0, box = child}))
+	testing.expect(t, ui.ui_scene_push_visual(&scene, {kind = .Identity_Title, box = parent}))
+	testing.expect(t, ui.ui_scene_push_visual(&scene, {kind = .Identity_Group, box = child, parent_box = parent, has_parent = true}))
+	testing.expect(t, ui.ui_scene_push_hit(&scene, {kind = .Identity_Group, box = child}))
 
 	rep := ui.ui_verify_scene(&scene)
 	testing.expect(t, rep.ok, "valid scene must pass verification")
@@ -88,19 +88,25 @@ test_verify_scene_positive_and_negative :: proc(t: ^testing.T) {
 	// Negative 1: child outside parent
 	ui.ui_scene_reset(&scene, 800, 600)
 	bad_child := ui.box_from_rect({350, 4, 120, 32})
-	ui.ui_scene_push_visual(&scene, {kind = .Tab_Item, index = 0, box = bad_child, parent_box = parent, has_parent = true})
+	ui.ui_scene_push_visual(&scene, {kind = .Identity_Group, box = bad_child, parent_box = parent, has_parent = true})
 	rep_cont := ui.ui_verify_scene(&scene)
 	testing.expect(t, !rep_cont.ok, "child outside parent must fail")
 	testing.expect_value(t, rep_cont.containment_errors, 1)
 	testing.expect(t, rep_cont.first_error_len > 0)
 
-	// Negative 2: duplicate Tab_Item with same index
+	// Negative 2: a single-instance kind pushed twice
 	ui.ui_scene_reset(&scene, 800, 600)
-	ui.ui_scene_push_visual(&scene, {kind = .Tab_Item, index = 2, box = child, parent_box = parent, has_parent = true})
-	ui.ui_scene_push_visual(&scene, {kind = .Tab_Item, index = 2, box = child, parent_box = parent, has_parent = true})
+	ui.ui_scene_push_visual(&scene, {kind = .Identity_Group, box = child, parent_box = parent, has_parent = true})
+	ui.ui_scene_push_visual(&scene, {kind = .Identity_Group, box = child, parent_box = parent, has_parent = true})
 	rep_dup := ui.ui_verify_scene(&scene)
-	testing.expect(t, !rep_dup.ok, "duplicate Tab_Item must fail")
+	testing.expect(t, !rep_dup.ok, "duplicate Identity_Group must fail")
 	testing.expect_value(t, rep_dup.duplicate_errors, 1)
+
+	// A kind outside SINGLE_INSTANCE_KINDS may repeat.
+	ui.ui_scene_reset(&scene, 800, 600)
+	ui.ui_scene_push_visual(&scene, {kind = .Modal_Row, index = 0, box = child})
+	ui.ui_scene_push_visual(&scene, {kind = .Modal_Row, index = 1, box = child})
+	testing.expect(t, ui.ui_verify_scene(&scene).ok, "repeated Modal_Row must pass")
 
 	// Negative 3: hit box outside screen bounds
 	ui.ui_scene_reset(&scene, 800, 600)

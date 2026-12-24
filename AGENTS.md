@@ -44,7 +44,7 @@ conformance case `spec`, the commit body, or the report.
 
 ## UI & Chrome Architecture (Two-Pass Immediate Scene + RectCut)
 
-- **`packages/ui/` (Hulu)**: Pure `contextless` RectCut layout (`box.odin`), damped springs (`spring.odin`), Catppuccin Mocha design tokens (`theme.odin`), fixed-size Z-ordered `Ui_Scene` (`scene.odin`, zero steady-state allocations), structural/containment verifier (`verify.odin`), `draw_list/` (`Ui_Draw_List` + FNV-1a hash), `splits/` (binary split tree), and `components/` (standalone Web-style UI Component Library: `atoms`, `pill_banner`, `search_bar`, `scroll_divider`, `tab_bar`, `dialog`, `command_palette`).
+- **`packages/ui/` (Hulu)**: Pure `contextless` RectCut layout (`box.odin`), damped springs (`spring.odin`), Catppuccin Mocha design tokens (`theme.odin`), fixed-size Z-ordered `Ui_Scene` (`scene.odin`, zero steady-state allocations), structural/containment verifier (`verify.odin`), `draw_list/` (`Ui_Draw_List` + FNV-1a hash), `splits/` (binary split tree), and `components/` (standalone Web-style UI Component Library: `atoms`, `pill_banner`, `search_bar`, `scroll_divider`, `identity_pill`, `dialog`, `command_palette`).
 - **`packages/composer/` (Hilir)**: Retained multi-layer GPU texture pool (`layer/`, `blit/`, `pipeline/`), `frame_tick` (`frame/`), `Frame_Scheduler` (`scheduler/`), `transition/`, and `chrome_gpu/` (WGPU batch/SDF/surface rasterizer guarded by `draw_list.ui_draw_list_hash`).
 - **Strict Rules for Future UI Work**:
   1. `src/app/term/` must **NEVER** import `draw_list` directly (only `chrome_view.odin`, `drop_effect*.odin`, and `*_test.odin` may — enforced by `src/app/term/ui_boundary_test.odin`).

@@ -17,111 +17,124 @@ _test_measure :: proc() -> comp.Text_Measure {
 }
 
 @(private = "file")
-_count_tab_item_visuals :: proc(scene: ^ui.Ui_Scene, tab_idx: int) -> int {
-	count := 0
-	for i in 0..<scene.visual_count {
-		v := scene.visuals[i]
-		if v.kind == .Tab_Item && v.index == tab_idx {
-			count += 1
-		}
-	}
-	return count
-}
-
-@(test)
-test_tab_bar_idle_and_drag_phases :: proc(t: ^testing.T) {
-	tabs := [3]comp.Tab_Item_Props{
-		{id = 1, title = "zsh", active = true, hovered = true, close_hovered = true},
-		{id = 2, title = "vim"},
-		{id = 3, title = "logs"},
-	}
-
-	phases := [4]comp.Tab_Drag_Phase{.Idle, .Reorder, .Dock_Split, .Fly_Back}
-	drag_ys := [4]f32{5.0, 220.0, 480.0, 60.0}
-
-	for phase in phases {
-		for dy in drag_ys {
-			scene: ui.Ui_Scene
-			ui.ui_scene_reset(&scene, 1280, 800)
-
-			draw_list: dl.Ui_Draw_List
-			dl.ui_draw_list_init(&draw_list)
-			defer dl.ui_draw_list_destroy(&draw_list)
-
-			props := comp.Tab_Bar_Props{
-				screen_w          = 1280,
-				bar_h             = 38,
-				alpha             = 1.0,
-				scale             = 1.0,
-				interactive       = true,
-				traffic_clearance = 76,
-				window_margin     = 8,
-				tabs              = tabs[:],
-				drag              = comp.Tab_Drag_Props{
-					phase         = phase,
-					tab_idx       = 1,
-					card_x        = 260,
-					card_y        = dy,
-					lift          = 1.0,
-					drop_zone     = .Right,
-					preview_rect  = {640, 40, 620, 740},
-					preview_alpha = 0.8 if phase == .Dock_Split else 0.0,
-				},
-				pill_label = "2 background",
-				measure    = _test_measure(),
-			}
-
-			resolved := comp.tab_bar_resolve(&scene, props)
-			rep := ui.ui_verify_scene(&scene)
-			testing.expectf(t, rep.ok, "tab_bar phase=%v dy=%.1f verify failed: %s", phase, dy, string(rep.first_error[:rep.first_error_len]))
-
-			// (a) No duplicate .Tab_Item visual instances during drag
-			for i in 0..<len(tabs) {
-				testing.expectf(t, _count_tab_item_visuals(&scene, i) == 1, "expected 1 visual for tab %d in phase %v", i, phase)
-			}
-
-			// (b) close_box ⊆ card_box at all drag Y positions & Reorder clamps card_box.y to tab_y
-			for i in 0..<resolved.item_count {
-				item := resolved.items[i]
-				if item.show_close {
-					testing.expect(t, ui.box_contains(item.card_box, item.close_box), "close_box must be inside card_box")
-				}
-				if item.show_badge {
-					testing.expect(t, ui.box_contains(item.card_box, item.badge_box), "badge_box must be inside card_box")
-				}
-			}
-			if phase == .Reorder {
-				testing.expect_value(t, ui.box_rect(resolved.items[1].card_box)[1], resolved.tab_y)
-			}
-
-			comp.tab_bar_emit(&draw_list, &resolved, props)
-			testing.expect(t, len(draw_list.commands) > 0, "tab_bar_emit should produce draw commands")
-		}
-	}
-
-	// Hit test idle controls
-	scene: ui.Ui_Scene
-	ui.ui_scene_reset(&scene, 1280, 800)
-	idle_props := comp.Tab_Bar_Props{
-		screen_w          = 1280,
-		bar_h             = 38,
+_pill_props :: proc(group: string = "web", title: string = "api", fullscreen := false, screen_w: f32 = 1280) -> comp.Identity_Pill_Props {
+	return comp.Identity_Pill_Props{
+		screen_w          = screen_w,
+		bar_h             = 40,
 		alpha             = 1.0,
 		scale             = 1.0,
 		interactive       = true,
-		traffic_clearance = 76,
+		is_fullscreen     = fullscreen,
+		traffic_clearance = 78,
 		window_margin     = 8,
-		tabs              = tabs[:],
-		pill_label        = "1 background",
+		title             = title,
+		group_name        = group,
+		group_color       = {0.96, 0.76, 0.91, 1},
 		measure           = _test_measure(),
 	}
-	resolved := comp.tab_bar_resolve(&scene, idle_props)
-	close_r := ui.box_rect(resolved.items[0].close_box)
-	hit, ok := ui.ui_scene_hit_test(&scene, close_r[0] + 2, close_r[1] + 2)
-	testing.expect(t, ok && hit.kind == .Tab_Close && hit.index == 0, "expected Tab_Close hit on active tab")
+}
 
-	pill_r := ui.box_rect(resolved.pill_box)
-	hit, ok = ui.ui_scene_hit_test(&scene, pill_r[0] + 4, pill_r[1] + 4)
-	testing.expect(t, ok && hit.kind == .Session_Pill, "expected Session_Pill hit")
+@(test)
+test_identity_pill_windowed_with_group :: proc(t: ^testing.T) {
+	scene: ui.Ui_Scene
+	ui.ui_scene_reset(&scene, 1280, 800)
+	props := _pill_props()
+	res := comp.identity_pill_resolve(&scene, props)
+	rep := ui.ui_verify_scene(&scene)
+	testing.expectf(t, rep.ok, "pill verify failed: %s", string(rep.first_error[:rep.first_error_len]))
+
+	pr := ui.box_rect(res.pill_box)
+	br := ui.box_rect(res.badge_box)
+	tr := ui.box_rect(res.title_box)
+	testing.expect_value(t, pr[0], f32(8))
+	dr := ui.box_rect(res.divider_box)
+	testing.expect_value(t, dr[0], f32(78 + comp.IDENTITY_PILL_GAP))
+	testing.expect_value(t, br[0], dr[0] + dr[2] + comp.IDENTITY_PILL_GAP)
+	testing.expect(t, br[0] + br[2] <= tr[0], "badge must end before the title starts")
+	testing.expect(t, tr[0] + tr[2] <= pr[0] + pr[2], "title must stay inside the pill")
+	testing.expect_value(t, comp.identity_badge_text(&res), "WEB")
+
+	hit, ok := ui.ui_scene_hit_test(&scene, br[0] + 2, br[1] + 2)
+	testing.expect(t, ok && hit.kind == .Identity_Group, "badge click must hit Identity_Group")
+	hit, ok = ui.ui_scene_hit_test(&scene, tr[0] + 2, tr[1] + 2)
+	testing.expect(t, ok && hit.kind == .Identity_Title, "title click must hit Identity_Title")
+	hit, ok = ui.ui_scene_hit_test(&scene, 1000, 20)
+	testing.expect(t, ok && hit.kind == .Top_Bar_Background, "empty bar must hit Top_Bar_Background")
+
+	draw_list: dl.Ui_Draw_List
+	dl.ui_draw_list_init(&draw_list)
+	defer dl.ui_draw_list_destroy(&draw_list)
+	comp.identity_pill_emit(&draw_list, &res, props)
+	testing.expect(t, len(draw_list.commands) > 0, "identity_pill_emit should emit commands")
+}
+
+@(test)
+test_identity_pill_fullscreen_and_no_group :: proc(t: ^testing.T) {
+	scene: ui.Ui_Scene
+	ui.ui_scene_reset(&scene, 1280, 800)
+	res := comp.identity_pill_resolve(&scene, _pill_props(group = "", fullscreen = true))
+	testing.expect(t, ui.ui_verify_scene(&scene).ok, "fullscreen pill must verify")
+	testing.expect(t, !res.has_badge, "a tab without a group has no badge")
+	testing.expect(t, ui.box_rect(res.divider_box)[2] == 0, "no traffic lights, no divider")
+	tr := ui.box_rect(res.title_box)
+	testing.expect(t, tr[0] < 78, "fullscreen pill must not reserve traffic-light room")
+
+	// No badge: a click anywhere on the pill is the title.
+	pr := ui.box_rect(res.pill_box)
+	hit, ok := ui.ui_scene_hit_test(&scene, pr[0] + 2, pr[1] + 2)
+	testing.expect(t, ok && hit.kind == .Identity_Title, "pill without badge must hit Identity_Title")
+}
+
+@(test)
+test_identity_pill_sliding_in_keeps_hits_on_screen :: proc(t: ^testing.T) {
+	scene: ui.Ui_Scene
+	ui.ui_scene_reset(&scene, 1280, 800)
+	p := _pill_props(fullscreen = true)
+	p.offset_y = -12 // bar partly above the window, already clickable
+	res := comp.identity_pill_resolve(&scene, p)
+	rep := ui.ui_verify_scene(&scene)
+	testing.expectf(t, rep.ok, "sliding pill verify failed: %s", string(rep.first_error[:rep.first_error_len]))
+	for i in 0..<scene.hit_count do testing.expect(t, scene.hits[i].box.rect[1] >= 0, "no hit box above the window")
+	testing.expect(t, ui.box_rect(res.pill_box)[1] < 0, "the drawn pill still slides from above")
+
+	// Fully above the window: nothing left to click on the pill.
+	ui.ui_scene_reset(&scene, 1280, 800)
+	p.offset_y = -60
+	_ = comp.identity_pill_resolve(&scene, p)
+	for i in 0..<scene.hit_count do testing.expect(t, scene.hits[i].kind == .Top_Bar_Background, "an off-screen pill takes no clicks")
+}
+
+@(test)
+test_identity_pill_long_title_and_narrow_window :: proc(t: ^testing.T) {
+	long := "a very long tab title that keeps going far past any sensible width for the pill"
+	scene: ui.Ui_Scene
+	ui.ui_scene_reset(&scene, 300, 800)
+	res := comp.identity_pill_resolve(&scene, _pill_props(title = long, screen_w = 300))
+	rep := ui.ui_verify_scene(&scene)
+	testing.expectf(t, rep.ok, "narrow pill verify failed: %s", string(rep.first_error[:rep.first_error_len]))
+	pr := ui.box_rect(res.pill_box)
+	testing.expect(t, pr[0] + pr[2] <= 300 - 8, "pill must stay inside the window margin")
+
+	// Wide window: the title is capped, so the pill does not run across the bar.
+	ui.ui_scene_reset(&scene, 4000, 800)
+	wide := comp.identity_pill_resolve(&scene, _pill_props(title = long, screen_w = 4000))
+	testing.expect(t, ui.box_rect(wide.title_box)[2] <= comp.IDENTITY_TITLE_MAX, "title width must be capped")
+}
+
+@(test)
+test_identity_pill_rejects_empty_input :: proc(t: ^testing.T) {
+	scene: ui.Ui_Scene
+	ui.ui_scene_reset(&scene, 1280, 800)
+	p := _pill_props()
+	p.alpha = 0
+	testing.expect(t, !comp.identity_pill_resolve(&scene, p).visible, "alpha 0 hides the pill")
+	p = _pill_props(screen_w = 0)
+	testing.expect(t, !comp.identity_pill_resolve(&scene, p).visible, "zero width hides the pill")
+	testing.expect_value(t, scene.hit_count, 0)
+
+	// Empty title falls back to "Shell" instead of a zero-width title box.
+	res := comp.identity_pill_resolve(&scene, _pill_props(title = ""))
+	testing.expect(t, ui.box_rect(res.title_box)[2] > 0, "empty title must fall back to Shell")
 }
 
 @(test)
@@ -160,22 +173,10 @@ test_search_bar_resolve_and_emit :: proc(t: ^testing.T) {
 
 @(test)
 test_dialogs_block_underlying_tabs_and_avoid_overlap :: proc(t: ^testing.T) {
-	tabs := [1]comp.Tab_Item_Props{{id = 1, title = "main", active = true}}
-
 	// 1. Confirm dialog (Takeover)
 	scene: ui.Ui_Scene
 	ui.ui_scene_reset(&scene, 1280, 800)
-	tab_res := comp.tab_bar_resolve(&scene, comp.Tab_Bar_Props{
-		screen_w          = 1280,
-		bar_h             = 38,
-		alpha             = 1.0,
-		scale             = 1.0,
-		interactive       = true,
-		traffic_clearance = 76,
-		window_margin     = 8,
-		tabs              = tabs[:],
-		measure           = _test_measure(),
-	})
+	pill_res := comp.identity_pill_resolve(&scene, _pill_props(title = "main"))
 
 	anim: comp.Modal_Anim
 	comp.modal_anim_open(&anim)
@@ -201,10 +202,10 @@ test_dialogs_block_underlying_tabs_and_avoid_overlap :: proc(t: ^testing.T) {
 	rep := ui.ui_verify_scene(&scene)
 	testing.expect(t, rep.ok, "confirm dialog scene must verify")
 
-	// (c) Modal_Backdrop blocks underlying .Tab_Item hits
-	tr := ui.box_rect(tab_res.items[0].card_box)
-	hit, ok := ui.ui_scene_hit_test(&scene, tr[0] + 10, tr[1] + 10)
-	testing.expect(t, ok && hit.kind == .Modal_Backdrop && hit.is_backdrop, "Modal_Backdrop must block underlying tab hit")
+	// (c) Modal_Backdrop blocks the underlying identity pill
+	tr := ui.box_rect(pill_res.title_box)
+	hit, ok := ui.ui_scene_hit_test(&scene, tr[0] + 2, tr[1] + 2)
+	testing.expect(t, ok && hit.kind == .Modal_Backdrop && hit.is_backdrop, "Modal_Backdrop must block underlying pill hit")
 
 	draw_list: dl.Ui_Draw_List
 	dl.ui_draw_list_init(&draw_list)
@@ -255,18 +256,7 @@ test_command_palette_resolve_and_emit :: proc(t: ^testing.T) {
 	scene: ui.Ui_Scene
 	ui.ui_scene_reset(&scene, 1280, 800)
 
-	tabs := [1]comp.Tab_Item_Props{{id = 1, title = "main", active = true}}
-	tab_res := comp.tab_bar_resolve(&scene, comp.Tab_Bar_Props{
-		screen_w          = 1280,
-		bar_h             = 38,
-		alpha             = 1.0,
-		scale             = 1.0,
-		interactive       = true,
-		traffic_clearance = 76,
-		window_margin     = 8,
-		tabs              = tabs[:],
-		measure           = _test_measure(),
-	})
+	pill_res := comp.identity_pill_resolve(&scene, _pill_props(title = "main"))
 
 	anim: comp.Modal_Anim
 	comp.modal_anim_open(&anim)
@@ -301,10 +291,10 @@ test_command_palette_resolve_and_emit :: proc(t: ^testing.T) {
 	rep := ui.ui_verify_scene(&scene)
 	testing.expect(t, rep.ok, "command palette scene must verify")
 
-	// (c) Modal_Backdrop blocks underlying tab
-	tr := ui.box_rect(tab_res.items[0].card_box)
-	hit, ok := ui.ui_scene_hit_test(&scene, tr[0] + 5, tr[1] + 5)
-	testing.expect(t, ok && hit.kind == .Modal_Backdrop, "command palette backdrop must block tab hits")
+	// (c) Modal_Backdrop blocks the underlying identity pill
+	tr := ui.box_rect(pill_res.title_box)
+	hit, ok := ui.ui_scene_hit_test(&scene, tr[0] + 2, tr[1] + 2)
+	testing.expect(t, ok && hit.kind == .Modal_Backdrop, "command palette backdrop must block pill hits")
 
 	// (d) Zero overlap between row title and right-side keycaps/current/status
 	for i in 0..<res.row_count {

@@ -258,7 +258,7 @@ command_center_handle_click :: proc(
 			return _activate_row(cc, src, hit.index)
 		}
 	}
-	if !tab_bar_point_in(ui.box_rect(modal_box), mx, my) do command_center_close(cc)
+	if !ui.box_contains_point(modal_box, mx, my) do command_center_close(cc)
 	return {handled = true}
 }
 

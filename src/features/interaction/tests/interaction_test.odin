@@ -6,8 +6,6 @@ import feature ".."
 import tabs "../../tabs"
 import multiplexer "../../multiplexer"
 import session "../../session"
-import ui "../../../../packages/ui"
-import comp "../../../../packages/ui/components"
 import chrome_splits "../../../../packages/ui/splits"
 import terminal "../../../../packages/vt"
 import terminal_grid "../../../../packages/vt/grid"
@@ -319,27 +317,11 @@ test_interaction_tab_and_divider_scene_hits :: proc(t: ^testing.T) {
 	testing.expect_value(t, inter.mode, feature.Interaction_Mode.Dragging_Divider)
 	feature.interaction_on_mouse_up(&inter, &mux, 1)
 
-	// Resolve tab bar geometry from packages/ui to click Tab 2 header
-	scene: ui.Ui_Scene
-	items_buf: [comp.MAX_RESOLVED_TABS]comp.Tab_Item_Props
-	props, ok := tabs.tabs_manager_tab_bar_props(&tm, &items_buf)
-	testing.expect(t, ok, "Tab bar props expected")
-	resolved := comp.tab_bar_resolve(&scene, props)
-
-	t2_rect := ui.box_rect(resolved.items[1].card_box)
-	sel_act := feature.interaction_on_mouse_down(&inter, &tm, &mux, {t2_rect[0] + 12.0, t2_rect[1] + 10.0}, 1, {})
-	testing.expect_value(t, sel_act.kind, feature.Action_Kind.Tab_Selected)
-	testing.expect_value(t, sel_act.index, 1)
-	testing.expect_value(t, tm.active_idx, 1)
-
-	// Re-resolve with Tab 2 active (so its close button is visible) and click close
-	props2, _ := tabs.tabs_manager_tab_bar_props(&tm, &items_buf)
-	resolved2 := comp.tab_bar_resolve(&scene, props2)
-	close_r := ui.box_rect(resolved2.items[1].close_box)
-	close_act := feature.interaction_on_mouse_down(&inter, &tm, &mux, {close_r[0] + close_r[2] * 0.5, close_r[1] + close_r[3] * 0.5}, 1, {})
-	testing.expect_value(t, close_act.kind, feature.Action_Kind.Tab_Closed)
-	testing.expect_value(t, close_act.index, 1)
-	testing.expect_value(t, tabs.tabs_manager_tab_count(&tm), 1)
+	// The top bar holds no tabs any more (chrome-on-demand 9a): a click there selects or closes nothing.
+	bar_act := feature.interaction_on_mouse_down(&inter, &tm, &mux, {120.0, 18.0}, 1, {})
+	testing.expect_value(t, bar_act.kind, feature.Action_Kind.None)
+	testing.expect_value(t, tm.active_idx, 0)
+	testing.expect_value(t, tabs.tabs_manager_tab_count(&tm), 2)
 }
 
 

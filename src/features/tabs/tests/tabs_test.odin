@@ -2,9 +2,6 @@ package feature_tabs_tests
 
 import "core:testing"
 import feature ".."
-import ui "../../../../packages/ui"
-import comp "../../../../packages/ui/components"
-import chrome_draw "../../../../packages/ui/draw_list"
 import chrome_splits "../../../../packages/ui/splits"
 
 @test
@@ -47,21 +44,6 @@ test_tabs_lifecycle :: proc(t: ^testing.T) {
 	content_rect: [4]f32 = {0.0, 36.0, 800.0, 564.0}
 	feature.tabs_manager_update_layout(&tm, content_rect)
 	testing.expect_value(t, act_entry2.split_tree.rect, content_rect)
-
-	dl: chrome_draw.Ui_Draw_List
-	chrome_draw.ui_draw_list_init(&dl)
-	defer chrome_draw.ui_draw_list_destroy(&dl)
-
-	scene: ui.Ui_Scene
-	ui.ui_scene_reset(&scene, bar_rect[2], bar_rect[3])
-	items_buf: [comp.MAX_RESOLVED_TABS]comp.Tab_Item_Props
-	props, props_ok := feature.tabs_manager_tab_bar_props(&tm, &items_buf)
-	testing.expect(t, props_ok, "Tab bar props expected")
-	resolved := comp.tab_bar_resolve(&scene, props)
-	comp.tab_bar_emit(&dl, &resolved, props)
-	rep := ui.ui_verify_scene(&scene)
-	testing.expectf(t, rep.ok, "Tab bar scene verify failed: %s", string(rep.first_error[:rep.first_error_len]))
-	testing.expect(t, len(dl.commands) > 0, "Draw list commands expected for tabs")
 
 	// Close preceding tab 0: active index shifts from 1 to 0
 	closed := feature.tabs_manager_close_tab(&tm, 0)
@@ -179,6 +161,30 @@ test_tabs_custom_title_locking :: proc(t: ^testing.T) {
 
 	// Out of bounds check
 	testing.expect(t, !feature.tabs_manager_set_custom_title(&tm, 99, "Invalid"))
+}
+
+@test
+test_tabs_display_title_numbers_shared_titles :: proc(t: ^testing.T) {
+	tm: feature.Tabs_Manager
+	feature.tabs_manager_init(&tm, {0.0, 0.0, 800.0, 36.0})
+	defer feature.tabs_manager_destroy(&tm)
+
+	testing.expect_value(t, feature.tabs_manager_display_title(nil, 0), "Shell")
+	testing.expect_value(t, feature.tabs_manager_display_title(&tm, 0), "Shell")
+
+	for title, i in ([?]string{"zsh", "vim", "zsh", "", "Shell"}) {
+		feature.tabs_manager_create_tab(&tm, title, u32(101 + i))
+	}
+	for want, i in ([?]string{"(1) zsh", "vim", "(2) zsh", "(1) Shell", "(2) Shell"}) {
+		testing.expect_value(t, feature.tabs_manager_display_title(&tm, i), want)
+	}
+	testing.expect_value(t, feature.tab_entry_title(&tm.entries[2]), "zsh") // the stored title keeps no number
+
+	// Tab order decides the number, and the last one left drops it.
+	testing.expect(t, feature.tabs_manager_move_tab(&tm, 2, 0))
+	testing.expect_value(t, feature.tabs_manager_display_title(&tm, 1), "(2) zsh")
+	testing.expect(t, feature.tabs_manager_close_tab(&tm, 0))
+	testing.expect_value(t, feature.tabs_manager_display_title(&tm, 0), "zsh")
 }
 
 @test

@@ -17,9 +17,10 @@ RADIUS_LG:            f32 : ui.RADIUS_LG
 
 WINDOW_MARGIN:        f32 : 8.0
 PANE_GAP:             f32 : 8.0
-BORDER_RADIUS:        f32 : RADIUS_LG
-TAB_BAR_HEIGHT:       f32 : 40.0
-AUTO_HIDE_TRIGGER_Y:  f32 : 48.0
+BORDER_RADIUS:        f32 : 10.0
+TAB_BAR_HEIGHT:       f32 : 52.0 // the native unified toolbar, so the traffic lights sit in its middle
+AUTO_HIDE_TRIGGER_Y:  f32 : 60.0
+TRAFFIC_LIGHTS_END_X: f32 : 79.0 // right edge of the green button, macOS 26 style, unified toolbar (72 before macOS 26)
 
 DEFAULT_CELL_WIDTH:   f32 : 9.5
 DEFAULT_CELL_HEIGHT:  f32 : 21.5
@@ -58,7 +59,7 @@ visual_metrics_make :: proc(scale: f32 = 1.0, pad_x: f32 = DEFAULT_PANE_PAD_X, p
 		border_radius       = BORDER_RADIUS * s,
 		tab_bar_height      = TAB_BAR_HEIGHT * s,
 		auto_hide_trigger_y = AUTO_HIDE_TRIGGER_Y * s,
-		traffic_clearance   = 78.0 * s,
+		traffic_clearance   = TRAFFIC_LIGHTS_END_X * s,
 		pane_pad_x          = pad_x * s,
 		pane_pad_y          = pad_y * s,
 		pane_opacity        = pane_opacity,

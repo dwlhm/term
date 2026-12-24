@@ -2,6 +2,7 @@ package term
 
 import "core:mem"
 import "core:testing"
+import ui "../../../packages/ui"
 import comp "../../../packages/ui/components"
 import chrome_splits "../../../packages/ui/splits"
 import mux_feat "../../features/multiplexer"
@@ -145,7 +146,6 @@ test_app_mark_tab_seen_clears_done :: proc(t: ^testing.T) {
 
 	tab := &tm.entries[0]
 	testing.expect_value(t, app_tab_facts(tab, &mux).status, tabs_feat.Group_Status.Done)
-	testing.expect_value(t, tab_group_label_status(.Done), comp.Group_Label_Status.Done)
 
 	app_mark_tab_seen(tab, &mux)
 	testing.expect_value(t, sess.core_seen_seq, u32(4))
@@ -287,15 +287,15 @@ test_app_tab_facts_three_panes :: proc(t: ^testing.T) {
 	s1.term.progress = {state = .Normal, value = 75}
 	s2.term.progress = {state = .Paused, value = 50}
 	f = app_tab_facts(tab, &mux)
-	testing.expect_value(t, f.progress, comp.Tab_Progress{state = .Normal, value = 75})
+	testing.expect_value(t, f.progress, Tab_Progress{state = .Normal, value = 75})
 
 	s1.term.progress = {state = .None, value = 0}
 	f = app_tab_facts(tab, &mux)
-	testing.expect_value(t, f.progress, comp.Tab_Progress{state = .Normal, value = 20})
+	testing.expect_value(t, f.progress, Tab_Progress{state = .Normal, value = 20})
 
 	s0.term.progress = {state = .None, value = 0}
 	f = app_tab_facts(tab, &mux)
-	testing.expect_value(t, f.progress, comp.Tab_Progress{state = .Paused, value = 50})
+	testing.expect_value(t, f.progress, Tab_Progress{state = .Paused, value = 50})
 
 	// 4. Unread sum saturates at max(u32).
 	s0.notify_unread = max(u32) - 5
@@ -310,7 +310,7 @@ test_app_tab_facts_three_panes :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_tab_bar_view_props_zero_heap_alloc_per_frame :: proc(t: ^testing.T) {
+test_top_bar_and_tab_facts_zero_heap_alloc_per_frame :: proc(t: ^testing.T) {
 	mux: mux_feat.Multiplexer
 	mux_feat.multiplexer_init(&mux, {}, {})
 	defer mux_feat.multiplexer_destroy(&mux, false)
@@ -360,14 +360,7 @@ test_tab_bar_view_props_zero_heap_alloc_per_frame :: proc(t: ^testing.T) {
 	layout.metrics.scale = 1.0
 	layout.tab_bar_anim_t = 1.0
 
-	items_buf: [comp.MAX_RESOLVED_TABS]comp.Tab_Item_Props
-	groups_buf: [comp.MAX_RESOLVED_TABS]comp.Group_Label_Props
-	pill_buf: [64]u8
-
-	// Warm-up call (initializes cached $HOME once).
-	_, ok := tab_bar_view_props(&layout, &tm, nil, nil, &items_buf, &groups_buf, &pill_buf, &mux)
-	testing.expect(t, ok, "warm-up tab_bar_view_props must succeed")
-	free_all(context.temp_allocator)
+	layout.metrics.tab_bar_height = 40
 
 	track: mem.Tracking_Allocator
 	mem.tracking_allocator_init(&track, context.allocator)
@@ -377,11 +370,14 @@ test_tab_bar_view_props_zero_heap_alloc_per_frame :: proc(t: ^testing.T) {
 	context.allocator = mem.tracking_allocator(&track)
 	defer context.allocator = prev_alloc
 
+	scene: ui.Ui_Scene
 	for _ in 0..<4 {
-		props, prop_ok := tab_bar_view_props(&layout, &tm, nil, nil, &items_buf, &groups_buf, &pill_buf, &mux)
-		testing.expect(t, prop_ok, "tab_bar_view_props must succeed")
-		testing.expect_value(t, len(props.tabs), N)
-		testing.expect_value(t, len(props.groups), 2)
+		props, prop_ok := identity_pill_view_props(&layout, &tm)
+		testing.expect(t, prop_ok, "identity_pill_view_props must succeed")
+		testing.expect_value(t, props.group_name, "alpha")
+		ui.ui_scene_reset(&scene, layout.screen_w, layout.screen_h)
+		testing.expect(t, comp.identity_pill_resolve(&scene, props).visible, "pill must resolve")
+		for &tab in tm.entries do _ = app_tab_facts(&tab, &mux)
 		free_all(context.temp_allocator)
 	}
 

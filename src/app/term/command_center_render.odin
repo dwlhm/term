@@ -8,6 +8,7 @@ import comp "../../../packages/ui/components"
 import chrome_splits "../../../packages/ui/splits"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
+import tabs_feat "../../features/tabs"
 import hl "../../../packages/headless"
 import "core:os"
 import rt "../../features/session_runtime"
@@ -15,11 +16,10 @@ import rt "../../features/session_runtime"
 @(private = "file")
 _format_tab_palette_row :: proc(src: Command_Center_Sources, tab_index, idx: int, sel, hov: bool) -> comp.Command_Palette_Row {
 	is_active := src.tabs != nil && tab_index == src.tabs.active_idx
-	title := "Shell"
+	title := tabs_feat.tabs_manager_display_title(src.tabs, tab_index)
 	sub := ""
 	if src.tabs != nil && tab_index >= 0 && tab_index < len(src.tabs.entries) {
 		e := &src.tabs.entries[tab_index]
-		if e.title_len > 0 do title = string(e.title_buf[:e.title_len])
 
 		pane_id: u32 = 0
 		if e.split_tree != nil {

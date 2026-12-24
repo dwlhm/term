@@ -424,7 +424,6 @@ app_run :: proc(app: ^Term_App) {
 		chrome_dirty := events_dirty.chrome
 
 		layout_update(&app.layout, dt)
-		if tab_drag_update(app, dt) do chrome_dirty = true
 		drop_effect_update(&app.drop_effect, dt)
 		_ = command_center_update(&app.cmd_center, dt)
 		_ = quit_dialog_update(&app.quit.dialog, dt)

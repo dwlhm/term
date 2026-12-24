@@ -1,8 +1,10 @@
 package feature_tabs
 
 import "base:runtime"
-import comp "../../../packages/ui/components"
+import "core:fmt"
 import chrome_splits "../../../packages/ui/splits"
+
+TAB_TITLE_FALLBACK :: "Shell"
 
 Tab_Entry :: struct {
 	id:               u32,
@@ -167,6 +169,28 @@ tabs_manager_get_active :: proc(tm: ^Tabs_Manager) -> (tab_idx: int, entry: ^Tab
 	return tm.active_idx, &tm.entries[tm.active_idx]
 }
 
+// tab_entry_title: the tab's own title, or TAB_TITLE_FALLBACK while it has none.
+tab_entry_title :: proc(entry: ^Tab_Entry) -> string {
+	if entry == nil || entry.title_len <= 0 do return TAB_TITLE_FALLBACK
+	return string(entry.title_buf[:entry.title_len])
+}
+
+// tabs_manager_display_title: the title to draw. Tabs that share a title are numbered in tab
+// order, "(1) zsh" and "(2) zsh"; the number comes first so a cut-off title keeps it. The stored
+// title stays as it is: termctl finds tabs by it.
+tabs_manager_display_title :: proc(tm: ^Tabs_Manager, tab_idx: int, allocator := context.temp_allocator) -> string {
+	if tm == nil || tab_idx < 0 || tab_idx >= len(tm.entries) do return TAB_TITLE_FALLBACK
+	title := tab_entry_title(&tm.entries[tab_idx])
+	number, count := 0, 0
+	for &other, i in tm.entries {
+		if tab_entry_title(&other) != title do continue
+		count += 1
+		if i == tab_idx do number = count
+	}
+	if count < 2 do return title
+	return fmt.aprintf("(%d) %s", number, title, allocator = allocator)
+}
+
 tabs_manager_set_title :: proc(tm: ^Tabs_Manager, tab_idx: int, title: string, force: bool = false) -> bool {
 	if tm == nil || tab_idx < 0 || tab_idx >= len(tm.entries) do return false
 
@@ -200,31 +224,4 @@ tabs_manager_update_layout :: proc(tm: ^Tabs_Manager, content_rect: [4]f32) {
 	if active_entry != nil && active_entry.split_tree != nil {
 		chrome_splits.split_tree_layout(active_entry.split_tree, content_rect)
 	}
-}
-
-tabs_manager_tab_bar_props :: proc(
-	tm: ^Tabs_Manager,
-	items_buf: ^[comp.MAX_RESOLVED_TABS]comp.Tab_Item_Props,
-) -> (props: comp.Tab_Bar_Props, ok: bool) {
-	if tm == nil || items_buf == nil || tm.bar_rect[2] <= 0 || tm.bar_rect[3] <= 0 do return {}, false
-
-	count := min(len(tm.entries), comp.MAX_RESOLVED_TABS)
-	for i in 0..<count {
-		e := &tm.entries[i]
-		items_buf[i] = comp.Tab_Item_Props{
-			id     = e.id,
-			title  = string(e.title_buf[:e.title_len]) if e.title_len > 0 else "Shell",
-			active = (i == tm.active_idx),
-		}
-	}
-	return comp.Tab_Bar_Props{
-		screen_w      = tm.bar_rect[2],
-		bar_h         = tm.bar_rect[3],
-		offset_y      = tm.bar_rect[1],
-		alpha         = 1.0,
-		scale         = 1.0,
-		interactive   = true,
-		is_fullscreen = true,
-		tabs          = items_buf[:count],
-	}, true
 }

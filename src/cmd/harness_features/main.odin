@@ -313,10 +313,19 @@ main :: proc() {
 		chrome_dl.ui_draw_list_clear(&state.draw_list)
 		scene: ui.Ui_Scene
 		ui.ui_scene_reset(&scene, state.screen_w, state.screen_h)
-		tab_items: [comp.MAX_RESOLVED_TABS]comp.Tab_Item_Props
-		if props, ok := tabs_feat.tabs_manager_tab_bar_props(&state.tabs_mgr, &tab_items); ok {
-			resolved := comp.tab_bar_resolve(&scene, props)
-			comp.tab_bar_emit(&state.draw_list, &resolved, props)
+		if active_tab != nil {
+			props := comp.Identity_Pill_Props{
+				screen_w      = state.screen_w,
+				bar_h         = CHROME_BAR_HEIGHT,
+				alpha         = 1.0,
+				scale         = 1.0,
+				interactive   = true,
+				is_fullscreen = true, // a standard title bar: no traffic lights inside the content to make room for
+				window_margin = 8,
+				title         = string(active_tab.title_buf[:active_tab.title_len]),
+			}
+			resolved := comp.identity_pill_resolve(&scene, props)
+			comp.identity_pill_emit(&state.draw_list, &resolved, props)
 		}
 		if active_tab != nil && active_tab.split_tree != nil {
 			chrome_splits.split_tree_emit_dividers(active_tab.split_tree, &state.draw_list)

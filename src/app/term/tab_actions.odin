@@ -30,27 +30,6 @@ app_close_tabs_to_right :: proc(app: ^Term_App, from_idx: int) {
 	app_request_close_tabs(app, ..idxs[:])
 }
 
-// app_tab_start_rename begins inline editing of the tab's title.
-app_tab_start_rename :: proc(app: ^Term_App, tab_idx: int) {
-	if app == nil || tab_idx < 0 || tab_idx >= len(app.tabs_mgr.entries) do return
-	app_select_tab(app, tab_idx)
-	entry := &app.tabs_mgr.entries[tab_idx]
-	title := string(entry.title_buf[:entry.title_len]) if entry.title_len > 0 else "Shell"
-
-	rename := &app.layout.tab_rename
-	rename.active = true
-	rename.tab_idx = tab_idx
-	rename.view_offset_x = 0.0
-	rename.old_title_len = min(len(title), len(rename.old_title))
-	copy(rename.old_title[:rename.old_title_len], title[:rename.old_title_len])
-
-	text_input_init(&rename.input)
-	text_input_insert(&rename.input, title)
-	text_input_select_all(&rename.input)
-
-	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
-}
-
 @(private = "file")
 _app_tab_duplicate :: proc(app: ^Term_App, tab_idx: int) {
 	if app == nil || tab_idx < 0 || tab_idx >= len(app.tabs_mgr.entries) do return
@@ -131,14 +110,13 @@ _tab_menu_dispatch :: proc(app: ^Term_App, tab_idx, tag: int) {
 		app_select_tab(app, tab_idx)
 		app_execute_action(app, .Pane_Split_Right)
 	case 5: app_execute_action(app, .Tab_New)
-	case 6: app_tab_start_rename(app, tab_idx)
 	case 7: _app_tab_duplicate(app, tab_idx)
 	case 8: _app_tab_move_to_new_window(app, tab_idx)
 	case 9: _app_tab_move_pane_to_new_tab(app, tab_idx)
 	}
 }
 
-// app_show_tab_context_menu displays an authentic native macOS NSMenu for a tab item.
+// app_show_tab_context_menu shows the native menu for a tab (right click on the identity pill).
 app_show_tab_context_menu :: proc(app: ^Term_App, tab_idx: int, mx, my: f32) {
 	if app == nil || tab_idx < 0 || tab_idx >= len(app.tabs_mgr.entries) do return
 
@@ -156,7 +134,6 @@ app_show_tab_context_menu :: proc(app: ^Term_App, tab_idx: int, mx, my: f32) {
 	}
 
 	items := []plat_win.Platform_Menu_Item{
-		{title = "Rename Tab",              is_separator = false, enabled = true,          action_tag = 6},
 		{title = "Duplicate Tab",           is_separator = false, enabled = true,          action_tag = 7},
 		{title = "",                        is_separator = true,  enabled = false,         action_tag = 0},
 		{title = "Move Tab to New Window",  is_separator = false, enabled = can_move_tab,  action_tag = 8},

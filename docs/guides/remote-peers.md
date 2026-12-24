@@ -113,7 +113,7 @@ term --peer prod shell attach              # session "shell" of prod, in a tab h
 term --peer prod tab new -- htop           # runs on prod, shown here
 ```
 
-The tab is titled `prod: …`. Once a session of prod is shown, prod's other sessions also show in the background pill while the bridge lasts. When the bridge drops, the tab reads `prod (lost): …` and comes back by itself when the bridge returns. Closing the tab never ends the program on prod.
+The tab is titled `prod: …`. Once a session of prod is shown, prod's other sessions also show in the Sessions list (⌥⌘A) while the bridge lasts. When the bridge drops, the tab reads `prod (lost): …` and comes back by itself when the bridge returns. Closing the tab never ends the program on prod.
 
 ---
 

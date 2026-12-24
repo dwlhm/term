@@ -3,61 +3,6 @@ package ui_components
 import ui ".."
 import dl "../draw_list"
 
-Status_Pill_Props :: struct {
-	box:             ui.Ui_Box,
-	label:           string,
-	attention_count: int,
-	busy:            bool,
-	active:          bool,
-	hovered:         bool,
-	scale:           f32,
-	alpha:           f32,
-	measure:         Text_Measure,
-}
-
-status_pill_width :: proc(label: string, scale: f32, measure: Text_Measure) -> f32 {
-	if len(label) == 0 do return 0
-	s := max(f32(1.0), scale)
-	return (10.0 + 6.0 + 6.0 + 11.0) * s + measure_text(measure, label, ui.FONT_CHROME_META * s)
-}
-
-@(private = "file")
-_status_pill_colors :: proc(props: Status_Pill_Props) -> (bg, dot, text: [4]f32) {
-	if props.active {
-		bg = ui.COLOR_TAB_ACTIVE_BG
-	} else if props.attention_count > 0 {
-		bg = ui.COLOR_CHROME_ACCENT_SOFT
-	} else {
-		bg = ui.COLOR_TAB_HOVER_BG if props.hovered else ui.COLOR_CHROME_SURFACE
-	}
-	dot = ui.COLOR_CHROME_WARNING if props.attention_count > 0 else (ui.COLOR_CHROME_ACCENT if props.busy else ui.COLOR_CHROME_TEXT_FAINT)
-	text = ui.COLOR_CHROME_TEXT if (props.attention_count > 0 || props.active || props.hovered) else ui.COLOR_CHROME_TEXT_MUTED
-	return
-}
-
-status_pill_emit :: proc(draw_list: ^dl.Ui_Draw_List, props: Status_Pill_Props) {
-	if draw_list == nil || len(props.label) == 0 do return
-	r := ui.box_rect(props.box)
-	if r[2] <= 0 || r[3] <= 0 do return
-
-	s := max(f32(1.0), props.scale)
-	e := clamp(props.alpha if props.alpha > 0 else f32(1.0), f32(0.0), f32(1.0))
-	bg, dot, text := _status_pill_colors(props)
-
-	dl.ui_draw_rounded_rect(draw_list, r, ui.color_with_alpha(bg, e), ui.RADIUS_MD * s)
-	dot_size := 6.0 * s
-	dl.ui_draw_rounded_rect(
-		draw_list,
-		{r[0] + 10.0 * s, r[1] + (r[3] - dot_size) * 0.5, dot_size, dot_size},
-		ui.color_with_alpha(dot, e),
-		ui.RADIUS_SM * s,
-	)
-	text_h := ui.FONT_CHROME_META * s
-	tw := measure_text(props.measure, props.label, text_h)
-	text_rect := [4]f32{r[0] + 22.0 * s, r[1] + (r[3] - text_h) * 0.5, min(tw + 2.0 * s, max(f32(0), r[2] - 26.0 * s)), text_h}
-	dl.ui_draw_text(draw_list, text_rect, props.label, ui.color_with_alpha(text, e))
-}
-
 Notice_Banner_Props :: struct {
 	pane_box:     ui.Ui_Box,
 	text:         string,

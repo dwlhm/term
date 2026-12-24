@@ -43,7 +43,7 @@ chrome_view_build_draw_list :: proc(
 	ui.ui_scene_reset(&cv.scene, screen_w, screen_h)
 	chrome_dl.ui_draw_list_clear(&cv.draw_list)
 
-	cv.resolved_tabs = {}
+	cv.resolved_pill = {}
 	cv.resolved_dividers = {}
 	cv.resolved_search = {}
 	cv.resolved_cc = {}
@@ -147,15 +147,10 @@ chrome_view_build_draw_list :: proc(
 		drop_effect_emit_draw_list(drop_effect, &cv.draw_list, layout.screen_w, layout.screen_h, layout.metrics.scale)
 	}
 
-	// 3. Render Modern Integrated Top Bar & Tabs (Two-Pass Immediate Scene)
-	tab_items_buf: [comp.MAX_RESOLVED_TABS]comp.Tab_Item_Props
-	tab_groups_buf: [comp.MAX_RESOLVED_TABS]comp.Group_Label_Props
-	pill_buf: [64]u8
-	close_lbl_buf: [64]u8
-	close_shortcut := term_action_label(km, .Tab_Close, key_path, platform, close_lbl_buf[:])
-	if tprops, tok := tab_bar_view_props(layout, tabs, cmd_center, sessions, &tab_items_buf, &tab_groups_buf, &pill_buf, mux, close_shortcut); tok {
-		cv.resolved_tabs = comp.tab_bar_resolve(&cv.scene, tprops)
-		comp.tab_bar_emit(&cv.draw_list, &cv.resolved_tabs, tprops)
+	// 3. Identity pill in the top bar (Two-Pass Immediate Scene)
+	if pprops, pok := identity_pill_view_props(layout, tabs); pok {
+		cv.resolved_pill = comp.identity_pill_resolve(&cv.scene, pprops)
+		comp.identity_pill_emit(&cv.draw_list, &cv.resolved_pill, pprops)
 	}
 
 	// 3b. Search bar (Cmd+F)

@@ -113,6 +113,12 @@ box_contains :: proc "contextless" (parent, child: Ui_Box, eps: f32 = 0.5) -> bo
 		(cy0 + ch) <= (py0 + ph + eps)
 }
 
+// box_contains_point: (x, y) lies inside a non-empty box, edges included.
+box_contains_point :: proc "contextless" (b: Ui_Box, x, y: f32) -> bool {
+	r := b.rect
+	return r[2] > 0 && r[3] > 0 && x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3]
+}
+
 box_overlaps :: proc "contextless" (a, b: Ui_Box, eps: f32 = 0.5) -> bool {
 	if a.rect[2] <= eps || a.rect[3] <= eps || b.rect[2] <= eps || b.rect[3] <= eps {
 		return false
