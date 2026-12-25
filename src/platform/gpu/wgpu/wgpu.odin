@@ -91,6 +91,7 @@ init_wgpu_driver :: proc() -> bool {
 	contract.render_set_viewport       = _wgpu_render_set_viewport
 	contract.render_set_scissor_rect   = _wgpu_render_set_scissor_rect
 	contract.render_draw               = _wgpu_render_draw
+	contract.render_draw_range         = _wgpu_render_draw_range
 	contract.render_draw_indexed       = _wgpu_render_draw_indexed
 
 	// Surface texture release
@@ -1393,6 +1394,13 @@ _wgpu_render_draw :: proc(pass: contract.Gpu_RenderPassEncoder, vertex_count: u3
 	p := wgpu.RenderPassEncoder(rawptr(pass))
 	if p != nil {
 		wgpu.RenderPassEncoderDraw(p, vertex_count, instance_count, 0, 0)
+	}
+}
+
+_wgpu_render_draw_range :: proc(pass: contract.Gpu_RenderPassEncoder, vertex_count, instance_count, first_vertex, first_instance: u32) {
+	p := wgpu.RenderPassEncoder(rawptr(pass))
+	if p != nil {
+		wgpu.RenderPassEncoderDraw(p, vertex_count, instance_count, first_vertex, first_instance)
 	}
 }
 

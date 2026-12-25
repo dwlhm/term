@@ -1,10 +1,7 @@
 package batch
 
-// Strategy 2: Dynamic Primitive Batch for Chrome UI Pillar.
-//
-// Rapidly batches transient, interactive geometry (hover glows, active divider drag
-// guides, dynamic rectangles) into a temporary frame scratch buffer for immediate
-// rasterization.
+// Glyph quads of the chrome's text, filled from the glyph atlas. All quads of a frame are
+// uploaded once; the caller then draws them range by range, between its shapes.
 //
 // Invariant: ZERO Horizontal Dependencies across cores.
 
@@ -56,9 +53,6 @@ fn vs_main(
 
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
-	if (input.uv.x < 0.0) {
-		return input.color;
-	}
 	let is_bold = input.uv.y < 0.0;
 	let uv_y = select(input.uv.y, -input.uv.y - 2.0, is_bold);
 	let uv = clamp(vec2<f32>(input.uv.x, uv_y), vec2<f32>(0.0), vec2<f32>(1.0));
@@ -246,28 +240,6 @@ chrome_batch_clear :: proc(b: ^Chrome_Batch) {
 	b.active_count = 0
 }
 
-chrome_batch_push_quad :: proc(b: ^Chrome_Batch, rect: [4]f32, color: [4]f32) -> bool {
-	if b == nil || !b.available do return false
-	if u32(len(b.vertices) + 6) > b.max_vertices do return false
-
-	x0 := rect[0]
-	y0 := rect[1]
-	x1 := rect[0] + rect[2]
-	y1 := rect[1] + rect[3]
-
-	// 2 triangles = 6 vertices; negative UV signals solid fill in fragment shader
-	v0 := Chrome_Vertex{pos = {x0, y0}, uv = {-1.0, -1.0}, color = color}
-	v1 := Chrome_Vertex{pos = {x1, y0}, uv = {-1.0, -1.0}, color = color}
-	v2 := Chrome_Vertex{pos = {x0, y1}, uv = {-1.0, -1.0}, color = color}
-	v3 := Chrome_Vertex{pos = {x0, y1}, uv = {-1.0, -1.0}, color = color}
-	v4 := Chrome_Vertex{pos = {x1, y0}, uv = {-1.0, -1.0}, color = color}
-	v5 := Chrome_Vertex{pos = {x1, y1}, uv = {-1.0, -1.0}, color = color}
-
-	append(&b.vertices, v0, v1, v2, v3, v4, v5)
-	b.active_count = u32(len(b.vertices))
-	return true
-}
-
 chrome_batch_push_uv_quad :: proc(b: ^Chrome_Batch, rect: [4]f32, uv_rect: [4]f32, color: [4]f32) -> bool {
 	if b == nil || !b.available do return false
 	if u32(len(b.vertices) + 6) > b.max_vertices do return false
@@ -301,8 +273,9 @@ chrome_batch_flush :: proc(b: ^Chrome_Batch) -> bool {
 	return true
 }
 
-chrome_batch_draw :: proc(b: ^Chrome_Batch, pass: contract.Gpu_RenderPassEncoder) {
-	if b == nil || !b.available || len(b.vertices) == 0 || rawptr(pass) == nil do return
+// chrome_batch_draw draws count vertices from first on; chrome_batch_flush must have uploaded them.
+chrome_batch_draw :: proc(b: ^Chrome_Batch, pass: contract.Gpu_RenderPassEncoder, first, count: u32) {
+	if b == nil || !b.available || count == 0 || rawptr(pass) == nil do return
 	if rawptr(b.pipeline) != nil {
 		contract.render_set_pipeline(pass, b.pipeline)
 	}
@@ -310,5 +283,5 @@ chrome_batch_draw :: proc(b: ^Chrome_Batch, pass: contract.Gpu_RenderPassEncoder
 		contract.render_set_bind_group(pass, 0, b.bind_group)
 	}
 	contract.render_set_vertex_buffer(pass, 0, b.vertex_buffer, 0)
-	contract.render_draw(pass, u32(len(b.vertices)), 1)
+	contract.render_draw_range(pass, count, 1, first, 0)
 }

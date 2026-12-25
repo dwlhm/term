@@ -1,10 +1,7 @@
 package surface
 
-// Strategy 1: Cached Surface for Chrome UI Pillar.
-//
-// Retains static UI chrome elements (tab bar, status bar, dividers) in a dedicated
-// off-screen GPU texture. Cross-frame blits skip re-rasterizing static chrome,
-// achieving zero-redraw GPU overhead during steady-state terminal operation.
+// The dirty flag of the drawn chrome, and an off-screen texture to draw it into when the
+// caller has no target. Clean chrome is not drawn again.
 //
 // The off-screen texture is created lazily on first fallback use
 // (chrome_surface_ensure_texture) — it is NOT allocated at init time. The app

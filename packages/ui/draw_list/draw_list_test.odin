@@ -132,7 +132,7 @@ test_draw_list_preview_sample_coverage :: proc(t: ^testing.T) {
 		case .Border:       has_border = true
 		case .Text_Run:     has_text = true
 		case .Shadow:       has_shadow = true
-		case .Icon:
+		case .Icon, .Image:
 		}
 		if cmd.clip_rect != {} {
 			clipped_count += 1
@@ -193,6 +193,31 @@ test_box_shadow_spread_and_small_rect :: proc(t: ^testing.T) {
 }
 
 @test
+test_draw_image_hash_follows_the_picture :: proc(t: ^testing.T) {
+	dl: Ui_Draw_List
+	ui_draw_list_init(&dl)
+	defer ui_draw_list_destroy(&dl)
+
+	ui_draw_image(&dl, {0, 0, 40, 30}, {})
+	testing.expect_value(t, len(dl.commands), 0) // key 0 is no picture
+
+	ui_draw_image(&dl, {0, 0, 40, 30}, {key = 7, version = 1}, 6)
+	testing.expect_value(t, len(dl.commands), 1)
+	testing.expect_value(t, dl.commands[0].kind, Ui_Cmd_Kind.Image)
+	testing.expect_value(t, dl.commands[0].uv, [4]f32{0, 0, 1, 1})
+	first := ui_draw_list_hash(&dl, 100, 100)
+	testing.expect_value(t, ui_draw_list_hash(&dl, 100, 100), first)
+
+	dl.commands[0].image.version = 2
+	testing.expect(t, ui_draw_list_hash(&dl, 100, 100) != first, "a new version must be drawn")
+	dl.commands[0].image = {key = 8, version = 1}
+	testing.expect(t, ui_draw_list_hash(&dl, 100, 100) != first, "another picture must be drawn")
+	dl.commands[0].image = {key = 7, version = 1}
+	dl.commands[0].uv = {0, 0, 1, 0.5}
+	testing.expect(t, ui_draw_list_hash(&dl, 100, 100) != first, "another part must be drawn")
+}
+
+@test
 test_draw_list_nil_guards :: proc(t: ^testing.T) {
 	// None of these procedures should crash when passed nil
 	ui_draw_list_init(nil)
@@ -204,6 +229,7 @@ test_draw_list_nil_guards :: proc(t: ^testing.T) {
 	ui_draw_text(nil, {0, 0, 10, 10}, "test", {1, 1, 1, 1})
 	ui_draw_shadow(nil, {0, 0, 10, 10}, {0, 0, 0, 1}, 4.0)
 	ui_draw_box_shadow(nil, {0, 0, 10, 10}, {0, 0, 0, 1}, 4.0)
+	ui_draw_image(nil, {0, 0, 10, 10}, {key = 1})
 	preview_draw_list_sample(nil)
 	testing.expect(t, true, "Nil guards succeeded")
 }

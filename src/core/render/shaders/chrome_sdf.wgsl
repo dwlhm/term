@@ -1,5 +1,5 @@
-// WGSL Shader for Strategy 3: SDF Vector Shader.
-// Signed Distance Field evaluation for anti-aliased rounded rectangles and borders.
+// Signed Distance Field evaluation for anti-aliased rounded rectangles, borders, shadows
+// and pictures.
 //
 // Box SDF math:
 //   d = length(max(abs(p) - b + r, 0.0)) - r with anti-aliasing via smoothstep.
@@ -15,6 +15,11 @@ struct Sdf_Params {
 };
 
 @group(0) @binding(0) var<storage, read> instances: array<Sdf_Params>;
+@group(1) @binding(0) var image_texture: texture_2d<f32>;
+@group(1) @binding(1) var image_sampler: sampler;
+
+// border_width of a picture (SDF_IMAGE in sdf.odin); border_color holds its uv rect.
+const IMAGE: f32 = -996.0;
 
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
@@ -202,7 +207,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     }
 
     // Soft ambient drop shadow mode (border_width < 0.0 indicates negative blur radius)
-    if (in.border_width < 0.0) {
+    if (in.border_width < 0.0 && in.border_width != IMAGE) {
         let blur = max(-in.border_width, 1.0);
         let shadow_alpha = 1.0 - smoothstep(-blur * 0.45, blur, d);
         if (shadow_alpha <= 0.001) {
@@ -223,6 +228,12 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let bw = in.border_width;
         let border_factor = smoothstep(-bw - 0.5, -bw + 0.5, d);
         out_col = mix(in.color, in.border_color, border_factor);
+    }
+    if (in.border_width == IMAGE) {
+        let at = clamp(p / (2.0 * b) + 0.5, vec2<f32>(0.0), vec2<f32>(1.0));
+        // Pictures are premultiplied; the blend state multiplies by alpha itself.
+        let texel = textureSampleLevel(image_texture, image_sampler, mix(in.border_color.xy, in.border_color.zw, at), 0.0);
+        out_col = vec4<f32>(texel.rgb / max(texel.a, 1.0 / 255.0), texel.a) * in.color;
     }
 
     out_col.a = out_col.a * fill_alpha;

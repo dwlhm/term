@@ -18,7 +18,7 @@
 - **Headless-first & viewer-agnostic** — Run full persistent sessions on Linux servers (`x86_64`, `aarch64`) with zero GUI dependencies. Attach from any terminal (`termctl <id> attach`) or detach cleanly (`Enter` then `~.`).
 - **Symmetric peer bridging (WireGuard model)** — No server/client roles, IPs, or open ports. Nodes identify by X25519 public keys, auto-bridge over any SSH/PTY transport via Noise `XX_25519_ChaChaPoly_SHA256` (`OSC 8402`), and enforce default-deny Lua contracts (`term.define`).
 - **Structured session automation** — Non-destructive screen/block reading (`--last`, `--block`), reactive waiting (`--until finish | idle | blocked | exit | text:<regex>`), exclusive input leases, and sandboxed Lua programs (`termctl program`).
-- **Zero-alloc hot path & modern VT** — O(1) ring-buffer scrollback, Kitty Graphics, Sixel, Kitty Keyboard, OSC 8/133/7501, Synchronized Output (`?2026`), and adaptive 3-strategy Metal GPU rendering in `Term.app`.
+- **Zero-alloc hot path & modern VT** — O(1) ring-buffer scrollback, Kitty Graphics, Sixel, Kitty Keyboard, OSC 8/133/7501, Synchronized Output (`?2026`), and Metal GPU rendering in `Term.app`.
 
 ---
 

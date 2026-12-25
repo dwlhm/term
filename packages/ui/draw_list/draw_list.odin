@@ -10,16 +10,26 @@ Ui_Cmd_Kind :: enum {
 	Text_Run,
 	Icon,
 	Shadow,
+	Image,
+}
+
+// Ui_Image names a picture the renderer looks up by key; key 0 is no picture. A picture
+// whose pixels change under the same key needs a new version, so that it is drawn again.
+Ui_Image :: struct {
+	key:     u64,
+	version: u64,
 }
 
 // Ui_Draw_Cmd is a pure geometric command with no GPU dependencies.
 // rect: [x, y, width, height] in logical/physical pixels
 // color: [r, g, b, a] in normalized sRGB (0.0 .. 1.0)
 // border_color: [r, g, b, a] in normalized sRGB (0.0 .. 1.0)
-// radius: corner radius for rounded rect / border / shadow
+// radius: corner radius for rounded rect / border / shadow / image
 // border_width: stroke width for outline border (default 1.0)
 // text: text payload for Text_Run
 // clip_rect: [min_x, min_y, max_x, max_y] bounding scissor (all zeroes = no clip)
+// image: picture payload for Image; color multiplies it
+// uv: [min_u, min_v, max_u, max_v] part of the picture that fills rect (0.0 .. 1.0)
 Ui_Draw_Cmd :: struct {
 	kind:         Ui_Cmd_Kind,
 	rect:         [4]f32,
@@ -29,6 +39,8 @@ Ui_Draw_Cmd :: struct {
 	border_width: f32,
 	text:         string,
 	clip_rect:    [4]f32,
+	image:        Ui_Image,
+	uv:           [4]f32,
 }
 
 // Ui_Draw_List holds an ordered sequence of 2D drawing primitives.
@@ -78,6 +90,30 @@ ui_draw_rounded_rect :: proc(dl: ^Ui_Draw_List, rect: [4]f32, color: [4]f32, rad
 		color     = color,
 		radius    = radius,
 		clip_rect = clip_rect,
+	}
+	append(&dl.commands, cmd)
+}
+
+// ui_draw_image appends the uv part of a picture, stretched over rect. A picture the
+// renderer does not have draws nothing.
+ui_draw_image :: proc(
+	dl: ^Ui_Draw_List,
+	rect: [4]f32,
+	image: Ui_Image,
+	radius: f32 = 0,
+	uv: [4]f32 = {0, 0, 1, 1},
+	color: [4]f32 = {1, 1, 1, 1},
+	clip_rect: [4]f32 = {},
+) {
+	if dl == nil || image.key == 0 do return
+	cmd := Ui_Draw_Cmd{
+		kind      = .Image,
+		rect      = rect,
+		color     = color,
+		radius    = radius,
+		clip_rect = clip_rect,
+		image     = image,
+		uv        = uv,
 	}
 	append(&dl.commands, cmd)
 }
@@ -268,6 +304,8 @@ ui_draw_list_hash :: proc "contextless" (dl: ^Ui_Draw_List, screen_w, screen_h: 
 		hash = _fnv1a_bytes(hash, ([^]byte)(&cmd.radius)[:size_of(f32)])
 		hash = _fnv1a_bytes(hash, ([^]byte)(&cmd.border_width)[:size_of(f32)])
 		hash = _fnv1a_bytes(hash, ([^]byte)(&cmd.clip_rect)[:size_of([4]f32)])
+		hash = _fnv1a_bytes(hash, ([^]byte)(&cmd.image)[:size_of(Ui_Image)])
+		hash = _fnv1a_bytes(hash, ([^]byte)(&cmd.uv)[:size_of([4]f32)])
 		if len(cmd.text) > 0 {
 			hash = _fnv1a_bytes(hash, transmute([]byte)(cmd.text))
 		}
