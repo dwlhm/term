@@ -7,33 +7,40 @@ package term
 // needed and the pane scrolls to keep the match visible.
 
 import "core:strings"
-import "vendor:sdl3"
 import mux_feat "../../features/multiplexer"
 import inter_feat "../../features/interaction"
 
 Search_State :: struct {
-	active:    bool,
-	input:     Text_Input,
-	match:     inter_feat.Search_Match,
-	has_match: bool,
-	dirty:     bool,
+	active:          bool,
+	query_buf:       [dynamic]u8,
+	focus_requested: bool,
+	match:           inter_feat.Search_Match,
+	has_match:       bool,
+	dirty:           bool,
+}
+
+search_destroy :: proc(s: ^Search_State) {
+	if s == nil do return
+	delete(s.query_buf)
+	s^ = {}
 }
 
 app_search_query :: proc(app: ^Term_App) -> string {
-	return text_input_as_string(&app.search.input)
+	return string(app.search.query_buf[:])
 }
 
 app_search_open :: proc(app: ^Term_App) {
 	if app == nil do return
 	app.search.active = true
 	app.search.dirty = true
-	text_input_select_all(&app.search.input)
+	app.search.focus_requested = true
 	app_search_refresh(app, forward = true)
 }
 
 app_search_close :: proc(app: ^Term_App) {
 	if app == nil do return
 	app.search.active = false
+	app.search.focus_requested = false
 	app.search.has_match = false
 	app.search.match = {}
 	if app.mouse.selection.pane_id == app.mux.focused_pane_id {
@@ -50,35 +57,27 @@ app_search_toggle :: proc(app: ^Term_App) {
 }
 
 app_search_clear :: proc(app: ^Term_App) {
-	text_input_clear(&app.search.input)
+	clear(&app.search.query_buf)
 	app.search.has_match = false
 	app.search.dirty = true
 }
 
-app_search_append :: proc(app: ^Term_App, text: string) {
-	if app == nil || len(text) == 0 do return
-	if text_input_insert(&app.search.input, text) {
+app_search_apply_result :: proc(app: ^Term_App, res: Search_Bar_Result) {
+	if app == nil || !app.search.active do return
+	if res.close {
+		app_search_close(app)
+		return
+	}
+	if res.changed {
 		app.search.dirty = true
+		app.search.has_match = false
 		app_search_refresh(app, forward = true)
 	}
-}
-
-app_search_backspace :: proc(app: ^Term_App) {
-	if app == nil do return
-	if text_input_delete_back(&app.search.input) {
-		app.search.dirty = true
-		app_search_refresh(app, forward = true)
+	if res.submit_next {
+		app_search_step(app, forward = true)
+	} else if res.submit_prev {
+		app_search_step(app, forward = false)
 	}
-}
-
-app_search_handle_key :: proc(app: ^Term_App, key: sdl3.Keycode, mod: sdl3.Keymod) -> bool {
-	if app == nil || !app.search.active do return false
-	changed, handled := text_input_handle_key(&app.search.input, key, mod)
-	if changed {
-		app.search.dirty = true
-		app_search_refresh(app, forward = true)
-	}
-	return handled
 }
 
 // app_search_refresh re-runs the search from the current match (or the top of the
@@ -137,10 +136,6 @@ app_search_reveal :: proc(app: ^Term_App, pane: ^mux_feat.Pane_Entry, match: int
 // app_search_step moves to the next/previous match.
 app_search_step :: proc(app: ^Term_App, forward: bool) {
 	if app == nil || len(app_search_query(app)) == 0 do return
-	if !app.search.has_match {
-		app_search_refresh(app, forward)
-		return
-	}
 	app_search_refresh(app, forward)
 }
 

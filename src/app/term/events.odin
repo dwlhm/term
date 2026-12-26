@@ -352,9 +352,7 @@ app_handle_text_input :: proc(app: ^Term_App, text: string) {
 		app.suppress_text_input = false
 		return
 	}
-	if app.search.active {
-		app_search_append(app, text)
-	} else if app.cmd_center.visible {
+	if app.cmd_center.visible {
 		command_center_handle_text(&app.cmd_center, text)
 	} else {
 		p := mux_feat.multiplexer_get_focused_pane(&app.mux)
@@ -376,18 +374,9 @@ app_handle_key_down :: proc(app: ^Term_App, ev: sdl3.KeyboardEvent) {
 		chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
 		return
 	}
-	if app.search.active {
-		switch ev.key {
-		case sdl3.K_ESCAPE:
-			app_search_close(app)
-			return
-		case sdl3.K_RETURN, sdl3.K_KP_ENTER:
-			app_search_step(app, (ev.mod & sdl3.KMOD_SHIFT) == sdl3.KMOD_NONE)
-			return
-		}
-		if app_search_handle_key(app, ev.key, ev.mod) {
-			return
-		}
+	if app.search.active && ev.key == sdl3.K_ESCAPE { // gitleaks:allow (sdl3 key code)
+		app_search_close(app)
+		return
 	}
 
 	if app.cmd_center.visible {
@@ -656,6 +645,13 @@ app_run_gui_actions :: proc(app: ^Term_App) -> (ran: bool) {
 		app.gui.takeover_has_res = false
 		app.gui.takeover_res = {}
 		takeover_dialog_apply_result(app, res)
+		ran = true
+	}
+	if app.gui.search_has_res {
+		res := app.gui.search_res
+		app.gui.search_has_res = false
+		app.gui.search_res = {}
+		app_search_apply_result(app, res)
 		ran = true
 	}
 	count := app.gui.action_count

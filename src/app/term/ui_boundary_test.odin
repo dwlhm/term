@@ -75,7 +75,7 @@ test_chrome_view_scene_verified_across_all_ui_states :: proc(t: ^testing.T) {
 	})
 
 	// 1. Idle + Automation Banner
-	_ = chrome_view_build_draw_list(cv, &layout, &tabs, &mux, nil, nil, nil, 0.0)
+	_ = chrome_view_build_draw_list(cv, &layout, &tabs, &mux, nil, nil, 0.0)
 	rep := ui.ui_verify_scene(&cv.scene)
 	testing.expectf(t, rep.ok, "Idle scene verify failed: %s", string(rep.first_error[:rep.first_error_len]))
 
@@ -96,21 +96,12 @@ test_chrome_view_scene_verified_across_all_ui_states :: proc(t: ^testing.T) {
 	layout.is_fullscreen = false
 	layout.top_bar_anim_t = 1.0
 
-	// 3. Search Bar
-	search: Search_State
-	search.active = true
-	text_input_init(&search.input)
-	text_input_insert(&search.input, "needle")
-	_ = chrome_view_build_draw_list(cv, &layout, &tabs, &mux, nil, &search, nil, 0.0)
-	rep = ui.ui_verify_scene(&cv.scene)
-	testing.expectf(t, rep.ok, "Search bar verify failed: %s", string(rep.first_error[:rep.first_error_len]))
-
 	// 4. Command Center
 	cc: Command_Center_State
 	command_center_init(&cc)
 	command_center_open(&cc)
 	_ = command_center_update(&cc, 1.0)
-	_ = chrome_view_build_draw_list(cv, &layout, &tabs, &mux, &cc, nil, nil, 0.0)
+	_ = chrome_view_build_draw_list(cv, &layout, &tabs, &mux, &cc, nil, 0.0)
 	rep = ui.ui_verify_scene(&cv.scene)
 	testing.expectf(t, rep.ok, "Command Center verify failed: %s", string(rep.first_error[:rep.first_error_len]))
 
@@ -130,7 +121,7 @@ test_chrome_view_scene_verified_across_all_ui_states :: proc(t: ^testing.T) {
 	prev_tree := active_tab.split_tree
 	active_tab.split_tree = split_root
 	defer { active_tab.split_tree = prev_tree }
-	_ = chrome_view_build_draw_list(cv, &layout, &tabs, &mux, nil, nil, nil, 0.0)
+	_ = chrome_view_build_draw_list(cv, &layout, &tabs, &mux, nil, nil, 0.0)
 	rep = ui.ui_verify_scene(&cv.scene)
 	testing.expectf(t, rep.ok, "Split divider scene verify failed: %s", string(rep.first_error[:rep.first_error_len]))
 	div_hit, div_ok := ui.ui_scene_hit_test(&cv.scene, 640, 400)

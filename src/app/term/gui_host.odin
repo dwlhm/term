@@ -77,6 +77,7 @@ Gui_Host_State :: struct {
 	tabs:           ^tabs_feat.Tabs_Manager,
 	quit:           ^App_Quit_State,
 	takeover:       ^Takeover_Dialog_State,
+	search:         ^Search_State,
 	snapshots:      ^snapshot.Snapshot_Store, // the pictures its cards name
 	overview_shown: bool, // in the last frame
 	images_gone:    int, // pictures of the last encode that were replaced or dropped since the frame
@@ -87,6 +88,11 @@ Gui_Host_State :: struct {
 	quit_has_res:     bool,
 	takeover_res:     gui_widgets.Dialog_Result,
 	takeover_has_res: bool,
+
+	// Search bar: hash of inputs + pending result.
+	search_sig:       u64,
+	search_res:       Search_Bar_Result,
+	search_has_res:   bool,
 
 	// Identity pill: last frame's geometry, used for pointer routing even when the
 	// Overview's modal keeps gui's hit test inside its own subtree.
@@ -200,7 +206,7 @@ gui_host_resize :: proc(h: ^Gui_Host_State, size: [2]f32, density: f32) {
 // input can wake it. now is the clock of gui_host_frame.
 gui_host_wait_ms :: proc(h: ^Gui_Host_State, now: time.Duration) -> i32 {
 	if !h.ready do return -1
-	if h.action_count > 0 || h.pill_action != .None || h.pill_menu || h.quit_has_res || h.takeover_has_res || overview_has_work(h.overview) || gui.wants_frame(&h.ui, now) do return 0
+	if h.action_count > 0 || h.pill_action != .None || h.pill_menu || h.quit_has_res || h.takeover_has_res || h.search_has_res || overview_has_work(h.overview) || gui.wants_frame(&h.ui, now) do return 0
 	deadline, ok := gui.next_wake(&h.ui)
 	if !ok do return -1
 	ms := (deadline - now + time.Millisecond - 1) / time.Millisecond
@@ -221,6 +227,7 @@ gui_host_frame :: proc(h: ^Gui_Host_State, now: time.Duration, water: bool) -> (
 	}
 	_gui_host_pill_sync(h)
 	_gui_host_dialog_sync(h)
+	_gui_host_search_sync(h)
 	if !gui.wants_frame(&h.ui, now) do return water
 
 	gui.frame_begin(&h.ui, h.size.x, h.size.y, now)
@@ -298,6 +305,22 @@ _gui_host_dialog_sync :: proc(h: ^Gui_Host_State) {
 	}
 }
 
+@(private = "file")
+_gui_host_search_sync :: proc(h: ^Gui_Host_State) {
+	mix :: proc(p, v: u64) -> u64 { return (p ~ v) * 0x100000001B3 }
+	p: u64 = 0xCBF29CE484222325
+	if h.search != nil && h.search.active {
+		p = mix(p, 1)
+		p = mix(p, u64(1 if h.search.has_match else 0))
+		p = mix(p, u64(1 if h.search.focus_requested else 0))
+		for b in h.search.query_buf do p = mix(p, u64(b))
+	}
+	if p != h.search_sig {
+		h.search_sig = p
+		gui.invalidate(&h.ui)
+	}
+}
+
 // _gui_host_build is Term's gui tree.
 @(private = "file")
 _gui_host_build :: proc(h: ^Gui_Host_State) {
@@ -317,6 +340,18 @@ _gui_host_build :: proc(h: ^Gui_Host_State) {
 	} else {
 		h.pill = {}
 		h.pill_hover = .None
+	}
+	if !h.overview_shown && h.search != nil && h.search.active {
+		top_y := f32(0)
+		if h.layout != nil && !h.layout.is_fullscreen && h.density > 0 {
+			top_y = h.layout.metrics.top_bar_height / h.density
+		}
+		if sres, sshown := gui_search_bar_build(&h.ui, h.search, top_y); sshown {
+			if sres.changed || sres.submit_next || sres.submit_prev || sres.close {
+				h.search_res = sres
+				h.search_has_res = true
+			}
+		}
 	}
 	if qres, qshown := gui_quit_dialog_build(&h.ui, h.quit); qshown {
 		if qres.clicked || qres.row_clicked || qres.nav_delta != 0 || qres.space_pressed || qres.esc_pressed {

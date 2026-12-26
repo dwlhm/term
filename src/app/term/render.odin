@@ -490,7 +490,6 @@ app_render_frame :: proc(app: ^Term_App, term_dirty: bool = true, chrome_event_d
 			&app.tabs_mgr,
 			&app.mux,
 			&app.cmd_center,
-			&app.search,
 			&app.cursor,
 			app.time_elapsed,
 			app.mouse.hovered_split_node,

@@ -19,7 +19,6 @@ chrome_view_build_draw_list :: proc(
 	tabs: ^tabs_feat.Tabs_Manager,
 	mux: ^mux_feat.Multiplexer,
 	cmd_center: ^Command_Center_State,
-	search: ^Search_State,
 	cursor_state: ^Cursor_State,
 	time_elapsed: f32,
 	hovered_divider: ^chrome_splits.Split_Node = nil,
@@ -43,7 +42,6 @@ chrome_view_build_draw_list :: proc(
 
 	cv.resolved_pill = {}
 	cv.resolved_dividers = {}
-	cv.resolved_search = {}
 	cv.resolved_cc = {}
 
 	path_buf: [3]keymap.Scope
@@ -142,30 +140,9 @@ chrome_view_build_draw_list :: proc(
 		}
 	}
 
-	// 3. Top bar strip (identity pill itself is rendered by packages/gui in gui_host.odin)
+	// 3. Top bar strip (identity pill and search bar are rendered by packages/gui in gui_host.odin)
 	if top_bar_bg.a > 0 && layout != nil {
 		chrome_dl.ui_draw_rect(&cv.draw_list, {0, 0, screen_w, layout.metrics.top_bar_height}, top_bar_bg)
-	}
-
-	// 3b. Search bar (Cmd+F)
-	if search != nil && search.active && layout != nil {
-		sel_s, sel_e, has_sel := text_input_selection_range(&search.input)
-		sprops := comp.Search_Bar_Props{
-			active      = true,
-			screen_w    = layout.screen_w,
-			top_y       = layout.metrics.top_bar_height,
-			scale       = layout.metrics.scale,
-			query       = text_input_as_string(&search.input),
-			cursor      = search.input.cursor,
-			sel_start   = sel_s,
-			sel_end     = sel_e,
-			has_sel     = has_sel,
-			has_match   = search.has_match,
-			placeholder = "Find in scrollback…",
-			measure     = metrics_text_measure(&layout.metrics),
-		}
-		cv.resolved_search = comp.search_bar_resolve(&cv.scene, sprops)
-		comp.search_bar_emit(&cv.draw_list, cv.resolved_search, sprops)
 	}
 
 	// 4. Modal Overlays (Command Center; Quit & Takeover Dialogs are in gui_host.odin)
