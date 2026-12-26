@@ -161,15 +161,8 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 	mx := f32(ev.x) * ratio
 	my := f32(ev.y) * ratio
 
-	if app.quit.dialog.anim.visible || app.takeover.anim.visible {
+	if app.quit.dialog.anim.visible || app.takeover.anim.visible || app.cmd_center.visible {
 		return
-	}
-	if app.cmd_center.visible {
-		res := command_center_handle_click(&app.cmd_center, &app.chrome_view.scene, app.chrome_view.resolved_cc.modal_box, mx, my)
-		if res.handled {
-			app_apply_command_center_result(app, res)
-			return
-		}
 	}
 
 	// Empty top bar space: window drag and double-click maximize (pill clicks are handled by gui_host).
@@ -285,17 +278,10 @@ app_handle_mouse_leave :: proc(app: ^Term_App) -> (changed: bool) {
 }
 
 app_handle_mouse_wheel :: proc(app: ^Term_App, ev: sdl3.MouseWheelEvent) {
-	if app.quit.dialog.anim.visible do return
+	if app.quit.dialog.anim.visible || app.cmd_center.visible do return
 	ratio := app.window.pixel_ratio
 	mx := ev.mouse_x * ratio
 	my := ev.mouse_y * ratio
-
-	// The Command Center takes the wheel while it is visible
-	if app.cmd_center.visible {
-		command_center_handle_wheel(&app.cmd_center, ev.y)
-		app.layout.top_bar_force = true
-		return
-	}
 
 	// The top bar has nothing to scroll; a wheel over it must not scroll a pane either.
 	if (!app.layout.is_fullscreen || app.layout.top_bar_anim_t > 0.5) && my <= app.layout.metrics.top_bar_height {
@@ -654,6 +640,14 @@ app_run_gui_actions :: proc(app: ^Term_App) -> (ran: bool) {
 		app_search_apply_result(app, res)
 		ran = true
 	}
+	if app.gui.cc_has_res {
+		res := app.gui.cc_res
+		app.gui.cc_has_res = false
+		app.gui.cc_res = {}
+		cc_res := command_center_apply_palette_result(&app.cmd_center, res)
+		if cc_res.handled do app_apply_command_center_result(app, cc_res)
+		ran = true
+	}
 	count := app.gui.action_count
 	app.gui.action_count = 0
 	for action in app.gui.actions[:count] {
@@ -740,17 +734,8 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 				dirty.chrome = true
 			}
 
-			if app.quit.dialog.anim.visible || app.takeover.anim.visible {
+			if app.quit.dialog.anim.visible || app.takeover.anim.visible || app.cmd_center.visible {
 				if _clear_pill_hover(app) do dirty.chrome = true
-				if !sdl3.PollEvent(&ev) do break
-				continue
-			}
-			if app.cmd_center.visible {
-				if _clear_pill_hover(app) do dirty.chrome = true
-				if command_center_handle_motion(&app.cmd_center, &app.chrome_view.scene, mx, my) {
-					chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
-					dirty.chrome = true
-				}
 				if !sdl3.PollEvent(&ev) do break
 				continue
 			}

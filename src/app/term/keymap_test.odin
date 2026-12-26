@@ -8,6 +8,7 @@ import "core:os"
 import "core:strings"
 import "core:testing"
 import "vendor:sdl3"
+import gui_widgets "../../../packages/gui/widgets"
 import keymap "../../../packages/keymap"
 import comp "../../../packages/ui/components"
 
@@ -242,17 +243,18 @@ test_keymap_alt_screen_labels_empty_for_selection :: proc(t: ^testing.T) {
 
 		cc: Command_Center_State
 		command_center_init(&cc)
+		defer command_center_destroy(&cc)
 		command_center_open(&cc)
 		command_center_handle_text(&cc, "Select Character Left")
 		_ = command_center_update(&cc, 1.0)
 
-		rows_buf: [comp.MAX_PALETTE_ROWS]comp.Command_Palette_Row
-		hints_buf: [2][2]string
-		props, props_ok := command_center_props(&cc, &layout, &rows_buf, &hints_buf, &km, alt_path, plat)
+		rows_buf: [COMMAND_CENTER_MAX_ROWS]gui_widgets.Palette_Row
+		hints_buf: [2]gui_widgets.Palette_Hint
+		props, props_ok := command_center_props(&cc, &rows_buf, &hints_buf, &km, alt_path, plat)
 		testing.expect(t, props_ok, "command_center_props ok")
 		found_sel := false
 		for row in props.rows {
-			if row.kind == .Action && row.title == "Select Character Left" {
+			if row.kind == .Item && row.title == "Select Character Left" {
 				found_sel = true
 				testing.expectf(t, row.shortcut == "", "platform %v Command Center must show no shortcut for Select_Left in alt screen, got %q", plat, row.shortcut)
 			}

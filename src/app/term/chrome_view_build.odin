@@ -18,7 +18,6 @@ chrome_view_build_draw_list :: proc(
 	layout: ^Layout_State,
 	tabs: ^tabs_feat.Tabs_Manager,
 	mux: ^mux_feat.Multiplexer,
-	cmd_center: ^Command_Center_State,
 	cursor_state: ^Cursor_State,
 	time_elapsed: f32,
 	hovered_divider: ^chrome_splits.Split_Node = nil,
@@ -40,7 +39,6 @@ chrome_view_build_draw_list :: proc(
 
 	cv.resolved_pill = {}
 	cv.resolved_dividers = {}
-	cv.resolved_cc = {}
 
 	path_buf: [3]keymap.Scope
 	key_path := term_focus_path(term_focused_in_alt_screen(mux), &path_buf)
@@ -121,19 +119,9 @@ chrome_view_build_draw_list :: proc(
 		}
 	}
 
-	// 3. Top bar strip (identity pill and search bar are rendered by packages/gui in gui_host.odin)
+	// 3. Top bar strip (identity pill, search bar, command palette, dialogs are in gui_host.odin)
 	if top_bar_bg.a > 0 && layout != nil {
 		chrome_dl.ui_draw_rect(&cv.draw_list, {0, 0, screen_w, layout.metrics.top_bar_height}, top_bar_bg)
-	}
-
-	// 4. Modal Overlays (Command Center; Quit & Takeover Dialogs are in gui_host.odin)
-	if cmd_center != nil && (cmd_center.visible || cmd_center.closing) {
-		rows_buf: [comp.MAX_PALETTE_ROWS]comp.Command_Palette_Row
-		hints_buf: [2][2]string
-		if cc_props, cc_ok := command_center_props(cmd_center, layout, &rows_buf, &hints_buf, km, key_path, platform); cc_ok {
-			cv.resolved_cc = comp.command_palette_resolve(&cv.scene, cc_props)
-			comp.command_palette_emit(&cv.draw_list, cv.resolved_cc, cc_props)
-		}
 	}
 
 	dl_hash := chrome_dl.ui_draw_list_hash(&cv.draw_list, screen_w, screen_h)

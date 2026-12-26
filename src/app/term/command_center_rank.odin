@@ -70,7 +70,7 @@ _build_command_matches :: proc(cc: ^Command_Center_State, q: string) {
 command_center_build_rows :: proc(cc: ^Command_Center_State) {
 	if cc == nil do return
 	cc.row_count = 0
-	q := strings.to_lower(text_input_as_string(&cc.input), context.temp_allocator)
+	q := strings.to_lower(string(cc.query_buf[:]), context.temp_allocator)
 	if len(q) == 0 do _build_command_groups(cc)
 	else do _build_command_matches(cc, q)
 }

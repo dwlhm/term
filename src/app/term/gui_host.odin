@@ -81,6 +81,7 @@ Gui_Host_State :: struct {
 	quit:           ^App_Quit_State,
 	takeover:       ^Takeover_Dialog_State,
 	search:            ^Search_State,
+	cmd_center:        ^Command_Center_State,
 	mux:               ^mux_feat.Multiplexer,
 	clients:           ^client_feat.Client_Set,
 	automation_notice: ^Automation_Notice,
@@ -103,6 +104,11 @@ Gui_Host_State :: struct {
 
 	// Pane overlays (floating surface frames + automation/peer-lost banners).
 	pane_chrome_sig:  u64,
+
+	// Command Center palette: hash of inputs + pending result.
+	cc_sig:           u64,
+	cc_res:           gui_widgets.Palette_Result,
+	cc_has_res:       bool,
 
 	// Identity pill: last frame's geometry, used for pointer routing even when the
 	// Overview's modal keeps gui's hit test inside its own subtree.
@@ -216,7 +222,7 @@ gui_host_resize :: proc(h: ^Gui_Host_State, size: [2]f32, density: f32) {
 // input can wake it. now is the clock of gui_host_frame.
 gui_host_wait_ms :: proc(h: ^Gui_Host_State, now: time.Duration) -> i32 {
 	if !h.ready do return -1
-	if h.action_count > 0 || h.pill_action != .None || h.pill_menu || h.quit_has_res || h.takeover_has_res || h.search_has_res || overview_has_work(h.overview) || gui.wants_frame(&h.ui, now) do return 0
+	if h.action_count > 0 || h.pill_action != .None || h.pill_menu || h.quit_has_res || h.takeover_has_res || h.search_has_res || h.cc_has_res || overview_has_work(h.overview) || gui.wants_frame(&h.ui, now) do return 0
 	deadline, ok := gui.next_wake(&h.ui)
 	if !ok do return -1
 	ms := (deadline - now + time.Millisecond - 1) / time.Millisecond
@@ -239,6 +245,7 @@ gui_host_frame :: proc(h: ^Gui_Host_State, now: time.Duration, water: bool) -> (
 	_gui_host_dialog_sync(h)
 	_gui_host_search_sync(h)
 	_gui_host_pane_chrome_sync(h)
+	_gui_host_cc_sync(h)
 	if !gui.wants_frame(&h.ui, now) do return water
 
 	gui.frame_begin(&h.ui, h.size.x, h.size.y, now)
@@ -280,6 +287,7 @@ _gui_host_pill_sync :: proc(h: ^Gui_Host_State) {
 _gui_host_dialog_active :: proc(h: ^Gui_Host_State) -> bool {
 	if h.quit != nil && modal_anim_shown(h.quit.dialog.anim) do return true
 	if h.takeover != nil && modal_anim_shown(h.takeover.anim) do return true
+	if h.cmd_center != nil && (h.cmd_center.visible || h.cmd_center.closing) do return true
 	return false
 }
 
@@ -403,6 +411,24 @@ _gui_host_build_pane_chrome :: proc(h: ^Gui_Host_State) {
 	}
 }
 
+@(private = "file")
+_gui_host_cc_sync :: proc(h: ^Gui_Host_State) {
+	mix :: proc(p, v: u64) -> u64 { return (p ~ v) * 0x100000001B3 }
+	p: u64 = 0xCBF29CE484222325
+	if h.cmd_center != nil && (h.cmd_center.visible || h.cmd_center.closing) {
+		p = mix(p, 1)
+		p = mix(p, u64(transmute(u32)(h.cmd_center.anim_t)))
+		p = mix(p, u64(h.cmd_center.selected_idx))
+		p = mix(p, u64(h.cmd_center.row_count))
+		p = mix(p, u64(1 if h.cmd_center.focus_requested else 0))
+		for b in h.cmd_center.query_buf do p = mix(p, u64(b))
+	}
+	if p != h.cc_sig {
+		h.cc_sig = p
+		gui.invalidate(&h.ui)
+	}
+}
+
 // _gui_host_build is Term's gui tree.
 @(private = "file")
 _gui_host_build :: proc(h: ^Gui_Host_State) {
@@ -433,6 +459,16 @@ _gui_host_build :: proc(h: ^Gui_Host_State) {
 			if sres.changed || sres.submit_next || sres.submit_prev || sres.close {
 				h.search_res = sres
 				h.search_has_res = true
+			}
+		}
+	}
+	if h.cmd_center != nil && (h.cmd_center.visible || h.cmd_center.closing) {
+		path_buf: [3]km_pkg.Scope
+		key_path := term_focus_path(term_focused_in_alt_screen(h.mux), &path_buf)
+		if cres, cshown := gui_command_center_build(&h.ui, h.cmd_center, h.term_km, key_path, TERM_HOST_PLATFORM); cshown {
+			if cres.query_changed || cres.activated || cres.nav_delta != 0 || cres.esc_pressed || cres.scrim_clicked {
+				h.cc_res = cres
+				h.cc_has_res = true
 			}
 		}
 	}

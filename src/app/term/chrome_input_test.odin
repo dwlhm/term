@@ -8,34 +8,63 @@ import keymap "../../../packages/keymap"
 
 @test
 test_command_center_input_navigation_and_deletion :: proc(t: ^testing.T) {
+	km: keymap.Keymap
+	_, km_ok := term_gui_keymap_init(&km, .Mac)
+	testing.expect(t, km_ok, "gui keymap init")
+	defer keymap.keymap_destroy(&km)
+
+	measure :: proc(_: rawptr, s: string, sz: f32) -> [2]f32 { return {f32(len(s)) * 7, sz * 1.2} }
+	carets := gui.Text_Carets_Measure{measure = measure}
+	cfg := gui.DEFAULT_CONFIG
+	cfg.keymap = &km
+	cfg.measure_text = measure
+	cfg.text_carets, cfg.text_carets_user = gui.text_carets_from_measure(&carets)
+
+	u: gui.Ui
+	testing.expect_value(t, gui.init(&u, cfg), nil)
+	defer gui.destroy(&u)
+
 	cc: Command_Center_State
 	command_center_init(&cc)
+	defer command_center_destroy(&cc)
 	command_center_open(&cc)
+	_ = command_center_update(&cc, 1.0)
 
-	command_center_handle_text(&cc, "git status")
-	testing.expect_value(t, text_input_as_string(&cc.input), "git status")
+	step := proc(u: ^gui.Ui, cc: ^Command_Center_State) {
+		gui.frame_begin(u, 1200, 800, 0)
+		res, _ := gui_command_center_build(u, cc)
+		gui.frame_end(u)
+		_ = command_center_apply_palette_result(cc, res)
+	}
+
+	step(&u, &cc)
+	gui.input_text(&u, "git status")
+	step(&u, &cc)
+	testing.expect_value(t, string(cc.query_buf[:]), "git status")
 
 	// Option + Backspace deletes "status"
-	res_opt := command_center_handle_key(&cc, sdl3.K_BACKSPACE, sdl3.KMOD_ALT)
-	testing.expect(t, res_opt.handled)
-	testing.expect_value(t, text_input_as_string(&cc.input), "git ")
+	gui.input_key(&u, keymap.K_BACKSPACE, true, {.Alt})
+	gui.input_key(&u, keymap.K_BACKSPACE, false, {.Alt})
+	step(&u, &cc)
+	testing.expect_value(t, string(cc.query_buf[:]), "git ")
 
 	// Cmd + Backspace deletes "git " to beginning
-	res_cmd := command_center_handle_key(&cc, sdl3.K_BACKSPACE, sdl3.KMOD_GUI)
-	testing.expect(t, res_cmd.handled)
-	testing.expect_value(t, text_input_as_string(&cc.input), "")
+	gui.input_key(&u, keymap.K_BACKSPACE, true, {.Super})
+	gui.input_key(&u, keymap.K_BACKSPACE, false, {.Super})
+	step(&u, &cc)
+	testing.expect_value(t, string(cc.query_buf[:]), "")
 
 	// Selection and replace
-	command_center_handle_text(&cc, "tab")
-	testing.expect_value(t, text_input_as_string(&cc.input), "tab")
+	gui.input_text(&u, "tab")
+	step(&u, &cc)
+	testing.expect_value(t, string(cc.query_buf[:]), "tab")
 
-	res_sel := command_center_handle_key(&cc, sdl3.K_A, sdl3.KMOD_GUI)
-	testing.expect(t, res_sel.handled)
-	_, _, sel_active := text_input_selection_range(&cc.input)
-	testing.expect(t, sel_active, "Cmd+A must activate selection in command center")
-
-	command_center_handle_text(&cc, "help")
-	testing.expect_value(t, text_input_as_string(&cc.input), "help")
+	gui.input_key(&u, keymap.K_A, true, {.Super})
+	gui.input_key(&u, keymap.K_A, false, {.Super})
+	step(&u, &cc)
+	gui.input_text(&u, "help")
+	step(&u, &cc)
+	testing.expect_value(t, string(cc.query_buf[:]), "help")
 }
 
 @test

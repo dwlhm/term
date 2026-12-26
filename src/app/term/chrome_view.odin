@@ -20,7 +20,6 @@ Chrome_View :: struct {
 	scene:             ui.Ui_Scene,
 	resolved_pill:     comp.Resolved_Identity_Pill,
 	resolved_dividers: comp.Resolved_Dividers,
-	resolved_cc:       comp.Resolved_Command_Palette,
 	device:            contract.Gpu_Device,
 	queue:             contract.Gpu_Queue,
 	format:            contract.Gpu_Format,
@@ -94,7 +93,7 @@ chrome_view_build_and_render :: proc(
 	target_view: contract.Gpu_TextureView,
 ) {
 	if cv == nil || rawptr(target_view) == nil do return
-	_ = chrome_view_build_draw_list(cv, layout, tabs, mux, cmd_center, cursor_state, time_elapsed)
+	_ = chrome_view_build_draw_list(cv, layout, tabs, mux, cursor_state, time_elapsed)
 	_ = chrome_render.chrome_renderer_render(&cv.rend, &cv.draw_list, target_view)
 }
 

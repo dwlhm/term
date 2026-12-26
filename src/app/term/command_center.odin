@@ -7,7 +7,7 @@ package term
 // query change (command_center_rank.odin).
 
 import "vendor:sdl3"
-import ui "../../../packages/ui"
+import gui_widgets "../../../packages/gui/widgets"
 
 COMMAND_CENTER_MAX_ROWS     :: 160
 COMMAND_CENTER_VISIBLE_CAP :: 9
@@ -29,16 +29,23 @@ Command_Center_Result :: struct {
 }
 
 Command_Center_State :: struct {
-	visible:       bool,
-	input:         Text_Input,
-	rows:          [COMMAND_CENTER_MAX_ROWS]Command_Center_Row,
-	row_count:     int,
-	selected_idx:  int,
-	hover_idx:     int, // -1 when no row is hovered
-	scroll_offset: int,
-	accum_wheel:   f32,
-	anim_t:        f32,
-	closing:       bool,
+	visible:         bool,
+	query_buf:       [dynamic]u8,
+	focus_requested: bool,
+	rows:            [COMMAND_CENTER_MAX_ROWS]Command_Center_Row,
+	row_count:       int,
+	selected_idx:    int,
+	hover_idx:       int, // -1 when no row is hovered
+	scroll_offset:   int,
+	accum_wheel:     f32,
+	anim_t:          f32,
+	closing:         bool,
+}
+
+command_center_destroy :: proc(cc: ^Command_Center_State) {
+	if cc == nil do return
+	delete(cc.query_buf)
+	cc^ = {}
 }
 
 // _first_selectable returns the first non-header row (0 when none).
@@ -92,9 +99,9 @@ _step :: proc(cc: ^Command_Center_State, dir: int) {
 
 command_center_init :: proc(cc: ^Command_Center_State) {
 	if cc == nil do return
+	delete(cc.query_buf)
 	cc^ = {}
 	cc.hover_idx = -1
-	text_input_init(&cc.input)
 }
 
 command_center_open :: proc(cc: ^Command_Center_State) {
@@ -102,7 +109,8 @@ command_center_open :: proc(cc: ^Command_Center_State) {
 	cc.visible = true
 	cc.closing = false
 	cc.anim_t = 0
-	text_input_clear(&cc.input)
+	cc.focus_requested = true
+	clear(&cc.query_buf)
 	command_center_build_rows(cc)
 	cc.scroll_offset, cc.accum_wheel = 0, 0
 	_select_row(cc, -1)
@@ -166,39 +174,34 @@ command_center_handle_key :: proc(cc: ^Command_Center_State, key: sdl3.Keycode, 
 	case sdl3.K_RETURN, sdl3.K_KP_ENTER:
 		return _activate_row(cc, cc.selected_idx)
 	}
-	changed, handled := text_input_handle_key(&cc.input, key, mod)
-	if changed do _refresh(cc)
-	return {handled = handled}
+	if key == sdl3.K_BACKSPACE && len(cc.query_buf) > 0 {
+		pop(&cc.query_buf)
+		_refresh(cc)
+		return {handled = true}
+	}
+	return {handled = false}
 }
 
 command_center_handle_text :: proc(cc: ^Command_Center_State, text: string) {
-	if cc == nil || !cc.visible do return
-	if text_input_insert(&cc.input, text) do _refresh(cc)
+	if cc == nil || !cc.visible || len(text) == 0 do return
+	append(&cc.query_buf, text)
+	_refresh(cc)
 }
 
-command_center_handle_click :: proc(
-	cc: ^Command_Center_State,
-	scene: ^ui.Ui_Scene,
-	modal_box: ui.Ui_Box,
-	mx, my: f32,
-) -> Command_Center_Result {
+command_center_apply_palette_result :: proc(cc: ^Command_Center_State, res: gui_widgets.Palette_Result) -> Command_Center_Result {
 	if cc == nil || !cc.visible do return {}
-	hit, ok := ui.ui_scene_hit_test(scene, mx, my)
-	if ok && hit.kind == .Modal_Row && hit.index >= 0 && hit.index < cc.row_count {
-		return _activate_row(cc, hit.index)
+	if res.esc_pressed || res.scrim_clicked {
+		command_center_close(cc)
+		return {handled = true}
 	}
-	if !ui.box_contains_point(modal_box, mx, my) do command_center_close(cc)
+	if res.query_changed {
+		_refresh(cc)
+	}
+	if res.nav_delta != 0 {
+		_step(cc, 1 if res.nav_delta > 0 else -1)
+	}
+	if res.activated {
+		return _activate_row(cc, res.activated_index)
+	}
 	return {handled = true}
-}
-
-command_center_handle_motion :: proc(cc: ^Command_Center_State, scene: ^ui.Ui_Scene, mx, my: f32) -> (changed: bool) {
-	if cc == nil || !cc.visible do return false
-	idx := -1
-	hit, ok := ui.ui_scene_hit_test(scene, mx, my)
-	if ok && hit.kind == .Modal_Row && hit.index >= 0 && hit.index < cc.row_count {
-		if cc.rows[hit.index].kind != .Header do idx = hit.index
-	}
-	changed = idx != cc.hover_idx
-	cc.hover_idx = idx
-	return
 }

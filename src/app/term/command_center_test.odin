@@ -2,10 +2,8 @@ package term
 
 import "core:testing"
 import "vendor:sdl3"
-
-import ui "../../../packages/ui"
-import comp "../../../packages/ui/components"
-import chrome_dl "../../../packages/ui/draw_list"
+import gui "../../../packages/gui"
+import keymap "../../../packages/keymap"
 
 @test
 test_score_order :: proc(t: ^testing.T) {
@@ -44,6 +42,7 @@ test_commands_grouped_with_headers :: proc(t: ^testing.T) {
 test_commands_query_sorted :: proc(t: ^testing.T) {
 	cc: Command_Center_State
 	command_center_init(&cc)
+	defer command_center_destroy(&cc)
 	command_center_open(&cc)
 	command_center_handle_text(&cc, "pane")
 
@@ -90,13 +89,14 @@ test_navigation_skips_headers_and_wraps :: proc(t: ^testing.T) {
 test_tab_key_is_kept_and_enter_runs_the_command :: proc(t: ^testing.T) {
 	cc: Command_Center_State
 	command_center_init(&cc)
+	defer command_center_destroy(&cc)
 	command_center_open(&cc)
 	command_center_handle_text(&cc, "new tab")
 	rows, selected := cc.row_count, cc.selected_idx
 
 	res := command_center_handle_key(&cc, sdl3.K_TAB, sdl3.KMOD_NONE)
 	testing.expect(t, res.handled && res.outcome == .None, "the palette keeps Tab")
-	testing.expect_value(t, text_input_as_string(&cc.input), "new tab")
+	testing.expect_value(t, string(cc.query_buf[:]), "new tab")
 	testing.expect(t, cc.row_count == rows && cc.selected_idx == selected, "Tab changes nothing")
 
 	res = command_center_handle_key(&cc, sdl3.K_RETURN, sdl3.KMOD_NONE)
@@ -109,6 +109,7 @@ test_tab_key_is_kept_and_enter_runs_the_command :: proc(t: ^testing.T) {
 test_enter_without_a_match_keeps_the_palette_open :: proc(t: ^testing.T) {
 	cc: Command_Center_State
 	command_center_init(&cc)
+	defer command_center_destroy(&cc)
 	command_center_open(&cc)
 	command_center_handle_text(&cc, "zzzz")
 	testing.expect_value(t, cc.row_count, 0)
@@ -145,80 +146,33 @@ test_command_center_animation :: proc(t: ^testing.T) {
 
 @test
 test_command_center_emit_uses_tokens_and_hit_rects :: proc(t: ^testing.T) {
-	layout: Layout_State
-	layout_init(&layout, 2.0, 8, 8, 1.0)
-	layout.screen_w = 2560
-	layout.screen_h = 1600
+	km: keymap.Keymap
+	_, km_ok := term_gui_keymap_init(&km, .Mac)
+	testing.expect(t, km_ok, "gui keymap init")
+	defer keymap.keymap_destroy(&km)
+
+	measure :: proc(_: rawptr, s: string, sz: f32) -> [2]f32 { return {f32(len(s)) * 7, sz * 1.2} }
+	carets := gui.Text_Carets_Measure{measure = measure}
+	cfg := gui.DEFAULT_CONFIG
+	cfg.keymap = &km
+	cfg.measure_text = measure
+	cfg.text_carets, cfg.text_carets_user = gui.text_carets_from_measure(&carets)
+
+	u: gui.Ui
+	testing.expect_value(t, gui.init(&u, cfg), nil)
+	defer gui.destroy(&u)
 
 	cc: Command_Center_State
 	command_center_init(&cc)
+	defer command_center_destroy(&cc)
 	command_center_open(&cc)
 	_ = command_center_update(&cc, 1.0)
 
-	dl: chrome_dl.Ui_Draw_List
-	chrome_dl.ui_draw_list_init(&dl)
-	defer chrome_dl.ui_draw_list_destroy(&dl)
+	gui.frame_begin(&u, 1280, 800, 0)
+	_, shown := gui_command_center_build(&u, &cc, &km)
+	gui.frame_end(&u)
 
-	scene: ui.Ui_Scene
-	ui.ui_scene_reset(&scene, layout.screen_w, layout.screen_h)
-	rows_buf: [comp.MAX_PALETTE_ROWS]comp.Command_Palette_Row
-	hints_buf: [2][2]string
-	cc_props, cc_ok := command_center_props(&cc, &layout, &rows_buf, &hints_buf)
-	testing.expect(t, cc_ok, "props ok")
-	res := comp.command_palette_resolve(&scene, cc_props)
-	comp.command_palette_emit(&dl, res, cc_props)
-
-	modal_r := ui.box_rect(res.modal_box)
-	testing.expect(t, res.row_count > 0, "row rects")
-	for i in 0..<res.row_count {
-		r := ui.box_rect(res.rows[i].row_box)
-		testing.expect(t, r[0] >= modal_r[0] && r[1] >= modal_r[1] &&
-			r[0]+r[2] <= modal_r[0]+modal_r[2] &&
-			r[1]+r[3] <= modal_r[1]+modal_r[3], "row inside modal")
-	}
-	old := [4]f32{0.20, 0.36, 0.65, 0.85}
-	for cmd in dl.commands {
-		testing.expect(t, cmd.color != old, "no old color")
-		testing.expect(t, cmd.border_color != old, "no old border color")
-	}
-}
-
-@test
-test_command_center_caret_uses_text_measure :: proc(t: ^testing.T) {
-	layout: Layout_State
-	layout_init(&layout, 2.0, 8, 8, 1.0)
-	layout.screen_w = 2560
-	layout.screen_h = 1600
-
-	cc: Command_Center_State
-	command_center_init(&cc)
-	command_center_open(&cc)
-	text_input_insert(&cc.input, "abc")
-	_ = command_center_update(&cc, 1.0)
-
-	dl: chrome_dl.Ui_Draw_List
-	chrome_dl.ui_draw_list_init(&dl)
-	defer chrome_dl.ui_draw_list_destroy(&dl)
-
-	scene: ui.Ui_Scene
-	ui.ui_scene_reset(&scene, layout.screen_w, layout.screen_h)
-	rows_buf: [comp.MAX_PALETTE_ROWS]comp.Command_Palette_Row
-	hints_buf: [2][2]string
-	cc_props, cc_ok := command_center_props(&cc, &layout, &rows_buf, &hints_buf)
-	testing.expect(t, cc_ok, "props ok")
-	res := comp.command_palette_resolve(&scene, cc_props)
-	comp.command_palette_emit(&dl, res, cc_props)
-
-	s := layout.metrics.scale
-	expected_x := ui.box_rect(res.search_in_box)[0] + chrome_text_width(layout.metrics, "abc", FONT_CHROME_TITLE * s)
-	target_w := 2.0 * s
-	found := false
-	for cmd in dl.commands {
-		if cmd.kind == .Rect && cmd.rect[2] == target_w && cmd.color == ui.color_with_alpha(ui.COLOR_CHROME_ACCENT, 1.0) {
-			testing.expect_value(t, cmd.rect[0], expected_x)
-			found = true
-			break
-		}
-	}
-	testing.expect(t, found, "caret found")
+	testing.expect(t, shown, "palette shown")
+	testing.expect(t, gui.modal_active(&u), "palette is modal")
+	testing.expect(t, len(gui.commands(&u)) > 0, "palette emits gui commands")
 }

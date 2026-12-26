@@ -94,6 +94,7 @@ _teardown :: proc(f: ^Fixture) {
 	chrome_dl.ui_draw_list_destroy(&app.chrome_view.draw_list)
 	gui_host_destroy(&app.gui)
 	overview_destroy(&app.overview)
+	command_center_destroy(&app.cmd_center)
 	keymap.keymap_destroy(&app.km)
 	sess_feat.session_registry_destroy(&app.session_reg)
 	tabs_feat.tabs_manager_destroy(&app.tabs_mgr)
@@ -279,7 +280,7 @@ test_overview_leaves_the_top_bar :: proc(t: ^testing.T) {
 	testing.expect_value(t, bg.a, 1)
 	strips :: proc(f: ^Fixture, bg: [4]f32) -> (n: int) {
 		cv := &f.app.chrome_view
-		_ = chrome_view_build_draw_list(cv, &f.app.layout, &f.app.tabs_mgr, nil, nil, nil, 0, top_bar_bg = bg)
+		_ = chrome_view_build_draw_list(cv, &f.app.layout, &f.app.tabs_mgr, nil, nil, 0, top_bar_bg = bg)
 		for c in cv.draw_list.commands do if c.rect == {0, 0, f.app.layout.screen_w, TOP_BAR_HEIGHT} do n += 1
 		return
 	}

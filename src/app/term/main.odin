@@ -265,6 +265,7 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	app.gui.quit = &app.quit
 	app.gui.takeover = &app.takeover
 	app.gui.search = &app.search
+	app.gui.cmd_center = &app.cmd_center
 	app.gui.mux = &app.mux
 	app.gui.clients = &app.clients
 	app.gui.automation_notice = &app.automation_notice
@@ -355,6 +356,7 @@ app_destroy :: proc(app: ^Term_App) {
 	gui_host_destroy(&app.gui)
 	overview_destroy(&app.overview)
 	search_destroy(&app.search)
+	command_center_destroy(&app.cmd_center)
 	chrome_view_destroy(&app.chrome_view)
 	terminal_view_destroy(&app.term_view)
 	plat_font.text_atlas_destroy(&app.text_atlas)

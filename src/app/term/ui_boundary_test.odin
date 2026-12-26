@@ -75,7 +75,7 @@ test_chrome_view_scene_verified_across_all_ui_states :: proc(t: ^testing.T) {
 	})
 
 	// 1. Idle + Automation Banner
-	_ = chrome_view_build_draw_list(cv, &layout, &tabs, &mux, nil, nil, 0.0)
+	_ = chrome_view_build_draw_list(cv, &layout, &tabs, &mux, nil, 0.0)
 	rep := ui.ui_verify_scene(&cv.scene)
 	testing.expectf(t, rep.ok, "Idle scene verify failed: %s", string(rep.first_error[:rep.first_error_len]))
 
@@ -96,19 +96,6 @@ test_chrome_view_scene_verified_across_all_ui_states :: proc(t: ^testing.T) {
 	layout.is_fullscreen = false
 	layout.top_bar_anim_t = 1.0
 
-	// 4. Command Center
-	cc: Command_Center_State
-	command_center_init(&cc)
-	command_center_open(&cc)
-	_ = command_center_update(&cc, 1.0)
-	_ = chrome_view_build_draw_list(cv, &layout, &tabs, &mux, &cc, nil, 0.0)
-	rep = ui.ui_verify_scene(&cv.scene)
-	testing.expectf(t, rep.ok, "Command Center verify failed: %s", string(rep.first_error[:rep.first_error_len]))
-
-	// Verify Modal_Backdrop blocks underlying tab hits when Command Center is open
-	hit, ok := ui.ui_scene_hit_test(&cv.scene, 100, 18)
-	testing.expect(t, ok && hit.kind == .Modal_Backdrop, "Modal_Backdrop must block tab hits when Command Center is open")
-
 	// 7. Split Divider in Ui_Scene
 	left_leaf := new(chrome_splits.Split_Node)
 	right_leaf := new(chrome_splits.Split_Node)
@@ -121,7 +108,7 @@ test_chrome_view_scene_verified_across_all_ui_states :: proc(t: ^testing.T) {
 	prev_tree := active_tab.split_tree
 	active_tab.split_tree = split_root
 	defer { active_tab.split_tree = prev_tree }
-	_ = chrome_view_build_draw_list(cv, &layout, &tabs, &mux, nil, nil, 0.0)
+	_ = chrome_view_build_draw_list(cv, &layout, &tabs, &mux, nil, 0.0)
 	rep = ui.ui_verify_scene(&cv.scene)
 	testing.expectf(t, rep.ok, "Split divider scene verify failed: %s", string(rep.first_error[:rep.first_error_len]))
 	div_hit, div_ok := ui.ui_scene_hit_test(&cv.scene, 640, 400)
