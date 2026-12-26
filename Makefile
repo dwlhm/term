@@ -50,7 +50,7 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all headless termd termctl term-bridge termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-gui-examples run-text-field-demo test-keymap test-keymap-mutants test-keymap-examples test-composer test-render-contract test-render-snapshot test-gpu check esctest clean help bench bench-quick bench-gui bench-keymap bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge formal-session laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-kill-exited check-termctl-laws check-bridge-stream check-termbridge-link check-termbridge-docker check-term-window check-termd-owner-only linux-check e2e-keymap-linux test-text-core-linux test-decimal
+.PHONY: all headless termd termctl term-bridge termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-gui-examples run-text-field-demo test-keymap test-keymap-mutants test-keymap-examples test-composer test-render-contract test-render-snapshot test-gpu check esctest clean help bench bench-quick bench-gui bench-chrome bench-keymap bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge formal-session laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-kill-exited check-termctl-laws check-bridge-stream check-termbridge-link check-termbridge-docker check-term-window check-termd-owner-only linux-check e2e-keymap-linux test-text-core-linux test-decimal
 
 all: term harness-features harness-render-terminal harness-composer
 
@@ -205,6 +205,11 @@ bench-quick: harness-composer
 bench-gui:
 	@mkdir -p $(OUT_DIR)
 	$(ODIN) run packages/gui/bench -o:speed $(CHECK_FLAGS) -out:$(OUT_DIR)/gui_bench
+
+# CPU cost of building, hashing and encoding one chrome frame (no GPU; no time targets yet).
+bench-chrome:
+	@mkdir -p $(OUT_DIR)
+	$(ODIN) run packages/composer/bench -o:speed $(CHECK_FLAGS) -out:$(OUT_DIR)/chrome_bench
 
 # keymap resolve, build, and bindings_of cost at 1k bindings.
 bench-keymap:
@@ -698,6 +703,7 @@ check: $(LUA_LIB)
 	$(ODIN) check packages/composer/scheduler $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/transition $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/frame $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/composer/bench $(CHECK_FLAGS)
 	$(ODIN) check packages/composer/chrome_gpu $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/chrome_gpu/surface $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/chrome_gpu/batch $(CHECK_FLAGS) -no-entry-point

@@ -33,6 +33,8 @@ TESTS_DIR :: "tests"
 
 @(private = "file")
 ALLOWED_IMPORTS := [?]Allowed_Import{
+	{"packages/composer/bench/main.odin", "src/core/render/atlas"},
+	{"packages/composer/bench/main.odin", "src/core/render/contract"},
 	{"packages/composer/blit/blit.odin", "src/core/render/contract"},
 	{"packages/composer/chrome_gpu/batch/batch.odin", "src/core/render/contract"},
 	{"packages/composer/chrome_gpu/chrome_renderer.odin", "src/core/render/atlas"},
