@@ -26,7 +26,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from session_wire import Link, Stream, pump  # noqa: E402
-from tier_proc import cpu_s, pids, task_info, tier_pid  # noqa: E402
+from tier_proc import pids, task_info, tier_exe, tier_pid  # noqa: E402
 
 DEADLINE_S = 120
 MARK = b"CAT-DONE-MARK"
@@ -71,8 +71,8 @@ class Tiers:
         self.term, self.size = term, size
         self.dir = tempfile.mkdtemp(prefix="tput-", dir="/tmp")
         self.env = dict(os.environ, TERM_SESSION_DIR=self.dir)
-        subprocess.Popen(["libexec/term/core"], executable=term, env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, start_new_session=True)
+        subprocess.Popen(["libexec/term/core"], executable=tier_exe(term, "core"), env=self.env, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         Link(self.dir + "/core.sock", timeout=10).close()
 
     def tasks(self):
@@ -94,7 +94,8 @@ class Tiers:
                 (r1.user + r1.system - r0.user - r0.system) * 1e3, s.bytes / 1e6)
             v.close()
         else:
-            subprocess.run([self.term, "session", "new", "-s", "%dx%d" % (cols, rows), "--", "/bin/sh", "-c",
+            termctl = os.path.join(os.path.dirname(self.term), "termctl")
+            subprocess.run([termctl, "new", "-s", "%dx%d" % (cols, rows), "--", "/bin/sh", "-c",
                             cat_cmd(path, tf)], env=self.env, check=True, capture_output=True)
         real = wait_file(tf, t0 + DEADLINE_S)
         after = self.tasks()
@@ -111,8 +112,9 @@ def gui_run(term, path, n, work):
     """One `term -e` run; CPU is each process's last sample before it ended."""
     tf, tel = "%s/g%d" % (work, n), "%s/g%d.ndjson" % (work, n)
     old = set(pids(term, "core") + pids(term, "holder"))
+    session_dir = tempfile.mkdtemp(prefix="tput-", dir="/tmp")  # not the user's: a running Term would take the window
     gui = subprocess.Popen([term, "--telemetry", tel, "-e", "sleep 1; %s; sleep 0.5; exit" % cat_cmd(path, tf)],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                           env=dict(os.environ, TERM_SESSION_DIR=session_dir), stdout=subprocess.DEVNULL)
     last, deadline = {}, time.time() + DEADLINE_S
     while gui.poll() is None:
         if time.time() > deadline:
@@ -126,6 +128,11 @@ def gui_run(term, path, n, work):
             if t.user_s or t.sys_s:
                 last[name] = t
         time.sleep(0.05)
+    while set(pids(term, "core") + pids(term, "holder")) - old and time.time() < deadline:
+        time.sleep(0.1)  # the core ends about 3 s after its last session
+    shutil.rmtree(session_dir, ignore_errors=True)
+    if gui.returncode != 0:
+        raise RuntimeError("term -e exited with %d" % gui.returncode)
     with open(tel) as f:
         summary = json.loads(f.read().strip().split("\n")[-1])
     real = wait_file(tf, deadline)

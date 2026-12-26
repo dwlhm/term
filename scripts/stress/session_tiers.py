@@ -16,7 +16,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from session_wire import CAPS_TYPIST, CREDIT, DATA, Link, Stream, pump  # noqa: E402
-from tier_proc import cpu_s, task_info, tier_pid  # noqa: E402
+from tier_proc import cpu_s, task_info, tier_exe, tier_pid  # noqa: E402
 
 TERM = os.path.abspath(sys.argv[1] if len(sys.argv) in (2, 5) else "bin/term")
 TERMCTL = os.path.join(os.path.dirname(TERM), "termctl")
@@ -204,7 +204,7 @@ def kill_holder():
         time.sleep(0.05)
     check(exited, "core reports every session exited")
     for r in rows:
-        subprocess.run([TERMCTL, "kill", r.split()[0]], env=ENV, check=False)
+        subprocess.run([TERMCTL, r.split()[0], "kill"], env=ENV, check=False)
 
 
 def viewer_main(sid, stat):
@@ -220,7 +220,7 @@ def viewer_main(sid, stat):
 
 
 def main():
-    subprocess.Popen(["libexec/term/core"], executable=TERM, env=ENV, stdin=subprocess.DEVNULL, start_new_session=True)
+    subprocess.Popen(["libexec/term/core"], executable=tier_exe(TERM, "core"), env=ENV, stdin=subprocess.DEVNULL, start_new_session=True)
     Link(SOCK, timeout=10).close()
     try:
         rate = flood_kill_core()

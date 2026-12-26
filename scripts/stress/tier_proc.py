@@ -24,16 +24,31 @@ _TB = _Timebase()
 ctypes.CDLL("/usr/lib/libSystem.dylib").mach_timebase_info(ctypes.byref(_TB))
 
 
-def _pid_exe(pid):
+def tier_exe(term, role):
+    """The helper binary of role ("core", "holder") that belongs to term (session_runtime/spawn.odin)."""
+    d = os.path.dirname(os.path.realpath(term))
+    for rel in (".", "../Helpers", "../libexec/term", "../libexec"):
+        exe = os.path.normpath(os.path.join(d, rel, "term-" + role))
+        if os.access(exe, os.X_OK):
+            return exe
+    raise FileNotFoundError("no term-%s helper for %s (make term)" % (role, term))
+
+
+def _runs(pid, exe):
+    """Whether pid runs exe; the helpers are hard links of one file, so any of its names may come back."""
     buf = ctypes.create_string_buffer(4096)
-    n = _LIBPROC.proc_pidpath(pid, buf, len(buf))
-    return os.path.realpath(buf.value.decode("utf-8", "replace")) if n > 0 else ""
+    if _LIBPROC.proc_pidpath(pid, buf, len(buf)) <= 0:
+        return False
+    try:
+        return os.path.samefile(os.fsdecode(buf.value), exe)
+    except FileNotFoundError:  # its binary was replaced since: another build
+        return False
 
 
 def pids(term, role):
-    want = os.path.realpath(term)
+    exe = tier_exe(term, role)
     out = subprocess.run(["pgrep", "-f", "^libexec/term/%s($| )" % role], capture_output=True, text=True).stdout
-    return [int(p) for p in out.split() if _pid_exe(int(p)) == want]
+    return [int(p) for p in out.split() if _runs(int(p), exe)]
 
 
 def tier_pid(term, role):
