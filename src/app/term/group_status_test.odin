@@ -370,13 +370,11 @@ test_top_bar_and_tab_facts_zero_heap_alloc_per_frame :: proc(t: ^testing.T) {
 	context.allocator = mem.tracking_allocator(&track)
 	defer context.allocator = prev_alloc
 
-	scene: ui.Ui_Scene
 	for _ in 0..<4 {
 		props, prop_ok := identity_pill_view_props(&layout, &tm)
 		testing.expect(t, prop_ok, "identity_pill_view_props must succeed")
 		testing.expect_value(t, props.group_name, "alpha")
-		ui.ui_scene_reset(&scene, layout.screen_w, layout.screen_h)
-		testing.expect(t, comp.identity_pill_resolve(&scene, props).visible, "pill must resolve")
+		testing.expect(t, gui_pill_geometry(nil, props).visible, "pill must resolve")
 		for &tab in tm.entries do _ = app_tab_facts(&tab, &mux)
 		free_all(context.temp_allocator)
 	}

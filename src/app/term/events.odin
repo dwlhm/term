@@ -173,19 +173,9 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 		}
 	}
 
-	// Click on the identity pill or free space in the top bar
-	if part, in_bar := _scene_top_bar_hit(&app.chrome_view, mx, my); in_bar {
-		if ev.button == sdl3.BUTTON_RIGHT {
-			if part != .None do app_show_tab_context_menu(app, app.tabs_mgr.active_idx, mx, my)
-			return
-		}
-		if ev.button != sdl3.BUTTON_LEFT do return
-		switch part {
-		case .Group:
-			app_execute_action(app, .Tab_Overview_Toggle)
-		case .Title:
-			app_execute_action(app, .Tab_List_Toggle)
-		case .None:
+	// Empty top bar space: window drag and double-click maximize (pill clicks are handled by gui_host).
+	if !app.layout.is_fullscreen && my >= 0 && my < app.layout.metrics.top_bar_height {
+		if ev.button == sdl3.BUTTON_LEFT {
 			plat_win.platform_set_window_movable(app.window.handle, true)
 			if ev.clicks == 2 {
 				plat_win.platform_toggle_maximize(app.window.handle)
@@ -644,6 +634,17 @@ app_gui_event :: proc(app: ^Term_App, ev: ^sdl3.Event, dirty: ^App_Event_Dirty) 
 // gui had the keys.
 app_run_gui_actions :: proc(app: ^Term_App) -> (ran: bool) {
 	ran = app_overview_run(app)
+	if act := app.gui.pill_action; act != .None {
+		app.gui.pill_action = .None
+		app_execute_action(app, act)
+		ran = true
+	}
+	if app.gui.pill_menu {
+		app.gui.pill_menu = false
+		pos := app.gui.pill_menu_pos * app.gui.density
+		app_show_tab_context_menu(app, app.tabs_mgr.active_idx, pos.x, pos.y)
+		ran = true
+	}
 	count := app.gui.action_count
 	app.gui.action_count = 0
 	for action in app.gui.actions[:count] {

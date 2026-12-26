@@ -279,10 +279,7 @@ test_identity_pill_follows_the_active_tabs_group :: proc(t: ^testing.T) {
 	testing.expect(t, ok, "pill props for an ungrouped tab")
 	testing.expect_value(t, props.group_name, "")
 
-	scene: ui.Ui_Scene
-	ui.ui_scene_reset(&scene, app.layout.screen_w, app.layout.screen_h)
-	res := comp.identity_pill_resolve(&scene, props)
+	res := gui_pill_geometry(nil, props)
 	testing.expect(t, res.visible, "the pill is shown")
 	testing.expect(t, !res.has_badge, "an ungrouped tab shows no badge")
-	testing.expect(t, ui.ui_verify_scene(&scene).ok, "pill scene must verify")
 }

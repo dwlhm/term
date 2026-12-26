@@ -146,13 +146,9 @@ chrome_view_build_draw_list :: proc(
 		}
 	}
 
-	// 3. Identity pill in the top bar (Two-Pass Immediate Scene)
+	// 3. Top bar strip (identity pill itself is rendered by packages/gui in gui_host.odin)
 	if top_bar_bg.a > 0 && layout != nil {
 		chrome_dl.ui_draw_rect(&cv.draw_list, {0, 0, screen_w, layout.metrics.top_bar_height}, top_bar_bg)
-	}
-	if pprops, pok := identity_pill_view_props(layout, tabs); pok {
-		cv.resolved_pill = comp.identity_pill_resolve(&cv.scene, pprops)
-		comp.identity_pill_emit(&cv.draw_list, &cv.resolved_pill, pprops)
 	}
 
 	// 3b. Search bar (Cmd+F)

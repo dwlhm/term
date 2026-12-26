@@ -79,23 +79,20 @@ test_chrome_view_scene_verified_across_all_ui_states :: proc(t: ^testing.T) {
 	rep := ui.ui_verify_scene(&cv.scene)
 	testing.expectf(t, rep.ok, "Idle scene verify failed: %s", string(rep.first_error[:rep.first_error_len]))
 
-	// 2. Identity pill: grouped tab, each hover part, fullscreen mid slide-in
+	// 2. Identity pill (migrated to packages/gui): grouped tab, each hover part, fullscreen mid slide-in
 	gid, gok := tabs_feat.tabs_manager_create_group(&tabs, "web", .Named)
 	testing.expect(t, gok, "group create")
 	_ = tabs_feat.tabs_manager_assign_tab_group(&tabs, tabs.entries[0].id, gid, true)
-	for part in comp.Identity_Pill_Part {
-		layout.pill_hover = part
-		_ = chrome_view_build_draw_list(cv, &layout, &tabs, &mux, nil, nil, nil, 0.0)
-		rep = ui.ui_verify_scene(&cv.scene)
-		testing.expectf(t, rep.ok, "Identity pill hover %v verify failed: %s", part, string(rep.first_error[:rep.first_error_len]))
-		testing.expect(t, cv.resolved_pill.has_badge, "a grouped active tab shows its badge")
+	for part in Gui_Pill_Part {
+		props, pok := identity_pill_view_props(&layout, &tabs, 1.0, part)
+		testing.expect(t, pok, "identity_pill_view_props ok")
+		geom := gui_pill_geometry(nil, props)
+		testing.expect(t, geom.visible && geom.has_badge, "a grouped active tab shows its badge")
 	}
-	layout.pill_hover = .None
 	layout.is_fullscreen = true
 	layout.top_bar_anim_t = 0.6
-	_ = chrome_view_build_draw_list(cv, &layout, &tabs, &mux, nil, nil, nil, 0.0)
-	rep = ui.ui_verify_scene(&cv.scene)
-	testing.expectf(t, rep.ok, "Fullscreen pill verify failed: %s", string(rep.first_error[:rep.first_error_len]))
+	fprops, fpok := identity_pill_view_props(&layout, &tabs, 1.0)
+	testing.expect(t, fpok && gui_pill_geometry(nil, fprops).visible, "fullscreen pill resolves")
 	layout.is_fullscreen = false
 	layout.top_bar_anim_t = 1.0
 

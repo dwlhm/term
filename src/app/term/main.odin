@@ -260,6 +260,8 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	command_center_init(&app.cmd_center)
 	overview_init(&app.overview)
 	app.gui.overview = &app.overview
+	app.gui.layout = &app.layout
+	app.gui.tabs = &app.tabs_mgr
 	app.gui.snapshots = &app.composer.snapshots
 	drop_effect_init(&app.drop_effect, config_resolve_drop_animation(&app.config))
 	divider_anim_reset(&app.divider_anim)

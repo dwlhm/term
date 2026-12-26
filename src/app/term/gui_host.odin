@@ -20,6 +20,7 @@ import "../../../packages/gui"
 import keymap "../../../packages/keymap"
 import tc "../../../packages/text/core"
 import cursor "../../../packages/vt/cursor"
+import tabs_feat "../../features/tabs"
 import snapshot "../../core/render/snapshot"
 import plat_clip "../../platform/clipboard"
 import plat_font "../../platform/font"
@@ -71,9 +72,20 @@ Gui_Host_State :: struct {
 
 	// Set by the owner after init; nil = there is none.
 	overview:       ^Overview_State,
+	layout:         ^Layout_State,
+	tabs:           ^tabs_feat.Tabs_Manager,
 	snapshots:      ^snapshot.Snapshot_Store, // the pictures its cards name
 	overview_shown: bool, // in the last frame
 	images_gone:    int, // pictures of the last encode that were replaced or dropped since the frame
+
+	// Identity pill: last frame's geometry, used for pointer routing even when the
+	// Overview's modal keeps gui's hit test inside its own subtree.
+	pill:          Gui_Pill_Geometry,
+	pill_sig:      u64, // hash of the pill's inputs; a change invalidates the gui
+	pill_hover:    Gui_Pill_Part,
+	pill_action:   Action_Id, // badge/title click, drained by the owner
+	pill_menu:     bool,      // right click on the pill, drained by the owner
+	pill_menu_pos: [2]f32,    // logical coords of right click on the pill
 }
 
 // gui_host_init overwrites h: destroy a live host first. After a failure h holds nothing.
@@ -178,7 +190,7 @@ gui_host_resize :: proc(h: ^Gui_Host_State, size: [2]f32, density: f32) {
 // input can wake it. now is the clock of gui_host_frame.
 gui_host_wait_ms :: proc(h: ^Gui_Host_State, now: time.Duration) -> i32 {
 	if !h.ready do return -1
-	if h.action_count > 0 || overview_has_work(h.overview) || gui.wants_frame(&h.ui, now) do return 0
+	if h.action_count > 0 || h.pill_action != .None || h.pill_menu || overview_has_work(h.overview) || gui.wants_frame(&h.ui, now) do return 0
 	deadline, ok := gui.next_wake(&h.ui)
 	if !ok do return -1
 	ms := (deadline - now + time.Millisecond - 1) / time.Millisecond
@@ -197,6 +209,7 @@ gui_host_frame :: proc(h: ^Gui_Host_State, now: time.Duration, water: bool) -> (
 		h.overview_shown = shown
 		gui.invalidate(&h.ui)
 	}
+	_gui_host_pill_sync(h)
 	if !gui.wants_frame(&h.ui, now) do return water
 
 	gui.frame_begin(&h.ui, h.size.x, h.size.y, now)
@@ -206,10 +219,54 @@ gui_host_frame :: proc(h: ^Gui_Host_State, now: time.Duration, water: bool) -> (
 	return h.ui.has_damage || water
 }
 
+// _gui_host_pill_sig hashes the pill's inputs so a tab, group or reveal change asks for a
+// frame even when no pointer event arrived. Zero allocations.
+@(private = "file")
+_gui_host_pill_sig :: proc(h: ^Gui_Host_State) -> u64 {
+	props, ok := identity_pill_view_props(h.layout, h.tabs, h.density, h.pill_hover)
+	if !ok do return 0
+	mix :: proc(p, v: u64) -> u64 { return (p ~ v) * 0x100000001B3 }
+	p: u64 = 0xCBF29CE484222325
+	for v in ([?]f32{props.screen_w, props.bar_h, props.offset_y, props.alpha, props.traffic_clearance, props.window_margin}) {
+		p = mix(p, u64(transmute(u32)(v)))
+	}
+	p = mix(p, u64(transmute(u32)(props.group_color)))
+	p = mix(p, (u64(1 if props.interactive else 0) << 1) | u64(1 if props.is_fullscreen else 0))
+	p = mix(p, u64(props.hovered))
+	for c in props.title do p = mix(p, u64(c))
+	for c in props.group_name do p = mix(p, u64(c))
+	return p
+}
+
+@(private = "file")
+_gui_host_pill_sync :: proc(h: ^Gui_Host_State) {
+	sig := _gui_host_pill_sig(h)
+	if sig != h.pill_sig {
+		h.pill_sig = sig
+		gui.invalidate(&h.ui)
+	}
+}
+
 // _gui_host_build is Term's gui tree.
 @(private = "file")
 _gui_host_build :: proc(h: ^Gui_Host_State) {
 	if h.overview_shown do overview_build(&h.ui, h.overview)
+	if props, ok := identity_pill_view_props(h.layout, h.tabs, h.density, h.pill_hover); ok {
+		if h.overview_shown {
+			strip := gui.Style {
+				position = .Absolute,
+				inset    = {left = gui.px(0), top = gui.px(props.offset_y)},
+				width    = gui.px(props.screen_w),
+				height   = gui.px(props.bar_h),
+			}
+			gui.node_open(&h.ui, "top_bar_strip", strip, {bg = TOP_BAR_STRIP, opacity = clamp(props.alpha, f32(0), f32(1))})
+			gui.node_close(&h.ui)
+		}
+		h.pill = gui_pill_build(&h.ui, props)
+	} else {
+		h.pill = {}
+		h.pill_hover = .None
+	}
 	if h.water_shown {
 		window := gui.Style {
 			position = .Absolute,
@@ -225,7 +282,10 @@ _gui_host_build :: proc(h: ^Gui_Host_State) {
 gui_host_frame_done :: proc(h: ^Gui_Host_State) {
 	h.blurring = false
 	// What was under the pointer may be gone.
-	if h.buttons == {} && !gui.pointer_over_ui(&h.ui, gui.mouse_pos(&h.ui)) do h.pointer_inside = false
+	if h.buttons == {} && !gui.pointer_over_ui(&h.ui, gui.mouse_pos(&h.ui)) {
+		pos := gui.mouse_pos(&h.ui)
+		if !gui_pill_contains(&h.pill, pos.x, pos.y) do h.pointer_inside = false
+	}
 
 	ROOT_NODE :: u32(0)
 	for event in gui.node_events(&h.ui, ROOT_NODE) {
@@ -339,12 +399,28 @@ gui_host_event :: proc(h: ^Gui_Host_State, ev: ^sdl3.Event, pane_holds_pointer: 
 	if !h.ready do return false
 	#partial switch ev.type {
 	case .MOUSE_MOTION:
-		return _gui_pointer_at(h, {ev.motion.x, ev.motion.y}, pane_holds_pointer)
+		pos := [2]f32{ev.motion.x, ev.motion.y}
+		return _gui_pointer_at(h, pos, pane_holds_pointer) || _pill_pointer_at(h, pos, pane_holds_pointer)
 
 	case .MOUSE_BUTTON_DOWN:
-		over := _gui_pointer_at(h, {ev.button.x, ev.button.y}, pane_holds_pointer)
+		pos := [2]f32{ev.button.x, ev.button.y}
+		pill_over := _pill_pointer_at(h, pos, pane_holds_pointer)
+		over := _gui_pointer_at(h, pos, pane_holds_pointer) || pill_over
 		if over do h.buttons += {_button_index(ev.button.button)}
-		if ev.button.button != sdl3.BUTTON_LEFT do return over
+		if ev.button.button != sdl3.BUTTON_LEFT {
+			if pill_over && ev.button.button == sdl3.BUTTON_RIGHT {
+				h.pill_menu = true
+				h.pill_menu_pos = pos
+			}
+			return over
+		}
+		if pill_over {
+			switch gui_pill_part_at(&h.pill, pos.x, pos.y) {
+			case .Group: h.pill_action = .Tab_Overview_Toggle
+			case .Title: h.pill_action = .Tab_List_Toggle
+			case .None:  // pill padding and traffic-light clearance: no left action
+			}
+		}
 		if !over {
 			if h.ui.focus == 0 do return false
 			// A press elsewhere ends the focus; the pane gets the press as well.
@@ -364,7 +440,10 @@ gui_host_event :: proc(h: ^Gui_Host_State, ev: ^sdl3.Event, pane_holds_pointer: 
 			h.left_sent = false
 		}
 		h.buttons -= {index}
-		if taken do _gui_pointer_at(h, {ev.button.x, ev.button.y}, pane_holds_pointer)
+		if taken {
+			pos := [2]f32{ev.button.x, ev.button.y}
+			_ = _gui_pointer_at(h, pos, pane_holds_pointer) || _pill_pointer_at(h, pos, pane_holds_pointer)
+		}
 		return taken
 
 	case .MOUSE_WHEEL:
@@ -456,6 +535,25 @@ gui_host_sync_text_input :: proc(h: ^Gui_Host_State, window: ^sdl3.Window) {
 		h = max(c.int(rect.h), 1),
 	}
 	_ = sdl3.SetTextInputArea(window, &area, 0)
+}
+
+@(private = "file")
+_pill_pointer_at :: proc(h: ^Gui_Host_State, pos: [2]f32, pane_holds_pointer: bool) -> bool {
+	if pane_holds_pointer {
+		if h.pill_hover != .None {
+			h.pill_hover = .None
+			gui.invalidate(&h.ui)
+		}
+		return false
+	}
+	over := gui_pill_contains(&h.pill, pos.x, pos.y)
+	part := gui_pill_part_at(&h.pill, pos.x, pos.y) if over else Gui_Pill_Part.None
+	if part != h.pill_hover {
+		h.pill_hover = part
+		gui.invalidate(&h.ui)
+	}
+	if over do h.pointer_inside = true
+	return over
 }
 
 gui_host_cursor :: proc(h: ^Gui_Host_State) -> cursor.Mouse_Cursor {
