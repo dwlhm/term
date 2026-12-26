@@ -1,7 +1,7 @@
 package term
 
 import "core:testing"
-import ui "../../../packages/ui"
+import ui "../../core/theme"
 import render_terminal "../../core/render/terminal"
 import core_terminal "../../../packages/vt"
 import cell "../../../packages/vt/cell"

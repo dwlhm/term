@@ -23,7 +23,6 @@ Allowed_Import :: struct {
 @(private = "file")
 LAYER_RULES := [?]Layer_Rule{
 	{"src/platform", "src/features", "src/platform/** must not import src/features/**", false},
-	{"packages/vt", "packages/ui", "packages/vt/** must not import packages/ui/** (core spec V3)", false},
 	{"packages", "src", "packages/** must not import src/**", false},
 	{"src/features/session_core", "src/features/session", "the session core keeps its sessions in packages/headless, not the viewer's src/features/session", true},
 }
@@ -33,9 +32,6 @@ TESTS_DIR :: "tests"
 
 @(private = "file")
 ALLOWED_IMPORTS := [?]Allowed_Import{
-	{"packages/composer/bench/main.odin", "src/core/render/atlas"},
-	{"packages/composer/cmd/chrome_renderer.odin", "src/core/render/atlas"},
-	{"packages/composer/cmd/chrome_renderer_encode.odin", "src/core/render/atlas"},
 	{"packages/state_sync/tests/input_test.odin", "src/features/session_core/tests"},
 	{"packages/state_sync/tests/sync_attach_test.odin", "src/features/session"},
 	{"packages/state_sync/tests/sync_attach_test.odin", "src/features/session_core/tests"},
@@ -198,7 +194,6 @@ HEADLESS_FORBIDDEN_DIRS := [?]string{
 	"src/platform/window",
 	"packages/composer",
 	"packages/gui",
-	"packages/ui",
 }
 
 @(private = "file")

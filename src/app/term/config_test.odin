@@ -6,7 +6,7 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:testing"
-import ui "../../../packages/ui"
+import ui "../../core/theme"
 
 @test
 test_config_parse_hex_color :: proc(t: ^testing.T) {

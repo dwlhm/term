@@ -2,7 +2,7 @@ package term
 
 import "core:testing"
 import gui "../../../packages/gui"
-import chrome_splits "../../../packages/ui/splits"
+import chrome_splits "../../../packages/splits"
 import tabs_feat "../../features/tabs"
 
 @test

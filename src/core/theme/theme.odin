@@ -1,4 +1,4 @@
-package ui
+package core_theme
 
 // Catppuccin Mocha chrome/tab design tokens and text measurement callback.
 

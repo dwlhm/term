@@ -6,8 +6,7 @@ package term
 import "core:unicode/utf8"
 import atlas "../../core/render/atlas"
 import render_terminal "../../core/render/terminal"
-import ui "../../../packages/ui"
-import comp "../../../packages/ui/components"
+import ui "../../core/theme"
 import client_feat "../../features/session_client"
 import vt_palette "../../../packages/vt/palette"
 
@@ -25,7 +24,7 @@ TRAFFIC_LIGHTS_END_X: f32 : 79.0 // right edge of the green button, macOS 26 sty
 DEFAULT_CELL_WIDTH:   f32 : 9.5
 DEFAULT_CELL_HEIGHT:  f32 : 21.5
 
-// 3-Tier Chrome UI Typography Scale (single source in packages/ui/theme.odin)
+// 3-Tier Chrome UI Typography Scale (single source in src/core/theme/theme.odin)
 FONT_CHROME_TITLE:    f32 : ui.FONT_CHROME_TITLE
 FONT_CHROME_BODY:     f32 : ui.FONT_CHROME_BODY
 FONT_CHROME_META:     f32 : ui.FONT_CHROME_META
@@ -78,7 +77,7 @@ theme_apply :: proc(theme: ui.Terminal_Theme, clients: ^client_feat.Client_Set =
 }
 
 // theme_palette: the chrome's theme as the engine's palette, the one place the
-// two meet (packages/ui may import only base: and core:).
+// two meet (src/core/theme may import only base: and core:).
 theme_palette :: proc(theme: ui.Terminal_Theme) -> vt_palette.Palette {
 	return {foreground = theme.foreground, background = theme.background, cursor = theme.cursor, palette = theme.palette}
 }
@@ -110,16 +109,6 @@ chrome_text_width :: proc(m: Visual_Metrics, text: string, text_h: f32) -> f32 {
 		total += _chrome_glyph_advance(m, ch, text_h)
 	}
 	return total
-}
-
-@(private = "file")
-_chrome_text_measure_proc :: proc(ctx: rawptr, text: string, height: f32) -> f32 {
-	if ctx == nil do return f32(len(text)) * height * 0.52
-	return chrome_text_width((^Visual_Metrics)(ctx)^, text, height)
-}
-
-metrics_text_measure :: proc(m: ^Visual_Metrics) -> comp.Text_Measure {
-	return comp.Text_Measure{ctx = m, width = _chrome_text_measure_proc}
 }
 
 // chrome_text_byte_index_at_x returns byte offset in text nearest to target_x,

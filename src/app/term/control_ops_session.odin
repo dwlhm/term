@@ -17,7 +17,6 @@ import ctrl_feat "../../features/control"
 import client_feat "../../features/session_client"
 import mux_feat "../../features/multiplexer"
 import tabs_feat "../../features/tabs"
-import chrome_render "../../../packages/composer/cmd"
 
 // control_tab_ref: the index of the tab ref names: an id first, else a title
 // (a title of digits too); false (error written) when none or more than one
@@ -126,7 +125,7 @@ control_focus_pane :: proc(app: ^Term_App, tab_idx: int, pane_id: u32) {
 	app.tabs_mgr.entries[tab_idx].active_pane_id = pane_id
 	app.last_title_sync = {}
 	app_sync_layout_and_winsize(app, true)
-	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+	app_mark_chrome_dirty(app)
 	app_show_window(app)
 }
 

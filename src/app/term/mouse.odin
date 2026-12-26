@@ -5,7 +5,7 @@ package term
 // Uses features/interaction/selection for coordinate storage & auto-select algorithms.
 
 import "vendor:sdl3"
-import chrome_splits "../../../packages/ui/splits"
+import chrome_splits "../../../packages/splits"
 import feat_inter "../../features/interaction"
 import sess_feat "../../features/session"
 import terminal_grid "../../../packages/vt/grid"

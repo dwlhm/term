@@ -52,9 +52,8 @@ Term_App :: struct {
 	text_atlas:        plat_font.Text_Atlas,
 	current_font_size: f32,
 	term_view:         Terminal_View,
-	chrome_view:   Chrome_View,
-	gui:           Gui_Host_State, // drawn on top of chrome_view, in the same layer
-	composer:      Composer_View,
+	gui:               Gui_Host_State, // renders CHROME_LAYER_ID via packages/gui + composer/cmd
+	composer:          Composer_View,
 	mouse:         Mouse_State,
 	cursor:        Cursor_State,
 	clipboard:     Clipboard_Bridge,
@@ -177,7 +176,6 @@ app_apply_custom_font :: proc(app: ^Term_App, font_path: string, size: f32) -> b
 	app.layout.metrics.ui_cell_w = app.text_atlas.ui_cell_w
 	app.layout.metrics.ui_cell_h = app.text_atlas.ui_cell_h
 	app.layout.metrics.ui_atlas = &app.text_atlas.ui_glyph_atlas.atlas
-	chrome_view_set_atlas(&app.chrome_view, app.text_atlas.ui_glyph_view, app.text_atlas.ui_cell_w, app.text_atlas.ui_cell_h, &app.text_atlas.ui_glyph_atlas.atlas.slots)
 
 	for &pane in app.mux.panes {
 		if pane.kind == .Terminal && pane.session != nil {
@@ -248,8 +246,6 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	plat_font.text_atlas_set_wakeup(&app.text_atlas, app, app_wakeup_callback)
 
 	if !terminal_view_init(&app.term_view, app.device, app.queue, app.format, app.text_atlas.glyph_view, app.text_atlas.emoji_view) do return false
-	if !chrome_view_init(&app.chrome_view, app.device, app.queue, app.format, u32(app.layout.screen_w), u32(app.layout.screen_h)) do return false
-	chrome_view_set_atlas(&app.chrome_view, app.text_atlas.ui_glyph_view, app.text_atlas.ui_cell_w, app.text_atlas.ui_cell_h, &app.text_atlas.ui_glyph_atlas.atlas.slots)
 	gui_size, gui_density := app_gui_window(app)
 	if !gui_host_init(&app.gui, app.device, app.queue, app.format, gui_size, gui_density) do return false
 	if !composer_view_init(&app.composer, app.device, app.queue, app.format, app.layout.screen_w, app.layout.screen_h) do return false
@@ -360,7 +356,6 @@ app_destroy :: proc(app: ^Term_App) {
 	overview_destroy(&app.overview)
 	search_destroy(&app.search)
 	command_center_destroy(&app.cmd_center)
-	chrome_view_destroy(&app.chrome_view)
 	terminal_view_destroy(&app.term_view)
 	plat_font.text_atlas_destroy(&app.text_atlas)
 
@@ -403,7 +398,6 @@ app_apply_font_size :: proc(app: ^Term_App, new_size: f32) {
 	app.layout.metrics.ui_atlas = &app.text_atlas.ui_glyph_atlas.atlas
 	app.mouse.cell_w = app.text_atlas.cell_w
 	app.mouse.cell_h = app.text_atlas.cell_h
-	chrome_view_set_atlas(&app.chrome_view, app.text_atlas.ui_glyph_view, app.text_atlas.ui_cell_w, app.text_atlas.ui_cell_h, &app.text_atlas.ui_glyph_atlas.atlas.slots)
 
 	for &pane in app.mux.panes {
 		if pane.kind == .Terminal && pane.session != nil {

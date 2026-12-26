@@ -2,7 +2,7 @@ package feature_tabs
 
 import "base:runtime"
 import "core:fmt"
-import chrome_splits "../../../packages/ui/splits"
+import chrome_splits "../../../packages/splits"
 
 TAB_TITLE_FALLBACK :: "Shell"
 TAB_TITLE_MAX :: 127 // bytes; a longer title is cut

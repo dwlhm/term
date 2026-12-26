@@ -50,7 +50,7 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all headless termd termctl term-bridge termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-gui-examples run-text-field-demo test-keymap test-keymap-mutants test-keymap-examples test-composer test-render-damage test-render-snapshot test-gpu check esctest clean help bench bench-quick bench-gui bench-chrome bench-keymap bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge formal-session laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-kill-exited check-termctl-laws check-bridge-stream check-termbridge-link check-termbridge-docker check-term-window check-termd-owner-only linux-check e2e-keymap-linux test-text-core-linux test-decimal
+.PHONY: all headless termd termctl term-bridge termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-splits test-gui test-gui-examples run-text-field-demo test-keymap test-keymap-mutants test-keymap-examples test-composer test-render-damage test-render-snapshot test-gpu check esctest clean help bench bench-quick bench-gui bench-chrome bench-keymap bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge formal-session laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-kill-exited check-termctl-laws check-bridge-stream check-termbridge-link check-termbridge-docker check-term-window check-termd-owner-only linux-check e2e-keymap-linux test-text-core-linux test-decimal
 
 all: term harness-features harness-render-terminal harness-composer
 
@@ -236,7 +236,7 @@ bench-session:
 bench-throughput: term
 	python3 -I scripts/stress/throughput.py -t $(OUT_DIR)/term $(ARGS)
 
-test: test-version test-conformance test-termbridge test-decimal test-layers test-app test-cli test-headless-elements test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth test-tabs test-multiplexer test-interaction test-ui test-gui test-keymap test-text test-composer test-render-damage test-render-snapshot test-gpu test-features test-e2e
+test: test-version test-conformance test-termbridge test-decimal test-layers test-app test-cli test-headless-elements test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth test-tabs test-multiplexer test-interaction test-splits test-gui test-keymap test-text test-composer test-render-damage test-render-snapshot test-gpu test-features test-e2e
 
 # term-contrib (programs and clients built only on Term's public surface,
 # https://github.com/dwlhm/term-contrib) runs its tests against this build, so
@@ -402,11 +402,8 @@ demo:
 	$(ODIN) build src/cmd/demo_session -out:$(OUT_DIR)/demo_session $(DEBUG_FLAGS) $(COMMON_FLAGS)
 	./$(OUT_DIR)/demo_session
 
-test-ui:
-	$(ODIN) test packages/ui/tests $(CHECK_FLAGS) $(TEST_FLAGS)
-	$(ODIN) test packages/ui/draw_list $(CHECK_FLAGS) $(TEST_FLAGS)
-	$(ODIN) test packages/ui/splits $(CHECK_FLAGS) $(TEST_FLAGS)
-	$(ODIN) test packages/ui/components/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+test-splits:
+	$(ODIN) test packages/splits $(CHECK_FLAGS) $(TEST_FLAGS)
 
 # packages/gui: layout conformance (Taffy flex fixtures), core and widgets.
 test-gui:
@@ -674,10 +671,8 @@ check: $(LUA_LIB)
 	$(ODIN) check src/features/tabs $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/multiplexer $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/interaction $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check packages/ui $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check packages/ui/draw_list $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check packages/ui/splits $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check packages/ui/components $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/splits $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check src/core/theme $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/gui $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/gui/widgets $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/gui/bench $(CHECK_FLAGS)
@@ -715,9 +710,6 @@ check: $(LUA_LIB)
 	$(ODIN) check packages/composer/cmd/shadow $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/cmd/image $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/cmd/sprite $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check packages/composer/cmd/surface $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check packages/composer/cmd/batch $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check packages/composer/cmd/sdf $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/app/term $(CHECK_FLAGS)
 
 clean:

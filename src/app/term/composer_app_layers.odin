@@ -7,7 +7,7 @@ import composer "../../../packages/composer"
 import layer "../../../packages/composer/layer"
 import pipeline "../../../packages/composer/pipeline"
 import scheduler "../../../packages/composer/scheduler"
-import chrome_splits "../../../packages/ui/splits"
+import chrome_splits "../../../packages/splits"
 import core_terminal "../../../packages/vt"
 import mux_feat "../../features/multiplexer"
 

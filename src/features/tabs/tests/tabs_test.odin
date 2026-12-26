@@ -2,7 +2,7 @@ package feature_tabs_tests
 
 import "core:testing"
 import feature ".."
-import chrome_splits "../../../../packages/ui/splits"
+import chrome_splits "../../../../packages/splits"
 
 @test
 test_tabs_lifecycle :: proc(t: ^testing.T) {

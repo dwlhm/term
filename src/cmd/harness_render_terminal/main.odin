@@ -78,7 +78,7 @@ import contract "../../../packages/composer/backend"
 import wgpu_backend "../../../packages/composer/backend/wgpu"
 import composer "../../../packages/composer"
 import pipeline "../../../packages/composer/pipeline"
-import ui "../../../packages/ui"
+import ui "../../core/theme"
 import atlas "../../core/render/atlas"
 import terminal "../../core/render/terminal"
 import terminal_instance "../../core/render/terminal/instance"
@@ -1243,7 +1243,6 @@ _run_truth_fuzzer_and_negative_tests :: proc(h: ^Harness_State) -> bool {
 	if !_run_blend_pixels(h) do return false
 	if !_run_g2_pipelines_pixels(h) do return false
 	if !_run_snapshot_pixels(h) do return false
-	if !_run_chrome_pixels(h) do return false
 
 	// Neg-1: ±1 column dilation disabled
 	fmt.println("  [Negative 1] ±1 column dilation disabled:")

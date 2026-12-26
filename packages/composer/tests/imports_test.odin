@@ -1,10 +1,9 @@
 package composer_tests
 
 // Boundary guard verifying packages/composer (and all its subpackages) only
-// imports base:, core:, internal packages/composer/* subpackages, packages/ui/*,
-// and src/core/render/atlas (src/tests/layer_boundary_test.odin names the files that may).
-// NEVER src/app/, src/features/, packages/vt/, or vendor:*, except vendor:wgpu and
-// vendor:sdl3 in backend/wgpu.
+// imports base:, core:, internal packages/composer/* subpackages, packages/gui/*,
+// and packages/text/core/*. NEVER src/*, packages/vt/, or vendor:*, except
+// vendor:wgpu and vendor:sdl3 in backend/wgpu.
 
 import "core:fmt"
 import "core:os"
@@ -36,24 +35,16 @@ _is_allowed_import :: proc(dir, path, repo_root: string) -> bool {
 	resolved, _ := filepath.clean(joined, context.temp_allocator)
 
 	composer_root, _ := filepath.clean(fmt.tprintf("%s/packages/composer", repo_root), context.temp_allocator)
-	ui_root, _ := filepath.clean(fmt.tprintf("%s/packages/ui", repo_root), context.temp_allocator)
 	gui_root, _ := filepath.clean(fmt.tprintf("%s/packages/gui", repo_root), context.temp_allocator)
 	text_core_root, _ := filepath.clean(fmt.tprintf("%s/packages/text/core", repo_root), context.temp_allocator)
-	atlas_path, _ := filepath.clean(fmt.tprintf("%s/src/core/render/atlas", repo_root), context.temp_allocator)
 
 	if resolved == composer_root || strings.has_prefix(resolved, fmt.tprintf("%s/", composer_root)) {
-		return true
-	}
-	if resolved == ui_root || strings.has_prefix(resolved, fmt.tprintf("%s/", ui_root)) {
 		return true
 	}
 	if resolved == gui_root || strings.has_prefix(resolved, fmt.tprintf("%s/", gui_root)) {
 		return true
 	}
-	if resolved == text_core_root || strings.has_prefix(resolved, fmt.tprintf("%s/", text_core_root)) {
-		return true
-	}
-	return resolved == atlas_path
+	return resolved == text_core_root || strings.has_prefix(resolved, fmt.tprintf("%s/", text_core_root))
 }
 
 @(private = "file")
@@ -106,9 +97,6 @@ test_composer_package_import_boundaries :: proc(t: ^testing.T) {
 		"/cmd/shadow",
 		"/cmd/image",
 		"/cmd/sprite",
-		"/cmd/batch",
-		"/cmd/sdf",
-		"/cmd/surface",
 		"/bench",
 	}
 

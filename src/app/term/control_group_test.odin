@@ -7,8 +7,6 @@ import "core:fmt"
 import "core:strings"
 import "core:testing"
 
-import ui "../../../packages/ui"
-import comp "../../../packages/ui/components"
 import mux_feat "../../features/multiplexer"
 import rt "../../features/session_runtime"
 import sess_feat "../../features/session"

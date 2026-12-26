@@ -4,7 +4,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:strings"
 import "core:sys/posix"
-import ui "../../../packages/ui"
+import ui "../../core/theme"
 
 fnv1a_32 :: proc "contextless" (s: string) -> u32 {
 	h: u32 = 2166136261

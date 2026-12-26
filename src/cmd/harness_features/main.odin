@@ -14,11 +14,7 @@ import plat_win "../../platform/window"
 import contract "../../../packages/composer/backend"
 import wgpu_backend "../../../packages/composer/backend/wgpu"
 import pipeline "../../../packages/composer/pipeline"
-import chrome_render "../../../packages/composer/cmd"
-import ui "../../../packages/ui"
-import comp "../../../packages/ui/components"
-import chrome_dl "../../../packages/ui/draw_list"
-import chrome_splits "../../../packages/ui/splits"
+import chrome_splits "../../../packages/splits"
 import tabs_feat "../../features/tabs"
 import mux_feat "../../features/multiplexer"
 import inter_feat "../../features/interaction"
@@ -39,10 +35,6 @@ Harness_State :: struct {
 	composer_pipe: pipeline.Composer_Pipeline,
 	screen_w:      f32,
 	screen_h:      f32,
-
-	// Render Pillars
-	chrome_rend:   chrome_render.Chrome_Renderer,
-	draw_list:     chrome_dl.Ui_Draw_List,
 
 	// Feature Layer
 	tabs_mgr:      tabs_feat.Tabs_Manager,
@@ -233,14 +225,7 @@ main :: proc() {
 	// Split root tree horizontally (left/right) with ratio 0.55
 	chrome_splits.split_node_split(state.tabs_mgr.entries[0].split_tree, .Horizontal, 0.55, state.pane_second)
 
-	// 4. Initialize Renderers
-	chrome_render.chrome_renderer_init(&state.chrome_rend, state.device, state.queue, u32(screen_w), u32(screen_h), state.format)
-	defer chrome_render.chrome_renderer_destroy(&state.chrome_rend)
-
-	chrome_dl.ui_draw_list_init(&state.draw_list)
-	defer chrome_dl.ui_draw_list_destroy(&state.draw_list)
-
-	// 5. Initialize Composer Pipeline
+	// 4. Initialize Composer Pipeline
 	pipeline.composer_pipeline_init(&state.composer_pipe, state.device, state.queue, state.format, screen_w, screen_h)
 	defer pipeline.composer_pipeline_destroy(&state.composer_pipe)
 
@@ -305,28 +290,6 @@ main :: proc() {
 		_, active_tab := tabs_feat.tabs_manager_get_active(&state.tabs_mgr)
 		if active_tab != nil && active_tab.split_tree != nil {
 			mux_feat.multiplexer_sync_split_rects(&state.mux, active_tab.split_tree)
-		}
-
-		// Draw Chrome UI
-		chrome_dl.ui_draw_list_clear(&state.draw_list)
-		scene: ui.Ui_Scene
-		ui.ui_scene_reset(&scene, state.screen_w, state.screen_h)
-		if active_tab != nil {
-			props := comp.Identity_Pill_Props{
-				screen_w      = state.screen_w,
-				bar_h         = CHROME_BAR_HEIGHT,
-				alpha         = 1.0,
-				scale         = 1.0,
-				interactive   = true,
-				is_fullscreen = true, // a standard title bar: no traffic lights inside the content to make room for
-				window_margin = 8,
-				title         = string(active_tab.title_buf[:active_tab.title_len]),
-			}
-			resolved := comp.identity_pill_resolve(&scene, props)
-			comp.identity_pill_emit(&state.draw_list, &resolved, props)
-		}
-		if active_tab != nil && active_tab.split_tree != nil {
-			chrome_splits.split_tree_emit_dividers(active_tab.split_tree, &state.draw_list)
 		}
 
 		time.sleep(8 * time.Millisecond) // ~120 FPS pace

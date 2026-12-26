@@ -10,7 +10,7 @@ import "core:strings"
 
 import keymap "../../../packages/keymap"
 import plat_win "../../platform/window"
-import chrome_splits "../../../packages/ui/splits"
+import chrome_splits "../../../packages/splits"
 import tabs_feat "../../features/tabs"
 import mux_feat "../../features/multiplexer"
 import ss "../../../packages/state_sync"
@@ -18,7 +18,6 @@ import sess_feat "../../features/session"
 import terminal_grid "../../../packages/vt/grid"
 import damage "../../../packages/vt/damage"
 import core_terminal "../../../packages/vt"
-import chrome_render "../../../packages/composer/cmd"
 import telemetry "../../features/telemetry"
 import hl "../../../packages/headless"
 
@@ -119,7 +118,7 @@ app_select_tab :: proc(app: ^Term_App, idx: int) {
 		}
 	}
 
-	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+	app_mark_chrome_dirty(app)
 	app.layout.top_bar_reveal_timer = 2.0
 }
 
@@ -170,7 +169,7 @@ app_close_tab :: proc(app: ^Term_App, tab_idx: int) {
 		}
 	}
 
-	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+	app_mark_chrome_dirty(app)
 	app.layout.top_bar_reveal_timer = 2.0
 }
 
@@ -234,7 +233,7 @@ app_close_pane :: proc(app: ^Term_App, pane_id: u32) {
 			}
 		}
 	}
-	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+	app_mark_chrome_dirty(app)
 }
 
 // app_reap_dead_sessions checks all terminal panes for terminated child shells
@@ -501,7 +500,7 @@ app_execute_action :: proc(app: ^Term_App, act: Action_Id) {
 					}
 				}
 			}
-			chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+			app_mark_chrome_dirty(app)
 		}
 
 	case .Clipboard_Copy:

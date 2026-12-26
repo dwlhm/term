@@ -7,7 +7,7 @@ package feature_multiplexer
 // Manages Terminal PTY panes.
 
 import "base:runtime"
-import chrome_splits "../../../packages/ui/splits"
+import chrome_splits "../../../packages/splits"
 import session "../session"
 
 Pane_Kind :: enum {

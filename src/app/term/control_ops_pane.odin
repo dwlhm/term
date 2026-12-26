@@ -14,8 +14,7 @@ import client_feat "../../features/session_client"
 import mux_feat "../../features/multiplexer"
 import tabs_feat "../../features/tabs"
 import damage "../../../packages/vt/damage"
-import chrome_splits "../../../packages/ui/splits"
-import chrome_render "../../../packages/composer/cmd"
+import chrome_splits "../../../packages/splits"
 import hl "../../../packages/headless"
 
 @(private = "file")
@@ -45,7 +44,7 @@ control_op_pane_split :: proc(app: ^Term_App, tab_idx: int, target_pane: u32, di
 	app.last_title_sync = {}
 	app_sync_layout_and_winsize(app, true)
 	if sess != nil do damage.damage_mark_all(&sess.term.damage)
-	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+	app_mark_chrome_dirty(app)
 	app_show_window(app)
 	ctrl_feat.control_write_ok(b)
 	fmt.sbprintf(b, "%d\n", tab.id)
@@ -69,7 +68,7 @@ control_op_pane_swap :: proc(app: ^Term_App, a, b: u32, sb: ^strings.Builder) ->
 	leaf_a.pane_id = b
 	leaf_b.pane_id = a
 	app_sync_layout_and_winsize(app, true)
-	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+	app_mark_chrome_dirty(app)
 	ctrl_feat.control_write_ok(sb)
 	return true
 }

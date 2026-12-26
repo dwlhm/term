@@ -556,6 +556,11 @@ gui_host_frame_done :: proc(h: ^Gui_Host_State) {
 	for message in gui.errors_take(&h.ui) do fmt.eprintfln("term: %s", message)
 }
 
+// app_mark_chrome_dirty invalidates Term's gui layer so the next frame rebuilds it.
+app_mark_chrome_dirty :: proc(app: ^Term_App) {
+	if app != nil && app.gui.ready do gui.invalidate(&app.gui.ui)
+}
+
 // gui_host_encode draws the last frame into view, a layer of layer_size physical pixels with
 // the window at its top left. False when nothing was drawn. Call it at most once per submit.
 gui_host_encode :: proc(
@@ -568,7 +573,7 @@ gui_host_encode :: proc(
 ) -> bool {
 	if !h.ready do return false
 	cmds := gui.commands(&h.ui)
-	if len(cmds) == 0 do return false
+	if len(cmds) == 0 && load_op != .Clear do return false
 
 	err := cmd.gui_renderer_set_target(h.renderer, layer_size, h.density)
 	if err == .None do err = _gui_water_upload(h, cmds, layer_size, splashes)

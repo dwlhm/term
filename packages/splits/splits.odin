@@ -4,7 +4,6 @@ package splits
 // Part of core_chrome: Tier 1 Autonomous Core Primitives. Invariant: ZERO GPU Dependencies.
 
 import "core:math"
-import "../draw_list"
 
 Split_Kind :: enum { Leaf, Horizontal, Vertical }
 Split_Drop_Zone :: enum u8 { None, Left, Right, Top, Bottom }
@@ -199,29 +198,6 @@ split_tree_layout :: proc(node: ^Split_Node, target_rect: [4]f32) {
 		if node.left != nil do split_tree_layout(node.left, {x, y, w, split_h})
 		if node.right != nil do split_tree_layout(node.right, {x, y + split_h, w, h - split_h})
 	}
-}
-
-split_tree_emit_dividers :: proc(
-	node: ^Split_Node,
-	dl: ^draw_list.Ui_Draw_List,
-	divider_thickness: f32 = 1.0,
-	color: [4]f32 = {0.25, 0.26, 0.28, 1.0},
-) {
-	if node == nil || dl == nil || node.kind == .Leaf do return
-
-	x, y, w, h := node.rect[0], node.rect[1], node.rect[2], node.rect[3]
-	ratio := split_effective_ratio(node)
-
-	if node.kind == .Horizontal {
-		split_x := x + w * ratio - divider_thickness * 0.5
-		draw_list.ui_draw_rect(dl, {split_x, y, divider_thickness, h}, color)
-	} else if node.kind == .Vertical {
-		split_y := y + h * ratio - divider_thickness * 0.5
-		draw_list.ui_draw_rect(dl, {x, split_y, w, divider_thickness}, color)
-	}
-
-	if node.left != nil do split_tree_emit_dividers(node.left, dl, divider_thickness, color)
-	if node.right != nil do split_tree_emit_dividers(node.right, dl, divider_thickness, color)
 }
 
 // split_layout_uniform_gaps distributes target_rect recursively ensuring

@@ -3,7 +3,7 @@ package render_terminal
 // Terminal Palette, Direct Color, Selection & Hyperlink Highlight Resolution.
 
 import "core:math"
-import ui "../../../../packages/ui"
+import ui "../../theme"
 import core_terminal "../../../../packages/vt"
 import cell "../../../../packages/vt/cell"
 import extension "../../../../packages/vt/extension"

@@ -4,8 +4,7 @@ package term
 // Part of Tier 3 Application Shell (src/app/term/*).
 // Invariant: Window Outer Margin == Inner Pane Gap == WINDOW_MARGIN.
 
-import comp "../../../packages/ui/components"
-import splits "../../../packages/ui/splits"
+import splits "../../../packages/splits"
 
 Layout_State :: struct {
 	screen_w:             f32,
@@ -13,7 +12,7 @@ Layout_State :: struct {
 	mouse_y:              f32,
 	is_fullscreen:        bool,
 	top_bar_hovered:      bool,
-	pill_hover:           comp.Identity_Pill_Part, // the identity pill part under the mouse
+	pill_hover:           Gui_Pill_Part, // the identity pill part under the mouse
 	top_bar_force:        bool,
 	top_bar_reveal_timer: f32, // Seconds to keep the top bar visible after an action in fullscreen
 	top_bar_anim_t:       f32, // 0.0 (hidden) .. 1.0 (fully visible)

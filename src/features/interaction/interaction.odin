@@ -1,7 +1,6 @@
 package feature_interaction
 
-import ui "../../../packages/ui"
-import chrome_splits "../../../packages/ui/splits"
+import chrome_splits "../../../packages/splits"
 import ss "../../../packages/state_sync"
 import multiplexer "../multiplexer"
 import session "../session"
@@ -74,22 +73,18 @@ interaction_on_mouse_down :: proc(
 	_, active_tab := tabs.tabs_manager_get_active(tm)
 	split_root: ^chrome_splits.Split_Node = active_tab.split_tree if active_tab != nil else nil
 
-	scene: ui.Ui_Scene
-	dividers := _build_hit_scene(&scene, split_root)
-	hit, ok := ui.ui_scene_hit_test(&scene, pos.x, pos.y)
-	if !ok do return {kind = .None}
-
-	#partial switch hit.kind {
+	hit := _hit_test_splits(split_root, pos.x, pos.y)
+	switch hit.kind {
+	case .None:
+		return {kind = .None}
 	case .Split_Divider:
-		if hit.index >= 0 && hit.index < dividers.count {
-			s.mode = .Dragging_Divider
-			s.dragged_node = dividers.nodes[hit.index]
-		}
+		s.mode = .Dragging_Divider
+		s.dragged_node = hit.divider
 		return {kind = .None}
 	case .Pane_Content:
-		multiplexer.multiplexer_focus_pane(mux, hit.id)
-		_begin_pane_selection(s, multiplexer.multiplexer_get_pane(mux, hit.id), hit.id, pos, clicks)
-		return {kind = .Pane_Focused, pane_id = hit.id}
+		multiplexer.multiplexer_focus_pane(mux, hit.pane_id)
+		_begin_pane_selection(s, multiplexer.multiplexer_get_pane(mux, hit.pane_id), hit.pane_id, pos, clicks)
+		return {kind = .Pane_Focused, pane_id = hit.pane_id}
 	}
 	return {kind = .None}
 }

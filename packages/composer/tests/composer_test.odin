@@ -9,7 +9,6 @@ import "core:testing"
 import composer "../"
 import layer "../layer"
 import pipeline "../pipeline"
-import surface "../cmd/surface"
 import contract "../backend"
 
 @(private = "file")
@@ -287,90 +286,4 @@ test_composer_quantize_layer_cap :: proc(t: ^testing.T) {
 	testing.expect_value(t, composer.composer_quantize_layer_cap(1536, 900), u32(1536))
 	// Crossing bucket boundary grows to next 256px multiple
 	testing.expect_value(t, composer.composer_quantize_layer_cap(1536, 1537), u32(1792))
-}
-
-@test
-test_surface_lazy_texture_init :: proc(t: ^testing.T) {
-	_init_mock_driver()
-	s: surface.Chrome_Surface
-
-	// init records dims/format and marks dirty, but allocates NO texture/view.
-	ok := surface.chrome_surface_init(&s, _MOCK_DEVICE, 2560, 1600, .BGRA8_Unorm)
-	testing.expect(t, ok, "init must succeed")
-	testing.expect(t, rawptr(s.texture) == nil, "init must not create a texture")
-	testing.expect(t, rawptr(s.view) == nil, "init must not create a view")
-	testing.expect_value(t, _create_tex_calls, 0)
-	testing.expect_value(t, _create_view_calls, 0)
-	testing.expect_value(t, s.width, u32(2560))
-	testing.expect_value(t, s.height, u32(1600))
-	testing.expect(t, surface.chrome_surface_is_dirty(&s), "surface must be dirty after init")
-
-	surface.chrome_surface_destroy(&s)
-}
-
-@test
-test_surface_ensure_texture_once :: proc(t: ^testing.T) {
-	_init_mock_driver()
-	s: surface.Chrome_Surface
-
-	testing.expect(t, surface.chrome_surface_init(&s, _MOCK_DEVICE, 1280, 800, .BGRA8_Unorm), "init must succeed")
-
-	// First ensure creates exactly one texture + view.
-	testing.expect(t, surface.chrome_surface_ensure_texture(&s, _MOCK_DEVICE), "ensure must succeed")
-	testing.expect(t, rawptr(s.texture) != nil, "ensure must create a texture")
-	testing.expect(t, rawptr(s.view) != nil, "ensure must create a view")
-	testing.expect_value(t, _create_tex_calls, 1)
-	testing.expect_value(t, _create_view_calls, 1)
-
-	// Second ensure is a no-op: no new texture/view.
-	testing.expect(t, surface.chrome_surface_ensure_texture(&s, _MOCK_DEVICE), "second ensure must succeed")
-	testing.expect_value(t, _create_tex_calls, 1)
-	testing.expect_value(t, _create_view_calls, 1)
-
-	surface.chrome_surface_destroy(&s)
-}
-
-@test
-test_surface_resize_lazy_recreate :: proc(t: ^testing.T) {
-	_init_mock_driver()
-	s: surface.Chrome_Surface
-
-	testing.expect(t, surface.chrome_surface_init(&s, _MOCK_DEVICE, 2560, 1600, .BGRA8_Unorm), "init must succeed")
-	testing.expect(t, surface.chrome_surface_ensure_texture(&s, _MOCK_DEVICE), "ensure must succeed")
-	testing.expect_value(t, _create_tex_calls, 1)
-
-	// Resize destroys the existing texture and stays lazy + dirty.
-	testing.expect(t, surface.chrome_surface_resize(&s, _MOCK_DEVICE, 1280, 800, .BGRA8_Unorm), "resize must succeed")
-	testing.expect(t, rawptr(s.texture) == nil, "resize must destroy the texture (lazy)")
-	testing.expect(t, rawptr(s.view) == nil, "resize must destroy the view (lazy)")
-	testing.expect_value(t, _destroy_tex_calls, 1)
-	testing.expect_value(t, _destroy_view_calls, 1)
-	testing.expect_value(t, s.width, u32(1280))
-	testing.expect_value(t, s.height, u32(800))
-	testing.expect(t, surface.chrome_surface_is_dirty(&s), "surface must stay dirty after resize")
-
-	// Next ensure recreates at the new size (second texture creation).
-	testing.expect(t, surface.chrome_surface_ensure_texture(&s, _MOCK_DEVICE), "ensure after resize must succeed")
-	testing.expect(t, rawptr(s.texture) != nil, "ensure after resize must recreate the texture")
-	testing.expect_value(t, _create_tex_calls, 2)
-
-	surface.chrome_surface_destroy(&s)
-}
-
-@test
-test_surface_resize_same_dims_noop :: proc(t: ^testing.T) {
-	_init_mock_driver()
-	s: surface.Chrome_Surface
-
-	testing.expect(t, surface.chrome_surface_init(&s, _MOCK_DEVICE, 100, 100, .BGRA8_Unorm), "init must succeed")
-	testing.expect(t, surface.chrome_surface_ensure_texture(&s, _MOCK_DEVICE), "ensure must succeed")
-	testing.expect_value(t, _create_tex_calls, 1)
-
-	// Unchanged dims are a no-op even with a live texture: no destroy, no recreate.
-	testing.expect(t, surface.chrome_surface_resize(&s, _MOCK_DEVICE, 100, 100, .BGRA8_Unorm), "same-dims resize must succeed")
-	testing.expect(t, rawptr(s.texture) != nil, "same-dims resize must keep the texture")
-	testing.expect_value(t, _create_tex_calls, 1)
-	testing.expect_value(t, _destroy_tex_calls, 0)
-
-	surface.chrome_surface_destroy(&s)
 }

@@ -11,7 +11,6 @@ import "core:strings"
 import ctrl_feat "../../features/control"
 import tabs_feat "../../features/tabs"
 import mux_feat "../../features/multiplexer"
-import chrome_render "../../../packages/composer/cmd"
 import hl "../../../packages/headless"
 
 @(private = "file")
@@ -128,7 +127,7 @@ control_op_group_new :: proc(app: ^Term_App, name: string, view_id: u32, b: ^str
 		ctrl_feat.control_write_err(b, .Bad_Request, "group name must be 1-63 bytes")
 		return false
 	}
-	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+	app_mark_chrome_dirty(app)
 	ctrl_feat.control_write_ok(b)
 	fmt.sbprintf(b, "%d\n", gid)
 	return true
@@ -171,7 +170,7 @@ control_op_group_rename :: proc(app: ^Term_App, gid: u32, gname: string, new_nam
 		ctrl_feat.control_write_err(b, .Bad_Request, "group name must be 1-63 bytes")
 		return false
 	}
-	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+	app_mark_chrome_dirty(app)
 	ctrl_feat.control_write_ok(b)
 	return true
 }
@@ -197,7 +196,7 @@ control_op_group_close :: proc(app: ^Term_App, gid: u32, gname: string, b: ^stri
 	}
 	_ = tabs_feat.tabs_manager_remove_group(&app.tabs_mgr, target)
 	tabs_feat.tabs_manager_reorder_group_adjacent(&app.tabs_mgr)
-	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+	app_mark_chrome_dirty(app)
 	ctrl_feat.control_write_ok(b)
 	return true
 }
@@ -233,7 +232,7 @@ app_move_tab_to_group :: proc(app: ^Term_App, tab_id: u32, gid: u32) -> bool {
 	if !tabs_feat.tabs_manager_assign_tab_group(&app.tabs_mgr, tab_id, gid, true) do return false
 	tabs_feat.tabs_manager_cleanup_empty_auto_groups(&app.tabs_mgr)
 	tabs_feat.tabs_manager_reorder_group_adjacent(&app.tabs_mgr)
-	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+	app_mark_chrome_dirty(app)
 	return true
 }
 

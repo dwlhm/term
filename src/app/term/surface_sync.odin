@@ -3,7 +3,7 @@ package term
 // Multi-Surface (OSC 8400) Native Split_Node & Pane_Entry Synchronizer.
 // Part of Tier 3 Application Shell (src/app/term/*).
 
-import chrome_splits "../../../packages/ui/splits"
+import chrome_splits "../../../packages/splits"
 import core_terminal "../../../packages/vt"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"

@@ -5,8 +5,7 @@ package term
 // running in the background), attach = show a background session again.
 
 import "core:fmt"
-import chrome_render "../../../packages/composer/cmd"
-import chrome_splits "../../../packages/ui/splits"
+import chrome_splits "../../../packages/splits"
 import damage "../../../packages/vt/damage"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
@@ -57,7 +56,7 @@ app_sessions_poll :: proc(app: ^Term_App) -> (dirty: bool) {
 	if peer_link_changed do _ = app_sync_tab_titles(app) // "box (lost):" marks follow at once
 	if dirty {
 		app.layout.top_bar_reveal_timer = 2.0
-		chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+		app_mark_chrome_dirty(app)
 	}
 	return
 }
@@ -84,7 +83,7 @@ _apply_row :: proc(app: ^Term_App, row: proto.Session_Row, peer: string) -> bool
 		if peer == "" do app_quit_note_row(app, row) // a peer's session is never ended from here
 		controlled = sess_feat.session_set_controller(shown, row.controller, row.controller_pass)
 		if app_sync_tab_titles(app) {
-			chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+			app_mark_chrome_dirty(app)
 		}
 	}
 	return sess_feat.session_registry_apply_row(&app.session_reg, row, peer, shown != nil) || controlled || core_changed
@@ -146,7 +145,7 @@ app_detach_focused_pane :: proc(app: ^Term_App) -> bool {
 	for &pane in app.mux.panes {
 		if pane.kind == .Terminal && pane.session != nil && pane.rect[2] > 0 do damage.damage_mark_all(&pane.session.term.damage)
 	}
-	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+	app_mark_chrome_dirty(app)
 	return true
 }
 
@@ -185,6 +184,6 @@ app_attach_background_session :: proc(app: ^Term_App, id: u32, peer: string) -> 
 	_ = sess_feat.session_registry_remove(&app.session_reg, id, peer)
 	if new_tab_idx >= 0 do app_select_tab(app, new_tab_idx)
 	damage.damage_mark_all(&sess.term.damage)
-	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+	app_mark_chrome_dirty(app)
 	return true
 }

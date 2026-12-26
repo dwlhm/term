@@ -11,7 +11,7 @@ import "../../../packages/gui"
 import gui_widgets "../../../packages/gui/widgets"
 import hl "../../../packages/headless"
 import keymap "../../../packages/keymap"
-import ui "../../../packages/ui"
+import ui "../../core/theme"
 import core_terminal "../../../packages/vt"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
@@ -42,7 +42,7 @@ Item :: struct {
 	rank:   u64,
 }
 
-// Catppuccin Mocha colours that packages/ui has no token for.
+// Catppuccin Mocha colours that src/core/theme has no token for.
 @(private = "file")
 CRUST :: [3]u8{0x11, 0x11, 0x1B}
 @(private = "file")

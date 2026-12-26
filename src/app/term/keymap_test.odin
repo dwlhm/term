@@ -10,7 +10,6 @@ import "core:testing"
 import "vendor:sdl3"
 import gui_widgets "../../../packages/gui/widgets"
 import keymap "../../../packages/keymap"
-import comp "../../../packages/ui/components"
 
 @(private = "file")
 _resolve_sdl :: proc(km: ^keymap.Keymap, key: sdl3.Keycode, mod: sdl3.Keymod, in_alt_screen := false, repeat := false) -> (Action_Id, keymap.Result_Kind) {

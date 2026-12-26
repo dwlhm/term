@@ -8,7 +8,7 @@ package term
 
 import "core:math"
 import gui "../../../packages/gui"
-import chrome_splits "../../../packages/ui/splits"
+import chrome_splits "../../../packages/splits"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"

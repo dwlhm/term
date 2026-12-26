@@ -19,7 +19,7 @@ import mux_feat "../../features/multiplexer"
 import inter_feat "../../features/interaction"
 import sess_feat "../../features/session"
 import client_feat "../../features/session_client"
-import chrome_splits "../../../packages/ui/splits"
+import chrome_splits "../../../packages/splits"
 
 SCREEN_W: f32 : 1280.0
 SCREEN_H: f32 : 800.0

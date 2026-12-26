@@ -9,7 +9,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:strings"
 import "vendor:sdl3"
-import ui "../../../packages/ui"
+import ui "../../core/theme"
 import plat_font "../../platform/font"
 
 DEFAULT_WINDOW_WIDTH:  i32 : 1280

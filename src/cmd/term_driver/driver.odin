@@ -12,8 +12,7 @@ import mux_feat "../../features/multiplexer"
 import inter_feat "../../features/interaction"
 import sess_feat "../../features/session"
 import client_feat "../../features/session_client"
-import chrome_splits "../../../packages/ui/splits"
-import chrome_dl "../../../packages/ui/draw_list"
+import chrome_splits "../../../packages/splits"
 import core_term "../../../packages/vt"
 import telemetry "../../features/telemetry"
 
@@ -22,7 +21,6 @@ Driver :: struct {
 	client:         client_feat.Client,
 	mux:            mux_feat.Multiplexer,
 	inter:          inter_feat.Interaction_State,
-	dl:             chrome_dl.Ui_Draw_List,
 	screen_w:       f32,
 	screen_h:       f32,
 	chrome_h:       f32,
@@ -46,14 +44,12 @@ driver_init :: proc(d: ^Driver, cols, rows: int, shell: string) -> bool {
 	tabs_feat.tabs_manager_init(&d.tm)
 	mux_feat.multiplexer_init(&d.mux, client_feat.client_provider(&d.client))
 	inter_feat.interaction_init(&d.inter, cell_w = 9.0, cell_h = 18.0)
-	chrome_dl.ui_draw_list_init(&d.dl)
 
 	d.shell = strings.clone(shell) if len(shell) > 0 else os.get_env("SHELL", context.allocator) // outlives the command
 	if len(d.shell) == 0 do d.shell = "/bin/sh"
 
 	p_term := _open_pane(d)
 	if p_term == 0 {
-		chrome_dl.ui_draw_list_destroy(&d.dl)
 		tabs_feat.tabs_manager_destroy(&d.tm)
 		mux_feat.multiplexer_destroy(&d.mux, true)
 		client_feat.client_disconnect(&d.client)
@@ -74,7 +70,6 @@ driver_init :: proc(d: ^Driver, cols, rows: int, shell: string) -> bool {
 driver_destroy :: proc(d: ^Driver) {
 	if !d.initialized do return
 	_panes_destroy(d)
-	chrome_dl.ui_draw_list_destroy(&d.dl)
 	tabs_feat.tabs_manager_destroy(&d.tm)
 	mux_feat.multiplexer_destroy(&d.mux, true)
 	client_feat.client_disconnect(&d.client)

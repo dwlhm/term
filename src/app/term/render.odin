@@ -7,14 +7,13 @@ import "core:os"
 import "core:strings"
 import "core:time"
 import contract "../../../packages/composer/backend"
-import chrome_render "../../../packages/composer/cmd"
 import composer "../../../packages/composer"
 import pipeline "../../../packages/composer/pipeline"
 import scheduler "../../../packages/composer/scheduler"
 import frame "../../../packages/composer/frame"
 import "../../../packages/gui"
-import ui "../../../packages/ui"
-import chrome_splits "../../../packages/ui/splits"
+import ui "../../core/theme"
+import chrome_splits "../../../packages/splits"
 import tabs_feat "../../features/tabs"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
@@ -93,12 +92,12 @@ app_sync_tab_titles :: proc(app: ^Term_App) -> (dirty: bool) {
 		current := string(entry.title_buf[:entry.title_len])
 		// A title the user set stays (set_title refuses it): nothing changed then.
 		if current != target_title && tabs_feat.tabs_manager_set_title(&app.tabs_mgr, i, target_title) {
-			chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+			app_mark_chrome_dirty(app)
 			dirty = true
 		}
 	}
 	if app_sync_tabs_group(app) {
-		chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+		app_mark_chrome_dirty(app)
 		dirty = true
 	}
 	return dirty
@@ -411,11 +410,7 @@ _app_frame_raster :: proc(user: rawptr, enc: contract.Gpu_CommandEncoder, l: ^co
 		return _app_raster_cursor(app, enc, l)
 
 	case CHROME_LAYER_ID:
-		chrome_render.chrome_renderer_set_viewport(&app.chrome_view.rend, max(u32(1), l.width), max(u32(1), l.height))
-		legacy_drawn := chrome_view_encode(&app.chrome_view, enc, l.view, .Clear)
-		gui_load_op: contract.Gpu_Load_Op = .Load if legacy_drawn else .Clear
-		gui_drawn := gui_host_encode(&app.gui, enc, l.view, {f32(l.width), f32(l.height)}, app.drop_effect.splashes[:], gui_load_op)
-		return legacy_drawn || gui_drawn
+		return gui_host_encode(&app.gui, enc, l.view, {f32(l.width), f32(l.height)}, app.drop_effect.splashes[:], .Clear)
 	}
 
 	return false
@@ -481,26 +476,7 @@ app_gui_frame :: proc(app: ^Term_App) -> (damaged: bool) {
 // app_render_frame executes production frame_tick: rasters only dirty layers onto
 // a single CommandEncoder, composites via Composer_Pipeline, submits, and presents once.
 app_render_frame :: proc(app: ^Term_App, term_dirty: bool = true, chrome_event_dirty: bool = false) {
-	// Both chromes share a layer, so a change of the gui draws legacy chrome again too.
 	chrome_dirty := app_gui_frame(app) || chrome_event_dirty
-	if term_dirty || chrome_dirty || app_needs_animation(app) || !app.chrome_view.has_dl_hash || chrome_render.chrome_renderer_is_dirty(&app.chrome_view.rend) {
-		chrome_dirty = chrome_view_build_draw_list(
-			&app.chrome_view,
-			&app.layout,
-			&app.tabs_mgr,
-			&app.mux,
-			&app.cursor,
-			app.time_elapsed,
-			app.mouse.hovered_split_node,
-			app.mouse.drag_split_node,
-			app.mouse.hovered_scrollbar,
-			app.mouse.scrollbar_pane_id,
-			&app.drop_effect,
-			&app.divider_anim,
-			&app.km,
-			top_bar_bg = overview_top_bar_bg(&app.overview),
-		) || chrome_dirty
-	}
 
 	now_ns := u64(time.duration_nanoseconds(time.since(app.start_time)))
 

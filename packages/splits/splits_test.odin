@@ -7,7 +7,6 @@ package splits
 import "core:math"
 import "core:mem"
 import "core:testing"
-import "../draw_list"
 
 @test
 test_splits_leaf_creation_and_splitting :: proc(t: ^testing.T) {
@@ -187,15 +186,6 @@ test_splits_deep_tree_depth_16_zero_leak :: proc(t: ^testing.T) {
 	}
 
 	split_tree_layout(root, {0.0, 0.0, 1920.0, 1080.0})
-
-	dl: draw_list.Ui_Draw_List
-	draw_list.ui_draw_list_init(&dl, alloc)
-	defer draw_list.ui_draw_list_destroy(&dl)
-
-	split_tree_emit_dividers(root, &dl)
-	testing.expect(t, len(dl.commands) >= 15)
-
-	draw_list.ui_draw_list_destroy(&dl)
 	split_tree_destroy(root, alloc)
 
 	testing.expect_value(t, track.current_memory_allocated, 0)
@@ -216,34 +206,10 @@ test_splits_zero_size_and_boundary_conditions :: proc(t: ^testing.T) {
 
 	// Nil safety guards
 	split_tree_layout(nil, {0, 0, 100, 100})
-	split_tree_emit_dividers(nil, nil)
 	split_tree_destroy(nil)
 	l, r := split_node_split(nil, .Horizontal, 0.5, 1)
 	testing.expect(t, l == nil)
 	testing.expect(t, r == nil)
-}
-
-@test
-test_splits_preview_fixtures :: proc(t: ^testing.T) {
-	track: mem.Tracking_Allocator
-	mem.tracking_allocator_init(&track, context.allocator)
-	defer mem.tracking_allocator_destroy(&track)
-	alloc := mem.tracking_allocator(&track)
-
-	dl: draw_list.Ui_Draw_List
-	draw_list.ui_draw_list_init(&dl, alloc)
-	defer draw_list.ui_draw_list_destroy(&dl)
-
-	preview_splits_normal(&dl, {0, 0, 800, 600})
-	testing.expect(t, len(dl.commands) > 0)
-
-	draw_list.ui_draw_list_clear(&dl)
-
-	preview_splits_extreme(&dl, {0, 0, 800, 600})
-	testing.expect(t, len(dl.commands) > 0)
-
-	draw_list.ui_draw_list_destroy(&dl)
-	testing.expect_value(t, track.current_memory_allocated, 0)
 }
 
 @test

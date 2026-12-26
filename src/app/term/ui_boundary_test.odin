@@ -3,100 +3,54 @@ package term
 import "core:os"
 import "core:strings"
 import "core:testing"
-import ui "../../../packages/ui"
-import comp "../../../packages/ui/components"
-import chrome_splits "../../../packages/ui/splits"
-import mux_feat "../../features/multiplexer"
+import chrome_splits "../../../packages/splits"
 import tabs_feat "../../features/tabs"
-import sess_feat "../../features/session"
 
-@(test)
-test_no_direct_draw_list_imports_in_app_widgets :: proc(t: ^testing.T) {
+// Guard: src/app/term must never re-introduce legacy packages/ui imports.
+@test
+test_no_legacy_ui_imports_in_term :: proc(t: ^testing.T) {
 	dir := "src/app/term"
 	entries, err := os.read_all_directory_by_path(dir, context.temp_allocator)
-	if err != nil {
-		testing.fail_now(t, "failed to read src/app/term directory")
-	}
+	testing.expect(t, err == nil, "read src/app/term dir")
+	if err != nil do return
 
 	for entry in entries {
-		if entry.type != .Regular do continue
 		if !strings.has_suffix(entry.name, ".odin") do continue
-		if strings.has_prefix(entry.name, "chrome_view") ||
-		   strings.has_prefix(entry.name, "drop_effect") ||
-		   strings.has_suffix(entry.name, "_test.odin") {
-			continue
-		}
+		if entry.name == "ui_boundary_test.odin" do continue
+		data, rerr := os.read_entire_file_from_path(entry.fullpath, context.temp_allocator)
+		testing.expect(t, rerr == nil, "read source file")
+		if rerr != nil do continue
 
-		data, read_err := os.read_entire_file(entry.fullpath, context.temp_allocator)
-		if read_err != nil do continue
-		src := string(data)
+		content := string(data)
 		testing.expectf(
 			t,
-			!strings.contains(src, "draw_list\""),
-			"%s must not import draw_list directly (only chrome_view.odin and drop_effect*.odin may)",
+			!strings.contains(content, "packages/ui"),
+			"%s must not import deleted packages/ui",
 			entry.name,
 		)
 	}
 }
 
-@(test)
-test_chrome_view_scene_verified_across_all_ui_states :: proc(t: ^testing.T) {
-	cv := new(Chrome_View)
-	defer {
-		chrome_view_destroy(cv)
-		free(cv)
-	}
-	cv.rend.width = 1280
-	cv.rend.height = 800
-
+@test
+test_pill_and_divider_geometry_invariants :: proc(t: ^testing.T) {
 	layout: Layout_State
 	layout_init(&layout, 1.0, 8, 8, 1.0)
 	layout.screen_w = 1280
 	layout.screen_h = 800
-	layout.top_bar_anim_t = 1.0
 
 	tabs: tabs_feat.Tabs_Manager
 	tabs_feat.tabs_manager_init(&tabs)
 	defer tabs_feat.tabs_manager_destroy(&tabs)
-	tabs_feat.tabs_manager_create_tab(&tabs, "zsh", 1)
-	tabs_feat.tabs_manager_create_tab(&tabs, "vim", 2)
+	_, _ = tabs_feat.tabs_manager_create_tab(&tabs, "Shell", 1)
 
-	sess := new(sess_feat.Terminal_Session)
-	defer free(sess)
-	sess_feat.session_set_controller(sess, "agent:build", false)
+	props, pok := identity_pill_view_props(&layout, &tabs, 1.0)
+	testing.expect(t, pok && gui_pill_geometry(nil, props).visible, "single tab pill resolves")
 
-	mux: mux_feat.Multiplexer
-	defer delete(mux.panes)
-	append(&mux.panes, mux_feat.Pane_Entry{
-		id      = 1,
-		session = sess,
-		rect    = {8, 48, 1264, 744},
-		is_focused = true,
-	})
+	gid, _ := tabs_feat.tabs_manager_create_group(&tabs, "Project", .Named)
+	tabs.entries[0].group_id = gid
+	gprops, gpok := identity_pill_view_props(&layout, &tabs, 1.0)
+	testing.expect(t, gpok && gui_pill_geometry(nil, gprops).has_badge, "grouped tab shows badge")
 
-	// 1. Idle + Automation Banner
-	_ = chrome_view_build_draw_list(cv, &layout, &tabs, &mux, nil, 0.0)
-	rep := ui.ui_verify_scene(&cv.scene)
-	testing.expectf(t, rep.ok, "Idle scene verify failed: %s", string(rep.first_error[:rep.first_error_len]))
-
-	// 2. Identity pill (migrated to packages/gui): grouped tab, each hover part, fullscreen mid slide-in
-	gid, gok := tabs_feat.tabs_manager_create_group(&tabs, "web", .Named)
-	testing.expect(t, gok, "group create")
-	_ = tabs_feat.tabs_manager_assign_tab_group(&tabs, tabs.entries[0].id, gid, true)
-	for part in Gui_Pill_Part {
-		props, pok := identity_pill_view_props(&layout, &tabs, 1.0, part)
-		testing.expect(t, pok, "identity_pill_view_props ok")
-		geom := gui_pill_geometry(nil, props)
-		testing.expect(t, geom.visible && geom.has_badge, "a grouped active tab shows its badge")
-	}
-	layout.is_fullscreen = true
-	layout.top_bar_anim_t = 0.6
-	fprops, fpok := identity_pill_view_props(&layout, &tabs, 1.0)
-	testing.expect(t, fpok && gui_pill_geometry(nil, fprops).visible, "fullscreen pill resolves")
-	layout.is_fullscreen = false
-	layout.top_bar_anim_t = 1.0
-
-	// 7. Split Divider in Ui_Scene
 	left_leaf := new(chrome_splits.Split_Node)
 	right_leaf := new(chrome_splits.Split_Node)
 	split_root := new(chrome_splits.Split_Node)
@@ -104,10 +58,7 @@ test_chrome_view_scene_verified_across_all_ui_states :: proc(t: ^testing.T) {
 	left_leaf^ = {kind = .Leaf, pane_id = 1, rect = {8, 48, 628, 744}}
 	right_leaf^ = {kind = .Leaf, pane_id = 2, rect = {644, 48, 628, 744}}
 	split_root^ = {kind = .Horizontal, ratio = 0.5, rect = {8, 48, 1264, 744}, left = left_leaf, right = right_leaf}
-	_, active_tab := tabs_feat.tabs_manager_get_active(&tabs)
-	prev_tree := active_tab.split_tree
-	active_tab.split_tree = split_root
-	defer { active_tab.split_tree = prev_tree }
+
 	div_hit, div_ok := divider_hit_at(split_root, 640, 400, 1.0)
 	testing.expect(t, div_ok && div_hit == split_root, "divider_hit_at must hit split divider")
 }

@@ -2,9 +2,7 @@ package term
 
 import "core:mem"
 import "core:testing"
-import ui "../../../packages/ui"
-import comp "../../../packages/ui/components"
-import chrome_splits "../../../packages/ui/splits"
+import chrome_splits "../../../packages/splits"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import proto "../../../packages/session_wire"

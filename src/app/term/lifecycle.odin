@@ -11,8 +11,7 @@ package term
 
 import "core:testing"
 import plat_win "../../platform/window"
-import chrome_render "../../../packages/composer/cmd"
-import chrome_splits "../../../packages/ui/splits"
+import chrome_splits "../../../packages/splits"
 import mux_feat "../../features/multiplexer"
 import tabs_feat "../../features/tabs"
 import damage "../../../packages/vt/damage"
@@ -79,7 +78,7 @@ app_show_window :: proc(app: ^Term_App) {
 			damage.damage_mark_all(&pane.session.term.damage)
 		}
 	}
-	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+	app_mark_chrome_dirty(app)
 	app.composer.sched.force_next = true
 }
 

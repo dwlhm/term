@@ -3,7 +3,7 @@ package term
 // Split divider hit-testing and spring-animated jelly handle state.
 
 import "core:math"
-import chrome_splits "../../../packages/ui/splits"
+import chrome_splits "../../../packages/splits"
 
 DIVIDER_PROXIMITY_THRESHOLD :: f32(36.0)
 DIVIDER_HIT_TOLERANCE       :: f32(6.0)

@@ -3,7 +3,7 @@ package term
 // Status a tab group shows: the highest status among the panes of its tabs.
 // Part of Tier 3 Application Shell (src/app/term/*).
 
-import chrome_splits "../../../packages/ui/splits"
+import chrome_splits "../../../packages/splits"
 import extension "../../../packages/vt/extension"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"

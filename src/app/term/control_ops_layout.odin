@@ -11,8 +11,7 @@ import ctrl_feat "../../features/control"
 import client_feat "../../features/session_client"
 import mux_feat "../../features/multiplexer"
 import tabs_feat "../../features/tabs"
-import chrome_splits "../../../packages/ui/splits"
-import chrome_render "../../../packages/composer/cmd"
+import chrome_splits "../../../packages/splits"
 
 // View_Json: what `view ls --json` answers. A pane is listed as the session
 // it shows; surfaces (OSC 8400) the program made sit under their session.
@@ -172,7 +171,7 @@ control_op_tab_rename :: proc(app: ^Term_App, tab_id: u32, name: string, auto: b
 	} else {
 		tabs_feat.tabs_manager_set_custom_title(&app.tabs_mgr, target_idx, name)
 	}
-	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+	app_mark_chrome_dirty(app)
 	ctrl_feat.control_write_ok(b)
 	return true
 }

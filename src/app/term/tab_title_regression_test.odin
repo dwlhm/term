@@ -3,7 +3,7 @@ package term
 import "core:testing"
 import ss "../../../packages/state_sync"
 import wire "../../../packages/state_sync/wire"
-import chrome_splits "../../../packages/ui/splits"
+import chrome_splits "../../../packages/splits"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"

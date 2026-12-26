@@ -13,7 +13,6 @@ import layer "../../../packages/composer/layer"
 import "../../../packages/composer/cmd/prim"
 import "../../../packages/gui"
 import gui_widgets "../../../packages/gui/widgets"
-import chrome_dl "../../../packages/ui/draw_list"
 import hl "../../../packages/headless"
 import keymap "../../../packages/keymap"
 import core_terminal "../../../packages/vt"
@@ -91,7 +90,6 @@ _teardown :: proc(f: ^Fixture) {
 	app := f.app
 	for &item in app.composer.snapshots.items do snapshot.snapshot_drop(&app.composer.snapshots, item.key)
 	layer.layer_pool_destroy(&app.composer.pipe.layer_pool)
-	chrome_dl.ui_draw_list_destroy(&app.chrome_view.draw_list)
 	gui_host_destroy(&app.gui)
 	overview_destroy(&app.overview)
 	command_center_destroy(&app.cmd_center)

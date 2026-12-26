@@ -1,40 +1,85 @@
 package feature_interaction
 
-import ui "../../../packages/ui"
-import comp "../../../packages/ui/components"
-import chrome_splits "../../../packages/ui/splits"
+import chrome_splits "../../../packages/splits"
 import terminal_grid "../../../packages/vt/grid"
 import multiplexer "../multiplexer"
 
+@(private = "file")
+INTERACTION_DIVIDER_TOL :: f32(6.0)
+
 @(private)
-_push_pane_hits :: proc(scene: ^ui.Ui_Scene, node: ^chrome_splits.Split_Node) {
-	if node == nil do return
-	if node.kind == .Leaf {
-		ui.ui_scene_push_hit(scene, ui.Ui_Hit_Box{
-			kind   = .Pane_Content,
-			id     = node.pane_id,
-			box    = ui.box_from_rect(node.rect),
-			cursor = .Text,
-		})
-		return
-	}
-	_push_pane_hits(scene, node.left)
-	_push_pane_hits(scene, node.right)
+Hit_Kind :: enum u8 {
+	None,
+	Split_Divider,
+	Pane_Content,
 }
 
 @(private)
-_build_hit_scene :: proc(
-	scene: ^ui.Ui_Scene,
-	split_root: ^chrome_splits.Split_Node,
-) -> comp.Resolved_Dividers {
-	screen_w, screen_h: f32
-	if split_root != nil {
-		screen_w = split_root.rect[0] + split_root.rect[2]
-		screen_h = split_root.rect[1] + split_root.rect[3]
+Hit_Result :: struct {
+	kind:    Hit_Kind,
+	pane_id: u32,
+	divider: ^chrome_splits.Split_Node,
+}
+
+@(private = "file")
+_divider_bounds :: proc(node: ^chrome_splits.Split_Node) -> (min_p, max_p: f32) {
+	if node.kind == .Horizontal {
+		if node.left != nil && node.right != nil {
+			return node.left.rect[0] + node.left.rect[2], node.right.rect[0]
+		}
+		p := node.rect[0] + node.rect[2] * chrome_splits.split_effective_ratio(node)
+		return p, p
 	}
-	ui.ui_scene_reset(scene, screen_w, screen_h)
-	_push_pane_hits(scene, split_root)
-	return comp.divider_resolve_tree(scene, split_root)
+	if node.left != nil && node.right != nil {
+		return node.left.rect[1] + node.left.rect[3], node.right.rect[1]
+	}
+	p := node.rect[1] + node.rect[3] * chrome_splits.split_effective_ratio(node)
+	return p, p
+}
+
+@(private = "file")
+_hit_divider :: proc(node: ^chrome_splits.Split_Node, x, y: f32) -> ^chrome_splits.Split_Node {
+	if node == nil || node.kind == .Leaf do return nil
+	min_p, max_p := _divider_bounds(node)
+	if node.kind == .Horizontal {
+		if x >= min_p - INTERACTION_DIVIDER_TOL && x <= max_p + INTERACTION_DIVIDER_TOL &&
+		   y >= node.rect[1] && y <= node.rect[1] + node.rect[3] {
+			return node
+		}
+	} else if node.kind == .Vertical {
+		if y >= min_p - INTERACTION_DIVIDER_TOL && y <= max_p + INTERACTION_DIVIDER_TOL &&
+		   x >= node.rect[0] && x <= node.rect[0] + node.rect[2] {
+			return node
+		}
+	}
+	if d := _hit_divider(node.left, x, y); d != nil do return d
+	return _hit_divider(node.right, x, y)
+}
+
+@(private = "file")
+_hit_pane :: proc(node: ^chrome_splits.Split_Node, x, y: f32) -> (u32, bool) {
+	if node == nil do return 0, false
+	if node.kind == .Leaf {
+		r := node.rect
+		if x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3] {
+			return node.pane_id, true
+		}
+		return 0, false
+	}
+	if id, ok := _hit_pane(node.left, x, y); ok do return id, true
+	return _hit_pane(node.right, x, y)
+}
+
+@(private)
+_hit_test_splits :: proc(split_root: ^chrome_splits.Split_Node, x, y: f32) -> Hit_Result {
+	if split_root == nil do return {}
+	if d := _hit_divider(split_root, x, y); d != nil {
+		return {kind = .Split_Divider, divider = d}
+	}
+	if id, ok := _hit_pane(split_root, x, y); ok {
+		return {kind = .Pane_Content, pane_id = id}
+	}
+	return {}
 }
 
 @(private)

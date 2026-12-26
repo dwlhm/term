@@ -11,12 +11,7 @@ import "core:mem"
 import "core:os"
 import "core:slice"
 import "core:time"
-import atlas "../../../src/core/render/atlas"
 import contract "../backend"
-import ui "../../ui"
-import comp "../../ui/components"
-import dl "../../ui/draw_list"
-import chrome_render "../cmd"
 import g2_image "../cmd/image"
 import prim "../cmd/prim"
 import g2_quad "../cmd/quad"
@@ -29,80 +24,6 @@ SCALE    :: f32(2)
 
 WARMUP  :: 200
 SAMPLES :: 2000
-
-// Rows of a full-window list, each with a panel, a title and a detail text.
-LIST_ROWS :: 40
-LIST_ROW_H :: f32(SCREEN_H) / LIST_ROWS
-
-Frame :: struct {
-	scene: ui.Ui_Scene,
-	list:  dl.Ui_Draw_List,
-	rend:  chrome_render.Chrome_Renderer,
-}
-
-Scenario :: struct {
-	name:  string,
-	build: proc(f: ^Frame),
-}
-
-SCENARIOS := [?]Scenario {
-	{"identity pill", build_pill},
-	{"pill + dialog", build_dialog},
-	{"full-window list", build_list},
-}
-
-build_pill :: proc(f: ^Frame) {
-	props := comp.Identity_Pill_Props {
-		screen_w          = SCREEN_W,
-		bar_h             = 52 * SCALE,
-		alpha             = 1,
-		scale             = SCALE,
-		interactive       = true,
-		traffic_clearance = 78 * SCALE,
-		title             = "~/project/term",
-		group_name        = "web",
-		group_color       = {0.5, 0.7, 1, 1},
-	}
-	res := comp.identity_pill_resolve(&f.scene, props)
-	comp.identity_pill_emit(&f.list, &res, props)
-}
-
-build_dialog :: proc(f: ^Frame) {
-	build_pill(f)
-	hints := [?][2]string{{"⎋", "cancel"}, {"↵", "confirm"}}
-	props := comp.Confirm_Dialog_Props {
-		screen_w       = SCREEN_W,
-		screen_h       = SCREEN_H,
-		scale          = SCALE,
-		anim           = {visible = true, t = 1},
-		title          = "Take over this session?",
-		highlight_text = "agent:build is typing",
-		body_text      = "Its input stops until you hand the session back.",
-		cancel_label   = "Cancel",
-		confirm_label  = "Take over",
-		hints          = hints[:],
-	}
-	res := comp.confirm_dialog_resolve(&f.scene, props)
-	comp.confirm_dialog_emit(&f.list, res, props)
-}
-
-build_list :: proc(f: ^Frame) {
-	for i in 0 ..< LIST_ROWS {
-		y := f32(i) * LIST_ROW_H
-		dl.ui_draw_rounded_rect(&f.list, {8, y, SCREEN_W - 16, LIST_ROW_H - 4}, ui.COLOR_CHROME_RAISED, 8)
-		dl.ui_draw_text_bold(&f.list, {24, y + 6, 900, 30}, "session title 14 chars", ui.COLOR_CHROME_TEXT)
-		dl.ui_draw_text(&f.list, {1000, y + 6, 900, 30}, "~/project", ui.COLOR_CHROME_TEXT_MUTED)
-	}
-}
-
-// frame builds, hashes and encodes once; false when the renderer refused.
-frame :: proc(f: ^Frame, build: proc(f: ^Frame), target: contract.Gpu_TextureView) -> bool {
-	ui.ui_scene_reset(&f.scene, SCREEN_W, SCREEN_H)
-	dl.ui_draw_list_clear(&f.list)
-	build(f)
-	_ = chrome_render.chrome_renderer_needs_redraw(&f.rend, &f.list)
-	return chrome_render.chrome_renderer_encode(&f.rend, HANDLE_ENCODER, &f.list, target)
-}
 
 // Any non-nil handle: the procs below never look at one.
 HANDLE :: rawptr(uintptr(1))
@@ -147,64 +68,9 @@ fail :: proc(format: string, args: ..any) -> ! {
 
 main :: proc() {
 	bind_null_backend()
-	slots := new([atlas.ATLAS_SLOT_COUNT]atlas.Atlas_Slot)
-	for &s, i in slots {
-		u0, v0, u1, v1 := atlas.atlas_slot_uv(u32(i), 19, 43)
-		s = {u0 = u0, v0 = v0, u1 = u1, v1 = v1, draw_w = 19, advance = 19, valid = true}
-	}
-	target := contract.Gpu_TextureView(HANDLE)
 	samples := make([]f64, SAMPLES)
-	allocs: i64
-
 	fmt.println("scenario            cmds  shapes  glyphs draws  median us     p99 us  allocs")
-	for sc in SCENARIOS {
-		f := new(Frame)
-		dl.ui_draw_list_init(&f.list)
-		if !chrome_render.chrome_renderer_init(&f.rend, contract.Gpu_Device(HANDLE), contract.Gpu_Queue(HANDLE), SCREEN_W, SCREEN_H, .BGRA8_Unorm) {
-			fail("chrome renderer init failed")
-		}
-		if !chrome_render.chrome_renderer_set_atlas(&f.rend, target, 19, 43, slots) do fail("chrome atlas failed")
-		for _ in 0 ..< WARMUP {
-			if !frame(f, sc.build, target) do fail("%s: encode failed", sc.name)
-		}
-		if f.rend.sdf.instance_count == 0 || f.rend.batch.active_count == 0 do fail("%s: drew nothing", sc.name)
-
-		for &s in samples {
-			start := time.tick_now()
-			ok := frame(f, sc.build, target)
-			s = time.duration_microseconds(time.tick_since(start))
-			if !ok do fail("%s: encode failed", sc.name)
-		}
-
-		// Apart from the timed frames: tracking costs time.
-		track: mem.Tracking_Allocator
-		mem.tracking_allocator_init(&track, context.allocator)
-		{
-			context.allocator = mem.tracking_allocator(&track)
-			context.temp_allocator = mem.tracking_allocator(&track)
-			draw_calls = 0
-			_ = frame(f, sc.build, target)
-		}
-		allocs += track.total_allocation_count
-
-		slice.sort(samples)
-		fmt.printfln(
-			"%-18s %5d %7d %7d %5d %10.2f %10.2f %7d",
-			sc.name,
-			len(f.list.commands),
-			f.rend.sdf.instance_count,
-			f.rend.batch.active_count / 6,
-			draw_calls,
-			samples[SAMPLES / 2],
-			samples[SAMPLES * 99 / 100],
-			track.total_allocation_count,
-		)
-		mem.tracking_allocator_destroy(&track)
-		chrome_render.chrome_renderer_destroy(&f.rend)
-		dl.ui_draw_list_destroy(&f.list)
-		free(f)
-	}
-	allocs += bench_g2_card_grid(samples)
+	allocs := bench_g2_card_grid(samples)
 	if allocs != 0 do fail("FAIL: a steady chrome frame must not allocate")
 }
 

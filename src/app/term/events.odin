@@ -12,10 +12,7 @@ import keymap "../../../packages/keymap"
 import cursor "../../../packages/vt/cursor"
 import plat_win "../../platform/window"
 import contract "../../../packages/composer/backend"
-import chrome_render "../../../packages/composer/cmd"
-import ui "../../../packages/ui"
-import comp "../../../packages/ui/components"
-import chrome_splits "../../../packages/ui/splits"
+import chrome_splits "../../../packages/splits"
 import damage "../../../packages/vt/damage"
 import ie "../../../packages/vt/input_encode"
 import client_feat "../../features/session_client"
@@ -29,18 +26,14 @@ import hl "../../../packages/headless"
 // top-bar animation, and bounds PTY output latency when no SDL event arrives.
 FRAME_TICK_MS :: 8
 
-// _scene_top_bar_hit: the identity pill part under (mx, my); in_bar is false outside the top bar.
+// _top_bar_hit: the identity pill part under (mx, my) in physical pixels; in_bar is false outside the top bar.
 @(private = "file")
-_scene_top_bar_hit :: proc(cv: ^Chrome_View, mx, my: f32) -> (part: comp.Identity_Pill_Part, in_bar: bool) {
-	if cv == nil do return .None, false
-	hit, ok := ui.ui_scene_hit_test(&cv.scene, mx, my)
-	if !ok do return .None, false
-	#partial switch hit.kind {
-	case .Identity_Group:     return .Group, true
-	case .Identity_Title:     return .Title, true
-	case .Top_Bar_Background: return .None, true
-	}
-	return .None, false
+_top_bar_hit :: proc(app: ^Term_App, mx, my: f32) -> (part: Gui_Pill_Part, in_bar: bool) {
+	if app == nil do return .None, false
+	in_bar = (!app.layout.is_fullscreen || app.layout.top_bar_anim_t > 0.5) && my >= 0 && my < app.layout.metrics.top_bar_height
+	if !in_bar do return .None, false
+	inv := 1.0 / max(f32(1.0), app.gui.density)
+	return gui_pill_part_at(&app.gui.pill, mx * inv, my * inv), true
 }
 
 @(private = "file")
@@ -100,7 +93,7 @@ app_handle_window_resize :: proc(app: ^Term_App) -> bool {
 	if size_changed {
 		contract.configure_surface(app.surface, app.device, app.format, u32(app.window.pixel_w), u32(app.window.pixel_h))
 		composer_view_resize(&app.composer, app.layout.screen_w, app.layout.screen_h)
-		chrome_view_resize(&app.chrome_view, u32(app.layout.screen_w), u32(app.layout.screen_h))
+		app_mark_chrome_dirty(app)
 		gui_host_resize(&app.gui, app_gui_window(app))
 	}
 
@@ -117,7 +110,7 @@ app_handle_window_resize :: proc(app: ^Term_App) -> bool {
 			}
 		}
 	}
-	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+	app_mark_chrome_dirty(app)
 	return true
 }
 
@@ -199,7 +192,7 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 	if ev.button == sdl3.BUTTON_LEFT {
 		if pane := scrollbar_hit_pane(app, mx, my); pane != nil {
 			if scrollbar_begin_drag(app, pane, my) {
-				chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+				app_mark_chrome_dirty(app)
 				return
 			}
 		}
@@ -221,7 +214,7 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 			app_set_mouse_cursor(shape)
 			axis_pos := my if (split_node.kind == .Horizontal) else mx
 			divider_anim_on_drag(&app.divider_anim, split_node, axis_pos, app.layout.metrics.scale)
-			chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+			app_mark_chrome_dirty(app)
 			return
 		}
 	}
@@ -355,7 +348,7 @@ app_handle_text_input :: proc(app: ^Term_App, text: string) {
 
 app_handle_key_down :: proc(app: ^Term_App, ev: sdl3.KeyboardEvent) {
 	if quit_dialog_handle_key(app, ev.key) || takeover_dialog_handle_key(app, ev.key) {
-		chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+		app_mark_chrome_dirty(app)
 		return
 	}
 	if app.search.active && ev.key == sdl3.K_ESCAPE { // gitleaks:allow (sdl3 key code)
@@ -495,7 +488,7 @@ app_handle_drop_position :: proc(app: ^Term_App, drop: sdl3.DropEvent) {
 	p_id := target_pane.id if target_pane != nil else 0
 	p_rect := target_pane.rect if target_pane != nil else [4]f32{0, 0, app.layout.screen_w, app.layout.screen_h}
 	drop_effect_on_drag_pos(&app.drop_effect, {mx, my}, p_id, p_rect)
-	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+	app_mark_chrome_dirty(app)
 }
 
 app_handle_drop_file :: proc(app: ^Term_App, drop: sdl3.DropEvent, is_text: bool = false) {
@@ -521,7 +514,7 @@ app_handle_drop_file :: proc(app: ^Term_App, drop: sdl3.DropEvent, is_text: bool
 		}
 	}
 	if app.drop_effect.enabled {
-		chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+		app_mark_chrome_dirty(app)
 	}
 }
 
@@ -595,7 +588,7 @@ app_gui_event :: proc(app: ^Term_App, ev: ^sdl3.Event, dirty: ^App_Event_Dirty) 
 		divider_anim_on_mouse_leave(&app.divider_anim)
 		// A drag on a widget must not move the window. Motion below the gui turns it on again.
 		plat_win.platform_set_window_movable(app.window.handle, false)
-		chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+		app_mark_chrome_dirty(app)
 		dirty.term = true
 		dirty.chrome = true
 	}
@@ -696,7 +689,7 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 			dirty.chrome = true
 		case .WINDOW_MOUSE_LEAVE:
 			if app_handle_mouse_leave(app) {
-				chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+				app_mark_chrome_dirty(app)
 				dirty.chrome = true
 			}
 		case .WINDOW_FOCUS_LOST:
@@ -738,11 +731,11 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 				continue
 			}
 
-			part, in_bar := _scene_top_bar_hit(&app.chrome_view, mx, my)
+			part, in_bar := _top_bar_hit(app, mx, my)
 			app.layout.top_bar_hovered = in_bar
 			if part != app.layout.pill_hover {
 				app.layout.pill_hover = part
-				chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+				app_mark_chrome_dirty(app)
 				dirty.chrome = true
 			}
 
@@ -754,7 +747,7 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 				dirty.chrome = true
 				if pane := mux_feat.multiplexer_get_pane(&app.mux, app.mouse.scrollbar_pane_id); pane != nil {
 					scrollbar_update_drag(app, pane, my)
-					chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+					app_mark_chrome_dirty(app)
 					dirty.term = true
 				}
 				if !sdl3.PollEvent(&ev) do break
@@ -789,7 +782,7 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 					divider_anim_on_drag(&app.divider_anim, node, mx, scale)
 				}
 
-				chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+				app_mark_chrome_dirty(app)
 				if !sdl3.PollEvent(&ev) do break
 				continue
 			}
@@ -799,7 +792,7 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 			if pane := scrollbar_hit_pane(app, mx, my); pane != nil do hovered_sb = pane.id
 			if hovered_sb != app.mouse.hovered_scrollbar {
 				app.mouse.hovered_scrollbar = hovered_sb
-				chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+				app_mark_chrome_dirty(app)
 				dirty.chrome = true
 			}
 
@@ -816,7 +809,7 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 					app_set_mouse_cursor(cur)
 					divider_cursor_handled = true
 					if prev_hovered != split_node {
-						chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+						app_mark_chrome_dirty(app)
 						dirty.chrome = true
 					}
 				}
@@ -825,7 +818,7 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 				divider_anim_on_mouse_leave(&app.divider_anim)
 			}
 			if prev_hovered != nil && app.mouse.hovered_split_node == nil {
-				chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+				app_mark_chrome_dirty(app)
 				dirty.chrome = true
 			}
 
@@ -843,10 +836,10 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 
 			// C. Autonomous Cursor Determination: Chrome View -> Hyperlink (Cmd-gated) -> Terminal/Session -> Window Default
 			if !divider_cursor_handled {
-				if cur, handled := chrome_view_cursor(&app.chrome_view, &app.layout, &app.tabs_mgr, &app.cmd_center, {mx, my}, &app.session_reg); handled {
+				if hovered_sb != 0 {
 					if app.mouse.hover_link.active do dirty.term = true
 					app.mouse.hover_link = {}
-					app_set_mouse_cursor(cur)
+					app_set_mouse_cursor(.Pointer)
 				} else if hovered_pane != nil {
 					if hovered_pane.kind == .Terminal && hovered_pane.session != nil {
 						if app_update_hyperlink_hover(app) do dirty.term = true
@@ -895,7 +888,7 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 			plat_win.platform_set_window_movable(app.window.handle, true)
 			if scrollbar_drag_active(app) {
 				scrollbar_end_drag(app)
-				chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+				app_mark_chrome_dirty(app)
 			}
 			if app.mouse.is_dragging_divider {
 				app.mouse.is_dragging_divider = false
@@ -915,7 +908,7 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 				} else {
 					divider_anim_on_mouse_leave(&app.divider_anim)
 				}
-				chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+				app_mark_chrome_dirty(app)
 				if !sdl3.PollEvent(&ev) do break
 				continue
 			}
@@ -960,7 +953,7 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 			dirty.chrome = true
 			drop_effect_on_drag_begin(&app.drop_effect)
 			if app.drop_effect.enabled {
-				chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+				app_mark_chrome_dirty(app)
 			}
 		case .DROP_POSITION:
 			dirty.chrome = true
@@ -977,7 +970,7 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 			dirty.chrome = true
 			drop_effect_on_drag_complete(&app.drop_effect)
 			if app.drop_effect.enabled {
-				chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+				app_mark_chrome_dirty(app)
 			}
 		}
 
@@ -992,6 +985,6 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 _clear_pill_hover :: proc(app: ^Term_App) -> bool {
 	if app.layout.pill_hover == .None do return false
 	app.layout.pill_hover = .None
-	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+	app_mark_chrome_dirty(app)
 	return true
 }

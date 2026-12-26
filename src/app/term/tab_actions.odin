@@ -7,8 +7,7 @@ import "core:fmt"
 import "core:strings"
 import keymap "../../../packages/keymap"
 import plat_win "../../platform/window"
-import chrome_render "../../../packages/composer/cmd"
-import chrome_splits "../../../packages/ui/splits"
+import chrome_splits "../../../packages/splits"
 import mux_feat "../../features/multiplexer"
 import tabs_feat "../../features/tabs"
 import client_feat "../../features/session_client"
@@ -104,7 +103,7 @@ _app_tab_move_pane_to_new_tab :: proc(app: ^Term_App, tab_idx: int) {
 		app_select_tab(app, new_idx)
 	}
 	app_sync_layout_and_winsize(app, true)
-	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+	app_mark_chrome_dirty(app)
 }
 
 @(private = "file")
