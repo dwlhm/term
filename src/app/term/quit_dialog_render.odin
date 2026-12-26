@@ -1,73 +1,86 @@
 package term
 
 import "core:fmt"
-import ui "../../../packages/ui"
-import comp "../../../packages/ui/components"
+import gui "../../../packages/gui"
+import gui_widgets "../../../packages/gui/widgets"
 import sess_feat "../../features/session"
+
+@(private = "file")
+QUIT_BADGE_KEEP :: gui.Color(0xA6E3A1FF) // Catppuccin Mocha green
+@(private = "file")
+QUIT_BADGE_KILL :: gui.Color(0xF38BA8FF) // Catppuccin Mocha red
 
 quit_dialog_props :: proc(
 	d: ^Quit_Dialog_State,
 	cands: []Quit_Candidate,
-	layout: ^Layout_State,
-	rows_buf: ^[comp.MAX_LIST_DIALOG_ROWS]comp.List_Dialog_Row,
-	btns_buf: ^[len(Quit_Button)]comp.List_Dialog_Button,
-	hints_buf: ^[2][2]string,
+	rows_buf: ^[APP_QUIT_MAX]gui_widgets.Dialog_Row,
+	btns_buf: ^[len(Quit_Button)]gui_widgets.Dialog_Button,
+	hints_buf: ^[2]gui_widgets.Dialog_Hint,
+	sub_buf: ^[160]u8,
 	title := "Quit Term?",
 	action := "Quit",
 	kind := End_Kind.Quit,
-) -> (props: comp.List_Dialog_Props, ok: bool) {
-	if d == nil || layout == nil || rows_buf == nil || btns_buf == nil || hints_buf == nil || !modal_anim_shown(d.anim) {
+) -> (props: gui_widgets.Dialog_Props, ok: bool) {
+	if d == nil || rows_buf == nil || btns_buf == nil || hints_buf == nil || sub_buf == nil || !modal_anim_shown(d.anim) {
 		return {}, false
 	}
-	n := len(cands)
-	rows := min(n, min(QUIT_VISIBLE_ROWS, comp.MAX_LIST_DIALOG_ROWS))
-	first := clamp(d.selected - rows + 1, 0, max(0, n - rows))
-
-	for k in 0..<rows {
-		i := first + k
+	n := min(len(cands), APP_QUIT_MAX)
+	for i in 0 ..< n {
 		c := &cands[i]
 		row_title := sess_feat.registry_text(&c.title)
-		rows_buf[k] = comp.List_Dialog_Row{
-			index       = i,
+		rows_buf[i] = gui_widgets.Dialog_Row{
 			title       = row_title if len(row_title) > 0 else "program",
-			detail      = sess_feat.registry_text(&c.detail),
+			subtitle    = sess_feat.registry_text(&c.detail),
 			badge       = "Keep running" if c.keep else "Kill",
-			badge_color = ui.COLOR_CHROME_SUCCESS if c.keep else ui.COLOR_CHROME_DANGER,
+			badge_color = QUIT_BADGE_KEEP if c.keep else QUIT_BADGE_KILL,
 			selected    = (i == d.selected),
-			hovered     = (i == d.hover),
 		}
 	}
 
 	for b in Quit_Button {
-		look: comp.Button_Kind = .Primary if b == .Quit else (.Danger if b == .Kill_All else .Normal)
-		btns_buf[b] = comp.List_Dialog_Button{
+		look: gui_widgets.Dialog_Button_Kind = .Primary if b == .Quit else (.Danger if b == .Kill_All else .Secondary)
+		btns_buf[b] = gui_widgets.Dialog_Button{
+			id    = u64(b),
 			label = action if b == .Quit else QUIT_BUTTON_LABELS[b],
 			kind  = look,
 		}
 	}
-	buttons, hints := btns_buf[:], hints_buf[:]
+	buttons := btns_buf[:]
+	hints_buf^ = {{key = "space", label = "Toggle"}, {key = "esc", label = "Cancel"}}
+	hints := hints_buf[:]
 
-	sub := "1 program is still running." if n == 1 else fmt.tprintf("%d programs are still running.", n)
-	sub = fmt.tprintf("%s Kept ones continue in Background Sessions.", sub)
-	hints_buf^ = {{"space", "Toggle"}, {"esc", "Cancel"}}
+	sub: string
 	if kind == .Kill_Session {
 		btns_buf[Quit_Button.Kill_All].label = action
 		buttons = btns_buf[:int(Quit_Button.Kill_All) + 1]
 		sub = "It runs without a tab. Killing it ends its program."
-		hints_buf[0] = {"esc", "Cancel"}
+		hints_buf[0] = {key = "esc", label = "Cancel"}
 		hints = hints_buf[:1]
+	} else if n == 1 {
+		sub = "1 program is still running. Kept ones continue in Background Sessions."
+	} else {
+		sub = fmt.bprintf(sub_buf[:], "%d programs are still running. Kept ones continue in Background Sessions.", n)
 	}
 
-	return comp.List_Dialog_Props{
-		screen_w = layout.screen_w,
-		screen_h = layout.screen_h,
-		scale    = max(1.0, layout.metrics.scale),
-		anim     = d.anim,
-		title    = title,
-		subtitle = sub,
-		rows     = rows_buf[:rows],
-		buttons  = buttons,
-		hints    = hints,
-		measure  = metrics_text_measure(&layout.metrics),
+	return gui_widgets.Dialog_Props{
+		title            = title,
+		body_text        = sub,
+		rows             = rows_buf[:n],
+		rows_interactive = kind != .Kill_Session,
+		buttons          = buttons,
+		hints            = hints,
+		opacity          = chrome_modal_ease(d.anim.t),
 	}, true
+}
+
+gui_quit_dialog_build :: proc(ui: ^gui.Ui, quit: ^App_Quit_State) -> (res: gui_widgets.Dialog_Result, shown: bool) {
+	if ui == nil || quit == nil || !modal_anim_shown(quit.dialog.anim) do return {}, false
+	rows_buf: [APP_QUIT_MAX]gui_widgets.Dialog_Row
+	btns_buf: [len(Quit_Button)]gui_widgets.Dialog_Button
+	hints_buf: [2]gui_widgets.Dialog_Hint
+	sub_buf: [160]u8
+	title, action := end_dialog_words(quit)
+	props, ok := quit_dialog_props(&quit.dialog, quit.candidates[:quit.count], &rows_buf, &btns_buf, &hints_buf, &sub_buf, title, action, quit.kind)
+	if !ok do return {}, false
+	return gui_widgets.dialog(ui, props, key = 1), true
 }

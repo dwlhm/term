@@ -22,8 +22,6 @@ Chrome_View :: struct {
 	resolved_dividers: comp.Resolved_Dividers,
 	resolved_search:   comp.Resolved_Search_Bar,
 	resolved_cc:       comp.Resolved_Command_Palette,
-	resolved_quit:     comp.Resolved_List_Dialog,
-	resolved_takeover: comp.Resolved_Confirm_Dialog,
 	device:            contract.Gpu_Device,
 	queue:             contract.Gpu_Queue,
 	format:            contract.Gpu_Format,

@@ -7,8 +7,8 @@ package term
 
 import "core:time"
 import "vendor:sdl3"
-import ui "../../../packages/ui"
-import comp "../../../packages/ui/components"
+import gui "../../../packages/gui"
+import gui_widgets "../../../packages/gui/widgets"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import client_feat "../../features/session_client"
@@ -69,15 +69,17 @@ takeover_dialog_handle_key :: proc(app: ^Term_App, key: sdl3.Keycode) -> bool {
 	return true // modal: typing never reaches a pane
 }
 
-takeover_dialog_handle_click :: proc(app: ^Term_App, mx, my: f32) -> bool {
+takeover_dialog_apply_result :: proc(app: ^Term_App, res: gui_widgets.Dialog_Result) {
 	d := &app.takeover
-	if !d.anim.visible do return false
-	hit, ok := ui.ui_scene_hit_test(&app.chrome_view.scene, mx, my)
-	if ok && hit.kind == .Modal_Button {
-		if Takeover_Button(hit.index) == .Take_Over do _take_over(app)
-		else if Takeover_Button(hit.index) == .Cancel do modal_anim_close(&d.anim)
+	if !d.anim.visible do return
+	if res.esc_pressed {
+		modal_anim_close(&d.anim)
+		return
 	}
-	return true
+	if res.clicked {
+		if Takeover_Button(res.button_id) == .Take_Over do _take_over(app)
+		else if Takeover_Button(res.button_id) == .Cancel do modal_anim_close(&d.anim)
+	}
 }
 
 @(private = "file")
@@ -91,23 +93,30 @@ _take_over :: proc(app: ^Term_App) {
 
 takeover_dialog_props :: proc(
 	d: ^Takeover_Dialog_State,
-	layout: ^Layout_State,
-	hints_buf: ^[2][2]string,
-) -> (props: comp.Confirm_Dialog_Props, ok: bool) {
-	if d == nil || layout == nil || !modal_anim_shown(d.anim) do return {}, false
-	hints_buf^ = {{"esc", "Cancel"}, {"↵", "Take over"}}
-	return comp.Confirm_Dialog_Props{
-		screen_w       = layout.screen_w,
-		screen_h       = layout.screen_h,
-		scale          = max(1.0, layout.metrics.scale),
-		anim           = d.anim,
+	btns_buf: ^[len(Takeover_Button)]gui_widgets.Dialog_Button,
+	hints_buf: ^[2]gui_widgets.Dialog_Hint,
+) -> (props: gui_widgets.Dialog_Props, ok: bool) {
+	if d == nil || btns_buf == nil || hints_buf == nil || !modal_anim_shown(d.anim) do return {}, false
+	btns_buf^ = {
+		Takeover_Button.Cancel    = {id = u64(Takeover_Button.Cancel), label = TAKEOVER_BUTTON_LABELS[.Cancel], kind = .Secondary},
+		Takeover_Button.Take_Over = {id = u64(Takeover_Button.Take_Over), label = TAKEOVER_BUTTON_LABELS[.Take_Over], kind = .Danger},
+	}
+	hints_buf^ = {{key = "esc", label = "Cancel"}, {key = "↵", label = "Take over"}}
+	return gui_widgets.Dialog_Props{
 		title          = "Take this session back?",
 		highlight_text = string(d.owner_buf[:d.owner_len]),
 		body_text      = "drives it. Taking it back stops that automation.",
-		cancel_label   = TAKEOVER_BUTTON_LABELS[.Cancel],
-		confirm_label  = TAKEOVER_BUTTON_LABELS[.Take_Over],
-		confirm_kind   = .Danger,
+		buttons        = btns_buf[:],
 		hints          = hints_buf[:],
-		measure        = metrics_text_measure(&layout.metrics),
+		opacity        = chrome_modal_ease(d.anim.t),
 	}, true
+}
+
+gui_takeover_dialog_build :: proc(ui: ^gui.Ui, d: ^Takeover_Dialog_State) -> (res: gui_widgets.Dialog_Result, shown: bool) {
+	if ui == nil || d == nil || !modal_anim_shown(d.anim) do return {}, false
+	btns_buf: [len(Takeover_Button)]gui_widgets.Dialog_Button
+	hints_buf: [2]gui_widgets.Dialog_Hint
+	props, ok := takeover_dialog_props(d, &btns_buf, &hints_buf)
+	if !ok do return {}, false
+	return gui_widgets.dialog(ui, props, key = 2), true
 }

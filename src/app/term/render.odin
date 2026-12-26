@@ -498,8 +498,6 @@ app_render_frame :: proc(app: ^Term_App, term_dirty: bool = true, chrome_event_d
 			app.mouse.hovered_scrollbar,
 			app.mouse.scrollbar_pane_id,
 			&app.drop_effect,
-			&app.quit,
-			&app.takeover,
 			app.automation_notice,
 			&app.divider_anim,
 			&app.km,

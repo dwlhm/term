@@ -27,8 +27,6 @@ chrome_view_build_draw_list :: proc(
 	hovered_scrollbar: u32 = 0,
 	dragged_scrollbar: u32 = 0,
 	drop_effect: ^Drop_Effect_State = nil,
-	quit: ^App_Quit_State = nil,
-	takeover: ^Takeover_Dialog_State = nil,
 	notice: Automation_Notice = {},
 	divider_anim: ^Divider_Anim_State = nil,
 	km: ^keymap.Keymap = nil,
@@ -47,8 +45,6 @@ chrome_view_build_draw_list :: proc(
 	cv.resolved_dividers = {}
 	cv.resolved_search = {}
 	cv.resolved_cc = {}
-	cv.resolved_quit = {}
-	cv.resolved_takeover = {}
 
 	path_buf: [3]keymap.Scope
 	key_path := term_focus_path(term_focused_in_alt_screen(mux), &path_buf)
@@ -172,30 +168,13 @@ chrome_view_build_draw_list :: proc(
 		comp.search_bar_emit(&cv.draw_list, cv.resolved_search, sprops)
 	}
 
-	// 4. Modal Overlays (Command Center, Quit Dialog, Takeover Dialog)
+	// 4. Modal Overlays (Command Center; Quit & Takeover Dialogs are in gui_host.odin)
 	if cmd_center != nil && (cmd_center.visible || cmd_center.closing) {
 		rows_buf: [comp.MAX_PALETTE_ROWS]comp.Command_Palette_Row
 		hints_buf: [2][2]string
 		if cc_props, cc_ok := command_center_props(cmd_center, layout, &rows_buf, &hints_buf, km, key_path, platform); cc_ok {
 			cv.resolved_cc = comp.command_palette_resolve(&cv.scene, cc_props)
 			comp.command_palette_emit(&cv.draw_list, cv.resolved_cc, cc_props)
-		}
-	}
-	if quit != nil {
-		qrows_buf: [comp.MAX_LIST_DIALOG_ROWS]comp.List_Dialog_Row
-		qbtns_buf: [len(Quit_Button)]comp.List_Dialog_Button
-		qhints_buf: [2][2]string
-		qtitle, qaction := end_dialog_words(quit)
-		if qprops, qok := quit_dialog_props(&quit.dialog, quit.candidates[:quit.count], layout, &qrows_buf, &qbtns_buf, &qhints_buf, qtitle, qaction, quit.kind); qok {
-			cv.resolved_quit = comp.list_dialog_resolve(&cv.scene, qprops)
-			comp.list_dialog_emit(&cv.draw_list, cv.resolved_quit, qprops)
-		}
-	}
-	if takeover != nil {
-		thints_buf: [2][2]string
-		if tk_props, tk_ok := takeover_dialog_props(takeover, layout, &thints_buf); tk_ok {
-			cv.resolved_takeover = comp.confirm_dialog_resolve(&cv.scene, tk_props)
-			comp.confirm_dialog_emit(&cv.draw_list, cv.resolved_takeover, tk_props)
 		}
 	}
 

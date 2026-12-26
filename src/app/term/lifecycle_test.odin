@@ -5,9 +5,8 @@ import "core:time"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import "vendor:sdl3"
-import ui "../../../packages/ui"
-import comp "../../../packages/ui/components"
-import chrome_dl "../../../packages/ui/draw_list"
+import gui "../../../packages/gui"
+import gui_widgets "../../../packages/gui/widgets"
 
 @(test)
 test_resolve_role :: proc(t: ^testing.T) {
@@ -72,46 +71,33 @@ test_wait_timeout_follows_quit_wait :: proc(t: ^testing.T) {
 
 @(test)
 test_quit_dialog_emit_bounds_and_buttons :: proc(t: ^testing.T) {
-	layout: Layout_State
-	layout_init(&layout, 2.0, 8, 8, 1.0)
-	layout.screen_w = 2560
-	layout.screen_h = 1600
+	quit: App_Quit_State
+	quit_dialog_open(&quit.dialog)
+	_ = quit_dialog_update(&quit.dialog, 1.0)
+	quit.candidates[0] = {id = 1, keep = true}
+	quit.candidates[1] = {id = 2, keep = false}
+	quit.count = 2
 
-	d: Quit_Dialog_State
-	quit_dialog_open(&d)
-	_ = quit_dialog_update(&d, 1.0)
+	u: gui.Ui
+	cfg := gui.DEFAULT_CONFIG
+	cfg.measure_text = proc(_: rawptr, s: string, sz: f32) -> [2]f32 { return {f32(len(s)) * 7, sz * 1.2} }
+	testing.expect_value(t, gui.init(&u, cfg), nil)
+	defer gui.destroy(&u)
 
-	cands := [2]Quit_Candidate{{id = 1, keep = true}, {id = 2, keep = false}}
-	dl: chrome_dl.Ui_Draw_List
-	chrome_dl.ui_draw_list_init(&dl)
-	defer chrome_dl.ui_draw_list_destroy(&dl)
+	gui.frame_begin(&u, 1280, 800, 0)
+	_, shown := gui_quit_dialog_build(&u, &quit)
+	gui.frame_end(&u)
+	testing.expect(t, shown, "quit dialog shown")
+	testing.expect(t, gui.modal_active(&u), "quit dialog is modal")
 
-	scene: ui.Ui_Scene
-	ui.ui_scene_reset(&scene, layout.screen_w, layout.screen_h)
-	qrows_buf: [comp.MAX_LIST_DIALOG_ROWS]comp.List_Dialog_Row
-	qbtns_buf: [len(Quit_Button)]comp.List_Dialog_Button
-	qhints_buf: [2][2]string
-	qprops, qok := quit_dialog_props(&d, cands[:], &layout, &qrows_buf, &qbtns_buf, &qhints_buf)
-	testing.expect(t, qok, "quit props ok")
-	res := comp.list_dialog_resolve(&scene, qprops)
-	comp.list_dialog_emit(&dl, res, qprops)
-	testing.expect_value(t, res.row_count, 2)
-	modal_r := ui.box_rect(res.modal_box)
-	for i in 0..<res.row_count {
-		r := ui.box_rect(res.rows[i].row_box)
-		testing.expect(t, r[0] >= modal_r[0] && r[1] >= modal_r[1] &&
-			r[0]+r[2] <= modal_r[0]+modal_r[2] &&
-			r[1]+r[3] <= modal_r[1]+modal_r[3], "quit row inside modal")
+	kill_x, keep_x, quit_x: f32 = -1, -1, -1
+	for c in gui.commands(&u) {
+		if c.kind != .Text do continue
+		if c.text == "Kill all" do kill_x = c.rect.x
+		if c.text == "Keep all running" do keep_x = c.rect.x
+		if c.text == "Quit" do quit_x = c.rect.x
 	}
-	for b in 0..<res.button_count {
-		br := ui.box_rect(res.button_boxes[b])
-		testing.expect(t, br[2] > 0 && br[0] >= modal_r[0] && br[0]+br[2] <= modal_r[0]+modal_r[2], "button inside modal")
-	}
-	kill_r := ui.box_rect(res.button_boxes[int(Quit_Button.Kill_All)])
-	keep_r := ui.box_rect(res.button_boxes[int(Quit_Button.Keep_All)])
-	quit_r := ui.box_rect(res.button_boxes[int(Quit_Button.Quit)])
-	testing.expect(t, kill_r[0]+kill_r[2] <= keep_r[0], "Kill_All left of Keep_All")
-	testing.expect(t, keep_r[0]+keep_r[2] <= quit_r[0], "Keep_All left of Quit")
+	testing.expect(t, kill_x >= 0 && keep_x > kill_x && quit_x > keep_x, "Kill all left of Keep all running left of Quit")
 }
 
 // The core did not answer LIST in time: every shown session is asked about,

@@ -17,6 +17,7 @@ import "../../../packages/composer/cmd"
 import "../../../packages/composer/cmd/prim"
 import "../../../packages/composer/cmd/sprite"
 import "../../../packages/gui"
+import gui_widgets "../../../packages/gui/widgets"
 import keymap "../../../packages/keymap"
 import tc "../../../packages/text/core"
 import cursor "../../../packages/vt/cursor"
@@ -74,9 +75,18 @@ Gui_Host_State :: struct {
 	overview:       ^Overview_State,
 	layout:         ^Layout_State,
 	tabs:           ^tabs_feat.Tabs_Manager,
+	quit:           ^App_Quit_State,
+	takeover:       ^Takeover_Dialog_State,
 	snapshots:      ^snapshot.Snapshot_Store, // the pictures its cards name
 	overview_shown: bool, // in the last frame
 	images_gone:    int, // pictures of the last encode that were replaced or dropped since the frame
+
+	// Dialogs: hash of inputs to invalidate on animation/state change, and pending results.
+	dialog_sig:       u64,
+	quit_res:         gui_widgets.Dialog_Result,
+	quit_has_res:     bool,
+	takeover_res:     gui_widgets.Dialog_Result,
+	takeover_has_res: bool,
 
 	// Identity pill: last frame's geometry, used for pointer routing even when the
 	// Overview's modal keeps gui's hit test inside its own subtree.
@@ -190,7 +200,7 @@ gui_host_resize :: proc(h: ^Gui_Host_State, size: [2]f32, density: f32) {
 // input can wake it. now is the clock of gui_host_frame.
 gui_host_wait_ms :: proc(h: ^Gui_Host_State, now: time.Duration) -> i32 {
 	if !h.ready do return -1
-	if h.action_count > 0 || h.pill_action != .None || h.pill_menu || overview_has_work(h.overview) || gui.wants_frame(&h.ui, now) do return 0
+	if h.action_count > 0 || h.pill_action != .None || h.pill_menu || h.quit_has_res || h.takeover_has_res || overview_has_work(h.overview) || gui.wants_frame(&h.ui, now) do return 0
 	deadline, ok := gui.next_wake(&h.ui)
 	if !ok do return -1
 	ms := (deadline - now + time.Millisecond - 1) / time.Millisecond
@@ -210,6 +220,7 @@ gui_host_frame :: proc(h: ^Gui_Host_State, now: time.Duration, water: bool) -> (
 		gui.invalidate(&h.ui)
 	}
 	_gui_host_pill_sync(h)
+	_gui_host_dialog_sync(h)
 	if !gui.wants_frame(&h.ui, now) do return water
 
 	gui.frame_begin(&h.ui, h.size.x, h.size.y, now)
@@ -247,6 +258,46 @@ _gui_host_pill_sync :: proc(h: ^Gui_Host_State) {
 	}
 }
 
+@(private = "file")
+_gui_host_dialog_active :: proc(h: ^Gui_Host_State) -> bool {
+	if h.quit != nil && modal_anim_shown(h.quit.dialog.anim) do return true
+	if h.takeover != nil && modal_anim_shown(h.takeover.anim) do return true
+	return false
+}
+
+@(private = "file")
+_gui_host_dialog_sig :: proc(h: ^Gui_Host_State) -> u64 {
+	mix :: proc(p, v: u64) -> u64 { return (p ~ v) * 0x100000001B3 }
+	p: u64 = 0xCBF29CE484222325
+	if h.quit != nil && modal_anim_shown(h.quit.dialog.anim) {
+		p = mix(p, 1)
+		p = mix(p, u64(transmute(u32)(h.quit.dialog.anim.t)))
+		p = mix(p, u64(h.quit.dialog.selected))
+		p = mix(p, u64(h.quit.count))
+		p = mix(p, u64(h.quit.kind))
+		for i in 0 ..< h.quit.count {
+			p = mix(p, u64(h.quit.candidates[i].id))
+			p = mix(p, u64(1 if h.quit.candidates[i].keep else 0))
+		}
+	}
+	if h.takeover != nil && modal_anim_shown(h.takeover.anim) {
+		p = mix(p, 2)
+		p = mix(p, u64(transmute(u32)(h.takeover.anim.t)))
+		p = mix(p, u64(h.takeover.owner_len))
+		for b in h.takeover.owner_buf[:h.takeover.owner_len] do p = mix(p, u64(b))
+	}
+	return p
+}
+
+@(private = "file")
+_gui_host_dialog_sync :: proc(h: ^Gui_Host_State) {
+	sig := _gui_host_dialog_sig(h)
+	if sig != h.dialog_sig {
+		h.dialog_sig = sig
+		gui.invalidate(&h.ui)
+	}
+}
+
 // _gui_host_build is Term's gui tree.
 @(private = "file")
 _gui_host_build :: proc(h: ^Gui_Host_State) {
@@ -266,6 +317,18 @@ _gui_host_build :: proc(h: ^Gui_Host_State) {
 	} else {
 		h.pill = {}
 		h.pill_hover = .None
+	}
+	if qres, qshown := gui_quit_dialog_build(&h.ui, h.quit); qshown {
+		if qres.clicked || qres.row_clicked || qres.nav_delta != 0 || qres.space_pressed || qres.esc_pressed {
+			h.quit_res = qres
+			h.quit_has_res = true
+		}
+	}
+	if tres, tshown := gui_takeover_dialog_build(&h.ui, h.takeover); tshown {
+		if tres.clicked || tres.esc_pressed {
+			h.takeover_res = tres
+			h.takeover_has_res = true
+		}
 	}
 	if h.water_shown {
 		window := gui.Style {
@@ -539,7 +602,7 @@ gui_host_sync_text_input :: proc(h: ^Gui_Host_State, window: ^sdl3.Window) {
 
 @(private = "file")
 _pill_pointer_at :: proc(h: ^Gui_Host_State, pos: [2]f32, pane_holds_pointer: bool) -> bool {
-	if pane_holds_pointer {
+	if pane_holds_pointer || _gui_host_dialog_active(h) {
 		if h.pill_hover != .None {
 			h.pill_hover = .None
 			gui.invalidate(&h.ui)

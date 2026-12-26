@@ -114,28 +114,9 @@ test_chrome_view_scene_verified_across_all_ui_states :: proc(t: ^testing.T) {
 	rep = ui.ui_verify_scene(&cv.scene)
 	testing.expectf(t, rep.ok, "Command Center verify failed: %s", string(rep.first_error[:rep.first_error_len]))
 
-	// 5. Quit Dialog
-	quit: App_Quit_State
-	quit_dialog_open(&quit.dialog)
-	_ = quit_dialog_update(&quit.dialog, 1.0)
-	quit.candidates[0] = {id = 1, keep = true}
-	quit.count = 1
-	_ = chrome_view_build_draw_list(cv, &layout, &tabs, &mux, nil, nil, nil, 0.0, nil, nil, 0, 0, nil, &quit)
-	rep = ui.ui_verify_scene(&cv.scene)
-	testing.expectf(t, rep.ok, "Quit Dialog verify failed: %s", string(rep.first_error[:rep.first_error_len]))
-
-	// 6. Takeover Dialog
-	takeover: Takeover_Dialog_State
-	modal_anim_open(&takeover.anim)
-	_ = modal_anim_update(&takeover.anim, 1.0)
-	takeover.owner_len = copy(takeover.owner_buf[:], "agent:build")
-	_ = chrome_view_build_draw_list(cv, &layout, &tabs, &mux, nil, nil, nil, 0.0, nil, nil, 0, 0, nil, nil, &takeover)
-	rep = ui.ui_verify_scene(&cv.scene)
-	testing.expectf(t, rep.ok, "Takeover Dialog verify failed: %s", string(rep.first_error[:rep.first_error_len]))
-
-	// Verify Modal_Backdrop blocks underlying tab hits
+	// Verify Modal_Backdrop blocks underlying tab hits when Command Center is open
 	hit, ok := ui.ui_scene_hit_test(&cv.scene, 100, 18)
-	testing.expect(t, ok && hit.kind == .Modal_Backdrop, "Modal_Backdrop must block tab hits when Takeover Dialog is open")
+	testing.expect(t, ok && hit.kind == .Modal_Backdrop, "Modal_Backdrop must block tab hits when Command Center is open")
 
 	// 7. Split Divider in Ui_Scene
 	left_leaf := new(chrome_splits.Split_Node)

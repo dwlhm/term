@@ -161,8 +161,7 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 	mx := f32(ev.x) * ratio
 	my := f32(ev.y) * ratio
 
-	if quit_dialog_handle_click(app, mx, my) || takeover_dialog_handle_click(app, mx, my) {
-		chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+	if app.quit.dialog.anim.visible || app.takeover.anim.visible {
 		return
 	}
 	if app.cmd_center.visible {
@@ -645,6 +644,20 @@ app_run_gui_actions :: proc(app: ^Term_App) -> (ran: bool) {
 		app_show_tab_context_menu(app, app.tabs_mgr.active_idx, pos.x, pos.y)
 		ran = true
 	}
+	if app.gui.quit_has_res {
+		res := app.gui.quit_res
+		app.gui.quit_has_res = false
+		app.gui.quit_res = {}
+		quit_dialog_apply_result(app, res)
+		ran = true
+	}
+	if app.gui.takeover_has_res {
+		res := app.gui.takeover_res
+		app.gui.takeover_has_res = false
+		app.gui.takeover_res = {}
+		takeover_dialog_apply_result(app, res)
+		ran = true
+	}
 	count := app.gui.action_count
 	app.gui.action_count = 0
 	for action in app.gui.actions[:count] {
@@ -731,12 +744,8 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 				dirty.chrome = true
 			}
 
-			if app.quit.dialog.anim.visible {
+			if app.quit.dialog.anim.visible || app.takeover.anim.visible {
 				if _clear_pill_hover(app) do dirty.chrome = true
-				if quit_dialog_handle_motion(app, mx, my) {
-					chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
-					dirty.chrome = true
-				}
 				if !sdl3.PollEvent(&ev) do break
 				continue
 			}

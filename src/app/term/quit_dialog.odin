@@ -6,7 +6,7 @@ package term
 // Killing a background session shows its row and one Kill button (Kill_All).
 
 import "vendor:sdl3"
-import ui "../../../packages/ui"
+import gui_widgets "../../../packages/gui/widgets"
 
 Quit_Button :: enum u8 { Kill_All, Keep_All, Quit }
 
@@ -46,36 +46,29 @@ quit_dialog_handle_key :: proc(app: ^Term_App, key: sdl3.Keycode) -> bool {
 	return true
 }
 
-quit_dialog_handle_click :: proc(app: ^Term_App, mx, my: f32) -> bool {
+quit_dialog_apply_result :: proc(app: ^Term_App, res: gui_widgets.Dialog_Result) {
 	d := &app.quit.dialog
-	if !d.anim.visible do return false
+	if !d.anim.visible do return
 	cands := app_quit_candidates(app)
-	hit, ok := ui.ui_scene_hit_test(&app.chrome_view.scene, mx, my)
-	if ok {
-		if hit.kind == .Modal_Row && hit.index >= 0 && hit.index < len(cands) {
-			d.selected = hit.index
-			_toggle_keep(app, hit.index)
-			return true
-		}
-		if hit.kind == .Modal_Button && hit.index >= 0 && hit.index < len(Quit_Button) {
-			_press(app, Quit_Button(hit.index))
-			return true
-		}
+	if res.esc_pressed {
+		app_quit_cancel(app)
+		return
 	}
-	return true // modal: clicks outside do nothing
-}
-
-quit_dialog_handle_motion :: proc(app: ^Term_App, mx, my: f32) -> (changed: bool) {
-	d := &app.quit.dialog
-	if !d.anim.visible do return false
-	hover := -1
-	hit, ok := ui.ui_scene_hit_test(&app.chrome_view.scene, mx, my)
-	if ok && hit.kind == .Modal_Row {
-		hover = hit.index
+	if res.nav_delta != 0 && len(cands) > 0 {
+		step := 1 if res.nav_delta > 0 else len(cands) - 1
+		d.selected = (d.selected + step) % len(cands)
 	}
-	changed = hover != d.hover
-	d.hover = hover
-	return
+	if res.space_pressed {
+		_toggle_keep(app, d.selected)
+	}
+	if res.row_clicked && res.row_index >= 0 && res.row_index < len(cands) {
+		d.selected = res.row_index
+		_toggle_keep(app, res.row_index)
+		return
+	}
+	if res.clicked && res.button_id < u64(len(Quit_Button)) {
+		_press(app, Quit_Button(res.button_id))
+	}
 }
 
 // _toggle_keep: a background session is already kept, so killing one offers no choice.

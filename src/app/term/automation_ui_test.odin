@@ -5,6 +5,7 @@ package term
 
 import "core:testing"
 import "vendor:sdl3"
+import gui "../../../packages/gui"
 import keymap "../../../packages/keymap"
 import ui "../../../packages/ui"
 import comp "../../../packages/ui/components"
@@ -97,23 +98,32 @@ test_held_notice_follows_typing_into_a_held_session :: proc(t: ^testing.T) {
 test_takeover_dialog_is_modal_with_two_buttons :: proc(t: ^testing.T) {
 	app := new(Term_App)
 	defer free(app)
-	layout := _layout()
 	d := &app.takeover
 	modal_anim_open(&d.anim)
 	_ = modal_anim_update(&d.anim, 1.0)
 	d.owner_len = copy(d.owner_buf[:], "flow.lua:commit")
-	dl: chrome_dl.Ui_Draw_List
-	chrome_dl.ui_draw_list_init(&dl)
-	defer chrome_dl.ui_draw_list_destroy(&dl)
-	hints_buf: [2][2]string
-	tk_props, tk_ok := takeover_dialog_props(d, &layout, &hints_buf)
-	testing.expect(t, tk_ok, "takeover props ok")
-	res := comp.confirm_dialog_resolve(&app.chrome_view.scene, tk_props)
-	comp.confirm_dialog_emit(&dl, res, tk_props)
-	cancel, take := ui.box_rect(res.cancel_box), ui.box_rect(res.confirm_box)
-	testing.expect(t, cancel[2] > 0 && take[2] > 0 && cancel[0] + cancel[2] <= take[0], "Cancel left of Take over")
+
+	u: gui.Ui
+	cfg := gui.DEFAULT_CONFIG
+	cfg.measure_text = proc(_: rawptr, s: string, sz: f32) -> [2]f32 { return {f32(len(s)) * 7, sz * 1.2} }
+	testing.expect_value(t, gui.init(&u, cfg), nil)
+	defer gui.destroy(&u)
+
+	gui.frame_begin(&u, 1280, 800, 0)
+	_, shown := gui_takeover_dialog_build(&u, d)
+	gui.frame_end(&u)
+	testing.expect(t, shown, "takeover dialog shown")
+	testing.expect(t, gui.modal_active(&u), "takeover dialog is modal")
+	testing.expect(t, gui.pointer_over_ui(&u, {1, 1}), "modal scrim swallows clicks outside panel")
+
+	cancel_x, take_x: f32 = -1, -1
+	for c in gui.commands(&u) {
+		if c.kind != .Text do continue
+		if c.text == "Cancel" do cancel_x = c.rect.x
+		if c.text == "Take over" do take_x = c.rect.x
+	}
+	testing.expect(t, cancel_x >= 0 && take_x > cancel_x, "Cancel left of Take over")
 	testing.expect(t, takeover_dialog_handle_key(app, sdl3.K_A), "modal: other keys are swallowed")
-	testing.expect(t, takeover_dialog_handle_click(app, 1, 1), "modal: clicks outside are swallowed")
 	testing.expect(t, takeover_dialog_handle_key(app, sdl3.K_ESCAPE) && !d.anim.visible, "esc cancels")
 	testing.expect(t, !takeover_dialog_handle_key(app, sdl3.K_RETURN), "closed: keys go to the pane again")
 }
