@@ -497,10 +497,8 @@ app_render_frame :: proc(app: ^Term_App, term_dirty: bool = true, chrome_event_d
 			app.mouse.hovered_scrollbar,
 			app.mouse.scrollbar_pane_id,
 			&app.drop_effect,
-			app.automation_notice,
 			&app.divider_anim,
 			&app.km,
-			lost_peers = app_peer_lost_panes(app),
 			top_bar_bg = overview_top_bar_bg(&app.overview),
 		) || chrome_dirty
 	}

@@ -18,10 +18,13 @@ import "../../../packages/composer/cmd/prim"
 import "../../../packages/composer/cmd/sprite"
 import "../../../packages/gui"
 import gui_widgets "../../../packages/gui/widgets"
-import keymap "../../../packages/keymap"
+import km_pkg "../../../packages/keymap"
 import tc "../../../packages/text/core"
 import cursor "../../../packages/vt/cursor"
 import tabs_feat "../../features/tabs"
+import mux_feat "../../features/multiplexer"
+import sess_feat "../../features/session"
+import client_feat "../../features/session_client"
 import snapshot "../../core/render/snapshot"
 import plat_clip "../../platform/clipboard"
 import plat_font "../../platform/font"
@@ -47,7 +50,7 @@ Mouse_Buttons :: bit_set[0 ..< 32;u32]
 // Gui_Host_State must not move after init: ui points to keymap and to itself.
 Gui_Host_State :: struct {
 	ui:             gui.Ui,
-	keymap:         keymap.Keymap,
+	keymap:         km_pkg.Keymap,
 	renderer:       ^cmd.Gui_Renderer, // on the heap: its sprites point to its shaper
 	water:          Water_Pass,
 	water_shown:    bool,
@@ -77,8 +80,12 @@ Gui_Host_State :: struct {
 	tabs:           ^tabs_feat.Tabs_Manager,
 	quit:           ^App_Quit_State,
 	takeover:       ^Takeover_Dialog_State,
-	search:         ^Search_State,
-	snapshots:      ^snapshot.Snapshot_Store, // the pictures its cards name
+	search:            ^Search_State,
+	mux:               ^mux_feat.Multiplexer,
+	clients:           ^client_feat.Client_Set,
+	automation_notice: ^Automation_Notice,
+	term_km:           ^km_pkg.Keymap,
+	snapshots:         ^snapshot.Snapshot_Store, // the pictures its cards name
 	overview_shown: bool, // in the last frame
 	images_gone:    int, // pictures of the last encode that were replaced or dropped since the frame
 
@@ -93,6 +100,9 @@ Gui_Host_State :: struct {
 	search_sig:       u64,
 	search_res:       Search_Bar_Result,
 	search_has_res:   bool,
+
+	// Pane overlays (floating surface frames + automation/peer-lost banners).
+	pane_chrome_sig:  u64,
 
 	// Identity pill: last frame's geometry, used for pointer routing even when the
 	// Overview's modal keeps gui's hit test inside its own subtree.
@@ -151,7 +161,7 @@ _gui_host_create :: proc(h: ^Gui_Host_State) -> (failure: string) {
 	}
 	if !_gui_water_init(h) do return "water pass"
 
-	problems, keys_ok := term_gui_keymap_init(&h.keymap, keymap.platform_host(), allocator)
+	problems, keys_ok := term_gui_keymap_init(&h.keymap, km_pkg.platform_host(), allocator)
 	// The pane's keymap has the same shortcuts and has already reported their warnings.
 	for p in problems do if p.severity == .Error do fmt.eprintfln("term: gui keymap: %s", p.message)
 	if !keys_ok do return "keymap"
@@ -173,7 +183,7 @@ _gui_host_create :: proc(h: ^Gui_Host_State) -> (failure: string) {
 gui_host_destroy :: proc(h: ^Gui_Host_State) {
 	if h == nil do return
 	gui.destroy(&h.ui)
-	keymap.keymap_destroy(&h.keymap)
+	km_pkg.keymap_destroy(&h.keymap)
 	water_pass_destroy(&h.water)
 	if h.renderer != nil {
 		cmd.gui_renderer_destroy(h.renderer)
@@ -228,6 +238,7 @@ gui_host_frame :: proc(h: ^Gui_Host_State, now: time.Duration, water: bool) -> (
 	_gui_host_pill_sync(h)
 	_gui_host_dialog_sync(h)
 	_gui_host_search_sync(h)
+	_gui_host_pane_chrome_sync(h)
 	if !gui.wants_frame(&h.ui, now) do return water
 
 	gui.frame_begin(&h.ui, h.size.x, h.size.y, now)
@@ -321,9 +332,81 @@ _gui_host_search_sync :: proc(h: ^Gui_Host_State) {
 	}
 }
 
+@(private = "file")
+_gui_host_pane_chrome_sync :: proc(h: ^Gui_Host_State) {
+	mix :: proc(p, v: u64) -> u64 { return (p ~ v) * 0x100000001B3 }
+	p: u64 = 0xCBF29CE484222325
+	if h.mux != nil {
+		notice := h.automation_notice^ if h.automation_notice != nil else Automation_Notice{}
+		for &pane in h.mux.panes {
+			if pane.rect[2] <= 0 || pane.rect[3] <= 0 do continue
+			if pane.is_floating {
+				if fp, ok := surface_view_chrome_props(&pane, h.density); ok {
+					p = mix(p, u64(pane.id))
+					p = mix(p, u64(1 if fp.modal else 0))
+					for v in ([?]f32{fp.content_rect.x, fp.content_rect.y, fp.content_rect.w, fp.content_rect.h}) {
+						p = mix(p, u64(transmute(u32)(v)))
+					}
+					for b in fp.title do p = mix(p, u64(b))
+				}
+			}
+			if pane.session != nil {
+				lost := h.clients != nil && client_feat.client_set_lost(h.clients, pane.session)
+				owner, pass := sess_feat.session_controller(pane.session)
+				active_notice := automation_notice_active(notice, pane.session)
+				if lost || len(owner) > 0 || active_notice {
+					p = mix(p, u64(pane.id) | (u64(1) << 32))
+					p = mix(p, (u64(1 if lost else 0) << 2) | (u64(1 if pass else 0) << 1) | u64(1 if active_notice else 0))
+					if active_notice do p = mix(p, u64(notice.kind))
+					for v in pane.rect do p = mix(p, u64(transmute(u32)(v)))
+					for b in owner do p = mix(p, u64(b))
+				}
+			}
+		}
+	}
+	if p != h.pane_chrome_sig {
+		h.pane_chrome_sig = p
+		gui.invalidate(&h.ui)
+	}
+}
+
+@(private = "file")
+_gui_host_build_pane_chrome :: proc(h: ^Gui_Host_State) {
+	if h.mux == nil do return
+	notice := h.automation_notice^ if h.automation_notice != nil else Automation_Notice{}
+	path_buf: [3]km_pkg.Scope
+	key_path := term_focus_path(term_focused_in_alt_screen(h.mux), &path_buf)
+	takeover_lbl_buf: [64]u8
+	takeover_shortcut := term_action_label(h.term_km, .Automation_Takeover, key_path, TERM_HOST_PLATFORM, takeover_lbl_buf[:])
+
+	for &pane in h.mux.panes {
+		if pane.rect[2] <= 0 || pane.rect[3] <= 0 do continue
+		if pane.is_floating {
+			if fprops, fok := surface_view_chrome_props(&pane, h.density); fok {
+				_, _, _ = gui_widgets.panel(&h.ui, fprops, key = u64(pane.id))
+			}
+		}
+		if pane.session == nil do continue
+		text_buf: [192]u8
+		if h.clients != nil && client_feat.client_set_lost(h.clients, pane.session) {
+			_, peer := client_feat.client_set_session(h.clients, pane.session)
+			one := [1]Peer_Lost_Pane{{pane.session, peer}}
+			if lprops, lok := peer_lost_banner_props(&pane, one[:], h.density, &text_buf); lok {
+				_, _ = gui_widgets.banner(&h.ui, lprops, key = u64(pane.id))
+			}
+		} else {
+			notice_kind: Maybe(Automation_Notice_Kind) = notice.kind if automation_notice_active(notice, pane.session) else nil
+			if bprops, bok := automation_banner_props(&pane, notice_kind, h.density, &text_buf, takeover_shortcut); bok {
+				_, _ = gui_widgets.banner(&h.ui, bprops, key = u64(pane.id))
+			}
+		}
+	}
+}
+
 // _gui_host_build is Term's gui tree.
 @(private = "file")
 _gui_host_build :: proc(h: ^Gui_Host_State) {
+	_gui_host_build_pane_chrome(h)
 	if h.overview_shown do overview_build(&h.ui, h.overview)
 	if props, ok := identity_pill_view_props(h.layout, h.tabs, h.density, h.pill_hover); ok {
 		if h.overview_shown {
@@ -387,7 +470,7 @@ gui_host_frame_done :: proc(h: ^Gui_Host_State) {
 
 	ROOT_NODE :: u32(0)
 	for event in gui.node_events(&h.ui, ROOT_NODE) {
-		command := event.(keymap.Command) or_continue
+		command := event.(km_pkg.Command) or_continue
 		action := command_to_action(command) or_continue
 		// A modal keeps shortcuts from Term, as its own dialogs do.
 		if gui.modal_active(&h.ui) && !(h.overview_shown && action in OVERVIEW_SHORTCUTS) do continue

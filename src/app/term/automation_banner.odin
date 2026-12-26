@@ -7,12 +7,21 @@ package term
 
 import "core:fmt"
 import "core:time"
-import ui "../../../packages/ui"
-import comp "../../../packages/ui/components"
+import gui "../../../packages/gui"
+import gui_widgets "../../../packages/gui/widgets"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 
 AUTOMATION_HELD_NOTICE :: 3 * time.Second
+
+@(private = "file")
+BANNER_DOT_ACCENT :: gui.Color(0x89B4FAFF) // Catppuccin Mocha blue
+@(private = "file")
+BANNER_DOT_SUCCESS :: gui.Color(0xA6E3A1FF) // green
+@(private = "file")
+BANNER_DOT_WARNING :: gui.Color(0xF9E2AFFF) // yellow
+@(private = "file")
+BANNER_DOT_FAINT :: gui.Color(0x6C7086FF) // overlay0
 
 // Automation_Notice: a moment's message on one pane (the session is only
 // compared, never read through): its input is held, or a takeover found no
@@ -38,46 +47,46 @@ automation_notice_active :: proc(n: Automation_Notice, sess: ^sess_feat.Terminal
 	return sess != nil && n.session == sess && time.tick_diff(time.tick_now(), n.until) > 0
 }
 
-// automation_banner_props builds Notice_Banner_Props for a pane's banner.
+// automation_banner_props builds gui_widgets.Banner_Props for a pane's banner (logical pixels).
 automation_banner_props :: proc(
-	layout: ^Layout_State,
 	pane: ^mux_feat.Pane_Entry,
 	notice: Maybe(Automation_Notice_Kind),
+	density: f32,
+	text_buf: ^[192]u8,
 	takeover_shortcut: string = "",
-) -> (props: comp.Notice_Banner_Props, ok: bool) {
-	if layout == nil || pane == nil || pane.session == nil do return {}, false
+) -> (props: gui_widgets.Banner_Props, ok: bool) {
+	if pane == nil || pane.session == nil || text_buf == nil do return {}, false
 	owner, pass := sess_feat.session_controller(pane.session)
 	kind, noticed := notice.?
 	if len(owner) == 0 && !(noticed && kind == .None) do return {}, false
 	held := noticed && kind == .Held
 	text: string
-	dot := ui.COLOR_CHROME_ACCENT
+	dot := BANNER_DOT_ACCENT
 	switch {
 	case len(owner) == 0:
-		text, dot = "No automation drives a pane here", ui.COLOR_CHROME_TEXT_FAINT
+		text, dot = "No automation drives a pane here", BANNER_DOT_FAINT
 	case pass:
-		text, dot = fmt.tprintf("%s waits for you: type here", owner), ui.COLOR_CHROME_SUCCESS
+		text, dot = fmt.bprintf(text_buf[:], "%s waits for you: type here", owner), BANNER_DOT_SUCCESS
 	case held:
-		dot = ui.COLOR_CHROME_WARNING
+		dot = BANNER_DOT_WARNING
 		if len(takeover_shortcut) > 0 {
-			text = fmt.tprintf("%s holds this session: your input is held · %s take over", owner, takeover_shortcut)
+			text = fmt.bprintf(text_buf[:], "%s holds this session: your input is held · %s take over", owner, takeover_shortcut)
 		} else {
-			text = fmt.tprintf("%s holds this session: your input is held", owner)
+			text = fmt.bprintf(text_buf[:], "%s holds this session: your input is held", owner)
 		}
 	case:
 		if len(takeover_shortcut) > 0 {
-			text = fmt.tprintf("%s drives this session · %s take over", owner, takeover_shortcut)
+			text = fmt.bprintf(text_buf[:], "%s drives this session · %s take over", owner, takeover_shortcut)
 		} else {
-			text = fmt.tprintf("%s drives this session", owner)
+			text = fmt.bprintf(text_buf[:], "%s drives this session", owner)
 		}
 	}
-	return comp.Notice_Banner_Props{
-		pane_box     = ui.box_from_rect(pane.rect),
-		text         = text,
-		dot_color    = dot,
-		highlight_bg = pass || held,
-		scale        = layout.metrics.scale,
-		alpha        = 1.0,
-		measure      = metrics_text_measure(&layout.metrics),
+	inv := 1.0 / max(f32(1.0), density)
+	return gui_widgets.Banner_Props{
+		bounds    = {pane.rect[0] * inv, pane.rect[1] * inv, pane.rect[2] * inv, pane.rect[3] * inv},
+		text      = text,
+		dot_color = dot,
+		highlight = pass || held,
+		opacity   = 1.0,
 	}, true
 }

@@ -26,11 +26,9 @@ chrome_view_build_draw_list :: proc(
 	hovered_scrollbar: u32 = 0,
 	dragged_scrollbar: u32 = 0,
 	drop_effect: ^Drop_Effect_State = nil,
-	notice: Automation_Notice = {},
 	divider_anim: ^Divider_Anim_State = nil,
 	km: ^keymap.Keymap = nil,
 	platform: keymap.Platform = TERM_HOST_PLATFORM,
-	lost_peers: []Peer_Lost_Pane = nil,
 	top_bar_bg: [4]f32 = {}, // no alpha = none
 ) -> (dirty: bool) {
 	if cv == nil do return false
@@ -46,28 +44,11 @@ chrome_view_build_draw_list :: proc(
 
 	path_buf: [3]keymap.Scope
 	key_path := term_focus_path(term_focused_in_alt_screen(mux), &path_buf)
-	takeover_lbl_buf: [64]u8
-	takeover_shortcut := term_action_label(km, .Automation_Takeover, key_path, platform, takeover_lbl_buf[:])
 
-	// 1. Draw Pane Components & Cursor
+	// 1. Draw Pane Components & Cursor (floating surface frames & banners are in gui_host.odin)
 	if mux != nil {
 		for &pane, pane_idx in mux.panes {
 			if pane.rect[2] <= 0 || pane.rect[3] <= 0 do continue
-
-			if pane.is_floating {
-				if fprops, fok := surface_view_chrome_props(layout, &pane); fok {
-					cbox, hbox, cok := comp.floating_surface_chrome_resolve(&cv.scene, fprops)
-					if cok do comp.floating_surface_chrome_emit(&cv.draw_list, fprops, cbox, hbox)
-				}
-			}
-
-			// A pane whose peer is unreachable says so first: nothing typed there arrives.
-			notice_kind: Maybe(Automation_Notice_Kind) = notice.kind if automation_notice_active(notice, pane.session) else nil
-			if lprops, lok := peer_lost_banner_props(layout, &pane, lost_peers); lok {
-				_, _ = comp.notice_banner_resolve_emit(&cv.scene, &cv.draw_list, lprops)
-			} else if bprops, bok := automation_banner_props(layout, &pane, notice_kind, takeover_shortcut); bok {
-				_, _ = comp.notice_banner_resolve_emit(&cv.scene, &cv.draw_list, bprops)
-			}
 
 			// 2. Draw Cursor for inactive split panes (focused pane cursor lives on dedicated CURSOR_LAYER_ID)
 			if pane.session != nil {

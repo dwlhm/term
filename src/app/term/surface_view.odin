@@ -3,8 +3,7 @@ package term
 // Multi-Surface (OSC 8400) Floating Pane Geometry & Modal Chrome.
 // Part of Tier 3 Application Shell (src/app/term/*).
 
-import ui "../../../packages/ui"
-import comp "../../../packages/ui/components"
+import gui_widgets "../../../packages/gui/widgets"
 import core_terminal "../../../packages/vt"
 import mux_feat "../../features/multiplexer"
 
@@ -49,22 +48,18 @@ surface_popup_body_rect :: proc(
 }
 
 surface_view_chrome_props :: proc(
-	layout: ^Layout_State,
 	pane: ^mux_feat.Pane_Entry,
-) -> (props: comp.Floating_Surface_Chrome_Props, ok: bool) {
-	if layout == nil || pane == nil || !pane.is_floating || pane.session == nil do return {}, false
+	density: f32,
+) -> (props: gui_widgets.Panel_Props, ok: bool) {
+	if pane == nil || !pane.is_floating || pane.session == nil do return {}, false
 	s := core_terminal.terminal_surface_find(&pane.session.term, pane.surface_id)
 	if s == nil || !s.visible || s.chrome == .None do return {}, false
-	kind: comp.Floating_Surface_Chrome_Kind = .Modal if s.chrome == .Modal else .Card
+	inv := 1.0 / max(f32(1.0), density)
 	title := core_terminal.terminal_surface_title(s) if s.title_len > 0 else ""
-	return comp.Floating_Surface_Chrome_Props{
-		pane_box = ui.box_from_rect(pane.rect),
-		kind     = kind,
-		title    = title,
-		id       = pane.id,
-		scale    = max(1.0, layout.metrics.scale),
-		alpha    = 1.0,
-		screen_w = layout.screen_w,
-		screen_h = layout.screen_h,
+	return gui_widgets.Panel_Props{
+		content_rect = {pane.rect[0] * inv, pane.rect[1] * inv, pane.rect[2] * inv, pane.rect[3] * inv},
+		title        = title,
+		modal        = s.chrome == .Modal,
+		opacity      = 1.0,
 	}, true
 }

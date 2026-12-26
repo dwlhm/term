@@ -1,0 +1,138 @@
+package gui_widgets
+
+// Generic floating panel frame (optional backdrop scrim, tactile surface with
+// Gaussian shadow and inner bevel, and optional header bar with title).
+//
+// Zero Term concepts; no steady-state heap allocations.
+
+import gui ".."
+
+Panel_Theme :: struct {
+	scrim_bg:      gui.Color,
+	bg:            gui.Color,
+	border:        gui.Color,
+	top_highlight: gui.Color,
+	bottom_shade:  gui.Color,
+	shadow:        gui.Shadow,
+	title_color:   gui.Color,
+	radius:        f32,
+	header_height: f32,
+	title_size:    f32,
+}
+
+PANEL_THEME_DEFAULT :: Panel_Theme {
+	scrim_bg      = 0x11111B99, // Catppuccin Mocha crust, 60%
+	bg            = 0x1E1E2EFF, // base
+	border        = 0x45475AFF, // surface1
+	top_highlight = 0xFFFFFF1A,
+	bottom_shade  = 0x00000059,
+	shadow        = {offset = {0, 10}, blur = 28, spread = 0, color = 0x0000008C},
+	title_color   = 0xCDD6F4FF, // text
+	radius        = 12,
+	header_height = 32,
+	title_size    = 13,
+}
+
+Panel_Props :: struct {
+	content_rect: gui.Layout_Rect, // inner content area; header sits above it
+	title:        string,
+	modal:        bool, // draws backdrop scrim across the window
+	opacity:      f32,  // 0 treated as 1
+	theme:        Panel_Theme,
+}
+
+@(private = "file")
+panel_alpha :: proc "contextless" (c: gui.Color, a: f32) -> gui.Color {
+	a := clamp(a, 0, 1)
+	r := u8((u32(c) >> 24) & 0xFF)
+	g := u8((u32(c) >> 16) & 0xFF)
+	b := u8((u32(c) >> 8) & 0xFF)
+	base := f32(u32(c) & 0xFF) / 255
+	return gui.rgba(r, g, b, u8(clamp(base * a, 0, 1) * 255))
+}
+
+@(private = "file")
+panel_theme_resolve :: proc(t: Panel_Theme) -> Panel_Theme {
+	t := t
+	z := Panel_Theme{}
+	def := PANEL_THEME_DEFAULT
+	if t.scrim_bg == z.scrim_bg do t.scrim_bg = def.scrim_bg
+	if t.bg == z.bg do t.bg = def.bg
+	if t.border == z.border do t.border = def.border
+	if t.top_highlight == z.top_highlight do t.top_highlight = def.top_highlight
+	if t.bottom_shade == z.bottom_shade do t.bottom_shade = def.bottom_shade
+	if t.shadow.color == z.shadow.color && t.shadow.blur == 0 && t.shadow.offset == {} && t.shadow.spread == 0 {
+		t.shadow = def.shadow
+	}
+	if t.title_color == z.title_color do t.title_color = def.title_color
+	if t.radius == 0 do t.radius = def.radius
+	if t.header_height == 0 do t.header_height = def.header_height
+	if t.title_size == 0 do t.title_size = def.title_size
+	return t
+}
+
+panel :: proc(ui: ^gui.Ui, props: Panel_Props, key: u64 = 0, loc := #caller_location) -> (frame_rect, header_rect: gui.Layout_Rect, shown: bool) {
+	if ui == nil || props.content_rect.w <= 0 || props.content_rect.h <= 0 do return {}, {}, false
+	theme := panel_theme_resolve(props.theme)
+	opacity := clamp(props.opacity if props.opacity > 0 else f32(1), 0, 1)
+
+	hdr_h := theme.header_height if len(props.title) > 0 else f32(0)
+	frame_rect = {
+		x = props.content_rect.x,
+		y = props.content_rect.y - hdr_h,
+		w = props.content_rect.w,
+		h = props.content_rect.h + hdr_h,
+	}
+	if hdr_h > 0 {
+		header_rect = {frame_rect.x, frame_rect.y, frame_rect.w, hdr_h}
+	}
+
+	if props.modal {
+		scrim_style := gui.Style {
+			position = .Absolute,
+			inset    = {left = gui.px(0), top = gui.px(0)},
+			width    = gui.px(ui.width),
+			height   = gui.px(ui.height),
+		}
+		gui.node_open(ui, "panel_scrim", scrim_style, {bg = panel_alpha(theme.scrim_bg, opacity)}, key = key, loc = loc)
+		gui.node_close(ui)
+	}
+
+	frame_style := gui.Style {
+		position  = .Absolute,
+		inset     = {left = gui.px(frame_rect.x), top = gui.px(frame_rect.y)},
+		width     = gui.px(frame_rect.w),
+		height    = gui.px(frame_rect.h),
+		direction = .Column,
+	}
+	frame_vis := gui.Visual {
+		bg            = panel_alpha(theme.bg, opacity),
+		top_highlight = panel_alpha(theme.top_highlight, opacity),
+		bottom_shade  = panel_alpha(theme.bottom_shade, opacity),
+		border_color  = panel_alpha(theme.border, opacity),
+		border_width  = 1,
+		radius        = theme.radius,
+		shadow        = {offset = theme.shadow.offset, blur = theme.shadow.blur, spread = theme.shadow.spread, color = panel_alpha(theme.shadow.color, opacity)},
+	}
+	gui.node_open(ui, "panel", frame_style, frame_vis, key = key, loc = loc)
+	defer gui.node_close(ui)
+
+	if hdr_h > 0 {
+		hdr_style := gui.Style {
+			width       = gui.px(frame_rect.w),
+			height      = gui.px(hdr_h),
+			padding     = {left = gui.px(14), right = gui.px(14)},
+			align_items = .Center,
+			shrink      = 0,
+		}
+		hdr_vis := gui.Visual {
+			text_color  = panel_alpha(theme.title_color, opacity),
+			font_size   = theme.title_size,
+			font_weight = .Semi_Bold,
+		}
+		gui.node_open(ui, "panel_header", hdr_style, hdr_vis, props.title)
+		gui.node_close(ui)
+	}
+
+	return frame_rect, header_rect, true
+}

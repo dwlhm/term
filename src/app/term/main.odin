@@ -265,6 +265,10 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	app.gui.quit = &app.quit
 	app.gui.takeover = &app.takeover
 	app.gui.search = &app.search
+	app.gui.mux = &app.mux
+	app.gui.clients = &app.clients
+	app.gui.automation_notice = &app.automation_notice
+	app.gui.term_km = &app.km
 	app.gui.snapshots = &app.composer.snapshots
 	drop_effect_init(&app.drop_effect, config_resolve_drop_animation(&app.config))
 	divider_anim_reset(&app.divider_anim)

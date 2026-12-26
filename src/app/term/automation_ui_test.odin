@@ -6,10 +6,8 @@ package term
 import "core:testing"
 import "vendor:sdl3"
 import gui "../../../packages/gui"
+import gui_widgets "../../../packages/gui/widgets"
 import keymap "../../../packages/keymap"
-import ui "../../../packages/ui"
-import comp "../../../packages/ui/components"
-import chrome_dl "../../../packages/ui/draw_list"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"
@@ -44,35 +42,38 @@ test_takeover_shortcut_and_catalog :: proc(t: ^testing.T) {
 
 @(test)
 test_banner_only_on_controlled_panes :: proc(t: ^testing.T) {
-	layout := _layout()
-	dl: chrome_dl.Ui_Draw_List
-	chrome_dl.ui_draw_list_init(&dl)
-	defer chrome_dl.ui_draw_list_destroy(&dl)
+	u: gui.Ui
+	cfg := gui.DEFAULT_CONFIG
+	cfg.measure_text = proc(_: rawptr, s: string, sz: f32) -> [2]f32 { return {f32(len(s)) * 7, sz * 1.2} }
+	testing.expect_value(t, gui.init(&u, cfg), nil)
+	defer gui.destroy(&u)
+
 	sess := new(sess_feat.Terminal_Session)
 	defer free(sess)
 	pane := mux_feat.Pane_Entry{session = sess, rect = {0, 0, 1200, 800}}
+	text_buf: [192]u8
 
-	_, ok0 := automation_banner_props(&layout, &pane, nil)
+	_, ok0 := automation_banner_props(&pane, nil, 2.0, &text_buf)
 	testing.expect(t, !ok0) // nobody drives it
 	testing.expect(t, sess_feat.session_set_controller(sess, "flow.lua:commit", false), "a row names the controller")
 	testing.expect(t, !sess_feat.session_set_controller(sess, "flow.lua:commit", false), "the same row changes nothing")
-	bp1, ok1 := automation_banner_props(&layout, &pane, nil)
+	bp1, ok1 := automation_banner_props(&pane, nil, 2.0, &text_buf)
 	testing.expect(t, ok1)
-	_, vis1 := comp.notice_banner_resolve_emit(nil, &dl, bp1)
+	gui.frame_begin(&u, 1280, 800, 0)
+	box1, vis1 := gui_widgets.banner(&u, bp1)
+	gui.frame_end(&u)
 	testing.expect(t, vis1)
-	plain := len(dl.commands)
-	testing.expect(t, plain > 0, "a controlled pane shows who drives it")
-	for c in dl.commands {
-		r := c.rect
-		testing.expect(t, r[0] >= pane.rect[0] && r[0] + r[2] <= pane.rect[0] + pane.rect[2] && r[1] >= pane.rect[1], "the banner stays inside its pane")
-	}
+	testing.expect(t, len(gui.commands(&u)) > 0, "a controlled pane shows who drives it")
+	testing.expect(t, box1.x >= bp1.bounds.x && box1.x + box1.w <= bp1.bounds.x + bp1.bounds.w && box1.y >= bp1.bounds.y, "the banner stays inside its pane")
 
 	tiny := mux_feat.Pane_Entry{session = sess, rect = {0, 0, 60, 40}}
-	chrome_dl.ui_draw_list_clear(&dl)
-	if bp2, ok2 := automation_banner_props(&layout, &tiny, nil); ok2 {
-		_, _ = comp.notice_banner_resolve_emit(nil, &dl, bp2)
+	gui.frame_begin(&u, 1280, 800, 0)
+	vis2 := false
+	if bp2, ok2 := automation_banner_props(&tiny, nil, 2.0, &text_buf); ok2 {
+		_, vis2 = gui_widgets.banner(&u, bp2)
 	}
-	testing.expect_value(t, len(dl.commands), 0) // no room: nothing rather than a clipped pill
+	gui.frame_end(&u)
+	testing.expect(t, !vis2, "no room: nothing rather than a clipped pill")
 }
 
 @(test)
@@ -142,14 +143,19 @@ test_takeover_without_an_automation_says_so :: proc(t: ^testing.T) {
 	app_takeover_open(app)
 	testing.expect(t, !app.takeover.anim.visible, "nothing to take back: no dialog")
 	testing.expect(t, automation_notice_active(app.automation_notice, sess) && app.automation_notice.kind == .None, "the focused pane says so")
-	layout := _layout()
-	dl: chrome_dl.Ui_Draw_List
-	chrome_dl.ui_draw_list_init(&dl)
-	defer chrome_dl.ui_draw_list_destroy(&dl)
-	if bp3, ok3 := automation_banner_props(&layout, &app.mux.panes[0], app.automation_notice.kind); ok3 {
-		_, _ = comp.notice_banner_resolve_emit(nil, &dl, bp3)
+	u: gui.Ui
+	cfg := gui.DEFAULT_CONFIG
+	cfg.measure_text = proc(_: rawptr, s: string, sz: f32) -> [2]f32 { return {f32(len(s)) * 7, sz * 1.2} }
+	testing.expect_value(t, gui.init(&u, cfg), nil)
+	defer gui.destroy(&u)
+	text_buf: [192]u8
+	gui.frame_begin(&u, 1280, 800, 0)
+	vis3 := false
+	if bp3, ok3 := automation_banner_props(&app.mux.panes[0], app.automation_notice.kind, 2.0, &text_buf); ok3 {
+		_, vis3 = gui_widgets.banner(&u, bp3)
 	}
-	testing.expect(t, len(dl.commands) > 0, "the pill shows on a pane no automation drives")
+	gui.frame_end(&u)
+	testing.expect(t, vis3 && len(gui.commands(&u)) > 0, "the pill shows on a pane no automation drives")
 
 	sess_feat.session_set_controller(sess, "flow.lua:commit", false)
 	app_takeover_open(app)

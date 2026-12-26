@@ -6,8 +6,8 @@ package term
 // (client_reconnect clears the queue) until the link comes back.
 
 import "core:fmt"
-import ui "../../../packages/ui"
-import comp "../../../packages/ui/components"
+import gui "../../../packages/gui"
+import gui_widgets "../../../packages/gui/widgets"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import client_feat "../../features/session_client"
@@ -54,18 +54,17 @@ app_tab_hand_off_blocked :: proc(app: ^Term_App, tab_idx: int) -> bool {
 
 // peer_lost_banner_props: the banner of pane when its session is in lost
 // (false = its peer's link is up, or it is this machine's).
-peer_lost_banner_props :: proc(layout: ^Layout_State, pane: ^mux_feat.Pane_Entry, lost: []Peer_Lost_Pane) -> (props: comp.Notice_Banner_Props, ok: bool) {
-	if layout == nil || pane == nil || pane.session == nil do return {}, false
+peer_lost_banner_props :: proc(pane: ^mux_feat.Pane_Entry, lost: []Peer_Lost_Pane, density: f32, text_buf: ^[192]u8) -> (props: gui_widgets.Banner_Props, ok: bool) {
+	if pane == nil || pane.session == nil || text_buf == nil do return {}, false
+	inv := 1.0 / max(f32(1.0), density)
 	for l in lost {
 		if l.session != pane.session do continue
-		return comp.Notice_Banner_Props{
-			pane_box     = ui.box_from_rect(pane.rect),
-			text         = fmt.tprintf("No link to peer %s: input here is dropped · reconnecting", l.peer),
-			dot_color    = ui.COLOR_CHROME_WARNING,
-			highlight_bg = true,
-			scale        = layout.metrics.scale,
-			alpha        = 1.0,
-			measure      = metrics_text_measure(&layout.metrics),
+		return gui_widgets.Banner_Props{
+			bounds    = {pane.rect[0] * inv, pane.rect[1] * inv, pane.rect[2] * inv, pane.rect[3] * inv},
+			text      = fmt.bprintf(text_buf[:], "No link to peer %s: input here is dropped · reconnecting", l.peer),
+			dot_color = gui.Color(0xF9E2AFFF), // Catppuccin Mocha yellow
+			highlight = true,
+			opacity   = 1.0,
 		}, true
 	}
 	return {}, false
