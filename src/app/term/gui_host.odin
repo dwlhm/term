@@ -1,0 +1,466 @@
+package term
+
+// Gui_Host_State: Term's one gui.Ui, with what it needs from the outside: fonts, clipboard,
+// SDL input, the renderer, and the water pass behind a Custom command.
+//
+// gui works in window coordinates (logical pixels); the GPU side works in physical ones.
+// Every proc here does nothing on a host that was not initialized.
+
+import "base:runtime"
+import "core:c"
+import "core:fmt"
+import "core:time"
+import "core:unicode/utf8"
+import "vendor:sdl3"
+import contract "../../../packages/composer/backend"
+import "../../../packages/composer/cmd"
+import "../../../packages/composer/cmd/prim"
+import "../../../packages/composer/cmd/sprite"
+import "../../../packages/gui"
+import keymap "../../../packages/keymap"
+import tc "../../../packages/text/core"
+import cursor "../../../packages/vt/cursor"
+import plat_clip "../../platform/clipboard"
+import plat_font "../../platform/font"
+
+// gui.Visual.custom of the water of a file drop.
+GUI_CUSTOM_WATER :: u64(1)
+
+// Design value: logical pixels per wheel step.
+GUI_WHEEL_STEP :: f32(40)
+
+@(private = "file")
+SCANCODE_COUNT :: 512 // SDL_SCANCODE_COUNT, SDL_scancode.h
+
+@(private = "file")
+FONT_PATH_BYTES :: 4096
+
+@(private = "file")
+POINTER_AWAY :: f32(-1) // left of and above every node
+
+@(private = "file")
+Mouse_Buttons :: bit_set[0 ..< 32;u32]
+
+// Gui_Host_State must not move after init: ui points to keymap and to itself.
+Gui_Host_State :: struct {
+	ui:             gui.Ui,
+	keymap:         keymap.Keymap,
+	renderer:       ^cmd.Gui_Renderer, // on the heap: its sprites point to its shaper
+	water:          Water_Pass,
+	water_shown:    bool,
+	device:         contract.Gpu_Device,
+	queue:          contract.Gpu_Queue,
+	format:         contract.Gpu_Format,
+	size:           [2]f32, // logical pixels
+	density:        f32, // physical pixels per logical one
+	allocator:      runtime.Allocator,
+	ready:          bool,
+
+	pointer_inside: bool, // the pointer is over the gui, or was pressed there and is still held
+	buttons:        Mouse_Buttons, // pressed over the gui: their release belongs to it too
+	left_sent:      bool, // the gui saw the left button go down
+	blurring:       bool, // pressed outside: the next frame takes the focus away
+	keys:           [SCANCODE_COUNT]bool, // pressed in the gui: their release belongs to it too
+
+	text_active:    bool, // a text widget has focus
+	text_rect:      gui.Layout_Rect,
+	actions:        [gui.KEY_QUEUE]Action_Id, // shortcuts the gui passed on, not yet run
+	action_count:   int,
+	draw_error:     prim.Push_Error, // of the last encode, to report each failure once
+}
+
+// gui_host_init overwrites h: destroy a live host first. After a failure h holds nothing.
+gui_host_init :: proc(
+	h: ^Gui_Host_State,
+	device: contract.Gpu_Device,
+	queue: contract.Gpu_Queue,
+	format: contract.Gpu_Format,
+	size: [2]f32,
+	density: f32,
+	allocator := context.allocator,
+) -> bool {
+	if h == nil do return false
+	h^ = {
+		device    = device,
+		queue     = queue,
+		format    = format,
+		size      = size,
+		density   = density,
+		allocator = allocator,
+	}
+	if reason := _gui_host_create(h); reason != "" {
+		fmt.eprintfln("term: gui: %s", reason)
+		gui_host_destroy(h)
+		return false
+	}
+	h.ready = true
+	return true
+}
+
+@(private = "file")
+_gui_host_create :: proc(h: ^Gui_Host_State) -> (failure: string) {
+	allocator := h.allocator
+	path_buf: [FONT_PATH_BYTES]u8
+	font, found := _gui_font(path_buf[:])
+	if !found do return "no UI font found"
+
+	h.renderer = new(cmd.Gui_Renderer, allocator)
+	if h.renderer == nil do return "out of memory"
+	fonts := sprite.Font_Set{system_fallback = true}
+	fonts.weights[.Regular] = font
+	if err := cmd.gui_renderer_init(h.renderer, h.device, h.queue, h.format, {fonts = fonts}, allocator); err != nil {
+		return fmt.tprintf("renderer: %v", err)
+	}
+	if err := cmd.gui_renderer_set_target(h.renderer, h.size * h.density, h.density); err != .None {
+		return fmt.tprintf("window of %v at density %v: %v", h.size, h.density, err)
+	}
+	if !_gui_water_init(h) do return "water pass"
+
+	problems, keys_ok := term_gui_keymap_init(&h.keymap, keymap.platform_host(), allocator)
+	// The pane's keymap has the same shortcuts and has already reported their warnings.
+	for p in problems do if p.severity == .Error do fmt.eprintfln("term: gui keymap: %s", p.message)
+	if !keys_ok do return "keymap"
+
+	cfg := gui.DEFAULT_CONFIG
+	cfg.keymap = &h.keymap
+	cfg.measure_text = cmd.gui_renderer_measure_proc
+	cfg.measure_user = h.renderer
+	cfg.text_carets = cmd.gui_renderer_carets_proc
+	cfg.text_carets_user = h.renderer
+	cfg.clipboard_get = _gui_clipboard_get
+	cfg.clipboard_set = _gui_clipboard_set
+	if err := gui.init(&h.ui, cfg, allocator); err != nil do return fmt.tprintf("init: %v", err)
+	gui.input_mouse_move(&h.ui, POINTER_AWAY, POINTER_AWAY) // until the first motion
+	return ""
+}
+
+// gui_host_destroy also takes a host that was never, or only partly, made.
+gui_host_destroy :: proc(h: ^Gui_Host_State) {
+	if h == nil do return
+	gui.destroy(&h.ui)
+	keymap.keymap_destroy(&h.keymap)
+	water_pass_destroy(&h.water)
+	if h.renderer != nil {
+		cmd.gui_renderer_destroy(h.renderer)
+		free(h.renderer, h.allocator)
+	}
+	h^ = {}
+}
+
+// gui_host_resize takes the window's new size and density.
+gui_host_resize :: proc(h: ^Gui_Host_State, size: [2]f32, density: f32) {
+	if !h.ready || (size == h.size && density == h.density) do return
+	if err := cmd.gui_renderer_set_target(h.renderer, size * density, density); err != .None {
+		fmt.eprintfln("term: gui: window of %v at density %v: %v", size, density, err)
+		return
+	}
+	h.size = size
+	if density != h.density {
+		h.density = density
+		water_pass_destroy(&h.water)
+		if !_gui_water_init(h) do fmt.eprintln("term: gui: water pass")
+	}
+	gui.invalidate(&h.ui)
+}
+
+// ----------------------------------------------------------------------------
+// Frame
+// ----------------------------------------------------------------------------
+
+// gui_host_wait_ms is how long the gui can sleep: 0 when it has work at now, -1 when only
+// input can wake it. now is the clock of gui_host_frame.
+gui_host_wait_ms :: proc(h: ^Gui_Host_State, now: time.Duration) -> i32 {
+	if !h.ready do return -1
+	if h.action_count > 0 || gui.wants_frame(&h.ui, now) do return 0
+	deadline, ok := gui.next_wake(&h.ui)
+	if !ok do return -1
+	ms := (deadline - now + time.Millisecond - 1) / time.Millisecond
+	return i32(clamp(i64(ms), 1, i64(max(i32))))
+}
+
+// gui_host_frame builds a frame when one is due. True when the gui's layer must be drawn
+// again; water moves in every frame it is shown.
+gui_host_frame :: proc(h: ^Gui_Host_State, now: time.Duration, water: bool) -> (damaged: bool) {
+	if !h.ready do return false
+	if water != h.water_shown {
+		h.water_shown = water
+		gui.invalidate(&h.ui)
+	}
+	if !gui.wants_frame(&h.ui, now) do return water
+
+	gui.frame_begin(&h.ui, h.size.x, h.size.y, now)
+	_gui_host_build(h)
+	gui.frame_end(&h.ui)
+	gui_host_frame_done(h)
+	return h.ui.has_damage || water
+}
+
+// _gui_host_build is Term's gui tree.
+@(private = "file")
+_gui_host_build :: proc(h: ^Gui_Host_State) {
+	if h.water_shown {
+		window := gui.Style {
+			position = .Absolute,
+			width    = gui.pct(100),
+			height   = gui.pct(100),
+		}
+		gui.node_open(&h.ui, "water", window, {custom = GUI_CUSTOM_WATER})
+		gui.node_close(&h.ui)
+	}
+}
+
+// gui_host_frame_done takes over what a finished gui frame leaves for the host.
+gui_host_frame_done :: proc(h: ^Gui_Host_State) {
+	h.blurring = false
+	// What was under the pointer may be gone.
+	if h.buttons == {} && !gui.pointer_over_ui(&h.ui, gui.mouse_pos(&h.ui)) do h.pointer_inside = false
+
+	ROOT_NODE :: u32(0)
+	for event in gui.node_events(&h.ui, ROOT_NODE) {
+		command := event.(keymap.Command) or_continue
+		action := command_to_action(command) or_continue
+		if gui.modal_active(&h.ui) do continue // as in Term's own dialogs
+		if h.action_count >= len(h.actions) {
+			fmt.eprintfln("term: gui: shortcut %v dropped: over %d waiting", action, len(h.actions))
+			continue
+		}
+		h.actions[h.action_count] = action
+		h.action_count += 1
+	}
+	for message in gui.errors_take(&h.ui) do fmt.eprintfln("term: %s", message)
+}
+
+// gui_host_encode draws the last frame into view, a layer of layer_size physical pixels with
+// the window at its top left. False when nothing was drawn. Call it at most once per submit.
+gui_host_encode :: proc(
+	h: ^Gui_Host_State,
+	encoder: contract.Gpu_CommandEncoder,
+	view: contract.Gpu_TextureView,
+	layer_size: [2]f32,
+	splashes: []Water_Splash_3D,
+	load_op: contract.Gpu_Load_Op,
+) -> bool {
+	if !h.ready do return false
+	cmds := gui.commands(&h.ui)
+	if len(cmds) == 0 do return false
+
+	err := cmd.gui_renderer_set_target(h.renderer, layer_size, h.density)
+	if err == .None do err = _gui_water_upload(h, cmds, layer_size, splashes)
+	host := cmd.Gui_Host {
+		user        = h,
+		draw_custom = _gui_draw_custom,
+	}
+	draw_err := cmd.gui_renderer_encode(h.renderer, encoder, cmds, view, host, load_op)
+	if err == .None do err = draw_err
+
+	if err != h.draw_error {
+		h.draw_error = err
+		if err != .None do fmt.eprintfln("term: gui: drawing failed: %v, %v", err, h.renderer.stats)
+	}
+	return true
+}
+
+@(private = "file")
+_gui_water_init :: proc(h: ^Gui_Host_State) -> bool {
+	config := WATER_CONFIG_DEFAULT
+	config.pixels_per_meter *= f64(h.density)
+	return water_pass_init(&h.water, h.device, h.queue, h.format, config, h.allocator)
+}
+
+// _gui_water_upload runs before the pass, where the clip of a command is not known yet: the
+// water node sits at the root, so it has none.
+@(private = "file")
+_gui_water_upload :: proc(h: ^Gui_Host_State, cmds: []gui.Cmd, layer_size: [2]f32, splashes: []Water_Splash_3D) -> prim.Push_Error {
+	for command in cmds {
+		if command.kind != .Custom || command.custom != GUI_CUSTOM_WATER do continue
+		r := command.rect
+		return water_pass_upload(&h.water, {
+			rect        = [4]f32{r.x, r.y, r.w, r.h} * h.density,
+			clip        = prim.CLIP_NONE,
+			screen_size = layer_size,
+			opacity     = command.opacity,
+		}, splashes)
+	}
+	return .None
+}
+
+@(private = "file")
+_gui_draw_custom :: proc(user: rawptr, pass: contract.Gpu_RenderPassEncoder, draw: cmd.Custom_Draw) -> prim.Push_Error {
+	h := (^Gui_Host_State)(user)
+	if draw.custom != GUI_CUSTOM_WATER || draw.clip != prim.CLIP_NONE do return .Invalid_Args
+	return .None if water_pass_draw(&h.water, pass) else .Backend_Unavailable
+}
+
+// ----------------------------------------------------------------------------
+// Input
+// ----------------------------------------------------------------------------
+
+// gui_host_takes_keys reports whether keys and text belong to the gui.
+gui_host_takes_keys :: proc(h: ^Gui_Host_State) -> bool {
+	if !h.ready do return false
+	return gui.modal_active(&h.ui) || (h.ui.focus != 0 && !h.blurring)
+}
+
+// gui_host_event feeds ev to the gui. True when the event is the gui's alone, so panes and
+// legacy chrome must not see it. pane_holds_pointer: a drag that began there is going on.
+gui_host_event :: proc(h: ^Gui_Host_State, ev: ^sdl3.Event, pane_holds_pointer: bool) -> (taken: bool) {
+	if !h.ready do return false
+	#partial switch ev.type {
+	case .MOUSE_MOTION:
+		return _gui_pointer_at(h, {ev.motion.x, ev.motion.y}, pane_holds_pointer)
+
+	case .MOUSE_BUTTON_DOWN:
+		over := _gui_pointer_at(h, {ev.button.x, ev.button.y}, pane_holds_pointer)
+		if over do h.buttons += {_button_index(ev.button.button)}
+		if ev.button.button != sdl3.BUTTON_LEFT do return over
+		if !over {
+			if h.ui.focus == 0 do return false
+			// A press elsewhere ends the focus; the pane gets the press as well.
+			gui.input_mouse_move(&h.ui, ev.button.x, ev.button.y)
+			h.blurring = true
+		}
+		gui.input_mouse_button(&h.ui, true, ev.button.clicks)
+		h.left_sent = true
+		return over
+
+	case .MOUSE_BUTTON_UP:
+		index := _button_index(ev.button.button)
+		taken = index in h.buttons
+		if ev.button.button == sdl3.BUTTON_LEFT && h.left_sent {
+			gui.input_mouse_move(&h.ui, ev.button.x, ev.button.y)
+			gui.input_mouse_button(&h.ui, false, ev.button.clicks)
+			h.left_sent = false
+		}
+		h.buttons -= {index}
+		if taken do _gui_pointer_at(h, {ev.button.x, ev.button.y}, pane_holds_pointer)
+		return taken
+
+	case .MOUSE_WHEEL:
+		if !_gui_pointer_at(h, {ev.wheel.mouse_x, ev.wheel.mouse_y}, pane_holds_pointer) do return false
+		// SDL_events.h: x is "positive to the right", y "positive away from the user", which
+		// is towards the start of the content.
+		gui.input_scroll(&h.ui, ev.wheel.x * GUI_WHEEL_STEP, -ev.wheel.y * GUI_WHEEL_STEP)
+		return true
+
+	case .WINDOW_MOUSE_LEAVE:
+		if h.pointer_inside && h.buttons == {} {
+			gui.input_mouse_move(&h.ui, POINTER_AWAY, POINTER_AWAY)
+			h.pointer_inside = false
+		}
+		return false
+
+	case .KEY_DOWN:
+		if !gui_host_takes_keys(h) do return false
+		if key := int(ev.key.scancode); key >= 0 && key < len(h.keys) do h.keys[key] = true
+		_gui_key(h, ev.key)
+		return true
+
+	case .KEY_UP:
+		key := int(ev.key.scancode)
+		if key < 0 || key >= len(h.keys) || !h.keys[key] do return false
+		h.keys[key] = false
+		_gui_key(h, ev.key)
+		return true
+
+	case .TEXT_INPUT:
+		if !gui_host_takes_keys(h) do return false
+		gui.input_preedit(&h.ui, "", 0) // the composition ends with its text
+		gui.input_text(&h.ui, string(ev.text.text))
+		return true
+
+	case .TEXT_EDITING:
+		if !gui_host_takes_keys(h) do return false
+		text := string(ev.edit.text)
+		// SDL counts start in characters, gui in bytes; -1 is "not set".
+		caret := utf8.rune_offset(text, int(ev.edit.start))
+		gui.input_preedit(&h.ui, text, caret if caret >= 0 else len(text))
+		return true
+	}
+	return false
+}
+
+// _gui_pointer_at moves the pointer and reports whether it is the gui's. The gui hears only
+// of motion over it and of the pointer leaving it, so motion over a pane costs no frame.
+@(private = "file")
+_gui_pointer_at :: proc(h: ^Gui_Host_State, pos: [2]f32, pane_holds_pointer: bool) -> bool {
+	inside := h.buttons != {} || (!pane_holds_pointer && gui.pointer_over_ui(&h.ui, pos))
+	if (inside || h.pointer_inside) && gui.mouse_pos(&h.ui) != pos do gui.input_mouse_move(&h.ui, pos.x, pos.y)
+	h.pointer_inside = inside
+	return inside
+}
+
+@(private = "file")
+_button_index :: proc "contextless" (button: u8) -> int {
+	return int(button) & 31
+}
+
+@(private = "file")
+_gui_key :: proc(h: ^Gui_Host_State, ev: sdl3.KeyboardEvent) {
+	key := key_event_from_sdl(ev)
+	gui.input_key(&h.ui, key.key, key.down, key.mods, key.repeat)
+}
+
+// gui_host_sync_text_input tells the input method where the gui's caret is. SDL text input
+// itself is always on, because panes need it too.
+gui_host_sync_text_input :: proc(h: ^Gui_Host_State, window: ^sdl3.Window) {
+	if !h.ready do return
+	rect, wanted := gui.text_input_wanted(&h.ui)
+	if wanted == h.text_active && rect == h.text_rect do return
+	ended := h.text_active && !wanted
+	h.text_active = wanted
+	h.text_rect = rect
+	if ended do gui.input_preedit(&h.ui, "", 0)
+	if window == nil do return
+
+	if ended {
+		_ = sdl3.ClearComposition(window)
+		_ = sdl3.SetTextInputArea(window, nil, 0)
+		return
+	}
+	area := sdl3.Rect {
+		x = c.int(rect.x),
+		y = c.int(rect.y),
+		w = max(c.int(rect.w), 1),
+		h = max(c.int(rect.h), 1),
+	}
+	_ = sdl3.SetTextInputArea(window, &area, 0)
+}
+
+gui_host_cursor :: proc(h: ^Gui_Host_State) -> cursor.Mouse_Cursor {
+	switch h.ui.cursor {
+	case .Default:     return .Default
+	case .Pointer:     return .Pointer
+	case .Text:        return .Text
+	case .Col_Resize:  return .Col_Resize
+	case .Row_Resize:  return .Row_Resize
+	case .Not_Allowed: return .Not_Allowed
+	}
+	return .Default
+}
+
+// ----------------------------------------------------------------------------
+// Fonts and clipboard
+// ----------------------------------------------------------------------------
+
+// _gui_font is the face legacy chrome uses (Geist when it is installed with Term), else the
+// system's UI font. The path is in path_buf or in temp memory.
+@(private = "file")
+_gui_font :: proc(path_buf: []u8) -> (font: sprite.Font_Source, ok: bool) {
+	for candidate in plat_font.UI_FONT_DISCOVERY_PATHS {
+		if path, found := plat_font.resolve_font_path(candidate); found do return {path = path}, true
+	}
+	match := tc.system_font_default(.Sans, path_buf) or_return
+	return {path = match.path, face_index = match.face_index}, true
+}
+
+@(private = "file")
+_gui_clipboard_get :: proc(_: rawptr, buf: []u8) -> (n: int, ok: bool) {
+	text := plat_clip.clipboard_get_text() or_return
+	if len(text) > len(buf) do return len(text), false // gui reports the size
+	return copy(buf, text), true
+}
+
+@(private = "file")
+_gui_clipboard_set :: proc(_: rawptr, text: string) -> bool {
+	return plat_clip.clipboard_set_text(text)
+}

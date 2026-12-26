@@ -473,7 +473,10 @@ key_batch_drop :: proc "contextless" (ui: ^Ui) {
 // focus_step moves focus to the next (or, back, the previous) Focusable node
 // of f in tree order, wrapping around. A node counts only when part of it is
 // on screen: hidden nodes have no size, and nodes clipped out of view are
-// skipped until focus can scroll them into view.
+// skipped until focus can scroll them into view. An active modal keeps the
+// sequence inside its subtree ("Tab and Shift + Tab do not move focus outside
+// the dialog", https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/); focus
+// that is still outside enters at the first (or, back, the last) node.
 @(private)
 focus_step :: proc "contextless" (ui: ^Ui, f: ^Frame, back: bool) {
 	Clip :: struct {
@@ -483,12 +486,14 @@ focus_step :: proc "contextless" (ui: ^Ui, f: ^Frame, back: bool) {
 	clips: [64]Clip
 	depth := 0
 	cur, first, last, before, after := NONE, NONE, NONE, NONE, NONE
-	for i in 0 ..< u32(f.tree.count) {
+	from, end, _ := input_range(f)
+	// Nodes before the range still matter: they may clip it.
+	for i in 0 ..< end {
 		for depth > 0 && clips[depth - 1].end <= i do depth -= 1
 		r := abs_rect(f, i)
 		if depth > 0 do r = rect_intersect(r, clips[depth - 1].rect)
-		if f.id[i] == ui.focus do cur = i
-		if .Focusable in f.visual[i].flags && r.w > 0 && r.h > 0 {
+		if i >= from && f.id[i] == ui.focus do cur = i
+		if i >= from && .Focusable in f.visual[i].flags && r.w > 0 && r.h > 0 {
 			if first == NONE do first = i
 			last = i
 			if cur == NONE {

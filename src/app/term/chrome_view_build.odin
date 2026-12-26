@@ -135,7 +135,7 @@ chrome_view_build_draw_list :: proc(
 		}
 	}
 
-	// 2b. Drag & Drop Tactile Feedback & Crystal 3D Water Ripple
+	// 2b. Drag & Drop Tactile Feedback (the gui draws the water: gui_host.odin)
 	if drop_effect != nil && drop_effect.enabled && drop_effect_is_active(drop_effect) && layout != nil {
 		fade := drop_effect.exit_fade_t if drop_effect.is_exiting else 1.0
 		if (drop_effect.is_dragging || drop_effect.is_exiting) && drop_effect.target_rect[2] > 20.0 && fade > 0.001 {
@@ -144,7 +144,6 @@ chrome_view_build_draw_list :: proc(
 			chrome_dl.ui_draw_rounded_rect(&cv.draw_list, p_rect, ui.color_with_alpha(ui.COLOR_CHROME_ACCENT, 0.035 * fade), r)
 			chrome_dl.ui_draw_border(&cv.draw_list, p_rect, ui.color_with_alpha(ui.COLOR_CHROME_ACCENT, 0.35 * fade), r, 1.5 * layout.metrics.scale)
 		}
-		drop_effect_emit_draw_list(drop_effect, &cv.draw_list, layout.screen_w, layout.screen_h, layout.metrics.scale)
 	}
 
 	// 3. Identity pill in the top bar (Two-Pass Immediate Scene)

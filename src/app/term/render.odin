@@ -407,7 +407,10 @@ _app_frame_raster :: proc(user: rawptr, enc: contract.Gpu_CommandEncoder, l: ^co
 
 	case CHROME_LAYER_ID:
 		chrome_render.chrome_renderer_set_viewport(&app.chrome_view.rend, max(u32(1), l.width), max(u32(1), l.height))
-		return chrome_view_encode(&app.chrome_view, enc, l.view, .Clear)
+		legacy_drawn := chrome_view_encode(&app.chrome_view, enc, l.view, .Clear)
+		gui_load_op: contract.Gpu_Load_Op = .Load if legacy_drawn else .Clear
+		gui_drawn := gui_host_encode(&app.gui, enc, l.view, {f32(l.width), f32(l.height)}, app.drop_effect.splashes[:], gui_load_op)
+		return legacy_drawn || gui_drawn
 	}
 
 	return false
@@ -444,11 +447,35 @@ _app_sync_composer_layers :: proc(app: ^Term_App) {
 	composer_view_build_layer_order(&app.composer, &app.mux, wants[:count], order[:])
 }
 
+// app_gui_window returns the window's size in logical pixels, and the physical pixels per
+// logical one.
+app_gui_window :: proc(app: ^Term_App) -> (size: [2]f32, density: f32) {
+	w := &app.window
+	if w.width <= 0 || w.pixel_w <= 0 do return {f32(w.pixel_w), f32(w.pixel_h)}, 1
+	density = f32(w.pixel_w) / f32(w.width)
+	return {f32(w.pixel_w), f32(w.pixel_h)} / density, density
+}
+
+// app_gui_wait_ms is gui_host_wait_ms; a window nobody sees needs no gui frames.
+app_gui_wait_ms :: proc(app: ^Term_App) -> i32 {
+	if !app.window_visible do return -1
+	return gui_host_wait_ms(&app.gui, time.since(app.start_time))
+}
+
+// app_gui_frame brings the gui up to date; true when its layer must be drawn again.
+app_gui_frame :: proc(app: ^Term_App) -> (damaged: bool) {
+	damaged = gui_host_frame(&app.gui, time.since(app.start_time), drop_effect_has_waves(&app.drop_effect))
+	if app.gui.pointer_inside do app_set_mouse_cursor(gui_host_cursor(&app.gui))
+	gui_host_sync_text_input(&app.gui, app.window.handle)
+	return damaged
+}
+
 // app_render_frame executes production frame_tick: rasters only dirty layers onto
 // a single CommandEncoder, composites via Composer_Pipeline, submits, and presents once.
 app_render_frame :: proc(app: ^Term_App, term_dirty: bool = true, chrome_event_dirty: bool = false) {
-	chrome_dirty := chrome_event_dirty
-	if term_dirty || chrome_event_dirty || app_needs_animation(app) || !app.chrome_view.has_dl_hash || chrome_render.chrome_renderer_is_dirty(&app.chrome_view.rend) {
+	// Both chromes share a layer, so a change of the gui draws legacy chrome again too.
+	chrome_dirty := app_gui_frame(app) || chrome_event_dirty
+	if term_dirty || chrome_dirty || app_needs_animation(app) || !app.chrome_view.has_dl_hash || chrome_render.chrome_renderer_is_dirty(&app.chrome_view.rend) {
 		chrome_dirty = chrome_view_build_draw_list(
 			&app.chrome_view,
 			&app.layout,

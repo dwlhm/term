@@ -53,6 +53,7 @@ Term_App :: struct {
 	current_font_size: f32,
 	term_view:         Terminal_View,
 	chrome_view:   Chrome_View,
+	gui:           Gui_Host_State, // drawn on top of chrome_view, in the same layer
 	composer:      Composer_View,
 	mouse:         Mouse_State,
 	cursor:        Cursor_State,
@@ -248,6 +249,8 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	if !terminal_view_init(&app.term_view, app.device, app.queue, app.format, app.text_atlas.glyph_view, app.text_atlas.emoji_view) do return false
 	if !chrome_view_init(&app.chrome_view, app.device, app.queue, app.format, u32(app.layout.screen_w), u32(app.layout.screen_h)) do return false
 	chrome_view_set_atlas(&app.chrome_view, app.text_atlas.ui_glyph_view, app.text_atlas.ui_cell_w, app.text_atlas.ui_cell_h, &app.text_atlas.ui_glyph_atlas.atlas.slots)
+	gui_size, gui_density := app_gui_window(app)
+	if !gui_host_init(&app.gui, app.device, app.queue, app.format, gui_size, gui_density) do return false
 	if !composer_view_init(&app.composer, app.device, app.queue, app.format, app.layout.screen_w, app.layout.screen_h) do return false
 
 	mouse_init(&app.mouse, app.layout.metrics.cell_w, app.layout.metrics.cell_h, app.layout.metrics.pane_pad_x, app.layout.metrics.pane_pad_y)
@@ -336,6 +339,7 @@ app_destroy :: proc(app: ^Term_App) {
 	}
 
 	composer_view_destroy(&app.composer)
+	gui_host_destroy(&app.gui)
 	chrome_view_destroy(&app.chrome_view)
 	terminal_view_destroy(&app.term_view)
 	plat_font.text_atlas_destroy(&app.text_atlas)
@@ -422,6 +426,11 @@ app_run :: proc(app: ^Term_App) {
 		app.time_elapsed = f32(time.duration_seconds(time.diff(app.start_time, now)))
 		term_dirty := events_dirty.term
 		chrome_dirty := events_dirty.chrome
+		if app_run_gui_actions(app) {
+			term_dirty = true
+			chrome_dirty = true
+		}
+		if !app.running do break
 
 		layout_update(&app.layout, dt)
 		drop_effect_update(&app.drop_effect, dt)
@@ -470,7 +479,7 @@ app_run :: proc(app: ^Term_App) {
 		now_unix_ms := time.to_unix_nanoseconds(now) / 1_000_000
 		cursor_damaged := app_sync_cursor_layer(app, now_ns)
 		anim_damaged := app_sync_kitty_anim_deadline(app, now_ns, now_unix_ms)
-		needs_frame := term_dirty || chrome_dirty || cursor_damaged || anim_damaged || app_needs_animation(app) || app.composer.sched.force_next || app.composer.sched.damage_pending
+		needs_frame := term_dirty || chrome_dirty || cursor_damaged || anim_damaged || app_needs_animation(app) || app_gui_wait_ms(app) == 0 || app.composer.sched.force_next || app.composer.sched.damage_pending
 
 		// Render only on real change, cursor toggle, or active animation; stay parked otherwise.
 		// A window nobody sees waits one frame instead (its damage stays pending for the expose).

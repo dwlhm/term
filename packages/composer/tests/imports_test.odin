@@ -37,6 +37,7 @@ _is_allowed_import :: proc(dir, path, repo_root: string) -> bool {
 
 	composer_root, _ := filepath.clean(fmt.tprintf("%s/packages/composer", repo_root), context.temp_allocator)
 	ui_root, _ := filepath.clean(fmt.tprintf("%s/packages/ui", repo_root), context.temp_allocator)
+	gui_root, _ := filepath.clean(fmt.tprintf("%s/packages/gui", repo_root), context.temp_allocator)
 	text_core_root, _ := filepath.clean(fmt.tprintf("%s/packages/text/core", repo_root), context.temp_allocator)
 	atlas_path, _ := filepath.clean(fmt.tprintf("%s/src/core/render/atlas", repo_root), context.temp_allocator)
 
@@ -44,6 +45,9 @@ _is_allowed_import :: proc(dir, path, repo_root: string) -> bool {
 		return true
 	}
 	if resolved == ui_root || strings.has_prefix(resolved, fmt.tprintf("%s/", ui_root)) {
+		return true
+	}
+	if resolved == gui_root || strings.has_prefix(resolved, fmt.tprintf("%s/", gui_root)) {
 		return true
 	}
 	if resolved == text_core_root || strings.has_prefix(resolved, fmt.tprintf("%s/", text_core_root)) {

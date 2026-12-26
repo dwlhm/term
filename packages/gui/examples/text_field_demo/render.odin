@@ -114,6 +114,9 @@ render_gui_commands :: proc(ren: ^sdl3.Renderer, fa: ^Font_Atlas, cmds: []gui.Cm
 					_ = sdl3.SetRenderClipRect(ren, nil)
 				}
 			}
+
+		case .Shadow, .Image, .Custom:
+			// The demo builds no node with these.
 		}
 	}
 

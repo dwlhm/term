@@ -10,6 +10,7 @@ package gui
 
 import "base:runtime"
 import "core:fmt"
+import "core:math"
 import "core:mem"
 import "core:strings"
 import "core:time"
@@ -42,8 +43,36 @@ Node_Flag :: enum u8 {
 	// The build read the node's size from the frame on screen (node_rect);
 	// when layout gives it another size, frame_end asks for one more frame.
 	Reads_Size,
+	// While the node is on screen, pointer input and Tab stay inside its
+	// subtree. With several, the last one in tree order wins.
+	Modal,
 }
 Node_Flags :: bit_set[Node_Flag;u8]
+
+Font_Weight :: enum u8 {
+	Regular,
+	Medium,
+	Semi_Bold,
+	Bold,
+}
+
+// Shadow is an outer drop shadow of a node's rounded rect, in pixels. It is
+// drawn when color has alpha and the node has a size.
+Shadow :: struct {
+	offset: [2]f32,
+	blur:   f32,
+	spread: f32,
+	color:  Color,
+}
+
+// Image_Ref names a host-owned picture. key 0 is no image; raise version when
+// the pixels behind key change, so the node repaints. uv is {u0, v0, u1, v1}
+// and is passed on as given ({0, 0, 1, 1} is the whole picture).
+Image_Ref :: struct {
+	key:     u64,
+	version: u32,
+	uv:      [4]f32,
+}
 
 Visual :: struct {
 	bg:           Color,
@@ -54,6 +83,11 @@ Visual :: struct {
 	font_size:    f32,
 	cursor:       Cursor,
 	flags:        Node_Flags,
+	font_weight:  Font_Weight,
+	opacity:      Maybe(f32), // nil = 1; clamped to [0, 1] and multiplied down the tree
+	shadow:       Shadow,
+	image:        Image_Ref,
+	custom:       u64, // host-defined content drawn in the node's rect; 0 = none
 }
 
 // Text_Measure_Proc returns the size of one line of text.
@@ -194,19 +228,34 @@ Cmd_Kind :: enum u8 {
 	Text,
 	Clip_Push,
 	Clip_Pop,
+	Shadow,
+	Image,
+	Custom,
 }
 
 // Cmd is one drawing command in absolute pixels. Text commands carry the
-// text as a slice into the frame's text buffer.
+// text as a slice into the frame's text buffer. opacity is the node's own
+// times its ancestors' and still has to be applied to color; it is 1 on clip
+// commands, which draw nothing.
 Cmd :: struct {
 	kind:         Cmd_Kind,
+	font_weight:  Font_Weight,
 	color:        Color,
 	rect:         Layout_Rect,
-	radius:       f32,
+	radius:       f32, // Clip_Push: corner radius of the clip
 	border_width: f32,
 	font_size:    f32,
+	opacity:      f32,
 	text:         string,
+	shadow:       Shadow,
+	image:        Image_Ref,
+	custom:       u64,
 }
+
+// One node emits at most Shadow, Rect, Image, Border, Custom, Text, Clip_Push
+// and Clip_Pop.
+@(private)
+CMDS_PER_NODE :: 8
 
 @(private)
 Text_Ref :: struct {
@@ -232,8 +281,12 @@ Frame :: struct {
 	abs:        [][2]f32,
 	text_buf:   []u8,
 	text_len:   int,
+	opacity:    []f32, // effective: own times ancestors'
+	modal:      u32, // topmost Modal node on screen, or NONE
 	cmds:       []Cmd,
 	cmd_count:  int,
+	cmd_dropped:  int, // commands that did not fit cmds
+	cmd_overflow: bool,
 }
 
 // Frame_Stats breaks down the cost of the last frame.
@@ -381,7 +434,9 @@ init :: proc(ui: ^Ui, cfg := DEFAULT_CONFIG, allocator := context.allocator) -> 
 		f.same = make([]bool, n, allocator) or_return
 		f.abs = make([][2]f32, n, allocator) or_return
 		f.text_buf = make([]u8, cfg.text_bytes, allocator) or_return
-		f.cmds = make([]Cmd, 5 * n, allocator) or_return
+		f.opacity = make([]f32, n, allocator) or_return
+		f.modal = NONE
+		f.cmds = make([]Cmd, CMDS_PER_NODE * n, allocator) or_return
 		f.tree.measure = leaf_measure
 		f.tree.measure_user = ui
 		f.tree.cache = ui.layout_cache
@@ -453,6 +508,7 @@ destroy :: proc(ui: ^Ui) {
 		delete(f.same, a)
 		delete(f.abs, a)
 		delete(f.text_buf, a)
+		delete(f.opacity, a)
 		delete(f.cmds, a)
 	}
 	delete(ui.stack, a)
@@ -498,7 +554,7 @@ frame_begin :: proc(ui: ^Ui, width, height: f32, now: time.Duration, loc := #cal
 	ui.ime_owner = 0
 
 	prev := &ui.frames[1 - ui.cur]
-	hot_index, scroll_index := hit_test(prev, ui.mouse)
+	hot_index, scroll_index, _ := hit_test(prev, ui.mouse)
 	ui.hot = prev.id[hot_index] if hot_index != NONE else 0
 	ui.scroll_target = prev.id[scroll_index] if scroll_index != NONE else 0
 	ui.cursor = prev.visual[hot_index].cursor if hot_index != NONE else .Default
@@ -534,6 +590,9 @@ frame_begin :: proc(ui: ^Ui, width, height: f32, now: time.Duration, loc := #cal
 	f.tree.count = 0
 	f.text_len = 0
 	f.cmd_count = 0
+	f.cmd_dropped = 0
+	f.cmd_overflow = false
+	f.modal = NONE
 	f.has_scopes = false
 	ui.depth = 0
 	node_open(ui, "root", {width = px(width), height = px(height)}, {}, loc = loc)
@@ -759,6 +818,31 @@ commands :: proc "contextless" (ui: ^Ui) -> []Cmd {
 	return f.cmds[:f.cmd_count]
 }
 
+// cmd_overflow reports whether the last frame had more commands than fit, so
+// commands() is cut short: its tail is missing and clips may be left open. The
+// same frame also queues an error that says how many were dropped.
+cmd_overflow :: proc "contextless" (ui: ^Ui) -> bool {
+	return ui.frames[ui.cur].cmd_overflow
+}
+
+// pointer_over_ui reports whether pos, in absolute pixels, is over a Hit node
+// or over any node of the active modal's subtree in the last finished frame,
+// so a host knows not to pass the mouse to content below the ui. A Hit node
+// counts even while a modal keeps input from it.
+pointer_over_ui :: proc "contextless" (ui: ^Ui, pos: [2]f32) -> bool {
+	// During a build the frame on screen is the other one.
+	f := &ui.frames[1 - ui.cur if ui.depth > 0 else ui.cur]
+	_, _, over := hit_test(f, pos)
+	return over
+}
+
+// modal_active reports whether the last finished frame shows a Modal node, so a
+// host knows to keep keys from content below the ui even when nothing has focus.
+modal_active :: proc "contextless" (ui: ^Ui) -> bool {
+	f := &ui.frames[1 - ui.cur if ui.depth > 0 else ui.cur]
+	return f.tree.count > 0 && f.modal != NONE
+}
+
 // errors_take drains all diagnostic messages accumulated since the last call
 // (across frames) and clears the queue. When more errors arrived than
 // Config.max_errors could hold, one final summary line reports how many were
@@ -945,15 +1029,17 @@ report_error :: proc(ui: ^Ui, format: string, args: ..any) {
 // report_contract_error records a prescriptive misuse error and stops loudly
 // in debug builds (outside odin test).
 report_contract_error :: proc(ui: ^Ui, format: string, args: ..any) {
-	idx := ui.error_count
-	report(ui, format, ..args)
 	when ODIN_DEBUG && !ODIN_TEST {
+		idx := ui.error_count
+		report(ui, format, ..args)
 		if idx < len(ui.errors) {
 			e := &ui.errors[idx]
 			panic(string(e.buf[:e.len]))
 		}
 		buf: [ERROR_BYTES]u8
 		panic(fmt.bprintf(buf[:], format, ..args))
+	} else {
+		report(ui, format, ..args)
 	}
 }
 
@@ -1041,10 +1127,19 @@ leaf_measure :: proc(user: rawptr, node: u32, known: [2]Maybe(f32), avail: [2]Av
 	return measure_text(ui, text, f.visual[node].font_size)
 }
 
-// hit_test returns the topmost Hit node and the innermost scroll container
-// under p, honouring Clip ancestors.
+// input_range returns the nodes of f that may take pointer input and Tab
+// focus: the active modal's subtree, or all of them without one.
 @(private)
-hit_test :: proc(f: ^Frame, p: [2]f32) -> (hit, scroll: u32) {
+input_range :: #force_inline proc "contextless" (f: ^Frame) -> (first, end: u32, modal: bool) {
+	if f.modal == NONE do return 0, u32(f.tree.count), false
+	return f.modal, f.modal + f.size[f.modal], true
+}
+
+// hit_test returns the topmost Hit node and the innermost scroll container
+// under p that may take input, honouring Clip ancestors. over is true when p
+// is on any Hit node, or on any node of the active modal's subtree.
+@(private)
+hit_test :: proc "contextless" (f: ^Frame, p: [2]f32) -> (hit, scroll: u32, over: bool) {
 	Clip :: struct {
 		end:  u32,
 		rect: Layout_Rect,
@@ -1052,13 +1147,19 @@ hit_test :: proc(f: ^Frame, p: [2]f32) -> (hit, scroll: u32) {
 	clips: [64]Clip
 	depth := 0
 	hit, scroll = NONE, NONE
+	first, end, modal := input_range(f)
 	for i in 0 ..< u32(f.tree.count) {
 		for depth > 0 && clips[depth - 1].end <= i do depth -= 1
 		r := abs_rect(f, i)
 		visible := depth == 0 || rect_contains(clips[depth - 1].rect, p)
 		if visible && rect_contains(r, p) {
-			if .Hit in f.visual[i].flags do hit = i
-			if is_scroll_container(&f.tree.style[i]) do scroll = i
+			takes_input := i >= first && i < end
+			hittable := .Hit in f.visual[i].flags
+			over ||= hittable || (modal && takes_input)
+			if takes_input {
+				if hittable do hit = i
+				if is_scroll_container(&f.tree.style[i]) do scroll = i
+			}
 		}
 		if .Clip in f.visual[i].flags && depth < len(clips) {
 			c := r
@@ -1102,7 +1203,36 @@ push_cmd :: #force_inline proc "contextless" (f: ^Frame, c: Cmd) {
 	if f.cmd_count < len(f.cmds) {
 		f.cmds[f.cmd_count] = c
 		f.cmd_count += 1
+	} else {
+		f.cmd_dropped += 1
+		f.cmd_overflow = true
 	}
+}
+
+// effective_opacity multiplies node i's opacity into its parent's; NaN counts
+// as 0. Parents come before their children, so theirs is already known.
+@(private)
+effective_opacity :: #force_inline proc "contextless" (f: ^Frame, i: u32) -> f32 {
+	o: f32 = 1
+	if own, set := f.visual[i].opacity.?; set do o = min(own, 1) if own > 0 else 0
+	return o if f.parent[i] == NONE else o * f.opacity[f.parent[i]]
+}
+
+@(private)
+casts_shadow :: #force_inline proc "contextless" (s: ^Shadow, r: Layout_Rect) -> bool {
+	return u32(s.color) & 0xFF != 0 && r.w > 0 && r.h > 0
+}
+
+// paint_rect returns the pixels node n may draw on: its rect, grown on every
+// side by the reach of its shadow.
+@(private)
+paint_rect :: #force_inline proc "contextless" (f: ^Frame, n: u32) -> Layout_Rect {
+	r := abs_rect(f, n)
+	s := &f.visual[n].shadow
+	if !casts_shadow(s, r) do return r
+	reach := max(s.spread, 0) + math.ceil(1.5 * max(s.blur, 0)) + 2
+	x, y := abs(s.offset.x) + reach, abs(s.offset.y) + reach
+	return {r.x - x, r.y - y, r.w + 2 * x, r.h + 2 * y}
 }
 
 @(private)
@@ -1112,29 +1242,42 @@ emit_commands :: proc(ui: ^Ui, f: ^Frame) {
 	for i in 0 ..< u32(f.tree.count) {
 		for depth > 0 && ends[depth - 1] <= i {
 			depth -= 1
-			push_cmd(f, {kind = .Clip_Pop})
+			push_cmd(f, {kind = .Clip_Pop, opacity = 1})
 		}
 		v := &f.visual[i]
 		r := abs_rect(f, i)
-		if u32(v.bg) & 0xFF != 0 do push_cmd(f, {kind = .Rect, color = v.bg, rect = r, radius = v.radius})
-		if v.border_width > 0 && u32(v.border_color) & 0xFF != 0 {
-			push_cmd(f, {kind = .Border, color = v.border_color, rect = r, radius = v.radius, border_width = v.border_width})
+		o := effective_opacity(f, i)
+		f.opacity[i] = o
+		// A modal without a size (hidden, or in a hidden subtree) is not on screen.
+		if .Modal in v.flags && r.w > 0 && r.h > 0 do f.modal = i
+		if casts_shadow(&v.shadow, r) {
+			push_cmd(f, {kind = .Shadow, color = v.shadow.color, rect = r, radius = v.radius, opacity = o, shadow = v.shadow})
 		}
+		if u32(v.bg) & 0xFF != 0 do push_cmd(f, {kind = .Rect, color = v.bg, rect = r, radius = v.radius, opacity = o})
+		if v.image.key != 0 do push_cmd(f, {kind = .Image, rect = r, radius = v.radius, opacity = o, image = v.image})
+		if v.border_width > 0 && u32(v.border_color) & 0xFF != 0 {
+			push_cmd(f, {kind = .Border, color = v.border_color, rect = r, radius = v.radius, border_width = v.border_width, opacity = o})
+		}
+		if v.custom != 0 do push_cmd(f, {kind = .Custom, rect = r, radius = v.radius, opacity = o, custom = v.custom})
 		if f.text[i].len > 0 {
 			size := v.font_size if v.font_size > 0 else 14
-			push_cmd(f, {kind = .Text, color = v.text_color, rect = r, font_size = size, text = node_text(f, i)})
+			push_cmd(f, {kind = .Text, color = v.text_color, rect = r, font_size = size, font_weight = v.font_weight, opacity = o, text = node_text(f, i)})
 		}
 		if .Clip in v.flags && depth < len(ends) {
-			push_cmd(f, {kind = .Clip_Push, rect = r})
+			push_cmd(f, {kind = .Clip_Push, rect = r, radius = v.radius, opacity = 1})
 			ends[depth] = i + f.size[i]
 			depth += 1
 		}
 	}
-	for ; depth > 0; depth -= 1 do push_cmd(f, {kind = .Clip_Pop})
+	for ; depth > 0; depth -= 1 do push_cmd(f, {kind = .Clip_Pop, opacity = 1})
+	if f.cmd_overflow {
+		report(ui, "gui: %d drawing commands dropped: over %d in one frame; raise Config.max_nodes", f.cmd_dropped, len(f.cmds))
+	}
 }
 
-// compute_damage unions the old and new rects of every node that appeared,
-// vanished, moved, resized or changed its look. A vanished node's state slot
+// compute_damage unions the old and new painted rects (shadow included) of
+// every node that appeared, vanished, moved, resized or changed its look, an
+// ancestor's opacity included. A vanished node's state slot
 // is freed at once unless it holds widget state (state()), which lives for
 // state_ttl builds: its layout cache and memo deps serve only the next frame,
 // and a long scroll would otherwise fill the table with them.
@@ -1143,23 +1286,21 @@ compute_damage :: proc(ui: ^Ui, f: ^Frame) {
 	prev := &ui.frames[1 - ui.cur]
 	d: Layout_Rect
 	for i in 0 ..< u32(f.tree.count) {
-		r := abs_rect(f, i)
 		p := f.prev_index[i]
 		if p == NONE {
-			d = rect_union(d, r)
+			d = rect_union(d, paint_rect(f, i))
 			continue
 		}
-		pr := abs_rect(prev, p)
-		if pr != r || !f.same[i] {
-			d = rect_union(d, pr)
-			d = rect_union(d, r)
+		if !f.same[i] || abs_rect(prev, p) != abs_rect(f, i) || f.opacity[i] != prev.opacity[p] {
+			d = rect_union(d, paint_rect(prev, p))
+			d = rect_union(d, paint_rect(f, i))
 		}
 	}
 	if ui.build > 1 {
 		for j in 0 ..< u32(prev.tree.count) {
 			s := slot_of(ui, prev, j)
 			if s != nil && s.seen == ui.build do continue
-			d = rect_union(d, abs_rect(prev, j))
+			d = rect_union(d, paint_rect(prev, j))
 			if s != nil && s.data_type == nil && s.extra_slot == 0 do state_remove(ui, int(state_index(ui, s)))
 		}
 	}

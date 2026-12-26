@@ -7,6 +7,8 @@ package term
 import "core:fmt"
 import "core:strings"
 import "vendor:sdl3"
+import "../../../packages/gui"
+import gui_widgets "../../../packages/gui/widgets"
 import keymap "../../../packages/keymap"
 
 Action_Id :: enum {
@@ -470,14 +472,38 @@ term_keymap_init :: proc(km: ^keymap.Keymap, platform: keymap.Platform, allocato
 	if err := keymap.keymap_init(km, keymap.DEFAULT_CONFIG, allocator); err != nil {
 		return nil, false
 	}
+	_term_commands_register(km)
+	layers := [2]keymap.Layer{
+		{source = .App, name = "term", bindings = term_platform_keys(platform)},
+		{source = .App, name = "term alt_screen", bindings = term_alt_screen_unbinds(platform)},
+	}
+	problems = keymap.keymap_build(km, platform, layers[:])
+	return problems, keymap.keymap_ready(km)
+}
+
+@(private = "file")
+_term_commands_register :: proc(km: ^keymap.Keymap) {
 	keymap.scope_register(km, SCOPE_TERMINAL, "terminal")
 	keymap.scope_register(km, SCOPE_TERMINAL_ALT_SCREEN, "terminal_alt_screen")
 	for m in ACTION_CATALOG {
 		keymap.command_register(km, action_to_command(m.id), {name = m.name, repeat = m.repeat})
 	}
-	layers := [2]keymap.Layer{
+}
+
+// term_gui_keymap_init builds the keymap of the gui: focus and text keys, and Term's own
+// shortcuts, which reach the gui's root node while a widget has focus. It is not the pane's
+// keymap, because Tab moves focus here and must reach the program there.
+term_gui_keymap_init :: proc(km: ^keymap.Keymap, platform: keymap.Platform, allocator := context.allocator) -> (problems: []keymap.Problem, ok: bool) {
+	if err := keymap.keymap_init(km, keymap.DEFAULT_CONFIG, allocator); err != nil {
+		return nil, false
+	}
+	gui.commands_register(km)
+	gui_widgets.text_commands_register(km)
+	_term_commands_register(km)
+	layers := [3]keymap.Layer{
+		{source = .Default, name = "gui focus", bindings = gui.FOCUS_KEYS},
+		{source = .Default, name = "gui text", bindings = gui_widgets.text_keys(platform)},
 		{source = .App, name = "term", bindings = term_platform_keys(platform)},
-		{source = .App, name = "term alt_screen", bindings = term_alt_screen_unbinds(platform)},
 	}
 	problems = keymap.keymap_build(km, platform, layers[:])
 	return problems, keymap.keymap_ready(km)

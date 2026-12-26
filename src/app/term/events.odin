@@ -103,6 +103,7 @@ app_handle_window_resize :: proc(app: ^Term_App) -> bool {
 		contract.configure_surface(app.surface, app.device, app.format, u32(app.window.pixel_w), u32(app.window.pixel_h))
 		composer_view_resize(&app.composer, app.layout.screen_w, app.layout.screen_h)
 		chrome_view_resize(&app.chrome_view, u32(app.layout.screen_w), u32(app.layout.screen_h))
+		gui_host_resize(&app.gui, app_gui_window(app))
 	}
 
 	app.mouse.cell_w = app.layout.metrics.cell_w
@@ -491,7 +492,7 @@ app_handle_key_up :: proc(app: ^Term_App, ev: sdl3.KeyboardEvent) {
 // - Background tint: shows whenever hovering over a link (plain hover OR Cmd+hover).
 // - Mouse cursor: changes to Hand (Pointer) / Not_Allowed ONLY when Cmd is held!
 app_update_hyperlink_hover :: proc(app: ^Term_App) -> bool {
-	if app == nil do return false
+	if app == nil || app.gui.pointer_inside do return false // the gui covers the link
 	mods := sdl3.GetModState()
 	is_cmd := (mods & sdl3.KMOD_GUI) != sdl3.KMOD_NONE
 	is_shift := (mods & sdl3.KMOD_SHIFT) != sdl3.KMOD_NONE
@@ -588,6 +589,9 @@ app_compute_wait_timeout_ms :: proc(app: ^Term_App, non_blocking: bool) -> i32 {
 		reveal_ms := max(1, i32(app.layout.top_bar_reveal_timer * 1000.0) + 1)
 		if timeout_ms < 0 || reveal_ms < timeout_ms do timeout_ms = reveal_ms
 	}
+	if gui_ms := app_gui_wait_ms(app); gui_ms >= 0 && (timeout_ms < 0 || gui_ms < timeout_ms) {
+		timeout_ms = gui_ms
+	}
 
 	if app.composer.sched.next_deadline > 0 {
 		now_ns := u64(time.duration_nanoseconds(time.since(app.start_time)))
@@ -603,6 +607,44 @@ app_compute_wait_timeout_ms :: proc(app: ^Term_App, non_blocking: bool) -> i32 {
 App_Event_Dirty :: struct {
 	term:   bool,
 	chrome: bool,
+}
+
+// app_gui_event offers ev to the gui, which is on top of everything. True when the gui took
+// it. The gui asks for its own frames; dirty is set only for what changes below it.
+app_gui_event :: proc(app: ^Term_App, ev: ^sdl3.Event, dirty: ^App_Event_Dirty) -> bool {
+	// The text of a key that a pane already got; app_handle_text_input drops it.
+	if ev.type == .TEXT_INPUT && app.suppress_text_input do return false
+
+	was_inside := app.gui.pointer_inside
+	pane_holds_pointer := app.mouse.is_down || app.mouse.is_dragging_divider || scrollbar_drag_active(app)
+	if !gui_host_event(&app.gui, ev, pane_holds_pointer) do return false
+
+	if ev.type == .MOUSE_MOTION {
+		app.mouse.pos = {ev.motion.x, ev.motion.y} * app.window.pixel_ratio
+		app.layout.mouse_y = app.mouse.pos.y
+		if app.layout.is_fullscreen do dirty.chrome = true // the top bar hides by mouse_y
+	}
+	if app.gui.pointer_inside && !was_inside {
+		_ = app_handle_mouse_leave(app)
+		app.mouse.hover_link = {}
+		app.mouse.hovered_split_node = nil
+		app.mouse.hovered_scrollbar = 0
+		divider_anim_on_mouse_leave(&app.divider_anim)
+		// A drag on a widget must not move the window. Motion below the gui turns it on again.
+		plat_win.platform_set_window_movable(app.window.handle, false)
+		chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+		dirty.term = true
+		dirty.chrome = true
+	}
+	return true
+}
+
+// app_run_gui_actions runs the shortcuts pressed while the gui had the keys.
+app_run_gui_actions :: proc(app: ^Term_App) -> (ran: bool) {
+	count := app.gui.action_count
+	app.gui.action_count = 0
+	for action in app.gui.actions[:count] do app_execute_action(app, action)
+	return count > 0
 }
 
 app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty: App_Event_Dirty) {
@@ -628,6 +670,10 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 
 	for {
 		app.window_visible = app_window_visible_after(app.window_visible, ev.type)
+		if app_gui_event(app, &ev, &dirty) {
+			if !sdl3.PollEvent(&ev) do break
+			continue
+		}
 		#partial switch ev.type {
 		case .QUIT, .WINDOW_CLOSE_REQUESTED:
 			dirty.chrome = true

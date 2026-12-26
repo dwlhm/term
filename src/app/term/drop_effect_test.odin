@@ -2,7 +2,6 @@ package term
 
 import "core:math"
 import "core:testing"
-import chrome_dl "../../../packages/ui/draw_list"
 
 @test
 test_escape_shell_path :: proc(t: ^testing.T) {
@@ -107,7 +106,7 @@ test_drop_effect_impact_spawn :: proc(t: ^testing.T) {
 }
 
 @test
-test_drop_effect_emit_draw_list :: proc(t: ^testing.T) {
+test_drop_effect_has_waves_until_they_end :: proc(t: ^testing.T) {
 	state: Drop_Effect_State
 	drop_effect_init(&state)
 	pane_rect := [4]f32{0.0, 0.0, 600.0, 400.0}
@@ -118,12 +117,9 @@ test_drop_effect_emit_draw_list :: proc(t: ^testing.T) {
 	}
 	drop_effect_on_drop(&state, {350.0, 200.0}, 1, pane_rect)
 
-	dl: chrome_dl.Ui_Draw_List
-	chrome_dl.ui_draw_list_init(&dl)
-	defer chrome_dl.ui_draw_list_destroy(&dl)
-
-	drop_effect_emit_draw_list(&state, &dl, 600.0, 400.0, 1.0)
-	testing.expect(t, len(dl.commands) >= 2, "Draw list should contain water surface master quad and wave record")
+	testing.expect(t, drop_effect_has_waves(&state), "A drop leaves waves to draw")
+	for _ in 0 ..< 200 do drop_effect_update(&state, 0.020)
+	testing.expect(t, !drop_effect_has_waves(&state), "Waves end with their lifetime")
 }
 
 @test
@@ -149,12 +145,7 @@ test_drop_effect_disabled_lifecycle :: proc(t: ^testing.T) {
 		testing.expect(t, !w.active, "No splash waves must be active when disabled")
 	}
 
-	dl: chrome_dl.Ui_Draw_List
-	chrome_dl.ui_draw_list_init(&dl)
-	defer chrome_dl.ui_draw_list_destroy(&dl)
-
-	drop_effect_emit_draw_list(&state, &dl, 600.0, 400.0, 1.0)
-	testing.expect_value(t, len(dl.commands), 0)
+	testing.expect(t, !drop_effect_has_waves(&state), "Disabled state must have nothing to draw")
 
 	// Test dynamic enable and disable toggle
 	drop_effect_set_enabled(&state, true)

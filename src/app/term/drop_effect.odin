@@ -1,7 +1,6 @@
 package term
 
 import "core:math"
-import chrome_dl "../../../packages/ui/draw_list"
 
 MAX_WATER_SPLASHES   :: 32
 DROP_WAKE_SPACING    :: 55.0
@@ -220,25 +219,9 @@ drop_effect_is_active :: proc(state: ^Drop_Effect_State) -> bool {
 	return false
 }
 
-drop_effect_emit_draw_list :: proc(state: ^Drop_Effect_State, dl: ^chrome_dl.Ui_Draw_List, screen_w, screen_h, scale: f32) {
-	if state == nil || dl == nil || !drop_effect_is_active(state) do return
-	if state.flush_frame do return
-	_ = scale
-	count := 0
-	for w in state.splashes {
-		if w.active && w.time < w.max_t {
-			count += 1
-		}
-	}
-	if count == 0 do return
-
-	base_col: [4]f32 = {0.60, 0.78, 0.95, 0.85}
-	surf_rect: [4]f32 = {0.0, 0.0, screen_w, screen_h}
-	chrome_dl.ui_draw_water_surface(dl, surf_rect, count, base_col)
-
-	for w in state.splashes {
-		if w.active && w.time < w.max_t {
-			chrome_dl.ui_draw_water_wave_record(dl, w.x, w.y, w.time, w.max_t, w.strength)
-		}
-	}
+// drop_effect_has_waves reports whether there is water to draw (gui_host.odin draws it).
+drop_effect_has_waves :: proc(state: ^Drop_Effect_State) -> bool {
+	if state == nil || !state.enabled do return false
+	for w in state.splashes do if w.active && w.time < w.max_t do return true
+	return false
 }

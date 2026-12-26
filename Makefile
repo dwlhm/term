@@ -515,6 +515,7 @@ check-text-core-emoji-subset:
 
 test-composer:
 	$(ODIN) test packages/composer/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+	$(ODIN) test packages/composer/cmd $(CHECK_FLAGS) $(TEST_FLAGS)
 	$(ODIN) test packages/composer/cmd/quad $(CHECK_FLAGS) $(TEST_FLAGS)
 	$(ODIN) test packages/composer/cmd/shadow $(CHECK_FLAGS) $(TEST_FLAGS)
 	$(ODIN) test packages/composer/cmd/image $(CHECK_FLAGS) $(TEST_FLAGS)

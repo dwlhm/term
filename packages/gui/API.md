@@ -20,8 +20,12 @@ rgba  :: proc "contextless" (r, g, b: u8, a: u8 = 255) -> Color
 
 Cursor :: enum u8 { Default, Pointer, Text, Col_Resize, Row_Resize, Not_Allowed }
 
-Node_Flag :: enum u8 { Hit, Focusable, Text_Input, Clip, Reads_Size }
+Node_Flag :: enum u8 { Hit, Focusable, Text_Input, Clip, Reads_Size, Modal }
 Node_Flags :: bit_set[Node_Flag; u8]
+
+Font_Weight :: enum u8 { Regular, Medium, Semi_Bold, Bold }
+Shadow      :: struct { offset: [2]f32, blur: f32, spread: f32, color: Color }
+Image_Ref   :: struct { key: u64, version: u32, uv: [4]f32 } // key 0 = none; uv = {u0, v0, u1, v1}
 
 Visual :: struct {
 	bg:           Color,
@@ -32,22 +36,47 @@ Visual :: struct {
 	font_size:    f32,
 	cursor:       Cursor,
 	flags:        Node_Flags,
+	font_weight:  Font_Weight,
+	opacity:      Maybe(f32), // nil = 1; clamped to [0, 1]
+	shadow:       Shadow,
+	image:        Image_Ref,
+	custom:       u64,        // host-defined content; 0 = none
 }
 
 Response_Flag :: enum u8 { Hovered, Pressed, Clicked, Focused, Focus_Visible, Changed }
 Response      :: bit_set[Response_Flag; u8]
 
-Cmd_Kind :: enum u8 { Rect, Border, Text, Clip_Push, Clip_Pop }
+Cmd_Kind :: enum u8 { Rect, Border, Text, Clip_Push, Clip_Pop, Shadow, Image, Custom }
 Cmd :: struct {
 	kind:         Cmd_Kind,
+	font_weight:  Font_Weight, // Text
 	color:        Color,
-	rect:         Layout_Rect,
-	radius:       f32,
+	rect:         Layout_Rect, // the node's rect; a Shadow draws outside it
+	radius:       f32,         // Clip_Push: corner radius of the clip
 	border_width: f32,
 	font_size:    f32,
+	opacity:      f32,         // effective; not yet applied to color
 	text:         string,
+	shadow:       Shadow,      // Shadow
+	image:        Image_Ref,   // Image
+	custom:       u64,         // Custom
 }
 ```
+
+- **Paint order** of one node: `Shadow`, `Rect`, `Image`, `Border`, `Custom`, `Text`, then `Clip_Push`, its children, `Clip_Pop`.
+- **Shadow** is emitted when `shadow.color` has alpha and the node has a size.
+- **Opacity** is the node's own times its ancestors', on each command. Overlapping commands blend one by one; it is not CSS group opacity. Clip commands carry `1`.
+- **Font weight** reaches the `Text` command only. `Text_Measure_Proc` does not receive it, so layout measures every weight alike.
+- **Damage** (`Ui.damage`) covers a changed node's rect in the old and the new frame, each grown per axis by its shadow's reach: `abs(offset) + max(spread, 0) + ceil(1.5 * blur) + 2`. Raise `Image_Ref.version` when the pixels behind `key` change; the node then repaints.
+- **Command budget**: 8 per node of `Config.max_nodes`, the most one node can emit. If commands are ever dropped, `cmd_overflow` returns true and `errors_take` says how many; the list is then cut short and clips may be left open.
+
+### Modal
+
+A node with `.Modal` that is on screen (it has a size) keeps pointer hits, wheel scrolling and Tab / Shift+Tab inside its subtree. With several, the last in tree order wins, so a nested modal beats its parent.
+
+- It works from the frame on screen: a modal traps input from the frame after the one that first builds it.
+- It does not move focus. Call `focus_set` when it opens; until then keys still go to the node focused before. Tab from outside enters at the first node, Shift+Tab at the last.
+- `pointer_over_ui` is true over any `.Hit` node, blocked or not, and over any node of the modal's subtree. To keep the mouse from content beside the dialog, make the modal node a backdrop that fills the window.
 
 ### Style (CSS Flexbox Level 1 Subset)
 
@@ -95,6 +124,7 @@ invalidate   :: proc "contextless" (ui: ^Ui)
 frame_begin  :: proc(ui: ^Ui, width, height: f32, now: time.Duration, loc := #caller_location)
 frame_end    :: proc(ui: ^Ui)
 commands     :: proc "contextless" (ui: ^Ui) -> []Cmd
+cmd_overflow :: proc "contextless" (ui: ^Ui) -> bool
 errors_take  :: proc(ui: ^Ui, allocator := context.temp_allocator) -> []string
 dump         :: proc(ui: ^Ui, b: ^strings.Builder)
 ```
@@ -131,6 +161,8 @@ input_key          :: proc "contextless" (ui: ^Ui, key: keymap.Key, down: bool, 
 input_text         :: proc "contextless" (ui: ^Ui, s: string)
 input_preedit      :: proc "contextless" (ui: ^Ui, text: string, caret: int)
 
+pointer_over_ui    :: proc "contextless" (ui: ^Ui, pos: [2]f32) -> bool
+modal_active       :: proc "contextless" (ui: ^Ui) -> bool // a Modal node is on screen
 mouse_pos          :: proc "contextless" (ui: ^Ui) -> [2]f32
 mouse_down         :: proc "contextless" (ui: ^Ui) -> bool
 mouse_pressed      :: proc "contextless" (ui: ^Ui) -> bool
