@@ -24,7 +24,7 @@ app_unix_ms_to_deadline_ns :: proc(now_ns: u64, now_unix_ms, due_unix_ms: i64) -
 app_kitty_anim_next_due_ms :: proc(app: ^Term_App) -> (due_ms: i64, has_floating: bool, ok: bool) {
 	if app == nil do return 0, false, false
 	for &pane in app.mux.panes {
-		if !app_pane_rasterizes(&pane) do continue
+		if !app_pane_rasterizes(app, &pane) do continue
 		p_due, p_ok := kitty_render.kitty_renderer_next_anim_due_ms(&pane.session.term)
 		if !p_ok do continue
 		if !ok || p_due < due_ms {

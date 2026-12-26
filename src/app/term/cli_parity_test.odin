@@ -89,7 +89,7 @@ OVERVIEW_OPEN_PARITY := #partial [Overview_Target_Kind]Parity{
 	.Group      = {direct = DIRECT_INTERACTION},
 	.Tab        = {cli = "term tab <t> select"},
 	.Popup      = {direct = DIRECT_INTERACTION},
-	.Session    = {cli = "term <s> attach"},
+	.Session    = {direct = "a peek is direct interaction; its Open in Tab is term <s> attach"},
 	.Background = {direct = DIRECT_INTERACTION},
 	.New_Tab    = {cli = "term tab new"},
 	.New_Group  = {cli = "term group new"},

@@ -78,8 +78,19 @@ composer_view_build_app_layer_wants :: proc(
 	return n
 }
 
+// app_layer_wants_drop_floating keeps the tiled wants, in order, and returns how many.
+app_layer_wants_drop_floating :: proc(wants: []App_Layer_Want) -> int {
+	n := 0
+	for w in wants {
+		if w.floating do continue
+		wants[n] = w
+		n += 1
+	}
+	return n
+}
+
 @(private = "file")
-_want_area :: proc(w: App_Layer_Want) -> f32 {
+_want_area ::proc(w: App_Layer_Want) -> f32 {
 	return max(0.0, w.rect[2]) * max(0.0, w.rect[3])
 }
 
@@ -218,7 +229,7 @@ _order_put :: proc(order: []composer.Layer_Id, n: ^int, id: composer.Layer_Id) {
 // composer_view_build_layer_order is the single order builder for init, resize,
 // popup changes and per-frame app layers: TERMINAL, tiled app, CHROME, POPUP,
 // floating app (ascending z) and CURSOR. chrome_on_top puts CHROME last: the Overview
-// covers the popups too.
+// covers the popups too, except while a peek's terminal is in front of it (peek.odin).
 composer_view_build_layer_order :: proc(
 	cv: ^Composer_View,
 	mux: ^mux_feat.Multiplexer,

@@ -260,7 +260,8 @@ app_reap_dead_sessions :: proc(app: ^Term_App) -> (reaped: bool) {
 				_ = telemetry.grid_dump_write(app.diag.grid_dump_dir, app.diag.dump_seq, pane.id, &pane.session.term)
 			}
 		}
-		app_close_pane(app, pid)
+		if app.peek.active && pid == app.peek.pane_id do app_peek_close(app)
+		else do app_close_pane(app, pid)
 		reaped = true
 	}
 
@@ -370,16 +371,17 @@ app_show_pane_context_menu :: proc(app: ^Term_App, mx, my: f32) {
 	}
 
 	has_selection := app.mouse.selection.active
+	in_tab := !app.peek.active
 	items := []plat_win.Platform_Menu_Item{
 		{title = "Open in Finder",   is_separator = false, enabled = true,          action_tag = 1},
-		{title = "New Tab",          binding = bind(app, path, .Tab_New),          is_separator = false, enabled = true,          action_tag = 2},
-		{title = "Split Pane Right", binding = bind(app, path, .Pane_Split_Right), is_separator = false, enabled = true,          action_tag = 3},
-		{title = "Split Pane Down",  binding = bind(app, path, .Pane_Split_Down),  is_separator = false, enabled = true,          action_tag = 4},
+		{title = "New Tab",          binding = bind(app, path, .Tab_New),          is_separator = false, enabled = in_tab,        action_tag = 2},
+		{title = "Split Pane Right", binding = bind(app, path, .Pane_Split_Right), is_separator = false, enabled = in_tab,        action_tag = 3},
+		{title = "Split Pane Down",  binding = bind(app, path, .Pane_Split_Down),  is_separator = false, enabled = in_tab,        action_tag = 4},
 		{title = "",                 is_separator = true,  enabled = false,         action_tag = 0},
 		{title = "Copy",             binding = bind(app, path, .Clipboard_Copy),   is_separator = false, enabled = has_selection, action_tag = 5},
 		{title = "Paste",            binding = bind(app, path, .Clipboard_Paste),  is_separator = false, enabled = true,          action_tag = 6},
 		{title = "",                 is_separator = true,  enabled = false,         action_tag = 0},
-		{title = "Close Pane",       binding = bind(app, path, .Pane_Close),       is_separator = false, enabled = true,          action_tag = 7},
+		{title = "Close Pane",       binding = bind(app, path, .Pane_Close),       is_separator = false, enabled = in_tab,        action_tag = 7},
 	}
 
 	logical_x := mx / app.window.pixel_ratio
@@ -399,6 +401,7 @@ app_show_pane_context_menu :: proc(app: ^Term_App, mx, my: f32) {
 
 // app_execute_action dispatches higher-level UI and workspace commands.
 app_execute_action :: proc(app: ^Term_App, act: Action_Id) {
+	if app_peek_action(app, act) do return
 	#partial switch act {
 	case .Automation_Takeover:
 		app_takeover_open(app)

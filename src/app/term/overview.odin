@@ -92,7 +92,7 @@ Overview_Batch :: struct {
 Overview_State :: struct {
 	stack:            [OVERVIEW_MAX_DEPTH]Overview_Place,
 	depth:            int, // 0 = closed
-	covered:          bool, // a Term dialog is open; it is drawn below the gui, so the cards make way
+	covered:          bool, // a Term dialog or a peek is in front: nothing done to the cards counts
 	stale:            bool, // the cards do not match the place or the filter yet
 	filter:           [dynamic]u8,
 	rename_buf:       [dynamic]u8,
@@ -299,7 +299,7 @@ overview_build :: proc(ui: ^gui.Ui, o: ^Overview_State) {
 	case res.empty_primary_clicked:   action.kind = .Search_All
 	case res.esc_pressed:             action.kind = .Escape
 	}
-	// While a modal dialog covers the Overview, do not act on Overview events.
+	// While a modal dialog or a peek covers the Overview, do not act on Overview events.
 	if o.covered do return
 	if o.pending.kind == .None do o.pending = action
 	if res.long_pressed do _multi_select_begin(o, res.long_pressed_id)
@@ -319,7 +319,7 @@ _target_of :: proc(o: ^Overview_State, card_id: u64) -> Overview_Target {
 app_overview_sync :: proc(app: ^Term_App) {
 	o := &app.overview
 	_batch_continue(app)
-	o.covered = app.quit.dialog.anim.visible || app.takeover.anim.visible
+	o.covered = app.quit.dialog.anim.visible || app.takeover.anim.visible || app.peek.active
 	if !overview_is_open(o) do return
 
 	// The arena keeps its memory, so a sync that changes nothing allocates nothing.
@@ -494,7 +494,7 @@ _activate :: proc(app: ^Term_App, target: ^Overview_Target) {
 	case .Popup:
 		if app_focus_popup(app, target.pane_id, target.surface_id) do overview_close(o)
 	case .Session:
-		if app_attach_background_session(app, target.session_id, sess_feat.registry_text(&target.peer)) do overview_close(o)
+		_ = app_peek_open(app, target.session_id, sess_feat.registry_text(&target.peer))
 	case .New_Tab:
 		app_overview_new_tab(app)
 	case .New_Group:

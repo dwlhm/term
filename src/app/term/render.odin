@@ -125,6 +125,7 @@ app_sync_layout_and_winsize :: proc(app: ^Term_App, sync_titles: bool = true) ->
 		mux_feat.multiplexer_sync_split_rects(&app.mux, active_tab.split_tree)
 	}
 	surface_sync_floating_rects(app, content_area)
+	app_peek_sync_rect(app)
 
 	// Winsize PTY & surface grid synchronization across all panes
 	cw := max(1.0, app.layout.metrics.cell_w)
@@ -176,7 +177,7 @@ app_sync_cursor_layer :: proc(app: ^Term_App, now_ns: u64) -> (damaged: bool) {
 	            p.rect[2] > 0 && p.rect[3] > 0 &&
 	            foc_p.cursor.visible &&
 	            !app.cmd_center.visible && !app.quit.dialog.anim.visible && !app.takeover.anim.visible &&
-	            !overview_is_open(&app.overview)
+	            (!overview_is_open(&app.overview) || app.peek.active)
 
 	can_blink := can_show && app.window_focused && foc_p.cursor.blinking
 	toggled := cursor_update_blink(&app.cursor, now_ns, can_blink)
@@ -338,8 +339,10 @@ _app_raster_cursor :: proc(app: ^Term_App, enc: contract.Gpu_CommandEncoder, l: 
 
 // app_pane_rasterizes reports whether the terminal layer draws pane at all. The
 // kitty animation wake (kitty_anim_wake.odin) uses the same test: a pane it
-// waits for but never draws would leave its frame due forever.
-app_pane_rasterizes :: proc(pane: ^mux_feat.Pane_Entry) -> bool {
+// waits for but never draws would leave its frame due forever. A peek has the
+// floating layer for itself.
+app_pane_rasterizes :: proc(app: ^Term_App, pane: ^mux_feat.Pane_Entry) -> bool {
+	if pane.is_floating && app_pane_covered(app, pane) do return false
 	return pane.kind == .Terminal && pane.session != nil && pane.rect[2] > 10
 }
 
@@ -353,7 +356,7 @@ _app_raster_one_pane :: proc(
 	first: ^bool,
 	target_w, target_h: f32,
 ) {
-	if !app_pane_rasterizes(pane) || pane.is_floating != floating do return
+	if !app_pane_rasterizes(app, pane) || pane.is_floating != floating do return
 	load_op: contract.Gpu_Load_Op = .Clear if first^ else .Load
 	first^ = false
 	dirty_cells := terminal_view_encode_pane(
@@ -361,6 +364,7 @@ _app_raster_one_pane :: proc(
 		&app.mouse, app.time_elapsed, l.view, &app.text_atlas, app.layout.metrics,
 		target_w, target_h, load_op, app.hyperlink_openable_bg,
 		app.hyperlink_blocked_bg, pane.surface_id, pane.is_floating,
+		app.search.active && app.search.has_match,
 	)
 	telemetry.telemetry_add_pane(&app.diag.tel, dirty_cells)
 }
@@ -441,10 +445,13 @@ _app_sync_composer_layers :: proc(app: ^Term_App) {
 	if active_tab != nil do tree = active_tab.split_tree
 	wants: [MAX_APP_LAYER_WANTS]App_Layer_Want
 	count := composer_view_build_app_layer_wants(app.mux.panes[:], tree, wants[:])
+	// Images of the tab's popups would lie above the peek.
+	if app.peek.active do count = app_layer_wants_drop_floating(wants[:count])
 	composer_view_sync_popup(&app.composer, _app_wants_popup_layer(&app.mux))
 	composer_view_sync_app_layers(&app.composer, wants[:count], app.window_visible)
 	order: [COMPOSER_LAYER_ORDER_CAP]composer.Layer_Id
-	composer_view_build_layer_order(&app.composer, &app.mux, wants[:count], order[:], overview_is_shown(&app.overview))
+	chrome_on_top := overview_is_shown(&app.overview) && !gui_host_peek_in_front(&app.gui)
+	composer_view_build_layer_order(&app.composer, &app.mux, wants[:count], order[:], chrome_on_top)
 }
 
 // app_gui_window returns the window's size in logical pixels, and the physical pixels per
@@ -466,6 +473,7 @@ app_gui_wait_ms :: proc(app: ^Term_App) -> i32 {
 app_gui_frame :: proc(app: ^Term_App) -> (damaged: bool) {
 	// Fullscreen has no fixed top bar to leave room for.
 	app.overview.props.top_inset = 0 if app.layout.is_fullscreen else app.layout.metrics.top_bar_height / max(app.gui.density, 1)
+	app_peek_sync(app)
 	app_overview_sync(app)
 	damaged = gui_host_frame(&app.gui, time.since(app.start_time), drop_effect_has_waves(&app.drop_effect))
 	if app.gui.pointer_inside do app_set_mouse_cursor(gui_host_cursor(&app.gui))

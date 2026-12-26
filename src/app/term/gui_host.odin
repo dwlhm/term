@@ -76,6 +76,7 @@ Gui_Host_State :: struct {
 
 	// Set by the owner after init; nil = there is none.
 	overview:       ^Overview_State,
+	peek:           ^Peek_State,
 	layout:         ^Layout_State,
 	tabs:           ^tabs_feat.Tabs_Manager,
 	quit:           ^App_Quit_State,
@@ -225,7 +226,7 @@ gui_host_resize :: proc(h: ^Gui_Host_State, size: [2]f32, density: f32) {
 // input can wake it. now is the clock of gui_host_frame.
 gui_host_wait_ms :: proc(h: ^Gui_Host_State, now: time.Duration) -> i32 {
 	if !h.ready do return -1
-	if h.action_count > 0 || h.pill_action != .None || h.pill_menu || h.quit_has_res || h.takeover_has_res || h.search_has_res || h.cc_has_res || overview_has_work(h.overview) || gui.wants_frame(&h.ui, now) do return 0
+	if h.action_count > 0 || h.pill_action != .None || h.pill_menu || h.quit_has_res || h.takeover_has_res || h.search_has_res || h.cc_has_res || overview_has_work(h.overview) || peek_has_work(h.peek) || gui.wants_frame(&h.ui, now) do return 0
 	deadline, ok := gui.next_wake(&h.ui)
 	if !ok do return -1
 	ms := (deadline - now + time.Millisecond - 1) / time.Millisecond
@@ -292,6 +293,12 @@ _gui_host_dialog_active :: proc(h: ^Gui_Host_State) -> bool {
 	if h.takeover != nil && modal_anim_shown(h.takeover.anim) do return true
 	if h.cmd_center != nil && (h.cmd_center.visible || h.cmd_center.closing) do return true
 	return false
+}
+
+// gui_host_peek_in_front: a peek is open with no dialog over it. Its terminal then has the
+// keys, and the pointer while it is on it; it is drawn above the gui.
+gui_host_peek_in_front :: proc(h: ^Gui_Host_State) -> bool {
+	return h.peek != nil && h.peek.active && !_gui_host_dialog_active(h)
 }
 
 @(private = "file")
@@ -498,6 +505,7 @@ _gui_host_build :: proc(h: ^Gui_Host_State) {
 			}
 		}
 	}
+	gui_peek_build(&h.ui, h.peek, h.layout, h.mux, h.mouse, h.density)
 	if h.cmd_center != nil && (h.cmd_center.visible || h.cmd_center.closing) {
 		path_buf: [3]km_pkg.Scope
 		key_path := term_focus_path(term_focused_in_alt_screen(h.mux), &path_buf)
@@ -535,7 +543,7 @@ _gui_host_build :: proc(h: ^Gui_Host_State) {
 gui_host_frame_done :: proc(h: ^Gui_Host_State) {
 	h.blurring = false
 	// What was under the pointer may be gone.
-	if h.buttons == {} && !gui.pointer_over_ui(&h.ui, gui.mouse_pos(&h.ui)) {
+	if h.buttons == {} && !_over_gui(h, gui.mouse_pos(&h.ui)) {
 		pos := gui.mouse_pos(&h.ui)
 		if !gui_pill_contains(&h.pill, pos.x, pos.y) do h.pointer_inside = false
 	}
@@ -647,8 +655,15 @@ _gui_draw_custom :: proc(user: rawptr, pass: contract.Gpu_RenderPassEncoder, dra
 
 // gui_host_takes_keys reports whether keys and text belong to the gui.
 gui_host_takes_keys :: proc(h: ^Gui_Host_State) -> bool {
-	if !h.ready do return false
+	if !h.ready || gui_host_peek_in_front(h) do return false
 	return gui.modal_active(&h.ui) || (h.ui.focus != 0 && !h.blurring)
+}
+
+// _over_gui reports whether pos is over the gui, and not over a peeked terminal in front of it.
+@(private = "file")
+_over_gui :: proc(h: ^Gui_Host_State, pos: [2]f32) -> bool {
+	if gui_host_peek_in_front(h) && peek_input_contains(peek_geometry(h.layout, h.density), pos) do return false
+	return gui.pointer_over_ui(&h.ui, pos)
 }
 
 // gui_host_event feeds ev to the gui. True when the event is the gui's alone, so panes and
@@ -683,7 +698,8 @@ gui_host_event :: proc(h: ^Gui_Host_State, ev: ^sdl3.Event, pane_holds_pointer: 
 			}
 		}
 		if !over {
-			if h.ui.focus == 0 do return false
+			// The gui under a peeked terminal must not take the press for one on the sheet.
+			if h.ui.focus == 0 || gui_host_peek_in_front(h) do return false
 			// A press elsewhere ends the focus; the pane gets the press as well.
 			gui.input_mouse_move(&h.ui, ev.button.x, ev.button.y)
 			h.blurring = true
@@ -722,8 +738,11 @@ gui_host_event :: proc(h: ^Gui_Host_State, ev: ^sdl3.Event, pane_holds_pointer: 
 		return false
 
 	case .KEY_DOWN:
-		if !gui_host_takes_keys(h) do return false
-		if key := int(ev.key.scancode); key >= 0 && key < len(h.keys) do h.keys[key] = true
+		key := int(ev.key.scancode)
+		known := key >= 0 && key < len(h.keys)
+		// A key held since the gui had the keys does not start to type into a pane.
+		if !gui_host_takes_keys(h) do return ev.key.repeat && known && h.keys[key]
+		if known do h.keys[key] = true
 		_gui_key(h, ev.key)
 		return true
 
@@ -755,7 +774,7 @@ gui_host_event :: proc(h: ^Gui_Host_State, ev: ^sdl3.Event, pane_holds_pointer: 
 // of motion over it and of the pointer leaving it, so motion over a pane costs no frame.
 @(private = "file")
 _gui_pointer_at :: proc(h: ^Gui_Host_State, pos: [2]f32, pane_holds_pointer: bool) -> bool {
-	inside := h.buttons != {} || (!pane_holds_pointer && gui.pointer_over_ui(&h.ui, pos))
+	inside := h.buttons != {} || (!pane_holds_pointer && _over_gui(h, pos))
 	if (inside || h.pointer_inside) && gui.mouse_pos(&h.ui) != pos do gui.input_mouse_move(&h.ui, pos.x, pos.y)
 	h.pointer_inside = inside
 	return inside
@@ -777,6 +796,7 @@ _gui_key :: proc(h: ^Gui_Host_State, ev: sdl3.KeyboardEvent) {
 gui_host_sync_text_input :: proc(h: ^Gui_Host_State, window: ^sdl3.Window) {
 	if !h.ready do return
 	rect, wanted := gui.text_input_wanted(&h.ui)
+	if gui_host_peek_in_front(h) do rect, wanted = {}, false // the Overview's filter is below it
 	if wanted == h.text_active && rect == h.text_rect do return
 	ended := h.text_active && !wanted
 	h.text_active = wanted
@@ -800,7 +820,7 @@ gui_host_sync_text_input :: proc(h: ^Gui_Host_State, window: ^sdl3.Window) {
 
 @(private = "file")
 _pill_pointer_at :: proc(h: ^Gui_Host_State, pos: [2]f32, pane_holds_pointer: bool) -> bool {
-	if pane_holds_pointer || _gui_host_dialog_active(h) {
+	if pane_holds_pointer || _gui_host_dialog_active(h) || gui_host_peek_in_front(h) {
 		if h.pill_hover != .None {
 			h.pill_hover = .None
 			gui.invalidate(&h.ui)

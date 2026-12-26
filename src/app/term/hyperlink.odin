@@ -36,7 +36,7 @@ Hyperlink_Hover :: struct {
 _app_hyperlink_cell :: proc(app: ^Term_App, mx, my: f32) -> (pane_id: u32, term: ^core_terminal.Terminal, cell_row, cell_col: int, link_id: u16, uri: string, ok: bool) {
 	if app == nil do return 0, nil, 0, 0, 0, "", false
 	for &pane in app.mux.panes {
-		if pane.kind != .Terminal || pane.session == nil do continue
+		if pane.kind != .Terminal || pane.session == nil || app_pane_covered(app, &pane) do continue
 		if !inter_feat.is_in_rect({mx, my}, pane.rect) do continue
 
 		eff_px, eff_py := pane_grid_pad(

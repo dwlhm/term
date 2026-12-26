@@ -131,6 +131,10 @@ control_focus_pane :: proc(app: ^Term_App, tab_idx: int, pane_id: u32) {
 
 // control_op_session runs a session verb; the answer names the session's tab.
 control_op_session :: proc(app: ^Term_App, req: ctrl_feat.Control_Request, b: ^strings.Builder) -> bool {
+	// A peeked session is in no tab, so for these verbs it is a background session again.
+	if app.peek.active && (req.session_id == 0 || app_peek_shows(app, req.session_id, req.peer) || app_peek_shows(app, req.other_id, req.peer)) {
+		app_peek_close(app)
+	}
 	if req.verb == .Session_Attach {
 		if req.session_id == 0 {
 			ctrl_feat.control_write_err(b, .Bad_Request, "attach needs a session id")

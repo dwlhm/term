@@ -50,6 +50,7 @@ App_Quit_State :: struct {
 
 app_request_quit_flow :: proc(app: ^Term_App) {
 	if app == nil || app.quit.phase != .Idle do return
+	app_peek_close(app) // a background session: quitting does not end it
 	app.quit.kind = .Quit
 	if app.role == .Standalone || !_any_shown(app) {
 		app_quit_finish(app)

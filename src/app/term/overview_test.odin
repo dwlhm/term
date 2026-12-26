@@ -459,7 +459,7 @@ test_overview_background_level :: proc(t: ^testing.T) {
 	_run(t, &f)
 	_expect_titles(t, &f, "make", "here", "there", "gone")
 	testing.expect_value(t, o.props.esc.label, "Close Background Sessions")
-	testing.expect_value(t, o.props.hints[0].label, "Open in Tab")
+	testing.expect_value(t, o.props.hints[0], gui_widgets.Overview_Hint{"Peek", "↵"})
 
 	card, target := _card(t, &f, "here")
 	testing.expect_value(t, card.caption, "web · 2 min")
@@ -482,7 +482,7 @@ test_overview_background_level :: proc(t: ^testing.T) {
 	_, gone := _card(t, &f, "gone")
 	_do(t, &f, {kind = .Activate, target = gone})
 	_do(t, &f, {kind = .Activate, target = target})
-	testing.expect(t, overview_is_open(o), "still open")
+	testing.expect(t, overview_is_open(o) && !f.app.peek.active, "still open")
 	testing.expect_value(t, len(f.app.tabs_mgr.entries), 1)
 
 	// The peer's name finds its sessions.

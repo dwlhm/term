@@ -136,7 +136,7 @@ surface_sync_split_tree :: proc(app: ^Term_App) -> (changed: bool) {
 				}
 			}
 		}
-		if t.focus_requested {
+		if t.focus_requested && !app.peek.active { // it waits: the tab is behind the peek
 			t.focus_requested = false
 			want_sid: u16 = 0
 			if fs := core_terminal.terminal_surface_find(t, t.focused_surface_id); fs != nil && fs.visible {

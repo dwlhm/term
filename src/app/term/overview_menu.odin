@@ -8,6 +8,7 @@ import "core:strings"
 import "../../../packages/gui"
 import gui_widgets "../../../packages/gui/widgets"
 import keymap "../../../packages/keymap"
+import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"
 
 OVERVIEW_MENU_MAX_ITEMS :: 16
@@ -16,7 +17,8 @@ OVERVIEW_RENAME_RESERVE :: 128
 
 Overview_Menu_Cmd :: enum u64 {
 	None = 0,
-	Open,
+	Open, // what a click on the card does
+	Open_In_Tab,
 	Show_Popups,
 	New_Tab_Here,
 	Rename,
@@ -257,7 +259,8 @@ overview_menu_sync :: proc(app: ^Term_App) {
 		add(m, {kind = .Action, id = u64(Overview_Menu_Cmd.Close), label = "Close Popup", danger = true})
 
 	case .Session:
-		add(m, {kind = .Action, id = u64(Overview_Menu_Cmd.Open), label = "Open in Tab", shortcut = "↵"})
+		add(m, {kind = .Action, id = u64(Overview_Menu_Cmd.Open), label = "Peek", shortcut = "↵"})
+		add(m, {kind = .Action, id = u64(Overview_Menu_Cmd.Open_In_Tab), label = "Open in Tab"})
 		if m.target.peer.len == 0 {
 			add(m, {kind = .Separator})
 			add(m, {kind = .Action, id = u64(Overview_Menu_Cmd.Close), label = "Kill Session", danger = true})
@@ -351,6 +354,8 @@ overview_menu_run :: proc(app: ^Term_App) -> bool {
 	case .None, .Move_To_Group:
 	case .Open:
 		_activate(app, &target)
+	case .Open_In_Tab:
+		if target.kind == .Session && app_attach_background_session(app, target.session_id, sess_feat.registry_text(&target.peer)) do overview_close(o)
 	case .Show_Popups:
 		if target.kind == .Tab do _push(o, Overview_Place{level = .Popups, tab_id = target.tab_id})
 	case .New_Tab_Here:

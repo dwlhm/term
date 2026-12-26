@@ -89,7 +89,8 @@ _apply_row :: proc(app: ^Term_App, row: proto.Session_Row, peer: string) -> bool
 			app_mark_chrome_dirty(app)
 		}
 	}
-	return sess_feat.session_registry_apply_row(&app.session_reg, row, peer, shown != nil) || controlled || core_changed
+	in_tab := shown != nil && !app_peek_shows(app, row.id, peer) // a peeked one is still a background session
+	return sess_feat.session_registry_apply_row(&app.session_reg, row, peer, in_tab) || controlled || core_changed
 }
 
 @(private = "file")
@@ -160,28 +161,36 @@ app_tab_of_pane :: proc(app: ^Term_App, pane_id: u32) -> int {
 	return -1
 }
 
-// app_attach_background_session shows background session id of peer ("" =
-// this machine) in a new tab, through that peer's client.
-app_attach_background_session :: proc(app: ^Term_App, id: u32, peer: string) -> bool {
-	if app == nil do return false
+// app_attach_registered_session attaches background session id of peer ("" =
+// this machine) through that peer's client, sized for a pane filling area
+// (physical pixels). The caller shows it. nil: it ended or cannot be reached.
+app_attach_registered_session :: proc(app: ^Term_App, id: u32, peer: string, area: [4]f32) -> ^sess_feat.Terminal_Session {
 	entry := sess_feat.session_registry_find(&app.session_reg, id, peer)
-	if entry == nil || entry.state == .Exit do return false
+	if entry == nil || entry.state == .Exit do return nil
 	c := &app.clients.local
 	if peer != "" {
 		// Listed only while its client is open; nil = lost since.
-		if c = client_feat.client_set_open_peer(&app.clients, peer); c == nil do return false
+		if c = client_feat.client_set_open_peer(&app.clients, peer); c == nil do return nil
 	}
-	title := sess_feat.registry_text(&entry.title)
-	content := layout_compute_content_area(&app.layout)
-	cols := max(20, int((content[2] - 2.0 * app.layout.metrics.pane_pad_x) / app.layout.metrics.cell_w))
-	rows := max(10, int((content[3] - 2.0 * app.layout.metrics.pane_pad_y) / app.layout.metrics.cell_h))
+	cols := max(20, int((area[2] - 2.0 * app.layout.metrics.pane_pad_x) / app.layout.metrics.cell_w))
+	rows := max(10, int((area[3] - 2.0 * app.layout.metrics.pane_pad_y) / app.layout.metrics.cell_h))
 	size := proto.Size_Msg{
 		cols = u16(cols), rows = u16(rows),
 		xpixel = u16(f32(cols) * app.layout.metrics.cell_w), ypixel = u16(f32(rows) * app.layout.metrics.cell_h),
 	}
 	sess := client_feat.client_attach(c, {id = id, size = size})
+	if sess != nil do hl.model_set_clipboard_sink(sess, _app_osc_52_sink, rawptr(&app.clipboard))
+	return sess
+}
+
+// app_attach_background_session shows background session id of peer ("" =
+// this machine) in a new tab.
+app_attach_background_session :: proc(app: ^Term_App, id: u32, peer: string) -> bool {
+	if app == nil do return false
+	sess := app_attach_registered_session(app, id, peer, layout_compute_content_area(&app.layout))
 	if sess == nil do return false
-	hl.model_set_clipboard_sink(sess, _app_osc_52_sink, rawptr(&app.clipboard))
+	title: string
+	if entry := sess_feat.session_registry_find(&app.session_reg, id, peer); entry != nil do title = sess_feat.registry_text(&entry.title)
 	pane_id := mux_feat.multiplexer_add_terminal_pane(&app.mux, sess)
 	_, new_tab_idx := tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, title if len(title) > 0 else "Restored", pane_id)
 	_ = sess_feat.session_registry_remove(&app.session_reg, id, peer)

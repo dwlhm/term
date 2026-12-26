@@ -581,7 +581,7 @@ _hints_make :: proc(app: ^Term_App, o: ^Overview_State, level: Overview_Level) {
 		o.props.hints = o.hints[:]
 		return
 	}
-	o.hints = {{"Open in Tab" if level == .Background else "Open", ENTER_KEY}, {"Actions", actions_key}}
+	o.hints = {{"Peek" if level == .Background else "Open", ENTER_KEY}, {"Actions", actions_key}}
 	o.props.hints = o.hints[:]
 }
 

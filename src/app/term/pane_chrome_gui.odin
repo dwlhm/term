@@ -34,6 +34,19 @@ _pc_alpha :: proc "contextless" (c: gui.Color, a: f32) -> gui.Color {
 	return gui.rgba(r, g, b, u8(clamp(base * a, 0, 1) * 255))
 }
 
+// pane_scrollbar_thumb draws the thumb of geom, which is in physical pixels; inv = 1 / density.
+pane_scrollbar_thumb :: proc(ui: ^gui.Ui, geom: Scrollbar_Geometry, inv: f32, hovered, dragged: bool, key: u64) {
+	a: f32 = 0.70 if dragged else (0.55 if hovered else 0.30)
+	style := gui.Style {
+		position = .Absolute,
+		inset    = {left = gui.px(geom.track_x * inv), top = gui.px(geom.thumb_y * inv)},
+		width    = gui.px(SCROLLBAR_WIDTH),
+		height   = gui.px(max(f32(4), geom.thumb_h * inv)),
+	}
+	gui.node_open(ui, "pane_scrollbar", style, {bg = _pc_alpha(PANE_SCROLL_MUTED, a), radius = SCROLLBAR_WIDTH * 0.5}, key = key)
+	gui.node_close(ui)
+}
+
 gui_pane_overlays_build :: proc(
 	ui: ^gui.Ui,
 	layout: ^Layout_State,
@@ -103,15 +116,7 @@ gui_pane_overlays_build :: proc(
 
 			// Scrollback thumb
 			if geom := scrollbar_geometry_for_pane(&pane, scale); geom.valid {
-				a: f32 = 0.70 if (dragged_sb == pane.id) else (0.55 if (hovered_sb == pane.id) else 0.30)
-				sb_style := gui.Style {
-					position = .Absolute,
-					inset    = {left = gui.px(geom.track_x * inv), top = gui.px(geom.thumb_y * inv)},
-					width    = gui.px(SCROLLBAR_WIDTH),
-					height   = gui.px(max(f32(4), geom.thumb_h * inv)),
-				}
-				gui.node_open(ui, "pane_scrollbar", sb_style, {bg = _pc_alpha(PANE_SCROLL_MUTED, a), radius = SCROLLBAR_WIDTH * 0.5}, key = u64(pane.id))
-				gui.node_close(ui)
+				pane_scrollbar_thumb(ui, geom, inv, hovered_sb == pane.id, dragged_sb == pane.id, u64(pane.id))
 			}
 		}
 	}

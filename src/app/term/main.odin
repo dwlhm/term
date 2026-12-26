@@ -60,6 +60,7 @@ Term_App :: struct {
 	search:        Search_State,
 	cmd_center:    Command_Center_State,
 	overview:               Overview_State, // drawn by gui
+	peek:                   Peek_State,     // a background session live over the Overview
 	startup_overview_check: bool,           // open Overview once on launch if background sessions exist
 	km:           keymap.Keymap,
 	key_resolver:  keymap.Resolver,
@@ -257,6 +258,7 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	command_center_init(&app.cmd_center)
 	overview_init(&app.overview)
 	app.gui.overview = &app.overview
+	app.gui.peek = &app.peek
 	app.gui.layout = &app.layout
 	app.gui.tabs = &app.tabs_mgr
 	app.gui.quit = &app.quit

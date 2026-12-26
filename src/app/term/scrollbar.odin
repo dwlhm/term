@@ -79,7 +79,8 @@ scrollbar_hit_pane :: proc(app: ^Term_App, mx, my: f32) -> ^mux_feat.Pane_Entry 
 	s := max(1.0, app.layout.metrics.scale)
 	slop := SCROLLBAR_HIT_SLOP * s
 	for &pane in app.mux.panes {
-		geometry := scrollbar_geometry_for_pane(&pane, s)
+		if app_pane_covered(app, &pane) do continue
+		geometry := peek_scrollbar_geometry(&pane, s) if app.peek.active else scrollbar_geometry_for_pane(&pane, s)
 		if !geometry.valid do continue
 		if mx < geometry.track_x - slop || mx > geometry.track_x + SCROLLBAR_WIDTH * s + slop do continue
 		if my < geometry.track_y || my > geometry.track_y + geometry.track_h do continue
