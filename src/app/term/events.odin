@@ -44,13 +44,11 @@ _scene_top_bar_hit :: proc(cv: ^Chrome_View, mx, my: f32) -> (part: comp.Identit
 }
 
 @(private = "file")
-_scene_divider_hit :: proc(cv: ^Chrome_View, mx, my: f32) -> (node: ^chrome_splits.Split_Node, ok: bool) {
-	if cv == nil do return nil, false
-	hit, hit_ok := ui.ui_scene_hit_test(&cv.scene, mx, my)
-	if !hit_ok || hit.kind != .Split_Divider do return nil, false
-	if hit.index < 0 || hit.index >= cv.resolved_dividers.count do return nil, false
-	node = cv.resolved_dividers.nodes[hit.index]
-	return node, node != nil
+_app_divider_hit :: proc(app: ^Term_App, mx, my: f32) -> (node: ^chrome_splits.Split_Node, ok: bool) {
+	if app == nil do return nil, false
+	_, active_tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
+	if active_tab == nil || active_tab.split_tree == nil do return nil, false
+	return divider_hit_at(active_tab.split_tree, mx, my, app.layout.metrics.scale)
 }
 
 app_handle_window_resize :: proc(app: ^Term_App) -> bool {
@@ -214,7 +212,7 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 
 	// 4. Left-click on split divider or drag handle button
 	if ev.button == sdl3.BUTTON_LEFT {
-		if split_node, ok := _scene_divider_hit(&app.chrome_view, mx, my); ok {
+		if split_node, ok := _app_divider_hit(app, mx, my); ok {
 			app.mouse.is_dragging_divider = true
 			app.mouse.drag_split_node = split_node
 			app.mouse.is_down = true
@@ -811,7 +809,7 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 			divider_cursor_handled := false
 			_, active_tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
 			if active_tab != nil && active_tab.split_tree != nil {
-				if split_node, ok := _scene_divider_hit(&app.chrome_view, mx, my); ok {
+				if split_node, ok := _app_divider_hit(app, mx, my); ok {
 					app.mouse.hovered_split_node = split_node
 					app.mouse.hovered_is_horiz = (split_node.kind == .Horizontal)
 					cur := cursor.Mouse_Cursor.Col_Resize if split_node.kind == .Horizontal else cursor.Mouse_Cursor.Row_Resize

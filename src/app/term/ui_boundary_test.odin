@@ -108,9 +108,6 @@ test_chrome_view_scene_verified_across_all_ui_states :: proc(t: ^testing.T) {
 	prev_tree := active_tab.split_tree
 	active_tab.split_tree = split_root
 	defer { active_tab.split_tree = prev_tree }
-	_ = chrome_view_build_draw_list(cv, &layout, &tabs, &mux, nil, 0.0)
-	rep = ui.ui_verify_scene(&cv.scene)
-	testing.expectf(t, rep.ok, "Split divider scene verify failed: %s", string(rep.first_error[:rep.first_error_len]))
-	div_hit, div_ok := ui.ui_scene_hit_test(&cv.scene, 640, 400)
-	testing.expect(t, div_ok && div_hit.kind == .Split_Divider && div_hit.cursor == .Col_Resize, "Split_Divider must resolve into Ui_Scene")
+	div_hit, div_ok := divider_hit_at(split_root, 640, 400, 1.0)
+	testing.expect(t, div_ok && div_hit == split_root, "divider_hit_at must hit split divider")
 }

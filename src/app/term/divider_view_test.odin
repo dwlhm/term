@@ -1,9 +1,9 @@
 package term
 
 import "core:testing"
-import comp "../../../packages/ui/components"
-import chrome_dl "../../../packages/ui/draw_list"
+import gui "../../../packages/gui"
 import chrome_splits "../../../packages/ui/splits"
+import tabs_feat "../../features/tabs"
 
 @test
 test_divider_anim_spring_and_settle :: proc(t: ^testing.T) {
@@ -69,33 +69,42 @@ test_divider_anim_jelly_stretch :: proc(t: ^testing.T) {
 
 @test
 test_divider_view_emit_tree_clean_resting :: proc(t: ^testing.T) {
-	root := chrome_splits.split_node_create_leaf(1)
-	defer chrome_splits.split_tree_destroy(root)
-	chrome_splits.split_node_split(root, .Horizontal, 0.5, 2)
-	chrome_splits.split_tree_layout(root, {0.0, 0.0, 800.0, 600.0})
+	tabs: tabs_feat.Tabs_Manager
+	tabs_feat.tabs_manager_init(&tabs)
+	defer tabs_feat.tabs_manager_destroy(&tabs)
+	_, _ = tabs_feat.tabs_manager_create_tab(&tabs, "t", 1)
+	_, tab := tabs_feat.tabs_manager_get_active(&tabs)
+	chrome_splits.split_node_split(tab.split_tree, .Horizontal, 0.5, 2)
+	chrome_splits.split_tree_layout(tab.split_tree, {0.0, 0.0, 800.0, 600.0})
 
-	dl: chrome_dl.Ui_Draw_List
-	chrome_dl.ui_draw_list_init(&dl)
-	defer chrome_dl.ui_draw_list_destroy(&dl)
+	u: gui.Ui
+	testing.expect_value(t, gui.init(&u, gui.DEFAULT_CONFIG), nil)
+	defer gui.destroy(&u)
 
 	anim: Divider_Anim_State
 	divider_anim_reset(&anim)
 
-	// Resting state: zero border commands and zero lines in gutter
-	comp.divider_emit_tree(&dl, root, nil, nil, &anim, 1.0)
-	testing.expect(t, len(dl.commands) == 0, "no border or handle emitted at resting state")
+	// Resting state: zero commands emitted
+	gui.frame_begin(&u, 800, 600, 0)
+	gui_pane_overlays_build(&u, nil, &tabs, nil, nil, &anim, nil, 1.0)
+	gui.frame_end(&u)
+	testing.expect_value(t, len(gui.commands(&u)), 0)
 }
 
 @test
 test_divider_view_emit_tree_borderless_minimal_capsule :: proc(t: ^testing.T) {
-	root := chrome_splits.split_node_create_leaf(1)
-	defer chrome_splits.split_tree_destroy(root)
+	tabs: tabs_feat.Tabs_Manager
+	tabs_feat.tabs_manager_init(&tabs)
+	defer tabs_feat.tabs_manager_destroy(&tabs)
+	_, _ = tabs_feat.tabs_manager_create_tab(&tabs, "t", 1)
+	_, tab := tabs_feat.tabs_manager_get_active(&tabs)
+	root := tab.split_tree
 	chrome_splits.split_node_split(root, .Horizontal, 0.5, 2)
 	chrome_splits.split_tree_layout(root, {0.0, 0.0, 800.0, 600.0})
 
-	dl: chrome_dl.Ui_Draw_List
-	chrome_dl.ui_draw_list_init(&dl)
-	defer chrome_dl.ui_draw_list_destroy(&dl)
+	u: gui.Ui
+	testing.expect_value(t, gui.init(&u, gui.DEFAULT_CONFIG), nil)
+	defer gui.destroy(&u)
 
 	anim: Divider_Anim_State
 	divider_anim_reset(&anim)
@@ -104,35 +113,35 @@ test_divider_view_emit_tree_borderless_minimal_capsule :: proc(t: ^testing.T) {
 	anim.alpha = 1.0
 	anim.stretch = 1.0
 
-	// 1. Hover/Proximity state: pure borderless minimal capsule with zero inner dots
-	comp.divider_emit_tree(&dl, root, root, nil, &anim, 1.0)
+	mouse: Mouse_State
+	mouse.hovered_split_node = root
+
+	// 1. Hover/Proximity state: pure borderless minimal capsule
+	gui.frame_begin(&u, 800, 600, 0)
+	gui_pane_overlays_build(&u, nil, &tabs, nil, &mouse, &anim, nil, 1.0)
+	gui.frame_end(&u)
 
 	has_shadow := false
 	has_capsule_bg := false
-	for cmd in dl.commands {
+	for cmd in gui.commands(&u) {
 		testing.expect(t, cmd.kind != .Border, "must never emit .Border (borderless at all costs)")
-		testing.expect(t, cmd.kind != .Rect, "must never emit .Rect lines in gutter")
-
-		if cmd.kind == .Shadow {
-			has_shadow = true
-		}
-		if cmd.kind == .Rounded_Rect {
+		if cmd.kind == .Shadow do has_shadow = true
+		if cmd.kind == .Rect {
 			has_capsule_bg = true
-			center_y := cmd.rect[1] + cmd.rect[3] * 0.5
+			center_y := cmd.rect.y + cmd.rect.h * 0.5
 			testing.expect(t, abs(center_y - 250.0) < 0.5, "capsule center must follow anim pos")
 		}
 	}
 	testing.expect(t, has_shadow, "must have soft ambient drop shadow")
 	testing.expect(t, has_capsule_bg, "capsule must have solid background")
-	testing.expect_value(t, len(dl.commands), 2) // exactly shadow + capsule
 
-	// 2. Dragging state: still 100% borderless minimal capsule!
-	chrome_dl.ui_draw_list_clear(&dl)
-	comp.divider_emit_tree(&dl, root, nil, root, &anim, 1.0)
-
-	for cmd in dl.commands {
+	// 2. Dragging state: still borderless
+	mouse.hovered_split_node = nil
+	mouse.drag_split_node = root
+	gui.frame_begin(&u, 800, 600, 0)
+	gui_pane_overlays_build(&u, nil, &tabs, nil, &mouse, &anim, nil, 1.0)
+	gui.frame_end(&u)
+	for cmd in gui.commands(&u) {
 		testing.expect(t, cmd.kind != .Border, "must never emit .Border during drag")
-		testing.expect(t, cmd.kind != .Rect, "must never emit .Rect during drag")
 	}
-	testing.expect_value(t, len(dl.commands), 2)
 }

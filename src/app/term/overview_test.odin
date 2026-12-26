@@ -275,17 +275,19 @@ test_overview_leaves_the_top_bar :: proc(t: ^testing.T) {
 	_type(t, &f, "one") // the press on the bar did not take the filter's focus for good
 	testing.expect_value(t, string(o.filter[:]), "one")
 
-	bg := overview_top_bar_bg(o)
-	testing.expect_value(t, gui.rgba(u8(bg.r * 255 + 0.5), u8(bg.g * 255 + 0.5), u8(bg.b * 255 + 0.5)), o.props.theme.backdrop_bg)
-	testing.expect_value(t, bg.a, 1)
-	strips :: proc(f: ^Fixture, bg: [4]f32) -> (n: int) {
-		cv := &f.app.chrome_view
-		_ = chrome_view_build_draw_list(cv, &f.app.layout, &f.app.tabs_mgr, nil, nil, 0, top_bar_bg = bg)
-		for c in cv.draw_list.commands do if c.rect == {0, 0, f.app.layout.screen_w, TOP_BAR_HEIGHT} do n += 1
-		return
+	// Top bar strip is painted by gui_host over the top bar while the Overview is open.
+	f.app.layout.screen_w = WINDOW.x
+	f.app.layout.screen_h = WINDOW.y
+	f.app.gui.layout = &f.app.layout
+	f.app.gui.tabs = &f.app.tabs_mgr
+	_run(t, &f)
+	strip_count := 0
+	for c in gui.commands(&f.app.gui.ui) {
+		if c.kind == .Rect && c.rect == (gui.Layout_Rect{0, 0, WINDOW.x, f.app.layout.metrics.top_bar_height}) && c.color == TOP_BAR_STRIP {
+			strip_count += 1
+		}
 	}
-	testing.expect_value(t, strips(&f, bg), 1)
-	testing.expect_value(t, strips(&f, {}), 0)
+	testing.expect_value(t, strip_count, 1)
 
 	// Fullscreen has no fixed bar, so nothing is left free.
 	f.app.layout.is_fullscreen = true

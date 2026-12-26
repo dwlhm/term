@@ -270,6 +270,9 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	app.gui.clients = &app.clients
 	app.gui.automation_notice = &app.automation_notice
 	app.gui.term_km = &app.km
+	app.gui.mouse = &app.mouse
+	app.gui.divider_anim = &app.divider_anim
+	app.gui.drop_effect = &app.drop_effect
 	app.gui.snapshots = &app.composer.snapshots
 	drop_effect_init(&app.drop_effect, config_resolve_drop_animation(&app.config))
 	divider_anim_reset(&app.divider_anim)

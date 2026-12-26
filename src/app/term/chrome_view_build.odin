@@ -1,17 +1,16 @@
 package term
 
 // Chrome Draw List & Two-Pass Ui_Scene Frame Builder
-// Part of Tier 3 Application Shell (src/app/term/*).
+// All chrome widgets have migrated to packages/gui (gui_host.odin); this stub
+// remains only until G4.7 deletes legacy chrome_view + packages/ui.
 
 import keymap "../../../packages/keymap"
 import ui "../../../packages/ui"
-import comp "../../../packages/ui/components"
 import chrome_dl "../../../packages/ui/draw_list"
 import chrome_splits "../../../packages/ui/splits"
 import chrome_render "../../../packages/composer/cmd"
 import tabs_feat "../../features/tabs"
 import mux_feat "../../features/multiplexer"
-import sess_feat "../../features/session"
 
 chrome_view_build_draw_list :: proc(
 	cv: ^Chrome_View,
@@ -39,90 +38,6 @@ chrome_view_build_draw_list :: proc(
 
 	cv.resolved_pill = {}
 	cv.resolved_dividers = {}
-
-	path_buf: [3]keymap.Scope
-	key_path := term_focus_path(term_focused_in_alt_screen(mux), &path_buf)
-
-	// 1. Draw Pane Components & Cursor (floating surface frames & banners are in gui_host.odin)
-	if mux != nil {
-		for &pane, pane_idx in mux.panes {
-			if pane.rect[2] <= 0 || pane.rect[3] <= 0 do continue
-
-			// 2. Draw Cursor for inactive split panes (focused pane cursor lives on dedicated CURSOR_LAYER_ID)
-			if pane.session != nil {
-				g, _, p := sess_feat.session_pane_parts(pane.session, pane.surface_id)
-				scroll_off := sess_feat.session_pane_scroll_offset(pane.session, pane.surface_id)
-				if !pane.is_focused && g != nil && p != nil && scroll_off != nil && p.cursor.visible && layout != nil {
-					cur_c := p.cursor.col
-					cur_r := p.cursor.row + scroll_off^
-					cur_pad_x, cur_pad_y := pane_grid_pad(
-						pane.rect,
-						g.row_count,
-						g.col_count,
-						layout.metrics.cell_w,
-						layout.metrics.cell_h,
-						layout.metrics.pane_pad_x,
-						layout.metrics.pane_pad_y,
-					)
-					rows_visible := int((pane.rect[3] - 2.0 * cur_pad_y) / layout.metrics.cell_h)
-
-					if cur_r >= 0 && cur_r < rows_visible {
-						cur_shape: Cursor_Shape = .Block
-						switch p.cursor.shape {
-						case .Block:     cur_shape = .Block
-						case .Beam:      cur_shape = .Beam
-						case .Underline: cur_shape = .Underline
-						}
-
-						cur_rect := cursor_compute_rect(cur_c, cur_r, pane.rect, layout.metrics.cell_w, layout.metrics.cell_h, cur_pad_x, cur_pad_y, cur_shape)
-
-						if cur_rect[0] + cur_rect[2] <= pane.rect[0] + pane.rect[2] &&
-						   cur_rect[1] + cur_rect[3] <= pane.rect[1] + pane.rect[3] {
-							switch cur_shape {
-							case .Block:
-								chrome_dl.ui_draw_border(&cv.draw_list, cur_rect, ui.COLOR_CHROME_TEXT_FAINT, 0.0, 1.0 * layout.metrics.scale)
-							case .Beam, .Underline:
-								chrome_dl.ui_draw_rounded_rect(&cv.draw_list, cur_rect, ui.COLOR_CHROME_TEXT_FAINT, 0.0)
-							}
-						}
-					}
-				}
-
-				// 2b. Scrollback thumb (resolved into scene + emitted)
-				scale := layout.metrics.scale if layout != nil else f32(1.0)
-				if sprops, sok := scrollbar_props_for_pane(&pane, pane_idx, scale, hovered_scrollbar == pane.id, dragged_scrollbar == pane.id); sok {
-					sb_geom := comp.scrollbar_resolve(&cv.scene, sprops)
-					comp.scrollbar_emit(&cv.draw_list, sb_geom, sprops)
-				}
-			}
-		}
-	}
-
-	// 2. Resolve & Render Split Dividers + Center Drag Handle Grip Buttons
-	if tabs != nil {
-		_, active_tab := tabs_feat.tabs_manager_get_active(tabs)
-		if active_tab != nil && active_tab.split_tree != nil {
-			s := layout.metrics.scale if layout != nil else 1.0
-			cv.resolved_dividers = comp.divider_resolve_tree(&cv.scene, active_tab.split_tree, s)
-			comp.divider_emit_tree(&cv.draw_list, active_tab.split_tree, hovered_divider, dragged_divider, divider_anim, s)
-		}
-	}
-
-	// 2b. Drag & Drop Tactile Feedback (the gui draws the water: gui_host.odin)
-	if drop_effect != nil && drop_effect.enabled && drop_effect_is_active(drop_effect) && layout != nil {
-		fade := drop_effect.exit_fade_t if drop_effect.is_exiting else 1.0
-		if (drop_effect.is_dragging || drop_effect.is_exiting) && drop_effect.target_rect[2] > 20.0 && fade > 0.001 {
-			p_rect := drop_effect.target_rect
-			r := layout.metrics.border_radius
-			chrome_dl.ui_draw_rounded_rect(&cv.draw_list, p_rect, ui.color_with_alpha(ui.COLOR_CHROME_ACCENT, 0.035 * fade), r)
-			chrome_dl.ui_draw_border(&cv.draw_list, p_rect, ui.color_with_alpha(ui.COLOR_CHROME_ACCENT, 0.35 * fade), r, 1.5 * layout.metrics.scale)
-		}
-	}
-
-	// 3. Top bar strip (identity pill, search bar, command palette, dialogs are in gui_host.odin)
-	if top_bar_bg.a > 0 && layout != nil {
-		chrome_dl.ui_draw_rect(&cv.draw_list, {0, 0, screen_w, layout.metrics.top_bar_height}, top_bar_bg)
-	}
 
 	dl_hash := chrome_dl.ui_draw_list_hash(&cv.draw_list, screen_w, screen_h)
 	if !cv.has_dl_hash || dl_hash != cv.last_dl_hash {

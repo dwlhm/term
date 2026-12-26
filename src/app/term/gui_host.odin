@@ -86,6 +86,9 @@ Gui_Host_State :: struct {
 	clients:           ^client_feat.Client_Set,
 	automation_notice: ^Automation_Notice,
 	term_km:           ^km_pkg.Keymap,
+	mouse:             ^Mouse_State,
+	divider_anim:      ^Divider_Anim_State,
+	drop_effect:       ^Drop_Effect_State,
 	snapshots:         ^snapshot.Snapshot_Store, // the pictures its cards name
 	overview_shown: bool, // in the last frame
 	images_gone:    int, // pictures of the last encode that were replaced or dropped since the frame
@@ -102,7 +105,7 @@ Gui_Host_State :: struct {
 	search_res:       Search_Bar_Result,
 	search_has_res:   bool,
 
-	// Pane overlays (floating surface frames + automation/peer-lost banners).
+	// Pane overlays (floating surface frames + banners + scrollbars + dividers + cursors + drop).
 	pane_chrome_sig:  u64,
 
 	// Command Center palette: hash of inputs + pending result.
@@ -369,8 +372,40 @@ _gui_host_pane_chrome_sync :: proc(h: ^Gui_Host_State) {
 					for v in pane.rect do p = mix(p, u64(transmute(u32)(v)))
 					for b in owner do p = mix(p, u64(b))
 				}
+				g, _, parser := sess_feat.session_pane_parts(pane.session, pane.surface_id)
+				scroll_off := sess_feat.session_pane_scroll_offset(pane.session, pane.surface_id)
+				if g != nil && scroll_off != nil && g.history_count > 0 {
+					p = mix(p, u64(pane.id) | (u64(2) << 32))
+					p = mix(p, u64(g.history_count))
+					p = mix(p, u64(scroll_off^))
+					p = mix(p, u64(g.row_count))
+				}
+				if !pane.is_focused && parser != nil && parser.cursor.visible {
+					p = mix(p, u64(pane.id) | (u64(3) << 32))
+					p = mix(p, u64(parser.cursor.col))
+					p = mix(p, u64(parser.cursor.row))
+					p = mix(p, u64(parser.cursor.shape))
+					if scroll_off != nil do p = mix(p, u64(scroll_off^))
+				}
 			}
 		}
+	}
+	if h.mouse != nil {
+		p = mix(p, u64(h.mouse.hovered_scrollbar))
+		p = mix(p, u64(h.mouse.scrollbar_pane_id))
+		p = mix(p, u64(uintptr(h.mouse.hovered_split_node)))
+		p = mix(p, u64(uintptr(h.mouse.drag_split_node)))
+	}
+	if h.divider_anim != nil && h.divider_anim.alpha > 0.005 {
+		p = mix(p, u64(uintptr(h.divider_anim.active_node)))
+		p = mix(p, u64(transmute(u32)(h.divider_anim.current_pos)))
+		p = mix(p, u64(transmute(u32)(h.divider_anim.alpha)))
+		p = mix(p, u64(transmute(u32)(h.divider_anim.stretch)))
+	}
+	if h.drop_effect != nil && h.drop_effect.enabled && drop_effect_is_active(h.drop_effect) {
+		p = mix(p, u64(1 if h.drop_effect.is_dragging else 0) | (u64(1 if h.drop_effect.is_exiting else 0) << 1))
+		p = mix(p, u64(transmute(u32)(h.drop_effect.exit_fade_t)))
+		for v in h.drop_effect.target_rect do p = mix(p, u64(transmute(u32)(v)))
 	}
 	if p != h.pane_chrome_sig {
 		h.pane_chrome_sig = p
@@ -432,6 +467,7 @@ _gui_host_cc_sync :: proc(h: ^Gui_Host_State) {
 // _gui_host_build is Term's gui tree.
 @(private = "file")
 _gui_host_build :: proc(h: ^Gui_Host_State) {
+	gui_pane_overlays_build(&h.ui, h.layout, h.tabs, h.mux, h.mouse, h.divider_anim, h.drop_effect, h.density)
 	_gui_host_build_pane_chrome(h)
 	if h.overview_shown do overview_build(&h.ui, h.overview)
 	if props, ok := identity_pill_view_props(h.layout, h.tabs, h.density, h.pill_hover); ok {
