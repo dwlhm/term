@@ -5,6 +5,7 @@ package gui_widgets
 //
 // Zero Term concepts; no steady-state heap allocations.
 
+import "core:math"
 import gui ".."
 
 Banner_Theme :: struct {
@@ -22,18 +23,27 @@ Banner_Theme :: struct {
 }
 
 BANNER_THEME_DEFAULT :: Banner_Theme {
-	bg            = 0x1E1E2EEB, // Catppuccin Mocha base, 92%
-	highlight_bg  = 0x2A3248F2, // subtle accent surface
-	border        = 0x45475ACC, // surface1
-	top_highlight = 0xFFFFFF1A,
-	bottom_shade  = 0x0000004D,
-	shadow        = {offset = {0, 4}, blur = 12, spread = 0, color = 0x00000066},
+	bg            = 0x313244FF, // Catppuccin Mocha surface0
+	highlight_bg  = 0x313244FF, // the same surface: the dot tells the states apart
+	border        = 0xFFFFFF0F, // 0.06
+	top_highlight = 0xFFFFFF14, // 0.08
+	bottom_shade  = 0x00000000, // none
+	shadow        = {offset = {0, 2}, blur = 8, spread = 0, color = 0x00000066}, // 0.40
 	text_color    = 0xCDD6F4FF, // text
-	dot_color     = 0x89B4FAFF, // blue
-	radius        = 8,
-	height        = 24,
+	dot_color     = 0xCBA6F7FF, // mauve
+	radius        = 14,
+	height        = 28,
 	font_size     = 11,
 }
+
+@(private = "file")
+BANNER_MARGIN :: f32(8) // from the top and right edges of bounds
+@(private = "file")
+BANNER_PAD_X :: f32(12)
+@(private = "file")
+BANNER_DOT :: f32(7)
+@(private = "file")
+BANNER_GAP :: f32(6) // dot to text
 
 Banner_Props :: struct {
 	bounds:    gui.Layout_Rect,
@@ -51,7 +61,7 @@ banner_alpha :: proc "contextless" (c: gui.Color, a: f32) -> gui.Color {
 	g := u8((u32(c) >> 16) & 0xFF)
 	b := u8((u32(c) >> 8) & 0xFF)
 	base := f32(u32(c) & 0xFF) / 255
-	return gui.rgba(r, g, b, u8(clamp(base * clamped, 0, 1) * 255))
+	return gui.rgba(r, g, b, u8(clamp(base * clamped, 0, 1) * 255 + 0.5))
 }
 
 @(private = "file")
@@ -80,13 +90,14 @@ banner :: proc(ui: ^gui.Ui, props: Banner_Props, key: u64 = 0, loc := #caller_lo
 	theme := banner_theme_resolve(props.theme)
 	opacity := clamp(props.opacity if props.opacity > 0 else f32(1), 0, 1)
 
-	text_w := gui.measure_text(ui, props.text, theme.font_size).x
-	w := min(text_w + 34, props.bounds.w - 16)
+	chrome_w := 2 * BANNER_PAD_X + BANNER_DOT + BANNER_GAP
+	text_w := math.ceil(gui.measure_text(ui, props.text, theme.font_size).x)
+	w := min(text_w + chrome_w, props.bounds.w - 2 * BANNER_MARGIN)
 	if w <= 40 do return {}, false
 
 	h := theme.height
-	x := props.bounds.x + props.bounds.w - w - 8
-	y := props.bounds.y + 8
+	x := props.bounds.x + props.bounds.w - w - BANNER_MARGIN
+	y := props.bounds.y + BANNER_MARGIN
 	box = {x, y, w, h}
 
 	bg := theme.highlight_bg if props.highlight else theme.bg
@@ -97,10 +108,10 @@ banner :: proc(ui: ^gui.Ui, props: Banner_Props, key: u64 = 0, loc := #caller_lo
 		inset       = {left = gui.px(x), top = gui.px(y)},
 		width       = gui.px(w),
 		height      = gui.px(h),
-		padding     = {left = gui.px(10), right = gui.px(10)},
+		padding     = {left = gui.px(BANNER_PAD_X), right = gui.px(BANNER_PAD_X)},
 		direction   = .Row,
 		align_items = .Center,
-		column_gap  = gui.px(6),
+		column_gap  = gui.px(BANNER_GAP),
 	}
 	vis := gui.Visual {
 		bg            = banner_alpha(bg, opacity),
@@ -110,17 +121,15 @@ banner :: proc(ui: ^gui.Ui, props: Banner_Props, key: u64 = 0, loc := #caller_lo
 		border_width  = 1,
 		radius        = theme.radius,
 		shadow        = {offset = theme.shadow.offset, blur = theme.shadow.blur, spread = theme.shadow.spread, color = banner_alpha(theme.shadow.color, opacity)},
-		flags         = {.Clip},
 	}
 	gui.node_open(ui, "banner", style, vis, key = key, loc = loc)
 	defer gui.node_close(ui)
 
-	gui.node_open(ui, "banner_dot", {width = gui.px(6), height = gui.px(6), shrink = 0}, {bg = banner_alpha(dot, opacity), radius = 3})
+	gui.node_open(ui, "banner_dot", {width = gui.px(BANNER_DOT), height = gui.px(BANNER_DOT), shrink = 0}, {bg = banner_alpha(dot, opacity), radius = BANNER_DOT / 2})
 	gui.node_close(ui)
 
-	lbl_w := max(f32(0), w - 32)
-	gui.node_open(ui, "banner_text", {max_width = gui.px(lbl_w), shrink = 0}, {text_color = banner_alpha(theme.text_color, opacity), font_size = theme.font_size}, props.text)
-	gui.node_close(ui)
+	// Cut at the padding: text that ran on would meet the round end of the pill.
+	clipped_text(ui, props.text, banner_alpha(theme.text_color, opacity), theme.font_size, .Regular, {width = gui.px(w - chrome_w), shrink = 0})
 
 	return box, true
 }

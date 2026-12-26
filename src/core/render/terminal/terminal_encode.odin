@@ -43,6 +43,8 @@ _encode_cell :: proc(
 	active_bg, hover_openable_bg, hover_blocked_bg: [4]f32,
 	is_selected, is_hovered, hover_blocked, is_focused: bool,
 	default_fg: Maybe([4]f32),
+	sel_fg: [4]f32 = SELECTION_DEFAULT_FG,
+	sel_bg: [4]f32 = SELECTION_DEFAULT_BG,
 ) {
 	cell_val := row.cells[c]
 	if .Wide_Continuation in cell_val.flags && c > 0 && .Wide_Lead in row.cells[c - 1].flags do return
@@ -52,7 +54,7 @@ _encode_cell :: proc(
 
 	ch, is_wide, is_italic, is_bold := cell_val.char, .Wide_Lead in cell_val.flags, .Italic in cell_style, .Bold in cell_style
 	gw := cell_w * 2.0 if is_wide else cell_w
-	fg, bg := _terminal_renderer_resolve_colors(cell_val, dc, is_selected, active_bg, is_focused, default_fg, &term.colors.palette)
+	fg, bg := _terminal_renderer_resolve_colors(cell_val, dc, is_selected, active_bg, is_focused, default_fg, &term.colors.palette, sel_fg, sel_bg)
 	if is_hovered do bg = hover_blocked_bg if hover_blocked else hover_openable_bg
 	if !((.Has_Direct_Color in cell_val.flags && dc.has_bg) || !cell.cell_bg_is_default(cell_val) || is_selected || is_hovered || (.Invert in cell_val.style)) do bg = {0, 0, 0, 0}
 	if .Hidden in cell_val.style do fg = bg
@@ -140,6 +142,8 @@ terminal_renderer_encode :: proc(
 	border_radius: f32 = 0.0,
 	is_focused: bool = true,
 	pane_opacity: f32 = 0.45,
+	sel_fg: [4]f32 = SELECTION_DEFAULT_FG,
+	sel_bg: [4]f32 = SELECTION_DEFAULT_BG,
 ) {
 	if r == nil || rawptr(enc) == nil || term == nil || rawptr(target_view) == nil || text_atlas == nil do return
 
@@ -219,7 +223,7 @@ terminal_renderer_encode :: proc(
 				row_chars[c] if c < 512 else 0,
 				x_pos, y_pos, cell_w, cell_h,
 				active_bg, hover_openable_bg, hover_blocked_bg,
-				is_sel, is_hov, hover.blocked, is_focused, default_fg,
+				is_sel, is_hov, hover.blocked, is_focused, default_fg, sel_fg, sel_bg,
 			)
 		}
 	}
@@ -256,6 +260,8 @@ terminal_renderer_render :: proc(
 	border_radius: f32 = 0.0,
 	is_focused: bool = true,
 	pane_opacity: f32 = 0.45,
+	sel_fg: [4]f32 = SELECTION_DEFAULT_FG,
+	sel_bg: [4]f32 = SELECTION_DEFAULT_BG,
 ) {
 	if r == nil || term == nil || rawptr(target_view) == nil || text_atlas == nil do return
 	enc := contract.create_command_encoder(r.device)

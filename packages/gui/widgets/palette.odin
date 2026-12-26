@@ -1,7 +1,12 @@
 package gui_widgets
 
-// Generic modal command palette: search input, sectioned virtualized row list
-// (headers + selectable items with shortcut hints), empty state, footer hints.
+// Generic modal command palette aligned with FocusSearch (9s), three floating
+// parts in one column under a scrim:
+//   - Search capsule (Base, 32px pill, accent ring) with a lens and the query.
+//   - List card (12px radius, bevel, dark outline) of sectioned, virtualized
+//     rows. Only the selected row shows its subtitle. Without rows it is a
+//     single line of empty text.
+//   - Right-aligned hint pills (30px tall) with inline keycaps.
 //
 // Zero Term concepts; no steady-state heap allocations.
 
@@ -18,7 +23,7 @@ Palette_Row :: struct {
 	kind:     Palette_Row_Kind,
 	id:       u64,
 	title:    string,
-	subtitle: string,
+	subtitle: string, // shown while the row is selected
 	shortcut: string,
 }
 
@@ -27,6 +32,7 @@ Palette_Hint :: struct {
 	label: string,
 }
 
+// A zero field takes its value from PALETTE_THEME_DEFAULT.
 Palette_Theme :: struct {
 	scrim_bg:          gui.Color,
 	panel_bg:          gui.Color,
@@ -34,45 +40,68 @@ Palette_Theme :: struct {
 	panel_top_hl:      gui.Color,
 	panel_bottom_sh:   gui.Color,
 	panel_shadow:      gui.Shadow,
+	panel_outline:     gui.Color, // 1px ring just outside the list card
+	input_bg:          gui.Color,
+	input_ring:        gui.Color,
+	input_shadow:      gui.Shadow,
+	input_icon:        gui.Color,
 	input_text:        gui.Color,
 	placeholder_color: gui.Color,
 	selection_color:   gui.Color,
-	sep_color:         gui.Color,
+	sep_color:         gui.Color, // not drawn: the parts float apart, without separators
 	header_color:      gui.Color,
 	row_text:          gui.Color,
 	row_sub_text:      gui.Color,
 	row_hover_bg:      gui.Color,
 	row_selected_bg:   gui.Color,
-	row_selected_bdr:  gui.Color,
+	row_selected_bdr:  gui.Color, // 0 = no border
 	shortcut_color:    gui.Color,
+	empty_color:       gui.Color,
+	hint_bg:           gui.Color,
+	hint_border:       gui.Color,
+	hint_top_hl:       gui.Color,
+	hint_shadow:       gui.Shadow,
+	hint_text:         gui.Color,
 	keycap_bg:         gui.Color,
 	keycap_text:       gui.Color,
 	width:             f32,
 	radius:            f32,
+	top:               f32, // from the top of the window to the search capsule
 }
 
 PALETTE_THEME_DEFAULT :: Palette_Theme {
-	scrim_bg          = 0x11111BB3, // Catppuccin Mocha crust, 70%
-	panel_bg          = 0x1E1E2EFF, // base
-	panel_border      = 0x45475AFF, // surface1
-	panel_top_hl      = 0xFFFFFF1A,
-	panel_bottom_sh   = 0x00000059,
-	panel_shadow      = {offset = {0, 14}, blur = 36, spread = 0, color = 0x000000A6},
+	scrim_bg          = 0x11111B9E, // Catppuccin Mocha crust, 62%
+	panel_bg          = 0x24253AFF,
+	panel_border      = 0xFFFFFF12, // 0.07
+	panel_top_hl      = 0xFFFFFF17, // 0.09
+	panel_bottom_sh   = 0x00000059, // 0.35, as on the dialog card
+	panel_shadow      = {offset = {0, 14}, blur = 36, color = 0x00000099},
+	panel_outline     = 0x00000080,
+	input_bg          = 0x1E1E2EFF, // base
+	input_ring        = 0x89B4FAFF, // blue
+	input_shadow      = {offset = {0, 8}, blur = 24, color = 0x00000080},
+	input_icon        = 0xA6ADC8FF, // subtext0
 	input_text        = 0xCDD6F4FF, // text
-	placeholder_color = 0x6C7086FF, // overlay0
+	placeholder_color = 0x7F849CFF, // overlay1
 	selection_color   = 0x89B4FA59, // blue 35%
 	sep_color         = 0x313244FF, // surface0
-	header_color      = 0x6C7086FF, // overlay0
+	header_color      = 0x7F849CFF, // overlay1
 	row_text          = 0xCDD6F4FF, // text
 	row_sub_text      = 0xA6ADC8FF, // subtext0
-	row_hover_bg      = 0x2A2B3DFF,
-	row_selected_bg   = 0x313244FF, // surface0
-	row_selected_bdr  = 0x89B4FA80, // blue 50%
-	shortcut_color    = 0x9399B2FF, // overlay2
-	keycap_bg         = 0x313244FF, // surface0
+	row_hover_bg      = 0xFFFFFF0A,
+	row_selected_bg   = 0x3B3D55FF,
+	shortcut_color    = 0xA6ADC8FF, // subtext0
+	empty_color       = 0xBAC2DEFF, // subtext1
+	hint_bg           = 0x313244FF, // surface0
+	hint_border       = 0xFFFFFF0F, // 0.06
+	hint_top_hl       = 0xFFFFFF17, // 0.09
+	hint_shadow       = {offset = {0, 4}, blur = 14, color = 0x00000066},
+	hint_text         = 0xCDD6F4FF, // text
+	keycap_bg         = 0x45475AFF, // surface1
 	keycap_text       = 0xCDD6F4FF, // text
-	width             = 560,
+	width             = 520,
 	radius            = 12,
+	top               = 60,
 }
 
 Palette_Props :: struct {
@@ -105,56 +134,110 @@ Palette_State :: struct {
 }
 
 @(private = "file")
-PAL_INPUT_H :: f32(44)
+PAL_GAP :: f32(8) // between the capsule, the card and the hints
 @(private = "file")
-PAL_ROW_H :: f32(40)
+PAL_MARGIN :: f32(16) // kept free at the window's edges
+@(private = "file")
+PAL_MIN_W :: f32(200)
+@(private = "file")
+PAL_TRANSPARENT :: gui.Color(0xFFFFFF00) // not 0, which text_field takes for its default
+
+@(private = "file")
+PAL_INPUT_H :: f32(32)
+@(private = "file")
+PAL_INPUT_RING_W :: f32(1.5)
+@(private = "file")
+PAL_INPUT_TEXT_X :: f32(25) // the field pads 8 more: 12 + 13 (icon) + 8 to the text
+@(private = "file")
+PAL_INPUT_TEXT_RIGHT :: f32(4)
+@(private = "file")
+PAL_LENS_RING :: f32(10)
+@(private = "file")
+PAL_LENS_RING_W :: f32(1.5)
+@(private = "file")
+PAL_LENS_AT :: [2]f32{13, 10}
+@(private = "file")
+PAL_LENS_HANDLE_AT :: [2]f32{21, 18}
+@(private = "file")
+PAL_LENS_HANDLE_W :: f32(2)
+@(private = "file")
+PAL_LENS_HANDLE_DOTS :: 3
+
+@(private = "file")
+PAL_CARD_PAD :: f32(5)
+@(private = "file")
+PAL_ROW_H :: f32(32)
 @(private = "file")
 PAL_HDR_H :: f32(26)
 @(private = "file")
-PAL_LIST_MAX_H :: f32(360)
+PAL_ROW_GAP :: f32(1)
 @(private = "file")
-PAL_FOOTER_H :: f32(32)
+PAL_ROW_PAD_X :: f32(10)
 @(private = "file")
-PAL_TRANSPARENT :: gui.Color(0xFFFFFF00)
+PAL_ROW_TEXT_GAP :: f32(10)
+@(private = "file")
+PAL_ROW_RADIUS :: f32(8)
+@(private = "file")
+PAL_ROW_FONT :: f32(13)
+@(private = "file")
+PAL_ROW_SUB_FONT :: f32(12)
+@(private = "file")
+PAL_HDR_FONT :: f32(11)
+@(private = "file")
+PAL_LIST_MAX_H :: 6 * PAL_ROW_H + 5 * PAL_ROW_GAP // six rows
+@(private = "file")
+PAL_EMPTY_H :: f32(44)
 
 @(private = "file")
-pal_alpha :: proc "contextless" (c: gui.Color, a: f32) -> gui.Color {
-	clamped := clamp(a, 0, 1)
-	r := u8((u32(c) >> 24) & 0xFF)
-	g := u8((u32(c) >> 16) & 0xFF)
-	b := u8((u32(c) >> 8) & 0xFF)
-	base := f32(u32(c) & 0xFF) / 255
-	return gui.rgba(r, g, b, u8(clamp(base * clamped, 0, 1) * 255))
+PAL_HINT_H :: f32(30)
+@(private = "file")
+PAL_HINT_FONT :: f32(11)
+@(private = "file")
+PAL_KEYCAP_H :: f32(20)
+@(private = "file")
+PAL_KEYCAP_FONT :: f32(10)
+
+@(private = "file")
+pal_shadow_unset :: proc "contextless" (s: gui.Shadow) -> bool {
+	return s == gui.Shadow{}
 }
 
 @(private = "file")
 pal_theme_resolve :: proc(t: Palette_Theme) -> Palette_Theme {
 	t := t
-	z := Palette_Theme{}
 	def := PALETTE_THEME_DEFAULT
-	if t.scrim_bg == z.scrim_bg do t.scrim_bg = def.scrim_bg
-	if t.panel_bg == z.panel_bg do t.panel_bg = def.panel_bg
-	if t.panel_border == z.panel_border do t.panel_border = def.panel_border
-	if t.panel_top_hl == z.panel_top_hl do t.panel_top_hl = def.panel_top_hl
-	if t.panel_bottom_sh == z.panel_bottom_sh do t.panel_bottom_sh = def.panel_bottom_sh
-	if t.panel_shadow.color == z.panel_shadow.color && t.panel_shadow.blur == 0 && t.panel_shadow.offset == {} && t.panel_shadow.spread == 0 {
-		t.panel_shadow = def.panel_shadow
-	}
-	if t.input_text == z.input_text do t.input_text = def.input_text
-	if t.placeholder_color == z.placeholder_color do t.placeholder_color = def.placeholder_color
-	if t.selection_color == z.selection_color do t.selection_color = def.selection_color
-	if t.sep_color == z.sep_color do t.sep_color = def.sep_color
-	if t.header_color == z.header_color do t.header_color = def.header_color
-	if t.row_text == z.row_text do t.row_text = def.row_text
-	if t.row_sub_text == z.row_sub_text do t.row_sub_text = def.row_sub_text
-	if t.row_hover_bg == z.row_hover_bg do t.row_hover_bg = def.row_hover_bg
-	if t.row_selected_bg == z.row_selected_bg do t.row_selected_bg = def.row_selected_bg
-	if t.row_selected_bdr == z.row_selected_bdr do t.row_selected_bdr = def.row_selected_bdr
-	if t.shortcut_color == z.shortcut_color do t.shortcut_color = def.shortcut_color
-	if t.keycap_bg == z.keycap_bg do t.keycap_bg = def.keycap_bg
-	if t.keycap_text == z.keycap_text do t.keycap_text = def.keycap_text
+	if t.scrim_bg == 0 do t.scrim_bg = def.scrim_bg
+	if t.panel_bg == 0 do t.panel_bg = def.panel_bg
+	if t.panel_border == 0 do t.panel_border = def.panel_border
+	if t.panel_top_hl == 0 do t.panel_top_hl = def.panel_top_hl
+	if t.panel_bottom_sh == 0 do t.panel_bottom_sh = def.panel_bottom_sh
+	if pal_shadow_unset(t.panel_shadow) do t.panel_shadow = def.panel_shadow
+	if t.panel_outline == 0 do t.panel_outline = def.panel_outline
+	if t.input_bg == 0 do t.input_bg = def.input_bg
+	if t.input_ring == 0 do t.input_ring = def.input_ring
+	if pal_shadow_unset(t.input_shadow) do t.input_shadow = def.input_shadow
+	if t.input_icon == 0 do t.input_icon = def.input_icon
+	if t.input_text == 0 do t.input_text = def.input_text
+	if t.placeholder_color == 0 do t.placeholder_color = def.placeholder_color
+	if t.selection_color == 0 do t.selection_color = def.selection_color
+	if t.sep_color == 0 do t.sep_color = def.sep_color
+	if t.header_color == 0 do t.header_color = def.header_color
+	if t.row_text == 0 do t.row_text = def.row_text
+	if t.row_sub_text == 0 do t.row_sub_text = def.row_sub_text
+	if t.row_hover_bg == 0 do t.row_hover_bg = def.row_hover_bg
+	if t.row_selected_bg == 0 do t.row_selected_bg = def.row_selected_bg
+	if t.shortcut_color == 0 do t.shortcut_color = def.shortcut_color
+	if t.empty_color == 0 do t.empty_color = def.empty_color
+	if t.hint_bg == 0 do t.hint_bg = def.hint_bg
+	if t.hint_border == 0 do t.hint_border = def.hint_border
+	if t.hint_top_hl == 0 do t.hint_top_hl = def.hint_top_hl
+	if pal_shadow_unset(t.hint_shadow) do t.hint_shadow = def.hint_shadow
+	if t.hint_text == 0 do t.hint_text = def.hint_text
+	if t.keycap_bg == 0 do t.keycap_bg = def.keycap_bg
+	if t.keycap_text == 0 do t.keycap_text = def.keycap_text
 	if t.width == 0 do t.width = def.width
 	if t.radius == 0 do t.radius = def.radius
+	if t.top == 0 do t.top = def.top
 	return t
 }
 
@@ -166,7 +249,6 @@ pal_row_height :: proc "contextless" (kind: Palette_Row_Kind) -> f32 {
 palette :: proc(ui: ^gui.Ui, props: Palette_Props, key: u64 = 0, loc := #caller_location) -> (res: Palette_Result) {
 	if ui == nil do return
 	theme := pal_theme_resolve(props.theme)
-	opacity := clamp(props.opacity if props.opacity > 0 else f32(1), 0, 1)
 
 	scrim_style := gui.Style {
 		position = .Absolute,
@@ -174,292 +256,330 @@ palette :: proc(ui: ^gui.Ui, props: Palette_Props, key: u64 = 0, loc := #caller_
 		width    = gui.px(ui.width),
 		height   = gui.px(ui.height),
 	}
-	root := gui.node_open(ui, "palette", scrim_style, {bg = pal_alpha(theme.scrim_bg, opacity), flags = {.Hit, .Modal}}, key = key, loc = loc)
+	scrim_vis := gui.Visual {
+		bg      = theme.scrim_bg,
+		opacity = min(props.opacity, 1) if props.opacity > 0 else f32(1),
+		flags   = {.Hit, .Modal},
+	}
+	root := gui.node_open(ui, "palette", scrim_style, scrim_vis, key = key, loc = loc)
 	defer gui.node_close(ui)
 	if .Clicked in gui.response(ui, root) do res.scrim_clicked = true
 
 	st := gui.state(ui, root, Palette_State)
 	if st == nil do return
 
-	// Compute total list height and selected row y-range.
-	total_h: f32 = 0
-	sel_top, sel_bot: f32 = 0, 0
-	for row, i in props.rows {
-		rh := pal_row_height(row.kind)
-		if i == props.selected {
-			sel_top = total_h
-			sel_bot = total_h + rh
-		}
-		total_h += rh
+	pw := min(theme.width, max(PAL_MIN_W, ui.width - 2 * PAL_MARGIN))
+	stack_style := gui.Style {
+		position    = .Absolute,
+		inset       = {left = gui.px(math.floor((ui.width - pw) * 0.5)), top = gui.px(theme.top)},
+		width       = gui.px(pw),
+		direction   = .Column,
+		row_gap     = gui.px(PAL_GAP),
+		align_items = .End,
 	}
-	list_h := min(max(total_h, f32(56)), PAL_LIST_MAX_H)
+	// It takes the clicks between its parts, so that a near miss does not close.
+	gui.node_open(ui, "palette_stack", stack_style, {flags = {.Hit}})
+	defer gui.node_close(ui)
+
+	pal_input(ui, props, &theme, st, pw, &res)
+	if len(props.rows) == 0 {
+		pal_empty(ui, props.empty_text, &theme, pw)
+	} else {
+		pal_list(ui, props, &theme, st, pw, &res)
+	}
+	pal_hints(ui, props.hints, &theme)
+	return
+}
+
+@(private = "file")
+pal_input :: proc(ui: ^gui.Ui, props: Palette_Props, theme: ^Palette_Theme, st: ^Palette_State, pw: f32, res: ^Palette_Result) {
+	capsule_style := gui.Style {
+		width       = gui.px(pw),
+		height      = gui.px(PAL_INPUT_H),
+		align_items = .Center,
+		shrink      = 0,
+	}
+	capsule_vis := gui.Visual {
+		bg           = theme.input_bg,
+		border_color = theme.input_ring,
+		border_width = PAL_INPUT_RING_W,
+		radius       = PAL_INPUT_H / 2,
+		shadow       = theme.input_shadow,
+	}
+	capsule := gui.node_open(ui, "palette_input", capsule_style, capsule_vis)
+	defer gui.node_close(ui)
+
+	if props.query != nil {
+		// The capsule draws the box; the field in it only has the text.
+		opts := Text_Field_Options {
+			placeholder       = props.placeholder,
+			max_len           = 256,
+			style             = {
+				grow      = 1,
+				min_width = gui.px(0),
+				margin    = {left = gui.px(PAL_INPUT_TEXT_X), right = gui.px(PAL_INPUT_TEXT_RIGHT)},
+			},
+			bg                = PAL_TRANSPARENT,
+			border_color      = PAL_TRANSPARENT,
+			focus_ring        = PAL_TRANSPARENT,
+			text_color        = theme.input_text,
+			placeholder_color = theme.placeholder_color,
+			selection_color   = theme.selection_color,
+			caret_color       = theme.input_text,
+			caret_width       = 1,
+			font_size         = PAL_ROW_FONT,
+		}
+		if .Changed in text_field(ui, props.query, opts) do res.query_changed = true
+		if capsule != gui.NONE && ui.frames[ui.cur].tree.count > int(capsule) + 1 {
+			field := capsule + 1
+			// A press beside the field leaves nothing focused, and the keys would
+			// go nowhere.
+			if !st.focus_inited || props.focus_query || ui.focus == 0 {
+				gui.focus_set(ui, field)
+				st.focus_inited = true
+			}
+			pal_keys(ui, field, props, res)
+		}
+	}
+
+	lens_ring := gui.Style {
+		position = .Absolute,
+		inset    = {left = gui.px(PAL_LENS_AT.x), top = gui.px(PAL_LENS_AT.y)},
+		width    = gui.px(PAL_LENS_RING),
+		height   = gui.px(PAL_LENS_RING),
+	}
+	if box(ui, lens_ring, {border_color = theme.input_icon, border_width = PAL_LENS_RING_W, radius = PAL_LENS_RING / 2}) {}
+	for i in 0 ..< PAL_LENS_HANDLE_DOTS {
+		dot := gui.Style {
+			position = .Absolute,
+			inset    = {left = gui.px(PAL_LENS_HANDLE_AT.x + f32(i)), top = gui.px(PAL_LENS_HANDLE_AT.y + f32(i))},
+			width    = gui.px(PAL_LENS_HANDLE_W),
+			height   = gui.px(PAL_LENS_HANDLE_W),
+		}
+		if box(ui, dot, {bg = theme.input_icon, radius = PAL_LENS_HANDLE_W / 2}, key = u64(i)) {}
+	}
+}
+
+@(private = "file")
+pal_keys :: proc(ui: ^gui.Ui, field: u32, props: Palette_Props, res: ^Palette_Result) {
+	if composing, _ := gui.preedit(ui); len(composing) > 0 do return
+	for ev in gui.node_events(ui, field) {
+		#partial switch v in ev {
+		case keymap.Command:
+			switch v {
+			case TEXT_MOVE_DOWN: res.nav_delta = 1
+			case TEXT_MOVE_UP:   res.nav_delta = -1
+			}
+		case keymap.Key_Event:
+			if !v.down do continue
+			switch v.key {
+			case keymap.K_ESCAPE:
+				res.esc_pressed = true
+			case keymap.K_DOWN:
+				res.nav_delta = 1
+			case keymap.K_UP:
+				res.nav_delta = -1
+			case keymap.K_ENTER:
+				if props.selected >= 0 && props.selected < len(props.rows) && props.rows[props.selected].kind == .Item {
+					res.activated = true
+					res.activated_index = props.selected
+					res.activated_id = props.rows[props.selected].id
+				}
+			}
+		}
+	}
+}
+
+// pal_card_open opens the card's clipped content box; pal_card_close ends it.
+@(private = "file")
+pal_card_open :: proc(ui: ^gui.Ui, theme: ^Palette_Theme, pw, height: f32) {
+	gui.node_open(ui, "palette_card", {width = gui.px(pw), height = gui.px(height), shrink = 0}, {})
+	card_style := gui.Style {
+		width       = gui.px(pw),
+		height      = gui.px(height),
+		justify     = .Center,
+		align_items = .Center,
+		shrink      = 0,
+	}
+	card_vis := gui.Visual {
+		bg            = theme.panel_bg,
+		top_highlight = theme.panel_top_hl,
+		bottom_shade  = theme.panel_bottom_sh,
+		border_color  = theme.panel_border,
+		border_width  = 1,
+		radius        = theme.radius,
+		shadow        = theme.panel_shadow,
+		flags         = {.Clip},
+	}
+	gui.node_open(ui, "palette_panel", card_style, card_vis)
+}
+
+@(private = "file")
+pal_card_close :: proc(ui: ^gui.Ui, theme: ^Palette_Theme, pw, height: f32) {
+	gui.node_close(ui) // palette_panel
+	// Outside the panel, which clips; after it, to lie over its shadow.
+	outline := gui.Style {
+		position = .Absolute,
+		inset    = {left = gui.px(-1), top = gui.px(-1)},
+		width    = gui.px(pw + 2),
+		height   = gui.px(height + 2),
+	}
+	if box(ui, outline, {border_color = theme.panel_outline, border_width = 1, radius = theme.radius + 1}) {}
+	gui.node_close(ui) // palette_card
+}
+
+@(private = "file")
+pal_empty :: proc(ui: ^gui.Ui, text: string, theme: ^Palette_Theme, pw: f32) {
+	pal_card_open(ui, theme, pw, PAL_EMPTY_H)
+	label(ui, text if len(text) > 0 else "No results", theme.empty_color, PAL_ROW_FONT)
+	pal_card_close(ui, theme, pw, PAL_EMPTY_H)
+}
+
+@(private = "file")
+pal_list :: proc(ui: ^gui.Ui, props: Palette_Props, theme: ^Palette_Theme, st: ^Palette_State, pw: f32, res: ^Palette_Result) {
+	// Total height and the selected row's span.
+	total_h, sel_top, sel_bot: f32
+	for r, i in props.rows {
+		if i > 0 do total_h += PAL_ROW_GAP
+		if i == props.selected do sel_top = total_h
+		total_h += pal_row_height(r.kind)
+		if i == props.selected do sel_bot = total_h
+	}
+
+	below := (PAL_GAP + PAL_HINT_H) if len(props.hints) > 0 else f32(0)
+	room := ui.height - theme.top - PAL_INPUT_H - PAL_GAP - 2 * PAL_CARD_PAD - below - PAL_MARGIN
+	list_h := min(total_h, PAL_LIST_MAX_H, max(room, PAL_ROW_H))
 	max_scroll := max(f32(0), total_h - list_h)
 	if props.selected != st.last_selected && props.selected >= 0 && props.selected < len(props.rows) {
 		st.last_selected = props.selected
 		if sel_top < st.scroll do st.scroll = sel_top
 		if sel_bot > st.scroll + list_h do st.scroll = sel_bot - list_h
 	}
-	st.scroll = clamp(st.scroll, 0, max_scroll)
 
-	pw := min(theme.width, max(f32(200), ui.width - 32))
-	footer_h := (PAL_FOOTER_H + 1) if len(props.hints) > 0 else f32(0)
-	ph := PAL_INPUT_H + 1 + list_h + 12 + footer_h
-	px := math.floor((ui.width - pw) * 0.5)
-	py := max(f32(52), math.floor(ui.height * 0.14))
+	card_h := list_h + 2 * PAL_CARD_PAD
+	inner_w := pw - 2 * PAL_CARD_PAD
+	pal_card_open(ui, theme, pw, card_h)
+	defer pal_card_close(ui, theme, pw, card_h)
 
-	panel_style := gui.Style {
-		position  = .Absolute,
-		inset     = {left = gui.px(px), top = gui.px(py)},
-		width     = gui.px(pw),
-		height    = gui.px(ph),
-		direction = .Column,
-	}
-	panel_vis := gui.Visual {
-		bg            = pal_alpha(theme.panel_bg, opacity),
-		top_highlight = pal_alpha(theme.panel_top_hl, opacity),
-		bottom_shade  = pal_alpha(theme.panel_bottom_sh, opacity),
-		border_color  = pal_alpha(theme.panel_border, opacity),
-		border_width  = 1,
-		radius        = theme.radius,
-		shadow        = {offset = theme.panel_shadow.offset, blur = theme.panel_shadow.blur, spread = theme.panel_shadow.spread, color = pal_alpha(theme.panel_shadow.color, opacity)},
-		flags         = {.Hit, .Clip},
-	}
-	gui.node_open(ui, "palette_panel", panel_style, panel_vis)
-	defer gui.node_close(ui)
-
-	// Input row
-	input_row_style := gui.Style {
-		width       = gui.px(pw),
-		height      = gui.px(PAL_INPUT_H),
-		padding     = {left = gui.px(10), right = gui.px(10)},
-		direction   = .Row,
-		align_items = .Center,
-		shrink      = 0,
-	}
-	input_wrap := gui.node_open(ui, "palette_input_wrap", input_row_style, {})
-	if props.query != nil {
-		opts := Text_Field_Options {
-			placeholder       = props.placeholder,
-			max_len           = 256,
-			style             = {grow = 1, min_width = gui.px(0), height = gui.px(PAL_INPUT_H - 6)},
-			bg                = PAL_TRANSPARENT,
-			border_color      = PAL_TRANSPARENT,
-			focus_ring        = PAL_TRANSPARENT,
-			text_color        = pal_alpha(theme.input_text, opacity),
-			placeholder_color = pal_alpha(theme.placeholder_color, opacity),
-			selection_color   = pal_alpha(theme.selection_color, opacity),
-			caret_color       = pal_alpha(theme.input_text, opacity),
-			caret_width       = 1.5,
-			font_size         = 14,
-		}
-		r := text_field(ui, props.query, opts)
-		if .Changed in r do res.query_changed = true
-		if input_wrap != gui.NONE && ui.frames[ui.cur].tree.count > int(input_wrap) + 1 {
-			field := input_wrap + 1
-			if !st.focus_inited || props.focus_query {
-				gui.focus_set(ui, field)
-				st.focus_inited = true
-			}
-			if composing, _ := gui.preedit(ui); len(composing) == 0 {
-				for ev in gui.node_events(ui, field) {
-					#partial switch v in ev {
-					case keymap.Command:
-						switch v {
-						case TEXT_MOVE_DOWN: res.nav_delta = 1
-						case TEXT_MOVE_UP:   res.nav_delta = -1
-						}
-					case keymap.Key_Event:
-						if !v.down do continue
-						switch v.key {
-						case keymap.K_ESCAPE:
-							res.esc_pressed = true
-						case keymap.K_DOWN:
-							res.nav_delta = 1
-						case keymap.K_UP:
-							res.nav_delta = -1
-						case keymap.K_ENTER:
-							if props.selected >= 0 && props.selected < len(props.rows) && props.rows[props.selected].kind == .Item {
-								res.activated = true
-								res.activated_index = props.selected
-								res.activated_id = props.rows[props.selected].id
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-	gui.node_close(ui) // input_wrap
-
-	// Separator
-	gui.node_open(ui, "palette_sep", {width = gui.px(pw), height = gui.px(1), shrink = 0}, {bg = pal_alpha(theme.sep_color, opacity)})
-	gui.node_close(ui)
-
-	// Scrollable list area
-	list_style := gui.Style {
-		width     = gui.px(pw),
-		height    = gui.px(list_h + 12),
-		padding   = {left = gui.px(6), right = gui.px(6), top = gui.px(6), bottom = gui.px(6)},
+	view_style := gui.Style {
+		width     = gui.px(inner_w),
+		height    = gui.px(list_h),
 		direction = .Column,
 		overflow  = {.Hidden, .Hidden},
 		shrink    = 0,
 	}
-	list_node := gui.node_open(ui, "palette_list", list_style, {flags = {.Clip}})
-	st.scroll += gui.scroll_delta(ui, list_node).y
-	st.scroll = clamp(st.scroll, 0, max_scroll)
+	view := gui.node_open(ui, "palette_list", view_style, {radius = PAL_ROW_RADIUS, flags = {.Clip}})
+	defer gui.node_close(ui)
+	st.scroll = clamp(st.scroll + gui.scroll_delta(ui, view).y, 0, max_scroll)
 
-	inner_w := max(f32(0), pw - 12)
-	if len(props.rows) == 0 {
-		empty_lbl := props.empty_text if len(props.empty_text) > 0 else "No results"
-		gui.node_open(ui, "palette_empty", {width = gui.px(inner_w), height = gui.px(list_h), align_items = .Center, justify = .Center}, {})
-		gui.node_open(ui, "palette_empty_text", {}, {text_color = pal_alpha(theme.placeholder_color, opacity), font_size = 12}, empty_lbl)
-		gui.node_close(ui)
-		gui.node_close(ui)
-	} else {
-		content_style := gui.Style {
-			direction = .Column,
-			width     = gui.px(inner_w),
-			height    = gui.px(total_h),
-			inset     = {top = gui.px(-st.scroll)},
-			shrink    = 0,
-		}
-		gui.node_open(ui, "palette_rows", content_style, {})
-		y: f32 = 0
-		top_sp: f32 = 0
-		bot_sp: f32 = 0
-		started := false
-		for row, i in props.rows {
-			rh := pal_row_height(row.kind)
-			row_top := y
-			row_bot := y + rh
-			y = row_bot
-			if row_bot < st.scroll {
-				top_sp += rh
-				continue
-			}
-			if row_top > st.scroll + list_h {
-				bot_sp += rh
-				continue
-			}
-			if !started && top_sp > 0 {
-				gui.node_open(ui, "palette_top_sp", {width = gui.px(1), height = gui.px(top_sp), shrink = 0}, {})
-				gui.node_close(ui)
-			}
-			started = true
-
-			if row.kind == .Header {
-				hdr_style := gui.Style {
-					width       = gui.px(inner_w),
-					height      = gui.px(PAL_HDR_H),
-					padding     = {left = gui.px(10), right = gui.px(10)},
-					direction   = .Row,
-					align_items = .Center,
-					shrink      = 0,
-				}
-				gui.node_open(ui, "palette_hdr", hdr_style, {}, key = u64(i + 1))
-				gui.node_open(ui, "palette_hdr_text", {}, {text_color = pal_alpha(theme.header_color, opacity), font_size = 11, font_weight = .Semi_Bold}, row.title)
-				gui.node_close(ui)
-				gui.node_close(ui)
-			} else {
-				is_sel := i == props.selected
-				row_style := gui.Style {
-					width       = gui.px(inner_w),
-					height      = gui.px(PAL_ROW_H),
-					padding     = {left = gui.px(10), right = gui.px(10)},
-					direction   = .Row,
-					align_items = .Center,
-					column_gap  = gui.px(8),
-					shrink      = 0,
-				}
-				row_vis := gui.Visual {
-					bg           = pal_alpha(theme.row_selected_bg, opacity) if is_sel else 0,
-					border_color = pal_alpha(theme.row_selected_bdr, opacity) if is_sel else 0,
-					border_width = 1 if is_sel else 0,
-					radius       = 6,
-					cursor       = .Pointer,
-					flags        = {.Hit},
-				}
-				rn := gui.node_open(ui, "palette_item", row_style, row_vis, key = u64(i + 1))
-				rr := gui.response(ui, rn)
-				if !is_sel && .Hovered in rr {
-					row_vis.bg = pal_alpha(theme.row_hover_bg, opacity)
-					gui.node_set_visual(ui, rn, row_vis)
-				}
-				if .Clicked in rr {
-					res.activated = true
-					res.activated_index = i
-					res.activated_id = row.id
-				}
-
-				sc_w := (gui.measure_text(ui, row.shortcut, 11).x + 12) if len(row.shortcut) > 0 else f32(0)
-				left_w := max(f32(40), inner_w - 20 - sc_w - (8 if sc_w > 0 else 0))
-
-				gui.node_open(ui, "palette_item_txt", {width = gui.px(left_w), height = gui.px(PAL_ROW_H), direction = .Column, justify = .Center, shrink = 0}, {})
-				gui.node_open(ui, "palette_item_title", {width = gui.px(left_w), height = gui.px(16), shrink = 0}, {text_color = pal_alpha(theme.row_text, opacity), font_size = 13}, row.title)
-				gui.node_close(ui)
-				if len(row.subtitle) > 0 {
-					gui.node_open(ui, "palette_item_sub", {width = gui.px(left_w), height = gui.px(14), shrink = 0}, {text_color = pal_alpha(theme.row_sub_text, opacity), font_size = 11}, row.subtitle)
-					gui.node_close(ui)
-				}
-				gui.node_close(ui) // txt
-
-				if sc_w > 0 {
-					sc_style := gui.Style {
-						width       = gui.px(sc_w),
-						height      = gui.px(20),
-						align_items = .Center,
-						justify     = .Center,
-						shrink      = 0,
-					}
-					gui.node_open(ui, "palette_item_sc", sc_style, {bg = pal_alpha(theme.keycap_bg, opacity), radius = 4})
-					gui.node_open(ui, "palette_item_sc_text", {}, {text_color = pal_alpha(theme.shortcut_color, opacity), font_size = 11}, row.shortcut)
-					gui.node_close(ui)
-					gui.node_close(ui)
-				}
-
-				gui.node_close(ui) // item
-			}
-		}
-		if bot_sp > 0 {
-			gui.node_open(ui, "palette_bot_sp", {width = gui.px(1), height = gui.px(bot_sp), shrink = 0}, {})
-			gui.node_close(ui)
-		}
-		gui.node_close(ui) // rows
+	rows_style := gui.Style {
+		width  = gui.px(inner_w),
+		height = gui.px(total_h),
+		inset  = {top = gui.px(-st.scroll)},
+		shrink = 0,
 	}
-	gui.node_close(ui) // list
+	gui.node_open(ui, "palette_rows", rows_style, {})
+	defer gui.node_close(ui)
 
-	// Footer hints
-	if len(props.hints) > 0 {
-		gui.node_open(ui, "palette_fsep", {width = gui.px(pw), height = gui.px(1), shrink = 0}, {bg = pal_alpha(theme.sep_color, opacity)})
+	y: f32 = 0
+	for r, i in props.rows {
+		top := y
+		bottom := top + pal_row_height(r.kind)
+		y = bottom + PAL_ROW_GAP
+		if bottom < st.scroll do continue
+		if top > st.scroll + list_h do break
+		if pal_row(ui, r, i, i == props.selected, theme, top, inner_w) {
+			res.activated = true
+			res.activated_index = i
+			res.activated_id = r.id
+		}
+	}
+}
+
+// pal_row builds one row at top and reports a click on an item.
+@(private = "file")
+pal_row :: proc(ui: ^gui.Ui, r: Palette_Row, index: int, selected: bool, theme: ^Palette_Theme, top, width: f32) -> (clicked: bool) {
+	style := gui.Style {
+		position    = .Absolute,
+		inset       = {left = gui.px(0), top = gui.px(top)},
+		width       = gui.px(width),
+		height      = gui.px(pal_row_height(r.kind)),
+		padding     = {left = gui.px(PAL_ROW_PAD_X), right = gui.px(PAL_ROW_PAD_X)},
+		align_items = .Center,
+	}
+	if r.kind == .Header {
+		gui.node_open(ui, "palette_hdr", style, {}, key = u64(index + 1))
+		clipped_text(ui, r.title, theme.header_color, PAL_HDR_FONT, .Semi_Bold, {})
 		gui.node_close(ui)
+		return false
+	}
 
-		foot_style := gui.Style {
-			width       = gui.px(pw),
-			height      = gui.px(PAL_FOOTER_H),
-			padding     = {left = gui.px(14), right = gui.px(14)},
-			direction   = .Row,
+	vis := gui.Visual {
+		radius = PAL_ROW_RADIUS,
+		cursor = .Pointer,
+		flags  = {.Hit},
+	}
+	if selected {
+		vis.bg = theme.row_selected_bg
+		vis.border_color = theme.row_selected_bdr
+		vis.border_width = 1
+	}
+	n := gui.node_open(ui, "palette_item", style, vis, key = u64(index + 1))
+	defer gui.node_close(ui)
+	resp := gui.response(ui, n)
+	if !selected && .Hovered in resp {
+		vis.bg = theme.row_hover_bg
+		gui.node_set_visual(ui, n, vis)
+	}
+
+	// The gap is padding inside the clip: text is measured at regular weight,
+	// so the medium title may run a little wider than its box.
+	gap := gui.Sides{right = gui.px(PAL_ROW_TEXT_GAP)}
+	with_sub := selected && len(r.subtitle) > 0
+	clipped_text(ui, r.title, theme.row_text, PAL_ROW_FONT, .Medium, {grow = 0 if with_sub else 1, padding = gap})
+	if with_sub {
+		clipped_text(ui, r.subtitle, theme.row_sub_text, PAL_ROW_SUB_FONT, .Regular, {grow = 1, basis = gui.px(0), padding = gap})
+	}
+	if len(r.shortcut) > 0 do label(ui, r.shortcut, theme.shortcut_color, PAL_ROW_SUB_FONT)
+	return .Clicked in resp
+}
+
+@(private = "file")
+pal_hints :: proc(ui: ^gui.Ui, hints: []Palette_Hint, theme: ^Palette_Theme) {
+	if len(hints) == 0 do return
+	gui.node_open(ui, "palette_hints", {column_gap = gui.px(PAL_GAP), shrink = 0}, {})
+	defer gui.node_close(ui)
+	for h, i in hints {
+		pill_style := gui.Style {
+			height      = gui.px(PAL_HINT_H),
+			padding     = {left = gui.px(12), right = gui.px(5 if len(h.key) > 0 else 12)},
+			column_gap  = gui.px(8),
 			align_items = .Center,
-			column_gap  = gui.px(14),
 			shrink      = 0,
 		}
-		gui.node_open(ui, "palette_footer", foot_style, {})
-		for hnt, i in props.hints {
-			gui.node_open(ui, "palette_hint", {direction = .Row, align_items = .Center, column_gap = gui.px(6), height = gui.px(20), shrink = 0}, {}, key = u64(i + 1))
-			if len(hnt.key) > 0 {
-				kw := max(f32(20), gui.measure_text(ui, hnt.key, 10).x + 10)
-				gui.node_open(ui, "palette_hk", {width = gui.px(kw), height = gui.px(18), align_items = .Center, justify = .Center, shrink = 0}, {bg = pal_alpha(theme.keycap_bg, opacity), radius = 4})
-				gui.node_open(ui, "palette_hk_text", {}, {text_color = pal_alpha(theme.keycap_text, opacity), font_size = 10}, hnt.key)
-				gui.node_close(ui)
-				gui.node_close(ui)
+		pill_vis := gui.Visual {
+			bg            = theme.hint_bg,
+			top_highlight = theme.hint_top_hl,
+			border_color  = theme.hint_border,
+			border_width  = 1,
+			radius        = PAL_HINT_H / 2,
+			shadow        = theme.hint_shadow,
+		}
+		gui.node_open(ui, "palette_hint", pill_style, pill_vis, key = u64(i + 1))
+		if len(h.label) > 0 do label(ui, h.label, theme.hint_text, PAL_HINT_FONT)
+		if len(h.key) > 0 {
+			cap_style := gui.Style {
+				min_width   = gui.px(PAL_KEYCAP_H),
+				height      = gui.px(PAL_KEYCAP_H),
+				padding     = {left = gui.px(6), right = gui.px(6)},
+				align_items = .Center,
+				justify     = .Center,
+				shrink      = 0,
 			}
-			if len(hnt.label) > 0 {
-				gui.node_open(ui, "palette_hl", {shrink = 0}, {text_color = pal_alpha(theme.row_sub_text, opacity), font_size = 11}, hnt.label)
-				gui.node_close(ui)
+			if box(ui, cap_style, {bg = theme.keycap_bg, radius = PAL_KEYCAP_H / 2}) {
+				label(ui, h.key, theme.keycap_text, PAL_KEYCAP_FONT)
 			}
-			gui.node_close(ui)
 		}
 		gui.node_close(ui)
 	}
-
-	return
 }

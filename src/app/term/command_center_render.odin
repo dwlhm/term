@@ -45,13 +45,13 @@ command_center_props :: proc(
 		}
 	}
 
-	hints_buf^ = {{key = "↵", label = "Open"}, {key = "esc", label = "Close"}}
+	hints_buf^ = {{key = "↵", label = "Run"}, {key = "esc", label = "Close Search"}}
 	return gui_widgets.Palette_Props{
 		query       = &cc.query_buf,
-		placeholder = "Search commands…",
+		placeholder = "Search commands",
 		rows        = rows_buf[:out_rows],
 		selected    = cc.selected_idx,
-		empty_text  = "No matching commands",
+		empty_text  = "No matching command",
 		hints       = hints_buf[:],
 		opacity     = chrome_modal_ease(cc.anim_t),
 		focus_query = cc.focus_requested,

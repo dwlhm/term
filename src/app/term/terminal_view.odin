@@ -192,6 +192,7 @@ terminal_view_encode_pane :: proc(
 	hover_openable_bg, hover_blocked_bg: [4]f32,
 	surface_id: u16 = 0,
 	is_floating: bool = false,
+	search_highlight: bool = false,
 ) -> (dirty_cells: int) {
 	if tv == nil || rawptr(enc) == nil || sess == nil || rawptr(target_view) == nil || text_atlas == nil do return 0
 	g, d, _ := sess_feat.session_pane_parts(sess, surface_id)
@@ -273,6 +274,8 @@ terminal_view_encode_pane :: proc(
 		radius,
 		is_focused,
 		opacity,
+		terminal_render.SEARCH_MATCH_FG if search_highlight else terminal_render.SELECTION_DEFAULT_FG,
+		terminal_render.SEARCH_MATCH_BG if search_highlight else terminal_render.SELECTION_DEFAULT_BG,
 	)
 	g^, d^ = sess.term.grid, sess.term.damage
 	sess.term.grid, sess.term.damage = saved_g, saved_d

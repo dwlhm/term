@@ -111,6 +111,12 @@ _terminal_renderer_resolve_active_bg :: proc(
 	return active_bg
 }
 
+SELECTION_DEFAULT_FG :: [4]f32{1.0, 1.0, 1.0, 1.0}
+SELECTION_DEFAULT_BG :: [4]f32{0.23, 0.39, 0.70, 0.60}
+// High-contrast search match highlight (Catppuccin Mocha Crust on Yellow, 9b FocusFind).
+SEARCH_MATCH_FG      :: [4]f32{0.067, 0.067, 0.106, 1.0} // #11111b
+SEARCH_MATCH_BG      :: [4]f32{0.976, 0.886, 0.686, 1.0} // #f9e2af
+
 _terminal_renderer_resolve_colors :: #force_inline proc(
 	cell_val: cell.Semantic_Cell,
 	dc: cell.Direct_Color,
@@ -119,6 +125,8 @@ _terminal_renderer_resolve_colors :: #force_inline proc(
 	is_focused: bool = true,
 	default_fg: Maybe([4]f32) = nil, // the OSC 10 foreground, nil = the theme's
 	palette: ^extension.Palette_Colors = nil, // the OSC 4 entries a program set
+	sel_fg: [4]f32 = SELECTION_DEFAULT_FG,
+	sel_bg: [4]f32 = SELECTION_DEFAULT_BG,
 ) -> (fg, bg: [4]f32) {
 	has_direct_fg := .Has_Direct_Color in cell_val.flags && dc.has_fg
 	has_direct_bg := .Has_Direct_Color in cell_val.flags && dc.has_bg
@@ -142,8 +150,8 @@ _terminal_renderer_resolve_colors :: #force_inline proc(
 		fg, bg = bg, fg
 	}
 	if is_selected {
-		fg = {1.0, 1.0, 1.0, 1.0}
-		bg = {0.23, 0.39, 0.70, 0.60}
+		fg = sel_fg
+		bg = sel_bg
 	} else if !is_focused {
 		fg[0] *= 0.55
 		fg[1] *= 0.55

@@ -18,20 +18,25 @@ Panel_Theme :: struct {
 	radius:        f32,
 	header_height: f32,
 	title_size:    f32,
+	outline:       gui.Color, // 1px line just outside the frame
 }
 
 PANEL_THEME_DEFAULT :: Panel_Theme {
-	scrim_bg      = 0x11111B99, // Catppuccin Mocha crust, 60%
+	scrim_bg      = 0x11111B9E, // Catppuccin Mocha crust, 62%
 	bg            = 0x1E1E2EFF, // base
-	border        = 0x45475AFF, // surface1
-	top_highlight = 0xFFFFFF1A,
-	bottom_shade  = 0x00000059,
-	shadow        = {offset = {0, 10}, blur = 28, spread = 0, color = 0x0000008C},
+	border        = 0xFFFFFF14, // rgba(255,255,255,0.08)
+	top_highlight = 0xFFFFFF1A, // rgba(255,255,255,0.10)
+	bottom_shade  = 0x00000000, // none
+	shadow        = {offset = {0, 20}, blur = 56, spread = 0, color = 0x00000099},
 	title_color   = 0xCDD6F4FF, // text
-	radius        = 12,
+	radius        = 10,
 	header_height = 32,
 	title_size    = 13,
+	outline       = 0x00000080, // rgba(0,0,0,0.5)
 }
+
+@(private = "file")
+PANEL_OUTLINE_WIDTH :: f32(1)
 
 Panel_Props :: struct {
 	content_rect: gui.Layout_Rect, // inner content area; header sits above it
@@ -48,7 +53,7 @@ panel_alpha :: proc "contextless" (c: gui.Color, a: f32) -> gui.Color {
 	g := u8((u32(c) >> 16) & 0xFF)
 	b := u8((u32(c) >> 8) & 0xFF)
 	base := f32(u32(c) & 0xFF) / 255
-	return gui.rgba(r, g, b, u8(clamp(base * clamped, 0, 1) * 255))
+	return gui.rgba(r, g, b, u8(clamp(base * clamped, 0, 1) * 255 + 0.5))
 }
 
 @(private = "file")
@@ -68,6 +73,7 @@ panel_theme_resolve :: proc(t: Panel_Theme) -> Panel_Theme {
 	if t.radius == 0 do t.radius = def.radius
 	if t.header_height == 0 do t.header_height = def.header_height
 	if t.title_size == 0 do t.title_size = def.title_size
+	if t.outline == z.outline do t.outline = def.outline
 	return t
 }
 
@@ -116,6 +122,20 @@ panel :: proc(ui: ^gui.Ui, props: Panel_Props, key: u64 = 0, loc := #caller_loca
 	}
 	gui.node_open(ui, "panel", frame_style, frame_vis, key = key, loc = loc)
 	defer gui.node_close(ui)
+
+	// A node has one shadow and the frame's is the drop shadow, so the outline
+	// is the unblurred shadow of an empty node over the frame.
+	outline_style := gui.Style {
+		position = .Absolute,
+		inset    = {left = gui.px(0), top = gui.px(0)},
+		width    = gui.px(frame_rect.w),
+		height   = gui.px(frame_rect.h),
+	}
+	gui.node_open(ui, "panel_outline", outline_style, {
+		radius = theme.radius,
+		shadow = {spread = PANEL_OUTLINE_WIDTH, color = panel_alpha(theme.outline, opacity)},
+	})
+	gui.node_close(ui)
 
 	if hdr_h > 0 {
 		hdr_style := gui.Style {
