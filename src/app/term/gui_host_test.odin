@@ -45,7 +45,6 @@ Fake_Gpu :: struct {
 @(private = "file")
 gpu: Fake_Gpu
 
-@(private = "file")
 Saved_Backend :: struct {
 	create_shader_module:           type_of(contract.create_shader_module),
 	destroy_shader_module:          type_of(contract.destroy_shader_module),
@@ -73,7 +72,6 @@ Saved_Backend :: struct {
 	render_draw_range:              type_of(contract.render_draw_range),
 }
 
-@(private = "file")
 _save_backend :: proc() -> Saved_Backend {
 	return {
 		contract.create_shader_module, contract.destroy_shader_module,
@@ -91,7 +89,6 @@ _save_backend :: proc() -> Saved_Backend {
 	}
 }
 
-@(private = "file")
 _restore_backend :: proc(s: Saved_Backend) {
 	contract.create_shader_module, contract.destroy_shader_module = s.create_shader_module, s.destroy_shader_module
 	contract.create_render_pipeline, contract.destroy_render_pipeline = s.create_render_pipeline, s.destroy_render_pipeline
@@ -115,7 +112,6 @@ _make :: proc() -> rawptr {
 	return rawptr(gpu.next)
 }
 
-@(private = "file")
 _bind_fake :: proc(fail_create := 0) {
 	gpu = {fail_create = fail_create}
 	contract.create_shader_module = proc(_: contract.Gpu_Device, _: string) -> contract.Gpu_ShaderModule {
@@ -246,14 +242,12 @@ _settle :: proc(t: ^testing.T, h: ^Gui_Host_State, c: ^Test_Content, now: time.D
 	testing.expect(t, !gui.wants_frame(&h.ui, now), "the gui comes to rest")
 }
 
-@(private = "file")
 _motion :: proc(x, y: f32) -> (ev: sdl3.Event) {
 	ev.type = .MOUSE_MOTION
 	ev.motion.x, ev.motion.y = x, y
 	return
 }
 
-@(private = "file")
 _button :: proc(down: bool, x, y: f32, button: u8 = sdl3.BUTTON_LEFT) -> (ev: sdl3.Event) {
 	ev.type = .MOUSE_BUTTON_DOWN if down else .MOUSE_BUTTON_UP
 	ev.button.x, ev.button.y = x, y
@@ -263,7 +257,6 @@ _button :: proc(down: bool, x, y: f32, button: u8 = sdl3.BUTTON_LEFT) -> (ev: sd
 	return
 }
 
-@(private = "file")
 _key :: proc(down: bool, key: sdl3.Keycode, scancode: sdl3.Scancode, mod: sdl3.Keymod = {}) -> (ev: sdl3.Event) {
 	ev.type = .KEY_DOWN if down else .KEY_UP
 	ev.key.key = key
@@ -273,14 +266,12 @@ _key :: proc(down: bool, key: sdl3.Keycode, scancode: sdl3.Scancode, mod: sdl3.K
 	return
 }
 
-@(private = "file")
 _text :: proc(s: cstring) -> (ev: sdl3.Event) {
 	ev.type = .TEXT_INPUT
 	ev.text.text = s
 	return
 }
 
-@(private = "file")
 _send :: proc(h: ^Gui_Host_State, ev: sdl3.Event, pane_holds_pointer := false) -> bool {
 	ev := ev
 	return gui_host_event(h, &ev, pane_holds_pointer)

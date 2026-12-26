@@ -41,6 +41,12 @@ test_app_layer_order_matches_fi2_for_tiled_and_z_sorted_floating :: proc(t: ^tes
 	expect := [9]composer.Layer_Id{TERMINAL_LAYER_ID, 300, 301, CHROME_LAYER_ID, POPUP_LAYER_ID, 302, 304, 303, CURSOR_LAYER_ID}
 	testing.expect_value(t, count, len(expect))
 	for i in 0 ..< min(count, len(expect)) do testing.expect_value(t, order[i], expect[i])
+
+	// The Overview covers everything else.
+	count = composer_view_build_layer_order(&cv, &mux, wants[:], order[:], chrome_on_top = true)
+	on_top := [9]composer.Layer_Id{TERMINAL_LAYER_ID, 300, 301, POPUP_LAYER_ID, 302, 304, 303, CURSOR_LAYER_ID, CHROME_LAYER_ID}
+	testing.expect_value(t, count, len(on_top))
+	for i in 0 ..< min(count, len(on_top)) do testing.expect_value(t, order[i], on_top[i])
 }
 
 @test

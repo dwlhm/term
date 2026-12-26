@@ -14,6 +14,7 @@ quit_dialog_props :: proc(
 	hints_buf: ^[2][2]string,
 	title := "Quit Term?",
 	action := "Quit",
+	kind := End_Kind.Quit,
 ) -> (props: comp.List_Dialog_Props, ok: bool) {
 	if d == nil || layout == nil || rows_buf == nil || btns_buf == nil || hints_buf == nil || !modal_anim_shown(d.anim) {
 		return {}, false
@@ -38,16 +39,24 @@ quit_dialog_props :: proc(
 	}
 
 	for b in Quit_Button {
-		kind: comp.Button_Kind = .Primary if b == .Quit else (.Danger if b == .Kill_All else .Normal)
+		look: comp.Button_Kind = .Primary if b == .Quit else (.Danger if b == .Kill_All else .Normal)
 		btns_buf[b] = comp.List_Dialog_Button{
 			label = action if b == .Quit else QUIT_BUTTON_LABELS[b],
-			kind  = kind,
+			kind  = look,
 		}
 	}
+	buttons, hints := btns_buf[:], hints_buf[:]
 
 	sub := "1 program is still running." if n == 1 else fmt.tprintf("%d programs are still running.", n)
 	sub = fmt.tprintf("%s Kept ones continue in Background Sessions.", sub)
 	hints_buf^ = {{"space", "Toggle"}, {"esc", "Cancel"}}
+	if kind == .Kill_Session {
+		btns_buf[Quit_Button.Kill_All].label = action
+		buttons = btns_buf[:int(Quit_Button.Kill_All) + 1]
+		sub = "It runs without a tab. Killing it ends its program."
+		hints_buf[0] = {"esc", "Cancel"}
+		hints = hints_buf[:1]
+	}
 
 	return comp.List_Dialog_Props{
 		screen_w = layout.screen_w,
@@ -57,8 +66,8 @@ quit_dialog_props :: proc(
 		title    = title,
 		subtitle = sub,
 		rows     = rows_buf[:rows],
-		buttons  = btns_buf[:],
-		hints    = hints_buf[:],
+		buttons  = buttons,
+		hints    = hints,
 		measure  = metrics_text_measure(&layout.metrics),
 	}, true
 }

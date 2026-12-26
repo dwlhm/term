@@ -166,7 +166,7 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 		return
 	}
 	if app.cmd_center.visible {
-		res := command_center_handle_click(&app.cmd_center, &app.chrome_view.scene, app.chrome_view.resolved_cc.modal_box, mx, my, app_command_center_sources(app))
+		res := command_center_handle_click(&app.cmd_center, &app.chrome_view.scene, app.chrome_view.resolved_cc.modal_box, mx, my)
 		if res.handled {
 			app_apply_command_center_result(app, res)
 			return
@@ -182,7 +182,6 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 		if ev.button != sdl3.BUTTON_LEFT do return
 		switch part {
 		case .Group, .Title:
-			// Interim until the Group List (chrome-on-demand 9e): the tab list.
 			app_execute_action(app, .Tab_Overview_Toggle)
 		case .None:
 			plat_win.platform_set_window_movable(app.window.handle, true)
@@ -300,7 +299,7 @@ app_handle_mouse_wheel :: proc(app: ^Term_App, ev: sdl3.MouseWheelEvent) {
 	mx := ev.mouse_x * ratio
 	my := ev.mouse_y * ratio
 
-	// If Command Center / Tab Switcher modal is visible, route wheel scrolling to it
+	// The Command Center takes the wheel while it is visible
 	if app.cmd_center.visible {
 		command_center_handle_wheel(&app.cmd_center, ev.y)
 		app.layout.top_bar_force = true
@@ -365,7 +364,7 @@ app_handle_text_input :: proc(app: ^Term_App, text: string) {
 	if app.search.active {
 		app_search_append(app, text)
 	} else if app.cmd_center.visible {
-		command_center_handle_text(&app.cmd_center, text, app_command_center_sources(app))
+		command_center_handle_text(&app.cmd_center, text)
 	} else {
 		p := mux_feat.multiplexer_get_focused_pane(&app.mux)
 		if p != nil && p.session != nil {
@@ -401,7 +400,7 @@ app_handle_key_down :: proc(app: ^Term_App, ev: sdl3.KeyboardEvent) {
 	}
 
 	if app.cmd_center.visible {
-		res := command_center_handle_key(&app.cmd_center, ev.key, ev.mod, app_command_center_sources(app))
+		res := command_center_handle_key(&app.cmd_center, ev.key, ev.mod)
 		if res.handled {
 			app_apply_command_center_result(app, res)
 			return
@@ -639,12 +638,17 @@ app_gui_event :: proc(app: ^Term_App, ev: ^sdl3.Event, dirty: ^App_Event_Dirty) 
 	return true
 }
 
-// app_run_gui_actions runs the shortcuts pressed while the gui had the keys.
+// app_run_gui_actions runs what was done in the Overview, and the shortcuts pressed while the
+// gui had the keys.
 app_run_gui_actions :: proc(app: ^Term_App) -> (ran: bool) {
+	ran = app_overview_run(app)
 	count := app.gui.action_count
 	app.gui.action_count = 0
-	for action in app.gui.actions[:count] do app_execute_action(app, action)
-	return count > 0
+	for action in app.gui.actions[:count] {
+		if action == .Tab_New && overview_is_open(&app.overview) do app_overview_new_tab(app)
+		else do app_execute_action(app, action)
+	}
+	return ran || count > 0
 }
 
 app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty: App_Event_Dirty) {
@@ -752,7 +756,7 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 				dirty.chrome = true
 			}
 
-			// Over the pill a click opens the tab list, so the window must not start a drag there.
+			// Over the pill a click opens the Overview, so the window must not start a drag there.
 			plat_win.platform_set_window_movable(app.window.handle, !(in_bar && part != .None))
 
 			// A0. Dragging the scrollback thumb

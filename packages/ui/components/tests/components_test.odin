@@ -262,16 +262,10 @@ test_command_palette_resolve_and_emit :: proc(t: ^testing.T) {
 	comp.modal_anim_open(&anim)
 	anim.t = 1.0
 
-	chips := [3]comp.Command_Palette_Chip{
-		{label = "Commands", active = true, index = 0},
-		{label = "Tabs", index = 1},
-		{label = "Sessions · 2", index = 2},
-	}
-	rows := [4]comp.Command_Palette_Row{
+	rows := [3]comp.Command_Palette_Row{
 		{kind = .Header, index = 0, title = "Panes"},
 		{kind = .Action, index = 1, title = "Split Right", subtitle = "Create vertical split", shortcut = "⌘D", selected = true},
-		{kind = .Tab, index = 2, title = "zsh", badge_left = "1", right_text = "current"},
-		{kind = .Session, index = 3, title = "build", subtitle = "#12 · pid 99", right_text = "running"},
+		{kind = .Action, index = 2, title = "Close Pane", subtitle = "Close the focused pane"},
 	}
 
 	props := comp.Command_Palette_Props{
@@ -279,12 +273,11 @@ test_command_palette_resolve_and_emit :: proc(t: ^testing.T) {
 		screen_h    = 800,
 		scale       = 1.0,
 		anim        = anim,
-		chips       = chips[:],
 		placeholder = "Search commands…",
 		rows        = rows[:],
-		total_rows  = 4,
+		total_rows  = 3,
 		visible_cap = 9,
-		hints       = {{"↵", "Open"}, {"⇥", "Mode"}, {"esc", "Close"}},
+		hints       = {{"↵", "Open"}, {"esc", "Close"}},
 		measure     = _test_measure(),
 	}
 	res := comp.command_palette_resolve(&scene, props)
@@ -296,15 +289,16 @@ test_command_palette_resolve_and_emit :: proc(t: ^testing.T) {
 	hit, ok := ui.ui_scene_hit_test(&scene, tr[0] + 2, tr[1] + 2)
 	testing.expect(t, ok && hit.kind == .Modal_Backdrop, "command palette backdrop must block pill hits")
 
-	// (d) Zero overlap between row title and right-side keycaps/current/status
+	// (d) Zero overlap between row title and right-side keycaps, and between the search
+	// field, the rows and the footer
+	testing.expect_value(t, res.row_count, 3)
 	for i in 0..<res.row_count {
 		r := res.rows[i]
 		if r.has_right {
 			testing.expect(t, !ui.box_overlaps(r.title_box, r.right_box), "palette row title and right_box must not overlap")
 		}
-		if r.has_badge {
-			testing.expect(t, !ui.box_overlaps(r.badge_box, r.title_box), "palette row badge_box and title_box must not overlap")
-		}
+		testing.expect(t, !ui.box_overlaps(r.row_box, res.search_box), "a palette row must not cover the search field")
+		testing.expect(t, !ui.box_overlaps(r.row_box, res.footer_box), "a palette row must not cover the footer")
 	}
 
 	draw_list: dl.Ui_Draw_List

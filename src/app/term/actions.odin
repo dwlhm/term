@@ -290,20 +290,39 @@ app_cycle_tab_pane :: proc(app: ^Term_App, forward: bool) {
 				}
 			}
 			step := 1 if forward else -1
-			next_id := pane_ids[(cur_idx + step + len(pane_ids)) % len(pane_ids)]
-			old_p := mux_feat.multiplexer_get_focused_pane(&app.mux)
-			if old_p != nil && old_p.session != nil && old_p.id != next_id {
-				mouse_protocol_report_focus(old_p.session, false, old_p.surface_id)
-			}
-			mux_feat.multiplexer_focus_pane(&app.mux, next_id)
-			if new_p := mux_feat.multiplexer_get_pane(&app.mux, next_id); new_p != nil && new_p.session != nil {
-				mouse_protocol_report_focus(new_p.session, true, new_p.surface_id)
-			}
-			active_tab.active_pane_id = next_id
+			_focus_tab_pane(app, active_tab, pane_ids[(cur_idx + step + len(pane_ids)) % len(pane_ids)])
 		}
 	} else {
 		mux_feat.multiplexer_cycle_focus(&app.mux, forward)
 	}
+}
+
+@(private = "file")
+_focus_tab_pane :: proc(app: ^Term_App, active_tab: ^tabs_feat.Tab_Entry, pane_id: u32) {
+	old_p := mux_feat.multiplexer_get_focused_pane(&app.mux)
+	if old_p != nil && old_p.session != nil && old_p.id != pane_id {
+		mouse_protocol_report_focus(old_p.session, false, old_p.surface_id)
+	}
+	mux_feat.multiplexer_focus_pane(&app.mux, pane_id)
+	if new_p := mux_feat.multiplexer_get_pane(&app.mux, pane_id); new_p != nil && new_p.session != nil {
+		mouse_protocol_report_focus(new_p.session, true, new_p.surface_id)
+	}
+	active_tab.active_pane_id = pane_id
+}
+
+// app_focus_popup shows the tab holding root_pane_id and focuses its popup surface_id.
+app_focus_popup :: proc(app: ^Term_App, root_pane_id: u32, surface_id: u16) -> bool {
+	if app == nil do return false
+	tab_idx := app_tab_of_pane(app, root_pane_id)
+	if tab_idx < 0 do return false
+	app_select_tab(app, tab_idx)
+	_ = surface_sync_split_tree(app) // a popup has a pane only while its tab is shown
+	root := mux_feat.multiplexer_get_pane(&app.mux, root_pane_id)
+	if root == nil || root.session == nil do return false
+	p := mux_feat.multiplexer_find_surface_pane(&app.mux, root.session, surface_id)
+	if p == nil do return false
+	_focus_tab_pane(app, &app.tabs_mgr.entries[tab_idx], p.id)
+	return true
 }
 
 // app_open_in_finder reveals the working directory of the active pane in macOS Finder.
@@ -386,10 +405,14 @@ app_execute_action :: proc(app: ^Term_App, act: Action_Id) {
 		app_takeover_open(app)
 
 	case .Command_Center_Toggle:
-		command_center_toggle(&app.cmd_center, .Commands, app_command_center_sources(app))
+		overview_close(&app.overview)
+		command_center_toggle(&app.cmd_center)
 
 	case .Tab_Overview_Toggle:
-		command_center_toggle(&app.cmd_center, .Tabs, app_command_center_sources(app))
+		app_overview_toggle(app, app_overview_home(app))
+
+	case .Tab_List_Toggle:
+		app_overview_toggle(app, {level = .Tabs})
 
 	case .Tab_New:
 		new_p, ok := app_spawn_terminal_pane(app, 24, 80)
@@ -561,8 +584,7 @@ app_execute_action :: proc(app: ^Term_App, act: Action_Id) {
 		_ = app_detach_focused_pane(app)
 
 	case .Sessions_Toggle:
-		_ = sess_feat.session_registry_clear_attention(&app.session_reg)
-		command_center_toggle(&app.cmd_center, .Sessions, app_command_center_sources(app))
+		app_overview_toggle(app, {level = .Background})
 
 	case .App_Quit:
 		app_request_quit_flow(app)

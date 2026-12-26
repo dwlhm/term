@@ -60,7 +60,8 @@ Term_App :: struct {
 	clipboard:     Clipboard_Bridge,
 	search:        Search_State,
 	cmd_center:    Command_Center_State,
-	km:            keymap.Keymap,
+	overview:      Overview_State, // drawn by gui
+	km:           keymap.Keymap,
 	key_resolver:  keymap.Resolver,
 
 	tabs_mgr:      tabs_feat.Tabs_Manager,
@@ -257,6 +258,9 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	cursor_init(&app.cursor)
 	clipboard_init(&app.clipboard, plat_clip.clipboard_set_text, plat_clip.clipboard_get_text, plat_clip.clipboard_has_text)
 	command_center_init(&app.cmd_center)
+	overview_init(&app.overview)
+	app.gui.overview = &app.overview
+	app.gui.snapshots = &app.composer.snapshots
 	drop_effect_init(&app.drop_effect, config_resolve_drop_animation(&app.config))
 	divider_anim_reset(&app.divider_anim)
 
@@ -340,6 +344,7 @@ app_destroy :: proc(app: ^Term_App) {
 
 	composer_view_destroy(&app.composer)
 	gui_host_destroy(&app.gui)
+	overview_destroy(&app.overview)
 	chrome_view_destroy(&app.chrome_view)
 	terminal_view_destroy(&app.term_view)
 	plat_font.text_atlas_destroy(&app.text_atlas)

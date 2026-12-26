@@ -1,17 +1,19 @@
-// Rounded rectangle with a fill, an inner border and a rounded clip mask.
+// Rounded rectangle with a fill, an inner border, a directional bevel and a rounded clip mask.
 // Colours are premultiplied in and out; the blend state is Porter-Duff "over".
 
 // Byte for byte Quad_Instance in quad.odin. The clip is flattened: a nested WGSL struct
 // would be padded to 32 bytes.
 struct Quad_Instance {
-    rect:         vec4<f32>, // x, y, w, h
-    radii:        vec4<f32>, // top-left, top-right, bottom-right, bottom-left
-    fill:         vec4<f32>,
-    border_color: vec4<f32>,
-    clip_rect:    vec4<f32>,
-    clip_radius:  f32,
-    border_width: f32,
-    screen_size:  vec2<f32>,
+    rect:          vec4<f32>, // x, y, w, h
+    radii:         vec4<f32>, // top-left, top-right, bottom-right, bottom-left
+    fill:          vec4<f32>,
+    border_color:  vec4<f32>,
+    clip_rect:     vec4<f32>,
+    clip_radius:   f32,
+    border_width:  f32,
+    screen_size:   vec2<f32>,
+    top_highlight: vec4<f32>,
+    bottom_shade:  vec4<f32>,
 };
 
 @group(0) @binding(0) var<storage, read> instances: array<Quad_Instance>;
@@ -24,6 +26,8 @@ struct Vertex_Output {
 
 // Coverage reaches half a pixel past the edge; one pixel keeps those pixel centres inside.
 const AA_MARGIN: f32 = 1.0;
+
+const BEVEL_WIDTH: f32 = 1.0; // physical pixels
 
 var<private> corners: array<vec2<f32>, 6> = array<vec2<f32>, 6>(
     vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0),
@@ -57,10 +61,26 @@ fn vs_main(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
 // Two differences: r is in CSS corner order with y down, and each radius is limited to half
 // the shorter side, past which the formula is no distance.
 fn sd_rounded_box(p: vec2<f32>, b: vec2<f32>, r: vec4<f32>) -> f32 {
-    let side = select(r.xw, r.yz, p.x > 0.0); // (top, bottom) of the left or the right side
-    let radius = min(select(side.x, side.y, p.y > 0.0), min(b.x, b.y));
+    let radius = corner_radius(p, b, r);
     let q = abs(p) - b + radius;
     return min(max(q.x, q.y), 0.0) + length(max(q, vec2<f32>(0.0))) - radius;
+}
+
+// Radius of the corner in p's quadrant.
+fn corner_radius(p: vec2<f32>, b: vec2<f32>, r: vec4<f32>) -> f32 {
+    let side = select(r.xw, r.yz, p.x > 0.0); // (top, bottom) of the left or the right side
+    return min(select(side.x, side.y, p.y > 0.0), min(b.x, b.y));
+}
+
+// Unit outward normal of the same box: the gradient of sd_rounded_box. Around a corner it is
+// the direction from the corner's centre, elsewhere the axis of the nearest side.
+fn rounded_box_normal(p: vec2<f32>, b: vec2<f32>, r: vec4<f32>) -> vec2<f32> {
+    let q = abs(p) - b + corner_radius(p, b, r);
+    let facing = select(vec2<f32>(-1.0), vec2<f32>(1.0), p > vec2<f32>(0.0));
+    if (min(q.x, q.y) > 0.0) {
+        return normalize(q) * facing;
+    }
+    return select(vec2<f32>(0.0, facing.y), vec2<f32>(facing.x, 0.0), q.x > q.y);
 }
 
 fn rect_distance(pixel: vec2<f32>, rect: vec4<f32>, radii: vec4<f32>) -> f32 {
@@ -92,5 +112,19 @@ fn fs_main(in: Vertex_Output) -> @location(0) vec4<f32> {
     // Border "over" fill, with the fill also under a translucent border:
     //   ring * (border + fill * (1 - border.a)) + inner * fill
     // Weighting by area keeps the fill from bleeding through the antialiased outer edge.
-    return quad.border_color * ring + quad.fill * (outer - quad.border_color.a * ring);
+    let face = quad.border_color * ring + quad.fill * (outer - quad.border_color.a * ring);
+
+    if (max(quad.top_highlight.a, quad.bottom_shade.a) <= 0.0) {
+        return face;
+    }
+    let rim = outer - min(coverage(d + BEVEL_WIDTH), clip);
+    if (rim <= 0.0) {
+        return face;
+    }
+    let half_size = quad.rect.zw * 0.5;
+    let n = rounded_box_normal(in.pixel - quad.rect.xy - half_size, half_size, quad.radii);
+    let bevel = quad.top_highlight * max(-n.y, 0.0) + quad.bottom_shade * max(n.y, 0.0);
+    // Bevel "over" face. The rim lies inside outer, so it hides rim / outer of what the face
+    // covers in this pixel; outer >= rim > 0.
+    return bevel * rim + face * (1.0 - bevel.a * rim / outer);
 }

@@ -5,7 +5,8 @@ package term
 // user keeps them. With no CLI/TUI running in
 // any of them, Term quits at once and kills them. Otherwise the quit dialog
 // asks, per running program, "keep running" (it becomes a background session)
-// or "kill". Background sessions are never touched. A viewer that dies
+// or "kill". Background sessions are never touched, except the one a person asks
+// to kill (app_request_kill_session), in the same dialog. A viewer that dies
 // (crash, SIGTERM) kills nothing: its sessions stay in the core.
 
 import "core:time"
@@ -22,8 +23,8 @@ Quit_Phase :: enum u8 { Idle, Waiting, Asking }
 
 // End_Kind: what the flow ends. Quit: every shown session, then Term.
 // Close_Tabs / Close_Pane: the sessions of those tabs (by stable tab id) or
-// of that pane, then the tabs or pane.
-End_Kind :: enum u8 { Quit, Close_Tabs, Close_Pane }
+// of that pane, then the tabs or pane. Kill_Session: one background session.
+End_Kind :: enum u8 { Quit, Close_Tabs, Close_Pane, Kill_Session }
 APP_CLOSE_MAX_TABS :: 64
 
 Quit_Candidate :: struct {
@@ -42,7 +43,9 @@ App_Quit_State :: struct {
 	kind:       End_Kind,
 	tab_ids:    [APP_CLOSE_MAX_TABS]u32,
 	tab_n:      int,
+	group_id:   u32, // Close_Tabs: the group those tabs are, removed with them (0 = none)
 	pane_id:    u32,
+	session_id: u32, // Kill_Session
 }
 
 app_request_quit_flow :: proc(app: ^Term_App) {
@@ -114,8 +117,13 @@ app_quit_cancel :: proc(app: ^Term_App) {
 // app_quit_finish ends the scope's sessions except the kept ones, then quits
 // (or closes the tabs / pane).
 app_quit_finish :: proc(app: ^Term_App) {
-	if app.quit.kind != .Quit {
+	switch app.quit.kind {
+	case .Quit:
+	case .Close_Tabs, .Close_Pane:
 		app_close_finish(app)
+		return
+	case .Kill_Session:
+		app_kill_session_finish(app)
 		return
 	}
 	for &p in app.mux.panes {

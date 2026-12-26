@@ -111,8 +111,7 @@ test_chrome_view_scene_verified_across_all_ui_states :: proc(t: ^testing.T) {
 	// 4. Command Center
 	cc: Command_Center_State
 	command_center_init(&cc)
-	cc_src := Command_Center_Sources{tabs = &tabs}
-	command_center_open(&cc, .Commands, cc_src)
+	command_center_open(&cc)
 	_ = command_center_update(&cc, 1.0)
 	_ = chrome_view_build_draw_list(cv, &layout, &tabs, &mux, &cc, nil, nil, 0.0)
 	rep = ui.ui_verify_scene(&cv.scene)
@@ -124,7 +123,7 @@ test_chrome_view_scene_verified_across_all_ui_states :: proc(t: ^testing.T) {
 	_ = quit_dialog_update(&quit.dialog, 1.0)
 	quit.candidates[0] = {id = 1, keep = true}
 	quit.count = 1
-	_ = chrome_view_build_draw_list(cv, &layout, &tabs, &mux, nil, nil, nil, 0.0, nil, nil, 0, 0, nil, nil, &quit)
+	_ = chrome_view_build_draw_list(cv, &layout, &tabs, &mux, nil, nil, nil, 0.0, nil, nil, 0, 0, nil, &quit)
 	rep = ui.ui_verify_scene(&cv.scene)
 	testing.expectf(t, rep.ok, "Quit Dialog verify failed: %s", string(rep.first_error[:rep.first_error_len]))
 
@@ -133,7 +132,7 @@ test_chrome_view_scene_verified_across_all_ui_states :: proc(t: ^testing.T) {
 	modal_anim_open(&takeover.anim)
 	_ = modal_anim_update(&takeover.anim, 1.0)
 	takeover.owner_len = copy(takeover.owner_buf[:], "agent:build")
-	_ = chrome_view_build_draw_list(cv, &layout, &tabs, &mux, nil, nil, nil, 0.0, nil, nil, 0, 0, nil, nil, nil, &takeover)
+	_ = chrome_view_build_draw_list(cv, &layout, &tabs, &mux, nil, nil, nil, 0.0, nil, nil, 0, 0, nil, nil, &takeover)
 	rep = ui.ui_verify_scene(&cv.scene)
 	testing.expectf(t, rep.ok, "Takeover Dialog verify failed: %s", string(rep.first_error[:rep.first_error_len]))
 

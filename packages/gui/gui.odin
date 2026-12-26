@@ -75,19 +75,24 @@ Image_Ref :: struct {
 }
 
 Visual :: struct {
-	bg:           Color,
-	border_color: Color,
-	border_width: f32,
-	radius:       f32,
-	text_color:   Color,
-	font_size:    f32,
-	cursor:       Cursor,
-	flags:        Node_Flags,
-	font_weight:  Font_Weight,
-	opacity:      Maybe(f32), // nil = 1; clamped to [0, 1] and multiplied down the tree
-	shadow:       Shadow,
-	image:        Image_Ref,
-	custom:       u64, // host-defined content drawn in the node's rect; 0 = none
+	bg:            Color,
+	// A bevel on the inside of the edge, like CSS "inset 0 1px 0" and
+	// "inset 0 -1px 0"; 0 = none. It is part of the box, so the node's own
+	// image and border are drawn over it.
+	top_highlight: Color,
+	bottom_shade:  Color,
+	border_color:  Color,
+	border_width:  f32,
+	radius:        f32,
+	text_color:    Color,
+	font_size:     f32,
+	cursor:        Cursor,
+	flags:         Node_Flags,
+	font_weight:   Font_Weight,
+	opacity:       Maybe(f32), // nil = 1; clamped to [0, 1] and multiplied down the tree
+	shadow:        Shadow,
+	image:         Image_Ref,
+	custom:        u64, // host-defined content drawn in the node's rect; 0 = none
 }
 
 // Text_Measure_Proc returns the size of one line of text.
@@ -235,21 +240,23 @@ Cmd_Kind :: enum u8 {
 
 // Cmd is one drawing command in absolute pixels. Text commands carry the
 // text as a slice into the frame's text buffer. opacity is the node's own
-// times its ancestors' and still has to be applied to color; it is 1 on clip
-// commands, which draw nothing.
+// times its ancestors' and still has to be applied to color, top_highlight and
+// bottom_shade; it is 1 on clip commands, which draw nothing.
 Cmd :: struct {
-	kind:         Cmd_Kind,
-	font_weight:  Font_Weight,
-	color:        Color,
-	rect:         Layout_Rect,
-	radius:       f32, // Clip_Push: corner radius of the clip
-	border_width: f32,
-	font_size:    f32,
-	opacity:      f32,
-	text:         string,
-	shadow:       Shadow,
-	image:        Image_Ref,
-	custom:       u64,
+	kind:          Cmd_Kind,
+	font_weight:   Font_Weight,
+	color:         Color,
+	top_highlight: Color, // Rect only, like bottom_shade; see Visual
+	bottom_shade:  Color,
+	rect:          Layout_Rect,
+	radius:        f32, // Clip_Push: corner radius of the clip
+	border_width:  f32,
+	font_size:     f32,
+	opacity:       f32,
+	text:          string,
+	shadow:        Shadow,
+	image:         Image_Ref,
+	custom:        u64,
 }
 
 // One node emits at most Shadow, Rect, Image, Border, Custom, Text, Clip_Push
@@ -1253,7 +1260,18 @@ emit_commands :: proc(ui: ^Ui, f: ^Frame) {
 		if casts_shadow(&v.shadow, r) {
 			push_cmd(f, {kind = .Shadow, color = v.shadow.color, rect = r, radius = v.radius, opacity = o, shadow = v.shadow})
 		}
-		if u32(v.bg) & 0xFF != 0 do push_cmd(f, {kind = .Rect, color = v.bg, rect = r, radius = v.radius, opacity = o})
+		// A box may be only a bevel, e.g. one laid over a picture.
+		if u32(v.bg | v.top_highlight | v.bottom_shade) & 0xFF != 0 {
+			push_cmd(f, {
+				kind          = .Rect,
+				color         = v.bg,
+				top_highlight = v.top_highlight,
+				bottom_shade  = v.bottom_shade,
+				rect          = r,
+				radius        = v.radius,
+				opacity       = o,
+			})
+		}
 		if v.image.key != 0 do push_cmd(f, {kind = .Image, rect = r, radius = v.radius, opacity = o, image = v.image})
 		if v.border_width > 0 && u32(v.border_color) & 0xFF != 0 {
 			push_cmd(f, {kind = .Border, color = v.border_color, rect = r, radius = v.radius, border_width = v.border_width, opacity = o})

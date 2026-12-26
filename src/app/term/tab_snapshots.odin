@@ -19,6 +19,14 @@ Drawn_Tab :: struct {
 	layer_version: u32, // a new texture (resize) no longer holds the tab
 }
 
+// composer_view_capture_drawn runs after the terminal layer l was drawn. When asked to by
+// cv.capture_drawn it copies the tab l now holds, which is still the active one.
+composer_view_capture_drawn :: proc(cv: ^Composer_View, enc: contract.Gpu_CommandEncoder, l: ^composer.Composer_Layer) -> (captured: bool) {
+	if cv == nil || l == nil || !cv.capture_drawn do return false
+	cv.capture_drawn = false
+	return snapshot.snapshot_capture(&cv.snapshots, enc, snapshot.Snapshot_Key(cv.drawn_tab.tab_id), l, cv.drawn_tab.rect)
+}
+
 // composer_view_snapshot_tabs runs before the terminal layer l is drawn for the active
 // tab, in the encoder that will draw it. rect is the part of l the active tab will fill.
 composer_view_snapshot_tabs :: proc(

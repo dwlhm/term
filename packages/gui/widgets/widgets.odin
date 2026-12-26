@@ -324,7 +324,7 @@ scroll_area_end :: proc(
 			cursor = .Pointer,
 			flags  = {.Hit},
 		}
-		tn := gui.node_open(ui, "scroll_thumb", thumb_style, thumb_vis, loc = loc)
+		tn := gui.node_open(ui, "scroll_thumb", thumb_style, thumb_vis, key = 1, loc = loc)
 		tr := gui.response(ui, tn)
 		st := gui.state(ui, sa.view_node, Scroll_Area_State)
 		if st != nil {

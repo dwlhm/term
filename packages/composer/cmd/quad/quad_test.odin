@@ -135,13 +135,15 @@ _free_pipeline :: proc(p: ^Quad_Pipeline) {
 @(private = "file")
 _sample :: proc() -> Quad_Instance {
 	return {
-		rect         = {10, 20, 100, 50},
-		radii        = {1, 2, 3, 4},
-		fill         = prim.color_premul_from_rgba8(200, 100, 50, 128),
-		border_color = prim.color_premul_from_rgba8(255, 255, 255, 255),
-		clip         = {rect = {0, 0, 60, 60}, radius = 8},
-		border_width = 2,
-		screen_size  = {800, 600},
+		rect          = {10, 20, 100, 50},
+		radii         = {1, 2, 3, 4},
+		fill          = prim.color_premul_from_rgba8(200, 100, 50, 128),
+		border_color  = prim.color_premul_from_rgba8(255, 255, 255, 255),
+		clip          = {rect = {0, 0, 60, 60}, radius = 8},
+		border_width  = 2,
+		screen_size   = {800, 600},
+		top_highlight = prim.color_premul_from_rgba8(255, 255, 255, 26),
+		bottom_shade  = prim.color_premul_from_rgba8(0, 0, 0, 89),
 	}
 }
 
@@ -152,20 +154,22 @@ _sample :: proc() -> Quad_Instance {
 @(test)
 test_instance_matches_wgsl_layout :: proc(t: ^testing.T) {
 	// The storage array's stride is the struct size rounded up to vec4's 16 bytes.
-	testing.expect_value(t, size_of(Quad_Instance), 96)
+	testing.expect_value(t, size_of(Quad_Instance), 128)
 	testing.expect_value(t, align_of(Quad_Instance), 16)
 
 	// As floats, in the member order of quad.wgsl.
 	q := Quad_Instance {
-		rect         = {0, 1, 2, 3},
-		radii        = {4, 5, 6, 7},
-		fill         = {8, 9, 10, 11},
-		border_color = {12, 13, 14, 15},
-		clip         = {rect = {16, 17, 18, 19}, radius = 20},
-		border_width = 21,
-		screen_size  = {22, 23},
+		rect          = {0, 1, 2, 3},
+		radii         = {4, 5, 6, 7},
+		fill          = {8, 9, 10, 11},
+		border_color  = {12, 13, 14, 15},
+		clip          = {rect = {16, 17, 18, 19}, radius = 20},
+		border_width  = 21,
+		screen_size   = {22, 23},
+		top_highlight = {24, 25, 26, 27},
+		bottom_shade  = {28, 29, 30, 31},
 	}
-	for v, i in transmute([24]f32)q do testing.expect_value(t, v, f32(i))
+	for v, i in transmute([32]f32)q do testing.expect_value(t, v, f32(i))
 }
 
 @(test)
@@ -336,9 +340,17 @@ test_push_rejects_invalid_quads :: proc(t: ^testing.T) {
 		{"border width NaN", 21, nan},
 		{"screen width zero", 22, 0},
 		{"screen height NaN", 23, nan},
+		{"top highlight not premultiplied", 24, 0.9},
+		{"top highlight negative", 25, -0.1},
+		{"top highlight alpha above 1", 27, 1.5},
+		{"top highlight alpha NaN", 27, nan},
+		{"bottom shade not premultiplied", 28, 0.9},
+		{"bottom shade NaN", 30, nan},
+		{"bottom shade alpha negative", 31, -0.1},
+		{"bottom shade alpha infinite", 31, inf},
 	}
 	for c in cases {
-		floats := transmute([24]f32)_sample()
+		floats := transmute([32]f32)_sample()
 		floats[c.index] = c.value
 		err := quad_push(p, transmute(Quad_Instance)floats)
 		testing.expectf(t, err == .Invalid_Args, "%s: got %v", c.name, err)

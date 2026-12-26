@@ -35,6 +35,7 @@ Composer_View :: struct {
 	app_pixels: [composer.COMPOSER_APP_LAYERS]App_Pixel_Slot,
 	snapshots: snapshot.Snapshot_Store, // keyed by Tab_Entry.id
 	drawn_tab: Drawn_Tab,
+	capture_drawn: bool, // the next drawing of the terminal layer also takes the active tab's picture
 }
 
 @(private)

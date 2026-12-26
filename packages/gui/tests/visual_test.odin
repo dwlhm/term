@@ -88,6 +88,37 @@ a_node_emits_every_kind_in_paint_order :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_bevel_goes_to_the_rect_command :: proc(t: ^testing.T) {
+	ui: gui.Ui
+	visual_ui(&ui)
+	defer gui.destroy(&ui)
+	light, shade := gui.Color(0xFFFFFF1A), gui.Color(0x00000059)
+	flat := gui.Visual{bg = RED, border_color = BLACK, border_width = 1, image = {key = 1}, opacity = 0.5}
+	bevelled := flat
+	bevelled.top_highlight, bevelled.bottom_shade = light, shade
+
+	one_frame(&ui, flat)
+	one_frame(&ui, bevelled)
+	testing.expect_value(t, ui.damage, gui.Layout_Rect{100, 100, 50, 40}) // a new bevel repaints its node
+	expect_kinds(t, &ui, {.Rect, .Image, .Border})
+	for c in gui.commands(&ui) {
+		testing.expect_value(t, c.top_highlight, light if c.kind == .Rect else 0)
+		testing.expect_value(t, c.bottom_shade, shade if c.kind == .Rect else 0)
+		testing.expect_value(t, c.opacity, 0.5)
+	}
+	one_frame(&ui, bevelled)
+	testing.expect(t, !ui.has_damage, "an unchanged bevel has no damage")
+
+	// Either side alone is a box too; without alpha there is none.
+	one_frame(&ui, {top_highlight = light})
+	expect_kinds(t, &ui, {.Rect})
+	one_frame(&ui, {bottom_shade = shade})
+	expect_kinds(t, &ui, {.Rect})
+	one_frame(&ui, {top_highlight = 0xFFFFFF00, bottom_shade = 0x11223300})
+	expect_kinds(t, &ui, {})
+}
+
+@(test)
 empty_visuals_emit_nothing :: proc(t: ^testing.T) {
 	ui: gui.Ui
 	visual_ui(&ui)

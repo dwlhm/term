@@ -1,0 +1,385 @@
+package term
+
+// The Overview: groups, tabs, popups and background sessions as cards over the whole window,
+// except the top bar: that one keeps showing, and working for, the tab that is open.
+//
+// Every level is the same thing, a list of targets that become cards (overview_cards.odin)
+// for gui_widgets.overview. A stack of places is the breadcrumb: drilling in pushes a place,
+// Esc pops it.
+//
+// One frame goes: app_overview_sync brings the cards up to date, overview_build shows them
+// and keeps what the person did as a pending action, app_overview_run carries it out
+// before the next frame. Nothing changes tabs while a frame is being built.
+
+import "core:mem"
+import "core:os"
+import "core:strings"
+import "../../../packages/gui"
+import gui_widgets "../../../packages/gui/widgets"
+import pipeline "../../../packages/composer/pipeline"
+import scheduler "../../../packages/composer/scheduler"
+import mux_feat "../../features/multiplexer"
+import rt "../../features/session_runtime"
+import sess_feat "../../features/session"
+import snapshot "../../core/render/snapshot"
+import tabs_feat "../../features/tabs"
+
+// The deepest way in: Groups, Tabs, all Tabs (Search All Groups), Popups.
+OVERVIEW_MAX_DEPTH :: 4
+
+// The shortcuts that work while the Overview is open.
+OVERVIEW_SHORTCUTS :: bit_set[Action_Id]{
+	.Tab_Overview_Toggle, .Tab_List_Toggle, .Sessions_Toggle, .Command_Center_Toggle,
+	.Tab_New, .Toggle_Fullscreen, .App_Quit,
+}
+
+@(private = "file")
+FILTER_RESERVE :: 256
+@(private = "file")
+ARENA_BLOCK :: 64 * mem.Kilobyte
+
+Overview_Level :: enum u8 {
+	Groups, // groups, the tabs in none, and the background sessions as one card
+	Tabs, // of one group, or every tab
+	Popups, // of one tab
+	Background,
+	Waiting, // tabs that failed, need a person, or have something unread
+}
+
+Overview_Place :: struct {
+	level:    Overview_Level,
+	group_id: u32, // Tabs: 0 = every tab
+	tab_id:   u32, // Popups
+	card_id:  u64, // selected when this place was left
+}
+
+Overview_Target_Kind :: enum u8 { None, Group, Tab, Popup, Session, Background, New_Tab }
+
+// Overview_Target is what a card stands for, by stable ids: it may be gone when used.
+Overview_Target :: struct {
+	kind:       Overview_Target_Kind,
+	group_id:   u32,
+	tab_id:     u32,
+	pane_id:    u32, // Popup: the root pane of its session
+	surface_id: u16,
+	session_id: u32,
+	peer:       sess_feat.Registry_Text, // Session: "" = this machine
+}
+
+Overview_Action_Kind :: enum u8 { None, Activate, Close, Show_Popups, Breadcrumb, Escape, Search_All }
+
+Overview_Action :: struct {
+	kind:   Overview_Action_Kind,
+	target: Overview_Target, // Activate, Close, Show_Popups
+	crumb:  int, // Breadcrumb
+}
+
+// Overview_State must not move after init: props points into it.
+Overview_State :: struct {
+	stack:    [OVERVIEW_MAX_DEPTH]Overview_Place,
+	depth:    int, // 0 = closed
+	covered:  bool, // a Term dialog is open; it is drawn below the gui, so the cards make way
+	stale:    bool, // the cards do not match the place or the filter yet
+	filter:   [dynamic]u8,
+	selected: int,
+	targets:  [dynamic]Overview_Target,
+	cards:    [dynamic]gui_widgets.Overview_Card, // targets[i] is cards[i]'s
+	crumbs:   [OVERVIEW_MAX_DEPTH]gui_widgets.Overview_Crumb,
+	hints:    [2]gui_widgets.Overview_Hint,
+	props:    gui_widgets.Overview_Props,
+	pending:  Overview_Action,
+	content:  u64, // hash of what the last sync made
+	texts:    mem.Dynamic_Arena, // every string of the cards and props
+	home:     string,
+}
+
+overview_init :: proc(o: ^Overview_State, allocator := context.allocator) {
+	if o == nil do return
+	o^ = {}
+	o.filter = make([dynamic]u8, 0, FILTER_RESERVE, allocator)
+	o.targets = make([dynamic]Overview_Target, allocator)
+	o.cards = make([dynamic]gui_widgets.Overview_Card, allocator)
+	// A larger text gets memory of its own until the next sync.
+	mem.dynamic_arena_init(&o.texts, allocator, allocator, ARENA_BLOCK, ARENA_BLOCK)
+	o.home = os.get_env(rt.HOME_ENV, allocator)
+	o.props = {
+		filter   = &o.filter,
+		selected = &o.selected,
+		theme    = overview_theme(),
+	}
+}
+
+overview_destroy :: proc(o: ^Overview_State) {
+	if o == nil do return
+	allocator := o.filter.allocator
+	delete(o.filter)
+	delete(o.targets)
+	delete(o.cards)
+	if o.texts.block_allocator.procedure != nil do mem.dynamic_arena_destroy(&o.texts)
+	delete(o.home, allocator)
+	o^ = {}
+}
+
+overview_is_open :: proc(o: ^Overview_State) -> bool {
+	return o != nil && o.depth > 0
+}
+
+// overview_is_shown: open, and no Term dialog in front of it.
+overview_is_shown :: proc(o: ^Overview_State) -> bool {
+	return overview_is_open(o) && !o.covered
+}
+
+// overview_has_work: something waits for app_overview_run or app_overview_sync.
+overview_has_work :: proc(o: ^Overview_State) -> bool {
+	return overview_is_open(o) && (o.stale || o.pending.kind != .None)
+}
+
+overview_place :: proc(o: ^Overview_State) -> ^Overview_Place {
+	return &o.stack[o.depth - 1] if overview_is_open(o) else nil
+}
+
+overview_close :: proc(o: ^Overview_State) {
+	if !overview_is_open(o) do return
+	o.depth = 0
+	o.pending = {}
+	_forget_cards(o)
+	clear(&o.filter)
+}
+
+// _forget_cards makes the next sync select by the place's card_id.
+@(private = "file")
+_forget_cards :: proc(o: ^Overview_State) {
+	clear(&o.targets)
+	clear(&o.cards)
+	o.props.cards = nil
+	o.selected = 0
+	o.stale = true
+}
+
+@(private = "file")
+_push :: proc(o: ^Overview_State, place: Overview_Place, keep_filter := false) {
+	if o.depth >= len(o.stack) do return
+	if o.selected >= 0 && o.selected < len(o.cards) do overview_place(o).card_id = o.cards[o.selected].id
+	o.stack[o.depth] = place
+	o.depth += 1
+	if !keep_filter do clear(&o.filter)
+	_forget_cards(o)
+}
+
+// _pop_to leaves the places above depth; 0 closes.
+@(private = "file")
+_pop_to :: proc(o: ^Overview_State, depth: int) {
+	if depth <= 0 {
+		overview_close(o)
+		return
+	}
+	o.depth = min(depth, o.depth)
+	clear(&o.filter)
+	_forget_cards(o)
+}
+
+// ----------------------------------------------------------------------------
+// The frame
+// ----------------------------------------------------------------------------
+
+// overview_first_crumb is the place the first breadcrumb names. The Group List has no name
+// of its own, and a root needs no breadcrumb.
+overview_first_crumb :: proc(o: ^Overview_State) -> int {
+	return 1 if o.stack[0].level == .Groups else 0
+}
+
+// overview_build shows the cards of the last sync and keeps what was done with them.
+overview_build :: proc(ui: ^gui.Ui, o: ^Overview_State) {
+	res := gui_widgets.overview(ui, o.props)
+	if res.filter_changed do o.stale = true
+
+	action: Overview_Action
+	switch {
+	case res.closed:                  action = {kind = .Close, target = _target_of(o, res.closed_id)}
+	case res.sub_clicked:             action = {kind = .Show_Popups, target = _target_of(o, res.sub_id)}
+	case res.activated:               action = {kind = .Activate, target = _target_of(o, res.activated_id)}
+	case res.breadcrumb_clicked >= 0: action = {kind = .Breadcrumb, crumb = res.breadcrumb_clicked}
+	case res.empty_primary_clicked:   action.kind = .Search_All
+	case res.esc_pressed:             action.kind = .Escape
+	}
+	if o.pending.kind == .None do o.pending = action
+}
+
+@(private = "file")
+_target_of :: proc(o: ^Overview_State, card_id: u64) -> Overview_Target {
+	for card, i in o.cards do if card.id == card_id do return o.targets[i]
+	return {}
+}
+
+// app_overview_sync brings the cards up to date with the app. It runs before every gui frame
+// and asks for one only when something on the cards changed.
+app_overview_sync :: proc(app: ^Term_App) {
+	o := &app.overview
+	o.covered = app.quit.dialog.anim.visible || app.takeover.anim.visible
+	if !overview_is_open(o) do return
+
+	// The arena keeps its memory, so a sync that changes nothing allocates nothing.
+	mem.dynamic_arena_reset(&o.texts)
+	context.temp_allocator = mem.dynamic_arena_allocator(&o.texts)
+
+	for !_place_exists(app, overview_place(o)) {
+		_pop_to(o, o.depth - 1)
+		if !overview_is_open(o) do return
+	}
+
+	wanted := overview_place(o).card_id
+	if o.selected >= 0 && o.selected < len(o.cards) do wanted = o.cards[o.selected].id
+	overview_cards_make(app)
+	for card, i in o.cards do if card.id == wanted do o.selected = i
+	o.selected = clamp(o.selected, 0, max(len(o.cards) - 1, 0))
+
+	content := overview_content_hash(o)
+	if o.stale || content != o.content do gui.invalidate(&app.gui.ui)
+	o.content = content
+	o.stale = false
+}
+
+// _place_exists is false for a place whose group or tab is gone, or that ran empty.
+@(private = "file")
+_place_exists :: proc(app: ^Term_App, place: ^Overview_Place) -> bool {
+	switch place.level {
+	case .Groups, .Waiting:
+		return true
+	case .Tabs:
+		return place.group_id == 0 || tabs_feat.tabs_manager_find_group(&app.tabs_mgr, place.group_id) != nil
+	case .Popups:
+		idx := tabs_feat.tabs_manager_tab_index(&app.tabs_mgr, place.tab_id)
+		return idx >= 0 && overview_popups(app, &app.tabs_mgr.entries[idx], nil) > 0
+	case .Background:
+		// Opened by its shortcut it says that there are none.
+		return app.overview.depth == 1 || sess_feat.session_registry_count(&app.session_reg) > 0
+	}
+	return false
+}
+
+// ----------------------------------------------------------------------------
+// Opening and acting
+// ----------------------------------------------------------------------------
+
+// app_overview_toggle opens the Overview at root, or closes it when root is what is open.
+app_overview_toggle :: proc(app: ^Term_App, root: Overview_Place) {
+	o := &app.overview
+	if overview_is_open(o) && o.stack[0].level == root.level {
+		overview_close(o)
+		return
+	}
+	if app.cmd_center.visible do command_center_close(&app.cmd_center)
+	if app.search.active do app_search_close(app)
+	overview_close(o)
+	o.stack[0] = root
+	o.depth = 1
+	_forget_cards(o)
+	if root.level == .Background do _ = sess_feat.session_registry_clear_attention(&app.session_reg)
+
+	// The active tab's own picture is from when it was last left, or none. It is taken from
+	// the terminal layer in the coming frame; until then the card shows no picture.
+	if _, active := tabs_feat.tabs_manager_get_active(&app.tabs_mgr); active != nil {
+		snapshot.snapshot_drop(&app.composer.snapshots, snapshot.Snapshot_Key(active.id))
+	}
+	app.composer.capture_drawn = true
+	pipeline.composer_pipeline_mark_dirty(&app.composer.pipe, TERMINAL_LAYER_ID)
+	scheduler.scheduler_mark_damage(&app.composer.sched, TERMINAL_LAYER_ID)
+}
+
+// app_overview_home is the list the identity pill opens: the groups, or the tabs of a window
+// without any.
+app_overview_home :: proc(app: ^Term_App) -> Overview_Place {
+	return {level = .Groups if len(app.tabs_mgr.groups) > 0 else .Tabs}
+}
+
+// app_overview_run carries out what was done in the last frame.
+app_overview_run :: proc(app: ^Term_App) -> (ran: bool) {
+	o := &app.overview
+	action := o.pending
+	o.pending = {}
+	if !overview_is_open(o) do return false
+
+	switch action.kind {
+	case .None:
+		return false
+	case .Activate:
+		_activate(app, &action.target)
+	case .Close:
+		_close_target(app, &action.target)
+	case .Show_Popups:
+		_push(o, {level = .Popups, tab_id = action.target.tab_id})
+	case .Breadcrumb:
+		// The last one names the open place: like Esc without a filter, it goes up.
+		place := overview_first_crumb(o) + action.crumb
+		_pop_to(o, min(place + 1, o.depth - 1))
+	case .Escape:
+		if len(o.filter) > 0 {
+			clear(&o.filter)
+			o.stale = true
+		} else {
+			_pop_to(o, o.depth - 1)
+		}
+	case .Search_All:
+		_push(o, {level = .Tabs}, keep_filter = true)
+	}
+	return true
+}
+
+@(private = "file")
+_activate :: proc(app: ^Term_App, target: ^Overview_Target) {
+	o := &app.overview
+	switch target.kind {
+	case .None:
+	case .Group:
+		_push(o, {level = .Tabs, group_id = target.group_id})
+	case .Background:
+		_push(o, {level = .Background})
+		_ = sess_feat.session_registry_clear_attention(&app.session_reg)
+	case .Tab:
+		idx := tabs_feat.tabs_manager_tab_index(&app.tabs_mgr, target.tab_id)
+		if idx < 0 do return
+		overview_close(o)
+		app_select_tab(app, idx)
+	case .Popup:
+		if app_focus_popup(app, target.pane_id, target.surface_id) do overview_close(o)
+	case .Session:
+		if app_attach_background_session(app, target.session_id, sess_feat.registry_text(&target.peer)) do overview_close(o)
+	case .New_Tab:
+		app_overview_new_tab(app)
+	}
+}
+
+@(private = "file")
+_close_target :: proc(app: ^Term_App, target: ^Overview_Target) {
+	switch target.kind {
+	case .None, .Background, .New_Tab: // their cards have no close button
+	case .Group:
+		app_request_close_group(app, target.group_id)
+	case .Tab:
+		app_request_close_tabs(app, tabs_feat.tabs_manager_tab_index(&app.tabs_mgr, target.tab_id))
+	case .Popup:
+		if p := mux_feat.multiplexer_get_pane(&app.mux, target.pane_id); p != nil && p.session != nil {
+			sess_feat.session_close_pane(p.session, target.surface_id)
+		}
+	case .Session:
+		if target.peer.len == 0 do app_request_kill_session(app, target.session_id)
+	}
+}
+
+// app_overview_new_tab opens a tab, in the group whose Tab List is open, and shows it.
+app_overview_new_tab :: proc(app: ^Term_App) {
+	group_id: u32
+	if place := overview_place(&app.overview); place != nil && place.level == .Tabs do group_id = place.group_id
+	count := len(app.tabs_mgr.entries)
+	app_execute_action(app, .Tab_New)
+	if len(app.tabs_mgr.entries) == count do return // no session came; the cards stay
+	overview_close(&app.overview)
+	if _, tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr); tab != nil && group_id != 0 {
+		_ = tabs_feat.tabs_manager_assign_tab_group(&app.tabs_mgr, tab.id, group_id, true)
+	}
+}
+
+// overview_query is the filter as command_center_score wants it, in temp memory.
+overview_query :: proc(o: ^Overview_State) -> string {
+	return strings.to_lower(strings.trim_space(string(o.filter[:])), context.temp_allocator)
+}

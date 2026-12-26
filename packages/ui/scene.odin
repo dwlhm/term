@@ -27,7 +27,6 @@ Ui_Target_Kind :: enum u8 {
 	Identity_Title,
 	Identity_Group,
 	Modal_Backdrop,
-	Modal_Chip,
 	Modal_Search,
 	Modal_Row,
 	Modal_Button,

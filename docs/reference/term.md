@@ -55,12 +55,12 @@ term --peer box 3 split --session 4       # beside it, another of box's
 - A peer's tab is titled `box: …` (a title you set stays as you set it).
 - Once a session of a peer is shown, the window keeps its link to that peer
   while the link lasts, also after its last tab closes: the peer's other
-  sessions are in the Sessions list (⌥⌘A, "peer box"),
+  sessions are in Background Sessions (⌥⌘A, "peer box"),
   where they can be opened but not killed. The window never looks for peers
   by itself.
 - When the link ends (detach, SSH drops), the pane stays, its tab reads
   `box (lost): …`, a banner on the pane says so, and `term view ls` marks it
-  lost (`"lost": true`); the peer leaves the Sessions list. It comes back by itself
+  lost (`"lost": true`); the peer leaves Background Sessions. It comes back by itself
   when the link returns. What is typed into a lost pane is dropped, and its
   tab cannot be moved to a new window until then.
 - No link to that peer: exit 2, as in `termctl`; exit 1 ("no link to peer")

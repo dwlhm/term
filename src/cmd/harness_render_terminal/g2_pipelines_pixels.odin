@@ -142,6 +142,21 @@ _run_g2_pipelines_pixels :: proc(h: ^Harness_State) -> bool {
 		fmt.println("[FAIL] G2 pipelines: quad_push failed")
 		return false
 	}
+	//    Bevel region (x: 160..256, y: 64..128): a grey round box, half white on top and half
+	//    black at the bottom, and the same bevel on a square box without a fill.
+	bevel_boxes := [?]g2_quad.Quad_Instance{
+		{rect = {160, 72, 40, 40}, radii = {10, 10, 10, 10}, fill = {0.5, 0.5, 0.5, 1}},
+		{rect = {208, 72, 40, 40}},
+	}
+	for &q in bevel_boxes {
+		q.top_highlight = {0.5, 0.5, 0.5, 0.5}
+		q.bottom_shade = {0, 0, 0, 0.5}
+		q.screen_size = screen
+		if g2_quad.quad_push(&quad_p, q) != .None {
+			fmt.println("[FAIL] G2 pipelines: bevel quad_push failed")
+			return false
+		}
+	}
 
 	// 3. Image region (x: 192..256, y: 0..64):
 	//    Green 8x8 texture drawn at {200, 12, 40, 40}, radius 12, opacity 0.5, clipped to x <= 230.
@@ -189,7 +204,7 @@ _run_g2_pipelines_pixels :: proc(h: ^Harness_State) -> bool {
 		return false
 	}
 	g2_shadow.shadow_draw(&shadow_p, pass, 0, 2)
-	if !g2_quad.quad_draw(&quad_p, pass, 0, 1) do fmt.println("[FAIL] G2 pipelines: quad_draw false")
+	if !g2_quad.quad_draw(&quad_p, pass, 0, 1 + len(bevel_boxes)) do fmt.println("[FAIL] G2 pipelines: quad_draw false")
 	if !g2_image.image_draw(&image_p, pass, 0, 1) do fmt.println("[FAIL] G2 pipelines: image_draw false")
 	g2_sprite.sprite_draw(&sprite_p, pass, text_range)
 	contract.end_render_pass(pass)
@@ -237,6 +252,22 @@ _run_g2_pipelines_pixels :: proc(h: ^Harness_State) -> bool {
 	check_eq(&ok, "quad border", px_at(got, h.format, 150, 14), {0, 0, 255, 255}, 2)
 	check_eq(&ok, "quad fill", px_at(got, h.format, 152, 32), {255, 0, 0, 255}, 2)
 	check_eq(&ok, "quad clipped outside", px_at(got, h.format, 176, 32), {0, 0, 0, 0}, 0)
+
+	// Bevel checks: one pixel, full on the straight top and bottom, none on the sides.
+	check_eq(&ok, "bevel top edge", px_at(got, h.format, 180, 72), {191, 191, 191, 255})
+	check_eq(&ok, "bevel below the top edge", px_at(got, h.format, 180, 73), {128, 128, 128, 255})
+	check_eq(&ok, "bevel bottom edge", px_at(got, h.format, 180, 111), {64, 64, 64, 255})
+	check_eq(&ok, "bevel above the bottom edge", px_at(got, h.format, 180, 110), {128, 128, 128, 255})
+	check_eq(&ok, "bevel left side", px_at(got, h.format, 160, 92), {128, 128, 128, 255})
+	check_eq(&ok, "bevel right side", px_at(got, h.format, 199, 92), {128, 128, 128, 255})
+	// Pixel centre at 45 degrees, 6.5 * sqrt(2) = 9.192 from the corner's centre: d = -0.808, so
+	// rim = 0.692 and alpha = 0.5 * 0.692 * cos(45) = 0.245.
+	check_eq(&ok, "bevel top left corner", px_at(got, h.format, 163, 75), {159, 159, 159, 255})
+	check_eq(&ok, "bevel top right corner", px_at(got, h.format, 196, 75), {159, 159, 159, 255})
+	check_eq(&ok, "bevel bottom left corner", px_at(got, h.format, 163, 108), {96, 96, 96, 255})
+	check_eq(&ok, "bevel without fill, top", px_at(got, h.format, 228, 72), {128, 128, 128, 128})
+	check_eq(&ok, "bevel without fill, bottom", px_at(got, h.format, 228, 111), {0, 0, 0, 128})
+	check_eq(&ok, "bevel without fill, inside", px_at(got, h.format, 228, 92), {0, 0, 0, 0}, 0)
 
 	// Image checks: corner outside radius = 0, premul 0.5 green inside, outside clip = 0.
 	check_eq(&ok, "image rounded corner outside", px_at(got, h.format, 201, 13), {0, 0, 0, 0}, 0)

@@ -217,12 +217,14 @@ _order_put :: proc(order: []composer.Layer_Id, n: ^int, id: composer.Layer_Id) {
 
 // composer_view_build_layer_order is the single order builder for init, resize,
 // popup changes and per-frame app layers: TERMINAL, tiled app, CHROME, POPUP,
-// floating app (ascending z) and CURSOR.
+// floating app (ascending z) and CURSOR. chrome_on_top puts CHROME last: the Overview
+// covers the popups too.
 composer_view_build_layer_order :: proc(
 	cv: ^Composer_View,
 	mux: ^mux_feat.Multiplexer,
 	wants: []App_Layer_Want,
 	order: []composer.Layer_Id,
+	chrome_on_top := false,
 ) -> int {
 	if cv == nil do return 0
 	n := 0
@@ -230,7 +232,7 @@ composer_view_build_layer_order :: proc(
 	tiled: [MAX_APP_LAYER_WANTS]int
 	nt := _tiled_layer_indices(wants, tiled[:])
 	for i in 0 ..< nt do _order_put(order, &n, wants[tiled[i]].layer_id)
-	_order_put(order, &n, CHROME_LAYER_ID)
+	if !chrome_on_top do _order_put(order, &n, CHROME_LAYER_ID)
 	_order_put(order, &n, POPUP_LAYER_ID)
 	panes: [mux_feat.MAX_FLOATING_ORDER]^mux_feat.Pane_Entry
 	count := mux_feat.multiplexer_floating_pane_order(mux, panes[:])
@@ -244,6 +246,7 @@ composer_view_build_layer_order :: proc(
 		}
 	}
 	_order_put(order, &n, CURSOR_LAYER_ID)
+	if chrome_on_top do _order_put(order, &n, CHROME_LAYER_ID)
 	pipeline.composer_pipeline_set_layer_order(&cv.pipe, order[:min(n, len(order))])
 	return n
 }

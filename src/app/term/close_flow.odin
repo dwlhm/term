@@ -6,20 +6,64 @@ package term
 // running programs, each kept by default (it becomes a background session).
 // app_close_tab / app_close_pane (actions.odin) are what runs once decided.
 
+import "core:fmt"
 import sess_feat "../../features/session"
 import client_feat "../../features/session_client"
+import tabs_feat "../../features/tabs"
 
 // app_request_close_tabs closes the tabs at idxs, asking first about what
 // runs in them (one dialog for all of them).
 app_request_close_tabs :: proc(app: ^Term_App, idxs: ..int) {
 	if app == nil || app.quit.phase != .Idle do return
-	app.quit.kind, app.quit.tab_n = .Close_Tabs, 0
+	app.quit.kind, app.quit.tab_n, app.quit.group_id = .Close_Tabs, 0, 0
 	for i in idxs {
 		if i < 0 || i >= len(app.tabs_mgr.entries) || app.quit.tab_n >= APP_CLOSE_MAX_TABS do continue
 		app.quit.tab_ids[app.quit.tab_n] = app.tabs_mgr.entries[i].id
 		app.quit.tab_n += 1
 	}
 	if app.quit.tab_n > 0 do _close_start(app)
+}
+
+// app_request_close_group closes every tab of the group and then the group, asking first about
+// what runs in them. A group of more than APP_CLOSE_MAX_TABS tabs keeps the rest and stays.
+app_request_close_group :: proc(app: ^Term_App, group_id: u32) {
+	if app == nil || app.quit.phase != .Idle || tabs_feat.tabs_manager_find_group(&app.tabs_mgr, group_id) == nil do return
+	app.quit.kind, app.quit.tab_n, app.quit.group_id = .Close_Tabs, 0, group_id
+	for &tab in app.tabs_mgr.entries {
+		if tab.group_id != group_id || app.quit.tab_n >= APP_CLOSE_MAX_TABS do continue
+		app.quit.tab_ids[app.quit.tab_n] = tab.id
+		app.quit.tab_n += 1
+	}
+	_close_start(app)
+}
+
+// app_request_kill_session ends a background session of this machine, always asking first.
+// Its program runs unseen, so the dialog names it.
+app_request_kill_session :: proc(app: ^Term_App, id: u32) {
+	if app == nil || app.quit.phase != .Idle do return
+	entry := sess_feat.session_registry_find(&app.session_reg, id, "")
+	if entry == nil do return
+	app.quit.kind, app.quit.session_id = .Kill_Session, id
+	app.quit.candidates[0] = {
+		id     = id,
+		title  = entry.title if entry.title.len > 0 else entry.process,
+		detail = entry.status if entry.status.len > 0 else entry.cwd,
+	}
+	app.quit.count = 1
+	app.quit.phase = .Asking
+	quit_dialog_open(&app.quit.dialog)
+}
+
+// app_kill_session_finish runs once the kill is confirmed.
+app_kill_session_finish :: proc(app: ^Term_App) {
+	id := app.quit.session_id
+	app.quit.phase, app.quit.kind = .Idle, .Quit
+	quit_dialog_close(&app.quit.dialog)
+	if !client_feat.client_kill(&app.clients.local, id) {
+		fmt.eprintfln("term: session %d was not killed: the request queue to the session core is full", id)
+		return
+	}
+	_ = sess_feat.session_registry_remove(&app.session_reg, id, "")
 }
 
 // app_request_close_pane closes one pane, asking first if a program runs in it.
@@ -34,6 +78,7 @@ app_pane_in_end_scope :: proc(app: ^Term_App, pane_id: u32) -> bool {
 	switch app.quit.kind {
 	case .Quit:       return true
 	case .Close_Pane: return pane_id == app.quit.pane_id
+	case .Kill_Session: return false // no pane shows it
 	case .Close_Tabs:
 		t := app_tab_of_pane(app, pane_id)
 		if t < 0 do return false
@@ -53,7 +98,7 @@ app_close_finish :: proc(app: ^Term_App) {
 		sess_feat.session_provider_release(&app.mux.provider, p.session, false)
 		p.session = nil
 	}
-	kind, pane_id := app.quit.kind, app.quit.pane_id
+	kind, pane_id, group_id := app.quit.kind, app.quit.pane_id, app.quit.group_id
 	ids, n := app.quit.tab_ids, app.quit.tab_n
 	app.quit.phase, app.quit.kind = .Idle, .Quit
 	quit_dialog_close(&app.quit.dialog)
@@ -61,12 +106,10 @@ app_close_finish :: proc(app: ^Term_App) {
 		app_close_pane(app, pane_id)
 		return
 	}
-	for id in ids[:n] {
-		for &tab, i in app.tabs_mgr.entries {
-			if tab.id != id do continue
-			app_close_tab(app, i)
-			break
-		}
+	for id in ids[:n] do app_close_tab(app, tabs_feat.tabs_manager_tab_index(&app.tabs_mgr, id))
+	// A tab that joined the group while the dialog was open keeps it.
+	if group_id != 0 && tabs_feat.tabs_manager_tab_count_for_group(&app.tabs_mgr, group_id) == 0 {
+		_ = tabs_feat.tabs_manager_remove_group(&app.tabs_mgr, group_id)
 	}
 }
 
@@ -75,7 +118,10 @@ end_dialog_words :: proc(q: ^App_Quit_State) -> (title, action: string) {
 	switch q.kind {
 	case .Quit:       return "Quit Term?", "Quit"
 	case .Close_Pane: return "Close Pane?", "Close"
-	case .Close_Tabs: return "Close Tab?" if q.tab_n == 1 else "Close Tabs?", "Close"
+	case .Kill_Session: return "Kill Background Session?", "Kill"
+	case .Close_Tabs:
+		if q.group_id != 0 do return "Close Group?", "Close"
+		return "Close Tab?" if q.tab_n == 1 else "Close Tabs?", "Close"
 	}
 	return "Quit Term?", "Quit"
 }

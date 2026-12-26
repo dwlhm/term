@@ -309,12 +309,20 @@ _encode_cmd :: proc(r: ^Gui_Renderer, c: ^gui.Cmd, index: int, host: Gui_Host) -
 	radius := c.radius * r.density
 	switch c.kind {
 	case .Rect:
-		return _encode_quad(r, {rect = rect, radii = radius, fill = _premul(c), clip = clip, screen_size = r.screen})
+		return _encode_quad(r, {
+			rect          = rect,
+			radii         = radius,
+			fill          = _premul(c.color, c.opacity),
+			top_highlight = _premul(c.top_highlight, c.opacity),
+			bottom_shade  = _premul(c.bottom_shade, c.opacity),
+			clip          = clip,
+			screen_size   = r.screen,
+		})
 	case .Border:
 		return _encode_quad(r, {
 			rect         = rect,
 			radii        = radius,
-			border_color = _premul(c),
+			border_color = _premul(c.color, c.opacity),
 			border_width = c.border_width * r.density,
 			clip         = clip,
 			screen_size  = r.screen,
@@ -327,7 +335,7 @@ _encode_cmd :: proc(r: ^Gui_Renderer, c: ^gui.Cmd, index: int, host: Gui_Host) -
 			offset = c.shadow.offset * r.density,
 			blur   = c.shadow.blur * r.density,
 			spread = c.shadow.spread * r.density,
-			color  = _premul(c),
+			color  = _premul(c.color, c.opacity),
 			clip   = clip,
 		}, r.screen) or_return
 		return _append_run(r, {kind = .Shadow, first = first, count = 1})
@@ -372,7 +380,7 @@ _encode_text :: proc(r: ^Gui_Renderer, c: ^gui.Cmd, clip: prim.Clip) -> prim.Pus
 	if shape_err != .None do return _layout_push_error(shape_err)
 
 	pos := [2]f32{c.rect.x, c.rect.y + line.ascent} * r.density
-	glyphs := sprite.sprite_push_text(&r.sprites, c.text, style, pos, _premul(c), clip) or_return
+	glyphs := sprite.sprite_push_text(&r.sprites, c.text, style, pos, _premul(c.color, c.opacity), clip) or_return
 	if glyphs.count == {} do return .None // only blanks
 	return _append_run(r, {kind = .Sprite, glyphs = glyphs})
 }
@@ -532,8 +540,8 @@ _physical_rect :: proc "contextless" (r: ^Gui_Renderer, rect: gui.Layout_Rect) -
 }
 
 @(private = "file")
-_premul :: proc "contextless" (c: ^gui.Cmd) -> prim.Color_Premul {
-	return prim.color_premul_scale_alpha(prim.color_premul_from_u32(u32(c.color)), c.opacity)
+_premul :: proc "contextless" (color: gui.Color, opacity: f32) -> prim.Color_Premul {
+	return prim.color_premul_scale_alpha(prim.color_premul_from_u32(u32(color)), opacity)
 }
 
 @(private = "file")

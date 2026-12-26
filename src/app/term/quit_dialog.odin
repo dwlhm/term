@@ -3,6 +3,7 @@ package term
 // Quit dialog state + input: one row per running program with a Keep running /
 // Kill choice, and buttons Kill all · Keep all running · Quit.
 // ↑↓ select · space toggles · ↵ quits · esc cancels.
+// Killing a background session shows its row and one Kill button (Kill_All).
 
 import "vendor:sdl3"
 import ui "../../../packages/ui"
@@ -38,7 +39,7 @@ quit_dialog_handle_key :: proc(app: ^Term_App, key: sdl3.Keycode) -> bool {
 	case sdl3.K_DOWN, sdl3.K_UP:
 		if len(cands) > 0 do d.selected = (d.selected + (1 if key == sdl3.K_DOWN else len(cands) - 1)) % len(cands)
 	case sdl3.K_SPACE:
-		if d.selected < len(cands) do cands[d.selected].keep = !cands[d.selected].keep
+		_toggle_keep(app, d.selected)
 	case sdl3.K_RETURN, sdl3.K_KP_ENTER:
 		app_quit_finish(app)
 	}
@@ -53,7 +54,7 @@ quit_dialog_handle_click :: proc(app: ^Term_App, mx, my: f32) -> bool {
 	if ok {
 		if hit.kind == .Modal_Row && hit.index >= 0 && hit.index < len(cands) {
 			d.selected = hit.index
-			cands[hit.index].keep = !cands[hit.index].keep
+			_toggle_keep(app, hit.index)
 			return true
 		}
 		if hit.kind == .Modal_Button && hit.index >= 0 && hit.index < len(Quit_Button) {
@@ -75,6 +76,14 @@ quit_dialog_handle_motion :: proc(app: ^Term_App, mx, my: f32) -> (changed: bool
 	changed = hover != d.hover
 	d.hover = hover
 	return
+}
+
+// _toggle_keep: a background session is already kept, so killing one offers no choice.
+@(private = "file")
+_toggle_keep :: proc(app: ^Term_App, index: int) {
+	cands := app_quit_candidates(app)
+	if app.quit.kind == .Kill_Session || index < 0 || index >= len(cands) do return
+	cands[index].keep = !cands[index].keep
 }
 
 @(private = "file")

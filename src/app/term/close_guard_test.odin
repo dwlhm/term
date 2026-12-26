@@ -125,6 +125,72 @@ test_close_other_tabs_asks_once :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(rel.killed), 0)
 }
 
+// Closing a group asks once for its tabs, then removes it; cancelling keeps
+// both, and an empty group goes at once.
+@(test)
+test_close_group_asks_then_removes_it :: proc(t: ^testing.T) {
+	rel: Guard_Release
+	app := _guard_app(3, &rel)
+	defer _guard_app_free(app, &rel)
+	web, _ := tabs_feat.tabs_manager_create_group(&app.tabs_mgr, "web", .Named)
+	for i in 1..=2 do _ = tabs_feat.tabs_manager_assign_tab_group(&app.tabs_mgr, app.tabs_mgr.entries[i].id, web, true)
+
+	app_request_close_group(app, web)
+	_answer(app, 11, 12)
+	testing.expect_value(t, app.quit.count, 2)
+	title, _ := end_dialog_words(&app.quit)
+	testing.expect_value(t, title, "Close Group?")
+	quit_dialog_handle_key(app, sdl3.K_ESCAPE)
+	testing.expect_value(t, len(app.tabs_mgr.entries), 3)
+	testing.expect(t, tabs_feat.tabs_manager_find_group(&app.tabs_mgr, web) != nil, "cancel keeps the group")
+
+	app_request_close_group(app, web)
+	_answer(app, 11)
+	quit_dialog_handle_key(app, sdl3.K_RETURN)
+	testing.expect_value(t, len(app.tabs_mgr.entries), 1)
+	testing.expect(t, tabs_feat.tabs_manager_find_group(&app.tabs_mgr, web) == nil, "the group is gone")
+
+	empty, _ := tabs_feat.tabs_manager_create_group(&app.tabs_mgr, "empty", .Named)
+	app_request_close_group(app, empty)
+	testing.expect(t, tabs_feat.tabs_manager_find_group(&app.tabs_mgr, empty) == nil, "nothing to ask about")
+	testing.expect_value(t, len(app.tabs_mgr.entries), 1)
+	testing.expect_value(t, app.quit.phase, Quit_Phase.Idle)
+	app_request_close_group(app, 999)
+	testing.expect_value(t, app.quit.phase, Quit_Phase.Idle)
+}
+
+// Killing a background session always asks, offers no "keep", and touches no tab.
+@(test)
+test_kill_background_session_always_asks :: proc(t: ^testing.T) {
+	rel: Guard_Release
+	app := _guard_app(1, &rel)
+	defer _guard_app_free(app, &rel)
+	sess_feat.session_registry_init(&app.session_reg)
+	defer sess_feat.session_registry_destroy(&app.session_reg)
+	sess_feat.session_registry_apply_row(&app.session_reg, {id = 7, state = .Prompt, process = "zsh", cwd = "/src"}, "", false)
+
+	app_request_kill_session(app, 8)
+	testing.expect_value(t, app.quit.phase, Quit_Phase.Idle)
+	app_request_kill_session(app, 7)
+	testing.expect_value(t, app.quit.phase, Quit_Phase.Asking)
+	testing.expect_value(t, sess_feat.registry_text(&app.quit.candidates[0].title), "zsh")
+	quit_dialog_handle_key(app, sdl3.K_SPACE)
+	testing.expect(t, !app.quit.candidates[0].keep, "nothing to keep")
+	app_execute_action(app, .Tab_Close)
+	testing.expect_value(t, app.quit.kind, End_Kind.Kill_Session)
+
+	quit_dialog_handle_key(app, sdl3.K_ESCAPE)
+	testing.expect(t, sess_feat.session_registry_find(&app.session_reg, 7, "") != nil, "cancel keeps it")
+	testing.expect_value(t, app.quit.phase, Quit_Phase.Idle)
+
+	// This app has no core and so no room to queue the request: the session stays listed.
+	app_request_kill_session(app, 7)
+	quit_dialog_handle_key(app, sdl3.K_RETURN)
+	testing.expect_value(t, app.quit.phase, Quit_Phase.Idle)
+	testing.expect_value(t, len(app.tabs_mgr.entries), 1)
+	testing.expect_value(t, len(rel.killed) + len(rel.kept), 0)
+}
+
 // ⇧⌘W on a pane asks the same way; a second close while asking is ignored
 // (EC-6).
 @(test)

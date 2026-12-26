@@ -1,8 +1,8 @@
 package term
 
 // Parity between the window and the CLIs (docs/internal/CLI_SURFACE.md): every
-// GUI action and command center outcome has a CLI form, or a reason it lives
-// in the window only. A new one without a row fails here.
+// GUI action, command center outcome and Overview card has a CLI form, or a
+// reason it lives in the window only. A new one without a row fails here.
 
 import "core:strings"
 import "core:testing"
@@ -48,6 +48,7 @@ ACTION_PARITY := #partial [Action_Id]Parity{
 	.Search_Toggle         = {direct = DIRECT_INTERACTION},
 	.Sessions_Toggle       = {direct = DIRECT_INTERACTION},
 	.Tab_Overview_Toggle   = {direct = DIRECT_INTERACTION},
+	.Tab_List_Toggle       = {direct = DIRECT_INTERACTION},
 	.Scroll_Page_Up        = {direct = DIRECT_INTERACTION},
 	.Scroll_Page_Down      = {direct = DIRECT_INTERACTION},
 	.Scroll_Line_Up        = {direct = DIRECT_INTERACTION},
@@ -73,27 +74,52 @@ ACTION_PARITY := #partial [Action_Id]Parity{
 
 @(private = "file")
 OUTCOME_PARITY := #partial [Command_Center_Outcome]Parity{
-	.None           = {direct = "no outcome"},
-	.Run_Action     = {direct = "runs an action: that action's row holds"},
-	.Select_Tab     = {cli = "term tab <t> select"},
-	.Attach_Session = {cli = "term <s> attach"},
-	.Kill_Session   = {cli = "termctl <s> kill"},
+	.None       = {direct = "no outcome"},
+	.Run_Action = {direct = "runs an action: that action's row holds"},
+}
+
+@(private = "file")
+NO_SUCH_BUTTON :: "the card has no close button"
+
+// What opening a card of the Overview does, and what its close button does.
+@(private = "file")
+OVERVIEW_OPEN_PARITY := #partial [Overview_Target_Kind]Parity{
+	.None       = {direct = "no card"},
+	.Group      = {direct = DIRECT_INTERACTION},
+	.Tab        = {cli = "term tab <t> select"},
+	.Popup      = {direct = DIRECT_INTERACTION},
+	.Session    = {cli = "term <s> attach"},
+	.Background = {direct = DIRECT_INTERACTION},
+	.New_Tab    = {cli = "term tab new"},
+}
+@(private = "file")
+OVERVIEW_CLOSE_PARITY := #partial [Overview_Target_Kind]Parity{
+	.None       = {direct = NO_SUCH_BUTTON},
+	.Group      = {cli = "term group <g> close"},
+	.Tab        = {cli = "term tab <t> close"},
+	.Popup      = {direct = DIRECT_INTERACTION},
+	.Session    = {cli = "termctl <s> kill"},
+	.Background = {direct = NO_SUCH_BUTTON},
+	.New_Tab    = {direct = NO_SUCH_BUTTON},
 }
 
 @(test)
 test_every_gui_action_has_a_cli_form_or_a_reason :: proc(t: ^testing.T) {
 	for p, a in ACTION_PARITY do _check_row(t, p, a)
 	for p, o in OUTCOME_PARITY do _check_row(t, p, o)
+	for p, k in OVERVIEW_OPEN_PARITY do _check_row(t, p, k)
+	for p, k in OVERVIEW_CLOSE_PARITY do _check_row(t, p, k)
 }
 
 // _check_row: exactly one of cli and direct, and a term command the window's
-// parser accepts (with a session id and a tab id in place of <s> and <t>).
+// parser accepts (with a session, tab and group id in place of <s>, <t> and <g>).
 @(private = "file")
 _check_row :: proc(t: ^testing.T, p: Parity, what: $E) {
 	if !testing.expectf(t, (p.cli == "") != (p.direct == ""), "%v: give a CLI form or a reason, not both or neither", what) do return
 	if !strings.has_prefix(p.cli, "term ") do return
 	line, _ := strings.replace_all(p.cli[len("term "):], "<s>", "7", context.temp_allocator)
 	line, _ = strings.replace_all(line, "<t>", "1", context.temp_allocator)
+	line, _ = strings.replace_all(line, "<g>", "1", context.temp_allocator)
 	if !strings.has_prefix(line, "tab ") && !strings.has_prefix(line, "app ") && !strings.has_prefix(line, "group ") && !strings.has_prefix(line, "view ") {
 		line = strings.concatenate({"session ", line}, context.temp_allocator)
 	}

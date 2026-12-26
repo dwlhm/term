@@ -12,6 +12,7 @@ import composer "../../../packages/composer"
 import pipeline "../../../packages/composer/pipeline"
 import scheduler "../../../packages/composer/scheduler"
 import frame "../../../packages/composer/frame"
+import "../../../packages/gui"
 import ui "../../../packages/ui"
 import chrome_splits "../../../packages/ui/splits"
 import tabs_feat "../../features/tabs"
@@ -175,7 +176,8 @@ app_sync_cursor_layer :: proc(app: ^Term_App, now_ns: u64) -> (damaged: bool) {
 	can_show := p != nil && p.kind == .Terminal && p.session != nil && foc_p != nil &&
 	            p.rect[2] > 0 && p.rect[3] > 0 &&
 	            foc_p.cursor.visible &&
-	            !app.cmd_center.visible && !app.quit.dialog.anim.visible && !app.takeover.anim.visible
+	            !app.cmd_center.visible && !app.quit.dialog.anim.visible && !app.takeover.anim.visible &&
+	            !overview_is_open(&app.overview)
 
 	can_blink := can_show && app.window_focused && foc_p.cursor.blinking
 	toggled := cursor_update_blink(&app.cursor, now_ns, can_blink)
@@ -397,7 +399,10 @@ _app_frame_raster :: proc(user: rawptr, enc: contract.Gpu_CommandEncoder, l: ^co
 	case TERMINAL_LAYER_ID:
 		area := layout_compute_content_area(&app.layout)
 		composer_view_snapshot_tabs(&app.composer, enc, l, &app.tabs_mgr, composer.rect_make(area[0], area[1], area[2], area[3]))
-		return _app_raster_terminal_layer(app, enc, l, false)
+		drawn := _app_raster_terminal_layer(app, enc, l, false)
+		// The Overview has the picture in its next frame.
+		if composer_view_capture_drawn(&app.composer, enc, l) do gui.invalidate(&app.gui.ui)
+		return drawn
 
 	case POPUP_LAYER_ID:
 		return _app_raster_terminal_layer(app, enc, l, true)
@@ -444,7 +449,7 @@ _app_sync_composer_layers :: proc(app: ^Term_App) {
 	composer_view_sync_popup(&app.composer, _app_wants_popup_layer(&app.mux))
 	composer_view_sync_app_layers(&app.composer, wants[:count], app.window_visible)
 	order: [COMPOSER_LAYER_ORDER_CAP]composer.Layer_Id
-	composer_view_build_layer_order(&app.composer, &app.mux, wants[:count], order[:])
+	composer_view_build_layer_order(&app.composer, &app.mux, wants[:count], order[:], overview_is_shown(&app.overview))
 }
 
 // app_gui_window returns the window's size in logical pixels, and the physical pixels per
@@ -464,6 +469,9 @@ app_gui_wait_ms :: proc(app: ^Term_App) -> i32 {
 
 // app_gui_frame brings the gui up to date; true when its layer must be drawn again.
 app_gui_frame :: proc(app: ^Term_App) -> (damaged: bool) {
+	// Fullscreen has no fixed top bar to leave room for.
+	app.overview.props.top_inset = 0 if app.layout.is_fullscreen else app.layout.metrics.top_bar_height / max(app.gui.density, 1)
+	app_overview_sync(app)
 	damaged = gui_host_frame(&app.gui, time.since(app.start_time), drop_effect_has_waves(&app.drop_effect))
 	if app.gui.pointer_inside do app_set_mouse_cursor(gui_host_cursor(&app.gui))
 	gui_host_sync_text_input(&app.gui, app.window.handle)
@@ -490,13 +498,13 @@ app_render_frame :: proc(app: ^Term_App, term_dirty: bool = true, chrome_event_d
 			app.mouse.hovered_scrollbar,
 			app.mouse.scrollbar_pane_id,
 			&app.drop_effect,
-			&app.session_reg,
 			&app.quit,
 			&app.takeover,
 			app.automation_notice,
 			&app.divider_anim,
 			&app.km,
 			lost_peers = app_peer_lost_panes(app),
+			top_bar_bg = overview_top_bar_bg(&app.overview),
 		) || chrome_dirty
 	}
 

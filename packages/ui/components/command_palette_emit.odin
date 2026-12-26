@@ -11,22 +11,6 @@ command_palette_emit :: proc(draw_list: ^dl.Ui_Draw_List, resolved: Resolved_Com
 	modal_frame_emit(draw_list, props.screen_w, props.screen_h, resolved.modal_box, s, e)
 
 	th_body := ui.FONT_CHROME_BODY * s
-	for i in 0..<resolved.chip_count {
-		chip := props.chips[i]
-		r := ui.box_rect(resolved.chip_boxes[i])
-		if chip.active {
-			dl.ui_draw_rounded_rect(draw_list, r, ui.color_with_alpha(ui.COLOR_CHROME_ACCENT_SOFT, e), 13.0 * s)
-		}
-		tc := ui.COLOR_CHROME_ACCENT if chip.active else ui.COLOR_CHROME_TEXT_MUTED
-		tw := measure_text(props.measure, chip.label, th_body)
-		trect := [4]f32{r[0] + 10.0 * s, r[1] + (r[3] - th_body) * 0.5, tw, th_body}
-		if chip.active {
-			dl.ui_draw_text_bold(draw_list, trect, chip.label, ui.color_with_alpha(tc, e))
-		} else {
-			dl.ui_draw_text(draw_list, trect, chip.label, ui.color_with_alpha(tc, e))
-		}
-	}
-
 	sr := ui.box_rect(resolved.search_box)
 	text_input_emit(draw_list, Text_Input_Props{
 		box               = resolved.search_in_box,
@@ -86,36 +70,6 @@ command_palette_emit :: proc(draw_list: ^dl.Ui_Draw_List, resolved: Resolved_Com
 				dl.ui_draw_text(draw_list, {trect[0], rrect[1] + 6.0 * s, trect[2], th_body}, row.title, ui.color_with_alpha(ui.COLOR_CHROME_TEXT, e))
 				if len(row.subtitle) > 0 {
 					dl.ui_draw_text(draw_list, {trect[0], rrect[1] + 25.0 * s, trect[2], ui.FONT_CHROME_META * s}, row.subtitle, ui.color_with_alpha(ui.COLOR_CHROME_TEXT_MUTED, e))
-				}
-			case .Tab:
-				if rr.has_badge {
-					br := ui.box_rect(rr.badge_box)
-					badge_y := rrect[1] + (6.0 * s if len(row.subtitle) > 0 else 8.0 * s)
-					keycap_emit(draw_list, {br[0], badge_y, br[2], 22.0 * s}, row.badge_left, ui.FONT_CHROME_META * s, s, e, props.measure)
-				}
-				if len(row.subtitle) > 0 {
-					dl.ui_draw_text(draw_list, {trect[0], rrect[1] + 6.0 * s, trect[2], th_body}, row.title, ui.color_with_alpha(ui.COLOR_CHROME_TEXT, e))
-					dl.ui_draw_text(draw_list, {trect[0], rrect[1] + 25.0 * s, trect[2], ui.FONT_CHROME_META * s}, row.subtitle, ui.color_with_alpha(ui.COLOR_CHROME_TEXT_MUTED, e))
-				} else {
-					dl.ui_draw_text(draw_list, {trect[0], rrect[1] + (rrect[3] - th_body) * 0.5, trect[2], th_body}, row.title, ui.color_with_alpha(ui.COLOR_CHROME_TEXT, e))
-				}
-				if rr.has_right {
-					rbox := ui.box_rect(rr.right_box)
-					rc := row.right_color if row.right_color != {} else ui.COLOR_CHROME_SUCCESS
-					ry := rrect[1] + (7.0 * s if len(row.subtitle) > 0 else (rrect[3] - ui.FONT_CHROME_META * s) * 0.5)
-					dl.ui_draw_text(draw_list, {rbox[0], ry, rbox[2], ui.FONT_CHROME_META * s}, row.right_text, ui.color_with_alpha(rc, e))
-				}
-			case .Session:
-				dot_col := row.dot_color if row.dot_color != {} else ui.COLOR_CHROME_TEXT_FAINT
-				dl.ui_draw_rounded_rect(draw_list, {rrect[0] + 14.0 * s, rrect[1] + 11.0 * s, 7.0 * s, 7.0 * s}, ui.color_with_alpha(dot_col, e), 3.5 * s)
-				dl.ui_draw_text(draw_list, {trect[0], rrect[1] + 6.0 * s, trect[2], th_body}, row.title, ui.color_with_alpha(ui.COLOR_CHROME_TEXT, e))
-				if len(row.subtitle) > 0 {
-					dl.ui_draw_text(draw_list, {trect[0], rrect[1] + 25.0 * s, trect[2], ui.FONT_CHROME_META * s}, row.subtitle, ui.color_with_alpha(ui.COLOR_CHROME_TEXT_MUTED, e))
-				}
-				if rr.has_right {
-					rbox := ui.box_rect(rr.right_box)
-					rc := row.right_color if row.right_color != {} else ui.COLOR_CHROME_TEXT_MUTED
-					dl.ui_draw_text(draw_list, {rbox[0], rrect[1] + 7.0 * s, rbox[2], ui.FONT_CHROME_META * s}, row.right_text, ui.color_with_alpha(rc, e))
 				}
 			}
 		}

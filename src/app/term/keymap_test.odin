@@ -51,6 +51,14 @@ test_keymap_detach_attach_shortcuts :: proc(t: ^testing.T) {
 	testing.expect(t, kind_a == .Command, "⌥⌘A must be recognized")
 	testing.expect_value(t, act_a, Action_Id.Sessions_Toggle)
 
+	act_list, kind_list := _resolve_sdl(&km, sdl3.K_A, sdl3.KMOD_GUI | sdl3.KMOD_SHIFT)
+	testing.expect(t, kind_list == .Command, "⇧⌘A must be recognized")
+	testing.expect_value(t, act_list, Action_Id.Tab_List_Toggle)
+
+	act_overview, kind_overview := _resolve_sdl(&km, sdl3.K_O, sdl3.KMOD_GUI | sdl3.KMOD_SHIFT)
+	testing.expect(t, kind_overview == .Command, "⇧⌘O must be recognized")
+	testing.expect_value(t, act_overview, Action_Id.Tab_Overview_Toggle)
+
 	act_select_all, kind_sel := _resolve_sdl(&km, sdl3.K_A, sdl3.KMOD_GUI)
 	testing.expect(t, kind_sel == .Command, "⌘A must be recognized")
 	testing.expect_value(t, act_select_all, Action_Id.Select_All)
@@ -234,14 +242,13 @@ test_keymap_alt_screen_labels_empty_for_selection :: proc(t: ^testing.T) {
 
 		cc: Command_Center_State
 		command_center_init(&cc)
-		command_center_open(&cc, .Commands, {})
-		command_center_handle_text(&cc, "Select Character Left", {})
+		command_center_open(&cc)
+		command_center_handle_text(&cc, "Select Character Left")
 		_ = command_center_update(&cc, 1.0)
 
-		chips_buf: [len(Command_Center_Mode)]comp.Command_Palette_Chip
 		rows_buf: [comp.MAX_PALETTE_ROWS]comp.Command_Palette_Row
-		hints_buf: [4][2]string
-		props, props_ok := command_center_props(&cc, {}, &layout, &chips_buf, &rows_buf, &hints_buf, &km, alt_path, plat)
+		hints_buf: [2][2]string
+		props, props_ok := command_center_props(&cc, &layout, &rows_buf, &hints_buf, &km, alt_path, plat)
 		testing.expect(t, props_ok, "command_center_props ok")
 		found_sel := false
 		for row in props.rows {

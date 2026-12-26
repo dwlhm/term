@@ -27,7 +27,6 @@ chrome_view_build_draw_list :: proc(
 	hovered_scrollbar: u32 = 0,
 	dragged_scrollbar: u32 = 0,
 	drop_effect: ^Drop_Effect_State = nil,
-	sessions: ^sess_feat.Session_Registry = nil,
 	quit: ^App_Quit_State = nil,
 	takeover: ^Takeover_Dialog_State = nil,
 	notice: Automation_Notice = {},
@@ -35,6 +34,7 @@ chrome_view_build_draw_list :: proc(
 	km: ^keymap.Keymap = nil,
 	platform: keymap.Platform = TERM_HOST_PLATFORM,
 	lost_peers: []Peer_Lost_Pane = nil,
+	top_bar_bg: [4]f32 = {}, // no alpha = none
 ) -> (dirty: bool) {
 	if cv == nil do return false
 
@@ -147,6 +147,9 @@ chrome_view_build_draw_list :: proc(
 	}
 
 	// 3. Identity pill in the top bar (Two-Pass Immediate Scene)
+	if top_bar_bg.a > 0 && layout != nil {
+		chrome_dl.ui_draw_rect(&cv.draw_list, {0, 0, screen_w, layout.metrics.top_bar_height}, top_bar_bg)
+	}
 	if pprops, pok := identity_pill_view_props(layout, tabs); pok {
 		cv.resolved_pill = comp.identity_pill_resolve(&cv.scene, pprops)
 		comp.identity_pill_emit(&cv.draw_list, &cv.resolved_pill, pprops)
@@ -175,11 +178,9 @@ chrome_view_build_draw_list :: proc(
 
 	// 4. Modal Overlays (Command Center, Quit Dialog, Takeover Dialog)
 	if cmd_center != nil && (cmd_center.visible || cmd_center.closing) {
-		cc_src := Command_Center_Sources{tabs = tabs, sessions = sessions, mux = mux}
-		chips_buf: [len(Command_Center_Mode)]comp.Command_Palette_Chip
 		rows_buf: [comp.MAX_PALETTE_ROWS]comp.Command_Palette_Row
-		hints_buf: [4][2]string
-		if cc_props, cc_ok := command_center_props(cmd_center, cc_src, layout, &chips_buf, &rows_buf, &hints_buf, km, key_path, platform); cc_ok {
+		hints_buf: [2][2]string
+		if cc_props, cc_ok := command_center_props(cmd_center, layout, &rows_buf, &hints_buf, km, key_path, platform); cc_ok {
 			cv.resolved_cc = comp.command_palette_resolve(&cv.scene, cc_props)
 			comp.command_palette_emit(&cv.draw_list, cv.resolved_cc, cc_props)
 		}
@@ -189,7 +190,7 @@ chrome_view_build_draw_list :: proc(
 		qbtns_buf: [len(Quit_Button)]comp.List_Dialog_Button
 		qhints_buf: [2][2]string
 		qtitle, qaction := end_dialog_words(quit)
-		if qprops, qok := quit_dialog_props(&quit.dialog, quit.candidates[:quit.count], layout, &qrows_buf, &qbtns_buf, &qhints_buf, qtitle, qaction); qok {
+		if qprops, qok := quit_dialog_props(&quit.dialog, quit.candidates[:quit.count], layout, &qrows_buf, &qbtns_buf, &qhints_buf, qtitle, qaction, quit.kind); qok {
 			cv.resolved_quit = comp.list_dialog_resolve(&cv.scene, qprops)
 			comp.list_dialog_emit(&cv.draw_list, cv.resolved_quit, qprops)
 		}

@@ -16,7 +16,7 @@ Action_Id :: enum {
 	Command_Center_Toggle,
 	Search_Toggle,
 	Tab_New, Tab_Close, Tab_Detach, Sessions_Toggle,
-	Tab_Next, Tab_Prev, Tab_Overview_Toggle,
+	Tab_Next, Tab_Prev, Tab_Overview_Toggle, Tab_List_Toggle,
 	Tab_Select_1, Tab_Select_2, Tab_Select_3, Tab_Select_4, Tab_Select_5,
 	Tab_Select_6, Tab_Select_7, Tab_Select_8, Tab_Select_9,
 	Pane_Split_Right, Pane_Split_Down, Pane_Close,
@@ -71,16 +71,17 @@ Action_Metadata :: struct {
 }
 
 ACTION_CATALOG := []Action_Metadata{
-	{.Command_Center_Toggle, "app.command_center_toggle", false, "Search",                     "Search commands, tabs, and running programs", .App},
+	{.Command_Center_Toggle, "app.command_center_toggle", false, "Search",                     "Search commands", .App},
 	{.Search_Toggle,         "search.toggle",             false, "Find in Terminal",           "Search the visible grid and scrollback", .Search},
 	{.Tab_New,               "tab.new",                   false, "New Tab",                    "Open a new terminal tab", .Tabs},
 	{.Tab_Close,             "tab.close",                 false, "Close Tab",                  "Close the active tab", .Tabs},
 	{.Tab_Detach,            "tab.detach",                false, "Keep Running in Background", "Close this pane; its program keeps running as a background session", .Sessions},
-	{.Sessions_Toggle,       "session.toggle",            false, "Background Sessions",        "Attach, inspect or kill background sessions", .Sessions},
+	{.Sessions_Toggle,       "session.toggle",            false, "Background Sessions",        "Open or kill programs that run without a tab", .Sessions},
 	{.Automation_Takeover,   "session.takeover",          false, "Take Back Control",          "Stop another program from typing in this pane", .Sessions},
 	{.Tab_Next,              "tab.next",                  true,  "Next Tab",                   "Switch to the next tab", .Tabs},
 	{.Tab_Prev,              "tab.prev",                  true,  "Previous Tab",               "Switch to previous tab", .Tabs},
-	{.Tab_Overview_Toggle,   "tab.overview_toggle",       false, "Show All Tabs",              "Open tab overview and quick switcher", .Tabs},
+	{.Tab_Overview_Toggle,   "tab.overview_toggle",       false, "Show Overview",              "Show tab groups and tabs as cards", .Tabs},
+	{.Tab_List_Toggle,       "tab.list_toggle",           false, "Show All Tabs",              "Show the tabs of every group as cards", .Tabs},
 	{.Tab_Select_1,          "tab.select_1",              false, "Select Tab 1",               "Switch to tab 1", .Tabs},
 	{.Tab_Select_2,          "tab.select_2",              false, "Select Tab 2",               "Switch to tab 2", .Tabs},
 	{.Tab_Select_3,          "tab.select_3",              false, "Select Tab 3",               "Switch to tab 3", .Tabs},
@@ -150,7 +151,7 @@ TERM_KEYS_MAC := []keymap.Binding_Spec{
 	{seq = "shift+primary+rightbracket", command = keymap.Command(Action_Id.Tab_Next),              scope = keymap.ROOT},
 	{seq = "shift+ctrl+tab",             command = keymap.Command(Action_Id.Tab_Prev),              scope = keymap.ROOT},
 	{seq = "shift+primary+leftbracket",  command = keymap.Command(Action_Id.Tab_Prev),              scope = keymap.ROOT},
-	{seq = "shift+primary+a",            command = keymap.Command(Action_Id.Tab_Overview_Toggle),   scope = keymap.ROOT},
+	{seq = "shift+primary+a",            command = keymap.Command(Action_Id.Tab_List_Toggle),       scope = keymap.ROOT},
 	{seq = "shift+primary+o",            command = keymap.Command(Action_Id.Tab_Overview_Toggle),   scope = keymap.ROOT},
 	{seq = "primary+1",                  command = keymap.Command(Action_Id.Tab_Select_1),          scope = keymap.ROOT},
 	{seq = "primary+2",                  command = keymap.Command(Action_Id.Tab_Select_2),          scope = keymap.ROOT},
@@ -238,6 +239,8 @@ TERM_KEYS_LINUX := []keymap.Binding_Spec{
 	// GNOME Terminal org.gnome.Terminal.gschema.xml:478 (show-tabs-overview) is 'disabled';
 	// chose ctrl+shift+o (parallels Mac ⇧⌘O; ctrl+shift+a is Select_All).
 	{seq = "ctrl+shift+o",      command = keymap.Command(Action_Id.Tab_Overview_Toggle),   scope = keymap.ROOT},
+	// Term-specific; chose ctrl+shift+l ("List"; Mac's ⇧⌘A would be ctrl+shift+a, which is Select_All).
+	{seq = "ctrl+shift+l",      command = keymap.Command(Action_Id.Tab_List_Toggle),       scope = keymap.ROOT},
 	// GNOME Terminal org.gnome.Terminal.gschema.xml:482-516 (<Alt>1 .. <Alt>9).
 	{seq = "alt+1",             command = keymap.Command(Action_Id.Tab_Select_1),          scope = keymap.ROOT},
 	{seq = "alt+2",             command = keymap.Command(Action_Id.Tab_Select_2),          scope = keymap.ROOT},
@@ -352,6 +355,8 @@ TERM_KEYS_WINDOWS := []keymap.Binding_Spec{
 	{seq = "ctrl+shift+tab",    command = keymap.Command(Action_Id.Tab_Prev),              scope = keymap.ROOT},
 	// No WT equivalent; chose ctrl+shift+o (parallels Mac ⇧⌘O and Linux; ctrl+shift+a is SelectAll).
 	{seq = "ctrl+shift+o",      command = keymap.Command(Action_Id.Tab_Overview_Toggle),   scope = keymap.ROOT},
+	// Term-specific; chose ctrl+shift+l (matches Linux).
+	{seq = "ctrl+shift+l",      command = keymap.Command(Action_Id.Tab_List_Toggle),       scope = keymap.ROOT},
 	// Windows Terminal defaults.json:747-755 uses ctrl+alt+1..9, which violates L5 on Windows
 	// (Ctrl+Alt+<graphic> is AltGr); chose alt+1..9 (matches GNOME Terminal gschema.xml:482-516).
 	{seq = "alt+1",             command = keymap.Command(Action_Id.Tab_Select_1),          scope = keymap.ROOT},

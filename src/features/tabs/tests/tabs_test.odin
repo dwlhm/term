@@ -57,6 +57,31 @@ test_tabs_lifecycle :: proc(t: ^testing.T) {
 }
 
 @test
+test_tabs_use_order_is_most_recent_first :: proc(t: ^testing.T) {
+	tm: feature.Tabs_Manager
+	feature.tabs_manager_init(&tm)
+	defer feature.tabs_manager_destroy(&tm)
+	for i in 0 ..< 4 do feature.tabs_manager_create_tab(&tm, "t", u32(i + 1))
+
+	order :: feature.tabs_manager_use_order
+	testing.expect_value(t, order(&tm, 0), max(u64))
+	testing.expect_value(t, order(&tm, 3), u64(0)) // never shown
+	testing.expect_value(t, order(&tm, -1), u64(0))
+	testing.expect_value(t, order(&tm, 4), u64(0))
+	testing.expect_value(t, order(nil, 0), u64(0))
+
+	testing.expect(t, feature.tabs_manager_select_tab(&tm, 2))
+	testing.expect(t, feature.tabs_manager_select_tab(&tm, 1))
+	testing.expect(t, order(&tm, 1) > order(&tm, 2) && order(&tm, 2) > order(&tm, 0) && order(&tm, 0) > order(&tm, 3))
+
+	// Closing the active tab makes its neighbour active; it counts as used from then on.
+	testing.expect(t, feature.tabs_manager_close_tab(&tm, 1))
+	testing.expect_value(t, tm.active_idx, 1)
+	testing.expect(t, feature.tabs_manager_select_tab(&tm, 2))
+	testing.expect(t, order(&tm, 1) > order(&tm, 0))
+}
+
+@test
 test_tabs_many_tabs_and_title_update :: proc(t: ^testing.T) {
 	tm: feature.Tabs_Manager
 	feature.tabs_manager_init(&tm)

@@ -1,7 +1,7 @@
 package quad
 
-// Rounded rectangles with a fill, an inner border and a rounded clip mask, drawn as
-// instances. All quads of a frame are uploaded once; the caller then draws them range by
+// Rounded rectangles with a fill, an inner border, a directional bevel and a rounded clip
+// mask, drawn as instances. All quads of a frame are uploaded once; the caller then draws them range by
 // range, between its other primitives.
 //
 // The distance function and the compositing are in quad.wgsl.
@@ -28,15 +28,19 @@ PREMUL_EPSILON :: f32(1.0 / 1024.0)
 // Quad_Instance is the storage buffer record, byte for byte Quad_Instance in quad.wgsl.
 // Lengths are physical pixels with y down.
 Quad_Instance :: struct #align (16) {
-	rect:         [4]f32, // x, y, w, h
-	radii:        [4]f32, // top-left, top-right, bottom-right, bottom-left; at most half the shorter side is used
-	fill:         prim.Color_Premul,
-	border_color: prim.Color_Premul,
-	clip:         prim.Clip,
-	border_width: f32, // grows inwards from the edge of rect; 0 = no border
-	screen_size:  [2]f32,
+	rect:          [4]f32, // x, y, w, h
+	radii:         [4]f32, // top-left, top-right, bottom-right, bottom-left; at most half the shorter side is used
+	fill:          prim.Color_Premul,
+	border_color:  prim.Color_Premul,
+	clip:          prim.Clip,
+	border_width:  f32, // grows inwards from the edge of rect; 0 = no border
+	screen_size:   [2]f32,
+	// The bevel: the innermost pixel of the edge, over fill and border. Each colour is
+	// strongest where the edge faces its way and fades out around the corners; no alpha = none.
+	top_highlight: prim.Color_Premul,
+	bottom_shade:  prim.Color_Premul,
 }
-#assert(size_of(Quad_Instance) == 96)
+#assert(size_of(Quad_Instance) == 128)
 #assert(align_of(Quad_Instance) == 16)
 #assert(offset_of(Quad_Instance, rect) == 0)
 #assert(offset_of(Quad_Instance, radii) == 16)
@@ -46,6 +50,8 @@ Quad_Instance :: struct #align (16) {
 #assert(offset_of(prim.Clip, radius) == 16)
 #assert(offset_of(Quad_Instance, border_width) == 84)
 #assert(offset_of(Quad_Instance, screen_size) == 88)
+#assert(offset_of(Quad_Instance, top_highlight) == 96)
+#assert(offset_of(Quad_Instance, bottom_shade) == 112)
 
 Quad_Pipeline :: struct {
 	device:         contract.Gpu_Device,
@@ -189,6 +195,7 @@ _is_valid :: proc "contextless" (q: Quad_Instance) -> bool {
 	if !_is_finite(q.rect) || q.rect[2] <= 0 || q.rect[3] <= 0 do return false
 	for r in q.radii do if !_is_length(r) do return false
 	if !_is_premul(q.fill) || !_is_premul(q.border_color) do return false
+	if !_is_premul(q.top_highlight) || !_is_premul(q.bottom_shade) do return false
 	// A clip without a size is valid: it means no clip (prim.Clip).
 	if !_is_finite(q.clip.rect) || !_is_length(q.clip.radius) do return false
 	if !_is_length(q.border_width) do return false

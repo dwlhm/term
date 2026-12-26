@@ -14,6 +14,7 @@ Tab_Entry :: struct {
 	split_tree:       ^chrome_splits.Split_Node,
 	active_pane_id:   u32,
 	group_id:         u32,
+	last_used:        u64, // Tabs_Manager.use_count when the tab was last shown; 0 = never
 	manual_group:          bool,
 	cwd_checked:           bool,
 	has_space:             bool,
@@ -32,6 +33,7 @@ Tabs_Manager :: struct {
 	active_idx:           int,
 	next_tab_id:          u32,
 	next_group_id:        u32,
+	use_count:            u64,
 	allocator:            runtime.Allocator,
 	project_exists_proc:   Path_Exists_Proc,
 	project_realpath_proc: Path_Realpath_Proc,
@@ -130,10 +132,25 @@ tabs_manager_detach_tab_tree :: proc(tm: ^Tabs_Manager, tab_idx: int) -> (tree: 
 	return tree, active_pane_id, true
 }
 
+@(private = "file")
+_mark_used :: proc(tm: ^Tabs_Manager, entry: ^Tab_Entry) {
+	tm.use_count += 1
+	entry.last_used = tm.use_count
+}
+
+// tabs_manager_use_order: higher means shown more recently. The active tab is in use now, also
+// when it became active without being selected (its neighbour was closed).
+tabs_manager_use_order :: proc(tm: ^Tabs_Manager, tab_idx: int) -> u64 {
+	if tm == nil || tab_idx < 0 || tab_idx >= len(tm.entries) do return 0
+	return max(u64) if tab_idx == tm.active_idx else tm.entries[tab_idx].last_used
+}
+
 tabs_manager_select_tab :: proc(tm: ^Tabs_Manager, tab_idx: int) -> bool {
 	if tm == nil || tab_idx < 0 || tab_idx >= len(tm.entries) do return false
+	if _, left := tabs_manager_get_active(tm); left != nil do _mark_used(tm, left)
 	tm.active_idx = tab_idx
 	entry := &tm.entries[tab_idx]
+	_mark_used(tm, entry)
 	if entry.group_id > 0 {
 		if g := tabs_manager_find_group(tm, entry.group_id); g != nil {
 			g.last_active_tab_id = entry.id

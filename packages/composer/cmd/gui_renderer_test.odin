@@ -360,6 +360,7 @@ test_gui_renderer_scales_to_physical_pixels :: proc(t: ^testing.T) {
 	border := box
 	border.kind = .Border
 	border.border_width = 1.5
+	box.top_highlight, box.bottom_shade = 0xFFFFFF80, 0x0000FF80
 	drop := box
 	drop.kind = .Shadow
 	drop.shadow = {offset = {1, -2}, blur = 4, spread = 3}
@@ -374,8 +375,12 @@ test_gui_renderer_scales_to_physical_pixels :: proc(t: ^testing.T) {
 	testing.expect(t, abs(q.fill.r - alpha) < 1e-6 && abs(q.fill.a - alpha) < 1e-6 && q.fill.g == 0)
 	testing.expect_value(t, q.clip, clip)
 	testing.expect_value(t, q.screen_size, SCREEN)
+	testing.expect_value(t, q.top_highlight, prim.Color_Premul(q.fill.a)) // white: every channel is the alpha
+	testing.expect_value(t, q.bottom_shade, prim.Color_Premul{0, 0, q.fill.a, q.fill.a})
 
 	b := r.quads.instances[1]
+	testing.expect_value(t, b.top_highlight, prim.Color_Premul{})
+	testing.expect_value(t, b.bottom_shade, prim.Color_Premul{})
 	testing.expect_value(t, b.border_width, f32(3))
 	testing.expect_value(t, b.fill, prim.Color_Premul{})
 	testing.expect_value(t, b.border_color, q.fill)

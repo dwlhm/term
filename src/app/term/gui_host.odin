@@ -20,6 +20,7 @@ import "../../../packages/gui"
 import keymap "../../../packages/keymap"
 import tc "../../../packages/text/core"
 import cursor "../../../packages/vt/cursor"
+import snapshot "../../core/render/snapshot"
 import plat_clip "../../platform/clipboard"
 import plat_font "../../platform/font"
 
@@ -67,6 +68,12 @@ Gui_Host_State :: struct {
 	actions:        [gui.KEY_QUEUE]Action_Id, // shortcuts the gui passed on, not yet run
 	action_count:   int,
 	draw_error:     prim.Push_Error, // of the last encode, to report each failure once
+
+	// Set by the owner after init; nil = there is none.
+	overview:       ^Overview_State,
+	snapshots:      ^snapshot.Snapshot_Store, // the pictures its cards name
+	overview_shown: bool, // in the last frame
+	images_gone:    int, // pictures of the last encode that were replaced or dropped since the frame
 }
 
 // gui_host_init overwrites h: destroy a live host first. After a failure h holds nothing.
@@ -171,7 +178,7 @@ gui_host_resize :: proc(h: ^Gui_Host_State, size: [2]f32, density: f32) {
 // input can wake it. now is the clock of gui_host_frame.
 gui_host_wait_ms :: proc(h: ^Gui_Host_State, now: time.Duration) -> i32 {
 	if !h.ready do return -1
-	if h.action_count > 0 || gui.wants_frame(&h.ui, now) do return 0
+	if h.action_count > 0 || overview_has_work(h.overview) || gui.wants_frame(&h.ui, now) do return 0
 	deadline, ok := gui.next_wake(&h.ui)
 	if !ok do return -1
 	ms := (deadline - now + time.Millisecond - 1) / time.Millisecond
@@ -186,6 +193,10 @@ gui_host_frame :: proc(h: ^Gui_Host_State, now: time.Duration, water: bool) -> (
 		h.water_shown = water
 		gui.invalidate(&h.ui)
 	}
+	if shown := overview_is_shown(h.overview); shown != h.overview_shown {
+		h.overview_shown = shown
+		gui.invalidate(&h.ui)
+	}
 	if !gui.wants_frame(&h.ui, now) do return water
 
 	gui.frame_begin(&h.ui, h.size.x, h.size.y, now)
@@ -198,6 +209,7 @@ gui_host_frame :: proc(h: ^Gui_Host_State, now: time.Duration, water: bool) -> (
 // _gui_host_build is Term's gui tree.
 @(private = "file")
 _gui_host_build :: proc(h: ^Gui_Host_State) {
+	if h.overview_shown do overview_build(&h.ui, h.overview)
 	if h.water_shown {
 		window := gui.Style {
 			position = .Absolute,
@@ -219,7 +231,8 @@ gui_host_frame_done :: proc(h: ^Gui_Host_State) {
 	for event in gui.node_events(&h.ui, ROOT_NODE) {
 		command := event.(keymap.Command) or_continue
 		action := command_to_action(command) or_continue
-		if gui.modal_active(&h.ui) do continue // as in Term's own dialogs
+		// A modal keeps shortcuts from Term, as its own dialogs do.
+		if gui.modal_active(&h.ui) && !(h.overview_shown && action in OVERVIEW_SHORTCUTS) do continue
 		if h.action_count >= len(h.actions) {
 			fmt.eprintfln("term: gui: shortcut %v dropped: over %d waiting", action, len(h.actions))
 			continue
@@ -247,10 +260,16 @@ gui_host_encode :: proc(
 	err := cmd.gui_renderer_set_target(h.renderer, layer_size, h.density)
 	if err == .None do err = _gui_water_upload(h, cmds, layer_size, splashes)
 	host := cmd.Gui_Host {
-		user        = h,
-		draw_custom = _gui_draw_custom,
+		user          = h,
+		resolve_image = gui_host_resolve_image,
+		draw_custom   = _gui_draw_custom,
 	}
+	h.images_gone = 0
 	draw_err := cmd.gui_renderer_encode(h.renderer, encoder, cmds, view, host, load_op)
+	if h.images_gone > 0 {
+		gui.invalidate(&h.ui) // the next frame names the pictures there are
+		if h.renderer.stats.errors == h.images_gone do draw_err = .None
+	}
 	if err == .None do err = draw_err
 
 	if err != h.draw_error {
@@ -258,6 +277,19 @@ gui_host_encode :: proc(
 		if err != .None do fmt.eprintfln("term: gui: drawing failed: %v, %v", err, h.renderer.stats)
 	}
 	return true
+}
+
+// gui_host_resolve_image lends the renderer the texture view of a tab's picture. A picture
+// captured again since the frame was built may have a new view, which must not pass for the
+// version the frame names, so it counts as gone.
+gui_host_resolve_image :: proc(user: rawptr, image: gui.Image_Ref) -> contract.Gpu_TextureView {
+	h := (^Gui_Host_State)(user)
+	picture := snapshot.snapshot_get(h.snapshots, snapshot.Snapshot_Key(image.key))
+	if picture == nil || overview_image_ref(picture).version != image.version {
+		h.images_gone += 1
+		return nil
+	}
+	return picture.view
 }
 
 @(private = "file")

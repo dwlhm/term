@@ -40,8 +40,9 @@ Status: berlaku (keputusan pemilik 2026-12-24). Dijaga tes paritas
    juga dijalankan Term.app. Program Lua menyusun permintaan jendela lewat
    formatter yang sama (`control_format_request`).
 5. **Paritas dijaga tes.** Setiap aksi GUI (`Action_Id`,
-   `src/app/term/keymap.odin`) dan setiap hasil command center
-   (`Command_Center_Outcome`) punya padanan CLI atau alasan "interaksi
+   `src/app/term/keymap.odin`), setiap hasil command center
+   (`Command_Center_Outcome`) dan setiap kartu Overview
+   (`Overview_Target_Kind`: buka dan tutup) punya padanan CLI atau alasan "interaksi
    langsung" di `cli_parity_test.odin`; aksi baru tanpa baris itu membuat tes
    merah.
 
