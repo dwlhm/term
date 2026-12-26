@@ -1,8 +1,9 @@
 package term
 
-// Overview O3: Actions menu (⋯ / ⌘K), Move-to-Group submenu, Group Color swatches,
-// in-place Rename, and drag-to-reorder / drop-on-group.
+// Overview O3: Actions menu (⋯ / ⌘K) of one card or of the selected ones, Move-to-Group
+// submenu, Group Color swatches, in-place Rename, and drag-to-reorder / drop-on-group.
 
+import "core:fmt"
 import "core:strings"
 import "../../../packages/gui"
 import gui_widgets "../../../packages/gui/widgets"
@@ -33,6 +34,7 @@ OVERVIEW_MOVE_NEW_GROUP  :: u64(999)
 
 Overview_Menu_State :: struct {
 	open:            bool,
+	batch:           bool, // for the selected cards instead of target
 	target:          Overview_Target,
 	anchor:          gui.Layout_Rect,
 	items:           [OVERVIEW_MENU_MAX_ITEMS]gui_widgets.Menu_Item,
@@ -52,6 +54,7 @@ Overview_Menu_State :: struct {
 overview_menu_close :: proc(m: ^Overview_Menu_State) {
 	if m == nil do return
 	m.open = false
+	m.batch = false
 	m.submenu_open = false
 	m.item_count = 0
 	m.submenu_count = 0
@@ -60,15 +63,138 @@ overview_menu_close :: proc(m: ^Overview_Menu_State) {
 	m.pending_close = false
 }
 
+// overview_menu_open opens the menu of target, or during multi-select that of all selected
+// cards; there target matters only while none is selected: then it gets selected.
 overview_menu_open :: proc(o: ^Overview_State, target: Overview_Target, anchor: gui.Layout_Rect) {
-	if o == nil || target.kind == .None || target.kind == .Background || target.kind == .New_Tab || target.kind == .New_Group do return
+	if o == nil do return
+	target := target
+	if o.multi_select {
+		if len(o.selected_ids) == 0 && overview_is_item(target.kind) do append(&o.selected_ids, _card_id(&target))
+		if len(o.selected_ids) == 0 do return
+	} else if !overview_is_item(target.kind) {
+		return
+	}
 	overview_rename_cancel(o)
 	overview_menu_close(&o.menu)
 	o.menu.open = true
+	o.menu.batch = o.multi_select
 	o.menu.target = target
 	o.menu.anchor = anchor
 	o.menu.pending_swatch = -1
 	o.stale = true
+}
+
+@(private = "file")
+add :: proc(m: ^Overview_Menu_State, item: gui_widgets.Menu_Item) {
+	if m.item_count < len(m.items) {
+		m.items[m.item_count] = item
+		m.item_count += 1
+	}
+}
+
+@(private = "file")
+add_sub :: proc(m: ^Overview_Menu_State, item: gui_widgets.Menu_Item) {
+	if m.submenu_count < len(m.submenu_items) {
+		m.submenu_items[m.submenu_count] = item
+		m.submenu_count += 1
+	}
+}
+
+@(private = "file")
+key_of :: proc(app: ^Term_App, act: Action_Id) -> string {
+	buf: [64]u8
+	path := [1]keymap.Scope{keymap.ROOT}
+	return strings.clone(term_action_label(&app.gui.keymap, act, path[:], TERM_HOST_PLATFORM, buf[:]), context.temp_allocator)
+}
+
+// _move_submenu_make lists the groups a tab can move to. in_group is the one it is in now,
+// 0 = none, or several tabs.
+@(private = "file")
+_move_submenu_make :: proc(app: ^Term_App, m: ^Overview_Menu_State, in_group: u32) {
+	OTHER_ITEMS :: 3 // the separator and the two below
+	for &g in app.tabs_mgr.groups {
+		if m.submenu_count >= len(m.submenu_items) - OTHER_ITEMS do break
+		if g.id == in_group do continue
+		name := strings.clone(tabs_feat.group_name(&g), context.temp_allocator)
+		add_sub(m, {kind = .Action, id = OVERVIEW_MOVE_GROUP_BASE + u64(g.id), label = name})
+	}
+	if m.submenu_count > 0 do add_sub(m, {kind = .Separator})
+	add_sub(m, {kind = .Action, id = OVERVIEW_MOVE_NEW_GROUP, label = "New Group…"})
+	if in_group != 0 do add_sub(m, {kind = .Action, id = OVERVIEW_MOVE_GROUP_BASE, label = "Remove from Group"})
+}
+
+// _color_item is the swatch row; current is the colour in use, 0 = several.
+@(private = "file")
+_color_item :: proc(m: ^Overview_Menu_State, current: gui.Color) -> gui_widgets.Menu_Item {
+	for i in 0 ..< tabs_feat.GROUP_COLOR_COUNT do m.swatches[i] = _menu_color(tabs_feat.group_color_at(i))
+	return {
+		kind     = .Swatches,
+		id       = u64(Overview_Menu_Cmd.Color),
+		label    = "Color",
+		swatches = m.swatches[:],
+		swatch   = current,
+	}
+}
+
+// _targets_checked appends the targets of the selected cards, in the order on screen.
+@(private = "file")
+_targets_checked :: proc(o: ^Overview_State, out: ^[dynamic]Overview_Target) {
+	for &card, i in o.cards do if overview_is_checked(o, card.id) do append(out, o.targets[i])
+}
+
+// _batch_menu_make fills the menu for the selected cards; it stays empty when nothing can be
+// done with all of them.
+@(private = "file")
+_batch_menu_make :: proc(app: ^Term_App, m: ^Overview_Menu_State) {
+	targets := make([dynamic]Overview_Target, context.temp_allocator)
+	_targets_checked(&app.overview, &targets)
+	if len(targets) == 0 do return
+
+	kinds: bit_set[Overview_Target_Kind]
+	local_sessions := 0 // a peer's program is not ended from here
+	for target in targets {
+		kinds += {target.kind}
+		if target.kind == .Session && target.peer.len == 0 do local_sessions += 1
+	}
+
+	// _label is "Close Tab" for one and "Close 3 Tabs" for more.
+	_label :: proc(verb: string, n: int, noun: string) -> string {
+		return fmt.tprintf("%s %s", verb, noun) if n == 1 else fmt.tprintf("%s %d %ss", verb, n, noun)
+	}
+	close := gui_widgets.Menu_Item{kind = .Action, id = u64(Overview_Menu_Cmd.Close), danger = true}
+
+	switch kinds {
+	case {.Tab}:
+		add(m, {kind = .Action, id = u64(Overview_Menu_Cmd.Move_To_Group), label = "Move to Group", submenu = true})
+		add(m, {kind = .Action, id = u64(Overview_Menu_Cmd.Keep_In_Background), label = "Keep in Background"})
+		add(m, {kind = .Separator})
+		close.label = _label("Close", len(targets), "Tab")
+		if m.submenu_open do _move_submenu_make(app, m, 0)
+	case {.Group}:
+		current: gui.Color
+		for target, i in targets {
+			g := tabs_feat.tabs_manager_find_group(&app.tabs_mgr, target.group_id)
+			if g == nil do continue
+			color := _menu_color(g.color)
+			if i > 0 && color != current {
+				current = 0
+				break
+			}
+			current = color
+		}
+		add(m, _color_item(m, current))
+		add(m, {kind = .Separator})
+		add(m, {kind = .Action, id = u64(Overview_Menu_Cmd.Ungroup), label = _label("Ungroup", len(targets), "Group")})
+		close.label = _label("Close", len(targets), "Group")
+	case {.Popup}:
+		close.label = _label("Close", len(targets), "Popup")
+	case {.Session}:
+		if local_sessions == 0 do return
+		close.label = _label("Kill", local_sessions, "Session")
+	case:
+		close.label = _label("Close", len(targets), "Item")
+	}
+	add(m, close)
 }
 
 // overview_menu_sync builds menu items for the open menu into o.texts (context.temp_allocator).
@@ -80,17 +206,10 @@ overview_menu_sync :: proc(app: ^Term_App) {
 	m.item_count = 0
 	m.submenu_count = 0
 
-	add :: proc(m: ^Overview_Menu_State, item: gui_widgets.Menu_Item) {
-		if m.item_count < len(m.items) {
-			m.items[m.item_count] = item
-			m.item_count += 1
-		}
-	}
-
-	key_of :: proc(app: ^Term_App, act: Action_Id) -> string {
-		buf: [64]u8
-		path := [1]keymap.Scope{keymap.ROOT}
-		return strings.clone(term_action_label(&app.gui.keymap, act, path[:], TERM_HOST_PLATFORM, buf[:]), context.temp_allocator)
+	if m.batch {
+		_batch_menu_make(app, m)
+		if m.item_count == 0 do overview_menu_close(m)
+		return
 	}
 
 	switch m.target.kind {
@@ -116,39 +235,7 @@ overview_menu_sync :: proc(app: ^Term_App) {
 		add(m, {kind = .Separator})
 		add(m, {kind = .Action, id = u64(Overview_Menu_Cmd.Close), label = "Close Tab", shortcut = key_of(app, .Tab_Close), danger = true})
 
-		if m.submenu_open {
-			for &g in app.tabs_mgr.groups {
-				if m.submenu_count >= len(m.submenu_items) - 3 do break
-				if g.id == tab.group_id do continue
-				name := strings.clone(tabs_feat.group_name(&g), context.temp_allocator)
-				m.submenu_items[m.submenu_count] = {
-					kind  = .Action,
-					id    = OVERVIEW_MOVE_GROUP_BASE + u64(g.id),
-					label = name,
-				}
-				m.submenu_count += 1
-			}
-			if m.submenu_count > 0 && m.submenu_count < len(m.submenu_items) - 2 {
-				m.submenu_items[m.submenu_count] = {kind = .Separator}
-				m.submenu_count += 1
-			}
-			if m.submenu_count < len(m.submenu_items) {
-				m.submenu_items[m.submenu_count] = {
-					kind  = .Action,
-					id    = OVERVIEW_MOVE_NEW_GROUP,
-					label = "New Group…",
-				}
-				m.submenu_count += 1
-			}
-			if tab.group_id != 0 && m.submenu_count < len(m.submenu_items) {
-				m.submenu_items[m.submenu_count] = {
-					kind  = .Action,
-					id    = OVERVIEW_MOVE_GROUP_BASE,
-					label = "Remove from Group",
-				}
-				m.submenu_count += 1
-			}
-		}
+		if m.submenu_open do _move_submenu_make(app, m, tab.group_id)
 
 	case .Group:
 		g := tabs_feat.tabs_manager_find_group(&app.tabs_mgr, m.target.group_id)
@@ -156,20 +243,10 @@ overview_menu_sync :: proc(app: ^Term_App) {
 			overview_menu_close(m)
 			return
 		}
-		for i in 0 ..< tabs_feat.GROUP_COLOR_COUNT {
-			c := tabs_feat.group_color_at(i)
-			m.swatches[i] = _menu_color(c)
-		}
 		add(m, {kind = .Action, id = u64(Overview_Menu_Cmd.Open), label = "Open", shortcut = "↵"})
 		add(m, {kind = .Action, id = u64(Overview_Menu_Cmd.New_Tab_Here), label = "New Tab Here", shortcut = key_of(app, .Tab_New)})
 		add(m, {kind = .Action, id = u64(Overview_Menu_Cmd.Rename), label = "Rename…"})
-		add(m, {
-			kind     = .Swatches,
-			id       = u64(Overview_Menu_Cmd.Color),
-			label    = "Color",
-			swatches = m.swatches[:],
-			swatch   = _menu_color(g.color),
-		})
+		add(m, _color_item(m, _menu_color(g.color)))
 		add(m, {kind = .Separator})
 		add(m, {kind = .Action, id = u64(Overview_Menu_Cmd.Ungroup), label = "Ungroup Tabs"})
 		add(m, {kind = .Action, id = u64(Overview_Menu_Cmd.Close), label = "Close Group", shortcut = key_of(app, .Tab_Close), danger = true})
@@ -241,13 +318,22 @@ overview_menu_run :: proc(app: ^Term_App) -> bool {
 	cmd_id := m.pending_cmd
 	swatch_idx := m.pending_swatch
 	target := m.target
+	// What acts on several cards runs over targets: the selected ones, or just target.
+	targets := make([dynamic]Overview_Target, context.temp_allocator)
+	if m.batch {
+		_targets_checked(o, &targets)
+		target = {}
+		overview_multi_select_exit(o)
+	} else {
+		append(&targets, target)
+	}
 	overview_menu_close(m)
 	o.stale = true
 
 	if cmd_id == OVERVIEW_MOVE_NEW_GROUP {
-		if target.kind == .Tab {
+		if len(targets) > 0 && targets[0].kind == .Tab {
 			if gid, ok := tabs_feat.tabs_manager_create_group(&app.tabs_mgr, "New Group", .Named); ok {
-				_ = app_move_tab_to_group(app, target.tab_id, gid)
+				for tab in targets do _ = app_move_tab_to_group(app, tab.tab_id, gid)
 				if place := overview_place(o); place != nil && place.level == .Groups {
 					overview_rename_begin(app, {kind = .Group, group_id = gid})
 				}
@@ -257,9 +343,7 @@ overview_menu_run :: proc(app: ^Term_App) -> bool {
 	}
 	if cmd_id >= OVERVIEW_MOVE_GROUP_BASE {
 		gid := u32(cmd_id - OVERVIEW_MOVE_GROUP_BASE)
-		if target.kind == .Tab {
-			_ = app_move_tab_to_group(app, target.tab_id, gid)
-		}
+		for tab in targets do if tab.kind == .Tab do _ = app_move_tab_to_group(app, tab.tab_id, gid)
 		return true
 	}
 
@@ -289,22 +373,22 @@ overview_menu_run :: proc(app: ^Term_App) -> bool {
 			}
 		}
 	case .Keep_In_Background:
-		if target.kind == .Tab {
-			if idx := tabs_feat.tabs_manager_tab_index(&app.tabs_mgr, target.tab_id); idx >= 0 {
+		for tab in targets {
+			if tab.kind != .Tab do continue
+			if idx := tabs_feat.tabs_manager_tab_index(&app.tabs_mgr, tab.tab_id); idx >= 0 {
 				app_select_tab(app, idx)
 				app_execute_action(app, .Tab_Detach)
 			}
 		}
 	case .Color:
-		if target.kind == .Group && swatch_idx >= 0 {
-			_ = tabs_feat.tabs_manager_set_group_color(&app.tabs_mgr, target.group_id, swatch_idx)
+		for group in targets {
+			if group.kind == .Group && swatch_idx >= 0 do _ = tabs_feat.tabs_manager_set_group_color(&app.tabs_mgr, group.group_id, swatch_idx)
 		}
 	case .Ungroup:
-		if target.kind == .Group {
-			_ = tabs_feat.tabs_manager_ungroup(&app.tabs_mgr, target.group_id)
-		}
+		for group in targets do if group.kind == .Group do _ = tabs_feat.tabs_manager_ungroup(&app.tabs_mgr, group.group_id)
 	case .Close:
-		_close_target(app, &target)
+		if target.kind != .None do _close_target(app, &target)
+		else do overview_close_targets(app, targets[:])
 	}
 	return true
 }

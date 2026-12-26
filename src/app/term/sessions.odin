@@ -36,7 +36,10 @@ app_sessions_poll :: proc(app: ^Term_App) -> (dirty: bool) {
 				if !ev.sessions.ok do break
 				dirty |= _apply_row(app, row, ev.peer)
 			}
-			if local do app_quit_rows_arrived(app)
+			if local {
+				app_quit_rows_arrived(app)
+				app_startup_overview_check(app)
+			}
 		case .Core_Lost:
 			// A peer's client tried again in client_set_poll: linked, it lists
 			// its sessions again; lost, client_set_retry links it later. Its

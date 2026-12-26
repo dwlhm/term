@@ -154,8 +154,8 @@ app_needs_animation :: proc(app: ^Term_App) -> bool {
 	if app.layout.top_bar_anim_t > 0.0 && app.layout.top_bar_anim_t < 1.0 do return true
 	if drop_effect_is_active(&app.drop_effect) do return true
 	if (app.cmd_center.visible && app.cmd_center.anim_t < 1.0) || app.cmd_center.closing do return true
-	if (app.quit.dialog.anim.visible && app.quit.dialog.anim.t < 1.0) || app.quit.dialog.anim.closing do return true
-	if (app.takeover.anim.visible && app.takeover.anim.t < 1.0) || app.takeover.anim.closing do return true
+	if modal_anim_active(app.quit.dialog.anim) do return true
+	if modal_anim_active(app.takeover.anim) do return true
 	if divider_anim_is_active(&app.divider_anim) do return true
 	// the held-input warning is drawn until it times out
 	if app.automation_notice.session != nil && automation_notice_active(app.automation_notice, app.automation_notice.session) do return true

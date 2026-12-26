@@ -59,7 +59,8 @@ Term_App :: struct {
 	clipboard:     Clipboard_Bridge,
 	search:        Search_State,
 	cmd_center:    Command_Center_State,
-	overview:      Overview_State, // drawn by gui
+	overview:               Overview_State, // drawn by gui
+	startup_overview_check: bool,           // open Overview once on launch if background sessions exist
 	km:           keymap.Keymap,
 	key_resolver:  keymap.Resolver,
 
@@ -283,6 +284,7 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	mux_feat.multiplexer_init(&app.mux, client_feat.client_set_provider(&app.clients))
 	sess_feat.session_registry_init(&app.session_reg)
 	_ = client_feat.client_list(&app.clients.local) // background sessions for the pill
+	app.startup_overview_check = app.role == .Primary
 
 	// Create initial terminal pane & tab strictly inside content_area (below top bar!)
 	content_area := layout_compute_content_area(&app.layout)
@@ -446,12 +448,14 @@ app_run :: proc(app: ^Term_App) {
 		}
 		if !app.running do break
 
-		layout_update(&app.layout, dt)
-		drop_effect_update(&app.drop_effect, dt)
-		_ = command_center_update(&app.cmd_center, dt)
-		_ = quit_dialog_update(&app.quit.dialog, dt)
-		_ = modal_anim_update(&app.takeover.anim, dt)
-		if divider_anim_update(&app.divider_anim, dt) do chrome_dirty = true
+		// Never integrate an idle WaitEventTimeout sleep duration into UI animations.
+		anim_dt := dt if dt <= 0.05 else f32(1.0 / 60.0)
+		layout_update(&app.layout, anim_dt)
+		drop_effect_update(&app.drop_effect, anim_dt)
+		_ = command_center_update(&app.cmd_center, anim_dt)
+		_ = quit_dialog_update(&app.quit.dialog, anim_dt)
+		_ = modal_anim_update(&app.takeover.anim, anim_dt)
+		if divider_anim_update(&app.divider_anim, anim_dt) do chrome_dirty = true
 
 		for &p in app.mux.panes do if p.session != nil do sess_feat.session_set_pixel_requests_paused(p.session, !app.window_visible)
 		drained, shown := mux_feat.multiplexer_drain_all(&app.mux)

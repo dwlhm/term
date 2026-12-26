@@ -228,20 +228,24 @@ gui_pill_build :: proc(ui: ^gui.Ui, props: Gui_Pill_Props) -> (res: Gui_Pill_Geo
 		style := _abs_style(br)
 		style.justify, style.align_items = .Center, .Center
 		vis := gui.Visual {
-			bg          = props.group_color,
-			radius      = BADGE_RADIUS,
-			text_color  = BADGE_TEXT_COLOR,
-			font_size   = BADGE_FONT_SIZE,
-			font_weight = .Bold,
-			cursor      = .Pointer,
-			flags       = {.Hit},
-			opacity     = opacity,
+			bg      = props.group_color,
+			radius  = BADGE_RADIUS,
+			cursor  = .Pointer,
+			flags   = {.Hit},
+			opacity = opacity,
 		}
 		if props.hovered == .Group {
 			vis.bg = _tint_white(props.group_color, 0.18)
 			vis.shadow = BADGE_HOVER_HALO
 		}
-		gui.node_open(ui, "identity_badge", style, vis, string(res.badge_buf[:res.badge_len]), key = 0x4944_4247)
+		gui.node_open(ui, "identity_badge", style, vis, key = 0x4944_4247)
+		gui.node_open(ui, "identity_badge_text", {}, {
+			text_color  = BADGE_TEXT_COLOR,
+			font_size   = BADGE_FONT_SIZE,
+			font_weight = .Bold,
+			opacity     = opacity,
+		}, string(res.badge_buf[:res.badge_len]))
+		gui.node_close(ui)
 		gui.node_close(ui)
 	}
 
@@ -249,17 +253,21 @@ gui_pill_build :: proc(ui: ^gui.Ui, props: Gui_Pill_Props) -> (res: Gui_Pill_Geo
 	style := _abs_style(tr)
 	style.justify, style.align_items = .Center, .Center
 	vis := gui.Visual {
-		bg          = PILL_HOVER_BG if props.hovered == .Title else 0,
-		radius      = tr.h * 0.5,
+		bg      = PILL_HOVER_BG if props.hovered == .Title else 0,
+		radius  = tr.h * 0.5,
+		cursor  = .Pointer,
+		flags   = {.Hit, .Clip},
+		opacity = opacity,
+	}
+	title := props.title if len(props.title) > 0 else "Shell"
+	gui.node_open(ui, "identity_title", style, vis, key = 0x4944_5454)
+	gui.node_open(ui, "identity_title_text", {}, {
 		text_color  = TITLE_TEXT_COLOR,
 		font_size   = TITLE_FONT_SIZE,
 		font_weight = .Bold,
-		cursor      = .Pointer,
-		flags       = {.Hit},
 		opacity     = opacity,
-	}
-	title := props.title if len(props.title) > 0 else "Shell"
-	gui.node_open(ui, "identity_title", style, vis, title, key = 0x4944_5454)
+	}, title)
+	gui.node_close(ui)
 	gui.node_close(ui)
 	return res
 }

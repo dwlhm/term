@@ -6,6 +6,7 @@ package term
 import "core:mem"
 import "core:strings"
 import "core:testing"
+import "core:time"
 import "vendor:sdl3"
 import composer "../../../packages/composer"
 import contract "../../../packages/composer/backend"
@@ -304,11 +305,28 @@ test_overview_tabs_level :: proc(t: ^testing.T) {
 	_select(&f, second)
 	_select(&f, first)
 
-	// Without groups the pill opens the tabs.
-	testing.expect_value(t, app_overview_home(f.app).level, Overview_Level.Tabs)
+	// ⇧⌘O (app_overview_home) always reaches Overview root (Groups), even with no groups yet.
+	testing.expect_value(t, app_overview_home(f.app).level, Overview_Level.Groups)
+	// Smart startup: fresh window (0 background sessions, 0 groups) stays on terminal.
+	f.app.startup_overview_check = true
+	app_startup_overview_check(f.app)
+	testing.expect(t, !overview_is_open(&f.app.overview), "fresh startup stays on terminal")
+	// Smart startup: with an existing background session, opens Overview Root once.
+	_ = sess_feat.session_registry_apply_row(&f.app.session_reg, {id = 99, state = .Running, active = true, title = "vite"}, "", false)
+	f.app.startup_overview_check = true
+	app_startup_overview_check(f.app)
+	testing.expect(t, overview_is_open(&f.app.overview) && overview_place(&f.app.overview).level == .Groups, "opens Overview root when background sessions exist")
+	overview_close(&f.app.overview)
+	app_startup_overview_check(f.app)
+	testing.expect(t, !overview_is_open(&f.app.overview), "startup check runs only once")
+	_ = sess_feat.session_registry_remove(&f.app.session_reg, 99, "")
+
 	app_execute_action(f.app, .Tab_List_Toggle)
 	_run(t, &f)
 	_expect_titles(t, &f, "first", "second", "never shown", "New Tab")
+	testing.expect_value(t, len(f.app.overview.props.breadcrumbs), 2)
+	testing.expect_value(t, f.app.overview.props.breadcrumbs[0].label, "Groups")
+	testing.expect_value(t, f.app.overview.props.breadcrumbs[1].label, "All Tabs")
 	testing.expect_value(t, f.app.overview.props.esc.label, "Close Tab List")
 	testing.expect_value(t, f.app.overview.props.filter_placeholder, "Filter tabs")
 	testing.expect_value(t, f.app.overview.props.hints[0], gui_widgets.Overview_Hint{"Open", "↵"})
@@ -664,8 +682,8 @@ test_overview_close_asks_and_steps_aside :: proc(t: ^testing.T) {
 	_do(t, &f, {kind = .Close, target = target})
 	testing.expect_value(t, f.app.quit.phase, Quit_Phase.Asking)
 	testing.expect_value(t, f.app.quit.group_id, web)
-	testing.expect(t, overview_is_open(o) && !overview_is_shown(o), "the dialog is below the gui, so the cards make way")
-	testing.expect(t, !gui_host_takes_keys(&f.app.gui), "the dialog has the keys")
+	testing.expect(t, overview_is_open(o) && overview_is_shown(o), "overview stays visible behind the gui dialog scrim")
+	testing.expect(t, gui_host_takes_keys(&f.app.gui), "the gui dialog has the keys")
 
 	quit_dialog_handle_key(f.app, sdl3.K_ESCAPE)
 	_run(t, &f)
@@ -783,6 +801,18 @@ test_overview_rests_and_does_not_allocate :: proc(t: ^testing.T) {
 	for _ in 0 ..< 64 do step(&f)
 	testing.expect_value(t, heap.total_allocation_count, heap_before)
 	testing.expect_value(t, temp.total_allocation_count, temp_before)
+
+	// Nor does it while cards are selected and their menu is open.
+	o := &f.app.overview
+	o.multi_select = true
+	append(&o.selected_ids, o.cards[0].id, o.cards[1].id)
+	overview_menu_open(o, {}, {100, 100, 1, 1})
+	for _ in 0 ..< 8 do step(&f)
+	heap_before, temp_before = heap.total_allocation_count, temp.total_allocation_count
+	for _ in 0 ..< 64 do step(&f)
+	testing.expect_value(t, heap.total_allocation_count, heap_before)
+	testing.expect_value(t, temp.total_allocation_count, temp_before)
+	testing.expect(t, o.menu.open && o.multi_select, "still selecting")
 	_expect_titles(t, &f, "a", "renamed", "c", "d", "New Tab")
 }
 
@@ -935,4 +965,406 @@ test_overview_o3_layered_esc :: proc(t: ^testing.T) {
 	o.pending = {kind = .Escape}
 	_ = app_overview_run(f.app)
 	testing.expect(t, !overview_is_open(o), "Esc 5 closes Overview")
+}
+
+// ----------------------------------------------------------------------------
+// Multi-select
+// ----------------------------------------------------------------------------
+
+@(private = "file")
+_text_center :: proc(t: ^testing.T, f: ^Fixture, text: string, loc := #caller_location) -> (x, y: f32) {
+	for c in gui.commands(&f.app.gui.ui) do if c.kind == .Text && c.text == text do return c.rect.x + c.rect.w / 2, c.rect.y + c.rect.h / 2
+	testing.expectf(t, false, "%q is not on screen", text, loc = loc)
+	return
+}
+
+// _hold presses the card named title for a second, by the app's clock, and lets go.
+@(private = "file")
+_hold :: proc(t: ^testing.T, f: ^Fixture, title: string, loc := #caller_location) {
+	x, y := _text_center(t, f, title, loc)
+	_ = _send(&f.app.gui, _motion(x, y))
+	_run(t, f, loc)
+	_ = _send(&f.app.gui, _button(true, x, y))
+	_run(t, f, loc)
+	f.app.start_time = time.time_add(f.app.start_time, -time.Second)
+	_run(t, f, loc)
+	_ = _send(&f.app.gui, _button(false, x, y))
+	_run(t, f, loc)
+}
+
+@(private = "file")
+_right_click :: proc(t: ^testing.T, f: ^Fixture, title: string, loc := #caller_location) {
+	x, y := _text_center(t, f, title, loc)
+	_ = _send(&f.app.gui, _motion(x, y))
+	_run(t, f, loc)
+	_ = _send(&f.app.gui, _button(true, x, y, sdl3.BUTTON_RIGHT))
+	_run(t, f, loc)
+	_ = _send(&f.app.gui, _button(false, x, y, sdl3.BUTTON_RIGHT))
+	_run(t, f, loc)
+}
+
+// _choose starts multi-select with the cards of these titles.
+@(private = "file")
+_choose :: proc(t: ^testing.T, f: ^Fixture, titles: ..string, loc := #caller_location) {
+	_hold(t, f, titles[0], loc)
+	for title in titles[1:] do _click(t, f, title, loc)
+	testing.expect(t, f.app.overview.multi_select, "selecting", loc = loc)
+	testing.expect_value(t, len(f.app.overview.selected_ids), len(titles), loc)
+}
+
+@(private = "file")
+_expect_checked :: proc(t: ^testing.T, f: ^Fixture, want: ..string, loc := #caller_location) {
+	count := 0
+	for card in f.app.overview.cards do if card.checked do count += 1
+	testing.expect_value(t, count, len(want), loc)
+	for title in want {
+		card, _ := _card(t, f, title, loc)
+		testing.expectf(t, card.checked, "%q is checked", title, loc = loc)
+	}
+}
+
+@(private = "file")
+_expect_menu :: proc(t: ^testing.T, f: ^Fixture, want: ..string, loc := #caller_location) {
+	m := &f.app.overview.menu
+	testing.expect(t, m.open && m.batch, "the batch menu is open", loc = loc)
+	labels := make([dynamic]string, context.temp_allocator)
+	for item in m.items[:m.item_count] do if item.kind != .Separator do append(&labels, item.label)
+	if !testing.expect_value(t, len(labels), len(want), loc) do return
+	for label, i in labels do testing.expect_value(t, label, want[i], loc)
+}
+
+@(private = "file")
+_group_of :: proc(f: ^Fixture, tab_id: u32) -> u32 {
+	idx := tabs_feat.tabs_manager_tab_index(&f.app.tabs_mgr, tab_id)
+	return f.app.tabs_mgr.entries[idx].group_id if idx >= 0 else 0
+}
+
+// _link_all makes every pane count as running a program: without a core to ask, closing one
+// brings the dialog.
+@(private = "file")
+_link_all :: proc(f: ^Fixture) {
+	for sess, i in f.sessions do f.app.clients.local.links[i] = {state = .Attached, id = u32(10 + i), sess = sess}
+}
+
+@(test)
+test_overview_long_press_selects_and_clicks_toggle :: proc(t: ^testing.T) {
+	f: Fixture
+	_setup(t, &f)
+	defer _teardown(&f)
+	for title in ([?]string{"one", "two", "three"}) do _, _ = _add_tab(&f, title)
+	for title, i in ([?]string{"one", "two", "three"}) do _ = tabs_feat.tabs_manager_set_custom_title(&f.app.tabs_mgr, i, title) // closing retitles the shown tab
+	o := &f.app.overview
+	_open(t, &f, {level = .Tabs})
+	card, _ := _card(t, &f, "one")
+	testing.expect(t, card.selectable && !card.checked)
+	card, _ = _card(t, &f, "New Tab")
+	testing.expect(t, !card.selectable, "an action card is nothing to select")
+
+	_hold(t, &f, "one")
+	testing.expect(t, o.multi_select && overview_is_open(o), "holding selects, letting go opens nothing")
+	_expect_checked(t, &f, "one")
+	testing.expect(t, o.props.multi_select)
+	testing.expect_value(t, o.props.esc, gui_widgets.Overview_Hint{"Done", "esc"})
+	if !testing.expect_value(t, len(o.props.hints), 2) do return
+	testing.expect_value(t, o.props.hints[0], gui_widgets.Overview_Hint{label = "1 selected"})
+	testing.expect_value(t, o.props.hints[1].label, "Actions")
+	testing.expect_value(t, o.props.hints[1].key, "⌘K")
+
+	_click(t, &f, "two")
+	_expect_checked(t, &f, "one", "two")
+	_click(t, &f, "2 selected") // only says how many
+	_expect_checked(t, &f, "one", "two")
+	_click(t, &f, "one")
+	_expect_checked(t, &f, "two")
+
+	// A card that goes takes its selection along.
+	_click(t, &f, "three")
+	app_close_tab(f.app, 2)
+	_run(t, &f)
+	testing.expect_value(t, len(o.selected_ids), 1)
+	testing.expect_value(t, o.props.hints[0].label, "1 selected")
+
+	// With nothing selected there is no menu, until a right click selects a card.
+	_click(t, &f, "two")
+	testing.expect(t, o.multi_select && len(o.selected_ids) == 0, "still selecting")
+	testing.expect(t, app_overview_shortcut(f.app, .Overview_Actions))
+	_click(t, &f, "Actions")
+	testing.expect(t, !o.menu.open, "nothing to act on")
+	_right_click(t, &f, "two")
+	_expect_checked(t, &f, "two")
+	_expect_menu(t, &f, "Move to Group", "Keep in Background", "Close Tab")
+}
+
+@(test)
+test_overview_multi_select_ends :: proc(t: ^testing.T) {
+	f: Fixture
+	_setup(t, &f)
+	defer _teardown(&f)
+	web := _add_group(&f, "WEB")
+	_, _ = _add_tab(&f, "one", web)
+	_, _ = _add_tab(&f, "two", web)
+	o := &f.app.overview
+	_open(t, &f, {level = .Groups})
+	_do(t, &f, {kind = .Activate, target = {kind = .Group, group_id = web}})
+	_type(t, &f, "o") // both match
+
+	// Esc: submenu, menu, multi-select, filter, level.
+	_choose(t, &f, "one", "two")
+	testing.expect(t, app_overview_shortcut(f.app, .Overview_Actions))
+	_run(t, &f)
+	_click(t, &f, "Move to Group")
+	testing.expect(t, o.menu.submenu_open)
+	_escape(t, &f)
+	testing.expect(t, o.menu.open && !o.menu.submenu_open && o.multi_select, "Esc 1 closes the submenu")
+	_escape(t, &f)
+	testing.expect(t, !o.menu.open && o.multi_select, "Esc 2 closes the menu")
+	_expect_checked(t, &f, "one", "two")
+	_escape(t, &f)
+	testing.expect(t, !o.multi_select && len(o.selected_ids) == 0, "Esc 3 ends multi-select")
+	testing.expect(t, o.depth == 2 && len(o.filter) == 1, "and only that")
+	_expect_checked(t, &f)
+	_escape(t, &f)
+	testing.expect(t, o.depth == 2 && len(o.filter) == 0, "Esc 4 clears the filter")
+
+	// Any way out of the place ends it too.
+	_choose(t, &f, "one")
+	_do(t, &f, {kind = .Breadcrumb, crumb = 0})
+	testing.expect(t, o.depth == 1 && !o.multi_select && len(o.selected_ids) == 0, "up")
+	_choose(t, &f, "WEB")
+	_do(t, &f, {kind = .Activate, target = {kind = .Group, group_id = web}})
+	testing.expect(t, o.depth == 2 && !o.multi_select && len(o.selected_ids) == 0, "down")
+	_choose(t, &f, "one")
+	overview_close(o)
+	testing.expect(t, !o.multi_select && len(o.selected_ids) == 0, "closed")
+}
+
+@(test)
+test_overview_batch_move_to_group :: proc(t: ^testing.T) {
+	f: Fixture
+	_setup(t, &f)
+	defer _teardown(&f)
+	web, api := _add_group(&f, "web"), _add_group(&f, "api")
+	one, _ := _add_tab(&f, "one", web)
+	two, _ := _add_tab(&f, "two")
+	three, _ := _add_tab(&f, "three")
+	o := &f.app.overview
+
+	_open(t, &f, {level = .Tabs})
+	_choose(t, &f, "one", "two")
+	_click(t, &f, "Actions")
+	_expect_menu(t, &f, "Move to Group", "Keep in Background", "Close 2 Tabs")
+	_click(t, &f, "Move to Group")
+	m := &o.menu
+	if !testing.expect_value(t, m.submenu_count, 4) do return
+	for want, i in ([?]string{"web", "api", "", "New Group…"}) do testing.expect_value(t, m.submenu_items[i].label, want)
+	_click(t, &f, "api")
+	testing.expect_value(t, _group_of(&f, one), api)
+	testing.expect_value(t, _group_of(&f, two), api)
+	testing.expect_value(t, _group_of(&f, three), 0)
+	testing.expect(t, !o.multi_select && !o.menu.open && overview_is_open(o), "an action ends multi-select")
+
+	// One new group takes them all.
+	_choose(t, &f, "two", "three")
+	_click(t, &f, "Actions")
+	_click(t, &f, "Move to Group")
+	_click(t, &f, "New Group…")
+	testing.expect_value(t, len(f.app.tabs_mgr.groups), 3)
+	fresh := _group_of(&f, two)
+	testing.expect(t, fresh != 0 && fresh != web && fresh != api, "a group of their own")
+	testing.expect_value(t, _group_of(&f, three), fresh)
+	testing.expect_value(t, _group_of(&f, one), api)
+	testing.expect(t, !o.multi_select)
+}
+
+@(test)
+test_overview_batch_group_color_and_ungroup :: proc(t: ^testing.T) {
+	f: Fixture
+	_setup(t, &f)
+	defer _teardown(&f)
+	web, api, ops := _add_group(&f, "web"), _add_group(&f, "api"), _add_group(&f, "ops")
+	one, _ := _add_tab(&f, "one", web)
+	two, _ := _add_tab(&f, "two", api)
+	three, _ := _add_tab(&f, "three", ops)
+	tm := &f.app.tabs_mgr
+	o := &f.app.overview
+	ops_color := tabs_feat.tabs_manager_find_group(tm, ops).color
+	_ = tabs_feat.tabs_manager_set_group_color(tm, web, 0)
+	_ = tabs_feat.tabs_manager_set_group_color(tm, api, 1)
+
+	_open(t, &f, {level = .Groups})
+	_choose(t, &f, "WEB", "API")
+	_click(t, &f, "Actions")
+	_expect_menu(t, &f, "Color", "Ungroup 2 Groups", "Close 2 Groups")
+	testing.expect_value(t, o.menu.items[0].swatch, 0) // two colours: none is the one in use
+	o.menu.pending_cmd, o.menu.pending_swatch = u64(Overview_Menu_Cmd.Color), 3
+	_run(t, &f)
+	testing.expect_value(t, tabs_feat.tabs_manager_find_group(tm, web).color, tabs_feat.group_color_at(3))
+	testing.expect_value(t, tabs_feat.tabs_manager_find_group(tm, api).color, tabs_feat.group_color_at(3))
+	testing.expect_value(t, tabs_feat.tabs_manager_find_group(tm, ops).color, ops_color)
+	testing.expect(t, !o.multi_select)
+
+	_choose(t, &f, "WEB", "API")
+	_click(t, &f, "Actions")
+	testing.expect(t, o.menu.items[0].swatch != 0, "now they share one")
+	_click(t, &f, "Ungroup 2 Groups")
+	testing.expect(t, tabs_feat.tabs_manager_find_group(tm, web) == nil && tabs_feat.tabs_manager_find_group(tm, api) == nil, "both are gone")
+	testing.expect_value(t, len(tm.entries), 3)
+	testing.expect_value(t, _group_of(&f, one), 0)
+	testing.expect_value(t, _group_of(&f, two), 0)
+	testing.expect_value(t, _group_of(&f, three), ops)
+	testing.expect(t, !o.multi_select)
+}
+
+@(test)
+test_overview_batch_close_tabs :: proc(t: ^testing.T) {
+	f: Fixture
+	_setup(t, &f)
+	defer _teardown(&f)
+	for title in ([?]string{"one", "two", "three"}) do _, _ = _add_tab(&f, title)
+	for title, i in ([?]string{"one", "two", "three"}) do _ = tabs_feat.tabs_manager_set_custom_title(&f.app.tabs_mgr, i, title)
+	_link_all(&f)
+	o := &f.app.overview
+	_open(t, &f, {level = .Tabs})
+
+	// One dialog asks about all of them; cancelling closes none.
+	_choose(t, &f, "one", "three")
+	_click(t, &f, "Actions")
+	_click(t, &f, "Close 2 Tabs")
+	testing.expect_value(t, f.app.quit.phase, Quit_Phase.Asking)
+	testing.expect_value(t, f.app.quit.count, 2)
+	testing.expect(t, !o.multi_select)
+	quit_dialog_handle_key(f.app, sdl3.K_ESCAPE)
+	_run(t, &f)
+	testing.expect_value(t, len(f.app.tabs_mgr.entries), 3)
+
+	_choose(t, &f, "one", "three")
+	_click(t, &f, "Actions")
+	_click(t, &f, "Close 2 Tabs")
+	quit_dialog_handle_key(f.app, sdl3.K_RETURN)
+	_run(t, &f)
+	_expect_titles(t, &f, "two", "New Tab")
+}
+
+@(test)
+test_overview_batch_close_groups_and_items :: proc(t: ^testing.T) {
+	f: Fixture
+	_setup(t, &f)
+	defer _teardown(&f)
+	web, empty := _add_group(&f, "web"), _add_group(&f, "empty")
+	_, _ = _add_tab(&f, "one", web)
+	_, _ = _add_tab(&f, "two", web)
+	_, _ = _add_tab(&f, "loose")
+	_, _ = _add_tab(&f, "stays")
+	for title, i in ([?]string{"one", "two", "loose", "stays"}) do _ = tabs_feat.tabs_manager_set_custom_title(&f.app.tabs_mgr, i, title)
+	_link_all(&f)
+	tm := &f.app.tabs_mgr
+	_open(t, &f, {level = .Groups})
+
+	// Cancelling keeps every group, the empty one too.
+	_choose(t, &f, "WEB", "EMPTY")
+	_click(t, &f, "Actions")
+	_click(t, &f, "Close 2 Groups")
+	testing.expect_value(t, f.app.quit.count, 2)
+	quit_dialog_handle_key(f.app, sdl3.K_ESCAPE)
+	_run(t, &f)
+	testing.expect_value(t, len(tm.entries), 4)
+	testing.expect_value(t, len(tm.groups), 2)
+
+	// Groups and tabs together: again one dialog.
+	_choose(t, &f, "WEB", "loose")
+	_click(t, &f, "Actions")
+	_expect_menu(t, &f, "Close 2 Items")
+	_click(t, &f, "Close 2 Items")
+	testing.expect_value(t, f.app.quit.count, 3)
+	quit_dialog_handle_key(f.app, sdl3.K_RETURN)
+	_run(t, &f)
+	testing.expect(t, tabs_feat.tabs_manager_find_group(tm, web) == nil, "the group went with its tabs")
+	testing.expect(t, tabs_feat.tabs_manager_find_group(tm, empty) != nil, "it was not selected")
+	testing.expect_value(t, len(tm.entries), 1)
+
+	// Empty groups go at once, although the last dialog's tabs are long closed.
+	other := _add_group(&f, "other")
+	_run(t, &f)
+	_choose(t, &f, "EMPTY", "OTHER")
+	_click(t, &f, "Actions")
+	_click(t, &f, "Close 2 Groups")
+	testing.expect_value(t, f.app.quit.phase, Quit_Phase.Idle)
+	testing.expect(t, tabs_feat.tabs_manager_find_group(tm, empty) == nil && tabs_feat.tabs_manager_find_group(tm, other) == nil)
+	testing.expect_value(t, len(tm.entries), 1)
+}
+
+@(test)
+test_overview_batch_background_and_popups :: proc(t: ^testing.T) {
+	f: Fixture
+	_setup(t, &f)
+	defer _teardown(&f)
+	one, one_sess := _add_tab(&f, "one")
+	two, two_sess := _add_tab(&f, "two")
+	stays, sess := _add_tab(&f, "stays")
+	for title, i in ([?]string{"one", "two", "stays"}) do _ = tabs_feat.tabs_manager_set_custom_title(&f.app.tabs_mgr, i, title)
+	o := &f.app.overview
+
+	_open(t, &f, {level = .Tabs})
+	_choose(t, &f, "one", "two")
+	_click(t, &f, "Actions")
+	_click(t, &f, "Keep in Background")
+	_expect_titles(t, &f, "stays", "New Tab")
+	testing.expect(t, tabs_feat.tabs_manager_tab_index(&f.app.tabs_mgr, one) < 0 && tabs_feat.tabs_manager_tab_index(&f.app.tabs_mgr, two) < 0, "both tabs are gone")
+	for &p in f.app.mux.panes do testing.expect(t, p.session != one_sess && p.session != two_sess, "no pane shows their sessions")
+	testing.expect(t, !o.multi_select && overview_is_open(o))
+
+	// Popups 7 "picker", 8 "help" and 9 "log", as a program opens them: closing needs real ones.
+	core_terminal.terminal_feed_string(&sess.term, "\x1b]8400;3;7;20;6;0;0;0;5;2;1;cGlja2Vy\x1b\\")
+	core_terminal.terminal_feed_string(&sess.term, "\x1b]8400;3;8;20;6;0;0;0;5;2;1;aGVscA==\x1b\\")
+	core_terminal.terminal_feed_string(&sess.term, "\x1b]8400;3;9;20;6;0;0;0;5;2;1;bG9n\x1b\\")
+	_do(t, &f, {kind = .Show_Popups, target = {kind = .Tab, tab_id = stays}})
+	_choose(t, &f, "picker", "log")
+	_click(t, &f, "Actions")
+	_expect_menu(t, &f, "Close 2 Popups")
+	_click(t, &f, "Close 2 Popups")
+	_expect_titles(t, &f, "help")
+	testing.expect(t, !o.multi_select)
+}
+
+// Killing always asks, about one session at a time; keeping one ends the round.
+@(test)
+test_overview_batch_kill_sessions :: proc(t: ^testing.T) {
+	f: Fixture
+	_setup(t, &f)
+	defer _teardown(&f)
+	_, _ = _add_tab(&f, "tab")
+	reg := &f.app.session_reg
+	for title, i in ([?]string{"build", "serve", "watch"}) {
+		_ = sess_feat.session_registry_apply_row(reg, {id = u32(5 + i), state = .Running, title = title}, "", false)
+	}
+	_ = sess_feat.session_registry_apply_row(reg, {id = 5, state = .Running, title = "remote"}, "peer", false)
+	o := &f.app.overview
+	_open(t, &f, {level = .Background})
+
+	_choose(t, &f, "remote")
+	testing.expect(t, app_overview_shortcut(f.app, .Overview_Actions))
+	_run(t, &f)
+	testing.expect(t, !o.menu.open && o.multi_select, "a peer's program is not ended from here")
+
+	for title in ([?]string{"build", "serve", "watch"}) do _click(t, &f, title)
+	_click(t, &f, "Actions")
+	_expect_menu(t, &f, "Kill 3 Sessions")
+	_click(t, &f, "Kill 3 Sessions")
+	testing.expect(t, !o.multi_select)
+	first := f.app.quit.session_id
+	testing.expect_value(t, f.app.quit.phase, Quit_Phase.Asking)
+	testing.expect_value(t, f.app.quit.kind, End_Kind.Kill_Session)
+
+	// No core runs here to take the kill, so do what it does: the session is gone.
+	_ = sess_feat.session_registry_remove(reg, first, "")
+	app_quit_cancel(f.app)
+	_run(t, &f)
+	second := f.app.quit.session_id
+	testing.expect(t, f.app.quit.phase == .Asking && second != first, "the next one is asked about")
+
+	quit_dialog_handle_key(f.app, sdl3.K_ESCAPE)
+	_run(t, &f)
+	testing.expect_value(t, f.app.quit.phase, Quit_Phase.Idle)
+	testing.expect_value(t, len(o.batch.kills), 0)
+	testing.expect_value(t, sess_feat.session_registry_count(reg), 3)
 }

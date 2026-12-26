@@ -127,13 +127,14 @@ gui_search_bar_build :: proc(ui: ^gui.Ui, search: ^Search_State, top_y: f32) -> 
 	}
 
 	status_style := gui.Style {
-		width       = gui.px(status_w),
-		height      = gui.px(16),
+		min_width   = gui.px(status_w),
 		align_items = .Center,
 		justify     = .End,
 		shrink      = 0,
 	}
-	gui.node_open(ui, "search_status", status_style, {text_color = status_col, font_size = 11}, status)
+	gui.node_open(ui, "search_status", status_style, {})
+	gui.node_open(ui, "search_status_text", {}, {text_color = status_col, font_size = 11}, status)
+	gui.node_close(ui)
 	gui.node_close(ui)
 	return res, true
 }

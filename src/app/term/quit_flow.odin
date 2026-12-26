@@ -110,7 +110,9 @@ _decide :: proc(app: ^Term_App, answered: bool) {
 }
 
 app_quit_cancel :: proc(app: ^Term_App) {
-	app.quit.phase, app.quit.count = .Idle, 0
+	// Keep candidates/kind intact while the dialog fades out so its height and
+	// content stay frozen; the next flow resets count and kind on start.
+	app.quit.phase = .Idle
 	quit_dialog_close(&app.quit.dialog)
 }
 

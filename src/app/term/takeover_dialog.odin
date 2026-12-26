@@ -98,17 +98,18 @@ takeover_dialog_props :: proc(
 ) -> (props: gui_widgets.Dialog_Props, ok: bool) {
 	if d == nil || btns_buf == nil || hints_buf == nil || !modal_anim_shown(d.anim) do return {}, false
 	btns_buf^ = {
-		Takeover_Button.Cancel    = {id = u64(Takeover_Button.Cancel), label = TAKEOVER_BUTTON_LABELS[.Cancel], kind = .Secondary},
-		Takeover_Button.Take_Over = {id = u64(Takeover_Button.Take_Over), label = TAKEOVER_BUTTON_LABELS[.Take_Over], kind = .Danger},
+		Takeover_Button.Cancel    = {id = u64(Takeover_Button.Cancel), label = TAKEOVER_BUTTON_LABELS[.Cancel], keycap = "esc", kind = .Secondary},
+		Takeover_Button.Take_Over = {id = u64(Takeover_Button.Take_Over), label = TAKEOVER_BUTTON_LABELS[.Take_Over], keycap = "↵", kind = .Danger},
 	}
-	hints_buf^ = {{key = "esc", label = "Cancel"}, {key = "↵", label = "Take over"}}
+	hints_buf^ = {}
 	return gui_widgets.Dialog_Props{
 		title          = "Take this session back?",
 		highlight_text = string(d.owner_buf[:d.owner_len]),
 		body_text      = "drives it. Taking it back stops that automation.",
-		buttons        = btns_buf[:],
-		hints          = hints_buf[:],
-		opacity        = chrome_modal_ease(d.anim.t),
+		buttons         = btns_buf[:],
+		opacity         = modal_anim_opacity(d.anim),
+		offset_y        = modal_anim_offset_y(d.anim),
+		non_interactive = !d.anim.visible,
 	}, true
 }
 

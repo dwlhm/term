@@ -57,7 +57,8 @@ app_request_kill_session :: proc(app: ^Term_App, id: u32) {
 // app_kill_session_finish runs once the kill is confirmed.
 app_kill_session_finish :: proc(app: ^Term_App) {
 	id := app.quit.session_id
-	app.quit.phase, app.quit.kind = .Idle, .Quit
+	// Keep kind/candidates intact while the dialog fades out.
+	app.quit.phase = .Idle
 	quit_dialog_close(&app.quit.dialog)
 	if !client_feat.client_kill(&app.clients.local, id) {
 		fmt.eprintfln("term: session %d was not killed: the request queue to the session core is full", id)
@@ -100,7 +101,8 @@ app_close_finish :: proc(app: ^Term_App) {
 	}
 	kind, pane_id, group_id := app.quit.kind, app.quit.pane_id, app.quit.group_id
 	ids, n := app.quit.tab_ids, app.quit.tab_n
-	app.quit.phase, app.quit.kind = .Idle, .Quit
+	// Keep kind/candidates intact while the dialog fades out.
+	app.quit.phase = .Idle
 	quit_dialog_close(&app.quit.dialog)
 	if kind == .Close_Pane {
 		app_close_pane(app, pane_id)

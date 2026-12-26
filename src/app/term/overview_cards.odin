@@ -266,7 +266,7 @@ _item_before :: proc(a, b: Item) -> bool {
 }
 
 // _card_id is stable while the target exists: gui keeps a card's state by it.
-@(private = "file")
+@(private)
 _card_id :: proc(target: ^Overview_Target) -> u64 {
 	KIND_SHIFT :: 56
 	PEER_SHIFT :: 32
@@ -314,11 +314,26 @@ overview_cards_make :: proc(app: ^Term_App) {
 		t := o.targets[i]
 		c.draggable = can_drag && (t.kind == .Tab || t.kind == .Group)
 		c.accepts_drop = can_drag && place.level == .Groups && t.kind == .Group
+		c.selectable = overview_is_item(t.kind)
+		c.checked = o.multi_select && overview_is_checked(o, c.id)
+		c.has_menu = c.selectable
 	}
+	_prune_selected(o)
+	o.props.multi_select = o.multi_select
 	o.props.rename_id = _card_id(&o.rename_target) if o.rename_target.kind != .None else 0
 	o.props.rename_buf = &o.rename_buf if o.rename_target.kind != .None else nil
 	o.props.label_click_waits = o.rename_target.kind == .None
 	_labels_make(app, place)
+}
+
+// _prune_selected drops the ids whose card is gone, or filtered out.
+@(private = "file")
+_prune_selected :: proc(o: ^Overview_State) {
+	#reverse for id, i in o.selected_ids {
+		found := false
+		for &card in o.cards do if card.id == id do found = true
+		if !found do unordered_remove(&o.selected_ids, i)
+	}
 }
 
 @(private = "file")
@@ -558,9 +573,14 @@ _hints_make :: proc(app: ^Term_App, o: ^Overview_State, level: Overview_Level) {
 		o.props.hints = o.hints[:1]
 		return
 	}
-	if len(o.cards) == 0 do return
+	if len(o.cards) == 0 && !o.multi_select do return
 	buf: [64]u8
 	actions_key := strings.clone(_overview_actions_key(app, buf[:]), context.temp_allocator)
+	if o.multi_select {
+		o.hints = {{label = fmt.tprintf("%d selected", len(o.selected_ids))}, {"Actions", actions_key}}
+		o.props.hints = o.hints[:]
+		return
+	}
 	o.hints = {{"Open in Tab" if level == .Background else "Open", ENTER_KEY}, {"Actions", actions_key}}
 	o.props.hints = o.hints[:]
 }
@@ -576,14 +596,20 @@ _labels_make :: proc(app: ^Term_App, place: ^Overview_Place) {
 			o.crumbs[crumbs] = _crumb(app, &o.stack[i])
 			crumbs += 1
 		}
+	} else if place.level == .Tabs && place.group_id == 0 {
+		// Provide a direct one-click breadcrumb back to Overview root (Group List).
+		o.crumbs[0] = {label = "Groups"}
+		o.crumbs[1] = {label = "All Tabs"}
+		crumbs = 2
 	}
 	p.breadcrumbs = o.crumbs[:crumbs]
 	p.theme = overview_theme(place.level)
 
-	// The label says where Esc goes: rename -> filter -> level -> close.
+	// The label says where Esc goes: rename -> multi-select -> filter -> level -> close.
 	p.esc.key = ESC_KEY
 	switch {
 	case o.rename_target.kind != .None: p.esc.label = "Cancel"
+	case o.multi_select:                p.esc.label = "Done"
 	case len(o.filter) > 0:             p.esc.label = "Clear Filter"
 	case o.depth > 1:                   p.esc.label = fmt.tprintf("Back to %s", _place_name(app, &o.stack[o.depth - 2]))
 	case:                               p.esc.label = CLOSE_LABELS[place.level]
@@ -650,9 +676,10 @@ overview_content_hash :: proc(o: ^Overview_State) -> u64 {
 		for text in ([?]string{card.title, card.caption, card.subtitle, card.meta, card.badge, card.status_text, card.sub_label}) do h = _mix_text(h, text)
 		h = _mix(h, u64(card.badge_color) << 32 | u64(card.status_color)) // preview_tint follows badge_color
 		for image in card.images[:card.image_count] do h = _mix(_mix(h, image.key), u64(image.version))
-		h = _mix(h, u64(card.closable))
+		h = _mix(h, u64(card.closable) | u64(card.checked) << 1)
 	}
 	p := &o.props
+	h = _mix(h, u64(p.multi_select))
 	for crumb in p.breadcrumbs do h = _mix(_mix_text(h, crumb.label), u64(crumb.badge_color))
 	for hint in p.hints do h = _mix_text(h, hint.label)
 	for text in ([?]string{p.esc.label, p.filter_placeholder, p.empty_title, p.empty_primary.label}) do h = _mix_text(h, text)

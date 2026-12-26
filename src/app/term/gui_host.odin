@@ -669,6 +669,9 @@ gui_host_event :: proc(h: ^Gui_Host_State, ev: ^sdl3.Event, pane_holds_pointer: 
 			if pill_over && ev.button.button == sdl3.BUTTON_RIGHT {
 				h.pill_menu = true
 				h.pill_menu_pos = pos
+			} else if over && ev.button.button == sdl3.BUTTON_RIGHT {
+				gui.input_mouse_move(&h.ui, pos.x, pos.y)
+				gui.input_mouse_right_button(&h.ui, true)
 			}
 			return over
 		}

@@ -36,6 +36,8 @@ OVERVIEW_SHORTCUTS :: bit_set[Action_Id]{
 @(private = "file")
 FILTER_RESERVE :: 256
 @(private = "file")
+SELECTED_RESERVE :: 64
+@(private = "file")
 ARENA_BLOCK :: 64 * mem.Kilobyte
 
 Overview_Level :: enum u8 {
@@ -80,6 +82,12 @@ Overview_Action :: struct {
 	crumb:       int,             // Breadcrumb
 }
 
+// Overview_Batch is the rest of a batch close that waits for a dialog's answer.
+Overview_Batch :: struct {
+	kills:  [dynamic]u32, // background sessions of this machine; the first is the one being asked about
+	groups: [dynamic]u32, // to remove once their tabs are closed
+}
+
 // Overview_State must not move after init: props points into it.
 Overview_State :: struct {
 	stack:            [OVERVIEW_MAX_DEPTH]Overview_Place,
@@ -92,6 +100,9 @@ Overview_State :: struct {
 	menu:             Overview_Menu_State,
 	last_menu_anchor: gui.Layout_Rect,
 	selected:         int,
+	multi_select:     bool,
+	selected_ids:     [dynamic]u64, // the checked cards, in no order; all are in cards after a sync
+	batch:            Overview_Batch,
 	targets:          [dynamic]Overview_Target,
 	cards:            [dynamic]gui_widgets.Overview_Card, // targets[i] is cards[i]'s
 	crumbs:           [OVERVIEW_MAX_DEPTH]gui_widgets.Overview_Crumb,
@@ -108,6 +119,9 @@ overview_init :: proc(o: ^Overview_State, allocator := context.allocator) {
 	o^ = {}
 	o.filter = make([dynamic]u8, 0, FILTER_RESERVE, allocator)
 	o.rename_buf = make([dynamic]u8, 0, OVERVIEW_RENAME_RESERVE, allocator)
+	o.selected_ids = make([dynamic]u64, 0, SELECTED_RESERVE, allocator)
+	o.batch.kills = make([dynamic]u32, 0, SELECTED_RESERVE, allocator)
+	o.batch.groups = make([dynamic]u32, 0, SELECTED_RESERVE, allocator)
 	o.targets = make([dynamic]Overview_Target, allocator)
 	o.cards = make([dynamic]gui_widgets.Overview_Card, allocator)
 	// A larger text gets memory of its own until the next sync.
@@ -125,6 +139,9 @@ overview_destroy :: proc(o: ^Overview_State) {
 	allocator := o.filter.allocator
 	delete(o.filter)
 	delete(o.rename_buf)
+	delete(o.selected_ids)
+	delete(o.batch.kills)
+	delete(o.batch.groups)
 	delete(o.targets)
 	delete(o.cards)
 	if o.texts.block_allocator.procedure != nil do mem.dynamic_arena_destroy(&o.texts)
@@ -136,9 +153,9 @@ overview_is_open :: proc(o: ^Overview_State) -> bool {
 	return o != nil && o.depth > 0
 }
 
-// overview_is_shown: open, and no Term dialog in front of it.
+// overview_is_shown: true while the Overview is open (Term dialogs now render on top in gui).
 overview_is_shown :: proc(o: ^Overview_State) -> bool {
-	return overview_is_open(o) && !o.covered
+	return overview_is_open(o)
 }
 
 // overview_has_work: something waits for app_overview_run or app_overview_sync.
@@ -160,9 +177,51 @@ overview_close :: proc(o: ^Overview_State) {
 	clear(&o.filter)
 }
 
-// _forget_cards makes the next sync select by the place's card_id.
+// overview_is_item: a card that stands for something to act on, so it has an Actions menu and
+// can be selected with others.
+overview_is_item :: proc(kind: Overview_Target_Kind) -> bool {
+	switch kind {
+	case .Group, .Tab, .Popup, .Session:           return true
+	case .None, .Background, .New_Tab, .New_Group: return false
+	}
+	return false
+}
+
+overview_is_checked :: proc(o: ^Overview_State, card_id: u64) -> bool {
+	for id in o.selected_ids do if id == card_id do return true
+	return false
+}
+
+overview_multi_select_exit :: proc(o: ^Overview_State) {
+	o.multi_select = false
+	clear(&o.selected_ids)
+	o.stale = true
+}
+
+@(private = "file")
+_multi_select_begin :: proc(o: ^Overview_State, card_id: u64) {
+	overview_rename_cancel(o)
+	o.multi_select = true
+	clear(&o.selected_ids)
+	append(&o.selected_ids, card_id)
+	o.stale = true
+}
+
+@(private = "file")
+_multi_select_toggle :: proc(o: ^Overview_State, card_id: u64) {
+	o.stale = true
+	for id, i in o.selected_ids do if id == card_id {
+		unordered_remove(&o.selected_ids, i)
+		return
+	}
+	append(&o.selected_ids, card_id)
+}
+
+// _forget_cards makes the next sync select by the place's card_id. Leaving a place this way
+// ends multi-select: its cards are not on screen any more.
 @(private = "file")
 _forget_cards :: proc(o: ^Overview_State) {
+	overview_multi_select_exit(o)
 	clear(&o.targets)
 	clear(&o.cards)
 	o.props.cards = nil
@@ -228,6 +287,9 @@ overview_build :: proc(ui: ^gui.Ui, o: ^Overview_State) {
 	case res.hint_clicked >= 0:
 		if o.rename_target.kind != .None {
 			if res.hint_clicked == 0 do action.kind = .Rename_Commit
+		} else if o.multi_select {
+			// The first one only counts.
+			if res.hint_clicked == 1 do action = {kind = .Open_Menu, anchor = res.menu_anchor}
 		} else if o.selected >= 0 && o.selected < len(o.targets) {
 			switch res.hint_clicked {
 			case 0: action = {kind = .Activate, target = o.targets[o.selected]}
@@ -237,7 +299,11 @@ overview_build :: proc(ui: ^gui.Ui, o: ^Overview_State) {
 	case res.empty_primary_clicked:   action.kind = .Search_All
 	case res.esc_pressed:             action.kind = .Escape
 	}
+	// While a modal dialog covers the Overview, do not act on Overview events.
+	if o.covered do return
 	if o.pending.kind == .None do o.pending = action
+	if res.long_pressed do _multi_select_begin(o, res.long_pressed_id)
+	if res.toggled && o.multi_select do _multi_select_toggle(o, res.toggled_id)
 
 	overview_menu_build(ui, o)
 }
@@ -252,6 +318,7 @@ _target_of :: proc(o: ^Overview_State, card_id: u64) -> Overview_Target {
 // and asks for one only when something on the cards changed.
 app_overview_sync :: proc(app: ^Term_App) {
 	o := &app.overview
+	_batch_continue(app)
 	o.covered = app.quit.dialog.anim.visible || app.takeover.anim.visible
 	if !overview_is_open(o) do return
 
@@ -324,10 +391,22 @@ app_overview_toggle :: proc(app: ^Term_App, root: Overview_Place) {
 	scheduler.scheduler_mark_damage(&app.composer.sched, TERMINAL_LAYER_ID)
 }
 
-// app_overview_home is the list the identity pill opens: the groups, or the tabs of a window
-// without any.
+// app_overview_home is the Overview root (Group List), always reachable via ⇧⌘O
+// even when the window has no groups yet (so "+ New Group" is always one step away).
 app_overview_home :: proc(app: ^Term_App) -> Overview_Place {
-	return {level = .Groups if len(app.tabs_mgr.groups) > 0 else .Tabs}
+	return {level = .Groups}
+}
+
+// app_startup_overview_check opens Overview Root once on launch when prior
+// background sessions (or groups) already exist; fresh launches stay on the terminal.
+app_startup_overview_check :: proc(app: ^Term_App) {
+	if app == nil || !app.startup_overview_check do return
+	app.startup_overview_check = false
+	if overview_is_open(&app.overview) || app.cmd_center.visible || app.quit.dialog.anim.visible || app.takeover.anim.visible do return
+	if sess_feat.session_registry_count(&app.session_reg) > 0 || len(app.tabs_mgr.groups) > 0 {
+		app_overview_toggle(app, {level = .Groups})
+		app_mark_chrome_dirty(app)
+	}
 }
 
 // app_overview_run carries out what was done in the last frame.
@@ -359,6 +438,17 @@ app_overview_run :: proc(app: ^Term_App) -> (ran: bool) {
 	case .Drop:
 		overview_apply_drop(app, action.target, action.drop_index, action.drop_target)
 	case .Breadcrumb:
+		// From top-level All Tabs, breadcrumb 0 ("Groups") jumps directly to Overview root.
+		if o.depth == 1 && o.stack[0].level == .Tabs && o.stack[0].group_id == 0 {
+			if action.crumb == 0 {
+				o.stack[0] = {level = .Groups}
+				o.depth = 1
+				_forget_cards(o)
+			} else {
+				overview_close(o)
+			}
+			break
+		}
 		// The last one names the open place: like Esc without a filter, it goes up.
 		place := overview_first_crumb(o) + action.crumb
 		_pop_to(o, min(place + 1, o.depth - 1))
@@ -372,6 +462,8 @@ app_overview_run :: proc(app: ^Term_App) -> (ran: bool) {
 			o.stale = true
 		case o.rename_target.kind != .None:
 			overview_rename_cancel(o)
+		case o.multi_select:
+			overview_multi_select_exit(o)
 		case len(o.filter) > 0:
 			clear(&o.filter)
 			o.stale = true
@@ -430,6 +522,69 @@ _close_target :: proc(app: ^Term_App, target: ^Overview_Target) {
 	}
 }
 
+// overview_close_targets closes several targets, with one dialog for all the tabs among them
+// and those of the groups. Sessions are asked about one after the other, as the dialog for
+// them holds one; the first that is kept ends the round.
+overview_close_targets :: proc(app: ^Term_App, targets: []Overview_Target) {
+	if app.quit.phase != .Idle do return
+	b := &app.overview.batch
+	clear(&b.kills)
+	clear(&b.groups)
+	tab_idxs := make([dynamic]int, context.temp_allocator)
+	for &target in targets {
+		switch target.kind {
+		case .None, .Background, .New_Tab, .New_Group:
+		case .Popup:
+			_close_target(app, &target)
+		case .Session:
+			if target.peer.len == 0 do append(&b.kills, target.session_id)
+		case .Tab:
+			append(&tab_idxs, tabs_feat.tabs_manager_tab_index(&app.tabs_mgr, target.tab_id))
+		case .Group:
+			append(&b.groups, target.group_id)
+			for &tab, i in app.tabs_mgr.entries do if tab.group_id == target.group_id do append(&tab_idxs, i)
+		}
+	}
+	if len(b.kills) > 0 do app_request_kill_session(app, b.kills[0])
+	if len(tab_idxs) > 0 do app_request_close_tabs(app, ..tab_idxs[:])
+	else do _batch_remove_groups(app) // nothing to ask about
+	_batch_continue(app)
+}
+
+// _batch_continue goes on with a batch close once no dialog is open or on its way.
+@(private = "file")
+_batch_continue :: proc(app: ^Term_App) {
+	b := &app.overview.batch
+	if app.quit.phase != .Idle do return
+	if len(b.groups) > 0 {
+		// Tabs that are still there mean that the person cancelled: the groups stay too.
+		cancelled := false
+		for id in app.quit.tab_ids[:app.quit.tab_n] do if tabs_feat.tabs_manager_tab_index(&app.tabs_mgr, id) >= 0 do cancelled = true
+		if cancelled do clear(&b.groups)
+		else do _batch_remove_groups(app)
+	}
+	for len(b.kills) > 0 && app.quit.phase == .Idle {
+		// Still listed after its dialog: it was kept, or could not be killed.
+		if sess_feat.session_registry_find(&app.session_reg, b.kills[0], "") != nil {
+			clear(&b.kills)
+			return
+		}
+		ordered_remove(&b.kills, 0)
+		if len(b.kills) > 0 do app_request_kill_session(app, b.kills[0])
+	}
+}
+
+// _batch_remove_groups: a group that still has a tab, e.g. one that joined it while the
+// dialog was open, stays.
+@(private = "file")
+_batch_remove_groups :: proc(app: ^Term_App) {
+	b := &app.overview.batch
+	for id in b.groups {
+		if tabs_feat.tabs_manager_tab_count_for_group(&app.tabs_mgr, id) == 0 do _ = tabs_feat.tabs_manager_remove_group(&app.tabs_mgr, id)
+	}
+	clear(&b.groups)
+}
+
 // app_overview_shortcut runs the shortcuts that mean something else while the Overview is open.
 app_overview_shortcut :: proc(app: ^Term_App, action: Action_Id) -> (handled: bool) {
 	o := &app.overview
@@ -444,7 +599,9 @@ app_overview_shortcut :: proc(app: ^Term_App, action: Action_Id) -> (handled: bo
 			o.stale = true
 			return true
 		}
-		if o.selected >= 0 && o.selected < len(o.targets) {
+		if o.multi_select {
+			overview_menu_open(o, {}, o.last_menu_anchor)
+		} else if o.selected >= 0 && o.selected < len(o.targets) {
 			overview_menu_open(o, o.targets[o.selected], o.last_menu_anchor)
 		}
 		return true

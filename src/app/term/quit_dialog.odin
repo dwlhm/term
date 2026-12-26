@@ -8,9 +8,9 @@ package term
 import "vendor:sdl3"
 import gui_widgets "../../../packages/gui/widgets"
 
-Quit_Button :: enum u8 { Kill_All, Keep_All, Quit }
+Quit_Button :: enum u8 { Kill_All, Keep_All, Cancel, Quit }
 
-QUIT_BUTTON_LABELS := [Quit_Button]string{.Kill_All = "Kill all", .Keep_All = "Keep all running", .Quit = "Quit"}
+QUIT_BUTTON_LABELS := [Quit_Button]string{.Kill_All = "Kill all", .Keep_All = "Keep All in Background", .Cancel = "Cancel", .Quit = "Quit"}
 QUIT_VISIBLE_ROWS :: 7
 
 Quit_Dialog_State :: struct {
@@ -63,7 +63,11 @@ quit_dialog_apply_result :: proc(app: ^Term_App, res: gui_widgets.Dialog_Result)
 	}
 	if res.row_clicked && res.row_index >= 0 && res.row_index < len(cands) {
 		d.selected = res.row_index
-		_toggle_keep(app, res.row_index)
+		if res.row_toggle_set {
+			if app.quit.kind != .Kill_Session do cands[res.row_index].keep = res.row_toggle_value
+		} else {
+			_toggle_keep(app, res.row_index)
+		}
 		return
 	}
 	if res.clicked && res.button_id < u64(len(Quit_Button)) {
@@ -85,6 +89,8 @@ _press :: proc(app: ^Term_App, b: Quit_Button) {
 	case .Kill_All, .Keep_All:
 		for &c in app_quit_candidates(app) do c.keep = b == .Keep_All
 		app_quit_finish(app)
+	case .Cancel:
+		app_quit_cancel(app)
 	case .Quit:
 		app_quit_finish(app)
 	}

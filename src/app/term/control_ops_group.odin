@@ -20,39 +20,14 @@ _Tab_Project :: struct {
 	ok:   bool,
 }
 
-// app_sync_tabs_group puts non-manual tabs sharing a project key (2+ tabs) into that project's
-// auto group and drops auto groups left empty. Manual tabs keep their group and do not count
-// toward an auto group. Reports whether any tab or group changed.
+// app_sync_tabs_group drops any leftover empty auto groups. Groups are created
+// explicitly by the user (New Group, Move to Group, or `term group new`), never
+// silently from matching working directories.
 app_sync_tabs_group :: proc(app: ^Term_App) -> (changed: bool) {
 	if app == nil do return false
 	groups_before := len(app.tabs_mgr.groups)
-	resolved := make([]_Tab_Project, len(app.tabs_mgr.entries), context.temp_allocator)
-	counts := make(map[string]int, 0, context.temp_allocator)
-
-	for &tab, i in app.tabs_mgr.entries {
-		if tab.manual_group do continue
-		key, name, ok := _resolve_tab_project(app, &tab)
-		if !ok do continue
-		resolved[i] = {key = key, name = name, ok = true}
-		counts[key] += 1
-	}
-
-	for &tab, i in app.tabs_mgr.entries {
-		if tab.manual_group do continue
-		gid: u32
-		if resolved[i].ok && counts[resolved[i].key] >= 2 {
-			gid = _ensure_auto_group(app, resolved[i].key, resolved[i].name)
-		}
-		if gid != tab.group_id {
-			tab.group_id = gid
-			changed = true
-		}
-	}
-
 	tabs_feat.tabs_manager_cleanup_empty_auto_groups(&app.tabs_mgr)
-	if len(app.tabs_mgr.groups) != groups_before do changed = true
-	if changed do tabs_feat.tabs_manager_reorder_group_adjacent(&app.tabs_mgr)
-	return changed
+	return len(app.tabs_mgr.groups) != groups_before
 }
 
 // _resolve_tab_project resolves a tab's project key and name. Caches (cwd -> key, name)

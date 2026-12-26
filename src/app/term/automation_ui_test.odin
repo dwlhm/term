@@ -184,3 +184,61 @@ test_takeover_finds_the_held_pane_of_the_active_tab :: proc(t: ^testing.T) {
 	testing.expect(t, app.takeover.anim.visible, "the dialog opens for the held pane of this tab")
 	testing.expect_value(t, string(app.takeover.owner_buf[:app.takeover.owner_len]), "a.lua:here")
 }
+
+@(test)
+test_modal_anim_spring_physics :: proc(t: ^testing.T) {
+	a: Modal_Anim
+	modal_anim_open(&a)
+	// Advance open at 60 Hz until settled.
+	steps := 0
+	for modal_anim_update(&a, 1.0 / 60.0) && steps < 60 {
+		steps += 1
+	}
+	testing.expect(t, steps > 3 && steps < 40, "open spring takes multiple frames and settles quickly")
+	testing.expect_value(t, a.t, f32(1.0))
+	testing.expect_value(t, a.vel, f32(0.0))
+	testing.expect(t, !modal_anim_active(a), "settled open is not active")
+
+	// Critically damped close: monotonic, zero overshoot below 0, decelerates to rest.
+	modal_anim_close(&a)
+	prev := a.t
+	close_steps := 0
+	for modal_anim_update(&a, 1.0 / 60.0) && close_steps < 60 {
+		testing.expect(t, a.t <= prev && a.t >= 0, "close spring is monotonic and never overshoots below 0")
+		prev = a.t
+		close_steps += 1
+	}
+	testing.expect(t, close_steps > 3 && close_steps < 40, "close spring takes multiple frames and settles")
+	testing.expect_value(t, a.t, f32(0.0))
+	testing.expect(t, !a.closing && !modal_anim_shown(a), "close finishes cleanly")
+
+	// Interrupt mid-close: reopening preserves position and velocity (C1 continuity).
+	modal_anim_open(&a)
+	_ = modal_anim_update(&a, 1.0)
+	modal_anim_close(&a)
+	_ = modal_anim_update(&a, 0.04)
+	mid_t := a.t
+	mid_v := a.vel
+	testing.expect(t, mid_t > 0.1 && mid_t < 0.95 && mid_v < 0, "mid-close has non-zero position and negative velocity")
+	modal_anim_open(&a)
+	testing.expect_value(t, a.t, mid_t)
+	testing.expect_value(t, a.vel, mid_v)
+}
+
+@(test)
+test_quit_dialog_keeps_rows_and_kind_frozen_during_close_fade :: proc(t: ^testing.T) {
+	app := new(Term_App)
+	defer free(app)
+	app.quit.kind = .Kill_Session
+	app.quit.count = 1
+	app.quit.candidates[0].id = 42
+	app.quit.phase = .Asking
+	quit_dialog_open(&app.quit.dialog)
+	_ = quit_dialog_update(&app.quit.dialog, 1.0)
+
+	app_quit_cancel(app)
+	testing.expect_value(t, app.quit.phase, Quit_Phase.Idle)
+	testing.expect(t, app.quit.dialog.anim.closing, "dialog is fading out")
+	testing.expect_value(t, app.quit.count, 1)
+	testing.expect_value(t, app.quit.kind, End_Kind.Kill_Session)
+}

@@ -90,14 +90,14 @@ test_quit_dialog_emit_bounds_and_buttons :: proc(t: ^testing.T) {
 	testing.expect(t, shown, "quit dialog shown")
 	testing.expect(t, gui.modal_active(&u), "quit dialog is modal")
 
-	kill_x, keep_x, quit_x: f32 = -1, -1, -1
+	keep_x, cancel_x, quit_x: f32 = -1, -1, -1
 	for c in gui.commands(&u) {
 		if c.kind != .Text do continue
-		if c.text == "Kill all" do kill_x = c.rect.x
-		if c.text == "Keep all running" do keep_x = c.rect.x
-		if c.text == "Quit" do quit_x = c.rect.x
+		if c.text == "Keep All in Background" do keep_x = c.rect.x
+		if c.text == "Cancel" do cancel_x = c.rect.x
+		if c.text == "Kill 1, Keep 1" do quit_x = c.rect.x
 	}
-	testing.expect(t, kill_x >= 0 && keep_x > kill_x && quit_x > keep_x, "Kill all left of Keep all running left of Quit")
+	testing.expect(t, keep_x >= 0 && cancel_x > keep_x && quit_x > cancel_x, "Keep All left of Cancel left of Kill 1, Keep 1")
 }
 
 // The core did not answer LIST in time: every shown session is asked about,
