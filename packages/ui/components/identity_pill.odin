@@ -189,9 +189,6 @@ identity_pill_emit :: proc(draw_list: ^dl.Ui_Draw_List, res: ^Resolved_Identity_
 	dl.ui_draw_box_shadow(draw_list, pr, ui.color_with_alpha(IDENTITY_SHADOW_COLOR, a), radius, IDENTITY_SHADOW_Y * s, IDENTITY_SHADOW_BLUR * s)
 	dl.ui_draw_box_shadow(draw_list, pr, ui.color_with_alpha(IDENTITY_RIM_OUTER, a), radius, spread = rim)
 	dl.ui_draw_rounded_rect(draw_list, pr, ui.color_with_alpha(ui.COLOR_CHROME_RAISED, IDENTITY_PILL_ALPHA * a), radius)
-	if props.hovered == .Title {
-		dl.ui_draw_rounded_rect(draw_list, pr, ui.color_with_alpha(ui.COLOR_CHROME_HOVER, a), radius)
-	}
 	dl.ui_draw_border(draw_list, pr, ui.color_with_alpha(IDENTITY_RIM_INNER, a), radius, border_width = rim)
 	// The highlight covers the straight part of the top edge; the corners keep only the inner rim.
 	if top_w := pr[2] - 2 * radius; top_w > 0 {
@@ -203,6 +200,10 @@ identity_pill_emit :: proc(draw_list: ^dl.Ui_Draw_List, res: ^Resolved_Identity_
 
 	if res.has_badge {
 		br := ui.box_rect(res.badge_box)
+		if props.hovered == .Group {
+			halo := [4]f32{br[0] - 3 * s, br[1] - 2 * s, br[2] + 6 * s, br[3] + 4 * s}
+			dl.ui_draw_rounded_rect(draw_list, halo, ui.color_with_alpha(ui.COLOR_CHROME_HOVER, a), (IDENTITY_BADGE_RADIUS + 2) * s)
+		}
 		badge_fill := [4]f32{props.group_color[0], props.group_color[1], props.group_color[2], 1.0}
 		dl.ui_draw_rounded_rect(draw_list, br, ui.color_with_alpha(badge_fill, a), IDENTITY_BADGE_RADIUS * s)
 		if props.hovered == .Group {
@@ -213,6 +214,16 @@ identity_pill_emit :: proc(draw_list: ^dl.Ui_Draw_List, res: ^Resolved_Identity_
 	}
 
 	tr := ui.box_rect(res.title_box)
+	if props.hovered == .Title && tr[2] > 0 && pr[3] > 6 * s {
+		pad_x := 6 * s
+		pad_y := 3 * s
+		hx := max(pr[0] + 3 * s, tr[0] - pad_x)
+		hr := min(pr[0] + pr[2] - 3 * s, tr[0] + tr[2] + pad_x)
+		if hr > hx {
+			hh := pr[3] - 2 * pad_y
+			dl.ui_draw_rounded_rect(draw_list, {hx, pr[1] + pad_y, hr - hx, hh}, ui.color_with_alpha(ui.COLOR_CHROME_HOVER, a), hh * 0.5)
+		}
+	}
 	title := props.title if len(props.title) > 0 else "Shell"
 	dl.ui_draw_text_bold(draw_list, tr, title, ui.color_with_alpha(ui.COLOR_CHROME_TEXT, a), {tr[0], tr[1], tr[0] + tr[2], tr[1] + tr[3]})
 }

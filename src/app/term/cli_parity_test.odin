@@ -49,6 +49,7 @@ ACTION_PARITY := #partial [Action_Id]Parity{
 	.Sessions_Toggle       = {direct = DIRECT_INTERACTION},
 	.Tab_Overview_Toggle   = {direct = DIRECT_INTERACTION},
 	.Tab_List_Toggle       = {direct = DIRECT_INTERACTION},
+	.Overview_Actions      = {direct = DIRECT_INTERACTION},
 	.Scroll_Page_Up        = {direct = DIRECT_INTERACTION},
 	.Scroll_Page_Down      = {direct = DIRECT_INTERACTION},
 	.Scroll_Line_Up        = {direct = DIRECT_INTERACTION},
@@ -91,6 +92,7 @@ OVERVIEW_OPEN_PARITY := #partial [Overview_Target_Kind]Parity{
 	.Session    = {cli = "term <s> attach"},
 	.Background = {direct = DIRECT_INTERACTION},
 	.New_Tab    = {cli = "term tab new"},
+	.New_Group  = {cli = "term group new"},
 }
 @(private = "file")
 OVERVIEW_CLOSE_PARITY := #partial [Overview_Target_Kind]Parity{
@@ -101,6 +103,7 @@ OVERVIEW_CLOSE_PARITY := #partial [Overview_Target_Kind]Parity{
 	.Session    = {cli = "termctl <s> kill"},
 	.Background = {direct = NO_SUCH_BUTTON},
 	.New_Tab    = {direct = NO_SUCH_BUTTON},
+	.New_Group  = {direct = NO_SUCH_BUTTON},
 }
 
 @(test)

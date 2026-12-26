@@ -15,12 +15,18 @@ fnv1a_32 :: proc "contextless" (s: string) -> u32 {
 	return h
 }
 
-group_color_from_key :: proc "contextless" (key: string) -> [4]f32 {
+GROUP_COLOR_COUNT :: len(ui.GROUP_ACCENT_ANSI)
+
+// group_color_at is a colour of the group palette; index is below GROUP_COLOR_COUNT.
+group_color_at :: proc "contextless" (index: int) -> [4]f32 {
 	indices := ui.GROUP_ACCENT_ANSI
 	palette := ui.ANSI_PALETTE_RGB
-	idx := int(fnv1a_32(key) % len(indices))
-	rgb := palette[indices[idx]]
+	rgb := palette[indices[index]]
 	return {f32(rgb[0]) / 255.0, f32(rgb[1]) / 255.0, f32(rgb[2]) / 255.0, 1.0}
+}
+
+group_color_from_key :: proc "contextless" (key: string) -> [4]f32 {
+	return group_color_at(int(fnv1a_32(key) % GROUP_COLOR_COUNT))
 }
 
 Path_Exists_Proc :: #type proc(path: string) -> bool

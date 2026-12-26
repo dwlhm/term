@@ -30,17 +30,24 @@ app_close_tabs_to_right :: proc(app: ^Term_App, from_idx: int) {
 	app_request_close_tabs(app, ..idxs[:])
 }
 
-@(private = "file")
-_app_tab_duplicate :: proc(app: ^Term_App, tab_idx: int) {
-	if app == nil || tab_idx < 0 || tab_idx >= len(app.tabs_mgr.entries) do return
-	app_select_tab(app, tab_idx)
+// app_duplicate_tab opens a shell in the folder and the group of a tab, and shows it. Without a
+// new session the tab that was shown stays.
+app_duplicate_tab :: proc(app: ^Term_App, tab_idx: int) -> bool {
+	if app == nil || tab_idx < 0 || tab_idx >= len(app.tabs_mgr.entries) do return false
+	shown_id: u32 // selecting a tab can reorder them
+	if _, shown := tabs_feat.tabs_manager_get_active(&app.tabs_mgr); shown != nil do shown_id = shown.id
+	group_id, manual := app.tabs_mgr.entries[tab_idx].group_id, app.tabs_mgr.entries[tab_idx].manual_group
+	app_select_tab(app, tab_idx) // the new shell starts in the folder of the focused pane
 	new_p, ok := app_spawn_terminal_pane(app, 24, 80)
-	if !ok do return
-	title := app_pane_title(app, new_p, "Shell")
-	_, new_idx := tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, title, new_p)
-	if new_idx >= 0 {
-		app_select_tab(app, new_idx)
+	if !ok {
+		app_select_tab(app, tabs_feat.tabs_manager_tab_index(&app.tabs_mgr, shown_id))
+		return false
 	}
+	title := app_pane_title(app, new_p, "Shell")
+	new_id, new_idx := tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, title, new_p)
+	if group_id != 0 do _ = tabs_feat.tabs_manager_assign_tab_group(&app.tabs_mgr, new_id, group_id, manual)
+	app_select_tab(app, new_idx)
+	return true
 }
 
 @(private = "file")
@@ -110,7 +117,7 @@ _tab_menu_dispatch :: proc(app: ^Term_App, tab_idx, tag: int) {
 		app_select_tab(app, tab_idx)
 		app_execute_action(app, .Pane_Split_Right)
 	case 5: app_execute_action(app, .Tab_New)
-	case 7: _app_tab_duplicate(app, tab_idx)
+	case 7: _ = app_duplicate_tab(app, tab_idx)
 	case 8: _app_tab_move_to_new_window(app, tab_idx)
 	case 9: _app_tab_move_pane_to_new_tab(app, tab_idx)
 	}

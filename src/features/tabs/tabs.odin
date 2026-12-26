@@ -5,10 +5,11 @@ import "core:fmt"
 import chrome_splits "../../../packages/ui/splits"
 
 TAB_TITLE_FALLBACK :: "Shell"
+TAB_TITLE_MAX :: 127 // bytes; a longer title is cut
 
 Tab_Entry :: struct {
 	id:               u32,
-	title_buf:        [128]u8,
+	title_buf:        [TAB_TITLE_MAX + 1]u8,
 	title_len:        int,
 	custom_title:     bool,
 	split_tree:       ^chrome_splits.Split_Node,
@@ -34,7 +35,8 @@ Tabs_Manager :: struct {
 	next_tab_id:          u32,
 	next_group_id:        u32,
 	use_count:            u64,
-	allocator:            runtime.Allocator,
+	arranged:             bool, // a person ordered tabs or groups: lists show them as stored, not by last use
+	allocator:           runtime.Allocator,
 	project_exists_proc:   Path_Exists_Proc,
 	project_realpath_proc: Path_Realpath_Proc,
 }
@@ -175,6 +177,42 @@ tabs_manager_move_tab :: proc(tm: ^Tabs_Manager, from_idx, to_idx: int) -> bool 
 		tm.active_idx += 1
 	}
 	return true
+}
+
+// tabs_manager_arrange stores the order that lists show until then, most recently used first,
+// so that a person can change it. Groups come before the tabs in none, as always in entries.
+tabs_manager_arrange :: proc(tm: ^Tabs_Manager) {
+	if tm == nil || tm.arranged do return
+	for i in 1 ..< len(tm.entries) {
+		to := i
+		for to > 0 && tabs_manager_use_order(tm, to - 1) < tabs_manager_use_order(tm, i) do to -= 1
+		_ = tabs_manager_move_tab(tm, i, to)
+	}
+	for i in 1 ..< len(tm.groups) {
+		to := i
+		for to > 0 && tabs_manager_group_use_order(tm, tm.groups[to - 1].id) < tabs_manager_group_use_order(tm, tm.groups[i].id) do to -= 1
+		_ = tabs_manager_move_group(tm, i, to)
+	}
+	tabs_manager_reorder_group_adjacent(tm)
+	tm.arranged = true
+}
+
+// tabs_manager_place_tab puts a tab right before or after another one. Tabs of a group stay
+// together, so beside a tab of another group it only gets as near as its own group is.
+tabs_manager_place_tab :: proc(tm: ^Tabs_Manager, tab_id, beside_id: u32, after: bool) -> bool {
+	if tab_id == beside_id || tabs_manager_tab_index(tm, tab_id) < 0 || tabs_manager_tab_index(tm, beside_id) < 0 do return false
+	tabs_manager_arrange(tm)
+	from := tabs_manager_tab_index(tm, tab_id)
+	_ = tabs_manager_move_tab(tm, from, _index_beside(from, tabs_manager_tab_index(tm, beside_id), after))
+	tabs_manager_reorder_group_adjacent(tm)
+	return true
+}
+
+// _index_beside is where an item ends up beside another once it was taken out of its place.
+@(private)
+_index_beside :: proc "contextless" (from, beside: int, after: bool) -> int {
+	gap := beside + 1 if after else beside
+	return gap - 1 if gap > from else gap
 }
 
 tabs_manager_get_active :: proc(tm: ^Tabs_Manager) -> (tab_idx: int, entry: ^Tab_Entry) {

@@ -181,8 +181,10 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 		}
 		if ev.button != sdl3.BUTTON_LEFT do return
 		switch part {
-		case .Group, .Title:
+		case .Group:
 			app_execute_action(app, .Tab_Overview_Toggle)
+		case .Title:
+			app_execute_action(app, .Tab_List_Toggle)
 		case .None:
 			plat_win.platform_set_window_movable(app.window.handle, true)
 			if ev.clicks == 2 {
@@ -645,8 +647,7 @@ app_run_gui_actions :: proc(app: ^Term_App) -> (ran: bool) {
 	count := app.gui.action_count
 	app.gui.action_count = 0
 	for action in app.gui.actions[:count] {
-		if action == .Tab_New && overview_is_open(&app.overview) do app_overview_new_tab(app)
-		else do app_execute_action(app, action)
+		if !app_overview_shortcut(app, action) do app_execute_action(app, action)
 	}
 	return ran || count > 0
 }

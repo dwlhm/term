@@ -228,7 +228,7 @@ test_overview_groups_level :: proc(t: ^testing.T) {
 	testing.expect_value(t, app_overview_home(f.app).level, Overview_Level.Groups)
 	app_execute_action(f.app, .Tab_Overview_Toggle)
 	_run(t, &f)
-	_expect_titles(t, &f, "API", "loose", "WEB", "BACKGROUND")
+	_expect_titles(t, &f, "API", "loose", "WEB", "BACKGROUND", "New Group")
 	props := &f.app.overview.props
 	testing.expect_value(t, props.esc, gui_widgets.Overview_Hint{"Close Group List", "esc"})
 	testing.expect_value(t, props.filter_placeholder, "Filter groups and tabs")
@@ -368,7 +368,7 @@ test_overview_drills_into_a_group_and_back :: proc(t: ^testing.T) {
 	_ = tabs_feat.tabs_manager_remove_group(&f.app.tabs_mgr, api)
 	_run(t, &f)
 	testing.expect_value(t, o.depth, 1)
-	_expect_titles(t, &f, "WEB", "two")
+	_expect_titles(t, &f, "WEB", "two", "New Group")
 }
 
 @(test)
@@ -669,12 +669,12 @@ test_overview_close_asks_and_steps_aside :: proc(t: ^testing.T) {
 	quit_dialog_handle_key(f.app, sdl3.K_ESCAPE)
 	_run(t, &f)
 	testing.expect(t, overview_is_shown(o), "the cards are back")
-	_expect_titles(t, &f, "loose", "WEB")
+	_expect_titles(t, &f, "loose", "WEB", "New Group")
 
 	_do(t, &f, {kind = .Close, target = target})
 	quit_dialog_handle_key(f.app, sdl3.K_RETURN)
 	_run(t, &f)
-	_expect_titles(t, &f, "loose")
+	_expect_titles(t, &f, "loose", "New Group")
 	testing.expect(t, tabs_feat.tabs_manager_find_group(&f.app.tabs_mgr, web) == nil, "the group is gone")
 
 	// A card may stand for something that is gone by now.
@@ -783,4 +783,155 @@ test_overview_rests_and_does_not_allocate :: proc(t: ^testing.T) {
 	testing.expect_value(t, heap.total_allocation_count, heap_before)
 	testing.expect_value(t, temp.total_allocation_count, temp_before)
 	_expect_titles(t, &f, "a", "renamed", "c", "d", "New Tab")
+}
+
+@(test)
+test_overview_o3_menu_move_and_color :: proc(t: ^testing.T) {
+	f: Fixture
+	_setup(t, &f)
+	defer _teardown(&f)
+	web := _add_group(&f, "WEB")
+	api := _add_group(&f, "API")
+	tab_id, _ := _add_tab(&f, "server", web)
+	_, _ = _add_tab(&f, "client", api)
+	o := &f.app.overview
+
+	// Open Tabs list and open Actions menu for 'server' via shortcut.
+	_open(t, &f, {level = .Tabs})
+	testing.expect(t, app_overview_shortcut(f.app, .Overview_Actions))
+	_run(t, &f)
+	testing.expect(t, o.menu.open, "Actions menu opens")
+	testing.expect(t, o.menu.item_count >= 5, "Tab menu has items")
+
+	// Trigger Move to Group submenu -> move 'server' into API.
+	o.menu.submenu_open = true
+	app_overview_sync(f.app)
+	testing.expect(t, o.menu.submenu_count >= 2, "submenu lists other group + Remove from Group")
+	o.menu.pending_cmd = OVERVIEW_MOVE_GROUP_BASE + u64(api)
+	_run(t, &f)
+	testing.expect(t, !o.menu.open, "menu closes after action")
+	idx := tabs_feat.tabs_manager_tab_index(&f.app.tabs_mgr, tab_id)
+	testing.expect_value(t, f.app.tabs_mgr.entries[idx].group_id, api)
+
+	// Open Groups list and change API group color via swatch action, then Ungroup.
+	_open(t, &f, {level = .Groups})
+	overview_menu_open(o, {kind = .Group, group_id = api}, {})
+	app_overview_sync(f.app)
+	testing.expect(t, o.menu.open)
+	o.menu.pending_cmd = u64(Overview_Menu_Cmd.Color)
+	o.menu.pending_swatch = 2
+	_run(t, &f)
+	g := tabs_feat.tabs_manager_find_group(&f.app.tabs_mgr, api)
+	testing.expect(t, g != nil)
+	testing.expect_value(t, g.color, tabs_feat.group_color_at(2))
+
+	overview_menu_open(o, {kind = .Group, group_id = api}, {})
+	o.menu.pending_cmd = u64(Overview_Menu_Cmd.Ungroup)
+	_run(t, &f)
+	testing.expect(t, tabs_feat.tabs_manager_find_group(&f.app.tabs_mgr, api) == nil, "group removed by Ungroup")
+	idx2 := tabs_feat.tabs_manager_tab_index(&f.app.tabs_mgr, tab_id)
+	testing.expect_value(t, f.app.tabs_mgr.entries[idx2].group_id, u32(0))
+}
+
+@(test)
+test_overview_o3_inline_rename :: proc(t: ^testing.T) {
+	f: Fixture
+	_setup(t, &f)
+	defer _teardown(&f)
+	web := _add_group(&f, "WEB")
+	tab_id, _ := _add_tab(&f, "old-tab", web)
+	o := &f.app.overview
+
+	_open(t, &f, {level = .Tabs})
+	overview_rename_begin(f.app, {kind = .Tab, tab_id = tab_id})
+	app_overview_sync(f.app)
+	testing.expect_value(t, o.props.esc.label, "Cancel")
+	testing.expect_value(t, len(o.props.hints), 1)
+	testing.expect_value(t, o.props.hints[0].label, "Save")
+
+	// Edit buffer and commit.
+	clear(&o.rename_buf)
+	append(&o.rename_buf, ..transmute([]u8)string("new-tab"))
+	overview_rename_commit(f.app)
+	idx := tabs_feat.tabs_manager_tab_index(&f.app.tabs_mgr, tab_id)
+	testing.expect_value(t, tabs_feat.tab_entry_title(&f.app.tabs_mgr.entries[idx]), "new-tab")
+	testing.expect_value(t, o.rename_target.kind, Overview_Target_Kind.None)
+
+	// Group rename cancel keeps old name.
+	_open(t, &f, {level = .Groups})
+	overview_rename_begin(f.app, {kind = .Group, group_id = web})
+	clear(&o.rename_buf)
+	append(&o.rename_buf, ..transmute([]u8)string("IGNORED"))
+	overview_rename_cancel(o)
+	g := tabs_feat.tabs_manager_find_group(&f.app.tabs_mgr, web)
+	testing.expect_value(t, tabs_feat.group_name(g), "WEB")
+}
+
+@(test)
+test_overview_o3_drag_reorder_and_drop_on_group :: proc(t: ^testing.T) {
+	f: Fixture
+	_setup(t, &f)
+	defer _teardown(&f)
+	t1, _ := _add_tab(&f, "first")
+	t2, _ := _add_tab(&f, "second")
+	t3, _ := _add_tab(&f, "third")
+	o := &f.app.overview
+
+	_open(t, &f, {level = .Tabs})
+	// Reorder: drag 'third' (t3) to gap 0 (before first card).
+	overview_apply_drop(f.app, {kind = .Tab, tab_id = t3}, 0, {})
+	app_overview_sync(f.app)
+	testing.expect(t, f.app.tabs_mgr.arranged, "manual order recorded")
+	testing.expect_value(t, o.targets[0].tab_id, t3)
+	_ = t1
+	_ = t2
+
+	// Drop ungrouped tab onto a group card in Groups level.
+	grp := _add_group(&f, "OPS")
+	_open(t, &f, {level = .Groups})
+	overview_apply_drop(f.app, {kind = .Tab, tab_id = t3}, 0, {kind = .Group, group_id = grp})
+	idx := tabs_feat.tabs_manager_tab_index(&f.app.tabs_mgr, t3)
+	testing.expect_value(t, f.app.tabs_mgr.entries[idx].group_id, grp)
+}
+
+@(test)
+test_overview_o3_layered_esc :: proc(t: ^testing.T) {
+	f: Fixture
+	_setup(t, &f)
+	defer _teardown(&f)
+	web := _add_group(&f, "WEB")
+	tab_id, _ := _add_tab(&f, "api", web)
+	o := &f.app.overview
+
+	_open(t, &f, {level = .Tabs})
+	append(&o.filter, ..transmute([]u8)string("api"))
+	overview_rename_begin(f.app, {kind = .Tab, tab_id = tab_id})
+	overview_menu_open(o, {kind = .Tab, tab_id = tab_id}, {})
+	o.menu.submenu_open = true
+
+	// Esc 1: closes submenu, keeps menu open.
+	o.pending = {kind = .Escape}
+	_ = app_overview_run(f.app)
+	testing.expect(t, !o.menu.submenu_open && o.menu.open, "Esc 1 closes submenu")
+
+	// Esc 2: closes menu.
+	o.pending = {kind = .Escape}
+	_ = app_overview_run(f.app)
+	testing.expect(t, !o.menu.open && overview_is_open(o), "Esc 2 closes menu")
+
+	// Start rename again, then Esc 3 cancels rename (keeping filter).
+	overview_rename_begin(f.app, {kind = .Tab, tab_id = tab_id})
+	o.pending = {kind = .Escape}
+	_ = app_overview_run(f.app)
+	testing.expect(t, o.rename_target.kind == .None && len(o.filter) > 0, "Esc 3 cancels rename")
+
+	// Esc 4: clears filter.
+	o.pending = {kind = .Escape}
+	_ = app_overview_run(f.app)
+	testing.expect(t, len(o.filter) == 0 && overview_is_open(o), "Esc 4 clears filter")
+
+	// Esc 5: closes Overview.
+	o.pending = {kind = .Escape}
+	_ = app_overview_run(f.app)
+	testing.expect(t, !overview_is_open(o), "Esc 5 closes Overview")
 }

@@ -30,7 +30,7 @@ OVERVIEW_MAX_DEPTH :: 4
 // The shortcuts that work while the Overview is open.
 OVERVIEW_SHORTCUTS :: bit_set[Action_Id]{
 	.Tab_Overview_Toggle, .Tab_List_Toggle, .Sessions_Toggle, .Command_Center_Toggle,
-	.Tab_New, .Toggle_Fullscreen, .App_Quit,
+	.Overview_Actions, .Tab_New, .Toggle_Fullscreen, .App_Quit,
 }
 
 @(private = "file")
@@ -53,7 +53,7 @@ Overview_Place :: struct {
 	card_id:  u64, // selected when this place was left
 }
 
-Overview_Target_Kind :: enum u8 { None, Group, Tab, Popup, Session, Background, New_Tab }
+Overview_Target_Kind :: enum u8 { None, Group, Tab, Popup, Session, Background, New_Tab, New_Group }
 
 // Overview_Target is what a card stands for, by stable ids: it may be gone when used.
 Overview_Target :: struct {
@@ -66,37 +66,48 @@ Overview_Target :: struct {
 	peer:       sess_feat.Registry_Text, // Session: "" = this machine
 }
 
-Overview_Action_Kind :: enum u8 { None, Activate, Close, Show_Popups, Breadcrumb, Escape, Search_All }
+Overview_Action_Kind :: enum u8 {
+	None, Activate, Close, Show_Popups, Breadcrumb, Escape, Search_All,
+	Open_Menu, Start_Rename, Rename_Commit, Rename_Cancel, Drop,
+}
 
 Overview_Action :: struct {
-	kind:   Overview_Action_Kind,
-	target: Overview_Target, // Activate, Close, Show_Popups
-	crumb:  int, // Breadcrumb
+	kind:        Overview_Action_Kind,
+	target:      Overview_Target, // Activate, Close, Show_Popups, Open_Menu, Start_Rename, Drop (dragged)
+	drop_target: Overview_Target, // Drop (dropped_on)
+	drop_index:  int,             // Drop (gap index)
+	anchor:      gui.Layout_Rect, // Open_Menu
+	crumb:       int,             // Breadcrumb
 }
 
 // Overview_State must not move after init: props points into it.
 Overview_State :: struct {
-	stack:    [OVERVIEW_MAX_DEPTH]Overview_Place,
-	depth:    int, // 0 = closed
-	covered:  bool, // a Term dialog is open; it is drawn below the gui, so the cards make way
-	stale:    bool, // the cards do not match the place or the filter yet
-	filter:   [dynamic]u8,
-	selected: int,
-	targets:  [dynamic]Overview_Target,
-	cards:    [dynamic]gui_widgets.Overview_Card, // targets[i] is cards[i]'s
-	crumbs:   [OVERVIEW_MAX_DEPTH]gui_widgets.Overview_Crumb,
-	hints:    [2]gui_widgets.Overview_Hint,
-	props:    gui_widgets.Overview_Props,
-	pending:  Overview_Action,
-	content:  u64, // hash of what the last sync made
-	texts:    mem.Dynamic_Arena, // every string of the cards and props
-	home:     string,
+	stack:            [OVERVIEW_MAX_DEPTH]Overview_Place,
+	depth:            int, // 0 = closed
+	covered:          bool, // a Term dialog is open; it is drawn below the gui, so the cards make way
+	stale:            bool, // the cards do not match the place or the filter yet
+	filter:           [dynamic]u8,
+	rename_buf:       [dynamic]u8,
+	rename_target:    Overview_Target,
+	menu:             Overview_Menu_State,
+	last_menu_anchor: gui.Layout_Rect,
+	selected:         int,
+	targets:          [dynamic]Overview_Target,
+	cards:            [dynamic]gui_widgets.Overview_Card, // targets[i] is cards[i]'s
+	crumbs:           [OVERVIEW_MAX_DEPTH]gui_widgets.Overview_Crumb,
+	hints:            [2]gui_widgets.Overview_Hint,
+	props:            gui_widgets.Overview_Props,
+	pending:          Overview_Action,
+	content:          u64, // hash of what the last sync made
+	texts:            mem.Dynamic_Arena, // every string of the cards and props
+	home:             string,
 }
 
 overview_init :: proc(o: ^Overview_State, allocator := context.allocator) {
 	if o == nil do return
 	o^ = {}
 	o.filter = make([dynamic]u8, 0, FILTER_RESERVE, allocator)
+	o.rename_buf = make([dynamic]u8, 0, OVERVIEW_RENAME_RESERVE, allocator)
 	o.targets = make([dynamic]Overview_Target, allocator)
 	o.cards = make([dynamic]gui_widgets.Overview_Card, allocator)
 	// A larger text gets memory of its own until the next sync.
@@ -113,6 +124,7 @@ overview_destroy :: proc(o: ^Overview_State) {
 	if o == nil do return
 	allocator := o.filter.allocator
 	delete(o.filter)
+	delete(o.rename_buf)
 	delete(o.targets)
 	delete(o.cards)
 	if o.texts.block_allocator.procedure != nil do mem.dynamic_arena_destroy(&o.texts)
@@ -131,7 +143,7 @@ overview_is_shown :: proc(o: ^Overview_State) -> bool {
 
 // overview_has_work: something waits for app_overview_run or app_overview_sync.
 overview_has_work :: proc(o: ^Overview_State) -> bool {
-	return overview_is_open(o) && (o.stale || o.pending.kind != .None)
+	return overview_is_open(o) && (o.stale || o.pending.kind != .None || o.menu.pending_cmd != 0 || o.menu.pending_close)
 }
 
 overview_place :: proc(o: ^Overview_State) -> ^Overview_Place {
@@ -142,6 +154,8 @@ overview_close :: proc(o: ^Overview_State) {
 	if !overview_is_open(o) do return
 	o.depth = 0
 	o.pending = {}
+	overview_menu_close(&o.menu)
+	overview_rename_cancel(o)
 	_forget_cards(o)
 	clear(&o.filter)
 }
@@ -156,7 +170,7 @@ _forget_cards :: proc(o: ^Overview_State) {
 	o.stale = true
 }
 
-@(private = "file")
+@(private)
 _push :: proc(o: ^Overview_State, place: Overview_Place, keep_filter := false) {
 	if o.depth >= len(o.stack) do return
 	if o.selected >= 0 && o.selected < len(o.cards) do overview_place(o).card_id = o.cards[o.selected].id
@@ -191,18 +205,41 @@ overview_first_crumb :: proc(o: ^Overview_State) -> int {
 // overview_build shows the cards of the last sync and keeps what was done with them.
 overview_build :: proc(ui: ^gui.Ui, o: ^Overview_State) {
 	res := gui_widgets.overview(ui, o.props)
+	o.last_menu_anchor = res.menu_anchor
 	if res.filter_changed do o.stale = true
 
 	action: Overview_Action
 	switch {
+	case res.rename_committed:        action.kind = .Rename_Commit
+	case res.rename_cancelled:        action.kind = .Rename_Cancel
+	case res.reordered || res.dropped_on_id != 0:
+		action = {
+			kind        = .Drop,
+			target      = _target_of(o, res.drag_id),
+			drop_target = _target_of(o, res.dropped_on_id),
+			drop_index  = res.drop_index,
+		}
+	case res.menu_clicked:            action = {kind = .Open_Menu, target = _target_of(o, res.menu_id), anchor = res.menu_anchor}
+	case res.double_clicked_id != 0:  action = {kind = .Start_Rename, target = _target_of(o, res.double_clicked_id)}
 	case res.closed:                  action = {kind = .Close, target = _target_of(o, res.closed_id)}
 	case res.sub_clicked:             action = {kind = .Show_Popups, target = _target_of(o, res.sub_id)}
 	case res.activated:               action = {kind = .Activate, target = _target_of(o, res.activated_id)}
 	case res.breadcrumb_clicked >= 0: action = {kind = .Breadcrumb, crumb = res.breadcrumb_clicked}
+	case res.hint_clicked >= 0:
+		if o.rename_target.kind != .None {
+			if res.hint_clicked == 0 do action.kind = .Rename_Commit
+		} else if o.selected >= 0 && o.selected < len(o.targets) {
+			switch res.hint_clicked {
+			case 0: action = {kind = .Activate, target = o.targets[o.selected]}
+			case 1: action = {kind = .Open_Menu, target = o.targets[o.selected], anchor = res.menu_anchor}
+			}
+		}
 	case res.empty_primary_clicked:   action.kind = .Search_All
 	case res.esc_pressed:             action.kind = .Escape
 	}
 	if o.pending.kind == .None do o.pending = action
+
+	overview_menu_build(ui, o)
 }
 
 @(private = "file")
@@ -230,6 +267,7 @@ app_overview_sync :: proc(app: ^Term_App) {
 	wanted := overview_place(o).card_id
 	if o.selected >= 0 && o.selected < len(o.cards) do wanted = o.cards[o.selected].id
 	overview_cards_make(app)
+	overview_menu_sync(app)
 	for card, i in o.cards do if card.id == wanted do o.selected = i
 	o.selected = clamp(o.selected, 0, max(len(o.cards) - 1, 0))
 
@@ -295,9 +333,11 @@ app_overview_home :: proc(app: ^Term_App) -> Overview_Place {
 // app_overview_run carries out what was done in the last frame.
 app_overview_run :: proc(app: ^Term_App) -> (ran: bool) {
 	o := &app.overview
+	if !overview_is_open(o) do return false
+	if overview_menu_run(app) do return true
+
 	action := o.pending
 	o.pending = {}
-	if !overview_is_open(o) do return false
 
 	switch action.kind {
 	case .None:
@@ -308,15 +348,34 @@ app_overview_run :: proc(app: ^Term_App) -> (ran: bool) {
 		_close_target(app, &action.target)
 	case .Show_Popups:
 		_push(o, {level = .Popups, tab_id = action.target.tab_id})
+	case .Open_Menu:
+		overview_menu_open(o, action.target, action.anchor)
+	case .Start_Rename:
+		overview_rename_begin(app, action.target)
+	case .Rename_Commit:
+		overview_rename_commit(app)
+	case .Rename_Cancel:
+		overview_rename_cancel(o)
+	case .Drop:
+		overview_apply_drop(app, action.target, action.drop_index, action.drop_target)
 	case .Breadcrumb:
 		// The last one names the open place: like Esc without a filter, it goes up.
 		place := overview_first_crumb(o) + action.crumb
 		_pop_to(o, min(place + 1, o.depth - 1))
 	case .Escape:
-		if len(o.filter) > 0 {
+		switch {
+		case o.menu.submenu_open:
+			o.menu.submenu_open = false
+			o.stale = true
+		case o.menu.open:
+			overview_menu_close(&o.menu)
+			o.stale = true
+		case o.rename_target.kind != .None:
+			overview_rename_cancel(o)
+		case len(o.filter) > 0:
 			clear(&o.filter)
 			o.stale = true
-		} else {
+		case:
 			_pop_to(o, o.depth - 1)
 		}
 	case .Search_All:
@@ -325,7 +384,7 @@ app_overview_run :: proc(app: ^Term_App) -> (ran: bool) {
 	return true
 }
 
-@(private = "file")
+@(private)
 _activate :: proc(app: ^Term_App, target: ^Overview_Target) {
 	o := &app.overview
 	switch target.kind {
@@ -346,13 +405,18 @@ _activate :: proc(app: ^Term_App, target: ^Overview_Target) {
 		if app_attach_background_session(app, target.session_id, sess_feat.registry_text(&target.peer)) do overview_close(o)
 	case .New_Tab:
 		app_overview_new_tab(app)
+	case .New_Group:
+		if gid, ok := tabs_feat.tabs_manager_create_group(&app.tabs_mgr, "New Group", .Named); ok {
+			o.stale = true
+			overview_rename_begin(app, {kind = .Group, group_id = gid})
+		}
 	}
 }
 
-@(private = "file")
+@(private)
 _close_target :: proc(app: ^Term_App, target: ^Overview_Target) {
 	switch target.kind {
-	case .None, .Background, .New_Tab: // their cards have no close button
+	case .None, .Background, .New_Tab, .New_Group: // their cards have no close button
 	case .Group:
 		app_request_close_group(app, target.group_id)
 	case .Tab:
@@ -364,6 +428,28 @@ _close_target :: proc(app: ^Term_App, target: ^Overview_Target) {
 	case .Session:
 		if target.peer.len == 0 do app_request_kill_session(app, target.session_id)
 	}
+}
+
+// app_overview_shortcut runs the shortcuts that mean something else while the Overview is open.
+app_overview_shortcut :: proc(app: ^Term_App, action: Action_Id) -> (handled: bool) {
+	o := &app.overview
+	if !overview_is_open(o) do return false
+	#partial switch action {
+	case .Tab_New:
+		app_overview_new_tab(app)
+		return true
+	case .Overview_Actions:
+		if o.menu.open {
+			overview_menu_close(&o.menu)
+			o.stale = true
+			return true
+		}
+		if o.selected >= 0 && o.selected < len(o.targets) {
+			overview_menu_open(o, o.targets[o.selected], o.last_menu_anchor)
+		}
+		return true
+	}
+	return false
 }
 
 // app_overview_new_tab opens a tab, in the group whose Tab List is open, and shows it.

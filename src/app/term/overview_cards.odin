@@ -239,12 +239,15 @@ _items_make :: proc(app: ^Term_App, place: ^Overview_Place, items: ^[dynamic]Ite
 			}
 		}
 	}
-	slice.stable_sort_by(items[:], _item_before)
+	if !tm.arranged || (place.level != .Groups && place.level != .Tabs) {
+		slice.stable_sort_by(items[:], _item_before)
+	}
 
 	// These two stay last, whatever was used when.
 	#partial switch place.level {
 	case .Groups:
 		if len(app.session_reg.entries) > 0 do append(items, Item{target = {kind = .Background}})
+		if len(app.overview.filter) == 0 do append(items, Item{target = {kind = .New_Group}})
 	case .Tabs:
 		if len(app.overview.filter) == 0 do append(items, Item{target = {kind = .New_Tab}})
 	}
@@ -269,7 +272,7 @@ _card_id :: proc(target: ^Overview_Target) -> u64 {
 	PEER_SHIFT :: 32
 	id: u64
 	switch target.kind {
-	case .None, .Background, .New_Tab:
+	case .None, .Background, .New_Tab, .New_Group:
 	case .Group: id = u64(target.group_id)
 	case .Tab:   id = u64(target.tab_id)
 	case .Popup: id = u64(target.pane_id) << 16 | u64(target.surface_id)
@@ -306,6 +309,15 @@ overview_cards_make :: proc(app: ^Term_App) {
 		append(&o.targets, item.target)
 	}
 	o.props.cards = o.cards[:]
+	can_drag := len(o.filter) == 0 && (place.level == .Groups || place.level == .Tabs)
+	for &c, i in o.cards {
+		t := o.targets[i]
+		c.draggable = can_drag && (t.kind == .Tab || t.kind == .Group)
+		c.accepts_drop = can_drag && place.level == .Groups && t.kind == .Group
+	}
+	o.props.rename_id = _card_id(&o.rename_target) if o.rename_target.kind != .None else 0
+	o.props.rename_buf = &o.rename_buf if o.rename_target.kind != .None else nil
+	o.props.label_click_waits = o.rename_target.kind == .None
 	_labels_make(app, place)
 }
 
@@ -323,6 +335,10 @@ _card_make :: proc(app: ^Term_App, target: ^Overview_Target, place: ^Overview_Pl
 		buf: [64]u8
 		card.title = "New Tab"
 		card.caption = strings.clone(_action_label(app, .Tab_New, buf[:]), context.temp_allocator)
+		card.is_action_card = true
+		exists = true
+	case .New_Group:
+		card.title = "New Group"
 		card.is_action_card = true
 		exists = true
 	}
@@ -534,19 +550,17 @@ CLOSE_LABELS := [Overview_Level]string{
 	.Waiting    = "Close Waiting List",
 }
 
-// Actions is only a label for now: the menu it opens (design 9o) is not built yet, so its
-// key is not in the keymap.
 @(private = "file")
-ACTIONS_CHORD :: "primary+k"
-
-@(private = "file")
-_hints_make :: proc(o: ^Overview_State, level: Overview_Level) {
+_hints_make :: proc(app: ^Term_App, o: ^Overview_State, level: Overview_Level) {
 	o.props.hints = nil
+	if o.rename_target.kind != .None {
+		o.hints[0] = {"Save", ENTER_KEY}
+		o.props.hints = o.hints[:1]
+		return
+	}
 	if len(o.cards) == 0 do return
 	buf: [64]u8
-	chord, err := keymap.chord_parse(ACTIONS_CHORD, TERM_HOST_PLATFORM)
-	assert(err.kind == .None, "ACTIONS_CHORD is not a chord")
-	actions_key := strings.clone(keymap.sequence_format(chord, TERM_HOST_PLATFORM, buf[:]), context.temp_allocator)
+	actions_key := strings.clone(_overview_actions_key(app, buf[:]), context.temp_allocator)
 	o.hints = {{"Open in Tab" if level == .Background else "Open", ENTER_KEY}, {"Actions", actions_key}}
 	o.props.hints = o.hints[:]
 }
@@ -566,14 +580,15 @@ _labels_make :: proc(app: ^Term_App, place: ^Overview_Place) {
 	p.breadcrumbs = o.crumbs[:crumbs]
 	p.theme = overview_theme(place.level)
 
-	// The label says where Esc goes: it empties the filter before it leaves the place.
+	// The label says where Esc goes: rename -> filter -> level -> close.
 	p.esc.key = ESC_KEY
 	switch {
-	case len(o.filter) > 0: p.esc.label = "Clear Filter"
-	case o.depth > 1:       p.esc.label = fmt.tprintf("Back to %s", _place_name(app, &o.stack[o.depth - 2]))
-	case:                   p.esc.label = CLOSE_LABELS[place.level]
+	case o.rename_target.kind != .None: p.esc.label = "Cancel"
+	case len(o.filter) > 0:             p.esc.label = "Clear Filter"
+	case o.depth > 1:                   p.esc.label = fmt.tprintf("Back to %s", _place_name(app, &o.stack[o.depth - 2]))
+	case:                               p.esc.label = CLOSE_LABELS[place.level]
 	}
-	_hints_make(o, place.level)
+	_hints_make(app, o, place.level)
 
 	switch place.level {
 	case .Groups:

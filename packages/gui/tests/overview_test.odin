@@ -6,6 +6,7 @@ package gui_tests
 
 import "core:mem"
 import "core:testing"
+import "core:time"
 import gui ".."
 import w "../widgets"
 import keymap "../../keymap"
@@ -37,6 +38,7 @@ Harness :: struct {
 	props:    w.Overview_Props,
 	width:    f32,
 	height:   f32,
+	now:      time.Duration,
 	res:      w.Overview_Result,
 }
 
@@ -92,7 +94,7 @@ harness_destroy :: proc(t: ^testing.T, h: ^Harness, loc := #caller_location) {
 
 @(private = "file")
 frame :: proc(h: ^Harness) -> w.Overview_Result {
-	gui.frame_begin(&h.ui, h.width, h.height, 0)
+	gui.frame_begin(&h.ui, h.width, h.height, h.now)
 	h.res = w.overview(&h.ui, h.props)
 	gui.frame_end(&h.ui)
 	return h.res
@@ -103,7 +105,7 @@ frame :: proc(h: ^Harness) -> w.Overview_Result {
 settle :: proc(t: ^testing.T, h: ^Harness, loc := #caller_location) {
 	for _ in 0 ..< 10 {
 		frame(h)
-		if !gui.wants_frame(&h.ui, 0) do return
+		if !gui.wants_frame(&h.ui, h.now) do return
 	}
 	testing.expect(t, false, "overview never stops asking for frames", loc = loc)
 }
@@ -186,8 +188,24 @@ shadow_of :: proc(ui: ^gui.Ui, r: gui.Layout_Rect) -> gui.Shadow {
 }
 
 @(private = "file")
+expect_action :: proc(t: ^testing.T, r, want: w.Overview_Result, loc := #caller_location) {
+	// menu_anchor is a place, not an action: the selected card has one all the time.
+	want := want
+	want.breadcrumb_clicked = -1
+	want.hint_clicked = -1
+	want.menu_anchor = r.menu_anchor
+	testing.expect_value(t, r, want, loc)
+}
+
+@(private = "file")
 expect_no_action :: proc(t: ^testing.T, r: w.Overview_Result, loc := #caller_location) {
-	testing.expect_value(t, r, w.Overview_Result{breadcrumb_clicked = -1}, loc)
+	expect_action(t, r, {}, loc)
+}
+
+@(private = "file")
+expect_near :: proc(t: ^testing.T, got, want: gui.Layout_Rect, loc := #caller_location) {
+	near := abs(got.x - want.x) <= 1 && abs(got.y - want.y) <= 1 && abs(got.w - want.w) <= 1 && abs(got.h - want.h) <= 1
+	testing.expectf(t, near, "rect %v, want %v", got, want, loc = loc)
 }
 
 @(test)
@@ -559,12 +577,11 @@ overview_card_clicks_report_one_action_each :: proc(t: ^testing.T) {
 	h.cards[1].sub_label = "3 items"
 	settle(t, &h)
 
-	want := w.Overview_Result{breadcrumb_clicked = -1, activated = true, activated_id = 104, activated_index = 4}
-	testing.expect_value(t, click_text(t, &h, "card-04"), want)
+	expect_action(t, click_text(t, &h, "card-04"), {activated = true, activated_id = 104, activated_index = 4})
 	testing.expect_value(t, h.selected, 4)
+	expect_near(t, frame(&h).menu_anchor, {24 + CARD_W + 20, 24 + ROW_PITCH, CARD_W, 236}) // the selected card
 
-	want = {breadcrumb_clicked = -1, sub_clicked = true, sub_id = 101}
-	testing.expect_value(t, click_text(t, &h, "3 items"), want)
+	expect_action(t, click_text(t, &h, "3 items"), {sub_clicked = true, sub_id = 101})
 
 	_, ok := text_rect(&h.ui, "×")
 	testing.expect(t, ok, "close shows while the pointer is on its card")
@@ -572,15 +589,19 @@ overview_card_clicks_report_one_action_each :: proc(t: ^testing.T) {
 	close, _ := text_rect(&h.ui, "×")
 	button := box_behind(t, &h.ui, "×").rect
 	testing.expect_value(t, button, gui.Layout_Rect{card.x + card.w - 6 - 22, card.y + 6, 22, 22})
-	want ={breadcrumb_clicked = -1, closed = true, closed_id = 101}
-	testing.expect_value(t, click(&h, center(close)), want)
+	expect_action(t, click(&h, center(close)), {closed = true, closed_id = 101})
 	_, ok = text_rect(&h.ui, "×")
 	testing.expect(t, ok, "close stays while the pointer is on it")
 
 	// The menu button is left of close, one button and its gap away.
-	want = {breadcrumb_clicked = -1, menu_clicked = true, menu_id = 101}
-	testing.expect_value(t, click(&h, center(close) - {22 + 4, 0}), want)
+	menu := button
+	menu.x -= 22 + 4
+	want := w.Overview_Result{breadcrumb_clicked = -1, hint_clicked = -1, menu_clicked = true, menu_id = 101, menu_anchor = menu}
+	testing.expect_value(t, click(&h, center(menu)), want) // the button wins over the selected card
 	testing.expect_value(t, h.selected, 4)
+	h.selected = -1
+	testing.expect_value(t, frame(&h).menu_anchor, gui.Layout_Rect{})
+	h.selected = 4
 
 	gui.input_mouse_move(&h.ui, -1, -1)
 	settle(t, &h)
@@ -640,8 +661,10 @@ overview_breadcrumbs_and_footer :: proc(t: ^testing.T) {
 	for c in gui.commands(&h.ui) do if c.kind == .Rect && c.rect.w == 1 && c.rect.h == 14 do dividers += 1
 	testing.expect_value(t, dividers, 1)
 
-	// The hints do nothing, and the card below them does not get the click.
-	expect_no_action(t, click_text(t, &h, "Open"))
+	// Clicking a footer hint reports its index, and the card below it does not get the click.
+	open_click := click_text(t, &h, "Open")
+	testing.expect_value(t, open_click.hint_clicked, 0)
+	testing.expect(t, !open_click.activated, "card below footer did not get the click")
 
 	testing.expect_value(t, click_text(t, &h, "HOME").breadcrumb_clicked, 0)
 	testing.expect_value(t, click_text(t, &h, "Projects").breadcrumb_clicked, 1)
@@ -815,6 +838,353 @@ overview_filter_takes_text_and_leaves_the_grid_its_keys :: proc(t: ^testing.T) {
 	testing.expect_value(t, h.selected, 1)
 }
 
+@(private = "file")
+type_text :: proc(h: ^Harness, s: string) -> w.Overview_Result {
+	gui.input_text(&h.ui, s)
+	return frame(h)
+}
+
+@(test)
+overview_renames_in_place :: proc(t: ^testing.T) {
+	h: Harness
+	harness_init(t, &h, 6, with_filter = true)
+	defer harness_destroy(t, &h)
+	name: [dynamic]u8
+	defer delete(name)
+	append(&name, "card-01")
+	h.cards[1].draggable = true
+	settle(t, &h)
+	before, _ := card_rect(&h.ui, 1)
+	below, _ := card_rect(&h.ui, 4)
+
+	// The label becomes a field with the focus; nothing around it moves.
+	h.props.rename_id, h.props.rename_buf = 101, &name
+	settle(t, &h)
+	after, _ := card_rect(&h.ui, 1)
+	testing.expect_value(t, after, before)
+	after, _ = card_rect(&h.ui, 4)
+	testing.expect_value(t, after, below)
+	capsule := box_behind(t, &h.ui, "card-01").rect
+	testing.expect(t, capsule.x == before.x && capsule.w == CARD_W && capsule.h == 24, "the field fills the label's width")
+	testing.expect(t, abs(center(capsule).y - (before.y + PREVIEW_H + 9 + 7.5)) <= 1, "on the label's line")
+	text, _ := text_rect(&h.ui, "card-01")
+	testing.expect(t, abs(center(text).x - center(capsule).x) <= 1, "its text stays centred")
+	caret, wanted := gui.text_input_wanted(&h.ui)
+	testing.expect(t, wanted && contains_rect(capsule, caret), "the rename field has the focus, not the filter")
+
+	// Text goes to the field, and arrows stay with its caret.
+	expect_no_action(t, type_text(&h, "x"))
+	testing.expect_value(t, string(name[:]), "xcard-01")
+	testing.expect_value(t, len(h.filter), 0)
+	expect_no_action(t, key(&h, keymap.K_RIGHT))
+	expect_no_action(t, key(&h, keymap.K_DOWN))
+	testing.expect_value(t, h.selected, 0)
+
+	// A press beside the text or on the card's preview, or a drag of it, neither
+	// opens the card nor ends the rename.
+	expect_no_action(t, click(&h, {capsule.x + 3, center(capsule).y}))
+	expect_no_action(t, click(&h, center(before)))
+	expect_no_action(t, drag(&h, center(before), center(before) + {CARD_W, 0}))
+	settle(t, &h)
+	click_text(t, &h, "card-05") // the host may ignore this one
+	settle(t, &h)
+	caret, wanted = gui.text_input_wanted(&h.ui)
+	testing.expect(t, wanted && contains_rect(capsule, caret), "focus comes back to the field")
+
+	// Enter during a composition belongs to the input method.
+	gui.input_preedit(&h.ui, "に", 3)
+	expect_no_action(t, key(&h, keymap.K_ENTER))
+	expect_no_action(t, key(&h, keymap.K_ESCAPE))
+	gui.input_preedit(&h.ui, "", 0)
+	expect_no_action(t, key(&h, keymap.K_ENTER, repeat = true))
+
+	// Text and Enter of one frame: the text counts.
+	gui.input_text(&h.ui, "y")
+	expect_action(t, key(&h, keymap.K_ENTER), {rename_committed = true})
+	testing.expect_value(t, len(name), len("xcard-01y"))
+	expect_no_action(t, frame(&h))
+	expect_action(t, key(&h, keymap.K_ESCAPE), {rename_cancelled = true})
+
+	// The host ends it: focus goes back to the filter and Esc is Esc again.
+	h.props.rename_id = 0
+	settle(t, &h)
+	_, ok := text_rect(&h.ui, "card-01")
+	testing.expect(t, ok, "the label is back")
+	type_text(&h, "f")
+	testing.expect_value(t, string(h.filter[:]), "f")
+	expect_action(t, key(&h, keymap.K_ESCAPE), {esc_pressed = true})
+}
+
+@(private = "file")
+contains_rect :: proc(outer, inner: gui.Layout_Rect) -> bool {
+	return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h
+}
+
+@(test)
+overview_rename_edge_cases :: proc(t: ^testing.T) {
+	h: Harness
+	harness_init(t, &h, 32)
+	defer harness_destroy(t, &h)
+	name: [dynamic]u8
+	defer delete(name)
+	settle(t, &h)
+
+	// A card out of view is scrolled to, and keeps the focus when scrolled away.
+	h.props.rename_id, h.props.rename_buf = 131, &name
+	settle(t, &h)
+	caret, wanted := gui.text_input_wanted(&h.ui)
+	testing.expect(t, wanted && caret.y > 0 && caret.y < WIN_H, "the field is in view")
+	gui.input_mouse_move(&h.ui, 100, 100)
+	gui.input_scroll(&h.ui, 0, -1e6)
+	settle(t, &h)
+	_, ok := text_rect(&h.ui, "card-00")
+	testing.expect(t, ok, "the grid scrolls under a rename")
+	type_text(&h, "new")
+	testing.expect_value(t, string(name[:]), "new")
+	expect_action(t, key(&h, keymap.K_ENTER), {rename_committed = true})
+
+	// A badge's label is a field, too.
+	clear(&name)
+	append(&name, "LABEL")
+	h.cards[0].title_in_badge = true
+	h.props.rename_id = 100
+	settle(t, &h)
+	testing.expect_value(t, box_behind(t, &h.ui, "LABEL").rect.h, 24)
+
+	// An id that is no card leaves the overview as it is.
+	h.props.rename_id = 999
+	settle(t, &h)
+	expect_action(t, key(&h, keymap.K_ESCAPE), {esc_pressed = true})
+
+	// Without a buffer there is nothing to edit, and the host is told.
+	h.props.rename_id, h.props.rename_buf = 100, nil
+	frame(&h)
+	testing.expect_value(t, len(gui.errors_take(&h.ui)), 1)
+	h.props.rename_id = 0
+}
+
+@(test)
+overview_label_double_click :: proc(t: ^testing.T) {
+	h: Harness
+	harness_init(t, &h, 6)
+	defer harness_destroy(t, &h)
+	h.cards[5].is_action_card = true
+	h.now = 10 * time.Second
+	settle(t, &h)
+	opened :: proc(i: int) -> w.Overview_Result {
+		return {activated = true, activated_id = u64(100 + i), activated_index = i}
+	}
+
+	expect_action(t, click_text(t, &h, "card-01"), opened(1))
+	h.now += 400 * time.Millisecond
+	expect_action(t, click_text(t, &h, "card-01"), {double_clicked_id = 101})
+	expect_action(t, click_text(t, &h, "card-01"), opened(1)) // a third click is a first one
+	h.now += 401 * time.Millisecond
+	expect_action(t, click_text(t, &h, "card-01"), opened(1)) // too late
+	expect_action(t, click_text(t, &h, "card-02"), opened(2)) // another card
+	expect_action(t, click_text(t, &h, "card-01"), opened(1))
+
+	// Only labels: not the preview, and not a label after it, nor an action card.
+	card, _ := card_rect(&h.ui, 1)
+	expect_action(t, click(&h, center(card)), opened(1))
+	expect_action(t, click(&h, center(card)), opened(1))
+	expect_action(t, click_text(t, &h, "card-01"), opened(1))
+	expect_action(t, click_text(t, &h, "card-05"), opened(5))
+	expect_action(t, click_text(t, &h, "card-05"), opened(5))
+
+	// label_click_waits: the first click selects, and opens once it stayed alone.
+	h.props.label_click_waits = true
+	h.now += time.Second
+	settle(t, &h)
+	expect_no_action(t, click_text(t, &h, "card-03"))
+	testing.expect_value(t, h.selected, 3)
+	settle(t, &h)
+	wake, ok := gui.next_wake(&h.ui)
+	testing.expect(t, ok && wake == h.now + 400 * time.Millisecond, "a frame is due when the wait is over")
+	h.now += 399 * time.Millisecond
+	expect_no_action(t, frame(&h))
+	h.now += time.Millisecond
+	expect_action(t, frame(&h), opened(3))
+	expect_no_action(t, frame(&h))
+
+	expect_no_action(t, click_text(t, &h, "card-03"))
+	expect_action(t, click_text(t, &h, "card-03"), {double_clicked_id = 103})
+	h.now += time.Second
+	expect_no_action(t, frame(&h))
+
+	// Something else in the meantime calls it off.
+	expect_no_action(t, click_text(t, &h, "card-03"))
+	expect_action(t, click(&h, center(card)), opened(1))
+	h.now += time.Second
+	expect_no_action(t, frame(&h))
+}
+
+// drag presses at from, moves to to and lets go; it returns the last frame.
+@(private = "file")
+drag :: proc(h: ^Harness, from, to: [2]f32) -> w.Overview_Result {
+	drag_over(h, from, to)
+	gui.input_mouse_button(&h.ui, false)
+	return frame(h)
+}
+
+@(private = "file")
+drag_over :: proc(h: ^Harness, from, to: [2]f32) {
+	gui.input_mouse_move(&h.ui, from.x, from.y)
+	frame(h)
+	gui.input_mouse_button(&h.ui, true)
+	frame(h)
+	gui.input_mouse_move(&h.ui, to.x, to.y)
+	frame(h)
+}
+
+@(private = "file")
+drop_line :: proc(ui: ^gui.Ui) -> (r: gui.Layout_Rect, ok: bool) {
+	accent := w.OVERVIEW_THEME_DEFAULT.card_selected_border
+	for c in gui.commands(ui) do if c.kind == .Rect && c.color == accent && c.rect.w == 2 do return c.rect, true
+	return
+}
+
+@(test)
+overview_drag_reorders :: proc(t: ^testing.T) {
+	h: Harness
+	harness_init(t, &h, 5) // rows of 3 and 2, the last one an action card
+	defer harness_destroy(t, &h)
+	for &c in h.cards[:4] do c.draggable = true
+	h.cards[4].is_action_card = true
+	h.selected = -1
+	settle(t, &h)
+	at :: proc(index: int, across: f32) -> [2]f32 {
+		return {24 + f32(index % COLS) * (CARD_W + 20) + across * CARD_W, 24 + f32(index / COLS) * ROW_PITCH + 100}
+	}
+
+	// Up to 6 px it is a click, beyond that never.
+	expect_action(t, drag(&h, at(0, 0.5), at(0, 0.5) + {6, 0}), {activated = true, activated_id = 100})
+	expect_no_action(t, drag(&h, at(0, 0.5), at(0, 0.5) + {7, 0}))
+	drag_over(&h, at(0, 0.5), at(0, 0.5) + {100, 0})
+	gui.input_mouse_move(&h.ui, at(0, 0.5).x, at(0, 0.5).y)
+	frame(&h)
+	gui.input_mouse_button(&h.ui, false)
+	expect_no_action(t, frame(&h)) // back where it began, still not a click
+
+	Case :: struct {
+		from, over: int,
+		across:     f32,
+		want:       int, // -1 = no drop
+		line_x:     f32, // middle of the line
+	}
+	first, second, third := f32(24), f32(24 + 324), f32(24 + 648)
+	cases := [?]Case {
+		{0, 1, 0.9, 2, second + CARD_W + 10}, // right of card 1
+		{0, 2, 0.1, 2, third - 10}, // the same gap from its other side
+		{0, 2, 0.9, 3, third + CARD_W + 10}, // the end of a row
+		{0, 3, 0.1, 3, first - 10}, // the start of the next
+		{3, 0, 0.1, 0, first - 10},
+		{0, 4, 0.9, 4, second - 10}, // nothing goes behind the action card
+		{0, 5, 0.5, 4, second - 10}, // nor from the empty end of the row
+		{1, 0, 0.9, -1, 0}, // it is there already, seen from either side
+		{1, 2, 0.1, -1, 0},
+		{1, 1, 0.9, -1, 0},
+	}
+	for c, i in cases {
+		drag_over(&h, at(c.from, 0.5), at(c.over, c.across))
+		line, drawn := drop_line(&h.ui)
+		testing.expectf(t, drawn == (c.want >= 0), "case %d: line drawn %v", i, drawn)
+		if drawn {
+			row_y := 24 + f32(c.over / COLS) * ROW_PITCH
+			testing.expectf(t, line == {c.line_x - 1, row_y, 2, PREVIEW_H}, "case %d: line %v", i, line)
+		}
+		expect_no_action(t, h.res) // nothing is reported before the release
+		gui.input_mouse_button(&h.ui, false)
+		want: w.Overview_Result
+		if c.want >= 0 do want = {reordered = true, drag_id = u64(100 + c.from), drop_index = c.want}
+		expect_action(t, frame(&h), want)
+		_, drawn = drop_line(&h.ui)
+		testing.expectf(t, !drawn, "case %d: the line goes with the drop", i)
+	}
+
+	// Moved and released before any frame sees the move.
+	p := at(0, 0.5)
+	gui.input_mouse_move(&h.ui, p.x, p.y)
+	gui.input_mouse_button(&h.ui, true)
+	frame(&h)
+	p = at(1, 0.9)
+	gui.input_mouse_move(&h.ui, p.x, p.y)
+	gui.input_mouse_button(&h.ui, false)
+	expect_action(t, frame(&h), {reordered = true, drag_id = 100, drop_index = 2})
+
+	// Outside the grid it is dropped nowhere.
+	drag_over(&h, at(0, 0.5), {-5, 100})
+	_, drawn := drop_line(&h.ui)
+	testing.expect(t, !drawn, "no line outside")
+	gui.input_mouse_button(&h.ui, false)
+	expect_no_action(t, frame(&h))
+
+	// A card that cannot be dragged stays, and so does one that is gone.
+	h.cards[0].draggable = false
+	expect_no_action(t, drag(&h, at(0, 0.5), at(2, 0.9)))
+	drag_over(&h, at(3, 0.5), at(1, 0.1))
+	h.props.cards = h.cards[:3]
+	expect_no_action(t, frame(&h))
+	gui.input_mouse_button(&h.ui, false)
+	expect_no_action(t, frame(&h))
+	h.props.cards = nil
+	settle(t, &h)
+}
+
+@(test)
+overview_drag_follows_the_scrolled_grid :: proc(t: ^testing.T) {
+	h: Harness
+	harness_init(t, &h, 32)
+	defer harness_destroy(t, &h)
+	h.cards[0].draggable = true
+	settle(t, &h)
+	drag_over(&h, {100, 100}, {24 + 30, 150})
+	gui.input_scroll(&h.ui, 0, 3 * ROW_PITCH)
+	frame(&h)
+	expect_no_action(t, h.res)
+	gui.input_mouse_button(&h.ui, false)
+	expect_action(t, frame(&h), {reordered = true, drag_id = 100, drop_index = 9})
+}
+
+@(test)
+overview_drag_drops_on_a_card :: proc(t: ^testing.T) {
+	h: Harness
+	harness_init(t, &h, 3)
+	defer harness_destroy(t, &h)
+	for &c in h.cards[:3] do c.draggable = true
+	h.cards[1].accepts_drop = true
+	h.selected = -1
+	settle(t, &h)
+	from, _ := card_rect(&h.ui, 0)
+	onto, _ := card_rect(&h.ui, 1)
+	other, _ := card_rect(&h.ui, 2)
+	accent := w.OVERVIEW_THEME_DEFAULT.card_selected_border
+
+	drag_over(&h, center(from), center(onto))
+	border, _ := border_of(&h.ui, onto)
+	testing.expect(t, border.color == accent && border.border_width == 2, "the target lights up")
+	tinted := false
+	for c in gui.commands(&h.ui) do tinted ||= c.kind == .Rect && c.rect == onto && c.color == (accent & ~gui.Color(0xFF) | 0x33)
+	testing.expect(t, tinted, "and is told from a card merely under the pointer")
+	_, drawn := drop_line(&h.ui)
+	testing.expect(t, !drawn, "no line as well")
+	gui.input_mouse_button(&h.ui, false)
+	expect_action(t, frame(&h), {drag_id = 100, dropped_on_id = 101})
+
+	// Its sides are still places to drop beside it.
+	expect_action(t, drag(&h, center(from), {onto.x + onto.w * 0.8, center(onto).y}), {reordered = true, drag_id = 100, drop_index = 2})
+
+	// The middle of a card that takes none is a side; it does not light up.
+	drag_over(&h, center(from), center(other))
+	border, _ = border_of(&h.ui, other)
+	testing.expect_value(t, border.color, w.OVERVIEW_THEME_DEFAULT.card_border)
+	gui.input_mouse_button(&h.ui, false)
+	expect_action(t, frame(&h), {reordered = true, drag_id = 100, drop_index = 3})
+
+	// Not on itself.
+	expect_no_action(t, drag(&h, center(onto), center(onto) + {10, 0}))
+}
+
 @(test)
 overview_uses_the_host_theme :: proc(t: ^testing.T) {
 	h: Harness
@@ -866,8 +1236,13 @@ overview_frames_do_not_allocate :: proc(t: ^testing.T) {
 		c.sub_label = "2 items"
 		c.closable = true
 		c.has_menu = true
+		c.draggable = true
+		c.accepts_drop = i % 2 == 0
 	}
 	reserve(&h.filter, 64) // the host's buffer, not the widget's
+	name: [dynamic]u8
+	defer delete(name)
+	reserve(&name, 64)
 	settle(t, &h)
 
 	track: mem.Tracking_Allocator
@@ -886,6 +1261,17 @@ overview_frames_do_not_allocate :: proc(t: ^testing.T) {
 				gui.input_text(&h.ui, "x")
 				h.props.cards = h.cards[:0 if i % 10 == 0 else 32]
 			}
+			frame(&h)
+		}
+		h.props.cards = h.cards[:]
+		for i in 0 ..< 8 {
+			dropped := drag(&h, {200, 200}, {f32(100 + i * 100), 250})
+			if i == 7 do testing.expect(t, dropped.drag_id != 0, "the drag was a drag")
+			h.props.rename_id, h.props.rename_buf = u64(100 + i), &name
+			frame(&h)
+			type_text(&h, "n")
+			testing.expect(t, key(&h, keymap.K_ENTER).rename_committed, "the rename was a rename")
+			h.props.rename_id = 0
 			frame(&h)
 		}
 	}

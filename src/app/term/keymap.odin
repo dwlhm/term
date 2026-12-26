@@ -28,6 +28,7 @@ Action_Id :: enum {
 	Select_Word_Left, Select_Word_Right, Select_Line_Start, Select_Line_End,
 	Font_Zoom_In, Font_Zoom_Out, Font_Zoom_Reset,
 	Toggle_Fullscreen, App_Quit, App_Reload_Config, Automation_Takeover,
+	Overview_Actions,
 }
 
 TERM_HOST_PLATFORM :: keymap.Platform.Mac when ODIN_OS == .Darwin else keymap.Platform.Windows when ODIN_OS == .Windows else keymap.Platform.Linux
@@ -59,8 +60,8 @@ ACTION_CATEGORY_TITLES := [Action_Category]string{
 
 // Action_Metadata is the single source of truth mapping every Action_Id to its
 // stable keymap Command name, repeat flag, and Command Center display fields.
-// Entries with an empty title (Scroll_Line_Up/Down) are registered keymap
-// commands not listed in the Command Center.
+// Entries with an empty title (Scroll_Line_Up/Down, Overview_Actions) are
+// registered keymap commands not listed in the Command Center.
 Action_Metadata :: struct {
 	id:          Action_Id,
 	name:        string,
@@ -82,7 +83,8 @@ ACTION_CATALOG := []Action_Metadata{
 	{.Tab_Prev,              "tab.prev",                  true,  "Previous Tab",               "Switch to previous tab", .Tabs},
 	{.Tab_Overview_Toggle,   "tab.overview_toggle",       false, "Show Overview",              "Show tab groups and tabs as cards", .Tabs},
 	{.Tab_List_Toggle,       "tab.list_toggle",           false, "Show All Tabs",              "Show the tabs of every group as cards", .Tabs},
-	{.Tab_Select_1,          "tab.select_1",              false, "Select Tab 1",               "Switch to tab 1", .Tabs},
+	{.Overview_Actions,      "overview.actions",          false, "",                           "", .Tabs},
+	{.Tab_Select_1,          "tab.select_1",             false, "Select Tab 1",               "Switch to tab 1", .Tabs},
 	{.Tab_Select_2,          "tab.select_2",              false, "Select Tab 2",               "Switch to tab 2", .Tabs},
 	{.Tab_Select_3,          "tab.select_3",              false, "Select Tab 3",               "Switch to tab 3", .Tabs},
 	{.Tab_Select_4,          "tab.select_4",              false, "Select Tab 4",               "Switch to tab 4", .Tabs},
@@ -453,6 +455,12 @@ TERM_ALT_SCREEN_UNBINDS_WINDOWS := []keymap.Binding_Spec{
 	{seq = "alt+shift+right",  command = keymap.Command(Action_Id.Select_Line_End),   kind = .Unbind, scope = SCOPE_TERMINAL_ALT_SCREEN},
 }
 
+// OVERVIEW_KEYS are only in the gui's keymap: a pane has other uses for these chords
+// (Scroll_Clear on macOS, the shell's own Ctrl+K elsewhere).
+OVERVIEW_KEYS := []keymap.Binding_Spec{
+	{seq = "primary+k", command = keymap.Command(Action_Id.Overview_Actions), scope = keymap.ROOT},
+}
+
 term_platform_keys :: proc(platform: keymap.Platform) -> []keymap.Binding_Spec {
 	switch platform {
 	case .Mac:     return TERM_KEYS_MAC
@@ -505,10 +513,11 @@ term_gui_keymap_init :: proc(km: ^keymap.Keymap, platform: keymap.Platform, allo
 	gui.commands_register(km)
 	gui_widgets.text_commands_register(km)
 	_term_commands_register(km)
-	layers := [3]keymap.Layer{
+	layers := [4]keymap.Layer{
 		{source = .Default, name = "gui focus", bindings = gui.FOCUS_KEYS},
 		{source = .Default, name = "gui text", bindings = gui_widgets.text_keys(platform)},
 		{source = .App, name = "term", bindings = term_platform_keys(platform)},
+		{source = .App, name = "term overview", bindings = OVERVIEW_KEYS},
 	}
 	problems = keymap.keymap_build(km, platform, layers[:])
 	return problems, keymap.keymap_ready(km)

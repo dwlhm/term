@@ -121,6 +121,58 @@ tabs_manager_rename_group :: proc(tm: ^Tabs_Manager, id: u32, new_name: string) 
 	return true
 }
 
+// tabs_manager_set_group_color picks a colour of the palette, see group_color_at.
+tabs_manager_set_group_color :: proc(tm: ^Tabs_Manager, id: u32, color_index: int) -> bool {
+	g := tabs_manager_find_group(tm, id)
+	if g == nil || color_index < 0 || color_index >= GROUP_COLOR_COUNT do return false
+	g.color = group_color_at(color_index)
+	return true
+}
+
+// tabs_manager_group_use_order: that of its most recently shown tab, 0 = none was shown.
+tabs_manager_group_use_order :: proc(tm: ^Tabs_Manager, group_id: u32) -> (order: u64) {
+	if tm == nil || group_id == 0 do return 0
+	for &tab, i in tm.entries do if tab.group_id == group_id do order = max(order, tabs_manager_use_order(tm, i))
+	return order
+}
+
+tabs_manager_move_group :: proc(tm: ^Tabs_Manager, from_idx, to_idx: int) -> bool {
+	if tm == nil || from_idx < 0 || from_idx >= len(tm.groups) || to_idx < 0 || to_idx >= len(tm.groups) do return false
+	if from_idx == to_idx do return true
+	group := tm.groups[from_idx]
+	ordered_remove(&tm.groups, from_idx)
+	inject_at(&tm.groups, to_idx, group)
+	return true
+}
+
+// tabs_manager_place_group puts a group, with its tabs, right before or after another one.
+tabs_manager_place_group :: proc(tm: ^Tabs_Manager, group_id, beside_id: u32, after: bool) -> bool {
+	index_of :: proc(tm: ^Tabs_Manager, id: u32) -> int {
+		for &g, i in tm.groups do if g.id == id do return i
+		return -1
+	}
+	if tm == nil || group_id == beside_id || index_of(tm, group_id) < 0 || index_of(tm, beside_id) < 0 do return false
+	tabs_manager_arrange(tm)
+	from := index_of(tm, group_id)
+	_ = tabs_manager_move_group(tm, from, _index_beside(from, index_of(tm, beside_id), after))
+	tabs_manager_reorder_group_adjacent(tm)
+	return true
+}
+
+// tabs_manager_ungroup removes a group and keeps its tabs. A person chose it, so auto-grouping
+// does not group them again.
+tabs_manager_ungroup :: proc(tm: ^Tabs_Manager, id: u32) -> bool {
+	if tabs_manager_find_group(tm, id) == nil do return false
+	for &tab in tm.entries {
+		if tab.group_id != id do continue
+		tab.group_id = 0
+		tab.manual_group = true
+	}
+	_ = tabs_manager_remove_group(tm, id)
+	tabs_manager_reorder_group_adjacent(tm)
+	return true
+}
+
 tabs_manager_remove_group :: proc(tm: ^Tabs_Manager, id: u32) -> bool {
 	if tm == nil || id == 0 do return false
 	for &g, i in tm.groups {

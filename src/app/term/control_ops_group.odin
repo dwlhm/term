@@ -100,7 +100,6 @@ _ensure_auto_group :: proc(app: ^Term_App, key: string, name: string) -> u32 {
 }
 
 // _cut_utf8 shortens s to at most max bytes without splitting a rune.
-@(private = "file")
 _cut_utf8 :: proc(s: string, max: int) -> string {
 	if len(s) <= max do return s
 	n := max
@@ -228,13 +227,19 @@ control_op_tab_ungroup :: proc(app: ^Term_App, tab_id: u32, b: ^strings.Builder)
 	return _tab_assign_group(app, tab_id, 0, b)
 }
 
-// _tab_assign_group is a manual move: auto-grouping leaves the tab where a person put it.
-@(private = "file")
-_tab_assign_group :: proc(app: ^Term_App, tab_id: u32, gid: u32, b: ^strings.Builder) -> bool {
-	_ = tabs_feat.tabs_manager_assign_tab_group(&app.tabs_mgr, tab_id, gid, true)
+// app_move_tab_to_group puts a tab in a group, or in none (0). It is a manual move:
+// auto-grouping leaves the tab where a person put it.
+app_move_tab_to_group :: proc(app: ^Term_App, tab_id: u32, gid: u32) -> bool {
+	if !tabs_feat.tabs_manager_assign_tab_group(&app.tabs_mgr, tab_id, gid, true) do return false
 	tabs_feat.tabs_manager_cleanup_empty_auto_groups(&app.tabs_mgr)
 	tabs_feat.tabs_manager_reorder_group_adjacent(&app.tabs_mgr)
 	chrome_render.chrome_renderer_mark_dirty(&app.chrome_view.rend, true)
+	return true
+}
+
+@(private = "file")
+_tab_assign_group :: proc(app: ^Term_App, tab_id: u32, gid: u32, b: ^strings.Builder) -> bool {
+	_ = app_move_tab_to_group(app, tab_id, gid) // both callers looked up the tab and the group
 	ctrl_feat.control_write_ok(b)
 	return true
 }
