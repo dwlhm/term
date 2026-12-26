@@ -29,6 +29,10 @@ package gui_widgets
 //     A drop outside the grid, or one that changes nothing, reports nothing.
 //   - A click on a label opens the card at once, so a host that closes on it
 //     never sees a double click; label_click_waits holds the first click back.
+//   - Multi-select: a long press on a selectable card is only reported; the host
+//     turns multi_select on and off and keeps each card's checked. While it is
+//     on, a click anywhere on a selectable card but its sub-label reports
+//     toggled, and no card can be dragged. Enter still opens the selected card.
 
 import "core:math"
 import "core:time"
@@ -169,6 +173,8 @@ Overview_Card :: struct {
 	is_action_card: bool, // an outline with a plus instead of a preview, e.g. a trailing "New" card
 	draggable:      bool,
 	accepts_drop:   bool, // a card can be dropped on the middle half of this one
+	selectable:     bool, // reports long presses, and toggles while multi_select is on
+	checked:        bool, // its check mark while multi_select is on
 }
 
 Overview_Crumb :: struct {
@@ -196,6 +202,7 @@ Overview_Props :: struct {
 	rename_id:          u64, // the card whose label is a text field; 0 = none
 	rename_buf:         ^[dynamic]u8, // its text; required with rename_id
 	label_click_waits:  bool, // a click on a label opens its card only once no second click came
+	multi_select:       bool, // selectable cards wobble, show a check mark and toggle on a click
 	theme:              Overview_Theme, // all zero uses OVERVIEW_THEME_DEFAULT
 }
 
@@ -222,6 +229,10 @@ Overview_Result :: struct {
 	drag_id:               u64, // the card that was dropped; 0 = none
 	drop_index:            int,
 	dropped_on_id:         u64, // the card drag_id was dropped on; 0 = none
+	long_pressed:          bool, // a selectable card was held, outside multi_select
+	long_pressed_id:       u64,
+	toggled:               bool, // a selectable card was clicked during multi_select
+	toggled_id:            u64,
 }
 
 // Card
@@ -280,6 +291,14 @@ ICON_DOT_GAP :: f32(1)
 @(private = "file")
 ICON_CLOSE_FONT :: f32(14)
 
+// Check mark of multi-select
+@(private = "file")
+CHECK_SIZE :: f32(20)
+@(private = "file")
+CHECK_INSET :: f32(8)
+@(private = "file")
+CHECK_RING_ALPHA :: gui.Color(0x99) // 0.60, so the bevel shows through
+
 // Rename field, laid over the label
 @(private = "file")
 RENAME_H :: f32(24)
@@ -331,6 +350,12 @@ LENS_HANDLE_AT :: [2]f32{21, 17}
 LENS_HANDLE_W :: f32(2)
 @(private = "file")
 LENS_HANDLE_DOTS :: 3
+
+// Top of the grid
+@(private = "file")
+GRID_PAD_TOP :: f32(14) // below the filter, so a wobbling card's corners are not clipped
+@(private = "file")
+MIST_H :: f32(36) // cards scrolled up dissolve in it
 
 // Floating bars
 @(private = "file")
@@ -386,18 +411,20 @@ BADGE_CARD :: Badge_Size{18, 6, 5, 10}
 BADGE_BAR :: Badge_Size{16, 5, 4, 9}
 
 @(private = "file")
-Overview_State :: struct {
-	offset:        f32, // pixels the grid is scrolled from its top
-	focus_filter:  bool, // where focus returns when nothing has it
-	enter_pending: bool, // Enter came with a filter edit: wait for the new cards
-	dragging:      bool, // the pressed card has moved past the threshold
-	cols:          int, // columns on screen, which arrow keys move by
-	shown:         int, // 1 + the selection last scrolled into view; 0 = none
-	press_id:      u64, // draggable card under a held button; 0 = none
-	press_at:      [2]f32,
-	click_id:      u64, // card whose label was clicked last; 0 = none
-	click_at:      time.Duration,
-	rename_id:     u64, // the rename that has been given focus; 0 = none
+Overview_State :: struct { // fills gui.STATE_BYTES
+	offset:               f32, // pixels the grid is scrolled from its top
+	focus_filter:         bool, // where focus returns when nothing has it
+	enter_pending:        bool, // Enter came with a filter edit: wait for the new cards
+	dragging:             bool, // the pressed card has moved past the threshold
+	multi_selecting:      bool, // multi_select as of the last frame
+	cols:                 i32, // columns on screen, which arrow keys move by
+	shown:                i32, // 1 + the selection last scrolled into view; 0 = none
+	press_id:             u64, // draggable card under a held button; 0 = none
+	press_at:             [2]f32,
+	click_id:             u64, // card whose label was clicked last; 0 = none
+	click_at:             time.Duration,
+	rename_id:            u64, // the rename that has been given focus; 0 = none
+	multi_select_started: time.Duration, // when multi_select last turned on
 }
 
 @(private)
@@ -457,6 +484,11 @@ overview :: proc(ui: ^gui.Ui, props: Overview_Props, key: u64 = 0, loc := #calle
 
 	_, on_screen := gui.node_rect(ui, root)
 	if !on_screen do st^ = {focus_filter = true}
+	if props.multi_select && !st.multi_selecting {
+		st.multi_select_started = gui.frame_time(ui)
+		st.press_id, st.dragging, st.click_id = 0, false, 0
+	}
+	st.multi_selecting = props.multi_select
 	if props.selected != nil && props.selected^ >= count do props.selected^ = count - 1
 
 	// Enter held back by a filter edit runs on the cards that edit led to.
@@ -619,7 +651,7 @@ keys_handle :: proc(ui: ^gui.Ui, n: u32, in_filter: bool, st: ^Overview_State, p
 		case .Left, .Right, .Up, .Down:
 			horizontal := nav == .Left || nav == .Right
 			if horizontal && in_filter && len(props.filter) > 0 do continue
-			if props.selected != nil do props.selected^ = nav_step(props.selected^, len(props.cards), st.cols, nav)
+			if props.selected != nil do props.selected^ = nav_step(props.selected^, len(props.cards), int(st.cols), nav)
 		case .Enter:
 			if res.filter_changed {
 				st.enter_pending = true
@@ -954,7 +986,7 @@ hint_button :: proc(
 grid_measure :: proc(ui: ^gui.Ui, props: Overview_Props, theme: ^Overview_Theme, view_w: f32) -> (g: Grid) {
 	count := len(props.cards)
 	g.left = theme.padding
-	g.top = theme.padding if props.filter == nil else 0 // the filter keeps its own distance
+	g.top = theme.padding if props.filter == nil else GRID_PAD_TOP // on top of the filter's own distance
 	g.bottom = theme.padding
 	if len(props.breadcrumbs) > 0 || len(props.hints) > 0 || len(props.esc.label) > 0 do g.bottom += BAR_INSET + BAR_H
 
@@ -995,13 +1027,13 @@ grid_build :: proc(
 	g.view = view
 	g.rename = renaming
 	g.rename_field = gui.NONE
-	if g.cols != st.cols do st.shown = 0
-	st.cols = g.cols
+	if i32(g.cols) != st.cols do st.shown = 0
+	st.cols = i32(g.cols)
 
 	st.offset += gui.scroll_delta(ui, n).y
 	selected := props.selected^ if props.selected != nil else -1
-	if seen && selected >= 0 && st.shown != selected + 1 {
-		st.shown = selected + 1
+	if seen && selected >= 0 && st.shown != i32(selected + 1) {
+		st.shown = i32(selected + 1)
 		st.offset = offset_showing_row(st.offset, view.h, &g, selected / g.cols)
 	}
 	if renaming >= 0 && st.rename_id != props.rename_id {
@@ -1042,7 +1074,29 @@ grid_build :: proc(
 			if box(ui, line, {bg = theme.card_selected_border, radius = DROP_LINE_W / 2}) {}
 		}
 	}
+	mist(ui, st.offset, theme)
 	return g.rename_field
+}
+
+// mist lies over the cards at the top edge of the open grid view and takes no
+// input. It comes in with the first pixels of scrolling: at the top of the grid
+// nothing is cut off, and it would only dim the first row. The filter's capsule
+// ends above the view, so the mist never covers it.
+@(private = "file")
+mist :: proc(ui: ^gui.Ui, offset: f32, theme: ^Overview_Theme) {
+	style := gui.Style {
+		position = .Absolute,
+		inset    = {left = gui.px(0), top = gui.px(0)},
+		width    = gui.pct(100),
+		height   = gui.px(MIST_H),
+	}
+	visual := gui.Visual {
+		bg          = theme.backdrop_bg,
+		bg_end      = theme.backdrop_bg & ~gui.Color(0xFF),
+		bg_gradient = .Vertical,
+		opacity     = clamp(offset / GRID_PAD_TOP, 0, 1),
+	}
+	if box(ui, style, visual) {}
 }
 
 // card_spot is the top left of a card from the top left of the content.
@@ -1125,12 +1179,12 @@ drag_target :: proc "contextless" (props: Overview_Props, offset: f32, mouse: [2
 }
 
 // offset_showing_row is the scroll offset nearest to offset with the row in
-// view, clear of the floating bars.
+// view, clear of the mist and the floating bars.
 @(private = "file")
 offset_showing_row :: proc "contextless" (offset, view_h: f32, g: ^Grid, index: int) -> f32 {
-	top := f32(index) * g.pitch.y // with the space above the grid
-	bottom := g.top + top + g.card.y + g.bottom
-	return min(max(offset, bottom - view_h), top)
+	row := g.top + f32(index) * g.pitch.y
+	bottom := row + g.card.y + g.bottom
+	return min(max(offset, bottom - view_h), max(row - max(MIST_H, g.top), 0))
 }
 
 @(private = "file")
@@ -1162,6 +1216,13 @@ card_build :: proc(
 		flags  = {.Hit},
 	}
 	if dragging && index == drag.card do visual.opacity = DRAGGED_OPACITY
+	choosing := props.multi_select && card.selectable
+	if choosing {
+		visual.rotation = gui.wobble(ui, true, st.multi_select_started, card.id)
+	} else if card.selectable {
+		// Not while choosing: there a slow click must still toggle.
+		visual.flags += {.Long_Press}
+	}
 	n := gui.node_open(ui, "overview_card", style, visual, key = card.id)
 	defer gui.node_close(ui)
 	rect, seen := gui.node_rect(ui, n)
@@ -1171,18 +1232,35 @@ card_build :: proc(
 	// field must not open it. A drag that ends on a card is not a click either.
 	r := gui.response(ui, n)
 	if index != g.rename {
-		if .Pressed in r && gui.mouse_pressed(ui) && card.draggable {
+		if .Pressed in r && gui.mouse_pressed(ui) && card.draggable && !props.multi_select {
 			st.press_id, st.press_at, st.dragging = card.id, mouse, false
 		}
+		if .Long_Pressed in r && card.selectable && !props.multi_select && drag.card < 0 {
+			st.press_id, st.click_id = 0, 0
+			res.long_pressed = true
+			res.long_pressed_id = card.id
+		}
 		if .Clicked in r && drag.card < 0 {
-			card_click(ui, props, index, mouse.y >= rect.y + size.y, st, res)
+			if choosing {
+				if props.selected != nil do props.selected^ = index
+				res.toggled = true
+				res.toggled_id = card.id
+			} else {
+				card_click(ui, props, index, mouse.y >= rect.y + size.y, st, res)
+			}
 		}
 	}
 
 	// Hover by position, since the card's own buttons take .Hovered from it.
 	hovered := !dragging && seen && contains(rect, mouse) && contains(g.view, mouse)
+	if card.has_menu && index != g.rename && gui.mouse_right_pressed(ui) && hovered {
+		if props.selected != nil do props.selected^ = index
+		res.menu_clicked = true
+		res.menu_id = card.id
+		res.menu_anchor = {mouse.x, mouse.y, 1, 1}
+	}
 	target := dragging && index == drag.onto
-	card_preview(ui, card, size, selected || hovered || target, target, theme, res)
+	card_preview(ui, card, size, selected || hovered || target, target, props.multi_select, theme, res)
 	if index == g.rename {
 		g.rename_field = rename_build(ui, props.rename_buf, g.card.x, label_height(card, g), theme, res)
 	} else {
@@ -1271,7 +1349,7 @@ rename_build :: proc(ui: ^gui.Ui, buf: ^[dynamic]u8, width, label_h: f32, theme:
 }
 
 @(private = "file")
-card_preview :: proc(ui: ^gui.Ui, card: ^Overview_Card, size: [2]f32, lit, drop_target: bool, theme: ^Overview_Theme, res: ^Overview_Result) {
+card_preview :: proc(ui: ^gui.Ui, card: ^Overview_Card, size: [2]f32, lit, drop_target, multi_select: bool, theme: ^Overview_Theme, res: ^Overview_Result) {
 	images := clamp(card.image_count, 0, len(card.images))
 	tiled := card.preview_tint != 0 || images > 1
 	visual := gui.Visual {
@@ -1332,6 +1410,19 @@ card_preview :: proc(ui: ^gui.Ui, card: ^Overview_Card, size: [2]f32, lit, drop_
 			}
 			tint := theme.card_selected_border & ~gui.Color(0xFF) | DROP_TINT_ALPHA
 			if box(ui, over, {bg = tint, radius = theme.card_radius}) {}
+		}
+
+		if multi_select {
+			// No buttons: a click where one was must toggle the card.
+			if card.selectable {
+				spot := gui.Style {
+					position = .Absolute,
+					inset    = {left = gui.px(CHECK_INSET), top = gui.px(CHECK_INSET)},
+				}
+				ring := theme.text_muted & ~gui.Color(0xFF) | CHECK_RING_ALPHA
+				if box(ui, spot) do check_circle(ui, card.checked, theme.card_selected_border, ring, theme.pill_bg, CHECK_SIZE)
+			}
+			return
 		}
 
 		// The buttons hide when the card is not lit but take clicks all the same.

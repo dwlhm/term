@@ -24,9 +24,8 @@ struct Shadow_Instance {
     radius:        f32,
     shadow_radius: f32,
     clip_radius:   f32,
-    pad_0:         f32,
-    pad_1:         f32,
-    pad_2:         f32,
+    rotation:      f32,       // radians, clockwise on screen (y points down)
+    pivot:         vec2<f32>, // screen position the box and its shadow turn around
 };
 
 @group(0) @binding(0) var<storage, read> instances: array<Shadow_Instance>;
@@ -57,8 +56,9 @@ const ERF_A5: f32 = 1.061405429;
 
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
-    @location(0) pixel: vec2<f32>,
-    @location(1) @interpolate(flat) instance: u32,
+    @location(0) local_pos: vec2<f32>,  // before rotation: box and shadow are upright here
+    @location(1) screen_pos: vec2<f32>, // after rotation: the clip is upright here
+    @location(2) @interpolate(flat) instance: u32,
 };
 
 var<private> quad_corners: array<vec2<f32>, 6> = array<vec2<f32>, 6>(
@@ -66,20 +66,33 @@ var<private> quad_corners: array<vec2<f32>, 6> = array<vec2<f32>, 6>(
     vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0),
 );
 
+// The point p of the unrotated box, turned around the pivot.
+fn to_screen(s: Shadow_Instance, p: vec2<f32>) -> vec2<f32> {
+    if (s.rotation == 0.0) {
+        return p; // exact: pivot + (p - pivot) can round
+    }
+    let co = cos(s.rotation);
+    let si = sin(s.rotation);
+    let d = p - s.pivot;
+    return s.pivot + vec2<f32>(d.x * co - d.y * si, d.x * si + d.y * co);
+}
+
 @vertex
 fn vs_main(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> VertexOutput {
     let s = instances[iid];
     let expand = abs(s.offset) + max(s.spread, 0.0) + REACH * s.sigma + QUAD_MARGIN;
-    let pixel = s.box.xy - expand + quad_corners[vid % 6u] * (s.box.zw + 2.0 * expand);
+    let local_pos = s.box.xy - expand + quad_corners[vid % 6u] * (s.box.zw + 2.0 * expand);
+    let screen_pos = to_screen(s, local_pos);
 
     var out: VertexOutput;
     out.position = vec4<f32>(
-        pixel.x / s.screen_size.x * 2.0 - 1.0,
-        1.0 - pixel.y / s.screen_size.y * 2.0,
+        screen_pos.x / s.screen_size.x * 2.0 - 1.0,
+        1.0 - screen_pos.y / s.screen_size.y * 2.0,
         0.0,
         1.0,
     );
-    out.pixel = pixel;
+    out.local_pos = local_pos;
+    out.screen_pos = screen_pos;
     out.instance = iid;
     return out;
 }
@@ -182,9 +195,9 @@ fn clip_mask(s: Shadow_Instance, pixel: vec2<f32>) -> f32 {
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let s = instances[in.instance];
-    let clip = clip_mask(s, in.pixel);
+    let clip = clip_mask(s, in.screen_pos);
     if (clip <= 0.0) {
         return vec4<f32>(0.0);
     }
-    return s.color * (shadow_mask(s, in.pixel) * clip);
+    return s.color * (shadow_mask(s, in.local_pos) * clip);
 }

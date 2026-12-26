@@ -46,12 +46,12 @@ Banner_Props :: struct {
 
 @(private = "file")
 banner_alpha :: proc "contextless" (c: gui.Color, a: f32) -> gui.Color {
-	a := clamp(a, 0, 1)
+	clamped := clamp(a, 0, 1)
 	r := u8((u32(c) >> 24) & 0xFF)
 	g := u8((u32(c) >> 16) & 0xFF)
 	b := u8((u32(c) >> 8) & 0xFF)
 	base := f32(u32(c) & 0xFF) / 255
-	return gui.rgba(r, g, b, u8(clamp(base * a, 0, 1) * 255))
+	return gui.rgba(r, g, b, u8(clamp(base * clamped, 0, 1) * 255))
 }
 
 @(private = "file")
@@ -119,7 +119,7 @@ banner :: proc(ui: ^gui.Ui, props: Banner_Props, key: u64 = 0, loc := #caller_lo
 	gui.node_close(ui)
 
 	lbl_w := max(f32(0), w - 32)
-	gui.node_open(ui, "banner_text", {width = gui.px(lbl_w), height = gui.px(h), align_items = .Center, shrink = 0}, {text_color = banner_alpha(theme.text_color, opacity), font_size = theme.font_size}, props.text)
+	gui.node_open(ui, "banner_text", {max_width = gui.px(lbl_w), shrink = 0}, {text_color = banner_alpha(theme.text_color, opacity), font_size = theme.font_size}, props.text)
 	gui.node_close(ui)
 
 	return box, true

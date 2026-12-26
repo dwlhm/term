@@ -62,6 +62,43 @@ text :: proc(ui: ^gui.Ui, s: string, key: u64 = 0, loc := #caller_location) {
 	gui.node_close(ui)
 }
 
+@(private = "file")
+CHECK_RING_W :: f32(1.5)
+@(private = "file")
+CHECK_DOT_SCALE :: f32(0.4) // of the circle's size
+@(private = "file")
+CHECK_DOT_COLOR :: gui.Color(0xFFFFFFFF)
+@(private = "file")
+CHECK_TOP_HIGHLIGHT :: gui.Color(0xFFFFFF24) // 0.14
+@(private = "file")
+CHECK_BOTTOM_SHADE :: gui.Color(0x00000040) // 0.25
+
+// check_circle draws a round check mark: a ring of border around bg, or when
+// checked a disc of accent with a dot in its middle. It only shows a state: it
+// takes no pointer input, so clicks go to the node around it.
+check_circle :: proc(ui: ^gui.Ui, checked: bool, accent, border, bg: gui.Color, size: f32 = 20, key: u64 = 0, loc := #caller_location) {
+	style := gui.Style {
+		width       = gui.px(size),
+		height      = gui.px(size),
+		shrink      = 0,
+		justify     = .Center,
+		align_items = .Center,
+	}
+	visual := gui.Visual {
+		bg            = accent if checked else bg,
+		top_highlight = CHECK_TOP_HIGHLIGHT,
+		bottom_shade  = CHECK_BOTTOM_SHADE,
+		border_color  = accent if checked else border,
+		border_width  = 0 if checked else CHECK_RING_W, // the disc's edge is its bevel
+		radius        = size / 2,
+	}
+	gui.node_open(ui, "check_circle", style, visual, key = key, loc = loc)
+	defer gui.node_close(ui)
+	if !checked do return
+	dot := size * CHECK_DOT_SCALE
+	if box(ui, {width = gui.px(dot), height = gui.px(dot), shrink = 0}, {bg = CHECK_DOT_COLOR, radius = dot / 2}) {}
+}
+
 @(private)
 Button_State :: struct {
 	space: bool, // Space went down while the button had focus

@@ -2,6 +2,8 @@ package cmd_image
 
 import "core:math"
 import "core:mem"
+import "core:reflect"
+import "core:strings"
 import "core:sync"
 import "core:testing"
 
@@ -291,6 +293,13 @@ test_invalid_args :: proc(t: ^testing.T) {
 		{rect = {0, 0, 10, 10}, uv = UV_FULL, opacity = 1, radii = {inf, 0, 0, 0}},
 		{rect = {0, 0, 10, 10}, uv = UV_FULL, opacity = 1, clip = {{0, 0, nan, 5}, 0}},
 		{rect = {0, 0, 10, 10}, uv = UV_FULL, opacity = 1, clip = {{0, 0, 5, 5}, -1}},
+		{rect = {0, 0, 10, 10}, uv = UV_FULL, opacity = 1, rotation = nan},
+		{rect = {0, 0, 10, 10}, uv = UV_FULL, opacity = 1, rotation = inf},
+		{rect = {0, 0, 10, 10}, uv = UV_FULL, opacity = 1, rotation = -inf},
+		{rect = {0, 0, 10, 10}, uv = UV_FULL, opacity = 1, pivot = {nan, 0}},
+		{rect = {0, 0, 10, 10}, uv = UV_FULL, opacity = 1, pivot = {0, nan}},
+		{rect = {0, 0, 10, 10}, uv = UV_FULL, opacity = 1, pivot = {inf, 0}},
+		{rect = {0, 0, 10, 10}, uv = UV_FULL, opacity = 1, pivot = {0, -inf}},
 	}
 	for img, i in bad do testing.expectf(t, image_push(p, _source(1), img) == .Invalid_Args, "bad image %d was taken", i)
 	testing.expect_value(t, image_push(p, {key = 1}, IMG), prim.Push_Error.Invalid_Args)
@@ -324,6 +333,78 @@ test_instance_values :: proc(t: ^testing.T) {
 	img.clip = {{0, 0, -4, 10}, 3} // no clip
 	testing.expect_value(t, image_push(p, _source(1), img), prim.Push_Error.None)
 	testing.expect_value(t, p.instances[1].clip_radius, 0)
+}
+
+@(test)
+test_rotated_instance_values :: proc(t: ^testing.T) {
+	p := _setup(t)
+	defer _teardown(t, p)
+	testing.expect_value(t, image_push(p, _source(1), IMG), prim.Push_Error.None)
+	plain := p.instances[0]
+	testing.expect_value(t, plain.rotation, 0)
+	testing.expect_value(t, plain.pivot, [2]f32{})
+
+	// Any finite angle and pivot is taken as is, also more than a turn or off the screen.
+	for angle in ([?]f32{math.PI / 6, -math.PI / 2, 3 * math.TAU}) {
+		image_begin(p, {800, 600})
+		img := IMG
+		img.rotation = angle
+		img.pivot = {-60, 945}
+		testing.expect_value(t, image_push(p, _source(1), img), prim.Push_Error.None)
+		want := plain // rect, uv and the rest stay unrotated
+		want.rotation = angle
+		want.pivot = {-60, 945}
+		testing.expect_value(t, p.instances[0], want)
+	}
+}
+
+// Works out the offsets of image.wgsl's struct by WGSL's rules and compares every field.
+@(test)
+test_instance_layout_matches_wgsl :: proc(t: ^testing.T) {
+	HEAD :: "struct Image_Instance {"
+	body := IMAGE_WGSL
+	start := strings.index(body, HEAD)
+	if !testing.expect(t, start >= 0) do return
+	body = body[start + len(HEAD):]
+	end := strings.index(body, "}")
+	if !testing.expect(t, end >= 0) do return
+	body = body[:end]
+
+	names := reflect.struct_field_names(Image_Instance)
+	offsets := reflect.struct_field_offsets(Image_Instance)
+	types := reflect.struct_field_types(Image_Instance)
+	at, fields, max_align := 0, 0, 1
+	for line in strings.split_lines_iterator(&body) {
+		code := line
+		if comment := strings.index(code, "//"); comment >= 0 do code = code[:comment]
+		code = strings.trim_right(strings.trim_space(code), ",")
+		if code == "" do continue
+		colon := strings.index(code, ":")
+		if !testing.expectf(t, colon > 0 && fields < len(names), "unexpected WGSL field %q", code) do return
+
+		size, align: int
+		switch type := strings.trim_space(code[colon + 1:]); type {
+		case "f32":
+			size, align = 4, 4
+		case "vec2<f32>":
+			size, align = 8, 8
+		case "vec4<f32>":
+			size, align = 16, 16
+		case:
+			testing.expectf(t, false, "no layout rule here for WGSL type %q", type)
+			return
+		}
+		at = mem.align_forward_int(at, align)
+		testing.expect_value(t, names[fields], code[:colon])
+		testing.expect_value(t, int(offsets[fields]), at)
+		testing.expect_value(t, types[fields].size, size)
+		at += size
+		max_align = max(max_align, align)
+		fields += 1
+	}
+	testing.expect_value(t, fields, len(names))
+	testing.expect_value(t, size_of(Image_Instance), mem.align_forward_int(at, max_align))
+	testing.expect_value(t, align_of(Image_Instance), max_align)
 }
 
 @(test)

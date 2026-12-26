@@ -46,6 +46,9 @@ Node_Flag :: enum u8 {
 	// While the node is on screen, pointer input and Tab stay inside its
 	// subtree. With several, the last one in tree order wins.
 	Modal,
+	// With Hit: holding the button on the node reports Long_Pressed, and then
+	// its release is not a click. Read when the button goes down.
+	Long_Press,
 }
 Node_Flags :: bit_set[Node_Flag;u8]
 
@@ -74,8 +77,17 @@ Image_Ref :: struct {
 	uv:      [4]f32,
 }
 
+// Gradient_Dir is the way a box's fill runs from bg to bg_end.
+Gradient_Dir :: enum u8 {
+	None, // solid bg
+	Vertical, // top to bottom
+	Horizontal, // left to right
+}
+
 Visual :: struct {
 	bg:            Color,
+	bg_end:        Color, // the fill at the far edge; unused while bg_gradient is None
+	bg_gradient:   Gradient_Dir,
 	// A bevel on the inside of the edge, like CSS "inset 0 1px 0" and
 	// "inset 0 -1px 0"; 0 = none. It is part of the box, so the node's own
 	// image and border are drawn over it.
@@ -93,6 +105,16 @@ Visual :: struct {
 	shadow:        Shadow,
 	image:         Image_Ref,
 	custom:        u64, // host-defined content drawn in the node's rect; 0 = none
+	// Moves the node and its subtree by this many pixels after layout, like CSS
+	// "transform: translate": siblings keep their place, a change costs no
+	// layout, and hit tests and node_rect follow. A value that is not finite
+	// counts as 0.
+	offset:        [2]f32,
+	// Turns the node and its subtree as one rigid body around the node's own
+	// center (offset included), in radians, clockwise on screen. Rotations add
+	// up down the tree. Like offset it costs no layout and a value that is not
+	// finite counts as 0; unlike offset, hit tests and node_rect do not follow.
+	rotation:      f32,
 }
 
 // Text_Measure_Proc returns the size of one line of text.
@@ -193,6 +215,10 @@ Config :: struct {
 	clipboard_buf_bytes:  int, // scratch buffer for clipboard_get
 	// Half-period between caret blink toggles (0 = no blink). See DEFAULT_CARET_BLINK_INTERVAL.
 	caret_blink_interval: time.Duration,
+	// How long the button is held on a Long_Press node for Long_Pressed; 0 = disabled.
+	long_press_duration:  time.Duration,
+	// Pixels the pointer may move from the press before it is no long press.
+	long_press_slop:      f32,
 	// Fixed pool for widget state larger than STATE_BYTES (e.g. text undo history).
 	extra_state_slots:    int,
 	extra_state_bytes:    int,
@@ -212,6 +238,8 @@ DEFAULT_CONFIG :: Config {
 	max_text_carets      = 1024,
 	clipboard_buf_bytes  = 16 * 1024,
 	caret_blink_interval = DEFAULT_CARET_BLINK_INTERVAL,
+	long_press_duration  = 420 * time.Millisecond,
+	long_press_slop      = 6,
 	extra_state_slots    = 16,
 	extra_state_bytes    = 8 * 1024,
 	max_errors           = 8,
@@ -221,6 +249,8 @@ Response_Flag :: enum u8 {
 	Hovered,
 	Pressed,
 	Clicked,
+	Right_Clicked,
+	Long_Pressed, // a Long_Press node was held for long_press_duration; its release is not a click
 	Focused,
 	Focus_Visible, // focused, and focus came from the keyboard
 	Changed, // widget's app-owned value changed this frame
@@ -240,12 +270,19 @@ Cmd_Kind :: enum u8 {
 
 // Cmd is one drawing command in absolute pixels. Text commands carry the
 // text as a slice into the frame's text buffer. opacity is the node's own
-// times its ancestors' and still has to be applied to color, top_highlight and
-// bottom_shade; it is 1 on clip commands, which draw nothing.
+// times its ancestors' and still has to be applied to color, bg_end,
+// top_highlight and bottom_shade; it is 1 on clip commands, which draw nothing.
+//
+// What the command draws, shadow offset and Clip_Push shape included, is turned
+// by rotation radians, clockwise on screen, around pivot (absolute pixels, like
+// rect). rect is the box before that turn. Both are 0 when nothing is rotated,
+// and always on Clip_Pop.
 Cmd :: struct {
 	kind:          Cmd_Kind,
 	font_weight:   Font_Weight,
+	gradient_dir:  Gradient_Dir, // Rect only: the fill runs from color to bg_end
 	color:         Color,
+	bg_end:        Color, // Rect only; unused while gradient_dir is None
 	top_highlight: Color, // Rect only, like bottom_shade; see Visual
 	bottom_shade:  Color,
 	rect:          Layout_Rect,
@@ -257,6 +294,17 @@ Cmd :: struct {
 	shadow:        Shadow,
 	image:         Image_Ref,
 	custom:        u64,
+	rotation:      f32,
+	pivot:         [2]f32,
+}
+
+// Turn is a node's rotation with its ancestors' worked in: move the node's rect
+// by shift, then turn it by angle around pivot. shift is 0 until a node inside
+// a rotated one has a rotation of its own.
+@(private)
+Turn :: struct {
+	angle:        f32,
+	pivot, shift: [2]f32,
 }
 
 // One node emits at most Shadow, Rect, Image, Border, Custom, Text, Clip_Push
@@ -289,6 +337,8 @@ Frame :: struct {
 	text_buf:   []u8,
 	text_len:   int,
 	opacity:    []f32, // effective: own times ancestors'
+	turn:       []Turn, // effective; only filled in when turned
+	turned:     bool, // some node has a rotation
 	modal:      u32, // topmost Modal node on screen, or NONE
 	cmds:       []Cmd,
 	cmd_count:  int,
@@ -331,6 +381,7 @@ Ui :: struct {
 	mouse:          [2]f32,
 	mouse_down:     bool,
 	mouse_pressed:  bool,
+	right_pressed:  bool,
 	// input_seen is set by every discrete input (button, scroll, key, text,
 	// preedit); frame_begin moves it to frame_had_input, and frame_end asks
 	// for one more frame when the build handled input, because widgets built
@@ -338,6 +389,15 @@ Ui :: struct {
 	input_seen:      bool,
 	frame_had_input: bool,
 	mouse_released: bool,
+	// Long press. The input procs keep press_pos, press_moved and
+	// release_clicks, so moves and presses between two frames count too.
+	press_pos:             [2]f32,
+	press_moved:           bool, // past long_press_slop at some point of this press
+	release_clicks:        bool, // a release this frame ended a press that was no long press
+	active_press_at:       time.Duration,
+	long_press_armed:      bool, // the press under way began on a Long_Press node
+	long_press_fired:      bool, // by the press under way
+	long_press_this_frame: bool,
 	mouse_clicks:   u8,
 	scroll:         [2]f32, // wheel delta since the last frame
 	scroll_target:  Id, // innermost scroll container under the pointer
@@ -442,6 +502,7 @@ init :: proc(ui: ^Ui, cfg := DEFAULT_CONFIG, allocator := context.allocator) -> 
 		f.abs = make([][2]f32, n, allocator) or_return
 		f.text_buf = make([]u8, cfg.text_bytes, allocator) or_return
 		f.opacity = make([]f32, n, allocator) or_return
+		f.turn = make([]Turn, n, allocator) or_return
 		f.modal = NONE
 		f.cmds = make([]Cmd, CMDS_PER_NODE * n, allocator) or_return
 		f.tree.measure = leaf_measure
@@ -516,6 +577,7 @@ destroy :: proc(ui: ^Ui) {
 		delete(f.abs, a)
 		delete(f.text_buf, a)
 		delete(f.opacity, a)
+		delete(f.turn, a)
 		delete(f.cmds, a)
 	}
 	delete(ui.stack, a)
@@ -569,7 +631,10 @@ frame_begin :: proc(ui: ^Ui, width, height: f32, now: time.Duration, loc := #cal
 		ui.active = ui.hot
 		ui.focus = ui.hot if hot_index != NONE && .Focusable in prev.visual[hot_index].flags else 0
 		ui.focus_visible = false
+		ui.active_press_at = now
+		ui.long_press_armed = hot_index != NONE && .Long_Press in prev.visual[hot_index].flags
 	}
+	long_press_update(ui)
 	if ui.keys_dropped > 0 {
 		report(ui, "gui: %d key events dropped: over %d arrived between frames; build a frame whenever wants_frame is true", ui.keys_dropped, KEY_QUEUE)
 		ui.keys_dropped = 0
@@ -627,6 +692,7 @@ frame_end :: proc(ui: ^Ui) {
 	for i in 1 ..< f.tree.count {
 		r := f.tree.rounded[i]
 		f.abs[i] = f.abs[f.parent[i]] + {r.x, r.y}
+		if o := f.visual[i].offset; o != {} do f.abs[i] += finite_or_zero(o)
 		if f.tree.clean[i] do ui.stats.clean += 1
 		if .Reads_Size in f.visual[i].flags {
 			p := f.prev_index[i]
@@ -644,6 +710,9 @@ frame_end :: proc(ui: ^Ui) {
 
 	if ui.mouse_released do ui.active = 0
 	ui.mouse_pressed = false
+	ui.right_pressed = false
+	ui.long_press_this_frame = false
+	ui.release_clicks = false
 	ui.mouse_released = false
 	ui.mouse_clicks = 0
 	ui.scroll = {}
@@ -794,7 +863,9 @@ response :: proc "contextless" (ui: ^Ui, n: u32) -> Response {
 	r: Response
 	if ui.hot == id do r += {.Hovered}
 	if ui.active == id && ui.mouse_down do r += {.Pressed}
-	if ui.active == id && ui.mouse_released && ui.hot == id do r += {.Clicked}
+	if ui.active == id && ui.release_clicks && ui.hot == id do r += {.Clicked}
+	if ui.active == id && ui.long_press_this_frame do r += {.Long_Pressed}
+	if ui.right_pressed && ui.hot == id do r += {.Right_Clicked}
 	if ui.focus == id do r += {.Focused}
 	if ui.focus == id && ui.focus_visible do r += {.Focus_Visible}
 	return r
@@ -876,6 +947,10 @@ errors_take :: proc(ui: ^Ui, allocator := context.temp_allocator) -> []string {
 
 input_mouse_move :: proc "contextless" (ui: ^Ui, x, y: f32) {
 	ui.mouse = {x, y}
+	if ui.mouse_down {
+		moved := ui.mouse - ui.press_pos
+		ui.press_moved ||= moved.x * moved.x + moved.y * moved.y > ui.cfg.long_press_slop * ui.cfg.long_press_slop
+	}
 	ui.dirty = true
 }
 
@@ -885,9 +960,20 @@ input_mouse_button :: proc "contextless" (ui: ^Ui, down: bool, clicks: u8 = 1) {
 	if down {
 		ui.mouse_pressed = true
 		ui.mouse_clicks = clicks
+		ui.press_pos = ui.mouse
+		ui.press_moved = false
+		ui.long_press_fired = false
 	} else {
 		ui.mouse_released = true
+		ui.release_clicks ||= !ui.long_press_fired
 	}
+	ui.input_seen = true
+	ui.dirty = true
+}
+
+input_mouse_right_button :: proc "contextless" (ui: ^Ui, down: bool) {
+	if !down do return
+	ui.right_pressed = true
 	ui.input_seen = true
 	ui.dirty = true
 }
@@ -937,6 +1023,8 @@ text_input_wanted :: proc "contextless" (ui: ^Ui) -> (rect: Layout_Rect, ok: boo
 mouse_pos :: proc "contextless" (ui: ^Ui) -> [2]f32 {return ui.mouse}
 mouse_down :: proc "contextless" (ui: ^Ui) -> bool {return ui.mouse_down}
 mouse_pressed :: proc "contextless" (ui: ^Ui) -> bool {return ui.mouse_pressed}
+
+mouse_right_pressed :: proc "contextless" (ui: ^Ui) -> bool {return ui.right_pressed}
 mouse_clicks :: proc "contextless" (ui: ^Ui) -> u8 {return ui.mouse_clicks}
 
 // node_active reports whether node n is the active pointer-capture target.
@@ -1061,6 +1149,28 @@ input_scroll :: proc "contextless" (ui: ^Ui, dx, dy: f32) {
 // ---------------------------------------------------------------------------
 // Internals
 
+// long_press_update fires the long press of the active node once it is due,
+// and until then keeps a wake for it: every frame starts without one.
+@(private)
+long_press_update :: proc "contextless" (ui: ^Ui) {
+	if ui.cfg.long_press_duration <= 0 || ui.active == 0 || !ui.mouse_down do return
+	if !ui.long_press_armed || ui.long_press_fired || ui.press_moved do return
+	due := ui.active_press_at + ui.cfg.long_press_duration
+	if ui.now < due {
+		request_wake(ui, due)
+		return
+	}
+	ui.long_press_fired = true
+	ui.long_press_this_frame = true
+	ui.frame_had_input = true // one more frame shows what it changed
+}
+
+// finite_or_zero keeps a NaN or infinite offset out of the subtree's rects.
+@(private)
+finite_or_zero :: #force_inline proc "contextless" (v: [2]f32) -> [2]f32 {
+	return {v.x if v.x - v.x == 0 else 0, v.y if v.y - v.y == 0 else 0}
+}
+
 @(private)
 report :: proc(ui: ^Ui, format: string, args: ..any) {
 	if ui.error_count < len(ui.errors) {
@@ -1105,10 +1215,19 @@ node_text :: #force_inline proc "contextless" (f: ^Frame, n: u32) -> string {
 	return string(f.text_buf[t.off:][:t.len])
 }
 
+// node_equal leaves out Visual.offset and rotation, which layout does not see,
+// so a node that only moves by them stays clean; compute_damage sees the move
+// in its rect and turn.
 @(private)
 node_equal :: proc(f: ^Frame, n: u32, prev: ^Frame, p: u32) -> bool {
 	if mem.compare_ptrs(&f.tree.style[n], &prev.tree.style[p], size_of(Style)) != 0 do return false
-	if f.visual[n] != prev.visual[p] do return false
+	if f.visual[n] != prev.visual[p] {
+		// Cleared on both sides: a NaN copied across would still differ.
+		a, b := f.visual[n], prev.visual[p]
+		a.offset, b.offset = {}, {}
+		a.rotation, b.rotation = 0, 0
+		if a != b do return false
+	}
 	return node_text(f, n) == node_text(prev, p)
 }
 
@@ -1231,21 +1350,68 @@ casts_shadow :: #force_inline proc "contextless" (s: ^Shadow, r: Layout_Rect) ->
 }
 
 // paint_rect returns the pixels node n may draw on: its rect, grown on every
-// side by the reach of its shadow.
+// side by the reach of its shadow, and then the box around that once turned.
 @(private)
 paint_rect :: #force_inline proc "contextless" (f: ^Frame, n: u32) -> Layout_Rect {
 	r := abs_rect(f, n)
 	s := &f.visual[n].shadow
-	if !casts_shadow(s, r) do return r
-	reach := max(s.spread, 0) + math.ceil(1.5 * max(s.blur, 0)) + 2
-	x, y := abs(s.offset.x) + reach, abs(s.offset.y) + reach
-	return {r.x - x, r.y - y, r.w + 2 * x, r.h + 2 * y}
+	if casts_shadow(s, r) {
+		reach := max(s.spread, 0) + math.ceil(1.5 * max(s.blur, 0)) + 2
+		x, y := abs(s.offset.x) + reach, abs(s.offset.y) + reach
+		r = {r.x - x, r.y - y, r.w + 2 * x, r.h + 2 * y}
+	}
+	return turned_bounds(r, f.turn[n]) if f.turned else r
+}
+
+@(private)
+rotate :: proc "contextless" (v: [2]f32, angle: f32) -> [2]f32 {
+	sin, cos := math.sincos(angle)
+	return {v.x * cos - v.y * sin, v.x * sin + v.y * cos}
+}
+
+// turn_add gives a node centered on center, before any turn, a rotation of its
+// own inside t. Its center goes where t takes it and becomes the new pivot.
+@(private)
+turn_add :: proc "contextless" (t: Turn, center: [2]f32, own: f32) -> Turn {
+	angle := t.angle + own
+	if angle - angle != 0 do return t // not finite
+	pivot := t.pivot + rotate(center + t.shift - t.pivot, t.angle)
+	return {angle, pivot, pivot - center}
+}
+
+// turned_bounds is the axis-aligned box around r once turned by t.
+@(private)
+turned_bounds :: proc "contextless" (r: Layout_Rect, t: Turn) -> Layout_Rect {
+	if t == {} || r.w <= 0 || r.h <= 0 do return r
+	half := [2]f32{r.w, r.h} / 2
+	center := t.pivot + rotate([2]f32{r.x, r.y} + half + t.shift - t.pivot, t.angle)
+	sin, cos := math.sincos(t.angle)
+	sin, cos = abs(sin), abs(cos)
+	reach := [2]f32{half.x * cos + half.y * sin, half.x * sin + half.y * cos}
+	return {center.x - reach.x, center.y - reach.y, 2 * reach.x, 2 * reach.y}
+}
+
+// effective_turn works node i's rotation into its parent's. Until the first
+// rotated node nothing is stored, so a frame without any pays only this check.
+@(private)
+effective_turn :: #force_inline proc "contextless" (f: ^Frame, i: u32, r: Layout_Rect) -> (t: Turn) {
+	own := f.visual[i].rotation
+	if !f.turned {
+		if own == 0 do return
+		f.turned = true
+		for &earlier in f.turn[:i] do earlier = {}
+	}
+	if f.parent[i] != NONE do t = f.turn[f.parent[i]]
+	if own != 0 do t = turn_add(t, {r.x + r.w / 2, r.y + r.h / 2}, own)
+	f.turn[i] = t
+	return
 }
 
 @(private)
 emit_commands :: proc(ui: ^Ui, f: ^Frame) {
 	ends: [64]u32
 	depth := 0
+	f.turned = false
 	for i in 0 ..< u32(f.tree.count) {
 		for depth > 0 && ends[depth - 1] <= i {
 			depth -= 1
@@ -1255,16 +1421,24 @@ emit_commands :: proc(ui: ^Ui, f: ^Frame) {
 		r := abs_rect(f, i)
 		o := effective_opacity(f, i)
 		f.opacity[i] = o
+		turn := effective_turn(f, i, r)
+		r.x += turn.shift.x
+		r.y += turn.shift.y
+		first := f.cmd_count
 		// A modal without a size (hidden, or in a hidden subtree) is not on screen.
 		if .Modal in v.flags && r.w > 0 && r.h > 0 do f.modal = i
 		if casts_shadow(&v.shadow, r) {
 			push_cmd(f, {kind = .Shadow, color = v.shadow.color, rect = r, radius = v.radius, opacity = o, shadow = v.shadow})
 		}
-		// A box may be only a bevel, e.g. one laid over a picture.
-		if u32(v.bg | v.top_highlight | v.bottom_shade) & 0xFF != 0 {
+		// A box may be only a bevel, e.g. one laid over a picture, and a gradient
+		// may start transparent.
+		fill_end := v.bg_end if v.bg_gradient != .None else 0
+		if u32(v.bg | fill_end | v.top_highlight | v.bottom_shade) & 0xFF != 0 {
 			push_cmd(f, {
 				kind          = .Rect,
+				gradient_dir  = v.bg_gradient,
 				color         = v.bg,
+				bg_end        = v.bg_end,
 				top_highlight = v.top_highlight,
 				bottom_shade  = v.bottom_shade,
 				rect          = r,
@@ -1286,6 +1460,9 @@ emit_commands :: proc(ui: ^Ui, f: ^Frame) {
 			ends[depth] = i + f.size[i]
 			depth += 1
 		}
+		if turn.angle != 0 {
+			for &c in f.cmds[first:f.cmd_count] do c.rotation, c.pivot = turn.angle, turn.pivot
+		}
 	}
 	for ; depth > 0; depth -= 1 do push_cmd(f, {kind = .Clip_Pop, opacity = 1})
 	if f.cmd_overflow {
@@ -1293,23 +1470,31 @@ emit_commands :: proc(ui: ^Ui, f: ^Frame) {
 	}
 }
 
-// compute_damage unions the old and new painted rects (shadow included) of
-// every node that appeared, vanished, moved, resized or changed its look, an
-// ancestor's opacity included. A vanished node's state slot
-// is freed at once unless it holds widget state (state()), which lives for
-// state_ttl builds: its layout cache and memo deps serve only the next frame,
-// and a long scroll would otherwise fill the table with them.
+// compute_damage unions the old and new painted rects (shadow and rotation
+// included) of every node that appeared, vanished, moved, turned, resized or
+// changed its look, an ancestor's offset, rotation or opacity included. A
+// vanished node's state slot is freed at once unless it holds widget state
+// (state()), which lives for state_ttl builds: its layout cache and memo deps
+// serve only the next frame, and a long scroll would otherwise fill the table
+// with them.
 @(private)
 compute_damage :: proc(ui: ^Ui, f: ^Frame) {
 	prev := &ui.frames[1 - ui.cur]
 	d: Layout_Rect
+	any_turned := f.turned || prev.turned
 	for i in 0 ..< u32(f.tree.count) {
 		p := f.prev_index[i]
 		if p == NONE {
 			d = rect_union(d, paint_rect(f, i))
 			continue
 		}
-		if !f.same[i] || abs_rect(prev, p) != abs_rect(f, i) || f.opacity[i] != prev.opacity[p] {
+		turned := false
+		if any_turned {
+			was := prev.turn[p] if prev.turned else {}
+			is := f.turn[i] if f.turned else {}
+			turned = was != is
+		}
+		if !f.same[i] || turned || abs_rect(prev, p) != abs_rect(f, i) || f.opacity[i] != prev.opacity[p] {
 			d = rect_union(d, paint_rect(prev, p))
 			d = rect_union(d, paint_rect(f, i))
 		}
@@ -1322,6 +1507,9 @@ compute_damage :: proc(ui: ^Ui, f: ^Frame) {
 			if s != nil && s.data_type == nil && s.extra_slot == 0 do state_remove(ui, int(state_index(ui, s)))
 		}
 	}
+	// An offset can put edges between pixels; damage covers whole ones.
+	x0, y0 := math.floor(d.x), math.floor(d.y)
+	d = {x0, y0, math.ceil(d.x + d.w) - x0, math.ceil(d.y + d.h) - y0}
 	ui.damage = d
 	ui.has_damage = d.w > 0 && d.h > 0
 }

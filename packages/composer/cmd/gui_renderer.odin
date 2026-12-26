@@ -307,8 +307,15 @@ _encode_cmd :: proc(r: ^Gui_Renderer, c: ^gui.Cmd, index: int, host: Gui_Host) -
 
 	rect := _physical_rect(r, c.rect)
 	radius := c.radius * r.density
+	pivot := c.pivot * r.density
 	switch c.kind {
 	case .Rect:
+		grad_mode: u32 = quad.GRADIENT_NONE
+		switch c.gradient_dir {
+		case .None:       grad_mode = quad.GRADIENT_NONE
+		case .Vertical:   grad_mode = quad.GRADIENT_VERTICAL
+		case .Horizontal: grad_mode = quad.GRADIENT_HORIZONTAL
+		}
 		return _encode_quad(r, {
 			rect          = rect,
 			radii         = radius,
@@ -317,6 +324,10 @@ _encode_cmd :: proc(r: ^Gui_Renderer, c: ^gui.Cmd, index: int, host: Gui_Host) -
 			bottom_shade  = _premul(c.bottom_shade, c.opacity),
 			clip          = clip,
 			screen_size   = r.screen,
+			pivot         = pivot,
+			rotation      = c.rotation,
+			gradient_mode = grad_mode,
+			fill_end      = _premul(c.bg_end, c.opacity) if grad_mode != quad.GRADIENT_NONE else {},
 		})
 	case .Border:
 		return _encode_quad(r, {
@@ -326,17 +337,21 @@ _encode_cmd :: proc(r: ^Gui_Renderer, c: ^gui.Cmd, index: int, host: Gui_Host) -
 			border_width = c.border_width * r.density,
 			clip         = clip,
 			screen_size  = r.screen,
+			pivot        = pivot,
+			rotation     = c.rotation,
 		})
 	case .Shadow:
 		first := u32(r.shadows.instance_count)
 		shadow.shadow_push(&r.shadows, {
-			box    = rect,
-			radius = radius,
-			offset = c.shadow.offset * r.density,
-			blur   = c.shadow.blur * r.density,
-			spread = c.shadow.spread * r.density,
-			color  = _premul(c.color, c.opacity),
-			clip   = clip,
+			box      = rect,
+			radius   = radius,
+			offset   = c.shadow.offset * r.density,
+			blur     = c.shadow.blur * r.density,
+			spread   = c.shadow.spread * r.density,
+			color    = _premul(c.color, c.opacity),
+			clip     = clip,
+			rotation = c.rotation,
+			pivot    = pivot,
 		}, r.screen) or_return
 		return _append_run(r, {kind = .Shadow, first = first, count = 1})
 	case .Image:
@@ -348,11 +363,13 @@ _encode_cmd :: proc(r: ^Gui_Renderer, c: ^gui.Cmd, index: int, host: Gui_Host) -
 		}
 		first := u32(r.images.count)
 		cmd_image.image_push(&r.images, source, {
-			rect    = rect,
-			uv      = c.image.uv,
-			radii   = radius,
-			clip    = clip,
-			opacity = c.opacity,
+			rect     = rect,
+			uv       = c.image.uv,
+			radii    = radius,
+			clip     = clip,
+			opacity  = c.opacity,
+			rotation = c.rotation,
+			pivot    = pivot,
 		}) or_return
 		return _append_run(r, {kind = .Image, first = first, count = 1})
 	case .Custom:
@@ -380,7 +397,7 @@ _encode_text :: proc(r: ^Gui_Renderer, c: ^gui.Cmd, clip: prim.Clip) -> prim.Pus
 	if shape_err != .None do return _layout_push_error(shape_err)
 
 	pos := [2]f32{c.rect.x, c.rect.y + line.ascent} * r.density
-	glyphs := sprite.sprite_push_text(&r.sprites, c.text, style, pos, _premul(c.color, c.opacity), clip) or_return
+	glyphs := sprite.sprite_push_text(&r.sprites, c.text, style, pos, _premul(c.color, c.opacity), clip, c.rotation, c.pivot * r.density) or_return
 	if glyphs.count == {} do return .None // only blanks
 	return _append_run(r, {kind = .Sprite, glyphs = glyphs})
 }

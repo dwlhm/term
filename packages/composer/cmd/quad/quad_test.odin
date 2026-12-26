@@ -154,8 +154,10 @@ _sample :: proc() -> Quad_Instance {
 @(test)
 test_instance_matches_wgsl_layout :: proc(t: ^testing.T) {
 	// The storage array's stride is the struct size rounded up to vec4's 16 bytes.
-	testing.expect_value(t, size_of(Quad_Instance), 128)
+	testing.expect_value(t, size_of(Quad_Instance), 160)
 	testing.expect_value(t, align_of(Quad_Instance), 16)
+	testing.expect_value(t, offset_of(Quad_Instance, gradient_mode), 140)
+	testing.expect_value(t, offset_of(Quad_Instance, fill_end), 144)
 
 	// As floats, in the member order of quad.wgsl.
 	q := Quad_Instance {
@@ -168,8 +170,12 @@ test_instance_matches_wgsl_layout :: proc(t: ^testing.T) {
 		screen_size   = {22, 23},
 		top_highlight = {24, 25, 26, 27},
 		bottom_shade  = {28, 29, 30, 31},
+		pivot         = {32, 33},
+		rotation      = 34,
+		gradient_mode = transmute(u32)f32(35), // the one member that is no float
+		fill_end      = {36, 37, 38, 39},
 	}
-	for v, i in transmute([32]f32)q do testing.expect_value(t, v, f32(i))
+	for v, i in transmute([40]f32)q do testing.expect_value(t, v, f32(i))
 }
 
 @(test)
@@ -348,9 +354,16 @@ test_push_rejects_invalid_quads :: proc(t: ^testing.T) {
 		{"bottom shade NaN", 30, nan},
 		{"bottom shade alpha negative", 31, -0.1},
 		{"bottom shade alpha infinite", 31, inf},
+		{"pivot x NaN", 32, nan},
+		{"pivot x infinite", 32, inf},
+		{"pivot y NaN", 33, nan},
+		{"pivot y infinite", 33, -inf},
+		{"rotation NaN", 34, nan},
+		{"rotation infinite", 34, inf},
+		{"rotation negative infinite", 34, -inf},
 	}
 	for c in cases {
-		floats := transmute([32]f32)_sample()
+		floats := transmute([40]f32)_sample()
 		floats[c.index] = c.value
 		err := quad_push(p, transmute(Quad_Instance)floats)
 		testing.expectf(t, err == .Invalid_Args, "%s: got %v", c.name, err)
@@ -375,6 +388,100 @@ test_push_accepts_edge_values :: proc(t: ^testing.T) {
 	faded := _sample()
 	faded.fill = prim.color_premul_scale_alpha(prim.color_premul_from_u32(0xFFFFFFFF), 0.3)
 	testing.expect_value(t, quad_push(p, faded), prim.Push_Error.None)
+}
+
+@(test)
+test_rotation_reaches_the_gpu_buffer :: proc(t: ^testing.T) {
+	p := _new_pipeline(t)
+	defer _free_pipeline(p)
+
+	testing.expect_value(t, _sample().rotation, 0) // a quad that names no rotation has none
+
+	// Any finite angle, and a pivot outside the quad or off the screen.
+	for angle in ([?]f32{math.PI / 6, -math.PI / 2, 3 * math.TAU}) {
+		q := _sample()
+		q.rotation = angle
+		q.pivot = {-40, 45.5}
+		quad_reset(p)
+		testing.expect_value(t, quad_push(p, q), prim.Push_Error.None)
+		quad_flush(p)
+		testing.expect_value(t, _null.write_size, u64(size_of(Quad_Instance)))
+		testing.expect_value(t, _null.write_first.rotation, angle)
+		testing.expect_value(t, _null.write_first.pivot, [2]f32{-40, 45.5})
+		testing.expect_value(t, _null.write_first, q)
+	}
+}
+
+@(test)
+test_push_validates_gradient_mode :: proc(t: ^testing.T) {
+	p := _new_pipeline(t)
+	defer _free_pipeline(p)
+
+	testing.expect_value(t, _sample().gradient_mode, GRADIENT_NONE) // a quad that names no gradient has none
+
+	for mode in ([?]u32{GRADIENT_NONE, GRADIENT_VERTICAL, GRADIENT_HORIZONTAL}) {
+		q := _sample()
+		q.gradient_mode = mode
+		testing.expect_value(t, quad_push(p, q), prim.Push_Error.None)
+	}
+	for mode in ([?]u32{GRADIENT_HORIZONTAL + 1, max(u32)}) {
+		q := _sample()
+		q.gradient_mode = mode
+		testing.expect_value(t, quad_push(p, q), prim.Push_Error.Invalid_Args)
+	}
+	testing.expect_value(t, p.instance_count, 3)
+}
+
+@(test)
+test_push_validates_fill_end_of_gradients :: proc(t: ^testing.T) {
+	p := _new_pipeline(t)
+	defer _free_pipeline(p)
+	nan, inf := math.nan_f32(), math.inf_f32(1)
+
+	bad_colors := [?]prim.Color_Premul {
+		{0.9, 0, 0, 0.5}, // not premultiplied
+		{0, -0.1, 0, 0.5},
+		{0, 0, nan, 0.5},
+		{inf, 0, 0, 1},
+		{0, 0, 0, 1.5},
+		{0, 0, 0, -0.1},
+		{0, 0, 0, nan},
+		{0, 0, 0, inf},
+	}
+	for color in bad_colors {
+		q := _sample()
+		q.fill_end = color
+		for mode in ([?]u32{GRADIENT_VERTICAL, GRADIENT_HORIZONTAL}) {
+			q.gradient_mode = mode
+			err := quad_push(p, q)
+			testing.expectf(t, err == .Invalid_Args, "mode %d, fill_end %v: got %v", mode, color, err)
+		}
+		testing.expect_value(t, p.instance_count, 0)
+
+		q.gradient_mode = GRADIENT_NONE // fill_end is then unused
+		testing.expect_value(t, quad_push(p, q), prim.Push_Error.None)
+		quad_reset(p)
+	}
+}
+
+@(test)
+test_gradient_reaches_the_gpu_buffer :: proc(t: ^testing.T) {
+	p := _new_pipeline(t)
+	defer _free_pipeline(p)
+
+	end := prim.color_premul_from_rgba8(20, 40, 250, 200)
+	for mode in ([?]u32{GRADIENT_VERTICAL, GRADIENT_HORIZONTAL}) {
+		q := _sample()
+		q.gradient_mode = mode
+		q.fill_end = end
+		quad_reset(p)
+		testing.expect_value(t, quad_push(p, q), prim.Push_Error.None)
+		quad_flush(p)
+		testing.expect_value(t, _null.write_size, u64(size_of(Quad_Instance)))
+		testing.expect_value(t, _null.write_first.gradient_mode, mode)
+		testing.expect_value(t, _null.write_first.fill_end, end)
+		testing.expect_value(t, _null.write_first, q)
+	}
 }
 
 @(test)

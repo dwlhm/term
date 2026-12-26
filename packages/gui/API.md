@@ -20,15 +20,19 @@ rgba  :: proc "contextless" (r, g, b: u8, a: u8 = 255) -> Color
 
 Cursor :: enum u8 { Default, Pointer, Text, Col_Resize, Row_Resize, Not_Allowed }
 
-Node_Flag :: enum u8 { Hit, Focusable, Text_Input, Clip, Reads_Size, Modal }
+Node_Flag :: enum u8 { Hit, Focusable, Text_Input, Clip, Reads_Size, Modal, Long_Press }
 Node_Flags :: bit_set[Node_Flag; u8]
 
 Font_Weight :: enum u8 { Regular, Medium, Semi_Bold, Bold }
 Shadow      :: struct { offset: [2]f32, blur: f32, spread: f32, color: Color }
 Image_Ref   :: struct { key: u64, version: u32, uv: [4]f32 } // key 0 = none; uv = {u0, v0, u1, v1}
 
+Gradient_Dir :: enum u8 { None, Vertical, Horizontal } // solid, top to bottom, left to right
+
 Visual :: struct {
 	bg:           Color,
+	bg_end:       Color,        // the fill at the far edge; unused while bg_gradient is None
+	bg_gradient:  Gradient_Dir,
 	border_color: Color,
 	border_width: f32,
 	radius:       f32,
@@ -41,17 +45,21 @@ Visual :: struct {
 	shadow:       Shadow,
 	image:        Image_Ref,
 	custom:       u64,        // host-defined content; 0 = none
+	offset:       [2]f32,     // moves the node and its subtree after layout
+	rotation:     f32,        // turns them around the node's center; radians, clockwise
 }
 
-Response_Flag :: enum u8 { Hovered, Pressed, Clicked, Focused, Focus_Visible, Changed }
+Response_Flag :: enum u8 { Hovered, Pressed, Clicked, Right_Clicked, Long_Pressed, Focused, Focus_Visible, Changed }
 Response      :: bit_set[Response_Flag; u8]
 
 Cmd_Kind :: enum u8 { Rect, Border, Text, Clip_Push, Clip_Pop, Shadow, Image, Custom }
 Cmd :: struct {
 	kind:         Cmd_Kind,
 	font_weight:  Font_Weight, // Text
+	gradient_dir: Gradient_Dir, // Rect: the fill runs from color to bg_end
 	color:        Color,
-	rect:         Layout_Rect, // the node's rect; a Shadow draws outside it
+	bg_end:       Color,       // Rect; unused while gradient_dir is None
+	rect:         Layout_Rect, // the node's rect before rotation; a Shadow draws outside it
 	radius:       f32,         // Clip_Push: corner radius of the clip
 	border_width: f32,
 	font_size:    f32,
@@ -60,14 +68,23 @@ Cmd :: struct {
 	shadow:       Shadow,      // Shadow
 	image:        Image_Ref,   // Image
 	custom:       u64,         // Custom
+	rotation:     f32,         // radians, clockwise on screen, around pivot; 0 = none
+	pivot:        [2]f32,      // absolute pixels, like rect
 }
 ```
 
 - **Paint order** of one node: `Shadow`, `Rect`, `Image`, `Border`, `Custom`, `Text`, then `Clip_Push`, its children, `Clip_Pop`.
 - **Shadow** is emitted when `shadow.color` has alpha and the node has a size.
+- **Rect** is emitted when `bg`, a bevel color or, with a `bg_gradient`, `bg_end` has alpha.
+- **Gradient**: with `bg_gradient` set the fill runs linearly from `bg` (top or left edge) to `bg_end` (bottom or right edge). Either end may be transparent. To fade a color out, keep its RGB and clear the alpha: `bg_end = bg & ~Color(0xFF)`. `opacity` applies to both ends.
 - **Opacity** is the node's own times its ancestors', on each command. Overlapping commands blend one by one; it is not CSS group opacity. Clip commands carry `1`.
+- **Offset** works like CSS `transform: translate`: it adds up down the tree and moves every command of the subtree, clips included, as well as hit tests and `node_rect`. Siblings keep their place. A frame that changes only offsets runs no layout, but does repaint. A value that is not finite counts as 0.
+- **Rotation** turns a node and its subtree as one rigid body around the node's center, offset included. Every command of the subtree carries the same `rotation` and `pivot`, `Clip_Push` included (the clip shape turns too) and `Clip_Pop` not. To draw one, turn everything the command paints, shadow offset included, around `pivot`; `rect` is the box before the turn.
+  - A rotated node inside a rotated one: the angles add up, `pivot` is its center as moved by the ancestors, and `rect` is moved to be centered on it. Nothing else is needed to draw it.
+  - A frame that changes only rotations runs no layout, but does repaint. A value that is not finite counts as 0.
+  - Hit tests, scrolling, `node_rect` and `text_input_wanted` ignore rotation: they use the box before the turn.
 - **Font weight** reaches the `Text` command only. `Text_Measure_Proc` does not receive it, so layout measures every weight alike.
-- **Damage** (`Ui.damage`) covers a changed node's rect in the old and the new frame, each grown per axis by its shadow's reach: `abs(offset) + max(spread, 0) + ceil(1.5 * blur) + 2`. Raise `Image_Ref.version` when the pixels behind `key` change; the node then repaints.
+- **Damage** (`Ui.damage`) covers a changed node's rect in the old and the new frame, each grown per axis by its shadow's reach: `abs(offset) + max(spread, 0) + ceil(1.5 * blur) + 2`. For a rotated node it is the axis-aligned box around that grown rect once turned. The whole is rounded outward to full pixels. Raise `Image_Ref.version` when the pixels behind `key` change; the node then repaints.
 - **Command budget**: 8 per node of `Config.max_nodes`, the most one node can emit. If commands are ever dropped, `cmd_overflow` returns true and `errors_take` says how many; the list is then cut short and clips may be left open.
 
 ### Modal
@@ -77,6 +94,27 @@ A node with `.Modal` that is on screen (it has a size) keeps pointer hits, wheel
 - It works from the frame on screen: a modal traps input from the frame after the one that first builds it.
 - It does not move focus. Call `focus_set` when it opens; until then keys still go to the node focused before. Tab from outside enters at the first node, Shift+Tab at the last.
 - `pointer_over_ui` is true over any `.Hit` node, blocked or not, and over any node of the modal's subtree. To keep the mouse from content beside the dialog, make the modal node a backdrop that fills the window.
+
+### Long Press
+
+A node with `.Hit` and `.Long_Press` gets `.Long_Pressed` for one frame once the button has been held on it for `Config.long_press_duration` (`DEFAULT_CONFIG`: 420 ms; `0` = disabled).
+
+- Moving more than `Config.long_press_slop` pixels (default 6) from the press cancels it for the rest of that press, so drags are unaffected.
+- The release after a long press is not `.Clicked`.
+- Without `.Long_Press` a node has no timer, and a click counts however long the button was held. The flag is read when the button goes down.
+- `next_wake` includes the deadline, so a host that honours it builds the frame that fires.
+
+### Motion
+
+```odin
+spring_step :: proc "contextless" (x, v, target, omega, zeta, dt: f32) -> (nx, nv: f32)
+sway        :: proc(ui: ^Ui, active: bool, start: time.Duration, seed: u64, amplitude: f32 = 2.2, freq_hz: f32 = 2.6, ramp_s: f32 = 0.14) -> f32
+wobble      :: proc(ui: ^Ui, active: bool, start: time.Duration, seed: u64, max_rad: f32 = 0.024, freq_hz: f32 = 3.2, ramp_s: f32 = 0.14) -> f32
+```
+
+- `spring_step` is the exact solution of a damped spring after `dt` seconds, so step size does not matter. `omega` is in rad/s; `zeta` below 1 overshoots, from 0.9999 on it is critically damped.
+- `sway` is a sideways wobble for `Visual.offset.x` that grows from 0 after `start`, with a phase from `seed`. While `active` it wakes the ui every 16 ms; otherwise it returns 0.
+- `wobble` is the same motion as an angle in radians, for `Visual.rotation`.
 
 ### Style (CSS Flexbox Level 1 Subset)
 
@@ -111,7 +149,7 @@ Text_Carets_Measure :: struct { measure: Text_Measure_Proc, user: rawptr }
 text_carets_from_measure :: proc "contextless" (m: ^Text_Carets_Measure) -> (Text_Carets_Proc, rawptr)
 ```
 
-`Config` (with `DEFAULT_CONFIG` defaults) sets arena capacities (`max_nodes`, `max_states`, `state_ttl`, `text_bytes`, `max_depth`, `max_text_carets`, `clipboard_buf_bytes`, `extra_state_slots`, `extra_state_bytes`, `max_errors`), text/clipboard callbacks, `caret_blink_interval` (`DEFAULT_CARET_BLINK_INTERVAL = 600ms`), and optional app-owned `keymap: ^keymap.Keymap`.
+`Config` (with `DEFAULT_CONFIG` defaults) sets arena capacities (`max_nodes`, `max_states`, `state_ttl`, `text_bytes`, `max_depth`, `max_text_carets`, `clipboard_buf_bytes`, `extra_state_slots`, `extra_state_bytes`, `max_errors`), text/clipboard callbacks, `caret_blink_interval` (`DEFAULT_CARET_BLINK_INTERVAL = 600ms`), `long_press_duration` (`420ms`, 0 = disabled), `long_press_slop` (`6` px), and optional app-owned `keymap: ^keymap.Keymap`.
 
 ### Lifecycle & Frame Loop
 
@@ -218,6 +256,28 @@ scroll_area :: proc(ui: ^gui.Ui, style: gui.Style = {grow = 1}, visual: gui.Visu
 ```
 
 `scroll_area` supports mouse-wheel scrolling, viewport clipping, and a draggable overlay scrollbar thumb when `content_h > view_h`.
+
+### Check Circle
+
+```odin
+check_circle :: proc(ui: ^gui.Ui, checked: bool, accent, border, bg: gui.Color, size: f32 = 20, key: u64 = 0, loc := #caller_location)
+```
+
+A round check mark: a `border` ring around `bg`, or when checked a disc of `accent` with a white dot. It only shows a state; clicks go to the node around it.
+
+### Overview: Multi-Select
+
+`overview` is documented at the top of `widgets/overview.odin`. Its multi-select fields:
+
+| Field | Meaning |
+| --- | --- |
+| `Overview_Card.selectable` | the card reports long presses, and toggles while `multi_select` is on |
+| `Overview_Card.checked` | its check mark while `multi_select` is on |
+| `Overview_Props.multi_select` | the mode, owned by the host |
+| `Overview_Result.long_pressed`, `long_pressed_id` | a selectable card was held, outside `multi_select` |
+| `Overview_Result.toggled`, `toggled_id` | a selectable card was clicked during `multi_select` |
+
+While `multi_select` is on, selectable cards wobble around their centers and show a check circle, no card shows its close and menu buttons, and none can be dragged. Cards that are not selectable, Enter, right clicks and sub-labels work as outside it.
 
 ### Single-Line Text Field
 

@@ -27,13 +27,15 @@ Shadow_Config :: struct {
 
 // Shadow describes one shadow in physical pixels, with the terms of CSS box-shadow.
 Shadow :: struct {
-	box:    [4]f32, // border box of the element casting the shadow: x, y, w, h
-	radius: f32, // corner radius of box
-	offset: [2]f32,
-	blur:   f32, // CSS blur radius: twice the standard deviation; 0 gives a sharp edge
-	spread: f32, // grows the shadow on every side; negative shrinks it
-	color:  prim.Color_Premul,
-	clip:   prim.Clip,
+	box:      [4]f32, // border box of the element casting the shadow: x, y, w, h
+	radius:   f32, // corner radius of box
+	offset:   [2]f32, // turns with the box
+	blur:     f32, // CSS blur radius: twice the standard deviation; 0 gives a sharp edge
+	spread:   f32, // grows the shadow on every side; negative shrinks it
+	color:    prim.Color_Premul,
+	clip:     prim.Clip, // fixed to the screen: rotation does not turn it
+	rotation: f32, // radians, clockwise on screen (y points down); turns box and shadow around pivot
+	pivot:    [2]f32, // screen position in physical pixels
 }
 
 // Shadow_Instance is the storage buffer record; its layout matches Shadow_Instance in shadow.wgsl.
@@ -48,13 +50,23 @@ Shadow_Instance :: struct #align (16) {
 	radius:        f32,
 	shadow_radius: f32,
 	clip_radius:   f32,
-	_pad:          [3]f32,
+	rotation:      f32,
+	pivot:         [2]f32,
 }
 #assert(size_of(Shadow_Instance) == 96)
 #assert(align_of(Shadow_Instance) == 16)
+#assert(offset_of(Shadow_Instance, box) == 0)
+#assert(offset_of(Shadow_Instance, color) == 16)
+#assert(offset_of(Shadow_Instance, clip_rect) == 32)
 #assert(offset_of(Shadow_Instance, offset) == 48)
+#assert(offset_of(Shadow_Instance, spread) == 56)
+#assert(offset_of(Shadow_Instance, sigma) == 60)
 #assert(offset_of(Shadow_Instance, screen_size) == 64)
+#assert(offset_of(Shadow_Instance, radius) == 72)
+#assert(offset_of(Shadow_Instance, shadow_radius) == 76)
 #assert(offset_of(Shadow_Instance, clip_radius) == 80)
+#assert(offset_of(Shadow_Instance, rotation) == 84)
+#assert(offset_of(Shadow_Instance, pivot) == 88)
 
 Shadow_Pipeline :: struct {
 	device:         contract.Gpu_Device,
@@ -162,6 +174,8 @@ shadow_push :: proc(p: ^Shadow_Pipeline, s: Shadow, screen_size: [2]f32) -> prim
 		radius        = radius,
 		shadow_radius = shadow_corner_radius(radius, s.spread),
 		clip_radius   = s.clip.radius,
+		rotation      = s.rotation,
+		pivot         = s.pivot,
 	}
 	p.instance_count += 1
 	return .None
@@ -201,6 +215,8 @@ _shadow_valid :: proc(s: Shadow, screen_size: [2]f32) -> bool {
 	for v in s.box do if !_finite(v) do return false
 	for v in s.offset do if !_finite(v) do return false
 	for v in s.clip.rect do if !_finite(v) do return false
+	for v in s.pivot do if !_finite(v) do return false
+	if !_finite(s.rotation) do return false
 	for v in screen_size do if !_finite(v) || v <= 0 do return false
 	if !_finite(s.radius) || !_finite(s.blur) || !_finite(s.spread) || !_finite(s.clip.radius) do return false
 	if s.box[2] < 0 || s.box[3] < 0 || s.radius < 0 || s.blur < 0 || s.clip.radius < 0 do return false

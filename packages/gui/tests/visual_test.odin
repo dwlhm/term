@@ -119,6 +119,59 @@ a_bevel_goes_to_the_rect_command :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_gradient_goes_to_the_rect_command :: proc(t: ^testing.T) {
+	ui: gui.Ui
+	visual_ui(&ui)
+	defer gui.destroy(&ui)
+	clear :: gui.Color(0xFF000000) // RED without alpha
+
+	// Solid to transparent, transparent to solid, and between two solids.
+	Case :: struct {
+		from, to: gui.Color,
+		dir:      gui.Gradient_Dir,
+	}
+	cases := [?]Case{{RED, clear, .Vertical}, {clear, RED, .Vertical}, {RED, BLACK, .Horizontal}, {clear, RED, .Horizontal}}
+	for c in cases {
+		one_frame(&ui, {bg = c.from, bg_end = c.to, bg_gradient = c.dir, opacity = 0.5})
+		expect_kinds(t, &ui, {.Rect})
+		for cmd in gui.commands(&ui) {
+			testing.expect_value(t, cmd.color, c.from)
+			testing.expect_value(t, cmd.bg_end, c.to)
+			testing.expect_value(t, cmd.gradient_dir, c.dir)
+			testing.expect_value(t, cmd.opacity, 0.5)
+		}
+	}
+
+	// Only the box itself has the gradient, not what is drawn over it.
+	one_frame(&ui, {bg = RED, bg_end = clear, bg_gradient = .Vertical, border_color = BLACK, border_width = 1, image = {key = 1}})
+	expect_kinds(t, &ui, {.Rect, .Image, .Border})
+	for cmd in gui.commands(&ui) {
+		testing.expect_value(t, cmd.gradient_dir, gui.Gradient_Dir.Vertical if cmd.kind == .Rect else .None)
+		testing.expect_value(t, cmd.bg_end, clear if cmd.kind == .Rect else 0)
+	}
+
+	// No alpha at either end, or an end without a gradient, is no box.
+	one_frame(&ui, {bg = clear, bg_end = clear, bg_gradient = .Vertical})
+	expect_kinds(t, &ui, {})
+	one_frame(&ui, {bg_end = RED})
+	expect_kinds(t, &ui, {})
+	one_frame(&ui, {bg = RED})
+	expect_kinds(t, &ui, {.Rect})
+	for cmd in gui.commands(&ui) do testing.expect_value(t, cmd.gradient_dir, gui.Gradient_Dir.None)
+
+	// Either field alone repaints the node; an unchanged gradient does not.
+	box := gui.Layout_Rect{100, 100, 50, 40}
+	one_frame(&ui, {bg = RED, bg_end = clear, bg_gradient = .Vertical})
+	testing.expect_value(t, ui.damage, box)
+	one_frame(&ui, {bg = RED, bg_end = clear, bg_gradient = .Horizontal})
+	testing.expect_value(t, ui.damage, box)
+	one_frame(&ui, {bg = RED, bg_end = BLACK, bg_gradient = .Horizontal})
+	testing.expect_value(t, ui.damage, box)
+	one_frame(&ui, {bg = RED, bg_end = BLACK, bg_gradient = .Horizontal})
+	testing.expect(t, !ui.has_damage, "an unchanged gradient has no damage")
+}
+
+@(test)
 empty_visuals_emit_nothing :: proc(t: ^testing.T) {
 	ui: gui.Ui
 	visual_ui(&ui)

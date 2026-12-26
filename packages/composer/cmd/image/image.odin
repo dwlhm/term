@@ -37,11 +37,13 @@ TEXTURE_GROUP :: 1 // @group of the picture and its sampler
 
 // Image is one picture to draw, in physical pixels.
 Image :: struct {
-	rect:    [4]f32, // x, y, w, h
-	uv:      [4]f32, // u0, v0, u1, v1; u0 > u1 or v0 > v1 mirrors
-	radii:   [4]f32, // top left, top right, bottom right, bottom left; capped at half the shorter side
-	clip:    prim.Clip,
-	opacity: f32, // clamped to [0, 1]
+	rect:     [4]f32, // x, y, w, h
+	uv:       [4]f32, // u0, v0, u1, v1; u0 > u1 or v0 > v1 mirrors
+	radii:    [4]f32, // top left, top right, bottom right, bottom left; capped at half the shorter side
+	clip:     prim.Clip, // stays put on the screen when the picture rotates
+	opacity:  f32, // clamped to [0, 1]
+	rotation: f32, // radians, clockwise on screen (y points down)
+	pivot:    [2]f32, // the screen point the picture rotates around
 }
 
 // Image_Source names a texture. A new texture or view under the same key needs a new
@@ -62,11 +64,22 @@ Image_Instance :: struct #align (16) {
 	screen_size: [2]f32,
 	clip_radius: f32,
 	opacity:     f32,
+	pivot:       [2]f32,
+	rotation:    f32,
+	_pad:        f32,
 }
-#assert(size_of(Image_Instance) == 80)
+#assert(size_of(Image_Instance) == 96)
 #assert(align_of(Image_Instance) == 16)
+#assert(offset_of(Image_Instance, rect) == 0)
+#assert(offset_of(Image_Instance, uv) == 16)
+#assert(offset_of(Image_Instance, radii) == 32)
+#assert(offset_of(Image_Instance, clip_rect) == 48)
 #assert(offset_of(Image_Instance, screen_size) == 64)
+#assert(offset_of(Image_Instance, clip_radius) == 72)
 #assert(offset_of(Image_Instance, opacity) == 76)
+#assert(offset_of(Image_Instance, pivot) == 80)
+#assert(offset_of(Image_Instance, rotation) == 88)
+#assert(offset_of(Image_Instance, _pad) == 92)
 
 // Cache_Entry is free when group is nil.
 @(private)
@@ -221,6 +234,8 @@ image_push :: proc(p: ^Image_Pipeline, source: Image_Source, img: Image) -> prim
 		screen_size = p.screen_size,
 		clip_radius = min(img.clip.radius, max(min(img.clip.rect[2], img.clip.rect[3]) * 0.5, 0)),
 		opacity     = clamp(img.opacity, 0, 1),
+		pivot       = img.pivot,
+		rotation    = img.rotation,
 	}
 	p.groups[p.count] = group
 	p.count += 1
@@ -307,6 +322,7 @@ _cache_free :: proc(e: ^Cache_Entry) {
 _image_valid :: proc "contextless" (img: Image) -> bool {
 	if !_finite(img.rect) || !_finite(img.uv) || !_finite(img.radii) || !_finite(img.clip.rect) do return false
 	if !_finite([4]f32{img.opacity, img.clip.radius, 0, 0}) do return false
+	if !_finite([4]f32{img.rotation, img.pivot.x, img.pivot.y, 0}) do return false
 	if !_size_valid({img.rect[2], img.rect[3]}) || img.clip.radius < 0 do return false
 	for r in img.radii do if r < 0 do return false
 	return true

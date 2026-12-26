@@ -43,12 +43,12 @@ Panel_Props :: struct {
 
 @(private = "file")
 panel_alpha :: proc "contextless" (c: gui.Color, a: f32) -> gui.Color {
-	a := clamp(a, 0, 1)
+	clamped := clamp(a, 0, 1)
 	r := u8((u32(c) >> 24) & 0xFF)
 	g := u8((u32(c) >> 16) & 0xFF)
 	b := u8((u32(c) >> 8) & 0xFF)
 	base := f32(u32(c) & 0xFF) / 255
-	return gui.rgba(r, g, b, u8(clamp(base * a, 0, 1) * 255))
+	return gui.rgba(r, g, b, u8(clamp(base * clamped, 0, 1) * 255))
 }
 
 @(private = "file")
@@ -122,15 +122,17 @@ panel :: proc(ui: ^gui.Ui, props: Panel_Props, key: u64 = 0, loc := #caller_loca
 			width       = gui.px(frame_rect.w),
 			height      = gui.px(hdr_h),
 			padding     = {left = gui.px(14), right = gui.px(14)},
+			direction   = .Row,
 			align_items = .Center,
 			shrink      = 0,
 		}
-		hdr_vis := gui.Visual {
+		gui.node_open(ui, "panel_header", hdr_style, {})
+		gui.node_open(ui, "panel_header_text", {}, {
 			text_color  = panel_alpha(theme.title_color, opacity),
 			font_size   = theme.title_size,
 			font_weight = .Semi_Bold,
-		}
-		gui.node_open(ui, "panel_header", hdr_style, hdr_vis, props.title)
+		}, props.title)
+		gui.node_close(ui)
 		gui.node_close(ui)
 	}
 

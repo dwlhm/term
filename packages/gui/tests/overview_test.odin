@@ -508,7 +508,8 @@ overview_crops_pictures_from_the_top_left :: proc(t: ^testing.T) {
 	testing.expect_value(t, n, 3)
 }
 
-// The filter: a 400 x 30 capsule in the middle, 6 below the inset and 16 above the cards.
+// The filter: a 400 x 30 capsule in the middle, 6 below the inset and 16 above
+// the grid, whose first row starts 14 further down.
 @(test)
 overview_filter_and_inset_geometry :: proc(t: ^testing.T) {
 	h: Harness
@@ -529,7 +530,7 @@ overview_filter_and_inset_geometry :: proc(t: ^testing.T) {
 	border, _ := border_of(&h.ui, capsule.rect)
 	testing.expect(t, border.border_width == 1 && border.color == w.OVERVIEW_THEME_DEFAULT.field_border, "quiet while empty")
 	card, _ := card_rect(&h.ui, 0)
-	testing.expect_value(t, card.y, 58 + 30 + 16)
+	testing.expect_value(t, card.y, 58 + 30 + 16 + 14)
 
 	gui.input_text(&h.ui, "x")
 	settle(t, &h)
@@ -544,6 +545,89 @@ overview_filter_and_inset_geometry :: proc(t: ^testing.T) {
 	testing.expect_value(t, gui.commands(&h.ui)[0].rect, gui.Layout_Rect{0, 0, 300, WIN_H})
 	_, ok := border_of(&h.ui, {24, 6, 300 - 48, 30})
 	testing.expect(t, ok, "the field keeps the padding")
+}
+
+// mist_of finds the one gradient of the grid and its place among the commands.
+@(private = "file")
+mist_of :: proc(t: ^testing.T, ui: ^gui.Ui, loc := #caller_location) -> (mist: gui.Cmd, at: int) {
+	n := 0
+	for c, i in gui.commands(ui) {
+		if c.gradient_dir == .None do continue
+		mist, at = c, i
+		n += 1
+	}
+	testing.expect_value(t, n, 1, loc)
+	return
+}
+
+@(test)
+overview_cards_dissolve_in_the_top_mist :: proc(t: ^testing.T) {
+	h: Harness
+	harness_init(t, &h, 32, with_filter = true)
+	defer harness_destroy(t, &h)
+	h.props.top_inset = 52
+	h.props.filter_placeholder = "Filter"
+	settle(t, &h)
+	backdrop := w.OVERVIEW_THEME_DEFAULT.backdrop_bg
+
+	mist, _ := mist_of(t, &h.ui)
+	testing.expect_value(t, mist.kind, gui.Cmd_Kind.Rect)
+	testing.expect_value(t, mist.rect, gui.Layout_Rect{0, 52 + 6 + 30 + 16, WIN_W, 36})
+	testing.expect_value(t, mist.gradient_dir, gui.Gradient_Dir.Vertical)
+	testing.expect_value(t, mist.color, backdrop)
+	testing.expect_value(t, mist.bg_end, backdrop & ~gui.Color(0xFF))
+	testing.expect_value(t, mist.opacity, 0) // nothing is cut off yet
+	capsule := box_behind(t, &h.ui, "Filter")
+	testing.expect(t, capsule.rect.y + capsule.rect.h <= mist.rect.y, "the filter is clear of it")
+
+	// It comes in with the scroll, stays at its place, and lies on every card.
+	gui.input_mouse_move(&h.ui, 100, 300)
+	gui.input_scroll(&h.ui, 0, 7)
+	settle(t, &h)
+	mist, _ = mist_of(t, &h.ui)
+	testing.expect_value(t, mist.opacity, 0.5)
+	gui.input_scroll(&h.ui, 0, 100)
+	settle(t, &h)
+	at: int
+	mist, at = mist_of(t, &h.ui)
+	testing.expect_value(t, mist.opacity, 1)
+	testing.expect_value(t, mist.rect.y, 104)
+	card, _ := card_rect(&h.ui, 0)
+	testing.expect(t, card.y < mist.rect.y, "the first row is cut off")
+	cmds := gui.commands(&h.ui)
+	for c in cmds[at + 1:] do testing.expect(t, c.kind != .Shadow && c.kind != .Text, "no card is drawn over it")
+	testing.expect_value(t, cmds[at + 1].kind, gui.Cmd_Kind.Clip_Pop) // it is clipped with the grid
+
+	// A click goes through it to the card below.
+	r := click(&h, {100, mist.rect.y + 10})
+	testing.expect(t, r.activated && r.activated_id == 100, "it takes no input")
+
+	// A row reached by keyboard from below stops clear of it.
+	h.selected = 31
+	settle(t, &h)
+	for _ in 0 ..< 8 do key(&h, keymap.K_UP)
+	settle(t, &h)
+	testing.expect_value(t, h.selected, 7)
+	title, ok := text_rect(&h.ui, "card-07")
+	testing.expect(t, ok, "the selected row is in view")
+	testing.expect_value(t, title.y - PREVIEW_H - 9, mist.rect.y + mist.rect.h)
+
+	// The mist and the scroll that moves its opacity cost no allocation.
+	track: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&track, context.allocator)
+	defer mem.tracking_allocator_destroy(&track)
+	{
+		context.allocator = mem.tracking_allocator(&track)
+		context.temp_allocator = mem.tracking_allocator(&track)
+		gui.input_scroll(&h.ui, 0, -1e6)
+		frame(&h)
+		for _ in 0 ..< 20 {
+			gui.input_scroll(&h.ui, 0, 3)
+			frame(&h)
+		}
+	}
+	testing.expect_value(t, track.total_allocation_count, 0)
+	testing.expect_value(t, len(gui.errors_take(&h.ui)), 0) // no two nodes share an id
 }
 
 // The design's grid: 4 columns at 1200, and 5 of the smaller popup cards.
@@ -1210,6 +1294,212 @@ overview_uses_the_host_theme :: proc(t: ^testing.T) {
 	testing.expect_value(t, n, 3)
 }
 
+@(private = "file")
+HOLD :: gui.DEFAULT_CONFIG.long_press_duration
+
+// check_marks counts the check circles on screen, by their fill.
+@(private = "file")
+check_marks :: proc(ui: ^gui.Ui) -> (on, off: int) {
+	theme := w.OVERVIEW_THEME_DEFAULT
+	for c in gui.commands(ui) {
+		if c.kind != .Rect || c.rect.w != 20 || c.rect.h != 20 do continue
+		if c.color == theme.card_selected_border do on += 1
+		if c.color == theme.pill_bg do off += 1
+	}
+	return
+}
+
+@(test)
+overview_long_press_is_reported_once :: proc(t: ^testing.T) {
+	h: Harness
+	harness_init(t, &h, 5)
+	defer harness_destroy(t, &h)
+	for &c in h.cards[:4] do c.selectable, c.draggable = true, true
+	h.now = time.Second
+	settle(t, &h)
+	spot, _ := card_rect(&h.ui, 1)
+	p := center(spot)
+
+	gui.input_mouse_move(&h.ui, p.x, p.y)
+	gui.input_mouse_button(&h.ui, true)
+	expect_no_action(t, frame(&h))
+	h.now += HOLD - time.Millisecond
+	expect_no_action(t, frame(&h))
+	h.now += time.Millisecond
+	testing.expect(t, gui.wants_frame(&h.ui, h.now), "gui asks for the frame that fires")
+	expect_action(t, frame(&h), {long_pressed = true, long_pressed_id = 101})
+	expect_no_action(t, frame(&h))
+
+	// The same press neither drags nor clicks any more.
+	gui.input_mouse_move(&h.ui, p.x + 2 * CARD_W, p.y)
+	expect_no_action(t, frame(&h))
+	_, lined := drop_line(&h.ui)
+	testing.expect(t, !lined, "no drag")
+	gui.input_mouse_move(&h.ui, p.x, p.y)
+	gui.input_mouse_button(&h.ui, false)
+	expect_no_action(t, frame(&h))
+
+	// The host switches in answer; letting go does not toggle the card.
+	gui.input_mouse_button(&h.ui, true)
+	frame(&h)
+	h.now += HOLD
+	testing.expect(t, frame(&h).long_pressed, "long press")
+	h.props.multi_select = true
+	frame(&h)
+	gui.input_mouse_button(&h.ui, false)
+	expect_no_action(t, frame(&h))
+	h.props.multi_select = false
+
+	// A card that is not selectable reports nothing, and opens on a slow click.
+	other, _ := text_rect(&h.ui, "card-04")
+	gui.input_mouse_move(&h.ui, center(other).x, center(other).y - 50)
+	frame(&h)
+	gui.input_mouse_button(&h.ui, true)
+	frame(&h)
+	h.now += HOLD
+	expect_no_action(t, frame(&h))
+	gui.input_mouse_button(&h.ui, false)
+	expect_action(t, frame(&h), {activated = true, activated_id = 104, activated_index = 4})
+}
+
+@(test)
+overview_drag_of_a_selectable_card_is_no_long_press :: proc(t: ^testing.T) {
+	h: Harness
+	harness_init(t, &h, 3)
+	defer harness_destroy(t, &h)
+	for &c in h.cards[:3] do c.selectable, c.draggable = true, true
+	settle(t, &h)
+	drag_over(&h, {24 + CARD_W / 2, 100}, {24 + 2 * (CARD_W + 20) + 0.9 * CARD_W, 100})
+	h.now += 2 * HOLD
+	expect_no_action(t, frame(&h))
+	_, lined := drop_line(&h.ui)
+	testing.expect(t, lined, "still a drag")
+	gui.input_mouse_button(&h.ui, false)
+	expect_action(t, frame(&h), {reordered = true, drag_id = 100, drop_index = 3})
+}
+
+@(test)
+overview_multi_select_toggles :: proc(t: ^testing.T) {
+	h: Harness
+	harness_init(t, &h, 6)
+	defer harness_destroy(t, &h)
+	for &c, i in h.cards[:6] {
+		c.selectable = i < 5
+		c.checked = i == 2
+		c.closable, c.has_menu, c.draggable = true, true, true
+	}
+	h.cards[5].is_action_card = true
+	settle(t, &h)
+	on, off := check_marks(&h.ui)
+	testing.expect(t, on == 0 && off == 0, "no check marks outside multi-select")
+
+	h.props.multi_select = true
+	settle(t, &h)
+	on, off = check_marks(&h.ui)
+	testing.expect_value(t, on, 1)
+	testing.expect_value(t, off, 4)
+
+	// Preview, label, and the corner the close button had all toggle.
+	first, _ := card_rect(&h.ui, 0)
+	expect_action(t, click(&h, center(first)), {toggled = true, toggled_id = 100})
+	expect_action(t, click_text(t, &h, "card-01"), {toggled = true, toggled_id = 101})
+	expect_action(t, click_text(t, &h, "card-01"), {toggled = true, toggled_id = 101}) // no double click
+	expect_action(t, click(&h, {first.x + first.w - 17, first.y + 17}), {toggled = true, toggled_id = 100})
+	expect_action(t, click(&h, {first.x + 18, first.y + 18}), {toggled = true, toggled_id = 100}) // the mark itself
+	_, buttons := text_rect(&h.ui, "×")
+	testing.expect(t, !buttons, "no buttons on the hovered card")
+
+	// The others work as ever.
+	expect_action(t, click_text(t, &h, "card-05"), {activated = true, activated_id = 105, activated_index = 5})
+
+	// Neither a drag nor a long press.
+	drag_over(&h, center(first), center(first) + {400, 0})
+	_, lined := drop_line(&h.ui)
+	testing.expect(t, !lined, "no drop line")
+	gui.input_mouse_button(&h.ui, false)
+	expect_no_action(t, frame(&h))
+	gui.input_mouse_move(&h.ui, center(first).x, center(first).y)
+	gui.input_mouse_button(&h.ui, true)
+	frame(&h)
+	h.now += HOLD
+	expect_no_action(t, frame(&h))
+	gui.input_mouse_button(&h.ui, false)
+	expect_action(t, frame(&h), {toggled = true, toggled_id = 100}) // a slow click toggles
+}
+
+@(test)
+overview_multi_select_wobbles_without_layout :: proc(t: ^testing.T) {
+	// card_turn is the rotation of the nth card's preview, and around what.
+	card_turn :: proc(ui: ^gui.Ui, nth: int) -> (angle: f32, pivot: [2]f32) {
+		i := 0
+		for c in gui.commands(ui) {
+			if c.kind != .Shadow || c.rect.w != CARD_W do continue
+			if i == nth do return c.rotation, c.pivot
+			i += 1
+		}
+		return
+	}
+	h: Harness
+	harness_init(t, &h, 4)
+	defer harness_destroy(t, &h)
+	for &c in h.cards[:3] do c.selectable = true
+	h.now = time.Minute
+	settle(t, &h)
+	rest: [4]gui.Layout_Rect
+	for &r, i in rest do r, _ = card_rect(&h.ui, i)
+	_, waiting := gui.next_wake(&h.ui)
+	testing.expect(t, !waiting, "still outside multi-select")
+
+	h.props.multi_select = true
+	settle(t, &h)
+	angle, _ := card_turn(&h.ui, 0)
+	testing.expect_value(t, angle, 0) // it starts from rest
+	turned: [4]f32
+	for _ in 0 ..< 60 {
+		wake, ok := gui.next_wake(&h.ui)
+		testing.expect(t, ok && wake == h.now + 16 * time.Millisecond, "one animation frame after another")
+		h.now = wake
+		frame(&h)
+		testing.expect_value(t, h.ui.stats.clean, h.ui.stats.nodes - 1) // nothing is laid out
+		testing.expect(t, h.ui.has_damage, "it repaints")
+		for r, i in rest {
+			at, _ := card_rect(&h.ui, i)
+			testing.expect_value(t, at, r) // it turns in place
+			card_angle, pivot := card_turn(&h.ui, i)
+			turned[i] = max(turned[i], abs(card_angle))
+			if card_angle == 0 do continue
+			testing.expect_value(t, pivot.x, center(r).x)
+			testing.expect(t, pivot.y > center(r).y, "around the middle of preview and label together")
+
+			// The label and the check circle are part of the same rigid body.
+			marked, labelled := false, false
+			for c in gui.commands(&h.ui) {
+				mark := c.kind == .Rect && c.rect.w == 20 && c.rect.h == 20 && c.rect.x > r.x && c.rect.x < r.x + r.w
+				label := c.kind == .Text && c.text == TITLES[i]
+				if !mark && !label do continue
+				testing.expect(t, c.rotation == card_angle && c.pivot == pivot, "one rigid body")
+				marked ||= mark
+				labelled ||= label
+			}
+			testing.expect(t, marked && labelled, "both are on screen")
+		}
+	}
+	for a in turned[:3] do testing.expect(t, a > 0.02 && a <= 0.024, "selectable cards wobble")
+	testing.expect_value(t, turned[3], 0)
+
+	// Off and on again starts from rest once more.
+	h.props.multi_select = false
+	settle(t, &h)
+	_, waiting = gui.next_wake(&h.ui)
+	testing.expect(t, !waiting, "the animation stops")
+	for c in gui.commands(&h.ui) do testing.expect_value(t, c.rotation, 0)
+	h.now += time.Second
+	h.props.multi_select = true
+	frame(&h)
+	angle, _ = card_turn(&h.ui, 0)
+	testing.expect_value(t, angle, 0)
+}
+
 @(test)
 overview_frames_do_not_allocate :: proc(t: ^testing.T) {
 	h: Harness
@@ -1274,6 +1564,19 @@ overview_frames_do_not_allocate :: proc(t: ^testing.T) {
 			h.props.rename_id = 0
 			frame(&h)
 		}
+		for &c, i in h.cards do c.selectable, c.checked = true, i % 2 == 0
+		frame(&h) // a press lands on the cards on screen
+		gui.input_mouse_button(&h.ui, true)
+		frame(&h)
+		h.now += HOLD
+		testing.expect(t, frame(&h).long_pressed, "the long press was one")
+		gui.input_mouse_button(&h.ui, false)
+		h.props.multi_select = true
+		for _ in 0 ..< 20 {
+			h.now += 16 * time.Millisecond
+			frame(&h)
+		}
+		testing.expect(t, click(&h, {200, 200}).toggled, "the click was a toggle")
 	}
 	testing.expect_value(t, track.total_allocation_count, 0)
 }

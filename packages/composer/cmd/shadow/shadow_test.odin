@@ -6,6 +6,7 @@ package shadow
 
 import "core:math"
 import "core:mem"
+import "core:reflect"
 import "core:strconv"
 import "core:strings"
 import "core:testing"
@@ -152,8 +153,22 @@ wgsl_clip_mask :: proc(s: Shadow_Instance, pixel: [2]f32) -> f32 {
 }
 
 @(private = "file")
-wgsl_fragment :: proc(w: Wgsl, s: Shadow_Instance, pixel: [2]f32) -> [4]f32 {
-	return s.color * (wgsl_shadow_mask(w, s, pixel) * wgsl_clip_mask(s, pixel))
+wgsl_to_screen :: proc(s: Shadow_Instance, p: [2]f32) -> [2]f32 {
+	if s.rotation == 0 do return p
+	co := math.cos(s.rotation)
+	si := math.sin(s.rotation)
+	d := p - s.pivot
+	return s.pivot + {d.x * co - d.y * si, d.x * si + d.y * co}
+}
+
+// wgsl_fragment is the colour at a screen pixel. The rasterizer interpolates local_pos there;
+// here the opposite turn gives it.
+@(private = "file")
+wgsl_fragment :: proc(w: Wgsl, s: Shadow_Instance, screen_pos: [2]f32) -> [4]f32 {
+	back := s
+	back.rotation = -s.rotation
+	local_pos := wgsl_to_screen(back, screen_pos)
+	return s.color * (wgsl_shadow_mask(w, s, local_pos) * wgsl_clip_mask(s, screen_pos))
 }
 
 @(private = "file")
@@ -534,6 +549,124 @@ test_clip_and_colour :: proc(t: ^testing.T) {
 	testing.expect_value(t, wgsl_fragment(w, _instance(t, s), on_ring), [4]f32{0.5, 0.25, 0, 0.5})
 }
 
+// _wgsl_struct_body is the text between the braces of Shadow_Instance in shadow.wgsl.
+@(private = "file")
+_wgsl_struct_body :: proc(t: ^testing.T) -> string {
+	OPEN :: "struct Shadow_Instance {"
+	text := string(SHADOW_WGSL)
+	at := strings.index(text, OPEN)
+	if !testing.expect(t, at >= 0, "shadow.wgsl has no Shadow_Instance") do return ""
+	body := text[at + len(OPEN):]
+	return body[:strings.index_byte(body, '}')]
+}
+
+@(test)
+test_instance_layout_matches_wgsl :: proc(t: ^testing.T) {
+	fields := reflect.struct_fields_zipped(Shadow_Instance)
+	body := _wgsl_struct_body(t)
+	offset, count: int
+	for raw in strings.split_lines_iterator(&body) {
+		line := strings.trim_space(raw)
+		if line == "" do continue
+		if !testing.expectf(t, count < len(fields), "only in shadow.wgsl: %s", line) do return
+		colon := strings.index_byte(line, ':')
+		type := strings.trim_space(line[colon + 1:])
+		type = type[:strings.index_byte(type, ',')]
+
+		// WGSL § 14.4.1, "Alignment and Size".
+		size, align: int
+		switch type {
+		case "f32":
+			size, align = 4, 4
+		case "vec2<f32>":
+			size, align = 8, 8
+		case "vec4<f32>":
+			size, align = 16, 16
+		case:
+			testing.expectf(t, false, "no size known for %s", type)
+			return
+		}
+		offset = mem.align_forward_int(offset, align)
+		field := fields[count]
+		testing.expect_value(t, field.name, line[:colon])
+		testing.expectf(t, int(field.offset) == offset, "%s: offset %d, in WGSL %d", field.name, field.offset, offset)
+		testing.expectf(t, field.type.size == size, "%s: size %d, in WGSL %d", field.name, field.type.size, size)
+		offset += size
+		count += 1
+	}
+	testing.expect_value(t, count, len(fields))
+	testing.expect_value(t, size_of(Shadow_Instance), mem.align_forward_int(offset, 16))
+	testing.expect_value(t, size_of(Shadow_Instance), 96)
+}
+
+@(test)
+test_rotation_turns_clockwise_around_pivot :: proc(t: ^testing.T) {
+	near :: proc(a, b: [2]f32) -> bool {return abs(a.x - b.x) < 1e-3 && abs(a.y - b.y) < 1e-3}
+	s := Shadow_Instance{pivot = {100, 50}, rotation = math.PI / 2}
+	// With y down, a clockwise quarter turn takes right to bottom and bottom to left.
+	testing.expect(t, near(wgsl_to_screen(s, {110, 50}), {100, 60}))
+	testing.expect(t, near(wgsl_to_screen(s, {100, 60}), {90, 50}))
+	testing.expect(t, near(wgsl_to_screen(s, s.pivot), s.pivot))
+	s.rotation = math.PI / 6
+	testing.expect(t, near(wgsl_to_screen(s, {110, 50}), {108.660254, 55}))
+
+	// No rotation: the same bits, also where pivot + (p - pivot) would round.
+	s = {pivot = {1e8, -1e8}}
+	testing.expect_value(t, wgsl_to_screen(s, {100.3, 7.7}), [2]f32{100.3, 7.7})
+}
+
+@(test)
+test_rotated_shadow_is_a_rigid_body :: proc(t: ^testing.T) {
+	w := _wgsl_load(t)
+	for blur in ([2]f32{0, 12}) {
+		s := Shadow{box = {100, 100, 80, 40}, radius = 8, offset = {6, 10}, blur = blur, spread = 3, color = BLACK}
+		upright := _instance(t, s)
+		s.pivot = {140, 120} // the box's centre
+
+		// A quarter turn maps pixel centres on pixel centres.
+		s.rotation = math.PI / 2
+		turned := _instance(t, s)
+		visible := 0
+		for y in 70 ..< 180 {
+			for x in 70 ..< 220 {
+				p := [2]f32{f32(x) + 0.5, f32(y) + 0.5}
+				d := p - s.pivot
+				want := wgsl_fragment(w, upright, p)
+				got := wgsl_fragment(w, turned, s.pivot + {-d.y, d.x})
+				if want.a > 0.1 do visible += 1
+				testing.expectf(t, abs(got.a - want.a) < 1e-3, "blur %v (%d,%d): %v, want %v", blur, x, y, got.a, want.a)
+			}
+		}
+		testing.expect(t, visible > 0)
+
+		// The border box stays clipped out at any angle.
+		s.rotation = 0.7
+		tilted := _instance(t, s)
+		for local in ([3][2]f32{{140, 120}, {105, 120}, {175, 135}}) {
+			testing.expect_value(t, wgsl_fragment(w, tilted, wgsl_to_screen(tilted, local)), [4]f32{})
+		}
+	}
+}
+
+@(test)
+test_rotation_leaves_the_clip_upright :: proc(t: ^testing.T) {
+	w := _wgsl_load(t)
+	s := Shadow {
+		box      = {100, 100, 80, 40},
+		spread   = 10,
+		color    = BLACK,
+		rotation = math.PI / 2,
+		pivot    = {140, 120},
+	}
+	// Turned, the box is x 120..160, y 80..160, and the ring ends 10 px further out.
+	above, below := [2]f32{140.5, 75.5}, [2]f32{140.5, 164.5}
+	testing.expect(t, abs(wgsl_fragment(w, _instance(t, s), above).a - 1) < 1e-3)
+	testing.expect(t, abs(wgsl_fragment(w, _instance(t, s), below).a - 1) < 1e-3)
+	s.clip = {rect = {0, 0, 800, 120}} // the upper half of the screen box
+	testing.expect(t, abs(wgsl_fragment(w, _instance(t, s), above).a - 1) < 1e-3)
+	testing.expect_value(t, wgsl_fragment(w, _instance(t, s), below), [4]f32{})
+}
+
 // ---------------------------------------------------------------------------
 // Pipeline on a backend that only records
 // ---------------------------------------------------------------------------
@@ -650,7 +783,7 @@ test_push_errors :: proc(t: ^testing.T) {
 	defer shadow_pipeline_destroy(p)
 
 	nan, inf := math.nan_f32(), math.inf_f32(1)
-	bad: [15]Shadow
+	bad: [20]Shadow
 	for &b in bad do b = VALID
 	bad[0].box[0] = nan
 	bad[1].box[2] = -1
@@ -667,6 +800,11 @@ test_push_errors :: proc(t: ^testing.T) {
 	bad[12].color = {-0.1, 0, 0, 1}
 	bad[13].clip.rect[2] = nan
 	bad[14].clip.radius = -1
+	bad[15].rotation = nan
+	bad[16].rotation = -inf
+	bad[17].pivot[0] = nan
+	bad[18].pivot[1] = inf
+	bad[19].pivot[0] = -inf
 	for b, i in bad {
 		testing.expectf(t, shadow_push(p, b, SCREEN) == .Invalid_Args, "bad[%d] was accepted", i)
 	}
@@ -699,6 +837,17 @@ test_push_fills_the_instance :: proc(t: ^testing.T) {
 		shadow_radius = 20,
 		clip_radius   = 6,
 	})
+
+	// Rotation and pivot arrive as given and change no other field.
+	turned := VALID
+	turned.rotation = -0.5
+	turned.pivot = {60, -35}
+	want := _instance(t, VALID)
+	testing.expect_value(t, want.rotation, 0)
+	testing.expect_value(t, want.pivot, [2]f32{})
+	want.rotation = -0.5
+	want.pivot = {60, -35}
+	testing.expect_value(t, _instance(t, turned), want)
 }
 
 @(test)

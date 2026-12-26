@@ -12,7 +12,7 @@ package sprite
 // - An atlas is reset only while no instance of the frame points into it. When
 //   it fills up later in the frame, the push returns .Full and the next
 //   sprite_begin resets it.
-// - An unscaled glyph lands on whole pixels (its quarter-pixel x offset is in
+// - An unscaled, unrotated glyph lands on whole pixels (its quarter-pixel x offset is in
 //   the bitmap), so the sampler returns FreeType's coverage unchanged.
 // - Zero heap allocations after sprite_init when no glyph needs a new OS face.
 
@@ -37,14 +37,19 @@ Sprite_Instance :: struct #align (16) {
 	color:       prim.Color_Premul,
 	clip_rect:   [4]f32,
 	clip_radius: f32,
-	_pad:        [3]f32,
+	// Turns the glyph, but not the clip, around a point on the screen.
+	rotation:    f32,    // radians, clockwise; 0 = none, pivot is then unused
+	pivot:       [2]f32, // physical pixels, y down
 }
 #assert(size_of(Sprite_Instance) == 80)
 #assert(align_of(Sprite_Instance) == 16)
+#assert(offset_of(Sprite_Instance, rect) == 0)
 #assert(offset_of(Sprite_Instance, uv) == 16)
 #assert(offset_of(Sprite_Instance, color) == 32)
 #assert(offset_of(Sprite_Instance, clip_rect) == 48)
 #assert(offset_of(Sprite_Instance, clip_radius) == 64)
+#assert(offset_of(Sprite_Instance, rotation) == 68)
+#assert(offset_of(Sprite_Instance, pivot) == 72)
 
 @(private)
 Sprite_Globals :: struct #align (16) {
@@ -261,7 +266,9 @@ sprite_begin :: proc(p: ^Sprite_Pipeline, screen_w, screen_h: f32) -> prim.Push_
 
 // sprite_push_text appends one line of text whose first pen position is pos (x,
 // baseline y) in physical pixels. The line is the run text_measure and
-// text_carets report for the same style. On an error nothing was appended:
+// text_carets report for the same style. rotation turns the laid-out line around
+// pivot (radians, clockwise; physical pixels, y down); clip stays unrotated. On an
+// error nothing was appended:
 //   .Full          the instance buffer, the atlas or the longest line is
 //                  exceeded; an atlas filled by this frame is reset by the next
 //                  sprite_begin
@@ -276,10 +283,13 @@ sprite_push_text :: proc(
 	pos: [2]f32,
 	color: prim.Color_Premul,
 	clip: prim.Clip = prim.CLIP_NONE,
+	rotation: f32 = 0,
+	pivot: [2]f32 = {},
 ) -> (range: Sprite_Range, err: prim.Push_Error) {
 	if p == nil || !p.available do return {}, .Backend_Unavailable
 	if !_finite(pos.x, pos.y) || !_finite(color.r, color.g, color.b, color.a) do return {}, .Invalid_Args
 	if !_finite(clip.rect.x, clip.rect.y, clip.rect.z, clip.rect.w) || !_finite(clip.radius) do return {}, .Invalid_Args
+	if !_finite(rotation, pivot.x, pivot.y) do return {}, .Invalid_Args
 
 	run, shape_err := text_shape(p.shaper, text, style)
 	if shape_err != .None do return {}, _push_error(p, shape_err)
@@ -291,7 +301,7 @@ sprite_push_text :: proc(
 	// line alone does not fit.
 	was_reset: [Atlas_Kind]bool
 	for {
-		full, push_err := _push_run(p, run, style, pos, color, clip)
+		full, push_err := _push_run(p, run, style, pos, color, clip, rotation, pivot)
 		if push_err == .None do break
 		for &b, kind in p.batches do b.count = int(range.first[kind])
 		kind, atlas_full := full.?
@@ -321,6 +331,8 @@ _push_run :: proc(
 	pos: [2]f32,
 	color: prim.Color_Premul,
 	clip: prim.Clip,
+	rotation: f32,
+	pivot: [2]f32,
 ) -> (full: Maybe(Atlas_Kind), err: prim.Push_Error) {
 	core_style := _core_style(p.shaper, style.weight, style.size_px * style.density)
 	baseline := math.round(pos.y)
@@ -349,6 +361,8 @@ _push_run :: proc(
 			color       = color,
 			clip_rect   = clip.rect,
 			clip_radius = clip.radius,
+			rotation    = rotation,
+			pivot       = pivot,
 		}
 		b.count += 1
 	}

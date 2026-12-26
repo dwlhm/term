@@ -25,6 +25,12 @@ VERTICES_PER_QUAD :: 6
 @(private)
 PREMUL_EPSILON :: f32(1.0 / 1024.0)
 
+// Quad_Instance.gradient_mode, same values as in quad.wgsl. A gradient runs from fill to
+// fill_end across rect and turns with the quad.
+GRADIENT_NONE :: u32(0) // solid fill
+GRADIENT_VERTICAL :: u32(1) // top to bottom
+GRADIENT_HORIZONTAL :: u32(2) // left to right
+
 // Quad_Instance is the storage buffer record, byte for byte Quad_Instance in quad.wgsl.
 // Lengths are physical pixels with y down.
 Quad_Instance :: struct #align (16) {
@@ -39,8 +45,14 @@ Quad_Instance :: struct #align (16) {
 	// strongest where the edge faces its way and fades out around the corners; no alpha = none.
 	top_highlight: prim.Color_Premul,
 	bottom_shade:  prim.Color_Premul,
+	// Turns the quad with its border and bevel, but not the clip, around a point on the screen.
+	pivot:         [2]f32,
+	rotation:      f32, // radians, clockwise; 0 = none, pivot is then unused
+	gradient_mode: u32, // one of GRADIENT_*
+	fill_end:      prim.Color_Premul, // the fill at the bottom or right edge; unused with GRADIENT_NONE
 }
-#assert(size_of(Quad_Instance) == 128)
+#assert(size_of(Quad_Instance) == 160)
+#assert(size_of(Quad_Instance) % 16 == 0)
 #assert(align_of(Quad_Instance) == 16)
 #assert(offset_of(Quad_Instance, rect) == 0)
 #assert(offset_of(Quad_Instance, radii) == 16)
@@ -52,6 +64,10 @@ Quad_Instance :: struct #align (16) {
 #assert(offset_of(Quad_Instance, screen_size) == 88)
 #assert(offset_of(Quad_Instance, top_highlight) == 96)
 #assert(offset_of(Quad_Instance, bottom_shade) == 112)
+#assert(offset_of(Quad_Instance, pivot) == 128)
+#assert(offset_of(Quad_Instance, rotation) == 136)
+#assert(offset_of(Quad_Instance, gradient_mode) == 140)
+#assert(offset_of(Quad_Instance, fill_end) == 144)
 
 Quad_Pipeline :: struct {
 	device:         contract.Gpu_Device,
@@ -195,11 +211,14 @@ _is_valid :: proc "contextless" (q: Quad_Instance) -> bool {
 	if !_is_finite(q.rect) || q.rect[2] <= 0 || q.rect[3] <= 0 do return false
 	for r in q.radii do if !_is_length(r) do return false
 	if !_is_premul(q.fill) || !_is_premul(q.border_color) do return false
+	if q.gradient_mode > GRADIENT_HORIZONTAL do return false
+	if q.gradient_mode != GRADIENT_NONE && !_is_premul(q.fill_end) do return false
 	if !_is_premul(q.top_highlight) || !_is_premul(q.bottom_shade) do return false
 	// A clip without a size is valid: it means no clip (prim.Clip).
 	if !_is_finite(q.clip.rect) || !_is_length(q.clip.radius) do return false
 	if !_is_length(q.border_width) do return false
 	for s in q.screen_size do if !_is_length(s) || s == 0 do return false
+	if !_is_finite({q.pivot.x, q.pivot.y, q.rotation, 0}) do return false
 	return true
 }
 

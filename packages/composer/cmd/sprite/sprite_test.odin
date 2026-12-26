@@ -274,8 +274,79 @@ test_sprite_pipeline_mono_color_zero_alloc_and_errors :: proc(t: ^testing.T) {
 	testing.expect_value(t, err_nan, prim.Push_Error.Invalid_Args)
 }
 
+// The offsets WGSL gives struct Sprite in sprite.wgsl: vec4 aligns to 16, vec2 to 8, f32 to 4.
 @(test)
-test_sprite_overflow_and_atlas_reset :: proc(t: ^testing.T) {
+test_sprite_instance_layout :: proc(t: ^testing.T) {
+	testing.expect_value(t, size_of(Sprite_Instance), 80)
+	testing.expect_value(t, align_of(Sprite_Instance), 16)
+	testing.expect_value(t, offset_of(Sprite_Instance, rect), uintptr(0))
+	testing.expect_value(t, offset_of(Sprite_Instance, uv), uintptr(16))
+	testing.expect_value(t, offset_of(Sprite_Instance, color), uintptr(32))
+	testing.expect_value(t, offset_of(Sprite_Instance, clip_rect), uintptr(48))
+	testing.expect_value(t, offset_of(Sprite_Instance, clip_radius), uintptr(64))
+	testing.expect_value(t, offset_of(Sprite_Instance, rotation), uintptr(68))
+	testing.expect_value(t, offset_of(Sprite_Instance, pivot), uintptr(72))
+}
+
+@(test)
+test_sprite_rotation :: proc(t: ^testing.T) {
+	_bind_null_backend()
+
+	shaper: Text_Shaper
+	fallbacks := [?]Font_Source{{path = FONT_EMOJI}}
+	fonts := Font_Set{
+		weights   = #partial {.Regular = {path = FONT_SANS}},
+		fallbacks = fallbacks[:],
+	}
+	testing.expect_value(t, text_shaper_init(&shaper, fonts), tc.Error.None)
+	defer text_shaper_destroy(&shaper)
+
+	pipe: Sprite_Pipeline
+	testing.expect_value(t, sprite_init(&pipe, &shaper, DEVICE, QUEUE, .BGRA8_Unorm), Sprite_Init_Error.None)
+	defer sprite_destroy(&pipe)
+	testing.expect_value(t, sprite_begin(&pipe, 800, 600), prim.Push_Error.None)
+
+	TEXT :: "Hi 😀"
+	POS :: [2]f32{10, 40}
+	CLIP :: prim.Clip{rect = {0, 0, 200, 100}, radius = 4}
+	ANGLE :: f32(-0.75)
+	PIVOT :: [2]f32{-12.5, 40.25} // a pivot may lie off the screen
+
+	plain, plain_err := sprite_push_text(&pipe, TEXT, STYLE, POS, WHITE, CLIP)
+	testing.expect_value(t, plain_err, prim.Push_Error.None)
+	turned, turned_err := sprite_push_text(&pipe, TEXT, STYLE, POS, WHITE, CLIP, ANGLE, PIVOT)
+	testing.expect_value(t, turned_err, prim.Push_Error.None)
+
+	// Mono and colour glyphs alike carry the rotation; everything else is as without one.
+	for &b, kind in pipe.batches {
+		testing.expect(t, plain.count[kind] > 0)
+		testing.expect_value(t, turned.count[kind], plain.count[kind])
+		for i in 0 ..< min(plain.count[kind], turned.count[kind]) {
+			want := b.instances[plain.first[kind] + i]
+			testing.expect_value(t, want.rotation, f32(0))
+			testing.expect_value(t, want.pivot, [2]f32{})
+			want.rotation = ANGLE
+			want.pivot = PIVOT
+			testing.expect_value(t, b.instances[turned.first[kind] + i], want)
+		}
+	}
+
+	// A value that is not finite is refused and appends nothing.
+	before := [Atlas_Kind]int{.Mono = pipe.batches[.Mono].count, .Color = pipe.batches[.Color].count}
+	bad := [?]f32{math.nan_f32(), math.inf_f32(1), math.inf_f32(-1)}
+	for v in bad {
+		cases := [?][3]f32{{v, 0, 0}, {1, v, 0}, {1, 0, v}, {0, v, 0}} // rotation, pivot x, pivot y
+		for c in cases {
+			range, err := sprite_push_text(&pipe, TEXT, STYLE, POS, WHITE, CLIP, c[0], {c[1], c[2]})
+			testing.expect_value(t, err, prim.Push_Error.Invalid_Args)
+			testing.expect_value(t, range, Sprite_Range{})
+		}
+	}
+	for &b, kind in pipe.batches do testing.expect_value(t, b.count, before[kind])
+}
+
+@(test)
+test_sprite_overflow_and_atlas_reset ::proc(t: ^testing.T) {
 	_bind_null_backend()
 
 	shaper: Text_Shaper

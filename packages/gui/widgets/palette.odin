@@ -119,12 +119,12 @@ PAL_TRANSPARENT :: gui.Color(0xFFFFFF00)
 
 @(private = "file")
 pal_alpha :: proc "contextless" (c: gui.Color, a: f32) -> gui.Color {
-	a := clamp(a, 0, 1)
+	clamped := clamp(a, 0, 1)
 	r := u8((u32(c) >> 24) & 0xFF)
 	g := u8((u32(c) >> 16) & 0xFF)
 	b := u8((u32(c) >> 8) & 0xFF)
 	base := f32(u32(c) & 0xFF) / 255
-	return gui.rgba(r, g, b, u8(clamp(base * a, 0, 1) * 255))
+	return gui.rgba(r, g, b, u8(clamp(base * clamped, 0, 1) * 255))
 }
 
 @(private = "file")
@@ -311,7 +311,9 @@ palette :: proc(ui: ^gui.Ui, props: Palette_Props, key: u64 = 0, loc := #caller_
 	inner_w := max(f32(0), pw - 12)
 	if len(props.rows) == 0 {
 		empty_lbl := props.empty_text if len(props.empty_text) > 0 else "No results"
-		gui.node_open(ui, "palette_empty", {width = gui.px(inner_w), height = gui.px(list_h), align_items = .Center, justify = .Center}, {text_color = pal_alpha(theme.placeholder_color, opacity), font_size = 12}, empty_lbl)
+		gui.node_open(ui, "palette_empty", {width = gui.px(inner_w), height = gui.px(list_h), align_items = .Center, justify = .Center}, {})
+		gui.node_open(ui, "palette_empty_text", {}, {text_color = pal_alpha(theme.placeholder_color, opacity), font_size = 12}, empty_lbl)
+		gui.node_close(ui)
 		gui.node_close(ui)
 	} else {
 		content_style := gui.Style {
@@ -350,10 +352,13 @@ palette :: proc(ui: ^gui.Ui, props: Palette_Props, key: u64 = 0, loc := #caller_
 					width       = gui.px(inner_w),
 					height      = gui.px(PAL_HDR_H),
 					padding     = {left = gui.px(10), right = gui.px(10)},
+					direction   = .Row,
 					align_items = .Center,
 					shrink      = 0,
 				}
-				gui.node_open(ui, "palette_hdr", hdr_style, {text_color = pal_alpha(theme.header_color, opacity), font_size = 11, font_weight = .Semi_Bold}, row.title, key = u64(i + 1))
+				gui.node_open(ui, "palette_hdr", hdr_style, {}, key = u64(i + 1))
+				gui.node_open(ui, "palette_hdr_text", {}, {text_color = pal_alpha(theme.header_color, opacity), font_size = 11, font_weight = .Semi_Bold}, row.title)
+				gui.node_close(ui)
 				gui.node_close(ui)
 			} else {
 				is_sel := i == props.selected
@@ -406,7 +411,9 @@ palette :: proc(ui: ^gui.Ui, props: Palette_Props, key: u64 = 0, loc := #caller_
 						justify     = .Center,
 						shrink      = 0,
 					}
-					gui.node_open(ui, "palette_item_sc", sc_style, {bg = pal_alpha(theme.keycap_bg, opacity), radius = 4, text_color = pal_alpha(theme.shortcut_color, opacity), font_size = 11}, row.shortcut)
+					gui.node_open(ui, "palette_item_sc", sc_style, {bg = pal_alpha(theme.keycap_bg, opacity), radius = 4})
+					gui.node_open(ui, "palette_item_sc_text", {}, {text_color = pal_alpha(theme.shortcut_color, opacity), font_size = 11}, row.shortcut)
+					gui.node_close(ui)
 					gui.node_close(ui)
 				}
 
@@ -440,12 +447,13 @@ palette :: proc(ui: ^gui.Ui, props: Palette_Props, key: u64 = 0, loc := #caller_
 			gui.node_open(ui, "palette_hint", {direction = .Row, align_items = .Center, column_gap = gui.px(6), height = gui.px(20), shrink = 0}, {}, key = u64(i + 1))
 			if len(hnt.key) > 0 {
 				kw := max(f32(20), gui.measure_text(ui, hnt.key, 10).x + 10)
-				gui.node_open(ui, "palette_hk", {width = gui.px(kw), height = gui.px(18), align_items = .Center, justify = .Center, shrink = 0}, {bg = pal_alpha(theme.keycap_bg, opacity), radius = 4, text_color = pal_alpha(theme.keycap_text, opacity), font_size = 10}, hnt.key)
+				gui.node_open(ui, "palette_hk", {width = gui.px(kw), height = gui.px(18), align_items = .Center, justify = .Center, shrink = 0}, {bg = pal_alpha(theme.keycap_bg, opacity), radius = 4})
+				gui.node_open(ui, "palette_hk_text", {}, {text_color = pal_alpha(theme.keycap_text, opacity), font_size = 10}, hnt.key)
+				gui.node_close(ui)
 				gui.node_close(ui)
 			}
 			if len(hnt.label) > 0 {
-				lw := max(f32(10), gui.measure_text(ui, hnt.label, 11).x)
-				gui.node_open(ui, "palette_hl", {width = gui.px(lw), height = gui.px(18), align_items = .Center, shrink = 0}, {text_color = pal_alpha(theme.row_sub_text, opacity), font_size = 11}, hnt.label)
+				gui.node_open(ui, "palette_hl", {shrink = 0}, {text_color = pal_alpha(theme.row_sub_text, opacity), font_size = 11}, hnt.label)
 				gui.node_close(ui)
 			}
 			gui.node_close(ui)

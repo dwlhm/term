@@ -10,6 +10,9 @@ struct Image_Instance {
     screen_size: vec2<f32>,
     clip_radius: f32,
     opacity:     f32,
+    pivot:       vec2<f32>, // screen point the picture rotates around
+    rotation:    f32,       // radians, clockwise on screen (y points down)
+    _pad:        f32,
 };
 
 @group(0) @binding(0) var<storage, read> instances: array<Image_Instance>;
@@ -21,8 +24,9 @@ const EDGE_PAD: f32 = 1.0;
 
 struct Vertex_Output {
     @builtin(position) position: vec4<f32>,
-    @location(0) pixel: vec2<f32>,
-    @location(1) @interpolate(flat) instance: u32,
+    @location(0) local_pos: vec2<f32>,  // before rotation: for the picture and its corners
+    @location(1) screen_pos: vec2<f32>, // after rotation: for the clip
+    @location(2) @interpolate(flat) instance: u32,
 };
 
 var<private> quad_corners: array<vec2<f32>, 6> = array<vec2<f32>, 6>(
@@ -34,11 +38,23 @@ var<private> quad_corners: array<vec2<f32>, 6> = array<vec2<f32>, 6>(
 fn vs_main(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> Vertex_Output {
     let rect = instances[iid].rect;
     let screen = instances[iid].screen_size;
-    let pixel = rect.xy - EDGE_PAD + quad_corners[vid % 6u] * (rect.zw + 2.0 * EDGE_PAD);
+    let rotation = instances[iid].rotation;
+    let local_pos = rect.xy - EDGE_PAD + quad_corners[vid % 6u] * (rect.zw + 2.0 * EDGE_PAD);
+
+    // Unrotated pictures skip the maths: cos and sin are approximate in WGSL, even at 0.
+    var screen_pos = local_pos;
+    if (rotation != 0.0) {
+        let pivot = instances[iid].pivot;
+        let d = local_pos - pivot;
+        let c = cos(rotation);
+        let s = sin(rotation);
+        screen_pos = pivot + vec2<f32>(d.x * c - d.y * s, d.x * s + d.y * c);
+    }
 
     var out: Vertex_Output;
-    out.position = vec4<f32>(pixel.x / screen.x * 2.0 - 1.0, 1.0 - pixel.y / screen.y * 2.0, 0.0, 1.0);
-    out.pixel = pixel;
+    out.position = vec4<f32>(screen_pos.x / screen.x * 2.0 - 1.0, 1.0 - screen_pos.y / screen.y * 2.0, 0.0, 1.0);
+    out.local_pos = local_pos;
+    out.screen_pos = screen_pos;
     out.instance = iid;
     return out;
 }
@@ -72,12 +88,12 @@ fn fs_main(in: Vertex_Output) -> @location(0) vec4<f32> {
 
     // Intersection is the smaller coverage (matching quad.wgsl), so an image filling its
     // rounded clip has no double-faded seam along the shared edge.
-    var coverage = box_coverage(in.pixel, inst.rect, inst.radii);
+    var coverage = box_coverage(in.local_pos, inst.rect, inst.radii);
     if (inst.clip_rect.z > 0.0 && inst.clip_rect.w > 0.0) {
-        coverage = min(coverage, box_coverage(in.pixel, inst.clip_rect, vec4<f32>(inst.clip_radius)));
+        coverage = min(coverage, box_coverage(in.screen_pos, inst.clip_rect, vec4<f32>(inst.clip_radius)));
     }
 
-    let at = mix(inst.uv.xy, inst.uv.zw, (in.pixel - inst.rect.xy) / inst.rect.zw);
+    let at = mix(inst.uv.xy, inst.uv.zw, (in.local_pos - inst.rect.xy) / inst.rect.zw);
     let texel = textureSampleLevel(image_texture, image_sampler, clamp_to_uv_rect(at, inst.uv), 0.0);
     return texel * (coverage * inst.opacity);
 }

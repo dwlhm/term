@@ -12,7 +12,9 @@ struct Sprite {
     uv: vec4<f32>,        // x, y, w, h in atlas texels
     color: vec4<f32>,     // premultiplied
     clip_rect: vec4<f32>, // x, y, w, h in physical pixels; w or h <= 0: no clip
-    clip_radius: vec4<f32>, // x only
+    clip_radius: f32,
+    rotation: f32,        // radians, clockwise
+    pivot: vec2<f32>,     // physical pixels, y down
 };
 
 @group(0) @binding(0) var<storage, read> sprites: array<Sprite>;
@@ -22,7 +24,7 @@ struct Sprite {
 
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
-    @location(0) pixel: vec2<f32>,
+    @location(0) screen_pos: vec2<f32>, // after the rotation, in the frame of clip_rect
     @location(1) texel: vec2<f32>,
     @location(2) @interpolate(flat) uv: vec4<f32>,
     @location(3) @interpolate(flat) footprint: vec2<f32>, // atlas texels per screen pixel
@@ -41,19 +43,33 @@ fn vs_main(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
     let s = sprites[iid];
     // One pixel more on each side: a scaled bitmap's edge can cover part of a pixel
     // whose centre lies outside rect.
-    let pixel = s.rect.xy - 1.0 + quad_corners[vid % 6u] * (s.rect.zw + 2.0);
-    let ndc = pixel / globals.screen_size * 2.0 - 1.0;
+    let local_pos = s.rect.xy - 1.0 + quad_corners[vid % 6u] * (s.rect.zw + 2.0);
+
+    // Skipped at 0: subtracting and adding the pivot would round.
+    var screen_pos = local_pos;
+    if (s.rotation != 0.0) {
+        screen_pos = rotate(local_pos, s.pivot, s.rotation);
+    }
+    let ndc = screen_pos / globals.screen_size * 2.0 - 1.0;
 
     var out: VertexOutput;
     out.position = vec4<f32>(ndc.x, -ndc.y, 0.0, 1.0);
-    out.pixel = pixel;
+    out.screen_pos = screen_pos;
     out.footprint = s.uv.zw / s.rect.zw;
-    out.texel = s.uv.xy + (pixel - s.rect.xy) * out.footprint;
+    out.texel = s.uv.xy + (local_pos - s.rect.xy) * out.footprint;
     out.uv = s.uv;
     out.color = s.color;
     out.clip_rect = s.clip_rect;
-    out.clip_radius = s.clip_radius.x;
+    out.clip_radius = s.clip_radius;
     return out;
+}
+
+// p turned around pivot by angle radians: clockwise, as y points down.
+fn rotate(p: vec2<f32>, pivot: vec2<f32>, angle: f32) -> vec2<f32> {
+    let c = cos(angle);
+    let s = sin(angle);
+    let d = p - pivot;
+    return pivot + vec2<f32>(d.x * c - d.y * s, d.x * s + d.y * c);
 }
 
 // Coverage of the rounded clip rectangle: its signed distance through a one-pixel box
@@ -93,11 +109,11 @@ fn sample_atlas(in: VertexOutput) -> vec4<f32> {
 
 @fragment
 fn fs_mono(in: VertexOutput) -> @location(0) vec4<f32> {
-    return in.color * (sample_atlas(in).r * clip_coverage(in.pixel, in.clip_rect, in.clip_radius));
+    return in.color * (sample_atlas(in).r * clip_coverage(in.screen_pos, in.clip_rect, in.clip_radius));
 }
 
 // A colour glyph keeps its own colours; the text colour gives it only its opacity.
 @fragment
 fn fs_color(in: VertexOutput) -> @location(0) vec4<f32> {
-    return sample_atlas(in) * (in.color.a * clip_coverage(in.pixel, in.clip_rect, in.clip_radius));
+    return sample_atlas(in) * (in.color.a * clip_coverage(in.screen_pos, in.clip_rect, in.clip_radius));
 }

@@ -31,12 +31,12 @@ measure :: proc(user: rawptr, text: string, size: f32) -> [2]f32 {
 
 @(private = "file")
 alpha :: proc "contextless" (c: gui.Color, a: f32) -> gui.Color {
-	a := clamp(a, 0, 1)
+	clamped := clamp(a, 0, 1)
 	r := u8((u32(c) >> 24) & 0xFF)
 	g := u8((u32(c) >> 16) & 0xFF)
 	b := u8((u32(c) >> 8) & 0xFF)
 	base := f32(u32(c) & 0xFF) / 255
-	return gui.rgba(r, g, b, u8(clamp(base * a, 0, 1) * 255))
+	return gui.rgba(r, g, b, u8(clamp(base * clamped, 0, 1) * 255))
 }
 
 @(private = "file")
@@ -108,8 +108,8 @@ cmd_color :: proc(ui: ^gui.Ui, kind: gui.Cmd_Kind, color: gui.Color) -> (gui.Cmd
 @(private = "file")
 confirm_props :: proc(h: ^Harness) {
 	h.buttons = {
-		{id = 10, label = "Cancel", kind = .Secondary},
-		{id = 11, label = "Confirm", kind = .Primary},
+		{id = 10, label = "Cancel", keycap = "Esc", kind = .Secondary},
+		{id = 11, label = "Confirm", keycap = "Enter", kind = .Primary},
 	}
 	h.hints = {
 		{label = "Confirm", key = "Enter"},
@@ -180,7 +180,7 @@ dialog_confirm_layout :: proc(t: ^testing.T) {
 		testing.expectf(t, found, "%q is drawn", s)
 	}
 	hl, has_hl := cmd_color(&h.ui, .Rect, alpha(theme.highlight_bg, 1))
-	testing.expect(t, has_hl && hl.rect.w == panel.rect.w - 40, "highlight callout")
+	testing.expect(t, has_hl && hl.rect.w == panel.rect.w - 32, "highlight callout")
 	_, has_primary := cmd_color(&h.ui, .Rect, alpha(theme.btn_primary_bg, 1))
 	testing.expect(t, has_primary, "primary button colour")
 	_, has_keycap := cmd_color(&h.ui, .Rect, alpha(theme.keycap_bg, 1))
@@ -206,10 +206,10 @@ dialog_list_layout_and_scroll :: proc(t: ^testing.T) {
 	_, ok = text_rect(&h.ui, "badge")
 	testing.expect(t, ok, "badge drawn")
 
-	// Only visible rows are built; 260 px viewport with 44+4 pitch = 6 rows.
+	// Only visible rows are built; 208 px viewport with 28 px rows = ~8 rows.
 	visible := 0
 	for c in gui.commands(&h.ui) do if c.kind == .Text && c.text == "row-title" do visible += 1
-	testing.expect(t, visible >= 6 && visible <= 8, "only visible rows built")
+	testing.expect(t, visible >= 7 && visible <= 10, "only visible rows built")
 
 	// Wheel scroll moves the list and still keeps the panel in place.
 	gui.input_scroll(&h.ui, 0, 120)
@@ -362,4 +362,62 @@ dialog_interactive_rows_and_nav_keys :: proc(t: ^testing.T) {
 	testing.expect_value(t, res.nav_delta, -1)
 	res = key(&h, keymap.K_SPACE)
 	testing.expect(t, res.space_pressed, "space reported")
+}
+
+@(test)
+dialog_segmented_row_toggle :: proc(t: ^testing.T) {
+	h: Harness
+	harness_init(t, &h)
+	defer harness_destroy(t, &h)
+	list_props(&h, 1)
+	h.rows[0].title = "vite"
+	h.rows[0].subtitle = "running"
+	h.rows[0].has_toggle = true
+	h.rows[0].toggle_on = false
+	h.rows[0].toggle_on_label = "Keep"
+	h.rows[0].toggle_off_label = "Kill"
+	h.props.rows_interactive = true
+	settle(t, &h)
+
+	keep_r, ok := text_rect(&h.ui, "Keep")
+	testing.expect(t, ok, "Keep segment painted")
+	res := click(&h, center(keep_r))
+	testing.expect(t, res.row_clicked && res.row_toggle_set && res.row_toggle_value, "clicking Keep sets toggle_value=true")
+	testing.expect_value(t, res.row_index, 0)
+}
+
+@(test)
+dialog_steals_focus_from_background_widget_even_on_reopen :: proc(t: ^testing.T) {
+	h: Harness
+	harness_init(t, &h)
+	defer harness_destroy(t, &h)
+	confirm_props(&h)
+
+	run_with_bg :: proc(h: ^Harness, show_dialog: bool, focus_bg: bool) -> (bg_esc: bool, res: w.Dialog_Result) {
+		gui.frame_begin(&h.ui, WIN.x, WIN.y, 0)
+		gui.node_open(&h.ui, "root", {width = gui.px(WIN.x), height = gui.px(WIN.y)}, {})
+		bg := gui.node_open(&h.ui, "bg_input", {width = gui.px(100), height = gui.px(30)}, {flags = {.Focusable}})
+		if focus_bg do gui.focus_set(&h.ui, bg)
+		bg_esc = gui.key_pressed(&h.ui, bg, keymap.K_ESCAPE)
+		gui.node_close(&h.ui)
+		if show_dialog do res = w.dialog(&h.ui, h.props, key = 1)
+		gui.node_close(&h.ui)
+		gui.frame_end(&h.ui)
+		return
+	}
+
+	// Run two open/close cycles while a background node holds focus before each open.
+	for _ in 0 ..< 2 {
+		// Background widget takes focus when dialog is closed.
+		_, _ = run_with_bg(&h, false, true)
+		// Dialog opens over the background widget: must take focus.
+		_, _ = run_with_bg(&h, true, false)
+
+		gui.input_key(&h.ui, keymap.K_ESCAPE, true, {})
+		gui.input_key(&h.ui, keymap.K_ESCAPE, false, {})
+		bg_esc, res := run_with_bg(&h, true, false)
+
+		testing.expect(t, !bg_esc, "background widget must not receive Esc while dialog is open")
+		testing.expect(t, res.esc_pressed, "dialog must receive Esc even on reopen")
+	}
 }
