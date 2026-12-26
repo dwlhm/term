@@ -50,6 +50,7 @@ init_wgpu_driver :: proc() -> bool {
 	contract.create_texture_view      = _wgpu_create_texture_view
 	contract.destroy_texture_view     = _wgpu_destroy_texture_view
 	contract.write_texture            = _wgpu_write_texture
+	contract.write_texture_region     = _wgpu_write_texture_region
 
 	// Shaders
 	contract.shader_language          = .WGSL
@@ -776,6 +777,35 @@ _wgpu_write_texture :: proc(queue: contract.Gpu_Queue, texture: contract.Gpu_Tex
 	write_size := wgpu.Extent3D{
 		width              = w,
 		height             = h,
+		depthOrArrayLayers = 1,
+	}
+	wgpu.QueueWriteTexture(q, &dst, raw_data(data), uint(len(data)), &data_layout, &write_size)
+}
+
+_wgpu_write_texture_region :: proc(
+	queue: contract.Gpu_Queue,
+	texture: contract.Gpu_Texture,
+	x, y, width, height, bytes_per_row: u32,
+	data: []u8,
+) {
+	q := wgpu.Queue(rawptr(queue))
+	tex := wgpu.Texture(rawptr(texture))
+	if q == nil || tex == nil || len(data) == 0 || width == 0 || height == 0 || bytes_per_row == 0 do return
+
+	dst := wgpu.TexelCopyTextureInfo{
+		texture  = tex,
+		mipLevel = 0,
+		origin   = { x = x, y = y, z = 0 },
+		aspect   = .All,
+	}
+	data_layout := wgpu.TexelCopyBufferLayout{
+		offset       = 0,
+		bytesPerRow  = bytes_per_row,
+		rowsPerImage = height,
+	}
+	write_size := wgpu.Extent3D{
+		width              = width,
+		height             = height,
 		depthOrArrayLayers = 1,
 	}
 	wgpu.QueueWriteTexture(q, &dst, raw_data(data), uint(len(data)), &data_layout, &write_size)

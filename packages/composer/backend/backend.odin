@@ -253,6 +253,7 @@ destroy_texture:          proc(texture: Gpu_Texture)
 create_texture_view:      proc(texture: Gpu_Texture) -> Gpu_TextureView
 destroy_texture_view:     proc(view: Gpu_TextureView)
 write_texture:            proc(queue: Gpu_Queue, texture: Gpu_Texture, data: []u8, width, height: u32)
+write_texture_region:     proc(queue: Gpu_Queue, texture: Gpu_Texture, x, y, width, height, bytes_per_row: u32, data: []u8)
 
 // Shaders
 shader_language:          Gpu_Shader_Language

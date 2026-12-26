@@ -37,12 +37,16 @@ _is_allowed_import :: proc(dir, path, repo_root: string) -> bool {
 
 	composer_root, _ := filepath.clean(fmt.tprintf("%s/packages/composer", repo_root), context.temp_allocator)
 	ui_root, _ := filepath.clean(fmt.tprintf("%s/packages/ui", repo_root), context.temp_allocator)
+	text_core_root, _ := filepath.clean(fmt.tprintf("%s/packages/text/core", repo_root), context.temp_allocator)
 	atlas_path, _ := filepath.clean(fmt.tprintf("%s/src/core/render/atlas", repo_root), context.temp_allocator)
 
 	if resolved == composer_root || strings.has_prefix(resolved, fmt.tprintf("%s/", composer_root)) {
 		return true
 	}
 	if resolved == ui_root || strings.has_prefix(resolved, fmt.tprintf("%s/", ui_root)) {
+		return true
+	}
+	if resolved == text_core_root || strings.has_prefix(resolved, fmt.tprintf("%s/", text_core_root)) {
 		return true
 	}
 	return resolved == atlas_path
@@ -93,6 +97,11 @@ test_composer_package_import_boundaries :: proc(t: ^testing.T) {
 		"/backend",
 		WGPU_BACKEND_DIR,
 		"/cmd",
+		"/cmd/prim",
+		"/cmd/quad",
+		"/cmd/shadow",
+		"/cmd/image",
+		"/cmd/sprite",
 		"/cmd/batch",
 		"/cmd/sdf",
 		"/cmd/surface",

@@ -515,6 +515,10 @@ check-text-core-emoji-subset:
 
 test-composer:
 	$(ODIN) test packages/composer/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+	$(ODIN) test packages/composer/cmd/quad $(CHECK_FLAGS) $(TEST_FLAGS)
+	$(ODIN) test packages/composer/cmd/shadow $(CHECK_FLAGS) $(TEST_FLAGS)
+	$(ODIN) test packages/composer/cmd/image $(CHECK_FLAGS) $(TEST_FLAGS)
+	$(ODIN) test packages/composer/cmd/sprite $(CHECK_FLAGS) $(TEST_FLAGS)
 
 test-gpu: harness-render-terminal
 	./$(OUT_DIR)/harness_render_terminal --test
@@ -705,6 +709,11 @@ check: $(LUA_LIB)
 	$(ODIN) check packages/composer/backend $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/backend/wgpu $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/cmd $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/composer/cmd/prim $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/composer/cmd/quad $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/composer/cmd/shadow $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/composer/cmd/image $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/composer/cmd/sprite $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/cmd/surface $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/cmd/batch $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/cmd/sdf $(CHECK_FLAGS) -no-entry-point

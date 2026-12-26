@@ -17,6 +17,11 @@ import ui "../../ui"
 import comp "../../ui/components"
 import dl "../../ui/draw_list"
 import chrome_render "../cmd"
+import g2_image "../cmd/image"
+import prim "../cmd/prim"
+import g2_quad "../cmd/quad"
+import g2_shadow "../cmd/shadow"
+import g2_sprite "../cmd/sprite"
 
 SCREEN_W :: 2940
 SCREEN_H :: 1846
@@ -114,6 +119,7 @@ bind_null_backend :: proc() {
 	contract.create_texture_view = proc(texture: contract.Gpu_Texture) -> contract.Gpu_TextureView {return contract.Gpu_TextureView(HANDLE)}
 	contract.destroy_texture_view = proc(view: contract.Gpu_TextureView) {}
 	contract.write_texture = proc(queue: contract.Gpu_Queue, texture: contract.Gpu_Texture, data: []u8, width, height: u32) {}
+	contract.write_texture_region = proc(queue: contract.Gpu_Queue, texture: contract.Gpu_Texture, x, y, width, height, bytes_per_row: u32, data: []u8) {}
 	contract.create_shader_module = proc(device: contract.Gpu_Device, source: string) -> contract.Gpu_ShaderModule {return contract.Gpu_ShaderModule(HANDLE)}
 	contract.destroy_shader_module = proc(module: contract.Gpu_ShaderModule) {}
 	contract.create_render_pipeline = proc(device: contract.Gpu_Device, vertex_shader: contract.Gpu_ShaderModule, vertex_entry: string, fragment_shader: contract.Gpu_ShaderModule, fragment_entry: string, vertex_layouts: []contract.Gpu_Vertex_Layout, format: contract.Gpu_Format, blend: contract.Gpu_Blend_Mode, topology: contract.Gpu_Primitive_Topology) -> contract.Gpu_RenderPipeline {return contract.Gpu_RenderPipeline(HANDLE)}
@@ -198,5 +204,130 @@ main :: proc() {
 		dl.ui_draw_list_destroy(&f.list)
 		free(f)
 	}
+	allocs += bench_g2_card_grid(samples)
 	if allocs != 0 do fail("FAIL: a steady chrome frame must not allocate")
+}
+
+// bench_g2_card_grid measures the G2 typed pipelines on a 32-card Overview grid
+// (32 shadows + 32 quads + 32 rounded images + 64 text lines) with 0 steady allocs.
+G2_FONT_DIR  :: #directory + "/../../text/core/tests/fonts"
+G2_FONT_SANS :: G2_FONT_DIR + "/NotoSans-Regular.ttf"
+
+bench_g2_card_grid :: proc(samples: []f64) -> i64 {
+	CARDS :: 32
+	COLS :: 4
+	CARD_W :: f32(680)
+	CARD_H :: f32(210)
+	GAP :: f32(24)
+
+	quad_p := new(g2_quad.Quad_Pipeline)
+	shadow_p := new(g2_shadow.Shadow_Pipeline)
+	image_p := new(g2_image.Image_Pipeline)
+	shaper := new(g2_sprite.Text_Shaper)
+	sprite_p := new(g2_sprite.Sprite_Pipeline)
+	defer {
+		g2_sprite.sprite_destroy(sprite_p)
+		g2_sprite.text_shaper_destroy(shaper)
+		g2_image.image_pipeline_destroy(image_p)
+		g2_shadow.shadow_pipeline_destroy(shadow_p)
+		g2_quad.quad_pipeline_destroy(quad_p)
+		free(sprite_p)
+		free(shaper)
+		free(image_p)
+		free(shadow_p)
+		free(quad_p)
+	}
+
+	if !g2_quad.quad_pipeline_init(quad_p, contract.Gpu_Device(HANDLE), contract.Gpu_Queue(HANDLE), .BGRA8_Unorm) do fail("g2 quad init failed")
+	if !g2_shadow.shadow_pipeline_init(shadow_p, contract.Gpu_Device(HANDLE), contract.Gpu_Queue(HANDLE), .BGRA8_Unorm) do fail("g2 shadow init failed")
+	if !g2_image.image_pipeline_init(image_p, contract.Gpu_Device(HANDLE), contract.Gpu_Queue(HANDLE), .BGRA8_Unorm) do fail("g2 image init failed")
+	fonts := g2_sprite.Font_Set{weights = #partial {.Regular = {path = G2_FONT_SANS}}}
+	if g2_sprite.text_shaper_init(shaper, fonts) != .None do fail("g2 shaper init failed")
+	if g2_sprite.sprite_init(sprite_p, shaper, contract.Gpu_Device(HANDLE), contract.Gpu_Queue(HANDLE), .BGRA8_Unorm) != .None do fail("g2 sprite init failed")
+
+	screen := [2]f32{SCREEN_W, SCREEN_H}
+	pass := contract.Gpu_RenderPassEncoder(HANDLE)
+	view := contract.Gpu_TextureView(HANDLE)
+	title_style := g2_sprite.Text_Style{weight = .Regular, size_px = 14, density = SCALE}
+	sub_style := g2_sprite.Text_Style{weight = .Regular, size_px = 12, density = SCALE}
+
+	run_frame :: proc(
+		quad_p: ^g2_quad.Quad_Pipeline,
+		shadow_p: ^g2_shadow.Shadow_Pipeline,
+		image_p: ^g2_image.Image_Pipeline,
+		sprite_p: ^g2_sprite.Sprite_Pipeline,
+		screen: [2]f32,
+		pass: contract.Gpu_RenderPassEncoder,
+		view: contract.Gpu_TextureView,
+		title_style, sub_style: g2_sprite.Text_Style,
+	) -> (shapes, glyphs: int) {
+		g2_shadow.shadow_pipeline_reset(shadow_p)
+		g2_quad.quad_reset(quad_p)
+		g2_image.image_begin(image_p, screen)
+		if g2_sprite.sprite_begin(sprite_p, screen.x, screen.y) != .None do fail("g2 sprite_begin failed")
+
+		total_range: g2_sprite.Sprite_Range
+		for i in 0 ..< CARDS {
+			col := f32(i % COLS)
+			row := f32(i / COLS)
+			x := 40 + col * (CARD_W + GAP)
+			y := 40 + row * (CARD_H + GAP)
+			box := [4]f32{x, y, CARD_W, CARD_H}
+			clip := prim.Clip{rect = box, radius = 12}
+
+			if g2_shadow.shadow_push(shadow_p, {box = box, radius = 12, offset = {0, 8}, blur = 24, color = {0, 0, 0, 0.35}}, screen) != .None do fail("g2 shadow_push failed")
+			if g2_quad.quad_push(quad_p, {rect = box, radii = {12, 12, 12, 12}, fill = {0.11, 0.11, 0.16, 0.94}, clip = prim.CLIP_NONE, screen_size = screen}) != .None do fail("g2 quad_push failed")
+			if g2_image.image_push(image_p, {key = u64(i + 1), version = 1, view = view}, {rect = {x + 8, y + 48, CARD_W - 16, CARD_H - 56}, uv = g2_image.UV_FULL, radii = {8, 8, 8, 8}, clip = clip, opacity = 1}) != .None do fail("g2 image_push failed")
+			r1, e1 := g2_sprite.sprite_push_text(sprite_p, "session title 14 chars", title_style, {x + 16, y + 26}, {0.8, 0.84, 0.96, 1}, clip)
+			if e1 != .None do fail("g2 sprite_push_text title failed")
+			r2, e2 := g2_sprite.sprite_push_text(sprite_p, "~/project/term", sub_style, {x + 360, y + 26}, {0.5, 0.54, 0.65, 1}, clip)
+			if e2 != .None do fail("g2 sprite_push_text sub failed")
+			total_range.count[.Mono] += r1.count[.Mono] + r2.count[.Mono]
+		}
+
+		g2_shadow.shadow_flush(shadow_p)
+		g2_quad.quad_flush(quad_p)
+		g2_image.image_flush(image_p)
+		g2_sprite.sprite_flush(sprite_p)
+
+		g2_shadow.shadow_draw(shadow_p, pass, 0, CARDS)
+		if !g2_quad.quad_draw(quad_p, pass, 0, CARDS) do fail("g2 quad_draw failed")
+		if !g2_image.image_draw(image_p, pass, 0, CARDS) do fail("g2 image_draw failed")
+		g2_sprite.sprite_draw(sprite_p, pass, total_range)
+		return CARDS * 3, int(total_range.count[.Mono])
+	}
+
+	shapes, glyphs: int
+	for _ in 0 ..< WARMUP {
+		shapes, glyphs = run_frame(quad_p, shadow_p, image_p, sprite_p, screen, pass, view, title_style, sub_style)
+	}
+	for &s in samples {
+		start := time.tick_now()
+		shapes, glyphs = run_frame(quad_p, shadow_p, image_p, sprite_p, screen, pass, view, title_style, sub_style)
+		s = time.duration_microseconds(time.tick_since(start))
+	}
+
+	track: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&track, context.allocator)
+	defer mem.tracking_allocator_destroy(&track)
+	{
+		context.allocator = mem.tracking_allocator(&track)
+		context.temp_allocator = mem.tracking_allocator(&track)
+		draw_calls = 0
+		shapes, glyphs = run_frame(quad_p, shadow_p, image_p, sprite_p, screen, pass, view, title_style, sub_style)
+	}
+
+	slice.sort(samples)
+	fmt.printfln(
+		"%-18s %5d %7d %7d %5d %10.2f %10.2f %7d",
+		"g2 card grid (32)",
+		CARDS * 5,
+		shapes,
+		glyphs,
+		draw_calls,
+		samples[SAMPLES / 2],
+		samples[SAMPLES * 99 / 100],
+		track.total_allocation_count,
+	)
+	return track.total_allocation_count
 }
