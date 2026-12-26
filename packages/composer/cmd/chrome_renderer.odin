@@ -1,11 +1,11 @@
-package chrome_gpu
+package cmd
 
 // Draws the window's chrome from a Ui_Draw_List, in list order: shapes and pictures through
 // `sdf/`, text through `batch/`. `surface/` remembers whether anything has to be drawn at all.
 //
 // Consumes declarative Ui_Draw_List from `packages/ui/draw_list` with ZERO reverse coupling.
 
-import contract "../../../src/core/render/contract"
+import contract "../backend"
 import atlas "../../../src/core/render/atlas"
 import "../../ui/draw_list"
 import "surface"

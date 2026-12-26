@@ -34,23 +34,8 @@ TESTS_DIR :: "tests"
 @(private = "file")
 ALLOWED_IMPORTS := [?]Allowed_Import{
 	{"packages/composer/bench/main.odin", "src/core/render/atlas"},
-	{"packages/composer/bench/main.odin", "src/core/render/contract"},
-	{"packages/composer/blit/blit.odin", "src/core/render/contract"},
-	{"packages/composer/chrome_gpu/batch/batch.odin", "src/core/render/contract"},
-	{"packages/composer/chrome_gpu/chrome_renderer.odin", "src/core/render/atlas"},
-	{"packages/composer/chrome_gpu/chrome_renderer.odin", "src/core/render/contract"},
-	{"packages/composer/chrome_gpu/chrome_renderer_encode.odin", "src/core/render/atlas"},
-	{"packages/composer/chrome_gpu/chrome_renderer_encode.odin", "src/core/render/contract"},
-	{"packages/composer/chrome_gpu/sdf/sdf.odin", "src/core/render/contract"},
-	{"packages/composer/chrome_gpu/surface/surface.odin", "src/core/render/contract"},
-	{"packages/composer/frame/frame.odin", "src/core/render/contract"},
-	{"packages/composer/layer/layer_pool.odin", "src/core/render/contract"},
-	{"packages/composer/layer/layer_resources.odin", "src/core/render/contract"},
-	{"packages/composer/pipeline/pipeline.odin", "src/core/render/contract"},
-	{"packages/composer/tests/app_pool_test.odin", "src/core/render/contract"},
-	{"packages/composer/tests/composer_test.odin", "src/core/render/contract"},
-	{"packages/composer/tests/frame_test.odin", "src/core/render/contract"},
-	{"packages/composer/types.odin", "src/core/render/contract"},
+	{"packages/composer/cmd/chrome_renderer.odin", "src/core/render/atlas"},
+	{"packages/composer/cmd/chrome_renderer_encode.odin", "src/core/render/atlas"},
 	{"packages/state_sync/tests/input_test.odin", "src/features/session_core/tests"},
 	{"packages/state_sync/tests/sync_attach_test.odin", "src/features/session"},
 	{"packages/state_sync/tests/sync_attach_test.odin", "src/features/session_core/tests"},
@@ -66,6 +51,21 @@ _extract_import_path :: proc(line: string) -> (string, bool) {
 	close := strings.index_byte(rest, '"')
 	if close <= 0 do return "", false
 	return rest[:close], true
+}
+
+// _next_load_path finds the first path a #load, #load_hash or #load_directory names in
+// text; rest is what follows it.
+@(private = "file")
+_next_load_path :: proc(text: string) -> (path, rest: string, ok: bool) {
+	start := strings.index(text, "#load")
+	if start < 0 do return
+	tail := text[start:]
+	open := strings.index_byte(tail, '"')
+	if open < 0 do return
+	tail = tail[open + 1:]
+	close := strings.index_byte(tail, '"')
+	if close < 0 do return
+	return tail[:close], tail[close + 1:], true
 }
 
 @(private = "file")
@@ -106,18 +106,37 @@ _check_file :: proc(
 	line_no := 0
 	for line in strings.split_lines_iterator(&text) {
 		line_no += 1
-		raw, ok := _extract_import_path(line)
-		if !ok || strings.contains_rune(raw, ':') do continue
-		resolved, _ := filepath.clean(fmt.tprintf("%s/%s", file_dir, raw), context.temp_allocator)
-		target := _rel_from_root(repo_root, resolved)
-		if !_matches_prefix(target, rule.forbidden_prefix) do continue
-		idx := _find_allowed(rel_file, target)
-		if idx >= 0 {
-			seen[idx] = true
-			continue
+		if raw, ok := _extract_import_path(line); ok && !strings.contains_rune(raw, ':') {
+			_check_path(t, repo_root, rel_file, file_dir, "import", raw, line_no, rule, seen)
 		}
-		testing.expectf(t, false, "%s:%d: forbidden import %q -> %s (%s)", rel_file, line_no, raw, target, rule.label)
+		rest := line
+		for {
+			raw, tail, ok := _next_load_path(rest)
+			if !ok do break
+			rest = tail
+			_check_path(t, repo_root, rel_file, file_dir, "#load", raw, line_no, rule, seen)
+		}
 	}
+}
+
+// _check_path: raw is a path as the file in file_dir writes it; kind names the statement.
+@(private = "file")
+_check_path :: proc(
+	t: ^testing.T,
+	repo_root, rel_file, file_dir, kind, raw: string,
+	line_no: int,
+	rule: Layer_Rule,
+	seen: []bool,
+) {
+	resolved, _ := filepath.clean(fmt.tprintf("%s/%s", file_dir, raw), context.temp_allocator)
+	target := _rel_from_root(repo_root, resolved)
+	if !_matches_prefix(target, rule.forbidden_prefix) do return
+	idx := _find_allowed(rel_file, target)
+	if idx >= 0 {
+		seen[idx] = true
+		return
+	}
+	testing.expectf(t, false, "%s:%d: forbidden %s %q -> %s (%s)", rel_file, line_no, kind, raw, target, rule.label)
 }
 
 @(private = "file")
@@ -176,7 +195,6 @@ HEADLESS_FORBIDDEN_DIRS := [?]string{
 	"src/core/render",
 	"src/platform/clipboard",
 	"src/platform/font",
-	"src/platform/gpu",
 	"src/platform/window",
 	"packages/composer",
 	"packages/gui",

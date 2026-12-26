@@ -1,14 +1,14 @@
 package main
 
-// Pixel check of packages/composer/chrome_gpu on the real GPU: commands land in list
+// Pixel check of packages/composer/cmd on the real GPU: commands land in list
 // order whatever their kind, and nothing is drawn outside a command's clip_rect.
 
 import "core:fmt"
 import "vendor:wgpu"
 
-import chrome_gpu "../../../packages/composer/chrome_gpu"
+import chrome_render "../../../packages/composer/cmd"
 import draw_list "../../../packages/ui/draw_list"
-import contract "../../core/render/contract"
+import contract "../../../packages/composer/backend"
 
 CHROME_TEST_W :: 256 // a 1024-byte row: a multiple of 256, as buffer copies need
 CHROME_TEST_H :: 128
@@ -127,13 +127,13 @@ _CHROME_PROBES := [?]_Chrome_Probe{
 }
 
 _run_chrome_pixels :: proc(h: ^Harness_State) -> bool {
-	rend := new(chrome_gpu.Chrome_Renderer)
+	rend := new(chrome_render.Chrome_Renderer)
 	defer free(rend)
-	if !chrome_gpu.chrome_renderer_init(rend, h.device, h.queue, CHROME_TEST_W, CHROME_TEST_H, h.format) {
+	if !chrome_render.chrome_renderer_init(rend, h.device, h.queue, CHROME_TEST_W, CHROME_TEST_H, h.format) {
 		fmt.println("[FAIL] Chrome: renderer init failed")
 		return false
 	}
-	defer chrome_gpu.chrome_renderer_destroy(rend)
+	defer chrome_render.chrome_renderer_destroy(rend)
 
 	pics: _Chrome_Pictures
 	defer _chrome_pictures_destroy(&pics)
@@ -141,7 +141,7 @@ _run_chrome_pixels :: proc(h: ^Harness_State) -> bool {
 		fmt.println("[FAIL] Chrome: test pictures failed")
 		return false
 	}
-	chrome_gpu.chrome_renderer_set_images(rend, {ctx = &pics, view = _chrome_picture_view})
+	chrome_render.chrome_renderer_set_images(rend, {ctx = &pics, view = _chrome_picture_view})
 
 	dl: draw_list.Ui_Draw_List
 	draw_list.ui_draw_list_init(&dl)
@@ -161,7 +161,7 @@ _run_chrome_pixels :: proc(h: ^Harness_State) -> bool {
 
 	enc := contract.create_command_encoder(h.device)
 	if rawptr(enc) == nil do return false
-	if !chrome_gpu.chrome_renderer_encode(rend, enc, &dl, view) {
+	if !chrome_render.chrome_renderer_encode(rend, enc, &dl, view) {
 		contract.release_command_encoder(enc)
 		fmt.println("[FAIL] Chrome: encode failed")
 		return false

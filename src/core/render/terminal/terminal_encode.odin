@@ -3,7 +3,7 @@ package render_terminal
 // Instanced Cell Batch Encoding & Render Pass Submission.
 
 import "core:time"
-import contract "../contract"
+import contract "../../../../packages/composer/backend"
 import "instance"
 import kitty "kitty"
 import core_terminal "../../../../packages/vt"
@@ -168,7 +168,7 @@ terminal_renderer_encode :: proc(
 	contract.write_buffer(r.queue, r.inst_rend.uniform_buffer, 0, &u_data, size_of([4]f32))
 	contract.write_buffer(r.queue, r.emoji_rend.uniform_buffer, 0, &u_data, size_of([4]f32))
 
-	pane_bg := contract.Instance_Record{
+	pane_bg := instance.Instance_Record{
 		pos_size = pane_rect,
 		uv_rect  = {pane_rect[2], pane_rect[3], border_radius, 1.0 if border_radius > 0.0 else 0.0},
 		fg_color = {0, 0, 0, 0},

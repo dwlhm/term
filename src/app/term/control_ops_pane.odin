@@ -15,7 +15,7 @@ import mux_feat "../../features/multiplexer"
 import tabs_feat "../../features/tabs"
 import damage "../../../packages/vt/damage"
 import chrome_splits "../../../packages/ui/splits"
-import chrome_render "../../../packages/composer/chrome_gpu"
+import chrome_render "../../../packages/composer/cmd"
 import hl "../../../packages/headless"
 
 @(private = "file")

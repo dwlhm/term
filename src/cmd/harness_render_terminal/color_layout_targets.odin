@@ -7,7 +7,7 @@ package main
 
 import "vendor:wgpu"
 
-import contract "../../core/render/contract"
+import contract "../../../packages/composer/backend"
 import terminal_instance "../../core/render/terminal/instance"
 
 COLOR_TEST_COLS :: u32(32)

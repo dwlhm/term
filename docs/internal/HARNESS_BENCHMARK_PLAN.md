@@ -53,7 +53,7 @@ Consequences:
 
 | Target | Hardware | Gates CI | Contents |
 |---|---|---|---|
-| `make test` | CPU only | Yes | `packages/ui/*` tests; `packages/composer` tests incl. `frame/tests` (mock vtable + virtual clock); scheduler, transition, render contract tests |
+| `make test` | CPU only | Yes | `packages/ui/*` tests; `packages/composer` tests incl. `frame/tests` (mock vtable + virtual clock); scheduler, transition, damage rect tests |
 | `make test-gpu` | GPU required | Yes, on GPU runners | BGRA8 readback: truth fuzzer, Neg-1..6, ink-overhang audit |
 | `make bench` | Reference machine | No (report + tri-state verdict) | Statistical metrics (§5) |
 
@@ -149,7 +149,7 @@ Locking procedure for PROVISIONAL thresholds: one calibration run (5 runs) on th
 xoshiro256** seeded through SplitMix64, implemented in-repo. No runtime or OS RNG. `--replay-seed=<S> --replay-mutation=<M>` reproduces a failure identically across OS and compiler versions.
 
 ### 6.2 Truth mode
-Partial render vs full render of the same state, same device, same process. No golden images and no cross-machine comparison. Nearest sampling, no MSAA, integer pixel coordinates. Comparator is byte-exact on BGRA8. Damage comes from the production damage journal (`contract.Damage_Rect`). Real font atlas.
+Partial render vs full render of the same state, same device, same process. No golden images and no cross-machine comparison. Nearest sampling, no MSAA, integer pixel coordinates. Comparator is byte-exact on BGRA8. Damage comes from the production damage journal (`damage.Damage_Rect`). Real font atlas.
 
 ### 6.3 Fuzzer
 - Corpus: 20 seeds × 500 edits. Gate: 0 mismatching pixels.
@@ -206,7 +206,7 @@ Logical capacity hash fields: per slot `id, slot_index, kind, width, height, in_
 - `harness_render_chrome` (and legacy chrome previews) were removed when UI widgets moved to `packages/ui` and `packages/ui/components` (verified via `make test-ui` and `src/app/term/ui_boundary_test.odin`).
 
 ### 8.3 `harness_render_terminal`
-- No VT parser, no PTY: `Synthetic_Cell` 2D grid + `contract.Damage_Rect`.
+- No VT parser, no PTY: `Synthetic_Cell` 2D grid + `damage.Damage_Rect`.
 - Grids: 80×24, 120×40, 160×50, 500×200.
 - Truth fuzzer (§6.3), Neg-1..6 (§6.4), ink-overhang audit (§6.5), 5000-glyph atlas pressure.
 - Dirty sweep 0.1%, 1%, 5%, 25%, 100%; strategy selector checked deterministically at 2.9% / 3.0% / 64.9% / 65.0%.

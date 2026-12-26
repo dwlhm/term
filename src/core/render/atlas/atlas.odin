@@ -18,7 +18,7 @@ package atlas
 
 import "base:runtime"
 import "core:mem"
-import contract "../contract"
+import contract "../../../../packages/composer/backend"
 
 // ============================================================================
 // Atlas Geometry Constants

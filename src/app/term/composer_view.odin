@@ -3,7 +3,7 @@ package term
 // Multi-Layer WGPU Composition Presentation Pass
 // Part of Tier 3 Application Shell (src/app/term/*).
 
-import contract "../../core/render/contract"
+import contract "../../../packages/composer/backend"
 import snapshot "../../core/render/snapshot"
 import composer "../../../packages/composer"
 import pipeline "../../../packages/composer/pipeline"

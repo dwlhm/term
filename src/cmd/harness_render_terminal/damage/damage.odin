@@ -1,11 +1,6 @@
-package contract
+package damage
 
-// Hardware Surface Damage & Scissor Region Math.
-// Part of core_render: Tier 1 Autonomous Core Primitives.
-//
-// Invariant: ZERO Horizontal Dependencies.
-// This package depends ONLY on `base:runtime`. It never imports sibling cores
-// or feature slices.
+// Surface damage & scissor region math of harness_render_terminal.
 
 
 Damage_Rect :: struct {

@@ -2,7 +2,8 @@ package terminal_kitty
 
 import "base:runtime"
 import "core:time"
-import contract "../../contract"
+import contract "../../../../../packages/composer/backend"
+import "../instance"
 import core_terminal "../../../../../packages/vt"
 import ext "../../../../../packages/vt/extension"
 
@@ -16,7 +17,7 @@ Kitty_Renderer :: struct {
 	uniform_buffer:  contract.Gpu_Buffer,
 	buffer_capacity: int,
 	draw_batches:    [dynamic]Kitty_Draw_Batch,
-	instance_data:   [dynamic]contract.Instance_Record,
+	instance_data:   [dynamic]instance.Instance_Record,
 	available:       bool,
 	allocator:       runtime.Allocator,
 }
@@ -42,10 +43,10 @@ kitty_renderer_init :: proc(
 
 	initial_cap := 4096
 	r.buffer_capacity = initial_cap
-	buffer_size := u64(initial_cap * size_of(contract.Instance_Record))
+	buffer_size := u64(initial_cap * size_of(instance.Instance_Record))
 	r.instance_buffer = contract.create_buffer(device, buffer_size, .Vertex | .Copy_Dst, false)
 	r.draw_batches = make([dynamic]Kitty_Draw_Batch, 0, 64, allocator)
-	r.instance_data = make([dynamic]contract.Instance_Record, 0, initial_cap, allocator)
+	r.instance_data = make([dynamic]instance.Instance_Record, 0, initial_cap, allocator)
 	r.available = rawptr(r.instance_buffer) != nil
 	return r.available
 }
@@ -62,7 +63,7 @@ _kitty_ensure_instance_capacity :: proc(r: ^Kitty_Renderer, needed: int) {
 	if needed <= r.buffer_capacity do return
 	new_cap := max(needed, r.buffer_capacity * 2)
 	if rawptr(r.instance_buffer) != nil do contract.destroy_buffer(r.instance_buffer)
-	buf_size := u64(new_cap * size_of(contract.Instance_Record))
+	buf_size := u64(new_cap * size_of(instance.Instance_Record))
 	r.instance_buffer = contract.create_buffer(r.device, buf_size, .Vertex | .Copy_Dst, false)
 	r.buffer_capacity = new_cap
 }
@@ -252,7 +253,7 @@ kitty_renderer_prepare :: proc(
 
 	if len(r.instance_data) > 0 {
 		_kitty_ensure_instance_capacity(r, len(r.instance_data))
-		bytes := u64(len(r.instance_data) * size_of(contract.Instance_Record))
+		bytes := u64(len(r.instance_data) * size_of(instance.Instance_Record))
 		contract.write_buffer(r.queue, r.instance_buffer, 0, raw_data(r.instance_data), bytes)
 	}
 }
@@ -269,7 +270,7 @@ kitty_renderer_draw :: proc(
 	for batch in r.draw_batches {
 		if batch.gpu_group == nil || batch.instance_count <= 0 do continue
 		contract.render_set_bind_group(pass, 0, contract.Gpu_BindGroup(batch.gpu_group))
-		offset := u64(batch.start_instance * size_of(contract.Instance_Record))
+		offset := u64(batch.start_instance * size_of(instance.Instance_Record))
 		contract.render_set_vertex_buffer(pass, 0, r.instance_buffer, offset)
 		contract.render_draw(pass, 6, u32(batch.instance_count))
 	}

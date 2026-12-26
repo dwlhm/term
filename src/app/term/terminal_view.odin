@@ -6,7 +6,7 @@ package term
 // Delegates rendering entirely to the engine Terminal_Renderer in core_render
 // without compiling shaders or encoding low-level GPU passes in the application layer.
 
-import contract "../../core/render/contract"
+import contract "../../../packages/composer/backend"
 import terminal_render "../../core/render/terminal"
 import core_terminal "../../../packages/vt"
 import sess_feat "../../features/session"

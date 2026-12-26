@@ -5,7 +5,7 @@ package term
 // running in the background), attach = show a background session again.
 
 import "core:fmt"
-import chrome_render "../../../packages/composer/chrome_gpu"
+import chrome_render "../../../packages/composer/cmd"
 import chrome_splits "../../../packages/ui/splits"
 import damage "../../../packages/vt/damage"
 import mux_feat "../../features/multiplexer"

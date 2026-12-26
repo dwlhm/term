@@ -2,7 +2,7 @@ package term
 
 import "core:testing"
 
-import contract "../../core/render/contract"
+import contract "../../../packages/composer/backend"
 import layer "../../../packages/composer/layer"
 import scheduler "../../../packages/composer/scheduler"
 import chrome_splits "../../../packages/ui/splits"

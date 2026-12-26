@@ -12,11 +12,11 @@ import "core:os"
 import "core:slice"
 import "core:time"
 import atlas "../../../src/core/render/atlas"
-import contract "../../../src/core/render/contract"
+import contract "../backend"
 import ui "../../ui"
 import comp "../../ui/components"
 import dl "../../ui/draw_list"
-import chrome_gpu "../chrome_gpu"
+import chrome_render "../cmd"
 
 SCREEN_W :: 2940
 SCREEN_H :: 1846
@@ -32,7 +32,7 @@ LIST_ROW_H :: f32(SCREEN_H) / LIST_ROWS
 Frame :: struct {
 	scene: ui.Ui_Scene,
 	list:  dl.Ui_Draw_List,
-	rend:  chrome_gpu.Chrome_Renderer,
+	rend:  chrome_render.Chrome_Renderer,
 }
 
 Scenario :: struct {
@@ -95,8 +95,8 @@ frame :: proc(f: ^Frame, build: proc(f: ^Frame), target: contract.Gpu_TextureVie
 	ui.ui_scene_reset(&f.scene, SCREEN_W, SCREEN_H)
 	dl.ui_draw_list_clear(&f.list)
 	build(f)
-	_ = chrome_gpu.chrome_renderer_needs_redraw(&f.rend, &f.list)
-	return chrome_gpu.chrome_renderer_encode(&f.rend, HANDLE_ENCODER, &f.list, target)
+	_ = chrome_render.chrome_renderer_needs_redraw(&f.rend, &f.list)
+	return chrome_render.chrome_renderer_encode(&f.rend, HANDLE_ENCODER, &f.list, target)
 }
 
 // Any non-nil handle: the procs below never look at one.
@@ -154,10 +154,10 @@ main :: proc() {
 	for sc in SCENARIOS {
 		f := new(Frame)
 		dl.ui_draw_list_init(&f.list)
-		if !chrome_gpu.chrome_renderer_init(&f.rend, contract.Gpu_Device(HANDLE), contract.Gpu_Queue(HANDLE), SCREEN_W, SCREEN_H, .BGRA8_Unorm) {
+		if !chrome_render.chrome_renderer_init(&f.rend, contract.Gpu_Device(HANDLE), contract.Gpu_Queue(HANDLE), SCREEN_W, SCREEN_H, .BGRA8_Unorm) {
 			fail("chrome renderer init failed")
 		}
-		if !chrome_gpu.chrome_renderer_set_atlas(&f.rend, target, 19, 43, slots) do fail("chrome atlas failed")
+		if !chrome_render.chrome_renderer_set_atlas(&f.rend, target, 19, 43, slots) do fail("chrome atlas failed")
 		for _ in 0 ..< WARMUP {
 			if !frame(f, sc.build, target) do fail("%s: encode failed", sc.name)
 		}
@@ -194,7 +194,7 @@ main :: proc() {
 			track.total_allocation_count,
 		)
 		mem.tracking_allocator_destroy(&track)
-		chrome_gpu.chrome_renderer_destroy(&f.rend)
+		chrome_render.chrome_renderer_destroy(&f.rend)
 		dl.ui_draw_list_destroy(&f.list)
 		free(f)
 	}

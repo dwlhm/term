@@ -2,7 +2,8 @@ package term
 
 import "core:testing"
 
-import contract "../../core/render/contract"
+import contract "../../../packages/composer/backend"
+import terminal_instance "../../core/render/terminal/instance"
 import kitty "../../core/render/terminal/kitty"
 import core_terminal "../../../packages/vt"
 import extension "../../../packages/vt/extension"
@@ -77,7 +78,7 @@ _fallback_renderer :: proc() -> kitty.Kitty_Renderer {
 	r: kitty.Kitty_Renderer
 	r.available = true
 	r.buffer_capacity = 16
-	r.instance_data = make([dynamic]contract.Instance_Record, 0, 16)
+	r.instance_data = make([dynamic]terminal_instance.Instance_Record, 0, 16)
 	r.draw_batches = make([dynamic]kitty.Kitty_Draw_Batch, 0, 16)
 	return r
 }

@@ -5,12 +5,12 @@ package composer
 // Part of core_composer: Tier 1 Autonomous Core Primitives.
 //
 // Invariants:
-// 1. ZERO Horizontal Dependencies: Imports ONLY base:runtime and contract "../../src/core/render/contract".
+// 1. ZERO Horizontal Dependencies: Imports ONLY base:runtime and contract "backend".
 //    No imports of terminal, chrome, ui, platform, or app.
 // 2. Zero dynamic heap allocation during steady-state.
 // 3. Strict adherence to Odin -strict-style.
 
-import contract "../../src/core/render/contract"
+import contract "backend"
 
 COMPOSER_LAYER_BUCKET :: u32(256)
 COMPOSER_APP_LAYERS   :: 8

@@ -1,9 +1,9 @@
 package layer
 
 // GPU resource helpers for the bounded layer pool.
-// Imports only base:runtime, the render contract, and packages/composer.
+// Imports only base:runtime, the GPU backend interface, and packages/composer.
 
-import contract "../../../src/core/render/contract"
+import contract "../backend"
 import composer "../"
 
 _destroy_layer_gpu_resources :: proc(layer: ^composer.Composer_Layer) {

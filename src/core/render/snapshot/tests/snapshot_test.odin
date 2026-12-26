@@ -6,7 +6,7 @@ package snapshot_tests
 import "core:testing"
 
 import snapshot "../"
-import contract "../../contract"
+import contract "../../../../../packages/composer/backend"
 import composer "../../../../../packages/composer"
 
 @(private = "file")

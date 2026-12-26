@@ -1,8 +1,8 @@
-package chrome_gpu
+package cmd
 
 import "core:math"
 
-import contract "../../../src/core/render/contract"
+import contract "../backend"
 import atlas "../../../src/core/render/atlas"
 import "../../ui/draw_list"
 import "surface"

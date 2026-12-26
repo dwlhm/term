@@ -8,7 +8,7 @@ package main
 import "core:fmt"
 import "vendor:wgpu"
 
-import contract "../../core/render/contract"
+import contract "../../../packages/composer/backend"
 import terminal_instance "../../core/render/terminal/instance"
 
 _map_readback :: proc(h: ^Harness_State, buf: contract.Gpu_Buffer, size: u64) -> [^]u8 {

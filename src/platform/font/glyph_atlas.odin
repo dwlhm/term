@@ -6,7 +6,7 @@ package platform_font
 import "core:mem"
 import "core:sync"
 import core_atlas "../../core/render/atlas"
-import contract "../../core/render/contract"
+import contract "../../../packages/composer/backend"
 
 Glyph_Atlas_Manager :: struct {
 	atlas:            core_atlas.Atlas,

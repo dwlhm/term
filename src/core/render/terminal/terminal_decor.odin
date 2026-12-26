@@ -3,7 +3,6 @@ package render_terminal
 // Quad Emission, Text Decorations & Programming Ligature Run Shaping.
 
 import "core:math"
-import contract "../contract"
 import "instance"
 import cell "../../../../packages/vt/cell"
 import grid "../../../../packages/vt/grid"
@@ -16,7 +15,7 @@ _terminal_renderer_push_emoji :: #force_inline proc(
 	bg: [4]f32,
 	is_focused: bool = true,
 ) {
-	bg_rec := contract.Instance_Record{
+	bg_rec := instance.Instance_Record{
 		pos_size = {x_pos, y_pos, gw, cell_h},
 		uv_rect  = {0, 0, 0, 0},
 		fg_color = {0, 0, 0, 0},
@@ -31,7 +30,7 @@ _terminal_renderer_push_emoji :: #force_inline proc(
 	offset_x := (gw - draw_w) * 0.5
 	offset_y := (cell_h - draw_h) * 0.5
 
-	emoji_rec := contract.Instance_Record{
+	emoji_rec := instance.Instance_Record{
 		pos_size = {x_pos + offset_x, y_pos + offset_y, draw_w, draw_h},
 		uv_rect  = {eg.u0, eg.v0, eg.u1, eg.v1},
 		fg_color = {1, 1, 1, 1.0 if is_focused else 0.50},
@@ -48,7 +47,7 @@ _terminal_renderer_push_decoration :: #force_inline proc(
 	x, y, w, h: f32,
 	color: [4]f32,
 ) {
-	rec := contract.Instance_Record{
+	rec := instance.Instance_Record{
 		pos_size = {x, y, w, h},
 		uv_rect  = {0, 0, 0, 0},
 		fg_color = {0, 0, 0, 0},
@@ -130,7 +129,7 @@ _terminal_renderer_push_glyph :: #force_inline proc(
 	slot_info := gam.atlas.slots[slot]
 	u1 := -slot_info.u1 if is_italic else slot_info.u1
 	v1 := -slot_info.v1 if is_bold else slot_info.v1
-	rec := contract.Instance_Record{
+	rec := instance.Instance_Record{
 		pos_size = {x_pos + slot_info.offset_x, y_pos, slot_info.draw_w, cell_h},
 		uv_rect  = {slot_info.u0, slot_info.v0, u1, v1},
 		fg_color = fg,

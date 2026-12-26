@@ -12,7 +12,7 @@ package surface
 //
 // Invariant: ZERO Horizontal Dependencies.
 
-import contract "../../../../src/core/render/contract"
+import contract "../../backend"
 
 Chrome_Surface :: struct {
 	texture:  contract.Gpu_Texture,

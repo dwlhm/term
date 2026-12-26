@@ -8,10 +8,10 @@ package instance
 // Invariant: ZERO Horizontal Dependencies (only base:runtime, core:mem, and contract).
 
 import "base:runtime"
-import contract "../../contract"
+import contract "../../../../../packages/composer/backend"
 
 // INSTANCE_STRIDE is the exact size of one instance record (64 bytes).
-INSTANCE_STRIDE :: size_of(contract.Instance_Record)
+INSTANCE_STRIDE :: size_of(Instance_Record)
 #assert(INSTANCE_STRIDE == 64)
 
 // QUAD_VERTEX_COUNT is 6 vertices per quad (non-indexed triangle list).
@@ -29,7 +29,7 @@ Instance_Renderer :: struct {
 	layout:          contract.Gpu_BindGroupLayout,
 	atlas_view:      contract.Gpu_TextureView,
 	sampler:         contract.Gpu_Sampler,
-	records:         []contract.Instance_Record,
+	records:         []Instance_Record,
 	max_instances:   u32,
 	active_count:    u32,
 	// Overlay records (text decorations) stage in the tail of the same record
@@ -62,7 +62,7 @@ instance_renderer_init :: proc(
 	r.allocator = allocator
 
 	// CPU staging buffer
-	r.records = make([]contract.Instance_Record, int(r.max_instances), allocator)
+	r.records = make([]Instance_Record, int(r.max_instances), allocator)
 	if r.records == nil do return false
 
 	// GPU instance buffer (Storage / Vertex / Copy_Dst)
@@ -76,7 +76,7 @@ instance_renderer_init :: proc(
 
 	// Uniform buffer (at least 1024 bytes for bg.wgsl Uniforms)
 	u_usage := contract.Gpu_Buffer_Usage.Uniform | contract.Gpu_Buffer_Usage.Copy_Dst
-	u_size: u64 = max(u64(size_of(contract.Terminal_Uniforms)), u64(1024))
+	u_size: u64 = max(u64(size_of(Terminal_Uniforms)), u64(1024))
 	r.uniform_buffer = contract.create_buffer(device, u_size, u_usage, false)
 	if rawptr(r.uniform_buffer) == nil {
 		instance_renderer_destroy(r)
@@ -140,7 +140,7 @@ instance_renderer_ensure_capacity :: proc(r: ^Instance_Renderer, min_instances: 
 	if r == nil || !r.available do return false
 	if min_instances <= r.max_instances do return true
 
-	new_records := make([]contract.Instance_Record, int(min_instances), r.allocator)
+	new_records := make([]Instance_Record, int(min_instances), r.allocator)
 	if new_records == nil do return false
 
 	buffer_bytes := u64(min_instances) * u64(INSTANCE_STRIDE)
@@ -174,7 +174,7 @@ instance_renderer_begin :: proc(r: ^Instance_Renderer) {
 
 // instance_renderer_push adds a single 64-byte instance record. Regular and
 // deferred records share the same capacity, so the bound accounts for both.
-instance_renderer_push :: #force_inline proc(r: ^Instance_Renderer, rec: contract.Instance_Record) -> bool {
+instance_renderer_push :: #force_inline proc(r: ^Instance_Renderer, rec: Instance_Record) -> bool {
 	if r == nil || r.active_count + r.deferred_count >= r.max_instances do return false
 	r.records[r.active_count] = rec
 	r.active_count += 1
@@ -185,7 +185,7 @@ instance_renderer_push :: #force_inline proc(r: ^Instance_Renderer, rec: contrac
 // glyph pass (text decorations). It is stored from the tail of the same record
 // buffer; flush() moves it behind the regular records before uploading, so the
 // whole batch stays one contiguous upload and one buffer.
-instance_renderer_push_overlay :: #force_inline proc(r: ^Instance_Renderer, rec: contract.Instance_Record) -> bool {
+instance_renderer_push_overlay :: #force_inline proc(r: ^Instance_Renderer, rec: Instance_Record) -> bool {
 	if r == nil || r.active_count + r.deferred_count >= r.max_instances do return false
 	r.deferred_count += 1
 	r.records[r.max_instances - r.deferred_count] = rec

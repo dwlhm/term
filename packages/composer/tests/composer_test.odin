@@ -9,8 +9,8 @@ import "core:testing"
 import composer "../"
 import layer "../layer"
 import pipeline "../pipeline"
-import surface "../chrome_gpu/surface"
-import contract "../../../src/core/render/contract"
+import surface "../cmd/surface"
+import contract "../backend"
 
 @(private = "file")
 _mock_tex_id: uintptr = 0x1000

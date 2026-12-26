@@ -4,7 +4,7 @@ import "core:encoding/base64"
 import "core:fmt"
 import "core:testing"
 
-import contract "../../core/render/contract"
+import contract "../../../packages/composer/backend"
 import layer "../../../packages/composer/layer"
 import core_terminal "../../../packages/vt"
 import extension "../../../packages/vt/extension"

@@ -14,11 +14,11 @@ package blit
 // - ZERO Horizontal Dependencies: Imports ONLY base:runtime, contract, composer, and layer.
 // - Strict adherence to Odin -strict-style.
 
-import contract "../../../src/core/render/contract"
+import contract "../backend"
 import composer "../"
 import layer "../layer"
 
-COMPOSER_BLIT_WGSL :: #load("../../../src/core/render/shaders/composer_blit.wgsl", string)
+COMPOSER_BLIT_WGSL :: #load("composer_blit.wgsl", string)
 
 // Blit_Uniforms: 48-byte aligned uniform record matching MSL/WGSL shader.
 Blit_Uniforms :: struct #align(16) {

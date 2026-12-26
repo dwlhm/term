@@ -73,8 +73,9 @@ _get_thread_time_ns :: proc() -> u64 {
 import plat_win "../../platform/window"
 import plat_font "../../platform/font"
 import helper "../harness_helper"
-import contract "../../core/render/contract"
-import wgpu_backend "../../platform/gpu/wgpu"
+import "damage"
+import contract "../../../packages/composer/backend"
+import wgpu_backend "../../../packages/composer/backend/wgpu"
 import composer "../../../packages/composer"
 import pipeline "../../../packages/composer/pipeline"
 import ui "../../../packages/ui"
@@ -83,8 +84,8 @@ import terminal "../../core/render/terminal"
 import terminal_instance "../../core/render/terminal/instance"
 
 // Embedded WGSL shader sources matching backend pipeline contracts
-BG_WGSL    :: #load("../../core/render/shaders/bg.wgsl", string)
-GLYPH_WGSL :: #load("../../core/render/shaders/glyph.wgsl", string)
+BG_WGSL    :: #load("../../core/render/terminal/bg.wgsl", string)
+GLYPH_WGSL :: #load("../../core/render/terminal/glyph.wgsl", string)
 
 // Locked Values
 UNRESOLVED_SLOT:       u32 : 0x1FF
@@ -139,7 +140,7 @@ Synthetic_Terminal :: struct {
 	// colours mirrors the production GPU layout: COLOR_WORDS_PER_CELL u32
 	// words per cell (fg ARGB, bg ARGB, underline ARGB; 0 = LUT/fallback).
 	colors: []u32,
-	damage: contract.Damage_Rect,
+	damage: damage.Damage_Rect,
 }
 
 synthetic_terminal_init :: proc(t: ^Synthetic_Terminal, cols, rows: u32) {
@@ -169,7 +170,7 @@ synthetic_terminal_clear :: proc(t: ^Synthetic_Terminal) {
 	for i in 0..<len(t.colors) {
 		t.colors[i] = 0
 	}
-	t.damage = contract.damage_rect_make(0, 0, t.cols, t.rows)
+	t.damage = damage.damage_rect_make(0, 0, t.cols, t.rows)
 }
 
 synthetic_terminal_clear_cell_colors :: proc(t: ^Synthetic_Terminal, idx: int) {
@@ -189,7 +190,7 @@ synthetic_terminal_write_text :: proc(t: ^Synthetic_Terminal, r, c: u32, text: s
 	}
 	span := col - c
 	if span > 0 {
-		t.damage = contract.damage_rect_union(t.damage, contract.damage_rect_make(c, r, span, 1))
+		t.damage = damage.damage_rect_union(t.damage, damage.damage_rect_make(c, r, span, 1))
 	}
 }
 
@@ -218,7 +219,7 @@ synthetic_terminal_randomize :: proc(t: ^Synthetic_Terminal, rng: ^helper.Xoshir
 
 		t.cells[idx] = pack_cell(ch, style, 1, 0, UNRESOLVED_SLOT)
 		synthetic_terminal_clear_cell_colors(t, int(idx))
-		t.damage = contract.damage_rect_union(t.damage, contract.damage_rect_make(c, r, 1, 1))
+		t.damage = damage.damage_rect_union(t.damage, damage.damage_rect_make(c, r, 1, 1))
 	}
 }
 
@@ -249,7 +250,7 @@ synthetic_terminal_scroll :: proc(t: ^Synthetic_Terminal, rng: ^helper.Xoshiro25
 		synthetic_terminal_clear_cell_colors(t, int(bottom_start + c))
 	}
 
-	t.damage = contract.damage_rect_make(0, start_r, t.cols, t.rows - start_r)
+	t.damage = damage.damage_rect_make(0, start_r, t.cols, t.rows - start_r)
 }
 
 synthetic_terminal_resize :: proc(t: ^Synthetic_Terminal, new_cols, new_rows: u32) {
@@ -281,7 +282,7 @@ synthetic_terminal_resize :: proc(t: ^Synthetic_Terminal, new_cols, new_rows: u3
 
 	delete(old_cells)
 	delete(old_colors)
-	t.damage = contract.damage_rect_make(0, 0, new_cols, new_rows)
+	t.damage = damage.damage_rect_make(0, 0, new_cols, new_rows)
 }
 
 // ============================================================================
@@ -454,7 +455,7 @@ _create_shared_pipelines :: proc(h: ^Harness_State) -> bool {
 	}
 	layouts := []contract.Gpu_Vertex_Layout{
 		{
-			array_stride = size_of(contract.Instance_Record),
+			array_stride = size_of(terminal_instance.Instance_Record),
 			step_mode    = .Instance,
 			attributes   = attrs,
 		},
@@ -487,7 +488,7 @@ _create_shared_pipelines :: proc(h: ^Harness_State) -> bool {
 	}
 	bg_layouts := []contract.Gpu_Vertex_Layout{
 		{
-			array_stride = size_of(contract.Instance_Record),
+			array_stride = size_of(terminal_instance.Instance_Record),
 			step_mode    = .Instance,
 			attributes   = bg_attrs,
 		},
@@ -531,10 +532,10 @@ _rebuild_instance_resources :: proc(
 
 	r.max_instances = max(max_instances, 1024)
 	if len(r.records) > 0 do delete(r.records)
-	r.records = make([]contract.Instance_Record, int(r.max_instances))
+	r.records = make([]terminal_instance.Instance_Record, int(r.max_instances))
 
 	if rawptr(r.instance_buffer) != nil do contract.destroy_buffer(r.instance_buffer)
-	buf_bytes := u64(r.max_instances) * size_of(contract.Instance_Record)
+	buf_bytes := u64(r.max_instances) * size_of(terminal_instance.Instance_Record)
 	usage := contract.Gpu_Buffer_Usage.Vertex |
 	         contract.Gpu_Buffer_Usage.Copy_Dst |
 	         contract.Gpu_Buffer_Usage.Storage
@@ -783,7 +784,7 @@ _apply_fuzz_mutation :: proc(
 		style := u32(1 + (helper.xoshiro256pp_next(rng) % 15))
 		term_a.cells[r * cols + c] = pack_cell(u32(ch), style, 1, 0, u32(ch) - 32)
 		term_b.cells[r * cols + c] = term_a.cells[r * cols + c]
-		term_a.damage = contract.damage_rect_make(c, r, 1, 1)
+		term_a.damage = damage.damage_rect_make(c, r, 1, 1)
 		term_b.damage = term_a.damage
 
 	case 1: // Attribute-only change (style changed, same codepoint)
@@ -799,7 +800,7 @@ _apply_fuzz_mutation :: proc(
 		if new_style == 0 do new_style = 1
 		term_a.cells[r * cols + c] = pack_cell(content, new_style, width, cflags, slot)
 		term_b.cells[r * cols + c] = term_a.cells[r * cols + c]
-		term_a.damage = contract.damage_rect_make(c, r, 1, 1)
+		term_a.damage = damage.damage_rect_make(c, r, 1, 1)
 		term_b.damage = term_a.damage
 		is_attr_only = true
 
@@ -810,7 +811,7 @@ _apply_fuzz_mutation :: proc(
 		style := u32(2 + (helper.xoshiro256pp_next(rng) % 14))
 		term_a.cells[r * cols + c] = pack_cell(u32(ch), style, 1, 0, u32(ch) - 32)
 		term_b.cells[r * cols + c] = term_a.cells[r * cols + c]
-		term_a.damage = contract.damage_rect_make(c, r, 1, 1)
+		term_a.damage = damage.damage_rect_make(c, r, 1, 1)
 		term_b.damage = term_a.damage
 
 	case 3: // Combining and ZWJ clusters / symbols
@@ -821,7 +822,7 @@ _apply_fuzz_mutation :: proc(
 		style := u32(3 + (helper.xoshiro256pp_next(rng) % 13))
 		term_a.cells[r * cols + c] = pack_cell(u32(ch), style, 1, 0, u32(ch) - 32)
 		term_b.cells[r * cols + c] = term_a.cells[r * cols + c]
-		term_a.damage = contract.damage_rect_make(c, r, 1, 1)
+		term_a.damage = damage.damage_rect_make(c, r, 1, 1)
 		term_b.damage = term_a.damage
 
 	case 4: // Descenders (g y p q j _)
@@ -832,7 +833,7 @@ _apply_fuzz_mutation :: proc(
 		style := u32(1 + (helper.xoshiro256pp_next(rng) % 15))
 		term_a.cells[r * cols + c] = pack_cell(u32(ch), style, 1, 0, u32(ch) - 32)
 		term_b.cells[r * cols + c] = term_a.cells[r * cols + c]
-		term_a.damage = contract.damage_rect_make(c, r, 1, 1)
+		term_a.damage = damage.damage_rect_make(c, r, 1, 1)
 		term_b.damage = term_a.damage
 
 	case 5: // Italic overhang next to box drawing
@@ -844,7 +845,7 @@ _apply_fuzz_mutation :: proc(
 		term_a.cells[r * cols + c + 1] = pack_cell(u32(ch2), 5, 1, 0, u32(ch2) - 32)
 		term_b.cells[r * cols + c] = term_a.cells[r * cols + c]
 		term_b.cells[r * cols + c + 1] = term_a.cells[r * cols + c + 1]
-		term_a.damage = contract.damage_rect_make(c, r, 2, 1)
+		term_a.damage = damage.damage_rect_make(c, r, 2, 1)
 		term_b.damage = term_a.damage
 
 	case 6: // Cursor and selection overlay
@@ -853,7 +854,7 @@ _apply_fuzz_mutation :: proc(
 		ch := rune('X')
 		term_a.cells[r * cols + c] = pack_cell(u32(ch), 6, 1, 2, u32(ch) - 32)
 		term_b.cells[r * cols + c] = term_a.cells[r * cols + c]
-		term_a.damage = contract.damage_rect_make(c, r, 1, 1)
+		term_a.damage = damage.damage_rect_make(c, r, 1, 1)
 		term_b.damage = term_a.damage
 
 	case 7: // Scroll or Erase
@@ -862,7 +863,7 @@ _apply_fuzz_mutation :: proc(
 			c = u32(helper.xoshiro256pp_next(rng) % u64(cols))
 			term_a.cells[r * cols + c] = pack_cell(' ', 0, 1, 0, 0)
 			term_b.cells[r * cols + c] = term_a.cells[r * cols + c]
-			term_a.damage = contract.damage_rect_make(c, r, 1, 1)
+			term_a.damage = damage.damage_rect_make(c, r, 1, 1)
 			term_b.damage = term_a.damage
 			is_erase = true
 		} else {
@@ -876,7 +877,7 @@ _apply_fuzz_mutation :: proc(
 				term_a.cells[int(rows - 1) * int(cols) + col] = pack_cell(' ', 0, 1, 0, 0)
 				term_b.cells[int(rows - 1) * int(cols) + col] = pack_cell(' ', 0, 1, 0, 0)
 			}
-			term_a.damage = contract.damage_rect_make(0, 0, cols, rows)
+			term_a.damage = damage.damage_rect_make(0, 0, cols, rows)
 			term_b.damage = term_a.damage
 		}
 	}
@@ -1239,6 +1240,7 @@ _run_truth_fuzzer_and_negative_tests :: proc(h: ^Harness_State) -> bool {
 	fmt.println("================================================================================")
 
 	if !_run_color_layout_regression(h) do return false
+	if !_run_blend_pixels(h) do return false
 	if !_run_snapshot_pixels(h) do return false
 	if !_run_chrome_pixels(h) do return false
 
@@ -1253,7 +1255,7 @@ _run_truth_fuzzer_and_negative_tests :: proc(h: ^Harness_State) -> bool {
 	term_a.cells[5 * fuzz_cols + 11] = pack_cell(u32('Y'), 3, 1, 0, u32('Y') - 32)
 	term_b.cells[5 * fuzz_cols + 10] = term_a.cells[5 * fuzz_cols + 10]
 	term_b.cells[5 * fuzz_cols + 11] = term_a.cells[5 * fuzz_cols + 11]
-	term_a.damage = contract.damage_rect_make(11, 5, 1, 1)
+	term_a.damage = damage.damage_rect_make(11, 5, 1, 1)
 	term_b.damage = term_a.damage
 
 	diff1, _, _, _, _, _, _, _, _, _, _ := _fuzz_render_and_compare(h, &fuzz_inst, &fuzz_inst_b, &term_a, &term_b, tex_a, tex_b, view_a, view_b, buf_a, buf_b, fuzz_w, fuzz_h, cell_w, cell_h, bytes_per_row, buf_size, false, false, false, {neg1_disable_dilation = true})
@@ -1274,7 +1276,7 @@ _run_truth_fuzzer_and_negative_tests :: proc(h: ^Harness_State) -> bool {
 
 	term_a.cells[10 * fuzz_cols + 10] = pack_cell(' ', 0, 1, 0, 0)
 	term_b.cells[10 * fuzz_cols + 10] = term_a.cells[10 * fuzz_cols + 10]
-	term_a.damage = contract.damage_rect_make(10, 10, 1, 1)
+	term_a.damage = damage.damage_rect_make(10, 10, 1, 1)
 	term_b.damage = term_a.damage
 
 	diff2, _, _, _, _, _, _, _, _, _, _ := _fuzz_render_and_compare(h, &fuzz_inst, &fuzz_inst_b, &term_a, &term_b, tex_a, tex_b, view_a, view_b, buf_a, buf_b, fuzz_w, fuzz_h, cell_w, cell_h, bytes_per_row, buf_size, false, false, true, {neg2_disable_space_bg = true})
@@ -1291,7 +1293,7 @@ _run_truth_fuzzer_and_negative_tests :: proc(h: ^Harness_State) -> bool {
 	synthetic_terminal_clear(&term_b)
 	term_a.cells[10 * fuzz_cols + 10] = pack_cell(u32('A'), 1, 1, 0, u32('A') - 32)
 	term_b.cells[10 * fuzz_cols + 10] = term_a.cells[10 * fuzz_cols + 10]
-	term_a.damage = contract.damage_rect_make(10, 10, 1, 1)
+	term_a.damage = damage.damage_rect_make(10, 10, 1, 1)
 	term_b.damage = term_a.damage
 
 	diff3, _, _, _, _, _, _, _, _, _, _ := _fuzz_render_and_compare(h, &fuzz_inst, &fuzz_inst_b, &term_a, &term_b, tex_a, tex_b, view_a, view_b, buf_a, buf_b, fuzz_w, fuzz_h, cell_w, cell_h, bytes_per_row, buf_size, false, false, false, {neg3_reverse_pass_order = true})
@@ -1308,7 +1310,7 @@ _run_truth_fuzzer_and_negative_tests :: proc(h: ^Harness_State) -> bool {
 	synthetic_terminal_clear(&term_b)
 	term_a.cells[10 * fuzz_cols + 10] = pack_cell(u32('g'), 4, 1, 0, u32('g') - 32)
 	term_b.cells[10 * fuzz_cols + 10] = term_a.cells[10 * fuzz_cols + 10]
-	term_a.damage = contract.damage_rect_make(10, 10, 1, 1)
+	term_a.damage = damage.damage_rect_make(10, 10, 1, 1)
 	term_b.damage = term_a.damage
 
 	diff4, _, _, _, _, _, _, _, _, _, _ := _fuzz_render_and_compare(h, &fuzz_inst, &fuzz_inst_b, &term_a, &term_b, tex_a, tex_b, view_a, view_b, buf_a, buf_b, fuzz_w, fuzz_h, cell_w, cell_h, bytes_per_row, buf_size, false, false, false, {neg4_reduced_row_damage = true})
@@ -1329,7 +1331,7 @@ _run_truth_fuzzer_and_negative_tests :: proc(h: ^Harness_State) -> bool {
 
 	term_a.cells[10 * fuzz_cols + 10] = pack_cell(u32('K'), 2, 1, 0, u32('K') - 32)
 	term_b.cells[10 * fuzz_cols + 10] = term_a.cells[10 * fuzz_cols + 10]
-	term_a.damage = contract.damage_rect_make(10, 10, 1, 1)
+	term_a.damage = damage.damage_rect_make(10, 10, 1, 1)
 	term_b.damage = term_a.damage
 
 	diff5, _, _, _, _, _, _, _, _, _, _ := _fuzz_render_and_compare(h, &fuzz_inst, &fuzz_inst_b, &term_a, &term_b, tex_a, tex_b, view_a, view_b, buf_a, buf_b, fuzz_w, fuzz_h, cell_w, cell_h, bytes_per_row, buf_size, false, true, false, {neg5_skip_attr_damage = true})
@@ -1346,7 +1348,7 @@ _run_truth_fuzzer_and_negative_tests :: proc(h: ^Harness_State) -> bool {
 	synthetic_terminal_clear(&term_b)
 	term_a.cells[10 * fuzz_cols + 10] = pack_cell(u32('Z'), 5, 1, 0, u32('Z') - 32)
 	term_b.cells[10 * fuzz_cols + 10] = term_a.cells[10 * fuzz_cols + 10]
-	term_a.damage = contract.damage_rect_make(10, 10, 1, 1)
+	term_a.damage = damage.damage_rect_make(10, 10, 1, 1)
 	term_b.damage = term_a.damage
 
 	diff6, _, _, _, _, _, _, _, _, _, _ := _fuzz_render_and_compare(h, &fuzz_inst, &fuzz_inst_b, &term_a, &term_b, tex_a, tex_b, view_a, view_b, buf_a, buf_b, fuzz_w, fuzz_h, cell_w, cell_h, bytes_per_row, buf_size, false, false, false, {neg6_inject_comparator_byte = true})
@@ -1560,7 +1562,7 @@ _encode_pane_raster :: proc(
 	l := pipeline.composer_pipeline_get_layer(&h.composer_pipe, ctx.layer_id)
 	if l == nil || rawptr(l.view) == nil do return
 
-	is_empty := contract.damage_rect_is_empty(ctx.term.damage)
+	is_empty := damage.damage_rect_is_empty(ctx.term.damage)
 	is_full := (ctx.term.damage.x == 0 && ctx.term.damage.y == 0 && ctx.term.damage.w == cols && ctx.term.damage.h == rows)
 
 	terminal_instance.instance_renderer_begin(ctx.inst)
@@ -1666,7 +1668,7 @@ execute_scenario_single_run :: proc(
 		if rawptr(enc_init) != nil {
 			for p in 0..<cfg.pane_count {
 				ctx := _get_pane_context(h, p)
-				ctx.term.damage = contract.damage_rect_make(0, 0, cfg.cols, cfg.rows)
+				ctx.term.damage = damage.damage_rect_make(0, 0, cfg.cols, cfg.rows)
 				_encode_pane_raster(h, enc_init, &ctx, cfg.cols, cfg.rows, cell_w, cell_h)
 			}
 			cmd_init := contract.finish_command_buffer(enc_init)

@@ -7,7 +7,7 @@ import "core:fmt"
 import "vendor:wgpu"
 
 import composer "../../../packages/composer"
-import contract "../../core/render/contract"
+import contract "../../../packages/composer/backend"
 import snapshot "../../core/render/snapshot"
 
 SNAPSHOT_TEST_SRC_W :: 1400

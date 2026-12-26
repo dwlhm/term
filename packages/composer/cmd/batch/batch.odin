@@ -6,7 +6,7 @@ package batch
 // Invariant: ZERO Horizontal Dependencies across cores.
 
 import "base:runtime"
-import contract "../../../../src/core/render/contract"
+import contract "../../backend"
 
 // Chrome_Vertex: 32-byte quad vertex record.
 Chrome_Vertex :: struct {

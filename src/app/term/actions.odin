@@ -18,7 +18,7 @@ import sess_feat "../../features/session"
 import terminal_grid "../../../packages/vt/grid"
 import damage "../../../packages/vt/damage"
 import core_terminal "../../../packages/vt"
-import chrome_render "../../../packages/composer/chrome_gpu"
+import chrome_render "../../../packages/composer/cmd"
 import telemetry "../../features/telemetry"
 import hl "../../../packages/headless"
 

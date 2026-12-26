@@ -17,7 +17,7 @@ import ctrl_feat "../../features/control"
 import client_feat "../../features/session_client"
 import mux_feat "../../features/multiplexer"
 import tabs_feat "../../features/tabs"
-import chrome_render "../../../packages/composer/chrome_gpu"
+import chrome_render "../../../packages/composer/cmd"
 
 // control_tab_ref: the index of the tab ref names: an id first, else a title
 // (a title of digits too); false (error written) when none or more than one

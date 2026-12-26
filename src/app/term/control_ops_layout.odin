@@ -12,7 +12,7 @@ import client_feat "../../features/session_client"
 import mux_feat "../../features/multiplexer"
 import tabs_feat "../../features/tabs"
 import chrome_splits "../../../packages/ui/splits"
-import chrome_render "../../../packages/composer/chrome_gpu"
+import chrome_render "../../../packages/composer/cmd"
 
 // View_Json: what `view ls --json` answers. A pane is listed as the session
 // it shows; surfaces (OSC 8400) the program made sit under their session.

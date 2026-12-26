@@ -5,7 +5,7 @@ package render_terminal
 //
 // Invariant: ZERO OS/Platform dependencies, ZERO heap allocations during per-frame render loop.
 
-import contract "../contract"
+import contract "../../../../packages/composer/backend"
 import "instance"
 import plat_font "../../../platform/font"
 import core_terminal "../../../../packages/vt"
@@ -37,7 +37,7 @@ terminal_renderer_encode_cursor :: proc(
 
 	switch shape {
 	case .Block:
-		bg_rec := contract.Instance_Record{
+		bg_rec := instance.Instance_Record{
 			pos_size = {0, 0, target_w, target_h},
 			uv_rect  = {target_w, target_h, border_radius, 1.0 if border_radius > 0.0 else 0.0},
 			fg_color = {0, 0, 0, 0},
@@ -52,7 +52,7 @@ terminal_renderer_encode_cursor :: proc(
 				slot_info := gam.atlas.slots[slot]
 				u1 := -slot_info.u1 if is_italic else slot_info.u1
 				v1 := -slot_info.v1 if is_bold else slot_info.v1
-				rec := contract.Instance_Record{
+				rec := instance.Instance_Record{
 					pos_size = {slot_info.offset_x, 0, slot_info.draw_w, cell_h},
 					uv_rect  = {slot_info.u0, slot_info.v0, u1, v1},
 					fg_color = cursor_text_color,
@@ -64,7 +64,7 @@ terminal_renderer_encode_cursor :: proc(
 
 	case .Beam:
 		beam_w := max(f32(1.5), f32(2.0))
-		instance.instance_renderer_push(&r.inst_rend, contract.Instance_Record{
+		instance.instance_renderer_push(&r.inst_rend, instance.Instance_Record{
 			pos_size = {0, 0, beam_w, target_h},
 			uv_rect  = {beam_w, target_h, 0.0, 0.0},
 			fg_color = {0, 0, 0, 0},
@@ -73,7 +73,7 @@ terminal_renderer_encode_cursor :: proc(
 
 	case .Underline:
 		line_h := max(f32(1.5), f32(2.0))
-		instance.instance_renderer_push(&r.inst_rend, contract.Instance_Record{
+		instance.instance_renderer_push(&r.inst_rend, instance.Instance_Record{
 			pos_size = {0, target_h - line_h, target_w, line_h},
 			uv_rect  = {target_w, line_h, 0.0, 0.0},
 			fg_color = {0, 0, 0, 0},

@@ -7,7 +7,7 @@ package platform_font
 
 import "core:mem"
 import "core:unicode/utf8"
-import contract "../../core/render/contract"
+import contract "../../../packages/composer/backend"
 import tc "../../../packages/text/core"
 
 EMOJI_ATLAS_DIM :: 1024

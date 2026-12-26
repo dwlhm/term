@@ -7,7 +7,7 @@ package main
 import "core:fmt"
 import "vendor:wgpu"
 
-import contract "../../core/render/contract"
+import contract "../../../packages/composer/backend"
 
 _submit_encoder :: proc(h: ^Harness_State, enc: contract.Gpu_CommandEncoder) {
 	cmd := contract.finish_command_buffer(enc)

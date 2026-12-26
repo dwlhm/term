@@ -11,7 +11,7 @@ package term
 
 import "core:testing"
 import plat_win "../../platform/window"
-import chrome_render "../../../packages/composer/chrome_gpu"
+import chrome_render "../../../packages/composer/cmd"
 import chrome_splits "../../../packages/ui/splits"
 import mux_feat "../../features/multiplexer"
 import tabs_feat "../../features/tabs"

@@ -7,9 +7,9 @@ package sdf
 // Math: d = length(max(abs(p) - b + r, 0.0)) - r with smoothstep anti-aliasing.
 // Invariant: ZERO Horizontal Dependencies across cores.
 
-import contract "../../../../src/core/render/contract"
+import contract "../../backend"
 
-CHROME_SDF_WGSL :: #load("../../../../src/core/render/shaders/chrome_sdf.wgsl")
+CHROME_SDF_WGSL :: #load("chrome_sdf.wgsl")
 
 // Sdf_Params: 64-byte aligned uniform record matching MSL/WGSL shader.
 Sdf_Params :: struct {

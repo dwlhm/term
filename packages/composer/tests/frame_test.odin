@@ -18,7 +18,7 @@ import layer "../layer"
 import pipeline "../pipeline"
 import scheduler "../scheduler"
 import transition "../transition"
-import contract "../../../src/core/render/contract"
+import contract "../backend"
 
 NS_PER_MS :: u64(1_000_000)
 NS_PER_S  :: u64(1_000_000_000)

@@ -50,7 +50,7 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all headless termd termctl term-bridge termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-gui-examples run-text-field-demo test-keymap test-keymap-mutants test-keymap-examples test-composer test-render-contract test-render-snapshot test-gpu check esctest clean help bench bench-quick bench-gui bench-chrome bench-keymap bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge formal-session laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-kill-exited check-termctl-laws check-bridge-stream check-termbridge-link check-termbridge-docker check-term-window check-termd-owner-only linux-check e2e-keymap-linux test-text-core-linux test-decimal
+.PHONY: all headless termd termctl term-bridge termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-ui test-gui test-gui-examples run-text-field-demo test-keymap test-keymap-mutants test-keymap-examples test-composer test-render-damage test-render-snapshot test-gpu check esctest clean help bench bench-quick bench-gui bench-chrome bench-keymap bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge formal-session laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-kill-exited check-termctl-laws check-bridge-stream check-termbridge-link check-termbridge-docker check-term-window check-termd-owner-only linux-check e2e-keymap-linux test-text-core-linux test-decimal
 
 all: term harness-features harness-render-terminal harness-composer
 
@@ -236,7 +236,7 @@ bench-session:
 bench-throughput: term
 	python3 -I scripts/stress/throughput.py -t $(OUT_DIR)/term $(ARGS)
 
-test: test-version test-conformance test-termbridge test-decimal test-layers test-app test-cli test-headless-elements test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth test-tabs test-multiplexer test-interaction test-ui test-gui test-keymap test-text test-composer test-render-contract test-render-snapshot test-gpu test-features test-e2e
+test: test-version test-conformance test-termbridge test-decimal test-layers test-app test-cli test-headless-elements test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth test-tabs test-multiplexer test-interaction test-ui test-gui test-keymap test-text test-composer test-render-damage test-render-snapshot test-gpu test-features test-e2e
 
 # term-contrib (programs and clients built only on Term's public surface,
 # https://github.com/dwlhm/term-contrib) runs its tests against this build, so
@@ -520,8 +520,8 @@ test-gpu: harness-render-terminal
 	./$(OUT_DIR)/harness_render_terminal --test
 
 
-test-render-contract:
-	$(ODIN) test src/core/render/contract/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+test-render-damage:
+	$(ODIN) test src/cmd/harness_render_terminal/damage/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
 test-render-snapshot:
 	$(ODIN) test src/core/render/snapshot/tests $(CHECK_FLAGS) $(TEST_FLAGS)
@@ -629,8 +629,6 @@ check: $(LUA_LIB)
 	$(ODIN) check packages/vt/unicode_width $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/vt/unicode_width/reference $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/vt/unicode_width/gen $(CHECK_FLAGS)
-	$(ODIN) check src/core/render/contract $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check src/platform/gpu/wgpu $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/window $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/clipboard $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/state_sync $(CHECK_FLAGS) -no-entry-point
@@ -704,10 +702,12 @@ check: $(LUA_LIB)
 	$(ODIN) check packages/composer/transition $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/frame $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/bench $(CHECK_FLAGS)
-	$(ODIN) check packages/composer/chrome_gpu $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check packages/composer/chrome_gpu/surface $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check packages/composer/chrome_gpu/batch $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check packages/composer/chrome_gpu/sdf $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/composer/backend $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/composer/backend/wgpu $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/composer/cmd $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/composer/cmd/surface $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/composer/cmd/batch $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/composer/cmd/sdf $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/app/term $(CHECK_FLAGS)
 
 clean:
@@ -731,7 +731,7 @@ help:
 	@echo "  harness-composer            Build standalone GUI harness & pure compositor benchmark"
 	@echo "  test                        Run all active core unit tests"
 	@echo "  test-composer               Run composer pipeline unit tests"
-	@echo "  test-render-contract        Run render contract & damage unit tests"
+	@echo "  test-render-damage          Run damage rect unit tests (harness_render_terminal)"
 	@echo "  test-render-snapshot        Run tab snapshot store unit tests"
 	@echo "  check                       Type check all active core modules and harnesses"
 	@echo "  esctest                     Run the esctest2 VT conformance suite inside Term"

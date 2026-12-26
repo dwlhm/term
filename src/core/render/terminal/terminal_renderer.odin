@@ -6,15 +6,15 @@ package render_terminal
 // Invariant: ZERO OS/Platform dependencies, ZERO heap allocations during per-frame render loop.
 
 import "base:runtime"
-import contract "../contract"
+import contract "../../../../packages/composer/backend"
 import "instance"
 import kitty "kitty"
 import plat_font "../../../platform/font"
 import extension "../../../../packages/vt/extension"
 
-GLYPH_WGSL :: #load("../shaders/glyph.wgsl", string)
-BG_WGSL    :: #load("../shaders/bg.wgsl", string)
-EMOJI_WGSL :: #load("../shaders/emoji.wgsl", string)
+GLYPH_WGSL :: #load("glyph.wgsl", string)
+BG_WGSL    :: #load("bg.wgsl", string)
+EMOJI_WGSL :: #load("emoji.wgsl", string)
 
 Terminal_Pipelines :: struct {
 	glyph_pipeline: contract.Gpu_RenderPipeline,
@@ -113,7 +113,7 @@ _create_instance_pipeline :: proc(
 	defer contract.destroy_shader_module(module)
 
 	layouts := []contract.Gpu_Vertex_Layout{
-		{array_stride = size_of(contract.Instance_Record), step_mode = .Instance, attributes = attrs},
+		{array_stride = size_of(instance.Instance_Record), step_mode = .Instance, attributes = attrs},
 	}
 	pipeline = contract.create_render_pipeline(
 		device, module, "vs_main", module, "fs_main", layouts, format, .Alpha_Blend, .Triangle_List,

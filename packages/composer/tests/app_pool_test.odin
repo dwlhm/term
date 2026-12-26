@@ -6,7 +6,7 @@ import "core:testing"
 
 import composer "../"
 import layer "../layer"
-import contract "../../../src/core/render/contract"
+import contract "../backend"
 
 @(private = "file")
 _a_creates: int

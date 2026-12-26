@@ -4,7 +4,7 @@ package platform_font
 // Platform Font Subsystem (src/platform/font/*).
 
 import "core:sync"
-import contract "../../core/render/contract"
+import contract "../../../packages/composer/backend"
 
 Text_Atlas :: struct {
 	font_ctx:       Font_Context,

@@ -11,7 +11,7 @@ import "core:strings"
 import ctrl_feat "../../features/control"
 import tabs_feat "../../features/tabs"
 import mux_feat "../../features/multiplexer"
-import chrome_render "../../../packages/composer/chrome_gpu"
+import chrome_render "../../../packages/composer/cmd"
 import hl "../../../packages/headless"
 
 @(private = "file")

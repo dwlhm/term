@@ -10,7 +10,7 @@ Status terakhir diperbarui pada hardening v2.1.1. Dokumen ini **hanya berisi ite
 ## Baseline (sudah dikerjakan, jangan diulang)
 
 - Font fallback optical calibration (cap-height + baseline) — `src/app/term/font.odin`
-- Emoji warna: atlas RGBA8 + pipeline emoji — `src/app/term/emoji_atlas.odin`, `src/core/render/shaders/emoji.wgsl`
+- Emoji warna: atlas RGBA8 + pipeline emoji — `src/app/term/emoji_atlas.odin`, `src/core/render/terminal/emoji.wgsl`
 - Grapheme clustering UAX #29 (combining marks, ZWJ emoji, VS16, keycap, RI) — `packages/vt/{cell/grapheme.odin, parser/parser.odin, egc/egc.odin}`
 - Clipboard copy UTF-8 + resolusi EGC — `src/app/term/clipboard.odin`
 - TrueColor 24-bit direct color (`38;2` / `48;2` / bentuk `:`), 256-color, SGR extended styles

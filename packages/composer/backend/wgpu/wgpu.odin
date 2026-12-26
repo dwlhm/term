@@ -1,11 +1,11 @@
-package core_wgpu
+package backend_wgpu
 
 import "base:runtime"
 import "core:fmt"
 import "vendor:sdl3"
 import "vendor:wgpu"
 import wgpu_sdl3_glue "vendor:wgpu/sdl3glue"
-import contract "../../../core/render/contract"
+import contract "../"
 
 // Wgpu_Surface wraps the native WGPU surface handle and state.
 Wgpu_Surface :: struct {
@@ -857,22 +857,11 @@ _wgpu_create_render_pipeline :: proc(
 		}
 	}
 
-	blend_state := wgpu.BlendState{
-		color = {
-			operation = .Add,
-			srcFactor = .SrcAlpha,
-			dstFactor = .OneMinusSrcAlpha,
-		},
-		alpha = {
-			operation = .Add,
-			srcFactor = .One,
-			dstFactor = .OneMinusSrcAlpha,
-		},
-	}
+	blend_state, blended := _contract_to_wgpu_blend(blend)
 
 	target := wgpu.ColorTargetState{
 		format    = target_fmt,
-		blend     = &blend_state if blend == .Alpha_Blend else nil,
+		blend     = &blend_state if blended else nil,
 		writeMask = { .Red, .Green, .Blue, .Alpha },
 	}
 
@@ -951,22 +940,11 @@ _wgpu_create_render_pipeline_with_depth :: proc(
 		}
 	}
 
-	blend_state := wgpu.BlendState{
-		color = {
-			operation = .Add,
-			srcFactor = .SrcAlpha,
-			dstFactor = .OneMinusSrcAlpha,
-		},
-		alpha = {
-			operation = .Add,
-			srcFactor = .One,
-			dstFactor = .OneMinusSrcAlpha,
-		},
-	}
+	blend_state, blended := _contract_to_wgpu_blend(blend)
 
 	target := wgpu.ColorTargetState{
 		format    = target_fmt,
-		blend     = &blend_state if blend == .Alpha_Blend else nil,
+		blend     = &blend_state if blended else nil,
 		writeMask = { .Red, .Green, .Blue, .Alpha },
 	}
 
@@ -1573,6 +1551,20 @@ _contract_to_wgpu_step_mode :: proc(mode: contract.Gpu_Step_Mode) -> wgpu.Vertex
 	case .Instance: return .Instance
 	}
 	return .Vertex
+}
+
+// _contract_to_wgpu_blend gives a mode's blend equation; blended is false when the source replaces the target.
+_contract_to_wgpu_blend :: proc(mode: contract.Gpu_Blend_Mode) -> (state: wgpu.BlendState, blended: bool) {
+	over := wgpu.BlendComponent{operation = .Add, srcFactor = .One, dstFactor = .OneMinusSrcAlpha}
+	switch mode {
+	case .Opaque:
+		return {}, false
+	case .Alpha_Blend:
+		return {color = {operation = .Add, srcFactor = .SrcAlpha, dstFactor = .OneMinusSrcAlpha}, alpha = over}, true
+	case .Premultiplied:
+		return {color = over, alpha = over}, true
+	}
+	return {}, false
 }
 
 _contract_to_wgpu_topology :: proc(top: contract.Gpu_Primitive_Topology) -> wgpu.PrimitiveTopology {

@@ -2,7 +2,7 @@ package term
 
 // Pixels of OSC 8400-bound images, uploaded in place into app composer layers.
 
-import contract "../../core/render/contract"
+import contract "../../../packages/composer/backend"
 import composer "../../../packages/composer"
 import extension "../../../packages/vt/extension"
 import core_terminal "../../../packages/vt"

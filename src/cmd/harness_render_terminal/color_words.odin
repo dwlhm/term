@@ -7,7 +7,6 @@ package main
 
 import "core:math"
 
-import contract "../../core/render/contract"
 import atlas "../../core/render/atlas"
 import terminal "../../core/render/terminal"
 import terminal_instance "../../core/render/terminal/instance"
@@ -91,7 +90,7 @@ _cell_colors :: proc(
 // It stages in the overlay tail so the instance target draws it after glyphs,
 // exactly like _terminal_renderer_push_decoration.
 _push_decoration_rec :: #force_inline proc(inst: ^terminal_instance.Instance_Renderer, x, y, w, h: f32, color: [4]f32) {
-	rec := contract.Instance_Record{
+	rec := terminal_instance.Instance_Record{
 		pos_size = {x, y, w, h},
 		uv_rect  = {0, 0, 0, 0},
 		fg_color = {0, 0, 0, 0},
@@ -182,7 +181,7 @@ _push_cell_instance :: proc(
 	fg, bg := _cell_colors(t, idx, style, cflags, words_per_cell)
 	x := f32(c) * cell_w
 	y := f32(r) * cell_h
-	rec := contract.Instance_Record{
+	rec := terminal_instance.Instance_Record{
 		pos_size = {x, y, cell_w, cell_h},
 		uv_rect  = {u0, v0, u1, v1},
 		fg_color = fg,

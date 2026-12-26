@@ -1,9 +1,9 @@
 package layer
 
 // Bounded backing surface pool for the OS-Style Layer Compositor Architecture.
-// Imports only base:runtime, the render contract, and packages/composer.
+// Imports only base:runtime, the GPU backend interface, and packages/composer.
 
-import contract "../../../src/core/render/contract"
+import contract "../backend"
 import composer "../"
 
 MAX_COMPOSER_LAYERS :: 16

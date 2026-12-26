@@ -1,6 +1,6 @@
 package terminal_kitty
 
-import contract "../../contract"
+import "../instance"
 import core_terminal "../../../../../packages/vt"
 import ext "../../../../../packages/vt/extension"
 
@@ -17,7 +17,7 @@ _kitty_calc_placement_record :: proc(
 	pane_rect: [4]f32,
 	cell_w, cell_h, pad_x, pad_y: f32,
 	scroll_offset: int,
-) -> contract.Instance_Record {
+) -> instance.Instance_Record {
 	u0: f32 = 0.0
 	v0: f32 = 0.0
 	u1: f32 = 1.0
@@ -35,7 +35,7 @@ _kitty_calc_placement_record :: proc(
 	qw := f32(p.cols) * cell_w
 	qh := f32(p.rows) * cell_h
 
-	return contract.Instance_Record{
+	return instance.Instance_Record{
 		pos_size = {qx, qy, qw, qh},
 		uv_rect  = {u0, v0, u1, v1},
 		fg_color = {1, 1, 1, 1},
@@ -79,7 +79,7 @@ _kitty_emit_fallbacks :: proc(r: ^Kitty_Renderer, term: ^core_terminal.Terminal)
 		u1 := (s.fallback_src[0] + s.fallback_src[2]) / f32(img.width)
 		v1 := (s.fallback_src[1] + s.fallback_src[3]) / f32(img.height)
 		start := len(r.instance_data)
-		append(&r.instance_data, contract.Instance_Record{
+		append(&r.instance_data, instance.Instance_Record{
 			pos_size = s.fallback_dest,
 			uv_rect  = {u0, v0, u1, v1},
 			fg_color = {1, 1, 1, 1},

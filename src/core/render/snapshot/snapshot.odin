@@ -4,16 +4,16 @@ package snapshot
 // to other content (the Overview's cards).
 //
 // Invariants:
-// 1. Imports ONLY the render contract and packages/composer.
+// 1. Imports ONLY packages/composer and its GPU backend interface.
 // 2. At most SNAPSHOT_CAP pictures of at most SNAPSHOT_MAX_W x SNAPSHOT_MAX_H: the
 //    GPU memory has a fixed ceiling (SNAPSHOT_MAX_BYTES). When full, the picture
 //    captured longest ago makes room.
 // 3. No heap allocation.
 
-import contract "../contract"
+import contract "../../../../packages/composer/backend"
 import composer "../../../../packages/composer"
 
-SNAPSHOT_WGSL :: #load("../shaders/composer_snapshot.wgsl", string)
+SNAPSHOT_WGSL :: #load("composer_snapshot.wgsl", string)
 
 SNAPSHOT_CAP       :: 32
 SNAPSHOT_MAX_W     :: 640

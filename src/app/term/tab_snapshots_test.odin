@@ -2,7 +2,7 @@ package term
 
 import "core:testing"
 
-import contract "../../core/render/contract"
+import contract "../../../packages/composer/backend"
 import snapshot "../../core/render/snapshot"
 import composer "../../../packages/composer"
 import tabs_feat "../../features/tabs"

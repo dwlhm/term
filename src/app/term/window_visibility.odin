@@ -10,7 +10,7 @@ package term
 
 import "core:time"
 import "vendor:sdl3"
-import contract "../../core/render/contract"
+import contract "../../../packages/composer/backend"
 
 HIDDEN_FRAME_MS :: 16 // one ~60 Hz frame: what present's vsync wait paces for a visible window
 REVEAL_MAX_FRAMES :: 30 // ≈ 0.5 s of failed acquires before the window is shown regardless
