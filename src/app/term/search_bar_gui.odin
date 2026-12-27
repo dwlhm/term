@@ -51,7 +51,7 @@ SEARCH_TRANSPARENT :: gui.Color(0xFFFFFF00)
 @(private = "file")
 SEARCH_BAR_H :: f32(28)
 @(private = "file")
-SEARCH_BAR_INSET :: f32(8) // from the top right corner of the pane area
+SEARCH_BAR_INSET :: f32(8) // from the edges of the pane area
 @(private = "file")
 SEARCH_BAR_MIN_W :: f32(40)
 @(private = "file")
@@ -113,10 +113,18 @@ Search_Button :: enum u8 {
 	Close,
 }
 
-gui_search_bar_build :: proc(ui: ^gui.Ui, search: ^Search_State, top_y: f32) -> (res: Search_Bar_Result, shown: bool) {
+// gui_search_bar_build puts the bar in a corner of the pane area, lift further away from its top
+// or bottom edge.
+gui_search_bar_build :: proc(
+	ui: ^gui.Ui,
+	search: ^Search_State,
+	top_y: f32,
+	corner := gui_widgets.Corner.Top_Right,
+	lift: f32 = 0,
+) -> (res: Search_Bar_Result, shown: bool) {
 	if ui == nil || search == nil || !search.active do return {}, false
-	margin_right := WINDOW_MARGIN + SEARCH_BAR_INSET
-	max_w := ui.width - margin_right * 2
+	margin := WINDOW_MARGIN + SEARCH_BAR_INSET
+	max_w := ui.width - margin * 2
 	if max_w <= SEARCH_BAR_MIN_W do return {}, false
 
 	// Read before the field takes this frame's typing: has_match is about the
@@ -124,10 +132,19 @@ gui_search_bar_build :: proc(ui: ^gui.Ui, search: ^Search_State, top_y: f32) -> 
 	has_query := len(search.query_buf) > 0
 	has_match := has_query && search.has_match
 
+	inset: gui.Sides
+	switch corner {
+	case .Top_Right, .Bottom_Right: inset.right = gui.px(margin)
+	case .Top_Left, .Bottom_Left:   inset.left = gui.px(margin)
+	}
+	switch corner {
+	// Full screen has no top bar; the panes then start at the window margin.
+	case .Top_Right, .Top_Left:       inset.top = gui.px(max(top_y, WINDOW_MARGIN) + SEARCH_BAR_INSET + lift)
+	case .Bottom_Right, .Bottom_Left: inset.bottom = gui.px(margin + lift)
+	}
 	bar_style := gui.Style {
 		position    = .Absolute,
-		// Full screen has no top bar; the panes then start at the window margin.
-		inset       = {right = gui.px(margin_right), top = gui.px(max(top_y, WINDOW_MARGIN) + SEARCH_BAR_INSET)},
+		inset       = inset,
 		max_width   = gui.px(max_w),
 		height      = gui.px(SEARCH_BAR_H),
 		padding     = {left = gui.px(SEARCH_BAR_PAD_LEFT), right = gui.px(SEARCH_BAR_PAD_RIGHT)},

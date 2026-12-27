@@ -246,16 +246,27 @@ panel_pill_rect :: proc(ui: ^gui.Ui, props: Panel_Props) -> gui.Layout_Rect {
 	return {max(0, card.x + card.w - width), card.y - PANEL_PILL_RISE, width, PILL_HEIGHT}
 }
 
-// panel_progress draws the bar into the open panel node, whose size is w by h.
-@(private = "file")
-panel_progress :: proc(ui: ^gui.Ui, props: ^Panel_Props, w, h, radius, opacity: f32) {
+// edge_progress draws the bar along the top edge of rect, a box in the open node
+// with rounded corners. progress is as in Panel_Props; color 0 = blue.
+edge_progress :: proc(
+	ui: ^gui.Ui,
+	rect: gui.Layout_Rect,
+	radius: f32,
+	mode: Panel_Progress_Mode,
+	progress: f32,
+	color: gui.Color,
+	opacity: f32 = 1,
+	key: u64 = 0,
+	loc := #caller_location,
+) {
+	w := rect.w
 	bar_w, bar_x: f32
-	switch props.progress_mode {
+	switch mode {
 	case .None:
 		return
 	case .Determinate:
-		if !(props.progress > 0) do return // NaN too
-		bar_w = min(props.progress, 1) * w
+		if !(progress > 0) do return // NaN too
+		bar_w = min(progress, 1) * w
 	case .Indeterminate:
 		now := gui.frame_time(ui)
 		gui.request_wake(ui, now + PANEL_SLIDE_FRAME)
@@ -265,16 +276,16 @@ panel_progress :: proc(ui: ^gui.Ui, props: ^Panel_Props, w, h, radius, opacity: 
 		bar_x = eased * (w + bar_w) - bar_w // from just off the left edge to just off the right
 	}
 
-	// The clip has the panel's full size, so that its rounded corners cut the
-	// bar. It is a node of its own: clipping the panel would cut the outline.
-	gui.node_open(ui, "panel_progress_clip", panel_at({0, 0, w, h}), {radius = radius, flags = {.Clip}})
-	color := props.progress_color if props.progress_color != 0 else PANEL_PROGRESS_COLOR
-	gui.node_open(ui, "panel_progress", panel_at({0, 0, bar_w, PANEL_PROGRESS_HEIGHT}), {bg = panel_alpha(color, opacity), offset = {bar_x, 0}})
+	// The clip has the box's full size, so that its rounded corners cut the
+	// bar. It is a node of its own: clipping a panel would cut its outline.
+	gui.node_open(ui, "edge_progress_clip", panel_at(rect), {radius = radius, flags = {.Clip}}, key = key, loc = loc)
+	bar_color := color if color != 0 else PANEL_PROGRESS_COLOR
+	gui.node_open(ui, "edge_progress", panel_at({0, 0, bar_w, PANEL_PROGRESS_HEIGHT}), {bg = panel_alpha(bar_color, opacity), offset = {bar_x, 0}})
 	gui.node_close(ui)
 	gui.node_close(ui)
 }
 
-@(private = "file")
+@(private)
 panel_at :: proc "contextless" (r: gui.Layout_Rect) -> gui.Style {
 	return {
 		position = .Absolute,
@@ -451,7 +462,7 @@ panel :: proc(ui: ^gui.Ui, props: Panel_Props, key: u64 = 0, loc := #caller_loca
 		shadow = {spread = PANEL_OUTLINE_WIDTH, color = panel_alpha(theme.outline, opacity)},
 	})
 	gui.node_close(ui)
-	panel_progress(ui, &props, card.w, card.h, theme.radius, opacity)
+	edge_progress(ui, {0, 0, card.w, card.h}, theme.radius, props.progress_mode, props.progress, props.progress_color, opacity)
 	gui.node_close(ui)
 
 	if !props.no_resize do panel_resize(ui, card, &theme, opacity, &res) // above the card, which leaves the pointer to the host

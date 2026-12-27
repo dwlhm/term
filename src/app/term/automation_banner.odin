@@ -54,6 +54,7 @@ automation_banner_props :: proc(
 	density: f32,
 	text_buf: ^[192]u8,
 	takeover_shortcut: string = "",
+	corner := gui_widgets.Corner.Top_Right,
 ) -> (props: gui_widgets.Banner_Props, ok: bool) {
 	if pane == nil || pane.session == nil || text_buf == nil do return {}, false
 	owner, pass := sess_feat.session_controller(pane.session)
@@ -84,6 +85,7 @@ automation_banner_props :: proc(
 	inv := 1.0 / max(f32(1.0), density)
 	return gui_widgets.Banner_Props{
 		bounds    = {pane.rect[0] * inv, pane.rect[1] * inv, pane.rect[2] * inv, pane.rect[3] * inv},
+		corner    = corner,
 		text      = text,
 		dot_color = dot,
 		highlight = pass || held,

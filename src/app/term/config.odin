@@ -78,6 +78,9 @@ App_Config :: struct {
 	drop:              Drop_Config `json:"drop"`,
 	shell_integration: bool        `json:"shell_integration"`,
 	kitty_super_keys:  bool        `json:"kitty_super_keys"`,
+	status_corner:     Status_Corner_Json `json:"status_corner"`, // empty once parsed
+	status_corner_default:  Status_Corner          `json:"-"`,
+	status_corner_programs: Status_Corner_Programs `json:"-"`,
 }
 
 config_default :: proc() -> App_Config {
@@ -328,6 +331,7 @@ config_parse_json5 :: proc(data: []byte, allocator := context.temp_allocator) ->
 
 	err := json.unmarshal(data, &cfg, spec = .JSON5, allocator = allocator)
 	if err != nil do return config_default(), false
+	status_corner_config_take(&cfg)
 	return cfg, true
 }
 

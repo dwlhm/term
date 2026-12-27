@@ -688,8 +688,22 @@ test_zoom_pill_goes_to_the_urgent_hidden_pane :: proc(t: ^testing.T) {
 	blocked.notify_unread = 1
 	_run(t, &f)
 	_expect_text(t, &f, "1 of 3 panes", true)
-	_expect_text(t, &f, "failed", false)
+	// "failed" is on the pane's own status pill, not on the Zoom Pill.
+	count, _ := _text_on_screen(&f, "1 of 3 panes")
+	failures := 0
+	for c in gui.commands(&f.app.gui.ui) {
+		if c.kind != .Text || c.text != "failed" do continue
+		failures += 1
+		testing.expect(t, c.rect.y + c.rect.h < count.rect.y, "above the Zoom Pill")
+	}
+	testing.expect_value(t, failures, 1)
+	_expect_text(t, &f, "zsh", false)
+	_expect_text(t, &f, "claude", false)
+	_expect_text(t, &f, "vite", false)
 	_expect_text(t, &f, "unread", false)
+	zoomed.program_status = {}
+	_run(t, &f)
+	_expect_text(t, &f, "failed", false)
 
 	blocked.program_status.state = .Blocked
 	_run(t, &f)

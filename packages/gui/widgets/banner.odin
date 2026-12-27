@@ -1,7 +1,7 @@
 package gui_widgets
 
 // Generic floating notice banner (status dot + single-line message) anchored
-// to the top-right corner of a caller-supplied bounds rect.
+// to a corner of a caller-supplied bounds rect.
 //
 // Zero Term concepts; no steady-state heap allocations.
 
@@ -37,7 +37,7 @@ BANNER_THEME_DEFAULT :: Banner_Theme {
 }
 
 @(private = "file")
-BANNER_MARGIN :: f32(8) // from the top and right edges of bounds
+BANNER_MARGIN :: f32(8) // from the edges of bounds
 @(private = "file")
 BANNER_PAD_X :: f32(12)
 @(private = "file")
@@ -47,6 +47,8 @@ BANNER_GAP :: f32(6) // dot to text
 
 Banner_Props :: struct {
 	bounds:    gui.Layout_Rect,
+	corner:    Corner,
+	lift:      f32, // extra room between it and the top or bottom edge, for what is stacked there
 	text:      string,
 	dot_color: gui.Color, // 0 = theme.dot_color
 	highlight: bool,
@@ -95,19 +97,16 @@ banner :: proc(ui: ^gui.Ui, props: Banner_Props, key: u64 = 0, loc := #caller_lo
 	w := min(text_w + chrome_w, props.bounds.w - 2 * BANNER_MARGIN)
 	if w <= 40 do return {}, false
 
-	h := theme.height
-	x := props.bounds.x + props.bounds.w - w - BANNER_MARGIN
-	y := props.bounds.y + BANNER_MARGIN
-	box = {x, y, w, h}
+	box = corner_rect(props.bounds, {w, theme.height}, props.corner, BANNER_MARGIN, props.lift)
 
 	bg := theme.highlight_bg if props.highlight else theme.bg
 	dot := props.dot_color if props.dot_color != 0 else theme.dot_color
 
 	style := gui.Style {
 		position    = .Absolute,
-		inset       = {left = gui.px(x), top = gui.px(y)},
+		inset       = {left = gui.px(box.x), top = gui.px(box.y)},
 		width       = gui.px(w),
-		height      = gui.px(h),
+		height      = gui.px(theme.height),
 		padding     = {left = gui.px(BANNER_PAD_X), right = gui.px(BANNER_PAD_X)},
 		direction   = .Row,
 		align_items = .Center,

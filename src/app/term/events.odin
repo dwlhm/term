@@ -681,6 +681,11 @@ app_run_gui_actions :: proc(app: ^Term_App) -> (ran: bool) {
 		else if res.hidden_clicked do app_zoom_to_pane(app, res.hidden_pane_id)
 		ran = true
 	}
+	if drop := app.gui.status_drop; drop.pane_id != 0 {
+		app.gui.status_drop = {}
+		app_move_status_corner(app, drop.pane_id, status_corner_from_anchor(drop.corner))
+		ran = true
+	}
 	if app.gui.quit_has_res {
 		res := app.gui.quit_res
 		app.gui.quit_has_res = false

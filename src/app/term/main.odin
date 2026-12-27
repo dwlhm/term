@@ -274,6 +274,7 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	app.gui.drop_effect = &app.drop_effect
 	app.gui.snapshots = &app.composer.snapshots
 	app.gui.window_focused = &app.window_focused
+	app.gui.config = &app.config
 	drop_effect_init(&app.drop_effect, config_resolve_drop_animation(&app.config))
 	divider_anim_reset(&app.divider_anim)
 

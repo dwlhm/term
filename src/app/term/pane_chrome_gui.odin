@@ -21,7 +21,7 @@ import tabs_feat "../../features/tabs"
 PANE_CURSOR_FAINT :: gui.Color(0x6C7086FF) // Catppuccin Mocha overlay0
 @(private = "file")
 PANE_SCROLL_MUTED :: gui.Color(0xA6ADC8FF) // subtext0
-@(private = "file")
+@(private)
 PANE_ACCENT :: gui.Color(0x89B4FAFF) // blue
 @(private)
 PANE_FAILED :: gui.Color(0xF38BA8FF) // red
@@ -41,8 +41,11 @@ DIVIDER_LINE_W :: f32(1)
 // Zoom Pill
 @(private = "file")
 ZOOM_PILL_INSET :: f32(8) // from the bottom right corner of the pane card
-@(private = "file")
+@(private)
 ZOOM_PILL_H :: f32(28)
+// Between pills that share a corner of a pane.
+@(private)
+CORNER_STACK_GAP :: f32(6)
 @(private = "file")
 ZOOM_PILL_PAD_LEFT :: f32(11)
 @(private = "file")

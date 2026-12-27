@@ -50,6 +50,15 @@ DEFAULT_CONFIG_JSON5: string : `// Term Configuration (JSON5)
   // Send Cmd+Left/Right/Delete/Backspace as Kitty protocol keys under kitty flags (default: false, keeps ^A/^E/^U)
   kitty_super_keys: false,
 
+  // Corner of a pane for its status pill, the Find bar and the automation banner:
+  // "top-right", "top-left", "bottom-left", "bottom-right" or "hidden" (no pill).
+  // Dragging the pill sets it for the program in that pane, e.g.
+  // programs: { tmux: "bottom-right", htop: "hidden" }
+  status_corner: {
+    default: "top-right",
+    programs: {},
+  },
+
   // Optional theme overrides (hex color strings). background, foreground and
   // cursor are the terminal's default colours; palette lists ANSI colours 0-15.
   // theme: {

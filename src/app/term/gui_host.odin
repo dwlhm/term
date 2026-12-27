@@ -91,6 +91,7 @@ Gui_Host_State :: struct {
 	divider_anim:      ^Divider_Anim_State,
 	drop_effect:       ^Drop_Effect_State,
 	window_focused:    ^bool, // nil = it always is
+	config:            ^App_Config, // for the corner of the status pill
 	snapshots:         ^snapshot.Snapshot_Store, // the pictures its cards name
 	overview_shown: bool, // in the last frame
 	images_gone:    int, // pictures of the last encode that were replaced or dropped since the frame
@@ -147,7 +148,8 @@ Gui_Host_State :: struct {
 	popup_open:       Overview_Target, // the popup to focus, kind None = none
 	popup_open_all:   bool,
 
-	zoom_res: Zoom_Pill_Result, // clicks on the Zoom Pill, drained by the owner
+	zoom_res:    Zoom_Pill_Result, // clicks on the Zoom Pill, drained by the owner
+	status_drop: Status_Drop, // drained by the owner
 }
 
 // Popup_Drag is how far the user dragged a popup by its action pill, or its resize handle, since
@@ -265,7 +267,7 @@ gui_host_resize :: proc(h: ^Gui_Host_State, size: [2]f32, density: f32) {
 // input can wake it. now is the clock of gui_host_frame.
 gui_host_wait_ms :: proc(h: ^Gui_Host_State, now: time.Duration) -> i32 {
 	if !h.ready do return -1
-	if h.action_count > 0 || h.pill_action != .None || h.pill_menu || h.toast_open_tab != 0 || h.toast_open_waiting || h.popup_open.kind != .None || h.popup_open_all || h.popup_minimize != 0 || h.popup_close != 0 || h.popup_drag.pane_id != 0 || h.popup_resize.pane_id != 0 || h.zoom_res != {} || h.quit_has_res || h.takeover_has_res || h.search_has_res || h.cc_has_res || overview_has_work(h.overview) || peek_has_work(h.peek) || gui.wants_frame(&h.ui, now) do return 0
+	if h.action_count > 0 || h.pill_action != .None || h.pill_menu || h.toast_open_tab != 0 || h.toast_open_waiting || h.popup_open.kind != .None || h.popup_open_all || h.popup_minimize != 0 || h.popup_close != 0 || h.popup_drag.pane_id != 0 || h.popup_resize.pane_id != 0 || h.zoom_res != {} || h.status_drop.pane_id != 0 || h.quit_has_res || h.takeover_has_res || h.search_has_res || h.cc_has_res || overview_has_work(h.overview) || peek_has_work(h.peek) || gui.wants_frame(&h.ui, now) do return 0
 	deadline, ok := gui.next_wake(&h.ui)
 	if !ok do return -1
 	ms := (deadline - now + time.Millisecond - 1) / time.Millisecond
@@ -538,6 +540,30 @@ _gui_host_build_zoom_pill :: proc(h: ^Gui_Host_State) {
 	if res != {} do h.zoom_res = res
 }
 
+// _gui_host_zoom_lift is how far the Zoom Pill pushes up what shares its corner: the bottom
+// right one of the pane it is on.
+@(private = "file")
+_gui_host_zoom_lift :: proc(h: ^Gui_Host_State, corner: gui_widgets.Corner) -> f32 {
+	if corner != .Bottom_Right do return 0
+	name_buf: [ZOOM_NAME_BYTES]u8
+	shortcut_buf: [64]u8
+	_, _, zoomed := _gui_host_zoom_pill(h, &name_buf, &shortcut_buf)
+	return ZOOM_PILL_H + CORNER_STACK_GAP if zoomed else 0
+}
+
+// _gui_host_search_place is the corner of the Find bar, that of the searched pane, and its lift.
+@(private = "file")
+_gui_host_search_place :: proc(h: ^Gui_Host_State) -> (corner: gui_widgets.Corner, lift: f32) {
+	wanted := Status_Corner.Hidden // without a pane: the default
+	if h.mux != nil {
+		if pane := mux_feat.multiplexer_get_focused_pane(h.mux); pane != nil && pane.session != nil {
+			wanted = status_corner_of_session(h.config, pane.session)
+		}
+	}
+	corner = status_corner_anchor(h.config, wanted)
+	return corner, _gui_host_zoom_lift(h, corner)
+}
+
 @(private = "file")
 _gui_host_dialog_active :: proc(h: ^Gui_Host_State) -> bool {
 	if h.quit != nil && modal_anim_shown(h.quit.dialog.anim) do return true
@@ -593,6 +619,8 @@ _gui_host_search_sync :: proc(h: ^Gui_Host_State) {
 		p = mix(p, 1)
 		p = mix(p, u64(1 if h.search.has_match else 0))
 		p = mix(p, u64(1 if h.search.focus_requested else 0))
+		corner, lift := _gui_host_search_place(h)
+		p = mix(p, u64(corner) << 32 | u64(transmute(u32)(lift)))
 		for b in h.search.query_buf do p = mix(p, u64(b))
 	}
 	if p != h.search_sig {
@@ -634,6 +662,14 @@ _gui_host_pane_chrome_sync :: proc(h: ^Gui_Host_State) {
 					if active_notice do p = mix(p, u64(notice.kind))
 					for v in pane.rect do p = mix(p, u64(transmute(u32)(v)))
 					for b in owner do p = mix(p, u64(b))
+				}
+				status := pane_status(&pane)
+				if lost || len(owner) > 0 || active_notice || status.kind != .None {
+					p = mix(p, u64(pane.id) | (u64(6) << 32))
+					p = mix(p, u64(status_corner_of_session(h.config, pane.session)))
+					p = mix(p, u64(status.kind) << 40 | u64(status.percent) << 32 | u64(u32(status.exit_code)))
+					p = mix(p, u64(1 if pane.is_focused else 0)) // the Find bar takes the focused pane's pill away
+					for v in pane.rect do p = mix(p, u64(transmute(u32)(v)))
 				}
 				g, _, parser := sess_feat.session_pane_parts(pane.session, pane.surface_id)
 				scroll_off := sess_feat.session_pane_scroll_offset(pane.session, pane.surface_id)
@@ -708,15 +744,38 @@ _gui_host_build_pane_chrome :: proc(h: ^Gui_Host_State) {
 
 	for &pane in h.mux.panes {
 		if pane.is_floating || pane.rect[2] <= 0 || pane.rect[3] <= 0 do continue
-		_gui_host_build_pane_banner(h, &pane, takeover_shortcut)
+		banner := _gui_host_build_pane_banner(h, &pane, takeover_shortcut)
+		_gui_host_build_pane_status(h, &pane, banner)
 	}
 	// Back to front, like their terminals.
 	ordered: [mux_feat.MAX_FLOATING_ORDER]^mux_feat.Pane_Entry
 	count := mux_feat.multiplexer_floating_pane_order(h.mux, ordered[:])
 	for pane in ordered[:count] {
 		_gui_host_build_popup_frame(h, pane)
-		_gui_host_build_pane_banner(h, pane, takeover_shortcut)
+		_ = _gui_host_build_pane_banner(h, pane, takeover_shortcut)
 	}
+}
+
+// _gui_host_build_pane_status draws the status of a tiled pane. banner is the banner in the same
+// corner, without a size when there is none.
+@(private = "file")
+_gui_host_build_pane_status :: proc(h: ^Gui_Host_State, pane: ^mux_feat.Pane_Entry, banner: gui.Layout_Rect) {
+	status := pane_status(pane)
+	if status.kind == .None do return
+	wanted := status_corner_of_session(h.config, pane.session)
+	corner := status_corner_anchor(h.config, wanted)
+	searched := h.search != nil && h.search.active && pane.is_focused // the Find bar is in the pill's place
+	lift := _gui_host_zoom_lift(h, corner) if pane.id == h.mux.zoomed_pane_id else 0
+	if banner.h > 0 do lift += banner.h + CORNER_STACK_GAP
+
+	inv := 1 / max(h.density, 1)
+	rect := pane.rect * inv
+	radius := h.layout.metrics.border_radius * inv if h.layout != nil else 0
+	res := gui_pane_status_build(
+		&h.ui, {rect[0], rect[1], rect[2], rect[3]}, radius, status,
+		corner, wanted != .Hidden && !searched, lift, key = u64(pane.id),
+	)
+	if res.dropped do h.status_drop = {pane.id, res.target}
 }
 
 @(private = "file")
@@ -750,22 +809,27 @@ _gui_host_popup_drag :: proc(h: ^Gui_Host_State, drag: ^Popup_Drag, held: ^u32, 
 }
 
 @(private = "file")
-_gui_host_build_pane_banner :: proc(h: ^Gui_Host_State, pane: ^mux_feat.Pane_Entry, takeover_shortcut: string) {
+_gui_host_build_pane_banner :: proc(h: ^Gui_Host_State, pane: ^mux_feat.Pane_Entry, takeover_shortcut: string) -> (box: gui.Layout_Rect) {
 	if pane.session == nil do return
+	corner := status_corner_anchor(h.config, status_corner_of_session(h.config, pane.session))
+	lift := _gui_host_zoom_lift(h, corner) if pane.id == h.mux.zoomed_pane_id else 0
 	notice := h.automation_notice^ if h.automation_notice != nil else Automation_Notice{}
 	text_buf: [192]u8
 	if h.clients != nil && client_feat.client_set_lost(h.clients, pane.session) {
 		_, peer := client_feat.client_set_session(h.clients, pane.session)
 		one := [1]Peer_Lost_Pane{{pane.session, peer}}
 		if lprops, lok := peer_lost_banner_props(pane, one[:], h.density, &text_buf); lok {
-			_, _ = gui_widgets.banner(&h.ui, lprops, key = u64(pane.id))
+			lprops.corner, lprops.lift = corner, lift
+			box, _ = gui_widgets.banner(&h.ui, lprops, key = u64(pane.id))
 		}
 	} else {
 		notice_kind: Maybe(Automation_Notice_Kind) = notice.kind if automation_notice_active(notice, pane.session) else nil
-		if bprops, bok := automation_banner_props(pane, notice_kind, h.density, &text_buf, takeover_shortcut); bok {
-			_, _ = gui_widgets.banner(&h.ui, bprops, key = u64(pane.id))
+		if bprops, bok := automation_banner_props(pane, notice_kind, h.density, &text_buf, takeover_shortcut, corner); bok {
+			bprops.lift = lift
+			box, _ = gui_widgets.banner(&h.ui, bprops, key = u64(pane.id))
 		}
 	}
+	return box
 }
 
 @(private = "file")
@@ -814,7 +878,8 @@ _gui_host_build :: proc(h: ^Gui_Host_State) {
 		if h.layout != nil && !h.layout.is_fullscreen && h.density > 0 {
 			top_y = h.layout.metrics.top_bar_height / h.density
 		}
-		if sres, sshown := gui_search_bar_build(&h.ui, h.search, top_y); sshown {
+		corner, lift := _gui_host_search_place(h)
+		if sres, sshown := gui_search_bar_build(&h.ui, h.search, top_y, corner, lift); sshown {
 			if sres.changed || sres.submit_next || sres.submit_prev || sres.close {
 				h.search_res = sres
 				h.search_has_res = true
