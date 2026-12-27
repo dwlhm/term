@@ -24,13 +24,15 @@ Status: berlaku (keputusan pemilik 2026-12-24). Dijaga tes paritas
    jendela.
 3. **Satu tata bahasa** untuk `termctl` dan `term`:
    - benda → target → aksi: `termctl <session> <aksi>`,
-     `term <session> <aksi>`, `term tab <t> <aksi>`, `term group <g> <aksi>`;
+     `term <session> <aksi>`, `term tab <t> <aksi>`, `term group <g> <aksi>`
+     (kecuali `term popup close <id>`: popup adalah session, aksi lainnya
+     lewat `term <session> …`);
    - `.` = yang ini: session shell ini (`$TERM_SESSION_ID`), tab aktif, pane
      yang difokus;
    - target lewat id atau nama; nama yang cocok lebih dari satu ditolak
      dengan daftar kandidat, tidak ditebak;
    - membuat sesuatu tidak punya target: `termctl new`, `term tab new`,
-     `term group new`;
+     `term group new`, `term popup new`;
    - exit code yang sama (`src/app/cli/exit_code.odin`): 0 ok, 1 tidak ada /
      gagal, 2 argumen salah / ambigu / ditolak, 3 timeout, 4 session
      berakhir, 5 ditolak oleh grant;

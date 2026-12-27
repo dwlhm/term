@@ -144,6 +144,32 @@ test_a_popup_without_input_never_gets_the_focus :: proc(t: ^testing.T) {
 	testing.expect_value(t, m.focused_pane_id, root) // not its neighbour
 }
 
+@test
+test_popup_session_is_never_the_heir_of_the_focus :: proc(t: ^testing.T) {
+	m: feature.Multiplexer
+	feature.multiplexer_init(&m, test_provider())
+	defer feature.multiplexer_destroy(&m, true)
+	cfg := session.Session_Config{shell = "/bin/sh", rows = 24, cols = 80}
+	popup := feature.multiplexer_create_terminal_pane(&m, cfg)
+	closing := feature.multiplexer_create_terminal_pane(&m, cfg)
+	tiled := feature.multiplexer_create_terminal_pane(&m, cfg)
+
+	testing.expect(t, !feature.multiplexer_make_popup_session(&m, 99, 3, "x"), "no such pane")
+	testing.expect(t, !feature.multiplexer_make_popup_session(&m, popup, 0, "x"), "no tab")
+	testing.expect(t, !feature.pane_is_popup_session(feature.multiplexer_get_pane(&m, popup)))
+	testing.expect(t, !feature.pane_is_popup_session(nil))
+	testing.expect(t, feature.multiplexer_make_popup_session(&m, popup, 3, "logs"))
+	p := feature.multiplexer_get_pane(&m, popup)
+	testing.expect(t, feature.pane_is_popup_session(p) && p.is_floating)
+	testing.expect_value(t, feature.pane_popup_title(p), "logs")
+
+	testing.expect(t, feature.multiplexer_focus_pane(&m, closing))
+	testing.expect(t, feature.multiplexer_close_pane(&m, closing, true))
+	testing.expect_value(t, m.focused_pane_id, tiled)
+	testing.expect(t, feature.multiplexer_close_pane(&m, tiled, true))
+	testing.expect_value(t, m.focused_pane_id, u32(0)) // only the popup is left
+}
+
 @(private = "file")
 Released :: struct { count: int, kill: bool }
 

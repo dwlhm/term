@@ -62,7 +62,7 @@ _app_tab_move_to_new_window :: proc(app: ^Term_App, tab_idx: int) {
 // other tabs left, this window lets go of it (it keeps running, never
 // killed); the last tab keeps showing it too. peer is a copy (temp).
 app_hand_off_tab_session :: proc(app: ^Term_App, tab_idx: int) -> (id: u32, peer: string) {
-	p := mux_feat.multiplexer_get_pane(&app.mux, app.tabs_mgr.entries[tab_idx].active_pane_id)
+	p := mux_feat.multiplexer_get_pane(&app.mux, app_tab_tiled_pane(app, &app.tabs_mgr.entries[tab_idx]))
 	if p == nil || p.session == nil do return 0, ""
 	from: string
 	id, from = client_feat.client_set_session(&app.clients, p.session)
@@ -91,7 +91,7 @@ _app_tab_move_pane_to_new_tab :: proc(app: ^Term_App, tab_idx: int) {
 	if entry.split_tree == nil || entry.split_tree.kind == .Leaf do return
 	pane_id := app.mux.focused_pane_id
 	if chrome_splits.split_tree_find_leaf(entry.split_tree, pane_id) == nil {
-		pane_id = entry.active_pane_id
+		pane_id = app_tab_tiled_pane(app, entry)
 	}
 	if !chrome_splits.split_tree_remove_pane(&entry.split_tree, pane_id, app.tabs_mgr.allocator) do return
 	if leaf := chrome_splits.split_tree_first_leaf(entry.split_tree); leaf != nil {

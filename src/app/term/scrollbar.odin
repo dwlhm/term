@@ -78,8 +78,10 @@ scrollbar_hit_pane :: proc(app: ^Term_App, mx, my: f32) -> ^mux_feat.Pane_Entry 
 	if app == nil do return nil
 	s := max(1.0, app.layout.metrics.scale)
 	slop := SCROLLBAR_HIT_SLOP * s
+	top := app_pane_at(app, mx, my)
 	for &pane in app.mux.panes {
 		if app_pane_covered(app, &pane) do continue
+		if top != nil && top.is_floating && top.id != pane.id do continue // a popup is over it
 		geometry := peek_scrollbar_geometry(&pane, s) if app.peek.active else scrollbar_geometry_for_pane(&pane, s)
 		if !geometry.valid do continue
 		if mx < geometry.track_x - slop || mx > geometry.track_x + SCROLLBAR_WIDTH * s + slop do continue

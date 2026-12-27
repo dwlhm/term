@@ -148,6 +148,10 @@ control_op_session :: proc(app: ^Term_App, req: ctrl_feat.Control_Request, b: ^s
 	case .Session_Attach, .Session_Focus:
 		control_focus_pane(app, tab_idx, p.id)
 	case .Session_Zoom:
+		if mux_feat.pane_is_popup_session(p) {
+			ctrl_feat.control_write_err(b, .Bad_Request, "a popup cannot be zoomed")
+			return false
+		}
 		control_focus_pane(app, tab_idx, p.id)
 		_ = mux_feat.multiplexer_toggle_zoom(&app.mux, p.id)
 		app_sync_layout_and_winsize(app, true)

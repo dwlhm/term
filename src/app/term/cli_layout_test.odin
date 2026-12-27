@@ -48,6 +48,14 @@ test_window_usage_errors_exit_2 :: proc(t: ^testing.T) {
 		{"tab", {"new", "--bogus", "--", "sleep", "1"}},
 		{"view", {"ls", "--bogus"}},
 		{"app", {"quit"}},
+		{"popup", {}},
+		{"popup", {"bogus"}},
+		{"popup", {"new", "--title"}},
+		{"popup", {"new", "--bogus", "--", "sleep", "1"}},
+		{"popup", {"new", "sleep"}},
+		{"popup", {"ls", "extra"}},
+		{"popup", {"close"}},
+		{"popup", {"close", "x"}},
 	}
 	for c in cases {
 		testing.expectf(t, app_cli_window(c.thing, c.args) == 2, "term %s %v", c.thing, c.args)
@@ -67,7 +75,7 @@ test_old_window_verbs_point_to_the_new_ones :: proc(t: ^testing.T) {
 // `term <session> …` never hides behind a verb (cli.TERM_WINDOW_VERBS).
 @(test)
 test_term_verbs_are_reserved_session_names :: proc(t: ^testing.T) {
-	for word in ([]string{"app", "view", "group", "tab", "help", "client", "attach", "pane"}) {
+	for word in ([]string{"app", "view", "group", "tab", "popup", "help", "client", "attach", "pane"}) {
 		testing.expectf(t, cli.is_reserved_session_name(word), "%q is reserved", word)
 	}
 	for v in WINDOW_VERBS do if v.name[0] != '<' {
@@ -85,6 +93,8 @@ test_peer_is_refused_where_no_session_is_named :: proc(t: ^testing.T) {
 		{"term", "--peer", "box", "group", "ls"},
 		{"term", "--peer", "box", "app", "reload"},
 		{"term", "--peer", "box", "tab", "1", "select"},
+		{"term", "--peer", "box", "popup", "new", "--", "htop"},
+		{"term", "--peer", "box", "popup", "ls"},
 		{"term", "--peer", "box", "client", "attach", "ssh:h", "1"},
 		{"term", "--peer", "box"},
 		{"term", "--peer", "box", "3"},

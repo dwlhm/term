@@ -36,11 +36,12 @@ _top_bar_hit :: proc(app: ^Term_App, mx, my: f32) -> (part: Gui_Pill_Part, in_ba
 	return gui_pill_part_at(&app.gui.pill, mx * inv, my * inv), true
 }
 
-@(private = "file")
+@(private)
 _app_divider_hit :: proc(app: ^Term_App, mx, my: f32) -> (node: ^chrome_splits.Split_Node, ok: bool) {
 	if app == nil || app.peek.active do return nil, false // a peek covers the dividers
 	_, active_tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
 	if active_tab == nil || active_tab.split_tree == nil do return nil, false
+	if p := app_pane_at(app, mx, my); p != nil && p.is_floating do return nil, false // so does a popup
 	return divider_hit_at(active_tab.split_tree, mx, my, app.layout.metrics.scale)
 }
 

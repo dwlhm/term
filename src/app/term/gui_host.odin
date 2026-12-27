@@ -107,7 +107,9 @@ Gui_Host_State :: struct {
 	search_has_res:   bool,
 
 	// Pane overlays (floating surface frames + banners + scrollbars + dividers + cursors + drop).
-	pane_chrome_sig:  u64,
+	pane_chrome_sig:    u64,
+	popup_opacity_anim: Popup_Opacity_Anim,
+	popup_opacity:      f32,
 
 	// What was done to a popup's frame, drained by the owner. Pane ids, 0 = none.
 	popup_minimize:   u32,
@@ -500,6 +502,8 @@ _gui_host_pane_chrome_sync :: proc(h: ^Gui_Host_State) {
 	p: u64 = 0xCBF29CE484222325
 	if h.mux != nil {
 		notice := h.automation_notice^ if h.automation_notice != nil else Automation_Notice{}
+		popup_target := popup_target_opacity(h.mux, h.peek != nil && h.peek.active)
+		p = mix(p, u64(transmute(u32)(popup_target)))
 		for &pane in h.mux.panes {
 			if pane.rect[2] <= 0 || pane.rect[3] <= 0 do continue
 			if pane.is_floating {
@@ -581,9 +585,17 @@ _gui_host_pane_chrome_sync :: proc(h: ^Gui_Host_State) {
 	}
 }
 
+// gui_host_popup_opacity returns the current animated opacity for floating popups (1.0 when uninitialized).
+gui_host_popup_opacity :: proc(h: ^Gui_Host_State) -> f32 {
+	if h == nil || !h.popup_opacity_anim.has_init do return 1.0
+	return clamp(h.popup_opacity, f32(0.0), f32(1.0))
+}
+
 @(private = "file")
 _gui_host_build_pane_chrome :: proc(h: ^Gui_Host_State) {
 	if h.mux == nil do return
+	target_op := popup_target_opacity(h.mux, h.peek != nil && h.peek.active)
+	h.popup_opacity = popup_opacity_step(&h.popup_opacity_anim, &h.ui, gui.frame_time(&h.ui), target_op)
 	path_buf: [3]km_pkg.Scope
 	key_path := term_focus_path(term_focused_in_alt_screen(h.mux), &path_buf)
 	takeover_lbl_buf: [64]u8
@@ -604,7 +616,7 @@ _gui_host_build_pane_chrome :: proc(h: ^Gui_Host_State) {
 
 @(private = "file")
 _gui_host_build_popup_frame :: proc(h: ^Gui_Host_State, pane: ^mux_feat.Pane_Entry) {
-	props, ok := surface_view_chrome_props(pane, h.density)
+	props, ok := surface_view_chrome_props(pane, h.density, gui_host_popup_opacity(h))
 	if !ok do return
 	if h.layout != nil {
 		// The dimmed area is the tab's: the top bar with the chips stays clear.

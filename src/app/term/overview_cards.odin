@@ -209,13 +209,19 @@ overview_popups :: proc(app: ^Term_App, tab: ^tabs_feat.Tab_Entry, out: ^[dynami
 	return tab_popups(&app.mux, tab, out[start:])
 }
 
-// tab_popups counts the visible popups of a tab, and writes as many to out as fit.
+// tab_popups counts the popups of a tab, and writes as many to out as fit: the visible ones its
+// programs made, then its popup sessions, which are surface 0 of their own pane.
 tab_popups :: proc(mux: ^mux_feat.Multiplexer, tab: ^tabs_feat.Tab_Entry, out: []Overview_Target) -> (count: int) {
 	if mux == nil || tab == nil do return 0
 	if tab.split_tree == nil {
 		_pane_popups(mux, tab.id, tab.active_pane_id, out, &count)
 	} else {
 		_node_popups(mux, tab.id, tab.split_tree, out, &count)
+	}
+	for &p in mux.panes {
+		if !mux_feat.pane_is_popup_session(&p) || p.popup.tab_id != tab.id || p.session == nil do continue
+		if count < len(out) do out[count] = {kind = .Popup, tab_id = tab.id, pane_id = p.id}
+		count += 1
 	}
 	return count
 }
@@ -242,9 +248,10 @@ _pane_popups :: proc(mux: ^mux_feat.Multiplexer, tab_id, pane_id: u32, out: []Ov
 	}
 }
 
-// popup_label is the popup's name on its card and chip; it points into the surface.
-popup_label :: proc(surface: ^core_terminal.Terminal_Surface) -> string {
-	title := core_terminal.terminal_surface_title(surface)
+// popup_label is the name of popup surface_id of p's session on its card and chip; it points into
+// the surface, or into p for a popup session.
+popup_label :: proc(p: ^mux_feat.Pane_Entry, surface_id: u16) -> string {
+	title := mux_feat.pane_popup_title(p) if surface_id == 0 else core_terminal.terminal_surface_title(core_terminal.terminal_surface_find(&p.session.term, surface_id))
 	return title if title != "" else "Popup"
 }
 
@@ -494,9 +501,8 @@ _tab_card :: proc(app: ^Term_App, tab_id: u32, place: ^Overview_Place, card: ^gu
 _popup_card :: proc(app: ^Term_App, target: ^Overview_Target, card: ^gui_widgets.Overview_Card) -> bool {
 	p := mux_feat.multiplexer_get_pane(&app.mux, target.pane_id)
 	if p == nil || p.session == nil do return false
-	surface := core_terminal.terminal_surface_find(&p.session.term, target.surface_id)
-	if surface == nil do return false
-	card.title = strings.clone(popup_label(surface), context.temp_allocator)
+	if !mux_feat.pane_is_popup_session(p) && core_terminal.terminal_surface_find(&p.session.term, target.surface_id) == nil do return false
+	card.title = strings.clone(popup_label(p, target.surface_id), context.temp_allocator)
 	card.closable = true
 	return true
 }

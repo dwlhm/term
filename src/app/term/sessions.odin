@@ -98,6 +98,7 @@ _session_in_active_tab :: proc(app: ^Term_App, sess: ^sess_feat.Terminal_Session
 	if app == nil || sess == nil do return false
 	_, active_tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
 	if active_tab == nil do return false
+	for &p in app.mux.panes do if p.session == sess && mux_feat.pane_is_popup_session(&p) do return p.popup.tab_id == active_tab.id && !p.is_minimized
 	pane_ids := make([dynamic]u32, context.temp_allocator)
 	app_tab_pane_ids(active_tab, &pane_ids)
 	for pid in pane_ids {
@@ -128,6 +129,10 @@ app_detach_focused_pane :: proc(app: ^Term_App) -> bool {
 	if p == nil || p.session == nil do return false
 	tab_idx := app_tab_of_pane(app, pane_id)
 	if tab_idx < 0 do return false
+	if mux_feat.pane_is_popup_session(p) {
+		app_close_popup_session(app, pane_id, false)
+		return true
+	}
 	sess_feat.session_provider_release(&app.mux.provider, p.session, false)
 	p.session = nil
 	terminal_view_release_pane(&app.term_view, pane_id)
@@ -141,6 +146,7 @@ app_detach_focused_pane :: proc(app: ^Term_App) -> bool {
 			mux_feat.multiplexer_focus_pane(&app.mux, tab.active_pane_id)
 		}
 	case len(app.tabs_mgr.entries) > 1:
+		app_drop_tab_popups(app, tab.id, false) // nobody asked to end them
 		app_close_tab(app, tab_idx)
 	case:
 		_ = app_spawn_default_tab(app)
@@ -155,6 +161,9 @@ app_detach_focused_pane :: proc(app: ^Term_App) -> bool {
 
 // app_tab_of_pane: the index of the tab holding pane_id (-1: none).
 app_tab_of_pane :: proc(app: ^Term_App, pane_id: u32) -> int {
+	if p := mux_feat.multiplexer_get_pane(&app.mux, pane_id); mux_feat.pane_is_popup_session(p) {
+		return tabs_feat.tabs_manager_tab_index(&app.tabs_mgr, p.popup.tab_id)
+	}
 	for &tab, i in app.tabs_mgr.entries {
 		if tab.active_pane_id == pane_id || chrome_splits.split_tree_find_leaf(tab.split_tree, pane_id) != nil do return i
 	}

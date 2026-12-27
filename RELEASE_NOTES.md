@@ -25,7 +25,7 @@ here yet.
 - **`termctl send "text"` refuses control characters** other than newline,
   return and tab. Send keys with `--key`, or bytes as given with `--raw`.
 - **Session names** cannot be `term`'s first words (`app`, `view`, `group`,
-  `tab`, `help`, `client`, `attach`, `pane`).
+  `tab`, `popup`, `help`, `client`, `attach`, `pane`).
 - **Lua programs:** `p:pane_split{tab = …}` is refused (it splits the focused
   session); `p:window{…}` is unchanged. Lua programs are meant for remote
   sessions for now.
@@ -59,6 +59,9 @@ here yet.
   (`--attach-window <id> --attach-peer <name>`). Its tab is titled `box: …`
   (`box (lost): …` with a banner on the pane while the link is down), and the
   peer's other sessions join the background pill once one of them is shown.
+- **Popups for any program:** `term popup new [--title <name>] [-- cmd…]` runs it
+  in a floating pane over the active tab, which can be moved, resized and
+  minimized to its chip; `term popup ls | close <id>`.
 - A tab with a title you set no longer redraws the window chrome every 200 ms.
 - Tab and group names with spaces work in `term` (quote them).
 

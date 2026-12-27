@@ -34,7 +34,7 @@ is_reserved_global_verb :: proc(s: string) -> bool {
 // TERM_WINDOW_VERBS: the first words of `term` (the GUI's CLI) that are no
 // session; `term <session> …` reads every other first word as one. "attach"
 // and "pane" are its old forms, refused with the new ones.
-TERM_WINDOW_VERBS :: [?]string{"app", "view", "group", "tab", "help", "client", "attach", "pane"}
+TERM_WINDOW_VERBS :: [?]string{"app", "view", "group", "tab", "popup", "help", "client", "attach", "pane"}
 
 // is_reserved_session_name reports whether name cannot be used for `new
 // --name`: a verb of termctl or of term would hide the session behind it.

@@ -48,7 +48,7 @@ app_peer_lost_panes :: proc(app: ^Term_App) -> []Peer_Lost_Pane {
 // being let go of (app_hand_off_tab_session).
 app_tab_hand_off_blocked :: proc(app: ^Term_App, tab_idx: int) -> bool {
 	if tab_idx < 0 || tab_idx >= len(app.tabs_mgr.entries) do return false
-	p := mux_feat.multiplexer_get_pane(&app.mux, app.tabs_mgr.entries[tab_idx].active_pane_id)
+	p := mux_feat.multiplexer_get_pane(&app.mux, app_tab_tiled_pane(app, &app.tabs_mgr.entries[tab_idx]))
 	return p != nil && client_feat.client_set_lost(&app.clients, p.session)
 }
 

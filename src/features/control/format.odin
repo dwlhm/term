@@ -42,6 +42,15 @@ control_format_request :: proc(req: Control_Request, allocator := context.temp_a
 		else do strings.write_string(&b, "session .")
 		if len(req.peer) > 0 { strings.write_string(&b, " --peer "); _quoted(&b, req.peer) }
 		_session_action(&b, req)
+	case .Popup_New:
+		strings.write_string(&b, "popup new")
+		if len(req.name) > 0 { strings.write_string(&b, " --title "); _quoted(&b, req.name) }
+		if req.session_id > 0 do fmt.sbprintf(&b, " --session %d", req.session_id)
+	case .Popup_Ls:
+		strings.write_string(&b, "popup ls")
+		if req.json do strings.write_string(&b, " --json")
+	case .Popup_Close:
+		fmt.sbprintf(&b, "popup close %d", req.session_id)
 	}
 	return strings.to_string(b)
 }

@@ -33,6 +33,9 @@ Control_Verb :: enum u8 {
 	Session_Close,
 	Session_Swap,
 	Session_Split,
+	Popup_New,
+	Popup_Ls,
+	Popup_Close,
 }
 
 // Control_Request: one line of the protocol (control_parse_request reads it,
@@ -45,16 +48,16 @@ Control_Request :: struct {
 	view_id:     u32,    // --view (0 = the only view)
 	tab:         string, // tab <ref>
 	group:       string, // group <ref>, or --group <ref>
-	session_id:  u32,    // session <id> (0 = ".", the focused pane's), or tab new --session
+	session_id:  u32,    // session <id> (0 = ".", the focused pane's), popup close <id>, or tab/popup new --session
 	other_id:    u32,    // swap's second session, split's --session (0 = a new shell)
 	peer:        string, // the linked machine those sessions live on ("" = this one)
 	split_dir:   Split_Dir,
 	ratio:       f32,    // split (0 = even)
-	name:        string, // rename's new name, group new --name
+	name:        string, // rename's new name, group new --name, popup new --title
 	index:       int,    // tab move <n>
 	auto_rename: bool,   // tab rename --auto
 	tree:        bool,   // view ls --tree
-	json:        bool,   // view ls / group ls --json
+	json:        bool,   // view ls / group ls / popup ls --json
 }
 
 Control_Parse_Error :: enum u8 {

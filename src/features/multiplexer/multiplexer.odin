@@ -26,10 +26,22 @@ Pane_Entry :: struct {
 	placed:       Maybe([2]f32), // where the user dragged it, logical px from the content area's origin
 	sized:        Maybe([2]f32), // the size the user gave it, logical px; not a delta: the program's size follows it
 	resize_want:  [2]f32,        // during a resize: the size at the pointer, past any limit
+	popup:        Popup_Session, // set for a floating pane that shows a session of its own in a tab
 	rect:         [4]f32,
 	is_focused:   bool,
 	is_zoomed:    bool,
 	saved_rect:   [4]f32,
+}
+
+POPUP_TITLE_MAX :: 64
+
+// Popup_Session: a session shown as a popup of a tab. It is no surface of another program, and
+// is in no split tree.
+Popup_Session :: struct {
+	tab_id:         u32, // the tab it belongs to; 0 = the pane is no popup session
+	return_pane_id: u32, // the tab's pane that gets the focus back
+	title_buf:      [POPUP_TITLE_MAX]u8,
+	title_len:      int,
 }
 
 Multiplexer :: struct {
@@ -97,6 +109,26 @@ multiplexer_add_terminal_pane :: proc(m: ^Multiplexer, sess: ^session.Terminal_S
 	return pane_id
 }
 
+pane_is_popup_session :: proc(p: ^Pane_Entry) -> bool {
+	return p != nil && p.popup.tab_id != 0
+}
+
+// pane_popup_title points into p.
+pane_popup_title :: proc(p: ^Pane_Entry) -> string {
+	return string(p.popup.title_buf[:p.popup.title_len])
+}
+
+// multiplexer_make_popup_session makes a popup of tab_id out of a session's own pane. title is cut
+// to POPUP_TITLE_MAX bytes; the caller cuts it at a rune.
+multiplexer_make_popup_session :: proc(m: ^Multiplexer, pane_id, tab_id: u32, title: string) -> bool {
+	p := multiplexer_get_pane(m, pane_id)
+	if p == nil || p.surface_id != 0 || tab_id == 0 do return false
+	p.is_floating = true
+	p.popup = {tab_id = tab_id}
+	p.popup.title_len = copy(p.popup.title_buf[:], title)
+	return true
+}
+
 multiplexer_find_surface_pane :: proc(m: ^Multiplexer, sess: ^session.Terminal_Session, surface_id: u16) -> ^Pane_Entry {
 	if m == nil || sess == nil do return nil
 	for i in 0 ..< len(m.panes) {
@@ -138,11 +170,8 @@ multiplexer_close_pane :: proc(m: ^Multiplexer, pane_id: u32, kill: bool) -> boo
 	// Update focus if closed pane was focused
 	if m.focused_pane_id == pane_id {
 		if len(m.panes) > 0 {
-			new_idx := min(idx, len(m.panes) - 1)
-			// Focus would bring a minimized pane back, and one that takes no input cannot have
-			// it. Its program's own pane is always there.
-			for !_focus_candidate(&m.panes[new_idx]) && new_idx > 0 do new_idx -= 1
-			if !multiplexer_focus_pane(m, m.panes[new_idx].id) do m.focused_pane_id = 0
+			m.focused_pane_id = 0
+			if next := _heir(m, min(idx, len(m.panes) - 1)); next != nil do multiplexer_focus_pane(m, next.id)
 		} else {
 			m.focused_pane_id = 0
 		}
@@ -200,6 +229,17 @@ multiplexer_pane_takes_input :: proc(p: ^Pane_Entry) -> bool {
 @(private = "file")
 _focus_candidate :: proc(p: ^Pane_Entry) -> bool {
 	return !p.is_minimized && multiplexer_pane_takes_input(p)
+}
+
+// _heir is the pane that gets the focus of a closed one: the nearest from idx down, else the first
+// above it. Focus would bring a minimized pane back, and one that takes no input cannot have it. A
+// popup session may be of a tab that is not shown.
+@(private = "file")
+_heir :: proc(m: ^Multiplexer, idx: int) -> ^Pane_Entry {
+	fits :: proc(p: ^Pane_Entry) -> bool { return _focus_candidate(p) && !pane_is_popup_session(p) }
+	#reverse for &p in m.panes[:idx + 1] do if fits(&p) do return &p
+	for &p in m.panes[idx + 1:] do if fits(&p) do return &p
+	return nil
 }
 
 // multiplexer_focus_pane also shows a floating pane (multiplexer_show_pane). false, and nothing

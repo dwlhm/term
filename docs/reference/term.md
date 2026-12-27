@@ -2,15 +2,15 @@
 
 `term` is the helper of Term.app, the GUI. It changes the window over
 `$TERM_SESSION_DIR/ctl.sock`: it starts Term.app when none runs, and a command
-that changes the window brings it to the front (reading it, `view ls` and
-`group ls`, does not). Sessions themselves belong to [`termctl`](cli.md):
+that changes the window brings it to the front (reading it, `view ls`,
+`group ls` and `popup ls`, does not). Sessions themselves belong to [`termctl`](cli.md):
 what you can do to a session in the window, you can do with `termctl`. The
 contract is in [`docs/internal/CLI_SURFACE.md`](../internal/CLI_SURFACE.md).
 
 ```text
 term [options]                                    open a window (or focus the running one)
 term [--peer <name>] <session> <action> …         a session's pane
-term tab | group | view | app …                   tabs, groups, the window
+term tab | popup | group | view | app …           tabs, popups, groups, the window
 ```
 
 The pattern is the same as `termctl`'s: **thing, target, action**.
@@ -30,7 +30,7 @@ The pattern is the same as `termctl`'s: **thing, target, action**.
 - A name two tabs or groups share is refused (exit 2) with both ids; use one.
 - Quote a title with spaces: `term tab "build logs" select`.
 - A tab titled `new`, a group named `new` or `ls`, and a session named like a
-  command below (`tab`, `group`, `view`, `app`, `help`, …) are reached by
+  command below (`tab`, `popup`, `group`, `view`, `app`, `help`, …) are reached by
   their id. New sessions cannot take those names (`termctl new --name`).
 
 ---
@@ -94,6 +94,30 @@ is already shown focuses it.
 | `term tab <t> detach` | close it; its programs keep running in the background |
 | `term tab <t> rename <name>` / `rename --auto` | set a title / go back to the automatic one |
 | `term tab <t> move <n>` / `move --group <g>` / `ungroup` | reorder, put in a group, take out of its group |
+
+## Popups
+
+A popup is a session of its own in a floating pane over one tab: any program,
+with keyboard, mouse and scrollback as in a pane. It is on screen only while
+its tab is; meanwhile its program keeps running.
+
+| Command | Does |
+|---|---|
+| `term popup new [--title <name>] [--session <s> \| -- cmd…]` | a popup over the active tab with a session (new one by default); prints its id |
+| `term popup ls [--json]` | the popups of every tab |
+| `term popup close <id>` | close it and end its program, as its `×` does |
+
+- `<id>` is the session's, so `termctl <id> …` and `term <id> focus` work too;
+  `term <id> detach` closes the popup and keeps the program running.
+- Without `--title` a popup is named after its command, or `Shell`.
+- Drag its title to move it and its bottom right corner to resize it. `−` or
+  its chip in the top bar puts it away; the chip brings it back.
+- It closes when its program exits, and the pane that had the focus gets it back.
+- `term tab <t> detach`, or the end of the tab's last pane, leaves its programs
+  running in the background.
+- It shows this machine's sessions only (no `--peer`).
+
+`term popup ls --json` answers `[{"id","title","tab","minimized","focused"}]`.
 
 ## Groups, view, app
 

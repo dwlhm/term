@@ -113,6 +113,7 @@ needed). Same pattern: thing, target, action.
   term <session> attach|focus|zoom|detach  show, focus, zoom, hide (keeps running)
   term tab new -- <cmd>                      a tab running cmd; prints the session id
   term tab <id|title|.> select | rename <n>
+  term popup new -- <cmd>                    a popup over the active tab; prints the session id
   term view ls --json                        tabs and the sessions they show
 Do not rearrange the user's window unless asked.`
 
@@ -237,7 +238,7 @@ Term uses standard and private OSC sequences for non-destructive observation:
 // TERM_DOCS_REVISION orders skill contents across builds, so a refresh only
 // replaces an older one. Bump it whenever TERM_DOCS_SKILL_CONTENT changes
 // (test_docs_skill_content_matches_revision fails until you do).
-TERM_DOCS_REVISION :: "4"
+TERM_DOCS_REVISION :: "5"
 TERM_DOCS_REVISION_MARK :: "<!-- term-docs-revision: " + TERM_DOCS_REVISION + " -->"
 
 TERM_DOCS_SKILL_CONTENT :: `---

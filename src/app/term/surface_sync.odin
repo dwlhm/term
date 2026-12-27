@@ -168,8 +168,8 @@ surface_sync_split_tree :: proc(app: ^Term_App) -> (changed: bool) {
 	return changed
 }
 
-// surface_sync_floating_rects updates the pixel `rect` for all floating (.Popup)
-// Pane_Entry items belonging to the active tab.
+// surface_sync_floating_rects updates the pixel `rect` for all floating Pane_Entry items
+// belonging to the active tab: .Popup surfaces and popup sessions. The others have none.
 surface_sync_floating_rects :: proc(app: ^Term_App, content_area: [4]f32) {
 	if app == nil do return
 	_, active_tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
@@ -177,6 +177,12 @@ surface_sync_floating_rects :: proc(app: ^Term_App, content_area: [4]f32) {
 		if !pane.is_floating do continue
 		pane.rect = {}
 		if pane.session == nil || active_tab == nil || active_tab.split_tree == nil do continue
+		if mux_feat.pane_is_popup_session(&pane) {
+			if pane.popup.tab_id != active_tab.id do continue
+			if chrome_splits.split_tree_find_leaf(active_tab.split_tree, active_tab.active_pane_id) != nil do pane.popup.return_pane_id = active_tab.active_pane_id
+			if !pane.is_minimized do pane.rect = popup_session_rect(content_area, app.layout.metrics, pane.placed, pane.sized)
+			continue
+		}
 		root_pane := mux_feat.multiplexer_find_surface_pane(&app.mux, pane.session, 0)
 		if root_pane == nil || chrome_splits.split_tree_find_leaf(active_tab.split_tree, root_pane.id) == nil do continue
 		s := core_terminal.terminal_surface_find(&pane.session.term, pane.surface_id)

@@ -174,8 +174,10 @@ _mark_tree_seen :: proc(node: ^chrome_splits.Split_Node, mux: ^mux_feat.Multiple
 }
 
 // app_mark_tab_seen marks every pane session in tab as having seen its current finish_seq and notifications.
+// A minimized popup session was not looked at.
 app_mark_tab_seen :: proc(tab: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer) {
 	if tab == nil || mux == nil do return
+	for &p in mux.panes do if mux_feat.pane_is_popup_session(&p) && p.popup.tab_id == tab.id && !p.is_minimized do _mark_pane_seen(mux, p.id)
 	if tab.split_tree == nil {
 		_mark_pane_seen(mux, tab.active_pane_id)
 		return

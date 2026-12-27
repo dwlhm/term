@@ -99,7 +99,7 @@ OVERVIEW_CLOSE_PARITY := #partial [Overview_Target_Kind]Parity{
 	.None       = {direct = NO_SUCH_BUTTON},
 	.Group      = {cli = "term group <g> close"},
 	.Tab        = {cli = "term tab <t> close"},
-	.Popup      = {direct = DIRECT_INTERACTION},
+	.Popup      = {cli = "term popup close <s>"},
 	.Session    = {cli = "termctl <s> kill"},
 	.Background = {direct = NO_SUCH_BUTTON},
 	.New_Tab    = {direct = NO_SUCH_BUTTON},
@@ -123,7 +123,7 @@ _check_row :: proc(t: ^testing.T, p: Parity, what: $E) {
 	line, _ := strings.replace_all(p.cli[len("term "):], "<s>", "7", context.temp_allocator)
 	line, _ = strings.replace_all(line, "<t>", "1", context.temp_allocator)
 	line, _ = strings.replace_all(line, "<g>", "1", context.temp_allocator)
-	if !strings.has_prefix(line, "tab ") && !strings.has_prefix(line, "app ") && !strings.has_prefix(line, "group ") && !strings.has_prefix(line, "view ") {
+	if !strings.has_prefix(line, "tab ") && !strings.has_prefix(line, "app ") && !strings.has_prefix(line, "group ") && !strings.has_prefix(line, "view ") && !strings.has_prefix(line, "popup ") {
 		line = strings.concatenate({"session ", line}, context.temp_allocator)
 	}
 	_, err := ctrl_feat.control_parse_request(line)

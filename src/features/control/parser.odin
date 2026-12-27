@@ -10,6 +10,8 @@ package feature_control
 //           | move --group <ref> | move <n> | ungroup
 //   session <id|.> [--peer <name>] attach | focus | zoom | detach | close | swap <id>
 //           | split [--dir h|v] [--ratio r] [--session <id>]
+//   popup new [--title <q>] [--session <id>]     popup ls [--json]
+//   popup close <id>
 //
 // --peer names the linked machine the request's sessions live on; tabs and
 // groups are always this window's.
@@ -33,6 +35,7 @@ control_parse_request :: proc(line: string) -> (req: Control_Request, err: Contr
 	case "group":   _group(&p, &req) or_return
 	case "tab":     _tab(&p, &req) or_return
 	case "session": _session(&p, &req) or_return
+	case "popup":   _popup(&p, &req) or_return
 	case:           return {}, .Unknown_Verb
 	}
 	if _, more := _peek(&p); more do return {}, .Extra_Args
@@ -136,6 +139,33 @@ _tab :: proc(p: ^_Lexer, req: ^Control_Request) -> Control_Parse_Error {
 			if to_quoted || !is_num || idx < 0 do return .Bad_Arg
 			req.index = idx
 		}
+	case:
+		return .Unknown_Verb
+	}
+	return .None
+}
+
+@(private = "file")
+_popup :: proc(p: ^_Lexer, req: ^Control_Request) -> Control_Parse_Error {
+	switch _keyword(p) or_return {
+	case "new":
+		req.verb = .Popup_New
+		for _flag_next(p) {
+			switch _keyword(p) or_return {
+			case "--title":   req.name = _name(p) or_return
+			case "--session": req.session_id = _parse_id(_arg(p) or_return) or_return
+			case:             return .Extra_Args
+			}
+		}
+	case "ls":
+		req.verb = .Popup_Ls
+		for _flag_next(p) {
+			if (_keyword(p) or_return) != "--json" do return .Extra_Args
+			req.json = true
+		}
+	case "close":
+		req.verb = .Popup_Close
+		req.session_id = _parse_id(_arg(p) or_return) or_return
 	case:
 		return .Unknown_Verb
 	}

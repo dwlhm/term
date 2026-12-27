@@ -158,7 +158,7 @@ _release_unwanted :: proc(cv: ^Composer_View, slots: []App_Layer_Key) {
 
 // composer_view_sync_app_layers keeps the eight highest-z/largest wants on app
 // layers and uploads a bound image only when its version or texture changed.
-composer_view_sync_app_layers :: proc(cv: ^Composer_View, wants: []App_Layer_Want, visible: bool = true) {
+composer_view_sync_app_layers :: proc(cv: ^Composer_View, wants: []App_Layer_Want, visible: bool = true, popup_opacity: f32 = 1.0) {
 	if cv == nil do return
 	for i in 0 ..< len(wants) {
 		wants[i].layer_id = 0
@@ -187,10 +187,14 @@ composer_view_sync_app_layers :: proc(cv: ^Composer_View, wants: []App_Layer_Wan
 			continue
 		}
 		l.scissor_rect = composer.rect_make(0, 0, cv.screen_w, cv.screen_h)
-		l.opacity = 1.0
+		want_op: f32 = clamp(popup_opacity, f32(0.0), f32(1.0)) if w.floating else f32(1.0)
+		opacity_changed := l.opacity != want_op
+		l.opacity = want_op
 		changed := app_pixels_sync_slot(cv, &cv.app_pixels[slot], l, w, visible)
 		if changed {
 			pipeline.composer_pipeline_mark_dirty(&cv.pipe, id)
+			scheduler.scheduler_mark_damage(&cv.sched, id)
+		} else if opacity_changed {
 			scheduler.scheduler_mark_damage(&cv.sched, id)
 		}
 		cv.app_keys[slot] = w.key

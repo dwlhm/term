@@ -8,7 +8,6 @@ import "core:unicode"
 import "core:unicode/utf8"
 import "../../../packages/gui"
 import gui_widgets "../../../packages/gui/widgets"
-import core_terminal "../../../packages/vt"
 import mux_feat "../../features/multiplexer"
 import tabs_feat "../../features/tabs"
 
@@ -30,7 +29,7 @@ POPUP_AVATAR_COLORS := [?]gui.Color {
 }
 
 // Popup_Chips_View must not move once filled: the chips' letters point into it, and their
-// labels into the surfaces.
+// labels into the surfaces and panes.
 Popup_Chips_View :: struct {
 	chips:   [POPUP_CHIPS_CAP]gui_widgets.Popup_Chip,
 	targets: [POPUP_CHIPS_CAP]Overview_Target, // targets[i] is chips[i]'s
@@ -48,7 +47,7 @@ popup_chips_view :: proc(v: ^Popup_Chips_View, tabs: ^tabs_feat.Tabs_Manager, mu
 	focused := mux_feat.multiplexer_get_focused_pane(mux)
 	for &target, i in v.targets[:found] {
 		root := mux_feat.multiplexer_get_pane(mux, target.pane_id)
-		label := popup_label(core_terminal.terminal_surface_find(&root.session.term, target.surface_id))
+		label := popup_label(root, target.surface_id)
 		v.chips[i] = {
 			id           = _card_id(&target),
 			letter       = _avatar_letter(&v.letters[i], label),

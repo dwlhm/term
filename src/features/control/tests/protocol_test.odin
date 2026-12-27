@@ -40,6 +40,11 @@ test_parse_valid :: proc(t: ^testing.T) {
 		{"session 7 split --dir v --ratio 0.3 --session 99", .Session_Split},
 		{"session 7 --peer box attach", .Session_Attach},
 		{"tab new --session 3 --peer box", .Tab_New},
+		{"popup new", .Popup_New},
+		{"popup new --title \"my logs\" --session 42", .Popup_New},
+		{"popup ls", .Popup_Ls},
+		{"popup ls --json", .Popup_Ls},
+		{"popup close 42", .Popup_Close},
 	}
 	for c in cases {
 		req, err := control.control_parse_request(c.line)
@@ -102,6 +107,20 @@ test_parse_errors :: proc(t: ^testing.T) {
 		{"tab new --peer box", .Missing_Arg},
 		{"session 7 --peer", .Missing_Arg},
 		{"session 7 --bogus box attach", .Extra_Args},
+		{"popup", .Missing_Arg},
+		{"popup bogus", .Unknown_Verb},
+		{"popup \"new\"", .Unknown_Verb},
+		{"popup new --title", .Missing_Arg},
+		{"popup new --title --x", .Bad_Arg},
+		{"popup new --session 0", .Bad_Id},
+		{"popup new --peer box", .Extra_Args},
+		{"popup new extra", .Extra_Args},
+		{"popup ls extra", .Extra_Args},
+		{"popup ls --tree", .Extra_Args},
+		{"popup close", .Missing_Arg},
+		{"popup close x", .Bad_Id},
+		{"popup close 0", .Bad_Id},
+		{"popup close 7 8", .Extra_Args},
 	}
 	for c in cases {
 		_, err := control.control_parse_request(c.line)
@@ -139,6 +158,11 @@ test_format_roundtrip :: proc(t: ^testing.T) {
 		{verb = .Session_Attach, session_id = 7, peer = "box"},
 		{verb = .Session_Split, session_id = 7, other_id = 9, peer = "my box"},
 		{verb = .Tab_New, session_id = 3, peer = "box"},
+		{verb = .Popup_New},
+		{verb = .Popup_New, name = "my \"logs\"", session_id = 42},
+		{verb = .Popup_New, name = "--title"},
+		{verb = .Popup_Ls, json = true},
+		{verb = .Popup_Close, session_id = 42},
 	}
 	for r in reqs {
 		line := control.control_format_request(r)

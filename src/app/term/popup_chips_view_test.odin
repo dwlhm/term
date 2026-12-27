@@ -382,7 +382,8 @@ test_popup_panel_bar_follows_the_session :: proc(t: ^testing.T) {
 
 	bar :: proc(f: ^Fixture, frame: gui.Layout_Rect, color: gui.Color) -> (w: f32) {
 		for c in gui.commands(&f.app.gui.ui) {
-			if c.kind == .Rect && c.color == color && c.rect.h == 2 && abs(c.rect.y - frame.y) <= 1 do return c.rect.w
+			same_rgb := (u32(c.color) >> 8) == (u32(color) >> 8) && (u32(c.color) & 0xFF) > 0
+			if c.kind == .Rect && same_rgb && c.rect.h == 2 && abs(c.rect.y - frame.y) <= 1 do return c.rect.w
 		}
 		return 0
 	}

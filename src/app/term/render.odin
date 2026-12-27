@@ -360,20 +360,19 @@ _app_raster_one_pane :: proc(
 ) {
 	if !app_pane_rasterizes(app, pane) || pane.is_floating != floating do return
 	load_op: contract.Gpu_Load_Op = .Clear if first^ else .Load
-	if floating && !first^ {
+	props, on_card := surface_view_chrome_props(pane, app.gui.density)
+	if on_card && !first^ {
 		// The gui draws a popup's card and pill, under this layer: the popups below must not show on them.
-		if props, ok := surface_view_chrome_props(pane, app.gui.density); ok {
-			pill := gui_widgets.panel_pill_rect(&app.gui.ui, props)
-			covered := [2][4]f32{pane.rect, [4]f32{pill.x, pill.y, pill.w, pill.h} * app.gui.density}
-			terminal_render.terminal_cutout_encode(&app.term_view.pipelines, enc, l.view, covered[:], target_w, target_h)
-		}
+		pill := gui_widgets.panel_pill_rect(&app.gui.ui, props)
+		covered := [2][4]f32{pane.rect, [4]f32{pill.x, pill.y, pill.w, pill.h} * app.gui.density}
+		terminal_render.terminal_cutout_encode(&app.term_view.pipelines, enc, l.view, covered[:], target_w, target_h)
 	}
 	first^ = false
 	dirty_cells := terminal_view_encode_pane(
 		&app.term_view, enc, pane.session, pane.id, pane.rect, pane.is_focused,
 		&app.mouse, app.time_elapsed, l.view, &app.text_atlas, app.layout.metrics,
 		target_w, target_h, load_op, app.hyperlink_openable_bg,
-		app.hyperlink_blocked_bg, pane.surface_id, pane.is_floating,
+		app.hyperlink_blocked_bg, pane.surface_id, on_card,
 		app.search.active && app.search.has_match,
 	)
 	telemetry.telemetry_add_pane(&app.diag.tel, dirty_cells)
@@ -457,8 +456,15 @@ _app_sync_composer_layers :: proc(app: ^Term_App) {
 	count := composer_view_build_app_layer_wants(app.mux.panes[:], tree, wants[:])
 	// Images of the tab's popups would lie above the peek.
 	if app.peek.active do count = app_layer_wants_drop_floating(wants[:count])
+	popup_op: f32 = 1.0 if app.peek.active else gui_host_popup_opacity(&app.gui)
 	composer_view_sync_popup(&app.composer, _app_wants_popup_layer(&app.mux))
-	composer_view_sync_app_layers(&app.composer, wants[:count], app.window_visible)
+	if popup_layer := pipeline.composer_pipeline_get_layer(&app.composer.pipe, POPUP_LAYER_ID); popup_layer != nil {
+		if popup_layer.opacity != popup_op {
+			popup_layer.opacity = popup_op
+			scheduler.scheduler_mark_damage(&app.composer.sched, POPUP_LAYER_ID)
+		}
+	}
+	composer_view_sync_app_layers(&app.composer, wants[:count], app.window_visible, popup_op)
 	order: [COMPOSER_LAYER_ORDER_CAP]composer.Layer_Id
 	chrome_on_top := overview_is_shown(&app.overview) && !gui_host_peek_in_front(&app.gui)
 	composer_view_build_layer_order(&app.composer, &app.mux, wants[:count], order[:], chrome_on_top)

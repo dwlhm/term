@@ -50,7 +50,7 @@ _control_answer :: proc(app: ^Term_App, req: plat_ipc.Request) -> (dirty: bool) 
 		// The CLI is the window's helper: what changes the window brings it
 		// to the front; reading it (and reloading the config) does not.
 		#partial switch parsed.verb {
-		case .Ping, .View_Ls, .Group_Ls, .App_Reload:
+		case .Ping, .View_Ls, .Group_Ls, .Popup_Ls, .App_Reload:
 		case:
 			if strings.has_prefix(strings.to_string(b), "ok") do app_show_window(app)
 		}
@@ -90,6 +90,12 @@ _control_dispatch :: proc(app: ^Term_App, req: ctrl_feat.Control_Request, b: ^st
 		return control_op_tab(app, req, b)
 	case .Session_Attach, .Session_Focus, .Session_Zoom, .Session_Detach, .Session_Close, .Session_Swap, .Session_Split:
 		return control_op_session(app, req, b)
+	case .Popup_New:
+		return control_op_popup_new(app, req.name, req.session_id, b)
+	case .Popup_Ls:
+		return control_op_popup_ls(app, req.json, b)
+	case .Popup_Close:
+		return control_op_popup_close(app, req.session_id, b)
 	}
 	return dirty
 }

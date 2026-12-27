@@ -17,7 +17,7 @@ import damage "../../../packages/vt/damage"
 import chrome_splits "../../../packages/splits"
 import hl "../../../packages/headless"
 
-@(private = "file")
+// _control_prepare_pane makes a pane that is in no tab yet: of session_id, or of a new shell (0).
 _control_prepare_pane :: proc(app: ^Term_App, session_id: u32, peer: string, b: ^strings.Builder) -> (pane_id: u32, sess: ^sess_feat.Terminal_Session, ok: bool) {
 	if session_id > 0 do return _control_attach_session(app, session_id, peer, b)
 	new_p, spawn_ok := app_spawn_terminal_pane(app, 24, 80)
@@ -35,7 +35,7 @@ control_op_pane_split :: proc(app: ^Term_App, tab_idx: int, target_pane: u32, di
 	pane_id, sess, ok := _control_prepare_pane(app, session_id, peer, b)
 	if !ok do return false
 	target_leaf := chrome_splits.split_tree_find_leaf(tab.split_tree, target_pane)
-	if target_leaf == nil do target_leaf = tab.split_tree
+	if target_leaf == nil do target_leaf = chrome_splits.split_tree_find_leaf(tab.split_tree, app_tab_tiled_pane(app, tab)) // a popup's session
 	kind: chrome_splits.Split_Kind = .Horizontal if dir == .Horizontal else .Vertical
 	r := ratio if (ratio > 0.0 && ratio < 1.0) else 0.5
 	chrome_splits.split_node_split(target_leaf, kind, r, pane_id, app.tabs_mgr.allocator)
@@ -75,6 +75,7 @@ control_op_pane_swap :: proc(app: ^Term_App, a, b: u32, sb: ^strings.Builder) ->
 
 control_detach_tab :: proc(app: ^Term_App, tab_idx: int) {
 	if app == nil || tab_idx < 0 || tab_idx >= len(app.tabs_mgr.entries) do return
+	app_drop_tab_popups(app, app.tabs_mgr.entries[tab_idx].id, false)
 	pane_ids: [dynamic]u32
 	defer delete(pane_ids)
 	chrome_splits.split_tree_collect_pane_ids(app.tabs_mgr.entries[tab_idx].split_tree, &pane_ids)
@@ -97,6 +98,10 @@ control_detach_tab :: proc(app: ^Term_App, tab_idx: int) {
 
 control_detach_pane :: proc(app: ^Term_App, pane_id: u32) {
 	if app == nil || pane_id == 0 do return
+	if mux_feat.pane_is_popup_session(mux_feat.multiplexer_get_pane(&app.mux, pane_id)) {
+		app_close_popup_session(app, pane_id, false)
+		return
+	}
 	if cp := mux_feat.multiplexer_get_pane(&app.mux, pane_id); cp != nil && cp.session != nil {
 		sess_feat.session_provider_release(&app.mux.provider, cp.session, false)
 		cp.session = nil

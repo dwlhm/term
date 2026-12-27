@@ -191,7 +191,7 @@ terminal_view_encode_pane :: proc(
 	load_op: contract.Gpu_Load_Op = .Load,
 	hover_openable_bg, hover_blocked_bg: [4]f32,
 	surface_id: u16 = 0,
-	is_floating: bool = false,
+	on_card: bool = false, // the gui draws the background: a popup's card
 	search_highlight: bool = false,
 ) -> (dirty_cells: int) {
 	if tv == nil || rawptr(enc) == nil || sess == nil || rawptr(target_view) == nil || text_atlas == nil do return 0
@@ -233,13 +233,11 @@ terminal_view_encode_pane :: proc(
 	bg, has_bg := default_bg.?
 	radius := metrics.border_radius
 	opacity := metrics.pane_opacity
-	if is_floating {
-		if s := core_terminal.terminal_surface_find(&sess.term, surface_id); s != nil && s.chrome != .None {
-			has_bg = true
-			bg = {0.08, 0.09, 0.12, 0.0}
-			radius = 0.0
-			opacity = 0.0
-		}
+	if on_card {
+		has_bg = true
+		bg = {0.08, 0.09, 0.12, 0.0}
+		radius = 0.0
+		opacity = 0.0
 	}
 
 	saved_g, saved_d := sess.term.grid, sess.term.damage

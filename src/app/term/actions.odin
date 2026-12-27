@@ -122,10 +122,11 @@ app_select_tab :: proc(app: ^Term_App, idx: int) {
 	app.layout.top_bar_reveal_timer = 2.0
 }
 
-// app_close_tab releases every pane referenced by the tab's split tree before
-// removing the tab, so no session/PTY is left orphaned in the multiplexer.
+// app_close_tab releases every pane referenced by the tab's split tree, and its popup
+// sessions, before removing the tab, so no session/PTY is left orphaned in the multiplexer.
 app_close_tab :: proc(app: ^Term_App, tab_idx: int) {
 	if app == nil || tab_idx < 0 || tab_idx >= len(app.tabs_mgr.entries) do return
+	app_drop_tab_popups(app, app.tabs_mgr.entries[tab_idx].id, true)
 
 	pane_ids: [dynamic]u32
 	defer delete(pane_ids)
@@ -177,6 +178,10 @@ app_close_tab :: proc(app: ^Term_App, tab_idx: int) {
 // and closes the tab if no panes remain.
 app_close_pane :: proc(app: ^Term_App, pane_id: u32) {
 	if app == nil || pane_id == 0 do return
+	if mux_feat.pane_is_popup_session(mux_feat.multiplexer_get_pane(&app.mux, pane_id)) {
+		app_close_popup_session(app, pane_id, true)
+		return
+	}
 
 	if cp := mux_feat.multiplexer_get_pane(&app.mux, pane_id); cp != nil && cp.session != nil && cp.surface_id == 0 {
 		core_terminal.terminal_surfaces_reset(&cp.session.term)
@@ -199,6 +204,8 @@ app_close_pane :: proc(app: ^Term_App, pane_id: u32) {
 		_ = chrome_splits.split_tree_remove_pane(&tab.split_tree, pane_id, app.tabs_mgr.allocator)
 		if tab.split_tree == nil {
 			mux_feat.multiplexer_close_pane(&app.mux, pane_id, true)
+			// The tab ends with its last pane; nobody asked to end the programs in its popups.
+			app_drop_tab_popups(app, tab.id, false)
 			app_close_tab(app, found_tab_idx)
 			return
 		}
@@ -297,7 +304,7 @@ app_cycle_tab_pane :: proc(app: ^Term_App, forward: bool) {
 	}
 }
 
-@(private = "file")
+@(private)
 _focus_tab_pane :: proc(app: ^Term_App, active_tab: ^tabs_feat.Tab_Entry, pane_id: u32) {
 	old_p := mux_feat.multiplexer_get_focused_pane(&app.mux)
 	if old_p != nil && old_p.session != nil && old_p.id != pane_id {
@@ -380,11 +387,16 @@ app_minimize_popup :: proc(app: ^Term_App, pane_id: u32) {
 	_ = app_sync_layout_and_winsize(app, false)
 }
 
-// app_close_popup ends surface_id of the session in root_pane_id.
+// app_close_popup ends surface_id of the session in root_pane_id, or the whole session when that
+// is a popup itself.
 app_close_popup :: proc(app: ^Term_App, root_pane_id: u32, surface_id: u16) {
 	if app == nil do return
 	root := mux_feat.multiplexer_get_pane(&app.mux, root_pane_id)
 	if root == nil || root.session == nil do return
+	if mux_feat.pane_is_popup_session(root) {
+		app_close_popup_session(app, root_pane_id, true)
+		return
+	}
 	if p := mux_feat.multiplexer_find_surface_pane(&app.mux, root.session, surface_id); p != nil do _popup_yield_focus(app, p)
 	sess_feat.session_close_pane(root.session, surface_id)
 	_ = app_sync_layout_and_winsize(app, false)
@@ -413,7 +425,9 @@ app_drag_popup :: proc(app: ^Term_App, pane_id: u32, delta: [2]f32, started: boo
 app_resize_popup :: proc(app: ^Term_App, pane_id: u32, delta: [2]f32, started: bool) {
 	p := _popup_pane(app, pane_id)
 	if p == nil || p.rect[2] <= 0 do return
-	if s := core_terminal.terminal_surface_find(&p.session.term, p.surface_id); s == nil || !s.resizable do return
+	if !mux_feat.pane_is_popup_session(p) {
+		if s := core_terminal.terminal_surface_find(&p.session.term, p.surface_id); s == nil || !s.resizable do return
+	}
 	_popup_take_focus(app, p)
 	scale := max(1, app.layout.metrics.scale)
 	if started {
@@ -450,19 +464,24 @@ _popup_take_focus :: proc(app: ^Term_App, p: ^mux_feat.Pane_Entry) {
 _popup_pane :: proc(app: ^Term_App, pane_id: u32) -> ^mux_feat.Pane_Entry {
 	if app == nil do return nil
 	p := mux_feat.multiplexer_get_pane(&app.mux, pane_id)
-	return p if p != nil && p.is_floating && p.session != nil && p.surface_id != 0 else nil
+	return p if p != nil && p.is_floating && p.session != nil && (p.surface_id != 0 || mux_feat.pane_is_popup_session(p)) else nil
 }
 
-// _popup_yield_focus gives the focus of popup p to the pane of its program.
-@(private = "file")
+// _popup_yield_focus gives the focus of popup p to the pane of its program, or that of a popup
+// session to the pane that had it before.
+@(private)
 _popup_yield_focus :: proc(app: ^Term_App, p: ^mux_feat.Pane_Entry) {
-	root := mux_feat.multiplexer_find_surface_pane(&app.mux, p.session, 0)
-	if root == nil do return
-	tab_idx := app_tab_of_pane(app, root.id)
+	holder := p
+	if !mux_feat.pane_is_popup_session(p) do holder = mux_feat.multiplexer_find_surface_pane(&app.mux, p.session, 0)
+	if holder == nil do return
+	tab_idx := app_tab_of_pane(app, holder.id)
 	if tab_idx < 0 do return
 	tab := &app.tabs_mgr.entries[tab_idx]
-	if app.mux.focused_pane_id == p.id do _focus_tab_pane(app, tab, root.id)
-	else if tab.active_pane_id == p.id do tab.active_pane_id = root.id
+	if app.mux.focused_pane_id != p.id && tab.active_pane_id != p.id do return
+	heir := app_tab_tiled_pane(app, tab) if holder == p else holder.id
+	if heir == 0 do return
+	if app.mux.focused_pane_id == p.id do _focus_tab_pane(app, tab, heir)
+	else do tab.active_pane_id = heir
 }
 
 // app_open_in_finder reveals the working directory of the active pane in macOS Finder.
@@ -592,10 +611,7 @@ app_execute_action :: proc(app: ^Term_App, act: Action_Id) {
 		if !ok do return
 		_, active_tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
 		if active_tab != nil && active_tab.split_tree != nil {
-			target_leaf := chrome_splits.split_tree_find_leaf(active_tab.split_tree, app.mux.focused_pane_id)
-			if target_leaf == nil {
-				target_leaf = active_tab.split_tree
-			}
+			target_leaf := chrome_splits.split_tree_find_leaf(active_tab.split_tree, app_tab_tiled_pane(app, active_tab))
 			chrome_splits.split_node_split(target_leaf, .Horizontal, 0.5, new_p, app.tabs_mgr.allocator)
 			mux_feat.multiplexer_focus_pane(&app.mux, new_p)
 			active_tab.active_pane_id = new_p
@@ -608,10 +624,7 @@ app_execute_action :: proc(app: ^Term_App, act: Action_Id) {
 		if !ok do return
 		_, active_tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
 		if active_tab != nil && active_tab.split_tree != nil {
-			target_leaf := chrome_splits.split_tree_find_leaf(active_tab.split_tree, app.mux.focused_pane_id)
-			if target_leaf == nil {
-				target_leaf = active_tab.split_tree
-			}
+			target_leaf := chrome_splits.split_tree_find_leaf(active_tab.split_tree, app_tab_tiled_pane(app, active_tab))
 			chrome_splits.split_node_split(target_leaf, .Vertical, 0.5, new_p, app.tabs_mgr.allocator)
 			mux_feat.multiplexer_focus_pane(&app.mux, new_p)
 			active_tab.active_pane_id = new_p
@@ -632,7 +645,7 @@ app_execute_action :: proc(app: ^Term_App, act: Action_Id) {
 
 	case .Pane_Toggle_Zoom:
 		p := mux_feat.multiplexer_get_focused_pane(&app.mux)
-		if p != nil do app_toggle_pane_zoom(app, p.id)
+		if p != nil && !p.is_floating do app_toggle_pane_zoom(app, p.id) // a popup is no part of the split
 
 	case .Clipboard_Copy:
 		p := mux_feat.multiplexer_get_focused_pane(&app.mux)

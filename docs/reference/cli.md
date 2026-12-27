@@ -21,7 +21,7 @@ Must appear **before** the command or session target:
 
 ## Global Commands
 
-These 11 verbs are reserved and cannot be used as `--name` for a session (nor can the first words of the GUI's [`term`](term.md) CLI: `app`, `view`, `group`, `tab`, `help`, `client`, `attach`, `pane`):
+These 11 verbs are reserved and cannot be used as `--name` for a session (nor can the first words of the GUI's [`term`](term.md) CLI: `app`, `view`, `group`, `tab`, `popup`, `help`, `client`, `attach`, `pane`):
 
 | Command | Summary |
 |---|---|
