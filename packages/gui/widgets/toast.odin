@@ -11,8 +11,11 @@ package gui_widgets
 // Contract notes:
 //   - The caller owns what is shown and for how long: clicks are only reported,
 //     and the toast stays until the caller stops building it.
-//   - x and y are from the top left of its parent. Its width follows its text;
-//     near the right edge of the window the title and context are cut off.
+//   - x and y are from the top left of its parent. Its width follows its text,
+//     up to max_width and the right edge of the window; past that first the
+//     context is cut off, then the title.
+//   - Without its button (hide_action) the whole toast is the button: a click
+//     anywhere but on "+N" is action_clicked.
 //   - It takes the pointer, so clicks do not reach what is below it, but never
 //     the keyboard focus: it may appear while the user is typing.
 
@@ -40,6 +43,7 @@ Toast_Theme :: struct {
 	font_size:        f32,
 	button_font_size: f32,
 	more_font_size:   f32,
+	title_gap:        f32, // title to context
 }
 
 TOAST_THEME_DEFAULT :: Toast_Theme {
@@ -62,6 +66,7 @@ TOAST_THEME_DEFAULT :: Toast_Theme {
 	font_size        = 12,
 	button_font_size = 11,
 	more_font_size   = 10,
+	title_gap        = 4, // about a space
 }
 
 TOAST_ACTION_DEFAULT :: "Open"
@@ -69,11 +74,11 @@ TOAST_ACTION_DEFAULT :: "Open"
 @(private = "file")
 TOAST_PAD_LEFT :: f32(12)
 @(private = "file")
-TOAST_PAD_RIGHT :: f32(6)
+TOAST_PAD_RIGHT :: f32(6) // after a button
 @(private = "file")
 TOAST_GAP :: f32(8)
 @(private = "file")
-TOAST_TITLE_GAP :: f32(4) // title to context: about a space
+TOAST_CONTEXT_SHRINK :: f32(1000) // against the title's 1: the context gives way first
 @(private = "file")
 TOAST_WINDOW_MARGIN :: f32(8)
 @(private = "file")
@@ -101,6 +106,10 @@ Toast_Props :: struct {
 	accent_color:  gui.Color, // 0 = theme.accent
 	rim_color:     gui.Color, // 0 = theme.rim
 	action_label:  string, // empty = TOAST_ACTION_DEFAULT
+	hide_action:     bool, // no button: the whole toast takes the click
+	leading_icon:    string, // a glyph in title_text instead of the dot
+	no_dot:          bool, // neither dot nor its gap; leading_icon still shows
+	max_width:       f32, // <= 0: only the window's edge limits it
 	more_count:      int, // <= 0 leaves out the divider and "+N"
 	opacity:         f32, // 0 treated as 1: to hide the toast, do not build it
 	offset:          [2]f32, // post-layout transform offset (no relayout)
@@ -125,7 +134,51 @@ toast_theme_resolve :: proc "contextless" (theme: Toast_Theme) -> Toast_Theme {
 	if out.font_size <= 0 do out.font_size = def.font_size
 	if out.button_font_size <= 0 do out.button_font_size = def.button_font_size
 	if out.more_font_size <= 0 do out.more_font_size = def.more_font_size
+	if out.title_gap <= 0 do out.title_gap = def.title_gap
 	return out
+}
+
+@(private = "file")
+toast_action_label :: proc "contextless" (props: ^Toast_Props) -> string {
+	return props.action_label if len(props.action_label) > 0 else TOAST_ACTION_DEFAULT
+}
+
+@(private = "file")
+toast_pad_right :: proc "contextless" (props: ^Toast_Props) -> f32 {
+	return TOAST_PAD_LEFT if props.hide_action && props.more_count <= 0 else TOAST_PAD_RIGHT
+}
+
+@(private = "file")
+toast_more_text :: proc(buf: ^[TOAST_MORE_BYTES]u8, count: int) -> string {
+	buf[0] = '+'
+	digits := strconv.write_int(buf[1:], i64(count), 10)
+	return string(buf[:1 + len(digits)])
+}
+
+// toast_measure_width is the width the toast takes when nothing cuts it off:
+// neither max_width nor the window's edge counts. 0 for a toast without a title.
+toast_measure_width :: proc(ui: ^gui.Ui, props: Toast_Props) -> f32 {
+	if ui == nil || len(props.title) == 0 do return 0
+	props := props
+	theme := toast_theme_resolve(props.theme)
+	width := TOAST_PAD_LEFT + toast_pad_right(&props)
+	if len(props.leading_icon) > 0 {
+		width += gui.measure_text(ui, props.leading_icon, theme.font_size).x + TOAST_GAP
+	} else if !props.no_dot {
+		width += TOAST_DOT + TOAST_GAP
+	}
+	width += gui.measure_text(ui, props.title, theme.font_size).x
+	if len(props.context_label) > 0 do width += theme.title_gap + gui.measure_text(ui, props.context_label, theme.font_size).x
+	if len(props.status) > 0 do width += TOAST_GAP + gui.measure_text(ui, props.status, theme.font_size).x
+	if !props.hide_action {
+		width += TOAST_GAP + 2 * TOAST_ACTION_PAD_X + gui.measure_text(ui, toast_action_label(&props), theme.button_font_size).x
+	}
+	if props.more_count > 0 {
+		buf: [TOAST_MORE_BYTES]u8
+		text_w := gui.measure_text(ui, toast_more_text(&buf, props.more_count), theme.more_font_size).x
+		width += TOAST_GAP + TOAST_DIVIDER.x + TOAST_GAP + max(text_w + 2 * TOAST_MORE_PAD_X, TOAST_MORE_MIN_W)
+	}
+	return width
 }
 
 @(private = "file")
@@ -163,15 +216,18 @@ toast_button :: proc(ui: ^gui.Ui, b: Toast_Button, interactive := true, loc := #
 
 toast :: proc(ui: ^gui.Ui, props: Toast_Props, key: u64 = 0, loc := #caller_location) -> (res: Toast_Result) {
 	if ui == nil || len(props.title) == 0 do return
+	props := props
 	theme := toast_theme_resolve(props.theme)
 	accent := props.accent_color if props.accent_color != 0 else theme.accent
+	max_width := max(ui.width - props.x - TOAST_WINDOW_MARGIN, 0)
+	if props.max_width > 0 do max_width = min(max_width, props.max_width)
 
 	style := gui.Style {
 		position    = .Absolute,
 		inset       = {left = gui.px(props.x), top = gui.px(props.y)},
 		height      = gui.px(theme.height),
-		max_width   = gui.px(max(ui.width - props.x - TOAST_WINDOW_MARGIN, 0)),
-		padding     = {left = gui.px(TOAST_PAD_LEFT), right = gui.px(TOAST_PAD_RIGHT)},
+		max_width   = gui.px(max_width),
+		padding     = {left = gui.px(TOAST_PAD_LEFT), right = gui.px(toast_pad_right(&props))},
 		align_items = .Center,
 		column_gap  = gui.px(TOAST_GAP),
 	}
@@ -186,36 +242,44 @@ toast :: proc(ui: ^gui.Ui, props: Toast_Props, key: u64 = 0, loc := #caller_loca
 		shadow        = theme.shadow,
 		opacity       = min(props.opacity, 1) if props.opacity > 0 else f32(1),
 		offset        = props.offset,
-		flags         = {.Hit, .Reads_Size} if interactive else {.Reads_Size},
+		cursor        = .Pointer if interactive && props.hide_action else .Default,
+		flags        = {.Hit, .Reads_Size} if interactive else {.Reads_Size},
 	}
 	root := gui.node_open(ui, "toast", style, visual, key = key, loc = loc)
 	defer gui.node_close(ui)
 	res.rect, _ = gui.node_rect(ui, root)
 
-	if box(ui, {width = gui.px(TOAST_DOT), height = gui.px(TOAST_DOT), shrink = 0}, {bg = accent, radius = TOAST_DOT / 2}) {}
+	if len(props.leading_icon) > 0 {
+		label(ui, props.leading_icon, theme.title_text, theme.font_size)
+	} else if !props.no_dot {
+		if box(ui, {width = gui.px(TOAST_DOT), height = gui.px(TOAST_DOT), shrink = 0}, {bg = accent, radius = TOAST_DOT / 2}) {}
+	}
 
-	if box(ui, {min_width = gui.px(0), align_items = .Center, column_gap = gui.px(TOAST_TITLE_GAP)}) {
+	if box(ui, {min_width = gui.px(0), align_items = .Center, column_gap = gui.px(theme.title_gap)}) {
 		clipped_text(ui, props.title, theme.title_text, theme.font_size, .Semi_Bold, {})
-		clipped_text(ui, props.context_label, theme.context_text, theme.font_size, .Regular, {})
+		clipped_text(ui, props.context_label, theme.context_text, theme.font_size, .Regular, {shrink = TOAST_CONTEXT_SHRINK})
 	}
 	if len(props.status) > 0 do label(ui, props.status, accent, theme.font_size, .Semi_Bold)
 
-	res.action_clicked = toast_button(ui, {
-		label     = props.action_label if len(props.action_label) > 0 else TOAST_ACTION_DEFAULT,
-		bg        = theme.button_bg,
-		hover_bg  = theme.button_hover_bg,
-		text      = theme.button_text,
-		font_size = theme.button_font_size,
-		pad_x     = TOAST_ACTION_PAD_X,
-	}, interactive)
+	if props.hide_action {
+		// "+N" is hit before the toast around it, so its click does not come here.
+		res.action_clicked = interactive && .Clicked in gui.response(ui, root)
+	} else {
+		res.action_clicked = toast_button(ui, {
+			label     = toast_action_label(&props),
+			bg        = theme.button_bg,
+			hover_bg  = theme.button_hover_bg,
+			text      = theme.button_text,
+			font_size = theme.button_font_size,
+			pad_x     = TOAST_ACTION_PAD_X,
+		}, interactive)
+	}
 
 	if props.more_count > 0 {
 		if box(ui, {width = gui.px(TOAST_DIVIDER.x), height = gui.px(TOAST_DIVIDER.y), shrink = 0}, {bg = theme.divider}) {}
 		buf: [TOAST_MORE_BYTES]u8 // node_open copies the text
-		buf[0] = '+'
-		digits := strconv.write_int(buf[1:], i64(props.more_count), 10)
 		res.more_clicked = toast_button(ui, {
-			label     = string(buf[:1 + len(digits)]),
+			label     = toast_more_text(&buf, props.more_count),
 			bg        = theme.more_bg,
 			hover_bg  = theme.more_hover_bg,
 			text      = theme.button_text,

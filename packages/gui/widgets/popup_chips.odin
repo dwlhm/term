@@ -1,8 +1,9 @@
 package gui_widgets
 
-// Popup chips: one pill per popup in a row that ends at right_x. When the row
-// is wider than max_width, one pill takes its place: a stack of the first
-// avatars and a "+N" badge for the rest.
+// Popup chips: one pill per popup in a row that ends at right_x. When there
+// are more than POPUP_CHIPS_MAX_ROW popups or the row is wider than max_width,
+// one pill takes its place: a stack of the first avatars and a "+N" badge for
+// the rest.
 //
 //	res := w.popup_chips(ui, {right_x = width - 8, y = 8, max_width = room, chips = chips})
 //	if res.clicked do toggle(res.clicked_id)
@@ -80,6 +81,9 @@ POPUP_CHIPS_THEME_DEFAULT :: Popup_Chips_Theme {
 }
 
 POPUP_CHIPS_MAX_AVATARS :: 5
+// More than this many popups always collapse into the avatar stack, even when
+// max_width would fit individual pills.
+POPUP_CHIPS_MAX_ROW :: 5
 
 @(private = "file")
 CHIP_PAD_LEFT :: f32(5)
@@ -146,6 +150,7 @@ chip_width :: proc(ui: ^gui.Ui, c: ^Popup_Chip, theme: ^Popup_Chips_Theme) -> f3
 // more than a full row.
 @(private = "file")
 chips_fit :: proc(ui: ^gui.Ui, props: ^Popup_Chips_Props, theme: ^Popup_Chips_Theme) -> bool {
+	if len(props.chips) > POPUP_CHIPS_MAX_ROW do return false
 	total: f32
 	for &c, i in props.chips {
 		if i > 0 do total += theme.gap
@@ -162,18 +167,32 @@ more_text :: proc(buf: ^[STACK_MORE_BYTES]u8, count: int) -> string {
 	return string(buf[:1 + len(digits)])
 }
 
+// stack_width is the width of the stack with shown > 0 avatars of count popups.
+@(private = "file")
+stack_width :: proc(ui: ^gui.Ui, count, shown: int, theme: ^Popup_Chips_Theme) -> f32 {
+	width := 2 * STACK_PAD_X + f32(shown) * (STACK_AVATAR - STACK_OVERLAP) + STACK_OVERLAP
+	if count > shown {
+		buf: [STACK_MORE_BYTES]u8
+		text_w := gui.measure_text(ui, more_text(&buf, count - shown), theme.avatar_font_size).x
+		width += max(text_w + 2 * STACK_MORE_PAD_X, STACK_AVATAR) - STACK_OVERLAP
+	}
+	return width
+}
+
+// popup_chips_stack_width is the room the row needs once its chips are a stack:
+// with every avatar the stack shows by itself. 0 without popups.
+popup_chips_stack_width :: proc(ui: ^gui.Ui, count: int, theme: Popup_Chips_Theme = {}) -> f32 {
+	if ui == nil || count <= 0 do return 0
+	resolved := popup_chips_theme_resolve(theme)
+	return stack_width(ui, count, min(count, POPUP_CHIPS_MAX_AVATARS), &resolved)
+}
+
 // stack_avatar_count is how many avatars fit max_width beside the badge that
 // counts the others.
 @(private = "file")
 stack_avatar_count :: proc(ui: ^gui.Ui, count: int, max_width: f32, theme: ^Popup_Chips_Theme) -> int {
-	buf: [STACK_MORE_BYTES]u8
 	for shown := min(count, POPUP_CHIPS_MAX_AVATARS); shown > 0; shown -= 1 {
-		width := 2 * STACK_PAD_X + f32(shown) * (STACK_AVATAR - STACK_OVERLAP) + STACK_OVERLAP
-		if count > shown {
-			text_w := gui.measure_text(ui, more_text(&buf, count - shown), theme.avatar_font_size).x
-			width += max(text_w + 2 * STACK_MORE_PAD_X, STACK_AVATAR) - STACK_OVERLAP
-		}
-		if width <= max_width do return shown
+		if stack_width(ui, count, shown, theme) <= max_width do return shown
 	}
 	return 0
 }

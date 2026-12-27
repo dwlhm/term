@@ -338,6 +338,8 @@ popup_chips_fit_boundaries :: proc(t: ^testing.T) {
 		{THREE[:1], 66, 1, "", 30},
 		{chips[:5], 300, 5, "", 110},
 		{chips[:6], 300, 5, "+1", 134},
+		{chips[:6], 4000, 5, "+1", 134}, // > 5 always stacks, even with ample width
+		{chips[:11], 4000, 5, "+6", 134},
 		{chips[:], 140, 5, "+19", 140},
 		{chips[:], 139, 4, "+20", 120},
 	}
@@ -349,6 +351,10 @@ popup_chips_fit_boundaries :: proc(t: ^testing.T) {
 		testing.expectf(t, count(&u, .Rect) == 1 + c.avatars + badges, "%d chips in %v px: %d boxes", len(c.chips), c.max_width, count(&u, .Rect))
 		if badges > 0 do text_cmd(t, &u, c.more)
 	}
+
+	// Up to 5 chips with ample width still render as individual pills.
+	frame(&u, props_of(chips[:5], 4000))
+	testing.expect_value(t, count(&u, .Shadow), 5)
 
 	// A stack without a badge opens the overview too.
 	props := props_of(THREE[:], 100)

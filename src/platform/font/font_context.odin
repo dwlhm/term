@@ -13,11 +13,14 @@ import "core:unicode/utf8"
 import tc "../../../packages/text/core"
 import uw "../../../packages/vt/unicode_width"
 
+// The bundled Nerd Font symbols: icons in the private use area.
+SYMBOLS_FONT_PATH :: "assets/fonts/SymbolsNerdFontMono-Regular.ttf"
+
 FONT_DISCOVERY_PATHS := []string{
 	"assets/fonts/GeistMonoNerdFont-Regular.otf",
 	"assets/fonts/MapleMono-NF-Regular.ttf",
 	"assets/fonts/MapleMono-Regular.ttf",
-	"assets/fonts/SymbolsNerdFontMono-Regular.ttf",
+	SYMBOLS_FONT_PATH,
 	"/Library/Fonts/MesloLGS NF Regular.ttf",
 	"/Library/Fonts/JetBrainsMonoNerdFont-Regular.ttf",
 	"/System/Library/Fonts/SFNSMono.ttf",
@@ -35,7 +38,7 @@ UI_FONT_DISCOVERY_PATHS := []string{
 MAX_FALLBACKS :: 32
 
 FALLBACK_DISCOVERY_PATHS := []string{
-	"assets/fonts/SymbolsNerdFontMono-Regular.ttf",
+	SYMBOLS_FONT_PATH,
 	"/System/Library/Fonts/SFNSMono.ttf",
 	"/System/Library/Fonts/Apple Symbols.ttf",
 	"/System/Library/Fonts/Menlo.ttc",
@@ -44,7 +47,7 @@ FALLBACK_DISCOVERY_PATHS := []string{
 }
 
 UI_FALLBACK_DISCOVERY_PATHS := []string{
-	"assets/fonts/SymbolsNerdFontMono-Regular.ttf",
+	SYMBOLS_FONT_PATH,
 	"/System/Library/Fonts/SFNS.ttf",
 	"/System/Library/Fonts/Apple Symbols.ttf",
 	"/Library/Fonts/Arial Unicode.ttf",

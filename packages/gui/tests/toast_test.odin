@@ -279,6 +279,133 @@ toast_long_title_gives_way_to_the_buttons :: proc(t: ^testing.T) {
 }
 
 @(test)
+toast_context_gives_way_before_the_title :: proc(t: ^testing.T) {
+	u: gui.Ui
+	start(t, &u)
+	defer stop(t, &u)
+
+	props := PROPS
+	props.context_label = "a context much longer than the toast may be"
+	props.max_width = 233
+	frame(&u, props)
+	testing.expect_value(t, frame(&u, props).rect, gui.Layout_Rect{8, 8, 233, 30})
+	clips: [dynamic]gui.Layout_Rect
+	defer delete(clips)
+	for c in gui.commands(&u) do if c.kind == .Clip_Push do append(&clips, c.rect)
+	if !testing.expect_value(t, len(clips), 2) do return
+	testing.expect(t, abs(clips[0].w - 24) <= 1, "the whole title")
+	testing.expect(t, abs(clips[1].w - 36) <= 1, "the context has the rest")
+
+	// A max_width past the window's edge does not count.
+	props.x, props.max_width = 700, 500
+	frame(&u, props)
+	testing.expect_value(t, frame(&u, props).rect.w, 92)
+}
+
+@(private = "file")
+COMPACT :: w.Toast_Props {
+	x            = 8,
+	y            = 8,
+	title        = "vite",
+	status       = "failed",
+	accent_color = RED,
+	hide_action  = true,
+}
+
+@(test)
+toast_without_action_is_one_button :: proc(t: ^testing.T) {
+	u: gui.Ui
+	start(t, &u)
+	defer stop(t, &u)
+
+	frame(&u, COMPACT)
+	res := frame(&u, COMPACT)
+	testing.expect_value(t, res.rect, gui.Layout_Rect{8, 8, 108, 30}) // dot, title, status, 12 at both ends
+	testing.expect_value(t, count(&u, .Text), 2)
+	testing.expect_value(t, count(&u, .Rect), 2) // pill and dot
+	testing.expect(t, !res.action_clicked)
+
+	title, status := center(text_cmd(t, &u, "vite").rect), center(text_cmd(t, &u, "failed").rect)
+	for p in ([?][2]f32{title, status, {11, 23}, {113, 23}}) {
+		press, release := click(&u, COMPACT, p)
+		testing.expect(t, !press.action_clicked, "a press alone is no click")
+		testing.expectf(t, release.action_clicked && !release.more_clicked, "a click at %v", p)
+		testing.expect_value(t, u.cursor, gui.Cursor.Pointer)
+		testing.expect(t, !frame(&u, COMPACT).action_clicked, "a click is reported once")
+	}
+	_, release := click(&u, COMPACT, {200, 23})
+	testing.expect(t, !release.action_clicked, "beside the toast")
+
+	// "+N" keeps its own click.
+	props := COMPACT
+	props.more_count = 2
+	frame(&u, props)
+	_, release = click(&u, props, center(text_cmd(t, &u, "+2").rect))
+	testing.expect(t, release.more_clicked && !release.action_clicked, "+N")
+	_, release = click(&u, props, title)
+	testing.expect(t, release.action_clicked && !release.more_clicked, "the rest")
+
+	props.non_interactive = true
+	_, release = click(&u, props, title)
+	testing.expect(t, release == {rect = release.rect}, "a toast that fades out takes no click")
+}
+
+@(test)
+toast_leading_icon_and_no_dot :: proc(t: ^testing.T) {
+	u: gui.Ui
+	start(t, &u)
+	defer stop(t, &u)
+
+	props := COMPACT
+	props.leading_icon = "!"
+	frame(&u, props)
+	testing.expect_value(t, count(&u, .Rect), 1) // only the pill
+	icon := text_cmd(t, &u, "!")
+	testing.expect_value(t, icon.rect.x, 20)
+	testing.expect_value(t, icon.color, w.TOAST_THEME_DEFAULT.title_text)
+	testing.expect_value(t, text_cmd(t, &u, "vite").rect.x, 34)
+
+	props.no_dot = true
+	frame(&u, props)
+	testing.expect_value(t, text_cmd(t, &u, "!").rect.x, 20)
+
+	props.leading_icon = ""
+	frame(&u, props)
+	testing.expect_value(t, count(&u, .Rect), 1)
+	testing.expect_value(t, text_cmd(t, &u, "vite").rect.x, 20)
+}
+
+@(test)
+toast_measured_width_is_the_drawn_one :: proc(t: ^testing.T) {
+	u: gui.Ui
+	start(t, &u)
+	defer stop(t, &u)
+
+	testing.expect_value(t, w.toast_measure_width(&u, PROPS), 233)
+	testing.expect_value(t, w.toast_measure_width(&u, COMPACT), 108)
+	testing.expect_value(t, w.toast_measure_width(&u, {}), 0)
+	testing.expect_value(t, w.toast_measure_width(nil, PROPS), 0)
+
+	variants: [6]w.Toast_Props
+	for &v in variants do v = PROPS
+	variants[0].hide_action = true
+	variants[1].hide_action, variants[1].more_count = true, 0
+	variants[2].leading_icon, variants[2].context_label = "!!", ""
+	variants[3].no_dot, variants[3].status = true, ""
+	variants[4].action_label, variants[4].more_count = "Show it", 12345
+	variants[5].theme = w.TOAST_THEME_DEFAULT
+	variants[5].theme.title_gap = 20
+	for v, i in variants {
+		frame(&u, v)
+		testing.expectf(t, frame(&u, v).rect.w == w.toast_measure_width(&u, v), "variant %d", i)
+	}
+
+	limited := PROPS
+	limited.max_width = 100
+	testing.expect_value(t, w.toast_measure_width(&u, limited), 233)
+}
+
+@(test)
 toast_frames_do_not_allocate :: proc(t: ^testing.T) {
 	u: gui.Ui
 	start(t, &u)
@@ -299,6 +426,9 @@ toast_frames_do_not_allocate :: proc(t: ^testing.T) {
 			props.opacity = f32(i + 1) / 20
 			click(&u, props, {172, 23}) // Open
 			click(&u, props, {222, 23}) // +N
+			props.hide_action, props.leading_icon = i % 2 == 0, "!" if i % 3 == 0 else ""
+			props.max_width = w.toast_measure_width(&u, props) - f32(i)
+			click(&u, props, {50, 23})
 		}
 	}
 	testing.expect_value(t, track.total_allocation_count, 0)

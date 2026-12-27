@@ -273,6 +273,7 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	app.gui.divider_anim = &app.divider_anim
 	app.gui.drop_effect = &app.drop_effect
 	app.gui.snapshots = &app.composer.snapshots
+	app.gui.window_focused = &app.window_focused
 	drop_effect_init(&app.drop_effect, config_resolve_drop_animation(&app.config))
 	divider_anim_reset(&app.divider_anim)
 
@@ -461,7 +462,7 @@ app_run :: proc(app: ^Term_App) {
 
 		for &p in app.mux.panes do if p.session != nil do sess_feat.session_set_pixel_requests_paused(p.session, !app.window_visible)
 		drained, shown := mux_feat.multiplexer_drain_all(&app.mux)
-		app_mark_active_tab_seen(&app.tabs_mgr, &app.mux)
+		app_see_active_tab(app)
 		telemetry.telemetry_add_drain(&app.diag.tel, drained)
 		if shown do term_dirty = true
 		if drained > 0 {

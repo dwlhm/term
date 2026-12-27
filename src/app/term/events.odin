@@ -136,7 +136,7 @@ app_event_watch :: proc "c" (userdata: rawptr, event: ^sdl3.Event) -> bool {
 			_, shown_pre := mux_feat.multiplexer_drain_all(&app.mux)
 			resized := app_handle_window_resize(app)
 			_, shown_post := mux_feat.multiplexer_drain_all(&app.mux)
-			app_mark_active_tab_seen(&app.tabs_mgr, &app.mux)
+			app_see_active_tab(app)
 			expose := event.type == .WINDOW_EXPOSED || event.type == .WINDOW_RESTORED
 			if resized || shown_pre || shown_post || expose {
 				app_render_frame(app, true)
@@ -756,6 +756,7 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 			if pane != nil && pane.session != nil {
 				mouse_protocol_report_focus(pane.session, true, pane.surface_id)
 			}
+			app_mark_chrome_dirty(app)
 			dirty.term = true
 			dirty.chrome = true
 		case .WINDOW_MOUSE_LEAVE:
@@ -770,15 +771,14 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 			if pane != nil && pane.session != nil {
 				mouse_protocol_report_focus(pane.session, false, pane.surface_id)
 			}
-			if app.mouse.hover_link.active {
-				dirty.term = true
-			}
-			if _clear_pill_hover(app) do dirty.chrome = true
+			_ = _clear_pill_hover(app)
 			app.mouse.hover_link = {}
 			divider_anim_on_mouse_leave(&app.divider_anim)
 			app_set_mouse_cursor(.Default)
 			plat_win.platform_set_window_movable(app.window.handle, true)
+			app_mark_chrome_dirty(app)
 			dirty.term = true
+			dirty.chrome = true
 		case .WINDOW_PIXEL_SIZE_CHANGED, .WINDOW_RESIZED, .WINDOW_EXPOSED, .WINDOW_LEAVE_FULLSCREEN, .WINDOW_ENTER_FULLSCREEN, .WINDOW_RESTORED:
 			sdl3.FlushEvents(sdl3.EventType.WINDOW_RESIZED, sdl3.EventType.WINDOW_PIXEL_SIZE_CHANGED)
 			if app_handle_window_resize(app) || ev.type == .WINDOW_EXPOSED || ev.type == .WINDOW_RESTORED {

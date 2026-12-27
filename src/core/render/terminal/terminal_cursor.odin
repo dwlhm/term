@@ -24,6 +24,7 @@ terminal_renderer_encode_cursor :: proc(
 	cursor_color: [4]f32,
 	cursor_text_color: [4]f32,
 	border_radius: f32,
+	outline_w: f32 = 0, // > 0 draws a block as an empty box with lines this wide
 ) {
 	if r == nil || rawptr(enc) == nil || rawptr(target_view) == nil do return
 
@@ -37,6 +38,24 @@ terminal_renderer_encode_cursor :: proc(
 
 	switch shape {
 	case .Block:
+		if outline_w > 0 {
+			w := min(outline_w, target_w * 0.5, target_h * 0.5)
+			side_h := target_h - 2 * w
+			edges := [4][4]f32 {
+				{0, 0, target_w, w},
+				{0, target_h - w, target_w, w},
+				{0, w, w, side_h},
+				{target_w - w, w, w, side_h},
+			}
+			for edge in edges {
+				instance.instance_renderer_push(&r.inst_rend, instance.Instance_Record{
+					pos_size = edge,
+					uv_rect  = {edge[2], edge[3], 0.0, 0.0},
+					bg_color = cursor_color,
+				})
+			}
+			break
+		}
 		bg_rec := instance.Instance_Record{
 			pos_size = {0, 0, target_w, target_h},
 			uv_rect  = {target_w, target_h, border_radius, 1.0 if border_radius > 0.0 else 0.0},

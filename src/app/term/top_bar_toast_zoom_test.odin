@@ -3,7 +3,10 @@ package term
 // The attention toast and the Zoom Pill in the running app: real tabs, sessions, layout and
 // gui, a GPU backend that only hands out handles.
 
+import "core:encoding/base64"
+import "core:fmt"
 import "core:mem"
+import "core:strings"
 import "core:testing"
 import "core:time"
 import contract "../../../packages/composer/backend"
@@ -12,6 +15,8 @@ import "../../../packages/gui"
 import hl "../../../packages/headless"
 import keymap "../../../packages/keymap"
 import chrome_splits "../../../packages/splits"
+import core_terminal "../../../packages/vt"
+import extension "../../../packages/vt/extension"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"
@@ -345,6 +350,259 @@ test_toast_more_count_updates_without_overview :: proc(t: ^testing.T) {
 	testing.expect_value(t, app_gui_wait_ms(f.app), i32(0))
 	_run(t, &f)
 	_expect_text(t, &f, "+2", true)
+}
+
+// ----------------------------------------------------------------------------
+// Window states (9p)
+// ----------------------------------------------------------------------------
+
+@(private = "file")
+_add_popup :: proc(sess: ^sess_feat.Terminal_Session, id: u16, title: string) {
+	encoded, _ := base64.encode(transmute([]u8)title, allocator = context.temp_allocator)
+	core_terminal.terminal_feed_string(&sess.term, fmt.tprintf("\x1b]8400;3;%d;20;6;0;0;0;5;0;0;%s\x1b\\", id, encoded))
+	core_terminal.terminal_surface_find(&sess.term, id).visible = true
+}
+
+@(private = "file")
+_resize :: proc(t: ^testing.T, f: ^Fixture, width: f32) {
+	f.app.layout.screen_w = width
+	gui_host_resize(&f.app.gui, {width, WINDOW.y}, 1)
+	_run(t, f)
+}
+
+@(private = "file")
+_notify :: proc(f: ^Fixture, sess: ^sess_feat.Terminal_Session, title, body: string) {
+	n: extension.Terminal_Notification
+	n.title_len = copy(n.title_buf[:], title)
+	n.body_len = copy(n.body_buf[:], body)
+	hl.model_notify(sess, n)
+	app_see_active_tab(f.app)
+}
+
+@(private = "file")
+_pass_time :: proc(f: ^Fixture, d: time.Duration) {
+	f.app.start_time = time.time_add(f.app.start_time, -d)
+}
+
+@(test)
+test_top_bar_fit_order :: proc(t: ^testing.T) {
+	pill := gui.Layout_Rect{8, 8, 200, 30} // 100 of it is the title
+	fit := top_bar_fit(1000, pill, 100, 200, 120, 70)
+	testing.expect_value(t, fit, Top_Bar_Fit{toast_max_w = 1000 - 8 - 78 - 8 - 200 - 8})
+
+	// 8 + 200 + 8 + 200 + 8 + 70 + 8 is the last width with the whole toast.
+	testing.expect(t, !top_bar_fit(502, pill, 100, 200, 120, 70).compact)
+	testing.expect_value(t, top_bar_fit(501, pill, 100, 200, 120, 70), Top_Bar_Fit{compact = true, toast_max_w = 199})
+	// And 80 less the last one with the whole title.
+	testing.expect_value(t, top_bar_fit(422, pill, 100, 200, 120, 70), Top_Bar_Fit{compact = true, toast_max_w = 120})
+	testing.expect_value(t, top_bar_fit(412, pill, 100, 200, 120, 70), Top_Bar_Fit{compact = true, max_title_w = 90, toast_max_w = 120})
+	testing.expect_value(t, top_bar_fit(100, pill, 100, 200, 120, 70).max_title_w, TOP_BAR_TITLE_MIN)
+
+	// Without a toast or chips their gaps do not count either.
+	testing.expect_value(t, top_bar_fit(216, pill, 100, 0, 0, 0).max_title_w, 0)
+	testing.expect_value(t, top_bar_fit(206, pill, 100, 0, 0, 0).max_title_w, 90)
+	testing.expect_value(t, top_bar_fit(294, pill, 100, 0, 0, 70).max_title_w, 0)
+	testing.expect(t, !top_bar_fit(206, pill, 100, 0, 0, 0).compact)
+}
+
+@(test)
+test_narrow_window_gives_way_in_order :: proc(t: ^testing.T) {
+	f: Fixture
+	_setup(t, &f)
+	defer _teardown(&f)
+	title :: "a rather long tab title"
+	_, here := _add_tab(&f, title)
+	waiting_id, waiting := _add_tab(&f, "claude")
+	web, _ := tabs_feat.tabs_manager_create_group(&f.app.tabs_mgr, "WEB", .Named)
+	_ = tabs_feat.tabs_manager_assign_tab_group(&f.app.tabs_mgr, waiting_id, web, true)
+	for name, i in ([?]string{"htop", "lazygit", "logs"}) do _add_popup(here, u16(i + 1), name)
+	app_select_tab(f.app, 0)
+	waiting.program_status.state = .Blocked
+	_run(t, &f)
+	h := &f.app.gui
+	whole_title := h.pill.title_text_rect.w
+
+	// Each step has happened before the next one starts, and none is taken back.
+	step, reached := 0, [4]bool{}
+	for width := WINDOW.x; width >= 420; width -= 10 {
+		_resize(t, &f, width)
+		_, spread := _text_on_screen(&f, "lazygit")
+		_, open := _text_on_screen(&f, "Open")
+		_, group := _text_on_screen(&f, "in WEB")
+		cut := h.pill.title_text_rect.w < whole_title
+		testing.expectf(t, open == group, "at %v Open and the group go together", width)
+		now := 3 if cut else (2 if !open else (1 if !spread else 0))
+		testing.expectf(t, !(cut && open) && !(!open && spread), "at %v out of order", width)
+		testing.expectf(t, now >= step, "at %v back from step %d to %d", width, step, now)
+		step = now
+		reached[now] = true
+		_expect_text(t, &f, "claude", true)
+		_expect_text(t, &f, "needs you", true)
+		_expect_text(t, &f, "H", true) // the stack
+		avatar, _ := _text_on_screen(&f, "H")
+		testing.expectf(t, h.toast_right <= avatar.rect.x, "at %v the toast ends before the chips", width)
+	}
+	testing.expect_value(t, reached, [4]bool{true, true, true, true})
+
+	// The compact toast still goes to its tab, wherever it is clicked.
+	_click(t, &f, "claude")
+	testing.expect_value(t, _active(&f).id, waiting_id)
+}
+
+@(test)
+test_unfocused_window_dims_all_but_the_toast :: proc(t: ^testing.T) {
+	f: Fixture
+	_setup(t, &f)
+	defer _teardown(&f)
+	here_id, here := _add_tab(&f, "here")
+	_, waiting := _add_tab(&f, "vite")
+	api, _ := tabs_feat.tabs_manager_create_group(&f.app.tabs_mgr, "api", .Named)
+	_ = tabs_feat.tabs_manager_assign_tab_group(&f.app.tabs_mgr, here_id, api, true)
+	_add_popup(here, 1, "htop")
+	app_select_tab(f.app, 0)
+	waiting.program_status.state = .Error
+	f.app.window_focused = true
+	f.app.gui.window_focused = &f.app.window_focused
+
+	check :: proc(t: ^testing.T, f: ^Fixture, want: f32, loc := #caller_location) {
+		_run(t, f, loc)
+		for text in ([?]string{"API", "here", "htop"}) {
+			c, ok := _text_on_screen(f, text)
+			testing.expectf(t, ok && c.opacity == want, "%q has opacity %v, want %v", text, c.opacity, want, loc = loc)
+		}
+		for text in ([?]string{"vite", "failed", "Open"}) {
+			c, ok := _text_on_screen(f, text)
+			testing.expectf(t, ok && c.opacity == 1, "%q of the toast has opacity %v", text, c.opacity, loc = loc)
+		}
+		for c in gui.commands(&f.app.gui.ui) {
+			if c.kind == .Rect && c.rect == f.app.gui.pill.pill_rect do testing.expect_value(t, c.opacity, 1, loc = loc)
+		}
+	}
+	check(t, &f, 1)
+	f.app.window_focused = false
+	gui_host_sync(&f.app.gui, false)
+	testing.expect_value(t, app_gui_wait_ms(f.app), i32(0))
+	check(t, &f, UNFOCUSED_OPACITY)
+	f.app.window_focused = true
+	check(t, &f, 1)
+}
+
+@(test)
+test_notification_of_the_tab_on_screen :: proc(t: ^testing.T) {
+	f: Fixture
+	_setup(t, &f)
+	defer _teardown(&f)
+	_, here := _add_tab(&f, "here")
+	_, other := _add_tab(&f, "other")
+	app_select_tab(f.app, 0)
+	_run(t, &f)
+
+	_notify(&f, here, "cargo build", "Finished in 41.2s")
+	testing.expect_value(t, here.notify_unread, u32(0))
+	gui_host_sync(&f.app.gui, false)
+	testing.expect_value(t, app_gui_wait_ms(f.app), i32(0))
+	_run(t, &f)
+	_expect_text(t, &f, "cargo build", true)
+	body, _ := _text_on_screen(&f, "Finished in 41.2s")
+	testing.expect_value(t, body.color, gui.Color(0xBAC2DEFF))
+	_expect_text(t, &f, "\uf0a2", true)
+	_expect_text(t, &f, "Open", false)
+	for rim in ([?]gui.Color{0x89B4FA38, 0xF9E2AF38, 0xF38BA842}) {
+		_, coloured := _has_border(&f, rim)
+		testing.expect(t, !coloured, "a neutral rim")
+	}
+
+	// It sleeps until the end instead of polling.
+	wait := app_gui_wait_ms(f.app)
+	testing.expectf(t, wait > 1000 && wait <= 5000, "one wake at the end, not in %v ms", wait)
+	_pass_time(&f, 3 * time.Second)
+	_run(t, &f)
+	_expect_text(t, &f, "cargo build", true)
+	_pass_time(&f, 2 * time.Second)
+	testing.expect_value(t, app_gui_wait_ms(f.app), i32(0))
+	_run(t, &f)
+	_expect_text(t, &f, "cargo build", false)
+	testing.expect_value(t, app_gui_wait_ms(f.app), i32(-1))
+
+	// Without a title the tab's stands in, as with OSC 9. A new one replaces the last.
+	_notify(&f, here, "", "first")
+	_run(t, &f)
+	_expect_text(t, &f, "first", true)
+	_notify(&f, here, "", "second")
+	_run(t, &f)
+	_expect_text(t, &f, "first", false)
+	_expect_text(t, &f, "second", true)
+	titles := 0
+	for c in gui.commands(&f.app.gui.ui) do if c.kind == .Text && c.text == "here" do titles += 1
+	testing.expect_value(t, titles, 2) // pill and toast
+
+	// A click ends it and goes nowhere.
+	_click(t, &f, "second")
+	_expect_text(t, &f, "second", false)
+	testing.expect_value(t, tabs_feat.tabs_manager_tab_index(&f.app.tabs_mgr, _active(&f).id), 0)
+
+	// An empty one shows nothing; one from another tab waits there as before.
+	_notify(&f, here, "", "")
+	_run(t, &f)
+	_expect_text(t, &f, "\uf0a2", false)
+	_notify(&f, other, "elsewhere", "")
+	_run(t, &f)
+	_expect_text(t, &f, "elsewhere", false)
+	_expect_text(t, &f, "unread", true)
+}
+
+@(test)
+test_notification_yields_to_a_waiting_tab :: proc(t: ^testing.T) {
+	f: Fixture
+	_setup(t, &f)
+	defer _teardown(&f)
+	_, here := _add_tab(&f, "here")
+	_, other := _add_tab(&f, "other")
+	app_select_tab(f.app, 0)
+	_notify(&f, here, "cargo build", "done")
+	_run(t, &f)
+	_expect_text(t, &f, "cargo build", true)
+
+	for state in ([?]extension.Program_State{.Blocked, .Error}) {
+		other.program_status.state = state
+		_run(t, &f)
+		_expect_text(t, &f, "cargo build", false)
+		_expect_text(t, &f, "Open", true)
+	}
+	other.program_status = {}
+	_run(t, &f)
+	_expect_text(t, &f, "cargo build", true) // its time is not over
+
+	other.program_status.state = .Blocked
+	_run(t, &f)
+	_pass_time(&f, TAB_NOTICE_TIME)
+	other.program_status = {}
+	_run(t, &f)
+	_expect_text(t, &f, "cargo build", false)
+
+	// It belongs to its tab.
+	_notify(&f, here, "cargo test", "")
+	app_select_tab(f.app, 1)
+	_run(t, &f)
+	_expect_text(t, &f, "cargo test", false)
+}
+
+@(test)
+test_long_notification_is_cut_before_the_tab_title :: proc(t: ^testing.T) {
+	f: Fixture
+	_setup(t, &f)
+	defer _teardown(&f)
+	_, here := _add_tab(&f, "a rather long tab title")
+	_add_popup(here, 1, "htop")
+	app_select_tab(f.app, 0)
+	_run(t, &f)
+	whole_title := f.app.gui.pill.title_text_rect.w
+	_notify(&f, here, "cargo", strings.repeat("é", 400, context.temp_allocator))
+	_resize(t, &f, 500)
+	testing.expect_value(t, f.app.gui.pill.title_text_rect.w, whole_title)
+	letter, stacked := _text_on_screen(&f, "H")
+	testing.expect(t, stacked && f.app.gui.toast_right <= letter.rect.x, "it ends before the chips")
+	testing.expect_value(t, f.app.gui.notice.body_len, TAB_NOTICE_BODY_BYTES)
 }
 
 // ----------------------------------------------------------------------------

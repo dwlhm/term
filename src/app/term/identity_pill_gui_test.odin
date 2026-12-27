@@ -99,6 +99,22 @@ test_identity_pill_matches_artboard_9a :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_identity_pill_fullscreen_starts_at_the_group :: proc(t: ^testing.T) {
+	u: gui.Ui
+	_ui_init(t, &u)
+	defer gui.destroy(&u)
+	props := _props()
+	props.is_fullscreen = true
+	geom := _build(&u, props)
+	testing.expect_value(t, _rect_cmd(t, &u, GROUP_COLOR).rect.x, geom.pill_rect.x + 7)
+	for c in gui.commands(&u) do testing.expect(t, c.color != PILL_DIVIDER_COLOR, "no divider")
+
+	props.group_name = ""
+	geom = _build(&u, props)
+	testing.expect_value(t, _text_cmd(t, &u, "api").rect.x, geom.pill_rect.x + 10)
+}
+
+@(test)
 test_identity_pill_fades_as_one :: proc(t: ^testing.T) {
 	u: gui.Ui
 	_ui_init(t, &u)

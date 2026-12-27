@@ -349,7 +349,7 @@ test_popup_chips_leave_room_for_pill_and_toast :: proc(t: ^testing.T) {
 	defer _teardown(&f)
 	_, sess := _add_tab(&f, "here")
 	_, waiting := _add_tab(&f, "a tab with quite a long title that waits")
-	for id in u16(1) ..= 6 do _add_popup(sess, id, "some popup")
+	for id in u16(1) ..= 5 do _add_popup(sess, id, "some popup")
 	app_select_tab(f.app, 0)
 	_run(t, &f)
 	_expect_text(t, &f, "some popup", true)
@@ -359,8 +359,8 @@ test_popup_chips_leave_room_for_pill_and_toast :: proc(t: ^testing.T) {
 	_run(t, &f)
 	testing.expect(t, f.app.gui.toast_right > f.app.gui.pill.pill_rect.x + f.app.gui.pill.pill_rect.w, "the toast is beside the pill")
 	_expect_text(t, &f, "some popup", false)
-	more, stacked := _text_on_screen(&f, "+1")
-	testing.expect(t, stacked && more.rect.x > f.app.gui.toast_right, "the stack is beside the toast")
+	avatar, stacked := _text_on_screen(&f, "S")
+	testing.expect(t, stacked && avatar.rect.x > f.app.gui.toast_right, "the stack is beside the toast")
 
 	waiting.program_status = {}
 	_run(t, &f)

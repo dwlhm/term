@@ -2,12 +2,14 @@ package term
 
 // Attention toast (chrome-on-demand 9a, 9g): the tab that most urgently waits for the person,
 // next to the identity pill. There is one toast; "+N" counts the other waiting tabs.
+// With no tab waiting, a notification of the tab on screen has the place for a few seconds (9p).
 // Entrance/exit uses gui.spring_step + Visual.offset (zero Taffy relayout, zero alloc, 0% idle CPU).
 
 import "core:fmt"
 import "core:time"
 import "../../../packages/gui"
 import gui_widgets "../../../packages/gui/widgets"
+import extension "../../../packages/vt/extension"
 import mux_feat "../../features/multiplexer"
 import tabs_feat "../../features/tabs"
 
@@ -33,6 +35,49 @@ TOAST_TITLE_BYTES  :: 128
 
 ATTENTION_CONTEXT_BYTES :: len("in ") + tabs_feat.GROUP_NAME_MAX
 
+TAB_NOTICE_TIME       :: 5 * time.Second
+TAB_NOTICE_BODY_BYTES :: 256 // one line never shows more
+@(private = "file")
+TAB_NOTICE_ICON :: "\uf0a2" // Nerd Fonts' outlined bell, in plat_font.SYMBOLS_FONT_PATH
+@(private = "file")
+TAB_NOTICE_BODY_COLOR :: gui.Color(0xBAC2DEFF) // Catppuccin Mocha subtext1
+@(private = "file")
+TAB_NOTICE_TITLE_GAP :: f32(8)
+
+// Tab_Notice is the last notification that came from the tab on screen.
+Tab_Notice :: struct {
+	seq:       u32, // a new one for each notification; 0 = there never was one
+	tab_id:    u32, // 0 = it ended
+	until:     time.Duration, // on the gui's clock
+	title_buf: [TOAST_TITLE_BYTES]u8,
+	title_len: int,
+	body_buf:  [TAB_NOTICE_BODY_BYTES]u8, // may be empty
+	body_len:  int,
+}
+
+tab_notice_set :: proc(n: ^Tab_Notice, tab_id: u32, title, body: string, now: time.Duration) {
+	n.seq = max(n.seq + 1, 1) // 0 is taken, also after a wrap
+	n.tab_id = tab_id
+	n.until = now + TAB_NOTICE_TIME
+	n.title_len = copy(n.title_buf[:], _cut_utf8(title, len(n.title_buf)))
+	n.body_len = copy(n.body_buf[:], _cut_utf8(body, len(n.body_buf)))
+}
+
+// app_see_active_tab shows a new notification of the tab on screen in the top bar, then marks
+// the tab as seen.
+app_see_active_tab :: proc(app: ^Term_App) {
+	idx, tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
+	if sess := app_tab_notified_session(tab, &app.mux); sess != nil {
+		title := extension.terminal_notification_title(&sess.last_notification)
+		body := extension.terminal_notification_body(&sess.last_notification)
+		if len(title) > 0 || len(body) > 0 {
+			if len(title) == 0 do title = tabs_feat.tabs_manager_display_title(&app.tabs_mgr, idx)
+			tab_notice_set(&app.gui.notice, tab.id, title, body, time.since(app.start_time))
+		}
+	}
+	app_mark_active_tab_seen(&app.tabs_mgr, &app.mux)
+}
+
 // Attention_Tab is what the toast is about.
 Attention_Tab :: struct {
 	tab_id: u32,
@@ -52,11 +97,12 @@ Attention_Toast_Anim :: struct {
 
 	// Frozen snapshot for smooth fade-out when the last waiting tab clears.
 	tab_id:      u32,
+	notice_seq:  u32, // Tab_Notice.seq; 0 = a waiting tab, not a notification
 	status:      Overview_Status,
 	more:        int,
 	title_buf:   [TOAST_TITLE_BYTES]u8,
 	title_len:   int,
-	context_buf: [ATTENTION_CONTEXT_BYTES]u8,
+	context_buf: [max(ATTENTION_CONTEXT_BYTES, TAB_NOTICE_BODY_BYTES)]u8, // or the notification's body
 	context_len: int,
 }
 
@@ -110,7 +156,8 @@ attention_toast_props :: proc(
 }
 
 // attention_toast_anim_step advances the toast spring at now, schedules gui.request_wake while
-// in motion, and builds the Toast_Props to draw (or ok = false when fully hidden).
+// in motion, and builds the Toast_Props to draw (or ok = false when fully hidden). notice, which
+// may be nil, shows only when has_toast is false.
 attention_toast_anim_step :: proc(
 	a: ^Attention_Toast_Anim,
 	ui: ^gui.Ui,
@@ -120,6 +167,7 @@ attention_toast_anim_step :: proc(
 	has_toast: bool,
 	pill: gui.Layout_Rect,
 	pill_alpha: f32,
+	notice: ^Tab_Notice,
 ) -> (props: gui_widgets.Toast_Props, tab_id: u32, ok: bool) {
 	if a == nil do return {}, 0, false
 
@@ -128,7 +176,7 @@ attention_toast_anim_step :: proc(
 	if has_toast && tabs != nil {
 		if !a.active {
 			just_started = true
-		} else if top.tab_id != a.tab_id {
+		} else if top.tab_id != a.tab_id || a.notice_seq != 0 {
 			// Gentle tactile impulse when a different waiting tab promotes into the toast slot.
 			a.t = min(a.t, f32(0.76))
 			a.vel = max(a.vel, f32(2.0))
@@ -139,6 +187,7 @@ attention_toast_anim_step :: proc(
 		}
 		a.active = true
 		a.tab_id = top.tab_id
+		a.notice_seq = 0
 		a.status = top.status
 		a.more = top.more
 		title := tabs_feat.tabs_manager_display_title(tabs, top.idx)
@@ -148,6 +197,20 @@ attention_toast_anim_step :: proc(
 			ctx := fmt.bprintf(a.context_buf[:], "in %s", tabs_feat.group_name(group))
 			a.context_len = len(ctx)
 		}
+	} else if notice != nil {
+		if !a.active {
+			just_started = true
+		} else if a.notice_seq != notice.seq {
+			a.t = min(a.t, f32(0.76))
+			a.vel = max(a.vel, f32(2.0))
+		}
+		a.active = true
+		a.tab_id = notice.tab_id
+		a.notice_seq = notice.seq
+		a.status = .None
+		a.more = 0
+		a.title_len = copy(a.title_buf[:], notice.title_buf[:notice.title_len])
+		a.context_len = copy(a.context_buf[:], notice.body_buf[:notice.body_len])
 	} else {
 		if a.active do just_started = true
 		a.active = false
@@ -206,6 +269,14 @@ attention_toast_anim_step :: proc(
 		opacity         = eff_opacity,
 		offset          = {-(1.0 - a.t) * TOAST_SLIDE_PX, 0},
 		non_interactive = !a.active,
+	}
+	if a.notice_seq != 0 {
+		props.status = ""
+		props.hide_action = true
+		props.leading_icon = TAB_NOTICE_ICON
+		props.theme = gui_widgets.TOAST_THEME_DEFAULT
+		props.theme.context_text = TAB_NOTICE_BODY_COLOR
+		props.theme.title_gap = TAB_NOTICE_TITLE_GAP
 	}
 	return props, a.tab_id, true
 }

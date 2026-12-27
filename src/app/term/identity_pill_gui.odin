@@ -10,10 +10,12 @@ import "../../../packages/gui"
 
 // Design values (logical px).
 PILL_H :: f32(30.0)
-PILL_PAD_L :: f32(10.0) // fullscreen: before the badge or title
+PILL_PAD_L :: f32(10.0) // fullscreen: before a title without a badge
+PILL_PAD_L_BADGE :: f32(7.0) // fullscreen: before a badge
 PILL_PAD_R :: f32(12.0)
 PILL_GAP :: f32(10.0)
 TITLE_MAX :: f32(320.0)
+UNFOCUSED_OPACITY :: f32(0.6) // the pill's content and the popup chips while the window has no focus
 TITLE_FONT_SIZE :: f32(12.0)
 TITLE_LINE_H :: f32(18.0)
 TITLE_HOVER_PAD_X :: f32(6.0)
@@ -62,6 +64,8 @@ Gui_Pill_Props :: struct {
 	group_name:        string, // "" = the tab has no group
 	group_color:       gui.Color,
 	hovered:           Gui_Pill_Part,
+	max_title_w:       f32, // <= 0: TITLE_MAX
+	dimmed:            bool, // the window has no focus: badge and title fade, the pill does not
 }
 
 // All rects are absolute logical pixels.
@@ -138,7 +142,7 @@ gui_pill_geometry :: proc(ui: ^gui.Ui, props: Gui_Pill_Props) -> (res: Gui_Pill_
 
 	gap := PILL_GAP
 	divider_w := DIVIDER_W
-	lead_w := PILL_PAD_L
+	lead_w := PILL_PAD_L_BADGE if len(props.group_name) > 0 else PILL_PAD_L
 	if !props.is_fullscreen {
 		lead_w = max(f32(0), props.traffic_clearance - margin) + 2 * gap + divider_w
 		res.divider_rect = {margin + lead_w - gap - divider_w, pill_y + (pill_h - DIVIDER_H) * 0.5, divider_w, DIVIDER_H}
@@ -149,7 +153,8 @@ gui_pill_geometry :: proc(ui: ^gui.Ui, props: Gui_Pill_Props) -> (res: Gui_Pill_
 		return f32(len(text)) * size * 0.6
 	}
 	title := props.title if len(props.title) > 0 else "Shell"
-	title_w := min(measure_w(ui, title, TITLE_FONT_SIZE), TITLE_MAX)
+	title_max := min(props.max_title_w, TITLE_MAX) if props.max_title_w > 0 else TITLE_MAX
+	title_w := min(measure_w(ui, title, TITLE_FONT_SIZE), title_max)
 
 	res.has_badge = len(props.group_name) > 0
 	badge_w: f32 = 0
@@ -215,6 +220,7 @@ gui_pill_build :: proc(ui: ^gui.Ui, props: Gui_Pill_Props) -> (res: Gui_Pill_Geo
 	}
 	gui.node_open(ui, "identity_pill", pill_style, pill_vis, key = 0x4944_4C4C)
 	defer gui.node_close(ui)
+	content_opacity := UNFOCUSED_OPACITY if props.dimmed else f32(1)
 
 	if !props.is_fullscreen && res.divider_rect.w > 0 {
 		dr := _local_rect(res.divider_rect, res.pill_rect)
@@ -228,10 +234,11 @@ gui_pill_build :: proc(ui: ^gui.Ui, props: Gui_Pill_Props) -> (res: Gui_Pill_Geo
 		style.align_items = .Center
 		style.padding.left = gui.px(BADGE_PAD_X) // not centred: a name over BADGE_NAME_MAX keeps its start
 		vis := gui.Visual {
-			bg     = props.group_color,
-			radius = BADGE_RADIUS,
-			cursor = .Pointer,
-			flags  = {.Hit, .Clip},
+			bg      = props.group_color,
+			radius  = BADGE_RADIUS,
+			cursor  = .Pointer,
+			flags   = {.Hit, .Clip},
+			opacity = content_opacity,
 		}
 		if props.hovered == .Group {
 			vis.bg = _tint_white(props.group_color, 0.18)
@@ -252,10 +259,11 @@ gui_pill_build :: proc(ui: ^gui.Ui, props: Gui_Pill_Props) -> (res: Gui_Pill_Geo
 	style.align_items = .Center
 	style.padding.left = gui.px(res.title_text_rect.x - res.title_rect.x) // a title over TITLE_MAX keeps its start
 	vis := gui.Visual {
-		bg     = PILL_HOVER_BG if props.hovered == .Title else 0,
-		radius = tr.h * 0.5,
-		cursor = .Pointer,
-		flags  = {.Hit, .Clip},
+		bg      = PILL_HOVER_BG if props.hovered == .Title else 0,
+		radius  = tr.h * 0.5,
+		cursor  = .Pointer,
+		flags   = {.Hit, .Clip},
+		opacity = content_opacity,
 	}
 	title := props.title if len(props.title) > 0 else "Shell"
 	gui.node_open(ui, "identity_title", style, vis, key = 0x4944_5454)

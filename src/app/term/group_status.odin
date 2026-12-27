@@ -185,6 +185,25 @@ app_mark_tab_seen :: proc(tab: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer)
 	_mark_tree_seen(tab.split_tree, mux)
 }
 
+// app_tab_notified_session returns a session of tab with a notification nobody saw yet, the
+// last pane's of several; nil without one. It looks at the panes app_mark_tab_seen marks.
+app_tab_notified_session :: proc(tab: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer) -> (found: ^sess_feat.Terminal_Session) {
+	if tab == nil || mux == nil do return nil
+	for &p in mux.panes {
+		if p.session == nil || p.session.notify_unread == 0 do continue
+		in_tab: bool
+		if mux_feat.pane_is_popup_session(&p) {
+			in_tab = p.popup.tab_id == tab.id && !p.is_minimized
+		} else if tab.split_tree == nil {
+			in_tab = p.id == tab.active_pane_id
+		} else {
+			in_tab = chrome_splits.split_tree_find_leaf(tab.split_tree, p.id) != nil
+		}
+		if in_tab do found = p.session
+	}
+	return found
+}
+
 // app_mark_active_tab_seen marks the active tab's panes as seen (finish_seq and unread notifications).
 app_mark_active_tab_seen :: proc(tabs: ^tabs_feat.Tabs_Manager, mux: ^mux_feat.Multiplexer) {
 	if tabs == nil || mux == nil do return

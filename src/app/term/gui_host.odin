@@ -90,6 +90,7 @@ Gui_Host_State :: struct {
 	mouse:             ^Mouse_State,
 	divider_anim:      ^Divider_Anim_State,
 	drop_effect:       ^Drop_Effect_State,
+	window_focused:    ^bool, // nil = it always is
 	snapshots:         ^snapshot.Snapshot_Store, // the pictures its cards name
 	overview_shown: bool, // in the last frame
 	images_gone:    int, // pictures of the last encode that were replaced or dropped since the frame
@@ -139,6 +140,7 @@ Gui_Host_State :: struct {
 	toast_open_tab:     u32, // id of the tab to show, 0 = none
 	toast_open_waiting: bool,
 	toast_right:        f32, // its right edge once it rests, 0 = no toast
+	notice:             Tab_Notice, // from the tab on screen; in the toast's place when no tab waits
 
 	// Popup chips: hash of their inputs, and their clicks, drained by the owner.
 	popup_chips_sig:  u64,
@@ -195,6 +197,11 @@ _gui_host_create :: proc(h: ^Gui_Host_State) -> (failure: string) {
 	if h.renderer == nil do return "out of memory"
 	fonts := sprite.Font_Set{system_fallback = true}
 	fonts.weights[.Regular] = font
+	symbols: [1]sprite.Font_Source
+	if path, ok := plat_font.resolve_font_path(plat_font.SYMBOLS_FONT_PATH); ok {
+		symbols[0].path = path
+		fonts.fallbacks = symbols[:]
+	}
 	if err := cmd.gui_renderer_init(h.renderer, h.device, h.queue, h.format, {fonts = fonts}, allocator); err != nil {
 		return fmt.tprintf("renderer: %v", err)
 	}
@@ -301,11 +308,16 @@ gui_host_frame :: proc(h: ^Gui_Host_State, now: time.Duration, water: bool) -> (
 	return h.ui.has_damage || water
 }
 
-// _gui_host_pill_sig hashes the pill's inputs so a tab, group or reveal change asks for a
-// frame even when no pointer event arrived. Zero allocations.
+@(private = "file")
+_gui_host_window_focused :: proc(h: ^Gui_Host_State) -> bool {
+	return h.window_focused == nil || h.window_focused^
+}
+
+// _gui_host_pill_sig hashes the pill's inputs so a tab, group, focus or reveal change asks for
+// a frame even when no pointer event arrived. Zero allocations.
 @(private = "file")
 _gui_host_pill_sig :: proc(h: ^Gui_Host_State) -> u64 {
-	props, ok := identity_pill_view_props(h.layout, h.tabs, h.density, h.pill_hover)
+	props, ok := identity_pill_view_props(h.layout, h.tabs, h.density, h.pill_hover, _gui_host_window_focused(h))
 	if !ok do return 0
 	mix :: proc(p, v: u64) -> u64 { return (p ~ v) * 0x100000001B3 }
 	p: u64 = 0xCBF29CE484222325
@@ -313,7 +325,7 @@ _gui_host_pill_sig :: proc(h: ^Gui_Host_State) -> u64 {
 		p = mix(p, u64(transmute(u32)(v)))
 	}
 	p = mix(p, u64(transmute(u32)(props.group_color)))
-	p = mix(p, (u64(1 if props.interactive else 0) << 1) | u64(1 if props.is_fullscreen else 0))
+	p = mix(p, (u64(1 if props.dimmed else 0) << 2) | (u64(1 if props.interactive else 0) << 1) | u64(1 if props.is_fullscreen else 0))
 	p = mix(p, u64(props.hovered))
 	for c in props.title do p = mix(p, u64(c))
 	for c in props.group_name do p = mix(p, u64(c))
@@ -341,6 +353,14 @@ _gui_host_attention :: proc(h: ^Gui_Host_State) -> (top: Attention_Tab, ok: bool
 	return attention_tab(h.tabs, h.mux)
 }
 
+// _gui_host_notice is the notification of the tab on screen, nil once it ended or its tab left.
+@(private = "file")
+_gui_host_notice :: proc(h: ^Gui_Host_State) -> ^Tab_Notice {
+	if h.notice.tab_id == 0 || h.tabs == nil || _gui_host_top_bar_covered(h) do return nil
+	_, tab := tabs_feat.tabs_manager_get_active(h.tabs)
+	return &h.notice if tab != nil && tab.id == h.notice.tab_id else nil
+}
+
 // _gui_host_toast_sync leaves out where the toast is: that follows the pill, which has its own hash.
 @(private = "file")
 _gui_host_toast_sync :: proc(h: ^Gui_Host_State) {
@@ -355,6 +375,8 @@ _gui_host_toast_sync :: proc(h: ^Gui_Host_State) {
 		p = mix(p, u64(len(props.title))) // keeps title and context apart
 		for b in transmute([]u8)props.title do p = mix(p, u64(b))
 		for b in transmute([]u8)props.context_label do p = mix(p, u64(b))
+	} else if notice := _gui_host_notice(h); notice != nil {
+		p = mix(p, u64(notice.seq) | (u64(1) << 32))
 	}
 	if p != h.toast_sig {
 		h.toast_sig = p
@@ -362,26 +384,120 @@ _gui_host_toast_sync :: proc(h: ^Gui_Host_State) {
 	}
 }
 
-@(private = "file")
-_gui_host_build_toast :: proc(h: ^Gui_Host_State, pill_alpha: f32) {
-	h.toast_right = 0
-	if !h.pill.visible || _gui_host_top_bar_covered(h) {
-		h.toast_anim.active = false
-		h.toast_anim.t, h.toast_anim.vel = 0, 0
-		h.toast_anim.has_time = false
-		return
+TOP_BAR_GAP :: f32(8) // logical pixels: between pill, toast and chips, and to the window's edge
+TOP_BAR_TITLE_MIN :: f32(40) // a longer tab title keeps this much
+
+// Top_Bar_Fit is how the top bar gives way in a narrow window (9p).
+Top_Bar_Fit :: struct {
+	compact:     bool, // the toast drops what it can spare
+	max_title_w: f32, // 0 = the tab title has the room it wants
+	toast_max_w: f32,
+}
+
+// top_bar_fit shares the width in a fixed order. The chips count as stacked from the start, so
+// they give way first (they spread out again in what is left over); then the toast goes from
+// toast_w to toast_compact_w; the tab title is cut last. pill is the pill with its whole title,
+// title_w wide. toast_w and chips_w are 0 without a toast or chips.
+top_bar_fit :: proc "contextless" (window_w: f32, pill: gui.Layout_Rect, title_w, toast_w, toast_compact_w, chips_w: f32) -> (fit: Top_Bar_Fit) {
+	room := window_w - TOP_BAR_GAP - pill.x // for pill and toast
+	if chips_w > 0 do room -= chips_w + TOP_BAR_GAP
+	needs := pill.w
+	if toast_w > 0 {
+		room -= TOP_BAR_GAP
+		fit.compact = pill.w + toast_w > room
+		needs += toast_compact_w if fit.compact else toast_w
 	}
+	pill_w := pill.w
+	if needs > room {
+		fit.max_title_w = max(title_w - (needs - room), TOP_BAR_TITLE_MIN)
+		pill_w -= max(title_w - fit.max_title_w, 0)
+	}
+	// Past the title's minimum the stack gives up avatars before the toast is cut off.
+	fit.toast_max_w = max(room - pill_w, toast_compact_w)
+	return
+}
+
+// _gui_host_toast_step is the toast to draw beside pill in this frame.
+@(private = "file")
+_gui_host_toast_step :: proc(h: ^Gui_Host_State, pill: gui.Layout_Rect, pill_alpha: f32) -> (props: gui_widgets.Toast_Props, shown: bool) {
+	now := gui.frame_time(&h.ui)
 	top, has_toast := _gui_host_attention(h)
-	props, tab_id, shown := attention_toast_anim_step(
-		&h.toast_anim, &h.ui, gui.frame_time(&h.ui), h.tabs, top, has_toast, h.pill.pill_rect, pill_alpha,
-	)
-	if !shown do return
-	// Keyed by tab: a press on one tab's toast is no click on the tab that replaced it.
-	res := gui_widgets.toast(&h.ui, props, key = u64(tab_id))
-	if res.action_clicked do h.toast_open_tab = tab_id
+	notice: ^Tab_Notice
+	if !has_toast do notice = _gui_host_notice(h)
+	if notice != nil {
+		if now < notice.until {
+			gui.request_wake(&h.ui, notice.until)
+		} else {
+			notice.tab_id = 0
+			notice = nil
+		}
+	}
+	props, _, shown = attention_toast_anim_step(&h.toast_anim, &h.ui, now, h.tabs, top, has_toast, pill, pill_alpha, notice)
+	return
+}
+
+@(private = "file")
+_gui_host_build_toast :: proc(h: ^Gui_Host_State, props: gui_widgets.Toast_Props) {
+	// Keyed by tab or notification: a press on one toast is no click on the one that replaced it.
+	tab_id, notice_seq := h.toast_anim.tab_id, h.toast_anim.notice_seq
+	key := u64(tab_id) if notice_seq == 0 else u64(notice_seq) | (u64(1) << 32)
+	res := gui_widgets.toast(&h.ui, props, key = key)
+	if res.action_clicked {
+		// A notification is from the tab on screen: there is nowhere to go, so a click ends it.
+		if notice_seq == 0 do h.toast_open_tab = tab_id
+		else do h.notice.tab_id = 0
+	}
 	if res.more_clicked do h.toast_open_waiting = true
 	// Without the slide, so that the chips beside it do not move along.
 	h.toast_right = props.x + res.rect.w
+}
+
+// _gui_host_build_top_bar draws the pill, the toast and the popup chips so that they share the
+// width of the window.
+@(private = "file")
+_gui_host_build_top_bar :: proc(h: ^Gui_Host_State, pill: Gui_Pill_Props) {
+	pill := pill
+	h.toast_right = 0
+	whole := gui_pill_geometry(&h.ui, pill)
+	if !whole.visible || _gui_host_top_bar_covered(h) {
+		h.toast_anim.active = false
+		h.toast_anim.t, h.toast_anim.vel = 0, 0
+		h.toast_anim.has_time = false
+		h.pill = gui_pill_build(&h.ui, pill)
+		return
+	}
+	chips: Popup_Chips_View = ---
+	popup_chips_view(&chips, h.tabs, h.mux)
+	toast, toast_shown := _gui_host_toast_step(h, whole.pill_rect, pill.alpha)
+
+	toast_w, toast_compact_w: f32
+	compact := toast
+	compact.context_label = ""
+	compact.hide_action = true
+	if toast_shown {
+		toast_w = gui_widgets.toast_measure_width(&h.ui, toast)
+		toast_compact_w = gui_widgets.toast_measure_width(&h.ui, compact)
+	}
+	wanted := whole.pill_rect // pill_rect itself stops at the window's edge
+	wanted.w = whole.title_text_rect.x + whole.title_text_rect.w + PILL_PAD_R - wanted.x
+	fit := top_bar_fit(
+		h.size.x, wanted, whole.title_text_rect.w, toast_w, toast_compact_w,
+		gui_widgets.popup_chips_stack_width(&h.ui, chips.count),
+	)
+
+	pill.max_title_w = fit.max_title_w
+	h.pill = gui_pill_build(&h.ui, pill)
+	if toast_shown {
+		// A notification has only its text to give up: max_width cuts that off.
+		if fit.compact && h.toast_anim.notice_seq == 0 do toast = compact
+		toast.x = h.pill.pill_rect.x + h.pill.pill_rect.w + TOP_BAR_GAP
+		toast.max_width = fit.toast_max_w
+		_gui_host_build_toast(h, toast)
+	}
+	chips_opacity := pill.alpha * (UNFOCUSED_OPACITY if pill.dimmed else 1)
+	clicked, overflow_clicked := popup_chips_build(&h.ui, &chips, h.size.x, h.pill.pill_rect, h.toast_right, chips_opacity)
+	if clicked.kind != .None do h.popup_open = clicked
+	if overflow_clicked do h.popup_open_all = true
 }
 
 @(private = "file")
@@ -396,17 +512,6 @@ _gui_host_popup_chips_sync :: proc(h: ^Gui_Host_State) {
 		h.popup_chips_sig = sig
 		gui.invalidate(&h.ui)
 	}
-}
-
-// _gui_host_build_popup_chips comes after the pill and the toast, which it leaves room for.
-@(private = "file")
-_gui_host_build_popup_chips :: proc(h: ^Gui_Host_State, pill_alpha: f32) {
-	if !h.pill.visible || _gui_host_top_bar_covered(h) do return
-	view: Popup_Chips_View = ---
-	popup_chips_view(&view, h.tabs, h.mux)
-	clicked, overflow_clicked := popup_chips_build(&h.ui, &view, h.size.x, h.pill.pill_rect, h.toast_right, pill_alpha)
-	if clicked.kind != .None do h.popup_open = clicked
-	if overflow_clicked do h.popup_open_all = true
 }
 
 // _gui_host_zoom_pill returns the Zoom Pill's inputs; their texts are in the two buffers.
@@ -688,7 +793,7 @@ _gui_host_build :: proc(h: ^Gui_Host_State) {
 	_gui_host_build_pane_chrome(h)
 	_gui_host_build_zoom_pill(h)
 	if h.overview_shown do overview_build(&h.ui, h.overview)
-	if props, ok := identity_pill_view_props(h.layout, h.tabs, h.density, h.pill_hover); ok {
+	if props, ok := identity_pill_view_props(h.layout, h.tabs, h.density, h.pill_hover, _gui_host_window_focused(h)); ok {
 		if h.overview_shown {
 			strip := gui.Style {
 				position = .Absolute,
@@ -699,9 +804,7 @@ _gui_host_build :: proc(h: ^Gui_Host_State) {
 			gui.node_open(&h.ui, "top_bar_strip", strip, {bg = TOP_BAR_STRIP, opacity = clamp(props.alpha, f32(0), f32(1))})
 			gui.node_close(&h.ui)
 		}
-		h.pill = gui_pill_build(&h.ui, props)
-		_gui_host_build_toast(h, props.alpha)
-		_gui_host_build_popup_chips(h, props.alpha)
+		_gui_host_build_top_bar(h, props)
 	} else {
 		h.pill = {}
 		h.pill_hover = .None

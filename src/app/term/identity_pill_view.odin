@@ -16,7 +16,7 @@ top_bar_reveal :: proc(layout: ^Layout_State) -> (offset_y, alpha: f32, interact
 
 // identity_pill_view_props maps Term's layout and active tab onto logical-pixel pill props.
 // density is physical pixels per logical one (layout.metrics are physical pixels).
-identity_pill_view_props :: proc(layout: ^Layout_State, tabs: ^tabs_feat.Tabs_Manager, density: f32 = 1.0, hovered: Gui_Pill_Part = .None) -> (props: Gui_Pill_Props, ok: bool) {
+identity_pill_view_props :: proc(layout: ^Layout_State, tabs: ^tabs_feat.Tabs_Manager, density: f32 = 1.0, hovered: Gui_Pill_Part = .None, window_focused := true) -> (props: Gui_Pill_Props, ok: bool) {
 	if layout == nil || tabs == nil || layout.top_bar_anim_t <= 0.001 do return {}, false
 	active_idx, entry := tabs_feat.tabs_manager_get_active(tabs)
 	if entry == nil do return {}, false
@@ -34,6 +34,7 @@ identity_pill_view_props :: proc(layout: ^Layout_State, tabs: ^tabs_feat.Tabs_Ma
 		window_margin     = layout.metrics.window_margin / s,
 		title             = tabs_feat.tabs_manager_display_title(tabs, active_idx),
 		hovered           = hovered,
+		dimmed            = !window_focused,
 	}
 	if g := tabs_feat.tabs_manager_find_group(tabs, entry.group_id); g != nil {
 		props.group_name = tabs_feat.group_name(g)

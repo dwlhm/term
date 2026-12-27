@@ -265,10 +265,13 @@ _cursor_eval_state :: proc(
 
 	target_rect = composer.rect_make(cur_x, cur_y, cw, ch)
 	target_scissor = composer.rect_make(box_rect[0], box_rect[1], box_rect[2], box_rect[3])
-	target_radius = (2.0 * app.layout.metrics.scale) if cur_shape == .Block else 0.0
+	hollow := !app.window_focused && cur_shape == .Block
+	target_radius = (2.0 * app.layout.metrics.scale) if cur_shape == .Block && !hollow else 0.0
 
-	if !app.window_focused {
-		target_opacity = 0.35
+	if hollow {
+		target_opacity = ui.CURSOR_BLOCK_ALPHA
+	} else if !app.window_focused {
+		target_opacity = 0.35 // a beam or underline has no inside to leave empty
 	} else if !parser_ptr.cursor.blinking || app.cursor.is_visible {
 		target_opacity = ui.CURSOR_BLOCK_ALPHA
 	}
@@ -335,6 +338,7 @@ _app_raster_cursor :: proc(app: ^Term_App, enc: contract.Gpu_CommandEncoder, l: 
 		app.cursor.last_color,
 		{0.08, 0.09, 0.12, 1.0},
 		l.corner_radius,
+		0 if app.window_focused else max(1, app.layout.metrics.scale),
 	)
 	return true
 }
@@ -369,7 +373,7 @@ _app_raster_one_pane :: proc(
 	}
 	first^ = false
 	dirty_cells := terminal_view_encode_pane(
-		&app.term_view, enc, pane.session, pane.id, pane.rect, pane.is_focused,
+		&app.term_view, enc, pane.session, pane.id, pane.rect, pane.is_focused && app.window_focused,
 		&app.mouse, app.time_elapsed, l.view, &app.text_atlas, app.layout.metrics,
 		target_w, target_h, load_op, app.hyperlink_openable_bg,
 		app.hyperlink_blocked_bg, pane.surface_id, on_card,

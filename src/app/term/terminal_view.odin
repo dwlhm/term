@@ -123,6 +123,7 @@ terminal_view_encode_cursor :: proc(
 	cursor_color: [4]f32,
 	cursor_text_color: [4]f32,
 	border_radius: f32,
+	outline_w: f32 = 0,
 ) {
 	if tv == nil do return
 	terminal_render.terminal_renderer_encode_cursor(
@@ -140,6 +141,7 @@ terminal_view_encode_cursor :: proc(
 		cursor_color,
 		cursor_text_color,
 		border_radius,
+		outline_w,
 	)
 }
 
