@@ -277,7 +277,7 @@ app_cycle_tab_pane :: proc(app: ^Term_App, forward: bool) {
 		defer delete(pane_ids)
 		chrome_splits.split_tree_collect_pane_ids(active_tab.split_tree, &pane_ids)
 		for &fp in app.mux.panes {
-			if fp.is_floating && fp.rect[2] > 0 && fp.rect[3] > 0 {
+			if fp.is_floating && fp.rect[2] > 0 && fp.rect[3] > 0 && mux_feat.multiplexer_pane_takes_input(&fp) {
 				append(&pane_ids, fp.id)
 			}
 		}
@@ -339,7 +339,8 @@ app_zoom_to_pane :: proc(app: ^Term_App, pane_id: u32) {
 	if app.mux.zoomed_pane_id != pane_id do app_toggle_pane_zoom(app, pane_id)
 }
 
-// app_focus_popup shows the tab holding root_pane_id and focuses its popup surface_id.
+// app_focus_popup shows the tab holding root_pane_id and focuses its popup surface_id. One that
+// takes no input only comes to the front.
 app_focus_popup :: proc(app: ^Term_App, root_pane_id: u32, surface_id: u16) -> bool {
 	if app == nil do return false
 	tab_idx := app_tab_of_pane(app, root_pane_id)
@@ -350,8 +351,118 @@ app_focus_popup :: proc(app: ^Term_App, root_pane_id: u32, surface_id: u16) -> b
 	if root == nil || root.session == nil do return false
 	p := mux_feat.multiplexer_find_surface_pane(&app.mux, root.session, surface_id)
 	if p == nil do return false
-	_focus_tab_pane(app, &app.tabs_mgr.entries[tab_idx], p.id)
+	if mux_feat.multiplexer_pane_takes_input(p) do _focus_tab_pane(app, &app.tabs_mgr.entries[tab_idx], p.id)
+	else do mux_feat.multiplexer_show_pane(&app.mux, p)
+	_ = app_sync_layout_and_winsize(app, false) // a minimized one gets its rect back
 	return true
+}
+
+// app_toggle_popup is a click on a popup's chip: it opens the popup, or minimizes the one
+// that is open and has the focus.
+app_toggle_popup :: proc(app: ^Term_App, root_pane_id: u32, surface_id: u16) -> bool {
+	if app == nil do return false
+	p := mux_feat.multiplexer_get_focused_pane(&app.mux)
+	root := mux_feat.multiplexer_get_pane(&app.mux, root_pane_id)
+	if p != nil && root != nil && p.is_floating && !p.is_minimized && p.session == root.session && p.surface_id == surface_id {
+		app_minimize_popup(app, p.id)
+		return true
+	}
+	return app_focus_popup(app, root_pane_id, surface_id)
+}
+
+// app_minimize_popup puts the popup pane_id away until its chip, the Overview or a focus brings
+// it back. Its program does not notice.
+app_minimize_popup :: proc(app: ^Term_App, pane_id: u32) {
+	p := _popup_pane(app, pane_id)
+	if p == nil do return
+	p.is_minimized = true
+	_popup_yield_focus(app, p)
+	_ = app_sync_layout_and_winsize(app, false)
+}
+
+// app_close_popup ends surface_id of the session in root_pane_id.
+app_close_popup :: proc(app: ^Term_App, root_pane_id: u32, surface_id: u16) {
+	if app == nil do return
+	root := mux_feat.multiplexer_get_pane(&app.mux, root_pane_id)
+	if root == nil || root.session == nil do return
+	if p := mux_feat.multiplexer_find_surface_pane(&app.mux, root.session, surface_id); p != nil do _popup_yield_focus(app, p)
+	sess_feat.session_close_pane(root.session, surface_id)
+	_ = app_sync_layout_and_winsize(app, false)
+}
+
+// app_drag_popup moves the popup pane_id by delta, in logical pixels, and brings it to the front.
+// started: a new drag, from where the popup is on screen. During one the place is kept unclamped,
+// so a popup held against an edge leaves it only when the pointer is back.
+app_drag_popup :: proc(app: ^Term_App, pane_id: u32, delta: [2]f32, started: bool) {
+	p := _popup_pane(app, pane_id)
+	if p == nil || p.rect[2] <= 0 do return
+	_popup_take_focus(app, p)
+	from, by_user := p.placed.?
+	if started || !by_user {
+		area := layout_compute_content_area(&app.layout)
+		from = (p.rect.xy - area.xy) / max(1, app.layout.metrics.scale)
+	}
+	if by_user || delta != {} do p.placed = from + delta // a mere press leaves it to its anchor
+	_ = app_sync_layout_and_winsize(app, false)
+}
+
+// app_resize_popup makes the popup pane_id larger by delta, in logical pixels, and brings it to
+// the front. Its top left corner stays where it is on screen, whatever its anchor. started: a new
+// resize, from the size on screen. Like a drag it keeps what the pointer asks for past a limit.
+// Nothing happens to a popup whose program made it not resizable.
+app_resize_popup :: proc(app: ^Term_App, pane_id: u32, delta: [2]f32, started: bool) {
+	p := _popup_pane(app, pane_id)
+	if p == nil || p.rect[2] <= 0 do return
+	if s := core_terminal.terminal_surface_find(&p.session.term, p.surface_id); s == nil || !s.resizable do return
+	_popup_take_focus(app, p)
+	scale := max(1, app.layout.metrics.scale)
+	if started {
+		mux_feat.multiplexer_raise_pane(&app.mux, p) // it may have the focus and still be behind
+		p.resize_want = p.rect.zw / scale
+	}
+	p.resize_want += delta
+	if _, by_user := p.sized.?; by_user || delta != {} { // a mere press leaves it to its program
+		area := layout_compute_content_area(&app.layout)
+		at := (p.rect.xy - area.xy) / scale
+		room := area.zw / scale - at - POPUP_MARGIN
+		p.placed = at
+		p.sized = [2]f32 {
+			clamp(p.resize_want.x, POPUP_MIN_SIZE.x, max(POPUP_MIN_SIZE.x, room.x)),
+			clamp(p.resize_want.y, POPUP_MIN_SIZE.y, max(POPUP_MIN_SIZE.y, room.y)),
+		}
+	}
+	_ = app_sync_layout_and_winsize(app, false)
+}
+
+// _popup_take_focus focuses popup p, which raises it. One that takes no input is only raised.
+@(private = "file")
+_popup_take_focus :: proc(app: ^Term_App, p: ^mux_feat.Pane_Entry) {
+	if !mux_feat.multiplexer_pane_takes_input(p) {
+		mux_feat.multiplexer_raise_pane(&app.mux, p)
+		return
+	}
+	if _, tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr); tab != nil && app.mux.focused_pane_id != p.id {
+		_focus_tab_pane(app, tab, p.id)
+	}
+}
+
+@(private = "file")
+_popup_pane :: proc(app: ^Term_App, pane_id: u32) -> ^mux_feat.Pane_Entry {
+	if app == nil do return nil
+	p := mux_feat.multiplexer_get_pane(&app.mux, pane_id)
+	return p if p != nil && p.is_floating && p.session != nil && p.surface_id != 0 else nil
+}
+
+// _popup_yield_focus gives the focus of popup p to the pane of its program.
+@(private = "file")
+_popup_yield_focus :: proc(app: ^Term_App, p: ^mux_feat.Pane_Entry) {
+	root := mux_feat.multiplexer_find_surface_pane(&app.mux, p.session, 0)
+	if root == nil do return
+	tab_idx := app_tab_of_pane(app, root.id)
+	if tab_idx < 0 do return
+	tab := &app.tabs_mgr.entries[tab_idx]
+	if app.mux.focused_pane_id == p.id do _focus_tab_pane(app, tab, root.id)
+	else if tab.active_pane_id == p.id do tab.active_pane_id = root.id
 }
 
 // app_open_in_finder reveals the working directory of the active pane in macOS Finder.

@@ -1241,6 +1241,7 @@ _run_truth_fuzzer_and_negative_tests :: proc(h: ^Harness_State) -> bool {
 
 	if !_run_color_layout_regression(h) do return false
 	if !_run_blend_pixels(h) do return false
+	if !_run_cutout_pixels(h) do return false
 	if !_run_g2_pipelines_pixels(h) do return false
 	if !_run_snapshot_pixels(h) do return false
 

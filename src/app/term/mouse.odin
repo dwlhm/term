@@ -34,7 +34,8 @@ Mouse_State :: struct {
 	pos:                 [2]f32,
 	is_down:             bool,
 	button:              u8,
-	selection:           feat_inter.Selection_State,
+	ignored_press:       bit_set[0 ..< 32; u32], // buttons pressed on a popup that takes no input: their release is no pane's either
+	selection:          feat_inter.Selection_State,
 	cell_w:              f32,
 	cell_h:              f32,
 	pad_x:               f32,
@@ -206,6 +207,18 @@ mouse_on_motion :: proc(
 			}
 		}
 	}
+}
+
+// mouse_ignore_press: the press went to no pane, so neither may its release.
+mouse_ignore_press :: proc(m: ^Mouse_State, button: u8) {
+	if int(button) < 32 do m.ignored_press += {int(button)}
+}
+
+// mouse_take_ignored_press: whether the press of button was ignored; asks once.
+mouse_take_ignored_press :: proc(m: ^Mouse_State, button: u8) -> bool {
+	if int(button) not_in m.ignored_press do return false
+	m.ignored_press -= {int(button)}
+	return true
 }
 
 mouse_on_button_up :: proc(m: ^Mouse_State, button: u8) {

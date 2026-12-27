@@ -36,6 +36,14 @@ session_pane_scroll_offset :: proc(sess: ^Terminal_Session, surface_id: u16) -> 
 	return &sess.scroll_offset
 }
 
+// session_pane_takes_input: false for a popup whose program asked for no input
+// (OSC 8400;3 accept_input = 0). It never gets the focus, keys or mouse.
+session_pane_takes_input :: proc(sess: ^Terminal_Session, surface_id: u16) -> bool {
+	if sess == nil do return true
+	s := terminal.terminal_surface_find(&sess.term, surface_id)
+	return s == nil || s.kind != .Popup || s.accept_input
+}
+
 // session_focus_pane focuses a surface: a viewer asks the core, whose
 // frames bring it back; a session that parses its program's output focuses
 // it in its model, which tells the program.

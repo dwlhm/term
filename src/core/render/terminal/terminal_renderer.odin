@@ -17,13 +17,14 @@ BG_WGSL    :: #load("bg.wgsl", string)
 EMOJI_WGSL :: #load("emoji.wgsl", string)
 
 Terminal_Pipelines :: struct {
-	glyph_pipeline: contract.Gpu_RenderPipeline,
-	glyph_layout:   contract.Gpu_BindGroupLayout,
-	bg_pipeline:    contract.Gpu_RenderPipeline,
-	bg_layout:      contract.Gpu_BindGroupLayout,
-	emoji_pipeline: contract.Gpu_RenderPipeline,
-	emoji_layout:   contract.Gpu_BindGroupLayout,
-	available:      bool,
+	glyph_pipeline:  contract.Gpu_RenderPipeline,
+	glyph_layout:    contract.Gpu_BindGroupLayout,
+	bg_pipeline:     contract.Gpu_RenderPipeline,
+	bg_layout:       contract.Gpu_BindGroupLayout,
+	emoji_pipeline:  contract.Gpu_RenderPipeline,
+	emoji_layout:    contract.Gpu_BindGroupLayout,
+	cutout_pipeline: contract.Gpu_RenderPipeline,
+	available:       bool,
 }
 
 terminal_pipelines_init :: proc(p: ^Terminal_Pipelines, device: contract.Gpu_Device, format: contract.Gpu_Format) -> bool {
@@ -53,6 +54,9 @@ terminal_pipelines_init :: proc(p: ^Terminal_Pipelines, device: contract.Gpu_Dev
 	p.emoji_pipeline, p.emoji_layout, emoji_ok = _create_instance_pipeline(device, EMOJI_WGSL, glyph_attrs, format)
 	if !emoji_ok do return false
 
+	p.cutout_pipeline = _create_cutout_pipeline(device, format)
+	if rawptr(p.cutout_pipeline) == nil do return false
+
 	p.available = true
 	return true
 }
@@ -62,6 +66,7 @@ terminal_pipelines_destroy :: proc(p: ^Terminal_Pipelines) {
 	if rawptr(p.glyph_pipeline) != nil do contract.destroy_render_pipeline(p.glyph_pipeline)
 	if rawptr(p.bg_pipeline) != nil do contract.destroy_render_pipeline(p.bg_pipeline)
 	if rawptr(p.emoji_pipeline) != nil do contract.destroy_render_pipeline(p.emoji_pipeline)
+	if rawptr(p.cutout_pipeline) != nil do contract.destroy_render_pipeline(p.cutout_pipeline)
 
 	if rawptr(p.glyph_layout) != nil && contract.destroy_bind_group_layout != nil do contract.destroy_bind_group_layout(p.glyph_layout)
 	if rawptr(p.bg_layout) != nil && contract.destroy_bind_group_layout != nil do contract.destroy_bind_group_layout(p.bg_layout)

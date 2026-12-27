@@ -398,7 +398,7 @@ test_overview_popups_level :: proc(t: ^testing.T) {
 	here, _ := _add_tab(&f, "here")
 	tab, sess := _add_tab(&f, "with popups")
 	_select(&f, here)
-	picker := core_terminal.Terminal_Surface{id = 7, kind = .Popup, visible = true}
+	picker := core_terminal.Terminal_Surface{id = 7, kind = .Popup, visible = true, accept_input = true}
 	picker.title_len = copy(picker.title_buf[:], "picker")
 	append(&sess.term.surfaces, picker)
 	append(&sess.term.surfaces, core_terminal.Terminal_Surface{id = 8, kind = .Popup, visible = true})

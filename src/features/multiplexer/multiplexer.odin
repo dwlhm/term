@@ -15,16 +15,21 @@ Pane_Kind :: enum {
 }
 
 Pane_Entry :: struct {
-	id:          u32,
-	kind:        Pane_Kind,
-	session:     ^session.Terminal_Session,
-	surface_id:  u16,                       // 0 = Root session pane, >0 = OSC 8400 surface
-	is_floating: bool,                      // true for floating/popup panes (OSC 8400;3)
-	z:           int,                       // stacking order for floating panes
-	rect:        [4]f32,
-	is_focused:  bool,
-	is_zoomed:   bool,
-	saved_rect:  [4]f32,
+	id:           u32,
+	kind:         Pane_Kind,
+	session:      ^session.Terminal_Session,
+	surface_id:   u16,           // 0 = Root session pane, >0 = OSC 8400 surface
+	is_floating:  bool,          // true for floating/popup panes (OSC 8400;3)
+	z:            int,           // stacking order for floating panes; focus raises it
+	program_z:    int,           // the z the pane's program last asked for
+	is_minimized: bool,          // a floating pane the user put away: no rect until it gets focus
+	placed:       Maybe([2]f32), // where the user dragged it, logical px from the content area's origin
+	sized:        Maybe([2]f32), // the size the user gave it, logical px; not a delta: the program's size follows it
+	resize_want:  [2]f32,        // during a resize: the size at the pointer, past any limit
+	rect:         [4]f32,
+	is_focused:   bool,
+	is_zoomed:    bool,
+	saved_rect:   [4]f32,
 }
 
 Multiplexer :: struct {
@@ -134,7 +139,10 @@ multiplexer_close_pane :: proc(m: ^Multiplexer, pane_id: u32, kill: bool) -> boo
 	if m.focused_pane_id == pane_id {
 		if len(m.panes) > 0 {
 			new_idx := min(idx, len(m.panes) - 1)
-			multiplexer_focus_pane(m, m.panes[new_idx].id)
+			// Focus would bring a minimized pane back, and one that takes no input cannot have
+			// it. Its program's own pane is always there.
+			for !_focus_candidate(&m.panes[new_idx]) && new_idx > 0 do new_idx -= 1
+			if !multiplexer_focus_pane(m, m.panes[new_idx].id) do m.focused_pane_id = 0
 		} else {
 			m.focused_pane_id = 0
 		}
@@ -158,8 +166,49 @@ multiplexer_get_focused_pane :: proc(m: ^Multiplexer) -> ^Pane_Entry {
 	return multiplexer_get_pane(m, m.focused_pane_id)
 }
 
+// multiplexer_raise_pane puts a floating pane above all others.
+multiplexer_raise_pane :: proc(m: ^Multiplexer, p: ^Pane_Entry) {
+	if m == nil || p == nil || !p.is_floating do return
+	top := min(int)
+	for &other in m.panes {
+		if other.is_floating && other.id != p.id do top = max(top, other.z)
+	}
+	if p.z > top do return
+	if top == max(int) {
+		// No z above it: the others make room. Only a program that asks for max(int) gets here.
+		for &other in m.panes {
+			if other.is_floating && other.z > min(int) do other.z -= 1
+		}
+		top -= 1
+	}
+	p.z = top + 1
+}
+
+// multiplexer_show_pane brings a floating pane to the front, out of its minimized state. The
+// focus stays where it is.
+multiplexer_show_pane :: proc(m: ^Multiplexer, p: ^Pane_Entry) {
+	if m == nil || p == nil || !p.is_floating do return
+	p.is_minimized = false
+	multiplexer_raise_pane(m, p)
+}
+
+// multiplexer_pane_takes_input: false for a popup that only shows something.
+multiplexer_pane_takes_input :: proc(p: ^Pane_Entry) -> bool {
+	return p != nil && session.session_pane_takes_input(p.session, p.surface_id)
+}
+
+@(private = "file")
+_focus_candidate :: proc(p: ^Pane_Entry) -> bool {
+	return !p.is_minimized && multiplexer_pane_takes_input(p)
+}
+
+// multiplexer_focus_pane also shows a floating pane (multiplexer_show_pane). false, and nothing
+// changes, for a pane that is gone or takes no input.
 multiplexer_focus_pane :: proc(m: ^Multiplexer, pane_id: u32) -> bool {
 	if m == nil do return false
+	target := multiplexer_get_pane(m, pane_id)
+	if target != nil && !multiplexer_pane_takes_input(target) do return false
+	multiplexer_show_pane(m, target)
 	found := false
 	for i in 0..<len(m.panes) {
 		if m.panes[i].id == pane_id {
@@ -245,12 +294,9 @@ multiplexer_cycle_focus :: proc(m: ^Multiplexer, forward: bool = true) -> u32 {
 		}
 	}
 
-	next_idx: int
-	if forward {
-		next_idx = (cur_idx + 1) % len(m.panes)
-	} else {
-		next_idx = (cur_idx - 1 + len(m.panes)) % len(m.panes)
-	}
+	step := 1 if forward else len(m.panes) - 1
+	next_idx := (cur_idx + step) % len(m.panes)
+	for next_idx != cur_idx && !_focus_candidate(&m.panes[next_idx]) do next_idx = (next_idx + step) % len(m.panes)
 
 	target_id := m.panes[next_idx].id
 	multiplexer_focus_pane(m, target_id)

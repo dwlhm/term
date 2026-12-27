@@ -20,7 +20,7 @@ rgba  :: proc "contextless" (r, g, b: u8, a: u8 = 255) -> Color
 
 Cursor :: enum u8 { Default, Pointer, Text, Col_Resize, Row_Resize, Not_Allowed }
 
-Node_Flag :: enum u8 { Hit, Focusable, Text_Input, Clip, Reads_Size, Modal, Long_Press }
+Node_Flag :: enum u8 { Hit, Focusable, Text_Input, Clip, Reads_Size, Modal, Long_Press, Host_Input }
 Node_Flags :: bit_set[Node_Flag; u8]
 
 Font_Weight :: enum u8 { Regular, Medium, Semi_Bold, Bold }
@@ -94,6 +94,10 @@ A node with `.Modal` that is on screen (it has a size) keeps pointer hits, wheel
 - It works from the frame on screen: a modal traps input from the frame after the one that first builds it.
 - It does not move focus. Call `focus_set` when it opens; until then keys still go to the node focused before. Tab from outside enters at the first node, Shift+Tab at the last.
 - `pointer_over_ui` is true over any `.Hit` node, blocked or not, and over any node of the modal's subtree. To keep the mouse from content beside the dialog, make the modal node a backdrop that fills the window.
+
+### Host Input
+
+A node with `.Host_Input` is a window onto content the host draws itself: over it the pointer is the host's. Nodes it covers get no hits and no wheel, and `pointer_over_ui` is false there. Nodes above it still take input, and so does a `.Modal` node it is not part of.
 
 ### Long Press
 

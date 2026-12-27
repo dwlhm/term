@@ -3,6 +3,7 @@ package feature_multiplexer_tests
 import "core:testing"
 import feature ".."
 import session "../../session"
+import terminal "../../../../packages/vt"
 
 
 // test_provider gives panes Terminal-only sessions: no program behind them.
@@ -66,6 +67,81 @@ test_multiplexer_lifecycle :: proc(t: ^testing.T) {
 	testing.expect(t, ok_close, "Close pane 1 failed")
 	testing.expect_value(t, len(m.panes), 1)
 	testing.expect_value(t, m.focused_pane_id, id2)
+}
+
+@test
+test_focus_raises_and_restores_floating_panes :: proc(t: ^testing.T) {
+	m: feature.Multiplexer
+	feature.multiplexer_init(&m, test_provider())
+	defer feature.multiplexer_destroy(&m, true)
+	cfg := session.Session_Config{shell = "/bin/sh", rows = 24, cols = 80}
+	for _ in 0 ..< 4 do _ = feature.multiplexer_create_terminal_pane(&m, cfg)
+	for i in 1 ..= 3 {
+		p := &m.panes[i]
+		p.is_floating, p.rect, p.z = true, {0, 0, 10, 10}, i
+	}
+	front :: proc(m: ^feature.Multiplexer) -> u32 {
+		out: [8]^feature.Pane_Entry
+		n := feature.multiplexer_floating_pane_order(m, out[:])
+		return out[n - 1].id
+	}
+
+	testing.expect(t, feature.multiplexer_focus_pane(&m, 2))
+	testing.expect_value(t, front(&m), u32(2))
+	testing.expect_value(t, m.panes[1].z, 4)
+	testing.expect(t, feature.multiplexer_focus_pane(&m, 2))
+	testing.expect_value(t, m.panes[1].z, 4) // in front already
+
+	testing.expect(t, feature.multiplexer_focus_pane(&m, 1))
+	testing.expect_value(t, m.panes[0].z, 0) // tiled
+	testing.expect_value(t, front(&m), u32(2))
+
+	// No z above the highest one.
+	m.panes[3].z, m.panes[1].z = max(int), max(int)
+	testing.expect(t, feature.multiplexer_focus_pane(&m, 3))
+	testing.expect_value(t, front(&m), u32(3))
+
+	// Cycling and closing pass minimized panes by; focus itself restores one.
+	m.panes[1].is_minimized, m.panes[2].is_minimized = true, true
+	testing.expect(t, feature.multiplexer_focus_pane(&m, 1))
+	testing.expect_value(t, feature.multiplexer_cycle_focus(&m), u32(4))
+	testing.expect_value(t, feature.multiplexer_cycle_focus(&m, forward = false), u32(1))
+	testing.expect_value(t, feature.multiplexer_cycle_focus(&m, forward = false), u32(4))
+	testing.expect(t, feature.multiplexer_close_pane(&m, 4, true))
+	testing.expect_value(t, m.focused_pane_id, u32(1))
+	testing.expect(t, m.panes[1].is_minimized && m.panes[2].is_minimized, "still minimized")
+	testing.expect(t, feature.multiplexer_focus_pane(&m, 3))
+	testing.expect(t, !m.panes[2].is_minimized, "restored")
+}
+
+@test
+test_a_popup_without_input_never_gets_the_focus :: proc(t: ^testing.T) {
+	m: feature.Multiplexer
+	feature.multiplexer_init(&m, test_provider())
+	defer feature.multiplexer_destroy(&m, true)
+	cfg := session.Session_Config{shell = "/bin/sh", rows = 24, cols = 80}
+	root := feature.multiplexer_create_terminal_pane(&m, cfg)
+	sess := m.panes[0].session
+	terminal.terminal_feed_string(&sess.term, "\x1b]8400;3;1;10;3;0;0;0;5;1;0;;1;0\x1b\\\x1b]8400;3;2;10;3;0;0;0;5;1;0\x1b\\")
+	mute := feature.multiplexer_add_terminal_pane(&m, sess, 1)
+	other := feature.multiplexer_add_terminal_pane(&m, sess, 2)
+	for i in 1 ..= 2 do m.panes[i].is_floating, m.panes[i].z = true, i
+	m.panes[1].is_minimized = true
+
+	testing.expect(t, !feature.multiplexer_focus_pane(&m, mute))
+	testing.expect(t, m.panes[1].is_minimized && m.panes[1].z == 1, "nothing changed")
+	testing.expect_value(t, m.focused_pane_id, root)
+	testing.expect(t, m.panes[0].is_focused)
+
+	feature.multiplexer_show_pane(&m, &m.panes[1])
+	testing.expect(t, !m.panes[1].is_minimized && m.panes[1].z > m.panes[2].z, "shown in front")
+	testing.expect_value(t, m.focused_pane_id, root)
+
+	testing.expect_value(t, feature.multiplexer_cycle_focus(&m), other)
+	testing.expect_value(t, feature.multiplexer_cycle_focus(&m), root)
+	testing.expect_value(t, feature.multiplexer_cycle_focus(&m, forward = false), other)
+	testing.expect(t, feature.multiplexer_close_pane(&m, other, true))
+	testing.expect_value(t, m.focused_pane_id, root) // not its neighbour
 }
 
 @(private = "file")

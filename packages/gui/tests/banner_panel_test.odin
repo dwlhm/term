@@ -53,25 +53,25 @@ panel_card_and_modal_layout :: proc(t: ^testing.T) {
 	defer gui.destroy(&u)
 
 	gui.frame_begin(&u, 800, 600, 0)
-	frame, hdr, shown := w.panel(&u, {
+	res := w.panel(&u, {
 		content_rect = {150, 120, 500, 320},
-		title        = "Inspect",
+		status       = "failed",
 		modal        = true,
 	})
 	gui.frame_end(&u)
-
-	testing.expect(t, shown, "panel shown")
-	testing.expect_value(t, frame, gui.Layout_Rect{150, 88, 500, 352})
-	testing.expect_value(t, hdr, gui.Layout_Rect{150, 88, 500, 32})
+	testing.expect_value(t, res, w.Panel_Result{})
 
 	has_scrim := false
-	has_title := false
+	has_card := false
+	has_status := false
 	for c in gui.commands(&u) {
 		if c.kind == .Rect && c.rect == (gui.Layout_Rect{0, 0, 800, 600}) do has_scrim = true
-		if c.kind == .Text && c.text == "Inspect" do has_title = true
+		if c.kind == .Rect && c.rect == (gui.Layout_Rect{150, 120, 500, 320}) do has_card = true
+		if c.kind == .Text && c.text == "failed" do has_status = true
 	}
 	testing.expect(t, has_scrim, "modal panel emits scrim")
-	testing.expect(t, has_title, "panel header title emitted")
+	testing.expect(t, has_card, "the card is the content rect, without a header")
+	testing.expect(t, has_status, "panel status emitted")
 }
 
 @(test)
@@ -84,7 +84,7 @@ banner_and_panel_zero_alloc_steady_state :: proc(t: ^testing.T) {
 
 	for _ in 0 ..< 3 {
 		gui.frame_begin(&u, 800, 600, 0)
-		_, _, _ = w.panel(&u, {content_rect = {100, 100, 400, 300}, title = "Popup", modal = true})
+		_ = w.panel(&u, {content_rect = {100, 100, 400, 300}, status = "failed", modal = true})
 		_, _ = w.banner(&u, {bounds = {100, 100, 400, 300}, text = "Status"})
 		gui.frame_end(&u)
 	}
@@ -97,7 +97,7 @@ banner_and_panel_zero_alloc_steady_state :: proc(t: ^testing.T) {
 		context.temp_allocator = mem.tracking_allocator(&track)
 		for _ in 0 ..< 10 {
 			gui.frame_begin(&u, 800, 600, 0)
-			_, _, _ = w.panel(&u, {content_rect = {100, 100, 400, 300}, title = "Popup", modal = true})
+			_ = w.panel(&u, {content_rect = {100, 100, 400, 300}, status = "failed", modal = true})
 			_, _ = w.banner(&u, {bounds = {100, 100, 400, 300}, text = "Status"})
 			gui.frame_end(&u)
 		}

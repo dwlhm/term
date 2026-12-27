@@ -151,6 +151,7 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 	ratio := app.window.pixel_ratio
 	mx := f32(ev.x) * ratio
 	my := f32(ev.y) * ratio
+	_ = mouse_take_ignored_press(&app.mouse, ev.button) // its release never came here
 
 	if app.quit.dialog.anim.visible || app.takeover.anim.visible || app.cmd_center.visible {
 		return
@@ -170,6 +171,10 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 	// 1. Right-click on pane opens native macOS NSMenu
 	if ev.button == sdl3.BUTTON_RIGHT {
 		if p := app_pane_at(app, mx, my); p != nil {
+			if !mux_feat.multiplexer_pane_takes_input(p) { // the menu acts on the focused pane, not on this one
+				mouse_ignore_press(&app.mouse, ev.button)
+				return
+			}
 			old_focus := app.mux.focused_pane_id
 			if old_focus != p.id {
 				keymap.resolver_reset(&app.key_resolver)
@@ -221,6 +226,10 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 
 	// Focus clicked pane & initiate selection or mouse reporting
 	if p := app_pane_at(app, mx, my); p != nil {
+		if !mux_feat.multiplexer_pane_takes_input(p) {
+			mouse_ignore_press(&app.mouse, ev.button)
+			return
+		}
 		old_focus_id := app.mux.focused_pane_id
 		if old_focus_id != p.id {
 			keymap.resolver_reset(&app.key_resolver)
@@ -308,6 +317,7 @@ app_handle_mouse_wheel :: proc(app: ^Term_App, ev: sdl3.MouseWheelEvent) {
 		// A program tracking the mouse gets wheel reports, one on the alternate
 		// screen (less, vim, man) arrow keys: the core encodes which (D7).
 		if mouse_protocol_wheel_to_program(ie.wheel_modes(parser_ptr), is_shift) {
+			if !mux_feat.multiplexer_pane_takes_input(target_pane) do return
 			eff_px, eff_py := pane_grid_pad(target_pane.rect, g.row_count, g.col_count, app.layout.metrics.cell_w, app.layout.metrics.cell_h, app.layout.metrics.pane_pad_x, app.layout.metrics.pane_pad_y)
 			at, _ := mouse_protocol_event(sess, .Wheel, 0, mx, my, target_pane.rect, app.layout.metrics.cell_w, app.layout.metrics.cell_h, eff_px, eff_py, 1.0 if ticks > 0 else -1.0, is_shift, is_alt, is_ctrl, sid)
 			_ = sess_feat.session_send_input(sess, sid, ss.Wheel_Input{steps = i16(clamp(ticks, -1000, 1000)), col = at.col, row = at.row, px = at.px, py = at.py, mods = at.mods})
@@ -481,14 +491,20 @@ app_update_hyperlink_hover :: proc(app: ^Term_App) -> bool {
 	return changed
 }
 
+// _drop_target: the pane under the pointer, or the focused one when there is none that takes input.
+@(private = "file")
+_drop_target :: proc(app: ^Term_App, mx, my: f32) -> ^mux_feat.Pane_Entry {
+	if p := app_pane_at(app, mx, my); mux_feat.multiplexer_pane_takes_input(p) do return p
+	return mux_feat.multiplexer_get_focused_pane(&app.mux)
+}
+
 app_handle_drop_position :: proc(app: ^Term_App, drop: sdl3.DropEvent) {
 	if app == nil || !app.drop_effect.enabled do return
 	ratio := app.window.pixel_ratio
 	mx := f32(drop.x) * ratio
 	my := f32(drop.y) * ratio
 
-	target_pane := app_pane_at(app, mx, my)
-	if target_pane == nil do target_pane = mux_feat.multiplexer_get_focused_pane(&app.mux)
+	target_pane := _drop_target(app, mx, my)
 	p_id := target_pane.id if target_pane != nil else 0
 	p_rect := target_pane.rect if target_pane != nil else [4]f32{0, 0, app.layout.screen_w, app.layout.screen_h}
 	drop_effect_on_drag_pos(&app.drop_effect, {mx, my}, p_id, p_rect)
@@ -501,8 +517,7 @@ app_handle_drop_file :: proc(app: ^Term_App, drop: sdl3.DropEvent, is_text: bool
 	mx := f32(drop.x) * ratio
 	my := f32(drop.y) * ratio
 
-	target_pane := app_pane_at(app, mx, my)
-	if target_pane == nil do target_pane = mux_feat.multiplexer_get_focused_pane(&app.mux)
+	target_pane := _drop_target(app, mx, my)
 	if target_pane != nil {
 		mux_feat.multiplexer_focus_pane(&app.mux, target_pane.id)
 	}
@@ -623,6 +638,40 @@ app_run_gui_actions :: proc(app: ^Term_App) -> (ran: bool) {
 	if app.gui.toast_open_waiting {
 		app.gui.toast_open_waiting = false
 		app_overview_open_waiting(app)
+		ran = true
+	}
+	if popup := app.gui.popup_open; popup.kind != .None {
+		app.gui.popup_open = {}
+		_ = app_toggle_popup(app, popup.pane_id, popup.surface_id) // false: it closed since the click
+		ran = true
+	}
+	if drag := app.gui.popup_drag; drag.pane_id != 0 {
+		app.gui.popup_drag = {}
+		app_drag_popup(app, drag.pane_id, drag.delta, drag.started)
+		ran = true
+	}
+	if resize := app.gui.popup_resize; resize.pane_id != 0 {
+		app.gui.popup_resize = {}
+		app_resize_popup(app, resize.pane_id, resize.delta, resize.started)
+		ran = true
+	}
+	if pane_id := app.gui.popup_minimize; pane_id != 0 {
+		app.gui.popup_minimize = 0
+		app_minimize_popup(app, pane_id)
+		ran = true
+	}
+	if pane_id := app.gui.popup_close; pane_id != 0 {
+		app.gui.popup_close = 0
+		if p := mux_feat.multiplexer_get_pane(&app.mux, pane_id); p != nil {
+			if root := mux_feat.multiplexer_find_surface_pane(&app.mux, p.session, 0); root != nil {
+				app_close_popup(app, root.id, p.surface_id)
+			}
+		}
+		ran = true
+	}
+	if app.gui.popup_open_all {
+		app.gui.popup_open_all = false
+		app_overview_open_popups(app)
 		ran = true
 	}
 	if res := app.gui.zoom_res; res != {} {
@@ -942,7 +991,8 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 			is_shift := (mods & sdl3.KMOD_SHIFT) != sdl3.KMOD_NONE
 			is_alt   := (mods & sdl3.KMOD_ALT)   != sdl3.KMOD_NONE
 			is_ctrl  := (mods & sdl3.KMOD_CTRL)  != sdl3.KMOD_NONE
-			if pane != nil && mouse_protocol_should_handle(pane.session, is_shift, pane.surface_id) {
+			ignored := mouse_take_ignored_press(&app.mouse, ev.button.button)
+			if pane != nil && !ignored && mouse_protocol_should_handle(pane.session, is_shift, pane.surface_id) {
 				g, _, _ := sess_feat.session_pane_parts(pane.session, pane.surface_id)
 				eff_px, eff_py := pane_grid_pad(pane.rect, g.row_count if g != nil else 1, g.col_count if g != nil else 1, app.layout.metrics.cell_w, app.layout.metrics.cell_h, app.layout.metrics.pane_pad_x, app.layout.metrics.pane_pad_y)
 				if mev, ok := mouse_protocol_event(pane.session, .Release, u8(ev.button.button), mx, my, pane.rect, app.layout.metrics.cell_w, app.layout.metrics.cell_h, eff_px, eff_py, 0.0, is_shift, is_alt, is_ctrl, pane.surface_id); ok {

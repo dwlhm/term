@@ -18,7 +18,6 @@ import "../../../packages/gui"
 import gui_widgets "../../../packages/gui/widgets"
 import pipeline "../../../packages/composer/pipeline"
 import scheduler "../../../packages/composer/scheduler"
-import mux_feat "../../features/multiplexer"
 import rt "../../features/session_runtime"
 import sess_feat "../../features/session"
 import snapshot "../../core/render/snapshot"
@@ -398,6 +397,16 @@ app_overview_open_waiting :: proc(app: ^Term_App) {
 	app_overview_toggle(app, {level = .Waiting})
 }
 
+// app_overview_open_popups shows the popups of the active tab, whatever the Overview showed
+// before. Without popups there is nothing to show, and nothing changes.
+app_overview_open_popups :: proc(app: ^Term_App) {
+	_, tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
+	if tab == nil || overview_popups(app, tab, nil) == 0 do return
+	if place := overview_place(&app.overview); place != nil && place.level == .Popups && place.tab_id == tab.id do return
+	overview_close(&app.overview)
+	app_overview_toggle(app, {level = .Popups, tab_id = tab.id})
+}
+
 // app_overview_home is the Overview root (Group List), always reachable via ⇧⌘O
 // even when the window has no groups yet (so "+ New Group" is always one step away).
 app_overview_home :: proc(app: ^Term_App) -> Overview_Place {
@@ -521,9 +530,7 @@ _close_target :: proc(app: ^Term_App, target: ^Overview_Target) {
 	case .Tab:
 		app_request_close_tabs(app, tabs_feat.tabs_manager_tab_index(&app.tabs_mgr, target.tab_id))
 	case .Popup:
-		if p := mux_feat.multiplexer_get_pane(&app.mux, target.pane_id); p != nil && p.session != nil {
-			sess_feat.session_close_pane(p.session, target.surface_id)
-		}
+		app_close_popup(app, target.pane_id, target.surface_id)
 	case .Session:
 		if target.peer.len == 0 do app_request_kill_session(app, target.session_id)
 	}

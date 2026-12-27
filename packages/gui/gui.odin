@@ -49,6 +49,10 @@ Node_Flag :: enum u8 {
 	// With Hit: holding the button on the node reports Long_Pressed, and then
 	// its release is not a click. Read when the button goes down.
 	Long_Press,
+	// The host shows content of its own here, so the pointer is the host's: what
+	// the node covers gets no hits, and pointer_over_ui is false. Nodes above it,
+	// and a modal it is not part of, still take input.
+	Host_Input,
 }
 Node_Flags :: bit_set[Node_Flag;u8]
 
@@ -1263,7 +1267,8 @@ input_range :: #force_inline proc "contextless" (f: ^Frame) -> (first, end: u32,
 
 // hit_test returns the topmost Hit node and the innermost scroll container
 // under p that may take input, honouring Clip ancestors. over is true when p
-// is on any Hit node, or on any node of the active modal's subtree.
+// is on any Hit node, or on any node of the active modal's subtree, unless a
+// Host_Input node covers it.
 @(private)
 hit_test :: proc "contextless" (f: ^Frame, p: [2]f32) -> (hit, scroll: u32, over: bool) {
 	Clip :: struct {
@@ -1281,6 +1286,8 @@ hit_test :: proc "contextless" (f: ^Frame, p: [2]f32) -> (hit, scroll: u32, over
 		if visible && rect_contains(r, p) {
 			takes_input := i >= first && i < end
 			hittable := .Hit in f.visual[i].flags
+			host := takes_input && .Host_Input in f.visual[i].flags
+			if host do hit, scroll, over = NONE, NONE, false
 			over ||= hittable || (modal && takes_input)
 			if takes_input {
 				if hittable do hit = i

@@ -109,6 +109,14 @@ Gui_Host_State :: struct {
 	// Pane overlays (floating surface frames + banners + scrollbars + dividers + cursors + drop).
 	pane_chrome_sig:  u64,
 
+	// What was done to a popup's frame, drained by the owner. Pane ids, 0 = none.
+	popup_minimize:   u32,
+	popup_close:      u32,
+	popup_drag:       Popup_Drag,
+	popup_held:       u32, // whose pill the button is down on
+	popup_resize:     Popup_Drag,
+	popup_sizing:     u32, // whose resize handle the button is down on
+
 	// Command Center palette: hash of inputs + pending result.
 	cc_sig:           u64,
 	cc_res:           gui_widgets.Palette_Result,
@@ -128,8 +136,22 @@ Gui_Host_State :: struct {
 	toast_anim:         Attention_Toast_Anim,
 	toast_open_tab:     u32, // id of the tab to show, 0 = none
 	toast_open_waiting: bool,
+	toast_right:        f32, // its right edge once it rests, 0 = no toast
+
+	// Popup chips: hash of their inputs, and their clicks, drained by the owner.
+	popup_chips_sig:  u64,
+	popup_open:       Overview_Target, // the popup to focus, kind None = none
+	popup_open_all:   bool,
 
 	zoom_res: Zoom_Pill_Result, // clicks on the Zoom Pill, drained by the owner
+}
+
+// Popup_Drag is how far the user dragged a popup by its action pill, or its resize handle, since
+// the owner last looked.
+Popup_Drag :: struct {
+	pane_id: u32, // 0 = none
+	started: bool, // the press is part of it
+	delta:   [2]f32, // logical pixels
 }
 
 // gui_host_init overwrites h: destroy a live host first. After a failure h holds nothing.
@@ -234,14 +256,14 @@ gui_host_resize :: proc(h: ^Gui_Host_State, size: [2]f32, density: f32) {
 // input can wake it. now is the clock of gui_host_frame.
 gui_host_wait_ms :: proc(h: ^Gui_Host_State, now: time.Duration) -> i32 {
 	if !h.ready do return -1
-	if h.action_count > 0 || h.pill_action != .None || h.pill_menu || h.toast_open_tab != 0 || h.toast_open_waiting || h.zoom_res != {} || h.quit_has_res || h.takeover_has_res || h.search_has_res || h.cc_has_res || overview_has_work(h.overview) || peek_has_work(h.peek) || gui.wants_frame(&h.ui, now) do return 0
+	if h.action_count > 0 || h.pill_action != .None || h.pill_menu || h.toast_open_tab != 0 || h.toast_open_waiting || h.popup_open.kind != .None || h.popup_open_all || h.popup_minimize != 0 || h.popup_close != 0 || h.popup_drag.pane_id != 0 || h.popup_resize.pane_id != 0 || h.zoom_res != {} || h.quit_has_res || h.takeover_has_res || h.search_has_res || h.cc_has_res || overview_has_work(h.overview) || peek_has_work(h.peek) || gui.wants_frame(&h.ui, now) do return 0
 	deadline, ok := gui.next_wake(&h.ui)
 	if !ok do return -1
 	ms := (deadline - now + time.Millisecond - 1) / time.Millisecond
 	return i32(clamp(i64(ms), 1, i64(max(i32))))
 }
 
-// gui_host_sync checks app-side state hashes (pill, toast, dialogs, search, pane chrome,
+// gui_host_sync checks app-side state hashes (pill, toast, popup chips, dialogs, search, pane chrome,
 // command center) and invalidates the gui immediately when anything changed. Call before
 // app_gui_wait_ms / needs_frame so background state changes never wait for user input.
 gui_host_sync :: proc(h: ^Gui_Host_State, water: bool) {
@@ -256,6 +278,7 @@ gui_host_sync :: proc(h: ^Gui_Host_State, water: bool) {
 	}
 	_gui_host_pill_sync(h)
 	_gui_host_toast_sync(h)
+	_gui_host_popup_chips_sync(h)
 	_gui_host_dialog_sync(h)
 	_gui_host_search_sync(h)
 	_gui_host_pane_chrome_sync(h)
@@ -304,10 +327,15 @@ _gui_host_pill_sync :: proc(h: ^Gui_Host_State) {
 	}
 }
 
+@(private = "file")
+_gui_host_top_bar_covered :: proc(h: ^Gui_Host_State) -> bool {
+	return h.overview_shown || _gui_host_dialog_active(h) || (h.peek != nil && h.peek.active)
+}
+
 // _gui_host_attention is the tab the toast is about, unless something covers the top bar.
 @(private = "file")
 _gui_host_attention :: proc(h: ^Gui_Host_State) -> (top: Attention_Tab, ok: bool) {
-	if h.overview_shown || _gui_host_dialog_active(h) || (h.peek != nil && h.peek.active) do return {}, false
+	if _gui_host_top_bar_covered(h) do return {}, false
 	return attention_tab(h.tabs, h.mux)
 }
 
@@ -334,8 +362,8 @@ _gui_host_toast_sync :: proc(h: ^Gui_Host_State) {
 
 @(private = "file")
 _gui_host_build_toast :: proc(h: ^Gui_Host_State, pill_alpha: f32) {
-	covered := !h.pill.visible || h.overview_shown || _gui_host_dialog_active(h) || (h.peek != nil && h.peek.active)
-	if covered {
+	h.toast_right = 0
+	if !h.pill.visible || _gui_host_top_bar_covered(h) {
 		h.toast_anim.active = false
 		h.toast_anim.t, h.toast_anim.vel = 0, 0
 		h.toast_anim.has_time = false
@@ -350,6 +378,33 @@ _gui_host_build_toast :: proc(h: ^Gui_Host_State, pill_alpha: f32) {
 	res := gui_widgets.toast(&h.ui, props, key = u64(tab_id))
 	if res.action_clicked do h.toast_open_tab = tab_id
 	if res.more_clicked do h.toast_open_waiting = true
+	// Without the slide, so that the chips beside it do not move along.
+	h.toast_right = props.x + res.rect.w
+}
+
+@(private = "file")
+_gui_host_popup_chips_sync :: proc(h: ^Gui_Host_State) {
+	sig: u64
+	if !_gui_host_top_bar_covered(h) {
+		view: Popup_Chips_View = ---
+		popup_chips_view(&view, h.tabs, h.mux)
+		sig = popup_chips_sig(&view)
+	}
+	if sig != h.popup_chips_sig {
+		h.popup_chips_sig = sig
+		gui.invalidate(&h.ui)
+	}
+}
+
+// _gui_host_build_popup_chips comes after the pill and the toast, which it leaves room for.
+@(private = "file")
+_gui_host_build_popup_chips :: proc(h: ^Gui_Host_State, pill_alpha: f32) {
+	if !h.pill.visible || _gui_host_top_bar_covered(h) do return
+	view: Popup_Chips_View = ---
+	popup_chips_view(&view, h.tabs, h.mux)
+	clicked, overflow_clicked := popup_chips_build(&h.ui, &view, h.size.x, h.pill.pill_rect, h.toast_right, pill_alpha)
+	if clicked.kind != .None do h.popup_open = clicked
+	if overflow_clicked do h.popup_open_all = true
 }
 
 // _gui_host_zoom_pill returns the Zoom Pill's inputs; their texts are in the two buffers.
@@ -450,11 +505,14 @@ _gui_host_pane_chrome_sync :: proc(h: ^Gui_Host_State) {
 			if pane.is_floating {
 				if fp, ok := surface_view_chrome_props(&pane, h.density); ok {
 					p = mix(p, u64(pane.id))
-					p = mix(p, u64(1 if fp.modal else 0))
+					p = mix(p, u64(pane.z)) // the order of the frames
+					p = mix(p, u64(1 if fp.modal else 0) | u64(1 if fp.no_resize else 0) << 1)
+					p = mix(p, u64(fp.progress_mode) << 32 | u64(fp.progress_color)) // progress and the status word follow the mode
+					p = mix(p, u64(len(fp.title)))
+					for b in transmute([]u8)fp.title do p = mix(p, u64(b))
 					for v in ([?]f32{fp.content_rect.x, fp.content_rect.y, fp.content_rect.w, fp.content_rect.h}) {
 						p = mix(p, u64(transmute(u32)(v)))
 					}
-					for b in fp.title do p = mix(p, u64(b))
 				}
 			}
 			if pane.session != nil {
@@ -526,32 +584,69 @@ _gui_host_pane_chrome_sync :: proc(h: ^Gui_Host_State) {
 @(private = "file")
 _gui_host_build_pane_chrome :: proc(h: ^Gui_Host_State) {
 	if h.mux == nil do return
-	notice := h.automation_notice^ if h.automation_notice != nil else Automation_Notice{}
 	path_buf: [3]km_pkg.Scope
 	key_path := term_focus_path(term_focused_in_alt_screen(h.mux), &path_buf)
 	takeover_lbl_buf: [64]u8
 	takeover_shortcut := term_action_label(h.term_km, .Automation_Takeover, key_path, TERM_HOST_PLATFORM, takeover_lbl_buf[:])
 
 	for &pane in h.mux.panes {
-		if pane.rect[2] <= 0 || pane.rect[3] <= 0 do continue
-		if pane.is_floating {
-			if fprops, fok := surface_view_chrome_props(&pane, h.density); fok {
-				_, _, _ = gui_widgets.panel(&h.ui, fprops, key = u64(pane.id))
-			}
+		if pane.is_floating || pane.rect[2] <= 0 || pane.rect[3] <= 0 do continue
+		_gui_host_build_pane_banner(h, &pane, takeover_shortcut)
+	}
+	// Back to front, like their terminals.
+	ordered: [mux_feat.MAX_FLOATING_ORDER]^mux_feat.Pane_Entry
+	count := mux_feat.multiplexer_floating_pane_order(h.mux, ordered[:])
+	for pane in ordered[:count] {
+		_gui_host_build_popup_frame(h, pane)
+		_gui_host_build_pane_banner(h, pane, takeover_shortcut)
+	}
+}
+
+@(private = "file")
+_gui_host_build_popup_frame :: proc(h: ^Gui_Host_State, pane: ^mux_feat.Pane_Entry) {
+	props, ok := surface_view_chrome_props(pane, h.density)
+	if !ok do return
+	if h.layout != nil {
+		// The dimmed area is the tab's: the top bar with the chips stays clear.
+		area := layout_compute_content_area(h.layout) / max(1, h.density)
+		props.scrim_rect = {area[0], area[1], area[2], area[3]}
+	}
+	res := gui_widgets.panel(&h.ui, props, key = u64(pane.id))
+	if res.close_clicked do h.popup_close = pane.id
+	if res.minimize_clicked || res.scrim_clicked do h.popup_minimize = pane.id
+	_gui_host_popup_drag(h, &h.popup_drag, &h.popup_held, pane.id, res.dragged, res.drag_delta)
+	_gui_host_popup_drag(h, &h.popup_resize, &h.popup_sizing, pane.id, res.resized, res.resize_delta)
+}
+
+// _gui_host_popup_drag adds what a frame's panel said about one of its handles to drag. held is
+// the pane whose handle the button is down on.
+@(private = "file")
+_gui_host_popup_drag :: proc(h: ^Gui_Host_State, drag: ^Popup_Drag, held: ^u32, pane_id: u32, dragged: bool, delta: [2]f32) {
+	if dragged {
+		if held^ != pane_id do drag^ = {pane_id = pane_id, started = true}
+		drag.pane_id = pane_id
+		drag.delta += delta
+		held^ = pane_id if gui.mouse_down(&h.ui) else 0
+	} else if held^ == pane_id {
+		held^ = 0
+	}
+}
+
+@(private = "file")
+_gui_host_build_pane_banner :: proc(h: ^Gui_Host_State, pane: ^mux_feat.Pane_Entry, takeover_shortcut: string) {
+	if pane.session == nil do return
+	notice := h.automation_notice^ if h.automation_notice != nil else Automation_Notice{}
+	text_buf: [192]u8
+	if h.clients != nil && client_feat.client_set_lost(h.clients, pane.session) {
+		_, peer := client_feat.client_set_session(h.clients, pane.session)
+		one := [1]Peer_Lost_Pane{{pane.session, peer}}
+		if lprops, lok := peer_lost_banner_props(pane, one[:], h.density, &text_buf); lok {
+			_, _ = gui_widgets.banner(&h.ui, lprops, key = u64(pane.id))
 		}
-		if pane.session == nil do continue
-		text_buf: [192]u8
-		if h.clients != nil && client_feat.client_set_lost(h.clients, pane.session) {
-			_, peer := client_feat.client_set_session(h.clients, pane.session)
-			one := [1]Peer_Lost_Pane{{pane.session, peer}}
-			if lprops, lok := peer_lost_banner_props(&pane, one[:], h.density, &text_buf); lok {
-				_, _ = gui_widgets.banner(&h.ui, lprops, key = u64(pane.id))
-			}
-		} else {
-			notice_kind: Maybe(Automation_Notice_Kind) = notice.kind if automation_notice_active(notice, pane.session) else nil
-			if bprops, bok := automation_banner_props(&pane, notice_kind, h.density, &text_buf, takeover_shortcut); bok {
-				_, _ = gui_widgets.banner(&h.ui, bprops, key = u64(pane.id))
-			}
+	} else {
+		notice_kind: Maybe(Automation_Notice_Kind) = notice.kind if automation_notice_active(notice, pane.session) else nil
+		if bprops, bok := automation_banner_props(pane, notice_kind, h.density, &text_buf, takeover_shortcut); bok {
+			_, _ = gui_widgets.banner(&h.ui, bprops, key = u64(pane.id))
 		}
 	}
 }
@@ -594,6 +689,7 @@ _gui_host_build :: proc(h: ^Gui_Host_State) {
 		}
 		h.pill = gui_pill_build(&h.ui, props)
 		_gui_host_build_toast(h, props.alpha)
+		_gui_host_build_popup_chips(h, props.alpha)
 	} else {
 		h.pill = {}
 		h.pill_hover = .None

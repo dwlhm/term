@@ -11,6 +11,7 @@ import "../../../packages/gui"
 import gui_widgets "../../../packages/gui/widgets"
 import hl "../../../packages/headless"
 import keymap "../../../packages/keymap"
+import chrome_splits "../../../packages/splits"
 import ui "../../core/theme"
 import core_terminal "../../../packages/vt"
 import mux_feat "../../features/multiplexer"
@@ -201,18 +202,50 @@ overview_session_label :: proc(e: ^sess_feat.Detached_Session_Entry) -> string {
 
 // overview_popups counts the popups of a tab, and appends them to out unless it is nil.
 overview_popups :: proc(app: ^Term_App, tab: ^tabs_feat.Tab_Entry, out: ^[dynamic]Overview_Target) -> (count: int) {
-	pane_ids := make([dynamic]u32, context.temp_allocator)
-	app_tab_pane_ids(tab, &pane_ids)
-	for pane_id in pane_ids {
-		p := mux_feat.multiplexer_get_pane(&app.mux, pane_id)
-		if p == nil || p.session == nil || p.surface_id != 0 do continue
-		for &surface in p.session.term.surfaces {
-			if surface.kind != .Popup || !surface.visible do continue
-			count += 1
-			if out != nil do append(out, Overview_Target{kind = .Popup, tab_id = tab.id, pane_id = pane_id, surface_id = surface.id})
-		}
+	count = tab_popups(&app.mux, tab, nil)
+	if out == nil do return count
+	start := len(out)
+	resize(out, start + count)
+	return tab_popups(&app.mux, tab, out[start:])
+}
+
+// tab_popups counts the visible popups of a tab, and writes as many to out as fit.
+tab_popups :: proc(mux: ^mux_feat.Multiplexer, tab: ^tabs_feat.Tab_Entry, out: []Overview_Target) -> (count: int) {
+	if mux == nil || tab == nil do return 0
+	if tab.split_tree == nil {
+		_pane_popups(mux, tab.id, tab.active_pane_id, out, &count)
+	} else {
+		_node_popups(mux, tab.id, tab.split_tree, out, &count)
 	}
 	return count
+}
+
+@(private = "file")
+_node_popups :: proc(mux: ^mux_feat.Multiplexer, tab_id: u32, node: ^chrome_splits.Split_Node, out: []Overview_Target, count: ^int) {
+	if node == nil do return
+	if node.kind == .Leaf {
+		_pane_popups(mux, tab_id, node.pane_id, out, count)
+		return
+	}
+	_node_popups(mux, tab_id, node.left, out, count)
+	_node_popups(mux, tab_id, node.right, out, count)
+}
+
+@(private = "file")
+_pane_popups :: proc(mux: ^mux_feat.Multiplexer, tab_id, pane_id: u32, out: []Overview_Target, count: ^int) {
+	p := mux_feat.multiplexer_get_pane(mux, pane_id)
+	if p == nil || p.session == nil || p.surface_id != 0 do return
+	for &surface in p.session.term.surfaces {
+		if surface.kind != .Popup || !surface.visible do continue
+		if count^ < len(out) do out[count^] = {kind = .Popup, tab_id = tab_id, pane_id = pane_id, surface_id = surface.id}
+		count^ += 1
+	}
+}
+
+// popup_label is the popup's name on its card and chip; it points into the surface.
+popup_label :: proc(surface: ^core_terminal.Terminal_Surface) -> string {
+	title := core_terminal.terminal_surface_title(surface)
+	return title if title != "" else "Popup"
 }
 
 // ----------------------------------------------------------------------------
@@ -463,8 +496,7 @@ _popup_card :: proc(app: ^Term_App, target: ^Overview_Target, card: ^gui_widgets
 	if p == nil || p.session == nil do return false
 	surface := core_terminal.terminal_surface_find(&p.session.term, target.surface_id)
 	if surface == nil do return false
-	title := core_terminal.terminal_surface_title(surface)
-	card.title = strings.clone(title if title != "" else "Popup", context.temp_allocator)
+	card.title = strings.clone(popup_label(surface), context.temp_allocator)
 	card.closable = true
 	return true
 }

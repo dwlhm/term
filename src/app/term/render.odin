@@ -12,6 +12,8 @@ import pipeline "../../../packages/composer/pipeline"
 import scheduler "../../../packages/composer/scheduler"
 import frame "../../../packages/composer/frame"
 import "../../../packages/gui"
+import gui_widgets "../../../packages/gui/widgets"
+import terminal_render "../../core/render/terminal"
 import ui "../../core/theme"
 import chrome_splits "../../../packages/splits"
 import tabs_feat "../../features/tabs"
@@ -358,6 +360,14 @@ _app_raster_one_pane :: proc(
 ) {
 	if !app_pane_rasterizes(app, pane) || pane.is_floating != floating do return
 	load_op: contract.Gpu_Load_Op = .Clear if first^ else .Load
+	if floating && !first^ {
+		// The gui draws a popup's card and pill, under this layer: the popups below must not show on them.
+		if props, ok := surface_view_chrome_props(pane, app.gui.density); ok {
+			pill := gui_widgets.panel_pill_rect(&app.gui.ui, props)
+			covered := [2][4]f32{pane.rect, [4]f32{pill.x, pill.y, pill.w, pill.h} * app.gui.density}
+			terminal_render.terminal_cutout_encode(&app.term_view.pipelines, enc, l.view, covered[:], target_w, target_h)
+		}
+	}
 	first^ = false
 	dirty_cells := terminal_view_encode_pane(
 		&app.term_view, enc, pane.session, pane.id, pane.rect, pane.is_focused,

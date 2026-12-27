@@ -69,6 +69,14 @@ _insert_surface_split_leaf :: proc(
 	return true
 }
 
+// _sync_popup_z takes the program's z only when the program changed it, so a popup raised by
+// focus stays in front.
+@(private = "file")
+_sync_popup_z :: proc(pane: ^mux_feat.Pane_Entry, s: ^core_terminal.Terminal_Surface) {
+	if pane.program_z == s.z do return
+	pane.z, pane.program_z = s.z, s.z
+}
+
 surface_prune_stale_panes :: proc(app: ^Term_App, active_tab: ^tabs_feat.Tab_Entry) -> (changed: bool) {
 	stale_ids: [32]u32
 	stale_n := 0
@@ -127,12 +135,18 @@ surface_sync_split_tree :: proc(app: ^Term_App) -> (changed: bool) {
 					new_pid := mux_feat.multiplexer_add_terminal_pane(&app.mux, p.session, s.id)
 					if np := mux_feat.multiplexer_get_pane(&app.mux, new_pid); np != nil {
 						np.is_floating = true
-						np.z = s.z
+						np.z, np.program_z = s.z, s.z
 					}
 					changed = true
 				} else {
 					sp.is_floating = true
-					sp.z = s.z
+					_sync_popup_z(sp, s)
+					// Its program may stop taking input while the popup has the focus.
+					if !s.accept_input && !app.peek.active && (app.mux.focused_pane_id == sp.id || active_tab.active_pane_id == sp.id) {
+						_ = mux_feat.multiplexer_focus_pane(&app.mux, p.id)
+						active_tab.active_pane_id = p.id
+						changed = true
+					}
 				}
 			}
 		}
@@ -142,7 +156,9 @@ surface_sync_split_tree :: proc(app: ^Term_App) -> (changed: bool) {
 			if fs := core_terminal.terminal_surface_find(t, t.focused_surface_id); fs != nil && fs.visible {
 				want_sid = fs.id
 			}
-			if wp := mux_feat.multiplexer_find_surface_pane(&app.mux, p.session, want_sid); wp != nil {
+			// A minimized popup does not open itself: a frame from before it was minimized still asks for it.
+			// One that takes no input never gets the focus, whatever its program asks for.
+			if wp := mux_feat.multiplexer_find_surface_pane(&app.mux, p.session, want_sid); wp != nil && !wp.is_minimized && mux_feat.multiplexer_pane_takes_input(wp) {
 				mux_feat.multiplexer_focus_pane(&app.mux, wp.id)
 				active_tab.active_pane_id = wp.id
 				changed = true
@@ -165,7 +181,8 @@ surface_sync_floating_rects :: proc(app: ^Term_App, content_area: [4]f32) {
 		if root_pane == nil || chrome_splits.split_tree_find_leaf(active_tab.split_tree, root_pane.id) == nil do continue
 		s := core_terminal.terminal_surface_find(&pane.session.term, pane.surface_id)
 		if s == nil || !s.visible || s.kind != .Popup do continue
-		pane.z = s.z
-		pane.rect = surface_popup_body_rect(content_area, root_pane.rect, &pane.session.term, s, app.layout.metrics)
+		_sync_popup_z(&pane, s)
+		if pane.is_minimized do continue
+		pane.rect = surface_popup_body_rect(content_area, root_pane.rect, &pane.session.term, s, app.layout.metrics, pane.placed, pane.sized)
 	}
 }

@@ -562,6 +562,54 @@ pointer_over_ui_tells_the_host_whose_mouse_it_is :: proc(t: ^testing.T) {
 }
 
 @(test)
+host_input_gives_the_pointer_back_to_the_host :: proc(t: ^testing.T) {
+	ui: gui.Ui
+	visual_ui(&ui)
+	defer gui.destroy(&ui)
+
+	// A backdrop, a host window in it, and a button over the window's corner.
+	frame :: proc(ui: ^gui.Ui, modal: bool) -> (backdrop, button: gui.Response) {
+		gui.frame_begin(ui, 400, 400, 0)
+		b := gui.node_open(ui, "backdrop", at(0, 0, 200, 200), {flags = {.Hit}})
+		backdrop = gui.response(ui, b)
+		gui.node_close(ui)
+		gui.node_open(ui, "window", at(50, 50, 100, 100), {flags = {.Host_Input, .Clip}})
+		gui.node_open(ui, "clipped", at(0, 0, 300, 300), {flags = {.Hit}})
+		gui.node_close(ui)
+		gui.node_close(ui)
+		n := gui.node_open(ui, "button", at(140, 140, 20, 20), {flags = {.Hit}})
+		button = gui.response(ui, n)
+		gui.node_close(ui)
+		if modal {
+			gui.node_open(ui, "modal", at(0, 0, 400, 400), {flags = {.Hit, .Modal}})
+			gui.node_close(ui)
+		}
+		gui.frame_end(ui)
+		return
+	}
+	_, _ = frame(&ui, false)
+	testing.expect(t, gui.pointer_over_ui(&ui, {10, 10}), "beside the window")
+	testing.expect(t, gui.pointer_over_ui(&ui, {60, 60}), "a child of the window is above it")
+	testing.expect(t, gui.pointer_over_ui(&ui, {155, 155}), "the button")
+	testing.expect(t, !gui.pointer_over_ui(&ui, {250, 250}), "the window still clips its children")
+	gui.input_mouse_move(&ui, 155, 155)
+	backdrop, button := frame(&ui, false)
+	testing.expect(t, .Hovered in button && .Hovered not_in backdrop, "the button is above both")
+
+	gui.frame_begin(&ui, 400, 400, 0)
+	gui.node_open(&ui, "backdrop", at(0, 0, 200, 200), {flags = {.Hit}})
+	gui.node_close(&ui)
+	gui.node_open(&ui, "window", at(50, 50, 100, 100), {flags = {.Host_Input}})
+	gui.node_close(&ui)
+	gui.frame_end(&ui)
+	testing.expect(t, !gui.pointer_over_ui(&ui, {60, 60}), "the window is the host's")
+	testing.expect(t, gui.pointer_over_ui(&ui, {10, 10}), "the rest of the backdrop is not")
+
+	_, _ = frame(&ui, true)
+	testing.expect(t, gui.pointer_over_ui(&ui, {60, 60}), "a modal over it takes the pointer")
+}
+
+@(test)
 visuals_and_modals_allocate_nothing :: proc(t: ^testing.T) {
 	ui: gui.Ui
 	visual_ui(&ui)

@@ -11,6 +11,7 @@ package term
 import "core:fmt"
 import "core:math"
 import gui "../../../packages/gui"
+import gui_widgets "../../../packages/gui/widgets"
 import chrome_splits "../../../packages/splits"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
@@ -22,6 +23,8 @@ PANE_CURSOR_FAINT :: gui.Color(0x6C7086FF) // Catppuccin Mocha overlay0
 PANE_SCROLL_MUTED :: gui.Color(0xA6ADC8FF) // subtext0
 @(private = "file")
 PANE_ACCENT :: gui.Color(0x89B4FAFF) // blue
+@(private)
+PANE_FAILED :: gui.Color(0xF38BA8FF) // red
 @(private = "file")
 PANE_SURFACE :: gui.Color(0x313244FF) // surface0: divider line, resting handle, pill
 @(private = "file")
@@ -76,6 +79,28 @@ _pc_alpha :: proc "contextless" (c: gui.Color, a: f32) -> gui.Color {
 	b := u8((u32(c) >> 8) & 0xFF)
 	base := f32(u32(c) & 0xFF) / 255
 	return gui.rgba(r, g, b, u8(base * clamp(a, 0, 1) * 255 + 0.5))
+}
+
+POPUP_FAILED_LABEL :: "failed"
+POPUP_RUNNING_LABEL :: "running"
+
+// popup_status is what a popup shows of its state (9i). A popup has no program of its own:
+// the status is that of the session that opened it.
+popup_status :: proc(sess: ^sess_feat.Terminal_Session) -> tabs_feat.Group_Status {
+	return tabs_feat.group_status_of(app_pane_facts(sess))
+}
+
+// popup_panel_status puts the status on a popup's frame: the bar and the word on its pill.
+popup_panel_status :: proc(props: ^gui_widgets.Panel_Props, sess: ^sess_feat.Terminal_Session) {
+	switch popup_status(sess) {
+	case .Failed:
+		props.progress_mode, props.progress, props.progress_color = .Determinate, 1, PANE_FAILED
+		props.status, props.status_color = POPUP_FAILED_LABEL, PANE_FAILED
+	case .Running:
+		props.progress_mode, props.progress_color = .Indeterminate, PANE_ACCENT
+		props.status, props.status_color = POPUP_RUNNING_LABEL, PANE_ACCENT
+	case .Idle, .Done, .Waiting:
+	}
 }
 
 // pane_scrollbar_thumb draws the thumb of geom, which is in physical pixels; inv = 1 / density.
