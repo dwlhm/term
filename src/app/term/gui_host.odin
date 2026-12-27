@@ -122,6 +122,14 @@ Gui_Host_State :: struct {
 	pill_action:   Action_Id, // badge/title click, drained by the owner
 	pill_menu:     bool,      // right click on the pill, drained by the owner
 	pill_menu_pos: [2]f32,    // logical coords of right click on the pill
+
+	// Attention toast: hash of its inputs, spring anim state, and its clicks, drained by the owner.
+	toast_sig:          u64,
+	toast_anim:         Attention_Toast_Anim,
+	toast_open_tab:     u32, // id of the tab to show, 0 = none
+	toast_open_waiting: bool,
+
+	zoom_res: Zoom_Pill_Result, // clicks on the Zoom Pill, drained by the owner
 }
 
 // gui_host_init overwrites h: destroy a live host first. After a failure h holds nothing.
@@ -226,17 +234,18 @@ gui_host_resize :: proc(h: ^Gui_Host_State, size: [2]f32, density: f32) {
 // input can wake it. now is the clock of gui_host_frame.
 gui_host_wait_ms :: proc(h: ^Gui_Host_State, now: time.Duration) -> i32 {
 	if !h.ready do return -1
-	if h.action_count > 0 || h.pill_action != .None || h.pill_menu || h.quit_has_res || h.takeover_has_res || h.search_has_res || h.cc_has_res || overview_has_work(h.overview) || peek_has_work(h.peek) || gui.wants_frame(&h.ui, now) do return 0
+	if h.action_count > 0 || h.pill_action != .None || h.pill_menu || h.toast_open_tab != 0 || h.toast_open_waiting || h.zoom_res != {} || h.quit_has_res || h.takeover_has_res || h.search_has_res || h.cc_has_res || overview_has_work(h.overview) || peek_has_work(h.peek) || gui.wants_frame(&h.ui, now) do return 0
 	deadline, ok := gui.next_wake(&h.ui)
 	if !ok do return -1
 	ms := (deadline - now + time.Millisecond - 1) / time.Millisecond
 	return i32(clamp(i64(ms), 1, i64(max(i32))))
 }
 
-// gui_host_frame builds a frame when one is due. True when the gui's layer must be drawn
-// again; water moves in every frame it is shown.
-gui_host_frame :: proc(h: ^Gui_Host_State, now: time.Duration, water: bool) -> (damaged: bool) {
-	if !h.ready do return false
+// gui_host_sync checks app-side state hashes (pill, toast, dialogs, search, pane chrome,
+// command center) and invalidates the gui immediately when anything changed. Call before
+// app_gui_wait_ms / needs_frame so background state changes never wait for user input.
+gui_host_sync :: proc(h: ^Gui_Host_State, water: bool) {
+	if h == nil || !h.ready do return
 	if water != h.water_shown {
 		h.water_shown = water
 		gui.invalidate(&h.ui)
@@ -246,10 +255,18 @@ gui_host_frame :: proc(h: ^Gui_Host_State, now: time.Duration, water: bool) -> (
 		gui.invalidate(&h.ui)
 	}
 	_gui_host_pill_sync(h)
+	_gui_host_toast_sync(h)
 	_gui_host_dialog_sync(h)
 	_gui_host_search_sync(h)
 	_gui_host_pane_chrome_sync(h)
 	_gui_host_cc_sync(h)
+}
+
+// gui_host_frame builds a frame when one is due. True when the gui's layer must be drawn
+// again; water moves in every frame it is shown.
+gui_host_frame :: proc(h: ^Gui_Host_State, now: time.Duration, water: bool) -> (damaged: bool) {
+	if !h.ready do return false
+	gui_host_sync(h, water)
 	if !gui.wants_frame(&h.ui, now) do return water
 
 	gui.frame_begin(&h.ui, h.size.x, h.size.y, now)
@@ -285,6 +302,78 @@ _gui_host_pill_sync :: proc(h: ^Gui_Host_State) {
 		h.pill_sig = sig
 		gui.invalidate(&h.ui)
 	}
+}
+
+// _gui_host_attention is the tab the toast is about, unless something covers the top bar.
+@(private = "file")
+_gui_host_attention :: proc(h: ^Gui_Host_State) -> (top: Attention_Tab, ok: bool) {
+	if h.overview_shown || _gui_host_dialog_active(h) || (h.peek != nil && h.peek.active) do return {}, false
+	return attention_tab(h.tabs, h.mux)
+}
+
+// _gui_host_toast_sync leaves out where the toast is: that follows the pill, which has its own hash.
+@(private = "file")
+_gui_host_toast_sync :: proc(h: ^Gui_Host_State) {
+	mix :: proc(p, v: u64) -> u64 { return (p ~ v) * 0x100000001B3 }
+	p: u64 = 0xCBF29CE484222325
+	if top, ok := _gui_host_attention(h); ok {
+		context_buf: [ATTENTION_CONTEXT_BYTES]u8
+		props := attention_toast_props(h.tabs, top, {}, 1, &context_buf)
+		p = mix(p, u64(top.tab_id))
+		p = mix(p, u64(top.status))
+		p = mix(p, u64(top.more))
+		p = mix(p, u64(len(props.title))) // keeps title and context apart
+		for b in transmute([]u8)props.title do p = mix(p, u64(b))
+		for b in transmute([]u8)props.context_label do p = mix(p, u64(b))
+	}
+	if p != h.toast_sig {
+		h.toast_sig = p
+		gui.invalidate(&h.ui)
+	}
+}
+
+@(private = "file")
+_gui_host_build_toast :: proc(h: ^Gui_Host_State, pill_alpha: f32) {
+	covered := !h.pill.visible || h.overview_shown || _gui_host_dialog_active(h) || (h.peek != nil && h.peek.active)
+	if covered {
+		h.toast_anim.active = false
+		h.toast_anim.t, h.toast_anim.vel = 0, 0
+		h.toast_anim.has_time = false
+		return
+	}
+	top, has_toast := _gui_host_attention(h)
+	props, tab_id, shown := attention_toast_anim_step(
+		&h.toast_anim, &h.ui, gui.frame_time(&h.ui), h.tabs, top, has_toast, h.pill.pill_rect, pill_alpha,
+	)
+	if !shown do return
+	// Keyed by tab: a press on one tab's toast is no click on the tab that replaced it.
+	res := gui_widgets.toast(&h.ui, props, key = u64(tab_id))
+	if res.action_clicked do h.toast_open_tab = tab_id
+	if res.more_clicked do h.toast_open_waiting = true
+}
+
+// _gui_host_zoom_pill returns the Zoom Pill's inputs; their texts are in the two buffers.
+@(private = "file")
+_gui_host_zoom_pill :: proc(
+	h: ^Gui_Host_State,
+	name_buf: ^[ZOOM_NAME_BYTES]u8,
+	shortcut_buf: ^[64]u8,
+) -> (view: Zoom_Pill_View, shortcut: string, ok: bool) {
+	if h.overview_shown || h.tabs == nil || h.mux == nil do return
+	view = zoom_pill_view(h.tabs, h.mux, h.density, name_buf) or_return
+	path_buf: [3]km_pkg.Scope
+	path := term_focus_path(term_focused_in_alt_screen(h.mux), &path_buf)
+	return view, term_action_label(h.term_km, .Pane_Toggle_Zoom, path, TERM_HOST_PLATFORM, shortcut_buf[:]), true
+}
+
+@(private = "file")
+_gui_host_build_zoom_pill :: proc(h: ^Gui_Host_State) {
+	name_buf: [ZOOM_NAME_BYTES]u8
+	shortcut_buf: [64]u8
+	view, shortcut, ok := _gui_host_zoom_pill(h, &name_buf, &shortcut_buf)
+	if !ok do return
+	res := gui_zoom_pill_build(&h.ui, view.pane, view.pane_count, shortcut, view.hidden)
+	if res != {} do h.zoom_res = res
 }
 
 @(private = "file")
@@ -414,6 +503,20 @@ _gui_host_pane_chrome_sync :: proc(h: ^Gui_Host_State) {
 		p = mix(p, u64(transmute(u32)(h.drop_effect.exit_fade_t)))
 		for v in h.drop_effect.target_rect do p = mix(p, u64(transmute(u32)(v)))
 	}
+	name_buf: [ZOOM_NAME_BYTES]u8
+	shortcut_buf: [64]u8
+	if view, shortcut, ok := _gui_host_zoom_pill(h, &name_buf, &shortcut_buf); ok {
+		p = mix(p, u64(4) << 32)
+		p = mix(p, u64(h.mux.zoomed_pane_id))
+		p = mix(p, u64(view.pane_count))
+		for v in ([?]f32{view.pane.x, view.pane.y, view.pane.w, view.pane.h}) do p = mix(p, u64(transmute(u32)(v)))
+		for b in transmute([]u8)shortcut do p = mix(p, u64(b))
+		if hidden, has_hidden := view.hidden.?; has_hidden {
+			p = mix(p, u64(hidden.pane_id) | (u64(5) << 32))
+			p = mix(p, u64(hidden.status_color))
+			for b in transmute([]u8)hidden.name do p = mix(p, u64(b))
+		}
+	}
 	if p != h.pane_chrome_sig {
 		h.pane_chrome_sig = p
 		gui.invalidate(&h.ui)
@@ -476,6 +579,7 @@ _gui_host_cc_sync :: proc(h: ^Gui_Host_State) {
 _gui_host_build :: proc(h: ^Gui_Host_State) {
 	gui_pane_overlays_build(&h.ui, h.layout, h.tabs, h.mux, h.mouse, h.divider_anim, h.drop_effect, h.density)
 	_gui_host_build_pane_chrome(h)
+	_gui_host_build_zoom_pill(h)
 	if h.overview_shown do overview_build(&h.ui, h.overview)
 	if props, ok := identity_pill_view_props(h.layout, h.tabs, h.density, h.pill_hover); ok {
 		if h.overview_shown {
@@ -489,6 +593,7 @@ _gui_host_build :: proc(h: ^Gui_Host_State) {
 			gui.node_close(&h.ui)
 		}
 		h.pill = gui_pill_build(&h.ui, props)
+		_gui_host_build_toast(h, props.alpha)
 	} else {
 		h.pill = {}
 		h.pill_hover = .None

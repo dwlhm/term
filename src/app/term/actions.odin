@@ -310,6 +310,35 @@ _focus_tab_pane :: proc(app: ^Term_App, active_tab: ^tabs_feat.Tab_Entry, pane_i
 	active_tab.active_pane_id = pane_id
 }
 
+// app_toggle_pane_zoom fills the tab with pane_id, or shows all panes again when it already does.
+app_toggle_pane_zoom :: proc(app: ^Term_App, pane_id: u32) {
+	_ = mux_feat.multiplexer_toggle_zoom(&app.mux, pane_id)
+	app.last_title_sync = {}
+	app_sync_layout_and_winsize(app, true)
+	for &pane in app.mux.panes {
+		if pane.kind == .Terminal && pane.session != nil && pane.rect[2] > 0 {
+			if _, d, _ := sess_feat.session_pane_parts(pane.session, pane.surface_id); d != nil {
+				damage.damage_mark_all(d)
+			}
+		}
+	}
+	app_mark_chrome_dirty(app)
+}
+
+// app_unzoom shows all panes of the tab again. The focus may be on another pane than the
+// zoomed one, so this is not a toggle of the focused pane.
+app_unzoom :: proc(app: ^Term_App) {
+	if app.mux.zoomed_pane_id != 0 do app_toggle_pane_zoom(app, app.mux.zoomed_pane_id)
+}
+
+// app_zoom_to_pane focuses pane_id of the active tab and fills the tab with it.
+app_zoom_to_pane :: proc(app: ^Term_App, pane_id: u32) {
+	_, tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
+	if tab == nil || chrome_splits.split_tree_find_leaf(tab.split_tree, pane_id) == nil do return
+	_focus_tab_pane(app, tab, pane_id)
+	if app.mux.zoomed_pane_id != pane_id do app_toggle_pane_zoom(app, pane_id)
+}
+
 // app_focus_popup shows the tab holding root_pane_id and focuses its popup surface_id.
 app_focus_popup :: proc(app: ^Term_App, root_pane_id: u32, surface_id: u16) -> bool {
 	if app == nil do return false
@@ -492,19 +521,7 @@ app_execute_action :: proc(app: ^Term_App, act: Action_Id) {
 
 	case .Pane_Toggle_Zoom:
 		p := mux_feat.multiplexer_get_focused_pane(&app.mux)
-		if p != nil {
-			_ = mux_feat.multiplexer_toggle_zoom(&app.mux, p.id)
-			app.last_title_sync = {}
-			app_sync_layout_and_winsize(app, true)
-			for &pane in app.mux.panes {
-				if pane.kind == .Terminal && pane.session != nil && pane.rect[2] > 0 {
-					if _, d, _ := sess_feat.session_pane_parts(pane.session, pane.surface_id); d != nil {
-						damage.damage_mark_all(d)
-					}
-				}
-			}
-			app_mark_chrome_dirty(app)
-		}
+		if p != nil do app_toggle_pane_zoom(app, p.id)
 
 	case .Clipboard_Copy:
 		p := mux_feat.multiplexer_get_focused_pane(&app.mux)

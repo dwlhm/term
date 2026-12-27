@@ -33,7 +33,7 @@ BADGE_NAME_BUF :: 128
 TOP_BAR_STRIP :: gui.Color(0x11111BFF) // Catppuccin Mocha crust (#11111b)
 PILL_BG :: gui.Color(0x313244F0) // surface0, 0.94
 PILL_SHADOW :: gui.Shadow{offset = {0, 4}, blur = 14, spread = 0, color = 0x00000066} // rgba(0,0,0,0.40)
-PILL_TOP_HIGHLIGHT :: gui.Color(0xFFFFFF1F) // rgba(255,255,255,0.12)
+PILL_TOP_HIGHLIGHT :: gui.Color(0xFFFFFF17) // rgba(255,255,255,0.09)
 PILL_BOTTOM_SHADE :: gui.Color(0x00000059) // rgba(0,0,0,0.35)
 PILL_BORDER :: gui.Color(0xFFFFFF0F) // rgba(255,255,255,0.06)
 PILL_DIVIDER_COLOR :: gui.Color(0xFFFFFF1A) // rgba(255,255,255,0.10)
@@ -200,7 +200,6 @@ gui_pill_build :: proc(ui: ^gui.Ui, props: Gui_Pill_Props) -> (res: Gui_Pill_Geo
 	res = gui_pill_geometry(ui, props)
 	if !res.visible do return res
 
-	opacity := clamp(props.alpha, f32(0), f32(1))
 	pill_style := _abs_style(res.pill_rect)
 	pill_vis := gui.Visual {
 		bg            = PILL_BG,
@@ -212,27 +211,27 @@ gui_pill_build :: proc(ui: ^gui.Ui, props: Gui_Pill_Props) -> (res: Gui_Pill_Geo
 		shadow        = PILL_SHADOW,
 		cursor        = .Pointer,
 		flags         = {.Hit, .Clip},
-		opacity       = opacity,
+		opacity       = clamp(props.alpha, f32(0), f32(1)), // gui carries it down to the children
 	}
-	pill := gui.node_open(ui, "identity_pill", pill_style, pill_vis, key = 0x4944_4C4C)
+	gui.node_open(ui, "identity_pill", pill_style, pill_vis, key = 0x4944_4C4C)
 	defer gui.node_close(ui)
 
 	if !props.is_fullscreen && res.divider_rect.w > 0 {
 		dr := _local_rect(res.divider_rect, res.pill_rect)
-		gui.node_open(ui, "identity_divider", _abs_style(dr), {bg = PILL_DIVIDER_COLOR, opacity = opacity})
+		gui.node_open(ui, "identity_divider", _abs_style(dr), {bg = PILL_DIVIDER_COLOR})
 		gui.node_close(ui)
 	}
 
 	if res.has_badge {
 		br := _local_rect(res.badge_rect, res.pill_rect)
 		style := _abs_style(br)
-		style.justify, style.align_items = .Center, .Center
+		style.align_items = .Center
+		style.padding.left = gui.px(BADGE_PAD_X) // not centred: a name over BADGE_NAME_MAX keeps its start
 		vis := gui.Visual {
-			bg      = props.group_color,
-			radius  = BADGE_RADIUS,
-			cursor  = .Pointer,
-			flags   = {.Hit},
-			opacity = opacity,
+			bg     = props.group_color,
+			radius = BADGE_RADIUS,
+			cursor = .Pointer,
+			flags  = {.Hit, .Clip},
 		}
 		if props.hovered == .Group {
 			vis.bg = _tint_white(props.group_color, 0.18)
@@ -243,7 +242,6 @@ gui_pill_build :: proc(ui: ^gui.Ui, props: Gui_Pill_Props) -> (res: Gui_Pill_Geo
 			text_color  = BADGE_TEXT_COLOR,
 			font_size   = BADGE_FONT_SIZE,
 			font_weight = .Bold,
-			opacity     = opacity,
 		}, string(res.badge_buf[:res.badge_len]))
 		gui.node_close(ui)
 		gui.node_close(ui)
@@ -251,21 +249,20 @@ gui_pill_build :: proc(ui: ^gui.Ui, props: Gui_Pill_Props) -> (res: Gui_Pill_Geo
 
 	tr := _local_rect(res.title_rect, res.pill_rect)
 	style := _abs_style(tr)
-	style.justify, style.align_items = .Center, .Center
+	style.align_items = .Center
+	style.padding.left = gui.px(res.title_text_rect.x - res.title_rect.x) // a title over TITLE_MAX keeps its start
 	vis := gui.Visual {
-		bg      = PILL_HOVER_BG if props.hovered == .Title else 0,
-		radius  = tr.h * 0.5,
-		cursor  = .Pointer,
-		flags   = {.Hit, .Clip},
-		opacity = opacity,
+		bg     = PILL_HOVER_BG if props.hovered == .Title else 0,
+		radius = tr.h * 0.5,
+		cursor = .Pointer,
+		flags  = {.Hit, .Clip},
 	}
 	title := props.title if len(props.title) > 0 else "Shell"
 	gui.node_open(ui, "identity_title", style, vis, key = 0x4944_5454)
 	gui.node_open(ui, "identity_title_text", {}, {
 		text_color  = TITLE_TEXT_COLOR,
 		font_size   = TITLE_FONT_SIZE,
-		font_weight = .Bold,
-		opacity     = opacity,
+		font_weight = .Semi_Bold,
 	}, title)
 	gui.node_close(ui)
 	gui.node_close(ui)

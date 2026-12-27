@@ -499,6 +499,7 @@ app_run :: proc(app: ^Term_App) {
 		now_unix_ms := time.to_unix_nanoseconds(now) / 1_000_000
 		cursor_damaged := app_sync_cursor_layer(app, now_ns)
 		anim_damaged := app_sync_kitty_anim_deadline(app, now_ns, now_unix_ms)
+		gui_host_sync(&app.gui, drop_effect_has_waves(&app.drop_effect))
 		needs_frame := term_dirty || chrome_dirty || cursor_damaged || anim_damaged || app_needs_animation(app) || app_gui_wait_ms(app) == 0 || app.composer.sched.force_next || app.composer.sched.damage_pending
 
 		// Render only on real change, cursor toggle, or active animation; stay parked otherwise.

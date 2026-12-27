@@ -391,6 +391,13 @@ app_overview_toggle :: proc(app: ^Term_App, root: Overview_Place) {
 	scheduler.scheduler_mark_damage(&app.composer.sched, TERMINAL_LAYER_ID)
 }
 
+// app_overview_open_waiting shows the list of waiting tabs, whatever the Overview showed before.
+app_overview_open_waiting :: proc(app: ^Term_App) {
+	if place := overview_place(&app.overview); place != nil && place.level == .Waiting do return
+	overview_close(&app.overview)
+	app_overview_toggle(app, {level = .Waiting})
+}
+
 // app_overview_home is the Overview root (Group List), always reachable via ⇧⌘O
 // even when the window has no groups yet (so "+ New Group" is always one step away).
 app_overview_home :: proc(app: ^Term_App) -> Overview_Place {

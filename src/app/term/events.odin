@@ -615,6 +615,22 @@ app_run_gui_actions :: proc(app: ^Term_App) -> (ran: bool) {
 		app_show_tab_context_menu(app, app.tabs_mgr.active_idx, pos.x, pos.y)
 		ran = true
 	}
+	if tab_id := app.gui.toast_open_tab; tab_id != 0 {
+		app.gui.toast_open_tab = 0
+		app_select_tab(app, tabs_feat.tabs_manager_tab_index(&app.tabs_mgr, tab_id))
+		ran = true
+	}
+	if app.gui.toast_open_waiting {
+		app.gui.toast_open_waiting = false
+		app_overview_open_waiting(app)
+		ran = true
+	}
+	if res := app.gui.zoom_res; res != {} {
+		app.gui.zoom_res = {}
+		if res.show_all_clicked do app_unzoom(app)
+		else if res.hidden_clicked do app_zoom_to_pane(app, res.hidden_pane_id)
+		ran = true
+	}
 	if app.gui.quit_has_res {
 		res := app.gui.quit_res
 		app.gui.quit_has_res = false

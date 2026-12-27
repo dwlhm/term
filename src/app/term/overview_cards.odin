@@ -123,8 +123,11 @@ _with_alpha :: proc(c: gui.Color, alpha: u8) -> gui.Color {
 	return c & ~gui.Color(0xFF) | gui.Color(alpha)
 }
 
-@(private = "file")
-_status_color :: proc(s: Overview_Status) -> gui.Color {
+overview_status_text :: proc(s: Overview_Status) -> string {
+	return STATUS_TEXT[s]
+}
+
+overview_status_color :: proc(s: Overview_Status) -> gui.Color {
 	switch s {
 	case .None, .Exited:    return OVERLAY_2
 	case .Done:             return _color(ui.COLOR_CHROME_SUCCESS)
@@ -149,9 +152,20 @@ overview_tab_status :: proc(facts: Tab_Facts) -> Overview_Status {
 // overview_waiting: how urgently a tab waits for the person, .None when it does not. The
 // active tab never waits: it is on screen.
 overview_waiting :: proc(app: ^Term_App, tab_idx: int) -> Overview_Status {
-	if tab_idx < 0 || tab_idx >= len(app.tabs_mgr.entries) || tab_idx == app.tabs_mgr.active_idx do return .None
-	status := overview_tab_status(app_tab_facts(&app.tabs_mgr.entries[tab_idx], &app.mux))
+	return overview_tab_waiting(&app.tabs_mgr, &app.mux, tab_idx)
+}
+
+// overview_tab_waiting is overview_waiting for callers that have no app.
+overview_tab_waiting :: proc(tabs: ^tabs_feat.Tabs_Manager, mux: ^mux_feat.Multiplexer, tab_idx: int) -> Overview_Status {
+	if tab_idx < 0 || tab_idx >= len(tabs.entries) || tab_idx == tabs.active_idx do return .None
+	status := overview_tab_status(app_tab_facts(&tabs.entries[tab_idx], mux))
 	return status if status >= .Unread else .None
+}
+
+// overview_session_status is the status of one pane's session, by the rules for a tab.
+overview_session_status :: proc(sess: ^sess_feat.Terminal_Session) -> Overview_Status {
+	facts := app_pane_facts(sess)
+	return overview_tab_status({status = tabs_feat.group_status_of(facts), blocked = facts.blocked, unread = sess.notify_unread})
 }
 
 @(private = "file")
@@ -363,7 +377,7 @@ _card_make :: proc(app: ^Term_App, target: ^Overview_Target, place: ^Overview_Pl
 @(private = "file")
 _set_status :: proc(card: ^gui_widgets.Overview_Card, status: Overview_Status) {
 	card.status_text = STATUS_TEXT[status]
-	card.status_color = _status_color(status)
+	card.status_color = overview_status_color(status)
 }
 
 @(private = "file")

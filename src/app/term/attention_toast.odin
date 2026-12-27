@@ -1,0 +1,211 @@
+package term
+
+// Attention toast (chrome-on-demand 9a, 9g): the tab that most urgently waits for the person,
+// next to the identity pill. There is one toast; "+N" counts the other waiting tabs.
+// Entrance/exit uses gui.spring_step + Visual.offset (zero Taffy relayout, zero alloc, 0% idle CPU).
+
+import "core:fmt"
+import "core:time"
+import "../../../packages/gui"
+import gui_widgets "../../../packages/gui/widgets"
+import mux_feat "../../features/multiplexer"
+import tabs_feat "../../features/tabs"
+
+@(private = "file")
+TOAST_PILL_GAP :: f32(8) // logical pixels, to the right of the identity pill
+@(private = "file")
+TOAST_RIM_RED :: gui.Color(0xF38BA842) // 0.26
+@(private = "file")
+TOAST_RIM_YELLOW :: gui.Color(0xF9E2AF38) // 0.22
+@(private = "file")
+TOAST_RIM_BLUE :: gui.Color(0x89B4FA38) // 0.22
+
+// Spring physics constants for top-bar attention toast.
+TOAST_OPEN_OMEGA   :: f32(26.0) // rad/s (~240ms organic settle)
+TOAST_OPEN_ZETA    :: f32(0.86) // subtle tactile settle on entrance
+TOAST_CLOSE_OMEGA  :: f32(34.0) // rad/s (~185ms crisp exit)
+TOAST_CLOSE_ZETA   :: f32(1.0)  // critically damped exit: fast start, smooth zero-vel tail
+TOAST_SETTLE_POS   :: f32(0.001)
+TOAST_SETTLE_VEL   :: f32(0.005)
+TOAST_SLIDE_PX     :: f32(14.0) // horizontal emergence from beside identity pill
+TOAST_ANIM_FRAME   :: 16 * time.Millisecond
+TOAST_TITLE_BYTES  :: 128
+
+ATTENTION_CONTEXT_BYTES :: len("in ") + tabs_feat.GROUP_NAME_MAX
+
+// Attention_Tab is what the toast is about.
+Attention_Tab :: struct {
+	tab_id: u32,
+	idx:    int,
+	status: Overview_Status, // Unread or more urgent
+	more:   int, // other tabs that wait too
+}
+
+// Attention_Toast_Anim drives C1-continuous spring fade + horizontal slide for the top-bar toast
+// and freezes the last toast's content while it fades out. Zero heap allocations.
+Attention_Toast_Anim :: struct {
+	active:      bool,
+	t:           f32, // spring position (0 = hidden, 1 = shown)
+	vel:         f32, // spring velocity (units/s)
+	last_now:    time.Duration,
+	has_time:    bool,
+
+	// Frozen snapshot for smooth fade-out when the last waiting tab clears.
+	tab_id:      u32,
+	status:      Overview_Status,
+	more:        int,
+	title_buf:   [TOAST_TITLE_BYTES]u8,
+	title_len:   int,
+	context_buf: [ATTENTION_CONTEXT_BYTES]u8,
+	context_len: int,
+}
+
+// attention_tab picks the most urgent waiting tab, the first one of equals.
+attention_tab :: proc(tabs: ^tabs_feat.Tabs_Manager, mux: ^mux_feat.Multiplexer) -> (top: Attention_Tab, ok: bool) {
+	if tabs == nil || mux == nil do return {}, false
+	waiting := 0
+	for &tab, i in tabs.entries {
+		status := overview_tab_waiting(tabs, mux, i)
+		if status == .None do continue
+		waiting += 1
+		if status > top.status do top = {tab_id = tab.id, idx = i, status = status}
+	}
+	top.more = waiting - 1
+	return top, waiting > 0
+}
+
+@(private = "file")
+_toast_rim_for :: proc "contextless" (status: Overview_Status) -> gui.Color {
+	#partial switch status {
+	case .Failed:    return TOAST_RIM_RED
+	case .Needs_You: return TOAST_RIM_YELLOW
+	case .Unread:    return TOAST_RIM_BLUE
+	}
+	return 0
+}
+
+// attention_toast_props is the toast for top, beside pill. The context label is in context_buf.
+attention_toast_props :: proc(
+	tabs: ^tabs_feat.Tabs_Manager,
+	top: Attention_Tab,
+	pill: gui.Layout_Rect,
+	opacity: f32,
+	context_buf: ^[ATTENTION_CONTEXT_BYTES]u8,
+) -> gui_widgets.Toast_Props {
+	props := gui_widgets.Toast_Props {
+		x            = pill.x + pill.w + TOAST_PILL_GAP,
+		y            = pill.y + (pill.h - gui_widgets.TOAST_THEME_DEFAULT.height) / 2,
+		title        = tabs_feat.tabs_manager_display_title(tabs, top.idx),
+		status       = overview_status_text(top.status),
+		accent_color = overview_status_color(top.status),
+		rim_color    = _toast_rim_for(top.status),
+		action_label = gui_widgets.TOAST_ACTION_DEFAULT,
+		more_count   = top.more,
+		opacity      = opacity,
+	}
+	if group := tabs_feat.tabs_manager_find_group(tabs, tabs.entries[top.idx].group_id); group != nil {
+		props.context_label = fmt.bprintf(context_buf[:], "in %s", tabs_feat.group_name(group))
+	}
+	return props
+}
+
+// attention_toast_anim_step advances the toast spring at now, schedules gui.request_wake while
+// in motion, and builds the Toast_Props to draw (or ok = false when fully hidden).
+attention_toast_anim_step :: proc(
+	a: ^Attention_Toast_Anim,
+	ui: ^gui.Ui,
+	now: time.Duration,
+	tabs: ^tabs_feat.Tabs_Manager,
+	top: Attention_Tab,
+	has_toast: bool,
+	pill: gui.Layout_Rect,
+	pill_alpha: f32,
+) -> (props: gui_widgets.Toast_Props, tab_id: u32, ok: bool) {
+	if a == nil do return {}, 0, false
+
+	// Snapshot live toast data when present; keep the previous snapshot frozen while closing.
+	just_started := false
+	if has_toast && tabs != nil {
+		if !a.active {
+			just_started = true
+		} else if top.tab_id != a.tab_id {
+			// Gentle tactile impulse when a different waiting tab promotes into the toast slot.
+			a.t = min(a.t, f32(0.76))
+			a.vel = max(a.vel, f32(2.0))
+		} else if top.more > a.more {
+			// Subtle nudge when additional waiting tabs join "+N".
+			a.t = min(a.t, f32(0.88))
+			a.vel = max(a.vel, f32(1.5))
+		}
+		a.active = true
+		a.tab_id = top.tab_id
+		a.status = top.status
+		a.more = top.more
+		title := tabs_feat.tabs_manager_display_title(tabs, top.idx)
+		a.title_len = copy(a.title_buf[:], title)
+		a.context_len = 0
+		if group := tabs_feat.tabs_manager_find_group(tabs, tabs.entries[top.idx].group_id); group != nil {
+			ctx := fmt.bprintf(a.context_buf[:], "in %s", tabs_feat.group_name(group))
+			a.context_len = len(ctx)
+		}
+	} else {
+		if a.active do just_started = true
+		a.active = false
+	}
+
+	target: f32 = 1.0 if a.active else 0.0
+	if !a.active && a.t <= TOAST_SETTLE_POS && abs(a.vel) < TOAST_SETTLE_VEL {
+		a.t, a.vel = 0, 0
+		a.has_time = false
+		return {}, 0, false
+	}
+
+	// Compute dt safely: never eat an idle sleep gap on the trigger frame.
+	dt: f32 = 0
+	if a.has_time && !just_started {
+		raw := f32(time.duration_seconds(now - a.last_now))
+		if raw > 0 do dt = min(raw, f32(0.05))
+	} else if a.active && a.t == 0 {
+		// On first appear frame (including unit tests at constant now=0), advance a small step
+		// so the toast is immediately visible and starts moving smoothly.
+		dt = f32(1.0 / 60.0)
+	}
+	a.last_now = now
+	a.has_time = true
+
+	if dt > 0 {
+		omega := TOAST_OPEN_OMEGA if a.active else TOAST_CLOSE_OMEGA
+		zeta := TOAST_OPEN_ZETA if a.active else TOAST_CLOSE_ZETA
+		a.t, a.vel = gui.spring_step(a.t, a.vel, target, omega, zeta, dt)
+	}
+
+	if abs(a.t - target) < TOAST_SETTLE_POS && abs(a.vel) < TOAST_SETTLE_VEL {
+		a.t = target
+		a.vel = 0
+		if !a.active {
+			a.has_time = false
+			return {}, 0, false
+		}
+	} else if ui != nil {
+		gui.request_wake(ui, now + TOAST_ANIM_FRAME)
+	}
+
+	eff_opacity := clamp(a.t, f32(0), f32(1)) * clamp(pill_alpha, f32(0), f32(1))
+	if eff_opacity <= 0.002 do return {}, 0, false
+
+	props = gui_widgets.Toast_Props {
+		x               = pill.x + pill.w + TOAST_PILL_GAP,
+		y               = pill.y + (pill.h - gui_widgets.TOAST_THEME_DEFAULT.height) / 2,
+		title           = string(a.title_buf[:a.title_len]),
+		context_label   = string(a.context_buf[:a.context_len]),
+		status          = overview_status_text(a.status),
+		accent_color    = overview_status_color(a.status),
+		rim_color       = _toast_rim_for(a.status),
+		action_label    = gui_widgets.TOAST_ACTION_DEFAULT,
+		more_count      = a.more,
+		opacity         = eff_opacity,
+		offset          = {-(1.0 - a.t) * TOAST_SLIDE_PX, 0},
+		non_interactive = !a.active,
+	}
+	return props, a.tab_id, true
+}
