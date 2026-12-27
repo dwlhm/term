@@ -131,6 +131,8 @@ _surface_handle_split :: proc(t: ^Terminal, msg: ^extension.Osc_Surface_Command)
 		visible     = true,
 		split_dir   = msg.split_dir,
 		split_ratio = clamp(msg.ratio, 10, 90),
+		resizable    = true,
+		accept_input = true,
 		cell_rect   = {0, 0, 1, 1},
 	})
 	idx := len(t.surfaces) - 1
@@ -154,6 +156,8 @@ _surface_handle_popup :: proc(t: ^Terminal, msg: ^extension.Osc_Surface_Command)
 		s.z, s.chrome, s.visible = msg.z, msg.chrome, true
 		s.title_len = min(msg.title_len, len(s.title_buf))
 		copy(s.title_buf[:s.title_len], msg.title_buf[:s.title_len])
+		s.resizable, s.accept_input = msg.resizable, msg.accept_input
+		if !s.accept_input && t.focused_surface_id == s.id do _ = terminal_surface_focus(t, 0)
 		terminal_surfaces_relayout(t, true)
 		if msg.focus {
 			_ = terminal_surface_focus(t, msg.id)
@@ -167,6 +171,7 @@ _surface_handle_popup :: proc(t: ^Terminal, msg: ^extension.Osc_Surface_Command)
 		id = msg.id, kind = .Popup, visible = true, anchor = msg.anchor,
 		req_x = msg.x, req_y = msg.y, req_w = w, req_h = h,
 		z = msg.z, chrome = msg.chrome,
+		resizable = msg.resizable, accept_input = msg.accept_input,
 	}
 	surf.title_len = min(msg.title_len, len(surf.title_buf))
 	copy(surf.title_buf[:surf.title_len], msg.title_buf[:surf.title_len])

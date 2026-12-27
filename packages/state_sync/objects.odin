@@ -67,7 +67,13 @@ Grid_Desc :: struct {
 	title:   string,
 	image:   u32,    // bound Kitty image (0 = surface displays its grid)
 	fit:     u8,     // Surface_Fit
+	flags:   Grid_Flags,
 }
+
+// Grid_Flag: what the user may do with a surface. A core that does not say allows all.
+Grid_Flag  :: enum u8 { Resizable, Accept_Input }
+Grid_Flags :: bit_set[Grid_Flag; u8]
+GRID_FLAGS_DEFAULT :: Grid_Flags{.Resizable, .Accept_Input}
 
 Grid_Change :: struct {
 	op:   Grid_Op,

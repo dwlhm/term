@@ -46,11 +46,11 @@ encode_input :: proc(p: ^parser.Parser, input: ss.Input, out: ^[dynamic]u8) -> s
 
 // input_for appends in's bytes for the program reading grid of t (0 =
 // the main screen; an OSC 8400 surface gets them wrapped in OSC 8400;7).
-// .Unsupported for a surface that is gone.
+// .Unsupported for a surface that is gone or accepts no input.
 input_for :: proc(t: ^terminal.Terminal, grid: ss.Grid_Id, input: ss.Input, out: ^[dynamic]u8) -> ss.Error {
 	if grid == 0 do return encode_input(&t.parser, input, out)
 	surf := terminal.terminal_surface_find(t, u16(grid))
-	if surf == nil do return .Unsupported
+	if surf == nil || !surf.accept_input do return .Unsupported
 	raw := make([dynamic]u8, context.temp_allocator)
 	encode_input(&surf.parser, input, &raw) or_return
 	terminal.terminal_surface_input_append(out, u16(grid), raw[:])

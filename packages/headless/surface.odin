@@ -39,9 +39,10 @@ model_root_differs :: proc(m: ^Terminal_Model, cols, rows, xpixel, ypixel: int) 
 }
 
 // model_focus_surface focuses surface_id and, when the program has child
-// surfaces, tells it (OSC 8400;8).
+// surfaces, tells it (OSC 8400;8). One that accepts no input is never focused.
 model_focus_surface :: proc(m: ^Terminal_Model, surface_id: u16) {
 	if m.term.focused_surface_id == surface_id do return
+	if s := terminal.terminal_surface_find(&m.term, surface_id); s != nil && !s.accept_input do return
 	prev := m.term.focused_surface_id
 	m.term.focused_surface_id = surface_id
 	if len(m.term.surfaces) > 0 || prev != 0 {

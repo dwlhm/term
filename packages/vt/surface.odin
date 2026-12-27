@@ -33,7 +33,9 @@ Terminal_Surface :: struct {
 	chrome:        extension.Surface_Chrome,
 	title_buf:     [128]u8,
 	title_len:     int,
-	cell_rect:     [4]int, // {col, row, cols, rows} in 0-indexed pane cells
+	resizable:     bool, // the user may resize it (a popup's; always true for a split)
+	accept_input:  bool, // it may take the focus, keys and mouse (a popup's; always true for a split)
+	cell_rect:    [4]int, // {col, row, cols, rows} in 0-indexed pane cells
 	norm_rect:     [4]f32, // {x, y, w, h} normalized 0..1 within pane
 	scroll_offset: int,
 	image_id:      u32, // bound Kitty image (OSC 8400;10); 0 = the surface shows its grid
@@ -151,11 +153,13 @@ terminal_surface_target :: proc(t: ^Terminal, id: u16) -> bool {
 	return true
 }
 
+// terminal_surface_focus gives surface id (0 = Root) the focus; false for one that is gone,
+// hidden or accepts no input.
 terminal_surface_focus :: proc(t: ^Terminal, id: u16, emit_event: bool = false) -> bool {
 	if t == nil do return false
 	if id != 0 {
 		s := terminal_surface_find(t, id)
-		if s == nil || !s.visible do return false
+		if s == nil || !s.visible || !s.accept_input do return false
 	}
 	t.focused_surface_id = id
 	t.focus_requested = true

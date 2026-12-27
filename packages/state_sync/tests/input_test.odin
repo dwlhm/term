@@ -200,3 +200,25 @@ test_ss9_input_for_a_surface :: proc(t: ^testing.T) {
 	testing.expect_value(t, hl.input_for(&term, 9, up, &out), ss.Error.Unsupported)
 	testing.expect_value(t, len(out), 0)
 }
+
+// The core refuses input and focus for a popup with accept_input = 0, whichever viewer sends it.
+@(test)
+test_ss9_a_popup_without_input_gets_none :: proc(t: ^testing.T) {
+	m: hl.Terminal_Model
+	hl.model_init(&m, {cols = 40, rows = 10}, 1, {}, {}, context.allocator)
+	defer hl.model_destroy(&m)
+	terminal.terminal_feed_string(&m.term, "\x1b]8400;3;1;10;3;0;0;0;5;1;0;;1;0\x1b\\\x1b]8400;3;2;10;3;0;0;0;5;1;0;;1;1\x1b\\")
+	out := make([dynamic]u8, context.temp_allocator)
+	for input in ([?]ss.Input{ie.Key_Event{key = .Up, kind = .Press}, ss.Raw_Input{bytes = {'x'}}, ss.Paste_Input{text = "x"}}) {
+		testing.expect_value(t, hl.input_for(&m.term, 1, input, &out), ss.Error.Unsupported)
+		testing.expect_value(t, len(out), 0)
+	}
+	testing.expect_value(t, hl.input_for(&m.term, 2, ss.Raw_Input{bytes = {'x'}}, &out), ss.Error.None)
+	testing.expect_value(t, string(out[:]), "\x1b]8400;7;2;78\x1b\\")
+
+	hl.model_focus_surface(&m, 2)
+	hl.model_focus_surface(&m, 1)
+	testing.expect_value(t, m.term.focused_surface_id, u16(2))
+	hl.model_focus_surface(&m, 0)
+	testing.expect_value(t, m.term.focused_surface_id, u16(0))
+}

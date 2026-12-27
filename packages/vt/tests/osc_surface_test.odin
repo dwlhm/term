@@ -38,6 +38,91 @@ test_osc_surface_parse_opcodes :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_osc_surface_parse_popup_toggles :: proc(t: ^testing.T) {
+	Case :: struct { payload: string, resizable, accept_input: bool }
+	for c in ([?]Case{
+		{"3;1", true, true},
+		{"3;1;20;6;0;0;0;5;1;1", true, true},
+		{"3;1;20;6;0;0;0;5;1;1;eA==", true, true},
+		{"3;1;20;6;0;0;0;5;1;1;eA==;", true, true},
+		{"3;1;20;6;0;0;0;5;1;1;eA==;;", true, true},
+		{"3;1;20;6;0;0;0;5;1;1;eA==;0", false, true},
+		{"3;1;20;6;0;0;0;5;1;1;eA==;1", true, true},
+		{"3;1;20;6;0;0;0;5;1;1;eA==;0;0", false, false},
+		{"3;1;20;6;0;0;0;5;1;1;eA==;0;1", false, true},
+		{"3;1;20;6;0;0;0;5;1;1;eA==;1;0", true, false},
+		{"3;1;20;6;0;0;0;5;1;1;eA==;1;1", true, true},
+		{"3;1;20;6;0;0;0;5;1;1;eA==;;0", true, false},
+		{"3;1;20;6;0;0;0;5;1;1;;0;0", false, false}, // no title
+		{"3;1;20;6;0;0;0;5;1;1;eA==;-1;7", true, true}, // any non-zero
+		{"3;1;20;6;0;0;0;5;1;1;eA==;x;y", true, true}, // no number: the default
+		{"3;1;20;6;0;0;0;5;1;1;eA==;0;0;9", false, false}, // a later field
+	}) {
+		cmd, ok := ext.osc_surface_parse(c.payload)
+		testing.expectf(t, ok && cmd.op == .Popup && cmd.id == 1, "%q parses", c.payload)
+		testing.expectf(t, cmd.resizable == c.resizable && cmd.accept_input == c.accept_input, "%q: resizable %v, accept_input %v", c.payload, cmd.resizable, cmd.accept_input)
+	}
+}
+
+// accept_input = 0: the popup is the output target focus = 1 asks for, but never the focus.
+@(test)
+test_osc_surface_popup_without_input_never_has_the_focus :: proc(t: ^testing.T) {
+	tm: term.Terminal
+	term.terminal_init(&tm, 24, 80)
+	defer term.terminal_destroy(&tm)
+
+	term.terminal_feed_string(&tm, "\x1b]8400;2;1;0;0;50;1\x1b\\")
+	split := term.terminal_surface_find(&tm, 1)
+	testing.expect(t, split.resizable && split.accept_input, "a split has both")
+	tm.focus_requested = false
+
+	term.terminal_feed_string(&tm, "\x1b]8400;3;2;20;6;0;0;0;5;1;1;eA==;0;0\x1b\\BODY")
+	p := term.terminal_surface_find(&tm, 2)
+	testing.expect(t, !p.resizable && !p.accept_input)
+	testing.expect_value(t, tm.focused_surface_id, u16(1))
+	testing.expect(t, !tm.focus_requested, "nothing asks for the focus")
+	testing.expect_value(t, rune(grid.grid_get_cell(&p.grid, 0, 0).char), 'B')
+
+	term.terminal_feed_string(&tm, "\x1b]8400;4;2\x1b\\") // asked for by name
+	testing.expect_value(t, tm.focused_surface_id, u16(1))
+
+	// Sent again without the fields it has the defaults, and focus = 1 counts.
+	term.terminal_feed_string(&tm, "\x1b]8400;3;2;20;6;0;0;0;5;1;1;eA==\x1b\\")
+	testing.expect(t, p.resizable && p.accept_input)
+	testing.expect_value(t, tm.focused_surface_id, u16(2))
+
+	// Turned off while it has the focus, it gives it back.
+	tm.focus_requested = false
+	term.terminal_feed_string(&tm, "\x1b]8400;3;2;20;6;0;0;0;5;1;0;eA==;1;0\x1b\\")
+	testing.expect(t, p.resizable && !p.accept_input)
+	testing.expect_value(t, tm.focused_surface_id, u16(0))
+	testing.expect(t, tm.focus_requested)
+}
+
+// A core that takes over from another gets the toggles from the paint, title or not.
+@(test)
+test_osc_surface_popup_toggles_survive_a_paint :: proc(t: ^testing.T) {
+	src, dst: term.Terminal
+	term.terminal_init(&src, 24, 80)
+	defer term.terminal_destroy(&src)
+	term.terminal_init(&dst, 24, 80)
+	defer term.terminal_destroy(&dst)
+	for title, i in ([2]string{"eA==", ""}) {
+		for flags in 0 ..< 4 {
+			term.terminal_feed_string(&src, fmt.tprintf("\x1b]8400;3;%d;20;6;0;0;0;5;1;0;%s;%d;%d\x1b\\", i * 4 + flags + 1, title, flags & 1, flags >> 1))
+		}
+	}
+	out := make([dynamic]u8, context.temp_allocator)
+	term.terminal_paint(&src, &out, 0)
+	term.terminal_feed_bytes(&dst, out[:])
+	testing.expect_value(t, len(dst.surfaces), 8)
+	for &s in dst.surfaces {
+		flags := (int(s.id) - 1) % 4
+		testing.expectf(t, s.resizable == (flags & 1 != 0) && s.accept_input == (flags >> 1 != 0), "popup %d: %v %v", s.id, s.resizable, s.accept_input)
+	}
+}
+
+@(test)
 test_osc_surface_probe_and_split_isolation :: proc(t: ^testing.T) {
 	tm: term.Terminal
 	term.terminal_init(&tm, 10, 40)

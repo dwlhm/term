@@ -215,6 +215,43 @@ test_ss23_style_overline_tail :: proc(t: ^testing.T) {
 	testing.expect(t, back.styles[0].style.overline, "overline survives the round trip")
 }
 
+// _grid_frame: a frame with one GRID record as a core without flags wrote it, then `tail`.
+@(private = "file")
+_grid_frame :: proc(tail: []u8) -> []u8 {
+	out := make([dynamic]u8, context.temp_allocator)
+	f := ss.Frame{seq = 1, epoch = 1}
+	wire.encode_frame(&f, &out)
+	w := wire.Writer{&out}
+	at := wire.begin_record(w, wire.REC_GRID)
+	wire.put_u8(w, 0)                                              // create
+	wire.put_u16(w, 7); wire.put_u8(w, 1); wire.put_u16(w, 0)      // id, popup, parent
+	wire.put_u8(w, 0); wire.put_u8(w, 0); wire.put_i32(w, 5); wire.put_u8(w, 0)
+	for v in ([4]i32{1, 2, 10, 3}) do wire.put_i32(w, v)
+	wire.put_u8(w, 1); wire.put_bool(w, true); wire.put_str(w, "x")
+	wire.put_u32(w, 42); wire.put_u8(w, 1)                         // image, fit
+	append(&out, ..tail)
+	wire.end_record(w, at)
+	return out[:]
+}
+
+// What the user may do with a surface is the GRID record's tail field: a core
+// without it allows all, and a newer core's fields after it are skipped.
+@(test)
+test_ss23_grid_flags_tail :: proc(t: ^testing.T) {
+	back: ss.Frame
+	if !testing.expect(t, wire.decode_frame(_grid_frame({}), &back, context.temp_allocator), "an older core's grid decodes") do return
+	testing.expect(t, len(back.grids) == 1 && back.grids[0].desc.fit == 1, "with its other fields")
+	testing.expect_value(t, back.grids[0].desc.flags, ss.GRID_FLAGS_DEFAULT)
+	if !testing.expect(t, wire.decode_frame(_grid_frame({0b01, 0xdd}), &back, context.temp_allocator), "a newer core's grid decodes") do return
+	testing.expect_value(t, back.grids[0].desc.flags, ss.Grid_Flags{.Resizable})
+
+	for flags in ([?]ss.Grid_Flags{{}, {.Resizable}, {.Accept_Input}, {.Resizable, .Accept_Input}}) {
+		f := ss.Frame{seq = 1, epoch = 1, grids = new_clone([1]ss.Grid_Change{{op = .Create, desc = {id = 7, kind = .Popup, flags = flags}}}, context.temp_allocator)[:]}
+		if !testing.expect(t, wire.decode_frame(_encoded(&f), &back, context.temp_allocator), "decodes") do return
+		testing.expect_value(t, back.grids[0].desc.flags, flags)
+	}
+}
+
 // The palette a program set (OSC 4) is a tail field after the keypad mode: a
 // core without it sets no entry, a listed entry is set, the rest stay the
 // client's, and a newer core's fields after it are skipped.

@@ -173,6 +173,8 @@ _grid_desc :: proc(b: ^codec.Wire_Reader) -> (d: ss.Grid_Desc) {
 		d.image = codec.wr_u32(b)
 		d.fit = codec.wr_u8(b)
 	}
+	d.flags = ss.GRID_FLAGS_DEFAULT
+	if b.off < len(b.buf) do d.flags = transmute(ss.Grid_Flags)codec.wr_u8(b) // tail field
 	return
 }
 

@@ -172,6 +172,24 @@ test_cells_mirror_surfaces :: proc(t: ^testing.T) {
 	testing.expect(t, terminal.terminal_surface_find(&v.term, 7) == nil, "the closed popup is gone from the viewer")
 }
 
+// The viewer follows a popup's resizable and accept_input, also when nothing else changes.
+@(test)
+test_cells_mirror_popup_toggles :: proc(t: ^testing.T) {
+	r := rig_open(t, 12, 40)
+	defer rig_close(r)
+	v := _viewer_open(12, 40)
+	defer _viewer_close(v)
+	Case :: struct { fields: string, resizable, accept_input: bool }
+	for c in ([?]Case{{"", true, true}, {";0", false, true}, {";1;0", true, false}, {";0;0", false, false}, {";1;1", true, true}}) {
+		rig_feed(r, fmt.tprintf("\x1b]8400;3;7;12;3;0;0;0;5;1;1;VGl0bGU=%s\x07", c.fields))
+		if !_sync(t, r, v) do return
+		s := terminal.terminal_surface_find(&v.term, 7)
+		if !testing.expect(t, s != nil, "popup 7 is mirrored") do return
+		testing.expectf(t, s.resizable == c.resizable && s.accept_input == c.accept_input, "%q: resizable %v, accept_input %v", c.fields, s.resizable, s.accept_input)
+		testing.expect_value(t, v.term.focused_surface_id, u16(7) if c.accept_input else 0)
+	}
+}
+
 @(private = "file")
 _surface_text :: proc(t: ^terminal.Terminal, s: ^terminal.Terminal_Surface, row: int) -> string {
 	gr := grid.grid_get_row(&s.grid, row)

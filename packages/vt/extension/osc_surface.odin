@@ -71,6 +71,8 @@ Osc_Surface_Command :: struct {
 	visible:   bool,
 	title_buf: [MAX_SURFACE_TITLE]u8,
 	title_len: int,
+	resizable:    bool, // Popup: the user may resize it
+	accept_input: bool, // Popup: it may take the focus, keys and mouse
 	image_id:  u32, // Bind_Image: 0 unbinds
 	fit:       Surface_Fit,
 	seq:       u32, // Frame_Fence
@@ -142,6 +144,8 @@ _parse_popup_params :: proc(cmd: ^Osc_Surface_Command, rest: ^string) -> bool {
 		n := _decode_b64_into(b64, raw[:])
 		cmd.title_len = sanitize_copy(cmd.title_buf[:], string(raw[:n])) // never controls into a title (SS26)
 	}
+	cmd.resizable = _parse_opt_int(rest, 1) != 0
+	cmd.accept_input = _parse_opt_int(rest, 1) != 0
 	return true
 }
 

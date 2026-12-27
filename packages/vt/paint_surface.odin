@@ -128,6 +128,8 @@ _paint_popup_init :: proc(s: ^Terminal_Surface, out: ^[dynamic]u8) {
 	if s.title_len > 0 {
 		_paint_base64(out, s.title_buf[:s.title_len])
 	}
+	_paint_str(out, ";1" if s.resizable else ";0")
+	_paint_str(out, ";1" if s.accept_input else ";0")
 	_paint_str(out, "\x1b\\")
 	if !s.visible {
 		_paint_str(out, "\x1b]8400;5;")
