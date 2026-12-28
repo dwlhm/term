@@ -1,32 +1,52 @@
 package term
 
-// Program icons (chrome-on-demand 9r, OSC 8403 + KGP):
-// When a program pins an unplaced KGP image as its icon via OSC 8403, the
-// viewer copies its first frame into a fixed 64x64 premultiplied RGBA GPU
-// texture owned by Program_Icon_Store. The copy persists even if KGP later
-// evicts or deletes the image id while the program is still running, and is
-// released when the program clears the icon, resets the terminal, or exits.
+// Program icons (chrome-on-demand 9r):
+// Resolves session icons in priority order:
+//   1. User pick (config.json5 program_icons -> User_Icon_Slot)
+//   2. OSC 8403 + KGP copied 64x64 texture (Program_Icon_Slot)
+//   3. Built-in SDF badge for common programs (Builtin_Icon_Slot)
+//   4. None (empty gui.Image_Ref; chips draw a letter avatar)
 //
 // Invariants:
-// 1. At most PROGRAM_ICON_CAP slots of ICON_SIZE x ICON_SIZE RGBA8 = 512 KiB.
+// 1. At most PROGRAM_ICON_CAP OSC slots, PROGRAM_ICON_CFG_MAX user slots, and
+//    BUILTIN_ICON_COUNT built-in slots, each 64x64 premultiplied RGBA8.
 // 2. Zero heap allocations in steady state (stack/slot staging buffer).
 // 3. Untrusted KGP dimensions and buffer lengths are validated via kitty_dims_valid.
-// 4. Keys use ICON_KEY_BIT so gui_host_resolve_image routes them apart from tab snapshots.
+// 4. Keys use ICON_KEY_BIT with disjoint ranges so gui_host_resolve_image routes
+//    all icon tiers apart from tab snapshots and apart from each other.
 
 import contract "../../../packages/composer/backend"
 import gui "../../../packages/gui"
+import hl "../../../packages/headless"
 import core_terminal "../../../packages/vt"
 import extension "../../../packages/vt/extension"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 
-ICON_KEY_BIT     :: u64(1) << 63
-ICON_SIZE        :: u32(64)
-ICON_BYTES       :: int(ICON_SIZE * ICON_SIZE * 4)
-PROGRAM_ICON_CAP :: 32
+ICON_KEY_BIT          :: u64(1) << 63
+USER_ICON_KEY_BASE    :: u64(1024)
+BUILTIN_ICON_KEY_BASE :: u64(2048)
+ICON_SIZE             :: u32(64)
+ICON_BYTES            :: int(ICON_SIZE * ICON_SIZE * 4)
+PROGRAM_ICON_CAP      :: 32
 
 @(private = "file")
 ICON_WHOLE_UV :: [4]f32{0, 0, 1, 1}
+
+User_Icon_Slot :: struct {
+	name_buf:     [PROGRAM_ICON_NAME_BYTES]u8,
+	name_len:     int,
+	active:       bool,
+	icon_version: u32,
+	texture:      contract.Gpu_Texture,
+	view:         contract.Gpu_TextureView,
+}
+
+Builtin_Icon_Slot :: struct {
+	ready:   bool,
+	texture: contract.Gpu_Texture,
+	view:    contract.Gpu_TextureView,
+}
 
 Program_Icon_Slot :: struct {
 	sess:          ^sess_feat.Terminal_Session,
@@ -42,13 +62,18 @@ Program_Icon_Slot :: struct {
 }
 
 Program_Icon_Store :: struct {
-	device:       contract.Gpu_Device,
-	queue:        contract.Gpu_Queue,
-	slots:        [PROGRAM_ICON_CAP]Program_Icon_Slot,
-	staging:      [ICON_BYTES]u8,
-	next_version: u32,
-	sync_gen:     u64,
-	available:    bool,
+	device:          contract.Gpu_Device,
+	queue:           contract.Gpu_Queue,
+	slots:           [PROGRAM_ICON_CAP]Program_Icon_Slot,
+	user_slots:      [PROGRAM_ICON_CFG_MAX]User_Icon_Slot,
+	user_count:      int,
+	user_cfg_hash:   u64,
+	user_cfg_loaded: bool,
+	builtins:        [BUILTIN_ICON_COUNT]Builtin_Icon_Slot,
+	staging:         [ICON_BYTES]u8,
+	next_version:    u32,
+	sync_gen:        u64,
+	available:       bool,
 }
 
 program_icon_store_init :: proc(s: ^Program_Icon_Store, device: contract.Gpu_Device, queue: contract.Gpu_Queue) -> bool {
@@ -65,6 +90,8 @@ program_icon_store_init :: proc(s: ^Program_Icon_Store, device: contract.Gpu_Dev
 program_icon_store_destroy :: proc(s: ^Program_Icon_Store) {
 	if s == nil do return
 	for &slot in s.slots do _icon_slot_free_gpu(&slot)
+	for &slot in s.user_slots do _user_slot_clear(&slot)
+	for &slot in s.builtins do _builtin_slot_clear(&slot)
 	s^ = {}
 }
 
@@ -234,9 +261,114 @@ program_icon_sync_mux :: proc(s: ^Program_Icon_Store, mux: ^mux_feat.Multiplexer
 	return changed
 }
 
-// program_icon_ref returns the gui.Image_Ref for sess's current copied icon, or
-// zero if sess has no active icon.
-program_icon_ref :: proc(s: ^Program_Icon_Store, sess: ^sess_feat.Terminal_Session) -> gui.Image_Ref {
+// _user_cfg_hash hashes cfg's sorted (program, path) pairs (FNV-1a 64-bit).
+@(private = "file")
+_user_cfg_hash :: proc(cfg: ^User_Icon_Config) -> u64 {
+	mix :: proc(h, v: u64) -> u64 { return (h ~ v) * 0x100000001B3 }
+	h: u64 = 0xCBF29CE484222325
+	if cfg == nil do return h
+	h = mix(h, u64(cfg.count))
+	for &entry in cfg.items[:cfg.count] {
+		name := user_icon_entry_name(&entry)
+		path := user_icon_entry_path(&entry)
+		h = mix(h, u64(len(name)))
+		for b in transmute([]u8)name do h = mix(h, u64(b))
+		h = mix(h, u64(len(path)))
+		for b in transmute([]u8)path do h = mix(h, u64(b))
+	}
+	return h
+}
+
+// program_icon_sync_user_config loads tier-1 user-picked icons from cfg when
+// the config changed or force is true (e.g. explicit config reload). Zero I/O
+// and zero allocations when cfg is unchanged.
+program_icon_sync_user_config :: proc(s: ^Program_Icon_Store, cfg: ^User_Icon_Config, force := false) -> (changed: bool) {
+	if s == nil || !s.available do return false
+	hash := _user_cfg_hash(cfg)
+	if !force && s.user_cfg_loaded && hash == s.user_cfg_hash do return false
+
+	had_active := false
+	for &slot in s.user_slots {
+		if slot.active do had_active = true
+		_user_slot_clear(&slot)
+	}
+	s.user_count = 0
+	s.user_cfg_hash = hash
+	s.user_cfg_loaded = true
+
+	if cfg != nil {
+		for &entry in cfg.items[:cfg.count] {
+			if s.user_count >= len(s.user_slots) do break
+			if !user_icon_load_file(user_icon_entry_path(&entry), s.staging[:]) do continue
+			tex, view, ok := _upload_icon_texture(s, s.staging[:])
+			if !ok do continue
+			slot := &s.user_slots[s.user_count]
+			slot.name_len = entry.name_len
+			copy(slot.name_buf[:entry.name_len], entry.name_buf[:entry.name_len])
+			slot.active = true
+			slot.icon_version = s.next_version
+			s.next_version = max(s.next_version + 1, 1)
+			slot.texture = tex
+			slot.view = view
+			s.user_count += 1
+			changed = true
+		}
+	}
+	return changed || had_active
+}
+
+@(private = "file")
+_user_slot_ref_for_name :: proc(s: ^Program_Icon_Store, name: string) -> (gui.Image_Ref, bool) {
+	if s == nil || s.user_count == 0 || len(name) == 0 do return {}, false
+	buf: [PROGRAM_ICON_NAME_BYTES]u8
+	if len(name) > len(buf) do return {}, false
+	low := icon_lower_ascii(name, buf[:])
+	for &slot, i in s.user_slots[:s.user_count] {
+		if !slot.active || rawptr(slot.view) == nil do continue
+		if string(slot.name_buf[:slot.name_len]) == low {
+			return {
+				key     = ICON_KEY_BIT | (USER_ICON_KEY_BASE + u64(i)),
+				version = slot.icon_version,
+				uv      = ICON_WHOLE_UV,
+			}, true
+		}
+	}
+	return {}, false
+}
+
+// program_icon_builtin_ref lazily rasterizes and caches kind's 64x64 SDF badge.
+program_icon_builtin_ref :: proc(s: ^Program_Icon_Store, kind: Builtin_Icon_Kind) -> gui.Image_Ref {
+	if s == nil || !s.available || kind == .None || int(kind) >= len(s.builtins) do return {}
+	slot := &s.builtins[int(kind)]
+	if !slot.ready {
+		if !builtin_icon_rasterize(kind, s.staging[:]) do return {}
+		tex, view, ok := _upload_icon_texture(s, s.staging[:])
+		if !ok do return {}
+		slot.texture = tex
+		slot.view = view
+		slot.ready = true
+	}
+	if rawptr(slot.view) == nil do return {}
+	return {
+		key     = ICON_KEY_BIT | (BUILTIN_ICON_KEY_BASE + u64(kind)),
+		version = 1,
+		uv      = ICON_WHOLE_UV,
+	}
+}
+
+// program_icon_preview_for_name returns the effective preview icon for a
+// program name (tier 1 user pick if configured, else tier 3 built-in badge).
+program_icon_preview_for_name :: proc(s: ^Program_Icon_Store, prog: string) -> gui.Image_Ref {
+	if s == nil || !s.available || len(prog) == 0 do return {}
+	if ref, ok := _user_slot_ref_for_name(s, prog); ok do return ref
+	if kind := builtin_icon_kind("", prog); kind != .None {
+		return program_icon_builtin_ref(s, kind)
+	}
+	return {}
+}
+
+// program_icon_osc_ref returns only the tier-2 OSC 8403 + KGP ref for sess.
+program_icon_osc_ref :: proc(s: ^Program_Icon_Store, sess: ^sess_feat.Terminal_Session) -> gui.Image_Ref {
 	if s == nil || !s.available || sess == nil do return {}
 	for &slot, i in s.slots {
 		if slot.sess == sess && slot.active && rawptr(slot.view) != nil {
@@ -250,16 +382,101 @@ program_icon_ref :: proc(s: ^Program_Icon_Store, sess: ^sess_feat.Terminal_Sessi
 	return {}
 }
 
-// program_icon_resolve returns the GPU texture view for an ICON_KEY_BIT ref.
+// program_icon_ref returns the resolved gui.Image_Ref for sess across all four
+// tiers: (1) user pick, (2) OSC 8403 + KGP, (3) built-in badge, (4) none.
+program_icon_ref :: proc(s: ^Program_Icon_Store, sess: ^sess_feat.Terminal_Session) -> gui.Image_Ref {
+	if s == nil || !s.available || sess == nil do return {}
+	app_id := extension.program_status_app(&sess.program_status)
+	proc_buf: [128]u8
+	proc_raw := hl.session_foreground_process(sess, proc_buf[:])
+	proc_clean := hl.clean_process_name(proc_raw) if len(proc_raw) > 0 else ""
+
+	// Tier 1: user-picked override.
+	if s.user_count > 0 {
+		if ref, ok := _user_slot_ref_for_name(s, app_id); ok do return ref
+		if ref, ok := _user_slot_ref_for_name(s, proc_clean); ok do return ref
+	}
+
+	// Tier 2: OSC 8403 + KGP sent by the running program.
+	if ref := program_icon_osc_ref(s, sess); ref.key != 0 do return ref
+
+	// Tier 3: built-in SDF icon for common programs.
+	if kind := builtin_icon_kind(app_id, proc_raw); kind != .None {
+		return program_icon_builtin_ref(s, kind)
+	}
+
+	// Tier 4: none.
+	return {}
+}
+
+// program_icon_resolve returns the GPU texture view for any ICON_KEY_BIT ref.
 program_icon_resolve :: proc(s: ^Program_Icon_Store, image: gui.Image_Ref) -> (view: contract.Gpu_TextureView, ok: bool) {
 	if s == nil || !s.available || (image.key & ICON_KEY_BIT) == 0 do return nil, false
 	raw_idx := image.key & ~ICON_KEY_BIT
+	if raw_idx >= BUILTIN_ICON_KEY_BASE {
+		k := raw_idx - BUILTIN_ICON_KEY_BASE
+		if k == 0 || k >= u64(len(s.builtins)) || image.version != 1 do return nil, false
+		slot := &s.builtins[int(k)]
+		if !slot.ready || rawptr(slot.view) == nil do return nil, false
+		return slot.view, true
+	}
+	if raw_idx >= USER_ICON_KEY_BASE {
+		idx := raw_idx - USER_ICON_KEY_BASE
+		if idx >= u64(s.user_count) do return nil, false
+		slot := &s.user_slots[int(idx)]
+		if !slot.active || slot.icon_version != image.version || rawptr(slot.view) == nil {
+			return nil, false
+		}
+		return slot.view, true
+	}
 	if raw_idx == 0 || raw_idx > u64(len(s.slots)) do return nil, false
 	slot := &s.slots[int(raw_idx) - 1]
 	if !slot.active || slot.icon_version != image.version || rawptr(slot.view) == nil {
 		return nil, false
 	}
 	return slot.view, true
+}
+
+@(private = "file")
+_upload_icon_texture :: proc(s: ^Program_Icon_Store, pixels: []u8) -> (tex: contract.Gpu_Texture, view: contract.Gpu_TextureView, ok: bool) {
+	if contract.create_texture == nil || contract.create_texture_view == nil || contract.write_texture == nil {
+		return nil, nil, false
+	}
+	tex = contract.create_texture(s.device, ICON_SIZE, ICON_SIZE, .RGBA8_Unorm, .Copy_Dst | .Texture_Binding)
+	if rawptr(tex) == nil do return nil, nil, false
+	view = contract.create_texture_view(tex)
+	if rawptr(view) == nil {
+		contract.destroy_texture(tex)
+		return nil, nil, false
+	}
+	contract.write_texture(s.queue, tex, pixels, ICON_SIZE, ICON_SIZE)
+	return tex, view, true
+}
+
+@(private = "file")
+_user_slot_clear :: proc(slot: ^User_Icon_Slot) {
+	if rawptr(slot.view) != nil {
+		contract.destroy_texture_view(slot.view)
+		slot.view = nil
+	}
+	if rawptr(slot.texture) != nil {
+		contract.destroy_texture(slot.texture)
+		slot.texture = nil
+	}
+	slot^ = {}
+}
+
+@(private = "file")
+_builtin_slot_clear :: proc(slot: ^Builtin_Icon_Slot) {
+	if rawptr(slot.view) != nil {
+		contract.destroy_texture_view(slot.view)
+		slot.view = nil
+	}
+	if rawptr(slot.texture) != nil {
+		contract.destroy_texture(slot.texture)
+		slot.texture = nil
+	}
+	slot^ = {}
 }
 
 @(private = "file")

@@ -1,0 +1,20 @@
+Built-in program icon assets (assets/icons/*.png)
+=================================================
+
+All PNG files in this directory are rasterized at 64x64 RGBA from open-source
+vector icon sets:
+
+1. Devicon (MIT License)
+   Source: https://github.com/devicons/devicon
+   Icons: nvim.png (neovim-original.svg), vim.png (vim-original.svg),
+          git.png (git-original.svg), python.png (python-original.svg),
+          node.png (nodejs-original.svg), go.png (go-original.svg),
+          make.png (cmake-original.svg), docker.png (docker-original.svg)
+
+2. Simple Icons (CC0 1.0 Universal)
+   Source: https://github.com/simple-icons/simple-icons
+   Icons: rust.png (rust.svg), tmux.png (tmux.svg), claude.png (claude.svg)
+
+3. Lucide (ISC License)
+   Source: https://github.com/lucide-icons/lucide
+   Icons: ssh.png (key-round.svg)

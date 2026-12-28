@@ -3,7 +3,6 @@ package term
 // Identity pill props (chrome-on-demand 9a): the active tab's group and title in the top bar.
 // Part of Tier 3 Application Shell (src/app/term/*).
 
-import "../../../packages/gui"
 import tabs_feat "../../features/tabs"
 
 // top_bar_reveal: the fullscreen slide-in of the top bar. Windowed, it is always shown.

@@ -155,3 +155,32 @@ settings_modal_does_not_allocate_in_steady_state :: proc(t: ^testing.T) {
 	for _ in 0 ..< 30 do _ = _settings_draw(&u, props)
 	testing.expect_value(t, track.total_allocation_count, 0)
 }
+
+@(test)
+settings_modal_renders_row_icon_and_action_button :: proc(t: ^testing.T) {
+	u: gui.Ui
+	_settings_ui(t, &u)
+	defer gui.destroy(&u)
+
+	sections := [?]w.Settings_Section{{id = 1, title = "Icons"}}
+	ref := gui.Image_Ref{key = 42, version = 1, uv = {0, 0, 1, 1}}
+	rows := [?]w.Settings_Row {
+		{id = 99, section = 0, icon = ref, label = "nvim", key_label = "program_icons.nvim", kind = .Action, action_label = "Choose…", changed = true, reset_label = "Reset"},
+	}
+	props := w.Settings_Props{title = "Settings", sections = sections[:], rows = rows[:]}
+	_ = _settings_draw(&u, props)
+
+	found_img := false
+	for c in gui.commands(&u) {
+		if c.kind == .Image && c.image == ref && c.radius > 0 {
+			found_img = true
+			break
+		}
+	}
+	testing.expect(t, found_img, "settings row draws leading circular icon")
+
+	btn, ok := _find_text(&u, "Choose…")
+	testing.expect(t, ok, "action button visible")
+	res := _click_at(&u, props, btn.rect.x + btn.rect.w / 2, btn.rect.y + btn.rect.h / 2)
+	testing.expect(t, res.action_clicked && res.row_id == 99, "action button click reported")
+}

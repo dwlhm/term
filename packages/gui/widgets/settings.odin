@@ -69,6 +69,7 @@ Settings_Row_Kind :: enum u8 {
 Settings_Row :: struct {
 	id:           u64,
 	section:      int, // index into Settings_Props.sections
+	icon:         gui.Image_Ref, // optional leading round icon (key != 0)
 	label:        string,
 	key_label:    string, // config key shown muted under label
 	value_text:   string, // formatted value for Stepper / Choice / Info
@@ -127,6 +128,8 @@ SET_TOGGLE_H :: f32(20)
 SET_KNOB :: f32(14)
 @(private = "file")
 SET_STEP_BTN :: f32(24)
+@(private = "file")
+SET_ROW_ICON_SIZE :: f32(22)
 
 @(private = "file")
 _set_alpha :: proc "contextless" (c: gui.Color, a: f32) -> gui.Color {
@@ -273,22 +276,19 @@ settings_modal :: proc(ui: ^gui.Ui, props: Settings_Props, key: u64 = 0, loc := 
 	gui.node_open(ui, "settings_hdiv1", {width = gui.pct(100), height = gui.px(1), shrink = 0}, {bg = _set_alpha(theme.divider, opacity)})
 	gui.node_close(ui)
 
-	// Rows container (vertical stack).
+	// Scrollable rows container (vertical stack, keyed per section so each tab keeps its scroll).
 	rows_style := gui.Style {
-		width     = gui.pct(100),
-		grow      = 1,
+		width      = gui.pct(100),
+		grow       = 1,
 		min_height = gui.px(0),
-		direction = .Column,
-		padding   = {left = gui.px(22), right = gui.px(22), top = gui.px(10), bottom = gui.px(10)},
-		row_gap   = gui.px(2),
-		overflow  = {.Clip, .Clip},
+		padding    = {left = gui.px(22), right = gui.px(22), top = gui.px(10), bottom = gui.px(10)},
 	}
-	gui.node_open(ui, "settings_rows", rows_style, {flags = {.Clip}})
-	for &row in props.rows {
-		if row.section != props.active_section do continue
-		_settings_row(ui, &row, &theme, opacity, &res)
+	if _, ok := scroll_area(ui, rows_style, gap = 2, key = u64(max(props.active_section, 0))); ok {
+		for &row in props.rows {
+			if row.section != props.active_section do continue
+			_settings_row(ui, &row, &theme, opacity, &res)
+		}
 	}
-	gui.node_close(ui)
 
 	// Footer.
 	gui.node_open(ui, "settings_hdiv2", {width = gui.pct(100), height = gui.px(1), shrink = 0}, {bg = _set_alpha(theme.divider, opacity)})
@@ -363,7 +363,15 @@ _settings_row :: proc(ui: ^gui.Ui, row: ^Settings_Row, theme: ^Settings_Theme, o
 		gui.node_set_visual(ui, rn, {bg = _set_alpha(theme.row_hover_bg, opacity), radius = 8})
 	}
 
-	// Left: label + muted config key.
+	// Left: optional leading round icon + label + muted config key.
+	if row.icon.key != 0 {
+		gui.node_open(ui, "settings_row_icon", {
+			width  = gui.px(SET_ROW_ICON_SIZE),
+			height = gui.px(SET_ROW_ICON_SIZE),
+			shrink = 0,
+		}, {image = row.icon, radius = SET_ROW_ICON_SIZE / 2, opacity = opacity})
+		gui.node_close(ui)
+	}
 	gui.node_open(ui, "settings_row_info", {direction = .Column, row_gap = gui.px(2), min_width = gui.px(0), grow = 1}, {})
 	gui.node_open(ui, "settings_row_lbl", {shrink = 0}, {text_color = _set_alpha(theme.text, opacity), font_size = 13, font_weight = .Medium}, row.label)
 	gui.node_close(ui)

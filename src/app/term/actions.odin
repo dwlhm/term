@@ -120,6 +120,9 @@ app_reload_config :: proc(app: ^Term_App) -> bool {
 	}
 	app.config = new_cfg
 	app_apply_config(app)
+	if program_icon_sync_user_config(&app.gui.icons, &app.config.program_icons_cfg, force = true) {
+		app_mark_chrome_dirty(app)
+	}
 	if _, tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr); tab != nil {
 		tab_notice_set(&app.gui.notice, tab.id, "config.json5 reloaded", "", time.since(app.start_time))
 		app_mark_chrome_dirty(app)

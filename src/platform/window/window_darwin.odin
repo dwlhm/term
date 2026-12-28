@@ -210,16 +210,39 @@ when ODIN_OS == .Darwin {
 	platform_darwin_bring_to_front :: proc(sdl_window: ^sdl3.Window) {
 		if sdl_window == nil do return
 		props := sdl3.GetWindowProperties(sdl_window)
-		_darwin_send_nil(id(sdl3.GetPointerProperty(props, sdl3.PROP_WINDOW_COCOA_WINDOW_POINTER, nil)), "makeKeyAndOrderFront:")
+		nswindow := id(sdl3.GetPointerProperty(props, sdl3.PROP_WINDOW_COCOA_WINDOW_POINTER, nil))
+		if nswindow != nil {
+			_darwin_send_nil(nswindow, "makeKeyAndOrderFront:")
+			// Restore SDL's content view as first responder (needed after native AppKit sheets like NSOpenPanel).
+			cls_win := object_getClass(nswindow)
+			sel_cv := sel_registerName("contentView")
+			if imp_cv := class_getMethodImplementation(cls_win, sel_cv); imp_cv != nil {
+				Get_View_Proc :: #type proc "c" (target: id, sel: SEL) -> id
+				if cv := (Get_View_Proc(imp_cv))(nswindow, sel_cv); cv != nil {
+					sel_fr := sel_registerName("makeFirstResponder:")
+					if imp_fr := class_getMethodImplementation(cls_win, sel_fr); imp_fr != nil {
+						Make_FR_Proc :: #type proc "c" (target: id, sel: SEL, resp: id) -> BOOL
+						_ = (Make_FR_Proc(imp_fr))(nswindow, sel_fr, cv)
+					}
+				}
+			}
+		}
 
 		app := _darwin_shared_app()
 		if app == nil do return
 		_darwin_send_nil(app, "unhide:")
-		sel_activate := sel_registerName("activateIgnoringOtherApps:")
-		imp_activate := class_getMethodImplementation(object_getClass(app), sel_activate)
-		if imp_activate != nil {
-			Act_Proc :: #type proc "c" (target: id, sel: SEL, flag: BOOL)
-			(Act_Proc(imp_activate))(app, sel_activate, true)
+		// macOS 14+ uses -[NSApplication activate] (activateIgnoringOtherApps: is deprecated).
+		cls_app := object_getClass(app)
+		sel_act := sel_registerName("activate")
+		if imp_act := class_getMethodImplementation(cls_app, sel_act); imp_act != nil {
+			Act_NoArg_Proc :: #type proc "c" (target: id, sel: SEL)
+			(Act_NoArg_Proc(imp_act))(app, sel_act)
+		} else {
+			sel_activate := sel_registerName("activateIgnoringOtherApps:")
+			if imp_activate := class_getMethodImplementation(cls_app, sel_activate); imp_activate != nil {
+				Act_Proc :: #type proc "c" (target: id, sel: SEL, flag: BOOL)
+				(Act_Proc(imp_activate))(app, sel_activate, true)
+			}
 		}
 	}
 

@@ -6,7 +6,6 @@ import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import "vendor:sdl3"
 import gui "../../../packages/gui"
-import gui_widgets "../../../packages/gui/widgets"
 
 @(test)
 test_resolve_role :: proc(t: ^testing.T) {

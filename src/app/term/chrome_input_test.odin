@@ -1,7 +1,6 @@
 package term
 
 import "core:testing"
-import "vendor:sdl3"
 import gui "../../../packages/gui"
 import gui_widgets "../../../packages/gui/widgets"
 import keymap "../../../packages/keymap"

@@ -4,6 +4,7 @@ package term
 
 import "core:encoding/base64"
 import "core:fmt"
+import "core:os"
 import "core:testing"
 import contract "../../../packages/composer/backend"
 import gui "../../../packages/gui"
@@ -175,4 +176,173 @@ test_program_icon_store_lifecycle_and_routing :: proc(t: ^testing.T) {
 	testing.expect(t, program_icon_sync(&store, &sess), "clear releases icon")
 	testing.expect_value(t, program_icon_ref(&store, &sess), gui.Image_Ref{})
 	testing.expect(t, mock.destroyed >= 2, "gpu textures freed on exit and clear")
+}
+
+@(test)
+test_builtin_icon_match_and_rasterize :: proc(t: ^testing.T) {
+	// Empty / unknown -> .None (tier 4).
+	testing.expect_value(t, builtin_icon_match_name(""), Builtin_Icon_Kind.None)
+	testing.expect_value(t, builtin_icon_match_name("my-custom-tool"), Builtin_Icon_Kind.None)
+	testing.expect_value(t, builtin_icon_kind("", ""), Builtin_Icon_Kind.None)
+
+	// Case-insensitive and wrapped process names.
+	testing.expect_value(t, builtin_icon_kind("", "NVIM"), Builtin_Icon_Kind.Neovim)
+	testing.expect_value(t, builtin_icon_kind("", "vim"), Builtin_Icon_Kind.Vim)
+	testing.expect_value(t, builtin_icon_kind("", ".claude-wrapped"), Builtin_Icon_Kind.AI)
+	testing.expect_value(t, builtin_icon_kind("claude-code", "zsh"), Builtin_Icon_Kind.AI)
+	testing.expect_value(t, builtin_icon_kind("unknown-app", "python3"), Builtin_Icon_Kind.Python)
+	testing.expect_value(t, builtin_icon_kind("", "git"), Builtin_Icon_Kind.Git)
+	testing.expect_value(t, builtin_icon_kind("", "node"), Builtin_Icon_Kind.Node)
+	testing.expect_value(t, builtin_icon_kind("", "go"), Builtin_Icon_Kind.Go)
+	testing.expect_value(t, builtin_icon_kind("", "cargo"), Builtin_Icon_Kind.Rust)
+	testing.expect_value(t, builtin_icon_kind("", "make"), Builtin_Icon_Kind.Make)
+	testing.expect_value(t, builtin_icon_kind("", "docker"), Builtin_Icon_Kind.Docker)
+	testing.expect_value(t, builtin_icon_kind("", "ssh"), Builtin_Icon_Kind.SSH)
+	testing.expect_value(t, builtin_icon_kind("", "tmux"), Builtin_Icon_Kind.Monitor)
+	// Shells stay tier 4 (no built-in icon) unless overridden by user pick or OSC 8403.
+	testing.expect_value(t, builtin_icon_kind("", "zsh"), Builtin_Icon_Kind.None)
+	testing.expect_value(t, builtin_icon_kind("", "bash"), Builtin_Icon_Kind.None)
+
+	// Embedded PNG decode validation & premultiplied invariant for every built-in kind.
+	dst: [ICON_BYTES]u8
+	testing.expect(t, !builtin_icon_rasterize(.None, dst[:]), "reject .None")
+	testing.expect(t, !builtin_icon_rasterize(.Neovim, dst[:16]), "reject short dst")
+
+	for k in Builtin_Icon_Kind {
+		if k == .None do continue
+		testing.expect(t, builtin_icon_rasterize(k, dst[:]), "embedded png decodes")
+		first := [4]u8{dst[0], dst[1], dst[2], dst[3]}
+		has_variation := false
+		for i := 0; i < len(dst); i += 4 {
+			r, g, b, a := dst[i], dst[i + 1], dst[i + 2], dst[i + 3]
+			testing.expect(t, r <= a && g <= a && b <= a, "premultiplied invariant")
+			px := [4]u8{r, g, b, a}
+			if px != first do has_variation = true
+		}
+		mid := ((int(ICON_SIZE) / 2) * int(ICON_SIZE) + (int(ICON_SIZE) / 2)) * 4
+		testing.expect_value(t, dst[mid + 3], u8(255))
+		testing.expect(t, has_variation, "icon has non-uniform artwork pixels")
+	}
+}
+
+@(test)
+test_user_icon_config_and_four_tier_priority :: proc(t: ^testing.T) {
+	mock: _Icon_Gpu_Mock
+	_icon_mock_install(&mock)
+	defer _icon_mock_restore(&mock)
+
+	// Config validation & JSON5 parsing.
+	ucfg: User_Icon_Config
+	testing.expect(t, !user_icon_set(&ucfg, "", "/tmp/x.png"), "reject empty prog")
+	testing.expect(t, !user_icon_set(&ucfg, "nvim", ""), "reject empty path")
+	bad_utf8 := [?]u8{0xFF, 0xFE}
+	testing.expect(t, !user_icon_set(&ucfg, "nvim", string(bad_utf8[:])), "reject invalid utf8")
+	testing.expect(t, user_icon_set(&ucfg, "NVIM", "/tmp/a.png"), "set uppercase")
+	p, ok := user_icon_path_for(&ucfg, "nvim")
+	testing.expect(t, ok && p == "/tmp/a.png", "case-insensitive lookup")
+	testing.expect(t, user_icon_remove(&ucfg, "nvim"), "remove")
+	_, ok = user_icon_path_for(&ucfg, "nvim")
+	testing.expect(t, !ok, "removed entry gone")
+
+	// Write a valid 1x1 PNG fixture to a PID-scoped temp file.
+	tmp_path := fmt.tprintf("/tmp/term-icon-test-%d.png", os.get_pid())
+	defer os.remove(tmp_path)
+	valid_png := [?]u8{
+		0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+		0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+		0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+		0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89,
+		0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54,
+		0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05,
+		0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4,
+		0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44,
+		0xAE, 0x42, 0x60, 0x82,
+	}
+	werr := os.write_entire_file(tmp_path, valid_png[:])
+	testing.expect(t, werr == nil, "write png fixture")
+
+	// Reject invalid files cleanly.
+	dst: [ICON_BYTES]u8
+	testing.expect(t, !user_icon_load_file("/tmp/term-icon-missing-file-xyz.png", dst[:]), "reject missing")
+	testing.expect(t, !user_icon_load_file("/tmp", dst[:]), "reject dir")
+	testing.expect(t, user_icon_load_file(tmp_path, dst[:]), "load valid png")
+
+	bad_path := fmt.tprintf("/tmp/term-icon-bad-%d.png", os.get_pid())
+	defer os.remove(bad_path)
+	_ = os.write_entire_file(bad_path, []u8{1, 2, 3, 4})
+	testing.expect(t, !user_icon_load_file(bad_path, dst[:]), "reject corrupt png")
+
+	// JSON5 config round-trip into program_icons_cfg.
+	cfg_src := fmt.tprintf(`{{ program_icons: {{ "nvim": "%s" }} }}`, tmp_path)
+	parsed, pok := config_parse_json5(transmute([]u8)cfg_src)
+	testing.expect(t, pok, "parse json5")
+	testing.expect(t, parsed.program_icons == nil, "temp map cleared")
+	got_path, got_ok := user_icon_path_for(&parsed.program_icons_cfg, "nvim")
+	testing.expect(t, got_ok && got_path == tmp_path, "parsed path stored")
+
+	// 4-tier priority check on a live session.
+	sess: sess_feat.Terminal_Session
+	core_terminal.terminal_init(&sess.term, 8, 40)
+	defer core_terminal.terminal_destroy(&sess.term)
+	core_terminal.terminal_register_extension(&sess.term, extension.kitty_graphics_extension_make())
+	sess.core = {has = true, state = .Running, finish_seq = 1}
+
+	store: Program_Icon_Store
+	testing.expect(t, program_icon_store_init(&store, contract.Gpu_Device(rawptr(uintptr(1))), contract.Gpu_Queue(rawptr(uintptr(2)))), "init")
+	defer program_icon_store_destroy(&store)
+
+	// Tier 4: no app/proc, no OSC, no user pick.
+	testing.expect_value(t, program_icon_ref(&store, &sess), gui.Image_Ref{})
+
+	// Tier 3: built-in icon for "nvim".
+	copy(sess.program_status.app_buf[:], "nvim")
+	sess.program_status.app_len = len("nvim")
+	writes_before := mock.writes
+	ref_builtin := program_icon_ref(&store, &sess)
+	testing.expect_value(t, ref_builtin.key, ICON_KEY_BIT | (BUILTIN_ICON_KEY_BASE + u64(Builtin_Icon_Kind.Neovim)))
+	testing.expect_value(t, mock.writes, writes_before + 1)
+	// Second lookup reuses cached GPU texture (no extra write).
+	testing.expect_value(t, program_icon_ref(&store, &sess), ref_builtin)
+	testing.expect_value(t, mock.writes, writes_before + 1)
+	view_b, ok_b := program_icon_resolve(&store, ref_builtin)
+	testing.expect(t, ok_b && view_b != nil, "resolve builtin")
+
+	// Tier 2: OSC 8403 + KGP overrides Tier 3.
+	px: [4]u8 = {255, 0, 0, 255}
+	enc := base64.encode(px[:], allocator = context.temp_allocator)
+	core_terminal.terminal_feed_string(&sess.term, fmt.tprintf("\x1b_Ga=t,i=9,f=32,s=1,v=1,q=2;%s\x1b\\", enc))
+	core_terminal.terminal_feed_string(&sess.term, "\x1b]8403;1;S;9\x1b\\")
+	testing.expect(t, program_icon_sync(&store, &sess), "sync osc")
+	ref_osc := program_icon_ref(&store, &sess)
+	osc_idx := ref_osc.key & ~ICON_KEY_BIT
+	testing.expect(t, osc_idx >= 1 && osc_idx <= PROGRAM_ICON_CAP, "osc overrides builtin")
+
+	// Tier 1: user pick overrides Tier 2 and Tier 3.
+	testing.expect(t, program_icon_sync_user_config(&store, &parsed.program_icons_cfg), "load user cfg")
+	ref_user := program_icon_ref(&store, &sess)
+	testing.expect_value(t, ref_user.key, ICON_KEY_BIT | USER_ICON_KEY_BASE)
+	view_u, ok_u := program_icon_resolve(&store, ref_user)
+	testing.expect(t, ok_u && view_u != nil, "resolve user icon")
+
+	// Unchanged config does zero reloads.
+	writes_u := mock.writes
+	testing.expect(t, !program_icon_sync_user_config(&store, &parsed.program_icons_cfg), "unchanged cfg skipped")
+	testing.expect_value(t, mock.writes, writes_u)
+
+	// Force reload bumps version and rejects old ref.
+	testing.expect(t, program_icon_sync_user_config(&store, &parsed.program_icons_cfg, force = true), "force reload")
+	ref_user2 := program_icon_ref(&store, &sess)
+	testing.expect(t, ref_user2.version > ref_user.version, "user version bumped")
+	_, ok_stale := program_icon_resolve(&store, ref_user)
+	testing.expect(t, !ok_stale, "stale user ref rejected")
+
+	// Removing user override falls back cleanly to live Tier 2 OSC icon.
+	empty_cfg: User_Icon_Config
+	testing.expect(t, program_icon_sync_user_config(&store, &empty_cfg), "clear user cfg")
+	testing.expect_value(t, program_icon_ref(&store, &sess), ref_osc)
+
+	// Clearing OSC icon falls back cleanly to Tier 3 built-in icon.
+	core_terminal.terminal_feed_string(&sess.term, "\x1b]8403;1;C\x1b\\")
+	testing.expect(t, program_icon_sync(&store, &sess), "clear osc")
+	testing.expect_value(t, program_icon_ref(&store, &sess), ref_builtin)
 }

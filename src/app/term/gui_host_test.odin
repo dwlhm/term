@@ -63,6 +63,7 @@ Saved_Backend :: struct {
 	destroy_texture:                type_of(contract.destroy_texture),
 	create_texture_view:            type_of(contract.create_texture_view),
 	destroy_texture_view:           type_of(contract.destroy_texture_view),
+	write_texture:                  type_of(contract.write_texture),
 	write_texture_region:           type_of(contract.write_texture_region),
 	begin_render_pass:              type_of(contract.begin_render_pass),
 	end_render_pass:                type_of(contract.end_render_pass),
@@ -82,6 +83,7 @@ _save_backend :: proc() -> Saved_Backend {
 		contract.create_buffer, contract.destroy_buffer, contract.write_buffer,
 		contract.create_texture, contract.destroy_texture,
 		contract.create_texture_view, contract.destroy_texture_view,
+		contract.write_texture,
 		contract.write_texture_region,
 		contract.begin_render_pass, contract.end_render_pass,
 		contract.render_set_pipeline, contract.render_set_bind_group,
@@ -98,6 +100,7 @@ _restore_backend :: proc(s: Saved_Backend) {
 	contract.create_buffer, contract.destroy_buffer, contract.write_buffer = s.create_buffer, s.destroy_buffer, s.write_buffer
 	contract.create_texture, contract.destroy_texture = s.create_texture, s.destroy_texture
 	contract.create_texture_view, contract.destroy_texture_view = s.create_texture_view, s.destroy_texture_view
+	contract.write_texture = s.write_texture
 	contract.write_texture_region = s.write_texture_region
 	contract.begin_render_pass, contract.end_render_pass = s.begin_render_pass, s.end_render_pass
 	contract.render_set_pipeline, contract.render_set_bind_group = s.render_set_pipeline, s.render_set_bind_group
@@ -157,6 +160,7 @@ _bind_fake :: proc(fail_create := 0) {
 		return contract.Gpu_TextureView(_make())
 	}
 	contract.destroy_texture_view = proc(_: contract.Gpu_TextureView) {gpu.destroys += 1}
+	contract.write_texture = proc(_: contract.Gpu_Queue, _: contract.Gpu_Texture, _: []u8, _, _: u32) {}
 	contract.write_texture_region = proc(_: contract.Gpu_Queue, _: contract.Gpu_Texture, _, _, _, _, _: u32, _: []u8) {}
 	contract.begin_render_pass = proc(_: contract.Gpu_CommandEncoder, _: contract.Gpu_TextureView, _: [4]f64, load: contract.Gpu_Load_Op) -> contract.Gpu_RenderPassEncoder {
 		gpu.passes += 1

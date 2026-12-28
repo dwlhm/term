@@ -720,6 +720,7 @@ app_run_gui_actions :: proc(app: ^Term_App) -> (ran: bool) {
 		takeover_dialog_apply_result(app, res)
 		ran = true
 	}
+	if icon_picker_poll(app) do ran = true
 	if app.gui.settings_has_res {
 		res := app.gui.settings_res
 		app.gui.settings_has_res = false
@@ -799,6 +800,7 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 		case .WINDOW_FOCUS_LOST:
 			app.window_focused = false
 			keymap.resolver_reset(&app.key_resolver)
+			gui_host_on_focus_lost(&app.gui)
 			pane := mux_feat.multiplexer_get_focused_pane(&app.mux)
 			if pane != nil && pane.session != nil {
 				mouse_protocol_report_focus(pane.session, false, pane.surface_id)

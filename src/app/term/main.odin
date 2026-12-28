@@ -74,6 +74,7 @@ Term_App :: struct {
 	quit:          App_Quit_State,
 	takeover:      Takeover_Dialog_State, // taking a session back from an automation
 	settings:      Settings_State, // Settings modal (Cmd+,)
+	icon_picker:   Icon_Picker_State, // async OS file picker for tier-1 program icons
 	automation_notice: Automation_Notice,
 	last_title_sync: time.Time,
 	window_focused:            bool,
@@ -154,6 +155,9 @@ app_apply_config :: proc(app: ^Term_App, opts: Cli_Options = {}) {
 	}
 
 	app_sync_layout_and_winsize(app)
+	if program_icon_sync_user_config(&app.gui.icons, &app.config.program_icons_cfg) {
+		app_mark_chrome_dirty(app)
+	}
 	app.layout.top_bar_reveal_timer = 2.0
 }
 

@@ -36,15 +36,36 @@ Settings_Row_Id :: enum u64 {
 	Working_Directory,
 	Drop_Animation,
 	// Program-specific status corner rows: Program_Base + index into status_corner_programs.
-	Program_Base = 1000,
+	Program_Base     = 1000,
+	// User-configured program icon rows: Icon_User_Base + index into program_icons_cfg.
+	Icon_User_Base   = 2000,
+	// Built-in preset program icon rows: Icon_Preset_Base + index into ICON_PRESET_PROGRAMS.
+	Icon_Preset_Base = 3000,
 }
 
 @(private = "file")
-SETTINGS_SECTIONS := [4]gui_widgets.Settings_Section {
+ICON_PRESET_PROGRAMS := [?]string {
+	"nvim",
+	"vim",
+	"git",
+	"python",
+	"node",
+	"go",
+	"cargo",
+	"make",
+	"docker",
+	"ssh",
+	"tmux",
+	"claude",
+}
+
+@(private = "file")
+SETTINGS_SECTIONS := [5]gui_widgets.Settings_Section {
 	{id = 1, title = "Appearance"},
 	{id = 2, title = "Terminal"},
 	{id = 3, title = "Status Position"},
 	{id = 4, title = "Window"},
+	{id = 5, title = "Program Icons"},
 }
 
 @(private = "file")
@@ -134,6 +155,19 @@ _save_corner :: proc(program: string, corner: Maybe(Status_Corner)) {
 }
 
 @(private = "file")
+_save_user_icon :: proc(program: string, icon_path: Maybe(string)) {
+	path, found := config_resolve_path()
+	if !found do path, found = config_ensure_default_file()
+	if !found {
+		fmt.eprintln("term: settings: cannot locate or create config file")
+		return
+	}
+	if failure := user_icon_save(path, program, icon_path); failure != "" {
+		fmt.eprintfln("term: settings: not saved: %s", failure)
+	}
+}
+
+@(private = "file")
 _save_bool :: proc(key_path: []string, v: bool) {
 	_save_key(key_path, "true" if v else "false")
 }
@@ -150,7 +184,7 @@ _default_blur :: proc() -> bool {
 }
 
 // gui_settings_build emits the Settings modal on ui (zero steady-state heap allocations).
-gui_settings_build :: proc(ui: ^gui.Ui, s: ^Settings_State, cfg: ^App_Config) -> (res: gui_widgets.Settings_Result, shown: bool) {
+gui_settings_build :: proc(ui: ^gui.Ui, s: ^Settings_State, cfg: ^App_Config, icons: ^Program_Icon_Store = nil) -> (res: gui_widgets.Settings_Result, shown: bool) {
 	if ui == nil || s == nil || cfg == nil || (!s.open && !s.closing) do return {}, false
 	opacity := settings_step(s, ui, gui.frame_time(ui))
 	if opacity <= 0.002 && !s.open do return {}, false
@@ -158,7 +192,8 @@ gui_settings_build :: proc(ui: ^gui.Ui, s: ^Settings_State, cfg: ^App_Config) ->
 	// Formatting scratch buffers on stack (gui copies all strings into its frame buffer).
 	val_bufs: [16][48]u8
 	key_bufs: [STATUS_CORNER_MAX_PROGRAMS][STATUS_CORNER_NAME_BYTES + 24]u8
-	rows: [16 + STATUS_CORNER_MAX_PROGRAMS]gui_widgets.Settings_Row
+	icon_key_bufs: [PROGRAM_ICON_CFG_MAX + len(ICON_PRESET_PROGRAMS)][PROGRAM_ICON_NAME_BYTES + 20]u8
+	rows: [16 + STATUS_CORNER_MAX_PROGRAMS + PROGRAM_ICON_CFG_MAX + len(ICON_PRESET_PROGRAMS)]gui_widgets.Settings_Row
 	rc := 0
 
 	// --- Appearance (section 0) ---
@@ -345,6 +380,41 @@ gui_settings_build :: proc(ui: ^gui.Ui, s: ^Settings_State, cfg: ^App_Config) ->
 	}
 	rc += 1
 
+	// --- Program Icons (section 4) ---
+	ik := 0
+	for i in 0 ..< cfg.program_icons_cfg.count {
+		entry := &cfg.program_icons_cfg.items[i]
+		name := user_icon_entry_name(entry)
+		rows[rc] = {
+			id           = u64(Settings_Row_Id.Icon_User_Base) + u64(i),
+			section      = 4,
+			icon         = program_icon_preview_for_name(icons, name),
+			label        = name,
+			key_label    = fmt.bprintf(icon_key_bufs[ik][:], "program_icons.%s", name),
+			kind         = .Action,
+			action_label = "Change…",
+			changed      = true,
+			reset_label  = "Reset",
+		}
+		ik += 1
+		rc += 1
+	}
+	for name, i in ICON_PRESET_PROGRAMS {
+		if _, has := user_icon_path_for(&cfg.program_icons_cfg, name); has do continue
+		rows[rc] = {
+			id           = u64(Settings_Row_Id.Icon_Preset_Base) + u64(i),
+			section      = 4,
+			icon         = program_icon_preview_for_name(icons, name),
+			label        = name,
+			key_label    = fmt.bprintf(icon_key_bufs[ik][:], "program_icons.%s", name),
+			kind         = .Action,
+			action_label = "Choose…",
+			changed      = false,
+		}
+		ik += 1
+		rc += 1
+	}
+
 	res = gui_widgets.settings_modal(ui, {
 		title          = "Settings",
 		subtitle       = "Changes apply and save to config.json5 immediately",
@@ -374,6 +444,33 @@ settings_apply_result :: proc(app: ^Term_App, res: gui_widgets.Settings_Result, 
 	if res.row_id == 0 do return
 
 	cfg := &app.config
+	if res.row_id >= u64(Settings_Row_Id.Icon_Preset_Base) {
+		idx := int(res.row_id - u64(Settings_Row_Id.Icon_Preset_Base))
+		if idx < 0 || idx >= len(ICON_PRESET_PROGRAMS) do return
+		if res.action_clicked {
+			icon_picker_open(app, ICON_PRESET_PROGRAMS[idx])
+		}
+		return
+	}
+
+	if res.row_id >= u64(Settings_Row_Id.Icon_User_Base) {
+		idx := int(res.row_id - u64(Settings_Row_Id.Icon_User_Base))
+		if idx < 0 || idx >= cfg.program_icons_cfg.count do return
+		entry := &cfg.program_icons_cfg.items[idx]
+		name_buf: [PROGRAM_ICON_NAME_BYTES]u8
+		n := copy(name_buf[:], entry.name_buf[:entry.name_len])
+		name := string(name_buf[:n])
+		if res.reset_clicked {
+			_ = user_icon_remove(&cfg.program_icons_cfg, name)
+			if persist do _save_user_icon(name, nil)
+			_ = program_icon_sync_user_config(&app.gui.icons, &cfg.program_icons_cfg, force = true)
+			app_mark_chrome_dirty(app)
+		} else if res.action_clicked {
+			icon_picker_open(app, name)
+		}
+		return
+	}
+
 	if res.row_id >= u64(Settings_Row_Id.Program_Base) {
 		idx := int(res.row_id - u64(Settings_Row_Id.Program_Base))
 		if idx < 0 || idx >= cfg.status_corner_programs.count do return
@@ -394,7 +491,7 @@ settings_apply_result :: proc(app: ^Term_App, res: gui_widgets.Settings_Result, 
 	}
 
 	switch Settings_Row_Id(res.row_id) {
-	case .None, .Font_Family, .Working_Directory, .Program_Base:
+	case .None, .Font_Family, .Working_Directory, .Program_Base, .Icon_User_Base, .Icon_Preset_Base:
 		return
 
 	case .Font_Size:

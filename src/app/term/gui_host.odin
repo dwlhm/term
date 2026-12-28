@@ -301,6 +301,9 @@ gui_host_sync :: proc(h: ^Gui_Host_State, water: bool) {
 		h.overview_shown = shown
 		gui.invalidate(&h.ui)
 	}
+	if h.config != nil && program_icon_sync_user_config(&h.icons, &h.config.program_icons_cfg) {
+		gui.invalidate(&h.ui)
+	}
 	if program_icon_sync_mux(&h.icons, h.mux) do gui.invalidate(&h.ui)
 	_gui_host_pill_sync(h)
 	_gui_host_toast_sync(h)
@@ -341,7 +344,7 @@ _gui_host_pill_sig :: proc(h: ^Gui_Host_State) -> u64 {
 	for v in ([?]f32{props.screen_w, props.bar_h, props.offset_y, props.alpha, props.traffic_clearance, props.window_margin}) {
 		p = mix(p, u64(transmute(u32)(v)))
 	}
-	p = mix(p, u64(transmute(u32)(props.group_color)))
+	p = mix(p, u64(props.group_color))
 	p = mix(p, (u64(1 if props.dimmed else 0) << 2) | (u64(1 if props.interactive else 0) << 1) | u64(1 if props.is_fullscreen else 0))
 	p = mix(p, u64(props.hovered))
 	for c in props.title do p = mix(p, u64(c))
@@ -675,6 +678,8 @@ _gui_host_dialog_sig :: proc(h: ^Gui_Host_State) -> u64 {
 		p = mix(p, u64(transmute(u32)(h.settings.anim.t)))
 		if h.config != nil {
 			p = mix(p, u64(h.config.status_corner_default) << 8 | u64(h.config.status_corner_programs.count))
+			p = mix(p, u64(h.config.program_icons_cfg.count) << 16 | u64(h.icons.user_count))
+			p = mix(p, h.icons.user_cfg_hash)
 			p = mix(p, u64(transmute(u32)(h.config.font.size)))
 		}
 	}
@@ -1065,7 +1070,7 @@ _gui_host_build :: proc(h: ^Gui_Host_State) {
 			h.takeover_has_res = true
 		}
 	}
-	if sres, sshown := gui_settings_build(&h.ui, h.settings, h.config); sshown {
+	if sres, sshown := gui_settings_build(&h.ui, h.settings, h.config, &h.icons); sshown {
 		if sres.close || sres.section_changed || sres.row_id != 0 {
 			h.settings_res = sres
 			h.settings_has_res = true
@@ -1217,6 +1222,20 @@ _over_gui :: proc(h: ^Gui_Host_State, pos: [2]f32) -> bool {
 	return gui.pointer_over_ui(&h.ui, pos)
 }
 
+// gui_host_on_focus_lost clears transient pointer/key latches when the OS window
+// loses focus (e.g. while a native file dialog is open) so stale button or key
+// state cannot interfere once focus returns.
+gui_host_on_focus_lost :: proc(h: ^Gui_Host_State) {
+	if h == nil || !h.ready do return
+	if h.left_sent {
+		gui.input_mouse_button(&h.ui, false)
+		h.left_sent = false
+	}
+	h.buttons = {}
+	h.blurring = false
+	h.keys = {}
+}
+
 // gui_host_event feeds ev to the gui. True when the event is the gui's alone, so panes and
 // legacy chrome must not see it. pane_holds_pointer: a drag that began there is going on.
 gui_host_event :: proc(h: ^Gui_Host_State, ev: ^sdl3.Event, pane_holds_pointer: bool) -> (taken: bool) {
@@ -1297,6 +1316,16 @@ gui_host_event :: proc(h: ^Gui_Host_State, ev: ^sdl3.Event, pane_holds_pointer: 
 		// A key held since the gui had the keys does not start to type into a pane.
 		if !gui_host_takes_keys(h) do return ev.key.repeat && known && h.keys[key]
 		if known do h.keys[key] = true
+		// Settings modal always closes on plain Esc even if a prior click on a
+		// non-focusable row or native dialog transiently cleared ui.focus.
+		no_mods := (ev.key.mod & (sdl3.KMOD_SHIFT | sdl3.KMOD_CTRL | sdl3.KMOD_ALT | sdl3.KMOD_GUI)) == sdl3.KMOD_NONE
+		higher_dialog := (h.quit != nil && modal_anim_shown(h.quit.dialog.anim)) || (h.takeover != nil && modal_anim_shown(h.takeover.anim))
+		if h.settings != nil && h.settings.open && !higher_dialog && !ev.key.repeat && no_mods && ev.key.key == sdl3.K_ESCAPE { // gitleaks:allow (sdl3 key code)
+			h.settings_res = {close = true}
+			h.settings_has_res = true
+			gui.invalidate(&h.ui)
+			return true
+		}
 		_gui_key(h, ev.key)
 		return true
 
