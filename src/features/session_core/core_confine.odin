@@ -176,6 +176,11 @@ core_confine_add :: proc(cs: ^Core_Confines, session: u32, name: string, by: ^Co
 		slot.used, slot.id, slot.session, slot.session_live, slot.name = true, cs.next_id, session, true, principal_of(name)
 		slot.parent, slot.kind, slot.by = by.confine, by.guest_kind, by.peer
 		slot.granted_at, slot.contract = now, kept
+		// A session spawned by a narrowed named principal starts with the uses
+		// that principal already spent (so spawning cannot reset max/once).
+		if by.confine == 0 && by.principal_uses != nil && by.principal_uses.used {
+			slot.used_counts = by.principal_uses.used_counts
+		}
 		return &slot, .None
 	}
 	return nil, .Full

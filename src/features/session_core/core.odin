@@ -11,10 +11,11 @@ import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 import hl "../../../packages/headless"
 
-CORE_MAX_SESSIONS :: hl.ENGINE_SESSIONS_MAX
-CORE_MAX_HOLDERS  :: 4
-CORE_MAX_VIEWERS  :: 16
-CORE_MAX_ATTACH   :: hl.ATTACH_MAX
+CORE_MAX_SESSIONS   :: hl.ENGINE_SESSIONS_MAX
+CORE_MAX_HOLDERS    :: 4
+CORE_MAX_VIEWERS    :: 16
+CORE_MAX_PRINCIPALS :: 64
+CORE_MAX_ATTACH     :: hl.ATTACH_MAX
 CORE_GRACE_MS     :: 3000
 CORE_PROC_WAIT_MS :: 300 // LIST waits this long for fresh foreground info
 CORE_TEXT_HISTORY_MAX :: hl.READ_HISTORY_MAX // scrollback lines a read returns at most
@@ -97,6 +98,14 @@ Core_List :: struct {
 	due_ns: i64,
 }
 
+// Core_Principal_Uses: grant uses shared across every connection narrowed to
+// the same named principal (so reconnecting cannot reset max/once quotas).
+Core_Principal_Uses :: struct {
+	used:        bool,
+	name:        Principal,
+	used_counts: [proto.Grant_Class]u32,
+}
+
 // HOME_MAX: the longest $HOME the core keeps (a longer one is cut).
 HOME_MAX :: 1024
 
@@ -118,9 +127,10 @@ Core :: struct {
 	set:         ipc.Poll_Set, // core_request_stop / SIGTERM poke it
 	holders:     [CORE_MAX_HOLDERS]Core_Holder,
 	sessions:    [CORE_MAX_SESSIONS]Core_Session,
-	viewers:     [CORE_MAX_VIEWERS]Core_Viewer,
-	confines:    Core_Confines, // core_confine.odin
-	kept:        [CORE_MAX_SESSIONS]Core_Kept_Session, // owners and names no holder handed over yet (core_grant_state.odin)
+	viewers:        [CORE_MAX_VIEWERS]Core_Viewer,
+	confines:       Core_Confines, // core_confine.odin
+	principal_uses: [CORE_MAX_PRINCIPALS]Core_Principal_Uses, // core_grant.odin
+	kept:           [CORE_MAX_SESSIONS]Core_Kept_Session, // owners and names no holder handed over yet (core_grant_state.odin)
 	state_dirty: bool, // grants.state is behind: written at the end of the round
 	state_buf:   []u8, // grants.state as encoded (core_grant_state.odin)
 	lists:       [CORE_MAX_LISTS]Core_List,

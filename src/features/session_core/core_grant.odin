@@ -46,21 +46,54 @@ principal_of :: proc(name: string) -> (p: Principal) {
 
 principal_text :: proc(p: ^Principal) -> string { return string(p.buf[:p.len]) }
 
+// core_principal_uses_get returns the shared use-counter slot for named
+// principal name, creating one if needed (reclaiming an idle slot with zero
+// live viewers/sessions/confinements if full); nil = all slots actively used.
+core_principal_uses_get :: proc(c: ^Core, name: string) -> ^Core_Principal_Uses {
+	if c == nil || name == "" || name == CORE_PRINCIPAL_LOCAL do return nil
+	free_slot := -1
+	for &p, i in c.principal_uses {
+		if p.used && principal_text(&p.name) == name do return &p
+		if !p.used && free_slot < 0 do free_slot = i
+	}
+	if free_slot < 0 {
+		for &p, i in c.principal_uses {
+			if !_principal_is_active(c, principal_text(&p.name)) {
+				free_slot = i
+				break
+			}
+		}
+	}
+	if free_slot < 0 do return nil
+	slot := &c.principal_uses[free_slot]
+	slot^ = {used = true, name = principal_of(name)}
+	return slot
+}
+
+@(private = "file")
+_principal_is_active :: proc(c: ^Core, name: string) -> bool {
+	for &v in c.viewers do if v.used && principal_text(&v.principal) == name do return true
+	for &s in c.sessions do if s.used && principal_text(&s.owner) == name do return true
+	for &g in c.confines.items do if g.used && principal_text(&g.name) == name do return true
+	return false
+}
+
 // core_viewer_uses: the use counts v's grant spends. Connections joined
-// through one confinement share its uses (a max or once is the
-// confinement's, however many links its processes open); after it is gone,
-// v's own count.
+// through one confinement share its uses; connections narrowed to the same
+// named principal share that principal's uses (so opening a second connection
+// cannot reset max/once limits); anonymous local connections use their own.
 core_viewer_uses :: proc(v: ^Core_Viewer) -> ^[proto.Grant_Class]u32 {
 	if g := v.confine_ref; v.confine != 0 && g != nil && g.used && g.id == v.confine do return &g.used_counts
+	if pu := v.principal_uses; pu != nil && pu.used do return &pu.used_counts
 	return &v.used_counts
 }
 
-// core_viewer_spend counts one use of cls by v, its confinement and every
-// confinement above that.
+// core_viewer_spend counts one use of cls by v, its confinement (and every
+// confinement above that) or its named principal.
 core_viewer_spend :: proc(c: ^Core, v: ^Core_Viewer, cls: proto.Grant_Class) {
 	if uses := core_viewer_uses(v); uses != &v.used_counts {
 		uses[cls] += 1
-		core_confine_chain_spend(&c.confines, v.confine_ref, cls)
+		if v.confine != 0 do core_confine_chain_spend(&c.confines, v.confine_ref, cls)
 	}
 	v.used_counts[cls] += 1
 }
@@ -68,7 +101,7 @@ core_viewer_spend :: proc(c: ^Core, v: ^Core_Viewer, cls: proto.Grant_Class) {
 // _chain_allows: the confinements above v's have room for one more use of cls.
 @(private = "file")
 _chain_allows :: proc(c: ^Core, v: ^Core_Viewer, cls: proto.Grant_Class) -> bool {
-	if core_viewer_uses(v) == &v.used_counts do return true
+	if v.confine == 0 || v.confine_ref == nil || !v.confine_ref.used || v.confine_ref.id != v.confine do return true
 	return core_confine_chain_allows(&c.confines, v.confine_ref, cls)
 }
 
@@ -100,7 +133,7 @@ core_viewer_allowed :: proc(c: ^Core, req: ^ipc.Request) -> bool {
 	greq := core_viewer_guest_req(v, c.clock.mono_ns, cls, id, owned, name)
 	if proto.contract_allows(v.contract, greq, v.guest_kind) && _chain_allows(c, v, cls) {
 		core_viewer_spend(c, v, cls)
-		if v.confine != 0 do c.state_dirty = true // the confinement's uses are kept
+		if v.confine != 0 || v.principal_uses != nil do c.state_dirty = true // shared uses are kept
 		return true
 	}
 	cls_str := proto.GRANT_CLASSES[cls]
@@ -146,7 +179,7 @@ core_attach_allows :: proc(c: ^Core, s: ^Core_Session, a: ^Core_Attach, cls: pro
 		a.used_classes += {cls}
 		a.used_counts[cls] = core_viewer_uses(v)[cls]
 		core_viewer_spend(c, v, cls)
-		if v.confine != 0 do c.state_dirty = true
+		if v.confine != 0 || v.principal_uses != nil do c.state_dirty = true
 	}
 	return true
 }
@@ -216,7 +249,17 @@ core_viewer_narrow :: proc(c: ^Core, req: ^ipc.Request) {
 		core_viewer_fail(c, req, .Bad_Request, "the contract names more than a core keeps")
 		return
 	}
+	target_princ := m.principal if len(m.principal) > 0 else principal_text(&v.principal)
+	pu: ^Core_Principal_Uses
+	if v.confine == 0 && target_princ != CORE_PRINCIPAL_LOCAL {
+		pu = core_principal_uses_get(c, target_princ)
+		if pu == nil {
+			core_viewer_fail(c, req, .Busy, "too many active principals")
+			return
+		}
+	}
 	if len(m.principal) > 0 do v.principal = principal_of(m.principal)
+	if pu != nil do v.principal_uses = pu
 	v.contract, v.granted_at, v.local = kept, c.clock.mono_ns, false
 	v.guest_kind = kind_after
 	core_audit(c, {event = "narrow", client = cid, principal = principal_text(&v.principal), kind = req.kind, remote = m.remote})

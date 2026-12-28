@@ -22,6 +22,7 @@ _line_accept :: proc(data: rawptr, fd: posix.FD) {
 		id, ok := _poll_add(ln.set, {fd = fd, want = {.IN}, on = _line_ready, data = &sl, on_due = _line_late})
 		if !ok do break
 		sl.fd, sl.src, sl.in_len, sl.taken = fd, id, 0, false
+		sl.pid, _ = _peer_pid(fd)
 		if busy >= ln.max_peers {
 			_line_answer(&sl, LINE_BUSY_REPLY)
 			return
@@ -148,7 +149,7 @@ _line_late :: proc(data: rawptr) {
 _line_close :: proc(sl: ^_Line_Slot) {
 	_poll_remove(sl.ln.set, sl.src)
 	if sl.fd >= 0 do posix.close(sl.fd)
-	sl.fd, sl.src, sl.state, sl.taken = -1, 0, .Free, false
+	sl.fd, sl.pid, sl.src, sl.state, sl.taken = -1, 0, 0, .Free, false
 	sl.gen += 1
 }
 

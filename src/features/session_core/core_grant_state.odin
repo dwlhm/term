@@ -17,10 +17,11 @@ import rt "../session_runtime"
 import codec "../../../packages/ipc/codec"
 import hl "../../../packages/headless"
 
-CORE_STATE_FILE    :: "grants.state"
-CORE_STATE_MAGIC   :: u32(0x33534754) // "TGS3": confinements of sessions
-CORE_STATE_MAGIC_2 :: u32(0x32534754) // "TGS2": guests of process instances too, dropped when read
-CORE_STATE_MAGIC_1 :: u32(0x31534754) // "TGS1": guests of process instances only, dropped when read
+CORE_STATE_FILE    :: rt.GRANT_STATE_FILE
+CORE_STATE_MAGIC   :: rt.GRANT_STATE_MAGIC_4 // "TGS4": confinements + kept sessions + named principal uses
+CORE_STATE_MAGIC_3 :: rt.GRANT_STATE_MAGIC_3 // "TGS3": confinements of sessions
+CORE_STATE_MAGIC_2 :: rt.GRANT_STATE_MAGIC_2 // "TGS2": guests of process instances too, dropped when read
+CORE_STATE_MAGIC_1 :: rt.GRANT_STATE_MAGIC_1 // "TGS1": guests of process instances only, dropped when read
 CORE_STATE_MAX     :: 1 << 20
 CORE_STATE_ENTRIES_MAX :: 32 // entries an older file may hold (its CORE_MAX_GUESTS)
 
@@ -68,14 +69,21 @@ core_state_encode :: proc(c: ^Core, buf: []u8) -> (data: []u8, ok: bool) {
 		codec.ww_str(&w, principal_text(&k.owner))
 		codec.ww_str(&w, string(k.name_buf[:k.name_len]))
 	}
+	np := 0
+	for &p in c.principal_uses do if p.used do np += 1
+	codec.ww_u32(&w, u32(np))
+	for &p in c.principal_uses do if p.used {
+		codec.ww_str(&w, principal_text(&p.name))
+		for n in p.used_counts do codec.ww_u32(&w, n)
+	}
 	return codec.wire_bytes_written(&w), w.ok
 }
 
-// core_state_decode fills c's confinements and kept sessions from data;
-// false = it is not a state this core wrote (they are then cleared).
+// core_state_decode fills c's confinements, kept sessions, and named principal
+// uses from data; false = it is not a state this core wrote (they are then cleared).
 core_state_decode :: proc(c: ^Core, data: []u8) -> bool {
 	if !_state_decode(c, data) {
-		c.confines, c.kept = {}, {}
+		c.confines, c.kept, c.principal_uses = {}, {}, {}
 		return false
 	}
 	return true
@@ -85,7 +93,7 @@ core_state_decode :: proc(c: ^Core, data: []u8) -> bool {
 _state_decode :: proc(c: ^Core, data: []u8) -> bool {
 	r := codec.wire_reader(data)
 	magic := codec.wr_u32(&r)
-	if magic != CORE_STATE_MAGIC && magic != CORE_STATE_MAGIC_2 && magic != CORE_STATE_MAGIC_1 do return false
+	if magic != CORE_STATE_MAGIC && magic != CORE_STATE_MAGIC_3 && magic != CORE_STATE_MAGIC_2 && magic != CORE_STATE_MAGIC_1 do return false
 	c.confines.next_id = codec.wr_u32(&r)
 	ng := codec.wr_u32(&r)
 	if !r.ok || ng > CORE_STATE_ENTRIES_MAX do return false
@@ -93,7 +101,7 @@ _state_decode :: proc(c: ^Core, data: []u8) -> bool {
 	for _ in 0 ..< int(ng) {
 		g: Core_Confine
 		g.id = codec.wr_u32(&r)
-		if magic == CORE_STATE_MAGIC {
+		if magic == CORE_STATE_MAGIC || magic == CORE_STATE_MAGIC_3 {
 			g.session, g.sid, g.holder_pid, g.session_live = codec.wr_u32(&r), codec.wr_i32(&r), codec.wr_i32(&r), codec.wr_bool(&r)
 		} else {
 			_, _ = codec.wr_i32(&r), codec.wr_i64(&r) // a process instance: pid, start time
@@ -128,6 +136,18 @@ _state_decode :: proc(c: ^Core, data: []u8) -> bool {
 		if !r.ok || k.id == 0 || len(owner) > proto.NARROW_PRINCIPAL_MAX || len(name) > CORE_SESSION_NAME_MAX do return false
 		k.owner = principal_of(owner)
 		k.name_len = copy(k.name_buf[:], name)
+	}
+	if magic == CORE_STATE_MAGIC {
+		np := codec.wr_u32(&r)
+		if !r.ok || np > CORE_MAX_PRINCIPALS do return false
+		for i in 0 ..< int(np) {
+			name := codec.wr_str(&r)
+			if !r.ok || len(name) == 0 || len(name) > proto.NARROW_PRINCIPAL_MAX do return false
+			p := &c.principal_uses[i]
+			p.used, p.name = true, principal_of(name)
+			for &n in p.used_counts do n = codec.wr_u32(&r)
+			if !r.ok do return false
+		}
 	}
 	return codec.wr_done(&r)
 }

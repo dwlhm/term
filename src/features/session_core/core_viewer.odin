@@ -22,11 +22,12 @@ Core_Viewer :: struct {
 	principal:  Principal,
 	granted_at: i64,
 	active_ns:  i64, // it last sent anything
-	used_counts: [proto.Grant_Class]u32, // its own; while its confinement lives, that one's count (core_viewer_uses)
-	pid:        i32, // the process that connected; 0 = unknown
-	confine:     u32, // the Core_Confine it joined through; 0 = none
-	confine_ref: ^Core_Confine, // that confinement's slot: still it while used with id == confine
-	pending_sid: i32, // joined Pending: placed again once no confined session waits for its spawn
+	used_counts:    [proto.Grant_Class]u32, // its own; while its confinement or named principal lives, that count (core_viewer_uses)
+	pid:            i32, // the process that connected; 0 = unknown
+	confine:        u32, // the Core_Confine it joined through; 0 = none
+	confine_ref:    ^Core_Confine, // that confinement's slot: still it while used with id == confine
+	principal_uses: ^Core_Principal_Uses, // shared uses for a connection narrowed to a named principal (nil = per-connection)
+	pending_sid:    i32, // joined Pending: placed again once no confined session waits for its spawn
 }
 
 // core_viewer_events serves what the Server has after a wait.
@@ -73,7 +74,7 @@ _viewer_join :: proc(c: ^Core, peer: ipc.Peer, role: proto.Stream_Role, pid: i32
 _viewer_place :: proc(c: ^Core, v: ^Core_Viewer) {
 	v.contract, v.guest_kind, v.local = CORE_CONTRACT_LOCAL, .Local, true
 	v.principal, v.granted_at = principal_of(CORE_PRINCIPAL_LOCAL), c.clock.mono_ns
-	v.confine, v.confine_ref, v.pending_sid = 0, nil, 0
+	v.confine, v.confine_ref, v.principal_uses, v.pending_sid = 0, nil, nil, 0
 	confines := core_confine_count(&c.confines)
 	defer if core_confine_count(&c.confines) != confines do c.state_dirty = true // the join swept some
 	if core_confine_join(&c.confines, v) == .Untraceable {

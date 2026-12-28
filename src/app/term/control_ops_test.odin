@@ -4,12 +4,16 @@ import "core:encoding/json"
 import "core:fmt"
 import "core:os"
 import "core:strings"
+import "core:sys/posix"
 import "core:testing"
 import "core:thread"
 import "core:time"
 
 import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
+import codec "../../../packages/ipc/codec"
+import proto "../../../packages/session_wire"
+import pi "../../platform/procinfo"
 import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"
 import mux_feat "../../features/multiplexer"
@@ -281,4 +285,54 @@ test_control_dot_on_a_surface_is_its_session :: proc(t: ^testing.T) {
 	p, _, found := control_session_pane(app, 0, &b)
 	testing.expect(t, found && p != nil && p.id == root, "the session's own pane")
 	for &pe in app.mux.panes do if pe.session == sess do pe.session = nil // not a real session: nothing to release
+}
+
+// A process running inside a confined session cannot use ctl.sock (e.g.
+// `tab new` must not spawn an unconfined local-owner session).
+@test
+test_control_rejects_confined_caller :: proc(t: ^testing.T) {
+	s: Ctl_Socket
+	if !ctl_socket_open(&s, t) do return
+	defer ctl_socket_close(&s)
+	old_sdir, had_sdir := os.lookup_env(rt.SESSION_DIR_ENV, context.temp_allocator)
+	os.set_env(rt.SESSION_DIR_ENV, s.dir)
+	defer {
+		if had_sdir do os.set_env(rt.SESSION_DIR_ENV, old_sdir)
+		else do os.unset_env(rt.SESSION_DIR_ENV)
+	}
+
+	self := i32(posix.getpid())
+	sid, sid_ok := pi.proc_sid(self)
+	if !testing.expect(t, sid_ok, "own sid") do return
+	scratch: proto.Contract_Scratch
+	k := proto.narrow_contract(false, false, true, nil, 0, false, &scratch)
+	buf: [4096]u8
+	w := codec.wire_writer(buf[:])
+	codec.ww_u32(&w, rt.GRANT_STATE_MAGIC_4)
+	codec.ww_u32(&w, 2) // next_id
+	codec.ww_u32(&w, 1) // 1 confinement
+	codec.ww_u32(&w, 1) // id
+	codec.ww_u32(&w, 7) // session
+	codec.ww_i32(&w, sid)
+	codec.ww_i32(&w, 0) // holder_pid
+	codec.ww_bool(&w, true) // session_live
+	codec.ww_str(&w, "worker")
+	codec.ww_u32(&w, 0) // parent
+	codec.ww_u8(&w, 0)  // kind
+	codec.ww_i64(&w, 1) // granted_at
+	for _ in proto.Grant_Class do codec.ww_u32(&w, 0)
+	proto.enc_contract(&w, k)
+	codec.ww_u32(&w, 0) // kept
+	codec.ww_u32(&w, 0) // principal uses
+	state_path := fmt.tprintf("%s/%s", s.dir, rt.GRANT_STATE_FILE)
+	if !testing.expect(t, os.write_entire_file(state_path, codec.wire_bytes_written(&w)) == nil, "write grants.state") do return
+
+	app, at, ok := _ctl_test_app(t, &s)
+	if !ok do return
+	defer _ctl_test_app_close(app)
+
+	reply_buf: [rt.CONTROL_MAX_REPLY]u8
+	reply, _ := run_client(app, at, "tab new", reply_buf[:])
+	testing.expect(t, strings.has_prefix(reply, "err bad_request confined sessions"), "confined caller refused on ctl.sock")
+	testing.expect_value(t, len(app.tabs_mgr.entries), 0)
 }

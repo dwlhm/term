@@ -60,7 +60,7 @@ _peer_frame :: proc(k: ^_Server, slot: ^_Peer_Slot, f: Stream_Frame) -> (ev: Ser
 	case free_slot < 0: _send_fail(slot, req, FAIL_BUSY, "too many open requests")
 	case:
 		slot.open[free_slot] = {req, f.kind, true}
-		return Request{peer = peer, kind = f.kind, _req = req, _body = f.payload[4:], _srv = k}, true
+		return Request{peer = peer, pid = slot.pid, kind = f.kind, _req = req, _body = f.payload[4:], _srv = k}, true
 	}
 	return
 }

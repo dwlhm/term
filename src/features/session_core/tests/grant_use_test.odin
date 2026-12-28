@@ -207,3 +207,67 @@ test_grant_uses_are_counted_per_confinement_not_per_connection :: proc(t: ^testi
 	_, code2 := rig_request(&r, &r.peers[j], proto.MSG_CREATE, payload)
 	testing.expect_value(t, proto.Fail_Code(code2), proto.Fail_Code.Forbidden)
 }
+
+// NARROW grant uses are shared per named principal across connections (not
+// reset on each new connection), while another principal has its own quota.
+@(test)
+test_narrow_grant_uses_are_counted_per_principal_not_per_connection :: proc(t: ^testing.T) {
+	r: Rig
+	testing.expect(t, rig_make(&r), "rig make")
+	defer rig_destroy(&r)
+
+	narrow_as :: proc(t: ^testing.T, r: ^Rig, idx: int, name: string) {
+		k := proto.Contract{
+			spawn   = {rule = {max = {present = true, limit = 1}, expiry = {use_limit = .Unlimited}}},
+			observe = {omitted = true},
+			act     = {rule = {sessions = {any = true}, expiry = {use_limit = .Once}}},
+			kill    = {omitted = true},
+			shape   = {omitted = true},
+		}
+		nb: [4096]u8
+		nw := codec.wire_writer(nb[:])
+		proto.enc_narrow(&nw, {contract = k, principal = name, remote = true})
+		ok, code := rig_request(r, &r.peers[idx], proto.MSG_NARROW, codec.wire_bytes_written(&nw))
+		testing.expectf(t, ok, "narrow as %s succeeded (code=%d)", name, code)
+	}
+
+	spec: proto.Spawn_Msg
+	spec.argv[0], spec.argc, spec.cols, spec.rows = "/bin/true", 1, 80, 24
+	b_sp: [256]u8
+	w_sp := codec.wire_writer(b_sp[:])
+	proto.enc_spawn(&w_sp, &spec)
+	spawn_payload := codec.wire_bytes_written(&w_sp)
+
+	b_send: [16]u8
+	w_send := codec.wire_writer(b_send[:])
+	codec.ww_u32(&w_send, 1)
+	send_payload := codec.wire_bytes_written(&w_send)
+
+	i1, _ := rig_open(&r)
+	i2, v2 := rig_open(&r)
+	narrow_as(t, &r, i1, "peer:box")
+	narrow_as(t, &r, i2, "peer:box")
+
+	// Connection 1 spends peer:box's one spawn and one act.
+	_, c1_sp := rig_request(&r, &r.peers[i1], proto.MSG_CREATE, spawn_payload)
+	testing.expect(t, c1_sp != u8(proto.Fail_Code.Forbidden), "conn 1 spends peer:box spawn")
+	ok1_act, _ := rig_request(&r, &r.peers[i1], proto.MSG_SEND, send_payload)
+	testing.expect(t, ok1_act, "conn 1 spends peer:box once act")
+
+	// Connection 2 for the same principal peer:box is Forbidden for both.
+	_, c2_sp := rig_request(&r, &r.peers[i2], proto.MSG_CREATE, spawn_payload)
+	testing.expect_value(t, proto.Fail_Code(c2_sp), proto.Fail_Code.Forbidden)
+	ok2_act, c2_act := rig_request(&r, &r.peers[i2], proto.MSG_SEND, send_payload)
+	testing.expect(t, !ok2_act && proto.Fail_Code(c2_act) == .Forbidden, "conn 2 forbidden under peer:box once act")
+
+	// Close connection 2 and open a fresh connection as peer:other: independent quota.
+	ipc.client_close(&r.peers[i2])
+	for v2.used do rig_pump(&r)
+	r.n -= 1
+	i3, _ := rig_open(&r)
+	narrow_as(t, &r, i3, "peer:other")
+	_, c3_sp := rig_request(&r, &r.peers[i3], proto.MSG_CREATE, spawn_payload)
+	testing.expect(t, c3_sp != u8(proto.Fail_Code.Forbidden), "peer:other has independent spawn quota")
+	ok3_act, _ := rig_request(&r, &r.peers[i3], proto.MSG_SEND, send_payload)
+	testing.expect(t, ok3_act, "peer:other has independent act quota")
+}

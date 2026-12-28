@@ -38,6 +38,7 @@ _Line_State :: enum u8 {
 _Line_Slot :: struct {
 	ln:      ^_Line,
 	fd:      posix.FD,
+	pid:     i32, // from accept (0 = unknown)
 	src:     u32,
 	gen:     u16,
 	state:   _Line_State,
@@ -143,7 +144,7 @@ _line_next :: proc(ln: ^_Line, srv: rawptr) -> (Server_Event, bool) {
 		sl := &ln.slots[p.slot]
 		if sl.gen != p.gen || sl.state != .Queued || sl.taken do continue // timed out meanwhile
 		sl.taken = true
-		return Request{peer = p, _body = sl.in_buf[:sl.in_len], _srv = srv}, true
+		return Request{peer = p, pid = sl.pid, _body = sl.in_buf[:sl.in_len], _srv = srv}, true
 	}
 	if ln.broken && !ln.reported {
 		ln.reported = true

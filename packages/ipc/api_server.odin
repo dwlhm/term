@@ -62,6 +62,7 @@ Peer_Left :: struct {
 // request whose peer left does nothing.
 Request :: struct {
 	peer:  Peer,
+	pid:   i32,    // peer process id (0 = unknown; set on accept)
 	kind:  u8,
 	_req:  u32,
 	_body: []u8,   // view: valid until the next server_next after a poll_set_wait

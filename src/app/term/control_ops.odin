@@ -42,6 +42,12 @@ app_control_poll :: proc(app: ^Term_App) -> (dirty: bool) {
 _control_answer :: proc(app: ^Term_App, req: plat_ipc.Request) -> (dirty: bool) {
 	req := req
 	b := strings.builder_make(context.temp_allocator)
+	if rt.pid_is_confined(req.pid) {
+		ctrl_feat.control_write_err(&b, .Bad_Request, "confined sessions cannot use the window control socket")
+		text := strings.to_string(b)
+		plat_ipc.reply(&app.control, req, transmute([]u8)text)
+		return false
+	}
 	parsed, perr := ctrl_feat.control_parse_request(plat_ipc.request_line(&req))
 	if perr != .None {
 		ctrl_feat.control_write_err(&b, .Bad_Request, ctrl_feat.control_parse_error_message(perr))
