@@ -53,7 +53,7 @@ _setup :: proc(t: ^testing.T, f: ^Fixture, allocator := context.allocator) {
 	_bind_fake()
 	f.app = new(Term_App)
 	app := f.app
-	app.config = config_default()
+	config_init_default(&app.config)
 	app.running, app.window_visible, app.role = true, true, .Primary
 	app.window.pixel_ratio = 1
 	tabs_feat.tabs_manager_init(&app.tabs_mgr)
@@ -278,9 +278,10 @@ test_status_pill_drag_is_kept_for_the_program :: proc(t: ^testing.T) {
 		_drag(t, &f, "failed", c.to)
 		_expect_corner(t, pane, _box_of(t, &f, "failed"), c.corner)
 		testing.expect_value(t, status_corner_for_program(&f.app.config, "tmux"), status_corner_from_anchor(c.corner))
-		saved, err, _ := config_load()
+		saved := new(App_Config, context.temp_allocator)
+		err, _ := config_load(saved)
 		testing.expect_value(t, err, Config_Load_Error.None)
-		testing.expect_value(t, status_corner_for_program(&saved, "tmux"), status_corner_from_anchor(c.corner))
+		testing.expect_value(t, status_corner_for_program(saved, "tmux"), status_corner_from_anchor(c.corner))
 		testing.expect_value(t, saved.font.size, f32(15))
 	}
 	testing.expect_value(t, f.app.config.status_corner_default, Status_Corner.Top_Right)

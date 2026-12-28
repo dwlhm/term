@@ -225,9 +225,7 @@ app_apply_custom_font :: proc(app: ^Term_App, font_path: string, size: f32) -> b
 
 app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	diagnostics_init(&app.diag, opts)
-	cfg_err: Config_Load_Error
-	cfg_msg: string
-	app.config, cfg_err, cfg_msg = config_load()
+	cfg_err, cfg_msg := config_load(&app.config)
 	// The resolver answers in temp memory, which every frame frees.
 	app.default_cwd = strings.clone(app_resolve_initial_cwd(&app.config, opts))
 	win_w, win_h := config_resolve_window_dimensions(&app.config)

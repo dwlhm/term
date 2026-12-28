@@ -174,11 +174,12 @@ config_save_value :: proc(path: string, key_path: []string, value_json5: string)
 
 	source, read_err := os.read_entire_file(target, context.temp_allocator)
 	if read_err != nil do return fmt.tprintf("cannot read %q (%v)", path, read_err)
-	if _, parsed := config_parse_json5(source); !parsed do return fmt.tprintf("%q is not valid JSON5", path)
+	probe := new(App_Config, context.temp_allocator)
+	if !config_parse_json5(probe, source) do return fmt.tprintf("%q is not valid JSON5", path)
 
 	edited, ok := config_edit_key_path(string(source), key_path, value_json5)
 	if !ok do return fmt.tprintf("cannot edit %q", path)
-	if _, valid := config_parse_json5(transmute([]byte)edited); !valid do return fmt.tprintf("edited %q is not valid JSON5", path)
+	if !config_parse_json5(probe, transmute([]byte)edited) do return fmt.tprintf("edited %q is not valid JSON5", path)
 
 	info, stat_err := os.stat(target, context.temp_allocator)
 	if stat_err != nil do return fmt.tprintf("cannot stat %q (%v)", path, stat_err)

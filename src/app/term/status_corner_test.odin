@@ -9,8 +9,9 @@ import "core:testing"
 import gui_widgets "../../../packages/gui/widgets"
 
 @(private = "file")
-_parse :: proc(t: ^testing.T, source: string, loc := #caller_location) -> App_Config {
-	cfg, ok := config_parse_json5(transmute([]byte)source)
+_parse :: proc(t: ^testing.T, source: string, loc := #caller_location) -> ^App_Config {
+	cfg := new(App_Config, context.temp_allocator)
+	ok := config_parse_json5(cfg, transmute([]byte)source)
 	testing.expectf(t, ok, "must parse:\n%s", source, loc = loc)
 	return cfg
 }
@@ -30,7 +31,8 @@ _read :: proc(t: ^testing.T, path: string, loc := #caller_location) -> string {
 @(test)
 test_status_corner_lookup_set_and_reset :: proc(t: ^testing.T) {
 	testing.expect_value(t, status_corner_for_program(nil, "tmux"), Status_Corner.Top_Right)
-	cfg := config_default()
+	cfg: App_Config
+	config_init_default(&cfg)
 	testing.expect_value(t, status_corner_for_program(&cfg, "tmux"), Status_Corner.Top_Right)
 
 	testing.expect(t, status_corner_set_program(&cfg, "tmux", .Bottom_Right))
@@ -56,7 +58,8 @@ test_status_corner_lookup_set_and_reset :: proc(t: ^testing.T) {
 
 @(test)
 test_status_corner_rejects_names_it_cannot_keep :: proc(t: ^testing.T) {
-	cfg := config_default()
+	cfg: App_Config
+	config_init_default(&cfg)
 	testing.expect(t, !status_corner_set_program(nil, "tmux", .Top_Left))
 	testing.expect(t, !status_corner_set_program(&cfg, "", .Top_Left))
 	testing.expect(t, !status_corner_set_program(&cfg, "\xff", .Top_Left), "not UTF-8")
@@ -75,7 +78,8 @@ test_status_corner_rejects_names_it_cannot_keep :: proc(t: ^testing.T) {
 
 @(test)
 test_status_corner_anchor_is_always_visible :: proc(t: ^testing.T) {
-	cfg := config_default()
+	cfg: App_Config
+	config_init_default(&cfg)
 	cfg.status_corner_default = .Bottom_Left
 	testing.expect_value(t, status_corner_anchor(&cfg, .Top_Left), gui_widgets.Corner.Top_Left)
 	testing.expect_value(t, status_corner_anchor(&cfg, .Hidden), gui_widgets.Corner.Bottom_Left)
@@ -91,18 +95,18 @@ test_status_corner_anchor_is_always_visible :: proc(t: ^testing.T) {
 test_status_corner_reads_the_config :: proc(t: ^testing.T) {
 	cfg := _parse(t, `{ font: { size: 15 }, status_corner: { default: "top-left", programs: { tmux: "bottom-right", "nvim": "bottom-left", htop: "hidden" } } }`)
 	testing.expect_value(t, cfg.status_corner_default, Status_Corner.Top_Left)
-	testing.expect_value(t, status_corner_for_program(&cfg, "tmux"), Status_Corner.Bottom_Right)
-	testing.expect_value(t, status_corner_for_program(&cfg, "nvim"), Status_Corner.Bottom_Left)
-	testing.expect_value(t, status_corner_for_program(&cfg, "htop"), Status_Corner.Hidden)
-	testing.expect_value(t, status_corner_for_program(&cfg, "zsh"), Status_Corner.Top_Left)
+	testing.expect_value(t, status_corner_for_program(cfg, "tmux"), Status_Corner.Bottom_Right)
+	testing.expect_value(t, status_corner_for_program(cfg, "nvim"), Status_Corner.Bottom_Left)
+	testing.expect_value(t, status_corner_for_program(cfg, "htop"), Status_Corner.Hidden)
+	testing.expect_value(t, status_corner_for_program(cfg, "zsh"), Status_Corner.Top_Left)
 	testing.expect(t, cfg.status_corner.programs == nil, "nothing points to the parser's memory")
 
 	// A corner that does not exist costs only itself.
 	cfg = _parse(t, `{ font: { size: 15 }, status_corner: { default: "middle", programs: { tmux: "bottom", nvim: "top-left" } } }`)
 	testing.expect_value(t, cfg.font.size, f32(15))
 	testing.expect_value(t, cfg.status_corner_default, Status_Corner.Top_Right)
-	testing.expect_value(t, status_corner_for_program(&cfg, "tmux"), Status_Corner.Top_Right)
-	testing.expect_value(t, status_corner_for_program(&cfg, "nvim"), Status_Corner.Top_Left)
+	testing.expect_value(t, status_corner_for_program(cfg, "tmux"), Status_Corner.Top_Right)
+	testing.expect_value(t, status_corner_for_program(cfg, "nvim"), Status_Corner.Top_Left)
 
 	cfg = _parse(t, `{}`)
 	testing.expect_value(t, cfg.status_corner_default, Status_Corner.Top_Right)
@@ -111,7 +115,8 @@ test_status_corner_reads_the_config :: proc(t: ^testing.T) {
 
 @(test)
 test_status_corner_config_edit_round_trips :: proc(t: ^testing.T) {
-	want := config_default()
+	want: App_Config
+	config_init_default(&want)
 	want.status_corner_default = .Bottom_Left
 	NAMES :: [?]string{"tmux", `we"ird\name`, "café", "a b"}
 	for name in NAMES do testing.expect(t, status_corner_set_program(&want, name, .Hidden))
@@ -161,8 +166,8 @@ test_status_corner_save_keeps_the_rest_of_the_file :: proc(t: ^testing.T) {
 	testing.expect(t, strings.has_suffix(saved, original[block_end:]), "and what is after it")
 	cfg := _parse(t, saved)
 	testing.expect_value(t, cfg.status_corner_default, Status_Corner.Top_Left)
-	testing.expect_value(t, status_corner_for_program(&cfg, "tmux"), Status_Corner.Bottom_Right)
-	testing.expect_value(t, status_corner_for_program(&cfg, "htop"), Status_Corner.Hidden)
+	testing.expect_value(t, status_corner_for_program(cfg, "tmux"), Status_Corner.Bottom_Right)
+	testing.expect_value(t, status_corner_for_program(cfg, "htop"), Status_Corner.Hidden)
 
 	testing.expect_value(t, status_corner_save(path, "tmux", nil), "")
 	testing.expect_value(t, status_corner_save(path, "htop", nil), "")
@@ -182,7 +187,7 @@ test_status_corner_save_writes_through_a_link :: proc(t: ^testing.T) {
 	_, err := os.read_link(link, context.temp_allocator)
 	testing.expect(t, err == nil, "it is still a link")
 	cfg := _parse(t, _read(t, path))
-	testing.expect_value(t, status_corner_for_program(&cfg, "tmux"), Status_Corner.Top_Left)
+	testing.expect_value(t, status_corner_for_program(cfg, "tmux"), Status_Corner.Top_Left)
 }
 
 @(test)

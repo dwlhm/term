@@ -274,7 +274,8 @@ test_user_icon_config_and_four_tier_priority :: proc(t: ^testing.T) {
 
 	// JSON5 config round-trip into program_icons_cfg.
 	cfg_src := fmt.tprintf(`{{ program_icons: {{ "nvim": "%s" }} }}`, tmp_path)
-	parsed, pok := config_parse_json5(transmute([]u8)cfg_src)
+	parsed: App_Config
+	pok := config_parse_json5(&parsed, transmute([]u8)cfg_src)
 	testing.expect(t, pok, "parse json5")
 	testing.expect(t, parsed.program_icons == nil, "temp map cleared")
 	got_path, got_ok := user_icon_path_for(&parsed.program_icons_cfg, "nvim")

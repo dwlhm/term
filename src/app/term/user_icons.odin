@@ -168,8 +168,8 @@ user_icon_save :: proc(path, program: string, icon_path: Maybe(string)) -> (fail
 
 	source, read_err := os.read_entire_file(target, context.temp_allocator)
 	if read_err != nil do return fmt.tprintf("cannot read %q (%v)", path, read_err)
-	cfg, parsed := config_parse_json5(source)
-	if !parsed do return fmt.tprintf("%q is not valid JSON5", path)
+	cfg := new(App_Config, context.temp_allocator)
+	if !config_parse_json5(cfg, source) do return fmt.tprintf("%q is not valid JSON5", path)
 
 	if chosen, has := icon_path.?; has {
 		if !user_icon_set(&cfg.program_icons_cfg, program, chosen) {

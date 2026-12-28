@@ -27,39 +27,40 @@ test_config_edit_preserves_comments_and_inserts_nested_keys :: proc(t: ^testing.
 	testing.expect(t, strings.contains(edited, "// User header comment"))
 	testing.expect(t, strings.contains(edited, "// Font comment"))
 	testing.expect(t, strings.contains(edited, "16.00, // keep this comment"))
-	cfg, parsed := config_parse_json5(transmute([]byte)edited)
+	cfg := new(App_Config, context.temp_allocator)
+	parsed := config_parse_json5(cfg, transmute([]byte)edited)
 	testing.expect(t, parsed)
 	testing.expect_value(t, cfg.font.size, f32(16))
 
 	// Insert a missing nested key inside an existing object.
 	edited2, ok2 := config_edit_key_path(edited, []string{"font", "family"}, "\"JetBrains Mono\"")
 	testing.expect(t, ok2)
-	cfg2, parsed2 := config_parse_json5(transmute([]byte)edited2)
+	parsed2 := config_parse_json5(cfg, transmute([]byte)edited2)
 	testing.expect(t, parsed2)
-	testing.expect_value(t, cfg2.font.family, "JetBrains Mono")
-	testing.expect_value(t, cfg2.font.size, f32(16))
+	testing.expect_value(t, cfg.font.family, "JetBrains Mono")
+	testing.expect_value(t, cfg.font.size, f32(16))
 
 	// Insert a missing parent object cleanly.
 	edited3, ok3 := config_edit_key_path(edited2, []string{"drop", "animation"}, "true")
 	testing.expect(t, ok3)
-	cfg3, parsed3 := config_parse_json5(transmute([]byte)edited3)
+	parsed3 := config_parse_json5(cfg, transmute([]byte)edited3)
 	testing.expect(t, parsed3)
-	testing.expect(t, cfg3.drop.animation)
+	testing.expect(t, cfg.drop.animation)
 	testing.expect(t, strings.contains(edited3, "// User header comment"))
 
 	// Edit a top-level key.
 	edited4, ok4 := config_edit_key_path(edited3, []string{"scroll_speed"}, "2.50")
 	testing.expect(t, ok4)
-	cfg4, parsed4 := config_parse_json5(transmute([]byte)edited4)
+	parsed4 := config_parse_json5(cfg, transmute([]byte)edited4)
 	testing.expect(t, parsed4)
-	testing.expect_value(t, cfg4.scroll_speed, f32(2.5))
+	testing.expect_value(t, cfg.scroll_speed, f32(2.5))
 
 	// Empty file.
 	edited5, ok5 := config_edit_key_path("", []string{"kitty_super_keys"}, "true")
 	testing.expect(t, ok5)
-	cfg5, parsed5 := config_parse_json5(transmute([]byte)edited5)
+	parsed5 := config_parse_json5(cfg, transmute([]byte)edited5)
 	testing.expect(t, parsed5)
-	testing.expect(t, cfg5.kitty_super_keys)
+	testing.expect(t, cfg.kitty_super_keys)
 }
 
 @(test)
@@ -91,9 +92,8 @@ test_settings_apply_and_reload_toast :: proc(t: ^testing.T) {
 	tabs_feat.tabs_manager_init(&app.tabs_mgr)
 	defer tabs_feat.tabs_manager_destroy(&app.tabs_mgr)
 	_, _ = tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, "zsh", 1)
-	cfg, err, _ := config_load()
+	err, _ := config_load(&app.config)
 	testing.expect_value(t, err, Config_Load_Error.None)
-	app.config = cfg
 
 	// Change font size via Settings result -> persists and preserves comment.
 	settings_apply_result(app, {row_id = u64(Settings_Row_Id.Font_Size), step_delta = 2}, persist = true)
@@ -101,7 +101,8 @@ test_settings_apply_and_reload_toast :: proc(t: ^testing.T) {
 	raw, rerr := os.read_entire_file(path, context.temp_allocator)
 	testing.expect_value(t, rerr, nil)
 	testing.expect(t, strings.contains(string(raw), "// keep me"))
-	reloaded, r_err, _ := config_load()
+	reloaded := new(App_Config, context.temp_allocator)
+	r_err, _ := config_load(reloaded)
 	testing.expect_value(t, r_err, Config_Load_Error.None)
 	testing.expect_value(t, reloaded.font.size, f32(15))
 
@@ -166,9 +167,8 @@ test_settings_program_icons_persist_preview_and_reset :: proc(t: ^testing.T) {
 	defer free(app)
 	testing.expect(t, program_icon_store_init(&app.gui.icons, contract.Gpu_Device(rawptr(uintptr(1))), contract.Gpu_Queue(rawptr(uintptr(2)))))
 	defer program_icon_store_destroy(&app.gui.icons)
-	cfg, err, _ := config_load()
+	err, _ := config_load(&app.config)
 	testing.expect_value(t, err, Config_Load_Error.None)
-	app.config = cfg
 
 	// Before override: preview resolves to Tier 3 built-in icon.
 	builtin_ref := program_icon_preview_for_name(&app.gui.icons, "nvim")
@@ -188,7 +188,8 @@ test_settings_program_icons_persist_preview_and_reset :: proc(t: ^testing.T) {
 	raw, rerr := os.read_entire_file(cfg_path, context.temp_allocator)
 	testing.expect_value(t, rerr, nil)
 	testing.expect(t, strings.contains(string(raw), "// keep icon comment"))
-	reloaded, r_err, _ := config_load()
+	reloaded := new(App_Config, context.temp_allocator)
+	r_err, _ := config_load(reloaded)
 	testing.expect_value(t, r_err, Config_Load_Error.None)
 	got_p, got_ok := user_icon_path_for(&reloaded.program_icons_cfg, "nvim")
 	testing.expect(t, got_ok && got_p == png_path, "persisted path reloads cleanly")
@@ -224,9 +225,9 @@ test_settings_program_icons_persist_preview_and_reset :: proc(t: ^testing.T) {
 	settings_apply_result(app, {row_id = u64(Settings_Row_Id.Icon_User_Base), reset_clicked = true}, persist = true)
 	testing.expect_value(t, app.config.program_icons_cfg.count, 0)
 	testing.expect_value(t, program_icon_preview_for_name(&app.gui.icons, "nvim"), builtin_ref)
-	reloaded2, r_err2, _ := config_load()
+	r_err2, _ := config_load(reloaded)
 	testing.expect_value(t, r_err2, Config_Load_Error.None)
-	testing.expect_value(t, reloaded2.program_icons_cfg.count, 0)
+	testing.expect_value(t, reloaded.program_icons_cfg.count, 0)
 }
 
 @(test)
@@ -280,7 +281,7 @@ test_settings_theme_mode_cycle_reset_and_persist :: proc(t: ^testing.T) {
 
 	app := new(Term_App)
 	defer free(app)
-	app.config = config_default()
+	config_init_default(&app.config)
 
 	// Cycle System -> Dark -> Light -> System
 	settings_apply_result(app, {row_id = u64(Settings_Row_Id.Theme_Mode), choice_cycled = true}, persist = true)
@@ -295,14 +296,15 @@ test_settings_theme_mode_cycle_reset_and_persist :: proc(t: ^testing.T) {
 	raw, rerr := os.read_entire_file(tmp_path, context.temp_allocator)
 	testing.expect_value(t, rerr, nil)
 	testing.expect(t, strings.contains(string(raw), "// keep theme comment"), "comments preserved")
-	reloaded, r_err, _ := config_load()
+	reloaded := new(App_Config, context.temp_allocator)
+	r_err, _ := config_load(reloaded)
 	testing.expect_value(t, r_err, Config_Load_Error.None)
-	testing.expect_value(t, config_resolve_theme_mode(&reloaded), ui.Theme_Mode.Light)
+	testing.expect_value(t, config_resolve_theme_mode(reloaded), ui.Theme_Mode.Light)
 
 	// Reset restores system.
 	settings_apply_result(app, {row_id = u64(Settings_Row_Id.Theme_Mode), reset_clicked = true}, persist = true)
 	testing.expect_value(t, app.config.theme.mode, "system")
-	reloaded2, r_err2, _ := config_load()
+	r_err2, _ := config_load(reloaded)
 	testing.expect_value(t, r_err2, Config_Load_Error.None)
-	testing.expect_value(t, config_resolve_theme_mode(&reloaded2), ui.Theme_Mode.System)
+	testing.expect_value(t, config_resolve_theme_mode(reloaded), ui.Theme_Mode.System)
 }

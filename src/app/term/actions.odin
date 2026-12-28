@@ -106,7 +106,8 @@ app_split_pane_auto :: proc(app: ^Term_App, pane_id: u32) -> bool {
 // the error is logged and surfaced as a non-blocking toast (9t), and the last
 // valid config stays active.
 app_reload_config :: proc(app: ^Term_App) -> bool {
-	new_cfg, cfg_err, cfg_msg := config_load()
+	new_cfg := new(App_Config, context.temp_allocator)
+	cfg_err, cfg_msg := config_load(new_cfg)
 	if cfg_err != .None {
 		fmt.eprintfln("term: config error: %s", cfg_msg)
 		toast_msg := cfg_msg
@@ -119,7 +120,7 @@ app_reload_config :: proc(app: ^Term_App) -> bool {
 		}
 		return false
 	}
-	app.config = new_cfg
+	app.config = new_cfg^
 	app_apply_config(app)
 	if program_icon_sync_user_config(&app.gui.icons, &app.config.program_icons_cfg, force = true) {
 		app_mark_chrome_dirty(app)

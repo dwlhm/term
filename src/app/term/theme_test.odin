@@ -71,7 +71,8 @@ test_theme_default_colours_are_the_theme :: proc(t: ^testing.T) {
 @test
 test_theme_config_defaults_leave_the_palette :: proc(t: ^testing.T) {
 	defer _theme_reset()
-	cfg := config_default()
+	cfg: App_Config
+	config_init_default(&cfg)
 	cfg.theme.foreground = "#112233"
 	cfg.theme.background = "#445566"
 	cfg.theme.cursor = "#778899"
@@ -96,7 +97,8 @@ test_theme_config_defaults_leave_the_palette :: proc(t: ^testing.T) {
 test_theme_config_palette_recolors_rendered_cells :: proc(t: ^testing.T) {
 	defer _theme_reset()
 
-	cfg := config_default()
+	cfg: App_Config
+	config_init_default(&cfg)
 	cfg.theme.palette[1] = "#00ff00"
 	cfg.theme.palette[4] = "#ff0000"
 
@@ -339,7 +341,8 @@ test_theme_wcag_contrast_dark_and_light :: proc(t: ^testing.T) {
 
 @test
 test_theme_mode_config_and_resolution :: proc(t: ^testing.T) {
-	cfg := config_default()
+	cfg: App_Config
+	config_init_default(&cfg)
 	testing.expect_value(t, config_resolve_theme_mode(nil), ui.Theme_Mode.System)
 	testing.expect_value(t, config_resolve_theme_mode(&cfg), ui.Theme_Mode.System)
 
@@ -358,7 +361,8 @@ test_theme_mode_config_and_resolution :: proc(t: ^testing.T) {
 	cfg.theme.mode = "invalid-mode"
 	testing.expect_value(t, config_resolve_theme_mode(&cfg), ui.Theme_Mode.System)
 
-	parsed, ok := config_parse_json5(transmute([]u8)string(`{ theme: { mode: "light", cursor: "#112233" } }`))
+	parsed: App_Config
+	ok := config_parse_json5(&parsed, transmute([]u8)string(`{ theme: { mode: "light", cursor: "#112233" } }`))
 	testing.expect(t, ok, "json5 theme.mode parses")
 	testing.expect_value(t, config_resolve_theme_mode(&parsed), ui.Theme_Mode.Light)
 	latte, changed := config_resolve_terminal_theme(&parsed, .Light)

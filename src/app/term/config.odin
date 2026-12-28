@@ -87,34 +87,32 @@ App_Config :: struct {
 	program_icons_cfg:      User_Icon_Config       `json:"-"`,
 }
 
-config_default :: proc() -> App_Config {
+// config_init_default resets cfg to built-in defaults in place.
+// App_Config is ~43 KiB (inline fixed arrays for status corners and user icons),
+// so producers populate it through a pointer instead of returning it by value
+// (returning a large struct into a field in a multi-return assignment causes
+// LLVM to unpack the entire aggregate byte-by-byte into >125k IR lines).
+config_init_default :: proc(cfg: ^App_Config) {
+	if cfg == nil do return
 	default_blur := true when ODIN_OS == .Darwin else false
-	return App_Config{
-		window_width   = DEFAULT_WINDOW_WIDTH,
-		window_height  = DEFAULT_WINDOW_HEIGHT,
-		font_size      = 0,
-		pad_x          = -1.0,
-		pad_y          = -1.0,
-		padding        = {x = -1.0, y = -1.0},
-		blur           = default_blur,
-		window_opacity = -1.0,
-		pane_opacity   = -1.0,
-		pane           = {
-			opacity = -1.0,
-		},
-		scroll_multiplier = 1.0,
-		scroll_speed      = 1.0,
-		window         = {
-			blur    = default_blur,
-			opacity = -1.0,
-		},
-		drop_animation    = false,
-		drop              = {
-			animation = false,
-		},
-		shell_integration = true,
-		kitty_super_keys  = false,
-	}
+	cfg^ = {}
+	cfg.window_width = DEFAULT_WINDOW_WIDTH
+	cfg.window_height = DEFAULT_WINDOW_HEIGHT
+	cfg.font_size = 0
+	cfg.pad_x = -1.0
+	cfg.pad_y = -1.0
+	cfg.padding = {x = -1.0, y = -1.0}
+	cfg.blur = default_blur
+	cfg.window_opacity = -1.0
+	cfg.pane_opacity = -1.0
+	cfg.pane = {opacity = -1.0}
+	cfg.scroll_multiplier = 1.0
+	cfg.scroll_speed = 1.0
+	cfg.window = {blur = default_blur, opacity = -1.0}
+	cfg.drop_animation = false
+	cfg.drop = {animation = false}
+	cfg.shell_integration = true
+	cfg.kitty_super_keys = false
 }
 
 DEFAULT_PANE_PAD_X: f32 : 4.0
@@ -360,17 +358,22 @@ config_resolve_working_directory :: proc(cfg: ^App_Config, allocator := context.
 	return config_expand_path(cfg.working_directory, allocator)
 }
 
-// config_parse_json5 deserializes in-memory JSON5 payload into App_Config.
-// It has zero knowledge of files or filesystem paths.
-config_parse_json5 :: proc(data: []byte, allocator := context.temp_allocator) -> (cfg: App_Config, ok: bool) {
-	cfg = config_default()
-	if len(data) == 0 do return cfg, true
+// config_parse_json5 deserializes in-memory JSON5 payload into cfg in place.
+// On failure, cfg is reset to built-in defaults. It has zero knowledge of files
+// or filesystem paths.
+config_parse_json5 :: proc(cfg: ^App_Config, data: []byte, allocator := context.temp_allocator) -> bool {
+	if cfg == nil do return false
+	config_init_default(cfg)
+	if len(data) == 0 do return true
 
-	err := json.unmarshal(data, &cfg, spec = .JSON5, allocator = allocator)
-	if err != nil do return config_default(), false
-	status_corner_config_take(&cfg)
-	user_icon_config_take(&cfg)
-	return cfg, true
+	err := json.unmarshal(data, cfg, spec = .JSON5, allocator = allocator)
+	if err != nil {
+		config_init_default(cfg)
+		return false
+	}
+	status_corner_config_take(cfg)
+	user_icon_config_take(cfg)
+	return true
 }
 
 @(private = "file")
@@ -428,36 +431,38 @@ Config_Load_Error :: enum u8 {
 	Parse_Failed,
 }
 
-// config_load reads and decodes the user configuration file via config_parse_json5.
+// config_load reads and decodes the user configuration file into cfg via config_parse_json5.
 // If absent, it generates ~/.config/term/config.json5 from the default template.
-// On failure, returns config_default() alongside a non-.None error and a
+// On failure, resets cfg to built-in defaults alongside a non-.None error and a
 // human-readable diagnostic message (allocated with context.temp_allocator) so
 // callers report the failure instead of silently falling back.
-config_load :: proc() -> (cfg: App_Config, err: Config_Load_Error, message: string) {
+config_load :: proc(cfg: ^App_Config) -> (err: Config_Load_Error, message: string) {
+	if cfg == nil do return .Create_Failed, "nil config target"
+	config_init_default(cfg)
+
 	path, found := config_resolve_path()
 	if !found {
 		if default_path, ok := config_ensure_default_file(); ok {
 			path = default_path
 			found = true
 		} else {
-			return config_default(), .Create_Failed, "could not create default config file; using built-in defaults"
+			return .Create_Failed, "could not create default config file; using built-in defaults"
 		}
 	}
 
 	data, read_err := os.read_entire_file(path, context.temp_allocator)
 	if read_err != nil {
-		return config_default(), .Read_Failed, fmt.tprintf("could not read config %q (%v); using built-in defaults", path, read_err)
+		return .Read_Failed, fmt.tprintf("could not read config %q (%v); using built-in defaults", path, read_err)
 	}
 
-	parsed, ok := config_parse_json5(data)
-	if !ok {
+	if !config_parse_json5(cfg, data) {
 		if line := config_parse_error_line(data); line > 0 {
-			return config_default(), .Parse_Failed, fmt.tprintf("config.json5 error on line %d (%q)", line, path)
+			return .Parse_Failed, fmt.tprintf("config.json5 error on line %d (%q)", line, path)
 		}
-		return config_default(), .Parse_Failed, fmt.tprintf("invalid JSON5 in config %q; using built-in defaults", path)
+		return .Parse_Failed, fmt.tprintf("invalid JSON5 in config %q; using built-in defaults", path)
 	}
 
-	return parsed, .None, ""
+	return .None, ""
 }
 
 // config_report_load_error logs a config_load failure to stderr and surfaces a

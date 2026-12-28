@@ -257,19 +257,19 @@ status_corner_save :: proc(path, program: string, corner: Maybe(Status_Corner)) 
 
 	source, read_err := os.read_entire_file(target, context.temp_allocator)
 	if read_err != nil do return fmt.tprintf("cannot read %q (%v)", path, read_err)
-	cfg, parsed := config_parse_json5(source)
-	if !parsed do return fmt.tprintf("%q is not valid JSON5", path)
+	cfg := new(App_Config, context.temp_allocator)
+	if !config_parse_json5(cfg, source) do return fmt.tprintf("%q is not valid JSON5", path)
 
 	chosen, set := corner.?
 	switch {
 	case program == "":
 		cfg.status_corner_default = chosen // nil: back to the built-in default
 	case set:
-		if !status_corner_set_program(&cfg, program, chosen) do return fmt.tprintf("cannot keep a corner for %q", program)
+		if !status_corner_set_program(cfg, program, chosen) do return fmt.tprintf("cannot keep a corner for %q", program)
 	case:
-		_ = status_corner_reset_program(&cfg, program)
+		_ = status_corner_reset_program(cfg, program)
 	}
-	edited, ok := status_corner_config_edit(string(source), &cfg)
+	edited, ok := status_corner_config_edit(string(source), cfg)
 	if !ok do return fmt.tprintf("cannot edit %q", path)
 
 	// Never leave half a config behind: write a new file, then put it in place.
