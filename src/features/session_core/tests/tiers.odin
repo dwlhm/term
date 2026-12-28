@@ -14,6 +14,7 @@ import "core:time"
 import holder "../../holder"
 import core ".."
 import rt "../../session_runtime"
+import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
 
 Tiers :: struct {
@@ -77,14 +78,45 @@ tiers_stop :: proc(t: ^Tiers) -> bool {
 		for id in cli_list_ids(ids[:]) do cli_kill(id)
 	}
 	ok := _wait_flag(&t.core_done, 5000) && _wait_flag(&t.holder_done, 5000)
-	if !ok do core.core_request_stop()
-	_join(&t.core_th)
+	if !ok {
+		// Force full shutdown (never Handover: a holder with TERM_HOLDER_NO_CORE=1
+		// and a live session has no idle deadline and would block _join forever).
+		if t.core_th != nil && !sync.atomic_load(&t.core_done) {
+			core.core_request_shutdown()
+		}
+		_join(&t.core_th)
+		if t.holder_th != nil && !_wait_flag(&t.holder_done, 2000) {
+			_holder_force_shutdown(t)
+		}
+	} else {
+		_join(&t.core_th)
+	}
 	_join(&t.holder_th)
 	cbuf: [64]u8
 	copy(cbuf[:63], t.dir)
 	gone := posix.access(cstring(raw_data(cbuf[:]))) != .OK
 	free(t)
 	return ok && gone
+}
+
+// _holder_force_shutdown dials t.hsock directly and sends GOODBYE(.Shutdown)
+// so a holder left alive after a timed-out or crashed core always exits.
+@(private = "file")
+_holder_force_shutdown :: proc(t: ^Tiers) {
+	at := ipc.Endpoint{t.dir, t.hsock[len(t.dir) + 1:]}
+	set: ipc.Poll_Set
+	if ipc.poll_set_init(&set, 4).kind != .None do return
+	defer ipc.poll_set_destroy(&set)
+	link: ipc.Link
+	if ipc.link_dial(&link, at, proto.holder(), u8(proto.Stream_Role.Core), &set, {backlog = 1 << 20}).kind != .None do return
+	defer ipc.link_close(&link)
+	b := [1]u8{u8(proto.Goodbye.Shutdown)}
+	ipc.link_send(&link, proto.MSG_GOODBYE, 0, b[:])
+	deadline := time.tick_now()._nsec + 3_000_000_000
+	for time.tick_now()._nsec < deadline && !sync.atomic_load(&t.holder_done) {
+		ipc.poll_set_wait(&set, min(deadline, time.tick_now()._nsec + 50_000_000))
+		for _ in ipc.link_next(&link) {}
+	}
 }
 
 @(private = "file")
@@ -106,7 +138,7 @@ _wait_flag :: proc(flag: ^bool, ms: int) -> bool {
 
 @(private = "file")
 _wait_socket :: proc(at: ipc.Endpoint) {
-	for _ in 0..<400 {
+	for _ in 0..<1000 {
 		if ipc.endpoint_alive(at) do return
 		time.sleep(5 * time.Millisecond)
 	}

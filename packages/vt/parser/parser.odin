@@ -396,6 +396,11 @@ _parser_dispatch_osc :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracke
 	s := string(p.osc_buf[:])
 	clear(&p.osc_buf)
 	p.osc_overflow = false
+	_parser_dispatch_osc_slice(p, g, d, s, terminator)
+}
+
+@(private = "file")
+_parser_dispatch_osc_slice :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker, s: string, terminator: Osc_Terminator) {
 	semi_idx := strings.index_byte(s, ';')
 
 	osc_id := 0
@@ -833,6 +838,48 @@ parser_parse_bytes :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker,
 				_parser_print_ascii(p, cur_g, cur_d, data[start:i])
 				continue
 			}
+		} else if p.state == .Osc_String {
+			// Scan contiguous OSC payload bytes up to a terminator (BEL, ESC) or abort (CAN, SUB).
+			start := i
+			for i < len(data) {
+				b := data[i]
+				if b == 0x07 || b == 0x1B || b == 0x18 || b == 0x1A do break
+				i += 1
+			}
+			chunk := data[start:i]
+			// Zero-copy fast path: whole OSC fits in this buffer and ends here.
+			if len(p.osc_buf) == 0 && !p.osc_overflow && i < len(data) {
+				if data[i] == 0x07 {
+					i += 1
+					p.state = .Ground
+					if len(chunk) > 0 && len(chunk) <= MAX_OSC_BUFFER {
+						_parser_dispatch_osc_slice(p, cur_g, cur_d, string(chunk), .BEL)
+					}
+					if stop != nil && stop^ do return i
+					cur_g = p.active_grid
+					cur_d = p.active_damage
+					continue
+				}
+				if data[i] == 0x1B && i + 1 < len(data) && data[i + 1] == '\\' {
+					i += 2
+					p.state = .Ground
+					if len(chunk) > 0 && len(chunk) <= MAX_OSC_BUFFER {
+						_parser_dispatch_osc_slice(p, cur_g, cur_d, string(chunk), .ST)
+					}
+					if stop != nil && stop^ do return i
+					cur_g = p.active_grid
+					cur_d = p.active_damage
+					continue
+				}
+			}
+			if len(chunk) > 0 && !p.osc_overflow {
+				if len(p.osc_buf) + len(chunk) <= MAX_OSC_BUFFER {
+					append(&p.osc_buf, ..chunk)
+				} else {
+					p.osc_overflow = true
+				}
+			}
+			if i >= len(data) do break
 		}
 
 		parser_parse_byte(p, cur_g, cur_d, data[i])

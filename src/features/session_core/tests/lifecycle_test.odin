@@ -13,9 +13,12 @@ import proto "../../../../packages/session_wire"
 // bound is what a loaded machine may need for the create round trip (spawn,
 // attach, first paint), never a promise about speed.
 view_attached :: proc(v: ^View, sess: ^session.Terminal_Session, ms := 10_000) -> u32 {
+	if v == nil || sess == nil do return 0
 	deadline := time.tick_now()._nsec + i64(ms) * 1_000_000
 	for time.tick_now()._nsec < deadline {
-		if id := view_id(v, sess); id != 0 && client.client_link_of(&v.c, sess).state == .Attached do return id
+		if id := view_id(v, sess); id != 0 {
+			if link := client.client_link_of(&v.c, sess); link != nil && link.state == .Attached do return id
+		}
 		view_pump(v, 5)
 	}
 	return 0

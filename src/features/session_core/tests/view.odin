@@ -38,12 +38,14 @@ view_open :: proc() -> ^View {
 }
 
 view_close :: proc(v: ^View) {
+	if v == nil do return
 	client.client_disconnect(&v.c)
 	delete(v.log)
 	free(v)
 }
 
 view_spawn :: proc(v: ^View, argv: []string, cols: u16 = 80, rows: u16 = 24) -> ^session.Terminal_Session {
+	if v == nil do return nil
 	spec: proto.Spawn_Msg
 	for a, i in argv do spec.argv[i] = a
 	spec.argc = len(argv)
@@ -57,6 +59,7 @@ view_sh :: proc(v: ^View, script: string, cols: u16 = 80, rows: u16 = 24) -> ^se
 
 // view_pump handles events and drains sessions for up to ms.
 view_pump :: proc(v: ^View, ms: int) {
+	if v == nil do return
 	deadline := time.tick_now()._nsec + i64(ms) * 1_000_000
 	for {
 		_pump_once(v)
@@ -84,6 +87,7 @@ _pump_once :: proc(v: ^View) {
 }
 
 view_find :: proc(v: ^View, kind: client.Client_Event_Kind, id: u32 = 0, from := 0) -> int {
+	if v == nil do return -1
 	for i in from..<len(v.log) {
 		e := v.log[i]
 		if e.kind == kind && (id == 0 || e.id == id) do return i
@@ -92,6 +96,7 @@ view_find :: proc(v: ^View, kind: client.Client_Event_Kind, id: u32 = 0, from :=
 }
 
 view_wait :: proc(v: ^View, kind: client.Client_Event_Kind, id: u32 = 0, ms := 3000, from := 0) -> int {
+	if v == nil do return -1
 	deadline := time.tick_now()._nsec + i64(ms) * 1_000_000
 	for {
 		if i := view_find(v, kind, id, from); i >= 0 do return i
@@ -102,6 +107,7 @@ view_wait :: proc(v: ^View, kind: client.Client_Event_Kind, id: u32 = 0, ms := 3
 
 // view_wait_row waits for a Row event of id matching state (and attached when given).
 view_wait_row :: proc(v: ^View, id: u32, state: proto.Session_State, attached: Maybe(bool) = nil, ms := 3000) -> int {
+	if v == nil do return -1
 	deadline := time.tick_now()._nsec + i64(ms) * 1_000_000
 	for {
 		for e, i in v.log {
@@ -115,6 +121,7 @@ view_wait_row :: proc(v: ^View, id: u32, state: proto.Session_State, attached: M
 }
 
 view_wait_screen :: proc(v: ^View, sess: ^session.Terminal_Session, want: string, ms := 3000) -> bool {
+	if v == nil || sess == nil do return false
 	deadline := time.tick_now()._nsec + i64(ms) * 1_000_000
 	for {
 		if contains(screen_text(sess), want) do return true
@@ -124,6 +131,7 @@ view_wait_screen :: proc(v: ^View, sess: ^session.Terminal_Session, want: string
 }
 
 view_id :: proc(v: ^View, sess: ^session.Terminal_Session) -> u32 {
+	if v == nil || sess == nil do return 0
 	return client.client_session_id(&v.c, sess)
 }
 

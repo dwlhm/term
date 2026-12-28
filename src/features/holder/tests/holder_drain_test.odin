@@ -10,16 +10,20 @@ import codec "../../../../packages/ipc/codec"
 
 // A burst far larger than one drain arrives complete and in order, every
 // frame within the drain budget, before EXITED.
+// Disables OPOST (-opost) so the macOS XNU ttyoutput() ONLCR kernel bug
+// (bsd/kern/tty.c: when t_outq has 1 byte left on '\n', putc('\r') succeeds
+// and putc('\n') fails without unputting '\r', so ttwrite retries and emits
+// "\r\r\n") does not inject spurious '\r' bytes under backpressure.
 @(test)
 test_drained_burst_is_complete :: proc(t: ^testing.T) {
 	LINES :: 200_000
 	f := fixture_start()
 	c := client_connect(f.path)
-	client_spawn(c, 1, {"/usr/bin/seq", "1", fmt.tprint(LINES)})
+	client_spawn(c, 1, {"/bin/sh", "-c", fmt.tprintf("stty -opost && exec /usr/bin/seq 1 %d", LINES)})
 	i := client_wait_kind(c, proto.MSG_EXITED, 1, 10_000)
 	testing.expect(t, i >= 0, "EXITED")
 	want := strings.builder_make(context.temp_allocator)
-	for n in 1..=LINES do fmt.sbprintf(&want, "%d\r\n", n)
+	for n in 1..=LINES do fmt.sbprintf(&want, "%d\n", n)
 	if i >= 0 {
 		got := client_output(c, 1, i)
 		want_str := strings.to_string(want)
