@@ -52,9 +52,19 @@ app_duplicate_tab :: proc(app: ^Term_App, tab_idx: int) -> bool {
 @(private = "file")
 _app_tab_move_to_new_window :: proc(app: ^Term_App, tab_idx: int) {
 	if app == nil || tab_idx < 0 || tab_idx >= len(app.tabs_mgr.entries) || app_tab_hand_off_blocked(app, tab_idx) do return
-	sess_id, peer := app_hand_off_tab_session(app, tab_idx)
-	rt.spawn_self(app_attach_window_args(sess_id, peer), "")
-	if len(app.tabs_mgr.entries) > 1 do app_request_close_tabs(app, tab_idx)
+	p := mux_feat.multiplexer_get_pane(&app.mux, app_tab_tiled_pane(app, &app.tabs_mgr.entries[tab_idx]))
+	sess_id: u32
+	peer: string
+	if p != nil && p.session != nil {
+		from: string
+		sess_id, from = client_feat.client_set_session(&app.clients, p.session)
+		peer = strings.clone(from, context.temp_allocator)
+	}
+	if !rt.spawn_self(app_attach_window_args(sess_id, peer), "") do return
+	if len(app.tabs_mgr.entries) > 1 {
+		_, _ = app_hand_off_tab_session(app, tab_idx)
+		app_request_close_tabs(app, tab_idx)
+	}
 }
 
 // app_hand_off_tab_session: the id of the tab's active session and the peer

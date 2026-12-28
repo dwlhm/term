@@ -331,16 +331,18 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	term_rows := max(10, int((content_area[3] - 2.0 * app.layout.metrics.pane_pad_y) / app.layout.metrics.cell_h))
 	p_term: u32
 	ok: bool
+	attach_failed := false
 	if app.role == .Secondary && opts.attach_session_id > 0 {
 		p_term, ok = app_attach_session_pane(app, opts.attach_session_id, term_cols, term_rows, opts.attach_peer)
+		attach_failed = !ok
 	}
 	if !ok {
 		p_term, ok = app_spawn_terminal_pane(app, term_rows, term_cols)
 	}
 	if !ok do return false
 
-	init_title := app_pane_title(app, p_term, "Shell")
-	tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, init_title, p_term)
+	init_title := app_peer_title(app, p_term, app_pane_title(app, p_term, "Shell"))
+	init_tab_id, _ := tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, init_title, p_term)
 	mux_feat.multiplexer_focus_pane(&app.mux, p_term)
 
 	// Partition split tree with content_area immediately so frame 0 has exact geometry
@@ -360,6 +362,7 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	app.window_focused = true
 	app.window_visible = true
 	app.start_time = time.now()
+	if attach_failed do app_note_attach_fallback(app, init_tab_id, opts.attach_session_id, opts.attach_peer)
 	_ = signals_start(&app.signals, app)
 	_ = sdl3.AddEventWatch(app_event_watch, app)
 	return true

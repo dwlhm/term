@@ -11,6 +11,7 @@ import "../../../packages/gui"
 import gui_widgets "../../../packages/gui/widgets"
 import extension "../../../packages/vt/extension"
 import mux_feat "../../features/multiplexer"
+import client_feat "../../features/session_client"
 import tabs_feat "../../features/tabs"
 
 @(private = "file")
@@ -71,7 +72,7 @@ app_see_active_tab :: proc(app: ^Term_App) {
 		title := extension.terminal_notification_title(&pane.session.last_notification)
 		body := extension.terminal_notification_body(&pane.session.last_notification)
 		if len(title) > 0 || len(body) > 0 {
-			if len(title) == 0 do title = tabs_feat.tabs_manager_display_title(&app.tabs_mgr, idx)
+			if len(title) == 0 do title = tab_peer_display_title(&app.tabs_mgr, &app.mux, &app.clients, idx)
 			now := time.since(app.start_time)
 			tab_notice_set(&app.gui.notice, tab.id, title, body, now)
 			// In a split tab, also show the notification in the originating pane's status corner
@@ -145,12 +146,14 @@ attention_toast_props :: proc(
 	pill: gui.Layout_Rect,
 	opacity: f32,
 	context_buf: ^[ATTENTION_CONTEXT_BYTES]u8,
+	mux: ^mux_feat.Multiplexer = nil,
+	clients: ^client_feat.Client_Set = nil,
 ) -> gui_widgets.Toast_Props {
 	theme := term_toast_theme(term_palette())
 	props := gui_widgets.Toast_Props {
 		x            = pill.x + pill.w + TOAST_PILL_GAP,
 		y            = pill.y + (pill.h - theme.height) / 2,
-		title        = tabs_feat.tabs_manager_display_title(tabs, top.idx),
+		title        = tab_peer_display_title(tabs, mux, clients, top.idx),
 		status       = overview_status_text(top.status),
 		accent_color = overview_status_color(top.status),
 		rim_color    = _toast_rim_for(top.status),
@@ -179,6 +182,8 @@ attention_toast_anim_step :: proc(
 	pill_alpha: f32,
 	notice: ^Tab_Notice,
 	icon: gui.Image_Ref = {},
+	mux: ^mux_feat.Multiplexer = nil,
+	clients: ^client_feat.Client_Set = nil,
 ) -> (props: gui_widgets.Toast_Props, tab_id: u32, ok: bool) {
 	if a == nil do return {}, 0, false
 
@@ -202,7 +207,7 @@ attention_toast_anim_step :: proc(
 		a.icon = icon
 		a.status = top.status
 		a.more = top.more
-		title := tabs_feat.tabs_manager_display_title(tabs, top.idx)
+		title := tab_peer_display_title(tabs, mux, clients, top.idx)
 		a.title_len = copy(a.title_buf[:], title)
 		a.context_len = 0
 		if group := tabs_feat.tabs_manager_find_group(tabs, tabs.entries[top.idx].group_id); group != nil {

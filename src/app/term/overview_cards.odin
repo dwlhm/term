@@ -453,7 +453,7 @@ _tab_card :: proc(app: ^Term_App, tab_id: u32, place: ^Overview_Place, card: ^gu
 	tab := &tm.entries[idx]
 	facts := app_tab_facts(tab, &app.mux)
 
-	card.title = strings.clone(tabs_feat.tabs_manager_display_title(tm, idx), context.temp_allocator)
+	card.title = strings.clone(tab_peer_display_title(tm, &app.mux, &app.clients, idx), context.temp_allocator)
 	if p := mux_feat.multiplexer_get_pane(&app.mux, facts.first_pane_id); p != nil && p.session != nil {
 		card.icon = program_icon_ref(&app.gui.icons, p.session)
 		cwd_buf: [1024]u8
@@ -564,7 +564,7 @@ _place_name :: proc(app: ^Term_App, place: ^Overview_Place) -> string {
 		return strings.clone(tabs_feat.group_name(group), context.temp_allocator) if group != nil else "All Tabs"
 	case .Popups:
 		idx := tabs_feat.tabs_manager_tab_index(&app.tabs_mgr, place.tab_id)
-		return strings.clone(tabs_feat.tabs_manager_display_title(&app.tabs_mgr, idx), context.temp_allocator)
+		return strings.clone(tab_peer_display_title(&app.tabs_mgr, &app.mux, &app.clients, idx), context.temp_allocator)
 	}
 	return ""
 }

@@ -60,7 +60,9 @@ control_view_tabs :: proc(app: ^Term_App) -> []View_Tab_Json {
 				focused = pid == app.mux.focused_pane_id, zoomed = pid == app.mux.zoomed_pane_id, surfaces = surfaces[:],
 			})
 		}
-		tabs[i] = {id = tab.id, title = string(tab.title_buf[:tab.title_len]), active = i == act_idx, group = tab.group_id, sessions = sessions[:]}
+		raw_title := string(tab.title_buf[:tab.title_len])
+		view_title := peer_title_for(&app.mux, &app.clients, app_tab_tiled_pane(app, &tab), raw_title) if tab.custom_title else raw_title
+		tabs[i] = {id = tab.id, title = view_title, active = i == act_idx, group = tab.group_id, sessions = sessions[:]}
 	}
 	return tabs
 }
@@ -139,7 +141,7 @@ control_op_tab_new :: proc(app: ^Term_App, view_id, session_id: u32, group_ref: 
 		}
 		pane_id = new_p
 	}
-	title := app_pane_title(app, pane_id, "Shell")
+	title := app_peer_title(app, pane_id, app_pane_title(app, pane_id, "Shell"))
 	tab_id, new_tab_idx := tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, title, pane_id)
 	if target_group != nil do _ = tabs_feat.tabs_manager_assign_tab_group(&app.tabs_mgr, tab_id, target_group.id, true)
 	_ = app_sync_tabs_group(app)

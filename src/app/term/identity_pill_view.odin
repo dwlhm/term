@@ -4,6 +4,8 @@ package term
 // Part of Tier 3 Application Shell (src/app/term/*).
 
 import tabs_feat "../../features/tabs"
+import mux_feat "../../features/multiplexer"
+import client_feat "../../features/session_client"
 
 // top_bar_reveal: the fullscreen slide-in of the top bar. Windowed, it is always shown.
 top_bar_reveal :: proc(layout: ^Layout_State) -> (offset_y, alpha: f32, interactive: bool) {
@@ -15,7 +17,15 @@ top_bar_reveal :: proc(layout: ^Layout_State) -> (offset_y, alpha: f32, interact
 
 // identity_pill_view_props maps Term's layout and active tab onto logical-pixel pill props.
 // density is physical pixels per logical one (layout.metrics are physical pixels).
-identity_pill_view_props :: proc(layout: ^Layout_State, tabs: ^tabs_feat.Tabs_Manager, density: f32 = 1.0, hovered: Gui_Pill_Part = .None, window_focused := true) -> (props: Gui_Pill_Props, ok: bool) {
+identity_pill_view_props :: proc(
+	layout: ^Layout_State,
+	tabs: ^tabs_feat.Tabs_Manager,
+	density: f32 = 1.0,
+	hovered: Gui_Pill_Part = .None,
+	window_focused := true,
+	mux: ^mux_feat.Multiplexer = nil,
+	clients: ^client_feat.Client_Set = nil,
+) -> (props: Gui_Pill_Props, ok: bool) {
 	if layout == nil || tabs == nil || layout.top_bar_anim_t <= 0.001 do return {}, false
 	active_idx, entry := tabs_feat.tabs_manager_get_active(tabs)
 	if entry == nil do return {}, false
@@ -31,7 +41,7 @@ identity_pill_view_props :: proc(layout: ^Layout_State, tabs: ^tabs_feat.Tabs_Ma
 		is_fullscreen     = layout.is_fullscreen,
 		traffic_clearance = layout.metrics.traffic_clearance / s,
 		window_margin     = layout.metrics.window_margin / s,
-		title             = tabs_feat.tabs_manager_display_title(tabs, active_idx),
+		title             = tab_peer_display_title(tabs, mux, clients, active_idx),
 		hovered           = hovered,
 		dimmed            = !window_focused,
 	}

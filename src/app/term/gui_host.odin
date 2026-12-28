@@ -343,7 +343,7 @@ _gui_host_window_focused :: proc(h: ^Gui_Host_State) -> bool {
 // a frame even when no pointer event arrived. Zero allocations.
 @(private = "file")
 _gui_host_pill_sig :: proc(h: ^Gui_Host_State) -> u64 {
-	props, ok := identity_pill_view_props(h.layout, h.tabs, h.density, h.pill_hover, _gui_host_window_focused(h))
+	props, ok := identity_pill_view_props(h.layout, h.tabs, h.density, h.pill_hover, _gui_host_window_focused(h), h.mux, h.clients)
 	if !ok do return 0
 	mix :: proc(p, v: u64) -> u64 { return (p ~ v) * 0x100000001B3 }
 	p: u64 = 0xCBF29CE484222325
@@ -394,7 +394,7 @@ _gui_host_toast_sync :: proc(h: ^Gui_Host_State) {
 	p: u64 = 0xCBF29CE484222325
 	if top, ok := _gui_host_attention(h); ok {
 		context_buf: [ATTENTION_CONTEXT_BYTES]u8
-		props := attention_toast_props(h.tabs, top, {}, 1, &context_buf)
+		props := attention_toast_props(h.tabs, top, {}, 1, &context_buf, h.mux, h.clients)
 		icon := _gui_host_tab_icon(h, top.tab_id)
 		p = mix(p, u64(top.tab_id))
 		p = mix(p, u64(top.status))
@@ -483,7 +483,7 @@ _gui_host_toast_step :: proc(h: ^Gui_Host_State, pill: gui.Layout_Rect, pill_alp
 	icon: gui.Image_Ref
 	if has_toast do icon = _gui_host_tab_icon(h, top.tab_id)
 	else if notice != nil do icon = _gui_host_tab_icon(h, notice.tab_id)
-	props, _, shown = attention_toast_anim_step(&h.toast_anim, &h.ui, now, h.tabs, top, has_toast, pill, pill_alpha, notice, icon)
+	props, _, shown = attention_toast_anim_step(&h.toast_anim, &h.ui, now, h.tabs, top, has_toast, pill, pill_alpha, notice, icon, h.mux, h.clients)
 	return
 }
 
@@ -1017,7 +1017,7 @@ _gui_host_build :: proc(h: ^Gui_Host_State) {
 	_gui_host_build_pane_chrome(h)
 	_gui_host_build_zoom_pill(h)
 	if h.overview_shown do overview_build(&h.ui, h.overview)
-	if props, ok := identity_pill_view_props(h.layout, h.tabs, h.density, h.pill_hover, _gui_host_window_focused(h)); ok {
+	if props, ok := identity_pill_view_props(h.layout, h.tabs, h.density, h.pill_hover, _gui_host_window_focused(h), h.mux, h.clients); ok {
 		if h.overview_shown {
 			strip := gui.Style {
 				position = .Absolute,
