@@ -238,10 +238,6 @@ bench-throughput: term
 
 test: test-version test-conformance test-termbridge test-decimal test-layers test-app test-cli test-headless-elements test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth test-tabs test-multiplexer test-interaction test-splits test-gui test-keymap test-text test-composer test-render-damage test-render-snapshot test-gpu test-features test-e2e
 
-# term-contrib (programs and clients built only on Term's public surface,
-# https://github.com/dwlhm/term-contrib) runs its tests against this build, so
-# a wire change that breaks an outside client fails here.
-
 test-version:
 	python3 -I -m unittest discover -s scripts/tests -p 'test_resolve_version.py'
 

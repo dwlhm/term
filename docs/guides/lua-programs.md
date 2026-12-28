@@ -110,8 +110,6 @@ program at the latest.
 | `p:lease_events(sess)` | a stream of `{kind = human|takeover|exited|removed, bytes, interrupt, held, exit_code}`; `:next()` (nil once it ends), `:iter()`, `:close()` |
 | `p:screen_load(path)` | a screen from a snapshot saved as JSON |
 
-Ready-made programs for apps (agy, fzf, …) live in `term-contrib`.
-
 ### Screens and elements
 
 A screen is the session's screen as the core parsed it (never raw PTY
