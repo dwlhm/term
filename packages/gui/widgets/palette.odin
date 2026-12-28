@@ -128,9 +128,11 @@ Palette_Result :: struct {
 
 @(private = "file")
 Palette_State :: struct {
-	scroll:        f32,
-	last_selected: int,
-	focus_inited:  bool,
+	scroll:         f32,
+	last_selected:  int,
+	last_list_h:    f32,
+	last_row_count: int,
+	focus_inited:   bool,
 }
 
 @(private = "file")
@@ -450,11 +452,17 @@ pal_list :: proc(ui: ^gui.Ui, props: Palette_Props, theme: ^Palette_Theme, st: ^
 	room := ui.height - theme.top - PAL_INPUT_H - PAL_GAP - 2 * PAL_CARD_PAD - below - PAL_MARGIN
 	list_h := min(total_h, PAL_LIST_MAX_H, max(room, PAL_ROW_H))
 	max_scroll := max(f32(0), total_h - list_h)
-	if props.selected != st.last_selected && props.selected >= 0 && props.selected < len(props.rows) {
-		st.last_selected = props.selected
+	st.scroll = clamp(st.scroll, 0, max_scroll)
+	sel_changed := props.selected != st.last_selected
+	view_changed := list_h != st.last_list_h || len(props.rows) != st.last_row_count
+	if (sel_changed || view_changed) && props.selected >= 0 && props.selected < len(props.rows) {
 		if sel_top < st.scroll do st.scroll = sel_top
 		if sel_bot > st.scroll + list_h do st.scroll = sel_bot - list_h
+		st.scroll = clamp(st.scroll, 0, max_scroll)
 	}
+	st.last_selected = props.selected
+	st.last_list_h = list_h
+	st.last_row_count = len(props.rows)
 
 	card_h := list_h + 2 * PAL_CARD_PAD
 	inner_w := pw - 2 * PAL_CARD_PAD

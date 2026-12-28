@@ -369,3 +369,57 @@ palette_zero_alloc_steady_state :: proc(t: ^testing.T) {
 	}
 	testing.expect_value(t, track.total_allocation_count, 0)
 }
+
+@(test)
+palette_keeps_selection_visible_on_shrink_and_filter :: proc(t: ^testing.T) {
+	rows: [20]w.Palette_Row
+	for &r, i in rows do r = {kind = .Item, id = u64(i + 1), title = "Action"}
+	rows[5].title = "Target"
+	h: Pal_Harness
+	pal_open(t, &h, rows[:])
+	defer pal_close(&h)
+
+	// Select row 5 in a tall window (visible without scrolling).
+	h.props.selected = 5
+	_ = pal_frame(&h)
+	_, visible_tall := pal_text(&h, "Target")
+	testing.expect(t, visible_tall, "target visible in tall window")
+
+	// Shrink window height so only ~2 rows fit while selected stays 5.
+	h.size = {800, 220}
+	_ = pal_frame(&h)
+	card, _ := pal_cmd(&h, .Rect, w.PALETTE_THEME_DEFAULT.panel_bg)
+	sel, sels := pal_cmd(&h, .Rect, w.PALETTE_THEME_DEFAULT.row_selected_bg)
+	testing.expect_value(t, sels, 1)
+	testing.expect(t, sel.rect.y >= card.rect.y + 4 && sel.rect.y + sel.rect.h <= card.rect.y + card.rect.h - 4, "selected row stays inside shrunk card")
+
+	// Filter/replace rows with fewer items while keeping selected index at 1 after scrolling down.
+	h.size = {800, 700}
+	h.props.selected = 18
+	_ = pal_frame(&h)
+	h.props.rows = rows[:10]
+	h.props.selected = 1
+	_ = pal_frame(&h)
+	card2, _ := pal_cmd(&h, .Rect, w.PALETTE_THEME_DEFAULT.panel_bg)
+	sel2, sels2 := pal_cmd(&h, .Rect, w.PALETTE_THEME_DEFAULT.row_selected_bg)
+	testing.expect_value(t, sels2, 1)
+	testing.expect(t, sel2.rect.y >= card2.rect.y + 4 && sel2.rect.y + sel2.rect.h <= card2.rect.y + card2.rect.h - 4, "selected row stays visible after filter")
+
+	// Now shrink row list while selected stays at the SAME index (1) after manual wheel scroll down.
+	h.props.rows = rows[:20]
+	h.props.selected = 1
+	_ = pal_frame(&h)
+	p := pal_center(card2.rect)
+	gui.input_mouse_move(&h.ui, p.x, p.y)
+	_ = pal_frame(&h)
+	gui.input_scroll(&h.ui, 0, 100000)
+	_ = pal_frame(&h)
+	_ = pal_frame(&h)
+	// Row count changes (20 -> 12), selected stays 1: must pull row 1 back into view.
+	h.props.rows = rows[:12]
+	_ = pal_frame(&h)
+	card3, _ := pal_cmd(&h, .Rect, w.PALETTE_THEME_DEFAULT.panel_bg)
+	sel3, sels3 := pal_cmd(&h, .Rect, w.PALETTE_THEME_DEFAULT.row_selected_bg)
+	testing.expect_value(t, sels3, 1)
+	testing.expect(t, sel3.rect.y >= card3.rect.y + 4 && sel3.rect.y + sel3.rect.h <= card3.rect.y + card3.rect.h - 4, "selected row pulled back into view when row count changes")
+}

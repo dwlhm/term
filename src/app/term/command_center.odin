@@ -9,8 +9,7 @@ package term
 import "vendor:sdl3"
 import gui_widgets "../../../packages/gui/widgets"
 
-COMMAND_CENTER_MAX_ROWS     :: 160
-COMMAND_CENTER_VISIBLE_CAP :: 9
+COMMAND_CENTER_MAX_ROWS :: 160
 
 Command_Center_Row_Kind :: enum u8 { Header, Action }
 Command_Center_Row :: struct {
@@ -36,8 +35,6 @@ Command_Center_State :: struct {
 	row_count:       int,
 	selected_idx:    int,
 	hover_idx:       int, // -1 when no row is hovered
-	scroll_offset:   int,
-	accum_wheel:     f32,
 	anim_t:          f32,
 	closing:         bool,
 }
@@ -55,22 +52,12 @@ _first_selectable :: proc(cc: ^Command_Center_State) -> int {
 	return 0
 }
 
-@(private = "file")
-_adjust_scroll :: proc(cc: ^Command_Center_State) {
-	if cc.selected_idx < cc.scroll_offset do cc.scroll_offset = cc.selected_idx
-	if cc.selected_idx >= cc.scroll_offset + COMMAND_CENTER_VISIBLE_CAP {
-		cc.scroll_offset = cc.selected_idx - (COMMAND_CENTER_VISIBLE_CAP - 1)
-	}
-	cc.scroll_offset = clamp(cc.scroll_offset, 0, max(0, cc.row_count - COMMAND_CENTER_VISIBLE_CAP))
-}
-
 // _select_row selects idx, or the first selectable row when idx is a header or out of range.
 @(private = "file")
 _select_row :: proc(cc: ^Command_Center_State, idx: int) {
 	valid := idx >= 0 && idx < cc.row_count && cc.rows[idx].kind != .Header
 	cc.selected_idx = idx if valid else _first_selectable(cc)
 	cc.hover_idx = -1
-	_adjust_scroll(cc)
 }
 
 @(private = "file")
@@ -112,7 +99,6 @@ command_center_open :: proc(cc: ^Command_Center_State) {
 	cc.focus_requested = true
 	clear(&cc.query_buf)
 	command_center_build_rows(cc)
-	cc.scroll_offset, cc.accum_wheel = 0, 0
 	_select_row(cc, -1)
 }
 
@@ -149,15 +135,6 @@ _refresh :: proc(cc: ^Command_Center_State) {
 	target := -1
 	for i in 0..<cc.row_count do if had && _same_row(cc.rows[i], prev) do target = i
 	_select_row(cc, target)
-}
-
-command_center_handle_wheel :: proc(cc: ^Command_Center_State, dy: f32) {
-	if cc == nil || !cc.visible || cc.row_count <= COMMAND_CENTER_VISIBLE_CAP do return
-	cc.accum_wheel += dy
-	step := int(cc.accum_wheel)
-	if step == 0 do return
-	cc.accum_wheel -= f32(step)
-	cc.scroll_offset = clamp(cc.scroll_offset - step, 0, cc.row_count - COMMAND_CENTER_VISIBLE_CAP)
 }
 
 command_center_handle_key :: proc(cc: ^Command_Center_State, key: sdl3.Keycode, mod: sdl3.Keymod) -> Command_Center_Result {
