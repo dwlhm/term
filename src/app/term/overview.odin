@@ -29,7 +29,7 @@ OVERVIEW_MAX_DEPTH :: 4
 // The shortcuts that work while the Overview is open.
 OVERVIEW_SHORTCUTS :: bit_set[Action_Id]{
 	.Tab_Overview_Toggle, .Tab_List_Toggle, .Sessions_Toggle, .Command_Center_Toggle,
-	.Overview_Actions, .Tab_New, .Toggle_Fullscreen, .App_Quit,
+	.Overview_Actions, .Tab_New, .Toggle_Fullscreen, .Settings_Toggle, .App_Quit,
 }
 
 @(private = "file")

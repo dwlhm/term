@@ -413,6 +413,9 @@ config_load :: proc() -> (cfg: App_Config, err: Config_Load_Error, message: stri
 
 	parsed, ok := config_parse_json5(data)
 	if !ok {
+		if line := config_parse_error_line(data); line > 0 {
+			return config_default(), .Parse_Failed, fmt.tprintf("config.json5 error on line %d (%q)", line, path)
+		}
 		return config_default(), .Parse_Failed, fmt.tprintf("invalid JSON5 in config %q; using built-in defaults", path)
 	}
 

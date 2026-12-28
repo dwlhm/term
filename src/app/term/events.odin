@@ -366,6 +366,11 @@ app_handle_key_down :: proc(app: ^Term_App, ev: sdl3.KeyboardEvent) {
 		app_peek_close(app)
 		return
 	}
+	if app.settings.open && ev.key == sdl3.K_ESCAPE { // gitleaks:allow (sdl3 key code)
+		settings_close(&app.settings)
+		app_mark_chrome_dirty(app)
+		return
+	}
 	if app.search.active && ev.key == sdl3.K_ESCAPE { // gitleaks:allow (sdl3 key code)
 		app_search_close(app)
 		return
@@ -713,6 +718,13 @@ app_run_gui_actions :: proc(app: ^Term_App) -> (ran: bool) {
 		app.gui.takeover_has_res = false
 		app.gui.takeover_res = {}
 		takeover_dialog_apply_result(app, res)
+		ran = true
+	}
+	if app.gui.settings_has_res {
+		res := app.gui.settings_res
+		app.gui.settings_has_res = false
+		app.gui.settings_res = {}
+		settings_apply_result(app, res)
 		ran = true
 	}
 	if app.gui.search_has_res {

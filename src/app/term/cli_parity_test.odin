@@ -41,6 +41,7 @@ ACTION_PARITY := #partial [Action_Id]Parity{
 	.Pane_Focus_Prev       = {cli = "term <s> focus"},
 	.Pane_Toggle_Zoom      = {cli = "term <s> zoom"},
 	.App_Reload_Config     = {cli = "term app reload"},
+	.Settings_Toggle       = {direct = DIRECT_INTERACTION},
 	.Automation_Takeover   = {direct = "a person taking a session back from automation (CS1)"},
 	.Toggle_Fullscreen     = {direct = "kept in the window (GC1)"},
 	.App_Quit              = {direct = "kept in the window (GC1)"},

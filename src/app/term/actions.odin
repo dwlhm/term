@@ -7,6 +7,7 @@ import "core:c/libc"
 import "core:fmt"
 import "core:os"
 import "core:strings"
+import "core:time"
 
 import keymap "../../../packages/keymap"
 import plat_win "../../platform/window"
@@ -101,15 +102,28 @@ app_split_pane_auto :: proc(app: ^Term_App, pane_id: u32) -> bool {
 // tab's active pane, updates geometry & PTY winsize, marks damage on newly visible panes,
 // and ensures chrome renderer redraws.
 // app_reload_config reads config.json5 again and applies it; on a bad file
-// the error is reported (in the window too) and the old config stays.
+// the error is logged and surfaced as a non-blocking toast (9t), and the last
+// valid config stays active.
 app_reload_config :: proc(app: ^Term_App) -> bool {
 	new_cfg, cfg_err, cfg_msg := config_load()
 	if cfg_err != .None {
-		config_report_load_error(cfg_err, cfg_msg, app.window.handle)
+		fmt.eprintfln("term: config error: %s", cfg_msg)
+		toast_msg := cfg_msg
+		if idx := strings.index(cfg_msg, " (\""); idx > 0 do toast_msg = cfg_msg[:idx]
+		if _, tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr); tab != nil {
+			tab_notice_set(&app.gui.notice, tab.id, toast_msg, "", time.since(app.start_time))
+			app_mark_chrome_dirty(app)
+		} else {
+			config_report_load_error(cfg_err, cfg_msg, app.window.handle)
+		}
 		return false
 	}
 	app.config = new_cfg
 	app_apply_config(app)
+	if _, tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr); tab != nil {
+		tab_notice_set(&app.gui.notice, tab.id, "config.json5 reloaded", "", time.since(app.start_time))
+		app_mark_chrome_dirty(app)
+	}
 	return true
 }
 
@@ -747,6 +761,10 @@ app_execute_action :: proc(app: ^Term_App, act: Action_Id) {
 
 	case .App_Reload_Config:
 		_ = app_reload_config(app)
+
+	case .Settings_Toggle:
+		settings_toggle(&app.settings)
+		app_mark_chrome_dirty(app)
 
 	case .Tab_Detach:
 		_ = app_detach_focused_pane(app)

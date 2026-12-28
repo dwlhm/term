@@ -1,0 +1,492 @@
+package term
+
+// Term Settings window (Cmd+, / chrome-on-demand 9t).
+// Reads App_Config directly, applies every change immediately via app_apply_config,
+// and writes only the modified key to config.json5 so user comments stay intact.
+
+import "core:fmt"
+import "core:io"
+import "core:strings"
+import "core:time"
+import gui "../../../packages/gui"
+import gui_widgets "../../../packages/gui/widgets"
+
+Settings_State :: struct {
+	open:           bool,
+	closing:        bool,
+	active_section: int,
+	anim:           Modal_Anim,
+	last_now:       time.Duration,
+	has_time:       bool,
+}
+
+Settings_Row_Id :: enum u64 {
+	None = 0,
+	Font_Size,
+	Font_Family,
+	Window_Blur,
+	Window_Opacity,
+	Pane_Opacity,
+	Padding_X,
+	Padding_Y,
+	Scroll_Speed,
+	Shell_Integration,
+	Kitty_Super_Keys,
+	Status_Default,
+	Working_Directory,
+	Drop_Animation,
+	// Program-specific status corner rows: Program_Base + index into status_corner_programs.
+	Program_Base = 1000,
+}
+
+@(private = "file")
+SETTINGS_SECTIONS := [4]gui_widgets.Settings_Section {
+	{id = 1, title = "Appearance"},
+	{id = 2, title = "Terminal"},
+	{id = 3, title = "Status Position"},
+	{id = 4, title = "Window"},
+}
+
+@(private = "file")
+CORNER_LABELS := [Status_Corner]string {
+	.Top_Right    = "Top Right",
+	.Top_Left     = "Top Left",
+	.Bottom_Left  = "Bottom Left",
+	.Bottom_Right = "Bottom Right",
+	.Hidden       = "Hidden",
+}
+
+settings_open :: proc(s: ^Settings_State) {
+	if s == nil do return
+	s.open = true
+	s.closing = false
+	modal_anim_open(&s.anim)
+}
+
+settings_close :: proc(s: ^Settings_State) {
+	if s == nil || !s.open do return
+	s.open = false
+	s.closing = true
+	modal_anim_close(&s.anim)
+}
+
+settings_toggle :: proc(s: ^Settings_State) {
+	if s == nil do return
+	if s.open do settings_close(s)
+	else do settings_open(s)
+}
+
+settings_visible :: proc(s: ^Settings_State) -> bool {
+	return s != nil && (s.open || s.closing)
+}
+
+// settings_step advances the open/close spring animation and clears closing when settled.
+settings_step :: proc(s: ^Settings_State, ui: ^gui.Ui, now: time.Duration) -> f32 {
+	if s == nil || (!s.open && !s.closing) do return 0
+	dt: f32 = 0
+	if s.has_time && now > s.last_now {
+		dt = min(f32(time.duration_seconds(now - s.last_now)), f32(0.05))
+	} else if s.open && s.anim.t == 0 {
+		dt = f32(1.0 / 60.0)
+	}
+	s.last_now = now
+	s.has_time = true
+	animating := modal_anim_update(&s.anim, dt)
+	if animating && ui != nil {
+		gui.request_wake(ui, now + 16 * time.Millisecond)
+	} else if !s.open {
+		s.closing = false
+		s.has_time = false
+		return 0
+	}
+	return modal_anim_opacity(s.anim)
+}
+
+@(private = "file")
+_next_corner :: proc(c: Status_Corner) -> Status_Corner {
+	return Status_Corner((int(c) + 1) % len(Status_Corner))
+}
+
+@(private = "file")
+_save_key :: proc(path_keys: []string, value_json5: string) {
+	path, found := config_resolve_path()
+	if !found do path, found = config_ensure_default_file()
+	if !found {
+		fmt.eprintln("term: settings: cannot locate or create config file")
+		return
+	}
+	if failure := config_save_value(path, path_keys, value_json5); failure != "" {
+		fmt.eprintfln("term: settings: not saved: %s", failure)
+	}
+}
+
+@(private = "file")
+_save_corner :: proc(program: string, corner: Maybe(Status_Corner)) {
+	path, found := config_resolve_path()
+	if !found do path, found = config_ensure_default_file()
+	if !found {
+		fmt.eprintln("term: settings: cannot locate or create config file")
+		return
+	}
+	if failure := status_corner_save(path, program, corner); failure != "" {
+		fmt.eprintfln("term: settings: not saved: %s", failure)
+	}
+}
+
+@(private = "file")
+_save_bool :: proc(key_path: []string, v: bool) {
+	_save_key(key_path, "true" if v else "false")
+}
+
+@(private = "file")
+_save_f32 :: proc(key_path: []string, v: f32) {
+	buf: [32]u8
+	_save_key(key_path, fmt.bprintf(buf[:], "%.2f", v))
+}
+
+@(private = "file")
+_default_blur :: proc() -> bool {
+	return true when ODIN_OS == .Darwin else false
+}
+
+// gui_settings_build emits the Settings modal on ui (zero steady-state heap allocations).
+gui_settings_build :: proc(ui: ^gui.Ui, s: ^Settings_State, cfg: ^App_Config) -> (res: gui_widgets.Settings_Result, shown: bool) {
+	if ui == nil || s == nil || cfg == nil || (!s.open && !s.closing) do return {}, false
+	opacity := settings_step(s, ui, gui.frame_time(ui))
+	if opacity <= 0.002 && !s.open do return {}, false
+
+	// Formatting scratch buffers on stack (gui copies all strings into its frame buffer).
+	val_bufs: [16][48]u8
+	key_bufs: [STATUS_CORNER_MAX_PROGRAMS][STATUS_CORNER_NAME_BYTES + 24]u8
+	rows: [16 + STATUS_CORNER_MAX_PROGRAMS]gui_widgets.Settings_Row
+	rc := 0
+
+	// --- Appearance (section 0) ---
+	fs := config_resolve_font_size(cfg)
+	rows[rc] = {
+		id          = u64(Settings_Row_Id.Font_Size),
+		section     = 0,
+		label       = "Text Size",
+		key_label   = "font.size",
+		value_text  = fmt.bprintf(val_bufs[0][:], "%.1f pt", fs),
+		kind        = .Stepper,
+		changed     = abs(fs - DEFAULT_FONT_SIZE) > 0.05,
+		reset_label = "Reset to 13",
+	}
+	rc += 1
+
+	fam := cfg.font.family if len(cfg.font.family) > 0 else "System monospace"
+	rows[rc] = {
+		id         = u64(Settings_Row_Id.Font_Family),
+		section    = 0,
+		label      = "Font",
+		key_label  = "font.family",
+		value_text = fam,
+		kind       = .Info,
+	}
+	rc += 1
+
+	blur := config_resolve_window_blur(cfg)
+	rows[rc] = {
+		id          = u64(Settings_Row_Id.Window_Blur),
+		section     = 0,
+		label       = "Window Blur",
+		key_label   = "window.blur",
+		kind        = .Toggle,
+		on          = blur,
+		changed     = blur != _default_blur(),
+		reset_label = "Reset to on" if _default_blur() else "Reset to off",
+	}
+	rc += 1
+
+	win_op := cfg.window.opacity if cfg.window.opacity >= 0 else cfg.window_opacity
+	rows[rc] = {
+		id          = u64(Settings_Row_Id.Window_Opacity),
+		section     = 0,
+		label       = "Window Opacity",
+		key_label   = "window.opacity",
+		value_text  = "Auto" if win_op < 0 else fmt.bprintf(val_bufs[1][:], "%.0f%%", win_op * 100),
+		kind        = .Stepper,
+		changed     = win_op >= 0,
+		reset_label = "Reset to auto",
+	}
+	rc += 1
+
+	def_pane_op := DEFAULT_PANE_OPACITY_BLUR if blur else DEFAULT_PANE_OPACITY_SOLID
+	pane_op := config_resolve_pane_opacity(cfg, -1, blur)
+	rows[rc] = {
+		id          = u64(Settings_Row_Id.Pane_Opacity),
+		section     = 0,
+		label       = "Pane Background",
+		key_label   = "pane.opacity",
+		value_text  = fmt.bprintf(val_bufs[2][:], "%.0f%%", pane_op * 100),
+		kind        = .Stepper,
+		changed     = cfg.pane.opacity >= 0 || cfg.pane_opacity >= 0,
+		reset_label = fmt.bprintf(val_bufs[3][:], "Reset to %.0f%%", def_pane_op * 100),
+	}
+	rc += 1
+
+	// --- Terminal (section 1) ---
+	px, py := config_resolve_padding(cfg)
+	rows[rc] = {
+		id          = u64(Settings_Row_Id.Padding_X),
+		section     = 1,
+		label       = "Horizontal Padding",
+		key_label   = "padding.x",
+		value_text  = fmt.bprintf(val_bufs[4][:], "%.0f pt", px),
+		kind        = .Stepper,
+		changed     = abs(px - DEFAULT_PANE_PAD_X) > 0.05,
+		reset_label = "Reset to 4",
+	}
+	rc += 1
+
+	rows[rc] = {
+		id          = u64(Settings_Row_Id.Padding_Y),
+		section     = 1,
+		label       = "Vertical Padding",
+		key_label   = "padding.y",
+		value_text  = fmt.bprintf(val_bufs[5][:], "%.0f pt", py),
+		kind        = .Stepper,
+		changed     = abs(py - DEFAULT_PANE_PAD_Y) > 0.05,
+		reset_label = "Reset to 4",
+	}
+	rc += 1
+
+	spd := config_resolve_scroll_multiplier(cfg)
+	rows[rc] = {
+		id          = u64(Settings_Row_Id.Scroll_Speed),
+		section     = 1,
+		label       = "Scroll Speed",
+		key_label   = "scroll_speed",
+		value_text  = fmt.bprintf(val_bufs[6][:], "%.2f×", spd),
+		kind        = .Stepper,
+		changed     = abs(spd - 1.0) > 0.01,
+		reset_label = "Reset to 1.00×",
+	}
+	rc += 1
+
+	si := config_resolve_shell_integration(cfg)
+	rows[rc] = {
+		id          = u64(Settings_Row_Id.Shell_Integration),
+		section     = 1,
+		label       = "Shell Integration",
+		key_label   = "shell_integration",
+		kind        = .Toggle,
+		on          = si,
+		changed     = !si,
+		reset_label = "Reset to on",
+	}
+	rc += 1
+
+	ksk := config_resolve_kitty_super_keys(cfg)
+	rows[rc] = {
+		id          = u64(Settings_Row_Id.Kitty_Super_Keys),
+		section     = 1,
+		label       = "Send Super Keys to Programs",
+		key_label   = "kitty_super_keys",
+		kind        = .Toggle,
+		on          = ksk,
+		changed     = ksk,
+		reset_label = "Reset to off",
+	}
+	rc += 1
+
+	// --- Status Position (section 2) ---
+	rows[rc] = {
+		id          = u64(Settings_Row_Id.Status_Default),
+		section     = 2,
+		label       = "Default Position",
+		key_label   = "status_corner.default",
+		value_text  = CORNER_LABELS[cfg.status_corner_default],
+		kind        = .Choice,
+		changed     = cfg.status_corner_default != .Top_Right,
+		reset_label = "Reset to Top Right",
+	}
+	rc += 1
+
+	for i in 0 ..< cfg.status_corner_programs.count {
+		prog := &cfg.status_corner_programs.items[i]
+		name := string(prog.name_buf[:prog.name_len])
+		rows[rc] = {
+			id          = u64(Settings_Row_Id.Program_Base) + u64(i),
+			section     = 2,
+			label       = name,
+			key_label   = fmt.bprintf(key_bufs[i][:], "status_corner.programs.%s", name),
+			value_text  = CORNER_LABELS[prog.corner],
+			kind        = .Choice,
+			changed     = true,
+			reset_label = "Reset",
+		}
+		rc += 1
+	}
+
+	// --- Window (section 3) ---
+	wd := cfg.working_directory if len(cfg.working_directory) > 0 else "Default (inherit or home)"
+	rows[rc] = {
+		id         = u64(Settings_Row_Id.Working_Directory),
+		section    = 3,
+		label      = "Starting Folder",
+		key_label  = "working_directory",
+		value_text = wd,
+		kind       = .Info,
+	}
+	rc += 1
+
+	drop_anim := config_resolve_drop_animation(cfg)
+	rows[rc] = {
+		id          = u64(Settings_Row_Id.Drop_Animation),
+		section     = 3,
+		label       = "Ripple on Drop",
+		key_label   = "drop.animation",
+		kind        = .Toggle,
+		on          = drop_anim,
+		changed     = drop_anim,
+		reset_label = "Reset to off",
+	}
+	rc += 1
+
+	res = gui_widgets.settings_modal(ui, {
+		title          = "Settings",
+		subtitle       = "Changes apply and save to config.json5 immediately",
+		close_label    = "Close Settings",
+		sections       = SETTINGS_SECTIONS[:],
+		active_section = s.active_section,
+		rows           = rows[:rc],
+		opacity        = opacity,
+	})
+	return res, res.shown
+}
+
+// settings_apply_result applies a Settings modal interaction immediately to app.config,
+// re-applies runtime config, and persists only the changed key to config.json5.
+settings_apply_result :: proc(app: ^Term_App, res: gui_widgets.Settings_Result, persist := true) {
+	if app == nil do return
+	if res.close {
+		settings_close(&app.settings)
+		app_mark_chrome_dirty(app)
+		return
+	}
+	if res.section_changed {
+		app.settings.active_section = clamp(res.section_index, 0, len(SETTINGS_SECTIONS) - 1)
+		app_mark_chrome_dirty(app)
+		return
+	}
+	if res.row_id == 0 do return
+
+	cfg := &app.config
+	if res.row_id >= u64(Settings_Row_Id.Program_Base) {
+		idx := int(res.row_id - u64(Settings_Row_Id.Program_Base))
+		if idx < 0 || idx >= cfg.status_corner_programs.count do return
+		prog := &cfg.status_corner_programs.items[idx]
+		name_buf: [STATUS_CORNER_NAME_BYTES]u8
+		n := copy(name_buf[:], prog.name_buf[:prog.name_len])
+		name := string(name_buf[:n])
+		if res.reset_clicked {
+			_ = status_corner_reset_program(cfg, name)
+			if persist do _save_corner(name, nil)
+		} else if res.choice_cycled {
+			next := _next_corner(prog.corner)
+			_ = status_corner_set_program(cfg, name, next)
+			if persist do _save_corner(name, next)
+		}
+		app_mark_chrome_dirty(app)
+		return
+	}
+
+	switch Settings_Row_Id(res.row_id) {
+	case .None, .Font_Family, .Working_Directory, .Program_Base:
+		return
+
+	case .Font_Size:
+		next := DEFAULT_FONT_SIZE if res.reset_clicked else clamp(config_resolve_font_size(cfg) + f32(res.step_delta), 8.0, 36.0)
+		cfg.font.size = next
+		cfg.font_size = next
+		if persist do _save_f32([]string{"font", "size"}, next)
+
+	case .Window_Blur:
+		next := _default_blur() if res.reset_clicked else !config_resolve_window_blur(cfg)
+		cfg.blur = next
+		cfg.window.blur = next
+		if persist do _save_bool([]string{"window", "blur"}, next)
+
+	case .Window_Opacity:
+		next: f32
+		if res.reset_clicked {
+			next = -1.0
+		} else {
+			cur := cfg.window.opacity if cfg.window.opacity >= 0 else cfg.window_opacity
+			if cur < 0 {
+				next = 0.85 if res.step_delta < 0 else 1.0
+			} else {
+				next = clamp(cur + f32(res.step_delta) * 0.05, 0.0, 1.0)
+			}
+		}
+		cfg.window.opacity = next
+		cfg.window_opacity = next
+		if persist do _save_f32([]string{"window", "opacity"}, next)
+
+	case .Pane_Opacity:
+		blur := config_resolve_window_blur(cfg)
+		next: f32
+		if res.reset_clicked {
+			next = -1.0
+		} else {
+			next = clamp(config_resolve_pane_opacity(cfg, -1, blur) + f32(res.step_delta) * 0.05, 0.0, 1.0)
+		}
+		cfg.pane.opacity = next
+		cfg.pane_opacity = next
+		if persist do _save_f32([]string{"pane", "opacity"}, next)
+
+	case .Padding_X:
+		px, _ := config_resolve_padding(cfg)
+		next := DEFAULT_PANE_PAD_X if res.reset_clicked else clamp(px + f32(res.step_delta) * 2.0, 0.0, 48.0)
+		cfg.padding.x = next
+		cfg.pad_x = next
+		if persist do _save_f32([]string{"padding", "x"}, next)
+
+	case .Padding_Y:
+		_, py := config_resolve_padding(cfg)
+		next := DEFAULT_PANE_PAD_Y if res.reset_clicked else clamp(py + f32(res.step_delta) * 2.0, 0.0, 48.0)
+		cfg.padding.y = next
+		cfg.pad_y = next
+		if persist do _save_f32([]string{"padding", "y"}, next)
+
+	case .Scroll_Speed:
+		next := f32(1.0) if res.reset_clicked else clamp(config_resolve_scroll_multiplier(cfg) + f32(res.step_delta) * 0.25, 0.25, 5.0)
+		cfg.scroll_speed = next
+		cfg.scroll_multiplier = next
+		if persist do _save_f32([]string{"scroll_speed"}, next)
+
+	case .Shell_Integration:
+		next := true if res.reset_clicked else !config_resolve_shell_integration(cfg)
+		cfg.shell_integration = next
+		if persist do _save_bool([]string{"shell_integration"}, next)
+
+	case .Kitty_Super_Keys:
+		next := false if res.reset_clicked else !config_resolve_kitty_super_keys(cfg)
+		cfg.kitty_super_keys = next
+		if persist do _save_bool([]string{"kitty_super_keys"}, next)
+
+	case .Status_Default:
+		next := Status_Corner.Top_Right if res.reset_clicked else _next_corner(cfg.status_corner_default)
+		cfg.status_corner_default = next
+		if persist do _save_corner("", next)
+		app_mark_chrome_dirty(app)
+		return
+
+	case .Drop_Animation:
+		next := false if res.reset_clicked else !config_resolve_drop_animation(cfg)
+		cfg.drop.animation = next
+		cfg.drop_animation = next
+		if persist do _save_bool([]string{"drop", "animation"}, next)
+	}
+
+	app_apply_config(app)
+	app_mark_chrome_dirty(app)
+}
+
+// Keep unused imports clean (io reserved for future string editing).
+@(private = "file")
+_ :: io.Error
+@(private = "file")
+_ :: strings.Builder

@@ -157,6 +157,7 @@ app_needs_animation :: proc(app: ^Term_App) -> bool {
 	if app.layout.top_bar_anim_t > 0.0 && app.layout.top_bar_anim_t < 1.0 do return true
 	if drop_effect_is_active(&app.drop_effect) do return true
 	if (app.cmd_center.visible && app.cmd_center.anim_t < 1.0) || app.cmd_center.closing do return true
+	if settings_visible(&app.settings) do return true
 	if modal_anim_active(app.quit.dialog.anim) do return true
 	if modal_anim_active(app.takeover.anim) do return true
 	if divider_anim_is_active(&app.divider_anim) do return true
@@ -178,7 +179,7 @@ app_sync_cursor_layer :: proc(app: ^Term_App, now_ns: u64) -> (damaged: bool) {
 	can_show := p != nil && p.kind == .Terminal && p.session != nil && foc_p != nil &&
 	            p.rect[2] > 0 && p.rect[3] > 0 &&
 	            foc_p.cursor.visible &&
-	            !app.cmd_center.visible && !app.quit.dialog.anim.visible && !app.takeover.anim.visible &&
+	            !app.cmd_center.visible && !app.quit.dialog.anim.visible && !app.takeover.anim.visible && !settings_visible(&app.settings) &&
 	            (!overview_is_open(&app.overview) || app.peek.active)
 
 	can_blink := can_show && app.window_focused && foc_p.cursor.blinking
@@ -470,7 +471,7 @@ _app_sync_composer_layers :: proc(app: ^Term_App) {
 	}
 	composer_view_sync_app_layers(&app.composer, wants[:count], app.window_visible, popup_op)
 	order: [COMPOSER_LAYER_ORDER_CAP]composer.Layer_Id
-	chrome_on_top := overview_is_shown(&app.overview) && !gui_host_peek_in_front(&app.gui)
+	chrome_on_top := (overview_is_shown(&app.overview) || settings_visible(&app.settings)) && !gui_host_peek_in_front(&app.gui)
 	composer_view_build_layer_order(&app.composer, &app.mux, wants[:count], order[:], chrome_on_top)
 }
 

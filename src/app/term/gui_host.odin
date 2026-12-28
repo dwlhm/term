@@ -81,6 +81,7 @@ Gui_Host_State :: struct {
 	tabs:           ^tabs_feat.Tabs_Manager,
 	quit:           ^App_Quit_State,
 	takeover:       ^Takeover_Dialog_State,
+	settings:       ^Settings_State,
 	search:            ^Search_State,
 	cmd_center:        ^Command_Center_State,
 	mux:               ^mux_feat.Multiplexer,
@@ -102,6 +103,8 @@ Gui_Host_State :: struct {
 	quit_has_res:     bool,
 	takeover_res:     gui_widgets.Dialog_Result,
 	takeover_has_res: bool,
+	settings_res:     gui_widgets.Settings_Result,
+	settings_has_res: bool,
 
 	// Search bar: hash of inputs + pending result.
 	search_sig:       u64,
@@ -274,7 +277,7 @@ gui_host_resize :: proc(h: ^Gui_Host_State, size: [2]f32, density: f32) {
 // input can wake it. now is the clock of gui_host_frame.
 gui_host_wait_ms :: proc(h: ^Gui_Host_State, now: time.Duration) -> i32 {
 	if !h.ready do return -1
-	if h.action_count > 0 || h.pill_action != .None || h.pill_menu || h.toast_open_tab != 0 || h.toast_open_waiting || h.popup_open.kind != .None || h.popup_open_all || h.popup_new_clicked || h.popup_minimize != 0 || h.popup_close != 0 || h.popup_drag.pane_id != 0 || h.popup_resize.pane_id != 0 || h.zoom_res != {} || h.status_drop.pane_id != 0 || h.pane_hover_action.pane_id != 0 || h.quit_has_res || h.takeover_has_res || h.search_has_res || h.cc_has_res || overview_has_work(h.overview) || peek_has_work(h.peek) || gui.wants_frame(&h.ui, now) do return 0
+	if h.action_count > 0 || h.pill_action != .None || h.pill_menu || h.toast_open_tab != 0 || h.toast_open_waiting || h.popup_open.kind != .None || h.popup_open_all || h.popup_new_clicked || h.popup_minimize != 0 || h.popup_close != 0 || h.popup_drag.pane_id != 0 || h.popup_resize.pane_id != 0 || h.zoom_res != {} || h.status_drop.pane_id != 0 || h.pane_hover_action.pane_id != 0 || h.quit_has_res || h.takeover_has_res || h.settings_has_res || h.search_has_res || h.cc_has_res || overview_has_work(h.overview) || peek_has_work(h.peek) || gui.wants_frame(&h.ui, now) do return 0
 	deadline, ok := gui.next_wake(&h.ui)
 	if !ok do return -1
 	ms := (deadline - now + time.Millisecond - 1) / time.Millisecond
@@ -589,6 +592,7 @@ _gui_host_search_place :: proc(h: ^Gui_Host_State) -> (corner: gui_widgets.Corne
 _gui_host_dialog_active :: proc(h: ^Gui_Host_State) -> bool {
 	if h.quit != nil && modal_anim_shown(h.quit.dialog.anim) do return true
 	if h.takeover != nil && modal_anim_shown(h.takeover.anim) do return true
+	if h.settings != nil && settings_visible(h.settings) do return true
 	if h.cmd_center != nil && (h.cmd_center.visible || h.cmd_center.closing) do return true
 	return false
 }
@@ -619,6 +623,15 @@ _gui_host_dialog_sig :: proc(h: ^Gui_Host_State) -> u64 {
 		p = mix(p, u64(transmute(u32)(h.takeover.anim.t)))
 		p = mix(p, u64(h.takeover.owner_len))
 		for b in h.takeover.owner_buf[:h.takeover.owner_len] do p = mix(p, u64(b))
+	}
+	if h.settings != nil && settings_visible(h.settings) {
+		p = mix(p, 3)
+		p = mix(p, (u64(1 if h.settings.open else 0)) | (u64(2 if h.settings.closing else 0)) | (u64(h.settings.active_section) << 2))
+		p = mix(p, u64(transmute(u32)(h.settings.anim.t)))
+		if h.config != nil {
+			p = mix(p, u64(h.config.status_corner_default) << 8 | u64(h.config.status_corner_programs.count))
+			p = mix(p, u64(transmute(u32)(h.config.font.size)))
+		}
 	}
 	return p
 }
@@ -995,6 +1008,12 @@ _gui_host_build :: proc(h: ^Gui_Host_State) {
 			h.takeover_has_res = true
 		}
 	}
+	if sres, sshown := gui_settings_build(&h.ui, h.settings, h.config); sshown {
+		if sres.close || sres.section_changed || sres.row_id != 0 {
+			h.settings_res = sres
+			h.settings_has_res = true
+		}
+	}
 	if h.water_shown {
 		window := gui.Style {
 			position = .Absolute,
@@ -1019,8 +1038,8 @@ gui_host_frame_done :: proc(h: ^Gui_Host_State) {
 	for event in gui.node_events(&h.ui, ROOT_NODE) {
 		command := event.(km_pkg.Command) or_continue
 		action := command_to_action(command) or_continue
-		// A modal keeps shortcuts from Term, as its own dialogs do.
-		if gui.modal_active(&h.ui) && !(h.overview_shown && action in OVERVIEW_SHORTCUTS) do continue
+		// A modal keeps shortcuts from Term, except Settings (always reachable) and Overview's own shortcuts.
+		if gui.modal_active(&h.ui) && action != .Settings_Toggle && !(h.overview_shown && action in OVERVIEW_SHORTCUTS) do continue
 		if h.action_count >= len(h.actions) {
 			fmt.eprintfln("term: gui: shortcut %v dropped: over %d waiting", action, len(h.actions))
 			continue

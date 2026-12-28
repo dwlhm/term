@@ -27,7 +27,7 @@ Action_Id :: enum {
 	Select_Left, Select_Right, Select_Up, Select_Down,
 	Select_Word_Left, Select_Word_Right, Select_Line_Start, Select_Line_End,
 	Font_Zoom_In, Font_Zoom_Out, Font_Zoom_Reset,
-	Toggle_Fullscreen, App_Quit, App_Reload_Config, Automation_Takeover,
+	Toggle_Fullscreen, App_Quit, App_Reload_Config, Settings_Toggle, Automation_Takeover,
 	Overview_Actions,
 }
 
@@ -122,6 +122,7 @@ ACTION_CATALOG := []Action_Metadata{
 	{.Font_Zoom_Reset,       "view.font_zoom_reset",      false, "Reset Font Zoom",            "Reset terminal text size", .View},
 	{.Toggle_Fullscreen,     "view.toggle_fullscreen",    false, "Toggle Fullscreen",          "Toggle fullscreen mode", .View},
 	{.App_Reload_Config,     "app.reload_config",         false, "Reload Configuration",       "Reload config.json5 from disk", .App},
+	{.Settings_Toggle,       "app.settings_toggle",       false, "Settings",                   "Open settings (writes config.json5)", .App},
 	{.App_Quit,              "app.quit",                  false, "Quit Term",                  "Quit the app; sessions you keep stay running", .App},
 }
 
@@ -178,6 +179,7 @@ TERM_KEYS_MAC := []keymap.Binding_Spec{
 	{seq = "primary+0",                  command = keymap.Command(Action_Id.Font_Zoom_Reset),       scope = keymap.ROOT},
 	{seq = "ctrl+primary+f",             command = keymap.Command(Action_Id.Toggle_Fullscreen),     scope = keymap.ROOT},
 	{seq = "shift+primary+r",            command = keymap.Command(Action_Id.App_Reload_Config),     scope = keymap.ROOT},
+	{seq = "primary+comma",              command = keymap.Command(Action_Id.Settings_Toggle),       scope = keymap.ROOT},
 	{seq = "primary+q",                  command = keymap.Command(Action_Id.App_Quit),              scope = keymap.ROOT},
 
 	// Terminal pane (SCOPE_TERMINAL)
@@ -283,6 +285,8 @@ TERM_KEYS_LINUX := []keymap.Binding_Spec{
 	{seq = "f11",               command = keymap.Command(Action_Id.Toggle_Fullscreen),     scope = keymap.ROOT},
 	// Term-specific; chose ctrl+shift+r (parallels Mac ⇧⌘R).
 	{seq = "ctrl+shift+r",      command = keymap.Command(Action_Id.App_Reload_Config),     scope = keymap.ROOT},
+	// Standard Ctrl+, settings chord (parallels Mac ⌘,).
+	{seq = "ctrl+comma",        command = keymap.Command(Action_Id.Settings_Toggle),       scope = keymap.ROOT},
 	// GNOME Terminal org.gnome.Terminal.gschema.xml:396 (<Control><Shift>q, close-window).
 	{seq = "ctrl+shift+q",      command = keymap.Command(Action_Id.App_Quit),              scope = keymap.ROOT},
 
@@ -400,6 +404,8 @@ TERM_KEYS_WINDOWS := []keymap.Binding_Spec{
 	{seq = "f11",               command = keymap.Command(Action_Id.Toggle_Fullscreen),     scope = keymap.ROOT},
 	// Term-specific; chose ctrl+shift+r (parallels Mac ⇧⌘R and Linux).
 	{seq = "ctrl+shift+r",      command = keymap.Command(Action_Id.App_Reload_Config),     scope = keymap.ROOT},
+	// Windows Terminal defaults.json:715 (openSettings: ctrl+,).
+	{seq = "ctrl+comma",        command = keymap.Command(Action_Id.Settings_Toggle),       scope = keymap.ROOT},
 	// Windows Terminal defaults.json:718 uses alt+f4, which is a Windows system accelerator (Reserved warning;
 	// OS delivers WM_CLOSE -> SDL WINDOW_CLOSE_REQUESTED); chose ctrl+shift+q as explicit app quit chord.
 	{seq = "ctrl+shift+q",      command = keymap.Command(Action_Id.App_Quit),              scope = keymap.ROOT},

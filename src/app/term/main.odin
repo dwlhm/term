@@ -73,6 +73,7 @@ Term_App :: struct {
 	clients:       client_feat.Client_Set, // this machine's core and each linked peer's (term attach --peer)
 	quit:          App_Quit_State,
 	takeover:      Takeover_Dialog_State, // taking a session back from an automation
+	settings:      Settings_State, // Settings modal (Cmd+,)
 	automation_notice: Automation_Notice,
 	last_title_sync: time.Time,
 	window_focused:            bool,
@@ -263,6 +264,7 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	app.gui.tabs = &app.tabs_mgr
 	app.gui.quit = &app.quit
 	app.gui.takeover = &app.takeover
+	app.gui.settings = &app.settings
 	app.gui.search = &app.search
 	app.gui.cmd_center = &app.cmd_center
 	app.gui.mux = &app.mux

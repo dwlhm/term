@@ -43,7 +43,7 @@ PEEK_ACTIONS :: bit_set[Action_Id]{
 	.Scroll_Page_Up, .Scroll_Page_Down, .Scroll_Line_Up, .Scroll_Line_Down,
 	.Scroll_To_Top, .Scroll_To_Bottom, .Scroll_Clear,
 	.Font_Zoom_In, .Font_Zoom_Out, .Font_Zoom_Reset,
-	.Toggle_Fullscreen, .App_Reload_Config, .Automation_Takeover,
+	.Toggle_Fullscreen, .App_Reload_Config, .Settings_Toggle, .Automation_Takeover,
 }
 
 Peek_State :: struct {
