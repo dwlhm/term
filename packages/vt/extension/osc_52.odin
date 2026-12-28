@@ -32,6 +32,26 @@ osc_52_parse :: proc(payload: string, allocator: runtime.Allocator = context.tem
 	return string(decoded), true
 }
 
+// osc_52_parse_query parses an OSC 52 clipboard read query ("<sel>;?").
+// Returns the validated selection target (default "c" when empty) and true
+// only when the data field is literally "?".
+osc_52_parse_query :: proc(payload: string) -> (selection: string, ok: bool) {
+	semi := strings.index_byte(payload, ';')
+	if semi < 0 do return "", false
+	data_part := payload[semi + 1:]
+	if data_part != "?" do return "", false
+	sel := payload[:semi]
+	if len(sel) == 0 do return "c", true
+	if len(sel) > 8 do return "", false
+	for b in transmute([]u8)sel {
+		switch b {
+		case 'c', 'p', 'q', 's', '0' ..= '7':
+		case: return "", false
+		}
+	}
+	return sel, true
+}
+
 // osc_52_handler implements Osc_Handler_Proc for OSC 52 remote clipboard synchronization.
 // Decoupled from windowing systems and clipboard implementations.
 osc_52_handler :: proc(user_data: rawptr, osc_id: int, payload: string, term: rawptr, _: string) -> bool {

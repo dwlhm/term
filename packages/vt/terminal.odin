@@ -62,8 +62,12 @@ Terminal :: struct {
 	// the SHM names a surface-bound image may read. Set it before registering
 	// the Kitty extension, or through terminal_set_session_id after.
 	session_id:         u32,
-	outbox:             [dynamic]Terminal_Event, // terminal_events.odin
-	outbox_dropped:     int,                     // effects the full outbox turned away since the last take
+	outbox:               [dynamic]Terminal_Event, // terminal_events.odin
+	outbox_dropped:       int,                     // effects the full outbox turned away since the last take
+	effect_mask:          Effect_Mask,             // which Effect kinds are queued into outbox
+	allow_clipboard_read: bool,                    // opt-in OSC 52 "?" async clipboard read (default false)
+	next_req_id:          u64,                     // monotonic Request_Id counter
+	pending_clip_reads:   [TERMINAL_ASYNC_REPLY_MAX]_Pending_Clipboard_Read,
 	// now_ms: the embedder's clock (unix ms) at the bytes it feeds next
 	// (terminal_set_clock); the engine reads no clock of its own. 0 = unknown.
 	now_ms:             i64,
@@ -97,6 +101,7 @@ terminal_init :: proc(t: ^Terminal, rows, cols: int, allocator: runtime.Allocato
 	t.parser.on_clear = _terminal_on_clear
 	t.parser.on_scroll = _terminal_on_scroll
 	t.parser.on_alt_screen = _terminal_on_alt_screen
+	t.parser.on_bell = _terminal_on_bell
 	_ = extension.registry_register_osc(&t.extensions, 8, extension.osc_8_handler, rawptr(&t.hyperlinks))
 	t.parser.user_data = rawptr(t)
 	t.parser.stop = &t.retarget
@@ -163,11 +168,16 @@ _terminal_on_osc :: proc(user_data: rawptr, osc_id: int, payload: string, termin
 	t := (^Terminal)(user_data)
 	// xterm ctlseqs: OSC 0 sets the icon name and the window title, OSC 1
 	// only the icon name, OSC 2 only the title.
+	handled_builtin := false
 	if osc_id == 0 || osc_id == 2 {
 		t.title_len = extension.sanitize_copy(t.title_buf[:], payload)
+		_outbox_emit_title(t, string(t.title_buf[:t.title_len]))
+		handled_builtin = true
 	}
 	if osc_id == 0 || osc_id == 1 {
 		t.icon_len = extension.sanitize_copy(t.icon_buf[:], payload)
+		_outbox_emit_icon_name(t, string(t.icon_buf[:t.icon_len]))
+		handled_builtin = true
 	}
 	// OSC 7501 ; ? asks whether the terminal takes program status reports:
 	// agent TUIs (claude-code) only report once it says yes ("?" first).
@@ -186,7 +196,9 @@ _terminal_on_osc :: proc(user_data: rawptr, osc_id: int, payload: string, termin
 	if _, _, is_color := extension.osc_dynamic_color(osc_id); is_color || extension.osc_color_is_palette(osc_id) {
 		return extension.osc_color_handler(&t.colors, osc_id, payload, user_data, terminator)
 	}
-	return _terminal_events_osc(t, osc_id, payload, user_data, terminator)
+	if _terminal_events_osc(t, osc_id, payload, user_data, terminator) do return true
+	if !handled_builtin do _outbox_emit_unknown(t, .OSC, osc_id, transmute([]u8)payload)
+	return handled_builtin
 }
 
 @(private = "file")
@@ -279,13 +291,22 @@ _terminal_on_csi :: proc(user_data: rawptr, cmd: rune, params: []int) -> bool {
 _terminal_on_apc :: proc(user_data: rawptr, payload: []u8) -> bool {
 	if user_data == nil do return false
 	t := (^Terminal)(user_data)
-	return extension.registry_dispatch_apc(&t.extensions, payload, user_data)
+	if extension.registry_dispatch_apc(&t.extensions, payload, user_data) do return true
+	_outbox_emit_unknown(t, .APC, 0, payload)
+	return false
 }
 
 _terminal_on_dcs :: proc(user_data: rawptr, payload: []u8) -> bool {
 	if user_data == nil do return false
 	t := (^Terminal)(user_data)
-	return extension.registry_dispatch_dcs(&t.extensions, payload, user_data)
+	if extension.registry_dispatch_dcs(&t.extensions, payload, user_data) do return true
+	_outbox_emit_unknown(t, .DCS, 0, payload)
+	return false
+}
+
+_terminal_on_bell :: proc(user_data: rawptr) {
+	if user_data == nil do return
+	_outbox_emit_bell((^Terminal)(user_data))
 }
 
 _terminal_on_clear :: proc(user_data: rawptr, mode: int) {
@@ -310,6 +331,7 @@ _terminal_on_clear :: proc(user_data: rawptr, mode: int) {
 	case: return
 	}
 	extension.registry_dispatch_clear(&t.extensions, scope, user_data)
+	_outbox_emit_screen_mode(t, .Clear, false, mode)
 	if t.on_clear != nil do t.on_clear(t.user_data, mode)
 }
 
@@ -341,6 +363,7 @@ _terminal_on_alt_screen :: proc(user_data: rawptr, enter: bool, mode: int) {
 	t.parser.scroll_left = 0
 	t.parser.scroll_right = max(0, t.cols - 1)
 	damage.damage_mark_all(&t.damage, 1)
+	_outbox_emit_screen_mode(t, .Alt_Screen, enter, 0)
 	if t.on_alt_screen != nil do t.on_alt_screen(t.user_data, enter)
 }
 

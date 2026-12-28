@@ -1,5 +1,6 @@
 package terminal_parser
 
+import "base:runtime"
 import decimal "../../decimal"
 import "core:strings"
 import cell "../cell"
@@ -25,16 +26,107 @@ parser_response_fits :: proc(p: ^Parser, n: int) -> bool {
 	return len(p.response_buf) - p.response_off + n <= RESPONSE_MAX_BYTES
 }
 
-// parser_drain_response moves queued replies, oldest first, into out.
-parser_drain_response :: proc(p: ^Parser, out: []u8) -> int {
-	if p == nil || p.response_off >= len(p.response_buf) do return 0
-	n := copy(out, p.response_buf[p.response_off:])
-	p.response_off += n
-	if p.response_off == len(p.response_buf) {
-		clear(&p.response_buf) // keeps its capacity: a warm parser does not allocate
-		p.response_off = 0
+// parser_reserve_async_reply inserts an ordered placeholder at the current end
+// of response_buf for an asynchronous query (V6). Replies emitted after this
+// point are held behind it until parser_resolve_async_reply resolves id.
+parser_reserve_async_reply :: proc(p: ^Parser, id: u64) -> bool {
+	if p == nil || id == 0 || p.async_reply_count >= ASYNC_REPLY_MAX do return false
+	p.async_replies[p.async_reply_count] = {
+		used = true,
+		id   = id,
+		pos  = len(p.response_buf),
 	}
-	return n
+	p.async_reply_count += 1
+	return true
+}
+
+// parser_resolve_async_reply fills (or cancels when reply is empty) the
+// placeholder for id, unblocking replies queued after it once it reaches the
+// head of the drain queue (V6).
+parser_resolve_async_reply :: proc(p: ^Parser, id: u64, reply: []u8, allocator: runtime.Allocator) -> bool {
+	if p == nil || id == 0 do return false
+	for i in 0 ..< p.async_reply_count {
+		s := &p.async_replies[i]
+		if !s.used || s.id != id || s.ready do continue
+		if len(reply) > 0 {
+			if !parser_response_fits(p, len(reply)) {
+				p.responses_dropped += 1
+			} else {
+				buf := make([]u8, len(reply), allocator)
+				copy(buf, reply)
+				s.reply_buf = buf
+				s.allocator = allocator
+			}
+		}
+		s.ready = true
+		return true
+	}
+	return false
+}
+
+@(private = "file")
+_parser_clear_async_replies :: proc(p: ^Parser) {
+	if p == nil do return
+	for i in 0 ..< p.async_reply_count {
+		s := &p.async_replies[i]
+		if len(s.reply_buf) > 0 do delete(s.reply_buf, s.allocator)
+		s^ = {}
+	}
+	p.async_reply_count = 0
+}
+
+// parser_drain_response moves queued replies, oldest first, into out.
+// Stops before any unresolved asynchronous reply so replies always leave in
+// exact stream query order (V6).
+parser_drain_response :: proc(p: ^Parser, out: []u8) -> int {
+	if p == nil || len(out) == 0 do return 0
+	if p.async_reply_count == 0 {
+		if p.response_off >= len(p.response_buf) do return 0
+		n := copy(out, p.response_buf[p.response_off:])
+		p.response_off += n
+		if p.response_off == len(p.response_buf) {
+			clear(&p.response_buf) // keeps its capacity: a warm parser does not allocate
+			p.response_off = 0
+		}
+		return n
+	}
+
+	written := 0
+	for written < len(out) {
+		if p.async_reply_count == 0 {
+			if p.response_off < len(p.response_buf) {
+				n := copy(out[written:], p.response_buf[p.response_off:])
+				p.response_off += n
+				written += n
+			}
+			if p.response_off == len(p.response_buf) {
+				clear(&p.response_buf)
+				p.response_off = 0
+			}
+			break
+		}
+		head := &p.async_replies[0]
+		if p.response_off < head.pos {
+			n := copy(out[written:], p.response_buf[p.response_off:head.pos])
+			p.response_off += n
+			written += n
+			if p.response_off < head.pos do break
+		}
+		if !head.ready do break
+		if head.reply_off < len(head.reply_buf) {
+			n := copy(out[written:], head.reply_buf[head.reply_off:])
+			head.reply_off += n
+			written += n
+			if head.reply_off < len(head.reply_buf) do break
+		}
+		if len(head.reply_buf) > 0 do delete(head.reply_buf, head.allocator)
+		for i := 1; i < p.async_reply_count; i += 1 {
+			p.async_replies[i - 1] = p.async_replies[i]
+		}
+		p.async_reply_count -= 1
+		p.async_replies[p.async_reply_count] = {}
+	}
+	return written
 }
 
 parser_init :: proc(p: ^Parser, rows, cols: int) {
@@ -111,6 +203,7 @@ parser_init :: proc(p: ^Parser, rows, cols: int) {
 	}
 	clear(&p.response_buf)
 	p.response_off = 0
+	_parser_clear_async_replies(p)
 	p.utf8_state = 0
 	p.utf8_len = 0
 	p.prompt_state = .None
@@ -120,11 +213,13 @@ parser_init :: proc(p: ^Parser, rows, cols: int) {
 	p.on_csi = nil
 	p.on_apc = nil
 	p.on_dcs = nil
+	p.on_bell = nil
 	p.user_data = nil
 }
 
 parser_destroy :: proc(p: ^Parser) {
 	if p == nil do return
+	_parser_clear_async_replies(p)
 	delete(p.osc_buf)
 	p.osc_buf = nil
 	delete(p.apc_buf)
@@ -141,7 +236,7 @@ parser_reset :: proc(p: ^Parser, rows, cols: int) {
 	egc_pool := p.egc_pool
 	active_grid, active_damage := p.active_grid, p.active_damage
 	on_osc, on_csi, on_apc, on_dcs := p.on_osc, p.on_csi, p.on_apc, p.on_dcs
-	on_clear, on_scroll, on_alt_screen := p.on_clear, p.on_scroll, p.on_alt_screen
+	on_clear, on_scroll, on_alt_screen, on_bell := p.on_clear, p.on_scroll, p.on_alt_screen, p.on_bell
 	cell_w, cell_h, user_data := p.cell_w, p.cell_h, p.user_data
 	light := p.color_scheme_light // the theme's, not program state
 	parser_init(p, rows, cols)
@@ -149,7 +244,7 @@ parser_reset :: proc(p: ^Parser, rows, cols: int) {
 	p.egc_pool = egc_pool
 	p.active_grid, p.active_damage = active_grid, active_damage
 	p.on_osc, p.on_csi, p.on_apc, p.on_dcs = on_osc, on_csi, on_apc, on_dcs
-	p.on_clear, p.on_scroll, p.on_alt_screen = on_clear, on_scroll, on_alt_screen
+	p.on_clear, p.on_scroll, p.on_alt_screen, p.on_bell = on_clear, on_scroll, on_alt_screen, on_bell
 	p.cell_w, p.cell_h, p.user_data = cell_w, cell_h, user_data
 }
 
@@ -377,7 +472,7 @@ parser_parse_byte :: proc(p: ^Parser, g: ^grid.Grid, d: ^damage.Damage_Tracker, 
 			p.cursor.col = max(min_col, p.cursor.col - 1)
 			p.cursor.pending_wrap = false
 		case 0x07: // BEL
-			// Bell ignored in core
+			if p.on_bell != nil do p.on_bell(p.user_data)
 		case 0x0E: // SO - lock shift G1 into GL
 			p.gl = 1
 		case 0x0F: // SI - lock shift G0 into GL

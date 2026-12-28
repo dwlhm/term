@@ -29,7 +29,7 @@ test_V7_every_dropped_effect_is_counted :: proc(t: ^testing.T) {
 	term.terminal_take_events(&tv, &events)
 	received, dropped, dropped_at := 0, 0, -1
 	for ev, i in events {
-		switch e in ev {
+		#partial switch e in ev {
 		case extension.Terminal_Notification:
 			n := e
 			body := extension.terminal_notification_body(&n)

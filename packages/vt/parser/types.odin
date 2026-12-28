@@ -1,5 +1,6 @@
 package terminal_parser
 
+import "base:runtime"
 import cell "../cell"
 import damage "../damage"
 import egc "../egc"
@@ -181,6 +182,21 @@ CLEAR_ALL      :: 5 // RIS: the screen and the scrollback
 // left. `mode` carries the original DEC private mode number (47/1047/1049).
 Alt_Screen_Callback :: #type proc(user_data: rawptr, enter: bool, mode: int)
 Scroll_Callback :: #type proc(user_data: rawptr, n: int, top, bottom: int)
+Bell_Callback   :: #type proc(user_data: rawptr)
+
+// ASYNC_REPLY_MAX: pending asynchronous query replies (e.g. OSC 52 clipboard
+// read) held in stream order behind synchronous replies (V6).
+ASYNC_REPLY_MAX :: 16
+
+Async_Reply_Slot :: struct {
+	used:      bool,
+	id:        u64,
+	pos:       int, // byte offset in response_buf where this reply sits
+	ready:     bool,
+	reply_buf: []u8, // nil = cancelled/denied; owned by allocator
+	reply_off: int,
+	allocator: runtime.Allocator,
+}
 
 Parser :: struct {
 	state:            Parser_State,
@@ -270,6 +286,8 @@ Parser :: struct {
 	response_buf:     [dynamic]u8, // replies the embedder has not drained, in query order
 	response_off:     int,         // bytes of response_buf already drained
 	responses_dropped: u64,        // whole replies past RESPONSE_MAX_BYTES
+	async_replies:    [ASYNC_REPLY_MAX]Async_Reply_Slot,
+	async_reply_count: int,
 
 	utf8_state:       u8,
 	utf8_len:         u8,
@@ -290,6 +308,7 @@ Parser :: struct {
 	on_clear:         Clear_Callback,
 	on_scroll:        Scroll_Callback,
 	on_alt_screen:    Alt_Screen_Callback,
+	on_bell:          Bell_Callback,
 	cell_w:           int,
 	cell_h:           int,
 	user_data:        rawptr,

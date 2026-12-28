@@ -91,7 +91,7 @@ palette_index :: proc(c: ss.Color, default_index: u8) -> u8 {
 // into allocator.
 event_of :: proc(ev: terminal.Terminal_Event, allocator: mem.Allocator) -> ss.Event {
 	ev := ev
-	switch &e in ev {
+	#partial switch &e in ev {
 	case extension.Terminal_Notification:
 		title, body := string(e.title_buf[:e.title_len]), string(e.body_buf[:e.body_len])
 		return ss.Notify_Event{title = strings.clone(title, allocator), body = strings.clone(body, allocator)}
