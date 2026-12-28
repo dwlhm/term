@@ -73,7 +73,9 @@ session_open_peer :: proc(c: ^ipc.Client, role: proto.Stream_Role, peer: string,
 	at, err := session_endpoint_peer(dir_buf[:], peer)
 	if err.kind != .None do return err
 	// A viewer takes image pixels as fds (state sync, Image_Shm); nobody else takes any.
-	opts := ipc.Client_Opts{role = u8(role), accept_fds = role == .Viewer, keepalive_ms = proto.SESSION_KEEPALIVE_MS}
+	// Local Derived tiers (term-history) are exempt from idle_ms so idle core stays at 0 Hz.
+	keepalive := 0 if role == .Derived && peer == "" else proto.SESSION_KEEPALIVE_MS
+	opts := ipc.Client_Opts{role = u8(role), accept_fds = role == .Viewer, keepalive_ms = keepalive}
 	if start && peer == "" {
 		if core_exe := tier_exe(exe_buf[:], TIER_CORE_ARGV0); core_exe != "" {
 			opts.start = {TIER_CORE_ARGV0}

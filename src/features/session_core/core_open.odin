@@ -33,6 +33,7 @@ core_listen :: proc(c: ^Core) -> ipc.Error {
 	if c.dir, err = rt.session_dir(c.dir_buf[:]); err.kind != .None do return err
 	return ipc.server_open(&c.srv, {c.dir, rt.CORE_SOCKET}, proto.session(), &c.set, {
 		max_peers = CORE_MAX_VIEWERS, busy_reason = CORE_BUSY_REASON, idle_ms = proto.SESSION_IDLE_MS,
+		no_idle_roles = {int(proto.Stream_Role.Derived)},
 		reserve = 1, reserve_role = u8(proto.Stream_Role.Viewer), // a window can still connect when commands filled the rest
 	})
 }

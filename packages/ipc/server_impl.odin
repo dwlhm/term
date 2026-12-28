@@ -149,7 +149,7 @@ _peer_late :: proc(data: rawptr) {
 @(private = "file")
 _peer_idle_from_now :: proc(slot: ^_Peer_Slot) {
 	k := slot.srv
-	if k.opts.idle_ms <= 0 do return
+	if k.opts.idle_ms <= 0 || int(slot.role) in k.opts.no_idle_roles do return
 	if s := _poll_source(k.set, slot.src); s != nil do s.due = time.tick_now()._nsec + i64(k.opts.idle_ms) * 1_000_000
 }
 

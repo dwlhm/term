@@ -41,6 +41,25 @@ test_P47_idle_peers_are_dropped_keepalives_keep_them :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_P47_no_idle_roles_stay_without_keepalive :: proc(t: ^testing.T) {
+	testing.set_fail_timeout(t, 20 * time.Second)
+	dir := test_dir()
+	defer test_dir_remove(dir)
+	o: Owner
+	if !owner_open(t, &o, {dir, "s"}, _two_roles(), {idle_ms = 250, no_idle_roles = {int(_ROLE_RESERVED)}}) do return
+	defer owner_close(&o)
+	exempt, normal: ipc.Client
+	if !expect_ok(t, ipc.client_open(&exempt, {dir, "s"}, _two_roles(), {role = _ROLE_RESERVED}), "exempt joins") do return
+	defer ipc.client_close(&exempt)
+	if !expect_ok(t, ipc.client_open(&normal, {dir, "s"}, _two_roles(), {role = TEST_ROLE_CLIENT}), "normal joins") do return
+	defer ipc.client_close(&normal)
+	time.sleep(600 * time.Millisecond)
+	testing.expect(t, ping(t, &exempt, 11), "no_idle_roles peer stays connected without keepalive")
+	_, err := ipc.client_call(&normal, TEST_PING, []u8{2, 0, 0, 0}, {timeout = time.Second})
+	testing.expectf(t, err.kind == .Closed, "normal silent peer is still dropped after idle_ms, got %v", err.kind)
+}
+
+@(test)
 test_P48_reserved_slots_are_kept_for_their_role :: proc(t: ^testing.T) {
 	testing.set_fail_timeout(t, 20 * time.Second)
 	dir := test_dir()

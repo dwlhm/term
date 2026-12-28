@@ -30,8 +30,11 @@ Server_Opts :: struct {
 	max_payload: int,    // 0 = 1 MiB (.Line: 4096); at most 16 MiB
 	busy_reason: string, // FAIL Busy text; "" = "all connections are in use"
 	// idle_ms: a joined peer that sends nothing (not even a keepalive, see
-	// Client_Opts.keepalive_ms) this long is dropped; 0 = never.
-	idle_ms:     int,
+	// Client_Opts.keepalive_ms) this long is dropped; 0 = never. Roles in
+	// no_idle_roles are exempt (e.g. co-located internal tiers that wake 0 Hz
+	// when idle and report death via socket EOF).
+	idle_ms:       int,
+	no_idle_roles: bit_set[0..<64],
 	// reserve slots of max_peers are kept for peers of reserve_role: others
 	// are refused Busy once only that many places are left (a GUI can still
 	// connect when other clients took the rest).
