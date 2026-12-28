@@ -1,6 +1,6 @@
 #!/bin/sh
 # check_termctl_exit_codes.sh <termctl>: law C4 (Term core Spec v0, tab
-# termctl; docs/SPEC.md §3.4) — each condition gives its exit code. Runs the
+# termctl; docs/internal/TERMCTL_SPEC.md §5) — each condition gives its exit code. Runs the
 # real binary in a sandbox session dir of its own (AGENTS.md), so the user's
 # Term is not touched; its core exits once the last session ends.
 ctl=$1

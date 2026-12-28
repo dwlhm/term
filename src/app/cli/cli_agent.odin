@@ -342,7 +342,7 @@ app_fail_code :: proc(err: plat_ipc.Error) -> int {
 		#partial switch proto.Fail_Code(err.code) {
 		case .Timeout:                       return EXIT_TIMEOUT
 		case .Name_Taken:                    return EXIT_USAGE
-		case .Forbidden, .Busy, .Unsupported: return EXIT_REJECTED // docs/SPEC.md §3.4: refused
+		case .Forbidden, .Busy, .Unsupported: return EXIT_REJECTED // docs/internal/TERMCTL_SPEC.md §5: refused
 		}
 	}
 	return EXIT_ERROR

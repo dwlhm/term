@@ -1,9 +1,9 @@
 package feature_session_runtime
 
-// A peer link: termbridge shows the core of a linked machine as
-// $TERM_SESSION_DIR/peers/<name>.sock (docs/SPEC.md §4.1). A process aimed at
+// A peer link: term-bridge shows the core of a linked machine as
+// $TERM_SESSION_DIR/peers/<name>.sock (docs/internal/PEER_SPEC.md §2, §5). A process aimed at
 // a peer (termctl --peer) opens its session links there and speaks the same
-// session link; it never starts a core for one (§3.4).
+// session link; it never starts a core for one (docs/internal/TERMCTL_SPEC.md §2).
 
 import "core:fmt"
 import "core:strings"

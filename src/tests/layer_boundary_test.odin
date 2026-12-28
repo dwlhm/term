@@ -179,7 +179,7 @@ test_layer_import_boundaries :: proc(t: ^testing.T) {
 	}
 }
 
-// docs/SPEC.md §1.3: termd and termctl build and run without a GUI library.
+// docs/internal/SPEC.md §1 (Headless-First): termd and termctl build and run without a GUI library.
 // Every package they reach, transitively, is checked (test files are not
 // linked, so they are skipped).
 @(private = "file")

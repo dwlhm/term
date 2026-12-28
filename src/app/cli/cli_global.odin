@@ -1,6 +1,6 @@
 package cli
 
-// The options before a termctl verb (docs/SPEC.md §3.3):
+// The options before a termctl verb (docs/internal/TERMCTL_SPEC.md §2):
 // `termctl [--peer <name>] [--session-dir <dir>] <verb> …`.
 
 import "core:fmt"

@@ -2,7 +2,7 @@ package cli
 
 import "core:sys/posix"
 
-// Exit codes of termctl and termd (docs/SPEC.md §2.3, §3.4); term's own
+// Exit codes of termctl and termd (docs/internal/TERMCTL_SPEC.md §5); term's own
 // verbs use the same table.
 EXIT_OK          :: 0
 EXIT_ERROR       :: 1   // the operation failed

@@ -1,7 +1,7 @@
 package cli
 
-// app_fail turns a failed request into termctl's exit code (docs/SPEC.md
-// §3.4, docs/CLI.md): 5 when the core refused it (Forbidden, Busy,
+// app_fail turns a failed request into termctl's exit code (docs/internal/TERMCTL_SPEC.md
+// §5): 5 when the core refused it (Forbidden, Busy,
 // Unsupported), 3 on a timeout, 2 with no core or a taken name, 1 for any
 // other failure.
 

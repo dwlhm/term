@@ -1,7 +1,7 @@
 package feature_session_runtime_tests
 
 // termctl --peer <name> reaches $TERM_SESSION_DIR/peers/<name>.sock instead
-// of core.sock (docs/SPEC.md §3.1, §3.4); a missing link is "no core", and
+// of core.sock (docs/internal/TERMCTL_SPEC.md §2, §5); a missing link is "no core", and
 // no core is ever started for a peer.
 
 import "core:fmt"

@@ -1,7 +1,7 @@
 package cli
 
 // termctl's global options (--peer, --session-dir, $TERM_PEER), `attach`
-// and `new -it` (docs/SPEC.md §3.3, §3.4): parsing, and every refusal that
+// and `new -a` (docs/internal/TERMCTL_SPEC.md §2, §3.2, §5): parsing, and every refusal that
 // must happen before a core is reached or a session is made.
 
 import "core:fmt"

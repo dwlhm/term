@@ -1,6 +1,6 @@
 package termctl
 
-// termctl: the session client (docs/SPEC.md §3). It starts a core through
+// termctl: the session client (docs/internal/SPEC.md §3, docs/internal/TERMCTL_SPEC.md). It starts a core through
 // the term-core helper beside it, never as one itself.
 
 import "core:os"

@@ -177,7 +177,7 @@ test_format_roundtrip :: proc(t: ^testing.T) {
 	testing.expect(t, err == .None && back.name == "a b", "the newline became a space")
 }
 
-// ctl.sock is strictly local and owner-only (docs/SPEC.md §1.5): no line may
+// ctl.sock is strictly local and owner-only (docs/internal/SPEC.md §4): no line may
 // assert another principal, so an as= prefix is no verb.
 @test
 test_principal_prefix_is_refused :: proc(t: ^testing.T) {

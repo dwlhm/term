@@ -172,7 +172,7 @@ test_security_sandbox_and_size_limit :: proc(t: ^testing.T) {
 	testing.expectf(t, !res_big.ok && strings.contains(res_big.err, "limit"), "oversize source rejected, got %q", res_big.err)
 }
 
-// The message class went with tell/queue (docs/SPEC.md §2.3): an owner's
+// The message class went with tell/queue (docs/internal/GRANT_SPEC.md §3): an owner's
 // grant file that still names it is refused, not read as a narrower grant.
 @(test)
 test_message_class_is_refused :: proc(t: ^testing.T) {

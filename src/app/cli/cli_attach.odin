@@ -1,8 +1,8 @@
 package cli
 
-// `termctl attach <id|name>` and `termctl new -it`: this terminal shows the
+// `termctl <id|name|.> attach` and `termctl new -a`: this terminal shows the
 // session, as `docker attach` does, until Enter then `~.` detaches
-// (docs/SPEC.md §3.1, Interactive TTY). No Term.app is needed.
+// (docs/internal/TERMCTL_SPEC.md §3.2). No Term.app is needed.
 
 import "core:fmt"
 import "core:sys/posix"

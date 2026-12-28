@@ -16,7 +16,7 @@ if [ ! -d "$APP_BUNDLE" ]; then
 fi
 
 EXEC="$APP_BUNDLE/Contents/MacOS/term"
-# The headless binaries (docs/SPEC.md §1.3) link no library outside the OS.
+# The headless binaries (docs/internal/SPEC.md §1, Headless-First) link no library outside the OS.
 HEADLESS=("$APP_BUNDLE/Contents/MacOS/termd" "$APP_BUNDLE/Contents/MacOS/termctl" "$APP_BUNDLE/Contents/Helpers/term-bridge")
 for bin in "$EXEC" "${HEADLESS[@]}"; do
     if [ ! -f "$bin" ]; then
