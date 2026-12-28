@@ -33,11 +33,16 @@ core_adopt_holders :: proc(c: ^Core) {
 	defer os.close(dir)
 	entries, _ := os.read_dir(dir, -1, context.temp_allocator)
 	for e in entries {
+		if strings.has_prefix(e.name, HOLDER_PREFIX) && strings.has_suffix(e.name, ".sock.lock") {
+			sock_name := e.name[:len(e.name) - len(".lock")]
+			_ = ipc.endpoint_cleanup_stale({c.dir, sock_name})
+			continue
+		}
 		if !strings.has_prefix(e.name, HOLDER_PREFIX) || !strings.has_suffix(e.name, ".sock") do continue
 		buf: [256]u8
 		path, ok := rt.session_path(buf[:], c.dir, e.name)
 		if !ok do continue
-		if !_holder_connect(c, path) && !ipc.endpoint_alive(_endpoint(path)) do _unlink_socket(path)
+		if !_holder_connect(c, path) do _ = ipc.endpoint_cleanup_stale(_endpoint(path))
 	}
 	free_all(context.temp_allocator)
 	// Settle the handshakes so adopted sessions exist before viewers arrive.
@@ -98,13 +103,6 @@ _holder_connect :: proc(c: ^Core, path: string) -> bool {
 _endpoint :: proc(path: string) -> ipc.Endpoint {
 	slash := strings.last_index_byte(path, '/')
 	return {path[:max(slash, 0)], path[slash + 1:]}
-}
-
-@(private = "file")
-_unlink_socket :: proc(path: string) {
-	cbuf: [256]u8
-	copy(cbuf[:], path)
-	posix.unlink(cstring(raw_data(cbuf[:])))
 }
 
 // CORE_INPUT_BACKLOG_MAX: input is only queued for a holder while its link
@@ -255,9 +253,9 @@ _holder_drop :: proc(c: ^Core, hi: int) {
 	}
 	h := &c.holders[hi]
 	ipc.link_close(&h.link)
-	// A holder killed outright leaves its socket; nobody answers there any more.
+	// A holder killed outright leaves its socket and .lock; nobody answers there any more.
 	path := string(h.path_buf[:h.path_len])
-	if len(path) > 0 && !ipc.endpoint_alive(_endpoint(path)) do _unlink_socket(path)
+	if len(path) > 0 do _ = ipc.endpoint_cleanup_stale(_endpoint(path))
 	h^ = {}
 }
 

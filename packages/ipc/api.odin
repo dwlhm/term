@@ -91,6 +91,13 @@ endpoint_alive :: proc(at: Endpoint) -> bool {
 	return err.kind == .None && _probe_settled(path)
 }
 
+// endpoint_cleanup_stale removes a socket and its <socket>.lock left behind by
+// a dead server at at. Returns true when at is not live and any stale files
+// were cleaned; false if a server holds the lock or listens, or at is unsafe.
+endpoint_cleanup_stale :: proc(at: Endpoint) -> bool {
+	return _cleanup_stale_endpoint(at)
+}
+
 // server_can_send_ctl: true when the peer's control ring has room for extra bytes.
 server_can_send_ctl :: proc(s: ^Server, peer: Peer, bytes: int) -> bool {
 	k := _server(s)

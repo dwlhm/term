@@ -168,6 +168,22 @@ _bind_listener :: proc(path: string) -> (fd: posix.FD, ino: u64, lock: _Lock, er
 	return fd, ino, lock, {}
 }
 
+// _cleanup_stale_endpoint acquires <path>.lock, removes a stale socket if
+// nobody listens on it, and unlinks <path>.lock on release.
+@(private)
+_cleanup_stale_endpoint :: proc(at: Endpoint) -> bool {
+	path_buf: [_SUN_PATH]u8
+	path, err := _endpoint_path(at, path_buf[:])
+	if err.kind != .None do return false
+	path_c: [256]u8
+	cpath, ok := cstring_from(path_c[:], path)
+	if !ok do return false
+	lock, lerr := _lock_acquire(path)
+	if lerr.kind != .None do return false
+	defer _lock_release(&lock, path)
+	return _clear_stale_socket(path, cpath).kind == .None
+}
+
 // _peer_uid returns the effective uid of the connected peer.
 // Darwin: getpeereid (foreign import libc). Linux: getsockopt SO_PEERCRED.
 @(private)

@@ -242,3 +242,41 @@ test_P51_unsafe_lock_file_is_refused :: proc(t: ^testing.T) {
 	posix.chmod(cstr(_lock_file_path(at_perm)), {.IRUSR, .IWUSR, .IROTH})
 	expect_kind(t, ipc.server_open(&srv, at_perm, test_protocol(), &set), .Unsafe_Path, "world-readable lock file")
 }
+
+@(test)
+test_P51_cleanup_stale_removes_dead_socket_and_lock_only :: proc(t: ^testing.T) {
+	testing.set_fail_timeout(t, 15 * time.Second)
+	dir := test_dir()
+	defer test_dir_remove(dir)
+	at := ipc.Endpoint{dir, "h.dead.sock"}
+	pid, ready_r, go_w, spawned := _spawn_lock_child(at)
+	if !testing.expect(t, spawned, "spawn lock child") do return
+	defer posix.close(ready_r)
+	b: u8
+	if !testing.expect(t, posix.read(ready_r, &b, 1) == 1, "child acquired lock") {
+		posix.close(go_w)
+		child_reap(pid)
+		return
+	}
+	// While child is alive, cleanup must refuse and leave both files intact.
+	testing.expect(t, !ipc.endpoint_cleanup_stale(at), "live lock holder is not cleaned")
+	testing.expect(t, inode(sock_path(at)) != 0, "live socket stays")
+	testing.expect(t, inode(_lock_file_path(at)) != 0, "live lock stays")
+
+	// Child exits without unlinking either file (like kill -9).
+	posix.close(go_w)
+	status: c.int
+	for posix.waitpid(pid, &status, {}) == -1 && posix.errno() == .EINTR {}
+
+	testing.expect(t, ipc.endpoint_cleanup_stale(at), "dead endpoint cleaned")
+	testing.expect_value(t, inode(sock_path(at)), posix.ino_t(0))
+	testing.expect_value(t, inode(_lock_file_path(at)), posix.ino_t(0))
+
+	// Orphan .lock file alone is also cleaned.
+	orphan := ipc.Endpoint{dir, "h.orphan.sock"}
+	lfd := posix.open(cstr(_lock_file_path(orphan)), {.RDWR, .CREAT, .CLOEXEC}, {.IRUSR, .IWUSR})
+	if lfd >= 0 do posix.close(lfd)
+	testing.expect(t, inode(_lock_file_path(orphan)) != 0, "orphan lock exists")
+	testing.expect(t, ipc.endpoint_cleanup_stale(orphan), "orphan lock cleaned")
+	testing.expect_value(t, inode(_lock_file_path(orphan)), posix.ino_t(0))
+}
