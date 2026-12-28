@@ -274,8 +274,8 @@ terminal_view_encode_pane :: proc(
 		radius,
 		is_focused,
 		opacity,
-		terminal_render.SEARCH_MATCH_FG if search_highlight else terminal_render.SELECTION_DEFAULT_FG,
-		terminal_render.SEARCH_MATCH_BG if search_highlight else terminal_render.SELECTION_DEFAULT_BG,
+		terminal_render.theme_search_match_fg() if search_highlight else terminal_render.theme_selection_fg(),
+		terminal_render.theme_search_match_bg() if search_highlight else terminal_render.theme_selection_bg(),
 	)
 	g^, d^ = sess.term.grid, sess.term.damage
 	sess.term.grid, sess.term.damage = saved_g, saved_d

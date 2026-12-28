@@ -42,11 +42,13 @@ Pane_Config :: struct {
 	opacity: f32 `json:"opacity"`,
 }
 
-// Theme_Config holds color overrides driven from config.json. Colors use
-// "#RRGGBB" hex strings; empty strings keep the built-in theme defaults
-// (ui.TERMINAL_THEME_DEFAULT). background, foreground and cursor are the
-// terminal's default colours; palette[i] is ANSI colour i.
+// Theme_Config holds color scheme and overrides driven from config.json5.
+// `mode` is "system" (default: follows OS appearance), "dark", or "light".
+// Colors use "#RRGGBB" hex strings; empty strings keep the built-in dark/light
+// palette defaults. background, foreground and cursor are the terminal's
+// default colours; palette[i] is ANSI colour i.
 Theme_Config :: struct {
+	mode:                  string     `json:"mode"`,
 	background:            string     `json:"background"`,
 	foreground:            string     `json:"foreground"`,
 	cursor:                string     `json:"cursor"`,
@@ -252,11 +254,44 @@ _config_parse_hex_color :: proc(s: string) -> ([4]f32, bool) {
 	return {f32(r) / 255.0, f32(g) / 255.0, f32(b) / 255.0, 1.0}, true
 }
 
-// config_resolve_hyperlink_colors resolves the hover highlight colors, falling
-// back to the built-in theme tokens when the config omits them.
-config_resolve_hyperlink_colors :: proc(cfg: ^App_Config) -> (openable, blocked: [4]f32) {
-	openable = ui.COLOR_HYPERLINK_OPENABLE_BG
-	blocked = ui.COLOR_HYPERLINK_BLOCKED_BG
+// config_resolve_theme_mode resolves theme.mode ("system", "dark", "light"),
+// defaulting to .System (follows OS appearance).
+config_resolve_theme_mode :: proc(cfg: ^App_Config) -> ui.Theme_Mode {
+	if cfg == nil do return .System
+	raw := strings.trim_space(cfg.theme.mode)
+	if len(raw) == 0 do return .System
+	if strings.equal_fold(raw, "dark") do return .Dark
+	if strings.equal_fold(raw, "light") do return .Light
+	return .System
+}
+
+// config_theme_mode_string returns the canonical JSON5 string for mode.
+config_theme_mode_string :: proc "contextless" (mode: ui.Theme_Mode) -> string {
+	switch mode {
+	case .System: return "system"
+	case .Dark:   return "dark"
+	case .Light:  return "light"
+	}
+	return "system"
+}
+
+// config_resolve_color_scheme turns theme.mode + OS system theme into a
+// concrete .Dark or .Light Color_Scheme (.UNKNOWN falls back to .Dark).
+config_resolve_color_scheme :: proc(cfg: ^App_Config, system_theme: sdl3.SystemTheme) -> ui.Color_Scheme {
+	switch config_resolve_theme_mode(cfg) {
+	case .Dark:   return .Dark
+	case .Light:  return .Light
+	case .System: return .Light if system_theme == .LIGHT else .Dark
+	}
+	return .Dark
+}
+
+// config_resolve_hyperlink_colors resolves the hover highlight colors for scheme,
+// falling back to the built-in theme tokens when the config omits them.
+config_resolve_hyperlink_colors :: proc(cfg: ^App_Config, scheme := ui.Color_Scheme.Dark) -> (openable, blocked: [4]f32) {
+	p := ui.chrome_palette_for(scheme)
+	openable = p.hyperlink_openable_bg
+	blocked = p.hyperlink_blocked_bg
 	if cfg == nil do return
 	if len(cfg.theme.hyperlink_openable_bg) > 0 {
 		if c, ok := _config_parse_hex_color(cfg.theme.hyperlink_openable_bg); ok do openable = c
@@ -267,13 +302,13 @@ config_resolve_hyperlink_colors :: proc(cfg: ^App_Config) -> (openable, blocked:
 	return
 }
 
-// config_resolve_terminal_theme resolves the terminal theme: the built-in
-// ui.TERMINAL_THEME_DEFAULT with the config's overrides. foreground,
-// background and cursor are the default colours (SGR 39, SGR 49, the text
-// cursor), not palette entries; palette[i] is ANSI colour i. changed = true
-// when any override applied.
-config_resolve_terminal_theme :: proc(cfg: ^App_Config) -> (theme: ui.Terminal_Theme, changed: bool) {
-	theme = ui.TERMINAL_THEME_DEFAULT
+// config_resolve_terminal_theme resolves the terminal theme for scheme: the
+// built-in dark (Catppuccin Mocha) or light (Catppuccin Latte) palette with the
+// config's overrides. foreground, background and cursor are the default colours
+// (SGR 39, SGR 49, the text cursor), not palette entries; palette[i] is ANSI
+// colour i. changed = true when any override applied.
+config_resolve_terminal_theme :: proc(cfg: ^App_Config, scheme := ui.Color_Scheme.Dark) -> (theme: ui.Terminal_Theme, changed: bool) {
+	theme = ui.terminal_theme_for(scheme)
 	if cfg == nil do return theme, false
 	override :: proc(spec: string, into: ^[3]u8) -> bool {
 		if len(spec) == 0 do return false

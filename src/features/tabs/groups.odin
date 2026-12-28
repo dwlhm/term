@@ -38,6 +38,7 @@ Tab_Group :: struct {
 	key_buf:            [GROUP_KEY_MAX + 1]u8,
 	key_len:            int,
 	color:              [4]f32,
+	color_index:        u8,
 	origin:             Group_Origin,
 	last_active_tab_id: u32,
 }
@@ -84,7 +85,9 @@ tabs_manager_create_group :: proc(tm: ^Tabs_Manager, name: string, origin: Group
 	g := Tab_Group{id = group_id, origin = origin}
 	g.name_len = copy(g.name_buf[:], name)
 	g.key_len = copy(g.key_buf[:], key)
-	g.color = group_color_from_key(key if len(key) > 0 else name)
+	idx := group_color_index_from_key(key if len(key) > 0 else name)
+	g.color_index = u8(idx)
+	g.color = group_color_at(idx)
 	append(&tm.groups, g)
 	return group_id, true
 }
@@ -125,8 +128,19 @@ tabs_manager_rename_group :: proc(tm: ^Tabs_Manager, id: u32, new_name: string) 
 tabs_manager_set_group_color :: proc(tm: ^Tabs_Manager, id: u32, color_index: int) -> bool {
 	g := tabs_manager_find_group(tm, id)
 	if g == nil || color_index < 0 || color_index >= GROUP_COLOR_COUNT do return false
+	g.color_index = u8(color_index)
 	g.color = group_color_at(color_index)
 	return true
+}
+
+// tabs_manager_refresh_group_colors updates each group's RGBA color from the
+// active theme palette after a Dark/Light mode change.
+tabs_manager_refresh_group_colors :: proc(tm: ^Tabs_Manager) {
+	if tm == nil do return
+	for &g in tm.groups {
+		idx := int(g.color_index) % GROUP_COLOR_COUNT
+		g.color = group_color_at(idx)
+	}
 }
 
 // tabs_manager_group_use_order: that of its most recently shown tab, 0 = none was shown.

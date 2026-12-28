@@ -103,6 +103,7 @@ popup_chips_view :: proc(v: ^Popup_Chips_View, tabs: ^tabs_feat.Tabs_Manager, mu
 	_, tab := tabs_feat.tabs_manager_get_active(tabs)
 	found := min(tab_popups(mux, tab, v.targets[:]), POPUP_CHIPS_CAP)
 	focused := mux_feat.multiplexer_get_focused_pane(mux)
+	p := term_palette()
 	for &target, i in v.targets[:found] {
 		root := mux_feat.multiplexer_get_pane(mux, target.pane_id)
 		label := popup_label(root, target.surface_id)
@@ -111,14 +112,14 @@ popup_chips_view :: proc(v: ^Popup_Chips_View, tabs: ^tabs_feat.Tabs_Manager, mu
 			icon         = program_icon_ref(icons, root.session),
 			letter       = _avatar_letter(&v.letters[i], label),
 			label        = label,
-			avatar_color = POPUP_AVATAR_COLORS[(target.pane_id + u32(target.surface_id)) % len(POPUP_AVATAR_COLORS)],
+			avatar_color = term_color(p.popup_avatars[(target.pane_id + u32(target.surface_id)) % len(p.popup_avatars)]),
 			open         = focused != nil && focused.session == root.session && focused.surface_id == target.surface_id,
 		}
 		// A minimized popup has no frame to show its status on.
 		if pane := mux_feat.multiplexer_find_surface_pane(mux, root.session, target.surface_id); pane != nil && pane.is_minimized {
 			#partial switch popup_status(root.session) {
 			case .Failed:
-				v.chips[i].status, v.chips[i].status_color = POPUP_FAILED_LABEL, PANE_FAILED
+				v.chips[i].status, v.chips[i].status_color = POPUP_FAILED_LABEL, term_color(p.danger)
 			case .Running:
 				v.chips[i].running = true
 			}
@@ -172,13 +173,14 @@ popup_chips_build :: proc(
 	reserve_right: f32 = 0,
 ) -> (clicked: Overview_Target, overflow_clicked: bool) {
 	right_x, max_width := popup_chips_room(window_w, pill, toast_right, reserve_right)
+	theme := term_popup_chips_theme(term_palette())
 	res := gui_widgets.popup_chips(ui, {
 		right_x   = right_x,
-		y         = pill.y + (pill.h - gui_widgets.POPUP_CHIPS_THEME_DEFAULT.height) / 2,
+		y         = pill.y + (pill.h - theme.height) / 2,
 		max_width = max_width,
 		chips     = v.chips[:v.count],
 		opacity   = opacity,
-		theme     = POPUP_CHIPS_TERM_THEME,
+		theme     = theme,
 	})
 	if res.clicked {
 		for chip, i in v.chips[:v.count] do if chip.id == res.clicked_id do clicked = v.targets[i]
@@ -201,7 +203,8 @@ _np_alpha :: proc "contextless" (c: gui.Color, a: f32) -> gui.Color {
 // circle with a hover hint when compact.
 top_bar_new_popup_button :: proc(ui: ^gui.Ui, window_w: f32, pill: gui.Layout_Rect, opacity: f32, compact: bool) -> (clicked: bool) {
 	if ui == nil || window_w <= 2 * POPUP_CHIPS_MARGIN + TOP_BAR_NEW_POPUP_SIZE do return false
-	theme := gui_widgets.POPUP_CHIPS_THEME_DEFAULT
+	p := term_palette()
+	theme := term_popup_chips_theme(p)
 	btn_w := TOP_BAR_NEW_POPUP_SIZE if compact else (NEW_POPUP_PAD_LEFT + NEW_POPUP_ICON_BOX + NEW_POPUP_GAP + gui.measure_text(ui, NEW_POPUP_LABEL, NEW_POPUP_LABEL_FONT).x + NEW_POPUP_PAD_RIGHT)
 	x := window_w - POPUP_CHIPS_MARGIN - btn_w
 	y := pill.y + (pill.h - TOP_BAR_NEW_POPUP_SIZE) / 2
@@ -220,7 +223,8 @@ top_bar_new_popup_button :: proc(ui: ^gui.Ui, window_w: f32, pill: gui.Layout_Re
 	defer gui.node_close(ui)
 	r := gui.response(ui, n)
 	hovered := .Hovered in r
-	bg := NEW_POPUP_BUTTON_HOVER_BG if hovered else theme.bg
+	hover_bg := gui.Color((p.surface_raised & ~u32(0xFF)) | 0xF0)
+	bg := hover_bg if hovered else theme.bg
 	gui.node_set_visual(ui, n, {
 		bg            = bg,
 		top_highlight = theme.top_highlight,

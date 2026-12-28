@@ -323,7 +323,9 @@ settings_modal :: proc(ui: ^gui.Ui, props: Settings_Props, key: u64 = 0, loc := 
 	}, {})
 	cr := gui.response(ui, cn)
 	cbg := theme.control_hover_bg if .Hovered in cr else theme.control_bg
-	close_shadow := gui.Shadow{offset = {0, 2}, blur = 8, color = _set_alpha(0x00000066, opacity)}
+	close_shadow_rgb := theme.shadow.color & ~gui.Color(0xFF)
+	close_shadow_a := u8(min(u32(0x66), u32(theme.shadow.color & 0xFF)))
+	close_shadow := gui.Shadow{offset = {0, 2}, blur = 8, color = _set_alpha(close_shadow_rgb | gui.Color(close_shadow_a), opacity)}
 	gui.node_set_visual(ui, cn, {
 		bg            = _set_alpha(cbg, opacity),
 		top_highlight = _set_alpha(theme.top_highlight, opacity),

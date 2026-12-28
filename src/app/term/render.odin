@@ -324,6 +324,12 @@ _app_raster_cursor :: proc(app: ^Term_App, enc: contract.Gpu_CommandEncoder, l: 
 		if rawptr(pass) != nil do contract.end_render_pass(pass)
 		return true
 	}
+	cur_rgb := [3]u8{
+		u8(clamp(app.cursor.last_color[0], 0, 1) * 255 + 0.5),
+		u8(clamp(app.cursor.last_color[1], 0, 1) * 255 + 0.5),
+		u8(clamp(app.cursor.last_color[2], 0, 1) * 255 + 0.5),
+	}
+	cur_text_col := [4]f32{0.98, 0.98, 1.0, 1.0} if ui.rgb_is_dark(cur_rgb) else [4]f32{0.067, 0.067, 0.106, 1.0}
 	terminal_view_encode_cursor(
 		&app.term_view,
 		enc,
@@ -337,7 +343,7 @@ _app_raster_cursor :: proc(app: ^Term_App, enc: contract.Gpu_CommandEncoder, l: 
 		app.cursor.last_is_bold,
 		parser_ptr.cursor.shape,
 		app.cursor.last_color,
-		{0.08, 0.09, 0.12, 1.0},
+		cur_text_col,
 		l.corner_radius,
 		0 if app.window_focused else max(1, app.layout.metrics.scale),
 	)

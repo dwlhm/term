@@ -61,15 +61,16 @@ automation_banner_props :: proc(
 	kind, noticed := notice.?
 	if len(owner) == 0 && !(noticed && kind == .None) do return {}, false
 	held := noticed && kind == .Held
+	p := term_palette()
 	text: string
-	dot := BANNER_DOT_ACCENT
+	dot := term_color(p.accent)
 	switch {
 	case len(owner) == 0:
-		text, dot = "No automation drives a pane here", BANNER_DOT_FAINT
+		text, dot = "No automation drives a pane here", term_color(p.text_faint)
 	case pass:
-		text, dot = fmt.bprintf(text_buf[:], "%s waits for you: type here", owner), BANNER_DOT_SUCCESS
+		text, dot = fmt.bprintf(text_buf[:], "%s waits for you: type here", owner), term_color(p.success)
 	case held:
-		dot = BANNER_DOT_WARNING
+		dot = term_color(p.warning)
 		if len(takeover_shortcut) > 0 {
 			text = fmt.bprintf(text_buf[:], "%s holds this session: your input is held · %s take over", owner, takeover_shortcut)
 		} else {
@@ -90,5 +91,6 @@ automation_banner_props :: proc(
 		dot_color = dot,
 		highlight = pass || held,
 		opacity   = 1.0,
+		theme     = term_banner_theme(p),
 	}, true
 }

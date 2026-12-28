@@ -129,10 +129,11 @@ attention_tab :: proc(tabs: ^tabs_feat.Tabs_Manager, mux: ^mux_feat.Multiplexer)
 
 @(private = "file")
 _toast_rim_for :: proc "contextless" (status: Overview_Status) -> gui.Color {
+	p := term_palette()
 	#partial switch status {
-	case .Failed:    return TOAST_RIM_RED
-	case .Needs_You: return TOAST_RIM_YELLOW
-	case .Unread:    return TOAST_RIM_BLUE
+	case .Failed:    return term_color(p.danger_rim)
+	case .Needs_You: return term_color(p.warning_rim)
+	case .Unread:    return term_color(p.accent_rim)
 	}
 	return 0
 }
@@ -145,9 +146,10 @@ attention_toast_props :: proc(
 	opacity: f32,
 	context_buf: ^[ATTENTION_CONTEXT_BYTES]u8,
 ) -> gui_widgets.Toast_Props {
+	theme := term_toast_theme(term_palette())
 	props := gui_widgets.Toast_Props {
 		x            = pill.x + pill.w + TOAST_PILL_GAP,
-		y            = pill.y + (pill.h - gui_widgets.TOAST_THEME_DEFAULT.height) / 2,
+		y            = pill.y + (pill.h - theme.height) / 2,
 		title        = tabs_feat.tabs_manager_display_title(tabs, top.idx),
 		status       = overview_status_text(top.status),
 		accent_color = overview_status_color(top.status),
@@ -155,6 +157,7 @@ attention_toast_props :: proc(
 		action_label = gui_widgets.TOAST_ACTION_DEFAULT,
 		more_count   = top.more,
 		opacity      = opacity,
+		theme        = theme,
 	}
 	if group := tabs_feat.tabs_manager_find_group(tabs, tabs.entries[top.idx].group_id); group != nil {
 		props.context_label = fmt.bprintf(context_buf[:], "in %s", tabs_feat.group_name(group))
@@ -266,9 +269,11 @@ attention_toast_anim_step :: proc(
 	eff_opacity := clamp(a.t, f32(0), f32(1)) * clamp(pill_alpha, f32(0), f32(1))
 	if eff_opacity <= 0.002 do return {}, 0, false
 
+	p := term_palette()
+	theme := term_toast_theme(p)
 	props = gui_widgets.Toast_Props {
 		x               = pill.x + pill.w + TOAST_PILL_GAP,
-		y               = pill.y + (pill.h - gui_widgets.TOAST_THEME_DEFAULT.height) / 2,
+		y               = pill.y + (pill.h - theme.height) / 2,
 		title           = string(a.title_buf[:a.title_len]),
 		icon            = a.icon,
 		context_label   = string(a.context_buf[:a.context_len]),
@@ -280,13 +285,13 @@ attention_toast_anim_step :: proc(
 		opacity         = eff_opacity,
 		offset          = {-(1.0 - a.t) * TOAST_SLIDE_PX, 0},
 		non_interactive = !a.active,
+		theme           = theme,
 	}
 	if a.notice_seq != 0 {
 		props.status = ""
 		props.hide_action = true
 		props.leading_icon = TAB_NOTICE_ICON
-		props.theme = gui_widgets.TOAST_THEME_DEFAULT
-		props.theme.context_text = TAB_NOTICE_BODY_COLOR
+		props.theme.context_text = term_color(p.text_soft)
 		props.theme.title_gap = TAB_NOTICE_TITLE_GAP
 	}
 	return props, a.tab_id, true

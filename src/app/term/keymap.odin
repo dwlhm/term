@@ -27,7 +27,7 @@ Action_Id :: enum {
 	Select_Left, Select_Right, Select_Up, Select_Down,
 	Select_Word_Left, Select_Word_Right, Select_Line_Start, Select_Line_End,
 	Font_Zoom_In, Font_Zoom_Out, Font_Zoom_Reset,
-	Toggle_Fullscreen, App_Quit, App_Reload_Config, Settings_Toggle, Automation_Takeover,
+	Toggle_Fullscreen, Theme_Toggle_Mode, Theme_Use_System, App_Quit, App_Reload_Config, Settings_Toggle, Automation_Takeover,
 	Overview_Actions,
 }
 
@@ -121,6 +121,8 @@ ACTION_CATALOG := []Action_Metadata{
 	{.Font_Zoom_Out,         "view.font_zoom_out",        true,  "Zoom Out Font",              "Decrease terminal text size", .View},
 	{.Font_Zoom_Reset,       "view.font_zoom_reset",      false, "Reset Font Zoom",            "Reset terminal text size", .View},
 	{.Toggle_Fullscreen,     "view.toggle_fullscreen",    false, "Toggle Fullscreen",          "Toggle fullscreen mode", .View},
+	{.Theme_Toggle_Mode,     "view.theme_toggle",         false, "Toggle Dark / Light Mode",   "Switch between Dark and Light appearance", .View},
+	{.Theme_Use_System,      "view.theme_system",         false, "Use System Appearance",      "Follow OS Dark / Light mode automatically", .View},
 	{.App_Reload_Config,     "app.reload_config",         false, "Reload Configuration",       "Reload config.json5 from disk", .App},
 	{.Settings_Toggle,       "app.settings_toggle",       false, "Settings",                   "Open settings (writes config.json5)", .App},
 	{.App_Quit,              "app.quit",                  false, "Quit Term",                  "Quit the app; sessions you keep stay running", .App},
@@ -178,6 +180,8 @@ TERM_KEYS_MAC := []keymap.Binding_Spec{
 	{seq = "primary+minus",              command = keymap.Command(Action_Id.Font_Zoom_Out),         scope = keymap.ROOT},
 	{seq = "primary+0",                  command = keymap.Command(Action_Id.Font_Zoom_Reset),       scope = keymap.ROOT},
 	{seq = "ctrl+primary+f",             command = keymap.Command(Action_Id.Toggle_Fullscreen),     scope = keymap.ROOT},
+	{seq = "shift+primary+m",            command = keymap.Command(Action_Id.Theme_Toggle_Mode),     scope = keymap.ROOT},
+	{seq = "alt+primary+m",              command = keymap.Command(Action_Id.Theme_Use_System),      scope = keymap.ROOT},
 	{seq = "shift+primary+r",            command = keymap.Command(Action_Id.App_Reload_Config),     scope = keymap.ROOT},
 	{seq = "primary+comma",              command = keymap.Command(Action_Id.Settings_Toggle),       scope = keymap.ROOT},
 	{seq = "primary+q",                  command = keymap.Command(Action_Id.App_Quit),              scope = keymap.ROOT},
@@ -283,6 +287,9 @@ TERM_KEYS_LINUX := []keymap.Binding_Spec{
 	{seq = "ctrl+0",            command = keymap.Command(Action_Id.Font_Zoom_Reset),       scope = keymap.ROOT},
 	// GNOME Terminal org.gnome.Terminal.gschema.xml:420 (F11).
 	{seq = "f11",               command = keymap.Command(Action_Id.Toggle_Fullscreen),     scope = keymap.ROOT},
+	// Term-specific; parallels Mac ⇧⌘M / ⌥⌘M.
+	{seq = "ctrl+shift+m",      command = keymap.Command(Action_Id.Theme_Toggle_Mode),     scope = keymap.ROOT},
+	{seq = "alt+shift+m",       command = keymap.Command(Action_Id.Theme_Use_System),      scope = keymap.ROOT},
 	// Term-specific; chose ctrl+shift+r (parallels Mac ⇧⌘R).
 	{seq = "ctrl+shift+r",      command = keymap.Command(Action_Id.App_Reload_Config),     scope = keymap.ROOT},
 	// Standard Ctrl+, settings chord (parallels Mac ⌘,).
@@ -402,6 +409,9 @@ TERM_KEYS_WINDOWS := []keymap.Binding_Spec{
 	// Windows Terminal defaults.json:719,720 (alt+enter, f11).
 	{seq = "alt+return",        command = keymap.Command(Action_Id.Toggle_Fullscreen),     scope = keymap.ROOT},
 	{seq = "f11",               command = keymap.Command(Action_Id.Toggle_Fullscreen),     scope = keymap.ROOT},
+	// Term-specific; parallels Mac ⇧⌘M / ⌥⌘M and Linux.
+	{seq = "ctrl+shift+m",      command = keymap.Command(Action_Id.Theme_Toggle_Mode),     scope = keymap.ROOT},
+	{seq = "alt+shift+m",       command = keymap.Command(Action_Id.Theme_Use_System),      scope = keymap.ROOT},
 	// Term-specific; chose ctrl+shift+r (parallels Mac ⇧⌘R and Linux).
 	{seq = "ctrl+shift+r",      command = keymap.Command(Action_Id.App_Reload_Config),     scope = keymap.ROOT},
 	// Windows Terminal defaults.json:715 (openSettings: ctrl+,).

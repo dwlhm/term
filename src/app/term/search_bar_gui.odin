@@ -177,12 +177,14 @@ gui_search_bar_build :: proc(
 		direction   = .Row,
 		align_items = .Center,
 	}
+	p := term_palette()
+	border_col := term_color(p.border_strong if p.scheme == .Light else p.surface_raised)
 	bar_vis := gui.Visual {
-		bg           = SEARCH_BG,
-		border_color = SEARCH_BORDER,
+		bg           = term_color(p.surface),
+		border_color = border_col,
 		border_width = SEARCH_BORDER_W,
 		radius       = SEARCH_BAR_H / 2,
-		shadow       = SEARCH_SHADOW,
+		shadow       = term_shadow(p.shadow_sm),
 		flags        = {.Hit},
 	}
 	capsule := gui.node_open(ui, "search_bar", bar_style, bar_vis)
@@ -195,17 +197,17 @@ gui_search_bar_build :: proc(
 		bg                = SEARCH_TRANSPARENT,
 		border_color      = SEARCH_TRANSPARENT,
 		focus_ring        = SEARCH_TRANSPARENT,
-		text_color        = SEARCH_TEXT,
-		placeholder_color = SEARCH_PLACEHOLDER,
-		selection_color   = SEARCH_SELECTION,
-		caret_color       = SEARCH_TEXT,
+		text_color        = term_color(p.text),
+		placeholder_color = term_color(p.text_faint if p.scheme == .Light else 0x7F849CFF),
+		selection_color   = term_color(p.accent_selection),
+		caret_color       = term_color(p.text),
 		caret_width       = SEARCH_CARET_W,
 		font_size         = SEARCH_FONT,
 	}
 	r := gui_widgets.text_field(ui, &search.query_buf, opts)
 	if .Changed in r do res.changed = true
 	if .Focused in r {
-		bar_vis.border_color = SEARCH_FOCUS_BORDER
+		bar_vis.border_color = term_color(p.accent)
 		bar_vis.border_width = SEARCH_FOCUS_BORDER_W
 		gui.node_set_visual(ui, capsule, bar_vis)
 	}
@@ -235,11 +237,11 @@ gui_search_bar_build :: proc(
 	_search_lens(ui)
 
 	// Search_State knows whether there is a match, not which one of how many.
-	status, status_color := "", SEARCH_MUTED
+	status, status_color := "", term_color(p.text_muted)
 	if has_match {
 		status = "Found"
 	} else if has_query {
-		status, status_color = "No results", SEARCH_NO_RESULTS
+		status, status_color = "No results", term_color(p.danger)
 	}
 	status_style := gui.Style {
 		min_width   = gui.px(SEARCH_STATUS_MIN_W),
@@ -269,6 +271,7 @@ gui_search_bar_build :: proc(
 
 @(private = "file")
 _search_lens :: proc(ui: ^gui.Ui) {
+	muted := term_color(term_palette().text_muted)
 	origin := [2]f32{SEARCH_BAR_PAD_LEFT, (SEARCH_BAR_H - LENS_SIZE) / 2}
 	style := gui.Style {
 		position = .Absolute,
@@ -277,14 +280,14 @@ _search_lens :: proc(ui: ^gui.Ui) {
 		height   = gui.px(LENS_RING_SIZE),
 	}
 	ring := gui.Visual {
-		border_color = SEARCH_MUTED,
+		border_color = muted,
 		border_width = LENS_RING_W,
 		radius       = LENS_RING_SIZE / 2,
 		offset       = origin + LENS_RING_CENTER - LENS_RING_SIZE / 2,
 	}
 	gui.node_open(ui, "search_lens", style, ring)
 	gui.node_close(ui)
-	_search_stroke(ui, origin + LENS_HANDLE_CENTER, LENS_HANDLE_REACH, false, SEARCH_MUTED, 0)
+	_search_stroke(ui, origin + LENS_HANDLE_CENTER, LENS_HANDLE_REACH, false, muted, 0)
 }
 
 // _search_button draws one round button and reports a click on it. The press
@@ -292,6 +295,7 @@ _search_lens :: proc(ui: ^gui.Ui) {
 // button still takes the pointer, so the click does not reach the pane below.
 @(private = "file")
 _search_button :: proc(ui: ^gui.Ui, button: Search_Button, enabled: bool, field: u32) -> (clicked: bool) {
+	p := term_palette()
 	style := gui.Style {
 		width  = gui.px(SEARCH_BUTTON),
 		height = gui.px(SEARCH_BUTTON),
@@ -303,15 +307,15 @@ _search_button :: proc(ui: ^gui.Ui, button: Search_Button, enabled: bool, field:
 	if .Pressed in r || .Clicked in r do gui.focus_set(ui, field)
 
 	visual := gui.Visual {
-		bg     = SEARCH_BUTTON_OFF_BG,
+		bg     = term_color(p.disabled_btn_bg),
 		radius = SEARCH_BUTTON / 2,
 		flags  = {.Hit},
 	}
-	icon := SEARCH_BUTTON_OFF_ICON
+	icon := term_color(p.disabled_icon)
 	if enabled {
-		visual.bg = SEARCH_BUTTON_HOVER_BG if .Hovered in r else SEARCH_BUTTON_BG
+		visual.bg = term_color(p.surface_hover) if .Hovered in r else term_color(p.surface_raised)
 		visual.cursor = .Pointer
-		icon = SEARCH_TEXT
+		icon = term_color(p.text)
 	}
 	gui.node_set_visual(ui, n, visual)
 

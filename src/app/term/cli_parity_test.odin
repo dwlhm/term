@@ -44,6 +44,8 @@ ACTION_PARITY := #partial [Action_Id]Parity{
 	.Settings_Toggle       = {direct = DIRECT_INTERACTION},
 	.Automation_Takeover   = {direct = "a person taking a session back from automation (CS1)"},
 	.Toggle_Fullscreen     = {direct = "kept in the window (GC1)"},
+	.Theme_Toggle_Mode     = {direct = DIRECT_INTERACTION},
+	.Theme_Use_System      = {direct = DIRECT_INTERACTION},
 	.App_Quit              = {direct = "kept in the window (GC1)"},
 	.Command_Center_Toggle = {direct = DIRECT_INTERACTION},
 	.Search_Toggle         = {direct = DIRECT_INTERACTION},

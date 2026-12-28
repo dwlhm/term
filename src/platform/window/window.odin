@@ -17,6 +17,12 @@ Window :: struct {
 	_title_buf:  [256]u8,
 }
 
+Window_Appearance :: enum u8 {
+	System = 0,
+	Dark,
+	Light,
+}
+
 Platform_Menu_Item :: struct {
 	title:        string,
 	binding:      keymap.Sequence, // len == 0: no shortcut; len > 1: multi-chord (omitted in native menu)
@@ -142,6 +148,7 @@ when ODIN_OS != .Darwin {
 	platform_setup_unified_titlebar :: proc(sdl_window: ^sdl3.Window) -> bool { return false }
 	platform_setup_metal_layer :: proc(sdl_window: ^sdl3.Window, is_opaque: bool = false) -> bool { return false }
 	platform_setup_window_vibrancy :: proc(sdl_window: ^sdl3.Window, enabled: bool) -> bool { return false }
+	platform_set_window_appearance :: proc(sdl_window: ^sdl3.Window, appearance: Window_Appearance) {}
 	platform_set_resize_increments :: proc(sdl_window: ^sdl3.Window, cell_w_points, cell_h_points: f32) -> bool { return false }
 	platform_is_maximized :: proc(sdl_window: ^sdl3.Window) -> bool {
 		if sdl_window == nil do return false

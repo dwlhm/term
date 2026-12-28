@@ -208,6 +208,7 @@ surface_view_chrome_props :: proc(
 	inv := 1.0 / max(f32(1.0), density)
 	props.content_rect = {pane.rect[0] * inv, pane.rect[1] * inv, pane.rect[2] * inv, pane.rect[3] * inv}
 	props.opacity = clamp(opacity, f32(0.0), f32(1.0))
+	props.theme = term_panel_theme(term_palette())
 	popup_panel_status(&props, pane.session)
 	return props, true
 }

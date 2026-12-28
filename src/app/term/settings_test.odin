@@ -8,6 +8,7 @@ import "core:time"
 import "vendor:sdl3"
 import contract "../../../packages/composer/backend"
 import gui "../../../packages/gui"
+import ui "../../core/theme"
 import tabs_feat "../../features/tabs"
 
 @(test)
@@ -261,4 +262,47 @@ test_settings_esc_closes_after_icon_pick_and_focus_loss :: proc(t: ^testing.T) {
 	testing.expect(t, app.gui.settings_has_res && app.gui.settings_res.close, "settings close queued")
 	settings_apply_result(app, app.gui.settings_res, persist = false)
 	testing.expect(t, !app.settings.open, "settings closed")
+}
+
+@(test)
+test_settings_theme_mode_cycle_reset_and_persist :: proc(t: ^testing.T) {
+	defer theme_apply(ui.TERMINAL_THEME_DEFAULT)
+	tmp_path := fmt.tprintf("/tmp/term-settings-theme-%d.json5", os.get_pid())
+	defer _ = os.remove(tmp_path)
+	testing.expect(t, os.write_entire_file(tmp_path, "// keep theme comment\n{\n  font: { size: 13.0 },\n}\n") == nil)
+
+	prev_env := os.get_env("TERM_CONFIG", context.temp_allocator)
+	_ = os.set_env("TERM_CONFIG", tmp_path)
+	defer {
+		if len(prev_env) > 0 do _ = os.set_env("TERM_CONFIG", prev_env)
+		else do _ = os.unset_env("TERM_CONFIG")
+	}
+
+	app := new(Term_App)
+	defer free(app)
+	app.config = config_default()
+
+	// Cycle System -> Dark -> Light -> System
+	settings_apply_result(app, {row_id = u64(Settings_Row_Id.Theme_Mode), choice_cycled = true}, persist = true)
+	testing.expect_value(t, app.config.theme.mode, "dark")
+	testing.expect_value(t, ui.active_scheme, ui.Color_Scheme.Dark)
+
+	settings_apply_result(app, {row_id = u64(Settings_Row_Id.Theme_Mode), choice_cycled = true}, persist = true)
+	testing.expect_value(t, app.config.theme.mode, "light")
+	testing.expect_value(t, ui.active_scheme, ui.Color_Scheme.Light)
+	testing.expect_value(t, ui.terminal_theme.background, ui.TERMINAL_THEME_LIGHT.background)
+
+	raw, rerr := os.read_entire_file(tmp_path, context.temp_allocator)
+	testing.expect_value(t, rerr, nil)
+	testing.expect(t, strings.contains(string(raw), "// keep theme comment"), "comments preserved")
+	reloaded, r_err, _ := config_load()
+	testing.expect_value(t, r_err, Config_Load_Error.None)
+	testing.expect_value(t, config_resolve_theme_mode(&reloaded), ui.Theme_Mode.Light)
+
+	// Reset restores system.
+	settings_apply_result(app, {row_id = u64(Settings_Row_Id.Theme_Mode), reset_clicked = true}, persist = true)
+	testing.expect_value(t, app.config.theme.mode, "system")
+	reloaded2, r_err2, _ := config_load()
+	testing.expect_value(t, r_err2, Config_Load_Error.None)
+	testing.expect_value(t, config_resolve_theme_mode(&reloaded2), ui.Theme_Mode.System)
 }

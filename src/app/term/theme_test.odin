@@ -1,8 +1,10 @@
 package term
 
 import "core:testing"
+import gui "../../../packages/gui"
 import ui "../../core/theme"
 import render_terminal "../../core/render/terminal"
+import tabs_feat "../../features/tabs"
 import core_terminal "../../../packages/vt"
 import cell "../../../packages/vt/cell"
 import vt_palette "../../../packages/vt/palette"
@@ -290,4 +292,170 @@ test_theme_sgr_40_draws_black_apart_from_49 :: proc(t: ^testing.T) {
 	testing.expect_value(t, bg[0], black)
 	testing.expect_value(t, bg[1], blue)
 	testing.expect_value(t, bg[7], black)
+}
+
+// Both Dark (Catppuccin Mocha) and Light (Catppuccin Latte) palettes must satisfy
+// WCAG 2.x AA contrast: >= 4.5:1 for text & semantic status labels, >= 3.0:1 for
+// faint/placeholder UI tokens.
+@test
+test_theme_wcag_contrast_dark_and_light :: proc(t: ^testing.T) {
+	rgb_u32 :: proc(rgb: [3]u8) -> u32 {
+		return (u32(rgb[0]) << 24) | (u32(rgb[1]) << 16) | (u32(rgb[2]) << 8) | 0xFF
+	}
+	for scheme in ([2]ui.Color_Scheme{.Dark, .Light}) {
+		p := ui.chrome_palette_for(scheme)
+		tt := ui.terminal_theme_for(scheme)
+
+		term_ratio := ui.color_contrast_ratio(rgb_u32(tt.foreground), rgb_u32(tt.background))
+		testing.expectf(t, term_ratio >= 7.0, "%v terminal fg/bg contrast %.2f < 7.0", scheme, term_ratio)
+
+		for bg in ([2]u32{p.canvas_bg, p.surface}) {
+			testing.expectf(t, ui.color_contrast_ratio(p.text, bg) >= 7.0, "%v text contrast too low", scheme)
+			testing.expectf(t, ui.color_contrast_ratio(p.text_soft, bg) >= 4.5, "%v text_soft contrast too low", scheme)
+			testing.expectf(t, ui.color_contrast_ratio(p.text_muted, bg) >= 4.5, "%v text_muted contrast too low", scheme)
+		}
+		testing.expectf(t, ui.color_contrast_ratio(p.text_faint, p.canvas_bg) >= 3.0, "%v text_faint on canvas_bg contrast too low", scheme)
+		if scheme == .Light {
+			testing.expectf(t, ui.color_contrast_ratio(p.text_faint, p.surface) >= 3.0, "Light text_faint on surface contrast too low")
+		}
+
+		for sem in ([5]u32{p.accent, p.success, p.warning, p.danger, p.controlled}) {
+			r := ui.color_contrast_ratio(sem, p.surface)
+			testing.expectf(t, r >= 4.5, "%v semantic 0x%08x on surface contrast %.2f < 4.5", scheme, sem, r)
+		}
+
+		testing.expectf(t, ui.color_contrast_ratio(p.text_on_accent, p.accent) >= 4.5, "%v primary button contrast < 4.5", scheme)
+		testing.expectf(t, ui.color_contrast_ratio(p.text_on_accent, p.danger) >= 4.5, "%v danger button contrast < 4.5", scheme)
+		for g in p.group_accents {
+			r := ui.color_contrast_ratio(p.text_on_accent, rgb_u32(g))
+			testing.expectf(t, r >= 4.5, "%v group badge contrast %.2f < 4.5", scheme, r)
+		}
+		for av in p.popup_avatars {
+			r := ui.color_contrast_ratio(p.text_on_accent, av)
+			testing.expectf(t, r >= 4.5, "%v popup avatar 0x%08x contrast %.2f < 4.5", scheme, av, r)
+		}
+	}
+}
+
+@test
+test_theme_mode_config_and_resolution :: proc(t: ^testing.T) {
+	cfg := config_default()
+	testing.expect_value(t, config_resolve_theme_mode(nil), ui.Theme_Mode.System)
+	testing.expect_value(t, config_resolve_theme_mode(&cfg), ui.Theme_Mode.System)
+
+	testing.expect_value(t, config_resolve_color_scheme(&cfg, .LIGHT), ui.Color_Scheme.Light)
+	testing.expect_value(t, config_resolve_color_scheme(&cfg, .DARK), ui.Color_Scheme.Dark)
+	testing.expect_value(t, config_resolve_color_scheme(&cfg, .UNKNOWN), ui.Color_Scheme.Dark)
+
+	cfg.theme.mode = "  LIGHT "
+	testing.expect_value(t, config_resolve_theme_mode(&cfg), ui.Theme_Mode.Light)
+	testing.expect_value(t, config_resolve_color_scheme(&cfg, .DARK), ui.Color_Scheme.Light)
+
+	cfg.theme.mode = "dark"
+	testing.expect_value(t, config_resolve_theme_mode(&cfg), ui.Theme_Mode.Dark)
+	testing.expect_value(t, config_resolve_color_scheme(&cfg, .LIGHT), ui.Color_Scheme.Dark)
+
+	cfg.theme.mode = "invalid-mode"
+	testing.expect_value(t, config_resolve_theme_mode(&cfg), ui.Theme_Mode.System)
+
+	parsed, ok := config_parse_json5(transmute([]u8)string(`{ theme: { mode: "light", cursor: "#112233" } }`))
+	testing.expect(t, ok, "json5 theme.mode parses")
+	testing.expect_value(t, config_resolve_theme_mode(&parsed), ui.Theme_Mode.Light)
+	latte, changed := config_resolve_terminal_theme(&parsed, .Light)
+	testing.expect(t, changed, "cursor override applied on top of Latte")
+	testing.expect_value(t, latte.background, ui.TERMINAL_THEME_LIGHT.background)
+	testing.expect_value(t, latte.foreground, ui.TERMINAL_THEME_LIGHT.foreground)
+	testing.expect_value(t, latte.cursor, [3]u8{0x11, 0x22, 0x33})
+	testing.expect_value(t, latte.palette, ui.ANSI_PALETTE_LIGHT_RGB)
+	testing.expect(t, !ui.terminal_theme_is_dark(latte), "Latte is light")
+}
+
+// Dim (SGR 2) and unfocused pane dimming must reduce contrast by moving fg toward
+// bg in BOTH Dark and Light modes (never darkening text in Light mode).
+@test
+test_theme_light_mode_dim_and_unfocused_move_toward_bg :: proc(t: ^testing.T) {
+	defer _theme_reset()
+	luma :: proc(c: [4]f32) -> f32 { return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] }
+
+	tm: core_terminal.Terminal
+	core_terminal.terminal_init(&tm, 2, 8)
+	defer core_terminal.terminal_destroy(&tm)
+
+	// Light mode (Latte): dark text on bright bg -> Dim and unfocused must become LIGHTER.
+	theme_apply(ui.TERMINAL_THEME_LIGHT, nil, .Light)
+	bg_focused := render_terminal._terminal_renderer_resolve_active_bg(&tm, 0, false, {}, true, 1.0)
+	bg_unfocused := render_terminal._terminal_renderer_resolve_active_bg(&tm, 0, false, {}, false, 1.0)
+	testing.expect(t, luma(bg_unfocused) > 0.80 && luma(bg_unfocused) < luma(bg_focused), "light unfocused bg recesses gently without turning muddy")
+
+	fg_normal, _ := render_terminal._terminal_renderer_resolve_colors(cell.Semantic_Cell{fg = 7}, {}, false, bg_focused, true)
+	fg_dim, _ := render_terminal._terminal_renderer_resolve_colors(cell.Semantic_Cell{fg = 7, style = {.Dim}}, {}, false, bg_focused, true)
+	fg_unfocused, _ := render_terminal._terminal_renderer_resolve_colors(cell.Semantic_Cell{fg = 7}, {}, false, bg_unfocused, false)
+	testing.expect(t, luma(fg_dim) > luma(fg_normal), "light SGR 2 Dim moves dark fg toward bright bg")
+	testing.expect(t, luma(fg_unfocused) > luma(fg_normal), "light unfocused fg moves toward bright bg")
+
+	// Dark mode (Mocha): light text on dark bg -> Dim and unfocused must become DARKER.
+	theme_apply(ui.TERMINAL_THEME_DARK, nil, .Dark)
+	dbg := render_terminal._terminal_renderer_resolve_active_bg(&tm, 0, false, {}, true, 1.0)
+	dfg_normal, _ := render_terminal._terminal_renderer_resolve_colors(cell.Semantic_Cell{fg = 7}, {}, false, dbg, true)
+	dfg_dim, _ := render_terminal._terminal_renderer_resolve_colors(cell.Semantic_Cell{fg = 7, style = {.Dim}}, {}, false, dbg, true)
+	dfg_unfocused, _ := render_terminal._terminal_renderer_resolve_colors(cell.Semantic_Cell{fg = 7}, {}, false, dbg, false)
+	testing.expect(t, luma(dfg_dim) < luma(dfg_normal), "dark SGR 2 Dim moves bright fg toward dark bg")
+	testing.expect(t, luma(dfg_unfocused) < luma(dfg_normal), "dark unfocused fg moves toward dark bg")
+}
+
+@test
+test_theme_chrome_widgets_and_group_refresh :: proc(t: ^testing.T) {
+	defer _theme_reset()
+	dark := ui.chrome_palette_for(.Dark)
+	light := ui.chrome_palette_for(.Light)
+
+	// Every widget theme adapter produces distinct dark vs light palettes.
+	testing.expect(t, term_dialog_theme(dark).panel_bg != term_dialog_theme(light).panel_bg, "dialog bg switches")
+	testing.expect(t, term_palette_theme(dark).panel_bg != term_palette_theme(light).panel_bg, "palette bg switches")
+	testing.expect(t, term_settings_theme(dark).bg != term_settings_theme(light).bg, "settings bg switches")
+	testing.expect(t, term_menu_theme(dark).bg != term_menu_theme(light).bg, "menu bg switches")
+	testing.expect(t, term_overview_theme(dark).backdrop_bg != term_overview_theme(light).backdrop_bg, "overview backdrop switches")
+	testing.expect(t, term_toast_theme(dark).bg != term_toast_theme(light).bg, "toast bg switches")
+	testing.expect(t, term_popup_chips_theme(dark).bg != term_popup_chips_theme(light).bg, "popup chips bg switches")
+	testing.expect(t, term_corner_pill_theme(dark).bg != term_corner_pill_theme(light).bg, "corner pill bg switches")
+	testing.expect(t, term_banner_theme(dark).bg != term_banner_theme(light).bg, "banner bg switches")
+	testing.expect(t, term_panel_theme(dark).bg != term_panel_theme(light).bg, "panel bg switches")
+
+	// Existing tab groups refresh their badge color when switching Dark <-> Light.
+	tm: tabs_feat.Tabs_Manager
+	tabs_feat.tabs_manager_init(&tm)
+	defer tabs_feat.tabs_manager_destroy(&tm)
+	theme_apply(ui.TERMINAL_THEME_DARK, nil, .Dark)
+	gid, ok := tabs_feat.tabs_manager_create_group(&tm, "web", .Named)
+	testing.expect(t, ok)
+	_ = tabs_feat.tabs_manager_set_group_color(&tm, gid, 0) // Blue
+	g := tabs_feat.tabs_manager_find_group(&tm, gid)
+	dark_blue := g.color
+
+	theme_apply(ui.TERMINAL_THEME_LIGHT, nil, .Light)
+	tabs_feat.tabs_manager_refresh_group_colors(&tm)
+	light_blue := g.color
+	testing.expect(t, light_blue != dark_blue, "group color updates to Latte Blue")
+	testing.expect_value(t, light_blue, ui.rgb_f32(light.group_accents[0]))
+
+	// Identity pill emits Light surface + Light text when active_scheme == .Light.
+	u: gui.Ui
+	cfg := gui.DEFAULT_CONFIG
+	cfg.measure_text = proc(_: rawptr, text: string, size: f32) -> [2]f32 { return {f32(len(text)) * 7, size * 1.2} }
+	testing.expect_value(t, gui.init(&u, cfg), nil)
+	defer gui.destroy(&u)
+	gui.frame_begin(&u, 800, 600, 0)
+	_ = gui_pill_build(&u, {
+		screen_w = 800, bar_h = 52, alpha = 1, interactive = true,
+		traffic_clearance = 79, window_margin = 8, title = "zsh",
+		group_name = "web", group_color = gui_pill_rgba_f32(light_blue),
+	})
+	gui.frame_end(&u)
+	saw_light_pill, saw_light_text, saw_white_badge_text := false, false, false
+	for c in gui.commands(&u) {
+		if c.kind == .Rect && c.color == gui.Color(light.surface_pill) do saw_light_pill = true
+		if c.kind == .Text && c.text == "zsh" && c.color == gui.Color(light.text) do saw_light_text = true
+		if c.kind == .Text && c.text == "WEB" && c.color == gui.Color(light.text_on_accent) do saw_white_badge_text = true
+	}
+	testing.expect(t, saw_light_pill && saw_light_text && saw_white_badge_text, "identity pill renders in Light palette")
 }

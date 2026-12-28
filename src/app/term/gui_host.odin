@@ -26,6 +26,7 @@ import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import client_feat "../../features/session_client"
 import snapshot "../../core/render/snapshot"
+import core_theme "../../core/theme"
 import plat_clip "../../platform/clipboard"
 import plat_font "../../platform/font"
 
@@ -97,6 +98,7 @@ Gui_Host_State :: struct {
 	icons:             Program_Icon_Store, // OSC 8403 + KGP copied 64x64 premul program icons
 	overview_shown: bool, // in the last frame
 	images_gone:    int, // pictures of the last encode that were replaced or dropped since the frame
+	last_scheme:    core_theme.Color_Scheme, // invalidates chrome on Dark/Light switch
 
 	// Dialogs: hash of inputs to invalidate on animation/state change, and pending results.
 	dialog_sig:       u64,
@@ -299,6 +301,10 @@ gui_host_sync :: proc(h: ^Gui_Host_State, water: bool) {
 	}
 	if shown := overview_is_shown(h.overview); shown != h.overview_shown {
 		h.overview_shown = shown
+		gui.invalidate(&h.ui)
+	}
+	if cur_scheme := core_theme.active_scheme; cur_scheme != h.last_scheme {
+		h.last_scheme = cur_scheme
 		gui.invalidate(&h.ui)
 	}
 	if h.config != nil && program_icon_sync_user_config(&h.icons, &h.config.program_icons_cfg) {
@@ -528,7 +534,7 @@ _gui_host_build_top_bar :: proc(h: ^Gui_Host_State, pill: Gui_Pill_Props) {
 	}
 	wanted := whole.pill_rect // pill_rect itself stops at the window's edge
 	wanted.w = whole.title_text_rect.x + whole.title_text_rect.w + PILL_PAD_R - wanted.x
-	chips_stack_w := gui_widgets.popup_chips_stack_width(&h.ui, chips.count, POPUP_CHIPS_TERM_THEME)
+	chips_stack_w := gui_widgets.popup_chips_stack_width(&h.ui, chips.count, term_popup_chips_theme(term_palette()))
 	full_reserve := top_bar_new_popup_reserve(&h.ui, h.size.x, compact = false)
 	// Drop the "New Popup" label first so the shrink order stays strictly monotonic:
 	// New Popup label -> chips stack -> toast compact -> tab title truncate.
@@ -681,6 +687,7 @@ _gui_host_dialog_sig :: proc(h: ^Gui_Host_State) -> u64 {
 			p = mix(p, u64(h.config.program_icons_cfg.count) << 16 | u64(h.icons.user_count))
 			p = mix(p, h.icons.user_cfg_hash)
 			p = mix(p, u64(transmute(u32)(h.config.font.size)))
+			p = mix(p, u64(config_resolve_theme_mode(h.config)) << 24 | u64(core_theme.active_scheme) << 28)
 		}
 	}
 	return p
@@ -1018,7 +1025,7 @@ _gui_host_build :: proc(h: ^Gui_Host_State) {
 				width    = gui.px(props.screen_w),
 				height   = gui.px(props.bar_h),
 			}
-			gui.node_open(&h.ui, "top_bar_strip", strip, {bg = TOP_BAR_STRIP, opacity = clamp(props.alpha, f32(0), f32(1))})
+			gui.node_open(&h.ui, "top_bar_strip", strip, {bg = term_window_bg_color(), opacity = clamp(props.alpha, f32(0), f32(1))})
 			gui.node_close(&h.ui)
 		}
 		_gui_host_build_top_bar(h, props)

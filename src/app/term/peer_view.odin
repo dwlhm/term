@@ -6,7 +6,6 @@ package term
 // (client_reconnect clears the queue) until the link comes back.
 
 import "core:fmt"
-import gui "../../../packages/gui"
 import gui_widgets "../../../packages/gui/widgets"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
@@ -57,14 +56,16 @@ app_tab_hand_off_blocked :: proc(app: ^Term_App, tab_idx: int) -> bool {
 peer_lost_banner_props :: proc(pane: ^mux_feat.Pane_Entry, lost: []Peer_Lost_Pane, density: f32, text_buf: ^[192]u8) -> (props: gui_widgets.Banner_Props, ok: bool) {
 	if pane == nil || pane.session == nil || text_buf == nil do return {}, false
 	inv := 1.0 / max(f32(1.0), density)
+	p := term_palette()
 	for l in lost {
 		if l.session != pane.session do continue
 		return gui_widgets.Banner_Props{
 			bounds    = {pane.rect[0] * inv, pane.rect[1] * inv, pane.rect[2] * inv, pane.rect[3] * inv},
 			text      = fmt.bprintf(text_buf[:], "No link to peer %s: input here is dropped · reconnecting", l.peer),
-			dot_color = gui.Color(0xF9E2AFFF), // Catppuccin Mocha yellow
+			dot_color = term_color(p.warning),
 			highlight = true,
 			opacity   = 1.0,
+			theme     = term_banner_theme(p),
 		}, true
 	}
 	return {}, false

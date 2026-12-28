@@ -205,15 +205,16 @@ gui_pill_build :: proc(ui: ^gui.Ui, props: Gui_Pill_Props) -> (res: Gui_Pill_Geo
 	res = gui_pill_geometry(ui, props)
 	if !res.visible do return res
 
+	p := term_palette()
 	pill_style := _abs_style(res.pill_rect)
 	pill_vis := gui.Visual {
-		bg            = PILL_BG,
-		top_highlight = PILL_TOP_HIGHLIGHT,
-		bottom_shade  = PILL_BOTTOM_SHADE,
-		border_color  = PILL_BORDER,
+		bg            = term_color(p.surface_pill),
+		top_highlight = term_color(p.top_highlight),
+		bottom_shade  = term_color(p.bottom_shade),
+		border_color  = term_color(p.border),
 		border_width  = 1,
 		radius        = res.pill_rect.h * 0.5,
-		shadow        = PILL_SHADOW,
+		shadow        = term_shadow(p.shadow_md),
 		cursor        = .Pointer,
 		flags         = {.Hit, .Clip},
 		opacity       = clamp(props.alpha, f32(0), f32(1)), // gui carries it down to the children
@@ -224,7 +225,7 @@ gui_pill_build :: proc(ui: ^gui.Ui, props: Gui_Pill_Props) -> (res: Gui_Pill_Geo
 
 	if !props.is_fullscreen && res.divider_rect.w > 0 {
 		dr := _local_rect(res.divider_rect, res.pill_rect)
-		gui.node_open(ui, "identity_divider", _abs_style(dr), {bg = PILL_DIVIDER_COLOR})
+		gui.node_open(ui, "identity_divider", _abs_style(dr), {bg = term_color(p.divider)})
 		gui.node_close(ui)
 	}
 
@@ -242,11 +243,11 @@ gui_pill_build :: proc(ui: ^gui.Ui, props: Gui_Pill_Props) -> (res: Gui_Pill_Geo
 		}
 		if props.hovered == .Group {
 			vis.bg = _tint_white(props.group_color, 0.18)
-			vis.shadow = BADGE_HOVER_HALO
+			vis.shadow = term_shadow(p.badge_hover_halo)
 		}
 		gui.node_open(ui, "identity_badge", style, vis, key = 0x4944_4247)
 		gui.node_open(ui, "identity_badge_text", {}, {
-			text_color  = BADGE_TEXT_COLOR,
+			text_color  = term_color(p.text_on_accent),
 			font_size   = BADGE_FONT_SIZE,
 			font_weight = .Bold,
 		}, string(res.badge_buf[:res.badge_len]))
@@ -259,7 +260,7 @@ gui_pill_build :: proc(ui: ^gui.Ui, props: Gui_Pill_Props) -> (res: Gui_Pill_Geo
 	style.align_items = .Center
 	style.padding.left = gui.px(res.title_text_rect.x - res.title_rect.x) // a title over TITLE_MAX keeps its start
 	vis := gui.Visual {
-		bg      = PILL_HOVER_BG if props.hovered == .Title else 0,
+		bg      = term_color(p.pill_hover) if props.hovered == .Title else 0,
 		radius  = tr.h * 0.5,
 		cursor  = .Pointer,
 		flags   = {.Hit, .Clip},
@@ -268,7 +269,7 @@ gui_pill_build :: proc(ui: ^gui.Ui, props: Gui_Pill_Props) -> (res: Gui_Pill_Geo
 	title := props.title if len(props.title) > 0 else "Shell"
 	gui.node_open(ui, "identity_title", style, vis, key = 0x4944_5454)
 	gui.node_open(ui, "identity_title_text", {}, {
-		text_color  = TITLE_TEXT_COLOR,
+		text_color  = term_color(p.text),
 		font_size   = TITLE_FONT_SIZE,
 		font_weight = .Semi_Bold,
 	}, title)

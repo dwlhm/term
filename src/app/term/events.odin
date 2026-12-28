@@ -819,6 +819,12 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 				dirty.term = true
 				dirty.chrome = true
 			}
+		case .SYSTEM_THEME_CHANGED:
+			if config_resolve_theme_mode(&app.config) == .System {
+				app_apply_theme(app)
+				dirty.term = true
+				dirty.chrome = true
+			}
 		case .MOUSE_MOTION:
 			ratio := app.window.pixel_ratio
 			mx := f32(ev.motion.x) * ratio

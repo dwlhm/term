@@ -20,6 +20,7 @@ import terminal_grid "../../../packages/vt/grid"
 import damage "../../../packages/vt/damage"
 import core_terminal "../../../packages/vt"
 import telemetry "../../features/telemetry"
+import core_theme "../../core/theme"
 import hl "../../../packages/headless"
 
 _app_osc_52_sink :: proc(user_data: rawptr, text: string) -> bool {
@@ -761,6 +762,18 @@ app_execute_action :: proc(app: ^Term_App, act: Action_Id) {
 
 	case .Toggle_Fullscreen:
 		plat_win.platform_toggle_fullscreen(app.window.handle)
+
+	case .Theme_Toggle_Mode:
+		next: core_theme.Theme_Mode = .Light if core_theme.active_scheme == .Dark else .Dark
+		mode_str := config_theme_mode_string(next)
+		app.config.theme.mode = mode_str
+		_save_theme_mode(mode_str)
+		app_apply_theme(app)
+
+	case .Theme_Use_System:
+		app.config.theme.mode = "system"
+		_save_theme_mode("system")
+		app_apply_theme(app)
 
 	case .App_Reload_Config:
 		_ = app_reload_config(app)

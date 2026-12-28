@@ -85,6 +85,11 @@ terminal_default_colors :: proc(term: ^core_terminal.Terminal) -> (fg, bg: Maybe
 	return bg.? or_else theme_default_bg(), fg.? or_else theme_default_fg()
 }
 
+theme_selection_fg :: proc "contextless" () -> [4]f32 { return ui.chrome_palette().selection_fg }
+theme_selection_bg :: proc "contextless" () -> [4]f32 { return ui.chrome_palette().selection_bg }
+theme_search_match_fg :: proc "contextless" () -> [4]f32 { return ui.chrome_palette().search_match_fg }
+theme_search_match_bg :: proc "contextless" () -> [4]f32 { return ui.chrome_palette().search_match_bg }
+
 _terminal_renderer_resolve_active_bg :: proc(
 	term: ^core_terminal.Terminal,
 	scroll_offset: int,
@@ -106,7 +111,12 @@ _terminal_renderer_resolve_active_bg :: proc(
 		}
 	}
 	if !is_focused {
-		active_bg = {active_bg[0] * 0.70, active_bg[1] * 0.70, active_bg[2] * 0.70, eff_opacity}
+		luma := 0.2126 * active_bg[0] + 0.7152 * active_bg[1] + 0.0722 * active_bg[2]
+		if luma < 0.4 {
+			active_bg = {active_bg[0] * 0.70, active_bg[1] * 0.70, active_bg[2] * 0.70, eff_opacity}
+		} else {
+			active_bg = {active_bg[0] * 0.94, active_bg[1] * 0.94, active_bg[2] * 0.95, eff_opacity}
+		}
 	}
 	return active_bg
 }
@@ -144,7 +154,9 @@ _terminal_renderer_resolve_colors :: #force_inline proc(
 		fg = palette_color_256((cell_val.fg + 8) & 15, palette)
 	}
 	if .Dim in cell_val.style {
-		fg[0] *= 0.6; fg[1] *= 0.6; fg[2] *= 0.6
+		fg[0] = fg[0] * 0.60 + bg[0] * 0.40
+		fg[1] = fg[1] * 0.60 + bg[1] * 0.40
+		fg[2] = fg[2] * 0.60 + bg[2] * 0.40
 	}
 	if .Invert in cell_val.style {
 		fg, bg = bg, fg
@@ -153,15 +165,15 @@ _terminal_renderer_resolve_colors :: #force_inline proc(
 		fg = sel_fg
 		bg = sel_bg
 	} else if !is_focused {
-		fg[0] *= 0.55
-		fg[1] *= 0.55
-		fg[2] *= 0.55
+		fg[0] = fg[0] * 0.55 + default_bg[0] * 0.45
+		fg[1] = fg[1] * 0.55 + default_bg[1] * 0.45
+		fg[2] = fg[2] * 0.55 + default_bg[2] * 0.45
 		fg[3] = 1.0
 
 		if has_direct_bg || has_palette_bg {
-			bg[0] *= 0.70
-			bg[1] *= 0.70
-			bg[2] *= 0.70
+			bg[0] = bg[0] * 0.70 + default_bg[0] * 0.30
+			bg[1] = bg[1] * 0.70 + default_bg[1] * 0.30
+			bg[2] = bg[2] * 0.70 + default_bg[2] * 0.30
 			bg[3] = 1.0
 		}
 	}

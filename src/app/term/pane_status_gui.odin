@@ -201,18 +201,19 @@ gui_pane_status_build :: proc(
 	show_container: bool = true,
 ) -> (res: gui_widgets.Corner_Pill_Result, hover_action: Pane_Hover_Action_Kind, showing_notice: bool) {
 	if ui == nil || pane.w <= 0 || pane.h <= 0 do return
+	p := term_palette()
 	mode := gui_widgets.Panel_Progress_Mode.Determinate
 	progress := f32(1)
 	edge_color := gui.Color(0)
-	props := gui_widgets.Corner_Pill_Props{bounds = pane, corner = corner, lift = lift}
+	props := gui_widgets.Corner_Pill_Props{bounds = pane, corner = corner, lift = lift, theme = term_corner_pill_theme(p)}
 	detail_buf, percent_buf: [32]u8 // the nodes copy the texts
 
 	switch status.kind {
 	case .None:
 	case .Failed:
-		edge_color = PANE_FAILED
+		edge_color = term_color(p.danger)
 		if show_status {
-			props.mark, props.label, props.color = .Cross, overview_status_text(.Failed), PANE_FAILED
+			props.mark, props.label, props.color = .Cross, overview_status_text(.Failed), term_color(p.danger)
 			if status.exit_code != 0 do props.detail = fmt.bprintf(detail_buf[:], "exit %d", status.exit_code)
 		}
 	case .Needs_You:
@@ -221,16 +222,16 @@ gui_pane_status_build :: proc(
 			props.mark, props.label, props.color = .Dot, overview_status_text(.Needs_You), edge_color
 		}
 	case .Progress:
-		edge_color = PANE_ACCENT
+		edge_color = term_color(p.accent)
 		progress = f32(status.percent) / 100
 		if show_status {
-			props.label, props.color = fmt.bprintf(percent_buf[:], "%d%%", status.percent), PANE_ACCENT
+			props.label, props.color = fmt.bprintf(percent_buf[:], "%d%%", status.percent), term_color(p.accent)
 		}
 	case .Running:
-		edge_color = PANE_ACCENT
+		edge_color = term_color(p.accent)
 		mode = .Indeterminate
 		if show_status {
-			props.label, props.color = overview_status_text(.Running), PANE_ACCENT
+			props.label, props.color = overview_status_text(.Running), term_color(p.accent)
 		}
 	}
 	if status.kind != .None {
@@ -245,7 +246,7 @@ gui_pane_status_build :: proc(
 		if len(title) > 0 || len(body) > 0 {
 			props.mark = .Icon
 			props.icon = TAB_NOTICE_ICON
-			props.color = PANE_ACCENT
+			props.color = term_color(p.accent)
 			if len(title) > 0 {
 				props.label = title
 				props.detail = body
@@ -269,7 +270,7 @@ gui_pane_status_build :: proc(
 			kinds_buf[action_count] = .Change_To_Popup
 			action_count += 1
 		}
-		actions_buf[action_count] = {kind = .Close, hint = PANE_HOVER_HINT_CLOSE, hover_bg = PANE_CLOSE_HOVER_BG, hover_icon = PANE_FAILED}
+		actions_buf[action_count] = {kind = .Close, hint = PANE_HOVER_HINT_CLOSE, hover_bg = term_color(p.danger_soft), hover_icon = term_color(p.danger)}
 		kinds_buf[action_count] = .Close
 		action_count += 1
 		props.actions = actions_buf[:action_count]

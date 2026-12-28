@@ -65,10 +65,13 @@ visual_metrics_make :: proc(scale: f32 = 1.0, pad_x: f32 = DEFAULT_PANE_PAD_X, p
 	}
 }
 
-// theme_apply makes `theme` the terminal theme: the renderer draws it
-// (ui.terminal_theme, the base palette), and the session client tells the
-// core, which answers colour queries with it (docs/PROTOCOL.md V_THEME).
-theme_apply :: proc(theme: ui.Terminal_Theme, clients: ^client_feat.Client_Set = nil) {
+// theme_apply makes `theme` the terminal theme and switches chrome tokens to
+// `scheme` (or derives Dark/Light from theme's background luminance when nil).
+// The session client tells the core, which answers OSC 4/10/11/12 queries and
+// mode 2031 notifications with it (docs/PROTOCOL.md V_THEME).
+theme_apply :: proc(theme: ui.Terminal_Theme, clients: ^client_feat.Client_Set = nil, scheme: Maybe(ui.Color_Scheme) = nil) {
+	resolved := scheme.? or_else (.Dark if ui.terminal_theme_is_dark(theme) else .Light)
+	ui.theme_set_scheme(resolved)
 	ui.terminal_theme = theme
 	palette: [16][4]f32
 	for c, i in theme.palette do palette[i] = ui.rgb_f32(c)

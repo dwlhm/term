@@ -55,6 +55,7 @@ command_center_props :: proc(
 		hints       = hints_buf[:],
 		opacity     = chrome_modal_ease(cc.anim_t),
 		focus_query = cc.focus_requested,
+		theme       = term_palette_theme(term_palette()),
 	}, true
 }
 

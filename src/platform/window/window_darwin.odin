@@ -647,4 +647,49 @@ when ODIN_OS == .Darwin {
 
 		return true
 	}
+
+	// platform_set_window_appearance binds macOS NSAppearance on the window and
+	// NSApplication so vibrancy, traffic lights, context menus, and file panels
+	// match Term's Dark/Light override (or follow macOS dynamically for .System).
+	platform_set_window_appearance :: proc(sdl_window: ^sdl3.Window, appearance: Window_Appearance) {
+		ns_appearance: id = nil
+		if appearance != .System {
+			name_cstr: cstring = "NSAppearanceNameAqua" if appearance == .Light else "NSAppearanceNameDarkAqua"
+			cls_str := objc_getClass("NSString")
+			cls_app := objc_getClass("NSAppearance")
+			if cls_str != nil && cls_app != nil {
+				sel_str := sel_registerName("stringWithUTF8String:")
+				imp_str := class_getMethodImplementation(object_getClass(id(cls_str)), sel_str)
+				sel_named := sel_registerName("appearanceNamed:")
+				imp_named := class_getMethodImplementation(object_getClass(id(cls_app)), sel_named)
+				if imp_str != nil && imp_named != nil {
+					Str_Proc :: #type proc "c" (cls: id, sel: SEL, s: cstring) -> id
+					Named_Proc :: #type proc "c" (cls: id, sel: SEL, name: id) -> id
+					ns_name := (Str_Proc(imp_str))(id(cls_str), sel_str, name_cstr)
+					if ns_name != nil {
+						ns_appearance = (Named_Proc(imp_named))(id(cls_app), sel_named, ns_name)
+					}
+				}
+			}
+		}
+
+		Set_App_Proc :: #type proc "c" (target: id, sel: SEL, app: id)
+		sel_set_app := sel_registerName("setAppearance:")
+
+		if sdl_window != nil {
+			props := sdl3.GetWindowProperties(sdl_window)
+			nswindow := id(sdl3.GetPointerProperty(props, sdl3.PROP_WINDOW_COCOA_WINDOW_POINTER, nil))
+			if nswindow != nil {
+				if imp := class_getMethodImplementation(object_getClass(nswindow), sel_set_app); imp != nil {
+					(Set_App_Proc(imp))(nswindow, sel_set_app, ns_appearance)
+				}
+			}
+		}
+
+		if app := _darwin_shared_app(); app != nil {
+			if imp := class_getMethodImplementation(object_getClass(app), sel_set_app); imp != nil {
+				(Set_App_Proc(imp))(app, sel_set_app, ns_appearance)
+			}
+		}
+	}
 }

@@ -88,6 +88,7 @@ quit_dialog_props :: proc(
 		opacity          = modal_anim_opacity(d.anim),
 		offset_y         = modal_anim_offset_y(d.anim),
 		non_interactive  = !d.anim.visible,
+		theme            = term_dialog_theme(term_palette()),
 	}, true
 }
 

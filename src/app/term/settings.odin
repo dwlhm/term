@@ -10,6 +10,7 @@ import "core:strings"
 import "core:time"
 import gui "../../../packages/gui"
 import gui_widgets "../../../packages/gui/widgets"
+import core_theme "../../core/theme"
 
 Settings_State :: struct {
 	open:           bool,
@@ -22,6 +23,7 @@ Settings_State :: struct {
 
 Settings_Row_Id :: enum u64 {
 	None = 0,
+	Theme_Mode,
 	Font_Size,
 	Font_Family,
 	Window_Blur,
@@ -124,6 +126,40 @@ settings_step :: proc(s: ^Settings_State, ui: ^gui.Ui, now: time.Duration) -> f3
 }
 
 @(private = "file")
+_next_theme_mode :: proc(m: core_theme.Theme_Mode) -> core_theme.Theme_Mode {
+	switch m {
+	case .System: return .Dark
+	case .Dark:   return .Light
+	case .Light:  return .System
+	}
+	return .System
+}
+
+@(private = "file")
+_theme_mode_display :: proc(m: core_theme.Theme_Mode) -> string {
+	switch m {
+	case .System:
+		return "System (Light)" if core_theme.active_scheme == .Light else "System (Dark)"
+	case .Dark:
+		return "Dark"
+	case .Light:
+		return "Light"
+	}
+	return "System"
+}
+
+@(private = "file")
+_save_string :: proc(key_path: []string, s: string) {
+	buf: [64]u8
+	_save_key(key_path, fmt.bprintf(buf[:], "%q", s))
+}
+
+@(private)
+_save_theme_mode :: proc(mode_str: string) {
+	_save_string([]string{"theme", "mode"}, mode_str)
+}
+
+@(private = "file")
 _next_corner :: proc(c: Status_Corner) -> Status_Corner {
 	return Status_Corner((int(c) + 1) % len(Status_Corner))
 }
@@ -197,6 +233,19 @@ gui_settings_build :: proc(ui: ^gui.Ui, s: ^Settings_State, cfg: ^App_Config, ic
 	rc := 0
 
 	// --- Appearance (section 0) ---
+	tmode := config_resolve_theme_mode(cfg)
+	rows[rc] = {
+		id          = u64(Settings_Row_Id.Theme_Mode),
+		section     = 0,
+		label       = "Colors",
+		key_label   = "theme.mode",
+		value_text  = _theme_mode_display(tmode),
+		kind        = .Choice,
+		changed     = tmode != .System,
+		reset_label = "Reset to System",
+	}
+	rc += 1
+
 	fs := config_resolve_font_size(cfg)
 	rows[rc] = {
 		id          = u64(Settings_Row_Id.Font_Size),
@@ -423,6 +472,7 @@ gui_settings_build :: proc(ui: ^gui.Ui, s: ^Settings_State, cfg: ^App_Config, ic
 		active_section = s.active_section,
 		rows           = rows[:rc],
 		opacity        = opacity,
+		theme          = term_settings_theme(term_palette()),
 	})
 	return res, res.shown
 }
@@ -492,6 +542,14 @@ settings_apply_result :: proc(app: ^Term_App, res: gui_widgets.Settings_Result, 
 
 	switch Settings_Row_Id(res.row_id) {
 	case .None, .Font_Family, .Working_Directory, .Program_Base, .Icon_User_Base, .Icon_Preset_Base:
+		return
+
+	case .Theme_Mode:
+		next := core_theme.Theme_Mode.System if res.reset_clicked else _next_theme_mode(config_resolve_theme_mode(cfg))
+		mode_str := config_theme_mode_string(next)
+		cfg.theme.mode = mode_str
+		if persist do _save_string([]string{"theme", "mode"}, mode_str)
+		app_apply_theme(app)
 		return
 
 	case .Font_Size:

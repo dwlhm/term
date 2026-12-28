@@ -95,19 +95,21 @@ popup_status :: proc(sess: ^sess_feat.Terminal_Session) -> tabs_feat.Group_Statu
 
 // popup_panel_status puts the status on a popup's frame: the bar and the word on its pill.
 popup_panel_status :: proc(props: ^gui_widgets.Panel_Props, sess: ^sess_feat.Terminal_Session) {
+	p := term_palette()
 	switch popup_status(sess) {
 	case .Failed:
-		props.progress_mode, props.progress, props.progress_color = .Determinate, 1, PANE_FAILED
-		props.status, props.status_color = POPUP_FAILED_LABEL, PANE_FAILED
+		props.progress_mode, props.progress, props.progress_color = .Determinate, 1, term_color(p.danger)
+		props.status, props.status_color = POPUP_FAILED_LABEL, term_color(p.danger)
 	case .Running:
-		props.progress_mode, props.progress_color = .Indeterminate, PANE_ACCENT
-		props.status, props.status_color = POPUP_RUNNING_LABEL, PANE_ACCENT
+		props.progress_mode, props.progress_color = .Indeterminate, term_color(p.accent)
+		props.status, props.status_color = POPUP_RUNNING_LABEL, term_color(p.accent)
 	case .Idle, .Done, .Waiting:
 	}
 }
 
 // pane_scrollbar_thumb draws the thumb of geom, which is in physical pixels; inv = 1 / density.
 pane_scrollbar_thumb :: proc(ui: ^gui.Ui, geom: Scrollbar_Geometry, inv: f32, hovered, dragged: bool, key: u64) {
+	p := term_palette()
 	a: f32 = 0.70 if dragged else (0.55 if hovered else 0.30)
 	style := gui.Style {
 		position = .Absolute,
@@ -115,7 +117,7 @@ pane_scrollbar_thumb :: proc(ui: ^gui.Ui, geom: Scrollbar_Geometry, inv: f32, ho
 		width    = gui.px(SCROLLBAR_WIDTH),
 		height   = gui.px(max(f32(4), geom.thumb_h * inv)),
 	}
-	gui.node_open(ui, "pane_scrollbar", style, {bg = _pc_alpha(PANE_SCROLL_MUTED, a), radius = SCROLLBAR_WIDTH * 0.5}, key = key)
+	gui.node_open(ui, "pane_scrollbar", style, {bg = _pc_alpha(term_color(p.text_muted), a), radius = SCROLLBAR_WIDTH * 0.5}, key = key)
 	gui.node_close(ui)
 }
 
@@ -174,11 +176,12 @@ gui_pane_overlays_build :: proc(
 							width    = gui.px(max(f32(1), cur_rect[2] * inv)),
 							height   = gui.px(max(f32(1), cur_rect[3] * inv)),
 						}
+						pal := term_palette()
 						vis: gui.Visual
 						if cur_shape == .Block {
-							vis = {border_color = PANE_CURSOR_FAINT, border_width = 1}
+							vis = {border_color = term_color(pal.text_faint), border_width = 1}
 						} else {
-							vis = {bg = PANE_CURSOR_FAINT}
+							vis = {bg = term_color(pal.text_faint)}
 						}
 						gui.node_open(ui, "inactive_cursor", style, vis, key = u64(pane.id))
 						gui.node_close(ui)
@@ -222,9 +225,10 @@ gui_pane_overlays_build :: proc(
 				width    = gui.px(pr[2] * inv),
 				height   = gui.px(pr[3] * inv),
 			}
+			pal := term_palette()
 			vis := gui.Visual {
-				bg           = _pc_alpha(PANE_ACCENT, 0.035 * fade),
-				border_color = _pc_alpha(PANE_ACCENT, 0.35 * fade),
+				bg           = _pc_alpha(term_color(pal.accent), 0.035 * fade),
+				border_color = _pc_alpha(term_color(pal.accent), 0.35 * fade),
 				border_width = 1.5,
 				radius       = r,
 			}
@@ -266,7 +270,9 @@ _emit_divider_lines_gui :: proc(ui: ^gui.Ui, node: ^chrome_splits.Split_Node, ar
 		width    = gui.px(line.w),
 		height   = gui.px(line.h),
 	}
-	gui.node_open(ui, "divider_line", style, {bg = PANE_SURFACE}, key = key_counter^)
+	pal := term_palette()
+	div_color := term_color(pal.surface_hover if pal.scheme == .Light else pal.surface)
+	gui.node_open(ui, "divider_line", style, {bg = div_color}, key = key_counter^)
 	gui.node_close(ui)
 	key_counter^ += 1
 
@@ -303,7 +309,8 @@ _emit_divider_handles_gui :: proc(
 		min_p, max_p := divider_bounds(node)
 		c_axis := (min_p + max_p) * 0.5 * inv
 		pos := handle_pos * inv
-		bg_base := PANE_ACCENT if is_dragged else (PANE_SURFACE_HOVER if is_hovered else PANE_SURFACE)
+		pal := term_palette()
+		bg_base := term_color(pal.accent) if is_dragged else (term_color(pal.surface_hover if pal.scheme == .Light else pal.surface_raised) if is_hovered else term_color(pal.surface_raised if pal.scheme == .Light else pal.surface))
 		bg_a := (0.98 if is_dragged else (0.95 if is_hovered else 0.90)) * handle_alpha
 
 		w, h: f32
@@ -326,14 +333,15 @@ _emit_divider_handles_gui :: proc(
 			width    = gui.px(w),
 			height   = gui.px(h),
 		}
+		sh := term_shadow(pal.shadow_sm)
+		sh.color = _pc_alpha(sh.color, handle_alpha)
 		vis := gui.Visual {
 			bg            = _pc_alpha(bg_base, bg_a),
-			top_highlight = _pc_alpha(PANE_TOP_HIGHLIGHT, handle_alpha),
-			bottom_shade  = _pc_alpha(PANE_BOTTOM_SHADE, handle_alpha),
+			top_highlight = _pc_alpha(term_color(pal.top_highlight_soft), handle_alpha),
+			bottom_shade  = _pc_alpha(term_color(pal.bottom_shade), handle_alpha),
 			radius        = rad,
-			shadow        = PANE_SHADOW,
+			shadow        = sh,
 		}
-		vis.shadow.color = _pc_alpha(PANE_SHADOW.color, handle_alpha)
 		gui.node_open(ui, "divider_handle", style, vis, key = k)
 		gui.node_close(ui)
 	}
@@ -388,21 +396,22 @@ gui_zoom_pill_build :: proc(
 		align_items = .Center,
 		column_gap  = gui.px(ZOOM_PILL_GAP),
 	}
+	pal := term_palette()
 	visual := gui.Visual {
-		bg            = PANE_SURFACE,
-		top_highlight = PANE_TOP_HIGHLIGHT,
-		bottom_shade  = PANE_BOTTOM_SHADE,
-		border_color  = ZOOM_PILL_URGENT_BORDER if has_hidden else ZOOM_PILL_BORDER,
+		bg            = term_color(pal.surface),
+		top_highlight = term_color(pal.top_highlight_soft),
+		bottom_shade  = term_color(pal.bottom_shade),
+		border_color  = term_color(pal.danger_rim) if has_hidden else term_color(pal.border),
 		border_width  = 1,
 		radius        = ZOOM_PILL_H / 2,
-		shadow        = PANE_SHADOW,
+		shadow        = term_shadow(pal.shadow_sm),
 		flags         = {.Hit, .Clip}, // Hit: a click beside the buttons is not for the pane below
 	}
 	gui.node_open(ui, "zoom_pill", style, visual)
 	defer gui.node_close(ui)
 
 	count_buf: [40]u8 // node_open copies the text
-	_zoom_pill_text(ui, fmt.bprintf(count_buf[:], "1 of %d panes", pane_count), ZOOM_PILL_SOFT, key = 0)
+	_zoom_pill_text(ui, fmt.bprintf(count_buf[:], "1 of %d panes", pane_count), term_color(pal.text_soft), key = 0)
 
 	if has_hidden && _zoom_pill_hidden(ui, hidden_pane) {
 		res.hidden_clicked = true
@@ -435,7 +444,7 @@ _zoom_pill_hidden :: proc(ui: ^gui.Ui, pane: Zoom_Pill_Hidden) -> (clicked: bool
 			overflow    = {.Clip, .Clip},
 		}
 		gui.node_open(ui, "zoom_pane_name", name_style, {flags = {.Clip}})
-		_zoom_pill_text(ui, pane.name, ZOOM_PILL_TEXT, key = 0)
+		_zoom_pill_text(ui, pane.name, term_color(term_palette().text), key = 0)
 		gui.node_close(ui)
 	}
 	_zoom_pill_text(ui, pane.status_label, pane.status_color, .Semi_Bold, key = 1)
@@ -455,14 +464,15 @@ _zoom_pill_show_all :: proc(ui: ^gui.Ui, shortcut: string) -> (clicked: bool) {
 	n := gui.node_open(ui, "zoom_show_all", style, {})
 	defer gui.node_close(ui)
 	r := gui.response(ui, n)
+	pal := term_palette()
 	gui.node_set_visual(ui, n, {
-		bg     = ZOOM_BUTTON_HOVER if .Hovered in r else PANE_SURFACE_HOVER,
+		bg     = term_color(pal.surface_hover) if .Hovered in r else term_color(pal.surface_raised),
 		radius = ZOOM_BUTTON_H / 2,
 		cursor = .Pointer,
 		flags  = {.Hit},
 	})
-	_zoom_pill_text(ui, "Show All", ZOOM_PILL_TEXT, .Medium, key = 0)
-	_zoom_pill_text(ui, shortcut, ZOOM_PILL_SOFT, .Medium, key = 1)
+	_zoom_pill_text(ui, "Show All", term_color(pal.text), .Medium, key = 0)
+	_zoom_pill_text(ui, shortcut, term_color(pal.text_soft), .Medium, key = 1)
 	return .Clicked in r
 }
 

@@ -29,6 +29,7 @@ import sess_feat "../../features/session"
 import client_feat "../../features/session_client"
 import telemetry "../../features/telemetry"
 import ctrl_feat "../../features/control"
+import core_theme "../../core/theme"
 
 VERSION: string : core_terminal.VERSION
 
@@ -94,6 +95,54 @@ Term_App :: struct {
 	divider_anim:          Divider_Anim_State,
 }
 
+// app_window_appearance maps Theme_Mode to the platform window appearance override.
+@(private = "file")
+_window_appearance_for :: proc(mode: core_theme.Theme_Mode) -> plat_win.Window_Appearance {
+	switch mode {
+	case .System: return .System
+	case .Dark:   return .Dark
+	case .Light:  return .Light
+	}
+	return .System
+}
+
+// app_apply_theme resolves theme.mode + OS appearance, updates chrome & terminal
+// palettes, syncs macOS NSAppearance, window clear color, group badge colors,
+// and notifies session cores (triggering VT mode 2031).
+app_apply_theme :: proc(app: ^Term_App, opts: Cli_Options = {}) {
+	if app == nil do return
+	mode := config_resolve_theme_mode(&app.config)
+	sys := sdl3.GetSystemTheme() if app.window.handle != nil else sdl3.SystemTheme.DARK
+	scheme := config_resolve_color_scheme(&app.config, sys)
+
+	app.hyperlink_openable_bg, app.hyperlink_blocked_bg = config_resolve_hyperlink_colors(&app.config, scheme)
+
+	blur_enabled := config_resolve_window_blur(&app.config)
+	if opts.blur_override == 1 do blur_enabled = false
+	else if opts.blur_override == 2 do blur_enabled = true
+
+	opacity := config_resolve_window_opacity(&app.config)
+	if opts.opacity_override >= 0.0 do opacity = clamp(opts.opacity_override, 0.0, 1.0)
+
+	plat_win.platform_set_window_appearance(app.window.handle, _window_appearance_for(mode))
+
+	win_rgb := core_theme.chrome_palette_for(scheme).window_bg_rgb
+	clear_alpha := f64(opacity) if blur_enabled else 1.0
+	clear_col := [4]f64{f64(win_rgb[0]) / 255.0, f64(win_rgb[1]) / 255.0, f64(win_rgb[2]) / 255.0, clear_alpha}
+	composer_view_set_clear_color(&app.composer, clear_col)
+
+	theme, _ := config_resolve_terminal_theme(&app.config, scheme)
+	theme_apply(theme, &app.clients, scheme)
+	tabs_feat.tabs_manager_refresh_group_colors(&app.tabs_mgr)
+	app.cursor.last_color = {}
+	for &pane in app.mux.panes {
+		if pane.kind == .Terminal && pane.session != nil {
+			damage.damage_mark_all(&pane.session.term.damage)
+		}
+	}
+	app_mark_chrome_dirty(app)
+}
+
 app_apply_config :: proc(app: ^Term_App, opts: Cli_Options = {}) {
 	if app == nil do return
 
@@ -101,7 +150,6 @@ app_apply_config :: proc(app: ^Term_App, opts: Cli_Options = {}) {
 	if opts.scroll_speed_override > 0.0 {
 		app.scroll_speed = opts.scroll_speed_override
 	}
-	app.hyperlink_openable_bg, app.hyperlink_blocked_bg = config_resolve_hyperlink_colors(&app.config)
 	drop_effect_set_enabled(&app.drop_effect, config_resolve_drop_animation(&app.config))
 
 	scale := app.window.pixel_ratio if app.window.pixel_ratio > 0 else 1.0
@@ -115,9 +163,6 @@ app_apply_config :: proc(app: ^Term_App, opts: Cli_Options = {}) {
 	if opts.blur_override == 1 do blur_enabled = false
 	else if opts.blur_override == 2 do blur_enabled = true
 
-	opacity := config_resolve_window_opacity(&app.config)
-	if opts.opacity_override >= 0.0 do opacity = clamp(opts.opacity_override, 0.0, 1.0)
-
 	pane_opacity := config_resolve_pane_opacity(&app.config, opts.opacity_override, blur_enabled)
 	if opts.pane_opacity_override >= 0.0 do pane_opacity = clamp(opts.pane_opacity_override, 0.0, 1.0)
 	app.layout.metrics.pane_opacity = pane_opacity
@@ -127,25 +172,11 @@ app_apply_config :: proc(app: ^Term_App, opts: Cli_Options = {}) {
 		plat_win.platform_setup_window_vibrancy(app.window.handle, blur_enabled)
 	}
 
-	clear_col: [4]f64
-	if blur_enabled {
-		clear_col = {0.05, 0.06, 0.08, f64(opacity)}
-	} else {
-		clear_col = {0.05, 0.06, 0.08, 1.0}
-	}
-	composer_view_set_clear_color(&app.composer, clear_col)
-
 	base_font_size := config_resolve_effective_font_size(&app.config)
 	app_apply_font_size(app, base_font_size)
 
-	// The terminal theme: drawn here, and told to the core for its queries.
-	theme, _ := config_resolve_terminal_theme(&app.config)
-	theme_apply(theme, &app.clients)
-	for &pane in app.mux.panes {
-		if pane.kind == .Terminal && pane.session != nil {
-			damage.damage_mark_all(&pane.session.term.damage)
-		}
-	}
+	// Theme: chrome palette, macOS appearance, clear color, terminal palette, and core V_THEME.
+	app_apply_theme(app, opts)
 
 	// Custom Font reload if path changed
 	if custom_font, ok := config_resolve_font_path(&app.config); ok {

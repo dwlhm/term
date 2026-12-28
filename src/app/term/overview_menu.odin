@@ -273,9 +273,11 @@ overview_menu_build :: proc(ui: ^gui.Ui, o: ^Overview_State) {
 	m := &o.menu
 	if !m.open || m.item_count == 0 do return
 
+	mtheme := term_menu_theme(term_palette())
 	res := gui_widgets.menu(ui, {
 		anchor = m.anchor,
 		items  = m.items[:m.item_count],
+		theme  = mtheme,
 	}, key = 1)
 	if res.activated {
 		if res.item_id == u64(Overview_Menu_Cmd.Move_To_Group) {
@@ -294,6 +296,7 @@ overview_menu_build :: proc(ui: ^gui.Ui, o: ^Overview_State) {
 		sub := gui_widgets.menu(ui, {
 			anchor = m.submenu_anchor,
 			items  = m.submenu_items[:m.submenu_count],
+			theme  = mtheme,
 		}, key = 2)
 		if sub.activated {
 			m.pending_cmd = sub.item_id

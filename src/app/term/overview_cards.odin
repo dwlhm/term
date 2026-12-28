@@ -78,39 +78,15 @@ POPUP_ROW_H :: f32(196)
 @(private = "file")
 BACKGROUND_BADGE :: "BACKGROUND"
 
-// overview_theme is Catppuccin Mocha. Sizes, shadows and bevels are the widget's own.
+// overview_theme maps the active Chrome_Palette onto gui_widgets.Overview_Theme.
 overview_theme :: proc(level := Overview_Level.Groups) -> gui_widgets.Overview_Theme {
-	crust := gui.rgba(CRUST.r, CRUST.g, CRUST.b)
-	theme := gui_widgets.OVERVIEW_THEME_DEFAULT
-	theme.backdrop_bg = crust
-	theme.preview_bg = BASE
-	theme.tile_bg = BASE
-	theme.card_selected_border = _color(ui.COLOR_CHROME_ACCENT)
-	theme.pill_bg = _color(ui.COLOR_CHROME_RAISED)
-	theme.pill_hover_bg = SURFACE_1
-	theme.button_bg = SURFACE_2
-	theme.button_hover_bg = OVERLAY_0
-	theme.text = _color(ui.COLOR_CHROME_TEXT)
-	theme.text_soft = SUBTEXT_1
-	theme.text_muted = OVERLAY_2
-	theme.text_faint = OVERLAY_0
-	theme.badge_text = crust
-	theme.field_bg = BASE
-	theme.field_icon = OVERLAY_1
-	theme.bar_bg = _color(ui.COLOR_CHROME_RAISED, BAR_ALPHA)
-	theme.bar_hover_bg = _with_alpha(SURFACE_1, BAR_ALPHA)
-	theme.keycap_bg = SURFACE_1
-	if level == .Popups {
-		theme.card_min_w = POPUP_CARD_MIN_W
-		theme.row_h = POPUP_ROW_H
-	}
-	return theme
+	return term_overview_theme(term_palette(), level)
 }
 
 // overview_top_bar_bg goes behind Term's top bar, so that it looks like a part of the
 // Overview below it. Without an alpha the bar has no background.
 overview_top_bar_bg :: proc(o: ^Overview_State) -> [4]f32 {
-	return ui.rgb_f32(CRUST) if overview_is_shown(o) else {}
+	return ui.rgb_f32(term_palette().window_bg_rgb) if overview_is_shown(o) else {}
 }
 
 @(private = "file")
@@ -129,12 +105,13 @@ overview_status_text :: proc(s: Overview_Status) -> string {
 }
 
 overview_status_color :: proc(s: Overview_Status) -> gui.Color {
+	p := term_palette()
 	switch s {
-	case .None, .Exited:    return OVERLAY_2
-	case .Done:             return _color(ui.COLOR_CHROME_SUCCESS)
-	case .Running, .Unread: return _color(ui.COLOR_CHROME_ACCENT)
-	case .Needs_You:        return _color(ui.COLOR_CHROME_WARNING)
-	case .Failed:           return _color(ui.COLOR_CHROME_DANGER)
+	case .None, .Exited:    return term_color(p.text_muted) if p.scheme == .Light else OVERLAY_2
+	case .Done:             return term_color(p.success)
+	case .Running, .Unread: return term_color(p.accent)
+	case .Needs_You:        return term_color(p.warning)
+	case .Failed:           return term_color(p.danger)
 	}
 	return 0
 }
@@ -532,8 +509,9 @@ _background_card :: proc(app: ^Term_App, card: ^gui_widgets.Overview_Card) -> bo
 	for _ in entries do _add_blank_tile(card)
 	card.title = BACKGROUND_BADGE
 	card.title_in_badge = true
-	card.badge_color = OVERLAY_2
-	card.preview_tint = _with_alpha(OVERLAY_2, BACKGROUND_TINT_ALPHA)
+	bg_badge := term_color(term_palette().text_muted if term_palette().scheme == .Light else u32(OVERLAY_2))
+	card.badge_color = bg_badge
+	card.preview_tint = _with_alpha(bg_badge, BACKGROUND_TINT_ALPHA)
 	card.caption = _count_text(len(entries), "session", "sessions")
 	_set_status(card, status)
 	return true
@@ -596,7 +574,7 @@ _place_name :: proc(app: ^Term_App, place: ^Overview_Place) -> string {
 _crumb :: proc(app: ^Term_App, place: ^Overview_Place) -> gui_widgets.Overview_Crumb {
 	#partial switch place.level {
 	case .Background:
-		return {BACKGROUND_BADGE, OVERLAY_2}
+		return {BACKGROUND_BADGE, term_color(term_palette().text_muted if term_palette().scheme == .Light else u32(OVERLAY_2))}
 	case .Tabs:
 		if group := tabs_feat.tabs_manager_find_group(&app.tabs_mgr, place.group_id); group != nil {
 			return {_badge_name(tabs_feat.group_name(group)), _color(group.color)}

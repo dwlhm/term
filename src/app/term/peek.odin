@@ -344,6 +344,7 @@ Scrim_Press :: struct {
 // gui_peek_build draws everything of a peek but its terminal, and keeps what was clicked.
 gui_peek_build :: proc(ui: ^gui.Ui, peek: ^Peek_State, layout: ^Layout_State, mux: ^mux_feat.Multiplexer, mouse: ^Mouse_State, density: f32) {
 	if peek == nil || !peek.active do return
+	p := term_palette()
 	sheet := peek_geometry(layout, density).sheet
 
 	scrim_style := gui.Style {
@@ -352,7 +353,7 @@ gui_peek_build :: proc(ui: ^gui.Ui, peek: ^Peek_State, layout: ^Layout_State, mu
 		width    = gui.px(ui.width),
 		height   = gui.px(ui.height),
 	}
-	scrim := gui.node_open(ui, "peek_scrim", scrim_style, {bg = SCRIM, flags = {.Hit, .Modal}})
+	scrim := gui.node_open(ui, "peek_scrim", scrim_style, {bg = term_color(p.scrim), flags = {.Hit, .Modal}})
 	defer gui.node_close(ui)
 	// The second click of a double click on the card that opened the peek does not close it.
 	// The gui knows the count only in the frame of the press.
@@ -371,12 +372,12 @@ gui_peek_build :: proc(ui: ^gui.Ui, peek: ^Peek_State, layout: ^Layout_State, mu
 		direction = .Column,
 	}
 	gui.node_open(ui, "peek_sheet", sheet_style, {
-		bg            = SHEET_BG,
-		border_color  = SHEET_BORDER,
+		bg            = term_color(p.canvas_bg),
+		border_color  = term_color(p.border_strong if p.scheme == .Light else p.surface_raised),
 		border_width  = 1,
-		top_highlight = SHEET_TOP_HIGHLIGHT,
+		top_highlight = term_color(p.top_highlight_strong),
 		radius        = SHEET_RADIUS,
-		shadow        = SHEET_SHADOW,
+		shadow        = term_shadow(p.shadow_card_selected),
 		flags         = {.Hit, .Clip},
 	})
 	_header(ui, peek)
@@ -393,6 +394,7 @@ gui_peek_build :: proc(ui: ^gui.Ui, peek: ^Peek_State, layout: ^Layout_State, mu
 
 @(private = "file")
 _header :: proc(ui: ^gui.Ui, peek: ^Peek_State) {
+	p := term_palette()
 	header_style := gui.Style {
 		height      = gui.px(PEEK_HEADER_H),
 		padding     = {left = gui.px(14), right = gui.px(6)},
@@ -400,21 +402,35 @@ _header :: proc(ui: ^gui.Ui, peek: ^Peek_State) {
 		column_gap  = gui.px(8),
 		shrink      = 0,
 	}
-	gui.node_open(ui, "peek_header", header_style, {bg = HEADER_BG, flags = {.Hit}})
+	gui.node_open(ui, "peek_header", header_style, {bg = term_color(p.mantle_bg), flags = {.Hit}})
 	defer gui.node_close(ui)
 
 	gui.node_open(ui, "peek_name", {grow = 1, min_width = gui.px(0), align_items = .Center, column_gap = gui.px(8)}, {})
 	gui.node_open(ui, "peek_title_clip", {min_width = gui.px(0), overflow = {.Clip, .Clip}}, {flags = {.Clip}})
-	gui.node_open(ui, "peek_title", {shrink = 0}, {text_color = TEXT, font_size = 13, font_weight = .Semi_Bold}, _title(peek))
+	gui.node_open(ui, "peek_title", {shrink = 0}, {text_color = term_color(p.text), font_size = 13, font_weight = .Semi_Bold}, _title(peek))
 	gui.node_close(ui)
 	gui.node_close(ui)
-	_chip(ui, "Background", CHIP_BG, TEXT_SOFT)
+	_chip(ui, "Background", term_color(p.surface), term_color(p.text_muted))
 	gui.node_close(ui)
 
-	if _button(ui, "Open in Tab", "", BUTTON_PRIMARY, 1) do peek.pending_promote = true
+	btn_primary := Button_Look{
+		bg          = term_color(p.accent),
+		hover       = term_color(p.accent_hover),
+		text        = term_color(p.text_on_accent),
+		keycap_bg   = term_color(p.keycap_on_accent_bg),
+		keycap_text = term_color(p.text_on_accent),
+	}
+	btn_plain := Button_Look{
+		bg          = term_color(p.surface if p.scheme == .Light else p.surface_raised),
+		hover       = term_color(p.surface_hover),
+		text        = term_color(p.text),
+		keycap_bg   = term_color(p.surface_raised if p.scheme == .Light else p.surface),
+		keycap_text = term_color(p.text_muted),
+	}
+	if _button(ui, "Open in Tab", "", btn_primary, 1) do peek.pending_promote = true
 	buf: [32]u8
 	close_key := keymap.sequence_format({chords = {0 = PEEK_CLOSE_CHORD}, len = 1}, TERM_HOST_PLATFORM, buf[:])
-	if _button(ui, "Done", close_key, BUTTON_PLAIN, 2) do peek.pending_close = true
+	if _button(ui, "Done", close_key, btn_plain, 2) do peek.pending_close = true
 }
 
 @(private = "file")

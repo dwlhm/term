@@ -17,16 +17,20 @@ fnv1a_32 :: proc "contextless" (s: string) -> u32 {
 
 GROUP_COLOR_COUNT :: len(ui.GROUP_ACCENT_ANSI)
 
-// group_color_at is a colour of the group palette; index is below GROUP_COLOR_COUNT.
+// group_color_index_from_key picks a stable palette index in 0..<GROUP_COLOR_COUNT.
+group_color_index_from_key :: proc "contextless" (key: string) -> int {
+	return int(fnv1a_32(key) % GROUP_COLOR_COUNT)
+}
+
+// group_color_at is a colour of the active theme's group palette; index is below GROUP_COLOR_COUNT.
 group_color_at :: proc "contextless" (index: int) -> [4]f32 {
-	indices := ui.GROUP_ACCENT_ANSI
-	palette := ui.ANSI_PALETTE_RGB
-	rgb := palette[indices[index]]
+	accents := ui.chrome_palette().group_accents
+	rgb := accents[index]
 	return {f32(rgb[0]) / 255.0, f32(rgb[1]) / 255.0, f32(rgb[2]) / 255.0, 1.0}
 }
 
 group_color_from_key :: proc "contextless" (key: string) -> [4]f32 {
-	return group_color_at(int(fnv1a_32(key) % GROUP_COLOR_COUNT))
+	return group_color_at(group_color_index_from_key(key))
 }
 
 Path_Exists_Proc :: #type proc(path: string) -> bool
