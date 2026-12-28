@@ -5,6 +5,7 @@ package gui_tests
 
 import "core:mem"
 import "core:testing"
+import "core:time"
 import gui ".."
 import w "../widgets"
 
@@ -32,8 +33,8 @@ init :: proc(t: ^testing.T, u: ^gui.Ui) {
 }
 
 @(private = "file")
-draw :: proc(u: ^gui.Ui, props: w.Corner_Pill_Props) -> w.Corner_Pill_Result {
-	gui.frame_begin(u, 800, 600, 0)
+draw :: proc(u: ^gui.Ui, props: w.Corner_Pill_Props, now: time.Duration = 0) -> w.Corner_Pill_Result {
+	gui.frame_begin(u, 800, 600, now)
 	res := w.corner_pill(u, props)
 	gui.frame_end(u)
 	return res
@@ -135,23 +136,25 @@ corner_pill_drags_to_each_corner_without_layout :: proc(t: ^testing.T) {
 		u: gui.Ui
 		init(t, &u)
 		defer gui.destroy(&u)
-		_ = draw(&u, FAILED)
+		_ = draw(&u, FAILED, 0)
 		rest := pill(&u).rect
 		from := [2]f32{rest.x + 20, rest.y + 10}
 		gui.input_mouse_move(&u, from.x, from.y)
-		_ = draw(&u, FAILED)
+		_ = draw(&u, FAILED, 16 * time.Millisecond)
 		gui.input_mouse_button(&u, true)
-		res := draw(&u, FAILED)
+		res := draw(&u, FAILED, 32 * time.Millisecond)
 		testing.expect(t, !res.dragging, "a press is no drag yet")
 		n, _ := borders(&u, TARGET)
 		testing.expect_value(t, n, 0)
 
 		gui.input_mouse_move(&u, c.point.x, c.point.y)
-		res = draw(&u, FAILED)
+		res = draw(&u, FAILED, 48 * time.Millisecond)
 		testing.expect_value(t, res, w.Corner_Pill_Result{shown = true, dragging = true, target = c.corner})
 		held := pill(&u)
 		testing.expect_value(t, [2]f32{held.rect.x, held.rect.y}, [2]f32{rest.x, rest.y} + c.point - from)
-		testing.expect_value(t, held.rotation, f32(-0.035))
+		// Velocity-coupled tilt opposes horizontal drag direction and stays bounded.
+		if c.point.x > from.x do testing.expect(t, held.rotation < 0 && held.rotation > -0.1, "tilts counter-clockwise when dragged right")
+		if c.point.x < from.x do testing.expect(t, held.rotation > 0 && held.rotation < 0.1, "tilts clockwise when dragged left")
 
 		idle, _ := borders(&u, TARGET)
 		testing.expect_value(t, idle, 3)
@@ -166,17 +169,23 @@ corner_pill_drags_to_each_corner_without_layout :: proc(t: ^testing.T) {
 		testing.expect_value(t, u.frames[u.cur].tree.count, u.frames[1 - u.cur].tree.count) // the same tree: only looks changed
 
 		gui.input_mouse_button(&u, false)
-		res = draw(&u, FAILED)
+		res = draw(&u, FAILED, 64 * time.Millisecond)
 		testing.expect_value(t, res, w.Corner_Pill_Result{shown = true, dropped = true, target = c.corner})
-		box := pill(&u)
-		testing.expect_value(t, [2]f32{box.rect.x, box.rect.y}, c.at)
-		testing.expect_value(t, box.rotation, f32(0))
 
 		moved := FAILED
 		moved.corner = c.corner
-		testing.expect_value(t, draw(&u, moved), w.Corner_Pill_Result{shown = true})
-		box = pill(&u)
+		// Snap-back spring glides to the exact corner rect and stops waking (0 Hz idle).
+		now := 64 * time.Millisecond
+		for _ in 0 ..< 120 {
+			now += 16 * time.Millisecond
+			_ = draw(&u, moved, now)
+			if _, woken := gui.next_wake(&u); !woken do break
+		}
+		_, still_waking := gui.next_wake(&u)
+		testing.expect(t, !still_waking, "snap-back spring settles to 0 Hz idle")
+		box := pill(&u)
 		testing.expect_value(t, [2]f32{box.rect.x, box.rect.y}, c.at)
+		testing.expect_value(t, box.rotation, f32(0))
 		n, _ = borders(&u, TARGET)
 		testing.expect_value(t, n, 0)
 	}
@@ -197,7 +206,7 @@ corner_pill_click_is_no_drag :: proc(t: ^testing.T) {
 	testing.expect_value(t, draw(&u, FAILED), w.Corner_Pill_Result{shown = true})
 	testing.expect_value(t, pill(&u).rect, r)
 	gui.input_mouse_button(&u, false)
-	testing.expect_value(t, draw(&u, FAILED), w.Corner_Pill_Result{shown = true})
+	testing.expect_value(t, draw(&u, FAILED), w.Corner_Pill_Result{shown = true, clicked = true})
 
 	// A press beside the pill does not drag it either.
 	gui.input_mouse_move(&u, 200, 200)
@@ -276,4 +285,143 @@ corner_pill_frames_do_not_allocate :: proc(t: ^testing.T) {
 		testing.expect(t, draw(&u, FAILED).dropped)
 	}
 	testing.expect_value(t, track.total_allocation_count, 0)
+}
+
+@(test)
+corner_pill_drop_targets_are_dashed :: proc(t: ^testing.T) {
+	u: gui.Ui
+	init(t, &u)
+	defer gui.destroy(&u)
+	_ = draw(&u, FAILED)
+	r := pill(&u).rect
+	gui.input_mouse_move(&u, r.x + 16, r.y + 14)
+	_ = draw(&u, FAILED)
+	gui.input_mouse_button(&u, true)
+	_ = draw(&u, FAILED)
+	gui.input_mouse_move(&u, r.x - 20, r.y + 14)
+	res := draw(&u, FAILED)
+	testing.expect(t, res.dragging)
+
+	dashed := 0
+	for c in gui.commands(&u) {
+		if c.kind == .Border && c.border_dash.x > 0 && c.border_dash.y > 0 do dashed += 1
+	}
+	testing.expect_value(t, dashed, 4)
+}
+
+@(test)
+corner_pill_actions_click_without_dragging :: proc(t: ^testing.T) {
+	u: gui.Ui
+	init(t, &u)
+	defer gui.destroy(&u)
+	actions := [?]w.Corner_Pill_Action{{icon = "+"}, {icon = "×"}}
+	props := w.Corner_Pill_Props{bounds = BOUNDS, actions = actions[:]}
+	testing.expect_value(t, draw(&u, props).shown, true)
+
+	// Find the "+" action text command and click its center.
+	plus := text(&u, "+")
+	testing.expect(t, plus.rect.w > 0)
+	cx, cy := plus.rect.x + plus.rect.w / 2, plus.rect.y + plus.rect.h / 2
+	gui.input_mouse_move(&u, cx, cy)
+	_ = draw(&u, props)
+	gui.input_mouse_button(&u, true)
+	_ = draw(&u, props)
+	gui.input_mouse_button(&u, false)
+	res := draw(&u, props)
+	testing.expect(t, res.action_clicked)
+	testing.expect_value(t, res.action_index, 0)
+	testing.expect(t, !res.dragging && !res.dropped)
+}
+
+@(test)
+corner_pill_rubber_band_bounds_drag_past_edges :: proc(t: ^testing.T) {
+	u: gui.Ui
+	init(t, &u)
+	defer gui.destroy(&u)
+	_ = draw(&u, FAILED, 0)
+	r := pill(&u).rect
+	gui.input_mouse_move(&u, r.x + 20, r.y + 10)
+	_ = draw(&u, FAILED, 16 * time.Millisecond)
+	gui.input_mouse_button(&u, true)
+	_ = draw(&u, FAILED, 32 * time.Millisecond)
+
+	// Pull far beyond the left and bottom edges: visual offset stays asymptotically bounded.
+	gui.input_mouse_move(&u, BOUNDS.x - 10000, BOUNDS.y + BOUNDS.h + 10000)
+	res := draw(&u, FAILED, 48 * time.Millisecond)
+	testing.expect(t, res.dragging)
+	testing.expect_value(t, res.target, w.Corner.Bottom_Left)
+	held := pill(&u).rect
+	testing.expect(t, held.x < BOUNDS.x + 8 && held.x > BOUNDS.x + 8 - 56, "left rubber-band bounded")
+	testing.expect(t, held.y + held.h > BOUNDS.y + BOUNDS.h - 8 && held.y + held.h < BOUNDS.y + BOUNDS.h - 8 + 56, "bottom rubber-band bounded")
+}
+
+@(test)
+corner_pill_vector_icons_and_hover_hint :: proc(t: ^testing.T) {
+	u: gui.Ui
+	init(t, &u)
+	defer gui.destroy(&u)
+	actions := [?]w.Corner_Pill_Action {
+		{kind = .Overlay_New, hint = "Open in Popup"},
+		{kind = .Pop_Out, hint = "Change to Popup"},
+		{kind = .Close, hint = "Close Pane"},
+	}
+	props := w.Corner_Pill_Props{bounds = BOUNDS, actions = actions[:]}
+	testing.expect(t, draw(&u, props, 0).shown)
+	// Vector icons emit no text commands.
+	for c in gui.commands(&u) {
+		testing.expect(t, c.kind != .Text, "vector icons emit geometric primitives only")
+	}
+
+	// Find the 3 circular 22x22 action buttons and hover the middle one ("Change to Popup").
+	btns: [3]gui.Layout_Rect
+	count := 0
+	for c in gui.commands(&u) {
+		if c.kind == .Rect && c.rect.w == 22 && c.rect.h == 22 && count < 3 {
+			btns[count] = c.rect
+			count += 1
+		}
+	}
+	testing.expect_value(t, count, 3)
+	mid := btns[1]
+	gui.input_mouse_move(&u, mid.x + 11, mid.y + 11)
+	_ = draw(&u, props, 16 * time.Millisecond)
+	_ = draw(&u, props, 32 * time.Millisecond)
+	hint := text(&u, "Change to Popup")
+	testing.expect(t, hint.rect.w > 0, "hovering action button reveals hint pill")
+}
+
+@(test)
+corner_pill_resting_opacity_springs_to_full_on_hover :: proc(t: ^testing.T) {
+	u: gui.Ui
+	init(t, &u)
+	defer gui.destroy(&u)
+	props := FAILED
+	props.resting_opacity = f32(0.6)
+
+	// Pointer away: starts translucent at resting_opacity.
+	gui.input_mouse_move(&u, 0, 0)
+	_ = draw(&u, props, 0)
+	rest := pill(&u)
+	testing.expect_value(t, rest.opacity, f32(0.6))
+	_, woken := gui.next_wake(&u)
+	testing.expect(t, !woken, "0 Hz idle at rest")
+
+	// Move pointer onto pill: springs smoothly up to 1.0 and settles.
+	gui.input_mouse_move(&u, rest.rect.x + 20, rest.rect.y + 14)
+	now := time.Duration(0)
+	for _ in 0 ..< 60 {
+		now += 16 * time.Millisecond
+		_ = draw(&u, props, now)
+		if _, w := gui.next_wake(&u); !w do break
+	}
+	testing.expect_value(t, pill(&u).opacity, f32(1.0))
+
+	// Move pointer away: springs smoothly back to resting_opacity and settles.
+	gui.input_mouse_move(&u, 0, 0)
+	for _ in 0 ..< 60 {
+		now += 16 * time.Millisecond
+		_ = draw(&u, props, now)
+		if _, w := gui.next_wake(&u); !w do break
+	}
+	testing.expect_value(t, pill(&u).opacity, f32(0.6))
 }

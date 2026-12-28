@@ -335,6 +335,7 @@ _encode_cmd :: proc(r: ^Gui_Renderer, c: ^gui.Cmd, index: int, host: Gui_Host) -
 			radii        = radius,
 			border_color = _premul(c.color, c.opacity),
 			border_width = c.border_width * r.density,
+			border_dash  = c.border_dash * r.density,
 			clip         = clip,
 			screen_size  = r.screen,
 			pivot        = pivot,

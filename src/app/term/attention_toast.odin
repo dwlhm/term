@@ -37,7 +37,7 @@ ATTENTION_CONTEXT_BYTES :: len("in ") + tabs_feat.GROUP_NAME_MAX
 
 TAB_NOTICE_TIME       :: 5 * time.Second
 TAB_NOTICE_BODY_BYTES :: 256 // one line never shows more
-@(private = "file")
+@(private)
 TAB_NOTICE_ICON :: "\uf0a2" // Nerd Fonts' outlined bell, in plat_font.SYMBOLS_FONT_PATH
 @(private = "file")
 TAB_NOTICE_BODY_COLOR :: gui.Color(0xBAC2DEFF) // Catppuccin Mocha subtext1
@@ -63,16 +63,22 @@ tab_notice_set :: proc(n: ^Tab_Notice, tab_id: u32, title, body: string, now: ti
 	n.body_len = copy(n.body_buf[:], _cut_utf8(body, len(n.body_buf)))
 }
 
-// app_see_active_tab shows a new notification of the tab on screen in the top bar, then marks
-// the tab as seen.
+// app_see_active_tab shows a new notification of the tab on screen in the top bar and in its
+// pane's status corner (9p/9q), then marks the tab as seen.
 app_see_active_tab :: proc(app: ^Term_App) {
 	idx, tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
-	if sess := app_tab_notified_session(tab, &app.mux); sess != nil {
-		title := extension.terminal_notification_title(&sess.last_notification)
-		body := extension.terminal_notification_body(&sess.last_notification)
+	if pane := app_tab_notified_pane(tab, &app.mux); pane != nil && pane.session != nil {
+		title := extension.terminal_notification_title(&pane.session.last_notification)
+		body := extension.terminal_notification_body(&pane.session.last_notification)
 		if len(title) > 0 || len(body) > 0 {
 			if len(title) == 0 do title = tabs_feat.tabs_manager_display_title(&app.tabs_mgr, idx)
-			tab_notice_set(&app.gui.notice, tab.id, title, body, time.since(app.start_time))
+			now := time.since(app.start_time)
+			tab_notice_set(&app.gui.notice, tab.id, title, body, now)
+			// In a split tab, also show the notification in the originating pane's status corner
+			// so the user sees which pane notified (single-pane tabs already use the top-bar toast).
+			if !pane.is_floating && pane.surface_id == 0 && tab.split_tree != nil && tab.split_tree.kind != .Leaf {
+				pane_notice_set(&app.gui.pane_notice, pane.id, title, body, now)
+			}
 		}
 	}
 	app_mark_active_tab_seen(&app.tabs_mgr, &app.mux)

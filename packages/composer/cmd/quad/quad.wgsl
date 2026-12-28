@@ -18,6 +18,8 @@ struct Quad_Instance {
     rotation:      f32,       // radians, clockwise
     gradient_mode: u32,       // one of GRADIENT_*
     fill_end:      vec4<f32>,
+    border_dash:   vec2<f32>, // {dash, gap} in physical pixels; <= 0 = solid
+    _pad:          vec2<f32>,
 };
 
 // Same values as in quad.odin.
@@ -38,6 +40,7 @@ struct Vertex_Output {
 const AA_MARGIN: f32 = 1.0;
 
 const BEVEL_WIDTH: f32 = 1.0; // physical pixels
+const HALF_PI: f32 = 1.57079632679;
 
 var<private> corners: array<vec2<f32>, 6> = array<vec2<f32>, 6>(
     vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0),
@@ -120,6 +123,93 @@ fn coverage(d: f32) -> f32 {
     return clamp(0.5 - d, 0.0, 1.0);
 }
 
+// Arc-length along the rounded-box perimeter (clockwise from the start of the top straight edge)
+// and total perimeter length, measured on the border's centreline. Period is fitted to an integer
+// number of dashes so the pattern closes without a seam (SVG 2 §13.5 stroke-dasharray geometry).
+fn border_dash_coverage(local_pos: vec2<f32>, quad: Quad_Instance) -> f32 {
+    let dash = quad.border_dash.x;
+    let gap = quad.border_dash.y;
+    if (dash <= 0.0 || gap <= 0.0) {
+        return 1.0;
+    }
+    let inset = 0.5 * quad.border_width;
+    let b = max(quad.rect.zw * 0.5 - inset, vec2<f32>(0.0));
+    let max_r = min(b.x, b.y);
+    let r = clamp(quad.radii - inset, vec4<f32>(0.0), vec4<f32>(max_r));
+    let r_tl = r.x;
+    let r_tr = r.y;
+    let r_br = r.z;
+    let r_bl = r.w;
+
+    let l_top = max(0.0, 2.0 * b.x - r_tl - r_tr);
+    let a_tr = HALF_PI * r_tr;
+    let l_right = max(0.0, 2.0 * b.y - r_tr - r_br);
+    let a_br = HALF_PI * r_br;
+    let l_bot = max(0.0, 2.0 * b.x - r_br - r_bl);
+    let a_bl = HALF_PI * r_bl;
+    let l_left = max(0.0, 2.0 * b.y - r_bl - r_tl);
+    let a_tl = HALF_PI * r_tl;
+    let total = l_top + a_tr + l_right + a_br + l_bot + a_bl + l_left + a_tl;
+    if (total <= 1e-3) {
+        return 1.0;
+    }
+
+    let p = local_pos - quad.rect.xy - quad.rect.zw * 0.5;
+    var s: f32 = 0.0;
+    if (p.x >= 0.0 && p.y <= 0.0) {
+        let dx = p.x - (b.x - r_tr);
+        let dy = (-b.y + r_tr) - p.y;
+        if (dx > 0.0 && dy > 0.0) {
+            s = l_top + r_tr * atan2(dx, dy);
+        } else if (dx > dy) {
+            s = l_top + a_tr + clamp(p.y - (-b.y + r_tr), 0.0, l_right);
+        } else {
+            s = clamp(p.x - (-b.x + r_tl), 0.0, l_top);
+        }
+    } else if (p.x >= 0.0 && p.y > 0.0) {
+        let dx = p.x - (b.x - r_br);
+        let dy = p.y - (b.y - r_br);
+        let base = l_top + a_tr;
+        if (dx > 0.0 && dy > 0.0) {
+            s = base + l_right + r_br * atan2(dy, dx);
+        } else if (dy > dx) {
+            s = base + l_right + a_br + clamp((b.x - r_br) - p.x, 0.0, l_bot);
+        } else {
+            s = base + clamp(p.y - (-b.y + r_tr), 0.0, l_right);
+        }
+    } else if (p.x < 0.0 && p.y > 0.0) {
+        let dx = (-b.x + r_bl) - p.x;
+        let dy = p.y - (b.y - r_bl);
+        let base = l_top + a_tr + l_right + a_br;
+        if (dx > 0.0 && dy > 0.0) {
+            s = base + l_bot + r_bl * atan2(dx, dy);
+        } else if (dx > dy) {
+            s = base + l_bot + a_bl + clamp((b.y - r_bl) - p.y, 0.0, l_left);
+        } else {
+            s = base + clamp((b.x - r_br) - p.x, 0.0, l_bot);
+        }
+    } else {
+        let dx = (-b.x + r_tl) - p.x;
+        let dy = (-b.y + r_tl) - p.y;
+        let base = l_top + a_tr + l_right + a_br + l_bot + a_bl;
+        if (dx > 0.0 && dy > 0.0) {
+            s = base + l_left + r_tl * atan2(dy, dx);
+        } else if (dy > dx) {
+            s = clamp(p.x - (-b.x + r_tl), 0.0, l_top);
+        } else {
+            s = base + clamp((b.y - r_bl) - p.y, 0.0, l_left);
+        }
+    }
+
+    let raw_period = dash + gap;
+    let count = max(1.0, round(total / raw_period));
+    let period = total / count;
+    let duty = dash / raw_period;
+    let d_len = period * duty;
+    let t = fract(s / period + 0.5 * (1.0 - duty)) * period - 0.5 * period;
+    return coverage(abs(t) - 0.5 * d_len);
+}
+
 // The fill at local_pos. Both stops are premultiplied, so their mix is too. The clamp covers
 // the antialiasing margin around rect.
 fn fill_at(local_pos: vec2<f32>, quad: Quad_Instance) -> vec4<f32> {
@@ -149,7 +239,7 @@ fn fs_main(in: Vertex_Output) -> @location(0) vec4<f32> {
     // that fills its clip exactly must not have its shared edge faded twice.
     let outer = min(coverage(d), clip);
     let inner = min(coverage(d + quad.border_width), clip); // the edge moved inwards by the border
-    let ring = outer - inner;
+    let ring = (outer - inner) * border_dash_coverage(in.local_pos, quad);
 
     // Border "over" fill, with the fill also under a translucent border:
     //   ring * (border + fill * (1 - border.a)) + inner * fill

@@ -50,8 +50,10 @@ Quad_Instance :: struct #align (16) {
 	rotation:      f32, // radians, clockwise; 0 = none, pivot is then unused
 	gradient_mode: u32, // one of GRADIENT_*
 	fill_end:      prim.Color_Premul, // the fill at the bottom or right edge; unused with GRADIENT_NONE
+	border_dash:   [2]f32, // {dash, gap} in physical pixels; <= 0 = solid
+	_pad:          [2]f32, // matches WGSL storage stride
 }
-#assert(size_of(Quad_Instance) == 160)
+#assert(size_of(Quad_Instance) == 176)
 #assert(size_of(Quad_Instance) % 16 == 0)
 #assert(align_of(Quad_Instance) == 16)
 #assert(offset_of(Quad_Instance, rect) == 0)
@@ -68,6 +70,7 @@ Quad_Instance :: struct #align (16) {
 #assert(offset_of(Quad_Instance, rotation) == 136)
 #assert(offset_of(Quad_Instance, gradient_mode) == 140)
 #assert(offset_of(Quad_Instance, fill_end) == 144)
+#assert(offset_of(Quad_Instance, border_dash) == 160)
 
 Quad_Pipeline :: struct {
 	device:         contract.Gpu_Device,
@@ -217,6 +220,7 @@ _is_valid :: proc "contextless" (q: Quad_Instance) -> bool {
 	// A clip without a size is valid: it means no clip (prim.Clip).
 	if !_is_finite(q.clip.rect) || !_is_length(q.clip.radius) do return false
 	if !_is_length(q.border_width) do return false
+	for d in q.border_dash do if !_is_length(d) do return false
 	for s in q.screen_size do if !_is_length(s) || s == 0 do return false
 	if !_is_finite({q.pivot.x, q.pivot.y, q.rotation, 0}) do return false
 	return true

@@ -53,6 +53,8 @@ Popup_Chips_Theme :: struct {
 	height:            f32, // <= 0 uses the default, like the font sizes
 	radius:            f32,
 	gap:               f32,
+	chip_overlap:      f32, // > 0 pulls adjacent row chips together using negative left margin
+	stack_overlap:     f32, // <= 0 uses STACK_OVERLAP (2 px)
 	font_size:         f32,
 	avatar_font_size:  f32, // avatars and the "+N" badge
 }
@@ -131,9 +133,15 @@ popup_chips_theme_resolve :: proc "contextless" (theme: Popup_Chips_Theme) -> Po
 	if theme == {} do return def
 	out := theme
 	if out.height <= 0 do out.height = def.height
+	if out.stack_overlap <= 0 do out.stack_overlap = STACK_OVERLAP
 	if out.font_size <= 0 do out.font_size = def.font_size
 	if out.avatar_font_size <= 0 do out.avatar_font_size = def.avatar_font_size
 	return out
+}
+
+@(private = "file")
+_stack_overlap :: proc "contextless" (theme: ^Popup_Chips_Theme) -> f32 {
+	return theme.stack_overlap if theme.stack_overlap > 0 else STACK_OVERLAP
 }
 
 // chip_width is the width that layout gives the chip.
@@ -153,7 +161,7 @@ chips_fit :: proc(ui: ^gui.Ui, props: ^Popup_Chips_Props, theme: ^Popup_Chips_Th
 	if len(props.chips) > POPUP_CHIPS_MAX_ROW do return false
 	total: f32
 	for &c, i in props.chips {
-		if i > 0 do total += theme.gap
+		if i > 0 do total += theme.gap - theme.chip_overlap
 		total += chip_width(ui, &c, theme)
 		if total > props.max_width do return false
 	}
@@ -170,11 +178,12 @@ more_text :: proc(buf: ^[STACK_MORE_BYTES]u8, count: int) -> string {
 // stack_width is the width of the stack with shown > 0 avatars of count popups.
 @(private = "file")
 stack_width :: proc(ui: ^gui.Ui, count, shown: int, theme: ^Popup_Chips_Theme) -> f32 {
-	width := 2 * STACK_PAD_X + f32(shown) * (STACK_AVATAR - STACK_OVERLAP) + STACK_OVERLAP
+	ov := _stack_overlap(theme)
+	width := 2 * STACK_PAD_X + f32(shown) * (STACK_AVATAR - ov) + ov
 	if count > shown {
 		buf: [STACK_MORE_BYTES]u8
 		text_w := gui.measure_text(ui, more_text(&buf, count - shown), theme.avatar_font_size).x
-		width += max(text_w + 2 * STACK_MORE_PAD_X, STACK_AVATAR) - STACK_OVERLAP
+		width += max(text_w + 2 * STACK_MORE_PAD_X, STACK_AVATAR) - ov
 	}
 	return width
 }
@@ -213,10 +222,11 @@ avatar :: proc(ui: ^gui.Ui, c: ^Popup_Chip, size: f32, margin_left: f32, ring: g
 }
 
 @(private = "file")
-chip :: proc(ui: ^gui.Ui, c: ^Popup_Chip, theme: ^Popup_Chips_Theme) -> (clicked: bool) {
+chip :: proc(ui: ^gui.Ui, c: ^Popup_Chip, theme: ^Popup_Chips_Theme, margin_left: f32 = 0) -> (clicked: bool) {
 	style := gui.Style {
 		height      = gui.px(theme.height),
 		shrink      = 0,
+		margin      = {left = gui.px(margin_left)},
 		padding     = {left = gui.px(CHIP_PAD_LEFT), right = gui.px(CHIP_PAD_RIGHT)},
 		align_items = .Center,
 		column_gap  = gui.px(CHIP_GAP),
@@ -275,15 +285,16 @@ avatar_stack :: proc(ui: ^gui.Ui, chips: []Popup_Chip, max_width: f32, theme: ^P
 	r := gui.response(ui, n)
 
 	ring := gui.Shadow{spread = STACK_RING_W, color = theme.avatar_ring}
+	ov := _stack_overlap(theme)
 	shown := stack_avatar_count(ui, len(chips), max_width, theme)
-	for &c, i in chips[:shown] do avatar(ui, &c, STACK_AVATAR, -STACK_OVERLAP if i > 0 else 0, ring, theme)
+	for &c, i in chips[:shown] do avatar(ui, &c, STACK_AVATAR, -ov if i > 0 else 0, ring, theme)
 
 	if len(chips) > shown {
 		more_style := gui.Style {
 			height      = gui.px(STACK_AVATAR),
 			min_width   = gui.px(STACK_AVATAR),
 			shrink      = 0,
-			margin      = {left = gui.px(-STACK_OVERLAP if shown > 0 else 0)},
+			margin      = {left = gui.px(-ov if shown > 0 else 0)},
 			padding     = {left = gui.px(STACK_MORE_PAD_X), right = gui.px(STACK_MORE_PAD_X)},
 			justify     = .Center,
 			align_items = .Center,
@@ -323,8 +334,9 @@ popup_chips :: proc(ui: ^gui.Ui, props: Popup_Chips_Props, key: u64 = 0, loc := 
 		res.overflow_clicked = avatar_stack(ui, props.chips, props.max_width, &theme)
 		return
 	}
-	for &c in props.chips {
-		if chip(ui, &c, &theme) do res.clicked, res.clicked_id = true, c.id
+	for &c, i in props.chips {
+		ml := -theme.chip_overlap if (i > 0 && theme.chip_overlap > 0) else f32(0)
+		if chip(ui, &c, &theme, ml) do res.clicked, res.clicked_id = true, c.id
 	}
 	return
 }

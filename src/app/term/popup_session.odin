@@ -5,6 +5,7 @@ package term
 // chip and Overview card are those of the popups programs make (OSC 8400). It is on screen only
 // with its tab.
 
+import hl "../../../packages/headless"
 import chrome_splits "../../../packages/splits"
 import mux_feat "../../features/multiplexer"
 import tabs_feat "../../features/tabs"
@@ -18,6 +19,55 @@ app_open_popup_session :: proc(app: ^Term_App, pane_id: u32, title: string) -> b
 	back := app_tab_tiled_pane(app, tab)
 	if !mux_feat.multiplexer_make_popup_session(&app.mux, pane_id, tab.id, _cut_utf8(title, mux_feat.POPUP_TITLE_MAX)) do return false
 	p := mux_feat.multiplexer_get_pane(&app.mux, pane_id)
+	p.popup.return_pane_id = back
+	_focus_tab_pane(app, tab, pane_id)
+	_ = app_sync_layout_and_winsize(app, false)
+	damage.damage_mark_all(&p.session.term.damage)
+	app_mark_chrome_dirty(app)
+	return true
+}
+
+// app_open_popup_for_pane spawns a new shell popup in the active tab (9a/9n hover button).
+// When pane_id is focused first (if valid), the new shell inherits its working directory.
+app_open_popup_for_pane :: proc(app: ^Term_App, pane_id: u32) -> bool {
+	if app == nil do return false
+	if p := mux_feat.multiplexer_get_pane(&app.mux, pane_id); p != nil && !p.is_floating {
+		mux_feat.multiplexer_focus_pane(&app.mux, pane_id)
+	}
+	new_pane_id, ok := app_spawn_terminal_pane(app)
+	if !ok do return false
+	if !app_open_popup_session(app, new_pane_id, "Shell") {
+		_ = mux_feat.multiplexer_close_pane(&app.mux, new_pane_id, true)
+		return false
+	}
+	return true
+}
+
+// app_change_pane_to_popup detaches a tiled pane from the active tab's split tree and turns it
+// into a popup session of the same tab (9a/9n hover button). Returns false if it is the tab's
+// only tiled pane (a tab keeps at least one tiled pane) or not a tiled main-surface pane.
+app_change_pane_to_popup :: proc(app: ^Term_App, pane_id: u32) -> bool {
+	if app == nil || pane_id == 0 do return false
+	_, tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
+	if tab == nil || tab.split_tree == nil || tab.split_tree.kind == .Leaf do return false
+	if chrome_splits.split_tree_find_leaf(tab.split_tree, pane_id) == nil do return false
+	p := mux_feat.multiplexer_get_pane(&app.mux, pane_id)
+	if p == nil || p.session == nil || p.is_floating || p.surface_id != 0 do return false
+
+	title_buf: [ZOOM_NAME_BYTES]u8
+	title := hl.clean_process_name(hl.session_foreground_process(p.session, title_buf[:]))
+	if len(title) == 0 do title = "Shell"
+
+	_ = chrome_splits.split_tree_remove_pane(&tab.split_tree, pane_id, app.tabs_mgr.allocator)
+	if app.mux.zoomed_pane_id == pane_id do app.mux.zoomed_pane_id = 0
+
+	back := tab.active_pane_id
+	if back == pane_id || chrome_splits.split_tree_find_leaf(tab.split_tree, back) == nil {
+		first := chrome_splits.split_tree_first_leaf(tab.split_tree)
+		back = first.pane_id if first != nil else 0
+	}
+	if !mux_feat.multiplexer_make_popup_session(&app.mux, pane_id, tab.id, _cut_utf8(title, mux_feat.POPUP_TITLE_MAX)) do return false
+	p = mux_feat.multiplexer_get_pane(&app.mux, pane_id)
 	p.popup.return_pane_id = back
 	_focus_tab_pane(app, tab, pane_id)
 	_ = app_sync_layout_and_winsize(app, false)

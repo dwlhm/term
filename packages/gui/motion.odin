@@ -27,17 +27,67 @@ spring_step :: proc "contextless" (x, v, target, omega, zeta, dt: f32) -> (nx, n
 	if !(dt > 0) do return x, v
 	if !(omega > 0) do return x + v * dt, v
 	from := x - target
+	if from == 0 && v == 0 do return target, 0
 	if zeta >= CRITICAL_ZETA {
 		decay := math.exp(-omega * dt)
 		b := v + omega * from
 		return target + (from + b * dt) * decay, (v - b * omega * dt) * decay
 	}
-	damping := max(zeta, 0) * omega
-	freq := omega * math.sqrt(1 - max(zeta, 0) * max(zeta, 0))
+	z := max(zeta, 0)
+	damping := z * omega
+	freq := omega * math.sqrt(1 - z * z)
 	decay := math.exp(-damping * dt)
 	sin, cos := math.sincos(freq * dt)
 	b := (v + damping * from) / freq
 	return target + (from * cos + b * sin) * decay, (v * cos - (from * freq + damping * b) * sin) * decay
+}
+
+// spring_step_2d moves two independent axes with the same (omega, zeta, dt),
+// computing exp, sqrt and sincos once instead of twice. Results match two
+// calls to spring_step.
+spring_step_2d :: proc "contextless" (pos, vel, target: [2]f32, omega, zeta, dt: f32) -> (npos, nvel: [2]f32) {
+	if !(dt > 0) do return pos, vel
+	if !(omega > 0) do return pos + vel * dt, vel
+	from := pos - target
+	if from.x == 0 && from.y == 0 && vel.x == 0 && vel.y == 0 do return target, {}
+	if zeta >= CRITICAL_ZETA {
+		decay := math.exp(-omega * dt)
+		b := vel + omega * from
+		return target + (from + b * dt) * decay, (vel - b * omega * dt) * decay
+	}
+	z := max(zeta, 0)
+	damping := z * omega
+	freq := omega * math.sqrt(1 - z * z)
+	decay := math.exp(-damping * dt)
+	sin, cos := math.sincos(freq * dt)
+	bx := (vel.x + damping * from.x) / freq
+	by := (vel.y + damping * from.y) / freq
+	npos = {
+		target.x + (from.x * cos + bx * sin) * decay,
+		target.y + (from.y * cos + by * sin) * decay,
+	}
+	nvel = {
+		(vel.x * cos - (from.x * freq + damping * bx) * sin) * decay,
+		(vel.y * cos - (from.y * freq + damping * by) * sin) * decay,
+	}
+	return npos, nvel
+}
+
+// rubber_band applies hyperbolic resistance to overflow past a boundary:
+// f(d) = c*d*L / (L + c*|d|). It is odd-symmetric, C1-continuous, strictly
+// monotonic, has slope tension (c) at 0, and stays strictly inside (-limit, limit).
+rubber_band :: proc "contextless" (overflow, limit: f32, tension: f32 = 0.55) -> f32 {
+	if !(limit > 0) || !(tension > 0) || !(abs(overflow) <= max(f32)) || overflow == 0 do return 0
+	scaled := tension * overflow
+	return (scaled * limit) / (limit + abs(scaled))
+}
+
+// exp_smooth is the exact zero-order-hold solution of tau*y' + y = target over
+// dt seconds, so smoothing behaves identically across frame rates.
+exp_smooth :: proc "contextless" (current, target, tau, dt: f32) -> f32 {
+	if !(dt > 0) || current == target do return current
+	if !(tau > 0) do return target
+	return current + (target - current) * (1 - math.exp(-dt / tau))
 }
 
 // sway is a sideways wobble in pixels, within -amplitude ..= amplitude, for

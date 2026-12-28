@@ -446,3 +446,121 @@ test_pane_status_frames_do_not_allocate :: proc(t: ^testing.T) {
 	testing.expect_value(t, temp.total_allocation_count, temp_before)
 	_expect_text(t, &f, "63%", true)
 }
+
+@(test)
+test_pane_hover_buttons_and_change_to_popup :: proc(t: ^testing.T) {
+	f: Fixture
+	_setup(t, &f)
+	defer _teardown(&f)
+	pane1, _ := _open(&f, "zsh")
+
+	// Single-pane tab: hovering via real SDL motion shows 2 vector buttons (Split Pane, Close),
+	// not Change to Popup.
+	p1 := mux_feat.multiplexer_get_pane(&f.app.mux, pane1)
+	_ = _send(&f.app.gui, _motion(p1.rect[0] + 40, p1.rect[1] + 40))
+	_run(t, &f)
+	count_action_btns :: proc(ui: ^gui.Ui) -> (btns: [3]gui.Layout_Rect, n: int) {
+		for c in gui.commands(ui) {
+			if c.kind == .Rect && c.rect.w == 22 && c.rect.h == 22 && n < 3 {
+				btns[n] = c.rect
+				n += 1
+			}
+		}
+		return
+	}
+	btns1, n1 := count_action_btns(&f.app.gui.ui)
+	testing.expect_value(t, n1, 2)
+	// Hovering the first button shows "Split Pane" hint.
+	testing.expect(t, _send(&f.app.gui, _motion(btns1[0].x + 11, btns1[0].y + 11)))
+	_run(t, &f)
+	_expect_text(t, &f, "Split Pane", true)
+	testing.expect(t, !app_change_pane_to_popup(f.app, pane1), "cannot detach the only tiled pane")
+
+	// Split tab: hovering shows all three vector buttons; hovering the middle one shows
+	// "Change to Popup" hint, and clicking it detaches pane2 into a popup.
+	pane2, _ := _split(&f, "zsh")
+	p2 := mux_feat.multiplexer_get_pane(&f.app.mux, pane2)
+	_ = _send(&f.app.gui, _motion(p2.rect[0] + 40, p2.rect[1] + 40))
+	_run(t, &f)
+	btns, n2 := count_action_btns(&f.app.gui.ui)
+	testing.expect_value(t, n2, 3)
+
+	cx, cy := btns[1].x + 11, btns[1].y + 11
+	testing.expect(t, _send(&f.app.gui, _motion(cx, cy)))
+	_run(t, &f)
+	_expect_text(t, &f, "Change to Popup", true)
+	testing.expect(t, _send(&f.app.gui, _button(true, cx, cy)))
+	_run(t, &f)
+	testing.expect(t, _send(&f.app.gui, _button(false, cx, cy)))
+	_run(t, &f)
+	p2 = mux_feat.multiplexer_get_pane(&f.app.mux, pane2)
+	testing.expect(t, mux_feat.pane_is_popup_session(p2))
+	testing.expect_value(t, p2.popup.return_pane_id, pane1)
+}
+
+@(test)
+test_top_bar_new_popup_button_shows_and_clicks :: proc(t: ^testing.T) {
+	f: Fixture
+	_setup(t, &f)
+	defer _teardown(&f)
+	_, _ = _open(&f, "zsh")
+	_run(t, &f)
+
+	// At normal window width the labeled "New Popup" pill sits at the far right of the top bar.
+	_expect_text(t, &f, "New Popup", true)
+	btn: gui.Layout_Rect
+	found := false
+	for c in gui.commands(&f.app.gui.ui) {
+		if c.kind == .Rect && c.rect.h == TOP_BAR_NEW_POPUP_SIZE && c.radius == TOP_BAR_NEW_POPUP_SIZE / 2 && c.rect.x + c.rect.w == f.app.gui.size.x - 8 {
+			btn = c.rect
+			found = true
+			break
+		}
+	}
+	testing.expect(t, found, "New Popup pill rendered at far right of top bar")
+	testing.expect(t, btn.w > TOP_BAR_NEW_POPUP_SIZE, "labeled pill is wider than icon-only circle")
+
+	cx, cy := btn.x + btn.w / 2, btn.y + btn.h / 2
+	testing.expect(t, _send(&f.app.gui, _motion(cx, cy)))
+	_run(t, &f)
+
+	testing.expect(t, _send(&f.app.gui, _button(true, cx, cy)))
+	app_gui_frame(f.app)
+	testing.expect(t, _send(&f.app.gui, _button(false, cx, cy)))
+	app_gui_frame(f.app)
+	testing.expect(t, f.app.gui.popup_new_clicked, "click sets popup_new_clicked for owner")
+	f.app.gui.popup_new_clicked = false
+}
+
+@(test)
+test_pane_notice_shows_in_status_corner_and_yields_to_failed :: proc(t: ^testing.T) {
+	f: Fixture
+	_setup(t, &f)
+	defer _teardown(&f)
+	pane_id, sess := _open(&f, "zsh")
+
+	now := time.since(f.app.start_time)
+	pane_notice_set(&f.app.gui.pane_notice, pane_id, "Build", "done", now)
+	_run(t, &f)
+	_expect_text(t, &f, "Build", true)
+	_expect_text(t, &f, "done", true)
+
+	// Failed status takes priority over the notification.
+	sess.core = {has = true, state = .Prompt, finish_status = .Error, has_finish_code = true, finish_code = 1}
+	_run(t, &f)
+	_expect_text(t, &f, "failed", true)
+	_expect_text(t, &f, "Build", false)
+
+	// Clearing Failed lets the notification show again; clicking its label dismisses it.
+	sess.core = {}
+	_run(t, &f)
+	lbl, _ := _text(&f, "Build")
+	cx, cy := lbl.rect.x + lbl.rect.w / 2, lbl.rect.y + lbl.rect.h / 2
+	testing.expect(t, _send(&f.app.gui, _motion(cx, cy)))
+	_run(t, &f)
+	testing.expect(t, _send(&f.app.gui, _button(true, cx, cy)))
+	_run(t, &f)
+	testing.expect(t, _send(&f.app.gui, _button(false, cx, cy)))
+	_run(t, &f)
+	testing.expect_value(t, f.app.gui.pane_notice.pane_id, u32(0))
+}

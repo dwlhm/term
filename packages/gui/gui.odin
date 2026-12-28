@@ -99,6 +99,7 @@ Visual :: struct {
 	bottom_shade:  Color,
 	border_color:  Color,
 	border_width:  f32,
+	border_dash:   [2]f32, // {dash, gap} in logical pixels; {0, 0} = solid
 	radius:        f32,
 	text_color:    Color,
 	font_size:     f32,
@@ -292,6 +293,7 @@ Cmd :: struct {
 	rect:          Layout_Rect,
 	radius:        f32, // Clip_Push: corner radius of the clip
 	border_width:  f32,
+	border_dash:   [2]f32, // Border only: {dash, gap} in logical pixels; {0, 0} = solid
 	font_size:     f32,
 	opacity:       f32,
 	text:          string,
@@ -1455,7 +1457,7 @@ emit_commands :: proc(ui: ^Ui, f: ^Frame) {
 		}
 		if v.image.key != 0 do push_cmd(f, {kind = .Image, rect = r, radius = v.radius, opacity = o, image = v.image})
 		if v.border_width > 0 && u32(v.border_color) & 0xFF != 0 {
-			push_cmd(f, {kind = .Border, color = v.border_color, rect = r, radius = v.radius, border_width = v.border_width, opacity = o})
+			push_cmd(f, {kind = .Border, color = v.border_color, rect = r, radius = v.radius, border_width = v.border_width, border_dash = v.border_dash, opacity = o})
 		}
 		if v.custom != 0 do push_cmd(f, {kind = .Custom, rect = r, radius = v.radius, opacity = o, custom = v.custom})
 		if f.text[i].len > 0 {

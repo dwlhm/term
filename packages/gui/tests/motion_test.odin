@@ -563,6 +563,65 @@ spring_step_settles_and_takes_odd_input :: proc(t: ^testing.T) {
 	}
 }
 
+@(test)
+spring_step_2d_matches_independent_axes :: proc(t: ^testing.T) {
+	pos, vel, target := [2]f32{3, -15}, [2]f32{-20, 42}, [2]f32{10, 25}
+	for zeta in ([?]f32{0.0, 0.35, 0.72, 0.9999, 1.0, 1.4}) {
+		for dt in ([?]f32{0.0, 0.008, 0.016, 0.1, 1.0}) {
+			np, nv := gui.spring_step_2d(pos, vel, target, 24, zeta, dt)
+			x, vx := gui.spring_step(pos.x, vel.x, target.x, 24, zeta, dt)
+			y, vy := gui.spring_step(pos.y, vel.y, target.y, 24, zeta, dt)
+			expect_close(t, np.x, x, 1e-5)
+			expect_close(t, np.y, y, 1e-5)
+			expect_close(t, nv.x, vx, 1e-5)
+			expect_close(t, nv.y, vy, 1e-5)
+		}
+	}
+	// Exact rest fast path.
+	np, nv := gui.spring_step_2d(target, {}, target, 24, 0.7, 0.016)
+	testing.expect_value(t, np, target)
+	testing.expect_value(t, nv, [2]f32{})
+}
+
+@(test)
+rubber_band_is_symmetric_monotonic_and_bounded :: proc(t: ^testing.T) {
+	limit, tension := f32(56), f32(0.55)
+	testing.expect_value(t, gui.rubber_band(0, limit, tension), 0)
+	testing.expect_value(t, gui.rubber_band(10, 0, tension), 0)
+	testing.expect_value(t, gui.rubber_band(10, limit, -1), 0)
+	testing.expect_value(t, gui.rubber_band(math.nan_f32(), limit, tension), 0)
+	testing.expect_value(t, gui.rubber_band(math.inf_f32(1), limit, tension), 0)
+
+	// Derivative at origin approaches tension.
+	eps := f32(1e-3)
+	expect_close(t, gui.rubber_band(eps, limit, tension) / eps, tension, 1e-3)
+
+	// Odd symmetry, strict monotonicity, asymptotic upper bound.
+	prev: f32 = 0
+	for d in ([?]f32{1, 10, 50, 200, 2000, 1e6}) {
+		pos := gui.rubber_band(d, limit, tension)
+		neg := gui.rubber_band(-d, limit, tension)
+		expect_close(t, neg, -pos, 1e-5)
+		testing.expect(t, pos > prev && pos < limit, "strictly monotonic and bounded")
+		prev = pos
+	}
+	testing.expect(t, prev > limit * 0.99, "approaches limit asymptotically")
+}
+
+@(test)
+exp_smooth_is_frame_rate_independent :: proc(t: ^testing.T) {
+	tau := f32(0.045)
+	a: f32 = 0
+	for _ in 0 ..< 60 do a = gui.exp_smooth(a, 100, tau, 1.0 / 60.0)
+	b: f32 = 0
+	for _ in 0 ..< 120 do b = gui.exp_smooth(b, 100, tau, 1.0 / 120.0)
+	c := gui.exp_smooth(0, 100, tau, 1.0)
+	expect_close(t, a, c, 1e-3)
+	expect_close(t, b, c, 1e-3)
+	testing.expect_value(t, gui.exp_smooth(42, 100, tau, 0), 42)
+	testing.expect_value(t, gui.exp_smooth(42, 100, 0, 0.016), 100)
+}
+
 @(private = "file")
 sway_at :: proc(ui: ^gui.Ui, now: time.Duration, active: bool, seed: u64, start: time.Duration = 0) -> f32 {
 	gui.frame_begin(ui, 100, 100, now)

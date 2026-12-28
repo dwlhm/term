@@ -36,11 +36,19 @@ test_app_layer_order_matches_fi2_for_tiled_and_z_sorted_floating :: proc(t: ^tes
 		{key = {rawptr(s), 0}, pane_id = p1, pane_order = 0, layer_id = 300},
 		{key = {rawptr(s), 3}, pane_id = hi, pane_order = 3, z = 10, floating = true, layer_id = 303},
 	}
+	// Unfocused / tiled focus: cursor stays below CHROME so pills and bars cover it.
 	order: [COMPOSER_LAYER_ORDER_CAP]composer.Layer_Id
 	count := composer_view_build_layer_order(&cv, &mux, wants[:], order[:])
-	expect := [9]composer.Layer_Id{TERMINAL_LAYER_ID, 300, 301, CHROME_LAYER_ID, POPUP_LAYER_ID, 302, 304, 303, CURSOR_LAYER_ID}
-	testing.expect_value(t, count, len(expect))
-	for i in 0 ..< min(count, len(expect)) do testing.expect_value(t, order[i], expect[i])
+	expect_tiled := [9]composer.Layer_Id{TERMINAL_LAYER_ID, 300, 301, CURSOR_LAYER_ID, CHROME_LAYER_ID, POPUP_LAYER_ID, 302, 304, 303}
+	testing.expect_value(t, count, len(expect_tiled))
+	for i in 0 ..< min(count, len(expect_tiled)) do testing.expect_value(t, order[i], expect_tiled[i])
+
+	// Focused floating popup: cursor renders above the popup's layers.
+	mux.focused_pane_id = hi
+	count = composer_view_build_layer_order(&cv, &mux, wants[:], order[:])
+	expect_float := [9]composer.Layer_Id{TERMINAL_LAYER_ID, 300, 301, CHROME_LAYER_ID, POPUP_LAYER_ID, 302, 304, 303, CURSOR_LAYER_ID}
+	testing.expect_value(t, count, len(expect_float))
+	for i in 0 ..< min(count, len(expect_float)) do testing.expect_value(t, order[i], expect_float[i])
 
 	// The Overview covers everything else.
 	count = composer_view_build_layer_order(&cv, &mux, wants[:], order[:], chrome_on_top = true)
@@ -82,6 +90,7 @@ test_hit_test_and_composer_order_share_the_top_floating_pane :: proc(t: ^testing
 		{key = {rawptr(s), 3}, floating = true, z = 10, layer_id = 303},
 		{key = {rawptr(s), 4}, floating = true, z = 5, layer_id = 304},
 	}
+	mux.focused_pane_id = hi
 	order: [COMPOSER_LAYER_ORDER_CAP]composer.Layer_Id
 	count := composer_view_build_layer_order(&cv, &mux, wants[:], order[:])
 	testing.expect_value(t, count, 7)

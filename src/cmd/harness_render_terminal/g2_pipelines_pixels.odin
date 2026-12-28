@@ -157,6 +157,18 @@ _run_g2_pipelines_pixels :: proc(h: ^Harness_State) -> bool {
 			return false
 		}
 	}
+	//    Dashed rounded border region (x: 124..156, y: 68..88): green 2px dashed border, no fill.
+	if g2_quad.quad_push(&quad_p, {
+		rect         = {124, 68, 32, 20},
+		radii        = {6, 6, 6, 6},
+		border_color = {0, 1, 0, 1},
+		border_width = 2,
+		border_dash  = {6, 4},
+		screen_size  = screen,
+	}) != .None {
+		fmt.println("[FAIL] G2 pipelines: dashed quad_push failed")
+		return false
+	}
 
 	// 3. Image region (x: 192..256, y: 0..64):
 	//    Green 8x8 texture drawn at {200, 12, 40, 40}, radius 12, opacity 0.5, clipped to x <= 230.
@@ -204,7 +216,7 @@ _run_g2_pipelines_pixels :: proc(h: ^Harness_State) -> bool {
 		return false
 	}
 	g2_shadow.shadow_draw(&shadow_p, pass, 0, 2)
-	if !g2_quad.quad_draw(&quad_p, pass, 0, 1 + len(bevel_boxes)) do fmt.println("[FAIL] G2 pipelines: quad_draw false")
+	if !g2_quad.quad_draw(&quad_p, pass, 0, 2 + len(bevel_boxes)) do fmt.println("[FAIL] G2 pipelines: quad_draw false")
 	if !g2_image.image_draw(&image_p, pass, 0, 1) do fmt.println("[FAIL] G2 pipelines: image_draw false")
 	g2_sprite.sprite_draw(&sprite_p, pass, text_range)
 	contract.end_render_pass(pass)
@@ -302,6 +314,19 @@ _run_g2_pipelines_pixels :: proc(h: ^Harness_State) -> bool {
 	}
 
 	check_eq(&ok, "sprite clipped outside", px_at(got, h.format, 130, 96), {0, 0, 0, 0}, 0)
+
+	// Dashed rounded border: interior stays empty, top edge alternates between dashes and gaps.
+	check_eq(&ok, "dashed border interior empty", px_at(got, h.format, 140, 78), {0, 0, 0, 0}, 0)
+	dash_lit, dash_gap := 0, 0
+	for x in 130 ..< 151 {
+		px := px_at(got, h.format, x, 69)
+		if px[1] > 200 && px[3] > 200 do dash_lit += 1
+		else if px[3] == 0 do dash_gap += 1
+	}
+	if dash_lit < 4 || dash_gap < 3 {
+		fmt.printfln("[FAIL] G2 dashed border: expected both dashes and gaps on top edge, got lit=%d gap=%d", dash_lit, dash_gap)
+		ok = false
+	}
 
 	if ok do fmt.println("[PASS] G2 pipelines: quad, shadow, image, sprite (mono + color emoji) match")
 	return ok

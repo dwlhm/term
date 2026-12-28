@@ -144,12 +144,18 @@ Gui_Host_State :: struct {
 	notice:             Tab_Notice, // from the tab on screen; in the toast's place when no tab waits
 
 	// Popup chips: hash of their inputs, and their clicks, drained by the owner.
-	popup_chips_sig:  u64,
-	popup_open:       Overview_Target, // the popup to focus, kind None = none
-	popup_open_all:   bool,
+	popup_chips_sig:   u64,
+	popup_open:        Overview_Target, // the popup to focus, kind None = none
+	popup_open_all:    bool,
+	popup_new_clicked: bool, // top-bar New Popup button, drained by the owner
 
-	zoom_res:    Zoom_Pill_Result, // clicks on the Zoom Pill, drained by the owner
-	status_drop: Status_Drop, // drained by the owner
+	zoom_res:          Zoom_Pill_Result, // clicks on the Zoom Pill, drained by the owner
+	status_drop:       Status_Drop, // drained by the owner
+	pane_hover_action: Pane_Hover_Action, // hover button click in a pane's status corner, drained by the owner
+	pane_notice:       Pane_Notice, // recent notification in a tiled pane's status corner
+	pane_hover_anim:   Pane_Hover_Anim, // critically-damped entrance/exit spring for hover actions
+	status_drag_pane:  u32, // tiled pane whose status pill is actively dragged; 0 = none
+	pointer_pos:       [2]f32, // last known logical pointer pos in window (POINTER_AWAY when outside)
 }
 
 // Popup_Drag is how far the user dragged a popup by its action pill, or its resize handle, since
@@ -226,6 +232,7 @@ _gui_host_create :: proc(h: ^Gui_Host_State) -> (failure: string) {
 	cfg.clipboard_get = _gui_clipboard_get
 	cfg.clipboard_set = _gui_clipboard_set
 	if err := gui.init(&h.ui, cfg, allocator); err != nil do return fmt.tprintf("init: %v", err)
+	h.pointer_pos = {POINTER_AWAY, POINTER_AWAY}
 	gui.input_mouse_move(&h.ui, POINTER_AWAY, POINTER_AWAY) // until the first motion
 	return ""
 }
@@ -267,7 +274,7 @@ gui_host_resize :: proc(h: ^Gui_Host_State, size: [2]f32, density: f32) {
 // input can wake it. now is the clock of gui_host_frame.
 gui_host_wait_ms :: proc(h: ^Gui_Host_State, now: time.Duration) -> i32 {
 	if !h.ready do return -1
-	if h.action_count > 0 || h.pill_action != .None || h.pill_menu || h.toast_open_tab != 0 || h.toast_open_waiting || h.popup_open.kind != .None || h.popup_open_all || h.popup_minimize != 0 || h.popup_close != 0 || h.popup_drag.pane_id != 0 || h.popup_resize.pane_id != 0 || h.zoom_res != {} || h.status_drop.pane_id != 0 || h.quit_has_res || h.takeover_has_res || h.search_has_res || h.cc_has_res || overview_has_work(h.overview) || peek_has_work(h.peek) || gui.wants_frame(&h.ui, now) do return 0
+	if h.action_count > 0 || h.pill_action != .None || h.pill_menu || h.toast_open_tab != 0 || h.toast_open_waiting || h.popup_open.kind != .None || h.popup_open_all || h.popup_new_clicked || h.popup_minimize != 0 || h.popup_close != 0 || h.popup_drag.pane_id != 0 || h.popup_resize.pane_id != 0 || h.zoom_res != {} || h.status_drop.pane_id != 0 || h.pane_hover_action.pane_id != 0 || h.quit_has_res || h.takeover_has_res || h.search_has_res || h.cc_has_res || overview_has_work(h.overview) || peek_has_work(h.peek) || gui.wants_frame(&h.ui, now) do return 0
 	deadline, ok := gui.next_wake(&h.ui)
 	if !ok do return -1
 	ms := (deadline - now + time.Millisecond - 1) / time.Millisecond
@@ -447,7 +454,10 @@ _gui_host_build_toast :: proc(h: ^Gui_Host_State, props: gui_widgets.Toast_Props
 	if res.action_clicked {
 		// A notification is from the tab on screen: there is nowhere to go, so a click ends it.
 		if notice_seq == 0 do h.toast_open_tab = tab_id
-		else do h.notice.tab_id = 0
+		else {
+			h.notice.tab_id = 0
+			h.pane_notice.pane_id = 0
+		}
 	}
 	if res.more_clicked do h.toast_open_waiting = true
 	// Without the slide, so that the chips beside it do not move along.
@@ -482,9 +492,19 @@ _gui_host_build_top_bar :: proc(h: ^Gui_Host_State, pill: Gui_Pill_Props) {
 	}
 	wanted := whole.pill_rect // pill_rect itself stops at the window's edge
 	wanted.w = whole.title_text_rect.x + whole.title_text_rect.w + PILL_PAD_R - wanted.x
+	chips_stack_w := gui_widgets.popup_chips_stack_width(&h.ui, chips.count, POPUP_CHIPS_TERM_THEME)
+	full_reserve := top_bar_new_popup_reserve(&h.ui, h.size.x, compact = false)
+	// Drop the "New Popup" label first so the shrink order stays strictly monotonic:
+	// New Popup label -> chips stack -> toast compact -> tab title truncate.
+	needed_for_label := wanted.x + wanted.w +
+		(TOP_BAR_GAP + toast_w if toast_shown else 0) +
+		(TOP_BAR_GAP + chips_stack_w if chips_stack_w > 0 else 0) +
+		TOP_BAR_GAP + full_reserve
+	new_popup_compact := needed_for_label > h.size.x
+	new_popup_reserve := top_bar_new_popup_reserve(&h.ui, h.size.x, new_popup_compact)
 	fit := top_bar_fit(
-		h.size.x, wanted, whole.title_text_rect.w, toast_w, toast_compact_w,
-		gui_widgets.popup_chips_stack_width(&h.ui, chips.count),
+		h.size.x - new_popup_reserve, wanted, whole.title_text_rect.w, toast_w, toast_compact_w,
+		chips_stack_w,
 	)
 
 	pill.max_title_w = fit.max_title_w
@@ -497,9 +517,10 @@ _gui_host_build_top_bar :: proc(h: ^Gui_Host_State, pill: Gui_Pill_Props) {
 		_gui_host_build_toast(h, toast)
 	}
 	chips_opacity := pill.alpha * (UNFOCUSED_OPACITY if pill.dimmed else 1)
-	clicked, overflow_clicked := popup_chips_build(&h.ui, &chips, h.size.x, h.pill.pill_rect, h.toast_right, chips_opacity)
+	clicked, overflow_clicked := popup_chips_build(&h.ui, &chips, h.size.x, h.pill.pill_rect, h.toast_right, chips_opacity, new_popup_reserve)
 	if clicked.kind != .None do h.popup_open = clicked
 	if overflow_clicked do h.popup_open_all = true
+	if top_bar_new_popup_button(&h.ui, h.size.x, h.pill.pill_rect, chips_opacity, new_popup_compact) do h.popup_new_clicked = true
 }
 
 @(private = "file")
@@ -720,6 +741,16 @@ _gui_host_pane_chrome_sync :: proc(h: ^Gui_Host_State) {
 			for b in transmute([]u8)hidden.name do p = mix(p, u64(b))
 		}
 	}
+	if hovered_pane := _gui_host_hovered_tiled_pane(h); hovered_pane != 0 {
+		p = mix(p, u64(hovered_pane) | (u64(7) << 32))
+	}
+	if h.status_drag_pane != 0 {
+		p = mix(p, u64(h.status_drag_pane) | (u64(9) << 32))
+	}
+	if h.pane_notice.pane_id != 0 {
+		p = mix(p, u64(h.pane_notice.pane_id) | (u64(8) << 32))
+		p = mix(p, u64(h.pane_notice.seq))
+	}
 	if p != h.pane_chrome_sig {
 		h.pane_chrome_sig = p
 		gui.invalidate(&h.ui)
@@ -742,10 +773,14 @@ _gui_host_build_pane_chrome :: proc(h: ^Gui_Host_State) {
 	takeover_lbl_buf: [64]u8
 	takeover_shortcut := term_action_label(h.term_km, .Automation_Takeover, key_path, TERM_HOST_PLATFORM, takeover_lbl_buf[:])
 
+	hovered_now := _gui_host_hovered_tiled_pane(h)
+	anim_pane, anim_t := pane_hover_anim_step(&h.pane_hover_anim, &h.ui, gui.frame_time(&h.ui), hovered_now)
 	for &pane in h.mux.panes {
 		if pane.is_floating || pane.rect[2] <= 0 || pane.rect[3] <= 0 do continue
 		banner := _gui_host_build_pane_banner(h, &pane, takeover_shortcut)
-		_gui_host_build_pane_status(h, &pane, banner)
+		show_hover := pane.id == anim_pane || pane.id == h.status_drag_pane
+		ht: f32 = 1 if pane.id == h.status_drag_pane else anim_t
+		_gui_host_build_pane_status(h, &pane, banner, show_hover, ht)
 	}
 	// Back to front, like their terminals.
 	ordered: [mux_feat.MAX_FLOATING_ORDER]^mux_feat.Pane_Entry
@@ -756,12 +791,56 @@ _gui_host_build_pane_chrome :: proc(h: ^Gui_Host_State) {
 	}
 }
 
-// _gui_host_build_pane_status draws the status of a tiled pane. banner is the banner in the same
-// corner, without a size when there is none.
+// _gui_host_hovered_tiled_pane is the tiled pane under the pointer, or 0 when overlays/popups
+// cover tiled panes or a split/scrollbar drag is in progress.
 @(private = "file")
-_gui_host_build_pane_status :: proc(h: ^Gui_Host_State, pane: ^mux_feat.Pane_Entry, banner: gui.Layout_Rect) {
+_gui_host_hovered_tiled_pane :: proc(h: ^Gui_Host_State) -> u32 {
+	if h == nil || h.mux == nil || _gui_host_top_bar_covered(h) || !_gui_host_window_focused(h) do return 0
+	if h.cmd_center != nil && (h.cmd_center.visible || h.cmd_center.closing) do return 0
+	if h.mouse != nil && (h.mouse.drag_split_node != nil || h.mouse.scrollbar_pane_id != 0) do return 0
+	for &fp in h.mux.panes {
+		if fp.is_floating && !fp.is_minimized && fp.rect[2] > 0 && fp.rect[3] > 0 do return 0
+	}
+	pos := h.pointer_pos
+	inv := 1 / max(h.density, 1)
+	for &pane in h.mux.panes {
+		if pane.is_floating || pane.surface_id != 0 || pane.rect[2] <= 0 || pane.rect[3] <= 0 do continue
+		r := pane.rect * inv
+		if pos.x >= r[0] && pos.x < r[0] + r[2] && pos.y >= r[1] && pos.y < r[1] + r[3] {
+			return pane.id
+		}
+	}
+	return 0
+}
+
+// _gui_host_pane_notice is the active notification for pane_id, nil once it expired or ended.
+@(private = "file")
+_gui_host_pane_notice :: proc(h: ^Gui_Host_State, pane_id: u32) -> ^Pane_Notice {
+	if h.pane_notice.pane_id == 0 || h.pane_notice.pane_id != pane_id do return nil
+	now := gui.frame_time(&h.ui)
+	if now < h.pane_notice.until {
+		gui.request_wake(&h.ui, h.pane_notice.until)
+		return &h.pane_notice
+	}
+	h.pane_notice.pane_id = 0
+	return nil
+}
+
+// _gui_host_can_change_to_popup is true when the active tab has at least two tiled panes.
+@(private = "file")
+_gui_host_can_change_to_popup :: proc(h: ^Gui_Host_State) -> bool {
+	if h.tabs == nil do return false
+	_, tab := tabs_feat.tabs_manager_get_active(h.tabs)
+	return tab != nil && tab.split_tree != nil && tab.split_tree.kind != .Leaf
+}
+
+// _gui_host_build_pane_status draws the status, notification, and hover buttons of a tiled pane.
+// banner is the banner in the same corner, without a size when there is none.
+@(private = "file")
+_gui_host_build_pane_status :: proc(h: ^Gui_Host_State, pane: ^mux_feat.Pane_Entry, banner: gui.Layout_Rect, hovered: bool, hover_t: f32) {
 	status := pane_status(pane)
-	if status.kind == .None do return
+	notice := _gui_host_pane_notice(h, pane.id)
+	if status.kind == .None && notice == nil && !hovered do return
 	wanted := status_corner_of_session(h.config, pane.session)
 	corner := status_corner_anchor(h.config, wanted)
 	searched := h.search != nil && h.search.active && pane.is_focused // the Find bar is in the pill's place
@@ -771,11 +850,18 @@ _gui_host_build_pane_status :: proc(h: ^Gui_Host_State, pane: ^mux_feat.Pane_Ent
 	inv := 1 / max(h.density, 1)
 	rect := pane.rect * inv
 	radius := h.layout.metrics.border_radius * inv if h.layout != nil else 0
-	res := gui_pane_status_build(
+	res, hover_action, showing_notice := gui_pane_status_build(
 		&h.ui, {rect[0], rect[1], rect[2], rect[3]}, radius, status,
-		corner, wanted != .Hidden && !searched, lift, key = u64(pane.id),
+		corner, wanted != .Hidden, lift, key = u64(pane.id),
+		notice = notice, hovered = hovered, hover_t = hover_t,
+		can_change_to_popup = _gui_host_can_change_to_popup(h),
+		show_container = !searched,
 	)
+	if res.dragging do h.status_drag_pane = pane.id
+	else if h.status_drag_pane == pane.id do h.status_drag_pane = 0
 	if res.dropped do h.status_drop = {pane.id, res.target}
+	if res.clicked && showing_notice do h.pane_notice.pane_id = 0
+	if hover_action != .None do h.pane_hover_action = {pane.id, hover_action}
 }
 
 @(private = "file")
@@ -1054,10 +1140,12 @@ gui_host_event :: proc(h: ^Gui_Host_State, ev: ^sdl3.Event, pane_holds_pointer: 
 	#partial switch ev.type {
 	case .MOUSE_MOTION:
 		pos := [2]f32{ev.motion.x, ev.motion.y}
+		h.pointer_pos = pos
 		return _gui_pointer_at(h, pos, pane_holds_pointer) || _pill_pointer_at(h, pos, pane_holds_pointer)
 
 	case .MOUSE_BUTTON_DOWN:
 		pos := [2]f32{ev.button.x, ev.button.y}
+		h.pointer_pos = pos
 		pill_over := _pill_pointer_at(h, pos, pane_holds_pointer)
 		over := _gui_pointer_at(h, pos, pane_holds_pointer) || pill_over
 		if over do h.buttons += {_button_index(ev.button.button)}
@@ -1112,6 +1200,7 @@ gui_host_event :: proc(h: ^Gui_Host_State, ev: ^sdl3.Event, pane_holds_pointer: 
 		return true
 
 	case .WINDOW_MOUSE_LEAVE:
+		h.pointer_pos = {POINTER_AWAY, POINTER_AWAY}
 		if h.pointer_inside && h.buttons == {} {
 			gui.input_mouse_move(&h.ui, POINTER_AWAY, POINTER_AWAY)
 			h.pointer_inside = false

@@ -419,3 +419,25 @@ popup_chips_frames_do_not_allocate :: proc(t: ^testing.T) {
 	}
 	testing.expect_value(t, track.total_allocation_count, 0)
 }
+
+@(test)
+popup_chips_overlap_tightens_spacing_without_covering_labels :: proc(t: ^testing.T) {
+	u: gui.Ui
+	start(t, &u)
+	defer stop(t, &u)
+	theme := w.POPUP_CHIPS_THEME_DEFAULT
+	theme.gap = 0
+	theme.chip_overlap = 4
+	theme.stack_overlap = 6
+
+	props := props_of(THREE[:], 400)
+	props.theme = theme
+	frame(&u, props)
+	// First chip ends 4 px past second chip's left edge; label stays clear.
+	c0_lbl := text_cmd(t, &u, "htop")
+	c1_av := find_cmd(t, &u, .Rect, {RIGHT - 97 - (85 - 4) + 5, Y + 5, 20, 20})
+	testing.expect(t, c0_lbl.rect.x + c0_lbl.rect.w < c1_av.rect.x, "chip label stays readable before next avatar")
+	// Total row width reflects overlap: 67 + 85 + 97 - 2*4 = 241.
+	c0_pill_x := RIGHT - (67 + 85 + 97 - 8)
+	_ = find_cmd(t, &u, .Rect, {c0_pill_x, Y, 67, 30})
+}

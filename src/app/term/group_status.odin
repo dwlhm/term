@@ -185,9 +185,9 @@ app_mark_tab_seen :: proc(tab: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer)
 	_mark_tree_seen(tab.split_tree, mux)
 }
 
-// app_tab_notified_session returns a session of tab with a notification nobody saw yet, the
-// last pane's of several; nil without one. It looks at the panes app_mark_tab_seen marks.
-app_tab_notified_session :: proc(tab: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer) -> (found: ^sess_feat.Terminal_Session) {
+// app_tab_notified_pane returns a pane of tab with a notification nobody saw yet, the last
+// pane of several; nil without one. It looks at the panes app_mark_tab_seen marks.
+app_tab_notified_pane :: proc(tab: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer) -> (found: ^mux_feat.Pane_Entry) {
 	if tab == nil || mux == nil do return nil
 	for &p in mux.panes {
 		if p.session == nil || p.session.notify_unread == 0 do continue
@@ -199,9 +199,16 @@ app_tab_notified_session :: proc(tab: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multi
 		} else {
 			in_tab = chrome_splits.split_tree_find_leaf(tab.split_tree, p.id) != nil
 		}
-		if in_tab do found = p.session
+		if in_tab do found = &p
 	}
 	return found
+}
+
+// app_tab_notified_session returns a session of tab with a notification nobody saw yet, the
+// last pane's of several; nil without one. It looks at the panes app_mark_tab_seen marks.
+app_tab_notified_session :: proc(tab: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer) -> (found: ^sess_feat.Terminal_Session) {
+	p := app_tab_notified_pane(tab, mux)
+	return p.session if p != nil else nil
 }
 
 // app_mark_active_tab_seen marks the active tab's panes as seen (finish_seq and unread notifications).

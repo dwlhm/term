@@ -231,9 +231,11 @@ _order_put :: proc(order: []composer.Layer_Id, n: ^int, id: composer.Layer_Id) {
 }
 
 // composer_view_build_layer_order is the single order builder for init, resize,
-// popup changes and per-frame app layers: TERMINAL, tiled app, CHROME, POPUP,
-// floating app (ascending z) and CURSOR. chrome_on_top puts CHROME last: the Overview
-// covers the popups too, except while a peek's terminal is in front of it (peek.odin).
+// popup changes and per-frame app layers:
+//   - Focused tiled pane (or none): TERMINAL, tiled app, CURSOR, CHROME, POPUP, floating app.
+//   - Focused floating pane: TERMINAL, tiled app, CHROME, POPUP, floating app, CURSOR.
+// chrome_on_top puts CHROME last: the Overview covers the popups too, except while a peek's
+// terminal is in front of it (peek.odin).
 composer_view_build_layer_order :: proc(
 	cv: ^Composer_View,
 	mux: ^mux_feat.Multiplexer,
@@ -242,11 +244,14 @@ composer_view_build_layer_order :: proc(
 	chrome_on_top := false,
 ) -> int {
 	if cv == nil do return 0
+	focused := mux_feat.multiplexer_get_focused_pane(mux) if mux != nil else nil
+	cursor_floating := focused != nil && focused.is_floating
 	n := 0
 	_order_put(order, &n, TERMINAL_LAYER_ID)
 	tiled: [MAX_APP_LAYER_WANTS]int
 	nt := _tiled_layer_indices(wants, tiled[:])
 	for i in 0 ..< nt do _order_put(order, &n, wants[tiled[i]].layer_id)
+	if !cursor_floating do _order_put(order, &n, CURSOR_LAYER_ID)
 	if !chrome_on_top do _order_put(order, &n, CHROME_LAYER_ID)
 	_order_put(order, &n, POPUP_LAYER_ID)
 	panes: [mux_feat.MAX_FLOATING_ORDER]^mux_feat.Pane_Entry
@@ -260,7 +265,7 @@ composer_view_build_layer_order :: proc(
 			break
 		}
 	}
-	_order_put(order, &n, CURSOR_LAYER_ID)
+	if cursor_floating do _order_put(order, &n, CURSOR_LAYER_ID)
 	if chrome_on_top do _order_put(order, &n, CHROME_LAYER_ID)
 	pipeline.composer_pipeline_set_layer_order(&cv.pipe, order[:min(n, len(order))])
 	return n

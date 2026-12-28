@@ -154,10 +154,11 @@ _sample :: proc() -> Quad_Instance {
 @(test)
 test_instance_matches_wgsl_layout :: proc(t: ^testing.T) {
 	// The storage array's stride is the struct size rounded up to vec4's 16 bytes.
-	testing.expect_value(t, size_of(Quad_Instance), 160)
+	testing.expect_value(t, size_of(Quad_Instance), 176)
 	testing.expect_value(t, align_of(Quad_Instance), 16)
 	testing.expect_value(t, offset_of(Quad_Instance, gradient_mode), 140)
 	testing.expect_value(t, offset_of(Quad_Instance, fill_end), 144)
+	testing.expect_value(t, offset_of(Quad_Instance, border_dash), 160)
 
 	// As floats, in the member order of quad.wgsl.
 	q := Quad_Instance {
@@ -174,8 +175,10 @@ test_instance_matches_wgsl_layout :: proc(t: ^testing.T) {
 		rotation      = 34,
 		gradient_mode = transmute(u32)f32(35), // the one member that is no float
 		fill_end      = {36, 37, 38, 39},
+		border_dash   = {40, 41},
+		_pad          = {42, 43},
 	}
-	for v, i in transmute([40]f32)q do testing.expect_value(t, v, f32(i))
+	for v, i in transmute([44]f32)q do testing.expect_value(t, v, f32(i))
 }
 
 @(test)
@@ -361,9 +364,13 @@ test_push_rejects_invalid_quads :: proc(t: ^testing.T) {
 		{"rotation NaN", 34, nan},
 		{"rotation infinite", 34, inf},
 		{"rotation negative infinite", 34, -inf},
+		{"border dash negative", 40, -1},
+		{"border dash NaN", 40, nan},
+		{"border gap negative", 41, -1},
+		{"border gap infinite", 41, inf},
 	}
 	for c in cases {
-		floats := transmute([40]f32)_sample()
+		floats := transmute([44]f32)_sample()
 		floats[c.index] = c.value
 		err := quad_push(p, transmute(Quad_Instance)floats)
 		testing.expectf(t, err == .Invalid_Args, "%s: got %v", c.name, err)

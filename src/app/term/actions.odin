@@ -72,6 +72,31 @@ app_spawn_terminal_pane :: proc(app: ^Term_App, rows: int = 24, cols: int = 80) 
 	return new_p, true
 }
 
+// app_split_pane_auto splits pane_id in the active tab along its longer axis
+// (left/right when wider than tall, top/bottom otherwise), inheriting its cwd.
+app_split_pane_auto :: proc(app: ^Term_App, pane_id: u32) -> bool {
+	if app == nil || pane_id == 0 do return false
+	_, active_tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
+	if active_tab == nil || active_tab.split_tree == nil do return false
+	target_leaf := chrome_splits.split_tree_find_leaf(active_tab.split_tree, pane_id)
+	if target_leaf == nil do return false
+	target := mux_feat.multiplexer_get_pane(&app.mux, pane_id)
+	if target == nil || target.is_floating do return false
+
+	kind: chrome_splits.Split_Kind = .Horizontal if target.rect[2] >= target.rect[3] else .Vertical
+	mux_feat.multiplexer_focus_pane(&app.mux, pane_id)
+	new_p, ok := app_spawn_terminal_pane(app, 24, 80)
+	if !ok do return false
+	if app.mux.zoomed_pane_id == pane_id do app.mux.zoomed_pane_id = 0
+	chrome_splits.split_node_split(target_leaf, kind, 0.5, new_p, app.tabs_mgr.allocator)
+	mux_feat.multiplexer_focus_pane(&app.mux, new_p)
+	active_tab.active_pane_id = new_p
+	app.last_title_sync = {}
+	app_sync_layout_and_winsize(app, true)
+	app_mark_chrome_dirty(app)
+	return true
+}
+
 // app_select_tab activates the requested tab, synchronizes multiplexer focus to the
 // tab's active pane, updates geometry & PTY winsize, marks damage on newly visible panes,
 // and ensures chrome renderer redraws.

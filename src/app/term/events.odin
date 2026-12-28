@@ -675,6 +675,11 @@ app_run_gui_actions :: proc(app: ^Term_App) -> (ran: bool) {
 		app_overview_open_popups(app)
 		ran = true
 	}
+	if app.gui.popup_new_clicked {
+		app.gui.popup_new_clicked = false
+		_ = app_open_popup_for_pane(app, app.mux.focused_pane_id)
+		ran = true
+	}
 	if res := app.gui.zoom_res; res != {} {
 		app.gui.zoom_res = {}
 		if res.show_all_clicked do app_unzoom(app)
@@ -684,6 +689,16 @@ app_run_gui_actions :: proc(app: ^Term_App) -> (ran: bool) {
 	if drop := app.gui.status_drop; drop.pane_id != 0 {
 		app.gui.status_drop = {}
 		app_move_status_corner(app, drop.pane_id, status_corner_from_anchor(drop.corner))
+		ran = true
+	}
+	if act := app.gui.pane_hover_action; act.pane_id != 0 {
+		app.gui.pane_hover_action = {}
+		switch act.kind {
+		case .None:
+		case .Split_Pane:      _ = app_split_pane_auto(app, act.pane_id)
+		case .Change_To_Popup: _ = app_change_pane_to_popup(app, act.pane_id)
+		case .Close:           app_request_close_pane(app, act.pane_id)
+		}
 		ran = true
 	}
 	if app.gui.quit_has_res {
