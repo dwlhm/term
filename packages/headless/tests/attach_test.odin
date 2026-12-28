@@ -6,8 +6,12 @@ package headless_tests
 // frame once the screen moved on, not again until it moves; an observer
 // never types.
 
+import "core:encoding/base64"
+import "core:fmt"
+import "core:strings"
 import "core:testing"
 import ss "../../state_sync"
+import wire "../../state_sync/wire"
 import hl ".."
 
 @(private = "file")
@@ -100,4 +104,78 @@ test_a_frame_follows_a_change_and_only_a_change :: proc(t: ^testing.T) {
 	_ = _outs(e)
 	testing.expect_value(t, frames(e, v), 1)
 	testing.expect_value(t, frames(e, v), 0)
+}
+
+@(test)
+test_stalled_viewer_events_are_bounded_and_dropped_counted :: proc(t: ^testing.T) {
+	e := _kit(t)
+	defer _done(e)
+	v := hl.engine_attach(e, AID, {caps = SYNC_CAPS, size = {cols = 40, rows = 10}}, 1)
+	testing.expect(t, v != hl.NO_ATTACH)
+	_ = _outs(e)
+
+	// Send 500 notifications one per engine_pty_data call (so vt's outbox never
+	// overflows on its own; only the stalled viewer's a.events would grow).
+	TOTAL :: 500
+	for i in 0 ..< TOTAL {
+		msg := fmt.tprintf("\x1b]9;n-%d\x07", i)
+		_ = hl.engine_pty_data(e, AID, transmute([]u8)msg, i64(i + 2))
+		_ = _outs(e)
+	}
+	_, a := hl.engine_attach_of(e, v)
+	testing.expect(t, a != nil)
+	if a == nil do return
+	testing.expect_value(t, len(a.events), hl.ATTACH_EVENTS_MAX)
+	testing.expect_value(t, a.events_dropped, u32(TOTAL - hl.ATTACH_EVENTS_MAX))
+
+	// When the viewer finally takes a frame, it receives the kept events + one Dropped_Event.
+	hl.engine_frames(e)
+	got_notifs := 0
+	got_dropped := 0
+	for x in _outs(e) {
+		f, is := x.(hl.Frame)
+		if !is || f.attach != v do continue
+		stream := make([dynamic]u8, context.temp_allocator)
+		msg := make([dynamic]u8, context.temp_allocator)
+		append(&stream, ..f.bytes)
+		if !testing.expect_value(t, wire.take_message(&stream, &msg), wire.Take_Result.Message) do return
+		dec: ss.Frame
+		if !testing.expect(t, wire.decode_frame(msg[:], &dec, context.temp_allocator), "decode frame") do return
+		for ev in dec.events {
+			#partial switch ev_t in ev {
+			case ss.Notify_Event:  got_notifs += 1
+			case ss.Dropped_Event: got_dropped += int(ev_t.count)
+			}
+		}
+	}
+	testing.expect_value(t, got_notifs, hl.ATTACH_EVENTS_MAX)
+	testing.expect_value(t, got_dropped, TOTAL - hl.ATTACH_EVENTS_MAX)
+	testing.expect_value(t, got_notifs + got_dropped, TOTAL)
+	testing.expect_value(t, len(a.events), 0)
+	testing.expect_value(t, a.events_dropped, u32(0))
+}
+
+@(test)
+test_stalled_viewer_clipboard_events_bounded_by_bytes :: proc(t: ^testing.T) {
+	e := _kit(t)
+	defer _done(e)
+	v := hl.engine_attach(e, AID, {caps = SYNC_CAPS, size = {cols = 40, rows = 10}}, 1)
+	testing.expect(t, v != hl.NO_ATTACH)
+	_ = _outs(e)
+
+	// 10 clipboard writes of 512 KiB each = 5 MiB > ATTACH_EVENTS_BYTES_MAX (2 MiB).
+	payload_raw := strings.repeat("A", 512 * 1024, context.temp_allocator)
+	encoded := base64.encode(transmute([]u8)payload_raw, allocator = context.temp_allocator)
+	osc := fmt.tprintf("\x1b]52;c;%s\x07", encoded)
+	COUNT :: 10
+	for i in 0 ..< COUNT {
+		_ = hl.engine_pty_data(e, AID, transmute([]u8)osc, i64(i + 2))
+		_ = _outs(e)
+	}
+	_, a := hl.engine_attach_of(e, v)
+	testing.expect(t, a != nil)
+	if a == nil do return
+	testing.expect(t, a.events_bytes <= hl.ATTACH_EVENTS_BYTES_MAX, "byte budget enforced")
+	testing.expect(t, len(a.events) < COUNT, "excess clipboard writes dropped")
+	testing.expect_value(t, len(a.events) + int(a.events_dropped), COUNT)
 }

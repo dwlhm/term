@@ -12,7 +12,9 @@ package headless
 // what comes out: Frame and Raw on the attach's stream, Resize_Req to the
 // PTY holder.
 
+import "base:runtime"
 import terminal "../vt"
+import vt_ext "../vt/extension"
 import pal "../vt/palette"
 import ss "../state_sync"
 import ssb "../state_sync/build"
@@ -22,21 +24,30 @@ import proto "../session_wire"
 // ATTACH_MAX: the attaches one session takes at once.
 ATTACH_MAX :: 8
 
+// ATTACH_EVENTS_MAX / ATTACH_EVENTS_BYTES_MAX: per-attach event queue bounds
+// so a viewer that stops taking frames cannot grow memory without limit (H5).
+// Events turned away are counted in events_dropped and delivered as one
+// Dropped_Event on the next frame (V7).
+ATTACH_EVENTS_MAX       :: terminal.TERMINAL_OUTBOX_MAX
+ATTACH_EVENTS_BYTES_MAX :: 2 << 20
+
 // Attach_Id: an attach, never NO_ATTACH, never handed out twice by one engine.
 Attach_Id :: distinct u32
 
 NO_ATTACH :: Attach_Id(0)
 
 Attach :: struct {
-	id:        Attach_Id, // NO_ATTACH = a free slot
-	from:      Client_Id,
-	observe:   bool, // reads only: never leads, never types
-	sync:      ^ss.Attach_Sync, // nil = a raw-stream attach
-	size:      proto.Size_Msg, // what it shows the session at
-	active_ns: i64, // when it last typed, resized or focused
-	theme:     Maybe(pal.Palette), // the colours it draws (nil = none told)
-	events:    [dynamic]ss.Event, // for its next frame; strings owned here
-	frame_gen: u64, // the screen generation its last frame showed
+	id:             Attach_Id, // NO_ATTACH = a free slot
+	from:           Client_Id,
+	observe:        bool, // reads only: never leads, never types
+	sync:           ^ss.Attach_Sync, // nil = a raw-stream attach
+	size:           proto.Size_Msg, // what it shows the session at
+	active_ns:      i64, // when it last typed, resized or focused
+	theme:          Maybe(pal.Palette), // the colours it draws (nil = none told)
+	events:         [dynamic]ss.Event, // for its next frame; strings owned here
+	events_bytes:   int, // payload bytes held in events
+	events_dropped: u32, // events turned away since the last frame
+	frame_gen:      u64, // the screen generation its last frame showed
 }
 
 Attach_Spec :: struct {
@@ -157,7 +168,7 @@ engine_frames :: proc(e: ^Engine) {
 	_begin(e)
 	for s in e.sessions do if s != nil {
 		for &a in s.attaches do if a.id != NO_ATTACH && a.sync != nil {
-			if a.frame_gen == s.gen && !a.sync.full && !ss.sync_history_due(a.sync) do continue
+			if a.frame_gen == s.gen && !a.sync.full && !ss.sync_history_due(a.sync) && len(a.events) == 0 && a.events_dropped == 0 do continue
 			if may, _ := ss.sync_may_send(a.sync); may do _frame(e, s, &a)
 		}
 	}
@@ -325,8 +336,16 @@ _surface :: proc(e: ^Engine, s: ^Session, a: ^Attach, x: ss.Surface_Input) {
 
 @(private = "file")
 _frame :: proc(e: ^Engine, s: ^Session, a: ^Attach) {
+	pushed_dropped := false
+	if a.events_dropped > 0 {
+		append(&a.events, ss.Dropped_Event{count = a.events_dropped})
+		pushed_dropped = true
+	}
 	f: ss.Frame
-	if ssb.frame_build(&s.term, a.sync, &f, _out_allocator(e), a.events[:]) != .None do return
+	if ssb.frame_build(&s.term, a.sync, &f, _out_allocator(e), a.events[:]) != .None {
+		if pushed_dropped do pop(&a.events)
+		return
+	}
 	out := make([dynamic]u8, _out_allocator(e))
 	at := wire.begin_message(&out)
 	wire.encode_frame(&f, &out)
@@ -336,17 +355,52 @@ _frame :: proc(e: ^Engine, s: ^Session, a: ^Attach) {
 	append(&e.out, Frame{attach = a.id, session = s.term.session_id, bytes = out[:]})
 }
 
-// _attach_events gives every state-sync attach of s a copy of what the
-// program sent besides screen state (OSC 9/777 notifications, OSC 52).
+// _attach_events gives every state-sync attach of s a bounded copy of what
+// the program sent besides screen state (OSC 9/777 notifications, OSC 52).
 @(private)
 _attach_events :: proc(e: ^Engine, s: ^Session) {
 	if !terminal.terminal_has_events(&s.term) do return
 	events := make([dynamic]terminal.Terminal_Event, context.temp_allocator)
 	terminal.terminal_take_events(&s.term, &events)
 	for ev in events {
-		for &a in s.attaches do if a.id != NO_ATTACH && a.sync != nil do append(&a.events, ssb.event_of(ev, e.allocator))
+		for &a in s.attaches do if a.id != NO_ATTACH && a.sync != nil do _attach_push_event(&a, ev, e.allocator)
 		terminal.terminal_event_free(&s.term, ev)
 	}
+}
+
+@(private = "file")
+_attach_push_event :: proc(a: ^Attach, ev: terminal.Terminal_Event, allocator: runtime.Allocator) {
+	if d, is_drop := ev.(terminal.Effects_Dropped); is_drop {
+		_add_dropped(&a.events_dropped, d.count)
+		return
+	}
+	ev_bytes := _terminal_event_bytes(ev)
+	if len(a.events) >= ATTACH_EVENTS_MAX || (a.events_bytes > 0 && a.events_bytes + ev_bytes > ATTACH_EVENTS_BYTES_MAX) {
+		_add_dropped(&a.events_dropped, 1)
+		return
+	}
+	if mapped := ssb.event_of(ev, allocator); mapped != nil {
+		append(&a.events, mapped)
+		a.events_bytes += ev_bytes
+	}
+}
+
+@(private = "file")
+_terminal_event_bytes :: proc(ev: terminal.Terminal_Event) -> int {
+	#partial switch e in ev {
+	case vt_ext.Terminal_Notification: return e.title_len + e.body_len
+	case terminal.Clipboard_Write:     return len(e.text)
+	case terminal.Effects_Dropped:     return 0
+	}
+	return 0
+}
+
+@(private = "file")
+_add_dropped :: proc(dst: ^u32, count: int) {
+	if count <= 0 do return
+	room := max(u32) - dst^
+	if u64(count) >= u64(room) do dst^ = max(u32)
+	else do dst^ += u32(count)
 }
 
 // _attach_raw gives every raw-stream attach of s the program's bytes.
@@ -378,6 +432,8 @@ _free_events :: proc(a: ^Attach) {
 		}
 	}
 	clear(&a.events)
+	a.events_bytes = 0
+	a.events_dropped = 0
 }
 
 @(private = "file")
