@@ -763,3 +763,34 @@ test_toast_and_zoom_pill_do_not_allocate :: proc(t: ^testing.T) {
 	testing.expect_value(t, heap.total_allocation_count, heap_before)
 	testing.expect_value(t, temp.total_allocation_count, temp_before)
 }
+
+@(test)
+test_dropped_notifications_show_in_toast_and_attention :: proc(t: ^testing.T) {
+	f: Fixture
+	_setup(t, &f)
+	defer _teardown(&f)
+	_, here := _add_tab(&f, "here")
+	_, other := _add_tab(&f, "other")
+	app_select_tab(f.app, 0)
+
+	// Active tab: notification + dropped count shows "(+968 dropped)" and clears dropped_unread.
+	hl.model_effects_dropped(here, 968)
+	_notify(&f, here, "cargo", "done")
+	testing.expect_value(t, here.dropped_unread, u32(0))
+	testing.expect_value(t, hl.model_dropped_effects(here), 968)
+	_run(t, &f)
+	_expect_text(t, &f, "cargo", true)
+	_expect_text(t, &f, "done (+968 dropped)", true)
+
+	// Active tab: dropped effects alone (no kept notification) show a dedicated dropped toast.
+	hl.model_effects_dropped(here, 5)
+	app_see_active_tab(f.app)
+	testing.expect_value(t, here.dropped_unread, u32(0))
+	_run(t, &f)
+	_expect_text(t, &f, "5 notifications dropped", true)
+
+	// Background tab: dropped effects mark the tab as needing attention (Unread).
+	hl.model_effects_dropped(other, 3)
+	top, ok := attention_tab(&f.app.tabs_mgr, &f.app.mux)
+	testing.expect(t, ok && top.idx == 1 && top.status == .Unread, "background dropped effects trigger attention")
+}

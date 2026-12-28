@@ -143,7 +143,10 @@ overview_tab_waiting :: proc(tabs: ^tabs_feat.Tabs_Manager, mux: ^mux_feat.Multi
 // overview_session_status is the status of one pane's session, by the rules for a tab.
 overview_session_status :: proc(sess: ^sess_feat.Terminal_Session) -> Overview_Status {
 	facts := app_pane_facts(sess)
-	return overview_tab_status({status = tabs_feat.group_status_of(facts), blocked = facts.blocked, unread = sess.notify_unread})
+	unread := sess.notify_unread
+	if max(u32) - unread < sess.dropped_unread do unread = max(u32)
+	else do unread += sess.dropped_unread
+	return overview_tab_status({status = tabs_feat.group_status_of(facts), blocked = facts.blocked, unread = unread})
 }
 
 @(private = "file")

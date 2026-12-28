@@ -70,6 +70,12 @@ _tab_facts_visit_pane :: proc(acc: ^_Tab_Facts_Acc, pid: u32) {
 	} else {
 		acc.facts.unread += n
 	}
+	d := p.session.dropped_unread
+	if max(u32) - acc.facts.unread < d {
+		acc.facts.unread = max(u32)
+	} else {
+		acc.facts.unread += d
+	}
 
 	pr := p.session.term.progress
 	if pr.state != .None {
@@ -137,7 +143,7 @@ app_pane_facts :: proc(sess: ^sess_feat.Terminal_Session) -> tabs_feat.Pane_Fact
 			exit_code     = exit_code,
 			program_error = at_rest && c.finish_status == .Error,
 			blocked       = c.state == .Blocked,
-			notified      = sess.notify_unread > 0,
+			notified      = sess.notify_unread > 0 || sess.dropped_unread > 0,
 			running       = c.state == .Running,
 			done          = at_rest && c.finish_status == .Ok && c.finish_seq > sess.core_seen_seq,
 		}
@@ -159,6 +165,7 @@ _mark_pane_seen :: proc(mux: ^mux_feat.Multiplexer, pid: u32) {
 			p.session.core_seen_seq = p.session.core.finish_seq
 		}
 		p.session.notify_unread = 0
+		p.session.dropped_unread = 0
 	}
 }
 
@@ -190,7 +197,7 @@ app_mark_tab_seen :: proc(tab: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer)
 app_tab_notified_pane :: proc(tab: ^tabs_feat.Tab_Entry, mux: ^mux_feat.Multiplexer) -> (found: ^mux_feat.Pane_Entry) {
 	if tab == nil || mux == nil do return nil
 	for &p in mux.panes {
-		if p.session == nil || p.session.notify_unread == 0 do continue
+		if p.session == nil || (p.session.notify_unread == 0 && p.session.dropped_unread == 0) do continue
 		in_tab: bool
 		if mux_feat.pane_is_popup_session(&p) {
 			in_tab = p.popup.tab_id == tab.id && !p.is_minimized

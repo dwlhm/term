@@ -64,15 +64,32 @@ tab_notice_set :: proc(n: ^Tab_Notice, tab_id: u32, title, body: string, now: ti
 	n.body_len = copy(n.body_buf[:], _cut_utf8(body, len(n.body_buf)))
 }
 
-// app_see_active_tab shows a new notification of the tab on screen in the top bar and in its
-// pane's status corner (9p/9q), then marks the tab as seen.
+// app_see_active_tab shows a new notification (or dropped-notification notice,
+// vt V7) of the tab on screen in the top bar and in its pane's status corner
+// (9p/9q), then marks the tab as seen.
 app_see_active_tab :: proc(app: ^Term_App) {
 	idx, tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
 	if pane := app_tab_notified_pane(tab, &app.mux); pane != nil && pane.session != nil {
-		title := extension.terminal_notification_title(&pane.session.last_notification)
-		body := extension.terminal_notification_body(&pane.session.last_notification)
+		dropped := pane.session.dropped_unread
+		title, body: string
+		if pane.session.notify_unread > 0 {
+			title = extension.terminal_notification_title(&pane.session.last_notification)
+			body = extension.terminal_notification_body(&pane.session.last_notification)
+			if len(title) > 0 || len(body) > 0 {
+				if len(title) == 0 do title = tab_peer_display_title(&app.tabs_mgr, &app.mux, &app.clients, idx)
+				if dropped > 0 {
+					if len(body) > 0 do body = fmt.tprintf("%s (+%d dropped)", body, dropped)
+					else do body = fmt.tprintf("%d notifications dropped", dropped)
+				}
+			} else if dropped > 0 {
+				title = "1 notification dropped" if dropped == 1 else fmt.tprintf("%d notifications dropped", dropped)
+				body = tab_peer_display_title(&app.tabs_mgr, &app.mux, &app.clients, idx)
+			}
+		} else if dropped > 0 {
+			title = "1 notification dropped" if dropped == 1 else fmt.tprintf("%d notifications dropped", dropped)
+			body = tab_peer_display_title(&app.tabs_mgr, &app.mux, &app.clients, idx)
+		}
 		if len(title) > 0 || len(body) > 0 {
-			if len(title) == 0 do title = tab_peer_display_title(&app.tabs_mgr, &app.mux, &app.clients, idx)
 			now := time.since(app.start_time)
 			tab_notice_set(&app.gui.notice, tab.id, title, body, now)
 			// In a split tab, also show the notification in the originating pane's status corner
