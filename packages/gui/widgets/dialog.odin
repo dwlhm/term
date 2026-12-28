@@ -29,6 +29,7 @@ Dialog_Button :: struct {
 
 Dialog_Row :: struct {
 	title:            string,
+	icon:             gui.Image_Ref, // key != 0 draws a round icon beside title
 	subtitle:         string,
 	badge:            string,
 	badge_color:      gui.Color,
@@ -194,6 +195,8 @@ LIST_PAD_Y :: f32(6)
 LIST_PAD_X :: f32(10)
 @(private = "file")
 ROW_H :: f32(28)
+@(private = "file")
+ROW_ICON_SIZE :: f32(16)
 @(private = "file")
 LIST_MAX_H :: f32(208)
 @(private = "file")
@@ -615,6 +618,11 @@ dialog :: proc(ui: ^gui.Ui, props: Dialog_Props, key: u64 = 0, loc := #caller_lo
 				}
 			}
 
+			// Optional round program icon
+			if row.icon.key != 0 {
+				gui.node_open(ui, "dialog_row_icon", {width = gui.px(ROW_ICON_SIZE), height = gui.px(ROW_ICON_SIZE), shrink = 0}, {image = row.icon, radius = ROW_ICON_SIZE / 2, opacity = opacity})
+				gui.node_close(ui)
+			}
 			// Name
 			gui.node_open(ui, "dialog_row_title", {shrink = 0}, {text_color = alpha(theme.row_text, opacity), font_size = 12, font_weight = .Medium}, row.title)
 			gui.node_close(ui)

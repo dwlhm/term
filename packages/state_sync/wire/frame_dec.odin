@@ -160,6 +160,9 @@ _hints :: proc(b: ^codec.Wire_Reader) -> (h: ss.Ui_Hints) {
 		st, v := codec.wr_u8(b), codec.wr_u8(b)
 		if st <= 4 do h.progress = {state = st, value = min(v, 100)}
 	}
+	if len(b.buf) - b.off >= 4 { // tail field: OSC 8403 program icon KGP image id
+		h.icon_image = codec.wr_u32(b)
+	}
 	return
 }
 

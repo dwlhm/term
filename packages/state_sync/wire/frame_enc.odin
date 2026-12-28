@@ -146,6 +146,7 @@ _put_hints :: proc(w: Writer, h: ss.Ui_Hints) {
 		for b in h.palette.rgb[i] do put_u8(w, b)
 	}
 	put_u8(w, h.progress.state); put_u8(w, h.progress.value) // tail: OSC 9;4
+	put_u32(w, h.icon_image) // tail: OSC 8403 program icon KGP image id
 }
 
 @(private = "file")

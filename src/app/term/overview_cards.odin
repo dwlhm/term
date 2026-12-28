@@ -478,6 +478,7 @@ _tab_card :: proc(app: ^Term_App, tab_id: u32, place: ^Overview_Place, card: ^gu
 
 	card.title = strings.clone(tabs_feat.tabs_manager_display_title(tm, idx), context.temp_allocator)
 	if p := mux_feat.multiplexer_get_pane(&app.mux, facts.first_pane_id); p != nil && p.session != nil {
+		card.icon = program_icon_ref(&app.gui.icons, p.session)
 		cwd_buf: [1024]u8
 		process_buf: [128]u8
 		folder := hl.folder_name(hl.session_current_cwd(p.session, cwd_buf[:]), app.overview.home)
@@ -503,6 +504,7 @@ _popup_card :: proc(app: ^Term_App, target: ^Overview_Target, card: ^gui_widgets
 	if p == nil || p.session == nil do return false
 	if !mux_feat.pane_is_popup_session(p) && core_terminal.terminal_surface_find(&p.session.term, target.surface_id) == nil do return false
 	card.title = strings.clone(popup_label(p, target.surface_id), context.temp_allocator)
+	card.icon = program_icon_ref(&app.gui.icons, p.session)
 	card.closable = true
 	return true
 }
@@ -725,6 +727,7 @@ overview_content_hash :: proc(o: ^Overview_State) -> u64 {
 	h := _mix(0, u64(o.selected))
 	for &card in o.cards {
 		h = _mix(h, card.id)
+		h = _mix(_mix(h, card.icon.key), u64(card.icon.version))
 		for text in ([?]string{card.title, card.caption, card.subtitle, card.meta, card.badge, card.status_text, card.sub_label}) do h = _mix_text(h, text)
 		h = _mix(h, u64(card.badge_color) << 32 | u64(card.status_color)) // preview_tint follows badge_color
 		for image in card.images[:card.image_count] do h = _mix(_mix(h, image.key), u64(image.version))

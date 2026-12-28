@@ -24,6 +24,7 @@ import gui ".."
 
 Popup_Chip :: struct {
 	id:           u64,
+	icon:         gui.Image_Ref, // key != 0 draws a round icon instead of the letter avatar
 	letter:       string, // in the avatar; may be empty
 	label:        string, // may be empty
 	avatar_color: gui.Color,
@@ -215,6 +216,10 @@ avatar :: proc(ui: ^gui.Ui, c: ^Popup_Chip, size: f32, margin_left: f32, ring: g
 		margin      = {left = gui.px(margin_left)},
 		justify     = .Center,
 		align_items = .Center,
+	}
+	if c.icon.key != 0 {
+		_ = box(ui, style, {image = c.icon, radius = size / 2, shadow = ring}, key = c.id)
+		return
 	}
 	if box(ui, style, {bg = c.avatar_color, radius = size / 2, shadow = ring}, key = c.id) {
 		if len(c.letter) > 0 do label(ui, c.letter, theme.avatar_text, theme.avatar_font_size, .Bold)

@@ -280,6 +280,7 @@ _apply_hints :: proc(t: ^terminal.Terminal, h: ss.Ui_Hints) {
 	if p.reverse_video != h.reverse_video do damage.damage_mark_all(&t.damage) // every cell changes look
 	p.reverse_video = h.reverse_video
 	t.progress = {state = extension.Progress_State(min(h.progress.state, 4)), value = min(h.progress.value, 100)}
+	t.icon_image_id = h.icon_image
 	t.colors.colors = {
 		rgb = {.Foreground = h.default_fg, .Background = h.default_bg, .Cursor = h.cursor_color},
 		set = transmute(extension.Dynamic_Color_Set)h.colors_set,

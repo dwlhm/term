@@ -4,6 +4,16 @@ import "core:fmt"
 import gui "../../../packages/gui"
 import gui_widgets "../../../packages/gui/widgets"
 import sess_feat "../../features/session"
+import mux_feat "../../features/multiplexer"
+
+quit_candidate_icon :: proc(session_id: u32, mux: ^mux_feat.Multiplexer, icons: ^Program_Icon_Store) -> gui.Image_Ref {
+	if session_id == 0 || mux == nil || icons == nil do return {}
+	for &pane in mux.panes {
+		if pane.session == nil || pane.session.term.session_id != session_id do continue
+		return program_icon_ref(icons, pane.session)
+	}
+	return {}
+}
 
 quit_dialog_props :: proc(
 	d: ^Quit_Dialog_State,
@@ -15,6 +25,8 @@ quit_dialog_props :: proc(
 	title := "Quit Term?",
 	action := "Quit",
 	kind := End_Kind.Quit,
+	mux: ^mux_feat.Multiplexer = nil,
+	icons: ^Program_Icon_Store = nil,
 ) -> (props: gui_widgets.Dialog_Props, ok: bool) {
 	if d == nil || rows_buf == nil || btns_buf == nil || sub_buf == nil || primary_buf == nil || !modal_anim_shown(d.anim) {
 		return {}, false
@@ -27,6 +39,7 @@ quit_dialog_props :: proc(
 		row_title := sess_feat.registry_text(&c.title)
 		rows_buf[i] = gui_widgets.Dialog_Row{
 			title            = row_title if len(row_title) > 0 else "program",
+			icon             = quit_candidate_icon(c.id, mux, icons),
 			subtitle         = sess_feat.registry_text(&c.detail),
 			selected         = (i == d.selected),
 			has_toggle       = kind != .Kill_Session,
@@ -78,14 +91,14 @@ quit_dialog_props :: proc(
 	}, true
 }
 
-gui_quit_dialog_build :: proc(ui: ^gui.Ui, quit: ^App_Quit_State) -> (res: gui_widgets.Dialog_Result, shown: bool) {
+gui_quit_dialog_build :: proc(ui: ^gui.Ui, quit: ^App_Quit_State, mux: ^mux_feat.Multiplexer = nil, icons: ^Program_Icon_Store = nil) -> (res: gui_widgets.Dialog_Result, shown: bool) {
 	if ui == nil || quit == nil || !modal_anim_shown(quit.dialog.anim) do return {}, false
 	rows_buf: [APP_QUIT_MAX]gui_widgets.Dialog_Row
 	btns_buf: [3]gui_widgets.Dialog_Button
 	sub_buf: [160]u8
 	primary_buf: [48]u8
 	title, action := end_dialog_words(quit)
-	props, ok := quit_dialog_props(&quit.dialog, quit.candidates[:quit.count], &rows_buf, &btns_buf, &sub_buf, &primary_buf, title, action, quit.kind)
+	props, ok := quit_dialog_props(&quit.dialog, quit.candidates[:quit.count], &rows_buf, &btns_buf, &sub_buf, &primary_buf, title, action, quit.kind, mux, icons)
 	if !ok do return {}, false
 	return gui_widgets.dialog(ui, props, key = 1), true
 }

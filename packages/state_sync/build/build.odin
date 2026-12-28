@@ -209,6 +209,7 @@ _hints :: proc(t: ^terminal.Terminal) -> ss.Ui_Hints {
 		reverse_video = p.reverse_video,
 		palette = _palette(&t.colors.palette),
 		progress = {state = u8(t.progress.state), value = t.progress.value},
+		icon_image = t.icon_image_id,
 	}
 }
 

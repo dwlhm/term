@@ -94,6 +94,7 @@ Gui_Host_State :: struct {
 	window_focused:    ^bool, // nil = it always is
 	config:            ^App_Config, // for the corner of the status pill
 	snapshots:         ^snapshot.Snapshot_Store, // the pictures its cards name
+	icons:             Program_Icon_Store, // OSC 8403 + KGP copied 64x64 premul program icons
 	overview_shown: bool, // in the last frame
 	images_gone:    int, // pictures of the last encode that were replaced or dropped since the frame
 
@@ -106,10 +107,11 @@ Gui_Host_State :: struct {
 	settings_res:     gui_widgets.Settings_Result,
 	settings_has_res: bool,
 
-	// Search bar: hash of inputs + pending result.
+	// Search bar: hash of inputs + pending result + last rendered capsule rect.
 	search_sig:       u64,
 	search_res:       Search_Bar_Result,
 	search_has_res:   bool,
+	search_rect:      gui.Layout_Rect,
 
 	// Pane overlays (floating surface frames + banners + scrollbars + dividers + cursors + drop).
 	pane_chrome_sig:    u64,
@@ -220,6 +222,7 @@ _gui_host_create :: proc(h: ^Gui_Host_State) -> (failure: string) {
 		return fmt.tprintf("window of %v at density %v: %v", h.size, h.density, err)
 	}
 	if !_gui_water_init(h) do return "water pass"
+	_ = program_icon_store_init(&h.icons, h.device, h.queue)
 
 	problems, keys_ok := term_gui_keymap_init(&h.keymap, km_pkg.platform_host(), allocator)
 	// The pane's keymap has the same shortcuts and has already reported their warnings.
@@ -246,6 +249,7 @@ gui_host_destroy :: proc(h: ^Gui_Host_State) {
 	gui.destroy(&h.ui)
 	km_pkg.keymap_destroy(&h.keymap)
 	water_pass_destroy(&h.water)
+	program_icon_store_destroy(&h.icons)
 	if h.renderer != nil {
 		cmd.gui_renderer_destroy(h.renderer)
 		free(h.renderer, h.allocator)
@@ -297,6 +301,7 @@ gui_host_sync :: proc(h: ^Gui_Host_State, water: bool) {
 		h.overview_shown = shown
 		gui.invalidate(&h.ui)
 	}
+	if program_icon_sync_mux(&h.icons, h.mux) do gui.invalidate(&h.ui)
 	_gui_host_pill_sync(h)
 	_gui_host_toast_sync(h)
 	_gui_host_popup_chips_sync(h)
@@ -381,14 +386,20 @@ _gui_host_toast_sync :: proc(h: ^Gui_Host_State) {
 	if top, ok := _gui_host_attention(h); ok {
 		context_buf: [ATTENTION_CONTEXT_BYTES]u8
 		props := attention_toast_props(h.tabs, top, {}, 1, &context_buf)
+		icon := _gui_host_tab_icon(h, top.tab_id)
 		p = mix(p, u64(top.tab_id))
 		p = mix(p, u64(top.status))
 		p = mix(p, u64(top.more))
+		p = mix(p, icon.key)
+		p = mix(p, u64(icon.version))
 		p = mix(p, u64(len(props.title))) // keeps title and context apart
 		for b in transmute([]u8)props.title do p = mix(p, u64(b))
 		for b in transmute([]u8)props.context_label do p = mix(p, u64(b))
 	} else if notice := _gui_host_notice(h); notice != nil {
+		icon := _gui_host_tab_icon(h, notice.tab_id)
 		p = mix(p, u64(notice.seq) | (u64(1) << 32))
+		p = mix(p, icon.key)
+		p = mix(p, u64(icon.version))
 	}
 	if p != h.toast_sig {
 		h.toast_sig = p
@@ -429,6 +440,22 @@ top_bar_fit :: proc "contextless" (window_w: f32, pill: gui.Layout_Rect, title_w
 	return
 }
 
+@(private = "file")
+_gui_host_tab_icon :: proc(h: ^Gui_Host_State, tab_id: u32) -> gui.Image_Ref {
+	if h.tabs == nil || h.mux == nil || tab_id == 0 do return {}
+	idx := tabs_feat.tabs_manager_tab_index(h.tabs, tab_id)
+	if idx < 0 do return {}
+	tab := &h.tabs.entries[idx]
+	if np := app_tab_notified_pane(tab, h.mux); np != nil && np.session != nil {
+		if ref := program_icon_ref(&h.icons, np.session); ref.key != 0 do return ref
+	}
+	facts := app_tab_facts(tab, h.mux)
+	if p := mux_feat.multiplexer_get_pane(h.mux, facts.first_pane_id); p != nil && p.session != nil {
+		return program_icon_ref(&h.icons, p.session)
+	}
+	return {}
+}
+
 // _gui_host_toast_step is the toast to draw beside pill in this frame.
 @(private = "file")
 _gui_host_toast_step :: proc(h: ^Gui_Host_State, pill: gui.Layout_Rect, pill_alpha: f32) -> (props: gui_widgets.Toast_Props, shown: bool) {
@@ -444,7 +471,10 @@ _gui_host_toast_step :: proc(h: ^Gui_Host_State, pill: gui.Layout_Rect, pill_alp
 			notice = nil
 		}
 	}
-	props, _, shown = attention_toast_anim_step(&h.toast_anim, &h.ui, now, h.tabs, top, has_toast, pill, pill_alpha, notice)
+	icon: gui.Image_Ref
+	if has_toast do icon = _gui_host_tab_icon(h, top.tab_id)
+	else if notice != nil do icon = _gui_host_tab_icon(h, notice.tab_id)
+	props, _, shown = attention_toast_anim_step(&h.toast_anim, &h.ui, now, h.tabs, top, has_toast, pill, pill_alpha, notice, icon)
 	return
 }
 
@@ -482,7 +512,7 @@ _gui_host_build_top_bar :: proc(h: ^Gui_Host_State, pill: Gui_Pill_Props) {
 		return
 	}
 	chips: Popup_Chips_View = ---
-	popup_chips_view(&chips, h.tabs, h.mux)
+	popup_chips_view(&chips, h.tabs, h.mux, &h.icons)
 	toast, toast_shown := _gui_host_toast_step(h, whole.pill_rect, pill.alpha)
 
 	toast_w, toast_compact_w: f32
@@ -531,7 +561,7 @@ _gui_host_popup_chips_sync :: proc(h: ^Gui_Host_State) {
 	sig: u64
 	if !_gui_host_top_bar_covered(h) {
 		view: Popup_Chips_View = ---
-		popup_chips_view(&view, h.tabs, h.mux)
+		popup_chips_view(&view, h.tabs, h.mux, &h.icons)
 		sig = popup_chips_sig(&view)
 	}
 	if sig != h.popup_chips_sig {
@@ -575,6 +605,18 @@ _gui_host_zoom_lift :: proc(h: ^Gui_Host_State, corner: gui_widgets.Corner) -> f
 	return ZOOM_PILL_H + CORNER_STACK_GAP if zoomed else 0
 }
 
+// _gui_host_search_popup_pill returns the focused popup's close/minimize pill rect (logical px),
+// or zero when the focused pane is not a framed floating popup.
+@(private = "file")
+_gui_host_search_popup_pill :: proc(h: ^Gui_Host_State) -> gui.Layout_Rect {
+	if h.mux == nil do return {}
+	pane := mux_feat.multiplexer_get_focused_pane(h.mux)
+	if pane == nil || !pane.is_floating do return {}
+	props, ok := surface_view_chrome_props(pane, h.density)
+	if !ok do return {}
+	return gui_widgets.panel_pill_rect(&h.ui, props)
+}
+
 // _gui_host_search_place is the corner of the Find bar, that of the searched pane, and its lift.
 @(private = "file")
 _gui_host_search_place :: proc(h: ^Gui_Host_State) -> (corner: gui_widgets.Corner, lift: f32) {
@@ -616,6 +658,9 @@ _gui_host_dialog_sig :: proc(h: ^Gui_Host_State) -> u64 {
 		for i in 0 ..< h.quit.count {
 			p = mix(p, u64(h.quit.candidates[i].id))
 			p = mix(p, u64(1 if h.quit.candidates[i].keep else 0))
+			icon := quit_candidate_icon(h.quit.candidates[i].id, h.mux, &h.icons)
+			p = mix(p, icon.key)
+			p = mix(p, u64(icon.version))
 		}
 	}
 	if h.takeover != nil && modal_anim_shown(h.takeover.anim) {
@@ -655,6 +700,10 @@ _gui_host_search_sync :: proc(h: ^Gui_Host_State) {
 		p = mix(p, u64(1 if h.search.focus_requested else 0))
 		corner, lift := _gui_host_search_place(h)
 		p = mix(p, u64(corner) << 32 | u64(transmute(u32)(lift)))
+		popup_pill := _gui_host_search_popup_pill(h)
+		for v in ([?]f32{popup_pill.x, popup_pill.y, popup_pill.w, popup_pill.h}) {
+			p = mix(p, u64(transmute(u32)(v)))
+		}
 		for b in h.search.query_buf do p = mix(p, u64(b))
 	}
 	if p != h.search_sig {
@@ -972,13 +1021,21 @@ _gui_host_build :: proc(h: ^Gui_Host_State) {
 		h.pill = {}
 		h.pill_hover = .None
 	}
+	h.search_rect = {}
 	if !h.overview_shown && h.search != nil && h.search.active {
 		top_y := f32(0)
 		if h.layout != nil && !h.layout.is_fullscreen && h.density > 0 {
 			top_y = h.layout.metrics.top_bar_height / h.density
 		}
 		corner, lift := _gui_host_search_place(h)
-		if sres, sshown := gui_search_bar_build(&h.ui, h.search, top_y, corner, lift); sshown {
+		popup_pill := _gui_host_search_popup_pill(h)
+		if sres, sshown := gui_search_bar_build(&h.ui, h.search, top_y, corner, lift, popup_pill); sshown {
+			if _, _, max_w, beside := search_bar_beside_placement(h.size.x, popup_pill); beside {
+				// Record conservative search band rect beside the pill for lower-popup cutout.
+				right_edge := popup_pill.x - SEARCH_POPUP_GAP
+				bar_w := min(max_w, f32(312))
+				h.search_rect = {right_edge - bar_w, popup_pill.y, bar_w, SEARCH_BAR_H}
+			}
 			if sres.changed || sres.submit_next || sres.submit_prev || sres.close {
 				h.search_res = sres
 				h.search_has_res = true
@@ -996,7 +1053,7 @@ _gui_host_build :: proc(h: ^Gui_Host_State) {
 			}
 		}
 	}
-	if qres, qshown := gui_quit_dialog_build(&h.ui, h.quit); qshown {
+	if qres, qshown := gui_quit_dialog_build(&h.ui, h.quit, h.mux, &h.icons); qshown {
 		if qres.clicked || qres.row_clicked || qres.nav_delta != 0 || qres.space_pressed || qres.esc_pressed {
 			h.quit_res = qres
 			h.quit_has_res = true
@@ -1096,6 +1153,14 @@ gui_host_encode :: proc(
 // version the frame names, so it counts as gone.
 gui_host_resolve_image :: proc(user: rawptr, image: gui.Image_Ref) -> contract.Gpu_TextureView {
 	h := (^Gui_Host_State)(user)
+	if image.key & ICON_KEY_BIT != 0 {
+		view, ok := program_icon_resolve(&h.icons, image)
+		if !ok {
+			h.images_gone += 1
+			return nil
+		}
+		return view
+	}
 	picture := snapshot.snapshot_get(h.snapshots, snapshot.Snapshot_Key(image.key))
 	if picture == nil || overview_image_ref(picture).version != image.version {
 		h.images_gone += 1

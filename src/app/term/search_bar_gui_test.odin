@@ -206,3 +206,33 @@ search_bar_steady_frames_do_not_allocate :: proc(t: ^testing.T) {
 	}
 	testing.expect_value(t, track.total_allocation_count, 0)
 }
+
+@(test)
+search_bar_sits_beside_popup_pill :: proc(t: ^testing.T) {
+	f: Search_Fixture
+	fixture_init(t, &f)
+	defer fixture_destroy(&f)
+
+	pill := gui.Layout_Rect{x = 760, y = 140, w = 120, h = 28}
+	f.now += 16 * time.Millisecond
+	gui.frame_begin(&f.ui, 1200, 800, f.now)
+	_, shown := gui_search_bar_build(&f.ui, &f.search, TOP_Y, .Top_Right, 0, pill)
+	gui.frame_end(&f.ui)
+	testing.expect(t, shown, "search bar shown beside popup pill")
+
+	r := capsule_rect(&f.ui)
+	testing.expect_value(t, r.y, pill.y)
+	testing.expect_value(t, r.x + r.w, pill.x - SEARCH_POPUP_GAP)
+	testing.expect_value(t, r.h, BAR_H)
+
+	// When the popup pill sits too close to the left edge, fall back to the corner.
+	tight_pill := gui.Layout_Rect{x = 80, y = 140, w = 120, h = 28}
+	f.now += 16 * time.Millisecond
+	gui.frame_begin(&f.ui, 1200, 800, f.now)
+	_, shown = gui_search_bar_build(&f.ui, &f.search, TOP_Y, .Top_Right, 0, tight_pill)
+	gui.frame_end(&f.ui)
+	testing.expect(t, shown, "fallback search bar shown")
+	rf := capsule_rect(&f.ui)
+	testing.expect_value(t, rf.y, TOP_Y + 8)
+	testing.expect_value(t, rf.x + rf.w, f32(1200 - 16))
+}

@@ -97,7 +97,7 @@ Popup_Chips_View :: struct {
 
 // popup_chips_view fills v with the active tab's visible popups, in the Overview's order. What
 // v held before does not matter.
-popup_chips_view :: proc(v: ^Popup_Chips_View, tabs: ^tabs_feat.Tabs_Manager, mux: ^mux_feat.Multiplexer) {
+popup_chips_view :: proc(v: ^Popup_Chips_View, tabs: ^tabs_feat.Tabs_Manager, mux: ^mux_feat.Multiplexer, icons: ^Program_Icon_Store = nil) {
 	v.count = 0
 	if tabs == nil || mux == nil do return
 	_, tab := tabs_feat.tabs_manager_get_active(tabs)
@@ -108,6 +108,7 @@ popup_chips_view :: proc(v: ^Popup_Chips_View, tabs: ^tabs_feat.Tabs_Manager, mu
 		label := popup_label(root, target.surface_id)
 		v.chips[i] = {
 			id           = _card_id(&target),
+			icon         = program_icon_ref(icons, root.session),
 			letter       = _avatar_letter(&v.letters[i], label),
 			label        = label,
 			avatar_color = POPUP_AVATAR_COLORS[(target.pane_id + u32(target.surface_id)) % len(POPUP_AVATAR_COLORS)],
@@ -151,6 +152,8 @@ popup_chips_sig :: proc(v: ^Popup_Chips_View) -> u64 {
 	p: u64 = 0xCBF29CE484222325
 	for chip in v.chips[:v.count] {
 		p = mix(p, chip.id)
+		p = mix(p, chip.icon.key)
+		p = mix(p, u64(chip.icon.version))
 		p = mix(p, u64(1 if chip.open else 0) | u64(1 if chip.running else 0) << 1 | u64(len(chip.status)) << 2)
 		p = mix(p, u64(len(chip.label))) // keeps neighbouring labels apart
 		for b in transmute([]u8)chip.label do p = mix(p, u64(b))

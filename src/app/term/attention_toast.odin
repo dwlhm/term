@@ -104,6 +104,7 @@ Attention_Toast_Anim :: struct {
 	// Frozen snapshot for smooth fade-out when the last waiting tab clears.
 	tab_id:      u32,
 	notice_seq:  u32, // Tab_Notice.seq; 0 = a waiting tab, not a notification
+	icon:        gui.Image_Ref,
 	status:      Overview_Status,
 	more:        int,
 	title_buf:   [TOAST_TITLE_BYTES]u8,
@@ -174,6 +175,7 @@ attention_toast_anim_step :: proc(
 	pill: gui.Layout_Rect,
 	pill_alpha: f32,
 	notice: ^Tab_Notice,
+	icon: gui.Image_Ref = {},
 ) -> (props: gui_widgets.Toast_Props, tab_id: u32, ok: bool) {
 	if a == nil do return {}, 0, false
 
@@ -194,6 +196,7 @@ attention_toast_anim_step :: proc(
 		a.active = true
 		a.tab_id = top.tab_id
 		a.notice_seq = 0
+		a.icon = icon
 		a.status = top.status
 		a.more = top.more
 		title := tabs_feat.tabs_manager_display_title(tabs, top.idx)
@@ -213,6 +216,7 @@ attention_toast_anim_step :: proc(
 		a.active = true
 		a.tab_id = notice.tab_id
 		a.notice_seq = notice.seq
+		a.icon = icon
 		a.status = .None
 		a.more = 0
 		a.title_len = copy(a.title_buf[:], notice.title_buf[:notice.title_len])
@@ -266,6 +270,7 @@ attention_toast_anim_step :: proc(
 		x               = pill.x + pill.w + TOAST_PILL_GAP,
 		y               = pill.y + (pill.h - gui_widgets.TOAST_THEME_DEFAULT.height) / 2,
 		title           = string(a.title_buf[:a.title_len]),
+		icon            = a.icon,
 		context_label   = string(a.context_buf[:a.context_len]),
 		status          = overview_status_text(a.status),
 		accent_color    = overview_status_color(a.status),

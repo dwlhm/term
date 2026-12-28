@@ -367,10 +367,19 @@ _app_raster_one_pane :: proc(
 	load_op: contract.Gpu_Load_Op = .Clear if first^ else .Load
 	props, on_card := surface_view_chrome_props(pane, app.gui.density)
 	if on_card && !first^ {
-		// The gui draws a popup's card and pill, under this layer: the popups below must not show on them.
+		// The gui draws a popup's card, pill, and (when searching it) Find bar under this layer:
+		// the popups below must not show on them.
 		pill := gui_widgets.panel_pill_rect(&app.gui.ui, props)
-		covered := [2][4]f32{pane.rect, [4]f32{pill.x, pill.y, pill.w, pill.h} * app.gui.density}
-		terminal_render.terminal_cutout_encode(&app.term_view.pipelines, enc, l.view, covered[:], target_w, target_h)
+		covered: [3][4]f32
+		covered[0] = pane.rect
+		covered[1] = [4]f32{pill.x, pill.y, pill.w, pill.h} * app.gui.density
+		count := 2
+		if app.search.active && pane.is_focused && app.gui.search_rect.w > 0 {
+			sr := app.gui.search_rect
+			covered[2] = [4]f32{sr.x, sr.y, sr.w, sr.h} * app.gui.density
+			count = 3
+		}
+		terminal_render.terminal_cutout_encode(&app.term_view.pipelines, enc, l.view, covered[:count], target_w, target_h)
 	}
 	first^ = false
 	dirty_cells := terminal_view_encode_pane(

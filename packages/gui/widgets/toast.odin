@@ -84,6 +84,8 @@ TOAST_WINDOW_MARGIN :: f32(8)
 @(private = "file")
 TOAST_DOT :: f32(8)
 @(private = "file")
+TOAST_ICON_SIZE :: f32(16)
+@(private = "file")
 TOAST_RIM_W :: f32(1)
 @(private = "file")
 TOAST_BUTTON_H :: f32(20)
@@ -107,6 +109,7 @@ Toast_Props :: struct {
 	rim_color:     gui.Color, // 0 = theme.rim
 	action_label:  string, // empty = TOAST_ACTION_DEFAULT
 	hide_action:     bool, // no button: the whole toast takes the click
+	icon:            gui.Image_Ref, // key != 0 draws a round icon instead of dot/leading_icon
 	leading_icon:    string, // a glyph in title_text instead of the dot
 	no_dot:          bool, // neither dot nor its gap; leading_icon still shows
 	max_width:       f32, // <= 0: only the window's edge limits it
@@ -162,7 +165,9 @@ toast_measure_width :: proc(ui: ^gui.Ui, props: Toast_Props) -> f32 {
 	props := props
 	theme := toast_theme_resolve(props.theme)
 	width := TOAST_PAD_LEFT + toast_pad_right(&props)
-	if len(props.leading_icon) > 0 {
+	if props.icon.key != 0 {
+		width += TOAST_ICON_SIZE + TOAST_GAP
+	} else if len(props.leading_icon) > 0 {
 		width += gui.measure_text(ui, props.leading_icon, theme.font_size).x + TOAST_GAP
 	} else if !props.no_dot {
 		width += TOAST_DOT + TOAST_GAP
@@ -249,7 +254,9 @@ toast :: proc(ui: ^gui.Ui, props: Toast_Props, key: u64 = 0, loc := #caller_loca
 	defer gui.node_close(ui)
 	res.rect, _ = gui.node_rect(ui, root)
 
-	if len(props.leading_icon) > 0 {
+	if props.icon.key != 0 {
+		if box(ui, {width = gui.px(TOAST_ICON_SIZE), height = gui.px(TOAST_ICON_SIZE), shrink = 0}, {image = props.icon, radius = TOAST_ICON_SIZE / 2}) {}
+	} else if len(props.leading_icon) > 0 {
 		label(ui, props.leading_icon, theme.title_text, theme.font_size)
 	} else if !props.no_dot {
 		if box(ui, {width = gui.px(TOAST_DOT), height = gui.px(TOAST_DOT), shrink = 0}, {bg = accent, radius = TOAST_DOT / 2}) {}

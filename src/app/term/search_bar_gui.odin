@@ -48,10 +48,12 @@ SEARCH_BUTTON_OFF_ICON :: gui.Color(0x6F748AFF)
 SEARCH_TRANSPARENT :: gui.Color(0xFFFFFF00)
 
 // Capsule
-@(private = "file")
 SEARCH_BAR_H :: f32(28)
 @(private = "file")
 SEARCH_BAR_INSET :: f32(8) // from the edges of the pane area
+SEARCH_POPUP_GAP :: f32(6) // gap between search bar and popup close/minimize pill
+@(private = "file")
+SEARCH_POPUP_MIN_W :: f32(180) // fall back to pane-area corner when less room left of pill
 @(private = "file")
 SEARCH_BAR_MIN_W :: f32(40)
 @(private = "file")
@@ -113,35 +115,59 @@ Search_Button :: enum u8 {
 	Close,
 }
 
+// search_bar_beside_placement returns the right inset, top y, and max width when
+// placing the search capsule beside a popup's close/minimize pill. Returns ok = false
+// when there is not enough room to the left of the pill.
+search_bar_beside_placement :: proc "contextless" (
+	ui_w: f32,
+	beside_pill: gui.Layout_Rect,
+) -> (right_inset, top_y, max_w: f32, ok: bool) {
+	if beside_pill.w <= 0 || beside_pill.h <= 0 do return 0, 0, 0, false
+	right_edge := beside_pill.x - SEARCH_POPUP_GAP
+	max_w = right_edge - WINDOW_MARGIN
+	if max_w < SEARCH_POPUP_MIN_W do return 0, 0, 0, false
+	right_inset = max(WINDOW_MARGIN, ui_w - right_edge)
+	top_y = beside_pill.y + (beside_pill.h - SEARCH_BAR_H) / 2
+	return right_inset, top_y, max_w, true
+}
+
 // gui_search_bar_build puts the bar in a corner of the pane area, lift further away from its top
-// or bottom edge.
+// or bottom edge. When beside_pill is non-empty and has room on its left, it sits level with and
+// immediately left of the popup's close/minimize pill.
 gui_search_bar_build :: proc(
 	ui: ^gui.Ui,
 	search: ^Search_State,
 	top_y: f32,
 	corner := gui_widgets.Corner.Top_Right,
 	lift: f32 = 0,
+	beside_pill: gui.Layout_Rect = {},
 ) -> (res: Search_Bar_Result, shown: bool) {
 	if ui == nil || search == nil || !search.active do return {}, false
 	margin := WINDOW_MARGIN + SEARCH_BAR_INSET
 	max_w := ui.width - margin * 2
+
+	inset: gui.Sides
+	if r_ins, py, p_max_w, ok := search_bar_beside_placement(ui.width, beside_pill); ok {
+		inset.right = gui.px(r_ins)
+		inset.top = gui.px(py)
+		max_w = p_max_w
+	} else {
+		switch corner {
+		case .Top_Right, .Bottom_Right: inset.right = gui.px(margin)
+		case .Top_Left, .Bottom_Left:   inset.left = gui.px(margin)
+		}
+		switch corner {
+		// Full screen has no top bar; the panes then start at the window margin.
+		case .Top_Right, .Top_Left:       inset.top = gui.px(max(top_y, WINDOW_MARGIN) + SEARCH_BAR_INSET + lift)
+		case .Bottom_Right, .Bottom_Left: inset.bottom = gui.px(margin + lift)
+		}
+	}
 	if max_w <= SEARCH_BAR_MIN_W do return {}, false
 
 	// Read before the field takes this frame's typing: has_match is about the
 	// query as it was searched last.
 	has_query := len(search.query_buf) > 0
 	has_match := has_query && search.has_match
-
-	inset: gui.Sides
-	switch corner {
-	case .Top_Right, .Bottom_Right: inset.right = gui.px(margin)
-	case .Top_Left, .Bottom_Left:   inset.left = gui.px(margin)
-	}
-	switch corner {
-	// Full screen has no top bar; the panes then start at the window margin.
-	case .Top_Right, .Top_Left:       inset.top = gui.px(max(top_y, WINDOW_MARGIN) + SEARCH_BAR_INSET + lift)
-	case .Bottom_Right, .Bottom_Left: inset.bottom = gui.px(margin + lift)
-	}
 	bar_style := gui.Style {
 		position    = .Absolute,
 		inset       = inset,

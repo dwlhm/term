@@ -29,6 +29,7 @@ Ui_Hints :: struct {
 	reverse_video:  bool, // DECSCNM (?5): draw the screen with default fg and bg swapped
 	palette:        Palette, // OSC 4 entries the program set
 	progress:       Progress, // OSC 9;4
+	icon_image:     u32, // OSC 8403: KGP image id for the program's icon (0 = none)
 }
 
 // Progress: what the program last reported with OSC 9;4 (ConEmu): state 0

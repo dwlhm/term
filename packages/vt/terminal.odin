@@ -50,6 +50,7 @@ Terminal :: struct {
 	retarget:           bool,
 	notify_ctx:         extension.Osc_Notify_Context,
 	progress:           extension.Terminal_Progress, // OSC 9;4
+	icon_image_id:      u32, // OSC 8403: pinned KGP image id for the program's icon (0 = none)
 	clipboard_ctx:      extension.Osc_52_Context,
 	// colors: the dynamic colours programs set (OSC 10/11/12, reset by
 	// 110/111/112). The core parses them; a viewer gets them in frames.
@@ -178,11 +179,57 @@ _terminal_on_osc :: proc(user_data: rawptr, osc_id: int, payload: string, termin
 	if osc_id == extension.OSC_SURFACE_LAYER || osc_id == 7502 {
 		return _terminal_handle_osc_surface(t, payload, terminator)
 	}
+	if osc_id == extension.OSC_PROGRAM_ICON {
+		return _terminal_handle_osc_icon(t, payload, terminator)
+	}
 	if extension.registry_dispatch_osc(&t.extensions, osc_id, payload, user_data, terminator) do return true
 	if _, _, is_color := extension.osc_dynamic_color(osc_id); is_color || extension.osc_color_is_palette(osc_id) {
 		return extension.osc_color_handler(&t.colors, osc_id, payload, user_data, terminator)
 	}
 	return _terminal_events_osc(t, osc_id, payload, user_data, terminator)
+}
+
+@(private = "file")
+_terminal_clear_icon :: proc(t: ^Terminal) {
+	if t.icon_image_id == 0 do return
+	if ks := terminal_kitty_state(t); ks != nil do extension.kitty_unpin(ks, t.icon_image_id)
+	t.icon_image_id = 0
+}
+
+@(private = "file")
+_terminal_handle_osc_icon :: proc(t: ^Terminal, payload: string, terminator: string) -> bool {
+	cmd, ok := extension.osc_icon_parse(payload)
+	if !ok do return false
+	if cmd.is_probe {
+		buf: [48]u8
+		resp := extension.osc_reply(buf[:], extension.OSC_ICON_SUPPORTED_BODY, terminator)
+		return resp != nil && parser.parser_emit_response(&t.parser, resp)
+	}
+	if cmd.op == .Clear {
+		_terminal_clear_icon(t)
+		return true
+	}
+	ks := terminal_kitty_state(t)
+	if ks == nil do return false
+	img := extension.kitty_graphics_get_image(rawptr(ks), cmd.image_id)
+	if img == nil || !extension.kitty_dims_valid(img.width, img.height) {
+		return false
+	}
+	if len(img.pixels) == 0 && len(img.animation.frames) == 0 {
+		return false
+	}
+	if cmd.image_id != t.icon_image_id {
+		if !extension.kitty_pin(ks, cmd.image_id) {
+			if t.icon_image_id != 0 {
+				extension.kitty_unpin(ks, t.icon_image_id)
+				_ = extension.kitty_pin(ks, cmd.image_id)
+			}
+		} else if t.icon_image_id != 0 {
+			extension.kitty_unpin(ks, t.icon_image_id)
+		}
+		t.icon_image_id = cmd.image_id
+	}
+	return true
 }
 
 // terminal_dynamic_color: the colour a program set with OSC 10/11/12, as
@@ -258,6 +305,7 @@ _terminal_on_clear :: proc(user_data: rawptr, mode: int) {
 		// (graphics.c reset_displayed_graphics).
 		extension.osc_color_palette_reset_all(&t.colors)
 		t.progress = {} // OSC 9;4 (BASELINE.md Decisions: RIS removes progress)
+		_terminal_clear_icon(t)
 		if ks := terminal_kitty_state(t); ks != nil do extension.sixel_registers_reset(&ks.sixel_registers)
 	case: return
 	}
@@ -321,6 +369,7 @@ terminal_destroy :: proc(t: ^Terminal) {
 terminal_reset :: proc(t: ^Terminal) {
 	if t == nil do return
 	terminal_surfaces_reset(t)
+	_terminal_clear_icon(t)
 	grid.grid_clear_all(&t.grid, &t.damage)
 	grid.grid_clear_history(&t.grid)
 	egc.egc_pool_reset(&t.egc_pool)

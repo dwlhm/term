@@ -151,8 +151,9 @@ OVERVIEW_THEME_DEFAULT :: Overview_Theme {
 Overview_Card :: struct {
 	id:             u64, // unique among the cards of one frame
 
-	// The label below the preview, one centred line: badge, title, caption, sub_label.
+	// The label below the preview, one centred line: badge, icon, title, caption, sub_label.
 	title:          string,
+	icon:           gui.Image_Ref, // key != 0 draws a round icon beside the title
 	title_in_badge: bool, // the title itself is a badge in badge_color
 	badge:          string,
 	badge_color:    gui.Color, // 0 uses the theme's pill_bg
@@ -242,6 +243,8 @@ LABEL_GAP :: f32(9) // preview to label
 LABEL_PAD_X :: f32(2)
 @(private = "file")
 TITLE_GAP :: f32(4) // title to the text beside it
+@(private = "file")
+CARD_ICON_SIZE :: f32(14)
 @(private = "file")
 BADGE_GAP :: f32(7)
 @(private = "file")
@@ -1516,6 +1519,9 @@ card_label :: proc(ui: ^gui.Ui, card: ^Overview_Card, height: f32, theme: ^Overv
 		if card.title_in_badge {
 			badge(ui, card.title, badge_color, BADGE_CARD, theme)
 		} else {
+			if card.icon.key != 0 {
+				_ = box(ui, {width = gui.px(CARD_ICON_SIZE), height = gui.px(CARD_ICON_SIZE), shrink = 0}, {image = card.icon, radius = CARD_ICON_SIZE / 2})
+			}
 			color := theme.text_soft if card.is_action_card else theme.text
 			clipped_text(ui, card.title, color, theme.title_font_size, .Medium, {})
 		}
