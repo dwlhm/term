@@ -14,8 +14,9 @@ IN_PASTE  :: u8(4)
 IN_FOCUS  :: u8(5)
 IN_RESIZE :: u8(6)
 IN_RAW    :: u8(7)
-IN_SURFACE :: u8(8)
-IN_GRID    :: u8(9) // u16 grid the next input is for; absent = grid 0
+IN_SURFACE       :: u8(8)
+IN_GRID          :: u8(9) // u16 grid the next input is for; absent = grid 0
+IN_CLEAR_HISTORY :: u8(10)
 
 KEY_FLAG_KITTY_SUPER :: u8(1) // bit 0: Cmd/Super line-editing keys are sent in the kitty protocol form
 
@@ -57,6 +58,9 @@ encode_input :: proc(input: ss.Input, grid: ss.Grid_Id, out: ^[dynamic]u8) {
 		at := begin_record(w, IN_SURFACE)
 		put_u8(w, u8(e.op)); put_u16(w, u16(e.id)); put_u16(w, e.cols); put_u16(w, e.rows)
 		put_u32(w, e.width_px); put_u32(w, e.height_px); put_u16(w, e.scale_pct)
+		end_record(w, at)
+	case ss.Clear_History_Input:
+		at := begin_record(w, IN_CLEAR_HISTORY)
 		end_record(w, at)
 	}
 }
@@ -118,6 +122,8 @@ decode_input :: proc(msg: []u8) -> (input: ss.Input, grid: ss.Grid_Id, ok: bool)
 	case IN_SURFACE:
 		surface := decode_surface_input(&b) or_return
 		input = surface
+	case IN_CLEAR_HISTORY:
+		input = ss.Clear_History_Input{}
 	case:           return nil, 0, false
 	}
 	return input, grid, b.ok

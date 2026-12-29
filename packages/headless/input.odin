@@ -38,7 +38,7 @@ encode_input :: proc(p: ^parser.Parser, input: ss.Input, out: ^[dynamic]u8) -> s
 		append(out, "\x1b[I" if e.focused else "\x1b[O")
 	case ss.Raw_Input:
 		return raw_filter(p, e.bytes, out)
-	case ss.Resize_Input, ss.Surface_Input:
+	case ss.Resize_Input, ss.Surface_Input, ss.Clear_History_Input:
 		return .Unsupported // applied by the attach, not typed (core_sync.odin)
 	}
 	return .None

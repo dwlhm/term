@@ -65,6 +65,10 @@ Surface_Input :: struct {
 	scale_pct: u16, // 100 = 1x, 200 = 2x, 0 = unknown
 }
 
+// Clear_History_Input asks the core to erase saved scrollback lines on the
+// target grid so scroll-up / history requests never resurrect cleared lines.
+Clear_History_Input :: struct {}
+
 // Input: what a client sends; the core encodes it for the program's modes.
 Input :: union {
 	ie.Key_Event,
@@ -75,4 +79,5 @@ Input :: union {
 	Resize_Input,
 	Raw_Input,
 	Surface_Input,
+	Clear_History_Input,
 }

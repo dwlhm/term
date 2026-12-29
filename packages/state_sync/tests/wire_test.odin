@@ -387,3 +387,15 @@ test_s6c_pixel_chunk_round_trip :: proc(t: ^testing.T) {
 	_, past := wire.decode_pixels(out[:])
 	testing.expect(t, !past, "a chunk past its total is refused")
 }
+
+// M6: Clear_History_Input round-trips cleanly over the viewer input wire format.
+@(test)
+test_m6_clear_history_input_round_trip :: proc(t: ^testing.T) {
+	out := make([dynamic]u8, context.temp_allocator)
+	wire.encode_input(ss.Clear_History_Input{}, 3, &out)
+	got, grid, ok := wire.decode_input(out[:])
+	testing.expect(t, ok, "Clear_History_Input decodes")
+	testing.expect_value(t, grid, ss.Grid_Id(3))
+	_, is_clear := got.(ss.Clear_History_Input)
+	testing.expect(t, is_clear, "decoded variant is Clear_History_Input")
+}

@@ -14,6 +14,7 @@ package headless
 
 import "base:runtime"
 import terminal "../vt"
+import grid "../vt/grid"
 import vt_ext "../vt/extension"
 import pal "../vt/palette"
 import ss "../state_sync"
@@ -289,6 +290,14 @@ _viewer_input :: proc(e: ^Engine, s: ^Session, a: ^Attach, v: Viewer_Input) {
 		return
 	case ss.Surface_Input:
 		_surface(e, s, a, x)
+		return
+	case ss.Clear_History_Input:
+		if v.grid == ss.ROOT_GRID {
+			terminal.terminal_clear_history(&s.term)
+		} else if g, _, _ := terminal.terminal_surface_parts(&s.term, u16(v.grid)); g != nil {
+			grid.grid_clear_history(g)
+		}
+		s.gen += 1
 		return
 	case ss.Focus_Input:
 		_touch(e, s, a)

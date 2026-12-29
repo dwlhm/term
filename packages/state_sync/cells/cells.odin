@@ -109,6 +109,9 @@ _apply_view :: proc(cm: ^Cell_Mirror, v: ^ss.Grid_View, new_epoch: bool) {
 	}
 	g.scrolled = v.top_line
 	if v.grid != 0 {
+		if v.history_count == 0 && g.history_count > 0 {
+			grid.grid_clear_history(g)
+		}
 		for row in v.changed do _apply_row(cm, g, d, v.top_line, row)
 		return
 	}
