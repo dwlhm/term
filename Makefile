@@ -1,7 +1,7 @@
 ODIN ?= odin
 OUT_DIR ?= bin
 PREFIX ?= /usr/local
-UNAME_S := $(shell uname -s)
+TARGET ?= $(shell uname -s | tr '[:upper:]' '[:lower:]')
 
 GIT_COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 GIT_DIRTY ?= $(shell git diff --quiet 2>/dev/null || echo "-dirty")
@@ -31,23 +31,14 @@ PLIST_FLAGS :=
 DEV_DEFINE  :=
 endif
 
-ifeq ($(UNAME_S),Darwin)
-# Odin (with wgpu-native), SDL3, freetype and harfbuzz come from flake.nix's dev shell: Odin via
-# ODIN_ROOT, the libraries via LIBRARY_PATH, which also reaches targets without LINK_FLAGS.
-ifndef TERM_DEVSHELL
-ifneq ($(filter-out clean help stop-dev,$(or $(MAKECMDGOALS),default)),)
-$(error Run make inside the Nix dev shell from flake.nix: `direnv allow` once, or `nix develop -c make ...`)
+ifeq ($(wildcard targets/$(TARGET).mk),)
+$(error Unsupported target '$(TARGET)': missing targets/$(TARGET).mk)
 endif
-endif
-MIN_OS_VERSION ?= 14.0
-LINK_FLAGS ?= -framework Metal -framework MetalKit -framework QuartzCore -framework Cocoa -framework IOKit
-HEADLESS_FLAGS ?= -define:GIT_COMMIT=$(GIT_COMMIT)$(GIT_DIRTY) -define:TERM_VERSION=$(TERM_VERSION) $(DEV_DEFINE) -minimum-os-version:$(MIN_OS_VERSION) -strict-style
-else
-LINK_FLAGS ?= -L/usr/local/lib -L/usr/lib -lSDL3 -lfreetype -lharfbuzz
-HEADLESS_FLAGS ?= -define:GIT_COMMIT=$(GIT_COMMIT)$(GIT_DIRTY) -define:TERM_VERSION=$(TERM_VERSION) $(DEV_DEFINE) -strict-style
-endif
+include targets/$(TARGET).mk
+
 # HEADLESS_FLAGS build termd and termctl (docs/SPEC.md §1.3: no GUI library);
 # COMMON_FLAGS add the GUI's libraries.
+HEADLESS_FLAGS ?= $(strip -define:GIT_COMMIT=$(GIT_COMMIT)$(GIT_DIRTY) -define:TERM_VERSION=$(TERM_VERSION) $(DEV_DEFINE) $(TARGET_ODIN_FLAGS) -strict-style)
 COMMON_FLAGS ?= $(HEADLESS_FLAGS) -extra-linker-flags:"$(LINK_FLAGS)"
 
 CHECK_FLAGS ?= -strict-style
@@ -61,8 +52,8 @@ LUA_DIR    := third_party/lua-5.4.9/src
 LUA_LIB    := build/lua/liblua.a
 LUA_OBJ    := $(patsubst $(LUA_DIR)/%.c,build/lua/%.o,$(wildcard $(LUA_DIR)/*.c))
 LUA_CFLAGS ?= -O2 -std=gnu99 -Wall -DLUA_USE_POSIX
-ifeq ($(UNAME_S),Darwin)
-LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
+ifneq ($(LUA_TARGET_CFLAGS),)
+LUA_CFLAGS += $(LUA_TARGET_CFLAGS)
 endif
 
 .PHONY: all headless termd termctl term-bridge termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug dev bundle-dev run-dev stop-dev harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-splits test-gui test-gui-examples run-text-field-demo test-keymap test-keymap-mutants test-keymap-examples test-composer test-render-damage test-render-snapshot test-gpu check esctest clean help bench bench-quick bench-gui bench-chrome bench-keymap bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge formal-session laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-kill-exited check-termctl-laws check-bridge-stream check-termbridge-link check-termbridge-docker check-term-window check-termd-owner-only linux-check e2e-keymap-linux test-text-core-linux test-decimal
@@ -102,7 +93,7 @@ CARGO ?= cargo
 CARGO_TARGET_DIR := build/cargo
 term-bridge:
 	@mkdir -p $(OUT_DIR)
-	TERM_VERSION=$(TERM_VERSION) TERM_BIN_SUFFIX=$(BIN_SUFFIX) MACOSX_DEPLOYMENT_TARGET=$(MIN_OS_VERSION) $(CARGO) build --locked --release -p termbridge --bin term-bridge
+	$(CARGO_TARGET_ENV) TERM_VERSION=$(TERM_VERSION) TERM_BIN_SUFFIX=$(BIN_SUFFIX) $(CARGO) build --locked --release -p termbridge --bin term-bridge
 	cp $(CARGO_TARGET_DIR)/release/term-bridge $(OUT_DIR)/term-bridge$(BIN_SUFFIX)
 	@rm -f $(OUT_DIR)/termbridge
 
@@ -145,7 +136,7 @@ build/lua/%.o: $(LUA_DIR)/%.c
 run: term
 	./$(OUT_DIR)/term$(BIN_SUFFIX)
 
-ifeq ($(UNAME_S),Darwin)
+ifeq ($(TARGET),darwin)
 bundle: term
 	@mkdir -p $(OUT_DIR)/$(APP_BUNDLE)/Contents/MacOS
 	@mkdir -p $(OUT_DIR)/$(APP_BUNDLE)/Contents/Helpers

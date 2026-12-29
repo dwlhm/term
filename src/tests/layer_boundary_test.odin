@@ -64,14 +64,14 @@ _next_load_path :: proc(text: string) -> (path, rest: string, ok: bool) {
 	return tail[:close], tail[close + 1:], true
 }
 
-@(private = "file")
+@(private = "package")
 _rel_from_root :: proc(repo_root, fullpath: string) -> string {
 	prefix := fmt.tprintf("%s/", repo_root)
 	if strings.has_prefix(fullpath, prefix) do return fullpath[len(prefix):]
 	return fullpath
 }
 
-@(private = "file")
+@(private = "package")
 _matches_prefix :: proc(path, prefix: string) -> bool {
 	return path == prefix || strings.has_prefix(path, fmt.tprintf("%s/", prefix))
 }
@@ -199,62 +199,95 @@ HEADLESS_FORBIDDEN_DIRS := [?]string{
 @(private = "file")
 HEADLESS_FORBIDDEN_COLLECTIONS := [?]string{"vendor:glfw", "vendor:sdl2", "vendor:sdl3", "vendor:wgpu"}
 
-// _package_imports: the imports of one package dir's non-test files, each
-// with the file that names it (repo-relative).
+// _is_headless_forbidden_dir checks static GUI packages and any GUI adapter dir
+// (src/adapters/<os|host>/gui).
 @(private = "file")
-_package_imports :: proc(t: ^testing.T, repo_root, dir: string) -> (raws, files: [dynamic]string) {
+_is_headless_forbidden_dir :: proc(target: string) -> bool {
+	for dir in HEADLESS_FORBIDDEN_DIRS {
+		if _matches_prefix(target, dir) do return true
+	}
+	if strings.has_prefix(target, "src/adapters/") {
+		rest := target[len("src/adapters/"):]
+		slash := strings.index_byte(rest, '/')
+		if slash > 0 {
+			sub := rest[slash + 1:]
+			if sub == "gui" || strings.has_prefix(sub, "gui/") do return true
+		}
+	}
+	return false
+}
+
+// _package_imports: the imports of one package dir's non-test files, each
+// with the file that names it (repo-relative). Reads EVERY non-test .odin file
+// regardless of OS suffix or #+build tag so host/headless is verified across
+// every OS target, not only the current host OS.
+@(private = "file")
+_package_imports :: proc(repo_root, pkg: string, violations: ^[dynamic]string) -> (raws, files: [dynamic]string) {
 	raws = make([dynamic]string, context.temp_allocator)
 	files = make([dynamic]string, context.temp_allocator)
+	dir := fmt.tprintf("%s/%s", repo_root, pkg)
 	entries, err := os.read_all_directory_by_path(dir, context.temp_allocator)
 	if err != nil {
-		testing.expectf(t, false, "failed to read directory %s (%v)", dir, err)
+		append(violations, fmt.tprintf("failed to read directory %s (%v)", dir, err))
 		return
 	}
 	for e in entries {
 		if e.type != .Regular || !strings.has_suffix(e.name, ".odin") || strings.has_suffix(e.name, "_test.odin") do continue
-		data, read_err := os.read_entire_file_from_path(e.fullpath, context.temp_allocator)
+		full := fmt.tprintf("%s/%s", dir, e.name)
+		data, read_err := os.read_entire_file_from_path(full, context.temp_allocator)
 		if read_err != nil {
-			testing.expectf(t, false, "failed to read %s (%v)", e.fullpath, read_err)
+			append(violations, fmt.tprintf("failed to read %s (%v)", full, read_err))
 			continue
 		}
-		text := string(data)
-		for line in strings.split_lines_iterator(&text) {
-			raw, ok := _extract_import_path(line)
-			if !ok do continue
-			append(&raws, raw)
-			append(&files, _rel_from_root(repo_root, e.fullpath))
+		scan := _scan_odin_source(string(data))
+		rel_file := fmt.tprintf("%s/%s", pkg, e.name)
+		for imp in scan.imports {
+			append(&raws, imp.path)
+			append(&files, rel_file)
 		}
 	}
 	return
 }
 
-@(test)
-test_headless_binaries_reach_no_gui :: proc(t: ^testing.T) {
-	repo_root, _ := filepath.clean(#directory + "/../..", context.temp_allocator)
-	for root in HEADLESS_ROOTS {
+@(private = "package")
+_check_headless_boundaries :: proc(repo_root: string, roots: []string) -> [dynamic]string {
+	violations := make([dynamic]string, context.temp_allocator)
+	for root in roots {
 		seen := make(map[string]bool, allocator = context.temp_allocator)
 		queue := make([dynamic]string, context.temp_allocator)
 		append(&queue, root)
 		seen[root] = true
 		for len(queue) > 0 {
 			pkg := pop_front(&queue)
-			raws, files := _package_imports(t, repo_root, fmt.tprintf("%s/%s", repo_root, pkg))
+			raws, files := _package_imports(repo_root, pkg, &violations)
 			for raw, i in raws {
 				if strings.contains_rune(raw, ':') {
 					for c in HEADLESS_FORBIDDEN_COLLECTIONS {
-						testing.expectf(t, !_matches_prefix(raw, c), "%s reaches GUI library %q via %s", root, raw, files[i])
+						if _matches_prefix(raw, c) {
+							append(&violations, fmt.tprintf("%s reaches GUI library %q via %s", root, raw, files[i]))
+						}
 					}
 					continue
 				}
 				resolved, _ := filepath.clean(fmt.tprintf("%s/%s/%s", repo_root, pkg, raw), context.temp_allocator)
 				target := _rel_from_root(repo_root, resolved)
-				for dir in HEADLESS_FORBIDDEN_DIRS {
-					testing.expectf(t, !_matches_prefix(target, dir), "%s reaches GUI package %s via %s", root, target, files[i])
+				if _is_headless_forbidden_dir(target) {
+					append(&violations, fmt.tprintf("%s reaches GUI package %s via %s", root, target, files[i]))
 				}
 				if target in seen do continue
 				seen[target] = true
 				append(&queue, target)
 			}
 		}
+	}
+	return violations
+}
+
+@(test)
+test_headless_binaries_reach_no_gui :: proc(t: ^testing.T) {
+	repo_root, _ := filepath.clean(#directory + "/../..", context.temp_allocator)
+	roots := HEADLESS_ROOTS
+	for v in _check_headless_boundaries(repo_root, roots[:]) {
+		testing.expectf(t, false, "%s", v)
 	}
 }
