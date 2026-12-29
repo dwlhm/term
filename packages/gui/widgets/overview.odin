@@ -204,6 +204,7 @@ Overview_Props :: struct {
 	rename_buf:         ^[dynamic]u8, // its text; required with rename_id
 	label_click_waits:  bool, // a click on a label opens its card only once no second click came
 	multi_select:       bool, // selectable cards wobble, show a check mark and toggle on a click
+	non_modal:          bool, // leave pointer/wheel outside top_inset to sibling host chrome
 	theme:              Overview_Theme, // all zero uses OVERVIEW_THEME_DEFAULT
 }
 
@@ -480,7 +481,9 @@ overview :: proc(ui: ^gui.Ui, props: Overview_Props, key: u64 = 0, loc := #calle
 		width     = gui.px(ui.width),
 		height    = gui.px(ui.height - top),
 	}
-	root := gui.node_open(ui, "overview", root_style, {bg = theme.backdrop_bg, flags = {.Hit, .Focusable, .Modal}}, key = key, loc = loc)
+	root_flags := gui.Node_Flags{.Hit, .Focusable}
+	if !props.non_modal do root_flags += {.Modal}
+	root := gui.node_open(ui, "overview", root_style, {bg = theme.backdrop_bg, flags = root_flags}, key = key, loc = loc)
 	defer gui.node_close(ui)
 	st := gui.state(ui, root, Overview_State)
 	if st == nil do return
@@ -1014,11 +1017,14 @@ grid_build :: proc(
 ) -> (
 	rename_field: u32,
 ) {
+	// Footer never overlaps bottom row of cards: reserve BAR_INSET + BAR_H + 8 below the grid.
+	has_footer := len(props.breadcrumbs) > 0 || len(props.hints) > 0 || len(props.esc.label) > 0
 	view_style := gui.Style {
 		direction  = .Column,
 		grow       = 1,
 		basis      = gui.px(0),
 		min_height = gui.px(0),
+		margin     = {bottom = gui.px(BAR_INSET + BAR_H + 8) if has_footer else gui.px(0)},
 		overflow   = {.Hidden, .Hidden},
 	}
 	n := gui.node_open(ui, "overview_grid", view_style, {flags = {.Clip, .Reads_Size}})
@@ -1263,11 +1269,11 @@ card_build :: proc(
 		res.menu_anchor = {mouse.x, mouse.y, 1, 1}
 	}
 	target := dragging && index == drag.onto
-	card_preview(ui, card, size, selected || hovered || target, target, props.multi_select, theme, res)
+	card_preview(ui, card, size, selected || target, hovered && !selected && !target, target, props.multi_select, theme, res)
 	if index == g.rename {
 		g.rename_field = rename_build(ui, props.rename_buf, g.card.x, label_height(card, g), theme, res)
 	} else {
-		card_label(ui, card, label_height(card, g), theme, res)
+		card_label(ui, card, label_height(card, g), g.card.x, theme, res)
 	}
 }
 
@@ -1352,7 +1358,8 @@ rename_build :: proc(ui: ^gui.Ui, buf: ^[dynamic]u8, width, label_h: f32, theme:
 }
 
 @(private = "file")
-card_preview :: proc(ui: ^gui.Ui, card: ^Overview_Card, size: [2]f32, lit, drop_target, multi_select: bool, theme: ^Overview_Theme, res: ^Overview_Result) {
+card_preview :: proc(ui: ^gui.Ui, card: ^Overview_Card, size: [2]f32, selected, hovered_only, drop_target, multi_select: bool, theme: ^Overview_Theme, res: ^Overview_Result) {
+	lit := selected || hovered_only
 	images := clamp(card.image_count, 0, len(card.images))
 	tiled := card.preview_tint != 0 || images > 1
 	visual := gui.Visual {
@@ -1364,9 +1371,10 @@ card_preview :: proc(ui: ^gui.Ui, card: ^Overview_Card, size: [2]f32, lit, drop_
 	if card.is_action_card {
 		visual.border_color = theme.button_bg
 		visual.border_width = ACTION_BORDER_W
+		visual.border_dash = {5, 4}
 	} else {
 		visual.bg = card.preview_tint if card.preview_tint != 0 else theme.preview_bg
-		visual.shadow = theme.card_selected_shadow if lit else theme.card_shadow
+		visual.shadow = theme.card_selected_shadow if selected else theme.card_shadow
 		if pictured {
 			visual.image = image_cropped(card.images[0], card.image_aspects[0], size)
 		} else {
@@ -1374,9 +1382,12 @@ card_preview :: proc(ui: ^gui.Ui, card: ^Overview_Card, size: [2]f32, lit, drop_
 			visual.bottom_shade = theme.card_bottom_shade
 		}
 	}
-	if lit {
+	if selected {
 		visual.border_color = theme.card_selected_border
 		visual.border_width = SELECTED_BORDER_W
+	} else if hovered_only {
+		visual.border_color = theme.button_hover_bg
+		visual.border_width = CARD_BORDER_W + 0.5
 	}
 
 	if box(ui, {height = gui.px(size.y), shrink = 0}, visual) {
@@ -1504,7 +1515,29 @@ image_cropped :: proc "contextless" (image: gui.Image_Ref, aspect: f32, size: [2
 }
 
 @(private = "file")
-card_label :: proc(ui: ^gui.Ui, card: ^Overview_Card, height: f32, theme: ^Overview_Theme, res: ^Overview_Result) {
+_overview_ellipsize :: proc(ui: ^gui.Ui, s: string, font_size, max_w: f32, buf: []u8) -> string {
+	if len(s) == 0 || max_w <= 0 || ui == nil do return s
+	if gui.measure_text(ui, s, font_size).x <= max_w do return s
+	ELL :: "…"
+	ell_w := gui.measure_text(ui, ELL, font_size).x
+	if ell_w >= max_w || len(buf) < len(ELL) do return ELL
+	target := max_w - ell_w
+	best := 0
+	for i := 0; i < len(s); {
+		next := i + 1
+		for next < len(s) && (s[next] & 0xC0) == 0x80 do next += 1
+		if next + len(ELL) > len(buf) do break
+		if gui.measure_text(ui, s[:next], font_size).x > target do break
+		best = next
+		i = next
+	}
+	n := copy(buf[:], s[:best])
+	n += copy(buf[n:], ELL)
+	return string(buf[:n])
+}
+
+@(private = "file")
+card_label :: proc(ui: ^gui.Ui, card: ^Overview_Card, height: f32, card_w: f32, theme: ^Overview_Theme, res: ^Overview_Result) {
 	style := gui.Style {
 		height      = gui.px(height),
 		shrink      = 0,
@@ -1515,15 +1548,27 @@ card_label :: proc(ui: ^gui.Ui, card: ^Overview_Card, height: f32, theme: ^Overv
 	}
 	if box(ui, style) {
 		badge_color := card.badge_color if card.badge_color != 0 else theme.pill_bg
-		if len(card.badge) > 0 do badge(ui, card.badge, badge_color, BADGE_CARD, theme)
+		avail_w := max(f32(48), card_w - 2 * LABEL_PAD_X)
+		if len(card.caption) > 0 do avail_w = max(f32(40), avail_w - gui.measure_text(ui, card.caption, theme.sub_font_size).x - TITLE_GAP)
+		if len(card.sub_label) > 0 do avail_w = max(f32(40), avail_w - gui.measure_text(ui, card.sub_label, theme.sub_font_size).x - TITLE_GAP)
+		title_buf: [160]u8
+		badge_buf: [128]u8
+		if len(card.badge) > 0 {
+			b_disp := _overview_ellipsize(ui, card.badge, BADGE_CARD.font, min(f32(110), avail_w * 0.45), badge_buf[:])
+			badge(ui, b_disp, badge_color, BADGE_CARD, theme)
+			avail_w = max(f32(36), avail_w - gui.measure_text(ui, b_disp, BADGE_CARD.font).x - 2 * BADGE_CARD.pad_x - BADGE_GAP)
+		}
 		if card.title_in_badge {
-			badge(ui, card.title, badge_color, BADGE_CARD, theme)
+			t_disp := _overview_ellipsize(ui, card.title, BADGE_CARD.font, max(f32(36), avail_w - 2 * BADGE_CARD.pad_x), title_buf[:])
+			badge(ui, t_disp, badge_color, BADGE_CARD, theme)
 		} else {
 			if card.icon.key != 0 {
 				_ = box(ui, {width = gui.px(CARD_ICON_SIZE), height = gui.px(CARD_ICON_SIZE), shrink = 0}, {image = card.icon, radius = CARD_ICON_SIZE / 2})
+				avail_w = max(f32(36), avail_w - CARD_ICON_SIZE - TITLE_GAP)
 			}
 			color := theme.text_soft if card.is_action_card else theme.text
-			clipped_text(ui, card.title, color, theme.title_font_size, .Medium, {})
+			t_disp := _overview_ellipsize(ui, card.title, theme.title_font_size, avail_w, title_buf[:])
+			clipped_text(ui, t_disp, color, theme.title_font_size, .Medium, {})
 		}
 		clipped_text(ui, card.caption, theme.text_faint if card.title_in_badge else theme.text_muted, theme.sub_font_size, .Regular, {})
 		if len(card.sub_label) > 0 {

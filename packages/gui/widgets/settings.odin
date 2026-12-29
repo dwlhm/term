@@ -465,6 +465,10 @@ _settings_row :: proc(ui: ^gui.Ui, row: ^Settings_Row, theme: ^Settings_Theme, o
 		}
 
 	case .Action:
+		if len(row.value_text) > 0 {
+			gui.node_open(ui, "settings_action_val", {max_width = gui.px(160), shrink = 1}, {text_color = _set_alpha(theme.muted_text, opacity), font_size = 11, flags = {.Clip}}, row.value_text)
+			gui.node_close(ui)
+		}
 		lbl := row.action_label if len(row.action_label) > 0 else "Apply"
 		an := gui.node_open(ui, "settings_action", {
 			height      = gui.px(26),

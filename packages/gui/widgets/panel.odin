@@ -72,8 +72,8 @@ PANEL_THEME_DEFAULT :: Panel_Theme {
 	status_text        = 0xA6ADC8FF, // subtext0
 }
 
-// How far the pill's top edge is above the card's.
-PANEL_PILL_RISE :: f32(36)
+// How far the pill's top edge is above the card's (2px gap so the header feels attached).
+PANEL_PILL_RISE :: f32(30)
 
 // The side of the square in the card's bottom right corner that resizes it.
 PANEL_RESIZE_HANDLE :: f32(16)
@@ -146,6 +146,7 @@ Panel_Props :: struct {
 	scrim_rect:     gui.Layout_Rect, // without a size: the whole window
 	opacity:        f32, // 0 treated as 1
 	no_resize:      bool, // leaves the resize handle out
+	hide_pill:      bool, // leaves the header pill out (e.g. when occluded by a front panel)
 	theme:          Panel_Theme,
 	title:         string, // on the pill, right of the grip; may be empty; cut off or left out on a narrow card
 	status:         string, // on the pill, left of the buttons; may be empty
@@ -158,6 +159,7 @@ Panel_Props :: struct {
 Panel_Result :: struct {
 	close_clicked:    bool,
 	minimize_clicked: bool,
+	maximize_toggled: bool, // double-click on the header pill (outside buttons)
 	scrim_clicked:    bool,
 	dragged:          bool, // the pill is held, from the press on; false on its buttons
 	drag_delta:       [2]f32, // how far the pointer went since the last frame, in pixels
@@ -401,6 +403,7 @@ panel_pill :: proc(ui: ^gui.Ui, props: ^Panel_Props, theme: ^Panel_Theme, opacit
 	}
 	n := gui.node_open(ui, "panel_pill", style, visual)
 	defer gui.node_close(ui)
+	pill_r := gui.response(ui, n)
 	res.dragged, res.drag_delta = panel_drag(ui, n)
 
 	panel_grip(ui, panel_alpha(theme.grip, opacity))
@@ -419,6 +422,9 @@ panel_pill :: proc(ui: ^gui.Ui, props: ^Panel_Props, theme: ^Panel_Theme, opacit
 	}
 	res.minimize_clicked = panel_button(ui, "−", theme, opacity)
 	res.close_clicked = panel_button(ui, "×", theme, opacity)
+	if .Pressed in pill_r && gui.mouse_clicks(ui) >= 2 && !res.minimize_clicked && !res.close_clicked {
+		res.maximize_toggled = true
+	}
 }
 
 panel :: proc(ui: ^gui.Ui, props: Panel_Props, key: u64 = 0, loc := #caller_location) -> (res: Panel_Result) {
@@ -466,6 +472,6 @@ panel :: proc(ui: ^gui.Ui, props: Panel_Props, key: u64 = 0, loc := #caller_loca
 	gui.node_close(ui)
 
 	if !props.no_resize do panel_resize(ui, card, &theme, opacity, &res) // above the card, which leaves the pointer to the host
-	panel_pill(ui, &props, &theme, opacity, &res)
+	if !props.hide_pill do panel_pill(ui, &props, &theme, opacity, &res)
 	return res
 }

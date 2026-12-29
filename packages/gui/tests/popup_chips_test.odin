@@ -441,3 +441,70 @@ popup_chips_overlap_tightens_spacing_without_covering_labels :: proc(t: ^testing
 	c0_pill_x := RIGHT - (67 + 85 + 97 - 8)
 	_ = find_cmd(t, &u, .Rect, {c0_pill_x, Y, 67, 30})
 }
+
+@(test)
+popup_chips_unified_always_stack_with_count_and_inline_add :: proc(t: ^testing.T) {
+	u: gui.Ui
+	start(t, &u)
+	defer stop(t, &u)
+
+	props := props_of(THREE[:], 400)
+	props.always_stack = true
+	props.show_count = true
+	props.show_add_button = true
+	frame(&u, props)
+
+	// Labels are not expanded; stacked avatars + total count "3" are shown in one pill.
+	cnt := text_cmd(t, &u, "3")
+	_ = text_cmd(t, &u, "H")
+	for c in gui.commands(&u) {
+		testing.expect(t, !(c.kind == .Text && c.text == "htop"), "always_stack never spreads chip labels")
+	}
+
+	// Clicking the count/avatar cluster triggers overflow_clicked (not add_clicked).
+	_, res := click(&u, props, center(cnt.rect))
+	testing.expect(t, res.overflow_clicked && !res.add_clicked, "stack click reports overflow_clicked")
+
+	// Clicking the trailing inline add button triggers add_clicked (not overflow_clicked).
+	_, res = click(&u, props, {RIGHT - 15, Y + 15})
+	testing.expect(t, res.add_clicked && !res.overflow_clicked, "inline add click reports add_clicked")
+}
+
+@(test)
+popup_chips_clickable_stack_avatars_direct_click_and_hover :: proc(t: ^testing.T) {
+	u: gui.Ui
+	start(t, &u)
+	defer stop(t, &u)
+
+	props := props_of(THREE[:], 400)
+	props.always_stack = true
+	props.clickable_stack_avatars = true
+	props.show_count = true
+	props.count_singular = "popup"
+	props.count_plural = "popups"
+	props.count_hint = "Show all popups"
+	props.show_add_button = true
+	frame(&u, props)
+
+	h_av := text_cmd(t, &u, "H")
+	cnt := text_cmd(t, &u, "3 popups")
+
+	// Hovering an avatar shows pointer cursor, visual lift/highlight, and its popup title hint.
+	gui.input_mouse_move(&u, center(h_av.rect).x, center(h_av.rect).y)
+	frame(&u, props)
+	frame(&u, props)
+	testing.expect_value(t, u.cursor, gui.Cursor.Pointer)
+	_ = text_cmd(t, &u, "htop")
+
+	// Clicking an avatar reports clicked + its chip id directly (NOT overflow_clicked).
+	_, res := click(&u, props, center(h_av.rect))
+	testing.expect_value(t, res, w.Popup_Chips_Result{clicked = true, clicked_id = THREE[0].id})
+
+	// Hovering the count badge shows its hint; clicking it opens overflow.
+	gui.input_mouse_move(&u, center(cnt.rect).x, center(cnt.rect).y)
+	frame(&u, props)
+	frame(&u, props)
+	_ = text_cmd(t, &u, "Show all popups")
+	_, res = click(&u, props, center(cnt.rect))
+	testing.expect_value(t, res, w.Popup_Chips_Result{overflow_clicked = true})
+}

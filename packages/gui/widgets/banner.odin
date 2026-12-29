@@ -52,6 +52,7 @@ Banner_Props :: struct {
 	text:      string,
 	dot_color: gui.Color, // 0 = theme.dot_color
 	highlight: bool,
+	clickable: bool, // pointer cursor + hover tint; click reported via clicked out-param
 	opacity:   f32, // 0 treated as 1
 	theme:     Banner_Theme,
 }
@@ -87,7 +88,7 @@ banner_theme_resolve :: proc(t: Banner_Theme) -> Banner_Theme {
 	return t
 }
 
-banner :: proc(ui: ^gui.Ui, props: Banner_Props, key: u64 = 0, loc := #caller_location) -> (box: gui.Layout_Rect, shown: bool) {
+banner :: proc(ui: ^gui.Ui, props: Banner_Props, key: u64 = 0, clicked: ^bool = nil, loc := #caller_location) -> (box: gui.Layout_Rect, shown: bool) {
 	if ui == nil || len(props.text) == 0 || props.bounds.w <= 56 do return {}, false
 	theme := banner_theme_resolve(props.theme)
 	opacity := clamp(props.opacity if props.opacity > 0 else f32(1), 0, 1)
@@ -120,9 +121,19 @@ banner :: proc(ui: ^gui.Ui, props: Banner_Props, key: u64 = 0, loc := #caller_lo
 		border_width  = 1,
 		radius        = theme.radius,
 		shadow        = {offset = theme.shadow.offset, blur = theme.shadow.blur, spread = theme.shadow.spread, color = banner_alpha(theme.shadow.color, opacity)},
+		cursor        = .Pointer if props.clickable else .Default,
+		flags         = {.Hit} if props.clickable else {},
 	}
-	gui.node_open(ui, "banner", style, vis, key = key, loc = loc)
+	n := gui.node_open(ui, "banner", style, vis, key = key, loc = loc)
 	defer gui.node_close(ui)
+	if props.clickable {
+		r := gui.response(ui, n)
+		if .Hovered in r {
+			vis.border_color = banner_alpha(dot, opacity)
+			gui.node_set_visual(ui, n, vis)
+		}
+		if clicked != nil && .Clicked in r do clicked^ = true
+	}
 
 	gui.node_open(ui, "banner_dot", {width = gui.px(BANNER_DOT), height = gui.px(BANNER_DOT), shrink = 0}, {bg = banner_alpha(dot, opacity), radius = BANNER_DOT / 2})
 	gui.node_close(ui)

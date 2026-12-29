@@ -115,7 +115,7 @@ panel_pill_look :: proc(t: ^testing.T) {
 
 		pill, ok := find(&u, .Rect, 0x313244FF)
 		if !testing.expect(t, ok, "pill") do return
-		testing.expect_value(t, pill.rect.y, CONTENT.y - 36)
+		testing.expect_value(t, pill.rect.y, CONTENT.y - w.PANEL_PILL_RISE)
 		testing.expect_value(t, pill.rect.h, f32(28))
 		testing.expect(t, abs(pill.rect.x + pill.rect.w - CONTENT.x - CONTENT.w) <= 1, "ends with the card")
 		testing.expect_value(t, pill.radius, f32(14))

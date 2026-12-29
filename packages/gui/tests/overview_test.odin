@@ -826,25 +826,36 @@ overview_arrow_keys_move_across_the_grid :: proc(t: ^testing.T) {
 	testing.expect(t, r.activated && r.activated_index == 3 && r.activated_id == 103, "Enter opens the new selection")
 	expect_no_action(t, key(&h, keymap.K_ENTER, repeat = true))
 
-	// The selected card has the accent border and the deeper shadow, and so has
-	// the one under the pointer; the others have a thin border.
+	// The selected card has the accent border and deeper shadow; a hovered-only
+	// card gets a distinct subtle hover border so selection stays unmistakable.
 	settle(t, &h)
-	expect_lit :: proc(t: ^testing.T, h: ^Harness, lit: bit_set[0 ..< 8], loc := #caller_location) {
+	expect_lit :: proc(t: ^testing.T, h: ^Harness, selected: bit_set[0 ..< 8], hovered: bit_set[0 ..< 8] = {}, loc := #caller_location) {
 		theme := w.OVERVIEW_THEME_DEFAULT
 		for i in 0 ..< 8 {
 			card, _ := card_rect(&h.ui, i)
 			border, ok := border_of(&h.ui, card)
 			testing.expect(t, ok, "every card has a border", loc = loc)
-			testing.expect_value(t, border.color, theme.card_selected_border if i in lit else theme.card_border, loc)
-			testing.expect_value(t, border.border_width, 2 if i in lit else 1, loc)
-			testing.expect_value(t, shadow_of(&h.ui, card), theme.card_selected_shadow if i in lit else theme.card_shadow, loc)
+			switch {
+			case i in selected:
+				testing.expect_value(t, border.color, theme.card_selected_border, loc)
+				testing.expect_value(t, border.border_width, f32(2), loc)
+				testing.expect_value(t, shadow_of(&h.ui, card), theme.card_selected_shadow, loc)
+			case i in hovered:
+				testing.expect_value(t, border.color, theme.button_hover_bg, loc)
+				testing.expect_value(t, border.border_width, f32(1.5), loc)
+				testing.expect_value(t, shadow_of(&h.ui, card), theme.card_shadow, loc)
+			case:
+				testing.expect_value(t, border.color, theme.card_border, loc)
+				testing.expect_value(t, border.border_width, f32(1), loc)
+				testing.expect_value(t, shadow_of(&h.ui, card), theme.card_shadow, loc)
+			}
 		}
 	}
 	expect_lit(t, &h, {3})
 	second, _ := card_rect(&h.ui, 1)
 	gui.input_mouse_move(&h.ui, center(second).x, center(second).y)
 	settle(t, &h)
-	expect_lit(t, &h, {1, 3})
+	expect_lit(t, &h, {3}, {1})
 	gui.input_mouse_move(&h.ui, -1, -1)
 
 	// No selection: Enter does nothing, an arrow picks the first card.

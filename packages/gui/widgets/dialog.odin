@@ -303,6 +303,10 @@ card_height :: proc(props: Dialog_Props) -> f32 {
 		if has_header || len(props.highlight_text) > 0 do h += SECTION_GAP
 		h += LIST_PAD_Y * 2 + row_list_height(len(props.rows))
 	}
+	if len(props.buttons) > 0 {
+		if has_header || len(props.highlight_text) > 0 || len(props.rows) > 0 do h += SECTION_GAP
+		h += BTN_H
+	}
 	return h
 }
 
@@ -439,7 +443,7 @@ dialog :: proc(ui: ^gui.Ui, props: Dialog_Props, key: u64 = 0, loc := #caller_lo
 	pw := min(theme.width, max(f32(240), ui.width - 32))
 	ch := card_height(props)
 	has_bar := len(props.buttons) > 0
-	total_h := ch + ((BAR_GAP + BAR_H) if has_bar else 0)
+	total_h := ch
 	px := math.floor((ui.width - pw) * 0.5)
 	py := max(f32(48), math.floor((ui.height - total_h) * 0.5)) + props.offset_y
 
@@ -727,29 +731,18 @@ dialog :: proc(ui: ^gui.Ui, props: Dialog_Props, key: u64 = 0, loc := #caller_lo
 		gui.node_close(ui) // list_box
 	}
 
-	gui.node_close(ui) // panel
-
-	// 2. Floating pill action bar (right-aligned below card)
+	// 2. Action buttons inside the dialog card (right-aligned footer row)
 	if has_bar {
 		bar_style := gui.Style {
-			height      = gui.px(BAR_H),
-			padding     = {left = gui.px(3), right = gui.px(3)},
+			width       = gui.px(content_w),
+			height      = gui.px(BTN_H),
 			direction   = .Row,
+			justify     = .Flex_End,
 			align_items = .Center,
-			column_gap  = gui.px(4),
+			column_gap  = gui.px(6),
 			shrink      = 0,
 		}
-		bar_vis := gui.Visual {
-			bg            = alpha(theme.bar_bg, opacity),
-			top_highlight = alpha(theme.bar_top_highlight, opacity),
-			bottom_shade  = alpha(theme.panel_bottom_shade, opacity),
-			border_color  = alpha(theme.bar_border, opacity),
-			border_width  = 1,
-			radius        = BAR_H * 0.5,
-			shadow        = {offset = theme.bar_shadow.offset, blur = theme.bar_shadow.blur, spread = theme.bar_shadow.spread, color = alpha(theme.bar_shadow.color, opacity)},
-			flags         = {.Hit},
-		}
-		gui.node_open(ui, "dialog_bar", bar_style, bar_vis)
+		gui.node_open(ui, "dialog_bar", bar_style, {})
 
 		default_idx := len(props.buttons) - 1
 		for b, i in props.buttons {
@@ -779,6 +772,8 @@ dialog :: proc(ui: ^gui.Ui, props: Dialog_Props, key: u64 = 0, loc := #caller_lo
 		}
 		gui.node_close(ui) // bar
 	}
+
+	gui.node_close(ui) // panel
 
 	return
 }

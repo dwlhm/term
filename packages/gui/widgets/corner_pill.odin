@@ -194,6 +194,7 @@ Corner_Pill_Props :: struct {
 	color:        gui.Color, // of mark and label
 	detail:       string, // after the label, muted; may be empty
 	actions:         []Corner_Pill_Action, // compact buttons on the inner end
+	grip_hint:       string, // optional hover tooltip when hovering the pill grip (not an action button)
 	opacity:         Maybe(f32), // nil = 1; outer multiplier (e.g. host enter/exit fade)
 	resting_opacity: Maybe(f32), // nil = 1; translucent alpha while pointer is not on the pill
 	enter_offset:    [2]f32, // added while idle/entering; ignored during drag/snap
@@ -627,6 +628,11 @@ corner_pill :: proc(ui: ^gui.Ui, props: Corner_Pill_Props, key: u64 = 0, loc := 
 	}
 
 	if has_actions && !actions_left do emit_actions(ui, props.actions, &theme, &res, &hint_text, &hint_anchor)
+
+	if len(hint_text) == 0 && !has_label && has_actions && len(props.grip_hint) > 0 && .Hovered in gui.response(ui, n) && !res.dragging && !res.dropped {
+		hint_text = props.grip_hint
+		hint_anchor = rest
+	}
 
 	// Render optional action hint outside the pill (non-interactive, clamped to bounds).
 	if len(hint_text) > 0 && hint_anchor.w > 0 && !res.dragging && !res.dropped {
