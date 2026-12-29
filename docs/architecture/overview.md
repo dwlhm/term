@@ -1,6 +1,6 @@
 # Architecture & Security Overview
 
-Term is designed as a **headless distributed session engine** with an optional native macOS GPU viewer (`Term.app`).
+Term separates its **headless session engine** (`termd`, `termctl`, `term-bridge`) from its **native macOS GPU terminal viewer** (`Term.app`), so modern terminal protocols stay intact inside persistent local and remote sessions without an in-band multiplexer layer.
 
 ---
 
@@ -36,7 +36,7 @@ Term is designed as a **headless distributed session engine** with an optional n
 
 ## Performance Invariants
 
-Every performance-critical path is gated by empirical benchmarks (see [Comparative Benchmarks](../benchmarks/comparative.md)):
+Every performance-critical path is measured by automated suites in the repository `Makefile` (see [Benchmarks](../benchmarks/comparative.md) and [IPC Baseline](../benchmarks/ipc-baseline.md)):
 
 1. **Steady-state zero allocations**: After initialization, frame cycles perform zero heap allocations. Input rings, EGC pools, shape caches, and GPU atlas slots are pre-allocated.
 2. **Zero-overhead ASCII fast path**: Plain ASCII bypasses UTF-8 decoding, font fallback, and complex shaping.
@@ -58,5 +58,6 @@ Every performance-critical path is gated by empirical benchmarks (see [Comparati
 ## Further Reading
 
 - [Wire Protocol Specification](../PROTOCOL.md)
-- [Comparative Benchmarks](../benchmarks/comparative.md)
+- [Benchmarks](../benchmarks/comparative.md)
+- [IPC Baseline](../benchmarks/ipc-baseline.md)
 - [Internal Engineering Specs](https://github.com/dwlhm/term/tree/main/docs/internal)

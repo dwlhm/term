@@ -69,26 +69,26 @@ Section anchors used by nav: `#features`, `#play`, `#get-started`. Each section 
 ## 4. Section briefs
 
 ### 4.1 Hero
-- Nav: `assets/logo.svg` (24px) + wordmark "Term"; links right; collapses to a simple wrapped row on mobile (no JS hamburger).
-- H1: "A terminal that only draws what changed." Sub: one sentence from README overview (GPU-accelerated, Odin, Native Apple Metal, macOS & Linux).
+- Nav: `assets/logo.svg` (24px) + wordmark "Term"; links right (`Features`, `Play`, `Get started`, `Docs`, `GitHub`); collapses to a simple wrapped row on mobile (no JS hamburger).
+- H1: "Modern terminal features, inside sessions that never die." Sub: one sentence from README overview (open-source terminal emulator with native persistent sessions and remote SSH bridging, no tmux layer).
 - CTAs: primary "Download" → `https://github.com/dwlhm/term/releases`; secondary "Play Dirty Cells" → `#play`.
-- Visual: a CSS-only mock terminal window (title bar with 3 dots, mono text) showing a short shell session, e.g. `make term`, `./bin/term`. A caret blinks (disabled under reduced motion). No images of real apps.
-- Badge row (pills, mono, small): "Odin", "Metal / wgpu", "macOS · Linux", "MIT".
+- Visual: a CSS-only mock terminal window (title bar with 3 dots, mono text) showing a short `termctl` session workflow (`termctl new`, `termctl dev attach`, `termctl dev read --until finish`). A caret blinks (disabled under reduced motion). No images of real apps.
+- Badge row (pills, mono, small): "Odin + Rust", "wgpu / Metal", "macOS App · Linux Headless", "MIT".
 
 ### 4.2 Features
-- H2 "Built from first principles". 6 cards in a grid (1 col → 2 col @48rem → 3 col @64rem). Each: small mono label, title, 1–2 sentence body. Source topics from README "Key Highlights" and "Core Invariants":
-  1. Zero steady-state allocations
-  2. Adaptive GPU rendering (instance / compute tile / fullscreen strategies — no numbers)
-  3. Only changed cells are uploaded (damage tracking)
-  4. Modern protocols (Kitty graphics & keyboard, Sixel, OSC 8, synchronized output)
-  5. Unicode & typography (grapheme clusters, ligatures, font fallback, Arabic shaping)
-  6. Native feel (tabs, splits, search, session persistence, JSON5 config)
-- Pipeline diagram below cards: horizontal flow on ≥64rem, vertical on mobile: `PTY bytes → Input ring → VT state machine → Ring grid → Render compiler → GPU strategy → Pixels`. Pure HTML/CSS (ordered list styled as steps with connector lines). No SVG libraries.
+- H2 "No layer in the middle". 6 cards in a grid (1 col → 2 col @48rem → 3 col @64rem). Each: small mono label, title, 1–2 sentence body. Source topics from README "Highlights":
+  1. Sessions — persistent by default (`termd`, survives window close and SSH drops)
+  2. Protocols — modern protocols intact (Kitty graphics & keyboard, Sixel, OSC 8/52/133, synchronized output)
+  3. Remote — symmetric SSH peer bridging (Linux headless, pinned X25519, Noise, default-deny Lua grants)
+  4. Automation — reactive CLI & sandboxed Lua programs (`prompt`, `finish`, `idle`, `blocked`, leases)
+  5. Engine — zero steady-state allocations, damage tracking, 0 Hz idle, retained wgpu/Metal composer
+  6. Text & UI — Unicode grapheme clusters, CJK, emoji, and chrome on demand in `Term.app`
+- Pipeline diagram below cards: horizontal flow on ≥64rem, vertical on mobile: `PTY (term-holder) → VT parser (term-core) → Ring grid & damage → State sync / SSH bridge → Term.app or CLI attach`. Pure HTML/CSS (ordered list styled as steps with connector lines). No SVG libraries.
 
 ### 4.3 Dirty Cells game — see section 5.
 
 ### 4.4 Getting started
-- H2 "Get started". Two columns (stack on mobile): "Install" (macOS: download `Term.dmg` from Releases; Linux: tarball + `sudo ./install.sh`) and "Build from source" (`brew install sdl3 freetype harfbuzz`, then `make term`, then `./bin/term`). Code blocks in `<pre><code>` using mono tokens. Each code block has a "Copy" button (uses `navigator.clipboard.writeText`, shows "Copied" for 1.5s, fails silently to showing "Copy failed"). Script file: `scripts/start.js`.
+- H2 "Get started". Two columns (stack on mobile): "Install" (macOS Apple Silicon: download `Term.dmg` from Releases; Linux Headless: tarball + `./install.sh --headless --prefix "$HOME/.local"`) and "Build from source" (macOS: `nix develop -c make bundle`; Linux headless: `CC=clang make headless`). Code blocks in `<pre><code>` using mono tokens. Each code block has a "Copy" button (uses `navigator.clipboard.writeText`, shows "Copied" for 1.5s, fails silently to showing "Copy failed"). Script file: `scripts/start.js`.
 
 ### 4.5 Footer
 - Logo + "Term — MIT License", links: GitHub, Releases, License (`https://github.com/dwlhm/term/blob/main/LICENSE`). Small, `--text-2`.

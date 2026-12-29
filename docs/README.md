@@ -21,10 +21,10 @@ Exact command syntax, contracts, and wire specifications.
 - [Session Wire Protocol](PROTOCOL.md) — Binary IPC framing, OSC extensions (`8400`, `8402`, `7501`), and bridge stream protocol.
 
 ## Architecture & Engineering
-Design principles, security boundaries, and empirical benchmarks.
+Design principles, security boundaries, and reproducible benchmarks.
 - [Architecture & Security Overview](architecture/overview.md) — Process separation (`holder` / `core` / `history` / `bridge`), security invariants, and zero-alloc design.
-- [Comparative Benchmarks](benchmarks/comparative.md) — Throughput and latency benchmarks vs. Alacritty and Ghostty.
-- [MCP Automation Benchmarks](benchmarks/mcp.md) — Control and automation latency report.
+- [Benchmarks](benchmarks/comparative.md) — Automated `Makefile` benchmark suites and local `vtebench` / Instruments methodology.
+- [IPC Baseline](benchmarks/ipc-baseline.md) — Recorded session-tier throughput, latency, and fault-isolation baselines.
 - [Internal Specs & Backlog](https://github.com/dwlhm/term/tree/main/docs/internal) — Phase specifications, sprint notes, and engineering rulebooks for contributors.
 
 ---

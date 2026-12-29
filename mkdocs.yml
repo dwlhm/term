@@ -1,5 +1,5 @@
 site_name: Term
-site_description: Headless distributed session engine and GPU-accelerated terminal emulator, built in Odin and Rust.
+site_description: Open-source terminal emulator where modern terminal protocols stay intact inside persistent local and remote sessions.
 site_url: https://dwlhm.github.io/term/docs/
 repo_name: dwlhm/term
 repo_url: https://github.com/dwlhm/term
@@ -64,10 +64,10 @@ nav:
       - Lua Programs: guides/lua-programs.md
   - Reference:
       - termctl CLI: reference/cli.md
+      - term (window) CLI: reference/term.md
       - Grants & term.define: reference/grants.md
       - Wire Protocol: PROTOCOL.md
   - Architecture:
       - Overview & Security: architecture/overview.md
-      - Comparative Benchmarks: benchmarks/comparative.md
-      - MCP Benchmarks: benchmarks/mcp.md
+      - Benchmarks: benchmarks/comparative.md
       - IPC Baseline: benchmarks/ipc-baseline.md
