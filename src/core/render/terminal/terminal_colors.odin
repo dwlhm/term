@@ -207,12 +207,18 @@ _terminal_renderer_is_cell_selected :: #force_inline proc "contextless" (
 	selection_active: bool,
 	sel_r_start, sel_c_start, sel_r_end, sel_c_end: int,
 ) -> bool {
-	if !selection_active || logical_r < sel_r_start || logical_r > sel_r_end do return false
-	if sel_r_start == sel_r_end && sel_c_start >= 0 && sel_c_end >= 0 {
-		return c >= min(sel_c_start, sel_c_end) && c <= max(sel_c_start, sel_c_end)
+	if !selection_active do return false
+	sr, sc, er, ec := sel_r_start, sel_c_start, sel_r_end, sel_c_end
+	if sr > er || (sr == er && sc > ec) {
+		sr, er = er, sr
+		sc, ec = ec, sc
 	}
-	if logical_r == sel_r_start && sel_c_start >= 0 do return c >= sel_c_start
-	if logical_r == sel_r_end && sel_c_end >= 0 do return c <= sel_c_end
+	if logical_r < sr || logical_r > er do return false
+	if sr == er && sc >= 0 && ec >= 0 {
+		return c >= sc && c <= ec
+	}
+	if logical_r == sr && sc >= 0 do return c >= sc
+	if logical_r == er && ec >= 0 do return c <= ec
 	return true
 }
 

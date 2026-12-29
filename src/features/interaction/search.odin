@@ -61,7 +61,8 @@ _search_row_matches :: proc(
 }
 
 // search_find locates the next match at or after (forward) / at or before
-// (backward) the anchor, wrapping around the buffer once.
+// (backward) the anchor, wrapping around the buffer once without falsely
+// re-matching earlier columns on the starting row.
 search_find :: proc(
 	term: ^core_terminal.Terminal,
 	needle: string,
@@ -79,23 +80,78 @@ search_find :: proc(
 	if cols <= 0 || rows <= 0 do return {}
 
 	start := clamp(from_row, top, bottom) - top
-	for step in 0..<rows {
-		row_index := (start + step) % rows if forward else (start - step + rows * 2) % rows
-		row := row_index + top
-
-		first_col := 0
-		if step == 0 {
-			first_col = clamp(from_col, 0, max(0, cols - 1))
-		}
-		for offset in 0..<cols {
-			col := (first_col + offset) % cols if forward else (first_col - offset + cols * 2) % cols
-			if _search_row_matches(term, row, col, runes[:count], cols) {
-				return Search_Match{row = row, col_start = col, col_end = col + count - 1, found = true}
+	if forward {
+		for step in 0..=rows {
+			row_index := (start + step) % rows
+			row := row_index + top
+			c_lo := 0
+			c_hi := cols - 1
+			if step == 0 {
+				if from_col >= cols do continue
+				c_lo = max(0, from_col)
+			} else if step == rows {
+				if from_col <= 0 do continue
+				c_hi = min(from_col - 1, cols - 1)
 			}
-			if !forward && col == 0 do break
+			for col := c_lo; col <= c_hi; col += 1 {
+				if _search_row_matches(term, row, col, runes[:count], cols) {
+					return Search_Match{row = row, col_start = col, col_end = col + count - 1, found = true}
+				}
+			}
+		}
+	} else {
+		for step in 0..=rows {
+			row_index := (start - step + rows * 2) % rows
+			row := row_index + top
+			c_hi := cols - 1
+			c_lo := 0
+			if step == 0 {
+				if from_col < 0 do continue
+				c_hi = min(from_col, cols - 1)
+			} else if step == rows {
+				if from_col >= cols - 1 do continue
+				c_lo = max(0, from_col + 1)
+			}
+			for col := c_hi; col >= c_lo; col -= 1 {
+				if _search_row_matches(term, row, col, runes[:count], cols) {
+					return Search_Match{row = row, col_start = col, col_end = col + count - 1, found = true}
+				}
+			}
 		}
 	}
 	return {}
+}
+
+// search_count_matches counts all occurrences of needle across scrollback and
+// the visible grid and returns the 1-based index of active (0 if not matched).
+search_count_matches :: proc(
+	term: ^core_terminal.Terminal,
+	needle: string,
+	active: Search_Match,
+) -> (total: int, active_index: int) {
+	if term == nil || len(needle) == 0 do return 0, 0
+	runes, count := _search_decode_needle(needle)
+	if count == 0 do return 0, 0
+	cols := term.cols
+	top := -term.grid.history_count
+	bottom := term.rows - 1
+	if cols <= 0 || bottom < top do return 0, 0
+
+	for row := top; row <= bottom; row += 1 {
+		col := 0
+		for col < cols {
+			if _search_row_matches(term, row, col, runes[:count], cols) {
+				total += 1
+				if active.found && active.row == row && active.col_start == col {
+					active_index = total
+				}
+				col += max(1, count)
+			} else {
+				col += 1
+			}
+		}
+	}
+	return total, active_index
 }
 
 // search_match_to_cells converts a match into selection cells for highlighting.

@@ -320,6 +320,83 @@ test_interaction_tab_and_divider_scene_hits :: proc(t: ^testing.T) {
 	testing.expect_value(t, tabs.tabs_manager_tab_count(&tm), 2)
 }
 
+@test
+test_double_click_selects_full_path :: proc(t: ^testing.T) {
+	tm: tabs.Tabs_Manager
+	mux: multiplexer.Multiplexer
+	inter: feature.Interaction_State
+
+	tabs.tabs_manager_init(&tm)
+	multiplexer.multiplexer_init(&mux, test_provider())
+	feature.interaction_init(&inter)
+	defer {
+		tabs.tabs_manager_destroy(&tm)
+		multiplexer.multiplexer_destroy(&mux, true)
+	}
+
+	pane_id := multiplexer.multiplexer_create_terminal_pane(&mux, {shell = "/bin/sh", rows = 24, cols = 80})
+	tabs.tabs_manager_create_tab(&tm, "Shell", pane_id)
+	tabs.tabs_manager_update_layout(&tm, {0, 36, 800, 564})
+	multiplexer.multiplexer_sync_split_rects(&mux, tm.entries[0].split_tree)
+
+	p := multiplexer.multiplexer_get_pane(&mux, pane_id)
+	terminal.terminal_feed_string(&p.session.term, "open /tmp/x.log done\r\n")
+	phy_0 := terminal_grid.grid_physical_row(&p.session.term.grid, 0)
+
+	// M5: Double-clicking anywhere inside /tmp/x.log (including '/') selects the entire path.
+	for col in ([?]int{5, 6, 9, 11}) {
+		s, e := feature.word_find_bounds(&p.session.term.grid.rows[phy_0], col)
+		testing.expect_value(t, s, 5)
+		testing.expect_value(t, e, 14)
+	}
+}
+
+@test
+test_search_multi_match_forward_backward_wrap_and_count :: proc(t: ^testing.T) {
+	tm: tabs.Tabs_Manager
+	mux: multiplexer.Multiplexer
+	tabs.tabs_manager_init(&tm)
+	multiplexer.multiplexer_init(&mux, test_provider())
+	defer {
+		tabs.tabs_manager_destroy(&tm)
+		multiplexer.multiplexer_destroy(&mux, true)
+	}
+
+	pane_id := multiplexer.multiplexer_create_terminal_pane(&mux, {shell = "/bin/sh", rows = 10, cols = 40})
+	p := multiplexer.multiplexer_get_pane(&mux, pane_id)
+	term := &p.session.term
+	terminal.terminal_feed_string(term, "baris needle 1\r\nbaris needle 2\r\nbaris needle 3\r\nbaris needle 4\r\nbaris needle 5")
+
+	// B3: Initial backward search from bottom finds newest match (row 4 = needle 5).
+	m := feature.search_find(term, "needle", 9, 39, false)
+	testing.expect(t, m.found, "initial backward search must find newest match")
+	testing.expect_value(t, m.row, 4)
+	testing.expect_value(t, m.col_start, 6)
+
+	idx, total := feature.search_count_matches(term, "needle", m)
+	testing.expect_value(t, total, 5)
+	testing.expect_value(t, idx, 5)
+
+	// Backward steps through 4 -> 3 -> 2 -> 1 -> 0 -> wraps to 4 without false "No results".
+	want_back := [5]int{3, 2, 1, 0, 4}
+	cur := m
+	for want_row in want_back {
+		next := feature.search_find(term, "needle", cur.row, cur.col_start - 1, false)
+		testing.expect(t, next.found, "backward step must always find match")
+		testing.expect_value(t, next.row, want_row)
+		cur = next
+	}
+
+	// Forward wraps cleanly across rows (4 -> 0 -> 1 -> 2 -> 3 -> 4), never stuck on same row.
+	want_fwd := [5]int{0, 1, 2, 3, 4}
+	for want_row in want_fwd {
+		next := feature.search_find(term, "needle", cur.row, cur.col_start + 1, true)
+		testing.expect(t, next.found, "forward step must always find match")
+		testing.expect_value(t, next.row, want_row)
+		cur = next
+	}
+}
+
 
 
 

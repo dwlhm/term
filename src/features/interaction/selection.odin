@@ -142,7 +142,12 @@ Char_Class :: enum u8 {
 
 char_class :: proc(ch: rune) -> Char_Class {
 	if ch == 0 || ch == ' ' || ch == '\t' do return .Whitespace
-	if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch > 127 {
+	if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch > 127 {
+		return .Word
+	}
+	// Standard terminal word characters so double-click selects paths, flags, and URLs whole.
+	switch ch {
+	case '_', '-', '.', '/', '~', ':', '@', '%', '+', '=', '?', '&', '#':
 		return .Word
 	}
 	return .Punctuation
