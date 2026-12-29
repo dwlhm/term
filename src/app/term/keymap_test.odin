@@ -95,6 +95,12 @@ test_keymap_catalog_bidirectional_sync :: proc(t: ^testing.T) {
 		seen_actions[meta.id] = true
 		testing.expectf(t, keymap.command_registered(&km, action_to_command(meta.id)), "action %v not registered", meta.id)
 		if len(meta.title) == 0 do continue
+		if meta.id == .Theme_Use_System {
+			// Unbound by default on macOS because ⌥⌘M conflicts with macOS Minimize All.
+			_, has_binding := term_action_first_binding(&km, meta.id, path)
+			testing.expect(t, !has_binding, "Theme_Use_System must have no default Mac binding")
+			continue
+		}
 
 		seq, has_binding := term_action_first_binding(&km, meta.id, path)
 		testing.expectf(t, has_binding && seq.len > 0, "catalog action %v has no live Mac binding", meta.id)
@@ -400,6 +406,7 @@ test_keymap_every_action_resolves_on_all_platforms :: proc(t: ^testing.T) {
 			cmd := action_to_command(m.id)
 			testing.expectf(t, keymap.command_registered(&km, cmd), "platform %v missing command %v", plat, m.id)
 			if len(m.title) == 0 do continue
+			if plat == .Mac && m.id == .Theme_Use_System do continue // unbound on macOS (conflicts with ⌥⌘M Minimize All)
 
 			seqs: [8]keymap.Sequence
 			n := keymap.bindings_of(&km, cmd, normal_path, seqs[:])

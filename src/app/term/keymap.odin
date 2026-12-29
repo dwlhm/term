@@ -175,13 +175,17 @@ TERM_KEYS_MAC := []keymap.Binding_Spec{
 	{seq = "shift+primary+kp_enter",     command = keymap.Command(Action_Id.Pane_Toggle_Zoom),      scope = keymap.ROOT},
 	{seq = "shift+primary+return",       command = keymap.Command(Action_Id.Pane_Toggle_Zoom),      scope = keymap.ROOT},
 	{seq = "shift+primary+equals",       command = keymap.Command(Action_Id.Font_Zoom_In),          scope = keymap.ROOT},
+	{seq = "shift+primary+plus",         command = keymap.Command(Action_Id.Font_Zoom_In),          scope = keymap.ROOT},
 	{seq = "primary+equals",             command = keymap.Command(Action_Id.Font_Zoom_In),          scope = keymap.ROOT},
 	{seq = "primary+plus",               command = keymap.Command(Action_Id.Font_Zoom_In),          scope = keymap.ROOT},
+	{seq = "primary+kp_plus",            command = keymap.Command(Action_Id.Font_Zoom_In),          scope = keymap.ROOT},
 	{seq = "primary+minus",              command = keymap.Command(Action_Id.Font_Zoom_Out),         scope = keymap.ROOT},
+	{seq = "primary+kp_minus",           command = keymap.Command(Action_Id.Font_Zoom_Out),         scope = keymap.ROOT},
 	{seq = "primary+0",                  command = keymap.Command(Action_Id.Font_Zoom_Reset),       scope = keymap.ROOT},
+	{seq = "primary+kp_0",               command = keymap.Command(Action_Id.Font_Zoom_Reset),       scope = keymap.ROOT},
 	{seq = "ctrl+primary+f",             command = keymap.Command(Action_Id.Toggle_Fullscreen),     scope = keymap.ROOT},
 	{seq = "shift+primary+m",            command = keymap.Command(Action_Id.Theme_Toggle_Mode),     scope = keymap.ROOT},
-	{seq = "alt+primary+m",              command = keymap.Command(Action_Id.Theme_Use_System),      scope = keymap.ROOT},
+	// Theme_Use_System has no default macOS shortcut (⌥⌘M is macOS Minimize All); reachable via Command Center & Settings.
 	{seq = "shift+primary+r",            command = keymap.Command(Action_Id.App_Reload_Config),     scope = keymap.ROOT},
 	{seq = "primary+comma",              command = keymap.Command(Action_Id.Settings_Toggle),       scope = keymap.ROOT},
 	{seq = "primary+q",                  command = keymap.Command(Action_Id.App_Quit),              scope = keymap.ROOT},
@@ -572,7 +576,9 @@ key_event_from_sdl :: proc "contextless" (ev: sdl3.KeyboardEvent) -> keymap.Key_
 	if (ev.mod & sdl3.KMOD_CTRL)  != sdl3.KMOD_NONE do m += {.Ctrl}
 	if (ev.mod & sdl3.KMOD_ALT)   != sdl3.KMOD_NONE do m += {.Alt}
 	if (ev.mod & sdl3.KMOD_GUI)   != sdl3.KMOD_NONE do m += {.Super}
-	return {key = keymap.Key(ev.key), mods = m, down = ev.down, repeat = ev.repeat}
+	k := u32(ev.key)
+	if k >= 'A' && k <= 'Z' do k += 'a' - 'A'
+	return {key = keymap.Key(k), mods = m, down = ev.down, repeat = ev.repeat}
 }
 
 // term_focus_path builds the active scope path for keymap.resolve from the
