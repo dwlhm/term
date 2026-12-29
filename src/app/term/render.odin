@@ -507,8 +507,8 @@ app_gui_wait_ms :: proc(app: ^Term_App) -> i32 {
 
 // app_gui_frame brings the gui up to date; true when its layer must be drawn again.
 app_gui_frame :: proc(app: ^Term_App) -> (damaged: bool) {
-	// Fullscreen has no fixed top bar to leave room for.
-	app.overview.props.top_inset = 0 if app.layout.is_fullscreen else app.layout.metrics.top_bar_height / max(app.gui.density, 1)
+	// Auto-hiding fullscreen has no fixed top bar to leave room for.
+	app.overview.props.top_inset = 0 if layout_bar_auto_hides(&app.layout) else app.layout.metrics.top_bar_height / max(app.gui.density, 1)
 	app_peek_sync(app)
 	app_overview_sync(app)
 	damaged = gui_host_frame(&app.gui, time.since(app.start_time), drop_effect_has_waves(&app.drop_effect))

@@ -69,7 +69,7 @@ peek_geometry :: proc "contextless" (l: ^Layout_State, density: f32) -> (geo: Pe
 	if l == nil do return
 	inv := 1 / max(f32(1), density)
 	window_w, window_h := l.screen_w * inv, l.screen_h * inv
-	top := PEEK_MARGIN + (0 if l.is_fullscreen else l.metrics.top_bar_height * inv)
+	top := PEEK_MARGIN + (0 if layout_bar_auto_hides(l) else l.metrics.top_bar_height * inv)
 
 	w := max(min(math.floor(window_w * PEEK_WIDTH_SHARE), window_w - 2 * PEEK_MARGIN), 0)
 	h := max(min(math.floor(window_h * PEEK_HEIGHT_SHARE), window_h - top - PEEK_MARGIN), 0)

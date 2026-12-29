@@ -8,13 +8,17 @@
 // 4. Opacity alpha blending (opacity * sampled.a).
 
 struct Blit_Uniforms {
-    screen_size:   vec2<f32>,
-    dest_rect_xy:  vec2<f32>,
-    dest_rect_wh:  vec2<f32>,
-    clip_rect_xy:  vec2<f32>,
-    clip_rect_wh:  vec2<f32>,
-    opacity:       f32,
-    corner_radius: f32,
+    screen_size:     vec2<f32>,
+    dest_rect_xy:    vec2<f32>,
+    dest_rect_wh:    vec2<f32>,
+    clip_rect_xy:    vec2<f32>,
+    clip_rect_wh:    vec2<f32>,
+    opacity:         f32,
+    corner_radius:   f32,
+    premultiply_src: u32,
+    _pad0:           u32,
+    _pad1:           u32,
+    _pad2:           u32,
 };
 
 @group(0) @binding(0) var<uniform> uniforms: Blit_Uniforms;
@@ -76,8 +80,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         }
     }
 
-    // Sample layer texture and scale opacity
+    // Sample layer texture; premultiply straight-alpha app layers on read,
+    // then scale all 4 channels by opacity * SDF mask for Porter-Duff "over".
     var color = textureSampleLevel(layer_texture, layer_sampler, in.uv, 0.0);
-    color.a = color.a * (fill_alpha * uniforms.opacity);
-    return color;
+    if (uniforms.premultiply_src != 0u) {
+        color = vec4<f32>(color.rgb * color.a, color.a);
+    }
+    return color * (fill_alpha * uniforms.opacity);
 }

@@ -7,9 +7,10 @@ import tabs_feat "../../features/tabs"
 import mux_feat "../../features/multiplexer"
 import client_feat "../../features/session_client"
 
-// top_bar_reveal: the fullscreen slide-in of the top bar. Windowed, it is always shown.
+// top_bar_reveal: the fullscreen slide-in of the top bar. Windowed (and non-native
+// fullscreen with fused traffic lights), it is always shown.
 top_bar_reveal :: proc(layout: ^Layout_State) -> (offset_y, alpha: f32, interactive: bool) {
-	if !layout.is_fullscreen do return 0, 1, true
+	if !layout_bar_auto_hides(layout) do return 0, 1, true
 	s := layout.metrics.scale
 	offset_y = -(1.0 - layout.top_bar_anim_t) * (layout.metrics.top_bar_height + 6.0 * s)
 	return offset_y, layout.top_bar_anim_t, layout.top_bar_anim_t > 0.5
@@ -38,7 +39,7 @@ identity_pill_view_props :: proc(
 		offset_y          = offset_y / s,
 		alpha             = alpha,
 		interactive       = interactive,
-		is_fullscreen     = layout.is_fullscreen,
+		is_fullscreen     = layout_bar_auto_hides(layout),
 		traffic_clearance = layout.metrics.traffic_clearance / s,
 		window_margin     = layout.metrics.window_margin / s,
 		title             = tab_peer_display_title(tabs, mux, clients, active_idx),

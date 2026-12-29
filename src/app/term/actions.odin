@@ -763,6 +763,7 @@ app_execute_action :: proc(app: ^Term_App, act: Action_Id) {
 
 	case .Toggle_Fullscreen:
 		plat_win.platform_toggle_fullscreen(app.window.handle)
+		_ = app_handle_window_resize(app)
 
 	case .Theme_Toggle_Mode:
 		next: core_theme.Theme_Mode = .Light if core_theme.active_scheme == .Dark else .Dark

@@ -122,11 +122,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         discard;
     }
 
-    // Luminance-aware gamma contrast boost: light glyphs on dark backgrounds
-    // need slight thickening (0.82), while dark glyphs on light backgrounds stay
-    // crisp at neutral gamma (1.0).
+    // Stem-darkening gamma boost: FreeType grayscale rasterization looks thin
+    // on Retina displays without CoreText font smoothing; keep Dark mode at 0.82
+    // and darken dark glyphs on light backgrounds slightly more (0.78) for crisp weight.
     let luma = dot(input.color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
-    let gamma = mix(1.0, 0.82, smoothstep(0.35, 0.65, luma));
+    let gamma = mix(0.78, 0.82, smoothstep(0.35, 0.65, luma));
     let alpha = pow(clamp(raw_alpha, 0.0, 1.0), gamma);
 
     // Apply foreground color with glyph alpha

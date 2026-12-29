@@ -81,6 +81,7 @@ window_init :: proc(w: ^Window, title: string, width, height: i32) -> bool {
 // window_destroy destroys the window and shuts down SDL3.
 window_destroy :: proc(w: ^Window) {
 	if w == nil do return
+	platform_cleanup_fullscreen()
 	if w.handle != nil {
 		sdl3.DestroyWindow(w.handle)
 		w.handle = nil
@@ -146,6 +147,9 @@ when ODIN_OS != .Darwin {
 	platform_set_window_movable :: proc(sdl_window: ^sdl3.Window, movable: bool) {}
 	platform_disable_press_and_hold :: proc() {}
 	platform_setup_unified_titlebar :: proc(sdl_window: ^sdl3.Window) -> bool { return false }
+	platform_prepare_fullscreen :: proc(sdl_window: ^sdl3.Window) {}
+	platform_fullscreen_has_chrome :: proc(sdl_window: ^sdl3.Window) -> bool { return false }
+	platform_cleanup_fullscreen :: proc() {}
 	platform_setup_metal_layer :: proc(sdl_window: ^sdl3.Window, is_opaque: bool = false) -> bool { return false }
 	platform_setup_window_vibrancy :: proc(sdl_window: ^sdl3.Window, enabled: bool) -> bool { return false }
 	platform_set_window_appearance :: proc(sdl_window: ^sdl3.Window, appearance: Window_Appearance) {}

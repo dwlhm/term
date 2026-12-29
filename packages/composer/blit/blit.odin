@@ -20,15 +20,17 @@ import layer "../layer"
 
 COMPOSER_BLIT_WGSL :: #load("composer_blit.wgsl", string)
 
-// Blit_Uniforms: 48-byte aligned uniform record matching MSL/WGSL shader.
+// Blit_Uniforms: 64-byte aligned uniform record matching MSL/WGSL shader.
 Blit_Uniforms :: struct #align(16) {
-	screen_size:   [2]f32,
-	dest_rect:     [4]f32,
-	clip_rect:     [4]f32,
-	opacity:       f32,
-	corner_radius: f32,
+	screen_size:     [2]f32,
+	dest_rect:       [4]f32,
+	clip_rect:       [4]f32,
+	opacity:         f32,
+	corner_radius:   f32,
+	premultiply_src: u32,
+	_pad:            [3]u32,
 }
-#assert(size_of(Blit_Uniforms) == 48)
+#assert(size_of(Blit_Uniforms) == 64)
 
 Blit_Slot :: struct {
 	uniform_buffer: contract.Gpu_Buffer,
@@ -90,7 +92,10 @@ blit_pipeline_init :: proc(
 		return false
 	}
 
-	// Create render pipeline with procedural quad vertex generation
+	// Create render pipeline with procedural quad vertex generation.
+	// Offscreen layers (terminal, chrome, premultiplied app pixels) store
+	// premultiplied RGBA, so blitting must use Porter-Duff "over" (.Premultiplied)
+	// rather than .Alpha_Blend (which would multiply translucent RGB by alpha twice).
 	p.pipeline = contract.create_render_pipeline(
 		device,
 		p.shader_module,
@@ -99,7 +104,7 @@ blit_pipeline_init :: proc(
 		"fs_main",
 		nil, // Procedural vertex generation from vid (zero vertex buffer overhead)
 		format,
-		.Alpha_Blend,
+		.Premultiplied,
 		.Triangle_List,
 	)
 	if rawptr(p.pipeline) == nil {
@@ -247,11 +252,12 @@ blit_layer :: proc(
 	scissor.h = clamp(scissor.h, 0.0, screen_h)
 
 	uniforms := Blit_Uniforms{
-		screen_size   = {screen_w, screen_h},
-		dest_rect     = {layer_ptr.dest_rect.x, layer_ptr.dest_rect.y, layer_ptr.dest_rect.w, layer_ptr.dest_rect.h},
-		clip_rect     = {scissor.x, scissor.y, scissor.w, scissor.h},
-		opacity       = layer_ptr.opacity,
-		corner_radius = layer_ptr.corner_radius,
+		screen_size     = {screen_w, screen_h},
+		dest_rect       = {layer_ptr.dest_rect.x, layer_ptr.dest_rect.y, layer_ptr.dest_rect.w, layer_ptr.dest_rect.h},
+		clip_rect       = {scissor.x, scissor.y, scissor.w, scissor.h},
+		opacity         = layer_ptr.opacity,
+		corner_radius   = layer_ptr.corner_radius,
+		premultiply_src = 1 if layer_ptr.kind == .Pixel_Buffer else 0,
 	}
 
 	if !slot.has_uniforms || slot.last_uniforms != uniforms {

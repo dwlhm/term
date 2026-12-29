@@ -11,6 +11,7 @@ Layout_State :: struct {
 	screen_h:             f32,
 	mouse_y:              f32,
 	is_fullscreen:        bool,
+	fullscreen_has_chrome: bool, // true on macOS non-native fullscreen where native traffic lights stay fused in the top bar
 	top_bar_hovered:      bool,
 	pill_hover:           Gui_Pill_Part, // the identity pill part under the mouse
 	top_bar_force:        bool,
@@ -26,6 +27,7 @@ layout_init :: proc(l: ^Layout_State, scale: f32 = 1.0, pad_x: f32 = DEFAULT_PAN
 	l.screen_h = f32(DEFAULT_WINDOW_HEIGHT) * l.metrics.scale
 	l.mouse_y = 100.0 * l.metrics.scale
 	l.is_fullscreen = false
+	l.fullscreen_has_chrome = false
 	l.top_bar_hovered = false
 	l.pill_hover = .None
 	l.top_bar_force = false
@@ -51,6 +53,12 @@ layout_set_scale :: proc(l: ^Layout_State, scale: f32) {
 	if prev_ui_atlas != nil do l.metrics.ui_atlas = prev_ui_atlas
 }
 
+// layout_bar_auto_hides reports whether the top bar hides off-screen in fullscreen
+// (true on fullscreen modes without integrated window traffic lights).
+layout_bar_auto_hides :: proc "contextless" (l: ^Layout_State) -> bool {
+	return l != nil && l.is_fullscreen && !l.fullscreen_has_chrome
+}
+
 layout_update :: proc(l: ^Layout_State, dt: f32) {
 	if l == nil do return
 
@@ -58,7 +66,7 @@ layout_update :: proc(l: ^Layout_State, dt: f32) {
 		l.top_bar_reveal_timer = max(0.0, l.top_bar_reveal_timer - dt)
 	}
 
-	should_show := !l.is_fullscreen || (l.mouse_y <= l.metrics.auto_hide_trigger_y) || l.top_bar_force || l.top_bar_hovered || (l.top_bar_reveal_timer > 0.0)
+	should_show := !layout_bar_auto_hides(l) || (l.mouse_y <= l.metrics.auto_hide_trigger_y) || l.top_bar_force || l.top_bar_hovered || (l.top_bar_reveal_timer > 0.0)
 	target_t: f32 = 1.0 if should_show else 0.0
 
 	// Smooth animation interpolation
@@ -71,12 +79,13 @@ layout_update :: proc(l: ^Layout_State, dt: f32) {
 }
 
 // layout_compute_content_area returns the outer bounding rect for terminal panes
-// Invariant: In windowed mode, content area strictly lives below the top bar.
-// In fullscreen mode, content area fills the entire screen so terminal panes have full height.
+// Invariant: When the top bar is fixed (windowed or non-native fullscreen with
+// fused traffic lights), content area strictly lives below the top bar.
+// In auto-hiding fullscreen mode, content area fills the entire screen.
 layout_compute_content_area :: proc(l: ^Layout_State) -> [4]f32 {
 	if l == nil do return {0, 0, 0, 0}
 	m := l.metrics.window_margin
-	if l.is_fullscreen {
+	if layout_bar_auto_hides(l) {
 		return {
 			m,
 			m,

@@ -57,8 +57,13 @@ set_palette_colors :: proc(palette: [16][4]f32) {
 	PALETTE_PRECOMPUTED = precompute_palette(palette)
 }
 
+// init_palette_colors syncs PALETTE_PRECOMPUTED from the active terminal_theme
+// so initializing a new pane renderer (new tab / split) never resets a Light or
+// custom theme back to Dark Catppuccin Mocha.
 init_palette_colors :: proc() {
-	set_palette_colors(ui.ansi_palette_default())
+	palette: [16][4]f32
+	for c, i in ui.terminal_theme.palette do palette[i] = ui.rgb_f32(c)
+	set_palette_colors(palette)
 }
 
 // palette_color_256: palette entry idx as drawn: the one a program set with

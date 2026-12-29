@@ -26,6 +26,12 @@ Cli_Options :: struct {
 	window_pos_y:          i32,
 }
 
+CLI_OPTIONS_DEFAULT :: Cli_Options{
+	opacity_override      = -1.0,
+	pane_opacity_override = -1.0,
+	scroll_speed_override = -1.0,
+}
+
 _parse_pos :: proc(s: string) -> (x: i32, y: i32, ok: bool) {
 	comma := strings.index_byte(s, ',')
 	if comma < 0 do return 0, 0, false

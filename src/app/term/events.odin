@@ -30,7 +30,7 @@ FRAME_TICK_MS :: 8
 @(private = "file")
 _top_bar_hit :: proc(app: ^Term_App, mx, my: f32) -> (part: Gui_Pill_Part, in_bar: bool) {
 	if app == nil do return .None, false
-	in_bar = (!app.layout.is_fullscreen || app.layout.top_bar_anim_t > 0.5) && my >= 0 && my < app.layout.metrics.top_bar_height
+	in_bar = (!layout_bar_auto_hides(&app.layout) || app.layout.top_bar_anim_t > 0.5) && my >= 0 && my < app.layout.metrics.top_bar_height
 	if !in_bar do return .None, false
 	inv := 1.0 / max(f32(1.0), app.gui.density)
 	return gui_pill_part_at(&app.gui.pill, mx * inv, my * inv), true
@@ -47,17 +47,23 @@ _app_divider_hit :: proc(app: ^Term_App, mx, my: f32) -> (node: ^chrome_splits.S
 
 app_handle_window_resize :: proc(app: ^Term_App) -> bool {
 	curr_fs := plat_win.platform_is_fullscreen(app.window.handle)
-	fs_changed := app.layout.is_fullscreen != curr_fs
+	curr_fs_chrome := plat_win.platform_fullscreen_has_chrome(app.window.handle)
+	fs_changed := app.layout.is_fullscreen != curr_fs || app.layout.fullscreen_has_chrome != curr_fs_chrome
 	app.layout.is_fullscreen = curr_fs
+	app.layout.fullscreen_has_chrome = curr_fs_chrome
 
-	if fs_changed && !app.layout.is_fullscreen {
-		// SDL3 resets NSWindow styleMask & titlebar properties when exiting macOS fullscreen space.
-		// Re-apply unified titlebar (FullSizeContentView, TitleHidden, TitlebarAppearsTransparent)
-		// BEFORE querying pixel size and computing size_changed so setStyleMask:'s synchronous
-		// viewport update is captured in the same pass.
-		plat_win.platform_setup_unified_titlebar(app.window.handle)
-		blur_enabled := config_resolve_window_blur(&app.config)
-		plat_win.platform_setup_metal_layer(app.window.handle, !blur_enabled)
+	if fs_changed {
+		if app.layout.is_fullscreen && !app.layout.fullscreen_has_chrome {
+			// Native fullscreen without integrated chrome: hide the windowed unified NSToolbar.
+			plat_win.platform_prepare_fullscreen(app.window.handle)
+		} else if !app.layout.is_fullscreen {
+			// Ensure unified titlebar properties stay applied on windowed return.
+			plat_win.platform_setup_unified_titlebar(app.window.handle)
+		}
+		if !layout_bar_auto_hides(&app.layout) {
+			app.layout.top_bar_anim_t = 1.0
+		}
+		app_apply_backdrop(app)
 	}
 
 	plat_win.window_update_pixel_size(&app.window)
@@ -285,7 +291,7 @@ app_handle_mouse_wheel :: proc(app: ^Term_App, ev: sdl3.MouseWheelEvent) {
 	my := ev.mouse_y * ratio
 
 	// The top bar has nothing to scroll; a wheel over it must not scroll a pane either.
-	if (!app.layout.is_fullscreen || app.layout.top_bar_anim_t > 0.5) && my <= app.layout.metrics.top_bar_height {
+	if (!layout_bar_auto_hides(&app.layout) || app.layout.top_bar_anim_t > 0.5) && my <= app.layout.metrics.top_bar_height {
 		return
 	}
 
@@ -566,7 +572,7 @@ app_compute_wait_timeout_ms :: proc(app: ^Term_App, non_blocking: bool) -> i32 {
 	if retry := client_feat.client_set_retry_wait_ms(&app.clients); retry >= 0 && (timeout_ms < 0 || retry < timeout_ms) {
 		timeout_ms = max(1, retry)
 	}
-	if app.layout.is_fullscreen && app.layout.top_bar_reveal_timer > 0.0 {
+	if layout_bar_auto_hides(&app.layout) && app.layout.top_bar_reveal_timer > 0.0 {
 		reveal_ms := max(1, i32(app.layout.top_bar_reveal_timer * 1000.0) + 1)
 		if timeout_ms < 0 || reveal_ms < timeout_ms do timeout_ms = reveal_ms
 	}
@@ -603,7 +609,7 @@ app_gui_event :: proc(app: ^Term_App, ev: ^sdl3.Event, dirty: ^App_Event_Dirty) 
 	if ev.type == .MOUSE_MOTION {
 		app.mouse.pos = {ev.motion.x, ev.motion.y} * app.window.pixel_ratio
 		app.layout.mouse_y = app.mouse.pos.y
-		if app.layout.is_fullscreen do dirty.chrome = true // the top bar hides by mouse_y
+		if layout_bar_auto_hides(&app.layout) do dirty.chrome = true // the top bar hides by mouse_y
 	}
 	if app.gui.pointer_inside && !was_inside {
 		_ = app_handle_mouse_leave(app)
@@ -832,7 +838,7 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 			prev_mouse_y := app.layout.mouse_y
 			app.layout.mouse_y = my
 			app.mouse.pos = {mx, my}
-			if app.layout.is_fullscreen && ((prev_mouse_y <= app.layout.metrics.auto_hide_trigger_y) != (my <= app.layout.metrics.auto_hide_trigger_y)) {
+			if layout_bar_auto_hides(&app.layout) && ((prev_mouse_y <= app.layout.metrics.auto_hide_trigger_y) != (my <= app.layout.metrics.auto_hide_trigger_y)) {
 				dirty.chrome = true
 			}
 

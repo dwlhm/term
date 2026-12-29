@@ -463,3 +463,55 @@ test_theme_chrome_widgets_and_group_refresh :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, saw_light_pill && saw_light_text && saw_white_badge_text, "identity pill renders in Light palette")
 }
+
+@test
+test_backdrop_fullscreen_disables_blur_and_restores_windowed :: proc(t: ^testing.T) {
+	defer _theme_reset()
+	app := new(Term_App)
+	defer free(app)
+	config_init_default(&app.config)
+	app.config.blur = true
+	app.config.window.blur = true
+	app.config.theme.mode = "light"
+	layout_init(&app.layout)
+
+	// Windowed with blur: transparent clear color + blurred default pane opacity.
+	app.layout.is_fullscreen = false
+	app_apply_backdrop(app)
+	testing.expect_value(t, app.composer.pipe.clear_color[3], f64(0.0))
+	testing.expect_value(t, app.layout.metrics.pane_opacity, DEFAULT_PANE_OPACITY_BLUR)
+
+	// Fullscreen: solid Latte crust backdrop + opaque pane (no wallpaper bleed).
+	app.layout.is_fullscreen = true
+	app_apply_backdrop(app)
+	light_rgb := ui.chrome_palette_for(.Light).window_bg_rgb
+	testing.expect_value(t, app.composer.pipe.clear_color[3], f64(1.0))
+	testing.expect(t, abs(app.composer.pipe.clear_color[0] - f64(light_rgb[0]) / 255.0) < 1e-6, "fullscreen light clear R")
+	testing.expect_value(t, app.layout.metrics.pane_opacity, DEFAULT_PANE_OPACITY_SOLID)
+
+	// Exiting fullscreen restores blurred windowed backdrop.
+	app.layout.is_fullscreen = false
+	app_apply_backdrop(app)
+	testing.expect_value(t, app.composer.pipe.clear_color[3], f64(0.0))
+	testing.expect_value(t, app.layout.metrics.pane_opacity, DEFAULT_PANE_OPACITY_BLUR)
+
+	// Explicit config opacities are preserved when calling with default opts (no zero-struct clobber).
+	app.config.window.opacity = 0.70
+	app.config.pane.opacity = 0.85
+	app_apply_backdrop(app)
+	testing.expect(t, abs(app.composer.pipe.clear_color[3] - 0.70) < 1e-6, "explicit window.opacity preserved")
+	testing.expect(t, abs(app.layout.metrics.pane_opacity - 0.85) < 1e-6, "explicit pane.opacity preserved")
+}
+
+@test
+test_new_pane_init_palette_preserves_light_theme :: proc(t: ^testing.T) {
+	defer _theme_reset()
+	theme_apply(ui.TERMINAL_THEME_LIGHT, nil, .Light)
+	latte_green := render_terminal.palette_color_256(2)
+	// Simulates creating a second tab / pane renderer after switching to Light mode.
+	render_terminal.init_palette_colors()
+	after_green := render_terminal.palette_color_256(2)
+	testing.expect_value(t, after_green, latte_green)
+	// Confirm it is Latte Green (#40a02b, low R), not Mocha Green (#a6e3a1, high R).
+	testing.expect(t, after_green[0] < 0.35, "palette index 2 stays Latte Green, not Mocha Green")
+}

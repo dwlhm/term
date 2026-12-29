@@ -80,3 +80,26 @@ test_layout_set_scale_preserves_ui_atlas_metrics :: proc(t: ^testing.T) {
 	testing.expect_value(t, layout.metrics.ui_cell_h, f32(48.0))
 	testing.expect_value(t, layout.metrics.ui_atlas, &dummy_atlas)
 }
+
+@test
+test_non_native_fullscreen_keeps_fused_top_bar :: proc(t: ^testing.T) {
+	layout := _pill_layout()
+	tm: tabs_feat.Tabs_Manager
+	tabs_feat.tabs_manager_init(&tm)
+	defer tabs_feat.tabs_manager_destroy(&tm)
+	_, _ = tabs_feat.tabs_manager_create_tab(&tm, "zsh", 1)
+
+	layout.is_fullscreen = true
+	layout.fullscreen_has_chrome = true
+	layout.mouse_y = 400 // away from top edge
+	layout_update(&layout, 1.0)
+	testing.expect_value(t, layout.top_bar_anim_t, f32(1.0))
+
+	p, ok := identity_pill_view_props(&layout, &tm)
+	testing.expect(t, ok, "fused fullscreen top bar shows identity pill")
+	testing.expect(t, p.interactive && !p.is_fullscreen, "pill keeps traffic-light clearance when fused")
+	testing.expect_value(t, p.offset_y, f32(0))
+
+	area := layout_compute_content_area(&layout)
+	testing.expect_value(t, area[1], layout.metrics.top_bar_height)
+}

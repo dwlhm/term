@@ -1036,7 +1036,7 @@ _gui_host_build :: proc(h: ^Gui_Host_State) {
 	h.search_rect = {}
 	if !h.overview_shown && h.search != nil && h.search.active {
 		top_y := f32(0)
-		if h.layout != nil && !h.layout.is_fullscreen && h.density > 0 {
+		if h.layout != nil && !layout_bar_auto_hides(h.layout) && h.density > 0 {
 			top_y = h.layout.metrics.top_bar_height / h.density
 		}
 		corner, lift := _gui_host_search_place(h)

@@ -15,6 +15,57 @@ when ODIN_OS == .Darwin {
 		height: f64,
 	}
 
+	// AppKit/NSApplication.h presentation option flags.
+	// HideMenuBar prevents the system menu bar from sliding down over Term's
+	// interactive top bar (traffic lights, identity pill, popup chips); AppKit
+	// requires HideDock whenever HideMenuBar is set (otherwise setPresentationOptions:
+	// raises NSInvalidArgumentException). Both only apply while Term is active.
+	NS_APP_PRESENTATION_DEFAULT      :: uint(0)
+	NS_APP_PRESENTATION_HIDE_DOCK    :: uint(1 << 1)
+	NS_APP_PRESENTATION_HIDE_MENUBAR :: uint(1 << 3)
+
+	// AppKit/NSWindow.h collection behavior flags.
+	NS_WIN_COLL_FULLSCREEN_PRIMARY   :: uint(1 << 7)
+	NS_WIN_COLL_FULLSCREEN_AUXILIARY :: uint(1 << 8)
+	NS_WIN_COLL_FULLSCREEN_NONE      :: uint(1 << 9)
+
+	@(private = "file")
+	_non_native_fs: bool
+	@(private = "file")
+	_non_native_fs_saved_frame: NSRect
+	@(private = "file")
+	_orig_constrain_frame_imp: rawptr
+
+	// _darwin_constrain_frame_rect bypasses AppKit's default menu-bar clamping
+	// while in non-native fullscreen so the titled window fills the full
+	// NSScreen.frame and pairs with NSApplicationPresentationHideMenuBar
+	// cleanly (including on notched MacBooks).
+	@(private = "file")
+	_darwin_constrain_frame_rect :: proc "c" (self: id, sel: SEL, frame: NSRect, screen: id) -> NSRect {
+		if _non_native_fs do return frame
+		if _orig_constrain_frame_imp != nil {
+			Orig_Proc :: #type proc "c" (target: id, sel: SEL, frame: NSRect, screen: id) -> NSRect
+			return (Orig_Proc(_orig_constrain_frame_imp))(self, sel, frame, screen)
+		}
+		return frame
+	}
+
+	@(private = "file")
+	_install_constrain_frame_override :: proc(nswindow: id) {
+		if _orig_constrain_frame_imp != nil || nswindow == nil do return
+		cls_win := object_getClass(nswindow)
+		sel := sel_registerName("constrainFrameRect:toScreen:")
+		m := class_getInstanceMethod(cls_win, sel)
+		if m == nil do return
+		_orig_constrain_frame_imp = method_getImplementation(m)
+		types := method_getTypeEncoding(m)
+		if !class_addMethod(cls_win, sel, rawptr(_darwin_constrain_frame_rect), types) {
+			_orig_constrain_frame_imp = method_setImplementation(m, rawptr(_darwin_constrain_frame_rect))
+		}
+	}
+
+	Method :: distinct rawptr
+
 	kCFStringEncodingUTF8 :: 0x08000100
 	APPLE_PRESS_AND_HOLD_ENABLED_KEY :: "ApplePressAndHoldEnabled"
 
@@ -24,6 +75,10 @@ when ODIN_OS == .Darwin {
 		sel_registerName :: proc(name: cstring) -> SEL ---
 		object_getClass :: proc(obj: id) -> Class ---
 		class_getMethodImplementation :: proc(cls: Class, name: SEL) -> rawptr ---
+		class_getInstanceMethod :: proc(cls: Class, name: SEL) -> Method ---
+		method_getImplementation :: proc(m: Method) -> rawptr ---
+		method_setImplementation :: proc(m: Method, imp: rawptr) -> rawptr ---
+		method_getTypeEncoding :: proc(m: Method) -> cstring ---
 	}
 
 	@(default_calling_convention="c")
@@ -158,17 +213,143 @@ when ODIN_OS == .Darwin {
 		}
 	}
 
+	// AppKit/NSVisualEffectView.h constants (macOS 10.14+ SDK).
+	// Note: 2 is deprecated NSVisualEffectMaterialDark (forces dark glass even in Aqua);
+	// 21 is semantic NSVisualEffectMaterialUnderWindowBackground (follows NSAppearance).
+	NS_VISUAL_EFFECT_MATERIAL_UNDER_WINDOW_BACKGROUND :: 21
+	NS_VISUAL_EFFECT_BLENDING_MODE_BEHIND_WINDOW      :: 0
+	NS_VISUAL_EFFECT_STATE_ACTIVE                     :: 1
+
+	// platform_prepare_fullscreen hides the windowed unified NSToolbar before
+	// or upon entering macOS native fullscreen so AppKit does not render an
+	// opaque 52pt empty toolbar strip above the content view. Keeping the same
+	// NSToolbar attached (setVisible:NO instead of setToolbar:nil) avoids
+	// AppKit briefly rendering duplicate traffic lights when exiting fullscreen.
+	platform_prepare_fullscreen :: proc(sdl_window: ^sdl3.Window) {
+		if sdl_window == nil do return
+		props := sdl3.GetWindowProperties(sdl_window)
+		nswindow := id(sdl3.GetPointerProperty(props, sdl3.PROP_WINDOW_COCOA_WINDOW_POINTER, nil))
+		if nswindow == nil do return
+		cls_win := object_getClass(nswindow)
+
+		sel_tb := sel_registerName("toolbar")
+		if imp := class_getMethodImplementation(cls_win, sel_tb); imp != nil {
+			Get_Tb_Proc :: #type proc "c" (target: id, sel: SEL) -> id
+			if tb := (Get_Tb_Proc(imp))(nswindow, sel_tb); tb != nil {
+				sel_set_vis := sel_registerName("setVisible:")
+				if imp_vis := class_getMethodImplementation(object_getClass(tb), sel_set_vis); imp_vis != nil {
+					Set_Bool_Proc :: #type proc "c" (target: id, sel: SEL, flag: BOOL)
+					(Set_Bool_Proc(imp_vis))(tb, sel_set_vis, false)
+				}
+			}
+		}
+
+		sel_set_title_vis := sel_registerName("setTitleVisibility:")
+		if imp := class_getMethodImplementation(cls_win, sel_set_title_vis); imp != nil {
+			Set_Title_Vis_Proc :: #type proc "c" (target: id, sel: SEL, vis: int)
+			(Set_Title_Vis_Proc(imp))(nswindow, sel_set_title_vis, 1) // NSWindowTitleHidden
+		}
+
+		sel_set_transparent := sel_registerName("setTitlebarAppearsTransparent:")
+		if imp := class_getMethodImplementation(cls_win, sel_set_transparent); imp != nil {
+			Set_Transparent_Proc :: #type proc "c" (target: id, sel: SEL, flag: BOOL)
+			(Set_Transparent_Proc(imp))(nswindow, sel_set_transparent, true)
+		}
+	}
+
+	@(private = "file")
+	_darwin_set_presentation_options :: proc(opts: uint) {
+		app := _darwin_shared_app()
+		if app == nil do return
+		sel := sel_registerName("setPresentationOptions:")
+		if imp := class_getMethodImplementation(object_getClass(app), sel); imp != nil {
+			Set_Opts_Proc :: #type proc "c" (target: id, sel: SEL, options: uint)
+			(Set_Opts_Proc(imp))(app, sel, opts)
+		}
+	}
+
+	@(private = "file")
+	_darwin_window_screen_fullscreen_frame :: proc(nswindow: id) -> (frame: NSRect, ok: bool) {
+		if nswindow == nil do return {}, false
+		Get_Obj_Proc :: #type proc "c" (target: id, sel: SEL) -> id
+		screen: id = nil
+		sel_screen := sel_registerName("screen")
+		if imp := class_getMethodImplementation(object_getClass(nswindow), sel_screen); imp != nil {
+			screen = (Get_Obj_Proc(imp))(nswindow, sel_screen)
+		}
+		if screen == nil {
+			if cls_scr := objc_getClass("NSScreen"); cls_scr != nil {
+				sel_main := sel_registerName("mainScreen")
+				if imp := class_getMethodImplementation(object_getClass(id(cls_scr)), sel_main); imp != nil {
+					screen = (Get_Obj_Proc(imp))(id(cls_scr), sel_main)
+				}
+			}
+		}
+		if screen == nil do return {}, false
+
+		cls_scr := object_getClass(screen)
+		sel_frame := sel_registerName("frame")
+		imp_frame := class_getMethodImplementation(cls_scr, sel_frame)
+		if imp_frame == nil do return {}, false
+		Get_Rect_Proc :: #type proc "c" (target: id, sel: SEL) -> NSRect
+		sf := (Get_Rect_Proc(imp_frame))(screen, sel_frame)
+		return sf, sf.size[0] > 0 && sf.size[1] > 0
+	}
+
+	// platform_toggle_fullscreen uses macOS non-native fullscreen: hides Dock
+	// and menu bar while Term is active (so the system menu bar never slides
+	// down over Term's top bar) and fills the full screen frame with the
+	// existing unified window so native traffic lights stay fused inside Term's
+	// identity pill, transitions are instant, and AppKit never duplicates
+	// traffic lights.
 	platform_toggle_fullscreen :: proc(sdl_window: ^sdl3.Window) {
 		if sdl_window == nil do return
-		flags := sdl3.GetWindowFlags(sdl_window)
-		is_fs := .FULLSCREEN in flags
-		_ = sdl3.SetWindowFullscreen(sdl_window, !is_fs)
+		props := sdl3.GetWindowProperties(sdl_window)
+		nswindow := id(sdl3.GetPointerProperty(props, sdl3.PROP_WINDOW_COCOA_WINDOW_POINTER, nil))
+		if nswindow == nil do return
+		_install_constrain_frame_override(nswindow)
+		cls_win := object_getClass(nswindow)
+		sel_frame := sel_registerName("frame")
+		sel_set_frame := sel_registerName("setFrame:display:animate:")
+		imp_frame := class_getMethodImplementation(cls_win, sel_frame)
+		imp_set_frame := class_getMethodImplementation(cls_win, sel_set_frame)
+		if imp_frame == nil || imp_set_frame == nil do return
+		Get_Rect_Proc :: #type proc "c" (target: id, sel: SEL) -> NSRect
+		Set_Frame_Proc :: #type proc "c" (target: id, sel: SEL, rect: NSRect, display: BOOL, animate: BOOL)
+
+		if !_non_native_fs {
+			target, ok := _darwin_window_screen_fullscreen_frame(nswindow)
+			if !ok do return
+			_non_native_fs_saved_frame = (Get_Rect_Proc(imp_frame))(nswindow, sel_frame)
+			_non_native_fs = true
+			_darwin_set_presentation_options(NS_APP_PRESENTATION_HIDE_DOCK | NS_APP_PRESENTATION_HIDE_MENUBAR)
+			platform_set_window_movable(sdl_window, false)
+			(Set_Frame_Proc(imp_set_frame))(nswindow, sel_set_frame, target, true, false)
+		} else {
+			_non_native_fs = false
+			_darwin_set_presentation_options(NS_APP_PRESENTATION_DEFAULT)
+			platform_set_window_movable(sdl_window, true)
+			if _non_native_fs_saved_frame.size[0] > 0 && _non_native_fs_saved_frame.size[1] > 0 {
+				(Set_Frame_Proc(imp_set_frame))(nswindow, sel_set_frame, _non_native_fs_saved_frame, true, false)
+			}
+		}
 	}
 
 	platform_is_fullscreen :: proc(sdl_window: ^sdl3.Window) -> bool {
+		if _non_native_fs do return true
 		if sdl_window == nil do return false
 		flags := sdl3.GetWindowFlags(sdl_window)
 		return .FULLSCREEN in flags
+	}
+
+	platform_fullscreen_has_chrome :: proc(sdl_window: ^sdl3.Window) -> bool {
+		return _non_native_fs
+	}
+
+	platform_cleanup_fullscreen :: proc() {
+		if !_non_native_fs do return
+		_non_native_fs = false
+		_darwin_set_presentation_options(NS_APP_PRESENTATION_DEFAULT)
 	}
 
 	platform_get_system_font_size :: proc() -> (size: f32, ok: bool) {
@@ -424,10 +605,43 @@ when ODIN_OS == .Darwin {
 			(Set_Transparent_Proc(imp_set_transparent))(nswindow, sel_set_transparent, true)
 		}
 
+		// 3b. Opt out of macOS Native Space Fullscreen so the green traffic light
+		// zooms/tiles cleanly while Ctrl+Cmd+F owns non-native fullscreen with
+		// fused traffic lights.
+		sel_coll := sel_registerName("collectionBehavior")
+		sel_set_coll := sel_registerName("setCollectionBehavior:")
+		if imp_coll := class_getMethodImplementation(cls_win, sel_coll); imp_coll != nil {
+			if imp_set_coll := class_getMethodImplementation(cls_win, sel_set_coll); imp_set_coll != nil {
+				Get_Coll_Proc :: #type proc "c" (target: id, sel: SEL) -> uint
+				Set_Coll_Proc :: #type proc "c" (target: id, sel: SEL, val: uint)
+				cur_coll := (Get_Coll_Proc(imp_coll))(nswindow, sel_coll)
+				new_coll := (cur_coll & ~(NS_WIN_COLL_FULLSCREEN_PRIMARY | NS_WIN_COLL_FULLSCREEN_AUXILIARY)) | NS_WIN_COLL_FULLSCREEN_NONE
+				(Set_Coll_Proc(imp_set_coll))(nswindow, sel_set_coll, new_coll)
+			}
+		}
+
 		// 4. An empty unified toolbar puts the traffic lights 26 pt below the window's top,
-		// the middle of the app's 52 pt top bar (TOP_BAR_HEIGHT in src/app/term/theme.odin)
-		cls_toolbar := objc_getClass("NSToolbar")
-		if cls_toolbar != nil {
+		// the middle of the app's 52 pt top bar (TOP_BAR_HEIGHT in src/app/term/theme.odin).
+		// Reuse any existing toolbar (e.g. when returning from fullscreen) so AppKit
+		// never creates duplicate traffic lights during the titlebar transition.
+		existing_tb: id = nil
+		sel_tb := sel_registerName("toolbar")
+		if imp_tb := class_getMethodImplementation(cls_win, sel_tb); imp_tb != nil {
+			Get_Tb_Proc :: #type proc "c" (target: id, sel: SEL) -> id
+			existing_tb = (Get_Tb_Proc(imp_tb))(nswindow, sel_tb)
+		}
+		if existing_tb != nil {
+			sel_set_vis := sel_registerName("setVisible:")
+			if imp_vis := class_getMethodImplementation(object_getClass(existing_tb), sel_set_vis); imp_vis != nil {
+				Set_Bool_Proc :: #type proc "c" (target: id, sel: SEL, flag: BOOL)
+				(Set_Bool_Proc(imp_vis))(existing_tb, sel_set_vis, true)
+			}
+			sel_set_style := sel_registerName("setToolbarStyle:")
+			if imp_set_style := class_getMethodImplementation(cls_win, sel_set_style); imp_set_style != nil {
+				Set_Style_Proc :: #type proc "c" (target: id, sel: SEL, style: int)
+				(Set_Style_Proc(imp_set_style))(nswindow, sel_set_style, 3) // NSWindowToolbarStyleUnified
+			}
+		} else if cls_toolbar := objc_getClass("NSToolbar"); cls_toolbar != nil {
 			sel_alloc := sel_registerName("alloc")
 			sel_init := sel_registerName("initWithIdentifier:")
 			imp_alloc := class_getMethodImplementation(object_getClass(id(cls_toolbar)), sel_alloc)
@@ -584,10 +798,6 @@ when ODIN_OS == .Darwin {
 		vev_alloc := (Get_Obj_Proc(imp_alloc))(id(cls_vev), sel_alloc)
 		if vev_alloc == nil do return false
 
-		NSRect :: struct {
-			origin: [2]f64,
-			size:   [2]f64,
-		}
 		sel_bounds := sel_registerName("bounds")
 		imp_bounds := class_getMethodImplementation(cls_cv, sel_bounds)
 		bounds: NSRect
@@ -605,28 +815,26 @@ when ODIN_OS == .Darwin {
 
 		cls_vev_inst := object_getClass(vev)
 
-		// Material: 2 = UnderWindowBackground (native macOS vibrant blurred glass)
+		// Semantic UnderWindowBackground (21) follows NSAppearance (Light Aqua / DarkAqua).
 		sel_setMaterial := sel_registerName("setMaterial:")
 		imp_setMaterial := class_getMethodImplementation(cls_vev_inst, sel_setMaterial)
 		if imp_setMaterial != nil {
 			Set_Int_Proc :: #type proc "c" (target: id, sel: SEL, val: int)
-			(Set_Int_Proc(imp_setMaterial))(vev, sel_setMaterial, 2)
+			(Set_Int_Proc(imp_setMaterial))(vev, sel_setMaterial, NS_VISUAL_EFFECT_MATERIAL_UNDER_WINDOW_BACKGROUND)
 		}
 
-		// BlendingMode: 0 = BehindWindow
 		sel_setBlendingMode := sel_registerName("setBlendingMode:")
 		imp_setBlendingMode := class_getMethodImplementation(cls_vev_inst, sel_setBlendingMode)
 		if imp_setBlendingMode != nil {
 			Set_Int_Proc :: #type proc "c" (target: id, sel: SEL, val: int)
-			(Set_Int_Proc(imp_setBlendingMode))(vev, sel_setBlendingMode, 0)
+			(Set_Int_Proc(imp_setBlendingMode))(vev, sel_setBlendingMode, NS_VISUAL_EFFECT_BLENDING_MODE_BEHIND_WINDOW)
 		}
 
-		// State: 1 = Active
 		sel_setState := sel_registerName("setState:")
 		imp_setState := class_getMethodImplementation(cls_vev_inst, sel_setState)
 		if imp_setState != nil {
 			Set_Int_Proc :: #type proc "c" (target: id, sel: SEL, val: int)
-			(Set_Int_Proc(imp_setState))(vev, sel_setState, 1)
+			(Set_Int_Proc(imp_setState))(vev, sel_setState, NS_VISUAL_EFFECT_STATE_ACTIVE)
 		}
 
 		// AutoresizingMask: NSViewWidthSizable (2) | NSViewHeightSizable (16) = 18
