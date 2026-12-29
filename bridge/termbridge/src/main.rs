@@ -27,6 +27,12 @@ const VERSION: &str = match option_env!("TERM_VERSION") {
     None => "0.0.0-dev",
 };
 
+/// Build-time channel suffix ("" for release/default, "-dev" when built with DEV=1).
+pub(crate) const BIN_SUFFIX: &str = match option_env!("TERM_BIN_SUFFIX") {
+    Some(s) => s,
+    None => "",
+};
+
 const USAGE: &str = "usage: term-bridge <id|peer|osc> … (internal helper; use termctl peer)";
 const PEER_USAGE: &str = "usage: term-bridge peer add <name> <x25519:key> [--replace] | peer ls [--json] | peer rm <name>";
 const OSC_USAGE: &str = "usage: term-bridge osc --role <dialer|acceptor> [--peer <name>]";
@@ -288,22 +294,24 @@ fn peer_rm(s: &Store, args: &[String], out: &mut dyn Write, err: &mut dyn Write)
 /// Contents/MacOS/ (from Contents/Helpers/term-bridge), in Contents/Helpers/,
 /// or in libexec/term/ / libexec/, else fallback to PATH.
 fn termd_path() -> PathBuf {
+    let termd_name = format!("termd{BIN_SUFFIX}");
+    let app_name = format!("term{BIN_SUFFIX}");
     if let Ok(exe) = std::env::current_exe() {
         let real = std::fs::canonicalize(&exe).unwrap_or(exe);
         if let Some(dir) = real.parent() {
             let candidates = [
-                dir.join("termd"),
-                dir.join("../MacOS/termd"),
-                dir.join("../Helpers/termd"),
-                dir.join("../libexec/term/termd"),
-                dir.join("../libexec/termd"),
+                dir.join(&termd_name),
+                dir.join("../MacOS").join(&termd_name),
+                dir.join("../Helpers").join(&termd_name),
+                dir.join("../libexec").join(&app_name).join(&termd_name),
+                dir.join("../libexec").join(&termd_name),
             ];
             if let Some(found) = candidates.into_iter().find(|p| p.is_file()) {
                 return found;
             }
         }
     }
-    PathBuf::from("termd")
+    PathBuf::from(termd_name)
 }
 
 /// The end of a link as an exit code, said on err when it is no orderly one.

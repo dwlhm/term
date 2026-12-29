@@ -11,6 +11,7 @@ import "core:strings"
 import "vendor:sdl3"
 import ui "../../core/theme"
 import plat_font "../../platform/font"
+import rt "../../features/session_runtime"
 
 DEFAULT_WINDOW_WIDTH:  i32 : 1280
 DEFAULT_WINDOW_HEIGHT: i32 : 800
@@ -409,15 +410,15 @@ config_resolve_path :: proc() -> (string, bool) {
 	if p, ok := _check_config_dir("."); ok do return p, true
 
 	if xdg := os.get_env("XDG_CONFIG_HOME", context.temp_allocator); len(xdg) > 0 {
-		dir := strings.concatenate({xdg, "/term"}, context.temp_allocator)
+		dir := strings.concatenate({xdg, "/", rt.APP_NAME}, context.temp_allocator)
 		if p, ok := _check_config_dir(dir); ok do return p, true
 	}
 
 	if home := os.get_env("HOME", context.temp_allocator); len(home) > 0 {
-		dir1 := strings.concatenate({home, "/.config/term"}, context.temp_allocator)
+		dir1 := strings.concatenate({home, "/.config/", rt.APP_NAME}, context.temp_allocator)
 		if p, ok := _check_config_dir(dir1); ok do return p, true
 
-		dir2 := strings.concatenate({home, "/.term"}, context.temp_allocator)
+		dir2 := strings.concatenate({home, "/.", rt.APP_NAME}, context.temp_allocator)
 		if p, ok := _check_config_dir(dir2); ok do return p, true
 	}
 

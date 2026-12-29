@@ -55,7 +55,7 @@ app_resolve_launch_plan :: proc(realpath_exe: string, os_name: string) -> (plan:
 	return Launch_Plan{
 		kind   = .Spawn_Exe,
 		prog   = realpath_exe,
-		argv0  = "term",
+		argv0  = rt.APP_NAME,
 		bundle = "",
 	}, true
 }
@@ -78,7 +78,7 @@ _child_exec_plan :: proc(plan: Launch_Plan, p_c, b_c: cstring) -> ! {
 		argv := [?]cstring{"open", "-a", b_c, nil}
 		posix.execvp("open", raw_data(argv[:]))
 	case .Spawn_Exe:
-		argv := [?]cstring{"term", nil}
+		argv := [?]cstring{rt.APP_NAME, nil}
 		posix.execv(p_c, raw_data(argv[:]))
 	}
 	posix._exit(127)

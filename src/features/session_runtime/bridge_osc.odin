@@ -18,7 +18,6 @@ import ipc "../../../packages/ipc"
 
 OSC_BRIDGE_CODE   :: 8402
 BRIDGE_OSC_MAX    :: 4096
-BRIDGE_HELPER     :: "term-bridge"
 BRIDGE_KEY_PREFIX :: "x25519:"
 BRIDGE_KEY_LEN    :: len(BRIDGE_KEY_PREFIX) + 43 // unpadded base64 of 32 bytes
 BRIDGE_STOP_MS    :: 500
@@ -76,12 +75,12 @@ _bridge_peers_dir :: proc(buf: []u8) -> (dir: string, ok: bool) {
 	env_buf: [512]u8
 	if xdg := os.get_env(env_buf[:], "XDG_CONFIG_HOME"); len(xdg) > 0 {
 		trimmed := strings.trim_right(xdg, "/")
-		s := fmt.bprintf(buf, "%s/term/bridge/peers", trimmed)
+		s := fmt.bprintf(buf, "%s/%s/bridge/peers", trimmed, APP_NAME)
 		return s, len(s) > 0 && len(s) < len(buf)
 	}
 	if home := os.get_env(env_buf[:], "HOME"); len(home) > 0 {
 		trimmed := strings.trim_right(home, "/")
-		s := fmt.bprintf(buf, "%s/.config/term/bridge/peers", trimmed)
+		s := fmt.bprintf(buf, "%s/.config/%s/bridge/peers", trimmed, APP_NAME)
 		return s, len(s) > 0 && len(s) < len(buf)
 	}
 	return "", false

@@ -9,15 +9,20 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 APP_BUNDLE="${1:-$REPO_ROOT/bin/Term.app}"
+BIN_SUFFIX="${2:-}"
 
 if [ ! -d "$APP_BUNDLE" ]; then
     echo "Error: App bundle '$APP_BUNDLE' does not exist."
     exit 1
 fi
 
-EXEC="$APP_BUNDLE/Contents/MacOS/term"
+EXEC="$APP_BUNDLE/Contents/MacOS/term${BIN_SUFFIX}"
 # The headless binaries (docs/internal/SPEC.md §1, Headless-First) link no library outside the OS.
-HEADLESS=("$APP_BUNDLE/Contents/MacOS/termd" "$APP_BUNDLE/Contents/MacOS/termctl" "$APP_BUNDLE/Contents/Helpers/term-bridge")
+HEADLESS=(
+    "$APP_BUNDLE/Contents/MacOS/termd${BIN_SUFFIX}"
+    "$APP_BUNDLE/Contents/MacOS/termctl${BIN_SUFFIX}"
+    "$APP_BUNDLE/Contents/Helpers/term-bridge${BIN_SUFFIX}"
+)
 for bin in "$EXEC" "${HEADLESS[@]}"; do
     if [ ! -f "$bin" ]; then
         echo "Error: Executable not found at $bin"
@@ -114,12 +119,12 @@ relocate_deps "$EXEC"
 # signed on its own, and hard links to it, so each tier runs under a name of its
 # own. Not hard links to MacOS/termd: that file is signed as itself.
 HELPERS_DIR="$APP_BUNDLE/Contents/Helpers"
-HELPERS=(term-core term-holder term-history)
+HELPERS=("term-core${BIN_SUFFIX}" "term-holder${BIN_SUFFIX}" "term-history${BIN_SUFFIX}")
 mkdir -p "$HELPERS_DIR"
 for name in "${HELPERS[@]}"; do
     rm -f "$HELPERS_DIR/$name"
 done
-cp "$APP_BUNDLE/Contents/MacOS/termd" "$HELPERS_DIR/${HELPERS[0]}"
+cp "$APP_BUNDLE/Contents/MacOS/termd${BIN_SUFFIX}" "$HELPERS_DIR/${HELPERS[0]}"
 
 echo "==> Performing inside-out ad-hoc codesigning..."
 for name in "${BUNDLED[@]}"; do

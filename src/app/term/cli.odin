@@ -24,6 +24,7 @@ Cli_Options :: struct {
 	window_pos_set:        bool,
 	window_pos_x:          i32,
 	window_pos_y:          i32,
+	standalone:            bool,   // --standalone: private session owned by this window; quit kills its tiers
 }
 
 CLI_OPTIONS_DEFAULT :: Cli_Options{
@@ -54,6 +55,7 @@ _print_help :: proc() {
 	fmt.println("  --pane-opacity <0.0-1.0> Terminal pane opacity (0.0 = fully transparent, 1.0 = solid)")
 	fmt.println("  --telemetry <file>   Stream per-frame metrics as NDJSON (summary on exit)")
 	fmt.println("  --grid-dump <dir>    Write visible grid snapshots on SIGUSR1 and exit")
+	fmt.println("  --standalone         Run in a private owned session (closing window stops its daemons)")
 	fmt.println("  -v, --version        Print version information")
 	fmt.println("  -h, --help           Show help")
 }
@@ -100,6 +102,8 @@ _parse_opt :: proc(opts: ^Cli_Options, args: []string, i: ^int) {
 		i^ += 1; opts.telemetry_path = args[i^]
 	case arg == "--grid-dump" && has_value:
 		i^ += 1; opts.grid_dump_dir = args[i^]
+	case arg == "--standalone":
+		opts.standalone = true
 	}
 }
 

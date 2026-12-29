@@ -16,20 +16,35 @@ TERM_VERSION := 0.0.0-dev
 endif
 endif
 
+# DEV=1 builds isolated dev binaries (term-dev, term-core-dev, ..., Term-Dev.app)
+# with separate Activity Monitor names, default session dir ($TMPDIR/term-dev-<uid>),
+# and config dir (~/.config/term-dev). Default (unset) keeps release naming unchanged.
+ifeq ($(DEV),1)
+BIN_SUFFIX  := -dev
+APP_BUNDLE  := Term-Dev.app
+PLIST_FLAGS := --dev
+DEV_DEFINE  := -define:TERM_BIN_SUFFIX=-dev
+else
+BIN_SUFFIX  :=
+APP_BUNDLE  := Term.app
+PLIST_FLAGS :=
+DEV_DEFINE  :=
+endif
+
 ifeq ($(UNAME_S),Darwin)
 # Odin (with wgpu-native), SDL3, freetype and harfbuzz come from flake.nix's dev shell: Odin via
 # ODIN_ROOT, the libraries via LIBRARY_PATH, which also reaches targets without LINK_FLAGS.
 ifndef TERM_DEVSHELL
-ifneq ($(filter-out clean help,$(or $(MAKECMDGOALS),default)),)
+ifneq ($(filter-out clean help stop-dev,$(or $(MAKECMDGOALS),default)),)
 $(error Run make inside the Nix dev shell from flake.nix: `direnv allow` once, or `nix develop -c make ...`)
 endif
 endif
 MIN_OS_VERSION ?= 14.0
 LINK_FLAGS ?= -framework Metal -framework MetalKit -framework QuartzCore -framework Cocoa -framework IOKit
-HEADLESS_FLAGS ?= -define:GIT_COMMIT=$(GIT_COMMIT)$(GIT_DIRTY) -define:TERM_VERSION=$(TERM_VERSION) -minimum-os-version:$(MIN_OS_VERSION) -strict-style
+HEADLESS_FLAGS ?= -define:GIT_COMMIT=$(GIT_COMMIT)$(GIT_DIRTY) -define:TERM_VERSION=$(TERM_VERSION) $(DEV_DEFINE) -minimum-os-version:$(MIN_OS_VERSION) -strict-style
 else
 LINK_FLAGS ?= -L/usr/local/lib -L/usr/lib -lSDL3 -lfreetype -lharfbuzz
-HEADLESS_FLAGS ?= -define:GIT_COMMIT=$(GIT_COMMIT)$(GIT_DIRTY) -define:TERM_VERSION=$(TERM_VERSION) -strict-style
+HEADLESS_FLAGS ?= -define:GIT_COMMIT=$(GIT_COMMIT)$(GIT_DIRTY) -define:TERM_VERSION=$(TERM_VERSION) $(DEV_DEFINE) -strict-style
 endif
 # HEADLESS_FLAGS build termd and termctl (docs/SPEC.md §1.3: no GUI library);
 # COMMON_FLAGS add the GUI's libraries.
@@ -50,7 +65,7 @@ ifeq ($(UNAME_S),Darwin)
 LUA_CFLAGS += -mmacosx-version-min=$(MIN_OS_VERSION)
 endif
 
-.PHONY: all headless termd termctl term-bridge termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-splits test-gui test-gui-examples run-text-field-demo test-keymap test-keymap-mutants test-keymap-examples test-composer test-render-damage test-render-snapshot test-gpu check esctest clean help bench bench-quick bench-gui bench-chrome bench-keymap bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge formal-session laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-kill-exited check-termctl-laws check-bridge-stream check-termbridge-link check-termbridge-docker check-term-window check-termd-owner-only linux-check e2e-keymap-linux test-text-core-linux test-decimal
+.PHONY: all headless termd termctl term-bridge termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug dev bundle-dev run-dev stop-dev harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-splits test-gui test-gui-examples run-text-field-demo test-keymap test-keymap-mutants test-keymap-examples test-composer test-render-damage test-render-snapshot test-gpu check esctest clean help bench bench-quick bench-gui bench-chrome bench-keymap bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge formal-session laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-kill-exited check-termctl-laws check-bridge-stream check-termbridge-link check-termbridge-docker check-term-window check-termd-owner-only linux-check e2e-keymap-linux test-text-core-linux test-decimal
 
 all: term harness-features harness-render-terminal harness-composer
 
@@ -63,7 +78,7 @@ HEADLESS_MODE_FLAGS ?= $(filter-out -no-bounds-check,$(BUILD_MODE_FLAGS))
 
 # Tier helpers: hard links to termd, so each tier runs under a name of its own
 # (ps, Activity Monitor); see src/features/session_runtime/spawn.odin.
-TIER_HELPERS := term-core term-holder term-history
+TIER_HELPERS := term-core$(BIN_SUFFIX) term-holder$(BIN_SUFFIX) term-history$(BIN_SUFFIX)
 
 # Four binaries (docs/SPEC.md): termd, termctl and term-bridge are headless, term is the GUI.
 headless: termd termctl term-bridge
@@ -72,14 +87,14 @@ headless: termd termctl term-bridge
 # through one would overwrite term.
 termd: $(LUA_LIB)
 	@mkdir -p $(OUT_DIR)
-	@if [ -L $(OUT_DIR)/termd ]; then rm $(OUT_DIR)/termd; fi
-	$(ODIN) build src/cmd/termd -out:$(OUT_DIR)/termd $(HEADLESS_MODE_FLAGS) $(HEADLESS_FLAGS)
-	@for h in $(TIER_HELPERS); do ln -f $(OUT_DIR)/termd $(OUT_DIR)/$$h; done
+	@if [ -L $(OUT_DIR)/termd$(BIN_SUFFIX) ]; then rm $(OUT_DIR)/termd$(BIN_SUFFIX); fi
+	$(ODIN) build src/cmd/termd -out:$(OUT_DIR)/termd$(BIN_SUFFIX) $(HEADLESS_MODE_FLAGS) $(HEADLESS_FLAGS)
+	@for h in $(TIER_HELPERS); do ln -f $(OUT_DIR)/termd$(BIN_SUFFIX) $(OUT_DIR)/$$h; done
 
 termctl: $(LUA_LIB)
 	@mkdir -p $(OUT_DIR)
-	@if [ -L $(OUT_DIR)/termctl ]; then rm $(OUT_DIR)/termctl; fi
-	$(ODIN) build src/cmd/termctl -out:$(OUT_DIR)/termctl $(HEADLESS_MODE_FLAGS) $(HEADLESS_FLAGS)
+	@if [ -L $(OUT_DIR)/termctl$(BIN_SUFFIX) ]; then rm $(OUT_DIR)/termctl$(BIN_SUFFIX); fi
+	$(ODIN) build src/cmd/termctl -out:$(OUT_DIR)/termctl$(BIN_SUFFIX) $(HEADLESS_MODE_FLAGS) $(HEADLESS_FLAGS)
 
 # term-bridge is Rust (bridge/, a Cargo workspace); cargo builds under build/cargo
 # (.cargo/config.toml). TERM_VERSION gives it the version every Term binary prints.
@@ -87,19 +102,36 @@ CARGO ?= cargo
 CARGO_TARGET_DIR := build/cargo
 term-bridge:
 	@mkdir -p $(OUT_DIR)
-	TERM_VERSION=$(TERM_VERSION) MACOSX_DEPLOYMENT_TARGET=$(MIN_OS_VERSION) $(CARGO) build --locked --release -p termbridge --bin term-bridge
-	cp $(CARGO_TARGET_DIR)/release/term-bridge $(OUT_DIR)/term-bridge
+	TERM_VERSION=$(TERM_VERSION) TERM_BIN_SUFFIX=$(BIN_SUFFIX) MACOSX_DEPLOYMENT_TARGET=$(MIN_OS_VERSION) $(CARGO) build --locked --release -p termbridge --bin term-bridge
+	cp $(CARGO_TARGET_DIR)/release/term-bridge $(OUT_DIR)/term-bridge$(BIN_SUFFIX)
 	@rm -f $(OUT_DIR)/termbridge
 
 termbridge: term-bridge
 
 term: headless
-	$(ODIN) build src/app/term -out:$(OUT_DIR)/term $(BUILD_MODE_FLAGS) $(COMMON_FLAGS)
+	$(ODIN) build src/app/term -out:$(OUT_DIR)/term$(BIN_SUFFIX) $(BUILD_MODE_FLAGS) $(COMMON_FLAGS)
 
 release: term
 
 term-debug:
 	$(MAKE) term BUILD_MODE_FLAGS="$(DEBUG_FLAGS)"
+
+dev:
+	$(MAKE) DEV=1 term-debug
+
+bundle-dev:
+	$(MAKE) DEV=1 BUILD_MODE_FLAGS="$(DEBUG_FLAGS)" bundle
+
+run-dev:
+	$(MAKE) DEV=1 term-debug
+	./$(OUT_DIR)/term-dev --standalone
+
+stop-dev:
+	@if [ -x "$(OUT_DIR)/termctl-dev" ]; then \
+		"$(OUT_DIR)/termctl-dev" daemon stop --all || true; \
+	else \
+		echo "No $(OUT_DIR)/termctl-dev built; nothing to stop."; \
+	fi
 
 lua: $(LUA_LIB)
 
@@ -111,50 +143,54 @@ build/lua/%.o: $(LUA_DIR)/%.c
 	$(CC) $(LUA_CFLAGS) -c $< -o $@
 
 run: term
-	./$(OUT_DIR)/term
+	./$(OUT_DIR)/term$(BIN_SUFFIX)
 
 ifeq ($(UNAME_S),Darwin)
 bundle: term
-	@mkdir -p $(OUT_DIR)/Term.app/Contents/MacOS
-	@mkdir -p $(OUT_DIR)/Term.app/Contents/Helpers
-	@mkdir -p $(OUT_DIR)/Term.app/Contents/Resources
+	@mkdir -p $(OUT_DIR)/$(APP_BUNDLE)/Contents/MacOS
+	@mkdir -p $(OUT_DIR)/$(APP_BUNDLE)/Contents/Helpers
+	@mkdir -p $(OUT_DIR)/$(APP_BUNDLE)/Contents/Resources
 	@# Bundles from before the termd/termctl split hold them as symlinks to term; cp would write through them.
-	@rm -f $(OUT_DIR)/Term.app/Contents/MacOS/term $(OUT_DIR)/Term.app/Contents/MacOS/termd $(OUT_DIR)/Term.app/Contents/MacOS/termctl
-	cp $(OUT_DIR)/term $(OUT_DIR)/termd $(OUT_DIR)/termctl $(OUT_DIR)/Term.app/Contents/MacOS/
-	cp $(OUT_DIR)/term-bridge $(OUT_DIR)/Term.app/Contents/Helpers/term-bridge
-	@rm -f $(OUT_DIR)/Term.app/Contents/MacOS/termbridge $(OUT_DIR)/Term.app/Contents/MacOS/term-bridge
-	python3 -I scripts/resolve_version.py --print --plist $(OUT_DIR)/Term.app/Contents/Info.plist
-	cp assets/term.icns $(OUT_DIR)/Term.app/Contents/Resources/
-	rm -rf $(OUT_DIR)/Term.app/Contents/Resources/fonts
-	cp -R assets/fonts $(OUT_DIR)/Term.app/Contents/Resources/
-	cp THIRD_PARTY_NOTICES.md $(OUT_DIR)/Term.app/Contents/Resources/
+	@rm -f $(OUT_DIR)/$(APP_BUNDLE)/Contents/MacOS/term$(BIN_SUFFIX) $(OUT_DIR)/$(APP_BUNDLE)/Contents/MacOS/termd$(BIN_SUFFIX) $(OUT_DIR)/$(APP_BUNDLE)/Contents/MacOS/termctl$(BIN_SUFFIX)
+	cp $(OUT_DIR)/term$(BIN_SUFFIX) $(OUT_DIR)/termd$(BIN_SUFFIX) $(OUT_DIR)/termctl$(BIN_SUFFIX) $(OUT_DIR)/$(APP_BUNDLE)/Contents/MacOS/
+	cp $(OUT_DIR)/term-bridge$(BIN_SUFFIX) $(OUT_DIR)/$(APP_BUNDLE)/Contents/Helpers/term-bridge$(BIN_SUFFIX)
+	@rm -f $(OUT_DIR)/$(APP_BUNDLE)/Contents/MacOS/termbridge $(OUT_DIR)/$(APP_BUNDLE)/Contents/MacOS/term-bridge$(BIN_SUFFIX)
+	python3 -I scripts/resolve_version.py --print $(PLIST_FLAGS) --plist $(OUT_DIR)/$(APP_BUNDLE)/Contents/Info.plist
+	cp assets/term.icns $(OUT_DIR)/$(APP_BUNDLE)/Contents/Resources/
+	rm -rf $(OUT_DIR)/$(APP_BUNDLE)/Contents/Resources/fonts
+	cp -R assets/fonts $(OUT_DIR)/$(APP_BUNDLE)/Contents/Resources/
+	cp THIRD_PARTY_NOTICES.md $(OUT_DIR)/$(APP_BUNDLE)/Contents/Resources/
 	@chmod +x scripts/bundle_frameworks.sh
-	scripts/bundle_frameworks.sh $(OUT_DIR)/Term.app
+	scripts/bundle_frameworks.sh $(OUT_DIR)/$(APP_BUNDLE) $(BIN_SUFFIX)
 
 install: bundle
-	@echo "Installing Term.app to /Applications..."
-	@rm -rf /Applications/Term.app
-	ditto $(OUT_DIR)/Term.app /Applications/Term.app
-	@echo "Installed Term.app to /Applications successfully."
+	@echo "Installing $(APP_BUNDLE) to /Applications..."
+	@rm -rf /Applications/$(APP_BUNDLE)
+	ditto $(OUT_DIR)/$(APP_BUNDLE) /Applications/$(APP_BUNDLE)
+	@echo "Installed $(APP_BUNDLE) to /Applications successfully."
 	@mkdir -p $(HOME)/.local/bin
-	@rm -f $(HOME)/.local/bin/termd $(HOME)/.local/bin/termbridge $(HOME)/.local/bin/term-bridge
-	@ln -sf /Applications/Term.app/Contents/MacOS/term $(HOME)/.local/bin/term
-	@ln -sf /Applications/Term.app/Contents/MacOS/termctl $(HOME)/.local/bin/termctl
+	@rm -f $(HOME)/.local/bin/termd$(BIN_SUFFIX) $(HOME)/.local/bin/termbridge $(HOME)/.local/bin/term-bridge$(BIN_SUFFIX)
+	@ln -sf /Applications/$(APP_BUNDLE)/Contents/MacOS/term$(BIN_SUFFIX) $(HOME)/.local/bin/term$(BIN_SUFFIX)
+	@ln -sf /Applications/$(APP_BUNDLE)/Contents/MacOS/termctl$(BIN_SUFFIX) $(HOME)/.local/bin/termctl$(BIN_SUFFIX)
+ifneq ($(DEV),1)
 	@echo "Configuring Term agent skills..."
 	@/Applications/Term.app/Contents/MacOS/termctl docs install || true
+endif
 
 link: term
 	@mkdir -p $(HOME)/.local/bin
-	@rm -f $(HOME)/.local/bin/termd $(HOME)/.local/bin/termbridge $(HOME)/.local/bin/term-bridge
-	@ln -sf $(CURDIR)/$(OUT_DIR)/term $(HOME)/.local/bin/term
-	@ln -sf $(CURDIR)/$(OUT_DIR)/termctl $(HOME)/.local/bin/termctl
-	@echo "Linked $(CURDIR)/$(OUT_DIR)/{term,termctl} -> $(HOME)/.local/bin/"
+	@rm -f $(HOME)/.local/bin/termd$(BIN_SUFFIX) $(HOME)/.local/bin/termbridge $(HOME)/.local/bin/term-bridge$(BIN_SUFFIX)
+	@ln -sf $(CURDIR)/$(OUT_DIR)/term$(BIN_SUFFIX) $(HOME)/.local/bin/term$(BIN_SUFFIX)
+	@ln -sf $(CURDIR)/$(OUT_DIR)/termctl$(BIN_SUFFIX) $(HOME)/.local/bin/termctl$(BIN_SUFFIX)
+	@echo "Linked $(CURDIR)/$(OUT_DIR)/{term$(BIN_SUFFIX),termctl$(BIN_SUFFIX)} -> $(HOME)/.local/bin/"
+ifneq ($(DEV),1)
 	@$(CURDIR)/$(OUT_DIR)/termctl docs install || true
+endif
 
 uninstall:
-	@echo "Uninstalling Term.app from /Applications..."
-	@rm -rf /Applications/Term.app
-	@echo "Term.app uninstalled."
+	@echo "Uninstalling $(APP_BUNDLE) from /Applications..."
+	@rm -rf /Applications/$(APP_BUNDLE)
+	@echo "$(APP_BUNDLE) uninstalled."
 
 dmg: bundle
 	@rm -rf $(OUT_DIR)/dmg_staging
@@ -709,7 +745,7 @@ check: $(LUA_LIB)
 	$(ODIN) check src/app/term $(CHECK_FLAGS)
 
 clean:
-	rm -rf $(OUT_DIR) $(OUT_DIR)/Term.app $(OUT_DIR)/Term.dmg $(OUT_DIR)/Term-portable.zip $(OUT_DIR)/dmg_staging build term-app app.bin *.dSYM
+	rm -rf $(OUT_DIR) $(OUT_DIR)/Term.app $(OUT_DIR)/Term-Dev.app $(OUT_DIR)/Term.dmg $(OUT_DIR)/Term-portable.zip $(OUT_DIR)/dmg_staging build term-app app.bin *.dSYM
 
 help:
 	@echo "Usage: make [target]"
@@ -717,6 +753,10 @@ help:
 	@echo "Targets:"
 	@echo "  all                         Build both active GUI harnesses (default)"
 	@echo "  term                        Build release binaries to bin/: term (GUI), termd, termctl, term-bridge"
+	@echo "  dev                         Build isolated dev debug binaries (term-dev, term-*-dev, ~/.config/term-dev)"
+	@echo "  bundle-dev                  Create isolated macOS dev bundle (bin/Term-Dev.app, io.dwlhm.term.dev)"
+	@echo "  run-dev                     Build and run term-dev --standalone (closing window stops all its daemons)"
+	@echo "  stop-dev                    Stop any running dev daemons in the dev session dir"
 	@echo "  headless                    Build only termd, termctl and term-bridge (no GUI libraries)"
 	@echo "  release                     Alias for term (build release binary)"
 	@echo "  bundle                      Create macOS self-contained application bundle (Term.app)"

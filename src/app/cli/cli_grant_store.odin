@@ -15,6 +15,7 @@ import "core:sys/posix"
 import "core:time"
 import "core:unicode/utf8"
 import program "../../features/program"
+import rt "../../features/session_runtime"
 import proto "../../../packages/session_wire"
 import plat_ipc "../../../packages/ipc"
 
@@ -35,7 +36,7 @@ grant_dir :: proc(allocator := context.temp_allocator) -> string {
 		base = filepath.join({home, ".config"}, allocator) or_else ""
 	}
 	if len(base) == 0 do return ""
-	return filepath.join({base, "term", "grants"}, allocator) or_else ""
+	return filepath.join({base, rt.APP_NAME, "grants"}, allocator) or_else ""
 }
 
 grant_name_problem :: proc(name: string) -> string {

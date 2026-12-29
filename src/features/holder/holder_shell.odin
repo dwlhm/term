@@ -9,6 +9,7 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import pty "../../../packages/pty"
+import rt "../session_runtime"
 
 Shell_Kind :: enum u8 {
 	None,
@@ -274,11 +275,11 @@ _config_path :: proc(extra_env: []string) -> (string, bool) {
 		return p, true
 	}
 	if xdg, ok := _lookup_env("XDG_CONFIG_HOME", extra_env, true); ok && len(xdg) > 0 {
-		if p, found := _config_in_dir(fmt.tprintf("%s/term", xdg)); found do return p, true
+		if p, found := _config_in_dir(fmt.tprintf("%s/%s", xdg, rt.APP_NAME)); found do return p, true
 	}
 	if home, ok := _lookup_env("HOME", extra_env, true); ok && len(home) > 0 {
-		if p, found := _config_in_dir(fmt.tprintf("%s/.config/term", home)); found do return p, true
-		if p, found := _config_in_dir(fmt.tprintf("%s/.term", home)); found do return p, true
+		if p, found := _config_in_dir(fmt.tprintf("%s/.config/%s", home, rt.APP_NAME)); found do return p, true
+		if p, found := _config_in_dir(fmt.tprintf("%s/.%s", home, rt.APP_NAME)); found do return p, true
 	}
 	return "", false
 }

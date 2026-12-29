@@ -25,7 +25,7 @@ import codec "../../../packages/ipc/codec"
 
 TERMCTL_PEER_USAGE :: "usage: termctl peer <id [--json] | add <file.lua> [--replace] | add <name> <x25519:key> [--replace] | revoke <name> | rm <name> | ls [--json]>"
 PEER_ADD_USAGE     :: "usage: termctl peer add <file.lua> [--replace] | peer add <name> <x25519:key> [--replace]"
-PEER_HELPER_NAME   :: "term-bridge"
+PEER_HELPER_NAME   :: rt.BRIDGE_HELPER
 PEER_CTL_SUFFIX    :: ".ctl"
 PEER_CTL_TIMEOUT   :: 500 // ms for status query
 PEER_UNLINK_WAIT   :: 5 * time.Second
@@ -501,7 +501,7 @@ peer_bridge_dir :: proc(allocator := context.temp_allocator) -> string {
 		base = filepath.join({home, ".config"}, allocator) or_else ""
 	}
 	if len(base) == 0 do return ""
-	return filepath.join({base, "term", "bridge"}, allocator) or_else ""
+	return filepath.join({base, rt.APP_NAME, "bridge"}, allocator) or_else ""
 }
 
 peer_pins_dir :: proc(allocator := context.temp_allocator) -> string {

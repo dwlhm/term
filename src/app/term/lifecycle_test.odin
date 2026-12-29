@@ -10,9 +10,16 @@ import gui "../../../packages/gui"
 @(test)
 test_resolve_role :: proc(t: ^testing.T) {
 	testing.expect_value(t, app_resolve_role(Cli_Options{}), Instance_Role.Primary)
+	testing.expect_value(t, app_resolve_role(Cli_Options{standalone = true}), Instance_Role.Standalone)
+	testing.expect_value(t, app_resolve_role(Cli_Options{attach_window = true, standalone = true}), Instance_Role.Secondary)
 	testing.expect_value(t, app_resolve_role(Cli_Options{telemetry_path = "x"}), Instance_Role.Standalone)
 	testing.expect_value(t, app_resolve_role(Cli_Options{grid_dump_dir = "x"}), Instance_Role.Standalone)
 	testing.expect_value(t, app_resolve_role(Cli_Options{initial_cmd = "x"}), Instance_Role.Standalone)
+
+	opts, ok := app_parse_cli_args({"term", "--standalone"})
+	testing.expect(t, ok, "--standalone should continue")
+	testing.expect_value(t, opts.standalone, true)
+	testing.expect_value(t, app_resolve_role(opts), Instance_Role.Standalone)
 }
 
 @(test)

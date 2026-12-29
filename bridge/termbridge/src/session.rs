@@ -47,7 +47,11 @@ fn session_dir_path() -> PathBuf {
             let tmp = std::env::var("TMPDIR").unwrap_or_default();
             let tmp = tmp.trim_end_matches('/');
             let tmp = if tmp.is_empty() { "/tmp" } else { tmp };
-            PathBuf::from(format!("{tmp}/{PRIVATE_DIR_APP}-{}", uid()))
+            PathBuf::from(format!(
+                "{tmp}/{PRIVATE_DIR_APP}{}-{}",
+                crate::BIN_SUFFIX,
+                uid()
+            ))
         }
     }
 }

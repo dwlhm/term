@@ -7,11 +7,12 @@ import "core:os"
 import "core:path/filepath"
 import "core:sys/posix"
 import program "../../features/program"
+import rt "../../features/session_runtime"
 
 RUN_USAGE :: "usage: termctl program run <file.lua | name> [args…]"
 
 // TERMCTL_BIN: termctl's file, beside term and termd (bin/, Contents/MacOS).
-TERMCTL_BIN :: "termctl"
+TERMCTL_BIN :: rt.TERMCTL_HELPER
 
 // termctl_exe: the termctl beside the running binary; "" when there is none.
 termctl_exe :: proc() -> string {

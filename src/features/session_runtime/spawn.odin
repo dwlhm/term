@@ -29,10 +29,18 @@ TIER_CORE_ARGV0    :: "libexec/term/core"
 TIER_HOLDER_ARGV0  :: "libexec/term/holder"
 TIER_HISTORY_ARGV0 :: "libexec/term/history"
 
+// Build-time channel suffix ("" for release/default, "-dev" when built with DEV=1).
+// Separates dev process names in Activity Monitor, default session dir, and config dir
+// from an installed production Term.app.
+BIN_SUFFIX          :: #config(TERM_BIN_SUFFIX, "")
+APP_NAME            :: "term" + BIN_SUFFIX
+
 // Helper file names, one per tier (see tier_exe_of).
-TIER_CORE_HELPER    :: "term-core"
-TIER_HOLDER_HELPER  :: "term-holder"
-TIER_HISTORY_HELPER :: "term-history"
+TIER_CORE_HELPER    :: "term-core" + BIN_SUFFIX
+TIER_HOLDER_HELPER  :: "term-holder" + BIN_SUFFIX
+TIER_HISTORY_HELPER :: "term-history" + BIN_SUFFIX
+BRIDGE_HELPER       :: "term-bridge" + BIN_SUFFIX
+TERMCTL_HELPER      :: "termctl" + BIN_SUFFIX
 
 @(private = "file")
 _tier_dispatcher_registered: bool

@@ -7,6 +7,7 @@ package term
 
 import "core:os"
 import "core:strings"
+import rt "../../features/session_runtime"
 
 DEFAULT_CONFIG_JSON5: string : `// Term Configuration (JSON5)
 // Documentation: https://github.com/dwlhm/term
@@ -78,9 +79,9 @@ config_ensure_default_file :: proc(target_dir: string = "", allocator := context
 	dir := target_dir
 	if len(dir) == 0 {
 		if xdg := os.get_env("XDG_CONFIG_HOME", allocator); len(xdg) > 0 {
-			dir = strings.concatenate({xdg, "/term"}, allocator)
+			dir = strings.concatenate({xdg, "/", rt.APP_NAME}, allocator)
 		} else if home := os.get_env("HOME", allocator); len(home) > 0 {
-			dir = strings.concatenate({home, "/.config/term"}, allocator)
+			dir = strings.concatenate({home, "/.config/", rt.APP_NAME}, allocator)
 		} else {
 			return "", false
 		}

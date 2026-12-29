@@ -24,12 +24,12 @@ Instance_Role :: enum u8 {
 }
 
 // app_init_role (and app_resolve_role): Secondary if attach_window;
-// Standalone iff any of --telemetry, --grid-dump or -e was given; else Primary.
+// Standalone iff --standalone, --telemetry, --grid-dump or -e was given; else Primary.
 app_init_role :: proc(opts: Cli_Options) -> Instance_Role {
 	if opts.attach_window {
 		return .Secondary
 	}
-	if len(opts.telemetry_path) > 0 || len(opts.grid_dump_dir) > 0 || len(opts.initial_cmd) > 0 {
+	if opts.standalone || len(opts.telemetry_path) > 0 || len(opts.grid_dump_dir) > 0 || len(opts.initial_cmd) > 0 {
 		return .Standalone
 	}
 	return .Primary

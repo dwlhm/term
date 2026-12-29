@@ -86,6 +86,17 @@ class ResolverTests(unittest.TestCase):
                          {key: value for key, value in template.items() if key not in {"CFBundleShortVersionString", "CFBundleVersion"}})
         self.assertIn('VERSION :: "2.4.6-dev.3+gabcdef0"', source.read_text())
 
+    def test_dev_bundle_plist_uses_dev_identity(self):
+        source = self.root / "generated" / "version.odin"
+        plist = self.root / "generated" / "Info.plist"
+        write_outputs(BuildVersion("2.4.6-dev.3+gabcdef0", "2.4.6", True), source, plist, dev=True)
+        generated = plistlib.loads(plist.read_bytes())
+        self.assertEqual(generated["CFBundleExecutable"], "term-dev")
+        self.assertEqual(generated["CFBundleIdentifier"], "io.dwlhm.term.dev")
+        self.assertEqual(generated["CFBundleName"], "Term Dev")
+        self.assertEqual(generated["CFBundleDisplayName"], "Term Dev")
+        self.assertEqual(generated["CFBundleShortVersionString"], "2.4.6")
+
 
 
 class PrintModeTests(unittest.TestCase):

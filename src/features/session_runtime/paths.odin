@@ -58,7 +58,7 @@ session_dir :: proc(buf: []u8) -> (dir: string, err: ipc.Error) {
 	override: string
 	if override, err = _env(env[:], SESSION_DIR_ENV); err.kind != .None do return
 	if len(override) == 0 {
-		if dir, err = ipc.private_dir(buf, "term"); err.kind != .None do return
+		if dir, err = ipc.private_dir(buf, APP_NAME); err.kind != .None do return
 		if !_sockets_fit(dir) do return "", _too_long(dir)
 		return
 	}
@@ -125,7 +125,7 @@ _too_long :: proc(path: string) -> ipc.Error { return _unsafe(path, "is too long
 // a plain file, so the unix socket length limit does not apply.
 log_path :: proc(buf: []u8, name: string) -> (string, ipc.Error) {
 	dir_buf: [256]u8
-	dir, err := ipc.private_dir(dir_buf[:], "term")
+	dir, err := ipc.private_dir(dir_buf[:], APP_NAME)
 	if err.kind != .None do return "", err
 	path := fmt.bprintf(buf, "%s/%s", dir, name)
 	if len(path) != len(dir) + 1 + len(name) do return "", _unsafe(fmt.tprintf("%s/%s", dir, name), "does not fit its buffer")

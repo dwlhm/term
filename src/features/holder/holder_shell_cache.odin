@@ -6,6 +6,7 @@ import "core:fmt"
 import "core:os"
 import "core:sys/posix"
 import ipc "../../../packages/ipc"
+import rt "../session_runtime"
 
 @(private = "file")
 SHELL_SCRIPT_ZSH :: #load("shell/zsh.zsh", string)
@@ -39,7 +40,7 @@ _SHELL_ASSETS := [?]_Shell_Asset{
 // shell_prepare_cache creates and validates "$TMPDIR/term-shell-<uid>" (0700)
 // and writes the embedded shell integration scripts (0600, atomic rename).
 shell_prepare_cache :: proc(dir_buf: []u8) -> (dir: string, ok: bool) {
-	base, err := ipc.private_dir(dir_buf, "term-shell")
+	base, err := ipc.private_dir(dir_buf, "term-shell" + rt.BIN_SUFFIX)
 	if err.kind != .None do return "", false
 	for sub in _SHELL_SUBDIRS {
 		p := fmt.tprintf("%s/%s", base, sub)

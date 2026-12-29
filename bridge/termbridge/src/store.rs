@@ -72,7 +72,11 @@ impl Store {
                 None => return Err(StoreError("neither XDG_CONFIG_HOME nor HOME is set".into())),
             },
         };
-        Ok(Store::at(config.join("term").join("bridge")))
+        Ok(Store::at(
+            config
+                .join(format!("term{}", crate::BIN_SUFFIX))
+                .join("bridge"),
+        ))
     }
 
     /// The store at bridge (tests).

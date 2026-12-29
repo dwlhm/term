@@ -9,6 +9,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:slice"
 import "core:strings"
+import rt "../session_runtime"
 
 // program_dirs: the program's own directory (when given), then the program
 // directories (temp allocator).
@@ -17,9 +18,9 @@ program_dirs :: proc(opts: Run_Opts, own := "") -> []string {
 	if len(own) > 0 do append(&dirs, own)
 	append(&dirs, filepath.join({opts.cwd, ".term", "programs"}, context.temp_allocator) or_else "")
 	if config := os.get_env("XDG_CONFIG_HOME", context.temp_allocator); len(config) > 0 {
-		append(&dirs, filepath.join({config, "term", "programs"}, context.temp_allocator) or_else "")
+		append(&dirs, filepath.join({config, rt.APP_NAME, "programs"}, context.temp_allocator) or_else "")
 	} else {
-		append(&dirs, filepath.join({opts.home, ".config", "term", "programs"}, context.temp_allocator) or_else "")
+		append(&dirs, filepath.join({opts.home, ".config", rt.APP_NAME, "programs"}, context.temp_allocator) or_else "")
 	}
 	return dirs[:]
 }
