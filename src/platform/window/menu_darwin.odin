@@ -155,6 +155,16 @@ when ODIN_OS == .Darwin {
 	g_menu_handler: id = nil
 	@(private="file")
 	g_selected_tag: int = 0
+	@(private="file")
+	MAIN_MENU_RING_CAP :: 16
+	@(private="file")
+	MAIN_MENU_OWNED_TAG :: 0x544D_0000
+	@(private="file")
+	g_main_menu_ring: [MAIN_MENU_RING_CAP]int
+	@(private="file")
+	g_main_menu_head: int = 0
+	@(private="file")
+	g_main_menu_tail: int = 0
 
 	@(private="file")
 	_menu_item_action :: proc "c" (self: id, _cmd: SEL, sender: id) {
@@ -168,6 +178,35 @@ when ODIN_OS == .Darwin {
 		}
 	}
 
+	@(private="file")
+	_main_menu_item_action :: proc "c" (self: id, _cmd: SEL, sender: id) {
+		if sender == nil do return
+		cls_sender := object_getClass(sender)
+		sel_tag := sel_registerName("tag")
+		imp_tag := class_getMethodImplementation(cls_sender, sel_tag)
+		if imp_tag != nil {
+			Get_Tag_Proc :: #type proc "c" (target: id, sel: SEL) -> int
+			tag := (Get_Tag_Proc(imp_tag))(sender, sel_tag)
+			if tag != 0 {
+				next := (g_main_menu_tail + 1) % MAIN_MENU_RING_CAP
+				if next != g_main_menu_head {
+					g_main_menu_ring[g_main_menu_tail] = tag
+					g_main_menu_tail = next
+				}
+				ev: sdl3.Event
+				ev.type = .USER
+				_ = sdl3.PushEvent(&ev)
+			}
+		}
+	}
+
+	platform_poll_main_menu_action :: proc() -> int {
+		if g_main_menu_head == g_main_menu_tail do return 0
+		tag := g_main_menu_ring[g_main_menu_head]
+		g_main_menu_head = (g_main_menu_head + 1) % MAIN_MENU_RING_CAP
+		return tag
+	}
+
 	_get_menu_handler :: proc() -> id {
 		if g_menu_handler != nil do return g_menu_handler
 		cls_handler := objc_getClass("TermNativeMenuHandler")
@@ -176,6 +215,8 @@ when ODIN_OS == .Darwin {
 			cls_handler = objc_allocateClassPair(cls_nsobject, "TermNativeMenuHandler", 0)
 			sel_action := sel_registerName("onMenuItemClicked:")
 			_ = class_addMethod(cls_handler, sel_action, rawptr(_menu_item_action), "v@:@")
+			sel_main_action := sel_registerName("onMainMenuItemClicked:")
+			_ = class_addMethod(cls_handler, sel_main_action, rawptr(_main_menu_item_action), "v@:@")
 			objc_registerClassPair(cls_handler)
 		}
 
@@ -345,5 +386,230 @@ when ODIN_OS == .Darwin {
 		}
 
 		return g_selected_tag
+	}
+
+	@(private = "file")
+	_darwin_make_menu_item :: proc(cls_item: Class, it: Platform_Menu_Item, handler: id, action_sel: SEL) -> id {
+		Get_Obj_Proc :: #type proc "c" (target: id, sel: SEL) -> id
+		Alloc_Proc :: #type proc "c" (cls: Class, sel: SEL) -> id
+		Init_Item_Proc :: #type proc "c" (target: id, sel: SEL, title: id, action: SEL, keyEq: id) -> id
+		Set_Target_Proc :: #type proc "c" (target: id, sel: SEL, tgt: id)
+		Set_Tag_Proc :: #type proc "c" (target: id, sel: SEL, tag: int)
+		Set_Enabled_Proc :: #type proc "c" (target: id, sel: SEL, flag: BOOL)
+		Set_Mask_Proc :: #type proc "c" (target: id, sel: SEL, mask: uint)
+
+		if it.is_separator {
+			sel_sep := sel_registerName("separatorItem")
+			imp_sep := class_getMethodImplementation(object_getClass(id(cls_item)), sel_sep)
+			if imp_sep == nil do return nil
+			sep := (Get_Obj_Proc(imp_sep))(id(cls_item), sel_sep)
+			if sep != nil {
+				sel_setTag := sel_registerName("setTag:")
+				imp_tag := class_getMethodImplementation(object_getClass(sep), sel_setTag)
+				if imp_tag != nil do (Set_Tag_Proc(imp_tag))(sep, sel_setTag, MAIN_MENU_OWNED_TAG)
+			}
+			return sep
+		}
+
+		cstr_title := strings.clone_to_cstring(it.title, context.temp_allocator)
+		cf_title := CFStringCreateWithCString(nil, cstr_title, kCFStringEncodingUTF8)
+		defer if cf_title != nil do CFRelease(cf_title)
+
+		key_buf: [8]u8
+		key_equiv, mod_mask, has_key := darwin_menu_key_equivalent(it.binding, &key_buf)
+		cstr_key := strings.clone_to_cstring(key_equiv if has_key else "", context.temp_allocator)
+		cf_key := CFStringCreateWithCString(nil, cstr_key, kCFStringEncodingUTF8)
+		defer if cf_key != nil do CFRelease(cf_key)
+
+		sel_alloc := sel_registerName("alloc")
+		sel_init := sel_registerName("initWithTitle:action:keyEquivalent:")
+		imp_alloc := class_getMethodImplementation(object_getClass(id(cls_item)), sel_alloc)
+		imp_init := class_getMethodImplementation(cls_item, sel_init)
+		if imp_alloc == nil || imp_init == nil do return nil
+
+		it_alloc := (Alloc_Proc(imp_alloc))(cls_item, sel_alloc)
+		it_obj := (Init_Item_Proc(imp_init))(it_alloc, sel_init, id(cf_title), action_sel, id(cf_key))
+		if it_obj == nil do return nil
+
+		cls_it := object_getClass(it_obj)
+		sel_setTarget := sel_registerName("setTarget:")
+		sel_setTag := sel_registerName("setTag:")
+		sel_setEnabled := sel_registerName("setEnabled:")
+		sel_setMask := sel_registerName("setKeyEquivalentModifierMask:")
+		if imp := class_getMethodImplementation(cls_it, sel_setTarget); imp != nil do (Set_Target_Proc(imp))(it_obj, sel_setTarget, handler)
+		if imp := class_getMethodImplementation(cls_it, sel_setTag); imp != nil do (Set_Tag_Proc(imp))(it_obj, sel_setTag, it.action_tag)
+		if imp := class_getMethodImplementation(cls_it, sel_setEnabled); imp != nil do (Set_Enabled_Proc(imp))(it_obj, sel_setEnabled, it.enabled)
+		if imp := class_getMethodImplementation(cls_it, sel_setMask); imp != nil do (Set_Mask_Proc(imp))(it_obj, sel_setMask, mod_mask if has_key else 0)
+		return it_obj
+	}
+
+	// platform_setup_main_menu populates the macOS menu bar with App extras (Settings, Reload)
+	// and File / Edit / View menus while preserving SDL's native App and Window menus.
+	// Safe to call repeatedly (replaces previously installed Term-owned items/menus).
+	platform_setup_main_menu :: proc(app_items: []Platform_Menu_Item, sections: []Platform_Main_Menu_Section) {
+		cls_app := objc_getClass("NSApplication")
+		cls_menu := objc_getClass("NSMenu")
+		cls_item := objc_getClass("NSMenuItem")
+		if cls_app == nil || cls_menu == nil || cls_item == nil do return
+
+		Get_Obj_Proc :: #type proc "c" (target: id, sel: SEL) -> id
+		Alloc_Proc :: #type proc "c" (cls: Class, sel: SEL) -> id
+		Init_Title_Proc :: #type proc "c" (target: id, sel: SEL, title: id) -> id
+		Init_Item_Proc :: #type proc "c" (target: id, sel: SEL, title: id, action: SEL, keyEq: id) -> id
+		Count_Proc :: #type proc "c" (target: id, sel: SEL) -> int
+		ItemAt_Proc :: #type proc "c" (target: id, sel: SEL, idx: int) -> id
+		RemoveAt_Proc :: #type proc "c" (target: id, sel: SEL, idx: int)
+		InsertAt_Proc :: #type proc "c" (target: id, sel: SEL, item: id, idx: int)
+		AddItem_Proc :: #type proc "c" (target: id, sel: SEL, item: id)
+		Set_Obj_Proc :: #type proc "c" (target: id, sel: SEL, obj: id)
+		Set_Tag_Proc :: #type proc "c" (target: id, sel: SEL, tag: int)
+		Get_Tag_Proc :: #type proc "c" (target: id, sel: SEL) -> int
+		Set_Bool_Proc :: #type proc "c" (target: id, sel: SEL, flag: BOOL)
+
+		sel_shared := sel_registerName("sharedApplication")
+		imp_shared := class_getMethodImplementation(object_getClass(id(cls_app)), sel_shared)
+		if imp_shared == nil do return
+		nsapp := (Get_Obj_Proc(imp_shared))(id(cls_app), sel_shared)
+		if nsapp == nil do return
+
+		sel_mainMenu := sel_registerName("mainMenu")
+		imp_mainMenu := class_getMethodImplementation(object_getClass(nsapp), sel_mainMenu)
+		if imp_mainMenu == nil do return
+		main_menu := (Get_Obj_Proc(imp_mainMenu))(nsapp, sel_mainMenu)
+		if main_menu == nil do return
+
+		handler := _get_menu_handler()
+		sel_on_main := sel_registerName("onMainMenuItemClicked:")
+		sel_release := sel_registerName("release")
+		sel_numItems := sel_registerName("numberOfItems")
+		sel_itemAt := sel_registerName("itemAtIndex:")
+		sel_removeAt := sel_registerName("removeItemAtIndex:")
+		sel_insertAt := sel_registerName("insertItem:atIndex:")
+		sel_addItem := sel_registerName("addItem:")
+		sel_submenu := sel_registerName("submenu")
+		sel_setSubmenu := sel_registerName("setSubmenu:")
+		sel_setAutoenables := sel_registerName("setAutoenablesItems:")
+		sel_tag := sel_registerName("tag")
+		sel_setTag := sel_registerName("setTag:")
+		sel_alloc := sel_registerName("alloc")
+		sel_initTitle := sel_registerName("initWithTitle:")
+		sel_initItem := sel_registerName("initWithTitle:action:keyEquivalent:")
+
+		cls_mm := object_getClass(main_menu)
+		imp_numItems := class_getMethodImplementation(cls_mm, sel_numItems)
+		imp_itemAt := class_getMethodImplementation(cls_mm, sel_itemAt)
+		imp_removeAt := class_getMethodImplementation(cls_mm, sel_removeAt)
+		imp_insertAt := class_getMethodImplementation(cls_mm, sel_insertAt)
+		if imp_numItems == nil || imp_itemAt == nil || imp_removeAt == nil || imp_insertAt == nil do return
+
+		// 1. Remove any previously inserted Term-owned top-level menus (File/Edit/View).
+		mm_count := (Count_Proc(imp_numItems))(main_menu, sel_numItems)
+		for i := mm_count - 1; i >= 1; i -= 1 {
+			it := (ItemAt_Proc(imp_itemAt))(main_menu, sel_itemAt, i)
+			if it == nil do continue
+			imp_tag := class_getMethodImplementation(object_getClass(it), sel_tag)
+			if imp_tag != nil && (Get_Tag_Proc(imp_tag))(it, sel_tag) == MAIN_MENU_OWNED_TAG {
+				(RemoveAt_Proc(imp_removeAt))(main_menu, sel_removeAt, i)
+			}
+		}
+
+		// 2. Insert app_items (Settings, Reload Configuration, separator) into the App menu (index 0).
+		if len(app_items) > 0 && (Count_Proc(imp_numItems))(main_menu, sel_numItems) > 0 {
+			app_top := (ItemAt_Proc(imp_itemAt))(main_menu, sel_itemAt, 0)
+			if app_top != nil {
+				imp_sub := class_getMethodImplementation(object_getClass(app_top), sel_submenu)
+				app_menu := (Get_Obj_Proc(imp_sub))(app_top, sel_submenu) if imp_sub != nil else nil
+				if app_menu != nil {
+					cls_am := object_getClass(app_menu)
+					imp_am_count := class_getMethodImplementation(cls_am, sel_numItems)
+					imp_am_item := class_getMethodImplementation(cls_am, sel_itemAt)
+					imp_am_rem := class_getMethodImplementation(cls_am, sel_removeAt)
+					imp_am_ins := class_getMethodImplementation(cls_am, sel_insertAt)
+					if imp_am_count != nil && imp_am_item != nil && imp_am_rem != nil && imp_am_ins != nil {
+						am_n := (Count_Proc(imp_am_count))(app_menu, sel_numItems)
+						for i := am_n - 1; i >= 0; i -= 1 {
+							it := (ItemAt_Proc(imp_am_item))(app_menu, sel_itemAt, i)
+							if it == nil do continue
+							imp_t := class_getMethodImplementation(object_getClass(it), sel_tag)
+							if imp_t == nil do continue
+							tg := (Get_Tag_Proc(imp_t))(it, sel_tag)
+							owned := tg == MAIN_MENU_OWNED_TAG
+							if !owned {
+								for ai in app_items do if !ai.is_separator && ai.action_tag == tg { owned = true; break }
+							}
+							if owned do (RemoveAt_Proc(imp_am_rem))(app_menu, sel_removeAt, i)
+						}
+						insert_at := min(1, (Count_Proc(imp_am_count))(app_menu, sel_numItems))
+						for ai in app_items {
+							obj := _darwin_make_menu_item(cls_item, ai, handler, sel_on_main)
+							if obj == nil do continue
+							(InsertAt_Proc(imp_am_ins))(app_menu, sel_insertAt, obj, insert_at)
+							insert_at += 1
+							if !ai.is_separator {
+								if imp_rel := class_getMethodImplementation(object_getClass(obj), sel_release); imp_rel != nil {
+									(Release_Proc(imp_rel))(obj, sel_release)
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+
+		// 3. Insert File / Edit / View sections right after the App menu (before Window).
+		imp_menu_alloc := class_getMethodImplementation(object_getClass(id(cls_menu)), sel_alloc)
+		imp_menu_init := class_getMethodImplementation(cls_menu, sel_initTitle)
+		imp_item_alloc := class_getMethodImplementation(object_getClass(id(cls_item)), sel_alloc)
+		imp_item_init := class_getMethodImplementation(cls_item, sel_initItem)
+		if imp_menu_alloc == nil || imp_menu_init == nil || imp_item_alloc == nil || imp_item_init == nil do return
+
+		cf_empty := CFStringCreateWithCString(nil, "", kCFStringEncodingUTF8)
+		defer if cf_empty != nil do CFRelease(cf_empty)
+
+		insert_idx := min(1, (Count_Proc(imp_numItems))(main_menu, sel_numItems))
+		for sec in sections {
+			cstr_sec := strings.clone_to_cstring(sec.title, context.temp_allocator)
+			cf_sec := CFStringCreateWithCString(nil, cstr_sec, kCFStringEncodingUTF8)
+			defer if cf_sec != nil do CFRelease(cf_sec)
+
+			sub_alloc := (Alloc_Proc(imp_menu_alloc))(cls_menu, sel_alloc)
+			sub := (Init_Title_Proc(imp_menu_init))(sub_alloc, sel_initTitle, id(cf_sec))
+			if sub == nil do continue
+			cls_sub := object_getClass(sub)
+			if imp_ae := class_getMethodImplementation(cls_sub, sel_setAutoenables); imp_ae != nil {
+				(Set_Bool_Proc(imp_ae))(sub, sel_setAutoenables, false)
+			}
+			imp_add := class_getMethodImplementation(cls_sub, sel_addItem)
+			for it in sec.items {
+				obj := _darwin_make_menu_item(cls_item, it, handler, sel_on_main)
+				if obj == nil do continue
+				if imp_add != nil do (AddItem_Proc(imp_add))(sub, sel_addItem, obj)
+				if !it.is_separator {
+					if imp_rel := class_getMethodImplementation(object_getClass(obj), sel_release); imp_rel != nil {
+						(Release_Proc(imp_rel))(obj, sel_release)
+					}
+				}
+			}
+
+			top_alloc := (Alloc_Proc(imp_item_alloc))(cls_item, sel_alloc)
+			top_item := (Init_Item_Proc(imp_item_init))(top_alloc, sel_initItem, id(cf_sec), nil, id(cf_empty))
+			if top_item != nil {
+				cls_top := object_getClass(top_item)
+				if imp_st := class_getMethodImplementation(cls_top, sel_setTag); imp_st != nil {
+					(Set_Tag_Proc(imp_st))(top_item, sel_setTag, MAIN_MENU_OWNED_TAG)
+				}
+				if imp_ss := class_getMethodImplementation(cls_top, sel_setSubmenu); imp_ss != nil {
+					(Set_Obj_Proc(imp_ss))(top_item, sel_setSubmenu, sub)
+				}
+				(InsertAt_Proc(imp_insertAt))(main_menu, sel_insertAt, top_item, insert_idx)
+				insert_idx += 1
+				if imp_rel := class_getMethodImplementation(cls_top, sel_release); imp_rel != nil {
+					(Release_Proc(imp_rel))(top_item, sel_release)
+				}
+			}
+			if imp_rel := class_getMethodImplementation(cls_sub, sel_release); imp_rel != nil {
+				(Release_Proc(imp_rel))(sub, sel_release)
+			}
+		}
 	}
 }

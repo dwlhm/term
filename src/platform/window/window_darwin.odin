@@ -605,6 +605,13 @@ when ODIN_OS == .Darwin {
 			(Set_Transparent_Proc(imp_set_transparent))(nswindow, sel_set_transparent, true)
 		}
 
+		// Never drag the window from background/content views (only the top bar drags).
+		sel_set_bg_move := sel_registerName("setMovableByWindowBackground:")
+		if imp_bg_move := class_getMethodImplementation(cls_win, sel_set_bg_move); imp_bg_move != nil {
+			Set_Bool_Proc :: #type proc "c" (target: id, sel: SEL, flag: BOOL)
+			(Set_Bool_Proc(imp_bg_move))(nswindow, sel_set_bg_move, false)
+		}
+
 		// 3b. Opt out of macOS Native Space Fullscreen so the green traffic light
 		// zooms/tiles cleanly while Ctrl+Cmd+F owns non-native fullscreen with
 		// fused traffic lights.
@@ -757,8 +764,21 @@ when ODIN_OS == .Darwin {
 
 		platform_setup_metal_layer(sdl_window, !enabled)
 
-		cls_vev := objc_getClass("NSVisualEffectView")
-		if cls_vev == nil do return false
+		cls_vev_base := objc_getClass("NSVisualEffectView")
+		if cls_vev_base == nil do return false
+		// Subclass NSVisualEffectView so mouseDownCanMoveWindow returns NO;
+		// otherwise AppKit hijacks mouse-down drags inside the terminal pane to move the window.
+		cls_vev := objc_getClass("TermVisualEffectView")
+		if cls_vev == nil {
+			_vev_no_move :: proc "c" (_self: id, _sel: SEL) -> BOOL { return false }
+			if pair := objc_allocateClassPair(cls_vev_base, "TermVisualEffectView", 0); pair != nil {
+				_ = class_addMethod(pair, sel_registerName("mouseDownCanMoveWindow"), rawptr(_vev_no_move), "B@:")
+				objc_registerClassPair(pair)
+				cls_vev = pair
+			} else {
+				cls_vev = cls_vev_base
+			}
+		}
 
 		sel_subviews := sel_registerName("subviews")
 		imp_subviews := class_getMethodImplementation(cls_cv, sel_subviews)
@@ -776,9 +796,10 @@ when ODIN_OS == .Darwin {
 					cnt := (Get_Count_Proc(imp_count))(subviews, sel_count)
 					for i in 0..<cnt {
 						sub := (Get_Obj_At_Proc(imp_obj_at))(subviews, sel_obj_at, i)
-						if sub != nil && object_getClass(sub) == cls_vev {
+						sub_cls := object_getClass(sub) if sub != nil else nil
+						if sub != nil && (sub_cls == cls_vev || sub_cls == cls_vev_base) {
 							sel_set_hidden := sel_registerName("setHidden:")
-							imp_set_hidden := class_getMethodImplementation(cls_vev, sel_set_hidden)
+							imp_set_hidden := class_getMethodImplementation(sub_cls, sel_set_hidden)
 							if imp_set_hidden != nil {
 								Set_Bool_Proc :: #type proc "c" (target: id, sel: SEL, flag: BOOL)
 								(Set_Bool_Proc(imp_set_hidden))(sub, sel_set_hidden, !enabled)
