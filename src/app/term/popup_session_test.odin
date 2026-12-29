@@ -197,14 +197,70 @@ _text_at :: proc(f: ^Fixture, text: string, in_bar: bool) -> (at: [2]f32, ok: bo
 }
 
 @(private = "file")
+_open_popup_popover :: proc(t: ^testing.T, f: ^Fixture, loc := #caller_location) {
+	if f.app.gui.top_bar_popover == .Popups do return
+	bar := f.app.gui.pill.pill_rect
+	best: gui.Cmd
+	found := false
+	for c in gui.commands(&f.app.gui.ui) {
+		if c.kind != .Text || c.rect.y < bar.y || c.rect.y + c.rect.h > bar.y + bar.h do continue
+		if c.rect.x >= f.app.gui.top_bar_popup_right_x - 220 && c.rect.x + c.rect.w <= f.app.gui.top_bar_popup_right_x - 24 {
+			if !found || c.rect.x > best.rect.x {
+				best = c
+				found = true
+			}
+		}
+	}
+	if !testing.expect(t, found, "unified popup stack count badge is not on screen", loc = loc) do return
+	at := [2]f32{best.rect.x + best.rect.w / 2, best.rect.y + best.rect.h / 2}
+	_press(t, f, at, loc)
+	_ = _send(&f.app.gui, _button(false, at.x, at.y))
+	_run(t, f, loc)
+}
+
+@(private = "file")
 _expect_chip :: proc(t: ^testing.T, f: ^Fixture, title: string, shown: bool, loc := #caller_location) {
-	_, ok := _text_at(f, title, true)
-	testing.expectf(t, ok == shown, "chip %q: %v, want %v", title, ok, shown, loc = loc)
+	if !shown {
+		bar := f.app.gui.pill.pill_rect
+		has_stack := false
+		for c in gui.commands(&f.app.gui.ui) {
+			if c.kind == .Text && c.rect.y >= bar.y && c.rect.y + c.rect.h <= bar.y + bar.h &&
+				c.rect.x >= f.app.gui.top_bar_popup_right_x - 140 && c.rect.x + c.rect.w <= f.app.gui.top_bar_popup_right_x - 24 &&
+				c.text != "New Popup" {
+				has_stack = true
+				break
+			}
+		}
+		testing.expectf(t, !has_stack, "chip %q expected absent", title, loc = loc)
+		return
+	}
+	_open_popup_popover(t, f, loc)
+	_, ok := _text_at(f, title, false)
+	testing.expectf(t, ok, "popup %q in popover: %v, want true", title, ok, loc = loc)
+	f.app.gui.top_bar_popover = .None
+	_run(t, f, loc)
 }
 
 @(private = "file")
 _click :: proc(t: ^testing.T, f: ^Fixture, text: string, in_bar: bool, loc := #caller_location) {
-	at, found := _text_at(f, text, in_bar)
+	if in_bar {
+		_open_popup_popover(t, f, loc)
+		bar := f.app.gui.pill.pill_rect
+		cmds := gui.commands(&f.app.gui.ui)
+		// Walk backwards so the floating popover (drawn on top of popup frames) matches first.
+		for i := len(cmds) - 1; i >= 0; i -= 1 {
+			c := cmds[i]
+			if c.kind != .Text || c.text != text || c.rect.y <= bar.y + bar.h do continue
+			at := [2]f32{c.rect.x + c.rect.w / 2, c.rect.y + c.rect.h / 2}
+			_press(t, f, at, loc)
+			_ = _send(&f.app.gui, _button(false, at.x, at.y))
+			_run(t, f, loc)
+			return
+		}
+		testing.expectf(t, false, "%q is not in popup popover", text, loc = loc)
+		return
+	}
+	at, found := _text_at(f, text, false)
 	if !testing.expectf(t, found, "%q is not on screen", text, loc = loc) do return
 	_press(t, f, at, loc)
 	_ = _send(&f.app.gui, _button(false, at.x, at.y))

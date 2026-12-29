@@ -16,6 +16,8 @@ Search_State :: struct {
 	focus_requested: bool,
 	match:           inter_feat.Search_Match,
 	has_match:       bool,
+	match_index:     int, // 1-based index of active match
+	match_count:     int, // total matches in visible grid + scrollback
 	dirty:           bool,
 }
 
@@ -34,7 +36,8 @@ app_search_open :: proc(app: ^Term_App) {
 	app.search.active = true
 	app.search.dirty = true
 	app.search.focus_requested = true
-	app_search_refresh(app, forward = true)
+	app.search.has_match = false
+	app_search_refresh(app, forward = false)
 }
 
 app_search_close :: proc(app: ^Term_App) {
@@ -42,6 +45,8 @@ app_search_close :: proc(app: ^Term_App) {
 	app.search.active = false
 	app.search.focus_requested = false
 	app.search.has_match = false
+	app.search.match_index = 0
+	app.search.match_count = 0
 	app.search.match = {}
 	if app.mouse.selection.pane_id == app.mux.focused_pane_id {
 		mouse_clear_selection(&app.mouse)
@@ -59,6 +64,8 @@ app_search_toggle :: proc(app: ^Term_App) {
 app_search_clear :: proc(app: ^Term_App) {
 	clear(&app.search.query_buf)
 	app.search.has_match = false
+	app.search.match_index = 0
+	app.search.match_count = 0
 	app.search.dirty = true
 }
 
@@ -71,7 +78,7 @@ app_search_apply_result :: proc(app: ^Term_App, res: Search_Bar_Result) {
 	if res.changed {
 		app.search.dirty = true
 		app.search.has_match = false
-		app_search_refresh(app, forward = true)
+		app_search_refresh(app, forward = false)
 	}
 	if res.submit_next {
 		app_search_step(app, forward = true)
@@ -80,24 +87,28 @@ app_search_apply_result :: proc(app: ^Term_App, res: Search_Bar_Result) {
 	}
 }
 
-// app_search_refresh re-runs the search from the current match (or the top of the
-// visible area) and selects the hit.
+// app_search_refresh re-runs the search from the current match (or from the
+// newest/bottom visible row on initial search) and selects the hit.
 app_search_refresh :: proc(app: ^Term_App, forward: bool) {
 	if app == nil do return
 	pane := mux_feat.multiplexer_get_focused_pane(&app.mux)
 	if pane == nil || pane.session == nil {
 		app.search.has_match = false
+		app.search.match_index = 0
+		app.search.match_count = 0
 		return
 	}
 
 	query := app_search_query(app)
 	if len(query) == 0 {
 		app.search.has_match = false
+		app.search.match_index = 0
+		app.search.match_count = 0
 		return
 	}
 
-	anchor_row := 0
-	anchor_col := 0
+	anchor_row := max(0, pane.session.term.rows - 1) if !forward else 0
+	anchor_col := max(0, pane.session.term.cols - 1) if !forward else 0
 	if app.search.has_match {
 		anchor_row = app.search.match.row
 		anchor_col = app.search.match.col_start + 1 if forward else app.search.match.col_start - 1
@@ -106,6 +117,7 @@ app_search_refresh :: proc(app: ^Term_App, forward: bool) {
 	match := inter_feat.search_find(&pane.session.term, query, anchor_row, anchor_col, forward)
 	app.search.match = match
 	app.search.has_match = match.found
+	app.search.match_count, app.search.match_index = inter_feat.search_count_matches(&pane.session.term, query, match)
 	if !match.found do return
 
 	start, end := inter_feat.search_match_cells(match)

@@ -140,7 +140,7 @@ term_settings_theme :: proc "contextless" (p: ui.Chrome_Palette) -> gui_widgets.
 term_menu_theme :: proc "contextless" (p: ui.Chrome_Palette) -> gui_widgets.Menu_Theme {
 	def := gui_widgets.MENU_THEME_DEFAULT
 	return gui_widgets.Menu_Theme{
-		bg                   = gui.Color(p.panel_bg),
+		bg                   = gui.Color(p.panel_bg | 0xFF),
 		border               = gui.Color(p.border_strong),
 		top_highlight        = gui.Color(p.top_highlight),
 		bottom_shade         = gui.Color(p.bottom_shade),
@@ -202,6 +202,9 @@ term_popup_chips_theme :: proc "contextless" (p: ui.Chrome_Palette) -> gui_widge
 		running           = gui.Color(p.accent),
 		more_bg           = gui.Color(p.surface_raised),
 		more_hover_bg     = gui.Color(p.surface_hover),
+		divider           = gui.Color(p.divider),
+		add_icon          = gui.Color(p.text_muted),
+		add_hover_bg      = gui.Color(p.pill_hover),
 		border_width      = 1,
 		open_border_width = 1.5,
 		height            = 30,

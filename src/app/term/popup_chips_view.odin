@@ -66,13 +66,20 @@ NEW_POPUP_HINT_GAP :: f32(5)
 @(private = "file")
 NEW_POPUP_BUTTON_HOVER_BG :: gui.Color(0x45475AF0) // surface1, 0.94
 
+// top_bar_new_popup_width returns the logical width of the standalone New Popup pill
+// (without any outer gap).
+top_bar_new_popup_width :: proc(ui: ^gui.Ui, compact: bool) -> f32 {
+	if ui == nil || compact do return TOP_BAR_NEW_POPUP_SIZE
+	label_w := gui.measure_text(ui, NEW_POPUP_LABEL, NEW_POPUP_LABEL_FONT).x
+	return NEW_POPUP_PAD_LEFT + NEW_POPUP_ICON_BOX + NEW_POPUP_GAP + label_w + NEW_POPUP_PAD_RIGHT
+}
+
 // top_bar_new_popup_reserve returns the right-edge space (button width + gap) reserved for the
 // New Popup pill. When compact is false it includes the "New Popup" label width.
 top_bar_new_popup_reserve :: proc(ui: ^gui.Ui, window_w: f32, compact: bool) -> f32 {
 	if ui == nil || window_w <= 2 * POPUP_CHIPS_MARGIN + TOP_BAR_NEW_POPUP_SIZE do return 0
 	if compact do return TOP_BAR_NEW_POPUP_RESERVE
-	label_w := gui.measure_text(ui, NEW_POPUP_LABEL, NEW_POPUP_LABEL_FONT).x
-	return NEW_POPUP_PAD_LEFT + NEW_POPUP_ICON_BOX + NEW_POPUP_GAP + label_w + NEW_POPUP_PAD_RIGHT + POPUP_CHIPS_MARGIN
+	return top_bar_new_popup_width(ui, false) + POPUP_CHIPS_MARGIN
 }
 
 // Catppuccin Mocha accents.
@@ -197,17 +204,68 @@ _np_alpha :: proc "contextless" (c: gui.Color, a: f32) -> gui.Color {
 	return gui.rgba(r, g, b, u8(base * clamp(a, 0, 1) * 255 + 0.5))
 }
 
-// top_bar_new_popup_button draws the "New Popup" pill at the far right edge of the top bar,
-// vertically centered with pill. It shows a dashed-backdrop floating-window icon + "New Popup"
-// label when not compact (matching Term's labeled top-bar pills), and collapses to the icon
-// circle with a hover hint when compact.
-top_bar_new_popup_button :: proc(ui: ^gui.Ui, window_w: f32, pill: gui.Layout_Rect, opacity: f32, compact: bool) -> (clicked: bool) {
-	if ui == nil || window_w <= 2 * POPUP_CHIPS_MARGIN + TOP_BAR_NEW_POPUP_SIZE do return false
+// popup_chips_unified_width is the width of the single unified popup pill (stacked avatars +
+// count + inline New Popup button when count > 0, or standalone New Popup pill when count == 0).
+popup_chips_unified_width :: proc(ui: ^gui.Ui, count: int, compact: bool) -> f32 {
+	if ui == nil do return 0
+	if count <= 0 do return top_bar_new_popup_width(ui, compact)
+	theme := term_popup_chips_theme(term_palette())
+	if compact {
+		return gui_widgets.popup_chips_stack_width(ui, count, theme, show_count = true, show_add = true)
+	}
+	return gui_widgets.popup_chips_stack_width(ui, count, theme, show_count = true, show_add = true, singular = "popup", plural = "popups")
+}
+
+// popup_chips_build_unified draws the single unified popup pill ending at right_x:
+//   - count > 0: one stacked-avatar pill where each avatar opens its popup directly,
+//     the count badge opens the popup list popover, and the inline "+" creates a popup.
+//   - count == 0: standalone New Popup pill ending at right_x
+popup_chips_build_unified :: proc(
+	ui: ^gui.Ui,
+	v: ^Popup_Chips_View,
+	right_x, y, pill_h, max_width, opacity: f32,
+	compact_empty: bool,
+) -> (clicked: Overview_Target, stack_clicked, new_clicked: bool) {
+	if ui == nil do return {}, false, false
+	if v == nil || v.count == 0 {
+		btn_w := top_bar_new_popup_width(ui, compact_empty)
+		if btn_w > max_width && !compact_empty {
+			compact_empty_eff := true
+			return {}, false, top_bar_new_popup_button_at(ui, right_x, y, pill_h, opacity, compact_empty_eff)
+		}
+		return {}, false, top_bar_new_popup_button_at(ui, right_x, y, pill_h, opacity, compact_empty)
+	}
+	theme := term_popup_chips_theme(term_palette())
+	res := gui_widgets.popup_chips(ui, {
+		right_x                 = right_x,
+		y                       = y + (pill_h - theme.height) / 2,
+		max_width               = max_width,
+		chips                   = v.chips[:v.count],
+		opacity                 = opacity,
+		always_stack            = true,
+		clickable_stack_avatars = true,
+		show_count              = true,
+		count_singular          = "" if compact_empty else "popup",
+		count_plural            = "" if compact_empty else "popups",
+		count_hint              = "Show all popups",
+		show_add_button         = true,
+		add_hint                = NEW_POPUP_LABEL,
+		theme                   = theme,
+	})
+	if res.clicked {
+		for chip, i in v.chips[:v.count] do if chip.id == res.clicked_id do clicked = v.targets[i]
+	}
+	return clicked, res.overflow_clicked, res.add_clicked
+}
+
+// top_bar_new_popup_button_at draws the standalone New Popup pill whose right edge is right_x.
+top_bar_new_popup_button_at :: proc(ui: ^gui.Ui, right_x, pill_y, pill_h, opacity: f32, compact: bool) -> (clicked: bool) {
+	if ui == nil || right_x <= TOP_BAR_NEW_POPUP_SIZE do return false
 	p := term_palette()
 	theme := term_popup_chips_theme(p)
-	btn_w := TOP_BAR_NEW_POPUP_SIZE if compact else (NEW_POPUP_PAD_LEFT + NEW_POPUP_ICON_BOX + NEW_POPUP_GAP + gui.measure_text(ui, NEW_POPUP_LABEL, NEW_POPUP_LABEL_FONT).x + NEW_POPUP_PAD_RIGHT)
-	x := window_w - POPUP_CHIPS_MARGIN - btn_w
-	y := pill.y + (pill.h - TOP_BAR_NEW_POPUP_SIZE) / 2
+	btn_w := top_bar_new_popup_width(ui, compact)
+	x := right_x - btn_w
+	y := pill_y + (pill_h - TOP_BAR_NEW_POPUP_SIZE) / 2
 	style := gui.Style {
 		position    = .Absolute,
 		inset       = {left = gui.px(x), top = gui.px(y)},
@@ -238,7 +296,6 @@ top_bar_new_popup_button :: proc(ui: ^gui.Ui, window_w: f32, pill: gui.Layout_Re
 		flags         = {.Hit},
 	})
 
-	// Geometric "floating popup inside terminal" icon: dashed outer pane + solid elevated card.
 	fg := theme.label_text
 	cutout := _np_alpha(bg, 1.0)
 	gui.node_open(ui, "np_icon", {width = gui.px(NEW_POPUP_ICON_BOX), height = gui.px(NEW_POPUP_ICON_BOX), shrink = 0}, {})
@@ -289,4 +346,11 @@ top_bar_new_popup_button :: proc(ui: ^gui.Ui, window_w: f32, pill: gui.Layout_Re
 		gui.node_close(ui)
 	}
 	return .Clicked in r
+}
+
+// top_bar_new_popup_button draws the "New Popup" pill at the far right edge of the top bar,
+// vertically centered with pill.
+top_bar_new_popup_button :: proc(ui: ^gui.Ui, window_w: f32, pill: gui.Layout_Rect, opacity: f32, compact: bool) -> (clicked: bool) {
+	if ui == nil || window_w <= 2 * POPUP_CHIPS_MARGIN + TOP_BAR_NEW_POPUP_SIZE do return false
+	return top_bar_new_popup_button_at(ui, window_w - POPUP_CHIPS_MARGIN, pill.y, pill.h, opacity, compact)
 }

@@ -433,9 +433,12 @@ overview_rename_begin :: proc(app: ^Term_App, target: Overview_Target) {
 
 overview_rename_cancel :: proc(o: ^Overview_State) {
 	if o == nil || o.rename_target.kind == .None do return
+	close_now := o.close_after_rename
+	o.close_after_rename = false
 	o.rename_target = {}
 	clear(&o.rename_buf)
 	o.stale = true
+	if close_now do overview_close(o)
 }
 
 overview_rename_commit :: proc(app: ^Term_App) {

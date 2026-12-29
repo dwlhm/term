@@ -12,6 +12,7 @@ package term
 // before the next frame. Nothing changes tabs while a frame is being built.
 
 import "core:mem"
+import "core:fmt"
 import "core:os"
 import "core:strings"
 import "../../../packages/gui"
@@ -93,10 +94,11 @@ Overview_State :: struct {
 	depth:            int, // 0 = closed
 	covered:          bool, // a Term dialog or a peek is in front: nothing done to the cards counts
 	stale:            bool, // the cards do not match the place or the filter yet
-	filter:           [dynamic]u8,
-	rename_buf:       [dynamic]u8,
-	rename_target:    Overview_Target,
-	menu:             Overview_Menu_State,
+	filter:             [dynamic]u8,
+	rename_buf:         [dynamic]u8,
+	rename_target:      Overview_Target,
+	close_after_rename: bool, // true when Overview was opened solely for a top-bar Rename Group
+	menu:               Overview_Menu_State,
 	last_menu_anchor: gui.Layout_Rect,
 	selected:         int,
 	multi_select:     bool,
@@ -169,6 +171,7 @@ overview_place :: proc(o: ^Overview_State) -> ^Overview_Place {
 overview_close :: proc(o: ^Overview_State) {
 	if !overview_is_open(o) do return
 	o.depth = 0
+	o.close_after_rename = false
 	o.pending = {}
 	overview_menu_close(&o.menu)
 	overview_rename_cancel(o)
@@ -262,7 +265,9 @@ overview_first_crumb :: proc(o: ^Overview_State) -> int {
 
 // overview_build shows the cards of the last sync and keeps what was done with them.
 overview_build :: proc(ui: ^gui.Ui, o: ^Overview_State) {
-	res := gui_widgets.overview(ui, o.props)
+	props := o.props
+	props.non_modal = true
+	res := gui_widgets.overview(ui, props)
 	o.last_menu_anchor = res.menu_anchor
 	if res.filter_changed do o.stale = true
 
@@ -421,6 +426,11 @@ app_startup_overview_check :: proc(app: ^Term_App) {
 	if overview_is_open(&app.overview) || app.cmd_center.visible || app.quit.dialog.anim.visible || app.takeover.anim.visible do return
 	if sess_feat.session_registry_count(&app.session_reg) > 0 || len(app.tabs_mgr.groups) > 0 {
 		app_overview_toggle(app, {level = .Groups})
+		if bg_n := sess_feat.session_registry_count(&app.session_reg); bg_n > 0 {
+			msg_buf: [64]u8
+			msg := fmt.bprintf(msg_buf[:], "%d background %s still running", bg_n, "session is" if bg_n == 1 else "sessions are")
+			app_show_tab_notice(app, msg, "Open BACKGROUND to resume")
+		}
 		app_mark_chrome_dirty(app)
 	}
 }

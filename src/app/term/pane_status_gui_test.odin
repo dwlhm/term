@@ -507,18 +507,18 @@ test_top_bar_new_popup_button_shows_and_clicks :: proc(t: ^testing.T) {
 	_, _ = _open(&f, "zsh")
 	_run(t, &f)
 
-	// At normal window width the labeled "New Popup" pill sits at the far right of the top bar.
+	// At normal window width the labeled "New Popup" pill sits just left of the Ghost Flat Global Zone.
 	_expect_text(t, &f, "New Popup", true)
 	btn: gui.Layout_Rect
 	found := false
 	for c in gui.commands(&f.app.gui.ui) {
-		if c.kind == .Rect && c.rect.h == TOP_BAR_NEW_POPUP_SIZE && c.radius == TOP_BAR_NEW_POPUP_SIZE / 2 && c.rect.x + c.rect.w == f.app.gui.size.x - 8 {
+		if c.kind == .Rect && c.rect.h == TOP_BAR_NEW_POPUP_SIZE && c.radius == TOP_BAR_NEW_POPUP_SIZE / 2 && abs(c.rect.x + c.rect.w - f.app.gui.top_bar_popup_right_x) <= 1 {
 			btn = c.rect
 			found = true
 			break
 		}
 	}
-	testing.expect(t, found, "New Popup pill rendered at far right of top bar")
+	testing.expect(t, found, "New Popup pill rendered left of global zone")
 	testing.expect(t, btn.w > TOP_BAR_NEW_POPUP_SIZE, "labeled pill is wider than icon-only circle")
 
 	cx, cy := btn.x + btn.w / 2, btn.y + btn.h / 2

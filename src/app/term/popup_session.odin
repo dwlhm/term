@@ -6,25 +6,97 @@ package term
 // with its tab.
 
 import hl "../../../packages/headless"
+import gui_widgets "../../../packages/gui/widgets"
+import pipeline "../../../packages/composer/pipeline"
+import scheduler "../../../packages/composer/scheduler"
 import chrome_splits "../../../packages/splits"
 import mux_feat "../../features/multiplexer"
+import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"
 import damage "../../../packages/vt/damage"
 
+POPUP_CASCADE_STEP :: f32(28)
+
 // app_open_popup_session makes pane_id, which is in no tab yet, a popup of the active tab and
-// focuses it.
+// focuses it. Cascades position when other popups are already visible on the tab so they never
+// stack identically.
 app_open_popup_session :: proc(app: ^Term_App, pane_id: u32, title: string) -> bool {
 	_, tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
 	if tab == nil do return false
 	back := app_tab_tiled_pane(app, tab)
+	// Count already-visible popups on this tab before adding the new one.
+	existing_visible := 0
+	for &ep in app.mux.panes {
+		if !ep.is_floating || ep.is_minimized || ep.id == pane_id do continue
+		if mux_feat.pane_is_popup_session(&ep) && ep.popup.tab_id == tab.id {
+			existing_visible += 1
+		}
+	}
 	if !mux_feat.multiplexer_make_popup_session(&app.mux, pane_id, tab.id, _cut_utf8(title, mux_feat.POPUP_TITLE_MAX)) do return false
 	p := mux_feat.multiplexer_get_pane(&app.mux, pane_id)
 	p.popup.return_pane_id = back
+	if existing_visible > 0 && app.layout.screen_w > 0 && app.layout.screen_h > 0 {
+		area := layout_compute_content_area(&app.layout)
+		base := popup_session_rect(area, app.layout.metrics)
+		scale := max(f32(1.0), app.layout.metrics.scale)
+		step := f32((existing_visible % 6)) * POPUP_CASCADE_STEP
+		// Offset relative to content_area origin in logical px; _popup_fit_place clamps inside area.
+		p.placed = [2]f32{
+			(base[0] - area[0]) / scale + step,
+			(base[1] - area[1]) / scale + step,
+		}
+	}
+	// Reset popup opacity spring to 1.0 and pre-sync popup layer so the first popup appears
+	// atomically with zero 1-frame flicker or fade-from-0.5 flash.
+	app.gui.popup_opacity_anim.opacity = 1.0
+	app.gui.popup_opacity_anim.vel = 0
+	app.gui.popup_opacity_anim.has_init = true
+	app.gui.popup_opacity_anim.has_time = false
 	_focus_tab_pane(app, tab, pane_id)
 	_ = app_sync_layout_and_winsize(app, false)
+	composer_view_sync_popup(&app.composer, true)
+	pipeline.composer_pipeline_mark_dirty(&app.composer.pipe, TERMINAL_LAYER_ID)
+	scheduler.scheduler_mark_damage(&app.composer.sched, TERMINAL_LAYER_ID)
+	pipeline.composer_pipeline_mark_dirty(&app.composer.pipe, POPUP_LAYER_ID)
+	scheduler.scheduler_mark_damage(&app.composer.sched, POPUP_LAYER_ID)
 	damage.damage_mark_all(&p.session.term.damage)
 	app_mark_chrome_dirty(app)
 	return true
+}
+
+// app_toggle_popup_maximize toggles a floating popup between filling the content
+// area (below its header pill) and its previous size/position.
+app_toggle_popup_maximize :: proc(app: ^Term_App, pane_id: u32) {
+	if app == nil || pane_id == 0 do return
+	p := mux_feat.multiplexer_get_pane(&app.mux, pane_id)
+	if p == nil || !p.is_floating || p.is_minimized do return
+
+	if p.popup_maximized {
+		p.placed = p.popup_restore_placed
+		p.sized = p.popup_restore_sized
+		p.popup_maximized = false
+		p.popup_restore_placed = nil
+		p.popup_restore_sized = nil
+	} else {
+		p.popup_restore_placed = p.placed
+		p.popup_restore_sized = p.sized
+		area := layout_compute_content_area(&app.layout)
+		scale := max(f32(1.0), app.layout.metrics.scale)
+		pill_h := gui_widgets.PANEL_PILL_RISE
+		margin := POPUP_MARGIN
+		max_w := max(POPUP_MIN_SIZE.x, area[2] / scale - 2.0 * margin)
+		max_h := max(POPUP_MIN_SIZE.y, area[3] / scale - pill_h - 2.0 * margin)
+		p.placed = [2]f32{margin, pill_h + margin}
+		p.sized = [2]f32{max_w, max_h}
+		p.popup_maximized = true
+	}
+	_ = app_sync_layout_and_winsize(app, false)
+	if p.session != nil {
+		if _, d, _ := sess_feat.session_pane_parts(p.session, p.surface_id); d != nil {
+			damage.damage_mark_all(d)
+		}
+	}
+	app_mark_chrome_dirty(app)
 }
 
 // app_open_popup_for_pane spawns a new shell popup in the active tab (9a/9n hover button).

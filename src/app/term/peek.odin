@@ -55,6 +55,7 @@ Peek_State :: struct {
 	title_len:            int,
 	pane_id:              u32,
 	prev_focused_pane_id: u32,
+	opened_from_overview: bool, // true when opened from Overview (closing Overview closes Peek); false from Top Bar popover
 	pending_close:        bool, // clicked in the last frame, for app_peek_run
 	pending_promote:      bool,
 }
@@ -137,7 +138,10 @@ app_peek_open :: proc(app: ^Term_App, id: u32, peer: string) -> bool {
 	pane.rect = rect
 
 	next.prev_focused_pane_id = app.mux.focused_pane_id
+	next.opened_from_overview = overview_is_open(&app.overview)
 	app.peek = next
+	app.gui.top_bar_popover = .None
+	top_bar_bg_select_reset(&app.gui.top_bar_bg_sel)
 	_leave_terminal(app)
 	_focus(app, next.pane_id)
 	app_sync_layout_and_winsize(app, false)
@@ -243,7 +247,9 @@ _mark_dirty :: proc(app: ^Term_App) {
 // app_peek_sync ends a peek that is not in front any more. Runs before every gui frame.
 app_peek_sync :: proc(app: ^Term_App) {
 	if !app.peek.active do return
-	if !overview_is_open(&app.overview) || app.mux.focused_pane_id != app.peek.pane_id do app_peek_close(app)
+	if (app.peek.opened_from_overview && !overview_is_open(&app.overview)) || app.mux.focused_pane_id != app.peek.pane_id {
+		app_peek_close(app)
+	}
 }
 
 // app_peek_sync_rect places the terminal after the other panes were laid out.

@@ -175,6 +175,9 @@ app_handle_mouse_button_down :: proc(app: ^Term_App, ev: sdl3.MouseButtonEvent) 
 		return
 	}
 
+	// Below top bar (terminal content, dividers, scrollbars): never let AppKit drag the window.
+	plat_win.platform_set_window_movable(app.window.handle, false)
+
 	// 1. Right-click on pane opens native macOS NSMenu
 	if ev.button == sdl3.BUTTON_RIGHT {
 		if p := app_pane_at(app, mx, my); p != nil {
@@ -340,9 +343,26 @@ app_handle_mouse_wheel :: proc(app: ^Term_App, ev: sdl3.MouseWheelEvent) {
 	}
 }
 
-app_handle_text_input :: proc(app: ^Term_App, text: string) {
+app_handle_text_editing :: proc(app: ^Term_App, ev: sdl3.TextEditingEvent) {
+	if app == nil do return
+	if app.quit.dialog.anim.visible || app.takeover.anim.visible || app.cmd_center.visible do return
+	text := string(ev.text)
+	if len(text) > 0 {
+		// Never let an earlier non-IME suppress_text_input drop the upcoming IME commit.
+		app.suppress_text_input = false
+	}
+	if ime_on_editing(&app.ime, text, ev.start, ev.length) {
+		app_mark_chrome_dirty(app)
+	}
+}
+
+app_handle_text_input :: proc(app: ^Term_App, text: string, timestamp: u64 = 0) {
 	if app.quit.dialog.anim.visible || app.takeover.anim.visible do return // modal: typing never reaches a pane
-	if app.suppress_text_input {
+	was_composing := ime_on_commit(&app.ime, timestamp)
+	if was_composing {
+		app.suppress_text_input = false
+		app_mark_chrome_dirty(app)
+	} else if app.suppress_text_input {
 		app.suppress_text_input = false
 		return
 	}
@@ -364,8 +384,13 @@ app_handle_text_input :: proc(app: ^Term_App, text: string) {
 }
 
 app_handle_key_down :: proc(app: ^Term_App, ev: sdl3.KeyboardEvent) {
+	// Reset any stale suppress flag from a previous keystroke whose TEXT_INPUT never fired.
+	app.suppress_text_input = false
 	if quit_dialog_handle_key(app, ev.key) || takeover_dialog_handle_key(app, ev.key) {
 		app_mark_chrome_dirty(app)
+		return
+	}
+	if ime_should_consume_key(&app.ime, ev) {
 		return
 	}
 	if pressed := key_event_from_sdl(ev); app.peek.active && (keymap.Chord{pressed.key, pressed.mods}) == PEEK_CLOSE_CHORD {
@@ -642,6 +667,137 @@ app_run_gui_actions :: proc(app: ^Term_App) -> (ran: bool) {
 		app_show_tab_context_menu(app, app.tabs_mgr.active_idx, pos.x, pos.y)
 		ran = true
 	}
+	if tb := app.gui.top_bar_res; gui_host_top_bar_has_pending(&app.gui) {
+		app.gui.top_bar_res = {}
+		if tb.select_group_id != 0 {
+			target_idx := -1
+			if g := tabs_feat.tabs_manager_find_group(&app.tabs_mgr, tb.select_group_id); g != nil && g.last_active_tab_id != 0 {
+				if idx := tabs_feat.tabs_manager_tab_index(&app.tabs_mgr, g.last_active_tab_id); idx >= 0 && app.tabs_mgr.entries[idx].group_id == tb.select_group_id {
+					target_idx = idx
+				}
+			}
+			if target_idx < 0 {
+				for &e, i in app.tabs_mgr.entries {
+					if e.group_id == tb.select_group_id {
+						target_idx = i
+						break
+					}
+				}
+			}
+			if target_idx >= 0 {
+				app_select_tab(app, target_idx)
+			} else {
+				// Empty group: spawn its first tab inside that group so clicking any group works.
+				_ = app_new_tab_in_group(app, tb.select_group_id)
+			}
+			overview_close(&app.overview)
+			ran = true
+		}
+		if tb.select_ungrouped {
+			best_idx := -1
+			best_seq: u64 = 0
+			for &e, i in app.tabs_mgr.entries {
+				if e.group_id != 0 do continue
+				if best_idx < 0 || e.last_used > best_seq {
+					best_idx = i
+					best_seq = e.last_used
+				}
+			}
+			if best_idx >= 0 do app_select_tab(app, best_idx)
+			overview_close(&app.overview)
+			ran = true
+		}
+		if tb.active_group_clicked || tb.overview_clicked {
+			app_execute_action(app, .Tab_Overview_Toggle)
+			ran = true
+		}
+		if tb.new_group_clicked {
+			_ = app_create_new_group_and_select(app)
+			overview_close(&app.overview)
+			ran = true
+		}
+		if tb.select_tab_id != 0 {
+			if idx := tabs_feat.tabs_manager_tab_index(&app.tabs_mgr, tb.select_tab_id); idx >= 0 {
+				app_select_tab(app, idx)
+			}
+			overview_close(&app.overview)
+			ran = true
+		}
+		if tb.close_tab_id != 0 {
+			if idx := tabs_feat.tabs_manager_tab_index(&app.tabs_mgr, tb.close_tab_id); idx >= 0 {
+				app_request_close_tabs(app, idx)
+			}
+			ran = true
+		}
+		if tb.new_tab_clicked {
+			app_new_tab_in_active_group(app)
+			overview_close(&app.overview)
+			ran = true
+		}
+		if tb.tab_overflow_clicked {
+			app_execute_action(app, .Tab_List_Toggle)
+			ran = true
+		}
+		if tb.tab_menu_tab_id != 0 {
+			if idx := tabs_feat.tabs_manager_tab_index(&app.tabs_mgr, tb.tab_menu_tab_id); idx >= 0 {
+				pos := tb.tab_menu_pos * app.gui.density
+				app_show_tab_context_menu(app, idx, pos.x, pos.y)
+			}
+			ran = true
+		}
+		if tb.group_menu_id != 0 {
+			pos := tb.group_menu_pos * app.gui.density
+			app_show_group_context_menu(app, tb.group_menu_id, pos.x, pos.y)
+			ran = true
+		}
+		if tb.move_tab_id != 0 && tb.move_tab_beside_id != 0 {
+			_ = tabs_feat.tabs_manager_place_tab(&app.tabs_mgr, tb.move_tab_id, tb.move_tab_beside_id, tb.move_tab_after)
+			app_mark_chrome_dirty(app)
+			ran = true
+		}
+		if tb.move_group_id != 0 && tb.move_group_beside_id != 0 {
+			_ = tabs_feat.tabs_manager_place_group(&app.tabs_mgr, tb.move_group_id, tb.move_group_beside_id, tb.move_group_after)
+			app_mark_chrome_dirty(app)
+			ran = true
+		}
+		if tb.popup_toggle.kind != .None {
+			_ = app_toggle_popup(app, tb.popup_toggle.pane_id, tb.popup_toggle.surface_id)
+			overview_close(&app.overview)
+			ran = true
+		}
+		if tb.popup_close.kind != .None {
+			app_close_popup(app, tb.popup_close.pane_id, tb.popup_close.surface_id)
+			ran = true
+		}
+		if tb.popup_new_clicked {
+			_ = app_open_popup_for_pane(app, app.mux.focused_pane_id)
+			overview_close(&app.overview)
+			ran = true
+		}
+		if tb.popups_open_overview {
+			app_overview_open_popups(app)
+			ran = true
+		}
+		if tb.bg_open_overview {
+			app_overview_toggle(app, {level = .Background})
+			ran = true
+		}
+		if tb.bg_peek_id != 0 {
+			peer := tb.bg_peek_peer
+			_ = app_peek_open(app, tb.bg_peek_id, sess_feat.registry_text(&peer))
+			ran = true
+		}
+		if tb.bg_attach_id != 0 {
+			peer := tb.bg_attach_peer
+			_ = app_attach_background_session(app, tb.bg_attach_id, sess_feat.registry_text(&peer))
+			overview_close(&app.overview)
+			ran = true
+		}
+		if tb.bg_kill_count > 0 {
+			app_request_kill_sessions(app, tb.bg_kill_ids[:tb.bg_kill_count])
+			ran = true
+		}
+	}
 	if tab_id := app.gui.toast_open_tab; tab_id != 0 {
 		app.gui.toast_open_tab = 0
 		app_select_tab(app, tabs_feat.tabs_manager_tab_index(&app.tabs_mgr, tab_id))
@@ -654,6 +810,7 @@ app_run_gui_actions :: proc(app: ^Term_App) -> (ran: bool) {
 	}
 	if popup := app.gui.popup_open; popup.kind != .None {
 		app.gui.popup_open = {}
+		overview_close(&app.overview)
 		_ = app_toggle_popup(app, popup.pane_id, popup.surface_id) // false: it closed since the click
 		ran = true
 	}
@@ -670,6 +827,11 @@ app_run_gui_actions :: proc(app: ^Term_App) -> (ran: bool) {
 	if pane_id := app.gui.popup_minimize; pane_id != 0 {
 		app.gui.popup_minimize = 0
 		app_minimize_popup(app, pane_id)
+		ran = true
+	}
+	if pane_id := app.gui.popup_maximize; pane_id != 0 {
+		app.gui.popup_maximize = 0
+		app_toggle_popup_maximize(app, pane_id)
 		ran = true
 	}
 	if pane_id := app.gui.popup_close; pane_id != 0 {
@@ -689,6 +851,7 @@ app_run_gui_actions :: proc(app: ^Term_App) -> (ran: bool) {
 	if app.gui.popup_new_clicked {
 		app.gui.popup_new_clicked = false
 		_ = app_open_popup_for_pane(app, app.mux.focused_pane_id)
+		overview_close(&app.overview)
 		ran = true
 	}
 	if res := app.gui.zoom_res; res != {} {
@@ -700,6 +863,11 @@ app_run_gui_actions :: proc(app: ^Term_App) -> (ran: bool) {
 	if drop := app.gui.status_drop; drop.pane_id != 0 {
 		app.gui.status_drop = {}
 		app_move_status_corner(app, drop.pane_id, status_corner_from_anchor(drop.corner))
+		ran = true
+	}
+	if app.gui.banner_takeover {
+		app.gui.banner_takeover = false
+		app_takeover_open(app)
 		ran = true
 	}
 	if act := app.gui.pane_hover_action; act.pane_id != 0 {
@@ -727,6 +895,8 @@ app_run_gui_actions :: proc(app: ^Term_App) -> (ran: bool) {
 		ran = true
 	}
 	if icon_picker_poll(app) do ran = true
+	if folder_picker_poll(app) do ran = true
+	if app_poll_main_menu(app) do ran = true
 	if app.gui.settings_has_res {
 		res := app.gui.settings_res
 		app.gui.settings_has_res = false
@@ -806,6 +976,8 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 		case .WINDOW_FOCUS_LOST:
 			app.window_focused = false
 			keymap.resolver_reset(&app.key_resolver)
+			ime_clear(&app.ime)
+			app.suppress_text_input = false
 			gui_host_on_focus_lost(&app.gui)
 			pane := mux_feat.multiplexer_get_focused_pane(&app.mux)
 			if pane != nil && pane.session != nil {
@@ -848,16 +1020,15 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 				continue
 			}
 
-			part, in_bar := _top_bar_hit(app, mx, my)
+			_, in_bar := _top_bar_hit(app, mx, my)
 			app.layout.top_bar_hovered = in_bar
-			if part != app.layout.pill_hover {
-				app.layout.pill_hover = part
+			if _clear_pill_hover(app) {
 				app_mark_chrome_dirty(app)
 				dirty.chrome = true
 			}
 
-			// Over the pill a click opens the Overview, so the window must not start a drag there.
-			plat_win.platform_set_window_movable(app.window.handle, !(in_bar && part != .None))
+			// Only empty top-bar space may move the window; dragging inside terminal panes selects text.
+			plat_win.platform_set_window_movable(app.window.handle, in_bar && !app.layout.is_fullscreen)
 
 			// A0. Dragging the scrollback thumb
 			if scrollbar_drag_active(app) {
@@ -1002,7 +1173,10 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 		case .MOUSE_BUTTON_UP:
 			dirty.chrome = true
 			dirty.term = true
-			plat_win.platform_set_window_movable(app.window.handle, true)
+			up_mx := f32(ev.button.x) * app.window.pixel_ratio
+			up_my := f32(ev.button.y) * app.window.pixel_ratio
+			_, up_in_bar := _top_bar_hit(app, up_mx, up_my)
+			plat_win.platform_set_window_movable(app.window.handle, up_in_bar && !app.layout.is_fullscreen)
 			if scrollbar_drag_active(app) {
 				scrollbar_end_drag(app)
 				app_mark_chrome_dirty(app)
@@ -1051,12 +1225,16 @@ app_process_events :: proc(app: ^Term_App, non_blocking: bool = false) -> (dirty
 			dirty.term = true
 			dirty.chrome = true
 			app_handle_mouse_wheel(app, ev.wheel)
+		case .TEXT_EDITING:
+			dirty.term = true
+			dirty.chrome = true
+			app_handle_text_editing(app, ev.edit)
 		case .TEXT_INPUT:
 			dirty.term = true
 			dirty.chrome = true
 			cursor_reset_blink(&app.cursor, u64(time.duration_nanoseconds(time.since(app.start_time))))
 			diagnostics_text(&app.diag, string(ev.text.text))
-			app_handle_text_input(app, string(ev.text.text))
+			app_handle_text_input(app, string(ev.text.text), ev.text.timestamp)
 		case .KEY_DOWN:
 			dirty.term = true
 			dirty.chrome = true

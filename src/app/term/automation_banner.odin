@@ -66,7 +66,7 @@ automation_banner_props :: proc(
 	dot := term_color(p.accent)
 	switch {
 	case len(owner) == 0:
-		text, dot = "No automation drives a pane here", term_color(p.text_faint)
+		text, dot = "No program is controlling this pane", term_color(p.text_faint)
 	case pass:
 		text, dot = fmt.bprintf(text_buf[:], "%s waits for you: type here", owner), term_color(p.success)
 	case held:
@@ -90,6 +90,7 @@ automation_banner_props :: proc(
 		text      = text,
 		dot_color = dot,
 		highlight = pass || held,
+		clickable = len(owner) > 0 && !pass,
 		opacity   = 1.0,
 		theme     = term_banner_theme(p),
 	}, true

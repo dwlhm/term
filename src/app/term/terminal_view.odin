@@ -195,6 +195,7 @@ terminal_view_encode_pane :: proc(
 	surface_id: u16 = 0,
 	on_card: bool = false, // the gui draws the background: a popup's card
 	search_highlight: bool = false,
+	search_query: string = "",
 ) -> (dirty_cells: int) {
 	if tv == nil || rawptr(enc) == nil || sess == nil || rawptr(target_view) == nil || text_atlas == nil do return 0
 	g, d, _ := sess_feat.session_pane_parts(sess, surface_id)
@@ -205,10 +206,15 @@ terminal_view_encode_pane :: proc(
 	if rend == nil do return 0
 
 	sel_active := mouse != nil && mouse.selection.active && mouse.selection.pane_id == pane_id
-	sel_r_start := mouse.selection.start_cell.row if sel_active else -1
-	sel_c_start := mouse.selection.start_cell.col if sel_active else -1
-	sel_r_end := mouse.selection.end_cell.row if sel_active else -1
-	sel_c_end := mouse.selection.end_cell.col if sel_active else -1
+	sel_r_start, sel_c_start, sel_r_end, sel_c_end := -1, -1, -1, -1
+	if sel_active {
+		if norm, ok := selection_normalize(mouse.selection); ok {
+			sel_r_start, sel_c_start = norm.start_row, norm.start_col
+			sel_r_end, sel_c_end = norm.end_row, norm.end_col
+		} else {
+			sel_active = false
+		}
+	}
 
 	hover := terminal_render.Hyperlink_Highlight{}
 	if mouse != nil && mouse.hover_link.active && mouse.hover_link.pane_id == pane_id {
@@ -276,6 +282,7 @@ terminal_view_encode_pane :: proc(
 		opacity,
 		terminal_render.theme_search_match_fg() if search_highlight else terminal_render.theme_selection_fg(),
 		terminal_render.theme_search_match_bg() if search_highlight else terminal_render.theme_selection_bg(),
+		search_query,
 	)
 	g^, d^ = sess.term.grid, sess.term.damage
 	sess.term.grid, sess.term.damage = saved_g, saved_d
@@ -304,10 +311,15 @@ terminal_view_render_pane :: proc(
 	if rend == nil do return
 
 	sel_active := mouse != nil && mouse.selection.active && mouse.selection.pane_id == pane_id
-	sel_r_start := mouse.selection.start_cell.row if sel_active else -1
-	sel_c_start := mouse.selection.start_cell.col if sel_active else -1
-	sel_r_end := mouse.selection.end_cell.row if sel_active else -1
-	sel_c_end := mouse.selection.end_cell.col if sel_active else -1
+	sel_r_start, sel_c_start, sel_r_end, sel_c_end := -1, -1, -1, -1
+	if sel_active {
+		if norm, ok := selection_normalize(mouse.selection); ok {
+			sel_r_start, sel_c_start = norm.start_row, norm.start_col
+			sel_r_end, sel_c_end = norm.end_row, norm.end_col
+		} else {
+			sel_active = false
+		}
+	}
 
 	hover := terminal_render.Hyperlink_Highlight{}
 	if mouse != nil && mouse.hover_link.active && mouse.hover_link.pane_id == pane_id {

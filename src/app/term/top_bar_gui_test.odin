@@ -1,0 +1,658 @@
+package term
+
+// Top bar navigation tests (Option A + Unified Single Popup Pill + Ghost Flat Global Zone):
+// group switching, active-group tab strip, off-group toast suppression, floating popovers
+// for Popups and Background Sessions, and zero steady-state allocations.
+
+import "core:fmt"
+import "core:mem"
+import "core:testing"
+import "core:time"
+import contract "../../../packages/composer/backend"
+import layer "../../../packages/composer/layer"
+import "../../../packages/gui"
+import hl "../../../packages/headless"
+import keymap "../../../packages/keymap"
+import proto "../../../packages/session_wire"
+import "vendor:sdl3"
+import mux_feat "../../features/multiplexer"
+import sess_feat "../../features/session"
+import tabs_feat "../../features/tabs"
+
+@(private = "file")
+TB_DEVICE := contract.Gpu_Device(uintptr(0x1D0))
+@(private = "file")
+TB_QUEUE := contract.Gpu_Queue(uintptr(0x1D1))
+@(private = "file")
+TB_WIN :: [2]f32{1280, 720}
+
+@(private = "file")
+TB_Fixture :: struct {
+	app:      ^Term_App,
+	sessions: [dynamic]^sess_feat.Terminal_Session,
+	saved:    Saved_Backend,
+}
+
+@(private = "file")
+_tb_setup :: proc(t: ^testing.T, f: ^TB_Fixture, allocator := context.allocator) {
+	f.saved = _save_backend()
+	_bind_fake()
+	f.app = new(Term_App)
+	app := f.app
+	app.running, app.window_visible, app.role = true, true, .Primary
+	app.window.pixel_ratio = 1
+	tabs_feat.tabs_manager_init(&app.tabs_mgr)
+	mux_feat.multiplexer_init(&app.mux, {
+		release = proc(_: rawptr, _: ^sess_feat.Terminal_Session, _: bool) {},
+	})
+	sess_feat.session_registry_init(&app.session_reg)
+	layout_init(&app.layout)
+	app.layout.screen_w, app.layout.screen_h = TB_WIN.x, TB_WIN.y
+	command_center_init(&app.cmd_center)
+	_, km_ok := term_keymap_init(&app.km, .Mac)
+	testing.expect(t, km_ok, "keymap")
+	_test_view(&app.composer)
+	testing.expect(t, gui_host_init(&app.gui, TB_DEVICE, TB_QUEUE, .BGRA8_Unorm, TB_WIN, 1, allocator), "gui")
+	overview_init(&app.overview, allocator)
+	app.gui.overview = &app.overview
+	app.gui.peek = &app.peek
+	app.gui.layout = &app.layout
+	app.gui.tabs = &app.tabs_mgr
+	app.gui.mux = &app.mux
+	app.gui.session_reg = &app.session_reg
+	app.gui.quit = &app.quit
+	app.gui.takeover = &app.takeover
+	app.gui.cmd_center = &app.cmd_center
+	app.gui.term_km = &app.km
+	app.gui.snapshots = &app.composer.snapshots
+}
+
+@(private = "file")
+_tb_teardown :: proc(f: ^TB_Fixture) {
+	app := f.app
+	layer.layer_pool_destroy(&app.composer.pipe.layer_pool)
+	gui_host_destroy(&app.gui)
+	overview_destroy(&app.overview)
+	command_center_destroy(&app.cmd_center)
+	keymap.keymap_destroy(&app.km)
+	sess_feat.session_registry_destroy(&app.session_reg)
+	tabs_feat.tabs_manager_destroy(&app.tabs_mgr)
+	delete(app.mux.panes)
+	for sess in f.sessions do sess_feat.session_destroy(sess)
+	delete(f.sessions)
+	free(app)
+	_restore_backend(f.saved)
+}
+
+@(private = "file")
+_tb_add_tab :: proc(f: ^TB_Fixture, title: string, group_id: u32 = 0) -> (tab_id: u32, sess: ^sess_feat.Terminal_Session) {
+	sess = sess_feat.session_create({cols = 80, rows = 24}, 0, {})
+	hl.session_set_info(sess, 10, 10, "zsh", "/src/term")
+	append(&f.sessions, sess)
+	pane_id := mux_feat.multiplexer_add_terminal_pane(&f.app.mux, sess)
+	idx: int
+	tab_id, idx = tabs_feat.tabs_manager_create_tab(&f.app.tabs_mgr, title, pane_id)
+	_ = tabs_feat.tabs_manager_set_custom_title(&f.app.tabs_mgr, idx, title)
+	if group_id != 0 do _ = tabs_feat.tabs_manager_assign_tab_group(&f.app.tabs_mgr, tab_id, group_id, true)
+	return
+}
+
+@(private = "file")
+_tb_run :: proc(t: ^testing.T, f: ^TB_Fixture, loc := #caller_location) {
+	for _ in 0 ..< 64 {
+		app_gui_frame(f.app)
+		acted := app_run_gui_actions(f.app)
+		wait := app_gui_wait_ms(f.app)
+		if !acted && (wait < 0 || wait >= 100) do return
+		if !acted && wait > 0 {
+			f.app.start_time = time.time_add(f.app.start_time, -time.Duration(wait) * time.Millisecond)
+		}
+	}
+	testing.expect(t, false, "gui comes to rest", loc = loc)
+}
+
+@(private = "file")
+_tb_find_text :: proc(f: ^TB_Fixture, text: string) -> (cmd: gui.Cmd, ok: bool) {
+	for c in gui.commands(&f.app.gui.ui) do if c.kind == .Text && c.text == text do return c, true
+	return {}, false
+}
+
+@(private = "file")
+_tb_click_rect :: proc(t: ^testing.T, f: ^TB_Fixture, r: gui.Layout_Rect, loc := #caller_location) {
+	x, y := r.x + r.w / 2, r.y + r.h / 2
+	_ = _send(&f.app.gui, _motion(x, y))
+	_tb_run(t, f, loc)
+	testing.expect(t, _send(&f.app.gui, _button(true, x, y)), "gui takes press", loc = loc)
+	_tb_run(t, f, loc)
+	testing.expect(t, _send(&f.app.gui, _button(false, x, y)), "gui takes release", loc = loc)
+	_tb_run(t, f, loc)
+}
+
+@(private = "file")
+_tb_click_text :: proc(t: ^testing.T, f: ^TB_Fixture, text: string, loc := #caller_location) {
+	c, ok := _tb_find_text(f, text)
+	if !testing.expectf(t, ok, "%q is on screen", text, loc = loc) do return
+	_tb_click_rect(t, f, c.rect, loc)
+}
+
+@(test)
+test_top_bar_group_switcher_and_active_group_tab_strip :: proc(t: ^testing.T) {
+	f: TB_Fixture
+	_tb_setup(t, &f)
+	defer _tb_teardown(&f)
+
+	term_g, _ := tabs_feat.tabs_manager_create_group(&f.app.tabs_mgr, "term", .Named)
+	api_g, _ := tabs_feat.tabs_manager_create_group(&f.app.tabs_mgr, "api", .Named)
+
+	t_nvim, _ := _tb_add_tab(&f, "nvim", term_g)
+	t_build, build_s := _tb_add_tab(&f, "build", term_g)
+	t_srv, _ := _tb_add_tab(&f, "server", api_g)
+	t_mig, mig_s := _tb_add_tab(&f, "migrate", api_g)
+	t_scratch, _ := _tb_add_tab(&f, "scratch", 0)
+	_ = t_nvim
+
+	app_select_tab(f.app, tabs_feat.tabs_manager_tab_index(&f.app.tabs_mgr, t_nvim))
+	build_s.program_status.state = .Error
+	mig_s.program_status.state = .Error
+	_tb_run(t, &f)
+
+	// Active group TERM shows uppercase badge; API & General show in group switcher;
+	// Tab strip shows TERM's tabs only (nvim, build) and NOT API's server.
+	_, has_term := _tb_find_text(&f, "TERM")
+	_, has_api := _tb_find_text(&f, "api")
+	_, has_general := _tb_find_text(&f, "General")
+	_, has_nvim := _tb_find_text(&f, "nvim")
+	_, has_build := _tb_find_text(&f, "build")
+	_, has_srv := _tb_find_text(&f, "server")
+	testing.expect(t, has_term && has_api && has_general, "group switcher shows active group, inactive group, and General")
+	testing.expect(t, has_nvim && has_build && !has_srv, "tab strip scopes strictly to active group")
+
+	// Same-group failed tab (build) is NOT in toast, while off-group failed tab (migrate) IS in toast.
+	_, has_mig := _tb_find_text(&f, "migrate")
+	_, has_open := _tb_find_text(&f, "Open")
+	testing.expect(t, has_mig && has_open, "off-group failed tab triggers attention toast")
+
+	// Clicking inactive tab in strip switches directly to it.
+	_tb_click_text(t, &f, "build")
+	_, act := tabs_feat.tabs_manager_get_active(&f.app.tabs_mgr)
+	testing.expect_value(t, act.id, t_build)
+
+	// Clicking inactive group "api" switches to API's tab and clears the now-visible migrate toast!
+	_tb_click_text(t, &f, "api")
+	_, act = tabs_feat.tabs_manager_get_active(&f.app.tabs_mgr)
+	testing.expect(t, act.id == t_srv || act.id == t_mig, "switched into API group")
+	_, has_srv = _tb_find_text(&f, "server")
+	testing.expect(t, has_srv, "API tab strip now shows server")
+
+	// Clicking "General" switches to ungrouped scratch tab.
+	_tb_click_text(t, &f, "General")
+	_, act = tabs_feat.tabs_manager_get_active(&f.app.tabs_mgr)
+	testing.expect_value(t, act.id, t_scratch)
+
+	// Clicking active group badge "TERM" after switching back opens Group List Overview.
+	_tb_click_text(t, &f, "term")
+	_tb_click_text(t, &f, "TERM")
+	testing.expect(t, overview_is_open(&f.app.overview), "clicking active group badge toggles Overview")
+}
+
+@(test)
+test_top_bar_zero_groups_keeps_tabs_in_second_pill :: proc(t: ^testing.T) {
+	f: TB_Fixture
+	_tb_setup(t, &f)
+	defer _tb_teardown(&f)
+
+	_, _ = _tb_add_tab(&f, "zsh")
+	app_select_tab(f.app, 0)
+	_tb_run(t, &f)
+
+	// Pill 1 (traffic-light pill) holds General; Pill 2 (strictly right of Pill 1) holds tab "zsh".
+	gen_cmd, has_gen := _tb_find_text(&f, "General")
+	tab_cmd, has_tab := _tb_find_text(&f, "zsh")
+	testing.expect(t, has_gen && has_tab, "both General (Pill 1) and zsh (Pill 2) are shown at 0 groups")
+	pill1 := f.app.gui.pill.pill_rect
+	testing.expect(t, gen_cmd.rect.x >= pill1.x && gen_cmd.rect.x + gen_cmd.rect.w <= pill1.x + pill1.w, "General sits inside Pill 1")
+	testing.expect(t, tab_cmd.rect.x > pill1.x + pill1.w, "tab zsh always sits in Pill 2, never inside Pill 1")
+}
+
+@(test)
+test_top_bar_same_group_tab_suppresses_redundant_toast :: proc(t: ^testing.T) {
+	f: TB_Fixture
+	_tb_setup(t, &f)
+	defer _tb_teardown(&f)
+
+	_, _ = _tb_add_tab(&f, "first")
+	_, second_s := _tb_add_tab(&f, "second")
+	app_select_tab(f.app, 0)
+	second_s.program_status.state = .Error
+	_tb_run(t, &f)
+
+	// Both tabs are in the same ungrouped tab strip -> inline "failed" on tab, NO toast "Open".
+	_, has_failed := _tb_find_text(&f, "failed")
+	_, has_open := _tb_find_text(&f, "Open")
+	testing.expect(t, has_failed, "inactive tab shows inline failed status")
+	testing.expect(t, !has_open, "no redundant toast for a tab visible in the active strip")
+}
+
+@(test)
+test_top_bar_ghost_flat_global_bg_popover_and_esc :: proc(t: ^testing.T) {
+	f: TB_Fixture
+	_tb_setup(t, &f)
+	defer _tb_teardown(&f)
+
+	_, _ = _tb_add_tab(&f, "shell")
+	app_select_tab(f.app, 0)
+	_tb_run(t, &f)
+
+	// With 0 background sessions, no BG count is shown.
+	_, has_count := _tb_find_text(&f, "2")
+	testing.expect(t, !has_count, "BG button hidden when 0 sessions")
+
+	// Register 2 background sessions, one blocked (Needs_You).
+	_ = sess_feat.session_registry_apply_row(&f.app.session_reg, {
+		id = 11, state = .Running, title = "cargo watch", cwd = "/src/api", elapsed_s = 180,
+	}, "", false)
+	_ = sess_feat.session_registry_apply_row(&f.app.session_reg, {
+		id = 12, state = .Blocked, title = "deploy-staging", cwd = "/src/web", elapsed_s = 45,
+	}, "", false)
+	gui_host_sync(&f.app.gui, false)
+	testing.expect_value(t, app_gui_wait_ms(f.app), i32(0))
+	_tb_run(t, &f)
+
+	_, has_count = _tb_find_text(&f, "2")
+	_, has_waiting := _tb_find_text(&f, "1 waiting")
+	testing.expect(t, has_count && has_waiting, "Ghost Flat BG button shows count and urgent waiting status")
+
+	// Clicking BG button opens floating Background Sessions Popover.
+	_tb_click_text(t, &f, "2")
+	testing.expect_value(t, f.app.gui.top_bar_popover, Top_Bar_Popover_Kind.Background)
+	_, has_cargo := _tb_find_text(&f, "cargo watch")
+	_, has_deploy := _tb_find_text(&f, "deploy-staging")
+	_, has_ov := _tb_find_text(&f, "Overview")
+	testing.expect(t, has_cargo && has_deploy && has_ov, "BG popover lists sessions and Overview link")
+
+	// Plain Esc dismisses the popover cleanly.
+	esc := sdl3.Event{type = .KEY_DOWN}
+	esc.key.key = sdl3.K_ESCAPE // gitleaks:allow (sdl3 key code)
+	testing.expect(t, gui_host_event(&f.app.gui, &esc, false), "Esc closes popover")
+	_tb_run(t, &f)
+	testing.expect_value(t, f.app.gui.top_bar_popover, Top_Bar_Popover_Kind.None)
+
+	// Re-open and click Overview -> opens Background Sessions Overview.
+	_tb_click_text(t, &f, "2")
+	_tb_click_text(t, &f, "Overview")
+	testing.expect(t, overview_is_open(&f.app.overview), "Overview opens from BG popover")
+	testing.expect_value(t, overview_place(&f.app.overview).level, Overview_Level.Background)
+}
+
+@(test)
+test_top_bar_bg_popover_multiselect_kill_and_remote_exclusion :: proc(t: ^testing.T) {
+	f: TB_Fixture
+	_tb_setup(t, &f)
+	defer _tb_teardown(&f)
+
+	_, _ = _tb_add_tab(&f, "shell")
+	app_select_tab(f.app, 0)
+
+	// With only a remote peer session, Select mode is hidden (cannot kill remote sessions).
+	_ = sess_feat.session_registry_apply_row(&f.app.session_reg, {
+		id = 99, state = .Running, title = "peer-job", cwd = "/srv/peer", elapsed_s = 12,
+	}, "box", false)
+	gui_host_sync(&f.app.gui, false)
+	_tb_run(t, &f)
+	_tb_click_text(t, &f, "1")
+	_, has_sel_remote_only := _tb_find_text(&f, "Select")
+	testing.expect(t, !has_sel_remote_only, "Select hidden when only remote peer sessions exist")
+
+	// Add 3 local background sessions alongside the remote peer session.
+	_ = sess_feat.session_registry_apply_row(&f.app.session_reg, {
+		id = 11, state = .Running, title = "cargo watch", cwd = "/src/api", elapsed_s = 180,
+	}, "", false)
+	_ = sess_feat.session_registry_apply_row(&f.app.session_reg, {
+		id = 12, state = .Blocked, title = "deploy-staging", cwd = "/src/web", elapsed_s = 45,
+	}, "", false)
+	_ = sess_feat.session_registry_apply_row(&f.app.session_reg, {
+		id = 13, state = .Prompt, title = "pg-worker", cwd = "/srv/pg", elapsed_s = 300,
+	}, "", false)
+	gui_host_sync(&f.app.gui, false)
+	_tb_run(t, &f)
+
+	// Enter Select mode in the Background Sessions popover.
+	_tb_click_text(t, &f, "Select")
+	testing.expect(t, f.app.gui.top_bar_bg_sel.active, "Select mode active")
+	_, has_prompt := _tb_find_text(&f, "Select to kill")
+	_, has_remote_lbl := _tb_find_text(&f, "remote")
+	_, has_kill_disabled := _tb_find_text(&f, "Kill Selected")
+	testing.expect(t, has_prompt && has_remote_lbl && has_kill_disabled, "Select mode header, remote tag, and footer shown")
+
+	// Toggle two local sessions individually.
+	_tb_click_text(t, &f, "cargo watch")
+	_tb_click_text(t, &f, "pg-worker")
+	testing.expect_value(t, f.app.gui.top_bar_bg_sel.count, 2)
+	_, has_2_sel := _tb_find_text(&f, "2 selected")
+	_, has_kill_2 := _tb_find_text(&f, "Kill 2 Selected")
+	testing.expect(t, has_2_sel && has_kill_2, "header and footer reflect 2 selected sessions")
+
+	// Clicking All selects all 3 local sessions (excluding remote peer 99), and switches button to None.
+	_tb_click_text(t, &f, "All")
+	testing.expect_value(t, f.app.gui.top_bar_bg_sel.count, 3)
+	_, has_none := _tb_find_text(&f, "None")
+	_, has_kill_3 := _tb_find_text(&f, "Kill 3 Selected")
+	testing.expect(t, has_none && has_kill_3, "All selects only local sessions and flips to None")
+
+	// Clicking None clears selection.
+	_tb_click_text(t, &f, "None")
+	testing.expect_value(t, f.app.gui.top_bar_bg_sel.count, 0)
+
+	// Esc exits Select mode first (keeping popover open); second Esc closes popover.
+	_tb_click_text(t, &f, "cargo watch")
+	esc := sdl3.Event{type = .KEY_DOWN}
+	esc.key.key = sdl3.K_ESCAPE // gitleaks:allow (sdl3 key code)
+	testing.expect(t, gui_host_event(&f.app.gui, &esc, false), "first Esc leaves Select mode")
+	_tb_run(t, &f)
+	testing.expect(t, !f.app.gui.top_bar_bg_sel.active, "Select mode exited")
+	testing.expect_value(t, f.app.gui.top_bar_popover, Top_Bar_Popover_Kind.Background)
+
+	testing.expect(t, gui_host_event(&f.app.gui, &esc, false), "second Esc closes popover")
+	_tb_run(t, &f)
+	testing.expect_value(t, f.app.gui.top_bar_popover, Top_Bar_Popover_Kind.None)
+
+	// Re-open, select 2 sessions, and click "Kill 2 Selected" -> opens one confirmation dialog for both.
+	_tb_click_text(t, &f, "4")
+	_tb_click_text(t, &f, "Select")
+	_tb_click_text(t, &f, "cargo watch")
+	_tb_click_text(t, &f, "pg-worker")
+	_tb_click_text(t, &f, "Kill 2 Selected")
+
+	testing.expect_value(t, f.app.gui.top_bar_popover, Top_Bar_Popover_Kind.None)
+	testing.expect(t, !f.app.gui.top_bar_bg_sel.active, "Select mode reset after triggering kill")
+	testing.expect_value(t, f.app.quit.phase, Quit_Phase.Asking)
+	testing.expect_value(t, f.app.quit.kind, End_Kind.Kill_Session)
+	testing.expect_value(t, f.app.quit.count, 2)
+	title, _ := end_dialog_words(&f.app.quit)
+	testing.expect_value(t, title, "Kill Background Sessions?")
+	_, has_dlg_btn := _tb_find_text(&f, "Kill 2")
+	testing.expect(t, has_dlg_btn, "confirmation dialog primary button shows Kill 2")
+
+	// Cancel keeps sessions intact and returns to Idle.
+	quit_dialog_handle_key(f.app, sdl3.K_ESCAPE)
+	testing.expect_value(t, f.app.quit.phase, Quit_Phase.Idle)
+	testing.expect(t, sess_feat.session_registry_find(&f.app.session_reg, 11, "") != nil, "cancel keeps session 11")
+	testing.expect(t, sess_feat.session_registry_find(&f.app.session_reg, 13, "") != nil, "cancel keeps session 13")
+
+	// Boundary: deduplication and unknown/remote ID filtering in app_request_kill_sessions.
+	bad_ids := [?]u32{0, 99, 999, 12, 12}
+	app_request_kill_sessions(f.app, bad_ids[:])
+	testing.expect_value(t, f.app.quit.phase, Quit_Phase.Asking)
+	testing.expect_value(t, f.app.quit.count, 1)
+	testing.expect_value(t, f.app.quit.candidates[0].id, u32(12))
+	quit_dialog_handle_key(f.app, sdl3.K_ESCAPE)
+}
+
+@(private = "file")
+_tb_wheel :: proc(x, y, dx, dy: f32) -> sdl3.Event {
+	ev := sdl3.Event{type = .MOUSE_WHEEL}
+	ev.wheel.mouse_x = x
+	ev.wheel.mouse_y = y
+	ev.wheel.x = dx
+	ev.wheel.y = dy
+	return ev
+}
+
+@(private = "file")
+_tb_find_overflow_badge :: proc(f: ^TB_Fixture, inside: gui.Layout_Rect) -> (cmd: gui.Cmd, ok: bool) {
+	for c in gui.commands(&f.app.gui.ui) {
+		if c.kind != .Text || len(c.text) < 2 || c.text[0] != '+' do continue
+		if c.text[1] < '0' || c.text[1] > '9' do continue
+		cx := c.rect.x + c.rect.w * 0.5
+		if cx >= inside.x && cx <= inside.x + inside.w do return c, true
+	}
+	return {}, false
+}
+
+@(test)
+test_top_bar_group_pill_overflow_scroll_and_auto_reveal :: proc(t: ^testing.T) {
+	f: TB_Fixture
+	_tb_setup(t, &f)
+	defer _tb_teardown(&f)
+
+	last_tab_id: u32
+	for i in 0 ..< 10 {
+		nbuf, tbuf: [24]u8
+		gname := fmt.bprintf(nbuf[:], "project-%d", i)
+		tname := fmt.bprintf(tbuf[:], "shell-%d", i)
+		gid, _ := tabs_feat.tabs_manager_create_group(&f.app.tabs_mgr, gname, .Named)
+		tid, _ := _tb_add_tab(&f, tname, gid)
+		last_tab_id = tid
+	}
+	app_select_tab(f.app, 0)
+	_tb_run(t, &f)
+
+	pill1 := f.app.gui.pill.pill_rect
+	testing.expect(t, pill1.w < 600, "Pill 1 stays bounded when many groups overflow")
+	badge, has_badge := _tb_find_overflow_badge(&f, pill1)
+	testing.expect(t, has_badge, "Pill 1 shows +N overflow badge")
+	testing.expect_value(t, f.app.gui.top_bar_scroll.group_scroll_x, f32(0))
+
+	// Wheel scrolling over Pill 1 viewport advances group_scroll_x (vertical wheel & horizontal swipe).
+	vx := pill1.x + TRAFFIC_LIGHTS_END_X + 40
+	vy := pill1.y + pill1.h * 0.5
+	_ = _send(&f.app.gui, _motion(vx, vy))
+	_tb_run(t, &f)
+	testing.expect(t, _send(&f.app.gui, _tb_wheel(vx, vy, 0, -3)), "Pill 1 takes vertical wheel")
+	_tb_run(t, &f)
+	after_v := f.app.gui.top_bar_scroll.group_scroll_x
+	testing.expect(t, after_v > 0, "vertical wheel scrolls Pill 1 horizontally")
+
+	testing.expect(t, _send(&f.app.gui, _tb_wheel(vx, vy, 2, 0)), "Pill 1 takes horizontal swipe")
+	_tb_run(t, &f)
+	testing.expect(t, f.app.gui.top_bar_scroll.group_scroll_x > after_v, "horizontal swipe continues scrolling Pill 1")
+
+	// Switching to an off-screen group auto-scrolls it into view.
+	f.app.gui.top_bar_scroll.group_scroll_x = 0
+	app_select_tab(f.app, tabs_feat.tabs_manager_tab_index(&f.app.tabs_mgr, last_tab_id))
+	_tb_run(t, &f)
+	testing.expect(t, f.app.gui.top_bar_scroll.group_scroll_x > 0, "selecting last group auto-scrolls Pill 1")
+
+	// Clicking Pill 1 +N badge opens Group Overview.
+	badge, has_badge = _tb_find_overflow_badge(&f, pill1)
+	testing.expect(t, has_badge, "Pill 1 +N badge stays pinned after scroll")
+	_tb_click_rect(t, &f, badge.rect)
+	testing.expect(t, overview_is_open(&f.app.overview), "clicking Pill 1 +N badge opens Overview")
+}
+
+@(test)
+test_top_bar_tab_strip_overflow_scroll_auto_reveal_and_toast :: proc(t: ^testing.T) {
+	f: TB_Fixture
+	_tb_setup(t, &f)
+	defer _tb_teardown(&f)
+
+	last_tab_id: u32
+	var_last_sess: ^sess_feat.Terminal_Session
+	for i in 0 ..< 14 {
+		tbuf: [32]u8
+		tname := fmt.bprintf(tbuf[:], "worker-service-%d", i)
+		tid, s := _tb_add_tab(&f, tname, 0)
+		last_tab_id = tid
+		var_last_sess = s
+	}
+	var_last_sess.program_status.state = .Error
+	app_select_tab(f.app, 0)
+	_tb_run(t, &f)
+
+	strip := f.app.gui.top_bar_res.tab_strip_rect
+	testing.expect(t, strip.w > 0 && strip.x + strip.w < f.app.gui.top_bar_res.global_left_x, "Pill 2 stays clear of global zone")
+	badge, has_badge := _tb_find_overflow_badge(&f, strip)
+	testing.expect(t, has_badge, "Pill 2 shows +N overflow badge when many tabs overflow")
+
+	// Last tab is scrolled out of view -> Attention Toast is NOT suppressed for it!
+	_, has_toast_tab := _tb_find_text(&f, "worker-service-13")
+	_, has_open := _tb_find_text(&f, "Open")
+	testing.expect(t, has_toast_tab && has_open, "scrolled-off failed tab triggers Attention Toast")
+
+	// Wheel scrolling over Pill 2 advances tab_scroll_x.
+	vx := strip.x + 60
+	vy := strip.y + strip.h * 0.5
+	_ = _send(&f.app.gui, _motion(vx, vy))
+	_tb_run(t, &f)
+	testing.expect(t, _send(&f.app.gui, _tb_wheel(vx, vy, 0, -3)), "Pill 2 takes wheel scroll")
+	_tb_run(t, &f)
+	testing.expect(t, f.app.gui.top_bar_scroll.tab_scroll_x > 0, "wheel scrolls Pill 2 horizontally")
+
+	// Selecting the off-screen last tab auto-scrolls it into view.
+	f.app.gui.top_bar_scroll.tab_scroll_x = 0
+	app_select_tab(f.app, tabs_feat.tabs_manager_tab_index(&f.app.tabs_mgr, last_tab_id))
+	_tb_run(t, &f)
+	testing.expect(t, f.app.gui.top_bar_scroll.tab_scroll_x > 0, "selecting last tab auto-scrolls Pill 2")
+
+	// Clicking Pill 2 +N badge opens Tab List Overview.
+	strip = f.app.gui.top_bar_res.tab_strip_rect
+	badge, has_badge = _tb_find_overflow_badge(&f, strip)
+	testing.expect(t, has_badge, "Pill 2 +N badge stays pinned after scroll")
+	if has_badge do _tb_click_rect(t, &f, badge.rect)
+	if testing.expect(t, overview_is_open(&f.app.overview), "clicking Pill 2 +N badge opens Overview") {
+		testing.expect_value(t, overview_place(&f.app.overview).level, Overview_Level.Tabs)
+	}
+}
+
+@(test)
+test_top_bar_stays_consistent_and_live_in_overview_and_dialogs :: proc(t: ^testing.T) {
+	f: TB_Fixture
+	_tb_setup(t, &f)
+	defer _tb_teardown(&f)
+
+	term_g, _ := tabs_feat.tabs_manager_create_group(&f.app.tabs_mgr, "term", .Named)
+	api_g, _ := tabs_feat.tabs_manager_create_group(&f.app.tabs_mgr, "api", .Named)
+	t_nvim, _ := _tb_add_tab(&f, "nvim", term_g)
+	t_build, _ := _tb_add_tab(&f, "build", term_g)
+	t_srv, srv_s := _tb_add_tab(&f, "server", api_g)
+	srv_s.program_status.state = .Error
+	_ = sess_feat.session_registry_apply_row(&f.app.session_reg, {
+		id = 31, state = .Running, title = "redis", cwd = "/srv/redis", elapsed_s = 60,
+	}, "", false)
+	app_select_tab(f.app, tabs_feat.tabs_manager_tab_index(&f.app.tabs_mgr, t_nvim))
+	_tb_run(t, &f)
+
+	// Open Overview: top bar MUST keep Pill 1 (Groups) + Pill 2 (Tabs) + Popup Pill + Global Zone,
+	// never reverting to the legacy single Identity Pill, and suppress Attention Toast.
+	app_execute_action(f.app, .Tab_Overview_Toggle)
+	_tb_run(t, &f)
+	testing.expect(t, overview_is_open(&f.app.overview), "Overview is open")
+
+	pill1 := f.app.gui.top_bar_res.left_pill_rect
+	strip := f.app.gui.top_bar_res.tab_strip_rect
+	testing.expect(t, pill1.w > 0 && strip.w > 0 && strip.x > pill1.x + pill1.w, "Pill 1 and Pill 2 both stay rendered in Overview")
+	_, has_api := _tb_find_text(&f, "api")
+	_, has_build := _tb_find_text(&f, "build")
+	_, has_np := _tb_find_text(&f, "New Popup")
+	testing.expect(t, has_api && has_build && has_np, "Group switcher, Tab strip, and Popup pill stay visible in Overview")
+	testing.expect_value(t, f.app.gui.toast_right, f32(0))
+
+	// Clicking a tab in Pill 2 while Overview is open selects it and closes Overview.
+	build_cmd, _ := _tb_find_text(&f, "build")
+	_tb_click_rect(t, &f, build_cmd.rect)
+	testing.expect(t, !overview_is_open(&f.app.overview), "clicking Pill 2 tab closes Overview")
+	_, act := tabs_feat.tabs_manager_get_active(&f.app.tabs_mgr)
+	testing.expect_value(t, act.id, t_build)
+
+	// Re-open Overview and click the ALREADY-ACTIVE tab in Pill 2 -> returns to that tab (closes Overview).
+	app_execute_action(f.app, .Tab_Overview_Toggle)
+	_tb_run(t, &f)
+	build_cmd, _ = _tb_find_text(&f, "build")
+	_tb_click_rect(t, &f, build_cmd.rect)
+	testing.expect(t, !overview_is_open(&f.app.overview), "clicking active tab in Pill 2 closes Overview")
+
+	// Re-open Overview and click inactive group "api" in Pill 1 -> switches group and closes Overview.
+	app_execute_action(f.app, .Tab_Overview_Toggle)
+	_tb_run(t, &f)
+	// Find "api" in the top bar (y < TOP_BAR_HEIGHT), not the Overview card below.
+	api_bar_cmd: gui.Cmd
+	found_api_bar := false
+	for c in gui.commands(&f.app.gui.ui) {
+		if c.kind == .Text && c.text == "api" && c.rect.y < TOP_BAR_HEIGHT {
+			api_bar_cmd = c
+			found_api_bar = true
+			break
+		}
+	}
+	if testing.expect(t, found_api_bar, "api group sits in Pill 1 during Overview") {
+		_tb_click_rect(t, &f, api_bar_cmd.rect)
+		testing.expect(t, !overview_is_open(&f.app.overview), "clicking Pill 1 group closes Overview")
+		_, act = tabs_feat.tabs_manager_get_active(&f.app.tabs_mgr)
+		testing.expect_value(t, act.id, t_srv)
+	}
+
+	// Re-open Overview and click BG button ("1") in Ghost Flat Global Zone -> opens BG popover.
+	app_execute_action(f.app, .Tab_Overview_Toggle)
+	_tb_run(t, &f)
+	bg_cmd: gui.Cmd
+	found_bg := false
+	for c in gui.commands(&f.app.gui.ui) {
+		if c.kind == .Text && c.text == "1" && c.rect.y < TOP_BAR_HEIGHT && c.rect.x > f.app.gui.top_bar_res.global_left_x {
+			bg_cmd = c
+			found_bg = true
+			break
+		}
+	}
+	if testing.expect(t, found_bg, "BG button sits in Ghost Flat Global Zone during Overview") {
+		_tb_click_rect(t, &f, bg_cmd.rect)
+		testing.expect_value(t, f.app.gui.top_bar_popover, Top_Bar_Popover_Kind.Background)
+	}
+	app_execute_action(f.app, .Tab_Overview_Toggle)
+	_tb_run(t, &f)
+
+	// Open a modal confirmation dialog: top bar STILL keeps Pill 1 + Pill 2 (no revert to legacy pill).
+	app_request_kill_session(f.app, 31)
+	_tb_run(t, &f)
+	testing.expect_value(t, f.app.quit.phase, Quit_Phase.Asking)
+	testing.expect(t, f.app.gui.top_bar_res.tab_strip_rect.w > 0, "Pill 2 stays rendered behind modal dialog")
+	quit_dialog_handle_key(f.app, sdl3.K_ESCAPE)
+}
+
+@(test)
+test_top_bar_zero_allocations_steady_state :: proc(t: ^testing.T) {
+	heap, temp: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&heap, context.allocator)
+	mem.tracking_allocator_init(&temp, context.temp_allocator)
+	defer mem.tracking_allocator_destroy(&heap)
+	defer mem.tracking_allocator_destroy(&temp)
+
+	f: TB_Fixture
+	_tb_setup(t, &f, mem.tracking_allocator(&heap))
+	defer _tb_teardown(&f)
+
+	g1, _ := tabs_feat.tabs_manager_create_group(&f.app.tabs_mgr, "TERM", .Named)
+	g2, _ := tabs_feat.tabs_manager_create_group(&f.app.tabs_mgr, "API", .Named)
+	for i in 0 ..< 8 {
+		nbuf: [24]u8
+		_, _ = tabs_feat.tabs_manager_create_group(&f.app.tabs_mgr, fmt.bprintf(nbuf[:], "extra-%d", i), .Named)
+	}
+	_, _ = _tb_add_tab(&f, "nvim", g1)
+	_, s2 := _tb_add_tab(&f, "build", g1)
+	for i in 0 ..< 10 {
+		tbuf: [24]u8
+		_, _ = _tb_add_tab(&f, fmt.bprintf(tbuf[:], "task-%d", i), g1)
+	}
+	_, s3 := _tb_add_tab(&f, "migrate", g2)
+	_, _ = _tb_add_tab(&f, "scratch", 0)
+	s2.term.progress = {state = .Normal, value = 64}
+	s3.program_status.state = .Error
+	_ = sess_feat.session_registry_apply_row(&f.app.session_reg, {
+		id = 21, state = proto.Session_State.Running, title = "postgres", cwd = "/srv/pg", elapsed_s = 3600,
+	}, "", false)
+	app_select_tab(f.app, 0)
+	_tb_run(t, &f)
+
+	context.allocator = mem.tracking_allocator(&heap)
+	context.temp_allocator = mem.tracking_allocator(&temp)
+	for _ in 0 ..< 8 {
+		gui.invalidate(&f.app.gui.ui)
+		app_gui_frame(f.app)
+	}
+	heap_before, temp_before := heap.total_allocation_count, temp.total_allocation_count
+	for _ in 0 ..< 64 {
+		gui.invalidate(&f.app.gui.ui)
+		app_gui_frame(f.app)
+	}
+	testing.expect_value(t, heap.total_allocation_count, heap_before)
+	testing.expect_value(t, temp.total_allocation_count, temp_before)
+}

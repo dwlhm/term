@@ -11,6 +11,7 @@ package term
 import "core:time"
 import "vendor:sdl3"
 import contract "../../../packages/composer/backend"
+import plat_win "../../platform/window"
 
 HIDDEN_FRAME_MS :: 16 // one ~60 Hz frame: what present's vsync wait paces for a visible window
 REVEAL_MAX_FRAMES :: 30 // ≈ 0.5 s of failed acquires before the window is shown regardless
@@ -33,6 +34,7 @@ app_reveal_window :: proc(app: ^Term_App) {
 	}
 	if contract.wait_for_idle != nil do _ = contract.wait_for_idle(app.device)
 	_ = sdl3.SetWindowOpacity(win, 1)
+	plat_win.platform_bring_window_to_front(win)
 }
 
 // app_window_visible_after is the visibility a window event leaves behind;

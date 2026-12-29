@@ -4,13 +4,40 @@ package term
 // Reads App_Config directly, applies every change immediately via app_apply_config,
 // and writes only the modified key to config.json5 so user comments stay intact.
 
+import "base:intrinsics"
+import "core:c"
 import "core:fmt"
 import "core:io"
 import "core:strings"
+import "core:sync"
 import "core:time"
+import "vendor:sdl3"
 import gui "../../../packages/gui"
 import gui_widgets "../../../packages/gui/widgets"
 import core_theme "../../core/theme"
+import plat_win "../../platform/window"
+
+FOLDER_PICKER_PATH_BYTES :: 1024
+
+Folder_Picker_State :: struct {
+	mutex:    sync.Mutex,
+	active:   bool,
+	ready:    bool,
+	canceled: bool,
+	path_buf: [FOLDER_PICKER_PATH_BYTES]u8,
+	path_len: int,
+}
+
+@(private = "file")
+FONT_FAMILY_PRESETS := [?]string {
+	"",
+	"SF Mono",
+	"Menlo",
+	"JetBrains Mono",
+	"Fira Code",
+	"Monaco",
+	"MesloLGS NF",
+}
 
 Settings_State :: struct {
 	open:           bool,
@@ -65,7 +92,7 @@ ICON_PRESET_PROGRAMS := [?]string {
 SETTINGS_SECTIONS := [5]gui_widgets.Settings_Section {
 	{id = 1, title = "Appearance"},
 	{id = 2, title = "Terminal"},
-	{id = 3, title = "Status Position"},
+	{id = 3, title = "Pane Corner"},
 	{id = 4, title = "Window"},
 	{id = 5, title = "Program Icons"},
 }
@@ -146,6 +173,91 @@ _theme_mode_display :: proc(m: core_theme.Theme_Mode) -> string {
 		return "Light"
 	}
 	return "System"
+}
+
+@(private = "file")
+_next_font_family :: proc(cur: string) -> string {
+	for preset, i in FONT_FAMILY_PRESETS {
+		if strings.equal_fold(cur, preset) {
+			return FONT_FAMILY_PRESETS[(i + 1) % len(FONT_FAMILY_PRESETS)]
+		}
+	}
+	return FONT_FAMILY_PRESETS[0]
+}
+
+@(private = "file")
+_folder_picker_callback :: proc "c" (userdata: rawptr, filelist: [^]cstring, _: c.int) {
+	if userdata == nil do return
+	context = {}
+	app := (^Term_App)(userdata)
+	sync.mutex_lock(&app.folder_picker.mutex)
+	app.folder_picker.path_len = 0
+	if filelist != nil && filelist[0] != nil {
+		chosen := string(filelist[0])
+		if len(chosen) > 0 && len(chosen) <= len(app.folder_picker.path_buf) {
+			app.folder_picker.path_len = copy(app.folder_picker.path_buf[:], chosen)
+			app.folder_picker.canceled = false
+		} else {
+			app.folder_picker.canceled = true
+		}
+	} else {
+		app.folder_picker.canceled = true
+	}
+	intrinsics.atomic_store_explicit(&app.folder_picker.ready, true, .Release)
+	sync.mutex_unlock(&app.folder_picker.mutex)
+	app_wakeup_callback(app)
+}
+
+folder_picker_open :: proc(app: ^Term_App) {
+	if app == nil do return
+	sync.mutex_lock(&app.folder_picker.mutex)
+	if app.folder_picker.active {
+		sync.mutex_unlock(&app.folder_picker.mutex)
+		return
+	}
+	app.folder_picker.active = true
+	app.folder_picker.canceled = false
+	app.folder_picker.path_len = 0
+	intrinsics.atomic_store_explicit(&app.folder_picker.ready, false, .Release)
+	sync.mutex_unlock(&app.folder_picker.mutex)
+
+	default_dir: cstring = nil
+	if len(app.config.working_directory) > 0 {
+		default_dir = strings.clone_to_cstring(app.config.working_directory, context.temp_allocator)
+	}
+	sdl3.ShowOpenFolderDialog(_folder_picker_callback, app, app.window.handle, default_dir, false)
+}
+
+folder_picker_poll :: proc(app: ^Term_App) -> bool {
+	if app == nil || !intrinsics.atomic_load_explicit(&app.folder_picker.ready, .Acquire) do return false
+	path_buf: [FOLDER_PICKER_PATH_BYTES]u8
+	path_len: int
+	canceled: bool
+
+	sync.mutex_lock(&app.folder_picker.mutex)
+	canceled = app.folder_picker.canceled
+	path_len = copy(path_buf[:], app.folder_picker.path_buf[:app.folder_picker.path_len])
+	app.folder_picker.active = false
+	intrinsics.atomic_store_explicit(&app.folder_picker.ready, false, .Release)
+	sync.mutex_unlock(&app.folder_picker.mutex)
+
+	plat_win.platform_bring_window_to_front(app.window.handle)
+	app.window_focused = true
+	app_mark_chrome_dirty(app)
+
+	if canceled || path_len == 0 do return false
+	chosen := strings.clone(string(path_buf[:path_len]))
+	app.config.working_directory = chosen
+	_save_string_long([]string{"working_directory"}, chosen)
+	app_apply_config(app)
+	app_mark_chrome_dirty(app)
+	return true
+}
+
+@(private = "file")
+_save_string_long :: proc(key_path: []string, s: string) {
+	buf: [FOLDER_PICKER_PATH_BYTES + 64]u8
+	_save_key(key_path, fmt.bprintf(buf[:], "%q", s))
 }
 
 @(private = "file")
@@ -238,7 +350,7 @@ gui_settings_build :: proc(ui: ^gui.Ui, s: ^Settings_State, cfg: ^App_Config, ic
 		id          = u64(Settings_Row_Id.Theme_Mode),
 		section     = 0,
 		label       = "Colors",
-		key_label   = "theme.mode",
+		key_label   = "Follow macOS appearance or choose dark/light mode",
 		value_text  = _theme_mode_display(tmode),
 		kind        = .Choice,
 		changed     = tmode != .System,
@@ -251,7 +363,7 @@ gui_settings_build :: proc(ui: ^gui.Ui, s: ^Settings_State, cfg: ^App_Config, ic
 		id          = u64(Settings_Row_Id.Font_Size),
 		section     = 0,
 		label       = "Text Size",
-		key_label   = "font.size",
+		key_label   = "Terminal font size in points",
 		value_text  = fmt.bprintf(val_bufs[0][:], "%.1f pt", fs),
 		kind        = .Stepper,
 		changed     = abs(fs - DEFAULT_FONT_SIZE) > 0.05,
@@ -261,12 +373,14 @@ gui_settings_build :: proc(ui: ^gui.Ui, s: ^Settings_State, cfg: ^App_Config, ic
 
 	fam := cfg.font.family if len(cfg.font.family) > 0 else "System monospace"
 	rows[rc] = {
-		id         = u64(Settings_Row_Id.Font_Family),
-		section    = 0,
-		label      = "Font",
-		key_label  = "font.family",
-		value_text = fam,
-		kind       = .Info,
+		id          = u64(Settings_Row_Id.Font_Family),
+		section     = 0,
+		label       = "Font",
+		key_label   = "Click to cycle monospace fonts (or edit config.json5)",
+		value_text  = fam,
+		kind        = .Choice,
+		changed     = len(cfg.font.family) > 0,
+		reset_label = "Reset to System",
 	}
 	rc += 1
 
@@ -275,7 +389,7 @@ gui_settings_build :: proc(ui: ^gui.Ui, s: ^Settings_State, cfg: ^App_Config, ic
 		id          = u64(Settings_Row_Id.Window_Blur),
 		section     = 0,
 		label       = "Window Blur",
-		key_label   = "window.blur",
+		key_label   = "Translucent desktop blur behind the window",
 		kind        = .Toggle,
 		on          = blur,
 		changed     = blur != _default_blur(),
@@ -288,7 +402,7 @@ gui_settings_build :: proc(ui: ^gui.Ui, s: ^Settings_State, cfg: ^App_Config, ic
 		id          = u64(Settings_Row_Id.Window_Opacity),
 		section     = 0,
 		label       = "Window Opacity",
-		key_label   = "window.opacity",
+		key_label   = "Overall transparency of the window background",
 		value_text  = "Auto" if win_op < 0 else fmt.bprintf(val_bufs[1][:], "%.0f%%", win_op * 100),
 		kind        = .Stepper,
 		changed     = win_op >= 0,
@@ -302,7 +416,7 @@ gui_settings_build :: proc(ui: ^gui.Ui, s: ^Settings_State, cfg: ^App_Config, ic
 		id          = u64(Settings_Row_Id.Pane_Opacity),
 		section     = 0,
 		label       = "Pane Background",
-		key_label   = "pane.opacity",
+		key_label   = "Opacity of each terminal pane surface",
 		value_text  = fmt.bprintf(val_bufs[2][:], "%.0f%%", pane_op * 100),
 		kind        = .Stepper,
 		changed     = cfg.pane.opacity >= 0 || cfg.pane_opacity >= 0,
@@ -316,7 +430,7 @@ gui_settings_build :: proc(ui: ^gui.Ui, s: ^Settings_State, cfg: ^App_Config, ic
 		id          = u64(Settings_Row_Id.Padding_X),
 		section     = 1,
 		label       = "Horizontal Padding",
-		key_label   = "padding.x",
+		key_label   = "Left and right margin inside terminal panes",
 		value_text  = fmt.bprintf(val_bufs[4][:], "%.0f pt", px),
 		kind        = .Stepper,
 		changed     = abs(px - DEFAULT_PANE_PAD_X) > 0.05,
@@ -328,7 +442,7 @@ gui_settings_build :: proc(ui: ^gui.Ui, s: ^Settings_State, cfg: ^App_Config, ic
 		id          = u64(Settings_Row_Id.Padding_Y),
 		section     = 1,
 		label       = "Vertical Padding",
-		key_label   = "padding.y",
+		key_label   = "Top and bottom margin inside terminal panes",
 		value_text  = fmt.bprintf(val_bufs[5][:], "%.0f pt", py),
 		kind        = .Stepper,
 		changed     = abs(py - DEFAULT_PANE_PAD_Y) > 0.05,
@@ -341,7 +455,7 @@ gui_settings_build :: proc(ui: ^gui.Ui, s: ^Settings_State, cfg: ^App_Config, ic
 		id          = u64(Settings_Row_Id.Scroll_Speed),
 		section     = 1,
 		label       = "Scroll Speed",
-		key_label   = "scroll_speed",
+		key_label   = "Mouse wheel and trackpad scroll speed",
 		value_text  = fmt.bprintf(val_bufs[6][:], "%.2f×", spd),
 		kind        = .Stepper,
 		changed     = abs(spd - 1.0) > 0.01,
@@ -354,7 +468,7 @@ gui_settings_build :: proc(ui: ^gui.Ui, s: ^Settings_State, cfg: ^App_Config, ic
 		id          = u64(Settings_Row_Id.Shell_Integration),
 		section     = 1,
 		label       = "Shell Integration",
-		key_label   = "shell_integration",
+		key_label   = "Detect running commands, exit status, and folder",
 		kind        = .Toggle,
 		on          = si,
 		changed     = !si,
@@ -366,8 +480,8 @@ gui_settings_build :: proc(ui: ^gui.Ui, s: ^Settings_State, cfg: ^App_Config, ic
 	rows[rc] = {
 		id          = u64(Settings_Row_Id.Kitty_Super_Keys),
 		section     = 1,
-		label       = "Send Super Keys to Programs",
-		key_label   = "kitty_super_keys",
+		label       = "Command Keys in Terminal",
+		key_label   = "Pass unbound Command shortcuts to terminal apps (e.g. Neovim)",
 		kind        = .Toggle,
 		on          = ksk,
 		changed     = ksk,
@@ -375,12 +489,12 @@ gui_settings_build :: proc(ui: ^gui.Ui, s: ^Settings_State, cfg: ^App_Config, ic
 	}
 	rc += 1
 
-	// --- Status Position (section 2) ---
+	// --- Pane Corner (section 2) ---
 	rows[rc] = {
 		id          = u64(Settings_Row_Id.Status_Default),
 		section     = 2,
-		label       = "Default Position",
-		key_label   = "status_corner.default",
+		label       = "Default Corner",
+		key_label   = "Where pane status badges and hover buttons appear",
 		value_text  = CORNER_LABELS[cfg.status_corner_default],
 		kind        = .Choice,
 		changed     = cfg.status_corner_default != .Top_Right,
@@ -395,7 +509,7 @@ gui_settings_build :: proc(ui: ^gui.Ui, s: ^Settings_State, cfg: ^App_Config, ic
 			id          = u64(Settings_Row_Id.Program_Base) + u64(i),
 			section     = 2,
 			label       = name,
-			key_label   = fmt.bprintf(key_bufs[i][:], "status_corner.programs.%s", name),
+			key_label   = fmt.bprintf(key_bufs[i][:], "Custom corner when running %s", name),
 			value_text  = CORNER_LABELS[prog.corner],
 			kind        = .Choice,
 			changed     = true,
@@ -405,14 +519,17 @@ gui_settings_build :: proc(ui: ^gui.Ui, s: ^Settings_State, cfg: ^App_Config, ic
 	}
 
 	// --- Window (section 3) ---
-	wd := cfg.working_directory if len(cfg.working_directory) > 0 else "Default (inherit or home)"
+	wd := cfg.working_directory if len(cfg.working_directory) > 0 else "Inherit or Home"
 	rows[rc] = {
-		id         = u64(Settings_Row_Id.Working_Directory),
-		section    = 3,
-		label      = "Starting Folder",
-		key_label  = "working_directory",
-		value_text = wd,
-		kind       = .Info,
+		id           = u64(Settings_Row_Id.Working_Directory),
+		section      = 3,
+		label        = "Starting Folder",
+		key_label    = "Folder opened by new tabs and windows",
+		value_text   = wd,
+		kind         = .Action,
+		action_label = "Choose…",
+		changed      = len(cfg.working_directory) > 0,
+		reset_label  = "Reset",
 	}
 	rc += 1
 
@@ -420,8 +537,8 @@ gui_settings_build :: proc(ui: ^gui.Ui, s: ^Settings_State, cfg: ^App_Config, ic
 	rows[rc] = {
 		id          = u64(Settings_Row_Id.Drop_Animation),
 		section     = 3,
-		label       = "Ripple on Drop",
-		key_label   = "drop.animation",
+		label       = "Drop Ripple Effect",
+		key_label   = "Show a ripple animation when dropping files onto a pane",
 		kind        = .Toggle,
 		on          = drop_anim,
 		changed     = drop_anim,
@@ -439,7 +556,7 @@ gui_settings_build :: proc(ui: ^gui.Ui, s: ^Settings_State, cfg: ^App_Config, ic
 			section      = 4,
 			icon         = program_icon_preview_for_name(icons, name),
 			label        = name,
-			key_label    = fmt.bprintf(icon_key_bufs[ik][:], "program_icons.%s", name),
+			key_label    = fmt.bprintf(icon_key_bufs[ik][:], "Custom icon for %s", name),
 			kind         = .Action,
 			action_label = "Change…",
 			changed      = true,
@@ -455,7 +572,7 @@ gui_settings_build :: proc(ui: ^gui.Ui, s: ^Settings_State, cfg: ^App_Config, ic
 			section      = 4,
 			icon         = program_icon_preview_for_name(icons, name),
 			label        = name,
-			key_label    = fmt.bprintf(icon_key_bufs[ik][:], "program_icons.%s", name),
+			key_label    = fmt.bprintf(icon_key_bufs[ik][:], "Icon shown in tabs and popups for %s", name),
 			kind         = .Action,
 			action_label = "Choose…",
 			changed      = false,
@@ -541,8 +658,24 @@ settings_apply_result :: proc(app: ^Term_App, res: gui_widgets.Settings_Result, 
 	}
 
 	switch Settings_Row_Id(res.row_id) {
-	case .None, .Font_Family, .Working_Directory, .Program_Base, .Icon_User_Base, .Icon_Preset_Base:
+	case .None, .Program_Base, .Icon_User_Base, .Icon_Preset_Base:
 		return
+
+	case .Font_Family:
+		next := "" if res.reset_clicked else _next_font_family(cfg.font.family)
+		cfg.font.family = next
+		if persist do _save_string([]string{"font", "family"}, next)
+
+	case .Working_Directory:
+		if res.reset_clicked {
+			cfg.working_directory = ""
+			if persist do _save_string([]string{"working_directory"}, "")
+		} else if res.action_clicked {
+			folder_picker_open(app)
+			return
+		} else {
+			return
+		}
 
 	case .Theme_Mode:
 		next := core_theme.Theme_Mode.System if res.reset_clicked else _next_theme_mode(config_resolve_theme_mode(cfg))

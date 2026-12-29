@@ -105,7 +105,7 @@ takeover_dialog_props :: proc(
 	return gui_widgets.Dialog_Props{
 		title           = "Take this session back?",
 		highlight_text  = string(d.owner_buf[:d.owner_len]),
-		body_text       = "drives it. Taking it back stops that automation.",
+		body_text       = "The program below is controlling this session. Taking it back stops it.",
 		buttons         = btns_buf[:],
 		opacity         = modal_anim_opacity(d.anim),
 		offset_y        = modal_anim_offset_y(d.anim),

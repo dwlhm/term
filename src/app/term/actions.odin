@@ -329,14 +329,27 @@ app_reap_dead_sessions :: proc(app: ^Term_App) -> (reaped: bool) {
 	}
 
 	for pid in dead_ids {
-		if len(app.diag.grid_dump_dir) > 0 {
-			if pane := mux_feat.multiplexer_get_pane(&app.mux, pid); pane != nil && pane.kind == .Terminal && pane.session != nil {
+		exit_code := 0
+		is_popup := false
+		pane_title_buf: [64]u8
+		pane_title_len := 0
+		if pane := mux_feat.multiplexer_get_pane(&app.mux, pid); pane != nil && pane.kind == .Terminal && pane.session != nil {
+			if len(app.diag.grid_dump_dir) > 0 {
 				app.diag.dump_seq += 1
 				_ = telemetry.grid_dump_write(app.diag.grid_dump_dir, app.diag.dump_seq, pane.id, &pane.session.term)
 			}
+			_, exit_code = sess_feat.session_is_alive(pane.session)
+			is_popup = pane.is_floating
+			t := app_pane_title(app, pid, "Popup" if is_popup else "Shell")
+			pane_title_len = copy(pane_title_buf[:], _cut_utf8(t, len(pane_title_buf)))
 		}
 		if app.peek.active && pid == app.peek.pane_id do app_peek_close(app)
 		else do app_close_pane(app, pid)
+		if exit_code != 0 && app.running {
+			msg_buf: [64]u8
+			msg := fmt.bprintf(msg_buf[:], "%s exited (code %d)", "Popup" if is_popup else "Shell", exit_code)
+			app_show_tab_notice(app, msg, string(pane_title_buf[:pane_title_len]))
+		}
 		reaped = true
 	}
 
@@ -644,13 +657,7 @@ app_execute_action :: proc(app: ^Term_App, act: Action_Id) {
 		app_overview_toggle(app, {level = .Tabs})
 
 	case .Tab_New:
-		new_p, ok := app_spawn_terminal_pane(app, 24, 80)
-		if !ok do return
-		title := app_pane_title(app, new_p, "Shell")
-		_, new_idx := tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, title, new_p)
-		if new_idx >= 0 {
-			app_select_tab(app, new_idx)
-		}
+		app_new_tab_in_active_group(app)
 
 	case .Tab_Close:
 		act_idx, _ := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
@@ -713,7 +720,10 @@ app_execute_action :: proc(app: ^Term_App, act: Action_Id) {
 
 	case .Pane_Toggle_Zoom:
 		p := mux_feat.multiplexer_get_focused_pane(&app.mux)
-		if p != nil && !p.is_floating do app_toggle_pane_zoom(app, p.id) // a popup is no part of the split
+		if p != nil {
+			if p.is_floating do app_toggle_popup_maximize(app, p.id)
+			else do app_toggle_pane_zoom(app, p.id)
+		}
 
 	case .Clipboard_Copy:
 		p := mux_feat.multiplexer_get_focused_pane(&app.mux)
@@ -764,6 +774,7 @@ app_execute_action :: proc(app: ^Term_App, act: Action_Id) {
 	case .Scroll_Clear:
 		p := mux_feat.multiplexer_get_focused_pane(&app.mux)
 		if p != nil && p.session != nil {
+			_ = sess_feat.session_send_input(p.session, p.surface_id, ss.Clear_History_Input{})
 			if g, _, _ := sess_feat.session_pane_parts(p.session, p.surface_id); g != nil {
 				terminal_grid.grid_clear_history(g)
 			}

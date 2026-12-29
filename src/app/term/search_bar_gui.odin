@@ -3,6 +3,7 @@ package term
 // Search Bar (Cmd+F) rendered on packages/gui + gui_widgets.text_field.
 // Look and sizes follow the FocusFind artboard (9b).
 
+import "core:fmt"
 import "core:math"
 import gui "../../../packages/gui"
 import gui_widgets "../../../packages/gui/widgets"
@@ -236,10 +237,14 @@ gui_search_bar_build :: proc(
 
 	_search_lens(ui)
 
-	// Search_State knows whether there is a match, not which one of how many.
+	status_buf: [32]u8
 	status, status_color := "", term_color(p.text_muted)
 	if has_match {
-		status = "Found"
+		if search.match_count > 0 && search.match_index > 0 {
+			status = fmt.bprintf(status_buf[:], "%d/%d", search.match_index, search.match_count)
+		} else {
+			status = "Found"
+		}
 	} else if has_query {
 		status, status_color = "No results", term_color(p.danger)
 	}

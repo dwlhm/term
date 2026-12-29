@@ -149,8 +149,9 @@ overview_session_status :: proc(sess: ^sess_feat.Terminal_Session) -> Overview_S
 	return overview_tab_status({status = tabs_feat.group_status_of(facts), blocked = facts.blocked, unread = unread})
 }
 
-@(private = "file")
-_session_status :: proc(e: ^sess_feat.Detached_Session_Entry) -> Overview_Status {
+// overview_detached_status maps a background session's state to an Overview_Status.
+overview_detached_status :: proc(e: ^sess_feat.Detached_Session_Entry) -> Overview_Status {
+	if e == nil do return .None
 	switch e.state {
 	case .Blocked:       return .Needs_You
 	case .Running:       return .Running
@@ -273,7 +274,9 @@ _items_make :: proc(app: ^Term_App, place: ^Overview_Place, items: ^[dynamic]Ite
 			}
 		}
 	}
-	if !tm.arranged || (place.level != .Groups && place.level != .Tabs) {
+	// Keep .Groups and .Tabs in tab-bar order so Overview matches the top bar;
+	// only urgency/status views (.Background, .Waiting) sort by rank.
+	if place.level != .Groups && place.level != .Tabs {
 		slice.stable_sort_by(items[:], _item_before)
 	}
 
@@ -499,7 +502,7 @@ _session_card :: proc(app: ^Term_App, target: ^Overview_Target, card: ^gui_widge
 	where_it_runs := _join(fmt.tprintf("peer %s", peer) if peer != "" else "", folder)
 	card.caption = _join(where_it_runs, _run_time(e.elapsed_s))
 	card.closable = peer == "" // a peer's program is not ended from here
-	_set_status(card, _session_status(e))
+	_set_status(card, overview_detached_status(e))
 	return true
 }
 
@@ -508,7 +511,7 @@ _background_card :: proc(app: ^Term_App, card: ^gui_widgets.Overview_Card) -> bo
 	entries := app.session_reg.entries[:]
 	if len(entries) == 0 do return false
 	status := Overview_Status.None
-	for &e in entries do status = max(status, _session_status(&e))
+	for &e in entries do status = max(status, overview_detached_status(&e))
 	for _ in entries do _add_blank_tile(card)
 	card.title = BACKGROUND_BADGE
 	card.title_in_badge = true
@@ -539,11 +542,11 @@ _run_time :: proc(seconds: u32) -> string {
 	HOUR :: 60 * MINUTE
 	DAY :: 24 * HOUR
 	switch {
-	case seconds < MINUTE: return fmt.tprintf("%d s", seconds)
-	case seconds < HOUR:   return fmt.tprintf("%d min", seconds / MINUTE)
-	case seconds < DAY:    return fmt.tprintf("%d h", seconds / HOUR)
+	case seconds < MINUTE: return fmt.tprintf("age %ds", seconds)
+	case seconds < HOUR:   return fmt.tprintf("age %dm", seconds / MINUTE)
+	case seconds < DAY:    return fmt.tprintf("age %dh", seconds / HOUR)
 	}
-	return fmt.tprintf("%d d", seconds / DAY)
+	return fmt.tprintf("age %dd", seconds / DAY)
 }
 
 @(private = "file")
@@ -647,6 +650,8 @@ _labels_make :: proc(app: ^Term_App, place: ^Overview_Place) {
 	case o.multi_select:                p.esc.label = "Done"
 	case len(o.filter) > 0:             p.esc.label = "Clear Filter"
 	case o.depth > 1:                   p.esc.label = fmt.tprintf("Back to %s", _place_name(app, &o.stack[o.depth - 2]))
+	case place.level == .Groups && len(app.tabs_mgr.groups) == 0:
+		p.esc.label = "Close Overview"
 	case:                               p.esc.label = CLOSE_LABELS[place.level]
 	}
 	_hints_make(app, o, place.level)
@@ -675,7 +680,7 @@ _empty_labels_make :: proc(app: ^Term_App, place: ^Overview_Place) {
 
 	what: string
 	switch place.level {
-	case .Groups:     what = "groups"
+	case .Groups:     what = "groups" if len(app.tabs_mgr.groups) > 0 else "tabs"
 	case .Tabs:       what = fmt.tprintf("tabs in %s", _place_name(app, place)) if place.group_id != 0 else "tabs"
 	case .Popups:     what = fmt.tprintf("popups in %s", _place_name(app, place))
 	case .Background: what = "background sessions"

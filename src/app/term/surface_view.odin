@@ -3,11 +3,14 @@ package term
 // Multi-Surface (OSC 8400) Floating Pane Geometry & Modal Chrome.
 // Part of Tier 3 Application Shell (src/app/term/*).
 
+import "core:os"
 import "core:time"
 import gui "../../../packages/gui"
 import gui_widgets "../../../packages/gui/widgets"
 import core_terminal "../../../packages/vt"
+import hl "../../../packages/headless"
 import mux_feat "../../features/multiplexer"
+import rt "../../features/session_runtime"
 
 // The smallest popup a user can make by resizing, in logical pixels.
 POPUP_MIN_SIZE :: [2]f32{220, 120}
@@ -197,7 +200,15 @@ surface_view_chrome_props :: proc(
 ) -> (props: gui_widgets.Panel_Props, ok: bool) {
 	if pane == nil || !pane.is_floating || pane.session == nil do return {}, false
 	if mux_feat.pane_is_popup_session(pane) {
-		props.title = mux_feat.pane_popup_title(pane)
+		title := mux_feat.pane_popup_title(pane)
+		// When the popup has the default "Shell" title, show the live foreground
+		// process or working directory so programs like vim reflect in the header.
+		if title == "" || title == "Shell" {
+			scratch: [256]u8
+			raw := hl.session_resolve_title(pane.session, scratch[:], os.get_env(rt.HOME_ENV, context.temp_allocator), "Shell")
+			if len(raw) > 0 do title = tab_title_mask_path(raw, context.temp_allocator)
+		}
+		props.title = title
 	} else {
 		s := core_terminal.terminal_surface_find(&pane.session.term, pane.surface_id)
 		if s == nil || !s.visible || s.chrome == .None do return {}, false

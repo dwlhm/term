@@ -66,7 +66,7 @@ app_sessions_poll :: proc(app: ^Term_App) -> (dirty: bool) {
 
 // _apply_row keeps a shown session's process facts current and mirrors the
 // others (background sessions) into the registry.
-@(private = "file")
+@(private)
 _apply_row :: proc(app: ^Term_App, row: proto.Session_Row, peer: string) -> bool {
 	shown := app_shown_session(app, row.id, peer)
 	controlled := false // an automation took or left it: its banner changes
@@ -80,7 +80,8 @@ _apply_row :: proc(app: ^Term_App, row: proto.Session_Row, peer: string) -> bool
 		shown.exit = proto.Exit_Msg{code = i32(row.exit_code)} if row.state == .Exit else nil
 		hl.session_set_command(shown, row.command)
 		core_changed = sess_feat.session_set_core_view(shown, row)
-		if _session_in_active_tab(app, shown) {
+		// Never badge a fresh idle shell as "done" before any command actually ran.
+		if _session_in_active_tab(app, shown) || (len(row.command) == 0 && row.state != .Running && shown.core.finish_status == .Ok) {
 			shown.core_seen_seq = shown.core.finish_seq
 		}
 		if peer == "" do app_quit_note_row(app, row) // a peer's session is never ended from here
@@ -89,7 +90,9 @@ _apply_row :: proc(app: ^Term_App, row: proto.Session_Row, peer: string) -> bool
 			app_mark_chrome_dirty(app)
 		}
 	}
-	in_tab := shown != nil && !app_peek_shows(app, row.id, peer) // a peeked one is still a background session
+	// A session attached to ANY live window (this one or another) is not a background session,
+	// unless this window is currently peeking at it.
+	in_tab := (shown != nil || row.attached) && !app_peek_shows(app, row.id, peer)
 	return sess_feat.session_registry_apply_row(&app.session_reg, row, peer, in_tab) || controlled || core_changed
 }
 

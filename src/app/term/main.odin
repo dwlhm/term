@@ -76,6 +76,7 @@ Term_App :: struct {
 	takeover:      Takeover_Dialog_State, // taking a session back from an automation
 	settings:      Settings_State, // Settings modal (Cmd+,)
 	icon_picker:   Icon_Picker_State, // async OS file picker for tier-1 program icons
+	folder_picker: Folder_Picker_State, // async OS folder picker for Settings Starting Folder
 	automation_notice: Automation_Notice,
 	last_title_sync: time.Time,
 	window_focused:            bool,
@@ -87,6 +88,7 @@ Term_App :: struct {
 	// Set when a key event was already encoded byte-exactly (Alt/Option combos),
 	// so the follow-up TEXT_INPUT for the same keystroke is not sent twice.
 	suppress_text_input: bool,
+	ime:                 Ime_State,
 	scroll_speed:  f32,
 	default_cwd:   string,
 	hyperlink_openable_bg: [4]f32,
@@ -253,6 +255,7 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	km_problems, km_ok := term_keymap_init(&app.km, keymap.platform_host())
 	term_keymap_report_problems(km_problems, km_ok)
 	if !km_ok do return false
+	app_setup_main_menu(app)
 	if opts.window_pos_set && app.window.handle != nil {
 		sdl3.SetWindowPosition(app.window.handle, opts.window_pos_x, opts.window_pos_y)
 	}
@@ -315,9 +318,11 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	app.gui.cmd_center = &app.cmd_center
 	app.gui.mux = &app.mux
 	app.gui.clients = &app.clients
+	app.gui.session_reg = &app.session_reg
 	app.gui.automation_notice = &app.automation_notice
 	app.gui.term_km = &app.km
 	app.gui.mouse = &app.mouse
+	app.gui.ime = &app.ime
 	app.gui.divider_anim = &app.divider_anim
 	app.gui.drop_effect = &app.drop_effect
 	app.gui.snapshots = &app.composer.snapshots
@@ -461,10 +466,15 @@ app_apply_font_size :: proc(app: ^Term_App, new_size: f32) {
 
 	for &pane in app.mux.panes {
 		if pane.kind == .Terminal && pane.session != nil {
+			if _, d, _ := sess_feat.session_pane_parts(pane.session, pane.surface_id); d != nil {
+				damage.damage_mark_all(d)
+			}
 			damage.damage_mark_all(&pane.session.term.damage)
 		}
 	}
+	_ = app_sync_layout_and_winsize(app, false)
 	app_sync_resize_increments(app)
+	app_mark_chrome_dirty(app)
 	app.layout.top_bar_reveal_timer = 2.0
 }
 

@@ -205,7 +205,7 @@ gui_pane_status_build :: proc(
 	mode := gui_widgets.Panel_Progress_Mode.Determinate
 	progress := f32(1)
 	edge_color := gui.Color(0)
-	props := gui_widgets.Corner_Pill_Props{bounds = pane, corner = corner, lift = lift, theme = term_corner_pill_theme(p)}
+	props := gui_widgets.Corner_Pill_Props{bounds = pane, corner = corner, lift = lift, grip_hint = "Drag to another corner", theme = term_corner_pill_theme(p)}
 	detail_buf, percent_buf: [32]u8 // the nodes copy the texts
 
 	switch status.kind {

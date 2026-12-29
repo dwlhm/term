@@ -146,16 +146,43 @@ _click :: proc(t: ^testing.T, f: ^Fixture, text: string, loc := #caller_location
 	_click_rect(t, f, c.rect, loc)
 }
 
-// _click_chip clicks the chip labelled text: a popup with a frame has its title on its pill too.
+// _open_popup_popover clicks the count badge inside the unified popup stack pill
+// to open the floating Popup Popover (avatars themselves open their popup directly).
+@(private = "file")
+_open_popup_popover :: proc(t: ^testing.T, f: ^Fixture, loc := #caller_location) {
+	if f.app.gui.top_bar_popover == .Popups do return
+	bar := f.app.gui.pill.pill_rect
+	// The count badge ("N popups" / "+N") is the rightmost text inside the popup stack
+	// left of the inline "+" button.
+	best: gui.Cmd
+	found := false
+	for c in gui.commands(&f.app.gui.ui) {
+		if c.kind != .Text || c.rect.y < bar.y || c.rect.y + c.rect.h > bar.y + bar.h do continue
+		if c.rect.x >= f.app.gui.top_bar_popup_right_x - 220 && c.rect.x + c.rect.w <= f.app.gui.top_bar_popup_right_x - 24 {
+			if !found || c.rect.x > best.rect.x {
+				best = c
+				found = true
+			}
+		}
+	}
+	if !testing.expect(t, found, "unified popup stack count badge is not on screen", loc = loc) do return
+	_click_rect(t, f, best.rect, loc)
+}
+
+// _click_chip opens the unified Popup Popover and clicks the popup row labelled text.
 @(private = "file")
 _click_chip :: proc(t: ^testing.T, f: ^Fixture, text: string, loc := #caller_location) {
+	_open_popup_popover(t, f, loc)
 	bar := f.app.gui.pill.pill_rect
-	for c in gui.commands(&f.app.gui.ui) {
-		if c.kind != .Text || c.text != text || c.rect.y < bar.y || c.rect.y + c.rect.h > bar.y + bar.h do continue
+	cmds := gui.commands(&f.app.gui.ui)
+	// Walk backwards so the floating popover (drawn on top of popup frames) matches first.
+	for i := len(cmds) - 1; i >= 0; i -= 1 {
+		c := cmds[i]
+		if c.kind != .Text || c.text != text || c.rect.y <= bar.y + bar.h do continue
 		_click_rect(t, f, c.rect, loc)
 		return
 	}
-	testing.expectf(t, false, "no chip %q", text, loc = loc)
+	testing.expectf(t, false, "no popup row %q in popover", text, loc = loc)
 }
 
 @(private = "file")
@@ -199,28 +226,36 @@ test_popup_chips_are_the_active_tabs_visible_popups :: proc(t: ^testing.T) {
 	_add_popup(here, 9, "hidden", visible = false)
 	_add_popup(other, 7, "élan")
 	_run(t, &f)
-	_expect_text(t, &f, "picker", true)
-	_expect_text(t, &f, "Popup", true) // one without a title
+	// Unified single popup pill shows stacked avatars + readable "2 popups" label.
 	_expect_text(t, &f, "P", true)
+	_expect_text(t, &f, "2 popups", true)
 	_expect_text(t, &f, "hidden", false)
 	_expect_text(t, &f, "élan", false)
 
-	// The row ends at the right margin, level with the pill.
-	last, _ := _text_on_screen(&f, "Popup")
-	testing.expect(t, last.rect.x > WINDOW.x / 2 && last.rect.x + last.rect.w <= WINDOW.x - 8, "at the right")
+	// The unified popup pill sits to the left of the global zone, level with the left pill.
+	cnt, _ := _text_on_screen(&f, "2 popups")
+	testing.expect(t, cnt.rect.x > WINDOW.x / 2 && cnt.rect.x + cnt.rect.w <= f.app.gui.top_bar_popup_right_x, "at the right")
 	pill := f.app.gui.pill.pill_rect
-	testing.expect(t, abs(last.rect.y + last.rect.h / 2 - pill.y - pill.h / 2) <= 1, "level with the pill")
+	testing.expect(t, abs(cnt.rect.y + cnt.rect.h / 2 - pill.y - pill.h / 2) <= 1, "level with the pill")
+
+	_open_popup_popover(t, &f)
+	_expect_text(t, &f, "picker", true)
+	_expect_text(t, &f, "Popup", true) // one without a title
 
 	app_select_tab(f.app, 1)
+	f.app.gui.top_bar_popover = .None
 	_run(t, &f)
+	_expect_text(t, &f, "É", true)
+	_expect_text(t, &f, "1 popup", true)
+	_open_popup_popover(t, &f)
 	_expect_text(t, &f, "picker", false)
 	_expect_text(t, &f, "élan", true)
-	_expect_text(t, &f, "É", true)
 
-	// A popup that closes takes its chip along.
+	// A popup that closes dismisses the popover and removes the stack.
 	other.term.surfaces[0].visible = false
 	_run(t, &f)
 	_expect_text(t, &f, "élan", false)
+	_expect_text(t, &f, "É", false)
 }
 
 @(test)
@@ -238,11 +273,10 @@ test_popup_chip_click_focuses_its_popup :: proc(t: ^testing.T) {
 	testing.expect(t, !ring, "no popup has focus")
 
 	for want in ([?]struct{title: string, id: u16}{{"logs", 8}, {"picker", 7}}) {
-		_click(t, &f, want.title)
+		_click_chip(t, &f, want.title)
 		testing.expect_value(t, _focused_surface(&f), want.id)
-		rect, found := _open_ring(&f)
-		label, _ := _text_on_screen(&f, want.title)
-		testing.expect(t, found && label.rect.x > rect.x && label.rect.x < rect.x + rect.w, "the ring is around its chip")
+		_, found := _open_ring(&f)
+		testing.expect(t, found, "the unified popup pill shows the open border when a popup is focused")
 	}
 
 	// A popup that closed since the click changes nothing.
@@ -265,14 +299,18 @@ test_popup_chips_overflow_opens_the_tabs_popup_list :: proc(t: ^testing.T) {
 	_run(t, &f)
 	_expect_text(t, &f, "a rather long popup title", false)
 
+	// Clicking "+7" opens the floating Popup Popover; clicking "Overview" opens the Popup List Overview.
 	_click(t, &f, "+7")
+	testing.expect_value(t, f.app.gui.top_bar_popover, Top_Bar_Popover_Kind.Popups)
+	_click(t, &f, "Overview")
 	o := &f.app.overview
 	if !testing.expect(t, overview_is_open(o), "the Overview opens") do return
 	testing.expect_value(t, overview_place(o).level, Overview_Level.Popups)
 	testing.expect_value(t, overview_place(o).tab_id, tab_id)
 	testing.expect_value(t, o.depth, 1)
 	testing.expect_value(t, len(o.cards), 12)
-	_expect_text(t, &f, "+7", false)
+	testing.expect_value(t, f.app.gui.top_bar_popover, Top_Bar_Popover_Kind.None)
+	_expect_text(t, &f, "+7", true) // unified top bar stays intact in Overview
 
 	// Asked for again it stays; from another place it goes there.
 	app_overview_open_popups(f.app)
@@ -298,32 +336,38 @@ test_popup_chips_hide_when_the_top_bar_is_covered :: proc(t: ^testing.T) {
 	_add_popup(sess, 7, "picker")
 	app_select_tab(f.app, 0)
 	_run(t, &f)
-	letter :: "P" // only the chip has it: the Overview's card and the frame show the title
+	letter :: "P"
 	_expect_text(t, &f, letter, true)
 
+	// Overview keeps the unified top bar consistent (no revert to legacy single pill).
 	app_overview_toggle(f.app, {level = .Tabs})
 	_run(t, &f)
-	_expect_text(t, &f, letter, false)
+	_expect_text(t, &f, letter, true)
 	overview_close(&f.app.overview)
 	_run(t, &f)
 	_expect_text(t, &f, letter, true)
 
+	// Modal dialogs dismiss any open popup popover while keeping the top bar visually steady underneath.
+	_open_popup_popover(t, &f)
+	testing.expect_value(t, f.app.gui.top_bar_popover, Top_Bar_Popover_Kind.Popups)
 	f.app.takeover.anim.visible = true
 	_run(t, &f)
-	_expect_text(t, &f, letter, false)
+	testing.expect_value(t, f.app.gui.top_bar_popover, Top_Bar_Popover_Kind.None)
+	_expect_text(t, &f, letter, true)
 	f.app.takeover.anim = {}
 	_run(t, &f)
-	_expect_text(t, &f, letter, true)
 
+	_open_popup_popover(t, &f)
+	testing.expect_value(t, f.app.gui.top_bar_popover, Top_Bar_Popover_Kind.Popups)
 	f.app.cmd_center.visible = true
 	gui_host_sync(&f.app.gui, false)
 	app_gui_frame(f.app)
-	_expect_text(t, &f, letter, false)
+	testing.expect_value(t, f.app.gui.top_bar_popover, Top_Bar_Popover_Kind.None)
+	_expect_text(t, &f, letter, true)
 	f.app.cmd_center.visible = false
 	_run(t, &f)
-	_expect_text(t, &f, letter, true)
 
-	// Fullscreen with the top bar slid out.
+	// Fullscreen with the top bar slid out hides the entire top bar including the popup pill.
 	f.app.layout.is_fullscreen = true
 	f.app.layout.top_bar_anim_t = 0
 	_run(t, &f)
@@ -343,28 +387,30 @@ test_popup_chips_leave_room_for_pill_and_toast :: proc(t: ^testing.T) {
 	_, max_width = popup_chips_room(100, pill, 0)
 	testing.expect_value(t, max_width, 0)
 
-	// A toast makes chips that fit without it stack.
+	// Unified popup stack leaves room for the left pills and an off-group toast.
 	f: Fixture
 	_setup(t, &f)
 	defer _teardown(&f)
-	_, sess := _add_tab(&f, "here")
+	here_id, sess := _add_tab(&f, "here")
 	_, waiting := _add_tab(&f, "a tab with quite a long title that waits")
+	g, _ := tabs_feat.tabs_manager_create_group(&f.app.tabs_mgr, "MAIN", .Named)
+	_ = tabs_feat.tabs_manager_assign_tab_group(&f.app.tabs_mgr, here_id, g, true)
 	for id in u16(1) ..= 5 do _add_popup(sess, id, "some popup")
 	app_select_tab(f.app, 0)
 	_run(t, &f)
-	_expect_text(t, &f, "some popup", true)
+	_expect_text(t, &f, "S", true)
+	_expect_text(t, &f, "5 popups", true)
 	testing.expect_value(t, f.app.gui.toast_right, 0)
 
 	waiting.program_status.state = .Error
 	_run(t, &f)
-	testing.expect(t, f.app.gui.toast_right > f.app.gui.pill.pill_rect.x + f.app.gui.pill.pill_rect.w, "the toast is beside the pill")
-	_expect_text(t, &f, "some popup", false)
+	testing.expect(t, f.app.gui.toast_right > f.app.gui.pill.pill_rect.x + f.app.gui.pill.pill_rect.w, "the toast is beside the left pills")
 	avatar, stacked := _text_on_screen(&f, "S")
-	testing.expect(t, stacked && avatar.rect.x > f.app.gui.toast_right, "the stack is beside the toast")
+	testing.expect(t, stacked && avatar.rect.x > f.app.gui.toast_right, "the popup stack stays right of the toast")
 
 	waiting.program_status = {}
 	_run(t, &f)
-	_expect_text(t, &f, "some popup", true)
+	_expect_text(t, &f, "S", true)
 }
 
 @(test)
@@ -674,7 +720,7 @@ test_popup_minimize_keeps_the_chip_which_restores_it :: proc(t: ^testing.T) {
 	testing.expect_value(t, _focused_surface(&f), u16(0))
 	testing.expect_value(t, _front_popup(&f), u16(0))
 	_expect_text(t, &f, "−", false)
-	_expect_text(t, &f, "one", true)
+	_expect_text(t, &f, "O", true) // unified popup stack still shows avatar
 	testing.expect(t, core_terminal.terminal_surface_find(&sess.term, 1).visible, "its program keeps it")
 
 	// A late echo of the old focus does not open it.
@@ -682,10 +728,12 @@ test_popup_minimize_keeps_the_chip_which_restores_it :: proc(t: ^testing.T) {
 	testing.expect_value(t, _popup(&f, sess, 1).rect, [4]f32{})
 	testing.expect_value(t, _focused_surface(&f), u16(0))
 
-	// Its chip has the status that its frame cannot show.
+	// Its popover row shows the status that its minimized frame cannot show.
 	sess.program_status.state = .Error
 	_run(t, &f)
+	_open_popup_popover(t, &f)
 	_expect_text(t, &f, POPUP_FAILED_LABEL, true)
+	f.app.gui.top_bar_popover = .None
 	sess.program_status = {}
 	_run(t, &f)
 
@@ -745,7 +793,7 @@ test_popup_scrim_minimizes_and_leaves_the_popup_the_mouse :: proc(t: ^testing.T)
 	_ = _send(&f.app.gui, _button(false, x, y))
 	_run(t, &f)
 	testing.expect_value(t, _popup(&f, sess, 1).rect, [4]f32{})
-	_expect_text(t, &f, "one", true)
+	_expect_text(t, &f, "O", true)
 }
 
 // _add_toggle_popup opens a boxed 20 by 6 popup, centered, that asks for the focus.
@@ -989,4 +1037,32 @@ test_popup_chips_do_not_allocate :: proc(t: ^testing.T) {
 		testing.expect_value(t, heap.total_allocation_count, heap_before)
 		testing.expect_value(t, temp.total_allocation_count, temp_before)
 	}
+}
+
+@(test)
+test_popup_stack_avatar_direct_click_and_hover :: proc(t: ^testing.T) {
+	f: Fixture
+	_setup(t, &f)
+	defer _teardown(&f)
+	_, sess := _add_tab(&f, "here")
+	_add_popup(sess, 7, "picker")
+	_add_popup(sess, 8, "logs")
+	app_select_tab(f.app, 0)
+	_run(t, &f)
+
+	// Hovering avatar "P" shows the popup title tooltip ("picker") so the user sees it is directly clickable.
+	p_av, ok := _text_on_screen(&f, "P")
+	if !testing.expect(t, ok, "picker avatar is on screen") do return
+	_ = _send(&f.app.gui, _motion(p_av.rect.x + p_av.rect.w / 2, p_av.rect.y + p_av.rect.h / 2))
+	_run(t, &f)
+	_expect_text(t, &f, "picker", true)
+
+	// Clicking avatar "P" opens/focuses "picker" directly without opening the popup list popover.
+	_click_rect(t, &f, p_av.rect)
+	testing.expect_value(t, f.app.gui.top_bar_popover, Top_Bar_Popover_Kind.None)
+	testing.expect_value(t, _focused_surface(&f), u16(7))
+
+	// Clicking the count badge ("2 popups") still opens the popup list popover.
+	_open_popup_popover(t, &f)
+	testing.expect_value(t, f.app.gui.top_bar_popover, Top_Bar_Popover_Kind.Popups)
 }

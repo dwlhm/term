@@ -64,6 +64,15 @@ tab_notice_set :: proc(n: ^Tab_Notice, tab_id: u32, title, body: string, now: ti
 	n.body_len = copy(n.body_buf[:], _cut_utf8(body, len(n.body_buf)))
 }
 
+// app_show_tab_notice posts a transient top-bar notice anchored to the active tab.
+app_show_tab_notice :: proc(app: ^Term_App, title, body: string) {
+	if app == nil do return
+	_, tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
+	if tab == nil do return
+	tab_notice_set(&app.gui.notice, tab.id, title, body, time.since(app.start_time))
+	app_mark_chrome_dirty(app)
+}
+
 // app_see_active_tab shows a new notification (or dropped-notification notice,
 // vt V7) of the tab on screen in the top bar and in its pane's status corner
 // (9p/9q), then marks the tab as seen.
@@ -76,7 +85,15 @@ app_see_active_tab :: proc(app: ^Term_App) {
 			title = extension.terminal_notification_title(&pane.session.last_notification)
 			body = extension.terminal_notification_body(&pane.session.last_notification)
 			if len(title) > 0 || len(body) > 0 {
-				if len(title) == 0 do title = tab_peer_display_title(&app.tabs_mgr, &app.mux, &app.clients, idx)
+				// OSC 9 sends only a message body with no separate title; promote it
+				// to the primary label so it is never hidden by a long tab/command title,
+				// keeping the tab title as secondary context that trims first.
+				if len(title) == 0 && len(body) > 0 {
+					title = body
+					body = tab_peer_display_title(&app.tabs_mgr, &app.mux, &app.clients, idx)
+				} else if len(title) == 0 {
+					title = tab_peer_display_title(&app.tabs_mgr, &app.mux, &app.clients, idx)
+				}
 				if dropped > 0 {
 					if len(body) > 0 do body = fmt.tprintf("%s (+%d dropped)", body, dropped)
 					else do body = fmt.tprintf("%d notifications dropped", dropped)
@@ -131,13 +148,30 @@ Attention_Toast_Anim :: struct {
 	context_len: int,
 }
 
-// attention_tab picks the most urgent waiting tab, the first one of equals.
-attention_tab :: proc(tabs: ^tabs_feat.Tabs_Manager, mux: ^mux_feat.Multiplexer) -> (top: Attention_Tab, ok: bool) {
+// attention_tab picks the most urgent waiting tab that is not already visible in the active
+// group's tab strip (same group_id as active tab, unless hidden by overflow in visible_tab_ids).
+// When visible_tab_ids is empty, falls back to suppressing tabs in the active tab's group_id
+// when multiple groups exist, or always suppressing only the active tab when suppress_visible is false.
+attention_tab :: proc(
+	tabs: ^tabs_feat.Tabs_Manager,
+	mux: ^mux_feat.Multiplexer,
+	visible_tab_ids: []u32 = nil,
+	suppress_active_group := true,
+) -> (top: Attention_Tab, ok: bool) {
 	if tabs == nil || mux == nil do return {}, false
+	_, active := tabs_feat.tabs_manager_get_active(tabs)
 	waiting := 0
 	for &tab, i in tabs.entries {
 		status := overview_tab_waiting(tabs, mux, i)
 		if status == .None do continue
+		if suppress_active_group && active != nil && tab.group_id == active.group_id {
+			if len(visible_tab_ids) == 0 {
+				continue
+			}
+			shown := false
+			for vid in visible_tab_ids do if vid == tab.id { shown = true; break }
+			if shown do continue
+		}
 		waiting += 1
 		if status > top.status do top = {tab_id = tab.id, idx = i, status = status}
 	}

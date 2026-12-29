@@ -71,6 +71,7 @@ Gui_Host_State :: struct {
 
 	text_active:    bool, // a text widget has focus
 	text_rect:      gui.Layout_Rect,
+	term_text_rect: gui.Layout_Rect, // last SDL_SetTextInputArea sent for terminal cursor
 	actions:        [gui.KEY_QUEUE]Action_Id, // shortcuts the gui passed on, not yet run
 	action_count:   int,
 	draw_error:     prim.Push_Error, // of the last encode, to report each failure once
@@ -87,9 +88,11 @@ Gui_Host_State :: struct {
 	cmd_center:        ^Command_Center_State,
 	mux:               ^mux_feat.Multiplexer,
 	clients:           ^client_feat.Client_Set,
+	session_reg:       ^sess_feat.Session_Registry,
 	automation_notice: ^Automation_Notice,
 	term_km:           ^km_pkg.Keymap,
 	mouse:             ^Mouse_State,
+	ime:               ^Ime_State,
 	divider_anim:      ^Divider_Anim_State,
 	drop_effect:       ^Drop_Effect_State,
 	window_focused:    ^bool, // nil = it always is
@@ -122,6 +125,7 @@ Gui_Host_State :: struct {
 
 	// What was done to a popup's frame, drained by the owner. Pane ids, 0 = none.
 	popup_minimize:   u32,
+	popup_maximize:   u32,
 	popup_close:      u32,
 	popup_drag:       Popup_Drag,
 	popup_held:       u32, // whose pill the button is down on
@@ -133,14 +137,21 @@ Gui_Host_State :: struct {
 	cc_res:           gui_widgets.Palette_Result,
 	cc_has_res:       bool,
 
-	// Identity pill: last frame's geometry, used for pointer routing even when the
-	// Overview's modal keeps gui's hit test inside its own subtree.
-	pill:          Gui_Pill_Geometry,
-	pill_sig:      u64, // hash of the pill's inputs; a change invalidates the gui
-	pill_hover:    Gui_Pill_Part,
-	pill_action:   Action_Id, // badge/title click, drained by the owner
-	pill_menu:     bool,      // right click on the pill, drained by the owner
-	pill_menu_pos: [2]f32,    // logical coords of right click on the pill
+	// Identity pill (overview/covered fallback) & active top bar navigation state.
+	pill:                   Gui_Pill_Geometry,
+	pill_sig:               u64, // hash of the pill's inputs; a change invalidates the gui
+	pill_hover:             Gui_Pill_Part,
+	pill_action:            Action_Id, // badge/title click, drained by the owner
+	pill_menu:              bool,      // right click on the pill, drained by the owner
+	pill_menu_pos:          [2]f32,    // logical coords of right click on the pill
+	top_bar_sig:            u64,
+	top_bar_popover:        Top_Bar_Popover_Kind,
+	top_bar_scroll:         Top_Bar_Scroll_State,
+	top_bar_bg_sel:         Top_Bar_Bg_Select_State,
+	top_bar_res:            Top_Bar_Result,
+	top_bar_popup_right_x:  f32,
+	visible_tab_ids:        [TOP_BAR_MAX_VISIBLE_TABS]u32,
+	visible_tab_count:      int,
 
 	// Attention toast: hash of its inputs, spring anim state, and its clicks, drained by the owner.
 	toast_sig:          u64,
@@ -158,6 +169,7 @@ Gui_Host_State :: struct {
 
 	zoom_res:          Zoom_Pill_Result, // clicks on the Zoom Pill, drained by the owner
 	status_drop:       Status_Drop, // drained by the owner
+	banner_takeover:   bool, // clicked automation take-over banner, drained by the owner
 	pane_hover_action: Pane_Hover_Action, // hover button click in a pane's status corner, drained by the owner
 	pane_notice:       Pane_Notice, // recent notification in a tiled pane's status corner
 	pane_hover_anim:   Pane_Hover_Anim, // critically-damped entrance/exit spring for hover actions
@@ -279,11 +291,21 @@ gui_host_resize :: proc(h: ^Gui_Host_State, size: [2]f32, density: f32) {
 // Frame
 // ----------------------------------------------------------------------------
 
+gui_host_top_bar_has_pending :: proc(h: ^Gui_Host_State) -> bool {
+	r := &h.top_bar_res
+	return r.select_group_id != 0 || r.select_ungrouped || r.active_group_clicked ||
+		r.new_group_clicked || r.select_tab_id != 0 || r.close_tab_id != 0 || r.new_tab_clicked ||
+		r.tab_overflow_clicked || r.tab_menu_tab_id != 0 || r.group_menu_id != 0 || r.overview_clicked ||
+		r.move_tab_id != 0 || r.move_group_id != 0 ||
+		r.popup_toggle.kind != .None || r.popup_close.kind != .None || r.popup_new_clicked || r.popups_open_overview ||
+		r.bg_open_overview || r.bg_peek_id != 0 || r.bg_attach_id != 0 || r.bg_kill_count > 0
+}
+
 // gui_host_wait_ms is how long the gui can sleep: 0 when it has work at now, -1 when only
 // input can wake it. now is the clock of gui_host_frame.
 gui_host_wait_ms :: proc(h: ^Gui_Host_State, now: time.Duration) -> i32 {
 	if !h.ready do return -1
-	if h.action_count > 0 || h.pill_action != .None || h.pill_menu || h.toast_open_tab != 0 || h.toast_open_waiting || h.popup_open.kind != .None || h.popup_open_all || h.popup_new_clicked || h.popup_minimize != 0 || h.popup_close != 0 || h.popup_drag.pane_id != 0 || h.popup_resize.pane_id != 0 || h.zoom_res != {} || h.status_drop.pane_id != 0 || h.pane_hover_action.pane_id != 0 || h.quit_has_res || h.takeover_has_res || h.settings_has_res || h.search_has_res || h.cc_has_res || overview_has_work(h.overview) || peek_has_work(h.peek) || gui.wants_frame(&h.ui, now) do return 0
+	if h.action_count > 0 || h.pill_action != .None || h.pill_menu || gui_host_top_bar_has_pending(h) || h.toast_open_tab != 0 || h.toast_open_waiting || h.popup_open.kind != .None || h.popup_open_all || h.popup_new_clicked || h.popup_minimize != 0 || h.popup_maximize != 0 || h.popup_close != 0 || h.popup_drag.pane_id != 0 || h.popup_resize.pane_id != 0 || h.zoom_res != {} || h.status_drop.pane_id != 0 || h.banner_takeover || h.pane_hover_action.pane_id != 0 || h.quit_has_res || h.takeover_has_res || h.settings_has_res || h.search_has_res || h.cc_has_res || overview_has_work(h.overview) || peek_has_work(h.peek) || gui.wants_frame(&h.ui, now) do return 0
 	deadline, ok := gui.next_wake(&h.ui)
 	if !ok do return -1
 	ms := (deadline - now + time.Millisecond - 1) / time.Millisecond
@@ -311,7 +333,13 @@ gui_host_sync :: proc(h: ^Gui_Host_State, water: bool) {
 		gui.invalidate(&h.ui)
 	}
 	if program_icon_sync_mux(&h.icons, h.mux) do gui.invalidate(&h.ui)
+	if _gui_host_hard_covered(h) && h.top_bar_popover != .None {
+		h.top_bar_popover = .None
+		top_bar_bg_select_reset(&h.top_bar_bg_sel)
+		gui.invalidate(&h.ui)
+	}
 	_gui_host_pill_sync(h)
+	_gui_host_top_bar_sync(h)
 	_gui_host_toast_sync(h)
 	_gui_host_popup_chips_sync(h)
 	_gui_host_dialog_sync(h)
@@ -368,15 +396,29 @@ _gui_host_pill_sync :: proc(h: ^Gui_Host_State) {
 }
 
 @(private = "file")
+_gui_host_top_bar_sync :: proc(h: ^Gui_Host_State) {
+	sig := top_bar_sync_sig(h.tabs, h.mux, h.clients, h.session_reg, h.top_bar_popover, &h.top_bar_bg_sel)
+	if sig != h.top_bar_sig {
+		h.top_bar_sig = sig
+		gui.invalidate(&h.ui)
+	}
+}
+
+@(private = "file")
+_gui_host_hard_covered :: proc(h: ^Gui_Host_State) -> bool {
+	return _gui_host_dialog_active(h) || (h.peek != nil && h.peek.active)
+}
+
+@(private = "file")
 _gui_host_top_bar_covered :: proc(h: ^Gui_Host_State) -> bool {
-	return h.overview_shown || _gui_host_dialog_active(h) || (h.peek != nil && h.peek.active)
+	return h.overview_shown || _gui_host_hard_covered(h)
 }
 
 // _gui_host_attention is the tab the toast is about, unless something covers the top bar.
 @(private = "file")
 _gui_host_attention :: proc(h: ^Gui_Host_State) -> (top: Attention_Tab, ok: bool) {
 	if _gui_host_top_bar_covered(h) do return {}, false
-	return attention_tab(h.tabs, h.mux)
+	return attention_tab(h.tabs, h.mux, h.visible_tab_ids[:h.visible_tab_count])
 }
 
 // _gui_host_notice is the notification of the tab on screen, nil once it ended or its tab left.
@@ -502,77 +544,234 @@ _gui_host_build_toast :: proc(h: ^Gui_Host_State, props: gui_widgets.Toast_Props
 		}
 	}
 	if res.more_clicked do h.toast_open_waiting = true
-	// Without the slide, so that the chips beside it do not move along.
-	h.toast_right = props.x + res.rect.w
+	// Without the slide, clamped to max_width so a resize frame never leaks a stale width into popup_avail_w.
+	toast_w := min(res.rect.w, props.max_width) if props.max_width > 0 else res.rect.w
+	h.toast_right = props.x + toast_w
 }
 
-// _gui_host_build_top_bar draws the pill, the toast and the popup chips so that they share the
-// width of the window.
+// _gui_host_build_top_bar draws the Group Switcher Pill, Active-Group Tab Strip Pill,
+// Attention Toast, Unified Single Popup Pill, Ghost Flat Global Zone, and active popover.
 @(private = "file")
 _gui_host_build_top_bar :: proc(h: ^Gui_Host_State, pill: Gui_Pill_Props) {
 	pill := pill
 	h.toast_right = 0
 	whole := gui_pill_geometry(&h.ui, pill)
-	if !whole.visible || _gui_host_top_bar_covered(h) {
+	if !whole.visible {
 		h.toast_anim.active = false
 		h.toast_anim.t, h.toast_anim.vel = 0, 0
 		h.toast_anim.has_time = false
-		h.pill = gui_pill_build(&h.ui, pill)
+		h.pill = {}
 		return
 	}
+
+	margin := max(f32(8.0), pill.window_margin)
+	pill_h := min(PILL_H, pill.bar_h)
+	pill_y := (pill.bar_h - pill_h) * 0.5 + pill.offset_y
+
 	chips: Popup_Chips_View = ---
 	popup_chips_view(&chips, h.tabs, h.mux, &h.icons)
-	toast, toast_shown := _gui_host_toast_step(h, whole.pill_rect, pill.alpha)
 
+	// Far-right Ghost Flat Global Zone + Unified Single Popup Pill widths
+	global_w := top_bar_global_zone_width(&h.ui, h.session_reg)
+	popup_right_x := h.size.x - margin - global_w
+	h.top_bar_popup_right_x = popup_right_x
+
+	// Suppress Attention Toast while Overview, Peek, or a Dialog covers the terminal.
+	toast: gui_widgets.Toast_Props
+	toast_shown := false
+	if _gui_host_top_bar_covered(h) {
+		h.toast_anim.active = false
+		h.toast_anim.t, h.toast_anim.vel = 0, 0
+		h.toast_anim.has_time = false
+	} else {
+		toast, toast_shown = _gui_host_toast_step(h, whole.pill_rect, pill.alpha)
+	}
 	toast_w, toast_compact_w: f32
-	compact := toast
-	compact.context_label = ""
-	compact.hide_action = true
+	compact_toast := toast
+	compact_toast.context_label = ""
+	compact_toast.hide_action = true
 	if toast_shown {
 		toast_w = gui_widgets.toast_measure_width(&h.ui, toast)
-		toast_compact_w = gui_widgets.toast_measure_width(&h.ui, compact)
+		toast_compact_w = gui_widgets.toast_measure_width(&h.ui, compact_toast)
 	}
-	wanted := whole.pill_rect // pill_rect itself stops at the window's edge
-	wanted.w = whole.title_text_rect.x + whole.title_text_rect.w + PILL_PAD_R - wanted.x
-	chips_stack_w := gui_widgets.popup_chips_stack_width(&h.ui, chips.count, term_popup_chips_theme(term_palette()))
-	full_reserve := top_bar_new_popup_reserve(&h.ui, h.size.x, compact = false)
-	// Drop the "New Popup" label first so the shrink order stays strictly monotonic:
-	// New Popup label -> chips stack -> toast compact -> tab title truncate.
-	needed_for_label := wanted.x + wanted.w +
-		(TOP_BAR_GAP + toast_w if toast_shown else 0) +
-		(TOP_BAR_GAP + chips_stack_w if chips_stack_w > 0 else 0) +
-		TOP_BAR_GAP + full_reserve
-	new_popup_compact := needed_for_label > h.size.x
-	new_popup_reserve := top_bar_new_popup_reserve(&h.ui, h.size.x, new_popup_compact)
-	fit := top_bar_fit(
-		h.size.x - new_popup_reserve, wanted, whole.title_text_rect.w, toast_w, toast_compact_w,
-		chips_stack_w,
+
+	// Only drop the "New Popup" label when 0 popups and the full label would crowd the bar.
+	compact_empty := false
+	if chips.count == 0 {
+		full_np_w := top_bar_new_popup_width(&h.ui, false)
+		min_left_need := margin + 240 + (toast_w + TOP_BAR_GAP if toast_shown else f32(0))
+		compact_empty = min_left_need + TOP_BAR_GAP + full_np_w > popup_right_x
+	} else {
+		full_pw := popup_chips_unified_width(&h.ui, chips.count, false)
+		min_left_need := margin + 240 + (toast_compact_w + TOP_BAR_GAP if toast_shown else f32(0))
+		compact_empty = min_left_need + TOP_BAR_GAP + full_pw > popup_right_x
+	}
+	popup_w := popup_chips_unified_width(&h.ui, chips.count, compact_empty)
+	right_wall := popup_right_x - popup_w - TOP_BAR_GAP
+
+	toast_reserve := f32(0)
+	if toast_shown {
+		full_need := min(toast_w, f32(300)) + TOP_BAR_GAP
+		if right_wall - full_need >= margin + 360 {
+			toast_reserve = full_need
+		} else {
+			toast_reserve = toast_compact_w + TOP_BAR_GAP
+		}
+	}
+	max_left_right_x := max(margin + 200, right_wall - toast_reserve)
+
+	tb_res: Top_Bar_Result
+	top_bar_build_navigation(
+		&h.ui, pill, h.tabs, h.mux, h.clients, h.session_reg, &h.top_bar_scroll,
+		max_left_right_x, h.pointer_pos,
+		h.top_bar_popover == .Background, h.overview_shown,
+		&tb_res,
 	)
 
-	pill.max_title_w = fit.max_title_w
-	h.pill = gui_pill_build(&h.ui, pill)
-	if toast_shown {
-		// A notification has only its text to give up: max_width cuts that off.
-		if fit.compact && h.toast_anim.notice_seq == 0 do toast = compact
-		toast.x = h.pill.pill_rect.x + h.pill.pill_rect.w + TOP_BAR_GAP
-		toast.max_width = fit.toast_max_w
-		_gui_host_build_toast(h, toast)
+	// Record visible tabs so attention_tab knows what is shown in the active strip;
+	// if visibility changed (e.g. horizontal scroll), re-run once so toast stays in sync.
+	vis_changed := tb_res.visible_tab_count != h.visible_tab_count
+	if !vis_changed {
+		for i in 0 ..< tb_res.visible_tab_count {
+			if tb_res.visible_tab_ids[i] != h.visible_tab_ids[i] {
+				vis_changed = true
+				break
+			}
+		}
 	}
+	h.visible_tab_ids = tb_res.visible_tab_ids
+	h.visible_tab_count = tb_res.visible_tab_count
+	if vis_changed do gui.request_wake(&h.ui, gui.frame_time(&h.ui))
+
+	// Sync h.pill rect to the leftmost pill (traffic-light anchor).
+	h.pill = whole
+	h.pill.pill_rect = tb_res.left_pill_rect
+
+	// Attention Toast beside the Tab Strip Pill (always strictly left of right_wall).
+	if toast_shown {
+		toast_x := tb_res.left_end_x + TOP_BAR_GAP
+		avail_toast_w := max(f32(0), right_wall - toast_x)
+		if toast_w > avail_toast_w + 1 && avail_toast_w < 260 && h.toast_anim.notice_seq == 0 {
+			toast = compact_toast
+		}
+		toast.x = toast_x
+		toast.y = pill_y + (pill_h - toast.theme.height) * 0.5
+		toast.max_width = avail_toast_w
+		if avail_toast_w >= 48 do _gui_host_build_toast(h, toast)
+	}
+
+	// Unified Single Popup Pill (stacked avatars + count + inline New Popup when count > 0).
 	chips_opacity := pill.alpha * (UNFOCUSED_OPACITY if pill.dimmed else 1)
-	clicked, overflow_clicked := popup_chips_build(&h.ui, &chips, h.size.x, h.pill.pill_rect, h.toast_right, chips_opacity, new_popup_reserve)
-	if clicked.kind != .None do h.popup_open = clicked
-	if overflow_clicked do h.popup_open_all = true
-	if top_bar_new_popup_button(&h.ui, h.size.x, h.pill.pill_rect, chips_opacity, new_popup_compact) do h.popup_new_clicked = true
+	popup_avail_w := max(f32(48), popup_right_x - max(tb_res.left_end_x, h.toast_right) - TOP_BAR_GAP)
+	if popup_right_x - tb_res.left_end_x - TOP_BAR_GAP >= popup_w {
+		popup_avail_w = max(popup_avail_w, popup_w)
+	}
+	popup_clicked, stack_clicked, add_clicked := popup_chips_build_unified(
+		&h.ui, &chips, popup_right_x, pill_y, pill_h, popup_avail_w, chips_opacity, compact_empty,
+	)
+	if popup_clicked.kind != .None {
+		h.top_bar_popover = .None
+		top_bar_bg_select_reset(&h.top_bar_bg_sel)
+		h.popup_open = popup_clicked
+		gui.invalidate(&h.ui)
+	}
+	if stack_clicked {
+		h.top_bar_popover = .None if h.top_bar_popover == .Popups else .Popups
+		top_bar_bg_select_reset(&h.top_bar_bg_sel)
+		gui.invalidate(&h.ui)
+	}
+	if add_clicked {
+		h.top_bar_popover = .None
+		top_bar_bg_select_reset(&h.top_bar_bg_sel)
+		h.popup_new_clicked = true
+	}
+	if tb_res.bg_clicked {
+		h.top_bar_popover = .None if h.top_bar_popover == .Background else .Background
+		top_bar_bg_select_reset(&h.top_bar_bg_sel)
+		h.top_bar_bg_sel.scroll_y = 0
+		gui.invalidate(&h.ui)
+	}
+
+	// Render active floating popover (Popup Picker or Background Sessions) unless a dialog/peek covers it.
+	if h.top_bar_popover != .None && !_gui_host_hard_covered(h) {
+		home := h.overview.home if h.overview != nil else ""
+		top_bar_popover_build(
+			&h.ui, h.top_bar_popover, h.size, pill.bar_h, pill_y, pill_h,
+			popup_right_x, &chips, h.session_reg, &h.top_bar_bg_sel, home, &tb_res,
+		)
+	}
+
+	// Close popover on dismiss or any navigation action.
+	if tb_res.popover_dismissed || tb_res.select_group_id != 0 || tb_res.select_ungrouped ||
+		tb_res.active_group_clicked || tb_res.new_group_clicked || tb_res.select_tab_id != 0 ||
+		tb_res.close_tab_id != 0 || tb_res.new_tab_clicked || tb_res.tab_overflow_clicked ||
+		tb_res.overview_clicked ||
+		tb_res.popup_toggle.kind != .None || tb_res.popup_close.kind != .None || tb_res.popup_new_clicked ||
+		tb_res.popups_open_overview || tb_res.bg_open_overview ||
+		tb_res.bg_peek_id != 0 || tb_res.bg_attach_id != 0 || tb_res.bg_kill_count > 0 {
+		if h.top_bar_popover != .None {
+			h.top_bar_popover = .None
+			top_bar_bg_select_reset(&h.top_bar_bg_sel)
+			gui.invalidate(&h.ui)
+		}
+	}
+
+	// Preserve latest layout geometry and merge pending actions into h.top_bar_res.
+	h.top_bar_res.left_pill_rect = tb_res.left_pill_rect
+	h.top_bar_res.tab_strip_rect = tb_res.tab_strip_rect
+	h.top_bar_res.left_end_x = tb_res.left_end_x
+	h.top_bar_res.global_left_x = tb_res.global_left_x
+	if tb_res.select_group_id != 0      do h.top_bar_res.select_group_id = tb_res.select_group_id
+	if tb_res.select_ungrouped          do h.top_bar_res.select_ungrouped = true
+	if tb_res.active_group_clicked      do h.top_bar_res.active_group_clicked = true
+	if tb_res.new_group_clicked         do h.top_bar_res.new_group_clicked = true
+	if tb_res.select_tab_id != 0        do h.top_bar_res.select_tab_id = tb_res.select_tab_id
+	if tb_res.close_tab_id != 0         do h.top_bar_res.close_tab_id = tb_res.close_tab_id
+	if tb_res.new_tab_clicked           do h.top_bar_res.new_tab_clicked = true
+	if tb_res.tab_overflow_clicked      do h.top_bar_res.tab_overflow_clicked = true
+	if tb_res.tab_menu_tab_id != 0 {
+		h.top_bar_res.tab_menu_tab_id = tb_res.tab_menu_tab_id
+		h.top_bar_res.tab_menu_pos = tb_res.tab_menu_pos
+	}
+	if tb_res.group_menu_id != 0 {
+		h.top_bar_res.group_menu_id = tb_res.group_menu_id
+		h.top_bar_res.group_menu_pos = tb_res.group_menu_pos
+	}
+	if tb_res.move_tab_id != 0 {
+		h.top_bar_res.move_tab_id = tb_res.move_tab_id
+		h.top_bar_res.move_tab_beside_id = tb_res.move_tab_beside_id
+		h.top_bar_res.move_tab_after = tb_res.move_tab_after
+	}
+	if tb_res.move_group_id != 0 {
+		h.top_bar_res.move_group_id = tb_res.move_group_id
+		h.top_bar_res.move_group_beside_id = tb_res.move_group_beside_id
+		h.top_bar_res.move_group_after = tb_res.move_group_after
+	}
+	if tb_res.overview_clicked          do h.top_bar_res.overview_clicked = true
+	if tb_res.popup_toggle.kind != .None do h.top_bar_res.popup_toggle = tb_res.popup_toggle
+	if tb_res.popup_close.kind != .None  do h.top_bar_res.popup_close = tb_res.popup_close
+	if tb_res.popup_new_clicked         do h.top_bar_res.popup_new_clicked = true
+	if tb_res.popups_open_overview      do h.top_bar_res.popups_open_overview = true
+	if tb_res.bg_open_overview          do h.top_bar_res.bg_open_overview = true
+	if tb_res.bg_peek_id != 0 {
+		h.top_bar_res.bg_peek_id = tb_res.bg_peek_id
+		h.top_bar_res.bg_peek_peer = tb_res.bg_peek_peer
+	}
+	if tb_res.bg_attach_id != 0 {
+		h.top_bar_res.bg_attach_id = tb_res.bg_attach_id
+		h.top_bar_res.bg_attach_peer = tb_res.bg_attach_peer
+	}
+	if tb_res.bg_kill_count > 0 {
+		h.top_bar_res.bg_kill_ids = tb_res.bg_kill_ids
+		h.top_bar_res.bg_kill_count = tb_res.bg_kill_count
+	}
 }
 
 @(private = "file")
 _gui_host_popup_chips_sync :: proc(h: ^Gui_Host_State) {
-	sig: u64
-	if !_gui_host_top_bar_covered(h) {
-		view: Popup_Chips_View = ---
-		popup_chips_view(&view, h.tabs, h.mux, &h.icons)
-		sig = popup_chips_sig(&view)
-	}
+	view: Popup_Chips_View = ---
+	popup_chips_view(&view, h.tabs, h.mux, &h.icons)
+	sig := popup_chips_sig(&view)
 	if sig != h.popup_chips_sig {
 		h.popup_chips_sig = sig
 		gui.invalidate(&h.ui)
@@ -709,6 +908,7 @@ _gui_host_search_sync :: proc(h: ^Gui_Host_State) {
 	if h.search != nil && h.search.active {
 		p = mix(p, 1)
 		p = mix(p, u64(1 if h.search.has_match else 0))
+		p = mix(p, u64(h.search.match_index) << 32 | u64(h.search.match_count))
 		p = mix(p, u64(1 if h.search.focus_requested else 0))
 		corner, lift := _gui_host_search_place(h)
 		p = mix(p, u64(corner) << 32 | u64(transmute(u32)(lift)))
@@ -825,6 +1025,11 @@ _gui_host_pane_chrome_sync :: proc(h: ^Gui_Host_State) {
 		p = mix(p, u64(h.pane_notice.pane_id) | (u64(8) << 32))
 		p = mix(p, u64(h.pane_notice.seq))
 	}
+	if h.ime != nil && h.ime.active && h.ime.len > 0 {
+		p = mix(p, u64(10) << 32 | u64(h.ime.len))
+		p = mix(p, u64(h.ime.start) << 16 | u64(h.ime.length))
+		for b in h.ime.buf[:h.ime.len] do p = mix(p, u64(b))
+	}
 	if p != h.pane_chrome_sig {
 		h.pane_chrome_sig = p
 		gui.invalidate(&h.ui)
@@ -856,13 +1061,44 @@ _gui_host_build_pane_chrome :: proc(h: ^Gui_Host_State) {
 		ht: f32 = 1 if pane.id == h.status_drag_pane else anim_t
 		_gui_host_build_pane_status(h, &pane, banner, show_hover, ht)
 	}
-	// Back to front, like their terminals.
+	// Back to front, like their terminals. Suppress a back popup's floating header
+	// pill when a front popup completely covers its body or overlaps its pill.
 	ordered: [mux_feat.MAX_FLOATING_ORDER]^mux_feat.Pane_Entry
 	count := mux_feat.multiplexer_floating_pane_order(h.mux, ordered[:])
-	for pane in ordered[:count] {
-		_gui_host_build_popup_frame(h, pane)
+	for pane, idx in ordered[:count] {
+		hide_pill := _gui_host_popup_pill_occluded(h, ordered[:count], idx)
+		_gui_host_build_popup_frame(h, pane, hide_pill)
 		_ = _gui_host_build_pane_banner(h, pane, takeover_shortcut)
 	}
+	gui_ime_preedit_build(&h.ui, h.ime, h.layout, h.mux, h.density)
+}
+
+@(private = "file")
+_gui_host_popup_pill_occluded :: proc(h: ^Gui_Host_State, ordered: []^mux_feat.Pane_Entry, idx: int) -> bool {
+	if idx + 1 >= len(ordered) do return false
+	back := ordered[idx]
+	bp, ok := surface_view_chrome_props(back, h.density)
+	if !ok do return false
+	back_pill := gui_widgets.panel_pill_rect(&h.ui, bp)
+	for j in idx + 1 ..< len(ordered) {
+		front := ordered[j]
+		fp, fok := surface_view_chrome_props(front, h.density)
+		if !fok do continue
+		fc := fp.content_rect
+		// Front popup completely covers back popup's content body.
+		covers_body := fc.x <= bp.content_rect.x + 2 && fc.y <= bp.content_rect.y + 2 &&
+			fc.x + fc.w >= bp.content_rect.x + bp.content_rect.w - 2 &&
+			fc.y + fc.h >= bp.content_rect.y + bp.content_rect.h - 2
+		if covers_body do return true
+		// Front popup's card or pill overlaps back popup's pill.
+		front_pill := gui_widgets.panel_pill_rect(&h.ui, fp)
+		rects_overlap :: proc "contextless" (a, b: gui.Layout_Rect) -> bool {
+			return a.w > 0 && a.h > 0 && b.w > 0 && b.h > 0 &&
+				a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+		}
+		if rects_overlap(back_pill, fc) || rects_overlap(back_pill, front_pill) do return true
+	}
+	return false
 }
 
 // _gui_host_hovered_tiled_pane is the tiled pane under the pointer, or 0 when overlays/popups
@@ -939,9 +1175,10 @@ _gui_host_build_pane_status :: proc(h: ^Gui_Host_State, pane: ^mux_feat.Pane_Ent
 }
 
 @(private = "file")
-_gui_host_build_popup_frame :: proc(h: ^Gui_Host_State, pane: ^mux_feat.Pane_Entry) {
+_gui_host_build_popup_frame :: proc(h: ^Gui_Host_State, pane: ^mux_feat.Pane_Entry, hide_pill: bool = false) {
 	props, ok := surface_view_chrome_props(pane, h.density, gui_host_popup_opacity(h))
 	if !ok do return
+	props.hide_pill = hide_pill
 	if h.layout != nil {
 		// The dimmed area is the tab's: the top bar with the chips stays clear.
 		area := layout_compute_content_area(h.layout) / max(1, h.density)
@@ -950,6 +1187,7 @@ _gui_host_build_popup_frame :: proc(h: ^Gui_Host_State, pane: ^mux_feat.Pane_Ent
 	res := gui_widgets.panel(&h.ui, props, key = u64(pane.id))
 	if res.close_clicked do h.popup_close = pane.id
 	if res.minimize_clicked || res.scrim_clicked do h.popup_minimize = pane.id
+	if res.maximize_toggled do h.popup_maximize = pane.id
 	_gui_host_popup_drag(h, &h.popup_drag, &h.popup_held, pane.id, res.dragged, res.drag_delta)
 	_gui_host_popup_drag(h, &h.popup_resize, &h.popup_sizing, pane.id, res.resized, res.resize_delta)
 }
@@ -986,7 +1224,9 @@ _gui_host_build_pane_banner :: proc(h: ^Gui_Host_State, pane: ^mux_feat.Pane_Ent
 		notice_kind: Maybe(Automation_Notice_Kind) = notice.kind if automation_notice_active(notice, pane.session) else nil
 		if bprops, bok := automation_banner_props(pane, notice_kind, h.density, &text_buf, takeover_shortcut, corner); bok {
 			bprops.lift = lift
-			box, _ = gui_widgets.banner(&h.ui, bprops, key = u64(pane.id))
+			clicked := false
+			box, _ = gui_widgets.banner(&h.ui, bprops, key = u64(pane.id), clicked = &clicked)
+			if clicked do h.banner_takeover = true
 		}
 	}
 	return box
@@ -1013,10 +1253,13 @@ _gui_host_cc_sync :: proc(h: ^Gui_Host_State) {
 // _gui_host_build is Term's gui tree.
 @(private = "file")
 _gui_host_build :: proc(h: ^Gui_Host_State) {
-	gui_pane_overlays_build(&h.ui, h.layout, h.tabs, h.mux, h.mouse, h.divider_anim, h.drop_effect, h.density)
-	_gui_host_build_pane_chrome(h)
-	_gui_host_build_zoom_pill(h)
-	if h.overview_shown do overview_build(&h.ui, h.overview)
+	if !h.overview_shown {
+		gui_pane_overlays_build(&h.ui, h.layout, h.tabs, h.mux, h.mouse, h.divider_anim, h.drop_effect, h.density)
+		_gui_host_build_pane_chrome(h)
+		_gui_host_build_zoom_pill(h)
+	} else {
+		overview_build(&h.ui, h.overview)
+	}
 	if props, ok := identity_pill_view_props(h.layout, h.tabs, h.density, h.pill_hover, _gui_host_window_focused(h), h.mux, h.clients); ok {
 		if h.overview_shown {
 			strip := gui.Style {
@@ -1065,7 +1308,7 @@ _gui_host_build :: proc(h: ^Gui_Host_State) {
 			}
 		}
 	}
-	if qres, qshown := gui_quit_dialog_build(&h.ui, h.quit, h.mux, &h.icons); qshown {
+	if qres, qshown := gui_quit_dialog_build(&h.ui, h.quit, h.mux, &h.icons, h.tabs, h.session_reg); qshown {
 		if qres.clicked || qres.row_clicked || qres.nav_delta != 0 || qres.space_pressed || qres.esc_pressed {
 			h.quit_res = qres
 			h.quit_has_res = true
@@ -1107,8 +1350,11 @@ gui_host_frame_done :: proc(h: ^Gui_Host_State) {
 	for event in gui.node_events(&h.ui, ROOT_NODE) {
 		command := event.(km_pkg.Command) or_continue
 		action := command_to_action(command) or_continue
-		// A modal keeps shortcuts from Term, except Settings (always reachable) and Overview's own shortcuts.
-		if gui.modal_active(&h.ui) && action != .Settings_Toggle && !(h.overview_shown && action in OVERVIEW_SHORTCUTS) do continue
+		// A modal (or Overview) keeps shortcuts from Term, except Settings (always reachable),
+		// Overview's own shortcuts, and Cmd+K toggling the open Overview action menu closed.
+		modal_now := gui.modal_active(&h.ui)
+		toggle_ov_menu := h.overview_shown && h.overview != nil && h.overview.menu.open && action == .Overview_Actions
+		if (modal_now || h.overview_shown) && action != .Settings_Toggle && !toggle_ov_menu && !(h.overview_shown && !modal_now && action in OVERVIEW_SHORTCUTS) do continue
 		if h.action_count >= len(h.actions) {
 			fmt.eprintfln("term: gui: shortcut %v dropped: over %d waiting", action, len(h.actions))
 			continue
@@ -1219,7 +1465,7 @@ _gui_draw_custom :: proc(user: rawptr, pass: contract.Gpu_RenderPassEncoder, dra
 // gui_host_takes_keys reports whether keys and text belong to the gui.
 gui_host_takes_keys :: proc(h: ^Gui_Host_State) -> bool {
 	if !h.ready || gui_host_peek_in_front(h) do return false
-	return gui.modal_active(&h.ui) || (h.ui.focus != 0 && !h.blurring)
+	return h.overview_shown || gui.modal_active(&h.ui) || (h.ui.focus != 0 && !h.blurring)
 }
 
 // _over_gui reports whether pos is over the gui, and not over a peeked terminal in front of it.
@@ -1320,12 +1566,22 @@ gui_host_event :: proc(h: ^Gui_Host_State, ev: ^sdl3.Event, pane_holds_pointer: 
 	case .KEY_DOWN:
 		key := int(ev.key.scancode)
 		known := key >= 0 && key < len(h.keys)
+		no_mods := (ev.key.mod & (sdl3.KMOD_SHIFT | sdl3.KMOD_CTRL | sdl3.KMOD_ALT | sdl3.KMOD_GUI)) == sdl3.KMOD_NONE
+		if h.top_bar_popover != .None && !ev.key.repeat && no_mods && ev.key.key == sdl3.K_ESCAPE { // gitleaks:allow (sdl3 key code)
+			if h.top_bar_popover == .Background && h.top_bar_bg_sel.active {
+				top_bar_bg_select_reset(&h.top_bar_bg_sel)
+			} else {
+				h.top_bar_popover = .None
+				top_bar_bg_select_reset(&h.top_bar_bg_sel)
+			}
+			gui.invalidate(&h.ui)
+			return true
+		}
 		// A key held since the gui had the keys does not start to type into a pane.
 		if !gui_host_takes_keys(h) do return ev.key.repeat && known && h.keys[key]
 		if known do h.keys[key] = true
 		// Settings modal always closes on plain Esc even if a prior click on a
 		// non-focusable row or native dialog transiently cleared ui.focus.
-		no_mods := (ev.key.mod & (sdl3.KMOD_SHIFT | sdl3.KMOD_CTRL | sdl3.KMOD_ALT | sdl3.KMOD_GUI)) == sdl3.KMOD_NONE
 		higher_dialog := (h.quit != nil && modal_anim_shown(h.quit.dialog.anim)) || (h.takeover != nil && modal_anim_shown(h.takeover.anim))
 		if h.settings != nil && h.settings.open && !higher_dialog && !ev.key.repeat && no_mods && ev.key.key == sdl3.K_ESCAPE { // gitleaks:allow (sdl3 key code)
 			h.settings_res = {close = true}
@@ -1381,50 +1637,64 @@ _gui_key :: proc(h: ^Gui_Host_State, ev: sdl3.KeyboardEvent) {
 	gui.input_key(&h.ui, key.key, key.down, key.mods, key.repeat)
 }
 
-// gui_host_sync_text_input tells the input method where the gui's caret is. SDL text input
+// gui_host_sync_text_input tells the input method where the caret is (either a
+// focused gui text field, or the focused terminal pane's cursor). SDL text input
 // itself is always on, because panes need it too.
 gui_host_sync_text_input :: proc(h: ^Gui_Host_State, window: ^sdl3.Window) {
 	if !h.ready do return
 	rect, wanted := gui.text_input_wanted(&h.ui)
 	if gui_host_peek_in_front(h) do rect, wanted = {}, false // the Overview's filter is below it
-	if wanted == h.text_active && rect == h.text_rect do return
-	ended := h.text_active && !wanted
-	h.text_active = wanted
-	h.text_rect = rect
-	if ended do gui.input_preedit(&h.ui, "", 0)
-	if window == nil do return
-
-	if ended {
-		_ = sdl3.ClearComposition(window)
-		_ = sdl3.SetTextInputArea(window, nil, 0)
+	if wanted {
+		if wanted == h.text_active && rect == h.text_rect do return
+		h.text_active = true
+		h.text_rect = rect
+		h.term_text_rect = {}
+		if window == nil do return
+		area := sdl3.Rect {
+			x = c.int(rect.x),
+			y = c.int(rect.y),
+			w = max(c.int(rect.w), 1),
+			h = max(c.int(rect.h), 1),
+		}
+		_ = sdl3.SetTextInputArea(window, &area, 0)
 		return
 	}
-	area := sdl3.Rect {
-		x = c.int(rect.x),
-		y = c.int(rect.y),
-		w = max(c.int(rect.w), 1),
-		h = max(c.int(rect.h), 1),
+
+	ended := h.text_active
+	if ended {
+		h.text_active = false
+		h.text_rect = {}
+		gui.input_preedit(&h.ui, "", 0)
+		if window != nil do _ = sdl3.ClearComposition(window)
 	}
-	_ = sdl3.SetTextInputArea(window, &area, 0)
+	if window == nil do return
+
+	if cur, ok := terminal_cursor_logical_rect(h.layout, h.mux, h.density); ok {
+		if ended || cur != h.term_text_rect {
+			h.term_text_rect = cur
+			area := sdl3.Rect {
+				x = c.int(cur.x),
+				y = c.int(cur.y),
+				w = max(c.int(cur.w), 1),
+				h = max(c.int(cur.h), 1),
+			}
+			_ = sdl3.SetTextInputArea(window, &area, 0)
+		}
+	} else if ended {
+		h.term_text_rect = {}
+		_ = sdl3.SetTextInputArea(window, nil, 0)
+	}
 }
 
 @(private = "file")
 _pill_pointer_at :: proc(h: ^Gui_Host_State, pos: [2]f32, pane_holds_pointer: bool) -> bool {
-	if pane_holds_pointer || _gui_host_dialog_active(h) || gui_host_peek_in_front(h) {
-		if h.pill_hover != .None {
-			h.pill_hover = .None
-			gui.invalidate(&h.ui)
-		}
-		return false
-	}
-	over := gui_pill_contains(&h.pill, pos.x, pos.y)
-	part := gui_pill_part_at(&h.pill, pos.x, pos.y) if over else Gui_Pill_Part.None
-	if part != h.pill_hover {
-		h.pill_hover = part
+	// Top bar navigation (Pill 1, Pill 2, Popup Pill, Global Zone) is handled natively by
+	// packages/gui both in normal view and while Overview is open.
+	if h.pill_hover != .None {
+		h.pill_hover = .None
 		gui.invalidate(&h.ui)
 	}
-	if over do h.pointer_inside = true
-	return over
+	return false
 }
 
 gui_host_cursor :: proc(h: ^Gui_Host_State) -> cursor.Mouse_Cursor {

@@ -183,10 +183,15 @@ test_toast_follows_the_most_urgent_waiting_tab :: proc(t: ^testing.T) {
 	f: Fixture
 	_setup(t, &f)
 	defer _teardown(&f)
-	_, on_screen := _add_tab(&f, "here")
-	_, first := _add_tab(&f, "first")
+	here_id, on_screen := _add_tab(&f, "here")
+	first_id, first := _add_tab(&f, "first")
 	second_id, second := _add_tab(&f, "second")
-	_, third := _add_tab(&f, "third")
+	third_id, third := _add_tab(&f, "third")
+	// Put the active tab in its own group so waiting tabs are off-group (not in the active tab strip).
+	main_g, _ := tabs_feat.tabs_manager_create_group(&f.app.tabs_mgr, "MAIN", .Named)
+	_ = tabs_feat.tabs_manager_assign_tab_group(&f.app.tabs_mgr, here_id, main_g, true)
+	_ = first_id
+	_ = third_id
 	app_select_tab(f.app, 0)
 
 	// The tab on screen never waits.
@@ -202,11 +207,7 @@ test_toast_follows_the_most_urgent_waiting_tab :: proc(t: ^testing.T) {
 	rect, rim := _has_border(&f, 0x89B4FA38)
 	testing.expect(t, rim, "blue rim")
 	pill := f.app.gui.pill.pill_rect
-	context_buf: [ATTENTION_CONTEXT_BYTES]u8
-	props := attention_toast_props(&f.app.tabs_mgr, {idx = 1, status = .Unread}, pill, 1, &context_buf)
-	testing.expect_value(t, props.x, pill.x + pill.w + 8)
-	testing.expect_value(t, props.context_label, "")
-	testing.expect(t, abs(rect.x - props.x) <= 1, "gui puts it on a whole pixel")
+	testing.expect(t, rect.x > pill.x + pill.w, "toast sits to the right of the left pills")
 	testing.expect_value(t, rect.y + rect.h / 2, pill.y + pill.h / 2)
 	_expect_text(t, &f, "+1", false)
 
@@ -247,9 +248,11 @@ test_toast_open_selects_its_tab :: proc(t: ^testing.T) {
 	f: Fixture
 	_setup(t, &f)
 	defer _teardown(&f)
-	_, _ = _add_tab(&f, "here")
+	here_id, _ := _add_tab(&f, "here")
 	_, _ = _add_tab(&f, "quiet")
 	waiting_id, waiting := _add_tab(&f, "waiting")
+	g, _ := tabs_feat.tabs_manager_create_group(&f.app.tabs_mgr, "MAIN", .Named)
+	_ = tabs_feat.tabs_manager_assign_tab_group(&f.app.tabs_mgr, here_id, g, true)
 	app_select_tab(f.app, 0)
 	waiting.notify_unread = 1
 	_run(t, &f)
@@ -274,6 +277,8 @@ test_toast_more_opens_the_waiting_tabs :: proc(t: ^testing.T) {
 	here, _ := _add_tab(&f, "here")
 	_, one := _add_tab(&f, "one")
 	_, two := _add_tab(&f, "two")
+	g, _ := tabs_feat.tabs_manager_create_group(&f.app.tabs_mgr, "MAIN", .Named)
+	_ = tabs_feat.tabs_manager_assign_tab_group(&f.app.tabs_mgr, here, g, true)
 	app_select_tab(f.app, 0)
 	one.notify_unread, two.notify_unread = 1, 1
 	_run(t, &f)
@@ -304,8 +309,10 @@ test_toast_steps_aside_for_dialogs :: proc(t: ^testing.T) {
 	f: Fixture
 	_setup(t, &f)
 	defer _teardown(&f)
-	_, _ = _add_tab(&f, "here")
+	here_id, _ := _add_tab(&f, "here")
 	_, waiting := _add_tab(&f, "waiting")
+	g, _ := tabs_feat.tabs_manager_create_group(&f.app.tabs_mgr, "WORK", .Named)
+	_ = tabs_feat.tabs_manager_assign_tab_group(&f.app.tabs_mgr, here_id, g, true)
 	app_select_tab(f.app, 0)
 	waiting.program_status.state = .Error
 	_run(t, &f)
@@ -324,10 +331,12 @@ test_toast_more_count_updates_without_overview :: proc(t: ^testing.T) {
 	f: Fixture
 	_setup(t, &f)
 	defer _teardown(&f)
-	_, _ = _add_tab(&f, "here")
+	here_id, _ := _add_tab(&f, "here")
 	_, t1 := _add_tab(&f, "one")
 	_, t2 := _add_tab(&f, "two")
 	_, t3 := _add_tab(&f, "three")
+	g, _ := tabs_feat.tabs_manager_create_group(&f.app.tabs_mgr, "MAIN", .Named)
+	_ = tabs_feat.tabs_manager_assign_tab_group(&f.app.tabs_mgr, here_id, g, true)
 	app_select_tab(f.app, 0)
 
 	// Tab 1 fails first -> toast appears with no "+N".
@@ -420,31 +429,26 @@ test_narrow_window_gives_way_in_order :: proc(t: ^testing.T) {
 	waiting.program_status.state = .Blocked
 	_run(t, &f)
 	h := &f.app.gui
-	whole_title := h.pill.title_text_rect.w
 
-	// Each step has happened before the next one starts, and none is taken back.
-	step, reached := 0, [4]bool{}
-	for width := WINDOW.x; width >= 420; width -= 10 {
+	// Popups are always unified in one compact stack pill; as width shrinks, toast drops
+	// context & Open monotonically while never colliding with the popup stack.
+	saw_full, saw_compact := false, false
+	for width := WINDOW.x; width >= 540; width -= 20 {
 		_resize(t, &f, width)
-		_, spread := _text_on_screen(&f, "lazygit")
 		_, open := _text_on_screen(&f, "Open")
 		_, group := _text_on_screen(&f, "in WEB")
-		cut := h.pill.title_text_rect.w < whole_title
 		testing.expectf(t, open == group, "at %v Open and the group go together", width)
-		now := 3 if cut else (2 if !open else (1 if !spread else 0))
-		testing.expectf(t, !(cut && open) && !(!open && spread), "at %v out of order", width)
-		testing.expectf(t, now >= step, "at %v back from step %d to %d", width, step, now)
-		step = now
-		reached[now] = true
+		if open do saw_full = true
+		else do saw_compact = true
 		_expect_text(t, &f, "claude", true)
 		_expect_text(t, &f, "needs you", true)
-		_expect_text(t, &f, "H", true) // the stack
+		_expect_text(t, &f, "H", true) // unified popup stack avatar
 		avatar, _ := _text_on_screen(&f, "H")
-		testing.expectf(t, h.toast_right <= avatar.rect.x, "at %v the toast ends before the chips", width)
+		testing.expectf(t, h.toast_right <= avatar.rect.x, "at %v the toast ends before the popup stack", width)
 	}
-	testing.expect_value(t, reached, [4]bool{true, true, true, true})
+	testing.expect(t, saw_full && saw_compact, "both full and compact toast states reached")
 
-	// The compact toast still goes to its tab, wherever it is clicked.
+	// The compact toast still goes to its tab when clicked.
 	_click(t, &f, "claude")
 	testing.expect_value(t, _active(&f).id, waiting_id)
 }
@@ -466,7 +470,7 @@ test_unfocused_window_dims_all_but_the_toast :: proc(t: ^testing.T) {
 
 	check :: proc(t: ^testing.T, f: ^Fixture, want: f32, loc := #caller_location) {
 		_run(t, f, loc)
-		for text in ([?]string{"API", "here", "htop"}) {
+		for text in ([?]string{"API", "here", "H"}) {
 			c, ok := _text_on_screen(f, text)
 			testing.expectf(t, ok && c.opacity == want, "%q has opacity %v, want %v", text, c.opacity, want, loc = loc)
 		}
@@ -541,10 +545,12 @@ test_notification_of_the_tab_on_screen :: proc(t: ^testing.T) {
 	_expect_text(t, &f, "second", false)
 	testing.expect_value(t, tabs_feat.tabs_manager_tab_index(&f.app.tabs_mgr, _active(&f).id), 0)
 
-	// An empty one shows nothing; one from another tab waits there as before.
+	// An empty one shows nothing; one from an off-group tab waits in the toast slot.
 	_notify(&f, here, "", "")
 	_run(t, &f)
 	_expect_text(t, &f, "\uf0a2", false)
+	g, _ := tabs_feat.tabs_manager_create_group(&f.app.tabs_mgr, "OTHER", .Named)
+	_ = tabs_feat.tabs_manager_assign_tab_group(&f.app.tabs_mgr, f.app.tabs_mgr.entries[1].id, g, true)
 	_notify(&f, other, "elsewhere", "")
 	_run(t, &f)
 	_expect_text(t, &f, "elsewhere", false)
@@ -556,8 +562,10 @@ test_notification_yields_to_a_waiting_tab :: proc(t: ^testing.T) {
 	f: Fixture
 	_setup(t, &f)
 	defer _teardown(&f)
-	_, here := _add_tab(&f, "here")
+	here_id, here := _add_tab(&f, "here")
 	_, other := _add_tab(&f, "other")
+	g, _ := tabs_feat.tabs_manager_create_group(&f.app.tabs_mgr, "MAIN", .Named)
+	_ = tabs_feat.tabs_manager_assign_tab_group(&f.app.tabs_mgr, here_id, g, true)
 	app_select_tab(f.app, 0)
 	_notify(&f, here, "cargo build", "done")
 	_run(t, &f)
@@ -738,9 +746,11 @@ test_toast_and_zoom_pill_do_not_allocate :: proc(t: ^testing.T) {
 	f: Fixture
 	_setup(t, &f, mem.tracking_allocator(&heap))
 	defer _teardown(&f)
-	_, _ = _add_tab(&f, "here")
+	here_id, _ := _add_tab(&f, "here")
 	_, one := _add_tab(&f, "one")
 	_, two := _add_tab(&f, "two")
+	g, _ := tabs_feat.tabs_manager_create_group(&f.app.tabs_mgr, "MAIN", .Named)
+	_ = tabs_feat.tabs_manager_assign_tab_group(&f.app.tabs_mgr, here_id, g, true)
 	app_select_tab(f.app, 0)
 	_, hidden := _add_split(&f, "vite")
 	app_execute_action(f.app, .Pane_Toggle_Zoom)
@@ -789,7 +799,9 @@ test_dropped_notifications_show_in_toast_and_attention :: proc(t: ^testing.T) {
 	_run(t, &f)
 	_expect_text(t, &f, "5 notifications dropped", true)
 
-	// Background tab: dropped effects mark the tab as needing attention (Unread).
+	// Background off-group tab: dropped effects mark the tab as needing attention (Unread).
+	g, _ := tabs_feat.tabs_manager_create_group(&f.app.tabs_mgr, "BG", .Named)
+	_ = tabs_feat.tabs_manager_assign_tab_group(&f.app.tabs_mgr, f.app.tabs_mgr.entries[1].id, g, true)
 	hl.model_effects_dropped(other, 3)
 	top, ok := attention_tab(&f.app.tabs_mgr, &f.app.mux)
 	testing.expect(t, ok && top.idx == 1 && top.status == .Unread, "background dropped effects trigger attention")

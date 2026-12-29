@@ -69,6 +69,11 @@ app_pane_title :: proc(app: ^Term_App, pane_id: u32, default_fallback: string = 
 	if p.kind == .Terminal && p.session != nil {
 		scratch_title: [512]u8
 		raw := hl.session_resolve_title(p.session, scratch_title[:], os.get_env(rt.HOME_ENV, context.temp_allocator), default_fallback)
+		// Shorten chained shell commands like "clear; sleep 600" to their last active command segment.
+		if semi := strings.last_index_byte(raw, ';'); semi >= 0 && semi + 1 < len(raw) {
+			tail := strings.trim_space(raw[semi + 1:])
+			if len(tail) > 0 do raw = tail
+		}
 		return tab_title_mask_path(raw, context.temp_allocator)
 	}
 	return default_fallback
@@ -178,7 +183,7 @@ app_sync_cursor_layer :: proc(app: ^Term_App, now_ns: u64) -> (damaged: bool) {
 	_, _, foc_p := sess_feat.session_pane_parts(p.session if p != nil else nil, p.surface_id if p != nil else 0)
 	can_show := p != nil && p.kind == .Terminal && p.session != nil && foc_p != nil &&
 	            p.rect[2] > 0 && p.rect[3] > 0 &&
-	            foc_p.cursor.visible &&
+	            foc_p.cursor.visible && !app.ime.active &&
 	            !app.cmd_center.visible && !app.quit.dialog.anim.visible && !app.takeover.anim.visible && !settings_visible(&app.settings) &&
 	            (!overview_is_open(&app.overview) || app.peek.active)
 
@@ -388,12 +393,14 @@ _app_raster_one_pane :: proc(
 		terminal_render.terminal_cutout_encode(&app.term_view.pipelines, enc, l.view, covered[:count], target_w, target_h)
 	}
 	first^ = false
+	search_q := app_search_query(app) if (app.search.active && pane.is_focused) else ""
 	dirty_cells := terminal_view_encode_pane(
 		&app.term_view, enc, pane.session, pane.id, pane.rect, pane.is_focused && app.window_focused,
 		&app.mouse, app.time_elapsed, l.view, &app.text_atlas, app.layout.metrics,
 		target_w, target_h, load_op, app.hyperlink_openable_bg,
 		app.hyperlink_blocked_bg, pane.surface_id, on_card,
 		app.search.active && app.search.has_match,
+		search_q,
 	)
 	telemetry.telemetry_add_pane(&app.diag.tel, dirty_cells)
 }

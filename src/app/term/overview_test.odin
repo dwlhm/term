@@ -228,7 +228,7 @@ test_overview_groups_level :: proc(t: ^testing.T) {
 	testing.expect_value(t, app_overview_home(f.app).level, Overview_Level.Groups)
 	app_execute_action(f.app, .Tab_Overview_Toggle)
 	_run(t, &f)
-	_expect_titles(t, &f, "API", "loose", "WEB", "BACKGROUND", "New Group")
+	_expect_titles(t, &f, "WEB", "API", "loose", "BACKGROUND", "New Group")
 	props := &f.app.overview.props
 	testing.expect_value(t, props.esc, gui_widgets.Overview_Hint{"Close Group List", "esc"})
 	testing.expect_value(t, props.filter_placeholder, "Filter groups and tabs")
@@ -462,12 +462,12 @@ test_overview_background_level :: proc(t: ^testing.T) {
 	testing.expect_value(t, o.props.hints[0], gui_widgets.Overview_Hint{"Peek", "↵"})
 
 	card, target := _card(t, &f, "here")
-	testing.expect_value(t, card.caption, "web · 2 min")
+	testing.expect_value(t, card.caption, "web · age 2m")
 	testing.expect_value(t, card.image_count, 0)
 	testing.expect(t, card.closable)
 	other, there := _card(t, &f, "there")
 	testing.expect(t, card.id != other.id, "the same id on a peer is another card")
-	testing.expect_value(t, other.caption, "peer box · 0 s")
+	testing.expect_value(t, other.caption, "peer box · age 0s")
 	testing.expect(t, !other.closable, "a peer's session is not killed from here")
 
 	// Even if asked to: nothing happens. This machine's asks first.
@@ -688,7 +688,7 @@ test_overview_close_asks_and_steps_aside :: proc(t: ^testing.T) {
 	quit_dialog_handle_key(f.app, sdl3.K_ESCAPE)
 	_run(t, &f)
 	testing.expect(t, overview_is_shown(o), "the cards are back")
-	_expect_titles(t, &f, "loose", "WEB", "New Group")
+	_expect_titles(t, &f, "WEB", "loose", "New Group")
 
 	_do(t, &f, {kind = .Close, target = target})
 	quit_dialog_handle_key(f.app, sdl3.K_RETURN)

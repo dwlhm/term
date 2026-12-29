@@ -40,31 +40,58 @@ app_request_close_group :: proc(app: ^Term_App, group_id: u32) {
 // app_request_kill_session ends a background session of this machine, always asking first.
 // Its program runs unseen, so the dialog names it.
 app_request_kill_session :: proc(app: ^Term_App, id: u32) {
-	if app == nil || app.quit.phase != .Idle do return
-	entry := sess_feat.session_registry_find(&app.session_reg, id, "")
-	if entry == nil do return
-	app.quit.kind, app.quit.session_id = .Kill_Session, id
-	app.quit.candidates[0] = {
-		id     = id,
-		title  = entry.title if entry.title.len > 0 else entry.process,
-		detail = entry.status if entry.status.len > 0 else entry.cwd,
+	ids := [1]u32{id}
+	app_request_kill_sessions(app, ids[:])
+}
+
+// app_request_kill_sessions ends one or more local background sessions in a single
+// confirmation dialog, deduplicating IDs and ignoring unknown or remote sessions.
+app_request_kill_sessions :: proc(app: ^Term_App, ids: []u32) {
+	if app == nil || app.quit.phase != .Idle || len(ids) == 0 do return
+	n := 0
+	for id in ids {
+		if id == 0 || n >= APP_QUIT_MAX do continue
+		dup := false
+		for k in 0 ..< n do if app.quit.candidates[k].id == id { dup = true; break }
+		if dup do continue
+		entry := sess_feat.session_registry_find(&app.session_reg, id, "")
+		if entry == nil do continue
+		app.quit.candidates[n] = {
+			id     = id,
+			title  = entry.title if entry.title.len > 0 else entry.process,
+			detail = entry.status if entry.status.len > 0 else entry.cwd,
+		}
+		n += 1
 	}
-	app.quit.count = 1
+	if n == 0 do return
+	app.quit.kind = .Kill_Session
+	app.quit.session_id = app.quit.candidates[0].id
+	app.quit.count = n
 	app.quit.phase = .Asking
 	quit_dialog_open(&app.quit.dialog)
 }
 
 // app_kill_session_finish runs once the kill is confirmed.
 app_kill_session_finish :: proc(app: ^Term_App) {
-	id := app.quit.session_id
+	n := min(app.quit.count, APP_QUIT_MAX)
+	ids: [APP_QUIT_MAX]u32
+	if n > 0 {
+		for i in 0 ..< n do ids[i] = app.quit.candidates[i].id
+	} else if app.quit.session_id != 0 {
+		ids[0] = app.quit.session_id
+		n = 1
+	}
 	// Keep kind/candidates intact while the dialog fades out.
 	app.quit.phase = .Idle
 	quit_dialog_close(&app.quit.dialog)
-	if !client_feat.client_kill(&app.clients.local, id) {
-		fmt.eprintfln("term: session %d was not killed: the request queue to the session core is full", id)
-		return
+	for i in 0 ..< n {
+		id := ids[i]
+		if !client_feat.client_kill(&app.clients.local, id) {
+			fmt.eprintfln("term: session %d was not killed: the request queue to the session core is full", id)
+			continue
+		}
+		_ = sess_feat.session_registry_remove(&app.session_reg, id, "")
 	}
-	_ = sess_feat.session_registry_remove(&app.session_reg, id, "")
 }
 
 // app_request_close_pane closes one pane, asking first if a program runs in it.
@@ -120,7 +147,8 @@ end_dialog_words :: proc(q: ^App_Quit_State) -> (title, action: string) {
 	switch q.kind {
 	case .Quit:       return "Quit Term?", "Quit"
 	case .Close_Pane: return "Close Pane?", "Close"
-	case .Kill_Session: return "Kill Background Session?", "Kill"
+	case .Kill_Session:
+		return "Kill Background Session?" if q.count <= 1 else "Kill Background Sessions?", "Kill"
 	case .Close_Tabs:
 		if q.group_id != 0 do return "Close Group?", "Close"
 		return "Close Tab?" if q.tab_n == 1 else "Close Tabs?", "Close"
