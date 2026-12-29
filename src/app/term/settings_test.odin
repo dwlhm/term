@@ -119,6 +119,52 @@ test_settings_apply_and_reload_toast :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_startup_config_error_toast :: proc(t: ^testing.T) {
+	// Toast title formatting boundary cases.
+	testing.expect_value(t, config_error_toast_title(""), "failed to load configuration")
+	testing.expect_value(
+		t,
+		config_error_toast_title(`config.json5 error on line 14 ("/tmp/config.json5")`),
+		"config.json5 error on line 14",
+	)
+	testing.expect_value(
+		t,
+		config_error_toast_title("could not create default config file; using built-in defaults"),
+		"could not create default config file; using built-in defaults",
+	)
+
+	app := new(Term_App)
+	defer free(app)
+	app.start_time = time.now()
+	tabs_feat.tabs_manager_init(&app.tabs_mgr)
+	defer tabs_feat.tabs_manager_destroy(&app.tabs_mgr)
+	init_tab_id, _ := tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, "Shell", 1)
+
+	// .None is a no-op.
+	testing.expect(t, !app_note_config_error(app, .None, "ignored", init_tab_id, already_logged = true))
+	testing.expect_value(t, app.gui.notice.seq, u32(0))
+
+	// Startup path attaches a non-blocking in-window toast to init_tab_id.
+	shown := app_note_config_error(
+		app,
+		.Parse_Failed,
+		`config.json5 error on line 7 ("/Users/u/.config/term/config.json5")`,
+		init_tab_id,
+		already_logged = true,
+	)
+	testing.expect(t, shown)
+	testing.expect_value(t, app.gui.notice.tab_id, init_tab_id)
+	testing.expect_value(t, string(app.gui.notice.title_buf[:app.gui.notice.title_len]), "config.json5 error on line 7")
+	testing.expect(t, app.gui.notice.until >= TAB_NOTICE_TIME)
+
+	// Empty message falls back to default message via active tab lookup (target_tab_id = 0).
+	shown_empty := app_note_config_error(app, .Read_Failed, "", already_logged = true)
+	testing.expect(t, shown_empty)
+	testing.expect_value(t, app.gui.notice.tab_id, init_tab_id)
+	testing.expect_value(t, string(app.gui.notice.title_buf[:app.gui.notice.title_len]), "failed to load configuration")
+}
+
+@(test)
 test_settings_allowed_from_overview_and_peek :: proc(t: ^testing.T) {
 	testing.expect(t, .Settings_Toggle in OVERVIEW_SHORTCUTS)
 	testing.expect(t, .Settings_Toggle in PEEK_ACTIONS)

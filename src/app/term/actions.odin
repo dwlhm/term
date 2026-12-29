@@ -102,6 +102,38 @@ app_split_pane_auto :: proc(app: ^Term_App, pane_id: u32) -> bool {
 // app_select_tab activates the requested tab, synchronizes multiplexer focus to the
 // tab's active pane, updates geometry & PTY winsize, marks damage on newly visible panes,
 // and ensures chrome renderer redraws.
+// app_note_config_error surfaces a config_load failure as a non-blocking
+// in-window toast (9t) on target_tab_id (or the active tab when 0). Logs to
+// stderr unless already_logged is true. Falls back to the native warning dialog
+// only when no tab exists to host the toast.
+app_note_config_error :: proc(
+	app: ^Term_App,
+	err: Config_Load_Error,
+	message: string,
+	target_tab_id: u32 = 0,
+	already_logged := false,
+) -> bool {
+	if err == .None do return false
+	msg := message if len(message) > 0 else "failed to load configuration"
+	tab_id := target_tab_id
+	if tab_id == 0 && app != nil {
+		if _, tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr); tab != nil {
+			tab_id = tab.id
+		}
+	}
+	if app != nil && tab_id != 0 {
+		if !already_logged {
+			fmt.eprintfln("term: config error: %s", msg)
+		}
+		tab_notice_set(&app.gui.notice, tab_id, config_error_toast_title(msg), "", time.since(app.start_time))
+		app_mark_chrome_dirty(app)
+		return true
+	}
+	win := app.window.handle if app != nil else nil
+	config_report_load_error(err, msg, win, log_stderr = !already_logged)
+	return false
+}
+
 // app_reload_config reads config.json5 again and applies it; on a bad file
 // the error is logged and surfaced as a non-blocking toast (9t), and the last
 // valid config stays active.
@@ -109,15 +141,7 @@ app_reload_config :: proc(app: ^Term_App) -> bool {
 	new_cfg := new(App_Config, context.temp_allocator)
 	cfg_err, cfg_msg := config_load(new_cfg)
 	if cfg_err != .None {
-		fmt.eprintfln("term: config error: %s", cfg_msg)
-		toast_msg := cfg_msg
-		if idx := strings.index(cfg_msg, " (\""); idx > 0 do toast_msg = cfg_msg[:idx]
-		if _, tab := tabs_feat.tabs_manager_get_active(&app.tabs_mgr); tab != nil {
-			tab_notice_set(&app.gui.notice, tab.id, toast_msg, "", time.since(app.start_time))
-			app_mark_chrome_dirty(app)
-		} else {
-			config_report_load_error(cfg_err, cfg_msg, app.window.handle)
-		}
+		_ = app_note_config_error(app, cfg_err, cfg_msg)
 		return false
 	}
 	app.config = new_cfg^

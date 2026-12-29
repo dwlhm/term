@@ -465,12 +465,22 @@ config_load :: proc(cfg: ^App_Config) -> (err: Config_Load_Error, message: strin
 	return .None, ""
 }
 
+// config_error_toast_title shortens a config_load diagnostic for the in-window
+// toast (dropping the parenthesized file path suffix when present).
+config_error_toast_title :: proc(message: string) -> string {
+	if len(message) == 0 do return "failed to load configuration"
+	if idx := strings.index(message, " (\""); idx > 0 do return message[:idx]
+	return message
+}
+
 // config_report_load_error logs a config_load failure to stderr and surfaces a
-// native warning dialog (matching term_keymap_report_problems).
-config_report_load_error :: proc(err: Config_Load_Error, message: string, win: ^sdl3.Window = nil) {
+// native warning dialog (fallback when no in-window tab exists to show a toast).
+config_report_load_error :: proc(err: Config_Load_Error, message: string, win: ^sdl3.Window = nil, log_stderr := true) {
 	if err == .None do return
 	msg := message if len(message) > 0 else "failed to load configuration"
-	fmt.eprintfln("term: config error: %s", msg)
+	if log_stderr {
+		fmt.eprintfln("term: config error: %s", msg)
+	}
 	cmsg := strings.clone_to_cstring(msg, context.temp_allocator)
 	_ = sdl3.ShowSimpleMessageBox({.WARNING}, "Term: config error", cmsg, win)
 }

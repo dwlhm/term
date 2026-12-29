@@ -232,7 +232,16 @@ app_apply_custom_font :: proc(app: ^Term_App, font_path: string, size: f32) -> b
 
 app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	diagnostics_init(&app.diag, opts)
-	cfg_err, cfg_msg := config_load(&app.config)
+	cfg_err, cfg_msg_tmp := config_load(&app.config)
+	cfg_msg: string
+	if cfg_err != .None {
+		// Clone out of temp_allocator and log immediately so early init
+		// failures never lose the diagnostic; the in-window toast is attached
+		// once the initial tab and clock are ready below.
+		cfg_msg = strings.clone(cfg_msg_tmp)
+		fmt.eprintfln("term: config error: %s", cfg_msg if len(cfg_msg) > 0 else "failed to load configuration")
+	}
+	defer delete(cfg_msg)
 	// The resolver answers in temp memory, which every frame frees.
 	app.default_cwd = strings.clone(app_resolve_initial_cwd(&app.config, opts))
 	win_w, win_h := config_resolve_window_dimensions(&app.config)
@@ -240,9 +249,6 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	// First initialize window with user-configured bounds (or default 1280x800)
 	if !plat_win.window_init(&app.window, "Term", win_w, win_h) {
 		return false
-	}
-	if cfg_err != .None {
-		config_report_load_error(cfg_err, cfg_msg, app.window.handle)
 	}
 	km_problems, km_ok := term_keymap_init(&app.km, keymap.platform_host())
 	term_keymap_report_problems(km_problems, km_ok)
@@ -369,6 +375,9 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 	app.window_focused = true
 	app.window_visible = true
 	app.start_time = time.now()
+	if cfg_err != .None {
+		_ = app_note_config_error(app, cfg_err, cfg_msg, init_tab_id, already_logged = true)
+	}
 	if attach_failed do app_note_attach_fallback(app, init_tab_id, opts.attach_session_id, opts.attach_peer)
 	_ = signals_start(&app.signals, app)
 	_ = sdl3.AddEventWatch(app_event_watch, app)
