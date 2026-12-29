@@ -23,10 +23,13 @@ Pane_Entry :: struct {
 	z:            int,           // stacking order for floating panes; focus raises it
 	program_z:    int,           // the z the pane's program last asked for
 	is_minimized: bool,          // a floating pane the user put away: no rect until it gets focus
-	placed:       Maybe([2]f32), // where the user dragged it, logical px from the content area's origin
-	sized:        Maybe([2]f32), // the size the user gave it, logical px; not a delta: the program's size follows it
-	resize_want:  [2]f32,        // during a resize: the size at the pointer, past any limit
-	popup:        Popup_Session, // set for a floating pane that shows a session of its own in a tab
+	placed:               Maybe([2]f32), // where the user dragged it, logical px from the content area's origin
+	sized:                Maybe([2]f32), // the size the user gave it, logical px; not a delta: the program's size follows it
+	resize_want:          [2]f32,        // during a resize: the size at the pointer, past any limit
+	popup_maximized:      bool,          // floating popup expanded to fill content area
+	popup_restore_placed: Maybe([2]f32),
+	popup_restore_sized:  Maybe([2]f32),
+	popup:                Popup_Session, // set for a floating pane that shows a session of its own in a tab
 	rect:         [4]f32,
 	is_focused:   bool,
 	is_zoomed:    bool,

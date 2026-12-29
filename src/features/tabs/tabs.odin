@@ -236,15 +236,17 @@ tab_entry_title :: proc(entry: ^Tab_Entry) -> string {
 	return string(entry.title_buf[:entry.title_len])
 }
 
-// tabs_manager_display_title: the title to draw. Tabs that share a title are numbered in tab
-// order, "(1) zsh" and "(2) zsh"; the number comes first so a cut-off title keeps it. The stored
-// title stays as it is: termctl finds tabs by it.
+// tabs_manager_display_title: the title to draw. Tabs within the same group that
+// share a title are numbered in tab order, "(1) zsh" and "(2) zsh"; the number
+// comes first so a cut-off title keeps it. The stored title stays as it is:
+// termctl finds tabs by it.
 tabs_manager_display_title :: proc(tm: ^Tabs_Manager, tab_idx: int, allocator := context.temp_allocator) -> string {
 	if tm == nil || tab_idx < 0 || tab_idx >= len(tm.entries) do return TAB_TITLE_FALLBACK
+	gid := tm.entries[tab_idx].group_id
 	title := tab_entry_title(&tm.entries[tab_idx])
 	number, count := 0, 0
 	for &other, i in tm.entries {
-		if tab_entry_title(&other) != title do continue
+		if other.group_id != gid || tab_entry_title(&other) != title do continue
 		count += 1
 		if i == tab_idx do number = count
 	}
