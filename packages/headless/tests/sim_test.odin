@@ -290,7 +290,7 @@ _result_tag :: proc(r: hl.Result) -> string {
 	case hl.Read_Text:          return fmt.tprintf("text %d", len(x.text))
 	case proto.Snapshot:        return fmt.tprintf("snap %d", x.gen)
 	case hl.Elements_Result:    return fmt.tprintf("elements %d", len(x.elements))
-	case hl.Act_Result:         return fmt.tprintf("act %d", x.input_gen)
+	case proto.Act_Result:      return fmt.tprintf("act %d", x.input_gen)
 	case proto.Settle_Result:   return fmt.tprintf("settled %d", x.gen)
 	case proto.Watch_Result:    return fmt.tprintf("watch %v", x.event)
 	}

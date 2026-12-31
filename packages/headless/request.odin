@@ -45,19 +45,13 @@ Read_Text :: struct { text: string }
 
 Elements_Result :: struct { elements: []proto.Element_Report }
 
-// Act_Result: the screen generation the input went in at.
-Act_Result :: struct {
-	id:        u32,
-	input_gen: u64,
-}
-
 Result :: union #no_nil {
 	Fail,
 	Done,
 	Read_Text,
 	proto.Snapshot,
 	Elements_Result,
-	Act_Result,
+	proto.Act_Result,
 	proto.Settle_Result,
 	proto.Watch_Result,
 }

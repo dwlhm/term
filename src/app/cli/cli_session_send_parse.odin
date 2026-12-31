@@ -15,6 +15,7 @@ Cli_Send_Options :: struct {
 	ref:     string,
 	items:   [dynamic]proto.Act_Batch_Item,
 	as_json: bool,
+	mark:    bool, // print the mark `wait --since` takes
 	err_msg: string,
 }
 
@@ -74,6 +75,9 @@ _parse_send_flag :: proc(
 	switch a {
 	case "--json":
 		opts.as_json = true
+		return true
+	case "--mark":
+		opts.mark = true
 		return true
 	case "--output":
 		return _parse_output_flag(args, i, opts)

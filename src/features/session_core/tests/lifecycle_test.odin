@@ -116,7 +116,7 @@ test_program_exit_closes :: proc(t: ^testing.T) {
 
 // A program that never prints is Running from its first row, and its row
 // names it once its exec settled, with no LIST to ask (C4: before, the
-// first proc info came only from output or a LIST, so `read --until prompt`
+// first proc info came only from output or a LIST, so `wait --until prompt`
 // on such a program matched at once on Linux).
 @(test)
 test_silent_program_is_running_without_a_list :: proc(t: ^testing.T) {

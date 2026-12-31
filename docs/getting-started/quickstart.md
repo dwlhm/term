@@ -40,11 +40,11 @@ termctl status
 You can send commands and wait for completion without polling or scraping raw PTY bytes:
 
 ```bash
-# Send input atomically
-termctl work send "echo hello && sleep 1 && uname -s" --key Enter
+# Send input atomically; the mark names this input
+m=$(termctl work send "echo hello && sleep 1 && uname -s" --key Enter --mark)
 
-# Block until the command finishes (zero polling)
-termctl work read --until finish -t 30s
+# Block until the command finishes
+termctl work wait --until finish --since "$m" -t 30s
 
 # Retrieve only the last command's clean output
 termctl work read --last

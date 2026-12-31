@@ -178,9 +178,73 @@ when ODIN_OS == .Darwin {
 		}
 	}
 
+	@(private = "file")
+	NS_EVENT_TYPE_KEY_DOWN :: uint(10) // AppKit/NSEvent.h: NSEventTypeKeyDown = 10
+
+	// _darwin_should_suppress_main_menu_action reports whether a main-menu action
+	// should be dropped because SDL3 already queued SDL_EVENT_KEY_DOWN for the same
+	// keystroke inside -[SDL3Application sendEvent:] before [super sendEvent:] ran
+	// NSMenu.performKeyEquivalent:.
+	@(private)
+	_darwin_should_suppress_main_menu_action :: proc "contextless" (event_type: uint, sdl_has_keydown: bool) -> bool {
+		return event_type == NS_EVENT_TYPE_KEY_DOWN && sdl_has_keydown
+	}
+
+	@(private = "file")
+	_darwin_is_key_equivalent_duplicate :: proc "contextless" () -> bool {
+		if !sdl3.HasEvent(.KEY_DOWN) do return false
+		cls_app := objc_getClass("NSApplication")
+		if cls_app == nil do return false
+		Get_Obj_Proc :: #type proc "c" (target: id, sel: SEL) -> id
+		sel_shared := sel_registerName("sharedApplication")
+		imp_shared := class_getMethodImplementation(object_getClass(id(cls_app)), sel_shared)
+		if imp_shared == nil do return false
+		nsapp := (Get_Obj_Proc(imp_shared))(id(cls_app), sel_shared)
+		if nsapp == nil do return false
+		sel_cur := sel_registerName("currentEvent")
+		imp_cur := class_getMethodImplementation(object_getClass(nsapp), sel_cur)
+		if imp_cur == nil do return false
+		ev := (Get_Obj_Proc(imp_cur))(nsapp, sel_cur)
+		if ev == nil do return false
+		sel_type := sel_registerName("type")
+		imp_type := class_getMethodImplementation(object_getClass(ev), sel_type)
+		if imp_type == nil do return false
+		Get_Type_Proc :: #type proc "c" (target: id, sel: SEL) -> uint
+		return _darwin_should_suppress_main_menu_action((Get_Type_Proc(imp_type))(ev, sel_type), true)
+	}
+
+	// AppKit/NSMenu.h:
+	//   - (BOOL)performKeyEquivalent:(NSEvent *)event;
+	// TermPassiveMenu is an NSMenu subclass used for Term's File/Edit/View submenus.
+	// Returning false stops AppKit's mainMenu performKeyEquivalent: traversal from
+	// firing menu actions for keyboard shortcuts that SDL3's -[SDL3Application sendEvent:]
+	// already delivered to SDL_EVENT_KEY_DOWN via Cocoa_HandleKeyEvent. Shortcut badges
+	// still display in the menu bar, and mouse clicks / menu navigation still invoke
+	// onMainMenuItemClicked: normally.
+	@(private = "file")
+	_passive_menu_perform_key_equivalent :: proc "c" (self: id, _cmd: SEL, event: id) -> BOOL {
+		return false
+	}
+
+	@(private = "file")
+	_get_passive_menu_class :: proc() -> Class {
+		cls := objc_getClass("TermPassiveMenu")
+		if cls != nil do return cls
+		cls_nsmenu := objc_getClass("NSMenu")
+		if cls_nsmenu == nil do return nil
+		cls = objc_allocateClassPair(cls_nsmenu, "TermPassiveMenu", 0)
+		if cls == nil do return cls_nsmenu
+		sel_pke := sel_registerName("performKeyEquivalent:")
+		pke_types: cstring = "B@:@" when ODIN_ARCH == .arm64 else "c@:@"
+		_ = class_addMethod(cls, sel_pke, rawptr(_passive_menu_perform_key_equivalent), pke_types)
+		objc_registerClassPair(cls)
+		return cls
+	}
+
 	@(private="file")
 	_main_menu_item_action :: proc "c" (self: id, _cmd: SEL, sender: id) {
 		if sender == nil do return
+		if _darwin_is_key_equivalent_duplicate() do return
 		cls_sender := object_getClass(sender)
 		sel_tag := sel_registerName("tag")
 		imp_tag := class_getMethodImplementation(cls_sender, sel_tag)
@@ -443,6 +507,56 @@ when ODIN_OS == .Darwin {
 		return it_obj
 	}
 
+	@(private)
+	_darwin_build_section_submenu :: proc(
+		cls_item: Class,
+		sec: Platform_Main_Menu_Section,
+		handler: id,
+		action_sel: SEL,
+	) -> id {
+		cls_menu := _get_passive_menu_class()
+		if cls_menu == nil do return nil
+
+		Alloc_Proc :: #type proc "c" (cls: Class, sel: SEL) -> id
+		Init_Title_Proc :: #type proc "c" (target: id, sel: SEL, title: id) -> id
+		Set_Bool_Proc :: #type proc "c" (target: id, sel: SEL, flag: BOOL)
+		AddItem_Proc :: #type proc "c" (target: id, sel: SEL, item: id)
+
+		sel_alloc := sel_registerName("alloc")
+		sel_initTitle := sel_registerName("initWithTitle:")
+		sel_setAutoenables := sel_registerName("setAutoenablesItems:")
+		sel_addItem := sel_registerName("addItem:")
+		sel_release := sel_registerName("release")
+
+		imp_menu_alloc := class_getMethodImplementation(object_getClass(id(cls_menu)), sel_alloc)
+		imp_menu_init := class_getMethodImplementation(cls_menu, sel_initTitle)
+		if imp_menu_alloc == nil || imp_menu_init == nil do return nil
+
+		cstr_sec := strings.clone_to_cstring(sec.title, context.temp_allocator)
+		cf_sec := CFStringCreateWithCString(nil, cstr_sec, kCFStringEncodingUTF8)
+		defer if cf_sec != nil do CFRelease(cf_sec)
+
+		sub_alloc := (Alloc_Proc(imp_menu_alloc))(cls_menu, sel_alloc)
+		sub := (Init_Title_Proc(imp_menu_init))(sub_alloc, sel_initTitle, id(cf_sec))
+		if sub == nil do return nil
+		cls_sub := object_getClass(sub)
+		if imp_ae := class_getMethodImplementation(cls_sub, sel_setAutoenables); imp_ae != nil {
+			(Set_Bool_Proc(imp_ae))(sub, sel_setAutoenables, false)
+		}
+		imp_add := class_getMethodImplementation(cls_sub, sel_addItem)
+		for it in sec.items {
+			obj := _darwin_make_menu_item(cls_item, it, handler, action_sel)
+			if obj == nil do continue
+			if imp_add != nil do (AddItem_Proc(imp_add))(sub, sel_addItem, obj)
+			if !it.is_separator {
+				if imp_rel := class_getMethodImplementation(object_getClass(obj), sel_release); imp_rel != nil {
+					(Release_Proc(imp_rel))(obj, sel_release)
+				}
+			}
+		}
+		return sub
+	}
+
 	// platform_setup_main_menu populates the macOS menu bar with App extras (Settings, Reload)
 	// and File / Edit / View menus while preserving SDL's native App and Window menus.
 	// Safe to call repeatedly (replaces previously installed Term-owned items/menus).
@@ -454,17 +568,14 @@ when ODIN_OS == .Darwin {
 
 		Get_Obj_Proc :: #type proc "c" (target: id, sel: SEL) -> id
 		Alloc_Proc :: #type proc "c" (cls: Class, sel: SEL) -> id
-		Init_Title_Proc :: #type proc "c" (target: id, sel: SEL, title: id) -> id
 		Init_Item_Proc :: #type proc "c" (target: id, sel: SEL, title: id, action: SEL, keyEq: id) -> id
 		Count_Proc :: #type proc "c" (target: id, sel: SEL) -> int
 		ItemAt_Proc :: #type proc "c" (target: id, sel: SEL, idx: int) -> id
 		RemoveAt_Proc :: #type proc "c" (target: id, sel: SEL, idx: int)
 		InsertAt_Proc :: #type proc "c" (target: id, sel: SEL, item: id, idx: int)
-		AddItem_Proc :: #type proc "c" (target: id, sel: SEL, item: id)
 		Set_Obj_Proc :: #type proc "c" (target: id, sel: SEL, obj: id)
 		Set_Tag_Proc :: #type proc "c" (target: id, sel: SEL, tag: int)
 		Get_Tag_Proc :: #type proc "c" (target: id, sel: SEL) -> int
-		Set_Bool_Proc :: #type proc "c" (target: id, sel: SEL, flag: BOOL)
 
 		sel_shared := sel_registerName("sharedApplication")
 		imp_shared := class_getMethodImplementation(object_getClass(id(cls_app)), sel_shared)
@@ -485,14 +596,11 @@ when ODIN_OS == .Darwin {
 		sel_itemAt := sel_registerName("itemAtIndex:")
 		sel_removeAt := sel_registerName("removeItemAtIndex:")
 		sel_insertAt := sel_registerName("insertItem:atIndex:")
-		sel_addItem := sel_registerName("addItem:")
 		sel_submenu := sel_registerName("submenu")
 		sel_setSubmenu := sel_registerName("setSubmenu:")
-		sel_setAutoenables := sel_registerName("setAutoenablesItems:")
 		sel_tag := sel_registerName("tag")
 		sel_setTag := sel_registerName("setTag:")
 		sel_alloc := sel_registerName("alloc")
-		sel_initTitle := sel_registerName("initWithTitle:")
 		sel_initItem := sel_registerName("initWithTitle:action:keyEquivalent:")
 
 		cls_mm := object_getClass(main_menu)
@@ -557,39 +665,22 @@ when ODIN_OS == .Darwin {
 		}
 
 		// 3. Insert File / Edit / View sections right after the App menu (before Window).
-		imp_menu_alloc := class_getMethodImplementation(object_getClass(id(cls_menu)), sel_alloc)
-		imp_menu_init := class_getMethodImplementation(cls_menu, sel_initTitle)
 		imp_item_alloc := class_getMethodImplementation(object_getClass(id(cls_item)), sel_alloc)
 		imp_item_init := class_getMethodImplementation(cls_item, sel_initItem)
-		if imp_menu_alloc == nil || imp_menu_init == nil || imp_item_alloc == nil || imp_item_init == nil do return
+		if imp_item_alloc == nil || imp_item_init == nil do return
 
 		cf_empty := CFStringCreateWithCString(nil, "", kCFStringEncodingUTF8)
 		defer if cf_empty != nil do CFRelease(cf_empty)
 
 		insert_idx := min(1, (Count_Proc(imp_numItems))(main_menu, sel_numItems))
 		for sec in sections {
+			sub := _darwin_build_section_submenu(cls_item, sec, handler, sel_on_main)
+			if sub == nil do continue
+			cls_sub := object_getClass(sub)
+
 			cstr_sec := strings.clone_to_cstring(sec.title, context.temp_allocator)
 			cf_sec := CFStringCreateWithCString(nil, cstr_sec, kCFStringEncodingUTF8)
 			defer if cf_sec != nil do CFRelease(cf_sec)
-
-			sub_alloc := (Alloc_Proc(imp_menu_alloc))(cls_menu, sel_alloc)
-			sub := (Init_Title_Proc(imp_menu_init))(sub_alloc, sel_initTitle, id(cf_sec))
-			if sub == nil do continue
-			cls_sub := object_getClass(sub)
-			if imp_ae := class_getMethodImplementation(cls_sub, sel_setAutoenables); imp_ae != nil {
-				(Set_Bool_Proc(imp_ae))(sub, sel_setAutoenables, false)
-			}
-			imp_add := class_getMethodImplementation(cls_sub, sel_addItem)
-			for it in sec.items {
-				obj := _darwin_make_menu_item(cls_item, it, handler, sel_on_main)
-				if obj == nil do continue
-				if imp_add != nil do (AddItem_Proc(imp_add))(sub, sel_addItem, obj)
-				if !it.is_separator {
-					if imp_rel := class_getMethodImplementation(object_getClass(obj), sel_release); imp_rel != nil {
-						(Release_Proc(imp_rel))(obj, sel_release)
-					}
-				}
-			}
 
 			top_alloc := (Alloc_Proc(imp_item_alloc))(cls_item, sel_alloc)
 			top_item := (Init_Item_Proc(imp_item_init))(top_alloc, sel_initItem, id(cf_sec), nil, id(cf_empty))

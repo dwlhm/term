@@ -149,6 +149,15 @@ dec_settle_result :: proc(r: ^codec.Wire_Reader) -> (m: Settle_Result) {
 	return
 }
 
+enc_act_result :: proc(w: ^codec.Wire_Writer, m: Act_Result) {
+	codec.ww_u32(w, m.id); codec.ww_u64(w, m.input_gen); codec.ww_u32(w, m.finish_seq); codec.ww_u32(w, m.block_id)
+}
+
+dec_act_result :: proc(r: ^codec.Wire_Reader) -> (m: Act_Result) {
+	m.id, m.input_gen, m.finish_seq, m.block_id = codec.wr_u32(r), codec.wr_u64(r), codec.wr_u32(r), codec.wr_u32(r)
+	return
+}
+
 enc_act_keys :: proc(w: ^codec.Wire_Writer, id: u32, keys: []Act_Key) {
 	codec.ww_u32(w, id); codec.ww_u8(w, u8(Act_Kind.Keys)); codec.ww_u32(w, u32(len(keys)))
 	for k in keys {

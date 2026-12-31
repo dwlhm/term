@@ -29,9 +29,9 @@ app_cli_session_read :: proc(ref: string, args: []string) -> int {
 		if rerr.code != EXIT_OK do return app_session_ref_fail(rerr)
 		opts.id = id
 	}
-	if opts.block.sel != .None do return _cli_read_block(&c, opts)
-	if opts.tail || opts.until_count > 0 {
-		return _cli_read_tail(&c, opts)
+	if opts.block.sel != .None do return _cli_read_block(opts)
+	if opts.tail {
+		return _cli_wait_run(&c, {id = opts.id, timeout_sec = opts.timeout_sec, as_json = opts.as_json, print_rows = true, clean = opts.clean})
 	}
 	if opts.elements {
 		return _cli_read_elements(&c, opts.id, opts.as_json)

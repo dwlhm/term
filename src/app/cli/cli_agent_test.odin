@@ -57,7 +57,7 @@ test_cli_parse_new :: proc(t: ^testing.T) {
 }
 
 // --notify is gone (link 0.19.0): term types nothing into another session's
-// input; a parent waits with `termctl read <child> --until blocked|idle|exit`.
+// input; a parent waits with `termctl <child> wait --while running`.
 @(test)
 test_cli_parse_new_has_no_notify :: proc(t: ^testing.T) {
 	spec: proto.Spawn_Msg

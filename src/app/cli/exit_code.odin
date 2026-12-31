@@ -7,7 +7,7 @@ import "core:sys/posix"
 EXIT_OK          :: 0
 EXIT_ERROR       :: 1   // the operation failed
 EXIT_USAGE       :: 2   // bad arguments, or no core to talk to
-EXIT_TIMEOUT     :: 3   // --until / -t ran out
+EXIT_TIMEOUT     :: 3   // -t ran out
 EXIT_EXITED      :: 4   // the session ended before the operation finished
 EXIT_REJECTED    :: 5   // forbidden, busy, or not supported by the session
 EXIT_INTERRUPTED :: EXIT_SIGNAL_BASE + int(posix.Signal.SIGINT) // as a shell reports ^C

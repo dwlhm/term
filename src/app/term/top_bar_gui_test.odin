@@ -656,3 +656,55 @@ test_top_bar_zero_allocations_steady_state :: proc(t: ^testing.T) {
 	testing.expect_value(t, heap.total_allocation_count, heap_before)
 	testing.expect_value(t, temp.total_allocation_count, temp_before)
 }
+
+@(test)
+test_top_bar_tab_close_button_works :: proc(t: ^testing.T) {
+	f: TB_Fixture
+	_tb_setup(t, &f)
+	defer _tb_teardown(&f)
+
+	_, _ = _tb_add_tab(&f, "alpha")
+	t2, _ := _tb_add_tab(&f, "beta")
+	app_select_tab(f.app, 0)
+	_tb_run(t, &f)
+	testing.expect_value(t, len(f.app.tabs_mgr.entries), 2)
+
+	// Hover the second tab so its inline × close button appears.
+	beta_cmd, found_beta := _tb_find_text(&f, "beta")
+	testing.expect(t, found_beta, "beta tab rendered")
+	if !found_beta do return
+	gui.input_mouse_move(&f.app.gui.ui, beta_cmd.rect.x + beta_cmd.rect.w * 0.5, beta_cmd.rect.y + beta_cmd.rect.h * 0.5)
+	_tb_run(t, &f)
+
+	x_cmd, found_x := _tb_find_text(&f, "×")
+	testing.expect(t, found_x, "hovering tab reveals inline × close button")
+	if !found_x do return
+
+	// Move pointer directly onto ×: the button must stay mounted and hoverable,
+	// and clicking it must trigger close for tab beta (not unmount on hover).
+	cx := x_cmd.rect.x + x_cmd.rect.w * 0.5
+	cy := x_cmd.rect.y + x_cmd.rect.h * 0.5
+	gui.input_mouse_move(&f.app.gui.ui, cx, cy)
+	_tb_run(t, &f)
+	_, still_x := _tb_find_text(&f, "×")
+	testing.expect(t, still_x, "× close button stays mounted while pointer hovers it")
+
+	gui.input_mouse_button(&f.app.gui.ui, true)
+	app_gui_frame(f.app)
+	gui.input_mouse_button(&f.app.gui.ui, false)
+	app_gui_frame(f.app)
+	testing.expect_value(t, f.app.gui.top_bar_res.close_tab_id, t2)
+	testing.expect_value(t, f.app.gui.top_bar_res.select_tab_id, u32(0))
+
+	// Running app_run_gui_actions dispatches the close and leaves 1 tab (no × on single tab).
+	testing.expect(t, app_run_gui_actions(f.app), "close action dispatched")
+	_tb_run(t, &f)
+	testing.expect_value(t, len(f.app.tabs_mgr.entries), 1)
+	alpha_cmd, found_alpha := _tb_find_text(&f, "alpha")
+	if testing.expect(t, found_alpha, "remaining alpha tab rendered") {
+		gui.input_mouse_move(&f.app.gui.ui, alpha_cmd.rect.x + alpha_cmd.rect.w * 0.5, alpha_cmd.rect.y + alpha_cmd.rect.h * 0.5)
+		_tb_run(t, &f)
+		_, has_x := _tb_find_text(&f, "×")
+		testing.expect(t, !has_x, "single remaining tab does not show × close button")
+	}
+}

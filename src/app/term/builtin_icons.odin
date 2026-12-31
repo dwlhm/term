@@ -24,27 +24,27 @@ Builtin_Icon_Kind :: enum u8 {
 	Make,
 	Docker,
 	SSH,
-	Monitor,
-	AI,
+	Tmux,
+	Claude,
 }
 
 BUILTIN_ICON_COUNT :: len(Builtin_Icon_Kind)
 
 @(private = "file")
 BUILTIN_ICON_PNGS := [Builtin_Icon_Kind][]u8 {
-	.None    = nil,
-	.Neovim  = #load("../../../assets/icons/nvim.png"),
-	.Vim     = #load("../../../assets/icons/vim.png"),
-	.Git     = #load("../../../assets/icons/git.png"),
-	.Python  = #load("../../../assets/icons/python.png"),
-	.Node    = #load("../../../assets/icons/node.png"),
-	.Go      = #load("../../../assets/icons/go.png"),
-	.Rust    = #load("../../../assets/icons/rust.png"),
-	.Make    = #load("../../../assets/icons/make.png"),
-	.Docker  = #load("../../../assets/icons/docker.png"),
-	.SSH     = #load("../../../assets/icons/ssh.png"),
-	.Monitor = #load("../../../assets/icons/tmux.png"),
-	.AI      = #load("../../../assets/icons/claude.png"),
+	.None   = nil,
+	.Neovim = #load("../../../assets/icons/nvim.png"),
+	.Vim    = #load("../../../assets/icons/vim.png"),
+	.Git    = #load("../../../assets/icons/git.png"),
+	.Python = #load("../../../assets/icons/python.png"),
+	.Node   = #load("../../../assets/icons/node.png"),
+	.Go     = #load("../../../assets/icons/go.png"),
+	.Rust   = #load("../../../assets/icons/rust.png"),
+	.Make   = #load("../../../assets/icons/make.png"),
+	.Docker = #load("../../../assets/icons/docker.png"),
+	.SSH    = #load("../../../assets/icons/ssh.png"),
+	.Tmux   = #load("../../../assets/icons/tmux.png"),
+	.Claude = #load("../../../assets/icons/claude.png"),
 }
 
 // icon_lower_ascii copies src into buf lowercased (ASCII only) without allocating.
@@ -60,41 +60,41 @@ icon_lower_ascii :: proc(src: string, buf: []u8) -> string {
 
 // builtin_icon_match_name returns the built-in icon kind for a single lowercase
 // program or app identifier, or .None when unrecognized.
+// Only matches the program/brand whose logo is embedded in assets/icons/ (and
+// its direct binaries), never borrowing another brand's logo for unrelated tools.
 builtin_icon_match_name :: proc(name: string) -> Builtin_Icon_Kind {
 	if len(name) == 0 do return .None
 	switch name {
 	case "nvim", "neovim":
 		return .Neovim
-	case "vim", "vi", "view", "hx", "helix", "emacs", "nano", "kak":
+	case "vim", "vi", "view", "gvim", "vimdiff":
 		return .Vim
-	case "git", "lazygit", "tig", "gh", "gitui":
+	case "git":
 		return .Git
-	case "python", "python3", "ipython", "pytest", "uv", "pip", "pip3", "ruff":
+	case "python", "python2", "python3", "ipython", "pytest", "pip", "pip3":
 		return .Python
-	case "node", "npm", "pnpm", "yarn", "bun", "deno", "tsx", "vite":
+	case "node", "nodejs", "npm", "npx":
 		return .Node
-	case "go", "dlv", "golangci-lint":
+	case "go", "gofmt", "gopls":
 		return .Go
-	case "cargo", "rustc", "rust-analyzer", "clippy", "rustup":
+	case "cargo", "rustc", "rust-analyzer", "cargo-clippy", "clippy-driver", "rustup":
 		return .Rust
-	case "make", "cmake", "ninja", "just", "bazel", "gradle", "mvn":
+	case "make", "gmake", "cmake":
 		return .Make
-	case "docker", "podman", "nerdctl", "kubectl", "k9s", "helm", "compose":
+	case "docker", "docker-compose":
 		return .Docker
-	case "ssh", "mosh", "scp", "sftp", "rsync":
+	case "ssh", "scp", "sftp":
 		return .SSH
-	case "htop", "btop", "top", "nvtop", "tmux", "zellij", "screen", "bmon":
-		return .Monitor
-	case "claude", "claude-code", "antigravity", "agy", "codex", "opencode", "aider":
-		return .AI
+	case "tmux":
+		return .Tmux
+	case "claude", "claude-code":
+		return .Claude
 	}
-	if strings.contains(name, "claude") || strings.contains(name, "antigravity") do return .AI
-	if strings.contains(name, "python") do return .Python
-	if strings.contains(name, "cargo") || strings.contains(name, "rust") do return .Rust
-	if strings.contains(name, "nvim") || strings.contains(name, "neovim") do return .Neovim
-	if strings.contains(name, "vim") do return .Vim
-	// Shells stay tier 4 (no built-in icon) so popup chips keep their letter
-	// avatars and same-tab notifications keep the bell glyph (9r).
+	if strings.has_prefix(name, "python3.") || strings.has_prefix(name, "python2.") {
+		return .Python
+	}
+	// Everything else (including shells and other tools like agy/codex/helix)
+	// stays tier 4 (no built-in icon) unless overridden in Settings or via OSC 8403.
 	return .None
 }
 

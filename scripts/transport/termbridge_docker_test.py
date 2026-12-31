@@ -162,7 +162,9 @@ def session(node, line):
 
 
 def read_text(node, peer, sid):
-    r = node.run("termctl", "--peer", peer, str(sid), "read", "--until", "text:marker", "-t", "10")
+    r = node.run("termctl", "--peer", peer, str(sid), "wait", "--until", "text:marker", "-t", "10")
+    if r.returncode == 0:
+        r = node.run("termctl", "--peer", peer, str(sid), "read")
     return r.returncode, r.stdout + r.stderr
 
 

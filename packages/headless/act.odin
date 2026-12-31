@@ -38,7 +38,7 @@ _act :: proc(e: ^Engine, s: ^Session, from: Client_Id, m: proto.Act_Request) -> 
 	if f, failed := fail.?; failed do return f
 	if f, full := _room_fail(e, s, len(e.input)).?; full do return f
 	_type(e, s, e.input[:])
-	return Act_Result{id = s.term.session_id, input_gen = s.input_gen}
+	return proto.Act_Result{id = s.term.session_id, input_gen = s.input_gen, finish_seq = s.sm.finish_seq, block_id = block_last_ended(s)}
 }
 
 @(private = "file")

@@ -156,6 +156,6 @@ id=$(term tab new -- make test)        # a tab running the tests; its session id
 term "$id" zoom                        # look at it full size
 term tab . rename "tests"
 term "$id" detach                      # close the pane, keep it running
-termctl "$id" read --until finish      # wait for it without a window
+termctl "$id" wait --until exit        # wait for it without a window
 term "$id" attach                      # show it again
 ```

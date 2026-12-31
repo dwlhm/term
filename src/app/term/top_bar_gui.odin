@@ -1003,6 +1003,11 @@ _tb_tab_status_width :: proc(ui: ^gui.Ui, st: Overview_Status, has_pct: bool, pc
 }
 
 @(private = "file")
+_tb_rect_contains :: #force_inline proc "contextless" (r: gui.Layout_Rect, p: [2]f32) -> bool {
+	return p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h
+}
+
+@(private = "file")
 _tb_build_tab_strip :: proc(
 	ui: ^gui.Ui,
 	props: Gui_Pill_Props,
@@ -1228,7 +1233,19 @@ _tb_build_tab_strip :: proc(
 			column_gap  = gui.px(TB_TAB_GAP),
 		}, {}, key = u64(it.tab_id))
 		tr := gui.response(ui, tab_n)
-		hovered := .Hovered in tr
+		// Hover by rect as well as tr, because the nested × close button takes ui.hot
+		// from tab_n as soon as the pointer moves onto it (which would otherwise clear
+		// show_close and unmount × before it can be clicked).
+		in_tab_rect := false
+		if !gui.modal_active(ui) {
+			mpos := gui.mouse_pos(ui)
+			if trect, tok := gui.node_rect(ui, tab_n); tok && _tb_rect_contains(trect, mpos) {
+				if vrect, vok := gui.node_rect(ui, vp_n); vok && _tb_rect_contains(vrect, mpos) {
+					in_tab_rect = true
+				}
+			}
+		}
+		hovered := .Hovered in tr || in_tab_rect
 		tvis := gui.Visual {
 			radius  = TB_TAB_H * 0.5,
 			cursor  = .Pointer,

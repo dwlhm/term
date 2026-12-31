@@ -9,7 +9,7 @@ MSG_SETTLE          :: u8(104) // Settle_Request → MSG_SETTLE_RESULT | MSG_FAI
 MSG_ACT             :: u8(105) // u32 session + u8 Act_Kind + its body → MSG_ACT_RESULT | MSG_FAIL
 MSG_SNAPSHOT_RESULT :: u8(92)  // Snapshot
 MSG_SETTLE_RESULT   :: u8(93)  // Settle_Result
-MSG_ACT_RESULT      :: u8(94)  // u32 session + u64 gen: the screen generation the input went in at
+MSG_ACT_RESULT      :: u8(94)  // Act_Result
 MSG_LEASE           :: u8(106) // u32 session + str owner → MSG_OK | MSG_FAIL (Busy: leased)
 MSG_LEASE_RELEASE   :: u8(107) // u32 session + bool flush (held input reaches the program) → MSG_OK | MSG_FAIL
 MSG_LEASE_MODE      :: u8(108) // u32 session + bool pass (a person's input goes through: a handoff) → MSG_OK | MSG_FAIL
@@ -153,6 +153,15 @@ Settle_Result :: struct {
 	gen:       u64,
 	exited:    bool,
 	exit_code: i32,
+}
+
+// Act_Result: where the session was when the input went in, read in the same
+// step that typed it, so nothing the input causes can fall between the two.
+Act_Result :: struct {
+	id:         u32,
+	input_gen:  u64, // the screen generation
+	finish_seq: u32, // the last command or turn that had ended
+	block_id:   u32, // the last command block that had ended (0 = none)
 }
 
 // MSG_ACT: input encoded by the core for the modes the program has asked for

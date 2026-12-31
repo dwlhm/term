@@ -1,16 +1,15 @@
 package cli
 
 // Argument parsing for `termctl read` (command-catalog.md, W2-2b).
-// Parses -n, --last, --clean, --elements, --tail, repeatable --until <cond>,
+// Parses -n, --last, --clean, --elements, --tail, --block, --since,
 // -t/--timeout, --json, and --output.
 
 import "core:fmt"
-import "core:math"
-import "core:strconv"
 import "core:strings"
-import "core:time"
 import decimal "../../../packages/decimal"
 import api "../../features/session_api"
+
+READ_UNTIL_MOVED :: "read does not wait: use termctl <t> wait --until <condition> (termctl help wait)"
 
 Cli_Read_Options :: struct {
 	id:          u32,
@@ -21,10 +20,9 @@ Cli_Read_Options :: struct {
 	elements:    bool,
 	as_json:     bool,
 	tail:        bool,
-	untils:      [MAX_READ_UNTILS]Read_Until_Cond,
-	until_count: int,
 	timeout_sec: f64,
 	block:       Read_Block_Sel,
+	since:       Maybe(Send_Mark), // --block last: the block that ended after it
 	err_msg:     string,
 }
 
@@ -64,8 +62,12 @@ app_cli_parse_read :: proc(
 
 @(private = "file")
 _validate_read_opts :: proc(opts: ^Cli_Read_Options) -> bool {
-	if (opts.tail || opts.until_count > 0) && (opts.last || opts.elements) {
-		opts.err_msg = "--tail/--until follows the screen: not with --last/--elements"
+	if opts.tail && (opts.last || opts.elements) {
+		opts.err_msg = "--tail follows the screen: not with --last/--elements"
+		return false
+	}
+	if opts.since != nil && opts.block.sel != .Last {
+		opts.err_msg = "--since goes with --block last"
 		return false
 	}
 	return true
@@ -79,10 +81,14 @@ _parse_read_flag :: proc(
 ) -> bool {
 	a := args[i^]
 	switch {
-	case a == "--until":
-		return _parse_until_arg(args, i, opts)
-	case strings.has_prefix(a, "--until="):
-		return _add_until_cond(a[len("--until="):], opts)
+	case a == "--until" || strings.has_prefix(a, "--until="):
+		opts.err_msg = READ_UNTIL_MOVED
+		return false
+	case a == "--since":
+		i^ += 1
+		return _parse_since_val(args[i^] if i^ < len(args) else "", opts)
+	case strings.has_prefix(a, "--since="):
+		return _parse_since_val(a[len("--since="):], opts)
 	case a == "-n":
 		return _parse_lines(args, i, opts)
 	case a == "--last":
@@ -131,32 +137,13 @@ _parse_lines :: proc(args: []string, i: ^int, opts: ^Cli_Read_Options) -> bool {
 }
 
 @(private = "file")
-_parse_until_arg :: proc(
-	args: []string,
-	i: ^int,
-	opts: ^Cli_Read_Options,
-) -> bool {
-	i^ += 1
-	if i^ >= len(args) {
-		opts.err_msg = "--until takes a condition (prompt, running, blocked, idle, finish, exit, idle:<dur>, text:<regex>)"
-		return false
-	}
-	return _add_until_cond(args[i^], opts)
-}
-
-@(private = "file")
-_add_until_cond :: proc(raw: string, opts: ^Cli_Read_Options) -> bool {
-	if opts.until_count >= MAX_READ_UNTILS {
-		opts.err_msg = "too many --until conditions"
-		return false
-	}
-	cond, err_msg, ok := app_parse_until_cond(raw)
+_parse_since_val :: proc(raw: string, opts: ^Cli_Read_Options) -> bool {
+	mark, ok := send_mark_parse(raw)
 	if !ok {
-		opts.err_msg = err_msg
+		opts.err_msg = MARK_HINT
 		return false
 	}
-	opts.untils[opts.until_count] = cond
-	opts.until_count += 1
+	opts.since = mark
 	return true
 }
 
@@ -168,7 +155,7 @@ _parse_timeout_arg :: proc(
 ) -> bool {
 	i^ += 1
 	if i^ >= len(args) {
-		opts.err_msg = "-t/--timeout takes a duration (e.g. 5, 500ms, 2s, 1m)"
+		opts.err_msg = TIMEOUT_HINT
 		return false
 	}
 	return _parse_timeout_val(args[i^], opts)
@@ -176,16 +163,12 @@ _parse_timeout_arg :: proc(
 
 @(private = "file")
 _parse_timeout_val :: proc(raw: string, opts: ^Cli_Read_Options) -> bool {
-	if dur, ok := app_parse_duration(raw); ok {
-		opts.timeout_sec = time.duration_seconds(dur)
-		return true
-	}
-	val, ok := strconv.parse_f64(raw)
-	if !ok || math.is_nan(val) || math.is_inf(val, 0) || val <= 0 {
-		opts.err_msg = "-t/--timeout takes a duration (e.g. 5, 500ms, 2s, 1m)"
+	sec, ok := app_parse_timeout(raw)
+	if !ok {
+		opts.err_msg = TIMEOUT_HINT
 		return false
 	}
-	opts.timeout_sec = val
+	opts.timeout_sec = sec
 	return true
 }
 

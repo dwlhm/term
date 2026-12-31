@@ -140,6 +140,7 @@ visit_kinds :: proc(v: ^Visit) {
 	_visit(v, "snapshot", _snapshot, _enc_snapshot, proto.dec_snapshot)
 	_visit(v, "settle_req", _settle_req, proto.enc_settle_req, proto.dec_settle_req)
 	_visit(v, "settle_result", _settle_result, proto.enc_settle_result, proto.dec_settle_result)
+	_visit(v, "act_result", _act_result, proto.enc_act_result, proto.dec_act_result)
 	_visit(v, "act_key", _act_key, proto.enc_act_key, proto.dec_act_key)
 	for i in 0 ..< _span(proto.Target_Kind) {
 		v.gen.variant = i
@@ -604,6 +605,11 @@ _settle_req :: proc(g: ^Gen) -> proto.Settle_Request {
 @(private = "file")
 _settle_result :: proc(g: ^Gen) -> proto.Settle_Result {
 	return {id = _int(g, u32), gen = _int(g, u64), exited = _bool(g), exit_code = _int(g, i32)}
+}
+
+@(private = "file")
+_act_result :: proc(g: ^Gen) -> proto.Act_Result {
+	return {id = _int(g, u32), input_gen = _int(g, u64), finish_seq = _int(g, u32), block_id = _int(g, u32)}
 }
 
 @(private = "file")

@@ -30,11 +30,14 @@ app_cli_session_send :: proc(ref: string, args: []string) -> int {
 		if rerr.code != EXIT_OK do return app_session_ref_fail(rerr)
 		opts.id = id
 	}
-	gen, err := api.api_act_batch(&c, opts.id, opts.items[:], 5 * time.Second)
+	res, err := api.api_act_batch(&c, opts.id, opts.items[:], 5 * time.Second)
 	if err.kind != .None do return _fail_exit(err)
 
+	mark := send_mark_text(send_mark_of(res))
 	if opts.as_json {
-		fmt.printfln("{{\"session\":%d,\"gen\":%d}}", opts.id, gen)
+		fmt.printfln("{{\"session\":%d,\"gen\":%d,\"mark\":%q}}", opts.id, res.input_gen, mark)
+	} else if opts.mark {
+		fmt.println(mark)
 	}
 	return EXIT_OK
 }

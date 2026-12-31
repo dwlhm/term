@@ -18,7 +18,7 @@ starts it when nothing runs.
 
 ## Framing and encoding
 
-Wire version **0.22.0** (the session link; the core ↔ holder link's HELLO stays 0.0.2, and its WELCOME version 3 adds input credit: the holder reports MSG_INPUT_TAKEN and a core never has more input in flight than the holder's queue holds, so a SEND that does not fit is FAIL Busy, never an OK whose bytes are dropped; a core still takes a WELCOME 2 holder). 0.18.0 added the WATCH events blocked and idle; 0.19.0 removed CREATE's notify (term types nothing into a session on its own); 0.20.0 removed the core's E2E pairing (`PAIR_START` 125, `PAIR_CODE` 126, `PAIR_CONFIRM` 127, `PAIR_RESULT` 128 and its `OSC 8401` key exchange): nodes pair with termbridge (docs/internal/PEER_SPEC.md), and a retired kind gets `FAIL`, never another answer. 0.21.0 added CREATE's confinement (below, "Confined sessions"); 0.22.0 retired guests of a process tree (`GUEST_START` 124, `GUEST_STARTED` 81), which confined sessions replace, and with them `termctl guest` (local and over SSH).
+Wire version **0.23.0** (the session link; the core ↔ holder link's HELLO stays 0.0.2, and its WELCOME version 3 adds input credit: the holder reports MSG_INPUT_TAKEN and a core never has more input in flight than the holder's queue holds, so a SEND that does not fit is FAIL Busy, never an OK whose bytes are dropped; a core still takes a WELCOME 2 holder). 0.18.0 added the WATCH events blocked and idle; 0.19.0 removed CREATE's notify (term types nothing into a session on its own); 0.20.0 removed the core's E2E pairing (`PAIR_START` 125, `PAIR_CODE` 126, `PAIR_CONFIRM` 127, `PAIR_RESULT` 128 and its `OSC 8401` key exchange): nodes pair with termbridge (docs/internal/PEER_SPEC.md), and a retired kind gets `FAIL`, never another answer. 0.21.0 added CREATE's confinement (below, "Confined sessions"); 0.22.0 retired guests of a process tree (`GUEST_START` 124, `GUEST_STARTED` 81), which confined sessions replace, and with them `termctl guest` (local and over SSH). 0.23.0 added `finish_seq` and `block` to `ACT_RESULT`.
 A frame is `[kind u8][channel u32][length u32][payload]`, 9-byte header, at
 most 1 MiB of payload. Requests and answers use channel 0. Every integer is
 little-endian. `bool` is one byte (0 or 1). `str` is a `u32` byte length
@@ -45,7 +45,7 @@ no `req`:
 
 | field | type | value |
 |---|---|---|
-| version | u32 | `0x001600` (major<<16 · minor<<8 · patch = 0.22.0) |
+| version | u32 | `0x001700` (major<<16 · minor<<8 · patch = 0.23.0) |
 | role | u8 | 4 (a client: `Cli`); 5 `Derived` is a tier the core started (history), which does not keep an idle core alive |
 | caps | u64 | 0 |
 | build | str | anything (informational) |
@@ -338,7 +338,7 @@ in `codec_auto.odin`.
 |---|---|---|
 | `SNAPSHOT` (103) | u32 session · u32 history (≤ 10 000) · i64 since (< 0: none) | `SNAPSHOT_RESULT` (92) · `FAIL` 1 / 3 / 5 (a `read` is scrolling it) |
 | `SETTLE` (104) | u32 session · u64 since · u32 quiet_ms · u32 timeout_ms (0: none) | `SETTLE_RESULT` (93) u32 session · u64 gen · bool exited · i32 exit_code · `FAIL` 1 / 7 |
-| `ACT` (105) | u32 session · u8 kind (1 keys · 2 text · 3 mouse) · body | `ACT_RESULT` (94) u32 session · u64 gen (the generation the input went in at) · `FAIL` 1 / 2 / 3 / 5 / 8 |
+| `ACT` (105) | u32 session · u8 kind (1 keys · 2 text · 3 mouse) · body | `ACT_RESULT` (94) u32 session · u64 gen (the generation the input went in at) · u32 finish_seq (the last command or turn that had ended then) · u32 block (the last command block that had ended then, 0: none) · `FAIL` 1 / 2 / 3 / 5 / 8 |
 | `LEASE` (106) | u32 session · str owner (1..64 bytes, shown in windows) | `OK` · `FAIL` 3 / 5 (leased, or a request runs there) |
 | `LEASE_RELEASE` (107) | u32 session · bool flush (held input reaches the program) | `OK` · `FAIL` 1 (no lease of this connection) |
 | `LEASE_MODE` (108) | u32 session · bool pass (a person's input goes through: a handoff) | `OK` · `FAIL` 1 |

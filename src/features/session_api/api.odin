@@ -142,20 +142,18 @@ api_settle :: proc(c: ^ipc.Client, id: u32, since: u64, quiet_ms, timeout_ms: u3
 }
 
 // api_act_batch executes an atomic batch of input actions (keys, text,
-// clicks) and returns the screen generation the input went in at. A batch
+// clicks) and returns where the session was when the input went in. A batch
 // that does not fit one request is refused here, never sent cut.
-api_act_batch :: proc(c: ^ipc.Client, id: u32, items: []proto.Act_Batch_Item, timeout := DEFAULT_TIMEOUT) -> (gen: u64, err: ipc.Error) {
+api_act_batch :: proc(c: ^ipc.Client, id: u32, items: []proto.Act_Batch_Item, timeout := DEFAULT_TIMEOUT) -> (res: proto.Act_Result, err: ipc.Error) {
 	buf := make([]u8, ipc.STREAM_MAX_PAYLOAD, context.temp_allocator)
 	w := codec.wire_writer(buf)
 	proto.enc_act_batch(&w, id, items)
-	if !w.ok do return 0, {kind = .Failed, code = u8(proto.Fail_Code.Bad_Request), reason = "the input does not fit one request"}
+	if !w.ok do return {}, {kind = .Failed, code = u8(proto.Fail_Code.Bad_Request), reason = "the input does not fit one request"}
 	a, call_err := ipc.client_call(c, proto.MSG_ACT, codec.wire_bytes_written(&w), {timeout = timeout})
-	if call_err.kind != .None do return 0, call_err
+	if call_err.kind != .None do return {}, call_err
 
-	r := codec.wire_reader(a.body) // the core's answer: u32 session, u64 input gen
-	_ = codec.wr_u32(&r)
-	gen = codec.wr_u64(&r)
-	return gen, {}
+	r := codec.wire_reader(a.body)
+	return proto.dec_act_result(&r), {}
 }
 
 // api_act_mouse sends a single mouse event (press, release, motion, wheel). Returns the screen gen.

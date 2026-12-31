@@ -102,6 +102,7 @@ _on_osc_7501 :: proc(user: rawptr, m: ^Terminal_Model, status: vt_ext.Program_St
 	e := (^Engine)(user)
 	s := engine_session(e, m.term.session_id)
 	if s == nil do return
+	session_status_seen(s, status.state)
 	_finish(e, s, sm_apply_osc7501(&s.sm, status))
 }
 

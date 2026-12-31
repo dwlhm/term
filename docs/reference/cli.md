@@ -62,8 +62,9 @@ Syntax: `termctl <id|name|.> <action> [args…]`
 | Action | Summary |
 |---|---|
 | `attach` | Attach interactive TTY to the session. Detach with **`Enter` then `~.`**. |
-| `read` | Non-destructive screen/block reader and reactive waiter (`--last`, `-n`, `--block`, `--clean`, `--elements`, `--tail`, `--until`, `-t`, `--output text\|json`). |
-| `send` | Send text, keys (`--key Enter`), or bracketed paste atomically into the PTY. |
+| `read` | Non-destructive screen/block reader (`--last`, `-n`, `--block`, `--since`, `--clean`, `--elements`, `--tail`, `-t`, `--output text\|json`). |
+| `wait` | Wait until the session leaves a state or a condition holds (`--while`, `--until`, `--since`, `-t`, `--json`). |
+| `send` | Send text, keys (`--key Enter`), or bracketed paste atomically into the PTY. `--mark` prints a mark of this input for `wait --since`. |
 | `mouse` | Send encoded mouse `click` or `scroll` at 1-based `<col> <row>`. |
 | `snapshot` | Capture structured screen, terminal modes, and UI elements. |
 | `lease` | Hold an exclusive input lease in the foreground (`--pass`, `--json`). |
@@ -72,9 +73,20 @@ Syntax: `termctl <id|name|.> <action> [args…]`
 | `resize` | Resize session PTY dimensions (`2x1`..`1000x500`). |
 | `kill` | Terminate the session cleanly. |
 
-### `read --until` Conditions
+### `wait`
 
-Repeatable in a single call (returns when any condition matches):
+```bash
+m=$(termctl work send "make test" --key Enter --mark)
+termctl work wait --while running --since "$m" -t 10m   # prints the state it is in now
+termctl work read --block last --since "$m"             # the output of that command
+```
+
+- `--while <state>` ends when the session is in any other state than `running`, `blocked`, `idle` or `prompt`, and prints that state.
+- `--since <mark>` ignores a state the session was already in before that input, and still sees a command or turn that ended before the wait began. Without it, a wait right after `send` can end on the old state.
+- The exit code is 0 when a condition held, 1 when the mark is newer than the session (its core restarted), 3 on timeout, 4 when the session ended first. `--until finish` exits with the command's exit code.
+- `--json` prints `session`, `reached`, `state`, `exit` and `finish`.
+
+`--until` takes a condition. Both options can be repeated in a single call (it returns when any condition matches):
 - `prompt` — shell prompt detected (OSC 133)
 - `running` — command started running
 - `finish` — command finished

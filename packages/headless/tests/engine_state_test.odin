@@ -96,6 +96,26 @@ test_engine_replay_changes_state_but_tells_no_one :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(_states(e)), 0)
 }
 
+// status_gen moves for a status that changed and came back inside one chunk
+// (a second question: `wait --since` tells it from the first by this), not
+// for a repeat of the same one.
+@(test)
+test_engine_stamps_a_status_that_came_back_in_one_chunk :: proc(t: ^testing.T) {
+	e := _kit(t)
+	defer _done(e)
+	s := hl.engine_session(e, SID)
+	_feed(e, "\x1b]7501;state=blocked\x07", 1)
+	first := s.status_gen
+	testing.expect_value(t, first, s.gen)
+	_feed(e, "\x1b]7501;state=blocked\x07", 2)
+	testing.expect_value(t, s.status_gen, first)
+	_feed(e, "\x1b]7501;state=working\x07\x1b]7501;state=blocked\x07", 3)
+	testing.expect_value(t, s.status_gen, s.gen)
+	second := s.status_gen
+	_feed(e, "still asking", 4)
+	testing.expect_value(t, s.status_gen, second)
+}
+
 // A watch on Blocked or Idle answers when the session's state becomes that,
 // even for a moment inside one chunk of output, and at once when the
 // session already is in it.

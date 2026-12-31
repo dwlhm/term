@@ -93,16 +93,24 @@ termctl help [verb]
 termctl <target> attach
     # Masuk ke TTY interaktif sesi dari terminal mana pun (detach: Enter lalu ~.).
 
-termctl <target> read [--last] [-n <lines>] [--tail] [--output text|json]
-                      [--until prompt|running|blocked|idle|finish|exit|idle:<dur>|text:<regex>]
-                      [-t <timeout>]
+termctl <target> read [--last] [-n <lines>] [--block last|<n>|id:<k>] [--since <mark>]
+                      [--tail] [-t <timeout>] [--output text|json]
     # Membaca layar real-time atau block history (OSC 133) secara non-destructive.
     # Filter: --last (block terakhir), -n <lines> (jumlah baris), --tail (stream),
-    #         --output text|json, --until <kondisi>, -t <detik>.
+    #         --block last --since <mark> (block yang selesai setelah mark itu),
+    #         --output text|json, -t <detik>.
 
-termctl <target> send <text> [--key <key>...] [--paste]
+termctl <target> wait [--while running|blocked|idle|prompt]
+                      [--until prompt|running|blocked|idle|finish|exit|idle:<dur>|text:<regex>]
+                      [--since <mark>] [-t <timeout>] [--json]
+    # Menunggu sampai sesi keluar dari state (--while) atau kondisi terpenuhi (--until).
+    # --since <mark>: state dari sebelum input itu tidak dihitung; giliran yang sudah
+    # selesai sebelum wait dipanggil tetap terlihat. --while mencetak state yang tercapai.
+
+termctl <target> send <text> [--key <key>...] [--paste] [--mark | --json]
     # Mengirim input teks/tombol secara atomik (first-come; gunakan lease untuk eksklusivitas).
-    # Filter/opsi: --key <key> (dapat diulang), --paste (bracketed paste).
+    # Filter/opsi: --key <key> (dapat diulang), --paste (bracketed paste),
+    #              --mark (cetak mark input ini untuk wait/read --since).
 
 termctl <target> mouse click|scroll <col> <row> [--button left|middle|right] [--up|--down]
     # Mengirim event mouse ter-encode ke sesi.
@@ -211,6 +219,6 @@ Setiap subcommand hanya membaca bagian yang relevan di sandbox Lua yang sama. **
 - `0` — sukses
 - `1` — error umum / operasi gagal
 - `2` — argumen salah, nama sesi *reserved*, atau `core.sock` / peer socket tidak tersedia
-- `3` — timeout (`--until`, `-t`)
+- `3` — timeout (`-t`)
 - `4` — sesi berakhir sebelum operasi selesai
 - `5` — ditolak (`Forbidden`, `Busy` / sedang di-`lease`, OS auth gagal, atau mode input tidak didukung)

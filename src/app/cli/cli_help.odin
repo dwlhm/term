@@ -106,16 +106,30 @@ SESSION_ACTIONS := [?]Verb_Help{
 	},
 	{
 		"read",
-		"[--last] [-n <lines>] [--block last|<n>|id:<k>] [--clean] [--elements] [--tail] " +
-			"[--until <cond>]… [-t|--timeout <d>] [--output text|json]",
-		"Read screen text, command output, or stream until condition",
-		"Non-destructive. --until <cond>: prompt | running | blocked | idle | finish | exit | idle:<dur> | text:<regex>.",
+		"[--last] [-n <lines>] [--block last|<n>|id:<k>] [--since <mark>] [--clean] [--elements] [--tail] " +
+			"[-t|--timeout <d>] [--output text|json]",
+		"Read screen text or command output, or follow the screen",
+		"Non-destructive. --tail follows until the session ends or -t runs out. To wait: termctl <t> wait.\n" +
+			"--block last --since <mark>: the command that ended after that send.",
+	},
+	{
+		"wait",
+		"[--while <state>] [--until <cond>]… [--since <mark>] [-t|--timeout <d>] [--json]",
+		"Wait until the session leaves a state or a condition holds",
+		"  --while <state>  running | blocked | idle | prompt: ends when it is in another state, and prints that one\n" +
+			"  --until <cond>   prompt | running | blocked | idle | finish | exit | idle:<dur> | text:<regex>\n" +
+			"  --since <mark>   from 'send … --mark': ignore a state the session was already in before that input\n" +
+			"The first condition met ends the wait. --until finish exits with the command's exit code.\n" +
+			"  m=$(termctl 3 send 'make test' --key Enter --mark)\n" +
+			"  termctl 3 wait --while running --since \"$m\" -t 10m\n" +
+			"Exits 0 met · 1 the mark is newer than the session · 3 timeout (wait again) · 4 the session ended.",
 	},
 	{
 		"send",
-		"<text> [--key <key>…] [--paste <text>] [--raw <bytes>] [--json]",
+		"<text> [--key <key>…] [--paste <text>] [--raw <bytes>] [--mark | --json]",
 		"Send text, keys, or paste atomically into session",
-		"First-come atomic input; use lease for exclusive control.",
+		"First-come atomic input; use lease for exclusive control.\n" +
+			"--mark prints a mark of this input for 'wait --since' and 'read --block last --since'.",
 	},
 	{
 		"mouse",

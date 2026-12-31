@@ -22,6 +22,14 @@ here yet.
   `term --peer <name> <s> attach` shows one in a tab, and `termctl --peer
   <name> …` drives them ([remote peers](docs/guides/remote-peers.md)).
   `term client …` is refused with that hint.
+- **`termctl read --until` is now `termctl <t> wait --until`**, and
+  `wait --while running` waits for whatever state comes next. `send … --mark`
+  prints a mark; `wait --since <mark>` then waits for the command or turn that
+  input started. Before, a wait right after `send` could end on the old state,
+  and one that began after a quick command had ended never returned.
+  `wait` prints the state it reached, not the screen (`read` does that);
+  `read --block last --until finish` is now `read --block last --since <mark>`.
+  The session link is 0.23.0: restart the core after an update.
 - **`termctl send "text"` refuses control characters** other than newline,
   return and tab. Send keys with `--key`, or bytes as given with `--raw`.
 - **Session names** cannot be `term`'s first words (`app`, `view`, `group`,
@@ -105,11 +113,11 @@ libraries). Server setup: https://dwlhm.github.io/term/docs/guides/server/
 
 - Every shell runs in a session owned by a core and a holder process, so sessions
   outlive windows, SSH logouts (with `loginctl enable-linger`) and a planned core restart.
-- `termctl` drives sessions without a GUI: `new`, `ls`, `read --until …`, `send`,
+- `termctl` drives sessions without a GUI: `new`, `ls`, `read`, `wait`, `send`,
   `snapshot`, `mouse`, `lease`, `cancel`, `signal`, `resize`, `kill`, `attach`
   (`new -a` / `-it` for an interactive TTY), and a session can be addressed by name.
 - One session state built from OSC 133, OSC 7501 and the foreground process group;
-  `read --until` waits for `prompt`, `running`, `blocked`, `idle`, `finish`, `exit` or a regex.
+  `wait --until` waits for `prompt`, `running`, `blocked`, `idle`, `finish`, `exit` or a regex.
 - Finished command blocks are kept in a history tier and read back with `read --block`.
 - `--peer` and `--session-dir` work before any command.
 
@@ -151,7 +159,6 @@ libraries). Server setup: https://dwlhm.github.io/term/docs/guides/server/
 ## Breaking changes
 
 - The session verbs moved from `term …` to `termctl` and `termd`.
-- `read` stops on `--until` conditions.
 - The request broker and the tell/queue task broker are removed; apps talk by reading
   sessions and waiting.
 - Wire: CREATE's notify is removed (wire 0.19.0); the read-stitch is removed.

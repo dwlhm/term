@@ -72,7 +72,7 @@ If you run CI jobs or multiple independent workspaces on one server, isolate eac
 ```bash
 export TERM_SESSION_DIR="/tmp/term-ci-$$"
 termctl new --name build -- make test
-termctl build read --until exit -t 10m
+termctl build wait --until exit -t 10m
 termctl daemon stop --all
 ```
 

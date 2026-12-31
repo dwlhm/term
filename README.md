@@ -20,7 +20,7 @@ The same headless engine (`termctl` + `termd` + `term-bridge`) runs with zero GU
 - **Modern terminal protocols, intact** — Kitty Graphics & Keyboard, Sixel, OSC 8 hyperlinks, OSC 52 clipboard, OSC 133 shell integration, OSC 7501 program status, Synchronized Output (`?2026`), and full Unicode/CJK/emoji shaping—with no multiplexer layer eating sequences in the middle.
 - **Native persistent sessions — no `tmux` layer** — `termd` (`term-holder` + `term-core`) owns PTYs, VT state, and O(1) ring-buffer scrollback independently of any window. Close `Term.app` or detach over SSH (`Enter` then `~.`) and pick up where you left off.
 - **Remote peers & Linux servers (self-hosted, MIT)** — Run the headless engine on Linux (`x86_64`, `aarch64`) and bridge machines symmetrically over SSH/PTY via X25519 keys and Noise `XX_25519_ChaChaPoly_SHA256` (`OSC 8402`) with default-deny Lua grants (`term.define`)—no accounts, telemetry, or open ports.
-- **Structured automation & reactive status** — Read command blocks non-destructively (`--last`, `--block`), wait on real state transitions (`--until finish | prompt | idle | blocked | exit | text:<regex>`), hold exclusive input leases, and script workflows in sandboxed Lua (`termctl program`)—for builds, servers, or coding agents.
+- **Structured automation & reactive status** — Read command blocks non-destructively (`--last`, `--block`), wait on real state transitions (`wait --while running`, `wait --until finish | prompt | idle | blocked | exit | text:<regex>`), hold exclusive input leases, and script workflows in sandboxed Lua (`termctl program`)—for builds, servers, or coding agents.
 - **Zero-alloc hot path & chrome on demand** — Pre-allocated rings, hierarchical damage tracking, 0 Hz idle wakeups, and a retained wgpu/Metal GPU composer in `Term.app` where tabs, popups, search, and settings appear only when asked.
 
 ---
@@ -58,8 +58,8 @@ termctl new --name dev -- bash
 termctl dev attach
 
 # Drive and inspect a session non-destructively
-termctl dev send "uname -a" --key Enter
-termctl dev read --until finish
+m=$(termctl dev send "uname -a" --key Enter --mark)
+termctl dev wait --until finish --since "$m"
 termctl dev read --last
 
 # List live sessions and daemon status

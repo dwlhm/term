@@ -103,7 +103,7 @@ Once bridged, target the remote node using `--peer <name>` (or `TERM_PEER=<name>
 termctl --peer prod ls
 termctl --peer prod shell read --last
 termctl --peer prod new --name deploy -- ./deploy.sh
-termctl --peer prod deploy read --until finish -t 5m
+termctl --peer prod deploy wait --until exit -t 5m
 ```
 
 To show a server session in a tab of Term.app, the same way, use `term --peer` ([`term` reference](../reference/term.md)):

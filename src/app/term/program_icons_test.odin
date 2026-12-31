@@ -188,9 +188,10 @@ test_builtin_icon_match_and_rasterize :: proc(t: ^testing.T) {
 	// Case-insensitive and wrapped process names.
 	testing.expect_value(t, builtin_icon_kind("", "NVIM"), Builtin_Icon_Kind.Neovim)
 	testing.expect_value(t, builtin_icon_kind("", "vim"), Builtin_Icon_Kind.Vim)
-	testing.expect_value(t, builtin_icon_kind("", ".claude-wrapped"), Builtin_Icon_Kind.AI)
-	testing.expect_value(t, builtin_icon_kind("claude-code", "zsh"), Builtin_Icon_Kind.AI)
+	testing.expect_value(t, builtin_icon_kind("", ".claude-wrapped"), Builtin_Icon_Kind.Claude)
+	testing.expect_value(t, builtin_icon_kind("claude-code", "zsh"), Builtin_Icon_Kind.Claude)
 	testing.expect_value(t, builtin_icon_kind("unknown-app", "python3"), Builtin_Icon_Kind.Python)
+	testing.expect_value(t, builtin_icon_kind("", "python3.12"), Builtin_Icon_Kind.Python)
 	testing.expect_value(t, builtin_icon_kind("", "git"), Builtin_Icon_Kind.Git)
 	testing.expect_value(t, builtin_icon_kind("", "node"), Builtin_Icon_Kind.Node)
 	testing.expect_value(t, builtin_icon_kind("", "go"), Builtin_Icon_Kind.Go)
@@ -198,10 +199,15 @@ test_builtin_icon_match_and_rasterize :: proc(t: ^testing.T) {
 	testing.expect_value(t, builtin_icon_kind("", "make"), Builtin_Icon_Kind.Make)
 	testing.expect_value(t, builtin_icon_kind("", "docker"), Builtin_Icon_Kind.Docker)
 	testing.expect_value(t, builtin_icon_kind("", "ssh"), Builtin_Icon_Kind.SSH)
-	testing.expect_value(t, builtin_icon_kind("", "tmux"), Builtin_Icon_Kind.Monitor)
+	testing.expect_value(t, builtin_icon_kind("", "tmux"), Builtin_Icon_Kind.Tmux)
 	// Shells stay tier 4 (no built-in icon) unless overridden by user pick or OSC 8403.
 	testing.expect_value(t, builtin_icon_kind("", "zsh"), Builtin_Icon_Kind.None)
 	testing.expect_value(t, builtin_icon_kind("", "bash"), Builtin_Icon_Kind.None)
+	// Unrelated programs must never borrow another brand's logo (e.g. agy != claude).
+	for unrelated in ([?]string{"agy", "antigravity", "codex", "opencode", "aider", "bun", "deno", "helix", "hx", "emacs", "nano", "htop", "btop", "zellij", "kubectl", "podman"}) {
+		testing.expect_value(t, builtin_icon_kind("", unrelated), Builtin_Icon_Kind.None)
+		testing.expect_value(t, builtin_icon_kind(unrelated, "zsh"), Builtin_Icon_Kind.None)
+	}
 
 	// Embedded PNG decode validation & premultiplied invariant for every built-in kind.
 	dst: [ICON_BYTES]u8

@@ -17,9 +17,9 @@ test_block_parse_valid_forms :: proc(t: ^testing.T) {
 		testing.expect(t, ok, "valid --block form parses")
 		testing.expect_value(t, opts.block, c.want)
 	}
-	opts, ok := app_cli_parse_read("1", {"--block", "last", "--until", "finish", "-t", "5"})
-	testing.expect(t, ok, "--block last with --until finish parses")
-	testing.expect_value(t, opts.until_count, 1)
+	opts, ok := app_cli_parse_read("1", {"--block", "last", "--since", "3.50.8", "-t", "5"})
+	testing.expect(t, ok, "--block last with --since parses")
+	testing.expect_value(t, opts.since.? or_else {}, Send_Mark{finish_seq = 3, gen = 50, block_id = 8})
 }
 
 @(test)
@@ -39,6 +39,12 @@ test_block_parse_forbidden :: proc(t: ^testing.T) {
 		{"--block", "last", "--until", "finish", "--until", "exit"},
 		{"--block", "2", "--until", "finish"},
 		{"--block", "id:4", "--until", "finish"},
+		{"--since", "3.50.8"},
+		{"--last", "--since", "3.50.8"},
+		{"--block", "2", "--since", "3.50.8"},
+		{"--block", "id:4", "--since", "3.50.8"},
+		{"--block", "last", "--since"},
+		{"--block", "last", "--since", "8"},
 	}
 	for a in bad {
 		opts, ok := app_cli_parse_read("1", a)

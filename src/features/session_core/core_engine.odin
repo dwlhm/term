@@ -137,9 +137,8 @@ _answer :: proc(c: ^Core, a: hl.Answer) {
 	case hl.Elements_Result:
 		codec.ww_u32(&w, u32(len(r.elements)))
 		for e in r.elements do proto.enc_element_report(&w, e)
-	case hl.Act_Result:
-		codec.ww_u32(&w, r.id)
-		codec.ww_u64(&w, r.input_gen)
+	case proto.Act_Result:
+		proto.enc_act_result(&w, r)
 	case proto.Settle_Result:
 		if s == nil || !core_wait_allowed(c, &req, .Observe, s) do return
 		proto.enc_settle_result(&w, r)

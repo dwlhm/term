@@ -51,7 +51,7 @@ is_help :: proc(s: string) -> bool {
 @(private = "file")
 _is_session_action :: proc(s: string) -> bool {
 	switch s {
-	case "attach", "read", "send", "mouse", "snapshot",
+	case "attach", "read", "wait", "send", "mouse", "snapshot",
 	     "lease", "cancel", "signal", "resize", "kill":
 		return true
 	}
@@ -139,6 +139,7 @@ _dispatch_session_action :: proc(ref, action: string, rest: []string) -> int {
 	switch action {
 	case "attach":   return app_cli_attach(ref, rest, posix.STDIN_FILENO, posix.STDOUT_FILENO)
 	case "read":     return app_cli_session_read(ref, rest)
+	case "wait":     return app_cli_session_wait(ref, rest)
 	case "send":     return app_cli_session_send(ref, rest)
 	case "mouse":    return app_cli_session_mouse(ref, rest)
 	case "snapshot": return app_cli_session_snapshot(ref, rest)

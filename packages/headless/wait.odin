@@ -14,6 +14,7 @@ package headless
 //	feed output / exit / removal    then waits_output, waits_exited, waits_session_gone
 
 import proto "../session_wire"
+import vt_ext "../vt/extension"
 
 WAITS_SETTLE_MAX :: 32
 WAITS_WATCH_MAX  :: 32
@@ -79,11 +80,21 @@ session_printed :: proc(s: ^Session, now: i64) -> Shell_Edges {
 	s.gen += 1
 	edges := _shell_edges(s)
 	if edges.prompted || s.term.parser.prompt_state == .Prompt do s.prompt_gen = s.gen
-	if s.program_status.state != s.last_status {
-		s.last_status = s.program_status.state
+	session_status_seen(s, s.program_status.state) // also a status the engine dropped, with no report
+	if s.status_moved {
+		s.status_moved = false
 		s.status_gen = s.gen
 	}
 	return edges
+}
+
+// session_status_seen notes the OSC 7501 state now; a new one is stamped by
+// the next session_printed.
+@(private)
+session_status_seen :: proc(s: ^Session, state: vt_ext.Program_State) {
+	if state == s.last_status do return
+	s.last_status = state
+	s.status_moved = true
 }
 
 // _shell_edges reads the edges the last output produced. A fast command's

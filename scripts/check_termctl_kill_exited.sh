@@ -36,8 +36,8 @@ long=$("$ctl" new -- /bin/sleep 30) || { echo "KE: cannot start a session"; exit
 ids="$long"
 e1=$("$ctl" new -- /bin/sh -c 'exit 0') && ids="$ids $e1"
 e2=$("$ctl" new --name gone -- /bin/sh -c 'exit 3') && ids="$ids $e2"
-"$ctl" "$e1" read --until exit -t 10 >/dev/null 2>&1
-"$ctl" "$e2" read --until exit -t 10 >/dev/null 2>&1
+"$ctl" "$e1" wait --until exit -t 10 >/dev/null 2>&1
+"$ctl" "$e2" wait --until exit -t 10 >/dev/null 2>&1
 
 out=$("$ctl" kill --exited); code=$?
 want=$(printf '%s\n%s' "$e1" "$e2")

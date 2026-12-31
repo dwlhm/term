@@ -31,9 +31,9 @@ expect 2 "bad arguments" "$ctl" "$long" read --no-such-flag
 expect 2 "bad arguments: send of nothing" "$ctl" "$long" send
 expect 2 "bad arguments: reserved session name" "$ctl" new --name peer -- /bin/true
 expect 1 "the operation failed: kill a session that is not there" "$ctl" 999999 kill
-expect 3 "timeout: --until prompt on a program that never prompts" "$ctl" "$long" read --until prompt -t 0.5
+expect 3 "timeout: --until prompt on a program that never prompts" "$ctl" "$long" wait --until prompt -t 0.5
 short=$("$ctl" new -- /bin/sh -c '/bin/sleep 0.5') && ids="$ids $short"
-expect 4 "the session ended first: --until text on a program that exits" "$ctl" "$short" read --until 'text:never-printed' -t 10
+expect 4 "the session ended first: --until text on a program that exits" "$ctl" "$short" wait --until 'text:never-printed' -t 10
 "$ctl" "$long" lease >/dev/null 2>&1 </dev/null &
 lease_pid=$!
 sleep 0.5

@@ -1,7 +1,9 @@
 package cli
 
 // `termctl read --block last|<n>|id:<k>`: a finished block from the history
-// tier (history.sock HISTORY_READ), also after `--until finish` (W3-4b3).
+// tier (history.sock HISTORY_READ). With --since <mark>, `last` is the block
+// that ended after that input: the tier gets a block shortly after the core
+// saw it end, so the read waits for it (W3-4b3).
 
 import "core:encoding/json"
 import "core:fmt"
@@ -77,11 +79,6 @@ _validate_block_opts :: proc(opts: ^Cli_Read_Options) -> bool {
 		opts.err_msg = "--block reads one finished block: not with --elements/--last/-n/--tail"
 		return false
 	}
-	if opts.until_count == 0 do return true
-	if opts.until_count != 1 || opts.untils[0].kind != .Finish || opts.block.sel != .Last {
-		opts.err_msg = "--block takes only --until finish with --block last"
-		return false
-	}
 	return true
 }
 
@@ -137,11 +134,11 @@ _block_fail :: proc(err: plat_ipc.Error) -> int {
 	return app_fail(err)
 }
 
-_cli_read_block :: proc(c: ^plat_ipc.Client, opts: Cli_Read_Options) -> int {
+_cli_read_block :: proc(opts: Cli_Read_Options) -> int {
 	h: client.History_Client
 	if err := client.history_client_open(&h); err.kind != .None do return _block_fail(err)
 	defer client.history_client_close(&h)
-	if opts.until_count > 0 do return _cli_read_block_after_finish(c, &h, opts)
+	if mark, has := opts.since.?; has do return _cli_read_block_since(&h, opts, mark)
 	return _print_block(&h, opts, _block_sel(opts.block.sel), opts.block.arg)
 }
 
@@ -167,27 +164,14 @@ _print_block :: proc(h: ^client.History_Client, opts: Cli_Read_Options, sel: pro
 }
 
 @(private = "file")
-_last_block_id :: proc(h: ^client.History_Client, session: u32) -> (id: u32, err: plat_ipc.Error) {
-	items: []proto.History_Meta
-	items, err = client.history_client_list(h, session)
-	if err.kind != .None do return 0, err
-	if len(items) > 0 do id = items[len(items) - 1].id
-	return id, {}
-}
-
-@(private = "file")
-_cli_read_block_after_finish :: proc(c: ^plat_ipc.Client, h: ^client.History_Client, opts: Cli_Read_Options) -> int {
-	before, err := _last_block_id(h, opts.id)
-	if err.kind != .None do return _block_fail(err)
+_cli_read_block_since :: proc(h: ^client.History_Client, opts: Cli_Read_Options, mark: Send_Mark) -> int {
 	start := time.now()
-	code := _cli_read_tail(c, opts)
-	if code != EXIT_OK do return code
 	limit := READ_BLOCK_GRACE
 	if opts.timeout_sec > 0 do limit = time.Duration(opts.timeout_sec * f64(time.Second))
 	for {
 		items, lerr := client.history_client_list(h, opts.id)
 		if lerr.kind != .None do return _block_fail(lerr)
-		if id, found := _newer_block_id(items, before); found {
+		if id, found := _newer_block_id(items, mark.block_id); found {
 			return _print_block(h, opts, .Id, id)
 		}
 		if time.since(start) >= limit do break

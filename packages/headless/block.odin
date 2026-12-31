@@ -87,6 +87,11 @@ block_active :: proc(s: ^Session) -> bool {
 	return s.block.active
 }
 
+// block_last_ended: the id of the last block that ended on s (0 = none).
+block_last_ended :: proc(s: ^Session) -> u32 {
+	return s.block.next_id - 1 if s.block.active else s.block.next_id
+}
+
 @(private)
 _block_on_osc133_b :: proc(s: ^Session) {
 	if s.sm.pgrp == .Child do return

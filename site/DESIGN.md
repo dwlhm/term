@@ -72,7 +72,7 @@ Section anchors used by nav: `#features`, `#play`, `#get-started`. Each section 
 - Nav: `assets/logo.svg` (24px) + wordmark "Term"; links right (`Features`, `Play`, `Get started`, `Docs`, `GitHub`); collapses to a simple wrapped row on mobile (no JS hamburger).
 - H1: "Modern terminal features, inside sessions that never die." Sub: one sentence from README overview (open-source terminal emulator with native persistent sessions and remote SSH bridging, no tmux layer).
 - CTAs: primary "Download" → `https://github.com/dwlhm/term/releases`; secondary "Play Dirty Cells" → `#play`.
-- Visual: a CSS-only mock terminal window (title bar with 3 dots, mono text) showing a short `termctl` session workflow (`termctl new`, `termctl dev attach`, `termctl dev read --until finish`). A caret blinks (disabled under reduced motion). No images of real apps.
+- Visual: a CSS-only mock terminal window (title bar with 3 dots, mono text) showing a short `termctl` session workflow (`termctl new`, `termctl dev attach`, `termctl dev wait --until finish`). A caret blinks (disabled under reduced motion). No images of real apps.
 - Badge row (pills, mono, small): "Odin + Rust", "wgpu / Metal", "macOS App · Linux Headless", "MIT".
 
 ### 4.2 Features
