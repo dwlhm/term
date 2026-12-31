@@ -100,9 +100,12 @@ error_text_peer :: proc(err: ipc.Error, peer: string) -> string {
 	case .No_Server:
 		if peer != "" do return fmt.tprintf("no link to peer %s", peer)
 		return "no session is running"
+	case .Permission_Denied:
+		base := err.reason if err.reason != "" else ipc.error_message(err)
+		return fmt.tprintf("%s (blocked by sandbox?)", base)
 	case .Timeout:       return "the session core did not answer"
 	case .Closed:        return "the session core went away"
-	case .Start_Failed:  return "cannot start the session core (see $TMPDIR/term-<uid>/core.log)"
+	case .Start_Failed:  return "cannot start the session core (see ~/.local/state/term/core.log)"
 	case .Handshake:     return "the session core did not complete the handshake (is it from another term build?)"
 	}
 	return err.reason if err.reason != "" else ipc.error_message(err)

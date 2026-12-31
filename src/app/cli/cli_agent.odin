@@ -204,7 +204,7 @@ _agent_verify_session :: proc(id: u32) -> int {
 			fmt.eprintln("no term session is running")
 			return EXIT_USAGE
 		}
-		return EXIT_ERROR
+		return app_fail(err)
 	}
 	defer plat_ipc.client_close(&c)
 
@@ -337,7 +337,7 @@ app_fail_code :: proc(err: plat_ipc.Error) -> int {
 	case .Interrupted: return EXIT_INTERRUPTED
 	case .No_Server:
 		return EXIT_USAGE
-	case .Busy:
+	case .Busy, .Permission_Denied:
 		return EXIT_REJECTED
 	case .Failed:
 		#partial switch proto.Fail_Code(err.code) {

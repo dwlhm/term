@@ -6,6 +6,7 @@ import "core:path/filepath"
 import "core:strings"
 import "core:sys/posix"
 import "core:testing"
+import rt "../../features/session_runtime"
 
 @(test)
 test_termctl_check_valid_contract :: proc(t: ^testing.T) {
@@ -101,21 +102,25 @@ test_termctl_grant_log_cli_parse_and_client_filter :: proc(t: ^testing.T) {
 
 	// 3. No audit file -> exit 0
 	saved_tmp := os.get_env("TMPDIR", context.temp_allocator)
+	saved_xdg := os.get_env(rt.XDG_STATE_ENV, context.temp_allocator)
 	fake_tmp := fmt.tprintf("/tmp/test-log-cli-%d", os.get_pid())
 	_ = os.make_directory(fake_tmp)
 	defer os.remove_all(fake_tmp)
 
 	os.set_env("TMPDIR", fake_tmp)
+	os.set_env(rt.XDG_STATE_ENV, fake_tmp)
 	defer {
 		if len(saved_tmp) > 0 do os.set_env("TMPDIR", saved_tmp)
 		else do os.unset_env("TMPDIR")
+		if len(saved_xdg) > 0 do os.set_env(rt.XDG_STATE_ENV, saved_xdg)
+		else do os.unset_env(rt.XDG_STATE_ENV)
 	}
 
 	testing.expect_value(t, app_cli_termctl([]string{"grant", "log"}), 0)
 	testing.expect_value(t, app_cli_termctl([]string{"grant", "log", "--json"}), 0)
 
-	// 4. Fixture in shared dir
-	uid_dir := fmt.tprintf("%s/term-%d", fake_tmp, os.get_uid())
+	// 4. Fixture in shared state dir
+	uid_dir := fmt.tprintf("%s/%s", fake_tmp, rt.APP_NAME)
 	_ = os.make_directory(uid_dir)
 	fixture_path := fmt.tprintf("%s/audit.jsonl", uid_dir)
 	fixture_content := `{"ts":1732867200000,"event":"deny","client":65536,"principal":"worker","kind":39,"class":"act","session":1,"reason":"this client may not act session 1"}

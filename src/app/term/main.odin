@@ -335,7 +335,7 @@ app_init :: proc(app: ^Term_App, opts: Cli_Options = {}) -> bool {
 
 	tabs_feat.tabs_manager_init(&app.tabs_mgr)
 	if !client_feat.client_set_connect(&app.clients, app_wakeup_callback, app) {
-		fmt.eprintln("term: cannot reach or start the session core (see $TMPDIR/term-<uid>/core.log)")
+		fmt.eprintln("term: cannot reach or start the session core (see ~/.local/state/term/core.log)")
 		return false
 	}
 	mux_feat.multiplexer_init(&app.mux, client_feat.client_set_provider(&app.clients))

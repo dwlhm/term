@@ -60,6 +60,7 @@ app_cli_status :: proc(args: []string) -> int {
 	dir_buf, sock_buf: [256]u8
 	ep, eerr := rt.session_endpoint(dir_buf[:])
 	if eerr.kind != .None {
+		if eerr.kind == .Permission_Denied do return app_fail(eerr)
 		fmt.eprintfln("termctl status: cannot use this session dir: %s", plat_ipc.error_message(eerr) if eerr.reason == "" else eerr.reason)
 		return EXIT_ERROR
 	}
@@ -191,6 +192,7 @@ _stop_session_dir :: proc() -> int {
 	dir_buf: [256]u8
 	_, derr := rt.session_dir(dir_buf[:])
 	if derr.kind != .None {
+		if derr.kind == .Permission_Denied do return app_fail(derr)
 		fmt.eprintfln("termctl daemon stop: cannot use this session dir: %s", plat_ipc.error_message(derr) if derr.reason == "" else derr.reason)
 		return EXIT_ERROR
 	}

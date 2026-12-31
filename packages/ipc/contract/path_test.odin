@@ -84,3 +84,31 @@ test_P7_private_dir_is_made_0700_and_validated :: proc(t: ^testing.T) {
 	_, err = ipc.private_dir(buf[:], "ipcc")
 	expect_kind(t, err, .Unsafe_Path, "private_dir on a 0777 dir")
 }
+
+// Connecting to a socket when the OS denies access (EACCES/EPERM, as in a
+// sandbox) returns .Permission_Denied, never .No_Server, and never spawns.
+@(test)
+test_dial_permission_denied_is_not_no_server :: proc(t: ^testing.T) {
+	if posix.getuid() == 0 do return // root bypasses socket mode bits
+	base := test_dir()
+	defer test_dir_remove(base)
+	set: ipc.Poll_Set
+	if !expect_ok(t, ipc.poll_set_init(&set, 8), "poll_set_init") do return
+	defer ipc.poll_set_destroy(&set)
+
+	at := ipc.Endpoint{base, "s.sock"}
+	s: ipc.Server
+	if !expect_ok(t, ipc.server_open(&s, at, test_protocol(), &set), "server_open") do return
+	defer ipc.server_close(&s)
+
+	sock_path := fmt.tprintf("%s/s.sock", base)
+	posix.chmod(cstr(sock_path), {})
+	defer posix.chmod(cstr(sock_path), posix.S_IRWXU)
+
+	marker := fmt.tprintf("%s/spawned", base)
+	c: ipc.Client
+	opts := ipc.Client_Opts{role = TEST_ROLE_CLIENT, start = {"/usr/bin/touch", marker}}
+	expect_kind(t, ipc.client_open(&c, at, test_protocol(), opts), .Permission_Denied, "chmod 0000 socket must return Permission_Denied")
+	ipc.client_close(&c)
+	testing.expect(t, !os.exists(marker), "Permission_Denied must not auto-start a server")
+}

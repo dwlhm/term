@@ -33,7 +33,11 @@ _dir_check :: proc(dir: string) -> Error {
 	copy(cbuf[:], dir)
 	st: posix.stat_t
 	if posix.lstat(cstring(raw_data(cbuf[:])), &st) != .OK {
-		return {kind = .Unsafe_Path, reason = fmt.tprintf("%s: %v", dir, posix.errno())}
+		e := posix.errno()
+		if e == .EPERM || e == .EACCES {
+			return {kind = .Permission_Denied, reason = fmt.tprintf("permission denied accessing %s", dir)}
+		}
+		return {kind = .Unsafe_Path, reason = fmt.tprintf("%s: %v", dir, e)}
 	}
 	switch {
 	case posix.S_ISLNK(st.st_mode):
@@ -58,8 +62,24 @@ _private_dir :: proc(buf: []u8, app: string) -> (dir: string, err: Error) {
 	if len(dir) == len(buf) do return "", {kind = .Unsafe_Path, reason = "the private dir does not fit its buffer"}
 	cbuf: [1024]u8
 	copy(cbuf[:len(cbuf) - 1], dir)
-	if posix.mkdir(cstring(raw_data(cbuf[:])), posix.S_IRWXU) != .OK && posix.errno() != .EEXIST {
-		return "", {kind = .Unsafe_Path, reason = fmt.tprintf("%s: %v", dir, posix.errno())}
+	cpath := cstring(raw_data(cbuf[:]))
+	st: posix.stat_t
+	if posix.lstat(cpath, &st) != .OK {
+		le := posix.errno()
+		if le == .EPERM || le == .EACCES {
+			return "", {kind = .Permission_Denied, reason = fmt.tprintf("permission denied accessing %s", dir)}
+		}
+		if le == .ENOENT {
+			if posix.mkdir(cpath, posix.S_IRWXU) != .OK {
+				me := posix.errno()
+				if me == .EPERM || me == .EACCES {
+					return "", {kind = .Permission_Denied, reason = fmt.tprintf("permission denied creating %s", dir)}
+				}
+				if me != .EEXIST {
+					return "", {kind = .Unsafe_Path, reason = fmt.tprintf("%s: %v", dir, me)}
+				}
+			}
+		}
 	}
 	return dir, _dir_check(dir)
 }

@@ -79,15 +79,11 @@ chmod_path :: proc(t: ^testing.T, path: string, mode: posix.mode_t) {
 
 @test
 test_default_path_creates_private_dir :: proc(t: ^testing.T) {
-	tmp_snap := env_save("TMPDIR")
-	defer env_restore("TMPDIR", tmp_snap)
-	sock_snap := env_save(proto.CTL_SOCK_ENV)
-	defer env_restore(proto.CTL_SOCK_ENV, sock_snap)
+	saved := env_save_all()
+	defer env_restore_all(saved)
 
-	base := unique_dir(t)
+	base := scratch_env(t)
 	defer os.remove_all(base)
-	os.unset_env(proto.CTL_SOCK_ENV)
-	os.set_env("TMPDIR", base)
 
 	buf: [512]u8
 	path, err := proto.ctl_socket_path(buf[:])
@@ -95,8 +91,8 @@ test_default_path_creates_private_dir :: proc(t: ^testing.T) {
 	if err.kind != .None {
 		return
 	}
-	suffix := fmt.tprintf("/term-%d/ctl.sock", int(posix.getuid()))
-	testing.expect(t, strings.has_suffix(path, suffix), "path must end with the per-uid dir")
+	want := fmt.tprintf("%s/%s/ctl.sock", base, proto.APP_NAME)
+	testing.expect_value(t, path, want)
 
 	dir := path[:len(path) - len("/ctl.sock")]
 	st := lstat_path(t, dir)
@@ -106,18 +102,57 @@ test_default_path_creates_private_dir :: proc(t: ^testing.T) {
 }
 
 @test
-test_default_path_rejects_open_dir :: proc(t: ^testing.T) {
-	tmp_snap := env_save("TMPDIR")
-	defer env_restore("TMPDIR", tmp_snap)
-	sock_snap := env_save(proto.CTL_SOCK_ENV)
-	defer env_restore(proto.CTL_SOCK_ENV, sock_snap)
+test_default_path_uses_home_local_state_and_creates_parents :: proc(t: ^testing.T) {
+	saved := env_save_all()
+	defer env_restore_all(saved)
 
-	base := unique_dir(t)
+	base := scratch_env(t)
 	defer os.remove_all(base)
-	os.unset_env(proto.CTL_SOCK_ENV)
-	os.set_env("TMPDIR", base)
+	os.unset_env(proto.XDG_STATE_ENV)
+	os.set_env(proto.HOME_ENV, base)
 
-	dir := fmt.tprintf("%s/term-%d", base, int(posix.getuid()))
+	buf: [512]u8
+	dir, err := proto.session_dir(buf[:])
+	testing.expect_value(t, err.kind, ipc.Error_Kind.None)
+	testing.expect_value(t, dir, fmt.tprintf("%s/.local/state/%s", base, proto.APP_NAME))
+
+	st := lstat_path(t, dir)
+	testing.expect(t, posix.S_ISDIR(st.st_mode), "home state dir must be a directory")
+	testing.expect(t, card(st.st_mode & group_other()) == 0, "home state dir must be 0700")
+}
+
+@test
+test_default_path_falls_back_to_tmpdir_when_home_unset_or_too_long :: proc(t: ^testing.T) {
+	saved := env_save_all()
+	defer env_restore_all(saved)
+
+	base := scratch_env(t)
+	defer os.remove_all(base)
+	os.unset_env(proto.XDG_STATE_ENV)
+	os.unset_env(proto.HOME_ENV)
+
+	buf: [512]u8
+	dir, err := proto.session_dir(buf[:])
+	testing.expect_value(t, err.kind, ipc.Error_Kind.None)
+	testing.expect_value(t, dir, fmt.tprintf("%s/%s-%d", base, proto.APP_NAME, int(posix.getuid())))
+
+	// Overly long HOME falls back cleanly to TMPDIR instead of failing to start.
+	long_home := fmt.tprintf("/%s", strings.repeat("h", 85, context.temp_allocator))
+	os.set_env(proto.HOME_ENV, long_home)
+	dir, err = proto.session_dir(buf[:])
+	testing.expect_value(t, err.kind, ipc.Error_Kind.None)
+	testing.expect_value(t, dir, fmt.tprintf("%s/%s-%d", base, proto.APP_NAME, int(posix.getuid())))
+}
+
+@test
+test_default_path_rejects_open_dir :: proc(t: ^testing.T) {
+	saved := env_save_all()
+	defer env_restore_all(saved)
+
+	base := scratch_env(t)
+	defer os.remove_all(base)
+
+	dir := fmt.tprintf("%s/%s", base, proto.APP_NAME)
 	testing.expect(t, os.make_directory(dir, perms_0700()) == os.ERROR_NONE, "precreate dir")
 	chmod_path(t, dir, posix.mode_t{.IRUSR, .IWUSR, .IXUSR, .IRGRP, .IXGRP, .IROTH, .IXOTH})
 
@@ -129,24 +164,46 @@ test_default_path_rejects_open_dir :: proc(t: ^testing.T) {
 
 @test
 test_default_path_rejects_symlink :: proc(t: ^testing.T) {
-	tmp_snap := env_save("TMPDIR")
-	defer env_restore("TMPDIR", tmp_snap)
-	sock_snap := env_save(proto.CTL_SOCK_ENV)
-	defer env_restore(proto.CTL_SOCK_ENV, sock_snap)
+	saved := env_save_all()
+	defer env_restore_all(saved)
 
-	base := unique_dir(t)
+	base := scratch_env(t)
 	defer os.remove_all(base)
-	os.unset_env(proto.CTL_SOCK_ENV)
-	os.set_env("TMPDIR", base)
 
 	target := fmt.tprintf("%s/target-%d", base, int(posix.getuid()))
 	testing.expect(t, os.make_directory(target, perms_0700()) == os.ERROR_NONE, "target dir")
-	link := fmt.tprintf("%s/term-%d", base, int(posix.getuid()))
+	link := fmt.tprintf("%s/%s", base, proto.APP_NAME)
 	testing.expect(t, os.symlink(target, link) == os.ERROR_NONE, "symlink")
 
 	buf: [512]u8
 	_, err := proto.ctl_socket_path(buf[:])
 	testing.expect_value(t, err.kind, ipc.Error_Kind.Unsafe_Path)
+}
+
+@test
+test_existing_session_dir_succeeds_under_readonly_parent :: proc(t: ^testing.T) {
+	saved := env_save_all()
+	defer env_restore_all(saved)
+
+	base := scratch_env(t)
+	defer {
+		chmod_path(t, base, owner_rwx())
+		os.remove_all(base)
+	}
+	dir := fmt.tprintf("%s/%s", base, proto.APP_NAME)
+	testing.expect(t, os.make_directory(dir, perms_0700()) == os.ERROR_NONE, "precreate dir")
+	// Remove write permission on parent: mkdir would fail with EACCES, lstat-first succeeds.
+	chmod_path(t, base, posix.mode_t{.IRUSR, .IXUSR})
+
+	buf: [512]u8
+	got, err := proto.session_dir(buf[:])
+	testing.expect_value(t, err.kind, ipc.Error_Kind.None)
+	testing.expect_value(t, got, dir)
+
+	// Missing dir inside a non-writable parent reports Permission_Denied (not Unsafe_Path).
+	os.set_env(proto.SESSION_DIR_ENV, fmt.tprintf("%s/missing", base))
+	_, merr := proto.session_dir(buf[:])
+	testing.expect_value(t, merr.kind, ipc.Error_Kind.Permission_Denied)
 }
 
 @test
@@ -171,28 +228,37 @@ test_env_override_and_too_long :: proc(t: ^testing.T) {
 	os.unset_env(proto.CTL_SOCK_ENV)
 }
 
-// scratch_env points TMPDIR at a fresh dir and clears both overrides; the
-// returned base is removed by the caller.
+// scratch_env points TMPDIR and XDG_STATE_HOME at a fresh dir and clears both
+// session overrides; the returned base is removed by the caller.
 @(private = "file")
 scratch_env :: proc(t: ^testing.T) -> string {
 	base := unique_dir(t)
 	os.set_env("TMPDIR", base)
+	os.set_env(proto.XDG_STATE_ENV, base)
 	os.unset_env(proto.CTL_SOCK_ENV)
 	os.unset_env(proto.SESSION_DIR_ENV)
 	return base
 }
 
 @(private = "file")
-Env_All :: struct { tmp, sock, dir: Env_Snapshot }
+Env_All :: struct { tmp, xdg, home, sock, dir: Env_Snapshot }
 
 @(private = "file")
 env_save_all :: proc() -> Env_All {
-	return {env_save("TMPDIR"), env_save(proto.CTL_SOCK_ENV), env_save(proto.SESSION_DIR_ENV)}
+	return {
+		env_save("TMPDIR"),
+		env_save(proto.XDG_STATE_ENV),
+		env_save(proto.HOME_ENV),
+		env_save(proto.CTL_SOCK_ENV),
+		env_save(proto.SESSION_DIR_ENV),
+	}
 }
 
 @(private = "file")
 env_restore_all :: proc(s: Env_All) {
 	env_restore("TMPDIR", s.tmp)
+	env_restore(proto.XDG_STATE_ENV, s.xdg)
+	env_restore(proto.HOME_ENV, s.home)
 	env_restore(proto.CTL_SOCK_ENV, s.sock)
 	env_restore(proto.SESSION_DIR_ENV, s.dir)
 }
@@ -215,7 +281,7 @@ test_ctl_socket_follows_session_dir :: proc(t: ^testing.T) {
 
 	os.set_env(proto.SESSION_DIR_ENV, "")
 	path, err = proto.ctl_socket_path(buf[:])
-	testing.expect_value(t, path, fmt.tprintf("%s/term-%d/ctl.sock", base, int(posix.getuid())))
+	testing.expect_value(t, path, fmt.tprintf("%s/%s/ctl.sock", base, proto.APP_NAME))
 
 	os.set_env(proto.SESSION_DIR_ENV, sess)
 	os.set_env(proto.CTL_SOCK_ENV, "/x/y.sock")
@@ -262,7 +328,7 @@ test_session_dir_long_env_is_rejected :: proc(t: ^testing.T) {
 	testing.expect_value(t, err.kind, ipc.Error_Kind.Unsafe_Path)
 }
 
-// Tier logs stay in the shared dir whatever the overrides (EC-14).
+// Tier logs stay in the shared state dir whatever the overrides (EC-14).
 @test
 test_log_path_stays_shared :: proc(t: ^testing.T) {
 	saved := env_save_all()
@@ -270,7 +336,7 @@ test_log_path_stays_shared :: proc(t: ^testing.T) {
 	base := scratch_env(t)
 	defer os.remove_all(base)
 
-	want := fmt.tprintf("%s/term-%d/core.log", base, int(posix.getuid()))
+	want := fmt.tprintf("%s/%s/core.log", base, proto.APP_NAME)
 	buf: [512]u8
 	got, err := proto.log_path(buf[:], proto.CORE_LOG)
 	testing.expect_value(t, err.kind, ipc.Error_Kind.None)
@@ -282,7 +348,7 @@ test_log_path_stays_shared :: proc(t: ^testing.T) {
 	testing.expect_value(t, got, want)
 }
 
-// A log is a plain file: a TMPDIR too long for a unix socket still logs.
+// A log is a plain file: a state dir too long for a unix socket still logs.
 @test
 test_log_path_takes_a_tmpdir_longer_than_a_socket_path :: proc(t: ^testing.T) {
 	saved := env_save_all()
@@ -290,10 +356,10 @@ test_log_path_takes_a_tmpdir_longer_than_a_socket_path :: proc(t: ^testing.T) {
 	base := scratch_env(t)
 	defer os.remove_all(base)
 	tmp := fmt.tprintf("%s/%s", base, strings.repeat("t", 120, context.temp_allocator))
-	testing.expect(t, os.make_directory(tmp, {.Read_User, .Write_User, .Execute_User}) == nil, "long TMPDIR made")
-	os.set_env("TMPDIR", tmp)
+	testing.expect(t, os.make_directory(tmp, {.Read_User, .Write_User, .Execute_User}) == nil, "long state dir made")
+	os.set_env(proto.XDG_STATE_ENV, tmp)
 
-	want := fmt.tprintf("%s/term-%d/audit.jsonl", tmp, int(posix.getuid()))
+	want := fmt.tprintf("%s/%s/audit.jsonl", tmp, proto.APP_NAME)
 	testing.expect(t, len(want) >= len(posix.sockaddr_un{}.sun_path), "longer than a socket path")
 	buf: [512]u8
 	got, err := proto.log_path(buf[:], proto.AUDIT_LOG)
@@ -309,8 +375,9 @@ test_log_path_takes_a_tmpdir_longer_than_a_socket_path :: proc(t: ^testing.T) {
 
 // A session dir must fit the longest socket a tier binds in it, the holder's
 // "h.<8 hex>.sock", plus sun_path's NUL. A dir one byte longer is refused up
-// front, whether it comes from TERM_SESSION_DIR or from TMPDIR: it used to
-// pass, then the core could not bind its holder socket and failed to start.
+// front, whether it comes from TERM_SESSION_DIR, XDG_STATE_HOME, or TMPDIR:
+// it used to pass, then the core could not bind its holder socket and failed
+// to start.
 @test
 test_session_dir_fits_the_holder_socket :: proc(t: ^testing.T) {
 	saved := env_save_all()
@@ -336,7 +403,17 @@ test_session_dir_fits_the_holder_socket :: proc(t: ^testing.T) {
 	testing.expect_value(t, dir, "")
 
 	os.unset_env(proto.SESSION_DIR_ENV)
-	tail := fmt.tprintf("/term-%d", int(posix.getuid()))
+	xdg_tail := fmt.tprintf("/%s", proto.APP_NAME)
+	xdg := pad(base, max_dir + 1 - len(xdg_tail))
+	testing.expect(t, os.make_directory(xdg, {.Read_User, .Write_User, .Execute_User}) == nil, "XDG_STATE_HOME made")
+	os.set_env(proto.XDG_STATE_ENV, xdg)
+	dir, err = proto.session_dir(buf[:])
+	testing.expect_value(t, err.kind, ipc.Error_Kind.Unsafe_Path)
+	testing.expect_value(t, dir, "")
+
+	os.unset_env(proto.XDG_STATE_ENV)
+	os.unset_env(proto.HOME_ENV)
+	tail := fmt.tprintf("/%s-%d", proto.APP_NAME, int(posix.getuid()))
 	tmp := pad(base, max_dir + 1 - len(tail))
 	testing.expect(t, os.make_directory(tmp, {.Read_User, .Write_User, .Execute_User}) == nil, "TMPDIR made")
 	os.set_env("TMPDIR", tmp)

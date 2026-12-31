@@ -234,6 +234,9 @@ _act_cli_fail_exit :: proc(err: plat_ipc.Error, unsupported_msg: string) -> int 
 	case .No_Server:
 		fmt.eprintln("termctl: no session is running")
 		return EXIT_USAGE
+	case .Permission_Denied:
+		fmt.eprintfln("termctl: %s", rt.error_text(err))
+		return EXIT_REJECTED
 	case .Closed:
 		fmt.eprintln("termctl: the session core went away")
 		return EXIT_USAGE

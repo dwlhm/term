@@ -8,7 +8,7 @@ an endpoint, a forked tool that asks a session for something, a daemon.
 
 | | |
 |---|---|
-| Socket | `$TERM_SESSION_DIR/core.sock`, default `$TMPDIR/term-<uid>/core.sock` (`/tmp` when `TMPDIR` is unset) |
+| Socket | `$TERM_SESSION_DIR/core.sock`, default `$XDG_STATE_HOME/term/core.sock` (`~/.local/state/term/core.sock`, fallback `$TMPDIR/term-<uid>/core.sock`) |
 | Lock file | `$TERM_SESSION_DIR/core.sock.lock` (mode 0600, `flock` held by the active core so concurrent auto-spawns yield at most one core) |
 | Who may connect | the same uid only (the core checks the peer) |
 | Your own session | `$TERM_SESSION_ID` (set in every program a session runs) |
@@ -488,7 +488,7 @@ The history tier serves finished command blocks and their metadata over a separa
 
 | | |
 |---|---|
-| Socket | `$TERM_SESSION_DIR/history.sock`, default `$TMPDIR/term-<uid>/history.sock` |
+| Socket | `$TERM_SESSION_DIR/history.sock`, default `$XDG_STATE_HOME/term/history.sock` (`~/.local/state/term/history.sock`) |
 | Who may connect | the same uid only (peer uid checked by server) |
 | Protocol name | `"term history"` |
 | Wire version | **0.1.0** (`0x000100`) |

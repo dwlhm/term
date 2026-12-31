@@ -25,9 +25,10 @@ Error :: struct {
 
 Error_Kind :: enum u8 {
 	None,
-	Unsafe_Path,     // the endpoint dir is not private to us
-	Unsafe_Peer,     // the other side runs as another uid
-	Bad_Protocol,    // catalog with duplicate or reserved kinds, or answer 0
+	Unsafe_Path,       // the endpoint dir is not private to us
+	Unsafe_Peer,       // the other side runs as another uid
+	Permission_Denied, // OS/sandbox denied access to the socket or its dir
+	Bad_Protocol,      // catalog with duplicate or reserved kinds, or answer 0
 	Bad_Opts,        // a limit out of its range
 	No_Server,       // nothing listens and the client was not asked to start one
 	Start_Failed,    // a started server did not accept in time
@@ -55,8 +56,9 @@ FAIL_TIMEOUT     :: u8(7)
 error_message :: proc(e: Error) -> string {
 	switch e.kind {
 	case .None:            return "no error"
-	case .Unsafe_Path:     return "the socket directory is not private"
-	case .Unsafe_Peer:     return "the other side runs as another user"
+	case .Unsafe_Path:       return "the socket directory is not private"
+	case .Unsafe_Peer:       return "the other side runs as another user"
+	case .Permission_Denied: return "permission denied"
 	case .Bad_Protocol:    return "the protocol description is invalid"
 	case .Bad_Opts:        return "an option is out of range"
 	case .No_Server:       return "nothing is listening"

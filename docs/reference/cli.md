@@ -15,7 +15,7 @@ Must appear **before** the command or session target:
 | Option | Env Variable | Description |
 |---|---|---|
 | `--peer <name>` | `TERM_PEER` | Route to `$TERM_SESSION_DIR/peers/<name>.sock` instead of local `core.sock`. Never auto-spawns a core. |
-| `--session-dir <dir>` | `TERM_SESSION_DIR` | Override socket directory (default: `$TMPDIR/term-<uid>`, `/tmp` when `TMPDIR` is unset). At most 87 bytes on macOS: the dir, `/` and the 15-byte holder socket name must fit `sun_path`. |
+| `--session-dir <dir>` | `TERM_SESSION_DIR` | Override socket directory (default: `$XDG_STATE_HOME/term` or `~/.local/state/term`, fallback `$TMPDIR/term-<uid>`). At most 87 bytes on macOS: the dir, `/` and the 15-byte holder socket name must fit `sun_path`. |
 
 ---
 

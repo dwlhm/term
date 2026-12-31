@@ -24,4 +24,5 @@ test_app_fail_maps_each_refusal_to_its_exit_code :: proc(t: ^testing.T) {
 	testing.expect_value(t, app_fail(_failed(.Not_Found)), EXIT_ERROR)
 	testing.expect_value(t, app_fail(_failed(.Spawn_Failed)), EXIT_ERROR)
 	testing.expect_value(t, app_fail({kind = .No_Server, reason = "none"}), EXIT_USAGE)
+	testing.expect_value(t, app_fail({kind = .Permission_Denied, reason = "denied"}), EXIT_REJECTED)
 }

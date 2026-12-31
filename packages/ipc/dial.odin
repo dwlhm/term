@@ -18,7 +18,12 @@ _dial :: proc(path: string) -> (fd: posix.FD, err: Error) {
 		return -1, {kind = .Unsafe_Path, reason = fmt.tprintf("%s is too long for a unix socket", path)}
 	}
 	fd = posix.socket(.UNIX, .STREAM)
-	if fd == -1 do return -1, {kind = .No_Server, reason = fmt.tprintf("cannot create socket for %s", path)}
+	if fd == -1 {
+		if e := posix.errno(); e == .EPERM || e == .EACCES {
+			return -1, {kind = .Permission_Denied, reason = fmt.tprintf("permission denied connecting to %s", path)}
+		}
+		return -1, {kind = .No_Server, reason = fmt.tprintf("cannot create socket for %s", path)}
+	}
 	if !_set_nonblocking_cloexec(fd) {
 		posix.close(fd)
 		return -1, {kind = .No_Server, reason = fmt.tprintf("cannot configure socket for %s", path)}
@@ -40,6 +45,7 @@ _dial :: proc(path: string) -> (fd: posix.FD, err: Error) {
 _dial_connect :: proc(fd: posix.FD, addr: ^posix.sockaddr_un, deadline_ns: i64, path: string) -> Error {
 	if posix.connect(fd, (^posix.sockaddr)(addr), size_of(addr^)) == .OK do return {}
 	e := posix.errno()
+	if e == .EPERM || e == .EACCES do return {kind = .Permission_Denied, reason = fmt.tprintf("permission denied connecting to %s", path)}
 	if e == .ENOENT || e == .ECONNREFUSED do return {kind = .No_Server, reason = fmt.tprintf("nothing listens at %s", path)}
 	if e != .EINPROGRESS && e != .EAGAIN do return {kind = .No_Server, reason = fmt.tprintf("cannot connect to %s", path)}
 	for {
@@ -55,6 +61,7 @@ _dial_connect :: proc(fd: posix.FD, addr: ^posix.sockaddr_un, deadline_ns: i64, 
 	so_len := posix.socklen_t(size_of(so_error))
 	if posix.getsockopt(fd, posix.SOL_SOCKET, .ERROR, &so_error, &so_len) != .OK || so_error != 0 {
 		err := posix.Errno(so_error)
+		if err == .EPERM || err == .EACCES do return {kind = .Permission_Denied, reason = fmt.tprintf("permission denied connecting to %s", path)}
 		if err == .ENOENT || err == .ECONNREFUSED do return {kind = .No_Server, reason = fmt.tprintf("nothing listens at %s", path)}
 		return {kind = .No_Server, reason = fmt.tprintf("cannot connect to %s", path)}
 	}
