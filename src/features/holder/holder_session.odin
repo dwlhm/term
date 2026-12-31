@@ -32,7 +32,7 @@ _session_spawn :: proc(h: ^Holder, id: u32, m: ^proto.Spawn_Msg) -> (s: ^Session
 		xpixel = int(m.xpixel),
 		ypixel = int(m.ypixel),
 	}
-	env := make([dynamic]string, 0, m.envc + 1, context.temp_allocator)
+	env := make([dynamic]string, 0, m.envc + 2, context.temp_allocator)
 	clean := false
 	for e in m.env[:m.envc] {
 		if e == rt.SESSION_ENV_CLEAN {
@@ -42,6 +42,7 @@ _session_spawn :: proc(h: ^Holder, id: u32, m: ^proto.Spawn_Msg) -> (s: ^Session
 		}
 	}
 	append(&env, fmt.tprintf("%s=%d", rt.SESSION_ID_ENV, id))
+	append(&env, fmt.tprintf("%s=term; session=%d; guide: termctl docs agent", rt.AGENT_ENV, id))
 	kind := shell_maybe_inject(&cfg, &env, clean)
 	cfg.env = shell_finish_env(kind, _child_env(env[:], clean))
 	master, pid, err := pty.pty_spawn_raw(cfg)

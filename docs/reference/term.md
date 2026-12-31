@@ -3,7 +3,10 @@
 `term` is the helper of Term.app, the GUI. It changes the window over
 `$TERM_SESSION_DIR/ctl.sock`: it starts Term.app when none runs, and a command
 that changes the window brings it to the front (reading it, `view ls`,
-`group ls` and `popup ls`, does not). Sessions themselves belong to [`termctl`](cli.md):
+`group ls`, `popup ls`, and `--no-focus` on `tab new` or `split` do not).
+Commands that launch a new program (`tab new`, `split`, `popup new`) check
+that Term.app is reachable before spawning anything, and exit 2 pointing to
+`termctl new` when the GUI is unavailable. Sessions themselves belong to [`termctl`](cli.md):
 what you can do to a session in the window, you can do with `termctl`. The
 contract is in [`docs/internal/CLI_SURFACE.md`](../internal/CLI_SURFACE.md).
 
@@ -82,13 +85,13 @@ is already shown focuses it.
 | `term <session> detach` | close its pane; the program keeps running in the background (`termctl ls`) |
 | `term <session> close` | close its pane as the window does (a dialog when it asks) |
 | `term <session> swap <session>` | swap the two panes |
-| `term <session> split [--dir h\|v] [--ratio r] [--session <s> \| -- cmd…]` | split its pane and show another session there, or a new one; prints its id |
+| `term <session> split [--dir h\|v] [--ratio r] [--no-focus] [--session <s> \| -- cmd…]` | split its pane and show another session there, or a new one (keep active tab/focus and window order with `--no-focus`); prints its id |
 
 ## Tabs
 
 | Command | Does |
 |---|---|
-| `term tab new [--group <g>] [--session <s> \| -- cmd…]` | a new tab with a session (new one by default); prints its id |
+| `term tab new [--group <g>] [--no-focus] [--session <s> \| -- cmd…]` | a new tab with a session (new one by default; keep active tab/focus and window order with `--no-focus`); prints its id |
 | `term tab <t> select` | make the tab active |
 | `term tab <t> close` | close it as the window does (a dialog when it asks) |
 | `term tab <t> detach` | close it; its programs keep running in the background |

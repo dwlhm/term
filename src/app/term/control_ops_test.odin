@@ -18,6 +18,7 @@ import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"
 import mux_feat "../../features/multiplexer"
 import ctrl_feat "../../features/control"
+import chrome_splits "../../../packages/splits"
 
 @(private = "file")
 ctl_socket_counter: int
@@ -335,4 +336,106 @@ test_control_rejects_confined_caller :: proc(t: ^testing.T) {
 	reply, _ := run_client(app, at, "tab new", reply_buf[:])
 	testing.expect(t, strings.has_prefix(reply, "err bad_request confined sessions"), "confined caller refused on ctl.sock")
 	testing.expect_value(t, len(app.tabs_mgr.entries), 0)
+}
+
+@(private = "file")
+_No_Focus_Provider :: struct {
+	next_id: u32,
+}
+
+@(private = "file")
+_no_focus_spawn :: proc(user: rawptr, cfg: sess_feat.Session_Config) -> ^sess_feat.Terminal_Session {
+	p := (^_No_Focus_Provider)(user)
+	p.next_id += 1
+	return sess_feat.session_create({cols = u16(max(1, cfg.cols)), rows = u16(max(1, cfg.rows))}, p.next_id, {})
+}
+
+@(private = "file")
+_no_focus_release :: proc(_: rawptr, sess: ^sess_feat.Terminal_Session, _: bool) {
+	sess_feat.session_destroy(sess)
+}
+
+@(private = "file")
+_no_focus_setup :: proc(t: ^testing.T, s: ^Ctl_Socket, prov: ^_No_Focus_Provider) -> (app: ^Term_App, at: plat_ipc.Endpoint, p1: u32, ok: bool) {
+	app, at, ok = _ctl_test_app(t, s)
+	if !ok do return
+	layout_init(&app.layout)
+	app.layout.screen_w, app.layout.screen_h = 1000, 700
+	app.layout.metrics.cell_w, app.layout.metrics.cell_h = 10, 20
+	app.layout.metrics.pane_pad_x, app.layout.metrics.pane_pad_y, app.layout.metrics.pane_gap = 0, 0, 0
+	mux_feat.multiplexer_init(&app.mux, {user = prov, spawn = _no_focus_spawn, release = _no_focus_release})
+	p1 = mux_feat.multiplexer_create_terminal_pane(&app.mux, {cols = 80, rows = 24})
+	_, idx := tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, "one", p1)
+	app_select_tab(app, idx)
+	return app, at, p1, true
+}
+
+@(private = "file")
+_no_focus_teardown :: proc(app: ^Term_App) {
+	mux_feat.multiplexer_destroy(&app.mux, false)
+	_ctl_test_app_close(app)
+}
+
+@test
+test_control_tab_new_and_split_no_focus :: proc(t: ^testing.T) {
+	s: Ctl_Socket
+	if !ctl_socket_open(&s, t) do return
+	defer ctl_socket_close(&s)
+
+	prov := _No_Focus_Provider{}
+	app, at, p1, ok := _no_focus_setup(t, &s, &prov)
+	if !ok do return
+	defer _no_focus_teardown(app)
+
+	content := layout_compute_content_area(&app.layout)
+	want_cols := int((content[2] + 0.5) / app.layout.metrics.cell_w)
+	want_rows := int((content[3] + 0.5) / app.layout.metrics.cell_h)
+	p1_rect_before := mux_feat.multiplexer_get_pane(&app.mux, p1).rect
+
+	// 1. `tab new --no-focus`: active tab and focused pane stay on tab 1,
+	//    while the new tab's pane already gets the window's grid size.
+	reply_buf: [rt.CONTROL_MAX_REPLY]u8
+	reply, cerr := run_client(app, at, "tab new --no-focus", reply_buf[:])
+	testing.expect_value(t, cerr.kind, plat_ipc.Error_Kind.None)
+	testing.expect(t, strings.has_prefix(reply, "ok\n"), "tab new --no-focus ok")
+	act_idx, _ := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
+	testing.expect_value(t, act_idx, 0)
+	testing.expect_value(t, app.mux.focused_pane_id, p1)
+	testing.expect_value(t, len(app.tabs_mgr.entries), 2)
+	p2_id := app.tabs_mgr.entries[1].active_pane_id
+	p2 := mux_feat.multiplexer_get_pane(&app.mux, p2_id)
+	if testing.expect(t, p2 != nil && p2.session != nil, "new tab pane exists") {
+		testing.expect_value(t, p2.session.term.grid.col_count, want_cols)
+		testing.expect_value(t, p2.session.term.grid.row_count, want_rows)
+	}
+	testing.expect_value(t, mux_feat.multiplexer_get_pane(&app.mux, p1).rect, p1_rect_before)
+
+	// 2. `session . split --dir h --no-focus`: active tab and focused pane stay
+	//    on p1, while the new split pane gets half the width.
+	reply, cerr = run_client(app, at, "session . split --dir h --no-focus", reply_buf[:])
+	testing.expect_value(t, cerr.kind, plat_ipc.Error_Kind.None)
+	testing.expect(t, strings.has_prefix(reply, "ok\n"), "split --no-focus ok")
+	act_idx, _ = tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
+	testing.expect_value(t, act_idx, 0)
+	testing.expect_value(t, app.mux.focused_pane_id, p1)
+	testing.expect_value(t, app.tabs_mgr.entries[0].active_pane_id, p1)
+	leaves: [dynamic]u32
+	defer delete(leaves)
+	chrome_splits.split_tree_collect_pane_ids(app.tabs_mgr.entries[0].split_tree, &leaves)
+	if testing.expect_value(t, len(leaves), 2) {
+		p3_id := leaves[1] if leaves[0] == p1 else leaves[0]
+		p3 := mux_feat.multiplexer_get_pane(&app.mux, p3_id)
+		if testing.expect(t, p3 != nil && p3.session != nil, "split pane exists") {
+			testing.expect_value(t, p3.session.term.grid.col_count, want_cols / 2)
+			testing.expect_value(t, p3.session.term.grid.row_count, want_rows)
+		}
+	}
+
+	// 3. Without --no-focus, `tab new` switches active tab and focus as before.
+	reply, cerr = run_client(app, at, "tab new", reply_buf[:])
+	testing.expect_value(t, cerr.kind, plat_ipc.Error_Kind.None)
+	testing.expect(t, strings.has_prefix(reply, "ok\n"), "tab new ok")
+	act_idx, _ = tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
+	testing.expect_value(t, act_idx, 2)
+	testing.expect_value(t, app.mux.focused_pane_id, app.tabs_mgr.entries[2].active_pane_id)
 }

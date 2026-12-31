@@ -138,3 +138,21 @@ test_clean_env_keeps_only_the_allowlist :: proc(t: ^testing.T) {
 	testing.expectf(t, _slice_eq(_env_values(out, "TERM_PROGRAM"), {"term"}), "Term's identity set: %q", out)
 	testing.expectf(t, len(_env_values(out, "HOME")) == 1, "HOME kept: %q", out)
 }
+
+@(test)
+test_agent_env_set_and_overrides_outer_host :: proc(t: ^testing.T) {
+	want := "term; session=1; guide: termctl docs agent"
+	saved: cstring
+	if v := posix.getenv("AGENT_ENV"); v != nil do saved = strings.clone_to_cstring(string(v), context.temp_allocator)
+	posix.setenv("AGENT_ENV", "outer; session=99; guide: outer docs", true)
+	defer {
+		if saved != nil do posix.setenv("AGENT_ENV", saved, true)
+		else do posix.unsetenv("AGENT_ENV")
+	}
+
+	out := _spawned_env(t, {"AGENT_ENV=caller; session=7; guide: caller"})
+	testing.expectf(t, _slice_eq(_env_values(out, rt.AGENT_ENV), {want}), "innermost Term overrides outer and caller AGENT_ENV: %q", _env_values(out, rt.AGENT_ENV))
+
+	clean_out := _spawned_env(t, {rt.SESSION_ENV_CLEAN})
+	testing.expectf(t, _slice_eq(_env_values(clean_out, rt.AGENT_ENV), {want}), "clean env still sets AGENT_ENV: %q", _env_values(clean_out, rt.AGENT_ENV))
+}

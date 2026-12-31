@@ -56,6 +56,7 @@ Control_Request :: struct {
 	name:        string, // rename's new name, group new --name, popup new --title
 	index:       int,    // tab move <n>
 	auto_rename: bool,   // tab rename --auto
+	no_focus:    bool,   // tab new / session split --no-focus
 	tree:        bool,   // view ls --tree
 	json:        bool,   // view ls / group ls / popup ls --json
 }

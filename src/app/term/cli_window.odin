@@ -5,11 +5,11 @@ package term
 //   term app reload
 //   term view ls [--tree] [--json]
 //   term group new [--name n] | ls [--json] | <id|name|.> rename <n> | close
-//   term tab new [--group g] [--session <s> | -- cmd…]
+//   term tab new [--group g] [--no-focus] [--session <s> | -- cmd…]
 //   term tab <id|title|.> close | detach | select | rename <n> | rename --auto
 //            | move --group g | move <n> | ungroup
 //   term <session> attach | focus | zoom | detach | close | swap <session>
-//            | split [--dir h|v] [--ratio r] [--session <s> | -- cmd…]
+//            | split [--dir h|v] [--ratio r] [--no-focus] [--session <s> | -- cmd…]
 //   term popup new [--title n] [--session <s> | -- cmd…] | ls [--json] | close <id>
 //
 // The CLI has no grammar of its own: its arguments become one control line
@@ -114,6 +114,16 @@ _show_session :: proc(thing: string, args: []string, peer: string) -> int {
 		return cli.EXIT_USAGE
 	}
 	started := sid == 0
+	// Check the GUI before starting a program so nothing is left running in
+	// the background when Term.app is unavailable.
+	if ready, _ := app_ensure_running(); !ready {
+		if started {
+			fmt.eprintfln("term %s: Term.app is unreachable (use 'termctl new' for a background session)", thing)
+		} else {
+			fmt.eprintfln("term %s: Term.app is unreachable", thing)
+		}
+		return cli.EXIT_USAGE
+	}
 	if started {
 		spec: proto.Spawn_Msg
 		spawn_args := args[cmd_at:] if cmd_at >= 0 else []string{}

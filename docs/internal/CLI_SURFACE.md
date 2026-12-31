@@ -10,7 +10,11 @@ Status: berlaku (keputusan pemilik 2026-12-24). Dijaga tes paritas
 - **Tampilan** (tab, group, fokus, zoom, susunan pane): sumber kebenarannya
   Term.app. Permukaan resminya **`term`**, helper Term.app lewat `ctl.sock`:
   ia menjalankan Term.app bila belum jalan dan membawa jendelanya ke depan
-  untuk perintah yang mengubah (membaca, `view ls`/`group ls`, tidak).
+  untuk perintah yang mengubah (membaca, `view ls`/`group ls`/`popup ls`, dan
+  `--no-focus` pada `tab new`/`split` tidak). Perintah yang memulai program
+  (`tab new`, `split`, `popup new`) memeriksa ketersediaan GUI dulu; bila GUI
+  tidak tersedia, tidak ada program yang dijalankan dan pesannya menunjuk ke
+  `termctl new`.
 
 ## Aturan
 

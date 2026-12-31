@@ -175,7 +175,7 @@ control_op_session :: proc(app: ^Term_App, req: ctrl_feat.Control_Request, b: ^s
 			ctrl_feat.control_write_err(b, .Bad_Request, fmt.tprintf("session %d is already shown: focus it instead", req.other_id))
 			return false
 		}
-		return control_op_pane_split(app, tab_idx, p.id, req.split_dir, req.ratio, req.other_id, req.peer, b)
+		return control_op_pane_split(app, tab_idx, p.id, req.split_dir, req.ratio, req.other_id, req.peer, b, req.no_focus)
 	}
 	ctrl_feat.control_write_ok(b)
 	fmt.sbprintf(b, "%d\n", app.tabs_mgr.entries[tab_idx].id)

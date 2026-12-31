@@ -135,24 +135,49 @@ app_sync_layout_and_winsize :: proc(app: ^Term_App, sync_titles: bool = true) ->
 	app_peek_sync_rect(app)
 
 	// Winsize PTY & surface grid synchronization across all panes
-	cw := max(1.0, app.layout.metrics.cell_w)
-	ch := max(1.0, app.layout.metrics.cell_h)
 	for &pane in app.mux.panes {
-		if pane.kind == .Terminal && pane.session != nil && pane.rect[2] > 20 && pane.rect[3] > 20 {
-			cols := max(1, int((pane.rect[2] - 2.0 * app.layout.metrics.pane_pad_x + 0.5) / cw))
-			rows := max(1, int((pane.rect[3] - 2.0 * app.layout.metrics.pane_pad_y + 0.5) / ch))
-			xpixel := u16(f32(cols) * cw)
-			ypixel := u16(f32(rows) * ch)
-			w_px, h_px, sp := pane_content_pixel_size(pane.rect, app.layout.metrics.pane_pad_x, app.layout.metrics.pane_pad_y, app.layout.metrics.scale)
-			if sess_feat.session_resize_pane(pane.session, pane.surface_id, u16(cols), u16(rows), xpixel, ypixel, w_px, h_px, sp) {
-				dirty = true
-			}
-			if app.mouse.is_dragging_divider {
-				dirty = true
-			}
-		}
+		if _app_resize_pane_rect(app, &pane, pane.rect) do dirty = true
 	}
 	return dirty
+}
+
+@(private = "file")
+_app_resize_pane_rect :: proc(app: ^Term_App, pane: ^mux_feat.Pane_Entry, rect: [4]f32) -> (dirty: bool) {
+	if pane == nil || pane.kind != .Terminal || pane.session == nil || rect[2] <= 20 || rect[3] <= 20 do return false
+	cw := max(1.0, app.layout.metrics.cell_w)
+	ch := max(1.0, app.layout.metrics.cell_h)
+	cols := max(1, int((rect[2] - 2.0 * app.layout.metrics.pane_pad_x + 0.5) / cw))
+	rows := max(1, int((rect[3] - 2.0 * app.layout.metrics.pane_pad_y + 0.5) / ch))
+	xpixel := u16(f32(cols) * cw)
+	ypixel := u16(f32(rows) * ch)
+	w_px, h_px, sp := pane_content_pixel_size(rect, app.layout.metrics.pane_pad_x, app.layout.metrics.pane_pad_y, app.layout.metrics.scale)
+	if sess_feat.session_resize_pane(pane.session, pane.surface_id, u16(cols), u16(rows), xpixel, ypixel, w_px, h_px, sp) {
+		dirty = true
+	}
+	if app.mouse.is_dragging_divider {
+		dirty = true
+	}
+	return dirty
+}
+
+@(private = "file")
+_app_resize_split_tree :: proc(app: ^Term_App, node: ^chrome_splits.Split_Node) -> (dirty: bool) {
+	if node == nil do return false
+	if node.kind == .Leaf {
+		return _app_resize_pane_rect(app, mux_feat.multiplexer_get_pane(&app.mux, node.pane_id), node.rect)
+	}
+	left_dirty := _app_resize_split_tree(app, node.left)
+	right_dirty := _app_resize_split_tree(app, node.right)
+	return left_dirty || right_dirty
+}
+
+// app_sync_tab_winsize lays out tab's split tree and updates its panes' PTY
+// sizes without disturbing the active tab's rendered pane rects.
+app_sync_tab_winsize :: proc(app: ^Term_App, tab: ^tabs_feat.Tab_Entry) -> (dirty: bool) {
+	if app == nil || tab == nil || tab.split_tree == nil do return false
+	content_area := layout_compute_content_area(&app.layout)
+	layout_split_tree_with_uniform_gaps(tab.split_tree, content_area, app.layout.metrics.pane_gap)
+	return _app_resize_split_tree(app, tab.split_tree)
 }
 
 // app_needs_animation reports whether a continuous multi-frame transition is active

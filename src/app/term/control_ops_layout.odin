@@ -103,9 +103,9 @@ control_op_view_ls :: proc(app: ^Term_App, tree, as_json: bool, b: ^strings.Buil
 }
 
 // control_op_tab_new opens a tab with session_id, or a new shell (0); a
-// session already shown here is focused instead (one pane per session). The
-// answer is the tab's id.
-control_op_tab_new :: proc(app: ^Term_App, view_id, session_id: u32, group_ref: string, b: ^strings.Builder, peer := "") -> bool {
+// session already shown here is focused instead (one pane per session) unless
+// no_focus is set. The answer is the tab's id.
+control_op_tab_new :: proc(app: ^Term_App, view_id, session_id: u32, group_ref: string, b: ^strings.Builder, peer := "", no_focus := false) -> bool {
 	if !control_check_view(view_id, b) do return false
 	target_group: ^tabs_feat.Tab_Group
 	if len(group_ref) > 0 {
@@ -121,10 +121,10 @@ control_op_tab_new :: proc(app: ^Term_App, view_id, session_id: u32, group_ref: 
 			}
 			tab_idx := app_tab_of_pane(app, shown.id)
 			if tab_idx >= 0 {
-				control_focus_pane(app, tab_idx, shown.id)
+				if !no_focus do control_focus_pane(app, tab_idx, shown.id)
 				ctrl_feat.control_write_ok(b)
 				fmt.sbprintf(b, "%d\n", app.tabs_mgr.entries[tab_idx].id)
-				return true
+				return !no_focus
 			}
 		}
 	}
@@ -145,8 +145,17 @@ control_op_tab_new :: proc(app: ^Term_App, view_id, session_id: u32, group_ref: 
 	tab_id, new_tab_idx := tabs_feat.tabs_manager_create_tab(&app.tabs_mgr, title, pane_id)
 	if target_group != nil do _ = tabs_feat.tabs_manager_assign_tab_group(&app.tabs_mgr, tab_id, target_group.id, true)
 	_ = app_sync_tabs_group(app)
-	if new_tab_idx >= 0 do app_select_tab(app, new_tab_idx)
-	app_show_window(app)
+	cur_idx := tabs_feat.tabs_manager_tab_index(&app.tabs_mgr, tab_id)
+	if cur_idx < 0 do cur_idx = new_tab_idx
+	if no_focus {
+		if cur_idx >= 0 && cur_idx < len(app.tabs_mgr.entries) {
+			_ = app_sync_tab_winsize(app, &app.tabs_mgr.entries[cur_idx])
+		}
+		app_mark_chrome_dirty(app)
+	} else {
+		if cur_idx >= 0 do app_select_tab(app, cur_idx)
+		app_show_window(app)
+	}
 	ctrl_feat.control_write_ok(b)
 	fmt.sbprintf(b, "%d\n", tab_id)
 	return true

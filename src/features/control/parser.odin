@@ -5,11 +5,11 @@ package feature_control
 //
 //   ping · app reload · view ls [--tree] [--json] · group ls [--json]
 //   group new [--name <q>]          group <ref> rename <q> | close
-//   tab new [--view <id>] [--group <ref>] [--session <id>] [--peer <name>]
+//   tab new [--view <id>] [--group <ref>] [--session <id>] [--peer <name>] [--no-focus]
 //   tab <ref> close | detach | select | rename <q> | rename --auto
 //           | move --group <ref> | move <n> | ungroup
 //   session <id|.> [--peer <name>] attach | focus | zoom | detach | close | swap <id>
-//           | split [--dir h|v] [--ratio r] [--session <id>]
+//           | split [--dir h|v] [--ratio r] [--session <id>] [--no-focus]
 //   popup new [--title <q>] [--session <id>]     popup ls [--json]
 //   popup close <id>
 //
@@ -107,9 +107,10 @@ _tab :: proc(p: ^_Lexer, req: ^Control_Request) -> Control_Parse_Error {
 			switch _keyword(p) or_return {
 			case "--view":    req.view_id = _parse_id(_arg(p) or_return) or_return
 			case "--group":   req.group = _arg(p) or_return
-			case "--session": req.session_id = _parse_id(_arg(p) or_return) or_return
-			case "--peer":    req.peer = _arg(p) or_return
-			case:             return .Extra_Args
+			case "--session":  req.session_id = _parse_id(_arg(p) or_return) or_return
+			case "--peer":     req.peer = _arg(p) or_return
+			case "--no-focus": req.no_focus = true
+			case:              return .Extra_Args
 			}
 		}
 		if len(req.peer) > 0 && req.session_id == 0 do return .Missing_Arg // a peer names where --session lives
@@ -205,6 +206,8 @@ _session :: proc(p: ^_Lexer, req: ^Control_Request) -> Control_Parse_Error {
 				req.ratio = r
 			case "--session":
 				req.other_id = _parse_id(_arg(p) or_return) or_return
+			case "--no-focus":
+				req.no_focus = true
 			case:
 				return .Extra_Args
 			}

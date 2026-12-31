@@ -30,7 +30,7 @@ _control_prepare_pane :: proc(app: ^Term_App, session_id: u32, peer: string, b: 
 
 // control_op_pane_split splits target_pane (in tab tab_idx) and shows
 // session_id there, or a new shell (0); the answer is the tab's id.
-control_op_pane_split :: proc(app: ^Term_App, tab_idx: int, target_pane: u32, dir: ctrl_feat.Split_Dir, ratio: f32, session_id: u32, peer: string, b: ^strings.Builder) -> bool {
+control_op_pane_split :: proc(app: ^Term_App, tab_idx: int, target_pane: u32, dir: ctrl_feat.Split_Dir, ratio: f32, session_id: u32, peer: string, b: ^strings.Builder, no_focus := false) -> bool {
 	tab := &app.tabs_mgr.entries[tab_idx]
 	pane_id, sess, ok := _control_prepare_pane(app, session_id, peer, b)
 	if !ok do return false
@@ -39,13 +39,20 @@ control_op_pane_split :: proc(app: ^Term_App, tab_idx: int, target_pane: u32, di
 	kind: chrome_splits.Split_Kind = .Horizontal if dir == .Horizontal else .Vertical
 	r := ratio if (ratio > 0.0 && ratio < 1.0) else 0.5
 	chrome_splits.split_node_split(target_leaf, kind, r, pane_id, app.tabs_mgr.allocator)
-	mux_feat.multiplexer_focus_pane(&app.mux, pane_id)
-	tab.active_pane_id = pane_id
+	if !no_focus {
+		mux_feat.multiplexer_focus_pane(&app.mux, pane_id)
+		tab.active_pane_id = pane_id
+	}
 	app.last_title_sync = {}
-	app_sync_layout_and_winsize(app, true)
+	act_idx, _ := tabs_feat.tabs_manager_get_active(&app.tabs_mgr)
+	if tab_idx == act_idx {
+		app_sync_layout_and_winsize(app, true)
+	} else {
+		_ = app_sync_tab_winsize(app, tab)
+	}
 	if sess != nil do damage.damage_mark_all(&sess.term.damage)
 	app_mark_chrome_dirty(app)
-	app_show_window(app)
+	if !no_focus do app_show_window(app)
 	ctrl_feat.control_write_ok(b)
 	fmt.sbprintf(b, "%d\n", tab.id)
 	return true

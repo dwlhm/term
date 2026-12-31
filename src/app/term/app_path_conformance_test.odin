@@ -2,7 +2,7 @@ package term
 
 // Formal Conformance Tests for FM-5 (AppPath.tla) & Launcher Plan Resolution
 // Invariants:
-//   A-I1: Session created in core first; app unreachable => session alive + id returned with exit 2 (GUI_Unavailable)
+//   A-I1: GUI checked before spawning; app unreachable => no session created in core, exit 2 (GUI_Unavailable)
 //   A-I2: Closing pane/tab does not kill session (closing != killing)
 //   A-I3: <= 1 Term.app starting at a time; concurrent requests invoke launcher exactly once
 //   A-I4: Core stores no layout state (layout variables belong strictly to app)
@@ -70,7 +70,7 @@ _core_mock_worker :: proc(data: rawptr) {
 }
 
 @test
-test_A_I1_session_created_first_and_retained_on_unreachable_app :: proc(t: ^testing.T) {
+test_A_I1_gui_checked_before_spawn_on_unreachable_app :: proc(t: ^testing.T) {
 	dir := fmt.aprintf("/tmp/tai1-%d", posix.getpid())
 	defer { os.remove_all(dir); delete(dir) }
 	testing.expect(t, os.make_directory(dir, {.Read_User, .Write_User, .Execute_User}) == nil, "dir")
@@ -104,7 +104,7 @@ test_A_I1_session_created_first_and_retained_on_unreachable_app :: proc(t: ^test
 
 	code := app_cli_window("tab", []string{"new", "--", "sleep", "10"})
 	testing.expect_value(t, code, 2)
-	testing.expect_value(t, cm.created_id, 77)
+	testing.expect_value(t, cm.created_id, 0)
 	testing.expect_value(t, cm.killed_id, 0)
 }
 

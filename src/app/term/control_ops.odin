@@ -54,11 +54,11 @@ _control_answer :: proc(app: ^Term_App, req: plat_ipc.Request) -> (dirty: bool) 
 	} else {
 		dirty = _control_dispatch(app, parsed, &b)
 		// The CLI is the window's helper: what changes the window brings it
-		// to the front; reading it (and reloading the config) does not.
+		// to the front; reading it, reloading the config, and --no-focus do not.
 		#partial switch parsed.verb {
 		case .Ping, .View_Ls, .Group_Ls, .Popup_Ls, .App_Reload:
 		case:
-			if strings.has_prefix(strings.to_string(b), "ok") do app_show_window(app)
+			if !parsed.no_focus && strings.has_prefix(strings.to_string(b), "ok") do app_show_window(app)
 		}
 	}
 	text := strings.to_string(b)
@@ -91,7 +91,7 @@ _control_dispatch :: proc(app: ^Term_App, req: ctrl_feat.Control_Request, b: ^st
 		if req.verb == .Group_Close do return control_op_group_close(app, g.id, "", b)
 		return control_op_group_rename(app, g.id, "", req.name, b)
 	case .Tab_New:
-		return control_op_tab_new(app, req.view_id, req.session_id, req.group, b, req.peer)
+		return control_op_tab_new(app, req.view_id, req.session_id, req.group, b, req.peer, req.no_focus)
 	case .Tab_Close, .Tab_Detach, .Tab_Select, .Tab_Rename, .Tab_Move, .Tab_Ungroup:
 		return control_op_tab(app, req, b)
 	case .Session_Attach, .Session_Focus, .Session_Zoom, .Session_Detach, .Session_Close, .Session_Swap, .Session_Split:

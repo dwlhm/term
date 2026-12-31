@@ -199,7 +199,7 @@ OS_ALLOWLIST := [?]OS_Allow_Entry{
 	{"src/platform/shm/shm.odin", {.Core_Sys, .Odin_OS}},
 	{"src/platform/shm/shm_test.odin", {.Core_Sys}},
 	{"src/platform/window/menu_darwin.odin", {.Foreign_Import, .Odin_OS, .OS_Suffix}},
-	{"src/platform/window/menu_darwin_test.odin", {.OS_Suffix}},
+	{"src/platform/window/menu_darwin_test.odin", {.Foreign_Import, .Odin_OS, .OS_Suffix}},
 	{"src/platform/window/window.odin", {.Odin_OS}},
 	{"src/platform/window/window_darwin.odin", {.Foreign_Import, .Odin_OS, .OS_Suffix}},
 	{"tests/conformance/kitty_graphics_test.odin", {.Core_Sys}},

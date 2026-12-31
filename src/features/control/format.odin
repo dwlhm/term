@@ -33,6 +33,7 @@ control_format_request :: proc(req: Control_Request, allocator := context.temp_a
 		if len(req.group) > 0 { strings.write_string(&b, " --group "); _quoted(&b, req.group) }
 		if req.session_id > 0 do fmt.sbprintf(&b, " --session %d", req.session_id)
 		if len(req.peer) > 0 { strings.write_string(&b, " --peer "); _quoted(&b, req.peer) }
+		if req.no_focus do strings.write_string(&b, " --no-focus")
 	case .Tab_Close, .Tab_Detach, .Tab_Select, .Tab_Ungroup, .Tab_Rename, .Tab_Move:
 		strings.write_string(&b, "tab ")
 		_quoted(&b, req.tab)
@@ -85,6 +86,7 @@ _session_action :: proc(b: ^strings.Builder, req: Control_Request) {
 		strings.write_string(b, "h" if req.split_dir == .Horizontal else "v")
 		if req.ratio > 0 do fmt.sbprintf(b, " --ratio %v", req.ratio)
 		if req.other_id > 0 do fmt.sbprintf(b, " --session %d", req.other_id)
+		if req.no_focus do strings.write_string(b, " --no-focus")
 	}
 }
 
