@@ -184,9 +184,13 @@ TB_POPOVER_RADIUS :: f32(11)
 @(private = "file")
 TB_POPOVER_PAD :: f32(6)
 @(private = "file")
-TB_POPOVER_POPUPS_W :: f32(252)
+TB_POPOVER_ROW_PAD :: f32(8)
 @(private = "file")
-TB_POPOVER_BG_W :: f32(316)
+TB_POPOVER_HEAD_BTN_H :: f32(22)
+@(private = "file")
+TB_POPOVER_POPUPS_W :: f32(290)
+@(private = "file")
+TB_POPOVER_BG_W :: f32(384)
 @(private = "file")
 TB_POPOVER_MAX_H :: f32(380)
 
@@ -1645,10 +1649,10 @@ _tb_build_popups_popover :: proc(
 	}, {})
 	hbuf: [32]u8
 	htxt := fmt.bprintf(hbuf[:], "Popups (%d)", chips.count)
-	gui.node_open(ui, "tb_pp_title", {grow = 1}, {text_color = term_color(p.text_muted), font_size = 10.5, font_weight = .Semi_Bold}, htxt)
+	gui.node_open(ui, "tb_pp_title", {grow = 1}, {text_color = term_color(p.text_muted), font_size = TOP_BAR_META_FONT, font_weight = .Semi_Bold}, htxt)
 	gui.node_close(ui)
 
-	ov_n := gui.node_open(ui, "tb_pp_ov", {height = gui.px(20), padding = {left = gui.px(6), right = gui.px(6)}, align_items = .Center}, {})
+	ov_n := gui.node_open(ui, "tb_pp_ov", {height = gui.px(TB_POPOVER_HEAD_BTN_H), padding = {left = gui.px(6), right = gui.px(6)}, align_items = .Center}, {})
 	ov_r := gui.response(ui, ov_n)
 	gui.node_set_visual(ui, ov_n, {
 		bg     = term_color(p.row_hover) if .Hovered in ov_r else 0,
@@ -1656,12 +1660,12 @@ _tb_build_popups_popover :: proc(
 		cursor = .Pointer,
 		flags  = {.Hit},
 	})
-	gui.node_open(ui, "tb_pp_ov_t", {shrink = 0}, {text_color = term_color(p.text if .Hovered in ov_r else p.text_muted), font_size = 10, font_weight = .Semi_Bold}, "Overview")
+	gui.node_open(ui, "tb_pp_ov_t", {shrink = 0}, {text_color = term_color(p.text if .Hovered in ov_r else p.text_muted), font_size = TOP_BAR_META_FONT, font_weight = .Semi_Bold}, "Overview")
 	gui.node_close(ui)
 	gui.node_close(ui)
 	if .Clicked in ov_r do res.popups_open_overview = true
 
-	new_n := gui.node_open(ui, "tb_pp_new", {height = gui.px(20), padding = {left = gui.px(7), right = gui.px(7)}, align_items = .Center}, {})
+	new_n := gui.node_open(ui, "tb_pp_new", {height = gui.px(TB_POPOVER_HEAD_BTN_H), padding = {left = gui.px(7), right = gui.px(7)}, align_items = .Center}, {})
 	new_r := gui.response(ui, new_n)
 	gui.node_set_visual(ui, new_n, {
 		bg     = term_color(p.surface_hover if .Hovered in new_r else p.surface_raised),
@@ -1669,7 +1673,7 @@ _tb_build_popups_popover :: proc(
 		cursor = .Pointer,
 		flags  = {.Hit},
 	})
-	gui.node_open(ui, "tb_pp_new_t", {shrink = 0}, {text_color = term_color(p.text), font_size = 10, font_weight = .Semi_Bold}, "+ New")
+	gui.node_open(ui, "tb_pp_new_t", {shrink = 0}, {text_color = term_color(p.text), font_size = TOP_BAR_META_FONT, font_weight = .Semi_Bold}, "+ New")
 	gui.node_close(ui)
 	gui.node_close(ui)
 	if .Clicked in new_r do res.popup_new_clicked = true
@@ -1700,26 +1704,26 @@ _tb_build_popups_popover :: proc(
 		} else {
 			gui.node_open(ui, "tb_pp_av", {width = gui.px(20), height = gui.px(20), shrink = 0, justify = .Center, align_items = .Center}, {bg = chip.avatar_color, radius = 10})
 			if len(chip.letter) > 0 {
-				gui.node_open(ui, "tb_pp_lt", {shrink = 0}, {text_color = term_color(p.text_on_accent), font_size = 10, font_weight = .Bold}, chip.letter)
+				gui.node_open(ui, "tb_pp_lt", {shrink = 0}, {text_color = term_color(p.text_on_accent), font_size = TOP_BAR_META_FONT, font_weight = .Bold}, chip.letter)
 				gui.node_close(ui)
 			}
 			gui.node_close(ui)
 		}
 		gui.node_open(ui, "tb_pp_lbl", {grow = 1, min_width = gui.px(0)}, {
 			text_color  = term_color(p.text),
-			font_size   = 12,
+			font_size   = TOP_BAR_NAME_FONT,
 			font_weight = .Semi_Bold,
 			flags       = {.Clip},
 		}, chip.label)
 		gui.node_close(ui)
 		if len(chip.status) > 0 {
-			gui.node_open(ui, "tb_pp_st", {shrink = 0}, {text_color = chip.status_color, font_size = 10, font_weight = .Semi_Bold}, chip.status)
+			gui.node_open(ui, "tb_pp_st", {shrink = 0}, {text_color = chip.status_color, font_size = TOP_BAR_META_FONT, font_weight = .Semi_Bold}, chip.status)
 			gui.node_close(ui)
 		} else if chip.running {
 			gui_widgets.spinner(ui, TB_RING_SIZE, TB_RING_W, term_color(p.accent))
 		}
 		if chip.open {
-			gui.node_open(ui, "tb_pp_op", {shrink = 0}, {text_color = term_color(p.accent), font_size = 10, font_weight = .Semi_Bold}, "open")
+			gui.node_open(ui, "tb_pp_op", {shrink = 0}, {text_color = term_color(p.accent), font_size = TOP_BAR_META_FONT, font_weight = .Semi_Bold}, "open")
 			gui.node_close(ui)
 		}
 		cn := gui.node_open(ui, "tb_pp_cls", {width = gui.px(20), height = gui.px(20), shrink = 0, justify = .Center, align_items = .Center}, {}, key = chip.id ~ 0x5050_434C)
@@ -1731,7 +1735,7 @@ _tb_build_popups_popover :: proc(
 			cursor = .Pointer,
 			flags  = {.Hit},
 		})
-		gui.node_open(ui, "tb_pp_cls_t", {shrink = 0}, {text_color = term_color(p.danger if chov else p.text_faint), font_size = 11, font_weight = .Semi_Bold}, "×")
+		gui.node_open(ui, "tb_pp_cls_t", {shrink = 0}, {text_color = term_color(p.danger if chov else p.text_faint), font_size = TB_TAB_CLOSE_FONT, font_weight = .Semi_Bold}, "×")
 		gui.node_close(ui)
 		gui.node_close(ui)
 		gui.node_close(ui)
@@ -1762,6 +1766,20 @@ TB_BG_ROW_H :: f32(44)
 TB_BG_LIST_MAX_H :: f32(246)
 @(private = "file")
 TB_BG_CHECK_SIZE :: f32(14)
+@(private = "file")
+TB_BG_GAP :: f32(6) // between the parts of a row
+@(private = "file")
+TB_BG_BTN_H :: f32(24)
+@(private = "file")
+TB_BG_BTN_PAD_X :: f32(7)
+@(private = "file")
+TB_BG_REMOTE_PAD :: f32(4)
+
+// _tb_bg_text_btn_w is the width of a row's Peek or Tab button.
+@(private = "file")
+_tb_bg_text_btn_w :: proc(ui: ^gui.Ui, label: string) -> f32 {
+	return _tb_measure_w(ui, label, TOP_BAR_META_FONT) + 2 * TB_BG_BTN_PAD_X
+}
 
 @(private = "file")
 _tb_bg_sel_has :: proc "contextless" (s: ^Top_Bar_Bg_Select_State, id: u32) -> bool {
@@ -1864,12 +1882,12 @@ _tb_build_bg_popover :: proc(
 	} else {
 		htxt = fmt.bprintf(hbuf[:], "Background Sessions (%d)", len(reg.entries))
 	}
-	gui.node_open(ui, "tb_bg_title", {grow = 1}, {text_color = term_color(p.text if selecting && bg_sel.count > 0 else p.text_muted), font_size = 10.5, font_weight = .Semi_Bold}, htxt)
+	gui.node_open(ui, "tb_bg_title", {grow = 1}, {text_color = term_color(p.text if selecting && bg_sel.count > 0 else p.text_muted), font_size = TOP_BAR_META_FONT, font_weight = .Semi_Bold}, htxt)
 	gui.node_close(ui)
 
 	if selecting {
 		all_selected := bg_sel.count >= local_count && local_count > 0
-		all_n := gui.node_open(ui, "tb_bg_sel_all", {height = gui.px(20), padding = {left = gui.px(6), right = gui.px(6)}, align_items = .Center}, {}, key = 0x5442_4241)
+		all_n := gui.node_open(ui, "tb_bg_sel_all", {height = gui.px(TB_POPOVER_HEAD_BTN_H), padding = {left = gui.px(6), right = gui.px(6)}, align_items = .Center}, {}, key = 0x5442_4241)
 		all_r := gui.response(ui, all_n)
 		gui.node_set_visual(ui, all_n, {
 			bg     = term_color(p.row_hover) if .Hovered in all_r else 0,
@@ -1877,7 +1895,7 @@ _tb_build_bg_popover :: proc(
 			cursor = .Pointer,
 			flags  = {.Hit},
 		})
-		gui.node_open(ui, "tb_bg_sel_all_t", {shrink = 0}, {text_color = term_color(p.text if .Hovered in all_r else p.text_muted), font_size = 10, font_weight = .Semi_Bold}, "None" if all_selected else "All")
+		gui.node_open(ui, "tb_bg_sel_all_t", {shrink = 0}, {text_color = term_color(p.text if .Hovered in all_r else p.text_muted), font_size = TOP_BAR_META_FONT, font_weight = .Semi_Bold}, "None" if all_selected else "All")
 		gui.node_close(ui)
 		gui.node_close(ui)
 		if .Clicked in all_r {
@@ -1885,7 +1903,7 @@ _tb_build_bg_popover :: proc(
 			else do _tb_bg_sel_select_all(bg_sel, reg)
 		}
 
-		cn := gui.node_open(ui, "tb_bg_sel_cancel", {height = gui.px(20), padding = {left = gui.px(6), right = gui.px(6)}, align_items = .Center}, {}, key = 0x5442_4243)
+		cn := gui.node_open(ui, "tb_bg_sel_cancel", {height = gui.px(TB_POPOVER_HEAD_BTN_H), padding = {left = gui.px(6), right = gui.px(6)}, align_items = .Center}, {}, key = 0x5442_4243)
 		cr := gui.response(ui, cn)
 		gui.node_set_visual(ui, cn, {
 			bg     = term_color(p.row_hover) if .Hovered in cr else 0,
@@ -1893,13 +1911,13 @@ _tb_build_bg_popover :: proc(
 			cursor = .Pointer,
 			flags  = {.Hit},
 		})
-		gui.node_open(ui, "tb_bg_sel_cancel_t", {shrink = 0}, {text_color = term_color(p.text if .Hovered in cr else p.text_muted), font_size = 10, font_weight = .Semi_Bold}, "Cancel")
+		gui.node_open(ui, "tb_bg_sel_cancel_t", {shrink = 0}, {text_color = term_color(p.text if .Hovered in cr else p.text_muted), font_size = TOP_BAR_META_FONT, font_weight = .Semi_Bold}, "Cancel")
 		gui.node_close(ui)
 		gui.node_close(ui)
 		if .Clicked in cr do top_bar_bg_select_reset(bg_sel)
 	} else {
 		if bg_sel != nil && local_count > 0 {
-			sn := gui.node_open(ui, "tb_bg_sel_btn", {height = gui.px(20), padding = {left = gui.px(6), right = gui.px(6)}, align_items = .Center}, {}, key = 0x5442_4253)
+			sn := gui.node_open(ui, "tb_bg_sel_btn", {height = gui.px(TB_POPOVER_HEAD_BTN_H), padding = {left = gui.px(6), right = gui.px(6)}, align_items = .Center}, {}, key = 0x5442_4253)
 			sr := gui.response(ui, sn)
 			gui.node_set_visual(ui, sn, {
 				bg     = term_color(p.row_hover) if .Hovered in sr else 0,
@@ -1907,7 +1925,7 @@ _tb_build_bg_popover :: proc(
 				cursor = .Pointer,
 				flags  = {.Hit},
 			})
-			gui.node_open(ui, "tb_bg_sel_btn_t", {shrink = 0}, {text_color = term_color(p.text if .Hovered in sr else p.text_muted), font_size = 10, font_weight = .Semi_Bold}, "Select")
+			gui.node_open(ui, "tb_bg_sel_btn_t", {shrink = 0}, {text_color = term_color(p.text if .Hovered in sr else p.text_muted), font_size = TOP_BAR_META_FONT, font_weight = .Semi_Bold}, "Select")
 			gui.node_close(ui)
 			gui.node_close(ui)
 			if .Clicked in sr {
@@ -1916,7 +1934,7 @@ _tb_build_bg_popover :: proc(
 			}
 		}
 
-		ov_n := gui.node_open(ui, "tb_bg_ov", {height = gui.px(20), padding = {left = gui.px(6), right = gui.px(6)}, align_items = .Center}, {}, key = 0x5442_424F)
+		ov_n := gui.node_open(ui, "tb_bg_ov", {height = gui.px(TB_POPOVER_HEAD_BTN_H), padding = {left = gui.px(6), right = gui.px(6)}, align_items = .Center}, {}, key = 0x5442_424F)
 		ov_r := gui.response(ui, ov_n)
 		gui.node_set_visual(ui, ov_n, {
 			bg     = term_color(p.row_hover) if .Hovered in ov_r else 0,
@@ -1924,7 +1942,7 @@ _tb_build_bg_popover :: proc(
 			cursor = .Pointer,
 			flags  = {.Hit},
 		})
-		gui.node_open(ui, "tb_bg_ov_t", {shrink = 0}, {text_color = term_color(p.text if .Hovered in ov_r else p.text_muted), font_size = 10, font_weight = .Semi_Bold}, "Overview")
+		gui.node_open(ui, "tb_bg_ov_t", {shrink = 0}, {text_color = term_color(p.text if .Hovered in ov_r else p.text_muted), font_size = TOP_BAR_META_FONT, font_weight = .Semi_Bold}, "Overview")
 		gui.node_close(ui)
 		gui.node_close(ui)
 		if .Clicked in ov_r do res.bg_open_overview = true
@@ -1969,17 +1987,29 @@ _tb_build_bg_popover :: proc(
 		row_gap   = gui.px(row_gap),
 	}, {})
 
+	row_w := w - 2 * TB_POPOVER_PAD - 2 * TB_POPOVER_ROW_PAD
+	text_btns_w := _tb_bg_text_btn_w(ui, "Peek") + _tb_bg_text_btn_w(ui, "Tab") + 2 * TB_BG_GAP
+	remote_w := _tb_measure_w(ui, "remote", TOP_BAR_META_FONT) + 2 * TB_BG_REMOTE_PAD + TB_BG_GAP
+
 	for &entry, idx in reg.entries {
 		rkey := (u64(entry.id) << 16) | u64(idx + 1)
 		is_local := entry.peer.len == 0
 		checked := selecting && is_local && _tb_bg_sel_has(bg_sel, entry.id)
+		// What the checkbox, the tag or the buttons beside it leave for the name and folder.
+		info_w := row_w
+		switch {
+		case selecting && is_local: info_w -= TB_BG_CHECK_SIZE + TB_BG_GAP
+		case selecting:             info_w -= remote_w
+		case is_local:              info_w -= text_btns_w + TB_BG_BTN_H + TB_BG_GAP
+		case:                       info_w -= text_btns_w
+		}
 		rn := gui.node_open(ui, "tb_bg_row", {
 			height      = gui.px(TB_BG_ROW_H),
 			shrink      = 0,
-			padding     = {left = gui.px(8), right = gui.px(6)},
+			padding     = {left = gui.px(TB_POPOVER_ROW_PAD), right = gui.px(TB_POPOVER_ROW_PAD)},
 			direction   = .Row,
 			align_items = .Center,
-			column_gap  = gui.px(6),
+			column_gap  = gui.px(TB_BG_GAP),
 		}, {}, key = rkey)
 		rr := gui.response(ui, rn)
 		rhov := .Hovered in rr
@@ -2022,16 +2052,20 @@ _tb_build_bg_popover :: proc(
 
 		// Left info column (clipped so long command names never overlap status or action buttons)
 		gui.node_open(ui, "tb_bg_info", {grow = 1, shrink = 1, min_width = gui.px(0), direction = .Column, row_gap = gui.px(2)}, {flags = {.Clip}})
-		gui.node_open(ui, "tb_bg_top", {width = gui.pct(100), min_width = gui.px(0), direction = .Row, align_items = .Center, column_gap = gui.px(6)}, {flags = {.Clip}})
+		gui.node_open(ui, "tb_bg_top", {width = gui.pct(100), min_width = gui.px(0), direction = .Row, align_items = .Center, column_gap = gui.px(TB_BG_GAP)}, {flags = {.Clip}})
 		st := overview_detached_status(&entry)
-		// Reserve space for status indicator inside tb_bg_top; clip and ellipsize long names.
-		name_max_w := f32(115) if !selecting else f32(220)
-		if st != .None && st != .Running && !selecting do name_max_w = 88
+		// The status keeps its room; a name too long for the rest gets an ellipsis.
+		name_max_w := info_w
+		if st == .Running {
+			name_max_w -= TB_BG_GAP + TB_RING_SIZE
+		} else if st != .None {
+			name_max_w -= 2 * TB_BG_GAP + TB_GROUP_DOT + _tb_measure_w(ui, overview_status_text(st), TOP_BAR_META_FONT)
+		}
 		name_buf: [128]u8
-		name_lbl := _tb_truncate_text(ui, overview_session_label(&entry), 12, name_max_w, name_buf[:])
+		name_lbl := _tb_truncate_text(ui, overview_session_label(&entry), TOP_BAR_NAME_FONT, name_max_w, name_buf[:])
 		gui.node_open(ui, "tb_bg_name", {shrink = 1, min_width = gui.px(0)}, {
 			text_color  = term_color(p.text),
-			font_size   = 12,
+			font_size   = TOP_BAR_NAME_FONT,
 			font_weight = .Semi_Bold,
 			flags       = {.Clip},
 		}, name_lbl)
@@ -2043,7 +2077,7 @@ _tb_build_bg_popover :: proc(
 			scol := overview_status_color(st)
 			gui.node_open(ui, "tb_bg_sd", {width = gui.px(TB_GROUP_DOT), height = gui.px(TB_GROUP_DOT), shrink = 0}, {bg = scol, radius = TB_GROUP_DOT * 0.5})
 			gui.node_close(ui)
-			gui.node_open(ui, "tb_bg_st", {shrink = 0}, {text_color = scol, font_size = 10, font_weight = .Semi_Bold}, overview_status_text(st))
+			gui.node_open(ui, "tb_bg_st", {shrink = 0}, {text_color = scol, font_size = TOP_BAR_META_FONT, font_weight = .Semi_Bold}, overview_status_text(st))
 			gui.node_close(ui)
 		}
 		gui.node_close(ui)
@@ -2063,10 +2097,10 @@ _tb_build_bg_popover :: proc(
 			sub_txt = fmt.bprintf(sub_buf[:], "age %s", el)
 		}
 		sub_trunc_buf: [128]u8
-		sub_disp := _tb_truncate_text(ui, sub_txt, 10.5, f32(140) if !selecting else f32(230), sub_trunc_buf[:])
+		sub_disp := _tb_truncate_text(ui, sub_txt, TOP_BAR_META_FONT, info_w, sub_trunc_buf[:])
 		gui.node_open(ui, "tb_bg_sub", {shrink = 1, min_width = gui.px(0)}, {
 			text_color = term_color(p.text_muted),
-			font_size  = 10.5,
+			font_size  = TOP_BAR_META_FONT,
 			flags      = {.Clip},
 		}, sub_disp)
 		gui.node_close(ui)
@@ -2074,9 +2108,9 @@ _tb_build_bg_popover :: proc(
 
 		if selecting {
 			if !is_local {
-				gui.node_open(ui, "tb_bg_rem", {shrink = 0, padding = {left = gui.px(4), right = gui.px(4)}}, {
+				gui.node_open(ui, "tb_bg_rem", {shrink = 0, padding = {left = gui.px(TB_BG_REMOTE_PAD), right = gui.px(TB_BG_REMOTE_PAD)}}, {
 					text_color  = term_color(p.text_faint),
-					font_size   = 10,
+					font_size   = TOP_BAR_META_FONT,
 					font_weight = .Medium,
 				}, "remote")
 				gui.node_close(ui)
@@ -2093,7 +2127,7 @@ _tb_build_bg_popover :: proc(
 		tab_clicked := false
 		kill_clicked := false
 
-		pn := gui.node_open(ui, "tb_bg_peek", {height = gui.px(22), shrink = 0, padding = {left = gui.px(7), right = gui.px(7)}, align_items = .Center}, {}, key = rkey | (u64(1) << 48))
+		pn := gui.node_open(ui, "tb_bg_peek", {height = gui.px(TB_BG_BTN_H), shrink = 0, padding = {left = gui.px(TB_BG_BTN_PAD_X), right = gui.px(TB_BG_BTN_PAD_X)}, align_items = .Center}, {}, key = rkey | (u64(1) << 48))
 		pr := gui.response(ui, pn)
 		gui.node_set_visual(ui, pn, {
 			bg     = term_color(p.surface_hover if .Hovered in pr else p.surface_raised),
@@ -2101,12 +2135,12 @@ _tb_build_bg_popover :: proc(
 			cursor = .Pointer,
 			flags  = {.Hit},
 		})
-		gui.node_open(ui, "tb_bg_pk_t", {shrink = 0}, {text_color = term_color(p.text), font_size = 10, font_weight = .Semi_Bold}, "Peek")
+		gui.node_open(ui, "tb_bg_pk_t", {shrink = 0}, {text_color = term_color(p.text), font_size = TOP_BAR_META_FONT, font_weight = .Semi_Bold}, "Peek")
 		gui.node_close(ui)
 		gui.node_close(ui)
 		peek_clicked = .Clicked in pr
 
-		tn := gui.node_open(ui, "tb_bg_tab", {height = gui.px(22), shrink = 0, padding = {left = gui.px(7), right = gui.px(7)}, align_items = .Center}, {}, key = rkey | (u64(2) << 48))
+		tn := gui.node_open(ui, "tb_bg_tab", {height = gui.px(TB_BG_BTN_H), shrink = 0, padding = {left = gui.px(TB_BG_BTN_PAD_X), right = gui.px(TB_BG_BTN_PAD_X)}, align_items = .Center}, {}, key = rkey | (u64(2) << 48))
 		tr := gui.response(ui, tn)
 		gui.node_set_visual(ui, tn, {
 			bg     = term_color(p.surface_hover if .Hovered in tr else p.surface_raised),
@@ -2114,13 +2148,13 @@ _tb_build_bg_popover :: proc(
 			cursor = .Pointer,
 			flags  = {.Hit},
 		})
-		gui.node_open(ui, "tb_bg_tb_t", {shrink = 0}, {text_color = term_color(p.text), font_size = 10, font_weight = .Semi_Bold}, "Tab")
+		gui.node_open(ui, "tb_bg_tb_t", {shrink = 0}, {text_color = term_color(p.text), font_size = TOP_BAR_META_FONT, font_weight = .Semi_Bold}, "Tab")
 		gui.node_close(ui)
 		gui.node_close(ui)
 		tab_clicked = .Clicked in tr
 
 		if is_local {
-			kn := gui.node_open(ui, "tb_bg_kill", {width = gui.px(22), height = gui.px(22), shrink = 0, justify = .Center, align_items = .Center}, {}, key = rkey | (u64(3) << 48))
+			kn := gui.node_open(ui, "tb_bg_kill", {width = gui.px(TB_BG_BTN_H), height = gui.px(TB_BG_BTN_H), shrink = 0, justify = .Center, align_items = .Center}, {}, key = rkey | (u64(3) << 48))
 			kr := gui.response(ui, kn)
 			khov := .Hovered in kr
 			gui.node_set_visual(ui, kn, {
@@ -2129,7 +2163,7 @@ _tb_build_bg_popover :: proc(
 				cursor = .Pointer,
 				flags  = {.Hit},
 			})
-			gui.node_open(ui, "tb_bg_kl_t", {shrink = 0}, {text_color = term_color(p.danger if khov else p.text_muted), font_size = 11, font_weight = .Semi_Bold}, "×")
+			gui.node_open(ui, "tb_bg_kl_t", {shrink = 0}, {text_color = term_color(p.danger if khov else p.text_muted), font_size = TB_TAB_CLOSE_FONT, font_weight = .Semi_Bold}, "×")
 			gui.node_close(ui)
 			gui.node_close(ui)
 			kill_clicked = .Clicked in kr
@@ -2178,7 +2212,7 @@ _tb_build_bg_popover :: proc(
 		})
 		gui.node_open(ui, "tb_bg_kill_sel_t", {shrink = 0}, {
 			text_color  = term_color(p.text_on_accent if can_kill else p.text_faint),
-			font_size   = 11.5,
+			font_size   = TOP_BAR_NAME_FONT,
 			font_weight = .Semi_Bold,
 		}, klbl)
 		gui.node_close(ui)

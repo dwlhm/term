@@ -6,6 +6,7 @@ package term
 
 import "core:fmt"
 import "core:mem"
+import "core:strings"
 import "core:testing"
 import "core:time"
 import contract "../../../packages/composer/backend"
@@ -285,6 +286,38 @@ test_top_bar_ghost_flat_global_bg_popover_and_esc :: proc(t: ^testing.T) {
 	_tb_click_text(t, &f, "Overview")
 	testing.expect(t, overview_is_open(&f.app.overview), "Overview opens from BG popover")
 	testing.expect_value(t, overview_place(&f.app.overview).level, Overview_Level.Background)
+}
+
+@(test)
+test_top_bar_bg_popover_text_is_readable_and_fits :: proc(t: ^testing.T) {
+	f: TB_Fixture
+	_tb_setup(t, &f)
+	defer _tb_teardown(&f)
+	_, _ = _tb_add_tab(&f, "shell")
+	app_select_tab(f.app, 0)
+	LONG :: "a session name that is far too long for any row of this list to hold"
+	_ = sess_feat.session_registry_apply_row(&f.app.session_reg, {
+		id = 11, state = .Blocked, title = LONG, cwd = "/src/a-folder-name-that-is-also-far-too-long-for-its-row", elapsed_s = 180,
+	}, "", false)
+	gui_host_sync(&f.app.gui, false)
+	_tb_run(t, &f)
+	_tb_click_text(t, &f, "1")
+
+	name, folder: gui.Cmd
+	for c in gui.commands(&f.app.gui.ui) {
+		if c.kind != .Text do continue
+		if strings.has_prefix(c.text, "a session") do name = c
+		if strings.has_prefix(c.text, "a-folder") do folder = c
+	}
+	status, has_status := _tb_find_text(&f, "needs you")
+	peek, has_peek := _tb_find_text(&f, "Peek")
+	if !testing.expect(t, len(name.text) > 0 && len(folder.text) > 0 && has_status && has_peek, "the row is shown") do return
+	testing.expect_value(t, name.font_size, TOP_BAR_NAME_FONT)
+	for c in ([]gui.Cmd{folder, status, peek}) do testing.expect_value(t, c.font_size, TOP_BAR_META_FONT)
+	testing.expect(t, strings.has_suffix(name.text, "…") && strings.has_suffix(folder.text, "…"), "long text ends in an ellipsis")
+	testing.expect(t, name.rect.x + name.rect.w <= status.rect.x, "the name stays clear of the status")
+	testing.expect(t, status.rect.x + status.rect.w <= peek.rect.x, "the status stays clear of the buttons")
+	testing.expect(t, folder.rect.x + folder.rect.w <= peek.rect.x, "the folder stays clear of the buttons")
 }
 
 @(test)
