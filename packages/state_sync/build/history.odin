@@ -61,7 +61,7 @@ _history :: proc(b: ^_Builder, changed: ^[dynamic]ss.Row) -> bool {
 _history_row :: proc(b: ^_Builder, line: ss.Line) -> (ss.Row, bool) {
 	gr := grid.grid_get_row(&b.t.grid, int(line - b.t.grid.scrolled))
 	if gr == nil do return {line = line}, true
-	return _row(b, gr, line)
+	return _row(b, gr, line, _row_gen(&b.t.grid, gr))
 }
 
 // _settle_scrolled: lines that left the screen since the last frame are the
@@ -74,7 +74,7 @@ _settle_scrolled :: proc(b: ^_Builder, top: ss.Line) {
 		for line in max(s.top, top - i64(g.history_count)) ..< top {
 			gr := grid.grid_get_row(g, int(line - top))
 			gen, held := s.sent[{0, line}]
-			if gr != nil && (!held || gen != u64(gr.generation)) do _owe(s, line)
+			if gr != nil && (!held || gen != _row_gen(g, gr)) do _owe(s, line)
 		}
 	}
 	gone := make([dynamic]ss.Sent_Key, 0, 4, b.allocator)

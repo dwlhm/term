@@ -31,6 +31,7 @@ Grid :: struct {
 	history_count: int,
 	history_limit: int, // 0 for the alternate screen: scrolling never becomes scrollback
 	scrolled:      i64, // rows ever scrolled off the top: line = scrolled + row names a row across scrolls
+	scroll_generation: u32, // origin changes that keep scrolled and logical line numbers fixed
 	// layout_gen grows whenever lines stop naming the same content (reflow,
 	// history cleared): a (line, gen) seen before it means nothing after it.
 	layout_gen:    u32,
@@ -341,24 +342,21 @@ grid_scroll_down :: proc(
 
 	actual := min(n, b - t + 1)
 
-	// O(1) fast path: full-screen scroll. Moving the origin back would shift
-	// the history window onto rows dropped off the bottom, so it only applies
-	// while there is no history.
+	// Moving the origin back would overwrite history with rows dropped
+	// from the bottom. Only use this path while history is empty.
 	if t == 0 && b == g.row_count - 1 && g.history_count == 0 {
-		g.origin = (g.origin - actual + g.capacity) % g.capacity
-		// Clear top exposed rows
+		g.origin -= actual
+		if g.origin < 0 do g.origin += g.capacity
+		g.scroll_generation += 1
 		for i in 0..<actual {
 			phys := grid_physical_row(g, i)
 			grid_ensure_row(g, phys)
 			_row_reset(&g.rows[phys], fill, dc)
 		}
-		if d != nil {
-			damage.damage_mark_all(d, 1)
-		}
+		if d != nil do damage.damage_mark_all(d, 1)
 		return actual
 	}
 
-	// Sub-region scroll: rotate Row headers downward; vacated rows end up on top.
 	length := b - t + 1
 	base := grid_physical_row(g, t)
 	_rotate_rows(g, base, length, (length - actual) % length)
@@ -407,10 +405,17 @@ _rotate_rows :: proc(g: ^Grid, base, length, shift: int) #no_bounds_check {
 			j := i + shift
 			if j >= length do j -= length
 			if j == c do break
-			g.rows[_ring_step(g, base, i)] = g.rows[_ring_step(g, base, j)]
+			dst := &g.rows[_ring_step(g, base, i)]
+			// State sync versions logical lines. Keep the destination's
+			// generation until _mark_region advances it after the rotation.
+			gen := dst.generation
+			dst^ = g.rows[_ring_step(g, base, j)]
+			dst.generation = gen
 			i = j
 		}
-		g.rows[_ring_step(g, base, i)] = held
+		dst := &g.rows[_ring_step(g, base, i)]
+		held.generation = dst.generation
+		dst^ = held
 	}
 }
 

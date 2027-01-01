@@ -70,6 +70,7 @@ Term_App :: struct {
 	mux:           mux_feat.Multiplexer,
 	diag:          Diagnostics,
 	sync_output:   Sync_Output_State,
+	pending_redraw: App_Event_Dirty,
 	session_reg:   sess_feat.Session_Registry,
 	clients:       client_feat.Client_Set, // this machine's core and each linked peer's (term attach --peer)
 	quit:          App_Quit_State,
@@ -566,15 +567,16 @@ app_run :: proc(app: ^Term_App) {
 		cursor_damaged := app_sync_cursor_layer(app, now_ns)
 		anim_damaged := app_sync_kitty_anim_deadline(app, now_ns, now_unix_ms)
 		gui_host_sync(&app.gui, drop_effect_has_waves(&app.drop_effect))
-		needs_frame := term_dirty || chrome_dirty || cursor_damaged || anim_damaged || app_needs_animation(app) || app_gui_wait_ms(app) == 0 || app.composer.sched.force_next || app.composer.sched.damage_pending
+		other_damage := cursor_damaged || anim_damaged || app_needs_animation(app) || app_gui_wait_ms(app) == 0 || app.composer.sched.force_next || app.composer.sched.damage_pending
+		draw, ready := app_frame_ready(app, now, {term = term_dirty, chrome = chrome_dirty}, other_damage)
 
 		// Render only on real change, cursor toggle, or active animation; stay parked otherwise.
 		// A window nobody sees waits one frame instead (its damage stays pending for the expose).
-		if needs_frame && !app.window_visible {
+		if !app.window_visible && (term_dirty || chrome_dirty || other_damage) {
 			time.sleep(HIDDEN_FRAME_MS * time.Millisecond)
-		} else if needs_frame && !app_sync_output_hold(app, now) {
+		} else if ready {
 			frame_start := time.tick_now()
-			app_render_frame(app, term_dirty, chrome_dirty)
+			app_render_frame(app, draw.term, draw.chrome)
 			telemetry.telemetry_end_frame(&app.diag.tel, u64(time.tick_since(frame_start)))
 			// No target came (surface occluded before or without a window event): pace like a
 			// presented frame, and keep trying so the window is drawn as soon as it shows.

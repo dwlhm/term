@@ -9,6 +9,57 @@ import "core:testing"
 import ss ".."
 import build "../build"
 import terminal "../../vt"
+import grid "../../vt/grid"
+
+@(test)
+test_reverse_scroll_then_retire_before_frame :: proc(t: ^testing.T) {
+	r := rig_open(t, 5, 12)
+	defer rig_close(r)
+	rig_feed(r, "A\r\nB\r\nC\r\nD\r\nE")
+	first, ok := rig_pump(t, r)
+	if !ok do return
+	g := &r.term.grid
+	_ = grid.grid_scroll_down(g, nil, 0, 4, 1)
+	_ = grid.grid_scroll_up(g, nil, 0, 4, 2)
+	next, delivered := rig_pump(t, r)
+	if !delivered || !mirror_matches_core(t, r) do return
+	testing.expect_value(t, next.epoch, first.epoch)
+	for want, i in ([]string{"", "A"}) {
+		line, held := ss.mirror_line(&r.mirror, 0, ss.Line(i))
+		testing.expect(t, held)
+		testing.expect_value(t, row_text(line), want)
+	}
+	idle, sent := rig_pump(t, r)
+	if !sent do return
+	for view in idle.views do testing.expect_value(t, len(view.changed), 0)
+	_ = grid.grid_scroll_up(g, nil, 0, 4, 1)
+	up, synced := rig_pump(t, r)
+	if !synced || !mirror_matches_core(t, r) do return
+	testing.expect_value(t, len(up.views[0].changed), 1)
+}
+
+@(test)
+test_scroll_replaces_rows_with_colliding_generations :: proc(t: ^testing.T) {
+	for mode in 0 ..< 3 {
+		r := rig_open(t, 5, 12)
+		defer rig_close(r)
+		rig_feed(r, "A\r\nB\r\nC\r\nD\r\nE")
+		if mode == 1 do rig_feed(r, "\x1b[2;1HX")
+		if mode == 2 do rig_feed(r, "\x1b[3;1HY")
+		first, ok := rig_pump(t, r)
+		if !ok do return
+		g := &r.term.grid
+		switch mode {
+		case 0: _ = grid.grid_scroll_down(g, nil, 0, 4, 1)
+		case 1: _ = grid.grid_scroll_up(g, nil, 1, 3, 1)
+		case 2: _ = grid.grid_scroll_down(g, nil, 1, 3, 1)
+		}
+		next, delivered := rig_pump(t, r)
+		if !delivered || !mirror_matches_core(t, r) do return
+		testing.expect_value(t, next.epoch, first.epoch)
+		testing.expect_value(t, len(next.views[0].changed), 5 if mode == 0 else 3)
+	}
+}
 
 // SS1: frame epoch pertama sama dengan layar core (teks, gaya, kursor) untuk
 // layar acak.

@@ -12,6 +12,17 @@ import core_terminal "../../../packages/vt"
 
 SYNC_OUTPUT_HOLD_MS :: f64(150.0)
 
+app_frame_ready :: proc(app: ^Term_App, now: time.Time, dirty: App_Event_Dirty, other_damage: bool) -> (App_Event_Dirty, bool) {
+	pending := &app.pending_redraw
+	pending.term = pending.term || dirty.term
+	pending.chrome = pending.chrome || dirty.chrome
+	if !app.window_visible || !(pending.term || pending.chrome || other_damage) do return {}, false
+	if app_sync_output_hold(app, now) do return {}, false
+	draw := pending^
+	pending^ = {}
+	return draw, true
+}
+
 Sync_Output_State :: struct {
 	holding: bool,
 	since:   time.Time,

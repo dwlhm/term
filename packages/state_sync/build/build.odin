@@ -103,6 +103,13 @@ _rows :: proc(b: ^_Builder) -> bool {
 	return _surfaces(b)
 }
 
+// A reverse scroll can move an equally versioned row onto the same line.
+// Keep the grid's scroll generation in the high half, including on retirement.
+@(private)
+_row_gen :: #force_inline proc(g: ^grid.Grid, gr: ^grid.Row) -> u64 {
+	return (u64(g.scroll_generation) << 32) | u64(gr.generation)
+}
+
 // _changed_rows: grid id's visible rows the client does not hold, recorded
 // as sent; false = the style table overflowed.
 @(private)
@@ -112,10 +119,11 @@ _changed_rows :: proc(b: ^_Builder, id: ss.Grid_Id, g: ^grid.Grid) -> (changed: 
 		gr := grid.grid_get_row(g, row)
 		if gr == nil do continue
 		key := ss.Sent_Key{id, g.scrolled + i64(row)}
-		if gen, held := b.s.sent[key]; held && gen == u64(gr.generation) do continue
-		r := _row(b, gr, key.line) or_return
+		version := _row_gen(g, gr)
+		if gen, held := b.s.sent[key]; held && gen == version do continue
+		r := _row(b, gr, key.line, version) or_return
 		append(&changed, r)
-		b.s.sent[key] = u64(gr.generation)
+		b.s.sent[key] = version
 	}
 	return changed, true
 }
@@ -129,7 +137,7 @@ _add_view :: proc(b: ^_Builder, id: ss.Grid_Id, g: ^grid.Grid, changed: [dynamic
 }
 
 @(private)
-_row :: proc(b: ^_Builder, gr: ^grid.Row, line: ss.Line) -> (r: ss.Row, ok: bool) {
+_row :: proc(b: ^_Builder, gr: ^grid.Row, line: ss.Line, version: u64) -> (r: ss.Row, ok: bool) {
 	row_runs(b.t, gr, &b.cells, &b.text)
 	runs := make([]ss.Run, len(b.cells), b.allocator)
 	for c, i in b.cells {
@@ -139,7 +147,7 @@ _row :: proc(b: ^_Builder, gr: ^grid.Row, line: ss.Line) -> (r: ss.Row, ok: bool
 	}
 	// Run texts point into b.text: keep this row's bytes, start fresh for the next.
 	b.text = make([dynamic]u8, 0, 256, b.allocator)
-	r = {line = line, gen = u64(gr.generation), runs = runs}
+	r = {line = line, gen = version, runs = runs}
 	if gr.wrap do r.flags += {.Wrap}
 	if gr.is_prompt do r.flags += {.Prompt}
 	return r, true
