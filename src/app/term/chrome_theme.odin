@@ -197,11 +197,10 @@ term_popup_chips_theme :: proc "contextless" (p: ui.Chrome_Palette) -> gui_widge
 		open_border       = gui.Color(p.accent),
 		shadow            = term_shadow(p.shadow_md),
 		avatar_text       = gui.Color(p.text_on_accent),
-		avatar_ring       = gui.Color(p.surface),
+		open_bg           = gui.Color(p.surface_raised), // as the active tab's
 		label_text        = gui.Color(p.text),
 		running           = gui.Color(p.accent),
-		more_bg           = gui.Color(p.surface_raised),
-		more_hover_bg     = gui.Color(p.surface_hover),
+		slot_hover_bg     = gui.Color(p.pill_hover),
 		divider           = gui.Color(p.divider),
 		add_icon          = gui.Color(p.text_muted),
 		add_hover_bg      = gui.Color(p.pill_hover),
@@ -211,7 +210,6 @@ term_popup_chips_theme :: proc "contextless" (p: ui.Chrome_Palette) -> gui_widge
 		radius            = PILL_H / 2,
 		gap               = 0,
 		chip_overlap      = 4, // leaves 7 px right padding clearance past each label
-		stack_overlap     = 6, // 22 px avatars with 2 px ring stay clearly readable
 		font_size         = TOP_BAR_NAME_FONT,
 		avatar_font_size  = TOP_BAR_META_FONT,
 	}

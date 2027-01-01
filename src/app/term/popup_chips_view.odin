@@ -178,21 +178,18 @@ _np_alpha :: proc "contextless" (c: gui.Color, a: f32) -> gui.Color {
 	return gui.rgba(r, g, b, u8(base * clamp(a, 0, 1) * 255 + 0.5))
 }
 
-// popup_chips_unified_width is the width of the single unified popup pill (stacked avatars +
-// count + inline New Popup button when count > 0, or standalone New Popup pill when count == 0).
-popup_chips_unified_width :: proc(ui: ^gui.Ui, count: int, compact: bool) -> f32 {
+// popup_chips_unified_width is the width of the single unified popup pill (avatars + count +
+// inline New Popup button when count > 0, or standalone New Popup pill, whose label compact
+// drops, when count == 0). max_avatars limits the avatars, as a narrow window does.
+popup_chips_unified_width :: proc(ui: ^gui.Ui, count: int, compact: bool, max_avatars := gui_widgets.POPUP_CHIPS_MAX_AVATARS) -> f32 {
 	if ui == nil do return 0
 	if count <= 0 do return top_bar_new_popup_width(ui, compact)
-	theme := term_popup_chips_theme(term_palette())
-	if compact {
-		return gui_widgets.popup_chips_stack_width(ui, count, theme, show_count = true, show_add = true)
-	}
-	return gui_widgets.popup_chips_stack_width(ui, count, theme, show_count = true, show_add = true, singular = "popup", plural = "popups")
+	return gui_widgets.popup_chips_stack_width(ui, count, term_popup_chips_theme(term_palette()), show_count = true, show_add = true, max_avatars = max_avatars)
 }
 
 // popup_chips_build_unified draws the single unified popup pill ending at right_x:
-//   - count > 0: one stacked-avatar pill where each avatar opens its popup directly,
-//     the count badge opens the popup list popover, and the inline "+" creates a popup.
+//   - count > 0: one pill with the avatars side by side, where each opens its popup directly,
+//     the count opens the popup list popover, and the inline "+" creates a popup.
 //   - count == 0: standalone New Popup pill ending at right_x
 popup_chips_build_unified :: proc(
 	ui: ^gui.Ui,
@@ -219,8 +216,6 @@ popup_chips_build_unified :: proc(
 		always_stack            = true,
 		clickable_stack_avatars = true,
 		show_count              = true,
-		count_singular          = "" if compact_empty else "popup",
-		count_plural            = "" if compact_empty else "popups",
 		count_hint              = "Show all popups",
 		show_add_button         = true,
 		add_hint                = NEW_POPUP_LABEL,

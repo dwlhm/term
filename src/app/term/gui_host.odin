@@ -603,10 +603,6 @@ _gui_host_build_top_bar :: proc(h: ^Gui_Host_State, pill: Gui_Pill_Props) {
 		full_np_w := top_bar_new_popup_width(&h.ui, false)
 		min_left_need := margin + 240 + (toast_w + TOP_BAR_GAP if toast_shown else f32(0))
 		compact_empty = min_left_need + TOP_BAR_GAP + full_np_w > popup_right_x
-	} else {
-		full_pw := popup_chips_unified_width(&h.ui, chips.count, false)
-		min_left_need := margin + 240 + (toast_compact_w + TOP_BAR_GAP if toast_shown else f32(0))
-		compact_empty = min_left_need + TOP_BAR_GAP + full_pw > popup_right_x
 	}
 	popup_w := popup_chips_unified_width(&h.ui, chips.count, compact_empty)
 	right_wall := popup_right_x - popup_w - TOP_BAR_GAP
@@ -654,7 +650,7 @@ _gui_host_build_top_bar :: proc(h: ^Gui_Host_State, pill: Gui_Pill_Props) {
 		toast_x := tb_res.left_end_x + TOP_BAR_GAP
 		// In a narrow window the popup stack gives up avatars before the toast is cut off.
 		if missing := toast_x + TOP_BAR_TOAST_ROOM - right_wall; missing > 0 && chips.count > 1 {
-			given := clamp(popup_w - popup_chips_unified_width(&h.ui, 1, compact_empty), 0, missing)
+			given := clamp(popup_w - popup_chips_unified_width(&h.ui, chips.count, compact_empty, max_avatars = 1), 0, missing)
 			popup_w -= given
 			right_wall += given
 		}
@@ -668,7 +664,7 @@ _gui_host_build_top_bar :: proc(h: ^Gui_Host_State, pill: Gui_Pill_Props) {
 		if avail_toast_w >= 48 do _gui_host_build_toast(h, toast)
 	}
 
-	// Unified Single Popup Pill (stacked avatars + count + inline New Popup when count > 0).
+	// Unified Single Popup Pill (avatars + count + inline New Popup when count > 0).
 	chips_opacity := pill.alpha * (UNFOCUSED_OPACITY if pill.dimmed else 1)
 	popup_avail_w := max(f32(48), popup_right_x - max(tb_res.left_end_x, h.toast_right) - TOP_BAR_GAP)
 	if popup_right_x - tb_res.left_end_x - TOP_BAR_GAP >= popup_w {

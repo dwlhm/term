@@ -33,6 +33,9 @@ THEME :: Theme {
 // without transparency, too little to cut into one that has its own outline.
 icon_radius :: proc "contextless" (size: f32) -> f32 {return size * 0.16}
 
+// letter_tile_radius is the corner radius of the tile size wide that shows a letter in place of a
+// program icon: a rounded square, so that the two look alike side by side.
+letter_tile_radius :: proc "contextless" (size: f32) -> f32 {return size * 0.28}
 // box opens a container for the body that follows: `if box(ui, style) {...}`.
 @(deferred_in_out = box_end)
 box :: proc(ui: ^gui.Ui, style: gui.Style = {}, visual: gui.Visual = {}, key: u64 = 0, scope: keymap.Scope = keymap.ROOT, loc := #caller_location) -> bool {

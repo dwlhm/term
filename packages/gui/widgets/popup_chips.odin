@@ -2,8 +2,8 @@ package gui_widgets
 
 // Popup chips: one pill per popup in a row that ends at right_x. When there
 // are more than POPUP_CHIPS_MAX_ROW popups or the row is wider than max_width,
-// one pill takes its place: a stack of the first avatars and a "+N" badge for
-// the rest.
+// one pill takes its place, the stack: the first avatars side by side, the open
+// one on a fill of its own, and a "+N" badge for the rest.
 //
 //	res := w.popup_chips(ui, {right_x = width - 8, y = 8, max_width = room, chips = chips})
 //	if res.clicked do toggle(res.clicked_id)
@@ -28,7 +28,7 @@ Popup_Chip :: struct {
 	letter:       string, // in the avatar; may be empty
 	label:        string, // may be empty
 	avatar_color: gui.Color,
-	open:         bool, // draws the theme's open_border around the chip
+	open:         bool, // draws the theme's open_border around the chip, or open_bg behind its avatar in the stack
 	running:      bool, // draws a small spinner after the label
 	status:       string, // after the label; may be empty
 	status_color: gui.Color, // status and running spinner; 0 = theme.label_text and theme.running
@@ -43,11 +43,10 @@ Popup_Chips_Theme :: struct {
 	open_border:       gui.Color,
 	shadow:            gui.Shadow,
 	avatar_text:       gui.Color,
-	avatar_ring:       gui.Color, // parts the overlapping avatars of the stack
+	open_bg:           gui.Color, // behind the open avatar of the stack
 	label_text:        gui.Color,
 	running:           gui.Color,
-	more_bg:           gui.Color,
-	more_hover_bg:     gui.Color,
+	slot_hover_bg:     gui.Color, // behind a hovered avatar or badge of the stack
 	divider:           gui.Color,
 	add_icon:          gui.Color,
 	add_hover_bg:      gui.Color,
@@ -58,7 +57,6 @@ Popup_Chips_Theme :: struct {
 	radius:            f32,
 	gap:               f32,
 	chip_overlap:      f32, // > 0 pulls adjacent row chips together using negative left margin
-	stack_overlap:     f32, // <= 0 uses STACK_OVERLAP (2 px)
 	font_size:         f32,
 	avatar_font_size:  f32, // avatars and the "+N" badge
 }
@@ -72,11 +70,10 @@ POPUP_CHIPS_THEME_DEFAULT :: Popup_Chips_Theme {
 	open_border       = 0x89B4FAFF, // blue
 	shadow            = {offset = {0, 4}, blur = 14, color = 0x00000066}, // 0.4
 	avatar_text       = 0x11111BFF, // crust
-	avatar_ring       = 0x313244FF, // surface0
+	open_bg           = 0x45475AFF, // surface1
 	label_text        = 0xCDD6F4FF, // text
 	running           = 0x89B4FAFF, // blue
-	more_bg           = 0x45475AFF, // surface1
-	more_hover_bg     = 0x585B70FF, // surface2
+	slot_hover_bg     = 0x45475A80, // surface1, 50%
 	divider           = 0xFFFFFF1A, // 10% white
 	add_icon          = 0xA6ADC8FF, // subtext0
 	add_hover_bg      = 0x45475A80, // surface1, 50%
@@ -109,21 +106,19 @@ CHIP_RUNNING_W :: f32(1.6)
 @(private = "file")
 STACK_PAD_X :: f32(4)
 @(private = "file")
-STACK_AVATAR :: f32(22)
+STACK_PAD_Y :: f32(4)
 @(private = "file")
-STACK_OVERLAP :: f32(2)
+STACK_GAP :: f32(2) // between two slots
 @(private = "file")
-STACK_RING_W :: f32(2)
+STACK_SLOT_PAD :: f32(3) // around the avatar in its slot
 @(private = "file")
-STACK_MORE_PAD_X :: f32(7)
+STACK_MORE_PAD_X :: f32(6)
 @(private = "file")
-STACK_MORE_BYTES :: 48 // "+" + digits or "<N> <label>"
+STACK_MORE_BYTES :: 24 // "+" + digits
 @(private = "file")
-STACK_COUNT_GAP :: f32(4)
+STACK_DIVIDER_GAP :: f32(4) // on either side of the divider
 @(private = "file")
 STACK_DIVIDER_H :: f32(12)
-@(private = "file")
-STACK_ADD_SIZE :: f32(22)
 @(private = "file")
 STACK_ADD_ICON :: f32(14)
 
@@ -136,8 +131,6 @@ Popup_Chips_Props :: struct {
 	always_stack:            bool, // always render as one compact avatar-stack pill
 	clickable_stack_avatars: bool, // in stack mode, clicking an avatar selects that chip directly; badge opens overflow
 	show_count:              bool, // in stack mode, show total count badge even when all avatars fit
-	count_singular:          string, // optional unit label when total == 1 (e.g. "popup")
-	count_plural:            string, // optional unit label when total != 1 (e.g. "popups")
 	count_hint:              string, // optional hover tooltip for the stack count badge
 	show_add_button:         bool, // in stack mode, include divider + inline add action inside the pill
 	add_hint:                string, // optional hover tooltip for the inline add button
@@ -157,7 +150,6 @@ popup_chips_theme_resolve :: proc "contextless" (theme: Popup_Chips_Theme) -> Po
 	if theme == {} do return def
 	out := theme
 	if out.height <= 0 do out.height = def.height
-	if out.stack_overlap <= 0 do out.stack_overlap = STACK_OVERLAP
 	if out.font_size <= 0 do out.font_size = def.font_size
 	if out.avatar_font_size <= 0 do out.avatar_font_size = def.avatar_font_size
 	if out.divider == 0 do out.divider = def.divider
@@ -166,9 +158,10 @@ popup_chips_theme_resolve :: proc "contextless" (theme: Popup_Chips_Theme) -> Po
 	return out
 }
 
+// stack_slot_size is the side of the square that an avatar or the add button has in the stack.
 @(private = "file")
-_stack_overlap :: proc "contextless" (theme: ^Popup_Chips_Theme) -> f32 {
-	return theme.stack_overlap if theme.stack_overlap > 0 else STACK_OVERLAP
+stack_slot_size :: proc "contextless" (theme: ^Popup_Chips_Theme) -> f32 {
+	return theme.height - 2 * STACK_PAD_Y
 }
 
 // chip_width is the width that layout gives the chip.
@@ -196,118 +189,94 @@ chips_fit :: proc(ui: ^gui.Ui, props: ^Popup_Chips_Props, theme: ^Popup_Chips_Th
 }
 
 @(private = "file")
-count_text :: proc(buf: ^[STACK_MORE_BYTES]u8, total, shown: int, singular := "", plural := "") -> string {
+count_text :: proc(buf: ^[STACK_MORE_BYTES]u8, total, shown: int) -> string {
 	if total > shown {
 		buf[0] = '+'
 		digits := strconv.write_int(buf[1:], i64(total - shown), 10)
 		return string(buf[:1 + len(digits)])
 	}
-	digits := strconv.write_int(buf[:], i64(total), 10)
-	n := len(digits)
-	unit := singular if total == 1 else plural
-	if len(unit) > 0 && n + 1 + len(unit) <= len(buf) {
-		buf[n] = ' '
-		n += 1
-		n += copy(buf[n:], unit)
-	}
-	return string(buf[:n])
-}
-
-@(private = "file")
-_stack_inline_add_w :: proc "contextless" (show_add: bool) -> f32 {
-	if !show_add do return 0
-	return STACK_COUNT_GAP + 1 + STACK_COUNT_GAP + STACK_ADD_SIZE
+	return strconv.write_int(buf[:], i64(total), 10)
 }
 
 // stack_width is the width of the stack with shown avatars of count popups.
 @(private = "file")
-stack_width :: proc(ui: ^gui.Ui, count, shown: int, theme: ^Popup_Chips_Theme, show_count := false, show_add := false, singular := "", plural := "") -> f32 {
-	ov := _stack_overlap(theme)
-	width := 2 * STACK_PAD_X
-	if shown > 0 {
-		width += f32(shown) * (STACK_AVATAR - ov) + ov
-	}
-	has_badge := count > shown || show_count
-	if has_badge {
+stack_width :: proc(ui: ^gui.Ui, count, shown: int, theme: ^Popup_Chips_Theme, show_count := false, show_add := false) -> f32 {
+	slot := stack_slot_size(theme)
+	width := 2 * STACK_PAD_X + f32(shown) * slot + f32(max(shown - 1, 0)) * STACK_GAP
+	if count > shown || show_count {
 		buf: [STACK_MORE_BYTES]u8
-		text_w := gui.measure_text(ui, count_text(&buf, count, shown, singular, plural), theme.avatar_font_size).x
-		badge_w := max(text_w + 2 * STACK_MORE_PAD_X, STACK_AVATAR)
-		if shown > 0 {
-			width += (STACK_COUNT_GAP if count == shown else -ov) + badge_w
-		} else {
-			width += badge_w
-		}
+		text_w := gui.measure_text(ui, count_text(&buf, count, shown), theme.avatar_font_size).x
+		if shown > 0 do width += STACK_GAP
+		width += max(text_w + 2 * STACK_MORE_PAD_X, slot)
 	}
-	width += _stack_inline_add_w(show_add)
+	if show_add do width += 2 * STACK_DIVIDER_GAP + 1 + slot
 	return width
 }
 
 // popup_chips_stack_width is the room the row needs once its chips are a stack:
-// with every avatar the stack shows by itself. 0 without popups.
-popup_chips_stack_width :: proc(ui: ^gui.Ui, count: int, theme: Popup_Chips_Theme = {}, show_count := false, show_add := false, singular := "", plural := "") -> f32 {
+// with every avatar the stack shows by itself, or only the first max_avatars and
+// the badge for the others. 0 without popups.
+popup_chips_stack_width :: proc(ui: ^gui.Ui, count: int, theme: Popup_Chips_Theme = {}, show_count := false, show_add := false, max_avatars := POPUP_CHIPS_MAX_AVATARS) -> f32 {
 	if ui == nil || count <= 0 do return 0
 	resolved := popup_chips_theme_resolve(theme)
-	return stack_width(ui, count, min(count, POPUP_CHIPS_MAX_AVATARS), &resolved, show_count, show_add, singular, plural)
+	return stack_width(ui, count, min(count, max_avatars, POPUP_CHIPS_MAX_AVATARS), &resolved, show_count, show_add)
 }
 
 // stack_avatar_count is how many avatars fit max_width beside the badge that
 // counts the others.
 @(private = "file")
-stack_avatar_count :: proc(ui: ^gui.Ui, count: int, max_width: f32, theme: ^Popup_Chips_Theme, show_count := false, show_add := false, singular := "", plural := "") -> int {
+stack_avatar_count :: proc(ui: ^gui.Ui, count: int, max_width: f32, theme: ^Popup_Chips_Theme, show_count := false, show_add := false) -> int {
 	for shown := min(count, POPUP_CHIPS_MAX_AVATARS); shown > 0; shown -= 1 {
-		if stack_width(ui, count, shown, theme, show_count, show_add, singular, plural) <= max_width do return shown
+		if stack_width(ui, count, shown, theme, show_count, show_add) <= max_width do return shown
 	}
 	return 0
 }
 
 @(private = "file")
-avatar :: proc(ui: ^gui.Ui, c: ^Popup_Chip, size: f32, margin_left: f32, ring: gui.Shadow, theme: ^Popup_Chips_Theme, interactive := false) -> (clicked, hovered: bool, node: u32) {
+avatar :: proc(ui: ^gui.Ui, c: ^Popup_Chip, size: f32, theme: ^Popup_Chips_Theme) {
 	style := gui.Style {
 		width       = gui.px(size),
 		height      = gui.px(size),
 		shrink      = 0,
-		margin      = {left = gui.px(margin_left)},
 		justify     = .Center,
 		align_items = .Center,
 	}
-	if !interactive {
-		if c.icon.key != 0 {
-			// The ring is filled, so a transparent icon needs something between the two.
-			_ = box(ui, style, {bg = theme.avatar_ring if ring.color != 0 else 0, image = c.icon, radius = icon_radius(size), shadow = ring}, key = c.id)
-			return false, false, gui.NONE
-		}
-		if box(ui, style, {bg = c.avatar_color, radius = size / 2, shadow = ring}, key = c.id) {
-			if len(c.letter) > 0 do label(ui, c.letter, theme.avatar_text, theme.avatar_font_size, .Bold)
-		}
-		return false, false, gui.NONE
-	}
-
-	n := gui.node_open(ui, "popup_stack_avatar", style, {}, key = c.id)
-	defer gui.node_close(ui)
-	r := gui.response(ui, n)
-	hovered = .Hovered in r
-	vis := gui.Visual {
-		radius = size / 2,
-		shadow = gui.Shadow{spread = STACK_RING_W, color = theme.open_border} if hovered else ring,
-		cursor = .Pointer,
-		flags  = {.Hit},
-	}
-	if hovered {
-		vis.border_color = theme.label_text
-		vis.border_width = 1.5
-		vis.offset = {0, -1.5}
-	}
 	if c.icon.key != 0 {
-		vis.bg = theme.avatar_ring // as above
-		vis.radius = icon_radius(size)
-		vis.image = c.icon
-		gui.node_set_visual(ui, n, vis)
-	} else {
-		vis.bg = c.avatar_color
-		gui.node_set_visual(ui, n, vis)
+		_ = box(ui, style, {image = c.icon, radius = icon_radius(size)}, key = c.id)
+		return
+	}
+	if box(ui, style, {bg = c.avatar_color, radius = letter_tile_radius(size)}, key = c.id) {
 		if len(c.letter) > 0 do label(ui, c.letter, theme.avatar_text, theme.avatar_font_size, .Bold)
 	}
-	return .Clicked in r, hovered, n
+}
+
+// stack_slot draws a chip of the stack: its avatar on a square that is filled when the chip is
+// open or, if interactive, hovered.
+@(private = "file")
+stack_slot :: proc(ui: ^gui.Ui, c: ^Popup_Chip, theme: ^Popup_Chips_Theme, interactive: bool) -> (clicked, hovered: bool, node: u32) {
+	size := stack_slot_size(theme)
+	node = gui.node_open(ui, "popup_stack_avatar", {
+		width       = gui.px(size),
+		height      = gui.px(size),
+		shrink      = 0,
+		justify     = .Center,
+		align_items = .Center,
+	}, {}, key = c.id)
+	defer gui.node_close(ui)
+	visual := gui.Visual{radius = letter_tile_radius(size)}
+	if interactive {
+		r := gui.response(ui, node)
+		clicked, hovered = .Clicked in r, .Hovered in r
+		visual.cursor, visual.flags = .Pointer, {.Hit}
+	}
+	if c.open {
+		visual.bg, visual.border_color, visual.border_width = theme.open_bg, theme.stack_border, theme.border_width
+	} else if hovered {
+		visual.bg = theme.slot_hover_bg
+	}
+	gui.node_set_visual(ui, node, visual)
+	avatar(ui, c, size - 2 * STACK_SLOT_PAD, theme)
+	return
 }
 
 @(private = "file")
@@ -334,7 +303,7 @@ chip :: proc(ui: ^gui.Ui, c: ^Popup_Chip, theme: ^Popup_Chips_Theme, margin_left
 	n := gui.node_open(ui, "popup_chip", style, visual, key = c.id)
 	defer gui.node_close(ui)
 
-	avatar(ui, c, CHIP_AVATAR, 0, {}, theme)
+	avatar(ui, c, CHIP_AVATAR, theme)
 	if len(c.label) > 0 do label(ui, c.label, theme.label_text, theme.font_size)
 	if c.running do spinner(ui, CHIP_RUNNING, CHIP_RUNNING_W, c.status_color if c.status_color != 0 else theme.running)
 	if len(c.status) > 0 {
@@ -354,9 +323,10 @@ _pc_alpha :: proc "contextless" (c: gui.Color, a: f32) -> gui.Color {
 
 @(private = "file")
 _inline_add_button :: proc(ui: ^gui.Ui, theme: ^Popup_Chips_Theme, hint: string = "") -> (clicked: bool) {
+	size := stack_slot_size(theme)
 	style := gui.Style {
-		width       = gui.px(STACK_ADD_SIZE),
-		height      = gui.px(STACK_ADD_SIZE),
+		width       = gui.px(size),
+		height      = gui.px(size),
 		shrink      = 0,
 		justify     = .Center,
 		align_items = .Center,
@@ -367,7 +337,7 @@ _inline_add_button :: proc(ui: ^gui.Ui, theme: ^Popup_Chips_Theme, hint: string 
 	hovered := .Hovered in r
 	gui.node_set_visual(ui, n, {
 		bg     = theme.add_hover_bg if hovered else 0,
-		radius = STACK_ADD_SIZE / 2,
+		radius = letter_tile_radius(size),
 		cursor = .Pointer,
 		flags  = {.Hit},
 	})
@@ -399,7 +369,7 @@ _inline_add_button :: proc(ui: ^gui.Ui, theme: ^Popup_Chips_Theme, hint: string 
 		hint_w := gui.measure_text(ui, hint, theme.avatar_font_size).x + 14
 		gui.node_open(ui, "psa_hint", {
 			position    = .Absolute,
-			inset       = {left = gui.px(STACK_ADD_SIZE - hint_w), top = gui.px(STACK_ADD_SIZE + 8)},
+			inset       = {left = gui.px(size - hint_w), top = gui.px(size + 8)},
 			width       = gui.px(hint_w),
 			height      = gui.px(hint_h),
 			justify     = .Center,
@@ -447,20 +417,20 @@ _draw_stack_hint :: proc(ui: ^gui.Ui, text: string, anchor: gui.Layout_Rect, sta
 @(private = "file")
 avatar_stack :: proc(ui: ^gui.Ui, props: ^Popup_Chips_Props, theme: ^Popup_Chips_Theme) -> (clicked: bool, clicked_id: u64, stack_clicked, add_clicked: bool) {
 	chips := props.chips
-	any_open := false
-	for &c in chips do if c.open { any_open = true; break }
+	slot := stack_slot_size(theme)
 	style := gui.Style {
 		height      = gui.px(theme.height),
 		shrink      = 0,
 		padding     = {left = gui.px(STACK_PAD_X), right = gui.px(STACK_PAD_X)},
 		align_items = .Center,
+		column_gap  = gui.px(STACK_GAP),
 	}
 	visual := gui.Visual {
 		bg            = theme.bg,
 		top_highlight = theme.top_highlight,
 		bottom_shade  = theme.bottom_shade,
-		border_color  = theme.open_border if any_open else theme.stack_border,
-		border_width  = theme.open_border_width if any_open else theme.border_width,
+		border_color  = theme.stack_border,
+		border_width  = theme.border_width,
 		radius        = theme.radius,
 		shadow        = theme.shadow,
 	}
@@ -477,19 +447,17 @@ avatar_stack :: proc(ui: ^gui.Ui, props: ^Popup_Chips_Props, theme: ^Popup_Chips
 		trigger_n = gui.node_open(ui, "popup_stack_trigger", {
 			height      = gui.px(theme.height),
 			align_items = .Center,
+			column_gap  = gui.px(STACK_GAP),
 		}, {cursor = .Pointer, flags = {.Hit}})
 	}
 	r := gui.response(ui, trigger_n) if !separate_targets else gui.Response{}
 
-	ring := gui.Shadow{spread = STACK_RING_W, color = theme.avatar_ring}
-	open_ring := gui.Shadow{spread = STACK_RING_W, color = theme.open_border}
-	ov := _stack_overlap(theme)
-	shown := stack_avatar_count(ui, len(chips), props.max_width, theme, props.show_count, props.show_add_button, props.count_singular, props.count_plural)
+	shown := stack_avatar_count(ui, len(chips), props.max_width, theme, props.show_count, props.show_add_button)
 
 	hint_text := ""
 	hint_anchor: gui.Layout_Rect
-	for &c, i in chips[:shown] {
-		av_clicked, av_hov, av_node := avatar(ui, &c, STACK_AVATAR, -ov if i > 0 else 0, open_ring if c.open else ring, theme, separate_targets)
+	for &c in chips[:shown] {
+		av_clicked, av_hov, av_node := stack_slot(ui, &c, theme, separate_targets)
 		if av_clicked {
 			clicked = true
 			clicked_id = c.id
@@ -504,16 +472,11 @@ avatar_stack :: proc(ui: ^gui.Ui, props: ^Popup_Chips_Props, theme: ^Popup_Chips
 
 	has_badge := len(chips) > shown || props.show_count
 	if has_badge {
-		ml := f32(0)
-		if shown > 0 {
-			ml = STACK_COUNT_GAP if len(chips) == shown else -ov
-		}
 		more_style := gui.Style {
-			height      = gui.px(STACK_AVATAR),
-			min_width   = gui.px(STACK_AVATAR),
+			height      = gui.px(slot),
+			min_width   = gui.px(slot),
 			shrink      = 0,
-			margin      = {left = gui.px(ml)},
-			padding     = {left = gui.px(STACK_MORE_PAD_X), right = gui.px(STACK_MORE_PAD_X)},
+			padding    = {left = gui.px(STACK_MORE_PAD_X), right = gui.px(STACK_MORE_PAD_X)},
 			justify     = .Center,
 			align_items = .Center,
 		}
@@ -522,16 +485,13 @@ avatar_stack :: proc(ui: ^gui.Ui, props: ^Popup_Chips_Props, theme: ^Popup_Chips
 			br := gui.response(ui, bn)
 			bhov := .Hovered in br
 			gui.node_set_visual(ui, bn, {
-				bg           = theme.more_hover_bg if bhov else theme.more_bg,
-				border_color = theme.open_border if bhov else 0,
-				border_width = 1 if bhov else 0,
-				radius       = STACK_AVATAR / 2,
-				shadow       = ring if len(chips) > shown else {},
-				cursor       = .Pointer,
-				flags        = {.Hit},
+				bg     = theme.slot_hover_bg if bhov else 0,
+				radius = letter_tile_radius(slot),
+				cursor = .Pointer,
+				flags  = {.Hit},
 			})
 			buf: [STACK_MORE_BYTES]u8
-			label(ui, count_text(&buf, len(chips), shown, props.count_singular, props.count_plural), theme.label_text, theme.avatar_font_size, .Bold)
+			label(ui, count_text(&buf, len(chips), shown), theme.label_text, theme.avatar_font_size, .Bold)
 			gui.node_close(ui)
 			if .Clicked in br do stack_clicked = true
 			if bhov && len(props.count_hint) > 0 {
@@ -542,13 +502,12 @@ avatar_stack :: proc(ui: ^gui.Ui, props: ^Popup_Chips_Props, theme: ^Popup_Chips
 			}
 		} else {
 			more_visual := gui.Visual {
-				bg     = theme.more_hover_bg if .Hovered in r else theme.more_bg,
-				radius = STACK_AVATAR / 2,
-				shadow = ring if len(chips) > shown else {},
+				bg     = theme.slot_hover_bg if .Hovered in r else 0,
+				radius = letter_tile_radius(slot),
 			}
 			if box(ui, more_style, more_visual) {
 				buf: [STACK_MORE_BYTES]u8 // node_open copies the text
-				label(ui, count_text(&buf, len(chips), shown, props.count_singular, props.count_plural), theme.label_text, theme.avatar_font_size, .Bold)
+				label(ui, count_text(&buf, len(chips), shown), theme.label_text, theme.avatar_font_size, .Bold)
 			}
 		}
 	}
@@ -558,7 +517,7 @@ avatar_stack :: proc(ui: ^gui.Ui, props: ^Popup_Chips_Props, theme: ^Popup_Chips
 			width  = gui.px(1),
 			height = gui.px(STACK_DIVIDER_H),
 			shrink = 0,
-			margin = {left = gui.px(STACK_COUNT_GAP), right = gui.px(STACK_COUNT_GAP)},
+			margin = {left = gui.px(STACK_DIVIDER_GAP - STACK_GAP), right = gui.px(STACK_DIVIDER_GAP - STACK_GAP)},
 		}, {bg = theme.divider}) {}
 		add_clicked = _inline_add_button(ui, theme, props.add_hint)
 	}

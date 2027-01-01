@@ -146,7 +146,7 @@ popup_chips_row_look :: proc(t: ^testing.T) {
 
 		circle := find_cmd(t, &u, .Rect, {rect.x + 5, Y + 5, 20, 20})
 		testing.expect_value(t, circle.color, THREE[i].avatar_color)
-		testing.expect_value(t, circle.radius, 10)
+		testing.expect_value(t, circle.radius, w.letter_tile_radius(20))
 		letter := text_cmd(t, &u, THREE[i].letter)
 		testing.expect_value(t, letter.color, gui.Color(0x11111BFF))
 		testing.expect_value(t, letter.font_size, 10)
@@ -253,8 +253,8 @@ popup_chips_status_and_running :: proc(t: ^testing.T) {
 	testing.expect_value(t, count(&u, .Border), 1)
 }
 
-// A transparent icon keeps its outline: it is not cut round, and in a stack it covers the filled
-// ring and the avatar before it with the ring's color instead of showing them.
+// A transparent icon keeps its outline: it is not cut round, and nothing is drawn behind it but
+// the chip or the stack.
 @(test)
 popup_chips_transparent_icon :: proc(t: ^testing.T) {
 	u: gui.Ui
@@ -265,11 +265,11 @@ popup_chips_transparent_icon :: proc(t: ^testing.T) {
 	for &c in chips do c.icon = {key = 7, version = 1, uv = {0, 0, 1, 1}}
 
 	frame(&u, props_of(chips[:], 300))
-	avatar := gui.Layout_Rect{RIGHT - 140 + 4, Y + 4, 22, 22}
-	testing.expect_value(t, find_cmd(t, &u, .Image, avatar).radius, w.icon_radius(22))
-	testing.expect_value(t, find_cmd(t, &u, .Rect, avatar).color, gui.Color(0x313244FF))
+	avatar := gui.Layout_Rect{RIGHT - 158 + 7, Y + 7, 16, 16}
+	testing.expect_value(t, find_cmd(t, &u, .Image, avatar).radius, w.icon_radius(16))
+	testing.expect_value(t, count(&u, .Image), 5)
+	testing.expect_value(t, count(&u, .Rect), 1)
 
-	// A chip of its own has no ring, so nothing is behind the icon but the chip.
 	frame(&u, props_of(chips[:1], 300))
 	testing.expect_value(t, count(&u, .Image), 1)
 	testing.expect_value(t, count(&u, .Rect), 1)
@@ -282,27 +282,28 @@ popup_chips_stack_look :: proc(t: ^testing.T) {
 	defer stop(t, &u)
 	chips: [24]w.Popup_Chip
 	many(chips[:])
+	chips[1].open = true
 	frame(&u, props_of(chips[:], 300))
 
-	// 4 + 22 + 4 * 20 + (32 - 2) + 4
-	pill := gui.Layout_Rect{RIGHT - 140, Y, 140, 30}
+	// 4 + 5 * 22 + 5 * 2 + 30 + 4: the avatars are side by side, none covers another.
+	pill := gui.Layout_Rect{RIGHT - 158, Y, 158, 30}
 	testing.expect_value(t, find_cmd(t, &u, .Rect, pill).color, gui.Color(0x313244F0))
-	testing.expect_value(t, find_cmd(t, &u, .Border, pill).color, gui.Color(0xFFFFFF14))
-	testing.expect_value(t, count(&u, .Border), 1)
-	testing.expect_value(t, count(&u, .Rect), 7) // pill, 5 avatars, badge
+	testing.expect_value(t, find_cmd(t, &u, .Border, pill).color, gui.Color(0xFFFFFF14)) // also with an open chip
+	testing.expect_value(t, count(&u, .Shadow), 1) // the pill's
+	testing.expect_value(t, count(&u, .Rect), 7) // pill, 5 avatars, the open one's fill
 	testing.expect_value(t, count(&u, .Text), 6)
 
-	ring := gui.Shadow{spread = 2, color = 0x313244FF}
 	for i in 0 ..< 5 {
-		rect := gui.Layout_Rect{pill.x + 4 + 20 * f32(i), Y + 4, 22, 22}
-		circle := find_cmd(t, &u, .Rect, rect)
-		testing.expect_value(t, circle.color, GREEN)
-		testing.expect_value(t, circle.radius, 11)
-		testing.expect_value(t, find_cmd(t, &u, .Shadow, rect).shadow, ring)
+		slot := gui.Layout_Rect{pill.x + 4 + 24 * f32(i), Y + 4, 22, 22}
+		tile := find_cmd(t, &u, .Rect, {slot.x + 3, slot.y + 3, 16, 16})
+		testing.expect_value(t, tile.color, GREEN)
+		testing.expect_value(t, tile.radius, w.letter_tile_radius(16))
+		if i == 1 {
+			testing.expect_value(t, find_cmd(t, &u, .Rect, slot).color, gui.Color(0x45475AFF))
+			testing.expect_value(t, find_cmd(t, &u, .Border, slot).color, gui.Color(0xFFFFFF14))
+		}
 	}
-	badge := gui.Layout_Rect{pill.x + 104, Y + 4, 32, 22}
-	testing.expect_value(t, find_cmd(t, &u, .Rect, badge).color, gui.Color(0x45475AFF))
-	testing.expect_value(t, find_cmd(t, &u, .Shadow, badge).shadow, ring)
+	badge := gui.Layout_Rect{pill.x + 124, Y + 4, 30, 22}
 	more := text_cmd(t, &u, "+19")
 	testing.expect_value(t, more.color, TEXT)
 	testing.expect_value(t, more.font_size, 10)
@@ -321,18 +322,18 @@ popup_chips_stack_click_and_hover :: proc(t: ^testing.T) {
 	props := props_of(chips[:], 300)
 	frame(&u, props)
 
-	badge := gui.Layout_Rect{756, Y + 4, 32, 22}
-	for p in ([][2]f32{center(badge), {667, Y + 15}}) { // "+N" and the first avatar
+	badge := gui.Layout_Rect{758, Y + 4, 30, 22}
+	for p in ([][2]f32{center(badge), {649, Y + 15}}) { // "+N" and the first avatar
 		press, release := click(&u, props, p)
 		testing.expect_value(t, press, w.Popup_Chips_Result{})
 		testing.expect_value(t, release, w.Popup_Chips_Result{overflow_clicked = true})
-		testing.expect_value(t, find_cmd(t, &u, .Rect, badge).color, gui.Color(0x585B70FF))
+		testing.expect_value(t, find_cmd(t, &u, .Rect, badge).color, gui.Color(0x45475A80))
 		testing.expect_value(t, u.cursor, gui.Cursor.Pointer)
 		testing.expect_value(t, frame(&u, props), w.Popup_Chips_Result{})
 	}
-	_, release := click(&u, props, {640, Y + 15})
+	_, release := click(&u, props, {620, Y + 15})
 	testing.expect_value(t, release, w.Popup_Chips_Result{})
-	testing.expect_value(t, find_cmd(t, &u, .Rect, badge).color, gui.Color(0x45475AFF))
+	for c in gui.commands(&u) do testing.expect(t, !(c.kind == .Rect && c.rect == badge), "no fill behind the badge at rest")
 }
 
 @(test)
@@ -351,26 +352,27 @@ popup_chips_fit_boundaries :: proc(t: ^testing.T) {
 		width:     f32,
 	}
 	cases := [?]Case {
-		{THREE[:], THREE_W - 1, 3, "", 70}, // all have an avatar: nothing left to count
-		{THREE[:], 70, 3, "", 70},
-		{THREE[:], 69, 1, "+2", 54}, // two and "+1" would take 74
-		{THREE[:], 53, 0, "+3", 34},
-		{THREE[:], 0, 0, "+3", 34}, // still reachable
-		{THREE[:], -10, 0, "+3", 34},
+		{THREE[:], THREE_W - 1, 3, "", 78}, // all have an avatar: nothing left to count
+		{THREE[:], 78, 3, "", 78},
+		{THREE[:], 77, 1, "+2", 56}, // two and "+1" would take 80
+		{THREE[:], 55, 0, "+3", 32},
+		{THREE[:], 0, 0, "+3", 32}, // still reachable
+		{THREE[:], -10, 0, "+3", 32},
 		{THREE[:1], 66, 1, "", 30},
-		{chips[:5], 300, 5, "", 110},
-		{chips[:6], 300, 5, "+1", 134},
-		{chips[:6], 4000, 5, "+1", 134}, // > 5 always stacks, even with ample width
-		{chips[:11], 4000, 5, "+6", 134},
-		{chips[:], 140, 5, "+19", 140},
-		{chips[:], 139, 4, "+20", 120},
+		{chips[:5], 300, 5, "", 126},
+		{chips[:6], 300, 5, "+1", 152},
+		{chips[:6], 4000, 5, "+1", 152}, // > 5 always stacks, even with ample width
+		{chips[:11], 4000, 5, "+6", 152},
+		{chips[:], 158, 5, "+19", 158},
+		{chips[:], 157, 4, "+20", 134},
 	}
 	for c in cases {
 		frame(&u, props_of(c.chips, c.max_width))
 		pill := gui.Layout_Rect{RIGHT - c.width, Y, c.width, 30}
 		find_cmd(t, &u, .Rect, pill)
+		testing.expectf(t, count(&u, .Rect) == 1 + c.avatars, "%d chips in %v px: %d boxes", len(c.chips), c.max_width, count(&u, .Rect))
 		badges := 1 if len(c.more) > 0 else 0
-		testing.expectf(t, count(&u, .Rect) == 1 + c.avatars + badges, "%d chips in %v px: %d boxes", len(c.chips), c.max_width, count(&u, .Rect))
+		testing.expectf(t, count(&u, .Text) == c.avatars + badges, "%d chips in %v px: %d texts", len(c.chips), c.max_width, count(&u, .Text))
 		if badges > 0 do text_cmd(t, &u, c.more)
 	}
 
@@ -450,7 +452,6 @@ popup_chips_overlap_tightens_spacing_without_covering_labels :: proc(t: ^testing
 	theme := w.POPUP_CHIPS_THEME_DEFAULT
 	theme.gap = 0
 	theme.chip_overlap = 4
-	theme.stack_overlap = 6
 
 	props := props_of(THREE[:], 400)
 	props.theme = theme
@@ -502,21 +503,21 @@ popup_chips_clickable_stack_avatars_direct_click_and_hover :: proc(t: ^testing.T
 	props.always_stack = true
 	props.clickable_stack_avatars = true
 	props.show_count = true
-	props.count_singular = "popup"
-	props.count_plural = "popups"
 	props.count_hint = "Show all popups"
 	props.show_add_button = true
 	frame(&u, props)
 
 	h_av := text_cmd(t, &u, "H")
-	cnt := text_cmd(t, &u, "3 popups")
+	cnt := text_cmd(t, &u, "3")
 
-	// Hovering an avatar shows pointer cursor, visual lift/highlight, and its popup title hint.
+	// Hovering an avatar shows pointer cursor, a fill behind it, and its popup title hint.
 	gui.input_mouse_move(&u, center(h_av.rect).x, center(h_av.rect).y)
 	frame(&u, props)
 	frame(&u, props)
 	testing.expect_value(t, u.cursor, gui.Cursor.Pointer)
 	_ = text_cmd(t, &u, "htop")
+	c := center(h_av.rect)
+	testing.expect_value(t, find_cmd(t, &u, .Rect, {c.x - 11, c.y - 11, 22, 22}).color, gui.Color(0x45475A80))
 
 	// Clicking an avatar reports clicked + its chip id directly (NOT overflow_clicked).
 	_, res := click(&u, props, center(h_av.rect))

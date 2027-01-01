@@ -193,6 +193,14 @@ TB_POPOVER_POPUPS_W :: f32(290)
 TB_POPOVER_BG_W :: f32(384)
 @(private = "file")
 TB_POPOVER_MAX_H :: f32(380)
+@(private = "file")
+TB_PP_ROW_H :: f32(32)
+@(private = "file")
+TB_PP_ROW_GAP :: f32(2)
+@(private = "file")
+TB_PP_ROW_PAD_RIGHT :: f32(12) // keeps × clear of the scrollbar
+@(private = "file")
+TB_PP_LIST_MAX_H :: f32(320) // ends within a row, which shows that there is more
 
 Top_Bar_Popover_Kind :: enum u8 {
 	None,
@@ -1684,18 +1692,22 @@ _tb_build_popups_popover :: proc(
 	gui.node_open(ui, "tb_pp_div", {height = gui.px(1), margin = {bottom = gui.px(2)}}, {bg = term_color(p.divider)})
 	gui.node_close(ui)
 
+	// The list scrolls under the pinned header; its state goes with the popover, so it opens at the top.
+	content_h := f32(chips.count) * (TB_PP_ROW_H + TB_PP_ROW_GAP) - TB_PP_ROW_GAP
+	_, _ = gui_widgets.scroll_area(ui, {height = gui.px(min(content_h, TB_PP_LIST_MAX_H)), shrink = 0}, gap = TB_PP_ROW_GAP)
 	for i in 0 ..< chips.count {
 		chip := &chips.chips[i]
 		rn := gui.node_open(ui, "tb_pp_row", {
-			height      = gui.px(32),
-			padding     = {left = gui.px(8), right = gui.px(8)},
+			height      = gui.px(TB_PP_ROW_H),
+			shrink      = 0,
+			padding     = {left = gui.px(TB_POPOVER_ROW_PAD), right = gui.px(TB_PP_ROW_PAD_RIGHT)},
 			direction   = .Row,
 			align_items = .Center,
 			column_gap  = gui.px(8),
 		}, {}, key = chip.id)
 		rr := gui.response(ui, rn)
 		gui.node_set_visual(ui, rn, {
-			bg     = term_color(p.row_hover) if .Hovered in rr else 0,
+			bg     = term_color(p.surface_raised) if chip.open else (term_color(p.row_hover) if .Hovered in rr else 0),
 			radius = 7,
 			cursor = .Pointer,
 			flags  = {.Hit},
@@ -1723,10 +1735,6 @@ _tb_build_popups_popover :: proc(
 			gui.node_close(ui)
 		} else if chip.running {
 			gui_widgets.spinner(ui, TB_RING_SIZE, TB_RING_W, term_color(p.accent))
-		}
-		if chip.open {
-			gui.node_open(ui, "tb_pp_op", {shrink = 0}, {text_color = term_color(p.accent), font_size = TOP_BAR_META_FONT, font_weight = .Semi_Bold}, "open")
-			gui.node_close(ui)
 		}
 		cn := gui.node_open(ui, "tb_pp_cls", {width = gui.px(20), height = gui.px(20), shrink = 0, justify = .Center, align_items = .Center}, {}, key = chip.id ~ 0x5050_434C)
 		cr := gui.response(ui, cn)
