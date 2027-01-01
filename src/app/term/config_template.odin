@@ -62,12 +62,12 @@ DEFAULT_CONFIG_JSON5: string : `// Term Configuration (JSON5)
 
   // Optional theme overrides (hex color strings). background, foreground and
   // cursor are the terminal's default colours; palette lists ANSI colours 0-15.
-  // mode: "system" (follows OS appearance), "dark" (Catppuccin Mocha), or "light" (Catppuccin Latte).
+  // mode: "system" (follows OS appearance), "dark" (Flexoki Dark), or "light" (Flexoki Light).
   // theme: {
   //   mode: "system",
-  //   background: "#1e1e2e",
-  //   foreground: "#cdd6f4",
-  //   cursor: "#89b4fa",
+  //   background: "#100f0f",
+  //   foreground: "#cecdc3",
+  //   cursor: "#cecdc3",
   // },
 }
 `

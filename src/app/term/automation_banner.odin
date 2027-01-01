@@ -7,21 +7,11 @@ package term
 
 import "core:fmt"
 import "core:time"
-import gui "../../../packages/gui"
 import gui_widgets "../../../packages/gui/widgets"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 
 AUTOMATION_HELD_NOTICE :: 3 * time.Second
-
-@(private = "file")
-BANNER_DOT_ACCENT :: gui.Color(0x89B4FAFF) // Catppuccin Mocha blue
-@(private = "file")
-BANNER_DOT_SUCCESS :: gui.Color(0xA6E3A1FF) // green
-@(private = "file")
-BANNER_DOT_WARNING :: gui.Color(0xF9E2AFFF) // yellow
-@(private = "file")
-BANNER_DOT_FAINT :: gui.Color(0x6C7086FF) // overlay0
 
 // Automation_Notice: a moment's message on one pane (the session is only
 // compared, never read through): its input is held, or a takeover found no
@@ -63,7 +53,7 @@ automation_banner_props :: proc(
 	held := noticed && kind == .Held
 	p := term_palette()
 	text: string
-	dot := term_color(p.accent)
+	dot := term_color(p.running)
 	switch {
 	case len(owner) == 0:
 		text, dot = "No program is controlling this pane", term_color(p.text_faint)

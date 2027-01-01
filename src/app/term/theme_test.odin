@@ -15,16 +15,16 @@ _theme_reset :: proc() {
 	theme_apply(ui.TERMINAL_THEME_DEFAULT)
 }
 
-// One source: the default theme is Catppuccin Mocha, its palette the ANSI
-// table, its background Base (the L0 canvas), its foreground Text.
+// One source: the default theme is Flexoki Dark, its palette the ANSI table,
+// its background black (the L0 canvas), its foreground and cursor base-200.
 @test
 test_theme_single_source_default :: proc(t: ^testing.T) {
 	def := ui.TERMINAL_THEME_DEFAULT
 	testing.expect_value(t, def.palette, ui.ANSI_PALETTE_RGB)
-	testing.expect_value(t, def.background, [3]u8{0x1e, 0x1e, 0x2e})
-	testing.expect_value(t, def.foreground, [3]u8{0xcd, 0xd6, 0xf4})
-	testing.expect_value(t, def.cursor, [3]u8{0x89, 0xb4, 0xfa})
-	testing.expect(t, ui.terminal_theme_is_dark(def), "Mocha is dark")
+	testing.expect_value(t, def.background, [3]u8{0x10, 0x0f, 0x0f})
+	testing.expect_value(t, def.foreground, [3]u8{0xce, 0xcd, 0xc3})
+	testing.expect_value(t, def.cursor, [3]u8{0xce, 0xcd, 0xc3})
+	testing.expect(t, ui.terminal_theme_is_dark(def), "Flexoki Dark is dark")
 
 	theme, changed := config_resolve_terminal_theme(nil)
 	testing.expect(t, !changed, "nil config has no override")
@@ -53,17 +53,17 @@ test_theme_default_colours_are_the_theme :: proc(t: ^testing.T) {
 	defer core_terminal.terminal_destroy(&tm)
 
 	fg, _ := _theme_drawn_colors("A")
-	testing.expect_value(t, fg[0], ui.rgb_f32({0xcd, 0xd6, 0xf4}))
+	testing.expect_value(t, fg[0], ui.rgb_f32({0xce, 0xcd, 0xc3}))
 	bg := render_terminal._terminal_renderer_resolve_active_bg(&tm, 0, false, {}, true, 1)
-	testing.expect_value(t, bg, ui.rgb_f32({0x1e, 0x1e, 0x2e}))
+	testing.expect_value(t, bg, ui.rgb_f32({0x10, 0x0f, 0x0f}))
 
-	latte := ui.TERMINAL_THEME_DEFAULT
-	latte.foreground, latte.background = {0x4c, 0x4f, 0x69}, {0xef, 0xf1, 0xf5}
-	theme_apply(latte)
+	light := ui.TERMINAL_THEME_DEFAULT
+	light.foreground, light.background = {0x4c, 0x4f, 0x69}, {0xef, 0xf1, 0xf5}
+	theme_apply(light)
 	fg, _ = _theme_drawn_colors("A")
-	testing.expect_value(t, fg[0], ui.rgb_f32(latte.foreground))
+	testing.expect_value(t, fg[0], ui.rgb_f32(light.foreground))
 	bg = render_terminal._terminal_renderer_resolve_active_bg(&tm, 0, false, {}, true, 1)
-	testing.expect_value(t, bg, ui.rgb_f32(latte.background))
+	testing.expect_value(t, bg, ui.rgb_f32(light.background))
 }
 
 // config.theme.foreground/background/cursor change the theme's default
@@ -296,7 +296,7 @@ test_theme_sgr_40_draws_black_apart_from_49 :: proc(t: ^testing.T) {
 	testing.expect_value(t, bg[7], black)
 }
 
-// Both Dark (Catppuccin Mocha) and Light (Catppuccin Latte) palettes must satisfy
+// Both the Dark and the Light (Flexoki) palettes must satisfy
 // WCAG 2.x AA contrast: >= 4.5:1 for text & semantic status labels, >= 3.0:1 for
 // faint/placeholder UI tokens.
 @test
@@ -321,7 +321,7 @@ test_theme_wcag_contrast_dark_and_light :: proc(t: ^testing.T) {
 			testing.expectf(t, ui.color_contrast_ratio(p.text_faint, p.surface) >= 3.0, "Light text_faint on surface contrast too low")
 		}
 
-		for sem in ([5]u32{p.accent, p.success, p.warning, p.danger, p.controlled}) {
+		for sem in ([6]u32{p.accent, p.running, p.success, p.warning, p.danger, p.controlled}) {
 			r := ui.color_contrast_ratio(sem, p.surface)
 			testing.expectf(t, r >= 4.5, "%v semantic 0x%08x on surface contrast %.2f < 4.5", scheme, sem, r)
 		}
@@ -365,13 +365,13 @@ test_theme_mode_config_and_resolution :: proc(t: ^testing.T) {
 	ok := config_parse_json5(&parsed, transmute([]u8)string(`{ theme: { mode: "light", cursor: "#112233" } }`))
 	testing.expect(t, ok, "json5 theme.mode parses")
 	testing.expect_value(t, config_resolve_theme_mode(&parsed), ui.Theme_Mode.Light)
-	latte, changed := config_resolve_terminal_theme(&parsed, .Light)
-	testing.expect(t, changed, "cursor override applied on top of Latte")
-	testing.expect_value(t, latte.background, ui.TERMINAL_THEME_LIGHT.background)
-	testing.expect_value(t, latte.foreground, ui.TERMINAL_THEME_LIGHT.foreground)
-	testing.expect_value(t, latte.cursor, [3]u8{0x11, 0x22, 0x33})
-	testing.expect_value(t, latte.palette, ui.ANSI_PALETTE_LIGHT_RGB)
-	testing.expect(t, !ui.terminal_theme_is_dark(latte), "Latte is light")
+	light, changed := config_resolve_terminal_theme(&parsed, .Light)
+	testing.expect(t, changed, "cursor override applied on top of the light theme")
+	testing.expect_value(t, light.background, ui.TERMINAL_THEME_LIGHT.background)
+	testing.expect_value(t, light.foreground, ui.TERMINAL_THEME_LIGHT.foreground)
+	testing.expect_value(t, light.cursor, [3]u8{0x11, 0x22, 0x33})
+	testing.expect_value(t, light.palette, ui.ANSI_PALETTE_LIGHT_RGB)
+	testing.expect(t, !ui.terminal_theme_is_dark(light), "Flexoki Light is light")
 }
 
 // Dim (SGR 2) and unfocused pane dimming must reduce contrast by moving fg toward
@@ -385,7 +385,7 @@ test_theme_light_mode_dim_and_unfocused_move_toward_bg :: proc(t: ^testing.T) {
 	core_terminal.terminal_init(&tm, 2, 8)
 	defer core_terminal.terminal_destroy(&tm)
 
-	// Light mode (Latte): dark text on bright bg -> Dim and unfocused must become LIGHTER.
+	// Light mode: dark text on bright bg -> Dim and unfocused must become LIGHTER.
 	theme_apply(ui.TERMINAL_THEME_LIGHT, nil, .Light)
 	bg_focused := render_terminal._terminal_renderer_resolve_active_bg(&tm, 0, false, {}, true, 1.0)
 	bg_unfocused := render_terminal._terminal_renderer_resolve_active_bg(&tm, 0, false, {}, false, 1.0)
@@ -397,7 +397,7 @@ test_theme_light_mode_dim_and_unfocused_move_toward_bg :: proc(t: ^testing.T) {
 	testing.expect(t, luma(fg_dim) > luma(fg_normal), "light SGR 2 Dim moves dark fg toward bright bg")
 	testing.expect(t, luma(fg_unfocused) > luma(fg_normal), "light unfocused fg moves toward bright bg")
 
-	// Dark mode (Mocha): light text on dark bg -> Dim and unfocused must become DARKER.
+	// Dark mode: light text on dark bg -> Dim and unfocused must become DARKER.
 	theme_apply(ui.TERMINAL_THEME_DARK, nil, .Dark)
 	dbg := render_terminal._terminal_renderer_resolve_active_bg(&tm, 0, false, {}, true, 1.0)
 	dfg_normal, _ := render_terminal._terminal_renderer_resolve_colors(cell.Semantic_Cell{fg = 7}, {}, false, dbg, true)
@@ -439,7 +439,7 @@ test_theme_chrome_widgets_and_group_refresh :: proc(t: ^testing.T) {
 	theme_apply(ui.TERMINAL_THEME_LIGHT, nil, .Light)
 	tabs_feat.tabs_manager_refresh_group_colors(&tm)
 	light_blue := g.color
-	testing.expect(t, light_blue != dark_blue, "group color updates to Latte Blue")
+	testing.expect(t, light_blue != dark_blue, "group color updates to the light blue")
 	testing.expect_value(t, light_blue, ui.rgb_f32(light.group_accents[0]))
 
 	// Identity pill emits Light surface + Light text when active_scheme == .Light.
@@ -481,7 +481,7 @@ test_backdrop_fullscreen_disables_blur_and_restores_windowed :: proc(t: ^testing
 	testing.expect_value(t, app.composer.pipe.clear_color[3], f64(0.0))
 	testing.expect_value(t, app.layout.metrics.pane_opacity, DEFAULT_PANE_OPACITY_BLUR)
 
-	// Fullscreen: solid Latte crust backdrop + opaque pane (no wallpaper bleed).
+	// Fullscreen: solid light window backdrop + opaque pane (no wallpaper bleed).
 	app.layout.is_fullscreen = true
 	app_apply_backdrop(app)
 	light_rgb := ui.chrome_palette_for(.Light).window_bg_rgb
@@ -507,11 +507,11 @@ test_backdrop_fullscreen_disables_blur_and_restores_windowed :: proc(t: ^testing
 test_new_pane_init_palette_preserves_light_theme :: proc(t: ^testing.T) {
 	defer _theme_reset()
 	theme_apply(ui.TERMINAL_THEME_LIGHT, nil, .Light)
-	latte_green := render_terminal.palette_color_256(2)
+	light_green := render_terminal.palette_color_256(2)
 	// Simulates creating a second tab / pane renderer after switching to Light mode.
 	render_terminal.init_palette_colors()
 	after_green := render_terminal.palette_color_256(2)
-	testing.expect_value(t, after_green, latte_green)
-	// Confirm it is Latte Green (#40a02b, low R), not Mocha Green (#a6e3a1, high R).
-	testing.expect(t, after_green[0] < 0.35, "palette index 2 stays Latte Green, not Mocha Green")
+	testing.expect_value(t, after_green, light_green)
+	// Confirm it is the light theme's green-600, not the dark theme's green-400 (#879a39).
+	testing.expect_value(t, after_green, ui.rgb_f32({0x66, 0x80, 0x0b}))
 }

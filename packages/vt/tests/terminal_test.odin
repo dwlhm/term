@@ -593,16 +593,16 @@ test_osc_color_queries :: proc(t: ^testing.T) {
 	term.terminal_feed_string(&terminal, "\x1b]10;?\x07")
 	resp: [64]u8
 	n := term.terminal_drain_response(&terminal, resp[:])
-	testing.expect_value(t, string(resp[:n]), "\x1b]10;rgb:cdcd/d6d6/f4f4\x07")
+	testing.expect_value(t, string(resp[:n]), "\x1b]10;rgb:cece/cdcd/c3c3\x07")
 
 	term.terminal_feed_string(&terminal, "\x1b]11;?\x07")
 	n = term.terminal_drain_response(&terminal, resp[:])
-	testing.expect_value(t, string(resp[:n]), "\x1b]11;rgb:1e1e/1e1e/2e2e\x07")
+	testing.expect_value(t, string(resp[:n]), "\x1b]11;rgb:1010/0f0f/0f0f\x07")
 
 	// ST → ST
 	term.terminal_feed_string(&terminal, "\x1b]10;?\x1b\\")
 	n = term.terminal_drain_response(&terminal, resp[:])
-	testing.expect_value(t, string(resp[:n]), "\x1b]10;rgb:cdcd/d6d6/f4f4\x1b\\")
+	testing.expect_value(t, string(resp[:n]), "\x1b]10;rgb:cece/cdcd/c3c3\x1b\\")
 
 	theme := terminal.colors.theme
 	theme.background = {1, 2, 3}

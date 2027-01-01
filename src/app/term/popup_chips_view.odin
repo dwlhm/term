@@ -38,8 +38,6 @@ NEW_POPUP_HINT_PAD_X :: f32(8)
 NEW_POPUP_HINT_FONT :: TOP_BAR_META_FONT
 @(private = "file")
 NEW_POPUP_HINT_GAP :: f32(5)
-@(private = "file")
-NEW_POPUP_BUTTON_HOVER_BG :: gui.Color(0x45475AF0) // surface1, 0.94
 
 // top_bar_new_popup_width returns the logical width of the standalone New Popup pill
 // (without any outer gap).
@@ -55,17 +53,6 @@ top_bar_new_popup_reserve :: proc(ui: ^gui.Ui, window_w: f32, compact: bool) -> 
 	if ui == nil || window_w <= 2 * POPUP_CHIPS_MARGIN + TOP_BAR_NEW_POPUP_SIZE do return 0
 	if compact do return TOP_BAR_NEW_POPUP_RESERVE
 	return top_bar_new_popup_width(ui, false) + POPUP_CHIPS_MARGIN
-}
-
-// Catppuccin Mocha accents.
-@(private = "file", rodata)
-POPUP_AVATAR_COLORS := [?]gui.Color {
-	0xA6E3A1FF, // green
-	0xFAB387FF, // peach
-	0x89DCEBFF, // sky
-	0xCBA6F7FF, // mauve
-	0xF5C2E7FF, // pink
-	0xF9E2AFFF, // yellow
 }
 
 // Popup_Chips_View must not move once filled: the chips' letters point into it, and their

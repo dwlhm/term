@@ -18,24 +18,6 @@ import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"
 
 @(private = "file")
-PANE_CURSOR_FAINT :: gui.Color(0x6C7086FF) // Catppuccin Mocha overlay0
-@(private = "file")
-PANE_SCROLL_MUTED :: gui.Color(0xA6ADC8FF) // subtext0
-@(private)
-PANE_ACCENT :: gui.Color(0x89B4FAFF) // blue
-@(private)
-PANE_FAILED :: gui.Color(0xF38BA8FF) // red
-@(private = "file")
-PANE_SURFACE :: gui.Color(0x313244FF) // surface0: divider line, resting handle, pill
-@(private = "file")
-PANE_SURFACE_HOVER :: gui.Color(0x45475AFF) // surface1: hovered handle, pill button
-@(private = "file")
-PANE_TOP_HIGHLIGHT :: gui.Color(0xFFFFFF14) // 0.08
-@(private = "file")
-PANE_BOTTOM_SHADE :: gui.Color(0x00000059) // 0.35
-@(private = "file")
-PANE_SHADOW :: gui.Shadow{offset = {0, 2}, blur = 8, spread = 0, color = 0x00000066} // 0.40
-@(private = "file")
 DIVIDER_LINE_W :: f32(1)
 
 // Zoom Pill
@@ -55,19 +37,9 @@ ZOOM_PILL_GAP :: f32(9)
 @(private = "file")
 ZOOM_PILL_FONT :: f32(11)
 @(private = "file")
-ZOOM_PILL_BORDER :: gui.Color(0xFFFFFF0F) // 0.06
-@(private = "file")
-ZOOM_PILL_URGENT_BORDER :: gui.Color(0xF38BA842) // red, 0.26
-@(private = "file")
-ZOOM_PILL_TEXT :: gui.Color(0xCDD6F4FF) // text
-@(private = "file")
-ZOOM_PILL_SOFT :: gui.Color(0xBAC2DEFF) // subtext1: pane count and shortcut
-@(private = "file")
 ZOOM_BUTTON_H :: f32(22)
 @(private = "file")
 ZOOM_BUTTON_PAD_X :: f32(10)
-@(private = "file")
-ZOOM_BUTTON_HOVER :: gui.Color(0x585B70FF) // surface2
 @(private = "file")
 ZOOM_ITEM_GAP :: f32(6) // inside the button and the hidden pane's status
 @(private = "file")
@@ -101,8 +73,8 @@ popup_panel_status :: proc(props: ^gui_widgets.Panel_Props, sess: ^sess_feat.Ter
 		props.progress_mode, props.progress, props.progress_color = .Determinate, 1, term_color(p.danger)
 		props.status, props.status_color = POPUP_FAILED_LABEL, term_color(p.danger)
 	case .Running:
-		props.progress_mode, props.progress_color = .Indeterminate, term_color(p.accent)
-		props.status, props.status_color = POPUP_RUNNING_LABEL, term_color(p.accent)
+		props.progress_mode, props.progress_color = .Indeterminate, term_color(p.running)
+		props.status, props.status_color = POPUP_RUNNING_LABEL, term_color(p.running)
 	case .Idle, .Done, .Waiting:
 	}
 }
@@ -270,9 +242,7 @@ _emit_divider_lines_gui :: proc(ui: ^gui.Ui, node: ^chrome_splits.Split_Node, ar
 		width    = gui.px(line.w),
 		height   = gui.px(line.h),
 	}
-	pal := term_palette()
-	div_color := term_color(pal.surface_hover if pal.scheme == .Light else pal.surface)
-	gui.node_open(ui, "divider_line", style, {bg = div_color}, key = key_counter^)
+	gui.node_open(ui, "divider_line", style, {bg = term_color(term_palette().surface_hover)}, key = key_counter^)
 	gui.node_close(ui)
 	key_counter^ += 1
 
@@ -310,7 +280,7 @@ _emit_divider_handles_gui :: proc(
 		c_axis := (min_p + max_p) * 0.5 * inv
 		pos := handle_pos * inv
 		pal := term_palette()
-		bg_base := term_color(pal.accent) if is_dragged else (term_color(pal.surface_hover if pal.scheme == .Light else pal.surface_raised) if is_hovered else term_color(pal.surface_raised if pal.scheme == .Light else pal.surface))
+		bg_base := term_color(pal.accent if is_dragged else (pal.text_faint if is_hovered else pal.surface_hover))
 		bg_a := (0.98 if is_dragged else (0.95 if is_hovered else 0.90)) * handle_alpha
 
 		w, h: f32

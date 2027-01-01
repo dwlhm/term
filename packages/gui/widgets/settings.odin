@@ -283,7 +283,8 @@ settings_modal :: proc(ui: ^gui.Ui, props: Settings_Props, key: u64 = 0, loc := 
 		min_height = gui.px(0),
 		padding    = {left = gui.px(22), right = gui.px(22), top = gui.px(10), bottom = gui.px(10)},
 	}
-	if _, ok := scroll_area(ui, rows_style, gap = 2, key = u64(max(props.active_section, 0))); ok {
+	thumb := _set_alpha(theme.muted_text, 0.5)
+	if _, ok := scroll_area(ui, rows_style, gap = 2, key = u64(max(props.active_section, 0)), thumb = thumb, thumb_hover = theme.muted_text); ok {
 		for &row in props.rows {
 			if row.section != props.active_section do continue
 			_settings_row(ui, &row, &theme, opacity, &res)

@@ -243,7 +243,8 @@ terminal_view_encode_pane :: proc(
 	opacity := metrics.pane_opacity
 	if on_card {
 		has_bg = true
-		bg = {0.08, 0.09, 0.12, 0.0}
+		bg = terminal_render.theme_default_bg() // not drawn: dim text fades toward it
+		bg[3] = 0
 		radius = 0.0
 		opacity = 0.0
 	}

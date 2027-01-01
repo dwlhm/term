@@ -34,20 +34,6 @@ BADGE_FONT_SIZE :: f32(9.0)
 BADGE_NAME_MAX :: f32(120.0)
 BADGE_NAME_BUF :: 128
 
-// G2 colours and effects.
-TOP_BAR_STRIP :: gui.Color(0x11111BFF) // Catppuccin Mocha crust (#11111b)
-PILL_BG :: gui.Color(0x313244F0) // surface0, 0.94
-PILL_SHADOW :: gui.Shadow{offset = {0, 4}, blur = 14, spread = 0, color = 0x00000066} // rgba(0,0,0,0.40)
-PILL_TOP_HIGHLIGHT :: gui.Color(0xFFFFFF17) // rgba(255,255,255,0.09)
-PILL_BOTTOM_SHADE :: gui.Color(0x00000059) // rgba(0,0,0,0.35)
-PILL_BORDER :: gui.Color(0xFFFFFF0F) // rgba(255,255,255,0.06)
-PILL_DIVIDER_COLOR :: gui.Color(0xFFFFFF1A) // rgba(255,255,255,0.10)
-PILL_HOVER_BG :: gui.Color(0x45475A80) // surface1, 0.50
-BADGE_HOVER_TINT :: gui.Color(0xFFFFFF2E) // rgba(255,255,255,0.18)
-BADGE_HOVER_HALO :: gui.Shadow{offset = {0, 0}, blur = 0, spread = 2, color = 0x45475A99}
-BADGE_TEXT_COLOR :: gui.Color(0x11111BFF) // crust
-TITLE_TEXT_COLOR :: gui.Color(0xCDD6F4FF) // text
-
 Gui_Pill_Part :: enum u8 {
 	None,
 	Group,

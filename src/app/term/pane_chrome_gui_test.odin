@@ -17,9 +17,9 @@ PANE :: gui.Layout_Rect{8, 46, 1184, 746}
 @(private = "file")
 SHORTCUT :: "KEYS" // any text: the pill must show what the caller passes
 @(private = "file")
-SURFACE :: gui.Color(0x313244FF)
+SURFACE :: gui.Color(0x1C1B1AFF)
 @(private = "file")
-RED :: gui.Color(0xF38BA8FF)
+RED :: gui.Color(0xE8705FFF)
 @(private = "file")
 FAILED :: Zoom_Pill_Hidden{pane_id = 7, name = "zsh", status_label = "failed", status_color = RED}
 
@@ -96,7 +96,7 @@ zoom_pill_matches_the_artboard :: proc(t: ^testing.T) {
 
 	_ = pill_step(&f, FAILED)
 	border, _ = find_cmd(&f.ui, .Border)
-	testing.expect_value(t, border.color, gui.Color(0xF38BA842))
+	testing.expect_value(t, border.color, gui.Color(0xE8705F42))
 	box, _ = find_cmd(&f.ui, .Rect)
 	for s in ([?]string{"zsh", "failed"}) {
 		c, ok := find_cmd(&f.ui, .Text, s)
@@ -120,7 +120,7 @@ zoom_pill_reports_clicks :: proc(t: ^testing.T) {
 	testing.expect_value(t, pill_click(&f, center(button.rect), FAILED), Zoom_Pill_Result{show_all_clicked = true})
 
 	hovered := false
-	for c in gui.commands(&f.ui) do hovered ||= c.kind == .Rect && c.color == 0x585B70FF && c.rect.h == 22
+	for c in gui.commands(&f.ui) do hovered ||= c.kind == .Rect && c.color == 0x343331FF && c.rect.h == 22
 	testing.expect(t, hovered, "the button lights up under the pointer")
 
 	// The rest of the pill does nothing, but keeps the click from the pane.
@@ -208,7 +208,7 @@ divider_lines_meet_and_hide_under_a_zoomed_pane :: proc(t: ^testing.T) {
 	if len(lines) == 2 {
 		testing.expect_value(t, lines[0].rect, gui.Layout_Rect{404, 0, 1, 608})
 		testing.expect_value(t, lines[1].rect, gui.Layout_Rect{405, 304, 403, 1})
-		for l in lines do testing.expect_value(t, l.color, SURFACE)
+		for l in lines do testing.expect_value(t, l.color, gui.Color(0x343331FF))
 	}
 	testing.expect(t, !gui.pointer_over_ui(&u, {404, 100}), "a line leaves the pointer to the divider drag")
 

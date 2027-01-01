@@ -29,9 +29,9 @@ QUEUE := contract.Gpu_Queue(uintptr(0x1B1))
 @(private = "file")
 WINDOW :: [2]f32{1000, 700}
 @(private = "file")
-RED :: gui.Color(0xF38BA8FF)
+RED :: gui.Color(0xE8705FFF)
 @(private = "file")
-BLUE :: gui.Color(0x89B4FAFF)
+CYAN :: gui.Color(0x3AA99FFF)
 
 @(private = "file")
 Fixture :: struct {
@@ -594,7 +594,7 @@ test_popup_panel_bar_follows_the_session :: proc(t: ^testing.T) {
 	app_gui_frame(f.app)
 	props, _ = surface_view_chrome_props(pane, 1)
 	testing.expect_value(t, props.progress_mode, gui_widgets.Panel_Progress_Mode.Indeterminate)
-	testing.expect_value(t, props.progress_color, BLUE)
+	testing.expect_value(t, props.progress_color, CYAN)
 	wait := app_gui_wait_ms(f.app)
 	testing.expect(t, wait >= 0 && wait <= 16, "the next step of the bar is due")
 }
@@ -655,7 +655,7 @@ test_focused_popup_is_raised_and_stays_in_front :: proc(t: ^testing.T) {
 	// The frames are drawn in the same order: the last card belongs to the front popup.
 	_run(t, &f)
 	last: gui.Layout_Rect
-	for c in gui.commands(&f.app.gui.ui) do if c.kind == .Rect && c.color == gui_widgets.PANEL_THEME_DEFAULT.bg do last = c.rect
+	for c in gui.commands(&f.app.gui.ui) do if c.kind == .Rect && c.color == term_panel_theme(term_palette()).bg do last = c.rect
 	front := _popup(&f, sess, 3).rect
 	testing.expect(t, abs(last.x - front[0]) <= 1 && abs(last.y - front[1]) <= 1, "the front card is drawn last")
 }

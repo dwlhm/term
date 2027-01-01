@@ -301,17 +301,17 @@ _cursor_eval_state :: proc(
 	target_radius = (2.0 * app.layout.metrics.scale) if cur_shape == .Block && !hollow else 0.0
 
 	if hollow {
-		target_opacity = ui.CURSOR_BLOCK_ALPHA
+		target_opacity = 1.0
 	} else if !app.window_focused {
 		target_opacity = 0.35 // a beam or underline has no inside to leave empty
 	} else if !parser_ptr.cursor.blinking || app.cursor.is_visible {
-		target_opacity = ui.CURSOR_BLOCK_ALPHA
+		target_opacity = 1.0
 	}
 
-	// The theme's cursor, or the one a program set (OSC 12), at the theme's alpha.
+	// The theme's cursor, or the one a program set (OSC 12), opaque: it shows that exact color.
 	cur_rgb := ui.terminal_theme.cursor
 	if rgb, ok := core_terminal.terminal_dynamic_color(&p.session.term, .Cursor); ok do cur_rgb = rgb
-	cur_color := ui.rgb_f32(cur_rgb, ui.CURSOR_BLOCK_ALPHA)
+	cur_color := ui.rgb_f32(cur_rgb)
 
 	content_dirty = cur_c != app.cursor.last_col || cur_r != app.cursor.last_row ||
 	                cur_ch != app.cursor.last_char || cur_shape != app.cursor.shape ||
@@ -346,6 +346,14 @@ _app_frame_acquire :: proc(user: rawptr) -> (contract.Gpu_Texture, contract.Gpu_
 	return tex, view, true
 }
 
+// cursor_text_rgb is the color of the character under a block cursor of color
+// cursor: paper on a dark cursor, black on a light one, whatever the theme is,
+// as a program can set the cursor's color (OSC 12).
+@(private)
+cursor_text_rgb :: proc(cursor: [3]u8) -> [3]u8 {
+	return ui.TERMINAL_THEME_LIGHT.background if ui.rgb_is_dark(cursor) else ui.TERMINAL_THEME_DARK.background
+}
+
 @(private = "file")
 _app_raster_cursor :: proc(app: ^Term_App, enc: contract.Gpu_CommandEncoder, l: ^composer.Composer_Layer) -> bool {
 	p := mux_feat.multiplexer_get_focused_pane(&app.mux)
@@ -360,7 +368,7 @@ _app_raster_cursor :: proc(app: ^Term_App, enc: contract.Gpu_CommandEncoder, l: 
 		u8(clamp(app.cursor.last_color[1], 0, 1) * 255 + 0.5),
 		u8(clamp(app.cursor.last_color[2], 0, 1) * 255 + 0.5),
 	}
-	cur_text_col := [4]f32{0.98, 0.98, 1.0, 1.0} if ui.rgb_is_dark(cur_rgb) else [4]f32{0.067, 0.067, 0.106, 1.0}
+	cur_text_col := ui.rgb_f32(cursor_text_rgb(cur_rgb))
 	terminal_view_encode_cursor(
 		&app.term_view,
 		enc,

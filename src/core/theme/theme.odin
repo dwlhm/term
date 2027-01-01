@@ -1,7 +1,10 @@
 package core_theme
 
-// Catppuccin Mocha (Dark) & Catppuccin Latte (Light) design tokens and
-// terminal color palette definitions.
+// Flexoki (Dark and Light) design tokens and terminal color palette definitions.
+// Colors: https://github.com/kepano/flexoki README (MIT, Steph Ango); roles:
+// https://stephango.com/flexoki "Mappings". Every color here is a step of that
+// palette, apart from pure black and white in translucent shades and highlights
+// (src/app/term/theme_flexoki_test.odin checks it).
 // Part of Core (may import only base: and core:).
 
 import "core:math"
@@ -42,27 +45,27 @@ Chrome_Palette :: struct {
 	scheme:               Color_Scheme,
 
 	// Window & Backdrop
-	window_bg_rgb:        [3]u8, // Crust (window clear, top bar strip, overview backdrop)
+	window_bg_rgb:        [3]u8, // window clear, top bar strip, overview backdrop
 	scrim:                u32,   // modal/popup backdrop scrim
 	scrim_strong:         u32,   // settings modal scrim
 
 	// Surfaces (from recessed to elevated)
-	canvas_bg:            u32,   // Base (terminal pane, settings body, overview card preview, modal list)
-	mantle_bg:            u32,   // Mantle (settings sidebar, peek header, palette panel dark)
+	canvas_bg:            u32,   // terminal pane, settings body, overview card preview, modal list
+	mantle_bg:            u32,   // settings sidebar, peek header
 	panel_bg:             u32,   // Command palette / menu panel surface
-	surface:              u32,   // Surface0 (pills, dialogs, banners, search bar, zoom pill, dividers)
+	surface:              u32,   // pills, dialogs, banners, search bar, zoom pill, dividers
 	surface_pill:         u32,   // Top-bar floating pill / popup chips (translucent ~94-96%)
 	surface_toast:        u32,   // Top-bar attention toast (translucent ~96%)
-	surface_raised:       u32,   // Surface1 (buttons, keycaps, toggle-off, segmented controls)
-	surface_hover:        u32,   // Surface2 (hovered buttons, icon buttons)
+	surface_raised:       u32,   // buttons, keycaps, toggle-off, segmented controls
+	surface_hover:        u32,   // hovered buttons, icon buttons
 	surface_selected:     u32,   // Selected palette row
 	row_hover:            u32,   // Subtle row hover fill
 	row_selected:         u32,   // Subtle dialog row selected fill
 	pill_hover:           u32,   // Hover tint inside identity pill / toast button
 	toast_btn_bg:         u32,   // Toast action button resting bg
 	toast_btn_hover:      u32,   // Toast action button hover bg
-	disabled_btn_bg:      u32,   // Pre-blended disabled round button bg (search bar)
-	disabled_icon:        u32,   // Pre-blended disabled round button icon (search bar)
+	disabled_btn_bg:      u32,   // Disabled round button bg (search bar)
+	disabled_icon:        u32,   // Disabled round button icon (search bar)
 
 	// Borders, Dividers & Bevels
 	border:               u32,   // Standard subtle 1px border on pills/cards
@@ -100,11 +103,12 @@ Chrome_Palette :: struct {
 	highlight_text:       u32,   // Highlighted controller/owner pill text (takeover dialog)
 
 	// Semantic Accents
-	accent:               u32,   // Blue (focus ring, running, unread, primary action)
+	accent:               u32,   // Orange (active tab, focus ring, primary action)
 	accent_hover:         u32,   // Hover state for primary button
 	accent_soft:          u32,   // Translucent accent tint (drop target fill, 14%)
 	accent_selection:     u32,   // Text field selection highlight (35%)
-	accent_rim:           u32,   // Subtle blue rim (toast unread/running)
+	running:              u32,   // Cyan (running, progress, unread); the accent is too close to danger
+	running_rim:          u32,   // Subtle cyan rim (toast unread)
 	success:              u32,   // Green (done, your turn)
 	warning:              u32,   // Yellow/Amber (needs you, not sent)
 	warning_rim:          u32,   // Subtle warning rim (toast needs you)
@@ -112,7 +116,7 @@ Chrome_Palette :: struct {
 	danger_hover:         u32,   // Hover state for danger button
 	danger_soft:          u32,   // Subtle red hover bg (close pane button, 22%)
 	danger_rim:           u32,   // Subtle red rim (toast failed / zoom pill urgent)
-	controlled:           u32,   // Mauve (controlled session banner dot)
+	controlled:           u32,   // Purple (controlled session banner dot)
 
 	// Terminal Overlays (linear RGBA [4]f32)
 	selection_bg:          [4]f32,
@@ -123,34 +127,36 @@ Chrome_Palette :: struct {
 	hyperlink_blocked_bg:  [4]f32,
 
 	// Group & Popup Accents
-	group_accents:        [6][3]u8, // Blue, Mauve, Teal, Green, Yellow/Amber, Red
+	group_accents:        [6][3]u8, // Blue, Magenta, Cyan, Green, Yellow, Red
 	popup_avatars:        [6]u32,   // 6 distinct avatar badge colors
 }
 
-// CHROME_PALETTE_DARK: Catppuccin Mocha (exact original dark tokens preserved).
+// CHROME_PALETTE_DARK: Flexoki Dark. The window is as dark as the pane, so it
+// never frames the pane in a lighter color. Accents are the 400 steps; red is
+// 300, because red-400 is below 4.5:1 on surface.
 CHROME_PALETTE_DARK :: Chrome_Palette {
 	scheme               = .Dark,
 
-	window_bg_rgb        = {0x11, 0x11, 0x1B}, // Crust (#11111b)
-	scrim                = 0x11111B99,         // Crust, 60%
-	scrim_strong         = 0x11111BA6,         // Crust, 65%
+	window_bg_rgb        = {0x10, 0x0F, 0x0F}, // black
+	scrim                = 0x100F0F99,         // black, 60%
+	scrim_strong         = 0x100F0FA6,         // black, 65%
 
-	canvas_bg            = 0x1E1E2EFF,         // Base (#1e1e2e)
-	mantle_bg            = 0x181825FF,         // Mantle (#181825)
-	panel_bg             = 0x24253AFF,         // Elevated Mantle/Surface0
-	surface              = 0x313244FF,         // Surface0 (#313244)
-	surface_pill         = 0x313244F0,         // Surface0, 94%
-	surface_toast        = 0x313244F5,         // Surface0, 96%
-	surface_raised       = 0x45475AFF,         // Surface1 (#45475a)
-	surface_hover        = 0x585B70FF,         // Surface2 (#585b70)
-	surface_selected     = 0x3B3D55FF,         // Palette selected row
+	canvas_bg            = 0x100F0FFF,         // black
+	mantle_bg            = 0x1C1B1AFF,         // base-950
+	panel_bg             = 0x1C1B1AFF,         // base-950
+	surface              = 0x1C1B1AFF,         // base-950
+	surface_pill         = 0x1C1B1AF0,         // base-950, 94%
+	surface_toast        = 0x1C1B1AF5,         // base-950, 96%
+	surface_raised       = 0x282726FF,         // base-900
+	surface_hover        = 0x343331FF,         // base-850
+	surface_selected     = 0x282726FF,         // base-900
 	row_hover            = 0xFFFFFF0A,
 	row_selected         = 0xFFFFFF12,
-	pill_hover           = 0x45475A80,         // Surface1, 50%
+	pill_hover           = 0x34333180,         // base-850, 50%
 	toast_btn_bg         = 0xFFFFFF14,         // 8% white
 	toast_btn_hover      = 0xFFFFFF29,         // 16% white
-	disabled_btn_bg      = 0x393A4DFF,         // 40% Surface1 over Surface0
-	disabled_icon        = 0x6F748AFF,         // 40% Text over Surface0
+	disabled_btn_bg      = 0x1C1B1AFF,         // base-950
+	disabled_icon        = 0x575653FF,         // base-700
 
 	border               = 0xFFFFFF0F,         // 6% white
 	border_strong        = 0xFFFFFF14,         // 8% white
@@ -174,224 +180,203 @@ CHROME_PALETTE_DARK :: Chrome_Palette {
 	shadow_menu          = {offset = {0, 14}, blur = 36, color = 0x00000099},
 	shadow_modal         = {offset = {0, 20}, blur = 56, color = 0x00000099},
 	shadow_drag          = {offset = {0, 10}, blur = 24, color = 0x00000099},
-	badge_hover_halo     = {offset = {0, 0}, blur = 0, spread = 2, color = 0x45475A99},
+	badge_hover_halo     = {offset = {0, 0}, blur = 0, spread = 2, color = 0x34333199},
 
-	text                 = 0xCDD6F4FF,         // Text (#cdd6f4)
-	text_soft            = 0xBAC2DEFF,         // Subtext1 (#bac2de)
-	text_muted           = 0xA6ADC8FF,         // Subtext0 (#a6adc8)
-	text_faint           = 0x6C7086FF,         // Overlay0 (#6c7086)
-	text_on_accent       = 0x11111BFF,         // Crust (#11111b)
-	keycap_on_accent_bg  = 0x11111B2E,         // Crust, 18%
-	highlight_text       = 0xF5E0DCFF,         // Rosewater
+	text                 = 0xCECDC3FF,         // base-200
+	text_soft            = 0xB7B5ACFF,         // base-300
+	text_muted           = 0x878580FF,         // base-500 (4.67:1 on surface)
+	text_faint           = 0x6F6E69FF,         // base-600 (Flexoki's tx-3, base-700, is below 3:1)
+	text_on_accent       = 0x100F0FFF,         // black
+	keycap_on_accent_bg  = 0x100F0F2E,         // black, 18%
+	highlight_text       = 0xEC8B49FF,         // orange-300
 
-	accent               = 0x89B4FAFF,         // Blue (#89b4fa)
-	accent_hover         = 0xB4BEFEFF,         // Lavender (#b4befe)
-	accent_soft          = 0x89B4FA24,         // Blue, 14%
-	accent_selection     = 0x89B4FA59,         // Blue, 35%
-	accent_rim           = 0x89B4FA38,         // Blue, 22%
-	success              = 0xA6E3A1FF,         // Green (#a6e3a1)
-	warning              = 0xF9E2AFFF,         // Yellow (#f9e2af)
-	warning_rim          = 0xF9E2AF38,         // Yellow, 22%
-	danger               = 0xF38BA8FF,         // Red (#f38ba8)
-	danger_hover         = 0xEBA0ACFF,         // Maroon (#eba0ac)
-	danger_soft          = 0xF38BA838,         // Red, 22%
-	danger_rim           = 0xF38BA842,         // Red, 26%
-	controlled           = 0xCBA6F7FF,         // Mauve (#cba6f7)
+	accent               = 0xDA702CFF,         // orange-400 (5.19:1 on surface)
+	accent_hover         = 0xEC8B49FF,         // orange-300
+	accent_soft          = 0xDA702C24,         // orange-400, 14%
+	accent_selection     = 0xDA702C59,         // orange-400, 35%
+	running              = 0x3AA99FFF,         // cyan-400 (6.02:1 on surface)
+	running_rim          = 0x3AA99F38,         // cyan-400, 22%
+	success              = 0x879A39FF,         // green-400 (5.50:1 on surface)
+	warning              = 0xD0A215FF,         // yellow-400 (7.26:1 on surface)
+	warning_rim          = 0xD0A21538,         // yellow-400, 22%
+	danger               = 0xE8705FFF,         // red-300 (5.66:1 on surface)
+	danger_hover         = 0xF89A8AFF,         // red-200
+	danger_soft          = 0xE8705F38,         // red-300, 22%
+	danger_rim           = 0xE8705F42,         // red-300, 26%
+	controlled           = 0x8B7EC8FF,         // purple-400 (4.85:1 on surface)
 
-	selection_bg          = {0.23, 0.39, 0.70, 0.60},
-	selection_fg          = {1.0, 1.0, 1.0, 1.0},
-	search_match_bg       = {0.976, 0.886, 0.686, 1.0}, // Yellow (#f9e2af)
-	search_match_fg       = {0.067, 0.067, 0.106, 1.0}, // Crust (#11111b)
-	hyperlink_openable_bg = {0.141, 0.322, 0.220, 1.0},
-	hyperlink_blocked_bg  = {0.380, 0.161, 0.149, 1.0},
+	selection_bg          = {0x40 / 255.0, 0x3E / 255.0, 0x3C / 255.0, 1.0}, // base-800
+	selection_fg          = {0xCE / 255.0, 0xCD / 255.0, 0xC3 / 255.0, 1.0}, // base-200
+	search_match_bg       = {0xD0 / 255.0, 0xA2 / 255.0, 0x15 / 255.0, 1.0}, // yellow-400
+	search_match_fg       = {0x10 / 255.0, 0x0F / 255.0, 0x0F / 255.0, 1.0}, // black
+	hyperlink_openable_bg = COLOR_HYPERLINK_OPENABLE_BG,
+	hyperlink_blocked_bg  = COLOR_HYPERLINK_BLOCKED_BG,
 
 	group_accents        = {
-		{137, 180, 250}, // Blue (#89b4fa)
-		{203, 166, 247}, // Mauve (#cba6f7)
-		{148, 226, 213}, // Teal (#94e2d5)
-		{166, 227, 161}, // Green (#a6e3a1)
-		{249, 226, 175}, // Yellow (#f9e2af)
-		{243, 139, 168}, // Red (#f38ba8)
+		{0x43, 0x85, 0xBE}, // blue-400
+		{0xCE, 0x5D, 0x97}, // magenta-400
+		{0x3A, 0xA9, 0x9F}, // cyan-400
+		{0x87, 0x9A, 0x39}, // green-400
+		{0xD0, 0xA2, 0x15}, // yellow-400
+		{0xE8, 0x70, 0x5F}, // red-300
 	},
 	popup_avatars        = {
-		0xA6E3A1FF, // green
-		0xFAB387FF, // peach
-		0x89DCEBFF, // sky
-		0xCBA6F7FF, // mauve
-		0xF5C2E7FF, // pink
-		0xF9E2AFFF, // yellow
+		0x879A39FF, // green-400
+		0xDA702CFF, // orange-400
+		0x3AA99FFF, // cyan-400
+		0x8B7EC8FF, // purple-400
+		0xCE5D97FF, // magenta-400
+		0xD0A215FF, // yellow-400
 	},
 }
 
-// CHROME_PALETTE_LIGHT: Catppuccin Latte with elevated white floating chrome,
-// soft cool-slate shadows, and WCAG AA verified contrast ratios.
+// CHROME_PALETTE_LIGHT: Flexoki Light. Accents are the 600 steps; green, yellow
+// and cyan are 700, because their 600 steps are below 4.5:1 on paper.
 CHROME_PALETTE_LIGHT :: Chrome_Palette {
 	scheme               = .Light,
 
-	window_bg_rgb        = {0xDC, 0xE0, 0xE8}, // Crust (#dce0e8)
-	scrim                = 0x4C4F694D,         // Latte Text, 30%
-	scrim_strong         = 0x4C4F6959,         // Latte Text, 35%
+	window_bg_rgb        = {0xF2, 0xF0, 0xE5}, // base-50
+	scrim                = 0x100F0F40,         // black, 25%
+	scrim_strong         = 0x100F0F4D,         // black, 30%
 
-	canvas_bg            = 0xEFF1F5FF,         // Base (#eff1f5)
-	mantle_bg            = 0xE6E9EFFF,         // Mantle (#e6e9ef)
-	panel_bg             = 0xF8F9FCFF,         // Elevated light panel
-	surface              = 0xFFFFFFFF,         // Pure elevated white for floating pills/dialogs
-	surface_pill         = 0xFFFFFFF2,         // White, 95%
-	surface_toast        = 0xFFFFFFF5,         // White, 96%
-	surface_raised       = 0xE6E9EFFF,         // Mantle (#e6e9ef) for buttons/keycaps on white
-	surface_hover        = 0xCCD0DAFF,         // Surface0 (#ccd0da)
-	surface_selected     = 0xDCE0E8FF,         // Crust (#dce0e8) selected palette row
-	row_hover            = 0x4C4F6912,         // Slate, 7%
-	row_selected         = 0x1E66F51A,         // Latte Blue, 10%
-	pill_hover           = 0xCCD0DA99,         // Surface0, 60%
-	toast_btn_bg         = 0x4C4F6912,         // Slate, 7%
-	toast_btn_hover      = 0x4C4F6924,         // Slate, 14%
-	disabled_btn_bg      = 0xEFF1F5FF,         // Base over white
-	disabled_icon        = 0x9CA0B0FF,         // Overlay0 (#9ca0b0)
+	canvas_bg            = 0xFFFCF0FF,         // paper
+	mantle_bg            = 0xF2F0E5FF,         // base-50
+	panel_bg             = 0xFFFCF0FF,         // paper
+	surface              = 0xFFFCF0FF,         // paper
+	surface_pill         = 0xFFFCF0F2,         // paper, 95%
+	surface_toast        = 0xFFFCF0F5,         // paper, 96%
+	surface_raised       = 0xE6E4D9FF,         // base-100
+	surface_hover        = 0xDAD8CEFF,         // base-150
+	surface_selected     = 0xE6E4D9FF,         // base-100
+	row_hover            = 0x100F0F0D,         // black, 5%
+	row_selected         = 0xBC52151A,         // orange-600, 10%
+	pill_hover           = 0xDAD8CE99,         // base-150, 60%
+	toast_btn_bg         = 0x100F0F0D,         // black, 5%
+	toast_btn_hover      = 0x100F0F1A,         // black, 10%
+	disabled_btn_bg      = 0xF2F0E5FF,         // base-50
+	disabled_icon        = 0xB7B5ACFF,         // base-300
 
-	border               = 0x4C4F6924,         // Slate, 14%
-	border_strong        = 0x4C4F6930,         // Slate, 19%
-	border_recessed      = 0x4C4F691F,         // Slate, 12%
-	outline              = 0x4C4F691A,         // Slate, 10%
-	divider              = 0x4C4F691F,         // Slate, 12%
+	border               = 0x100F0F1A,         // black, 10%
+	border_strong        = 0x100F0F24,         // black, 14%
+	border_recessed      = 0x100F0F17,         // black, 9%
+	outline              = 0x100F0F14,         // black, 8%
+	divider              = 0x100F0F17,         // black, 9%
 	top_highlight        = 0xFFFFFFCC,         // 80% white specular edge
 	top_highlight_soft   = 0xFFFFFF99,         // 60% white specular edge
 	top_highlight_strong = 0xFFFFFFE6,         // 90% white specular edge
-	bottom_shade         = 0x4C4F691F,         // Slate, 12%
-	bottom_shade_soft    = 0x4C4F6914,         // Slate, 8%
-	recessed_top_shade   = 0x4C4F691A,
+	bottom_shade         = 0x100F0F17,         // black, 9%
+	bottom_shade_soft    = 0x100F0F0F,         // black, 6%
+	recessed_top_shade   = 0x100F0F14,
 	recessed_bottom_hl   = 0xFFFFFFB3,
 
-	shadow_xs            = {offset = {0, 1}, blur = 4, color = 0x4C4F6924},
-	shadow_sm            = {offset = {0, 2}, blur = 8, color = 0x4C4F6926},
-	shadow_md            = {offset = {0, 4}, blur = 14, color = 0x4C4F692E},
-	shadow_toast         = {offset = {0, 6}, blur = 18, color = 0x4C4F6933},
-	shadow_card          = {offset = {0, 6}, blur = 18, color = 0x4C4F6929},
-	shadow_card_selected = {offset = {0, 10}, blur = 28, color = 0x4C4F6938},
-	shadow_menu          = {offset = {0, 12}, blur = 32, color = 0x4C4F693D},
-	shadow_modal         = {offset = {0, 18}, blur = 48, color = 0x4C4F6945},
-	shadow_drag          = {offset = {0, 10}, blur = 24, color = 0x4C4F6945},
-	badge_hover_halo     = {offset = {0, 0}, blur = 0, spread = 2, color = 0x4C4F6933},
+	shadow_xs            = {offset = {0, 1}, blur = 4, color = 0x100F0F1A},
+	shadow_sm            = {offset = {0, 2}, blur = 8, color = 0x100F0F1C},
+	shadow_md            = {offset = {0, 4}, blur = 14, color = 0x100F0F21},
+	shadow_toast         = {offset = {0, 6}, blur = 18, color = 0x100F0F26},
+	shadow_card          = {offset = {0, 6}, blur = 18, color = 0x100F0F1F},
+	shadow_card_selected = {offset = {0, 10}, blur = 28, color = 0x100F0F29},
+	shadow_menu          = {offset = {0, 12}, blur = 32, color = 0x100F0F2E},
+	shadow_modal         = {offset = {0, 18}, blur = 48, color = 0x100F0F33},
+	shadow_drag          = {offset = {0, 10}, blur = 24, color = 0x100F0F33},
+	badge_hover_halo     = {offset = {0, 0}, blur = 0, spread = 2, color = 0x100F0F26},
 
-	text                 = 0x4C4F69FF,         // Latte Text (#4c4f69, 8.2:1 on white, 7.25:1 on Base)
-	text_soft            = 0x5C5F77FF,         // Latte Subtext1 (#5c5f77, 6.4:1 on white, 5.6:1 on Base)
-	text_muted           = 0x62657CFF,         // Deepened Subtext0 (5.8:1 on white, 5.1:1 on Base)
-	text_faint           = 0x7C7F93FF,         // Latte Overlay2 (#7c7f93, 4.0:1 on white, 3.5:1 on Base)
-	text_on_accent       = 0xFFFFFFFF,         // White on saturated Latte badges/buttons
-	keycap_on_accent_bg  = 0xFFFFFF33,         // White, 20%
-	highlight_text       = 0x8839EFFF,         // Latte Mauve (#8839ef, 5.46:1 on white)
+	text                 = 0x100F0FFF,         // black
+	text_soft            = 0x575653FF,         // base-700
+	text_muted           = 0x6F6E69FF,         // base-600 (4.97:1 on paper)
+	text_faint           = 0x878580FF,         // base-500 (Flexoki's tx-3, base-300, is below 3:1)
+	text_on_accent       = 0xFFFCF0FF,         // paper
+	keycap_on_accent_bg  = 0xFFFCF033,         // paper, 20%
+	highlight_text       = 0x5E409DFF,         // purple-600
 
-	accent               = 0x1E66F5FF,         // Latte Blue (#1e66f5, 4.76:1 on white)
-	accent_hover         = 0x1755D4FF,         // Deepened Blue (6.1:1 on white)
-	accent_soft          = 0x1E66F51F,         // Blue, 12%
-	accent_selection     = 0x1E66F540,         // Blue, 25%
-	accent_rim           = 0x1E66F552,         // Blue, 32%
-	success              = 0x2C7A22FF,         // Deepened Latte Green (5.36:1 on white, 4.73:1 on Base)
-	warning              = 0x9E5D00FF,         // Deepened Latte Amber (5.29:1 on white, 4.67:1 on Base)
-	warning_rim          = 0x9E5D004D,         // Amber, 30%
-	danger               = 0xD20F39FF,         // Latte Red (#d20f39, 5.47:1 on white, 4.83:1 on Base)
-	danger_hover         = 0xB30C30FF,         // Deepened Red (7.1:1 on white)
-	danger_soft          = 0xD20F3926,         // Red, 15%
-	danger_rim           = 0xD20F3959,         // Red, 35%
-	controlled           = 0x8839EFFF,         // Latte Mauve (#8839ef)
+	accent               = 0xBC5215FF,         // orange-600 (4.69:1 on paper)
+	accent_hover         = 0x9D4310FF,         // orange-700
+	accent_soft          = 0xBC52151F,         // orange-600, 12%
+	accent_selection     = 0xBC521540,         // orange-600, 25%
+	running              = 0x1C6C66FF,         // cyan-700 (6.03:1 on paper)
+	running_rim          = 0x1C6C6652,         // cyan-700, 32%
+	success              = 0x536907FF,         // green-700 (6.03:1 on paper)
+	warning              = 0x8E6B01FF,         // yellow-700 (4.80:1 on paper)
+	warning_rim          = 0x8E6B014D,         // yellow-700, 30%
+	danger               = 0xAF3029FF,         // red-600 (6.23:1 on paper)
+	danger_hover         = 0x942822FF,         // red-700
+	danger_soft          = 0xAF302926,         // red-600, 15%
+	danger_rim           = 0xAF302959,         // red-600, 35%
+	controlled           = 0x5E409DFF,         // purple-600 (7.58:1 on paper)
 
-	selection_bg          = {0.118, 0.400, 0.961, 0.28}, // Latte Blue, 28%
-	selection_fg          = {0.16, 0.18, 0.26, 1.0},     // High-contrast dark ink on soft blue
-	search_match_bg       = {0.980, 0.800, 0.280, 1.0},  // Vivid amber-yellow (#facc47)
-	search_match_fg       = {0.120, 0.130, 0.200, 1.0},  // Deep dark ink (> 11:1)
-	hyperlink_openable_bg = {0.760, 0.920, 0.780, 1.0},  // Soft mint
-	hyperlink_blocked_bg  = {0.960, 0.780, 0.810, 1.0},  // Soft rose
+	selection_bg          = {0xCE / 255.0, 0xCD / 255.0, 0xC3 / 255.0, 1.0}, // base-200
+	selection_fg          = {0x10 / 255.0, 0x0F / 255.0, 0x0F / 255.0, 1.0}, // black
+	search_match_bg       = {0xDF / 255.0, 0xB4 / 255.0, 0x31 / 255.0, 1.0}, // yellow-300
+	search_match_fg       = {0x10 / 255.0, 0x0F / 255.0, 0x0F / 255.0, 1.0}, // black
+	hyperlink_openable_bg = {0xDD / 255.0, 0xE2 / 255.0, 0xB2 / 255.0, 1.0}, // green-100
+	hyperlink_blocked_bg  = {0xFF / 255.0, 0xCA / 255.0, 0xBB / 255.0, 1.0}, // red-100
 
 	group_accents        = {
-		{0x1E, 0x66, 0xF5}, // Blue (#1e66f5, 4.76:1 with white)
-		{0x88, 0x39, 0xEF}, // Mauve (#8839ef, 5.46:1 with white)
-		{0x14, 0x7E, 0x85}, // Deep Teal (4.85:1 with white)
-		{0x2C, 0x7A, 0x22}, // Deep Green (5.36:1 with white)
-		{0x9E, 0x5D, 0x00}, // Deep Amber (5.29:1 with white)
-		{0xD2, 0x0F, 0x39}, // Red (#d20f39, 5.47:1 with white)
+		{0x20, 0x5E, 0xA6}, // blue-600
+		{0xA0, 0x2F, 0x6F}, // magenta-600
+		{0x1C, 0x6C, 0x66}, // cyan-700
+		{0x53, 0x69, 0x07}, // green-700
+		{0x8E, 0x6B, 0x01}, // yellow-700
+		{0xAF, 0x30, 0x29}, // red-600
 	},
 	popup_avatars        = {
-		0x2C7A22FF, // green
-		0xC84B00FF, // peach
-		0x147E85FF, // teal
-		0x8839EFFF, // mauve
-		0xB82E8AFF, // pink
-		0x9E5D00FF, // amber
+		0x536907FF, // green-700
+		0xBC5215FF, // orange-600
+		0x1C6C66FF, // cyan-700
+		0x5E409DFF, // purple-600
+		0xA02F6FFF, // magenta-600
+		0x8E6B01FF, // yellow-700
 	},
 }
 
-// Legacy mutable globals kept synchronized with active_scheme via theme_set_scheme
-// for existing callers reading core_theme.COLOR_*.
-COLOR_WINDOW_BG   := [4]f32{0.067, 0.067, 0.106, 1.0} // Crust (#11111b)
-COLOR_PANE_BORDER := [4]f32{0.000, 0.000, 0.000, 0.0} // Borderless
-COLOR_PANE_FOCUS  := [4]f32{0.537, 0.706, 0.980, 0.0} // Borderless
+// Terminal Hyperlink Tokens
+COLOR_HYPERLINK_OPENABLE_BG :: [4]f32{0x25 / 255.0, 0x2D / 255.0, 0x09 / 255.0, 1.0} // green-900
+COLOR_HYPERLINK_BLOCKED_BG  :: [4]f32{0x3E / 255.0, 0x17 / 255.0, 0x15 / 255.0, 1.0} // red-900
 
-// Chrome surface tokens (modals, palettes, pills).
-COLOR_CHROME_BACKDROP      := [4]f32{0.000, 0.000, 0.000, 0.35}
-COLOR_CHROME_SURFACE       := [4]f32{0.094, 0.094, 0.145, 0.96} // Mantle (#181825)
-COLOR_CHROME_RAISED        := [4]f32{0.192, 0.196, 0.267, 1.00} // Surface0 (#313244)
-COLOR_CHROME_HOVER         := [4]f32{0.271, 0.278, 0.353, 0.50} // Surface1 (#45475a)
-COLOR_CHROME_BORDER        := [4]f32{0.000, 0.000, 0.000, 0.00}
-COLOR_CHROME_SHADOW        := [4]f32{0.000, 0.000, 0.000, 0.35}
-COLOR_CHROME_TEXT          := [4]f32{0.804, 0.839, 0.957, 1.00} // Text (#cdd6f4)
-COLOR_CHROME_TEXT_MUTED    := [4]f32{0.651, 0.678, 0.784, 1.00} // Subtext0 (#a6adc8)
-COLOR_CHROME_TEXT_FAINT    := [4]f32{0.424, 0.439, 0.525, 1.00} // Overlay0 (#6c7086)
-COLOR_CHROME_ACCENT        := [4]f32{0.537, 0.706, 0.980, 1.00} // Blue (#89b4fa)
-COLOR_CHROME_ACCENT_SOFT   := [4]f32{0.537, 0.706, 0.980, 0.16}
-COLOR_CHROME_SUCCESS       := [4]f32{0.651, 0.890, 0.631, 1.00} // Green (#a6e3a1)
-COLOR_CHROME_WARNING       := [4]f32{0.976, 0.886, 0.686, 1.00} // Yellow (#f9e2af)
-COLOR_CHROME_DANGER        := [4]f32{0.953, 0.545, 0.659, 1.00} // Red (#f38ba8)
-COLOR_CHROME_KEYCAP_BG     := [4]f32{0.192, 0.196, 0.267, 0.80} // Surface0
-COLOR_CHROME_KEYCAP_BORDER := [4]f32{0.000, 0.000, 0.000, 0.00}
-
-// Terminal Cursor, Selection & Hyperlink Tokens (the cursor's colour is terminal_theme.cursor)
-CURSOR_BLOCK_ALPHA: f32 : 0.85
-COLOR_SELECTION_BG          := [4]f32{0.345, 0.357, 0.439, 0.45} // Surface2
-COLOR_HYPERLINK_OPENABLE_BG :: [4]f32{0.141, 0.322, 0.220, 1.0}
-COLOR_HYPERLINK_BLOCKED_BG  :: [4]f32{0.380, 0.161, 0.149, 1.0}
-
-// Catppuccin Mocha 16-Color ANSI Palette (single source of truth; index 0 = Base #1e1e2e)
+// Flexoki Dark 16-Color ANSI Palette: the 400 accents, which Flexoki's dark theme
+// uses; neutrals as in its kitty/flexoki_dark.conf.
 ANSI_PALETTE_RGB :: [16][3]u8{
-	{30, 30, 46},    // 0: Base (#1e1e2e)
-	{243, 139, 168}, // 1: Red (#f38ba8)
-	{166, 227, 161}, // 2: Green (#a6e3a1)
-	{249, 226, 175}, // 3: Yellow (#f9e2af)
-	{137, 180, 250}, // 4: Blue (#89b4fa)
-	{203, 166, 247}, // 5: Magenta / Mauve (#cba6f7)
-	{148, 226, 213}, // 6: Cyan / Teal (#94e2d5)
-	{186, 194, 222}, // 7: Light Gray / Subtext1 (#bac2de)
-	{88, 91, 112},   // 8: Dark Gray / Surface2 (#585b70)
-	{243, 139, 168}, // 9: Bright Red (#f38ba8)
-	{166, 227, 161}, // 10: Bright Green (#a6e3a1)
-	{249, 226, 175}, // 11: Bright Yellow (#f9e2af)
-	{137, 180, 250}, // 12: Bright Blue (#89b4fa)
-	{203, 166, 247}, // 13: Bright Magenta (#cba6f7)
-	{148, 226, 213}, // 14: Bright Cyan (#94e2d5)
-	{205, 214, 244}, // 15: Bright White / Text (#cdd6f4)
+	{0x10, 0x0F, 0x0F}, // 0: black
+	{0xD1, 0x4D, 0x41}, // 1: red-400
+	{0x87, 0x9A, 0x39}, // 2: green-400
+	{0xD0, 0xA2, 0x15}, // 3: yellow-400
+	{0x43, 0x85, 0xBE}, // 4: blue-400
+	{0xCE, 0x5D, 0x97}, // 5: magenta-400
+	{0x3A, 0xA9, 0x9F}, // 6: cyan-400
+	{0x87, 0x85, 0x80}, // 7: base-500
+	{0x6F, 0x6E, 0x69}, // 8: base-600
+	{0xD1, 0x4D, 0x41}, // 9: red-400
+	{0x87, 0x9A, 0x39}, // 10: green-400
+	{0xD0, 0xA2, 0x15}, // 11: yellow-400
+	{0x43, 0x85, 0xBE}, // 12: blue-400
+	{0xCE, 0x5D, 0x97}, // 13: magenta-400
+	{0x3A, 0xA9, 0x9F}, // 14: cyan-400
+	{0xCE, 0xCD, 0xC3}, // 15: base-200
 }
 
-// Catppuccin Latte 16-Color ANSI Palette (official Latte terminal palette, Mauve on 5/13).
+// Flexoki Light 16-Color ANSI Palette: the 600 accents, which Flexoki's light theme
+// uses. 7 and 15 are base-300 and base-200: kitty/flexoki_light.conf has paper
+// and base-50 there, which cannot be seen on paper.
 ANSI_PALETTE_LIGHT_RGB :: [16][3]u8{
-	{92, 95, 119},   // 0: Black / Subtext1 (#5c5f77)
-	{210, 15, 57},   // 1: Red (#d20f39)
-	{64, 160, 43},   // 2: Green (#40a02b)
-	{223, 142, 29},  // 3: Yellow (#df8e1d)
-	{30, 102, 245},  // 4: Blue (#1e66f5)
-	{136, 57, 239},  // 5: Magenta / Mauve (#8839ef)
-	{23, 146, 153},  // 6: Cyan / Teal (#179299)
-	{172, 176, 190}, // 7: White / Surface2 (#acb0be)
-	{108, 111, 133}, // 8: Bright Black / Subtext0 (#6c6f85)
-	{210, 15, 57},   // 9: Bright Red (#d20f39)
-	{64, 160, 43},   // 10: Bright Green (#40a02b)
-	{223, 142, 29},  // 11: Bright Yellow (#df8e1d)
-	{30, 102, 245},  // 12: Bright Blue (#1e66f5)
-	{136, 57, 239},  // 13: Bright Magenta / Mauve (#8839ef)
-	{23, 146, 153},  // 14: Bright Cyan / Teal (#179299)
-	{188, 192, 204}, // 15: Bright White / Surface1 (#bcc0cc)
+	{0x10, 0x0F, 0x0F}, // 0: black
+	{0xAF, 0x30, 0x29}, // 1: red-600
+	{0x66, 0x80, 0x0B}, // 2: green-600
+	{0xAD, 0x83, 0x01}, // 3: yellow-600
+	{0x20, 0x5E, 0xA6}, // 4: blue-600
+	{0xA0, 0x2F, 0x6F}, // 5: magenta-600
+	{0x24, 0x83, 0x7B}, // 6: cyan-600
+	{0xB7, 0xB5, 0xAC}, // 7: base-300
+	{0x6F, 0x6E, 0x69}, // 8: base-600
+	{0xAF, 0x30, 0x29}, // 9: red-600
+	{0x66, 0x80, 0x0B}, // 10: green-600
+	{0xAD, 0x83, 0x01}, // 11: yellow-600
+	{0x20, 0x5E, 0xA6}, // 12: blue-600
+	{0xA0, 0x2F, 0x6F}, // 13: magenta-600
+	{0x24, 0x83, 0x7B}, // 14: cyan-600
+	{0xCE, 0xCD, 0xC3}, // 15: base-200
 }
 
 // GROUP_ACCENT_ANSI lists the ANSI_PALETTE_RGB indices a tab group takes its color from:
-// Blue, Mauve, Teal, Green, Yellow, Red.
+// Blue, Magenta, Cyan, Green, Yellow, Red.
 GROUP_ACCENT_ANSI :: [6]int{4, 5, 6, 2, 3, 1}
 
 // Terminal_Theme: the colours the terminal viewport is drawn in where a
@@ -409,23 +394,23 @@ Terminal_Theme :: struct {
 	palette:    [16][3]u8,
 }
 
-// TERMINAL_THEME_DARK: Catppuccin Mocha.
+// TERMINAL_THEME_DARK: Flexoki Dark, as in its kitty/flexoki_dark.conf.
 TERMINAL_THEME_DARK :: Terminal_Theme{
-	foreground = {205, 214, 244}, // Text (#cdd6f4)
-	background = {30, 30, 46},    // Base (#1e1e2e)
-	cursor     = {137, 180, 250}, // Blue (#89b4fa)
+	foreground = {0xCE, 0xCD, 0xC3}, // base-200
+	background = {0x10, 0x0F, 0x0F}, // black
+	cursor     = {0xCE, 0xCD, 0xC3}, // base-200
 	palette    = ANSI_PALETTE_RGB,
 }
 
-// TERMINAL_THEME_LIGHT: Catppuccin Latte.
+// TERMINAL_THEME_LIGHT: Flexoki Light, as in its kitty/flexoki_light.conf.
 TERMINAL_THEME_LIGHT :: Terminal_Theme{
-	foreground = {76, 79, 105},   // Text (#4c4f69)
-	background = {239, 241, 245}, // Base (#eff1f5)
-	cursor     = {30, 102, 245},  // Blue (#1e66f5)
+	foreground = {0x10, 0x0F, 0x0F}, // black
+	background = {0xFF, 0xFC, 0xF0}, // paper
+	cursor     = {0x10, 0x0F, 0x0F}, // black
 	palette    = ANSI_PALETTE_LIGHT_RGB,
 }
 
-// TERMINAL_THEME_DEFAULT: Catppuccin Mocha (engine default when no viewer connected).
+// TERMINAL_THEME_DEFAULT: Flexoki Dark (engine default when no viewer connected).
 TERMINAL_THEME_DEFAULT :: TERMINAL_THEME_DARK
 
 // terminal_theme: the live terminal colours (config.theme overrides them).
@@ -449,34 +434,9 @@ terminal_theme_for :: proc "contextless" (scheme: Color_Scheme) -> Terminal_Them
 	return TERMINAL_THEME_LIGHT if scheme == .Light else TERMINAL_THEME_DARK
 }
 
-// u32_rgba_f32 converts a 0xRRGGBBAA color to linear [4]f32.
-u32_rgba_f32 :: #force_inline proc "contextless" (c: u32) -> [4]f32 {
-	return {
-		f32((c >> 24) & 0xFF) / 255.0,
-		f32((c >> 16) & 0xFF) / 255.0,
-		f32((c >> 8) & 0xFF) / 255.0,
-		f32(c & 0xFF) / 255.0,
-	}
-}
-
-// theme_set_scheme switches active_scheme and syncs the legacy COLOR_* globals.
+// theme_set_scheme switches active_scheme.
 theme_set_scheme :: proc(scheme: Color_Scheme) {
 	active_scheme = scheme
-	p := chrome_palette_for(scheme)
-	COLOR_WINDOW_BG = rgb_f32(p.window_bg_rgb)
-	COLOR_CHROME_SURFACE = u32_rgba_f32(p.mantle_bg)
-	COLOR_CHROME_RAISED = u32_rgba_f32(p.surface)
-	COLOR_CHROME_HOVER = u32_rgba_f32(p.pill_hover)
-	COLOR_CHROME_TEXT = u32_rgba_f32(p.text)
-	COLOR_CHROME_TEXT_MUTED = u32_rgba_f32(p.text_muted)
-	COLOR_CHROME_TEXT_FAINT = u32_rgba_f32(p.text_faint)
-	COLOR_CHROME_ACCENT = u32_rgba_f32(p.accent)
-	COLOR_CHROME_ACCENT_SOFT = u32_rgba_f32(p.accent_soft)
-	COLOR_CHROME_SUCCESS = u32_rgba_f32(p.success)
-	COLOR_CHROME_WARNING = u32_rgba_f32(p.warning)
-	COLOR_CHROME_DANGER = u32_rgba_f32(p.danger)
-	COLOR_CHROME_KEYCAP_BG = u32_rgba_f32(p.surface_raised)
-	COLOR_SELECTION_BG = p.selection_bg
 }
 
 // rgb_f32: an 8-bit colour as RGBA.
