@@ -446,6 +446,15 @@ test_peek_alone_on_the_floating_layer :: proc(t: ^testing.T) {
 	wants := [?]App_Layer_Want{{pane_id = 1}, {pane_id = 2, floating = true}, {pane_id = 3}}
 	testing.expect_value(t, app_layer_wants_drop_floating(wants[:]), 2)
 	testing.expect(t, wants[0].pane_id == 1 && wants[1].pane_id == 3)
+
+	// Under a popover only the floating ones that touch it go.
+	some := [?]App_Layer_Want{
+		{pane_id = 1, rect = {0, 0, 50, 50}},
+		{pane_id = 2, rect = {0, 0, 50, 50}, floating = true},
+		{pane_id = 3, rect = {60, 0, 50, 50}, floating = true}, // its edge meets the popover's
+	}
+	testing.expect_value(t, app_layer_wants_drop_floating(some[:], [4]f32{40, 40, 20, 20}), 2)
+	testing.expect(t, some[0].pane_id == 1 && some[1].pane_id == 3)
 }
 
 @(test)

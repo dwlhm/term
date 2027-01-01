@@ -326,6 +326,41 @@ test_popup_chips_overflow_opens_the_tabs_popup_list :: proc(t: ^testing.T) {
 	testing.expect(t, !overview_is_open(o), "nothing to show")
 }
 
+// The popups' terminals are drawn above the gui; without this rect they show through the list.
+@(test)
+test_open_popover_tells_what_popups_must_leave_out :: proc(t: ^testing.T) {
+	f: Fixture
+	_setup(t, &f)
+	defer _teardown(&f)
+	_, sess := _add_tab(&f, "here")
+	_add_popup(sess, 1, "logs")
+	_add_popup(sess, 2, "picker")
+	app_select_tab(f.app, 0)
+	_run(t, &f)
+	testing.expect_value(t, gui_host_popover_rect(&f.app.gui), [4]f32{})
+
+	expect_panel :: proc(t: ^testing.T, f: ^Fixture, head: string, loc := #caller_location) {
+		title, shown := _text_on_screen(f, head)
+		r := f.app.gui.popover_rect
+		panel := false
+		for c in gui.commands(&f.app.gui.ui) do if c.kind == .Rect && c.rect == r && c.color & 0xFF == 0xFF do panel = true
+		testing.expectf(t, shown && panel && title.rect.y > r.y && title.rect.x > r.x, "%q: %v is not its opaque panel", head, r, loc = loc)
+		testing.expect_value(t, gui_host_popover_rect(&f.app.gui), [4]f32{r.x, r.y, r.w, r.h} * f.app.gui.density, loc = loc)
+	}
+	_open_popup_popover(t, &f)
+	expect_panel(t, &f, "Popups (2)")
+	f.app.gui.top_bar_popover = .None
+	gui.invalidate(&f.app.gui.ui)
+	_run(t, &f)
+	testing.expect_value(t, gui_host_popover_rect(&f.app.gui), [4]f32{})
+
+	// A list that goes because something covers the bar leaves no hole behind.
+	_open_popup_popover(t, &f)
+	f.app.takeover.anim.visible = true
+	_run(t, &f)
+	testing.expect_value(t, gui_host_popover_rect(&f.app.gui), [4]f32{})
+}
+
 @(test)
 test_popup_chips_hide_when_the_top_bar_is_covered :: proc(t: ^testing.T) {
 	f: Fixture

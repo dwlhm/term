@@ -55,6 +55,7 @@ Term_App :: struct {
 	term_view:         Terminal_View,
 	gui:               Gui_Host_State, // renders CHROME_LAYER_ID via packages/gui + composer/cmd
 	composer:          Composer_View,
+	popover_cut:       [4]f32, // what POPUP_LAYER_ID leaves out, in physical pixels; zero = nothing
 	mouse:         Mouse_State,
 	cursor:        Cursor_State,
 	clipboard:     Clipboard_Bridge,

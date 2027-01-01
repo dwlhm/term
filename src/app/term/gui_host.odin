@@ -146,6 +146,7 @@ Gui_Host_State :: struct {
 	pill_menu_pos:          [2]f32,    // logical coords of right click on the pill
 	top_bar_sig:            u64,
 	top_bar_popover:        Top_Bar_Popover_Kind,
+	popover_rect:           gui.Layout_Rect, // its panel, which the popups' terminals must not cover; zero = none
 	top_bar_scroll:         Top_Bar_Scroll_State,
 	top_bar_bg_sel:         Top_Bar_Bg_Select_State,
 	top_bar_res:            Top_Bar_Result,
@@ -708,6 +709,8 @@ _gui_host_build_top_bar :: proc(h: ^Gui_Host_State, pill: Gui_Pill_Props) {
 		)
 	}
 
+	h.popover_rect = tb_res.popover_rect
+
 	// Close popover on dismiss or any navigation action.
 	if tb_res.popover_dismissed || tb_res.select_group_id != 0 || tb_res.select_ungrouped ||
 		tb_res.active_group_clicked || tb_res.new_group_clicked || tb_res.select_tab_id != 0 ||
@@ -1049,6 +1052,12 @@ gui_host_popup_opacity :: proc(h: ^Gui_Host_State) -> f32 {
 	return clamp(h.popup_opacity, f32(0.0), f32(1.0))
 }
 
+// gui_host_popover_rect is the open top bar popover's panel in physical pixels, zero without one.
+gui_host_popover_rect :: proc(h: ^Gui_Host_State) -> [4]f32 {
+	r := h.popover_rect
+	return [4]f32{r.x, r.y, r.w, r.h} * h.density
+}
+
 @(private = "file")
 _gui_host_build_pane_chrome :: proc(h: ^Gui_Host_State) {
 	if h.mux == nil do return
@@ -1260,6 +1269,7 @@ _gui_host_cc_sync :: proc(h: ^Gui_Host_State) {
 // _gui_host_build is Term's gui tree.
 @(private = "file")
 _gui_host_build :: proc(h: ^Gui_Host_State) {
+	h.popover_rect = {} // set again while the popover is built
 	if !h.overview_shown {
 		gui_pane_overlays_build(&h.ui, h.layout, h.tabs, h.mux, h.mouse, h.divider_anim, h.drop_effect, h.density)
 		_gui_host_build_pane_chrome(h)

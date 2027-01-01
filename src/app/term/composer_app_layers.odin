@@ -78,11 +78,17 @@ composer_view_build_app_layer_wants :: proc(
 	return n
 }
 
-// app_layer_wants_drop_floating keeps the tiled wants, in order, and returns how many.
-app_layer_wants_drop_floating :: proc(wants: []App_Layer_Want) -> int {
+// app_layer_wants_drop_floating drops the floating wants, or only those that touch under, a rect
+// in the wants' pixels. It keeps the others in order and returns how many.
+app_layer_wants_drop_floating :: proc(wants: []App_Layer_Want, under: Maybe([4]f32) = nil) -> int {
 	n := 0
 	for w in wants {
-		if w.floating do continue
+		if w.floating {
+			r, only_touching := under.?
+			if !only_touching do continue
+			a := w.rect
+			if a[0] < r[0] + r[2] && a[0] + a[2] > r[0] && a[1] < r[1] + r[3] && a[1] + a[3] > r[1] do continue
+		}
 		wants[n] = w
 		n += 1
 	}

@@ -239,6 +239,7 @@ Top_Bar_Result :: struct {
 	bg_kill_ids:          [TOP_BAR_MAX_BG_SELECT]u32,
 	bg_kill_count:        int,
 	popover_dismissed:    bool,
+	popover_rect:         gui.Layout_Rect, // the open popover's panel
 
 	// Layout geometry produced this frame
 	left_pill_rect:       gui.Layout_Rect, // leftmost pill (traffic-light anchor)
@@ -1620,7 +1621,7 @@ _tb_build_popups_popover :: proc(
 	res: ^Top_Bar_Result,
 ) {
 	p := term_palette()
-	gui.node_open(ui, "tb_popups_popover", {
+	panel := gui.node_open(ui, "tb_popups_popover", {
 		position   = .Absolute,
 		inset      = {left = gui.px(x), top = gui.px(y)},
 		width      = gui.px(w),
@@ -1636,9 +1637,10 @@ _tb_build_popups_popover :: proc(
 		bottom_shade  = term_color(p.bottom_shade),
 		radius        = TB_POPOVER_RADIUS,
 		shadow        = term_shadow(p.shadow_menu),
-		flags         = {.Hit, .Clip},
+		flags         = {.Hit, .Clip, .Reads_Size},
 	}, key = 0x5442_5050)
 	defer gui.node_close(ui)
+	res.popover_rect, _ = gui.node_rect(ui, panel)
 
 	// Header row
 	gui.node_open(ui, "tb_pp_head", {
@@ -1848,7 +1850,7 @@ _tb_build_bg_popover :: proc(
 	}
 	selecting := bg_sel != nil && bg_sel.active
 
-	gui.node_open(ui, "tb_bg_popover", {
+	panel := gui.node_open(ui, "tb_bg_popover", {
 		position   = .Absolute,
 		inset      = {left = gui.px(x), top = gui.px(y)},
 		width      = gui.px(w),
@@ -1864,9 +1866,10 @@ _tb_build_bg_popover :: proc(
 		bottom_shade  = term_color(p.bottom_shade),
 		radius        = TB_POPOVER_RADIUS,
 		shadow        = term_shadow(p.shadow_menu),
-		flags         = {.Hit, .Clip},
+		flags         = {.Hit, .Clip, .Reads_Size},
 	}, key = 0x5442_4250)
 	defer gui.node_close(ui)
+	res.popover_rect, _ = gui.node_rect(ui, panel)
 
 	// Header row
 	gui.node_open(ui, "tb_bg_head", {
