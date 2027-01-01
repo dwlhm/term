@@ -335,9 +335,9 @@ test_popup_chips_overflow_opens_the_tabs_popup_list :: proc(t: ^testing.T) {
 	testing.expect(t, !overview_is_open(o), "nothing to show")
 }
 
-// The popups' terminals are drawn above the gui; without this rect they show through the list.
+// The popups' terminals are drawn above the gui; without these rects they show through its panels.
 @(test)
-test_open_popover_tells_what_popups_must_leave_out :: proc(t: ^testing.T) {
+test_panels_in_front_tell_what_popups_must_leave_out :: proc(t: ^testing.T) {
 	f: Fixture
 	_setup(t, &f)
 	defer _teardown(&f)
@@ -346,28 +346,53 @@ test_open_popover_tells_what_popups_must_leave_out :: proc(t: ^testing.T) {
 	_add_popup(sess, 2, "picker")
 	app_select_tab(f.app, 0)
 	_run(t, &f)
-	testing.expect_value(t, gui_host_popover_rect(&f.app.gui), [4]f32{})
+	testing.expect_value(t, f.app.gui.popup_cuts, Popup_Cuts{})
+	testing.expect_value(t, gui_host_popup_dim(&f.app.gui), 0)
 
+	// expect_panel: the only cut is the panel that shows head.
 	expect_panel :: proc(t: ^testing.T, f: ^Fixture, head: string, loc := #caller_location) {
 		title, shown := _text_on_screen(f, head)
-		r := f.app.gui.popover_rect
+		cuts := f.app.gui.popup_cuts
+		r := cuts.rects[0] / f.app.gui.density
 		panel := false
-		for c in gui.commands(&f.app.gui.ui) do if c.kind == .Rect && c.rect == r && c.color & 0xFF == 0xFF do panel = true
-		testing.expectf(t, shown && panel && title.rect.y > r.y && title.rect.x > r.x, "%q: %v is not its opaque panel", head, r, loc = loc)
-		testing.expect_value(t, gui_host_popover_rect(&f.app.gui), [4]f32{r.x, r.y, r.w, r.h} * f.app.gui.density, loc = loc)
+		for c in gui.commands(&f.app.gui.ui) {
+			if c.kind == .Rect && c.color & 0xFF == 0xFF && c.rect.w == r[2] && c.rect.x == r[0] && c.rect.y >= r[1] && c.rect.y + c.rect.h <= r[1] + r[3] do panel = true
+		}
+		testing.expectf(t, cuts.count == 1 && shown && panel && title.rect.y > r[1] && title.rect.x > r[0], "%q: %v is not its opaque panel", head, cuts, loc = loc)
 	}
 	_open_popup_popover(t, &f)
 	expect_panel(t, &f, "Popups (2)")
+	testing.expect_value(t, gui_host_popup_dim(&f.app.gui), 0)
 	f.app.gui.top_bar_popover = .None
 	gui.invalidate(&f.app.gui.ui)
 	_run(t, &f)
-	testing.expect_value(t, gui_host_popover_rect(&f.app.gui), [4]f32{})
+	testing.expect_value(t, f.app.gui.popup_cuts, Popup_Cuts{})
 
-	// A list that goes because something covers the bar leaves no hole behind.
+	// A dialog takes the list's place, and the popups go dim with everything else behind it.
+	scrim := f32(term_palette().scrim & 0xFF) / 255
 	_open_popup_popover(t, &f)
-	f.app.takeover.anim.visible = true
+	quit := &f.app.quit
+	quit.count = 1
+	quit.candidates[0].id = 42
+	quit_dialog_open(&quit.dialog)
+	quit.dialog.anim.t = 1
 	_run(t, &f)
-	testing.expect_value(t, gui_host_popover_rect(&f.app.gui), [4]f32{})
+	expect_panel(t, &f, "Quit Term?")
+	testing.expect_value(t, gui_host_popup_dim(&f.app.gui), scrim)
+	quit.dialog.anim = {}
+	_run(t, &f)
+	testing.expect_value(t, f.app.gui.popup_cuts, Popup_Cuts{})
+	testing.expect_value(t, gui_host_popup_dim(&f.app.gui), 0)
+
+	command_center_open(&f.app.cmd_center)
+	_ = command_center_update(&f.app.cmd_center, 1)
+	_run(t, &f)
+	expect_panel(t, &f, "Close Search")
+	testing.expect_value(t, gui_host_popup_dim(&f.app.gui), scrim)
+	command_center_close(&f.app.cmd_center)
+	_ = command_center_update(&f.app.cmd_center, 1)
+	_run(t, &f)
+	testing.expect_value(t, f.app.gui.popup_cuts, Popup_Cuts{})
 }
 
 @(test)

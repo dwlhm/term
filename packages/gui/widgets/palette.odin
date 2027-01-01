@@ -124,6 +124,7 @@ Palette_Result :: struct {
 	nav_delta:       int,
 	esc_pressed:     bool,
 	scrim_clicked:   bool,
+	panel_rect:      gui.Layout_Rect, // where its parts are on screen, zero before they have been
 }
 
 @(private = "file")
@@ -280,7 +281,8 @@ palette :: proc(ui: ^gui.Ui, props: Palette_Props, key: u64 = 0, loc := #caller_
 		align_items = .End,
 	}
 	// It takes the clicks between its parts, so that a near miss does not close.
-	gui.node_open(ui, "palette_stack", stack_style, {flags = {.Hit}})
+	stack := gui.node_open(ui, "palette_stack", stack_style, {flags = {.Hit, .Reads_Size}})
+	res.panel_rect, _ = gui.node_rect(ui, stack)
 	defer gui.node_close(ui)
 
 	pal_input(ui, props, &theme, st, pw, &res)

@@ -171,6 +171,7 @@ Dialog_Result :: struct {
 	esc_pressed:      bool,
 	enter_pressed:    bool,
 	scrim_clicked:    bool,
+	panel_rect:       gui.Layout_Rect, // where the card is on screen, zero before it has been
 }
 
 @(private = "file")
@@ -461,7 +462,7 @@ dialog :: proc(ui: ^gui.Ui, props: Dialog_Props, key: u64 = 0, loc := #caller_lo
 	defer gui.node_close(ui)
 
 	// 1. Upper card
-	panel_flags: gui.Node_Flags = {.Hit, .Clip}
+	panel_flags: gui.Node_Flags = {.Hit, .Clip, .Reads_Size}
 	if !has_bar do panel_flags += {.Focusable}
 	panel_style := gui.Style {
 		width     = gui.px(pw),
@@ -481,6 +482,7 @@ dialog :: proc(ui: ^gui.Ui, props: Dialog_Props, key: u64 = 0, loc := #caller_lo
 		flags         = panel_flags,
 	}
 	panel := gui.node_open(ui, "dialog_panel", panel_style, panel_vis)
+	res.panel_rect, _ = gui.node_rect(ui, panel)
 	if !props.non_interactive && !has_bar && !(.Focused in gui.response(ui, panel)) {
 		gui.focus_set(ui, panel)
 	}

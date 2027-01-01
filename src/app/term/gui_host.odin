@@ -146,7 +146,7 @@ Gui_Host_State :: struct {
 	pill_menu_pos:          [2]f32,    // logical coords of right click on the pill
 	top_bar_sig:            u64,
 	top_bar_popover:        Top_Bar_Popover_Kind,
-	popover_rect:           gui.Layout_Rect, // its panel, which the popups' terminals must not cover; zero = none
+	popup_cuts:             Popup_Cuts, // the panels in front of the popups
 	top_bar_scroll:         Top_Bar_Scroll_State,
 	top_bar_bg_sel:         Top_Bar_Bg_Select_State,
 	top_bar_res:            Top_Bar_Result,
@@ -704,7 +704,7 @@ _gui_host_build_top_bar :: proc(h: ^Gui_Host_State, pill: Gui_Pill_Props) {
 		)
 	}
 
-	h.popover_rect = tb_res.popover_rect
+	_gui_host_cut_popups(h, tb_res.popover_rect)
 
 	// Close popover on dismiss or any navigation action.
 	if tb_res.popover_dismissed || tb_res.select_group_id != 0 || tb_res.select_ungrouped ||
@@ -1045,10 +1045,31 @@ gui_host_popup_opacity :: proc(h: ^Gui_Host_State) -> f32 {
 	return clamp(h.popup_opacity, f32(0.0), f32(1.0))
 }
 
-// gui_host_popover_rect is the open top bar popover's panel in physical pixels, zero without one.
-gui_host_popover_rect :: proc(h: ^Gui_Host_State) -> [4]f32 {
-	r := h.popover_rect
-	return [4]f32{r.x, r.y, r.w, r.h} * h.density
+POPUP_CUTS_MAX :: 4 // a top bar popover, Command Search, the quit and the takeover dialog
+
+// Popup_Cuts is where the popups' terminals, which are drawn above the gui, must leave it
+// visible: the gui's panels that lie in front of the popups, in physical pixels.
+Popup_Cuts :: struct {
+	rects: [POPUP_CUTS_MAX][4]f32,
+	count: int,
+}
+
+@(private = "file")
+_gui_host_cut_popups :: proc(h: ^Gui_Host_State, r: gui.Layout_Rect) {
+	if r.w <= 0 || r.h <= 0 do return
+	assert(h.popup_cuts.count < POPUP_CUTS_MAX)
+	h.popup_cuts.rects[h.popup_cuts.count] = [4]f32{r.x, r.y, r.w, r.h} * h.density
+	h.popup_cuts.count += 1
+}
+
+// gui_host_popup_dim is how much a modal's scrim takes from what lies behind it, 0 without a
+// modal. The scrim is in the gui, below the popups' terminals, so they fade by it themselves.
+gui_host_popup_dim :: proc(h: ^Gui_Host_State) -> f32 {
+	shown: f32
+	if h.quit != nil && modal_anim_shown(h.quit.dialog.anim) do shown = max(shown, modal_anim_opacity(h.quit.dialog.anim))
+	if h.takeover != nil && modal_anim_shown(h.takeover.anim) do shown = max(shown, modal_anim_opacity(h.takeover.anim))
+	if h.cmd_center != nil && (h.cmd_center.visible || h.cmd_center.closing) do shown = max(shown, clamp(chrome_modal_ease(h.cmd_center.anim_t), 0, 1))
+	return shown * f32(term_palette().scrim & 0xFF) / 255
 }
 
 @(private = "file")
@@ -1262,7 +1283,7 @@ _gui_host_cc_sync :: proc(h: ^Gui_Host_State) {
 // _gui_host_build is Term's gui tree.
 @(private = "file")
 _gui_host_build :: proc(h: ^Gui_Host_State) {
-	h.popover_rect = {} // set again while the popover is built
+	h.popup_cuts = {} // filled again by the panels below
 	if !h.overview_shown {
 		gui_pane_overlays_build(&h.ui, h.layout, h.tabs, h.mux, h.mouse, h.divider_anim, h.drop_effect, h.density)
 		_gui_host_build_pane_chrome(h)
@@ -1312,6 +1333,7 @@ _gui_host_build :: proc(h: ^Gui_Host_State) {
 		path_buf: [3]km_pkg.Scope
 		key_path := term_focus_path(term_focused_in_alt_screen(h.mux), &path_buf)
 		if cres, cshown := gui_command_center_build(&h.ui, h.cmd_center, h.term_km, key_path, TERM_HOST_PLATFORM); cshown {
+			_gui_host_cut_popups(h, cres.panel_rect)
 			if cres.query_changed || cres.activated || cres.nav_delta != 0 || cres.esc_pressed || cres.scrim_clicked {
 				h.cc_res = cres
 				h.cc_has_res = true
@@ -1319,12 +1341,14 @@ _gui_host_build :: proc(h: ^Gui_Host_State) {
 		}
 	}
 	if qres, qshown := gui_quit_dialog_build(&h.ui, h.quit, h.mux, &h.icons, h.tabs, h.session_reg); qshown {
+		_gui_host_cut_popups(h, qres.panel_rect)
 		if qres.clicked || qres.row_clicked || qres.nav_delta != 0 || qres.space_pressed || qres.esc_pressed {
 			h.quit_res = qres
 			h.quit_has_res = true
 		}
 	}
 	if tres, tshown := gui_takeover_dialog_build(&h.ui, h.takeover); tshown {
+		_gui_host_cut_popups(h, tres.panel_rect)
 		if tres.clicked || tres.esc_pressed {
 			h.takeover_res = tres
 			h.takeover_has_res = true

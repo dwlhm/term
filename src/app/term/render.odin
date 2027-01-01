@@ -211,7 +211,7 @@ app_sync_cursor_layer :: proc(app: ^Term_App, now_ns: u64) -> (damaged: bool) {
 	            foc_p.cursor.visible && !app.ime.active &&
 	            !app.cmd_center.visible && !app.quit.dialog.anim.visible && !app.takeover.anim.visible && !settings_visible(&app.settings) &&
 	            (!overview_is_open(&app.overview) || app.peek.active) &&
-	            !(p.is_floating && app.gui.popover_rect != {}) // a popup's cursor lies above the popover
+	            !(p.is_floating && app.gui.popup_cuts.count > 0) // a popup's cursor lies above the gui's panels
 
 	can_blink := can_show && app.window_focused && foc_p.cursor.blinking
 	toggled := cursor_update_blink(&app.cursor, now_ns, can_blink)
@@ -442,9 +442,8 @@ _app_raster_terminal_layer :: proc(app: ^Term_App, enc: contract.Gpu_CommandEnco
 		for i in 0 ..< count {
 			_app_raster_one_pane(app, enc, l, ordered[i], floating, &first, target_w, target_h)
 		}
-		if !first && app.popover_cut != {} {
-			popover := [1][4]f32{app.popover_cut}
-			terminal_render.terminal_cutout_encode(&app.term_view.pipelines, enc, l.view, popover[:], target_w, target_h)
+		if !first && app.popup_cuts.count > 0 {
+			terminal_render.terminal_cutout_encode(&app.term_view.pipelines, enc, l.view, app.popup_cuts.rects[:app.popup_cuts.count], target_w, target_h)
 		}
 	} else {
 		for i in 0 ..< len(app.mux.panes) {
@@ -513,15 +512,16 @@ _app_sync_composer_layers :: proc(app: ^Term_App) {
 	count := composer_view_build_app_layer_wants(app.mux.panes[:], tree, wants[:])
 	// Images of the tab's popups would lie above the peek.
 	if app.peek.active do count = app_layer_wants_drop_floating(wants[:count])
-	// The popups lie above the gui, so they leave out what the top bar's popover covers.
-	popover := gui_host_popover_rect(&app.gui)
-	if popover != {} do count = app_layer_wants_drop_floating(wants[:count], popover)
-	if popover != app.popover_cut {
-		app.popover_cut = popover
+	// The popups lie above the gui, so they leave out its panels in front of them.
+	cuts := app.gui.popup_cuts
+	for r in cuts.rects[:cuts.count] do count = app_layer_wants_drop_floating(wants[:count], r)
+	if cuts != app.popup_cuts {
+		app.popup_cuts = cuts
 		pipeline.composer_pipeline_mark_dirty(&app.composer.pipe, POPUP_LAYER_ID)
 		scheduler.scheduler_mark_damage(&app.composer.sched, POPUP_LAYER_ID)
 	}
 	popup_op: f32 = 1.0 if app.peek.active else gui_host_popup_opacity(&app.gui)
+	popup_op *= 1 - gui_host_popup_dim(&app.gui)
 	composer_view_sync_popup(&app.composer, _app_wants_popup_layer(&app.mux))
 	if popup_layer := pipeline.composer_pipeline_get_layer(&app.composer.pipe, POPUP_LAYER_ID); popup_layer != nil {
 		if popup_layer.opacity != popup_op {

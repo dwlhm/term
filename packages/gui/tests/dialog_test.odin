@@ -105,6 +105,13 @@ cmd_color :: proc(ui: ^gui.Ui, kind: gui.Cmd_Kind, color: gui.Color) -> (gui.Cmd
 	return {}, false
 }
 
+// card_rect is where the dialog's card was drawn, which every result tells.
+@(private = "file")
+card_rect :: proc(h: ^Harness) -> gui.Layout_Rect {
+	card, _ := cmd_color(&h.ui, .Rect, alpha(w.DIALOG_THEME_DEFAULT.panel_bg, 1))
+	return card.rect
+}
+
 @(private = "file")
 confirm_props :: proc(h: ^Harness) {
 	h.buttons = {
@@ -232,13 +239,14 @@ dialog_button_click :: proc(t: ^testing.T) {
 	r, ok := text_rect(&h.ui, "Cancel")
 	testing.expect(t, ok, "Cancel visible")
 	res := click(&h, center(r))
-	testing.expect_value(t, res, w.Dialog_Result{clicked = true, button_id = 10, button_index = 0})
+	testing.expect_value(t, res, w.Dialog_Result{clicked = true, button_id = 10, button_index = 0, panel_rect = card_rect(&h)})
+	testing.expect(t, res.panel_rect.w > 0, "the card is on screen")
 	settle(t, &h)
 
 	r, ok = text_rect(&h.ui, "Confirm")
 	testing.expect(t, ok, "Confirm visible")
 	res = click(&h, center(r))
-	testing.expect_value(t, res, w.Dialog_Result{clicked = true, button_id = 11, button_index = 1})
+	testing.expect_value(t, res, w.Dialog_Result{clicked = true, button_id = 11, button_index = 1, panel_rect = card_rect(&h)})
 }
 
 @(test)
@@ -251,19 +259,19 @@ dialog_enter_esc_and_tab :: proc(t: ^testing.T) {
 
 	// Primary button holds focus by default: Enter activates it.
 	res := key(&h, keymap.K_ENTER)
-	testing.expect_value(t, res, w.Dialog_Result{clicked = true, button_id = 11, button_index = 1, enter_pressed = true})
+	testing.expect_value(t, res, w.Dialog_Result{clicked = true, button_id = 11, button_index = 1, enter_pressed = true, panel_rect = card_rect(&h)})
 	settle(t, &h)
 
 	// Esc is reported without clicking.
 	res = key(&h, keymap.K_ESCAPE)
-	testing.expect_value(t, res, w.Dialog_Result{esc_pressed = true})
+	testing.expect_value(t, res, w.Dialog_Result{esc_pressed = true, panel_rect = card_rect(&h)})
 	settle(t, &h)
 
 	// Tab moves focus to the next button; Enter activates it.
 	res = key(&h, keymap.K_TAB)
 	testing.expect(t, !res.clicked && !res.esc_pressed, "Tab does not activate")
 	res = key(&h, keymap.K_ENTER)
-	testing.expect_value(t, res, w.Dialog_Result{clicked = true, button_id = 10, button_index = 0, enter_pressed = true})
+	testing.expect_value(t, res, w.Dialog_Result{clicked = true, button_id = 10, button_index = 0, enter_pressed = true, panel_rect = card_rect(&h)})
 }
 
 @(test)
@@ -275,7 +283,7 @@ dialog_scrim_click :: proc(t: ^testing.T) {
 	settle(t, &h)
 
 	res := click(&h, {10, 10})
-	testing.expect_value(t, res, w.Dialog_Result{scrim_clicked = true})
+	testing.expect_value(t, res, w.Dialog_Result{scrim_clicked = true, panel_rect = card_rect(&h)})
 
 	// A click on the panel itself is not a scrim click.
 	panel, ok := cmd_color(&h.ui, .Rect, alpha(w.DIALOG_THEME_DEFAULT.panel_bg, 1))
