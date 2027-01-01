@@ -37,4 +37,12 @@ test_a_row_shows_the_session :: proc(t: ^testing.T) {
 	testing.expect(t, row.attached, "a window shows it")
 	testing.expect_value(t, row.elapsed_s, u32(30))
 	testing.expect_value(t, row.quiet_s, u32(3))
+	testing.expect(t, row.working, "a command that prints is at work")
+
+	// A program that takes the whole screen is open, and at work only when it says so.
+	for c in ([?]struct{bytes: string, working: bool}{{"\x1b[?1049h", false}, {"\x1b]9;4;3\x07", true}, {"\x1b]9;4;0\x07", false}, {"\x1b[?1049l", true}}) {
+		_ = hl.engine_pty_data(e, RID, transmute([]u8)c.bytes, 5_000_000_000)
+		row = hl.session_row(s, 5_000_000_000, 130 * 1_000_000_000, "/home/x", title[:])
+		testing.expectf(t, row.state == .Running && row.working == c.working, "after %q: %v, working %v", c.bytes, row.state, row.working)
+	}
 }

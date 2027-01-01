@@ -172,6 +172,7 @@ enc_row :: proc(w: ^codec.Wire_Writer, m: Session_Row) {
 	codec.ww_str(w, m.status); codec.ww_str(w, m.controller)
 	codec.ww_bool(w, m.controller_pass)
 	codec.ww_str(w, m.app); codec.ww_str(w, m.kind)
+	codec.ww_bool(w, m.working)
 }
 
 dec_row :: proc(r: ^codec.Wire_Reader) -> (m: Session_Row) {
@@ -197,6 +198,7 @@ dec_row :: proc(r: ^codec.Wire_Reader) -> (m: Session_Row) {
 	m.title, m.status, m.controller = codec.wr_str(r), codec.wr_str(r), codec.wr_str(r)
 	m.controller_pass = codec.wr_bool(r)
 	m.app, m.kind = codec.wr_str(r), codec.wr_str(r)
+	m.working = codec.wr_bool(r)
 	return
 }
 

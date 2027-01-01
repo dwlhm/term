@@ -324,6 +324,36 @@ test_top_bar_bg_popover_text_is_readable_and_fits :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_top_bar_bg_popover_spins_for_programs_at_work_only :: proc(t: ^testing.T) {
+	f: TB_Fixture
+	_tb_setup(t, &f)
+	defer _tb_teardown(&f)
+	_, _ = _tb_add_tab(&f, "shell")
+	app_select_tab(f.app, 0)
+	apply :: proc(f: ^TB_Fixture, working: bool) {
+		_ = sess_feat.session_registry_apply_row(&f.app.session_reg, {id = 11, state = .Running, working = working, title = "notes", process = "nvim"}, "", false)
+		gui_host_sync(&f.app.gui, false)
+	}
+	// spins: below the bar, where the list is; the fixture's tab may spin in the bar.
+	spins :: proc(f: ^TB_Fixture) -> bool {
+		for c in gui.commands(&f.app.gui.ui) do if c.kind == .Border && c.border_dash != {} && c.rotation != 0 && c.rect.y > TOP_BAR_HEIGHT do return true
+		return false
+	}
+	apply(&f, false)
+	_tb_run(t, &f)
+	_tb_click_text(t, &f, "1")
+	_, listed := _tb_find_text(&f, "notes")
+	testing.expect(t, listed && !spins(&f), "an editor left open shows no spinner")
+
+	apply(&f, true)
+	app_gui_frame(f.app)
+	testing.expect(t, spins(&f), "the open list notices that it works")
+	apply(&f, false)
+	_tb_run(t, &f)
+	testing.expect(t, !spins(&f), "and that it stopped")
+}
+
+@(test)
 test_top_bar_bg_popover_multiselect_kill_and_remote_exclusion :: proc(t: ^testing.T) {
 	f: TB_Fixture
 	_tb_setup(t, &f)

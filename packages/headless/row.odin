@@ -63,5 +63,6 @@ session_row :: proc(s: ^Session, mono_ns, unix_ns: i64, home: string, title_buf:
 		kind            = extension.program_status_kind(&s.sm.report),
 		controller      = lease_owner_name(s),
 		controller_pass = lease_passes(s),
+		working         = session_is_working(s, s.sm.state, s.sm.source),
 	}
 }

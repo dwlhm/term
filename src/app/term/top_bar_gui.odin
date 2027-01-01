@@ -2005,10 +2005,12 @@ _tb_build_bg_popover :: proc(
 		// Left info column (clipped so long command names never overlap status or action buttons)
 		gui.node_open(ui, "tb_bg_info", {grow = 1, shrink = 1, min_width = gui.px(0), direction = .Column, row_gap = gui.px(2)}, {flags = {.Clip}})
 		gui.node_open(ui, "tb_bg_top", {width = gui.pct(100), min_width = gui.px(0), direction = .Row, align_items = .Center, column_gap = gui.px(TB_BG_GAP)}, {flags = {.Clip}})
+		// Like a tab, a row spins for a program at work only; one that is merely open shows nothing.
 		st := overview_detached_status(&entry)
+		if st == .Running do st = .None
 		// The status keeps its room; a name too long for the rest gets an ellipsis.
 		name_max_w := info_w
-		if st == .Running {
+		if entry.working {
 			name_max_w -= TB_BG_GAP + TB_RING_SIZE
 		} else if st != .None {
 			name_max_w -= 2 * TB_BG_GAP + TB_GROUP_DOT + _tb_measure_w(ui, overview_status_text(st), TOP_BAR_META_FONT)
@@ -2023,7 +2025,7 @@ _tb_build_bg_popover :: proc(
 		}, name_lbl)
 		gui.node_close(ui)
 
-		if st == .Running {
+		if entry.working {
 			gui_widgets.spinner(ui, TB_RING_SIZE, TB_RING_W, term_color(p.accent))
 		} else if st != .None {
 			scol := overview_status_color(st)
@@ -2226,7 +2228,7 @@ top_bar_sync_sig :: proc(
 		h = mix(h, u64(len(reg.entries)))
 		for &e in reg.entries {
 			h = mix(h, u64(e.id))
-			h = mix(h, u64(e.state) | (u64(1 if e.attention else 0) << 8) | (u64(e.elapsed_s) << 16))
+			h = mix(h, u64(e.state) | (u64(1 if e.attention else 0) << 8) | (u64(1 if e.working else 0) << 9) | (u64(e.elapsed_s) << 16))
 			for b in transmute([]u8)overview_session_label(&e) do h = mix(h, u64(b))
 			h = mix(h, program_avatar_hash(program_avatar_detached(icons, &e)))
 		}

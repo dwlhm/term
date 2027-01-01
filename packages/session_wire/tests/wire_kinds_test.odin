@@ -361,6 +361,7 @@ _row :: proc(g: ^Gen) -> proto.Session_Row {
 		name = _str(g), process = _str(g), command = _str(g, proto.ROW_COMMAND_MAX),
 		cwd = _str(g), title = _str(g), status = _str(g), app = _str(g), kind = _str(g),
 		controller = _str(g, proto.LEASE_OWNER_MAX), controller_pass = _bool(g),
+		working = _bool(g),
 	}
 }
 

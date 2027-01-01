@@ -140,3 +140,19 @@ session_is_running_job :: proc(s: ^Session) -> bool {
 	fg_name := session_process_name(s)
 	return len(fg_name) > 0 && fg_name != LOGIN_PROCESS && !is_shell_process(fg_name)
 }
+
+// session_is_working: s's program is at work, as a spinner claims. Narrower than Running in
+// state, which any program but a shell is: an editor left open runs, but does not work. What the
+// program says comes first, its progress (OSC 9;4) and then its status (OSC 7501: source, or
+// what s itself has read). One that says nothing counts unless it has the whole screen.
+session_is_working :: proc(s: ^Session, state: proto.Session_State, source: proto.State_Source) -> bool {
+	if s == nil || state == .Exit do return false
+	if state == .Blocked do return false // it waits for the person
+	switch s.term.progress.state {
+	case .Normal, .Indeterminate: return true
+	case .Error, .Paused:         return false
+	case .None:
+	}
+	if state != .Running do return false
+	return s.program_status.state == .Working || source == .Osc7501 || !s.term.parser.in_alt_screen
+}

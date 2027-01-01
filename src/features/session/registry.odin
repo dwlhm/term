@@ -13,6 +13,7 @@ Detached_Session_Entry :: struct {
 	id:        u32,
 	peer:      Registry_Text, // the linked machine whose core runs it ("" = this machine)
 	state:     proto.Session_State,
+	working:   bool, // its program is at work, not merely open
 	attention: bool, // set on Running|Blocked→Prompt, any→Blocked, or any→Exit; cleared by clear_attention
 	pid:       u32,
 	elapsed_s: u32,
@@ -64,7 +65,7 @@ session_registry_apply_row :: proc(reg: ^Session_Registry, row: proto.Session_Ro
 	} else if e.state != state && (state == .Exit || state == .Blocked || ((e.state == .Running || e.state == .Blocked) && (state == .Prompt || state == .Idle))) {
 		e.attention = true
 	}
-	e.state, e.pid, e.elapsed_s = state, row.pid, row.elapsed_s
+	e.state, e.working, e.pid, e.elapsed_s = state, row.working, row.pid, row.elapsed_s
 	_set_text(&e.title, row.title)
 	_set_text(&e.process, row.process)
 	_set_text(&e.cwd, row.cwd)

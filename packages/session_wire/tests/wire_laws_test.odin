@@ -38,7 +38,7 @@ test_w6_retired_kinds_stay_retired :: proc(t: ^testing.T) {
 // to them without a SESSION_VERSION bump fails here; after a bump, record the
 // new bytes (the failure prints them) with the new version.
 @(private = "file")
-FIXTURE_VERSION :: codec.Version{0, 23, 0}
+FIXTURE_VERSION :: codec.Version{0, 24, 0}
 
 @(private = "file")
 Fixture :: struct {
@@ -48,7 +48,7 @@ Fixture :: struct {
 
 @(private = "file")
 FIXTURES := [?]Fixture{
-	{"row", "070000000300000000921000000000000000000000ffffffff500018000000000000000000000000000000000000000003000000726576020000007368040000006d616b65040000002f746d700100000074030000006d736703000000626f7401080000006f70656e636f64650a0000007065726d697373696f6e"},
+	{"row", "070000000300000000921000000000000000000000ffffffff500018000000000000000000000000000000000000000003000000726576020000007368040000006d616b65040000002f746d700100000074030000006d736703000000626f7401080000006f70656e636f64650a0000007065726d697373696f6e01"},
 	{"narrow", "000001ffffffff03000000000000000001000000020000000300000000000000050000000000000000000000030000000000000000010000000200000003000000000000000500000000000000000000000300000000000000000100000002000000030000000000000005000000000000000000000003000000000000000001000000020000000300000000000000050000000000000000000000030000000000000000010a0000007373683a6c6170746f7001"},
 	{"act_keys", "0900000001030000000163000000044a0000000000650000000081"},
 	{"act_result", "070000000b000000000000000d00000005000000"},
@@ -64,7 +64,7 @@ FIXTURES := [?]Fixture{
 _encode :: proc(name: string, w: ^codec.Wire_Writer) {
 	switch name {
 	case "row":
-		proto.enc_row(w, {id = 7, state = .Blocked, pid = 4242, cols = 80, rows = 24, exit_code = -1, name = "rev", process = "sh", command = "make", cwd = "/tmp", title = "t", status = "msg", app = "opencode", kind = "permission", controller = "bot", controller_pass = true})
+		proto.enc_row(w, {id = 7, state = .Blocked, pid = 4242, cols = 80, rows = 24, exit_code = -1, name = "rev", process = "sh", command = "make", cwd = "/tmp", title = "t", status = "msg", app = "opencode", kind = "permission", controller = "bot", controller_pass = true, working = true})
 	case "narrow":
 		scratch: proto.Contract_Scratch
 		ids := [?]u32{3, 5}

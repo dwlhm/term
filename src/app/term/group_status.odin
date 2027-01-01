@@ -4,7 +4,7 @@ package term
 // Part of Tier 3 Application Shell (src/app/term/*).
 
 import chrome_splits "../../../packages/splits"
-import terminal "../../../packages/vt"
+import proto "../../../packages/session_wire"
 import extension "../../../packages/vt/extension"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
@@ -161,23 +161,14 @@ app_pane_facts :: proc(sess: ^sess_feat.Terminal_Session) -> tabs_feat.Pane_Fact
 	}
 }
 
-// app_session_working reports whether sess's program is at work, as a spinner claims. Narrower
-// than Pane_Facts.running, which any program but a shell is: an editor left open runs, but does
-// not work. What the program says comes first, its progress (OSC 9;4) and then its status
-// (OSC 7501). One that says nothing counts unless it has the whole screen.
+// app_session_working reports whether the program of a shown session is at work
+// (hl.session_is_working), from what this viewer knows of it.
 app_session_working :: proc(sess: ^sess_feat.Terminal_Session) -> bool {
 	if sess == nil do return false
 	if alive, _ := sess_feat.session_is_alive(sess); !alive do return false
 	facts := app_pane_facts(sess)
-	if facts.blocked do return false // it waits for the person
-	switch sess.term.progress.state {
-	case .Normal, .Indeterminate: return true
-	case .Error, .Paused:         return false
-	case .None:
-	}
-	if !facts.running do return false
-	reported := sess.program_status.state == .Working || (sess.core.has && sess.core.source == .Osc7501)
-	return reported || !terminal.terminal_in_alt_screen(&sess.term)
+	state := proto.Session_State.Blocked if facts.blocked else .Running if facts.running else .Idle
+	return hl.session_is_working(&sess.session, state, sess.core.source if sess.core.has else .Pgrp)
 }
 
 @(private = "file")

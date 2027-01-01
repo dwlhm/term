@@ -198,6 +198,7 @@ Session_Row :: struct {
 	kind:            string, // OSC 7501 blocked kind
 	controller:      string, // the automation that holds its lease ("" = none)
 	controller_pass: bool,   // its lease passes a person's input through (a handoff)
+	working:         bool,   // its program is at work, not merely open (an editor left open is Running)
 }
 
 Prompt_State :: enum u8 { None = 0, Prompt = 1, Input = 2, Executing = 3 }

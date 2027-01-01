@@ -29,7 +29,7 @@ here yet.
   and one that began after a quick command had ended never returned.
   `wait` prints the state it reached, not the screen (`read` does that);
   `read --block last --until finish` is now `read --block last --since <mark>`.
-  The session link is 0.23.0: restart the core after an update.
+  The session link is 0.24.0: restart the core after an update.
 - **`termctl send "text"` refuses control characters** other than newline,
   return and tab. Send keys with `--key`, or bytes as given with `--raw`.
 - **Session names** cannot be `term`'s first words (`app`, `view`, `group`,

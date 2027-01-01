@@ -18,7 +18,7 @@ starts it when nothing runs.
 
 ## Framing and encoding
 
-Wire version **0.23.0** (the session link; the core ↔ holder link's HELLO stays 0.0.2, and its WELCOME version 3 adds input credit: the holder reports MSG_INPUT_TAKEN and a core never has more input in flight than the holder's queue holds, so a SEND that does not fit is FAIL Busy, never an OK whose bytes are dropped; a core still takes a WELCOME 2 holder). 0.18.0 added the WATCH events blocked and idle; 0.19.0 removed CREATE's notify (term types nothing into a session on its own); 0.20.0 removed the core's E2E pairing (`PAIR_START` 125, `PAIR_CODE` 126, `PAIR_CONFIRM` 127, `PAIR_RESULT` 128 and its `OSC 8401` key exchange): nodes pair with termbridge (docs/internal/PEER_SPEC.md), and a retired kind gets `FAIL`, never another answer. 0.21.0 added CREATE's confinement (below, "Confined sessions"); 0.22.0 retired guests of a process tree (`GUEST_START` 124, `GUEST_STARTED` 81), which confined sessions replace, and with them `termctl guest` (local and over SSH). 0.23.0 added `finish_seq` and `block` to `ACT_RESULT`.
+Wire version **0.24.0** (the session link; the core ↔ holder link's HELLO stays 0.0.2, and its WELCOME version 3 adds input credit: the holder reports MSG_INPUT_TAKEN and a core never has more input in flight than the holder's queue holds, so a SEND that does not fit is FAIL Busy, never an OK whose bytes are dropped; a core still takes a WELCOME 2 holder). 0.18.0 added the WATCH events blocked and idle; 0.19.0 removed CREATE's notify (term types nothing into a session on its own); 0.20.0 removed the core's E2E pairing (`PAIR_START` 125, `PAIR_CODE` 126, `PAIR_CONFIRM` 127, `PAIR_RESULT` 128 and its `OSC 8401` key exchange): nodes pair with termbridge (docs/internal/PEER_SPEC.md), and a retired kind gets `FAIL`, never another answer. 0.21.0 added CREATE's confinement (below, "Confined sessions"); 0.22.0 retired guests of a process tree (`GUEST_START` 124, `GUEST_STARTED` 81), which confined sessions replace, and with them `termctl guest` (local and over SSH). 0.23.0 added `finish_seq` and `block` to `ACT_RESULT`. 0.24.0 added `working` to a session's row.
 A frame is `[kind u8][channel u32][length u32][payload]`, 9-byte header, at
 most 1 MiB of payload. Requests and answers use channel 0. Every integer is
 little-endian. `bool` is one byte (0 or 1). `str` is a `u32` byte length
@@ -45,7 +45,7 @@ no `req`:
 
 | field | type | value |
 |---|---|---|
-| version | u32 | `0x001700` (major<<16 · minor<<8 · patch = 0.23.0) |
+| version | u32 | `0x001800` (major<<16 · minor<<8 · patch = 0.24.0) |
 | role | u8 | 4 (a client: `Cli`); 5 `Derived` is a tier the core started (history), which does not keep an idle core alive |
 | caps | u64 | 0 |
 | build | str | anything (informational) |
@@ -167,7 +167,7 @@ All answer `OK` or 1 Not_Found.
 ## Sessions
 
 `LIST` (60) answers `SESSIONS` (80): u32 count, then one row per session. A row is:
-`u32 id · u8 state (1 Prompt, 2 Running, 3 Blocked, 4 Exit, 5 Idle) · u8 source (1 Pgrp, 2 Osc133, 3 Osc7501, 4 Exit) · bool suspect · bool active · bool attached · u32 pid · u32 elapsed_s · u32 quiet_s · i32 exit_code · u16 cols · u16 rows · u32 cmd_seq · i32 last_cmd_exit · bool has_cmd_exit · u32 finish_seq · u8 finish_status (0 none, 1 ok, 2 error) · bool has_finish_code · i32 finish_code · str name · str process · str command · str cwd · str title · str status (OSC 7501 msg) · str controller (the lease owner) · bool controller_pass · str app (OSC 7501) · str kind (OSC 7501)`
+`u32 id · u8 state (1 Prompt, 2 Running, 3 Blocked, 4 Exit, 5 Idle) · u8 source (1 Pgrp, 2 Osc133, 3 Osc7501, 4 Exit) · bool suspect · bool active · bool attached · u32 pid · u32 elapsed_s · u32 quiet_s · i32 exit_code · u16 cols · u16 rows · u32 cmd_seq · i32 last_cmd_exit · bool has_cmd_exit · u32 finish_seq · u8 finish_status (0 none, 1 ok, 2 error) · bool has_finish_code · i32 finish_code · str name · str process · str command · str cwd · str title · str status (OSC 7501 msg) · str controller (the lease owner) · bool controller_pass · str app (OSC 7501) · str kind (OSC 7501) · bool working (its program is at work: it reports progress with OSC 9;4 or that it works with OSC 7501, or it is Running without the alternate screen)`
 
 ### Session verbs
 
