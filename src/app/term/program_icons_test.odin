@@ -8,7 +8,9 @@ import "core:os"
 import "core:testing"
 import contract "../../../packages/composer/backend"
 import gui "../../../packages/gui"
+import hl "../../../packages/headless"
 import core_terminal "../../../packages/vt"
+import mux_feat "../../features/multiplexer"
 import extension "../../../packages/vt/extension"
 import sess_feat "../../features/session"
 
@@ -358,6 +360,14 @@ test_user_icon_config_and_four_tier_priority :: proc(t: ^testing.T) {
 	testing.expect_value(t, program_icon_ref(&store, &sess), ref_builtin)
 }
 
+// _cmd_shows reports whether c shows text: written, or one letter drawn as its icon.
+_cmd_shows :: proc(c: gui.Cmd, text: string) -> bool {
+	if c.kind == .Text do return c.text == text
+	if c.kind != .Image || len(text) != 1 do return false
+	index, ok := letter_icon_index(rune(text[0]))
+	return ok && c.image.key == ICON_KEY_BIT | (LETTER_ICON_KEY_BASE + u64(index))
+}
+
 @(test)
 test_letter_icons :: proc(t: ^testing.T) {
 	mock: _Icon_Gpu_Mock
@@ -395,4 +405,57 @@ test_letter_icons :: proc(t: ^testing.T) {
 
 	program_icon_store_destroy(&store)
 	testing.expect_value(t, mock.destroyed, LETTER_ICON_COUNT)
+}
+
+@(test)
+test_program_avatar_is_the_programs_not_the_titles :: proc(t: ^testing.T) {
+	mock: _Icon_Gpu_Mock
+	_icon_mock_install(&mock)
+	defer _icon_mock_restore(&mock)
+	store: Program_Icon_Store
+	testing.expect(t, program_icon_store_init(&store, contract.Gpu_Device(rawptr(uintptr(1))), contract.Gpu_Queue(rawptr(uintptr(2)))))
+	defer program_icon_store_destroy(&store)
+
+	sess := sess_feat.session_create({cols = 80, rows = 24}, 0, {})
+	defer sess_feat.session_destroy(sess)
+	TITLE :: "monitor"
+	pane := mux_feat.Pane_Entry{session = sess}
+	pane.popup.title_len = copy(pane.popup.title_buf[:], TITLE)
+	shell := program_icon_builtin_ref(&store, .Shell)
+
+	Case :: struct {process: string, image: gui.Image_Ref, letter: rune}
+	for c in ([?]Case{
+		{"zsh", shell, '>'},
+		{"helix", program_icon_letter_ref(&store, 'H'), 'H'},
+		{"7z", program_icon_letter_ref(&store, '7'), '7'},
+		{"élan", {}, 'É'}, // no letter icon: the flat tile
+		{"nvim", program_icon_builtin_ref(&store, .Neovim), 0},
+	}) {
+		hl.session_set_info(sess, 10, 11, c.process, "/src")
+		avatar := popup_avatar(&store, &pane, 0)
+		testing.expectf(t, avatar.image == c.image, "%s: image %v, want %v", c.process, avatar.image, c.image)
+		testing.expectf(t, avatar.tile.letter == c.letter, "%s: letter %v, want %v", c.process, avatar.tile.letter, c.letter)
+		testing.expect_value(t, program_avatar(&store, sess), avatar)
+
+		// A background session of the same program looks the same.
+		e: sess_feat.Detached_Session_Entry
+		e.process.len = copy(e.process.buf[:], c.process)
+		e.title.len = copy(e.title.buf[:], TITLE)
+		testing.expect_value(t, program_avatar_detached(&store, &e), avatar)
+	}
+
+	// A popup that a shell's program draws itself has its own title's letter, not the prompt icon.
+	hl.session_set_info(sess, 10, 11, "zsh", "/src")
+	core_terminal.terminal_feed_string(&sess.term, fmt.tprintf("\x1b]8400;3;7;20;6;0;0;0;5;0;0;%s\x1b\\", base64.encode(transmute([]u8)string("logs"), allocator = context.temp_allocator)))
+	surface := popup_avatar(&store, &pane, 7)
+	testing.expect_value(t, surface.image, program_icon_letter_ref(&store, 'L'))
+	testing.expect_value(t, surface.tile.letter, 'L')
+
+	// Each picture asks for its own frame.
+	testing.expect(t, program_avatar_hash({tile = {letter = 'H'}}) != program_avatar_hash({tile = {letter = 'L'}}), "letters")
+	testing.expect(t, program_avatar_hash({image = shell}) != program_avatar_hash({tile = {letter = '>'}}), "image and letter")
+
+	// Without a GPU a shell still has a picture.
+	no_gpu := program_avatar(nil, sess)
+	testing.expect(t, no_gpu.image.key == 0 && no_gpu.tile.letter == '>', "the prompt tile")
 }

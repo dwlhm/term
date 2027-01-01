@@ -438,20 +438,16 @@ _gui_host_toast_sync :: proc(h: ^Gui_Host_State) {
 	if top, ok := _gui_host_attention(h); ok {
 		context_buf: [ATTENTION_CONTEXT_BYTES]u8
 		props := attention_toast_props(h.tabs, top, {}, 1, &context_buf, h.mux, h.clients)
-		icon := _gui_host_tab_icon(h, top.tab_id)
 		p = mix(p, u64(top.tab_id))
 		p = mix(p, u64(top.status))
 		p = mix(p, u64(top.more))
-		p = mix(p, icon.key)
-		p = mix(p, u64(icon.version))
+		p = mix(p, program_avatar_hash(_gui_host_tab_avatar(h, top.tab_id)))
 		p = mix(p, u64(len(props.title))) // keeps title and context apart
 		for b in transmute([]u8)props.title do p = mix(p, u64(b))
 		for b in transmute([]u8)props.context_label do p = mix(p, u64(b))
 	} else if notice := _gui_host_notice(h); notice != nil {
-		icon := _gui_host_tab_icon(h, notice.tab_id)
 		p = mix(p, u64(notice.seq) | (u64(1) << 32))
-		p = mix(p, icon.key)
-		p = mix(p, u64(icon.version))
+		p = mix(p, program_avatar_hash(_gui_host_tab_avatar(h, notice.tab_id)))
 	}
 	if p != h.toast_sig {
 		h.toast_sig = p
@@ -461,7 +457,7 @@ _gui_host_toast_sync :: proc(h: ^Gui_Host_State) {
 
 TOP_BAR_GAP :: f32(8) // logical pixels: between pill, toast and chips, and to the window's edge
 TOP_BAR_TITLE_MIN :: f32(40) // a longer tab title keeps this much
-TOP_BAR_TOAST_ROOM :: f32(96) // what the toast gets before the popup stack keeps all its avatars
+TOP_BAR_TOAST_ROOM :: f32(104) // what the toast gets before the popup stack keeps all its avatars
 
 // Top_Bar_Fit is how the top bar gives way in a narrow window (9p).
 Top_Bar_Fit :: struct {
@@ -493,18 +489,19 @@ top_bar_fit :: proc "contextless" (window_w: f32, pill: gui.Layout_Rect, title_w
 	return
 }
 
+// _gui_host_tab_avatar is the picture of the program that a toast about the tab is from.
 @(private = "file")
-_gui_host_tab_icon :: proc(h: ^Gui_Host_State, tab_id: u32) -> gui.Image_Ref {
+_gui_host_tab_avatar :: proc(h: ^Gui_Host_State, tab_id: u32) -> Program_Avatar {
 	if h.tabs == nil || h.mux == nil || tab_id == 0 do return {}
 	idx := tabs_feat.tabs_manager_tab_index(h.tabs, tab_id)
 	if idx < 0 do return {}
 	tab := &h.tabs.entries[idx]
 	if np := app_tab_notified_pane(tab, h.mux); np != nil && np.session != nil {
-		if ref := program_icon_ref(&h.icons, np.session); ref.key != 0 do return ref
+		return program_avatar(&h.icons, np.session)
 	}
 	facts := app_tab_facts(tab, h.mux)
 	if p := mux_feat.multiplexer_get_pane(h.mux, facts.first_pane_id); p != nil && p.session != nil {
-		return program_icon_ref(&h.icons, p.session)
+		return program_avatar(&h.icons, p.session)
 	}
 	return {}
 }
@@ -524,10 +521,10 @@ _gui_host_toast_step :: proc(h: ^Gui_Host_State, pill: gui.Layout_Rect, pill_alp
 			notice = nil
 		}
 	}
-	icon: gui.Image_Ref
-	if has_toast do icon = _gui_host_tab_icon(h, top.tab_id)
-	else if notice != nil do icon = _gui_host_tab_icon(h, notice.tab_id)
-	props, _, shown = attention_toast_anim_step(&h.toast_anim, &h.ui, now, h.tabs, top, has_toast, pill, pill_alpha, notice, icon, h.mux, h.clients)
+	avatar: Program_Avatar
+	if has_toast do avatar = _gui_host_tab_avatar(h, top.tab_id)
+	else if notice != nil do avatar = _gui_host_tab_avatar(h, notice.tab_id)
+	props, _, shown = attention_toast_anim_step(&h.toast_anim, &h.ui, now, h.tabs, top, has_toast, pill, pill_alpha, notice, avatar, h.mux, h.clients)
 	return
 }
 
@@ -658,6 +655,8 @@ _gui_host_build_top_bar :: proc(h: ^Gui_Host_State, pill: Gui_Pill_Props) {
 		if toast_w > avail_toast_w + 1 && avail_toast_w < 260 && h.toast_anim.notice_seq == 0 {
 			toast = compact_toast
 		}
+		// The title needs the room more than the picture: back to the small dot.
+		if avail_toast_w < TOP_BAR_TOAST_ROOM do toast.icon, toast.icon_letter = {}, {}
 		toast.x = toast_x
 		toast.y = pill_y + (pill_h - toast.theme.height) * 0.5
 		toast.max_width = avail_toast_w
@@ -701,7 +700,7 @@ _gui_host_build_top_bar :: proc(h: ^Gui_Host_State, pill: Gui_Pill_Props) {
 		home := h.overview.home if h.overview != nil else ""
 		top_bar_popover_build(
 			&h.ui, h.top_bar_popover, h.size, pill.bar_h, pill_y, pill_h,
-			popup_right_x, &chips, h.session_reg, &h.top_bar_bg_sel, home, &tb_res,
+			popup_right_x, &chips, h.session_reg, &h.icons, &h.top_bar_bg_sel, home, &tb_res,
 		)
 	}
 
@@ -872,9 +871,7 @@ _gui_host_dialog_sig :: proc(h: ^Gui_Host_State) -> u64 {
 		for i in 0 ..< h.quit.count {
 			p = mix(p, u64(h.quit.candidates[i].id))
 			p = mix(p, u64(1 if h.quit.candidates[i].keep else 0))
-			icon := quit_candidate_icon(h.quit.candidates[i].id, h.mux, &h.icons)
-			p = mix(p, icon.key)
-			p = mix(p, u64(icon.version))
+			p = mix(p, program_avatar_hash(quit_candidate_avatar(h.quit.candidates[i].id, h.mux, &h.icons, h.session_reg)))
 		}
 	}
 	if h.takeover != nil && modal_anim_shown(h.takeover.anim) {

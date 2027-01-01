@@ -12,11 +12,9 @@ package term
 
 import "core:fmt"
 import "core:strconv"
-import "core:unicode/utf8"
 import gui "../../../packages/gui"
 import gui_widgets "../../../packages/gui/widgets"
 import hl "../../../packages/headless"
-import extension "../../../packages/vt/extension"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import client_feat "../../features/session_client"
@@ -122,9 +120,7 @@ TB_TAB_GAP :: f32(6)
 @(private = "file")
 TB_TAB_ICON :: f32(18)
 @(private = "file")
-TB_TAB_ICON_RADIUS :: f32(5)
-@(private = "file")
-TB_TAB_ICON_FONT :: f32(11)
+TB_POPOVER_ICON :: f32(20)
 @(private = "file")
 TB_TAB_FONT :: TOP_BAR_NAME_FONT
 @(private = "file")
@@ -976,57 +972,6 @@ _tb_build_group_pill :: proc(
 	return rect
 }
 
-// _tb_tab_letter is the avatar letter of a program without an icon, "" for a shell or nothing.
-@(private = "file")
-_tb_tab_letter :: proc(sess: ^sess_feat.Terminal_Session, buf: ^[utf8.UTF_MAX]u8) -> string {
-	if sess == nil do return ""
-	if app := extension.program_status_app(&sess.program_status); app != "" do return avatar_letter(buf, app)
-	proc_buf: [128]u8
-	name := hl.clean_process_name(hl.session_foreground_process(sess, proc_buf[:]))
-	if name == hl.LOGIN_PROCESS || hl.is_shell_process(name) do return ""
-	return avatar_letter(buf, name)
-}
-
-// _tb_draw_tab_icon draws what runs in sess: its program icon, the program's letter without
-// one, or the prompt icon for a shell.
-@(private = "file")
-_tb_draw_tab_icon :: proc(ui: ^gui.Ui, icons: ^Program_Icon_Store, sess: ^sess_feat.Terminal_Session, active: bool) {
-	style := gui.Style {
-		width       = gui.px(TB_TAB_ICON),
-		height      = gui.px(TB_TAB_ICON),
-		shrink      = 0,
-		justify     = .Center,
-		align_items = .Center,
-	}
-	letter_buf: [utf8.UTF_MAX]u8
-	letter := ""
-	ref := program_icon_ref(icons, sess)
-	if ref.key == 0 {
-		letter = _tb_tab_letter(sess, &letter_buf)
-		if letter == "" do ref = program_icon_builtin_ref(icons, .Shell)
-	}
-	if ref.key != 0 {
-		gui.node_open(ui, "tb_tab_ic", style, {image = ref, radius = gui_widgets.icon_radius(TB_TAB_ICON)})
-		gui.node_close(ui)
-		return
-	}
-	p := term_palette()
-	if letter != "" {
-		bg := term_color(p.popup_avatars[int(letter[0]) % len(p.popup_avatars)])
-		gui.node_open(ui, "tb_tab_av", style, {bg = bg, radius = TB_TAB_ICON_RADIUS})
-		gui.node_open(ui, "tb_tab_lt", {shrink = 0}, {text_color = term_color(p.text_on_accent), font_size = TB_TAB_ICON_FONT, font_weight = .Bold}, letter)
-		gui.node_close(ui)
-		gui.node_close(ui)
-		return
-	}
-	// A shell while pictures cannot be drawn.
-	fg := term_color(p.text if active else p.text_muted)
-	gui.node_open(ui, "tb_tab_sh", style, {border_color = fg, border_width = 1.2, radius = TB_TAB_ICON_RADIUS})
-	gui.node_open(ui, "tb_tab_sh_t", {shrink = 0}, {text_color = fg, font_size = TB_TAB_ICON_FONT, font_weight = .Bold}, ">")
-	gui.node_close(ui)
-	gui.node_close(ui)
-}
-
 @(private = "file")
 _Tab_Item_View :: struct {
 	tab_idx:     int,
@@ -1369,7 +1314,8 @@ _tb_build_tab_strip :: proc(
 		title_trunc_buf: [128]u8
 		title_disp := _tb_truncate_text(ui, it.title, TB_TAB_FONT, title_max_w, title_trunc_buf[:])
 		title_fg := term_color(p.text if (it.active || hovered) else p.text_muted)
-		_tb_draw_tab_icon(ui, icons, it.session, it.active || hovered)
+		avatar := program_avatar(icons, it.session)
+		gui_widgets.icon_or_letter(ui, avatar.image, avatar.tile, TB_TAB_ICON)
 		if hovered && !tab_dragging do _tb_record_tab_hint(ui, hint, tab_n, it.title, session_ref_of(clients, it.session).id)
 		// The status follows the title; the room left over stays between them and the ×, so a
 		// status never looks like the next tab's.
@@ -1576,6 +1522,7 @@ top_bar_popover_build :: proc(
 	popup_right_x: f32,
 	chips: ^Popup_Chips_View,
 	reg: ^sess_feat.Session_Registry,
+	icons: ^Program_Icon_Store,
 	bg_sel: ^Top_Bar_Bg_Select_State,
 	home: string,
 	res: ^Top_Bar_Result,
@@ -1617,7 +1564,7 @@ top_bar_popover_build :: proc(
 		}
 		pop_w := min(TB_POPOVER_BG_W, max(f32(220), window_size.x - 16))
 		pop_x := max(f32(8), window_size.x - pop_w - 8)
-		_tb_build_bg_popover(ui, pop_x, pop_y, pop_w, reg, bg_sel, home, res)
+		_tb_build_bg_popover(ui, pop_x, pop_y, pop_w, reg, icons, bg_sel, home, res)
 	}
 }
 
@@ -1712,17 +1659,7 @@ _tb_build_popups_popover :: proc(
 			cursor = .Pointer,
 			flags  = {.Hit},
 		})
-		if chip.icon.key != 0 {
-			gui.node_open(ui, "tb_pp_ic", {width = gui.px(20), height = gui.px(20), shrink = 0}, {image = chip.icon, radius = gui_widgets.icon_radius(20)})
-			gui.node_close(ui)
-		} else {
-			gui.node_open(ui, "tb_pp_av", {width = gui.px(20), height = gui.px(20), shrink = 0, justify = .Center, align_items = .Center}, {bg = chip.avatar_color, radius = 10})
-			if len(chip.letter) > 0 {
-				gui.node_open(ui, "tb_pp_lt", {shrink = 0}, {text_color = term_color(p.text_on_accent), font_size = TOP_BAR_META_FONT, font_weight = .Bold}, chip.letter)
-				gui.node_close(ui)
-			}
-			gui.node_close(ui)
-		}
+		gui_widgets.icon_or_letter(ui, chip.icon, chips.tiles[i], TB_POPOVER_ICON)
 		gui.node_open(ui, "tb_pp_lbl", {grow = 1, min_width = gui.px(0)}, {
 			text_color  = term_color(p.text),
 			font_size   = TOP_BAR_NAME_FONT,
@@ -1845,6 +1782,7 @@ _tb_build_bg_popover :: proc(
 	ui: ^gui.Ui,
 	x, y, w: f32,
 	reg: ^sess_feat.Session_Registry,
+	icons: ^Program_Icon_Store,
 	bg_sel: ^Top_Bar_Bg_Select_State,
 	home: string,
 	res: ^Top_Bar_Result,
@@ -2007,7 +1945,7 @@ _tb_build_bg_popover :: proc(
 		is_local := entry.peer.len == 0
 		checked := selecting && is_local && _tb_bg_sel_has(bg_sel, entry.id)
 		// What the checkbox, the tag or the buttons beside it leave for the name and folder.
-		info_w := row_w
+		info_w := row_w - TB_POPOVER_ICON - TB_BG_GAP
 		switch {
 		case selecting && is_local: info_w -= TB_BG_CHECK_SIZE + TB_BG_GAP
 		case selecting:             info_w -= remote_w
@@ -2060,6 +1998,9 @@ _tb_build_bg_popover :: proc(
 			}
 			gui.node_close(ui)
 		}
+
+		avatar := program_avatar_detached(icons, &entry)
+		gui_widgets.icon_or_letter(ui, avatar.image, avatar.tile, TB_POPOVER_ICON)
 
 		// Left info column (clipped so long command names never overlap status or action buttons)
 		gui.node_open(ui, "tb_bg_info", {grow = 1, shrink = 1, min_width = gui.px(0), direction = .Column, row_gap = gui.px(2)}, {flags = {.Clip}})
@@ -2276,11 +2217,7 @@ top_bar_sync_sig :: proc(
 				h = mix(h, u64(len(title)))
 				for b in transmute([]u8)title do h = mix(h, u64(b))
 				sess := tab_session(mux, &tab)
-				icon := program_icon_ref(icons, sess)
-				h = mix(h, icon.key)
-				h = mix(h, u64(icon.version))
-				letter_buf: [utf8.UTF_MAX]u8
-				for b in transmute([]u8)_tb_tab_letter(sess, &letter_buf) do h = mix(h, u64(b))
+				h = mix(h, program_avatar_hash(program_avatar(icons, sess)))
 				h = mix(h, u64(session_ref_of(clients, sess).id))
 			}
 		}
@@ -2291,6 +2228,7 @@ top_bar_sync_sig :: proc(
 			h = mix(h, u64(e.id))
 			h = mix(h, u64(e.state) | (u64(1 if e.attention else 0) << 8) | (u64(e.elapsed_s) << 16))
 			for b in transmute([]u8)overview_session_label(&e) do h = mix(h, u64(b))
+			h = mix(h, program_avatar_hash(program_avatar_detached(icons, &e)))
 		}
 	}
 	return h

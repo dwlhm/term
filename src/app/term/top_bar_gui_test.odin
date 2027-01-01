@@ -114,7 +114,7 @@ _tb_run :: proc(t: ^testing.T, f: ^TB_Fixture, loc := #caller_location) {
 
 @(private = "file")
 _tb_find_text :: proc(f: ^TB_Fixture, text: string) -> (cmd: gui.Cmd, ok: bool) {
-	for c in gui.commands(&f.app.gui.ui) do if c.kind == .Text && c.text == text do return c, true
+	for c in gui.commands(&f.app.gui.ui) do if _cmd_shows(c, text) do return c, true
 	return {}, false
 }
 
@@ -256,7 +256,7 @@ test_top_bar_ghost_flat_global_bg_popover_and_esc :: proc(t: ^testing.T) {
 		id = 11, state = .Running, title = "cargo watch", cwd = "/src/api", elapsed_s = 180,
 	}, "", false)
 	_ = sess_feat.session_registry_apply_row(&f.app.session_reg, {
-		id = 12, state = .Blocked, title = "deploy-staging", cwd = "/src/web", elapsed_s = 45,
+		id = 12, state = .Blocked, title = "deploy-staging", process = "helix", cwd = "/src/web", elapsed_s = 45,
 	}, "", false)
 	gui_host_sync(&f.app.gui, false)
 	testing.expect_value(t, app_gui_wait_ms(f.app), i32(0))
@@ -273,6 +273,9 @@ test_top_bar_ghost_flat_global_bg_popover_and_esc :: proc(t: ^testing.T) {
 	_, has_deploy := _tb_find_text(&f, "deploy-staging")
 	_, has_ov := _tb_find_text(&f, "Overview")
 	testing.expect(t, has_cargo && has_deploy && has_ov, "BG popover lists sessions and Overview link")
+	letter, has_letter := _tb_find_text(&f, "H")
+	deploy, _ := _tb_find_text(&f, "deploy-staging")
+	testing.expect(t, has_letter && letter.rect.x < deploy.rect.x, "a row starts with its program's letter")
 
 	// Plain Esc dismisses the popover cleanly.
 	esc := sdl3.Event{type = .KEY_DOWN}
@@ -724,9 +727,9 @@ test_top_bar_tab_icon_follows_the_program :: proc(t: ^testing.T) {
 	gui_host_sync(&f.app.gui, false)
 	testing.expect_value(t, app_gui_wait_ms(f.app), i32(0))
 	_tb_run(t, &f)
-	_, has_letter := _tb_find_text(&f, "H")
-	_, has_image := strip_image(&f)
-	testing.expect(t, has_letter && !has_image, "a program without an icon shows its letter")
+	letter, has_letter := _tb_find_text(&f, "H")
+	icon, _ = strip_image(&f)
+	testing.expect(t, has_letter && letter.kind == .Image && icon == letter, "a program without an icon shows its letter as one")
 
 	hl.session_set_info(sess, 10, 12, "nvim", "/src/term")
 	_tb_run(t, &f)

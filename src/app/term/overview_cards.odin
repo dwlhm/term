@@ -461,7 +461,7 @@ _tab_card :: proc(app: ^Term_App, tab_id: u32, place: ^Overview_Place, card: ^gu
 
 	card.title = strings.clone(tab_peer_display_title(tm, &app.mux, &app.clients, idx), context.temp_allocator)
 	if p := mux_feat.multiplexer_get_pane(&app.mux, facts.first_pane_id); p != nil && p.session != nil {
-		card.icon = program_icon_ref(&app.gui.icons, p.session)
+		_set_avatar(card, program_avatar(&app.gui.icons, p.session))
 		cwd_buf: [1024]u8
 		process_buf: [128]u8
 		folder := hl.folder_name(hl.session_current_cwd(p.session, cwd_buf[:]), app.overview.home)
@@ -487,9 +487,14 @@ _popup_card :: proc(app: ^Term_App, target: ^Overview_Target, card: ^gui_widgets
 	if p == nil || p.session == nil do return false
 	if !mux_feat.pane_is_popup_session(p) && core_terminal.terminal_surface_find(&p.session.term, target.surface_id) == nil do return false
 	card.title = strings.clone(popup_label(p, target.surface_id), context.temp_allocator)
-	card.icon = program_icon_ref(&app.gui.icons, p.session)
+	_set_avatar(card, popup_avatar(&app.gui.icons, p, target.surface_id))
 	card.closable = true
 	return true
+}
+
+@(private = "file")
+_set_avatar :: proc(card: ^gui_widgets.Overview_Card, avatar: Program_Avatar) {
+	card.icon, card.icon_letter = avatar.image, avatar.tile
 }
 
 @(private = "file")
@@ -498,6 +503,7 @@ _session_card :: proc(app: ^Term_App, target: ^Overview_Target, card: ^gui_widge
 	e := sess_feat.session_registry_find(&app.session_reg, target.session_id, peer)
 	if e == nil do return false
 	card.title = strings.clone(overview_session_label(e), context.temp_allocator)
+	_set_avatar(card, program_avatar_detached(&app.gui.icons, e))
 	folder := hl.folder_name(sess_feat.registry_text(&e.cwd), app.overview.home)
 	where_it_runs := _join(fmt.tprintf("peer %s", peer) if peer != "" else "", folder)
 	card.caption = _join(where_it_runs, _run_time(e.elapsed_s))
@@ -713,7 +719,7 @@ overview_content_hash :: proc(o: ^Overview_State) -> u64 {
 	h := _mix(0, u64(o.selected))
 	for &card in o.cards {
 		h = _mix(h, card.id)
-		h = _mix(_mix(h, card.icon.key), u64(card.icon.version))
+		h = _mix(h, program_avatar_hash({image = card.icon, tile = card.icon_letter}))
 		for text in ([?]string{card.title, card.caption, card.subtitle, card.meta, card.badge, card.status_text, card.sub_label}) do h = _mix_text(h, text)
 		h = _mix(h, u64(card.badge_color) << 32 | u64(card.status_color)) // preview_tint follows badge_color
 		for image in card.images[:card.image_count] do h = _mix(_mix(h, image.key), u64(image.version))

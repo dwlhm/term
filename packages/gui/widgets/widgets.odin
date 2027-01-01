@@ -4,6 +4,7 @@ package gui_widgets
 // written outside the library just as well.
 
 import "base:runtime"
+import "core:unicode/utf8"
 import gui ".."
 import keymap "../../keymap"
 import linebreak "../../text/linebreak"
@@ -36,6 +37,40 @@ icon_radius :: proc "contextless" (size: f32) -> f32 {return size * 0.16}
 // letter_tile_radius is the corner radius of the tile size wide that shows a letter in place of a
 // program icon: a rounded square, so that the two look alike side by side.
 letter_tile_radius :: proc "contextless" (size: f32) -> f32 {return size * 0.28}
+
+// Letter_Tile stands in for the icon of a program that has none.
+Letter_Tile :: struct {
+	letter: rune, // 0 = no tile
+	bg, fg: gui.Color,
+}
+
+// has_icon_or_letter reports whether icon_or_letter draws something.
+has_icon_or_letter :: proc "contextless" (image: gui.Image_Ref, tile: Letter_Tile) -> bool {
+	return image.key != 0 || tile.letter != 0
+}
+
+// icon_or_letter draws image, or tile without one, size wide and high; nothing without either.
+icon_or_letter :: proc(ui: ^gui.Ui, image: gui.Image_Ref, tile: Letter_Tile, size: f32, opacity: f32 = 1, loc := #caller_location) {
+	if !has_icon_or_letter(image, tile) do return
+	style := gui.Style {
+		width       = gui.px(size),
+		height      = gui.px(size),
+		shrink      = 0,
+		justify     = .Center,
+		align_items = .Center,
+	}
+	if image.key != 0 {
+		gui.node_open(ui, "icon", style, {image = image, radius = icon_radius(size), opacity = opacity}, loc = loc)
+		gui.node_close(ui)
+		return
+	}
+	gui.node_open(ui, "letter_tile", style, {bg = tile.bg, radius = letter_tile_radius(size), opacity = opacity}, loc = loc)
+	buf, n := utf8.encode_rune(tile.letter) // node_open copies the text
+	gui.node_open(ui, "letter", {shrink = 0}, {text_color = tile.fg, font_size = size * 0.6, font_weight = .Bold}, string(buf[:n]), loc = loc)
+	gui.node_close(ui)
+	gui.node_close(ui)
+}
+
 // box opens a container for the body that follows: `if box(ui, style) {...}`.
 @(deferred_in_out = box_end)
 box :: proc(ui: ^gui.Ui, style: gui.Style = {}, visual: gui.Visual = {}, key: u64 = 0, scope: keymap.Scope = keymap.ROOT, loc := #caller_location) -> bool {

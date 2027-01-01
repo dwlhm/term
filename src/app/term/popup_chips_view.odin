@@ -73,6 +73,7 @@ POPUP_AVATAR_COLORS := [?]gui.Color {
 Popup_Chips_View :: struct {
 	chips:   [POPUP_CHIPS_CAP]gui_widgets.Popup_Chip,
 	targets: [POPUP_CHIPS_CAP]Overview_Target, // targets[i] is chips[i]'s
+	tiles:   [POPUP_CHIPS_CAP]gui_widgets.Letter_Tile, // tiles[i] stands in for chips[i]'s icon
 	letters: [POPUP_CHIPS_CAP][utf8.UTF_MAX]u8,
 	count:   int,
 }
@@ -88,13 +89,20 @@ popup_chips_view :: proc(v: ^Popup_Chips_View, tabs: ^tabs_feat.Tabs_Manager, mu
 	p := term_palette()
 	for &target, i in v.targets[:found] {
 		root := mux_feat.multiplexer_get_pane(mux, target.pane_id)
-		label := popup_label(root, target.surface_id)
+		avatar := popup_avatar(icons, root, target.surface_id)
+		v.tiles[i] = avatar.tile
+		letter := ""
+		if avatar.tile.letter != 0 {
+			n: int
+			v.letters[i], n = utf8.encode_rune(avatar.tile.letter)
+			letter = string(v.letters[i][:n])
+		}
 		v.chips[i] = {
 			id           = _card_id(&target),
-			icon         = program_icon_ref(icons, root.session),
-			letter       = avatar_letter(&v.letters[i], label),
-			label        = label,
-			avatar_color = term_color(p.popup_avatars[(target.pane_id + u32(target.surface_id)) % len(p.popup_avatars)]),
+			icon         = avatar.image,
+			letter       = letter,
+			label        = popup_label(root, target.surface_id),
+			avatar_color = avatar.tile.bg,
 			open         = focused != nil && focused.session == root.session && focused.surface_id == target.surface_id,
 		}
 		// A minimized popup has no frame to show its status on.
@@ -109,13 +117,18 @@ popup_chips_view :: proc(v: ^Popup_Chips_View, tabs: ^tabs_feat.Tabs_Manager, mu
 	v.count = found
 }
 
-// avatar_letter is the first letter of label, upper case; "" for a blank label.
-avatar_letter :: proc(buf: ^[utf8.UTF_MAX]u8, label: string) -> string {
+// popup_avatar is the picture of popup surface_id of p's session: of the program in a popup
+// session. A popup that a program draws itself has the program's icon, or its own title's letter.
+popup_avatar :: proc(icons: ^Program_Icon_Store, p: ^mux_feat.Pane_Entry, surface_id: u16) -> Program_Avatar {
+	if surface_id == 0 do return program_avatar(icons, p.session)
+	if image := program_icon_ref(icons, p.session); image.key != 0 do return {image = image}
+	return letter_avatar(icons, popup_label(p, surface_id))
+}
+
+// avatar_rune is the first letter of label, upper case; 0 for a blank label.
+avatar_rune :: proc(label: string) -> rune {
 	first, size := utf8.decode_rune(strings.trim_space(label))
-	if size == 0 do return ""
-	n: int
-	buf^, n = utf8.encode_rune(unicode.to_upper(first))
-	return string(buf[:n])
+	return unicode.to_upper(first) if size > 0 else 0
 }
 
 // popup_chips_room is where the row of chips ends and how wide it may be. toast_right is the
@@ -136,6 +149,7 @@ popup_chips_sig :: proc(v: ^Popup_Chips_View) -> u64 {
 		p = mix(p, chip.id)
 		p = mix(p, chip.icon.key)
 		p = mix(p, u64(chip.icon.version))
+		for b in transmute([]u8)chip.letter do p = mix(p, u64(b))
 		p = mix(p, u64(1 if chip.open else 0) | u64(1 if chip.running else 0) << 1 | u64(len(chip.status)) << 2)
 		p = mix(p, u64(len(chip.label))) // keeps neighbouring labels apart
 		for b in transmute([]u8)chip.label do p = mix(p, u64(b))

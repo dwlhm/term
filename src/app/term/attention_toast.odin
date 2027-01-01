@@ -139,7 +139,7 @@ Attention_Toast_Anim :: struct {
 	// Frozen snapshot for smooth fade-out when the last waiting tab clears.
 	tab_id:      u32,
 	notice_seq:  u32, // Tab_Notice.seq; 0 = a waiting tab, not a notification
-	icon:        gui.Image_Ref,
+	avatar:      Program_Avatar,
 	status:      Overview_Status,
 	more:        int,
 	title_buf:   [TOAST_TITLE_BYTES]u8,
@@ -232,7 +232,7 @@ attention_toast_anim_step :: proc(
 	pill: gui.Layout_Rect,
 	pill_alpha: f32,
 	notice: ^Tab_Notice,
-	icon: gui.Image_Ref = {},
+	avatar: Program_Avatar = {},
 	mux: ^mux_feat.Multiplexer = nil,
 	clients: ^client_feat.Client_Set = nil,
 ) -> (props: gui_widgets.Toast_Props, tab_id: u32, ok: bool) {
@@ -255,7 +255,7 @@ attention_toast_anim_step :: proc(
 		a.active = true
 		a.tab_id = top.tab_id
 		a.notice_seq = 0
-		a.icon = icon
+		a.avatar = avatar
 		a.status = top.status
 		a.more = top.more
 		title := tab_peer_display_title(tabs, mux, clients, top.idx)
@@ -275,7 +275,7 @@ attention_toast_anim_step :: proc(
 		a.active = true
 		a.tab_id = notice.tab_id
 		a.notice_seq = notice.seq
-		a.icon = icon
+		a.avatar = avatar if !avatar.is_shell else {} // the bell says more than a prompt
 		a.status = .None
 		a.more = 0
 		a.title_len = copy(a.title_buf[:], notice.title_buf[:notice.title_len])
@@ -331,7 +331,8 @@ attention_toast_anim_step :: proc(
 		x               = pill.x + pill.w + TOAST_PILL_GAP,
 		y               = pill.y + (pill.h - theme.height) / 2,
 		title           = string(a.title_buf[:a.title_len]),
-		icon            = a.icon,
+		icon            = a.avatar.image,
+		icon_letter     = a.avatar.tile,
 		context_label   = string(a.context_buf[:a.context_len]),
 		status          = overview_status_text(a.status),
 		accent_color    = overview_status_color(a.status),

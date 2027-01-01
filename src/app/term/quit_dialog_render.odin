@@ -9,12 +9,15 @@ import sess_feat "../../features/session"
 import mux_feat "../../features/multiplexer"
 import tabs_feat "../../features/tabs"
 
-quit_candidate_icon :: proc(session_id: u32, mux: ^mux_feat.Multiplexer, icons: ^Program_Icon_Store) -> gui.Image_Ref {
-	if session_id == 0 || mux == nil || icons == nil do return {}
-	for &pane in mux.panes {
-		if pane.session == nil || pane.session.term.session_id != session_id do continue
-		return program_icon_ref(icons, pane.session)
+// quit_candidate_avatar is the picture of session_id, in a pane or in the background.
+quit_candidate_avatar :: proc(session_id: u32, mux: ^mux_feat.Multiplexer, icons: ^Program_Icon_Store, reg: ^sess_feat.Session_Registry) -> Program_Avatar {
+	if session_id == 0 do return {}
+	if mux != nil {
+		for &pane in mux.panes {
+			if pane.session != nil && pane.session.term.session_id == session_id do return program_avatar(icons, pane.session)
+		}
 	}
+	if e := sess_feat.session_registry_find(reg, session_id, ""); e != nil do return program_avatar_detached(icons, e)
 	return {}
 }
 
@@ -33,6 +36,7 @@ quit_dialog_props :: proc(
 	extra_panes := 0,
 	extra_popups := 0,
 	bg_running := 0,
+	reg: ^sess_feat.Session_Registry = nil,
 ) -> (props: gui_widgets.Dialog_Props, ok: bool) {
 	if d == nil || rows_buf == nil || btns_buf == nil || sub_buf == nil || primary_buf == nil || !modal_anim_shown(d.anim) {
 		return {}, false
@@ -43,9 +47,11 @@ quit_dialog_props :: proc(
 		c := &cands[i]
 		if c.keep do kept_count += 1
 		row_title := sess_feat.registry_text(&c.title)
+		avatar := quit_candidate_avatar(c.id, mux, icons, reg)
 		rows_buf[i] = gui_widgets.Dialog_Row{
 			title            = row_title if len(row_title) > 0 else "program",
-			icon             = quit_candidate_icon(c.id, mux, icons),
+			icon             = avatar.image,
+			icon_letter      = avatar.tile,
 			subtitle         = sess_feat.registry_text(&c.detail),
 			selected         = (i == d.selected),
 			has_toggle       = kind != .Kill_Session,
@@ -172,7 +178,7 @@ gui_quit_dialog_build :: proc(
 	primary_buf: [48]u8
 	title, action := end_dialog_words(quit)
 	panes, popups, bg_running := _quit_scope_counts(quit, tabs, mux, reg)
-	props, ok := quit_dialog_props(&quit.dialog, quit.candidates[:quit.count], &rows_buf, &btns_buf, &sub_buf, &primary_buf, title, action, quit.kind, mux, icons, panes, popups, bg_running)
+	props, ok := quit_dialog_props(&quit.dialog, quit.candidates[:quit.count], &rows_buf, &btns_buf, &sub_buf, &primary_buf, title, action, quit.kind, mux, icons, panes, popups, bg_running, reg)
 	if !ok do return {}, false
 	return gui_widgets.dialog(ui, props, key = 1), true
 }

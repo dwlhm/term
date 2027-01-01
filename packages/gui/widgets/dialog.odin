@@ -30,6 +30,7 @@ Dialog_Button :: struct {
 Dialog_Row :: struct {
 	title:            string,
 	icon:             gui.Image_Ref, // key != 0 draws an icon beside title
+	icon_letter:      Letter_Tile, // drawn instead without an icon
 	subtitle:         string,
 	badge:            string,
 	badge_color:      gui.Color,
@@ -623,10 +624,7 @@ dialog :: proc(ui: ^gui.Ui, props: Dialog_Props, key: u64 = 0, loc := #caller_lo
 			}
 
 			// Optional program icon
-			if row.icon.key != 0 {
-				gui.node_open(ui, "dialog_row_icon", {width = gui.px(ROW_ICON_SIZE), height = gui.px(ROW_ICON_SIZE), shrink = 0}, {image = row.icon, radius = icon_radius(ROW_ICON_SIZE), opacity = opacity})
-				gui.node_close(ui)
-			}
+			icon_or_letter(ui, row.icon, row.icon_letter, ROW_ICON_SIZE, opacity)
 			// Name
 			gui.node_open(ui, "dialog_row_title", {shrink = 0}, {text_color = alpha(theme.row_text, opacity), font_size = 12, font_weight = .Medium}, row.title)
 			gui.node_close(ui)

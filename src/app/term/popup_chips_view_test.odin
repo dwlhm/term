@@ -128,7 +128,7 @@ _run :: proc(t: ^testing.T, f: ^Fixture, loc := #caller_location) {
 
 @(private = "file")
 _text_on_screen :: proc(f: ^Fixture, text: string) -> (found: gui.Cmd, ok: bool) {
-	for c in gui.commands(&f.app.gui.ui) do if c.kind == .Text && c.text == text do return c, true
+	for c in gui.commands(&f.app.gui.ui) do if _cmd_shows(c, text) do return c, true
 	return {}, false
 }
 

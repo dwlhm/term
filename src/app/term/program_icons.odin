@@ -5,7 +5,9 @@ package term
 //   1. User pick (config.json5 program_icons -> User_Icon_Slot)
 //   2. OSC 8403 + KGP copied 64x64 texture (Program_Icon_Slot)
 //   3. Built-in icon for common programs (Builtin_Icon_Slot)
-//   4. None (empty gui.Image_Ref; chips draw a letter avatar)
+//   4. None (empty gui.Image_Ref)
+// What the chrome shows is a Program_Avatar: that icon, the prompt icon for a shell, or else the
+// first letter of the program's name as an icon. Every place that names a program uses it.
 //
 // Invariants:
 // 1. At most PROGRAM_ICON_CAP OSC slots, PROGRAM_ICON_CFG_MAX user slots,
@@ -18,6 +20,7 @@ package term
 
 import contract "../../../packages/composer/backend"
 import gui "../../../packages/gui"
+import gui_widgets "../../../packages/gui/widgets"
 import hl "../../../packages/headless"
 import core_terminal "../../../packages/vt"
 import extension "../../../packages/vt/extension"
@@ -417,6 +420,62 @@ program_icon_ref :: proc(s: ^Program_Icon_Store, sess: ^sess_feat.Terminal_Sessi
 
 	// Tier 4: none.
 	return {}
+}
+
+// Program_Avatar is the picture of a program in the chrome: image, or tile without one.
+Program_Avatar :: struct {
+	image:    gui.Image_Ref,
+	tile:     gui_widgets.Letter_Tile,
+	is_shell: bool, // only a prompt: no program to name
+}
+
+// program_avatar is the picture of what runs in sess.
+program_avatar :: proc(s: ^Program_Icon_Store, sess: ^sess_feat.Terminal_Session) -> Program_Avatar {
+	if sess == nil do return _avatar_without_icon(s, "", "")
+	if image := program_icon_ref(s, sess); image.key != 0 do return {image = image}
+	proc_buf: [128]u8
+	return _avatar_without_icon(s, extension.program_status_app(&sess.program_status), hl.session_foreground_process(sess, proc_buf[:]))
+}
+
+// program_avatar_detached is the picture of a background session, of which only the name of its
+// process is known here.
+program_avatar_detached :: proc(s: ^Program_Icon_Store, e: ^sess_feat.Detached_Session_Entry) -> Program_Avatar {
+	process := hl.clean_process_name(sess_feat.registry_text(&e.process))
+	if image := program_icon_preview_for_name(s, process); image.key != 0 do return {image = image}
+	return _avatar_without_icon(s, "", process)
+}
+
+// letter_avatar is the first letter of name: its icon, or a flat tile for a letter without one (É)
+// and while pictures cannot be drawn. Empty for a blank name.
+letter_avatar :: proc(s: ^Program_Icon_Store, name: string) -> Program_Avatar {
+	letter := avatar_rune(name)
+	if letter == 0 do return {}
+	p := term_palette()
+	return {
+		image = program_icon_letter_ref(s, letter),
+		tile  = {letter = letter, bg = term_color(p.popup_avatars[int(letter) % len(p.popup_avatars)]), fg = term_color(p.text_on_accent)},
+	}
+}
+
+// program_avatar_hash covers what an avatar shows, for the hashes that ask for a frame.
+program_avatar_hash :: proc "contextless" (a: Program_Avatar) -> u64 {
+	return ((a.image.key * 31) ~ u64(a.image.version)) * 31 ~ u64(a.tile.letter)
+}
+
+// _avatar_without_icon is the letter of the program that named itself app or runs as process,
+// or the prompt icon for a shell.
+@(private = "file")
+_avatar_without_icon :: proc(s: ^Program_Icon_Store, app, process: string) -> Program_Avatar {
+	if avatar := letter_avatar(s, app); avatar.tile.letter != 0 do return avatar
+	name := hl.clean_process_name(process)
+	if name != "" && name != hl.LOGIN_PROCESS && !hl.is_shell_process(name) do return letter_avatar(s, name)
+	p := term_palette()
+	// The tile is for when pictures cannot be drawn.
+	return {
+		image    = program_icon_builtin_ref(s, .Shell),
+		tile     = {letter = '>', bg = term_color(p.surface_hover), fg = term_color(p.text)},
+		is_shell = true,
+	}
 }
 
 // program_icon_resolve returns the GPU texture view for any ICON_KEY_BIT ref.
