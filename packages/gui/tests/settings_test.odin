@@ -177,7 +177,7 @@ settings_modal_renders_row_icon_and_action_button :: proc(t: ^testing.T) {
 			break
 		}
 	}
-	testing.expect(t, found_img, "settings row draws leading circular icon")
+	testing.expect(t, found_img, "settings row draws leading icon")
 
 	btn, ok := _find_text(&u, "Choose…")
 	testing.expect(t, ok, "action button visible")

@@ -29,6 +29,10 @@ THEME :: Theme {
 	radius       = 6,
 }
 
+// icon_radius is the corner radius of a program icon size wide: enough to soften a picture
+// without transparency, too little to cut into one that has its own outline.
+icon_radius :: proc "contextless" (size: f32) -> f32 {return size * 0.16}
+
 // box opens a container for the body that follows: `if box(ui, style) {...}`.
 @(deferred_in_out = box_end)
 box :: proc(ui: ^gui.Ui, style: gui.Style = {}, visual: gui.Visual = {}, key: u64 = 0, scope: keymap.Scope = keymap.ROOT, loc := #caller_location) -> bool {

@@ -1,20 +1,20 @@
 Built-in program icon assets (assets/icons/*.png)
 =================================================
 
-All PNG files in this directory are rasterized at 64x64 RGBA from open-source
-vector icon sets:
+All PNG files in this directory are 64x64 RGBA with a transparent background,
+rendered in 3D by scripts/render_program_icons.swift. The outlines come from:
 
-1. Devicon (MIT License)
-   Source: https://github.com/devicons/devicon
-   Icons: nvim.png (neovim-original.svg), vim.png (vim-original.svg),
-          git.png (git-original.svg), python.png (python-original.svg),
-          node.png (nodejs-original.svg), go.png (go-original.svg),
-          make.png (cmake-original.svg), docker.png (docker-original.svg)
+1. Symbols Nerd Font (assets/fonts/SymbolsNerdFontMono-Regular.ttf, see
+   assets/fonts/OFL-SymbolsNerdFont.txt)
+   Source: https://github.com/ryanoasis/nerd-fonts
+   Icons: nvim.png (U+F36F), vim.png (U+E62B), git.png (U+E702),
+          python.png (U+E73C), node.png (U+F0399), go.png (U+E627),
+          rust.png (U+E7A8), make.png (U+E794), docker.png (U+E7B0),
+          ssh.png (U+F084), tmux.png (U+EBC8)
 
 2. Simple Icons (CC0 1.0 Universal)
    Source: https://github.com/simple-icons/simple-icons
-   Icons: rust.png (rust.svg), tmux.png (tmux.svg), claude.png (claude.svg)
+   Icons: claude.png (claude.svg, traced from a 64x64 rasterization)
 
-3. Lucide (ISC License)
-   Source: https://github.com/lucide-icons/lucide
-   Icons: ssh.png (key-round.svg)
+3. Drawn for Term
+   Icons: shell.png

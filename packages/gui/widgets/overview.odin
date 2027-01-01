@@ -153,7 +153,7 @@ Overview_Card :: struct {
 
 	// The label below the preview, one centred line: badge, icon, title, caption, sub_label.
 	title:          string,
-	icon:           gui.Image_Ref, // key != 0 draws a round icon beside the title
+	icon:           gui.Image_Ref, // key != 0 draws an icon beside the title
 	title_in_badge: bool, // the title itself is a badge in badge_color
 	badge:          string,
 	badge_color:    gui.Color, // 0 uses the theme's pill_bg
@@ -1563,7 +1563,7 @@ card_label :: proc(ui: ^gui.Ui, card: ^Overview_Card, height: f32, card_w: f32, 
 			badge(ui, t_disp, badge_color, BADGE_CARD, theme)
 		} else {
 			if card.icon.key != 0 {
-				_ = box(ui, {width = gui.px(CARD_ICON_SIZE), height = gui.px(CARD_ICON_SIZE), shrink = 0}, {image = card.icon, radius = CARD_ICON_SIZE / 2})
+				_ = box(ui, {width = gui.px(CARD_ICON_SIZE), height = gui.px(CARD_ICON_SIZE), shrink = 0}, {image = card.icon, radius = icon_radius(CARD_ICON_SIZE)})
 				avail_w = max(f32(36), avail_w - CARD_ICON_SIZE - TITLE_GAP)
 			}
 			color := theme.text_soft if card.is_action_card else theme.text

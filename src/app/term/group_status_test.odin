@@ -8,6 +8,7 @@ import sess_feat "../../features/session"
 import proto "../../../packages/session_wire"
 import tabs_feat "../../features/tabs"
 import hl "../../../packages/headless"
+import extension "../../../packages/vt/extension"
 
 @test
 test_app_pane_facts_uses_core_view :: proc(t: ^testing.T) {
@@ -99,6 +100,40 @@ test_app_pane_facts_falls_back_when_core_absent :: proc(t: ^testing.T) {
 
 	sess.program_status.state = .Error
 	testing.expect_value(t, tabs_feat.group_status_of(app_pane_facts(&sess)), tabs_feat.Group_Status.Failed)
+}
+
+// A spinner claims work: a program that is merely open does not get one.
+@test
+test_app_session_working :: proc(t: ^testing.T) {
+	testing.expect(t, !app_session_working(nil), "no session")
+	Case :: struct {
+		name:     string,
+		state:    proto.Session_State,
+		source:   proto.State_Source,
+		alt:      bool,
+		progress: extension.Progress_State,
+		want:     bool,
+	}
+	cases := [?]Case {
+		{"a shell at its prompt", .Prompt, .Osc133, false, .None, false},
+		{"a plain command", .Running, .Osc133, false, .None, true},
+		{"a plain command without shell integration", .Running, .Pgrp, false, .None, true},
+		{"an editor left open", .Running, .Osc133, true, .None, false},
+		{"a full screen program that says it works", .Running, .Osc7501, true, .None, true},
+		{"a full screen program that says it rests", .Idle, .Osc7501, true, .None, false},
+		{"a full screen program with progress", .Running, .Pgrp, true, .Indeterminate, true},
+		{"progress from a script the shell runs itself", .Prompt, .Pgrp, false, .Normal, true},
+		{"paused progress", .Running, .Pgrp, false, .Paused, false},
+		{"failed progress", .Running, .Pgrp, false, .Error, false},
+		{"one that waits for the person", .Blocked, .Osc7501, false, .Normal, false},
+	}
+	for c in cases {
+		sess: sess_feat.Terminal_Session
+		_ = sess_feat.session_set_core_view(&sess, {state = c.state, source = c.source})
+		sess.term.parser.in_alt_screen = c.alt
+		sess.term.progress.state = c.progress
+		testing.expectf(t, app_session_working(&sess) == c.want, "%s: want %v", c.name, c.want)
+	}
 }
 
 @test

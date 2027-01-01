@@ -219,14 +219,18 @@ test_builtin_icon_match_and_rasterize :: proc(t: ^testing.T) {
 		testing.expect(t, builtin_icon_rasterize(k, dst[:]), "embedded png decodes")
 		first := [4]u8{dst[0], dst[1], dst[2], dst[3]}
 		has_variation := false
+		opaque := 0
 		for i := 0; i < len(dst); i += 4 {
 			r, g, b, a := dst[i], dst[i + 1], dst[i + 2], dst[i + 3]
 			testing.expect(t, r <= a && g <= a && b <= a, "premultiplied invariant")
 			px := [4]u8{r, g, b, a}
 			if px != first do has_variation = true
+			if a == 255 do opaque += 1
 		}
-		mid := ((int(ICON_SIZE) / 2) * int(ICON_SIZE) + (int(ICON_SIZE) / 2)) * 4
-		testing.expect_value(t, dst[mid + 3], u8(255))
+		// A solid logo on a transparent background: nothing in the corners.
+		side := int(ICON_SIZE)
+		for corner in ([4]int{0, side - 1, side * (side - 1), side * side - 1}) do testing.expectf(t, dst[corner * 4 + 3] == 0, "%v: corner %d is not transparent", k, corner)
+		testing.expectf(t, opaque > side * side / 8, "%v: only %d opaque pixels", k, opaque)
 		testing.expect(t, has_variation, "icon has non-uniform artwork pixels")
 	}
 }

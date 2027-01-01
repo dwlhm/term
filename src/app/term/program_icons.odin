@@ -4,7 +4,7 @@ package term
 // Resolves session icons in priority order:
 //   1. User pick (config.json5 program_icons -> User_Icon_Slot)
 //   2. OSC 8403 + KGP copied 64x64 texture (Program_Icon_Slot)
-//   3. Built-in SDF badge for common programs (Builtin_Icon_Slot)
+//   3. Built-in icon for common programs (Builtin_Icon_Slot)
 //   4. None (empty gui.Image_Ref; chips draw a letter avatar)
 //
 // Invariants:
@@ -336,7 +336,7 @@ _user_slot_ref_for_name :: proc(s: ^Program_Icon_Store, name: string) -> (gui.Im
 	return {}, false
 }
 
-// program_icon_builtin_ref lazily rasterizes and caches kind's 64x64 SDF badge.
+// program_icon_builtin_ref lazily decodes and caches kind's 64x64 icon.
 program_icon_builtin_ref :: proc(s: ^Program_Icon_Store, kind: Builtin_Icon_Kind) -> gui.Image_Ref {
 	if s == nil || !s.available || kind == .None || int(kind) >= len(s.builtins) do return {}
 	slot := &s.builtins[int(kind)]
@@ -400,7 +400,7 @@ program_icon_ref :: proc(s: ^Program_Icon_Store, sess: ^sess_feat.Terminal_Sessi
 	// Tier 2: OSC 8403 + KGP sent by the running program.
 	if ref := program_icon_osc_ref(s, sess); ref.key != 0 do return ref
 
-	// Tier 3: built-in SDF icon for common programs.
+	// Tier 3: built-in icon for common programs.
 	if kind := builtin_icon_kind(app_id, proc_raw); kind != .None {
 		return program_icon_builtin_ref(s, kind)
 	}

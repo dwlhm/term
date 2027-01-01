@@ -29,7 +29,7 @@ Dialog_Button :: struct {
 
 Dialog_Row :: struct {
 	title:            string,
-	icon:             gui.Image_Ref, // key != 0 draws a round icon beside title
+	icon:             gui.Image_Ref, // key != 0 draws an icon beside title
 	subtitle:         string,
 	badge:            string,
 	badge_color:      gui.Color,
@@ -622,9 +622,9 @@ dialog :: proc(ui: ^gui.Ui, props: Dialog_Props, key: u64 = 0, loc := #caller_lo
 				}
 			}
 
-			// Optional round program icon
+			// Optional program icon
 			if row.icon.key != 0 {
-				gui.node_open(ui, "dialog_row_icon", {width = gui.px(ROW_ICON_SIZE), height = gui.px(ROW_ICON_SIZE), shrink = 0}, {image = row.icon, radius = ROW_ICON_SIZE / 2, opacity = opacity})
+				gui.node_open(ui, "dialog_row_icon", {width = gui.px(ROW_ICON_SIZE), height = gui.px(ROW_ICON_SIZE), shrink = 0}, {image = row.icon, radius = icon_radius(ROW_ICON_SIZE), opacity = opacity})
 				gui.node_close(ui)
 			}
 			// Name

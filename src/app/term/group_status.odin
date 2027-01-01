@@ -4,6 +4,7 @@ package term
 // Part of Tier 3 Application Shell (src/app/term/*).
 
 import chrome_splits "../../../packages/splits"
+import terminal "../../../packages/vt"
 import extension "../../../packages/vt/extension"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
@@ -29,6 +30,7 @@ Tab_Facts :: struct {
 	progress:      Tab_Progress,
 	unread:        u32,
 	blocked:       bool,
+	working:       bool, // a pane's program is at work (app_session_working), not merely open
 	first_pane_id: u32,
 	pane_count:    int,
 }
@@ -63,6 +65,7 @@ _tab_facts_visit_pane :: proc(acc: ^_Tab_Facts_Acc, pid: u32) {
 	pf := app_pane_facts(p.session)
 	acc.facts.status = tabs_feat.group_status_join(acc.facts.status, tabs_feat.group_status_of(pf))
 	if pf.blocked do acc.facts.blocked = true
+	if app_session_working(p.session) do acc.facts.working = true
 
 	n := p.session.notify_unread
 	if max(u32) - acc.facts.unread < n {
@@ -156,6 +159,25 @@ app_pane_facts :: proc(sess: ^sess_feat.Terminal_Session) -> tabs_feat.Pane_Fact
 		notified      = sess.notify_unread > 0,
 		running       = hl.session_is_running_job(sess),
 	}
+}
+
+// app_session_working reports whether sess's program is at work, as a spinner claims. Narrower
+// than Pane_Facts.running, which any program but a shell is: an editor left open runs, but does
+// not work. What the program says comes first, its progress (OSC 9;4) and then its status
+// (OSC 7501). One that says nothing counts unless it has the whole screen.
+app_session_working :: proc(sess: ^sess_feat.Terminal_Session) -> bool {
+	if sess == nil do return false
+	if alive, _ := sess_feat.session_is_alive(sess); !alive do return false
+	facts := app_pane_facts(sess)
+	if facts.blocked do return false // it waits for the person
+	switch sess.term.progress.state {
+	case .Normal, .Indeterminate: return true
+	case .Error, .Paused:         return false
+	case .None:
+	}
+	if !facts.running do return false
+	reported := sess.program_status.state == .Working || (sess.core.has && sess.core.source == .Osc7501)
+	return reported || !terminal.terminal_in_alt_screen(&sess.term)
 }
 
 @(private = "file")

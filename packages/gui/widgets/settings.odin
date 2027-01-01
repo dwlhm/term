@@ -69,7 +69,7 @@ Settings_Row_Kind :: enum u8 {
 Settings_Row :: struct {
 	id:           u64,
 	section:      int, // index into Settings_Props.sections
-	icon:         gui.Image_Ref, // optional leading round icon (key != 0)
+	icon:         gui.Image_Ref, // optional leading icon (key != 0)
 	label:        string,
 	key_label:    string, // config key shown muted under label
 	value_text:   string, // formatted value for Stepper / Choice / Info
@@ -365,13 +365,13 @@ _settings_row :: proc(ui: ^gui.Ui, row: ^Settings_Row, theme: ^Settings_Theme, o
 		gui.node_set_visual(ui, rn, {bg = _set_alpha(theme.row_hover_bg, opacity), radius = 8})
 	}
 
-	// Left: optional leading round icon + label + muted config key.
+	// Left: optional leading icon + label + muted config key.
 	if row.icon.key != 0 {
 		gui.node_open(ui, "settings_row_icon", {
 			width  = gui.px(SET_ROW_ICON_SIZE),
 			height = gui.px(SET_ROW_ICON_SIZE),
 			shrink = 0,
-		}, {image = row.icon, radius = SET_ROW_ICON_SIZE / 2, opacity = opacity})
+		}, {image = row.icon, radius = icon_radius(SET_ROW_ICON_SIZE), opacity = opacity})
 		gui.node_close(ui)
 	}
 	gui.node_open(ui, "settings_row_info", {direction = .Column, row_gap = gui.px(2), min_width = gui.px(0), grow = 1}, {})

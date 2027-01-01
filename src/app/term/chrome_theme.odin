@@ -178,11 +178,11 @@ term_toast_theme :: proc "contextless" (p: ui.Chrome_Palette) -> gui_widgets.Toa
 		divider          = gui.Color(p.divider),
 		more_bg          = gui.Color(p.surface_raised),
 		more_hover_bg    = gui.Color(p.surface_hover),
-		height           = def.height,
-		radius           = def.radius,
-		font_size        = def.font_size,
-		button_font_size = def.button_font_size,
-		more_font_size   = def.more_font_size,
+		height           = PILL_H,
+		radius           = PILL_H / 2,
+		font_size        = TOP_BAR_NAME_FONT,
+		button_font_size = TOP_BAR_META_FONT,
+		more_font_size   = TOP_BAR_META_FONT,
 		title_gap        = def.title_gap,
 	}
 }
@@ -207,13 +207,13 @@ term_popup_chips_theme :: proc "contextless" (p: ui.Chrome_Palette) -> gui_widge
 		add_hover_bg      = gui.Color(p.pill_hover),
 		border_width      = 1,
 		open_border_width = 1.5,
-		height            = 30,
-		radius            = 15,
+		height            = PILL_H,
+		radius            = PILL_H / 2,
 		gap               = 0,
-		chip_overlap      = 4,
-		stack_overlap     = 6,
-		font_size         = 11,
-		avatar_font_size  = 10,
+		chip_overlap      = 4, // leaves 7 px right padding clearance past each label
+		stack_overlap     = 6, // 22 px avatars with 2 px ring stay clearly readable
+		font_size         = TOP_BAR_NAME_FONT,
+		avatar_font_size  = TOP_BAR_META_FONT,
 	}
 }
 

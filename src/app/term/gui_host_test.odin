@@ -236,6 +236,16 @@ _frame :: proc(h: ^Gui_Host_State, c: ^Test_Content, now: time.Duration = 0) {
 	gui_host_sync_text_input(h, nil)
 }
 
+// gui_rests reports whether what app_gui_wait_ms returned is no animation on its way to an end:
+// nothing, a caret's blink, or the steps of a spinner on screen, which never ends. Every other
+// animation asks for its next frame sooner than a spinner does.
+gui_rests :: proc(app: ^Term_App, wait: i32) -> bool {
+	if wait < 0 || wait >= 100 do return true
+	if time.Duration(wait) * time.Millisecond <= TOAST_ANIM_FRAME do return false
+	for c in gui.commands(&app.gui.ui) do if c.kind == .Border && c.border_dash != {} && c.rotation != 0 do return true
+	return false
+}
+
 // _settle builds frames until the gui rests, as the app does.
 @(private = "file")
 _settle :: proc(t: ^testing.T, h: ^Gui_Host_State, c: ^Test_Content, now: time.Duration = 0) {

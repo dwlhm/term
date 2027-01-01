@@ -106,6 +106,11 @@ _peer :: proc(p: ^Peek_State) -> string {return string(p.peer_buf[:p.peer_len])}
 @(private = "file")
 _title :: proc(p: ^Peek_State) -> string {return string(p.title_buf[:p.title_len])}
 
+// peek_session_ref names the session being peeked at; its peer points into p.
+peek_session_ref :: proc(p: ^Peek_State) -> Session_Ref {
+	return {id = p.session_id, peer = _peer(p)} if p.active else {}
+}
+
 // app_peek_shows: session id of peer is the one being peeked at.
 app_peek_shows :: proc(app: ^Term_App, id: u32, peer: string) -> bool {
 	return app.peek.active && id != 0 && app.peek.session_id == id && _peer(&app.peek) == peer

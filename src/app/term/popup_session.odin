@@ -174,11 +174,16 @@ app_drop_tab_popups :: proc(app: ^Term_App, tab_id: u32, kill: bool) {
 // app_tab_tiled_pane is the pane of tab's split tree that has the focus, or gets it back from a
 // popup; 0 for a tab without panes.
 app_tab_tiled_pane :: proc(app: ^Term_App, tab: ^tabs_feat.Tab_Entry) -> u32 {
+	return tab_tiled_pane(&app.mux, tab)
+}
+
+// tab_tiled_pane is app_tab_tiled_pane for a caller that has only the multiplexer.
+tab_tiled_pane :: proc(mux: ^mux_feat.Multiplexer, tab: ^tabs_feat.Tab_Entry) -> u32 {
 	if chrome_splits.split_tree_find_leaf(tab.split_tree, tab.active_pane_id) != nil do return tab.active_pane_id
-	if p := mux_feat.multiplexer_get_pane(&app.mux, tab.active_pane_id); p != nil {
+	if p := mux_feat.multiplexer_get_pane(mux, tab.active_pane_id); p != nil {
 		back := p.popup.return_pane_id
 		if !mux_feat.pane_is_popup_session(p) {
-			root := mux_feat.multiplexer_find_surface_pane(&app.mux, p.session, 0)
+			root := mux_feat.multiplexer_find_surface_pane(mux, p.session, 0)
 			back = root.id if root != nil else 0
 		}
 		if chrome_splits.split_tree_find_leaf(tab.split_tree, back) != nil do return back

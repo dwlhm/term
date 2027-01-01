@@ -66,8 +66,8 @@ test_identity_pill_matches_artboard_9a :: proc(t: ^testing.T) {
 	geom := _build(&u, _props())
 
 	pill := _rect_cmd(t, &u, 0x313244F0)
-	testing.expect_value(t, pill.rect.h, f32(30))
-	testing.expect_value(t, pill.radius, f32(15))
+	testing.expect_value(t, pill.rect.h, f32(34))
+	testing.expect_value(t, pill.radius, f32(17))
 	testing.expect_value(t, pill.top_highlight, gui.Color(0xFFFFFF17))
 	testing.expect_value(t, pill.bottom_shade, gui.Color(0x00000059))
 

@@ -12,8 +12,11 @@ package term
 
 import "core:fmt"
 import "core:strconv"
+import "core:unicode/utf8"
 import gui "../../../packages/gui"
+import gui_widgets "../../../packages/gui/widgets"
 import hl "../../../packages/headless"
+import extension "../../../packages/vt/extension"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import client_feat "../../features/session_client"
@@ -39,6 +42,8 @@ Top_Bar_Scroll_State :: struct {
 	drag_id:              u32,
 	drag_press_x:         f32,
 	drag_active:          bool,
+	group_slide:          Active_Slide,
+	tab_slide:            Active_Slide,
 }
 
 Top_Bar_Bg_Select_State :: struct {
@@ -79,54 +84,78 @@ _tb_truncate_text :: proc(ui: ^gui.Ui, text: string, font_size, max_w: f32, buf:
 }
 
 @(private = "file")
-TB_GROUP_BTN_H :: f32(22)
+TB_GENERAL_LABEL :: "General"
 @(private = "file")
-TB_GROUP_PAD_X :: f32(7)
+TB_GROUP_BTN_H :: f32(26)
 @(private = "file")
-TB_GROUP_DOT :: f32(6)
+TB_GROUP_PAD_X :: f32(10)
 @(private = "file")
-TB_GROUP_GAP :: f32(5)
+TB_GROUP_DOT :: f32(8)
 @(private = "file")
-TB_GROUP_FONT :: f32(10.5)
+TB_GROUP_GAP :: f32(6)
 @(private = "file")
-TB_GROUP_COUNT_FONT :: f32(9.5)
+TB_GROUP_FONT :: TOP_BAR_NAME_FONT
+@(private = "file")
+TB_GROUP_COUNT_FONT :: TOP_BAR_META_FONT
+@(private = "file")
+TB_GROUP_PILL_SHARE :: f32(0.42) // of the room left of the toast, however many tabs there are
+@(private = "file")
+TB_GROUP_PILL_MAX :: f32(0.45) // of the window, when the tabs need little
+@(private = "file")
+TB_GROUP_NAME_MAX :: f32(150)
+// Opacity of the group's color in the active item.
+@(private = "file")
+TB_GROUP_FILL :: f32(0.20)
+@(private = "file")
+TB_GROUP_FILL_HOVER :: f32(0.12) // on top of TB_GROUP_FILL
+@(private = "file")
+TB_GROUP_RIM :: f32(0.45)
 
 @(private = "file")
 TB_STRIP_PAD :: f32(3)
 @(private = "file")
-TB_TAB_H :: f32(24)
+TB_TAB_H :: f32(28)
 @(private = "file")
-TB_TAB_PAD_X :: f32(10)
+TB_TAB_PAD_X :: f32(9)
 @(private = "file")
-TB_TAB_GAP :: f32(5)
+TB_TAB_GAP :: f32(6)
 @(private = "file")
-TB_TAB_FONT :: f32(11.5)
+TB_TAB_ICON :: f32(18)
 @(private = "file")
-TB_TAB_STATUS_FONT :: f32(10)
+TB_TAB_ICON_RADIUS :: f32(5)
 @(private = "file")
-TB_TAB_MAX_W :: f32(170)
+TB_TAB_ICON_FONT :: f32(11)
 @(private = "file")
-TB_TAB_SCROLL_CAP :: f32(136)
+TB_TAB_FONT :: TOP_BAR_NAME_FONT
 @(private = "file")
-TB_TAB_SHRINK_MIN :: f32(84)
+TB_TAB_STATUS_FONT :: TOP_BAR_META_FONT
 @(private = "file")
-TB_TAB_MIN_W :: f32(64)
+TB_TAB_MAX_W :: f32(220)
 @(private = "file")
-TB_OVERFLOW_H :: f32(20)
+TB_TAB_SCROLL_CAP :: f32(176)
 @(private = "file")
-TB_OVERFLOW_PAD_X :: f32(6)
+TB_TAB_SHRINK_MIN :: f32(112)
+// A hovered tab narrower than this gives up its status word for the × button.
 @(private = "file")
-TB_OVERFLOW_FONT :: f32(10)
+TB_TAB_STATUS_AND_CLOSE_W :: f32(140)
 @(private = "file")
-TB_TAB_CLOSE_SIZE :: f32(14)
+TB_TAB_MIN_W :: f32(84)
 @(private = "file")
-TB_TAB_CLOSE_FONT :: f32(11)
+TB_OVERFLOW_H :: f32(24)
 @(private = "file")
-TB_NEW_TAB_SIZE :: f32(24)
+TB_OVERFLOW_PAD_X :: f32(7)
 @(private = "file")
-TB_NEW_TAB_FONT :: f32(15)
+TB_OVERFLOW_FONT :: TOP_BAR_META_FONT
 @(private = "file")
-TB_RING_SIZE :: f32(8)
+TB_TAB_CLOSE_SIZE :: f32(18)
+@(private = "file")
+TB_TAB_CLOSE_FONT :: f32(14)
+@(private = "file")
+TB_NEW_TAB_SIZE :: f32(28)
+@(private = "file")
+TB_NEW_TAB_FONT :: f32(18)
+@(private = "file")
+TB_RING_SIZE :: f32(9)
 @(private = "file")
 TB_RING_W :: f32(1.5)
 
@@ -137,9 +166,12 @@ TB_GLOBAL_RADIUS :: f32(6)
 @(private = "file")
 TB_GLOBAL_PAD_X :: f32(8)
 @(private = "file")
-TB_GLOBAL_ICON :: f32(13)
+TB_GLOBAL_ICON :: f32(16)
+// The two global icons are drawn on a 13-unit grid, scaled to TB_GLOBAL_ICON.
 @(private = "file")
-TB_GLOBAL_FONT :: f32(11.5)
+TB_GLOBAL_ICON_UNIT :: TB_GLOBAL_ICON / 13
+@(private = "file")
+TB_GLOBAL_FONT :: TOP_BAR_NAME_FONT
 @(private = "file")
 TB_GLOBAL_SEP_H :: f32(16)
 @(private = "file")
@@ -211,19 +243,6 @@ Top_Bar_Result :: struct {
 	global_left_x:        f32,             // left edge of the Global separator
 	visible_tab_ids:      [TOP_BAR_MAX_VISIBLE_TABS]u32,
 	visible_tab_count:    int,
-}
-
-@(private = "file")
-_tb_upper :: proc "contextless" (dst: []u8, src: string) -> string {
-	n := min(len(src), len(dst))
-	if n < len(src) {
-		for n > 0 && (src[n] & 0xC0) == 0x80 do n -= 1
-	}
-	for i in 0 ..< n {
-		c := src[i]
-		dst[i] = c - ('a' - 'A') if (c >= 'a' && c <= 'z') else c
-	}
-	return string(dst[:n])
 }
 
 @(private = "file")
@@ -331,13 +350,14 @@ _tb_lead_width :: proc "contextless" (props: Gui_Pill_Props, has_groups: bool) -
 @(private = "file")
 _tb_draw_bg_icon :: proc(ui: ^gui.Ui, fg: gui.Color) {
 	gui.node_open(ui, "tb_bg_ic", {width = gui.px(TB_GLOBAL_ICON), height = gui.px(TB_GLOBAL_ICON), shrink = 0}, {})
-	gui.node_open(ui, "tb_bg_top", {position = .Absolute, inset = {left = gui.px(1.5), top = gui.px(2.0)}, width = gui.px(10), height = gui.px(3.5)}, {
+	u :: TB_GLOBAL_ICON_UNIT
+	gui.node_open(ui, "tb_bg_top", {position = .Absolute, inset = {left = gui.px(1.5 * u), top = gui.px(2.0 * u)}, width = gui.px(10 * u), height = gui.px(3.5 * u)}, {
 		border_color = fg,
 		border_width = 1.15,
 		radius       = 1.0,
 	})
 	gui.node_close(ui)
-	gui.node_open(ui, "tb_bg_bot", {position = .Absolute, inset = {left = gui.px(1.5), top = gui.px(7.5)}, width = gui.px(10), height = gui.px(3.5)}, {
+	gui.node_open(ui, "tb_bg_bot", {position = .Absolute, inset = {left = gui.px(1.5 * u), top = gui.px(7.5 * u)}, width = gui.px(10 * u), height = gui.px(3.5 * u)}, {
 		border_color = _tb_with_alpha(fg, 0.65),
 		border_width = 1.15,
 		radius       = 1.0,
@@ -350,8 +370,9 @@ _tb_draw_bg_icon :: proc(ui: ^gui.Ui, fg: gui.Color) {
 _tb_draw_overview_icon :: proc(ui: ^gui.Ui, fg: gui.Color) {
 	gui.node_open(ui, "tb_ov_ic", {width = gui.px(TB_GLOBAL_ICON), height = gui.px(TB_GLOBAL_ICON), shrink = 0}, {})
 	coords := [4][2]f32{{1.5, 1.5}, {7.3, 1.5}, {1.5, 7.3}, {7.3, 7.3}}
+	u :: TB_GLOBAL_ICON_UNIT
 	for pt, idx in coords {
-		gui.node_open(ui, "tb_ov_sq", {position = .Absolute, inset = {left = gui.px(pt[0]), top = gui.px(pt[1])}, width = gui.px(4.2), height = gui.px(4.2)}, {
+		gui.node_open(ui, "tb_ov_sq", {position = .Absolute, inset = {left = gui.px(pt[0] * u), top = gui.px(pt[1] * u)}, width = gui.px(4.2 * u), height = gui.px(4.2 * u)}, {
 			border_color = fg,
 			border_width = 1.15,
 			radius       = 1.0,
@@ -365,9 +386,14 @@ _tb_draw_overview_icon :: proc(ui: ^gui.Ui, fg: gui.Color) {
 // grid button) flush to window_w - margin, vertically centered with pill_y/pill_h.
 @(private = "file")
 _TB_Hover_Hint :: struct {
-	text:   string,
+	text:   string, // static, or in buf
 	anchor: gui.Layout_Rect,
+	buf:    [TB_TAB_HINT_TITLE_BYTES + 32]u8,
 }
+
+// A longer title is cut in the hover hint.
+@(private = "file")
+TB_TAB_HINT_TITLE_BYTES :: 120
 
 @(private = "file")
 _tb_record_hint :: proc(ui: ^gui.Ui, hint: ^_TB_Hover_Hint, n: u32, text: string) {
@@ -378,13 +404,28 @@ _tb_record_hint :: proc(ui: ^gui.Ui, hint: ^_TB_Hover_Hint, n: u32, text: string
 	}
 }
 
+// _tb_record_tab_hint shows a tab's whole title and the id termctl knows its session by.
 @(private = "file")
-_tb_draw_hover_hint :: proc(ui: ^gui.Ui, hint: _TB_Hover_Hint, screen_w, opacity: f32) {
+_tb_record_tab_hint :: proc(ui: ^gui.Ui, hint: ^_TB_Hover_Hint, n: u32, title: string, session_id: u32) {
+	if hint == nil || len(hint.text) > 0 do return
+	cut := len(title)
+	if cut > TB_TAB_HINT_TITLE_BYTES {
+		cut = TB_TAB_HINT_TITLE_BYTES
+		for cut > 0 && (title[cut] & 0xC0) == 0x80 do cut -= 1
+	}
+	ellipsis := "…" if cut < len(title) else ""
+	text := fmt.bprintf(hint.buf[:], "%s%s", title[:cut], ellipsis)
+	if session_id != 0 do text = fmt.bprintf(hint.buf[:], "%s%s · session %d", title[:cut], ellipsis, session_id)
+	_tb_record_hint(ui, hint, n, text)
+}
+
+@(private = "file")
+_tb_draw_hover_hint :: proc(ui: ^gui.Ui, hint: ^_TB_Hover_Hint, screen_w, opacity: f32) {
 	if ui == nil || len(hint.text) == 0 || hint.anchor.w <= 0 do return
 	p := term_palette()
-	hint_h :: f32(20)
-	hint_font :: f32(10)
-	hint_w := _tb_measure_w(ui, hint.text, hint_font) + 16
+	hint_h :: TOP_BAR_HINT_H
+	hint_font :: TOP_BAR_META_FONT
+	hint_w := _tb_measure_w(ui, hint.text, hint_font) + 20
 	x := clamp(hint.anchor.x + hint.anchor.w * 0.5 - hint_w * 0.5, f32(8), max(f32(8), screen_w - 8 - hint_w))
 	y := hint.anchor.y + hint.anchor.h + 6
 	gui.node_open(ui, "tb_hover_hint", {
@@ -566,6 +607,47 @@ _Group_Item_View :: struct {
 }
 
 @(private = "file")
+_tb_group_item_w :: proc(ui: ^gui.Ui, name: string) -> f32 {
+	return 2 * TB_GROUP_PAD_X + TB_GROUP_DOT + TB_GROUP_GAP + min(_tb_measure_w(ui, name, TB_GROUP_FONT), TB_GROUP_NAME_MAX)
+}
+
+// _tb_group_item_open opens one item of the Group Switcher with its color dot and name; the
+// active one's fill is an Active_Slide behind the items. The caller adds what follows the name
+// and closes the node.
+@(private = "file")
+_tb_group_item_open :: proc(ui: ^gui.Ui, key: u64, name: string, color: gui.Color, active: bool, opacity: f32) -> (node: u32, resp: gui.Response) {
+	p := term_palette()
+	node = gui.node_open(ui, "tb_grp_btn", {
+		height      = gui.px(TB_GROUP_BTN_H),
+		shrink      = 0,
+		padding     = {left = gui.px(TB_GROUP_PAD_X), right = gui.px(TB_GROUP_PAD_X)},
+		align_items = .Center,
+		column_gap  = gui.px(TB_GROUP_GAP),
+	}, {}, key = key)
+	resp = gui.response(ui, node)
+	hovered := .Hovered in resp
+	vis := gui.Visual {
+		radius  = TB_GROUP_BTN_H * 0.5,
+		cursor  = .Pointer,
+		flags   = {.Hit},
+		opacity = opacity,
+	}
+	if hovered do vis.bg = _tb_with_alpha(color, TB_GROUP_FILL_HOVER) if active else term_color(p.pill_hover)
+	gui.node_set_visual(ui, node, vis)
+	gui.node_open(ui, "tb_grp_dot", {width = gui.px(TB_GROUP_DOT), height = gui.px(TB_GROUP_DOT), shrink = 0}, {bg = color, radius = TB_GROUP_DOT * 0.5})
+	gui.node_close(ui)
+	trunc_buf: [128]u8
+	gui.node_open(ui, "tb_grp_lbl", {shrink = 0, max_width = gui.px(TB_GROUP_NAME_MAX)}, {
+		text_color  = term_color(p.text if (active || hovered) else p.text_muted),
+		font_size   = TB_GROUP_FONT,
+		font_weight = .Semi_Bold,
+		flags       = {.Clip},
+	}, _tb_truncate_text(ui, name, TB_GROUP_FONT, TB_GROUP_NAME_MAX, trunc_buf[:]))
+	gui.node_close(ui)
+	return
+}
+
+@(private = "file")
 _tb_build_group_pill :: proc(
 	ui: ^gui.Ui,
 	props: Gui_Pill_Props,
@@ -589,11 +671,11 @@ _tb_build_group_pill :: proc(
 	content_w: f32 = 0
 	show_general := len(tabs.groups) == 0 || ungrouped_count > 0
 	if show_general && n < len(entries) {
-		gw := 2 * TB_GROUP_PAD_X + _tb_measure_w(ui, "General", TB_GROUP_FONT)
+		gw := _tb_group_item_w(ui, TB_GENERAL_LABEL)
 		if active_group_id != 0 && ungrouped_count > 0 {
 			cnt_buf: [16]u8
 			cnt_str := strconv.write_int(cnt_buf[:], i64(ungrouped_count), 10)
-			gw += 4 + _tb_measure_w(ui, cnt_str, TB_GROUP_COUNT_FONT)
+			gw += TB_GROUP_GAP + _tb_measure_w(ui, cnt_str, TB_GROUP_COUNT_FONT)
 			st := _tb_group_urgent_status(tabs, mux, 0)
 			if st == .Failed || st == .Needs_You do gw += TB_GROUP_GAP + TB_GROUP_DOT
 		}
@@ -603,22 +685,14 @@ _tb_build_group_pill :: proc(
 		n += 1
 	}
 
-	badge_buf: [BADGE_NAME_BUF]u8
 	for &g, i in tabs.groups {
 		if n >= len(entries) do break
 		if n > 0 do content_w += 4
-		name := tabs_feat.group_name(&g)
-		w: f32
 		is_act := g.id == active_group_id
-		if is_act {
-			upper := _tb_upper(badge_buf[:], name)
-			bw := 2 * BADGE_PAD_X + min(_tb_measure_w(ui, upper, BADGE_FONT_SIZE), BADGE_NAME_MAX)
-			w = bw + 6
-		} else {
-			nw := min(_tb_measure_w(ui, name, TB_GROUP_FONT), BADGE_NAME_MAX)
+		w := _tb_group_item_w(ui, tabs_feat.group_name(&g))
+		if !is_act {
 			st := _tb_group_urgent_status(tabs, mux, g.id)
-			extra_dot := (TB_GROUP_GAP + TB_GROUP_DOT) if (st == .Failed || st == .Needs_You) else f32(0)
-			w = 2 * TB_GROUP_PAD_X + TB_GROUP_DOT + TB_GROUP_GAP + nw + extra_dot
+			if st == .Failed || st == .Needs_You do w += TB_GROUP_GAP + TB_GROUP_DOT
 		}
 		entries[n] = {group_idx = i, group_id = g.id, active = is_act, x = content_w, w = w}
 		if is_act do active_pos = n
@@ -764,6 +838,20 @@ _tb_build_group_pill :: proc(
 		}
 	}
 
+	if scroll != nil && active_pos >= 0 {
+		act := &entries[active_pos]
+		color := term_color(p.text_muted) if act.is_general else gui_pill_rgba_f32(tabs.groups[act.group_idx].color)
+		dragged := group_dragging && scroll.drag_active && scroll.drag_id == act.group_id
+		slide := &scroll.group_slide
+		active_slide_step(slide, ui, 0, act.group_id, act.x, act.w, color)
+		active_slide_node(slide, ui, pill_h, TB_GROUP_BTN_H, {
+			bg           = _tb_with_alpha(slide.color, TB_GROUP_FILL),
+			border_color = _tb_with_alpha(slide.color, TB_GROUP_RIM),
+			border_width = 1,
+			opacity      = content_op * (0.45 if dragged else 1),
+		})
+	}
+
 	for k in 0 ..< n {
 		ent := &entries[k]
 		if overflow && (ent.x < scroll_x - 2 || ent.x + ent.w > scroll_x + vp_w + 2) {
@@ -771,33 +859,7 @@ _tb_build_group_pill :: proc(
 		}
 		if ent.is_general {
 			is_act := ent.active
-			btn_n := gui.node_open(ui, "tb_grp_general", {
-				height      = gui.px(TB_GROUP_BTN_H),
-				shrink      = 0,
-				padding     = {left = gui.px(TB_GROUP_PAD_X), right = gui.px(TB_GROUP_PAD_X)},
-				align_items = .Center,
-				column_gap  = gui.px(4),
-			}, {}, key = 0x5442_4F54)
-			br := gui.response(ui, btn_n)
-			hov := .Hovered in br
-			gvis := gui.Visual {
-				bg      = term_color(p.surface_raised) if is_act else (term_color(p.pill_hover) if hov else 0),
-				radius  = TB_GROUP_BTN_H * 0.5,
-				cursor  = .Pointer,
-				flags   = {.Hit},
-				opacity = content_op,
-			}
-			if is_act {
-				gvis.top_highlight = term_color(p.top_highlight)
-				gvis.shadow = term_shadow(p.shadow_xs)
-			}
-			gui.node_set_visual(ui, btn_n, gvis)
-			gui.node_open(ui, "tb_gen_lbl", {shrink = 0}, {
-				text_color  = term_color(p.text if (is_act || hov) else p.text_muted),
-				font_size   = TB_GROUP_FONT,
-				font_weight = .Semi_Bold,
-			}, "General")
-			gui.node_close(ui)
+			btn_n, br := _tb_group_item_open(ui, 0x5442_4F54, TB_GENERAL_LABEL, term_color(p.text_muted), is_act, content_op)
 			if !is_act && ungrouped_count > 0 {
 				cnt_buf: [16]u8
 				cnt_str := strconv.write_int(cnt_buf[:], i64(ungrouped_count), 10)
@@ -815,7 +877,7 @@ _tb_build_group_pill :: proc(
 				}
 			}
 			gui.node_close(ui)
-			if hov do _tb_record_hint(ui, hint, btn_n, "General group (ungrouped tabs)")
+			if .Hovered in br do _tb_record_hint(ui, hint, btn_n, "General group (ungrouped tabs)")
 			if .Clicked in br {
 				if is_act do res.active_group_clicked = true
 				else do res.select_ungrouped = true
@@ -828,94 +890,27 @@ _tb_build_group_pill :: proc(
 		gcol := gui_pill_rgba_f32(g.color)
 		is_dragged := group_dragging && scroll.drag_active && scroll.drag_id == g.id
 		grp_op := content_op * (0.45 if is_dragged else 1.0)
-		if ent.active {
-			upper := _tb_upper(badge_buf[:], name)
-			trunc_buf: [128]u8
-			upper_disp := _tb_truncate_text(ui, upper, BADGE_FONT_SIZE, BADGE_NAME_MAX, trunc_buf[:])
-			btn_n := gui.node_open(ui, "tb_grp_act", {
-				height      = gui.px(TB_GROUP_BTN_H),
-				shrink      = 0,
-				padding     = {left = gui.px(2), right = gui.px(4)},
-				align_items = .Center,
-			}, {cursor = .Pointer, flags = {.Hit}, opacity = grp_op}, key = u64(g.id))
-			br := gui.response(ui, btn_n)
-			bvis := gui.Visual {
-				bg     = _tb_tint_white(gcol, 0.18) if .Hovered in br else gcol,
-				radius = BADGE_RADIUS,
-				shadow = term_shadow(p.badge_hover_halo) if .Hovered in br else {},
-				flags  = {.Clip},
-			}
-			gui.node_open(ui, "tb_grp_badge", {
-				height      = gui.px(BADGE_H),
-				max_width   = gui.px(BADGE_NAME_MAX + 2 * BADGE_PAD_X),
-				padding     = {left = gui.px(BADGE_PAD_X), right = gui.px(BADGE_PAD_X)},
-				align_items = .Center,
-			}, bvis)
-			gui.node_open(ui, "tb_grp_btxt", {shrink = 0}, {
-				text_color  = term_color(p.text_on_accent),
-				font_size   = BADGE_FONT_SIZE,
-				font_weight = .Bold,
-			}, upper_disp)
+		_, br := _tb_group_item_open(ui, u64(g.id), name, gcol, ent.active, grp_op)
+		st := Overview_Status.None if ent.active else _tb_group_urgent_status(tabs, mux, g.id)
+		if st == .Failed || st == .Needs_You {
+			scol := term_color(p.danger if st == .Failed else p.warning)
+			gui.node_open(ui, "tb_grp_sdot", {width = gui.px(TB_GROUP_DOT), height = gui.px(TB_GROUP_DOT), shrink = 0}, {bg = scol, radius = TB_GROUP_DOT * 0.5})
 			gui.node_close(ui)
-			gui.node_close(ui)
-			gui.node_close(ui)
-			if scroll != nil && .Pressed in br && gui.mouse_pressed(ui) && len(tabs.groups) > 1 {
-				scroll.drag_kind = .Group
-				scroll.drag_id = g.id
-				scroll.drag_press_x = pointer_pos.x
-				scroll.drag_active = false
-			}
-			if .Clicked in br && !is_dragged do res.active_group_clicked = true
-			if .Right_Clicked in br {
-				res.group_menu_id = g.id
-				res.group_menu_pos = pointer_pos
-			}
-		} else {
-			st := _tb_group_urgent_status(tabs, mux, g.id)
-			trunc_buf: [128]u8
-			name_disp := _tb_truncate_text(ui, name, TB_GROUP_FONT, BADGE_NAME_MAX, trunc_buf[:])
-			btn_n := gui.node_open(ui, "tb_grp_btn", {
-				height      = gui.px(TB_GROUP_BTN_H),
-				shrink      = 0,
-				padding     = {left = gui.px(TB_GROUP_PAD_X), right = gui.px(TB_GROUP_PAD_X)},
-				align_items = .Center,
-				column_gap  = gui.px(TB_GROUP_GAP),
-			}, {}, key = u64(g.id))
-			br := gui.response(ui, btn_n)
-			hov := .Hovered in br
-			gui.node_set_visual(ui, btn_n, {
-				bg      = term_color(p.pill_hover) if hov else 0,
-				radius  = TB_GROUP_BTN_H * 0.5,
-				cursor  = .Pointer,
-				flags   = {.Hit},
-				opacity = grp_op,
-			})
-			gui.node_open(ui, "tb_grp_dot", {width = gui.px(TB_GROUP_DOT), height = gui.px(TB_GROUP_DOT), shrink = 0}, {bg = gcol, radius = TB_GROUP_DOT * 0.5})
-			gui.node_close(ui)
-			gui.node_open(ui, "tb_grp_lbl", {shrink = 0, max_width = gui.px(BADGE_NAME_MAX)}, {
-				text_color  = term_color(p.text if hov else p.text_muted),
-				font_size   = TB_GROUP_FONT,
-				font_weight = .Semi_Bold,
-				flags       = {.Clip},
-			}, name_disp)
-			gui.node_close(ui)
-			if st == .Failed || st == .Needs_You {
-				scol := term_color(p.danger if st == .Failed else p.warning)
-				gui.node_open(ui, "tb_grp_sdot", {width = gui.px(TB_GROUP_DOT), height = gui.px(TB_GROUP_DOT), shrink = 0}, {bg = scol, radius = TB_GROUP_DOT * 0.5})
-				gui.node_close(ui)
-			}
-			gui.node_close(ui)
-			if scroll != nil && .Pressed in br && gui.mouse_pressed(ui) && len(tabs.groups) > 1 {
-				scroll.drag_kind = .Group
-				scroll.drag_id = g.id
-				scroll.drag_press_x = pointer_pos.x
-				scroll.drag_active = false
-			}
-			if .Clicked in br && !is_dragged do res.select_group_id = g.id
-			if .Right_Clicked in br {
-				res.group_menu_id = g.id
-				res.group_menu_pos = pointer_pos
-			}
+		}
+		gui.node_close(ui)
+		if scroll != nil && .Pressed in br && gui.mouse_pressed(ui) && len(tabs.groups) > 1 {
+			scroll.drag_kind = .Group
+			scroll.drag_id = g.id
+			scroll.drag_press_x = pointer_pos.x
+			scroll.drag_active = false
+		}
+		if .Clicked in br && !is_dragged {
+			if ent.active do res.active_group_clicked = true
+			else do res.select_group_id = g.id
+		}
+		if .Right_Clicked in br {
+			res.group_menu_id = g.id
+			res.group_menu_pos = pointer_pos
 		}
 	}
 	if group_dragging && scroll.drag_active {
@@ -968,10 +963,62 @@ _tb_build_group_pill :: proc(
 	return rect
 }
 
+// _tb_tab_letter is the avatar letter of a program without an icon, "" for a shell or nothing.
+@(private = "file")
+_tb_tab_letter :: proc(sess: ^sess_feat.Terminal_Session, buf: ^[utf8.UTF_MAX]u8) -> string {
+	if sess == nil do return ""
+	if app := extension.program_status_app(&sess.program_status); app != "" do return avatar_letter(buf, app)
+	proc_buf: [128]u8
+	name := hl.clean_process_name(hl.session_foreground_process(sess, proc_buf[:]))
+	if name == hl.LOGIN_PROCESS || hl.is_shell_process(name) do return ""
+	return avatar_letter(buf, name)
+}
+
+// _tb_draw_tab_icon draws what runs in sess: its program icon, the program's letter without
+// one, or the prompt icon for a shell.
+@(private = "file")
+_tb_draw_tab_icon :: proc(ui: ^gui.Ui, icons: ^Program_Icon_Store, sess: ^sess_feat.Terminal_Session, active: bool) {
+	style := gui.Style {
+		width       = gui.px(TB_TAB_ICON),
+		height      = gui.px(TB_TAB_ICON),
+		shrink      = 0,
+		justify     = .Center,
+		align_items = .Center,
+	}
+	letter_buf: [utf8.UTF_MAX]u8
+	letter := ""
+	ref := program_icon_ref(icons, sess)
+	if ref.key == 0 {
+		letter = _tb_tab_letter(sess, &letter_buf)
+		if letter == "" do ref = program_icon_builtin_ref(icons, .Shell)
+	}
+	if ref.key != 0 {
+		gui.node_open(ui, "tb_tab_ic", style, {image = ref, radius = gui_widgets.icon_radius(TB_TAB_ICON)})
+		gui.node_close(ui)
+		return
+	}
+	p := term_palette()
+	if letter != "" {
+		bg := term_color(p.popup_avatars[int(letter[0]) % len(p.popup_avatars)])
+		gui.node_open(ui, "tb_tab_av", style, {bg = bg, radius = TB_TAB_ICON_RADIUS})
+		gui.node_open(ui, "tb_tab_lt", {shrink = 0}, {text_color = term_color(p.text_on_accent), font_size = TB_TAB_ICON_FONT, font_weight = .Bold}, letter)
+		gui.node_close(ui)
+		gui.node_close(ui)
+		return
+	}
+	// A shell while pictures cannot be drawn.
+	fg := term_color(p.text if active else p.text_muted)
+	gui.node_open(ui, "tb_tab_sh", style, {border_color = fg, border_width = 1.2, radius = TB_TAB_ICON_RADIUS})
+	gui.node_open(ui, "tb_tab_sh_t", {shrink = 0}, {text_color = fg, font_size = TB_TAB_ICON_FONT, font_weight = .Bold}, ">")
+	gui.node_close(ui)
+	gui.node_close(ui)
+}
+
 @(private = "file")
 _Tab_Item_View :: struct {
 	tab_idx:     int,
 	tab_id:      u32,
+	session:     ^sess_feat.Terminal_Session, // in the tab's active pane; nil without one
 	title:       string,
 	active:      bool,
 	status:      Overview_Status,
@@ -979,6 +1026,16 @@ _Tab_Item_View :: struct {
 	has_pct:     bool,
 	natural_w:   f32,
 	x, w:        f32,
+}
+
+// _tb_tab_status is the status a tab shows in the strip. What waits for the person shows on tabs
+// out of sight only, as the active tab is on screen; the spinner (.Running) shows on any tab
+// whose program is at work.
+@(private = "file")
+_tb_tab_status :: proc(facts: Tab_Facts, active: bool) -> Overview_Status {
+	st := overview_tab_status(facts)
+	if !active && st >= .Unread do return st
+	return .Running if facts.working else .None
 }
 
 @(private = "file")
@@ -1007,15 +1064,69 @@ _tb_rect_contains :: #force_inline proc "contextless" (r: gui.Layout_Rect, p: [2
 	return p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h
 }
 
+// _Tab_Items are the tabs of the active group, measured but not yet placed.
+@(private = "file")
+_Tab_Items :: struct {
+	views:      [TOP_BAR_MAX_VISIBLE_TABS]_Tab_Item_View,
+	count:      int,
+	active_pos: int, // -1 without the active tab
+	natural_w:  f32, // of all tabs side by side, with the gaps
+}
+
+// The strip without its tabs: padding and the pinned "+".
+@(private = "file")
+TB_STRIP_CHROME_W :: 2 * TB_STRIP_PAD + TB_NEW_TAB_SIZE + 2
+
+@(private = "file")
+_tb_collect_tabs :: proc(
+	ui: ^gui.Ui,
+	tabs: ^tabs_feat.Tabs_Manager,
+	mux: ^mux_feat.Multiplexer,
+	clients: ^client_feat.Client_Set,
+	active_group_id: u32,
+	list: ^_Tab_Items,
+) {
+	list.count, list.active_pos, list.natural_w = 0, -1, 0
+	for &tab, i in tabs.entries {
+		if tab.group_id != active_group_id do continue
+		if list.count >= len(list.views) do break
+		facts := app_tab_facts(&tab, mux)
+		is_act := i == tabs.active_idx
+		st := _tb_tab_status(facts, is_act)
+		title := tab_peer_display_title(tabs, mux, clients, i)
+		if len(title) == 0 do title = "Shell"
+		has_pct := st == .Running && facts.progress.state == .Normal
+		title_w := _tb_measure_w(ui, title, TB_TAB_FONT)
+		st_w := _tb_tab_status_width(ui, st, has_pct, facts.progress.value)
+		close_room := (TB_TAB_CLOSE_SIZE + TB_TAB_GAP) if len(tabs.entries) > 1 else f32(0)
+		nat_w := clamp(2 * TB_TAB_PAD_X + TB_TAB_ICON + TB_TAB_GAP + title_w + st_w + close_room, TB_TAB_MIN_W, TB_TAB_MAX_W)
+		list.views[list.count] = {
+			tab_idx   = i,
+			tab_id    = tab.id,
+			session   = tab_session(mux, &tab),
+			title     = title,
+			active    = is_act,
+			status    = st,
+			progress  = facts.progress.value,
+			has_pct   = has_pct,
+			natural_w = nat_w,
+		}
+		if is_act do list.active_pos = list.count
+		if list.count > 0 do list.natural_w += 2
+		list.natural_w += nat_w
+		list.count += 1
+	}
+}
+
 @(private = "file")
 _tb_build_tab_strip :: proc(
 	ui: ^gui.Ui,
 	props: Gui_Pill_Props,
 	tabs: ^tabs_feat.Tabs_Manager,
-	mux: ^mux_feat.Multiplexer,
+	list: ^_Tab_Items,
 	clients: ^client_feat.Client_Set,
+	icons: ^Program_Icon_Store,
 	scroll: ^Top_Bar_Scroll_State,
-	active_group_id: u32,
 	strip_x, pill_y, pill_h, budget_w: f32,
 	pointer_pos: [2]f32,
 	overview_shown: bool,
@@ -1024,54 +1135,20 @@ _tb_build_tab_strip :: proc(
 ) -> gui.Layout_Rect {
 	p := term_palette()
 	content_op := UNFOCUSED_OPACITY if props.dimmed else f32(1)
+	items := list.views[:list.count]
+	n := list.count
+	active_pos := list.active_pos
+	active_tab_id := items[active_pos].tab_id if active_pos >= 0 else u32(0)
 
-	items: [TOP_BAR_MAX_VISIBLE_TABS]_Tab_Item_View
-	n := 0
-	active_pos := -1
-	active_tab_id: u32 = 0
-	for &tab, i in tabs.entries {
-		if tab.group_id != active_group_id do continue
-		if n >= len(items) do break
-		facts := app_tab_facts(&tab, mux)
-		st := overview_tab_status(facts)
-		is_act := i == tabs.active_idx
-		if is_act do st = .None // active tab's own panes already show status/progress directly
-		title := tab_peer_display_title(tabs, mux, clients, i)
-		if len(title) == 0 do title = "Shell"
-		has_pct := !is_act && facts.progress.state == .Normal
-		title_w := _tb_measure_w(ui, title, TB_TAB_FONT)
-		st_w := _tb_tab_status_width(ui, st, has_pct, facts.progress.value)
-		close_room := (TB_TAB_CLOSE_SIZE + TB_TAB_GAP) if len(tabs.entries) > 1 else f32(0)
-		nat_w := clamp(2 * TB_TAB_PAD_X + title_w + st_w + close_room, TB_TAB_MIN_W, TB_TAB_MAX_W)
-		items[n] = {
-			tab_idx   = i,
-			tab_id    = tab.id,
-			title     = title,
-			active    = is_act,
-			status    = st,
-			progress  = facts.progress.value,
-			has_pct   = has_pct,
-			natural_w = nat_w,
-		}
-		if is_act {
-			active_pos = n
-			active_tab_id = tab.id
-		}
-		n += 1
-	}
-
-	pinned_add_w := TB_NEW_TAB_SIZE + 2
-	chrome_base := 2 * TB_STRIP_PAD + pinned_add_w
+	chrome_base := TB_STRIP_CHROME_W
 	avail_no_badge := max(TB_TAB_MIN_W, budget_w - chrome_base)
 
-	sum_nat: f32
-	for k in 0 ..< n do sum_nat += items[k].natural_w
 	gaps_w := f32(max(0, n - 1)) * 2
 	shrink_total := f32(n) * TB_TAB_SHRINK_MIN + gaps_w
 
 	overflow := false
 	per_tab_cap := TB_TAB_MAX_W
-	if sum_nat + gaps_w <= avail_no_badge {
+	if list.natural_w <= avail_no_badge {
 		// All tabs fit at natural width.
 	} else if shrink_total <= avail_no_badge && n > 0 {
 		// Fit cleanly by trimming long titles slightly before switching to horizontal scroll.
@@ -1091,7 +1168,7 @@ _tb_build_tab_strip :: proc(
 	}
 
 	badge_reserve := (_tb_overflow_badge_w(ui, n) + 8) if overflow else f32(0)
-	vp_w := content_w if !overflow else max(TB_TAB_MIN_W, budget_w - chrome_base - badge_reserve)
+	vp_w := content_w if !overflow else max(f32(48), budget_w - chrome_base - badge_reserve)
 	strip_w := min(budget_w, chrome_base + content_w) if !overflow else budget_w
 	max_scroll := max(f32(0), content_w - vp_w)
 
@@ -1208,6 +1285,21 @@ _tb_build_tab_strip :: proc(
 		}
 	}
 
+	if scroll != nil && active_pos >= 0 {
+		act := &items[active_pos]
+		dragged := tab_dragging && scroll.drag_active && scroll.drag_id == act.tab_id
+		slide := &scroll.tab_slide
+		active_slide_step(slide, ui, tabs.entries[act.tab_idx].group_id, act.tab_id, act.x, act.w, term_color(p.surface_raised))
+		active_slide_node(slide, ui, pill_h, TB_TAB_H, {
+			bg            = slide.color,
+			top_highlight = term_color(p.top_highlight),
+			border_color  = term_color(p.border_strong),
+			border_width  = 1,
+			shadow        = term_shadow(p.shadow_xs),
+			opacity       = content_op * (0.45 if dragged else 1),
+		})
+	}
+
 	for k in 0 ..< n {
 		it := &items[k]
 		clipped := overflow && (it.x < scroll_x - 2 || it.x + it.w > scroll_x + vp_w + 2)
@@ -1252,27 +1344,31 @@ _tb_build_tab_strip :: proc(
 			flags   = {.Hit, .Clip},
 			opacity = content_op * (0.45 if is_dragged else 1.0),
 		}
-		if it.active {
-			tvis.bg = term_color(p.surface_raised)
-			tvis.top_highlight = term_color(p.top_highlight)
-			tvis.border_color = term_color(p.border_strong)
-			tvis.border_width = 1
-			tvis.shadow = term_shadow(p.shadow_xs)
-		} else if hovered {
-			tvis.bg = term_color(p.pill_hover)
-		}
+		if hovered && !it.active do tvis.bg = term_color(p.pill_hover)
 		gui.node_set_visual(ui, tab_n, tvis)
 
 		show_close := hovered && len(tabs.entries) > 1 && !tab_dragging
-		show_status := !show_close || tab_w >= 110
+		show_status := !show_close || tab_w >= TB_TAB_STATUS_AND_CLOSE_W
 		st_w := _tb_tab_status_width(ui, it.status, it.has_pct, it.progress) if show_status else f32(0)
 		close_w := (TB_TAB_CLOSE_SIZE + TB_TAB_GAP) if show_close else f32(0)
 		// Reserve exact space for the inline hover × button and status indicator so × never overlaps the title.
-		title_max_w := max(f32(18), tab_w - 2 * TB_TAB_PAD_X - close_w - st_w)
+		title_max_w := max(f32(18), tab_w - 2 * TB_TAB_PAD_X - TB_TAB_ICON - TB_TAB_GAP - close_w - st_w)
 		title_trunc_buf: [128]u8
 		title_disp := _tb_truncate_text(ui, it.title, TB_TAB_FONT, title_max_w, title_trunc_buf[:])
 		title_fg := term_color(p.text if (it.active || hovered) else p.text_muted)
-		gui.node_open(ui, "tb_tab_title", {grow = 1, shrink = 1, min_width = gui.px(0)}, {
+		_tb_draw_tab_icon(ui, icons, it.session, it.active || hovered)
+		if hovered && !tab_dragging do _tb_record_tab_hint(ui, hint, tab_n, it.title, session_ref_of(clients, it.session).id)
+		// The status follows the title; the room left over stays between them and the ×, so a
+		// status never looks like the next tab's.
+		gui.node_open(ui, "tb_tab_body", {
+			grow        = 1,
+			shrink      = 1,
+			min_width   = gui.px(0),
+			direction   = .Row,
+			align_items = .Center,
+			column_gap  = gui.px(TB_TAB_GAP),
+		}, {})
+		gui.node_open(ui, "tb_tab_title", {shrink = 1, min_width = gui.px(0)}, {
 			text_color  = title_fg,
 			font_size   = TB_TAB_FONT,
 			font_weight = .Semi_Bold if it.active else .Medium,
@@ -1296,12 +1392,7 @@ _tb_build_tab_strip :: proc(
 				gui.node_open(ui, "tb_st_d", {width = gui.px(TB_GROUP_DOT), height = gui.px(TB_GROUP_DOT), shrink = 0}, {bg = term_color(p.accent), radius = TB_GROUP_DOT * 0.5})
 				gui.node_close(ui)
 			case .Running:
-				gui.node_open(ui, "tb_st_r", {width = gui.px(TB_RING_SIZE), height = gui.px(TB_RING_SIZE), shrink = 0}, {
-					border_color = term_color(p.accent),
-					border_width = TB_RING_W,
-					radius       = TB_RING_SIZE * 0.5,
-				})
-				gui.node_close(ui)
+				gui_widgets.spinner(ui, TB_RING_SIZE, TB_RING_W, term_color(p.accent))
 				if it.has_pct {
 					pbuf: [8]u8
 					ps := fmt.bprintf(pbuf[:], "%d%%", it.progress)
@@ -1310,6 +1401,8 @@ _tb_build_tab_strip :: proc(
 				}
 			}
 		}
+
+		gui.node_close(ui) // tb_tab_body
 
 		close_clicked := false
 		if show_close {
@@ -1416,6 +1509,7 @@ top_bar_build_navigation :: proc(
 	tabs: ^tabs_feat.Tabs_Manager,
 	mux: ^mux_feat.Multiplexer,
 	clients: ^client_feat.Client_Set,
+	icons: ^Program_Icon_Store,
 	reg: ^sess_feat.Session_Registry,
 	scroll: ^Top_Bar_Scroll_State,
 	max_left_right_x: f32,
@@ -1439,19 +1533,24 @@ top_bar_build_navigation :: proc(
 	ungrouped_count := 0
 	for &t in tabs.entries do if t.group_id == 0 do ungrouped_count += 1
 
-	// Pill 1: ALWAYS Group Switcher (fused with macOS traffic lights).
-	group_max_w := max(f32(170), (max_left_right_x - margin) * 0.42)
+	// Pill 1: ALWAYS Group Switcher (fused with macOS traffic lights). It has its share of the
+	// width, and beyond it what the tabs leave free, up to TB_GROUP_PILL_MAX of the window.
+	tab_items: _Tab_Items = ---
+	_tb_collect_tabs(ui, tabs, mux, clients, active.group_id, &tab_items)
+	left_w := max_left_right_x - margin
+	tabs_leave := left_w - TOP_BAR_GAP - TB_STRIP_CHROME_W - tab_items.natural_w
+	group_max_w := max(f32(170), left_w * TB_GROUP_PILL_SHARE, min(tabs_leave, props.screen_w * TB_GROUP_PILL_MAX))
 	grp_rect := _tb_build_group_pill(ui, props, tabs, mux, scroll, active.group_id, ungrouped_count, margin, pill_y, pill_h, group_max_w, pointer_pos, res, &hint)
 	res.left_pill_rect = grp_rect
 
 	// Pill 2: ALWAYS Active-Group Tab Strip (8px right of Pill 1).
 	strip_x := grp_rect.x + grp_rect.w + TOP_BAR_GAP
 	strip_budget := max(TB_TAB_MIN_W + 44, max_left_right_x - strip_x)
-	strip_rect := _tb_build_tab_strip(ui, props, tabs, mux, clients, scroll, active.group_id, strip_x, pill_y, pill_h, strip_budget, pointer_pos, overview_shown, res, &hint)
+	strip_rect := _tb_build_tab_strip(ui, props, tabs, &tab_items, clients, icons, scroll, strip_x, pill_y, pill_h, strip_budget, pointer_pos, overview_shown, res, &hint)
 	res.tab_strip_rect = strip_rect
 	res.left_end_x = strip_rect.x + strip_rect.w
 
-	_tb_draw_hover_hint(ui, hint, props.screen_w, global_opacity)
+	_tb_draw_hover_hint(ui, &hint, props.screen_w, global_opacity)
 }
 
 // top_bar_popover_build draws the active floating popover (Popup Picker or Background Sessions)
@@ -1596,7 +1695,7 @@ _tb_build_popups_popover :: proc(
 			flags  = {.Hit},
 		})
 		if chip.icon.key != 0 {
-			gui.node_open(ui, "tb_pp_ic", {width = gui.px(20), height = gui.px(20), shrink = 0}, {image = chip.icon, radius = 10})
+			gui.node_open(ui, "tb_pp_ic", {width = gui.px(20), height = gui.px(20), shrink = 0}, {image = chip.icon, radius = gui_widgets.icon_radius(20)})
 			gui.node_close(ui)
 		} else {
 			gui.node_open(ui, "tb_pp_av", {width = gui.px(20), height = gui.px(20), shrink = 0, justify = .Center, align_items = .Center}, {bg = chip.avatar_color, radius = 10})
@@ -1617,8 +1716,7 @@ _tb_build_popups_popover :: proc(
 			gui.node_open(ui, "tb_pp_st", {shrink = 0}, {text_color = chip.status_color, font_size = 10, font_weight = .Semi_Bold}, chip.status)
 			gui.node_close(ui)
 		} else if chip.running {
-			gui.node_open(ui, "tb_pp_rn", {width = gui.px(TB_RING_SIZE), height = gui.px(TB_RING_SIZE), shrink = 0}, {border_color = term_color(p.accent), border_width = TB_RING_W, radius = TB_RING_SIZE * 0.5})
-			gui.node_close(ui)
+			gui_widgets.spinner(ui, TB_RING_SIZE, TB_RING_W, term_color(p.accent))
 		}
 		if chip.open {
 			gui.node_open(ui, "tb_pp_op", {shrink = 0}, {text_color = term_color(p.accent), font_size = 10, font_weight = .Semi_Bold}, "open")
@@ -1940,8 +2038,7 @@ _tb_build_bg_popover :: proc(
 		gui.node_close(ui)
 
 		if st == .Running {
-			gui.node_open(ui, "tb_bg_rn", {width = gui.px(TB_RING_SIZE), height = gui.px(TB_RING_SIZE), shrink = 0}, {border_color = term_color(p.accent), border_width = TB_RING_W, radius = TB_RING_SIZE * 0.5})
-			gui.node_close(ui)
+			gui_widgets.spinner(ui, TB_RING_SIZE, TB_RING_W, term_color(p.accent))
 		} else if st != .None {
 			scol := overview_status_color(st)
 			gui.node_open(ui, "tb_bg_sd", {width = gui.px(TB_GROUP_DOT), height = gui.px(TB_GROUP_DOT), shrink = 0}, {bg = scol, radius = TB_GROUP_DOT * 0.5})
@@ -2101,6 +2198,7 @@ top_bar_sync_sig :: proc(
 	tabs: ^tabs_feat.Tabs_Manager,
 	mux: ^mux_feat.Multiplexer,
 	clients: ^client_feat.Client_Set,
+	icons: ^Program_Icon_Store,
 	reg: ^sess_feat.Session_Registry,
 	popover: Top_Bar_Popover_Kind,
 	bg_sel: ^Top_Bar_Bg_Select_State = nil,
@@ -2128,10 +2226,17 @@ top_bar_sync_sig :: proc(
 			h = mix(h, u64(tab.group_id))
 			if tab.group_id == active_gid {
 				facts := app_tab_facts(&tab, mux)
-				h = mix(h, u64(overview_tab_status(facts)) | (u64(facts.progress.state) << 8) | (u64(facts.progress.value) << 16))
+				h = mix(h, u64(_tb_tab_status(facts, i == tabs.active_idx)) | (u64(facts.progress.state) << 8) | (u64(facts.progress.value) << 16))
 				title := tab_peer_display_title(tabs, mux, clients, i)
 				h = mix(h, u64(len(title)))
 				for b in transmute([]u8)title do h = mix(h, u64(b))
+				sess := tab_session(mux, &tab)
+				icon := program_icon_ref(icons, sess)
+				h = mix(h, icon.key)
+				h = mix(h, u64(icon.version))
+				letter_buf: [utf8.UTF_MAX]u8
+				for b in transmute([]u8)_tb_tab_letter(sess, &letter_buf) do h = mix(h, u64(b))
+				h = mix(h, u64(session_ref_of(clients, sess).id))
 			}
 		}
 	}

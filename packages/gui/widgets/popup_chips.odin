@@ -24,14 +24,14 @@ import gui ".."
 
 Popup_Chip :: struct {
 	id:           u64,
-	icon:         gui.Image_Ref, // key != 0 draws a round icon instead of the letter avatar
+	icon:         gui.Image_Ref, // key != 0 draws an icon instead of the letter avatar
 	letter:       string, // in the avatar; may be empty
 	label:        string, // may be empty
 	avatar_color: gui.Color,
 	open:         bool, // draws the theme's open_border around the chip
-	running:      bool, // draws a small ring after the label
+	running:      bool, // draws a small spinner after the label
 	status:       string, // after the label; may be empty
-	status_color: gui.Color, // status and running ring; 0 = theme.label_text and theme.running
+	status_color: gui.Color, // status and running spinner; 0 = theme.label_text and theme.running
 }
 
 Popup_Chips_Theme :: struct {
@@ -272,7 +272,8 @@ avatar :: proc(ui: ^gui.Ui, c: ^Popup_Chip, size: f32, margin_left: f32, ring: g
 	}
 	if !interactive {
 		if c.icon.key != 0 {
-			_ = box(ui, style, {image = c.icon, radius = size / 2, shadow = ring}, key = c.id)
+			// The ring is filled, so a transparent icon needs something between the two.
+			_ = box(ui, style, {bg = theme.avatar_ring if ring.color != 0 else 0, image = c.icon, radius = icon_radius(size), shadow = ring}, key = c.id)
 			return false, false, gui.NONE
 		}
 		if box(ui, style, {bg = c.avatar_color, radius = size / 2, shadow = ring}, key = c.id) {
@@ -297,6 +298,8 @@ avatar :: proc(ui: ^gui.Ui, c: ^Popup_Chip, size: f32, margin_left: f32, ring: g
 		vis.offset = {0, -1.5}
 	}
 	if c.icon.key != 0 {
+		vis.bg = theme.avatar_ring // as above
+		vis.radius = icon_radius(size)
 		vis.image = c.icon
 		gui.node_set_visual(ui, n, vis)
 	} else {
@@ -333,14 +336,7 @@ chip :: proc(ui: ^gui.Ui, c: ^Popup_Chip, theme: ^Popup_Chips_Theme, margin_left
 
 	avatar(ui, c, CHIP_AVATAR, 0, {}, theme)
 	if len(c.label) > 0 do label(ui, c.label, theme.label_text, theme.font_size)
-	if c.running {
-		ring := gui.Visual {
-			border_color = c.status_color if c.status_color != 0 else theme.running,
-			border_width = CHIP_RUNNING_W,
-			radius       = CHIP_RUNNING / 2,
-		}
-		if box(ui, {width = gui.px(CHIP_RUNNING), height = gui.px(CHIP_RUNNING), shrink = 0}, ring) {}
-	}
+	if c.running do spinner(ui, CHIP_RUNNING, CHIP_RUNNING_W, c.status_color if c.status_color != 0 else theme.running)
 	if len(c.status) > 0 {
 		label(ui, c.status, c.status_color if c.status_color != 0 else theme.label_text, theme.font_size, .Semi_Bold)
 	}

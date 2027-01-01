@@ -612,6 +612,14 @@ app_show_pane_context_menu :: proc(app: ^Term_App, mx, my: f32) {
 
 	has_selection := app.mouse.selection.active
 	in_tab := !app.peek.active
+	ref: Session_Ref
+	if app.peek.active {
+		ref = peek_session_ref(&app.peek)
+	} else if p := mux_feat.multiplexer_get_focused_pane(&app.mux); p != nil {
+		ref = session_ref_of(&app.clients, p.session)
+	}
+	ref = session_ref_menu_ref(ref)
+	copy_items := session_ref_menu_items(ref)
 	items := []plat_win.Platform_Menu_Item{
 		{title = "Open in Finder",   is_separator = false, enabled = true,          action_tag = 1},
 		{title = "New Tab",          binding = bind(app, path, .Tab_New),          is_separator = false, enabled = in_tab,        action_tag = 2},
@@ -621,6 +629,9 @@ app_show_pane_context_menu :: proc(app: ^Term_App, mx, my: f32) {
 		{title = "Copy",             binding = bind(app, path, .Clipboard_Copy),   is_separator = false, enabled = has_selection, action_tag = 5},
 		{title = "Paste",            binding = bind(app, path, .Clipboard_Paste),  is_separator = false, enabled = true,          action_tag = 6},
 		{title = "",                 is_separator = true,  enabled = false,         action_tag = 0},
+		copy_items[0],
+		copy_items[1],
+		{title = "",                 is_separator = true,  enabled = false,         action_tag = 0},
 		{title = "Close Pane",       binding = bind(app, path, .Pane_Close),       is_separator = false, enabled = in_tab,        action_tag = 7},
 	}
 
@@ -628,6 +639,7 @@ app_show_pane_context_menu :: proc(app: ^Term_App, mx, my: f32) {
 	logical_y := my / app.window.pixel_ratio
 	tag := plat_win.platform_show_context_menu(app.window.handle, logical_x, logical_y, items)
 
+	if app_session_ref_menu_dispatch(app, ref, tag) do return
 	switch tag {
 	case 1: app_open_in_finder(app)
 	case 2: app_execute_action(app, .Tab_New)

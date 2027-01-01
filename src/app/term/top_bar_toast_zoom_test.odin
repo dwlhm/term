@@ -134,8 +134,7 @@ _run :: proc(t: ^testing.T, f: ^Fixture, loc := #caller_location) {
 		app_gui_frame(f.app)
 		acted := app_run_gui_actions(f.app)
 		wait := app_gui_wait_ms(f.app)
-		// Caret blink wakes every 600ms; only step through fast animation wakes (< 100ms).
-		if !acted && (wait < 0 || wait >= 100) do return
+		if !acted && gui_rests(f.app, wait) do return
 		if !acted && wait > 0 {
 			f.app.start_time = time.time_add(f.app.start_time, -time.Duration(wait) * time.Millisecond)
 		}
@@ -470,7 +469,7 @@ test_unfocused_window_dims_all_but_the_toast :: proc(t: ^testing.T) {
 
 	check :: proc(t: ^testing.T, f: ^Fixture, want: f32, loc := #caller_location) {
 		_run(t, f, loc)
-		for text in ([?]string{"API", "here", "H"}) {
+		for text in ([?]string{"api", "here", "H"}) {
 			c, ok := _text_on_screen(f, text)
 			testing.expectf(t, ok && c.opacity == want, "%q has opacity %v, want %v", text, c.opacity, want, loc = loc)
 		}

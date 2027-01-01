@@ -49,6 +49,7 @@ Terminal_Session :: struct {
 Session_Core_View :: struct {
 	has:             bool,
 	state:           proto.Session_State,
+	source:          proto.State_Source, // what told the core the state
 	finish_seq:      u32,
 	finish_status:   proto.Finish_Status,
 	has_finish_code: bool,
@@ -60,6 +61,7 @@ session_set_core_view :: proc(sess: ^Terminal_Session, row: proto.Session_Row) -
 	next := Session_Core_View{
 		has             = true,
 		state           = row.state,
+		source          = row.source,
 		finish_seq      = row.finish_seq,
 		finish_status   = row.finish_status,
 		has_finish_code = row.has_finish_code,

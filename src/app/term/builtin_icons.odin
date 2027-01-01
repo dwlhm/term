@@ -1,8 +1,9 @@
 package term
 
 // Built-in program icons (chrome-on-demand 9r, tier 3).
-// Each icon is an embedded 64x64 PNG rasterized from official open-source
-// brand vectors (see assets/icons/LICENSE.txt). Decoded once on first use via
+// Each icon is an embedded 64x64 PNG with a transparent background, rendered by
+// scripts/render_program_icons.swift from open-source brand outlines (see
+// assets/icons/LICENSE.txt). Decoded once on first use via
 // stb_image and cached in Program_Icon_Store as a premultiplied RGBA8 texture.
 // Zero external runtime file dependencies; zero steady-state heap allocations.
 
@@ -26,6 +27,7 @@ Builtin_Icon_Kind :: enum u8 {
 	SSH,
 	Tmux,
 	Claude,
+	Shell, // matched by no name: only a tab without another program shows it
 }
 
 BUILTIN_ICON_COUNT :: len(Builtin_Icon_Kind)
@@ -45,6 +47,7 @@ BUILTIN_ICON_PNGS := [Builtin_Icon_Kind][]u8 {
 	.SSH    = #load("../../../assets/icons/ssh.png"),
 	.Tmux   = #load("../../../assets/icons/tmux.png"),
 	.Claude = #load("../../../assets/icons/claude.png"),
+	.Shell  = #load("../../../assets/icons/shell.png"),
 }
 
 // icon_lower_ascii copies src into buf lowercased (ASCII only) without allocating.

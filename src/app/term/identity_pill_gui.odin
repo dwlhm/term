@@ -9,7 +9,10 @@ package term
 import "../../../packages/gui"
 
 // Design values (logical px).
-PILL_H :: f32(30.0)
+PILL_H :: f32(34.0) // every pill of the top bar
+TOP_BAR_NAME_FONT :: f32(13.0) // names in the top bar: groups, tabs, toast, popups
+TOP_BAR_META_FONT :: f32(12.0) // status words, counts and hover hints in the top bar
+TOP_BAR_HINT_H :: f32(24.0)
 PILL_PAD_L :: f32(10.0) // fullscreen: before a title without a badge
 PILL_PAD_L_BADGE :: f32(7.0) // fullscreen: before a badge
 PILL_PAD_R :: f32(12.0)

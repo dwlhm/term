@@ -277,9 +277,13 @@ app_show_tab_context_menu :: proc(app: ^Term_App, tab_idx: int, mx, my: f32) {
 		append(&items, plat_win.Platform_Menu_Item{title = lbl, is_separator = false, enabled = true, action_tag = 100 + int(g.id)})
 		added_groups += 1
 	}
+	ref := session_ref_menu_ref(session_ref_of(&app.clients, tab_session(&app.mux, entry)))
+	copy_items := session_ref_menu_items(ref)
+	append(&items, plat_win.Platform_Menu_Item{is_separator = true})
+	append(&items, ..copy_items[:])
 	append(&items,
 		plat_win.Platform_Menu_Item{title = "",                        is_separator = true,  enabled = false,         action_tag = 0},
-		plat_win.Platform_Menu_Item{title = "Move Tab to New Window",  is_separator = false, enabled = can_move_tab,  action_tag = 8},
+		plat_win.Platform_Menu_Item{title = "Move Tab to New Window", is_separator = false, enabled = can_move_tab,  action_tag = 8},
 		plat_win.Platform_Menu_Item{title = "Move Pane to New Tab",    is_separator = false, enabled = can_move_pane, action_tag = 9},
 		plat_win.Platform_Menu_Item{title = "",                        is_separator = true,  enabled = false,         action_tag = 0},
 		plat_win.Platform_Menu_Item{title = "Close Tab",               binding = bind(app, path, .Tab_Close),        is_separator = false, enabled = true,          action_tag = 1},
@@ -292,5 +296,6 @@ app_show_tab_context_menu :: proc(app: ^Term_App, tab_idx: int, mx, my: f32) {
 
 	lx, ly := mx / app.window.pixel_ratio, my / app.window.pixel_ratio
 	tag := plat_win.platform_show_context_menu(app.window.handle, lx, ly, items[:])
+	if app_session_ref_menu_dispatch(app, ref, tag) do return
 	_tab_menu_dispatch(app, tab_idx, tag)
 }

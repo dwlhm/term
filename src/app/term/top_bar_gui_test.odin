@@ -103,7 +103,7 @@ _tb_run :: proc(t: ^testing.T, f: ^TB_Fixture, loc := #caller_location) {
 		app_gui_frame(f.app)
 		acted := app_run_gui_actions(f.app)
 		wait := app_gui_wait_ms(f.app)
-		if !acted && (wait < 0 || wait >= 100) do return
+		if !acted && gui_rests(f.app, wait) do return
 		if !acted && wait > 0 {
 			f.app.start_time = time.time_add(f.app.start_time, -time.Duration(wait) * time.Millisecond)
 		}
@@ -156,9 +156,9 @@ test_top_bar_group_switcher_and_active_group_tab_strip :: proc(t: ^testing.T) {
 	mig_s.program_status.state = .Error
 	_tb_run(t, &f)
 
-	// Active group TERM shows uppercase badge; API & General show in group switcher;
-	// Tab strip shows TERM's tabs only (nvim, build) and NOT API's server.
-	_, has_term := _tb_find_text(&f, "TERM")
+	// The active group term keeps its name as typed, like api & General in the group switcher;
+	// Tab strip shows term's tabs only (nvim, build) and NOT api's server.
+	_, has_term := _tb_find_text(&f, "term")
 	_, has_api := _tb_find_text(&f, "api")
 	_, has_general := _tb_find_text(&f, "General")
 	_, has_nvim := _tb_find_text(&f, "nvim")
@@ -189,10 +189,13 @@ test_top_bar_group_switcher_and_active_group_tab_strip :: proc(t: ^testing.T) {
 	_, act = tabs_feat.tabs_manager_get_active(&f.app.tabs_mgr)
 	testing.expect_value(t, act.id, t_scratch)
 
-	// Clicking active group badge "TERM" after switching back opens Group List Overview.
+	// Clicking the group "term" switches back; clicking it again, now active, opens Group List Overview.
 	_tb_click_text(t, &f, "term")
-	_tb_click_text(t, &f, "TERM")
-	testing.expect(t, overview_is_open(&f.app.overview), "clicking active group badge toggles Overview")
+	_, act = tabs_feat.tabs_manager_get_active(&f.app.tabs_mgr)
+	testing.expect_value(t, act.group_id, term_g)
+	testing.expect(t, !overview_is_open(&f.app.overview), "switching groups does not open Overview")
+	_tb_click_text(t, &f, "term")
+	testing.expect(t, overview_is_open(&f.app.overview), "clicking the active group toggles Overview")
 }
 
 @(test)
@@ -655,6 +658,269 @@ test_top_bar_zero_allocations_steady_state :: proc(t: ^testing.T) {
 	}
 	testing.expect_value(t, heap.total_allocation_count, heap_before)
 	testing.expect_value(t, temp.total_allocation_count, temp_before)
+}
+
+@(test)
+test_top_bar_tab_icon_follows_the_program :: proc(t: ^testing.T) {
+	f: TB_Fixture
+	_tb_setup(t, &f)
+	defer _tb_teardown(&f)
+
+	_, sess := _tb_add_tab(&f, "work")
+	app_select_tab(f.app, 0)
+	_tb_run(t, &f)
+
+	// The picture in the tab strip, if any.
+	strip_image :: proc(f: ^TB_Fixture) -> (cmd: gui.Cmd, ok: bool) {
+		strip := f.app.gui.top_bar_res.tab_strip_rect
+		for c in gui.commands(&f.app.gui.ui) {
+			if c.kind == .Image && c.rect.x >= strip.x && c.rect.x < strip.x + strip.w && c.rect.y < TOP_BAR_HEIGHT do return c, true
+		}
+		return {}, false
+	}
+	builtin_key :: proc(kind: Builtin_Icon_Kind) -> u64 {return ICON_KEY_BIT | (BUILTIN_ICON_KEY_BASE + u64(kind))}
+
+	// A shell has the prompt icon, left of the title.
+	icon, _ := strip_image(&f)
+	title, _ := _tb_find_text(&f, "work")
+	testing.expect_value(t, icon.image.key, builtin_key(.Shell))
+	testing.expect(t, icon.rect.x + icon.rect.w < title.rect.x, "the icon comes before the title")
+
+	// Another program asks for a frame by itself, and brings its own icon or letter.
+	hl.session_set_info(sess, 10, 11, "helix", "/src/term")
+	gui_host_sync(&f.app.gui, false)
+	testing.expect_value(t, app_gui_wait_ms(f.app), i32(0))
+	_tb_run(t, &f)
+	_, has_letter := _tb_find_text(&f, "H")
+	_, has_image := strip_image(&f)
+	testing.expect(t, has_letter && !has_image, "a program without an icon shows its letter")
+
+	hl.session_set_info(sess, 10, 12, "nvim", "/src/term")
+	_tb_run(t, &f)
+	_, has_letter = _tb_find_text(&f, "N")
+	icon, _ = strip_image(&f)
+	testing.expect_value(t, icon.image.key, builtin_key(.Neovim))
+	testing.expect(t, !has_letter, "and no letter")
+}
+
+@(test)
+test_top_bar_active_group_slides :: proc(t: ^testing.T) {
+	f: TB_Fixture
+	_tb_setup(t, &f)
+	defer _tb_teardown(&f)
+	for name in ([?]string{"one", "two"}) {
+		gid, _ := tabs_feat.tabs_manager_create_group(&f.app.tabs_mgr, name, .Named)
+		_, _ = _tb_add_tab(&f, name, gid)
+	}
+	two := len(f.app.tabs_mgr.entries) - 1
+	app_select_tab(f.app, two - 1)
+	_tb_run(t, &f)
+	slide := &f.app.gui.top_bar_scroll.group_slide
+	start := slide.pos
+	testing.expect(t, !slide.moving, "the first active group is simply there")
+
+	app_select_tab(f.app, two)
+	last := start.x
+	frames := 0
+	for frames < 120 {
+		app_gui_frame(f.app)
+		_ = app_run_gui_actions(f.app)
+		if !slide.moving && slide.pos.x != start.x do break
+		testing.expect(t, slide.pos.x >= last, "it only moves towards the new group")
+		last = slide.pos.x
+		wait := app_gui_wait_ms(f.app)
+		testing.expect(t, wait >= 0 && wait <= 16, "a moving fill asks for the next frame")
+		f.app.start_time = time.time_add(f.app.start_time, -16 * time.Millisecond)
+		frames += 1
+	}
+	testing.expectf(t, frames >= 8 && frames <= 40, "slid for %d frames", frames)
+	_tb_run(t, &f)
+
+	// At rest the fill is exactly behind the new item, and nothing keeps the gui awake.
+	label, _ := _tb_find_text(&f, "two")
+	vp_x := label.rect.x - slide.pos.x
+	first, _ := _tb_find_text(&f, "one")
+	testing.expect(t, abs((first.rect.x - start.x) - vp_x) < 1, "the fill sits the same way behind both items")
+}
+
+@(test)
+test_top_bar_active_tab_slides_within_its_group :: proc(t: ^testing.T) {
+	f: TB_Fixture
+	_tb_setup(t, &f)
+	defer _tb_teardown(&f)
+	gid, _ := tabs_feat.tabs_manager_create_group(&f.app.tabs_mgr, "web", .Named)
+	other, _ := tabs_feat.tabs_manager_create_group(&f.app.tabs_mgr, "api", .Named)
+	_, _ = _tb_add_tab(&f, "first", gid)
+	_, _ = _tb_add_tab(&f, "second", gid)
+	_, _ = _tb_add_tab(&f, "elsewhere", other)
+	_, _ = _tb_add_tab(&f, "far", other)
+	n := len(f.app.tabs_mgr.entries)
+	first, second, far := n - 4, n - 3, n - 1
+
+	app_select_tab(f.app, first)
+	_tb_run(t, &f)
+	slide := &f.app.gui.top_bar_scroll.tab_slide
+	start := slide.pos.x
+
+	// The fill is drawn where the slide is, half way too.
+	fill_at :: proc(f: ^TB_Fixture, x: f32) -> bool {
+		strip := f.app.gui.top_bar_res.tab_strip_rect
+		bg := term_color(term_palette().surface_raised)
+		for c in gui.commands(&f.app.gui.ui) {
+			if c.kind == .Rect && c.color == bg && c.radius == 14 && abs(c.rect.x - strip.x - 3 - x) < 1 do return true
+		}
+		return false
+	}
+	testing.expect(t, fill_at(&f, start), "the active tab has its fill")
+
+	app_select_tab(f.app, second)
+	app_gui_frame(f.app)
+	testing.expect(t, slide.moving, "another tab of the group slides")
+	f.app.start_time = time.time_add(f.app.start_time, -48 * time.Millisecond)
+	app_gui_frame(f.app)
+	between := slide.pos.x
+	testing.expect(t, slide.moving && between > start, "it is on its way")
+	testing.expect(t, fill_at(&f, between), "and drawn there")
+	_tb_run(t, &f)
+	testing.expect(t, !slide.moving && slide.pos.x > between, "it arrives and rests")
+	testing.expect(t, fill_at(&f, slide.pos.x), "behind the new tab")
+
+	// Another group fills the strip with other tabs: nothing to slide from.
+	app_select_tab(f.app, far)
+	app_gui_frame(f.app)
+	testing.expect(t, !slide.moving, "another group's tab has its fill at once")
+	testing.expect(t, fill_at(&f, slide.pos.x), "behind that tab")
+}
+
+@(test)
+test_active_slide_follows_a_resize_at_once :: proc(t: ^testing.T) {
+	f: TB_Fixture
+	_tb_setup(t, &f)
+	defer _tb_teardown(&f)
+	ui := &f.app.gui.ui
+	RED, BLUE :: gui.Color(0xFF0000FF), gui.Color(0x0000FFFF)
+
+	s: Active_Slide
+	active_slide_step(&s, ui, 0, 1, 10, 50, RED)
+	active_slide_step(&s, ui, 0, 1, 30, 70, RED)
+	testing.expect_value(t, s.pos, [2]f32{30, 70})
+	testing.expect(t, !s.moving, "the same item does not slide")
+
+	active_slide_step(&s, ui, 0, 2, 130, 40, BLUE)
+	testing.expect(t, s.moving, "another group does")
+	testing.expect_value(t, s.pos, [2]f32{30, 70})
+	testing.expect_value(t, s.color, RED)
+	testing.expect_value(t, active_slide_mix(RED, BLUE, 0.5), gui.Color(0x800080FF))
+}
+
+@(test)
+test_top_bar_tab_status_follows_its_title :: proc(t: ^testing.T) {
+	f: TB_Fixture
+	_tb_setup(t, &f)
+	defer _tb_teardown(&f)
+	_, sess := _tb_add_tab(&f, "ab")
+	_, _ = _tb_add_tab(&f, "next")
+	sess.program_status.state = .Working
+	app_select_tab(f.app, 1)
+	_tb_run(t, &f)
+
+	title, _ := _tb_find_text(&f, "ab")
+	next: gui.Cmd // the next tab's icon
+	spinner: gui.Cmd
+	for c in gui.commands(&f.app.gui.ui) {
+		if c.rect.y >= TOP_BAR_HEIGHT do continue
+		if c.kind == .Border && c.border_dash != {} && c.rect.w < 12 do spinner = c
+		if c.kind == .Image && c.rect.x > title.rect.x && next.kind != .Image do next = c
+	}
+	testing.expect(t, spinner.rect.w > 0 && next.rect.w > 0, "the spinner and the next tab show")
+	before := spinner.rect.x - (title.rect.x + title.rect.w)
+	after := next.rect.x - (spinner.rect.x + spinner.rect.w)
+	testing.expectf(t, before > 0 && before < 24, "right after its title: %v px", before)
+	testing.expectf(t, after > before, "closer to its own title (%v px) than to the next tab's (%v px)", before, after)
+}
+
+@(test)
+test_top_bar_spinner_is_on_the_tabs_at_work :: proc(t: ^testing.T) {
+	f: TB_Fixture
+	_tb_setup(t, &f)
+	defer _tb_teardown(&f)
+	_, editor := _tb_add_tab(&f, "editor")
+	_, busy := _tb_add_tab(&f, "busy")
+	_, percent := _tb_add_tab(&f, "percent")
+	hl.session_set_info(editor, 10, 11, "nvim", "/src/term")
+	editor.term.parser.in_alt_screen = true
+	app_select_tab(f.app, 1)
+	_tb_run(t, &f)
+
+	// The spinners between the start of a title and the start of the next tab's.
+	spinners :: proc(f: ^TB_Fixture, title, next: string) -> (n: int) {
+		from, _ := _tb_find_text(f, title)
+		to, has_next := _tb_find_text(f, next)
+		strip := f.app.gui.top_bar_res.tab_strip_rect
+		end := to.rect.x if has_next else strip.x + strip.w
+		for c in gui.commands(&f.app.gui.ui) {
+			if c.kind == .Border && c.border_dash != {} && c.rect.y < TOP_BAR_HEIGHT && c.rect.x > from.rect.x && c.rect.x < end do n += 1
+		}
+		return
+	}
+	testing.expect_value(t, spinners(&f, "editor", ""), 0)
+
+	// Each starts to work on its own; the gui notices without being told.
+	busy.program_status.state = .Working // progress would also move a bar on its pane, without end
+	percent.term.progress = {state = .Normal, value = 64}
+	gui_host_sync(&f.app.gui, false)
+	testing.expect_value(t, app_gui_wait_ms(f.app), i32(0))
+	_tb_run(t, &f)
+	testing.expect_value(t, spinners(&f, "editor", "busy"), 0) // open, but at rest
+	testing.expect_value(t, spinners(&f, "busy", "percent"), 1) // the active tab too
+	testing.expect_value(t, spinners(&f, "percent", ""), 1)
+	_, has_pct := _tb_find_text(&f, "64%")
+	testing.expect(t, has_pct, "with its percentage")
+
+	busy.program_status, percent.term.progress = {}, {}
+	_tb_run(t, &f)
+	testing.expect_value(t, spinners(&f, "editor", ""), 0)
+}
+
+@(test)
+test_top_bar_tab_hover_names_the_session :: proc(t: ^testing.T) {
+	f: TB_Fixture
+	_tb_setup(t, &f)
+	defer _tb_teardown(&f)
+
+	LONG :: "term / build / macOS / a title far too long for one tab in the strip"
+	_, sess := _tb_add_tab(&f, LONG)
+	_, _ = _tb_add_tab(&f, "plain")
+	f.app.clients.local.links[0] = {state = .Attached, id = 12, sess = sess}
+	f.app.gui.clients = &f.app.clients
+	app_select_tab(f.app, 0)
+	_tb_run(t, &f)
+	HINT :: LONG + " · session 12"
+	_, shown := _tb_find_text(&f, HINT)
+	testing.expect(t, !shown, "no hint before the pointer is on the tab")
+
+	strip := f.app.gui.top_bar_res.tab_strip_rect
+	_ = _send(&f.app.gui, _motion(strip.x + 40, strip.y + strip.h / 2))
+	_tb_run(t, &f)
+	_, shown = _tb_find_text(&f, HINT)
+	testing.expect(t, shown, "the hint has the whole title and the session id")
+}
+
+@(test)
+test_top_bar_groups_use_the_room_tabs_leave :: proc(t: ^testing.T) {
+	f: TB_Fixture
+	_tb_setup(t, &f)
+	defer _tb_teardown(&f)
+
+	// Four groups are wider than the group pill's fixed share, but one short tab leaves room.
+	for name in ([?]string{"frontend", "backend", "infra", "docs"}) {
+		gid, _ := tabs_feat.tabs_manager_create_group(&f.app.tabs_mgr, name, .Named)
+		_, _ = _tb_add_tab(&f, name, gid)
+	}
+	app_select_tab(f.app, 0)
+	_tb_run(t, &f)
+	_, overflows := _tb_find_overflow_badge(&f, f.app.gui.pill.pill_rect)
+	testing.expect(t, !overflows, "all groups show while the strip is short")
 }
 
 @(test)

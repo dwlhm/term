@@ -253,6 +253,28 @@ popup_chips_status_and_running :: proc(t: ^testing.T) {
 	testing.expect_value(t, count(&u, .Border), 1)
 }
 
+// A transparent icon keeps its outline: it is not cut round, and in a stack it covers the filled
+// ring and the avatar before it with the ring's color instead of showing them.
+@(test)
+popup_chips_transparent_icon :: proc(t: ^testing.T) {
+	u: gui.Ui
+	start(t, &u)
+	defer stop(t, &u)
+	chips: [24]w.Popup_Chip
+	many(chips[:])
+	for &c in chips do c.icon = {key = 7, version = 1, uv = {0, 0, 1, 1}}
+
+	frame(&u, props_of(chips[:], 300))
+	avatar := gui.Layout_Rect{RIGHT - 140 + 4, Y + 4, 22, 22}
+	testing.expect_value(t, find_cmd(t, &u, .Image, avatar).radius, w.icon_radius(22))
+	testing.expect_value(t, find_cmd(t, &u, .Rect, avatar).color, gui.Color(0x313244FF))
+
+	// A chip of its own has no ring, so nothing is behind the icon but the chip.
+	frame(&u, props_of(chips[:1], 300))
+	testing.expect_value(t, count(&u, .Image), 1)
+	testing.expect_value(t, count(&u, .Rect), 1)
+}
+
 @(test)
 popup_chips_stack_look :: proc(t: ^testing.T) {
 	u: gui.Ui

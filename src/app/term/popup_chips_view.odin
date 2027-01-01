@@ -16,37 +16,12 @@ POPUP_CHIPS_CAP :: 64
 
 @(private = "file")
 POPUP_CHIPS_MARGIN :: f32(8) // logical pixels: to the window's edge, and to the pill or toast
-// Tight, slightly overlapping popup pills and avatar stack while keeping labels clear.
-POPUP_CHIPS_TERM_THEME :: gui_widgets.Popup_Chips_Theme {
-	bg                = 0x313244F0,
-	top_highlight     = 0xFFFFFF17,
-	bottom_shade      = 0x00000059,
-	border            = 0xFFFFFF12,
-	stack_border      = 0xFFFFFF14,
-	open_border       = 0x89B4FAFF,
-	shadow            = {offset = {0, 4}, blur = 14, color = 0x00000066},
-	avatar_text       = 0x11111BFF,
-	avatar_ring       = 0x313244FF,
-	label_text        = 0xCDD6F4FF,
-	running           = 0x89B4FAFF,
-	more_bg           = 0x45475AFF,
-	more_hover_bg     = 0x585B70FF,
-	border_width      = 1,
-	open_border_width = 1.5,
-	height            = 30,
-	radius            = 15,
-	gap               = 0,
-	chip_overlap      = 4, // leaves 7 px right padding clearance past each label
-	stack_overlap     = 6, // 22 px avatars with 2 px ring stay clearly readable
-	font_size         = 11,
-	avatar_font_size  = 10,
-}
-TOP_BAR_NEW_POPUP_SIZE :: f32(30) // matches POPUP_CHIPS_THEME_DEFAULT.height
+TOP_BAR_NEW_POPUP_SIZE :: PILL_H
 TOP_BAR_NEW_POPUP_RESERVE :: TOP_BAR_NEW_POPUP_SIZE + POPUP_CHIPS_MARGIN
 @(private = "file")
 NEW_POPUP_LABEL :: "New Popup"
 @(private = "file")
-NEW_POPUP_LABEL_FONT :: f32(11)
+NEW_POPUP_LABEL_FONT :: TOP_BAR_NAME_FONT
 @(private = "file")
 NEW_POPUP_PAD_LEFT :: f32(8)
 @(private = "file")
@@ -56,11 +31,11 @@ NEW_POPUP_ICON_BOX :: f32(15)
 @(private = "file")
 NEW_POPUP_GAP :: f32(5)
 @(private = "file")
-NEW_POPUP_HINT_H :: f32(20)
+NEW_POPUP_HINT_H :: TOP_BAR_HINT_H
 @(private = "file")
 NEW_POPUP_HINT_PAD_X :: f32(8)
 @(private = "file")
-NEW_POPUP_HINT_FONT :: f32(10)
+NEW_POPUP_HINT_FONT :: TOP_BAR_META_FONT
 @(private = "file")
 NEW_POPUP_HINT_GAP :: f32(5)
 @(private = "file")
@@ -117,26 +92,25 @@ popup_chips_view :: proc(v: ^Popup_Chips_View, tabs: ^tabs_feat.Tabs_Manager, mu
 		v.chips[i] = {
 			id           = _card_id(&target),
 			icon         = program_icon_ref(icons, root.session),
-			letter       = _avatar_letter(&v.letters[i], label),
+			letter       = avatar_letter(&v.letters[i], label),
 			label        = label,
 			avatar_color = term_color(p.popup_avatars[(target.pane_id + u32(target.surface_id)) % len(p.popup_avatars)]),
 			open         = focused != nil && focused.session == root.session && focused.surface_id == target.surface_id,
 		}
 		// A minimized popup has no frame to show its status on.
 		if pane := mux_feat.multiplexer_find_surface_pane(mux, root.session, target.surface_id); pane != nil && pane.is_minimized {
-			#partial switch popup_status(root.session) {
-			case .Failed:
+			if popup_status(root.session) == .Failed {
 				v.chips[i].status, v.chips[i].status_color = POPUP_FAILED_LABEL, term_color(p.danger)
-			case .Running:
-				v.chips[i].running = true
+			} else {
+				v.chips[i].running = app_session_working(root.session)
 			}
 		}
 	}
 	v.count = found
 }
 
-@(private = "file")
-_avatar_letter :: proc(buf: ^[utf8.UTF_MAX]u8, label: string) -> string {
+// avatar_letter is the first letter of label, upper case; "" for a blank label.
+avatar_letter :: proc(buf: ^[utf8.UTF_MAX]u8, label: string) -> string {
 	first, size := utf8.decode_rune(strings.trim_space(label))
 	if size == 0 do return ""
 	n: int

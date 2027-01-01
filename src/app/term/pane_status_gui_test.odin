@@ -139,7 +139,7 @@ _run :: proc(t: ^testing.T, f: ^Fixture, loc := #caller_location) {
 		app_gui_frame(f.app)
 		acted := app_run_gui_actions(f.app)
 		wait := app_gui_wait_ms(f.app)
-		if !acted && (wait < 0 || wait >= 100) do return // a caret blinks slower
+		if !acted && gui_rests(f.app, wait) do return
 		if !acted && wait > 0 do f.app.start_time = time.time_add(f.app.start_time, -time.Duration(wait) * time.Millisecond)
 	}
 	testing.expect(t, false, "the gui comes to rest", loc = loc)
@@ -393,6 +393,7 @@ test_find_bar_and_banner_follow_the_corner :: proc(t: ^testing.T) {
 		found := false
 		for cmd in gui.commands(&f.app.gui.ui) {
 			if cmd.kind != .Rect || cmd.rect.h != 28 || cmd.radius != 14 do continue
+			if cmd.rect.y < TOP_BAR_HEIGHT do continue // the active tab has the same shape
 			found = true
 			_expect_corner(t, pane, cmd.rect, c.want)
 		}

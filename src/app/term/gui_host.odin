@@ -397,7 +397,7 @@ _gui_host_pill_sync :: proc(h: ^Gui_Host_State) {
 
 @(private = "file")
 _gui_host_top_bar_sync :: proc(h: ^Gui_Host_State) {
-	sig := top_bar_sync_sig(h.tabs, h.mux, h.clients, h.session_reg, h.top_bar_popover, &h.top_bar_bg_sel)
+	sig := top_bar_sync_sig(h.tabs, h.mux, h.clients, &h.icons, h.session_reg, h.top_bar_popover, &h.top_bar_bg_sel)
 	if sig != h.top_bar_sig {
 		h.top_bar_sig = sig
 		gui.invalidate(&h.ui)
@@ -460,6 +460,7 @@ _gui_host_toast_sync :: proc(h: ^Gui_Host_State) {
 
 TOP_BAR_GAP :: f32(8) // logical pixels: between pill, toast and chips, and to the window's edge
 TOP_BAR_TITLE_MIN :: f32(40) // a longer tab title keeps this much
+TOP_BAR_TOAST_ROOM :: f32(96) // what the toast gets before the popup stack keeps all its avatars
 
 // Top_Bar_Fit is how the top bar gives way in a narrow window (9p).
 Top_Bar_Fit :: struct {
@@ -622,7 +623,7 @@ _gui_host_build_top_bar :: proc(h: ^Gui_Host_State, pill: Gui_Pill_Props) {
 
 	tb_res: Top_Bar_Result
 	top_bar_build_navigation(
-		&h.ui, pill, h.tabs, h.mux, h.clients, h.session_reg, &h.top_bar_scroll,
+		&h.ui, pill, h.tabs, h.mux, h.clients, &h.icons, h.session_reg, &h.top_bar_scroll,
 		max_left_right_x, h.pointer_pos,
 		h.top_bar_popover == .Background, h.overview_shown,
 		&tb_res,
@@ -650,6 +651,12 @@ _gui_host_build_top_bar :: proc(h: ^Gui_Host_State, pill: Gui_Pill_Props) {
 	// Attention Toast beside the Tab Strip Pill (always strictly left of right_wall).
 	if toast_shown {
 		toast_x := tb_res.left_end_x + TOP_BAR_GAP
+		// In a narrow window the popup stack gives up avatars before the toast is cut off.
+		if missing := toast_x + TOP_BAR_TOAST_ROOM - right_wall; missing > 0 && chips.count > 1 {
+			given := clamp(popup_w - popup_chips_unified_width(&h.ui, 1, compact_empty), 0, missing)
+			popup_w -= given
+			right_wall += given
+		}
 		avail_toast_w := max(f32(0), right_wall - toast_x)
 		if toast_w > avail_toast_w + 1 && avail_toast_w < 260 && h.toast_anim.notice_seq == 0 {
 			toast = compact_toast
