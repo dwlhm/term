@@ -8,8 +8,9 @@ package term
 //   4. None (empty gui.Image_Ref; chips draw a letter avatar)
 //
 // Invariants:
-// 1. At most PROGRAM_ICON_CAP OSC slots, PROGRAM_ICON_CFG_MAX user slots, and
-//    BUILTIN_ICON_COUNT built-in slots, each 64x64 premultiplied RGBA8.
+// 1. At most PROGRAM_ICON_CAP OSC slots, PROGRAM_ICON_CFG_MAX user slots,
+//    BUILTIN_ICON_COUNT built-in slots and LETTER_ICON_COUNT letter slots, each 64x64
+//    premultiplied RGBA8.
 // 2. Zero heap allocations in steady state (stack/slot staging buffer).
 // 3. Untrusted KGP dimensions and buffer lengths are validated via kitty_dims_valid.
 // 4. Keys use ICON_KEY_BIT with disjoint ranges so gui_host_resolve_image routes
@@ -26,6 +27,7 @@ import sess_feat "../../features/session"
 ICON_KEY_BIT          :: u64(1) << 63
 USER_ICON_KEY_BASE    :: u64(1024)
 BUILTIN_ICON_KEY_BASE :: u64(2048)
+LETTER_ICON_KEY_BASE  :: u64(4096)
 ICON_SIZE             :: u32(64)
 ICON_BYTES            :: int(ICON_SIZE * ICON_SIZE * 4)
 PROGRAM_ICON_CAP      :: 32
@@ -70,6 +72,7 @@ Program_Icon_Store :: struct {
 	user_cfg_hash:   u64,
 	user_cfg_loaded: bool,
 	builtins:        [BUILTIN_ICON_COUNT]Builtin_Icon_Slot,
+	letters:         [LETTER_ICON_COUNT]Builtin_Icon_Slot,
 	staging:         [ICON_BYTES]u8,
 	next_version:    u32,
 	sync_gen:        u64,
@@ -92,6 +95,7 @@ program_icon_store_destroy :: proc(s: ^Program_Icon_Store) {
 	for &slot in s.slots do _icon_slot_free_gpu(&slot)
 	for &slot in s.user_slots do _user_slot_clear(&slot)
 	for &slot in s.builtins do _builtin_slot_clear(&slot)
+	for &slot in s.letters do _builtin_slot_clear(&slot)
 	s^ = {}
 }
 
@@ -340,20 +344,26 @@ _user_slot_ref_for_name :: proc(s: ^Program_Icon_Store, name: string) -> (gui.Im
 program_icon_builtin_ref :: proc(s: ^Program_Icon_Store, kind: Builtin_Icon_Kind) -> gui.Image_Ref {
 	if s == nil || !s.available || kind == .None || int(kind) >= len(s.builtins) do return {}
 	slot := &s.builtins[int(kind)]
-	if !slot.ready {
-		if !builtin_icon_rasterize(kind, s.staging[:]) do return {}
-		tex, view, ok := _upload_icon_texture(s, s.staging[:])
-		if !ok do return {}
-		slot.texture = tex
-		slot.view = view
-		slot.ready = true
-	}
-	if rawptr(slot.view) == nil do return {}
-	return {
-		key     = ICON_KEY_BIT | (BUILTIN_ICON_KEY_BASE + u64(kind)),
-		version = 1,
-		uv      = ICON_WHOLE_UV,
-	}
+	if !slot.ready && !(builtin_icon_rasterize(kind, s.staging[:]) && _builtin_slot_fill(s, slot)) do return {}
+	return {key = ICON_KEY_BIT | (BUILTIN_ICON_KEY_BASE + u64(kind)), version = 1, uv = ICON_WHOLE_UV}
+}
+
+// program_icon_letter_ref is the icon of a digit or capital, made on first use like the built-in
+// ones; {} for any other letter.
+program_icon_letter_ref :: proc(s: ^Program_Icon_Store, letter: rune) -> gui.Image_Ref {
+	if s == nil || !s.available do return {}
+	index, ok := letter_icon_index(letter)
+	if !ok do return {}
+	slot := &s.letters[index]
+	if !slot.ready && !(letter_icon_rasterize(index, s.staging[:]) && _builtin_slot_fill(s, slot)) do return {}
+	return {key = ICON_KEY_BIT | (LETTER_ICON_KEY_BASE + u64(index)), version = 1, uv = ICON_WHOLE_UV}
+}
+
+// _builtin_slot_fill uploads the staging pixels into slot.
+@(private = "file")
+_builtin_slot_fill :: proc(s: ^Program_Icon_Store, slot: ^Builtin_Icon_Slot) -> bool {
+	slot.texture, slot.view, slot.ready = _upload_icon_texture(s, s.staging[:])
+	return slot.ready
 }
 
 // program_icon_preview_for_name returns the effective preview icon for a
@@ -413,6 +423,11 @@ program_icon_ref :: proc(s: ^Program_Icon_Store, sess: ^sess_feat.Terminal_Sessi
 program_icon_resolve :: proc(s: ^Program_Icon_Store, image: gui.Image_Ref) -> (view: contract.Gpu_TextureView, ok: bool) {
 	if s == nil || !s.available || (image.key & ICON_KEY_BIT) == 0 do return nil, false
 	raw_idx := image.key & ~ICON_KEY_BIT
+	if raw_idx >= LETTER_ICON_KEY_BASE {
+		i := raw_idx - LETTER_ICON_KEY_BASE
+		if i >= u64(len(s.letters)) || image.version != 1 || !s.letters[int(i)].ready do return nil, false
+		return s.letters[int(i)].view, true
+	}
 	if raw_idx >= BUILTIN_ICON_KEY_BASE {
 		k := raw_idx - BUILTIN_ICON_KEY_BASE
 		if k == 0 || k >= u64(len(s.builtins)) || image.version != 1 do return nil, false

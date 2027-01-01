@@ -1,5 +1,5 @@
-Built-in program icon assets (assets/icons/*.png)
-=================================================
+Built-in program icon assets (assets/icons/*.png, assets/icons/letters/*.png)
+=============================================================================
 
 All PNG files in this directory are 64x64 RGBA with a transparent background,
 rendered in 3D by scripts/render_program_icons.swift. The outlines come from:
@@ -18,3 +18,7 @@ rendered in 3D by scripts/render_program_icons.swift. The outlines come from:
 
 3. Drawn for Term
    Icons: shell.png
+
+4. Geist (assets/fonts/Geist-Regular.ttf, see assets/fonts/OFL-Geist.txt)
+   Source: https://github.com/vercel/geist-font
+   Icons: letters/*.png (0-9 and A-Z, outlines made heavier)

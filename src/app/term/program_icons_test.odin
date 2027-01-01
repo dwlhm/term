@@ -357,3 +357,42 @@ test_user_icon_config_and_four_tier_priority :: proc(t: ^testing.T) {
 	testing.expect(t, program_icon_sync(&store, &sess), "clear osc")
 	testing.expect_value(t, program_icon_ref(&store, &sess), ref_builtin)
 }
+
+@(test)
+test_letter_icons :: proc(t: ^testing.T) {
+	mock: _Icon_Gpu_Mock
+	_icon_mock_install(&mock)
+	defer _icon_mock_restore(&mock)
+	store: Program_Icon_Store
+	testing.expect(t, program_icon_store_init(&store, contract.Gpu_Device(rawptr(uintptr(1))), contract.Gpu_Queue(rawptr(uintptr(2)))))
+
+	LETTERS :: "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	dst: [ICON_BYTES]u8
+	seen: map[u64]bool
+	seen.allocator = context.temp_allocator
+	for letter in LETTERS {
+		index, _ := letter_icon_index(letter)
+		testing.expectf(t, letter_icon_rasterize(index, dst[:]), "%v decodes", letter)
+		side := int(ICON_SIZE)
+		opaque := 0
+		for i := 3; i < len(dst); i += 4 do if dst[i] == 255 do opaque += 1
+		testing.expectf(t, opaque > side * side / 8, "%v: only %d opaque pixels", letter, opaque)
+		for corner in ([4]int{0, side - 1, side * (side - 1), side * side - 1}) do testing.expectf(t, dst[corner * 4 + 3] == 0, "%v: corner %d is not transparent", letter, corner)
+
+		ref := program_icon_letter_ref(&store, letter)
+		view, ok := program_icon_resolve(&store, ref)
+		testing.expectf(t, ok && view != nil && !seen[ref.key], "%v has a picture of its own", letter)
+		seen[ref.key] = true
+	}
+	testing.expect_value(t, mock.writes, LETTER_ICON_COUNT)
+	_ = program_icon_letter_ref(&store, 'H')
+	testing.expect_value(t, mock.writes, LETTER_ICON_COUNT) // uploaded once
+
+	for letter in ([?]rune{'É', 'a', '>', '漢', 0}) do testing.expect_value(t, program_icon_letter_ref(&store, letter), gui.Image_Ref{})
+	_, past := program_icon_resolve(&store, {key = ICON_KEY_BIT | (LETTER_ICON_KEY_BASE + LETTER_ICON_COUNT), version = 1})
+	testing.expect(t, !past, "a key past the last letter is rejected")
+	testing.expect(t, !letter_icon_rasterize(LETTER_ICON_COUNT, dst[:]) && !letter_icon_rasterize(-1, dst[:]), "and its index")
+
+	program_icon_store_destroy(&store)
+	testing.expect_value(t, mock.destroyed, LETTER_ICON_COUNT)
+}

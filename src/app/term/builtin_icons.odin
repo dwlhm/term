@@ -1,6 +1,7 @@
 package term
 
 // Built-in program icons (chrome-on-demand 9r, tier 3).
+// The letter icons stand in for a program without one, by the first letter of its name.
 // Each icon is an embedded 64x64 PNG with a transparent background, rendered by
 // scripts/render_program_icons.swift from open-source brand outlines (see
 // assets/icons/LICENSE.txt). Decoded once on first use via
@@ -48,6 +49,64 @@ BUILTIN_ICON_PNGS := [Builtin_Icon_Kind][]u8 {
 	.Tmux   = #load("../../../assets/icons/tmux.png"),
 	.Claude = #load("../../../assets/icons/claude.png"),
 	.Shell  = #load("../../../assets/icons/shell.png"),
+}
+
+LETTER_ICON_COUNT :: 36
+
+// The digits, then the capitals: letter_icon_index's order.
+@(private = "file")
+LETTER_ICON_PNGS := [LETTER_ICON_COUNT][]u8 {
+	#load("../../../assets/icons/letters/0.png"),
+	#load("../../../assets/icons/letters/1.png"),
+	#load("../../../assets/icons/letters/2.png"),
+	#load("../../../assets/icons/letters/3.png"),
+	#load("../../../assets/icons/letters/4.png"),
+	#load("../../../assets/icons/letters/5.png"),
+	#load("../../../assets/icons/letters/6.png"),
+	#load("../../../assets/icons/letters/7.png"),
+	#load("../../../assets/icons/letters/8.png"),
+	#load("../../../assets/icons/letters/9.png"),
+	#load("../../../assets/icons/letters/a.png"),
+	#load("../../../assets/icons/letters/b.png"),
+	#load("../../../assets/icons/letters/c.png"),
+	#load("../../../assets/icons/letters/d.png"),
+	#load("../../../assets/icons/letters/e.png"),
+	#load("../../../assets/icons/letters/f.png"),
+	#load("../../../assets/icons/letters/g.png"),
+	#load("../../../assets/icons/letters/h.png"),
+	#load("../../../assets/icons/letters/i.png"),
+	#load("../../../assets/icons/letters/j.png"),
+	#load("../../../assets/icons/letters/k.png"),
+	#load("../../../assets/icons/letters/l.png"),
+	#load("../../../assets/icons/letters/m.png"),
+	#load("../../../assets/icons/letters/n.png"),
+	#load("../../../assets/icons/letters/o.png"),
+	#load("../../../assets/icons/letters/p.png"),
+	#load("../../../assets/icons/letters/q.png"),
+	#load("../../../assets/icons/letters/r.png"),
+	#load("../../../assets/icons/letters/s.png"),
+	#load("../../../assets/icons/letters/t.png"),
+	#load("../../../assets/icons/letters/u.png"),
+	#load("../../../assets/icons/letters/v.png"),
+	#load("../../../assets/icons/letters/w.png"),
+	#load("../../../assets/icons/letters/x.png"),
+	#load("../../../assets/icons/letters/y.png"),
+	#load("../../../assets/icons/letters/z.png"),
+}
+
+// letter_icon_index is the place of a digit or capital among the letter icons; other letters have none.
+letter_icon_index :: proc "contextless" (letter: rune) -> (index: int, ok: bool) {
+	switch letter {
+	case '0' ..= '9': return int(letter - '0'), true
+	case 'A' ..= 'Z': return int(letter - 'A') + 10, true
+	}
+	return 0, false
+}
+
+// letter_icon_rasterize is builtin_icon_rasterize for the letter icon at index.
+letter_icon_rasterize :: proc(index: int, dst: []u8) -> bool {
+	if index < 0 || index >= LETTER_ICON_COUNT do return false
+	return _png_rasterize(LETTER_ICON_PNGS[index], dst)
 }
 
 // icon_lower_ascii copies src into buf lowercased (ASCII only) without allocating.
@@ -120,9 +179,12 @@ builtin_icon_kind :: proc(app_status, process_name: string) -> Builtin_Icon_Kind
 // builtin_icon_rasterize decodes kind's embedded PNG into dst as ICON_SIZE x
 // ICON_SIZE premultiplied RGBA8. Returns false for .None or a short buffer.
 builtin_icon_rasterize :: proc(kind: Builtin_Icon_Kind, dst: []u8) -> bool {
-	if kind == .None || len(dst) < ICON_BYTES do return false
-	png_data := BUILTIN_ICON_PNGS[kind]
-	if len(png_data) == 0 do return false
+	return _png_rasterize(BUILTIN_ICON_PNGS[kind], dst)
+}
+
+@(private = "file")
+_png_rasterize :: proc(png_data, dst: []u8) -> bool {
+	if len(png_data) == 0 || len(dst) < ICON_BYTES do return false
 
 	w_c, h_c, comp_c: c.int
 	px := stbi.load_from_memory(raw_data(png_data), c.int(len(png_data)), &w_c, &h_c, &comp_c, 4)

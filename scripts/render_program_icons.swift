@@ -1,9 +1,10 @@
-// Renders the built-in program icons (assets/icons/*.png): each logo is extruded, beveled and
-// lit in SceneKit on a transparent background. macOS only; run from the repo root:
+// Renders the built-in program icons (assets/icons/*.png) and the letters of programs without one
+// (assets/icons/letters/*.png): each is extruded, beveled and lit in SceneKit on a transparent
+// background. macOS only; run from the repo root:
 //
-//   swift scripts/render_program_icons.swift [out_dir] [size]
+//   swift scripts/render_program_icons.swift [out_dir] [size] [logos|letters]
 //
-// Outlines come from the bundled Symbols Nerd Font, see assets/icons/LICENSE.txt.
+// Outlines come from the bundled Symbols Nerd Font and Geist, see assets/icons/LICENSE.txt.
 
 import AppKit
 import CoreText
@@ -11,6 +12,7 @@ import SceneKit
 
 let outDir = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "assets/icons"
 let outSize = CommandLine.arguments.count > 2 ? Int(CommandLine.arguments[2])! : 64 // ICON_SIZE in program_icons.odin
+let only = CommandLine.arguments.count > 3 ? CommandLine.arguments[3] : "" // empty: both sets
 let renderSize = 1024 // rendered large, then scaled down
 
 // MARK: - Shapes
@@ -24,14 +26,18 @@ struct Part {
 	var bevel: CGFloat = 2.6
 }
 
-let fontURL = URL(fileURLWithPath: "assets/fonts/SymbolsNerdFontMono-Regular.ttf")
-guard let descriptor = (CTFontManagerCreateFontDescriptorsFromURL(fontURL as CFURL) as? [CTFontDescriptor])?.first else {
-	fatalError("cannot read \(fontURL.path); run from the repo root")
+func bundledFont(_ file: String) -> CTFont {
+	let url = URL(fileURLWithPath: "assets/fonts/\(file)")
+	guard let descriptor = (CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor])?.first else {
+		fatalError("cannot read \(url.path); run from the repo root")
+	}
+	return CTFontCreateWithFontDescriptor(descriptor, 200, nil)
 }
-let font = CTFontCreateWithFontDescriptor(descriptor, 200, nil)
+let symbols = bundledFont("SymbolsNerdFontMono-Regular.ttf")
+let geist = bundledFont("Geist-Regular.ttf")
 
 // glyph returns the outline of a code point, scaled so its longer side is 100 and it starts at 0,0.
-func glyph(_ code: UInt32) -> CGPath {
+func glyph(_ code: UInt32, _ font: CTFont = symbols) -> CGPath {
 	let chars = Array(String(UnicodeScalar(code)!).utf16)
 	var glyphs = [CGGlyph](repeating: 0, count: chars.count)
 	guard CTFontGetGlyphsForCharacters(font, chars, &glyphs, chars.count), let path = CTFontCreatePathForGlyph(font, glyphs[0], nil) else {
@@ -185,6 +191,19 @@ let claudeOutline: [(CGFloat, CGFloat)] = [
 ]
 func claude() -> [Part] { [Part(path: polygon(claudeOutline), color: 0xE8805A, bevel: 1.8)] }
 
+// MARK: - Letters
+
+// The hues follow popup_avatars in src/core/theme/theme.odin, which colors the flat letters.
+let letterColors: [UInt32] = [0x35B84B, 0xF5793B, 0x1FB2DC, 0x8F62F5, 0xEA4FA0, 0xF6B52A]
+
+// letter is a capital or digit, made heavy with round corners so it reads at 16 pixels.
+func letter(_ char: Character) -> [Part] {
+	let code = char.uppercased().unicodeScalars.first!.value
+	let thin = glyph(code, geist)
+	let heavy = thin.union(thin.copy(strokingWithWidth: 13, lineCap: .round, lineJoin: .round, miterLimit: 1), using: .winding)
+	return [Part(path: heavy, color: letterColors[Int(code) % letterColors.count], depth: 24, bevel: 3)]
+}
+
 // MARK: - Studio
 
 func rgb(_ hex: UInt32) -> NSColor {
@@ -313,8 +332,13 @@ let logos: [(String, () -> [Part])] = [
 	("rust", rust), ("make", cmake), ("docker", docker), ("ssh", ssh), ("tmux", tmux), ("claude", claude),
 	("shell", shell),
 ]
-for (name, parts) in logos {
-	let png = NSBitmapImageRep(cgImage: fitted(render(parts()))).representation(using: .png, properties: [:])!
-	try! png.write(to: URL(fileURLWithPath: "\(outDir)/\(name).png"))
-	print("\(outDir)/\(name).png")
+func write(_ parts: [Part], _ path: String) {
+	let png = NSBitmapImageRep(cgImage: fitted(render(parts))).representation(using: .png, properties: [:])!
+	try! png.write(to: URL(fileURLWithPath: path))
+	print(path)
+}
+if only != "letters" { for (name, parts) in logos { write(parts(), "\(outDir)/\(name).png") } }
+if only != "logos" {
+	try! FileManager.default.createDirectory(atPath: "\(outDir)/letters", withIntermediateDirectories: true)
+	for char in "0123456789abcdefghijklmnopqrstuvwxyz" { write(letter(char), "\(outDir)/letters/\(char).png") }
 }
