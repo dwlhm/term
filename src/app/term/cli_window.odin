@@ -49,6 +49,12 @@ app_cli_session :: proc(ref: string, args: []string, peer := "") -> int {
 		return cli.EXIT_USAGE
 	}
 	if cli.is_help(args[0]) do return app_cli_help({"<session>"})
+	// Bad usage is refused before any name is looked up, so the answer does not depend on which
+	// sessions run. Ids stand in for the names; _show_session checks split's own line.
+	if args[0] != "split" {
+		probe := []string{"swap", "1"} if args[0] == "swap" && len(args) == 2 else args
+		if !_line_ok("session", ctrl_feat.control_args_line(_joined({"session", "."}, probe))) do return cli.EXIT_USAGE
+	}
 	id, code := _session_ref(ref, peer)
 	if code != cli.EXIT_OK do return code
 	target := fmt.tprintf("%d", id) if id > 0 else "."
@@ -170,14 +176,19 @@ _joined :: proc(a, b: []string) -> []string {
 	return out
 }
 
-// _run checks line with the protocol's parser, sends it, prints the answer's
-// body when asked, and maps a refusal to the exit code termctl uses.
+// _line_ok checks line with the protocol's parser and prints why it is refused.
+@(private = "file")
+_line_ok :: proc(what, line: string) -> bool {
+	_, perr := ctrl_feat.control_parse_request(line)
+	if perr != .None do fmt.eprintfln("term %s: %s (term --help)", what, ctrl_feat.control_parse_error_message(perr))
+	return perr == .None
+}
+
+// _run checks line, sends it, prints the answer's body when asked, and maps a
+// refusal to the exit code termctl uses.
 @(private = "file")
 _run :: proc(what, line: string, print_body: bool) -> int {
-	if _, perr := ctrl_feat.control_parse_request(line); perr != .None {
-		fmt.eprintfln("term %s: %s (term --help)", what, ctrl_feat.control_parse_error_message(perr))
-		return cli.EXIT_USAGE
-	}
+	if !_line_ok(what, line) do return cli.EXIT_USAGE
 	body, ok, code, msg := app_send_ctl(line)
 	if !ok {
 		fmt.eprintfln("term %s: %s", what, msg)
