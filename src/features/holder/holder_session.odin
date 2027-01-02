@@ -2,9 +2,8 @@ package feature_holder
 
 // Session lifecycle: spawn, output reading, input writing, reaping, release.
 
-import "core:c"
 import "core:fmt"
-import "core:sys/posix"
+import "core:time"
 import byte_ring "../../core/byte_ring"
 import proto "../../../packages/session_wire"
 import rt "../session_runtime"
@@ -12,12 +11,6 @@ import ipc "../../../packages/ipc"
 import pty "../../../packages/pty"
 import codec "../../../packages/ipc/codec"
 import wait "../../../packages/wait"
-
-// Transitional helper for Slice 3b until Slice 3c migrates hangup/signal.
-_master_raw_fd :: proc(p: pty.Pty) -> i32 {
-	if !pty.pty_valid(p) do return -1
-	return i32(p._raw - 1)
-}
 
 _session_find :: proc(h: ^Holder, id: u32) -> ^Session {
 	for slot in h.live[:h.count] do if h.sessions[slot].id == id do return &h.sessions[slot]
@@ -88,13 +81,13 @@ _session_watch :: proc(h: ^Holder, s: ^Session) {
 }
 
 // _session_forget releases a session. Output not at EOF (someone still holds
-// the tty) or a live child → pty_hangup; an unreaped child becomes an orphan.
+// the tty) or a live child → pty.hangup; an unreaped child becomes an orphan.
+// A reaped child handle is already invalid, so pty.hangup never signals its pid.
 _session_forget :: proc(h: ^Holder, s: ^Session) {
 	wait.unwatch(&h.set, s.watch)
-	if !s.eof || !s.reaped {
-		pty.pty_hangup(_master_raw_fd(s.master), s.pid)
-		s.master = {}
-		if !s.reaped do _orphan_add(h, s.pid)
+	if !s.eof || pty.child_valid(s.child) {
+		pty.hangup(&s.master, &s.child)
+		if pty.child_valid(s.child) do _orphan_add(h, s.child)
 	} else {
 		pty.close(&s.master)
 	}
@@ -228,44 +221,35 @@ _reap_all :: proc(h: ^Holder, now: i64) {
 	for slot in h.live[:h.count] {
 		s := &h.sessions[slot]
 		if s.reaped do continue
-		status: c.int
-		if posix.waitpid(posix.pid_t(s.pid), &status, {.NOHANG}) != posix.pid_t(s.pid) do continue
+		status, reaped, gone := pty.try_reap(&s.child)
+		if !reaped && !gone do continue
 		s.reaped = true
-		s.exit = _exit_from_status(status)
+		if reaped {
+			s.exit = {
+				code     = status.code,
+				signaled = status.kind == .Signaled,
+				signal   = status.raw_signal,
+			}
+		}
 		s.exit_deadline = now + _ms(HOLDER_EXIT_FLOW_MS)
 		s.exit_max_deadline = now + _ms(HOLDER_EXIT_MAX_MS)
 		_session_check_exit(h, s, now)
 	}
-	for &pid in h.orphans {
-		if pid <= 0 do continue
-		status: c.int
-		r := posix.waitpid(posix.pid_t(pid), &status, {.NOHANG})
-		if r == posix.pid_t(pid) || (r < 0 && posix.errno() == .ECHILD) do pid = 0
+	for &orphan in h.orphans {
+		if !pty.child_valid(orphan) do continue
+		_, _, _ = pty.try_reap(&orphan)
 	}
 }
 
-@(private = "file")
-_exit_from_status :: proc(status: c.int) -> (e: proto.Exit_Msg) {
-	// WIFEXITED first: on Linux core:sys/posix's WIFSIGNALED is true for exit
-	// status 0 (its musl port does `(x & 0xffff) - 1 < 0xff` signed; glibc's
-	// bits/waitstatus.h gives false), so exit 0 would read as signal 0.
-	if posix.WIFEXITED(status) {
-		e.code = i32(posix.WEXITSTATUS(status))
-	} else if posix.WIFSIGNALED(status) {
-		e.signaled = true
-		e.signal = i32(posix.WTERMSIG(status))
-		e.code = 128 + e.signal
-	}
-	return
-}
-
-_orphan_add :: proc(h: ^Holder, pid: i32) {
+_orphan_add :: proc(h: ^Holder, child: pty.Child) {
 	for &o in h.orphans {
-		if o <= 0 {
-			o = pid
+		if !pty.child_valid(o) {
+			o = child
 			return
 		}
 	}
+	c := child
+	pty.child_close(&c)
 }
 
 // _orphans_reap_wait reaps hung-up children at exit (≤ 1 s, they were SIGKILLed).
@@ -274,8 +258,9 @@ _orphans_reap_wait :: proc(h: ^Holder) {
 	for _now() < deadline {
 		left := false
 		_reap_all(h, _now())
-		for o in h.orphans do left ||= o > 0
+		for o in h.orphans do left ||= pty.child_valid(o)
 		if !left do return
-		posix.poll(nil, 0, 10)
+		time.sleep(10 * time.Millisecond)
 	}
+	for &o in h.orphans do pty.child_close(&o)
 }

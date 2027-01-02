@@ -3,7 +3,6 @@ package feature_holder
 // Messages from the core (catalog: packages/session_wire/msg.odin). A request
 // that does not decode is hostile: the link is dropped.
 
-import "core:sys/posix"
 import byte_ring "../../core/byte_ring"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
@@ -74,7 +73,9 @@ _on_signal :: proc(h: ^Holder, f: ipc.Link_Frame) -> bool {
 	r := codec.wire_reader(f.body)
 	sig := codec.wr_i32(&r)
 	if !codec.wr_done(&r) || sig < 1 || sig > 64 do return false
-	if s := _session_find(h, f.channel); s != nil && !s.reaped do pty.pty_signal(-1 if s.eof else _master_raw_fd(s.master), s.pid, posix.Signal(sig))
+	if s := _session_find(h, f.channel); s != nil && !s.reaped {
+		_, _ = pty.signal_raw(pty.Pty{} if s.eof else s.master, &s.child, sig)
+	}
 	return true
 }
 

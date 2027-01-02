@@ -101,7 +101,7 @@ Holder :: struct {
 	exit_code:     int,
 	sup:           Supervisor,
 	signals:       Signal_State,
-	orphans:       [HOLDER_MAX_SESSIONS]i32, // released, not yet reaped children
+	orphans:       [HOLDER_MAX_SESSIONS]pty.Child, // released, not yet reaped children
 	msg_buf:       [16 * 1024]u8, // WELCOME / PROC_INFO encoding scratch
 	read_buf:      [HOLDER_READ_CHUNK]u8, // one drained frame (a stack array would be zeroed per read)
 }

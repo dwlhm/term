@@ -125,8 +125,6 @@ OS_ALLOWLIST := [?]OS_Allow_Entry{
 	{"src/features/client_vt/client_vt_link.odin", {.Core_Sys}},
 	{"src/features/history_tier/tier.odin", {.Core_Sys}},
 	{"src/features/holder/holder_env.odin", {.Core_Sys}},
-	{"src/features/holder/holder_msg.odin", {.Core_Sys}},
-	{"src/features/holder/holder_session.odin", {.Core_Sys}},
 	{"src/features/holder/holder_shell.odin", {.Odin_OS}},
 	{"src/features/holder/holder_shell_cache.odin", {.Core_Sys}},
 	{"src/features/holder/holder_supervise.odin", {.Core_Sys}},
