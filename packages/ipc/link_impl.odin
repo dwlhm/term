@@ -170,7 +170,7 @@ _link_new :: proc(l: ^Link, at: Endpoint, proto: codec.Protocol, set: ^Poll_Set,
 	if p, err = _protocol_resolve(proto, true); err.kind != .None do return
 	o: Link_Opts
 	if o, err = _link_opts(opts); err.kind != .None do return
-	if _poll(set) == nil do return nil, "", {kind = .Closed, reason = "the poll set is not open"}
+	if !_poll_open(set) do return nil, "", {kind = .Closed, reason = "the poll set is not open"}
 	k = new(_Link)
 	k^ = {set = set^, proto = p, opts = o, allocator = context.allocator}
 	stream_conn_reserve(&k.conn, o.backlog)

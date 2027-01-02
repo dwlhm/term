@@ -11,6 +11,7 @@ import "core:sync"
 import "core:thread"
 import ipc "../"
 import codec "../codec"
+import wait_host "../../wait/driver/host"
 
 ROLE_CLIENT :: u8(1)
 ECHO        :: u8(20) // str text → ECHO_BACK
@@ -46,7 +47,7 @@ serve :: proc(s: ^Echo_Server) {
 	}
 }
 
-call :: proc(at: ipc.Endpoint, text: string) -> (got: string, err: ipc.Error) {
+call :: proc(at: ipc.Endpoint, text: string, out: []u8) -> (got: string, err: ipc.Error) {
 	c: ipc.Client
 	if err = ipc.client_open(&c, at, protocol(), {role = ROLE_CLIENT}); err.kind != .None do return
 	defer ipc.client_close(&c)
@@ -56,9 +57,13 @@ call :: proc(at: ipc.Endpoint, text: string) -> (got: string, err: ipc.Error) {
 	a: ipc.Answer
 	if a, err = ipc.client_call(&c, ECHO, codec.wire_bytes_written(&w)); err.kind != .None do return
 	r := codec.wire_reader(a.body)
-	got = codec.wr_str(&r)
-	if !codec.wr_done(&r) do err = {kind = .Bad_Reply}
-	return
+	s := codec.wr_str(&r)
+	if !codec.wr_done(&r) || len(s) > len(out) {
+		err = {kind = .Bad_Reply}
+		return
+	}
+	copy(out, s)
+	return string(out[:len(s)]), {}
 }
 
 // run serves and calls once; Error is a struct, so every step checks kind.
@@ -79,14 +84,16 @@ run :: proc() -> (err: ipc.Error) {
 		thread.join(th)
 		thread.destroy(th)
 	}
+	out: [64]u8
 	got: string
-	if got, err = call(at, "hello"); err.kind != .None do return
+	if got, err = call(at, "hello", out[:]); err.kind != .None do return
 	if got != "hello" do return {kind = .Bad_Reply, reason = got}
 	fmt.println("echo:", got)
 	return
 }
 
 main :: proc() {
+	wait_host.register()
 	if err := run(); err.kind != .None {
 		fmt.eprintln("ipc echo:", ipc.error_message(err), err.reason)
 		os.exit(1)

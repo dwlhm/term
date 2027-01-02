@@ -16,6 +16,7 @@ import "core:c"
 import "core:os"
 import "core:sys/posix"
 import ipc "../"
+import wait_host "../../wait/driver/host"
 
 CHILD_FLAG      :: "--ipc-contract-child"
 CHILD_LIFE_MS   :: 10_000
@@ -29,6 +30,7 @@ _child_main :: proc "contextless" () {
 	args := runtime.args__
 	if len(args) < 5 || string(args[1]) != CHILD_FLAG do return
 	context = runtime.default_context()
+	wait_host.register()
 	at := ipc.Endpoint{dir = string(args[3]), name = string(args[4])}
 	switch string(args[2]) {
 	case "serve":  posix._exit(_child_serve(at, false))
