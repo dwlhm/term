@@ -1,10 +1,9 @@
 package ipc_contract
 
-// P49: a client driven by a loop of the caller's own (client_pollfd, then
-// client_poll NO_WAIT): answers come once its fd is ready, NO_WAIT never
+// P49: a client driven by a loop of the caller's own (client_wait_source, then
+// client_poll NO_WAIT): answers come once its source is ready, NO_WAIT never
 // blocks, and a client that waits this way still keeps alive.
 
-import "core:sys/posix"
 import "core:testing"
 import "core:time"
 import ipc "../"
@@ -45,15 +44,15 @@ test_P49_a_client_driven_from_an_outside_poll :: proc(t: ^testing.T) {
 	testing.expect(t, got, "the answer came through the outside loop")
 }
 
-// _outside_wait: what a caller's loop does — poll the client's fd until it
-// is ready or due (the caller then drains client_poll NO_WAIT).
+// _outside_wait: what a caller's loop does — wait_one on client_wait_source
+// until ready or due (the caller then drains client_poll NO_WAIT).
 @(private = "file")
 _outside_wait :: proc(c: ^ipc.Client, ms: int) {
-	pfd, due, ok := ipc.client_pollfd(c)
+	src, want, due_ns, ok := ipc.client_wait_source(c)
 	if !ok do return
-	wait := ms
-	if due != {} do wait = max(0, min(ms, int(time.tick_diff(time.tick_now(), due) / time.Millisecond)))
-	_ = posix.poll(&pfd, 1, i32(wait))
+	wait_ms := ms
+	if due_ns > 0 do wait_ms = max(0, min(ms, int((due_ns - now_ns()) / 1_000_000)))
+	_, _, _ = wait.wait_one(src, want, i32(wait_ms))
 }
 
 @(test)

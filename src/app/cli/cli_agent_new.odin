@@ -13,7 +13,6 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
-import "core:sys/posix"
 import decimal "../../../packages/decimal"
 import client_vt "../../features/client_vt"
 import api "../../features/session_api"
@@ -129,8 +128,8 @@ app_cli_parse_size :: proc(s: string) -> (size: proto.Size_Msg, ok: bool) {
 }
 
 // app_cli_agent_new: `termctl new`; -a/--attach shows the session on the
-// terminal in_fd/out_fd, which is checked before the session is made.
-app_cli_agent_new :: proc(args: []string, in_fd, out_fd: posix.FD) -> int {
+// terminal in_s/out_s, which is checked before the session is made.
+app_cli_agent_new :: proc(args: []string, in_s, out_s: wait.Stream) -> int {
 	spec: proto.Spawn_Msg
 	only: New_Only
 	if !app_cli_parse_new(args, &spec, &only) {
@@ -155,7 +154,7 @@ app_cli_agent_new :: proc(args: []string, in_fd, out_fd: posix.FD) -> int {
 		fmt.eprintln("termctl new: --as requires --contract <file.lua>")
 		return EXIT_USAGE
 	}
-	if only.attach && !posix.isatty(in_fd) do return attach_exit(.No_Terminal, {}, 0)
+	if only.attach && !wait.stream_is_tty(in_s) do return attach_exit(.No_Terminal, {}, 0)
 	c: plat_ipc.Client
 	if err := api.api_open(&c, start = true); err.kind != .None {
 		return app_fail(err)
@@ -169,8 +168,6 @@ app_cli_agent_new :: proc(args: []string, in_fd, out_fd: posix.FD) -> int {
 		return EXIT_OK
 	}
 	plat_ipc.client_close(&c)
-	in_s := wait.Stream{_raw = uintptr(in_fd) + 1} if in_fd >= 0 else {}
-	out_s := wait.Stream{_raw = uintptr(out_fd) + 1} if out_fd >= 0 else {}
 	end, aerr := client_vt.client_vt_run(id, in_s, out_s)
 	return attach_exit(end, aerr, id)
 }

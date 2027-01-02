@@ -193,19 +193,6 @@ client_wait_source :: proc(c: ^Client) -> (src: wait.Source, want: wait.Want, du
 	return _fd_source(k.conn.fd), want, due_ns, true
 }
 
-// client_pollfd tells a loop of the caller's own how to drive the client:
-// wait until pfd is ready (readable, or writable while bytes wait to go) or
-// due passes (the next keepalive; {} = none), then call client_poll(c,
-// NO_WAIT) until it reports .Timeout.
-client_pollfd :: proc(c: ^Client) -> (pfd: posix.pollfd, due: time.Tick, ok: bool) {
-	k := _client(c)
-	if k == nil do return
-	pfd = {fd = k.conn.fd, events = {.IN}}
-	if stream_wants_write(&k.conn) do pfd.events += {.OUT}
-	if k.keepalive_ns > 0 do due = time.Tick{_nsec = k.keepalive_due}
-	return pfd, due, true
-}
-
 // client_interrupt ends the current wait with .Interrupted; safe from a
 // signal handler or another thread.
 client_interrupt :: proc "contextless" (c: ^Client) {

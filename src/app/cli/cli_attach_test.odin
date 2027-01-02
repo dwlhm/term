@@ -12,6 +12,7 @@ import client_vt "../../features/client_vt"
 import rt "../../features/session_runtime"
 import proto "../../../packages/session_wire"
 import plat_ipc "../../../packages/ipc"
+import wait "../../../packages/wait"
 import wait_posix "../../../packages/wait/driver/posix"
 
 import "../testenv"
@@ -132,13 +133,14 @@ test_attach_needs_a_terminal :: proc(t: ^testing.T) {
 	testing.expect(t, posix.pipe(&fds) == .OK, "pipe")
 	defer { posix.close(fds[0]); posix.close(fds[1]) }
 
-	testing.expect_value(t, app_cli_attach("1", nil, fds[0], fds[1]), EXIT_USAGE)
-	testing.expect_value(t, app_cli_attach("worker", nil, fds[0], fds[1]), EXIT_USAGE)
-	testing.expect_value(t, app_cli_agent_new({"-a", "--", "/bin/sh"}, fds[0], fds[1]), EXIT_USAGE)
-	testing.expect_value(t, app_cli_agent_new({"--attach", "--", "/bin/sh"}, fds[0], fds[1]), EXIT_USAGE)
+	p_in, p_out := wait_posix.fd_stream(fds[0]), wait_posix.fd_stream(fds[1])
+	testing.expect_value(t, app_cli_attach("1", nil, p_in, p_out), EXIT_USAGE)
+	testing.expect_value(t, app_cli_attach("worker", nil, p_in, p_out), EXIT_USAGE)
+	testing.expect_value(t, app_cli_agent_new({"-a", "--", "/bin/sh"}, p_in, p_out), EXIT_USAGE)
+	testing.expect_value(t, app_cli_agent_new({"--attach", "--", "/bin/sh"}, p_in, p_out), EXIT_USAGE)
 	testing.expect(t, !os.exists(fmt.tprintf("%s/core.sock", dir)), "no core was reached")
 
-	end, err := client_vt.client_vt_run(1, wait_posix.fd_stream(fds[0]), wait_posix.fd_stream(fds[1]))
+	end, err := client_vt.client_vt_run(1, p_in, p_out)
 	testing.expect_value(t, end, client_vt.End.No_Terminal)
 	testing.expect_value(t, err.kind, plat_ipc.Error_Kind.None)
 
@@ -177,13 +179,13 @@ test_new_confine_parse :: proc(t: ^testing.T) {
 	defer testenv.restore(&e)
 	dir := fmt.tprintf("%s/sd", e.base)
 	os.set_env(rt.SESSION_DIR_ENV, dir)
-	testing.expect_value(t, app_cli_agent_new({"--as", "claude", "--", "/bin/true"}, posix.STDIN_FILENO, posix.STDOUT_FILENO), EXIT_USAGE)
-	testing.expect_value(t, app_cli_agent_new({"--contract", fmt.tprintf("%s/none.lua", e.base), "--", "/bin/true"}, posix.STDIN_FILENO, posix.STDOUT_FILENO), EXIT_USAGE)
+	testing.expect_value(t, app_cli_agent_new({"--as", "claude", "--", "/bin/true"}, wait.std_stream(.In), wait.std_stream(.Out)), EXIT_USAGE)
+	testing.expect_value(t, app_cli_agent_new({"--contract", fmt.tprintf("%s/none.lua", e.base), "--", "/bin/true"}, wait.std_stream(.In), wait.std_stream(.Out)), EXIT_USAGE)
 
 	// Contract file without allow block is rejected (exit 2)
 	no_allow := fmt.tprintf("%s/no_allow.lua", e.base)
 	_ = os.write_entire_file(no_allow, transmute([]u8)string(`return term.define { name = "only_name" }`))
-	testing.expect_value(t, app_cli_agent_new({"--contract", no_allow, "--", "/bin/true"}, posix.STDIN_FILENO, posix.STDOUT_FILENO), EXIT_USAGE)
+	testing.expect_value(t, app_cli_agent_new({"--contract", no_allow, "--", "/bin/true"}, wait.std_stream(.In), wait.std_stream(.Out)), EXIT_USAGE)
 
 	// Valid contract returns its `name` for default `--as`
 	with_name := fmt.tprintf("%s/worker.lua", e.base)
