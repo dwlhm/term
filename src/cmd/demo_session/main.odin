@@ -4,11 +4,13 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:time"
+import headless "../../adapters/host/headless"
 import session "../../features/session"
 import client_feat "../../features/session_client"
 import hl "../../../packages/headless"
 
 main :: proc() {
+	headless.register()
 	if handled, code := client_feat.client_tier_main(os.args); handled do os.exit(code)
 	if !client_feat.client_use_private_session() do os.exit(1)
 	client := new(client_feat.Client)

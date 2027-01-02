@@ -100,7 +100,7 @@ term-bridge:
 termbridge: term-bridge
 
 term: headless
-	$(ODIN) build src/app/term -out:$(OUT_DIR)/term$(BIN_SUFFIX) $(BUILD_MODE_FLAGS) $(COMMON_FLAGS)
+	$(ODIN) build src/cmd/term -out:$(OUT_DIR)/term$(BIN_SUFFIX) $(BUILD_MODE_FLAGS) $(COMMON_FLAGS)
 
 release: term
 
@@ -353,6 +353,7 @@ ipc-example:
 test-wait:
 	$(ODIN) test packages/wait/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 	$(ODIN) test packages/wait/driver/host/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+	$(ODIN) test src/adapters/host/headless/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
 test-ipc: ipc-example
 	ulimit -n 1024 2>/dev/null || true; $(ODIN) test packages/ipc $(CHECK_FLAGS) $(TEST_FLAGS) -out:build/ipc-private
@@ -650,8 +651,12 @@ check: $(LUA_LIB)
 	$(CARGO) clippy --locked --workspace --all-targets -- -D warnings
 	$(CARGO) fmt --all --check
 	python3 -I scripts/rust_notices.py --check
+	$(ODIN) check src/adapters/darwin/headless $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check src/adapters/linux/headless $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check src/adapters/host/headless $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/cmd/termd $(CHECK_FLAGS)
 	$(ODIN) check src/cmd/termctl $(CHECK_FLAGS)
+	$(ODIN) check src/cmd/term $(CHECK_FLAGS)
 	$(ODIN) check src/cmd/harness_helper $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/cmd/harness_render_terminal $(CHECK_FLAGS)
 	$(ODIN) check src/cmd/harness_composer $(CHECK_FLAGS)
@@ -747,7 +752,7 @@ check: $(LUA_LIB)
 	$(ODIN) check packages/composer/cmd/shadow $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/cmd/image $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/cmd/sprite $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check src/app/term $(CHECK_FLAGS)
+	$(ODIN) check src/app/term $(CHECK_FLAGS) -no-entry-point
 
 clean:
 	rm -rf $(OUT_DIR) $(OUT_DIR)/Term.app $(OUT_DIR)/Term-Dev.app $(OUT_DIR)/Term.dmg $(OUT_DIR)/Term-portable.zip $(OUT_DIR)/dmg_staging build term-app app.bin *.dSYM

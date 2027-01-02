@@ -13,6 +13,7 @@ import grid "../../../packages/vt/grid"
 import damage "../../../packages/vt/damage"
 import egc "../../../packages/vt/egc"
 import byte_ring "../../core/byte_ring"
+import headless "../../adapters/host/headless"
 import session "../../features/session"
 import client_feat "../../features/session_client"
 
@@ -545,6 +546,7 @@ bench_suite5_zero_alloc :: proc() -> Benchmark_Result {
 _client: ^client_feat.Client
 
 main :: proc() {
+	headless.register()
 	if handled, code := client_feat.client_tier_main(os.args); handled do os.exit(code)
 	if !client_feat.client_use_private_session() do os.exit(1)
 	_client = new(client_feat.Client)
