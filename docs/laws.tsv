@@ -53,7 +53,7 @@ termctl	C4 Exit codes	make::check-termctl-exit-codes	this	the real termctl in a 
 termctl	C5 Headless	make::check-headless-symbols	913d831	red: the same check on bin/term
 term	T1 Optional	src/tests::test_headless_binaries_reach_no_gui	this	with make check-headless-symbols (nm)
 term	T2 Local ctl.sock	src/features/session_runtime/tests::test_T2_a_peer_never_redirects_the_control_socket	b06b4c9	the same-uid half: ctl.sock's line server takes connections through the listener D1 holds (ipc line_impl.odin → _listener_take)
-term	T3 UI boundaries	src/app/term::test_no_direct_draw_list_imports_in_app_widgets	this
+term	T3 UI boundaries	src/app/term::test_no_legacy_ui_imports_in_term	this
 termbridge	R1 Key mismatch	bridge/auth::r1_a_dialer_that_is_not_the_pin_gets_no_link	this	at the handshake (bridge/auth, also r1_an_acceptor_that_is_not_the_pin_never_learns_the_dialer, r1_an_accept_without_peer_takes_only_pinned_keys); end to end in make check-termbridge-link (B's core never started; seen red with a mismatched pin taken)
 termbridge	R2 Default deny	make::check-bridge-stream	this	at termd bridge-stream (the policy helper); through termbridge in make check-termbridge-link
 termbridge	R3 Narrow per peer	make::check-bridge-stream	this	at termd bridge-stream (the policy helper); through termbridge in make check-termbridge-link
