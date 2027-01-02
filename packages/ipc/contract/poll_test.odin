@@ -14,18 +14,23 @@ import ipc "../"
 
 @(private = "file")
 _Ready :: struct {
-	ended, other, writable: int,
+	ended, other, writable, due: int,
+	reason:                      ipc.Ended_Reason, // of the last event
 }
 
 @(private = "file")
-_count :: proc(data: rawptr, ev: ipc.Fd_Event) {
+_count :: proc(data: rawptr, ev: ipc.Fd_Event, reason: ipc.Ended_Reason) {
 	r := (^_Ready)(data)
+	r.reason = reason
 	switch ev {
 	case .Ended:    r.ended += 1
 	case .Writable: r.writable += 1
 	case .Readable: r.other += 1
 	}
 }
+
+@(private = "file")
+_count_due :: proc(data: rawptr) { (^_Ready)(data).due += 1 }
 
 // _quiet: a wait of ms with nothing due sleeps it through and calls nothing.
 @(private = "file")
@@ -52,6 +57,7 @@ test_P27_watched_fd_closed_under_the_set :: proc(t: ^testing.T) {
 	posix.close(p[0])
 	ipc.poll_set_wait(&set, now_ns() + 1_000_000_000)
 	testing.expect_value(t, r.ended, 1)
+	testing.expect_value(t, r.reason, ipc.Ended_Reason.Invalid)
 	testing.expect_value(t, r.other, 0)
 	start := time.tick_now()
 	ipc.poll_set_wait(&set, now_ns() + 200_000_000)
@@ -96,6 +102,88 @@ test_P27_want_nothing_pauses_a_readable_fd :: proc(t: ^testing.T) {
 	ipc.poll_set_want(&set, id, {.Readable})
 	ipc.poll_set_wait(&set, now_ns() + 1_000_000_000)
 	testing.expect_value(t, r.other, 1)
+}
+
+// A peer that wrote and left: the input comes first, then one Ended that says
+// why, and the fd is still the caller's to read and close.
+@(test)
+test_P27_hangup_gives_input_then_its_reason :: proc(t: ^testing.T) {
+	testing.set_fail_timeout(t, 10 * time.Second)
+	set: ipc.Poll_Set
+	if !expect_ok(t, ipc.poll_set_init(&set, 8), "poll_set_init") do return
+	defer ipc.poll_set_destroy(&set)
+	p: [2]posix.FD
+	posix.pipe(&p)
+	defer posix.close(p[0])
+	b := u8('x')
+	posix.write(p[1], &b, 1)
+	posix.close(p[1])
+	r: _Ready
+	_, err := ipc.poll_set_watch(&set, p[0], _count, &r)
+	if !expect_ok(t, err, "poll_set_watch") do return
+	ipc.poll_set_wait(&set, now_ns() + 1_000_000_000)
+	testing.expect_value(t, r.other, 1)
+	testing.expect_value(t, r.ended, 1)
+	testing.expect_value(t, r.reason, ipc.Ended_Reason.Hangup)
+	testing.expect_value(t, posix.read(p[0], &b, 1), 1)
+	_quiet(t, &set, &r, 200)
+}
+
+// A watch's deadline runs once, also while it is paused, leaves the watch in
+// place, and can be moved or taken away.
+@(test)
+test_P27_watch_deadline :: proc(t: ^testing.T) {
+	testing.set_fail_timeout(t, 10 * time.Second)
+	set: ipc.Poll_Set
+	if !expect_ok(t, ipc.poll_set_init(&set, 8), "poll_set_init") do return
+	defer ipc.poll_set_destroy(&set)
+	p: [2]posix.FD
+	posix.pipe(&p)
+	defer { posix.close(p[0]); posix.close(p[1]) }
+	r: _Ready
+	start := time.tick_now()
+	id, err := ipc.poll_set_watch(&set, p[0], _count, &r, {}, now_ns() + 50_000_000, _count_due)
+	if !expect_ok(t, err, "poll_set_watch") do return
+	ipc.poll_set_wait(&set, now_ns() + 1_000_000_000)
+	took := ms_since(start)
+	testing.expectf(t, took >= 45 && took < 900, "the deadline ended the wait after %.0f ms", took)
+	testing.expect_value(t, r.due, 1)
+	_quiet(t, &set, &r, 100)
+
+	ipc.poll_set_due(&set, id, now_ns() + 50_000_000)
+	ipc.poll_set_wait(&set, now_ns() + 1_000_000_000)
+	testing.expect_value(t, r.due, 2)
+	ipc.poll_set_due(&set, id, now_ns() + 50_000_000)
+	ipc.poll_set_due(&set, id, 0)
+	_quiet(t, &set, &r, 100)
+
+	b := u8('x')
+	posix.write(p[1], &b, 1)
+	ipc.poll_set_want(&set, id, {.Readable})
+	ipc.poll_set_wait(&set, now_ns() + 1_000_000_000)
+	testing.expect_value(t, r.other, 1)
+
+	ipc.poll_set_due(&set, id, now_ns() + 50_000_000)
+	ipc.poll_set_unwatch(&set, id)
+	ipc.poll_set_due(&set, id, now_ns() + 50_000_000) // a stale id changes nothing
+	_quiet(t, &set, &r, 100)
+}
+
+@(test)
+test_P27_deadline_needs_a_callback :: proc(t: ^testing.T) {
+	set: ipc.Poll_Set
+	if !expect_ok(t, ipc.poll_set_init(&set, 8), "poll_set_init") do return
+	defer ipc.poll_set_destroy(&set)
+	p: [2]posix.FD
+	posix.pipe(&p)
+	defer { posix.close(p[0]); posix.close(p[1]) }
+	r: _Ready
+	_, err := ipc.poll_set_watch(&set, p[0], _count, &r, {}, now_ns() + 50_000_000)
+	testing.expect_value(t, err.kind, ipc.Error_Kind.Bad_Opts)
+	id, ok := ipc.poll_set_watch(&set, p[0], _count, &r, {})
+	if !expect_ok(t, ok, "poll_set_watch") do return
+	ipc.poll_set_due(&set, id, now_ns() + 50_000_000) // no on_due: nothing to run
+	_quiet(t, &set, &r, 100)
 }
 
 @(private = "file")

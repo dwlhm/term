@@ -230,7 +230,7 @@ _bridge_write_stdin :: proc(c: ^Core, s: ^Core_Session, data: []u8) {
 }
 
 @(private = "file")
-_on_bridge_in :: proc(user: rawptr, ev: ipc.Fd_Event) {
+_on_bridge_in :: proc(user: rawptr, ev: ipc.Fd_Event, _: ipc.Ended_Reason) {
 	l := (^Core_Link)(user)
 	s := core_session_find(l.core, l.id)
 	if s == nil || !s.bridge.proc_.active do return
@@ -260,7 +260,7 @@ _on_bridge_in :: proc(user: rawptr, ev: ipc.Fd_Event) {
 }
 
 @(private = "file")
-_on_bridge_out :: proc(user: rawptr, ev: ipc.Fd_Event) {
+_on_bridge_out :: proc(user: rawptr, ev: ipc.Fd_Event, _: ipc.Ended_Reason) {
 	l := (^Core_Link)(user)
 	s := core_session_find(l.core, l.id)
 	if s == nil || !s.bridge.proc_.active do return

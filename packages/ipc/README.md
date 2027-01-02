@@ -13,7 +13,7 @@ The package exposes three primary communication models and an asynchronous poll 
 ```
 +--------------------------------------------------------------------------+
 |                               Poll_Set                                   |
-|             (kqueue on Darwin / epoll on Linux, wake pipe)               |
+|             (kqueue on Darwin / poll on Linux, wake pipe)                |
 +---------------------+-------------------------------+--------------------+
                       |                               |
               +-------v-------+               +-------v-------+
@@ -39,8 +39,9 @@ The package exposes three primary communication models and an asynchronous poll 
 - Buffered control channel and bulk data channel separation with credit-based flow control.
 
 ### `Poll_Set` (High-Performance Event Loop)
-- Wraps OS event multiplexing (`kqueue` on macOS/Darwin, `epoll` on Linux).
-- Supports registered socket/fd interest (`.IN`, `.OUT`), timeouts (`due` deadlines), and async-signal-safe waking (`poll_set_wake_fd` + `poll_set_poke_fd`; see `api_poll.odin` for the block/clear/restore/unblock teardown contract).
+- Wraps OS event multiplexing (`kqueue` on macOS/Darwin, `poll` on Linux).
+- `poll_set_watch` reports `Readable`, `Writable` and, once, `Ended` with its reason (`Hangup`, `Error`, `Invalid`); a watch may also carry a deadline (`poll_set_due`).
+- Supports async-signal-safe waking (`poll_set_wake_fd` + `poll_set_poke_fd`; see `api_poll.odin` for the block/clear/restore/unblock teardown contract).
 
 ---
 

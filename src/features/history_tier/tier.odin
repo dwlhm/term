@@ -113,7 +113,7 @@ _history_main_loop :: proc(
 }
 
 @(private = "file")
-_on_client_ready :: proc(data: rawptr, ev: ipc.Fd_Event) {}
+_on_client_ready :: proc(data: rawptr, ev: ipc.Fd_Event, _: ipc.Ended_Reason) {}
 
 @(private = "file")
 _fd_want_from_pollfd :: proc(pfd: posix.pollfd) -> ipc.Fd_Want {

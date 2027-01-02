@@ -17,10 +17,10 @@ _Source :: struct {
 	fd:    posix.FD,
 	want:  posix.Poll_Event,
 	on:    proc(data: rawptr, rev: posix.Poll_Event), // package sources
-	watch: proc(data: rawptr, ev: Fd_Event),         // poll_set_watch
+	watch: Watch_Proc,                               // poll_set_watch
 	data:  rawptr,
 	due:    i64,              // 0 = none; cleared before on_due runs
-	on_due: proc(data: rawptr),
+	on_due: Due_Proc,
 	gen:   u16,
 	used:  bool,
 }
@@ -126,12 +126,22 @@ _poll_deadlines :: proc(p: ^_Poll) {
 @(private = "file")
 _watch_ready :: proc(p: ^_Poll, s: ^_Source, rev: posix.Poll_Event) {
 	cb, data, gen := s.watch, s.data, s.gen
-	ended := rev & {.NVAL, .ERR, .HUP} != {}
-	if .IN in rev && .NVAL not_in rev do cb(data, .Readable)
-	if .OUT in rev && !ended && s.used && s.gen == gen do cb(data, .Writable)
-	if !ended || !s.used || s.gen != gen do return // unwatched (or replaced) in its callback
+	reason := _ended_reason(rev)
+	if .IN in rev && reason != .Invalid do cb(data, .Readable, .None)
+	if .OUT in rev && reason == .None && s.used && s.gen == gen do cb(data, .Writable, .None)
+	if reason == .None || !s.used || s.gen != gen do return // unwatched (or replaced) in its callback
 	_poll_free_source(p, s)
-	cb(data, .Ended)
+	cb(data, .Ended, reason)
+}
+
+@(private = "file")
+_ended_reason :: proc(rev: posix.Poll_Event) -> Ended_Reason {
+	switch {
+	case .NVAL in rev: return .Invalid
+	case .ERR in rev:  return .Error
+	case .HUP in rev:  return .Hangup
+	}
+	return .None
 }
 
 @(private)

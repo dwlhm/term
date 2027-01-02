@@ -73,7 +73,7 @@ _holder_wants :: proc(h: ^Holder) {
 }
 
 // _session_ready: a master's readiness from the Poll_Set.
-_session_ready :: proc(data: rawptr, ev: ipc.Fd_Event) {
+_session_ready :: proc(data: rawptr, ev: ipc.Fd_Event, _: ipc.Ended_Reason) {
 	s := (^Session)(data)
 	if !s.used || s.eof do return
 	switch ev {

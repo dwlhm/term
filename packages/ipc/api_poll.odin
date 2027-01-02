@@ -17,6 +17,19 @@ Fd_Event :: enum u8 {
 	Ended, // NVAL/ERR/HUP: the fd is no longer watched afterwards
 }
 
+// Ended_Reason: why a watch ended; .None for every other event. When several
+// hold at once the first of Invalid, Error, Hangup is given.
+Ended_Reason :: enum u8 {
+	None,
+	Hangup,  // HUP: the other side is gone; input may be left to read
+	Error,   // ERR
+	Invalid, // NVAL: the fd was closed under the set. Its number may already
+	         // belong to someone else: do not close it
+}
+
+Watch_Proc :: #type proc(data: rawptr, ev: Fd_Event, reason: Ended_Reason)
+Due_Proc :: #type proc(data: rawptr)
+
 Fd_Watch :: distinct u32
 
 // Fd_Want: what a watch waits for now; {} pauses it (and then Ended cannot
@@ -135,15 +148,24 @@ poll_set_woken :: proc(set: ^Poll_Set) -> bool {
 
 // poll_set_watch adds a non-IPC fd (a PTY master, stdin). The caller keeps
 // owning fd; on_ready runs from poll_set_wait with Readable, Writable (as
-// want asks) and, once the fd hangs up or breaks, Ended: the watch is gone
-// after that.
-poll_set_watch :: proc(set: ^Poll_Set, fd: posix.FD, on_ready: proc(data: rawptr, ev: Fd_Event), data: rawptr, want := Fd_Want{.Readable}) -> (Fd_Watch, Error) {
+// want asks) and, once the fd hangs up or breaks, Ended with its reason: the
+// watch is gone after that. on_due runs once when due_ns
+// (time.tick_now()._nsec; 0 = none) passes, also while the watch is paused,
+// and leaves the watch in place; poll_set_due sets the next one.
+poll_set_watch :: proc(set: ^Poll_Set, fd: posix.FD, on_ready: Watch_Proc, data: rawptr, want := Fd_Want{.Readable}, due_ns: i64 = 0, on_due: Due_Proc = nil) -> (Fd_Watch, Error) {
 	p := _poll(set)
 	if p == nil do return 0, {kind = .Closed, reason = "poll set is not open"}
 	if fd < 0 || on_ready == nil do return 0, {kind = .Bad_Opts, reason = "nothing to watch"}
-	id, ok := _poll_add(p, {fd = fd, want = _want_events(want), watch = on_ready, data = data})
+	if due_ns > 0 && on_due == nil do return 0, {kind = .Bad_Opts, reason = "a deadline needs on_due"}
+	id, ok := _poll_add(p, {fd = fd, want = _want_events(want), watch = on_ready, data = data, due = due_ns, on_due = on_due})
 	if !ok do return 0, {kind = .Busy, reason = "poll set is full"}
 	return Fd_Watch(id), {}
+}
+
+// poll_set_due moves a watch's deadline (0 = none). Only a watch made with
+// on_due has one.
+poll_set_due :: proc(set: ^Poll_Set, id: Fd_Watch, due_ns: i64) {
+	if s := _poll_source(_poll(set), u32(id)); s != nil && s.watch != nil && s.on_due != nil do s.due = due_ns
 }
 
 // poll_set_want changes what a watch waits for.
