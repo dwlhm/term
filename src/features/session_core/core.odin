@@ -10,6 +10,7 @@ import proto "../../../packages/session_wire"
 import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 import hl "../../../packages/headless"
+import wait "../../../packages/wait"
 
 CORE_MAX_SESSIONS   :: hl.ENGINE_SESSIONS_MAX
 CORE_MAX_HOLDERS    :: 4
@@ -124,7 +125,7 @@ Core :: struct {
 	grace_ns:    i64, // in effect: the start grace until anything was served, then idle_ns
 	idle_ns:     i64, // TERM_CORE_GRACE_MS: how long the core stays once it is empty again
 	owned:       bool, // SESSION_OWNED_ENV: sessions end with the owner's last viewer
-	set:         ipc.Poll_Set, // core_request_stop / SIGTERM poke it
+	set:         wait.Poll_Set, // core_request_stop / SIGTERM poke it
 	holders:     [CORE_MAX_HOLDERS]Core_Holder,
 	sessions:    [CORE_MAX_SESSIONS]Core_Session,
 	viewers:        [CORE_MAX_VIEWERS]Core_Viewer,
@@ -182,7 +183,7 @@ core_new :: proc() -> ^Core {
 core_run :: proc() -> int {
 	c := core_new()
 	defer core_destroy(c)
-	if err := ipc.poll_set_init(&c.set, CORE_MAX_POLL); err.kind != .None do return 1
+	if err := wait.init(&c.set, CORE_MAX_POLL); err != .None do return 1
 	if err := core_listen(c); err.kind != .None do return 0 if err.kind == .Already_Running else 1
 	_stop_open(c)
 	_install_stop_signals()
@@ -223,7 +224,7 @@ core_destroy :: proc(c: ^Core) {
 	hl.engine_destroy(&c.engine)
 	delete(c.frame_out)
 	delete(c.msg)
-	ipc.poll_set_destroy(&c.set)
+	wait.destroy(&c.set)
 	free(c)
 }
 

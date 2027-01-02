@@ -7,7 +7,7 @@ package feature_session_core
 
 import "core:sync"
 import "core:sys/posix"
-import ipc "../../../packages/ipc"
+import wait "../../../packages/wait"
 
 @(private = "file")
 _stop_requested: bool
@@ -15,9 +15,9 @@ _stop_requested: bool
 @(private = "file")
 _shutdown_requested: bool
 
-// _stop_wake_fd: the running core's wake pipe write end, -1 when none runs.
+// _stop_wake: the running core's wake token, 0 when none runs.
 @(private = "file")
-_stop_wake_fd: posix.FD = -1
+_stop_wake: uintptr
 
 @(private = "file")
 _stop_old_term: posix.sigaction_t
@@ -31,13 +31,13 @@ _stop_signals_installed: bool
 // core_request_stop asks the running core to stop (as SIGTERM does).
 core_request_stop :: proc "contextless" () {
 	sync.atomic_store(&_stop_requested, true)
-	ipc.poll_set_poke_fd(sync.atomic_load(&_stop_wake_fd))
+	wait.wake_signal({_raw = sync.atomic_load(&_stop_wake)})
 }
 
 // core_request_shutdown asks the running core to shut down completely (no handover).
 core_request_shutdown :: proc "contextless" () {
 	sync.atomic_store(&_shutdown_requested, true)
-	ipc.poll_set_poke_fd(sync.atomic_load(&_stop_wake_fd))
+	wait.wake_signal({_raw = sync.atomic_load(&_stop_wake)})
 }
 
 @(private)
@@ -50,19 +50,19 @@ _shutdown_is_requested :: proc() -> bool { return sync.atomic_load(&_shutdown_re
 _stop_open :: proc(c: ^Core) {
 	sync.atomic_store(&_stop_requested, false)
 	sync.atomic_store(&_shutdown_requested, false)
-	sync.atomic_store(&_stop_wake_fd, ipc.poll_set_wake_fd(&c.set))
+	sync.atomic_store(&_stop_wake, wait.wake_token(&c.set)._raw)
 }
 
 @(private)
 _stop_close :: proc(c: ^Core) {
-	fd := ipc.poll_set_wake_fd(&c.set)
-	if fd < 0 do return
+	tok := wait.wake_token(&c.set)._raw
+	if tok == 0 do return
 	mask, old_mask: posix.sigset_t
 	posix.sigemptyset(&mask)
 	posix.sigaddset(&mask, .SIGTERM)
 	posix.sigaddset(&mask, .SIGINT)
 	posix.pthread_sigmask(.BLOCK, &mask, &old_mask)
-	_, cleared := sync.atomic_compare_exchange_strong(&_stop_wake_fd, fd, posix.FD(-1))
+	_, cleared := sync.atomic_compare_exchange_strong(&_stop_wake, tok, uintptr(0))
 	if cleared && _stop_signals_installed {
 		posix.sigaction(.SIGTERM, &_stop_old_term, nil)
 		posix.sigaction(.SIGINT, &_stop_old_int, nil)

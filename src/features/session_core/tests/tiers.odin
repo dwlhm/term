@@ -16,6 +16,7 @@ import core ".."
 import rt "../../session_runtime"
 import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
+import wait "../../../../packages/wait"
 
 Tiers :: struct {
 	dir_buf:     [64]u8,
@@ -104,9 +105,9 @@ tiers_stop :: proc(t: ^Tiers) -> bool {
 @(private = "file")
 _holder_force_shutdown :: proc(t: ^Tiers) {
 	at := ipc.Endpoint{t.dir, t.hsock[len(t.dir) + 1:]}
-	set: ipc.Poll_Set
-	if ipc.poll_set_init(&set, 4).kind != .None do return
-	defer ipc.poll_set_destroy(&set)
+	set: wait.Poll_Set
+	if wait.init(&set, 4) != .None do return
+	defer wait.destroy(&set)
 	link: ipc.Link
 	if ipc.link_dial(&link, at, proto.holder(), u8(proto.Stream_Role.Core), &set, {backlog = 1 << 20}).kind != .None do return
 	defer ipc.link_close(&link)
@@ -114,7 +115,7 @@ _holder_force_shutdown :: proc(t: ^Tiers) {
 	ipc.link_send(&link, proto.MSG_GOODBYE, 0, b[:])
 	deadline := time.tick_now()._nsec + 3_000_000_000
 	for time.tick_now()._nsec < deadline && !sync.atomic_load(&t.holder_done) {
-		ipc.poll_set_wait(&set, min(deadline, time.tick_now()._nsec + 50_000_000))
+		wait.wait(&set, min(deadline, time.tick_now()._nsec + 50_000_000))
 		for _ in ipc.link_next(&link) {}
 	}
 }
