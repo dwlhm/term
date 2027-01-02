@@ -100,7 +100,9 @@ _read :: proc(p: pty.Pty, buf: []u8) -> (n: int, eof: bool, would_block: bool) {
 _write :: proc(p: pty.Pty, data: []u8) -> (n: int, would_block: bool, broken: bool) {
 	if state.write_broken do return 0, false, true
 	if state.write_block do return 0, true, false
+	if len(data) == 0 do return 0, false, false
 	room := len(state.written) - state.written_n
+	if room == 0 do return 0, true, false
 	k := min(len(data), room)
 	copy(state.written[state.written_n:], data[:k])
 	state.written_n += k

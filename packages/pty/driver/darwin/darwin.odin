@@ -32,6 +32,8 @@ _PROC_PIDVNODEPATHINFO_SIZE :: 2352
 @(private = "file")
 _CWD_PATH_OFFSET :: 152
 @(private = "file")
+_MAXPATHLEN :: 1024
+@(private = "file")
 _PROC_NAME_BUF :: 256
 
 @(private = "file")
@@ -102,7 +104,7 @@ _proc_name :: proc(pid: posix.pid_t, out_buf: []u8) -> string {
 	name_buf: [_PROC_NAME_BUF]u8
 	ret := proc_name(c.int(pid), &name_buf[0], c.uint32_t(len(name_buf)))
 	if ret <= 0 do return ""
-	return _copy_cstr(name_buf[:ret], out_buf)
+	return _copy_cstr(name_buf[:min(int(ret), len(name_buf))], out_buf)
 }
 
 @(private = "file")
@@ -111,7 +113,7 @@ _proc_cwd :: proc(pid: posix.pid_t, out_buf: []u8) -> string {
 	vnode_buf: [_PROC_PIDVNODEPATHINFO_SIZE]u8
 	ret := proc_pidinfo(c.int(pid), _PROC_PIDVNODEPATHINFO, 0, &vnode_buf[0], _PROC_PIDVNODEPATHINFO_SIZE)
 	if ret < _PROC_PIDVNODEPATHINFO_SIZE do return ""
-	return _copy_cstr(vnode_buf[_CWD_PATH_OFFSET:], out_buf)
+	return _copy_cstr(vnode_buf[_CWD_PATH_OFFSET:_CWD_PATH_OFFSET + _MAXPATHLEN], out_buf)
 }
 
 @(private = "file")

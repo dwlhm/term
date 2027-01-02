@@ -23,15 +23,32 @@ test_fake_spawn_errors_and_invalid_handles :: proc(t: ^testing.T) {
 	p, c, err = pty.spawn({shell = "missing"})
 	testing.expect_value(t, err, pty.Pty_Error.Exec_Failed)
 
-	// Zero handles are safe no-ops / invalid responses.
+	// Zero handles are safe no-ops / invalid responses even with no driver registered.
+	pty.register_for_test(nil)
+	pty.hangup(nil, nil)
+	pty.close(nil)
+	pty.child_close(nil)
+	_, nr_reaped, nr_gone := pty.try_reap(nil)
+	testing.expect(t, !nr_reaped && nr_gone, "try_reap(nil) reports gone")
+	_ = fake.register_for_test()
+
+	caps := pty.capabilities()
+	testing.expect(t, .Int in caps.supported_signals && caps.raw_posix_signals, "fake caps")
 	buf: [8]u8
+	name_buf, cwd_buf: [16]u8
 	n, eof, wb := pty.read({}, buf[:])
 	testing.expect(t, n == 0 && eof && !wb, "read on zero Pty must report EOF")
 	wn, wwb, broken := pty.write({}, buf[:1])
 	testing.expect(t, wn == 0 && !wwb && broken, "write on zero Pty must report broken")
 	testing.expect(t, !pty.set_size({}, 80, 24, 0, 0), "set_size on zero Pty")
 	testing.expect_value(t, pty.foreground_pgid({}), u32(0))
+	fpgid, fname, fcwd := pty.foreground_info({}, name_buf[:], cwd_buf[:])
+	testing.expect(t, fpgid == 0 && fname == "" && fcwd == "", "foreground_info on zero Pty")
 	testing.expect(t, !wait.source_valid(pty.wait_source({})), "zero Pty wait_source is invalid")
+	sok, _ := pty.signal({}, nil, .Int)
+	testing.expect(t, !sok, "signal(nil) refused")
+	srok, _ := pty.signal_raw({}, nil, 15)
+	testing.expect(t, !srok, "signal_raw(nil) refused")
 	pty.close(nil)
 	pty.close(&p)
 	pty.hangup(nil, nil)
@@ -67,6 +84,13 @@ test_fake_read_write_eof_would_block_and_broken :: proc(t: ^testing.T) {
 
 	wn, wwb, broken := pty.write(p, transmute([]u8)string("in"))
 	testing.expect(t, wn == 2 && !wwb && !broken && string(fake.state.written[:fake.state.written_n]) == "in", "write")
+
+	// Filling the fake 64-byte write buffer reports would_block on next non-empty write.
+	fill: [64]u8
+	wn2, wwb2, broken2 := pty.write(p, fill[:])
+	testing.expect(t, wn2 == 62 && !wwb2 && !broken2, "fill remaining write buffer")
+	wn3, wwb3, broken3 := pty.write(p, transmute([]u8)string("z"))
+	testing.expect(t, wn3 == 0 && wwb3 && !broken3, "full fake write buffer reports would_block")
 
 	fake.state.write_block = true
 	wn, wwb, broken = pty.write(p, transmute([]u8)string("x"))

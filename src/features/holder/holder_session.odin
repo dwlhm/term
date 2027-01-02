@@ -248,6 +248,14 @@ _orphan_add :: proc(h: ^Holder, child: pty.Child) {
 			return
 		}
 	}
+	// Array full during a rapid release burst: reclaim any finished orphan first.
+	for &o in h.orphans {
+		_, _, _ = pty.try_reap(&o)
+		if !pty.child_valid(o) {
+			o = child
+			return
+		}
+	}
 	c := child
 	pty.child_close(&c)
 }

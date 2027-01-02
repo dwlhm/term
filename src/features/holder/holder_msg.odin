@@ -88,8 +88,9 @@ _on_proc_query :: proc(h: ^Holder, id: u32) {
 // foreground process group changed (zero work when idle or unchanged).
 _session_sync_pgrp :: proc(h: ^Holder, s: ^Session) {
 	if s.eof do return
-	fg := i32(pty.foreground_pgid(s.master))
-	if fg <= 0 || fg == s.last_pgid do return
+	pgid := pty.foreground_pgid(s.master)
+	if pgid == 0 || pgid > u32(max(i32)) do return
+	if i32(pgid) == s.last_pgid do return
 	_send_proc_info(h, s)
 }
 
@@ -100,7 +101,9 @@ _send_proc_info :: proc(h: ^Holder, s: ^Session) {
 	info: proto.Proc_Info_Msg
 	if !s.eof {
 		pgid, name, cwd := pty.foreground_info(s.master, name_buf[:], cwd_buf[:])
-		info.pgid, info.name, info.cwd = i32(pgid), name, cwd
+		if pgid <= u32(max(i32)) {
+			info.pgid, info.name, info.cwd = i32(pgid), name, cwd
+		}
 	}
 	s.last_pgid = info.pgid
 	w := codec.wire_writer(h.msg_buf[:])

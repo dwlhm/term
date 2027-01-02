@@ -117,6 +117,12 @@ _slice_has :: proc(list: []string, s: string) -> bool {
 	return false
 }
 
+@(private = "file")
+_cleanup :: proc(master: ^pty.Pty, child: ^pty.Child) {
+	pty.hangup(master, child)
+	_, _, _ = _reap_within(child, 500)
+}
+
 @(test)
 test_P1_master_flags_and_child_fds :: proc(t: ^testing.T) {
 	_ensure_pty()
@@ -130,7 +136,7 @@ test_P1_master_flags_and_child_fds :: proc(t: ^testing.T) {
 	}
 	master, child, err := pty.spawn(cfg)
 	if !testing.expect_value(t, err, pty.Pty_Error.None) do return
-	defer pty.hangup(&master, &child)
+	defer _cleanup(&master, &child)
 
 	fd, ok := pty_posix.pty_fd(master)
 	if !testing.expect(t, ok && fd >= 0, "pty_fd") do return
@@ -175,7 +181,7 @@ test_P4_child_sees_the_last_size :: proc(t: ^testing.T) {
 	cfg := pty.Pty_Config{shell = "/bin/sh", argv = {"-c", "/bin/sleep 0.3; stty size; echo END"}, cols = 80, rows = 24, env = {"PATH=/bin:/usr/bin"}}
 	master, child, err := pty.spawn(cfg)
 	if !testing.expect_value(t, err, pty.Pty_Error.None) do return
-	defer pty.hangup(&master, &child)
+	defer _cleanup(&master, &child)
 	testing.expect(t, pty.set_size(master, 100, 30, 0, 0))
 	testing.expect(t, pty.set_size(master, 132, 43, 0, 0))
 	out := _read_until(master, "END", 3000)
@@ -243,6 +249,13 @@ test_spawn_path_fallback_login_and_no_stray_dash_l :: proc(t: ^testing.T) {
 	testing.set_fail_timeout(t, 10 * time.Second)
 
 	// Bare name resolved on env's PATH, skipping directories.
+	cfg_pos := pty.Pty_Config{shell = "sh", argv = {"-c", "echo PATH_OK"}, cols = 80, rows = 24, env = {"PATH=/bin:/usr/bin"}}
+	m_pos, c_pos, err_pos := pty.spawn(cfg_pos)
+	if !testing.expect_value(t, err_pos, pty.Pty_Error.None) do return
+	out_pos := _read_until(m_pos, "PATH_OK", 3000)
+	_cleanup(&m_pos, &c_pos)
+	testing.expectf(t, strings.contains(out_pos, "PATH_OK"), "bare sh via env PATH: %q", out_pos)
+
 	cfg_dir := pty.Pty_Config{shell = "bin", cols = 80, rows = 24, env = {"PATH=/usr:/nowhere"}}
 	_, c_dir, err_dir := pty.spawn(cfg_dir)
 	testing.expect(t, err_dir == .Exec_Failed && !pty.child_valid(c_dir), "directory on PATH must not exec")
@@ -383,7 +396,7 @@ test_foreground_info_and_zero_alloc :: proc(t: ^testing.T) {
 	cfg := pty.Pty_Config{shell = "/bin/sh", argv = {"-c", "echo ready; exec /bin/sleep 30"}, cwd = "/tmp", cols = 80, rows = 24}
 	master, child, err := pty.spawn(cfg)
 	if !testing.expect_value(t, err, pty.Pty_Error.None) do return
-	defer pty.hangup(&master, &child)
+	defer _cleanup(&master, &child)
 
 	_read_until(master, "ready", 3000)
 	time.sleep(100 * time.Millisecond)
@@ -395,14 +408,82 @@ test_foreground_info_and_zero_alloc :: proc(t: ^testing.T) {
 
 	before := track.total_allocation_count
 	name_buf, cwd_buf: [256]u8
+	read_buf: [64]u8
+	_ = pty.wait_source(master)
+	_, _, _ = pty.read(master, read_buf[:])
+	_, _, _ = pty.write(master, transmute([]u8)string(""))
+	_, _, _ = pty.try_reap(&child)
 	pgid, name, cwd := pty.foreground_info(master, name_buf[:], cwd_buf[:])
 	fg := pty.foreground_pgid(master)
+	resized := pty.set_size(master, 100, 40, 0, 0)
 	testing.expect_value(t, track.total_allocation_count, before)
+	testing.expect(t, resized, "set_size")
 	testing.expect_value(t, pgid, child.pid)
 	testing.expect_value(t, fg, child.pid)
 	testing.expectf(t, name == "sleep", "foreground name: %q", name)
 	testing.expectf(t, strings.has_suffix(cwd, "/tmp"), "foreground cwd: %q", cwd)
-	testing.expect(t, pty.set_size(master, 100, 40, 0, 0), "set_size")
+}
+
+@(test)
+test_contract_edge_cases_and_malformed_handles :: proc(t: ^testing.T) {
+	_ensure_pty()
+	testing.set_fail_timeout(t, 10 * time.Second)
+
+	caps := pty.capabilities()
+	testing.expect(t, caps.foreground_job_info && caps.raw_posix_signals && caps.pixel_size, "unix caps")
+	testing.expect(t, .Winch in caps.supported_signals, "SIGWINCH supported")
+
+	_, _, _, _, bad_tty_ok := pty.tty_size(posix.FD(-1))
+	testing.expect(t, !bad_tty_ok, "tty_size(-1) must fail")
+
+	name_buf, cwd_buf: [64]u8
+	zpgid, zname, zcwd := pty.foreground_info({}, name_buf[:], cwd_buf[:])
+	testing.expect(t, zpgid == 0 && zname == "" && zcwd == "", "foreground_info({})")
+
+	_, r_nil, g_nil := pty.try_reap(nil)
+	testing.expect(t, !r_nil && g_nil, "try_reap(nil)")
+
+	// Malformed Child handles (pid=0 or pid=max(u32) casting to pid_t(-1)) must
+	// never reach kill(0, ...) or kill(-1, ...) or waitpid(0/-1, ...).
+	for bad_child in ([]pty.Child{{_raw = 1, pid = 0}, {_raw = 1, pid = max(u32)}}) {
+		bc := bad_child
+		ok1, _ := pty.signal({}, &bc, .Kill)
+		ok2, _ := pty.signal_raw({}, &bc, i32(posix.Signal.SIGKILL))
+		pty.hangup(nil, &bc)
+		_, br, bg := pty.try_reap(&bc)
+		testing.expect(t, !ok1 && !ok2 && !br && bg && !pty.child_valid(bc), "malformed Child safely rejected")
+	}
+
+	// Real spawn: test SIGWINCH, nil child signal, out-of-range raw_sig,
+	// hangup(&p, nil), hangup(nil, &c), double-hangup, and double-reap.
+	cfg := pty.Pty_Config{shell = "/bin/sleep", argv = {"30"}, cols = 80, rows = 24}
+	m, c, err := pty.spawn(cfg)
+	if !testing.expect_value(t, err, pty.Pty_Error.None) do return
+
+	winch_ok, winch_sup := pty.signal(m, &c, .Winch)
+	testing.expect(t, winch_ok && winch_sup, "SIGWINCH delivered")
+
+	nil_ok, _ := pty.signal(m, nil, .Int)
+	testing.expect(t, !nil_ok, "signal with nil child refused")
+	nil_raw_ok, _ := pty.signal_raw(m, nil, i32(posix.Signal.SIGINT))
+	testing.expect(t, !nil_raw_ok, "signal_raw with nil child refused")
+
+	for bad_sig in ([]i32{0, -1, 65}) {
+		ok_bad, sup_bad := pty.signal_raw(m, &c, bad_sig)
+		testing.expectf(t, !ok_bad && sup_bad, "out-of-range raw_sig %d refused", bad_sig)
+	}
+
+	// hangup(&m, nil) closes master without zeroing c; then hangup(nil, &c) kills c.
+	pty.hangup(&m, nil)
+	testing.expect(t, !pty.pty_valid(m) && pty.child_valid(c), "hangup(&m, nil) closes only master")
+	pty.hangup(nil, &c)
+	_, reaped, gone := _reap_within(&c, 500)
+	testing.expect(t, (reaped || gone) && !pty.child_valid(c), "hangup(nil, &c) terminates child")
+
+	// Double hangup and double reap are safe idempotent no-ops.
+	pty.hangup(&m, &c)
+	_, r2, g2 := pty.try_reap(&c)
+	testing.expect(t, !r2 && g2, "double try_reap reports gone")
 }
 
 @(test)

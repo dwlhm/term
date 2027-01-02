@@ -83,8 +83,23 @@ _DRIVER := pty.Driver{
 
 // register_with binds the OS hooks and registers the Unix PTY driver.
 register_with :: proc(hooks: ^Hooks) {
-	_hooks = hooks
+	if hooks == nil do panic("pty_posix: hooks is nil")
+	if hooks.open_pair == nil || hooks.child_attach_tty == nil ||
+	   hooks.set_winsize == nil || hooks.get_winsize == nil ||
+	   hooks.tcgetpgrp == nil || hooks.proc_name == nil || hooks.proc_cwd == nil {
+		panic("pty_posix: required hook proc is nil")
+	}
+	if _hooks != nil && _hooks != hooks do panic("pty_posix: hooks already registered")
 	pty.register(&_DRIVER)
+	_hooks = hooks
+}
+
+// _child_pid validates c and extracts its positive Unix pid.
+@(private = "file")
+_child_pid :: proc "contextless" (c: pty.Child) -> (pid: posix.pid_t, ok: bool) {
+	if c._raw == 0 || c.pid == 0 || c.pid > u32(max(posix.pid_t)) do return 0, false
+	if c._raw != uintptr(c.pid) do return 0, false
+	return posix.pid_t(c.pid), true
 }
 
 // fd_pty wraps a raw Unix master fd as a pty.Pty (fd + 1 sentinel; negative -> invalid).
@@ -126,10 +141,10 @@ _spawn :: proc(cfg: pty.Pty_Config) -> (master: pty.Pty, child: pty.Child, err: 
 	cwd := strings.clone_to_cstring(cfg.cwd) if len(cfg.cwd) > 0 else nil
 	defer delete(cwd)
 
-	cols := u16(max(1, cfg.cols))
-	rows := u16(max(1, cfg.rows))
-	xpixel := u16(cfg.xpixel if cfg.xpixel > 0 else int(cols) * DEFAULT_CELL_WIDTH_PX)
-	ypixel := u16(cfg.ypixel if cfg.ypixel > 0 else int(rows) * DEFAULT_CELL_HEIGHT_PX)
+	cols := u16(clamp(cfg.cols, 1, int(max(u16))))
+	rows := u16(clamp(cfg.rows, 1, int(max(u16))))
+	xpixel := u16(clamp(cfg.xpixel if cfg.xpixel > 0 else int(cols) * DEFAULT_CELL_WIDTH_PX, 0, int(max(u16))))
+	ypixel := u16(clamp(cfg.ypixel if cfg.ypixel > 0 else int(rows) * DEFAULT_CELL_HEIGHT_PX, 0, int(max(u16))))
 
 	pair: Pair
 	if open_err := _hooks.open_pair(&pair, cols, rows, xpixel, ypixel); open_err != .None {
@@ -147,6 +162,12 @@ _spawn :: proc(cfg: pty.Pty_Config) -> (master: pty.Pty, child: pty.Child, err: 
 	if exec_pipe[1] < FIRST_PRIVATE_FD {
 		high := posix.FD(posix.fcntl(exec_pipe[1], .DUPFD, c.int(FIRST_PRIVATE_FD)))
 		posix.close(exec_pipe[1])
+		if high < 0 {
+			posix.close(exec_pipe[0])
+			posix.close(pair.master)
+			posix.close(pair.slave)
+			return {}, {}, .Fork_Failed
+		}
 		exec_pipe[1] = high
 	}
 	_fd_set_cloexec(exec_pipe[0])
@@ -365,8 +386,10 @@ _map_signal :: proc(sig: pty.Signal) -> (posix.Signal, bool) {
 
 @(private = "file")
 _deliver_signal :: proc(p: pty.Pty, child: ^pty.Child, sig: posix.Signal) -> bool {
-	if child == nil || !pty.child_valid(child^) do return false
-	target := -posix.pid_t(child.pid)
+	if child == nil do return false
+	pid, has_pid := _child_pid(child^)
+	if !has_pid do return false
+	target := -pid
 	if fd, ok := pty_fd(p); ok {
 		if fg := _hooks.tcgetpgrp(fd); fg > 0 do target = -fg
 	}
@@ -419,17 +442,20 @@ _kill_all :: proc(target: posix.pid_t) {
 
 @(private = "file")
 _hangup :: proc(p: ^pty.Pty, child: ^pty.Child) {
-	has_child := child != nil && pty.child_valid(child^)
+	pid: posix.pid_t
+	has_child := false
+	if child != nil {
+		pid, has_child = _child_pid(child^)
+	}
 	if p != nil {
 		if fd, ok := pty_fd(p^); ok {
 			fg := _hooks.tcgetpgrp(fd)
-			if fg > 0 && (!has_child || u32(fg) != child.pid) do _kill_all(-fg)
+			if fg > 0 && (!has_child || fg != pid) do _kill_all(-fg)
 			posix.close(fd)
 		}
 		p^ = {}
 	}
 	if !has_child do return
-	pid := posix.pid_t(child.pid)
 	_kill_all(-pid)
 	_kill_all(pid)
 	_, _, _ = _try_reap(child)
@@ -437,8 +463,12 @@ _hangup :: proc(p: ^pty.Pty, child: ^pty.Child) {
 
 @(private = "file")
 _try_reap :: proc(child: ^pty.Child) -> (status: pty.Exit_Status, reaped: bool, gone: bool) {
-	if child == nil || !pty.child_valid(child^) do return {}, false, true
-	pid := posix.pid_t(child.pid)
+	if child == nil do return {}, false, true
+	pid, ok := _child_pid(child^)
+	if !ok {
+		child^ = {}
+		return {}, false, true
+	}
 	raw_status: c.int
 	r := posix.waitpid(pid, &raw_status, {.NOHANG})
 	if r == pid {

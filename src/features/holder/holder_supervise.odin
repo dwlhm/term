@@ -1,6 +1,6 @@
 package feature_holder
 
-// Core supervision (grace, backoff, idle exit) and the SIGCHLD self-pipe.
+// Core supervision (grace, backoff, idle exit) and process signal setup.
 
 import "core:crypto"
 import "core:fmt"

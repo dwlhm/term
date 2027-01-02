@@ -58,8 +58,7 @@ _open_pair :: proc(pair: ^pty_posix.Pair, cols, rows, xpixel, ypixel: u16) -> pt
 	defer sync.mutex_unlock(&_spawn_mutex)
 	master := posix.posix_openpt({.RDWR, .NOCTTY, .NONBLOCK})
 	if int(master) < 0 do return .Master_Open_Failed
-	posix.grantpt(master)
-	if posix.unlockpt(master) != .OK {
+	if posix.grantpt(master) != .OK || posix.unlockpt(master) != .OK {
 		posix.close(master)
 		return .Master_Open_Failed
 	}

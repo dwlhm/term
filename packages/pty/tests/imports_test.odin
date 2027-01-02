@@ -28,7 +28,7 @@ _collect_odin_files :: proc(dir: string, out: ^[dynamic]string, skip_tests := fa
 }
 
 @(private = "file")
-_check_imports_in_file :: proc(packages_root, fullpath: string, allow_wait: bool, allow_pty_sub: bool, bad: ^[dynamic]string) {
+_check_imports_in_file :: proc(packages_root, fullpath: string, allow_wait, allow_wait_sub, allow_pty_sub: bool, bad: ^[dynamic]string) {
 	data, read_err := os.read_entire_file_from_path(fullpath, context.temp_allocator)
 	if read_err != nil {
 		append(bad, fmt.tprintf("%s: cannot read (%v)", fullpath, read_err))
@@ -47,7 +47,7 @@ _check_imports_in_file :: proc(packages_root, fullpath: string, allow_wait: bool
 			rel := resolved
 			prefix := fmt.tprintf("%s/", packages_root)
 			if strings.has_prefix(resolved, prefix) do rel = resolved[len(prefix):]
-			if allow_wait && (rel == "wait" || strings.has_prefix(rel, "wait/")) do continue
+			if allow_wait && (rel == "wait" || (allow_wait_sub && strings.has_prefix(rel, "wait/"))) do continue
 			if allow_pty_sub && (rel == "pty" || strings.has_prefix(rel, "pty/")) do continue
 		}
 		append(bad, fmt.tprintf("%s: %s", fullpath, l))
@@ -65,16 +65,18 @@ test_package_imports_only_base_core_and_wait :: proc(t: ^testing.T) {
 	if !testing.expectf(t, err == nil, "cannot read %s (%v)", pty_root, err) do return
 	for e in top_entries {
 		if e.type != .Regular || !strings.has_suffix(e.name, ".odin") do continue
-		_check_imports_in_file(packages_root, e.fullpath, true, false, &bad)
+		_check_imports_in_file(packages_root, e.fullpath, true, false, false, &bad)
 	}
 
 	// packages/pty/driver/** (I24): never packages/ipc or src/**; only base:, core:, wait, pty.
+	// Driver test files may also import wait/driver/host to run real-OS contract tests.
 	driver_dir := fmt.tprintf("%s/driver", pty_root)
 	if os.is_dir(driver_dir) {
 		driver_files := make([dynamic]string, context.temp_allocator)
 		_collect_odin_files(driver_dir, &driver_files)
 		for f in driver_files {
-			_check_imports_in_file(packages_root, f, true, true, &bad)
+			is_test := strings.has_suffix(f, "_test.odin") || strings.contains(f, "/tests/")
+			_check_imports_in_file(packages_root, f, true, is_test, true, &bad)
 		}
 	}
 

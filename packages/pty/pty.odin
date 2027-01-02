@@ -120,8 +120,8 @@ close :: proc(p: ^Pty) {
 // hangup terminates any live foreground group on p, closes p, and signals child
 // only while child is still valid (unreaped).
 hangup :: proc(p: ^Pty, child: ^Child) {
-	d := _require_driver()
 	if (p == nil || !pty_valid(p^)) && (child == nil || !child_valid(child^)) do return
+	d := _require_driver()
 	d.hangup(p, child)
 }
 
