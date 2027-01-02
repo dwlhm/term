@@ -8,6 +8,7 @@ import "core:time"
 import gui "../../../packages/gui"
 import gui_widgets "../../../packages/gui/widgets"
 import core_terminal "../../../packages/vt"
+import terminal_render "../../core/render/terminal"
 import hl "../../../packages/headless"
 import mux_feat "../../features/multiplexer"
 import rt "../../features/session_runtime"
@@ -220,6 +221,11 @@ surface_view_chrome_props :: proc(
 	props.content_rect = {pane.rect[0] * inv, pane.rect[1] * inv, pane.rect[2] * inv, pane.rect[3] * inv}
 	props.opacity = clamp(opacity, f32(0.0), f32(1.0))
 	props.theme = term_panel_theme(term_palette())
+	// The card is the background of the popup's cells: OSC 11's, or the foreground under DECSCNM.
+	if _, program_bg := terminal_render.terminal_default_colors(&pane.session.term); program_bg != nil {
+		c := program_bg.?
+		props.theme.bg = gui.rgba(u8(c.r * 255 + 0.5), u8(c.g * 255 + 0.5), u8(c.b * 255 + 0.5))
+	}
 	popup_panel_status(&props, pane.session)
 	return props, true
 }

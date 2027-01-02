@@ -231,6 +231,23 @@ test_theme_decscnm_swaps_default_colours :: proc(t: ^testing.T) {
 	testing.expect_value(t, bg.? or_else {}, rgb(4, 5, 6))
 }
 
+// Reverse video (SGR 7) draws the text in the background's colour, and opaque:
+// a popup's background has alpha 0 (its card is drawn by the gui) and a
+// translucent pane's less than 1, neither of which may fade the text.
+@test
+test_theme_inverse_text_is_opaque_on_any_background :: proc(t: ^testing.T) {
+	_theme_reset()
+	theme_fg, theme_bg := render_terminal.theme_default_fg(), render_terminal.theme_default_bg()
+	c := cell.Semantic_Cell{fg = 7, style = {.Invert}}
+	for alpha in ([3]f32{0, 0.45, 1}) {
+		pane_bg := theme_bg
+		pane_bg[3] = alpha
+		fg, bg := render_terminal._terminal_renderer_resolve_colors(c, {}, false, pane_bg, true, theme_fg)
+		testing.expect_value(t, fg, theme_bg)
+		testing.expect_value(t, bg, theme_fg)
+	}
+}
+
 // _theme_drawn_colors feeds `vt` to a fresh 1x8 terminal and resolves the cells
 // of row 0 as the renderer does: OSC 10 (or the theme's) as the default
 // foreground, OSC 11 (or the theme's) as the default background.

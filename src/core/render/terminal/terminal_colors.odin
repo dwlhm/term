@@ -137,6 +137,7 @@ _terminal_renderer_resolve_colors :: #force_inline proc(
 	}
 	if .Invert in cell_val.style {
 		fg, bg = bg, fg
+		fg[3] = 1.0 // default_bg may be translucent (a popup's has alpha 0); text never is
 	}
 	if is_selected {
 		fg = sel_fg

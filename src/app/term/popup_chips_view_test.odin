@@ -18,6 +18,7 @@ import ss "../../../packages/state_sync"
 import wire "../../../packages/state_sync/wire"
 import "vendor:sdl3"
 import core_terminal "../../../packages/vt"
+import core_theme "../../core/theme"
 import mux_feat "../../features/multiplexer"
 import sess_feat "../../features/session"
 import tabs_feat "../../features/tabs"
@@ -597,6 +598,46 @@ test_popup_panel_bar_follows_the_session :: proc(t: ^testing.T) {
 	testing.expect_value(t, props.progress_color, CYAN)
 	wait := app_gui_wait_ms(f.app)
 	testing.expect(t, wait >= 0 && wait <= 16, "the next step of the bar is due")
+}
+
+// The card is the background of a popup's cells, so it takes the colour the program gave
+// them: reverse screen (DECSCNM) swaps the defaults, OSC 11 sets its own. The gui must
+// notice by itself, as only the terminal changed.
+@(test)
+test_popup_card_follows_the_programs_background :: proc(t: ^testing.T) {
+	f: Fixture
+	_setup(t, &f)
+	defer _teardown(&f)
+	_, sess := _add_tab(&f, "here")
+	_add_popup(sess, 7, "picker", boxed = true)
+	app_select_tab(f.app, 0)
+	pane := _popup(&f, sess, 7)
+	if !testing.expect(t, pane != nil && pane.rect[2] > 0, "the popup has a pane") do return
+
+	expect_card :: proc(t: ^testing.T, f: ^Fixture, pane: ^mux_feat.Pane_Entry, want: gui.Color, loc := #caller_location) {
+		_run(t, f, loc)
+		props, _ := surface_view_chrome_props(pane, 1)
+		frame := props.content_rect
+		for c in gui.commands(&f.app.gui.ui) {
+			same_rgb := (u32(c.color) >> 8) == (u32(want) >> 8) // an unfocused popup is translucent
+			at_card := abs(c.rect.x - frame.x) <= 1 && abs(c.rect.y - frame.y) <= 1 && abs(c.rect.w - frame.w) <= 1 && abs(c.rect.h - frame.h) <= 1
+			if c.kind == .Rect && same_rgb && at_card do return
+		}
+		testing.expectf(t, false, "no card of color %08x", u32(want), loc = loc)
+	}
+	rgb :: proc(c: [3]u8) -> gui.Color { return gui.rgba(c[0], c[1], c[2]) }
+	theme := core_theme.terminal_theme
+	normal := term_panel_theme(term_palette()).bg
+
+	expect_card(t, &f, pane, normal)
+	core_terminal.terminal_feed_string(&sess.term, "\x1b[?5h")
+	expect_card(t, &f, pane, rgb(theme.foreground))
+	core_terminal.terminal_feed_string(&sess.term, "\x1b]10;#010203\x1b\\\x1b]11;#040506\x1b\\")
+	expect_card(t, &f, pane, rgb({1, 2, 3}))
+	core_terminal.terminal_feed_string(&sess.term, "\x1b[?5l")
+	expect_card(t, &f, pane, rgb({4, 5, 6}))
+	core_terminal.terminal_feed_string(&sess.term, "\x1b]110\x1b\\\x1b]111\x1b\\")
+	expect_card(t, &f, pane, normal)
 }
 
 // _popup is the pane of popup id, laid out as in the app's loop.

@@ -943,6 +943,7 @@ _gui_host_pane_chrome_sync :: proc(h: ^Gui_Host_State) {
 					p = mix(p, u64(pane.z)) // the order of the frames
 					p = mix(p, u64(1 if fp.modal else 0) | u64(1 if fp.no_resize else 0) << 1)
 					p = mix(p, u64(fp.progress_mode) << 32 | u64(fp.progress_color)) // progress and the status word follow the mode
+					p = mix(p, u64(fp.theme.bg)) // a program can change it
 					p = mix(p, u64(len(fp.title)))
 					for b in transmute([]u8)fp.title do p = mix(p, u64(b))
 					for v in ([?]f32{fp.content_rect.x, fp.content_rect.y, fp.content_rect.w, fp.content_rect.h}) {
