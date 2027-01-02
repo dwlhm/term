@@ -654,6 +654,7 @@ check: $(LUA_LIB)
 	python3 -I scripts/rust_notices.py --check
 	$(ODIN) check src/adapters/darwin/headless $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/adapters/linux/headless $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check src/adapters/windows/headless $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/adapters/host/headless $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/cmd/termd $(CHECK_FLAGS)
 	$(ODIN) check src/cmd/termctl $(CHECK_FLAGS)
@@ -680,6 +681,7 @@ check: $(LUA_LIB)
 	$(ODIN) check packages/wait/driver/posix $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/wait/driver/darwin $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/wait/driver/linux $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/wait/driver/windows $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/wait/driver/host $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/ipc $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/shm $(CHECK_FLAGS) -no-entry-point
@@ -704,6 +706,7 @@ check: $(LUA_LIB)
 	$(ODIN) check packages/pty/driver/posix $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/pty/driver/darwin $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/pty/driver/linux $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/pty/driver/windows $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/pty/driver/host $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/pty/tests $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/font $(CHECK_FLAGS) -no-entry-point
