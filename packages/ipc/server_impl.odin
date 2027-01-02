@@ -139,15 +139,24 @@ _peer_ready :: proc(data: rawptr, ev: Fd_Event, reason: Ended_Reason) {
 		// Invalid: the fd number may already belong to someone else, so it is
 		// neither read nor closed.
 		if reason == .Invalid do slot.conn.open, slot.conn.err = false, .Socket_Failed
-		_peer_gone(slot)
+		if stream_fill(&slot.conn) != .None || slot.state != .Joined || !_peer_watch_again(slot) do _peer_gone(slot)
 	}
 }
 
-// _peer_gone: the peer will send no more. What it already sent, here or still
-// in the socket, is handed out by server_next, which then drops it.
+// _peer_watch_again: the watch ended, but the socket may hold more than
+// fitted. The next round reads it: reading outside poll_set_wait would move
+// the bodies of requests the owner still holds.
+@(private = "file")
+_peer_watch_again :: proc(slot: ^_Peer_Slot) -> bool {
+	watch, err := poll_set_watch(&slot.srv.set, slot.conn.fd, _peer_ready, slot, on_due = _peer_late)
+	slot.watch = watch
+	return err.kind == .None
+}
+
+// _peer_gone: nothing more can be read. What is buffered is handed out by
+// server_next, which then drops the peer.
 @(private = "file")
 _peer_gone :: proc(slot: ^_Peer_Slot) {
-	stream_fill(&slot.conn)
 	if slot.state != .Joined || slot.conn.in_used == slot.conn.in_len {
 		_peer_drop(slot)
 		return
@@ -155,15 +164,6 @@ _peer_gone :: proc(slot: ^_Peer_Slot) {
 	slot.closing = true
 	poll_set_unwatch(&slot.srv.set, slot.watch)
 	slot.watch = 0
-}
-
-// _peer_refill: a closing peer has no watch, so its next input is read here;
-// false = nothing more came.
-@(private)
-_peer_refill :: proc(slot: ^_Peer_Slot) -> bool {
-	before := slot.conn.in_len - slot.conn.in_used
-	stream_fill(&slot.conn)
-	return slot.conn.in_len - slot.conn.in_used > before
 }
 
 @(private = "file")

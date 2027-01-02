@@ -84,7 +84,6 @@ _peer_next :: proc(k: ^_Server, slot: ^_Peer_Slot) -> (Server_Event, bool) {
 	for slot.state == .Joined {
 		f, ok := stream_next(&slot.conn)
 		if !ok {
-			if slot.conn.err != .Bad_Frame && slot.closing && _peer_refill(slot) do continue
 			if slot.conn.err == .Bad_Frame || slot.closing do _peer_drop(slot)
 			else do _peer_flush(slot)
 			break

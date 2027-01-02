@@ -7,6 +7,7 @@ import "core:sys/posix"
 import "core:testing"
 import "core:time"
 import ipc "../"
+import codec "../codec"
 
 // _one_request: an inline server with one raw peer that sent PING(req).
 @(private = "file")
@@ -97,7 +98,8 @@ test_P16_second_reply_asserts :: proc(t: ^testing.T) {
 }
 
 // A peer that sends far more than the server reads at once and closes at
-// once: every request still arrives, then Peer_Left, and the slot is free.
+// once: every request still arrives with a body that stays as sent until the
+// next poll_set_wait, then Peer_Left, and the slot is free.
 @(test)
 test_P16_requests_of_a_peer_that_left_all_arrive :: proc(t: ^testing.T) {
 	REQUESTS :: 200
@@ -110,18 +112,29 @@ test_P16_requests_of_a_peer_that_left_all_arrive :: proc(t: ^testing.T) {
 	fd := inline_dial({dir, "s"})
 	_, ok := inline_next(&in_, 1000, ipc.Peer_Joined)
 	if !testing.expect(t, ok && inline_take_hello(fd), "the peer did not join") do return
-	body := u32le_bytes(5)
-	for i in 1 ..= REQUESTS do raw_request(fd, u32(i), TEST_PING, body[:])
+	for i in 1 ..= REQUESTS {
+		body := u32le_bytes(u32(i))
+		raw_request(fd, u32(i), TEST_PING, body[:])
+	}
 	posix.close(fd)
 	got, left := 0, false
 	due := now_ns() + 2_000_000_000
 	for !left && now_ns() < due {
+		held: [REQUESTS]ipc.Request
+		n := 0
 		for ev in ipc.server_next(&in_.srv) {
-			#partial switch _ in ev {
-			case ipc.Request:   got += 1
+			#partial switch e in ev {
+			case ipc.Request:
+				if n < REQUESTS do held[n] = e
+				n += 1
 			case ipc.Peer_Left: left = true
 			}
 		}
+		for &req, i in held[:min(n, REQUESTS)] {
+			r := ipc.request_peek(&req)
+			if !testing.expect_value(t, codec.wr_u32(&r), u32(got + i + 1)) do return
+		}
+		got += n
 		if !left do ipc.poll_set_wait(&in_.set, due)
 	}
 	testing.expect_value(t, got, REQUESTS)
