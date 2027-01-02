@@ -17,6 +17,7 @@ import proto "../../../packages/session_wire"
 import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 import pty "../../../packages/pty"
+import wait "../../../packages/wait"
 
 // CLIENT_VT_HISTORY: history the core keeps sending this client (none: the
 // host terminal's scrollback is the host's own business).
@@ -27,6 +28,7 @@ Client :: struct {
 	channel:  u32,
 	in_fd:    posix.FD, // a dup of the terminal: a poll watch cannot be fd 0
 	out_fd:   posix.FD,
+	tty_dev:  pty.Tty,
 	tty:      pty.Tty_Saved,
 	size:     proto.Size_Msg,
 	mirror:   ss.Screen_Mirror,
@@ -68,9 +70,12 @@ client_vt_run :: proc(id: u32, in_fd, out_fd: posix.FD) -> (end: End, err: ipc.E
 	if cl.in_fd >= 0 do _ = posix.fcntl(cl.in_fd, .SETFD, c.int(posix.FD_CLOEXEC))
 	defer posix.close(cl.in_fd)
 	defer _close(cl)
+	in_s := wait.Stream{_raw = uintptr(in_fd) + 1} if in_fd >= 0 else {}
+	out_s := wait.Stream{_raw = uintptr(out_fd) + 1} if out_fd >= 0 else {}
+	cl.tty_dev, _ = pty.tty_from_stream(in_s, out_s)
 	if err = _open(cl, id); err.kind != .None || cl.end != nil do return cl.end.? or_else .Open_Failed, err
-	if !pty.tty_raw_enter(in_fd, &cl.tty) do return .No_Terminal, {}
-	defer pty.tty_raw_exit(in_fd, &cl.tty)
+	if !pty.tty_raw_enter(cl.tty_dev, &cl.tty) do return .No_Terminal, {}
+	defer pty.tty_raw_exit(cl.tty_dev, &cl.tty)
 	vt.vt_begin(&cl.v, int(cl.size.rows), int(cl.size.cols), &cl.out)
 	_flush(cl)
 	_bridge_announce(cl)

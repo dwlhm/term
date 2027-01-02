@@ -50,6 +50,18 @@ Child :: struct {
 	pid:  u32,
 }
 
+// Tty: opaque handle to the host terminal (in and/or out). Zero = invalid.
+Tty :: struct {
+	_in:  uintptr,
+	_out: uintptr,
+}
+
+// Tty_Saved: opaque saved terminal state for tty_raw_enter / tty_raw_exit.
+Tty_Saved :: struct {
+	_opaque: [128]u8,
+	active:  bool,
+}
+
 Exit_Kind :: enum u8 {
 	Exited,
 	Signaled,
@@ -96,8 +108,9 @@ Driver :: struct {
 	hangup:               proc(p: ^Pty, child: ^Child),
 	try_reap:             proc(child: ^Child) -> (status: Exit_Status, reaped: bool, gone: bool),
 	child_close:          proc(child: ^Child),
-	// Transitional hook for tty.odin until Slice 4b migrates pty.Tty.
-	tty_size_raw:         proc(raw_handle: uintptr) -> (cols, rows, xpixel, ypixel: u16, ok: bool),
+	tty_raw_enter:        proc(tty: Tty, saved: ^Tty_Saved) -> bool,
+	tty_raw_exit:         proc(tty: Tty, saved: ^Tty_Saved),
+	tty_size:             proc(tty: Tty) -> (cols, rows, xpixel, ypixel: u16, ok: bool),
 }
 
 pty_valid :: proc "contextless" (p: Pty) -> bool {
@@ -106,4 +119,12 @@ pty_valid :: proc "contextless" (p: Pty) -> bool {
 
 child_valid :: proc "contextless" (c: Child) -> bool {
 	return c._raw != 0
+}
+
+tty_valid :: proc "contextless" (t: Tty) -> bool {
+	return t._in != 0 || t._out != 0
+}
+
+tty_raw_handles :: proc "contextless" (t: Tty) -> (in_h, out_h: uintptr) {
+	return t._in, t._out
 }

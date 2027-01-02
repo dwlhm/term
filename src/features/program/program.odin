@@ -13,6 +13,7 @@ import "core:sys/posix"
 import "core:time"
 import ipc "../../../packages/ipc"
 import pty "../../../packages/pty"
+import wait "../../../packages/wait"
 import lua "../../platform/lua"
 import proto "../../../packages/session_wire"
 
@@ -39,6 +40,7 @@ Program :: struct {
 	done:          [dynamic]Op_Done,
 	next_op:       u64,
 	raw:           bool,
+	tty_dev:       pty.Tty,
 	tty:           pty.Tty_Saved,
 	core:          ipc.Client, // the link to the session core (core.odin)
 	core_open:     bool,
@@ -72,6 +74,9 @@ program_open :: proc(path: string, opts: Run_Opts) -> (pg: ^Program, err: string
 	state = .Failed
 	pg = new(Program)
 	pg.opts = opts
+	in_s := wait.Stream{_raw = uintptr(opts.stdin) + 1} if opts.stdin >= 0 else {}
+	out_s := wait.Stream{_raw = uintptr(opts.stdout) + 1} if opts.stdout >= 0 else {}
+	pg.tty_dev, _ = pty.tty_from_stream(in_s, out_s)
 	vm, vok := vm_open()
 	if !vok {
 		free(pg)
@@ -136,7 +141,7 @@ program_open :: proc(path: string, opts: Run_Opts) -> (pg: ^Program, err: string
 
 program_close :: proc(pg: ^Program) {
 	if pg == nil do return
-	if pg.raw do pty.tty_raw_exit(pg.opts.stdin, &pg.tty)
+	if pg.raw do pty.tty_raw_exit(pg.tty_dev, &pg.tty)
 	core_close(pg, "the program ended") // its leases end with the link
 	ops_destroy(pg)
 	vm_close(pg.vm)

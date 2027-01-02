@@ -25,7 +25,9 @@ _validate_driver :: proc(d: ^Driver) {
 	if d.hangup == nil do panic("pty: driver slot hangup is nil")
 	if d.try_reap == nil do panic("pty: driver slot try_reap is nil")
 	if d.child_close == nil do panic("pty: driver slot child_close is nil")
-	if d.tty_size_raw == nil do panic("pty: driver slot tty_size_raw is nil")
+	if d.tty_raw_enter == nil do panic("pty: driver slot tty_raw_enter is nil")
+	if d.tty_raw_exit == nil do panic("pty: driver slot tty_raw_exit is nil")
+	if d.tty_size == nil do panic("pty: driver slot tty_size is nil")
 }
 
 @(private)

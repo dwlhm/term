@@ -58,7 +58,6 @@ OS_ALLOWLIST := [?]OS_Allow_Entry{
 	{"packages/ipc/stream_test.odin", {.Core_Sys}},
 	{"packages/keymap/keymap.odin", {.Odin_OS}},
 	{"packages/keymap/tests/validation_test.odin", {.Odin_OS}},
-	{"packages/pty/tty.odin", {.Core_Sys}},
 	{"packages/state_sync/cells/images.odin", {.Core_Sys}},
 	{"packages/text/core/bench/main.odin", {.Odin_OS}},
 	{"packages/text/core/discover_darwin.odin", {.Build_Tag, .OS_Suffix}},

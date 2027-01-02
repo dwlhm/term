@@ -18,7 +18,7 @@ import codec "../../../packages/ipc/codec"
 // _open links and attaches; cl.end = .Not_Served when the core serves no state sync.
 @(private)
 _open :: proc(cl: ^Client, id: u32) -> (err: ipc.Error) {
-	cols, rows, xp, yp, sized := pty.tty_size(cl.out_fd)
+	cols, rows, xp, yp, sized := pty.tty_size(cl.tty_dev)
 	if !sized do cols, rows = 80, 24
 	cl.size = {cols = cols, rows = rows, xpixel = xp, ypixel = yp}
 	if err = rt.session_open(&cl.link, .Cli, false); err.kind != .None do return
@@ -209,7 +209,7 @@ _bridge_read_out :: proc(cl: ^Client) {
 // _follow_size tells the core and the encoder when the host was resized.
 @(private)
 _follow_size :: proc(cl: ^Client) {
-	cols, rows, xp, yp, ok := pty.tty_size(cl.out_fd)
+	cols, rows, xp, yp, ok := pty.tty_size(cl.tty_dev)
 	if !ok || (cols == cl.size.cols && rows == cl.size.rows) do return
 	cl.size = {cols = cols, rows = rows, xpixel = xp, ypixel = yp}
 	b: [8]u8

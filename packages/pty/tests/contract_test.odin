@@ -6,6 +6,7 @@ package pty_tests
 
 import "core:testing"
 import wait "../../wait"
+import wait_fake "../../wait/driver/fake"
 import pty ".."
 import fake "../driver/fake"
 
@@ -144,4 +145,43 @@ test_fake_try_reap_zeroes_child_and_blocks_further_signals :: proc(t: ^testing.T
 	pty.children_notify_stop()
 
 	pty.close(&p)
+}
+
+@(test)
+test_fake_tty_from_stream_raw_and_size :: proc(t: ^testing.T) {
+	wait_fake.register()
+	prev := fake.register_for_test()
+	defer pty.register_for_test(prev)
+
+	// Zero Tty is safe and invalid.
+	z: pty.Tty
+	saved: pty.Tty_Saved
+	testing.expect(t, !pty.tty_valid(z), "zero Tty invalid")
+	testing.expect(t, !pty.tty_raw_enter(z, &saved), "raw enter on zero Tty fails")
+	pty.tty_raw_exit(z, &saved)
+	_, _, _, _, zok := pty.tty_size(z)
+	testing.expect(t, !zok, "size on zero Tty fails")
+
+	// Asymmetric streams: tty input + pipe output.
+	wait_fake.std_in = {is_tty = true}
+	wait_fake.std_out = {is_pipe = true}
+	t_in, ok_in := pty.stdin_tty()
+	testing.expect(t, ok_in && pty.tty_valid(t_in), "stdin_tty with tty in only")
+	in_h, out_h := pty.tty_raw_handles(t_in)
+	testing.expect(t, in_h != 0 && out_h == 0, "only input handle set")
+	testing.expect(t, pty.tty_raw_enter(t_in, &saved) && saved.active, "raw enter succeeds")
+	testing.expect(t, pty.tty_raw_enter(t_in, &saved) && fake.state.tty_raw_enters == 1, "raw enter idempotent")
+	_, _, _, _, sok := pty.tty_size(t_in)
+	testing.expect(t, !sok, "tty_size fails when out is not tty")
+	pty.tty_raw_exit(t_in, &saved)
+	pty.tty_raw_exit(t_in, &saved)
+	testing.expect(t, !saved.active && fake.state.tty_raw_exits == 1, "raw exit idempotent")
+
+	// Both sides tty: size works.
+	wait_fake.std_out = {is_tty = true}
+	fake.state.last_cols, fake.state.last_rows = 120, 40
+	t_both, ok_both := pty.stdin_tty()
+	testing.expect(t, ok_both, "both tty")
+	cols, rows, _, _, ok_sz := pty.tty_size(t_both)
+	testing.expect(t, ok_sz && cols == 120 && rows == 40, "tty_size returns fake size")
 }

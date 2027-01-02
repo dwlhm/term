@@ -26,9 +26,12 @@ State :: struct {
 	reap_ready:   bool,
 	reap_gone:    bool,
 	reap_status:  pty.Exit_Status,
-	fg_pgid:      u32,
-	fg_name:      string,
-	fg_cwd:       string,
+	fg_pgid:       u32,
+	fg_name:       string,
+	fg_cwd:        string,
+	tty_raw_enters: int,
+	tty_raw_exits:  int,
+	tty_raw_fail:   bool,
 }
 
 state: State
@@ -60,7 +63,9 @@ DRIVER := pty.Driver{
 	hangup               = _hangup,
 	try_reap             = _try_reap,
 	child_close          = _child_close,
-	tty_size_raw         = _tty_size_raw,
+	tty_raw_enter        = _tty_raw_enter,
+	tty_raw_exit         = _tty_raw_exit,
+	tty_size             = _tty_size,
 }
 
 reset :: proc() {
@@ -187,7 +192,21 @@ _child_close :: proc(child: ^pty.Child) {
 }
 
 @(private = "file")
-_tty_size_raw :: proc(raw_handle: uintptr) -> (cols, rows, xpixel, ypixel: u16, ok: bool) {
-	if raw_handle == 0 do return
+_tty_raw_enter :: proc(tty: pty.Tty, saved: ^pty.Tty_Saved) -> bool {
+	if state.tty_raw_fail do return false
+	state.tty_raw_enters += 1
+	saved.active = true
+	return true
+}
+
+@(private = "file")
+_tty_raw_exit :: proc(tty: pty.Tty, saved: ^pty.Tty_Saved) {
+	state.tty_raw_exits += 1
+	saved^ = {}
+}
+
+@(private = "file")
+_tty_size :: proc(tty: pty.Tty) -> (cols, rows, xpixel, ypixel: u16, ok: bool) {
+	if tty._out == 0 do return
 	return state.last_cols, state.last_rows, 0, 0, state.last_cols > 0 && state.last_rows > 0
 }

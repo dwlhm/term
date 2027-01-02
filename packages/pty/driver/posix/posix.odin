@@ -52,7 +52,7 @@ CAPS :: pty.Capabilities{
 	pixel_size          = true,
 }
 
-@(private = "file")
+@(private = "package")
 _hooks: ^Hooks
 
 @(private = "file")
@@ -78,7 +78,9 @@ _DRIVER := pty.Driver{
 	hangup               = _hangup,
 	try_reap             = _try_reap,
 	child_close          = _child_close,
-	tty_size_raw         = _tty_size_raw,
+	tty_raw_enter        = _tty_raw_enter,
+	tty_raw_exit         = _tty_raw_exit,
+	tty_size             = _tty_size,
 }
 
 // register_with binds the OS hooks and registers the Unix PTY driver.
@@ -316,12 +318,6 @@ _set_size :: proc(p: pty.Pty, cols, rows, xpixel, ypixel: u16) -> bool {
 	fd, ok := pty_fd(p)
 	if !ok do return false
 	return _hooks.set_winsize(fd, cols, rows, xpixel, ypixel)
-}
-
-@(private = "file")
-_tty_size_raw :: proc(raw_handle: uintptr) -> (cols, rows, xpixel, ypixel: u16, ok: bool) {
-	if raw_handle == 0 do return
-	return _hooks.get_winsize(posix.FD(raw_handle - 1))
 }
 
 // Single-owner process-wide SIGCHLD wake registration.

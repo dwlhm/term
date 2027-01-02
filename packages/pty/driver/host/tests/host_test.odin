@@ -12,6 +12,7 @@ import "core:testing"
 import "core:time"
 import wait "../../../../wait"
 import wait_host "../../../../wait/driver/host"
+import wait_posix "../../../../wait/driver/posix"
 import pty "../../.."
 import pty_host ".."
 import pty_posix "../../posix"
@@ -433,8 +434,8 @@ test_contract_edge_cases_and_malformed_handles :: proc(t: ^testing.T) {
 	testing.expect(t, caps.foreground_job_info && caps.raw_posix_signals && caps.pixel_size, "unix caps")
 	testing.expect(t, .Winch in caps.supported_signals, "SIGWINCH supported")
 
-	_, _, _, _, bad_tty_ok := pty.tty_size(posix.FD(-1))
-	testing.expect(t, !bad_tty_ok, "tty_size(-1) must fail")
+	_, _, _, _, bad_tty_ok := pty.tty_size({})
+	testing.expect(t, !bad_tty_ok, "tty_size({}) must fail")
 
 	name_buf, cwd_buf: [64]u8
 	zpgid, zname, zcwd := pty.foreground_info({}, name_buf[:], cwd_buf[:])
@@ -498,7 +499,10 @@ test_tty_raw_and_size :: proc(t: ^testing.T) {
 	defer posix.close(slave)
 
 	testing.expect(t, pty.set_size(pty_posix.fd_pty(master), 112, 34, 1120, 680), "set_size on raw master")
-	cols, rows, xp, yp, ok := pty.tty_size(slave)
+	slave_s := wait_posix.fd_stream(slave, owned = false)
+	tty_both, tty_ok := pty.tty_from_stream(slave_s, slave_s)
+	testing.expect(t, tty_ok && pty.tty_valid(tty_both), "tty_from_stream on slave pty")
+	cols, rows, xp, yp, ok := pty.tty_size(tty_both)
 	testing.expect(t, ok, "tty_size ok")
 	testing.expect_value(t, cols, u16(112))
 	testing.expect_value(t, rows, u16(34))
@@ -506,8 +510,20 @@ test_tty_raw_and_size :: proc(t: ^testing.T) {
 	testing.expect_value(t, yp, u16(680))
 
 	saved: pty.Tty_Saved
-	testing.expect(t, pty.tty_raw_enter(slave, &saved), "tty_raw_enter")
+	testing.expect(t, pty.tty_raw_enter(tty_both, &saved), "tty_raw_enter")
 	testing.expect(t, saved.active, "saved active")
-	pty.tty_raw_exit(slave, &saved)
+	pty.tty_raw_exit(tty_both, &saved)
 	testing.expect(t, !saved.active, "saved inactive after exit")
+
+	// Asymmetric: pipe as input + slave pty as output -> size works, raw_enter fails.
+	pipe_fds: [2]posix.FD
+	if testing.expect(t, posix.pipe(&pipe_fds) == .OK, "pipe") {
+		defer { posix.close(pipe_fds[0]); posix.close(pipe_fds[1]) }
+		pipe_s := wait_posix.fd_stream(pipe_fds[0], owned = false)
+		tty_out, ok_out := pty.tty_from_stream(pipe_s, slave_s)
+		testing.expect(t, ok_out, "asymmetric tty_from_stream")
+		testing.expect(t, !pty.tty_raw_enter(tty_out, &saved), "raw_enter fails on pipe input")
+		c2, r2, _, _, ok2 := pty.tty_size(tty_out)
+		testing.expect(t, ok2 && c2 == 112 && r2 == 34, "tty_size works on tty output")
+	}
 }

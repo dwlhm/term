@@ -37,16 +37,16 @@ op_raw :: proc(pg: ^Program, L: ^lua.State) -> (c.int, string) {
 	on := lua.toboolean(L, 2) != 0
 	if on == pg.raw do return 0, ""
 	if on {
-		if !pty.tty_raw_enter(pg.opts.stdin, &pg.tty) do return 0, "raw: the program's input is not a terminal"
+		if !pty.tty_raw_enter(pg.tty_dev, &pg.tty) do return 0, "raw: the program's input is not a terminal"
 	} else {
-		pty.tty_raw_exit(pg.opts.stdin, &pg.tty)
+		pty.tty_raw_exit(pg.tty_dev, &pg.tty)
 	}
 	pg.raw = on
 	return 0, ""
 }
 
 op_size :: proc(pg: ^Program, L: ^lua.State) -> (c.int, string) {
-	cols, rows, _, _, ok := pty.tty_size(pg.opts.stdout)
+	cols, rows, _, _, ok := pty.tty_size(pg.tty_dev)
 	if !ok do return 0, "size: the program's output is not a terminal"
 	lua.createtable(L, 0, 2)
 	lua.pushinteger(L, lua.Integer(cols))
