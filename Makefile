@@ -311,6 +311,7 @@ test-terminal:
 
 test-pty:
 	$(ODIN) test packages/pty/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+	$(ODIN) test packages/pty/driver/host/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
 test-holder:
 	$(ODIN) test src/features/holder/tests $(CHECK_FLAGS) $(TEST_FLAGS)
@@ -699,6 +700,11 @@ check: $(LUA_LIB)
 	$(ODIN) check src/features/history_tier $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/session_core/tests $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/pty $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/pty/driver/fake $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/pty/driver/posix $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/pty/driver/darwin $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/pty/driver/linux $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/pty/driver/host $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/pty/tests $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/font $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/core/render/atlas $(CHECK_FLAGS) -no-entry-point
