@@ -352,6 +352,7 @@ ipc-example:
 
 test-wait:
 	$(ODIN) test packages/wait/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+	$(ODIN) test packages/wait/driver/host/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
 test-ipc: ipc-example
 	ulimit -n 1024 2>/dev/null || true; $(ODIN) test packages/ipc $(CHECK_FLAGS) $(TEST_FLAGS) -out:build/ipc-private
@@ -668,6 +669,12 @@ check: $(LUA_LIB)
 	$(ODIN) check packages/state_sync/wire $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/state_sync/cells $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/state_sync/vt $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/wait $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/wait/driver/fake $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/wait/driver/posix $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/wait/driver/darwin $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/wait/driver/linux $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/wait/driver/host $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/ipc $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/shm $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/procinfo $(CHECK_FLAGS) -no-entry-point
