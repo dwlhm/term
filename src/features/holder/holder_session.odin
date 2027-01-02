@@ -13,9 +13,10 @@ import pty "../../../packages/pty"
 import codec "../../../packages/ipc/codec"
 import wait "../../../packages/wait"
 
-@(private = "file")
-_MASTER_OPS := wait.Source_Ops{
-	os_handle = proc "contextless" (raw: uintptr) -> uintptr { return raw },
+// Transitional helper for Slice 3b until Slice 3c migrates hangup/signal.
+_master_raw_fd :: proc(p: pty.Pty) -> i32 {
+	if !pty.pty_valid(p) do return -1
+	return i32(p._raw - 1)
 }
 
 _session_find :: proc(h: ^Holder, id: u32) -> ^Session {
@@ -51,16 +52,17 @@ _session_spawn :: proc(h: ^Holder, id: u32, m: ^proto.Spawn_Msg) -> (s: ^Session
 	append(&env, fmt.tprintf("%s=term; session=%d; guide: termctl docs agent", rt.AGENT_ENV, id))
 	kind := shell_maybe_inject(&cfg, &env, clean)
 	cfg.env = shell_finish_env(kind, _child_env(env[:], clean))
-	master, pid, err := pty.pty_spawn_raw(cfg)
+	master, child, err := pty.spawn(cfg)
 	free_all(context.temp_allocator)
 	if err != .None do return nil, fmt.bprintf(h.msg_buf[:], "spawn failed: %v", err)
 	s = &h.sessions[index]
 	s^ = {
 		used         = true,
 		id           = id,
-		pid          = pid,
+		pid          = i32(child.pid),
 		started_unix = _now_unix(),
 		master       = master,
+		child        = child,
 		size         = m.size,
 		tailed       = h.core_state == .Linked,
 	}
@@ -76,9 +78,8 @@ _session_spawn :: proc(h: ^Holder, id: u32, m: ^proto.Spawn_Msg) -> (s: ^Session
 // _session_watch puts the master in the Poll_Set (what it waits for is set
 // each round by _holder_wants).
 _session_watch :: proc(h: ^Holder, s: ^Session) {
-	if s.master < 0 do return
-	src := wait.source_make(&_MASTER_OPS, uintptr(s.master) + 1)
-	id, err := wait.watch(&h.set, src, _session_ready, s, {})
+	if !pty.pty_valid(s.master) do return
+	id, err := wait.watch(&h.set, pty.wait_source(s.master), _session_ready, s, {})
 	if err != .None {
 		fmt.eprintfln("holder: session %d cannot be watched: %v", s.id, err)
 		return
@@ -91,10 +92,11 @@ _session_watch :: proc(h: ^Holder, s: ^Session) {
 _session_forget :: proc(h: ^Holder, s: ^Session) {
 	wait.unwatch(&h.set, s.watch)
 	if !s.eof || !s.reaped {
-		pty.pty_hangup(s.master, s.pid)
+		pty.pty_hangup(_master_raw_fd(s.master), s.pid)
+		s.master = {}
 		if !s.reaped do _orphan_add(h, s.pid)
 	} else {
-		posix.close(posix.FD(s.master))
+		pty.close(&s.master)
 	}
 	delete(s.tail.buf)
 	delete(s.input.buf)
@@ -135,13 +137,16 @@ _session_drain :: proc(h: ^Holder, s: ^Session, now: i64) {
 	if send do budget = min(budget, HOLDER_CTL_CAP - ipc.link_backlog(&h.link) - ipc.STREAM_HEADER)
 	got, ended := 0, false
 	for got < budget {
-		n := posix.read(posix.FD(s.master), &h.read_buf[got], uint(budget - got))
+		n, eof, would_block := pty.read(s.master, h.read_buf[got:budget])
 		if n > 0 {
 			got += n
 			continue
 		}
-		if n < 0 && posix.errno() == .EINTR do continue
-		ended = n == 0 || posix.errno() != .EAGAIN
+		if eof {
+			ended = true
+			break
+		}
+		if would_block do break
 		break
 	}
 	if got > 0 {
@@ -166,16 +171,18 @@ _session_write :: proc(h: ^Holder, s: ^Session) {
 	defer _session_report_taken(h, s)
 	for s.input.len > 0 {
 		run := byte_ring.ring_front(&s.input)
-		n := posix.write(posix.FD(s.master), raw_data(run), uint(len(run)))
+		n, would_block, broken := pty.write(s.master, run)
 		if n > 0 {
-			byte_ring.ring_consume(&s.input, int(n))
-			s.taken += int(n)
+			byte_ring.ring_consume(&s.input, n)
+			s.taken += n
 			continue
 		}
-		if n < 0 && posix.errno() == .EINTR do continue
-		if n < 0 && posix.errno() == .EAGAIN do return
-		s.taken += s.input.len
-		byte_ring.ring_clear(&s.input) // EIO: nobody reads the tty any more
+		if would_block do return
+		if broken {
+			s.taken += s.input.len
+			byte_ring.ring_clear(&s.input) // EIO: nobody reads the tty any more
+			return
+		}
 		return
 	}
 }

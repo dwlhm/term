@@ -28,6 +28,7 @@ import byte_ring "../../core/byte_ring"
 import proto "../../../packages/session_wire"
 import rt "../session_runtime"
 import ipc "../../../packages/ipc"
+import pty "../../../packages/pty"
 import wait "../../../packages/wait"
 
 HOLDER_MAX_SESSIONS :: 256
@@ -51,7 +52,8 @@ Session :: struct {
 	id:            u32,
 	pid:           i32,
 	started_unix:  i64,
-	master:        i32,
+	master:        pty.Pty,
+	child:         pty.Child,
 	size:          proto.Size_Msg,
 	tail:          byte_ring.Byte_Ring, // last HOLDER_TAIL_BYTES of output, overwrite-oldest
 	input:         byte_ring.Byte_Ring, // bytes for the program, written on POLLOUT
