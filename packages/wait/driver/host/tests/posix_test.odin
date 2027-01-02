@@ -670,3 +670,55 @@ test_zero_alloc_steady_state_on_host_driver :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(track.allocation_map), 0)
 	testing.expect_value(t, len(track.bad_free_array), 0)
 }
+
+@(test)
+test_host_stream_pipe_dup_nonblocking_and_wait_one :: proc(t: ^testing.T) {
+	testing.set_fail_timeout(t, 10 * time.Second)
+	r, w, ok := _pipe(t)
+	if !ok do return
+	defer { posix.close(r); posix.close(w) }
+
+	// Borrowed streams over pipe ends: pipe is tty_or_pipe, not tty.
+	rs := wait_posix.fd_stream(r, owned = false)
+	ws := wait_posix.fd_stream(w, owned = false)
+	testing.expect(t, wait.stream_valid(rs) && wait.stream_valid(ws), "valid streams")
+	testing.expect(t, !wait.stream_is_tty(rs) && wait.stream_is_tty_or_pipe(rs), "pipe detection")
+	testing.expect_value(t, wait.stream_set_nonblocking(rs, true), wait.Error.None)
+
+	// Non-blocking read on empty pipe -> would_block.
+	buf: [32]u8
+	n, eof, wb, err := wait.stream_read(rs, buf[:])
+	testing.expect(t, n == 0 && !eof && wb && err == .None, "empty non-blocking pipe would_block")
+
+	// wait_one times out cleanly when no data arrives.
+	ready, reason, st := wait.wait_one(wait.stream_wait_source(rs), {.Readable}, 15)
+	testing.expect(t, st == .Timeout && ready == {} && reason == .None, "wait_one timeout")
+
+	// Dup creates an owned CLOEXEC fd; closing borrowed rs leaves r usable via dup.
+	dup_r, derr := wait.stream_dup(rs)
+	if !testing.expect(t, derr == .None && wait.stream_valid(dup_r), "stream_dup ok") do return
+	defer wait.stream_close(&dup_r)
+	if dfd, dok := wait_posix.stream_fd(dup_r); testing.expect(t, dok, "dup stream_fd") {
+		fd_flags := posix.fcntl(dfd, .GETFD)
+		testing.expect(t, fd_flags & posix.FD_CLOEXEC != 0, "dup fd is CLOEXEC")
+	}
+	wait.stream_close(&rs) // borrowed: must not close r!
+	testing.expect(t, !wait.stream_valid(rs), "borrowed cleared")
+
+	// Write via stream_write_all, wait_one reports Readable, read gets exact bytes.
+	testing.expect_value(t, wait.stream_write_all(ws, transmute([]u8)string("stream-ok")), wait.Error.None)
+	ready, reason, st = wait.wait_one(wait.stream_wait_source(dup_r), {.Readable}, 1000)
+	testing.expect(t, st == .Ready && .Readable in ready && reason == .None, "wait_one readable")
+	n, eof, wb, err = wait.stream_read(dup_r, buf[:])
+	testing.expect(t, n == 9 && !eof && !wb && err == .None && string(buf[:n]) == "stream-ok", "read bytes")
+
+	// std_stream returns valid borrowed handles for In/Out/Err.
+	testing.expect(t, wait.stream_valid(wait.std_stream(.In)), "std_stream(.In)")
+	testing.expect(t, wait.stream_valid(wait.std_stream(.Out)), "std_stream(.Out)")
+	testing.expect(t, wait.stream_valid(wait.std_stream(.Err)), "std_stream(.Err)")
+
+	// last_os_error_text returns non-empty error string after a failing syscall.
+	_ = posix.close(posix.FD(-1))
+	ebuf: [64]u8
+	testing.expect(t, len(wait.last_os_error_text(ebuf[:])) > 0, "last_os_error_text non-empty")
+}

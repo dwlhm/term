@@ -21,10 +21,21 @@ _State :: struct {
 
 @(private = "file")
 _DRIVER := wait.Driver{
-	open  = _open,
-	close = _close,
-	sleep = _sleep,
-	wake  = wait_posix.wake_signal,
+	open                   = _open,
+	close                  = _close,
+	sleep                  = _sleep,
+	wake                   = wait_posix.wake_signal,
+	wait_one               = wait_posix.wait_one,
+	std_stream             = wait_posix.std_stream,
+	stream_dup             = wait_posix.stream_dup,
+	stream_set_nonblocking = wait_posix.stream_set_nonblocking,
+	stream_is_tty          = wait_posix.stream_is_tty,
+	stream_is_tty_or_pipe  = wait_posix.stream_is_tty_or_pipe,
+	stream_wait_source     = wait_posix.stream_wait_source,
+	stream_read            = wait_posix.stream_read,
+	stream_write           = wait_posix.stream_write,
+	stream_close           = wait_posix.stream_close,
+	last_os_error_text     = wait_posix.last_os_error_text,
 }
 
 register :: proc "contextless" () {

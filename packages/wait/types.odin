@@ -36,6 +36,24 @@ Ended_Reason :: enum u8 {
 	         // belong to someone else: do not close it
 }
 
+Wait_One_Status :: enum u8 {
+	Ready,
+	Timeout,
+	Error,
+}
+
+Std_Stream_Kind :: enum u8 {
+	In,
+	Out,
+	Err,
+}
+
+// Stream: opaque byte stream (stdio or pipe). Zero = invalid; Unix stores fd + 1.
+Stream :: struct {
+	_raw:   uintptr,
+	_owned: bool,
+}
+
 // Source: something to wait for, made by the package that owns it
 // (source_make). Zero = invalid. Its owner closes it, after unwatch or
 // destroy.
@@ -77,10 +95,21 @@ Item :: struct {
 // report, tok was signalled (woken, and the signal is used up), or timeout_ms
 // passed (-1 = never); returning early with nothing is allowed.
 Driver :: struct {
-	open:  proc(capacity: int, allocator: runtime.Allocator) -> (state: rawptr, tok: Wake_Token, err: Error),
-	close: proc(state: rawptr),
-	sleep: proc(state: rawptr, items: []Item, timeout_ms: i32) -> (woken: bool),
-	wake:  proc "contextless" (tok: Wake_Token), // async-signal-safe
+	open:                   proc(capacity: int, allocator: runtime.Allocator) -> (state: rawptr, tok: Wake_Token, err: Error),
+	close:                  proc(state: rawptr),
+	sleep:                  proc(state: rawptr, items: []Item, timeout_ms: i32) -> (woken: bool),
+	wake:                   proc "contextless" (tok: Wake_Token), // async-signal-safe
+	wait_one:               proc(src: Source, want: Want, timeout_ms: i32) -> (ready: Want, reason: Ended_Reason, status: Wait_One_Status),
+	std_stream:             proc(kind: Std_Stream_Kind) -> Stream,
+	stream_dup:             proc(s: Stream) -> (Stream, Error),
+	stream_set_nonblocking: proc(s: Stream, nb: bool) -> Error,
+	stream_is_tty:          proc(s: Stream) -> bool,
+	stream_is_tty_or_pipe:  proc(s: Stream) -> bool,
+	stream_wait_source:     proc(s: Stream) -> Source,
+	stream_read:            proc(s: Stream, buf: []u8) -> (n: int, eof: bool, would_block: bool, err: Error),
+	stream_write:           proc(s: Stream, data: []u8) -> (n: int, would_block: bool, err: Error),
+	stream_close:           proc(s: ^Stream),
+	last_os_error_text:     proc(buf: []u8) -> string,
 }
 
 @(private)
