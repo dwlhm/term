@@ -56,7 +56,7 @@ ifneq ($(LUA_TARGET_CFLAGS),)
 LUA_CFLAGS += $(LUA_TARGET_CFLAGS)
 endif
 
-.PHONY: all headless termd termctl term-bridge termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug dev bundle-dev run-dev stop-dev harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-splits test-gui test-gui-examples run-text-field-demo test-keymap test-keymap-mutants test-keymap-examples test-composer test-render-damage test-render-snapshot test-gpu check esctest clean help bench bench-quick bench-gui bench-chrome bench-keymap bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge formal-session laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-kill-exited check-termctl-wait check-termctl-laws check-bridge-stream check-termbridge-link check-termbridge-docker check-term-window check-termd-owner-only linux-check e2e-keymap-linux test-text-core-linux test-decimal
+.PHONY: all headless termd termctl term-bridge termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug dev bundle-dev run-dev stop-dev harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-splits test-gui test-gui-examples run-text-field-demo test-keymap test-keymap-mutants test-keymap-examples test-composer test-render-damage test-render-snapshot test-gpu check esctest clean help bench bench-quick bench-gui bench-chrome bench-keymap bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge formal-session laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-kill-exited check-termctl-wait check-termctl-laws test-wait check-bridge-stream check-termbridge-link check-termbridge-docker check-term-window check-termd-owner-only linux-check e2e-keymap-linux test-text-core-linux test-decimal
 
 all: term harness-features harness-render-terminal harness-composer
 
@@ -263,7 +263,7 @@ bench-session:
 bench-throughput: term
 	python3 -I scripts/stress/throughput.py -t $(OUT_DIR)/term $(ARGS)
 
-test: test-version test-conformance test-termbridge test-decimal test-layers test-app test-cli test-headless-elements test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth test-tabs test-multiplexer test-interaction test-splits test-gui test-keymap test-text test-composer test-render-damage test-render-snapshot test-gpu test-features test-e2e
+test: test-version test-conformance test-termbridge test-decimal test-layers test-app test-cli test-headless-elements test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-wait test-ipc test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth test-tabs test-multiplexer test-interaction test-splits test-gui test-keymap test-text test-composer test-render-damage test-render-snapshot test-gpu test-features test-e2e
 
 test-version:
 	python3 -I -m unittest discover -s scripts/tests -p 'test_resolve_version.py'
@@ -349,6 +349,9 @@ IPC_EXAMPLE := build/ipc-echo
 ipc-example:
 	@mkdir -p build
 	$(ODIN) build packages/ipc/example $(CHECK_FLAGS) -out:$(IPC_EXAMPLE)
+
+test-wait:
+	$(ODIN) test packages/wait/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
 test-ipc: ipc-example
 	ulimit -n 1024 2>/dev/null || true; $(ODIN) test packages/ipc $(CHECK_FLAGS) $(TEST_FLAGS) -out:build/ipc-private
