@@ -261,16 +261,6 @@ _tb_measure_w :: proc(ui: ^gui.Ui, text: string, size: f32) -> f32 {
 }
 
 @(private = "file")
-_tb_tint_white :: proc "contextless" (c: gui.Color, amount: f32) -> gui.Color {
-	a := clamp(amount, 0, 1)
-	r := f32((u32(c) >> 24) & 0xFF)
-	g := f32((u32(c) >> 16) & 0xFF)
-	b := f32((u32(c) >> 8) & 0xFF)
-	ch :: proc "contextless" (v, t: f32) -> u8 { return u8(clamp(v + (255 - v) * t, 0, 255) + 0.5) }
-	return gui.rgba(ch(r, a), ch(g, a), ch(b, a), u8(u32(c) & 0xFF))
-}
-
-@(private = "file")
 _tb_with_alpha :: proc "contextless" (c: gui.Color, a: f32) -> gui.Color {
 	r := u8((u32(c) >> 24) & 0xFF)
 	g := u8((u32(c) >> 16) & 0xFF)
@@ -1251,7 +1241,7 @@ _tb_build_tab_strip :: proc(
 		active_slide_node(slide, ui, pill_h, TB_TAB_H, {
 			bg            = slide.color,
 			top_highlight = term_color(p.top_highlight),
-			border_color  = term_color(p.border_strong),
+			border_color  = term_color(p.accent),
 			border_width  = 1,
 			shadow        = term_shadow(p.shadow_xs),
 			opacity       = content_op * (0.45 if dragged else 1),
@@ -1348,14 +1338,14 @@ _tb_build_tab_strip :: proc(
 				gui.node_open(ui, "tb_st_t", {shrink = 0}, {text_color = term_color(p.warning), font_size = TB_TAB_STATUS_FONT, font_weight = .Semi_Bold}, "needs you")
 				gui.node_close(ui)
 			case .Unread:
-				gui.node_open(ui, "tb_st_d", {width = gui.px(TB_GROUP_DOT), height = gui.px(TB_GROUP_DOT), shrink = 0}, {bg = term_color(p.accent), radius = TB_GROUP_DOT * 0.5})
+				gui.node_open(ui, "tb_st_d", {width = gui.px(TB_GROUP_DOT), height = gui.px(TB_GROUP_DOT), shrink = 0}, {bg = term_color(p.running), radius = TB_GROUP_DOT * 0.5})
 				gui.node_close(ui)
 			case .Running:
-				gui_widgets.spinner(ui, TB_RING_SIZE, TB_RING_W, term_color(p.accent))
+				gui_widgets.spinner(ui, TB_RING_SIZE, TB_RING_W, term_color(p.running))
 				if it.has_pct {
 					pbuf: [8]u8
 					ps := fmt.bprintf(pbuf[:], "%d%%", it.progress)
-					gui.node_open(ui, "tb_st_p", {shrink = 0}, {text_color = term_color(p.accent), font_size = TB_TAB_STATUS_FONT, font_weight = .Semi_Bold}, ps)
+					gui.node_open(ui, "tb_st_p", {shrink = 0}, {text_color = term_color(p.running), font_size = TB_TAB_STATUS_FONT, font_weight = .Semi_Bold}, ps)
 					gui.node_close(ui)
 				}
 			}
@@ -1641,7 +1631,7 @@ _tb_build_popups_popover :: proc(
 
 	// The list scrolls under the pinned header; its state goes with the popover, so it opens at the top.
 	content_h := f32(chips.count) * (TB_PP_ROW_H + TB_PP_ROW_GAP) - TB_PP_ROW_GAP
-	_, _ = gui_widgets.scroll_area(ui, {height = gui.px(min(content_h, TB_PP_LIST_MAX_H)), shrink = 0}, gap = TB_PP_ROW_GAP)
+	_, _ = gui_widgets.scroll_area(ui, {height = gui.px(min(content_h, TB_PP_LIST_MAX_H)), shrink = 0}, gap = TB_PP_ROW_GAP, thumb = term_color(p.text_faint), thumb_hover = term_color(p.text_muted))
 	for i in 0 ..< chips.count {
 		chip := &chips.chips[i]
 		rn := gui.node_open(ui, "tb_pp_row", {
@@ -1671,7 +1661,7 @@ _tb_build_popups_popover :: proc(
 			gui.node_open(ui, "tb_pp_st", {shrink = 0}, {text_color = chip.status_color, font_size = TOP_BAR_META_FONT, font_weight = .Semi_Bold}, chip.status)
 			gui.node_close(ui)
 		} else if chip.running {
-			gui_widgets.spinner(ui, TB_RING_SIZE, TB_RING_W, term_color(p.accent))
+			gui_widgets.spinner(ui, TB_RING_SIZE, TB_RING_W, term_color(p.running))
 		}
 		cn := gui.node_open(ui, "tb_pp_cls", {width = gui.px(20), height = gui.px(20), shrink = 0, justify = .Center, align_items = .Center}, {}, key = chip.id ~ 0x5050_434C)
 		cr := gui.response(ui, cn)
@@ -2026,7 +2016,7 @@ _tb_build_bg_popover :: proc(
 		gui.node_close(ui)
 
 		if entry.working {
-			gui_widgets.spinner(ui, TB_RING_SIZE, TB_RING_W, term_color(p.accent))
+			gui_widgets.spinner(ui, TB_RING_SIZE, TB_RING_W, term_color(p.running))
 		} else if st != .None {
 			scol := overview_status_color(st)
 			gui.node_open(ui, "tb_bg_sd", {width = gui.px(TB_GROUP_DOT), height = gui.px(TB_GROUP_DOT), shrink = 0}, {bg = scol, radius = TB_GROUP_DOT * 0.5})
@@ -2156,7 +2146,7 @@ _tb_build_bg_popover :: proc(
 		kbr := gui.response(ui, kbn)
 		kbg := term_color(p.surface_raised)
 		if can_kill {
-			kbg = _tb_tint_white(term_color(p.danger), 0.12) if .Hovered in kbr else term_color(p.danger)
+			kbg = term_color(p.danger_hover if .Hovered in kbr else p.danger)
 		}
 		gui.node_set_visual(ui, kbn, {
 			bg     = kbg,

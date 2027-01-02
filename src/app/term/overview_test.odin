@@ -282,7 +282,7 @@ test_overview_leaves_the_top_bar :: proc(t: ^testing.T) {
 	_run(t, &f)
 	strip_count := 0
 	for c in gui.commands(&f.app.gui.ui) {
-		if c.kind == .Rect && c.rect == (gui.Layout_Rect{0, 0, WINDOW.x, f.app.layout.metrics.top_bar_height}) && c.color == TOP_BAR_STRIP {
+		if c.kind == .Rect && c.rect == (gui.Layout_Rect{0, 0, WINDOW.x, f.app.layout.metrics.top_bar_height}) && c.color == term_window_bg_color() {
 			strip_count += 1
 		}
 	}

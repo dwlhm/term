@@ -242,8 +242,9 @@ terminal_view_encode_pane :: proc(
 	radius := metrics.border_radius
 	opacity := metrics.pane_opacity
 	if on_card {
+		if !has_bg do bg = terminal_render.theme_default_bg()
 		has_bg = true
-		bg = {0.08, 0.09, 0.12, 0.0}
+		bg[3] = 0 // not drawn: dim text fades toward it, reverse video swaps with it
 		radius = 0.0
 		opacity = 0.0
 	}

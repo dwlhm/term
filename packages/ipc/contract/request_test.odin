@@ -7,6 +7,8 @@ import "core:sys/posix"
 import "core:testing"
 import "core:time"
 import ipc "../"
+import codec "../codec"
+import wait "../../wait"
 
 // _one_request: an inline server with one raw peer that sent PING(req).
 @(private = "file")
@@ -94,6 +96,62 @@ test_P16_second_reply_asserts :: proc(t: ^testing.T) {
 	reply_u32(&in_.srv, req, 1)
 	testing.expect_assert_message(t, ASSERT_SECOND_REPLY)
 	reply_u32(&in_.srv, req, 2)
+}
+
+// A peer that sends far more than the server reads at once and closes at
+// once: every request still arrives with a body that stays as sent until the
+// next poll_set_wait, then Peer_Left, and the slot is free.
+@(test)
+test_P16_requests_of_a_peer_that_left_all_arrive :: proc(t: ^testing.T) {
+	REQUESTS :: 200
+	testing.set_fail_timeout(t, 10 * time.Second)
+	dir := test_dir()
+	defer test_dir_remove(dir)
+	in_: Inline
+	if !inline_open(t, &in_, {dir, "s"}, {max_peers = 1, max_open = 2 * REQUESTS, max_payload = 256}) do return
+	defer inline_close(&in_)
+	fd := inline_dial({dir, "s"})
+	_, ok := inline_next(&in_, 1000, ipc.Peer_Joined)
+	if !testing.expect(t, ok && inline_take_hello(fd), "the peer did not join") do return
+	// One write: nobody reads yet, and Linux counts every small one against
+	// the send buffer with its overhead.
+	wire: [REQUESTS * (FRAME_HEAD + 8)]u8
+	size := 0
+	for i in 1 ..= REQUESTS {
+		number := u32le_bytes(u32(i))
+		payload: [8]u8 // the request number, then the same as its body
+		copy(payload[:4], number[:])
+		copy(payload[4:], number[:])
+		size += len(frame_bytes(wire[size:], TEST_PING, 0, payload[:]))
+	}
+	testing.expect(t, raw_write(fd, wire[:size]), "the peer could not send")
+	posix.close(fd)
+	got, left := 0, false
+	due := now_ns() + 2_000_000_000
+	for !left && now_ns() < due {
+		held: [REQUESTS]ipc.Request
+		n := 0
+		for ev in ipc.server_next(&in_.srv) {
+			#partial switch e in ev {
+			case ipc.Request:
+				if n < REQUESTS do held[n] = e
+				n += 1
+			case ipc.Peer_Left: left = true
+			}
+		}
+		for &req, i in held[:min(n, REQUESTS)] {
+			r := ipc.request_peek(&req)
+			if !testing.expect_value(t, codec.wr_u32(&r), u32(got + i + 1)) do return
+		}
+		got += n
+		if !left do wait.wait(&in_.set, due)
+	}
+	testing.expect_value(t, got, REQUESTS)
+	testing.expect(t, left, "no Peer_Left for the peer that closed")
+	b := inline_dial({dir, "s"})
+	defer posix.close(b)
+	_, joined := inline_next(&in_, 1000, ipc.Peer_Joined)
+	testing.expect(t, joined, "the slot of the peer that left is still taken")
 }
 
 @(test)

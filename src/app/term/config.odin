@@ -302,7 +302,7 @@ config_resolve_hyperlink_colors :: proc(cfg: ^App_Config, scheme := ui.Color_Sch
 }
 
 // config_resolve_terminal_theme resolves the terminal theme for scheme: the
-// built-in dark (Catppuccin Mocha) or light (Catppuccin Latte) palette with the
+// built-in dark or light (Flexoki) palette with the
 // config's overrides. foreground, background and cursor are the default colours
 // (SGR 39, SGR 49, the text cursor), not palette entries; palette[i] is ANSI
 // colour i. changed = true when any override applied.

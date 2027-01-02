@@ -67,8 +67,6 @@ pane_notice_set :: proc(n: ^Pane_Notice, pane_id: u32, title, body: string, now:
 }
 
 @(private = "file")
-PANE_CLOSE_HOVER_BG :: gui.Color(0xF38BA838) // Catppuccin Mocha red, 0.22
-@(private = "file")
 PANE_HOVER_HINT_SPLIT :: "Split Pane"
 @(private = "file")
 PANE_HOVER_HINT_TO_POPUP :: "Change to Popup"
@@ -222,16 +220,16 @@ gui_pane_status_build :: proc(
 			props.mark, props.label, props.color = .Dot, overview_status_text(.Needs_You), edge_color
 		}
 	case .Progress:
-		edge_color = term_color(p.accent)
+		edge_color = term_color(p.running)
 		progress = f32(status.percent) / 100
 		if show_status {
-			props.label, props.color = fmt.bprintf(percent_buf[:], "%d%%", status.percent), term_color(p.accent)
+			props.label, props.color = fmt.bprintf(percent_buf[:], "%d%%", status.percent), term_color(p.running)
 		}
 	case .Running:
-		edge_color = term_color(p.accent)
+		edge_color = term_color(p.running)
 		mode = .Indeterminate
 		if show_status {
-			props.label, props.color = overview_status_text(.Running), term_color(p.accent)
+			props.label, props.color = overview_status_text(.Running), term_color(p.running)
 		}
 	}
 	if status.kind != .None {
@@ -246,7 +244,7 @@ gui_pane_status_build :: proc(
 		if len(title) > 0 || len(body) > 0 {
 			props.mark = .Icon
 			props.icon = TAB_NOTICE_ICON
-			props.color = term_color(p.accent)
+			props.color = term_color(p.running) // as unread is elsewhere
 			if len(title) > 0 {
 				props.label = title
 				props.detail = body

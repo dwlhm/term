@@ -5,9 +5,9 @@ package cli
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
-import "core:sys/posix"
 import program "../../features/program"
 import rt "../../features/session_runtime"
+import wait "../../../packages/wait"
 
 RUN_USAGE :: "usage: termctl program run <file.lua | name> [args…]"
 
@@ -49,7 +49,7 @@ program_run_opts :: proc() -> program.Run_Opts {
 	ctl := termctl_exe()
 	if ctl == "" do ctl, _ = os.get_executable_path(context.temp_allocator)
 	return {
-		stdin = posix.STDIN_FILENO, stdout = posix.STDOUT_FILENO, stderr = posix.STDERR_FILENO,
+		stdin = wait.std_stream(.In), stdout = wait.std_stream(.Out), stderr = wait.std_stream(.Err),
 		cwd = cwd, home = os.get_env("HOME", context.temp_allocator),
 		shell = shell if len(shell) > 0 else "/bin/sh",
 		session = session,

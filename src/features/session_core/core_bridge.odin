@@ -11,10 +11,21 @@ package feature_session_core
 
 import libc "core:c"
 import "core:sys/posix"
-import ipc "../../../packages/ipc"
 import proto "../../../packages/session_wire"
 import vt_ext "../../../packages/vt/extension"
+import wait "../../../packages/wait"
 import rt "../session_runtime"
+
+@(private = "file")
+_BRIDGE_FD_OPS := wait.Source_Ops{
+	os_handle = proc "contextless" (raw: uintptr) -> uintptr { return raw },
+}
+
+@(private = "file")
+_bridge_fd_source :: proc "contextless" (fd: posix.FD) -> wait.Source {
+	if fd < 0 do return {}
+	return wait.source_make(&_BRIDGE_FD_OPS, uintptr(fd) + 1)
+}
 
 CORE_BRIDGE_COOLDOWN_NS  :: 5 * 1_000_000_000 // 5 s after failed/ended bridge
 CORE_BRIDGE_MISS_NS      :: 200 * 1_000_000   // 200 ms throttle on unpinned ANNOUNCE
@@ -31,9 +42,9 @@ Core_Bridge_Reap :: struct {
 
 Core_Bridge :: struct {
 	proc_:             rt.Bridge_Proc,
-	out_watch:         ipc.Fd_Watch,
+	out_watch:         wait.Watch,
 	out_watched:       bool,
-	in_watch:          ipc.Fd_Watch,
+	in_watch:          wait.Watch,
 	in_watched:        bool,
 	in_buf:            [CORE_BRIDGE_WRITE_MAX]u8,
 	in_len:            int,
@@ -52,11 +63,11 @@ core_bridge_stop :: proc(c: ^Core, s: ^Core_Session, apply_cooldown: bool) {
 	if c == nil || s == nil do return
 	b := &s.bridge
 	if b.out_watched {
-		ipc.poll_set_unwatch(&c.set, b.out_watch)
+		wait.unwatch(&c.set, b.out_watch)
 		b.out_watched = false
 	}
 	if b.in_watched {
-		ipc.poll_set_unwatch(&c.set, b.in_watch)
+		wait.unwatch(&c.set, b.in_watch)
 		b.in_watched = false
 	}
 	b.in_len = 0
@@ -156,14 +167,14 @@ _on_osc_bridge :: proc(user_data: rawptr, osc_id: int, payload: string, _: rawpt
 			b.cooldown_until_ns = c.clock.mono_ns + CORE_BRIDGE_COOLDOWN_NS
 			return true
 		}
-		if w, werr := ipc.poll_set_watch(&c.set, b.proc_.out_fd, _on_bridge_out, &s.link, {.Readable}); werr.kind == .None {
+		if w, werr := wait.watch(&c.set, _bridge_fd_source(b.proc_.out_fd), _on_bridge_out, &s.link, {.Readable}); werr == .None {
 			b.out_watch = w
 			b.out_watched = true
 		} else {
 			core_bridge_stop(c, s, true)
 			return true
 		}
-		if w, werr := ipc.poll_set_watch(&c.set, b.proc_.in_fd, _on_bridge_in, &s.link, {}); werr.kind == .None {
+		if w, werr := wait.watch(&c.set, _bridge_fd_source(b.proc_.in_fd), _on_bridge_in, &s.link, {}); werr == .None {
 			b.in_watch = w
 			b.in_watched = true
 		} else {
@@ -225,12 +236,12 @@ _bridge_write_stdin :: proc(c: ^Core, s: ^Core_Session, data: []u8) {
 	copy(b.in_buf[b.in_len:], rest)
 	b.in_len += len(rest)
 	if b.in_watched {
-		ipc.poll_set_want(&c.set, b.in_watch, {.Writable})
+		wait.set_want(&c.set, b.in_watch, {.Writable})
 	}
 }
 
 @(private = "file")
-_on_bridge_in :: proc(user: rawptr, ev: ipc.Fd_Event) {
+_on_bridge_in :: proc(user: rawptr, ev: wait.Event, _: wait.Ended_Reason) {
 	l := (^Core_Link)(user)
 	s := core_session_find(l.core, l.id)
 	if s == nil || !s.bridge.proc_.active do return
@@ -255,12 +266,12 @@ _on_bridge_in :: proc(user: rawptr, ev: ipc.Fd_Event) {
 		return
 	}
 	if b.in_len == 0 && b.in_watched {
-		ipc.poll_set_want(&c.set, b.in_watch, {})
+		wait.set_want(&c.set, b.in_watch, {})
 	}
 }
 
 @(private = "file")
-_on_bridge_out :: proc(user: rawptr, ev: ipc.Fd_Event) {
+_on_bridge_out :: proc(user: rawptr, ev: wait.Event, _: wait.Ended_Reason) {
 	l := (^Core_Link)(user)
 	s := core_session_find(l.core, l.id)
 	if s == nil || !s.bridge.proc_.active do return

@@ -15,7 +15,7 @@ package conformance
 //
 // "The theme" is what the user sees where a program set no colour: the viewer
 // tells the core (docs/PROTOCOL.md `V_THEME`); with no viewer the core holds
-// palette.PALETTE_DEFAULT (Catppuccin Mocha: Text, Base, Blue).
+// palette.PALETTE_DEFAULT (Flexoki Dark).
 
 import "core:fmt"
 import "core:testing"
@@ -47,14 +47,14 @@ LIGHT_FG :: [3]u8{0x4c, 0x4f, 0x69} // Latte Text
 
 COLOR_CASES := [?]Case{
 	// The dynamic colours start as the theme's.
-	{id = "osc10.default-is-theme-default", spec = "with no viewer, OSC 10 ; ? answers the default theme's foreground (Text #cdd6f4)", run = proc(c: ^Ctx) -> bool {
-		return expect_reply(c, "\x1b]10;?\x1b\\", "\x1b]10;rgb:cdcd/d6d6/f4f4\x1b\\")
+	{id = "osc10.default-is-theme-default", spec = "with no viewer, OSC 10 ; ? answers the default theme's foreground (#cecdc3)", run = proc(c: ^Ctx) -> bool {
+		return expect_reply(c, "\x1b]10;?\x1b\\", "\x1b]10;rgb:cece/cdcd/c3c3\x1b\\")
 	}},
-	{id = "osc11.default-is-theme-default", spec = "with no viewer, OSC 11 ; ? answers the default theme's background (Base #1e1e2e)", run = proc(c: ^Ctx) -> bool {
-		return expect_reply(c, "\x1b]11;?\x1b\\", "\x1b]11;rgb:1e1e/1e1e/2e2e\x1b\\")
+	{id = "osc11.default-is-theme-default", spec = "with no viewer, OSC 11 ; ? answers the default theme's background (#100f0f)", run = proc(c: ^Ctx) -> bool {
+		return expect_reply(c, "\x1b]11;?\x1b\\", "\x1b]11;rgb:1010/0f0f/0f0f\x1b\\")
 	}},
-	{id = "osc12.default-is-theme-default", spec = "with no viewer, OSC 12 ; ? answers the default theme's cursor (Blue #89b4fa)", run = proc(c: ^Ctx) -> bool {
-		return expect_reply(c, "\x1b]12;?\x1b\\", "\x1b]12;rgb:8989/b4b4/fafa\x1b\\")
+	{id = "osc12.default-is-theme-default", spec = "with no viewer, OSC 12 ; ? answers the default theme's cursor (#cecdc3)", run = proc(c: ^Ctx) -> bool {
+		return expect_reply(c, "\x1b]12;?\x1b\\", "\x1b]12;rgb:cece/cdcd/c3c3\x1b\\")
 	}},
 	{id = "osc11.default-is-theme", spec = "with nothing set, the answer is the background the user sees", run = proc(c: ^Ctx) -> bool {
 		if !theme_set(c, LIGHT_FG, LIGHT_BG, {1, 2, 3}) do return false
@@ -81,10 +81,10 @@ COLOR_CASES := [?]Case{
 
 	// OSC 4: the palette.
 	{id = "osc4.query", spec = "OSC 4 ; n ; ? answers the palette entry", run = proc(c: ^Ctx) -> bool {
-		return expect_reply(c, "\x1b]4;1;?\x1b\\", "\x1b]4;1;rgb:f3f3/8b8b/a8a8\x1b\\")
+		return expect_reply(c, "\x1b]4;1;?\x1b\\", "\x1b]4;1;rgb:d1d1/4d4d/4141\x1b\\")
 	}},
 	{id = "osc4.query-bel", spec = "a query ending in BEL is answered with BEL", run = proc(c: ^Ctx) -> bool {
-		return expect_reply(c, "\x1b]4;4;?\x07", "\x1b]4;4;rgb:8989/b4b4/fafa\x07")
+		return expect_reply(c, "\x1b]4;4;?\x07", "\x1b]4;4;rgb:4343/8585/bebe\x07")
 	}},
 	{id = "osc4.query-cube", spec = "entries 16-231 start as xterm's 6x6x6 cube: 196 is level 5,0,0", run = proc(c: ^Ctx) -> bool {
 		return expect_reply(c, "\x1b]4;196;?\x1b\\", "\x1b]4;196;rgb:ffff/0000/0000\x1b\\") &&
@@ -123,25 +123,25 @@ COLOR_CASES := [?]Case{
 	{id = "osc4.bad-spec-ends", spec = "a spec that does not parse ends the control (xterm ChangeAnsiColorRequest)", run = proc(c: ^Ctx) -> bool {
 		r := ask(c, "\x1b]4;1;no-such-colour;2;?\x1b\\")
 		if r != "" do c.why = fmt_q(r, "")
-		return r == "" && expect_reply(c, "\x1b]4;1;?\x1b\\", "\x1b]4;1;rgb:f3f3/8b8b/a8a8\x1b\\")
+		return r == "" && expect_reply(c, "\x1b]4;1;?\x1b\\", "\x1b]4;1;rgb:d1d1/4d4d/4141\x1b\\")
 	}},
 	{id = "osc4.ris-resets", spec = "RIS resets the palette (xterm charproc.c ReallyReset → ResetColorsRequest for the ANSI colours)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]4;1;#123456\x1b\\\x1bc")
-		return expect_reply(c, "\x1b]4;1;?\x1b\\", "\x1b]4;1;rgb:f3f3/8b8b/a8a8\x1b\\")
+		return expect_reply(c, "\x1b]4;1;?\x1b\\", "\x1b]4;1;rgb:d1d1/4d4d/4141\x1b\\")
 	}},
 
 	// OSC 104: palette resets.
 	{id = "osc104.reset", spec = "OSC 104 ; c resets entry c to the theme's (esctest ResetColor_Standard)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]4;1;#aaaabbbbcccc\x1b\\\x1b]104;1\x1b\\")
-		return expect_reply(c, "\x1b]4;1;?\x1b\\", "\x1b]4;1;rgb:f3f3/8b8b/a8a8\x1b\\")
+		return expect_reply(c, "\x1b]4;1;?\x1b\\", "\x1b]4;1;rgb:d1d1/4d4d/4141\x1b\\")
 	}},
 	{id = "osc104.reset-all", spec = "OSC 104 without c resets every entry (esctest ResetColor_All)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]4;3;#aabbcc;200;#010203\x1b\\\x1b]104\x1b\\")
-		return expect_reply(c, "\x1b]4;3;?;200;?\x1b\\", "\x1b]4;3;rgb:f9f9/e2e2/afaf\x1b\\\x1b]4;200;rgb:ffff/0000/d7d7\x1b\\")
+		return expect_reply(c, "\x1b]4;3;?;200;?\x1b\\", "\x1b]4;3;rgb:d0d0/a2a2/1515\x1b\\\x1b]4;200;rgb:ffff/0000/d7d7\x1b\\")
 	}},
 	{id = "osc104.only-listed", spec = "OSC 104 ; c1 ; c2 resets those entries only", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]4;1;#010101;2;#020202;3;#030303\x1b\\\x1b]104;1;2\x1b\\")
-		return expect_reply(c, "\x1b]4;1;?;2;?;3;?\x1b\\", "\x1b]4;1;rgb:f3f3/8b8b/a8a8\x1b\\\x1b]4;2;rgb:a6a6/e3e3/a1a1\x1b\\\x1b]4;3;rgb:0303/0303/0303\x1b\\")
+		return expect_reply(c, "\x1b]4;1;?;2;?;3;?\x1b\\", "\x1b]4;1;rgb:d1d1/4d4d/4141\x1b\\\x1b]4;2;rgb:8787/9a9a/3939\x1b\\\x1b]4;3;rgb:0303/0303/0303\x1b\\")
 	}},
 	{id = "osc104.keeps-dynamic", spec = "OSC 104 resets the palette, not OSC 10/11/12 (those are 110-112)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b]11;#102030\x1b\\\x1b]104\x1b\\")
@@ -179,7 +179,7 @@ COLOR_CASES := [?]Case{
 		r := ask(c, "\x1b[?996n")
 		return r == "\x1b[?997;1n" || r == "\x1b[?997;2n"
 	}},
-	{id = "2031.default-dark", spec = "the default theme (Mocha, Base #1e1e2e) is dark: 1", run = proc(c: ^Ctx) -> bool {
+	{id = "2031.default-dark", spec = "the default theme (background #100f0f) is dark: 1", run = proc(c: ^Ctx) -> bool {
 		return expect_reply(c, "\x1b[?996n", "\x1b[?997;1n")
 	}},
 	{id = "2031.light-theme", spec = "a light theme answers 2", run = proc(c: ^Ctx) -> bool {
@@ -200,7 +200,7 @@ COLOR_CASES := [?]Case{
 			c.why = fmt_q(r, "\x1b[?997;2n")
 			return false
 		}
-		if !theme_set(c, {0xcd, 0xd6, 0xf4}, {0x1e, 0x1e, 0x2e}, {1, 2, 3}) do return false
+		if !theme_set(c, {0xce, 0xcd, 0xc3}, {0x10, 0x0f, 0x0f}, {1, 2, 3}) do return false
 		r := reply(c)
 		c.why = fmt_q(r, "\x1b[?997;1n")
 		return r == "\x1b[?997;1n"
@@ -208,7 +208,7 @@ COLOR_CASES := [?]Case{
 	{id = "2031.notify-palette-only", spec = "a palette change that keeps the scheme dark still reports (only when the palette is updated)", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[?2031h")
 		_ = reply(c)
-		if !theme_set(c, {0xcd, 0xd6, 0xf4}, {0x11, 0x11, 0x1b}, {1, 2, 3}) do return false
+		if !theme_set(c, {0xce, 0xcd, 0xc3}, {0x1c, 0x1b, 0x1a}, {1, 2, 3}) do return false
 		r := reply(c)
 		c.why = fmt_q(r, "\x1b[?997;1n")
 		return r == "\x1b[?997;1n"
@@ -216,7 +216,7 @@ COLOR_CASES := [?]Case{
 	{id = "2031.same-theme-silent", spec = "a theme that did not change sends nothing", run = proc(c: ^Ctx) -> bool {
 		feed(c, "\x1b[?2031h")
 		_ = reply(c)
-		if !theme_set(c, {0xcd, 0xd6, 0xf4}, {0x1e, 0x1e, 0x2e}, {0x89, 0xb4, 0xfa}) do return false
+		if !theme_set(c, {0xce, 0xcd, 0xc3}, {0x10, 0x0f, 0x0f}, {0xce, 0xcd, 0xc3}) do return false
 		r := reply(c)
 		c.why = fmt_q(r, "")
 		return r == ""

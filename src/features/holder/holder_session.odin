@@ -2,15 +2,15 @@ package feature_holder
 
 // Session lifecycle: spawn, output reading, input writing, reaping, release.
 
-import "core:c"
 import "core:fmt"
-import "core:sys/posix"
+import "core:time"
 import byte_ring "../../core/byte_ring"
 import proto "../../../packages/session_wire"
 import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 import pty "../../../packages/pty"
 import codec "../../../packages/ipc/codec"
+import wait "../../../packages/wait"
 
 _session_find :: proc(h: ^Holder, id: u32) -> ^Session {
 	for slot in h.live[:h.count] do if h.sessions[slot].id == id do return &h.sessions[slot]
@@ -45,16 +45,17 @@ _session_spawn :: proc(h: ^Holder, id: u32, m: ^proto.Spawn_Msg) -> (s: ^Session
 	append(&env, fmt.tprintf("%s=term; session=%d; guide: termctl docs agent", rt.AGENT_ENV, id))
 	kind := shell_maybe_inject(&cfg, &env, clean)
 	cfg.env = shell_finish_env(kind, _child_env(env[:], clean))
-	master, pid, err := pty.pty_spawn_raw(cfg)
+	master, child, err := pty.spawn(cfg)
 	free_all(context.temp_allocator)
 	if err != .None do return nil, fmt.bprintf(h.msg_buf[:], "spawn failed: %v", err)
 	s = &h.sessions[index]
 	s^ = {
 		used         = true,
 		id           = id,
-		pid          = pid,
+		pid          = i32(child.pid),
 		started_unix = _now_unix(),
 		master       = master,
+		child        = child,
 		size         = m.size,
 		tailed       = h.core_state == .Linked,
 	}
@@ -70,23 +71,25 @@ _session_spawn :: proc(h: ^Holder, id: u32, m: ^proto.Spawn_Msg) -> (s: ^Session
 // _session_watch puts the master in the Poll_Set (what it waits for is set
 // each round by _holder_wants).
 _session_watch :: proc(h: ^Holder, s: ^Session) {
-	id, err := ipc.poll_set_watch(&h.set, posix.FD(s.master), _session_ready, s, {})
-	if err.kind != .None {
-		fmt.eprintfln("holder: session %d cannot be watched: %s", s.id, ipc.error_message(err))
+	if !pty.pty_valid(s.master) do return
+	id, err := wait.watch(&h.set, pty.wait_source(s.master), _session_ready, s, {})
+	if err != .None {
+		fmt.eprintfln("holder: session %d cannot be watched: %v", s.id, err)
 		return
 	}
 	s.watch = id
 }
 
 // _session_forget releases a session. Output not at EOF (someone still holds
-// the tty) or a live child → pty_hangup; an unreaped child becomes an orphan.
+// the tty) or a live child → pty.hangup; an unreaped child becomes an orphan.
+// A reaped child handle is already invalid, so pty.hangup never signals its pid.
 _session_forget :: proc(h: ^Holder, s: ^Session) {
-	ipc.poll_set_unwatch(&h.set, s.watch)
-	if !s.eof || !s.reaped {
-		pty.pty_hangup(s.master, s.pid)
-		if !s.reaped do _orphan_add(h, s.pid)
+	wait.unwatch(&h.set, s.watch)
+	if !s.eof || pty.child_valid(s.child) {
+		pty.hangup(&s.master, &s.child)
+		if pty.child_valid(s.child) do _orphan_add(h, s.child)
 	} else {
-		posix.close(posix.FD(s.master))
+		pty.close(&s.master)
 	}
 	delete(s.tail.buf)
 	delete(s.input.buf)
@@ -127,13 +130,16 @@ _session_drain :: proc(h: ^Holder, s: ^Session, now: i64) {
 	if send do budget = min(budget, HOLDER_CTL_CAP - ipc.link_backlog(&h.link) - ipc.STREAM_HEADER)
 	got, ended := 0, false
 	for got < budget {
-		n := posix.read(posix.FD(s.master), &h.read_buf[got], uint(budget - got))
+		n, eof, would_block := pty.read(s.master, h.read_buf[got:budget])
 		if n > 0 {
 			got += n
 			continue
 		}
-		if n < 0 && posix.errno() == .EINTR do continue
-		ended = n == 0 || posix.errno() != .EAGAIN
+		if eof {
+			ended = true
+			break
+		}
+		if would_block do break
 		break
 	}
 	if got > 0 {
@@ -148,7 +154,7 @@ _session_drain :: proc(h: ^Holder, s: ^Session, now: i64) {
 	}
 	if !ended do return
 	s.eof = true // EOF / EIO: the reader is done
-	ipc.poll_set_unwatch(&h.set, s.watch)
+	wait.unwatch(&h.set, s.watch)
 	s.watch = 0
 	byte_ring.ring_clear(&s.input)
 	_session_check_exit(h, s, now)
@@ -158,16 +164,18 @@ _session_write :: proc(h: ^Holder, s: ^Session) {
 	defer _session_report_taken(h, s)
 	for s.input.len > 0 {
 		run := byte_ring.ring_front(&s.input)
-		n := posix.write(posix.FD(s.master), raw_data(run), uint(len(run)))
+		n, would_block, broken := pty.write(s.master, run)
 		if n > 0 {
-			byte_ring.ring_consume(&s.input, int(n))
-			s.taken += int(n)
+			byte_ring.ring_consume(&s.input, n)
+			s.taken += n
 			continue
 		}
-		if n < 0 && posix.errno() == .EINTR do continue
-		if n < 0 && posix.errno() == .EAGAIN do return
-		s.taken += s.input.len
-		byte_ring.ring_clear(&s.input) // EIO: nobody reads the tty any more
+		if would_block do return
+		if broken {
+			s.taken += s.input.len
+			byte_ring.ring_clear(&s.input) // EIO: nobody reads the tty any more
+			return
+		}
 		return
 	}
 }
@@ -213,44 +221,43 @@ _reap_all :: proc(h: ^Holder, now: i64) {
 	for slot in h.live[:h.count] {
 		s := &h.sessions[slot]
 		if s.reaped do continue
-		status: c.int
-		if posix.waitpid(posix.pid_t(s.pid), &status, {.NOHANG}) != posix.pid_t(s.pid) do continue
+		status, reaped, gone := pty.try_reap(&s.child)
+		if !reaped && !gone do continue
 		s.reaped = true
-		s.exit = _exit_from_status(status)
+		if reaped {
+			s.exit = {
+				code     = status.code,
+				signaled = status.kind == .Signaled,
+				signal   = status.raw_signal,
+			}
+		}
 		s.exit_deadline = now + _ms(HOLDER_EXIT_FLOW_MS)
 		s.exit_max_deadline = now + _ms(HOLDER_EXIT_MAX_MS)
 		_session_check_exit(h, s, now)
 	}
-	for &pid in h.orphans {
-		if pid <= 0 do continue
-		status: c.int
-		r := posix.waitpid(posix.pid_t(pid), &status, {.NOHANG})
-		if r == posix.pid_t(pid) || (r < 0 && posix.errno() == .ECHILD) do pid = 0
+	for &orphan in h.orphans {
+		if !pty.child_valid(orphan) do continue
+		_, _, _ = pty.try_reap(&orphan)
 	}
 }
 
-@(private = "file")
-_exit_from_status :: proc(status: c.int) -> (e: proto.Exit_Msg) {
-	// WIFEXITED first: on Linux core:sys/posix's WIFSIGNALED is true for exit
-	// status 0 (its musl port does `(x & 0xffff) - 1 < 0xff` signed; glibc's
-	// bits/waitstatus.h gives false), so exit 0 would read as signal 0.
-	if posix.WIFEXITED(status) {
-		e.code = i32(posix.WEXITSTATUS(status))
-	} else if posix.WIFSIGNALED(status) {
-		e.signaled = true
-		e.signal = i32(posix.WTERMSIG(status))
-		e.code = 128 + e.signal
-	}
-	return
-}
-
-_orphan_add :: proc(h: ^Holder, pid: i32) {
+_orphan_add :: proc(h: ^Holder, child: pty.Child) {
 	for &o in h.orphans {
-		if o <= 0 {
-			o = pid
+		if !pty.child_valid(o) {
+			o = child
 			return
 		}
 	}
+	// Array full during a rapid release burst: reclaim any finished orphan first.
+	for &o in h.orphans {
+		_, _, _ = pty.try_reap(&o)
+		if !pty.child_valid(o) {
+			o = child
+			return
+		}
+	}
+	c := child
+	pty.child_close(&c)
 }
 
 // _orphans_reap_wait reaps hung-up children at exit (≤ 1 s, they were SIGKILLed).
@@ -259,8 +266,9 @@ _orphans_reap_wait :: proc(h: ^Holder) {
 	for _now() < deadline {
 		left := false
 		_reap_all(h, _now())
-		for o in h.orphans do left ||= o > 0
+		for o in h.orphans do left ||= pty.child_valid(o)
 		if !left do return
-		posix.poll(nil, 0, 10)
+		time.sleep(10 * time.Millisecond)
 	}
+	for &o in h.orphans do pty.child_close(&o)
 }

@@ -16,33 +16,33 @@ Palette :: struct {
 	palette:    [16][3]u8,
 }
 
-// ANSI_DEFAULT: Term's 16 ANSI colours, Catppuccin Mocha (index 0 = Base).
+// ANSI_DEFAULT: Term's 16 ANSI colours, Flexoki Dark
+// (https://github.com/kepano/flexoki).
 ANSI_DEFAULT :: [16][3]u8{
-	{30, 30, 46},    // 0: Base (#1e1e2e)
-	{243, 139, 168}, // 1: Red (#f38ba8)
-	{166, 227, 161}, // 2: Green (#a6e3a1)
-	{249, 226, 175}, // 3: Yellow (#f9e2af)
-	{137, 180, 250}, // 4: Blue (#89b4fa)
-	{203, 166, 247}, // 5: Magenta / Mauve (#cba6f7)
-	{148, 226, 213}, // 6: Cyan / Teal (#94e2d5)
-	{186, 194, 222}, // 7: Light Gray / Subtext1 (#bac2de)
-	{88, 91, 112},   // 8: Dark Gray / Surface2 (#585b70)
-	{243, 139, 168}, // 9: Bright Red (#f38ba8)
-	{166, 227, 161}, // 10: Bright Green (#a6e3a1)
-	{249, 226, 175}, // 11: Bright Yellow (#f9e2af)
-	{137, 180, 250}, // 12: Bright Blue (#89b4fa)
-	{203, 166, 247}, // 13: Bright Magenta (#cba6f7)
-	{148, 226, 213}, // 14: Bright Cyan (#94e2d5)
-	{205, 214, 244}, // 15: Bright White / Text (#cdd6f4)
+	{0x10, 0x0F, 0x0F}, // 0: black
+	{0xD1, 0x4D, 0x41}, // 1: red-400
+	{0x87, 0x9A, 0x39}, // 2: green-400
+	{0xD0, 0xA2, 0x15}, // 3: yellow-400
+	{0x43, 0x85, 0xBE}, // 4: blue-400
+	{0xCE, 0x5D, 0x97}, // 5: magenta-400
+	{0x3A, 0xA9, 0x9F}, // 6: cyan-400
+	{0x87, 0x85, 0x80}, // 7: base-500
+	{0x6F, 0x6E, 0x69}, // 8: base-600
+	{0xD1, 0x4D, 0x41}, // 9: red-400
+	{0x87, 0x9A, 0x39}, // 10: green-400
+	{0xD0, 0xA2, 0x15}, // 11: yellow-400
+	{0x43, 0x85, 0xBE}, // 12: blue-400
+	{0xCE, 0x5D, 0x97}, // 13: magenta-400
+	{0x3A, 0xA9, 0x9F}, // 14: cyan-400
+	{0xCE, 0xCD, 0xC3}, // 15: base-200
 }
 
-// PALETTE_DEFAULT: Term's default, Catppuccin Mocha. The background is Base,
-// the foreground Text, the cursor Blue. The chrome's design tokens
-// (packages/ui) take it from here.
+// PALETTE_DEFAULT: Term's default, Flexoki Dark. src/core/theme
+// TERMINAL_THEME_DEFAULT holds the same colours (test_theme_default_matches_engine_palette).
 PALETTE_DEFAULT :: Palette{
-	foreground = {205, 214, 244}, // Text (#cdd6f4)
-	background = {30, 30, 46},    // Base (#1e1e2e)
-	cursor     = {137, 180, 250}, // Blue (#89b4fa)
+	foreground = {0xCE, 0xCD, 0xC3}, // base-200
+	background = {0x10, 0x0F, 0x0F}, // black
+	cursor     = {0xCE, 0xCD, 0xC3}, // base-200
 	palette    = ANSI_DEFAULT,
 }
 

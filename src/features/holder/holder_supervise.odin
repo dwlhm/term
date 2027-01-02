@@ -1,15 +1,15 @@
 package feature_holder
 
-// Core supervision (grace, backoff, idle exit) and the SIGCHLD self-pipe.
+// Core supervision (grace, backoff, idle exit) and process signal setup.
 
 import "core:crypto"
 import "core:fmt"
 import "core:os"
 import "core:strconv"
-import "core:sync"
 import "core:sys/posix"
 import rt "../session_runtime"
-import ipc "../../../packages/ipc"
+import pty "../../../packages/pty"
+import wait "../../../packages/wait"
 
 HOLDER_BACKOFF_MAX_N   :: 6
 HOLDER_BACKOFF_CAP_MS  :: 60_000
@@ -88,31 +88,14 @@ _random_u64 :: proc() -> u64 {
 }
 
 Signal_State :: struct {
-	old_chld:  posix.sigaction_t,
 	old_pipe:  posix.sigaction_t,
 	installed: bool,
 }
 
-@(private = "file")
-_sigchld_wake_fd: posix.FD = -1
-
-@(private = "file")
-_on_sigchld :: proc "c" (sig: posix.Signal) {
-	saved := posix.errno()
-	ipc.poll_set_poke_fd(sync.atomic_load(&_sigchld_wake_fd)) // the loop reaps once it wakes
-	posix.errno(saved)
-}
-
-// _signals_install: SIGCHLD → a poke of set, SIGPIPE ignored (children get
-// default dispositions back at spawn).
-_signals_install :: proc(st: ^Signal_State, set: ^ipc.Poll_Set) -> bool {
-	sync.atomic_store(&_sigchld_wake_fd, ipc.poll_set_wake_fd(set))
-	act := posix.sigaction_t{sa_handler = _on_sigchld, sa_flags = {.RESTART, .NOCLDSTOP}}
-	posix.sigemptyset(&act.sa_mask)
-	if posix.sigaction(.SIGCHLD, &act, &st.old_chld) != .OK {
-		sync.atomic_store(&_sigchld_wake_fd, posix.FD(-1))
-		return false
-	}
+// _signals_install: SIGCHLD → a wake of set via pty.children_notify,
+// SIGPIPE ignored (children get default dispositions back at spawn).
+_signals_install :: proc(st: ^Signal_State, set: ^wait.Poll_Set) -> bool {
+	if !pty.children_notify(wait.wake_token(set)) do return false
 	ign := posix.sigaction_t{sa_handler = auto_cast posix.SIG_IGN}
 	posix.sigemptyset(&ign.sa_mask)
 	posix.sigaction(.SIGPIPE, &ign, &st.old_pipe)
@@ -121,17 +104,10 @@ _signals_install :: proc(st: ^Signal_State, set: ^ipc.Poll_Set) -> bool {
 }
 
 _signals_restore :: proc(st: ^Signal_State) {
-	mask, old_mask: posix.sigset_t
-	posix.sigemptyset(&mask)
-	posix.sigaddset(&mask, .SIGCHLD)
-	posix.pthread_sigmask(.BLOCK, &mask, &old_mask)
-	sync.atomic_store(&_sigchld_wake_fd, posix.FD(-1))
-	if st.installed {
-		posix.sigaction(.SIGCHLD, &st.old_chld, nil)
-		posix.sigaction(.SIGPIPE, &st.old_pipe, nil)
-		st.installed = false
-	}
-	posix.pthread_sigmask(.SETMASK, &old_mask, nil)
+	if !st.installed do return
+	pty.children_notify_stop()
+	posix.sigaction(.SIGPIPE, &st.old_pipe, nil)
+	st.installed = false
 }
 
 // _start_core launches `libexec/term/core` detached (new session,

@@ -221,7 +221,7 @@ _is_headless_forbidden_dir :: proc(target: string) -> bool {
 // with the file that names it (repo-relative). Reads EVERY non-test .odin file
 // regardless of OS suffix or #+build tag so host/headless is verified across
 // every OS target, not only the current host OS.
-@(private = "file")
+@(private = "package")
 _package_imports :: proc(repo_root, pkg: string, violations: ^[dynamic]string) -> (raws, files: [dynamic]string) {
 	raws = make([dynamic]string, context.temp_allocator)
 	files = make([dynamic]string, context.temp_allocator)

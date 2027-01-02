@@ -9,8 +9,8 @@ import "core:fmt"
 import "core:os"
 import "core:slice"
 import "core:strings"
-import "core:sys/posix"
 import "core:time"
+import wait "../../../packages/wait"
 import api "../../features/session_api"
 import proto "../../../packages/session_wire"
 import rt "../../features/session_runtime"
@@ -76,7 +76,7 @@ app_cli_termctl :: proc(argv: []string) -> int {
 			return app_cli_termctl_help([]string{args[0]})
 		}
 		switch args[0] {
-		case "new":     return app_cli_agent_new(args[1:], posix.STDIN_FILENO, posix.STDOUT_FILENO)
+		case "new":     return app_cli_agent_new(args[1:], wait.std_stream(.In), wait.std_stream(.Out))
 		case "ls":      return app_cli_session_ls(args[1:])
 		case "status":
 			if rt.session_peer() != "" {
@@ -137,7 +137,7 @@ app_cli_termctl :: proc(argv: []string) -> int {
 @(private = "file")
 _dispatch_session_action :: proc(ref, action: string, rest: []string) -> int {
 	switch action {
-	case "attach":   return app_cli_attach(ref, rest, posix.STDIN_FILENO, posix.STDOUT_FILENO)
+	case "attach":   return app_cli_attach(ref, rest, wait.std_stream(.In), wait.std_stream(.Out))
 	case "read":     return app_cli_session_read(ref, rest)
 	case "wait":     return app_cli_session_wait(ref, rest)
 	case "send":     return app_cli_session_send(ref, rest)

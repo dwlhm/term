@@ -89,6 +89,14 @@ stream_conn_detach :: proc(s: ^Stream_Conn) {
 	ring_clear(&s.ctl)
 }
 
+// _conn_lose_fd: the fd was closed by someone else and its number may be in
+// use again, so it is never read, written or closed from here on. Input that
+// was already read stays.
+@(private)
+_conn_lose_fd :: proc(s: ^Stream_Conn) {
+	s.fd, s.err = -1, .Socket_Failed
+}
+
 // stream_conn_destroy closes the fd only when s owns one; safe on a zero
 // value and when called again.
 stream_conn_destroy :: proc(s: ^Stream_Conn) {

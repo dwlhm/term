@@ -6,8 +6,8 @@ package feature_holder
 // newest core to pass HELLO takes the holder.
 //
 // Invariants:
-// 1. One thread, one wait (an ipc.Poll_Set) over the link, every session
-//    master (poll_set_watch) and SIGCHLD (poll_set_poke from the handler).
+// 1. One thread, one wait (a wait.Poll_Set) over the link, every session
+//    master (wait.watch) and SIGCHLD (wait.wake_signal from the handler).
 //    The deadline is the nearest one, none when idle (zero wakeups). A round
 //    reads the clock once, visits only live sessions and drains each ready
 //    master into one OUTPUT frame (macOS hands out ~1 KiB per read).
@@ -28,6 +28,8 @@ import byte_ring "../../core/byte_ring"
 import proto "../../../packages/session_wire"
 import rt "../session_runtime"
 import ipc "../../../packages/ipc"
+import pty "../../../packages/pty"
+import wait "../../../packages/wait"
 
 HOLDER_MAX_SESSIONS :: 256
 HOLDER_TAIL_BYTES   :: 1 << 20
@@ -50,7 +52,8 @@ Session :: struct {
 	id:            u32,
 	pid:           i32,
 	started_unix:  i64,
-	master:        i32,
+	master:        pty.Pty,
+	child:         pty.Child,
 	size:          proto.Size_Msg,
 	tail:          byte_ring.Byte_Ring, // last HOLDER_TAIL_BYTES of output, overwrite-oldest
 	input:         byte_ring.Byte_Ring, // bytes for the program, written on POLLOUT
@@ -65,7 +68,7 @@ Session :: struct {
 	exit_max_deadline: i64, // hard cap (reap + HOLDER_EXIT_MAX_MS), shifted by paused time
 	last_pgid:     i32, // last foreground pgid reported to the current core (0 = none yet)
 	holder:        ^Holder,
-	watch:         ipc.Fd_Watch, // the master in the Poll_Set; 0 once at EOF
+	watch:         wait.Watch, // the master in the Poll_Set; 0 once at EOF
 }
 
 Core_State :: enum u8 {
@@ -77,7 +80,7 @@ Core_State :: enum u8 {
 HOLDER_POLL_CAP :: HOLDER_MAX_SESSIONS + 4 // the masters, the link and its pending HELLOs
 
 Holder :: struct {
-	set:           ipc.Poll_Set,
+	set:           wait.Poll_Set,
 	link:          ipc.Link,
 	build_buf:     [64]u8,
 	build:         string, // rt.build_id: holders of another build get drained
@@ -98,7 +101,7 @@ Holder :: struct {
 	exit_code:     int,
 	sup:           Supervisor,
 	signals:       Signal_State,
-	orphans:       [HOLDER_MAX_SESSIONS]i32, // released, not yet reaped children
+	orphans:       [HOLDER_MAX_SESSIONS]pty.Child, // released, not yet reaped children
 	msg_buf:       [16 * 1024]u8, // WELCOME / PROC_INFO encoding scratch
 	read_buf:      [HOLDER_READ_CHUNK]u8, // one drained frame (a stack array would be zeroed per read)
 }
@@ -117,9 +120,9 @@ holder_run :: proc(socket_path: string) -> int {
 		_holder_tick(h, now)
 		if h.done do break
 		_holder_wants(h)
-		ipc.poll_set_wait(&h.set, _holder_due(h, now))
+		wait.wait(&h.set, _holder_due(h, now))
 		now = _now()
-		if ipc.poll_set_woken(&h.set) do _reap_all(h, now) // SIGCHLD
+		if wait.woken(&h.set) do _reap_all(h, now) // SIGCHLD
 		_core_events(h, now)
 		_core_pump(h, now)
 	}
@@ -130,8 +133,8 @@ holder_run :: proc(socket_path: string) -> int {
 
 @(private = "file")
 _holder_open :: proc(h: ^Holder, socket_path: string) -> bool {
-	if err := ipc.poll_set_init(&h.set, HOLDER_POLL_CAP); err.kind != .None {
-		fmt.eprintfln("holder: cannot create its poll set: %s", ipc.error_message(err))
+	if err := wait.init(&h.set, HOLDER_POLL_CAP); err != .None {
+		fmt.eprintfln("holder: cannot create its poll set: %v", err)
 		return false
 	}
 	slash := strings.last_index_byte(socket_path, '/')
@@ -159,7 +162,7 @@ _holder_close :: proc(h: ^Holder) {
 	ipc.link_close(&h.link) // unlinks the socket while it is still ours
 	_orphans_reap_wait(h)
 	_signals_restore(&h.signals)
-	ipc.poll_set_destroy(&h.set)
+	wait.destroy(&h.set)
 }
 
 // _holder_finish ends the holder: BYE to a linked core (flushed within the

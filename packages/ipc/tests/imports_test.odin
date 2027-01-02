@@ -38,9 +38,9 @@ _bad_imports :: proc(dir: string, allowed_extra: ..string) -> (bad: [dynamic]str
 
 @(test)
 test_P38_package_and_example_import_only_base_and_core :: proc(t: ^testing.T) {
-	for bad in _bad_imports(#directory + "/..", "codec") do testing.expectf(t, false, "packages/ipc imports %s", bad)
+	for bad in _bad_imports(#directory + "/..", "codec", "../wait") do testing.expectf(t, false, "packages/ipc imports %s", bad)
 	for bad in _bad_imports(#directory + "/../codec") do testing.expectf(t, false, "packages/ipc/codec imports %s", bad)
-	for bad in _bad_imports(#directory + "/../example", "../", "../codec") do testing.expectf(t, false, "the example imports %s", bad)
+	for bad in _bad_imports(#directory + "/../example", "../", "../codec", "../../wait", "../../wait/driver/host") do testing.expectf(t, false, "the example imports %s", bad)
 }
 
 // The codec is pure: a message package encodes with it and never pulls in

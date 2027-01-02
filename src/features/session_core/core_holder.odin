@@ -13,6 +13,7 @@ import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 import codec "../../../packages/ipc/codec"
 import hl "../../../packages/headless"
+import wait "../../../packages/wait"
 
 // How long the runner waits on a holder, in real time: its WELCOME after a
 // link, a new holder to start and link, and its last frames on a goodbye.
@@ -273,6 +274,6 @@ core_holders_goodbye :: proc(c: ^Core, mode: proto.Goodbye) {
 		queued := 0
 		for &h in c.holders do if h.used do queued += ipc.link_backlog(&h.link)
 		if queued == 0 do return
-		ipc.poll_set_wait(&c.set, deadline)
+		wait.wait(&c.set, deadline)
 	}
 }

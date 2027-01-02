@@ -9,10 +9,10 @@ package feature_program
 import "core:c"
 import "core:path/filepath"
 import "core:strings"
-import "core:sys/posix"
 import "core:time"
 import ipc "../../../packages/ipc"
 import pty "../../../packages/pty"
+import wait "../../../packages/wait"
 import lua "../../platform/lua"
 import proto "../../../packages/session_wire"
 
@@ -20,7 +20,7 @@ PROGRAM_KEY :: "term.program.native"
 MODULE_KEY :: "term.program.module" // program.lua's table (run, help, describe, is_define, has_main)
 
 Run_Opts :: struct {
-	stdin, stdout, stderr: posix.FD,
+	stdin, stdout, stderr: wait.Stream,
 	cwd, home:             string,
 	shell:                 string, // what session_open runs without argv
 	session:               u32,    // the term session it runs in (0 = none): p.session_id, what its requests come from
@@ -39,6 +39,7 @@ Program :: struct {
 	done:          [dynamic]Op_Done,
 	next_op:       u64,
 	raw:           bool,
+	tty_dev:       pty.Tty,
 	tty:           pty.Tty_Saved,
 	core:          ipc.Client, // the link to the session core (core.odin)
 	core_open:     bool,
@@ -72,6 +73,7 @@ program_open :: proc(path: string, opts: Run_Opts) -> (pg: ^Program, err: string
 	state = .Failed
 	pg = new(Program)
 	pg.opts = opts
+	pg.tty_dev, _ = pty.tty_from_stream(opts.stdin, opts.stdout)
 	vm, vok := vm_open()
 	if !vok {
 		free(pg)
@@ -136,7 +138,7 @@ program_open :: proc(path: string, opts: Run_Opts) -> (pg: ^Program, err: string
 
 program_close :: proc(pg: ^Program) {
 	if pg == nil do return
-	if pg.raw do pty.tty_raw_exit(pg.opts.stdin, &pg.tty)
+	if pg.raw do pty.tty_raw_exit(pg.tty_dev, &pg.tty)
 	core_close(pg, "the program ended") // its leases end with the link
 	ops_destroy(pg)
 	vm_close(pg.vm)

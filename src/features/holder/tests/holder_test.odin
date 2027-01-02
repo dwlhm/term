@@ -1,11 +1,13 @@
 package feature_holder_tests
 
 import "core:strings"
+import "core:sync"
 import "core:sys/posix"
 import "core:testing"
 import "core:time"
 import proto "../../../../packages/session_wire"
 import codec "../../../../packages/ipc/codec"
+import pty "../../../../packages/pty"
 
 @(test)
 test_output_before_exit :: proc(t: ^testing.T) {
@@ -242,4 +244,96 @@ wait_count :: proc(c: ^Client, kind: u8, channel: u32, want: int) -> bool {
 		client_pump(c, 50)
 	}
 	return false
+}
+
+@(private = "file")
+_spy_prev: ^pty.Driver
+@(private = "file")
+_spy_reap_calls: int
+@(private = "file")
+_spy_close_or_hangup_calls: int
+@(private = "file")
+_spy_hangup_valid_child: bool
+@(private = "file")
+_spy_signal_valid_child: bool
+
+// Reproduces the _session_forget reaped-PID bug: initial child exits and is
+// reaped while a SIGHUP-ignoring background descendant outlives the session
+// leader (on Linux the descendant still holds the slave PTY open -> !eof and
+// tcgetpgrp is cleared by disassociate_ctty; on macOS XNU revokes the tty ->
+// eof). Releasing or signalling after reap must never signal the reaped PID.
+@(test)
+test_release_after_reap_never_signals_reaped_child :: proc(t: ^testing.T) {
+	spy: pty.Driver
+	prev := pty.register_for_test(nil)
+	testing.expect(t, prev != nil, "host pty driver registered")
+	if prev == nil do return
+	spy = prev^
+	_spy_prev = prev
+	sync.atomic_store(&_spy_reap_calls, 0)
+	sync.atomic_store(&_spy_close_or_hangup_calls, 0)
+	sync.atomic_store(&_spy_hangup_valid_child, false)
+	sync.atomic_store(&_spy_signal_valid_child, false)
+	spy.try_reap = proc(child: ^pty.Child) -> (pty.Exit_Status, bool, bool) {
+		st, reaped, gone := _spy_prev.try_reap(child)
+		if reaped || gone do sync.atomic_add(&_spy_reap_calls, 1)
+		return st, reaped, gone
+	}
+	spy.close = proc(p: ^pty.Pty) {
+		sync.atomic_add(&_spy_close_or_hangup_calls, 1)
+		_spy_prev.close(p)
+	}
+	spy.hangup = proc(p: ^pty.Pty, child: ^pty.Child) {
+		sync.atomic_add(&_spy_close_or_hangup_calls, 1)
+		if child != nil && pty.child_valid(child^) {
+			sync.atomic_store(&_spy_hangup_valid_child, true)
+		}
+		_spy_prev.hangup(p, child)
+	}
+	spy.signal_raw = proc(p: pty.Pty, child: ^pty.Child, raw_sig: i32) -> (bool, bool) {
+		if child != nil && pty.child_valid(child^) {
+			sync.atomic_store(&_spy_signal_valid_child, true)
+		}
+		return _spy_prev.signal_raw(p, child, raw_sig)
+	}
+	pty.register_for_test(&spy)
+	defer {
+		pty.register_for_test(prev)
+		_spy_prev = nil
+	}
+
+	f := fixture_start()
+	c := client_connect(f.path)
+	// Child ignores SIGHUP before forking sleep so the grandchild inherits
+	// SIG_IGN for SIGHUP and survives session-leader exit.
+	client_spawn(c, 4, {"/bin/sh", "-c", "trap '' HUP; /bin/sleep 30 & echo bg=$!; exit 0"})
+	testing.expect(t, client_wait_output(c, 4, "\n", 3000), "grandchild pid printed")
+	out := client_output(c, 4)
+	gpid := 0
+	if k := strings.index(out, "bg="); k >= 0 {
+		for ch in out[k + 3:] {
+			if ch < '0' || ch > '9' do break
+			gpid = gpid * 10 + int(ch - '0')
+		}
+	}
+	testing.expect(t, gpid > 0, "grandchild pid parsed")
+	defer if gpid > 0 do posix.kill(posix.pid_t(gpid), .SIGKILL)
+
+	// Wait until the initial shell is reaped and EXITED is reported.
+	testing.expect(t, client_wait_kind(c, proto.MSG_EXITED, 4, 3000) >= 0, "initial child reaped and EXITED")
+	testing.expect(t, posix.kill(posix.pid_t(gpid), posix.Signal(0)) == .OK, "SIGHUP-ignoring grandchild survived shell exit")
+
+	// Signal and release after reap must never touch the reaped child PID.
+	client_signal(c, 4, .SIGTERM)
+	client_send(c, proto.MSG_RELEASE, 4)
+	client_spawn(c, 5, {"/bin/sh", "-c", "exit 0"})
+	testing.expect(t, client_wait_kind(c, proto.MSG_SPAWNED, 5, 2000) >= 0, "holder responsive after RELEASE")
+
+	testing.expect(t, sync.atomic_load(&_spy_reap_calls) >= 1, "child reaped via pty.try_reap")
+	testing.expect(t, sync.atomic_load(&_spy_close_or_hangup_calls) >= 1, "release closed/hung up via pty driver")
+	testing.expect(t, !sync.atomic_load(&_spy_hangup_valid_child), "hangup must not receive a valid/reaped child")
+	testing.expect(t, !sync.atomic_load(&_spy_signal_valid_child), "signal must not target a reaped child")
+
+	client_close(c)
+	testing.expect_value(t, fixture_stop(f), 0)
 }

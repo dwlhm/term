@@ -18,6 +18,7 @@ import rt "../../session_runtime"
 import ss "../../../../packages/state_sync"
 import ipc "../../../../packages/ipc"
 import codec "../../../../packages/ipc/codec"
+import wait "../../../../packages/wait"
 
 RIG_VIEWERS :: 2
 
@@ -50,7 +51,7 @@ rig_make :: proc(r: ^Rig) -> bool {
 	b := u8(1)
 	posix.write(r.ready[1], &b, 1)
 	r.c = core.core_new()
-	if ipc.poll_set_init(&r.c.set, core.CORE_MAX_POLL).kind != .None do return false
+	if wait.init(&r.c.set, core.CORE_MAX_POLL) != .None do return false
 	if core.core_listen(r.c).kind != .None do return false
 	core.core_session_adopt(r.c, -1, {id = 1, size = {cols = 80, rows = 24}})
 	r.s = core.core_session_find(r.c, 1)
@@ -62,7 +63,7 @@ rig_make :: proc(r: ^Rig) -> bool {
 // rig_pump runs one core round without waiting, stamping the clock as the
 // core's runner does.
 rig_pump :: proc(r: ^Rig) {
-	ipc.poll_set_wait(&r.c.set, time.tick_now()._nsec)
+	wait.wait(&r.c.set, time.tick_now()._nsec)
 	r.c.clock = core.core_clock_read()
 	core.core_viewer_events(r.c)
 }

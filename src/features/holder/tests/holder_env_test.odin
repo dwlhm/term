@@ -1,5 +1,6 @@
 package feature_holder_tests
 
+import "core:os"
 import "core:strings"
 import "core:sys/posix"
 import "core:testing"
@@ -25,16 +26,21 @@ test_clean_env_request_is_honoured_and_not_passed_on :: proc(t: ^testing.T) {
 	testing.expect_value(t, fixture_stop(f), 0)
 }
 
-// _spawned_env runs /usr/bin/env as session id with the request's entries and
-// returns what it printed.
+// _spawned_env starts a session with the request's entries and returns the
+// environment its program got, one K=V per line. Where there is a /proc it is
+// read from there: coreutils 9.12 env and printenv quote values when they write to a
+// terminal, and a shell in between would hide repeated keys.
 @(private = "file")
 _spawned_env :: proc(t: ^testing.T, request: []string) -> string {
 	f := fixture_start()
 	c := client_connect(f.path)
-	client_spawn(c, 1, {"/usr/bin/env"}, env = request)
+	argv := []string{"/usr/bin/env"}
+	if os.exists("/proc/self/environ") do argv = {"/bin/cat", "/proc/self/environ"}
+	client_spawn(c, 1, argv, env = request)
 	i := client_wait_kind(c, proto.MSG_EXITED, 1, 3000)
 	testing.expect(t, i >= 0, "EXITED")
 	out := client_output(c, 1, i) if i >= 0 else ""
+	out, _ = strings.replace_all(out, "\x00", "\n", context.temp_allocator)
 	client_close(c)
 	testing.expect_value(t, fixture_stop(f), 0)
 	return out

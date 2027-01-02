@@ -56,7 +56,7 @@ ifneq ($(LUA_TARGET_CFLAGS),)
 LUA_CFLAGS += $(LUA_TARGET_CFLAGS)
 endif
 
-.PHONY: all headless termd termctl term-bridge termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug dev bundle-dev run-dev stop-dev harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-splits test-gui test-gui-examples run-text-field-demo test-keymap test-keymap-mutants test-keymap-examples test-composer test-render-damage test-render-snapshot test-gpu check esctest clean help bench bench-quick bench-gui bench-chrome bench-keymap bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge formal-session laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-kill-exited check-termctl-wait check-termctl-laws check-bridge-stream check-termbridge-link check-termbridge-docker check-term-window check-termd-owner-only linux-check e2e-keymap-linux test-text-core-linux test-decimal
+.PHONY: all headless termd termctl term-bridge termbridge test-termbridge test-cli lua test-version test-conformance conformance-esctest test-program test-headless-elements ipc-example test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth term release run term-debug dev bundle-dev run-dev stop-dev harness-features run-harness-features harness-render-terminal run-harness-render-terminal run-harness-composer test test-layers test-app test-holder test-session-core test-state-sync test-font test-splits test-gui test-gui-examples run-text-field-demo test-keymap test-keymap-mutants test-keymap-examples test-composer test-render-damage test-render-snapshot test-gpu check esctest clean help bench bench-quick bench-gui bench-chrome bench-keymap bundle dmg portable dist install uninstall test-unicode-width gen-unicode bench-parser bench-session bench-throughput formal formal-headless formal-termbridge formal-session laws check-headless-symbols check-termd-status check-termctl-exit-codes check-termctl-kill-exited check-termctl-wait check-termctl-laws test-wait check-bridge-stream check-termbridge-link check-termbridge-docker check-term-window check-termd-owner-only linux-check e2e-keymap-linux test-text-core-linux test-decimal
 
 all: term harness-features harness-render-terminal harness-composer
 
@@ -100,7 +100,7 @@ term-bridge:
 termbridge: term-bridge
 
 term: headless
-	$(ODIN) build src/app/term -out:$(OUT_DIR)/term$(BIN_SUFFIX) $(BUILD_MODE_FLAGS) $(COMMON_FLAGS)
+	$(ODIN) build src/cmd/term -out:$(OUT_DIR)/term$(BIN_SUFFIX) $(BUILD_MODE_FLAGS) $(COMMON_FLAGS)
 
 release: term
 
@@ -263,7 +263,7 @@ bench-session:
 bench-throughput: term
 	python3 -I scripts/stress/throughput.py -t $(OUT_DIR)/term $(ARGS)
 
-test: test-version test-conformance test-termbridge test-decimal test-layers test-app test-cli test-headless-elements test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-ipc test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth test-tabs test-multiplexer test-interaction test-splits test-gui test-keymap test-text test-composer test-render-damage test-render-snapshot test-gpu test-features test-e2e
+test: test-version test-conformance test-termbridge test-decimal test-layers test-app test-cli test-headless-elements test-program test-unicode-width test-terminal test-pty test-holder test-session-core test-font test-window test-session test-control test-wait test-ipc test-session-wire test-session-runtime test-history test-headless test-byte-ring test-procinfo test-osauth test-tabs test-multiplexer test-interaction test-splits test-gui test-keymap test-text test-composer test-render-damage test-render-snapshot test-gpu test-features test-e2e
 
 test-version:
 	python3 -I -m unittest discover -s scripts/tests -p 'test_resolve_version.py'
@@ -311,6 +311,7 @@ test-terminal:
 
 test-pty:
 	$(ODIN) test packages/pty/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+	$(ODIN) test packages/pty/driver/host/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
 test-holder:
 	$(ODIN) test src/features/holder/tests $(CHECK_FLAGS) $(TEST_FLAGS)
@@ -349,6 +350,11 @@ IPC_EXAMPLE := build/ipc-echo
 ipc-example:
 	@mkdir -p build
 	$(ODIN) build packages/ipc/example $(CHECK_FLAGS) -out:$(IPC_EXAMPLE)
+
+test-wait:
+	$(ODIN) test packages/wait/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+	$(ODIN) test packages/wait/driver/host/tests $(CHECK_FLAGS) $(TEST_FLAGS)
+	$(ODIN) test src/adapters/host/headless/tests $(CHECK_FLAGS) $(TEST_FLAGS)
 
 test-ipc: ipc-example
 	ulimit -n 1024 2>/dev/null || true; $(ODIN) test packages/ipc $(CHECK_FLAGS) $(TEST_FLAGS) -out:build/ipc-private
@@ -646,8 +652,13 @@ check: $(LUA_LIB)
 	$(CARGO) clippy --locked --workspace --all-targets -- -D warnings
 	$(CARGO) fmt --all --check
 	python3 -I scripts/rust_notices.py --check
+	$(ODIN) check src/adapters/darwin/headless $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check src/adapters/linux/headless $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check src/adapters/windows/headless $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check src/adapters/host/headless $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/cmd/termd $(CHECK_FLAGS)
 	$(ODIN) check src/cmd/termctl $(CHECK_FLAGS)
+	$(ODIN) check src/cmd/term $(CHECK_FLAGS)
 	$(ODIN) check src/cmd/harness_helper $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/cmd/harness_render_terminal $(CHECK_FLAGS)
 	$(ODIN) check src/cmd/harness_composer $(CHECK_FLAGS)
@@ -665,6 +676,13 @@ check: $(LUA_LIB)
 	$(ODIN) check packages/state_sync/wire $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/state_sync/cells $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/state_sync/vt $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/wait $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/wait/driver/fake $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/wait/driver/posix $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/wait/driver/darwin $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/wait/driver/linux $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/wait/driver/windows $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/wait/driver/host $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/ipc $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/shm $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/procinfo $(CHECK_FLAGS) -no-entry-point
@@ -684,6 +702,12 @@ check: $(LUA_LIB)
 	$(ODIN) check src/features/history_tier $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/features/session_core/tests $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/pty $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/pty/driver/fake $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/pty/driver/posix $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/pty/driver/darwin $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/pty/driver/linux $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/pty/driver/windows $(CHECK_FLAGS) -no-entry-point
+	$(ODIN) check packages/pty/driver/host $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/pty/tests $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/platform/font $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check src/core/render/atlas $(CHECK_FLAGS) -no-entry-point
@@ -737,7 +761,7 @@ check: $(LUA_LIB)
 	$(ODIN) check packages/composer/cmd/shadow $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/cmd/image $(CHECK_FLAGS) -no-entry-point
 	$(ODIN) check packages/composer/cmd/sprite $(CHECK_FLAGS) -no-entry-point
-	$(ODIN) check src/app/term $(CHECK_FLAGS)
+	$(ODIN) check src/app/term $(CHECK_FLAGS) -no-entry-point
 
 clean:
 	rm -rf $(OUT_DIR) $(OUT_DIR)/Term.app $(OUT_DIR)/Term-Dev.app $(OUT_DIR)/Term.dmg $(OUT_DIR)/Term-portable.zip $(OUT_DIR)/dmg_staging build term-app app.bin *.dSYM

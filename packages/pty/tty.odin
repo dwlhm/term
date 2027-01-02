@@ -1,46 +1,44 @@
 package pty
 
-// The terminal this process runs in: raw mode for a program that reads keys
-// itself (a script, a client showing a session), and its size.
+// OS-neutral host TTY facade: raw mode for a program reading keys directly
+// (client_vt, Lua programs, osauth) and terminal size queries.
 
-import "core:c"
-import "core:sys/posix"
+import wait "../wait"
 
-Tty_Saved :: struct {
-	termios: posix.termios,
-	active:  bool,
+// stdin_tty returns the process's controlling terminal from std_stream(.In/.Out).
+stdin_tty :: proc() -> (Tty, bool) {
+	return tty_from_stream(wait.std_stream(.In), wait.std_stream(.Out))
 }
 
-// tty_raw_enter puts fd in raw mode (no echo, no line editing, no signals
-// from keys, no output processing), keeping what it was in saved; reads
-// return what is there without waiting.
-tty_raw_enter :: proc(fd: posix.FD, saved: ^Tty_Saved) -> bool {
+// tty_from_stream builds a Tty from input and output byte streams. Each side
+// is populated only if that stream is a terminal, so asymmetric callers (e.g.
+// tty stdin with redirected stdout, or pipe stdin with tty stdout) keep exact
+// per-direction capability.
+tty_from_stream :: proc(in_s, out_s: wait.Stream) -> (t: Tty, ok: bool) {
+	if wait.stream_is_tty(in_s) {
+		t._in = wait.source_os_handle(wait.stream_wait_source(in_s))
+	}
+	if wait.stream_is_tty(out_s) {
+		t._out = wait.source_os_handle(wait.stream_wait_source(out_s))
+	}
+	return t, tty_valid(t)
+}
+
+// tty_raw_enter puts tty's input into raw mode, storing previous state in saved.
+tty_raw_enter :: proc(tty: Tty, saved: ^Tty_Saved) -> bool {
+	if saved == nil || tty._in == 0 do return false
 	if saved.active do return true
-	if posix.tcgetattr(fd, &saved.termios) != .OK do return false
-	raw := saved.termios
-	raw.c_iflag -= {.IGNBRK, .BRKINT, .PARMRK, .ISTRIP, .INLCR, .IGNCR, .ICRNL, .IXON}
-	raw.c_oflag -= {.OPOST}
-	raw.c_lflag -= {.ECHO, .ECHONL, .ICANON, .ISIG, .IEXTEN}
-	raw.c_cflag -= {.PARENB, .CSTOPB}
-	raw.c_cflag += {.CS8}
-	raw.c_cc[.VMIN] = 0
-	raw.c_cc[.VTIME] = 0
-	if posix.tcsetattr(fd, .TCSAFLUSH, &raw) != .OK do return false
-	saved.active = true
-	return true
+	return _require_driver().tty_raw_enter(tty, saved)
 }
 
-// tty_raw_exit gives fd back the mode tty_raw_enter found.
-tty_raw_exit :: proc(fd: posix.FD, saved: ^Tty_Saved) {
-	if !saved.active do return
-	posix.tcsetattr(fd, .TCSAFLUSH, &saved.termios)
-	saved.active = false
+// tty_raw_exit restores the terminal mode saved by tty_raw_enter (idempotent).
+tty_raw_exit :: proc(tty: Tty, saved: ^Tty_Saved) {
+	if saved == nil || !saved.active || tty._in == 0 do return
+	_require_driver().tty_raw_exit(tty, saved)
 }
 
-// tty_size: fd's size in cells and pixels (0 pixels when the terminal does
-// not say).
-tty_size :: proc(fd: posix.FD) -> (cols, rows, xpixel, ypixel: u16, ok: bool) {
-	ws: Winsize
-	if ioctl(c.int(fd), TIOCGWINSZ, &ws) != 0 || ws.ws_col == 0 || ws.ws_row == 0 do return
-	return u16(ws.ws_col), u16(ws.ws_row), u16(ws.ws_xpixel), u16(ws.ws_ypixel), true
+// tty_size queries tty's output size in cells and pixels (0 pixels when unknown).
+tty_size :: proc(tty: Tty) -> (cols, rows, xpixel, ypixel: u16, ok: bool) {
+	if tty._out == 0 do return
+	return _require_driver().tty_size(tty)
 }

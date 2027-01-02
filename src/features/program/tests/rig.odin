@@ -9,6 +9,8 @@ import "core:path/filepath"
 import "core:strings"
 import "core:sys/posix"
 import program ".."
+import wait "../../../../packages/wait"
+import wait_posix "../../../../packages/wait/driver/posix"
 
 Run :: struct {
 	code:     int,
@@ -32,7 +34,7 @@ rig_write :: proc(dir, name, source: string) -> string {
 }
 
 rig_opts :: proc(dir: string) -> program.Run_Opts {
-	return {stdin = posix.FD(-1), cwd = dir, home = dir}
+	return {cwd = dir, home = dir}
 }
 
 // rig_run runs source as <dir>/main.lua with argv; input (when not nil) is
@@ -48,16 +50,16 @@ rig_run_path :: proc(path: string, argv: []string, input: Maybe(string), dir: st
 	out_path, err_path := filepath.join({dir, "stdout"}, context.temp_allocator) or_else "", filepath.join({dir, "stderr"}, context.temp_allocator) or_else ""
 	opts.stdout = _open_out(out_path)
 	opts.stderr = _open_out(err_path)
-	defer posix.close(opts.stdout)
-	defer posix.close(opts.stderr)
+	defer wait.stream_close(&opts.stdout)
+	defer wait.stream_close(&opts.stderr)
 	if s, has := input.?; has {
 		p: [2]posix.FD
 		_ = posix.pipe(&p)
 		_ = posix.write(p[1], raw_data(s), len(s))
 		posix.close(p[1])
-		opts.stdin = p[0]
+		opts.stdin = wait_posix.fd_stream(p[0], owned = true)
 	}
-	defer if opts.stdin >= 0 do posix.close(opts.stdin)
+	defer wait.stream_close(&opts.stdin)
 	code := program.program_run(path, argv, opts)
 	out, _ := os.read_entire_file(out_path, context.temp_allocator)
 	err, _ := os.read_entire_file(err_path, context.temp_allocator)
@@ -65,8 +67,9 @@ rig_run_path :: proc(path: string, argv: []string, input: Maybe(string), dir: st
 }
 
 @(private)
-_open_out :: proc(path: string) -> posix.FD {
-	return posix.open(strings.clone_to_cstring(path, context.temp_allocator), {.WRONLY, .CREAT, .TRUNC}, {.IRUSR, .IWUSR})
+_open_out :: proc(path: string) -> wait.Stream {
+	fd := posix.open(strings.clone_to_cstring(path, context.temp_allocator), {.WRONLY, .CREAT, .TRUNC}, {.IRUSR, .IWUSR})
+	return wait_posix.fd_stream(fd, owned = true)
 }
 
 // rig_describe: a Run's text for a failing expectation.

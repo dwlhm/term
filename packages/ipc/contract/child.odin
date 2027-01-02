@@ -16,6 +16,8 @@ import "core:c"
 import "core:os"
 import "core:sys/posix"
 import ipc "../"
+import wait "../../wait"
+import wait_host "../../wait/driver/host"
 
 CHILD_FLAG      :: "--ipc-contract-child"
 CHILD_LIFE_MS   :: 10_000
@@ -29,6 +31,7 @@ _child_main :: proc "contextless" () {
 	args := runtime.args__
 	if len(args) < 5 || string(args[1]) != CHILD_FLAG do return
 	context = runtime.default_context()
+	wait_host.register()
 	at := ipc.Endpoint{dir = string(args[3]), name = string(args[4])}
 	switch string(args[2]) {
 	case "serve":  posix._exit(_child_serve(at, false))
@@ -82,10 +85,10 @@ child_ask_argv0 :: proc(cl: ^ipc.Client) -> (argv0: string, err: ipc.Error) {
 
 @(private = "file")
 _child_serve :: proc(at: ipc.Endpoint, emfile: bool) -> c.int {
-	set: ipc.Poll_Set
+	set: wait.Poll_Set
 	srv: ipc.Server
-	if ipc.poll_set_init(&set, 64).kind != .None do return 3
-	defer ipc.poll_set_destroy(&set)
+	if wait.init(&set, 64) != .None do return 3
+	defer wait.destroy(&set)
 	if ipc.server_open(&srv, at, test_protocol(), &set).kind != .None do return 3
 	defer ipc.server_close(&srv)
 	if emfile do _leave_one_fd()
@@ -94,7 +97,7 @@ _child_serve :: proc(at: ipc.Endpoint, emfile: bool) -> c.int {
 	wakes, live: u32
 	seen := false
 	for now_ns() < due {
-		ipc.poll_set_wait(&set, due if idle < 0 else min(due, idle + CHILD_IDLE_MS * 1_000_000))
+		wait.wait(&set, due if idle < 0 else min(due, idle + CHILD_IDLE_MS * 1_000_000))
 		wakes += 1
 		for ev in ipc.server_next(&srv) {
 			#partial switch e in ev {

@@ -5,8 +5,10 @@ package termctl
 
 import "core:os"
 
+import headless "../../adapters/host/headless"
 import cli "../../app/cli"
 
 main :: proc() {
+	headless.register()
 	os.exit(cli.app_cli_termctl(os.args[1:]))
 }

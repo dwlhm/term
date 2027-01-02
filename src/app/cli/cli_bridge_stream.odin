@@ -12,11 +12,11 @@ package cli
 
 import "core:fmt"
 import "core:os"
-import "core:sys/posix"
 import "core:time"
 import proto "../../../packages/session_wire"
 import plat_ipc "../../../packages/ipc"
 import codec "../../../packages/ipc/codec"
+import wait "../../../packages/wait"
 
 BRIDGE_STREAM_USAGE :: "usage: termd bridge-stream <nama>   (run by term-bridge: stdin/stdout carry one inbound stream)"
 
@@ -75,7 +75,7 @@ app_cli_bridge_stream :: proc(args: []string) -> int {
 		return EXIT_USAGE
 	}
 	hb: [plat_ipc.HELLO_MAX]u8
-	kind, channel, payload, read := _bridge_read_hello(posix.STDIN_FILENO, hb[:])
+	kind, channel, payload, read := _bridge_read_hello(wait.std_stream(.In), hb[:])
 	if !read {
 		fmt.eprintfln("termd bridge-stream %s: no HELLO within %d ms", name, plat_ipc.SERVER_HELLO_MS)
 		return EXIT_ERROR
@@ -93,7 +93,7 @@ app_cli_bridge_stream :: proc(args: []string) -> int {
 	}
 	contract, why := bridge_stream_contract(name)
 	if why != "" do fmt.eprintfln("termd bridge-stream %s: %s: every request is Forbidden", name, why)
-	fd, err := link_narrow({contract = contract, principal = name, remote = true})
+	link, err := link_narrow({contract = contract, principal = name, remote = true})
 	#partial switch err.kind {
 	case .None:
 	case .Busy:    return _bridge_refuse(plat_ipc.FAIL_BUSY, err.reason)
@@ -107,42 +107,42 @@ app_cli_bridge_stream :: proc(args: []string) -> int {
 		app_fail(err)
 		return EXIT_ERROR
 	}
-	defer posix.close(fd)
+	defer link_close(&link)
 	ob: [plat_ipc.STREAM_HEADER + plat_ipc.HELLO_MAX]u8
-	if !link_write_all(posix.STDOUT_FILENO, _bridge_hello_frame(ob[:])) do return EXIT_ERROR
-	link_bridge(fd)
+	if wait.stream_write_all(wait.std_stream(.Out), _bridge_hello_frame(ob[:])) != .None do return EXIT_ERROR
+	link_bridge(link)
 	return EXIT_OK
 }
 
-// _bridge_read_hello reads exactly one frame header and its payload from fd
+// _bridge_read_hello reads exactly one frame header and its payload from s
 // (never a byte past them: the rest belongs to the core) within
 // SERVER_HELLO_MS. ok = false on EOF, timeout, or a payload over HELLO_MAX.
 @(private = "file")
-_bridge_read_hello :: proc(fd: posix.FD, payload_buf: []u8) -> (kind: u8, channel: u32, payload: []u8, ok: bool) {
+_bridge_read_hello :: proc(s: wait.Stream, payload_buf: []u8) -> (kind: u8, channel: u32, payload: []u8, ok: bool) {
 	due := time.tick_now()._nsec + i64(plat_ipc.SERVER_HELLO_MS) * i64(time.Millisecond)
 	head: [plat_ipc.STREAM_HEADER]u8
-	if !_bridge_read_full(fd, head[:], due) do return
+	if !_bridge_read_full(s, head[:], due) do return
 	n: int
 	kind, channel, n, ok = plat_ipc.stream_parse_header(head[:], len(payload_buf))
 	if !ok do return
 	payload = payload_buf[:n]
-	ok = _bridge_read_full(fd, payload, due)
+	ok = _bridge_read_full(s, payload, due)
 	return
 }
 
 @(private = "file")
-_bridge_read_full :: proc(fd: posix.FD, dst: []u8, due: i64) -> bool {
+_bridge_read_full :: proc(s: wait.Stream, dst: []u8, due: i64) -> bool {
+	src := wait.stream_wait_source(s)
 	for off := 0; off < len(dst); {
-		left := (due - time.tick_now()._nsec) / i64(time.Millisecond)
-		if left <= 0 do return false
-		pfd := posix.pollfd{fd = fd, events = {.IN}}
-		r := posix.poll(&pfd, 1, i32(left))
-		if r < 0 && posix.errno() == .EINTR do continue
-		if r <= 0 do return false
-		n := posix.read(fd, raw_data(dst[off:]), uint(len(dst)) - uint(off))
-		if n < 0 && posix.errno() == .EINTR do continue
-		if n <= 0 do return false
-		off += int(n)
+		left_ns := due - time.tick_now()._nsec
+		if left_ns <= 0 do return false
+		left_ms := i32(clamp((left_ns + 999_999) / 1_000_000, 1, i64(max(i32))))
+		_, _, st := wait.wait_one(src, {.Readable}, left_ms)
+		if st != .Ready do return false
+		n, eof, wb, err := wait.stream_read(s, dst[off:])
+		if eof || err != .None do return false
+		if wb do continue
+		off += n
 	}
 	return true
 }
@@ -168,7 +168,8 @@ _bridge_refuse :: proc(code: u8, reason: string) -> int {
 	body := codec.wire_bytes_written(&w)
 	plat_ipc.stream_put_header(fb[:], proto.MSG_FAIL, 0, len(body))
 	fmt.eprintfln("termd bridge-stream: refused (%d): %s", code, reason)
-	ok := link_write_all(posix.STDOUT_FILENO, _bridge_hello_frame(hb[:])) &&
-		link_write_all(posix.STDOUT_FILENO, fb[:plat_ipc.STREAM_HEADER + len(body)])
+	out_s := wait.std_stream(.Out)
+	ok := wait.stream_write_all(out_s, _bridge_hello_frame(hb[:])) == .None &&
+		wait.stream_write_all(out_s, fb[:plat_ipc.STREAM_HEADER + len(body)]) == .None
 	return EXIT_REJECTED if ok else EXIT_ERROR
 }

@@ -136,7 +136,7 @@ search_bar_status_follows_the_search :: proc(t: ^testing.T) {
 	_, _ = step(&f)
 	status, found := find_text(&f.ui, "No results")
 	testing.expect(t, found, "a query without a match says so")
-	testing.expect_value(t, status.color, gui.Color(0xF38BA8FF))
+	testing.expect_value(t, status.color, gui.Color(0xE8705FFF))
 	r := capsule_rect(&f.ui)
 	testing.expect_value(t, r.x + r.w, f32(1184))
 	testing.expect_value(t, status.rect.y + status.rect.h / 2, r.y + BAR_H / 2)
@@ -145,7 +145,7 @@ search_bar_status_follows_the_search :: proc(t: ^testing.T) {
 	_, _ = step(&f)
 	status, found = find_text(&f.ui, "Found")
 	testing.expect(t, found, "a match says so")
-	testing.expect_value(t, status.color, gui.Color(0xA6ADC8FF))
+	testing.expect_value(t, status.color, gui.Color(0x878580FF))
 }
 
 @(test)

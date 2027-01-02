@@ -5,18 +5,18 @@ package cli
 // (docs/internal/TERMCTL_SPEC.md §3.2). No Term.app is needed.
 
 import "core:fmt"
-import "core:sys/posix"
 import client_vt "../../features/client_vt"
 import plat_ipc "../../../packages/ipc"
+import wait "../../../packages/wait"
 
-// app_cli_attach: `termctl <id|name|.> attach` on the terminal in_fd/out_fd.
+// app_cli_attach: `termctl <id|name|.> attach` on the terminal in_s/out_s.
 // The terminal is checked first: without one no core is reached.
-app_cli_attach :: proc(ref: string, args: []string, in_fd, out_fd: posix.FD) -> int {
+app_cli_attach :: proc(ref: string, args: []string, in_s, out_s: wait.Stream) -> int {
 	if len(args) != 0 do return app_session_usage("attach")
-	if !posix.isatty(in_fd) do return attach_exit(.No_Terminal, {}, 0)
+	if !wait.stream_is_tty(in_s) do return attach_exit(.No_Terminal, {}, 0)
 	id, code := app_session_ref_cli(ref)
 	if code != EXIT_OK do return code
-	end, err := client_vt.client_vt_run(id, in_fd, out_fd)
+	end, err := client_vt.client_vt_run(id, in_s, out_s)
 	return attach_exit(end, err, id)
 }
 

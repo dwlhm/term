@@ -3,7 +3,6 @@ package feature_holder
 // Messages from the core (catalog: packages/session_wire/msg.odin). A request
 // that does not decode is hostile: the link is dropped.
 
-import "core:sys/posix"
 import byte_ring "../../core/byte_ring"
 import proto "../../../packages/session_wire"
 import ipc "../../../packages/ipc"
@@ -63,7 +62,7 @@ _on_resize :: proc(h: ^Holder, f: ipc.Link_Frame) -> bool {
 	if !codec.wr_done(&r) || size.cols == 0 || size.rows == 0 do return false
 	if s := _session_find(h, f.channel); s != nil && !s.eof {
 		s.size = size
-		pty.pty_set_size(s.master, size.cols, size.rows, size.xpixel, size.ypixel)
+		pty.set_size(s.master, size.cols, size.rows, size.xpixel, size.ypixel)
 	}
 	return true
 }
@@ -74,7 +73,9 @@ _on_signal :: proc(h: ^Holder, f: ipc.Link_Frame) -> bool {
 	r := codec.wire_reader(f.body)
 	sig := codec.wr_i32(&r)
 	if !codec.wr_done(&r) || sig < 1 || sig > 64 do return false
-	if s := _session_find(h, f.channel); s != nil && !s.reaped do pty.pty_signal(-1 if s.eof else s.master, s.pid, posix.Signal(sig))
+	if s := _session_find(h, f.channel); s != nil && !s.reaped {
+		_, _ = pty.signal_raw(pty.Pty{} if s.eof else s.master, &s.child, sig)
+	}
 	return true
 }
 
@@ -87,8 +88,9 @@ _on_proc_query :: proc(h: ^Holder, id: u32) {
 // foreground process group changed (zero work when idle or unchanged).
 _session_sync_pgrp :: proc(h: ^Holder, s: ^Session) {
 	if s.eof do return
-	fg := pty.pty_foreground_pgid(s.master)
-	if fg <= 0 || fg == s.last_pgid do return
+	pgid := pty.foreground_pgid(s.master)
+	if pgid == 0 || pgid > u32(max(i32)) do return
+	if i32(pgid) == s.last_pgid do return
 	_send_proc_info(h, s)
 }
 
@@ -97,7 +99,12 @@ _send_proc_info :: proc(h: ^Holder, s: ^Session) {
 	name_buf: [256]u8
 	cwd_buf: [1024]u8
 	info: proto.Proc_Info_Msg
-	if !s.eof do info.pgid, info.name, info.cwd = pty.pty_foreground_info(s.master, name_buf[:], cwd_buf[:])
+	if !s.eof {
+		pgid, name, cwd := pty.foreground_info(s.master, name_buf[:], cwd_buf[:])
+		if pgid <= u32(max(i32)) {
+			info.pgid, info.name, info.cwd = i32(pgid), name, cwd
+		}
+	}
 	s.last_pgid = info.pgid
 	w := codec.wire_writer(h.msg_buf[:])
 	proto.enc_proc_info(&w, info)

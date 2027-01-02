@@ -15,6 +15,7 @@ import proto "../../../../packages/session_wire"
 import rt "../../session_runtime"
 import ipc "../../../../packages/ipc"
 import codec "../../../../packages/ipc/codec"
+import wait "../../../../packages/wait"
 
 // A fake holder socket next to the real one: a starting core dials every
 // h.*.sock, so it says HELLO here too. The first frame is kept, then the
@@ -130,12 +131,12 @@ test_P33_a_link_dial_is_taken_by_the_holder :: proc(t: ^testing.T) {
 // _dial_holder links to the real holder as a core would; true = Link_Up.
 @(private = "file")
 _dial_holder :: proc(t: ^testing.T, tiers: ^Tiers) -> (up: bool) {
-	set: ipc.Poll_Set
-	if err := ipc.poll_set_init(&set, 8); err.kind != .None {
-		testing.expectf(t, false, "poll_set_init: %v", err.kind)
+	set: wait.Poll_Set
+	if err := wait.init(&set, 8); err != .None {
+		testing.expectf(t, false, "wait.init: %v", err)
 		return
 	}
-	defer ipc.poll_set_destroy(&set)
+	defer wait.destroy(&set)
 	l: ipc.Link
 	defer ipc.link_close(&l)
 	at := ipc.Endpoint{tiers.dir, tiers.hsock[len(tiers.dir) + 1:]}
@@ -145,7 +146,7 @@ _dial_holder :: proc(t: ^testing.T, tiers: ^Tiers) -> (up: bool) {
 	}
 	due := time.tick_now()._nsec + 3 * 1_000_000_000
 	for !up && time.tick_now()._nsec < due {
-		ipc.poll_set_wait(&set, due)
+		wait.wait(&set, due)
 		for ev in ipc.link_next(&l) do if _, is_up := ev.(ipc.Link_Up); is_up do up = true
 	}
 	return

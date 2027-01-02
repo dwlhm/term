@@ -245,8 +245,8 @@ with `V_THEME` (129: 3 × u8 default fg · 3 × u8 default bg · 3 × u8 cursor 
 fields after these are skipped) right after `ATTACHED` and again when they
 change. The session's program sees the theme of the attach that owns its size;
 when that attach sent none, or none controls the session, the core answers
-Term's default theme (Catppuccin Mocha: fg `#cdd6f4`, bg `#1e1e2e`, cursor
-`#89b4fa`, `packages/ui` `TERMINAL_THEME_DEFAULT`). A change the program sees is
+Term's default theme (Flexoki Dark: fg `#cecdc3`, bg `#100f0f`, cursor
+`#cecdc3`, `packages/vt/palette` `PALETTE_DEFAULT`). A change the program sees is
 a palette update: one that set `?2031` gets `CSI ? 997 ; 1|2 n` (dark|light,
 from the background: dark below CIE L* 50). `V_THEME` has no answer; an older
 core ignores it.

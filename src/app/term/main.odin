@@ -642,7 +642,7 @@ _main_start_control :: proc(app: ^Term_App) {
 	}
 }
 
-main :: proc() {
+run :: proc() {
 	if handled, code := client_feat.client_tier_main(os.args); handled do os.exit(code)
 	// CLI verbs keep default signals: ^C/SIGTERM end a `termctl read|tell`.
 	if handled, code := app_run_control_cli(os.args); handled {

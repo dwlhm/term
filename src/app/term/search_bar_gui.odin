@@ -16,35 +16,6 @@ Search_Bar_Result :: struct {
 	close:       bool,
 }
 
-// Colors (Catppuccin Mocha)
-@(private = "file")
-SEARCH_BG :: gui.Color(0x313244FF) // surface0
-@(private = "file")
-SEARCH_BORDER :: gui.Color(0x45475AFF) // surface1
-@(private = "file")
-SEARCH_FOCUS_BORDER :: gui.Color(0x89B4FAFF) // blue
-@(private = "file")
-SEARCH_SHADOW :: gui.Shadow{offset = {0, 2}, blur = 8, spread = 0, color = 0x00000066}
-@(private = "file")
-SEARCH_TEXT :: gui.Color(0xCDD6F4FF) // text
-@(private = "file")
-SEARCH_PLACEHOLDER :: gui.Color(0x7F849CFF) // overlay1
-@(private = "file")
-SEARCH_SELECTION :: gui.Color(0x89B4FA59) // blue 35%
-@(private = "file")
-SEARCH_MUTED :: gui.Color(0xA6ADC8FF) // subtext0: lens and status
-@(private = "file")
-SEARCH_NO_RESULTS :: gui.Color(0xF38BA8FF) // red
-@(private = "file")
-SEARCH_BUTTON_BG :: gui.Color(0x45475AFF) // surface1
-@(private = "file")
-SEARCH_BUTTON_HOVER_BG :: gui.Color(0x585B70FF) // surface2
-// A disabled button is the whole button at 40% over SEARCH_BG. The colors are
-// blended here because node opacity would show where two strokes overlap.
-@(private = "file")
-SEARCH_BUTTON_OFF_BG :: gui.Color(0x393A4DFF)
-@(private = "file")
-SEARCH_BUTTON_OFF_ICON :: gui.Color(0x6F748AFF)
 @(private = "file")
 SEARCH_TRANSPARENT :: gui.Color(0xFFFFFF00)
 
@@ -199,7 +170,7 @@ gui_search_bar_build :: proc(
 		border_color      = SEARCH_TRANSPARENT,
 		focus_ring        = SEARCH_TRANSPARENT,
 		text_color        = term_color(p.text),
-		placeholder_color = term_color(p.text_faint if p.scheme == .Light else 0x7F849CFF),
+		placeholder_color = term_color(p.text_faint),
 		selection_color   = term_color(p.accent_selection),
 		caret_color       = term_color(p.text),
 		caret_width       = SEARCH_CARET_W,

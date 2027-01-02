@@ -5,10 +5,11 @@ import proto "../../../packages/session_wire"
 import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 import codec "../../../packages/ipc/codec"
+import wait "../../../packages/wait"
 
 MAX_HISTORY_PAYLOAD :: 1 << 20 // 1 MiB ipc server max payload limit
 
-history_server_open :: proc(srv: ^ipc.Server, set: ^ipc.Poll_Set) -> ipc.Error {
+history_server_open :: proc(srv: ^ipc.Server, set: ^wait.Poll_Set) -> ipc.Error {
 	dir_buf: [256]u8
 	dir, err := rt.session_dir(dir_buf[:])
 	if err.kind != .None do return err

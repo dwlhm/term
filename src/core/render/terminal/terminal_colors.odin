@@ -2,7 +2,6 @@ package render_terminal
 
 // Terminal Palette, Direct Color, Selection & Hyperlink Highlight Resolution.
 
-import "core:math"
 import ui "../../theme"
 import core_terminal "../../../../packages/vt"
 import cell "../../../../packages/vt/cell"
@@ -26,40 +25,15 @@ Hyperlink_Highlight :: struct {
 HOVER_OPENABLE_BG :: ui.COLOR_HYPERLINK_OPENABLE_BG
 HOVER_BLOCKED_BG  :: ui.COLOR_HYPERLINK_BLOCKED_BG
 
-COLOR_CURSOR_BLOCK_DEFAULT: [4]f32 : {0.28, 0.68, 1.00, 0.90}
-COLOR_CURSOR_TEXT_DEFAULT:  [4]f32 : {0.08, 0.09, 0.12, 1.00}
-
-rgb_to_r5g6b5 :: #force_inline proc "contextless" (r, g, b: u8) -> u16 {
-	r5 := (u16(r) * 31 + 127) / 255
-	g6 := (u16(g) * 63 + 127) / 255
-	b5 := (u16(b) * 31 + 127) / 255
-	return (r5 << 11) | (g6 << 5) | b5
-}
-
-unpack_r5g6b5 :: #force_inline proc "contextless" (packed: u16) -> [4]f32 {
-	r := math.round(f32((packed >> 11) & 0x1F) / 31.0 * 255.0) / 255.0
-	g := math.round(f32((packed >> 5) & 0x3F) / 63.0 * 255.0) / 255.0
-	b := math.round(f32(packed & 0x1F) / 31.0 * 255.0) / 255.0
-	return {r, g, b, 1.0}
-}
-
-precompute_palette :: proc "contextless" (palette: [16][4]f32) -> (out: [16][4]f32) {
-	for i in 0..<16 {
-		r := u8(clamp(math.round(palette[i][0] * 255.0), 0.0, 255.0))
-		g := u8(clamp(math.round(palette[i][1] * 255.0), 0.0, 255.0))
-		b := u8(clamp(math.round(palette[i][2] * 255.0), 0.0, 255.0))
-		out[i] = unpack_r5g6b5(rgb_to_r5g6b5(r, g, b))
-	}
-	return out
-}
-
+// set_palette_colors sets the 16 ANSI colours as drawn: exactly the theme's, the
+// same values the core answers OSC 4 queries with.
 set_palette_colors :: proc(palette: [16][4]f32) {
-	PALETTE_PRECOMPUTED = precompute_palette(palette)
+	PALETTE_PRECOMPUTED = palette
 }
 
 // init_palette_colors syncs PALETTE_PRECOMPUTED from the active terminal_theme
 // so initializing a new pane renderer (new tab / split) never resets a Light or
-// custom theme back to Dark Catppuccin Mocha.
+// custom theme back to the default Dark one.
 init_palette_colors :: proc() {
 	palette: [16][4]f32
 	for c, i in ui.terminal_theme.palette do palette[i] = ui.rgb_f32(c)
@@ -126,11 +100,9 @@ _terminal_renderer_resolve_active_bg :: proc(
 	return active_bg
 }
 
-SELECTION_DEFAULT_FG :: [4]f32{1.0, 1.0, 1.0, 1.0}
-SELECTION_DEFAULT_BG :: [4]f32{0.23, 0.39, 0.70, 0.60}
-// High-contrast search match highlight (Catppuccin Mocha Crust on Yellow, 9b FocusFind).
-SEARCH_MATCH_FG      :: [4]f32{0.067, 0.067, 0.106, 1.0} // #11111b
-SEARCH_MATCH_BG      :: [4]f32{0.976, 0.886, 0.686, 1.0} // #f9e2af
+// The dark theme's selection_fg and selection_bg, for callers that pass none.
+SELECTION_DEFAULT_FG :: [4]f32{0xCE / 255.0, 0xCD / 255.0, 0xC3 / 255.0, 1.0}
+SELECTION_DEFAULT_BG :: [4]f32{0x40 / 255.0, 0x3E / 255.0, 0x3C / 255.0, 1.0}
 
 _terminal_renderer_resolve_colors :: #force_inline proc(
 	cell_val: cell.Semantic_Cell,
@@ -165,6 +137,7 @@ _terminal_renderer_resolve_colors :: #force_inline proc(
 	}
 	if .Invert in cell_val.style {
 		fg, bg = bg, fg
+		fg[3] = 1.0 // default_bg may be translucent (a popup's has alpha 0); text never is
 	}
 	if is_selected {
 		fg = sel_fg

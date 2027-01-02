@@ -10,6 +10,8 @@ import "core:os"
 import "core:strings"
 import "core:sys/posix"
 import program "../../program"
+import wait "../../../../packages/wait"
+import wait_posix "../../../../packages/wait/driver/posix"
 
 Prog_Run :: struct {
 	path, dir: string,
@@ -20,14 +22,15 @@ Prog_Run :: struct {
 
 // prog_run runs source with stdout and stderr in files of its own dir.
 prog_run :: proc(r: ^Prog_Run) {
-	open :: proc(path: string) -> posix.FD {
-		return posix.open(strings.clone_to_cstring(path, context.temp_allocator), {.WRONLY, .CREAT, .TRUNC}, {.IRUSR, .IWUSR})
+	open :: proc(path: string) -> wait.Stream {
+		fd := posix.open(strings.clone_to_cstring(path, context.temp_allocator), {.WRONLY, .CREAT, .TRUNC}, {.IRUSR, .IWUSR})
+		return wait_posix.fd_stream(fd, owned = true)
 	}
 	out, err := strings.concatenate({r.dir, "/out"}, context.temp_allocator), strings.concatenate({r.dir, "/err"}, context.temp_allocator)
-	opts := program.Run_Opts{stdin = -1, stdout = open(out), stderr = open(err), cwd = r.dir, home = r.dir, shell = "/bin/sh"}
+	opts := program.Run_Opts{stdout = open(out), stderr = open(err), cwd = r.dir, home = r.dir, shell = "/bin/sh"}
+	defer wait.stream_close(&opts.stdout)
+	defer wait.stream_close(&opts.stderr)
 	r.code = program.program_run(r.path, nil, opts)
-	posix.close(opts.stdout)
-	posix.close(opts.stderr)
 	o, _ := os.read_entire_file(out, r.alloc)
 	e, _ := os.read_entire_file(err, r.alloc)
 	r.out, r.err = string(o), string(e)

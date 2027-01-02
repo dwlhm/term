@@ -118,7 +118,7 @@ CHECK_BOTTOM_SHADE :: gui.Color(0x00000040) // 0.25
 // check_circle draws a round check mark: a ring of border around bg, or when
 // checked a disc of accent with a dot in its middle. It only shows a state: it
 // takes no pointer input, so clicks go to the node around it.
-check_circle :: proc(ui: ^gui.Ui, checked: bool, accent, border, bg: gui.Color, size: f32 = 20, key: u64 = 0, loc := #caller_location) {
+check_circle :: proc(ui: ^gui.Ui, checked: bool, accent, border, bg: gui.Color, size: f32 = 20, key: u64 = 0, dot_color := CHECK_DOT_COLOR, loc := #caller_location) {
 	style := gui.Style {
 		width       = gui.px(size),
 		height      = gui.px(size),
@@ -138,7 +138,7 @@ check_circle :: proc(ui: ^gui.Ui, checked: bool, accent, border, bg: gui.Color, 
 	defer gui.node_close(ui)
 	if !checked do return
 	dot := size * CHECK_DOT_SCALE
-	if box(ui, {width = gui.px(dot), height = gui.px(dot), shrink = 0}, {bg = CHECK_DOT_COLOR, radius = dot / 2}) {}
+	if box(ui, {width = gui.px(dot), height = gui.px(dot), shrink = 0}, {bg = dot_color, radius = dot / 2}) {}
 }
 
 @(private)
@@ -307,6 +307,10 @@ SCROLL_THUMB_W :: f32(6)
 SCROLL_THUMB_MARGIN :: f32(2)
 @(private = "file")
 SCROLL_THUMB_MIN_H :: f32(16)
+@(private = "file")
+SCROLL_THUMB_COLOR :: gui.Color(0x6C7086AA)
+@(private = "file")
+SCROLL_THUMB_HOVER_COLOR :: gui.Color(0x9399B2CC)
 
 @(private = "file")
 _scroll_thumb_metrics :: proc "contextless" (view_h, content_h: f32) -> (track_h, thumb_h, travel: f32) {
@@ -323,6 +327,8 @@ scroll_area :: proc(
 	visual: gui.Visual = {},
 	gap: f32 = 0,
 	key: u64 = 0,
+	thumb := SCROLL_THUMB_COLOR,
+	thumb_hover := SCROLL_THUMB_HOVER_COLOR, // also while dragged
 	loc := #caller_location,
 ) -> (
 	sa: Scroll_Area,
@@ -381,6 +387,8 @@ scroll_area_end :: proc(
 	visual: gui.Visual,
 	gap: f32,
 	key: u64,
+	thumb: gui.Color,
+	thumb_hover: gui.Color,
 	loc: runtime.Source_Code_Location,
 	sa: Scroll_Area,
 	ok: bool,
@@ -398,7 +406,7 @@ scroll_area_end :: proc(
 			inset    = {right = gui.px(SCROLL_THUMB_MARGIN), top = gui.px(thumb_y)},
 		}
 		thumb_vis := gui.Visual {
-			bg     = 0x6C7086AA,
+			bg     = thumb,
 			radius = SCROLL_THUMB_W * 0.5,
 			cursor = .Pointer,
 			flags  = {.Hit},
@@ -413,7 +421,7 @@ scroll_area_end :: proc(
 				st.drag_start_off = st.offset
 			}
 			if st.dragging || .Hovered in tr {
-				thumb_vis.bg = 0x9399B2CC
+				thumb_vis.bg = thumb_hover
 				gui.node_set_visual(ui, tn, thumb_vis)
 			}
 		}

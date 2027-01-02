@@ -26,11 +26,11 @@ QUEUE := contract.Gpu_Queue(uintptr(0x3D1))
 @(private = "file")
 WINDOW :: [2]f32{1000, 700}
 @(private = "file")
-RED :: gui.Color(0xF38BA8FF)
+RED :: gui.Color(0xE8705FFF)
 @(private = "file")
-YELLOW :: gui.Color(0xF9E2AFFF)
+YELLOW :: gui.Color(0xD0A215FF)
 @(private = "file")
-BLUE :: gui.Color(0x89B4FAFF)
+CYAN :: gui.Color(0x3AA99FFF)
 
 @(private = "file")
 Fixture :: struct {
@@ -216,7 +216,7 @@ test_pane_status_line_and_pill :: proc(t: ^testing.T) {
 	id, sess := _open(&f, "zsh")
 	_run(t, &f)
 	pane := _pane_rect(&f, id)
-	for color in ([?]gui.Color{RED, YELLOW, BLUE}) {
+	for color in ([?]gui.Color{RED, YELLOW, CYAN}) {
 		_, line := _line(&f, color)
 		testing.expect(t, !line, "an idle pane shows nothing")
 	}
@@ -242,10 +242,10 @@ test_pane_status_line_and_pill :: proc(t: ^testing.T) {
 	sess.core = {}
 	sess.term.progress = {state = .Normal, value = 62}
 	_run(t, &f)
-	line, _ = _line(&f, BLUE)
+	line, _ = _line(&f, CYAN)
 	testing.expect(t, abs(line.w - pane.w * 0.62) <= 0.5, "62% of the edge, on a whole pixel")
 	percent, _ := _text(&f, "62%")
-	testing.expect_value(t, percent.color, BLUE)
+	testing.expect_value(t, percent.color, CYAN)
 
 	sess.term.progress = {state = .Error, value = 62}
 	testing.expect_value(t, pane_status(mux_feat.multiplexer_get_pane(&f.app.mux, id)), Pane_Status{kind = .Failed})

@@ -13,6 +13,7 @@ import "core:testing"
 import "core:thread"
 import "core:time"
 import ipc "../"
+import wait "../../wait"
 
 @(private = "file")
 _LOCK_EX :: c.int(2)
@@ -79,9 +80,9 @@ test_H_I1_P51_lock_protects_bound_socket_before_listen :: proc(t: ^testing.T) {
 	ino_a := inode(sock_path(at))
 	if !testing.expect(t, ino_a != 0, "Server A socket has inode") do return
 
-	set: ipc.Poll_Set
-	if !expect_ok(t, ipc.poll_set_init(&set, 8), "poll_set_init") do return
-	defer ipc.poll_set_destroy(&set)
+	set: wait.Poll_Set
+	if !testing.expect_value(t, wait.init(&set, 8), wait.Error.None) do return
+	defer wait.destroy(&set)
 	srv_b: ipc.Server
 	defer ipc.server_close(&srv_b)
 	expect_kind(t, ipc.server_open(&srv_b, at, test_protocol(), &set), .Already_Running, "server B while A is starting")
@@ -151,13 +152,13 @@ test_H_L1_P51_dead_holder_releases_lock_on_exit :: proc(t: ^testing.T) {
 		child_reap(pid)
 		return
 	}
-	set: ipc.Poll_Set
-	if !expect_ok(t, ipc.poll_set_init(&set, 8), "poll_set_init") {
+	set: wait.Poll_Set
+	if !testing.expect_value(t, wait.init(&set, 8), wait.Error.None) {
 		posix.close(go_w)
 		child_reap(pid)
 		return
 	}
-	defer ipc.poll_set_destroy(&set)
+	defer wait.destroy(&set)
 	srv: ipc.Server
 	defer ipc.server_close(&srv)
 	expect_kind(t, ipc.server_open(&srv, at, test_protocol(), &set), .Already_Running, "while child holds lock")
@@ -172,7 +173,7 @@ _Race_Slot :: struct {
 	at:    ipc.Endpoint,
 	ready: ^int,
 	go:    ^bool,
-	set:   ipc.Poll_Set,
+	set:   wait.Poll_Set,
 	srv:   ipc.Server,
 	err:   ipc.Error,
 }
@@ -189,10 +190,10 @@ _run_race_round :: proc(t: ^testing.T, at: ipc.Endpoint, round: int) -> bool {
 	ready, go := 0, false
 	a := _Race_Slot{at = at, ready = &ready, go = &go}
 	b := _Race_Slot{at = at, ready = &ready, go = &go}
-	if !expect_ok(t, ipc.poll_set_init(&a.set, 8), "init a") do return false
-	defer ipc.poll_set_destroy(&a.set)
-	if !expect_ok(t, ipc.poll_set_init(&b.set, 8), "init b") do return false
-	defer ipc.poll_set_destroy(&b.set)
+	if !testing.expect_value(t, wait.init(&a.set, 8), wait.Error.None) do return false
+	defer wait.destroy(&a.set)
+	if !testing.expect_value(t, wait.init(&b.set, 8), wait.Error.None) do return false
+	defer wait.destroy(&b.set)
 	defer ipc.server_close(&a.srv)
 	defer ipc.server_close(&b.srv)
 	th := thread.create_and_start_with_poly_data(&b, _race_open, context)
@@ -224,9 +225,9 @@ test_P51_unsafe_lock_file_is_refused :: proc(t: ^testing.T) {
 	testing.set_fail_timeout(t, 10 * time.Second)
 	dir := test_dir()
 	defer test_dir_remove(dir)
-	set: ipc.Poll_Set
-	if !expect_ok(t, ipc.poll_set_init(&set, 8), "poll_set_init") do return
-	defer ipc.poll_set_destroy(&set)
+	set: wait.Poll_Set
+	if !testing.expect_value(t, wait.init(&set, 8), wait.Error.None) do return
+	defer wait.destroy(&set)
 	at := ipc.Endpoint{dir, "sym"}
 	target := fmt.tprintf("%s/target", dir)
 	tfd := posix.open(cstr(target), {.RDWR, .CREAT, .CLOEXEC}, {.IRUSR, .IWUSR})

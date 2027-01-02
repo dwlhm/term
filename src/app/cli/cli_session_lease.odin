@@ -15,6 +15,7 @@ import api "../../features/session_api"
 import proto "../../../packages/session_wire"
 import plat_ipc "../../../packages/ipc"
 import codec "../../../packages/ipc/codec"
+import wait "../../../packages/wait"
 
 Cli_Lease_Options :: struct {
 	id:      u32,
@@ -36,19 +37,47 @@ Lease_Event_Json :: struct {
 
 @(private = "file")
 _lease_stop: b32
+@(private = "file")
+_lease_wake: uintptr // atomic wait.Wake_Token._raw
 
 @(private = "file")
-_on_lease_signal :: proc "c" (_: posix.Signal) {
-	intrinsics.atomic_store(&_lease_stop, true)
+_Lease_Signals :: struct {
+	int_old, term_old: posix.sigaction_t,
+	installed:         bool,
 }
 
 @(private = "file")
-_lease_install_signals :: proc() {
+_on_lease_signal :: proc "c" (_: posix.Signal) {
+	saved := posix.errno()
+	intrinsics.atomic_store(&_lease_stop, true)
+	wait.wake_signal({_raw = intrinsics.atomic_load(&_lease_wake)})
+	posix.errno(saved)
+}
+
+@(private = "file")
+_lease_install_signals :: proc(st: ^_Lease_Signals, set: ^wait.Poll_Set) {
 	intrinsics.atomic_store(&_lease_stop, false)
+	intrinsics.atomic_store(&_lease_wake, wait.wake_token(set)._raw)
 	act := posix.sigaction_t{sa_handler = _on_lease_signal}
 	posix.sigemptyset(&act.sa_mask)
-	posix.sigaction(.SIGINT, &act, nil)
-	posix.sigaction(.SIGTERM, &act, nil)
+	posix.sigaction(.SIGINT, &act, &st.int_old)
+	posix.sigaction(.SIGTERM, &act, &st.term_old)
+	st.installed = true
+}
+
+@(private = "file")
+_lease_restore_signals :: proc(st: ^_Lease_Signals) {
+	if !st.installed do return
+	mask, old_mask: posix.sigset_t
+	posix.sigemptyset(&mask)
+	posix.sigaddset(&mask, .SIGINT)
+	posix.sigaddset(&mask, .SIGTERM)
+	posix.pthread_sigmask(.BLOCK, &mask, &old_mask)
+	intrinsics.atomic_store(&_lease_wake, 0)
+	posix.sigaction(.SIGINT, &st.int_old, nil)
+	posix.sigaction(.SIGTERM, &st.term_old, nil)
+	st.installed = false
+	posix.pthread_sigmask(.SETMASK, &old_mask, nil)
 }
 
 app_cli_parse_lease :: proc(ref: string, args: []string) -> (opts: Cli_Lease_Options, ok: bool) {
@@ -139,7 +168,6 @@ app_cli_session_lease :: proc(ref: string, args: []string) -> int {
 		}
 	}
 
-	_lease_install_signals()
 	ended_by_core, code := _lease_event_loop(&c, opts)
 	if !ended_by_core && code == EXIT_OK {
 		_ = api.api_lease_release(&c, opts.id, true, 2 * time.Second)
@@ -148,41 +176,63 @@ app_cli_session_lease :: proc(ref: string, args: []string) -> int {
 }
 
 @(private = "file")
-_lease_stdin_watchable :: proc() -> bool {
-	if posix.isatty(0) do return true
-	st: posix.stat_t
-	if posix.fstat(0, &st) != .OK do return false
-	return posix.S_ISFIFO(st.st_mode) || posix.S_ISSOCK(st.st_mode)
+_Lease_Flag :: struct {
+	watch: wait.Watch,
+	ready: bool,
+}
+
+@(private = "file")
+_on_lease_watch :: proc(user: rawptr, ev: wait.Event, _: wait.Ended_Reason) {
+	f := (^_Lease_Flag)(user)
+	f.ready = true
+	if ev == .Ended do f.watch = 0
 }
 
 @(private = "file")
 _lease_event_loop :: proc(c: ^plat_ipc.Client, opts: Cli_Lease_Options) -> (ended_by_core: bool, code: int) {
-	watch_stdin := _lease_stdin_watchable()
+	set: wait.Poll_Set
+	if wait.init(&set, 4) != .None do return false, EXIT_ERROR
+	defer wait.destroy(&set)
+	sig: _Lease_Signals
+	_lease_install_signals(&sig, &set)
+	defer _lease_restore_signals(&sig) // LIFO: restores signals before wait.destroy(&set)
+
+	in_s := wait.std_stream(.In)
+	watch_stdin := wait.stream_is_tty_or_pipe(in_s)
+	link_f, in_f: _Lease_Flag
+
 	for !intrinsics.atomic_load(&_lease_stop) {
-		pfd, due, ok := plat_ipc.client_pollfd(c)
+		src, want, due_ns, ok := plat_ipc.client_wait_source(c)
 		if !ok do return false, EXIT_USAGE
-		if _lease_poll_step(pfd, due, watch_stdin) do return false, EXIT_OK
+		if link_f.watch == 0 {
+			w, err := wait.watch(&set, src, _on_lease_watch, &link_f, want)
+			if err != .None do return false, EXIT_ERROR
+			link_f.watch = w
+		} else {
+			wait.set_want(&set, link_f.watch, want)
+		}
+		if watch_stdin && in_f.watch == 0 {
+			if w, err := wait.watch(&set, wait.stream_wait_source(in_s), _on_lease_watch, &in_f, {.Readable}); err == .None {
+				in_f.watch = w
+			}
+		}
+
+		cap_due := time.tick_now()._nsec + 200 * 1_000_000
+		round_due := min(cap_due, due_ns) if due_ns > 0 else cap_due
+		link_f.ready, in_f.ready = false, false
+		wait.wait(&set, round_due)
+		_ = wait.woken(&set)
+
+		if watch_stdin && in_f.ready {
+			buf: [256]u8
+			_, eof, _, err := wait.stream_read(in_s, buf[:])
+			if eof || err != .None do return false, EXIT_OK
+		}
 		if intrinsics.atomic_load(&_lease_stop) do return false, EXIT_OK
 		done, ended, dcode := _lease_drain(c, opts)
 		if done do return ended, dcode
 	}
 	return false, EXIT_OK
-}
-
-@(private = "file")
-_lease_poll_step :: proc(pfd: posix.pollfd, due: time.Tick, watch_stdin: bool) -> (stdin_eof: bool) {
-	timeout_ms: i32 = 200
-	if due._nsec > 0 {
-		rem := (due._nsec - time.tick_now()._nsec) / 1_000_000
-		timeout_ms = i32(clamp(rem, 1, 200))
-	}
-	pfds: [2]posix.pollfd = {0 = pfd, 1 = {fd = 0, events = {.IN}}}
-	nfds: posix.nfds_t = 2 if watch_stdin else 1
-	n := posix.poll(&pfds[0], nfds, timeout_ms)
-	if n <= 0 || !watch_stdin || pfds[1].revents == {} do return false
-	buf: [256]u8
-	got := posix.read(0, &buf[0], len(buf))
-	return got == 0 || (got < 0 && posix.errno() != .EAGAIN && posix.errno() != .EINTR)
 }
 
 @(private = "file")

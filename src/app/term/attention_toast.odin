@@ -16,12 +16,6 @@ import tabs_feat "../../features/tabs"
 
 @(private = "file")
 TOAST_PILL_GAP :: f32(8) // logical pixels, to the right of the identity pill
-@(private = "file")
-TOAST_RIM_RED :: gui.Color(0xF38BA842) // 0.26
-@(private = "file")
-TOAST_RIM_YELLOW :: gui.Color(0xF9E2AF38) // 0.22
-@(private = "file")
-TOAST_RIM_BLUE :: gui.Color(0x89B4FA38) // 0.22
 
 // Spring physics constants for top-bar attention toast.
 TOAST_OPEN_OMEGA   :: f32(26.0) // rad/s (~240ms organic settle)
@@ -40,8 +34,6 @@ TAB_NOTICE_TIME       :: 5 * time.Second
 TAB_NOTICE_BODY_BYTES :: 256 // one line never shows more
 @(private)
 TAB_NOTICE_ICON :: "\uf0a2" // Nerd Fonts' outlined bell, in plat_font.SYMBOLS_FONT_PATH
-@(private = "file")
-TAB_NOTICE_BODY_COLOR :: gui.Color(0xBAC2DEFF) // Catppuccin Mocha subtext1
 @(private = "file")
 TAB_NOTICE_TITLE_GAP :: f32(8)
 
@@ -185,7 +177,7 @@ _toast_rim_for :: proc "contextless" (status: Overview_Status) -> gui.Color {
 	#partial switch status {
 	case .Failed:    return term_color(p.danger_rim)
 	case .Needs_You: return term_color(p.warning_rim)
-	case .Unread:    return term_color(p.accent_rim)
+	case .Unread:    return term_color(p.running_rim)
 	}
 	return 0
 }

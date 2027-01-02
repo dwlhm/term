@@ -11,6 +11,7 @@ import "core:strings"
 import "core:sys/posix"
 import "core:testing"
 import ipc "../"
+import wait "../../wait"
 
 // _unsafe_dirs makes one directory per way of being unsafe under base.
 @(private = "file")
@@ -38,9 +39,9 @@ _empty :: proc(dir: string) -> bool {
 test_P7_unsafe_dirs_are_refused :: proc(t: ^testing.T) {
 	base := test_dir()
 	defer test_dir_remove(base)
-	set: ipc.Poll_Set
-	if !expect_ok(t, ipc.poll_set_init(&set, 8), "poll_set_init") do return
-	defer ipc.poll_set_destroy(&set)
+	set: wait.Poll_Set
+	if !testing.expect_value(t, wait.init(&set, 8), wait.Error.None) do return
+	defer wait.destroy(&set)
 	dirs := _unsafe_dirs(base)
 	for dir in dirs {
 		at := ipc.Endpoint{dir, "s.sock"}
@@ -92,9 +93,9 @@ test_dial_permission_denied_is_not_no_server :: proc(t: ^testing.T) {
 	if posix.getuid() == 0 do return // root bypasses socket mode bits
 	base := test_dir()
 	defer test_dir_remove(base)
-	set: ipc.Poll_Set
-	if !expect_ok(t, ipc.poll_set_init(&set, 8), "poll_set_init") do return
-	defer ipc.poll_set_destroy(&set)
+	set: wait.Poll_Set
+	if !testing.expect_value(t, wait.init(&set, 8), wait.Error.None) do return
+	defer wait.destroy(&set)
 
 	at := ipc.Endpoint{base, "s.sock"}
 	s: ipc.Server

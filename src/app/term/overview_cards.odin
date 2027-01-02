@@ -43,24 +43,6 @@ Item :: struct {
 	rank:   u64,
 }
 
-// Catppuccin Mocha colours that src/core/theme has no token for.
-@(private = "file")
-CRUST :: [3]u8{0x11, 0x11, 0x1B}
-@(private = "file")
-BASE :: gui.Color(0x1E1E2EFF)
-@(private = "file")
-SURFACE_1 :: gui.Color(0x45475AFF)
-@(private = "file")
-SURFACE_2 :: gui.Color(0x585B70FF)
-@(private = "file")
-OVERLAY_0 :: gui.Color(0x6C7086FF)
-@(private = "file")
-OVERLAY_1 :: gui.Color(0x7F849CFF)
-@(private = "file")
-OVERLAY_2 :: gui.Color(0x9399B2FF)
-@(private = "file")
-SUBTEXT_1 :: gui.Color(0xBAC2DEFF)
-
 @(private = "file")
 BAR_ALPHA :: u8(0xF0) // 0.94
 @(private = "file")
@@ -107,9 +89,9 @@ overview_status_text :: proc(s: Overview_Status) -> string {
 overview_status_color :: proc(s: Overview_Status) -> gui.Color {
 	p := term_palette()
 	switch s {
-	case .None, .Exited:    return term_color(p.text_muted) if p.scheme == .Light else OVERLAY_2
+	case .None, .Exited:    return term_color(p.text_muted)
 	case .Done:             return term_color(p.success)
-	case .Running, .Unread: return term_color(p.accent)
+	case .Running, .Unread: return term_color(p.running)
 	case .Needs_You:        return term_color(p.warning)
 	case .Failed:           return term_color(p.danger)
 	}
@@ -521,7 +503,7 @@ _background_card :: proc(app: ^Term_App, card: ^gui_widgets.Overview_Card) -> bo
 	for _ in entries do _add_blank_tile(card)
 	card.title = BACKGROUND_BADGE
 	card.title_in_badge = true
-	bg_badge := term_color(term_palette().text_muted if term_palette().scheme == .Light else u32(OVERLAY_2))
+	bg_badge := term_color(term_palette().text_muted)
 	card.badge_color = bg_badge
 	card.preview_tint = _with_alpha(bg_badge, BACKGROUND_TINT_ALPHA)
 	card.caption = _count_text(len(entries), "session", "sessions")
@@ -586,7 +568,7 @@ _place_name :: proc(app: ^Term_App, place: ^Overview_Place) -> string {
 _crumb :: proc(app: ^Term_App, place: ^Overview_Place) -> gui_widgets.Overview_Crumb {
 	#partial switch place.level {
 	case .Background:
-		return {BACKGROUND_BADGE, term_color(term_palette().text_muted if term_palette().scheme == .Light else u32(OVERLAY_2))}
+		return {BACKGROUND_BADGE, term_color(term_palette().text_muted)}
 	case .Tabs:
 		if group := tabs_feat.tabs_manager_find_group(&app.tabs_mgr, place.group_id); group != nil {
 			return {_badge_name(tabs_feat.group_name(group)), _color(group.color)}

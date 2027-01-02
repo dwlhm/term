@@ -10,20 +10,21 @@ import "base:runtime"
 import "core:sys/posix"
 import "core:time"
 import codec "codec"
+import wait "../wait"
 
 @(private = "file")
 _LINK_EVENTS :: 16
 
 @(private)
 _Link :: struct {
-	set:       ^_Poll,
+	set:       wait.Poll_Set,
 	proto:     codec.Protocol,
 	opts:      Link_Opts,
 	listener:  _Listener,
 	pending:   []_Pending,
 	seq:       u64,
 	conn:      Stream_Conn,
-	conn_src:  u32,
+	watch:     wait.Watch, // of conn; 0 once closing
 	up:        bool, // HELLO done both ways
 	closing:   bool, // the peer is gone: the frames still buffered go out first
 	dialed:    bool,
@@ -58,17 +59,22 @@ _link_pop :: proc(k: ^_Link) -> (ev: Link_Event, ok: bool) {
 }
 
 // _link_attach makes fd the link's peer: the conn takes it (with what was
-// already read), and its source watches it. due > 0 = HELLO deadline.
+// already read) and is watched. due > 0 = HELLO deadline.
 @(private)
 _link_attach :: proc(k: ^_Link, fd: posix.FD, read_ahead: []u8, due: i64) -> bool {
 	if !stream_conn_attach(&k.conn, fd, read_ahead) do return false
-	id, ok := _poll_add(k.set, {fd = fd, want = {.IN}, on = _link_conn_ready, data = k, due = due, on_due = _link_hello_late})
-	if !ok {
+	if !_link_watch(k, due) {
 		stream_conn_detach(&k.conn)
 		return false
 	}
-	k.conn_src = id
 	return true
+}
+
+@(private = "file")
+_link_watch :: proc(k: ^_Link, due: i64) -> bool {
+	watch, err := _poll_watch_fd(&k.set, k.conn.fd, _link_conn_ready, k, due_ns = due, on_due = _link_hello_late)
+	k.watch = watch
+	return err.kind == .None
 }
 
 // _link_lost ends the current peer and reports why.
@@ -81,9 +87,9 @@ _link_lost :: proc(k: ^_Link, err: Error, replaced := false) {
 
 @(private)
 _link_detach :: proc(k: ^_Link) {
-	_poll_remove(k.set, k.conn_src)
+	wait.unwatch(&k.set, k.watch)
 	stream_conn_detach(&k.conn)
-	k.conn_src, k.up, k.closing = 0, false, false
+	k.watch, k.up, k.closing = 0, false, false
 }
 
 @(private)
@@ -93,21 +99,32 @@ _link_send_hello :: proc(k: ^_Link, role: u8) {
 	_link_flush(k)
 }
 
-// _link_flush writes what it can and polls for writable while more waits.
+// _link_flush writes what it can and waits for writable while more is queued;
+// a closing link waits for nothing.
 @(private)
 _link_flush :: proc(k: ^_Link) {
 	if !k.conn.open do return
 	if stream_flush(&k.conn) != .None do k.closing = true
-	if s := _poll_source(k.set, k.conn_src); s != nil {
-		s.want = {.OUT} if stream_wants_write(&k.conn) else {}
-		if !k.closing do s.want += {.IN}
+	if k.closing {
+		wait.unwatch(&k.set, k.watch)
+		k.watch = 0
+		return
 	}
+	wait.set_want(&k.set, k.watch, {.Readable, .Writable} if stream_wants_write(&k.conn) else {.Readable})
 }
 
 @(private = "file")
-_link_conn_ready :: proc(data: rawptr, rev: posix.Poll_Event) {
+_link_conn_ready :: proc(data: rawptr, ev: wait.Event, reason: wait.Ended_Reason) {
 	k := (^_Link)(data)
-	if rev & {.IN, .HUP, .ERR, .NVAL} != {} && stream_fill(&k.conn) != .None do k.closing = true
+	switch ev {
+	case .Readable: if stream_fill(&k.conn) != .None do k.closing = true
+	case .Writable: // _link_flush below
+	case .Ended:
+		if reason == .Invalid do _conn_lose_fd(&k.conn)
+		// The socket may hold more than fitted: watched again, the next round
+		// reads it (reading outside poll_set_wait would move frames in use).
+		if stream_fill(&k.conn) != .None || !k.up || !_link_watch(k, 0) do k.closing = true
+	}
 	_link_flush(k)
 	if k.dialed && !k.up do _link_take_hello(k)
 }
@@ -128,7 +145,7 @@ _link_take_hello :: proc(k: ^_Link) {
 		_link_lost(k, {kind = .Version, reason = version_reason(k.proto.name, k.proto.version, h.version)})
 	case:
 		k.up = true
-		if s := _poll_source(k.set, k.conn_src); s != nil do s.due = 0
+		wait.set_due(&k.set, k.watch, 0)
 		_link_push(k, Link_Up{})
 	}
 }
@@ -147,17 +164,16 @@ _link_hello_due :: proc(k: ^_Link) -> i64 {
 // _link_new validates everything link_listen and link_dial share and
 // reserves the conn buffers; path is laid out in buf.
 @(private)
-_link_new :: proc(l: ^Link, at: Endpoint, proto: codec.Protocol, set: ^Poll_Set, opts: Link_Opts, buf: []u8) -> (k: ^_Link, path: string, err: Error) {
+_link_new :: proc(l: ^Link, at: Endpoint, proto: codec.Protocol, set: ^wait.Poll_Set, opts: Link_Opts, buf: []u8) -> (k: ^_Link, path: string, err: Error) {
 	if l._impl != nil do return nil, "", {kind = .Bad_Opts, reason = "the link is already open"}
 	if path, err = _endpoint_path(at, buf); err.kind != .None do return
 	p: codec.Protocol
 	if p, err = _protocol_resolve(proto, true); err.kind != .None do return
 	o: Link_Opts
 	if o, err = _link_opts(opts); err.kind != .None do return
-	ps := _poll(set)
-	if ps == nil do return nil, "", {kind = .Closed, reason = "the poll set is not open"}
+	if !_poll_open(set) do return nil, "", {kind = .Closed, reason = "the poll set is not open"}
 	k = new(_Link)
-	k^ = {set = ps, proto = p, opts = o, allocator = context.allocator}
+	k^ = {set = set^, proto = p, opts = o, allocator = context.allocator}
 	stream_conn_reserve(&k.conn, o.backlog)
 	return k, path, {}
 }
@@ -177,9 +193,9 @@ _link_opts :: proc(opts: Link_Opts) -> (o: Link_Opts, err: Error) {
 @(private)
 _link_free :: proc(k: ^_Link) {
 	context.allocator = k.allocator
-	for &pd in k.pending do if pd.src != 0 do _pending_drop(&pd)
+	for &pd in k.pending do if pd.watch != 0 do _pending_drop(&pd)
 	_listener_close(&k.listener)
-	_poll_remove(k.set, k.conn_src)
+	wait.unwatch(&k.set, k.watch)
 	stream_conn_destroy(&k.conn)
 	delete(k.pending)
 	free(k)

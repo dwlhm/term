@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -373,3 +374,63 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           odin run packages/gui/bench -o:speed -strict-style
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  windows-wait-pty:
+    name: Windows wait+pty (${{ matrix.os }})
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Install pinned Odin (dev-2026-10)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $headers = @{ Authorization = "Bearer ${{ secrets.GITHUB_TOKEN }}" }
+          $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/odin-lang/Odin/releases/tags/dev-2026-10" -Headers $headers
+          $asset = $rel.assets | Where-Object { $_.name -like "odin-windows-amd64-*.zip" } | Select-Object -First 1
+          if (-not $asset) { throw "No odin-windows-amd64 zip asset found for dev-2026-10" }
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile odin.zip
+          Expand-Archive -Path odin.zip -DestinationPath C:\odin -Force
+          $odinDir = (Get-ChildItem -Path C:\odin -Filter odin.exe -Recurse | Select-Object -First 1).DirectoryName
+          Add-Content -Path $env:GITHUB_PATH -Value $odinDir
+          & "$odinDir\odin.exe" version
+
+      - name: Check and test wait & pty contracts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          foreach ($pkg in @(
+            "packages/wait",
+            "packages/wait/driver/fake",
+            "packages/wait/driver/windows",
+            "packages/wait/driver/host",
+            "packages/pty",
+            "packages/pty/driver/fake",
+            "packages/pty/driver/windows",
+            "packages/pty/driver/host",
+            "src/adapters/windows/headless",
+            "src/adapters/host/headless"
+          )) {
+            Write-Host "==> odin check $pkg"
+            odin check $pkg -strict-style -no-entry-point
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          foreach ($suite in @(
+            "packages/wait/tests",
+            "packages/wait/driver/host/tests",
+            "packages/pty/tests",
+            "packages/pty/driver/host/tests",
+            "src/adapters/host/headless/tests"
+          )) {
+            Write-Host "==> odin test $suite"
+            odin test $suite -strict-style -define:ODIN_TEST_THREADS=1
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }

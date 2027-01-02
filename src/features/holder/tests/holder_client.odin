@@ -14,6 +14,7 @@ import holder ".."
 import proto "../../../../packages/session_wire"
 import ipc "../../../../packages/ipc"
 import codec "../../../../packages/ipc/codec"
+import wait "../../../../packages/wait"
 
 Fixture :: struct {
 	dir:      string,
@@ -32,7 +33,7 @@ Rec :: struct {
 }
 
 Client :: struct {
-	set:    ipc.Poll_Set,
+	set:    wait.Poll_Set,
 	link:   ipc.Link,
 	log:    [dynamic]Rec,
 	closed: bool,
@@ -100,7 +101,7 @@ client_connect :: proc(path: string) -> ^Client {
 	slash := len(path) - 1
 	for slash > 0 && path[slash] != '/' do slash -= 1
 	at := ipc.Endpoint{path[:slash], path[slash + 1:]}
-	if ipc.poll_set_init(&c.set, 8).kind != .None || ipc.link_dial(&c.link, at, proto.holder(), u8(proto.Stream_Role.Core), &c.set, {backlog = 2 << 20}).kind != .None {
+	if wait.init(&c.set, 8) != .None || ipc.link_dial(&c.link, at, proto.holder(), u8(proto.Stream_Role.Core), &c.set, {backlog = 2 << 20}).kind != .None {
 		client_close(c)
 		return nil
 	}
@@ -111,7 +112,7 @@ client_close :: proc(c: ^Client) {
 	for r in c.log do delete(r.data)
 	delete(c.log)
 	ipc.link_close(&c.link)
-	ipc.poll_set_destroy(&c.set)
+	wait.destroy(&c.set)
 	free(c)
 }
 
@@ -120,14 +121,14 @@ client_send :: proc(c: ^Client, kind: u8, channel: u32, payload: []u8 = nil) {
 	ipc.link_send(&c.link, kind, channel, payload)
 	for _ in 0..<1000 {
 		if ipc.link_backlog(&c.link) == 0 || c.closed do return
-		ipc.poll_set_wait(&c.set, time.tick_now()._nsec + 1_000_000)
+		wait.wait(&c.set, time.tick_now()._nsec + 1_000_000)
 	}
 }
 
 // client_pump waits up to timeout_ms for input and logs every frame.
 client_pump :: proc(c: ^Client, timeout_ms: int) {
 	if c.closed do return
-	ipc.poll_set_wait(&c.set, time.tick_now()._nsec + i64(timeout_ms) * 1_000_000)
+	wait.wait(&c.set, time.tick_now()._nsec + i64(timeout_ms) * 1_000_000)
 	for ev in ipc.link_next(&c.link) {
 		#partial switch e in ev {
 		case ipc.Link_Down: c.closed = true

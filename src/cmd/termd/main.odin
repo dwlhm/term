@@ -7,10 +7,12 @@ package termd
 
 import "core:os"
 
+import headless "../../adapters/host/headless"
 import cli "../../app/cli"
 import client_feat "../../features/session_client"
 
 main :: proc() {
+	headless.register()
 	if handled, code := client_feat.client_tier_main(os.args); handled do os.exit(code)
 	os.exit(cli.app_cli_termd(os.args[1:]))
 }

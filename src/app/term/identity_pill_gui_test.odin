@@ -9,6 +9,10 @@ import gui "../../../packages/gui"
 
 @(private = "file")
 GROUP_COLOR :: gui.Color(0x94E2D5FF)
+@(private = "file")
+DIVIDER_COLOR :: gui.Color(0xFFFFFF1A)
+@(private = "file")
+HOVER_BG :: gui.Color(0x34333180)
 
 @(private = "file")
 _ui_init :: proc(t: ^testing.T, u: ^gui.Ui) {
@@ -65,13 +69,13 @@ test_identity_pill_matches_artboard_9a :: proc(t: ^testing.T) {
 	defer gui.destroy(&u)
 	geom := _build(&u, _props())
 
-	pill := _rect_cmd(t, &u, 0x313244F0)
+	pill := _rect_cmd(t, &u, 0x1C1B1AF0)
 	testing.expect_value(t, pill.rect.h, f32(34))
 	testing.expect_value(t, pill.radius, f32(17))
 	testing.expect_value(t, pill.top_highlight, gui.Color(0xFFFFFF17))
 	testing.expect_value(t, pill.bottom_shade, gui.Color(0x00000059))
 
-	divider := _rect_cmd(t, &u, 0xFFFFFF1A)
+	divider := _rect_cmd(t, &u, DIVIDER_COLOR)
 	testing.expect_value(t, [2]f32{divider.rect.w, divider.rect.h}, [2]f32{1, 14})
 	testing.expect_value(t, divider.rect.x, f32(79 + 10))
 
@@ -83,13 +87,13 @@ test_identity_pill_matches_artboard_9a :: proc(t: ^testing.T) {
 	name := _text_cmd(t, &u, "API")
 	testing.expect_value(t, name.font_size, f32(9))
 	testing.expect_value(t, name.font_weight, gui.Font_Weight.Bold)
-	testing.expect_value(t, name.color, gui.Color(0x11111BFF))
+	testing.expect_value(t, name.color, gui.Color(0x100F0FFF))
 	testing.expect_value(t, name.rect.x, badge.rect.x + 5)
 
 	title := _text_cmd(t, &u, "api")
 	testing.expect_value(t, title.font_size, f32(12))
 	testing.expect_value(t, title.font_weight, gui.Font_Weight.Semi_Bold)
-	testing.expect_value(t, title.color, gui.Color(0xCDD6F4FF))
+	testing.expect_value(t, title.color, gui.Color(0xCECDC3FF))
 	testing.expect_value(t, title.rect.x, badge.rect.x + badge.rect.w + 10)
 
 	mid := geom.pill_rect.y + geom.pill_rect.h * 0.5
@@ -107,7 +111,7 @@ test_identity_pill_fullscreen_starts_at_the_group :: proc(t: ^testing.T) {
 	props.is_fullscreen = true
 	geom := _build(&u, props)
 	testing.expect_value(t, _rect_cmd(t, &u, GROUP_COLOR).rect.x, geom.pill_rect.x + 7)
-	for c in gui.commands(&u) do testing.expect(t, c.color != PILL_DIVIDER_COLOR, "no divider")
+	for c in gui.commands(&u) do testing.expect(t, c.color != DIVIDER_COLOR, "no divider")
 
 	props.group_name = ""
 	geom = _build(&u, props)
@@ -161,13 +165,13 @@ test_identity_pill_hover_and_hit_parts :: proc(t: ^testing.T) {
 
 	props.hovered = .Title
 	_build(&u, props)
-	_rect_cmd(t, &u, PILL_HOVER_BG)
+	_rect_cmd(t, &u, HOVER_BG)
 	_rect_cmd(t, &u, GROUP_COLOR)
 
 	props.hovered = .Group
 	_build(&u, props)
 	for c in gui.commands(&u) {
-		testing.expect(t, c.kind != .Rect || (c.color != GROUP_COLOR && c.color != PILL_HOVER_BG), "only the badge is lit")
+		testing.expect(t, c.kind != .Rect || (c.color != GROUP_COLOR && c.color != HOVER_BG), "only the badge is lit")
 	}
 
 	props.group_name = ""

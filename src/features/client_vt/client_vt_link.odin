@@ -4,7 +4,6 @@ package feature_client_vt
 // typing, the host's size, detaching.
 
 import "core:mem/virtual"
-import "core:sys/posix"
 import "core:time"
 import ss "../../../packages/state_sync"
 import vt "../../../packages/state_sync/vt"
@@ -14,11 +13,12 @@ import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 import pty "../../../packages/pty"
 import codec "../../../packages/ipc/codec"
+import wait "../../../packages/wait"
 
 // _open links and attaches; cl.end = .Not_Served when the core serves no state sync.
 @(private)
 _open :: proc(cl: ^Client, id: u32) -> (err: ipc.Error) {
-	cols, rows, xp, yp, sized := pty.tty_size(cl.out_fd)
+	cols, rows, xp, yp, sized := pty.tty_size(cl.tty_dev)
 	if !sized do cols, rows = 80, 24
 	cl.size = {cols = cols, rows = rows, xpixel = xp, ypixel = yp}
 	if err = rt.session_open(&cl.link, .Cli, false); err.kind != .None do return
@@ -37,8 +37,18 @@ _open :: proc(cl: ^Client, id: u32) -> (err: ipc.Error) {
 }
 
 @(private)
-_close :: proc(cl: ^Client) {
+_bridge_stop :: proc(cl: ^Client) {
+	wait.unwatch(&cl.set, cl.bridge_out_w)
+	wait.unwatch(&cl.set, cl.bridge_in_w)
+	cl.bridge_out_w, cl.bridge_in_w = 0, 0
 	rt.bridge_proc_stop(&cl.bridge)
+	cl.bridge_in_len = 0
+}
+
+@(private)
+_close :: proc(cl: ^Client) {
+	_bridge_stop(cl)
+	wait.destroy(&cl.set)
 	ipc.client_close(&cl.link)
 	ss.mirror_destroy(&cl.mirror)
 	virtual.arena_destroy(&cl.arena)
@@ -67,21 +77,14 @@ _bridge_announce :: proc(cl: ^Client) {
 // _on_keys reads stdin, strips in-band OSC 8402 bridge frames before detach/VT
 // input processing, and forwards keyboard bytes to the core.
 @(private)
-_on_keys :: proc(data: rawptr) {
-	cl := (^Client)(data)
+_on_keys :: proc(cl: ^Client) {
 	buf: [4096]u8
-	n := posix.read(cl.in_fd, raw_data(buf[:]), len(buf))
-	if n <= 0 {
-		if n == 0 {
-			cl.end = .Terminal_Gone
-		} else {
-			e := posix.errno()
-			if e != .EINTR && e != .EAGAIN && e != .EWOULDBLOCK {
-				cl.end = .Terminal_Gone
-			}
-		}
+	n, eof, wb, err := wait.stream_read(cl.in_s, buf[:])
+	if eof || err != .None {
+		cl.end = .Terminal_Gone
 		return
 	}
+	if wb || n <= 0 do return
 	filtered := make([dynamic]u8, 0, n + 1, context.temp_allocator)
 	rt.osc_scanner_feed(&cl.osc, buf[:n], &filtered, _on_client_osc, cl)
 	if cl.osc.esc_pending {
@@ -141,26 +144,26 @@ _on_client_osc :: proc(user: rawptr, payload: string) {
 
 @(private = "file")
 _bridge_write_in :: proc(cl: ^Client, data: []u8) {
-	if !cl.bridge.active || cl.bridge.in_fd < 0 || len(data) == 0 do return
+	if !cl.bridge.active || len(data) == 0 do return
 	rest := data
 	if cl.bridge_in_len == 0 {
 		for len(rest) > 0 {
-			n := posix.write(cl.bridge.in_fd, raw_data(rest), uint(len(rest)))
+			n, wb, broken := rt.bridge_proc_write_in(&cl.bridge, rest)
 			if n > 0 {
 				rest = rest[n:]
 				continue
 			}
-			if n < 0 && posix.errno() == .EINTR do continue
-			if n < 0 && (posix.errno() == .EAGAIN || posix.errno() == .EWOULDBLOCK) do break
-			rt.bridge_proc_stop(&cl.bridge)
-			cl.bridge_in_len = 0
-			return
+			if wb do break
+			if broken {
+				_bridge_stop(cl)
+				return
+			}
+			break
 		}
 	}
 	if len(rest) == 0 do return
 	if cl.bridge_in_len + len(rest) > len(cl.bridge_in_buf) {
-		rt.bridge_proc_stop(&cl.bridge)
-		cl.bridge_in_len = 0
+		_bridge_stop(cl)
 		cl.bridge_cooldown_ns = time.tick_now()._nsec + 5 * 1_000_000_000
 		return
 	}
@@ -170,37 +173,39 @@ _bridge_write_in :: proc(cl: ^Client, data: []u8) {
 
 @(private)
 _bridge_flush_in :: proc(cl: ^Client) {
-	if !cl.bridge.active || cl.bridge.in_fd < 0 do return
+	if !cl.bridge.active do return
 	for cl.bridge_in_len > 0 {
-		n := posix.write(cl.bridge.in_fd, raw_data(cl.bridge_in_buf[:cl.bridge_in_len]), uint(cl.bridge_in_len))
+		n, wb, broken := rt.bridge_proc_write_in(&cl.bridge, cl.bridge_in_buf[:cl.bridge_in_len])
 		if n > 0 {
-			rem := cl.bridge_in_len - int(n)
+			rem := cl.bridge_in_len - n
 			if rem > 0 do copy(cl.bridge_in_buf[:rem], cl.bridge_in_buf[n:cl.bridge_in_len])
 			cl.bridge_in_len = rem
 			continue
 		}
-		if n < 0 && posix.errno() == .EINTR do continue
-		if n < 0 && (posix.errno() == .EAGAIN || posix.errno() == .EWOULDBLOCK) do break
-		rt.bridge_proc_stop(&cl.bridge)
-		cl.bridge_in_len = 0
-		return
+		if wb do break
+		if broken {
+			_bridge_stop(cl)
+			return
+		}
+		break
 	}
 }
 
 @(private)
 _bridge_read_out :: proc(cl: ^Client) {
-	if !cl.bridge.active || cl.bridge.out_fd < 0 do return
+	if !cl.bridge.active do return
 	buf: [16 * 1024]u8
 	for {
-		n := posix.read(cl.bridge.out_fd, raw_data(buf[:]), len(buf))
+		n, eof, wb := rt.bridge_proc_read_out(&cl.bridge, buf[:])
 		if n > 0 {
 			append(&cl.out, ..buf[:n])
 			continue
 		}
-		if n < 0 && posix.errno() == .EINTR do continue
-		if n < 0 && (posix.errno() == .EAGAIN || posix.errno() == .EWOULDBLOCK) do break
-		rt.bridge_proc_stop(&cl.bridge)
-		cl.bridge_in_len = 0
+		if wb do break
+		if eof {
+			_bridge_stop(cl)
+			break
+		}
 		break
 	}
 	if len(cl.out) > 0 do _flush(cl)
@@ -209,7 +214,7 @@ _bridge_read_out :: proc(cl: ^Client) {
 // _follow_size tells the core and the encoder when the host was resized.
 @(private)
 _follow_size :: proc(cl: ^Client) {
-	cols, rows, xp, yp, ok := pty.tty_size(cl.out_fd)
+	cols, rows, xp, yp, ok := pty.tty_size(cl.tty_dev)
 	if !ok || (cols == cl.size.cols && rows == cl.size.rows) do return
 	cl.size = {cols = cols, rows = rows, xpixel = xp, ypixel = yp}
 	b: [8]u8

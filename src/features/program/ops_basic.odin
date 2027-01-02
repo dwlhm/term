@@ -6,9 +6,9 @@ import "core:c"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
-import "core:sys/posix"
 import "core:time"
 import pty "../../../packages/pty"
+import wait "../../../packages/wait"
 import lua "../../platform/lua"
 
 READ_FILE_MAX :: 16 * 1024 * 1024
@@ -37,16 +37,16 @@ op_raw :: proc(pg: ^Program, L: ^lua.State) -> (c.int, string) {
 	on := lua.toboolean(L, 2) != 0
 	if on == pg.raw do return 0, ""
 	if on {
-		if !pty.tty_raw_enter(pg.opts.stdin, &pg.tty) do return 0, "raw: the program's input is not a terminal"
+		if !pty.tty_raw_enter(pg.tty_dev, &pg.tty) do return 0, "raw: the program's input is not a terminal"
 	} else {
-		pty.tty_raw_exit(pg.opts.stdin, &pg.tty)
+		pty.tty_raw_exit(pg.tty_dev, &pg.tty)
 	}
 	pg.raw = on
 	return 0, ""
 }
 
 op_size :: proc(pg: ^Program, L: ^lua.State) -> (c.int, string) {
-	cols, rows, _, _, ok := pty.tty_size(pg.opts.stdout)
+	cols, rows, _, _, ok := pty.tty_size(pg.tty_dev)
 	if !ok do return 0, "size: the program's output is not a terminal"
 	lua.createtable(L, 0, 2)
 	lua.pushinteger(L, lua.Integer(cols))
@@ -95,33 +95,46 @@ ops_read_input :: proc(pg: ^Program) {
 	for op, i in pg.ops {
 		if op.kind != .Input do continue
 		buf: [INPUT_CHUNK]u8
-		n := posix.read(pg.opts.stdin, raw_data(buf[:]), len(buf))
+		n, eof, wb, err := wait.stream_read(pg.opts.stdin, buf[:])
 		switch {
 		case n > 0: ops_finish(pg, i, string(buf[:n]))
-		case n == 0: ops_finish(pg, i)
-		case posix.errno() != .EINTR && posix.errno() != .EAGAIN:
-			ops_fail(pg, i, "failed", strings.concatenate({"input: ", string(posix.strerror(posix.errno()))}, context.temp_allocator))
+		case eof:   ops_finish(pg, i)
+		case err != .None:
+			ops_fail(pg, i, "failed", strings.concatenate({"input: ", _stream_err_text(err)}, context.temp_allocator))
+		case wb:
 		}
 		return
 	}
 }
 
 @(private = "file")
-_write_line :: proc(fd: posix.FD, s: string) -> string {
-	if err := write_all(fd, transmute([]u8)s); len(err) > 0 do return err
-	return write_all(fd, {'\n'})
+_stream_err_text :: proc(err: wait.Error) -> string {
+	switch err {
+	case .Closed:      return "stream closed"
+	case .Unsupported: return "unsupported"
+	case .Busy:        return "would block"
+	case .System:
+		ebuf: [128]u8
+		if msg := wait.last_os_error_text(ebuf[:]); len(msg) > 0 {
+			return strings.clone(msg, context.temp_allocator)
+		}
+		return "io error"
+	case .None, .Bad_Opts:
+		return "io error"
+	}
+	return "io error"
+}
+
+@(private = "file")
+_write_line :: proc(s: wait.Stream, text: string) -> string {
+	if err := write_all(s, transmute([]u8)text); len(err) > 0 do return err
+	return write_all(s, {'\n'})
 }
 
 // write_all writes every byte (a closed pipe is an error, not a signal).
-write_all :: proc(fd: posix.FD, b: []u8) -> string {
-	rest := b
-	for len(rest) > 0 {
-		n := posix.write(fd, raw_data(rest), len(rest))
-		if n < 0 {
-			if posix.errno() == .EINTR do continue
-			return strings.concatenate({"write: ", string(posix.strerror(posix.errno()))}, context.temp_allocator)
-		}
-		rest = rest[n:]
+write_all :: proc(s: wait.Stream, b: []u8) -> string {
+	if err := wait.stream_write_all(s, b); err != .None {
+		return strings.concatenate({"write: ", _stream_err_text(err)}, context.temp_allocator)
 	}
 	return ""
 }

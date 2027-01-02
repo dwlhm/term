@@ -3,8 +3,8 @@ package feature_session_core
 // One loop round: wait on the Poll_Set (the session Server and the holders'
 // ipc.Links) until the nearest deadline, then serve.
 
-import ipc "../../../packages/ipc"
 import hl "../../../packages/headless"
+import wait "../../../packages/wait"
 
 // CORE_MAX_POLL: the wake pipe, the Server's listener and its peer slots
 // (HELLO spares included), two sources per holder Link, and up to two pipe
@@ -13,8 +13,8 @@ CORE_MAX_POLL :: 8 + CORE_MAX_HOLDERS * 2 + CORE_MAX_VIEWERS + CORE_MAX_SESSIONS
 
 @(private)
 _core_step :: proc(c: ^Core) {
-	ipc.poll_set_wait(&c.set, _due_ns(c))
-	_ = ipc.poll_set_woken(&c.set) // a stop request: the run loop reads the flag
+	wait.wait(&c.set, _due_ns(c))
+	_ = wait.woken(&c.set) // a stop request: the run loop reads the flag
 	core_round(c)
 }
 

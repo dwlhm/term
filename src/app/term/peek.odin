@@ -312,27 +312,8 @@ peek_scrollbar_geometry :: proc(pane: ^mux_feat.Pane_Entry, scale: f32) -> Scrol
 // The sheet
 // ----------------------------------------------------------------------------
 
-// Catppuccin Mocha
-@(private = "file")
-SCRIM :: gui.Color(0x11111B99) // crust, 60%
-@(private = "file")
-SHEET_BG :: gui.Color(0x1E1E2EFF) // base
-@(private = "file")
-SHEET_BORDER :: gui.Color(0x45475AFF) // surface1
-@(private = "file")
-SHEET_TOP_HIGHLIGHT :: gui.Color(0xFFFFFF1A)
-@(private = "file")
-SHEET_SHADOW :: gui.Shadow{offset = {0, 10}, blur = 28, color = 0x0000008C}
 @(private = "file")
 SHEET_RADIUS :: f32(12)
-@(private = "file")
-HEADER_BG :: gui.Color(0x181825FF) // mantle
-@(private = "file")
-TEXT :: gui.Color(0xCDD6F4FF)
-@(private = "file")
-TEXT_SOFT :: gui.Color(0xA6ADC8FF) // subtext0
-@(private = "file")
-CHIP_BG :: gui.Color(0x313244FF) // surface0
 @(private = "file")
 BADGE_H :: f32(18)
 @(private = "file")
@@ -342,10 +323,6 @@ BUTTON_H :: f32(26)
 Button_Look :: struct {
 	bg, hover, text, keycap_bg, keycap_text: gui.Color,
 }
-@(private = "file")
-BUTTON_PLAIN :: Button_Look{0x45475AFF, 0x585B70FF, TEXT, CHIP_BG, TEXT_SOFT}
-@(private = "file")
-BUTTON_PRIMARY :: Button_Look{0x89B4FAFF, 0xB4BEFEFF, 0x11111BFF, 0x11111B33, 0x11111BFF}
 
 @(private = "file")
 Scrim_Press :: struct {
@@ -421,7 +398,7 @@ _header :: proc(ui: ^gui.Ui, peek: ^Peek_State) {
 	gui.node_open(ui, "peek_title", {shrink = 0}, {text_color = term_color(p.text), font_size = 13, font_weight = .Semi_Bold}, _title(peek))
 	gui.node_close(ui)
 	gui.node_close(ui)
-	_chip(ui, "Background", term_color(p.surface), term_color(p.text_muted))
+	_chip(ui, "Background", term_color(p.surface_raised), term_color(p.text_muted))
 	gui.node_close(ui)
 
 	btn_primary := Button_Look{

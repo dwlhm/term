@@ -95,6 +95,41 @@ _line_server :: proc(t: ^testing.T, s: ^ipc.Server, dir: string, woken: ^bool) -
 	return expect_ok(t, ipc.server_open_thread(s, {dir, "c"}, test_protocol(), _wake, woken, LINE_OPTS), "server_open_thread")
 }
 
+// _half_closed_line sends one line, shuts its write side and hands back what
+// the server answers; the owner answers it when reply is true.
+@(private = "file")
+_half_closed_line :: proc(t: ^testing.T, reply: bool, ms: int) -> string {
+	dir := test_dir()
+	defer test_dir_remove(dir)
+	s: ipc.Server
+	woken: bool
+	if !_line_server(t, &s, dir, &woken) do return ""
+	defer ipc.server_close(&s)
+	fd := raw_dial({dir, "c"})
+	defer posix.close(fd)
+	raw_write(fd, transmute([]u8)string("hello\n"))
+	posix.shutdown(fd, .WR)
+	req, ok, _ := _take_request(&s, &woken, 2000)
+	if !testing.expect(t, ok, "the line never reached the owner") do return ""
+	testing.expect_value(t, ipc.request_line(&req), "hello")
+	time.sleep(50 * time.Millisecond) // the end of its input is noticed before the answer
+	if reply do ipc.reply(&s, req, transmute([]u8)string("world\n"))
+	@(static) buf: [2][64]u8
+	return _read_to_close(fd, buf[int(reply)][:], ms)
+}
+
+@(test)
+test_P26_half_closed_client_gets_its_answer :: proc(t: ^testing.T) {
+	testing.set_fail_timeout(t, 10 * time.Second)
+	testing.expect_value(t, _half_closed_line(t, true, 1000), "world\n")
+}
+
+@(test)
+test_P26_unanswered_line_of_a_half_closed_client_times_out :: proc(t: ^testing.T) {
+	testing.set_fail_timeout(t, 10 * time.Second)
+	testing.expect_value(t, _half_closed_line(t, false, 4000), "err timeout\n")
+}
+
 @(test)
 test_P26_line_past_max_payload :: proc(t: ^testing.T) {
 	testing.set_fail_timeout(t, 10 * time.Second)

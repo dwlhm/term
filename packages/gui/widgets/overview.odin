@@ -1435,7 +1435,7 @@ card_preview :: proc(ui: ^gui.Ui, card: ^Overview_Card, size: [2]f32, selected, 
 					inset    = {left = gui.px(CHECK_INSET), top = gui.px(CHECK_INSET)},
 				}
 				ring := theme.text_muted & ~gui.Color(0xFF) | CHECK_RING_ALPHA
-				if box(ui, spot) do check_circle(ui, card.checked, theme.card_selected_border, ring, theme.pill_bg, CHECK_SIZE)
+				if box(ui, spot) do check_circle(ui, card.checked, theme.card_selected_border, ring, theme.pill_bg, CHECK_SIZE, dot_color = theme.badge_text)
 			}
 			return
 		}

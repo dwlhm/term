@@ -28,11 +28,11 @@ QUEUE := contract.Gpu_Queue(uintptr(0x1A1))
 @(private = "file")
 WINDOW :: [2]f32{1000, 700}
 @(private = "file")
-RED :: gui.Color(0xF38BA8FF)
+RED :: gui.Color(0xE8705FFF)
 @(private = "file")
-YELLOW :: gui.Color(0xF9E2AFFF)
+YELLOW :: gui.Color(0xD0A215FF)
 @(private = "file")
-BLUE :: gui.Color(0x89B4FAFF)
+CYAN :: gui.Color(0x3AA99FFF)
 
 @(private = "file")
 Fixture :: struct {
@@ -202,9 +202,9 @@ test_toast_follows_the_most_urgent_waiting_tab :: proc(t: ^testing.T) {
 	_run(t, &f)
 	_expect_text(t, &f, "first", true)
 	status, _ := _text_on_screen(&f, "unread")
-	testing.expect_value(t, status.color, BLUE)
-	rect, rim := _has_border(&f, 0x89B4FA38)
-	testing.expect(t, rim, "blue rim")
+	testing.expect_value(t, status.color, CYAN)
+	rect, rim := _has_border(&f, 0x3AA99F38)
+	testing.expect(t, rim, "cyan rim")
 	pill := f.app.gui.pill.pill_rect
 	testing.expect(t, rect.x > pill.x + pill.w, "toast sits to the right of the left pills")
 	testing.expect_value(t, rect.y + rect.h / 2, pill.y + pill.h / 2)
@@ -217,7 +217,7 @@ test_toast_follows_the_most_urgent_waiting_tab :: proc(t: ^testing.T) {
 	_expect_text(t, &f, "+1", true) // one per tab, not one per notification
 	status, _ = _text_on_screen(&f, "needs you")
 	testing.expect_value(t, status.color, YELLOW)
-	_, rim = _has_border(&f, 0xF9E2AF38)
+	_, rim = _has_border(&f, 0xD0A21538)
 	testing.expect(t, rim, "yellow rim")
 
 	// Of two failed tabs the first one shows, with its group.
@@ -230,7 +230,7 @@ test_toast_follows_the_most_urgent_waiting_tab :: proc(t: ^testing.T) {
 	_expect_text(t, &f, "in WEB", true)
 	status, _ = _text_on_screen(&f, "failed")
 	testing.expect_value(t, status.color, RED)
-	_, rim = _has_border(&f, 0xF38BA842)
+	_, rim = _has_border(&f, 0xE8705F42)
 	testing.expect(t, rim, "red rim")
 	top, _ := attention_tab(&f.app.tabs_mgr, &f.app.mux)
 	testing.expect_value(t, top.tab_id, second_id)
@@ -507,10 +507,10 @@ test_notification_of_the_tab_on_screen :: proc(t: ^testing.T) {
 	_run(t, &f)
 	_expect_text(t, &f, "cargo build", true)
 	body, _ := _text_on_screen(&f, "Finished in 41.2s")
-	testing.expect_value(t, body.color, gui.Color(0xBAC2DEFF))
+	testing.expect_value(t, body.color, gui.Color(0xB7B5ACFF))
 	_expect_text(t, &f, "\uf0a2", true)
 	_expect_text(t, &f, "Open", false)
-	for rim in ([?]gui.Color{0x89B4FA38, 0xF9E2AF38, 0xF38BA842}) {
+	for rim in ([?]gui.Color{0x3AA99F38, 0xD0A21538, 0xE8705F42}) {
 		_, coloured := _has_border(&f, rim)
 		testing.expect(t, !coloured, "a neutral rim")
 	}

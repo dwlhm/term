@@ -14,6 +14,7 @@ import "core:sync"
 import "core:sys/posix"
 import "core:thread"
 import "core:time"
+import wait "../wait"
 
 @(private)
 _LINE_SPARE :: 2
@@ -39,7 +40,8 @@ _Line_Slot :: struct {
 	ln:      ^_Line,
 	fd:      posix.FD,
 	pid:     i32, // from accept (0 = unknown)
-	src:     u32,
+	watch:   wait.Watch,
+	due:     i64, // when the phase in state runs out
 	gen:     u16,
 	state:   _Line_State,
 	taken:   bool, // server_next handed it out
@@ -52,8 +54,8 @@ _Line_Slot :: struct {
 
 @(private)
 _Line :: struct {
-	set:       ^_Poll,
-	own_set:   Poll_Set, // server_open_thread only
+	set:       wait.Poll_Set, // the owner's, or own_set
+	own_set:   wait.Poll_Set, // server_open_thread only
 	io:        ^thread.Thread,
 	stopping:  bool, // atomic
 	listener:  _Listener,
@@ -71,8 +73,9 @@ _Line :: struct {
 	allocator: runtime.Allocator,
 }
 
+// _line_new: a zero set = the line server gets one of its own.
 @(private)
-_line_new :: proc(path: string, set: ^_Poll, opts: Server_Opts) -> (ln: ^_Line, err: Error) {
+_line_new :: proc(path: string, set: wait.Poll_Set, opts: Server_Opts) -> (ln: ^_Line, err: Error) {
 	ln = new(_Line)
 	ln^ = {set = set, max_peers = opts.max_peers, hello_ms = opts.hello_ms, allocator = context.allocator}
 	ln.slots = make([]_Line_Slot, opts.max_peers + _LINE_SPARE)
@@ -82,12 +85,13 @@ _line_new :: proc(path: string, set: ^_Poll, opts: Server_Opts) -> (ln: ^_Line, 
 		sl.in_buf = make([]u8, opts.max_payload)
 		sl.out = make([]u8, _LINE_REPLY_MAX)
 	}
-	if set == nil {
-		if err = poll_set_init(&ln.own_set, len(ln.slots) + 1); err.kind != .None {
+	if set == {} {
+		if werr := wait.init(&ln.own_set, len(ln.slots) + 1); werr != .None {
+			err = _wait_err(werr)
 			_line_free(ln)
 			return nil, err
 		}
-		ln.set = _poll(&ln.own_set)
+		ln.set = ln.own_set
 	}
 	if err = _listener_open(&ln.listener, ln.set, path, _line_accept, _line_broken, ln); err.kind != .None {
 		_line_free(ln)
@@ -102,8 +106,8 @@ _line_run_thread :: proc(ln: ^_Line, on_wake: proc "contextless" (data: rawptr),
 	ln.on_wake, ln.wake_data = on_wake, data
 	ln.io = thread.create_and_start_with_poly_data(ln, proc(ln: ^_Line) {
 		for !sync.atomic_load(&ln.stopping) {
-			poll_set_wait(&ln.own_set, -1)
-			_ = poll_set_woken(&ln.own_set)
+			wait.wait(&ln.own_set, -1)
+			_ = wait.woken(&ln.own_set)
 			_line_start_replies(ln)
 		}
 	}, context)
@@ -114,7 +118,7 @@ _line_free :: proc(ln: ^_Line) {
 	context.allocator = ln.allocator
 	if ln.io != nil {
 		sync.atomic_store(&ln.stopping, true)
-		poll_set_poke(&ln.own_set)
+		wait.poke(&ln.own_set)
 		thread.join(ln.io)
 		thread.destroy(ln.io)
 	}
@@ -124,7 +128,7 @@ _line_free :: proc(ln: ^_Line) {
 		delete(sl.in_buf)
 		delete(sl.out)
 	}
-	poll_set_destroy(&ln.own_set)
+	wait.destroy(&ln.own_set)
 	delete(ln.slots)
 	delete(ln.queue)
 	free(ln)
@@ -172,5 +176,5 @@ _line_reply :: proc(ln: ^_Line, req: Request, parts: ..[]u8) {
 		return
 	}
 	sl.state = .Replied
-	poll_set_poke(&ln.own_set)
+	wait.poke(&ln.own_set)
 }

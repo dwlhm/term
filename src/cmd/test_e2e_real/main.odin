@@ -17,6 +17,7 @@ import "core:math"
 import tabs_feat "../../features/tabs"
 import mux_feat "../../features/multiplexer"
 import inter_feat "../../features/interaction"
+import headless "../../adapters/host/headless"
 import sess_feat "../../features/session"
 import client_feat "../../features/session_client"
 import chrome_splits "../../../packages/splits"
@@ -35,6 +36,7 @@ contains_str :: proc(haystack, needle: string) -> bool {
 }
 
 main :: proc() {
+	headless.register()
 	if handled, code := client_feat.client_tier_main(os.args); handled do os.exit(code)
 	if !client_feat.client_use_private_session() do os.exit(1)
 	client := new(client_feat.Client)
