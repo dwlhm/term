@@ -101,11 +101,10 @@ server_open :: proc(s: ^Server, at: Endpoint, proto: codec.Protocol, set: ^Poll_
 	path_buf: [_SUN_PATH]u8
 	k, path, err := _server_new(s, at, proto, opts, path_buf[:])
 	if err.kind != .None do return err
-	ps := _poll(set)
 	switch {
-	case ps == nil:              err = {kind = .Closed, reason = "the poll set is not open"}
-	case k.opts.framing == .Line: k.line, err = _line_new(path, ps, k.opts)
-	case:                        err = _server_slots(k, path, set^)
+	case _poll(set) == nil:       err = {kind = .Closed, reason = "the poll set is not open"}
+	case k.opts.framing == .Line: k.line, err = _line_new(path, set^, k.opts)
+	case:                         err = _server_slots(k, path, set^)
 	}
 	if err.kind != .None {
 		_server_free(k)
@@ -125,7 +124,7 @@ server_open_thread :: proc(s: ^Server, at: Endpoint, proto: codec.Protocol, on_w
 	if err.kind != .None do return err
 	if k.opts.framing != .Line {
 		err = {kind = .Bad_Opts, reason = "server_open_thread serves .Line only"}
-	} else if k.line, err = _line_new(path, nil, k.opts); err.kind == .None {
+	} else if k.line, err = _line_new(path, {}, k.opts); err.kind == .None {
 		_line_run_thread(k.line, on_wake, data)
 	}
 	if err.kind != .None {

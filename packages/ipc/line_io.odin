@@ -19,15 +19,13 @@ _line_accept :: proc(data: rawptr, fd: posix.FD) {
 	for &sl in ln.slots {
 		if sl.state != .Free do continue
 		if !_set_nonblocking_cloexec(fd) do break
-		id, ok := _poll_add(ln.set, {fd = fd, want = {.IN}, on = _line_ready, data = &sl, on_due = _line_late})
-		if !ok do break
-		sl.fd, sl.src, sl.in_len, sl.taken = fd, id, 0, false
-		sl.pid, _ = _peer_pid(fd)
-		if busy >= ln.max_peers {
-			_line_answer(&sl, LINE_BUSY_REPLY)
-			return
+		sl.fd, sl.state, sl.due, sl.in_len, sl.taken = fd, .Reading, _line_due(ln.hello_ms), 0, false
+		if !_line_watch(&sl) {
+			sl.fd, sl.state = -1, .Free
+			break
 		}
-		_line_set_state(&sl, .Reading, ln.hello_ms)
+		sl.pid, _ = _peer_pid(fd)
+		if busy >= ln.max_peers do _line_answer(&sl, LINE_BUSY_REPLY)
 		return
 	}
 	posix.close(fd)
@@ -45,11 +43,26 @@ _line_broken :: proc(data: rawptr) {
 
 @(private = "file")
 _line_set_state :: proc(sl: ^_Line_Slot, state: _Line_State, ms: int) {
-	sl.state = state
-	if s := _poll_source(sl.ln.set, sl.src); s != nil {
-		s.due = _line_due(ms)
-		s.want = {.OUT} if state == .Writing else ({.IN} if state != .Queued else {})
+	sl.state, sl.due = state, _line_due(ms)
+	poll_set_due(&sl.ln.set, sl.watch, sl.due)
+	poll_set_want(&sl.ln.set, sl.watch, _line_want(state))
+}
+
+@(private = "file")
+_line_want :: proc(state: _Line_State) -> Fd_Want {
+	#partial switch state {
+	case .Reading, .Draining: return {.Readable}
+	case .Writing:            return {.Writable}
 	}
+	return {} // the owner has the line
+}
+
+// _line_watch watches the slot's fd for what its state needs, until its due.
+@(private = "file")
+_line_watch :: proc(sl: ^_Line_Slot) -> bool {
+	watch, err := poll_set_watch(&sl.ln.set, sl.fd, _line_ready, sl, _line_want(sl.state), sl.due, _line_late)
+	sl.watch = watch
+	return err.kind == .None
 }
 
 // _line_answer starts writing text (already under the mutex, or IO-only).
@@ -63,13 +76,25 @@ _line_answer :: proc(sl: ^_Line_Slot, text: string) {
 _line_writing :: proc(sl: ^_Line_Slot) { _line_set_state(sl, .Writing, _LINE_IO_MS) }
 
 @(private = "file")
-_line_ready :: proc(data: rawptr, rev: posix.Poll_Event) {
+_line_ready :: proc(data: rawptr, ev: Fd_Event, reason: Ended_Reason) {
 	sl := (^_Line_Slot)(data)
+	if ev == .Ended do _line_watch_ended(sl, reason)
 	#partial switch sl.state {
 	case .Reading:  _line_read(sl)
 	case .Writing:  _line_write(sl)
 	case .Draining: _line_drain(sl)
 	}
+}
+
+// _line_watch_ended: a client that only shut its write side still gets its
+// answer, so the slot is watched again with the same deadline; reading or
+// writing finds out whether the client is really gone.
+@(private = "file")
+_line_watch_ended :: proc(sl: ^_Line_Slot, reason: Ended_Reason) {
+	sync.mutex_lock(&sl.ln.mutex)
+	defer sync.mutex_unlock(&sl.ln.mutex)
+	if reason == .Invalid do sl.fd = -1 // may be someone else's by now
+	if sl.fd < 0 || !_line_watch(sl) do _line_close(sl)
 }
 
 @(private = "file")
@@ -147,9 +172,9 @@ _line_late :: proc(data: rawptr) {
 
 @(private)
 _line_close :: proc(sl: ^_Line_Slot) {
-	_poll_remove(sl.ln.set, sl.src)
+	poll_set_unwatch(&sl.ln.set, sl.watch)
 	if sl.fd >= 0 do posix.close(sl.fd)
-	sl.fd, sl.pid, sl.src, sl.state, sl.taken = -1, 0, 0, .Free, false
+	sl.fd, sl.pid, sl.watch, sl.state, sl.taken = -1, 0, 0, .Free, false
 	sl.gen += 1
 }
 

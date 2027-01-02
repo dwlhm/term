@@ -39,7 +39,8 @@ _Line_Slot :: struct {
 	ln:      ^_Line,
 	fd:      posix.FD,
 	pid:     i32, // from accept (0 = unknown)
-	src:     u32,
+	watch:   Fd_Watch,
+	due:     i64, // when the phase in state runs out
 	gen:     u16,
 	state:   _Line_State,
 	taken:   bool, // server_next handed it out
@@ -52,7 +53,7 @@ _Line_Slot :: struct {
 
 @(private)
 _Line :: struct {
-	set:       ^_Poll,
+	set:       Poll_Set, // the owner's, or own_set
 	own_set:   Poll_Set, // server_open_thread only
 	io:        ^thread.Thread,
 	stopping:  bool, // atomic
@@ -71,8 +72,9 @@ _Line :: struct {
 	allocator: runtime.Allocator,
 }
 
+// _line_new: a zero set = the line server gets one of its own.
 @(private)
-_line_new :: proc(path: string, set: ^_Poll, opts: Server_Opts) -> (ln: ^_Line, err: Error) {
+_line_new :: proc(path: string, set: Poll_Set, opts: Server_Opts) -> (ln: ^_Line, err: Error) {
 	ln = new(_Line)
 	ln^ = {set = set, max_peers = opts.max_peers, hello_ms = opts.hello_ms, allocator = context.allocator}
 	ln.slots = make([]_Line_Slot, opts.max_peers + _LINE_SPARE)
@@ -82,14 +84,14 @@ _line_new :: proc(path: string, set: ^_Poll, opts: Server_Opts) -> (ln: ^_Line, 
 		sl.in_buf = make([]u8, opts.max_payload)
 		sl.out = make([]u8, _LINE_REPLY_MAX)
 	}
-	if set == nil {
+	if set == {} {
 		if err = poll_set_init(&ln.own_set, len(ln.slots) + 1); err.kind != .None {
 			_line_free(ln)
 			return nil, err
 		}
-		ln.set = _poll(&ln.own_set)
+		ln.set = ln.own_set
 	}
-	if err = _listener_open(&ln.listener, {_impl = ln.set}, path, _line_accept, _line_broken, ln); err.kind != .None {
+	if err = _listener_open(&ln.listener, ln.set, path, _line_accept, _line_broken, ln); err.kind != .None {
 		_line_free(ln)
 		return nil, err
 	}
