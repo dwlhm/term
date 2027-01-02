@@ -46,7 +46,7 @@ link_listen :: proc(l: ^Link, at: Endpoint, proto: codec.Protocol, set: ^Poll_Se
 	if err.kind != .None do return err
 	k.pending = make([]_Pending, k.opts.pending, k.allocator)
 	for &pd in k.pending do pd.link = k
-	if err = _listener_open(&k.listener, k.set, path, _link_accept, _link_broken, k); err.kind != .None {
+	if err = _listener_open(&k.listener, {_impl = k.set}, path, _link_accept, _link_broken, k); err.kind != .None {
 		_link_free(k)
 		return err
 	}

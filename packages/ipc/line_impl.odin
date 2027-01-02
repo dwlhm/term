@@ -89,7 +89,7 @@ _line_new :: proc(path: string, set: ^_Poll, opts: Server_Opts) -> (ln: ^_Line, 
 		}
 		ln.set = _poll(&ln.own_set)
 	}
-	if err = _listener_open(&ln.listener, ln.set, path, _line_accept, _line_broken, ln); err.kind != .None {
+	if err = _listener_open(&ln.listener, {_impl = ln.set}, path, _line_accept, _line_broken, ln); err.kind != .None {
 		_line_free(ln)
 		return nil, err
 	}

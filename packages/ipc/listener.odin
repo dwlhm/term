@@ -3,7 +3,7 @@ package ipc
 // _Listener: a bound unix socket on a Poll_Set, shared by Link and Server.
 // Peers of another uid are closed at once. EMFILE and the like stop polling
 // the listener for _ACCEPT_BACKOFF_NS (a full fd table keeps it readable, so
-// polling on would spin), then accepting resumes. NVAL/ERR or any other
+// polling on would spin), then accepting resumes. An ended watch or any other
 // accept error breaks it: on_broken runs once and the listener holds no fd.
 // Closing unlinks the socket path only while it is still the inode we bound.
 
@@ -18,9 +18,9 @@ _ACCEPT_PER_ROUND :: 64 // fairness: the rest wait for the next round
 
 @(private)
 _Listener :: struct {
-	set:       ^_Poll, // nil = closed
+	set:       Poll_Set, // zero = closed
 	fd:        posix.FD,
-	src:       u32,
+	watch:     Fd_Watch,
 	ino:       u64,
 	lock:      _Lock,
 	path:      [_SUN_PATH]u8,
@@ -31,24 +31,22 @@ _Listener :: struct {
 }
 
 @(private)
-_listener_open :: proc(l: ^_Listener, p: ^_Poll, path: string, on_accept: proc(data: rawptr, fd: posix.FD), on_broken: proc(data: rawptr), data: rawptr) -> Error {
+_listener_open :: proc(l: ^_Listener, set: Poll_Set, path: string, on_accept: proc(data: rawptr, fd: posix.FD), on_broken: proc(data: rawptr), data: rawptr) -> Error {
 	fd, ino, lock, err := _bind_listener(path)
 	if err.kind != .None do return err
-	l^ = {set = p, fd = fd, ino = ino, lock = lock, on_accept = on_accept, on_broken = on_broken, data = data}
+	l^ = {set = set, fd = fd, ino = ino, lock = lock, on_accept = on_accept, on_broken = on_broken, data = data}
 	l.path_len = copy(l.path[:], path)
-	id, ok := _poll_add(p, {fd = fd, want = {.IN}, on = _listener_ready, data = l, on_due = _listener_resume})
-	if !ok {
+	if l.watch, err = poll_set_watch(&l.set, fd, _listener_ready, l, on_due = _listener_resume); err.kind != .None {
 		_listener_close(l)
-		return {kind = .Busy, reason = "poll set is full"}
+		return err
 	}
-	l.src = id
 	return {}
 }
 
 @(private)
 _listener_close :: proc(l: ^_Listener) {
-	if l.set == nil do return
-	_poll_remove(l.set, l.src)
+	if l.set == {} do return
+	poll_set_unwatch(&l.set, l.watch)
 	if l.fd >= 0 do posix.close(l.fd)
 	path := string(l.path[:l.path_len])
 	_unlink_if_ours(path, l.ino)
@@ -57,10 +55,10 @@ _listener_close :: proc(l: ^_Listener) {
 }
 
 @(private = "file")
-_listener_ready :: proc(data: rawptr, rev: posix.Poll_Event) {
+_listener_ready :: proc(data: rawptr, ev: Fd_Event, reason: Ended_Reason) {
 	l := (^_Listener)(data)
-	if rev & {.NVAL, .ERR} != {} {
-		_listener_broken(l, .NVAL not_in rev)
+	if ev == .Ended {
+		_listener_broken(l, reason != .Invalid)
 		return
 	}
 	for _ in 0 ..< _ACCEPT_PER_ROUND {
@@ -73,8 +71,8 @@ _listener_ready :: proc(data: rawptr, rev: posix.Poll_Event) {
 		case .EINTR, .ECONNABORTED: continue
 		case .EAGAIN:               return
 		case .EMFILE, .ENFILE, .ENOBUFS, .ENOMEM:
-			s := _poll_source(l.set, l.src)
-			s.want, s.due = {}, time.tick_now()._nsec + _ACCEPT_BACKOFF_NS
+			poll_set_want(&l.set, l.watch, {})
+			poll_set_due(&l.set, l.watch, time.tick_now()._nsec + _ACCEPT_BACKOFF_NS)
 			return
 		case .EBADF: _listener_broken(l, false)
 		case:        _listener_broken(l, true)
@@ -96,15 +94,15 @@ _listener_take :: proc(l: ^_Listener, fd: posix.FD) {
 @(private = "file")
 _listener_resume :: proc(data: rawptr) {
 	l := (^_Listener)(data)
-	if s := _poll_source(l.set, l.src); s != nil do s.want = {.IN}
+	poll_set_want(&l.set, l.watch, {.Readable})
 }
 
 // _listener_broken forgets the fd; it is closed only when it is still ours
-// (after NVAL/EBADF the number may already belong to someone else).
+// (after Invalid/EBADF the number may already belong to someone else).
 @(private = "file")
 _listener_broken :: proc(l: ^_Listener, close_fd: bool) {
-	_poll_remove(l.set, l.src)
-	l.src = 0
+	poll_set_unwatch(&l.set, l.watch)
+	l.watch = 0
 	if close_fd do posix.close(l.fd)
 	l.fd = -1
 	l.on_broken(l.data)

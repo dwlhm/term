@@ -38,7 +38,7 @@ _server_slots :: proc(k: ^_Server, path: string, set: ^_Poll) -> Error {
 		slot.open = make([]_Open_Req, k.opts.max_open)
 		stream_conn_reserve(&slot.conn, 0, max_payload = k.opts.max_payload)
 	}
-	return _listener_open(&k.listener, k.set, path, _server_accept, _server_broken, k)
+	return _listener_open(&k.listener, {_impl = k.set}, path, _server_accept, _server_broken, k)
 }
 
 @(private = "file")
