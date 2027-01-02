@@ -190,7 +190,7 @@ test_windows_pty_spawn_read_write_resize_and_env_isolation :: proc(t: ^testing.T
 	testing.expect_value(t, track.total_allocation_count, before)
 	context.allocator = prev_alloc
 
-	input := transmute([]u8)string("ping123\r\n")
+	input := transmute([]u8)string("ping123\r")
 	wn, wwb, wbroken := pty.write(m2, input)
 	testing.expect(t, wn == len(input) && !wwb && !wbroken, "write to ConPTY")
 	out2, _ := _read_until(m2, "GOT:ping123", 5000)

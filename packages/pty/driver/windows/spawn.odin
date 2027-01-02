@@ -311,6 +311,11 @@ _spawn :: proc(cfg: pty.Pty_Config) -> (master: pty.Pty, child: pty.Child, err: 
 
 	si: STARTUPINFOEXW
 	si.StartupInfo.cb = size_of(STARTUPINFOEXW)
+	// Required when parent's stdio is redirected (e.g. CI runners): setting
+	// STARTF_USESTDHANDLES with nil hStd* prevents CreateProcessW from copying
+	// the parent's redirected pipes so ConPTY wires stdin/stdout/stderr itself
+	// (Microsoft Terminal ConptyConnection.cpp).
+	si.StartupInfo.dwFlags = windows.STARTF_USESTDHANDLES
 	si.lpAttributeList = attr_list
 
 	wexe := _to_utf16_z(exe, context.temp_allocator)
