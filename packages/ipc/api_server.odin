@@ -105,7 +105,7 @@ server_open :: proc(s: ^Server, at: Endpoint, proto: codec.Protocol, set: ^Poll_
 	switch {
 	case ps == nil:              err = {kind = .Closed, reason = "the poll set is not open"}
 	case k.opts.framing == .Line: k.line, err = _line_new(path, ps, k.opts)
-	case:                        err = _server_slots(k, path, ps)
+	case:                        err = _server_slots(k, path, set^)
 	}
 	if err.kind != .None {
 		_server_free(k)

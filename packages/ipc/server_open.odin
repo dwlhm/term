@@ -29,7 +29,7 @@ _server_new :: proc(s: ^Server, at: Endpoint, proto: codec.Protocol, opts: Serve
 
 // _server_slots allocates the .Frames peer slots and listens on set.
 @(private)
-_server_slots :: proc(k: ^_Server, path: string, set: ^_Poll) -> Error {
+_server_slots :: proc(k: ^_Server, path: string, set: Poll_Set) -> Error {
 	k.set = set
 	k.peers = make([]_Peer_Slot, k.opts.max_peers + _HELLO_SPARE)
 	k.events = make([]Server_Event, 2 * len(k.peers) + 2)
@@ -38,7 +38,7 @@ _server_slots :: proc(k: ^_Server, path: string, set: ^_Poll) -> Error {
 		slot.open = make([]_Open_Req, k.opts.max_open)
 		stream_conn_reserve(&slot.conn, 0, max_payload = k.opts.max_payload)
 	}
-	return _listener_open(&k.listener, {_impl = k.set}, path, _server_accept, _server_broken, k)
+	return _listener_open(&k.listener, k.set, path, _server_accept, _server_broken, k)
 }
 
 @(private = "file")
@@ -66,7 +66,7 @@ _server_free :: proc(k: ^_Server) {
 	if k.line != nil do _line_free(k.line)
 	_listener_close(&k.listener)
 	for &slot in k.peers {
-		_poll_remove(k.set, slot.src)
+		poll_set_unwatch(&k.set, slot.watch)
 		stream_conn_destroy(&slot.conn)
 		delete(slot.open)
 	}
@@ -84,6 +84,7 @@ _peer_next :: proc(k: ^_Server, slot: ^_Peer_Slot) -> (Server_Event, bool) {
 	for slot.state == .Joined {
 		f, ok := stream_next(&slot.conn)
 		if !ok {
+			if slot.conn.err != .Bad_Frame && slot.closing && _peer_refill(slot) do continue
 			if slot.conn.err == .Bad_Frame || slot.closing do _peer_drop(slot)
 			else do _peer_flush(slot)
 			break
