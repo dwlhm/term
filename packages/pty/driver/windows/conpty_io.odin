@@ -33,17 +33,70 @@ _IOCP_KEY_JOB :: windows.ULONG_PTR(1)
 @(private = "package")
 _IOCP_KEY_SHUTDOWN :: windows.ULONG_PTR(2)
 
+@(private = "file")
+_CLOSER_POOL_MAX :: 1024
+
+// _Conpty_Closer lives in a static pool with a 2-owner refcount (master _Win_Pty
+// and pre-26100 _conpty_watch_thread) so pty.close() can detach the helper
+// thread on pre-26100 Windows without hanging when a live child still holds
+// conhost.exe open, and without leaking heap memory or racing with set_size().
+@(private = "package")
+_Conpty_Closer :: struct {
+	hpc:        HPCON,
+	hpc_closed: b32, // atomic: ClosePseudoConsole called at most once
+	hpc_refs:   u32, // atomic: in-flight ResizePseudoConsole calls
+	owners:     u32, // atomic: 1 (26100+) or 2 (master + pre-26100 helper thread)
+	job_iocp:   windows.HANDLE,
+	job_watch:  windows.HANDLE,
+	allocated:  bool,
+}
+
+@(private = "file")
+_closer_mu: sync.Mutex
+@(private = "file")
+_closer_pool: [_CLOSER_POOL_MAX]_Conpty_Closer
+
+@(private = "package")
+_closer_alloc :: proc(hpc: HPCON, job_iocp, job_watch: windows.HANDLE, owners: u32) -> ^_Conpty_Closer {
+	sync.mutex_lock(&_closer_mu)
+	defer sync.mutex_unlock(&_closer_mu)
+	for &slot in _closer_pool {
+		if slot.allocated do continue
+		slot = {
+			hpc       = hpc,
+			owners    = owners,
+			job_iocp  = job_iocp,
+			job_watch = job_watch,
+			allocated = true,
+		}
+		return &slot
+	}
+	return nil
+}
+
+@(private = "package")
+_closer_release :: proc(c: ^_Conpty_Closer) {
+	if c == nil do return
+	if sync.atomic_sub(&c.owners, 1) != 1 do return
+	iocp := c.job_iocp
+	watch := c.job_watch
+	c.hpc = nil
+	c.job_iocp = nil
+	c.job_watch = nil
+	if iocp != nil do windows.CloseHandle(iocp)
+	if watch != nil do windows.CloseHandle(watch)
+	sync.mutex_lock(&_closer_mu)
+	c.allocated = false
+	sync.mutex_unlock(&_closer_mu)
+}
+
 @(private = "package")
 _Win_Pty :: struct {
 	allocator:     runtime.Allocator,
-	hpc:           HPCON,
+	closer:        ^_Conpty_Closer,
 	out_pipe:      windows.HANDLE, // Term reads from ConPTY (overlapped inbound)
 	in_pipe:       windows.HANDLE, // Term writes to ConPTY (overlapped outbound)
-	job_watch:     windows.HANDLE, // duplicated Job handle for pre-26100 empty detection
-	job_iocp:      windows.HANDLE, // IOCP associated with Job for pre-26100 helper
 	close_thread:  windows.HANDLE, // pre-26100 ConPTY close helper thread
-	hpc_closed:    b32,            // atomic: ClosePseudoConsole called at most once
-	hpc_refs:      u32,            // atomic: in-flight ResizePseudoConsole calls
 	released:      bool,           // true when ReleasePseudoConsole succeeded (26100+)
 
 	mu:            sync.Mutex,
@@ -160,13 +213,13 @@ _make_conpty_pipe :: proc(inbound: bool) -> (term_h, conpty_h: windows.HANDLE, o
 }
 
 @(private = "package")
-_close_hpc_once :: proc "contextless" (p: ^_Win_Pty) {
-	if p == nil || p.hpc == nil do return
-	if sync.atomic_exchange(&p.hpc_closed, true) do return
-	for sync.atomic_load(&p.hpc_refs) > 0 {
+_close_hpc_once :: proc "contextless" (c: ^_Conpty_Closer) {
+	if c == nil || c.hpc == nil do return
+	if sync.atomic_exchange(&c.hpc_closed, true) do return
+	for sync.atomic_load(&c.hpc_refs) > 0 {
 		windows.Sleep(0)
 	}
-	ClosePseudoConsole(p.hpc)
+	ClosePseudoConsole(c.hpc)
 }
 
 // _conpty_watch_thread runs on pre-26100 Windows to call ClosePseudoConsole
@@ -174,30 +227,32 @@ _close_hpc_once :: proc "contextless" (p: ^_Win_Pty) {
 // being drained by the caller) or immediately on explicit master close.
 @(private = "package")
 _conpty_watch_thread :: proc "system" (param: rawptr) -> windows.DWORD {
-	p := (^_Win_Pty)(param)
-	if p == nil do return 0
+	context = runtime.default_context()
+	c := (^_Conpty_Closer)(param)
+	if c == nil do return 0
 
 	for {
 		msg: windows.DWORD
 		key: windows.ULONG_PTR
 		ov: ^windows.OVERLAPPED
-		ok := windows.GetQueuedCompletionStatus(p.job_iocp, &msg, &key, &ov, 50)
+		ok := windows.GetQueuedCompletionStatus(c.job_iocp, &msg, &key, &ov, 50)
 		if ok {
 			if key == _IOCP_KEY_SHUTDOWN do break
 			if key == _IOCP_KEY_JOB && msg == JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO do break
 		} else {
 			le := windows.GetLastError()
 			if le != windows.WAIT_TIMEOUT do break
-			if p.job_watch != nil {
+			if c.job_watch != nil {
 				acct: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION
-				if QueryInformationJobObject(p.job_watch, JobObjectBasicAccountingInformation, &acct, size_of(acct), nil) {
+				if QueryInformationJobObject(c.job_watch, JobObjectBasicAccountingInformation, &acct, size_of(acct), nil) {
 					if acct.TotalProcesses > 0 && acct.ActiveProcesses == 0 do break
 				}
 			}
 		}
 	}
 
-	_close_hpc_once(p)
+	_close_hpc_once(c)
+	_closer_release(c)
 	return 0
 }
 
@@ -466,13 +521,14 @@ _set_size :: proc(p: pty.Pty, cols, rows, xpixel, ypixel: u16) -> bool {
 	_ = xpixel
 	_ = ypixel
 	wp := _pty_lookup(p)
-	if wp == nil || wp.hpc == nil do return false
-	sync.atomic_add(&wp.hpc_refs, 1)
-	defer sync.atomic_sub(&wp.hpc_refs, 1)
-	if sync.atomic_load(&wp.hpc_closed) do return false
-	c := windows.SHORT(clamp(int(cols), 1, int(max(windows.SHORT))))
-	r := windows.SHORT(clamp(int(rows), 1, int(max(windows.SHORT))))
-	return ResizePseudoConsole(wp.hpc, windows.COORD{X = c, Y = r}) >= 0
+	if wp == nil || wp.closer == nil || wp.closer.hpc == nil do return false
+	c := wp.closer
+	sync.atomic_add(&c.hpc_refs, 1)
+	defer sync.atomic_sub(&c.hpc_refs, 1)
+	if sync.atomic_load(&c.hpc_closed) do return false
+	cc := windows.SHORT(clamp(int(cols), 1, int(max(windows.SHORT))))
+	rr := windows.SHORT(clamp(int(rows), 1, int(max(windows.SHORT))))
+	return ResizePseudoConsole(c.hpc, windows.COORD{X = cc, Y = rr}) >= 0
 }
 
 @(private = "package")
@@ -518,19 +574,23 @@ _close :: proc(p: ^pty.Pty) {
 	wp.out_pipe = nil
 	wp.in_pipe = nil
 
-	// Shut down pre-26100 helper thread (which closes hpc) or close hpc directly.
-	if wp.close_thread != nil {
-		if wp.job_iocp != nil {
-			_ = windows.PostQueuedCompletionStatus(wp.job_iocp, 0, _IOCP_KEY_SHUTDOWN, nil)
-		}
-		_ = windows.WaitForSingleObject(wp.close_thread, windows.INFINITE)
-		windows.CloseHandle(wp.close_thread)
-		wp.close_thread = nil
-	} else {
-		_close_hpc_once(wp)
-	}
-
-	if wp.job_iocp != nil do windows.CloseHandle(wp.job_iocp)
-	if wp.job_watch != nil do windows.CloseHandle(wp.job_watch)
+	closer := wp.closer
+	th := wp.close_thread
 	free(wp, wp.allocator)
+
+	// On pre-26100 Windows, ClosePseudoConsole blocks until conhost.exe and all
+	// attached clients exit. Signal the helper thread and wait briefly; if a
+	// live child still holds conhost open, detach the helper thread so close()
+	// never hangs, and let the 2-owner refcount free handles once it finishes.
+	if th != nil {
+		if closer != nil && closer.job_iocp != nil {
+			_ = windows.PostQueuedCompletionStatus(closer.job_iocp, 0, _IOCP_KEY_SHUTDOWN, nil)
+		}
+		_ = windows.WaitForSingleObject(th, 50)
+		windows.CloseHandle(th)
+		_closer_release(closer)
+	} else {
+		_close_hpc_once(closer)
+		_closer_release(closer)
+	}
 }

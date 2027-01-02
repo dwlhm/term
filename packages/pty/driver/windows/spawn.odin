@@ -370,22 +370,36 @@ _spawn :: proc(cfg: pty.Pty_Config) -> (master: pty.Pty, child: pty.Child, err: 
 	_ = windows.ResumeThread(pi.hThread)
 	windows.CloseHandle(pi.hThread)
 
+	owners := u32(1) if release_fn != nil else u32(2)
+	closer := _closer_alloc(hpc, job_iocp, job_watch, owners)
+	if closer == nil {
+		_ = TerminateJobObject(job, 1)
+		windows.CloseHandle(pi.hProcess)
+		windows.CloseHandle(job)
+		windows.CloseHandle(rev)
+		windows.CloseHandle(wev)
+		windows.CloseHandle(out_term)
+		windows.CloseHandle(in_term)
+		ClosePseudoConsole(hpc)
+		if job_iocp != nil do windows.CloseHandle(job_iocp)
+		if job_watch != nil do windows.CloseHandle(job_watch)
+		return {}, {}, .Fork_Failed
+	}
+
 	wp := new(_Win_Pty)
 	wp.allocator = context.allocator
-	wp.hpc = hpc
+	wp.closer = closer
 	wp.out_pipe = out_term
 	wp.in_pipe = in_term
 	wp.read_ev = rev
 	wp.write_ev = wev
-	wp.job_watch = job_watch
-	wp.job_iocp = job_iocp
 
 	if release_fn != nil {
 		if release_fn(hpc) >= 0 {
 			wp.released = true
 		}
 	} else {
-		wp.close_thread = windows.CreateThread(nil, 0, _conpty_watch_thread, wp, 0, nil)
+		wp.close_thread = windows.CreateThread(nil, 0, _conpty_watch_thread, closer, 0, nil)
 		if wp.close_thread == nil {
 			_ = TerminateJobObject(job, 1)
 			windows.CloseHandle(pi.hProcess)
@@ -394,9 +408,9 @@ _spawn :: proc(cfg: pty.Pty_Config) -> (master: pty.Pty, child: pty.Child, err: 
 			windows.CloseHandle(wev)
 			windows.CloseHandle(out_term)
 			windows.CloseHandle(in_term)
-			ClosePseudoConsole(hpc)
-			if job_iocp != nil do windows.CloseHandle(job_iocp)
-			if job_watch != nil do windows.CloseHandle(job_watch)
+			_close_hpc_once(closer)
+			_closer_release(closer) // drop thread's ref
+			_closer_release(closer) // drop master's ref
 			free(wp, wp.allocator)
 			return {}, {}, .Fork_Failed
 		}
@@ -410,21 +424,19 @@ _spawn :: proc(cfg: pty.Pty_Config) -> (master: pty.Pty, child: pty.Child, err: 
 
 	if !_pty_and_child_register(wp, wc) {
 		_ = TerminateJobObject(job, 1)
+		windows.CloseHandle(out_term)
+		windows.CloseHandle(in_term)
 		if wp.close_thread != nil {
-			if wp.job_iocp != nil do _ = windows.PostQueuedCompletionStatus(wp.job_iocp, 0, _IOCP_KEY_SHUTDOWN, nil)
-			windows.CloseHandle(out_term)
-			windows.CloseHandle(in_term)
-			_ = windows.WaitForSingleObject(wp.close_thread, windows.INFINITE)
+			if closer.job_iocp != nil do _ = windows.PostQueuedCompletionStatus(closer.job_iocp, 0, _IOCP_KEY_SHUTDOWN, nil)
+			_ = windows.WaitForSingleObject(wp.close_thread, 50)
 			windows.CloseHandle(wp.close_thread)
+			_closer_release(closer)
 		} else {
-			windows.CloseHandle(out_term)
-			windows.CloseHandle(in_term)
-			_close_hpc_once(wp)
+			_close_hpc_once(closer)
+			_closer_release(closer)
 		}
 		windows.CloseHandle(rev)
 		windows.CloseHandle(wev)
-		if job_iocp != nil do windows.CloseHandle(job_iocp)
-		if job_watch != nil do windows.CloseHandle(job_watch)
 		windows.CloseHandle(pi.hProcess)
 		windows.CloseHandle(job)
 		free(wp, wp.allocator)
