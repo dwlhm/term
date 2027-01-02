@@ -136,7 +136,7 @@ _bridge_read_full :: proc(s: wait.Stream, dst: []u8, due: i64) -> bool {
 	for off := 0; off < len(dst); {
 		left_ns := due - time.tick_now()._nsec
 		if left_ns <= 0 do return false
-		left_ms := max(i32(1), i32((left_ns + 999_999) / 1_000_000))
+		left_ms := i32(clamp((left_ns + 999_999) / 1_000_000, 1, i64(max(i32))))
 		_, _, st := wait.wait_one(src, {.Readable}, left_ms)
 		if st != .Ready do return false
 		n, eof, wb, err := wait.stream_read(s, dst[off:])

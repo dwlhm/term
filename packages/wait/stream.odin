@@ -62,6 +62,9 @@ stream_write :: proc(s: Stream, data: []u8) -> (n: int, would_block: bool, err: 
 	return _driver.stream_write(s, data)
 }
 
+// stream_write_all writes every byte of data to a blocking stream. On a
+// non-blocking stream that would block (possibly after a partial write), it
+// returns .Busy without reporting the partial count.
 stream_write_all :: proc(s: Stream, data: []u8) -> Error {
 	if !stream_valid(s) do return .Closed
 	if len(data) == 0 do return .None

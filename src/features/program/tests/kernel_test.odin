@@ -110,6 +110,9 @@ end }`, input = "typed")
 	_expect(t, r, 0, "typed\nnil\n")
 	none := rig_run(`return term.define { name = "t", main = function(p) p:print(p:input { timeout = 0.01 }) end }`)
 	_expect(t, none, 0, "nil\n")
+	// Untimed p:input() on an invalid stdin Stream{} must complete with EOF (nil), not hang.
+	eof_none := rig_run(`return term.define { name = "t", main = function(p) p:print(p:input()) end }`)
+	_expect(t, eof_none, 0, "nil\n")
 }
 
 @(test)

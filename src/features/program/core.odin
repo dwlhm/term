@@ -1,7 +1,7 @@
 package feature_program
 
 // The program's one link to the session core, opened by its first session
-// op and driven by the loop (ipc.client_pollfd): .Core ops are requests in
+// op and driven by the loop (ipc.client_wait_source): .Core ops are requests in
 // flight that their answer or FAIL ends; a LEASE_EVENT notice
 // goes to the streams of its session.
 

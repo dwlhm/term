@@ -510,10 +510,21 @@ test_tty_raw_and_size :: proc(t: ^testing.T) {
 	testing.expect_value(t, yp, u16(680))
 
 	saved: pty.Tty_Saved
-	testing.expect(t, pty.tty_raw_enter(tty_both, &saved), "tty_raw_enter")
-	testing.expect(t, saved.active, "saved active")
-	pty.tty_raw_exit(tty_both, &saved)
-	testing.expect(t, !saved.active, "saved inactive after exit")
+	orig_tio: posix.termios
+	if testing.expect(t, posix.tcgetattr(slave, &orig_tio) == .OK, "tcgetattr before raw") {
+		testing.expect(t, pty.tty_raw_enter(tty_both, &saved), "tty_raw_enter")
+		testing.expect(t, saved.active, "saved active")
+		raw_tio: posix.termios
+		if testing.expect(t, posix.tcgetattr(slave, &raw_tio) == .OK, "tcgetattr in raw") {
+			testing.expect(t, .ECHO not_in raw_tio.c_lflag && .ICANON not_in raw_tio.c_lflag, "raw clears ECHO and ICANON")
+		}
+		pty.tty_raw_exit(tty_both, &saved)
+		testing.expect(t, !saved.active, "saved inactive after exit")
+		restored_tio: posix.termios
+		if testing.expect(t, posix.tcgetattr(slave, &restored_tio) == .OK, "tcgetattr after exit") {
+			testing.expect_value(t, restored_tio.c_lflag, orig_tio.c_lflag)
+		}
+	}
 
 	// Asymmetric: pipe as input + slave pty as output -> size works, raw_enter fails.
 	pipe_fds: [2]posix.FD

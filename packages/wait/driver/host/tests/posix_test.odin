@@ -717,8 +717,30 @@ test_host_stream_pipe_dup_nonblocking_and_wait_one :: proc(t: ^testing.T) {
 	testing.expect(t, wait.stream_valid(wait.std_stream(.Out)), "std_stream(.Out)")
 	testing.expect(t, wait.stream_valid(wait.std_stream(.Err)), "std_stream(.Err)")
 
-	// last_os_error_text returns non-empty error string after a failing syscall.
-	_ = posix.close(posix.FD(-1))
+	// last_os_error_text returns "" when errno == .NONE, and non-empty after a failing syscall.
+	posix.errno(.NONE)
 	ebuf: [64]u8
+	testing.expect_value(t, wait.last_os_error_text(ebuf[:]), "")
+	_ = posix.close(posix.FD(-1))
 	testing.expect(t, len(wait.last_os_error_text(ebuf[:])) > 0, "last_os_error_text non-empty")
+
+	// wait_one normalizes timeout_ms < -1 to infinite wait (no EINVAL on Darwin/BSD)
+	// and reports Hangup when write end closes.
+	testing.expect_value(t, wait.stream_write_all(ws, transmute([]u8)string("z")), wait.Error.None)
+	r_neg, re_neg, st_neg := wait.wait_one(wait.stream_wait_source(dup_r), {.Readable}, -2)
+	testing.expect(t, st_neg == .Ready && .Readable in r_neg && re_neg == .None, "wait_one timeout_ms < -1 succeeds")
+	n, eof, wb, err = wait.stream_read(dup_r, buf[:])
+	testing.expect(t, n == 1 && !eof && !wb && err == .None, "read z")
+
+	// Closing write end -> wait_one reports Hangup and stream_read reports EOF.
+	r2, w2, ok2 := _pipe(t)
+	if ok2 {
+		defer posix.close(r2)
+		posix.close(w2)
+		r2s := wait_posix.fd_stream(r2, owned = false)
+		_, re_hup, st_hup := wait.wait_one(wait.stream_wait_source(r2s), {.Readable}, 100)
+		testing.expect(t, st_hup == .Ready && re_hup == .Hangup, "closed peer reports Hangup")
+		rn2, reof2, _, rerr2 := wait.stream_read(r2s, buf[:])
+		testing.expect(t, rn2 == 0 && reof2 && rerr2 == .None, "closed peer reads EOF")
+	}
 }

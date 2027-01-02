@@ -152,6 +152,10 @@ _wait :: proc(pg: ^Program, set: ^wait.Poll_Set) -> (ev: Events) {
 			core_f.watch = 0
 		}
 
+		if _has_input(pg) && !wait.stream_valid(pg.opts.stdin) {
+			ops_read_input(pg)
+			if len(pg.done) > 0 do break
+		}
 		want_input := _has_input(pg) && wait.stream_valid(pg.opts.stdin)
 		if want_input {
 			if in_f.watch == 0 {
@@ -176,6 +180,10 @@ _wait :: proc(pg: ^Program, set: ^wait.Poll_Set) -> (ev: Events) {
 			return
 		}
 		core_pump(pg) // also its keepalive, when due
+		if !pg.core_open && core_f.watch != 0 {
+			wait.unwatch(set, core_f.watch)
+			core_f.watch = 0
+		}
 		if in_f.ready do ops_read_input(pg)
 		_end_due(pg)
 		if len(pg.ops) == 0 && len(pg.done) == 0 && !ev.signal do break

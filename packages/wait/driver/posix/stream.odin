@@ -34,11 +34,11 @@ wait_one :: proc(src: wait.Source, want: wait.Want, timeout_ms: i32) -> (ready: 
 	if has_due do due_ns = time.tick_now()._nsec + i64(timeout_ms) * 1_000_000
 
 	for {
-		ms := c.int(timeout_ms)
+		ms := c.int(-1) if timeout_ms < 0 else c.int(timeout_ms)
 		if has_due {
 			rem_ns := due_ns - time.tick_now()._nsec
 			if rem_ns <= 0 do return {}, .None, .Timeout
-			ms = c.int((rem_ns + 999_999) / 1_000_000)
+			ms = c.int(min((rem_ns + 999_999) / 1_000_000, i64(max(c.int))))
 		}
 		rc := posix.poll(&pfd, 1, ms)
 		if rc < 0 {
@@ -70,11 +70,8 @@ std_stream :: proc(kind: wait.Std_Stream_Kind) -> wait.Stream {
 stream_dup :: proc(s: wait.Stream) -> (wait.Stream, wait.Error) {
 	fd, ok := stream_fd(s)
 	if !ok do return {}, .Closed
-	dup_fd := posix.dup(fd)
+	dup_fd := posix.FD(posix.fcntl(fd, .DUPFD_CLOEXEC, c.int(0)))
 	if dup_fd < 0 do return {}, .System
-	if fd_flags := posix.fcntl(dup_fd, .GETFD); fd_flags >= 0 {
-		_ = posix.fcntl(dup_fd, .SETFD, fd_flags | c.int(posix.FD_CLOEXEC))
-	}
 	return fd_stream(dup_fd, owned = true), .None
 }
 
@@ -149,7 +146,9 @@ stream_close :: proc(s: ^wait.Stream) {
 
 last_os_error_text :: proc(buf: []u8) -> string {
 	if len(buf) == 0 do return ""
-	msg := string(posix.strerror(posix.errno()))
+	e := posix.errno()
+	if e == .NONE do return ""
+	msg := string(posix.strerror(e))
 	k := copy(buf, msg)
 	return string(buf[:k])
 }

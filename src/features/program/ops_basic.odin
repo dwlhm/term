@@ -100,12 +100,29 @@ ops_read_input :: proc(pg: ^Program) {
 		case n > 0: ops_finish(pg, i, string(buf[:n]))
 		case eof:   ops_finish(pg, i)
 		case err != .None:
-			ebuf: [128]u8
-			ops_fail(pg, i, "failed", strings.concatenate({"input: ", wait.last_os_error_text(ebuf[:])}, context.temp_allocator))
+			ops_fail(pg, i, "failed", strings.concatenate({"input: ", _stream_err_text(err)}, context.temp_allocator))
 		case wb:
 		}
 		return
 	}
+}
+
+@(private = "file")
+_stream_err_text :: proc(err: wait.Error) -> string {
+	switch err {
+	case .Closed:      return "stream closed"
+	case .Unsupported: return "unsupported"
+	case .Busy:        return "would block"
+	case .System:
+		ebuf: [128]u8
+		if msg := wait.last_os_error_text(ebuf[:]); len(msg) > 0 {
+			return strings.clone(msg, context.temp_allocator)
+		}
+		return "io error"
+	case .None, .Bad_Opts:
+		return "io error"
+	}
+	return "io error"
 }
 
 @(private = "file")
@@ -117,10 +134,7 @@ _write_line :: proc(s: wait.Stream, text: string) -> string {
 // write_all writes every byte (a closed pipe is an error, not a signal).
 write_all :: proc(s: wait.Stream, b: []u8) -> string {
 	if err := wait.stream_write_all(s, b); err != .None {
-		ebuf: [128]u8
-		msg := wait.last_os_error_text(ebuf[:])
-		if len(msg) == 0 do msg = "stream closed"
-		return strings.concatenate({"write: ", msg}, context.temp_allocator)
+		return strings.concatenate({"write: ", _stream_err_text(err)}, context.temp_allocator)
 	}
 	return ""
 }

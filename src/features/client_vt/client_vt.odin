@@ -29,7 +29,6 @@ Client :: struct {
 	in_w:               wait.Watch,
 	bridge_out_w:       wait.Watch,
 	bridge_in_w:        wait.Watch,
-	link_ready:         bool,
 	in_ready:           bool,
 	bridge_out_ready:   bool,
 	bridge_in_ready:    bool,
@@ -113,7 +112,6 @@ end_text :: proc(end: End) -> string {
 @(private = "file")
 _on_link_ready :: proc(user: rawptr, ev: wait.Event, _: wait.Ended_Reason) {
 	cl := (^Client)(user)
-	cl.link_ready = true
 	if ev == .Ended do cl.link_w = 0
 }
 
@@ -188,7 +186,7 @@ _step :: proc(cl: ^Client) {
 		round_due = min(round_due, cl.esc_deadline_ns)
 	}
 
-	cl.link_ready, cl.in_ready, cl.bridge_out_ready, cl.bridge_in_ready = false, false, false, false
+	cl.in_ready, cl.bridge_out_ready, cl.bridge_in_ready = false, false, false
 	wait.wait(&cl.set, round_due)
 
 	if cl.osc.esc_pending && time.tick_now()._nsec >= cl.esc_deadline_ns {
