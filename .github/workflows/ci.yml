@@ -403,16 +403,16 @@ jobs:
           Add-Content -Path $env:GITHUB_PATH -Value $odinDir
           & "$odinDir\odin.exe" version
 
-      - name: Check and test wait & pty contracts (fake)
+      - name: Check and test wait & pty contracts
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          foreach ($pkg in @("packages/wait", "packages/wait/driver/fake", "packages/pty", "packages/pty/driver/fake")) {
+          foreach ($pkg in @("packages/wait", "packages/wait/driver/fake", "packages/wait/driver/windows", "packages/wait/driver/host", "packages/pty", "packages/pty/driver/fake")) {
             Write-Host "==> odin check $pkg"
             odin check $pkg -strict-style -no-entry-point
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          foreach ($suite in @("packages/wait/tests", "packages/pty/tests")) {
+          foreach ($suite in @("packages/wait/tests", "packages/wait/driver/host/tests", "packages/pty/tests")) {
             Write-Host "==> odin test $suite"
             odin test $suite -strict-style -define:ODIN_TEST_THREADS=1
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
