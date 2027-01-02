@@ -6,6 +6,7 @@ package wait_host_tests
 import "core:fmt"
 import "core:mem"
 import "core:sync"
+import windows "core:sys/windows"
 import "core:testing"
 import "core:thread"
 import "core:time"
@@ -264,4 +265,114 @@ test_windows_pipe_unwatch_preserves_bytes_and_close_while_pending :: proc(t: ^te
 	free(c)
 	wait_win.pipe_close(d)
 	free(d)
+}
+
+@(test)
+test_windows_stream_pipe_dup_wait_one_and_error_text :: proc(t: ^testing.T) {
+	testing.set_fail_timeout(t, 15 * time.Second)
+
+	// Synchronous Win32 anonymous pipe wrapped as wait.Stream.
+	r_h, w_h: windows.HANDLE
+	if !testing.expect(t, bool(windows.CreatePipe(&r_h, &w_h, nil, 0)), "CreatePipe") do return
+	rs := wait_win.handle_stream(r_h, owned = true)
+	ws := wait_win.handle_stream(w_h, owned = true)
+	defer {
+		wait.stream_close(&rs)
+		wait.stream_close(&ws)
+	}
+
+	testing.expect(t, wait.stream_valid(rs) && wait.stream_valid(ws), "streams valid")
+	testing.expect(t, !wait.stream_is_tty(rs), "pipe is not tty")
+	testing.expect(t, wait.stream_is_tty_or_pipe(rs), "pipe is tty_or_pipe")
+	testing.expect_value(t, wait.stream_set_nonblocking(rs, true), wait.Error.Unsupported)
+
+	// Dup shares pipe independently and closes cleanly.
+	dup_w, dup_err := wait.stream_dup(ws)
+	if !testing.expect_value(t, dup_err, wait.Error.None) do return
+	testing.expect_value(t, wait.stream_write_all(dup_w, transmute([]u8)string("abc")), wait.Error.None)
+	wait.stream_close(&dup_w)
+	testing.expect(t, !wait.stream_valid(dup_w), "closed dup stream zeroed")
+
+	// wait_one sees Readable on sync pipe and times out when empty.
+	ready, reason, st := wait.wait_one(wait.stream_wait_source(rs), {.Readable}, 500)
+	testing.expect(t, st == .Ready && .Readable in ready && reason == .None, "wait_one readable on pipe")
+	buf: [32]u8
+	n, eof, wb, rerr := wait.stream_read(rs, buf[:])
+	testing.expect(t, n == 3 && !eof && !wb && rerr == .None && string(buf[:n]) == "abc", "stream_read")
+
+	_, _, st_to := wait.wait_one(wait.stream_wait_source(rs), {.Readable}, 20)
+	testing.expect_value(t, st_to, wait.Wait_One_Status.Timeout)
+
+	// Poll_Set watches sync pipe stream_wait_source for Readable and Hangup.
+	set: wait.Poll_Set
+	if !testing.expect_value(t, wait.init(&set, 4), wait.Error.None) do return
+	defer wait.destroy(&set)
+	Flag :: struct {
+		readable: bool,
+		ended:    bool,
+		reason:   wait.Ended_Reason,
+	}
+	f: Flag
+	_, werr := wait.watch(&set, wait.stream_wait_source(rs), proc(u: rawptr, ev: wait.Event, r: wait.Ended_Reason) {
+		fl := (^Flag)(u)
+		if ev == .Readable do fl.readable = true
+		if ev == .Ended {
+			fl.ended = true
+			fl.reason = r
+		}
+	}, &f, {.Readable})
+	if !testing.expect_value(t, werr, wait.Error.None) do return
+
+	testing.expect_value(t, wait.stream_write_all(ws, transmute([]u8)string("xyz")), wait.Error.None)
+	wait.wait(&set, _now_ns() + 500_000_000)
+	testing.expect(t, f.readable, "Poll_Set saw sync pipe readable")
+	n2, _, _, _ := wait.stream_read(rs, buf[:])
+	testing.expect_value(t, string(buf[:n2]), "xyz")
+
+	wait.stream_close(&ws)
+	for _ in 0 ..< 10 {
+		if f.ended do break
+		wait.wait(&set, _now_ns() + 200_000_000)
+	}
+	testing.expect(t, f.ended && f.reason == .Hangup, "Poll_Set saw sync pipe Hangup")
+
+	// wait_one on armed overlapped Pipe (timeout, readable, hangup).
+	pa, pb, perr := wait_win.pipe_pair()
+	if !testing.expect_value(t, perr, wait.Error.None) do return
+	defer {
+		wait_win.pipe_close(pa)
+		free(pa)
+		wait_win.pipe_close(pb)
+		free(pb)
+	}
+	_, _, pto := wait.wait_one(wait_win.pipe_source(pa), {.Readable}, 20)
+	testing.expect_value(t, pto, wait.Wait_One_Status.Timeout)
+	_, _, _ = wait_win.pipe_write(pb, transmute([]u8)string("ok"))
+	pr, preason, pst := wait.wait_one(wait_win.pipe_source(pa), {.Readable}, 1000)
+	testing.expect(t, pst == .Ready && .Readable in pr && preason == .None, "wait_one armed pipe readable")
+	_, _, _, _ = wait_win.pipe_read(pa, buf[:])
+	wait_win.pipe_close(pb)
+	_, hreason, hst := wait.wait_one(wait_win.pipe_source(pa), {.Readable}, 1000)
+	testing.expect(t, hst == .Ready && hreason == .Hangup, "wait_one armed pipe hangup")
+
+	// Invalid source wait_one -> .Error/.Invalid.
+	_, inv_r, inv_s := wait.wait_one({}, {.Readable}, 0)
+	testing.expect(t, inv_s == .Error && inv_r == .Invalid, "wait_one invalid source")
+
+	// Borrowed std_stream close does not close OS handle.
+	out_s := wait.std_stream(.Out)
+	wait.stream_close(&out_s)
+	testing.expect(t, !wait.stream_valid(out_s), "borrowed std_stream cleared")
+
+	// last_os_error_text: 0 -> "", ERROR_INVALID_HANDLE -> non-empty trimmed text.
+	ebuf: [256]u8
+	windows.SetLastError(0)
+	testing.expect_value(t, wait.last_os_error_text(ebuf[:]), "")
+	windows.SetLastError(windows.ERROR_INVALID_HANDLE)
+	msg := wait.last_os_error_text(ebuf[:])
+	testing.expect(t, len(msg) > 0, "FormatMessageW produces text for ERROR_INVALID_HANDLE")
+	if len(msg) > 0 {
+		last := msg[len(msg) - 1]
+		testing.expect(t, last != '\r' && last != '\n', "error text trimmed")
+	}
 }

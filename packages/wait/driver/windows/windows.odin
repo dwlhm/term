@@ -31,17 +31,28 @@ _wake_pool: [_WAKE_POOL_MAX]_Wake_Slot
 
 @(private = "package")
 _DRIVER := wait.Driver{
-	open  = _open,
-	close = _close,
-	sleep = _sleep,
-	wake  = _wake,
+	open                   = _open,
+	close                  = _close,
+	sleep                  = _sleep,
+	wake                   = _wake,
+	wait_one               = _wait_one,
+	std_stream             = _std_stream,
+	stream_dup             = _stream_dup,
+	stream_set_nonblocking = _stream_set_nonblocking,
+	stream_is_tty          = _stream_is_tty,
+	stream_is_tty_or_pipe  = _stream_is_tty_or_pipe,
+	stream_wait_source     = _stream_wait_source,
+	stream_read            = _stream_read,
+	stream_write           = _stream_write,
+	stream_close           = _stream_close,
+	last_os_error_text     = _last_os_error_text,
 }
 
 register :: proc "contextless" () {
 	wait.register(&_DRIVER)
 }
 
-@(private = "file")
+@(private = "package")
 _open :: proc(capacity: int, allocator: runtime.Allocator) -> (rawptr, wait.Wake_Token, wait.Error) {
 	_ = capacity
 	_ = allocator
@@ -79,7 +90,7 @@ _open :: proc(capacity: int, allocator: runtime.Allocator) -> (rawptr, wait.Wake
 
 // _close invalidates the token generation and waits for every in-flight
 // _wake() call to leave before closing the Event handle.
-@(private = "file")
+@(private = "package")
 _close :: proc(state: rawptr) {
 	idx := int(uintptr(state)) - 1
 	if idx < 0 || idx >= _WAKE_POOL_MAX do return
@@ -98,15 +109,69 @@ _close :: proc(state: rawptr) {
 	sync.mutex_unlock(&_pool_mu)
 }
 
-@(private = "file")
+@(private = "package")
 _sleep :: proc(state: rawptr, items: []wait.Item, timeout_ms: i32) -> (woken: bool) {
-	_ = items // Windows sources arm themselves via Source_Ops.arm before sleep.
 	idx := int(uintptr(state)) - 1
 	if idx < 0 || idx >= _WAKE_POOL_MAX do return false
 	slot := &_wake_pool[idx]
 
-	dw_ms := windows.INFINITE if timeout_ms < 0 else windows.DWORD(timeout_ms)
-	res := windows.WaitForSingleObject(slot.event, dw_ms)
+	handles: [_MAX_WAIT_OBJECTS]windows.HANDLE
+	item_idx: [_MAX_WAIT_OBJECTS]int
+	handles[0] = slot.event
+	hcount := 1
+
+	immediate := false
+	has_sync_pipe := false
+	for &it, i in items {
+		raw := wait.source_os_handle(it.src)
+		if raw == 0 do continue // Armed sources wake slot.event via wake_signal.
+		r, ended, waitable, sync_pipe := _probe_handle(windows.HANDLE(raw), it.want)
+		it.ready |= r
+		if ended != .None do it.ended = ended
+		if (r & it.want) != {} || ended != .None do immediate = true
+		if sync_pipe do has_sync_pipe = true
+		if waitable && hcount < _MAX_WAIT_OBJECTS {
+			handles[hcount] = windows.HANDLE(raw)
+			item_idx[hcount] = i
+			hcount += 1
+		}
+	}
+
+	dw_ms := windows.DWORD(0) if immediate else (windows.INFINITE if timeout_ms < 0 else windows.DWORD(timeout_ms))
+	if !immediate && has_sync_pipe {
+		dw_ms = windows.DWORD(5) if dw_ms == windows.INFINITE else min(dw_ms, windows.DWORD(5))
+	}
+
+	res: windows.DWORD
+	if hcount == 1 {
+		res = windows.WaitForSingleObject(slot.event, dw_ms)
+	} else {
+		res = windows.WaitForMultipleObjects(windows.DWORD(hcount), &handles[0], false, dw_ms)
+		if res == windows.WAIT_FAILED {
+			for k in 1 ..< hcount {
+				if windows.WaitForSingleObject(handles[k], 0) == windows.WAIT_FAILED {
+					items[item_idx[k]].ended = .Invalid
+				}
+			}
+		} else if res >= windows.WAIT_OBJECT_0 && res < windows.WAIT_OBJECT_0 + windows.DWORD(hcount) {
+			for k in 1 ..< hcount {
+				if windows.DWORD(k) == res - windows.WAIT_OBJECT_0 || windows.WaitForSingleObject(handles[k], 0) == windows.WAIT_OBJECT_0 {
+					items[item_idx[k]].ready += {.Readable}
+				}
+			}
+		}
+	}
+
+	if has_sync_pipe {
+		for &it in items {
+			raw := wait.source_os_handle(it.src)
+			if raw == 0 || it.ended != .None do continue
+			r, ended, _, _ := _probe_handle(windows.HANDLE(raw), it.want)
+			it.ready |= r
+			if ended != .None do it.ended = ended
+		}
+	}
+
 	w := sync.atomic_exchange(&slot.woken, false)
 	return bool(w) || res == windows.WAIT_OBJECT_0
 }

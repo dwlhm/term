@@ -184,7 +184,7 @@ _on_write_done :: proc "system" (ctx: windows.PVOID, _: windows.BOOLEAN) {
 	wait.wake_signal(tok)
 }
 
-@(private = "file")
+@(private = "package")
 _is_pipe_eof_error :: proc "contextless" (e: windows.DWORD) -> bool {
 	return e == windows.ERROR_BROKEN_PIPE || e == windows.ERROR_HANDLE_EOF || e == windows.ERROR_NO_DATA
 }
