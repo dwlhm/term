@@ -5,6 +5,7 @@ package feature_holder
 
 import "core:time"
 import ipc "../../../packages/ipc"
+import wait "../../../packages/wait"
 
 NO_DEADLINE :: max(i64)
 
@@ -46,7 +47,7 @@ _holder_tick :: proc(h: ^Holder, now: i64) {
 	_supervise(h, now)
 }
 
-// _holder_due: the nearest deadline for poll_set_wait (-1 = none).
+// _holder_due: the nearest deadline for wait.wait (-1 = none).
 _holder_due :: proc(h: ^Holder, now: i64) -> i64 {
 	next := _supervise_deadline(h, now)
 	if h.core_state == .Closing do next = min(next, h.core_deadline)
@@ -65,15 +66,15 @@ _holder_wants :: proc(h: ^Holder) {
 	for slot in h.live[:h.count] {
 		s := &h.sessions[slot]
 		if s.watch == 0 do continue
-		want: ipc.Fd_Want
+		want: wait.Want
 		if !h.paused do want += {.Readable}
 		if s.input.len > 0 do want += {.Writable}
-		ipc.poll_set_want(&h.set, s.watch, want)
+		wait.set_want(&h.set, s.watch, want)
 	}
 }
 
 // _session_ready: a master's readiness from the Poll_Set.
-_session_ready :: proc(data: rawptr, ev: ipc.Fd_Event, _: ipc.Ended_Reason) {
+_session_ready :: proc(data: rawptr, ev: wait.Event, _: wait.Ended_Reason) {
 	s := (^Session)(data)
 	if !s.used || s.eof do return
 	switch ev {

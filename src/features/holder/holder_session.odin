@@ -11,6 +11,12 @@ import rt "../session_runtime"
 import ipc "../../../packages/ipc"
 import pty "../../../packages/pty"
 import codec "../../../packages/ipc/codec"
+import wait "../../../packages/wait"
+
+@(private = "file")
+_MASTER_OPS := wait.Source_Ops{
+	os_handle = proc "contextless" (raw: uintptr) -> uintptr { return raw },
+}
 
 _session_find :: proc(h: ^Holder, id: u32) -> ^Session {
 	for slot in h.live[:h.count] do if h.sessions[slot].id == id do return &h.sessions[slot]
@@ -70,9 +76,11 @@ _session_spawn :: proc(h: ^Holder, id: u32, m: ^proto.Spawn_Msg) -> (s: ^Session
 // _session_watch puts the master in the Poll_Set (what it waits for is set
 // each round by _holder_wants).
 _session_watch :: proc(h: ^Holder, s: ^Session) {
-	id, err := ipc.poll_set_watch(&h.set, posix.FD(s.master), _session_ready, s, {})
-	if err.kind != .None {
-		fmt.eprintfln("holder: session %d cannot be watched: %s", s.id, ipc.error_message(err))
+	if s.master < 0 do return
+	src := wait.source_make(&_MASTER_OPS, uintptr(s.master) + 1)
+	id, err := wait.watch(&h.set, src, _session_ready, s, {})
+	if err != .None {
+		fmt.eprintfln("holder: session %d cannot be watched: %v", s.id, err)
 		return
 	}
 	s.watch = id
@@ -81,7 +89,7 @@ _session_watch :: proc(h: ^Holder, s: ^Session) {
 // _session_forget releases a session. Output not at EOF (someone still holds
 // the tty) or a live child → pty_hangup; an unreaped child becomes an orphan.
 _session_forget :: proc(h: ^Holder, s: ^Session) {
-	ipc.poll_set_unwatch(&h.set, s.watch)
+	wait.unwatch(&h.set, s.watch)
 	if !s.eof || !s.reaped {
 		pty.pty_hangup(s.master, s.pid)
 		if !s.reaped do _orphan_add(h, s.pid)
@@ -148,7 +156,7 @@ _session_drain :: proc(h: ^Holder, s: ^Session, now: i64) {
 	}
 	if !ended do return
 	s.eof = true // EOF / EIO: the reader is done
-	ipc.poll_set_unwatch(&h.set, s.watch)
+	wait.unwatch(&h.set, s.watch)
 	s.watch = 0
 	byte_ring.ring_clear(&s.input)
 	_session_check_exit(h, s, now)
