@@ -5,6 +5,7 @@ import "core:os"
 import "core:strings"
 import "core:testing"
 import program ".."
+import wait "../../../../packages/wait"
 
 VALID_X25519_KEY :: "x25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 
@@ -217,6 +218,8 @@ test_p_contract_allows_own_union_list :: proc(t: ^testing.T) {
 	err_path := rig_write(dir, "stderr", "")
 	opts.stdout = _open_out(out_path)
 	opts.stderr = _open_out(err_path)
+	defer wait.stream_close(&opts.stdout)
+	defer wait.stream_close(&opts.stderr)
 	code := program.program_run(path, nil, opts)
 	out, _ := os.read_entire_file(out_path, context.temp_allocator)
 	err, _ := os.read_entire_file(err_path, context.temp_allocator)

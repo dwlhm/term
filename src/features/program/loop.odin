@@ -13,13 +13,14 @@ import "core:sys/posix"
 import "core:time"
 import ipc "../../../packages/ipc"
 import pty "../../../packages/pty"
+import wait "../../../packages/wait"
 import lua "../../platform/lua"
 
 PROGRAM_GRACE :: 5 * time.Second
 EXIT_STOPPED :: 5 // cancelled (the exit code a cancelled program ends with too)
 
 @(private = "file")
-_sig_pipe: [2]posix.FD
+_sig_wake: uintptr // atomic wait.Wake_Token._raw
 @(private = "file")
 _sig_count: i32 // ^C and SIGTERM so far (the handler adds; atomic)
 @(private = "file")
@@ -30,48 +31,58 @@ _cancelled: bool // the kernel was told (it cancels the program)
 @(private = "file")
 Signals :: struct {
 	int_old, term_old, pipe_old: posix.sigaction_t,
+	installed:                   bool,
 }
 
 @(private = "file")
 _on_signal :: proc "c" (sig: posix.Signal) {
+	saved := posix.errno()
 	intrinsics.atomic_add(&_sig_count, 1)
-	b := u8(1)
-	_ = posix.write(_sig_pipe[1], &b, 1)
+	wait.wake_signal({_raw = intrinsics.atomic_load(&_sig_wake)})
+	posix.errno(saved)
 }
 
 @(private = "file")
-_signals_install :: proc(s: ^Signals) -> bool {
-	if posix.pipe(&_sig_pipe) != .OK do return false
+_signals_install :: proc(s: ^Signals, set: ^wait.Poll_Set) -> bool {
 	_sig_count, _grace, _cancelled = 0, {}, false
-	for fd in _sig_pipe {
-		_ = posix.fcntl(fd, .SETFL, posix.fcntl(fd, .GETFL) | posix.O_NONBLOCK)
-		_ = posix.fcntl(fd, .SETFD, posix.FD_CLOEXEC)
-	}
+	intrinsics.atomic_store(&_sig_wake, wait.wake_token(set)._raw)
 	act := posix.sigaction_t{sa_handler = _on_signal}
 	posix.sigemptyset(&act.sa_mask)
 	ign := posix.sigaction_t{sa_handler = auto_cast posix.SIG_IGN}
+	posix.sigemptyset(&ign.sa_mask)
 	posix.sigaction(.SIGINT, &act, &s.int_old)
 	posix.sigaction(.SIGTERM, &act, &s.term_old)
 	posix.sigaction(.SIGPIPE, &ign, &s.pipe_old) // a closed output is a write error, not death
+	s.installed = true
 	return true
 }
 
 @(private = "file")
 _signals_restore :: proc(s: ^Signals) {
+	if !s.installed do return
+	mask, old_mask: posix.sigset_t
+	posix.sigemptyset(&mask)
+	posix.sigaddset(&mask, .SIGINT)
+	posix.sigaddset(&mask, .SIGTERM)
+	posix.pthread_sigmask(.BLOCK, &mask, &old_mask)
+	intrinsics.atomic_store(&_sig_wake, 0)
 	posix.sigaction(.SIGINT, &s.int_old, nil)
 	posix.sigaction(.SIGTERM, &s.term_old, nil)
 	posix.sigaction(.SIGPIPE, &s.pipe_old, nil)
-	posix.close(_sig_pipe[0])
-	posix.close(_sig_pipe[1])
+	s.installed = false
+	posix.pthread_sigmask(.SETMASK, &old_mask, nil)
 	_sig_count, _grace = 0, {} // a later program starts afresh
 }
 
 // program_loop resumes T (the kernel's root: M.run and its 3 arguments)
 // until it returns (exit code, stdout text, stderr text).
 program_loop :: proc(pg: ^Program, T: ^lua.State) -> int {
+	set: wait.Poll_Set
+	if wait.init(&set, 4) != .None do return _fail(pg, "cannot create poll set")
+	defer wait.destroy(&set)
 	sig: Signals
-	if !_signals_install(&sig) do return _fail(pg, "cannot install signal handlers")
-	defer _signals_restore(&sig)
+	if !_signals_install(&sig, &set) do return _fail(pg, "cannot install signal handlers")
+	defer _signals_restore(&sig) // LIFO: restores signals before wait.destroy(&set)
 	nargs := c.int(3)
 	for {
 		nres: c.int
@@ -81,7 +92,7 @@ program_loop :: proc(pg: ^Program, T: ^lua.State) -> int {
 		if status == lua.OK do return _finish(pg, T, nres)
 		if status != lua.YIELD do return _fail(pg, lua.tostring(T, -1))
 		lua.pop(T, nres)
-		events := _wait(pg)
+		events := _wait(pg, &set)
 		if events.stop do return _fail(pg, STOPPED, EXIT_STOPPED)
 		ops_push_done(pg, T)
 		n := lua.Integer(lua.rawlen(T, -1))
@@ -96,34 +107,68 @@ Events :: struct {
 	signal, deadlock, stop: bool,
 }
 
+@(private = "file")
+_Wait_Flag :: struct {
+	watch: wait.Watch,
+	ready: bool,
+}
+
+@(private = "file")
+_on_watch_ready :: proc(user: rawptr, ev: wait.Event, _: wait.Ended_Reason) {
+	f := (^_Wait_Flag)(user)
+	f.ready = true
+	if ev == .Ended do f.watch = 0
+}
+
 // _wait blocks until an op ends, a signal comes, or nothing can wake Lua.
 @(private = "file")
-_wait :: proc(pg: ^Program) -> (ev: Events) {
+_wait :: proc(pg: ^Program, set: ^wait.Poll_Set) -> (ev: Events) {
 	if len(pg.done) > 0 do return
-	if len(pg.ops) == 0 && _sig_count == 0 {
+	if len(pg.ops) == 0 && intrinsics.atomic_load(&_sig_count) == 0 {
 		ev.deadlock = true
 		return
 	}
+	core_f, in_f: _Wait_Flag
+	defer {
+		wait.unwatch(set, core_f.watch)
+		wait.unwatch(set, in_f.watch)
+	}
 	for len(pg.done) == 0 && !ev.signal {
-		fds: [3]posix.pollfd
-		fds[0] = {fd = _sig_pipe[0], events = {.IN}}
-		core_due: time.Tick
-		nfds := 1
+		core_due: i64
 		if pg.core_open {
-			fds[nfds], core_due, _ = ipc.client_pollfd(&pg.core)
-			nfds += 1
+			if src, want, due_ns, ok := ipc.client_wait_source(&pg.core); ok {
+				core_due = due_ns
+				if core_f.watch == 0 {
+					if w, err := wait.watch(set, src, _on_watch_ready, &core_f, want); err == .None do core_f.watch = w
+				} else {
+					wait.set_want(set, core_f.watch, want)
+				}
+			} else if core_f.watch != 0 {
+				wait.unwatch(set, core_f.watch)
+				core_f.watch = 0
+			}
+		} else if core_f.watch != 0 {
+			wait.unwatch(set, core_f.watch)
+			core_f.watch = 0
 		}
-		input_at := -1
-		if _has_input(pg) {
-			fds[nfds], input_at = {fd = pg.opts.stdin, events = {.IN}}, nfds
-			nfds += 1
+
+		want_input := _has_input(pg) && wait.stream_valid(pg.opts.stdin)
+		if want_input {
+			if in_f.watch == 0 {
+				if w, err := wait.watch(set, wait.stream_wait_source(pg.opts.stdin), _on_watch_ready, &in_f, {.Readable}); err == .None {
+					in_f.watch = w
+				}
+			}
+		} else if in_f.watch != 0 {
+			wait.unwatch(set, in_f.watch)
+			in_f.watch = 0
 		}
-		_ = posix.poll(raw_data(fds[:]), posix.nfds_t(nfds), _timeout_ms(pg, _grace, core_due))
-		if .IN in fds[0].revents {
-			buf: [16]u8
-			_ = posix.read(_sig_pipe[0], raw_data(buf[:]), len(buf))
-		}
-		if _sig_count > 0 && !_cancelled {
+
+		core_f.ready, in_f.ready = false, false
+		wait.wait(set, _due_ns(pg, _grace, core_due))
+		_ = wait.woken(set)
+
+		if intrinsics.atomic_load(&_sig_count) > 0 && !_cancelled {
 			_cancelled, ev.signal = true, true
 		}
 		if _stop_due() {
@@ -131,7 +176,7 @@ _wait :: proc(pg: ^Program) -> (ev: Events) {
 			return
 		}
 		core_pump(pg) // also its keepalive, when due
-		if input_at > 0 && fds[input_at].revents & {.IN, .HUP, .ERR} != {} do ops_read_input(pg)
+		if in_f.ready do ops_read_input(pg)
 		_end_due(pg)
 		if len(pg.ops) == 0 && len(pg.done) == 0 && !ev.signal do break
 	}
@@ -169,19 +214,19 @@ _has_input :: proc(pg: ^Program) -> bool {
 	return false
 }
 
-// _timeout_ms: until the nearest deadline (an op's, the grace or the core
-// link's keepalive), -1: none.
+// _due_ns: the nearest deadline (an op's, the grace or the core link's
+// keepalive), -1: none.
 @(private = "file")
-_timeout_ms :: proc(pg: ^Program, grace, core_due: time.Tick) -> c.int {
-	next := grace
-	if core_due != {} && (next == {} || time.tick_diff(core_due, next) > 0) do next = core_due
-	for op in pg.ops {
-		if op.deadline == {} do continue
-		if next == {} || time.tick_diff(op.deadline, next) > 0 do next = op.deadline
+_due_ns :: proc(pg: ^Program, grace: time.Tick, core_due: i64) -> i64 {
+	next: i64 = -1
+	_min_due :: proc(cur: ^i64, cand: i64) {
+		if cand <= 0 do return
+		if cur^ < 0 || cand < cur^ do cur^ = cand
 	}
-	if next == {} do return -1
-	left := time.tick_diff(time.tick_now(), next)
-	return c.int(max(0, (left + time.Millisecond - 1) / time.Millisecond))
+	_min_due(&next, grace._nsec)
+	_min_due(&next, core_due)
+	for op in pg.ops do _min_due(&next, op.deadline._nsec)
+	return next
 }
 
 // _end_due ends the ops whose deadline has passed (an input: nil, timed out).

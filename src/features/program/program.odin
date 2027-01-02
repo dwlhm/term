@@ -9,7 +9,6 @@ package feature_program
 import "core:c"
 import "core:path/filepath"
 import "core:strings"
-import "core:sys/posix"
 import "core:time"
 import ipc "../../../packages/ipc"
 import pty "../../../packages/pty"
@@ -21,7 +20,7 @@ PROGRAM_KEY :: "term.program.native"
 MODULE_KEY :: "term.program.module" // program.lua's table (run, help, describe, is_define, has_main)
 
 Run_Opts :: struct {
-	stdin, stdout, stderr: posix.FD,
+	stdin, stdout, stderr: wait.Stream,
 	cwd, home:             string,
 	shell:                 string, // what session_open runs without argv
 	session:               u32,    // the term session it runs in (0 = none): p.session_id, what its requests come from
@@ -74,9 +73,7 @@ program_open :: proc(path: string, opts: Run_Opts) -> (pg: ^Program, err: string
 	state = .Failed
 	pg = new(Program)
 	pg.opts = opts
-	in_s := wait.Stream{_raw = uintptr(opts.stdin) + 1} if opts.stdin >= 0 else {}
-	out_s := wait.Stream{_raw = uintptr(opts.stdout) + 1} if opts.stdout >= 0 else {}
-	pg.tty_dev, _ = pty.tty_from_stream(in_s, out_s)
+	pg.tty_dev, _ = pty.tty_from_stream(opts.stdin, opts.stdout)
 	vm, vok := vm_open()
 	if !vok {
 		free(pg)
