@@ -201,6 +201,7 @@ test_existing_session_dir_succeeds_under_readonly_parent :: proc(t: ^testing.T) 
 	testing.expect_value(t, got, dir)
 
 	// Missing dir inside a non-writable parent reports Permission_Denied (not Unsafe_Path).
+	if posix.geteuid() == 0 do return // root writes there anyway
 	os.set_env(proto.SESSION_DIR_ENV, fmt.tprintf("%s/missing", base))
 	_, merr := proto.session_dir(buf[:])
 	testing.expect_value(t, merr.kind, ipc.Error_Kind.Permission_Denied)
