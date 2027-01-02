@@ -73,7 +73,6 @@ OS_ALLOWLIST := [?]OS_Allow_Entry{
 	{"packages/vt_media/posix.odin", {.Core_Sys}},
 	{"src/app/cli/cli_agent_ctl.odin", {.Core_Sys}},
 	{"src/app/cli/cli_attach_test.odin", {.Core_Sys}},
-	{"src/app/cli/cli_bridge_stream.odin", {.Core_Sys}},
 	{"src/app/cli/cli_check_test.odin", {.Core_Sys}},
 	{"src/app/cli/cli_docs.odin", {.Core_Sys}},
 	{"src/app/cli/cli_grant_allow.odin", {.Core_Sys}},
