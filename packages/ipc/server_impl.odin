@@ -12,6 +12,7 @@ import "core:c"
 import "core:sys/posix"
 import "core:time"
 import codec "codec"
+import wait "../wait"
 
 @(private)
 _Peer_State :: enum u8 {
@@ -31,7 +32,7 @@ _Open_Req :: struct {
 _Peer_Slot :: struct {
 	srv:          ^_Server,
 	conn:         Stream_Conn,
-	watch:        Fd_Watch, // 0 once closing
+	watch:        wait.Watch, // 0 once closing
 	gen:          u16,
 	state:        _Peer_State,
 	role:         u8, // from its HELLO
@@ -43,7 +44,7 @@ _Peer_Slot :: struct {
 
 @(private)
 _Server :: struct {
-	set:       Poll_Set,
+	set:       wait.Poll_Set,
 	proto:     codec.Protocol,
 	opts:      Server_Opts,
 	listener:  _Listener,
@@ -76,7 +77,7 @@ _server_accept :: proc(data: rawptr, fd: posix.FD) {
 		_socket_buffers(fd)
 		if !stream_conn_attach(&slot.conn, fd) do return
 		due := time.tick_now()._nsec + i64(k.opts.hello_ms) * 1_000_000
-		watch, err := poll_set_watch(&k.set, fd, _peer_ready, &slot, due_ns = due, on_due = _peer_late)
+		watch, err := _poll_watch_fd(&k.set, fd, _peer_ready, &slot, due_ns = due, on_due = _peer_late)
 		if err.kind != .None {
 			stream_conn_detach(&slot.conn)
 			return
@@ -120,7 +121,7 @@ _fail_body :: proc(buf: []u8, req: u32, code: u8, reason: string) -> []u8 {
 }
 
 @(private = "file")
-_peer_ready :: proc(data: rawptr, ev: Fd_Event, reason: Ended_Reason) {
+_peer_ready :: proc(data: rawptr, ev: wait.Event, reason: wait.Ended_Reason) {
 	slot := (^_Peer_Slot)(data)
 	switch ev {
 	case .Readable:
@@ -146,7 +147,7 @@ _peer_ready :: proc(data: rawptr, ev: Fd_Event, reason: Ended_Reason) {
 // the bodies of requests the owner still holds.
 @(private = "file")
 _peer_watch_again :: proc(slot: ^_Peer_Slot) -> bool {
-	watch, err := poll_set_watch(&slot.srv.set, slot.conn.fd, _peer_ready, slot, on_due = _peer_late)
+	watch, err := _poll_watch_fd(&slot.srv.set, slot.conn.fd, _peer_ready, slot, on_due = _peer_late)
 	slot.watch = watch
 	return err.kind == .None
 }
@@ -160,7 +161,7 @@ _peer_gone :: proc(slot: ^_Peer_Slot) {
 		return
 	}
 	slot.closing = true
-	poll_set_unwatch(&slot.srv.set, slot.watch)
+	wait.unwatch(&slot.srv.set, slot.watch)
 	slot.watch = 0
 }
 
@@ -176,7 +177,7 @@ _peer_late :: proc(data: rawptr) {
 _peer_idle_from_now :: proc(slot: ^_Peer_Slot) {
 	k := slot.srv
 	if k.opts.idle_ms <= 0 || int(slot.role) in k.opts.no_idle_roles do return
-	poll_set_due(&k.set, slot.watch, time.tick_now()._nsec + i64(k.opts.idle_ms) * 1_000_000)
+	wait.set_due(&k.set, slot.watch, time.tick_now()._nsec + i64(k.opts.idle_ms) * 1_000_000)
 }
 
 // _peer_hello admits a peer whose first frame is a matching HELLO.
@@ -204,7 +205,7 @@ _peer_hello :: proc(slot: ^_Peer_Slot) {
 		hb: [HELLO_MAX]u8
 		stream_send(&slot.conn, k.proto.hello_kind, 0, hello_encode(hb[:], k.proto.version, 0))
 		slot.state, slot.role = .Joined, h.role
-		poll_set_due(&k.set, slot.watch, 0)
+		wait.set_due(&k.set, slot.watch, 0)
 		_peer_idle_from_now(slot)
 		_server_push(k, Peer_Joined{_peer_handle(slot), h.role, slot.pid})
 	}
@@ -245,7 +246,7 @@ _peer_flush :: proc(slot: ^_Peer_Slot) {
 // closing peer: it has no watch).
 @(private)
 _peer_arm :: proc(slot: ^_Peer_Slot) {
-	poll_set_want(&slot.srv.set, slot.watch, {.Readable, .Writable} if stream_wants_write(&slot.conn) else {.Readable})
+	wait.set_want(&slot.srv.set, slot.watch, {.Readable, .Writable} if stream_wants_write(&slot.conn) else {.Readable})
 }
 
 // _peer_drop frees the slot; a joined peer is reported as Peer_Left and its
@@ -255,7 +256,7 @@ _peer_drop :: proc(slot: ^_Peer_Slot) {
 	if slot.state == .Free do return
 	k := slot.srv
 	if slot.state == .Joined do _server_push(k, Peer_Left{_peer_handle(slot)})
-	poll_set_unwatch(&k.set, slot.watch)
+	wait.unwatch(&k.set, slot.watch)
 	stream_conn_detach(&slot.conn)
 	for &o in slot.open do o = {}
 	slot.watch, slot.state, slot.closing, slot.next_channel, slot.pid = 0, .Free, false, 0, 0

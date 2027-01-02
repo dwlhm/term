@@ -6,6 +6,7 @@ package ipc
 
 import "core:fmt"
 import codec "codec"
+import wait "../wait"
 
 @(private = "file")
 _BUSY_DEFAULT :: "all connections are in use"
@@ -29,7 +30,7 @@ _server_new :: proc(s: ^Server, at: Endpoint, proto: codec.Protocol, opts: Serve
 
 // _server_slots allocates the .Frames peer slots and listens on set.
 @(private)
-_server_slots :: proc(k: ^_Server, path: string, set: Poll_Set) -> Error {
+_server_slots :: proc(k: ^_Server, path: string, set: wait.Poll_Set) -> Error {
 	k.set = set
 	k.peers = make([]_Peer_Slot, k.opts.max_peers + _HELLO_SPARE)
 	k.events = make([]Server_Event, 2 * len(k.peers) + 2)
@@ -66,7 +67,7 @@ _server_free :: proc(k: ^_Server) {
 	if k.line != nil do _line_free(k.line)
 	_listener_close(&k.listener)
 	for &slot in k.peers {
-		poll_set_unwatch(&k.set, slot.watch)
+		wait.unwatch(&k.set, slot.watch)
 		stream_conn_destroy(&slot.conn)
 		delete(slot.open)
 	}

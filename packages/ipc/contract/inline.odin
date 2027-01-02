@@ -8,16 +8,17 @@ import "core:reflect"
 import "core:sys/posix"
 import "core:testing"
 import ipc "../"
+import wait "../../wait"
 
 Inline :: struct {
-	set: ipc.Poll_Set,
+	set: wait.Poll_Set,
 	srv: ipc.Server,
 }
 
 inline_open :: proc(t: ^testing.T, in_: ^Inline, at: ipc.Endpoint, opts := ipc.Server_Opts{}, loc := #caller_location) -> bool {
-	if !expect_ok(t, ipc.poll_set_init(&in_.set, 64), "poll_set_init", loc) do return false
+	if !testing.expect_value(t, wait.init(&in_.set, 64), wait.Error.None, loc = loc) do return false
 	if !expect_ok(t, ipc.server_open(&in_.srv, at, test_protocol(), &in_.set, opts), "server_open", loc) {
-		ipc.poll_set_destroy(&in_.set)
+		wait.destroy(&in_.set)
 		return false
 	}
 	return true
@@ -25,7 +26,7 @@ inline_open :: proc(t: ^testing.T, in_: ^Inline, at: ipc.Endpoint, opts := ipc.S
 
 inline_close :: proc(in_: ^Inline) {
 	ipc.server_close(&in_.srv)
-	ipc.poll_set_destroy(&in_.set)
+	wait.destroy(&in_.set)
 }
 
 // inline_dial connects a raw peer and queues its HELLO; the server's HELLO
@@ -50,7 +51,7 @@ inline_next :: proc(in_: ^Inline, ms: int, want: typeid) -> (ev: ipc.Server_Even
 		for e in ipc.server_next(&in_.srv) {
 			if reflect.union_variant_typeid(e) == want do return e, true
 		}
-		ipc.poll_set_wait(&in_.set, due)
+		wait.wait(&in_.set, due)
 	}
 	return nil, false
 }
@@ -65,7 +66,7 @@ inline_request :: proc(in_: ^Inline, ms := 2000) -> (ipc.Request, bool) {
 inline_pump :: proc(in_: ^Inline, ms: int) -> (requests: int) {
 	due := now_ns() + i64(ms) * 1_000_000
 	for now_ns() < due {
-		ipc.poll_set_wait(&in_.set, due)
+		wait.wait(&in_.set, due)
 		for e in ipc.server_next(&in_.srv) do if _, is_req := e.(ipc.Request); is_req do requests += 1
 	}
 	return

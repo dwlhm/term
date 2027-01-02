@@ -11,6 +11,7 @@ import "core:sync"
 import "core:thread"
 import ipc "../"
 import codec "../codec"
+import wait "../../wait"
 import wait_host "../../wait/driver/host"
 
 ROLE_CLIENT :: u8(1)
@@ -24,7 +25,7 @@ protocol :: proc() -> codec.Protocol {
 }
 
 Echo_Server :: struct {
-	set:      ipc.Poll_Set,
+	set:      wait.Poll_Set,
 	srv:      ipc.Server,
 	stopping: bool, // atomic
 }
@@ -33,7 +34,7 @@ decode_text :: proc(r: ^codec.Wire_Reader) -> string { return codec.wr_str(r) }
 
 serve :: proc(s: ^Echo_Server) {
 	for !sync.atomic_load(&s.stopping) {
-		ipc.poll_set_wait(&s.set, -1)
+		wait.wait(&s.set, -1)
 		for ev in ipc.server_next(&s.srv) {
 			req, ok := ev.(ipc.Request)
 			if !ok do continue
@@ -73,14 +74,14 @@ run :: proc() -> (err: ipc.Error) {
 	if dir, err = ipc.private_dir(dir_buf[:], "ipc-echo"); err.kind != .None do return
 	at := ipc.Endpoint{dir, fmt.tprintf("echo-%d.sock", os.get_pid())}
 	s: Echo_Server
-	if err = ipc.poll_set_init(&s.set, 16); err.kind != .None do return
-	defer ipc.poll_set_destroy(&s.set)
+	if wait.init(&s.set, 16) != .None do return {kind = .Start_Failed, reason = "cannot init poll set"}
+	defer wait.destroy(&s.set)
 	if err = ipc.server_open(&s.srv, at, protocol(), &s.set); err.kind != .None do return
 	defer ipc.server_close(&s.srv)
 	th := thread.create_and_start_with_poly_data(&s, serve)
 	defer {
 		sync.atomic_store(&s.stopping, true)
-		ipc.poll_set_poke(&s.set)
+		wait.poke(&s.set)
 		thread.join(th)
 		thread.destroy(th)
 	}

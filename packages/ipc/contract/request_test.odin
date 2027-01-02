@@ -8,6 +8,7 @@ import "core:testing"
 import "core:time"
 import ipc "../"
 import codec "../codec"
+import wait "../../wait"
 
 // _one_request: an inline server with one raw peer that sent PING(req).
 @(private = "file")
@@ -143,7 +144,7 @@ test_P16_requests_of_a_peer_that_left_all_arrive :: proc(t: ^testing.T) {
 			if !testing.expect_value(t, codec.wr_u32(&r), u32(got + i + 1)) do return
 		}
 		got += n
-		if !left do ipc.poll_set_wait(&in_.set, due)
+		if !left do wait.wait(&in_.set, due)
 	}
 	testing.expect_value(t, got, REQUESTS)
 	testing.expect(t, left, "no Peer_Left for the peer that closed")

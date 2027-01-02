@@ -26,11 +26,12 @@ import tabs_feat "../../features/tabs"
 import mux_feat "../../features/multiplexer"
 import codec "../../../packages/ipc/codec"
 import hl "../../../packages/headless"
+import wait "../../../packages/wait"
 
 @(private = "file")
 Core_Mock :: struct {
 	srv:        plat_ipc.Server,
-	set:        plat_ipc.Poll_Set,
+	set:        wait.Poll_Set,
 	th:         ^thread.Thread,
 	done:       bool,
 	created_id: u32,
@@ -59,7 +60,7 @@ _core_mock_handle_request :: proc(cm: ^Core_Mock, req: plat_ipc.Request) {
 _core_mock_worker :: proc(data: rawptr) {
 	cm := (^Core_Mock)(data)
 	for !cm.done {
-		plat_ipc.poll_set_wait(&cm.set, time.tick_now()._nsec + 10_000_000)
+		wait.wait(&cm.set, time.tick_now()._nsec + 10_000_000)
 		for ev in plat_ipc.server_next(&cm.srv) {
 			#partial switch e in ev {
 			case plat_ipc.Request:
@@ -84,8 +85,8 @@ test_A_I1_gui_checked_before_spawn_on_unreachable_app :: proc(t: ^testing.T) {
 	os.set_env("TERM_SESSION_DIR", dir)
 
 	cm: Core_Mock
-	testing.expect_value(t, plat_ipc.poll_set_init(&cm.set, 8).kind, plat_ipc.Error_Kind.None)
-	defer plat_ipc.poll_set_destroy(&cm.set)
+	testing.expect_value(t, wait.init(&cm.set, 8), wait.Error.None)
+	defer wait.destroy(&cm.set)
 
 	at: plat_ipc.Endpoint = {dir, rt.CORE_SOCKET}
 	testing.expect_value(t, plat_ipc.server_open(&cm.srv, at, proto.session(), &cm.set).kind, plat_ipc.Error_Kind.None)

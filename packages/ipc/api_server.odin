@@ -1,6 +1,7 @@
 package ipc
 
 import codec "codec"
+import wait "../wait"
 
 // Server: accepts peers that pass HELLO for its Protocol, hands requests to
 // the owner as Request values and takes exactly one final answer per request.
@@ -97,7 +98,7 @@ Notify_To :: union {
 	Notify_All,
 }
 
-server_open :: proc(s: ^Server, at: Endpoint, proto: codec.Protocol, set: ^Poll_Set, opts := Server_Opts{}) -> Error {
+server_open :: proc(s: ^Server, at: Endpoint, proto: codec.Protocol, set: ^wait.Poll_Set, opts := Server_Opts{}) -> Error {
 	path_buf: [_SUN_PATH]u8
 	k, path, err := _server_new(s, at, proto, opts, path_buf[:])
 	if err.kind != .None do return err

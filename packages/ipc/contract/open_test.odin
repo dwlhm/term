@@ -7,6 +7,7 @@ import "core:fmt"
 import "core:testing"
 import ipc "../"
 import codec "../codec"
+import wait "../../wait"
 
 @(private = "file")
 _bad_catalogs := [?][]codec.Msg_Spec{
@@ -22,9 +23,9 @@ _bad_catalogs := [?][]codec.Msg_Spec{
 test_P6_bad_catalog_is_refused :: proc(t: ^testing.T) {
 	dir := test_dir()
 	defer test_dir_remove(dir)
-	set: ipc.Poll_Set
-	if !expect_ok(t, ipc.poll_set_init(&set, 8), "poll_set_init") do return
-	defer ipc.poll_set_destroy(&set)
+	set: wait.Poll_Set
+	if !testing.expect_value(t, wait.init(&set, 8), wait.Error.None) do return
+	defer wait.destroy(&set)
 	at := ipc.Endpoint{dir, "s"}
 	for cat, i in _bad_catalogs {
 		proto := test_protocol()
@@ -59,9 +60,9 @@ _bad_link_opts := [?]ipc.Link_Opts{{hello_ms = -1}, {pending = -1}, {pending = 1
 test_P6_limits_out_of_range_are_refused :: proc(t: ^testing.T) {
 	dir := test_dir()
 	defer test_dir_remove(dir)
-	set: ipc.Poll_Set
-	if !expect_ok(t, ipc.poll_set_init(&set, 8), "poll_set_init") do return
-	defer ipc.poll_set_destroy(&set)
+	set: wait.Poll_Set
+	if !testing.expect_value(t, wait.init(&set, 8), wait.Error.None) do return
+	defer wait.destroy(&set)
 	at := ipc.Endpoint{dir, "s"}
 	for opts in _bad_server_opts {
 		s: ipc.Server

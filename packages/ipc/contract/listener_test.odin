@@ -9,6 +9,7 @@ import "core:sys/posix"
 import "core:testing"
 import "core:time"
 import ipc "../"
+import wait "../../wait"
 
 // listener_fd finds the listening socket bound at path among our fds: bound
 // there and with no peer (macOS has no SO_ACCEPTCONN for unix sockets).
@@ -49,9 +50,9 @@ test_P29_link_listener_closed_from_outside :: proc(t: ^testing.T) {
 	testing.set_fail_timeout(t, 10 * time.Second)
 	dir := test_dir()
 	defer test_dir_remove(dir)
-	set: ipc.Poll_Set
-	if !expect_ok(t, ipc.poll_set_init(&set, 8), "poll_set_init") do return
-	defer ipc.poll_set_destroy(&set)
+	set: wait.Poll_Set
+	if !testing.expect_value(t, wait.init(&set, 8), wait.Error.None) do return
+	defer wait.destroy(&set)
 	l: ipc.Link
 	if !expect_ok(t, ipc.link_listen(&l, {dir, "l"}, link_protocol(), &set), "link_listen") do return
 	defer ipc.link_close(&l)
@@ -68,20 +69,20 @@ test_P29_link_listener_closed_from_outside :: proc(t: ^testing.T) {
 }
 
 @(private = "file")
-_next_link_down :: proc(l: ^ipc.Link, set: ^ipc.Poll_Set, ms: int) -> ipc.Error {
+_next_link_down :: proc(l: ^ipc.Link, set: ^wait.Poll_Set, ms: int) -> ipc.Error {
 	due := now_ns() + i64(ms) * 1_000_000
 	for now_ns() < due {
 		for ev in ipc.link_next(l) do if down, ok := ev.(ipc.Link_Down); ok do return down.err
-		ipc.poll_set_wait(set, due)
+		wait.wait(set, due)
 	}
 	return {}
 }
 
 // _expect_idle: with nothing left to watch, a wait sleeps and burns no CPU.
 @(private = "file")
-_expect_idle :: proc(t: ^testing.T, set: ^ipc.Poll_Set, loc := #caller_location) {
+_expect_idle :: proc(t: ^testing.T, set: ^wait.Poll_Set, loc := #caller_location) {
 	start, cpu := time.tick_now(), cpu_ms()
-	ipc.poll_set_wait(set, now_ns() + 300_000_000)
+	wait.wait(set, now_ns() + 300_000_000)
 	testing.expectf(t, ms_since(start) >= 280 && cpu_ms() - cpu < 30, "idle wait: %.0f ms, %.0f ms CPU", ms_since(start), cpu_ms() - cpu, loc = loc)
 }
 
@@ -126,9 +127,9 @@ test_P30_emfile_backs_off_then_accepts :: proc(t: ^testing.T) {
 test_P31_replaced_socket_path_is_not_unlinked :: proc(t: ^testing.T) {
 	dir := test_dir()
 	defer test_dir_remove(dir)
-	set: ipc.Poll_Set
-	if !expect_ok(t, ipc.poll_set_init(&set, 8), "poll_set_init") do return
-	defer ipc.poll_set_destroy(&set)
+	set: wait.Poll_Set
+	if !testing.expect_value(t, wait.init(&set, 8), wait.Error.None) do return
+	defer wait.destroy(&set)
 	s: ipc.Server
 	l: ipc.Link
 	defer ipc.server_close(&s)

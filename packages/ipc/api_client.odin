@@ -9,6 +9,7 @@ import "core:sync"
 import "core:sys/posix"
 import "core:time"
 import codec "codec"
+import wait "../wait"
 
 Client :: struct {
 	_impl: rawptr,
@@ -177,6 +178,19 @@ client_poll :: proc(c: ^Client, timeout: time.Duration, watch: posix.FD = 0, on_
 	k := _client(c)
 	if k == nil do return nil, {kind = .Closed, reason = "the client is not open"}
 	return _client_next_event(k, timeout, watch, on_watch, data)
+}
+
+// client_wait_source tells a caller's wait.Poll_Set how to drive the client:
+// watch src with want (Readable, plus Writable while bytes wait to go) until
+// ready or due_ns passes (the next keepalive; 0 = none), then call
+// client_poll(c, NO_WAIT) until it reports .Timeout.
+client_wait_source :: proc(c: ^Client) -> (src: wait.Source, want: wait.Want, due_ns: i64, ok: bool) {
+	k := _client(c)
+	if k == nil || k.conn.fd < 0 do return
+	want = {.Readable}
+	if stream_wants_write(&k.conn) do want += {.Writable}
+	if k.keepalive_ns > 0 do due_ns = k.keepalive_due
+	return _fd_source(k.conn.fd), want, due_ns, true
 }
 
 // client_pollfd tells a loop of the caller's own how to drive the client:

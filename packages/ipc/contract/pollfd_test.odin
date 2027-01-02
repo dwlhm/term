@@ -8,6 +8,7 @@ import "core:sys/posix"
 import "core:testing"
 import "core:time"
 import ipc "../"
+import wait "../../wait"
 
 @(test)
 test_P49_a_client_driven_from_an_outside_poll :: proc(t: ^testing.T) {
@@ -53,4 +54,54 @@ _outside_wait :: proc(c: ^ipc.Client, ms: int) {
 	wait := ms
 	if due != {} do wait = max(0, min(ms, int(time.tick_diff(time.tick_now(), due) / time.Millisecond)))
 	_ = posix.poll(&pfd, 1, i32(wait))
+}
+
+@(test)
+test_P49_a_client_driven_from_wait_poll_set :: proc(t: ^testing.T) {
+	testing.set_fail_timeout(t, 20 * time.Second)
+	dir := test_dir()
+	defer test_dir_remove(dir)
+	o: Owner
+	if !owner_open(t, &o, {dir, "s"}, nil, {idle_ms = 300}) do return
+	defer owner_close(&o)
+	c: ipc.Client
+	if !expect_ok(t, ipc.client_open(&c, {dir, "s"}, test_protocol(), {role = TEST_ROLE_CLIENT, keepalive_ms = 100}), "client_open") do return
+	defer ipc.client_close(&c)
+
+	set: wait.Poll_Set
+	if !testing.expect_value(t, wait.init(&set, 4), wait.Error.None) do return
+	defer wait.destroy(&set)
+	src, want, _, ok := ipc.client_wait_source(&c)
+	if !testing.expect(t, ok && wait.source_valid(src), "client_wait_source on open client") do return
+	watch, werr := wait.watch(&set, src, proc(_: rawptr, _: wait.Event, _: wait.Ended_Reason) {}, nil, want)
+	if !testing.expect_value(t, werr, wait.Error.None) do return
+	defer wait.unwatch(&set, watch)
+
+	start := time.tick_now()
+	for time.tick_since(start) < time.Second {
+		_, w, due, wok := ipc.client_wait_source(&c)
+		if !testing.expect(t, wok, "client_wait_source alive") do return
+		wait.set_want(&set, watch, w)
+		cap_due := now_ns() + 50_000_000
+		wait.wait(&set, min(cap_due, due) if due > 0 else cap_due)
+		for {
+			if _, perr := ipc.client_poll(&c, ipc.NO_WAIT); perr.kind != .None do break
+		}
+	}
+	tk, serr := ipc.client_start(&c, TEST_PING, []u8{9, 0, 0, 0})
+	if !expect_ok(t, serr, "client_start after wait.Poll_Set keepalives") do return
+	got := false
+	for i := 0; i < 100 && !got; i += 1 {
+		_, w, due, wok := ipc.client_wait_source(&c)
+		if !wok do break
+		wait.set_want(&set, watch, w)
+		cap_due := now_ns() + 50_000_000
+		wait.wait(&set, min(cap_due, due) if due > 0 else cap_due)
+		for {
+			ev, perr := ipc.client_poll(&c, ipc.NO_WAIT)
+			if perr.kind != .None do break
+			if a, is := ev.(ipc.Late_Answer); is && a.ticket == tk && a.err.kind == .None do got = true
+		}
+	}
+	testing.expect(t, got, "the answer came through wait.Poll_Set + client_wait_source")
 }

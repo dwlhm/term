@@ -10,10 +10,11 @@ import "core:sys/posix"
 import "core:testing"
 import "core:time"
 import ipc "../"
+import wait "../../wait"
 
 @(private = "file")
 _Listen :: struct {
-	set:    ipc.Poll_Set,
+	set:    wait.Poll_Set,
 	l:      ipc.Link,
 	track:  mem.Tracking_Allocator,
 	base:   i64,     // listen side bytes right after link_listen
@@ -25,7 +26,7 @@ _Listen :: struct {
 _listen_open :: proc(t: ^testing.T, ls: ^_Listen, at: ipc.Endpoint, opts: ipc.Link_Opts) -> bool {
 	mem.tracking_allocator_init(&ls.track, context.allocator)
 	context.allocator = mem.tracking_allocator(&ls.track)
-	if !expect_ok(t, ipc.poll_set_init(&ls.set, 16), "poll_set_init") do return false
+	if !testing.expect_value(t, wait.init(&ls.set, 16), wait.Error.None) do return false
 	if !expect_ok(t, ipc.link_listen(&ls.l, at, link_protocol(), &ls.set, opts), "link_listen") do return false
 	ls.base = ls.track.current_memory_allocated
 	return true
@@ -36,14 +37,14 @@ _listen_close :: proc(t: ^testing.T, ls: ^_Listen) {
 	context.allocator = mem.tracking_allocator(&ls.track)
 	testing.expectf(t, ls.track.current_memory_allocated == ls.base, "the listening Link grew from %d to %d bytes", ls.base, ls.track.current_memory_allocated)
 	ipc.link_close(&ls.l)
-	ipc.poll_set_destroy(&ls.set)
+	wait.destroy(&ls.set)
 	mem.tracking_allocator_destroy(&ls.track)
 }
 
 // _Dial: the dialling side of P32, on a Poll_Set of its own.
 @(private = "file")
 _Dial :: struct {
-	set:    ipc.Poll_Set,
+	set:    wait.Poll_Set,
 	a, b:   ipc.Link,
 	a_down: bool,
 }
@@ -56,11 +57,11 @@ _pump :: proc(ls: ^_Listen, ms: int, dial: ^_Dial = nil) {
 	for now_ns() < due {
 		{
 			context.allocator = mem.tracking_allocator(&ls.track)
-			ipc.poll_set_wait(&ls.set, due if dial == nil else min(due, now_ns() + 5_000_000))
+			wait.wait(&ls.set, due if dial == nil else min(due, now_ns() + 5_000_000))
 			for ev in ipc.link_next(&ls.l) do _mark(ls, ev)
 		}
 		if dial == nil do continue
-		ipc.poll_set_wait(&dial.set, now_ns())
+		wait.wait(&dial.set, now_ns())
 		for ev in ipc.link_next(&dial.a) do if _, down := ev.(ipc.Link_Down); down do dial.a_down = true
 		for _ in ipc.link_next(&dial.b) {}
 	}
@@ -149,8 +150,8 @@ test_P32_newest_peer_replaces_the_old :: proc(t: ^testing.T) {
 	if !_listen_open(t, &ls, {dir, "l"}, {}) do return
 	defer _listen_close(t, &ls)
 	d: _Dial
-	if !expect_ok(t, ipc.poll_set_init(&d.set, 8), "poll_set_init") do return
-	defer ipc.poll_set_destroy(&d.set)
+	if !testing.expect_value(t, wait.init(&d.set, 8), wait.Error.None) do return
+	defer wait.destroy(&d.set)
 	defer ipc.link_close(&d.a)
 	defer ipc.link_close(&d.b)
 	if !expect_ok(t, ipc.link_dial(&d.a, {dir, "l"}, link_protocol(), TEST_ROLE_CLIENT, &d.set), "dial a") do return
@@ -170,8 +171,8 @@ test_P32_lost_peer_is_not_replaced :: proc(t: ^testing.T) {
 	if !_listen_open(t, &ls, {dir, "l"}, {}) do return
 	defer _listen_close(t, &ls)
 	d: _Dial
-	if !expect_ok(t, ipc.poll_set_init(&d.set, 8), "poll_set_init") do return
-	defer ipc.poll_set_destroy(&d.set)
+	if !testing.expect_value(t, wait.init(&d.set, 8), wait.Error.None) do return
+	defer wait.destroy(&d.set)
 	if !expect_ok(t, ipc.link_dial(&d.a, {dir, "l"}, link_protocol(), TEST_ROLE_CLIENT, &d.set), "dial a") do return
 	_pump(&ls, 100, &d)
 	ipc.link_close(&d.a)
@@ -203,13 +204,13 @@ test_P32_frames_of_a_peer_that_left_all_arrive :: proc(t: ^testing.T) {
 		index := u32le_bytes(u32(i))
 		copy(body[:], index[:])
 		if !testing.expect(t, raw_send(fd, 42, 7, body[:]), "the peer could not send") do return
-		ipc.poll_set_wait(&ls.set, now_ns())
+		wait.wait(&ls.set, now_ns())
 	}
 	posix.close(fd)
 	got, down := 0, false
 	due := now_ns() + 2_000_000_000
 	for !down && now_ns() < due {
-		ipc.poll_set_wait(&ls.set, due)
+		wait.wait(&ls.set, due)
 		held: [FRAMES][]u8
 		n := 0
 		for ev in ipc.link_next(&ls.l) {
@@ -239,8 +240,8 @@ test_P32_drop_keeps_listening :: proc(t: ^testing.T) {
 	if !_listen_open(t, &ls, {dir, "l"}, {}) do return
 	defer _listen_close(t, &ls)
 	d: _Dial
-	if !expect_ok(t, ipc.poll_set_init(&d.set, 8), "poll_set_init") do return
-	defer ipc.poll_set_destroy(&d.set)
+	if !testing.expect_value(t, wait.init(&d.set, 8), wait.Error.None) do return
+	defer wait.destroy(&d.set)
 	defer ipc.link_close(&d.a)
 	defer ipc.link_close(&d.b)
 	if !expect_ok(t, ipc.link_dial(&d.a, {dir, "l"}, link_protocol(), TEST_ROLE_CLIENT, &d.set), "dial a") do return
@@ -262,8 +263,8 @@ test_P32_link_send_immediately_after_dial :: proc(t: ^testing.T) {
 	if !_listen_open(t, &ls, {dir, "l"}, {}) do return
 	defer _listen_close(t, &ls)
 	d: _Dial
-	if !expect_ok(t, ipc.poll_set_init(&d.set, 8), "poll_set_init") do return
-	defer ipc.poll_set_destroy(&d.set)
+	if !testing.expect_value(t, wait.init(&d.set, 8), wait.Error.None) do return
+	defer wait.destroy(&d.set)
 	defer ipc.link_close(&d.a)
 	if !expect_ok(t, ipc.link_dial(&d.a, {dir, "l"}, link_protocol(), TEST_ROLE_CLIENT, &d.set), "dial a") do return
 	payload := transmute([]u8)string("hello early")
@@ -272,8 +273,8 @@ test_P32_link_send_immediately_after_dial :: proc(t: ^testing.T) {
 	got_frame := false
 	due := now_ns() + 1_000_000_000
 	for now_ns() < due && !got_frame {
-		ipc.poll_set_wait(&ls.set, min(due, now_ns() + 5_000_000))
-		ipc.poll_set_wait(&d.set, min(due, now_ns() + 5_000_000))
+		wait.wait(&ls.set, min(due, now_ns() + 5_000_000))
+		wait.wait(&d.set, min(due, now_ns() + 5_000_000))
 		for ev in ipc.link_next(&ls.l) {
 			#partial switch e in ev {
 			case ipc.Link_Up: got_up = true
@@ -298,8 +299,8 @@ test_link_peer_pid_names_the_listening_process :: proc(t: ^testing.T) {
 	if !_listen_open(t, &ls, {dir, "l"}, {}) do return
 	defer _listen_close(t, &ls)
 	d: _Dial
-	if !expect_ok(t, ipc.poll_set_init(&d.set, 8), "poll_set_init") do return
-	defer ipc.poll_set_destroy(&d.set)
+	if !testing.expect_value(t, wait.init(&d.set, 8), wait.Error.None) do return
+	defer wait.destroy(&d.set)
 	defer ipc.link_close(&d.a)
 	testing.expect_value(t, ipc.link_peer_pid(&d.a), i32(0))
 	if !expect_ok(t, ipc.link_dial(&d.a, {dir, "l"}, link_protocol(), TEST_ROLE_CLIENT, &d.set), "dial a") do return

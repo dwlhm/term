@@ -8,12 +8,13 @@ package ipc
 
 import "core:c"
 import "core:sys/posix"
+import wait "../wait"
 
 @(private)
 _Pending :: struct {
 	link:  ^_Link,
 	fd:    posix.FD,
-	watch: Fd_Watch, // 0 = slot free
+	watch: wait.Watch, // 0 = slot free
 	seq:   u64,
 	n:     int,
 	buf:   [STREAM_HEADER + HELLO_MAX]u8,
@@ -36,7 +37,7 @@ _link_accept :: proc(data: rawptr, fd: posix.FD) {
 		posix.close(fd)
 		return
 	}
-	watch, err := poll_set_watch(&k.set, fd, _pending_ready, slot, due_ns = _link_hello_due(k), on_due = _pending_late)
+	watch, err := _poll_watch_fd(&k.set, fd, _pending_ready, slot, due_ns = _link_hello_due(k), on_due = _pending_late)
 	if err.kind != .None {
 		posix.close(fd)
 		return
@@ -56,7 +57,7 @@ _link_broken :: proc(data: rawptr) {
 
 @(private)
 _pending_drop :: proc(pd: ^_Pending) {
-	poll_set_unwatch(&pd.link.set, pd.watch)
+	wait.unwatch(&pd.link.set, pd.watch)
 	if pd.fd >= 0 do posix.close(pd.fd)
 	pd^ = {link = pd.link}
 }
@@ -68,7 +69,7 @@ _pending_late :: proc(data: rawptr) {
 }
 
 @(private = "file")
-_pending_ready :: proc(data: rawptr, ev: Fd_Event, reason: Ended_Reason) {
+_pending_ready :: proc(data: rawptr, ev: wait.Event, reason: wait.Ended_Reason) {
 	pd := (^_Pending)(data)
 	if ev == .Ended { // what it sent was read just before, and was no whole HELLO
 		if reason == .Invalid do pd.fd = -1 // may be someone else's by now
@@ -114,7 +115,7 @@ _pending_check :: proc(pd: ^_Pending) {
 _link_promote :: proc(k: ^_Link, pd: ^_Pending, hello_end: int) {
 	if k.conn.open do _link_lost(k, {kind = .Closed, reason = "a newer peer took the link"}, replaced = true)
 	fd, extra := pd.fd, pd.buf[hello_end:pd.n]
-	poll_set_unwatch(&k.set, pd.watch)
+	wait.unwatch(&k.set, pd.watch)
 	defer pd^ = {link = k}
 	if !_link_attach(k, fd, extra, 0) do return
 	k.up = true
