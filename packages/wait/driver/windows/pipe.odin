@@ -301,10 +301,12 @@ _pipe_arm :: proc(raw: uintptr, waker: wait.Wake_Token, want: wait.Want) -> (rea
 	}
 
 	// Write readiness.
-	if p.write_err {
-		if ended == .None do ended = .Hangup
-	} else if !p.write_pending && .Writable in want {
-		ready += {.Writable}
+	if .Writable in want {
+		if p.write_err {
+			if ended == .None do ended = .Hangup
+		} else if !p.write_pending {
+			ready += {.Writable}
+		}
 	}
 
 	return ready, ended, .None
@@ -362,14 +364,17 @@ pipe_read :: proc(p: ^Pipe, dst: []u8) -> (n: int, eof: bool, would_block: bool,
 	if le == windows.ERROR_IO_PENDING {
 		p.read_pending = true
 		p.read_done = false
-		_ = windows.RegisterWaitForSingleObject(
+		if !windows.RegisterWaitForSingleObject(
 			&p.read_wait,
 			p.read_ev,
 			_on_read_done,
 			p,
 			windows.INFINITE,
 			windows.WT_EXECUTEONLYONCE | windows.WT_EXECUTEINWAITTHREAD,
-		)
+		) {
+			p.read_err = true
+			return 0, false, false, .System
+		}
 		return 0, false, true, .None
 	}
 	if _is_pipe_eof_error(le) {
@@ -408,14 +413,17 @@ pipe_write :: proc(p: ^Pipe, data: []u8) -> (n: int, would_block: bool, err: wai
 	if le == windows.ERROR_IO_PENDING {
 		p.write_pending = true
 		p.write_done = false
-		_ = windows.RegisterWaitForSingleObject(
+		if !windows.RegisterWaitForSingleObject(
 			&p.write_wait,
 			p.write_ev,
 			_on_write_done,
 			p,
 			windows.INFINITE,
 			windows.WT_EXECUTEONLYONCE | windows.WT_EXECUTEINWAITTHREAD,
-		)
+		) {
+			p.write_err = true
+			return 0, false, .System
+		}
 		return k, false, .None
 	}
 	p.write_err = true

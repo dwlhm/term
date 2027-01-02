@@ -43,6 +43,7 @@ _Win_Pty :: struct {
 	job_iocp:      windows.HANDLE, // IOCP associated with Job for pre-26100 helper
 	close_thread:  windows.HANDLE, // pre-26100 ConPTY close helper thread
 	hpc_closed:    b32,            // atomic: ClosePseudoConsole called at most once
+	hpc_refs:      u32,            // atomic: in-flight ResizePseudoConsole calls
 	released:      bool,           // true when ReleasePseudoConsole succeeded (26100+)
 
 	mu:            sync.Mutex,
@@ -162,6 +163,9 @@ _make_conpty_pipe :: proc(inbound: bool) -> (term_h, conpty_h: windows.HANDLE, o
 _close_hpc_once :: proc "contextless" (p: ^_Win_Pty) {
 	if p == nil || p.hpc == nil do return
 	if sync.atomic_exchange(&p.hpc_closed, true) do return
+	for sync.atomic_load(&p.hpc_refs) > 0 {
+		windows.Sleep(0)
+	}
 	ClosePseudoConsole(p.hpc)
 }
 
@@ -326,10 +330,12 @@ _pty_arm :: proc(raw: uintptr, waker: wait.Wake_Token, want: wait.Want) -> (read
 		}
 	}
 
-	if p.write_err {
-		if ended == .None do ended = .Hangup
-	} else if !p.write_pending && .Writable in want {
-		ready += {.Writable}
+	if .Writable in want {
+		if p.write_err {
+			if ended == .None do ended = .Hangup
+		} else if !p.write_pending {
+			ready += {.Writable}
+		}
 	}
 
 	return ready, ended, .None
@@ -393,14 +399,17 @@ _read :: proc(p: pty.Pty, buf: []u8) -> (n: int, eof: bool, would_block: bool) {
 	if le == windows.ERROR_IO_PENDING {
 		wp.read_pending = true
 		wp.read_done = false
-		_ = windows.RegisterWaitForSingleObject(
+		if !windows.RegisterWaitForSingleObject(
 			&wp.read_wait,
 			wp.read_ev,
 			_on_pty_read_done,
 			wp,
 			windows.INFINITE,
 			windows.WT_EXECUTEONLYONCE | windows.WT_EXECUTEINWAITTHREAD,
-		)
+		) {
+			wp.read_err = true
+			return 0, true, false
+		}
 		return 0, false, true
 	}
 	wp.read_eof = true
@@ -435,14 +444,17 @@ _write :: proc(p: pty.Pty, data: []u8) -> (n: int, would_block: bool, broken: bo
 	if le == windows.ERROR_IO_PENDING {
 		wp.write_pending = true
 		wp.write_done = false
-		_ = windows.RegisterWaitForSingleObject(
+		if !windows.RegisterWaitForSingleObject(
 			&wp.write_wait,
 			wp.write_ev,
 			_on_pty_write_done,
 			wp,
 			windows.INFINITE,
 			windows.WT_EXECUTEONLYONCE | windows.WT_EXECUTEINWAITTHREAD,
-		)
+		) {
+			wp.write_err = true
+			return 0, false, true
+		}
 		return k, false, false
 	}
 	wp.write_err = true
@@ -455,6 +467,8 @@ _set_size :: proc(p: pty.Pty, cols, rows, xpixel, ypixel: u16) -> bool {
 	_ = ypixel
 	wp := _pty_lookup(p)
 	if wp == nil || wp.hpc == nil do return false
+	sync.atomic_add(&wp.hpc_refs, 1)
+	defer sync.atomic_sub(&wp.hpc_refs, 1)
 	if sync.atomic_load(&wp.hpc_closed) do return false
 	c := windows.SHORT(clamp(int(cols), 1, int(max(windows.SHORT))))
 	r := windows.SHORT(clamp(int(rows), 1, int(max(windows.SHORT))))

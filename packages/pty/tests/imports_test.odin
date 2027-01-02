@@ -35,6 +35,7 @@ _check_imports_in_file :: proc(packages_root, fullpath: string, allow_wait, allo
 		return
 	}
 	file_dir := filepath.dir(fullpath)
+	norm_root, _ := strings.replace_all(packages_root, "\\", "/", context.temp_allocator)
 	text := string(data)
 	for line in strings.split_lines_iterator(&text) {
 		l := strings.trim_space(line)
@@ -44,9 +45,10 @@ _check_imports_in_file :: proc(packages_root, fullpath: string, allow_wait, allo
 		if strings.has_prefix(path, "base:") || strings.has_prefix(path, "core:") do continue
 		if !strings.contains_rune(path, ':') {
 			resolved, _ := filepath.clean(fmt.tprintf("%s/%s", file_dir, path), context.temp_allocator)
-			rel := resolved
-			prefix := fmt.tprintf("%s/", packages_root)
-			if strings.has_prefix(resolved, prefix) do rel = resolved[len(prefix):]
+			norm_resolved, _ := strings.replace_all(resolved, "\\", "/", context.temp_allocator)
+			rel := norm_resolved
+			prefix := fmt.tprintf("%s/", norm_root)
+			if strings.has_prefix(norm_resolved, prefix) do rel = norm_resolved[len(prefix):]
 			if allow_wait && (rel == "wait" || (allow_wait_sub && strings.has_prefix(rel, "wait/"))) do continue
 			if allow_pty_sub && (rel == "pty" || strings.has_prefix(rel, "pty/")) do continue
 		}
@@ -75,7 +77,8 @@ test_package_imports_only_base_core_and_wait :: proc(t: ^testing.T) {
 		driver_files := make([dynamic]string, context.temp_allocator)
 		_collect_odin_files(driver_dir, &driver_files)
 		for f in driver_files {
-			is_test := strings.has_suffix(f, "_test.odin") || strings.contains(f, "/tests/")
+			norm_f, _ := strings.replace_all(f, "\\", "/", context.temp_allocator)
+			is_test := strings.has_suffix(norm_f, "_test.odin") || strings.contains(norm_f, "/tests/")
 			_check_imports_in_file(packages_root, f, true, is_test, true, &bad)
 		}
 	}

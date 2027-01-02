@@ -24,7 +24,9 @@ _Win_Child :: struct {
 _MAX_LIVE :: 1024
 
 @(private = "file")
-_reg_mu: sync.Mutex
+_wait_drain_mu: sync.Mutex // outer lock: serializes UnregisterWaitEx vs CloseHandle(hProcess)
+@(private = "file")
+_reg_mu: sync.Mutex // inner lock: guards _live_ptys, _live_children, _notify_active
 @(private = "file")
 _live_ptys: [_MAX_LIVE]^_Win_Pty
 @(private = "file")
@@ -39,13 +41,25 @@ _notify_tok: uintptr // atomic Wake_Token._raw
 _notify_active: bool
 
 @(private = "package")
-_pty_register :: proc(wp: ^_Win_Pty) {
+_pty_and_child_register :: proc(wp: ^_Win_Pty, wc: ^_Win_Child) -> bool {
 	sync.mutex_lock(&_reg_mu)
-	if _live_pty_n < _MAX_LIVE {
-		_live_ptys[_live_pty_n] = wp
-		_live_pty_n += 1
+	defer sync.mutex_unlock(&_reg_mu)
+	if _live_pty_n >= _MAX_LIVE || _live_child_n >= _MAX_LIVE do return false
+	_live_ptys[_live_pty_n] = wp
+	_live_pty_n += 1
+	_live_children[_live_child_n] = wc
+	_live_child_n += 1
+	if _notify_active && wc.hProcess != nil && wc.exit_wait == nil {
+		_ = windows.RegisterWaitForSingleObject(
+			&wc.exit_wait,
+			wc.hProcess,
+			_on_child_exit,
+			nil,
+			windows.INFINITE,
+			windows.WT_EXECUTEONLYONCE | windows.WT_EXECUTEINWAITTHREAD,
+		)
 	}
-	sync.mutex_unlock(&_reg_mu)
+	return true
 }
 
 @(private = "package")
@@ -84,26 +98,6 @@ _on_child_exit :: proc "system" (_: windows.PVOID, _: windows.BOOLEAN) {
 	wait.wake_signal(tok)
 }
 
-@(private = "package")
-_child_register :: proc(wc: ^_Win_Child) {
-	sync.mutex_lock(&_reg_mu)
-	defer sync.mutex_unlock(&_reg_mu)
-	if _live_child_n < _MAX_LIVE {
-		_live_children[_live_child_n] = wc
-		_live_child_n += 1
-	}
-	if _notify_active && wc.hProcess != nil && wc.exit_wait == nil {
-		_ = windows.RegisterWaitForSingleObject(
-			&wc.exit_wait,
-			wc.hProcess,
-			_on_child_exit,
-			nil,
-			windows.INFINITE,
-			windows.WT_EXECUTEONLYONCE | windows.WT_EXECUTEINWAITTHREAD,
-		)
-	}
-}
-
 @(private = "file")
 _child_lookup :: proc(c: pty.Child) -> ^_Win_Child {
 	if c._raw == 0 || c.pid == 0 do return nil
@@ -136,8 +130,9 @@ _child_remove :: proc(c: pty.Child) -> ^_Win_Child {
 }
 
 @(private = "file")
-_child_destroy :: proc(wc: ^_Win_Child) {
+_child_destroy :: proc(wc: ^_Win_Child, disarm_kill_on_close := false) {
 	if wc == nil do return
+	sync.mutex_lock(&_wait_drain_mu)
 	if wc.exit_wait != nil {
 		_ = windows.UnregisterWaitEx(wc.exit_wait, windows.INVALID_HANDLE_VALUE)
 		wc.exit_wait = nil
@@ -146,7 +141,15 @@ _child_destroy :: proc(wc: ^_Win_Child) {
 		windows.CloseHandle(wc.hProcess)
 		wc.hProcess = nil
 	}
+	sync.mutex_unlock(&_wait_drain_mu)
 	if wc.hJob != nil {
+		if disarm_kill_on_close {
+			limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+			if QueryInformationJobObject(wc.hJob, JobObjectExtendedLimitInformation, &limits, size_of(limits), nil) {
+				limits.BasicLimitInformation.LimitFlags &= ~JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+				_ = SetInformationJobObject(wc.hJob, JobObjectExtendedLimitInformation, &limits, size_of(limits))
+			}
+		}
 		windows.CloseHandle(wc.hJob)
 		wc.hJob = nil
 	}
@@ -182,6 +185,8 @@ _children_notify_stop :: proc() {
 	sync.atomic_store(&_notify_tok, 0)
 	waits: [_MAX_LIVE]windows.HANDLE
 	wn := 0
+	sync.mutex_lock(&_wait_drain_mu)
+	defer sync.mutex_unlock(&_wait_drain_mu)
 	sync.mutex_lock(&_reg_mu)
 	_notify_active = false
 	for i in 0 ..< _live_child_n {
@@ -280,18 +285,18 @@ _try_reap :: proc(child: ^pty.Child) -> (status: pty.Exit_Status, reaped: bool, 
 		return {}, false, true
 	}
 	if wc.hProcess == nil {
-		_ = _child_remove(child^)
-		_child_destroy(wc)
+		removed := _child_remove(child^)
 		child^ = {}
+		_child_destroy(removed)
 		return {}, false, true
 	}
 
 	res := windows.WaitForSingleObject(wc.hProcess, 0)
 	if res == windows.WAIT_TIMEOUT do return {}, false, false
 	if res != windows.WAIT_OBJECT_0 {
-		_ = _child_remove(child^)
-		_child_destroy(wc)
+		removed := _child_remove(child^)
 		child^ = {}
+		_child_destroy(removed)
 		return {}, false, true
 	}
 
@@ -299,9 +304,9 @@ _try_reap :: proc(child: ^pty.Child) -> (status: pty.Exit_Status, reaped: bool, 
 	if !windows.GetExitCodeProcess(wc.hProcess, &code) {
 		code = 0
 	}
-	_ = _child_remove(child^)
-	_child_destroy(wc)
+	removed := _child_remove(child^)
 	child^ = {}
+	_child_destroy(removed)
 	return {kind = .Exited, code = transmute(i32)code, raw_signal = 0}, true, false
 }
 
@@ -310,5 +315,6 @@ _child_close :: proc(child: ^pty.Child) {
 	if child == nil do return
 	wc := _child_remove(child^)
 	child^ = {}
-	_child_destroy(wc)
+	// Contract: child_close releases OS handles without signalling a live child.
+	_child_destroy(wc, disarm_kill_on_close = true)
 }

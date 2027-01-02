@@ -164,7 +164,7 @@ test_windows_pty_spawn_read_write_resize_and_env_isolation :: proc(t: ^testing.T
 	// Write/read roundtrip + resize + zero-alloc steady state.
 	cfg2 := pty.Pty_Config{
 		shell = "cmd.exe",
-		argv  = {"/c", "set /p line= && call echo GOT:%line%"},
+		argv  = {"/v:on", "/c", "set /p line= && echo GOT:!line!"},
 		cols  = 80,
 		rows  = 24,
 		env   = _base_env(),
@@ -221,16 +221,18 @@ test_windows_pty_exit_code_32bit_and_children_notify :: proc(t: ^testing.T) {
 	defer pty.close(&m)
 
 	reaped := false
+	woken_hit := false
 	status: pty.Exit_Status
 	deadline := _now_ns() + 5_000_000_000
 	for _now_ns() < deadline && !reaped {
-		wait.wait(&set, min(deadline, _now_ns() + 200_000_000))
+		wait.wait(&set, deadline)
+		if wait.woken(&set) do woken_hit = true
 		if st, ok, _ := pty.try_reap(&c); ok {
 			status = st
 			reaped = true
 		}
 	}
-	testing.expect(t, reaped, "children_notify woke Poll_Set for child exit")
+	testing.expect(t, reaped && woken_hit, "children_notify woke Poll_Set for child exit")
 	testing.expect_value(t, status.kind, pty.Exit_Kind.Exited)
 	testing.expect_value(t, status.code, i32(300))
 	testing.expect_value(t, status.raw_signal, i32(0))
@@ -307,16 +309,18 @@ test_windows_pty_close_preserves_child_exit_and_normal_exit_drains_last_output :
 	_ensure_pty()
 	testing.set_fail_timeout(t, 20 * time.Second)
 
-	// Part (a): close master first, then reap child and verify exact exit code.
+	// Part (a): wait until child has exited/emitted marker, close master first,
+	// then reap child and verify exact exit code still readable after master close.
 	cfg_a := pty.Pty_Config{
 		shell = "cmd.exe",
-		argv  = {"/c", "exit /b 42"},
+		argv  = {"/c", "echo ABOUT_TO_EXIT && exit /b 42"},
 		cols  = 80,
 		rows  = 24,
 		env   = _base_env(),
 	}
 	ma, ca, erra := pty.spawn(cfg_a)
 	if !testing.expect_value(t, erra, pty.Pty_Error.None) do return
+	_, _ = _read_until(ma, "", 5000) // drain to EOF so ClosePseudoConsole does not kill cmd.exe mid-startup
 	pty.close(&ma)
 	testing.expect(t, !pty.pty_valid(ma), "master closed")
 	st_a, reaped_a, _ := _reap_within(&ca, 3000)

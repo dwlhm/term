@@ -16,9 +16,6 @@ PROC_THREAD_ATTRIBUTE_LIST :: distinct rawptr
 // winbase.h: ProcThreadAttributeValue(22, FALSE, TRUE, FALSE)
 PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE :: windows.ULONG_PTR(0x0002_0016)
 
-// minwinbase.h: STATUS_PENDING
-STILL_ACTIVE :: windows.DWORD(259)
-
 // winnt.h: Job Object constants and structures.
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE          :: windows.DWORD(0x0000_2000)
 JobObjectBasicAccountingInformation         :: windows.DWORD(1)

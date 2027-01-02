@@ -5,7 +5,7 @@ package pty_windows
 // command-line quoting, UTF-16 sorted environment block, ConPTY + Job Object
 // creation, and CREATE_SUSPENDED assignment.
 
-import "core:mem"
+import "base:runtime"
 import "core:slice"
 import "core:strings"
 import windows "core:sys/windows"
@@ -60,7 +60,7 @@ _has_extension :: proc(s: string) -> bool {
 _try_with_exts :: proc(base: string) -> (string, bool) {
 	if _is_regular_file_win(base) do return base, true
 	if !_has_extension(base) {
-		for ext in ([]string{".exe", ".com", ".cmd", ".bat"}) {
+		for ext in ([]string{".exe", ".com"}) {
 			cand := strings.concatenate({base, ext}, context.temp_allocator)
 			if _is_regular_file_win(cand) do return cand, true
 		}
@@ -152,8 +152,9 @@ _build_env_block :: proc(env: []string, allocator := context.temp_allocator) -> 
 		kb := b[:strings.index_byte(b, '=')]
 		n := min(len(ka), len(kb))
 		for i in 0 ..< n {
-			ca := ka[i] + 32 if (ka[i] >= 'A' && ka[i] <= 'Z') else ka[i]
-			cb := kb[i] + 32 if (kb[i] >= 'A' && kb[i] <= 'Z') else kb[i]
+			// Windows compares env keys case-insensitively by uppercasing (letters < '_' = 95).
+			ca := ka[i] - 32 if (ka[i] >= 'a' && ka[i] <= 'z') else ka[i]
+			cb := kb[i] - 32 if (kb[i] >= 'a' && kb[i] <= 'z') else kb[i]
 			if ca != cb do return ca < cb
 		}
 		return len(ka) < len(kb)
@@ -170,6 +171,7 @@ _build_env_block :: proc(env: []string, allocator := context.temp_allocator) -> 
 
 @(private = "package")
 _spawn :: proc(cfg: pty.Pty_Config) -> (master: pty.Pty, child: pty.Child, err: pty.Pty_Error) {
+	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 	for entry in cfg.env {
 		if strings.index_byte(entry, '=') <= 0 do return {}, {}, .Invalid_Env
 	}
@@ -271,9 +273,9 @@ _spawn :: proc(cfg: pty.Pty_Config) -> (master: pty.Pty, child: pty.Child, err: 
 	// Build STARTUPINFOEXW with PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE.
 	attr_size: windows.SIZE_T
 	_ = InitializeProcThreadAttributeList(nil, 1, 0, &attr_size)
-	attr_buf := make([]u8, int(attr_size))
-	defer delete(attr_buf)
-	attr_list := PROC_THREAD_ATTRIBUTE_LIST(raw_data(attr_buf))
+	attr_words := make([]uintptr, max(1, (int(attr_size) + size_of(uintptr) - 1) / size_of(uintptr)))
+	defer delete(attr_words)
+	attr_list := PROC_THREAD_ATTRIBUTE_LIST(raw_data(attr_words))
 	if !InitializeProcThreadAttributeList(attr_list, 1, 0, &attr_size) {
 		if job_watch != nil do windows.CloseHandle(job_watch)
 		if job_iocp != nil do windows.CloseHandle(job_iocp)
@@ -379,6 +381,20 @@ _spawn :: proc(cfg: pty.Pty_Config) -> (master: pty.Pty, child: pty.Child, err: 
 		}
 	} else {
 		wp.close_thread = windows.CreateThread(nil, 0, _conpty_watch_thread, wp, 0, nil)
+		if wp.close_thread == nil {
+			_ = TerminateJobObject(job, 1)
+			windows.CloseHandle(pi.hProcess)
+			windows.CloseHandle(job)
+			windows.CloseHandle(rev)
+			windows.CloseHandle(wev)
+			windows.CloseHandle(out_term)
+			windows.CloseHandle(in_term)
+			ClosePseudoConsole(hpc)
+			if job_iocp != nil do windows.CloseHandle(job_iocp)
+			if job_watch != nil do windows.CloseHandle(job_watch)
+			free(wp, wp.allocator)
+			return {}, {}, .Fork_Failed
+		}
 	}
 
 	wc := new(_Win_Child)
@@ -387,9 +403,29 @@ _spawn :: proc(cfg: pty.Pty_Config) -> (master: pty.Pty, child: pty.Child, err: 
 	wc.hJob = job
 	wc.pid = u32(pi.dwProcessId)
 
-	_pty_register(wp)
-	_child_register(wc)
+	if !_pty_and_child_register(wp, wc) {
+		_ = TerminateJobObject(job, 1)
+		if wp.close_thread != nil {
+			if wp.job_iocp != nil do _ = windows.PostQueuedCompletionStatus(wp.job_iocp, 0, _IOCP_KEY_SHUTDOWN, nil)
+			windows.CloseHandle(out_term)
+			windows.CloseHandle(in_term)
+			_ = windows.WaitForSingleObject(wp.close_thread, windows.INFINITE)
+			windows.CloseHandle(wp.close_thread)
+		} else {
+			windows.CloseHandle(out_term)
+			windows.CloseHandle(in_term)
+			_close_hpc_once(wp)
+		}
+		windows.CloseHandle(rev)
+		windows.CloseHandle(wev)
+		if job_iocp != nil do windows.CloseHandle(job_iocp)
+		if job_watch != nil do windows.CloseHandle(job_watch)
+		windows.CloseHandle(pi.hProcess)
+		windows.CloseHandle(job)
+		free(wp, wp.allocator)
+		free(wc, wc.allocator)
+		return {}, {}, .Fork_Failed
+	}
 
-	_ = mem.zero_slice(attr_buf)
 	return {_raw = uintptr(wp)}, {_raw = uintptr(wc), pid = wc.pid}, .None
 }
