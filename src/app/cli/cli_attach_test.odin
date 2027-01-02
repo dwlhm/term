@@ -12,6 +12,7 @@ import client_vt "../../features/client_vt"
 import rt "../../features/session_runtime"
 import proto "../../../packages/session_wire"
 import plat_ipc "../../../packages/ipc"
+import wait_posix "../../../packages/wait/driver/posix"
 
 import "../testenv"
 
@@ -137,7 +138,7 @@ test_attach_needs_a_terminal :: proc(t: ^testing.T) {
 	testing.expect_value(t, app_cli_agent_new({"--attach", "--", "/bin/sh"}, fds[0], fds[1]), EXIT_USAGE)
 	testing.expect(t, !os.exists(fmt.tprintf("%s/core.sock", dir)), "no core was reached")
 
-	end, err := client_vt.client_vt_run(1, fds[0], fds[1])
+	end, err := client_vt.client_vt_run(1, wait_posix.fd_stream(fds[0]), wait_posix.fd_stream(fds[1]))
 	testing.expect_value(t, end, client_vt.End.No_Terminal)
 	testing.expect_value(t, err.kind, plat_ipc.Error_Kind.None)
 

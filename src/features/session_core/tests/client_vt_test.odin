@@ -19,6 +19,7 @@ import terminal "../../../../packages/vt"
 import pty "../../../../packages/pty"
 import pty_posix "../../../../packages/pty/driver/posix"
 import ipc "../../../../packages/ipc"
+import wait_posix "../../../../packages/wait/driver/posix"
 
 @(private = "file")
 _Host :: struct {
@@ -106,7 +107,8 @@ test_ss25_client_vt_shows_a_session_in_a_plain_terminal :: proc(t: ^testing.T) {
 	defer { terminal.terminal_destroy(&h.term); delete(h.all); posix.close(h.master); posix.close(h.slave) }
 	h.id = id
 	th := thread.create_and_start_with_poly_data(h, proc(h: ^_Host) {
-		h.end, _ = client_vt.client_vt_run(h.id, h.slave, h.slave)
+		slave_s := wait_posix.fd_stream(h.slave)
+		h.end, _ = client_vt.client_vt_run(h.id, slave_s, slave_s)
 		sync.atomic_store(&h.done, true)
 	})
 	defer { thread.join(th); thread.destroy(th) }

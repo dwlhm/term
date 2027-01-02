@@ -113,8 +113,6 @@ OS_ALLOWLIST := [?]OS_Allow_Entry{
 	{"src/cmd/harness_helper/timing_other.odin", {.Build_Tag}},
 	{"src/cmd/harness_render_terminal/main.odin", {.Core_Sys, .Foreign_Import, .Odin_OS}},
 	{"src/cmd/term_driver/pane.odin", {.Core_Sys}},
-	{"src/features/client_vt/client_vt.odin", {.Core_Sys}},
-	{"src/features/client_vt/client_vt_link.odin", {.Core_Sys}},
 	{"src/features/history_tier/tier.odin", {.Core_Sys}},
 	{"src/features/holder/holder_env.odin", {.Core_Sys}},
 	{"src/features/holder/holder_shell.odin", {.Odin_OS}},

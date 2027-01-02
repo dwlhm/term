@@ -15,6 +15,7 @@ import "core:strings"
 import "core:sys/posix"
 import "core:time"
 import ipc "../../../packages/ipc"
+import wait "../../../packages/wait"
 
 OSC_BRIDGE_CODE   :: 8402
 BRIDGE_OSC_MAX    :: 4096
@@ -349,6 +350,49 @@ bridge_pid_stop_blocking :: proc(pid: posix.pid_t) {
 	}
 	_ = posix.kill(pid, .SIGKILL)
 	for posix.waitpid(pid, &status, {}) == -1 && posix.errno() == .EINTR {}
+}
+
+@(private = "file")
+_BRIDGE_FD_OPS := wait.Source_Ops{
+	os_handle = proc "contextless" (raw: uintptr) -> uintptr { return raw },
+}
+
+bridge_proc_out_source :: proc(bp: ^Bridge_Proc) -> wait.Source {
+	if bp == nil || !bp.active || bp.out_fd < 0 do return {}
+	return wait.source_make(&_BRIDGE_FD_OPS, uintptr(bp.out_fd) + 1)
+}
+
+bridge_proc_in_source :: proc(bp: ^Bridge_Proc) -> wait.Source {
+	if bp == nil || !bp.active || bp.in_fd < 0 do return {}
+	return wait.source_make(&_BRIDGE_FD_OPS, uintptr(bp.in_fd) + 1)
+}
+
+bridge_proc_read_out :: proc(bp: ^Bridge_Proc, buf: []u8) -> (n: int, eof: bool, would_block: bool) {
+	if bp == nil || !bp.active || bp.out_fd < 0 do return 0, true, false
+	if len(buf) == 0 do return 0, false, false
+	for {
+		r := posix.read(bp.out_fd, raw_data(buf), uint(len(buf)))
+		if r > 0 do return int(r), false, false
+		if r == 0 do return 0, true, false
+		e := posix.errno()
+		if e == .EINTR do continue
+		if e == .EAGAIN || e == .EWOULDBLOCK do return 0, false, true
+		return 0, true, false
+	}
+}
+
+bridge_proc_write_in :: proc(bp: ^Bridge_Proc, data: []u8) -> (n: int, would_block: bool, broken: bool) {
+	if bp == nil || !bp.active || bp.in_fd < 0 do return 0, false, true
+	if len(data) == 0 do return 0, false, false
+	for {
+		r := posix.write(bp.in_fd, raw_data(data), uint(len(data)))
+		if r > 0 do return int(r), false, false
+		if r == 0 do return 0, true, false
+		e := posix.errno()
+		if e == .EINTR do continue
+		if e == .EAGAIN || e == .EWOULDBLOCK do return 0, true, false
+		return 0, false, true
+	}
 }
 
 // ---- Zero-alloc streaming OSC 8402 scanner for `client_vt` stdin ----

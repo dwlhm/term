@@ -20,6 +20,7 @@ import api "../../features/session_api"
 import proto "../../../packages/session_wire"
 import rt "../../features/session_runtime"
 import plat_ipc "../../../packages/ipc"
+import wait "../../../packages/wait"
 
 @(private = "file")
 NEW_DEFAULT_SIZE :: proto.Size_Msg{cols = 120, rows = 36}
@@ -168,6 +169,8 @@ app_cli_agent_new :: proc(args: []string, in_fd, out_fd: posix.FD) -> int {
 		return EXIT_OK
 	}
 	plat_ipc.client_close(&c)
-	end, aerr := client_vt.client_vt_run(id, in_fd, out_fd)
+	in_s := wait.Stream{_raw = uintptr(in_fd) + 1} if in_fd >= 0 else {}
+	out_s := wait.Stream{_raw = uintptr(out_fd) + 1} if out_fd >= 0 else {}
+	end, aerr := client_vt.client_vt_run(id, in_s, out_s)
 	return attach_exit(end, aerr, id)
 }
