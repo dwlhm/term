@@ -112,10 +112,18 @@ test_P16_requests_of_a_peer_that_left_all_arrive :: proc(t: ^testing.T) {
 	fd := inline_dial({dir, "s"})
 	_, ok := inline_next(&in_, 1000, ipc.Peer_Joined)
 	if !testing.expect(t, ok && inline_take_hello(fd), "the peer did not join") do return
+	// One write: nobody reads yet, and Linux counts every small one against
+	// the send buffer with its overhead.
+	wire: [REQUESTS * (FRAME_HEAD + 8)]u8
+	size := 0
 	for i in 1 ..= REQUESTS {
-		body := u32le_bytes(u32(i))
-		raw_request(fd, u32(i), TEST_PING, body[:])
+		number := u32le_bytes(u32(i))
+		payload: [8]u8 // the request number, then the same as its body
+		copy(payload[:4], number[:])
+		copy(payload[4:], number[:])
+		size += len(frame_bytes(wire[size:], TEST_PING, 0, payload[:]))
 	}
+	testing.expect(t, raw_write(fd, wire[:size]), "the peer could not send")
 	posix.close(fd)
 	got, left := 0, false
 	due := now_ns() + 2_000_000_000
