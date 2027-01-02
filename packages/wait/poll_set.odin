@@ -59,7 +59,7 @@ _set :: proc "contextless" (set: ^Poll_Set) -> ^_Set {
 
 // init allocates all the set will need for capacity watches.
 init :: proc(set: ^Poll_Set, capacity: int) -> Error {
-	if set._impl != nil || capacity < 1 || capacity > POLL_SET_MAX do return .Bad_Opts
+	if set == nil || set._impl != nil || capacity < 1 || capacity > POLL_SET_MAX do return .Bad_Opts
 	if _driver == nil do return .Unsupported
 	state, tok, err := _driver.open(capacity, context.allocator)
 	if err != .None do return err
@@ -90,13 +90,20 @@ destroy :: proc(set: ^Poll_Set) {
 // want asks and, once the source ends, Ended with its reason: the watch is
 // gone by then, so the callback may watch again. on_due runs once when due_ns
 // (time.tick_now()._nsec; 0 = none) passes, also while the watch is paused,
-// and leaves the watch in place; set_due sets the next one.
+// and leaves the watch in place; set_due sets the next one. At most one active
+// watch per OS handle is allowed in a set.
 watch :: proc(set: ^Poll_Set, src: Source, on_ready: Watch_Proc, user: rawptr, want := Want{.Readable}, due_ns: i64 = 0, on_due: Due_Proc = nil) -> (Watch, Error) {
 	p := _set(set)
 	if p == nil do return 0, .Closed
 	if !source_valid(src) || on_ready == nil || (due_ns > 0 && on_due == nil) do return 0, .Bad_Opts
 	arms := src._ops.arm != nil
-	if arms != (src._ops.disarm != nil) || (!arms && source_os_handle(src) == 0) do return 0, .Bad_Opts
+	handle := source_os_handle(src)
+	if arms != (src._ops.disarm != nil) || (arms == (handle != 0)) do return 0, .Bad_Opts
+	if handle != 0 {
+		for s in p.slots[:p.top] {
+			if s.used && source_os_handle(s.src) == handle do return 0, .Bad_Opts
+		}
+	}
 	for &s, i in p.slots[1:] {
 		if s.used do continue
 		s = {src = src, want = want, on_ready = on_ready, user = user, due = due_ns, on_due = on_due, gen = s.gen + 1, used = true}
@@ -208,8 +215,10 @@ _arm :: proc(p: ^_Set, it: ^Item) -> bool {
 @(private = "file")
 _timeout_ms :: proc(due: i64) -> i32 {
 	if due < 0 do return -1
-	ms := (due - time.tick_now()._nsec + 999_999) / 1_000_000
-	return i32(clamp(ms, 0, i64(max(i32))))
+	rem := due - time.tick_now()._nsec
+	if rem <= 0 do return 0
+	if rem >= i64(max(i32)) * 1_000_000 do return max(i32)
+	return i32((rem + 999_999) / 1_000_000)
 }
 
 // _dispatch: Readable while there is input, Writable while there is room,

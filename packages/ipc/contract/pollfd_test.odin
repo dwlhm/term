@@ -104,4 +104,28 @@ test_P49_a_client_driven_from_wait_poll_set :: proc(t: ^testing.T) {
 		}
 	}
 	testing.expect(t, got, "the answer came through wait.Poll_Set + client_wait_source")
+
+	// Closing the server delivers Ended on the wait watch and closes the client on client_poll.
+	ended := false
+	watch2 := watch
+	wait.unwatch(&set, watch2)
+	watch2, werr = wait.watch(&set, src, proc(user: rawptr, ev: wait.Event, _: wait.Ended_Reason) {
+		if ev == .Ended do (^bool)(user)^ = true
+	}, &ended, {.Readable})
+	if !testing.expect_value(t, werr, wait.Error.None) do return
+	defer if !ended do wait.unwatch(&set, watch2)
+
+	owner_close(&o)
+	wait.wait(&set, now_ns() + 2_000_000_000)
+	testing.expect(t, ended, "closing the server must deliver Ended on client_wait_source")
+	closed := false
+	for _ in 0 ..< 16 {
+		_, perr := ipc.client_poll(&c, ipc.NO_WAIT)
+		if perr.kind == .Closed {
+			closed = true
+			break
+		}
+		if perr.kind == .Timeout do break
+	}
+	testing.expect(t, closed, "client_poll after Ended must observe .Closed")
 }

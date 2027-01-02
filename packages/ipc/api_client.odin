@@ -186,7 +186,7 @@ client_poll :: proc(c: ^Client, timeout: time.Duration, watch: posix.FD = 0, on_
 // client_poll(c, NO_WAIT) until it reports .Timeout.
 client_wait_source :: proc(c: ^Client) -> (src: wait.Source, want: wait.Want, due_ns: i64, ok: bool) {
 	k := _client(c)
-	if k == nil || k.conn.fd < 0 do return
+	if k == nil || !k.conn.open || k.conn.fd < 0 do return
 	want = {.Readable}
 	if stream_wants_write(&k.conn) do want += {.Writable}
 	if k.keepalive_ns > 0 do due_ns = k.keepalive_due

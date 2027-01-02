@@ -63,6 +63,7 @@ _open :: proc(t: ^testing.T, set: ^wait.Poll_Set, capacity: int) -> bool {
 
 @(test)
 test_init_refuses_what_it_cannot_open :: proc(t: ^testing.T) {
+	testing.expect_value(t, wait.init(nil, 1), wait.Error.Bad_Opts)
 	set: wait.Poll_Set
 	testing.expect_value(t, wait.init(&set, 0), wait.Error.Bad_Opts)
 	testing.expect_value(t, wait.init(&set, wait.POLL_SET_MAX + 1), wait.Error.Bad_Opts)
@@ -95,24 +96,34 @@ test_a_closed_set_does_nothing :: proc(t: ^testing.T) {
 @(test)
 test_watch_refuses_what_it_cannot_serve :: proc(t: ^testing.T) {
 	set: wait.Poll_Set
-	if !_open(t, &set, 1) do return
+	if !_open(t, &set, 2) do return
 	defer wait.destroy(&set)
-	h: fake.Handle
+	h1, h2, h3: fake.Handle
 	l: _Log
-	nothing, half: wait.Source_Ops
+	nothing, half, both: wait.Source_Ops
 	half.arm = proc(raw: uintptr, waker: wait.Wake_Token, want: wait.Want) -> (r: wait.Want, e: wait.Ended_Reason, err: wait.Error) { return }
-	refused := [?]wait.Source{{}, wait.source_make(&nothing, 1), wait.source_make(&half, 1)}
+	both = {
+		os_handle = proc "contextless" (raw: uintptr) -> uintptr { return raw },
+		arm       = half.arm,
+		disarm    = proc(raw: uintptr) {},
+	}
+	refused := [?]wait.Source{{}, wait.source_make(&nothing, 1), wait.source_make(&half, 1), wait.source_make(&both, 1)}
 	for src in refused {
 		_, err := wait.watch(&set, src, _on_ready, &l)
 		testing.expect_value(t, err, wait.Error.Bad_Opts)
 	}
-	_, err := wait.watch(&set, fake.handle_source(&h), nil, &l)
+	_, err := wait.watch(&set, fake.handle_source(&h1), nil, &l)
 	testing.expect_value(t, err, wait.Error.Bad_Opts)
-	_, err = wait.watch(&set, fake.handle_source(&h), _on_ready, &l, due_ns = 1)
+	_, err = wait.watch(&set, fake.handle_source(&h1), _on_ready, &l, due_ns = 1)
 	testing.expect_value(t, err, wait.Error.Bad_Opts)
-	_, err = wait.watch(&set, fake.handle_source(&h), _on_ready, &l)
+	_, err = wait.watch(&set, fake.handle_source(&h1), _on_ready, &l)
 	testing.expect_value(t, err, wait.Error.None)
-	_, err = wait.watch(&set, fake.handle_source(&h), _on_ready, &l)
+	// Duplicate active OS handle in the same set is refused.
+	_, err = wait.watch(&set, fake.handle_source(&h1), _on_ready, &l)
+	testing.expect_value(t, err, wait.Error.Bad_Opts)
+	_, err = wait.watch(&set, fake.handle_source(&h2), _on_ready, &l)
+	testing.expect_value(t, err, wait.Error.None)
+	_, err = wait.watch(&set, fake.handle_source(&h3), _on_ready, &l)
 	testing.expect_value(t, err, wait.Error.Busy)
 }
 

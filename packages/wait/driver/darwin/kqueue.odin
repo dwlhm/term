@@ -115,6 +115,7 @@ _sleep :: proc(raw: rawptr, items: []wait.Item, timeout_ms: i32) -> (woken: bool
 	s := (^_State)(raw)
 	if len(items) > s.capacity do return false
 	s.round += 1
+	if s.round == 0 do s.round = 1
 	ch, nval := _register(s, items)
 	ch = _unregister_gone(s, ch)
 
@@ -180,8 +181,12 @@ _unregister_gone :: proc(s: ^_State, ch_in: int) -> int {
 		if st.round != s.round {
 			ch = _delete(s, ch, fd, st.regs)
 			st.regs = {}
+			st.round = 0
 		}
-		if st.regs == {} do continue
+		if st.regs == {} {
+			st.round = 0
+			continue
+		}
 		s.active[kept] = fd
 		kept += 1
 	}
@@ -224,9 +229,15 @@ _deliver :: proc(s: ^_State, items: []wait.Item, events: []kqueue.KEvent) -> (wo
 			it.ended = .Invalid
 			if fd, ok := wait_posix.source_fd(it.src); ok && fd >= 0 && int(fd) < len(s.table) {
 				s.table[fd].regs = {}
+				s.table[fd].round = 0
 			}
 		case .Error in e.flags:
 			if it.ended != .Invalid do it.ended = .Error
+			if fd, ok := wait_posix.source_fd(it.src); ok && fd >= 0 && int(fd) < len(s.table) {
+				if e.filter == .Read do s.table[fd].regs -= {.Readable}
+				if e.filter == .Write do s.table[fd].regs -= {.Writable}
+				if s.table[fd].regs == {} do s.table[fd].round = 0
+			}
 		case e.filter == .Read:
 			it.ready += {.Readable}
 		case e.filter == .Write:

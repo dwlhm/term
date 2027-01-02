@@ -2,7 +2,7 @@
 
 The `packages/ipc` package provides a standalone, robust, zero-allocation Unix domain socket communication foundation for the `term` architecture.
 
-It is strictly decoupled from `term` feature semantics: it imports only `base:` and `core:` stdlib packages, linking OS primitives via system libc where necessary.
+It is strictly decoupled from `term` feature semantics: it imports only `base:`, `core:`, and `packages/wait`, linking OS primitives via system libc where necessary.
 
 ---
 
@@ -38,10 +38,9 @@ The package exposes three primary communication models and an asynchronous poll 
 - Automatic reconnection absorption: the caller can queue data immediately after dialing without waiting for the internal two-way `HELLO` handshake to settle.
 - Buffered control channel and bulk data channel separation with credit-based flow control.
 
-### `Poll_Set` (High-Performance Event Loop)
-- Wraps OS event multiplexing (`kqueue` on macOS/Darwin, `poll` on Linux).
-- `poll_set_watch` reports `Readable`, `Writable` and, once, `Ended` with its reason (`Hangup`, `Error`, `Invalid`); a watch may also carry a deadline (`poll_set_due`).
-- Supports async-signal-safe waking (`poll_set_wake_fd` + `poll_set_poke_fd`; see `api_poll.odin` for the block/clear/restore/unblock teardown contract).
+### `wait.Poll_Set` (High-Performance Event Loop)
+- Event multiplexing lives in `packages/wait` (`kqueue` on macOS/Darwin, `poll` on Linux, fake driver for tests).
+- `ipc.server_open`, `ipc.link_listen`, and `ipc.link_dial` register their sockets on a caller-owned `wait.Poll_Set`; `ipc.client_wait_source` exposes a `Client` as a `wait.Source`.
 
 ---
 
@@ -68,7 +67,7 @@ The package exposes three primary communication models and an asynchronous poll 
 
 ## 3. Allocation & Performance Characteristics
 
-- **Zero-Allocation Steady State**: Buffer pools and connection slots are allocated during initialization (`server_open`, `client_open`, `link_dial`, `poll_set_init`). Routine message processing, event polling, and framing perform zero heap allocations.
+- **Zero-Allocation Steady State**: Buffer pools and connection slots are allocated during initialization (`server_open`, `client_open`, `link_dial`, `wait.init`). Routine message processing, event polling, and framing perform zero heap allocations.
 - **Flow Control & Backpressure**: Sockets apply windowed buffering (`STREAM_WINDOW`) preventing slow readers from consuming unbounded server memory.
 
 ---

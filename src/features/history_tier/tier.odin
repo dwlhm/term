@@ -59,24 +59,31 @@ history_run_with_store :: proc(store: ^hist.History_Store) -> int {
 }
 
 @(private = "file")
+_Client_Watch :: struct {
+	ended:  bool,
+	reason: wait.Ended_Reason,
+}
+
+@(private = "file")
 _history_run_services :: proc(store: ^hist.History_Store, c: ^ipc.Client, srv: ^ipc.Server, set: ^wait.Poll_Set) -> int {
 	src, want, _, ok := ipc.client_wait_source(c)
 	if !ok {
 		fmt.eprintfln("history: failed to get client wait source")
 		return 1
 	}
-	watch, werr := wait.watch(set, src, _on_client_ready, nil, want)
+	cw: _Client_Watch
+	watch, werr := wait.watch(set, src, _on_client_ready, &cw, want)
 	if werr != .None {
 		fmt.eprintfln("history: failed to watch core client source: %v", werr)
 		return 1
 	}
-	defer wait.unwatch(set, watch)
+	defer if watch != 0 do wait.unwatch(set, watch)
 
 	subscribed := make(map[u32]bool, 16)
 	defer delete(subscribed)
 	list_tk, _ := ipc.client_start(c, proto.MSG_LIST, nil)
 
-	return _history_main_loop(store, c, srv, set, watch, &subscribed, list_tk)
+	return _history_main_loop(store, c, srv, set, &watch, &cw, &subscribed, list_tk)
 }
 
 @(private = "file")
@@ -85,17 +92,30 @@ _history_main_loop :: proc(
 	c: ^ipc.Client,
 	srv: ^ipc.Server,
 	set: ^wait.Poll_Set,
-	watch: wait.Watch,
+	watch: ^wait.Watch,
+	cw: ^_Client_Watch,
 	subscribed: ^map[u32]bool,
 	list_tk: ipc.Ticket,
 ) -> int {
 	for !sync.atomic_load(&_history_stop) {
-		_, want, due, ok := ipc.client_wait_source(c)
+		src, want, due, ok := ipc.client_wait_source(c)
 		if !ok do break
-		wait.set_want(set, watch, want)
+		if watch^ == 0 {
+			w, werr := wait.watch(set, src, _on_client_ready, cw, want)
+			if werr != .None do break
+			watch^ = w
+		} else {
+			wait.set_want(set, watch^, want)
+		}
+		cw^ = {}
 		due_ns: i64 = -1
 		if due > 0 do due_ns = due
 		wait.wait(set, due_ns)
+
+		if cw.ended {
+			watch^ = 0 // Poll_Set already freed the slot before Ended
+			if cw.reason == .Invalid do break
+		}
 
 		core_lost := false
 		for {
@@ -114,7 +134,12 @@ _history_main_loop :: proc(
 }
 
 @(private = "file")
-_on_client_ready :: proc(data: rawptr, ev: wait.Event, _: wait.Ended_Reason) {}
+_on_client_ready :: proc(data: rawptr, ev: wait.Event, reason: wait.Ended_Reason) {
+	if ev != .Ended || data == nil do return
+	cw := (^_Client_Watch)(data)
+	cw.ended = true
+	cw.reason = reason
+}
 
 @(private = "file")
 _dispatch_event :: proc(
