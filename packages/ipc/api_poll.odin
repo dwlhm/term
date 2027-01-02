@@ -55,7 +55,7 @@ poll_set_init :: proc(set: ^Poll_Set, capacity: int) -> Error {
 	p.sources = make([]_Source, capacity + 1)
 	p.pfds = make([]posix.pollfd, capacity + 1)
 	p.refs = make([]_Ref, capacity + 1)
-	p.sources[0] = {fd = p.wake[0], want = {.IN}, on = _wake_ready, data = p, used = true}
+	p.sources[0] = {fd = p.wake[0], want = {.IN}, on_ready = _wake_ready, data = p, used = true}
 	p.top = 1
 	set._impl = p
 	return {}
@@ -157,7 +157,7 @@ poll_set_watch :: proc(set: ^Poll_Set, fd: posix.FD, on_ready: Watch_Proc, data:
 	if p == nil do return 0, {kind = .Closed, reason = "poll set is not open"}
 	if fd < 0 || on_ready == nil do return 0, {kind = .Bad_Opts, reason = "nothing to watch"}
 	if due_ns > 0 && on_due == nil do return 0, {kind = .Bad_Opts, reason = "a deadline needs on_due"}
-	id, ok := _poll_add(p, {fd = fd, want = _want_events(want), watch = on_ready, data = data, due = due_ns, on_due = on_due})
+	id, ok := _poll_add(p, {fd = fd, want = _want_events(want), on_ready = on_ready, data = data, due = due_ns, on_due = on_due})
 	if !ok do return 0, {kind = .Busy, reason = "poll set is full"}
 	return Fd_Watch(id), {}
 }
@@ -165,12 +165,12 @@ poll_set_watch :: proc(set: ^Poll_Set, fd: posix.FD, on_ready: Watch_Proc, data:
 // poll_set_due moves a watch's deadline (0 = none). Only a watch made with
 // on_due has one.
 poll_set_due :: proc(set: ^Poll_Set, id: Fd_Watch, due_ns: i64) {
-	if s := _poll_source(_poll(set), u32(id)); s != nil && s.watch != nil && s.on_due != nil do s.due = due_ns
+	if s := _poll_source(_poll(set), u32(id)); s != nil && s.on_due != nil do s.due = due_ns
 }
 
 // poll_set_want changes what a watch waits for.
 poll_set_want :: proc(set: ^Poll_Set, id: Fd_Watch, want: Fd_Want) {
-	if s := _poll_source(_poll(set), u32(id)); s != nil && s.watch != nil do s.want = _want_events(want)
+	if s := _poll_source(_poll(set), u32(id)); s != nil do s.want = _want_events(want)
 }
 
 @(private = "file")

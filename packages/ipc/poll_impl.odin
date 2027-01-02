@@ -2,11 +2,11 @@ package ipc
 
 // What a Poll_Set holds behind its handle: a fixed table of sources (fds
 // with the interests they want now and who to tell), the wake pipe in slot
-// 0, and the backend. Watches (poll_set_watch) are sources; Servers and
-// Links register theirs the same way. A source may also carry a deadline
+// 0, and the backend. Every other source is a watch (poll_set_watch), those
+// of Servers and Links included. A source may also carry a deadline
 // (due, time.tick_now()._nsec): a wait never sleeps past it, and on_due runs
-// once it passes (fd -1 = a pure timer). Everything is allocated in
-// poll_set_init; a round only fills the preallocated pollfd list.
+// once it passes. Everything is allocated in poll_set_init; a round only
+// fills the preallocated pollfd list.
 
 import "base:runtime"
 import "core:sys/posix"
@@ -14,15 +14,14 @@ import "core:time"
 
 @(private)
 _Source :: struct {
-	fd:    posix.FD,
-	want:  posix.Poll_Event,
-	on:    proc(data: rawptr, rev: posix.Poll_Event), // package sources
-	watch: Watch_Proc,                               // poll_set_watch
-	data:  rawptr,
-	due:    i64,              // 0 = none; cleared before on_due runs
-	on_due: Due_Proc,
-	gen:   u16,
-	used:  bool,
+	fd:       posix.FD,
+	want:     posix.Poll_Event,
+	on_ready: Watch_Proc,
+	data:     rawptr,
+	due:      i64, // 0 = none; cleared before on_due runs
+	on_due:   Due_Proc,
+	gen:      u16,
+	used:     bool,
 }
 
 @(private)
@@ -90,7 +89,7 @@ _poll_round :: proc(p: ^_Poll, due_ns: i64) {
 	for &s, i in p.sources[:p.top] {
 		if !s.used do continue
 		if s.due > 0 && (due < 0 || s.due < due) do due = s.due
-		if s.fd < 0 || s.want == {} do continue
+		if s.want == {} do continue
 		p.pfds[n] = {fd = s.fd, events = s.want}
 		p.refs[n] = {i, s.gen}
 		n += 1
@@ -106,8 +105,7 @@ _poll_dispatch :: proc(p: ^_Poll, n: int) {
 	for f, i in p.pfds[:n] {
 		s := &p.sources[p.refs[i].slot]
 		if f.revents == {} || !s.used || s.gen != p.refs[i].gen do continue // gone during this round
-		if s.watch != nil do _watch_ready(p, s, f.revents)
-		else do s.on(s.data, f.revents)
+		_watch_ready(p, s, f.revents)
 	}
 }
 
@@ -125,7 +123,7 @@ _poll_deadlines :: proc(p: ^_Poll) {
 // then Ended (and forgotten) on NVAL/ERR/HUP.
 @(private = "file")
 _watch_ready :: proc(p: ^_Poll, s: ^_Source, rev: posix.Poll_Event) {
-	cb, data, gen := s.watch, s.data, s.gen
+	cb, data, gen := s.on_ready, s.data, s.gen
 	reason := _ended_reason(rev)
 	if .IN in rev && reason != .Invalid do cb(data, .Readable, .None)
 	if .OUT in rev && reason == .None && s.used && s.gen == gen do cb(data, .Writable, .None)
@@ -145,7 +143,7 @@ _ended_reason :: proc(rev: posix.Poll_Event) -> Ended_Reason {
 }
 
 @(private)
-_wake_ready :: proc(data: rawptr, rev: posix.Poll_Event) {
+_wake_ready :: proc(data: rawptr, _: Fd_Event, _: Ended_Reason) {
 	p := (^_Poll)(data)
 	buf: [64]u8
 	for posix.read(p.wake[0], raw_data(buf[:]), len(buf)) > 0 {}
