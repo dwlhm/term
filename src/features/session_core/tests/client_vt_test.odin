@@ -17,6 +17,7 @@ import rt "../../session_runtime"
 import api "../../session_api"
 import terminal "../../../../packages/vt"
 import pty "../../../../packages/pty"
+import pty_posix "../../../../packages/pty/driver/posix"
 import ipc "../../../../packages/ipc"
 
 @(private = "file")
@@ -35,7 +36,7 @@ _host_open :: proc(h: ^_Host, rows, cols: u16) -> bool {
 	if h.master < 0 || posix.grantpt(h.master) != .OK || posix.unlockpt(h.master) != .OK do return false
 	h.slave = posix.open(posix.ptsname(h.master), {.RDWR, .NOCTTY})
 	if h.slave < 0 do return false
-	_ = pty.pty_set_size(i32(h.master), cols, rows, 0, 0)
+	_ = pty.set_size(pty_posix.fd_pty(h.master), cols, rows, 0, 0)
 	flags := posix.fcntl(h.master, .GETFL)
 	posix.fcntl(h.master, .SETFL, flags | posix.O_NONBLOCK)
 	terminal.terminal_init(&h.term, int(rows), int(cols))
@@ -118,7 +119,7 @@ test_ss25_client_vt_shows_a_session_in_a_plain_terminal :: proc(t: ^testing.T) {
 	testing.expect(t, _pump(h, "typed here", 5000), "typed text is echoed on the host")
 	_same_as_core(t, h)
 	// the host is resized: the session follows, the host is redrawn at the new size
-	_ = pty.pty_set_size(i32(h.master), 50, 10, 0, 0)
+	_ = pty.set_size(pty_posix.fd_pty(h.master), 50, 10, 0, 0)
 	_pump(h, "", 600)
 	terminal.terminal_resize(&h.term, 10, 50)
 	posix.write(h.master, raw_data(string("after\r")), 6)

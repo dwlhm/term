@@ -3,7 +3,6 @@ package pty
 // The terminal this process runs in: raw mode for a program that reads keys
 // itself (a script, a client showing a session), and its size.
 
-import "core:c"
 import "core:sys/posix"
 
 Tty_Saved :: struct {
@@ -40,7 +39,6 @@ tty_raw_exit :: proc(fd: posix.FD, saved: ^Tty_Saved) {
 // tty_size: fd's size in cells and pixels (0 pixels when the terminal does
 // not say).
 tty_size :: proc(fd: posix.FD) -> (cols, rows, xpixel, ypixel: u16, ok: bool) {
-	ws: Winsize
-	if ioctl(c.int(fd), TIOCGWINSZ, &ws) != 0 || ws.ws_col == 0 || ws.ws_row == 0 do return
-	return u16(ws.ws_col), u16(ws.ws_row), u16(ws.ws_xpixel), u16(ws.ws_ypixel), true
+	if fd < 0 do return
+	return _require_driver().tty_size_raw(uintptr(fd) + 1)
 }

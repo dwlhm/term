@@ -404,3 +404,29 @@ test_foreground_info_and_zero_alloc :: proc(t: ^testing.T) {
 	testing.expectf(t, strings.has_suffix(cwd, "/tmp"), "foreground cwd: %q", cwd)
 	testing.expect(t, pty.set_size(master, 100, 40, 0, 0), "set_size")
 }
+
+@(test)
+test_tty_raw_and_size :: proc(t: ^testing.T) {
+	_ensure_pty()
+	master := posix.posix_openpt({.RDWR, .NOCTTY})
+	if !testing.expect(t, master >= 0, "posix_openpt") do return
+	defer posix.close(master)
+	if !testing.expect(t, posix.grantpt(master) == .OK && posix.unlockpt(master) == .OK, "grant/unlock") do return
+	slave := posix.open(posix.ptsname(master), {.RDWR, .NOCTTY})
+	if !testing.expect(t, slave >= 0, "open slave") do return
+	defer posix.close(slave)
+
+	testing.expect(t, pty.set_size(pty_posix.fd_pty(master), 112, 34, 1120, 680), "set_size on raw master")
+	cols, rows, xp, yp, ok := pty.tty_size(slave)
+	testing.expect(t, ok, "tty_size ok")
+	testing.expect_value(t, cols, u16(112))
+	testing.expect_value(t, rows, u16(34))
+	testing.expect_value(t, xp, u16(1120))
+	testing.expect_value(t, yp, u16(680))
+
+	saved: pty.Tty_Saved
+	testing.expect(t, pty.tty_raw_enter(slave, &saved), "tty_raw_enter")
+	testing.expect(t, saved.active, "saved active")
+	pty.tty_raw_exit(slave, &saved)
+	testing.expect(t, !saved.active, "saved inactive after exit")
+}
