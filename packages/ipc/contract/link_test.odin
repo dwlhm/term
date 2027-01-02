@@ -179,6 +179,57 @@ test_P32_lost_peer_is_not_replaced :: proc(t: ^testing.T) {
 	testing.expect_value(t, string(ls.events[:ls.n]), "UD")
 }
 
+// A peer that leaves more than the Link reads at once and closes: every frame
+// still arrives, its body as sent until the next poll_set_wait, then Link_Down.
+@(test)
+test_P32_frames_of_a_peer_that_left_all_arrive :: proc(t: ^testing.T) {
+	BODY :: 4096
+	FRAMES :: ipc.STREAM_MAX_PAYLOAD / BODY + 8 // the last ones wait in the socket
+	testing.set_fail_timeout(t, 10 * time.Second)
+	dir := test_dir()
+	defer test_dir_remove(dir)
+	ls: _Listen
+	if !_listen_open(t, &ls, {dir, "l"}, {}) do return
+	defer _listen_close(t, &ls)
+	fd := raw_dial({dir, "l"})
+	hb: [64]u8
+	raw_send(fd, HELLO_KIND, 0, hello_body(hb[:], {0, 0, 2}, TEST_ROLE_CLIENT))
+	size := i32(128 * 1024)
+	posix.setsockopt(fd, posix.SOL_SOCKET, .SNDBUF, &size, size_of(size))
+	_pump(&ls, 100)
+	if !testing.expect(t, ls.n == 1 && inline_take_hello(fd), "the peer did not join") do return
+	body: [BODY]u8
+	for i in 0 ..< FRAMES {
+		index := u32le_bytes(u32(i))
+		copy(body[:], index[:])
+		if !testing.expect(t, raw_send(fd, 42, 7, body[:]), "the peer could not send") do return
+		ipc.poll_set_wait(&ls.set, now_ns())
+	}
+	posix.close(fd)
+	got, down := 0, false
+	due := now_ns() + 2_000_000_000
+	for !down && now_ns() < due {
+		ipc.poll_set_wait(&ls.set, due)
+		held: [FRAMES][]u8
+		n := 0
+		for ev in ipc.link_next(&ls.l) {
+			#partial switch e in ev {
+			case ipc.Link_Frame:
+				if n < FRAMES do held[n] = e.body
+				n += 1
+			case ipc.Link_Down: down = true
+			}
+		}
+		for b, i in held[:min(n, FRAMES)] {
+			index := u32le_bytes(u32(got + i))
+			if !testing.expectf(t, string(b[:4]) == string(index[:]), "frame %d changed while it was held", got + i) do return
+		}
+		got += n
+	}
+	testing.expect_value(t, got, FRAMES)
+	testing.expect(t, down, "no Link_Down for the peer that closed")
+}
+
 @(test)
 test_P32_drop_keeps_listening :: proc(t: ^testing.T) {
 	testing.set_fail_timeout(t, 10 * time.Second)

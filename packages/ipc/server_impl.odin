@@ -136,9 +136,7 @@ _peer_ready :: proc(data: rawptr, ev: Fd_Event, reason: Ended_Reason) {
 	case .Writable:
 		_peer_flush(slot)
 	case .Ended:
-		// Invalid: the fd number may already belong to someone else, so it is
-		// neither read nor closed.
-		if reason == .Invalid do slot.conn.open, slot.conn.err = false, .Socket_Failed
+		if reason == .Invalid do _conn_lose_fd(&slot.conn)
 		if stream_fill(&slot.conn) != .None || slot.state != .Joined || !_peer_watch_again(slot) do _peer_gone(slot)
 	}
 }
